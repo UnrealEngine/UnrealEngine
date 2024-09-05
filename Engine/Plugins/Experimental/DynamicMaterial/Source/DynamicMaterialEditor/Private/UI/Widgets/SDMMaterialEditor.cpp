@@ -893,7 +893,7 @@ void SDMMaterialEditor::HandleDrop_TextureSet(UDMTextureSet* InTextureSet)
 		EAppMsgType::YesNoCancel,
 		LOCTEXT("ReplaceSlotsTextureSet",
 			"Material Designer Texture Set.\n\n"
-			"Replace Slot?\n"
+			"Replace Slots?\n"
 			"- Yes: Delete Layers.\n"
 			"- No: Add Layers.\n"
 			"- Cancel")
