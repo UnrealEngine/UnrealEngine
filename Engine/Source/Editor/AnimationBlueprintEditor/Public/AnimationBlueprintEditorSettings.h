@@ -16,11 +16,18 @@
 
 // Settings for the Animation Blueprint Editor
 UCLASS(config = EditorPerProjectUserSettings)
-class UAnimationBlueprintEditorSettings : public UObject
+class ANIMATIONBLUEPRINTEDITOR_API UAnimationBlueprintEditorSettings : public UObject
 {
 	GENERATED_BODY()
 
 public:
+	/**
+	 * If true, populates the blueprint action menu with pre-bound blend-by-enum nodes for supported enums.
+	 * For large projects this can clutter the context menu so it may be preferable to hide those entries.
+	 * */
+	UPROPERTY(EditAnywhere, config, Category = "Workflow")
+	bool bShowInstancedEnumBlendAnimNodeBlueprintActions = true;
+
 	/** If true, automatically pose watch selected nodes. */
 	UPROPERTY(EditAnywhere, config, Category = "Debugging")
 	bool bPoseWatchSelectedNodes = false;
