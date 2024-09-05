@@ -86,7 +86,7 @@ void FHierarchyTableEditorToolkit::RegisterTabSpawners(const TSharedRef<class FT
 void FHierarchyTableEditorToolkit::OnClose()
 {
 	UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
-	ITypedElementDataStorageInterface* DSI = Registry->GetMutableDataStorage();
+	IEditorDataStorageProvider* DSI = Registry->GetMutableDataStorage();
 
 	for (const TTuple<int32, UE::Editor::DataStorage::RowHandle>& Row : EntryIndexToHandleMap)
 	{
@@ -157,7 +157,7 @@ TSharedRef<SWidget> FHierarchyTableEditorToolkit::CreateTedsOutliner()
 
 	FTedsOutlinerModule& TedsOutlinerModule = FModuleManager::GetModuleChecked<FTedsOutlinerModule>("TedsOutliner");
 
-	ITypedElementDataStorageInterface* DSI = Registry->GetMutableDataStorage();
+	IEditorDataStorageProvider* DSI = Registry->GetMutableDataStorage();
 	static TableHandle Table = DSI->FindTable(FName("Editor_HierarchyTableTable"));
 	
 	TArray<UScriptStruct*> BaseHierarchyTableTypeColumns = Handler->GetColumns();
@@ -233,7 +233,7 @@ void FHierarchyTableEditorToolkit::AddCurveEntry(const FName CurveName)
 	/*
 	using namespace UE::Editor::DataStorage;
 	UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
-	ITypedElementDataStorageInterface* DSI = Registry->GetMutableDataStorage();
+	IEditorDataStorageProvider* DSI = Registry->GetMutableDataStorage();
 	static TableHandle Table = DSI->FindTable(FName("Editor_HierarchyTableTable"));
 
 	RowHandle* RootBoneHandle = EntryIndexToHandleMap.Find(0);

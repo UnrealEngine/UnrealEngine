@@ -100,16 +100,16 @@ void FEditorDataStorageModule::StartupModule()
 
 				// Allow any factories to register their content.
 				TArray<UClass*> FactoryClasses;
-				GetDerivedClasses(UTypedElementDataStorageFactory::StaticClass(), FactoryClasses);
+				GetDerivedClasses(UEditorDataStorageFactory::StaticClass(), FactoryClasses);
 
 				DataStorage->SetFactories(FactoryClasses);
-				TArray<UTypedElementDataStorageFactory*> Factories;
+				TArray<UEditorDataStorageFactory*> Factories;
 				Factories.Reserve(FactoryClasses.Num());
 
 				// First pass to call all registration without dependencies.
 				for (UEditorDataStorage::FactoryIterator Iterator = DataStorage->CreateFactoryIterator(); Iterator; ++Iterator)
 				{
-					UTypedElementDataStorageFactory* Factory = *Iterator;
+					UEditorDataStorageFactory* Factory = *Iterator;
 					
 					Factory->RegisterTables(*DataStorage);
 					Factory->RegisterTables(*DataStorage, *DataStorageCompatibility);
@@ -122,7 +122,7 @@ void FEditorDataStorageModule::StartupModule()
 				// Second pass to call all registration that would benefit or need the registration in the previous pass.
 				for (UEditorDataStorage::FactoryIterator Iterator = DataStorage->CreateFactoryIterator(); Iterator; ++Iterator)
 				{
-					UTypedElementDataStorageFactory* Factory = *Iterator;
+					UEditorDataStorageFactory* Factory = *Iterator;
 					
 					Factory->RegisterQueries(*DataStorage);
 					Factory->RegisterWidgetConstructors(*DataStorage, *DataStorageUi);

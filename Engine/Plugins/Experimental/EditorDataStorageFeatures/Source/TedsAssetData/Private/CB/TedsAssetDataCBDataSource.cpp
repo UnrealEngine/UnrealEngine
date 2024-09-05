@@ -47,7 +47,7 @@ TAutoConsoleVariable<bool> CVarTEDSAssetDataCBSourceIncludeTagsAndValues(TEXT("T
 		}
 	}));
 
-FTedsAssetDataCBDataSource::FTedsAssetDataCBDataSource(ITypedElementDataStorageInterface& InDatabase)
+FTedsAssetDataCBDataSource::FTedsAssetDataCBDataSource(IEditorDataStorageProvider& InDatabase)
 	: Database(InDatabase)
 {
 	using namespace UE::Editor::DataStorage;

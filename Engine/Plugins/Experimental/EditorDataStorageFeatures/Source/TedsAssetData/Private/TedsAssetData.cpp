@@ -36,7 +36,7 @@ struct FPopulateAssetDataRowArgs
 
 // Only safe if the GT is blocked during the operation
 template<typename TAssetData>
-FPopulateAssetDataRowArgs ThreadSafe_PopulateAssetDataTableRow(TAssetData&& InAssetData, const ITypedElementDataStorageInterface& Database)
+FPopulateAssetDataRowArgs ThreadSafe_PopulateAssetDataTableRow(TAssetData&& InAssetData, const IEditorDataStorageProvider& Database)
 {
 	FPopulateAssetDataRowArgs Output;
 	Output.ObjectPathHash = GenerateIndexHash(InAssetData.GetSoftObjectPath());
@@ -58,7 +58,7 @@ FPopulateAssetDataRowArgs ThreadSafe_PopulateAssetDataTableRow(TAssetData&& InAs
 }
 
 
-void PopulateAssetDataTableRow(FPopulateAssetDataRowArgs&& InAssetDataRowArgs, ITypedElementDataStorageInterface& Database, RowHandle RowHandle)
+void PopulateAssetDataTableRow(FPopulateAssetDataRowArgs&& InAssetDataRowArgs, IEditorDataStorageProvider& Database, RowHandle RowHandle)
 {
 	if (InAssetDataRowArgs.PathRow !=  InvalidRowHandle)
 	{
@@ -141,7 +141,7 @@ FPopulatePathRowArgs ThreadSafe_PopulatePathRowArgs(IndexHash AssetRegistryPathH
 	return Args;
 }
 
-void PopulatePathDataTableRow(FPopulatePathRowArgs&& InPopulatePathRowArgs, ITypedElementDataStorageInterface& Database, RowHandle InRowHandle)
+void PopulatePathDataTableRow(FPopulatePathRowArgs&& InPopulatePathRowArgs, IEditorDataStorageProvider& Database, RowHandle InRowHandle)
 {
 	if (InPopulatePathRowArgs.ParentAssetRegistryPathHash != InvalidRowHandle)
 	{
@@ -165,7 +165,7 @@ void PopulatePathDataTableRow(FPopulatePathRowArgs&& InPopulatePathRowArgs, ITyp
 }
 
 
-FTedsAssetData::FTedsAssetData(ITypedElementDataStorageInterface& InDatabase)
+FTedsAssetData::FTedsAssetData(IEditorDataStorageProvider& InDatabase)
 	: Database(InDatabase)
 {
 	using namespace UE::Editor::DataStorage::Queries;

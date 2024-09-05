@@ -167,7 +167,7 @@ void UEditorDataStorage::SetFactories(TConstArrayView<UClass*> FactoryClasses)
 {
 	Factories.Reserve(FactoryClasses.Num());
 
-	UClass* BaseFactoryType = UTypedElementDataStorageFactory::StaticClass();
+	UClass* BaseFactoryType = UEditorDataStorageFactory::StaticClass();
 
 	for (UClass* FactoryClass : FactoryClasses)
 	{
@@ -179,7 +179,7 @@ void UEditorDataStorage::SetFactories(TConstArrayView<UClass*> FactoryClasses)
 		{
 			continue;
 		}
-		UTypedElementDataStorageFactory* Factory = NewObject<UTypedElementDataStorageFactory>(this, FactoryClass, NAME_None, EObjectFlags::RF_Transient);
+		UEditorDataStorageFactory* Factory = NewObject<UEditorDataStorageFactory>(this, FactoryClass, NAME_None, EObjectFlags::RF_Transient);
 		Factories.Add(FFactoryTypePair
 			{
 				.Type = FactoryClass,
@@ -219,7 +219,7 @@ UEditorDataStorage::FactoryConstIterator UEditorDataStorage::CreateFactoryIterat
 	return UEditorDataStorage::FactoryConstIterator(this);
 }
 
-const UTypedElementDataStorageFactory* UEditorDataStorage::FindFactory(const UClass* FactoryType) const
+const UEditorDataStorageFactory* UEditorDataStorage::FindFactory(const UClass* FactoryType) const
 {
 	for (const FFactoryTypePair& Factory : Factories)
 	{
@@ -990,7 +990,7 @@ void UEditorDataStorage::UnregisterQuery(QueryHandle Query)
 	}
 }
 
-const ITypedElementDataStorageInterface::FQueryDescription& UEditorDataStorage::GetQueryDescription(QueryHandle Query) const
+const IEditorDataStorageProvider::FQueryDescription& UEditorDataStorage::GetQueryDescription(QueryHandle Query) const
 {
 	const UE::Editor::DataStorage::FExtendedQueryStore::Handle StorageHandle(Query);
 	return Environment->GetQueryStore().GetQueryDescription(StorageHandle);
@@ -1020,7 +1020,7 @@ FName UEditorDataStorage::GetQueryTickGroupName(EQueryTickGroups Group) const
 	}
 }
 
-ITypedElementDataStorageInterface::FQueryResult UEditorDataStorage::RunQuery(QueryHandle Query)
+IEditorDataStorageProvider::FQueryResult UEditorDataStorage::RunQuery(QueryHandle Query)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.RunQuery);
 
@@ -1035,8 +1035,8 @@ ITypedElementDataStorageInterface::FQueryResult UEditorDataStorage::RunQuery(Que
 	}
 }
 
-ITypedElementDataStorageInterface::FQueryResult UEditorDataStorage::RunQuery(
-	QueryHandle Query, ITypedElementDataStorageInterface::DirectQueryCallbackRef Callback)
+IEditorDataStorageProvider::FQueryResult UEditorDataStorage::RunQuery(
+	QueryHandle Query, IEditorDataStorageProvider::DirectQueryCallbackRef Callback)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.RunQuery);
 
@@ -1052,9 +1052,9 @@ ITypedElementDataStorageInterface::FQueryResult UEditorDataStorage::RunQuery(
 	}
 }
 
-ITypedElementDataStorageInterface::FQueryResult UEditorDataStorage::RunQuery(
+IEditorDataStorageProvider::FQueryResult UEditorDataStorage::RunQuery(
 	QueryHandle Query, UE::Editor::DataStorage::EDirectQueryExecutionFlags Flags,
-	ITypedElementDataStorageInterface::DirectQueryCallbackRef Callback)
+	IEditorDataStorageProvider::DirectQueryCallbackRef Callback)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(TEDS.RunQuery);
 

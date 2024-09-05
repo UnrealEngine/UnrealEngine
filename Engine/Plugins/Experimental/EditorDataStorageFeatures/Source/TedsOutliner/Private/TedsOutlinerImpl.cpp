@@ -203,7 +203,7 @@ TSharedRef<SWidget> FTedsOutlinerImpl::CreateLabelWidgetForItem(DataStorage::Row
 
 		for(const FName& Purpose : Purposes)
 		{
-			StorageUi->CreateWidgetConstructors(Purpose, ITypedElementDataStorageUiInterface::EMatchApproach::LongestMatch, ColumnTypes, {},
+			StorageUi->CreateWidgetConstructors(Purpose, IEditorDataStorageUiProvider::EMatchApproach::LongestMatch, ColumnTypes, {},
 					[&OutWidgetConstructorPtr, ColumnTypes, &bFoundWidget](
 					TUniquePtr<FTypedElementWidgetConstructor> CreatedConstructor, 
 					TConstArrayView<TWeakObjectPtr<const UScriptStruct>> MatchedColumnTypes)
@@ -734,17 +734,17 @@ void FTedsOutlinerImpl::Tick()
 	}
 }
 
-ITypedElementDataStorageInterface* FTedsOutlinerImpl::GetStorage() const
+IEditorDataStorageProvider* FTedsOutlinerImpl::GetStorage() const
 {
 	return Storage;
 }
 
-ITypedElementDataStorageUiInterface* FTedsOutlinerImpl::GetStorageUI() const
+IEditorDataStorageUiProvider* FTedsOutlinerImpl::GetStorageUI() const
 {
 	return StorageUi;
 }
 
-ITypedElementDataStorageCompatibilityInterface* FTedsOutlinerImpl::GetStorageCompatibility() const
+IEditorDataStorageCompatibilityProvider* FTedsOutlinerImpl::GetStorageCompatibility() const
 {
 	return StorageCompatibility;
 }

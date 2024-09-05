@@ -15,8 +15,8 @@
 
 #define LOCTEXT_NAMESPACE "FAssetDataLabelWidgetConstructor"
 
-void UAssetDataLabelWidgetFactory::RegisterWidgetConstructors(ITypedElementDataStorageInterface& DataStorage,
-                                                              ITypedElementDataStorageUiInterface& DataStorageUi) const
+void UAssetDataLabelWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
+                                                              IEditorDataStorageUiProvider& DataStorageUi) const
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FAssetDataLabelWidgetConstructor>(
@@ -34,8 +34,8 @@ FAssetDataLabelWidgetConstructor::FAssetDataLabelWidgetConstructor(const UScript
 {
 }
 
-TSharedPtr<SWidget> FAssetDataLabelWidgetConstructor::CreateWidget(ITypedElementDataStorageInterface* DataStorage,
-	ITypedElementDataStorageUiInterface* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
+TSharedPtr<SWidget> FAssetDataLabelWidgetConstructor::CreateWidget(IEditorDataStorageProvider* DataStorage,
+	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow,
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	if (DataStorage->IsRowAvailable(TargetRow))
@@ -97,7 +97,7 @@ TSharedPtr<SWidget> FAssetDataLabelWidgetConstructor::CreateWidget(ITypedElement
 }
 
 FText FAssetDataLabelWidgetConstructor::ConstructToolTip(
-	ITypedElementDataStorageInterface* DataStorage, UE::Editor::DataStorage::RowHandle DataRow)
+	IEditorDataStorageProvider* DataStorage, UE::Editor::DataStorage::RowHandle DataRow)
 {
 	TStringBuilder<1024> ToolTip;
 	if (FNameColumn* ItemName = DataStorage->GetColumn<FNameColumn>(DataRow))

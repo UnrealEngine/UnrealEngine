@@ -17,7 +17,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementIndexHasher.h"
 
-void UTedsAssetDataFactory::RegisterQueries(ITypedElementDataStorageInterface& DataStorage)
+void UTedsAssetDataFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
 {
 	using namespace UE::Editor::DataStorage::Queries;
 
@@ -65,7 +65,7 @@ void UTedsAssetDataFactory::RegisterQueries(ITypedElementDataStorageInterface& D
 		);
 }
 
-void UTedsAssetDataFactory::PreRegister(ITypedElementDataStorageInterface& DataStorage)
+void UTedsAssetDataFactory::PreRegister(IEditorDataStorageProvider& DataStorage)
 {
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::Get().GetModulePtr<FContentBrowserModule>("ContentBrowser"))
 	{
@@ -73,7 +73,7 @@ void UTedsAssetDataFactory::PreRegister(ITypedElementDataStorageInterface& DataS
 	}
 }
 
-void UTedsAssetDataFactory::PreShutdown(ITypedElementDataStorageInterface& DataStorage)
+void UTedsAssetDataFactory::PreShutdown(IEditorDataStorageProvider& DataStorage)
 {
 	if (FContentBrowserModule* ContentBrowserModule = FModuleManager::Get().GetModulePtr<FContentBrowserModule>("ContentBrowser"))
 	{
@@ -81,7 +81,7 @@ void UTedsAssetDataFactory::PreShutdown(ITypedElementDataStorageInterface& DataS
 	}
 }
 
-void UTedsAssetDataFactory::OnSetFolderColor(const FString& Path, ITypedElementDataStorageInterface* DataStorage)
+void UTedsAssetDataFactory::OnSetFolderColor(const FString& Path, IEditorDataStorageProvider* DataStorage)
 {
 	const UE::Editor::DataStorage::IndexHash PathHash = UE::Editor::DataStorage::GenerateIndexHash(FName(Path));
 	const UE::Editor::DataStorage::RowHandle Row = DataStorage->FindIndexedRow(PathHash);

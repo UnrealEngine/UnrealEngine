@@ -23,8 +23,8 @@ TSharedPtr<SWidget> FTypedElementWidgetConstructor_Override::CreateWidget(
 }
 
 bool FTypedElementWidgetConstructor_Override::FinalizeWidget(
-	ITypedElementDataStorageInterface* DataStorage,
-	ITypedElementDataStorageUiInterface* DataStorageUi,
+	IEditorDataStorageProvider* DataStorage,
+	IEditorDataStorageUiProvider* DataStorageUi,
 	UE::Editor::DataStorage::RowHandle Row,
 	const TSharedPtr<SWidget>& Widget)
 {
