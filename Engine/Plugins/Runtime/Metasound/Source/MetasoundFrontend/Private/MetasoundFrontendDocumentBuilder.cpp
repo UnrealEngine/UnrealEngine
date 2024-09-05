@@ -2101,7 +2101,6 @@ FMetasoundFrontendClassName FMetaSoundFrontendDocumentBuilder::GenerateNewClassN
 {
 	using namespace Metasound::Frontend;
 	FMetasoundFrontendClassMetadata& Metadata = GetDocumentChecked().RootGraph.Metadata;
-	const FMetasoundFrontendClassName OldClassName = Metadata.GetClassName();
 	const FMetasoundFrontendClassName NewClassName(FName(), FName(*FGuid::NewGuid().ToString()), FName());
 	Metadata.SetClassName(NewClassName);
 	return NewClassName;
@@ -4441,27 +4440,59 @@ bool FMetaSoundFrontendDocumentBuilder::UnlinkVariableNode(const FGuid& InNodeID
 	return false;
 }
 
-bool FMetaSoundFrontendDocumentBuilder::UpdateDependencyClassNames(const TMap<FMetasoundFrontendClassName, FMetasoundFrontendClassName>& OldToNewReferencedClassNames)
+#if WITH_EDITOR
+bool FMetaSoundFrontendDocumentBuilder::UpdateDependencyRegistryData(const TMap<Metasound::Frontend::FNodeRegistryKey, Metasound::Frontend::FNodeRegistryKey>& OldToNewClassKeys)
 {
-	if (!DocumentDelegates.IsValid())
+	using namespace Metasound::Frontend;
+
+	bool bUpdated = false;
+	if (DocumentDelegates.IsValid())
 	{
-		return false;
+		FMetasoundFrontendDocument& Document = GetDocumentChecked();
+		for (FMetasoundFrontendClass& Dependency : Document.Dependencies)
+		{
+			const FNodeRegistryKey OldKey(Dependency.Metadata);
+			if (const FNodeRegistryKey* NewKey = OldToNewClassKeys.Find(OldKey))
+			{
+				if (Dependency.Metadata.GetType() == EMetasoundFrontendClassType::External)
+				{
+					bUpdated = true;
+					const int32* DependencyIndex = DocumentCache->FindDependencyIndex(Dependency.ID);
+					check(DependencyIndex);
+					DocumentDelegates->OnRenamingDependencyClass.Broadcast(*DependencyIndex, NewKey->ClassName);
+					Dependency.Metadata.SetType(NewKey->Type);
+					Dependency.Metadata.SetClassName(NewKey->ClassName);
+					Dependency.Metadata.SetVersion(NewKey->Version);
+				}
+			}
+		}
+
+#if WITH_EDITORONLY_DATA
+		if (bUpdated)
+		{
+			Document.Metadata.ModifyContext.SetDocumentModified();
+		}
+#endif // WITH_EDITORONLY_DATA
 	}
 
-	for (FMetasoundFrontendClass& Dependency : GetDocumentChecked().Dependencies)
-	{
-		const FMetasoundFrontendClassName OldName = Dependency.Metadata.GetClassName();
-		if (const FMetasoundFrontendClassName* NewName = OldToNewReferencedClassNames.Find(OldName))
-		{
-			const int32* DependencyIndex = DocumentCache->FindDependencyIndex(Dependency.ID);
-			check(DependencyIndex);
-			DocumentDelegates->OnRenamingDependencyClass.Broadcast(*DependencyIndex, *NewName);
-			Dependency.Metadata.SetClassName(*NewName);
-		}
-	}
-	
-	return true;
+	return bUpdated;
 }
+
+bool FMetaSoundFrontendDocumentBuilder::UpdateDependencyClassNames(const TMap<FMetasoundFrontendClassName, FMetasoundFrontendClassName>& OldToNewReferencedClassNames)
+{
+	using namespace Metasound::Frontend;
+
+	TMap<FNodeRegistryKey, FNodeRegistryKey> OldToNewKeys;
+	Algo::Transform(OldToNewReferencedClassNames, OldToNewKeys, [](const TPair<FMetasoundFrontendClassName, FMetasoundFrontendClassName>& ClassNamePair)
+	{
+		return TPair<FNodeRegistryKey, FNodeRegistryKey>(
+			FNodeRegistryKey(EMetasoundFrontendClassType::External, ClassNamePair.Key, FMetasoundFrontendVersionNumber()),
+			FNodeRegistryKey(EMetasoundFrontendClassType::External, ClassNamePair.Value, FMetasoundFrontendVersionNumber())
+		);
+	});
+	return UpdateDependencyRegistryData(OldToNewKeys);
+}
+#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 bool FMetaSoundFrontendDocumentBuilder::VersionInterfaces()

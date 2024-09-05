@@ -207,7 +207,13 @@ namespace Metasound::Frontend
 		// Try to load referenced assets of the given asset or return them if they are already loaded (non-recursive).
 		// @return - True if all referenced assets successfully loaded, false if not.
 		virtual bool TryLoadReferencedAssets(const FMetasoundAssetBase& InAssetBase, TArray<FMetasoundAssetBase*>& OutReferencedAssets) const = 0;
-			
+
+#if WITH_EDITOR
+		// Assigns a new arbitrary class name to the given document, which can cause references to be invalidated.
+		// (See
+		virtual bool ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) = 0;
+#endif // WITH_EDITOR
+
 		// Requests an async load of all async referenced assets of the input asset.
 		virtual void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase) = 0;
 

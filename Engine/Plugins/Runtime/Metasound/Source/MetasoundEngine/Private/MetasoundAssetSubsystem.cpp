@@ -9,6 +9,7 @@
 #include "Metasound.h"
 #include "MetasoundAssetBase.h"
 #include "MetasoundBuilderSubsystem.h"
+#include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundEngineAsset.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
@@ -152,9 +153,13 @@ namespace Metasound::Engine
 
 		void RebuildDenyListCache(const UAssetManager& InAssetManager);
 		void RegisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& Directories);
+
+#if WITH_EDITOR
+		bool ReplaceReferencesInDirectory(const TArray<FMetaSoundAssetDirectory>& InDirectories, const Metasound::Frontend::FNodeRegistryKey& OldClassKey, const Metasound::Frontend::FNodeRegistryKey& NewClassKey) const;
+#endif // WITH_EDITOR
 		void RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase);
 		void OnAssetScanComplete();
-		void SearchAndIterateDirectoryAssets(const TArray<FDirectoryPath>& InDirectories, TFunctionRef<void(const FAssetData&)> InFunction);
+		void SearchAndIterateDirectoryAssets(const TArray<FDirectoryPath>& InDirectories, TFunctionRef<void(const FAssetData&)> InFunction) const;
 		FMetasoundAssetBase* TryLoadAsset(const FSoftObjectPath& InObjectPath) const;
 		void UnregisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& Directories);
 
@@ -174,6 +179,7 @@ namespace Metasound::Engine
 		virtual const FMetasoundAssetBase* GetAsAsset(const UObject& InObject) const override;
 #if WITH_EDITOR
 		virtual TSet<FAssetInfo> GetReferencedAssetClasses(const FMetasoundAssetBase& InAssetBase) const override;
+		virtual bool ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface) override;
 #endif // WITH_EDITOR
 		virtual void IterateAssets(TFunctionRef<void(const FAssetKey, const TArray<FTopLevelAssetPath>&)> Iter) const override;
 		virtual void ReloadMetaSoundAssets() const override;
@@ -588,6 +594,48 @@ namespace Metasound::Engine
 		}
 		return MoveTemp(OutAssetInfos);
 	}
+
+	bool FMetaSoundAssetManager::ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface)
+	{
+#if WITH_EDITORONLY_DATA
+		UObject* MetaSoundObject = DocInterface.GetObject();
+		if (!MetaSoundObject)
+		{
+			return false;
+		}
+
+		FMetasoundAssetBase* AssetBase = GetAsAsset(*MetaSoundObject);
+		if (!AssetBase)
+		{
+			return false;
+		}
+
+		FMetaSoundFrontendDocumentBuilder& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(DocInterface);
+
+		const FMetasoundFrontendClassMetadata& ClassMetadata = Builder.GetConstDocumentChecked().RootGraph.Metadata;
+		const FTopLevelAssetPath Path(MetaSoundObject);
+
+		AssetBase->UnregisterGraphWithFrontend();
+
+		{
+			const FAssetKey OldAssetKey(ClassMetadata.GetClassName(), ClassMetadata.GetVersion());
+			AssetSubsystemPrivate::RemovePath(PathMap, OldAssetKey, Path);
+		}
+
+		Builder.GenerateNewClassName();
+
+		{
+			const FAssetKey NewAssetKey(ClassMetadata.GetClassName(), ClassMetadata.GetVersion());
+			AssetSubsystemPrivate::AddPath(PathMap, NewAssetKey, Path);
+		}
+
+		AssetBase->UpdateAndRegisterForExecution();
+		return true;
+
+#else // !WITH_EDITORONLY_DATA
+		return false;
+#endif // !WITH_EDITORONLY_DATA
+	}
 #endif // WITH_EDITOR
 
 	void FMetaSoundAssetManager::IterateAssets(TFunctionRef<void(const FAssetKey, const TArray<FTopLevelAssetPath>&)> Iter) const
@@ -725,6 +773,56 @@ namespace Metasound::Engine
 			}
 		}
 	}
+
+#if WITH_EDITOR
+	bool FMetaSoundAssetManager::ReplaceReferencesInDirectory(const TArray<FMetaSoundAssetDirectory>& InDirectories, const Metasound::Frontend::FNodeRegistryKey& OldClassKey, const Metasound::Frontend::FNodeRegistryKey& NewClassKey) const
+	{
+		using namespace Frontend;
+
+		bool bReferencesReplaced = false;
+
+#if WITH_EDITORONLY_DATA
+		if (!NewClassKey.IsValid())
+		{
+			return bReferencesReplaced;
+		}
+
+		FMetasoundFrontendClass NewClass;
+		const bool bNewClassExists = ISearchEngine::Get().FindClassWithHighestVersion(NewClassKey.ClassName, NewClass);
+		if (bNewClassExists)
+		{
+			TArray<FDirectoryPath> Directories;
+			Algo::Transform(InDirectories, Directories, [](const FMetaSoundAssetDirectory& AssetDir) { return AssetDir.Directory; });
+
+			TMap<FNodeRegistryKey, FNodeRegistryKey> OldToNewReferenceKeys = { { OldClassKey, NewClassKey } };
+			SearchAndIterateDirectoryAssets(Directories, [this, &bReferencesReplaced, &OldToNewReferenceKeys](const FAssetData& AssetData)
+			{
+				if (UObject* MetaSoundObject = AssetData.GetAsset())
+				{
+					MetaSoundObject->Modify();
+					FMetaSoundFrontendDocumentBuilder& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSoundObject);
+					const bool bDependencyUpdated = Builder.UpdateDependencyRegistryData(OldToNewReferenceKeys);
+					if (bDependencyUpdated)
+					{
+						bReferencesReplaced = true;
+						Builder.RemoveUnusedDependencies();
+						if (FMetasoundAssetBase* AssetBase = GetAsAsset(*MetaSoundObject); ensure(AssetBase))
+						{
+							AssetBase->RebuildReferencedAssetClasses();
+						}
+					}
+				}
+			});
+		}
+		else
+		{
+			UE_LOG(LogMetaSound, Display, TEXT("Cannot replace references in MetaSound assets found in given directory/directories: NewClass '%s' does not exist"), *NewClassKey.ToString());
+		}
+#endif // WITH_EDITORONLY_DATA
+
+		return bReferencesReplaced;
+	}
+#endif // WITH_EDITOR
 
 	void FMetaSoundAssetManager::RequestAsyncLoadReferencedAssets(FMetasoundAssetBase& InAssetBase)
 	{
@@ -1117,11 +1215,38 @@ UMetaSoundAssetSubsystem& UMetaSoundAssetSubsystem::GetChecked()
 	return *Subsystem;
 }
 
+#if WITH_EDITOR
+bool UMetaSoundAssetSubsystem::ReassignClassName(TScriptInterface<IMetaSoundDocumentInterface> DocInterface)
+{
+	using namespace Metasound::Engine;
+	return FMetaSoundAssetManager::GetChecked().ReassignClassName(DocInterface);
+}
+#endif // WITH_EDITOR
+
 void UMetaSoundAssetSubsystem::RegisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& InDirectories)
 {
 	using namespace Metasound::Engine;
 	FMetaSoundAssetManager::GetChecked().RegisterAssetClassesInDirectories(InDirectories);
 }
+
+#if WITH_EDITOR
+bool UMetaSoundAssetSubsystem::ReplaceReferencesInDirectory(
+	const TArray<FMetaSoundAssetDirectory>& InDirectories,
+	const FMetasoundFrontendClassName& OldClassName,
+	const FMetasoundFrontendClassName& NewClassName,
+	const FMetasoundFrontendVersionNumber OldVersion,
+	const FMetasoundFrontendVersionNumber NewVersion)
+{
+	using namespace Metasound::Engine;
+	using namespace Metasound::Frontend;
+
+	return FMetaSoundAssetManager::GetChecked().ReplaceReferencesInDirectory(
+		InDirectories,
+		FNodeRegistryKey(EMetasoundFrontendClassType::External, OldClassName, OldVersion),
+		FNodeRegistryKey(EMetasoundFrontendClassType::External, NewClassName, NewVersion)
+	);
+}
+#endif // WITH_EDITOR
 
 void UMetaSoundAssetSubsystem::UnregisterAssetClassesInDirectories(const TArray<FMetaSoundAssetDirectory>& InDirectories)
 {
