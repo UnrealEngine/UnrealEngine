@@ -3,15 +3,7 @@
 #include "Chimera/ChimeraAsset.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/BlendSpace.h"
-#include "DrawDebugHelpers.h"
 #include "PoseSearch/PoseSearchAssetSampler.h"
-
-namespace UE::Chimera
-{
-#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-TAutoConsoleVariable<bool> CVarAnimChimeraDebugDrawWarpTransforms(TEXT("a.Chimera.DebugDrawWarpTransforms"), false, TEXT("Enable / Disable Warp Transforms DebugDraw"));
-#endif
-}
 
 bool UChimeraAsset::IsLooping() const
 {
@@ -229,7 +221,7 @@ FTransform UChimeraAsset::GetDebugWarpOrigin(const UE::PoseSearch::FRole& Role, 
 }
 #endif // WITH_EDITOR
 
-void UChimeraAsset::CalculateWarpTransforms(float Time, const TArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms, const UWorld* DebugDrawWorld) const
+void UChimeraAsset::CalculateWarpTransforms(float Time, const TArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms) const
 {
 	check(ActorRootBoneTransforms.Num() == GetNumRoles());
 	check(FullAlignedActorRootBoneTransforms.Num() == GetNumRoles());
@@ -341,16 +333,6 @@ void UChimeraAsset::CalculateWarpTransforms(float Time, const TArrayView<const F
 	const FVector AssetReferencePosition = FindReferencePosition(AssetRootBoneTransforms, NormalizedWarpingWeightTranslation);
 	const FVector ActorsReferencePosition = FindReferencePosition(ActorRootBoneTransforms, NormalizedWarpingWeightTranslation);
 
-#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-	const bool bDrawWarpTransforms = UE::Chimera::CVarAnimChimeraDebugDrawWarpTransforms.GetValueOnAnyThread();
-	if (bDrawWarpTransforms)
-	{
-		DrawDebugCoordinateSystem(DebugDrawWorld, AssetReferencePosition, AssetReferenceOrientation.Rotator(), 10.f, false, 0.f, SDPG_Foreground);
-		DrawDebugCoordinateSystem(DebugDrawWorld, ActorsReferencePosition, ActorsReferenceOrientation.Rotator(), 10.f, false, 0.f, SDPG_Foreground);
-		DrawDebugCoordinateSystem(DebugDrawWorld, ActorsReferencePosition, WeightedActorsReferenceOrientation.Rotator(), 20.f, false, 0.f, SDPG_Foreground);
-	}
-#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-
 	// aligning all the actors to ActorsReferencePosition, WeightedActorsReferenceOrientation
 	const FTransform AssetReferenceTransform(AssetReferenceOrientation, AssetReferencePosition);
 	const FTransform ActorsReferenceTransform(WeightedActorsReferenceOrientation, ActorsReferencePosition);
@@ -359,12 +341,5 @@ void UChimeraAsset::CalculateWarpTransforms(float Time, const TArrayView<const F
 	for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
 	{
 		FullAlignedActorRootBoneTransforms[ItemIndex] = (AssetRootBoneTransforms[ItemIndex] * AssetReferenceInverseTransform) * ActorsReferenceTransform;
-
-#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-		if (bDrawWarpTransforms)
-		{
-			DrawDebugCoordinateSystem(DebugDrawWorld, FullAlignedActorRootBoneTransforms[ItemIndex].GetTranslation(), FullAlignedActorRootBoneTransforms[ItemIndex].Rotator(), 10.f, false, 0.f, SDPG_Foreground);
-		}
-#endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	}
 }

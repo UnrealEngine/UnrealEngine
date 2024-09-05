@@ -48,7 +48,6 @@ static FSearchResult InitSearchResult(const UE::PoseSearch::FSearchResult& Searc
 
 				// mapping MultiAnimAsset Roles to SearchContext.* indexes
 				TArray<FTransform, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> ActorRootBoneTransforms;
-				const UWorld* DebugDrawWorld = nullptr;
 				for (int32 MultiAnimAssetRoleIndex = 0; MultiAnimAssetRoleIndex < MultiAnimAsset->GetNumRoles(); ++MultiAnimAssetRoleIndex)
 				{
 					const UE::PoseSearch::FRole& ChimeraAssetRole = MultiAnimAsset->GetRole(MultiAnimAssetRoleIndex);
@@ -58,11 +57,6 @@ static FSearchResult InitSearchResult(const UE::PoseSearch::FSearchResult& Searc
 					{
 						const FTransform RootBoneTransform = AnimInstance->GetSkelMeshComponent()->GetBoneTransform(0);
 						ActorRootBoneTransforms.Add(RootBoneTransform);
-					
-						if (!DebugDrawWorld)
-						{
-							DebugDrawWorld = AnimInstance->GetWorld();
-						}
 					}
 				}
 
@@ -74,7 +68,7 @@ static FSearchResult InitSearchResult(const UE::PoseSearch::FSearchResult& Searc
 					FullAlignedActorRootBoneTransforms.SetNum(MultiAnimAsset->GetNumRoles());
 
 					// @todo: should it be SearchResult.AssetTime + DeltaTime?
-					MultiAnimAsset->CalculateWarpTransforms(SearchResult.AssetTime, ActorRootBoneTransforms, FullAlignedActorRootBoneTransforms, DebugDrawWorld);
+					MultiAnimAsset->CalculateWarpTransforms(SearchResult.AssetTime, ActorRootBoneTransforms, FullAlignedActorRootBoneTransforms);
 					ChimeraSearchResult.FullAlignedActorRootBoneTransforms.SetNum(MultiAnimAsset->GetNumRoles());
 
 					for (int32 ChimeraAssetRoleIndex = 0; ChimeraAssetRoleIndex < MultiAnimAsset->GetNumRoles(); ++ChimeraAssetRoleIndex)

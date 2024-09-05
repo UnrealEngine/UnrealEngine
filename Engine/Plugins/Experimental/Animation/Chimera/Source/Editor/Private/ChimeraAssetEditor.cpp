@@ -319,7 +319,6 @@ void FChimeraAssetViewModel::Tick(float DeltaSeconds)
 #if WITH_EDITORONLY_DATA
 	if (ChimeraAsset->bEnableDebugWarp && PreviewActors.Num() == ChimeraAsset->GetNumRoles())
 	{
-		const UWorld* DebugDrawWorld = nullptr;
 		TArray<FTransform, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> ActorTransforms;
 		ActorTransforms.SetNum(ChimeraAsset->GetNumRoles());
 		for (int32 ChimeraAssetRoleIndex = 0; ChimeraAssetRoleIndex < ChimeraAsset->GetNumRoles(); ++ChimeraAssetRoleIndex)
@@ -331,18 +330,11 @@ void FChimeraAssetViewModel::Tick(float DeltaSeconds)
 			check(PreviewActor.GetRole() == ChimeraAssetRole);
 
 			ActorTransforms[ChimeraAssetRoleIndex] = PreviewActor.GetDebugActorTransformFromSampler();
-			if (!DebugDrawWorld)
-			{
-				if (UAnimPreviewInstance* AnimPreviewInstance = PreviewActor.GetAnimPreviewInstance())
-				{
-					DebugDrawWorld = AnimPreviewInstance->GetWorld();
-				}
-			}
 		}
 
 		TArray<FTransform, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> FullAlignedActorTransforms;
 		FullAlignedActorTransforms.SetNum(ChimeraAsset->GetNumRoles());
-		ChimeraAsset->CalculateWarpTransforms(PlayTime, ActorTransforms, FullAlignedActorTransforms, DebugDrawWorld);
+		ChimeraAsset->CalculateWarpTransforms(PlayTime, ActorTransforms, FullAlignedActorTransforms);
 
 		for (int32 ChimeraAssetRoleIndex = 0; ChimeraAssetRoleIndex < ChimeraAsset->GetNumRoles(); ++ChimeraAssetRoleIndex)
 		{
