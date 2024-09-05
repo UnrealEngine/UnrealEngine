@@ -118,7 +118,6 @@ const nodeOptionFieldsPrototype = {
 	streamName: '',
 	streamSubpath: '',
 	uniqueBranch: false,
-	workspace: '',
 
 	graphNodeColor: '',
 

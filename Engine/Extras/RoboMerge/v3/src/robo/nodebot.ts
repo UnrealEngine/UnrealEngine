@@ -128,12 +128,6 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		this.initTickJournal()
 
-		if (!this.branch.workspace) {
-			throw new Error(`Branch ${this.fullName} has no valid workspace specified`)
-		}
-
-		// not looking for min CL of edges any more
-
 		// Finally after setup, create the edges. (Edges may rely on NodeBot data for setup, so always do this last.)
 		this.edges = this.createEdges()
 	}
@@ -667,7 +661,8 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const edgeMap = new Map<string, EdgeBot>([[edge.targetBranch.upperName, edge]])
 		let integratedCl: Change | null = null // Set to possible undefines as we use this in the finally clause
 		try {
-			const processResult = await this._createChangeInfo(blockageChange, edgeMap, this.p4.username, targetBranch.workspace, targetBranch)
+			const workspace = await edge.getWorkspace()
+			const processResult = await this._createChangeInfo(blockageChange, edgeMap, this.p4.username, workspace, targetBranch)
 			if (!processResult.info) {
 				return {
 					success: false, 
@@ -711,7 +706,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			integratedCl = p4ChangeResult as Change
 
 			// Unshelve 
-			if (!await this.p4.unshelve(targetBranch.workspace, integratedCl.change)) {
+			if (!await this.p4.unshelve(workspace, integratedCl.change)) {
 				return { 
 					success: false, 
 					message: `Unable to unshelve CL ${integratedCl.change}`

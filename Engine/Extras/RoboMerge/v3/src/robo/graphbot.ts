@@ -3,8 +3,7 @@
 import * as Sentry from '@sentry/node';
 import { ContextualLogger } from '../common/logger';
 import { Mailer } from '../common/mailer';
-import * as p4util from '../common/p4util';
-import { PerforceContext, Workspace } from '../common/perforce';
+import { PerforceContext } from '../common/perforce';
 import { AutoBranchUpdater } from './autobranchupdater';
 import { bindBadgeHandler } from './badges';
 import { Bot } from './bot-interfaces';
@@ -184,20 +183,6 @@ export class GraphBot implements GraphInterface, BotEventHandler {
 		const msg = `${who} restarted bot ${this.branchGraph.botname}`
 		this.botLogger.info(msg)
 		postToRobomergeAlerts(msg)
-
-		if (this.branchGraph.branches.length !== 0) {
-			const workspaces = this.branchGraph.branches.map(branch => 
-				[(branch.workspace as Workspace).name || (branch.workspace as string),
-				branch.rootPath]) as [string, string][]
-			const mirrorWorkspace = AutoBranchUpdater.getMirrorWorkspace(this)
-			if (mirrorWorkspace) {
-				// add /... to match branches' rootPath format
-				workspaces.push([mirrorWorkspace.name, mirrorWorkspace.stream + '/...'])
-			}
-
-			this.botLogger.info('Cleaning all workspaces')
-			await p4util.cleanWorkspaces(this.p4, workspaces)
-		}
 
 		await this.startBotsAsync()
 	}

@@ -5,13 +5,12 @@ import { OnUncaughtException, OnUnhandledRejection } from '@sentry/node/dist/int
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import * as p4util from '../common/p4util';
 import { Analytics } from '../common/analytics';
 import { Arg, readProcessArgs } from '../common/args';
 import { _setTimeout } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
 import { Mailer } from '../common/mailer';
-import { ClientSpec, getPerforceUsername, getRootDirectoryForBranch, initializePerforce, PerforceContext } from '../common/perforce';
+import { getPerforceUsername, initializePerforce, PerforceContext } from '../common/perforce';
 import { BuildVersion, VersionReader } from '../common/version';
 import { CertFiles } from '../common/webserver';
 import { addBranchGraph, Graph, GraphAPI } from '../new/graph';
@@ -34,9 +33,6 @@ import * as Preview from './preview'
 // Begin by intializing our logger and version reader
 const roboStartupLogger = new ContextualLogger('Robo Startup')
 VersionReader.init(roboStartupLogger)
-
-// I seem to have broken this
-const DEBUG_SKIP_BRANCH_SETUP = false;
 
 const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 	botname: {
@@ -272,88 +268,6 @@ export class RoboMerge {
 	}
 }
 
-async function _getExistingWorkspaces(user?: string) {
-	const existingWorkspacesObjects = await robo.p4.find_workspaces(user, {includeUnloaded: true});
-	return new Map<string, ClientSpec>(existingWorkspacesObjects.map((ws: ClientSpec) => [ws.client, ws]));
-}
-
-async function _initWorkspacesForGraphBot(graphBot: GraphBot, existingWorkspaces: Map<string, ClientSpec>, logger: ContextualLogger) {
-	// name and depot root pair
-	const workspacesToReset: [string, string][] = []
-	let reloadedWorkspaces = []
-
-	for (const branch of graphBot.branchGraph.branches) {
-		if (branch.workspace !== null) {
-			logger.info(`Using manually configured workspace ${branch.workspace} for branch ${branch.name}`);
-			continue;
-		}
-
-		// name the workspace
-		let workspaceName = branch.config.workspaceNameOverride || ['ROBOMERGE', branch.parent.botname, branch.name].join('_');
-		const p4username = getPerforceUsername()
-		if (p4username !== 'robomerge') {
-			workspaceName = [p4username!.toUpperCase(), process.platform.toUpperCase(), workspaceName].join('_')
-		}
-		branch.workspace = workspaceName.replace(/[\/\.-\s]/g, "_").replace(/_+/g,"_");
-
-		const ws = branch.workspace;
-
-		// ensure root directory exists (we set the root diretory to be the cwd)
-		const path = getRootDirectoryForBranch(ws);
-		if (!fs.existsSync(path)) {
-			logger.info(`Making directory ${path}`);
-			fs.mkdirSync(path);
-		}
-
-		// see if we already have this workspace
-		const clientSpec = existingWorkspaces.get(ws)
-		if (clientSpec && clientSpec.Stream === branch.stream) {
-			if (clientSpec.IsUnloaded) {
-				reloadedWorkspaces.push(robo.p4.reloadWorkspace(ws))
-			}
-			workspacesToReset.push([ws, branch.rootPath])
-		}
-		else {
-			const params: any = {};
-			if (branch.stream) {
-				params['Stream'] = branch.stream;
-			}
-			else {
-				params['View'] = [
-					`${branch.rootPath} //${ws}/...`
-				];
-			}
-
-			await robo.p4.newGraphBotWorkspace(ws, params);
-
-			// if we're on linux, remove the directory whenever we create the workspace for the first time
-			if (process.platform === "linux") {
-				const dir = '/src/' + branch.workspace;
-				logger.info(`Cleaning ${dir}...`);
-
-				// delete the directory contents (but not the directory)
-				require('child_process').execSync(`rm -rf ${dir}/*`);
-			}
-			else {
-				await robo.p4.clean(branch.workspace);
-			}
-		}
-	}
-
-	await Promise.all(reloadedWorkspaces)
-	if (workspacesToReset.length > 0) {
-		logger.info('The following workspaces already exist and will be reset: ' + workspacesToReset.join(', '))
-		await p4util.cleanWorkspaces(robo.p4, workspacesToReset)
-	}
-}
-
-async function _initBranchWorkspacesForAllBots(logger: ContextualLogger) {
-	const existingWorkspaces = await _getExistingWorkspaces();
-	for (const graphBot of robo.graphBots.values()) {
-		await _initWorkspacesForGraphBot(graphBot, existingWorkspaces, logger);
-	}
-}
-
 // should be called after data directory has been synced, to get latest email template
 function _initMailer(logger: ContextualLogger) {
 	robo.mailer = new Mailer(roboAnalytics!, logger, args.noMail);
@@ -387,7 +301,6 @@ let specReloadEntryCount = 0
 async function _onBranchSpecReloaded(graphBot: GraphBot, logger: ContextualLogger) {
 	try {
 		++specReloadEntryCount
-		await _initWorkspacesForGraphBot(graphBot, await _getExistingWorkspaces(), logger)
 	}
 	finally {
 		--specReloadEntryCount
@@ -499,9 +412,6 @@ async function init(logger: ContextualLogger) {
 
 	_initMailer(logger)
 	await _initGraphBots(logger)
-	if (!DEBUG_SKIP_BRANCH_SETUP) {
-		await _initBranchWorkspacesForAllBots(logger)
-	}
 
 	const graph = new Graph
 	robo.graph = new GraphAPI(graph)

@@ -91,6 +91,11 @@ export interface DescribeResult {
 	date: Date | null
 }
 
+export interface EdgeServer {
+	id: string, 
+	address: string
+}
+
 /**
 	Example tracing output
 
@@ -681,13 +686,6 @@ export class PerforceContext {
 				throw reason
 			}
 
-			let [err, output] = reason
-
-			// if this change has already been integrated, this is a special return (still a success)
-			if (!output.includes("Revision chars (@, #) not allowed in")) {
-				throw err
-			}
-
 			const errorMsg = `Attempted to find workspaces for invalid user ${user || this.username}`
 			this.logger.error(errorMsg)
 			postToRobomergeAlerts(errorMsg)
@@ -696,11 +694,37 @@ export class PerforceContext {
 		return workspaces as ClientSpec[];
 	}
 
-	find_workspace_by_name(workspaceName: string) {
-		return this.execAndParse(null, ['clients', '-E', workspaceName]);
+	async find_workspace_by_name(workspaceName: string, options?: {edgeServerAddress?: string, includeUnloaded?: boolean}) {
+
+		const edgeServerAddress = options && options.edgeServerAddress
+		const includeUnloaded = options && options.includeUnloaded
+
+		let args = ['clients', '-E', workspaceName]
+
+		// -a to include workspaces on edge servers
+		if (!edgeServerAddress) {
+			// find all
+			args.push('-a')
+		}
+
+		let opts: ExecOpts = {}
+		if (edgeServerAddress && edgeServerAddress !== 'commit') {
+			opts.edgeServerAddress = edgeServerAddress
+		}
+
+		if (edgeServerAddress) {
+			args.push('-a')
+		}
+
+		let result = await this.execAndParse(null, args, opts);
+		if (includeUnloaded && result.length == 0) {
+			result = await this.execAndParse(null, [...args, '-U'], opts)
+		}
+
+		return result
 	}
 
-	async getWorkspaceEdgeServer(workspaceName: string): Promise<{id: string, address: string} | null> {
+	async getWorkspaceEdgeServer(workspaceName: string): Promise<EdgeServer | null> {
 		const serverIdLine = await this._execP4(null, ['-ztag', '-F', '%ServerID%', 'client', '-o', workspaceName]) 
 		if (serverIdLine) {
 			const serverId = serverIdLine.trim()
@@ -770,7 +794,7 @@ export class PerforceContext {
 		return null
 	}
 
-	async newWorkspace(workspaceName: string, params: any, edgeServer?: {id: string, address: string}) {
+	async newWorkspace(workspaceName: string, params: any, edgeServer?: EdgeServer) {
 		params.Client = workspaceName
 		if (!('Root' in params)) {
 			params.Root = 'd:/ROBO/' + workspaceName // default windows path
@@ -817,7 +841,7 @@ export class PerforceContext {
 	}
 
 	// Create a new workspace for Robomerge GraphBot
-	async newGraphBotWorkspace(name: string, extraParams: any, edgeServer?: {id: string, address: string}) {
+	async newGraphBotWorkspace(name: string, extraParams: any, edgeServer?: EdgeServer) {
 		return this.newWorkspace(name, {Root: getRootDirectoryForBranch(name), ...extraParams}, edgeServer);
 	}
 

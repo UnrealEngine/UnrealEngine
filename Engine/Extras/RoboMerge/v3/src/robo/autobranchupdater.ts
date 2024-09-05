@@ -221,12 +221,15 @@ export class AutoBranchUpdater implements Bot {
 
 		const stream = this.graphBot.branchGraph.config.mirrorPath[0]
 
-		const workspaceQueryResult = await this.p4.find_workspace_by_name(workspace.name)
+		const workspaceQueryResult = await this.p4.find_workspace_by_name(workspace.name, {includeUnloaded: true})
 		if (workspaceQueryResult.length === 0) {
 			await this.p4.newWorkspace(workspace.name, {
 				Stream: stream,
 				Root: AutoBranchUpdater.config!.workspace.directory
 			})
+		}
+		else if (workspaceQueryResult[0].IsUnloaded) {
+			await this.p4.reloadWorkspace(workspace.name)
 		}
 
 		const {depotpath, realFilepath, mirrorFilepath} = workspace
