@@ -152,7 +152,7 @@ public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // FDMXEntityControllerRef used in args is deprecated. Leave it to that to raise deprecated warnings in C++.
 	UFUNCTION(BlueprintPure, meta = (DeprecatedFunction, DeprecationMessage = "Controllers are no longer used and deprecated in favor of the DMX Port System.", DisplayName = "ToController (ControllerReference)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Utilities|DMX")
 	static UDMXEntityController* Conv_ControllerRefToObj(const FDMXEntityControllerRef& InControllerRef);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "ToFixtureType (FixtureTypeReference)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Utilities|DMX")
 	static UDMXEntityFixtureType* Conv_FixtureTypeRefToObj(const FDMXEntityFixtureTypeRef& InFixtureTypeRef);
@@ -160,8 +160,10 @@ public:
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "ToFixturePatch (FixturePatchReference)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Utilities|DMX")
 	static UDMXEntityFixturePatch* Conv_FixturePatchRefToObj(const FDMXEntityFixturePatchRef& InFixturePatchRef);
 
-	UFUNCTION(BlueprintPure, meta = (DisplayName = "ToControllerRef (Controller)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Utilities|DMX")
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // FDMXEntityControllerRef used as ret val is deprecated. Leave it to that to raise deprecated warnings in C++.
+	UFUNCTION(BlueprintPure, meta = (DeprecatedFunction, DeprecationMessage = "Controllers are no longer used and deprecated in favor of the DMX Port System.", DisplayName = "ToControllerRef (Controller)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Utilities|DMX")
 	static FDMXEntityControllerRef Conv_ControllerObjToRef(UDMXEntityController* InController);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "ToFixtureTypeRef (FixtureType)", CompactNodeTitle = "->", BlueprintAutocast), Category = "Utilities|DMX")
 	static FDMXEntityFixtureTypeRef Conv_FixtureTypeObjToRef(UDMXEntityFixtureType* InFixtureType);
