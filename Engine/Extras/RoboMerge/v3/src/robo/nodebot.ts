@@ -1681,19 +1681,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 
 			if (blockAssetEdges.length > 0) {
-				const describeResult = await this.p4.describe(change.change)
 
-				let changeContainsAssets = false
-				for (const entry of describeResult!.entries) {
-					const fileExtIndex = entry.depotFile.lastIndexOf('.')
-					if (fileExtIndex !== -1) {
-						const fileExt = entry.depotFile.substring(fileExtIndex + 1)
-						if (fileExt === 'uasset' || fileExt === 'umap') {
-							changeContainsAssets = true
-							break
-						}
-					}
-				}
+				let uassetSize = this.p4.sizes(`//....uasset@=${change.change}`, true)
+				let umapSize = this.p4.sizes(`//....umap@=${change.change}`, true)
+
+				const changeContainsAssets = ((await uassetSize)[0].fileCount > 0 || (await umapSize)[0].fileCount > 0)
 
 				if (changeContainsAssets) {
 					for (const [edge, action] of blockAssetEdges) {

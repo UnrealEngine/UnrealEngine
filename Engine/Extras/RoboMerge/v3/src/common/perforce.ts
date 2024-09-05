@@ -1445,11 +1445,18 @@ export class PerforceContext {
 		return (await this.execAndParse(null, ['dirs', path])).map((dir: any) => dir.dir)
 	}
 
-	async files(path: string, maxFiles?: number) {
+	files(path: string, maxFiles?: number) {
 		const args = ['files',
 			...(maxFiles ? ['-m', maxFiles.toString()] : []),
 			path]
-		return await this.execAndParse(null, args);
+		return this.execAndParse(null, args);
+	}
+
+	sizes(path: string, summary?: boolean) {
+		const args = ['sizes',
+			...(summary ? ['-s'] : []),
+			path]
+		return this.execAndParse(null, args);
 	}
 
 	// update the fields on an existing CL using p4 change
