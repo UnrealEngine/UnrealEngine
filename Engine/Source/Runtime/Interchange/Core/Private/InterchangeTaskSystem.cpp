@@ -2,7 +2,6 @@
 
 #include "InterchangeTaskSystem.h"
 
-#include "AssetCompilingManager.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "Containers/Array.h"
@@ -12,7 +11,7 @@
 #include "HAL/CriticalSection.h"
 #include "HAL/Thread.h"
 #include "HAL/ThreadManager.h"
-#include "InterchangeEngineLogPrivate.h"
+#include "InterchangeLogPrivate.h"
 #include "Misc/CoreDelegates.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/GarbageCollection.h"
@@ -208,11 +207,7 @@ void UE::Interchange::FInterchangeTaskSystem::WaitUntilTasksComplete(const TArra
 				//Tick Interchange task system
 				Tick();
 
-				//Tick task graph game thread tasks
-				FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-
-				//Tick the all compiling manager
-				FAssetCompilingManager::Get().ProcessAsyncTasks(true);
+				OnTaskSystemTick.Broadcast();
 			}
 			return bTasksCompleted;
 		}, DeltaSecond);

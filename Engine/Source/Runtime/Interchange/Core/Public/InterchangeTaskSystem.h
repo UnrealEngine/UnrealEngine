@@ -11,6 +11,8 @@
 
 #define INTERCHANGE_INVALID_TASK_ID 0xFFFFFFFFFFFFFFFF
 
+DECLARE_MULTICAST_DELEGATE(FOnInterchangeTaskSystemTick)
+
 namespace UE::Interchange
 {
 	//Forward declare to add it has friend
@@ -46,22 +48,22 @@ namespace UE::Interchange
 			}
 		}
 
-		INTERCHANGEENGINE_API uint64 GetTaskId() const
+		INTERCHANGECORE_API uint64 GetTaskId() const
 		{
 			return TaskId;
 		}
 
-		INTERCHANGEENGINE_API virtual EInterchangeTaskThread GetTaskThread() const
+		INTERCHANGECORE_API virtual EInterchangeTaskThread GetTaskThread() const
 		{
 			return EInterchangeTaskThread::GameThread;
 		}
 
-		INTERCHANGEENGINE_API const TArray<uint64>& GetPrerequisiteTasks() const
+		INTERCHANGECORE_API const TArray<uint64>& GetPrerequisiteTasks() const
 		{
 			return PrerequisiteTasks;
 		}
 
-		INTERCHANGEENGINE_API EInterchangeTaskStatus GetTaskStatus() const
+		INTERCHANGECORE_API EInterchangeTaskStatus GetTaskStatus() const
 		{
 			FScopeLock TaskStatusLock(&TaskStatusCriticalSection);
 			return TaskStatus;
@@ -74,7 +76,7 @@ namespace UE::Interchange
 		 * this function, It must set the task status to Waiting and the task will be
 		 * re-execute later on another tick. This is the best way to implement a async wait.
 		 */
-		INTERCHANGEENGINE_API virtual void Execute() = 0;
+		INTERCHANGECORE_API virtual void Execute() = 0;
 
 		/**
 		 * Wait can be call only on game thread. Async thread wait can create dead lock by using all the thread resources.
@@ -91,13 +93,13 @@ namespace UE::Interchange
 		 * If your system need to wait and you already have some locks or you are under a unsafe place you need to redesign your system to
 		 * move the wait before you get to a unsafe call stack place to wait.
 		 */
-		INTERCHANGEENGINE_API void Wait() const;
+		INTERCHANGECORE_API void Wait() const;
 	protected:
 
 		//Only friend FInterchangeTaskSystem can set a new status
-		bool SetTaskStatus(EInterchangeTaskStatus NewTaskStatus);
+		INTERCHANGECORE_API bool SetTaskStatus(EInterchangeTaskStatus NewTaskStatus);
 
-		void SetPrerequisites(const TArray<uint64>& InPrerequisiteTasks);
+		INTERCHANGECORE_API void SetPrerequisites(const TArray<uint64>& InPrerequisiteTasks);
 
 	private:
 
@@ -151,30 +153,30 @@ namespace UE::Interchange
 		FInterchangeTaskSystem();
 
 		//The interchange task system is a singleton
-		static INTERCHANGEENGINE_API FInterchangeTaskSystem& Get();
+		static INTERCHANGECORE_API FInterchangeTaskSystem& Get();
 
 		/**
 		 * Add a task with some prerequisites. Return the task id.
 		 * If there is an issue the returned task id will be INTERCHANGE_INVALID_TASK_ID
 		 * The task will start when all prerequisites are done and some thread resource will be available.
 		 */
-		INTERCHANGEENGINE_API uint64 AddTask(TSharedPtr<FInterchangeTaskBase, ESPMode::ThreadSafe> Task, TArray<uint64>& TaskPrerequisites);
+		INTERCHANGECORE_API uint64 AddTask(TSharedPtr<FInterchangeTaskBase, ESPMode::ThreadSafe> Task, TArray<uint64>& TaskPrerequisites);
 
 		/**
 		 * Add a task without prerequisite. Return the task id.
 		 * If there is an issue the returned task id will be INTERCHANGE_INVALID_TASK_ID
 		 * The task will start when some thread resource will be available.
 		 */
-		INTERCHANGEENGINE_API uint64 AddTask(TSharedPtr<FInterchangeTaskBase, ESPMode::ThreadSafe> Task);
+		INTERCHANGECORE_API uint64 AddTask(TSharedPtr<FInterchangeTaskBase, ESPMode::ThreadSafe> Task);
 
 		/** Return the current task status */
-		INTERCHANGEENGINE_API EInterchangeTaskStatus GetTaskStatus(const uint64 TaskId) const;
+		INTERCHANGECORE_API EInterchangeTaskStatus GetTaskStatus(const uint64 TaskId) const;
 
 		/**
 		 * Cancel a task, you can control if you cancel also the prerequisites, and subsequents.
 		 * Canceling a task that is waiting will simply push it state to Done which will allow subsequent to be executed.
 		 */
-		INTERCHANGEENGINE_API void CancelTask(const uint64 TaskId, const bool bCancelPrerequisites);
+		INTERCHANGECORE_API void CancelTask(const uint64 TaskId, const bool bCancelPrerequisites);
 
 		/**
 		 * Wait can be call only on game thread. Async thread wait can create dead lock by using all the thread resources.
@@ -191,11 +193,18 @@ namespace UE::Interchange
 		 * If your system need to wait and you already have some locks or you are under a unsafe place you need to redesign your system to
 		 * move the wait before you get to a unsafe call stack place to wait.
 		 */
-		INTERCHANGEENGINE_API void WaitUntilTasksComplete(const TArray<uint64>& TasksToComplete);
+		INTERCHANGECORE_API void WaitUntilTasksComplete(const TArray<uint64>& TasksToComplete);
+
+		INTERCHANGECORE_API FOnInterchangeTaskSystemTick& OnTaskSystemTickDelegate()
+		{
+			return OnTaskSystemTick;
+		}
 
 	private:
 
 		static bool bIsCreatingSingleton;
+
+		FOnInterchangeTaskSystemTick OnTaskSystemTick;
 
 		//Internal cancel request with no lock, lock is handle by the caller (CancelTask)
 		void InternalAddCancelRequestNoLock(const uint64 TaskId, bool bCancelPrerequisites);

@@ -29,6 +29,7 @@
 #include "UsdWrappers/UsdTyped.h"
 
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h"
 #include "InterchangeManager.h"
 #include "InterchangeCameraNode.h"
@@ -39,6 +40,7 @@
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTranslatorHelper.h"
+#include "Mesh/InterchangeMeshPayload.h"
 #include "MovieSceneSection.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "StaticMeshAttributes.h"
@@ -2466,79 +2468,70 @@ void UInterchangeUSDTranslator::SetSettings(const UInterchangeTranslatorSettings
 	}
 }
 
-TFuture<TOptional<UE::Interchange::FMeshPayloadData>> UInterchangeUSDTranslator::GetMeshPayloadData(
+TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshPayloadData(
 	const FInterchangeMeshPayLoadKey& PayloadKey,
 	const FTransform& MeshGlobalTransform
 ) const
 {
 	using namespace UE::InterchangeUsdTranslator::Private;
-
-	return Async(
-		EAsyncExecution::TaskGraph,
-		[this, PayloadKey, MeshGlobalTransform]
-		{
-			TOptional<UE::Interchange::FMeshPayloadData> Result;
-
+	bool bSuccess = false;
+	TOptional<UE::Interchange::FMeshPayloadData> Result;
 #if USE_USD_SDK
-			UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
-			if (!ImplPtr)
-			{
-				return Result;
-			}
+	UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
+	if (!ImplPtr)
+	{
+		return Result;
+	}
 
-			UsdToUnreal::FUsdMeshConversionOptions OptionsCopy = ImplPtr->CachedMeshConversionOptions;
-			OptionsCopy.AdditionalTransform = MeshGlobalTransform;
+	UsdToUnreal::FUsdMeshConversionOptions OptionsCopy = ImplPtr->CachedMeshConversionOptions;
+	OptionsCopy.AdditionalTransform = MeshGlobalTransform;
 
-			bool bSuccess = false;
-			UE::Interchange::FMeshPayloadData MeshPayloadData;
-			switch (PayloadKey.Type)
-			{
-				case EInterchangeMeshPayLoadType::STATIC:
-				{
-					bSuccess = UE::InterchangeUsdTranslator::Private::GetStaticMeshPayloadData(
-						PayloadKey.UniqueId,
-						*ImplPtr,
-						OptionsCopy,
-						MeshPayloadData.MeshDescription
-					);
-					break;
-				}
-				case EInterchangeMeshPayLoadType::SKELETAL:
-				{
-					bSuccess = UE::InterchangeUsdTranslator::Private::GetSkeletalMeshPayloadData(
-						PayloadKey.UniqueId,
-						*ImplPtr,
-						OptionsCopy,
-						MeshPayloadData.MeshDescription,
-						MeshPayloadData.JointNames
-					);
-					break;
-				}
-				case EInterchangeMeshPayLoadType::MORPHTARGET:
-				{
-					bSuccess = UE::InterchangeUsdTranslator::Private::GetMorphTargetPayloadData(
-						PayloadKey.UniqueId,
-						*ImplPtr,
-						OptionsCopy,
-						MeshPayloadData.MeshDescription,
-						MeshPayloadData.MorphTargetName
-					);
-					break;
-				}
-				case EInterchangeMeshPayLoadType::NONE:	   // Fallthrough
-				default:
-					break;
-			}
-
-			if (bSuccess)
-			{
-				Result.Emplace(MeshPayloadData);
-			}
-#endif	  // USE_USD_SDK
-
-			return Result;
+	UE::Interchange::FMeshPayloadData MeshPayloadData;
+	switch (PayloadKey.Type)
+	{
+		case EInterchangeMeshPayLoadType::STATIC:
+		{
+			bSuccess = UE::InterchangeUsdTranslator::Private::GetStaticMeshPayloadData(
+				PayloadKey.UniqueId,
+				*ImplPtr,
+				OptionsCopy,
+				MeshPayloadData.MeshDescription
+			);
+			break;
 		}
-	);
+		case EInterchangeMeshPayLoadType::SKELETAL:
+		{
+			bSuccess = UE::InterchangeUsdTranslator::Private::GetSkeletalMeshPayloadData(
+				PayloadKey.UniqueId,
+				*ImplPtr,
+				OptionsCopy,
+				MeshPayloadData.MeshDescription,
+				MeshPayloadData.JointNames
+			);
+			break;
+		}
+		case EInterchangeMeshPayLoadType::MORPHTARGET:
+		{
+			bSuccess = UE::InterchangeUsdTranslator::Private::GetMorphTargetPayloadData(
+				PayloadKey.UniqueId,
+				*ImplPtr,
+				OptionsCopy,
+				MeshPayloadData.MeshDescription,
+				MeshPayloadData.MorphTargetName
+			);
+			break;
+		}
+		case EInterchangeMeshPayLoadType::NONE:	   // Fallthrough
+		default:
+			break;
+	}
+
+	if (bSuccess)
+	{
+		Result.Emplace(MeshPayloadData);
+	}
+#endif	  // USE_USD_SDK
+	return Result;
 }
 
 TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePayloadData(
@@ -2692,102 +2685,154 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeUSDTranslator::GetAni
 {
 	using namespace UE::Interchange;
 	using namespace UE::InterchangeUsdTranslator::Private;
-
+	//This is the results we return
 	TArray<UE::Interchange::FAnimationPayloadData> AnimationPayloads;
 
-#if USE_USD_SDK
-	TMap<FString, TArray<const UE::Interchange::FAnimationPayloadQuery*>> BatchedBakeQueries;
-	BatchedBakeQueries.Reserve(PayloadQueries.Num());
-
-	// Inspect the queries we got
-	TArray<TFuture<TArray<UE::Interchange::FAnimationPayloadData>>> AnimationPayloadFutures;
-	for (const UE::Interchange::FAnimationPayloadQuery& PayloadQuery : PayloadQueries)
+	//Maps to help sorting the queries by payload type
+	TArray<int32> BakeQueryIndexes;
+	TArray<TArray<UE::Interchange::FAnimationPayloadData>> BakeAnimationPayloads;
+	TArray<int32> CurveQueryIndexes;
+	TArray<TArray<UE::Interchange::FAnimationPayloadData>> CurveAnimationPayloads;
+	
+	//Get all curves with a parallel for
+	int32 PayloadCount = PayloadQueries.Num();
+	for (int32 PayloadIndex = 0; PayloadIndex < PayloadCount; ++PayloadIndex)
 	{
-		switch (PayloadQuery.PayloadKey.Type)
+		const UE::Interchange::FAnimationPayloadQuery& PayloadQuery = PayloadQueries[PayloadIndex];
+		EInterchangeAnimationPayLoadType QueryType = PayloadQuery.PayloadKey.Type;
+		if (QueryType == EInterchangeAnimationPayLoadType::BAKED)
 		{
-			case EInterchangeAnimationPayLoadType::CURVE:	 // Fallthrough
-			case EInterchangeAnimationPayLoadType::STEPCURVE:
-			{
-				// Property track animation queries.
-				//
-				// We're fine handling these in isolation (currently GetAnimationPayloadData is called with
-				// a single query at a time for these): Emit a separate task for each right away
-				AnimationPayloadFutures.Add(Async(
-					EAsyncExecution::TaskGraph,
-					[this, &PayloadQuery]
-					{
-						TArray<FAnimationPayloadData> Result;
-						FAnimationPayloadData AnimationPayLoadData{PayloadQuery.SceneNodeUniqueID, PayloadQuery.PayloadKey};
-						if (GetPropertyAnimationCurvePayloadData(Impl->UsdStage, PayloadQuery.PayloadKey.UniqueId, AnimationPayLoadData))
-						{
-							Result.Emplace(AnimationPayLoadData);
-						}
-						return Result;
-					}
-				));
-				break;
-			}
-			case EInterchangeAnimationPayLoadType::BAKED:
-			{
-				// Joint transform animation queries.
-				//
-				// Currently we'll receive the PayloadQueries for all joints of a skeletal animation on the same GetAnimationPayloadData
-				// call. Unfortunately in USD we must compute all joint transforms every time, even if all we need is data for a single
-				// joint. For efficiency then, we group up all the queries for the separate joints of the same skeleton into one batch
-				// task that we can resolve in one pass
-				const FString BakedQueryHash = HashAnimPayloadQuery(PayloadQuery);
-				TArray<const UE::Interchange::FAnimationPayloadQuery*>& Queries = BatchedBakeQueries.FindOrAdd(BakedQueryHash);
-				Queries.Add(&PayloadQuery);
-				break;
-			}
-			case EInterchangeAnimationPayLoadType::MORPHTARGETCURVE:
-			{
-				// Morph target curve queries.
-				AnimationPayloadFutures.Add(Async(
-					EAsyncExecution::TaskGraph,
-					[this, &PayloadQuery]
-					{
-						TArray<FAnimationPayloadData> Result;
-						FAnimationPayloadData AnimationPayLoadData{PayloadQuery.SceneNodeUniqueID, PayloadQuery.PayloadKey};
-						if (GetMorphTargetAnimationCurvePayloadData(*Impl, PayloadQuery.PayloadKey.UniqueId, AnimationPayLoadData))
-						{
-							Result.Emplace(AnimationPayLoadData);
-						}
-						return Result;
-					}
-				));
-				break;
-			}
-			case EInterchangeAnimationPayLoadType::NONE:
-			default:
-			{
-				break;
-			}
+			BakeQueryIndexes.Add(PayloadIndex);
+		}
+		else
+		{
+			CurveQueryIndexes.Add(PayloadIndex);
 		}
 	}
 
-	// Emit the batched joint transform animation tasks
-	for (const TPair<FString, TArray<const UE::Interchange::FAnimationPayloadQuery*>>& BatchedBakedQueryPair : BatchedBakeQueries)
+	
+#if USE_USD_SDK
+
+	//Import the Baked curve payloads
+	if(BakeQueryIndexes.Num() > 0)
 	{
-		AnimationPayloadFutures.Add(Async(
-			EAsyncExecution::TaskGraph,
-			[this, &BatchedBakedQueryPair]
+		int32 BakePayloadCount = BakeQueryIndexes.Num();
+		TMap<FString, TArray<const UE::Interchange::FAnimationPayloadQuery*>> BatchedBakeQueries;
+		BatchedBakeQueries.Reserve(BakePayloadCount);
+		
+		//Get the BAKED transform synchronously, since there is some interchange task that parallel them
+		for (int32 BakePayloadIndex = 0; BakePayloadIndex < BakePayloadCount; ++BakePayloadIndex)
+		{
+			if (!ensure(BakeQueryIndexes.IsValidIndex(BakePayloadIndex)))
 			{
-				const TArray<const UE::Interchange::FAnimationPayloadQuery*>& Queries = BatchedBakedQueryPair.Value;
-				TArray<UE::Interchange::FAnimationPayloadData> Result;
-				if (GetJointAnimationCurvePayloadData(*Impl, Queries, Result))
-				{
-					return Result;
-				}
-				return TArray<UE::Interchange::FAnimationPayloadData>{};
+				continue;
 			}
-		));
+			int32 PayloadIndex = BakeQueryIndexes[BakePayloadIndex];
+			if (!PayloadQueries.IsValidIndex(PayloadIndex))
+			{
+				continue;
+			}
+			const UE::Interchange::FAnimationPayloadQuery& PayloadQuery = PayloadQueries[PayloadIndex];
+			check(PayloadQuery.PayloadKey.Type == EInterchangeAnimationPayLoadType::BAKED);
+			// Joint transform animation queries.
+			//
+			// Currently we'll receive the PayloadQueries for all joints of a skeletal animation on the same GetAnimationPayloadData
+			// call. Unfortunately in USD we must compute all joint transforms every time, even if all we need is data for a single
+			// joint. For efficiency then, we group up all the queries for the separate joints of the same skeleton into one batch
+			// task that we can resolve in one pass
+			const FString BakedQueryHash = HashAnimPayloadQuery(PayloadQuery);
+			TArray<const UE::Interchange::FAnimationPayloadQuery*>& Queries = BatchedBakeQueries.FindOrAdd(BakedQueryHash);
+			Queries.Add(&PayloadQuery);
+		}
+		// Emit the batched joint transform animation tasks
+		for (const TPair<FString, TArray<const UE::Interchange::FAnimationPayloadQuery*>>& BatchedBakedQueryPair : BatchedBakeQueries)
+		{
+			const TArray<const UE::Interchange::FAnimationPayloadQuery*>& Queries = BatchedBakedQueryPair.Value;
+			TArray<UE::Interchange::FAnimationPayloadData> Result;
+			GetJointAnimationCurvePayloadData(*Impl, Queries, Result);
+			BakeAnimationPayloads.Add(Result);
+		}
+
+		// Append the bake curves results
+		for (TArray<UE::Interchange::FAnimationPayloadData>& AnimationPayload : BakeAnimationPayloads)
+		{
+			AnimationPayloads.Append(AnimationPayload);
+		}
 	}
 
-	// Wait for all async tasks to complete and collect the results
-	for (TFuture<TArray<UE::Interchange::FAnimationPayloadData>>& AnimationPayloadFuture : AnimationPayloadFutures)
+	//Import normal curves
+	if(CurveQueryIndexes.Num() > 0)
 	{
-		AnimationPayloads.Append(AnimationPayloadFuture.Get());
+		auto GetAnimPayloadLambda = [&](int32 PayloadIndex)
+			{
+				if (!PayloadQueries.IsValidIndex(PayloadIndex))
+				{
+					return;
+				}
+				const UE::Interchange::FAnimationPayloadQuery& PayloadQuery = PayloadQueries[PayloadIndex];
+				EInterchangeAnimationPayLoadType PayloadType = PayloadQuery.PayloadKey.Type;
+				if(PayloadType == EInterchangeAnimationPayLoadType::CURVE
+					|| PayloadType == EInterchangeAnimationPayLoadType::STEPCURVE)
+				{
+					// Property track animation queries.
+					//
+					// We're fine handling these in isolation (currently GetAnimationPayloadData is called with
+					// a single query at a time for these): Emit a separate task for each right away
+					FAnimationPayloadData AnimationPayLoadData{ PayloadQuery.SceneNodeUniqueID, PayloadQuery.PayloadKey };
+					if (GetPropertyAnimationCurvePayloadData(Impl->UsdStage, PayloadQuery.PayloadKey.UniqueId, AnimationPayLoadData))
+					{
+						CurveAnimationPayloads[PayloadIndex].Emplace(AnimationPayLoadData);
+					}
+				}
+				else if(PayloadType == EInterchangeAnimationPayLoadType::MORPHTARGETCURVE)
+				{
+					// Morph target curve queries.
+					FAnimationPayloadData AnimationPayLoadData{ PayloadQuery.SceneNodeUniqueID, PayloadQuery.PayloadKey };
+					if (GetMorphTargetAnimationCurvePayloadData(*Impl, PayloadQuery.PayloadKey.UniqueId, AnimationPayLoadData))
+					{
+						CurveAnimationPayloads[PayloadIndex].Emplace(AnimationPayLoadData);
+					}
+				}
+			};
+
+		//Get all curves with a parallel for if there is many
+		int32 CurvePayloadCount = CurveQueryIndexes.Num();
+		CurveAnimationPayloads.AddDefaulted(CurvePayloadCount);
+		const int32 BatchSize = 10;
+		if (CurvePayloadCount > BatchSize)
+		{
+			const int32 NumBatches = (CurvePayloadCount / BatchSize) + 1;
+			ParallelFor(NumBatches, [&](int32 BatchIndex)
+				{
+					int32 PayloadIndexOffset = BatchIndex * BatchSize;
+					for (int32 PayloadIndex = PayloadIndexOffset; PayloadIndex < PayloadIndexOffset + BatchSize; ++PayloadIndex)
+					{
+						//The last batch can be incomplete
+						if (!CurveQueryIndexes.IsValidIndex(PayloadIndex))
+						{
+							break;
+						}
+						GetAnimPayloadLambda(CurveQueryIndexes[PayloadIndex]);
+					}
+				}, EParallelForFlags::BackgroundPriority);// ParallelFor
+		}
+		else
+		{
+			for (int32 PayloadIndex = 0; PayloadIndex < CurvePayloadCount; ++PayloadIndex)
+			{
+				int32 PayloadQueriesIndex = CurveQueryIndexes[PayloadIndex];
+				if (PayloadQueries.IsValidIndex(PayloadQueriesIndex))
+				{
+					GetAnimPayloadLambda(PayloadQueriesIndex);
+				}
+			}
+		}
+
+		// Append the curves results
+		for (TArray<UE::Interchange::FAnimationPayloadData>& AnimationPayload : CurveAnimationPayloads)
+		{
+			AnimationPayloads.Append(AnimationPayload);
+		}
 	}
 #endif	  // USE_USD_SDK
 
