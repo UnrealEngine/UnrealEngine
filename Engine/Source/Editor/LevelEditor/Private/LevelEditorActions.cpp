@@ -1565,7 +1565,22 @@ void FLevelEditorActionCallbacks::DetachActor_Clicked()
 bool FLevelEditorActionCallbacks::DetachActor_CanExecute()
 {
 	FSelectedActorInfo SelectionInfo = AssetSelectionUtils::GetSelectedActorInfo();
-	return SelectionInfo.NumSelected > 0 && SelectionInfo.bHaveAttachedActor;
+	
+	if (SelectionInfo.NumSelected > 0 && SelectionInfo.bHaveAttachedActor)
+	{
+		TArray<AActor*> SelectedActors;
+		GEditor->GetSelectedActors()->GetSelectedObjects<AActor>(SelectedActors);
+		FText DetachErrorMsg;
+		for (AActor* SelectedActor : SelectedActors)
+		{
+			if (!SelectedActor->EditorCanDetachFrom(SelectedActor->GetSceneOutlinerParent(), DetachErrorMsg))
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+	return false;
 }
 
 void FLevelEditorActionCallbacks::AttachSelectedActors()
