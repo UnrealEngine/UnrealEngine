@@ -2084,6 +2084,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 		{
 			// Remove curve with NaN positions
 			GlobalVertexIndex += CurveNumVertices;
+			Group.Info.Flags |= uint32(EHairGroupInfoFlags::HasInvalidPoint);
 			continue;
 		}
 		else if (!bIsGuide)
