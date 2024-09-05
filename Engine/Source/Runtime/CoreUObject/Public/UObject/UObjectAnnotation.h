@@ -183,7 +183,7 @@ public:
 	 */
 	void RemoveAnnotation(const UObjectBase *Object)
 	{
-		UE_AUTORTFM_ONCOMMIT2(this, Object)
+		UE_AUTORTFM_ONCOMMIT(this, Object)
 		{
 			check(Object);
 			bool bHadElements = false;

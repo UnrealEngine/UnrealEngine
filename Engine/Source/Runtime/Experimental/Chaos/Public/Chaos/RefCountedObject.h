@@ -24,7 +24,7 @@ public:
 			// time during OnCommit. (If an ephemeral stack object is destroyed a non-zero refcount, this is user error;
 			// we might report this by check-failing here with a garbage value for its refcount, as its stack representation
 			// might already be overwritten.)
-			UE_AUTORTFM_ONCOMMIT2(this)
+			UE_AUTORTFM_ONCOMMIT(this)
 			{
 				check(GetRefCount() == 0);
 			};
@@ -62,7 +62,7 @@ public:
 
 	uint32 Release() const
 	{
-		UE_AUTORTFM_ONCOMMIT2(this)
+		UE_AUTORTFM_ONCOMMIT(this)
 		{
 			if (--NumRefs == 0 && RefCountMode == ERCM_Transient)
 			{

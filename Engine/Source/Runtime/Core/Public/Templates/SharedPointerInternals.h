@@ -213,7 +213,7 @@ namespace SharedPointerInternals
 		{
 			if constexpr (Mode == ESPMode::ThreadSafe)
 			{
-				UE_AUTORTFM_ONCOMMIT2(this)
+				UE_AUTORTFM_ONCOMMIT(this)
 				{
 					// std::memory_order_acq_rel is used here so that, if we do end up executing the destructor, it's not possible
 					// for side effects from executing the destructor end up being visible before we've determined that the shared
@@ -286,7 +286,7 @@ namespace SharedPointerInternals
 		{
 			if constexpr (Mode == ESPMode::ThreadSafe)
 			{
-				UE_AUTORTFM_ONCOMMIT2(this)
+				UE_AUTORTFM_ONCOMMIT(this)
 					{
 						// See ReleaseSharedReference for the same reasons that std::memory_order_acq_rel is used in this function.
 

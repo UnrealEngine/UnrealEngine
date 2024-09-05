@@ -149,7 +149,7 @@ public:
 	}
 	virtual void Free(void* p) override
 	{
-		UE_AUTORTFM_ONCOMMIT2(=, this)
+		UE_AUTORTFM_ONCOMMIT(=, this)
 		{
 			BaseMalloc.Free(p);
 		};
@@ -216,7 +216,7 @@ public:
 
 	static void Free(void* Original)
 	{
-		UE_AUTORTFM_ONCOMMIT2(Original)
+		UE_AUTORTFM_ONCOMMIT(Original)
 		{
 			FrameProAllocator::Get().GetBaseMalloc()->Free(Original);
 		};
