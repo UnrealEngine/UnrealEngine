@@ -121,8 +121,6 @@ const nodeOptionFieldsPrototype = {
 
 	graphNodeColor: '',
 
-	// if set, still generate workspace but use this name
-	workspaceNameOverride: '',
 	additionalSlackChannelForBlockages: '',
 	postMessagesToAdditionalChannelOnly: false,
 	ignoreBranchspecs: false,
@@ -156,6 +154,9 @@ const edgeOptionFieldsPrototype = {
 	implicitCommands: [''],
 
 	ignoreInCycleDetection: false,
+
+	// if set, still generate workspace but use this name
+	workspaceNameOverride: '',
 
 	approval: {
 		description: '',
