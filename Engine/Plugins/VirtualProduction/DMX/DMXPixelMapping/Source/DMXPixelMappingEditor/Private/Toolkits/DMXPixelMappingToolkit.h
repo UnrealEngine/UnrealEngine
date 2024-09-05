@@ -77,11 +77,6 @@ public:
 	FDMXPixelMappingToolkit();
 
 	/**
-	 * Destructor.
-	 */
-	virtual ~FDMXPixelMappingToolkit();
-
-	/**
 	 * Edits the specified Texture object.
 	 *
 	 * @param Mode The tool kit mode.
@@ -248,6 +243,9 @@ private:
 	void ExtendToolbar();
 
 	void CreateInternalViews();
+
+	/** Called before any package was saved */
+	void PreSavePackage(class UPackage* Package, FObjectPreSaveContext Context);
 
 	/** Returns the check box state for the compared reset DMX mode */
 	ECheckBoxState GetEditorResetDMXModeCheckboxState(EDMXPixelMappingResetDMXMode CompareMode) const;
