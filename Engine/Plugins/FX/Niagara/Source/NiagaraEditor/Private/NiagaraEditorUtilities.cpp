@@ -2429,22 +2429,22 @@ TArray<TPair<FNiagaraVariableAttributeBinding*, ENiagaraRendererSourceDataMode>>
 	return AttributeBindings;
 }
 
-TObjectPtr<UNiagaraScriptVariable> FNiagaraEditorUtilities::GetScriptVariableForUserParameter(const FNiagaraVariable& UserParameter, TSharedPtr<FNiagaraSystemViewModel> SystemViewModel)
+TObjectPtr<UNiagaraScriptVariable> FNiagaraEditorUtilities::UserParameters::GetScriptVariableForUserParameter(const FNiagaraVariable& UserParameter, TSharedPtr<FNiagaraSystemViewModel> SystemViewModel)
 {
 	return Cast<UNiagaraSystemEditorData>(SystemViewModel->GetSystem().GetEditorData())->FindOrAddUserScriptVariable(UserParameter, SystemViewModel->GetSystem());
 }
 
-TObjectPtr<UNiagaraScriptVariable> FNiagaraEditorUtilities::GetScriptVariableForUserParameter(const FNiagaraVariable& UserParameter, UNiagaraSystem& System)
+TObjectPtr<UNiagaraScriptVariable> FNiagaraEditorUtilities::UserParameters::GetScriptVariableForUserParameter(const FNiagaraVariable& UserParameter, UNiagaraSystem& System)
 {
 	return Cast<UNiagaraSystemEditorData>(System.GetEditorData())->FindOrAddUserScriptVariable(UserParameter, System);
 }
 
-const UNiagaraScriptVariable* FNiagaraEditorUtilities::FindScriptVariableForUserParameter(const FGuid& UserParameterGuid, const UNiagaraSystem& System)
+const UNiagaraScriptVariable* FNiagaraEditorUtilities::UserParameters::FindScriptVariableForUserParameter(const FGuid& UserParameterGuid, const UNiagaraSystem& System)
 {
 	return Cast<UNiagaraSystemEditorData>(System.GetEditorData())->FindUserScriptVariable(UserParameterGuid);
 }
 
-void FNiagaraEditorUtilities::ReplaceUserParameterReferences(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel,	FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter)
+void FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel,	FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter)
 {
 	TArray<FNiagaraUserParameterBinding*> ReferencingBindings = FNiagaraEditorUtilities::GetUserParameterBindingsForUserParameter(EmitterViewModel, OldUserParameter);
 
@@ -4644,6 +4644,49 @@ UNiagaraDataInterface* FNiagaraEditorUtilities::GetResolvedRuntimeInstanceForEdi
 
 	}
 	return nullptr;
+}
+
+FNiagaraVariable FNiagaraEditorUtilities::UserParameters::DuplicateUserParameter(FNiagaraVariable ParameterToDuplicate, UNiagaraSystem& System)
+{
+	FScopedTransaction AddTransaction(LOCTEXT("DuplicateUserParameter", "Duplicate User Parameter"));
+	System.Modify();
+
+	FNiagaraUserRedirectionParameterStore::MakeUserVariable(ParameterToDuplicate);
+
+	TSet<FName> ExistingParameterStoreNames;
+	TArray<FNiagaraVariable> ParameterStoreVariables;
+	System.GetExposedParameters().GetParameters(ParameterStoreVariables);
+	for (const FNiagaraVariable& Var : ParameterStoreVariables)
+	{
+		ExistingParameterStoreNames.Add(Var.GetName());
+	}
+
+	FNiagaraVariable DuplicatedParameter = ParameterToDuplicate;
+	DuplicatedParameter.SetName(FNiagaraUtilities::GetUniqueName(ParameterToDuplicate.GetName(), ExistingParameterStoreNames));
+
+	bool bSuccess = System.GetExposedParameters().AddParameter(DuplicatedParameter);
+
+	if(bSuccess)
+	{
+		System.GetExposedParameters().CopyParameterData(System.GetExposedParameters(), ParameterToDuplicate, DuplicatedParameter);
+		TObjectPtr<UNiagaraScriptVariable> ScriptVariableToDuplicate = FNiagaraEditorUtilities::UserParameters::GetScriptVariableForUserParameter(ParameterToDuplicate, System);
+		TObjectPtr<UNiagaraScriptVariable> DuplicatedScriptVariable = FNiagaraEditorUtilities::UserParameters::GetScriptVariableForUserParameter(DuplicatedParameter, System);
+		
+		for(TFieldIterator<FProperty> It(UNiagaraScriptVariable::StaticClass()); It; ++It)
+		{
+			uint8* Source = It->ContainerPtrToValuePtr<uint8>(ScriptVariableToDuplicate);
+			uint8* Target = It->ContainerPtrToValuePtr<uint8>(DuplicatedScriptVariable);
+			It->CopyCompleteValue(Target, Source);
+		}
+
+		DuplicatedScriptVariable->Metadata.CreateNewGuid();
+		DuplicatedScriptVariable->Variable.SetName(DuplicatedParameter.GetName());
+		
+		System.GetExposedParameters().TriggerOnLayoutChanged();
+		return DuplicatedParameter;
+	}
+	
+	return FNiagaraVariable();
 }
 
 TSharedRef<SWidget> FNiagaraEditorUtilities::HierarchyEditor::Scripts::GenerateRowContentForScriptParameterHierarchyEditor(TSharedRef<FNiagaraHierarchyItemViewModelBase> HierarchyItem)
