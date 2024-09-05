@@ -4777,27 +4777,6 @@ TSharedRef<SToolTip> FNiagaraEditorUtilities::Tooltips::CreateStackNoteTooltip(U
 	];
 }
 
-FText FNiagaraEditorUtilities::Tooltips::GetMinimalEmitterCreationTooltip()
-{
-	FText EmitterDescription = LOCTEXT("TrueEmptyEmitterTooltip", "Add a completely empty emitter.");
-	FSoftObjectPath DefaultEmptyEmitter = GetDefault<UNiagaraEditorSettings>()->DefaultEmptyEmitter;
-	if(DefaultEmptyEmitter.IsValid() && DefaultEmptyEmitter.IsAsset())
-	{
-		if(UNiagaraEmitter* Emitter = Cast<UNiagaraEmitter>(DefaultEmptyEmitter.TryLoad()))
-		{
-			EmitterDescription =  Emitter->TemplateAssetDescription;
-		}
-	}
-
-	FText TooltipText = LOCTEXT("AddMinimalEmitterTooltip", "Adds a minimal emitter as specified in the Niagara Settings");
-	if(EmitterDescription.IsEmpty())
-	{
-		return TooltipText;
-	}
-			
-	return FText::FormatOrdered( FText::AsCultureInvariant("{0}\n\n{1}."), TooltipText, EmitterDescription);
-}
-
 TMap<FGuid, TArray<FNiagaraVariableBase>> FNiagaraEditorUtilities::Scripts::Validation::ValidateScriptVariableIds(UNiagaraScript* Script, FGuid VersionGuid)
 {
 	bool bReturnResults = false;
