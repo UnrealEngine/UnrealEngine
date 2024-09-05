@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Horde.Acls;
 using EpicGames.Horde.Storage;
+using EpicGames.Horde.Storage.Nodes;
 
 #pragma warning disable CA1716 // Rename virtual/interface member ITool.Public so that it no longer conflicts with the reserved language keyword 'Public'.
 
@@ -156,6 +157,11 @@ namespace EpicGames.Horde.Tools
 		/// Reference to this tool in Horde Storage.
 		/// </summary>
 		RefName RefName { get; }
+
+		/// <summary>
+		/// Handle to the tool data
+		/// </summary>
+		IBlobRef<DirectoryNode> Content { get; }
 
 		/// <summary>
 		/// Updates the state of the current deployment

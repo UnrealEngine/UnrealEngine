@@ -151,6 +151,9 @@ namespace HordeServer.Tools
 			public NamespaceId NamespaceId => _document.NamespaceId;
 			public RefName RefName => _document.RefName;
 
+			public IBlobRef<DirectoryNode> Content
+				=> _collection.Open(_tool.Config, _document);
+
 			public ToolDeployment(Tool tool, ToolCollection collection, ToolDeploymentDocument document, DateTime utcNow)
 			{
 				_tool = tool;
@@ -487,6 +490,12 @@ namespace HordeServer.Tools
 			{
 				return _storageService.CreateBackend(toolConfig.NamespaceId);
 			}
+		}
+
+		IBlobRef<DirectoryNode> Open(ToolConfig tool, ToolDeploymentDocument deployment)
+		{
+			IStorageClient client = CreateStorageClient(tool);
+			return client.CreateBlobRef<DirectoryNode>(deployment.RefName, DateTime.UtcNow - TimeSpan.FromDays(2.0));
 		}
 
 		/// <summary>

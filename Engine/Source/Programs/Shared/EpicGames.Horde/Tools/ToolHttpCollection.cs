@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Horde.Acls;
 using EpicGames.Horde.Storage;
+using EpicGames.Horde.Storage.Nodes;
 
 namespace EpicGames.Horde.Tools
 {
@@ -72,6 +73,9 @@ namespace EpicGames.Horde.Tools
 			NamespaceId IToolDeployment.NamespaceId => throw new NotImplementedException();
 			RefName IToolDeployment.RefName => _response.RefName;
 
+			IBlobRef<DirectoryNode> IToolDeployment.Content
+				=> _collection.Open(_toolId, _response.Locator);
+
 			public ToolDeployment(ToolHttpCollection collection, ToolId toolId, GetToolDeploymentResponse response)
 			{
 				_collection = collection;
@@ -119,6 +123,12 @@ namespace EpicGames.Horde.Tools
 			}
 
 			return tools;
+		}
+
+		IBlobRef<DirectoryNode> Open(ToolId toolId, BlobLocator locator)
+		{
+			IStorageClient store = _hordeClient.CreateStorageClient(toolId);
+			return store.CreateBlobRef<DirectoryNode>(locator);
 		}
 
 		async Task<Stream> OpenZipStreamAsync(ToolId id, ToolDeploymentId deploymentId, CancellationToken cancellationToken = default)
