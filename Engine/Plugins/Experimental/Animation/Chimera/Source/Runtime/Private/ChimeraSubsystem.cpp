@@ -2,7 +2,7 @@
 
 #include "Chimera/ChimeraSubsystem.h"
 #include "Chimera/ChimeraDefines.h"
-#include "Chimera/ChimeraIslandComponent.h"
+#include "Chimera/ChimeraIsland.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchRole.h"
 #include "PoseSearch/PoseSearchSchema.h"
