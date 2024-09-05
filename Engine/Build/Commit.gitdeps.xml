@@ -90213,8 +90213,6 @@
     <File Name="Engine/Plugins/Experimental/Chooser/Content/ProxyAnimSequence_64.svg" Hash="4da1762483bb185ac9a5e4ee42dfd7b2da069ca6" />
     <File Name="Engine/Plugins/Experimental/Chooser/Content/ProxyAsset_64.svg" Hash="c712c05797ae0703371e1510809ce6d60f0a3cbf" />
     <File Name="Engine/Plugins/Experimental/Chooser/Content/ProxyTable_64.svg" Hash="ac26a253c83d8f0bc4014beaa52a6f0e98cf2ccb" />
-    <File Name="Engine/Plugins/Experimental/Chooser/Content/icon_EyeClosed_40x.png" Hash="4163ca0d6b7fd8775fb3f64d5e7c443f8f35b835" />
-    <File Name="Engine/Plugins/Experimental/Chooser/Content/icon_EyeOpened_40x.png" Hash="2ee56dd39a93ff7f09e5533d5c472d2d2ad77192" />
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/AttachMount/M_CineCameraAttachMount_Preview.uasset" Hash="c80e11573b5faefe05b317850a69fbfa44189461" />
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/AttachMount/M_CineCameraAttachMount_PreviewBack.uasset" Hash="fff8cb8249154cb2eaef4d56ce653f2e1c2f223e" />
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/AttachMount/SM_CineCameraAttachMount_PreviewMesh.uasset" Hash="1c18dcd5968a8ff4bcba85c2ee67813da570f8e4" />
