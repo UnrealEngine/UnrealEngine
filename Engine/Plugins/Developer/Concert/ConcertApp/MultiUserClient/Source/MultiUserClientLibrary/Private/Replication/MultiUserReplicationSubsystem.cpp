@@ -148,6 +148,25 @@ TArray<FMultiUserClientDisplayInfo> UMultiUserReplicationSubsystem::GetOwningOff
 	return Result;
 }
 
+TArray<FGuid> UMultiUserReplicationSubsystem::GetOfflineClientIds() const
+{
+	TArray<FGuid> Clients;
+	
+#if WITH_CONCERT
+	UE::MultiUserClient::IMultiUserReplication* ReplicationInterface = IMultiUserClientModule::Get().GetReplication();
+	if (ensureMsgf(ReplicationInterface, TEXT("We expected it to always be valid.")))
+	{
+		ReplicationInterface->ForEachOfflineClient([&Clients](const UE::MultiUserClient::IOfflineReplicationClient& Client)
+		{
+			Clients.Add(Client.GetLastAssociatedEndpoint());
+			return EBreakBehavior::Continue;
+		});
+	}
+#endif
+	
+	return Clients;
+}
+
 void UMultiUserReplicationSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);  
@@ -161,6 +180,7 @@ void UMultiUserReplicationSubsystem::Initialize(FSubsystemCollectionBase& Collec
 
 		ReplicationInterface->OnStreamServerStateChanged().AddUObject(this, &UMultiUserReplicationSubsystem::OnClientStreamsChanged);
 		ReplicationInterface->OnAuthorityServerStateChanged().AddUObject(this, &UMultiUserReplicationSubsystem::OnClientAuthorityChanged);
+		ReplicationInterface->OnOfflineClientsChanged().AddUObject(this, &UMultiUserReplicationSubsystem::OnInternalOfflineClientsChanged);
 	}
 #endif
 }
@@ -180,6 +200,7 @@ void UMultiUserReplicationSubsystem::Deinitialize()
 			
 			ReplicationInterface->OnStreamServerStateChanged().RemoveAll(this);
 			ReplicationInterface->OnAuthorityServerStateChanged().RemoveAll(this);
+			ReplicationInterface->OnOfflineClientsChanged().RemoveAll(this);
 		}
 	}
 #endif

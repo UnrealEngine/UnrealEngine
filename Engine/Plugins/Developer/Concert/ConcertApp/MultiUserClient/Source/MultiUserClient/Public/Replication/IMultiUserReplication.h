@@ -113,6 +113,10 @@ namespace UE::MultiUserClient
 		/** @return Delegate that triggers when the given client's known server state has changed. */
 		virtual FOnServerStateChanged& OnAuthorityServerStateChanged() = 0;
 
+		DECLARE_MULTICAST_DELEGATE(FOnOfflineClientsChanged);
+		/** @return Delegate that triggers when the endpoints considered offline have changed. */
+		virtual FOnOfflineClientsChanged OnOfflineClientsChanged() = 0;
+
 		virtual ~IMultiUserReplication() = default;
 	};
 }

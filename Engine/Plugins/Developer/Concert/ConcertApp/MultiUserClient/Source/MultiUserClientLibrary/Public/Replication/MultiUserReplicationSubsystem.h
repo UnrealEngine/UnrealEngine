@@ -23,6 +23,7 @@ public:
 	// This would be the right place to expose additional MU specific replication functions in the future
 	
 	DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnServerStateChanged, const FGuid&, EndpointId);
+	DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnOfflineClientsChanged);
 	
 	/**
 	 * @return Whether the client is replicating the object.
@@ -87,13 +88,17 @@ public:
 	 * @return A list of client descriptions representing offline clients that will attempt to reclaim properties 
 	 * associated with the object when they rejoin.
 	 */
-	UFUNCTION(BlueprintPure, Category = "Multi-user", meta = (Keywords = "Owning Offline Reclaim Join Rejoin Client Find Stream Registered"))
+	UFUNCTION(BlueprintPure, Category = "Multi-user", meta = (Keywords = "Owning Offline Disconnected  Reclaim Join Rejoin Client Find Stream Registered"))
 	TArray<FMultiUserClientDisplayInfo> GetOwningOfflineClients(const FSoftObjectPath& ObjectPath) const;
 
 	/** @return Whether any offline clients will try to register properties for ObjectPath upon rejoining.*/
-	UFUNCTION(BlueprintPure, Category = "Multi-user", meta = (Keywords = "Owning Offline Reclaim Join Rejoin Client Find Stream Registered"))
+	UFUNCTION(BlueprintPure, Category = "Multi-user", meta = (Keywords = "Owning Offline Disconnected  Reclaim Join Rejoin Client Find Stream Registered"))
 	bool IsOwnedByOfflineClient(const FSoftObjectPath& ObjectPath) const { return !GetOwningOfflineClients(ObjectPath).IsEmpty(); }
-	
+
+	/** @return The list of offline clients. Each entry is an endpoint ID that a user had in the past. */
+	UFUNCTION(BlueprintPure, Category = "Multi-user", meta = (Keywords = "Get Offline Disconnected Clients"))
+	TArray<FGuid> GetOfflineClientIds() const;
+
 	//~ Begin USubsystem Interface
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
@@ -113,6 +118,10 @@ private:
 	UPROPERTY(BlueprintAssignable, Category = "Multi-user")
 	FOnServerStateChanged OnClientAuthorityServerStateChanged;
 
+	/** Event triggered when the local list of offline clients has changed. */
+	UPROPERTY(BlueprintAssignable, Category = "Multi-user")
+	FOnOfflineClientsChanged OnOfflineClientsChanged;
+
 	/**
 	 * This is used only for when the adds an object through the Add button in the UI.
 	 * 
@@ -125,4 +134,5 @@ private:
 
 	void OnClientStreamsChanged(const FGuid& EndpointId) const { OnClientStreamServerStateChanged.Broadcast(EndpointId); }
 	void OnClientAuthorityChanged(const FGuid& EndpointId) const { OnClientAuthorityServerStateChanged.Broadcast(EndpointId); }
+	void OnInternalOfflineClientsChanged() const { OnOfflineClientsChanged.Broadcast(); }
 };

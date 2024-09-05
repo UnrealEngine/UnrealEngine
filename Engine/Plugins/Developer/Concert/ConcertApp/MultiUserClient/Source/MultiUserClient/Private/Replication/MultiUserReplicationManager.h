@@ -103,6 +103,7 @@ namespace UE::MultiUserClient::Replication
 		virtual bool FindOfflineClient(const FGuid& ClientId, TFunctionRef<void(const IOfflineReplicationClient&)> Callback) const override;
 		virtual FOnServerStateChanged& OnStreamServerStateChanged() override { return OnStreamServerStateChangedDelegate; }
 		virtual FOnServerStateChanged& OnAuthorityServerStateChanged() override { return OnAuthorityServerStateChangedDelegate; }
+		virtual FOnOfflineClientsChanged OnOfflineClientsChanged() override { return OnOfflineClientsChangedDelegate; }
 		//~ End IMultiUserReplication Interface
 
 	private:
@@ -172,6 +173,8 @@ namespace UE::MultiUserClient::Replication
 		FOnServerStateChanged OnStreamServerStateChangedDelegate;
 		/** Triggers when a client's known server state has changed. */
 		FOnServerStateChanged OnAuthorityServerStateChangedDelegate;
+		/** Triggers when the offline clients have changed. */
+		FOnOfflineClientsChanged OnOfflineClientsChangedDelegate;
 
 		/** Callback into Concert for when client connection has changed. */
 		void OnSessionConnectionChanged(IConcertClientSession& ConcertClientSession, EConcertConnectionStatus ConcertConnectionStatus);
@@ -187,10 +190,13 @@ namespace UE::MultiUserClient::Replication
 
 		/** Sets up delegates for implementing the broadcasting of OnStreamServerStateChangedDelegate and OnAuthorityServerStateChangedDelegate. */
 		void SetupClientConnectionEvents();
+		void OnInternalOfflineClientsChanged() const { OnOfflineClientsChangedDelegate.Broadcast(); }
+		void OnReplicationClientConnected(FRemoteClient& RemoteClient) const { SetupClientDelegates(RemoteClient); }
+
+		/** Sets up delegates for reacting to content changes. */
+		void SetupClientDelegates(FOnlineClient& InClient) const;
 		void OnClientStreamServerStateChanged(const FGuid EndpointId) const;
 		void OnClientAuthorityServerStateChanged(const FGuid EndpointId) const;
-		void OnReplicationClientConnected(FRemoteClient& RemoteClient) const { SetupClientDelegates(RemoteClient); }
-		void SetupClientDelegates(FOnlineClient& InClient) const;
 	};
 }
 
