@@ -342,7 +342,7 @@ FAutoConsoleVariableRef CVarRDGParallelSetup(
 	TEXT(" 1: pass setup is done asynchronously (default);"),
 	ECVF_RenderThreadSafe);
 
-int32 GRDGParallelExecute = 1;
+int32 GRDGParallelExecute = 2;
 FAutoConsoleVariableRef CVarRDGParallelExecute(
 	TEXT("r.RDG.ParallelExecute"), GRDGParallelExecute,
 	TEXT("Whether to enable parallel execution of passes when supported.")
@@ -378,7 +378,7 @@ FAutoConsoleVariableRef CVarRDGParallelExecutePassMax(
 	TEXT("The maximum span of contiguous passes eligible for parallel execution for the span to be offloaded to a task."),
 	ECVF_RenderThreadSafe);
 
-int32 GRDGParallelExecutePassTaskModeThreshold = 0;
+int32 GRDGParallelExecutePassTaskModeThreshold = 2;
 FAutoConsoleVariableRef CVarRDGParallelExecutePassTaskModeThreshold(
 	TEXT("r.RDG.ParallelExecute.PassTaskModeThreshold"), GRDGParallelExecutePassTaskModeThreshold,
 	TEXT(" 0: A pass that is not marked async will mark the entire parallel pass set as awaited.")
