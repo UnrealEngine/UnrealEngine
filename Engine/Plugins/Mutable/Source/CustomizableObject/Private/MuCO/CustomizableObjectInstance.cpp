@@ -250,7 +250,7 @@ FCustomizableInstanceComponentData* UCustomizableInstancePrivate::GetComponentDa
 	}
 
 	const int32 ComponentIndex = Object->GetPrivate()->GetModelResources().ComponentNames.IndexOfByKey(ComponentName);
-	if (ComponentIndex != INDEX_NONE)
+	if (ComponentIndex == INDEX_NONE)
 	{
 		return nullptr;
 	}
