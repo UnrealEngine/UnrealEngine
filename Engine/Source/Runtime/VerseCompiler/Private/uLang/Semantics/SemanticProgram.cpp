@@ -132,6 +132,9 @@ void CIntrinsicSymbols::Initialize(CSymbolTable& Symbols)
     _NaN = Symbols.AddChecked("NaN");
     _ExtensionFieldPrefix = "operator'.";
     _ExtensionFieldSuffix = "'";
+
+    // @available
+    _MinUploadedAtFNVersion = Symbols.AddChecked("MinUploadedAtFNVersion");
 }
 
 CSymbol CIntrinsicSymbols::GetArithmeticOpName(CExprBinaryArithmetic::EOp Op) const
@@ -888,6 +891,28 @@ void CSemanticProgram::PopulateCoreAPI()
     {
         _ignore_unreachable->_Definition->AddAttributeClass(_attributeScopeExpression);
         _ignore_unreachable->_Definition->AddAttributeClass(_attributeScopeAttribute);
+    }
+
+    _availableClass = CreateGlobalClass("available", _attributeClass, SAccessLevel::EKind::EpicInternal);
+    {
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeClass);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeStruct);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeData);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeFunction);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeEnum);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeEnumerator);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeInterface);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeAttribute);
+        _availableClass->_Definition->AddAttributeClass(_attributeScopeTypeDefinition);
+        // TODO: Modules are unique in that multiple modules with the same name are coalesced (CModulePart),
+        // TODO: but the attributes are not combined in a meaningful way. We can't support that until the 
+        // TODO: module-parts can retain their own @available versioning.
+        //_availableClass->_Definition->AddAttributeClass(_attributeScopeModule);
+
+        TSPtr<CDataDefinition> availableMinUploadedAtFNVersion = _availableClass->_Definition->CreateDataDefinition(_IntrinsicSymbols._MinUploadedAtFNVersion, _intType);
+        availableMinUploadedAtFNVersion->_NegativeType = _intType;
+        availableMinUploadedAtFNVersion->SetAccessLevel(SAccessLevel(SAccessLevel::EKind::Public));
+        availableMinUploadedAtFNVersion->SetHasInitializer();
     }
 
     _deprecatedClass = CreateGlobalClass("deprecated", _attributeClass, SAccessLevel::EKind::EpicInternal);

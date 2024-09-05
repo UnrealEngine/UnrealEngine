@@ -13727,8 +13727,15 @@ private:
             MappedVstNode->AddMapping(InstantiationAst);
         }
 
+        // Available attribute archetype-instances need to go a little earlier than other archetype instances because 
+        // instances of @available need to be processed already when we start doing symbol lookups. This presents a chicken
+        // and egg problem unless we force available attributes to process in an earlier phase. This isn't generally applicable 
+        // to all attribute types because they may be compositions of other unresolved types. We can ignore this problem in 
+        // this very limited case, however, if we can accept that @available will only be composed from intrinsic -data types.
+        EDeferredPri DeferredPriority = &Class == _Program->_availableClass ? Deferred_ValidateAttributes : Deferred_OpenFunctionBodyExpressions;
+
         // Defer the processing of the archetype body until after all types and data members have been analyzed.
-        EnqueueDeferredTask(Deferred_OpenFunctionBodyExpressions, [this, InstantiationAst, ExprCtx]()
+        EnqueueDeferredTask(DeferredPriority, [this, InstantiationAst, ExprCtx]()
         {
             const CClass* Class = InstantiationAst->GetClass(*_Program);
             if (!Class)
@@ -15237,6 +15244,8 @@ private:
         // Analyze the data's (right-hand-side) value expression (if it has one).
         if (DataDefAst->Value())
         {
+            DataDefinition->SetHasInitializer();
+
             SContext SavedContext = _Context;
             auto AnalyzeValueExpression = [this, DataDefAst, ExprCtx]
             {
