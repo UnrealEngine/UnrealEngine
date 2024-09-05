@@ -127,7 +127,7 @@ namespace uba
 		bool UpdateAutoscroll();
 		bool UpdateSelection();
 		void UpdateScrollbars(bool redraw);
-		void GetTitlePrefix(StringBufferBase& out);
+		StringBufferBase& GetTitlePrefix(StringBufferBase& out);
 		void InitBrushes();
 		void ThreadLoop();
 		void Pause(bool pause);
