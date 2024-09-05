@@ -36,6 +36,14 @@ struct OPTIMUSCORE_API FRigVMTrait_OptimusDeformerSettings: public FRigVMTrait
 	// Deformers are first sorted by execution group index, then by the order in which they are added
 	UPROPERTY(EditAnywhere, Category = "Trait", meta=(Input))
 	int32 ExecutionGroup = 1;
+
+	// Whether to apply the deformer to all child components as well
+	UPROPERTY(EditAnywhere, Category = "Trait", meta=(Input))
+	bool DeformChildComponents = true;
+
+	// Deformer won't be applied to child components that have the specified component tag
+	UPROPERTY(EditAnywhere, Category = "Trait", meta=(Input))
+	FName ExcludeChildComponentsWithTag = NAME_None;
 };
 
 /** Adds a deformer to the Skeletal Mesh Component*/
