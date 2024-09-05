@@ -197,9 +197,12 @@ void FMotionMatchingState::Reset(const FTransform& ComponentTransform)
 	ElapsedPoseSearchTime = std::numeric_limits<float>::infinity();
 	WantedPlayRate = 1.f;
 	bJumpedToPose = false;
+	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	ComponentDeltaYaw = 0.f;
 	ComponentWorldYaw = FRotator(ComponentTransform.GetRotation()).Yaw;
 	AnimationDeltaYaw = 0.f;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	PoseIndicesHistory.Reset();
 }

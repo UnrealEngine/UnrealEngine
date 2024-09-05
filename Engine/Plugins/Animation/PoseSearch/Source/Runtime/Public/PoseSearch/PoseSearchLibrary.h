@@ -75,12 +75,15 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE::PoseSearch::FPoseIndicesHistory PoseIndicesHistory;
 
 	// Component delta yaw (also considered as root bone delta yaw)
+	UE_DEPRECATED(5.4, "Use Steering, OrientationWarping, OffsetRootBone nodes instead")
 	float ComponentDeltaYaw = 0.f;
 
 	// Internal component yaw in world space. Initialized as FRotator(AnimInstanceProxy->GetComponentTransform().GetRotation()).Yaw, but then integrated by ComponentDeltaYaw
+	UE_DEPRECATED(5.4, "Use Steering, OrientationWarping, OffsetRootBone nodes instead")
 	float ComponentWorldYaw = 0.f;
 	
 	// RootMotionTransformDelta yaw at the end of FAnimNode_MotionMatching::Evaluate_AnyThread (it represents the previous frame animation delta yaw)
+	UE_DEPRECATED(5.4, "Use Steering, OrientationWarping, OffsetRootBone nodes instead")
 	float AnimationDeltaYaw = 0.f;
 
 #if UE_POSE_SEARCH_TRACE_ENABLED
