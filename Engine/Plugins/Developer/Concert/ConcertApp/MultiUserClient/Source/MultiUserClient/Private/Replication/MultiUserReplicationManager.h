@@ -103,7 +103,7 @@ namespace UE::MultiUserClient::Replication
 		virtual bool FindOfflineClient(const FGuid& ClientId, TFunctionRef<void(const IOfflineReplicationClient&)> Callback) const override;
 		virtual FOnServerStateChanged& OnStreamServerStateChanged() override { return OnStreamServerStateChangedDelegate; }
 		virtual FOnServerStateChanged& OnAuthorityServerStateChanged() override { return OnAuthorityServerStateChangedDelegate; }
-		virtual FOnOfflineClientsChanged OnOfflineClientsChanged() override { return OnOfflineClientsChangedDelegate; }
+		virtual FOnOfflineClientsChanged& OnOfflineClientsChanged() override { return OnOfflineClientsChangedDelegate; }
 		//~ End IMultiUserReplication Interface
 
 	private:

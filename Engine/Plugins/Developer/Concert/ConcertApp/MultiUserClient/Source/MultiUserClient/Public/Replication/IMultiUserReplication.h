@@ -115,7 +115,7 @@ namespace UE::MultiUserClient
 
 		DECLARE_MULTICAST_DELEGATE(FOnOfflineClientsChanged);
 		/** @return Delegate that triggers when the endpoints considered offline have changed. */
-		virtual FOnOfflineClientsChanged OnOfflineClientsChanged() = 0;
+		virtual FOnOfflineClientsChanged& OnOfflineClientsChanged() = 0;
 
 		virtual ~IMultiUserReplication() = default;
 	};
