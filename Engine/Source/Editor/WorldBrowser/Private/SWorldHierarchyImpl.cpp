@@ -25,6 +25,7 @@
 #include "LevelFolders.h"
 #include "ScopedTransaction.h"
 #include "Editor.h"
+#include "WorldBrowserStyle.h"
 #include "WorldHierarchyColumns.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 
@@ -287,7 +288,8 @@ TSharedRef<SHeaderRow> SWorldHierarchyImpl::CreateHeaderRow()
 {
 	using namespace UE::WorldHierarchy;
 	constexpr float IconWidth = 24.f;
-	return SAssignNew(HeaderRowWidget, SHeaderRow)
+	
+	TSharedRef<SHeaderRow> HeaderRow = SAssignNew(HeaderRowWidget, SHeaderRow)
 		.CanSelectGeneratedColumn(true) // Lets the user choose which columns should be shown
 
 		/** Level visibility column */
@@ -301,6 +303,19 @@ TSharedRef<SHeaderRow> SWorldHierarchyImpl::CreateHeaderRow()
 			.Image(FAppStyle::Get().GetBrush("Level.VisibleIcon16x"))
 			.ColorAndOpacity(FSlateColor::UseForeground())
 			.ToolTipText(LOCTEXT("Column.Visibility.Tooltip", "Toggles the editor visibility"))
+		]
+
+		/** Level game visibility column */
+		+ SHeaderRow::Column(HierarchyColumns::ColumnID_GameVisibility)
+		.Visibility(bFoldersOnlyMode ? EVisibility::Collapsed : EVisibility::Visible)
+		.DefaultLabel(LOCTEXT("Column.GameVisibility.DefaultLabel", "Game Visibility"))
+		.FixedWidth(IconWidth)
+		.HeaderContent()
+		[
+			SNew(SImage)
+			.Image(WorldBrowser::FWorldBrowserStyle::Get().GetBrush( "WorldBrowser.VisibleInGame" ))
+			.ColorAndOpacity(FSlateColor::UseForeground())
+			.ToolTipText(LOCTEXT("Column.GameVisibility.Tooltip", "Toggles the visibility in games"))
 		]
 
 		/** LevelName label column */
@@ -392,6 +407,10 @@ TSharedRef<SHeaderRow> SWorldHierarchyImpl::CreateHeaderRow()
 			.Image(FAppStyle::Get().GetBrush("Level.ColorIcon"))
 			.ToolTipText(LOCTEXT("Column.Color.Tooltip", "Color used for visualization of Level"))
 		];
+
+	// By default, hide this column; it is only used in certain workflows, like Virtual Production. The user can manually show this column.
+	SetColumnVisible(HierarchyColumns::ColumnID_GameVisibility, false);
+	return HeaderRow;
 }
 
 TSharedRef<ITableRow> SWorldHierarchyImpl::GenerateTreeRow(WorldHierarchy::FWorldTreeItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable)
@@ -501,7 +520,11 @@ TSharedPtr<SWidget> SWorldHierarchyImpl::ConstructLevelContextMenu() const
 
 		Menu->AddDynamicSection("HierarchyDynamicSection", FNewToolMenuDelegateLegacy::CreateLambda([this](FMenuBuilder& MenuBuilder, UToolMenu* Menu)
 		{
-			WorldModel->BuildHierarchyMenu(MenuBuilder);
+			const bool bIsGameVisibilityColumnVisible = IsColumnVisible(UE::WorldHierarchy::HierarchyColumns::ColumnID_GameVisibility);
+			WorldModel->BuildHierarchyMenu(
+				MenuBuilder,
+				bIsGameVisibilityColumnVisible ? EBuildHierarchyMenuFlags::ShowGameVisibility : EBuildHierarchyMenuFlags::None
+				);
 		}));
 
 		// Generate the "Move To" and "Select" submenus based on the current selection
