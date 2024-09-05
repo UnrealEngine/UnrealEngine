@@ -908,10 +908,11 @@ private:
 	};
 	BindlessSetState BindlessSetStates[VulkanBindless::NumBindlessSets];
 
+	BindlessSetState SingleUseUBState;
 	std::atomic<uint32> CurrentUniformBufferDescriptorIndex = 0;
 
-	VkDescriptorBufferBindingInfoEXT BufferBindingInfo[VulkanBindless::NumBindlessSets];
-	uint32_t BufferIndices[VulkanBindless::NumBindlessSets];
+	VkDescriptorBufferBindingInfoEXT BufferBindingInfo[VulkanBindless::MaxNumSets];
+	uint32_t BufferIndices[VulkanBindless::MaxNumSets];
 
 	VkPipelineLayout BindlessPipelineLayout = VK_NULL_HANDLE;
 
