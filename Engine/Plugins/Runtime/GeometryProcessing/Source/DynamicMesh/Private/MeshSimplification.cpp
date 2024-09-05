@@ -1756,9 +1756,9 @@ namespace Geometry
 // These are explicit instantiations of the templates that are exported from the shared lib.
 // Only these instantiations of the template can be used.
 // This is necessary because we have placed most of the templated functions in this .cpp file, instead of the header.
-template class DYNAMICMESH_API TMeshSimplification< FAttrBasedQuadricErrord >;
-template class DYNAMICMESH_API TMeshSimplification< FVolPresQuadricErrord >;
-template class DYNAMICMESH_API TMeshSimplification< FQuadricErrord >;
+template class TMeshSimplification< FAttrBasedQuadricErrord >;
+template class TMeshSimplification< FVolPresQuadricErrord >;
+template class TMeshSimplification< FQuadricErrord >;
 
 } // end namespace UE::Geometry
 } // end namespace UE
