@@ -5,6 +5,7 @@
 #include "IWorldHierarchy.h"
 #include "Layout/Visibility.h"
 #include "Input/Reply.h"
+#include "Misc/ColumnVisibilityState.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SCompoundWidget.h"
@@ -31,7 +32,7 @@ class SWorldHierarchy
 	//~ Begin IWorldHierarchy Interface
 	virtual TSharedRef<SWidget> GetWidget() override { return SharedThis(this); }
 	virtual bool IsColumnVisible(FName Column) const override;
-	virtual void SetColumnVisible(FName Column, bool bVisible) const override;
+	virtual void SetColumnVisible(FName Column, bool bVisible) override;
 	//~ End IWorldHierarchy Interface
 
 private:
@@ -62,4 +63,7 @@ private:
 	 * That is why this must be a weak pointer instead of a strong pointer.
 	 */
 	TWeakPtr<SWorldHierarchyImpl> WeakWorldHierarchyImpl;
+
+	/** Tracks which columns are supposed to be visible. */
+	UE::WorldBrowser::FColumnVisibilityState VisibilityState;
 };

@@ -26,7 +26,7 @@ namespace UE::WorldHierarchy
 		 * Sets whether Column is visible in the UI.
 		 * @see WorldHierarchyColumns.h for named columns.
 		 */
-		virtual void SetColumnVisible(FName Column, bool bVisible) const = 0;
+		virtual void SetColumnVisible(FName Column, bool bVisible) = 0;
 
 		virtual ~IWorldHierarchy() = default;
 	};

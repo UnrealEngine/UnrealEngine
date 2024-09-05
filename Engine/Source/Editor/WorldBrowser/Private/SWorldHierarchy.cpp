@@ -52,16 +52,20 @@ void SWorldHierarchy::Construct(const FArguments& InArgs)
 bool SWorldHierarchy::IsColumnVisible(FName Column) const
 {
 	const TSharedPtr<SWorldHierarchyImpl> WidgetPin = WeakWorldHierarchyImpl.Pin();
-	// This widget is destroyed during world construction
-	return ensureMsgf(WidgetPin, TEXT("Did you call this during world destruction?"))
-		&& WidgetPin->IsColumnVisible(Column);
+	return WidgetPin
+		? WidgetPin->IsColumnVisible(Column)
+		: VisibilityState.IsColumnVisible(Column);
 }
 
-void SWorldHierarchy::SetColumnVisible(FName Column, bool bVisible) const
+void SWorldHierarchy::SetColumnVisible(FName Column, bool bVisible)
 {
-	if (const TSharedPtr<SWorldHierarchyImpl> WidgetPin = WeakWorldHierarchyImpl.Pin();
-		// This widget is destroyed during world construction
-		ensureMsgf(WidgetPin, TEXT("Did you call this during world destruction?")))
+	const bool bIsKnownColumn = VisibilityState.SetVisibilityIfValidColumn(Column, bVisible);
+	if (!bIsKnownColumn)
+	{
+		return;
+	}
+	
+	if (const TSharedPtr<SWorldHierarchyImpl> WidgetPin = WeakWorldHierarchyImpl.Pin())
 	{
 		WidgetPin->SetColumnVisible(Column, bVisible);
 	}
@@ -69,12 +73,17 @@ void SWorldHierarchy::SetColumnVisible(FName Column, bool bVisible) const
 
 void SWorldHierarchy::OnBrowseWorld(UWorld* InWorld)
 {
+	// If the widget is about to be destroyed, capture the widget's column visibility state, so it can be re-applied later.
+	if (const TSharedPtr<SWorldHierarchyImpl> Widget = WeakWorldHierarchyImpl.Pin())
+	{
+		VisibilityState.CaptureState(*Widget);
+	}
+	
 	// Remove all binding to an old world
 	ChildSlot
 	[
 		SNullWidget::NullWidget
 	];
-
 	WorldModel = nullptr;
 		
 	// Bind to a new world
@@ -100,6 +109,7 @@ void SWorldHierarchy::OnBrowseWorld(UWorld* InWorld)
 			FWorldBrowserModule& WorldBrowserModule = FModuleManager::GetModuleChecked<FWorldBrowserModule>("WorldBrowser");
 			WorldModel = WorldBrowserModule.SharedWorldModel(InWorld);
 
+			TSharedPtr<SWorldHierarchyImpl> HierarchyImpl;
 			ChildSlot
 			[
 				SNew(SBorder)
@@ -162,11 +172,14 @@ void SWorldHierarchy::OnBrowseWorld(UWorld* InWorld)
 					.FillHeight(1.f)
 					.Padding(0.f, 4.f, 0.f ,0.f)
 					[
-						SNew(SWorldHierarchyImpl)
+						SAssignNew(HierarchyImpl, SWorldHierarchyImpl)
 						.InWorldModel(WorldModel)
 					]
 				]
 			];
+
+			WeakWorldHierarchyImpl = HierarchyImpl;
+			VisibilityState.ApplyStateTo(*HierarchyImpl);
 		}
 	}
 }
