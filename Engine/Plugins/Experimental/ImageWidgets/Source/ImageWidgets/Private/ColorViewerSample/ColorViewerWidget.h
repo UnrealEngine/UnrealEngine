@@ -43,6 +43,9 @@ namespace UE::ImageWidgets::Sample
 		/** Choose a random color for the current entry. */
 		void RandomizeColor();
 
+		/** Checks if the Randomize Color action is available. */
+		bool RandomizeColorEnabled() const;
+
 		/** Creates a context menu for a set of selected guids. */
 		TSharedPtr<SWidget> GetContextMenu(const TArray<FGuid>& Guids) const;
 
@@ -61,8 +64,9 @@ namespace UE::ImageWidgets::Sample
 		/** The commands used by this sample widget. */
 		TSharedPtr<FUICommandList> CommandList;
 
-		/** Indicates that the catalog is still collapsed. This gets set to false as soon as a catalog entry is added, or it is manually expanded. */
-		bool bCatalogCollapsedOnInit = true;
+		/** Names for groups in the catalog. */
+		FName GroupColors;
+		FName GroupFavorites;
 	};
 }
 
