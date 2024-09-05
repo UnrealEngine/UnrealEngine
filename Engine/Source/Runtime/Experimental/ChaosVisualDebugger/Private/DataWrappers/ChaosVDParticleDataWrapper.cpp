@@ -27,6 +27,9 @@ bool FChaosVDFRigidParticleControlFlags::Serialize(FArchive& Ar)
 	Ar << bInertiaConditioningEnabled;
 	Ar << GravityGroupIndex;
 	Ar << bMACDEnabled;
+	Ar << PositionSolverIterationCount;
+	Ar << VelocitySolverIterationCount;
+	Ar << ProjectionSolverIterationCount;
 
 	return !Ar.IsError();
 }
