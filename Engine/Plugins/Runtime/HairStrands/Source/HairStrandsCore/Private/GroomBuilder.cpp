@@ -2069,7 +2069,7 @@ bool FGroomBuilder::BuildHairDescriptionGroups(const FHairDescription& HairDescr
 			{
 				FVertexID VertexID(GlobalVertexIndex + VertexIndex);
 				const FVector3f P = VertexPositions[VertexID];
-				if (!(FMath::IsFinite(P.X) && FMath::IsFinite(P.Y) & FMath::IsFinite(P.Z)))
+				if (!(FMath::IsFinite(P.X) && FMath::IsFinite(P.Y) && FMath::IsFinite(P.Z)))
 				{
 					bHasInvalidPosition = true;
 					break;
