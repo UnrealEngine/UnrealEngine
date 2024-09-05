@@ -663,11 +663,6 @@ namespace UnrealBuildTool
 			Arguments.Add($"-DPLATFORM_USED_NDK_VERSION_INTEGER={NDKApiLevel64Int}");       // NDK version
 			Arguments.Add("-DPLATFORM_64BITS=1");       // NDK version
 
-			if (CompileEnvironment.bCompileISPC)
-			{
-				Arguments.Add("-DINTEL_ISPC=1");
-			}
-
 			if (CompileEnvironment.Architecture == UnrealArch.Arm64)
 			{
 				Arguments.Add(ToolchainParamsArm64);
