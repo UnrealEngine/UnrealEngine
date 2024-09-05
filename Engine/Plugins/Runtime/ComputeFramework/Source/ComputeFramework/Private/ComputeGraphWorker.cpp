@@ -342,10 +342,8 @@ void FComputeGraphTaskWorker::SubmitWork(FRDGBuilder& GraphBuilder, FName InExec
 	}
 
 	// Release any graph resources at the end of graph execution.
-	GraphBuilder.AddPass(
-		{},
-		ERDGPassFlags::None,
-		[this, InExecutionGroupName](FRHICommandList&)
+	GraphBuilder.AddPostExecuteCallback(
+		[this, InExecutionGroupName]
 		{
 			GraphInvocationsPerGroup.FindChecked(InExecutionGroupName).Reset();
 		});
