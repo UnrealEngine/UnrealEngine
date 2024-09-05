@@ -15,6 +15,11 @@ public class OpenCV : ModuleRules
 		
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
+			if (Target.Architecture == UnrealArch.Arm64)
+			{
+				PlatformDir = "WinArm64";
+			}
+
 			PublicSystemIncludePaths.Add(IncPath);
 
 			string LibPath = Path.Combine(ModuleDirectory, "lib", PlatformDir);
