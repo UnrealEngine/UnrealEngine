@@ -427,7 +427,7 @@ function startBots(logger: ContextualLogger) {
 	logger.info("Starting branch bots...");
 	for (let graphBot of robo.graphBots.values()) {
 		if (AutoBranchUpdater.config) {
-			graphBot.autoUpdater = new AutoBranchUpdater(graphBot, logger)
+			graphBot.autoUpdater = new AutoBranchUpdater(graphBot, logger, args.previewOnly)
 		}
 		graphBot.runbots()
 	}

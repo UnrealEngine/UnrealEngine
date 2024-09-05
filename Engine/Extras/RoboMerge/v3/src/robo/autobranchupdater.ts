@@ -48,7 +48,7 @@ export class AutoBranchUpdater implements Bot {
 
 	tickCount = 0
 
-	constructor(private graphBot: GraphInterface, parentLogger: ContextualLogger) {
+	constructor(private graphBot: GraphInterface, parentLogger: ContextualLogger, private readonly previewMode: boolean) {
 		this.p4 = AutoBranchUpdater.p4!
 
 		const config = AutoBranchUpdater.config
@@ -217,6 +217,13 @@ export class AutoBranchUpdater implements Bot {
 	}
 
 	private async updateMirror(workspace: MirrorPaths) {
+
+		if (this.previewMode)
+		{
+			this.abuLogger.info("Skipping mirror update in Preview Mode")
+			return
+		}
+
 		this.abuLogger.info("Updating branchmap mirror")
 
 		const stream = this.graphBot.branchGraph.config.mirrorPath[0]
