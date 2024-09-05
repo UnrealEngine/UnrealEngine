@@ -382,7 +382,18 @@ void FUbaJobProcessor::StartUba()
 		HordeConfig.RemoveFromEnd(TEXT(")"));
 
 		FString Pool;
-		if (FParse::Value(*HordeConfig, TEXT("Pool="), Pool))
+		bool FoundPool = false;
+
+		#if PLATFORM_MAC
+		FoundPool = FParse::Value(*HordeConfig, TEXT("MacPool="), Pool);
+		#endif
+
+		if (!FoundPool)
+		{
+			FoundPool = FParse::Value(*HordeConfig, TEXT("Pool="), Pool);
+		}
+
+		if (FoundPool)
 		{
 			UE_LOG(LogUbaController, Log, TEXT("Found UBA controller Pool: \"%s\""), *Pool);
 			HordeAgentManager->SetPool(Pool);
