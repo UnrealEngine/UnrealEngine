@@ -4358,7 +4358,7 @@ private:
 
                     if (OverriddenMembers.Num() == 0)
                     {
-                        // if we are not overriding a member, we shouldn't have the @override attribute on ourselves
+                        // if we are not overriding a member, we shouldn't have the <override> attribute on ourselves
                         if (DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
                         {
                             AppendGlitch(
@@ -4373,7 +4373,7 @@ private:
                     {
                         const CDefinition* OverriddenMember = OverriddenMembers[0];
 
-                        // glitch if the data member doesn't have the @override attribute
+                        // glitch if the data member doesn't have the <override> attribute
                         if (!DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
                         {
                             AppendGlitch(
@@ -5887,7 +5887,7 @@ private:
     }
     
     //-------------------------------------------------------------------------------------------------
-    // This exists because we need to know if a function has the async or decides attribute at the time
+    // This exists because we need to know if a function has the suspends or decides attribute at the time
     // that we create the class or function's type. However, that runs during the types phase, which is before
     // the attributes phase.
     // If the same effect is decoded more than once, then bReportDuplicate should only be true for one calls to reduce redundant error messages.
@@ -7293,25 +7293,19 @@ private:
                 AttributePropagationTarget = &InnerInterface->_Interface;
             }
 
-            if (AttributePropagationTarget)
-            {
-                if (TOptional<SAttribute> Attribute = Function->FindAttribute(_Program->_nativeClass, *_Program))
-                {
-                    EnqueueDeferredTask(Deferred_PropagateAttributes, [this, Function, AttributePropagationTarget, Attribute = Move(Attribute)] () mutable
-                    {
-                        AttributePropagationTarget->AddAttribute(Move(*Attribute));
-                        Function->RemoveAttributeClass(_Program->_nativeClass, *_Program);
-                        ULANG_ASSERT(AttributePropagationTarget->IsNative());
-                        ULANG_ASSERT(!Function->IsNative());
-                    });
-                }
-            }
-
             // Push all our attributes from parametric functions to target class types
             if (AttributePropagationTarget)
             {
                 EnqueueDeferredTask(Deferred_PropagateAttributes, [this, Function, AttributePropagationTarget]() mutable
                 {
+                    if (TOptional<SAttribute> CustomAttribute = Function->FindAttribute(_Program->_nativeClass, *_Program))
+                    {
+                        AttributePropagationTarget->AddAttribute(Move(*CustomAttribute));
+                        Function->RemoveAttributeClass(_Program->_nativeClass, *_Program);
+                        ULANG_ASSERT(AttributePropagationTarget->IsNative());
+                        ULANG_ASSERT(!Function->IsNative());
+                    }
+
                     if (TOptional<SAttribute> CustomAttribute = Function->FindAttribute(_Program->_customAttributeHandler, *_Program))
                     {
                         AttributePropagationTarget->AddAttribute(Move(*CustomAttribute));
@@ -7335,7 +7329,6 @@ private:
             }
 
             if (!Function->HasImplementation()
-                && !SemanticTypeUtils::IsAttributeType(Function->_Signature.GetReturnType())
                 && _Context._Scope->GetKind() != CScope::EKind::Class
                 && _Context._Scope->GetKind() != CScope::EKind::Interface
                 && _Context._Scope->GetKind() != CScope::EKind::Type)
@@ -7347,7 +7340,6 @@ private:
         // Process `native` after function body analysis to make matching the body syntax simpler
         EnqueueDeferredTask(Deferred_FinalValidation, [this, DefVst, Function]
         {
-
             if (const TSPtr<CExpressionBase>& BodyAst = Function->GetBodyAst())
             {
                 // Does this assignment-type declaration have the <native> attribute?
@@ -7939,7 +7931,7 @@ private:
     {
         SExprCtx ExprCtx = SExprCtx::Default().WithResultIsUsedAsAttribute(_Program->_attributeClass);
 
-        for(int32_t AttributeIndex = 0; AttributeIndex < Attributes.Num(); ++AttributeIndex)
+        for (int32_t AttributeIndex = 0; AttributeIndex < Attributes.Num(); ++AttributeIndex)
         {
             // Analyze the attribute.
             if (TSPtr<CExpressionBase> NewAttributeExpr = AnalyzeExpressionAst(Attributes[AttributeIndex]._Expression, ExprCtx.With(EffectSets::Computes)))
@@ -7959,7 +7951,6 @@ private:
             {
                 // attribute with a single string argument
                 // example: @doc("Do the thing!")
-                // example: @editable_slider(int){args}
                 const CExpressionBase& AttrCalleeAst = *static_cast<CExprInvocation&>(AttributeExpr).GetCallee();
                 if (AttrCalleeAst.GetNodeType() == EAstNodeType::Identifier_Function)
                 {
@@ -7974,11 +7965,11 @@ private:
                     AttrType = _Program->GetDefaultUnknownType();
                 }
             }
-
             else if (AstNodeType == EAstNodeType::Invoke_ArchetypeInstantiation)
             {
                 // attribute with a class type and named fields
                 // example: @editable{ToolTip:="Some Text", MinValue:=123}
+                // example: @editable_slider(int){args}
                 AttrType = AttributeExpr.GetResultType(*_Program);
             }
             else
@@ -13597,6 +13588,85 @@ private:
         Definition->SetResultType(PositiveMemberValueType);
     }
 
+    void MaybeAppendUnsupportedAttributeValueErrors(const TSPtr<CExpressionBase>& Value)
+    {
+        switch (Value->GetNodeType())
+        {
+            case EAstNodeType::Literal_String:
+            case EAstNodeType::Literal_Number:
+            case EAstNodeType::Literal_Char:
+            case EAstNodeType::Literal_Logic:
+                return;
+
+            case EAstNodeType::Invoke_MakeArray:
+                for (const TSPtr<CExpressionBase>& Element : Value.As<CExprMakeArray>()->GetSubExprs())
+                {
+                    MaybeAppendUnsupportedAttributeValueErrors(Element);
+                }
+                return;
+
+            case EAstNodeType::Invoke_ArchetypeInstantiation:
+                for (const TSRef<CExpressionBase>& Argument : Value.As<CExprArchetypeInstantiation>()->Arguments())
+                {
+                    MaybeAppendUnsupportedAttributeValueErrors(Argument.As<CExprDefinition>()->Value().As<CExprInvokeType>()->_Argument);
+                }
+                return;
+
+            case EAstNodeType::Invoke_MakeOption:
+                if (const TSPtr<CExpressionBase>& Operand = Value.As<CExprMakeOption>()->Operand())
+                {
+                    MaybeAppendUnsupportedAttributeValueErrors(Operand);
+                }
+                return;
+
+            case EAstNodeType::Identifier_Data:
+            {
+                const TSPtr<CExprIdentifierData>& Identifier = Value.As<CExprIdentifierData>();
+
+                CClassDefinition* MessageClass = _Program->FindDefinitionByVersePath<CClassDefinition>("/Verse.org/Verse/message");
+                if (Identifier->_DataDefinition.GetType()->GetNormalType().AsNullable<CClass>() != MessageClass)
+                {
+                    break;
+                }
+
+                const CExprDataDefinition* Definition = static_cast<const CExprDataDefinition*>(Identifier->_DataDefinition.GetAstNode());
+                if (Definition == nullptr || Definition->Value()->GetNodeType() != EAstNodeType::Invoke_Type)
+                {
+                    break;
+                }
+
+                const TSPtr<CExprInvokeType>& InvokeType = Definition->Value().As<CExprInvokeType>();
+                if (InvokeType->_Argument->GetNodeType() != EAstNodeType::Invoke_Invocation)
+                {
+                    break;
+                }
+
+                const TSPtr<CExprInvocation>& Invocation = InvokeType->_Argument.As<CExprInvocation>();
+                if (Invocation->GetCallee()->GetNodeType() != EAstNodeType::Identifier_Function)
+                {
+                    break;
+                }
+
+                const TSPtr<CExprIdentifierFunction>& Function = Invocation->GetCallee().As<CExprIdentifierFunction>();
+                CFunction* MakeMessageInternal = _Program->FindDefinitionByVersePath<CFunction>("/Verse.org/Verse/MakeMessageInternal");
+                if (&Function->_Function != MakeMessageInternal)
+                {
+                    break;
+                }
+
+                return;
+            }
+
+            default:
+                break;
+        }
+
+        AppendGlitch(
+            Value->GetMappedVstNode(),
+            EDiagnostic::ErrAssembler_AttributeError,
+            CUTF8String("Unsupported attribute value expression: %s", Value->GetErrorDesc().AsCString()));
+    }
+
     void AnalyzeArchetypeInstantiation(CExprArchetypeInstantiation& InstantiationAst, const CClass& Class, SDataMemberIndex& DataMemberIndex, const SExprCtx& ExprCtx)
     {
         // Archetype instantiations are not really breakable, but the code
@@ -13615,12 +13685,27 @@ private:
             // Check that the expression is a definition: i.e. id := ...
             if (Expr->GetNodeType() == EAstNodeType::Definition)
             {
+                TSRef<CExprDefinition> &Definition = Expr.As<CExprDefinition>();
+
                 AnalyzeArchetypeDefinitionArgument(
                     InstantiationAst,
                     Class,
                     DataMemberIndex,
-                    Expr.As<CExprDefinition>(),
+                    Definition,
                     ExprCtx);
+
+                if (ExprCtx.ResultContext == ResultIsUsedAsAttribute)
+                {
+                    MaybeAppendUnsupportedAttributeValueErrors(Definition->Value().As<CExprInvokeType>()->_Argument);
+                }
+            }
+            else if (ExprCtx.ResultContext == ResultIsUsedAsAttribute)
+            {
+                AppendGlitch(
+                    *Expr,
+                    uLang::EDiagnostic::ErrAssembler_AttributeError,
+                    uLang::CUTF8String("Unsupported attribute value expression: %s", Expr->GetErrorDesc().AsCString()));
+                Expr = ReplaceNodeWithError(Expr);
             }
             else
             {
@@ -13764,27 +13849,24 @@ private:
                     EDiagnostic::ErrSemantic_Unimplemented,
                     CUTF8String("Constructing an instance of a class while initializing its defaults is not implemented."));
             }
-            else if (SemanticTypeUtils::IsAttributeType(Class))
+            else
             {
-                if (ExprCtx.ResultContext == ResultIsUsedAsAttribute)
+                if (ExprCtx.ResultContext != ResultIsUsedAsAttribute &&
+                    SemanticTypeUtils::IsAttributeType(Class))
                 {
-                    // Check that the class and its constructor are accessible.
-                    RequireConstructorAccessible(InstantiationAst->GetMappedVstNode(), *_Context._Scope, *Class->_Definition);
+                    EnqueueDeferredTask(Deferred_ValidateAttributes, [this, ExprCtx, InstantiationAst]
+                    {
+                        if (ExprCtx.ResultContext != ResultIsReturned ||
+                            !_Context._Function->HasAttributeClass(_Program->_constructorClass, *_Program))
+                        {
+                            AppendGlitch(
+                                *InstantiationAst,
+                                EDiagnostic::ErrSemantic_IncorrectUseOfAttributeType,
+                                CUTF8String("Attribute class types can only be used as attributes."));
+                        }
+                    });
+                }
 
-                    SDataMemberIndex DataMemberIndex = GetArchetypeInstantiationMemberIndex(*Class);
-                    SExprCtx NewExprCtx = ExprCtx.With(EffectSets::Transacts);
-                    AnalyzeArchetypeInstantiation(*InstantiationAst, *Class, DataMemberIndex, NewExprCtx);
-                }
-                else
-                {
-                    AppendGlitch(
-                        *InstantiationAst,
-                        EDiagnostic::ErrSemantic_IncorrectUseOfAttributeType,
-                        CUTF8String("Attribute class types can only be used as attributes."));
-                }
-            }
-            else if (!SemanticTypeUtils::IsAttributeType(Class))
-            {
                 // Check that the class and its constructor are accessible.
                 RequireConstructorAccessible(InstantiationAst->GetMappedVstNode(), *_Context._Scope, *Class->_Definition);
 
