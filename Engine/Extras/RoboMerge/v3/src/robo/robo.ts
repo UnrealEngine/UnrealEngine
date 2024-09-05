@@ -424,8 +424,7 @@ async function init(logger: ContextualLogger) {
 			try {
 				const stream = await robo.p4.getStreamName(rootPath);
 				if (typeof stream === 'string') {
-					const streams = await robo.p4.streams();
-					if (streams.has(stream)) {
+					if (await robo.p4.stream(stream)) {
 						return stream
 					}
 				}

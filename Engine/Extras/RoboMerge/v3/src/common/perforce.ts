@@ -631,6 +631,26 @@ export class PerforceContext {
 		return streams
 	}
 
+	async stream(streamName: string) {
+		const ztagResult = await this._execP4Ztag(null, ['stream', '-o', streamName], {quiet: false})
+		if (ztagResult.length > 2) {
+			throw new Error('Unexpected describe result')
+		}		
+
+		const stream: any = ztagResult[0];
+
+		if (stream.Update) {
+			const streamSpec: StreamSpec = {
+				stream: stream.Stream as string,
+				name: stream.Name as string,
+				parent: stream.Parent as string,
+				desc: stream.desc as string,
+			}
+			return streamSpec
+		}
+		return null
+	}
+
 	// find a workspace for the given user
 	// output format is an array of workspace names
 	async find_workspaces(user?: string, options?: {edgeServerAddress?: string, includeUnloaded?: boolean}) {
