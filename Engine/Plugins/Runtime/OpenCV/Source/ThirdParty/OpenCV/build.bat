@@ -87,7 +87,7 @@ cmake^
  -C "%~dp0\cmake_options.txt"^
  -DCMAKE_INSTALL_PREFIX=%~dp0^
  -DOPENCV_EXTRA_MODULES_PATH=%EXTRA_MODULES_PATH%^
- -DCPU_BASELINE=NEON -DENABLE_NEON=ON^
+ -DCPU_BASELINE=NEON^
  "..\%opencv_src%"
 
 echo Building arm64 Release build...

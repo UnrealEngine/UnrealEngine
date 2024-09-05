@@ -17,6 +17,7 @@ public class OpenCV : ModuleRules
 		{
 			if (Target.Architecture == UnrealArch.Arm64)
 			{
+				// NOTE: This has intrinsics disabled, NEON was too painful to get compiling without proper support in OpenCV
 				PlatformDir = "WinArm64";
 			}
 
