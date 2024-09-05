@@ -343,3 +343,25 @@ struct OPTIMUSCORE_API FRigVMTrait_SetDeformerTransformArrayVariable: public FRi
 	TArray<FTransform> Value;	
 };
 
+USTRUCT(BlueprintType)
+struct OPTIMUSCORE_API FRigVMTrait_SetDeformerNameVariable: public FRigVMTrait_OptimusVariableBase
+{
+	GENERATED_BODY()
+
+	void SetValue(UOptimusDeformerInstance* InInstance) const override;
+	
+	UPROPERTY(EditAnywhere, Category = "Trait")
+	FName Value = NAME_None;	
+};
+
+USTRUCT(BlueprintType)
+struct OPTIMUSCORE_API FRigVMTrait_SetDeformerNameArrayVariable: public FRigVMTrait_OptimusVariableBase
+{
+	GENERATED_BODY()
+
+	void SetValue(UOptimusDeformerInstance* InInstance) const override;
+	
+	UPROPERTY(EditAnywhere, Category = "Trait")
+	TArray<FName> Value;	
+};
+

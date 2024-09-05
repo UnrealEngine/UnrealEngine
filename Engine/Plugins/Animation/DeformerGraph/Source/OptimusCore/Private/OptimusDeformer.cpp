@@ -228,9 +228,9 @@ UOptimusVariableDescription* UOptimusDeformer::AddVariable(
 		InDataTypeRef.Set(FOptimusDataTypeRegistry::Get().FindType(*FDoubleProperty::StaticClass()));
 	}
 
-	// Is this data type compatible with resources?
+	// Is this data type compatible with variables?
 	FOptimusDataTypeHandle DataType = InDataTypeRef.Resolve();
-	if (!DataType.IsValid() || !EnumHasAnyFlags(DataType->UsageFlags, EOptimusDataTypeUsageFlags::Variable))
+	if (!DataType.IsValid() || !EnumHasAnyFlags(DataType->UsageFlags, EOptimusDataTypeUsageFlags::Variable | EOptimusDataTypeUsageFlags::Property))
 	{
 		UE_LOG(LogOptimusCore, Error, TEXT("Invalid data type for variables."));
 		return nullptr;
@@ -1497,7 +1497,14 @@ bool UOptimusDeformer::Compile()
 		return false;
 	}
 
-	ComputeGraphs.Reset();
+	auto ClearCompiledData = [&]()
+	{
+		ComputeGraphs.Reset();
+		DataInterfacePropertyOverrideMap.Reset();
+		ValueMap.Reset();
+	};
+
+	ClearCompiledData();
 	
 	CompileBeginDelegate.Broadcast(this);
 	
@@ -1524,8 +1531,37 @@ bool UOptimusDeformer::Compile()
 	{
 		if (Graph->GetGraphType() != EOptimusNodeGraphType::Function)
 		{
-			TArray<FOptimusComputeGraphInfo> ComputeGraphInfos = CompileNodeGraphToComputeGraphs(Graph, ErrorReporter);
-			ComputeGraphs.Append(ComputeGraphInfos);
+			FOptimusNodeGraphCompilationResult Result = CompileNodeGraphToComputeGraphs(Graph, ErrorReporter);
+			ComputeGraphs.Append(Result.ComputeGraphInfos);
+
+			DataInterfacePropertyOverrideMap.Append(Result.DataInterfacePropertyOverrideMap);
+
+			// Merge Value Maps
+			for (const TPair<FOptimusValueIdentifier, FOptimusValueDescription>& Pair : Result.ValueMap)
+			{
+				const FOptimusValueIdentifier& ValueId = Pair.Key;
+				const FOptimusValueDescription& ValueDescription = Pair.Value;
+				
+				if (FOptimusValueDescription* ExistingDescription = ValueMap.Find(ValueId))
+				{
+					if (EnumHasAnyFlags(ValueDescription.ValueUsage, EOptimusValueUsage::CPU) &&
+						(!EnumHasAnyFlags(ExistingDescription->ValueUsage, EOptimusValueUsage::CPU)))
+					{
+						ExistingDescription->ValueUsage |= EOptimusValueUsage::CPU;
+						ExistingDescription->Value = ValueDescription.Value;
+					}
+					else if (EnumHasAnyFlags(ValueDescription.ValueUsage, EOptimusValueUsage::GPU) &&
+						(!EnumHasAnyFlags(ExistingDescription->ValueUsage, EOptimusValueUsage::GPU)))
+					{
+						ExistingDescription->ValueUsage |= EOptimusValueUsage::GPU;
+						ExistingDescription->ShaderValue = ValueDescription.ShaderValue;
+					}
+				}
+				else
+				{
+					ValueMap.Add(Pair);
+				}
+			}
 		}
 	}
 
@@ -1533,7 +1569,7 @@ bool UOptimusDeformer::Compile()
 
 	if (Status == EOptimusDeformerStatus::HasErrors)
 	{
-		ComputeGraphs.Reset();
+		ClearCompiledData();
 		return false;
 	}
 	
@@ -1617,7 +1653,7 @@ struct FOptimusInstancedPin
 	}
 };
 
-TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGraphs(
+FOptimusNodeGraphCompilationResult UOptimusDeformer::CompileNodeGraphToComputeGraphs(
 	const UOptimusNodeGraph* InNodeGraph,
 	TFunction<void(EOptimusDiagnosticLevel, FText, const UObject*)> InErrorReporter
 	)
@@ -2091,7 +2127,14 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 				}
 				else if (Cast<const IOptimusValueProvider>(SourceNode))
 				{
-					LinksToInsertCopyKernel.FindOrAdd(SourcePin).Add(TargetPin);
+					if (const IOptimusPropertyPinProvider* PropertyPinProvider = Cast<const IOptimusPropertyPinProvider>(TargetNode))
+					{
+						// Property pins are CPU only, no need to involve a kernel
+						if (!PropertyPinProvider->GetPropertyPins().Contains(TargetPin.Pin))
+						{
+							LinksToInsertCopyKernel.FindOrAdd(SourcePin).Add(TargetPin);
+						}
+					}
 				}
 			}
 		}
@@ -2105,17 +2148,19 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 	TMap<const UComputeDataInterface*, int32> DataInterfaceToBindingIndexMap;
 	
 	// Find all data interface nodes and create their data interfaces.
-	FOptimus_NodeToDataInterfaceMap NodeDataInterfaceMap;
+	TMap<FOptimusRoutedConstNode, UOptimusComputeDataInterface*> NodeDataInterfaceMap;
 	
 	// Find all value nodes (constant and variable) 
 	TArray<const UOptimusNode *> ValueNodes;
-
+	TMap<const UOptimusNode*, EOptimusValueUsage> ValueNodeUsageMap;
+	
 	TMap<FOptimusRoutedConstNode, TArray<UOptimusComputeDataInterface*>> LoopEntryToLoopDataInterfaces;
 	
 	for (const FOptimusRoutedConstNode& ConnectedNode : ConnectedNodes)
 	{
 		if (const IOptimusDataInterfaceProvider* NodeDataInterfaceProvider = Cast<const IOptimusDataInterfaceProvider>(ConnectedNode.Node))
 		{
+			// Gets a copy of node's data interface
 			UOptimusComputeDataInterface* DataInterface = NodeDataInterfaceProvider->GetDataInterface(this);
 			if (!DataInterface)
 			{
@@ -2123,16 +2168,47 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 				return {};
 			}
 
-			NodeDataInterfaceMap.Add(ConnectedNode.Node, DataInterface);
+			NodeDataInterfaceMap.Add(ConnectedNode, DataInterface);
 			DataInterfaceToBindingIndexMap.Add(DataInterface) = NodeDataInterfaceProvider->GetComponentBinding(ConnectedNode.TraversalContext)->GetIndex();
 		}
 		else if (Cast<const IOptimusValueProvider>(ConnectedNode.Node))
 		{
-			// Ideally we shouldn't hit this ensure, but in case we do, it is safe to proceed as we have this If check here
-			// However, the cause of the ensure should be investigated
-			if (ensure(!ValueNodes.Contains(ConnectedNode.Node)))
+			const UOptimusNode* Node = ConnectedNode.Node;
+			EOptimusValueUsage ValueUsage = EOptimusValueUsage::None;
+			
+			TArray<UOptimusNodePin*> OutputPins = Node->GetPinsByDirection(EOptimusNodePinDirection::Output, true);
+			check(OutputPins.Num() == 1);
+
+			const UOptimusNodePin* OutputPin = OutputPins[0];
+			TArray<FOptimusRoutedNodePin> OtherPins = OutputPin->GetConnectedPinsWithRouting(ConnectedNode.TraversalContext);
+
+			for (const FOptimusRoutedNodePin& RoutedOtherPin : OtherPins)
 			{
-				ValueNodes.Add(ConnectedNode.Node);
+				const UOptimusNodePin* OtherPin = RoutedOtherPin.NodePin;
+				const UOptimusNode* OtherNode = OtherPin->GetOwningNode();
+				if (const IOptimusPropertyPinProvider* PropertyPinProvider = Cast<const IOptimusPropertyPinProvider>(OtherNode))
+				{
+					if (PropertyPinProvider->GetPropertyPins().Contains(OtherPin))
+					{
+						// At least one connection requesting value on CPU
+						ValueUsage |= EOptimusValueUsage::CPU;
+						continue;
+					}
+				}
+
+				// at least one connection requesting this value on GPU
+				ValueUsage |= EOptimusValueUsage::GPU;
+				break;
+			}
+
+			EOptimusValueUsage& ValueUsageRef = ValueNodeUsageMap.FindOrAdd(Node);
+			ValueUsageRef |= ValueUsage;
+
+			
+			// Node may get used in a function that has multiple instances in this graph
+			if (!ValueNodes.Contains(Node))
+			{
+				ValueNodes.Add(Node);
 			}
 		}
 		else if (const UOptimusNode_LoopTerminal* LoopTerminal = Cast<const UOptimusNode_LoopTerminal>(ConnectedNode.Node))
@@ -2153,36 +2229,56 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 		}
 	}
 
+	TMap<FOptimusValueIdentifier, FOptimusValueDescription> NodeGraphValueMap;
+
 	// Create the graph data interface and fill it with the value nodes.
 	UOptimusGraphDataInterface* GraphDataInterface = NewObject<UOptimusGraphDataInterface>(this);
-
+	DataInterfaceToBindingIndexMap.Add(GraphDataInterface) = GraphDataComponentBinding->GetIndex();
+	
 	TArray<FOptimusGraphVariableDescription> ValueNodeDescriptions;
-	ValueNodeDescriptions.Reserve(ValueNodes.Num());
-	for (int32 ValueNodeIndex = 0 ; ValueNodeIndex < ValueNodes.Num(); ValueNodeIndex++)
-	{
-		UOptimusNode const* ValueNode = ValueNodes[ValueNodeIndex];
-		if (IOptimusValueProvider const* ValueProvider = Cast<const IOptimusValueProvider>(ValueNode))
-		{
-			FOptimusGraphVariableDescription& ValueNodeDescription = ValueNodeDescriptions.AddDefaulted_GetRef();
-			ValueNodeDescription.Name = Optimus::MakeUniqueValueName(ValueProvider->GetValueName(), ValueNodeIndex);
-			ValueNodeDescription.ValueType = ValueProvider->GetValueType()->ShaderValueType;
-			ValueNodeDescription.SourceObject = const_cast<UOptimusNode*>(ValueNode);
+	ValueNodeDescriptions.Reserve(ValueNodes.Num());	
 
-			if (UOptimusNode_ConstantValue const* ConstantNode = Cast<const UOptimusNode_ConstantValue>(ValueNode))
-			{
-				ValueNodeDescription.ShaderValue = ConstantNode->GetShaderValue();
-			}
+	for (const UOptimusNode* ValueNode : ValueNodes)
+	{
+		const IOptimusValueProvider* ValueProvider = CastChecked<IOptimusValueProvider>(ValueNode);
+		FOptimusValueIdentifier ValueId = ValueProvider->GetValueIdentifier();
+		EOptimusValueUsage ValueUsage = ValueNodeUsageMap[ValueNode];
+
+		FOptimusValueDescription Description;
+		Description.DataType = ValueProvider->GetValueDataType();
+		Description.ValueUsage = ValueUsage;
+
+		if (EnumHasAnyFlags(Description.ValueUsage, EOptimusValueUsage::CPU))
+		{
+			Description.Value = ValueProvider->GetValue();
+		}
+		else if (EnumHasAnyFlags(Description.ValueUsage, EOptimusValueUsage::GPU))
+		{
+			Description.ShaderValue = ValueProvider->GetValue().GetShaderValue(ValueProvider->GetValueDataType());
+		}
+		
+		NodeGraphValueMap.Add(ValueId, MoveTemp(Description));	
+
+		if (EnumHasAnyFlags(ValueUsage, EOptimusValueUsage::GPU))
+		{
+			FOptimusGraphVariableDescription ValueNodeDescription;;
+			ValueNodeDescription.ValueId = ValueProvider->GetValueIdentifier();
+			ValueNodeDescription.Name = ValueNodeDescription.ValueId.Name.ToString();
+			ValueNodeDescription.ValueType = ValueProvider->GetValueDataType()->ShaderValueType;
+
+			ValueNodeDescriptions.Add(MoveTemp(ValueNodeDescription));
 		}
 	}
 	GraphDataInterface->Init(ValueNodeDescriptions);
 
-	DataInterfaceToBindingIndexMap.Add(GraphDataInterface) = GraphDataComponentBinding->GetIndex();
 	
 	TMap<FOptimusInstancedNode, UComputeDataInterface*> KernelDataInterfaceMap;
 	TMap<FOptimusInstancedNode, FOptimus_KernelInputMap> KernelInputMap;
 	TMap<FOptimusInstancedNode, FOptimus_KernelOutputMap> KernelOutputMap;
 	TMap<FOptimusInstancedPin, UOptimusComputeDataInterface*> KernelOutputDataInterfaceMap;
 
+	TMap<TWeakObjectPtr<const UComputeDataInterface>, FOptimusDataInterfacePropertyOverrideInfo> NodeGraphDataInterfacePropertyOverrideMap;
+	
 	for (const FOptimusInstancedNode& InstancedNode : InstancedNodes )
 	{
 		const FOptimusRoutedConstNode& RoutedNode = InstancedNode.RoutedNode;
@@ -2228,7 +2324,7 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 					{
 						KernelInputMap[InstancedNode].Add(Pin) = {GraphDataInterface, SourcePin};
 					}
-					else if (UOptimusComputeDataInterface** NodeDataInterface = NodeDataInterfaceMap.Find(SourcePin->GetOwningNode()))
+					else if (UOptimusComputeDataInterface** NodeDataInterface = NodeDataInterfaceMap.Find(SourceRoutedNode))
 					{
 						KernelInputMap[InstancedNode].Add(Pin) = {*NodeDataInterface, SourcePin};
 					}
@@ -2325,7 +2421,6 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 					for (const FOptimusInstancedPin& TargetInstancedPin : TargetDataInterfacePins)
 					{
 						const FOptimusRoutedConstNode TargetRoutedNode = TargetInstancedPin.InstancedNode.RoutedNode;
-						const UOptimusNode* TargetNode = TargetRoutedNode.Node;
 						const UOptimusNodePin* TargetPin = TargetInstancedPin.Pin;
 
 						if (bShouldCopyToDataInterface)
@@ -2335,11 +2430,45 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 						}
 						else
 						{
-							if (UOptimusComputeDataInterface** NodeDataInterface = NodeDataInterfaceMap.Find(TargetNode))
+							if (UOptimusComputeDataInterface** NodeDataInterface = NodeDataInterfaceMap.Find(TargetRoutedNode))
 							{
 								KernelOutputMap[InstancedNode].FindOrAdd(Pin).Add({*NodeDataInterface, TargetPin});
 							}
 						}	
+					}
+				}
+			}
+		}
+		
+		if (const IOptimusPropertyPinProvider* PropertyPinProvider = Cast<const IOptimusPropertyPinProvider>(Node))
+		{
+			const UComputeDataInterface* ProviderDataInterface = nullptr;
+			if (Cast<const IOptimusDataInterfaceProvider>(Node))
+			{
+				ProviderDataInterface = NodeDataInterfaceMap[RoutedNode];
+			}
+			else
+			{
+				// To be implemented when we have actual use cases
+				check(false);
+			}
+		
+			if (ensure(ProviderDataInterface))
+			{
+				for (UOptimusNodePin* Pin : PropertyPinProvider->GetPropertyPins())
+				{
+					FOptimusInstancedPin InstancedPin = {InstancedNode, Pin};
+					if (FOptimusInstancedPin* SourceInstancedPin = TargetPinToSourcePin.Find(InstancedPin))
+					{
+						const UOptimusNode* SourceNode = SourceInstancedPin->Pin->GetOwningNode();
+
+						if (const IOptimusValueProvider* ValueProvider = Cast<IOptimusValueProvider>(SourceNode))
+						{
+							NodeGraphDataInterfacePropertyOverrideMap.FindOrAdd(ProviderDataInterface)
+									.PinNameToValueIdMap
+									.Add(Pin->GetFName(),
+										ValueProvider->GetValueIdentifier());	
+						}
 					}
 				}
 			}
@@ -2367,18 +2496,19 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 		const TArray<FOptimusInstancedPin>& TargetInstancedPins = OutputLink.Value;
 		
 		const UOptimusNode* SourceNode = SourceInstancedPin.Pin->GetOwningNode();
+		const FOptimusRoutedConstNode& SourceRoutedNode = SourceInstancedPin.InstancedNode.RoutedNode;
 		if (const IOptimusDataInterfaceProvider* InterfaceProvider = Cast<const IOptimusDataInterfaceProvider>(SourceNode))
 		{
 			FDataInterfaceFunctionBinding DataInterfaceBinding;
-			DataInterfaceBinding.DataInterface = NodeDataInterfaceMap[SourceNode];
+			DataInterfaceBinding.DataInterface = NodeDataInterfaceMap[SourceRoutedNode];
 			DataInterfaceBinding.FunctionIndex = InterfaceProvider->GetDataFunctionIndexFromPin(SourceInstancedPin.Pin);
 			CopyFromDataInterfaceMap.Add(SourceInstancedPin) = DataInterfaceBinding;
 		}
-		else if (Cast<const IOptimusValueProvider>(SourceNode))
+		else if (const IOptimusValueProvider* ValueProvider = Cast<const IOptimusValueProvider>(SourceNode))
 		{
 			FDataInterfaceFunctionBinding DataInterfaceBinding;
 			DataInterfaceBinding.DataInterface = GraphDataInterface;
-			DataInterfaceBinding.FunctionIndex = ValueNodes.Find(SourceNode);
+			DataInterfaceBinding.FunctionIndex = GraphDataInterface->FindFunctionIndex(ValueProvider->GetValueIdentifier());
 			CopyFromDataInterfaceMap.Add(SourceInstancedPin) = DataInterfaceBinding;	
 		}
 		else if (Cast<const IOptimusComputeKernelProvider>(SourceNode))
@@ -2394,12 +2524,13 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 		for (const FOptimusInstancedPin& TargetInstancedPin : TargetInstancedPins)
 		{
 			const UOptimusNode* TargetNode = TargetInstancedPin.Pin->GetOwningNode();
+			const FOptimusRoutedConstNode& TargetRoutedNode = TargetInstancedPin.InstancedNode.RoutedNode;
 
 			if (const IOptimusDataInterfaceProvider* InterfaceProvider = Cast<const IOptimusDataInterfaceProvider>(TargetNode);
 				ensure(InterfaceProvider))
 			{
 				// One-time Initialization of the copy kernel based on the first target pin, because if source is a value provider, it does not
-				// have a meaningful data domain and a meaning component source binding
+				// have a meaningful data domain and a meaningful component source binding
 				if (!bIsCopyKernelDataInterfaceCreated)
 				{
 					bIsCopyKernelDataInterfaceCreated = true;
@@ -2415,15 +2546,17 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 				
 				
 				FDataInterfaceFunctionBinding DataInterfaceBinding;
-				DataInterfaceBinding.DataInterface = NodeDataInterfaceMap[TargetNode];
+				DataInterfaceBinding.DataInterface = NodeDataInterfaceMap[TargetRoutedNode];
 				DataInterfaceBinding.FunctionIndex = InterfaceProvider->GetDataFunctionIndexFromPin(TargetInstancedPin.Pin);
 				CopyToDataInterfaceMap.Add(TargetInstancedPin) = DataInterfaceBinding;
 			}
 		}
 	}
 
-
-	TArray<FOptimusComputeGraphInfo> GraphInfos;
+	FOptimusNodeGraphCompilationResult Result;
+	Result.DataInterfacePropertyOverrideMap = NodeGraphDataInterfacePropertyOverrideMap;
+	Result.ValueMap = NodeGraphValueMap;
+	TArray<FOptimusComputeGraphInfo>& GraphInfos = Result.ComputeGraphInfos;
 	for (EOptimusNodeGraphType GraphType : GraphTypes)
 	{
 		FString Name = InNodeGraph->GetName();
@@ -2470,9 +2603,6 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 		}
 
 		// Now that we've collected all the pieces, time to line them up.
-		ComputeGraph->DataInterfaces.Add(GraphDataInterface);
-		ComputeGraph->DataInterfaceToBinding.Add(0);		// Graph data interface always uses the primary binding.
-
 		for (const FOptimusInstancedNode& InstancedNode : InstancedNodes )
 		{
 			const FOptimusRoutedConstNode& ConnectedNode = InstancedNode.RoutedNode;
@@ -2586,7 +2716,7 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 				
 				FOptimus_ComputeKernelResult KernelSourceResult = KernelProvider->CreateComputeKernel(	
 					BoundKernel.Kernel, ConnectedNode.TraversalContext,
-					KernelInputs, KernelOutputs, ValueNodes,
+					KernelInputs, KernelOutputs,
 					KernelDataInterface,
 					BoundKernel.InputDataBindings, BoundKernel.OutputDataBindings
 				);
@@ -2871,7 +3001,7 @@ TArray<FOptimusComputeGraphInfo> UOptimusDeformer::CompileNodeGraphToComputeGrap
 	
 #endif
 
-	return GraphInfos;
+	return Result;
 }
 
 void UOptimusDeformer::OnDataTypeChanged(FName InTypeName)
@@ -3068,7 +3198,7 @@ void UOptimusDeformer::Notify(EOptimusGlobalNotifyType InNotifyType, UObject* In
 	case EOptimusGlobalNotifyType::ConstantValueChanged:
 		if (UOptimusNode_ConstantValue* ConstantValue = Cast<UOptimusNode_ConstantValue>(InObject))
 		{
-			ConstantValueUpdateDelegate.Broadcast(ConstantValue, ConstantValue->GetShaderValue());
+			ConstantValueUpdateDelegate.Broadcast(ConstantValue, ConstantValue->GetValue());
 		}
 		
 		break;
@@ -3137,6 +3267,11 @@ void UOptimusDeformer::PostLoad()
 	for (UOptimusNodeGraph* Graph: GetGraphs())
 	{
 		Graph->ConditionalPostLoad();
+	}
+
+	for (FOptimusComputeGraphInfo& Info : ComputeGraphs)
+	{
+		Info.ComputeGraph->ConditionalPostLoad();
 	}
 	
 	// Fixup any empty array entries.
@@ -3232,6 +3367,11 @@ void UOptimusDeformer::PostLoad()
 		PostLoadRemoveDeprecatedValueContainerGeneratorClass();
 	}
 
+	if (GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::PropertyPinSupport)
+	{
+		PostLoadMoveValueFromGraphDataInterfaceToDeformerValueMap();
+	}
+	
 	// If the graph was saved at any previous version, and was clean, mark the status now as modified.
 	if (Status == EOptimusDeformerStatus::Compiled &&
 		GetLinkerCustomVersion(FOptimusObjectVersion::GUID) < FOptimusObjectVersion::LatestVersion)
@@ -3453,6 +3593,72 @@ void UOptimusDeformer::PostLoadRemoveDeprecatedValueContainerGeneratorClass()
 			Optimus::RemoveObject(GeneratorClass->GetDefaultObject());
 		}
 	}	
+}
+
+
+void UOptimusDeformer::PostLoadMoveValueFromGraphDataInterfaceToDeformerValueMap()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	int ConstantUniqueSuffix = 0;
+	for (FOptimusComputeGraphInfo& Info : ComputeGraphs)
+	{
+		if (UOptimusGraphDataInterface* GraphDataInterface = Info.ComputeGraph->GetGraphDataInterfaceForPostLoadFixUp())
+		{
+			for (FOptimusGraphVariableDescription& OldDescription : GraphDataInterface->Variables)
+			{
+				if (OldDescription.ShaderValue_DEPRECATED.IsValid())
+				{
+					FOptimusValueDescription NewDescription;
+					NewDescription.ValueUsage = EOptimusValueUsage::GPU;
+					NewDescription.DataType = FOptimusDataTypeRegistry::Get().FindType(OldDescription.ValueType);
+					NewDescription.ShaderValue = OldDescription.ShaderValue_DEPRECATED;
+					// Make sure the Id is unique across all graphs
+					// We could do better here if needed by finding the source constant node of this value, but settling for the simpler solution for now
+					// The only thing that would break is scrubbing constant node value without recompiling
+					FOptimusValueIdentifier ValueId = {EOptimusValueType::Constant, *(OldDescription.Name + TEXT("_PostLoadFixUp_") + FString::FromInt(ConstantUniqueSuffix))};
+					ConstantUniqueSuffix++;
+					ValueMap.Add(ValueId, MoveTemp(NewDescription));
+					
+					OldDescription.ValueId = ValueId;
+				}
+				else
+				{
+					FName VariableName = NAME_None;
+					// When source object was introduced, we also appended a unique index to the value name provided by each value provider
+					// so instead of using the name directly, we need to do this extra step
+					if (OldDescription.SourceObject_DEPRECATED.IsNull())
+					{
+						VariableName = *OldDescription.Name;
+					}
+					else
+					{
+						VariableName = *(Optimus::ExtractSourceValueName(OldDescription.Name));
+					}
+
+					FOptimusValueIdentifier ValueId = {EOptimusValueType::Variable, VariableName};
+					if (!ValueMap.Contains(ValueId))
+					{
+						for (UOptimusVariableDescription* VariableDescription : GetVariables())
+						{
+							if (VariableDescription->VariableName == VariableName)
+							{
+								FOptimusValueDescription NewDescription;
+								NewDescription.ValueUsage = EOptimusValueUsage::GPU;
+								NewDescription.DataType = FOptimusDataTypeRegistry::Get().FindType(OldDescription.ValueType);
+								NewDescription.ShaderValue = VariableDescription->DefaultValueStruct.GetShaderValue(VariableDescription->DataType);
+								ValueMap.Add(ValueId, MoveTemp(NewDescription));	
+								break;
+							}
+						}
+					}
+					
+					OldDescription.ValueId = ValueId;
+					
+				}
+			}
+		}
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 
