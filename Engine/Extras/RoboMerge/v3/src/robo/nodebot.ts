@@ -757,11 +757,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			// We need the depot file for each conflict file to do comparisons
 			for (const remainingFile of remainingFiles) {
 				// Find target file 
-				const targetFileInDepotZtag = await this.p4.where(integratedCl.client, remainingFile.clientFile)
-				if (!targetFileInDepotZtag[0].depotFile) { 
+				const targetFileInDepot = await this.p4.where(integratedCl.client, remainingFile.clientFile)
+				if (!targetFileInDepot[0].depotFile) { 
 					throw new Error(`Error retrieving depot path for the merge target of ${remainingFile.clientFile}`)
 				}
-				remainingFile.targetDepotFile = targetFileInDepotZtag[0].depotFile
+				remainingFile.targetDepotFile = targetFileInDepot[0].depotFile
 			}
 
 			let remainingAllBinary = true
