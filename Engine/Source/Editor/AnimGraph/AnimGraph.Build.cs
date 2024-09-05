@@ -37,7 +37,6 @@ public class AnimGraph : ModuleRules
 				"EditorWidgets",
 				"ToolWidgets",
 				"AnimationEditMode",
-				"AnimationBlueprintEditor",
 			}
 		);
 
