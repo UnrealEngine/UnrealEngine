@@ -50,6 +50,8 @@ void SDMMaterialWizard::PrivateRegisterAttributes(FSlateAttributeDescriptor::FIn
 
 SDMMaterialWizard::~SDMMaterialWizard()
 {
+	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
+
 	if (!FDynamicMaterialModule::AreUObjectsSafe())
 	{
 		return;
@@ -71,6 +73,8 @@ void SDMMaterialWizard::Construct(const FArguments& InArgs, const TSharedRef<SDM
 	MaterialObjectProperty = InArgs._MaterialProperty;
 
 	SetCanTick(false);
+
+	FCoreDelegates::OnEnginePreExit.AddSP(this, &SDMMaterialWizard::OnEnginePreExit);
 
 	if (MaterialObjectProperty.IsSet())
 	{
@@ -610,21 +614,49 @@ void SDMMaterialWizard::SetSearchText(const FText& InSearchText)
 
 bool SDMMaterialWizard::ShouldFilterOutAsset(const FAssetData& InAsset) const
 {
-	UDynamicMaterialInstance* Instance = Cast<UDynamicMaterialInstance>(InAsset.GetAsset());
+	UDynamicMaterialInstance* MaterialInstance = Cast<UDynamicMaterialInstance>(InAsset.GetAsset());
 
-	if (!Instance)
+	if (!MaterialInstance)
 	{
 		return true;
 	}
 
-	UDynamicMaterialModelBase* MaterialModelBase = Instance->GetMaterialModelBase();
+	UDynamicMaterialModelBase* AssetMaterialModelBase = MaterialInstance->GetMaterialModelBase();
 
-	if (!MaterialModelBase)
+	if (!AssetMaterialModelBase)
 	{
 		return true;
 	}
 
-	return !MaterialModelBase->IsA<UDynamicMaterialModel>();
+	// Only non-dynamic models can be used as a basis.
+	if (!AssetMaterialModelBase->IsA<UDynamicMaterialModel>())
+	{
+		return true;
+	}
+
+	if (UDynamicMaterialModel* MaterialModel = MaterialModelWeak.Get())
+	{
+		// Can't use it off ourselves
+		if (AssetMaterialModelBase == MaterialModel)
+		{
+			return true;
+		}
+	}
+
+	UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(AssetMaterialModelBase);
+
+	if (!EditorOnlyData)
+	{
+		return true;
+	}
+
+	// Can't base it off things which also need a wizard.
+	if (EditorOnlyData->NeedsWizard())
+	{
+		return true;
+	}
+
+	return false;
 }
 
 void SDMMaterialWizard::OnAssetsActivated(TArrayView<const FContentBrowserItem> InSelectedItems, EAssetTypeActivationMethod::Type InActivationMethod)
@@ -656,6 +688,16 @@ void SDMMaterialWizard::OnAssetsActivated(TArrayView<const FContentBrowserItem> 
 	}
 
 	SelectTemplate(MaterialModel);
+}
+
+void SDMMaterialWizard::OnEnginePreExit()
+{
+	TextFilter.Reset();
+	AssetSearchBox.Reset();
+	AssetView.Reset();
+	Switcher.Reset();
+
+	ChildSlot.DetachWidget();
 }
 
 void SDMMaterialWizard::SelectTemplate(UDynamicMaterialModel* InTemplateModel)

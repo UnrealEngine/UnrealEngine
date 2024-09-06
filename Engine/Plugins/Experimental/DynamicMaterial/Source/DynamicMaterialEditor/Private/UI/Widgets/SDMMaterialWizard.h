@@ -89,6 +89,8 @@ protected:
 
 	void OnAssetsActivated(TArrayView<const FContentBrowserItem> InSelectedItems, EAssetTypeActivationMethod::Type InActivationMethod);
 
+	void OnEnginePreExit();
+
 	/** Operations */
 	void SelectTemplate(UDynamicMaterialModel* InTemplateModel);
 
