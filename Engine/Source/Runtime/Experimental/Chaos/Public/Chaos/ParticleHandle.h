@@ -12,6 +12,7 @@
 #include "Chaos/Collision/CollisionFilterBits.h"
 #include "ChaosCheck.h"
 #include "Chaos/ChaosDebugDrawDeclares.h"
+#include "Chaos/AsyncInitBodyHelper.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 #include "PhysicsInterfaceTypesCore.h"
 #if CHAOS_DEBUG_DRAW
@@ -3090,7 +3091,7 @@ protected:
 	template <typename Lambda>
 	void ModifyGeometry(EGeometryAccess AccessType, const Lambda& Func)
 	{
-		ensure(UE_CHAOS_ASYNC_INITBODY_ENABLED || IsInGameThread());
+		ensure(Chaos::CVars::bEnableAsyncInitBody || IsInGameThread());
 		FPhysicsSolverBase* Solver = Proxy ? Proxy->GetSolverBase() : nullptr;
 
 		if(Solver == nullptr)
@@ -3857,7 +3858,7 @@ FORCEINLINE_DEBUGGABLE FAccelerationStructureHandle::FAccelerationStructureHandl
 	if (InGeometryParticle)
 	{
 		ensure(CachedUniqueIdx.IsValid());
-		ensure(UE_CHAOS_ASYNC_INITBODY_ENABLED || IsInGameThread());
+		ensure(Chaos::CVars::bEnableAsyncInitBody || IsInGameThread());
 		if (bUsePrefiltering)
 		{
 			UpdatePrePreFilter(*InGeometryParticle);

@@ -30,6 +30,7 @@
 #include "Chaos/Capsule.h"
 #include "Chaos/Convex.h"
 #include "Chaos/TriangleMeshImplicitObject.h"
+#include "Chaos/AsyncInitBodyHelper.h"
 #include "Physics/Experimental/ChaosInterfaceUtils.h"
 
 #include "PhysicsEngine/TaperedCapsuleElem.h"
@@ -1395,12 +1396,9 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 	const int32 NumBodies = Bodies.Num();
 
 	const bool bIsInGameThread = IsInGameThread();
-	check(UE_CHAOS_ASYNC_INITBODY_ENABLED || bIsInGameThread);
-#if UE_CHAOS_ASYNC_INITBODY_ENABLED
-	// Current case where CreateShapesAndActors is not called from the GameThread is when experimental UE_CHAOS_ASYNC_INITBODY_ENABLED = 1
-	check(bIsInGameThread || (BodySetup->bCreatedPhysicsMeshes || BodySetup->bNeverNeedsCookedCollisionData));
+	// Current case where CreateShapesAndActors is not called from the GameThread is when p.Chaos.EnableAsyncInitBody is true
+	check(bIsInGameThread || (Chaos::CVars::bEnableAsyncInitBody && (BodySetup->bCreatedPhysicsMeshes || BodySetup->bNeverNeedsCookedCollisionData)));
 	if (bIsInGameThread)
-#endif
 	{
 		// Ensure we have the AggGeom inside the body setup so we can calculate the number of shapes
 		BodySetup->CreatePhysicsMeshes();
@@ -1543,7 +1541,7 @@ void TInitBodiesHelperBase<InAllocatorType>::InitBodies()
 	LLM_SCOPE(ELLMTag::ChaosBody);
 
 	const bool bIsInGameThread = IsInGameThread();
-	check(UE_CHAOS_ASYNC_INITBODY_ENABLED || bIsInGameThread);
+	check(Chaos::CVars::bEnableAsyncInitBody || bIsInGameThread);
 	if (bIsInGameThread ? CreateShapesAndActors() : true)
 	{
 		FPhysicsCommand::ExecuteWrite(PhysScene, [&]()
