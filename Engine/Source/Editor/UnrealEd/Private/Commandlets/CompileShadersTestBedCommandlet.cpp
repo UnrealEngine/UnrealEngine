@@ -109,10 +109,6 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 
 			AssetRegistry.GetAssets(Filter, MaterialList);
 			UE_LOG(LogCompileShadersTestBedCommandlet, Display, TEXT("Found %d/%d requested materials/material instances."), MaterialList.Num() - MaterialsNumBefore, Filter.SoftObjectPaths.Num());
-			if (MaterialList.Num() != MaterialsNumBefore)
-			{
-				UE_LOG(LogCompileShadersTestBedCommandlet, Error, TEXT("Some materials/material instances we not found."));
-			}
 		}
 	}
 
