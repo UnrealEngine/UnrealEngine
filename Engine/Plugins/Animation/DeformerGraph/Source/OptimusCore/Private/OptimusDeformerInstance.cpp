@@ -636,6 +636,11 @@ bool UOptimusDeformerInstance::SetBoolVariable(FName InVariableName, bool InValu
 	return SetVariableValue(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(*FBoolProperty::StaticClass()), InValue);
 }
 
+bool UOptimusDeformerInstance::SetBoolArrayVariable(FName InVariableName, const TArray<bool>& InValue)
+{
+	return SetVariableValue(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetArrayTypeName(*FBoolProperty::StaticClass()), InValue);
+}
+
 bool UOptimusDeformerInstance::SetIntVariable(FName InVariableName, int32 InValue)
 {
 	return SetVariableValue<int32>(ValueMap, InVariableName, FOptimusDataTypeRegistry::GetTypeName(*FIntProperty::StaticClass()), InValue);
