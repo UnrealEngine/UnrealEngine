@@ -2236,8 +2236,20 @@ FMetasoundAssetBase* FMetaSoundFrontendDocumentBuilder::GetReferencedPresetAsset
 	{
 		const FMetasoundFrontendClass* NodeClass = FindDependency(Node->ClassID);
 		check(NodeClass);
-		const FNodeRegistryKey NodeClassRegistryKey = FNodeRegistryKey(NodeClass->Metadata);
-		return IMetaSoundAssetManager::GetChecked().FindAsset(NodeClassRegistryKey);
+		const FAssetKey NodeAssetKey(NodeClass->Metadata);
+		const TArray<FMetasoundAssetBase*> ReferencedAssets = GetMetasoundAsset().GetReferencedAssets();
+		for (FMetasoundAssetBase* RefAsset : ReferencedAssets)
+		{
+			TScriptInterface<IMetaSoundDocumentInterface> RefDocInterface = RefAsset->GetOwningAsset();
+			if (RefDocInterface.GetObject() != nullptr)
+			{
+				const FAssetKey AssetKey(RefDocInterface->GetConstDocument().RootGraph.Metadata);
+				if (AssetKey == NodeAssetKey)
+				{
+					return RefAsset;
+				}
+			}
+		}
 	}
 	return nullptr;
 }
