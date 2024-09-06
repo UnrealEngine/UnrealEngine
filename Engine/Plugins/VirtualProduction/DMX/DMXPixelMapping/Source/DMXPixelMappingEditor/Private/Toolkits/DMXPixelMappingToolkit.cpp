@@ -60,6 +60,15 @@ FDMXPixelMappingToolkit::FDMXPixelMappingToolkit()
 	Selection = NewObject<UDMXPixelMappingToolkitSelection>(GetTransientPackage(), NAME_None, RF_Transactional);
 }
 
+FDMXPixelMappingToolkit::~FDMXPixelMappingToolkit()
+{		
+	// Explicitly stop playing DMX so the stop mode (send default or zero values) is correctly carried out.
+	if (IsPlayingDMX())
+	{
+		StopPlayingDMX();
+	}
+}
+
 void FDMXPixelMappingToolkit::InitPixelMappingEditor(const EToolkitMode::Type Mode, const TSharedPtr<class IToolkitHost>& InitToolkitHost, UDMXPixelMapping* InDMXPixelMapping)
 {
 	check(InDMXPixelMapping);
