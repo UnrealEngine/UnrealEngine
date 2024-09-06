@@ -339,7 +339,10 @@ namespace UE::PixelStreaming2
 
 	void FStreamer::KickPlayer(FString PlayerId)
 	{
-		// TODO (Migration) RTCP-7024 Delete player session?
+		if (FPlayerContext* PlayerContext = Players->Find(PlayerId))
+		{
+			PlayerContext->ParticipantInterface->Kick();
+		}
 	}
 
 	TArray<FString> FStreamer::GetConnectedPlayers()
@@ -908,6 +911,7 @@ namespace UE::PixelStreaming2
 		}
 
 		FPlayerContext& PlayerContext = Players->FindOrAdd(ParticipantId);
+		PlayerContext.ParticipantInterface = Participant;
 
 		TRefCountPtr<EpicRtcConnectionInterface> ParticipantConnection = Participant->GetConnection();
 		ParticipantConnection->SetManualNegotiation(true);
