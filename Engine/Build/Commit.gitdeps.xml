@@ -103320,7 +103320,7 @@
     <File Name="Engine/Source/Programs/Enterprise/Datasmith/DatasmithSDK/Documentation/build/output/Datasmith SDK Documentation.zip" Hash="aa515ca27516f170dcaa2473e1d924556e6c38c4" />
     <File Name="Engine/Source/Programs/Enterprise/Datasmith/DatasmithSDKSample/Assets/Std_Lights_Assets/IESTextureFile.IES" Hash="4392568fdb7f5e5ab84310c2b9a4f74d35f0fc62" />
     <File Name="Engine/Source/Programs/Enterprise/Datasmith/DatasmithSDKSample/Assets/Textures/UV_Layout_Test_Grid.jpg" Hash="fe3f1e577e0eb4ce3a3f31ed233daafb6ca6521b" />
-    <File Name="Engine/Source/Programs/Enterprise/Datasmith/DatasmithSDKSample/DatasmithSDK.props" Hash="2481f76e999554646c23f6d275ea79f77c9d836e" />
+    <File Name="Engine/Source/Programs/Enterprise/Datasmith/DatasmithSDKSample/DatasmithSDK.props" Hash="47011b802d798dafbd409b677c70607645cf108d" />
     <File Name="Engine/Source/Programs/Enterprise/Datasmith/DatasmithSketchUpRubyExporter/Installer/CustomActions.wxs" Hash="ce7810ba5f328a211445fba544d48b166f179810" />
     <File Name="Engine/Source/Programs/Enterprise/Datasmith/DatasmithSketchUpRubyExporter/Installer/CustomExitDialog.wxs" Hash="7c7271817bf4d8974b8787456b8056163cf5693d" />
     <File Name="Engine/Source/Programs/Enterprise/Datasmith/DatasmithSketchUpRubyExporter/Installer/CustomInstallDirDlg.wxs" Hash="b0f0fd34cd04afd799560fe11f707dc09fd238eb" />
@@ -133086,7 +133086,6 @@
     <Blob Hash="2481115cbc578ab8681c91633687b1cba189be14" Size="3335" PackHash="ffe3f47e9a075ac58b60024f34d79b072d6e0c3f" PackOffset="8" />
     <Blob Hash="24818e37d011c9c605b50c295149442b5d6779d3" Size="16136" PackHash="98a99baa66c616d04d3b80db8132619ff47d02aa" PackOffset="822576" />
     <Blob Hash="24819dceb17c712bfc0edb5f77aa00b6aa7cc7b6" Size="108832" PackHash="50bd8348c1de7a21f20443acf0cc8b4ae3fb84a2" PackOffset="285280" />
-    <Blob Hash="2481f76e999554646c23f6d275ea79f77c9d836e" Size="1611" PackHash="4d949c48d23f1f7e7620e0179e1fd360f2efc6e9" PackOffset="1079286" />
     <Blob Hash="2481fff752bd377bf203f0a4630ac086ba56a905" Size="20181" PackHash="566d79b10ad701be8af44ed6b70087bf325e05d8" PackOffset="434454" />
     <Blob Hash="24834235bea9fcc8abb7b5a6ffcad514a79e350c" Size="73248" PackHash="01d26cddb178f064c3cd74a09430970bf6cc12b7" PackOffset="1427208" />
     <Blob Hash="24861bcaea24024b48c425398f8d5c81fdf50939" Size="5317" PackHash="4d8e18ca183f941223f9e0d865c8ef7560255df6" PackOffset="177173" />
@@ -142577,6 +142576,7 @@
     <Blob Hash="46fe3de7d9dea102baa9b966c67d87ec34cef3e6" Size="23200" PackHash="5018f2d8fbb8f8641921c5155a6fc07450471da7" PackOffset="1913056" />
     <Blob Hash="46fef3c44d34a8222276c198e4afd44f7b0d9230" Size="275" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="521432" />
     <Blob Hash="46ffd56c5d973f5d531720485aca118ade5d723f" Size="73401" PackHash="c00d47e58195401396f2c857c92dea2db65563bc" PackOffset="1719800" />
+    <Blob Hash="47011b802d798dafbd409b677c70607645cf108d" Size="1784" PackHash="ea24f0dec388a126776ff5c04af900f8a3f1f970" PackOffset="8" />
     <Blob Hash="47015f9bd6aa0b4ec3d6f898e65cc51d5de51c8a" Size="43672" PackHash="f71b53662b70fe26e32a73338c67d07a72724f4b" PackOffset="2036183" />
     <Blob Hash="4701fcf2badb83031a0e6c28a9fdc30156b8bdf3" Size="15624" PackHash="ee9b9ccdb584e9d0e6aea80c4aa0c6e045a6778e" PackOffset="1543976" />
     <Blob Hash="47027cb120a656063a2934f87b3fbe7fab922eeb" Size="1464320" PackHash="ace36723a15c1751bcb17f6c59b4ea00dcc5d4b0" PackOffset="8" />
@@ -201367,6 +201367,7 @@
     <Pack Hash="ea17fa0de820be4604429c352b210ea8fb09aacb" Size="12476902" CompressedSize="2851769" RemotePath="UnrealEngine-34109003" />
     <Pack Hash="ea1facef215f0024844e5172ba0b403f8e7234b0" Size="3523" CompressedSize="1253" RemotePath="UnrealEngine-35708400" />
     <Pack Hash="ea2299d27e3c60873b9d616fd08c3f2063fa732c" Size="2090998" CompressedSize="547627" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="ea24f0dec388a126776ff5c04af900f8a3f1f970" Size="1792" CompressedSize="784" RemotePath="UnrealEngine-36089894" />
     <Pack Hash="ea3055222f951b837da96f88025d53eed59dad69" Size="2093621" CompressedSize="1953101" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="ea37091e3ec2ce1442529b24324a0ddb4ce2903e" Size="8117768" CompressedSize="3595942" RemotePath="UnrealEngine-33809424" />
     <Pack Hash="ea3efe4f16eb043a32e7f36cc07d98151b3d2d01" Size="11066" CompressedSize="6165" RemotePath="UnrealEngine-34528339" />
