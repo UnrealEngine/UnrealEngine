@@ -31,9 +31,9 @@
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h"
-#include "InterchangeManager.h"
 #include "InterchangeCameraNode.h"
 #include "InterchangeLightNode.h"
+#include "InterchangeManager.h"
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
@@ -130,8 +130,13 @@ namespace UE::InterchangeUsdTranslator::Private
 	{
 	public:
 
-		/** Add a material instance to the node container, otherwise it will add a material if it comes from a Translator (for example coming from MaterialX which cannot handle material instances) */
-		void AddMaterialNode(const UE::FUsdPrim& Prim, UInterchangeUsdTranslatorSettings* TranslatorSettings, UInterchangeBaseNodeContainer& NodeContainer);
+		/** Add a material instance to the node container, otherwise it will add a material if it comes from a Translator (for example coming from
+		 * MaterialX which cannot handle material instances) */
+		void AddMaterialNode(
+			const UE::FUsdPrim& Prim,
+			UInterchangeUsdTranslatorSettings* TranslatorSettings,
+			UInterchangeBaseNodeContainer& NodeContainer
+		);
 
 		void AddMeshNode(const UE::FUsdPrim& Prim, UInterchangeBaseNodeContainer& NodeContainer, const FTraversalInfo& Info);
 
@@ -158,7 +163,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		// here for easy access when parsing the tracks
 		UInterchangeAnimationTrackSetNode* CurrentTrackSet = nullptr;
 
-		// Array of translators that we call in the GetTexturePayload, the key has no real meaning, it's just here to avoid having duplicates and calling several times the Translate function
+		// Array of translators that we call in the GetTexturePayload, the key has no real meaning, it's just here to avoid having duplicates and
+		// calling several times the Translate function
 		TMap<FString, UInterchangeTranslatorBase*> Translators;
 
 	private:
@@ -168,7 +174,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			FString MaterialSlotName;
 			UInterchangeMeshNode* MeshNode;
 		};
-		TMap<FString, FString> PrimPathToMaterialPath; 
+		TMap<FString, FString> PrimPathToMaterialPath;
 		TMap<FString, TArray<FMaterialSlotMesh>> PrimPathToSlotMeshNodes;
 	};
 
@@ -715,13 +721,13 @@ namespace UE::InterchangeUsdTranslator::Private
 		auto SetMaterialSlotDependencies = [this, &NodeUid]()
 		{
 			// Now we need to check if we have to set the slot of the mesh nodes here
-			if(TArray<FMaterialSlotMesh>* SlotMeshes = PrimPathToSlotMeshNodes.Find(NodeUid))
+			if (TArray<FMaterialSlotMesh>* SlotMeshes = PrimPathToSlotMeshNodes.Find(NodeUid))
 			{
-				if(FString* NewMaterialUID = PrimPathToMaterialPath.Find(NodeUid))
+				if (FString* NewMaterialUID = PrimPathToMaterialPath.Find(NodeUid))
 				{
-					for(const FMaterialSlotMesh& MaterialSlotMesh : *SlotMeshes)
+					for (const FMaterialSlotMesh& MaterialSlotMesh : *SlotMeshes)
 					{
-						if(!MaterialSlotMesh.MeshNode->GetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID))
+						if (!MaterialSlotMesh.MeshNode->GetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID))
 						{
 							MaterialSlotMesh.MeshNode->SetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID);
 						}
@@ -737,18 +743,17 @@ namespace UE::InterchangeUsdTranslator::Private
 		if(RenderContext == UnrealIdentifiers::MaterialXRenderContext)
 		{
 			TArray<FString> FilePaths = UsdUtils::GetMaterialXFilePaths(Prim);
-			for(const FString& File : FilePaths)
+			for (const FString& File : FilePaths)
 			{
 				// the file has already been handled no need to do a Translate again
-				if(!Translators.Find(File))
+				if (!Translators.Find(File))
 				{
-
 					UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
 					UInterchangeSourceData* SourceData = UInterchangeManager::CreateSourceData(File);
 
 					UInterchangeTranslatorBase* Translator = InterchangeManager.GetTranslatorForSourceData(SourceData);
-					//check on the Translator, it might return nullptr in case of reimport
-					if(Translator)
+					// check on the Translator, it might return nullptr in case of reimport
+					if (Translator)
 					{
 						Translator->Translate(NodeContainer);
 						Translators.Add(File, Translator);
@@ -761,7 +766,7 @@ namespace UE::InterchangeUsdTranslator::Private
 					[this, &NodeName, &NodeUid](const FString&, UInterchangeShaderGraphNode* ShaderGraphNode)
 					{
 						FString UID = ShaderGraphNode->GetUniqueID();
-						if(FPaths::GetBaseFilename(UID) == NodeName)
+						if (FPaths::GetBaseFilename(UID) == NodeName)
 						{
 							PrimPathToMaterialPath.Add(NodeUid, UID);
 							return true;
@@ -770,12 +775,13 @@ namespace UE::InterchangeUsdTranslator::Private
 						{
 							return false;
 						}
-					});
+					}
+				);
 			}
 
 			SetMaterialSlotDependencies();
 
-			if(!FilePaths.IsEmpty())
+			if (!FilePaths.IsEmpty())
 			{
 				return;
 			}
@@ -786,14 +792,13 @@ namespace UE::InterchangeUsdTranslator::Private
 		MaterialNode->InitializeNode(NodeUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 		MaterialNode->SetAssetName(NodeName);
 		NodeContainer.AddNode(MaterialNode);
-		
+
 		// Set the material instance node to the correct mesh nodes
 		PrimPathToMaterialPath.Add(NodeUid, NodeUid);
 		SetMaterialSlotDependencies();
 
 		UsdToUnreal::FUsdPreviewSurfaceMaterialData MaterialData;
 		const bool bSuccess = UsdToUnreal::ConvertMaterial(Prim, MaterialData, TranslatorSettings ? *RenderContext : nullptr);
-
 
 		// Set all the parameter values to the interchange node
 		bool bHasUDIMTexture = false;
@@ -1200,20 +1205,25 @@ namespace UE::InterchangeUsdTranslator::Private
 				}
 
 				// if we found a match let's set the slot to the corresponding Material (the Material path could come from another translator)
-				if(FString* NewMaterialInstanceUid = PrimPathToMaterialPath.Find(MaterialInstanceUid))
+				if (FString* NewMaterialInstanceUid = PrimPathToMaterialPath.Find(MaterialInstanceUid))
 				{
 					MeshNode->SetSlotMaterialDependencyUid(SlotName, *NewMaterialInstanceUid);
 				}
-				else // otherwise it's up to the Material to attach itself to the mesh
+				else	// otherwise it's up to the Material to attach itself to the mesh
 				{
 					// one material can be attached to several meshes
-					if(TArray<FMaterialSlotMesh>* SlotsMeshes = PrimPathToSlotMeshNodes.Find(MaterialInstanceUid))
+					if (TArray<FMaterialSlotMesh>* SlotsMeshes = PrimPathToSlotMeshNodes.Find(MaterialInstanceUid))
 					{
-						SlotsMeshes->Add({ SlotName, MeshNode });
+						SlotsMeshes->Add({SlotName, MeshNode});
 					}
 					else
 					{
-						PrimPathToSlotMeshNodes.Add(MaterialInstanceUid, { { SlotName, MeshNode } });
+						PrimPathToSlotMeshNodes.Add(
+							MaterialInstanceUid,
+							{
+								{SlotName, MeshNode}
+						}
+						);
 					}
 				}
 			}
@@ -2384,10 +2394,16 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 	// Cache these so we don't have to keep converting these tokens over and over during translation
 	FUsdMeshConversionOptions& MeshOptions = ImplPtr->CachedMeshConversionOptions;
 	MeshOptions.PurposesToLoad = (EUsdPurpose)Settings->GeometryPurpose;
+
+	// TODO: Change FUsdMeshConversionOptions to not hold USD types directly, so we don't have to the conversion below everywhere.
+	// We can't use UsdToUnreal::ConvertToken() here because it returns a TUsdStore, and the template instantiation created in this module doesn't
+	// really do anything anyway as the module doesn't use IMPLEMENT_MODULE_USD!
+	// Luckily we can get around this here because pxr::TfToken doesn't allocate on its own: At most USD makes a copy of the string, which it should
+	// allocate/deallocate on its own allocator.
 	MeshOptions.RenderContext = Settings->RenderContext.IsNone() ? pxr::UsdShadeTokens->universalRenderContext
-																 : UnrealToUsd::ConvertToken(*Settings->RenderContext.ToString()).Get();
+																 : pxr::TfToken{TCHAR_TO_ANSI(*Settings->RenderContext.ToString())};
 	MeshOptions.MaterialPurpose = Settings->MaterialPurpose.IsNone() ? pxr::UsdShadeTokens->allPurpose
-																	 : UnrealToUsd::ConvertToken(*Settings->MaterialPurpose.ToString()).Get();
+																	 : pxr::TfToken{TCHAR_TO_ANSI(*Settings->MaterialPurpose.ToString())};
 
 	// Traverse stage and emit translated nodes
 	FTraversalInfo Info;
@@ -2547,14 +2563,13 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 	FString FilePath;
 	TextureGroup TextureGroup;
 	bool bDecoded = DecodeTexturePayloadKey(PayloadKey, FilePath, TextureGroup);
-	if(bDecoded)
+	if (bDecoded)
 	{
 		// Defer back to another translator to actually parse the texture raw data
 		UE::Interchange::Private::FScopedTranslator ScopedTranslator(FilePath, Results);
 		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
-		if(ensure(TextureTranslator))
+		if (ensure(TextureTranslator))
 		{
-
 			AlternateTexturePath = FilePath;
 
 			// The texture translators don't use the payload key, and read the texture directly from the SourceData's file path
@@ -2572,14 +2587,14 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 #endif	  // USE_USD_SDK
 
 	// We did not find a suitable Payload in USD Translator, let's find one in one of the Translators (MaterialX for the moment)
-	// The best way would be to have a direct association between the payload and the right Translator, but we don't have a suitable way of knowing which Payload belongs to which Translator
-	// So let's just loop over them all
-	for(const TPair<FString, UInterchangeTranslatorBase*> & Pair : Impl->Translators)
+	// The best way would be to have a direct association between the payload and the right Translator, but we don't have a suitable way of knowing
+	// which Payload belongs to which Translator So let's just loop over them all
+	for (const TPair<FString, UInterchangeTranslatorBase*>& Pair : Impl->Translators)
 	{
-		if(IInterchangeTexturePayloadInterface* TexturePayloadInterface = Cast<IInterchangeTexturePayloadInterface>(Pair.Value))
+		if (IInterchangeTexturePayloadInterface* TexturePayloadInterface = Cast<IInterchangeTexturePayloadInterface>(Pair.Value))
 		{
 			TexturePayloadData = TexturePayloadInterface->GetTexturePayloadData(PayloadKey, AlternateTexturePath);
-			if(TexturePayloadData)
+			if (TexturePayloadData)
 			{
 				break;
 			}
