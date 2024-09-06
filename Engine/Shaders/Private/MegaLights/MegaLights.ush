@@ -43,8 +43,9 @@
 #define DOWNSAMPLE_FACTOR			2
 #define TILE_SIZE					8
 // Limited by PackLightSample and SharedCandidateLightHiMask
-#define MAX_LOCAL_LIGHT_INDEX		1024
-#define SHARED_LIGHT_MASK_SIZE		(MAX_LOCAL_LIGHT_INDEX / 32)
+#define MAX_LOCAL_LIGHT_NUM			1024
+#define MAX_LOCAL_LIGHT_INDEX		(MAX_LOCAL_LIGHT_NUM - 1)
+#define SHARED_LIGHT_MASK_SIZE		(MAX_LOCAL_LIGHT_NUM / 32)
 #define VISIBLE_LIGHT_HASH_SIZE		4 // 4 uints
 
 #if DEBUG_MODE

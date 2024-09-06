@@ -31,6 +31,13 @@ static TAutoConsoleVariable<float> CVarMegaLightsMinSampleWeight(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarMegaLightsStochasticSampleInterpolation(
+	TEXT("r.MegaLights.StochasticSampleInterpolation"),
+	1,
+	TEXT("Whether to approximate bilinear filtering using stochastic interpolation during shading. Makes shading pass faster, but may introduce a bit of noise."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsGuideByHistory(
 	TEXT("r.MegaLights.GuideByHistory"),
 	2,
@@ -192,6 +199,13 @@ static TAutoConsoleVariable<float> CVarMegaLightsVolumeMinSampleWeight(
 	TEXT("Determines minimal sample influence on lighting cached in a volume. Used to skip samples which would have minimal impact to the final image even if light is fully visible."),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarMegaLightsVolumeStochasticSampleInterpolation(
+	TEXT("r.MegaLights.Volume.StochasticSampleInterpolation"),
+	1,
+	TEXT("Whether to approximate bilinear filtering using stochastic interpolation during shading. Makes shading pass faster, but may introduce a bit of noise."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsVolumeDebug(
 	TEXT("r.MegaLights.Volume.Debug"),
 	0,
@@ -218,8 +232,8 @@ namespace MegaLights
 {
 	// must match values in MegaLights.ush
 	constexpr int32 TileSize = 8;
-	constexpr int32 MaxLocalLightIndex = 1024;
-	constexpr int32 LightMaskSize = MaxLocalLightIndex / 32;
+	constexpr int32 MaxLocalLightNum = 1024;
+	constexpr int32 LightMaskSize = MaxLocalLightNum / 32;
 	constexpr int32 VisibleLightHashSize = 4; // 4 uint32
 
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
@@ -679,8 +693,9 @@ class FShadeLightSamplesCS : public FGlobalShader
 	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX);
 	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 2, 4, 16);
 	class FOutputVisibleLightMask : SHADER_PERMUTATION_BOOL("OUTPUT_VISIBLE_LIGHT_MASK");
+	class FStochasticSampleInterpolation : SHADER_PERMUTATION_BOOL("STOCHASTIC_SAMPLE_INTERPOLATION");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FOutputVisibleLightMask, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FOutputVisibleLightMask, FStochasticSampleInterpolation, FDebugMode>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -734,7 +749,8 @@ class FVolumeShadeLightSamplesCS : public FGlobalShader
 	class FNumSamplesPerVoxel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_VOXEL_1D", 2, 4);
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
 	class FLightSoftFading : SHADER_PERMUTATION_BOOL("USE_LIGHT_SOFT_FADING");
-	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerVoxel1d, FDebugMode, FLightSoftFading>;
+	class FStochasticSampleInterpolation : SHADER_PERMUTATION_BOOL("STOCHASTIC_SAMPLE_INTERPOLATION");
+	using FPermutationDomain = TShaderPermutationDomain<FNumSamplesPerVoxel1d, FDebugMode, FLightSoftFading, FStochasticSampleInterpolation>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1413,12 +1429,13 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				PermutationVector.Set<FShadeLightSamplesCS::FTileType>(TileType);
 				PermutationVector.Set<FShadeLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
 				PermutationVector.Set<FShadeLightSamplesCS::FOutputVisibleLightMask>(bGuideByHistory);
+				PermutationVector.Set<FShadeLightSamplesCS::FStochasticSampleInterpolation>(CVarMegaLightsStochasticSampleInterpolation.GetValueOnRenderThread() != 0);
 				PermutationVector.Set<FShadeLightSamplesCS::FDebugMode>(bDebug);
 				auto ComputeShader = View.ShaderMap->GetShader<FShadeLightSamplesCS>(PermutationVector);
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("ShadeLightSamples TileType:%s", MegaLights::GetTileTypeString((MegaLights::ETileType)TileType)),
+					RDG_EVENT_NAME("ShadeLightSamples TileType:%s Stochastic:%d", MegaLights::GetTileTypeString((MegaLights::ETileType)TileType), CVarMegaLightsStochasticSampleInterpolation.GetValueOnRenderThread() != 0),
 					ComputeShader,
 					PassParameters,
 					TileIndirectArgs,
@@ -1440,14 +1457,15 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			FVolumeShadeLightSamplesCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FNumSamplesPerVoxel1d>(NumSamplesPerVoxel3d.X * NumSamplesPerVoxel3d.Y * NumSamplesPerVoxel3d.Z);
 			PermutationVector.Set<FVolumeShadeLightSamplesCS::FDebugMode>(bVolumeDebug);
-			PermutationVector.Set<FVolumeShadeLightSamplesCS::FLightSoftFading >(GetVolumetricFogLightSoftFading() > 0.0f);
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FLightSoftFading>(GetVolumetricFogLightSoftFading() > 0.0f);
+			PermutationVector.Set<FVolumeShadeLightSamplesCS::FStochasticSampleInterpolation>(CVarMegaLightsVolumeStochasticSampleInterpolation.GetValueOnRenderThread() != 0);
 			auto ComputeShader = View.ShaderMap->GetShader<FVolumeShadeLightSamplesCS>(PermutationVector);
 
 			const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(VolumeViewSize, FVolumeShadeLightSamplesCS::GetGroupSize());
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
-				RDG_EVENT_NAME("VolumeShadeLightSamples"),
+				RDG_EVENT_NAME("VolumeShadeLightSamples Stochastic:%d", CVarMegaLightsVolumeStochasticSampleInterpolation.GetValueOnRenderThread() != 0 ? 1 : 0),
 				ComputeShader,
 				PassParameters,
 				GroupCount);

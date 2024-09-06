@@ -353,7 +353,7 @@ void GenerateLightSamplesCS(
 					Print(Debug.Context, NumLightsInGridCell);
 					Newline(Debug.Context);
 					Print(Debug.Context, TEXT("NumLocalLights: "));
-					Print(Debug.Context, NumLocalLights, Select(NumLocalLights < MAX_LOCAL_LIGHT_INDEX, FontWhite, FontRed));
+					Print(Debug.Context, NumLocalLights, Select(NumLocalLights < MAX_LOCAL_LIGHT_INDEX + 1, FontWhite, FontRed));
 					AddCrossTWS(Debug.Context, TranslatedWorldPosition, 5.0f, float4(1, 1, 0, 1));
 					Newline(Debug.Context);
 					Print(Debug.Context, TEXT("LightId | LocalLightId | Weight  | LFAtlas   | IESAtlas  | History"));

@@ -200,6 +200,29 @@ void ShadeLightSamplesCS(
 				float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.Depth);
 				float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
 				float4 DownsampledScreenWeights = CompositeUpsampleWeights[ScreenCoord];
+				uint2 StochasticBilinearOffset = 0;
+
+				#if STOCHASTIC_SAMPLE_INTERPOLATION
+				{
+					float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
+					if (RandomScalar < DownsampledScreenWeights.x)
+					{
+						StochasticBilinearOffset = uint2(0, 0);
+					}
+					else if (RandomScalar < DownsampledScreenWeights.x + DownsampledScreenWeights.y)
+					{
+						StochasticBilinearOffset = uint2(1, 0);
+					}
+					else if (RandomScalar < DownsampledScreenWeights.x + DownsampledScreenWeights.y + DownsampledScreenWeights.z)
+					{
+						StochasticBilinearOffset = uint2(0, 1);
+					}
+					else
+					{
+						StochasticBilinearOffset = uint2(1, 1);
+					}
+				}
+				#endif
 
 				#if DEBUG_MODE
 				if (bDebug)
@@ -259,16 +282,24 @@ void ShadeLightSamplesCS(
 						}
 
 						const uint2 SharedSampleCoord00 = (GroupThreadId.xy + 1) / DOWNSAMPLE_FACTOR;
-
 						float SampleWeight = 0.0f;
-						AccumulateLightSample(SharedSampleCoord00 + uint2(0, 0), LocalLightIndex, DownsampledScreenWeights.x, SampleWeight, WeightRatioSum);
-						AccumulateLightSample(SharedSampleCoord00 + uint2(1, 0), LocalLightIndex, DownsampledScreenWeights.y, SampleWeight, WeightRatioSum);
-						AccumulateLightSample(SharedSampleCoord00 + uint2(0, 1), LocalLightIndex, DownsampledScreenWeights.z, SampleWeight, WeightRatioSum);
-						AccumulateLightSample(SharedSampleCoord00 + uint2(1, 1), LocalLightIndex, DownsampledScreenWeights.w, SampleWeight, WeightRatioSum);
 
+						#if STOCHASTIC_SAMPLE_INTERPOLATION
+						{
+							AccumulateLightSample(SharedSampleCoord00 + StochasticBilinearOffset, LocalLightIndex, 1.0f, SampleWeight, WeightRatioSum);
+						}
+						#else
+						{
+							// Full bilinear interpolation
+							AccumulateLightSample(SharedSampleCoord00 + uint2(0, 0), LocalLightIndex, DownsampledScreenWeights.x, SampleWeight, WeightRatioSum);
+							AccumulateLightSample(SharedSampleCoord00 + uint2(1, 0), LocalLightIndex, DownsampledScreenWeights.y, SampleWeight, WeightRatioSum);
+							AccumulateLightSample(SharedSampleCoord00 + uint2(0, 1), LocalLightIndex, DownsampledScreenWeights.z, SampleWeight, WeightRatioSum);
+							AccumulateLightSample(SharedSampleCoord00 + uint2(1, 1), LocalLightIndex, DownsampledScreenWeights.w, SampleWeight, WeightRatioSum);
+						}
+						#endif
+						
 						if (SampleWeight > 0.01f && LightData.IESAtlasIndex >= 0)
 						{
-							// #ml_todo: evaluate moving this to CompositeLightSamplesCS
 							SampleWeight *= ComputeLightProfileMultiplier(TranslatedWorldPosition, LightData.TranslatedWorldPosition, -LightData.Direction, LightData.Tangent, LightData.IESAtlasIndex);
 						}
 
