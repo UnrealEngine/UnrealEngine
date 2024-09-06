@@ -70,6 +70,12 @@ public:
 	/** Returns true whether this virtual subject depends on the Subject named SubjectName */
 	LIVELINKINTERFACE_API virtual bool DependsOnSubject(FName SubjectName) const;
 	
+	/** Get display name for this subject. */
+	virtual FText GetDisplayName() const
+	{
+		return FText::FromName(SubjectKey.SubjectName);
+	}
+	
 protected:
 
 	/** Updates the list of translators valid for this frame */
