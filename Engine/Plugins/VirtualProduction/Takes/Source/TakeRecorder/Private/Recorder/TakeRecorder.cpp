@@ -1146,7 +1146,16 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 
 			if (Parameters.User.bSaveRecordedAssets)
 			{
-				TakesUtils::SaveAsset(SequenceAsset);
+				if (Sequencer)
+				{
+					// Save using the sequencer's save logic if possible - this will generate a relevant thumbnail.
+					Sequencer->Save();
+				}
+				else
+				{
+					// Fallback to "normal" saving if sequencer is not available (seems like it should be though?). Asset won't have any thumbnail.
+					TakesUtils::SaveAsset(SequenceAsset);
+				}
 			}
 
 			// Rebuild sequencer because subsequences could have been added or bindings removed

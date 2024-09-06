@@ -556,6 +556,9 @@ public:
 	 */
 	virtual bool IsInSilentMode() const = 0;
 
+	/** Saves the sequence content to the asset registry. */
+	virtual void Save() = 0;
+
 	virtual FOnActorAddedToSequencer& OnActorAddedToSequencer() = 0;
 
 	DECLARE_EVENT_TwoParams(ISequencer, FOnCameraCut, UObject*, bool)
