@@ -660,7 +660,13 @@ class FSkinnedSceneProxy : public FSceneProxyBase
 public:
 	using Super = FSceneProxyBase;
 	
-	ENGINE_API FSkinnedSceneProxy(const FMaterialAudit& MaterialAudit, USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData);
+	ENGINE_API FSkinnedSceneProxy(
+		const FMaterialAudit& MaterialAudit,
+		USkinnedMeshComponent* InComponent,
+		FSkeletalMeshRenderData* InRenderData,
+		bool bAllowScaling = true
+	);
+
 	ENGINE_API virtual ~FSkinnedSceneProxy();
 
 public:
@@ -697,8 +703,9 @@ public:
 
 	ENGINE_API virtual uint8 GetCurrentFirstLODIdx_RenderThread() const final override;
 
-	virtual const TConstArrayView<uint64> GetAnimationProviderData() const
+	virtual const TConstArrayView<uint64> GetAnimationProviderData(bool& bOutValid) const
 	{
+		bOutValid = true;
 		return TConstArrayView<uint64>();
 	}
 
@@ -722,10 +729,7 @@ public:
 		return bHasScale;
 	}
 
-	inline const FGuid& GetTransformProviderId() const
-	{
-		return TransformProviderId;
-	}
+	ENGINE_API const FGuid& GetTransformProviderId() const;
 
 	// TODO: TEMP - Move to shared location with GPU
 	inline uint32 GetObjectSpaceFloatCount() const

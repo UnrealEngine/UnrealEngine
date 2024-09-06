@@ -30,6 +30,7 @@
 #include "SceneInterface.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "Stats/StatsTrace.h"
+#include "SkinningDefinitions.h"
 
 #include "ComponentRecreateRenderStateContext.h"
 #include "StaticMeshSceneProxyDesc.h"
@@ -2092,7 +2093,12 @@ uint32 FSceneProxy::GetMemoryFootprint() const
 	return sizeof( *this ) + GetAllocatedSize();
 }
 
-FSkinnedSceneProxy::FSkinnedSceneProxy(const FMaterialAudit& MaterialAudit, USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData)
+FSkinnedSceneProxy::FSkinnedSceneProxy(
+	const FMaterialAudit& MaterialAudit,
+	USkinnedMeshComponent* InComponent,
+	FSkeletalMeshRenderData* InRenderData,
+	bool bAllowScaling
+)
 : FSceneProxyBase(InComponent)
 , SkinnedAsset(InComponent->GetSkinnedAsset())
 , Resources(InComponent->GetNaniteResources())
@@ -2151,6 +2157,8 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(const FMaterialAudit& MaterialAudit, USki
 
 	bHasScale = false;
 
+	const bool bRemoveScale = !bAllowScaling;
+
 	for (int32 BoneIndex = 0; BoneIndex < MaxBoneTransformCount; ++BoneIndex)
 	{
 		struct FPackedBone
@@ -2166,7 +2174,11 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(const FMaterialAudit& MaterialAudit, USki
 		Packed.BoneDepth			= uint16(BoneDepth);
 		BoneHierarchy[BoneIndex]	= *reinterpret_cast<uint32*>(&Packed);
 
-		if (!FMath::IsNearlyEqual((float)ComponentTransforms[BoneIndex].GetDeterminant(), 1.0f, UE_KINDA_SMALL_NUMBER))
+		if (bRemoveScale)
+		{
+			ComponentTransforms[BoneIndex].RemoveScaling();
+		}
+		else if (!bHasScale && !FMath::IsNearlyEqual((float)ComponentTransforms[BoneIndex].GetDeterminant(), 1.0f, UE_KINDA_SMALL_NUMBER))
 		{
 			bHasScale = true;
 		}
@@ -2640,6 +2652,24 @@ uint32 FSkinnedSceneProxy::GetMaxBoneInfluenceCount() const
 uint32 FSkinnedSceneProxy::GetUniqueAnimationCount() const
 {
 	return UniqueAnimationCount;
+}
+
+const FGuid& FSkinnedSceneProxy::GetTransformProviderId() const
+{
+	// If the proxy is current in an invalid state, use the
+	// reference pose transform provider
+	if (TransformProviderId.IsValid())
+	{
+		bool bIsValid = false;
+		GetAnimationProviderData(bIsValid);
+		if (!bIsValid)
+		{
+			static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
+			return RefPoseProviderId;
+		}
+	}
+
+	return TransformProviderId;
 }
 
 FDesiredLODLevel FSkinnedSceneProxy::GetDesiredLODLevel_RenderThread(const FSceneView* View) const

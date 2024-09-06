@@ -12,6 +12,7 @@
 #include "Matrix3x4.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Delegates/Delegate.h"
+#include "Tickable.h"
 
 class FNaniteSkinningParameters;
 
@@ -19,7 +20,7 @@ namespace Nanite
 {
 
 class FSkinnedSceneProxy;
-class FSkinningSceneExtension : public ISceneExtension
+class FSkinningSceneExtension : public ISceneExtension, public FTickableGameObject
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSkinningSceneExtension);
 
@@ -153,6 +154,15 @@ private:
 
 	bool ProcessBufferDefragmentation();
 
+	// FTickableGameObject
+	virtual void Tick(float DeltaTime) override;
+	virtual TStatId GetStatId() const override;
+	virtual UWorld* GetTickableGameObjectWorld() const override;
+	virtual bool IsTickable() const override { return true; }
+	virtual bool IsTickableWhenPaused() const override { return true; }
+	virtual bool IsTickableInEditor() const override { return true; }
+
+private:
 	FScene* Scene = nullptr;
 	FSpanAllocator ObjectSpaceAllocator;
 	FSpanAllocator HierarchyAllocator;
@@ -162,7 +172,11 @@ private:
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 
-	void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
+	float DeltaTime = 0.0f;
+	FVector CameraLocation;
+
+public:
+	RENDERER_API static void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
 };
 
 } // namespace Nanite

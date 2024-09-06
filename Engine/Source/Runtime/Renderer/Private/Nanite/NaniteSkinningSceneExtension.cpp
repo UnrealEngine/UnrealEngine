@@ -4,6 +4,7 @@
 #include "ScenePrivate.h"
 #include "RenderUtils.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinningDefinitions.h"
 
 static TAutoConsoleVariable<int32> CVarNaniteTransformDataBufferMinSizeBytes(
 	TEXT("r.Nanite.SkinningBuffers.TransformDataMinSizeBytes"),
@@ -116,7 +117,7 @@ private:
 
 IMPLEMENT_GLOBAL_SHADER(FRefPoseTransformProviderCS, "/Engine/Private/Skinning/TransformProviders.usf", "RefPoseProviderCS", SF_Compute);
 
-static FGuid RefPoseProviderId(0x665207E7, 0x449A4FB1, 0xA298F7AD, 0x8F989B11);
+static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
 
 // TODO: Nanite-Skinning [Need to safely populate UpdateList - for now we can defrag and full re-upload to GPU scene every frame]
 #define NANITE_SKINNING_WIP 1
@@ -153,7 +154,7 @@ void FSkinningSceneExtension::InitExtension(FScene& InScene)
 	{
 		TransformProvider->RegisterProvider(
 			GetRefPoseProviderId(),
-			FSkinningTransformProvider::FOnProvideTransforms::CreateRaw(this, &FSkinningSceneExtension::ProvideRefPoseTransforms)
+			FSkinningTransformProvider::FOnProvideTransforms::CreateStatic(&FSkinningSceneExtension::ProvideRefPoseTransforms)
 		);
 	}
 }
@@ -197,6 +198,9 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(
 	FNaniteSkinningParameters* OutParams
 )
 {
+	const float CurrentDeltaTime = DeltaTime;
+	DeltaTime = 0.0f;
+
 	if (!IsEnabled())
 	{
 		return;
@@ -212,19 +216,19 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(
 	const uint32 MinHierarchyDataSize = HierarchyAllocator.GetMaxSize();
 	const uint32 MinObjectSpaceDataSize = ObjectSpaceAllocator.GetMaxSize();
 
+	// Sync on upload tasks
+	UE::Tasks::Wait(
+		MakeArrayView(
+			{
+				TaskHandles[UploadHeaderDataTask],
+				TaskHandles[UploadHierarchyDataTask],
+				TaskHandles[UploadTransformDataTask]
+			}
+		)
+	);
+
 	if (Uploader.IsValid())
 	{
-		// Sync on upload tasks
-		UE::Tasks::Wait(
-			MakeArrayView(
-				{
-					TaskHandles[UploadHeaderDataTask],
-					TaskHandles[UploadHierarchyDataTask],
-					TaskHandles[UploadTransformDataTask]
-				}
-			)
-		);
-
 		HeaderBuffer = Uploader->HeaderDataUploader.ResizeAndUploadTo(
 			GraphBuilder,
 			Buffers->HeaderDataBuffer,
@@ -337,12 +341,10 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(
 			TConstArrayView<FPrimitiveSceneInfo*> PrimitivesView(Primitives, PrimitiveCount);
 			TConstArrayView<FUintVector2> IndiciesView(PrimitiveIndices, IndirectionCount);
 
-			const FGameTime GameTime = Scene->GetWorld()->GetTime();
-
 			FSkinningTransformProvider::FProviderContext Context(
 				PrimitivesView,
 				IndiciesView,
-				GameTime,
+				CurrentDeltaTime,
 				GraphBuilder,
 				TransformBuffer
 			);
@@ -431,6 +433,49 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 	}
 
 	return true;
+}
+
+void FSkinningSceneExtension::Tick(float InDeltaTime)
+{
+	FVector NewCameraLocation = FVector::ZeroVector;
+	if (UWorld* World = GetTickableGameObjectWorld())
+	{
+		if (auto PlayerController = World->GetFirstPlayerController<APlayerController>())
+		{
+			FRotator CameraRotation;
+			PlayerController->GetPlayerViewPoint(NewCameraLocation, CameraRotation);
+		}
+		else
+		{
+			FVector LocationSum = FVector::Zero();
+			if (World->ViewLocationsRenderedLastFrame.Num() > 0)
+			{
+				for (const auto& Location : World->ViewLocationsRenderedLastFrame)
+				{
+					LocationSum += Location;
+				}
+
+				NewCameraLocation = LocationSum / World->ViewLocationsRenderedLastFrame.Num();
+			}
+		}
+	}
+
+	ENQUEUE_RENDER_COMMAND(FTickSkinningSceneExtension)
+	([this, InDeltaTime, NewCameraLocation](FRHICommandListImmediate& RHICmdList)
+	{
+		DeltaTime += InDeltaTime;
+		CameraLocation = NewCameraLocation;
+	});
+}
+
+TStatId FSkinningSceneExtension::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(FSkinningSceneExtension, STATGROUP_Tickables);
+}
+
+UWorld* FSkinningSceneExtension::GetTickableGameObjectWorld() const
+{
+	return Scene ? Scene->GetWorld() : nullptr;
 }
 
 FSkinningSceneExtension::FBuffers::FBuffers()
