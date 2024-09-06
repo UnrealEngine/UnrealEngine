@@ -565,6 +565,35 @@ bool UShallowWaterRiverComponent::QueryWaterAtSplinePoint(TObjectPtr<AWaterBody>
 	return true;
 }
 
+void UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated(const UTextureRenderTarget2DArray* InWaterInfoTexture)
+{
+	if (InWaterInfoTexture == nullptr)
+	{
+		ensureMsgf(false, TEXT("UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with NULL WaterInfoTexture"));
+		return;
+	}
+
+	WaterInfoTexture = InWaterInfoTexture;
+	if (RiverSimSystem)
+	{
+		UTexture* WITTextureArray = Cast<UTexture>(const_cast<UTextureRenderTarget2DArray*>(WaterInfoTexture.Get()));
+		if (WITTextureArray == nullptr)
+		{
+			ensureMsgf(false, TEXT("UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with Water Info Texture that isn't valid"));
+			return;
+		}
+
+		RiverSimSystem->SetVariableTexture(FName("WaterInfoTexture"), WITTextureArray);
+	}
+	else
+	{
+		ensureMsgf(false, TEXT("UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with NULL ShallowWaterNiagaraSimulation"));
+		return;
+	}
+}
+
+#endif
+
 void UShallowWaterRiverComponent::UpdateRenderState()
 {
 	bool RenderWaterBody = RenderState == EShallowWaterRenderState::WaterComponent || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim;
@@ -615,35 +644,6 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		}
 	}
 }
-
-void UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated(const UTextureRenderTarget2DArray* InWaterInfoTexture)
-{
-	if (InWaterInfoTexture == nullptr)
-	{
-		ensureMsgf(false, TEXT("UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with NULL WaterInfoTexture"));
-		return;
-	}
-
-	WaterInfoTexture = InWaterInfoTexture;
-	if (RiverSimSystem)
-	{
-		UTexture* WITTextureArray = Cast<UTexture>(const_cast<UTextureRenderTarget2DArray*>(WaterInfoTexture.Get()));
-		if (WITTextureArray == nullptr)
-		{
-			ensureMsgf(false, TEXT("UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with Water Info Texture that isn't valid"));
-			return;
-		}
-
-		RiverSimSystem->SetVariableTexture(FName("WaterInfoTexture"), WITTextureArray);
-	}
-	else
-	{
-		ensureMsgf(false, TEXT("UShallowWaterRiverComponent::OnWaterInfoTextureCreated was called with NULL ShallowWaterNiagaraSimulation"));
-		return;
-	}
-}
-
-#endif
 
 AShallowWaterRiver::AShallowWaterRiver(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
