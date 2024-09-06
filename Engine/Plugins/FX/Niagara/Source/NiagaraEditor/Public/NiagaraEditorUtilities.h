@@ -436,6 +436,7 @@ namespace FNiagaraEditorUtilities
 	namespace Tooltips
 	{
 		NIAGARAEDITOR_API TSharedRef<SToolTip> CreateStackNoteTooltip(UNiagaraStackNote& StackNote);
+		NIAGARAEDITOR_API FText GetMinimalEmitterCreationTooltip();
 	}
 	
 	namespace Scripts
