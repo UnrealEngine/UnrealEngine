@@ -79,6 +79,9 @@ FSequencerFilterBar::~FSequencerFilterBar()
     LevelFilter->OnChanged().RemoveAll(this);
     HideIsolateFilter->OnChanged().RemoveAll(this);
     SelectedFilter->OnChanged().RemoveAll(this);
+
+	CommonFilters.Reset();
+	InternalFilters.Reset();
 }
 
 TSharedPtr<ICustomTextFilter<FSequencerTrackFilterType>> FSequencerFilterBar::CreateTextFilter()

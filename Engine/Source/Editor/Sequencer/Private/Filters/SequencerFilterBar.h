@@ -253,8 +253,8 @@ protected:
 	TSharedRef<FFilterCategory> MiscCategory;
 	TSharedRef<FFilterCategory> TransientCategory;
 
-	TSharedRef<FSequencerTrackFilterCollection> CommonFilters;
-	TSharedRef<FSequencerTrackFilterCollection> InternalFilters;
+	TSharedPtr<FSequencerTrackFilterCollection> CommonFilters;
+	TSharedPtr<FSequencerTrackFilterCollection> InternalFilters;
 
 	TSharedRef<FSequencerTrackFilter_Text> TextFilter;
 	TSharedRef<FSequencerTrackFilter_HideIsolate> HideIsolateFilter;
