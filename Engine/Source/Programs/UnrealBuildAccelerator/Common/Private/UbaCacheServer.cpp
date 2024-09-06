@@ -601,7 +601,14 @@ namespace uba
 		u64 totalCasSize = 0;
 
 		struct CasFileInfo { CasFileInfo(u64 s = 0) : size(s) {} u64 size; Atomic<bool> isUsed; };
-		UnorderedMap<CasKey, CasFileInfo> existingCas;
+
+		// Existing cas entries can be more than 2 million entries.. which uses a lot of memory
+		constexpr u64 existingCasMemoryReserveSize = 192*1024*1024;
+		MemoryBlock existingCasMemoryBlock;
+		if (!existingCasMemoryBlock.Init(existingCasMemoryReserveSize, nullptr, true))
+			existingCasMemoryBlock.Init(existingCasMemoryReserveSize);
+
+		GrowingNoLockUnorderedMap<CasKey, CasFileInfo> existingCas(&existingCasMemoryBlock);
 
 		m_storage.WaitForActiveWork();
 

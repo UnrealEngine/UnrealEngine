@@ -897,7 +897,7 @@ namespace uba
 			if (recSize > dllStorageIndex)
 				dllStorage = recIt[dllStorageIndex];
 
-			UBA_ASSERT(!record.isExport);
+			UBA_ASSERT(record.dllStorage != DllStorage_Export);
 
 			if (dllStorage == 1)
 			{
