@@ -6,8 +6,6 @@
 #include "Metadata/PCGAttributePropertySelector.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h"
 
-#include "Internationalization/Internationalization.h"
-
 struct FPCGContext;
 
 namespace PCGLog
@@ -88,5 +86,15 @@ namespace PCGLog
 		{
 			return LogFailToGetAttributeError<T>(Selector.GetDisplayText(), Accessor, InContext);
 		}
+	}
+
+	namespace Parsing
+	{
+		// Warnings
+		void LogEmptyExpressionWarning(const FPCGContext* InContext = nullptr);
+
+		// Errors
+		void LogInvalidCharacterInParsedStringError(const FStringView& ParsedString, const FPCGContext* InContext = nullptr);
+		void LogInvalidExpressionInParsedStringError(const FStringView& ParsedString, const FPCGContext* InContext = nullptr);
 	}
 }

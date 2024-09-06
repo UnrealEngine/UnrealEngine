@@ -78,4 +78,32 @@ namespace PCGLog::Metadata
 	}
 }
 
+namespace PCGLog::Parsing
+{
+	namespace Format
+	{
+		const FText EmptyExpression = LOCTEXT("EmptyExpression", "Empty expression in parsed string.");
+
+		const FTextFormat InvalidCharacter = LOCTEXT("InvalidCharacter", "Invalid character in parsed string: '{0}'.");
+		const FTextFormat InvalidExpression = LOCTEXT("InvalidExpression", "Invalid expression in parsed string: '{0}'.");
+	}
+
+	// Warnings
+	void LogEmptyExpressionWarning(const FPCGContext* InContext)
+	{
+		LogWarningOnGraph(Format::EmptyExpression, InContext);
+	}
+
+	// Errors
+	void LogInvalidCharacterInParsedStringError(const FStringView& ParsedString, const FPCGContext* InContext)
+	{
+		LogErrorOnGraph(FText::Format(Format::InvalidCharacter, FText::FromStringView(ParsedString)), InContext);
+	}
+
+	void LogInvalidExpressionInParsedStringError(const FStringView& ParsedString, const FPCGContext* InContext)
+	{
+		LogErrorOnGraph(FText::Format(Format::InvalidExpression, FText::FromStringView(ParsedString)), InContext);
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
