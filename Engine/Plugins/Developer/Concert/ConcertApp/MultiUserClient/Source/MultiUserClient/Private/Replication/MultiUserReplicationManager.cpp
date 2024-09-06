@@ -147,6 +147,7 @@ namespace UE::MultiUserClient::Replication
 
 		FOfflineClientManager& OfflineClientManager = ConnectedState->OfflineClientManager;
 		OfflineClientManager.OnClientsChanged().AddRaw(this, &FMultiUserReplicationManager::OnInternalOfflineClientsChanged);
+		OfflineClientManager.OnClientContentChanged().AddRaw(this, &FMultiUserReplicationManager::OnInternalOfflineClientContentChanged);
 	}
 
 	void FMultiUserReplicationManager::SetupClientDelegates(FOnlineClient& InClient) const

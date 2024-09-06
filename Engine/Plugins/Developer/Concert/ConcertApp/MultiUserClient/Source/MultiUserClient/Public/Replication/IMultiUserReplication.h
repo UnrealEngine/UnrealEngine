@@ -117,6 +117,9 @@ namespace UE::MultiUserClient
 		/** @return Delegate that triggers when the endpoints considered offline have changed. */
 		virtual FOnOfflineClientsChanged& OnOfflineClientsChanged() = 0;
 
+		/** @return Delegates that triggers when the content of an offline client has changed. Not called as part of OnOfflineClientsChanged. */
+		virtual FOnServerStateChanged& OnOfflineClientContentChanged() = 0;
+
 		virtual ~IMultiUserReplication() = default;
 	};
 }

@@ -100,7 +100,6 @@ public:
 	/** @return The list of offline clients. Each entry is an endpoint ID that a user had in the past. */
 	UFUNCTION(BlueprintPure, Category = "Multi-user", meta = (Keywords = "Get Offline Disconnected Clients"))
 	TArray<FGuid> GetOfflineClientIds() const;
-	
 
 	//~ Begin USubsystem Interface
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
@@ -125,6 +124,10 @@ private:
 	UPROPERTY(BlueprintAssignable, Category = "Multi-user")
 	FOnOfflineClientsChanged OnOfflineClientsChanged;
 
+	/** Event triggered when the content that an offline client will attempt to re-claim changes. */
+	UPROPERTY(BlueprintAssignable, Category = "Multi-user")
+	FOnServerStateChanged OnOfflineClientContentChanged;
+
 	/**
 	 * This is used only for when the adds an object through the Add button in the UI.
 	 * 
@@ -135,7 +138,8 @@ private:
 	 */
 	TSharedPtr<UE::MultiUserClientLibrary::FUObjectAdapterReplicationDiscoverer> UObjectAdapter;
 
-	void OnClientStreamsChanged(const FGuid& EndpointId) const { OnClientStreamServerStateChanged.Broadcast(EndpointId); }
-	void OnClientAuthorityChanged(const FGuid& EndpointId) const { OnClientAuthorityServerStateChanged.Broadcast(EndpointId); }
-	void OnInternalOfflineClientsChanged() const { OnOfflineClientsChanged.Broadcast(); }
+	void BroadcastStreamsChanged(const FGuid& EndpointId) const { OnClientStreamServerStateChanged.Broadcast(EndpointId); }
+	void BroadcastAuthorityChanged(const FGuid& EndpointId) const { OnClientAuthorityServerStateChanged.Broadcast(EndpointId); }
+	void BroadcastOfflineClientsChanged() const { OnOfflineClientsChanged.Broadcast(); }
+	void BroadcastOfflineClientContentChanged(const FGuid& EndpointId) const { OnOfflineClientContentChanged.Broadcast(EndpointId); }
 };
