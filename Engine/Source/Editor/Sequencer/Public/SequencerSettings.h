@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Filters/SequencerFilterBarConfig.h"
+#include "Misc/SequencerThumbnailCaptureSettings.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
@@ -512,6 +513,11 @@ public:
 
 	float GetLastFilterBarSizeCoefficient() const;
 	void SetLastFilterBarSizeCoefficient(const float bInSizeCoefficient);
+	
+	/** Gets the settings that determine how the asset thumbnail is captured when the sequence is saved. */
+	const FSequencerThumbnailCaptureSettings& GetThumbnailCaptureSettings() const { return ThumbnailCaptureSettings; }
+	/** Sets how the asset thumbnail is captured when the sequence is saved.  */
+	void SetThumbnailCaptureSettings(const FSequencerThumbnailCaptureSettings& InNewValue);
 
 protected:
 
@@ -819,6 +825,13 @@ protected:
 	/** Last saved size of the filter bar to restore after closed */
 	UPROPERTY(config)
 	float LastFilterBarSizeCoefficient;
+
+	/** Controls how the thumbnail is captured when the sequence is saved. */
+	UPROPERTY(config, EditAnywhere, Category = General, meta = (EditCondition="ShouldShowThumbnailCaptureSettings()", EditConditionHides))
+	FSequencerThumbnailCaptureSettings ThumbnailCaptureSettings;
+
+	UFUNCTION()
+	static bool ShouldShowThumbnailCaptureSettings();
 
 	FOnEvaluateSubSequencesInIsolationChanged OnEvaluateSubSequencesInIsolationChangedEvent;
 	FOnShowSelectedNodesOnlyChanged OnShowSelectedNodesOnlyChangedEvent;

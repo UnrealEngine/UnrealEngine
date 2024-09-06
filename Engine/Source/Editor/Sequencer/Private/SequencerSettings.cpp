@@ -4,6 +4,7 @@
 #include "KeyParams.h"
 #include "ISequencer.h"
 #include "SSequencer.h"
+#include "Misc/ConsoleVariables.h"
 #include "MVVM/ViewModels/ViewDensity.h"
 
 USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitializer )
@@ -1159,4 +1160,15 @@ void USequencerSettings::SetLastFilterBarSizeCoefficient(const float bInSizeCoef
 {
 	LastFilterBarSizeCoefficient = bInSizeCoefficient;
 	SaveConfig();
+}
+
+void USequencerSettings::SetThumbnailCaptureSettings(const FSequencerThumbnailCaptureSettings& InNewValue)
+{
+	ThumbnailCaptureSettings = InNewValue;
+	SaveConfig();
+}
+
+bool USequencerSettings::ShouldShowThumbnailCaptureSettings()
+{
+	return UE::Sequencer::CVarEnableRelevantThumbnails.GetValueOnGameThread();
 }
