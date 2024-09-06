@@ -21,7 +21,8 @@ public class CaptureDataCore : ModuleRules
 			"CameraCalibrationCore",
 			"MeshDescription",
 			"StaticMeshDescription",
-			"Engine"
+			"Engine",
+			"CaptureDataUtils"
 		});
 	}
 }

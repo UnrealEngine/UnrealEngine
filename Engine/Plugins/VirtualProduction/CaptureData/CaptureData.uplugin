@@ -10,7 +10,7 @@
 	"DocsURL": "",
 	"MarketplaceURL": "",
 	"SupportURL": "",
-	"CanContainContent": false,
+	"CanContainContent": true,
 	"Hidden": true,
 	"IsBetaVersion": false,
 	"Installed": false,
@@ -23,6 +23,11 @@
 		{
 			"Name": "CaptureDataEditor",
 			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "CaptureDataUtils",
+			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		}
 	],

@@ -22,6 +22,7 @@
 #include "Engine/SkeletalMesh.h"
 
 #if WITH_EDITOR
+#include "ImageSequenceTimecodeUtils.h"
 #include "IDirectoryWatcher.h"
 #include "DirectoryWatcherModule.h"
 #endif
@@ -252,10 +253,8 @@ TArray<UFootageCaptureData::FPathAssociation> UFootageCaptureData::CheckImageSeq
 {
 	TArray<FPathAssociation> InvalidImageSequences;
 
-	for (const FFootageCaptureView& View : Views)
+	for (const TObjectPtr<class UImgMediaSource>& ImageSequence : ImageSequences)
 	{
-		const UImgMediaSource* ImageSequence = View.ImageSequence;
-
 		if (ImageSequence && !FPaths::DirectoryExists(ImageSequence->GetFullPath()))
 		{
 			InvalidImageSequences.Emplace(ImageSequence->GetFullPath(), ImageSequence->GetPathName());
@@ -267,23 +266,27 @@ TArray<UFootageCaptureData::FPathAssociation> UFootageCaptureData::CheckImageSeq
 
 UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData() const
 {
-	CHECK_AND_PRINT_RET(!Views.IsEmpty(), TEXT("Capture Data doesn't contain views"));
+	CHECK_AND_PRINT_RET(!ImageSequences.IsEmpty(), TEXT("Capture Data doesn't contain image sequences"));
+	CHECK_AND_PRINT_RET(!DepthSequences.IsEmpty(), TEXT("Capture Data doesn't contain depth sequences"));
 
-	for (const FFootageCaptureView& View : Views)
+	for (int32 Index = 0; Index < ImageSequences.Num(); Index++)
 	{
 		int32 NumImageFrames = 0;
 		FIntVector2 ImageDimensions;
 
-		CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfo(View.ImageSequence, ImageDimensions, NumImageFrames), TEXT("Image Sequence asset is invalid"));
+		UImgMediaSource* ImageSequence = ImageSequences[Index];
+		UImgMediaSource* DepthSequence = DepthSequences[Index];
+
+		CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfo(ImageSequence, ImageDimensions, NumImageFrames), TEXT("Image Sequence asset is invalid"));
 
 		int32 NumDepthFrames = 0;
 		FIntVector2 DepthDimensions;
 
-		CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfo(View.DepthSequence, DepthDimensions, NumImageFrames), TEXT("Depth Sequence asset is invalid"));
+		CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfo(DepthSequence, DepthDimensions, NumImageFrames), TEXT("Depth Sequence asset is invalid"));
 
-		CHECK_AND_PRINT_RET(View.ImageSequence->FrameRateOverride.IsValid(), TEXT("Image Sequence asset contains invalid frame rate"));
-		CHECK_AND_PRINT_RET(View.DepthSequence->FrameRateOverride.IsValid(), TEXT("Depth Sequence asset contains invalid frame rate"));
-		CHECK_AND_PRINT_RET(View.ImageSequence->FrameRateOverride == View.DepthSequence->FrameRateOverride, TEXT("Image Sequence asset and Depth Sequence asset contain different frame rates"));
+		CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride.IsValid(), TEXT("Image Sequence asset contains invalid frame rate"));
+		CHECK_AND_PRINT_RET(DepthSequence->FrameRateOverride.IsValid(), TEXT("Depth Sequence asset contains invalid frame rate"));
+		CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride == DepthSequence->FrameRateOverride, TEXT("Image Sequence asset and Depth Sequence asset contain different frame rates"));
 	}
 
 	return MakeValue();
@@ -360,10 +363,14 @@ void UFootageCaptureData::GetFrameRanges(const FFrameRate& InTargetRate, ETimeco
 	OutProcessingFrameRange = TRange<FFrameNumber>(0, 0);
 	OutMaximumFrameRange = TRange<FFrameNumber>(0, 0);
 
-	for (int32 Index = 0; Index < Views.Num(); ++Index)
+	for (int32 Index = 0; Index < ImageSequences.Num(); ++Index)
 	{
-		OutMediaFrameRanges.Add(Views[Index].ImageSequence, GetFrameRange(InTargetRate, Views[Index].ImageSequence, GetEffectiveImageTimecode(Index), GetEffectiveImageTimecodeRate(Index), InTimecodeAlignment == ETimecodeAlignment::None));
-		OutMediaFrameRanges.Add(Views[Index].DepthSequence, GetFrameRange(InTargetRate, Views[Index].DepthSequence, GetEffectiveDepthTimecode(Index), GetEffectiveDepthTimecodeRate(Index), InTimecodeAlignment == ETimecodeAlignment::None));
+		OutMediaFrameRanges.Add(ImageSequences[Index], GetFrameRange(InTargetRate, ImageSequences[Index], GetEffectiveImageTimecode(Index), GetEffectiveImageTimecodeRate(Index), InTimecodeAlignment == ETimecodeAlignment::None));
+	}
+
+	for (int32 Index = 0; Index < DepthSequences.Num(); ++Index)
+	{
+		OutMediaFrameRanges.Add(DepthSequences[Index], GetFrameRange(InTargetRate, DepthSequences[Index], GetEffectiveDepthTimecode(Index), GetEffectiveDepthTimecodeRate(Index), InTimecodeAlignment == ETimecodeAlignment::None));
 	}
 
 	if (bInIncludeAudio)
@@ -449,92 +456,79 @@ TRange<FFrameNumber> UFootageCaptureData::GetAudioFrameRange(const FFrameRate& I
 
 FTimecode UFootageCaptureData::GetEffectiveImageTimecode(int32 InView) const
 {
-	check(InView < Views.Num());
+	check(InView < ImageSequences.Num());
+	check(InView < DepthSequences.Num());
+
+#if WITH_EDITOR
+	TOptional<FTimecode> TimecodeOpt = UImageSequenceTimecodeUtils::GetTimecode(ImageSequences[InView]);
+	if (TimecodeOpt.IsSet())
+	{
+		return MoveTemp(TimecodeOpt.GetValue());
+	}
+#endif
 
 	FTimecode Timecode;
-
-	if (Views[InView].bImageTimecodePresent)
-	{
-		Timecode = Views[InView].ImageTimecode;
-	}
-	else if (Views[InView].bDepthTimecodePresent)
-	{
-		Timecode = Views[InView].DepthTimecode;
-	}
-	else
-	{
-		FFrameRate FrameRate;
-		GetDefaultTimecodeInfo(Timecode, FrameRate);
-	}
+	FFrameRate FrameRate;
+	GetDefaultTimecodeInfo(Timecode, FrameRate);
 
 	return Timecode;
 }
 
 FFrameRate UFootageCaptureData::GetEffectiveImageTimecodeRate(int32 InView) const
 {
-	check(InView < Views.Num());
+	check(InView < ImageSequences.Num());
+	check(InView < DepthSequences.Num());
 
+#if WITH_EDITOR
+	TOptional<FFrameRate> FrameRateOpt = UImageSequenceTimecodeUtils::GetFrameRate(ImageSequences[InView]);
+	if (FrameRateOpt.IsSet())
+	{
+		return MoveTemp(FrameRateOpt.GetValue());
+	}
+#endif
+
+	FTimecode Timecode;
 	FFrameRate FrameRate;
-
-	if (Views[InView].bImageTimecodePresent)
-	{
-		FrameRate = Views[InView].ImageTimecodeRate;
-	}
-	else if (Views[InView].bDepthTimecodePresent)
-	{
-		FrameRate = Views[InView].DepthTimecodeRate;
-	}
-	else
-	{
-		FTimecode Timecode;
-		GetDefaultTimecodeInfo(Timecode, FrameRate);
-	}
+	GetDefaultTimecodeInfo(Timecode, FrameRate);
 
 	return FrameRate;
 }
 
 FTimecode UFootageCaptureData::GetEffectiveDepthTimecode(int32 InView) const
 {
-	check(InView < Views.Num());
+	check(InView < ImageSequences.Num());
+	check(InView < DepthSequences.Num());
+
+#if WITH_EDITOR
+	TOptional<FTimecode> TimecodeOpt = UImageSequenceTimecodeUtils::GetTimecode(DepthSequences[InView]);
+	if (TimecodeOpt.IsSet())
+	{
+		return MoveTemp(TimecodeOpt.GetValue());
+	}
+#endif
 
 	FTimecode Timecode;
-
-	if (Views[InView].bDepthTimecodePresent)
-	{
-		Timecode = Views[InView].DepthTimecode;
-	}
-	else if (Views[InView].bImageTimecodePresent)
-	{
-		Timecode = Views[InView].ImageTimecode;
-	}
-	else
-	{
-		FFrameRate FrameRate;
-		GetDefaultTimecodeInfo(Timecode, FrameRate);
-	}
+	FFrameRate FrameRate;
+	GetDefaultTimecodeInfo(Timecode, FrameRate);
 
 	return Timecode;
 }
 
 FFrameRate UFootageCaptureData::GetEffectiveDepthTimecodeRate(int32 InView) const
 {
-	check(InView < Views.Num());
+	check(InView < ImageSequences.Num());
+	check(InView < DepthSequences.Num());
 
+#if WITH_EDITOR
+	TOptional<FFrameRate> FrameRateOpt = UImageSequenceTimecodeUtils::GetFrameRate(DepthSequences[InView]);
+	if (FrameRateOpt.IsSet())
+	{
+		return MoveTemp(FrameRateOpt.GetValue());
+	}
+#endif
+	FTimecode Timecode;
 	FFrameRate FrameRate;
-
-	if (Views[InView].bDepthTimecodePresent)
-	{
-		FrameRate = Views[InView].DepthTimecodeRate;
-	}
-	else if (Views[InView].bImageTimecodePresent)
-	{
-		FrameRate = Views[InView].ImageTimecodeRate;
-	}
-	else
-	{
-		FTimecode Timecode;
-		GetDefaultTimecodeInfo(Timecode, FrameRate);
-	}
+	GetDefaultTimecodeInfo(Timecode, FrameRate);
 
 	return FrameRate;
 }
@@ -575,25 +569,33 @@ FFrameRate UFootageCaptureData::GetEffectiveAudioTimecodeRate() const
 
 void UFootageCaptureData::GetDefaultTimecodeInfo(FTimecode& OutTimecode, FFrameRate& OutFrameRate) const
 {
-	for (const FFootageCaptureView& View : Views)
+#if WITH_EDITOR
+	for (const TObjectPtr<class UImgMediaSource>& ImageSequence : ImageSequences)
 	{
-		if (View.bImageTimecodePresent)
+		TOptional<FTimecode> TimecodeOpt = UImageSequenceTimecodeUtils::GetTimecode(ImageSequence);
+		TOptional<FFrameRate> FrameRateOpt = UImageSequenceTimecodeUtils::GetFrameRate(ImageSequence);
+
+		if (TimecodeOpt.IsSet() && FrameRateOpt.IsSet())
 		{
-			OutTimecode = View.ImageTimecode;
-			OutFrameRate = View.ImageTimecodeRate;
+			OutTimecode = MoveTemp(TimecodeOpt.GetValue());
+			OutFrameRate = MoveTemp(FrameRateOpt.GetValue());
 			return;
 		}
 	}
 
-	for (const FFootageCaptureView& View : Views)
+	for (const TObjectPtr<class UImgMediaSource>& DepthSequence : DepthSequences)
 	{
-		if (View.bDepthTimecodePresent)
+		TOptional<FTimecode> TimecodeOpt = UImageSequenceTimecodeUtils::GetTimecode(DepthSequence);
+		TOptional<FFrameRate> FrameRateOpt = UImageSequenceTimecodeUtils::GetFrameRate(DepthSequence);
+
+		if (TimecodeOpt.IsSet() && FrameRateOpt.IsSet())
 		{
-			OutTimecode = View.DepthTimecode;
-			OutFrameRate = View.DepthTimecodeRate;
+			OutTimecode = MoveTemp(TimecodeOpt.GetValue());
+			OutFrameRate = MoveTemp(FrameRateOpt.GetValue());
 			return;
 		}
 	}
+#endif
 
 	if (bAudioTimecodePresent)
 	{
@@ -627,6 +629,23 @@ void UFootageCaptureData::PostLoad()
 		Audios.Add(MoveTemp(Audio_DEPRECATED));
 		Audio_DEPRECATED = nullptr;
 	}
+
+#if WITH_EDITOR
+	for (FFootageCaptureView& View : Views_DEPRECATED)
+	{
+		if (View.bImageTimecodePresent)
+		{
+			UImageSequenceTimecodeUtils::SetTimecodeInfo(View.ImageTimecode, View.ImageTimecodeRate, View.ImageSequence.Get());
+		}
+		ImageSequences.Add(MoveTemp(View.ImageSequence));
+
+		if (View.bDepthTimecodePresent)
+		{
+			UImageSequenceTimecodeUtils::SetTimecodeInfo(View.DepthTimecode, View.DepthTimecodeRate, View.DepthSequence.Get());
+		}
+		DepthSequences.Add(MoveTemp(View.DepthSequence));
+	}
+#endif
 }
 
 void UFootageCaptureData::PopulateCameraNames(UFootageCaptureData* InFootageCaptureData, FString& InOutCamera, TArray<TSharedPtr<FString>>& OutCameraNames)

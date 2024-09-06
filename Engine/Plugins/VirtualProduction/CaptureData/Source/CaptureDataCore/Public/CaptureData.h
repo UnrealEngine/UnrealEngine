@@ -206,8 +206,14 @@ public:
 
 public:
 
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Views are deprecated. Please use Image and Depth sequences instead."))
+	TArray<FFootageCaptureView> Views_DEPRECATED;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Capture")
-	TArray<FFootageCaptureView> Views;
+	TArray<TObjectPtr<class UImgMediaSource>> ImageSequences;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Capture")
+	TArray<TObjectPtr<class UImgMediaSource>> DepthSequences;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Capture")
 	TArray<TObjectPtr<class USoundWave>> Audios;
