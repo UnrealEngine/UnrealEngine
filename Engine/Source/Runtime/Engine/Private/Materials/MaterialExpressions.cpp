@@ -105,6 +105,7 @@
 #include "Materials/MaterialExpressionDataDrivenShaderPlatformInfoSwitch.h"
 #include "Materials/MaterialExpressionRequiredSamplersSwitch.h"
 #include "Materials/MaterialExpressionFloor.h"	
+#include "Materials/MaterialExpressionFloatToUInt.h"	
 #include "Materials/MaterialExpressionFmod.h"
 #include "Materials/MaterialExpressionFontSample.h"
 #include "Materials/MaterialExpressionFontSampleParameter.h"
@@ -9047,6 +9048,136 @@ uint32 UMaterialExpressionMaterialAttributeLayers::GetInputType(int32 InputIndex
 	return MCT_MaterialAttributes;
 }
 #endif // WITH_EDITOR
+
+
+// -----
+
+UMaterialExpressionFloatToUInt::UMaterialExpressionFloatToUInt(const FObjectInitializer& ObjectInitializer)
+: Super(ObjectInitializer)
+{
+	// Structure to hold one-time initialization
+	struct FConstructorStatics
+	{
+		FText NAME_Math;
+		FConstructorStatics()
+		: NAME_Math(LOCTEXT( "Math", "Math" ))
+		{
+		}
+	};
+	static FConstructorStatics ConstructorStatics;
+
+	#if WITH_EDITORONLY_DATA
+	MenuCategories.Add(ConstructorStatics.NAME_Math);
+	#endif
+}
+
+#if WITH_EDITOR
+
+int32 UMaterialExpressionFloatToUInt::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (!Input.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing FloatToUInt input"));
+	}
+
+	int32 Value = Input.Compile(Compiler);
+	switch (Mode)
+	{
+		case EFloatToIntMode::Truncate: Value = Compiler->Truncate(Value); break;
+		case EFloatToIntMode::Floor: Value = Compiler->Floor(Value); break;
+		case EFloatToIntMode::Round: Value = Compiler->Round(Value); break;
+		case EFloatToIntMode::Ceil: Value = Compiler->Ceil(Value); break;
+		default: check(false);
+	}
+	
+	EMaterialValueType Type = Compiler->GetParameterType(Value);
+	int NumComponents = GetNumComponents(Type);
+	if (NumComponents <= 0 || NumComponents > 4)
+	{
+		return Compiler->Errorf(TEXT("Input FloatToUInt is not a scalar or vector"));
+	}
+
+	static const EMaterialValueType UIntTypes[] = { MCT_UInt1, MCT_UInt2, MCT_UInt3, MCT_UInt4 };
+	return Compiler->ForceCast(Value, UIntTypes[NumComponents - 1]);
+}
+
+void UMaterialExpressionFloatToUInt::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("FloatToUInt"));
+}
+
+uint32 UMaterialExpressionFloatToUInt::GetInputType(int32 InputIndex)
+{
+	return MCT_Float;
+}
+
+uint32 UMaterialExpressionFloatToUInt::GetOutputType(int32 OutputIndex)
+{
+	return MCT_UInt;
+}
+
+
+#endif // WITH_EDITOR
+
+
+// -----
+
+UMaterialExpressionUIntToFloat::UMaterialExpressionUIntToFloat(const FObjectInitializer& ObjectInitializer)
+: Super(ObjectInitializer)
+{
+	// Structure to hold one-time initialization
+	struct FConstructorStatics
+	{
+		FText NAME_Math;
+		FConstructorStatics()
+		: NAME_Math(LOCTEXT( "Math", "Math" ))
+		{
+		}
+	};
+	static FConstructorStatics ConstructorStatics;
+
+	#if WITH_EDITORONLY_DATA
+	MenuCategories.Add(ConstructorStatics.NAME_Math);
+	#endif
+}
+
+#if WITH_EDITOR
+int32 UMaterialExpressionUIntToFloat::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+ 	if (!Input.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing UIntToFloat input"));
+	}
+
+	int32 Value = Input.Compile(Compiler);
+	EMaterialValueType Type = Compiler->GetParameterType(Value);
+	int NumComponents = GetNumComponents(Type);
+	if (NumComponents <= 0 || NumComponents > 4)
+	{
+		return Compiler->Errorf(TEXT("Input FloatToUInt is not a scalar or vector"));
+	}
+
+	static const EMaterialValueType FloatTypes[] = { MCT_Float1, MCT_Float2, MCT_Float3, MCT_Float4 };
+	return Compiler->ForceCast(Value, FloatTypes[NumComponents - 1]);
+}
+
+void UMaterialExpressionUIntToFloat::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("UIntToFloat"));
+}
+
+uint32 UMaterialExpressionUIntToFloat::GetInputType(int32 InputIndex)
+{
+	return MCT_UInt;
+}
+
+uint32 UMaterialExpressionUIntToFloat::GetOutputType(int32 OutputIndex)
+{
+	return MCT_Float;
+}
+
+#endif // WITH_EDITOR
+
 
 // -----
 
