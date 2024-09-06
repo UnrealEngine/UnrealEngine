@@ -148,7 +148,7 @@ namespace HordeServer.Agents
 					byte[]? data = (byte[]?)await database.StringGetAsync(Keys.Sessions[session.SessionId].Capabilities.Inner).WaitAsync(cancellationToken);
 					if (data == null)
 					{
-						_logger.LogTrace("Missing capabilities key for session {SessionId}; can retry.", session.SessionId);
+						_logger.LogDebug("Missing capabilities key for session {SessionId}; can retry.", session.SessionId);
 						return null;
 					}
 
@@ -166,7 +166,7 @@ namespace HordeServer.Agents
 						}
 						else
 						{
-							_logger.LogTrace("Hash mismatch for capabilities of session {SessionId}; can retry.", session.SessionId);
+							_logger.LogDebug("Hash mismatch for capabilities of session {SessionId}; can retry.", session.SessionId);
 						}
 						return null;
 					}
@@ -271,7 +271,7 @@ namespace HordeServer.Agents
 
 			if (!await transaction.ExecuteAsync().WaitAsync(cancellationToken))
 			{
-				_logger.LogTrace("Unable to create session {SessionId}; can retry", sessionId);
+				_logger.LogDebug("Unable to create session {SessionId}; can retry", sessionId);
 				return null;
 			}
 
@@ -390,7 +390,7 @@ namespace HordeServer.Agents
 			// Execute the transaction
 			if (!await transaction.ExecuteAsync().WaitAsync(cancellationToken))
 			{
-				_logger.LogTrace("Transaction failed for update of session {SessionId}", sessionId);
+				_logger.LogDebug("Transaction failed for update of session {SessionId}", sessionId);
 				return null;
 			}
 

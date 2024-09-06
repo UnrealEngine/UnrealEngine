@@ -866,7 +866,7 @@ namespace HordeServer.Agents
 					newDocument = await TryUpdateAsync(newDocument, updateBuilder.Combine(updates), cancellationToken);
 					if (newDocument == null)
 					{
-						_logger.LogTrace("Update of agent document {AgentId} did not succeed; will retry", agent.Document.Id);
+						_logger.LogDebug("Update of agent document {AgentId} did not succeed; will retry", agent.Document.Id);
 						return null;
 					}
 				}
@@ -916,7 +916,7 @@ namespace HordeServer.Agents
 			newSession = await _scheduler.TryUpdateSessionAsync(agent.Session, newSession, options.Capabilities, cancellationToken);
 			if (newSession == null)
 			{
-				_logger.LogTrace("Update of agent {AgentId} session {SessionId} did not succeed; will retry", agent.Document.Id, agent.Session.SessionId);
+				_logger.LogDebug("Update of agent {AgentId} session {SessionId} did not succeed; will retry", agent.Document.Id, agent.Session.SessionId);
 				return null;
 			}
 
