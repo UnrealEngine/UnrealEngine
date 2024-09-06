@@ -40,6 +40,7 @@
 #include "Curves/RichCurve.h"
 #include "Sections/MovieScene3DTransformSection.h"
 #include "SequencerTimeChangeUndoRedoProxy.h"
+#include "Capabilities/CameraCutViewTargetCacheCapability.h"
 #include "Filters/ISequencerTrackFilters.h"
 
 class AActor;
@@ -116,6 +117,7 @@ class FSequencer final
 	, public FEditorUndoClient
 	, public FTickableEditorObject
 	, public UE::MovieScene::FCameraCutPlaybackCapability
+	, private UE::MovieScene::FCameraCutViewTargetCacheCapability
 {
 	using FViewModel = UE::Sequencer::FViewModel;
 

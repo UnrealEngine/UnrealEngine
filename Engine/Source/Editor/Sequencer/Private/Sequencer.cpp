@@ -722,6 +722,7 @@ void FSequencer::InitRootSequenceInstance()
 	if (ensure(SharedPlaybackState.IsValid()))
 	{
 		SharedPlaybackState->SetOrAddCapabilityRaw<FCameraCutPlaybackCapability>((FCameraCutPlaybackCapability*)this);
+		SharedPlaybackState->SetOrAddCapabilityRaw<FCameraCutViewTargetCacheCapability>((FCameraCutViewTargetCacheCapability*)this);
 	}
 }
 
@@ -12106,6 +12107,7 @@ float FSequencer::GetCameraBlendPlayRate()
 
 void FSequencer::OnCameraCutUpdated(const UE::MovieScene::FOnCameraCutUpdatedParams& Params)
 {
+	LastViewTargetCamera = Params.ViewTargetCamera;
 	OnCameraCutEvent.Broadcast(Params.ViewTarget, Params.bIsJumpCut);
 }
 
