@@ -22,6 +22,7 @@ namespace PCGSplineSlicerHelpers
 		TMap<FString, PCGGrammar::FTokenizedGrammar> CachedModules;
 		bool bAcceptIncompleteSlicing = false;
 		double ModuleHeight = 0.0;
+		int32 AdditionalSeed = 0;
 
 		const UPCGPolyLineData* PolyLineData = nullptr;
 		TArray<FPCGPoint>* OutPoints = nullptr;
@@ -105,7 +106,7 @@ namespace PCGSplineSlicerHelpers
 		 */
 		TArray<PCGSlicingBase::TPCGSubDivModuleInstance<PCGGrammar::FTokenizedModule>> ModulesInstances;
 		double RemainingSubdivide;
-		if (!Subdivide(*CurrentTokenizedGrammar.ModuleGrammar, SplineLength, ModulesInstances, RemainingSubdivide, InOutParameters.Context))
+		if (!Subdivide(*CurrentTokenizedGrammar.ModuleGrammar, SplineLength, ModulesInstances, RemainingSubdivide, InOutParameters.Context, InOutParameters.AdditionalSeed))
 		{
 			return;
 		}
@@ -309,6 +310,24 @@ bool FPCGSplineSlicerElement::ExecuteInternal(FPCGContext* InContext) const
 			|| !CreateAndValidateAttribute(Settings->IsFinalAttributeName, false, Settings->bOutputExtremityAttributes, Parameters.IsFinalPointAttribute))
 		{
 			continue;
+		}
+
+		// Set seed if required
+		Parameters.AdditionalSeed = 0;
+		if (Settings->bUseSeedAttribute)
+		{
+			const FPCGAttributePropertyInputSelector Selector = Settings->SeedAttribute.CopyAndFixLast(InputPolyLineData);
+			TUniquePtr<const IPCGAttributeAccessor> SeedAccessor = PCGAttributeAccessorHelpers::CreateConstAccessor(InputPolyLineData, Selector);
+
+			if (!SeedAccessor)
+			{
+				PCGLog::Metadata::LogFailToCreateAccessorError(Selector, InContext);
+			}
+			// Otherwise, get the value, if it fails, the attribute wasn't compatible
+			else if (!SeedAccessor->Get(Parameters.AdditionalSeed, FPCGAttributeAccessorKeysEntries(PCGInvalidEntryKey), EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible))
+			{
+				PCGLog::Metadata::LogFailToGetAttributeError<int32>(Selector, SeedAccessor.Get(), InContext);
+			}
 		}
 
 		if (Settings->GrammarSelection.bGrammarAsAttribute)
