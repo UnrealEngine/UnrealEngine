@@ -301,8 +301,9 @@ namespace UE::DMX::Private
 					Fader->Modify();
 				}
 
-				ElementController->Modify();
+				ElementController->PreEditChange(UDMXControlConsoleElementController::StaticClass()->FindPropertyByName(UDMXControlConsoleElementController::GetValuePropertyName()));
 				ElementController->ResetToDefault();
+				ElementController->PostEditChange();
 			}
 		}
 
