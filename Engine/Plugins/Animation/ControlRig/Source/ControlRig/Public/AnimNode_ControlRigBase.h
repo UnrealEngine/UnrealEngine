@@ -102,20 +102,6 @@ protected:
 
 	struct FDependentTransform
 	{
-		FDependentTransform()
-			: KeyAndIndex()
-			, TransformType(ERigTransformType::InitialLocal)
-			, StorageType(ERigTransformStorageType::Pose)
-			, DirtyState(nullptr)
-		{}
-		
-		FDependentTransform(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType, FRigLocalAndGlobalDirtyState* InDirtyState)
-			: KeyAndIndex(InKeyAndIndex)
-			, TransformType(InTransformType)
-			, StorageType(InStorageType)
-			, DirtyState(InDirtyState)
-		{}
-
 		FRigElementKeyAndIndex KeyAndIndex;
 		ERigTransformType::Type TransformType;
 		ERigTransformStorageType::Type StorageType;
