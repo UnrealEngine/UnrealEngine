@@ -1088,6 +1088,15 @@ void UMoviePipelineDeferredPass_PathTracer::SetupImpl(const MoviePipeline::FMovi
 	Super::SetupImpl(InPassInitSettings);
 }
 
+TSharedPtr<FSceneViewFamilyContext> UMoviePipelineDeferredPass_PathTracer::CalculateViewFamily(FMoviePipelineRenderPassMetrics& InOutSampleState, IViewCalcPayload* OptPayload)
+{
+	// remove sub-pixel shift, since the path tracer does its own anti-aliasing
+	InOutSampleState.SpatialShiftX = 0;
+	InOutSampleState.SpatialShiftY = 0;
+	InOutSampleState.OverlappedSubpixelShift = FVector2d(0.5, 0.5);
+	return Super::CalculateViewFamily(InOutSampleState, OptPayload);
+}
+
 bool UMoviePipelineDeferredPassBase::IsUsingDataLayers() const
 {
 	int32 NumDataLayers = 0;
