@@ -1661,6 +1661,12 @@ void UPCGComponent::PostLoad()
 	// Force dirty to be false on load. We should never refresh on load.
 	bDirtyGenerated = false;
 
+	// We can never be generated if we have no graph
+	if (!GetGraph())
+	{
+		bGenerated = false;
+	}
+
 	// If we have both default value (bIsComponentPartitioned = false and bIsPartitioned = true)
 	// we will follow the value of bIsPartitioned.
 	// bIsPartitioned will be set to false to new objects

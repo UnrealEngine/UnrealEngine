@@ -785,6 +785,11 @@ void FPCGActorAndComponentMapping::UpdateMappingPCGComponentPartitionActor(UPCGC
 
 	check(InComponent);
 
+	if (!InComponent->GetGraph())
+	{
+		return;
+	}
+
 	// Get the bounds
 	FBox Bounds = PartitionedOctree.GetBounds(InComponent);
 
