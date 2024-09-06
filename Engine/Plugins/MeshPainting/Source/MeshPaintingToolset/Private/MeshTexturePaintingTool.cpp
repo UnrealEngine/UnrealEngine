@@ -785,6 +785,8 @@ void UMeshTexturePaintingTool::StartPaintingTexture(UMeshComponent* InMeshCompon
 					TextureData->BrushMaskRenderTargetTexture->UpdateResourceImmediate();
 					TextureData->BrushMaskRenderTargetTexture->AddressX = TextureData->PaintRenderTargetTexture->AddressX;
 					TextureData->BrushMaskRenderTargetTexture->AddressY = TextureData->PaintRenderTargetTexture->AddressY;
+
+					TextureData->bGenerateSeamMask = true;
 				}
 
 				// Create the rendertarget used to store a texture seam mask
@@ -802,8 +804,6 @@ void UMeshTexturePaintingTool::StartPaintingTexture(UMeshComponent* InMeshCompon
 					TextureData->SeamMaskRenderTargetTexture->AddressX = TextureData->PaintRenderTargetTexture->AddressX;
 					TextureData->SeamMaskRenderTargetTexture->AddressY = TextureData->PaintRenderTargetTexture->AddressY;
 				}
-
-				TextureData->bGenerateSeamMask = true;
 			}
 
 			bStartedPainting = true;
@@ -866,7 +866,6 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 
 	check(GEditor && GEditor->GetEditorWorldContext().World());
 	const auto FeatureLevel = GEditor->GetEditorWorldContext().World()->GetFeatureLevel();
-
 
 	FPaintTexture2DData* TextureData = GetPaintTargetData(PaintingTexture2D);
 	check(TextureData != nullptr && TextureData->PaintRenderTargetTexture != nullptr);
@@ -1132,7 +1131,6 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 			// Create a canvas for the render target.
 			FCanvas Canvas3(RenderTargetResource, nullptr, FGameTime(), FeatureLevel);
 
-
 			TRefCountPtr< FMeshPaintDilateBatchedElementParameters > MeshPaintDilateBatchedElementParameters(new FMeshPaintDilateBatchedElementParameters());
 			{
 				MeshPaintDilateBatchedElementParameters->ShaderParams.Texture0 = TextureData->BrushRenderTargetTexture;
@@ -1140,7 +1138,6 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 				MeshPaintDilateBatchedElementParameters->ShaderParams.Texture2 = TextureData->BrushMaskRenderTargetTexture;
 				MeshPaintDilateBatchedElementParameters->ShaderParams.WidthPixelOffset = (float)(1.0f / TextureData->PaintRenderTargetTexture->GetSurfaceWidth());
 				MeshPaintDilateBatchedElementParameters->ShaderParams.HeightPixelOffset = (float)(1.0f / TextureData->PaintRenderTargetTexture->GetSurfaceHeight());
-
 			}
 
 			// Draw a quad to copy the texture over to the render target
@@ -1176,7 +1173,6 @@ void UMeshTexturePaintingTool::PaintTexture(FMeshPaintParameters& InParams, int3
 			TriItemList.BatchedElementParameters = MeshPaintDilateBatchedElementParameters;
 			TriItemList.BlendMode = SE_BLEND_Opaque;
 			Canvas3.DrawItem(TriItemList);
-
 
 			// Tell the rendering thread to draw any remaining batched elements
 			Canvas3.Flush_GameThread(true);
