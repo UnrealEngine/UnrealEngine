@@ -2845,6 +2845,11 @@ int32 UMaterialExpressionTextureSample::Compile(class FMaterialCompiler* Compile
 			return CoordinateIndex;
 		};
 
+		if ((TextureType & MCT_TextureCollection) != 0 && SamplerSource == SSM_FromTextureAsset)
+		{
+			return CompilerError(Compiler, TEXT("Texture Collections do not provide a sampler, please choose something other than 'From texture asset'"));
+		}
+
 		if (TextureType & (MCT_TextureCollection | MCT_TextureMeshPaint))
 		{
 			// There's no UTexture object to get here
@@ -9211,6 +9216,11 @@ int32 UMaterialExpressionFloor::Compile(class FMaterialCompiler* Compiler, int32
 	return Compiler->Floor(Input.Compile(Compiler));
 }
 
+uint32 UMaterialExpressionFloor::GetOutputType(int32 OutputIndex)
+{
+	return MCT_Float | MCT_UInt;
+}
+
 void UMaterialExpressionFloor::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("Floor"));
@@ -9246,6 +9256,10 @@ int32 UMaterialExpressionCeil::Compile(class FMaterialCompiler* Compiler, int32 
 	return Compiler->Ceil(Input.Compile(Compiler));
 }
 
+uint32 UMaterialExpressionCeil::GetOutputType(int32 OutputIndex)
+{
+	return MCT_Float | MCT_UInt;
+}
 
 void UMaterialExpressionCeil::GetCaption(TArray<FString>& OutCaptions) const
 {
@@ -9283,6 +9297,11 @@ int32 UMaterialExpressionRound::Compile(class FMaterialCompiler* Compiler, int32
 		return Compiler->Errorf(TEXT("Missing Round input"));
 	}
 	return Compiler->Round(Input.Compile(Compiler));
+}
+
+uint32 UMaterialExpressionRound::GetOutputType(int32 OutputIndex)
+{
+	return MCT_Float | MCT_UInt;
 }
 
 void UMaterialExpressionRound::GetCaption(TArray<FString>& OutCaptions) const
@@ -9326,6 +9345,11 @@ int32 UMaterialExpressionTruncate::Compile(class FMaterialCompiler* Compiler, in
 		return Compiler->Errorf(TEXT("Missing Truncate input"));
 	}
 	return Compiler->Truncate(Input.Compile(Compiler));
+}
+
+uint32 UMaterialExpressionTruncate::GetOutputType(int32 OutputIndex)
+{
+	return MCT_Float | MCT_UInt;
 }
 
 void UMaterialExpressionTruncate::GetCaption(TArray<FString>& OutCaptions) const
@@ -11128,6 +11152,12 @@ UMaterialExpressionTextureCollectionParameter::UMaterialExpressionTextureCollect
 #if WITH_EDITOR
 int32 UMaterialExpressionTextureCollectionParameter::Compile(FMaterialCompiler* Compiler, int32 OutputIndex)
 {
+	FString ErrorMessage;
+	if (!TextureCollectionIsValid(TextureCollection, ErrorMessage))
+	{
+		return CompilerError(Compiler, *ErrorMessage);
+	}
+
 	const int32 TextureCollectionCodeIndex = Compiler->TextureCollectionParameter(ParameterName, TextureCollection);
 
 	if (OutputIndex == 1)
@@ -11204,6 +11234,17 @@ bool UMaterialExpressionTextureCollectionParameter::SetParameterValue(const FNam
 		}
 	}
 	return false;
+}
+
+bool UMaterialExpressionTextureCollectionParameter::TextureCollectionIsValid(UTextureCollection* InTextureCollection, FString& OutMessage)
+{
+	if (!InTextureCollection)
+	{
+		OutMessage = TEXT("Requires valid texture collection");
+		return false;
+	}
+
+	return true;
 }
 
 bool UMaterialExpressionTextureCollectionParameter::SetParameterValue(const FName& InParameterName, UTextureCollection* InValue, EMaterialExpressionSetParameterValueFlags Flags)

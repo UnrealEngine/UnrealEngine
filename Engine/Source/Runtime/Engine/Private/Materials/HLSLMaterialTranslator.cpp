@@ -14980,6 +14980,10 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 				InputParamDecl += InputNameStr;
 				InputParamDecl += TEXT("Sampler ");
 				break;
+			case MCT_TextureCollection:
+				InputParamDecl += TEXT("FResourceCollection ");
+				InputParamDecl += InputNameStr;
+				break;
 			default:
 				return Errorf(TEXT("Bad type %s for %s input %s"), DescribeType(GetParameterType(CompiledInputs[i])), *Custom->Description, *InputNameStr);
 				break;
