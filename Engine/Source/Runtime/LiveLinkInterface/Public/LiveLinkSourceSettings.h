@@ -181,7 +181,7 @@ public:
 	FString ConnectionString;
 
 	/** Factory used to create the source. */
-	UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = "Settings")
+	UPROPERTY()
 	TSubclassOf<ULiveLinkSourceFactory> Factory;
 
 	/** 
