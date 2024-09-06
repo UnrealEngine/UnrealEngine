@@ -52,6 +52,7 @@
 // LevelEditor includes
 #include "IAssetViewport.h"
 #include "LevelEditor.h"
+#include "Misc/GuardCVar.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TakeRecorder)
@@ -1148,6 +1149,10 @@ void UTakeRecorder::StopInternal(const bool bCancelled)
 			{
 				if (Sequencer)
 				{
+					// Sequencer has a feature for scrubbing to a particular frame and capturing it as thumbnail.
+					// In 5.5, this was added but hidden behind a CVar for stability reason.
+					// In BaseTakes.ini, by default, we configure our Sequencer instance to capture the MiddleFrame.
+					UE::TakeRecorder::TGuardCVar Guard(TEXT("Sequencer.EnableRelevantThumbnails"), true);
 					// Save using the sequencer's save logic if possible - this will generate a relevant thumbnail.
 					Sequencer->Save();
 				}
