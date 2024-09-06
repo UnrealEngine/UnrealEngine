@@ -228,25 +228,6 @@ public:
 		const FPoseSearchFutureProperties Future,
 		FPoseSearchBlueprintResult& Result);
 
-	/**
-	* Implementation of the core motion matching algorithm for multiple characters
-	*
-	* @param AnimInstances					Input animation instances
-	* @param Roles							Input Roles associated to the animation instances
-	* @param AssetsToSearch					Input assets to search (UPoseSearchDatabase or any animation asset containing UAnimNotifyState_PoseSearchBranchIn)
-	* @param PoseHistoryName				Input tag of the associated PoseSearchHistoryCollector node in the anim graphs of the AnimInstances
-	* @param Result							Output FPoseSearchBlueprintResult with the search result
-	*/
-	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe, Keywords = "PoseMatch"))
-	static void MotionMatchMulti(
-		TArray<ACharacter*> Characters,
-		TArray<FName> Roles,
-		TArray<UObject*> AssetsToSearch,
-		const FName PoseHistoryName,
-		const FPoseSearchContinuingProperties ContinuingProperties,
-		const FPoseSearchFutureProperties Future,
-		FPoseSearchBlueprintResult& Result);
-
 	static void MotionMatch(
 		const TArrayView<UAnimInstance*> AnimInstances,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,

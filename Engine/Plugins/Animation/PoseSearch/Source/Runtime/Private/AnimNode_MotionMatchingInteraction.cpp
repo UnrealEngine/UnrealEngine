@@ -157,14 +157,23 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 		BlendLerp = FMath::Clamp(BlendLerp + (BlendSign * DeltaTime / BlendTime), 0.f, 1.f);
 	}
 	
-	const float WarpSign = NewInteractingRolesNum > 1 ? 1.f : -1.f;
+	const float WarpSign = bEnableWarping && NewInteractingRolesNum > 1 ? 1.f : -1.f;
 	if (InitialTranslationWarpTime > UE_KINDA_SMALL_NUMBER)
 	{
 		TranslationWarpLerp = FMath::Clamp(TranslationWarpLerp + (WarpSign * DeltaTime / InitialTranslationWarpTime), 0.f, 1.f);
 	}
+	else
+	{
+		TranslationWarpLerp = 0.f;
+	}
+
 	if (InitialRotationWarpTime > UE_KINDA_SMALL_NUMBER)
 	{
 		RotationWarpLerp = FMath::Clamp(RotationWarpLerp + (WarpSign * DeltaTime / InitialRotationWarpTime), 0.f, 1.f);
+	}
+	else
+	{
+		RotationWarpLerp = 0.f;
 	}
 
 	// updating source

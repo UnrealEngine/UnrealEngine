@@ -35,7 +35,8 @@ enum class EPoseSearchMode : int32
 	// Optimized search mode: the database projects the poses into a PCA space using only the most significant "NumberOfPrincipalComponents" dimensions, and construct a kdtree to facilitate the search.
 	PCAKDTree,
 
-	// Optimized search mode using a vantage point tree (Experimental)
+	// Optimized search mode using a vantage point tree
+	// Experimental, this feature might be removed without warning, not for production use
 	VPTree UMETA(DisplayName = "VPTree (Experimental)")
 };
 

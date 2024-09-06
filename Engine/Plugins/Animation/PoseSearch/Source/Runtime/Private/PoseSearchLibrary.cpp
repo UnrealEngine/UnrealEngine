@@ -672,34 +672,6 @@ void UPoseSearchLibrary::MotionMatch(
 	MotionMatch(AnimInstances, Roles, AssetsToSearchConst, PoseHistoryName, ContinuingProperties, Future, Result);
 }
 
-void UPoseSearchLibrary::MotionMatchMulti(
-	TArray<ACharacter*> Characters,
-	TArray<FName> Roles,
-	TArray<UObject*> AssetsToSearch,
-	const FName PoseHistoryName,
-	const FPoseSearchContinuingProperties ContinuingProperties,
-	const FPoseSearchFutureProperties Future,
-	FPoseSearchBlueprintResult& Result)
-{
-	using namespace UE::PoseSearch;
-
-	FMemMark Mark(FMemStack::Get());
-
-	TArray<UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
-	for (ACharacter* Character : Characters)
-	{
-		UAnimInstance* AnimInstance = nullptr;
-		if (Character && Character->GetMesh())
-		{
-			AnimInstance = Character->GetMesh()->GetAnimInstance();
-		}
-		AnimInstances.Add(AnimInstance);
-	}
-
-	TArray<const UObject*>& AssetsToSearchConst = reinterpret_cast<TArray<const UObject*>&>(AssetsToSearch);
-	MotionMatch(AnimInstances, Roles, AssetsToSearchConst, PoseHistoryName, ContinuingProperties, Future, Result);
-}
-
 void UPoseSearchLibrary::MotionMatch(
 	const TArrayView<UAnimInstance*> AnimInstances,
 	const TArrayView<const UE::PoseSearch::FRole> Roles,
