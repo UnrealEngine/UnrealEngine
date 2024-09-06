@@ -111,12 +111,12 @@ private:
 				if (bAutoRemove)
 #endif
 				{
-					UE_AUTORTFM_OPEN2
+					UE_AUTORTFM_OPEN
 					{
 						GUObjectArray.AddUObjectDeleteListener(this);
 					};
 
-					UE_AUTORTFM_ONABORT2(this)
+					UE_AUTORTFM_ONABORT(this)
 					{
 						GUObjectArray.RemoveUObjectDeleteListener(this);
 					};
@@ -862,7 +862,7 @@ public:
 
 		TAnnotation Result = TAnnotation();
 
-		UE_AUTORTFM_OPEN2
+		UE_AUTORTFM_OPEN
 		{
 			FTransactionallySafeReadScopeLock AnnotationArrayLock(AnnotationArrayCritical);
 

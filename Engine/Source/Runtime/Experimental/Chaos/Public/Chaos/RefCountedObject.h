@@ -37,11 +37,11 @@ public:
 	{
 		bool bIsFirstReference;
 
-		UE_AUTORTFM_OPEN2
+		UE_AUTORTFM_OPEN
 		{
 			bIsFirstReference = (++NumRefs == 1);
 		};
-		UE_AUTORTFM_ONABORT2(=, this)
+		UE_AUTORTFM_ONABORT(=, this)
 		{
 			if (bIsFirstReference)
 			{
@@ -76,7 +76,7 @@ public:
 	uint32 GetRefCount() const
 	{
 		uint32 Ret;
-		UE_AUTORTFM_OPEN2
+		UE_AUTORTFM_OPEN
 		{
 			Ret = uint32(NumRefs.load());
 		};
@@ -87,11 +87,11 @@ public:
 	{
 		ERCM_RefCountMode OriginalMode = RefCountMode;
 
-		UE_AUTORTFM_OPEN2
+		UE_AUTORTFM_OPEN
 		{
 			RefCountMode = ERCM_Persistent;
 		};
-		UE_AUTORTFM_ONABORT2(=, this)
+		UE_AUTORTFM_ONABORT(=, this)
 		{
 			RefCountMode = OriginalMode;
 		};

@@ -168,7 +168,7 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void FMemory::Free(void* Original)
 FMEMORY_INLINE_FUNCTION_DECORATOR SIZE_T FMemory::GetAllocSize(void* Original)
 {
 	SIZE_T Result;
-	UE_AUTORTFM_OPEN2
+	UE_AUTORTFM_OPEN
 	{
 		if (!FMEMORY_INLINE_GMalloc)
 		{
@@ -203,7 +203,7 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::MallocZeroed(SIZE_T Count, uint
 	// we don't end up keeping track of the writes to the allocator's internal data structures.
 	// This is because allocators are already transactional - malloc can be rolled back by
 	// calling free.
-	UE_AUTORTFM_OPEN2
+	UE_AUTORTFM_OPEN
 		{
 			if (!FMEMORY_INLINE_GMalloc)
 			{
@@ -235,7 +235,7 @@ FMEMORY_INLINE_FUNCTION_DECORATOR void* FMemory::MallocZeroed(SIZE_T Count, uint
 FMEMORY_INLINE_FUNCTION_DECORATOR SIZE_T FMemory::QuantizeSize(SIZE_T Count, uint32 Alignment)
 {
 	SIZE_T Result;
-	UE_AUTORTFM_OPEN2
+	UE_AUTORTFM_OPEN
 	{
 		if (!FMEMORY_INLINE_GMalloc)
 		{
