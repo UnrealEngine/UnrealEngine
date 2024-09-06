@@ -1294,11 +1294,12 @@ public:
 		: UniqueId(NextUniqueId++)
 	{
 		checkf(Initializer.LocalBindingDataSize <= 4096, TEXT("The maximum size of a local root signature is 4KB.")); // as per section 4.22.1 of DXR spec v1.0
+		check(Initializer.ShaderBindingMode == ERayTracingShaderBindingMode::RTPSO); //< Only support RTPSO for now
 
-		const uint32 NumHitGroupSlots = Initializer.bAllowHitGroupIndexing ? Initializer.NumGeometrySegments * Initializer.NumShaderSlotsPerGeometrySegment : 1;
+		const uint32 NumHitGroupSlots = Initializer.HitGroupIndexingMode == ERayTracingHitGroupIndexingMode::Allow ? Initializer.NumGeometrySegments * Initializer.NumShaderSlotsPerGeometrySegment : 1;
 		checkf(Initializer.LocalBindingDataSize >= sizeof(FD3D12HitGroupSystemParameters), TEXT("All local root signatures are expected to contain ray tracing system root parameters"));
 		
-		bAllowHitGroupIndexing = Initializer.bAllowHitGroupIndexing;
+		HitGroupIndexingMode = Initializer.HitGroupIndexingMode;
 		LocalRecordSizeUnaligned = ShaderIdentifierSize + Initializer.LocalBindingDataSize;
 		LocalRecordStride = RoundUpToNextMultiple(LocalRecordSizeUnaligned, D3D12_RAYTRACING_SHADER_RECORD_BYTE_ALIGNMENT);
 
@@ -1570,7 +1571,7 @@ public:
 			Desc.CallableShaderTable.SizeInBytes = NumCallableRecords * LocalRecordStride;
 		}
 
-		if (bAllowHitGroupIndexing)
+		if (HitGroupIndexingMode == ERayTracingHitGroupIndexingMode::Allow)
 		{
 			Desc.HitGroupTable.StartAddress = ShaderTableAddress + HitGroupShaderTableOffset;
 			Desc.HitGroupTable.StrideInBytes = LocalRecordStride;
@@ -1595,7 +1596,7 @@ public:
 	uint32 HitGroupShaderTableOffset = 0;
 	uint32 CallableShaderTableOffset = 0;
 
-	bool bAllowHitGroupIndexing = true;
+	ERayTracingHitGroupIndexingMode HitGroupIndexingMode = ERayTracingHitGroupIndexingMode::Allow;
 
 	// Note: TABLE_BYTE_ALIGNMENT is used instead of RECORD_BYTE_ALIGNMENT to allow arbitrary switching 
 	// between multiple RayGen and Miss shaders within the same underlying table.
@@ -2686,7 +2687,7 @@ FRayTracingSceneRHIRef FD3D12DynamicRHI::RHICreateRayTracingScene(FRayTracingSce
 	return new FD3D12RayTracingScene(&Adapter, MoveTemp(Initializer));
 }
 
-FShaderBindingTableRHIRef FD3D12DynamicRHI::RHICreateShaderBindingTable(const FRayTracingShaderBindingTableInitializer& Initializer)
+FShaderBindingTableRHIRef FD3D12DynamicRHI::RHICreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FRayTracingShaderBindingTableInitializer& Initializer)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateRayTracingScene);
 
@@ -3844,7 +3845,8 @@ FRHIShaderBindingTable* FD3D12RayTracingScene::FindOrCreateShaderBindingTable(co
 	SBTInitializer.NumShaderSlotsPerGeometrySegment = Initializer.ShaderSlotsPerGeometrySegment;
 	SBTInitializer.NumCallableShaderSlots = Initializer.NumCallableShaderSlots;
 	SBTInitializer.NumMissShaderSlots = Initializer.NumMissShaderSlots;
-	SBTInitializer.bAllowHitGroupIndexing = Pipeline->bAllowHitGroupIndexing;
+	SBTInitializer.HitGroupIndexingMode = Pipeline->bAllowHitGroupIndexing ? ERayTracingHitGroupIndexingMode::Allow : ERayTracingHitGroupIndexingMode::Disallow;
+	SBTInitializer.ShaderBindingMode = ERayTracingShaderBindingMode::RTPSO;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FD3D12RayTracingShaderBindingTable* CreatedShaderTable = new FD3D12RayTracingShaderBindingTable(GetParentAdapter(), MoveTemp(SBTInitializer));
@@ -4997,7 +4999,7 @@ static void SetRayTracingHitGroup(
 	const uint32 GPUIndex = Device->GetGPUIndex();
 
 	// If Shader table doesn't support hit group indexing then only set the hit group identifier and it should be first record index
-	if (!ShaderTable->bAllowHitGroupIndexing)
+	if (ShaderTable->HitGroupIndexingMode == ERayTracingHitGroupIndexingMode::Disallow)
 	{
 		check(RecordIndex == 0);
 		ShaderTable->SetHitGroupIdentifier(RecordIndex, Pipeline->HitGroupShaders.Identifiers[HitGroupIndex]);

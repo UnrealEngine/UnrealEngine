@@ -1056,6 +1056,11 @@ public:
 		return GDynamicRHI->RHICreateRayTracingGeometry(*this, Initializer);
 	}
 
+	FORCEINLINE FShaderBindingTableRHIRef CreateRayTracingShaderBindingTable(const FRayTracingShaderBindingTableInitializer& Initializer)
+	{
+		return GDynamicRHI->RHICreateShaderBindingTable(*this, Initializer);
+	}
+	
 	UE_DEPRECATED(5.5, "Use the global scope RHICalcRayTracingGeometrySize function instead.")
 	FORCEINLINE FRayTracingAccelerationStructureSize CalcRayTracingGeometrySize(const FRayTracingGeometryInitializer& Initializer)
 	{

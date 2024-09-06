@@ -683,14 +683,15 @@ void RenderLightingCacheWithPreshadingHardwareRayTracing(
 			
 			FRayTracingShaderBindingTableInitializer SBTInitializer;
 			// WARNING: Currently hit-group indexing is required to bind uniform buffers to hit-group shaders.
-			SBTInitializer.bAllowHitGroupIndexing = true;
+			SBTInitializer.HitGroupIndexingMode = ERayTracingHitGroupIndexingMode::Allow;
+			SBTInitializer.ShaderBindingMode = ERayTracingShaderBindingMode::RTPSO;
 			SBTInitializer.NumGeometrySegments = RayTracingScene.GetTotalNumSegments();
 			SBTInitializer.NumShaderSlotsPerGeometrySegment = RAY_TRACING_NUM_SHADER_SLOTS;
 			SBTInitializer.NumMissShaderSlots = RayTracingScene.NumMissShaderSlots;
 			SBTInitializer.NumCallableShaderSlots = RayTracingScene.NumCallableShaderSlots;
 			SBTInitializer.LocalBindingDataSize = MaxLocalBindingDataSize;
 
-			FShaderBindingTableRHIRef SBT = RHICreateShaderBindingTable(SBTInitializer);
+			FShaderBindingTableRHIRef SBT = RHICmdList.CreateRayTracingShaderBindingTable(SBTInitializer);
 
 			// Set hit-group bindings
 			const uint32 NumBindings = 1;
@@ -858,14 +859,15 @@ void RenderSingleScatteringWithPreshadingHardwareRayTracing(
 			
 			FRayTracingShaderBindingTableInitializer SBTInitializer;
 			// WARNING: Currently hit-group indexing is required to bind uniform buffers to hit-group shaders.
-			SBTInitializer.bAllowHitGroupIndexing = true;
+			SBTInitializer.HitGroupIndexingMode = ERayTracingHitGroupIndexingMode::Allow;
+			SBTInitializer.ShaderBindingMode = ERayTracingShaderBindingMode::RTPSO;
 			SBTInitializer.NumGeometrySegments = RayTracingScene.GetTotalNumSegments();
 			SBTInitializer.NumShaderSlotsPerGeometrySegment = RAY_TRACING_NUM_SHADER_SLOTS;
 			SBTInitializer.NumMissShaderSlots = RayTracingScene.NumMissShaderSlots;
 			SBTInitializer.NumCallableShaderSlots = RayTracingScene.NumCallableShaderSlots;
 			SBTInitializer.LocalBindingDataSize = MaxLocalBindingDataSize;
 
-			FShaderBindingTableRHIRef SBT = RHICreateShaderBindingTable(SBTInitializer);
+			FShaderBindingTableRHIRef SBT = RHICmdList.CreateRayTracingShaderBindingTable(SBTInitializer);
 
 			// Set hit-group bindings
 			const uint32 NumBindings = 1;
