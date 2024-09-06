@@ -3776,6 +3776,7 @@ class FTonemapProjectionDebugTexturePS : public FVirtualShadowMapPageManagementS
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DebugTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, DebugTextureSampler)
 		SHADER_PARAMETER(uint32, VisualizeModeId)
 		SHADER_PARAMETER(int32, VisualizeVirtualShadowMapId)
 		SHADER_PARAMETER(float, VisualizeNaniteOverdrawScale)
@@ -3849,6 +3850,8 @@ FScreenPassTexture FVirtualShadowMapArray::AddVisualizePass(FRDGBuilder& GraphBu
 
 		FTonemapProjectionDebugTexturePS::FParameters* Parameters = GraphBuilder.AllocParameters<FTonemapProjectionDebugTexturePS::FParameters>();
 		Parameters->DebugTexture = DebugVisualizationOutput[ViewIndex];
+		// Point sampling as DebugTexture could have non-linear data
+		Parameters->DebugTextureSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		Parameters->VisualizeModeId = ActiveModeId;
 		Parameters->VisualizeVirtualShadowMapId = VisualizeVirtualShadowMapId;
 		Parameters->VisualizeNaniteOverdrawScale = GNaniteVisualizeOverdrawScale;
@@ -3870,7 +3873,6 @@ FScreenPassTexture FVirtualShadowMapArray::AddVisualizePass(FRDGBuilder& GraphBu
 		{
 			TShaderMapRef<FScreenPassVS> VertexShader(View.ShaderMap);
 			TShaderMapRef<FDesaturatePS> DesaturatePixelShader(View.ShaderMap);
-			TShaderMapRef<FCopyRectPS> PixelShader(View.ShaderMap);
 
 			FRDGTextureRef SceneColorCopy = GraphBuilder.CreateTexture(SceneColor.Texture->Desc, TEXT("SceneColorCopy"));
 			AddCopyTexturePass(GraphBuilder, SceneColor.Texture, SceneColorCopy);
