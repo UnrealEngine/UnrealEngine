@@ -25,8 +25,9 @@ public:
 	int32 ComponentIndex;
 
 private:
-	/** Only used if the ComponentIndex is INDEX_NONE. */
-	UPROPERTY()
+	/** Only used if the ComponentIndex is INDEX_NONE.
+	 *  Editing this property will set ComponentIndex to INDEX_NONE. */
+	UPROPERTY(EditAnywhere, Category = CustomizableSkeletalMesh)
 	FName ComponentName;
 
 public:
@@ -38,6 +39,13 @@ public:
 
 	FCustomizableSkeletalComponentUpdatedDelegate UpdatedDelegate;
 
+	// UObject interface
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+	
+	// Own interface
+	
 	/** Common end point of all updates. Even those which failed. */
 	void Callbacks() const;
 	

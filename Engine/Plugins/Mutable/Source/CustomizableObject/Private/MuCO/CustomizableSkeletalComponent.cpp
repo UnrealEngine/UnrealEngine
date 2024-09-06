@@ -32,6 +32,26 @@ void UCustomizableSkeletalComponent::CreateCustomizableObjectInstanceUsage()
 }
 
 
+#if WITH_EDITOR
+void UCustomizableSkeletalComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (!PropertyChangedEvent.MemberProperty)
+	{
+		return;
+	}
+	
+	const FName PropertyName = PropertyChangedEvent.MemberProperty->GetFName();
+
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UCustomizableSkeletalComponent, ComponentName))
+	{
+		SetComponentName(ComponentName);
+	}
+}
+#endif
+
+
 void UCustomizableSkeletalComponent::Callbacks() const
 {
 	if (CustomizableObjectInstanceUsage)
