@@ -6965,6 +6965,11 @@ bool UMaterial::WritesToRuntimeVirtualTexture() const
 	return GetCachedExpressionData().bHasRuntimeVirtualTextureOutput;
 }
 
+bool UMaterial::HasMeshPaintTexture() const
+{
+	return GetCachedExpressionData().bHasMeshPaintTexture;
+}
+
 bool UMaterial::HasVertexInterpolator() const
 {
 	return GetCachedExpressionData().bHasVertexInterpolator;
