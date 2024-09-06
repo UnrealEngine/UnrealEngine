@@ -364,22 +364,32 @@ static FHairGroupInstanceRDG Convert(FRDGBuilder& GraphBuilder, const FHairGroup
 
 //------------------------------------------------------------------------------------------------------------
 
+struct FNDIHairStrandsInfo
+{
+	int32  GroupIndex = 0;
+	int32  LODIndex = 0;
+	uint32 NumControlPoints = 0;
+	uint32 NumCurves = 0;
+	FTransform LocalToWorld = FTransform::Identity;
+	bool bHasValidResources = false;
+
+	bool IsValid() const { return bHasValidResources; }
+};
+
+//------------------------------------------------------------------------------------------------------------
+
 void FNDIHairStrandsBuffer::Initialize(
 	const FNDIHairStrandsInfo& In,
 	const TStaticArray<float, 32 * NumScales>& InParamsScale)
 {
-	InfoData = In;
+	bNeedResouces = In.IsValid();
 	ParamsScale = InParamsScale;
 	bValidGeometryType = false;
 }
 
-void FNDIHairStrandsBuffer::Update()
-{
-}
-
 void FNDIHairStrandsBuffer::Transfer(FRDGBuilder& GraphBuilder, const TStaticArray<float, 32 * NumScales>& InParamsScale)
 {
-	if (InfoData.IsValid() && ParamsScaleBuffer.IsValid())
+	if (bNeedResouces && ParamsScaleBuffer.IsValid())
 	{
 		const uint32 ScaleCount = 32 * NumScales;
 		const uint32 ScaleBytes = sizeof(float) * ScaleCount;
@@ -393,7 +403,7 @@ void FNDIHairStrandsBuffer::InitRHI(FRHICommandListBase&)
 {
 	//ReadbackBuffer = new FRHIGPUBufferReadback(TEXT("Hair.PositionOffsetBuffer"));
 	
-	if (InfoData.IsValid())
+	if (bNeedResouces)
 	{
 		FRDGBuilder GraphBuilder(FRHICommandListImmediate::Get());
 		{
@@ -426,8 +436,11 @@ void FNDIHairStrandsBuffer::ReleaseRHI()
 	//delete ReadbackBuffer;
 	//ReadbackBuffer = nullptr;
 	
-	BoundingBoxBuffer.Release();
-	ParamsScaleBuffer.Release();
+	if (bNeedResouces)
+	{
+		BoundingBoxBuffer.Release();
+		ParamsScaleBuffer.Release();
+	}
 }
 
 //------------------------------------------------------------------------------------------------------------
@@ -854,7 +867,6 @@ bool UNiagaraDataInterfaceHairStrands::PerInstanceTick(void* PerInstanceData, FN
 
 	FNDIHairStrandsInfo InfoData;
 	ExtractDatasAndResources(SystemInstance, InfoData);
-	InstanceData->HairStrandsBuffer->Update();
 
 	if (SourceComponent != nullptr)
 	{
