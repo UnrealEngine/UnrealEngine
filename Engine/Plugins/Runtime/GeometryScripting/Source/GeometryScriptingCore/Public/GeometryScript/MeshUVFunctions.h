@@ -228,6 +228,25 @@ public:
 		FIntVector& TriangleUVElements,
 		bool& bHaveValidUVs);
 
+
+	/**
+	 * Convert Selection to an Edge selection, and set or remove UV seams along all of the selected edges
+	 * @param TargetMesh The mesh to update
+	 * @param UVChannel The UV Channel to update
+	 * @param Selection Which edges to operate on
+	 * @param bInsertSeams Whether to insert new seams. If false, removes existing seams instead.
+	 * @param bDeferChangeNotifications If true, no mesh change notification will be sent. Set to true if performing many changes in a loop.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta = (ScriptMethod, DisplayName = "Set UV Seams Along Selected Edges"))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	SetUVSeamsAlongSelectedEdges(
+		UDynamicMesh* TargetMesh,
+		UPARAM(DisplayName = "UV Channel") int UVChannel,
+		FGeometryScriptMeshSelection Selection,
+		bool bInsertSeams = true,
+		bool bDeferChangeNotifications = false,
+		UGeometryScriptDebug* Debug = nullptr);
+
 	/**
 	 * Returns the UV Position for a given UV Element ID in the specified UV Channel.
 	 * If the UV Set or Element ID does not exist, bIsValidElementID will be returned as false.
