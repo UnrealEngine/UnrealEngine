@@ -814,6 +814,9 @@ namespace mu
 		// Get the modifiers that have to be applied to elements with a specific tag.
 		void GetModifiersFor(const TArray<FString>& SurfaceTags, int32 LOD, bool bModifiersForBeforeOperations, TArray<FirstPassGenerator::FModifier>& OutModifiers);
 
+		// Used to avoid recursion when generating modifiers.
+		TArray<FirstPassGenerator::FModifier> ModifiersToIgnore;
+
 		// Apply the required mesh modifiers to the given operation.
 		Ptr<ASTOp> ApplyMeshModifiers(const FMeshGenerationOptions&, FMeshGenerationResult& BaseResults, 
 			const FMeshGenerationResult* SharedSurfaceResults, 

@@ -1952,6 +1952,12 @@ namespace mu
 		int32 EditIndex = 0;
 		for (const FirstPassGenerator::FModifier& m : Modifiers)
 		{
+			if (ModifiersToIgnore.Contains(m))
+			{
+				// Prevent recursion.
+				continue;
+			}
+
 			if (m.Node->GetType() == NodeModifierSurfaceEdit::GetStaticType())
 			{
 				const NodeModifierSurfaceEdit* Edit = static_cast<const NodeModifierSurfaceEdit*>(m.Node);
@@ -1983,7 +1989,9 @@ namespace mu
 					// Apply the modifier for the post-normal operations stage to the added mesh
 					FMeshGenerationOptions ModifierOptions(Options);
 					ModifierOptions.ActiveTags = Edit->EnableTags;
+					ModifiersToIgnore.Push(m);
 					Ptr<ASTOp> AddedMeshOp = ApplyMeshModifiers(ModifierOptions, AddResults, SharedMeshResults, bModifiersForBeforeOperations, ErrorContext, nullptr);
+					ModifiersToIgnore.Pop();
 
 					FMeshGenerationResult::FExtraLayouts data;
 					data.GeneratedLayouts = AddResults.GeneratedLayouts;

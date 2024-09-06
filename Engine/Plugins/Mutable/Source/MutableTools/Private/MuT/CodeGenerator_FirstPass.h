@@ -160,6 +160,8 @@ namespace mu
 
             // This is filled in CodeGenerator_SecondPass.
             StateCondition StateCondition;
+						
+			bool operator==(const FModifier&) const = default;
         };
 		TArray<FModifier> Modifiers;
 
