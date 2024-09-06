@@ -2,8 +2,7 @@
 
 #include "WasapiAudioFormat.h"
 
-#include "AudioCaptureCoreLog.h"
-
+#include "AudioPlatformSupportWasapiLog.h"
 
 namespace Audio
 {
@@ -13,7 +12,6 @@ namespace Audio
 	static constexpr uint16 DefaultChannelCount = 2;
 	static constexpr uint32 DefaultSampleRate = 44100;
 	static constexpr EWasapiAudioEncoding DefaultEncoding = EWasapiAudioEncoding::PCM_16;
-
 
 	FWasapiAudioFormat::FWasapiAudioFormat()
 	{
@@ -78,7 +76,7 @@ namespace Audio
 		Encoding = DetermineAudioEncoding(WaveFormat);
 		if (Encoding == EWasapiAudioEncoding::UNKNOWN)
 		{
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("FWasapiAudioFormat unknown audio format"));
+			UE_LOG(LogAudioPlatformSupportWasapi, Error, TEXT("FWasapiAudioFormat unknown audio format"));
 		}
 	}
 

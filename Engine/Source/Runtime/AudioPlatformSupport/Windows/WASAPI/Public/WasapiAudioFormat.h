@@ -2,8 +2,6 @@
 
 #pragma once
 
-#include "AudioCaptureCore.h"
-
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/AllowWindowsPlatformAtomics.h"
 
@@ -35,7 +33,7 @@ namespace Audio
 	/**
 	 * FWasapiAudioFormat - Wrapper class for Windows WAVEFORMATEX and WAVEFORMATEXTENSIBLE structs.
 	 */
-	class FWasapiAudioFormat
+	class AUDIOPLATFORMSUPPORTWASAPI_API FWasapiAudioFormat
 	{
 	public:
 		/** FWasapiAudioFormat - Constructs underlying WAVEFORMATEX with default values. */
