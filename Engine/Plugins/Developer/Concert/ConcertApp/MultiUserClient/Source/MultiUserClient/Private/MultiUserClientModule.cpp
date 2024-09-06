@@ -631,7 +631,10 @@ public:
 		RegisterUI();
 		RegisterLogging();
 #if WITH_EDITOR
-		VisibilityColumnToggler = MakeUnique<UE::MultiUserClient::FGameVisibilityColumnToggler>(MultiUserClient.ToSharedRef());
+		if (GIsEditor)
+		{
+			VisibilityColumnToggler = MakeUnique<UE::MultiUserClient::FGameVisibilityColumnToggler>(MultiUserClient.ToSharedRef());
+		}
 #endif
 	}
 

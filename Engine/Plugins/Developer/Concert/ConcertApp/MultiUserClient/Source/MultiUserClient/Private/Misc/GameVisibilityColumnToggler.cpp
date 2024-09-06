@@ -41,10 +41,13 @@ namespace UE::MultiUserClient
 	{
 		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
 		const TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
-		if (const TSharedPtr<WorldHierarchy::IWorldHierarchy> LevelsTab = LevelEditor->GetWorldHierarchy().Pin();
-			LevelsTab && bHideVisibilityColumnOnSessionLeave)
+		if (LevelEditor.IsValid())
 		{
-			LevelsTab->SetColumnVisible(WorldHierarchy::HierarchyColumns::ColumnID_GameVisibility, false);
+			if (const TSharedPtr<WorldHierarchy::IWorldHierarchy> LevelsTab = LevelEditor->GetWorldHierarchy().Pin();
+				LevelsTab && bHideVisibilityColumnOnSessionLeave)
+			{
+				LevelsTab->SetColumnVisible(WorldHierarchy::HierarchyColumns::ColumnID_GameVisibility, false);
+			}
 		}
 	}
 }
