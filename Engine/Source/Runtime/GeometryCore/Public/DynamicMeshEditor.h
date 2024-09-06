@@ -608,6 +608,46 @@ public:
 	 */
 	static GEOMETRYCORE_API bool SplitMesh(const FDynamicMesh3* SourceMesh, TArray<FDynamicMesh3>& SplitMeshes, TFunctionRef<int(int)> TriIDToMeshID, int DeleteMeshID = -1);
 
+	/**
+	 * Merge any seams in the given 2D attribute Overlay along the given mesh edge IDs
+	 *
+	 * @param EidsToRemoveAsSeams list of edges to remove seams from
+	 * @return true on success
+	 */
+	static GEOMETRYCORE_API bool RemoveSeamsAtEdges(const TSet<int32>& EidsToRemoveAsSeams, TDynamicMeshOverlay<float, 2>* Overlay);
+	/**
+	 * Merge any seams in the given (3D attribute) Overlay along the given mesh edge IDs
+	 *
+	 * @param EidsToRemoveAsSeams list of edges to remove seams from
+	 * @return true on success
+	 */
+	static GEOMETRYCORE_API bool RemoveSeamsAtEdges(const TSet<int32>& EidsToRemoveAsSeams, TDynamicMeshOverlay<float, 3>* Overlay);
+
+	/**
+	 * Cut existing 2D attribute overlay topology with a set of edges. This allows for creating partial seams/darts, interior cuts, etc.
+	 *
+	 * Avoids creating bowties in the overlay. In cases where an edge is not next to any present or future seams/borders, some
+	 * adjacent edge will be picked to be made into a seam as well, since it's impossible to make the original
+	 * into a seam otherwise.
+
+	 * @param EidsToMakeIntoSeams list of edges to turn into seams
+	 * @param AddedElementIDs if non-null, list of new elements created along the path will be stored here (not ordered)
+	 * @return true on success
+	 */
+	static GEOMETRYCORE_API bool CreateSeamsAtEdges(const TSet<int32>& EidsToMakeIntoSeams, TDynamicMeshOverlay<float, 2>* Overlay, TArray<int32>* AddedElementIDs = nullptr);
+	/**
+	 * Cut existing 3D attribute overlay topology with a set of edges. This allows for creating partial seams/darts, interior cuts, etc.
+	 *
+	 * Avoids creating bowties in the overlay. In cases where an edge is not next to any present or future seams/borders, some
+	 * adjacent edge will be picked to be made into a seam as well, since it's impossible to make the original
+	 * into a seam otherwise.
+
+	 * @param EidsToMakeIntoSeams list of edges to turn into seams
+	 * @param AddedElementIDs if non-null, list of new elements created along the path will be stored here (not ordered)
+	 * @return true on success
+	 */
+	static GEOMETRYCORE_API bool CreateSeamsAtEdges(const TSet<int32>& EidsToMakeIntoSeams, TDynamicMeshOverlay<float, 3>* Overlay, TArray<int32>* AddedElementIDs = nullptr);
+
 };
 
 
