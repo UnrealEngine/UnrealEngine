@@ -205,7 +205,7 @@ namespace Electra
 			{TEXT("chi"), TEXT("zho"), TEXT("zh")},	// Chinese
 			{TEXT("zul"), TEXT("zul"), TEXT("zu")}	// Zulu
 		};
-		
+
 		// Undefined
 		static const TCHAR* const CodeUnd(TEXT("und"));
 
