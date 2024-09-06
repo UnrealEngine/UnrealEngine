@@ -343,7 +343,7 @@ void UAvaRadialArrangeModifier::Apply()
 		}
 
 		// Track this actor layout state
-		LayoutShared->SaveActorState(this, AttachedActor);
+		LayoutShared->SaveActorState(this, AttachedActor, EAvaTransformSharedModifierState::LocationRotation);
 
 		const FVector RelativeOffset = CalculateRelativeOffset(SlotAngle, RingIndex);
 		AttachedActor->SetActorRelativeLocation(RelativeOffset);
@@ -358,9 +358,9 @@ void UAvaRadialArrangeModifier::Apply()
 			AttachedActor->SetActorRelativeRotation(NewRotation);
 		}
 		// Restore original rotation
-		else if (FAvaTransformSharedActorState* ActorState = LayoutShared->FindActorState(AttachedActor))
+		else
 		{
-			AttachedActor->SetActorRotation(ActorState->ActorTransform.GetRotation());
+			LayoutShared->RestoreActorState(this, AttachedActor, EAvaTransformSharedModifierState::Rotation);
 		}
 	}
 
