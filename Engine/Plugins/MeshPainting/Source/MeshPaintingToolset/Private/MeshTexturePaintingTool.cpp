@@ -655,10 +655,7 @@ void UMeshTexturePaintingTool::FinishPainting()
 
 FPaintTexture2DData* UMeshTexturePaintingTool::GetPaintTargetData(const UTexture2D* InTexture)
 {
-	checkf(InTexture != nullptr, TEXT("Invalid Texture ptr"));
-	/** Retrieve target paint data for the given texture */
-	FPaintTexture2DData* TextureData = PaintTargetData.Find(InTexture);
-	return TextureData;
+	return PaintTargetData.Find(InTexture);
 }
 
 FPaintTexture2DData* UMeshTexturePaintingTool::AddPaintTargetData(UTexture2D* InTexture)
@@ -1360,6 +1357,20 @@ void UMeshTextureColorPaintingTool::Setup()
 {
 	Super::Setup();
 	ColorProperties = Cast<UMeshTextureColorPaintingToolProperties>(BrushProperties);
+
+	if (UMeshPaintingSubsystem* MeshPaintingSubsystem = GEngine->GetEngineSubsystem<UMeshPaintingSubsystem>())
+	{
+		// Create a dummy mesh paint virtual texture for the lifetime of the paint tool.
+		// This keeps at least one virtual texture alive during painting.
+		// Otherwise, if there is only one "real" virtual texture in the scene and we paint on it, 
+		// it will be deallocted for one or two frames during texture compilation after each paint stroke.
+		// For those frames there would be _no_ remainging allocated VTs to use for the FMeshPaintVirtualTextureSceneExtension
+		// and which would leave no page table bound for sampling the virtual texture adaptor that wraps the 
+		// painting render target. That would result in a flicker where the lack of page table means the mesh paint
+		// virtual texture gets its fallback color when sampling.
+		// Holding this dummy texture prevents that from happening.
+		MeshPaintDummyTexture = MeshPaintingSubsystem->CreateMeshPaintTexture(this, 1);
+	}
 
 	GetToolManager()->DisplayMessage(
 		LOCTEXT("OnStartTextureColorPaintTool", "Paint colors to the Mesh Paint Texture object stored on mesh components."),
