@@ -2,7 +2,6 @@
 
 #include "Modifiers/AvaRadialArrangeModifier.h"
 
-#include "AvaDefs.h"
 #include "AvaModifiersActorUtils.h"
 #include "GameFramework/Actor.h"
 #include "Shared/AvaTransformModifierShared.h"
@@ -33,7 +32,6 @@ void UAvaRadialArrangeModifier::PostEditChangeProperty(FPropertyChangedEvent& Pr
 
 	static const TSet<FName> PropertiesName =
 	{
-		GET_MEMBER_NAME_CHECKED(UAvaRadialArrangeModifier, Plane),
 		GET_MEMBER_NAME_CHECKED(UAvaRadialArrangeModifier, Count),
 		GET_MEMBER_NAME_CHECKED(UAvaRadialArrangeModifier, Rings),
 		GET_MEMBER_NAME_CHECKED(UAvaRadialArrangeModifier, InnerRadius),
@@ -44,6 +42,7 @@ void UAvaRadialArrangeModifier::PostEditChangeProperty(FPropertyChangedEvent& Pr
 		GET_MEMBER_NAME_CHECKED(UAvaRadialArrangeModifier, bStartFromOuterRadius),
 		GET_MEMBER_NAME_CHECKED(UAvaRadialArrangeModifier, bOrient),
 		GET_MEMBER_NAME_CHECKED(UAvaRadialArrangeModifier, OrientationAxis),
+		GET_MEMBER_NAME_CHECKED(UAvaRadialArrangeModifier, BaseOrientation),
 		GET_MEMBER_NAME_CHECKED(UAvaRadialArrangeModifier, bFlipOrient)
 	};
 
@@ -53,17 +52,6 @@ void UAvaRadialArrangeModifier::PostEditChangeProperty(FPropertyChangedEvent& Pr
 	}
 }
 #endif // WITH_EDITOR
-
-void UAvaRadialArrangeModifier::SetPlane(EAvaRadialArrangePlane InPlane)
-{
-	if (Plane == InPlane)
-	{
-		return;
-	}
-
-	Plane = InPlane;
-	MarkModifierDirty();
-}
 
 void UAvaRadialArrangeModifier::SetCount(const int32 InCount)
 {
@@ -175,6 +163,17 @@ void UAvaRadialArrangeModifier::SetOrientationAxis(EAvaModifiersAxis InAxis)
 	MarkModifierDirty();
 }
 
+void UAvaRadialArrangeModifier::SetBaseOrientation(const FRotator& InRotation)
+{
+	if (BaseOrientation.Equals(InRotation))
+	{
+		return;
+	}
+
+	BaseOrientation = InRotation;
+	MarkModifierDirty();
+}
+
 void UAvaRadialArrangeModifier::SetFlipOrient(const bool bInFlipOrient)
 {
 	if (bFlipOrient == bInFlipOrient)
@@ -195,6 +194,22 @@ void UAvaRadialArrangeModifier::OnModifierCDOSetup(FActorModifierCoreMetadata& I
 #if WITH_EDITOR
 	InMetadata.SetDescription(LOCTEXT("ModifierDescription", "Positions child actors in a 2D radial format"));
 #endif
+}
+
+void UAvaRadialArrangeModifier::OnModifierAdded(EActorModifierCoreEnableReason InReason)
+{
+	Super::OnModifierAdded(InReason);
+
+	if (InReason == EActorModifierCoreEnableReason::User)
+	{
+		OrientationAxis = EAvaModifiersAxis::X;
+	}
+}
+
+void UAvaRadialArrangeModifier::OnModifiedActorTransformed()
+{
+	// Overwrite parent class behaviour don't do anything when moved
+	// Let user rotate the container and choose the wanted plane
 }
 
 void UAvaRadialArrangeModifier::Apply()
@@ -224,7 +239,7 @@ void UAvaRadialArrangeModifier::Apply()
 	const float RadiusDistance = Rings > 1 ? OuterRadius - InnerRadius : 0.0f;
 	const float RadiusDistancePerRing = RadiusDistance / Rings;
 
-	auto CalculateRelativeOffset = [this, RadiusDistancePerRing](float InAngleInDegrees, const int32 InRingIndex) -> FVector
+	auto CalculateRelativeOffset = [this, RadiusDistancePerRing](float InAngleInDegrees, const int32 InRingIndex)->FVector
 	{
 		InAngleInDegrees = FRotator::NormalizeAxis(InAngleInDegrees);
 
@@ -235,22 +250,7 @@ void UAvaRadialArrangeModifier::Apply()
 		const float RingStartOffset = RadiusDistancePerRing * InRingIndex;
 		const float ChildRadius = InnerRadius + RingStartOffset;
 
-		FVector Offset = FVector::ZeroVector;
-
-		switch (Plane)
-		{
-			case EAvaRadialArrangePlane::XY:
-				Offset = FVector(ChildRadius * SlotCos, ChildRadius * SlotSin, 0);
-				break;
-			case EAvaRadialArrangePlane::YZ:
-				Offset = FVector(0, ChildRadius * SlotCos, ChildRadius * SlotSin);
-				break;
-			case EAvaRadialArrangePlane::XZ:
-				Offset = FVector(ChildRadius * SlotCos, 0, ChildRadius * SlotSin);
-				break;
-		}
-
-		return Offset;
+		return FVector(ChildRadius * SlotCos, ChildRadius * SlotSin, 0);
 	};
 
 	UAvaTransformModifierShared* LayoutShared = GetShared<UAvaTransformModifierShared>(true);
@@ -350,12 +350,12 @@ void UAvaRadialArrangeModifier::Apply()
 
 		if (bOrient)
 		{
-			const FVector EyePosition = AttachedActor->GetActorLocation();
-			const FVector TargetPosition = ModifyActor->GetActorLocation();
+			const FVector EyePosition = RelativeOffset;
+			const FVector TargetPosition = FVector::ZeroVector;
 
-			const FRotator NewRotation = FAvaModifiersActorUtils::FindLookAtRotation(EyePosition, TargetPosition, OrientationAxis, bFlipOrient);
+			FRotator NewRotation = BaseOrientation + FAvaModifiersActorUtils::FindLookAtRotation(EyePosition, TargetPosition, OrientationAxis, bFlipOrient);
 
-			AttachedActor->SetActorRotation(NewRotation);
+			AttachedActor->SetActorRelativeRotation(NewRotation);
 		}
 		// Restore original rotation
 		else if (FAvaTransformSharedActorState* ActorState = LayoutShared->FindActorState(AttachedActor))
