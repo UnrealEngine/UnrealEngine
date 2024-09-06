@@ -818,6 +818,7 @@ namespace HordeServer.Agents
 			AgentId agentId = agent.Document.Id;
 			if (agent.Session == null)
 			{
+				_logger.LogWarning("Agent {AgentId} does not have an active session; cannot update", agent.Id);
 				return null;
 			}
 
@@ -865,6 +866,7 @@ namespace HordeServer.Agents
 					newDocument = await TryUpdateAsync(newDocument, updateBuilder.Combine(updates), cancellationToken);
 					if (newDocument == null)
 					{
+						_logger.LogTrace("Update of agent document {AgentId} did not succeed; will retry", agent.Document.Id);
 						return null;
 					}
 				}
@@ -914,6 +916,7 @@ namespace HordeServer.Agents
 			newSession = await _scheduler.TryUpdateSessionAsync(agent.Session, newSession, options.Capabilities, cancellationToken);
 			if (newSession == null)
 			{
+				_logger.LogTrace("Update of agent {AgentId} session {SessionId} did not succeed; will retry", agent.Document.Id, agent.Session.SessionId);
 				return null;
 			}
 
@@ -1121,7 +1124,7 @@ namespace HordeServer.Agents
 		/// <inheritdoc/>
 		async Task<Agent?> TryTerminateSessionAsync(Agent agent, CancellationToken cancellationToken)
 		{
-			_logger.LogInformation("Terminating session {SessionId}", agent.Session?.SessionId ?? SessionId.Empty);
+			_logger.LogInformation("Terminating session {SessionId} for {AgentId}", agent.Session?.SessionId ?? SessionId.Empty, agent.Id);
 			return await TryUpdateSessionAsync(agent, new UpdateSessionOptions(AgentStatus.Stopped), cancellationToken);
 		}
 
