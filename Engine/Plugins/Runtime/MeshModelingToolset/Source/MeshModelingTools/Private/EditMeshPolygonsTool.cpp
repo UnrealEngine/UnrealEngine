@@ -2899,9 +2899,9 @@ void UEditMeshPolygonsTool::ApplyCollapseEdge()
 
 	FText PartialCollapseFailure = LOCTEXT("OnCollapseFailures", "Some edges could not be collapsed");
 
-	FDynamicMesh3::FEdgeCollapseOptions CollapseOptions;
+	FDynamicMesh3::FCollapseEdgeOptions CollapseOptions;
 	CollapseOptions.bAllowHoleCollapse = true;
-	CollapseOptions.bAllowCollapsingInternalEdgeWithExternalVertices = true;
+	CollapseOptions.bAllowCollapsingInternalEdgeWithBoundaryVertices = true;
 	CollapseOptions.bAllowTetrahedronCollapse = true;
 
 	FDynamicMesh3* Mesh = CurrentMesh.Get();
