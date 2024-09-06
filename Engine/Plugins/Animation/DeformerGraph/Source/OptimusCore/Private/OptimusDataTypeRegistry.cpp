@@ -1451,6 +1451,11 @@ FOptimusDataTypeHandle FOptimusDataTypeRegistry::FindType(const FProperty& InPro
 		const FName TypeName(*FString::Printf(TEXT("U%s"), *ObjectProperty->PropertyClass->GetName()));
 		return FindType(TypeName);
 	}
+	else if (const FArrayProperty* ArrayProperty = CastField<const FArrayProperty>(&InProperty))
+	{
+		const FProperty* PropertyForType = ArrayProperty->Inner;
+		return FindArrayType(*PropertyForType->GetClass());
+	}
 	else
 	{
 		return FindType(*InProperty.GetClass());
