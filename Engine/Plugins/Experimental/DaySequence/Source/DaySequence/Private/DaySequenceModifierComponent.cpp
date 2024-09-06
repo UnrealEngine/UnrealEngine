@@ -637,6 +637,16 @@ void UDaySequenceModifierComponent::ReinitializeSubSequence(ADaySequenceActor::F
 				{
 					InitializeDaySequence(Entry);
 				}
+
+				for (TInstancedStruct<FProceduralDaySequence>& ProceduralEntry : DaySequenceCollection->ProceduralDaySequences)
+				{
+					if (!ProceduralEntry.IsValid())
+					{
+						continue;
+					}
+			
+					InitializeDaySequence(ProceduralEntry.GetMutable<FProceduralDaySequence>().GetSequence(TargetActor));
+				}
 			}
 		}
 		else
