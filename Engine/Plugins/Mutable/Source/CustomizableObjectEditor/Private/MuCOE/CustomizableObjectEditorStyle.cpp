@@ -72,7 +72,7 @@ TSharedRef<FSlateStyleSet> FCustomizableObjectEditorStyle::Create()
 
 	TSharedRef< FSlateStyleSet > Style = MakeShareable(new FSlateStyleSet("CustomizableObjectEditorStyle"));
 	Style->SetCoreContentRoot(FPaths::EngineContentDir());
-	Style->SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Experimental/Mutable/Content"));
+	Style->SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Mutable/Content"));
 	
 	Style->Set("CustomizableObjectEditor.Save", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/SaveCurrent", Icon40x40));
 	Style->Set("CustomizableObjectEditor.Save.Small", new IMAGE_BRUSH_SVG(Style, "Editor/Slate/Starship/Common/SaveCurrent", Icon20x20));
