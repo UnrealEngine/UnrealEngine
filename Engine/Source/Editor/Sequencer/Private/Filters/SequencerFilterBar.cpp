@@ -25,6 +25,7 @@
 #include "MVVM/CurveEditorExtension.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/CategoryModel.h"
+#include "MVVM/Views/SOutlinerView.h"
 #include "Sequencer.h"
 #include "SequencerLog.h"
 #include "SSequencer.h"
@@ -350,6 +351,16 @@ void FSequencerFilterBar::IsolateTracks(const TSet<TWeakViewModelPtr<IOutlinerEx
 void FSequencerFilterBar::ShowAllTracks()
 {
 	HideIsolateFilter->ShowAllTracks();
+
+	if (const TSharedPtr<SSequencer> SequencerWidget = StaticCastSharedRef<SSequencer>(Sequencer.GetSequencerWidget()))
+	{
+		const TSharedPtr<FSequencerSelection> Selection = Sequencer.GetViewModel()->GetSelection();
+		const TArray<TWeakViewModelPtr<IOutlinerExtension>> SelectedTracks = Selection->Outliner.GetSelected().Array();
+		if (SelectedTracks.Num() > 0)
+		{
+			SequencerWidget->GetTreeView()->RequestScrollIntoView(SelectedTracks[0]);
+		}
+	}
 
 	RequestFilterUpdate();
 }
@@ -1435,49 +1446,6 @@ bool FSequencerFilterBar::HasSelectedTracks() const
 	return !GetSelectedTracksOrAll().IsEmpty();
 }
 
-void FSequencerFilterBar::AddCategoryGroupIsolatedTracks(const TSet<TWeakViewModelPtr<IOutlinerExtension>>& InTracks
-	, const TSet<FName>& InCategoryNames
-	, const bool bInAddToExisting) const
-{
-	TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = GetSequencer().GetViewModel();
-	if (!SequencerViewModel.IsValid())
-	{
-		return;
-	}
-
-	if (!bInAddToExisting)
-	{
-		HideIsolateFilter->EmptyIsolatedTracks(false);
-	}
-
-	TSet<TWeakViewModelPtr<IOutlinerExtension>> TracksToIsolate;
-	TSet<TViewModelPtr<IOutlinerExtension>> TracksToExpand;
-
-	const FViewModelPtr RootModel = SequencerViewModel->GetRootModel();
-	const TParentFirstChildIterator<IOutlinerExtension> AllNodes = RootModel->GetDescendantsOfType<IOutlinerExtension>();
-	for (const TViewModelPtr<IOutlinerExtension>& Node : AllNodes)
-	{
-		if (const TViewModelPtr<FCategoryGroupModel> CategoryGroupModel = Node.ImplicitCast())
-		{
-			if (InCategoryNames.Contains(CategoryGroupModel->GetCategoryName()))
-			{
-				TracksToIsolate.Add(CategoryGroupModel);
-
-				const TParentModelIterator<IOutlinerExtension> Ancestors = CategoryGroupModel->GetAncestorsOfType<IOutlinerExtension>();
-				TracksToExpand.Append(Ancestors.ToArray());
-				TracksToExpand.Add(CategoryGroupModel);
-			}
-		}
-	}
-
-	HideIsolateFilter->IsolateTracks(TracksToIsolate, true);
-
-	for (const TViewModelPtr<IOutlinerExtension>& Track : TracksToExpand)
-	{
-		Track->SetExpansion(true);
-	}
-}
-
 void FSequencerFilterBar::HideSelectedTracks()
 {
 	const bool bAddToExisting = !FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Shift);
@@ -1494,17 +1462,17 @@ void FSequencerFilterBar::IsolateSelectedTracks()
 
 void FSequencerFilterBar::ShowOnlyLocationCategoryGroups()
 {
-	AddCategoryGroupIsolatedTracks(GetSelectedTracksOrAll(), { TEXT("Location") }, true);
+	HideIsolateFilter->IsolateCategoryGroupTracks(GetSelectedTracksOrAll(), { TEXT("Location") }, false);
 }
 
 void FSequencerFilterBar::ShowOnlyRotationCategoryGroups()
 {
-	AddCategoryGroupIsolatedTracks(GetSelectedTracksOrAll(), { TEXT("Rotation") }, true);
+	HideIsolateFilter->IsolateCategoryGroupTracks(GetSelectedTracksOrAll(), { TEXT("Rotation") }, false);
 }
 
 void FSequencerFilterBar::ShowOnlyScaleCategoryGroups()
 {
-	AddCategoryGroupIsolatedTracks(GetSelectedTracksOrAll(), { TEXT("Scale") }, true);
+	HideIsolateFilter->IsolateCategoryGroupTracks(GetSelectedTracksOrAll(), { TEXT("Scale") }, false);
 }
 
 void FSequencerFilterBar::SetTrackParentsExpanded(const TViewModelPtr<IOutlinerExtension>& InNode, const bool bInExpanded)
