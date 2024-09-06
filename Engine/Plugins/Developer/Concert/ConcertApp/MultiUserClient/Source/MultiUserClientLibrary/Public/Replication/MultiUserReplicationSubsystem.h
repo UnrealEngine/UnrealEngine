@@ -91,7 +91,7 @@ public:
 	 * associated with the object when they rejoin.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Multi-user", meta = (Keywords = "Owning Offline Disconnected  Reclaim Join Rejoin Client Find Stream Registered"))
-	TArray<FMultiUserClientDisplayInfo> GetOwningOfflineClients(const FSoftObjectPath& ObjectPath) const;
+	TArray<FGuid> GetOwningOfflineClients(const FSoftObjectPath& ObjectPath) const;
 
 	/** @return Whether any offline clients will try to register properties for ObjectPath upon rejoining.*/
 	UFUNCTION(BlueprintPure, Category = "Multi-user", meta = (Keywords = "Owning Offline Disconnected  Reclaim Join Rejoin Client Find Stream Registered"))
@@ -100,6 +100,7 @@ public:
 	/** @return The list of offline clients. Each entry is an endpoint ID that a user had in the past. */
 	UFUNCTION(BlueprintPure, Category = "Multi-user", meta = (Keywords = "Get Offline Disconnected Clients"))
 	TArray<FGuid> GetOfflineClientIds() const;
+	
 
 	//~ Begin USubsystem Interface
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;

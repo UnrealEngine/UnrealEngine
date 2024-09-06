@@ -126,9 +126,9 @@ TArray<FSoftObjectPath> UMultiUserReplicationSubsystem::GetReplicatedObjects(con
 	return {};
 }
 
-TArray<FMultiUserClientDisplayInfo> UMultiUserReplicationSubsystem::GetOwningOfflineClients(const FSoftObjectPath& ObjectPath) const
+TArray<FGuid> UMultiUserReplicationSubsystem::GetOwningOfflineClients(const FSoftObjectPath& ObjectPath) const
 {
-	TArray<FMultiUserClientDisplayInfo> Result;
+	TArray<FGuid> Result;
 	
 #if WITH_CONCERT
 	UE::MultiUserClient::IMultiUserReplication* ReplicationInterface = IMultiUserClientModule::Get().GetReplication();
@@ -138,7 +138,7 @@ TArray<FMultiUserClientDisplayInfo> UMultiUserReplicationSubsystem::GetOwningOff
 		{
 			if (Client.GetPredictedStream().ReplicationMap.HasProperties(ObjectPath))
 			{
-				Result.Emplace(Client.GetClientInfo());
+				Result.Emplace(Client.GetLastAssociatedEndpoint());
 			}
 			return EBreakBehavior::Continue;
 		});
