@@ -310,13 +310,23 @@ void SScrollBox::ConstructHorizontalLayout()
 /** Adds a slot to SScrollBox */
 SScrollBox::FScopedWidgetSlotArguments SScrollBox::AddSlot()
 {
-	return FScopedWidgetSlotArguments{ MakeUnique<FSlot>(), ScrollPanel->Children, INDEX_NONE };
+	return InsertSlot(INDEX_NONE);
+}
+
+SScrollBox::FScopedWidgetSlotArguments SScrollBox::InsertSlot(int32 Index)
+{
+	return FScopedWidgetSlotArguments{ MakeUnique<FSlot>(), ScrollPanel->Children, Index };
 }
 
 /** Removes a slot at the specified location */
 void SScrollBox::RemoveSlot( const TSharedRef<SWidget>& WidgetToRemove )
 {
 	ScrollPanel->Children.Remove(WidgetToRemove);
+}
+
+int32 SScrollBox::NumSlots() const
+{
+	return ScrollPanel->Children.Num();
 }
 
 void SScrollBox::ClearChildren()
