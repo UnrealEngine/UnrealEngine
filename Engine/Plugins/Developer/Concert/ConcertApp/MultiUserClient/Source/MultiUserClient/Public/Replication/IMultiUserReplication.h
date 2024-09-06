@@ -27,7 +27,7 @@ namespace UE::MultiUserClient
 	public:
 
 		/**
-		 * @return Gets the last known server map of objects registered for replication for a given client.
+		 * @return Gets the last known server map of objects registered for replication for an online or offline client.
 		 * 
 		 * This server state is regularly polled whilst the local client state should always be in sync.
 		 * @note This function must be called from the game thread.
@@ -36,7 +36,7 @@ namespace UE::MultiUserClient
 		virtual const FConcertObjectReplicationMap* FindReplicationMapForClient(const FGuid& ClientId) const = 0;
 
 		/**
-		 * @return Gets the last known server object replication frequencies.
+		 * @return Gets the last known server object replication frequencies for an online or offline .
 		 * 
 		 * This server state is regularly polled whilst the local client state should always be in sync.
 		 * @note This function must be called from the game thread.

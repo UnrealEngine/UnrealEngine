@@ -171,11 +171,19 @@ namespace UE::MultiUserClient::Replication
 	{
 		if (ConnectedState && ensureMsgf(IsInGameThread(), TEXT("To simplify implementation, only calls from game thread are allowed.")))
 		{
-			const FOnlineClient* ReplicationClient = ConnectedState->OnlineClientManager.FindClient(ClientId);
-			return ReplicationClient
-				? &ReplicationClient->GetStreamSynchronizer().GetServerState()
-				: nullptr;
+			if (const FOnlineClient* OnlineClient = ConnectedState->OnlineClientManager.FindClient(ClientId))
+			{
+				return &OnlineClient->GetStreamSynchronizer().GetServerState();
+			}
+
+			if (const FOfflineClient* OfflineClient = ConnectedState->OfflineClientManager.FindClient(ClientId))
+			{
+				return &OfflineClient->GetPredictedStream().ReplicationMap;
+			}
+
+			return nullptr;
 		}
+		
 		return nullptr;
 	}
 
@@ -183,10 +191,17 @@ namespace UE::MultiUserClient::Replication
 	{
 		if (ConnectedState && ensureMsgf(IsInGameThread(), TEXT("To simplify implementation, only calls from game thread are allowed.")))
 		{
-			const FOnlineClient* ReplicationClient = ConnectedState->OnlineClientManager.FindClient(ClientId);
-			return ReplicationClient
-				? &ReplicationClient->GetStreamSynchronizer().GetFrequencySettings()
-				: nullptr;
+			if (const FOnlineClient* OnlineClient = ConnectedState->OnlineClientManager.FindClient(ClientId))
+			{
+				return &OnlineClient->GetStreamSynchronizer().GetFrequencySettings();
+			}
+
+			if (const FOfflineClient* OfflineClient = ConnectedState->OfflineClientManager.FindClient(ClientId))
+			{
+				return &OfflineClient->GetPredictedStream().FrequencySettings;
+			}
+
+			return nullptr;
 		}
 		return nullptr;
 	}

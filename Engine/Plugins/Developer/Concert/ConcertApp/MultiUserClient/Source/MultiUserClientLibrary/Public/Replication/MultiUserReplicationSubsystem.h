@@ -50,11 +50,13 @@ public:
 	TArray<FConcertPropertyChainWrapper> GetPropertiesRegisteredToObject(const FGuid& ClientId, const FSoftObjectPath& ObjectPath) const;
 
 	/**
-	 * Gets the objects the client has registered with the server.
+	 * Gets the objects the online or offline client has registered with the server.
 	 *
-	 * Just because an object is replicated, it does not mean that the object is being replicated.
-	 * Objects must be registered with the server so registration is just the first step.
-	 * GetReplicatedObjects() will always contain GetRegisteredObjects().
+	 * Just because an object is returned here, it does not mean that the object is being replicated:
+	 * - If ClientId is an offline client, then the object is not being replicated by that client.
+	 * - If ClientId is an online client, then the object(s) may only be registered with the server.
+	 *
+	 * To find out which objects are actually being replicated, use GetReplicatedObjects(), which will always contain GetRegisteredObjects().
 	 * 
 	 * @param ClientId The client of which to get the registered objects. 
 	 * @return The objects the client has
