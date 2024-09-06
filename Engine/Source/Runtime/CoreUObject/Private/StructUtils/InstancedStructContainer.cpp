@@ -49,7 +49,7 @@ FInstancedStructContainer& FInstancedStructContainer::operator=(FInstancedStruct
 			
 		Memory = InOther.Memory;
 		AllocatedSize = InOther.AllocatedSize;
-		NumItems = InOther.AllocatedSize;
+		NumItems = InOther.NumItems;
 			
 		InOther.Memory = nullptr;
 		InOther.AllocatedSize = 0;
