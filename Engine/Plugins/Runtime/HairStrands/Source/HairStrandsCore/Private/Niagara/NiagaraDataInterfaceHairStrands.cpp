@@ -464,10 +464,10 @@ void FNDIHairStrandsData::Release()
 {
 	if (HairStrandsBuffer)
 	{
-		BeginReleaseResource(HairStrandsBuffer);
 		ENQUEUE_RENDER_COMMAND(DeleteResource)(
 			[ParamPointerToRelease = HairStrandsBuffer](FRHICommandListImmediate& RHICmdList)
 		{
+			ParamPointerToRelease->ReleaseResource();
 			delete ParamPointerToRelease;
 		});
 		HairStrandsBuffer = nullptr;
