@@ -461,7 +461,6 @@ namespace UE::PixelStreaming2
 	void FStreamer::ConsumeStats(FString PlayerId, FName StatName, float StatValue)
 	{
 
-		
 		if (StatName != PixelStreaming2StatNames::MeanQPPerSecond)
 		{
 			return;
@@ -606,9 +605,9 @@ namespace UE::PixelStreaming2
 
 	void FStreamer::SendInitialSettings(FString PlayerId) const
 	{
-		const FString				   PixelStreaming2Payload = FString::Printf(TEXT("{ \"AllowPixelStreamingCommands\": %s, \"DisableLatencyTest\": %s }"),
-			 UPixelStreaming2PluginSettings::CVarInputAllowConsoleCommands.GetValueOnAnyThread() ? TEXT("true") : TEXT("false"),
-			 UPixelStreaming2PluginSettings::CVarDisableLatencyTester.GetValueOnAnyThread() ? TEXT("true") : TEXT("false"));
+		const FString PixelStreaming2Payload = FString::Printf(TEXT("{ \"AllowPixelStreamingCommands\": %s, \"DisableLatencyTest\": %s }"),
+			UPixelStreaming2PluginSettings::CVarInputAllowConsoleCommands.GetValueOnAnyThread() ? TEXT("true") : TEXT("false"),
+			UPixelStreaming2PluginSettings::CVarDisableLatencyTester.GetValueOnAnyThread() ? TEXT("true") : TEXT("false"));
 
 		const FString WebRTCPayload = FString::Printf(TEXT("{ \"FPS\": %d, \"MinBitrate\": %d, \"MaxBitrate\": %d }"),
 			UPixelStreaming2PluginSettings::CVarWebRTCFps.GetValueOnAnyThread(),
@@ -772,6 +771,13 @@ namespace UE::PixelStreaming2
 		{
 			case EpicRtcSessionState::Connected:
 			{
+				bSignallingConnected = true;
+				if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
+				{
+					Delegates->OnConnectedToSignallingServer.Broadcast(StreamerId);
+					Delegates->OnConnectedToSignallingServerNative.Broadcast(StreamerId);
+				}
+
 				UE_LOG(LogPixelStreaming2, VeryVerbose, TEXT("FStreamer::OnSessionStateUpdate State=Connected"));
 				EpicRtcBitrate Bitrate = {
 					._minBitrateBps = UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate.GetValueOnAnyThread(),
@@ -832,6 +838,12 @@ namespace UE::PixelStreaming2
 				break;
 			case EpicRtcSessionState::Disconnected:
 				// Do something on `disconnected` session here
+				bSignallingConnected = false;
+				if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
+				{
+					Delegates->OnDisconnectedFromSignallingServer.Broadcast(StreamerId);
+					Delegates->OnDisconnectedFromSignallingServerNative.Broadcast(StreamerId);
+				}
 				UE_LOG(LogPixelStreaming2, VeryVerbose, TEXT("FStreamer::OnSessionStateUpdate State=Disconnected"));
 				RemoveSession(false);
 				StopStreaming();
@@ -839,6 +851,7 @@ namespace UE::PixelStreaming2
 				break;
 			case EpicRtcSessionState::Failed:
 				// Do something on `failed` session here
+				bSignallingConnected = false;
 				UE_LOG(LogPixelStreaming2, VeryVerbose, TEXT("FStreamer::OnSessionStateUpdate State=Failed"));
 				break;
 			case EpicRtcSessionState::Exiting:
@@ -1339,7 +1352,7 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		const uint8_t								   Type = DataFrame->Data()[0];
+		const uint8_t							 Type = DataFrame->Data()[0];
 		TSharedPtr<IPixelStreaming2DataProtocol> ToStreamerProtocol = InputHandler->GetToStreamerProtocol();
 
 		if (Type == ToStreamerProtocol->Find(EPixelStreaming2ToStreamerMessage::LatencyTest)->GetID())
