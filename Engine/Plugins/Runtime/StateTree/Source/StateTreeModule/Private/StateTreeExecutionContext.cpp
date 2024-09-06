@@ -2832,7 +2832,7 @@ float FStateTreeExecutionContext::EvaluateUtility(const FStateTreeExecutionFrame
 			}
 		}
 
-		Value = Consideration.ComputeNormalizedScore(*this);
+		Value = Consideration.GetNormalizedScore(*this);
 
 		// Reset copied properties that might contain object references.
 		if (Consideration.BindingsBatch.IsValid())
