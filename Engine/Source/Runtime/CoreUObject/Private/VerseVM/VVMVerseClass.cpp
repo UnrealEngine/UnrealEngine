@@ -283,6 +283,11 @@ FTopLevelAssetPath UVerseClass::GetReinstancedClassPathName_Impl() const
 }
 #endif
 
+const TCHAR* UVerseClass::GetPrefixCPP() const
+{
+	return TEXT("");
+}
+
 void UVerseClass::AddPersistentVars(UObject* InObj)
 {
 	Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();

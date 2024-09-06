@@ -160,6 +160,10 @@ private:
 #endif
 	//~ End UClass interface
 
+	// UField interface.
+	COREUOBJECT_API virtual const TCHAR* GetPrefixCPP() const override;
+	// End of UField interface.
+
 public:
 	UPROPERTY()
 	uint32 SolClassFlags;
