@@ -58,9 +58,9 @@ void FDynamicMaterialEditorCommands::RegisterCommands()
 		, EUserInterfaceActionType::Button
 		, FInputChord(EKeys::RightBracket, EModifierKey::Alt));
 
-	UI_COMMAND(SetShaderBallPreview
-		, "Shader Ball"
-		, "Sets the preview mesh to the Shader Ball."
+	UI_COMMAND(SetCustomPreviewMesh
+		, "Custom Mesh"
+		, "Sets the preview mesh to a custom mesh specified in the settings."
 		, EUserInterfaceActionType::ToggleButton
 		, FInputChord());
 

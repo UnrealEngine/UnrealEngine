@@ -21,7 +21,7 @@ public:
 	TSharedPtr<FUICommandInfo> MoveLayerUp;
 	TSharedPtr<FUICommandInfo> MoveLayerDown;
 
-	TSharedPtr<FUICommandInfo> SetShaderBallPreview;
+	TSharedPtr<FUICommandInfo> SetCustomPreviewMesh;
 
 	TSharedPtr<FUICommandInfo> NavigateForward;
 	TSharedPtr<FUICommandInfo> NavigateBack;
