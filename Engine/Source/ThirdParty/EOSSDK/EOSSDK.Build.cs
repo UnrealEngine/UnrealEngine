@@ -250,7 +250,7 @@ public class EOSSDK : ModuleRules
 		bool bIsUniqueBuildEnv = Target.BuildEnvironment == TargetBuildEnvironment.Unique;
 
 		// Don't link against the SDK if this is a monolithic build and a project binary is being provided.
-		bool bEnableLink = !((bIsMonolithic || bIsUniqueBuildEnv) && HasProjectBinary);
+		bool bEnableLink = !(bIsMonolithic && HasProjectBinary);
 
 		// Don't stage SDK binaries if we're not linking against the SDK, or if this is a unique build environment and a project binary is being provided
 		bool bEnableStage = bEnableLink && !(bIsUniqueBuildEnv && HasProjectBinary);
@@ -307,7 +307,10 @@ public class EOSSDK : ModuleRules
             {
 				PublicAdditionalLibraries.Add(Path.Combine(SDKBinariesDir, LibraryLinkName));
 
-				RuntimeDependencies.Add(Path.Combine(EngineBinariesDir, RuntimeLibraryFileName), Path.Combine(SDKBinariesDir, RuntimeLibraryFileName));
+				if(bEnableStage)
+				{
+					RuntimeDependencies.Add(Path.Combine(EngineBinariesDir, RuntimeLibraryFileName), Path.Combine(SDKBinariesDir, RuntimeLibraryFileName));
+				}
 
 				// needed for linux to find the .so
 				PublicRuntimeLibraryPaths.Add(EngineBinariesDir);
