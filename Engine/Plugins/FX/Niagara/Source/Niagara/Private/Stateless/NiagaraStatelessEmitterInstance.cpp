@@ -499,7 +499,7 @@ void FNiagaraStatelessEmitterInstance::SendRenderData()
 	}
 
 	const FTransform3f ParentTransform = FTransform3f(ParentSystemInstance->GetWorldTransform());
-	bNeedsShaderParametersUpdate = EmitterTransforms.UpdateTransforms(ParentTransform);
+	bNeedsShaderParametersUpdate |= EmitterTransforms.UpdateTransforms(ParentTransform);
 
 	if (bNeedsShaderParametersUpdate)
 	{
