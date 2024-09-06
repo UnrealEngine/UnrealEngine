@@ -253,7 +253,9 @@ enum class EGeometryScriptMeshBevelSelectionMode : uint8
 	/** Convert the selection to PolyGroups and bevel all the PolyGroup Edges of the selected PolyGroups */
 	AllPolygroupEdges = 1 UMETA(DisplayName = "All PolyGroup Edges"),
 	/** Convert the selection to PolyGroups and bevel all the PolyGroup Edges that are between selected PolyGroups */
-	SharedPolygroupEdges = 2 UMETA(DisplayName = "Shared PolyGroup Edges")
+	SharedPolygroupEdges = 2 UMETA(DisplayName = "Shared PolyGroup Edges"),
+	/** Convert the selection to Edges (if needed) and bevel them */
+	SelectedEdges = 3
 };
 
 
@@ -380,10 +382,23 @@ public:
 	/**
 	 * Apply a Mesh Bevel operation to parts of TargetMesh using the BevelOptions settings.
 	 * @param Selection specifies which mesh edges to Bevel
-	 * @param BevelMode specifies how Selection should be converted to a Triangle Region or set of PolyGroup Edges
 	 * @param BevelOptions settings for the Bevel Operation
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta = (ScriptMethod))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	ApplyMeshBevelEdgeSelection(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptMeshSelection Selection,
+		FGeometryScriptMeshBevelSelectionOptions BevelOptions,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Apply a Mesh Bevel operation to parts of TargetMesh using the BevelOptions settings, with additional options to handle region selections
+	 * @param Selection specifies which mesh edges to Bevel
+	 * @param BevelMode specifies whether Selection should be optionally converted to a Triangle Region or set of PolyGroup Edges
+	 * @param BevelOptions settings for the Bevel Operation
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, DisplayName = "Apply Mesh Bevel Region Selection"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshBevelSelection(
 		UDynamicMesh* TargetMesh,
