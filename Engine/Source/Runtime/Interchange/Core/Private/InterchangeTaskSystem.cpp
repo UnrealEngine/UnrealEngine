@@ -215,6 +215,7 @@ void UE::Interchange::FInterchangeTaskSystem::WaitUntilTasksComplete(const TArra
 
 void UE::Interchange::FInterchangeTaskSystem::Tick()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UE::Interchange::FInterchangeTaskSystem::Tick)
 	//Tick must be execute on the game thread
 	check(IsInGameThread());
 	
@@ -284,8 +285,9 @@ void UE::Interchange::FInterchangeTaskSystem::Tick()
 	WaitingGameThreadTick.Sort(SortLambda);
 	WaitingTaskGraph.Sort(SortLambda);
 
-	auto UpdateWaitingTask = [this, &DoneTasks](const TArray<uint64>& TaskIds)
+	auto UpdateWaitingTask = [this, &DoneTasks](const TArray<uint64>& TaskIds, bool bTimeLimit)
 		{
+			double StartTime = bTimeLimit ? FPlatformTime::Seconds() : 0.0;
 			for (uint64 TaskId : TaskIds)
 			{
 				bool bAllPrerequisitesCompleted = true;
@@ -342,14 +344,21 @@ void UE::Interchange::FInterchangeTaskSystem::Tick()
 					}
 					, TaskCompletionHandler); //Completion callback
 				}
+
+				if (bTimeLimit && (FPlatformTime::Seconds() - StartTime > 0.03333))
+				{
+					break;
+				}
 			}
 		};
 
-	//Update GameThread
-	UpdateWaitingTask(WaitingGameThreadTick);
+	//Update GameThread tasks with some time limits to not stall the game thread
+	constexpr bool bTimeLimitTrue = true;
+	UpdateWaitingTask(WaitingGameThreadTick, bTimeLimitTrue);
 
-	//Update TaskGraph task
-	UpdateWaitingTask(WaitingTaskGraph);
+	//Update TaskGraph tasks without time limits since they are asynchronous.
+	constexpr bool bTimeLimitFalse = false;
+	UpdateWaitingTask(WaitingTaskGraph, bTimeLimitFalse);
 
 	//Release Done task
 	for (uint64 TaskId : DoneTasks)
