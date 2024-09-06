@@ -283,7 +283,7 @@ FPlatformMemoryStats FGenericPlatformMemory::GetStatsRaw()
 
 uint64 FGenericPlatformMemory::GetMemoryUsedFast()
 {
-	return GetStats().UsedPhysical;
+	return FPlatformMemory::GetStats().UsedPhysical;
 }
 
 void FGenericPlatformMemory::GetStatsForMallocProfiler( FGenericMemoryStats& out_Stats )
