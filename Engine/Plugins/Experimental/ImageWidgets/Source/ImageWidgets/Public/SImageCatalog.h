@@ -46,10 +46,16 @@ namespace UE::ImageWidgets
 		DECLARE_DELEGATE_OneParam(FOnItemSelected, const FGuid&)
 
 		/**
-		 * Delegate that gets called for creating a context menu for a set of selected items.
-		 * Return @see SWidget::NullWidget to not show a context menu.
+		 * Delegate that gets called for creating a context menu for a group.
+		 * Return @see SNullWidget::NullWidget to not show a context menu.
 		 */
-		DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FOnGetContextMenu, const TArray<FGuid>&)
+		DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FOnGetGroupContextMenu, FName)
+
+		/**
+		 * Delegate that gets called for creating a context menu for a set of selected items.
+		 * Return @see SNullWidget::NullWidget to not show a context menu.
+		 */
+		DECLARE_DELEGATE_RetVal_OneParam(TSharedPtr<SWidget>, FOnGetItemsContextMenu, const TArray<FGuid>&)
 
 		SLATE_BEGIN_ARGS(SImageCatalog)
 				: _DefaultGroupName(NAME_None)
@@ -62,15 +68,18 @@ namespace UE::ImageWidgets
 
 			/** Name of the default group, i.e. the group that gets used when no group is explicitly specified. */
 			SLATE_ARGUMENT(FName, DefaultGroupName)
-			
+
 			/** Header text for the default group. */
 			SLATE_ARGUMENT(FText, DefaultGroupHeading)
 
 			/** Delegate that gets called when an item is selected in the catalog. */
 			SLATE_EVENT(FOnItemSelected, OnItemSelected)
 
+			/** Delegate that gets called for creating a context menu for a group. */
+			SLATE_EVENT(FOnGetGroupContextMenu, OnGetGroupContextMenu)
+
 			/** Delegate that gets called for creating a context menu for a set of selected items. */
-			SLATE_EVENT(FOnGetContextMenu, OnGetContextMenu)
+			SLATE_EVENT(FOnGetItemsContextMenu, OnGetItemsContextMenu)
 
 			/** Defines the selection behavior within an item list, e.g. only allow single item selection or do not allow any selection. */
 			SLATE_ARGUMENT(ESelectionMode::Type, SelectionMode)
@@ -92,7 +101,7 @@ namespace UE::ImageWidgets
 		 * @returns The name of the default group.
 		 */
 		IMAGEWIDGETS_API FName GetDefaultGroupName() const;
-		
+
 		/**
 		 * Add a custom group to the catalog.
 		 * @param Name Unique identifier for the group.
@@ -275,7 +284,7 @@ namespace UE::ImageWidgets
 		 * @returns The pointer to the item or an invalid pointer if the group does not exist or the index is invalid.
 		 */
 		IMAGEWIDGETS_API TSharedPtr<const FImageCatalogItemData> GetItemAt(int32 Index, FName Group) const;
-		
+
 		/**
 		 * Retrieve the unique identifier of an existing item at the given index within the default group.
 		 * @param Index Index of the item in the default group; should be at least 0 and less than @see NumItems(@see GetDefaultGroup()).
@@ -290,7 +299,7 @@ namespace UE::ImageWidgets
 		 * @return Unique identifier of the item or no value if the group does not exist or the index is invalid.
 		 */
 		IMAGEWIDGETS_API TOptional<FGuid> GetItemGuidAt(int32 Index, FName Group) const;
-		
+
 		/**
 		 * Select an existing item.
 		 * @param Guid The unique identifier of the existing item.

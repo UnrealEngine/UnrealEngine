@@ -54,7 +54,8 @@ namespace UE::ImageWidgets::Sample
 										Viewport->RequestRedraw();
 									}
 								})
-								.OnGetContextMenu(this, &SColorViewerWidget::GetContextMenu)
+								.OnGetGroupContextMenu(this, &SColorViewerWidget::GetGroupContextMenu)
+								.OnGetItemsContextMenu(this, &SColorViewerWidget::GetItemsContextMenu)
 						]
 					+ SSplitter::Slot()
 						.Value(0.8f)
@@ -170,7 +171,41 @@ namespace UE::ImageWidgets::Sample
 		return false;
 	}
 
-	TSharedPtr<SWidget> SColorViewerWidget::GetContextMenu(const TArray<FGuid>& Guids) const
+	TSharedPtr<SWidget> SColorViewerWidget::GetGroupContextMenu(FName GroupName) const
+	{
+		FMenuBuilder MenuBuilder(true, nullptr);
+
+		const int32 NumItems = Catalog->NumItems(GroupName);
+		if (NumItems > 0)
+		{
+			MenuBuilder.AddMenuEntry(
+				NumItems == 1
+					? FText::Format(LOCTEXT("DeleteGroupItem", "Delete single item in group"), NumItems)
+					: FText::Format(LOCTEXT("DeleteGroupItems", "Delete all {0} items in group"), NumItems),
+				LOCTEXT("DeleteGroupItems", "Deletes all items in this group."),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete"),
+				FUIAction(FExecuteAction::CreateLambda(
+					[GroupName, Catalog = Catalog, ColorViewer = ColorViewer]
+					{
+						if (Catalog && ColorViewer)
+						{
+							for (int32 Index = Catalog->NumItems(GroupName) - 1; Index >= 0; --Index)
+							{
+								const TOptional<FGuid> Guid = Catalog->GetItemGuidAt(Index, GroupName);
+								if (Guid.IsSet())
+								{
+									Catalog->RemoveItem(Guid.GetValue());
+									ColorViewer->RemoveColor(Guid.GetValue());
+								}
+							}
+						}
+					})));
+		}
+
+		return MenuBuilder.MakeWidget();
+	}
+
+	TSharedPtr<SWidget> SColorViewerWidget::GetItemsContextMenu(const TArray<FGuid>& Guids) const
 	{
 		checkSlow(!Guids.IsEmpty());
 
@@ -248,7 +283,8 @@ namespace UE::ImageWidgets::Sample
 		MenuBuilder.AddSeparator();
 
 		MenuBuilder.AddMenuEntry(
-			LOCTEXT("DeleteColors", "Delete"), LOCTEXT("DeleteColorsTooltip", "Deletes the selected colors(s) from the catalog."),
+			LOCTEXT("DeleteColors", "Delete"),
+			LOCTEXT("DeleteColorsTooltip", "Deletes the selected colors(s) from the catalog."),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Delete"),
 			FUIAction(FExecuteAction::CreateLambda(
 				[Guids, Catalog = Catalog, ColorViewer = ColorViewer]
