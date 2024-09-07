@@ -141,17 +141,12 @@ enum class EDMMaterialPreviewMesh : uint8
 UENUM(BlueprintType)
 enum class EDMMaterialEditorLayout : uint8
 {
-	Left,
-	LeftAutoHide,
-	LeftSlim,
-	TopVertical,
-	TopVerticalAutoHide,
-	TopHorizontal,
-	TopHorizontalAutoHide,
+	Top,
 	TopSlim,
+	Left,
 
-	First = Left,
-	Last = TopSlim
+	First = Top,
+	Last = Left
 };
 
 USTRUCT()

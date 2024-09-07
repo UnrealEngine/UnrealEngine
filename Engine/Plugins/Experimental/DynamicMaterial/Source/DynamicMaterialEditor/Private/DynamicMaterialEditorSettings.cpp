@@ -306,7 +306,7 @@ void UDynamicMaterialEditorSettings::OpenEditorSettingsWindow() const
 
 void UDynamicMaterialEditorSettings::ResetAllLayoutSettings()
 {
-	Layout = EDMMaterialEditorLayout::Left;
+	Layout = EDMMaterialEditorLayout::Top;
 	bUseFullChannelNamesInTopSlimLayout = false;
 	SplitterLocation = 0.5;
 	PreviewSplitterLocation = 0.333;

@@ -210,18 +210,6 @@ void FDMToolBarMenus::AddEditorLayoutSection(UToolMenu* InMenu)
 	{
 		FUIAction Action;
 
-		switch (Layout)
-		{
-			case EDMMaterialEditorLayout::LeftAutoHide:
-			case EDMMaterialEditorLayout::TopHorizontalAutoHide:
-			case EDMMaterialEditorLayout::TopVerticalAutoHide:
-				Action.CanExecuteAction = FCanExecuteAction::CreateLambda([]() { return false; });
-				break;
-
-			default:
-				break;
-		}
-
 		Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
 			[Layout]()
 			{
