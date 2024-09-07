@@ -358,8 +358,12 @@ public:
 	/** Insert a slot at a given position. */
 	SLATE_API FScopedWidgetSlotArguments InsertSlot(int32 Index);
 
-	/** Removes a slot at the specified location */
-	SLATE_API void RemoveSlot( const TSharedRef<SWidget>& WidgetToRemove );
+	/** Returns the slot at the given index. */
+	SLATE_API const FSlot& GetSlot(int32 SlotIndex) const;
+	SLATE_API FSlot& GetSlot(int32 SlotIndex);
+
+	/** Removes the corresponding widget from the set of slots if it exists. */
+	SLATE_API void RemoveSlot(const TSharedRef<SWidget>& WidgetToRemove);
 
 	/** @return the number of slots. */
 	SLATE_API int32 NumSlots() const;
