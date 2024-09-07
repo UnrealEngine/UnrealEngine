@@ -769,7 +769,7 @@ namespace HordeServer.Agents
 		/// <returns>Hourly rate of running the given agent</returns>
 		public async ValueTask<double?> GetRateAsync(AgentId agentId, CancellationToken cancellationToken = default)
 		{
-			RedisKey key = $"agent-rate/{agentId}";
+			RedisKey key = $"compute:agent-rates:{agentId}";
 
 			// Try to get the current value
 			RedisValue value = await _redisService.GetDatabase().StringGetAsync(key).WaitAsync(cancellationToken);
