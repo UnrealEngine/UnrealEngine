@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "ChaosVDDataSerializationMacros.h"
 #include "HAL/Platform.h"
 
 #include "ChaosVDCollisionDataWrappers.generated.h"
@@ -79,20 +80,7 @@ struct CHAOSVDRUNTIME_API FChaosVDContactPoint
 	bool Serialize(FArchive& Ar);
 };
 
-template<>
-struct TStructOpsTypeTraits<FChaosVDContactPoint> : public TStructOpsTypeTraitsBase2<FChaosVDContactPoint>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
-
-inline FArchive& operator<<(FArchive& Ar, FChaosVDContactPoint& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
+CVD_IMPLEMENT_SERIALIZER(FChaosVDContactPoint)
 
 UENUM()
 enum class EChaosVDManifoldPointFlags : uint8
@@ -150,20 +138,7 @@ struct CHAOSVDRUNTIME_API FChaosVDManifoldPoint
 	bool Serialize(FArchive& Ar);
 };
 
-template<>
-struct TStructOpsTypeTraits<FChaosVDManifoldPoint> : public TStructOpsTypeTraitsBase2<FChaosVDManifoldPoint>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
-
-inline FArchive& operator<<(FArchive& Ar, FChaosVDManifoldPoint& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
+CVD_IMPLEMENT_SERIALIZER(FChaosVDManifoldPoint)
 
 USTRUCT()
 struct FChaosVDCollisionMaterial
@@ -209,20 +184,7 @@ struct FChaosVDCollisionMaterial
 	bool Serialize(FArchive& Ar);
 };
 
-template<>
-struct TStructOpsTypeTraits<FChaosVDCollisionMaterial> : public TStructOpsTypeTraitsBase2<FChaosVDCollisionMaterial>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
-
-inline FArchive& operator<<(FArchive& Ar, FChaosVDCollisionMaterial& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
+CVD_IMPLEMENT_SERIALIZER(FChaosVDCollisionMaterial)
 
 UENUM()
 enum class EChaosVDConstraintFlags : uint16
@@ -345,20 +307,7 @@ struct CHAOSVDRUNTIME_API FChaosVDConstraint
 	bool Serialize(FArchive& Ar);
 };
 
-template<>
-struct TStructOpsTypeTraits<FChaosVDConstraint> : public TStructOpsTypeTraitsBase2<FChaosVDConstraint>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
-
-inline FArchive& operator<<(FArchive& Ar, FChaosVDConstraint& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
+CVD_IMPLEMENT_SERIALIZER(FChaosVDConstraint)
 
 UENUM()
 enum class EChaosVDMidPhaseFlags : uint8
@@ -427,21 +376,7 @@ struct CHAOSVDRUNTIME_API FChaosVDParticlePairMidPhase
 	bool Serialize(FArchive& Ar);
 };
 
-template<>
-struct TStructOpsTypeTraits<FChaosVDParticlePairMidPhase> : public TStructOpsTypeTraitsBase2<FChaosVDParticlePairMidPhase>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
-
-
-inline FArchive& operator<<(FArchive& Ar, FChaosVDParticlePairMidPhase& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
+CVD_IMPLEMENT_SERIALIZER(FChaosVDParticlePairMidPhase)
 
 UENUM()
 enum class EChaosVDCollisionTraceFlag
@@ -473,6 +408,8 @@ struct CHAOSVDRUNTIME_API FChaosVDCollisionFilterData
 	uint32 Word3 = 0;
 
 	bool Serialize(FArchive& Ar);
+
+	bool operator==(const FChaosVDCollisionFilterData& Other) const = default;
 };
 
 template <>
@@ -481,20 +418,8 @@ struct TTypeTraits<FChaosVDCollisionFilterData> : public TTypeTraitsBase <FChaos
 	enum { IsBytewiseComparable = true };
 };
 
-template<>
-struct TStructOpsTypeTraits<FChaosVDCollisionFilterData> : public TStructOpsTypeTraitsBase2<FChaosVDCollisionFilterData>
-{
-	enum
-	{
-		WithSerializer = true,
-	};
-};
+CVD_IMPLEMENT_SERIALIZER(FChaosVDCollisionFilterData)
 
-inline FArchive& operator<<(FArchive& Ar, FChaosVDCollisionFilterData& Data)
-{
-	Data.Serialize(Ar);
-	return Ar;
-}
 UENUM()
 enum class EChaosVDCollisionShapeDataFlags : uint8
 {
@@ -512,11 +437,11 @@ struct CHAOSVDRUNTIME_API FChaosVDShapeCollisionData
 	UPROPERTY(VisibleAnywhere, Category=CollisionData)
 	EChaosVDCollisionTraceFlag CollisionTraceType = EChaosVDCollisionTraceFlag::UseDefault;
 
-	UPROPERTY(VisibleAnywhere, Category=CollisionData)
+	UPROPERTY()
 	uint8 bSimCollision : 1 = false;
-	UPROPERTY(VisibleAnywhere, Category=CollisionData)
+	UPROPERTY()
 	uint8 bQueryCollision : 1 = false;
-	UPROPERTY(VisibleAnywhere, Category=CollisionData)
+	UPROPERTY()
 	uint8 bIsProbe : 1 = false;
 
 	UPROPERTY(VisibleAnywhere, Category=FilterData)
@@ -542,17 +467,42 @@ struct TTypeTraits<FChaosVDShapeCollisionData> : public TTypeTraitsBase <FChaosV
 	enum { IsBytewiseComparable = true };
 };
 
-template<>
-struct TStructOpsTypeTraits<FChaosVDShapeCollisionData> : public TStructOpsTypeTraitsBase2<FChaosVDShapeCollisionData>
+CVD_IMPLEMENT_SERIALIZER(FChaosVDShapeCollisionData)
+
+/** Minimum amount of data needed to reconstruct Collision names in CVD
+ * based on already serialized flags
+ */
+USTRUCT()
+struct CHAOSVDRUNTIME_API FChaosVDCollisionChannelInfo
 {
-	enum
-	{
-		WithSerializer = true,
-	};
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString DisplayName;
+
+	UPROPERTY()
+	int32 CollisionChannel = INDEX_NONE;
+
+	UPROPERTY()
+	bool bIsTraceType = false;
+	
+	bool Serialize(FArchive& Ar);
 };
 
-inline FArchive& operator<<(FArchive& Ar, FChaosVDShapeCollisionData& Data)
+CVD_IMPLEMENT_SERIALIZER(FChaosVDCollisionChannelInfo)
+
+/** Container for recorded custom collision profile data */
+USTRUCT()
+struct CHAOSVDRUNTIME_API FChaosVDCollisionChannelsInfoContainer
 {
-	Data.Serialize(Ar);
-	return Ar;
-}
+	GENERATED_BODY()
+
+	inline static FStringView WrapperTypeName = TEXT("FChaosVDCollisionChannelsInfoContainer");
+
+	UPROPERTY(VisibleAnywhere, Category=CollisionData)
+	FChaosVDCollisionChannelInfo CustomChannelsNames[32] = {};
+
+	bool Serialize(FArchive& Ar);
+};
+
+CVD_IMPLEMENT_SERIALIZER(FChaosVDCollisionChannelsInfoContainer)
