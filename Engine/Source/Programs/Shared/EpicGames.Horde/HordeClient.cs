@@ -36,7 +36,7 @@ namespace EpicGames.Horde
 	/// <summary>
 	/// Default implementation of <see cref="IHordeClient"/>
 	/// </summary>
-	abstract class HordeClient : IHordeClient
+	public abstract class HordeClient : IHordeClient
 	{
 		readonly Uri _serverUrl;
 		readonly BundleCache _bundleCache;
@@ -251,6 +251,7 @@ namespace EpicGames.Horde
 			return GrpcChannel.ForAddress(serverUri, channelOptions);
 		}
 
+		/// <inheritdoc/>
 		public async Task<TClient> CreateGrpcClientAsync<TClient>(CancellationToken cancellationToken = default)
 			where TClient : ClientBase<TClient>
 		{
@@ -262,6 +263,7 @@ namespace EpicGames.Horde
 		public HordeHttpClient CreateHttpClient()
 			=> new HordeHttpClient(CreateAuthenticatedHttpClient());
 
+		/// <inheritdoc/>
 		public IComputeClient CreateComputeClient()
 		{
 			string? sessionId = null;
@@ -442,14 +444,17 @@ namespace EpicGames.Horde
 	}
 
 	/// <summary>
-	/// Implementation of <see cref="IHordeClientFactory"/>
+	/// Allows creating <see cref="HordeClient"/> instances
 	/// </summary>
-	class HordeClientFactory : IHordeClientFactory
+	public class HordeClientFactory
 	{
 		readonly BundleCache _bundleCache;
 		readonly IOptionsSnapshot<HordeOptions> _hordeOptions;
 		readonly ILoggerFactory _loggerFactory;
 
+		/// <summary>
+		/// Constructor 
+		/// </summary>
 		public HordeClientFactory(BundleCache bundleCache, IOptionsSnapshot<HordeOptions> hordeOptions, ILoggerFactory loggerFactory)
 		{
 			_bundleCache = bundleCache;
@@ -457,7 +462,7 @@ namespace EpicGames.Horde
 			_loggerFactory = loggerFactory;
 		}
 
-		Uri GetServerUrl()
+		Uri GetDefaultServerUrl()
 		{
 			Uri? serverUrl = _hordeOptions.Value.GetServerUrlOrDefault();
 			if (serverUrl == null)
@@ -467,18 +472,20 @@ namespace EpicGames.Horde
 			return serverUrl;
 		}
 
-		/// <inheritdoc/>
-		public IHordeClient Create()
+		/// <summary>
+		/// Create a client using the user's default access token
+		/// </summary>
+		public HordeClient Create(Uri? serverUrl = null, string? accessToken = null)
 		{
-			Uri serverUrl = GetServerUrl();
-			return new HordeClientWithDynamicCredentials(serverUrl, _bundleCache, _hordeOptions, _loggerFactory);
-		}
-
-		/// <inheritdoc/>
-		public IHordeClient Create(string? accessToken)
-		{
-			Uri serverUrl = GetServerUrl();
-			return new HordeClientWithStaticCredentials(serverUrl, accessToken, _bundleCache, _hordeOptions, _loggerFactory);
+			serverUrl ??= GetDefaultServerUrl();
+			if (accessToken == null)
+			{
+				return new HordeClientWithDynamicCredentials(serverUrl, _bundleCache, _hordeOptions, _loggerFactory);
+			}
+			else
+			{
+				return new HordeClientWithStaticCredentials(serverUrl, accessToken, _bundleCache, _hordeOptions, _loggerFactory);
+			}
 		}
 	}
 }

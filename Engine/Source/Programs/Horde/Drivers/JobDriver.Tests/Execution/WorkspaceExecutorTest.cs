@@ -28,7 +28,7 @@ using EpicGames.Horde.Tools;
 namespace JobDriver.Tests.Execution
 {
 	[TestClass]
-	public sealed class WorkspaceExecutorTest : IAsyncDisposable
+	public sealed class WorkspaceExecutorTest : IDisposable
 	{
 		class FakeHordeClient : IHordeClient
 		{
@@ -115,9 +115,6 @@ namespace JobDriver.Tests.Execution
 			public IStorageClient CreateStorageClient(string relativePath, string? accessToken = null)
 				=> throw new NotImplementedException();
 
-			public ValueTask DisposeAsync()
-				=> default;
-
 			public Task<string?> GetAccessTokenAsync(bool interactive, CancellationToken cancellationToken = default)
 				=> Task.FromResult<string?>("access-token");
 
@@ -163,10 +160,9 @@ namespace JobDriver.Tests.Execution
 			_executor = new(executorOptions, _workspace, null, NullLogger.Instance);
 		}
 
-		public async ValueTask DisposeAsync()
+		public void Dispose()
 		{
 			_executor.Dispose();
-			await _hordeClient.DisposeAsync();
 			_workspace.Dispose();
 			_autoSdkWorkspace.Dispose();
 		}

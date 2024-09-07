@@ -19,7 +19,7 @@ namespace EpicGames.Horde
 	/// <summary>
 	/// Base interface for Horde functionality.
 	/// </summary>
-	public interface IHordeClient : IAsyncDisposable
+	public interface IHordeClient
 	{
 		/// <summary>
 		/// Base URL of the horde server
@@ -65,11 +65,6 @@ namespace EpicGames.Horde
 		Task<string?> GetAccessTokenAsync(bool interactive, CancellationToken cancellationToken = default);
 
 		/// <summary>
-		/// Gets a grpc channel for communication with the server. This should NOT be disposed by the caller.
-		/// </summary>
-		Task<GrpcChannel> CreateGrpcChannelAsync(CancellationToken cancellationToken = default);
-
-		/// <summary>
 		/// Gets a gRPC client interface
 		/// </summary>
 		Task<TClient> CreateGrpcClientAsync<TClient>(CancellationToken cancellationToken = default) where TClient : ClientBase<TClient>;
@@ -93,22 +88,6 @@ namespace EpicGames.Horde
 		/// Creates a logger device that writes data to the server
 		/// </summary>
 		IServerLogger CreateServerLogger(LogId logId, LogLevel minimumLevel = LogLevel.Information);
-	}
-
-	/// <summary>
-	/// Interface to allow creating custom horde client instances. To obtain a default horde client, get an IHordeClient instance via dependency injection.
-	/// </summary>
-	public interface IHordeClientFactory
-	{
-		/// <summary>
-		/// Create a client using the user's default access token
-		/// </summary>
-		IHordeClient Create();
-
-		/// <summary>
-		/// Create a client with an explicit access token
-		/// </summary>
-		IHordeClient Create(string accessToken);
 	}
 
 	/// <summary>
