@@ -560,6 +560,9 @@ public:
 
 	int32 GetFromParticleToTransformIndex(int32 Index) const { check(FromParticleToTransformIndex.IsValidIndex(Index));  return FromParticleToTransformIndex[Index]; }
 
+	CHAOS_API bool GetSkipChildToParentUpdateWhenInClusterUnion() const { return bSkipChildToParentUpdateWhenInClusterUnion; };
+	CHAOS_API void SetSkipChildToParentUpdateWhenInClusterUnion(bool bValue) { bSkipChildToParentUpdateWhenInClusterUnion = bValue; };
+
 protected:
 
 	bool RebaseParticleGameThreadCollectionTransformOnNewWorldTransform_External(int32 ParticleIndex, const TManagedArray<FTransform>& MassToLocal, bool bIsComponentTransformScaled, const FTransform& ComponentScaleTransform);
@@ -699,6 +702,9 @@ private:
 	bool IsObjectDynamic : 1; // Records current dynamic state
 	bool IsObjectLoading : 1; // Indicate when loaded
 	bool IsObjectDeleting : 1; // Indicate when pending deletion
+
+	/** when true and part of a cluster union this will skip the Child to parent update part */
+	bool bSkipChildToParentUpdateWhenInClusterUnion : 1; 
 
 	TArray<FParticleHandle*> SolverClusterID;
 	TArray<FClusterHandle*> SolverClusterHandles; // make a TArray of the base clase with type
