@@ -2093,6 +2093,8 @@ uint32 FSceneProxy::GetMemoryFootprint() const
 	return sizeof( *this ) + GetAllocatedSize();
 }
 
+static FGuid AnimRuntimeId(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
+
 FSkinnedSceneProxy::FSkinnedSceneProxy(
 	const FMaterialAudit& MaterialAudit,
 	USkinnedMeshComponent* InComponent,
@@ -2104,6 +2106,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 , Resources(InComponent->GetNaniteResources())
 , RenderData(InRenderData)
 , MeshObject(InComponent->MeshObject)
+, TransformProviderId(AnimRuntimeId)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 , DebugDrawColor(InComponent->GetDebugDrawColor())
 , bDrawDebugSkeleton(InComponent->ShouldDrawDebugSkeleton())

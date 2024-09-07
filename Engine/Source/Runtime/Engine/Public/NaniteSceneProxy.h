@@ -750,6 +750,8 @@ protected:
 	const FSkeletalMeshRenderData* RenderData = nullptr;
 	FSkeletalMeshObject* MeshObject = nullptr;
 
+	FGuid TransformProviderId;
+
 	uint32 NaniteResourceID = INDEX_NONE;
 	uint32 NaniteHierarchyOffset = INDEX_NONE;
 
@@ -759,8 +761,6 @@ protected:
 
 	TArray<uint32> BoneHierarchy;
 	TArray<float> BoneObjectSpace;
-
-	FGuid TransformProviderId;
 
 	bool bHasScale = false;
 

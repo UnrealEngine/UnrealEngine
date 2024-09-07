@@ -36,13 +36,12 @@ public:
 		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet, FSceneUniformBuffer& SceneUniforms) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 		
-		void RequestSkinningUpload(FPrimitiveSceneInfo* Primitive);
-		void FinalizeSkinningUploads(FRDGBuilder& GraphBuilder);
+		void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate);
 
 	private:
 		FSkinningSceneExtension* SceneData = nullptr;
 		TConstArrayView<FPrimitiveSceneInfo*> AddedList;
-		TArray<FPrimitiveSceneInfo*> UpdateList;
+		TConstArrayView<FPrimitiveSceneInfo*> UpdateList;
 		TArray<int32, FSceneRenderingArrayAllocator> DirtyPrimitiveList;
 		const bool bEnableAsync = true;
 		bool bForceFullUpload = false;
@@ -73,6 +72,7 @@ public:
 	RENDERER_API void GetSkinnedPrimitives(TArray<FPrimitiveSceneInfo*>& OutPrimitives) const;
 
 	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();
+	RENDERER_API static const FSkinningTransformProvider::FProviderId& GetAnimRuntimeProviderId();
 
 private:
 	enum ETask : uint32
@@ -177,6 +177,7 @@ private:
 
 public:
 	RENDERER_API static void ProvideRefPoseTransforms(FSkinningTransformProvider::FProviderContext& Context);
+	RENDERER_API static void ProvideAnimRuntimeTransforms(FSkinningTransformProvider::FProviderContext& Context);
 };
 
 } // namespace Nanite

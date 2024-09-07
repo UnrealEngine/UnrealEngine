@@ -93,3 +93,4 @@ private:
 };
 
 RENDERER_API const FSkinningTransformProvider::FProviderId& GetRefPoseProviderId();
+RENDERER_API const FSkinningTransformProvider::FProviderId& GetAnimRuntimeProviderId();
