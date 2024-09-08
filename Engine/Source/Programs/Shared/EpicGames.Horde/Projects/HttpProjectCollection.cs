@@ -9,7 +9,7 @@ using EpicGames.Horde.Streams;
 
 namespace EpicGames.Horde.Projects
 {
-	class ProjectHttpCollection : IProjectCollection
+	class HttpProjectCollection : IProjectCollection
 	{
 		[DebuggerDisplay("{Id}")]
 		class Project : IProject
@@ -45,7 +45,7 @@ namespace EpicGames.Horde.Projects
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ProjectHttpCollection(IHordeClient hordeClient)
+		public HttpProjectCollection(IHordeClient hordeClient)
 			=> _hordeClient = hordeClient;
 
 		/// <inheritdoc/>

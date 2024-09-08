@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace EpicGames.Horde.Secrets
 {
-	class SecretHttpCollection : ISecretCollection
+	class HttpSecretCollection : ISecretCollection
 	{
 		class Secret : ISecret
 		{
@@ -24,7 +24,7 @@ namespace EpicGames.Horde.Secrets
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public SecretHttpCollection(IHordeClient hordeClient)
+		public HttpSecretCollection(IHordeClient hordeClient)
 			=> _hordeClient = hordeClient;
 
 		/// <inheritdoc/>

@@ -78,10 +78,10 @@ namespace EpicGames.Horde
 
 			_serverComputeClient = CreateComputeClient();
 
-			Artifacts = new ArtifactHttpCollection(this);
-			Projects = new ProjectHttpCollection(this);
-			Secrets = new SecretHttpCollection(this);
-			Tools = new ToolHttpCollection(this);
+			Artifacts = new HttpArtifactCollection(this);
+			Projects = new HttpProjectCollection(this);
+			Secrets = new HttpSecretCollection(this);
+			Tools = new HttpToolCollection(this);
 		}
 
 		/// <inheritdoc/>

@@ -14,18 +14,18 @@ using EpicGames.Horde.Streams;
 
 namespace EpicGames.Horde.Artifacts
 {
-	class ArtifactHttpCollection : IArtifactCollection
+	class HttpArtifactCollection : IArtifactCollection
 	{
 		[DebuggerDisplay("{Id}")]
 		class Artifact : IArtifact
 		{
-			readonly ArtifactHttpCollection _collection;
+			readonly HttpArtifactCollection _collection;
 
-			public Artifact(ArtifactHttpCollection collection, GetArtifactResponse response)
+			public Artifact(HttpArtifactCollection collection, GetArtifactResponse response)
 				: this(collection, response.Id, response.Name, response.Type, response.Description, response.StreamId, response.CommitId, response.Keys, response.Metadata, response.NamespaceId, response.RefName, response.CreatedAtUtc)
 			{ }
 
-			public Artifact(ArtifactHttpCollection collection, ArtifactId id, ArtifactName name, ArtifactType type, string? description, StreamId streamId, CommitIdWithOrder commitId, IReadOnlyList<string> keys, IReadOnlyList<string> metadata, NamespaceId namespaceId, RefName refName, DateTime createdAtUtc)
+			public Artifact(HttpArtifactCollection collection, ArtifactId id, ArtifactName name, ArtifactType type, string? description, StreamId streamId, CommitIdWithOrder commitId, IReadOnlyList<string> keys, IReadOnlyList<string> metadata, NamespaceId namespaceId, RefName refName, DateTime createdAtUtc)
 			{
 				_collection = collection;
 
@@ -63,7 +63,7 @@ namespace EpicGames.Horde.Artifacts
 
 		readonly IHordeClient _hordeClient;
 
-		public ArtifactHttpCollection(IHordeClient hordeClient)
+		public HttpArtifactCollection(IHordeClient hordeClient)
 			=> _hordeClient = hordeClient;
 
 		IBlobRef<DirectoryNode> Open(Artifact artifact)

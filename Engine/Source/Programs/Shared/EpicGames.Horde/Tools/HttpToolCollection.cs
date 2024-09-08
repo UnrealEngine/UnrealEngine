@@ -13,7 +13,7 @@ using EpicGames.Horde.Storage.Nodes;
 
 namespace EpicGames.Horde.Tools
 {
-	class ToolHttpCollection : IToolCollection
+	class HttpToolCollection : IToolCollection
 	{
 		[DebuggerDisplay("{Id}")]
 		class Tool : ITool
@@ -34,7 +34,7 @@ namespace EpicGames.Horde.Tools
 			bool ITool.ShowInDashboard => _response.ShowInDashboard;
 			IReadOnlyList<IToolDeployment> ITool.Deployments => _deployments;
 
-			public Tool(ToolHttpCollection collection, GetToolResponse response)
+			public Tool(HttpToolCollection collection, GetToolResponse response)
 			{
 				_response = response;
 				_deployments = response.Deployments.ConvertAll(x => new ToolDeployment(collection, _response.Id, x));
@@ -59,7 +59,7 @@ namespace EpicGames.Horde.Tools
 		[DebuggerDisplay("{Id}")]
 		class ToolDeployment : IToolDeployment
 		{
-			readonly ToolHttpCollection _collection;
+			readonly HttpToolCollection _collection;
 			readonly ToolId _toolId;
 			readonly GetToolDeploymentResponse _response;
 
@@ -76,7 +76,7 @@ namespace EpicGames.Horde.Tools
 			IBlobRef<DirectoryNode> IToolDeployment.Content
 				=> _collection.Open(_toolId, _response.Locator);
 
-			public ToolDeployment(ToolHttpCollection collection, ToolId toolId, GetToolDeploymentResponse response)
+			public ToolDeployment(HttpToolCollection collection, ToolId toolId, GetToolDeploymentResponse response)
 			{
 				_collection = collection;
 				_toolId = toolId;
@@ -95,7 +95,7 @@ namespace EpicGames.Horde.Tools
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ToolHttpCollection(IHordeClient hordeClient)
+		public HttpToolCollection(IHordeClient hordeClient)
 			=> _hordeClient = hordeClient;
 
 		/// <inheritdoc/>
