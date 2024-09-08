@@ -261,22 +261,21 @@ namespace EpicGames.Horde
 	class HordeClientWithStaticCredentials : HordeClient
 	{
 		readonly string? _accessToken;
-		readonly HttpMessageHandler _httpMessageHandler;
+		readonly IHordeHttpMessageHandler _httpMessageHandler;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public HordeClientWithStaticCredentials(Uri serverUrl, string? accessToken, BundleCache bundleCache, IOptionsSnapshot<HordeOptions> hordeOptions, ILoggerFactory loggerFactory)
+		public HordeClientWithStaticCredentials(Uri serverUrl, string? accessToken, IHordeHttpMessageHandler httpMessageHandler, BundleCache bundleCache, IOptionsSnapshot<HordeOptions> hordeOptions, ILoggerFactory loggerFactory)
 			: base(serverUrl, bundleCache, hordeOptions, loggerFactory)
 		{
 			_accessToken = accessToken;
-			_httpMessageHandler = HordeHttpMessageHandler.Create(Logger);
+			_httpMessageHandler = httpMessageHandler;
 		}
 
 		/// <inheritdoc/>
 		public override async ValueTask DisposeAsync()
 		{
-			_httpMessageHandler.Dispose();
 			await base.DisposeAsync();
 		}
 
@@ -295,7 +294,7 @@ namespace EpicGames.Horde
 		/// <inheritdoc/>
 		protected override HttpClient CreateAuthenticatedHttpClient()
 		{
-			HttpClient httpClient = new HttpClient(_httpMessageHandler, false);
+			HttpClient httpClient = new HttpClient(_httpMessageHandler.Instance, false);
 			httpClient.BaseAddress = ServerUrl;
 			if (!String.IsNullOrEmpty(_accessToken))
 			{
@@ -307,7 +306,7 @@ namespace EpicGames.Horde
 		/// <inheritdoc/>
 		protected override HttpClient CreateUnauthenticatedHttpClient()
 		{
-			HttpClient httpClient = new HttpClient(_httpMessageHandler, false);
+			HttpClient httpClient = new HttpClient(_httpMessageHandler.Instance, false);
 			httpClient.BaseAddress = ServerUrl;
 			return httpClient;
 		}
@@ -319,19 +318,19 @@ namespace EpicGames.Horde
 	class HordeClientWithDynamicCredentials : HordeClient
 	{
 		readonly HordeHttpAuthHandlerState _authHandlerState;
-		readonly HttpMessageHandler _baseHttpMessageHandler;
+		readonly IHordeHttpMessageHandler _baseHttpMessageHandler;
 		readonly HttpMessageHandler _authHttpMessageHandler;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public HordeClientWithDynamicCredentials(Uri serverUrl, BundleCache bundleCache, IOptionsSnapshot<HordeOptions> hordeOptions, ILoggerFactory loggerFactory)
+		public HordeClientWithDynamicCredentials(Uri serverUrl, BundleCache bundleCache, IHordeHttpMessageHandler baseHttpMessageHandler, IOptionsSnapshot<HordeOptions> hordeOptions, ILoggerFactory loggerFactory)
 			: base(serverUrl, bundleCache, hordeOptions, loggerFactory)
 		{
-			_baseHttpMessageHandler = HordeHttpMessageHandler.Create(Logger);
+			_baseHttpMessageHandler = baseHttpMessageHandler;
 
-			_authHandlerState = new HordeHttpAuthHandlerState(_baseHttpMessageHandler, serverUrl, hordeOptions, loggerFactory.CreateLogger<HordeHttpAuthHandlerState>());
-			_authHttpMessageHandler = new HordeHttpAuthHandler(_baseHttpMessageHandler, _authHandlerState, hordeOptions);
+			_authHandlerState = new HordeHttpAuthHandlerState(_baseHttpMessageHandler.Instance, serverUrl, hordeOptions, loggerFactory.CreateLogger<HordeHttpAuthHandlerState>());
+			_authHttpMessageHandler = new HordeHttpAuthHandler(_baseHttpMessageHandler.Instance, _authHandlerState, hordeOptions);
 		}
 
 		/// <inheritdoc/>
@@ -339,7 +338,6 @@ namespace EpicGames.Horde
 		{
 			await _authHandlerState.DisposeAsync();
 			_authHttpMessageHandler.Dispose();
-			_baseHttpMessageHandler.Dispose();
 			await base.DisposeAsync();
 		}
 
@@ -377,7 +375,7 @@ namespace EpicGames.Horde
 		/// <inheritdoc/>
 		protected override HttpClient CreateUnauthenticatedHttpClient()
 		{
-			HttpClient httpClient = new HttpClient(_baseHttpMessageHandler, false);
+			HttpClient httpClient = new HttpClient(_baseHttpMessageHandler.Instance, false);
 			httpClient.BaseAddress = ServerUrl;
 			return httpClient;
 		}
@@ -389,15 +387,17 @@ namespace EpicGames.Horde
 	public class HordeClientFactory
 	{
 		readonly BundleCache _bundleCache;
+		readonly IHordeHttpMessageHandler _httpMessageHandler;
 		readonly IOptionsSnapshot<HordeOptions> _hordeOptions;
 		readonly ILoggerFactory _loggerFactory;
 
 		/// <summary>
 		/// Constructor 
 		/// </summary>
-		public HordeClientFactory(BundleCache bundleCache, IOptionsSnapshot<HordeOptions> hordeOptions, ILoggerFactory loggerFactory)
+		public HordeClientFactory(BundleCache bundleCache, IHordeHttpMessageHandler httpMessageHandler, IOptionsSnapshot<HordeOptions> hordeOptions, ILoggerFactory loggerFactory)
 		{
 			_bundleCache = bundleCache;
+			_httpMessageHandler = httpMessageHandler;
 			_hordeOptions = hordeOptions;
 			_loggerFactory = loggerFactory;
 		}
@@ -420,11 +420,11 @@ namespace EpicGames.Horde
 			serverUrl ??= GetDefaultServerUrl();
 			if (accessToken == null)
 			{
-				return new HordeClientWithDynamicCredentials(serverUrl, _bundleCache, _hordeOptions, _loggerFactory);
+				return new HordeClientWithDynamicCredentials(serverUrl, _bundleCache, _httpMessageHandler, _hordeOptions, _loggerFactory);
 			}
 			else
 			{
-				return new HordeClientWithStaticCredentials(serverUrl, accessToken, _bundleCache, _hordeOptions, _loggerFactory);
+				return new HordeClientWithStaticCredentials(serverUrl, accessToken, _httpMessageHandler, _bundleCache, _hordeOptions, _loggerFactory);
 			}
 		}
 	}

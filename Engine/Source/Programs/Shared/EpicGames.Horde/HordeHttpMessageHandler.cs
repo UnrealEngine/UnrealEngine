@@ -14,31 +14,29 @@ using Polly.Timeout;
 namespace EpicGames.Horde
 {
 	/// <summary>
-	/// Helper class to create <see cref="HttpMessageHandler"/> instances for Horde with default resiliance pipeline.
+	/// Concrete implementation of <see cref="IHordeHttpMessageHandler"/> which manages the lifetime of the <see cref="HttpMessageHandler"/> instance.
 	/// </summary>
-	static class HordeHttpMessageHandler
+	class HordeHttpMessageHandler : IHordeHttpMessageHandler, IDisposable
 	{
+		readonly HttpMessageHandler _instance;
+
+		/// <inheritdoc/>
+		public HttpMessageHandler Instance => _instance;
+
 		/// <summary>
-		/// Creates a new message handler with default resilience policies
+		/// Constructor
 		/// </summary>
-		public static HttpMessageHandler Create(ILogger logger)
+		/// <param name="logger"></param>
+		public HordeHttpMessageHandler(ILogger<HordeHttpMessageHandler> logger)
 		{
-			HttpMessageHandler? httpMessageHandler = null;
-			try
-			{
-#pragma warning disable CA2000 // Call dispose on httpMessageHandler (disposed by child handlers)
-				httpMessageHandler = new SocketsHttpHandler();
-				httpMessageHandler = new PolicyHttpMessageHandler(request => CreateDefaultTimeoutRetryPolicy(request, logger)) { InnerHandler = httpMessageHandler };
-				httpMessageHandler = new PolicyHttpMessageHandler(request => CreateDefaultTransientErrorPolicy(request, logger)) { InnerHandler = httpMessageHandler };
-#pragma warning restore CA2000
-				return httpMessageHandler;
-			}
-			catch
-			{
-				httpMessageHandler?.Dispose();
-				throw;
-			}
+			_instance = new SocketsHttpHandler();
+			_instance = new PolicyHttpMessageHandler(request => CreateDefaultTimeoutRetryPolicy(request, logger)) { InnerHandler = _instance };
+			_instance = new PolicyHttpMessageHandler(request => CreateDefaultTransientErrorPolicy(request, logger)) { InnerHandler = _instance };
 		}
+
+		/// <inheritdoc/>
+		public void Dispose()
+			=> _instance.Dispose();
 
 		/// <summary>
 		/// Create a default timeout retry policy
