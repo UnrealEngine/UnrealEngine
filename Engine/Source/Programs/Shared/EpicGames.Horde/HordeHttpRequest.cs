@@ -12,6 +12,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Horde.Jobs;
 
+#pragma warning disable CA2234 // Use Uri instead of string
+
 namespace EpicGames.Horde
 {
 	/// <summary>
