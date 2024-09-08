@@ -41,7 +41,7 @@ namespace DisplayClusterICVFXCameraComponentDetailsCustomizationUtils
 		{
 			int32 CurrentSortOrder = Pair.Value->GetSortOrder();
 
-			int32 DesiredSortOrder;
+			int32 DesiredSortOrder = 0;
 			if (CategoryOrder.Find(Pair.Key, DesiredSortOrder))
 			{
 				CurrentSortOrder = DesiredSortOrder;
