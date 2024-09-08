@@ -101,16 +101,14 @@ namespace EpicGames.Horde.Tools
 		Task<ITool?> CreateDeploymentAsync(ToolDeploymentConfig options, HashedBlobRefValue target, CancellationToken cancellationToken = default);
 
 		/// <summary>
-		/// Gets the storage backend for a particular tool
+		/// Gets the storage backend for this tool
 		/// </summary>
-		/// <returns>Instance of the backend client</returns>
-		IStorageBackend CreateStorageBackend();
+		IStorageBackend GetStorageBackend();
 
 		/// <summary>
-		/// Gets the storage backend for a particular tool
+		/// Gets the storage namespace for this particular tool
 		/// </summary>
-		/// <returns>Instance of the storage client</returns>
-		IStorageClient CreateStorageClient();
+		IStorageNamespace GetStorageNamespace();
 	}
 
 	/// <summary>

@@ -16,9 +16,9 @@ using Microsoft.Extensions.Logging;
 namespace EpicGames.Horde.Storage.Bundles
 {
 	/// <summary>
-	/// Base class for an implementation of <see cref="IStorageClient"/>, providing implementations for some common functionality using bundles.
+	/// Base class for an implementation of <see cref="IStorageNamespace"/>, providing implementations for some common functionality using bundles.
 	/// </summary>
-	public sealed class BundleStorageClient : IStorageClient
+	public sealed class BundleStorageNamespace : IStorageNamespace
 	{
 		readonly IStorageBackend _backend;
 		readonly BundleCache _cache;
@@ -51,7 +51,7 @@ namespace EpicGames.Horde.Storage.Bundles
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BundleStorageClient(IStorageBackend backend, BundleCache cache, BundleOptions? options, ILogger logger)
+		public BundleStorageNamespace(IStorageBackend backend, BundleCache cache, BundleOptions? options, ILogger logger)
 		{
 			_backend = backend;
 			_cache = cache;
@@ -60,33 +60,33 @@ namespace EpicGames.Horde.Storage.Bundles
 		}
 
 		/// <summary>
-		/// Creates a bundle storage client around a memory client backend
+		/// Creates a bundle storage namespace around a memory backend
 		/// </summary>
-		public static BundleStorageClient CreateInMemory(ILogger logger)
+		public static BundleStorageNamespace CreateInMemory(ILogger logger)
 			=> CreateInMemory(null, logger);
 
 		/// <summary>
-		/// Creates a bundle storage client around a memory client backend
+		/// Creates a bundle storage namespace around a memory backend
 		/// </summary>
-		public static BundleStorageClient CreateInMemory(BundleOptions? options, ILogger logger)
+		public static BundleStorageNamespace CreateInMemory(BundleOptions? options, ILogger logger)
 		{
 			MemoryStorageBackend backend = new MemoryStorageBackend();
-			return new BundleStorageClient(backend, BundleCache.None, options, logger);
+			return new BundleStorageNamespace(backend, BundleCache.None, options, logger);
 		}
 
 		/// <summary>
-		/// Creates a bundle storage client around a directory on the filesystem
+		/// Creates a bundle storage namespace around a directory on the filesystem
 		/// </summary>
-		public static BundleStorageClient CreateFromDirectory(DirectoryReference rootDir, BundleCache cache, MemoryMappedFileCache memoryMappedFileCache, ILogger logger)
+		public static BundleStorageNamespace CreateFromDirectory(DirectoryReference rootDir, BundleCache cache, MemoryMappedFileCache memoryMappedFileCache, ILogger logger)
 			=> CreateFromDirectory(rootDir, cache, memoryMappedFileCache, null, logger);
 
 		/// <summary>
-		/// Creates a bundle storage client around a directory on the filesystem
+		/// Creates a bundle storage namespace around a directory on the filesystem
 		/// </summary>
-		public static BundleStorageClient CreateFromDirectory(DirectoryReference rootDir, BundleCache cache, MemoryMappedFileCache memoryMappedFileCache, BundleOptions? options, ILogger logger)
+		public static BundleStorageNamespace CreateFromDirectory(DirectoryReference rootDir, BundleCache cache, MemoryMappedFileCache memoryMappedFileCache, BundleOptions? options, ILogger logger)
 		{
 			FileStorageBackend backend = new FileStorageBackend(new FileObjectStore(rootDir, memoryMappedFileCache), logger);
-			return new BundleStorageClient(backend, cache, options, logger);
+			return new BundleStorageNamespace(backend, cache, options, logger);
 		}
 
 		/// <summary>

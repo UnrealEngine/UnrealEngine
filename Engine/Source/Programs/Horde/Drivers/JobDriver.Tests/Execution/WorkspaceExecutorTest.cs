@@ -113,7 +113,7 @@ namespace JobDriver.Tests.Execution
 			public IServerLogger CreateServerLogger(LogId logId, LogLevel minimumLevel = LogLevel.Information)
 				=> throw new NotImplementedException();
 
-			public IStorageClient CreateStorageClient(string relativePath, string? accessToken = null)
+			public IStorageNamespace GetStorageNamespace(string relativePath, string? accessToken = null)
 				=> throw new NotImplementedException();
 
 			public Task<string?> GetAccessTokenAsync(bool interactive, CancellationToken cancellationToken = default)

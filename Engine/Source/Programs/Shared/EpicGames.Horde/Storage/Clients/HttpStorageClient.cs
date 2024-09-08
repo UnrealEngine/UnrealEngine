@@ -8,19 +8,19 @@ using Microsoft.Extensions.Options;
 namespace EpicGames.Horde.Storage.Clients
 {
 	/// <summary>
-	/// Factory for constructing HttpStorageClient instances
+	/// Factory for constructing storage namespace instances with an HTTP backend
 	/// </summary>
-	public sealed class HttpStorageClientFactory : IStorageClientFactory
+	public sealed class HttpStorageNamespaceFactory : IStorageNamespaceFactory
 	{
 		readonly HttpStorageBackendFactory _backendFactory;
 		readonly BundleCache _bundleCache;
 		readonly IOptionsSnapshot<HordeOptions> _hordeOptions;
-		readonly ILogger<BundleStorageClient> _clientLogger;
+		readonly ILogger<BundleStorageNamespace> _clientLogger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public HttpStorageClientFactory(HttpStorageBackendFactory backendFactory, BundleCache bundleCache, IOptionsSnapshot<HordeOptions> hordeOptions, ILogger<BundleStorageClient> clientLogger)
+		public HttpStorageNamespaceFactory(HttpStorageBackendFactory backendFactory, BundleCache bundleCache, IOptionsSnapshot<HordeOptions> hordeOptions, ILogger<BundleStorageNamespace> clientLogger)
 		{
 			_backendFactory = backendFactory;
 			_bundleCache = bundleCache;
@@ -29,26 +29,26 @@ namespace EpicGames.Horde.Storage.Clients
 		}
 
 		/// <summary>
-		/// Creates a new HTTP storage client
+		/// Creates a new HTTP storage namespace
 		/// </summary>
 		/// <param name="basePath">Base path for all requests</param>
 		/// <param name="accessToken">Custom access token to use for requests</param>
 		/// <param name="withBackendCache"></param>
-		public IStorageClient CreateClientWithPath(string basePath, string? accessToken = null, bool withBackendCache = true)
+		public IStorageNamespace CreateClientWithPath(string basePath, string? accessToken = null, bool withBackendCache = true)
 		{
 			IStorageBackend backend = _backendFactory.CreateBackend(basePath, accessToken, withBackendCache);
-			return new BundleStorageClient(backend, _bundleCache, _hordeOptions.Value.Bundle, _clientLogger);
+			return new BundleStorageNamespace(backend, _bundleCache, _hordeOptions.Value.Bundle, _clientLogger);
 		}
 
 		/// <summary>
-		/// Creates a new HTTP storage client
+		/// Creates a new HTTP storage namespace
 		/// </summary>
 		/// <param name="namespaceId">Namespace to create a client for</param>
 		/// <param name="accessToken">Custom access token to use for requests</param>
 		/// <param name="withBackendCache">Whether to enable the backend cache, which caches full bundles to disk</param>
-		public IStorageClient CreateClient(NamespaceId namespaceId, string? accessToken = null, bool withBackendCache = true) => CreateClientWithPath($"api/v1/storage/{namespaceId}", accessToken, withBackendCache);
+		public IStorageNamespace CreateClient(NamespaceId namespaceId, string? accessToken = null, bool withBackendCache = true) => CreateClientWithPath($"api/v1/storage/{namespaceId}", accessToken, withBackendCache);
 
 		/// <inheritdoc/>
-		IStorageClient? IStorageClientFactory.TryCreateClient(NamespaceId namespaceId) => CreateClient(namespaceId);
+		IStorageNamespace? IStorageNamespaceFactory.TryGetNamespace(NamespaceId namespaceId) => CreateClient(namespaceId);
 	}
 }

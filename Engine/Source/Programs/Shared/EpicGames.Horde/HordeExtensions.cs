@@ -35,7 +35,7 @@ namespace EpicGames.Horde
 			serviceCollection.AddSingleton<BundleCache>(sp => new BundleCache(sp.GetRequiredService<IOptions<HordeOptions>>().Value.BundleCache));
 			serviceCollection.AddSingleton<StorageBackendCache>(CreateBackendCache);
 			serviceCollection.AddSingleton<HttpStorageBackendFactory>();
-			serviceCollection.AddSingleton<HttpStorageClientFactory>();
+			serviceCollection.AddSingleton<HttpStorageNamespaceFactory>();
 			serviceCollection.AddSingleton<IHordeClient>(sp => sp.GetRequiredService<HordeClientFactory>().Create());
 			serviceCollection.AddSingleton<HordeClientFactory>();
 		}

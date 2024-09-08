@@ -68,7 +68,7 @@ namespace EpicGames.Horde.Artifacts
 
 		IBlobRef<DirectoryNode> Open(Artifact artifact)
 		{
-			IStorageClient store = _hordeClient.CreateStorageClient(artifact.Id);
+			IStorageNamespace store = _hordeClient.GetStorageNamespace(artifact.Id);
 			return store.CreateBlobRef<DirectoryNode>(new RefName("default"));
 		}
 

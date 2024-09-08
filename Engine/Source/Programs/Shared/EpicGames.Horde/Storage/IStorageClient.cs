@@ -21,7 +21,7 @@ namespace EpicGames.Horde.Storage
 	/// <summary>
 	/// Interface for the storage system.
 	/// </summary>
-	public interface IStorageClient
+	public interface IStorageNamespace
 	{
 		#region Blobs
 
@@ -104,35 +104,35 @@ namespace EpicGames.Horde.Storage
 		#endregion
 
 		/// <summary>
-		/// Gets a snapshot of the stats for the storage client.
+		/// Gets a snapshot of the stats for the storage namespace.
 		/// </summary>
 		void GetStats(StorageStats stats);
 	}
 
 	/// <summary>
-	/// Allows creating storage clients for different namespaces
+	/// Allows creating storage namespaces for different namespace ids
 	/// </summary>
-	public interface IStorageClientFactory
+	public interface IStorageNamespaceFactory
 	{
 		/// <summary>
-		/// Creates a storage client for the given namespace
+		/// Creates a storage namespace for the given id
 		/// </summary>
 		/// <param name="namespaceId">Namespace to manipulate</param>
-		/// <returns>Storage client instance. May be null if the namespace does not exist.</returns>
-		IStorageClient? TryCreateClient(NamespaceId namespaceId);
+		/// <returns>Storage namespace instance. May be null if the namespace does not exist.</returns>
+		IStorageNamespace? TryGetNamespace(NamespaceId namespaceId);
 	}
 
 	/// <summary>
-	/// Extension methods for <see cref="IStorageClientFactory"/>
+	/// Extension methods for <see cref="IStorageNamespaceFactory"/>
 	/// </summary>
-	public static class StorageClientFactoryExtensions
+	public static class StorageNamespaceFactoryExtensions
 	{
 		/// <summary>
-		/// Creates a new storage client, throwing an exception if it does not exist
+		/// Creates a new storage namespace, throwing an exception if it does not exist
 		/// </summary>
-		public static IStorageClient CreateClient(this IStorageClientFactory factory, NamespaceId namespaceId)
+		public static IStorageNamespace GetNamespace(this IStorageNamespaceFactory factory, NamespaceId namespaceId)
 		{
-			IStorageClient? client = factory.TryCreateClient(namespaceId);
+			IStorageNamespace? client = factory.TryGetNamespace(namespaceId);
 			if (client == null)
 			{
 				throw new InvalidOperationException($"No namespace '{namespaceId}' is configured");
@@ -226,64 +226,64 @@ namespace EpicGames.Horde.Storage
 	}
 
 	/// <summary>
-	/// Extension methods for <see cref="IStorageClient"/>
+	/// Extension methods for <see cref="IStorageNamespace"/>
 	/// </summary>
-	public static class StorageClientExtensions
+	public static class StorageNamespaceExtensions
 	{
 		#region Blobs
 
 		/// <summary>
 		/// Creates a new blob handle by parsing a locator
 		/// </summary>
-		/// <param name="storageClient">Storage client to operate on</param>
+		/// <param name="storageNamespace">Storage namespace to operate on</param>
 		/// <param name="locator">Path to the blob</param>
 		/// <param name="serializerOptions">Options for deserializing the blob</param>
 		/// <returns>New handle to the blob</returns>
-		public static IBlobRef<T> CreateBlobRef<T>(this IStorageClient storageClient, BlobLocator locator, BlobSerializerOptions? serializerOptions = null)
-			=> storageClient.CreateBlobRef(locator).ForType<T>(serializerOptions);
+		public static IBlobRef<T> CreateBlobRef<T>(this IStorageNamespace storageNamespace, BlobLocator locator, BlobSerializerOptions? serializerOptions = null)
+			=> storageNamespace.CreateBlobRef(locator).ForType<T>(serializerOptions);
 
 		/// <summary>
 		/// Creates a new blob reference from a locator and hash
 		/// </summary>
-		/// <param name="storageClient">Storage client to operate on</param>
+		/// <param name="storageNamespace">Storage namespace to operate on</param>
 		/// <param name="hash">Hash of the target blob</param>
 		/// <param name="locator">Path to the blob</param>
 		/// <returns>New handle to the blob</returns>
-		public static IHashedBlobRef CreateBlobRef(this IStorageClient storageClient, IoHash hash, BlobLocator locator)
-			=> HashedBlobRef.Create(hash, storageClient.CreateBlobRef(locator));
+		public static IHashedBlobRef CreateBlobRef(this IStorageNamespace storageNamespace, IoHash hash, BlobLocator locator)
+			=> HashedBlobRef.Create(hash, storageNamespace.CreateBlobRef(locator));
 
 		/// <summary>
 		/// Creates a new blob reference from a locator and hash
 		/// </summary>
-		/// <param name="storageClient">Storage client to operate on</param>
+		/// <param name="storageNamespace">Storage namespace to operate on</param>
 		/// <param name="hash">Hash of the target blob</param>
 		/// <param name="locator">Path to the blob</param>
 		/// <param name="serializerOptions">Options for deserializing the blob</param>
 		/// <returns>New handle to the blob</returns>
-		public static IHashedBlobRef<T> CreateBlobRef<T>(this IStorageClient storageClient, IoHash hash, BlobLocator locator, BlobSerializerOptions? serializerOptions = null)
-			=> HashedBlobRef.Create<T>(hash, storageClient.CreateBlobRef(locator), serializerOptions);
+		public static IHashedBlobRef<T> CreateBlobRef<T>(this IStorageNamespace storageNamespace, IoHash hash, BlobLocator locator, BlobSerializerOptions? serializerOptions = null)
+			=> HashedBlobRef.Create<T>(hash, storageNamespace.CreateBlobRef(locator), serializerOptions);
 
 		/// <summary>
 		/// Create a blob ref from a RefValue
 		/// </summary>
-		public static IHashedBlobRef CreateBlobRef(this IStorageClient store, HashedBlobRefValue refValue)
-			=> store.CreateBlobRef(refValue.Hash, refValue.Locator);
+		public static IHashedBlobRef CreateBlobRef(this IStorageNamespace storageNamespace, HashedBlobRefValue refValue)
+			=> storageNamespace.CreateBlobRef(refValue.Hash, refValue.Locator);
 
 		/// <summary>
 		/// Create a typed blob ref from a RefValue
 		/// </summary>
-		public static IHashedBlobRef<T> CreateBlobRef<T>(this IStorageClient store, HashedBlobRefValue refValue, BlobSerializerOptions? options)
-			=> store.CreateBlobRef<T>(refValue.Hash, refValue.Locator, options);
+		public static IHashedBlobRef<T> CreateBlobRef<T>(this IStorageNamespace storageNamespace, HashedBlobRefValue refValue, BlobSerializerOptions? options)
+			=> storageNamespace.CreateBlobRef<T>(refValue.Hash, refValue.Locator, options);
 
 		class NamedBlobRef : IBlobRef
 		{
-			readonly IStorageClient _storageClient;
+			readonly IStorageNamespace _storageNamespace;
 			readonly RefName _name;
 			readonly RefCacheTime _cacheTime;
 
-			public NamedBlobRef(IStorageClient storageClient, RefName name, RefCacheTime cacheTime = default)
+			public NamedBlobRef(IStorageNamespace storageNamespace, RefName name, RefCacheTime cacheTime = default)
 			{
-				_storageClient = storageClient;
+				_storageNamespace = storageNamespace;
 				_name = name;
 				_cacheTime = cacheTime;
 			}
@@ -295,7 +295,7 @@ namespace EpicGames.Horde.Storage
 
 			public async ValueTask<BlobData> ReadBlobDataAsync(CancellationToken cancellationToken = default)
 			{
-				IHashedBlobRef handle = await _storageClient.ReadRefAsync(_name, _cacheTime, cancellationToken);
+				IHashedBlobRef handle = await _storageNamespace.ReadRefAsync(_name, _cacheTime, cancellationToken);
 				return await handle.ReadBlobDataAsync(cancellationToken);
 			}
 
@@ -309,30 +309,30 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Creates a new blob ref from a ref name
 		/// </summary>
-		/// <param name="storageClient">The store instance to read from</param>
+		/// <param name="storageNamespace">The store instance to read from</param>
 		/// <param name="name">Name of the reference</param>
 		/// <param name="cacheTime">Maximum age for cached responses</param>
 		/// <returns>New handle to the blob</returns>
-		public static IBlobRef CreateBlobRef(this IStorageClient storageClient, RefName name, RefCacheTime cacheTime = default)
-			=> new NamedBlobRef(storageClient, name, cacheTime);
+		public static IBlobRef CreateBlobRef(this IStorageNamespace storageNamespace, RefName name, RefCacheTime cacheTime = default)
+			=> new NamedBlobRef(storageNamespace, name, cacheTime);
 
 		/// <summary>
 		/// Creates a new blob ref from a ref name
 		/// </summary>
-		/// <param name="storageClient">The store instance to read from</param>
+		/// <param name="storageNamespace">The store instance to read from</param>
 		/// <param name="name">Name of the reference</param>
 		/// <param name="cacheTime">Maximum age for cached responses</param>
 		/// <param name="serializerOptions">Options for deserializing the blob</param>
 		/// <returns>New handle to the blob</returns>
-		public static IBlobRef<T> CreateBlobRef<T>(this IStorageClient storageClient, RefName name, RefCacheTime cacheTime = default, BlobSerializerOptions? serializerOptions = null)
-			=> CreateBlobRef(storageClient, name, cacheTime).ForType<T>(serializerOptions);
+		public static IBlobRef<T> CreateBlobRef<T>(this IStorageNamespace storageNamespace, RefName name, RefCacheTime cacheTime = default, BlobSerializerOptions? serializerOptions = null)
+			=> CreateBlobRef(storageNamespace, name, cacheTime).ForType<T>(serializerOptions);
 
 		/// <summary>
 		/// Creates a writer using a refname as a base path
 		/// </summary>
 		/// <param name="store">The store instance to read from</param>
 		/// <param name="refName">Ref name to use as a base path</param>
-		public static IBlobWriter CreateBlobWriter(this IStorageClient store, RefName refName) => store.CreateBlobWriter(refName.ToString());
+		public static IBlobWriter CreateBlobWriter(this IStorageNamespace store, RefName refName) => store.CreateBlobWriter(refName.ToString());
 
 		#endregion
 
@@ -345,7 +345,7 @@ namespace EpicGames.Horde.Storage
 		/// <param name="name">Alias for the blob</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Blobs matching the given handle</returns>
-		public static async Task<BlobAlias?> FindAliasAsync(this IStorageClient store, string name, CancellationToken cancellationToken = default)
+		public static async Task<BlobAlias?> FindAliasAsync(this IStorageNamespace store, string name, CancellationToken cancellationToken = default)
 		{
 			BlobAlias[] aliases = await store.FindAliasesAsync(name, 1, cancellationToken);
 			return aliases.FirstOrDefault();
@@ -363,7 +363,7 @@ namespace EpicGames.Horde.Storage
 		/// <param name="cacheTime">Minimum coherency for any cached value to be returned</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>True if the ref exists, false if it did not exist</returns>
-		public static async Task<bool> RefExistsAsync(this IStorageClient store, RefName name, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default)
+		public static async Task<bool> RefExistsAsync(this IStorageNamespace store, RefName name, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default)
 		{
 			IBlobRef? target = await store.TryReadRefAsync(name, cacheTime, cancellationToken);
 			return target != null;
@@ -377,7 +377,7 @@ namespace EpicGames.Horde.Storage
 		/// <param name="cacheTime">Minimum coherency of any cached result</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>The ref target</returns>
-		public static async Task<IHashedBlobRef> ReadRefAsync(this IStorageClient store, RefName name, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default)
+		public static async Task<IHashedBlobRef> ReadRefAsync(this IStorageNamespace store, RefName name, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default)
 		{
 			IHashedBlobRef? refTarget = await store.TryReadRefAsync(name, cacheTime, cancellationToken);
 			return refTarget ?? throw new RefNameNotFoundException(name);
@@ -386,9 +386,9 @@ namespace EpicGames.Horde.Storage
 		#endregion
 
 		/// <summary>
-		/// Gets a snapshot of the stats for the storage client.
+		/// Gets a snapshot of the stats for the storage namespace.
 		/// </summary>
-		public static StorageStats GetStats(this IStorageClient store)
+		public static StorageStats GetStats(this IStorageNamespace store)
 		{
 			StorageStats stats = new StorageStats();
 			store.GetStats(stats);

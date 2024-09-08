@@ -12,13 +12,13 @@ using EpicGames.Horde.Storage.Backends;
 namespace EpicGames.Horde.Storage.Clients
 {
 	/// <summary>
-	/// Base class for storage clients that wrap a diirect key/value type store without any merging/splitting.
+	/// Base class for storage namespaces that wrap a diirect key/value type store without any merging/splitting.
 	/// </summary>
-	public sealed class KeyValueStorageClient : IStorageClient
+	public sealed class KeyValueStorageNamespace : IStorageNamespace
 	{
 		class Handle : IBlobRef
 		{
-			readonly KeyValueStorageClient _keyValueStorageClient;
+			readonly KeyValueStorageNamespace _keyValueStorageNamespace;
 			readonly BlobLocator _locator;
 
 			/// <inheritdoc/>
@@ -27,9 +27,9 @@ namespace EpicGames.Horde.Storage.Clients
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			public Handle(KeyValueStorageClient keyValueStorageClient, BlobLocator locator)
+			public Handle(KeyValueStorageNamespace keyValueStorageNamespace, BlobLocator locator)
 			{
-				_keyValueStorageClient = keyValueStorageClient;
+				_keyValueStorageNamespace = keyValueStorageNamespace;
 				_locator = locator;
 			}
 
@@ -37,7 +37,7 @@ namespace EpicGames.Horde.Storage.Clients
 			public ValueTask FlushAsync(CancellationToken cancellationToken = default) => default;
 
 			/// <inheritdoc/>
-			public ValueTask<BlobData> ReadBlobDataAsync(CancellationToken cancellationToken = default) => _keyValueStorageClient.ReadBlobAsync(_locator, cancellationToken);
+			public ValueTask<BlobData> ReadBlobDataAsync(CancellationToken cancellationToken = default) => _keyValueStorageNamespace.ReadBlobAsync(_locator, cancellationToken);
 
 			/// <inheritdoc/>
 			public bool TryGetLocator(out BlobLocator locator)
@@ -55,7 +55,7 @@ namespace EpicGames.Horde.Storage.Clients
 
 		class Writer : BlobWriter
 		{
-			readonly KeyValueStorageClient _outer;
+			readonly KeyValueStorageNamespace _outer;
 			readonly string _basePath;
 			byte[] _data = Array.Empty<byte>();
 			int _offset;
@@ -63,7 +63,7 @@ namespace EpicGames.Horde.Storage.Clients
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			public Writer(KeyValueStorageClient outer, string? basePath, BlobSerializerOptions? options)
+			public Writer(KeyValueStorageNamespace outer, string? basePath, BlobSerializerOptions? options)
 				: base(options)
 			{
 				_outer = outer;
@@ -122,15 +122,15 @@ namespace EpicGames.Horde.Storage.Clients
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public KeyValueStorageClient(IStorageBackend backend)
+		public KeyValueStorageNamespace(IStorageBackend backend)
 		{
 			_backend = backend;
 		}
 
 		/// <summary>
-		/// Create an in-memory storage client
+		/// Create an in-memory storage namespace
 		/// </summary>
-		public static KeyValueStorageClient CreateInMemory() => new KeyValueStorageClient(new MemoryStorageBackend());
+		public static KeyValueStorageNamespace CreateInMemory() => new KeyValueStorageNamespace(new MemoryStorageBackend());
 
 		#region Blobs
 

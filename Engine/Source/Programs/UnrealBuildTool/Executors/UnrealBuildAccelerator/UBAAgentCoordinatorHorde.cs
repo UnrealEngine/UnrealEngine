@@ -52,7 +52,7 @@ namespace UnrealBuildTool
 		readonly UBAExecutor _owner;
 		internal StatusUpdateAction? _updateStatus;
 
-		readonly BundleStorageClient _storage = BundleStorageClient.CreateInMemory(NullLogger.Instance);
+		readonly BundleStorageNamespace _storage = BundleStorageNamespace.CreateInMemory(NullLogger.Instance);
 		BlobLocator _ubaAgentLocator;
 
 		readonly ServiceProvider _serviceProvider;

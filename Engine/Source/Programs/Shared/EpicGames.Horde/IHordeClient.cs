@@ -79,9 +79,9 @@ namespace EpicGames.Horde
 		HordeHttpClient CreateHttpClient();
 
 		/// <summary>
-		/// Creates a storage client for the given base path
+		/// Creates a storage namespace for the given base path
 		/// </summary>
-		IStorageClient CreateStorageClient(string relativePath, string? accessToken = null);
+		IStorageNamespace GetStorageNamespace(string relativePath, string? accessToken = null);
 
 		/// <summary>
 		/// Creates a logger device that writes data to the server
@@ -95,28 +95,28 @@ namespace EpicGames.Horde
 	public static class HordeClientExtensions
 	{
 		/// <summary>
-		/// Creates a storage client for a particular namespace
+		/// Creates a storage namespace for a particular id
 		/// </summary>
-		public static IStorageClient CreateStorageClient(this IHordeClient hordeClient, NamespaceId namespaceId, string? accessToken = null)
-			=> hordeClient.CreateStorageClient($"api/v1/storage/{namespaceId}", accessToken);
+		public static IStorageNamespace GetStorageNamespace(this IHordeClient hordeClient, NamespaceId namespaceId, string? accessToken = null)
+			=> hordeClient.GetStorageNamespace($"api/v1/storage/{namespaceId}", accessToken);
 
 		/// <summary>
-		/// Creates a storage client for a particular artifact
+		/// Creates a storage namespace for a particular artifact
 		/// </summary>
-		public static IStorageClient CreateStorageClient(this IHordeClient hordeClient, ArtifactId artifactId)
-			=> hordeClient.CreateStorageClient($"api/v2/artifacts/{artifactId}");
+		public static IStorageNamespace GetStorageNamespace(this IHordeClient hordeClient, ArtifactId artifactId)
+			=> hordeClient.GetStorageNamespace($"api/v2/artifacts/{artifactId}");
 
 		/// <summary>
-		/// Creates a storage client for a particular log
+		/// Creates a storage namespace for a particular log
 		/// </summary>
-		public static IStorageClient CreateStorageClient(this IHordeClient hordeClient, LogId logId)
-			=> hordeClient.CreateStorageClient($"api/v1/logs/{logId}");
+		public static IStorageNamespace GetStorageNamespace(this IHordeClient hordeClient, LogId logId)
+			=> hordeClient.GetStorageNamespace($"api/v1/logs/{logId}");
 
 		/// <summary>
-		/// Creates a storage client for a particular tool
+		/// Creates a storage namespace for a particular tool
 		/// </summary>
-		public static IStorageClient CreateStorageClient(this IHordeClient hordeClient, ToolId toolId)
-			=> hordeClient.CreateStorageClient($"api/v1/tools/{toolId}");
+		public static IStorageNamespace GetStorageNamespace(this IHordeClient hordeClient, ToolId toolId)
+			=> hordeClient.GetStorageNamespace($"api/v1/tools/{toolId}");
 
 		/// <summary>
 		/// Reads a blob storage ref from a path
@@ -129,8 +129,8 @@ namespace EpicGames.Horde
 				return null;
 			}
 
-			IStorageClient storageClient = hordeClient.CreateStorageClient(response.BasePath);
-			return storageClient.CreateBlobRef(response.Target);
+			IStorageNamespace storageNamespace = hordeClient.GetStorageNamespace(response.BasePath);
+			return storageNamespace.CreateBlobRef(response.Target);
 		}
 
 		/// <summary>

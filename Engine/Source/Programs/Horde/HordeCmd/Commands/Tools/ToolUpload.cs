@@ -27,21 +27,21 @@ namespace Horde.Commands
 		public DirectoryReference InputDir { get; set; } = null!;
 
 		readonly HordeHttpClient _hordeHttpClient;
-		readonly HttpStorageClientFactory _httpStorageClientFactory;
+		readonly HttpStorageNamespaceFactory _httpStorageNamespaceFactory;
 
-		public ToolUpload(HordeHttpClient httpClient, HttpStorageClientFactory httpStorageClientFactory)
+		public ToolUpload(HordeHttpClient httpClient, HttpStorageNamespaceFactory httpStorageNamespaceFactory)
 		{
 			_hordeHttpClient = httpClient;
-			_httpStorageClientFactory = httpStorageClientFactory;
+			_httpStorageNamespaceFactory = httpStorageNamespaceFactory;
 		}
 
 		/// <inheritdoc/>
 		public override async Task<int> ExecuteAsync(ILogger logger)
 		{
-			IStorageClient storageClient = _httpStorageClientFactory.CreateClientWithPath($"api/v1/tools/{ToolId}");
+			IStorageNamespace storageNamespace = _httpStorageNamespaceFactory.CreateClientWithPath($"api/v1/tools/{ToolId}");
 
 			IHashedBlobRef<DirectoryNode> target;
-			await using (IBlobWriter writer = storageClient.CreateBlobWriter())
+			await using (IBlobWriter writer = storageNamespace.CreateBlobWriter())
 			{
 				target = await writer.WriteFilesAsync(InputDir);
 			}

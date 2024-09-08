@@ -61,7 +61,7 @@ namespace JobDriver.Tests
 			_serviceCollection.AddSingleton<BundleCache>();
 			_serviceCollection.AddSingleton<StorageBackendCache>();
 			_serviceCollection.AddSingleton<HttpStorageBackendFactory>();
-			_serviceCollection.AddSingleton<HttpStorageClientFactory>();
+			_serviceCollection.AddSingleton<HttpStorageNamespaceFactory>();
 
 			_serviceCollection.Configure<DriverSettings>(settings =>
 			{

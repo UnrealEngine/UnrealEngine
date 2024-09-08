@@ -9,8 +9,8 @@ namespace Horde.Commands.Vcs
 	[Command("vcs", "status", "Find status of local files", Advertise = false)]
 	class VcsStatus : VcsBase
 	{
-		public VcsStatus(IStorageClientFactory storageClientFactory)
-			: base(storageClientFactory)
+		public VcsStatus(IStorageNamespaceFactory storageNamespaceFactory)
+			: base(storageNamespaceFactory)
 		{
 		}
 

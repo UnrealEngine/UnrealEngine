@@ -220,7 +220,7 @@ namespace EpicGames.Horde
 		}
 
 		/// <inheritdoc/>
-		public IStorageClient CreateStorageClient(string basePath, string? accessToken = null)
+		public IStorageNamespace GetStorageNamespace(string basePath, string? accessToken = null)
 		{
 			HttpClient CreateClient()
 			{
@@ -237,7 +237,7 @@ namespace EpicGames.Horde
 			}
 
 			HttpStorageBackend httpStorageBackend = new HttpStorageBackend(basePath, CreateClient, CreateUnauthenticatedHttpClient, _loggerFactory.CreateLogger<HttpStorageBackend>());
-			return new BundleStorageClient(httpStorageBackend, _bundleCache, _hordeOptions.Bundle, _loggerFactory.CreateLogger<BundleStorageClient>());
+			return new BundleStorageNamespace(httpStorageBackend, _bundleCache, _hordeOptions.Bundle, _loggerFactory.CreateLogger<BundleStorageNamespace>());
 		}
 
 		/// <inheritdoc/>

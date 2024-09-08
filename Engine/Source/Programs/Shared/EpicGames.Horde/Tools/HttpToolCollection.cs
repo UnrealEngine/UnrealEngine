@@ -49,10 +49,10 @@ namespace EpicGames.Horde.Tools
 			public Task<ITool?> CreateDeploymentAsync(ToolDeploymentConfig options, HashedBlobRefValue target, CancellationToken cancellationToken = default)
 				=> throw new NotImplementedException();
 
-			public IStorageBackend CreateStorageBackend()
+			public IStorageBackend GetStorageBackend()
 				=> throw new NotImplementedException();
 
-			public IStorageClient CreateStorageClient()
+			public IStorageNamespace GetStorageNamespace()
 				=> throw new NotImplementedException();
 		}
 
@@ -127,7 +127,7 @@ namespace EpicGames.Horde.Tools
 
 		IBlobRef<DirectoryNode> Open(ToolId toolId, BlobLocator locator)
 		{
-			IStorageClient store = _hordeClient.CreateStorageClient(toolId);
+			IStorageNamespace store = _hordeClient.GetStorageNamespace(toolId);
 			return store.CreateBlobRef<DirectoryNode>(locator);
 		}
 

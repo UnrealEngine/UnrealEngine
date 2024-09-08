@@ -131,7 +131,7 @@ namespace Horde.Commands.Compute
 			JsonComputeTask task = JsonSerializer.Deserialize<JsonComputeTask>(data, new JsonSerializerOptions { AllowTrailingCommas = true, PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase })!;
 
 			// Create a sandbox from the data to be uploaded
-			BundleStorageClient storage = BundleStorageClient.CreateInMemory(logger);
+			BundleStorageNamespace storage = BundleStorageNamespace.CreateInMemory(logger);
 			BlobLocator sandbox = await CreateSandboxAsync(TaskFile, storage, cancellationToken);
 
 			// Open a socket and upload the sandbox
@@ -157,7 +157,7 @@ namespace Horde.Commands.Compute
 			return true;
 		}
 
-		static async Task<BlobLocator> CreateSandboxAsync(FileReference taskFile, IStorageClient storage, CancellationToken cancellationToken)
+		static async Task<BlobLocator> CreateSandboxAsync(FileReference taskFile, IStorageNamespace storage, CancellationToken cancellationToken)
 		{
 			await using IBlobWriter writer = storage.CreateBlobWriter();
 
