@@ -10,8 +10,8 @@ namespace Horde.Commands.Vcs
 	[Command("vcs", "clone", "Initialize a directory for VCS-like operations", Advertise = false)]
 	class VcsClone : VcsCheckout
 	{
-		public VcsClone(IStorageNamespaceFactory storageNamespaceFactory)
-			: base(storageNamespaceFactory)
+		public VcsClone(IStorageClient storageClient)
+			: base(storageClient)
 		{
 		}
 

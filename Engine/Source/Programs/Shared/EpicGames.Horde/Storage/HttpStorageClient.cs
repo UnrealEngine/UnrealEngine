@@ -5,12 +5,12 @@ using EpicGames.Horde.Storage.Bundles;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace EpicGames.Horde.Storage.Clients
+namespace EpicGames.Horde.Storage
 {
 	/// <summary>
 	/// Factory for constructing storage namespace instances with an HTTP backend
 	/// </summary>
-	public sealed class HttpStorageNamespaceFactory : IStorageNamespaceFactory
+	public sealed class HttpStorageClient : IStorageClient
 	{
 		readonly HttpStorageBackendFactory _backendFactory;
 		readonly BundleCache _bundleCache;
@@ -20,7 +20,7 @@ namespace EpicGames.Horde.Storage.Clients
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public HttpStorageNamespaceFactory(HttpStorageBackendFactory backendFactory, BundleCache bundleCache, IOptionsSnapshot<HordeOptions> hordeOptions, ILogger<BundleStorageNamespace> clientLogger)
+		public HttpStorageClient(HttpStorageBackendFactory backendFactory, BundleCache bundleCache, IOptionsSnapshot<HordeOptions> hordeOptions, ILogger<BundleStorageNamespace> clientLogger)
 		{
 			_backendFactory = backendFactory;
 			_bundleCache = bundleCache;
@@ -34,7 +34,7 @@ namespace EpicGames.Horde.Storage.Clients
 		/// <param name="basePath">Base path for all requests</param>
 		/// <param name="accessToken">Custom access token to use for requests</param>
 		/// <param name="withBackendCache"></param>
-		public IStorageNamespace CreateClientWithPath(string basePath, string? accessToken = null, bool withBackendCache = true)
+		public IStorageNamespace GetNamespaceWithPath(string basePath, string? accessToken = null, bool withBackendCache = true)
 		{
 			IStorageBackend backend = _backendFactory.CreateBackend(basePath, accessToken, withBackendCache);
 			return new BundleStorageNamespace(backend, _bundleCache, _hordeOptions.Value.Bundle, _clientLogger);
@@ -46,9 +46,9 @@ namespace EpicGames.Horde.Storage.Clients
 		/// <param name="namespaceId">Namespace to create a client for</param>
 		/// <param name="accessToken">Custom access token to use for requests</param>
 		/// <param name="withBackendCache">Whether to enable the backend cache, which caches full bundles to disk</param>
-		public IStorageNamespace CreateClient(NamespaceId namespaceId, string? accessToken = null, bool withBackendCache = true) => CreateClientWithPath($"api/v1/storage/{namespaceId}", accessToken, withBackendCache);
+		public IStorageNamespace GetNamespace(NamespaceId namespaceId, string? accessToken = null, bool withBackendCache = true) => GetNamespaceWithPath($"api/v1/storage/{namespaceId}", accessToken, withBackendCache);
 
 		/// <inheritdoc/>
-		IStorageNamespace? IStorageNamespaceFactory.TryGetNamespace(NamespaceId namespaceId) => CreateClient(namespaceId);
+		IStorageNamespace? IStorageClient.TryGetNamespace(NamespaceId namespaceId) => GetNamespace(namespaceId);
 	}
 }

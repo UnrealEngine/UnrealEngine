@@ -6,7 +6,6 @@ using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Backends;
 using EpicGames.Horde.Storage.Bundles;
-using EpicGames.Horde.Storage.Clients;
 using EpicGames.Horde.Storage.Nodes;
 using Microsoft.Extensions.Logging;
 
@@ -41,8 +40,8 @@ namespace Horde.Commands.Workspace
 		[Description("Outputs stats for the extraction operation.")]
 		public bool Stats { get; set; }
 
-		public WorkspaceSync(HttpStorageNamespaceFactory storageNamespaceFactory, BundleCache bundleCache)
-			: base(storageNamespaceFactory, bundleCache)
+		public WorkspaceSync(HttpStorageClient storageClient, BundleCache bundleCache)
+			: base(storageClient, bundleCache)
 		{
 		}
 

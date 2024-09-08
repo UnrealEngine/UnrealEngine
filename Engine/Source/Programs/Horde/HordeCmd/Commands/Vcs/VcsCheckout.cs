@@ -22,8 +22,8 @@ namespace Horde.Commands.Vcs
 		[CommandLine("-Force")]
 		public bool Force { get; set; }
 
-		public VcsCheckout(IStorageNamespaceFactory storageNamespaceFactory)
-			: base(storageNamespaceFactory)
+		public VcsCheckout(IStorageClient storageClient)
+			: base(storageClient)
 		{
 		}
 

@@ -14,8 +14,8 @@ namespace Horde.Commands.Vcs
 		[CommandLine("-Count")]
 		public int Count { get; set; } = 20;
 
-		public VcsLog(IStorageNamespaceFactory storageNamespaceFactory)
-			: base(storageNamespaceFactory)
+		public VcsLog(IStorageClient storageClient)
+			: base(storageClient)
 		{
 		}
 

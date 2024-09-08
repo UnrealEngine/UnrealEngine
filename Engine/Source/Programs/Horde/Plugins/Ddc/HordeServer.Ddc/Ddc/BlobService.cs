@@ -11,12 +11,12 @@ namespace HordeServer.Ddc
 	{
 		static readonly BlobType s_rawBlobType = new BlobType(new Guid("{03E6C37B-33C1-491F-8541-D3C401B8B8EF}"), 1);
 
-		readonly IStorageNamespaceFactory _storageNamespaceFactory;
+		readonly IStorageClient _storageClient;
 		readonly Tracer _tracer;
 
-		public BlobService(IStorageNamespaceFactory storageNamespaceFactory, Tracer tracer)
+		public BlobService(IStorageClient storageClient, Tracer tracer)
 		{
-			_storageNamespaceFactory = storageNamespaceFactory;
+			_storageClient = storageClient;
 			_tracer = tracer;
 		}
 
@@ -60,13 +60,13 @@ namespace HordeServer.Ddc
 
 		public async Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, CancellationToken cancellationToken = default)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 			return await storageNamespace.FindAliasAsync(GetAlias(blob), cancellationToken) != null;
 		}
 
 		public async Task DeleteObjectAsync(NamespaceId ns, BlobId blob, CancellationToken cancellationToken)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 			string aliasName = GetAlias(blob);
 
 			BlobAlias[] aliases = await storageNamespace.FindAliasesAsync(aliasName, cancellationToken: cancellationToken);
@@ -78,7 +78,7 @@ namespace HordeServer.Ddc
 
 		public async Task<BlobId[]> FilterOutKnownBlobsAsync(NamespaceId ns, IEnumerable<BlobId> blobIds, CancellationToken cancellationToken)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 
 			List<BlobId> unknownBlobIds = new List<BlobId>();
 			foreach (BlobId blobId in blobIds)
@@ -123,7 +123,7 @@ namespace HordeServer.Ddc
 
 		public async Task<BlobContents> GetObjectAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers, bool supportsRedirectUri, bool allowOndemandReplication = true, CancellationToken cancellationToken = default)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 
 			BlobAlias? alias = await storageNamespace.FindAliasAsync(GetAlias(blob), cancellationToken);
 			if (alias == null)
@@ -174,7 +174,7 @@ namespace HordeServer.Ddc
 
 		public async Task<BlobId> PutObjectKnownHashAsync(NamespaceId ns, IBufferedPayload content, BlobId identifier, CancellationToken cancellationToken)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 
 			IHashedBlobRef blobRef;
 			await using (IBlobWriter writer = storageNamespace.CreateBlobWriter())

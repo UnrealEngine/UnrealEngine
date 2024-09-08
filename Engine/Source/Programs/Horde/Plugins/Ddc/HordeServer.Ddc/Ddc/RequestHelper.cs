@@ -12,12 +12,12 @@ namespace HordeServer.Ddc
 {
 	class RequestHelper : IRequestHelper
 	{
-		readonly IStorageNamespaceFactory _storageNamespaceFactory;
+		readonly IStorageClient _storageClient;
 		readonly StorageConfig _storageConfig;
 
-		public RequestHelper(IStorageNamespaceFactory storageNamespaceFactory, IOptionsSnapshot<StorageConfig> storageConfig)
+		public RequestHelper(IStorageClient storageClient, IOptionsSnapshot<StorageConfig> storageConfig)
 		{
-			_storageNamespaceFactory = storageNamespaceFactory;
+			_storageClient = storageClient;
 			_storageConfig = storageConfig.Value;
 		}
 
@@ -28,7 +28,7 @@ namespace HordeServer.Ddc
 
 		public Task<ActionResult?> HasAccessToNamespaceAsync(ClaimsPrincipal user, HttpRequest request, NamespaceId ns, AclAction[] aclActions)
 		{
-			IStorageNamespace? storageNamespace = _storageNamespaceFactory.TryGetNamespace(ns);
+			IStorageNamespace? storageNamespace = _storageClient.TryGetNamespace(ns);
 			if (storageNamespace == null)
 			{
 				return Task.FromResult<ActionResult?>(new ForbidResult());

@@ -8,13 +8,13 @@ namespace HordeServer.Ddc
 {
 	class RefService : IRefService
 	{
-		readonly IStorageNamespaceFactory _storageNamespaceFactory;
+		readonly IStorageClient _storageClient;
 		readonly IReferenceResolver _referenceResolver;
 		readonly IBlobService _blobService;
 
-		public RefService(IStorageNamespaceFactory storageService, IReferenceResolver referenceResolver, IBlobService blobService)
+		public RefService(IStorageClient storageClient, IReferenceResolver referenceResolver, IBlobService blobService)
 		{
-			_storageNamespaceFactory = storageService;
+			_storageClient = storageClient;
 			_referenceResolver = referenceResolver;
 			_blobService = blobService;
 		}
@@ -23,19 +23,19 @@ namespace HordeServer.Ddc
 
 		public async Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 			return await storageNamespace.DeleteRefAsync(GetRefName(bucket, key), cancellationToken);
 		}
 
 		public async Task<bool> ExistsAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 			return await storageNamespace.RefExistsAsync(GetRefName(bucket, key), cancellationToken: cancellationToken);
 		}
 
 		public async Task<(ContentId[], BlobId[])> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, CancellationToken cancellationToken)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 
 			BlobAlias? blobAlias = await storageNamespace.FindAliasAsync(BlobService.GetAlias(blobHash), cancellationToken);
 			if (blobAlias == null)
@@ -125,7 +125,7 @@ namespace HordeServer.Ddc
 
 		public async Task<(RefRecord, BlobContents?)> GetAsync(NamespaceId ns, BucketId bucket, RefId key, string[] fields, bool doLastAccessTracking, CancellationToken cancellationToken)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 
 			DdcRefNode? node = await storageNamespace.TryReadRefTargetAsync<DdcRefNode>(GetRefName(bucket, key), cancellationToken: cancellationToken);
 			if (node == null)
@@ -142,7 +142,7 @@ namespace HordeServer.Ddc
 
 		public async Task<List<BlobId>> GetReferencedBlobsAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 
 			DdcRefNode? node = await storageNamespace.TryReadRefTargetAsync<DdcRefNode>(GetRefName(bucket, key), cancellationToken: cancellationToken);
 			if (node == null)

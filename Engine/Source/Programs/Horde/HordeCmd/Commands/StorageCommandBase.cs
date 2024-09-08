@@ -4,7 +4,6 @@ using System.ComponentModel;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Bundles;
-using EpicGames.Horde.Storage.Clients;
 
 namespace Horde.Commands
 {
@@ -32,14 +31,14 @@ namespace Horde.Commands
 		/// </summary>
 		public BundleCache BundleCache { get; }
 
-		readonly HttpStorageNamespaceFactory _storageNamespaceFactory;
+		readonly HttpStorageClient _storageClient;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public StorageCommandBase(HttpStorageNamespaceFactory storageNamespaceFactory, BundleCache bundleCache)
+		public StorageCommandBase(HttpStorageClient storageClient, BundleCache bundleCache)
 		{
-			_storageNamespaceFactory = storageNamespaceFactory;
+			_storageClient = storageClient;
 
 			BundleCache = bundleCache;
 		}
@@ -51,11 +50,11 @@ namespace Horde.Commands
 		{
 			if (String.IsNullOrEmpty(Path))
 			{
-				return _storageNamespaceFactory.CreateClient(Namespace);
+				return _storageClient.GetNamespace(Namespace);
 			}
 			else
 			{
-				return _storageNamespaceFactory.CreateClientWithPath(Path);
+				return _storageClient.GetNamespaceWithPath(Path);
 			}
 		}
 	}

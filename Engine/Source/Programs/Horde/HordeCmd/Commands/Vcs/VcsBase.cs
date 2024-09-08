@@ -149,14 +149,14 @@ namespace Horde.Commands.Vcs
 		const string DataDir = ".horde";
 		const string StateFileName = "state.dat";
 
-		readonly IStorageNamespaceFactory _storageNamespaceFactory;
+		readonly IStorageClient _storageClient;
 
-		protected VcsBase(IStorageNamespaceFactory storageNamespaceFactory)
+		protected VcsBase(IStorageClient storageClient)
 		{
-			_storageNamespaceFactory = storageNamespaceFactory;
+			_storageClient = storageClient;
 		}
 
-		protected IStorageNamespace GetStorageNamespace() => _storageNamespaceFactory.GetNamespace(NamespaceId);
+		protected IStorageNamespace GetStorageNamespace() => _storageClient.GetNamespace(NamespaceId);
 
 		protected static async Task<WorkspaceState> ReadStateAsync(DirectoryReference rootDir)
 		{

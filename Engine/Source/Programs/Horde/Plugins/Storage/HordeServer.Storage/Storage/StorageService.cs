@@ -32,7 +32,7 @@ namespace HordeServer.Storage
 	/// <summary>
 	/// Interface for the storage service
 	/// </summary>
-	public interface IStorageService : IStorageNamespaceFactory
+	public interface IStorageService : IStorageClient
 	{
 	}
 
@@ -450,12 +450,12 @@ namespace HordeServer.Storage
 
 		internal static ObjectKey GetObjectKey(BlobLocator locator) => new ObjectKey($"{locator.Path}.blob");
 
-		class StorageNamespaceFactory : IStorageNamespaceFactory
+		class StorageClient : IStorageClient
 		{
 			readonly StorageService _storageService;
 			readonly StorageConfig _storageConfig;
 
-			public StorageNamespaceFactory(StorageService storageService, StorageConfig storageConfig)
+			public StorageClient(StorageService storageService, StorageConfig storageConfig)
 			{
 				_storageService = storageService;
 				_storageConfig = storageConfig;
@@ -468,8 +468,8 @@ namespace HordeServer.Storage
 		/// <summary>
 		/// Creates a new storage namespace factory using the current global config value
 		/// </summary>
-		public IStorageNamespaceFactory CreateStorageNamespaceFactory(StorageConfig storageConfig)
-			=> new StorageNamespaceFactory(this, storageConfig);
+		public IStorageClient CreateStorageClient(StorageConfig storageConfig)
+			=> new StorageClient(this, storageConfig);
 
 		/// <inheritdoc/>
 		public async Task StartAsync(CancellationToken cancellationToken)

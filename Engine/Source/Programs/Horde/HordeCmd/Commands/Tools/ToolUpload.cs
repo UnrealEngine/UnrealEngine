@@ -4,7 +4,6 @@ using System.ComponentModel;
 using EpicGames.Core;
 using EpicGames.Horde;
 using EpicGames.Horde.Storage;
-using EpicGames.Horde.Storage.Clients;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Horde.Tools;
 using Microsoft.Extensions.Logging;
@@ -27,18 +26,18 @@ namespace Horde.Commands
 		public DirectoryReference InputDir { get; set; } = null!;
 
 		readonly HordeHttpClient _hordeHttpClient;
-		readonly HttpStorageNamespaceFactory _httpStorageNamespaceFactory;
+		readonly HttpStorageClient _storageClient;
 
-		public ToolUpload(HordeHttpClient httpClient, HttpStorageNamespaceFactory httpStorageNamespaceFactory)
+		public ToolUpload(HordeHttpClient httpClient, HttpStorageClient storageClient)
 		{
 			_hordeHttpClient = httpClient;
-			_httpStorageNamespaceFactory = httpStorageNamespaceFactory;
+			_storageClient = storageClient;
 		}
 
 		/// <inheritdoc/>
 		public override async Task<int> ExecuteAsync(ILogger logger)
 		{
-			IStorageNamespace storageNamespace = _httpStorageNamespaceFactory.CreateClientWithPath($"api/v1/tools/{ToolId}");
+			IStorageNamespace storageNamespace = _storageClient.GetNamespaceWithPath($"api/v1/tools/{ToolId}");
 
 			IHashedBlobRef<DirectoryNode> target;
 			await using (IBlobWriter writer = storageNamespace.CreateBlobWriter())

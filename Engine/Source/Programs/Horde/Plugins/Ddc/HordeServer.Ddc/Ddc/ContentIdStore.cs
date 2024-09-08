@@ -7,11 +7,11 @@ namespace HordeServer.Ddc
 {
 	class ContentIdStore : IContentIdStore
 	{
-		readonly IStorageNamespaceFactory _storageNamespaceFactory;
+		readonly IStorageClient _storageClient;
 
-		public ContentIdStore(IStorageNamespaceFactory storageService)
+		public ContentIdStore(IStorageClient storageClient)
 		{
-			_storageNamespaceFactory = storageService;
+			_storageClient = storageClient;
 		}
 
 		static string GetAlias(BlobId blobId) => BlobService.GetAlias(blobId);
@@ -19,7 +19,7 @@ namespace HordeServer.Ddc
 
 		public async Task<BlobId[]?> ResolveAsync(NamespaceId ns, ContentId contentId, bool mustBeContentId = false, CancellationToken cancellationToken = default)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 
 			BlobAlias? blobAlias = await storageNamespace.FindAliasAsync(GetAlias(contentId), cancellationToken);
 			if (blobAlias == null && !mustBeContentId)
@@ -37,7 +37,7 @@ namespace HordeServer.Ddc
 
 		public async Task PutAsync(NamespaceId ns, ContentId contentId, BlobId blobId, int contentWeight, CancellationToken cancellationToken)
 		{
-			IStorageNamespace storageNamespace = _storageNamespaceFactory.GetNamespace(ns);
+			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
 
 			BlobAlias? blobAlias = await storageNamespace.FindAliasAsync(GetAlias(blobId), cancellationToken);
 			if (blobAlias == null)

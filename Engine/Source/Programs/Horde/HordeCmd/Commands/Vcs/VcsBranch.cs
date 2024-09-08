@@ -12,8 +12,8 @@ namespace Horde.Commands.Vcs
 		[CommandLine(Prefix = "-Name=", Required = true)]
 		public string Name { get; set; } = "";
 
-		public VcsBranch(IStorageNamespaceFactory storageNamespaceFactory)
-			: base(storageNamespaceFactory)
+		public VcsBranch(IStorageClient storageClient)
+			: base(storageClient)
 		{
 		}
 
