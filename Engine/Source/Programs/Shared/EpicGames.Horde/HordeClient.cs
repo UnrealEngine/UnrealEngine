@@ -44,6 +44,7 @@ namespace EpicGames.Horde
 		readonly ILoggerFactory _loggerFactory;
 		readonly ILogger _logger;
 
+		readonly ServerComputeClient _serverComputeClient;
 		BackgroundTask<GrpcChannel>? _grpcChannel;
 
 		/// <inheritdoc/>
@@ -51,6 +52,9 @@ namespace EpicGames.Horde
 
 		/// <inheritdoc/>
 		public IArtifactCollection Artifacts { get; }
+
+		/// <inheritdoc/>
+		public IComputeClient Compute => _serverComputeClient;
 
 		/// <inheritdoc/>
 		public IProjectCollection Projects { get; }
@@ -72,6 +76,8 @@ namespace EpicGames.Horde
 			_loggerFactory = loggerFactory;
 			_logger = _loggerFactory.CreateLogger<HordeClient>();
 
+			_serverComputeClient = CreateComputeClient();
+
 			Artifacts = new ArtifactHttpCollection(this);
 			Projects = new ProjectHttpCollection(this);
 			Secrets = new SecretHttpCollection(this);
@@ -81,6 +87,8 @@ namespace EpicGames.Horde
 		/// <inheritdoc/>
 		public virtual async ValueTask DisposeAsync()
 		{
+			_serverComputeClient.Dispose();
+
 			if (_grpcChannel != null)
 			{
 				await _grpcChannel.DisposeAsync();
@@ -264,7 +272,7 @@ namespace EpicGames.Horde
 			=> new HordeHttpClient(CreateAuthenticatedHttpClient());
 
 		/// <inheritdoc/>
-		public IComputeClient CreateComputeClient()
+		ServerComputeClient CreateComputeClient()
 		{
 			string? sessionId = null;
 			string? jobId = Environment.GetEnvironmentVariable("UE_HORDE_JOBID");

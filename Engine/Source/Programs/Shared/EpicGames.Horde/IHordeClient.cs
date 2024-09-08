@@ -32,6 +32,11 @@ namespace EpicGames.Horde
 		IArtifactCollection Artifacts { get; }
 
 		/// <summary>
+		/// Accessor for the compute client
+		/// </summary>
+		IComputeClient Compute { get; }
+
+		/// <summary>
 		/// Accessor for the project collection
 		/// </summary>
 		IProjectCollection Projects { get; }
@@ -73,11 +78,6 @@ namespace EpicGames.Horde
 		/// Creates a Horde HTTP client 
 		/// </summary>
 		HordeHttpClient CreateHttpClient();
-
-		/// <summary>
-		/// Creates a compute client
-		/// </summary>
-		IComputeClient CreateComputeClient();
 
 		/// <summary>
 		/// Creates a storage client for the given base path

@@ -219,6 +219,7 @@ namespace EpicGames.Horde.Tests
 			public Uri ServerUrl => throw new NotImplementedException();
 
 			public IArtifactCollection Artifacts => throw new NotImplementedException();
+			public IComputeClient Compute => throw new NotImplementedException();
 			public IProjectCollection Projects => throw new NotImplementedException();
 			public ISecretCollection Secrets => throw new NotImplementedException();
 			public IToolCollection Tools => throw new NotImplementedException();
@@ -227,9 +228,6 @@ namespace EpicGames.Horde.Tests
 				=> throw new NotImplementedException();
 
 			public HordeHttpClient CreateHttpClient()
-				=> throw new NotImplementedException();
-
-			public IComputeClient CreateComputeClient()
 				=> throw new NotImplementedException();
 
 			public IStorageClient CreateStorageClient(string relativePath, string? accessToken = null)

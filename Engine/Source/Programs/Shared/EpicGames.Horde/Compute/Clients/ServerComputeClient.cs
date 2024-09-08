@@ -107,7 +107,7 @@ namespace EpicGames.Horde.Compute.Clients
 	/// <summary>
 	/// Helper class to enlist remote resources to perform compute-intensive tasks.
 	/// </summary>
-	public sealed class ServerComputeClient : IComputeClient
+	public sealed class ServerComputeClient : IComputeClient, IDisposable
 	{
 		/// <summary>
 		/// Length of the nonce sent as part of handshaking between initiator and remote
@@ -204,13 +204,6 @@ namespace EpicGames.Horde.Compute.Clients
 			_sessionId = sessionId ?? Guid.NewGuid().ToString();
 			_logger = logger;
 			_externalIpResolver = new ExternalIpResolver(_httpClient);
-		}
-
-		/// <inheritdoc/>
-		public ValueTask DisposeAsync()
-		{
-			Dispose();
-			return new ValueTask();
 		}
 
 		/// <inheritdoc/>

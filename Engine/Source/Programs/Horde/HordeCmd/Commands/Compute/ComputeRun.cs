@@ -78,8 +78,25 @@ namespace Horde.Commands.Compute
 		/// <inheritdoc/>
 		public override async Task<int> ExecuteAsync(ILogger logger)
 		{
-			await using IComputeClient client = CreateComputeClient(logger);
+			if (Local)
+			{
+				await using LocalComputeClient client = new LocalComputeClient(2000, SandboxDir, InProc, logger);
+				return await ExecuteAsync(client, logger);
+			}
+			else if (Loopback)
+			{
+				AgentComputeClient client = new AgentComputeClient(Assembly.GetExecutingAssembly().Location, 2000, logger);
+				return await ExecuteAsync(client, logger);
+			}
+			else
+			{
+				IComputeClient client = _hordeClient.Compute;
+				return await ExecuteAsync(client, logger);
+			}
+		}
 
+		async Task<int> ExecuteAsync(IComputeClient client, ILogger logger)
+		{
 			Requirements? requirements = null;
 			if (Requirements != null)
 			{
@@ -102,22 +119,6 @@ namespace Horde.Commands.Compute
 
 			bool result = await HandleRequestAsync(lease, logger, CancellationToken.None);
 			return result ? 0 : 1;
-		}
-
-		IComputeClient CreateComputeClient(ILogger logger)
-		{
-			if (Local)
-			{
-				return new LocalComputeClient(2000, SandboxDir, InProc, logger);
-			}
-			else if (Loopback)
-			{
-				return new AgentComputeClient(Assembly.GetExecutingAssembly().Location, 2000, logger);
-			}
-			else
-			{
-				return _hordeClient.CreateComputeClient();
-			}
 		}
 
 		/// <inheritdoc/>
