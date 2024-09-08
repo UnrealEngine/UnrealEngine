@@ -475,6 +475,7 @@ static void RenderRaytracedDirectionalShadowVolume(
 	FRDGTextureRef& OutRaytracedShadowsVolume)
 {	
 	const bool bUseRaytracedShadows = IsRayTracingEnabled(Scene.GetShaderPlatform())
+		&& View.IsRayTracingAllowedForView()
 		&& GRHISupportsRayTracing
 		&& GRHISupportsRayTracingShaders
 		&& GVolumetricFogInjectRaytracedLights;
@@ -544,7 +545,7 @@ static void RenderRaytracedDirectionalShadowVolume(
 
 void FDeferredShadingSceneRenderer::PrepareRayTracingVolumetricFogShadows(const FViewInfo& View, const FScene& Scene, TArray<FRHIRayTracingShader*>& OutRayGenShaders)
 {
-	const bool bEnabled = Scene.bHasLightsWithRayTracedShadows && ::ShouldRenderVolumetricFog(&Scene, *View.Family) && GVolumetricFogInjectRaytracedLights;
+	const bool bEnabled = Scene.bHasLightsWithRayTracedShadows && View.IsRayTracingAllowedForView() && ::ShouldRenderVolumetricFog(&Scene, *View.Family) && GVolumetricFogInjectRaytracedLights;
 	if (!bEnabled)
 	{
 		return;
@@ -599,7 +600,7 @@ bool LightHasRayTracedShadows(const FLightSceneInfo* LightSceneInfo, const FScen
 bool LightNeedsSeparateInjectionIntoVolumetricFogForOpaqueShadow(const FViewInfo& View, const FLightSceneInfo* LightSceneInfo, const FVisibleLightInfo& VisibleLightInfo, const FScene& InScene)
 {
 #if RHI_RAYTRACING
-	bool bTestRayTracedShadows = InScene.bHasLightsWithRayTracedShadows;
+	bool bTestRayTracedShadows = InScene.bHasLightsWithRayTracedShadows && View.IsRayTracingAllowedForView();
 #else
 	bool bTestRayTracedShadows = false;
 #endif
@@ -1429,7 +1430,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 					if ((View.ViewMatrices.GetViewOrigin() - LightBounds.Center).SizeSquared() < (FogInfo.VolumetricFogDistance + LightBounds.W) * (FogInfo.VolumetricFogDistance + LightBounds.W))
 					{
 #if RHI_RAYTRACING
-						const bool bRayTracedLight = (Scene->bHasLightsWithRayTracedShadows) ? LightHasRayTracedShadows(LightSceneInfo, ViewFamily) : false;
+						const bool bRayTracedLight = (Scene->bHasLightsWithRayTracedShadows && View.IsRayTracingAllowedForView()) ? LightHasRayTracedShadows(LightSceneInfo, ViewFamily) : false;
 						if (bRayTracedLight)
 						{
 							LightsToInject.RayTracedLights.Add(LightSceneInfo);

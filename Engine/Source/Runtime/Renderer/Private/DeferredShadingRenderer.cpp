@@ -2806,7 +2806,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 
 #if RHI_RAYTRACING
 			// Only used by ray traced shadows
-			if (IsRayTracingEnabled() && Scene->bHasLightsWithRayTracedShadows)
+			if (IsRayTracingEnabled() && Scene->bHasLightsWithRayTracedShadows && Views[0].IsRayTracingAllowedForView())
 			{
 				RenderDitheredLODFadingOutMask(GraphBuilder, Views[0], SceneTextures.Depth.Target);
 			}
@@ -3509,6 +3509,17 @@ bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View)
 		return false;
 	}
 
+	// Path tracer and ray tracing visualization debug modes force ray tracing on, regardless of what the view says
+	if (HasRayTracedOverlay(*View.Family))
+	{
+		return true;
+	}
+
+	if (!View.IsRayTracingAllowedForView())
+	{
+		return false;
+	}
+
 	return ShouldRenderRayTracingAmbientOcclusion(View)
 		|| ShouldRenderRayTracingTranslucency(View)
 		|| ShouldRenderRayTracingSkyLight(Scene->SkyLight, View.GetShaderPlatform())
@@ -3516,13 +3527,12 @@ bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View)
 		|| Scene->bHasLightsWithRayTracedShadows
 		|| ShouldRenderPluginRayTracingGlobalIllumination(View)
         || Lumen::AnyLumenHardwareRayTracingPassEnabled(Scene, View)
-		|| MegaLights::UseHardwareRayTracing(*View.Family)
-		|| HasRayTracedOverlay(*View.Family);
+		|| MegaLights::UseHardwareRayTracing(*View.Family);
 }
 
 bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, const FSceneView* View)
 {
-	if ((View && !IsRayTracingEnabled(View->GetShaderPlatform())) || (!View && !IsRayTracingEnabled()) || (View && !View->bAllowRayTracing))
+	if (View ? !IsRayTracingEnabled(View->GetShaderPlatform()) || !View->IsRayTracingAllowedForView() : !IsRayTracingEnabled())
 	{
 		return false;
 	}

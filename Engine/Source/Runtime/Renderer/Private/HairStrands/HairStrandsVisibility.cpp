@@ -2902,7 +2902,7 @@ static void AddHairMaterialDataPatchPass(
 	}
 
 #if RHI_RAYTRACING
-	const bool bLightingChannel = IsRayTracingEnabled() && OutLightChannelMask == nullptr;
+	const bool bLightingChannel = IsRayTracingEnabled() && View.IsRayTracingAllowedForView() && OutLightChannelMask == nullptr;
 	if (bLightingChannel)
 	{
 		OutLightChannelMask = CreateLigthtChannelMaskTexture(GraphBuilder, View.ViewRect.Size());
@@ -5229,7 +5229,7 @@ void RenderHairStrandsVisibilityBuffer(
 			}
 
 		#if RHI_RAYTRACING
-			if (IsRayTracingEnabled() && VisibilityData.LightChannelMaskTexture == nullptr)
+			if (IsRayTracingEnabled() && View.IsRayTracingAllowedForView() && VisibilityData.LightChannelMaskTexture == nullptr)
 			{
 				VisibilityData.LightChannelMaskTexture = AddHairLightChannelMaskPass(
 					GraphBuilder,

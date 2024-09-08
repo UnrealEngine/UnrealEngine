@@ -672,7 +672,7 @@ static void UpdateAlwaysVisible(const FScene& Scene, FViewInfo& View, FFrustumCu
 #if RHI_RAYTRACING
 	uint32* RESTRICT  RTWords = View.PrimitiveRayTracingVisibilityMap.GetData();
 
-	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform());
+	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
 #endif
 
 	for (int32 WordIndex = TaskWordOffset; WordIndex < TaskWordOffset + int32(TaskConfig.AlwaysVisible.NumWordsPerTask) && WordIndex * NumBitsPerDWORD < BitArrayNumInner; ++WordIndex)
@@ -732,7 +732,7 @@ static int32 FrustumCull(const FScene& Scene, FViewInfo& View, FFrustumCullingFl
 #if RHI_RAYTRACING
 	uint32* RESTRICT  RTWords = View.PrimitiveRayTracingVisibilityMap.GetData();
 
-	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform());
+	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
 #endif
 
 	for (int32 WordIndex = TaskWordOffset; WordIndex < TaskWordOffset + int32(TaskConfig.FrustumCull.NumWordsPerTask) && WordIndex * NumBitsPerDWORD < BitArrayNumInner; WordIndex++)
@@ -1023,7 +1023,7 @@ static void UpdatePrimitiveFading(const FScene& Scene, FViewInfo& View, FSceneVi
 	SCOPE_CYCLE_COUNTER(STAT_UpdatePrimitiveFading);
 
 #if RHI_RAYTRACING
-	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform());
+	const bool bRayTracingEnabled = IsRayTracingEnabled(View.GetShaderPlatform()) && View.IsRayTracingAllowedForView();
 #endif 
 
 	// Should we allow fading transitions at all this frame?  For frames where the camera moved
@@ -1595,7 +1595,7 @@ void FRelevancePacket::ComputeRelevance(FDynamicPrimitiveIndexList& DynamicPrimi
 								}
 #if RHI_RAYTRACING
 								// Only used by ray traced shadows
-								if (IsRayTracingEnabled() && Scene.bHasLightsWithRayTracedShadows)
+								if (IsRayTracingEnabled() && Scene.bHasLightsWithRayTracedShadows && View.IsRayTracingAllowedForView())
 								{
 									if (MarkMask & EMarkMaskBits::StaticMeshFadeOutDitheredLODMapMask)
 									{

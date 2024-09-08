@@ -198,7 +198,7 @@ bool FDeferredShadingSceneRenderer::ShouldRenderVelocities() const
 		bool bWaterSSREnabled = ViewPipelineState.ReflectionsMethodWater == EReflectionsMethod::SSR && ScreenSpaceRayTracing::ShouldRenderScreenSpaceReflectionsWater(View);
 		bool bSSRTemporal = (bSceneSSREnabled || bWaterSSREnabled) && ScreenSpaceRayTracing::IsSSRTemporalPassRequired(View);
 
-		bool bRayTracing = IsRayTracingEnabled();
+		bool bRayTracing = IsRayTracingEnabled() && View.IsRayTracingAllowedForView();
 		bool bDenoise = bRayTracing;
 
 		bool bSSGI = ViewPipelineState.DiffuseIndirectMethod == EDiffuseIndirectMethod::SSGI;
