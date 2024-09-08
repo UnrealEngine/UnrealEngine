@@ -28,6 +28,8 @@ using EpicGames.Horde.Streams;
 using EpicGames.Horde.Tools;
 using EpicGames.Horde.Ugs;
 
+using static EpicGames.Horde.HordeHttpRequest;
+
 #pragma warning disable CA2234
 
 namespace EpicGames.Horde
@@ -66,8 +68,7 @@ namespace EpicGames.Horde
 
 		readonly HttpClient _httpClient;
 
-		static readonly JsonSerializerOptions s_jsonSerializerOptions = CreateJsonSerializerOptions();
-		internal static JsonSerializerOptions JsonSerializerOptions => s_jsonSerializerOptions;
+		internal static JsonSerializerOptions JsonSerializerOptions => HordeHttpRequest.JsonSerializerOptions;
 
 		/// <summary>
 		/// Base address for the Horde server
@@ -90,31 +91,11 @@ namespace EpicGames.Horde
 		}
 
 		/// <summary>
-		/// Create the shared instance of JSON options for HordeHttpClient instances
-		/// </summary>
-		static JsonSerializerOptions CreateJsonSerializerOptions()
-		{
-			JsonSerializerOptions options = new JsonSerializerOptions();
-			ConfigureJsonSerializer(options);
-			return options;
-		}
-
-		/// <summary>
 		/// Configures a JSON serializer to read Horde responses
 		/// </summary>
 		/// <param name="options">options for the serializer</param>
 		public static void ConfigureJsonSerializer(JsonSerializerOptions options)
-		{
-			options.AllowTrailingCommas = true;
-			options.ReadCommentHandling = JsonCommentHandling.Skip;
-			options.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
-			options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-			options.PropertyNameCaseInsensitive = true;
-			options.Converters.Add(new JsonStringEnumConverter());
-			options.Converters.Add(new StringIdJsonConverterFactory());
-			options.Converters.Add(new BinaryIdJsonConverterFactory());
-			options.Converters.Add(new SubResourceIdJsonConverterFactory());
-		}
+			=> HordeHttpRequest.ConfigureJsonSerializer(options);
 
 		#region Connection
 		/// <summary>
@@ -128,6 +109,7 @@ namespace EpicGames.Horde
 		}
 
 		#endregion
+
 		#region Artifacts
 
 		/// <summary>
@@ -551,114 +533,6 @@ namespace EpicGames.Horde
 			string perforceStream = $"//{streamId.ToString().Replace('-', '/')}";
 			return GetAsync<GetUgsMetadataResponse>(_httpClient, $"/ugs/api/metadata?stream={perforceStream}&change={commitId.GetPerforceChange()}&project={projectId}", cancellationToken);
 		}
-		#endregion
-
-		#region Utility Methods
-
-		/// <summary>
-		/// Deletes a resource from an HTTP endpoint
-		/// </summary>
-		/// <param name="httpClient">Http client instance</param>
-		/// <param name="relativePath">The url to retrieve</param>
-		/// <param name="cancellationToken">Cancels the request</param>
-		internal static async Task DeleteAsync(HttpClient httpClient, string relativePath, CancellationToken cancellationToken = default)
-		{
-			using HttpResponseMessage response = await httpClient.DeleteAsync(relativePath, cancellationToken);
-			response.EnsureSuccessStatusCode();
-		}
-
-		/// <summary>
-		/// Gets a resource from an HTTP endpoint and parses it as a JSON object
-		/// </summary>
-		/// <typeparam name="TResponse">The object type to return</typeparam>
-		/// <param name="httpClient">Http client instance</param>
-		/// <param name="relativePath">The url to retrieve</param>
-		/// <param name="cancellationToken">Cancels the request</param>
-		/// <returns>New instance of the object</returns>
-		internal static async Task<TResponse> GetAsync<TResponse>(HttpClient httpClient, string relativePath, CancellationToken cancellationToken = default)
-		{
-			TResponse? response = await httpClient.GetFromJsonAsync<TResponse>(relativePath, s_jsonSerializerOptions, cancellationToken);
-			return response ?? throw new InvalidCastException($"Expected non-null response from GET to {relativePath}");
-		}
-
-		/// <summary>
-		/// Posts an object to an HTTP endpoint as a JSON object, and parses the response object
-		/// </summary>
-		/// <typeparam name="TRequest">The object type to post</typeparam>
-		/// <param name="httpClient">Http client instance</param>
-		/// <param name="relativePath">The url to retrieve</param>
-		/// <param name="request">The object to post</param>
-		/// <param name="cancellationToken">Cancels the request</param>
-		/// <returns>The response parsed into the requested type</returns>
-		internal static async Task<HttpResponseMessage> PostAsync<TRequest>(HttpClient httpClient, string relativePath, TRequest request, CancellationToken cancellationToken = default)
-		{
-			return await httpClient.PostAsJsonAsync<TRequest>(relativePath, request, s_jsonSerializerOptions, cancellationToken);
-		}
-
-		/// <summary>
-		/// Posts an object to an HTTP endpoint as a JSON object, and parses the response object
-		/// </summary>
-		/// <typeparam name="TResponse">The object type to return</typeparam>
-		/// <typeparam name="TRequest">The object type to post</typeparam>
-		/// <param name="httpClient">Http client instance</param>
-		/// <param name="relativePath">The url to retrieve</param>
-		/// <param name="request">The object to post</param>
-		/// <param name="cancellationToken">Cancels the request</param>
-		/// <returns>The response parsed into the requested type</returns>
-		internal static async Task<TResponse> PostAsync<TResponse, TRequest>(HttpClient httpClient, string relativePath, TRequest request, CancellationToken cancellationToken = default)
-		{
-			using (HttpResponseMessage response = await PostAsync<TRequest>(httpClient, relativePath, request, cancellationToken))
-			{
-				if (!response.IsSuccessStatusCode)
-				{
-					string body = await response.Content.ReadAsStringAsync(cancellationToken);
-					throw new HttpRequestException($"{(int)response.StatusCode} ({response.StatusCode}) posting to {new Uri(httpClient.BaseAddress!, relativePath)}: {body}", null, response.StatusCode);
-				}
-
-				TResponse? responseValue = await response.Content.ReadFromJsonAsync<TResponse>(s_jsonSerializerOptions, cancellationToken);
-				return responseValue ?? throw new InvalidCastException($"Expected non-null response from POST to {relativePath}");
-			}
-		}
-
-		/// <summary>
-		/// Puts an object to an HTTP endpoint as a JSON object
-		/// </summary>
-		/// <typeparam name="TRequest">The object type to post</typeparam>
-		/// <param name="httpClient">Http client instance</param>
-		/// <param name="relativePath">The url to write to</param>
-		/// <param name="request">The object to post</param>
-		/// <param name="cancellationToken">Cancels the request</param>
-		/// <returns>Response message</returns>
-		internal static async Task<HttpResponseMessage> PutAsync<TRequest>(HttpClient httpClient, string relativePath, TRequest request, CancellationToken cancellationToken)
-		{
-			return await httpClient.PutAsJsonAsync<TRequest>(relativePath, request, s_jsonSerializerOptions, cancellationToken);
-		}
-
-		/// <summary>
-		/// Puts an object to an HTTP endpoint as a JSON object
-		/// </summary>
-		/// <typeparam name="TResponse">The object type to return</typeparam>
-		/// <typeparam name="TRequest">The object type to post</typeparam>
-		/// <param name="httpClient">Http client instance</param>
-		/// <param name="relativePath">The url to write to</param>
-		/// <param name="request">The object to post</param>
-		/// <param name="cancellationToken">Cancels the request</param>
-		/// <returns>Response message</returns>
-		internal static async Task<TResponse> PutAsync<TResponse, TRequest>(HttpClient httpClient, string relativePath, TRequest request, CancellationToken cancellationToken)
-		{
-			using (HttpResponseMessage response = await httpClient.PutAsJsonAsync<TRequest>(relativePath, request, s_jsonSerializerOptions, cancellationToken))
-			{
-				if (!response.IsSuccessStatusCode)
-				{
-					string body = await response.Content.ReadAsStringAsync(cancellationToken);
-					throw new HttpRequestException($"{response.StatusCode} put to {new Uri(httpClient.BaseAddress!, relativePath)}: {body}", null, response.StatusCode);
-				}
-
-				TResponse? responseValue = await response.Content.ReadFromJsonAsync<TResponse>(s_jsonSerializerOptions, cancellationToken);
-				return responseValue ?? throw new InvalidCastException($"Expected non-null response from PUT to {relativePath}");
-			}
-		}
-
 		#endregion
 	}
 }
