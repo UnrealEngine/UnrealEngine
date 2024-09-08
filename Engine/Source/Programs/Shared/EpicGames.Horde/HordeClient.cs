@@ -36,7 +36,7 @@ namespace EpicGames.Horde
 	/// <summary>
 	/// Default implementation of <see cref="IHordeClient"/>
 	/// </summary>
-	public abstract class HordeClient : IHordeClient
+	public abstract class HordeClient : IHordeClient, IAsyncDisposable
 	{
 		readonly Uri _serverUrl;
 		readonly BundleCache _bundleCache;
@@ -68,7 +68,7 @@ namespace EpicGames.Horde
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public HordeClient(Uri serverUrl, BundleCache bundleCache, IOptionsSnapshot<HordeOptions> hordeOptions, ILoggerFactory loggerFactory)
+		protected HordeClient(Uri serverUrl, BundleCache bundleCache, IOptionsSnapshot<HordeOptions> hordeOptions, ILoggerFactory loggerFactory)
 		{
 			_serverUrl = serverUrl;
 			_bundleCache = bundleCache;
@@ -94,6 +94,8 @@ namespace EpicGames.Horde
 				await _grpcChannel.DisposeAsync();
 				_grpcChannel = null;
 			}
+
+			GC.SuppressFinalize(this);
 		}
 
 		/// <summary>
