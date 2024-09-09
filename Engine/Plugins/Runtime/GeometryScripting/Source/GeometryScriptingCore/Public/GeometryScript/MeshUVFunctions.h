@@ -140,6 +140,40 @@ public:
 
 
 
+UENUM(BlueprintType)
+enum class EGeometryScriptTexelDensityMode : uint8
+{
+	ApplyToIslands,
+	ApplyToWhole,
+	Normalize
+};
+
+USTRUCT(Blueprintable)
+struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptUVTexelDensityOptions
+{
+	GENERATED_BODY()
+public:
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptTexelDensityMode TexelDensityMode = EGeometryScriptTexelDensityMode::ApplyToIslands;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float TargetWorldUnits = 100;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float TargetPixelCount = 1024;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	float TextureResolution = 1024;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bEnableUDIMLayout = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (DisplayName = "Per UDIM Texture Resolution"))
+	TMap<int32, int32> UDIMResolutions;
+};
+
+
 UCLASS(meta = (ScriptName = "GeometryScript_UVs"))
 class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshUVFunctions : public UBlueprintFunctionLibrary
 {
@@ -355,6 +389,19 @@ public:
 		float SplitAngle = 45.0,
 		UGeometryScriptDebug* Debug = nullptr );
 
+
+	/**
+	* Rescales UVs in the UV Channel for a Mesh to match a specified texel density, described by the options passed in. Supports
+	* processing on a subset of UVs via a non-empty Selection.
+	*/
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|UVs", meta=(ScriptMethod, AdvancedDisplay = "UDIMResolutions"))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	ApplyTexelDensityUVScaling( 
+		UDynamicMesh* TargetMesh, 
+		UPARAM(DisplayName = "UV Channel") int UVSetIndex,
+		FGeometryScriptUVTexelDensityOptions Options,
+		FGeometryScriptMeshSelection Selection,
+		UGeometryScriptDebug* Debug = nullptr );
 
 	/**
 	* Recomputes UVs in the UV Channel for a Mesh based on different types of well-defined UV islands, such as existing UV islands, PolyGroups, 

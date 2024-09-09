@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Operators/UVEditorTexelDensityOp.h"
+#include "ParameterizationOps/TexelDensityOp.h"
 
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
@@ -9,10 +9,10 @@
 #include "Selections/MeshConnectedComponents.h"
 #include "Parameterization/MeshUDIMClassifier.h"
 #include "UDIMUtilities.h"
-#include "Math/UVMetrics.h"
+#include "Parameterization/UVMetrics.h"
 
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(UVEditorTexelDensityOp)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(TexelDensityOp)
 
 using namespace UE::Geometry;
 
@@ -261,6 +261,11 @@ void FUVEditorTexelDensityOp::CalculateResult(FProgressCancel* Progress)
 	{
 		TArray<UVTexelDensityOpLocals::TileConnectedComponents> TileComponents;
 		UVTexelDensityOpLocals::CollectIslandComponentsPerTile(*ResultMesh, *ResultMesh->Attributes()->GetUVLayer(UVLayerIndex), Selection, TileComponents, false);
+
+		if(TileComponents.Num() == 0)
+		{
+			return;
+		}
 
 		TSet<int32> ElementsToMove;
 		ElementsToMove.Reserve(TileComponents[0].TileTids.Num() * 3);

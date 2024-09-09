@@ -12,6 +12,7 @@
 #include "Parameterization/MeshLocalParam.h"
 #include "TriangleTypes.h"
 #include "XAtlasWrapper.h"
+#include "ParameterizationOps/TexelDensityOp.h"
 
 #include "Async/ParallelFor.h"
 #include "UDynamicMesh.h"
@@ -600,7 +601,83 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::SetMeshUVsFromCylinderProj
 	return TargetMesh;
 }
 
+UDynamicMesh*
+UGeometryScriptLibrary_MeshUVFunctions::ApplyTexelDensityUVScaling(
+	UDynamicMesh* TargetMesh,
+	int UVSetIndex,
+	FGeometryScriptUVTexelDensityOptions Options,
+	FGeometryScriptMeshSelection Selection,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyTexelDensityUVScaling_InvalidInput", "ApplyTexelDensityUVScaling: TargetMesh is Null"));
+		return TargetMesh;
+	}
 
+
+	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
+	{
+
+		TSharedPtr<FDynamicMesh3> SourceMesh = MakeShared<FDynamicMesh3>(MoveTemp(EditMesh));
+
+		FUVEditorTexelDensityOp Op;
+		
+		Op.OriginalMesh = SourceMesh;
+
+		switch (Options.TexelDensityMode)
+		{
+		case EGeometryScriptTexelDensityMode::ApplyToIslands:
+			Op.TexelDensityMode = EUVTexelDensityOpModes::ScaleIslands;
+			break;
+		case EGeometryScriptTexelDensityMode::ApplyToWhole:
+			Op.TexelDensityMode = EUVTexelDensityOpModes::ScaleGlobal;
+			break;
+		case EGeometryScriptTexelDensityMode::Normalize:
+			Op.TexelDensityMode = EUVTexelDensityOpModes::Normalize;
+			break;
+		default:
+			ensure(false);
+			break;
+		}
+
+
+		TArray<int32> TriangleSelection;
+		Selection.ConvertToMeshIndexArray(*SourceMesh, TriangleSelection, EGeometryScriptIndexType::Triangle);
+
+		Op.TextureResolution = Options.TextureResolution;
+		Op.TargetWorldSpaceMeasurement = Options.TargetWorldUnits;
+		Op.TargetPixelCountMeasurement = Options.TargetPixelCount;
+
+		Op.UVLayerIndex = UVSetIndex;
+		Op.TextureResolution = Options.TextureResolution;
+		Op.SetTransform(FTransformSRT3d::Identity());
+		Op.bMaintainOriginatingUDIM = Options.bEnableUDIMLayout;
+		if (TriangleSelection.Num() > 0)
+		{
+			Op.Selection = TSet<int32>(TriangleSelection);
+		}
+		if (Options.UDIMResolutions.Num() > 0)
+		{
+			Op.TextureResolutionPerUDIM = Options.UDIMResolutions;
+		}
+
+		Op.CalculateResult(nullptr);
+		if (Op.GetResultInfo().Result == EGeometryResultType::Success)
+		{
+			TUniquePtr<FDynamicMesh3> ResultMesh = Op.ExtractResult();
+			EditMesh = MoveTemp(*ResultMesh);
+		}
+		else
+		{
+			EditMesh = MoveTemp(*SourceMesh);
+			UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyTexelDensityUVScaling_ComputeError", "ApplyTexelDensityUVScaling: Error computing result, returning input mesh"));
+		}
+
+	}, EDynamicMeshChangeType::AttributeEdit, EDynamicMeshAttributeChangeFlags::UVs, false);
+
+	return TargetMesh;
+}
 
 UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RecomputeMeshUVs( 
 	UDynamicMesh* TargetMesh, 

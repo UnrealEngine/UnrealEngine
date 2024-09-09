@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Math/UVMetrics.h"
+#include "Parameterization/UVMetrics.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 
@@ -57,8 +57,8 @@ namespace UVMetricsLocals
 
 		double Discriminant = FMath::Sqrt(FMath::Square(a - c) + 4 * FMath::Square(b));
 
-		SingularValues.X = FMath::Sqrt(0.5 * ((a + c) + Discriminant));
-		SingularValues.Y = FMath::Sqrt(0.5 * ((a + c) - Discriminant));
+		SingularValues.X = (float)(FMath::Sqrt(0.5 * ((a + c) + Discriminant)));
+		SingularValues.Y = (float)(FMath::Sqrt(0.5 * ((a + c) - Discriminant)));
 
 		return SingularValues;
 	}
