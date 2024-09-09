@@ -1635,7 +1635,17 @@ bool TMeshSimplification<QuadricErrorType>::RemoveIsolatedTriangle(int tID)
 
 }
 
+template <typename QuadricErrorType>
+void TMeshSimplification<QuadricErrorType>::OnEdgeCollapse(int edgeID, int va, int vb, const FDynamicMesh3::FEdgeCollapseInfo& collapseInfo)
+{
+	// this is for subclasses...
+}
 
+template <typename QuadricErrorType>
+void TMeshSimplification<QuadricErrorType>::OnRemoveIsolatedTriangle(int tId)
+{
+	// this is for subclasses
+}
 
 // Project vertices onto projection target. 
 // We can do projection in parallel if we have .net 

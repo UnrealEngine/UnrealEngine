@@ -326,17 +326,11 @@ protected:
 	bool RemoveIsolatedTriangle(int tID);
 
 
-	// subclasses can override these to implement custom behavior...
-	virtual void OnEdgeCollapse(int edgeID, int va, int vb, const FDynamicMesh3::FEdgeCollapseInfo& collapseInfo)
-	{
-		// this is for subclasses...
-	}
+	// subclasses can override this to implement custom behavior...
+	DYNAMICMESH_API virtual void OnEdgeCollapse(int edgeID, int va, int vb, const FDynamicMesh3::FEdgeCollapseInfo& collapseInfo);
 
-	virtual void OnRemoveIsolatedTriangle(int tId)
-	{
-		// this is for subclasses
-	}
-
+	// subclasses can override this to implement custom behavior...
+	DYNAMICMESH_API virtual void OnRemoveIsolatedTriangle(int tId);
 
 	// Project vertices onto projection target. 
 	DYNAMICMESH_API virtual void FullProjectionPass();
@@ -442,9 +436,6 @@ protected:
 typedef TMeshSimplification< FAttrBasedQuadricErrord >  FAttrMeshSimplification;
 typedef TMeshSimplification < FVolPresQuadricErrord >   FVolPresMeshSimplification;
 typedef TMeshSimplification< FQuadricErrord >           FQEMSimplification;
-
-template<>
-void TMeshSimplification<FAttrBasedQuadricErrord>::OnEdgeCollapse(int edgeID, int va, int vb, const FDynamicMesh3::FEdgeCollapseInfo& collapseInfo);
 
 } // end namespace UE::Geometry
 } // end namespace UE
