@@ -611,6 +611,11 @@ FString FPipInstall::SetupPipInstallCmd(const FString& ParsedReqsFile, const TAr
 		}
 	}
 
+	if (!ScriptSettings->ExtraInstallArgs.IsEmpty())
+	{
+		Cmd += " " + ScriptSettings->ExtraInstallArgs;
+	}
+	 
 	Cmd += " -r \"" + ParsedReqsFile + "\"";
 	
 	return Cmd;
