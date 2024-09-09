@@ -80,8 +80,7 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Setup(TWeakObject
 
 	// NOTE: Subclasses should specify the SubResourceName
 
-	UE::MovieGraph::DefaultRenderer::FCameraInfo CameraInfo = Renderer->GetCameraInfo(LayerData.CameraIdentifier);
-	RenderDataIdentifier.CameraName = CameraInfo.CameraName;
+	RenderDataIdentifier.CameraName = InLayer.CameraName;
 }
 
 void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Teardown()

@@ -859,40 +859,9 @@ void UMoviePipelineDeferredPassBase::BlendPostProcessSettings(FSceneView* InView
 			return;
 		}
 
-		// For sidecar cameras we need to do the blending of PP volumes
+		// For sidecar cameras we need to do the blending of PP volumes and camera PP manually.
 		FVector ViewLocation = OutCamera->GetComponentLocation();
-		for (IInterface_PostProcessVolume* PPVolume : GetWorld()->PostProcessVolumes)
-		{
-			const FPostProcessVolumeProperties VolumeProperties = PPVolume->GetProperties();
-
-			// Skip any volumes which are disabled
-			if (!VolumeProperties.bIsEnabled)
-			{
-				continue;
-			}
-
-			float LocalWeight = FMath::Clamp(VolumeProperties.BlendWeight, 0.0f, 1.0f);
-
-			if (!VolumeProperties.bIsUnbound)
-			{
-				float DistanceToPoint = 0.0f;
-				PPVolume->EncompassesPoint(ViewLocation, 0.0f, &DistanceToPoint);
-
-				if (DistanceToPoint >= 0 && DistanceToPoint < VolumeProperties.BlendRadius)
-				{
-					LocalWeight *= FMath::Clamp(1.0f - DistanceToPoint / VolumeProperties.BlendRadius, 0.0f, 1.0f);
-				}
-				else
-				{
-					LocalWeight = 0.0f;
-				}
-			}
-
-			InView->OverridePostProcessSettings(*VolumeProperties.Settings, LocalWeight);
-		}
-
-		// After blending all post processing volumes, blend the camera's post process settings too
-		InView->OverridePostProcessSettings(OutViewInfo.PostProcessSettings, OutViewInfo.PostProcessBlendWeight);
+		UE::MoviePipeline::DoPostProcessBlend(ViewLocation, GetWorld(), OutViewInfo, InView);
 	}
 }
 
