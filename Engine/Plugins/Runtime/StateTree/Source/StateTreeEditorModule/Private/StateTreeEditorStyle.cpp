@@ -256,9 +256,15 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 		EditableTextStyle.Font.Size = 10.0f;
 		Set("StateTree.Node.Editable", EditableTextStyle);
 
-		Set("StateTree.Node.Normal", FTextBlockStyle(NormalText)
+		FEditableTextBoxStyle EditableTextBlockStyle = FEditableTextBoxStyle(FAppStyle::GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox"));
+		EditableTextStyle.Font = FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont"));
+		EditableTextStyle.Font.Size = 10.0f;
+		Set("StateTree.Node.EditableTextBlock", EditableTextBlockStyle);
+
+		const FTextBlockStyle StateNodeNormalText = FTextBlockStyle(NormalText)
 			.SetFont(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-			.SetFontSize(10));
+			.SetFontSize(10);
+		Set("StateTree.Node.Normal", StateNodeNormalText);
 
 		Set("StateTree.Node.Bold", FTextBlockStyle(NormalText)
 			.SetFont(FAppStyle::GetFontStyle(TEXT("PropertyWindow.BoldFont")))
@@ -268,6 +274,10 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 			.SetColorAndOpacity(FSlateColor::UseSubduedForeground())
 			.SetFont(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 			.SetFontSize(10));
+
+		Set("StateTree.Node.TitleInlineEditableText", FInlineEditableTextBlockStyle()
+			.SetTextStyle(StateNodeNormalText)
+			.SetEditableTextBoxStyle(EditableTextBlockStyle));
 	}
 
 	
