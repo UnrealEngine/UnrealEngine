@@ -491,6 +491,12 @@ void UCustomizableObjectNode::AddPinData(const UEdGraphPin& Pin, UCustomizableOb
 }
 
 
+bool UCustomizableObjectNode::IsExperimental() const
+{
+	return false;
+}
+
+
 TArray<UEdGraphPin*> UCustomizableObjectNode::GetAllOrphanPins() const
 {
 	TArray<UEdGraphPin*> OrphanPins;

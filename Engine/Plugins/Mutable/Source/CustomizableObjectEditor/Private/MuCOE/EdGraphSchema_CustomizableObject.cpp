@@ -403,7 +403,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierMorphMeshSection>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierClipMorph>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierClipWithMesh>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierClipDeform>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierClipWithUVMask>(),
 		};
 
@@ -415,7 +414,6 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		{
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentMesh>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentMeshAddTo>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentPassthroughMesh>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentSwitch>(),
 		};
@@ -434,21 +432,12 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorphStackDefinition>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorphStackApplication>(),
 			// ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshGeometryOperation>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshReshape>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeAnimationPose>(),
 		};
 
 		AddNewNodeCategoryActionsFiltered(MeshTemplateNodes, ContextMenuBuilder, TEXT("Mesh"), GeneralGrouping, Filter);
 	}
-
-	{
-		UCustomizableObjectNode* PoseMeshTemplateNodes[]
-		{
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeAnimationPose>(),
-		};
-
-		AddNewNodeCategoryActionsFiltered(PoseMeshTemplateNodes, ContextMenuBuilder, TEXT("PoseMesh"), GeneralGrouping, Filter);
-	}
-
+	
 	{
 		UCustomizableObjectNode* TextureTemplateNodes[] =
 		{
@@ -540,6 +529,17 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 		};
 
 		AddNewNodeCategoryActionsFiltered(ProjectorTemplateNodes, ContextMenuBuilder, TEXT("Projector"), GeneralGrouping, Filter);
+	}
+	
+	{
+		UCustomizableObjectNode* ExperimentalTemplateNodes[] =
+		{
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeComponentPassthroughMesh>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshReshape>(),
+			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeModifierClipDeform>(),
+		};
+
+		AddNewNodeCategoryActionsFiltered(ExperimentalTemplateNodes, ContextMenuBuilder, TEXT("Experimental"), GeneralGrouping, Filter);
 	}
 
 	{

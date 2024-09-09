@@ -36,6 +36,12 @@ void UCustomizableObjectNodeModifierClipDeform::BackwardsCompatibleFixup(int32 C
 }
 
 
+bool UCustomizableObjectNodeModifierClipDeform::IsExperimental() const
+{
+	return true;
+}
+
+
 UEdGraphPin* UCustomizableObjectNodeModifierClipDeform::ClipShapePin() const
 {
 	return FindPin(TEXT("Clip Shape"), EGPD_Input);

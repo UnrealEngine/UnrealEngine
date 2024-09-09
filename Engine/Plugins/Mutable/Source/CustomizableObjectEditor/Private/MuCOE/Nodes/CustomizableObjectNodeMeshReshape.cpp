@@ -60,6 +60,12 @@ FString UCustomizableObjectNodeMeshReshape::GetRefreshMessage() const
 }
 
 
+bool UCustomizableObjectNodeMeshReshape::IsExperimental() const
+{
+	return true;
+}
+
+
 void UCustomizableObjectNodeMeshReshape::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);

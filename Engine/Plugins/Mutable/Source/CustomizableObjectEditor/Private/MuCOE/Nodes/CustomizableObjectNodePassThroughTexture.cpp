@@ -44,11 +44,11 @@ FText UCustomizableObjectNodePassThroughTexture::GetNodeTitle(ENodeTitleType::Ty
 		FFormatNamedArguments Args;
 		Args.Add(TEXT("TextureName"), FText::FromString(Texture->GetName()));
 
-		return FText::Format(LOCTEXT("PassThrough Texture_Title", "{TextureName}\nPassThrough Texture"), Args);
+		return FText::Format(LOCTEXT("Passthrough Texture_Title", "{TextureName}\nPassthrough Texture"), Args);
 	}
 	else
 	{
-		return LOCTEXT("PassThrough Texture", "PassThrough Texture");
+		return LOCTEXT("Passthrough Texture", "Passthrough Texture");
 	}
 }
 

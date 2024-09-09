@@ -91,10 +91,6 @@ UCustomizableObject* UCustomizableObjectEditorFunctionLibrary::NewCustomizableOb
 	}
 	
 	UCustomizableObjectFactory* Factory = NewObject<UCustomizableObjectFactory>();
-	Factory->CreationSettings.bEmptyObject = false;
-	Factory->CreationSettings.bIsChildObject = Parameters.ParentObject != nullptr;
-	Factory->CreationSettings.ParentObject = Parameters.ParentObject;
-	Factory->CreationSettings.GroupNodeName = Parameters.ParentGroupNode;
 
 	const FString PackagePath = FPackageName::GetLongPackagePath(PackageName);
 

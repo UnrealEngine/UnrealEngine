@@ -19,4 +19,5 @@ public:
 
 	// SGraphNode interface
     virtual TSharedPtr<SGraphPin> CreatePinWidget(UEdGraphPin* Pin) const override;
+	virtual void CreateBelowPinControls(TSharedPtr<SVerticalBox> MainBox) override;
 };

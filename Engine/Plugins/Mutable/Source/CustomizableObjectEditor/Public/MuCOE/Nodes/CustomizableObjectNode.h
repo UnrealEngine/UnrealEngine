@@ -323,6 +323,10 @@ protected:
 	/** Attach data to a given pin. */
 	void AddPinData(const UEdGraphPin& Pin, UCustomizableObjectNodePinData& PinData);
 
+public:
+	/** Return true to mark this node as experimental. */
+	virtual bool IsExperimental() const;
+	
 private:
 	/** Data attached to a given pin. Not all pins contain data.
 	 * Data must be eliminated once the pins is removed. This is done automatically on CustomRemovePin.

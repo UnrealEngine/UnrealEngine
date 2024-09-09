@@ -131,6 +131,12 @@ void UCustomizableObjectNodeComponentPassthroughMesh::AllocateDefaultPins(UCusto
 }
 
 
+bool UCustomizableObjectNodeComponentPassthroughMesh::IsExperimental() const
+{
+	return true;
+}
+
+
 FText UCustomizableObjectNodeComponentPassthroughMesh::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
 	if (TitleType == ENodeTitleType::ListView)

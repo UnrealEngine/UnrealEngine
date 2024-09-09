@@ -190,6 +190,6 @@ void UCustomizableObjectGraph::AddEssentialGraphNodes()
 	if (!bGraphHasBase)
 	{
 		UCustomizableObjectNodeObject* NodeTemplate = NewObject<UCustomizableObjectNodeObject>();
-		UCustomizableObjectNodeObject* BaseObjectNode = Cast<UCustomizableObjectNodeObject>(FCustomizableObjectSchemaAction_NewNode::CreateNode(this, nullptr, FVector2D::ZeroVector, Cast<UEdGraphNode>(NodeTemplate)));
+		FCustomizableObjectSchemaAction_NewNode::CreateNode(this, nullptr, FVector2D::ZeroVector, Cast<UEdGraphNode>(NodeTemplate));
 	}
 }
