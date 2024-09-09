@@ -46,7 +46,7 @@ FBasicRayTracingPipeline GetBasicRayTracingPipeline(FRHICommandList& RHICmdList,
 		
 	FRayTracingShaderBindingTableInitializer SBTInitializer;
 	SBTInitializer.ShaderBindingMode = ERayTracingShaderBindingMode::RTPSO;
-	SBTInitializer.HitGroupIndexingMode = ERayTracingHitGroupIndexingMode::Allow;
+	SBTInitializer.HitGroupIndexingMode = ERayTracingHitGroupIndexingMode::Disallow;
 	SBTInitializer.NumGeometrySegments = 1;
 	SBTInitializer.NumShaderSlotsPerGeometrySegment = RAY_TRACING_NUM_SHADER_SLOTS;
 	SBTInitializer.NumMissShaderSlots = 1;
