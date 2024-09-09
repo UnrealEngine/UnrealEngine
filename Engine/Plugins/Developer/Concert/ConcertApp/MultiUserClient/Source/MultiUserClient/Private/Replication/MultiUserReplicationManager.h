@@ -6,6 +6,7 @@
 #include "IConcertSession.h"
 #include "Client/UnifiedClientView.h"
 #include "Client/Offline/OfflineClientManager.h"
+#include "Misc/AnalyticsHandler.h"
 #include "Misc/ChangeLevelHandler.h"
 #include "Misc/Notification/ReplicationUserNotifier.h"
 #include "Misc/PreventReplicatedPropertyTransaction.h"
@@ -158,7 +159,9 @@ namespace UE::MultiUserClient::Replication
 			FPreventReplicatedPropertyTransaction PreventReplicatedPropertyTransaction;
 			/** This system notifies users when requests go wrong */
 			FReplicationUserNotifier UserNotifier;
-			
+			/** Sends analytics data about replication use. */
+			FAnalyticsHandler AnalyticsHandler;
+
 			FConnectedState(TSharedRef<IConcertSyncClient> InClient, FReplicationDiscoveryContainer& InDiscoveryContainer);
 		};
 		/** Set when connected to a replication session. */

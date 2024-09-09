@@ -4,16 +4,14 @@
 
 #include "ConcertLogGlobal.h"
 #include "IConcertSyncClient.h"
+#include "Misc/AnalyticsHandler.h"
 #include "Replication/ChangeOperationTypes.h"
 #include "Replication/IConcertClientReplicationManager.h"
 #include "Replication/IOfflineReplicationClient.h"
 #include "Replication/Misc/StreamAndAuthorityPredictionUtils.h"
 
 #include "Containers/Ticker.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Framework/Notifications/NotificationManager.h"
 #include "UObject/Package.h"
-#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "FMultiUserReplicationManager"
 
@@ -281,10 +279,17 @@ namespace UE::MultiUserClient::Replication
 		return false;
 	}
 
-	FMultiUserReplicationManager::FConnectedState::FConnectedState(TSharedRef<IConcertSyncClient> InClient, FReplicationDiscoveryContainer& InDiscoveryContainer)
+	FMultiUserReplicationManager::FConnectedState::FConnectedState(
+		TSharedRef<IConcertSyncClient> InClient, FReplicationDiscoveryContainer& InDiscoveryContainer
+	)
 		: Client(InClient)
 		, QueryService(*InClient)
-		, OnlineClientManager(InClient, InClient->GetConcertClient()->GetCurrentSession().ToSharedRef(), InDiscoveryContainer, QueryService.GetStreamAndAuthorityQueryService())
+		, OnlineClientManager(
+			  InClient,
+			  InClient->GetConcertClient()->GetCurrentSession().ToSharedRef(),
+			  InDiscoveryContainer,
+			  QueryService.GetStreamAndAuthorityQueryService()
+		  )
 		, OfflineClientManager(*InClient, OnlineClientManager)
 		, UnifiedClientView(*InClient, OnlineClientManager, OfflineClientManager)
 		, MuteManager(*InClient, QueryService.GetMuteStateQueryService(), OnlineClientManager.GetAuthorityCache())
@@ -293,6 +298,7 @@ namespace UE::MultiUserClient::Replication
 		, ChangeLevelHandler(OnlineClientManager.GetLocalClient().GetClientEditModel().Get())
 		, PreventReplicatedPropertyTransaction(*InClient, OnlineClientManager, MuteManager)
 		, UserNotifier(*InClient->GetConcertClient(), OnlineClientManager, MuteManager)
+		, AnalyticsHandler(*InClient->GetConcertClient(), OnlineClientManager)
 	{}
 }
 
