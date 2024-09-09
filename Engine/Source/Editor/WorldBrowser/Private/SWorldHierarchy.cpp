@@ -28,6 +28,7 @@
 #include "DragAndDrop/AssetDragDropOp.h"
 
 #include "SWorldHierarchyImpl.h"
+#include "WorldBrowserConfig.h"
 
 #define LOCTEXT_NAMESPACE "WorldBrowser"
 
@@ -54,31 +55,24 @@ bool SWorldHierarchy::IsColumnVisible(FName Column) const
 	const TSharedPtr<SWorldHierarchyImpl> WidgetPin = WeakWorldHierarchyImpl.Pin();
 	return WidgetPin
 		? WidgetPin->IsColumnVisible(Column)
-		: VisibilityState.IsColumnVisible(Column);
+		: SWorldHierarchyImpl::IsVisibleInConfig(Column);
 }
 
 void SWorldHierarchy::SetColumnVisible(FName Column, bool bVisible)
 {
-	const bool bIsKnownColumn = VisibilityState.SetVisibilityIfValidColumn(Column, bVisible);
-	if (!bIsKnownColumn)
-	{
-		return;
-	}
-	
 	if (const TSharedPtr<SWorldHierarchyImpl> WidgetPin = WeakWorldHierarchyImpl.Pin())
 	{
 		WidgetPin->SetColumnVisible(Column, bVisible);
+	}
+	else
+	{
+		// By documentation, SetColumnVisible does not save into the config. Only direct user action should do that.
+		SWorldHierarchyImpl::SetWillBeVisibleInConfigTransient(Column, bVisible);
 	}
 }
 
 void SWorldHierarchy::OnBrowseWorld(UWorld* InWorld)
 {
-	// If the widget is about to be destroyed, capture the widget's column visibility state, so it can be re-applied later.
-	if (const TSharedPtr<SWorldHierarchyImpl> Widget = WeakWorldHierarchyImpl.Pin())
-	{
-		VisibilityState.CaptureState(*Widget);
-	}
-	
 	// Remove all binding to an old world
 	ChildSlot
 	[
@@ -109,7 +103,6 @@ void SWorldHierarchy::OnBrowseWorld(UWorld* InWorld)
 			FWorldBrowserModule& WorldBrowserModule = FModuleManager::GetModuleChecked<FWorldBrowserModule>("WorldBrowser");
 			WorldModel = WorldBrowserModule.SharedWorldModel(InWorld);
 
-			TSharedPtr<SWorldHierarchyImpl> HierarchyImpl;
 			ChildSlot
 			[
 				SNew(SBorder)
@@ -172,14 +165,11 @@ void SWorldHierarchy::OnBrowseWorld(UWorld* InWorld)
 					.FillHeight(1.f)
 					.Padding(0.f, 4.f, 0.f ,0.f)
 					[
-						SAssignNew(HierarchyImpl, SWorldHierarchyImpl)
+						SAssignNew(WeakWorldHierarchyImpl, SWorldHierarchyImpl)
 						.InWorldModel(WorldModel)
 					]
 				]
 			];
-
-			WeakWorldHierarchyImpl = HierarchyImpl;
-			VisibilityState.ApplyStateTo(*HierarchyImpl);
 		}
 	}
 }
