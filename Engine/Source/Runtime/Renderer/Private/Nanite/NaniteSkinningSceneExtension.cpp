@@ -201,9 +201,6 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(
 	FNaniteSkinningParameters* OutParams
 )
 {
-	const float CurrentDeltaTime = DeltaTime;
-	DeltaTime = 0.0f;
-
 	if (!IsEnabled())
 	{
 		return;
@@ -265,6 +262,23 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(
 		BoneObjectSpaceBuffer	= Buffers->BoneObjectSpaceBuffer.ResizeBufferIfNeeded(GraphBuilder, MinObjectSpaceDataSize);
 		TransformBuffer			= Buffers->TransformDataBuffer.ResizeBufferIfNeeded(GraphBuilder, MinTransformDataSize);
 	}
+
+	if (OutParams != nullptr)
+	{
+		OutParams->SkinningHeaders	= GraphBuilder.CreateSRV(HeaderBuffer);
+		OutParams->BoneHierarchy	= GraphBuilder.CreateSRV(BoneHierarchyBuffer);
+		OutParams->BoneObjectSpace	= GraphBuilder.CreateSRV(BoneObjectSpaceBuffer);
+		OutParams->BoneTransforms	= GraphBuilder.CreateSRV(TransformBuffer);
+	}
+}
+
+void FSkinningSceneExtension::PerformSkinning(
+	FNaniteSkinningParameters& Parameters,
+	FRDGBuilder& GraphBuilder
+)
+{
+	const float CurrentDeltaTime = DeltaTime;
+	DeltaTime = 0.0f;
 
 	if (auto TransformProvider = Scene->GetExtensionPtr<FSkinningTransformProvider>())
 	{
@@ -349,19 +363,11 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(
 				IndiciesView,
 				CurrentDeltaTime,
 				GraphBuilder,
-				TransformBuffer
+ 				Parameters.BoneTransforms->GetParent()
 			);
 
 			TransformProvider->Broadcast(Ranges, Context);
 		}
-	}
-
-	if (OutParams != nullptr)
-	{
-		OutParams->SkinningHeaders	= GraphBuilder.CreateSRV(HeaderBuffer);
-		OutParams->BoneHierarchy	= GraphBuilder.CreateSRV(BoneHierarchyBuffer);
-		OutParams->BoneObjectSpace	= GraphBuilder.CreateSRV(BoneObjectSpaceBuffer);
-		OutParams->BoneTransforms	= GraphBuilder.CreateSRV(TransformBuffer);
 	}
 }
 
@@ -958,6 +964,7 @@ void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(
 	FNaniteSkinningParameters Parameters;
 	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters);
 	SceneUniformBuffer.Set(SceneUB::NaniteSkinning, Parameters);
+	SceneData->PerformSkinning(Parameters, GraphBuilder);
 }
 
 void FSkinningSceneExtension::GetSkinnedPrimitives(TArray<FPrimitiveSceneInfo*>& OutPrimitives) const

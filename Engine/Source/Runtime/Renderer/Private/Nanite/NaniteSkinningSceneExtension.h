@@ -152,6 +152,11 @@ private:
 		FNaniteSkinningParameters* OutParams = nullptr
 	);
 
+	void PerformSkinning(
+		FNaniteSkinningParameters& Parameters,
+		FRDGBuilder& GraphBuilder
+	);
+
 	bool ProcessBufferDefragmentation();
 
 	// FTickableGameObject
