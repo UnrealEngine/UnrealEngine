@@ -188,35 +188,20 @@ namespace HordeServer.Agents
 		/// <summary>
 		/// Register a new agent
 		/// </summary>
-		/// <param name="name">Name of the agent</param>
-		/// <param name="ephemeral">Whether the agent is ephemeral or not</param>
-		/// <param name="enrollmentKey">Key for enrolling the agent</param>
+		/// <param name="options">Parameters for new agent</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns>Unique id for the agent</returns>
-		public Task<IAgent> CreateAgentAsync(string name, bool ephemeral, string enrollmentKey, CancellationToken cancellationToken = default)
-		{
-			return CreateAgentAsync(new AgentId(name), ephemeral, enrollmentKey, cancellationToken);
-		}
-
-		/// <summary>
-		/// Register a new agent
-		/// </summary>
-		/// <param name="agentId">Agent id</param>
-		/// <param name="ephemeral">Whether the agent is ephemeral or not</param>
-		/// <param name="enrollmentKey">Key for enrolling the agent</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns>Unique id for the agent</returns>
-		public async Task<IAgent> CreateAgentAsync(AgentId agentId, bool ephemeral, string enrollmentKey, CancellationToken cancellationToken = default)
+		/// <returns>Unique ID for the agent</returns>
+		public async Task<IAgent> CreateAgentAsync(CreateAgentOptions options, CancellationToken cancellationToken = default)
 		{
 			for (; ; )
 			{
-				IAgent? agent = await Agents.GetAsync(agentId, cancellationToken);
+				IAgent? agent = await Agents.GetAsync(options.Id, cancellationToken);
 				if (agent == null)
 				{
-					return await Agents.AddAsync(agentId, ephemeral, enrollmentKey, cancellationToken);
+					return await Agents.AddAsync(options, cancellationToken);
 				}
 
-				agent = await agent.TryResetAsync(ephemeral, enrollmentKey, cancellationToken);
+				agent = await agent.TryResetAsync(options.Ephemeral, options.EnrollmentKey, cancellationToken);
 				if (agent != null)
 				{
 					return agent;
@@ -387,6 +372,7 @@ namespace HordeServer.Agents
 		{
 			RpcAgentCapabilities caps = new (capabilities);
 			caps.Properties.Clear();
+			caps.Properties.AddRange(agent.ServerDefinedProperties);
 			caps.Properties.AddRange(AgentExtensions.RemoveServerDefinedProperties(capabilities.Properties));
 			return caps;
 		}

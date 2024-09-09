@@ -58,6 +58,7 @@ namespace HordeServer.Agents
 			bool IAgent.Deleted => _document.Deleted;
 			string? IAgent.Version => _document.Version;
 			string? IAgent.Comment => _document.Comment;
+			IReadOnlyList<string> IAgent.ServerDefinedProperties => _document.ServerDefinedProperties ?? DefaultProperties;
 			IReadOnlyList<string> IAgent.Properties => _document.Properties ?? DefaultProperties;
 			IReadOnlyDictionary<string, int> IAgent.Resources => _document.Resources ?? DefaultResources;
 			string? IAgent.LastUpgradeVersion => _document.LastUpgradeVersion;
@@ -162,7 +163,8 @@ namespace HordeServer.Agents
 
 			[BsonElement("Version2")]
 			public string? Version { get; set; }
-
+			
+			public List<string>? ServerDefinedProperties { get; set; }
 			public List<string>? Properties { get; set; }
 			public Dictionary<string, int>? Resources { get; set; }
 
@@ -545,12 +547,15 @@ namespace HordeServer.Agents
 		}
 
 		/// <inheritdoc/>
-		public async Task<IAgent> AddAsync(AgentId id, bool ephemeral, string enrollmentKey, CancellationToken cancellationToken)
+		public async Task<IAgent> AddAsync(CreateAgentOptions options, CancellationToken cancellationToken)
 		{
-			AgentDocument document = new AgentDocument(id, ephemeral, enrollmentKey);
-			document.LastOnlineTime = _clock.UtcNow;
-			document.DocumentVersion = 2;
-
+			AgentDocument document = new (options.Id, options.Ephemeral, options.EnrollmentKey)
+			{
+				DocumentVersion = 2,
+				ServerDefinedProperties = options.ServerDefinedProperties?.ToList(),
+				LastOnlineTime = _clock.UtcNow,
+			};
+			
 			await _agentCollection.InsertOneAsync(document, null, cancellationToken);
 			return new Agent(this, document, null);
 		}
@@ -736,7 +741,6 @@ namespace HordeServer.Agents
 			return await _agentCollection.FindOneAndUpdateAsync<AgentDocument>(filter, updateWithIndex, new FindOneAndUpdateOptions<AgentDocument, AgentDocument> { ReturnDocument = ReturnDocument.After }, cancellationToken);
 		}
 
-		/// <inheritdoc/>
 		async Task<Agent?> TryUpdateSettingsAsync(Agent agent, UpdateAgentOptions options, CancellationToken cancellationToken)
 		{
 			// Update the database
@@ -812,7 +816,6 @@ namespace HordeServer.Agents
 			return await CreateAgentObjectAsync(newDocument, agent.Session, cancellationToken);
 		}
 
-		/// <inheritdoc/>
 		async Task<Agent?> TryUpdateSessionAsync(Agent agent, UpdateSessionOptions options, CancellationToken cancellationToken)
 		{
 			AgentId agentId = agent.Document.Id;
