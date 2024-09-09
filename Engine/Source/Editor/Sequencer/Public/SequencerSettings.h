@@ -482,6 +482,21 @@ public:
 	/** Sets the saved view density */
 	void SetViewDensity(FName InViewDensity);
 
+	/** Gets the asset browser width */
+	float GetAssetBrowserWidth() const { return AssetBrowserWidth; }
+	/** Sets the asset browser width */
+	void SetAssetBrowserWidth(float InAssetBrowserWidth);
+
+	/** Gets the asset browser height */
+	float GetAssetBrowserHeight() const { return AssetBrowserHeight; }
+	/** Sets the asset browser width */
+	void SetAssetBrowserHeight(float InAssetBrowserHeight);
+
+	/** Gets whether the given track filter is enabled */
+	bool IsTrackFilterEnabled(const FString& TrackFilter) const;
+	/** Sets whether the track filter should be enabled/disabled */
+	void SetTrackFilterEnabled(const FString& TrackFilter, bool bEnabled);
+
 	/** Get outliner column visibility in display order */
 	TArray<FColumnVisibilitySetting> GetOutlinerColumnSettings() const { return ColumnVisibilitySettings; }
 	/** Sets the visibility of outliner columns in display order */
@@ -789,6 +804,18 @@ protected:
 
 	UPROPERTY(config, EditAnywhere, Category = General)
 	FName ViewDensity;
+
+	/** The width for the asset browsers in Sequencer */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	float AssetBrowserWidth;
+
+	/** The height for the asset browsers in Sequencer */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	float AssetBrowserHeight;
+
+	/** The track filters that are enabled */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	TArray<FString> TrackFilters;
 
 	/** List of all columns and their visibility, in the order to be displayed in the outliner view */
 	UPROPERTY(config, EditAnywhere, Category = General)

@@ -72,11 +72,8 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	bShowSequencerToolbar = true;
 	bShowMarkedFrames = true;
 	ViewDensity = "Relaxed";
-	bIncludePinnedInFilter = false;
-	bAutoExpandNodesOnFilterPass = false;
-	bUseFilterSubmenusForCategories = false;
-	LastFilterBarLayout = EFilterBarLayout::Horizontal;
-	LastFilterBarSizeCoefficient = 0.1f;
+	AssetBrowserWidth = 500.f;
+	AssetBrowserHeight = 400.f;
 
 	SectionColorTints.Add(FColor(88, 102, 142, 255)); // blue
 	SectionColorTints.Add(FColor(99, 137, 132, 255)); // blue-green
@@ -1047,6 +1044,24 @@ void USequencerSettings::SetViewDensity(FName InViewDensity)
 	if (InViewDensity != ViewDensity)
 	{
 		ViewDensity = InViewDensity;
+		SaveConfig();
+	}
+}
+
+void USequencerSettings::SetAssetBrowserWidth(float InAssetBrowserWidth)
+{
+	if (InAssetBrowserWidth != AssetBrowserWidth)
+	{
+		AssetBrowserWidth = InAssetBrowserWidth;
+		SaveConfig();
+	}
+}
+
+void USequencerSettings::SetAssetBrowserHeight(float InAssetBrowserHeight)
+{
+	if (InAssetBrowserHeight != AssetBrowserHeight)
+	{
+		AssetBrowserHeight = InAssetBrowserHeight;
 		SaveConfig();
 	}
 }
