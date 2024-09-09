@@ -9,6 +9,8 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 
 #define LOCTEXT_NAMESPACE "SFilterBarClippingHorizontalBox"
 
@@ -140,7 +142,15 @@ TSharedRef<SWidget> SFilterBarClippingHorizontalBox::WrapVerticalListWithHeading
 		.FillHeight(1.f)
 		.VAlign(VAlign_Fill)
 		[
-			InWidget
+			SNew(SBox)
+			.MaxDesiredHeight(480.f)
+			[
+				SNew(SScrollBox)
+				+ SScrollBox::Slot()
+				[
+					InWidget
+				]
+			]
 		];
 }
 

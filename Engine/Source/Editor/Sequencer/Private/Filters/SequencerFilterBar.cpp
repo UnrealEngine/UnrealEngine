@@ -624,29 +624,39 @@ void FSequencerFilterBar::ActivateCommonFilters(const bool bInActivate
 
 	FSequencerFilterBarConfig& Config = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
 
-	CommonFilters->ForEachFilter([this, bInActivate, &InExceptions, &Config]
+	bool bNeedsSave = false;
+
+	CommonFilters->ForEachFilter([this, bInActivate, &InExceptions, &Config, &bNeedsSave]
 		(const TSharedRef<FSequencerTrackFilter>& InFilter)
 		{
-			if (InExceptions.IsEmpty() || !InExceptions.Contains(InFilter))
+			if (InExceptions.Contains(InFilter))
 			{
-				const FString FilterName = InFilter->GetDisplayName().ToString();
-				if (Config.SetFilterActive(FilterName, bInActivate))
-				{
-					const ESequencerFilterChange FilterChangeType = bInActivate
-						? ESequencerFilterChange::Activate
-						: ESequencerFilterChange::Deactivate;
-					FiltersChangedEvent.Broadcast(FilterChangeType, InFilter);
-
-					InFilter->SetActive(bInActivate);
-					InFilter->ActiveStateChanged(bInActivate);
-				}
+				return true;
 			}
+
+			const FString FilterName = InFilter->GetDisplayName().ToString();
+			if (Config.SetFilterActive(FilterName, bInActivate))
+			{
+				const ESequencerFilterChange FilterChangeType = bInActivate
+					? ESequencerFilterChange::Activate
+					: ESequencerFilterChange::Deactivate;
+				FiltersChangedEvent.Broadcast(FilterChangeType, InFilter);
+
+				InFilter->SetActive(bInActivate);
+				InFilter->ActiveStateChanged(bInActivate);
+
+				bNeedsSave = true;
+			}
+
 			return true;
 		}
 		, true
 		, InMatchCategories);
 
-	SequencerSettings->SaveConfig();
+	if (bNeedsSave)
+	{
+		SequencerSettings->SaveConfig();
+	}
 
 	RequestFilterUpdate();
 }
