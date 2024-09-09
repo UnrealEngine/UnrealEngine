@@ -34,8 +34,7 @@
 static TAutoConsoleVariable<int32> CVarMeshStreaming(
 	TEXT("r.MeshStreaming"),
 	0,
-	TEXT("Experimental - ")
-	TEXT("When non zero, enables mesh stremaing.\n"),
+	TEXT("When enabled mesh LODs will stream in based on what is visible on screen."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 static int32 GNaniteCoarseMeshStreamingEnabled = 0;
