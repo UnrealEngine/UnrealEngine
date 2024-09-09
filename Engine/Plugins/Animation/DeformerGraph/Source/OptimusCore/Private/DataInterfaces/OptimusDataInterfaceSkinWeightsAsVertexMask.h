@@ -68,11 +68,11 @@ public:
 	
 private:
 	friend class UOptimusSkinWeightsAsVertexMaskDataProvider;
-	FName SkinWeightProfilePropertyName = GET_MEMBER_NAME_CHECKED(UOptimusSkinWeightsAsVertexMaskDataInterface, SkinWeightProfile);
-	FName BoneNamesPropertyName = GET_MEMBER_NAME_CHECKED(UOptimusSkinWeightsAsVertexMaskDataInterface, BoneNames);
-	FName ExpandTowardsRootPropertyName = GET_MEMBER_NAME_CHECKED(UOptimusSkinWeightsAsVertexMaskDataInterface, ExpandTowardsRoot);
-	FName ExpandTowardsLeafPropertyName = GET_MEMBER_NAME_CHECKED(UOptimusSkinWeightsAsVertexMaskDataInterface, ExpandTowardsLeaf);
-	FName DebugDrawIncludedBonesPropertyName = GET_MEMBER_NAME_CHECKED(UOptimusSkinWeightsAsVertexMaskDataInterface, bDebugDrawIncludedBones);
+	static FName GetSkinWeightProfilePropertyName();
+	static FName GetBoneNamesPropertyName();
+	static FName GetExpandTowardsRootPropertyName();
+	static FName GetExpandTowardsLeafPropertyName();
+	static FName GetDebugDrawIncludedBonesPropertyName();
 	
 	static TCHAR const* TemplateFilePath;
 	FOnPinDefinitionChanged OnPinDefinitionChangedDelegate;

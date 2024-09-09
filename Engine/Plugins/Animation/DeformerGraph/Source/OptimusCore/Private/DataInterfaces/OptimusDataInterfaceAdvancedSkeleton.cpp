@@ -64,6 +64,11 @@ FString FOptimusAnimAttributeBufferDescription::GetFormattedId(
 	return  UniqueId;
 }
 
+FName UOptimusAdvancedSkeletonDataInterface::GetSkinWeightProfilePropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UOptimusAdvancedSkeletonDataInterface, SkinWeightProfile);
+}
+
 FString UOptimusAdvancedSkeletonDataInterface::GetUnusedAttributeName(int32 CurrentAttributeIndex, const FString& InName) const
 {
 	TSet<FString> UsedNames;
@@ -276,7 +281,7 @@ TArray<FOptimusCDIPropertyPinDefinition> UOptimusAdvancedSkeletonDataInterface::
 	const FOptimusDataTypeHandle NameType = FOptimusDataTypeRegistry::Get().FindType(*FNameProperty::StaticClass());
 	
 	PropertyPinDefinitions.Add(
-		{SkinWeightProfilePropertyName, NameType}
+		{GetSkinWeightProfilePropertyName(), NameType}
 	);
 
 	return PropertyPinDefinitions;
@@ -709,25 +714,28 @@ FComputeDataProviderRenderProxy* UOptimusAdvancedSkeletonDataProvider::GetRender
 
 	if (SkeletalMesh && SkeletalMesh->MeshObject)
 	{
-		const UOptimusAdvancedSkeletonDataInterface* DataInterface = WeakDataInterface.Get();
-		FOptimusValueContainerStruct ValueContainer =
-			DeformerInstance->GetDataInterfacePropertyOverride(
-				WeakDataInterface.Get(),
-				DataInterface->SkinWeightProfilePropertyName
-				);
-
-		TValueOrError<FName, EPropertyBagResult> Value = ValueContainer.Value.GetValueName(FOptimusValueContainerStruct::ValuePropertyName);
-		if (Value.HasValue())
+		if (const UOptimusAdvancedSkeletonDataInterface* DataInterface = WeakDataInterface.Get())
 		{
-			if (SkinWeightProfile != Value.GetValue())
+			FOptimusValueContainerStruct ValueContainer =
+					DeformerInstance->GetDataInterfacePropertyOverride(
+						DataInterface,
+						UOptimusAdvancedSkeletonDataInterface::GetSkinWeightProfilePropertyName()
+						);
+
+			TValueOrError<FName, EPropertyBagResult> Value = ValueContainer.Value.GetValueName(FOptimusValueContainerStruct::ValuePropertyName);
+			if (Value.HasValue())
 			{
-				SkinWeightProfile = Value.GetValue();
-				if (bEnableLayeredSkinning)
+				if (SkinWeightProfile != Value.GetValue())
 				{
-					bIsLayeredSkinInitialized = false;
+					SkinWeightProfile = Value.GetValue();
+					if (bEnableLayeredSkinning)
+					{
+						bIsLayeredSkinInitialized = false;
+					}
 				}
 			}
 		}
+		
 		FSkeletalMeshObject* SkeletalMeshObject = SkeletalMesh->MeshObject;
 		const int32 LodIndex = SkeletalMeshObject->GetLOD();
 		FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();

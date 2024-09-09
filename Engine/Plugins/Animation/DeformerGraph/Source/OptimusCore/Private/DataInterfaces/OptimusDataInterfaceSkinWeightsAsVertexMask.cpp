@@ -15,6 +15,31 @@
 #include "Animation/SkinWeightProfileManager.h"
 #include "Components/SkeletalMeshComponent.h"
 
+FName UOptimusSkinWeightsAsVertexMaskDataInterface::GetSkinWeightProfilePropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UOptimusSkinWeightsAsVertexMaskDataInterface, SkinWeightProfile);	
+}
+
+FName UOptimusSkinWeightsAsVertexMaskDataInterface::GetBoneNamesPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UOptimusSkinWeightsAsVertexMaskDataInterface, BoneNames);	
+}
+
+FName UOptimusSkinWeightsAsVertexMaskDataInterface::GetExpandTowardsRootPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UOptimusSkinWeightsAsVertexMaskDataInterface, ExpandTowardsRoot);
+}
+
+FName UOptimusSkinWeightsAsVertexMaskDataInterface::GetExpandTowardsLeafPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UOptimusSkinWeightsAsVertexMaskDataInterface, ExpandTowardsLeaf);
+}
+
+FName UOptimusSkinWeightsAsVertexMaskDataInterface::GetDebugDrawIncludedBonesPropertyName()
+{
+	return GET_MEMBER_NAME_CHECKED(UOptimusSkinWeightsAsVertexMaskDataInterface, bDebugDrawIncludedBones);
+}
+
 FString UOptimusSkinWeightsAsVertexMaskDataInterface::GetDisplayName() const
 {
 	return TEXT("Skin Weights as Vertex Mask");
@@ -37,11 +62,11 @@ TArray<FOptimusCDIPropertyPinDefinition> UOptimusSkinWeightsAsVertexMaskDataInte
 	const FOptimusDataTypeHandle IntType = FOptimusDataTypeRegistry::Get().FindType(*FIntProperty::StaticClass());
 	const FOptimusDataTypeHandle BoolType = FOptimusDataTypeRegistry::Get().FindType(*FBoolProperty::StaticClass());
 	
-	Defs.Add({SkinWeightProfilePropertyName, NameType});
-	Defs.Add({BoneNamesPropertyName, NameArrayType});
-	Defs.Add({ExpandTowardsRootPropertyName, IntType});
-	Defs.Add({ExpandTowardsLeafPropertyName, IntType});
-	Defs.Add({DebugDrawIncludedBonesPropertyName, BoolType});
+	Defs.Add({GetSkinWeightProfilePropertyName(), NameType});
+	Defs.Add({GetBoneNamesPropertyName(), NameArrayType});
+	Defs.Add({GetExpandTowardsRootPropertyName(), IntType});
+	Defs.Add({GetExpandTowardsLeafPropertyName(), IntType});
+	Defs.Add({GetDebugDrawIncludedBonesPropertyName(), BoolType});
 
 	return Defs;
 }
@@ -158,85 +183,86 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 	{
 
 		
-		const UOptimusSkinWeightsAsVertexMaskDataInterface* DataInterface = WeakDataInterface.Get();
+		if (const UOptimusSkinWeightsAsVertexMaskDataInterface* DataInterface = WeakDataInterface.Get())
+		{
+			{
+				const FOptimusValueContainerStruct ValueContainer =
+					DeformerInstance->GetDataInterfacePropertyOverride( DataInterface, UOptimusSkinWeightsAsVertexMaskDataInterface::GetSkinWeightProfilePropertyName() );
+
+				TValueOrError<FName, EPropertyBagResult> Value = ValueContainer.Value.GetValueName(FOptimusValueContainerStruct::ValuePropertyName);
+				if (Value.HasValue())
+				{
+					SkinWeightProfile = Value.GetValue();
+				}
+			}
+
+			{
+				const FOptimusValueContainerStruct ValueContainer =
+					DeformerInstance->GetDataInterfacePropertyOverride( DataInterface, UOptimusSkinWeightsAsVertexMaskDataInterface::GetBoneNamesPropertyName());
+
+				TValueOrError<const FPropertyBagArrayRef, EPropertyBagResult> Value = ValueContainer.Value.GetArrayRef(FOptimusValueContainerStruct::ValuePropertyName);
+				if (Value.HasValue())
+				{
+					TArray<FName> NewBoneNames;
+					NewBoneNames.SetNum(Value.GetValue().Num());
+					for (int32 Index = 0 ; Index < NewBoneNames.Num(); Index++)
+					{
+						NewBoneNames[Index] = Value.GetValue().GetValueName(Index).GetValue();
+					}
+
+					if (NewBoneNames != BoneNames)
+					{
+						bIsInitialized = false;
+						BoneNames = MoveTemp(NewBoneNames);
+					}
+				}
+			}
+
+			{
+				const FOptimusValueContainerStruct ValueContainer =
+					DeformerInstance->GetDataInterfacePropertyOverride( DataInterface, UOptimusSkinWeightsAsVertexMaskDataInterface::GetExpandTowardsRootPropertyName());
+
+				TValueOrError<int32 , EPropertyBagResult> Value = ValueContainer.Value.GetValueInt32(FOptimusValueContainerStruct::ValuePropertyName);
+				if (Value.HasValue())
+				{
+					if (ExpandTowardsRoot != Value.GetValue())
+					{
+						bIsInitialized = false;
+						ExpandTowardsRoot = Value.GetValue();
+					}
+				}
+			}
+
+			{
+				const FOptimusValueContainerStruct ValueContainer =
+					DeformerInstance->GetDataInterfacePropertyOverride( DataInterface, UOptimusSkinWeightsAsVertexMaskDataInterface::GetExpandTowardsLeafPropertyName());
+
+				TValueOrError<int32 , EPropertyBagResult> Value = ValueContainer.Value.GetValueInt32(FOptimusValueContainerStruct::ValuePropertyName);
+				if (Value.HasValue())
+				{
+					if (ExpandTowardsLeaf != Value.GetValue())
+					{
+						bIsInitialized = false;
+						ExpandTowardsLeaf = Value.GetValue();
+					}
+				}
+			}
+
+			{
+				const FOptimusValueContainerStruct ValueContainer =
+					DeformerInstance->GetDataInterfacePropertyOverride( DataInterface, UOptimusSkinWeightsAsVertexMaskDataInterface::GetDebugDrawIncludedBonesPropertyName());
+
+				TValueOrError<bool, EPropertyBagResult> Value = ValueContainer.Value.GetValueBool(FOptimusValueContainerStruct::ValuePropertyName);
+				if (Value.HasValue())
+				{
+					if (bDebugDrawIncludedBones != Value.GetValue())
+					{
+						bDebugDrawIncludedBones = Value.GetValue();
+					}
+				}
+			}	
+		}
 		
-		{
-			const FOptimusValueContainerStruct ValueContainer =
-				DeformerInstance->GetDataInterfacePropertyOverride( DataInterface, DataInterface->SkinWeightProfilePropertyName );
-
-			TValueOrError<FName, EPropertyBagResult> Value = ValueContainer.Value.GetValueName(FOptimusValueContainerStruct::ValuePropertyName);
-			if (Value.HasValue())
-			{
-				SkinWeightProfile = Value.GetValue();
-			}
-		}
-
-		{
-			const FOptimusValueContainerStruct ValueContainer =
-				DeformerInstance->GetDataInterfacePropertyOverride( DataInterface, DataInterface->BoneNamesPropertyName);
-
-			TValueOrError<const FPropertyBagArrayRef, EPropertyBagResult> Value = ValueContainer.Value.GetArrayRef(FOptimusValueContainerStruct::ValuePropertyName);
-			if (Value.HasValue())
-			{
-				TArray<FName> NewBoneNames;
-				NewBoneNames.SetNum(Value.GetValue().Num());
-				for (int32 Index = 0 ; Index < NewBoneNames.Num(); Index++)
-				{
-					NewBoneNames[Index] = Value.GetValue().GetValueName(Index).GetValue();
-				}
-
-				if (NewBoneNames != BoneNames)
-				{
-					bIsInitialized = false;
-					BoneNames = MoveTemp(NewBoneNames);
-				}
-			}
-		}
-
-		{
-			const FOptimusValueContainerStruct ValueContainer =
-				DeformerInstance->GetDataInterfacePropertyOverride( DataInterface, DataInterface->ExpandTowardsRootPropertyName);
-
-			TValueOrError<int32 , EPropertyBagResult> Value = ValueContainer.Value.GetValueInt32(FOptimusValueContainerStruct::ValuePropertyName);
-			if (Value.HasValue())
-			{
-				if (ExpandTowardsRoot != Value.GetValue())
-				{
-					bIsInitialized = false;
-					ExpandTowardsRoot = Value.GetValue();
-				}
-			}
-		}
-
-		{
-			const FOptimusValueContainerStruct ValueContainer =
-				DeformerInstance->GetDataInterfacePropertyOverride( DataInterface, DataInterface->ExpandTowardsLeafPropertyName);
-
-			TValueOrError<int32 , EPropertyBagResult> Value = ValueContainer.Value.GetValueInt32(FOptimusValueContainerStruct::ValuePropertyName);
-			if (Value.HasValue())
-			{
-				if (ExpandTowardsLeaf != Value.GetValue())
-				{
-					bIsInitialized = false;
-					ExpandTowardsLeaf = Value.GetValue();
-				}
-			}
-		}
-
-		{
-			const FOptimusValueContainerStruct ValueContainer =
-				DeformerInstance->GetDataInterfacePropertyOverride( DataInterface, DataInterface->DebugDrawIncludedBonesPropertyName);
-
-			TValueOrError<bool, EPropertyBagResult> Value = ValueContainer.Value.GetValueBool(FOptimusValueContainerStruct::ValuePropertyName);
-			if (Value.HasValue())
-			{
-				if (bDebugDrawIncludedBones != Value.GetValue())
-				{
-					bDebugDrawIncludedBones = Value.GetValue();
-				}
-			}
-		}
-
 		ExpandTowardsRoot = FMath::Max(0, ExpandTowardsRoot);
 		ExpandTowardsLeaf = FMath::Max(0, ExpandTowardsLeaf);
 		
@@ -366,6 +392,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 
 			if (bDebugDrawIncludedBones)
 			{
+#if WITH_EDITOR
 				FFunctionGraphTask::CreateAndDispatchWhenReady([ WeakThis = TWeakObjectPtr(this)]()
 					{
 						if (WeakThis.IsValid())
@@ -388,6 +415,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 
 						}
 					}, TStatId(), NULL, ENamedThreads::GameThread);	
+#endif
 			}
 			
 			

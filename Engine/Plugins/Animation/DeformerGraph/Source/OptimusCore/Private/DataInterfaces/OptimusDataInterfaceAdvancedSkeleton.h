@@ -156,7 +156,7 @@ public:
 
 private:
 	friend class UOptimusAdvancedSkeletonDataProvider;
-	FName SkinWeightProfilePropertyName = GET_MEMBER_NAME_CHECKED(UOptimusAdvancedSkeletonDataInterface, SkinWeightProfile);
+	static FName GetSkinWeightProfilePropertyName();
 	
 	FString GetUnusedAttributeName(int32 CurrentAttributeIndex ,const FString& InName) const;
 	void UpdateAttributePinNamesAndHlslIds();
