@@ -22,6 +22,9 @@ namespace UE::Private::OverlaySeamHelpers
 	template<typename RealType, int OverlayDim>
 	static bool CreateSeamsAtEdges(const TSet<int32>& EidsToMakeIntoSeams, FDynamicMesh3* Mesh, TDynamicMeshOverlay<RealType, OverlayDim>* Overlay, TArray<int32>* AddedElementIDs)
 	{
+		// Note: The mesh boundary edge version of this method is the DisconnectTrianglesAlongEdges method --
+		//  the methods are very similar, so if you change this method consider changing that one as well
+
 		auto FindElementForVertex = [Mesh, Overlay](int32 MeshVertexID, int32 MeshEdgeID) -> int32
 		{
 			FIndex2i Tris = Mesh->GetEdgeT(MeshEdgeID);
@@ -858,7 +861,138 @@ void FDynamicMeshEditor::DisconnectTriangles(const TArray<int>& Triangles, bool 
 	}
 }
 
+bool FDynamicMeshEditor::DisconnectTrianglesAlongEdges(const TSet<int32>& EdgeIDs, TArray<int32>* AddedVertexIDs)
+{
+	// Note: The overlay seams version of this method is the CreateSeamsAlongEdges method --
+	//  the methods are very similar, so if you change this method consider changing that one as well
 
+	/**
+	 * @param TIDsUntilNextBoundary TIDs in a fan away from EID around VID until the next boundary. Will
+	 *  be the entire one-ring if the given EID is the only boundary attached to VID.
+	 */
+	auto DoesVertHaveAnotherBoundaryEdgeAttached = 
+		[this, &EdgeIDs, AddedVertexIDs](int32 EID, int32 VID, TArray<int32>& TIDsUntilNextBoundary) -> bool
+	{
+		TIDsUntilNextBoundary.Reset();
+
+		FIndex2i EdgeTIDs = Mesh->GetEdgeT(EID);
+		int32 CurrentTID = EdgeTIDs.A;
+		int32 PreviousTID = EdgeTIDs.B;
+
+		int32 MaxNumTIDs = Mesh->GetVtxEdgeCount(VID);
+		while (true)
+		{
+			TIDsUntilNextBoundary.Add(CurrentTID);
+			if (TIDsUntilNextBoundary.Num() > MaxNumTIDs) // sanity check
+			{
+				ensure(false);
+				return false;
+			}
+
+			FIndex3i NextTriResult = UE::Geometry::FindNextAdjacentTriangleAroundVtx(Mesh, VID, CurrentTID, PreviousTID,
+				[&EdgeIDs, EID](int32 Tri0, int32 Tri1, int32 EIDBetween)
+				{
+					// Treat 'future' boundary edges that we haven't disconnected yet as boundary edges here
+					// (but not the current EID, since we're looking for *another* boundary edge)
+					return !(EIDBetween != EID && EdgeIDs.Contains(EIDBetween)); 
+				}
+			);
+			int32 NextTID = NextTriResult.A;
+
+			// Stop if we've come to a (current or future) new boundary ...
+			if (NextTID == IndexConstants::InvalidID)
+			{
+				return true;
+			}
+			// ... or if we've wrapped around to the start
+			else if (NextTID == EdgeTIDs.A)
+			{
+				return false;
+			}
+			PreviousTID = CurrentTID;
+			CurrentTID = NextTID;
+		}
+	};
+
+	auto SplitEdgeVert = [this, AddedVertexIDs](int32 VID, const TArray<int32>& TIDsToModify) 
+	{
+		DynamicMeshInfo::FVertexSplitInfo SplitInfo;
+		if (Mesh->SplitVertex(VID, TIDsToModify, SplitInfo) == EMeshResult::Ok && AddedVertexIDs != nullptr)
+		{
+			AddedVertexIDs->Add(SplitInfo.NewVertex);
+		}
+	};
+
+	TArray<int32> VertTIDsToUseForSplit[2];
+	for (int32 EID : EdgeIDs)
+	{
+		FIndex2i EdgeVIDs = Mesh->GetEdgeV(EID);
+		bool VertNeedsSplitting[2] = { false, false };
+		VertTIDsToUseForSplit[0].Reset();
+		VertTIDsToUseForSplit[1].Reset();
+
+		if (Mesh->IsBoundaryEdge(EID))
+		{
+			// If this is already a boundary edge, make sure its endpoints are not bowties. We create such edges 
+			// sometimes as we split adjacent edges, and it is also likely to be what the user wants when
+			// selecting edges adjacent to a bowtie.
+			for (int i = 0; i < 2; ++i)
+			{
+				SplitBowties(EdgeVIDs[i], AddedVertexIDs);
+			}
+			continue;
+		}
+
+		// If we're not already a boundary, then it's going to become one. A vert needs to get split if it
+		// has a present or future boundary edge attached, or else it will become a bowtie if we just split the
+		// other vert.
+		for (int i = 0; i < 2; ++i)
+		{
+			VertNeedsSplitting[i] = DoesVertHaveAnotherBoundaryEdgeAttached(EID, EdgeVIDs[i], VertTIDsToUseForSplit[i]);
+		}
+
+		// If neither absolutely has to get split, then one needs to get split anyway so that we
+		// make the edge into a boundary.
+		if (!VertNeedsSplitting[0] && !VertNeedsSplitting[1])
+		{
+			// We'll go halfway around the triangle one-ring, rounding up
+			int32 NumTrisToDisconnect = (VertTIDsToUseForSplit[0].Num() + 1) / 2;
+
+			// In doing this, we are splitting an adjacent edge and therefore might inadvertantly
+			// introduce a bowtie on the other vert of that edge, which we would like to avoid. 
+			// So keep track of that potential bowtie.
+			int32 OtherSplitEdge = Mesh->FindEdgeFromTriPair(
+				VertTIDsToUseForSplit[0][NumTrisToDisconnect - 1],
+				VertTIDsToUseForSplit[0][NumTrisToDisconnect]);
+			int32 PotentialBowtieVID = ensure(OtherSplitEdge != IndexConstants::InvalidID) ?
+				IndexUtil::FindEdgeOtherVertex(Mesh->GetEdgeV(OtherSplitEdge), EdgeVIDs[0])
+				: IndexConstants::InvalidID;
+
+			// Perform the split
+			VertTIDsToUseForSplit[0].SetNum(NumTrisToDisconnect);
+			SplitEdgeVert(EdgeVIDs[0], VertTIDsToUseForSplit[0]);
+
+			// Deal with the bowtie if we created one
+			if (ensure(PotentialBowtieVID != IndexConstants::InvalidID)
+				&& Mesh->IsBowtieVertex(PotentialBowtieVID))
+			{
+				SplitBowties(PotentialBowtieVID, AddedVertexIDs);
+			}
+		}
+		else
+		{
+			for (int i = 0; i < 2; ++i)
+			{
+				if (VertNeedsSplitting[i])
+				{
+					SplitEdgeVert(EdgeVIDs[i], VertTIDsToUseForSplit[i]);
+				}
+			}
+		}//end if at least one side needed splitting
+	}//end for each edge
+
+	return true;
+}
 
 
 void FDynamicMeshEditor::SplitBowties(FDynamicMeshEditResult& ResultOut)
@@ -886,12 +1020,11 @@ void FDynamicMeshEditor::SplitBowties(FDynamicMeshEditResult& ResultOut)
 
 
 
-void FDynamicMeshEditor::SplitBowties(int VertexID, FDynamicMeshEditResult& ResultOut)
+void FDynamicMeshEditor::SplitBowties(int VertexID, TArray<int32>* NewVertices)
 {
 	TArray<int> TrianglesOut, ContiguousGroupLengths;
 	TArray<bool> GroupIsLoop;
 	DynamicMeshInfo::FVertexSplitInfo SplitInfo;
-	check(Mesh->IsVertex(VertexID));
 	if (ensure(EMeshResult::Ok == Mesh->GetVtxContiguousTriangles(VertexID, TrianglesOut, ContiguousGroupLengths, GroupIsLoop)))
 	{
 		if (ContiguousGroupLengths.Num() > 1)
@@ -900,7 +1033,10 @@ void FDynamicMeshEditor::SplitBowties(int VertexID, FDynamicMeshEditResult& Resu
 			for (int GroupIdx = 1, GroupStartIdx = ContiguousGroupLengths[0]; GroupIdx < ContiguousGroupLengths.Num(); GroupStartIdx += ContiguousGroupLengths[GroupIdx++])
 			{
 				ensure(EMeshResult::Ok == Mesh->SplitVertex(VertexID, TArrayView<const int>(TrianglesOut.GetData() + GroupStartIdx, ContiguousGroupLengths[GroupIdx]), SplitInfo));
-				ResultOut.NewVertices.Add(SplitInfo.NewVertex);
+				if (NewVertices)
+				{
+					NewVertices->Add(SplitInfo.NewVertex);
+				}
 			}
 		}
 	}

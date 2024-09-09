@@ -223,6 +223,13 @@ public:
 	 */
 	GEOMETRYCORE_API bool DisconnectTriangles(const TSet<int>& TriangleSet, const TArray<FEdgeLoop>& BoundaryLoops, TArray<FLoopPairSet>& LoopSetOut, bool bAllowBoundaryVertices);
 
+	/**
+	 * Disconnect triangles along the given Edges, so that all input edges become boundary edges.
+	 * @param Edges IDs of edges to disconnect
+	 * @param AddedVertexIDs Optional array of vertices added by this operation
+	 */
+	GEOMETRYCORE_API bool DisconnectTrianglesAlongEdges(const TSet<int32>& Edges, TArray<int32>* AddedVertexIDs = nullptr);
+
 
 
 	/**
@@ -239,9 +246,17 @@ public:
 	GEOMETRYCORE_API void SplitBowties(FDynamicMeshEditResult& ResultOut);
 
 	/**
+	 * Splits any bowties specifically on the given vertex, and (if not null) updates (does not reset!) NewVertices with any added vertices
+	 */
+	GEOMETRYCORE_API void SplitBowties(int VertexID, TArray<int32>* NewVertices = nullptr);
+
+	/**
 	 * Splits any bowties specifically on the given vertex, and updates (does not reset!) ResultOut with any added vertices
 	 */
-	GEOMETRYCORE_API void SplitBowties(int VertexID, FDynamicMeshEditResult& ResultOut);
+	void SplitBowties(int VertexID, FDynamicMeshEditResult& ResultOut)
+	{
+		SplitBowties(VertexID, &ResultOut.NewVertices);
+	}
 
 	/**
 	 * Splits bowties attached to any of the given triangles, and updates (does not reset!) ResultOut with any added vertices

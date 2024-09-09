@@ -335,6 +335,37 @@ UDynamicMesh* UGeometryScriptLibrary_MeshModelingFunctions::ApplyMeshDisconnectF
 	return TargetMesh;
 }
 
+UDynamicMesh* UGeometryScriptLibrary_MeshModelingFunctions::ApplyMeshDisconnectFacesAlongEdges(
+	UDynamicMesh* TargetMesh,
+	FGeometryScriptMeshSelection Selection,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyMeshDisconnectEdges_InvalidInput", "ApplyMeshDisconnectEdges: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
+	{
+		TArray<int32> Edges;
+		Selection.ConvertToMeshIndexArray(EditMesh, Edges, EGeometryScriptIndexType::Edge);
+		if (Edges.Num() == 0)
+		{
+			UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyMeshDisconnectFaces_NoEdges", "ApplyMeshDisconnectEdges: Selection contains no edges"));
+		}
+		else
+		{
+			FDynamicMeshEditor Editor(&EditMesh);
+			TSet<int32> EdgeSet(Edges);
+			Editor.DisconnectTrianglesAlongEdges(EdgeSet);
+		}
+
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
+
+	return TargetMesh;
+}
+
 
 UDynamicMesh* UGeometryScriptLibrary_MeshModelingFunctions::ApplyMeshDuplicateFaces(
 	UDynamicMesh* TargetMesh,

@@ -296,7 +296,7 @@ public:
 	/**
 	 * Disconnect the triangles of TargetMesh identified by the Selection.
 	 * The input Selection will still identify the same geometric elements after Disconnecting.
-	 * @param bAllowBowtiesInOutput if false, any bowtie vertices resulting created in the Duplicate area will be disconnected into unique vertices
+	 * @param bAllowBowtiesInOutput if false, any bowtie vertices created by the operation will be automatically split
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
@@ -305,6 +305,20 @@ public:
 		FGeometryScriptMeshSelection Selection,
 		bool bAllowBowtiesInOutput = true,
 		UGeometryScriptDebug* Debug = nullptr );
+
+	/**
+	 * Disconnect triangles of TargetMesh along the edges of the Selection.
+	 * The input Selection will still identify the same geometric elements after Disconnecting.
+	 * 
+	 * @param TargetMesh Mesh to operate on
+	 * @param Selection Which edges to operate on. Non-edge selections will be interpreted as edge selections -- i.e., all selected triangles' edges, or all selected vertices' one-ring edges.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta = (ScriptMethod))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	ApplyMeshDisconnectFacesAlongEdges(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptMeshSelection Selection,
+		UGeometryScriptDebug* Debug = nullptr);
 
 	/**
 	 * Duplicate the triangles of TargetMesh identified by the Selection
