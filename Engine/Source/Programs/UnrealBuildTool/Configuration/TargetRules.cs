@@ -729,6 +729,12 @@ namespace UnrealBuildTool
 		public UnrealTargetConfiguration UndecoratedConfiguration { get; set; } = UnrealTargetConfiguration.Development;
 
 		/// <summary>
+		/// Specifies the separator charcter for binary filenames.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public string DecoratedSeparator { get; set; } = "-";
+
+		/// <summary>
 		/// Whether this target supports hot reload
 		/// </summary>
 		public bool bAllowHotReload

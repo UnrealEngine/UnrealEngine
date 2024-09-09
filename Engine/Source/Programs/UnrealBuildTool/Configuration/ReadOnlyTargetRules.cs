@@ -96,6 +96,8 @@ namespace UnrealBuildTool
 
 		public UnrealTargetConfiguration UndecoratedConfiguration => Inner.UndecoratedConfiguration;
 
+		public string DecoratedSeparator => Inner.DecoratedSeparator;
+
 		public bool bAllowHotReload => Inner.bAllowHotReload;
 
 		public bool bBuildAllModules => Inner.bBuildAllModules;
