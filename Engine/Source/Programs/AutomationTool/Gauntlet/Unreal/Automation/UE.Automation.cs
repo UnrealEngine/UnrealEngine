@@ -451,7 +451,7 @@ namespace UE
 		where TConfigClass : UnrealTestConfiguration, new()
 	{
 		// used to track stdout from the processes 
-		private int LastAutomationEntryCount = 0;
+		private UnrealLogStreamParser LogReader = null;
 
 		private UnrealAutomatedTestPassResults TestPassResults = null;
 
@@ -555,7 +555,7 @@ namespace UE
 		public override bool StartTest(int Pass, int InNumPasses)
 		{
 			LastAutomationEntryTime = DateTime.MinValue;
-			LastAutomationEntryCount = 0;
+			LogReader = null;
 			TestPassResults = null;
 
 			if (GetConfiguration() is AutomationTestConfig Config)
@@ -586,7 +586,7 @@ namespace UE
 		public override bool RestartTest()
 		{
 			LastAutomationEntryTime = DateTime.MinValue;
-			LastAutomationEntryCount = 0;
+			LogReader = null;
 			TestPassResults = null;
 
 			if (GetConfiguration() is AutomationTestConfig Config)
@@ -604,12 +604,13 @@ namespace UE
 		{
 			// We are primarily interested in what the editor is doing
 			var AppInstance = TestInstance.EditorApp;
+			if (LogReader == null)
+			{
+				LogReader = new UnrealLogStreamParser(AppInstance.GetLogBufferReader());
+			}
+			LogReader.ReadStream();
 
-			UnrealLogStreamParser Parser = new UnrealLogStreamParser();
-			LastAutomationEntryCount += Parser.ReadStream(AppInstance.StdOut, LastAutomationEntryCount);
-
-			IEnumerable<string> ChannelEntries = Parser.GetLogFromEditorBusyChannels();
-
+			IEnumerable<string> ChannelEntries = LogReader.GetLogFromEditorBusyChannels();
 			// Any new entries?
 			if (ChannelEntries.Any())
 			{

@@ -273,21 +273,21 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Used to track how much of each running app's log has been written out
+		/// Used to track each running app's new log output
 		/// </summary>
-		private Dictionary<RoleInstance, int> RoleToLastLogCount = new Dictionary<RoleInstance, int>();
+		private Dictionary<RoleInstance, UnrealLogStreamParser> RoleParsers = new Dictionary<RoleInstance, UnrealLogStreamParser>();
 
 		/// <summary>
-		/// Returns the RoleToLastLogCount value from a given RoleInstance key.
+		/// Returns the Role Log Parser from a given RoleInstance key.
 		/// If the key does not exist it will be created before returning it.
 		/// </summary>
-		private int GetLastLogCountFromRole(RoleInstance Role)
+		private UnrealLogStreamParser GetParserForRole(RoleInstance Role)
 		{
-			if(!RoleToLastLogCount.ContainsKey(Role))
+			if(!RoleParsers.ContainsKey(Role))
 			{
-				RoleToLastLogCount.Add(Role, 0);
+				RoleParsers.Add(Role, new UnrealLogStreamParser(Role.AppInstance?.GetLogBufferReader()));
 			}
-			return RoleToLastLogCount[Role];
+			return RoleParsers[Role];
 		}
 
 		private int CurrentPass;
@@ -992,11 +992,8 @@ namespace Gauntlet
 			SessionArtifacts = Enumerable.Empty<UnrealRoleArtifacts>();
 			RoleResults = Enumerable.Empty<UnrealRoleResult>();
 
-			//Reset last log count for all apps
-			foreach(RoleInstance RoleKey in RoleToLastLogCount.Keys)
-			{
-				RoleToLastLogCount[RoleKey] = 0;
-			}
+			//Reset log parser for all apps
+			RoleParsers.Clear();
 
 			LastHeartbeatTime = DateTime.MinValue;
 			LastActiveHeartbeatTime = DateTime.MinValue;
@@ -1533,7 +1530,7 @@ namespace Gauntlet
 					{
 						if (Artifact.SessionRole.RoleType == MainRole.Type && !string.IsNullOrEmpty(Artifact.LogPath))
 						{
-							string LogName = FileUtils.ConvertPathToUri(Path.GetRelativePath(Path.GetFullPath(ArtifactPath), Path.GetFullPath(Artifact.LogPath)));
+							string LogName = FileUtils.ConvertPathToUri(Path.GetRelativePath(Path.GetFullPath(Globals.Params.ParseParam("UseTestDataV2")? ArtifactPath : Context.Options.LogDir), Path.GetFullPath(Artifact.LogPath)));
 							if (HordeTestPassResults is BaseHordeReport Report)
 							{
 								Report.AttachDeviceLog(JsonTestPassResults.Devices.Last().Instance, Artifact.LogPath, LogName);
@@ -1859,7 +1856,7 @@ namespace Gauntlet
 		/// <returns></returns>
 		protected virtual UnrealLog CreateLogSummaryFromArtifact(UnrealRoleArtifacts InArtifacts)
 		{
-			return new UnrealLogParser(InArtifacts.AppInstance.StdOut).GetSummary();
+			return new UnrealLogParser(InArtifacts.AppInstance.GetLogReader()).GetSummary();
 		}
 
 		/// <summary>
@@ -1889,31 +1886,26 @@ namespace Gauntlet
 				return;
 			}
 
-			void LogHeartbeatCategories(ref int LastLogCount, IAppInstance App, string AppPrefix, bool bUpdateHeartbeatTime)
+			void LogHeartbeatCategories(UnrealLogStreamParser Parser, string AppPrefix, bool bUpdateHeartbeatTime)
 			{
-				if (App != null && !bDisableHeartbeatLogging)
+				if (!bDisableHeartbeatLogging)
 				{
-					string StdOut;
 					try
 					{
-						// Convert the ProcessOutput StringBuilder into a regular string. This can run OOM if the output is sufficiently large...
-						StdOut = App.StdOut;
+						Parser.ReadStream();
 					}
 					catch (OutOfMemoryException OOMEx)
 					{
 						Log.Warning("{App} encountered an {ExceptionType} when attempting to read the process output. " +
 							"This is usually caused by the output being >4GB in size due to log spam or deformed encoding. " +
 							"Heartbeat logging will be disabled for the remainder of the test.\n" +
-							"{Exception}", App.ToString(), OOMEx.GetType().Name, OOMEx.Message);
+							"{Exception}", AppPrefix, OOMEx.GetType().Name, OOMEx.Message);
 
 						bDisableHeartbeatLogging = true;
 						CachedConfig.HeartbeatOptions.bExpectHeartbeats = false; // prevents CheckHeartbeat from timing out tests after heartbeats are disabled
 
 						return;
 					}
-
-					UnrealLogStreamParser Parser = new UnrealLogStreamParser();
-					LastLogCount += Parser.ReadStream(StdOut, LastLogCount);
 
 					foreach (string TestLine in Parser.GetLogFromShortNameChannels(HeartbeatLogCategories))
 					{
@@ -1953,10 +1945,8 @@ namespace Gauntlet
 					RoleName += " " + Role.AppInstance.Device.Name;
 				}
 
-
-				int RoleLastLogCount = GetLastLogCountFromRole(Role);
-				LogHeartbeatCategories(ref RoleLastLogCount, Role.AppInstance, RoleName, bUpdateHeartbeat);
-				RoleToLastLogCount[Role] = RoleLastLogCount;
+				UnrealLogStreamParser RoleParser = GetParserForRole(Role);
+				LogHeartbeatCategories(RoleParser, RoleName, bUpdateHeartbeat);
 			}
 
 			LastHeartbeatLogTime = DateTime.Now;
