@@ -648,6 +648,17 @@ FBox UDataflowEditorMode::SceneBoundingBox() const
 
 FBox UDataflowEditorMode::SelectionBoundingBox() const
 {
+	// if Tool supports custom Focus box, use that first
+	if (GetToolManager()->HasAnyActiveTool())
+	{
+		UInteractiveTool* const Tool = GetToolManager()->GetActiveTool(EToolSide::Mouse);
+		IInteractiveToolCameraFocusAPI* const FocusAPI = Cast<IInteractiveToolCameraFocusAPI>(Tool);
+		if (FocusAPI && FocusAPI->SupportsWorldSpaceFocusBox())
+		{
+			return FocusAPI->GetWorldSpaceFocusBox();
+		}
+	}
+
 	// If the selection is on the GetBoundingBox is automatically computing the selection one
 	FBox Bounds = ConstructionScene->GetBoundingBox();
 	if (Bounds.IsValid)
