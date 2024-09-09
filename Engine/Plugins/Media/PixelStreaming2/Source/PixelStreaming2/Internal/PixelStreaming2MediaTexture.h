@@ -8,7 +8,10 @@
 
 #include "PixelStreaming2MediaTexture.generated.h"
 
-class FPixelStreaming2MediaTextureResource;
+namespace UE::PixelStreaming2
+{
+	class FPixelStreaming2MediaTextureResource;
+} // namespace UE::PixelStreaming2
 
 /**
  * A Texture Object that can be used in materials etc. that takes updates from webrtc frames.
@@ -39,5 +42,5 @@ private:
 
 	FCriticalSection RenderSyncContext;
 	// NOTE: This type has to be a raw ptr because UE will manage the lifetime of it
-	FPixelStreaming2MediaTextureResource* CurrentResource;
+	UE::PixelStreaming2::FPixelStreaming2MediaTextureResource* CurrentResource;
 };

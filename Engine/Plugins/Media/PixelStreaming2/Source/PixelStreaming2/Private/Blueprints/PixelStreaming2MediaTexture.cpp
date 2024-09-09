@@ -3,10 +3,74 @@
 #include "PixelStreaming2MediaTexture.h"
 
 #include "Async/Async.h"
-#include "PixelStreaming2MediaTextureResource.h"
+#include "DeviceProfiles/DeviceProfile.h"
+#include "DeviceProfiles/DeviceProfileManager.h"
+#include "TextureResource.h"
 
 constexpr int32 DEFAULT_WIDTH = 1920;
 constexpr int32 DEFAULT_HEIGHT = 1080;
+
+namespace UE::PixelStreaming2
+{
+	/**
+	 * The actual texture resource for a UPixelStreaming2MediaTexture. Contains the RHI Texture and
+	 * Sampler information.
+	 */
+	class FPixelStreaming2MediaTextureResource : public FTextureResource
+	{
+	public:
+		FPixelStreaming2MediaTextureResource(TWeakObjectPtr<UPixelStreaming2MediaTexture> Owner)
+			: MediaTexture(Owner)
+		{
+		}
+
+		virtual ~FPixelStreaming2MediaTextureResource() override
+		{
+			TextureRHI.SafeRelease();
+		}
+
+		virtual void InitRHI(FRHICommandListBase& RHICmdList) override
+		{
+			TStrongObjectPtr<UPixelStreaming2MediaTexture> PinnedMediaTexture = MediaTexture.Pin();
+			if (PinnedMediaTexture.IsValid())
+			{
+				FSamplerStateInitializerRHI SamplerStateInitializer(
+					(ESamplerFilter)UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings()->GetSamplerFilter(PinnedMediaTexture.Get()),
+					AM_Border, AM_Border, AM_Wrap);
+				SamplerStateRHI = RHICreateSamplerState(SamplerStateInitializer);
+			}
+		}
+
+		virtual void ReleaseRHI() override
+		{
+			TextureRHI.SafeRelease();
+
+			TStrongObjectPtr<UPixelStreaming2MediaTexture> PinnedMediaTexture = MediaTexture.Pin();
+			if (PinnedMediaTexture.IsValid())
+			{
+				RHIUpdateTextureReference(PinnedMediaTexture->TextureReference.TextureReferenceRHI, nullptr);
+			}
+		}
+
+		virtual uint32 GetSizeX() const override
+		{
+			return TextureRHI.IsValid() ? TextureRHI->GetSizeXYZ().X : 0;
+		}
+
+		virtual uint32 GetSizeY() const override
+		{
+			return TextureRHI.IsValid() ? TextureRHI->GetSizeXYZ().Y : 0;
+		}
+
+		SIZE_T GetResourceSize()
+		{
+			return CalcTextureSize(GetSizeX(), GetSizeY(), EPixelFormat::PF_A8R8G8B8, 1);
+		}
+
+	private:
+		TWeakObjectPtr<UPixelStreaming2MediaTexture> MediaTexture;
+	};
+} // namespace UE::PixelStreaming2
 
 UPixelStreaming2MediaTexture::UPixelStreaming2MediaTexture(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -39,7 +103,7 @@ FTextureResource* UPixelStreaming2MediaTexture::CreateResource()
 		CurrentResource = nullptr;
 	}
 
-	CurrentResource = new FPixelStreaming2MediaTextureResource(this);
+	CurrentResource = new UE::PixelStreaming2::FPixelStreaming2MediaTextureResource(this);
 	InitializeResources();
 
 	return CurrentResource;

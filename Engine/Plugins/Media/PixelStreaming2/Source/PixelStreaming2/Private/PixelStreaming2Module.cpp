@@ -2,6 +2,7 @@
 
 #include "PixelStreaming2Module.h"
 
+#include "Blueprints/PixelStreaming2InputComponent.h"
 #include "CoderUtils.h"
 #include "CoreMinimal.h"
 #include "CoreUtils.h"
@@ -12,7 +13,6 @@
 #include "Logging.h"
 #include "Modules/ModuleManager.h"
 #include "PixelStreaming2Delegates.h"
-#include "PixelStreaming2InputComponent.h"
 #include "PixelStreaming2Utils.h"
 #include "PixelStreaming2PluginSettings.h"
 #include "Slate/SceneViewport.h"
@@ -91,7 +91,7 @@ namespace UE::PixelStreaming2
 	static_assert(EpicRtcLogLevel::Debug == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Verbose]);
 	static_assert(EpicRtcLogLevel::Trace == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::VeryVerbose]);
 	static_assert(EpicRtcLogLevel::Trace == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::All]);
-	
+
 	FPixelStreaming2Module* FPixelStreaming2Module::PixelStreaming2Module = nullptr;
 
 	FUtf8String FPixelStreaming2Module::EpicRtcConferenceName("pixel_streaming_conference_instance");
@@ -195,7 +195,7 @@ namespace UE::PixelStreaming2
 		if (UPixelStreaming2PluginSettings::FDelegates* Delegates = UPixelStreaming2PluginSettings::Delegates())
 		{
 			Delegates->OnLogStatsChanged.AddLambda([this](IConsoleVariable* Var) {
-				bool							 bLogStats = Var->GetBool();
+				bool					   bLogStats = Var->GetBool();
 				UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get();
 				if (!Delegates)
 				{
@@ -363,7 +363,7 @@ namespace UE::PixelStreaming2
 	TSharedPtr<IPixelStreaming2Streamer> FPixelStreaming2Module::DeleteStreamer(const FString& StreamerId)
 	{
 		TSharedPtr<IPixelStreaming2Streamer> ToBeDeleted;
-		FScopeLock								   Lock(&StreamersCS);
+		FScopeLock							 Lock(&StreamersCS);
 		if (Streamers.Contains(StreamerId))
 		{
 			ToBeDeleted = Streamers[StreamerId].Pin();
@@ -451,7 +451,7 @@ namespace UE::PixelStreaming2
 			// default to the scene viewport if we have a game engine
 			if (UGameEngine* GameEngine = Cast<UGameEngine>(GEngine))
 			{
-				TSharedPtr<SWindow>							   TargetWindow = GameEngine->GameViewport->GetWindow();
+				TSharedPtr<SWindow>						 TargetWindow = GameEngine->GameViewport->GetWindow();
 				TSharedPtr<IPixelStreaming2InputHandler> InputHandler = DefaultStreamer->GetInputHandler().Pin();
 				if (TargetWindow.IsValid() && InputHandler.IsValid())
 				{
