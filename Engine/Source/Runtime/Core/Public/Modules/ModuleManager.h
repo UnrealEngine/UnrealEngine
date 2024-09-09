@@ -662,10 +662,10 @@ private:
 	CORE_API void RefreshModuleFilenameFromManifestImpl(const FName InModuleName, FModuleInfo& ModuleInfo);
 
 	/** Load the library for a given module */
-	void* LoadLibrary(FName ModuleName, const FString& ModuleFileToLoad);
+	void* InternalLoadLibrary(FName ModuleName, const FString& ModuleFileToLoad);
 
 	/** Attempt to free the backing library for a module */
-	void FreeLibrary(FName ModuleName, void* Handle);
+	void InternalFreeLibrary(FName ModuleName, void* Handle);
 
 #endif
 
