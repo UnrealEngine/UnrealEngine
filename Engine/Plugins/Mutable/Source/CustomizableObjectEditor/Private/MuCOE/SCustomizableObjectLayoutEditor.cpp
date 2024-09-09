@@ -249,6 +249,7 @@ void FCustomizableObjectLayoutEditorDetailsBuilder::CustomizeDetails(IDetailLayo
 	if (bShowGridSize)
 	{
 		LayoutOptionsGroup->AddWidgetRow()
+			.Visibility(TAttribute<EVisibility>(LayoutEditor.Get(), &SCustomizableObjectLayoutEditor::GridSizeVisibility))
 			.NameContent()
 			[
 				SNew(STextBlock)
@@ -268,6 +269,7 @@ void FCustomizableObjectLayoutEditorDetailsBuilder::CustomizeDetails(IDetailLayo
 	if (bShowMaxGridSize)
 	{
 		LayoutOptionsGroup->AddWidgetRow()
+			.Visibility(TAttribute<EVisibility>(LayoutEditor.Get(), &SCustomizableObjectLayoutEditor::FixedStrategyOptionsVisibility))
 			.NameContent()
 			[
 				SNew(STextBlock)
@@ -318,7 +320,7 @@ void FCustomizableObjectLayoutEditorDetailsBuilder::CustomizeDetails(IDetailLayo
 		// Warning selector group widget
 		IDetailGroup* IgnoreWarningsGroup = &LayoutCategory.AddGroup(TEXT("LayoutEditor_IgnoreWarningsGroup"), LOCTEXT("LayoutEditor_IgnoreWarningsGroup", "Ignore Unassigned Vertives Warning group"), false, true);
 		IgnoreWarningsGroup->HeaderRow()
-			.Visibility(TAttribute<EVisibility>(LayoutEditor.Get(), &SCustomizableObjectLayoutEditor::LayoutOptionsVisibility))
+			.Visibility(TAttribute<EVisibility>(LayoutEditor.Get(), &SCustomizableObjectLayoutEditor::WarningOptionsVisibility))
 			.NameContent()
 			[
 				SNew(STextBlock)
@@ -340,7 +342,7 @@ void FCustomizableObjectLayoutEditorDetailsBuilder::CustomizeDetails(IDetailLayo
 
 		// LOD selector widget
 		IgnoreWarningsGroup->AddWidgetRow()
-			.Visibility(TAttribute<EVisibility>(LayoutEditor.Get(), &SCustomizableObjectLayoutEditor::LayoutOptionsVisibility))
+			.Visibility(TAttribute<EVisibility>(LayoutEditor.Get(), &SCustomizableObjectLayoutEditor::WarningOptionsVisibility))
 			.NameContent()
 			[
 				SAssignNew(LayoutEditor->LODSelectorTextWidget, STextBlock)
@@ -1473,6 +1475,12 @@ void SCustomizableObjectLayoutEditor::FillLayoutComboBoxOptions()
 }
 
 
+EVisibility SCustomizableObjectLayoutEditor::GridSizeVisibility() const
+{
+	return CurrentLayout && CurrentLayout->PackingStrategy != ECustomizableObjectTextureLayoutPackingStrategy::Overlay ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+
 EVisibility SCustomizableObjectLayoutEditor::LayoutOptionsVisibility() const
 {
 	return CurrentLayout ? EVisibility::Visible : EVisibility::Collapsed;
@@ -1498,6 +1506,12 @@ EVisibility SCustomizableObjectLayoutEditor::AutoBlocksMergeStrategyVisibility()
 EVisibility SCustomizableObjectLayoutEditor::FixedStrategyOptionsVisibility() const
 {
 	return  CurrentLayout && CurrentLayout->PackingStrategy == ECustomizableObjectTextureLayoutPackingStrategy::Fixed ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+
+EVisibility SCustomizableObjectLayoutEditor::WarningOptionsVisibility() const
+{
+	return CurrentLayout && CurrentLayout->PackingStrategy != ECustomizableObjectTextureLayoutPackingStrategy::Overlay ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 #undef LOCTEXT_NAMESPACE

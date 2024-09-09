@@ -241,8 +241,10 @@ private:
 	FText GetLayoutPackagingStrategyName() const;
 	FText GetLayoutPackagingStrategyToolTip() const;
 
+	EVisibility GridSizeVisibility() const;
 	EVisibility LayoutOptionsVisibility() const;
 	EVisibility AutoBlocksStrategyVisibility() const;
 	EVisibility AutoBlocksMergeStrategyVisibility() const;
 	EVisibility FixedStrategyOptionsVisibility() const;
+	EVisibility WarningOptionsVisibility() const;
 };

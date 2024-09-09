@@ -24,7 +24,7 @@ public:
 
 	UCustomizableObjectNodeAnimationPose();
 
-	UPROPERTY(EditAnywhere, Category=CustomizableObject)
+	UPROPERTY(EditAnywhere, Category=NoCategory)
 	TObjectPtr<UPoseAsset> PoseAsset;
 
 	// UObject interface.
