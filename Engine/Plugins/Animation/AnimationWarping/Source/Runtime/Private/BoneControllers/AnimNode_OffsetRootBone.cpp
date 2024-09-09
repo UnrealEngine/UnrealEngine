@@ -388,6 +388,7 @@ void FAnimNode_OffsetRootBone::Evaluate_AnyThread(FPoseContext& Output)
 		{
 			RotationOffset = FQuat(OffsetAxis, MaxAngleRadians);
 			SimulatedRotation = RotationOffset * ComponentTransform.GetRotation();
+			SimulatedRotation.Normalize();
 		}
 	}
 
@@ -402,6 +403,8 @@ void FAnimNode_OffsetRootBone::Evaluate_AnyThread(FPoseContext& Output)
 
 	// Offset root bone should not affect scale so take the input
 	TargetBoneTransform.SetScale3D(InputBoneTransform.GetScale3D());
+
+	TargetBoneTransform.NormalizeRotation();
 
 	Output.Pose[TargetBoneIndex] = TargetBoneTransform;
 
