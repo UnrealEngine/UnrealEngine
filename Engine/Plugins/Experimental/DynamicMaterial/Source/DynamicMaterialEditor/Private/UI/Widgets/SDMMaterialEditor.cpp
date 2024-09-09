@@ -40,6 +40,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "SDMMaterialEditor"
 
@@ -424,7 +425,7 @@ void SDMMaterialEditor::OpenMaterialPreviewTab()
 
 	TSharedRef<SBox> Wrapper = SNew(SBox);
 
-	MaterialPreviewTabSlot = TDMWidgetSlot<SDMMaterialPreview>(
+	MaterialPreviewTabSlot = TDMWidgetSlot<SWidget>(
 		Wrapper, 
 		0, 
 		SNew(SDMMaterialPreview, SharedThis(this), MaterialModelBase)
@@ -477,7 +478,7 @@ TSharedPtr<IToolTip> SDMMaterialEditor::GetMaterialPreviewToolTip()
 			}
 		));
 
-	MaterialPreviewToolTipSlot = TDMWidgetSlot<SDMMaterialPreview>(
+	MaterialPreviewToolTipSlot = TDMWidgetSlot<SWidget>(
 		Wrapper,
 		0,
 		SNew(SDMMaterialPreview, SharedThis(this), MaterialModelBase)
@@ -1022,8 +1023,28 @@ TSharedRef<SDMMaterialProperties> SDMMaterialEditor::CreateSlot_MaterialProperti
 	return SNew(SDMMaterialProperties, SharedThis(this));
 }
 
-TSharedRef<SDMMaterialPreview> SDMMaterialEditor::CreateSlot_Preview()
+TSharedRef<SWidget> SDMMaterialEditor::CreateSlot_Preview()
 {
+	if (IsDynamicModel())
+	{
+		return SNew(SOverlay)
+			+ SOverlay::Slot()
+			[
+				SNew(SDMMaterialPreview, SharedThis(this), GetMaterialModelBase())
+			]
+			+ SOverlay::Slot()
+			.HAlign(EHorizontalAlignment::HAlign_Left)
+			.VAlign(EVerticalAlignment::VAlign_Bottom)
+			.Padding(3.f, 2.f)
+			[
+				SNew(STextBlock)
+					.Font(FAppStyle::GetFontStyle("TinyText"))
+					.Text(LOCTEXT("DynamicMaterial", "Dynamic"))
+					.ShadowColorAndOpacity(FLinearColor::Black)
+					.ShadowOffset(FVector2D(1.0))
+			];
+	}
+
 	return SNew(SDMMaterialPreview, SharedThis(this), GetMaterialModelBase());
 }
 
