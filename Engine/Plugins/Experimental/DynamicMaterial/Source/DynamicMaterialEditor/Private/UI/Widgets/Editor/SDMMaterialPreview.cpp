@@ -477,18 +477,21 @@ TSharedRef<SWidget> SDMMaterialPreview::GenerateToolbarMenu()
 		FToolMenuSection& SettingsSection = Menu->AddSection(TEXT("Settings"), LOCTEXT("Settings", "Settings"));
 		SettingsSection.AddEntry(FToolMenuEntry::InitMenuEntry(MaterialEditorCommands.TogglePreviewBackground));
 
-		FToolMenuSection& ActionsSection = Menu->AddSection(TEXT("Actions"), LOCTEXT("Actions", "Actions"));
+		if (!bIsPopout)
+		{
+			FToolMenuSection& ActionsSection = Menu->AddSection(TEXT("Actions"), LOCTEXT("Actions", "Actions"));
 
-		FUIAction OpenPreviewTabAction;
-		OpenPreviewTabAction.ExecuteAction.BindSP(this, &SDMMaterialPreview::OpenMaterialPreviewTab);
+			FUIAction OpenPreviewTabAction;
+			OpenPreviewTabAction.ExecuteAction.BindSP(this, &SDMMaterialPreview::OpenMaterialPreviewTab);
 
-		ActionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(
-			TEXT("PopoutMaterialPreviewTab"),
-			LOCTEXT("OpenPreview", "Open Preview"),
-			LOCTEXT("OpenPreviewToolTip", "Open a tab with a preview of the material."),
-			TAttribute<FSlateIcon>(),
-			OpenPreviewTabAction
-		));		
+			ActionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+				TEXT("PopoutMaterialPreviewTab"),
+				LOCTEXT("OpenPreview", "Open Preview"),
+				LOCTEXT("OpenPreviewToolTip", "Open a tab with a preview of the material."),
+				TAttribute<FSlateIcon>(),
+				OpenPreviewTabAction
+			));
+		}
 	}
 
 	FToolMenuContext Context;

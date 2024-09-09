@@ -429,6 +429,7 @@ void SDMMaterialEditor::OpenMaterialPreviewTab()
 		Wrapper, 
 		0, 
 		SNew(SDMMaterialPreview, SharedThis(this), MaterialModelBase)
+		.IsPopout(true)
 	);
 
 	MaterialPreviewTab->SetContent(Wrapper);
@@ -1038,10 +1039,10 @@ TSharedRef<SWidget> SDMMaterialEditor::CreateSlot_Preview()
 			.Padding(3.f, 2.f)
 			[
 				SNew(STextBlock)
-					.Font(FAppStyle::GetFontStyle("TinyText"))
-					.Text(LOCTEXT("DynamicMaterial", "Dynamic"))
-					.ShadowColorAndOpacity(FLinearColor::Black)
-					.ShadowOffset(FVector2D(1.0))
+				.Font(FAppStyle::GetFontStyle("TinyText"))
+				.Text(LOCTEXT("DynamicMaterial", "Dynamic"))
+				.ShadowColorAndOpacity(FLinearColor::Black)
+				.ShadowOffset(FVector2D(1.0))
 			];
 	}
 
