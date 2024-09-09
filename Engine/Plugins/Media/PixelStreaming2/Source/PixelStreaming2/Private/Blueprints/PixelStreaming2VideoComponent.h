@@ -2,11 +2,11 @@
 
 #pragma once
 
+#include "Blueprints/PixelStreaming2MediaTexture.h"
 #include "Components/SceneComponent.h"
 #include "CoreMinimal.h"
 #include "IPixelStreaming2VideoConsumer.h"
 #include "IPixelStreaming2VideoSink.h"
-#include "PixelStreaming2MediaTexture.h"
 
 #include "PixelStreaming2VideoComponent.generated.h"
 
@@ -15,7 +15,7 @@
  * Note: Each video component associates itself with a particular Pixel Streaming player/peer (using the the Pixel Streaming player id).
  */
 UCLASS(Blueprintable, ClassGroup = (PixelStreaming2), meta = (BlueprintSpawnableComponent))
-class PIXELSTREAMING2_API UPixelStreaming2VideoComponent : public USceneComponent
+class UPixelStreaming2VideoComponent : public USceneComponent
 {
 	GENERATED_BODY()
 

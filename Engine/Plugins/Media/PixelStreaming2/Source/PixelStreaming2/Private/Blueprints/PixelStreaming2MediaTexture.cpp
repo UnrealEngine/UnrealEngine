@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PixelStreaming2MediaTexture.h"
+#include "Blueprints/PixelStreaming2MediaTexture.h"
 
 #include "Async/Async.h"
 #include "DeviceProfiles/DeviceProfile.h"

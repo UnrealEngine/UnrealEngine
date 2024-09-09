@@ -12,7 +12,7 @@
  * Responses back to the source of the UI interactions may also be sent.
  */
 UCLASS(Blueprintable, ClassGroup = (PixelStreaming2), meta = (BlueprintSpawnableComponent))
-class PIXELSTREAMING2_API UPixelStreaming2Input : public UActorComponent
+class UPixelStreaming2Input : public UActorComponent
 {
 	GENERATED_BODY()
 

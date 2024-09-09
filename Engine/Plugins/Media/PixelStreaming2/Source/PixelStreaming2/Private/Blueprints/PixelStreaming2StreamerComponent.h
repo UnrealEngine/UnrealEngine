@@ -2,13 +2,14 @@
 
 #pragma once
 
+#include "Blueprints/PixelStreaming2VideoProducer.h"
 #include "IPixelStreaming2Streamer.h"
 #include "Components/ActorComponent.h"
-#include "PixelStreaming2StreamerVideoProducer.h"
+
 #include "PixelStreaming2StreamerComponent.generated.h"
 
 UCLASS(BlueprintType, Blueprintable, Category = "PixelStreaming2", META = (DisplayName = "Streamer Component", BlueprintSpawnableComponent))
-class PIXELSTREAMING2BLUEPRINT_API UPixelStreaming2StreamerComponent : public UActorComponent
+class UPixelStreaming2StreamerComponent : public UActorComponent
 {
 	GENERATED_UCLASS_BODY()
 
@@ -68,7 +69,7 @@ public:
 	bool CoupleFramerate = false;
 
 	UPROPERTY(EditAnywhere, Category = "PixelStreaming2")
-	TObjectPtr<UPixelStreaming2StreamerVideoProducer> VideoProducer = nullptr;
+	TObjectPtr<UPixelStreaming2VideoProducer> VideoProducer = nullptr;
 
 private:
 	TSharedPtr<IPixelStreaming2Streamer> Streamer;

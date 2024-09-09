@@ -18,7 +18,7 @@ namespace UE::PixelStreaming2
  * Note: Each audio component associates itself with a particular Pixel Streaming player/peer (using the the Pixel Streaming player id).
  */
 UCLASS(Blueprintable, ClassGroup = (PixelStreaming2), meta = (BlueprintSpawnableComponent))
-class PIXELSTREAMING2_API UPixelStreaming2AudioComponent : public USynthComponent, public IPixelStreaming2AudioConsumer
+class UPixelStreaming2AudioComponent : public USynthComponent, public IPixelStreaming2AudioConsumer
 {
 	GENERATED_BODY()
 

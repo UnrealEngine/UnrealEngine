@@ -2,12 +2,12 @@
 
 #pragma once
 
+#include "Blueprints/PixelStreaming2MediaTexture.h"
 #include "Components/SynthComponent.h"
 #include "Containers/Utf8String.h"
 #include "IPixelStreaming2AudioConsumer.h"
 #include "AudioSink.h"
 #include "EpicRtcManager.h"
-#include "PixelStreaming2MediaTexture.h"
 #include "VideoSink.h"
 
 #include "PixelStreaming2Peer.generated.h"

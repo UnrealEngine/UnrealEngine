@@ -11,7 +11,7 @@
 #include "PixelStreaming2Blueprints.generated.h"
 
 UCLASS()
-class PIXELSTREAMING2_API UPixelStreaming2Blueprints : public UBlueprintFunctionLibrary
+class UPixelStreaming2Blueprints : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
