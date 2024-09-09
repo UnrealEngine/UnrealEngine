@@ -1215,10 +1215,6 @@ void ARecastNavMesh::SetConfig(const FNavDataConfig& Src)
 {
 	// Step 1: set NavDataConfig
 	NavDataConfig = Src;
-
-	// Set the NavAgentProperties that are being used to configure navmmesh
-	SetNavAgentProperties(Src);
-
 	if (!Src.HasStepHeightOverride())
 	{
 		// If there is no override, use the navmesh value.

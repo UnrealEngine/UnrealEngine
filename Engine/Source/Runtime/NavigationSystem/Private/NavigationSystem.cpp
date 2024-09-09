@@ -2835,7 +2835,7 @@ void UNavigationSystemV1::UnregisterNavData(ANavigationData* NavData)
 		return;
 	}
 
-    AgentToNavDataMap.Remove(NavData->GetNavAgentProperties());
+    AgentToNavDataMap.Remove(NavData->GetConfig());
 
 	FScopeLock Lock(&NavDataRegistration);
 	NavDataRegistrationQueue.Remove(NavData);
