@@ -1973,7 +1973,7 @@ void VerifyEDLCookInfo(const UE::SavePackageUtilities::FEDLMessageCallback& Mess
 			TStringBuilder<256> Message;
 			Record.FormatMessageTo(Message);
 			MessageCallback(Record.GetVerbosity(), Message.ToView());
-		});
+		}, bFullReferencesExpected);
 }
 
 void VerifyEDLCookInfo(const UE::SavePackageUtilities::FEDLLogRecordCallback& MessageCallback,
