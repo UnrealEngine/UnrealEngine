@@ -9,6 +9,7 @@
 #include "MoviePipelineSurfaceReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "MoviePipelineHashUtils.h"
+#include "MoviePipelineTelemetry.h"
 #include "EngineModule.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -50,6 +51,11 @@ UMoviePipelineObjectIdRenderPass::UMoviePipelineObjectIdRenderPass()
 	{
 		ExpectedPassIdentifiers.Add(FMoviePipelinePassIdentifier(PassIdentifier.Name + FString::Printf(TEXT("%02d"), Index)));
 	}
+}
+
+void UMoviePipelineObjectIdRenderPass::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesObjectID = true;
 }
 
 TWeakObjectPtr<UTextureRenderTarget2D> UMoviePipelineObjectIdRenderPass::CreateViewRenderTargetImpl(const FIntPoint& InSize, IViewCalcPayload* OptPayload) const

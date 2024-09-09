@@ -35,6 +35,7 @@
 #include "Camera/CameraComponent.h"
 #include "CineCameraComponent.h"
 #include "Interfaces/Interface_PostProcessVolume.h"
+#include "MoviePipelineTelemetry.h"
 #include "MoviePipelineUtils.h"
 #include "WorldPartition/DataLayer/DataLayerAsset.h"
 #include "TextureResource.h"
@@ -1097,6 +1098,12 @@ TSharedPtr<FSceneViewFamilyContext> UMoviePipelineDeferredPass_PathTracer::Calcu
 	return Super::CalculateViewFamily(InOutSampleState, OptPayload);
 }
 
+void UMoviePipelineDeferredPass_PathTracer::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesPathTracer = true;
+	InTelemetry->bUsesPPMs |= Algo::AnyOf(AdditionalPostProcessMaterials, [](const FMoviePipelinePostProcessPass& Pass) { return Pass.bEnabled; });
+}
+
 bool UMoviePipelineDeferredPassBase::IsUsingDataLayers() const
 {
 	int32 NumDataLayers = 0;
@@ -1209,3 +1216,8 @@ bool UMoviePipelineDeferredPassBase::IsActorInAnyStencilLayer(AActor* InActor) c
 	return bInLayer;
 }
 
+void UMoviePipelineDeferredPassBase::UpdateTelemetry(FMoviePipelineShotRenderTelemetry* InTelemetry) const
+{
+	InTelemetry->bUsesDeferred = true;
+	InTelemetry->bUsesPPMs |= Algo::AnyOf(AdditionalPostProcessMaterials, [](const FMoviePipelinePostProcessPass& Pass) { return Pass.bEnabled; });
+}
