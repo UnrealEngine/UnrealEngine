@@ -2,15 +2,10 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "CoreMinimal.h"
-#endif
-
-#include "AI/Navigation/NavigationElement.h"
-#include "MassCommonFragments.h"
 #include "MassCommonTypes.h"
-#include "MassNavigationSubsystem.h"
 #include "MassNavigationTypes.h"
+#include "MassNavigationSubsystem.h"
 #include "MassNavigationFragments.generated.h"
 
 class UWorld;
@@ -182,42 +177,9 @@ struct MASSNAVIGATION_API FMassAvoidanceColliderFragment : public FMassFragment
 };
 
 
-/** Tag to tell if the entity is in the navigation obstacle grid */
+/** Component Tag to tell if the entity is in the navigation obstacle grid */
 USTRUCT()
 struct MASSNAVIGATION_API FMassInNavigationObstacleGridTag : public FMassTag
 {
 	GENERATED_BODY()
 };
-
-/**
- * Shared Fragment holding the properties defining how a given entity should affect navigation data
- */
-USTRUCT()
-struct FNavigationRelevantParameters : public FMassConstSharedFragment
-{
-	GENERATED_BODY()
-
-	/** If set, navmesh will not be generated under the surface of the geometry */
-	UPROPERTY()
-	bool bFillCollisionUnderneathForNavData = false;
-};
-
-/**
- * Fragment holding the registration handle to the navigation element created from a Mass entity.
- * The fragment is added to indicate that a Mass entity is relevant to the AI navigation system.
- */
-USTRUCT()
-struct FNavigationRelevantFragment : public FMassFragment
-{
-	GENERATED_BODY()
-
-	FNavigationRelevantFragment() = default;
-	explicit FNavigationRelevantFragment(const FNavigationElementHandle Handle)
-		: Handle(Handle)
-	{
-	}
-
-	/** Handle to the Navigation element created and registered for the entity */
-	FNavigationElementHandle Handle;
-};
-
