@@ -111746,6 +111746,7 @@
     <File Name="Engine/Source/ThirdParty/MikkTSpace/lib/Unix/aarch64-unknown-linux-gnueabi/libMikkTSpace.a" Hash="1331c90245afe453483af5c94e835eb267425a5c" />
     <File Name="Engine/Source/ThirdParty/MikkTSpace/lib/Unix/x86_64-unknown-linux-gnu/libMikkTSpace.a" Hash="a89a8690a92a22c9861beae6038bc7ebc7aef236" />
     <File Name="Engine/Source/ThirdParty/MikkTSpace/lib/Win64/VS2017/MikkTSpace.lib" Hash="3f8b294d9dc11c2e84e3b85edd53f9ae8f699b13" />
+    <File Name="Engine/Source/ThirdParty/MikkTSpace/lib/WinArm64/MikkTSpace.lib" Hash="476f27dcaedaae7397a0d8e1d898d6d2ea02b299" />
     <File Name="Engine/Source/ThirdParty/MsQuic/v220/win64/arm64/lib/msquic.lib" Hash="20496cb744523b0abd07e81c1d1790621bf8fa6a" />
     <File Name="Engine/Source/ThirdParty/MsQuic/v220/win64/lib/msquic.lib" Hash="08e85a899a11628c0c8e75b7872fe8e9dc7f228a" />
     <File Name="Engine/Source/ThirdParty/NVIDIA/GPUDirect/lib/Windows/x64/dvp.lib" Hash="f65161e0c5bbb335018d3608ba33091a1405deba" />
@@ -142731,6 +142732,7 @@
     <Blob Hash="476e968f80dddeaf51fbf08a258a3e51b293b579" Size="3183" PackHash="7b6d2b6428347e2708e8f5819b706f73db325cae" PackOffset="362141" />
     <Blob Hash="476f00fdabccfbc88657ba7d67feee8e47deb148" Size="121120" PackHash="26dfc1ac134a200ed8bf8a9f29cf168f63252460" PackOffset="589648" />
     <Blob Hash="476f099fa8b428c3ec2def945a8a0e6d595b01d3" Size="1944" PackHash="dca6aacc6d54de73277554e38dfdfb78dfcd0732" PackOffset="8" />
+    <Blob Hash="476f27dcaedaae7397a0d8e1d898d6d2ea02b299" Size="117944" PackHash="a82ad4f3776654215e60968d99e378e5dfc41062" PackOffset="8" />
     <Blob Hash="476f6d58a7f98447799fd97b370630d71523d9fb" Size="7333" PackHash="fe88a53ce1d03f5b6da72060785e7c4134ac6cd2" PackOffset="1675471" />
     <Blob Hash="476fbc80d34c34e39f679b4ce0bce4651c79557e" Size="813" PackHash="d5c9a89c145e337e349506a22440aba294953fae" PackOffset="184" />
     <Blob Hash="47705bdfdb9e12f026f90db5e9daf52ffd762e81" Size="14548" PackHash="565a77bfdc688e67d9a860b4b306f2416022c0fc" PackOffset="1970872" />
@@ -199246,6 +199248,7 @@
     <Pack Hash="a81821eeada8d9c978fadc3d1fbc8c29b8d1ac0f" Size="11287168" CompressedSize="4776785" RemotePath="UnrealEngine-30817716" />
     <Pack Hash="a824963dc7d30d2c0145361dd80e7527cc28a65a" Size="1315193" CompressedSize="992859" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="a827ad397ed6029f191046ab5e613856cccb3580" Size="54416" CompressedSize="22322" RemotePath="UnrealEngine-25357016" />
+    <Pack Hash="a82ad4f3776654215e60968d99e378e5dfc41062" Size="117952" CompressedSize="43151" RemotePath="UnrealEngine-36132064" />
     <Pack Hash="a83092b4e453304d8ffc4da216d62a73982a2ad2" Size="10866952" CompressedSize="3181096" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="a833ec7e37d2ee5772825c3a72fe5618ad38e8ec" Size="1484072" CompressedSize="710549" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="a839f91c9e4c9f16cdba11f9965bb3bddd3b25fe" Size="2090965" CompressedSize="711995" RemotePath="UnrealEngine-25357016" />
