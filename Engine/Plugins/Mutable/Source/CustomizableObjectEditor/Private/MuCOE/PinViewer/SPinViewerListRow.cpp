@@ -52,7 +52,7 @@ TSharedRef<SWidget> SPinViewerListRow::GenerateWidgetForColumn(const FName& Colu
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(4).VAlign(VAlign_Center).HAlign(HAlign_Center)
 			[
-				SNew(STextBlock).Text(UEdGraphSchema_CustomizableObject::GetPinCategoryName(Pin->PinType.PinCategory))
+				SNew(STextBlock).Text(UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(Pin->PinType.PinCategory))
 			];
 	}
 	else if (ColumnName == SPinViewer::COLUMN_VISIBILITY)

@@ -167,6 +167,8 @@ public:
 	
 	/** Given a pin category name, get its friendly name (user readable). */
 	static FText GetPinCategoryName(const FName& PinCategory);
+	static FText GetPinCategoryFriendlyName(const FName& PinCategory);
+
 };
 
 

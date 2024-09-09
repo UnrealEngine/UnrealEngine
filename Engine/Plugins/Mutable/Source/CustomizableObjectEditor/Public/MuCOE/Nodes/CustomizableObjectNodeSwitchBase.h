@@ -63,6 +63,9 @@ protected:
 	UPROPERTY()
 	FEdGraphPinReference OutputPinReference;
 
+	UPROPERTY()
+	TArray<FString> ReloadingElementsNames;
+
 private:
 	/** Get the pin prefix with index. Used for retrocompatibility.*/
 	FString GetPinPrefix(int32 Index) const;
@@ -79,8 +82,6 @@ private:
 	/** The node has to be reconstructed. PinConnectionListChanged(...) can not reconstruct the node, flag used to reconstruct the node on NodeConnectionListChanged(). */
 	bool bMarkReconstruct = false;
 
-	UPROPERTY()
-	TArray<FString> ReloadingElementsNames;
 
 	UPROPERTY()
 	FEdGraphPinReference SwitchParameterPinReference;

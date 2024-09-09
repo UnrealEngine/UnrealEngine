@@ -115,7 +115,7 @@ void UCustomizableObjectNodeExternalPin::AllocateDefaultPins(UCustomizableObject
 
 FText UCustomizableObjectNodeExternalPin::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	const FText PinTypeName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(PinType);
+	const FText PinTypeName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(PinType);
 
 	if (TitleType == ENodeTitleType::ListView || !ExternalObject)
 	{

@@ -30,7 +30,8 @@ void UCustomizableObjectNodeVariation::AllocateDefaultPins(UCustomizableObjectNo
 
 	{
 		const FName PinName = FName(UEdGraphSchema_CustomizableObject::GetPinCategoryName(GetCategory()).ToString());
-		CustomCreatePin(EGPD_Output, Category, PinName);
+		UEdGraphPin* Pin = CustomCreatePin(EGPD_Output, Category, PinName);
+		Pin->PinFriendlyName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory());
 	}
 	
 	VariationsPins.SetNum(VariationsData.Num());
@@ -84,7 +85,7 @@ UEdGraphPin* UCustomizableObjectNodeVariation::VariationPin(int32 Index) const
 
 FText UCustomizableObjectNodeVariation::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return FText::Format(LOCTEXT("Variation_Node_Title", "{0} Variation"), UEdGraphSchema_CustomizableObject::GetPinCategoryName(GetCategory()));
+	return FText::Format(LOCTEXT("Variation_Node_Title", "{0} Variation"), UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory()));
 }
 
 
@@ -97,7 +98,7 @@ FLinearColor UCustomizableObjectNodeVariation::GetNodeTitleColor() const
 
 FText UCustomizableObjectNodeVariation::GetTooltipText() const
 {
-	return FText::Format(LOCTEXT("Variation_Tooltip", "Select a {0} depending on what tags are active."), UEdGraphSchema_CustomizableObject::GetPinCategoryName(GetCategory()));
+	return FText::Format(LOCTEXT("Variation_Tooltip", "Select a {0} depending on what tags are active."), UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(GetCategory()));
 }
 
 

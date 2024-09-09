@@ -29,7 +29,7 @@ void UCustomizableObjectNodeExposePin::AllocateDefaultPins(UCustomizableObjectNo
 
 FText UCustomizableObjectNodeExposePin::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	const FText PinCategoryName = UEdGraphSchema_CustomizableObject::GetPinCategoryName(PinType);
+	const FText PinCategoryName = UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(PinType);
 
 	if (TitleType == ENodeTitleType::ListView)
 	{

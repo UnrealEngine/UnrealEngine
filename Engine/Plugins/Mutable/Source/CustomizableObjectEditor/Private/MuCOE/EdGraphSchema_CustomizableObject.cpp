@@ -433,7 +433,7 @@ void UEdGraphSchema_CustomizableObject::GetGraphContextActions(FGraphContextMenu
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshVariation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorphStackDefinition>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshMorphStackApplication>(),
-			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshGeometryOperation>(),
+			// ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshGeometryOperation>(),
 			ContextMenuBuilder.CreateTemplateNode<UCustomizableObjectNodeMeshReshape>(),
 		};
 
@@ -1348,7 +1348,7 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 	}
 	else if (PinCategory == UEdGraphSchema_CustomizableObject::PC_Material)
 	{
-		return LOCTEXT("MeshSection_Pin_Category", "Mesh Section");
+		return LOCTEXT("MeshSection_Pin_Category", "Material");
 	}
 	else if (PinCategory == UEdGraphSchema_CustomizableObject::PC_Modifier)
 	{
@@ -1423,6 +1423,19 @@ FText UEdGraphSchema_CustomizableObject::GetPinCategoryName(const FName& PinCate
 		// Need to fail gracefully here in case a plugin that was active when this graph was
 		// created is no longer loaded.
 		return LOCTEXT("Unknown_Pin_Category", "Unknown");
+	}
+}
+
+
+FText UEdGraphSchema_CustomizableObject::GetPinCategoryFriendlyName(const FName& PinCategory)
+{
+	if (PinCategory == UEdGraphSchema_CustomizableObject::PC_Material)
+	{
+		return LOCTEXT("MeshSection_Pin_Category_Friendly", "Mesh Section");
+	}
+	else
+	{
+		return GetPinCategoryName(PinCategory);
 	}
 }
 
