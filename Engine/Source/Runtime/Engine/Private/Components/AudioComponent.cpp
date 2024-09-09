@@ -1954,9 +1954,9 @@ void UAudioComponent::AddModulationRouting(const TSet<USoundModulatorBase*>& Mod
 	}
 
 	// Tell the active sounds on the component to use the new Modulation Routing
-	AudioDevice->SendCommandToActiveSounds(AudioComponentID, [NewModulators = ConvertedModulators, Destination, bShouldModulationRoutingBeUpdated](FActiveSound& ActiveSound)
+	AudioDevice->SendCommandToActiveSounds(AudioComponentID, [NewModulators = ConvertedModulators, Destination](FActiveSound& ActiveSound)
 	{
-		ActiveSound.AddModulationRouting(NewModulators, Destination, bShouldModulationRoutingBeUpdated);
+		ActiveSound.AddModulationRouting(NewModulators, Destination);
 	});
 }
 
