@@ -143,7 +143,7 @@ void UDataflowEditorMode::RegisterDataflowTool(TSharedPtr<FUICommandInfo> UIComm
 				// Check if we need to switch view modes before starting the tool
 				TArray<const Dataflow::IDataflowConstructionViewMode*> SupportedModes;
 
-				DataflowToolBuilder->GetSupportedViewModes(*ContextObject, SupportedModes);
+				DataflowToolBuilder->GetSupportedConstructionViewModes(*ContextObject, SupportedModes);
 
 				if (SupportedModes.Num() > 0 && !SupportedModes.Contains(GetConstructionViewMode()))
 				{
@@ -831,7 +831,7 @@ bool UDataflowEditorMode::CanChangeConstructionViewModeTo(const FName& NewViewMo
 		checkf(DataflowContextObject, TEXT("No Dataflow Context Object found in ContextObjectStore, despite having an Active Tool. This should have been created by the time a tool is activated"));
 
 		TArray<const Dataflow::IDataflowConstructionViewMode*> SupportedViewModes;
-		DataflowToolBuilder->GetSupportedViewModes(*DataflowContextObject, SupportedViewModes);
+		DataflowToolBuilder->GetSupportedConstructionViewModes(*DataflowContextObject, SupportedViewModes);
 
 		if (const Dataflow::IDataflowConstructionViewMode* const NewViewMode = Dataflow::FRenderingViewModeFactory::GetInstance().GetViewMode(NewViewModeName))
 		{
