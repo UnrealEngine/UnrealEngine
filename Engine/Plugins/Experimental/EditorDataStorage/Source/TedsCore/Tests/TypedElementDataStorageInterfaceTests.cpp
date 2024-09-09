@@ -181,7 +181,7 @@ namespace UE::Editor::DataStorage::Tests
 					}
 				});
 
-				Describe("BatchAddRow(TableHandle, int32, TypedElementDataStorageCreationCallbackRef)", [this]()
+				Describe("BatchAddRow(TableHandle, int32, EditorDataStorageCreationCallbackRef)", [this]()
 				{
 					for (int32 RowCount = 1; RowCount <= 2; ++RowCount)
 					{
@@ -287,7 +287,7 @@ namespace UE::Editor::DataStorage::Tests
 						}
 					});
 
-					Describe("BatchAddRow(TableHandle, int32, TypedElementDataStorageCreationCallbackRef)", [this]()
+					Describe("BatchAddRow(TableHandle, int32, EditorDataStorageCreationCallbackRef)", [this]()
 					{
 						for (int32 RowCount = 1; RowCount <= 2; ++RowCount)
 						{

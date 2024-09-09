@@ -23,8 +23,8 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		Id = INDEX_NONE;
 	}
 
-	FTedsQueryEditorModel::FTedsQueryEditorModel(IEditorDataStorageProvider& InTypedElementDataStorage)
-		: TypedElementDataStorage(InTypedElementDataStorage)
+	FTedsQueryEditorModel::FTedsQueryEditorModel(IEditorDataStorageProvider& InDataStorageProvider)
+		: EditorDataStorageProvider(InDataStorageProvider)
 	{
 	}
 
@@ -93,12 +93,12 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 
 	IEditorDataStorageProvider& FTedsQueryEditorModel::GetTedsInterface()
 	{
-		return TypedElementDataStorage;
+		return EditorDataStorageProvider;
 	}
 	
 	const IEditorDataStorageProvider& FTedsQueryEditorModel::GetTedsInterface() const
 	{
-		return TypedElementDataStorage;
+		return EditorDataStorageProvider;
 	}
 
 	FQueryDescription FTedsQueryEditorModel::GenerateQueryDescription()

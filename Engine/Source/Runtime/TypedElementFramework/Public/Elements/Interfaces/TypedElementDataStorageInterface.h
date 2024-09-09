@@ -308,14 +308,14 @@ public:
 	/**
 	 * Finds the type information for a dynamic column.
 	 * If the dynamic column has not been generated, then return nullptr
-	 * The TemplateType may be a typed derived from either FTypedElementDataStorageColumn or FTypedElementDataStorageTag, anything else will return nullptr
+	 * The TemplateType may be a typed derived from either UE::Editor::DataStorage::FColumn or UE::Editor::DataStorage::FTag, anything else will return nullptr
 	 */
 	virtual const UScriptStruct* FindDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) const = 0;
 
 	/**
 	 * Generates a new dynamic column from a Template.  A dynamic column is uniquely identified using the given template and an Identifier
 	 * This function is idempotent - multiple calls with the same parameters will result in subsequent calls returning the same type
-	 * The TemplateType may be a typed derived from either FTypedElementDataStorageColumn or FTypedElementDataStorageTag
+	 * The TemplateType may be a typed derived from either UE::Editor::DataStorage::FColumn or UE::Editor::DataStorage::FTag
 	 */
 	virtual const UScriptStruct* GenerateDynamicColumn(const UE::Editor::DataStorage::FDynamicColumnDescription& Description) = 0;
 	

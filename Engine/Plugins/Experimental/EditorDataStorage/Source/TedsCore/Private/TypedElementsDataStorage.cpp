@@ -16,7 +16,7 @@
 #include "TypedElementDataStorageSharedColumn.h"
 #include "UObject/UObjectGlobals.h"
 
-#define LOCTEXT_NAMESPACE "FTypedElementsDataStorageModule"
+#define LOCTEXT_NAMESPACE "FEditorDataStorageModule"
 
 // MASS uses CDO in a few places, making it a difficult to consistently register Type Element's Columns and Tags
 // as they may have not been set up to impersonate MASS' Fragments and Tags yet. There are currently no longer
@@ -66,7 +66,7 @@ void FEditorDataStorageModule::StartupModule()
 	}
 
 	// Load the dependent TypedElementFramework module (holding TypedElementRegistry) here so that it is guaranteed to be available in Shutdown
-	// and it is shutdown AFTER FTypedElementsDataStorageModule
+	// and it is shutdown AFTER FEditorDataStorageModule
 	FModuleManager::Get().LoadModule(TEXT("TypedElementFramework"));
 	
 	ImpersonateMassTagsAndFragments();
@@ -93,7 +93,7 @@ void FEditorDataStorageModule::StartupModule()
 				// Register the various DataStorage instances.
 				UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
 				checkf(Registry, TEXT(
-					"FTypedElementsDataStorageModule tried to register itself, but there was no Typed Element Registry to register to."));
+					"FEditorDataStorageModule tried to register itself, but there was no Typed Element Registry to register to."));
 				Registry->SetDataStorage(DataStorage.Get());
 				Registry->SetDataStorageCompatibility(DataStorageCompatibility.Get());
 				Registry->SetDataStorageUi(DataStorageUi.Get());

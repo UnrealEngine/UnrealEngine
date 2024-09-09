@@ -48,7 +48,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 	class FTedsQueryEditorModel
 	{
 	public:
-		explicit FTedsQueryEditorModel(IEditorDataStorageProvider& InTypedElementDataStorage);
+		explicit FTedsQueryEditorModel(IEditorDataStorageProvider& InDataStorageProvider);
 
 		void Reset();
 		IEditorDataStorageProvider& GetTedsInterface();
@@ -105,7 +105,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		FConditionEntryInternal* FindEntryByHandle(FConditionEntryHandle Handle);
 		const FConditionEntryInternal* FindEntryByHandle(FConditionEntryHandle Handle) const;
 
-		IEditorDataStorageProvider& TypedElementDataStorage;
+		IEditorDataStorageProvider& EditorDataStorageProvider;
 
 		int32 IdGenerator = 0;
 

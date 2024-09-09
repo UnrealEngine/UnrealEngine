@@ -23,8 +23,6 @@ class IEditorDataStorageProvider;
 struct FMassActorManager;
 class UTypedElementMementoSystem;
 
-enum class ETypedElementDatabaseCompatibilityObjectType : uint8;
-
 namespace UE::Editor::DataStorage
 {
 	class FEnvironment;

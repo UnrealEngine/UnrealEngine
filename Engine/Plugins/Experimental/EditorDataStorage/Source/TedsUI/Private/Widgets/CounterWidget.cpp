@@ -113,12 +113,12 @@ void UCounterWidgetFactory::SetupMainWindowIntegrations(TSharedPtr<SWindow> Pare
 	{
 		UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
 		checkf(Registry, TEXT(
-			"FTypedElementsDataStorageUiModule didn't find the UTypedElementRegistry during main window integration when it should be available."));
+			"FEditorDataStorageUiModule didn't find the UTypedElementRegistry during main window integration when it should be available."));
 
 		IEditorDataStorageUiProvider* UiInterface = Registry->GetMutableDataStorageUi();
 		checkf(UiInterface, TEXT(
-			"FTypedElementsDataStorageUiModule tried to integrate with the main window before the "
-			"Typed Elements Data Storage UI interface is available."));
+			"FEditorDataStorageUiModule tried to integrate with the main window before the "
+			"TEDS UI interface is available."));
 
 		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(WigetPurpose);
 

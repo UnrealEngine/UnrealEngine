@@ -7,7 +7,8 @@
 
 #include "SlateColorWidget.generated.h"
 
-class ITypedElementDataStorageInterface;
+class IEditorDataStorageProvider;
+class IEditorDataStorageUiProvider;
 class UScriptStruct;
 
 UCLASS()
