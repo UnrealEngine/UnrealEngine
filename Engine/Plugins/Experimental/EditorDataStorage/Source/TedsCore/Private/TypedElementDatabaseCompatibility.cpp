@@ -99,7 +99,7 @@ void UEditorDataStorageCompatibility::Deinitialize()
 	
 	for (TPair<UWorld*, FDelegateHandle>& It : ActorDestroyedDelegateHandles)
 	{
-		It.Key->RemoveOnActorDestroyededHandler(It.Value);
+		It.Key->RemoveOnActorDestroyedHandler(It.Value);
 	}
 
 	FWorldDelegates::OnPreWorldFinishDestroy.Remove(PreWorldFinishDestroyDelegateHandle);
@@ -1183,7 +1183,7 @@ void UEditorDataStorageCompatibility::OnPreWorldFinishDestroy(UWorld* World)
 	FDelegateHandle Handle;
 	if (ActorDestroyedDelegateHandles.RemoveAndCopyValue(World, Handle))
 	{
-		World->RemoveOnActorDestroyededHandler(Handle);
+		World->RemoveOnActorDestroyedHandler(Handle);
 	}
 }
 
