@@ -70,6 +70,28 @@ THIRD_PARTY_INCLUDES_END
 
 namespace UE::PixelStreaming2
 {
+	constexpr EpicRtcLogLevel UnrealLogToEpicRtcCategoryMap[] = {
+		EpicRtcLogLevel::Off,
+		EpicRtcLogLevel::Critical,
+		EpicRtcLogLevel::Error,
+		EpicRtcLogLevel::Warning,
+		EpicRtcLogLevel::Info,
+		EpicRtcLogLevel::Info,
+		EpicRtcLogLevel::Debug,
+		EpicRtcLogLevel::Trace,
+		EpicRtcLogLevel::Trace
+	};
+
+	static_assert(EpicRtcLogLevel::Off == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::NoLogging]);
+	static_assert(EpicRtcLogLevel::Critical == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Fatal]);
+	static_assert(EpicRtcLogLevel::Error == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Error]);
+	static_assert(EpicRtcLogLevel::Warning == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Warning]);
+	static_assert(EpicRtcLogLevel::Info == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Display]);
+	static_assert(EpicRtcLogLevel::Info == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Log]);
+	static_assert(EpicRtcLogLevel::Debug == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::Verbose]);
+	static_assert(EpicRtcLogLevel::Trace == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::VeryVerbose]);
+	static_assert(EpicRtcLogLevel::Trace == UnrealLogToEpicRtcCategoryMap[ELogVerbosity::Type::All]);
+	
 	FPixelStreaming2Module* FPixelStreaming2Module::PixelStreaming2Module = nullptr;
 
 	FUtf8String FPixelStreaming2Module::EpicRtcConferenceName("pixel_streaming_conference_instance");
@@ -636,16 +658,6 @@ namespace UE::PixelStreaming2
 			UE_LOG(LogPixelStreaming2, Warning, TEXT("Unable to create EpicRtc Platform. GetOrCreatePlatform returned %s"), *ToString(Result));
 			return false;
 		}
-
-		static const EpicRtcLogLevel UnrealLogToEpicRtcCategoryMap[] = {
-			EpicRtcLogLevel::Trace,
-			EpicRtcLogLevel::Debug,
-			EpicRtcLogLevel::Info,
-			EpicRtcLogLevel::Warning,
-			EpicRtcLogLevel::Error,
-			EpicRtcLogLevel::Critical,
-			EpicRtcLogLevel::Off
-		};
 
 		FUtf8String EpicRtcFieldTrials(GetFieldTrials());
 
