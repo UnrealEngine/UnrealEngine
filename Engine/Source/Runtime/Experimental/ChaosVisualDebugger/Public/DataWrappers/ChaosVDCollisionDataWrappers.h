@@ -53,7 +53,7 @@ enum class EChaosVDContactPointType : int8
 };
 
 USTRUCT()
-struct CHAOSVDRUNTIME_API FChaosVDContactPoint
+struct FChaosVDContactPoint
 {
 	GENERATED_BODY()
 
@@ -77,7 +77,7 @@ struct CHAOSVDRUNTIME_API FChaosVDContactPoint
 	UPROPERTY(VisibleAnywhere, Category=Contact)
 	EChaosVDContactPointType ContactType = EChaosVDContactPointType::Unknown;
 
-	bool Serialize(FArchive& Ar);
+	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 };
 
 CVD_IMPLEMENT_SERIALIZER(FChaosVDContactPoint)
@@ -96,7 +96,7 @@ enum class EChaosVDManifoldPointFlags : uint8
 ENUM_CLASS_FLAGS(EChaosVDManifoldPointFlags)
 
 USTRUCT()
-struct CHAOSVDRUNTIME_API FChaosVDManifoldPoint
+struct FChaosVDManifoldPoint
 {
 	GENERATED_BODY()
 
@@ -135,7 +135,7 @@ struct CHAOSVDRUNTIME_API FChaosVDManifoldPoint
 
 	bool bIsSelectedInEditor = false;
 
-	bool Serialize(FArchive& Ar);
+	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 };
 
 CVD_IMPLEMENT_SERIALIZER(FChaosVDManifoldPoint)
@@ -206,7 +206,7 @@ enum class EChaosVDConstraintFlags : uint16
 };
 
 USTRUCT()
-struct CHAOSVDRUNTIME_API FChaosVDConstraint
+struct FChaosVDConstraint
 {
 	GENERATED_BODY()
 
@@ -304,7 +304,7 @@ struct CHAOSVDRUNTIME_API FChaosVDConstraint
 	UPROPERTY()
 	int32 SolverID = INDEX_NONE;
 
-	bool Serialize(FArchive& Ar);
+	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 };
 
 CVD_IMPLEMENT_SERIALIZER(FChaosVDConstraint)
@@ -339,7 +339,7 @@ enum class EChaosVDMidPhaseType : int8
 };
 
 USTRUCT()
-struct CHAOSVDRUNTIME_API FChaosVDParticlePairMidPhase
+struct FChaosVDParticlePairMidPhase
 {
 	GENERATED_BODY()
 
@@ -373,7 +373,7 @@ struct CHAOSVDRUNTIME_API FChaosVDParticlePairMidPhase
 	UPROPERTY(VisibleAnywhere, Category=Constraints)
 	TArray<FChaosVDConstraint> Constraints;
 
-	bool Serialize(FArchive& Ar);
+	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 };
 
 CVD_IMPLEMENT_SERIALIZER(FChaosVDParticlePairMidPhase)
@@ -394,7 +394,7 @@ enum class EChaosVDCollisionTraceFlag
 };
 
 USTRUCT()
-struct CHAOSVDRUNTIME_API FChaosVDCollisionFilterData
+struct FChaosVDCollisionFilterData
 {
 	GENERATED_BODY()
 
@@ -407,7 +407,7 @@ struct CHAOSVDRUNTIME_API FChaosVDCollisionFilterData
 	UPROPERTY(VisibleAnywhere, Category=CollisionData)
 	uint32 Word3 = 0;
 
-	bool Serialize(FArchive& Ar);
+	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 
 	bool operator==(const FChaosVDCollisionFilterData& Other) const = default;
 };
@@ -430,7 +430,7 @@ enum class EChaosVDCollisionShapeDataFlags : uint8
 };
 
 USTRUCT()
-struct CHAOSVDRUNTIME_API FChaosVDShapeCollisionData
+struct FChaosVDShapeCollisionData
 {
 	GENERATED_BODY()
 
@@ -456,9 +456,9 @@ struct CHAOSVDRUNTIME_API FChaosVDShapeCollisionData
 	UPROPERTY(VisibleAnywhere, Category="CVD Data")
 	bool bIsValid = false;
 
-	bool Serialize(FArchive& Ar);
+	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 
-	bool operator==(const FChaosVDShapeCollisionData& Other) const;
+	CHAOSVDRUNTIME_API bool operator==(const FChaosVDShapeCollisionData& Other) const;
 };
 
 template <>
@@ -473,7 +473,7 @@ CVD_IMPLEMENT_SERIALIZER(FChaosVDShapeCollisionData)
  * based on already serialized flags
  */
 USTRUCT()
-struct CHAOSVDRUNTIME_API FChaosVDCollisionChannelInfo
+struct FChaosVDCollisionChannelInfo
 {
 	GENERATED_BODY()
 
@@ -486,14 +486,14 @@ struct CHAOSVDRUNTIME_API FChaosVDCollisionChannelInfo
 	UPROPERTY()
 	bool bIsTraceType = false;
 	
-	bool Serialize(FArchive& Ar);
+	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 };
 
 CVD_IMPLEMENT_SERIALIZER(FChaosVDCollisionChannelInfo)
 
 /** Container for recorded custom collision profile data */
 USTRUCT()
-struct CHAOSVDRUNTIME_API FChaosVDCollisionChannelsInfoContainer
+struct FChaosVDCollisionChannelsInfoContainer
 {
 	GENERATED_BODY()
 
@@ -502,7 +502,7 @@ struct CHAOSVDRUNTIME_API FChaosVDCollisionChannelsInfoContainer
 	UPROPERTY(VisibleAnywhere, Category=CollisionData)
 	FChaosVDCollisionChannelInfo CustomChannelsNames[32] = {};
 
-	bool Serialize(FArchive& Ar);
+	CHAOSVDRUNTIME_API bool Serialize(FArchive& Ar);
 };
 
 CVD_IMPLEMENT_SERIALIZER(FChaosVDCollisionChannelsInfoContainer)
