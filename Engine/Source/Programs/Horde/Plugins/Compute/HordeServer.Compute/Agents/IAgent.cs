@@ -342,6 +342,11 @@ namespace HordeServer.Agents
 		/// Tool ID for Mac-specific and self-contained agent software
 		/// </summary>
 		public static ToolId AgentMacX64ToolId { get; } = new("horde-agent-osx-x64");
+		
+		/// <summary>
+		/// Set of property names that can only be set by the server
+		/// </summary>
+		public static readonly HashSet<string> ServerDefinedPropertyNames = [KnownPropertyNames.Trusted];
 
 		/// <summary>
 		/// Gets the tool ID for the software the given agent should be running
@@ -451,7 +456,28 @@ namespace HordeServer.Agents
 		{
 			return agent.Properties.BinarySearch(property, StringComparer.OrdinalIgnoreCase) >= 0;
 		}
-
+		
+		/// <summary>
+		/// Check if a property name (incl value) is controlled by the server
+		/// Such properties are protected and cannot be set by the agent.
+		/// </summary>
+		/// <param name="propName">Name of the property</param>
+		/// <returns>True if controlled and enforced by the server</returns>
+		public static bool IsPropertyServerDefined(string propName)
+		{
+			return ServerDefinedPropertyNames.Contains(propName);
+		}
+		
+		/// <summary>
+		/// Filters a list of properties from server-defined properties
+		/// </summary>
+		/// <param name="properties">List to filter</param>
+		/// <returns>A new list with any server-defined property removed</returns>
+		public static IReadOnlyList<string> RemoveServerDefinedProperties(IReadOnlyList<string> properties)
+		{
+			return properties.Where(property => !IsPropertyServerDefined(property.Split('=', 2)[0])).ToList();
+		}
+		
 		/// <summary>
 		/// Finds property values from a sorted list of Name=Value pairs
 		/// </summary>

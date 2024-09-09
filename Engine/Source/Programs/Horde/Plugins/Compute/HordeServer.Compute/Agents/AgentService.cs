@@ -352,9 +352,10 @@ namespace HordeServer.Agents
 				{
 					// Get the new pools for the agent
 					List<PoolId> dynamicPools = await GetDynamicPoolsAsync(agent, cancellationToken);
-
+					RpcAgentCapabilities normalizedCaps = NormalizeCapabilities(agent, capabilities);
+					
 					// Reset the agent to use the new session
-					newAgent = await agent.TryCreateSessionAsync(new CreateSessionOptions(capabilities, dynamicPools, version), cancellationToken);
+					newAgent = await agent.TryCreateSessionAsync(new CreateSessionOptions(normalizedCaps, dynamicPools, version), cancellationToken);
 					if (newAgent != null)
 					{
 						LogPropertyChanges(agentLogger, agent.Properties, newAgent.Properties);
@@ -373,6 +374,21 @@ namespace HordeServer.Agents
 				agent = newAgent;
 			}
 			return agent;
+		}
+		
+		/// <summary>
+		/// Filters untrusted resource and property keys from capabilities
+		/// Also injects potential server-controlled properties
+		/// </summary>
+		/// <param name="agent">Agent</param>
+		/// <param name="capabilities">Capabilities as reported by agent</param>
+		/// <returns>A new and updated RpcAgentCapabilities object</returns>
+		private static RpcAgentCapabilities NormalizeCapabilities(IAgent agent, RpcAgentCapabilities capabilities)
+		{
+			RpcAgentCapabilities caps = new (capabilities);
+			caps.Properties.Clear();
+			caps.Properties.AddRange(AgentExtensions.RemoveServerDefinedProperties(capabilities.Properties));
+			return caps;
 		}
 
 		/// <summary>

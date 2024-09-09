@@ -153,6 +153,19 @@ public class AgentServiceTest : BuildTestSetup
 		double? rate2 = await AgentService.GetRateAsync(agent2.Id);
 		Assert.AreEqual(300, rate2!.Value, 0.1);
 	}
+	
+	[TestMethod]
+	public async Task Properties_ServerDefinedAsync()
+	{
+		IAgent newAgent = await AgentService.CreateAgentAsync("agent1", false, "");
+		IAgent agent = await AgentService.CreateSessionAsync(newAgent, new RpcAgentCapabilities(["foo=bar", $"{KnownPropertyNames.Trusted}=true", $"{KnownPropertyNames.Trusted}"]), "test");
+		
+		Assert.AreEqual(0, newAgent.Properties.Count);
+		Assert.AreEqual(1, agent.Properties.Count);
+		Assert.AreEqual("foo=bar", agent.Properties[0]);
+		Assert.IsTrue(AgentExtensions.IsPropertyServerDefined(KnownPropertyNames.Trusted));
+		Assert.IsFalse(AgentExtensions.IsPropertyServerDefined(KnownPropertyNames.OsFamily));
+	}
 
 	[TestMethod]
 	public async Task EphemeralTestAsync()
