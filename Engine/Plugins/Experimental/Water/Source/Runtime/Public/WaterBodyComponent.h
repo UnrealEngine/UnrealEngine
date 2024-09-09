@@ -427,7 +427,7 @@ public:
 	void OnWaterBodyChanged(bool bShapeOrPositionChanged, bool bWeightmapSettingsChanged = false, bool bUserTriggeredChanged = false) {}
 
 	/** Get the baked shallow water simulation for this water body */
-	UBakedShallowWaterSimulationComponent* GetBakedShallowWaterSimulation() { return BakedShallowWaterSim.Get(); }
+	UBakedShallowWaterSimulationComponent* GetBakedShallowWaterSimulation() const { return BakedShallowWaterSim.Get(); }
 	
 	/** Set the baked shallow water simulation for this water body */
 	void SetBakedShallowWaterSimulation(TObjectPtr<UBakedShallowWaterSimulationComponent> BakedSim) { BakedShallowWaterSim = BakedSim; }
