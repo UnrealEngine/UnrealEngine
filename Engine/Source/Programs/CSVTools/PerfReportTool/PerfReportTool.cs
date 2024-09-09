@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.239.0";
+        private static string VersionString = "4.240.0";
 
         public static string Get() { return VersionString; }
     };
@@ -169,7 +169,8 @@ namespace PerfReportTool
 			"  -maxFileAgeDays <n> : max file age in days. CSV or PRC files older than this will be ignored\n" +
 			"  -summaryTableStatThreshold <n> : stat/metric columns in the summarytable will be filtered out if all values are\n" +
 			"     less than the threshold\n" +
-			"  -summaryTableXmlSubst <find1>=<replace1>,<find2>=<replace2>... : replace summarytable XML row and filter entries\n" +
+			"  -summaryTableXmlSubst <find1>=<replace1>;<find2>=<replace2>... : replace summarytable XML row and filter entries\n" +
+			"                                                                   Note: one to many is supported (using , separators)\n" +
 			"  -summaryTableXmlAppend <list,of,stats> : append these stats to the summary table's filter list\n" +
 			"  -summaryTableXmlRowSortAppend <list,of,stats> : append these stats to the summary table's row sort list\n" +
 			"  -transposeTable : write the summary tables transposed\n" +
@@ -180,6 +181,8 @@ namespace PerfReportTool
 			"      Notes: Diff score corresponds to the value of a column's diff row; the sign is reversed if LowIsBad\n" +
 			"             Stats are sorted by prefixes first, e.g GPU/\n" +
 			"  -columnDiffDisplayThreshold <value> : if specified, hides columns with max diff value below this threshold\n"+
+			"  -diffRowsAlternating 0|1. If enabled, every other column has a diff. Otherwise diffs are only generated for pairs\n" +
+			"  -showOnlyDiffRows: If enabled, non-diff rows are hidden. Common text fields are combined.\n" +
 			"\n" +
 			"Optional Column Filters\n" +
 			"  -hideMetadataColumns : filters out metadata columns from the table (excluding those used in row sort).\n" +
@@ -920,7 +923,7 @@ namespace PerfReportTool
 				string summaryTitle = GetArg("summaryTitle", null);
 				if (GetBoolArg("addDiffRows"))
 				{
-					filteredTable.AddDiffRows(GetBoolArg("sortColumnsByDiff"), GetFloatArg("columnDiffDisplayThreshold", 0.0f));
+					filteredTable.AddDiffRows(GetBoolArg("sortColumnsByDiff"), GetFloatArg("columnDiffDisplayThreshold", 0.0f), GetBoolArg("showOnlyDiffRows"), GetBoolArg("diffRowsAlternating", true));
 				}
 
 				// Run again to add format info for any new columns that were added (eg. count).
