@@ -2,8 +2,8 @@
 
 #pragma once
 
-// Change this to force recompilation of all Mega Lights shaders
-#pragma message("UESHADERMETADATA_VERSION 6B9BA9CC-6798-4A69-9A12-3C63ECB0A328")
+// Change this to force recompilation of all MegaLights shaders
+#pragma message("UESHADERMETADATA_VERSION 20B31250-3221-44EF-8034-AC9A233C2022")
 
 // Keep in sync with MegaLights::ETileType
 #define TILE_MODE_SIMPLE_SHADING				0

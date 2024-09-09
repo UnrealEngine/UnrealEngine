@@ -28,7 +28,8 @@ RWTexture2D<float3> RWResolvedSpecularLighting;
 RWTexture2D<UNORM float> RWShadingConfidence;
 
 RWStructuredBuffer<uint> RWVisibleLightHash;
-uint2 LightMaskSizeInTiles;
+RWStructuredBuffer<uint> RWVisibleLightMaskHash;
+uint2 VisibleLightHashViewSizeInTiles;
 
 int2 SampleViewMin;
 int2 SampleViewSize;
@@ -52,6 +53,7 @@ uint DebugLightId;
 #define SHARED_TILE_SIZE_Y ((4 + 2) * NUM_SAMPLES_PER_PIXEL_2D_Y)
 groupshared uint SharedSamples[SHARED_TILE_SIZE_X][SHARED_TILE_SIZE_Y];
 groupshared uint SharedVisibleLightHash[VISIBLE_LIGHT_HASH_SIZE];
+groupshared uint SharedVisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE];
 
 void AccumulateLightSample(uint2 SharedSampleCoord, inout uint NextLocalLightIndex)
 {
@@ -102,6 +104,7 @@ void ShadeLightSamplesCS(
 	if (LinearThreadIndex < VISIBLE_LIGHT_HASH_SIZE)
 	{
 		SharedVisibleLightHash[LinearThreadIndex] = 0;
+		SharedVisibleLightMaskHash[LinearThreadIndex] = 0;
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -134,15 +137,34 @@ void ShadeLightSamplesCS(
 						// Mark light as visible in SharedVisibleLightHash
 						#if OUTPUT_VISIBLE_LIGHT_MASK
 						{
-							float2 LightSampleUV = UnpackLightSampleUV(LightSampleUVTexture[SampleCoord]);
+							uint Hash = PCGHash(LightSample.LocalLightIndex);
 
-							uint2 RandomCoord;
-							RandomCoord.x = LightSampleUV.x > 0.5f ? 1 : 0;
-							RandomCoord.y = LightSampleUV.y > 0.5f ? 1 : 0;
+							// Mark light
+							{
+								uint WrappedLocalLightIndex = Hash % (4 * 32);
+								uint DWORDIndex = WrappedLocalLightIndex / 32;
+								uint BitMask = 1u << (WrappedLocalLightIndex % 32);
+								InterlockedOr(SharedVisibleLightHash[DWORDIndex], BitMask);
 
-							uint DWORDIndex = (LightSample.LocalLightIndex % 32) / 8;
-							uint BitMask = 1u << (4 * (LightSample.LocalLightIndex % 8) + RandomCoord.x + 2 * RandomCoord.y);
-							InterlockedOr(SharedVisibleLightHash[DWORDIndex], BitMask);
+								WrappedLocalLightIndex = (Hash >> 8) % (4 * 32);
+								DWORDIndex = WrappedLocalLightIndex / 32;
+								BitMask = 1u << (WrappedLocalLightIndex % 32);
+								InterlockedOr(SharedVisibleLightHash[DWORDIndex], BitMask);
+							}
+
+							// Mark light mask
+							{
+								float2 LightSampleUV = UnpackLightSampleUV(LightSampleUVTexture[SampleCoord]);
+
+								uint2 RandomCoord;
+								RandomCoord.x = LightSampleUV.x > 0.5f ? 1 : 0;
+								RandomCoord.y = LightSampleUV.y > 0.5f ? 1 : 0;
+
+								uint WrappedLocalLightIndex = (Hash >> 16) % 32;
+								uint DWORDIndex = WrappedLocalLightIndex / 8;
+								uint BitMask = 1u << (4 * (WrappedLocalLightIndex % 8) + RandomCoord.x + 2 * RandomCoord.y);
+								InterlockedOr(SharedVisibleLightMaskHash[DWORDIndex], BitMask);
+							}
 						}
 						#endif
 					}
@@ -157,6 +179,14 @@ void ShadeLightSamplesCS(
 		}
 
 		GroupMemoryBarrierWithGroupSync();
+
+		#if OUTPUT_VISIBLE_LIGHT_MASK
+		if (LinearThreadIndex < VISIBLE_LIGHT_HASH_SIZE)
+		{
+			RWVisibleLightHash[VISIBLE_LIGHT_HASH_SIZE * (TileCoord.y * VisibleLightHashViewSizeInTiles.x + TileCoord.x) + LinearThreadIndex] = SharedVisibleLightHash[LinearThreadIndex];
+			RWVisibleLightMaskHash[VISIBLE_LIGHT_HASH_SIZE * (TileCoord.y * VisibleLightHashViewSizeInTiles.x + TileCoord.x) + LinearThreadIndex] = SharedVisibleLightMaskHash[LinearThreadIndex];
+		}
+		#endif
 
 		if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 		{
@@ -355,11 +385,17 @@ void ShadeLightSamplesCS(
 				Print(Context, TEXT("WeightRatioSum: ")); 
 				Print(Context, WeightRatioSum);
 				Newline(Context);
-				Print(Context, TEXT("SharedVisibleLightHash: ")); 
+				Print(Context, TEXT("VisibleLightHash: ")); 
 				Print(Context, SharedVisibleLightHash[0]);
 				Print(Context, SharedVisibleLightHash[1]);
 				Print(Context, SharedVisibleLightHash[2]);
 				Print(Context, SharedVisibleLightHash[3]);
+				Newline(Context);
+				Print(Context, TEXT("VisibleLightMaskHash: ")); 
+				Print(Context, SharedVisibleLightMaskHash[0]);
+				Print(Context, SharedVisibleLightMaskHash[1]);
+				Print(Context, SharedVisibleLightMaskHash[2]);
+				Print(Context, SharedVisibleLightMaskHash[3]);
 			}
 			#endif
 
@@ -367,13 +403,6 @@ void ShadeLightSamplesCS(
 			RWResolvedSpecularLighting[ScreenCoord] = SpecularLighting;
 			RWShadingConfidence[ScreenCoord] = UseShadingConfidence != 0 ? WeightRatioSum : 0.0f;
 		}
-
-		#if OUTPUT_VISIBLE_LIGHT_MASK
-		if (LinearThreadIndex < VISIBLE_LIGHT_HASH_SIZE)
-		{
-			RWVisibleLightHash[VISIBLE_LIGHT_HASH_SIZE * (TileCoord.y * LightMaskSizeInTiles.x + TileCoord.x) + LinearThreadIndex] = SharedVisibleLightHash[LinearThreadIndex];
-		}	
-		#endif
 	}
 }
 
