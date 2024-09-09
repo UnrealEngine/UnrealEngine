@@ -442,7 +442,7 @@ void SDMMaterialDesigner::OnAssetsDropped(const FDragDropEvent& InDragDropEvent,
 		{
 			if (Content.IsValid() && Content->GetWidgetClass().GetWidgetType() == SDMMaterialEditor::StaticWidgetClass().GetWidgetType())
 			{
-				StaticCastSharedPtr<SDMMaterialEditor>(Content)->HandleDrop_CreateTextureSet({Asset});
+				StaticCastSharedPtr<SDMMaterialEditor>(Content)->HandleDrop_TextureSet(Cast<UDMTextureSet>(Asset.GetAsset()));
 				return;
 			}
 		}
