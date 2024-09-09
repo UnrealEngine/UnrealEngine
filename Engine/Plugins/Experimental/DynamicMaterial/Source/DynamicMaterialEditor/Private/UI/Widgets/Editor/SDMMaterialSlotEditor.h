@@ -61,6 +61,9 @@ public:
 	bool CanDeleteSelectedLayer() const;
 	void DeleteSelectedLayer();
 
+	bool SelectLayer_CanExecute(int32 InIndex) const;
+	void SelectLayer_Execute(int32 InIndex);
+
 	/** Slots */
 	TSharedRef<SDMMaterialSlotLayerView> GetLayerView() const;
 

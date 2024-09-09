@@ -25,4 +25,7 @@ public:
 
 	TSharedPtr<FUICommandInfo> NavigateForward;
 	TSharedPtr<FUICommandInfo> NavigateBack;
+
+	// Individual commands are initialised as SelectLayerX
+	TArray<TSharedPtr<FUICommandInfo>, TInlineAllocator<10>> SelectLayers;
 };

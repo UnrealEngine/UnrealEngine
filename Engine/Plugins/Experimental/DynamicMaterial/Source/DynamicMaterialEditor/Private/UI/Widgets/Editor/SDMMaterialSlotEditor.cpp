@@ -32,6 +32,7 @@
 #include "Model/DynamicMaterialModelDynamic.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "SAssetDropTarget.h"
+#include "SDMMaterialComponentEditor.h"
 #include "UI/DragDrop/DMLayerEffectsDragDropOperation.h"
 #include "UI/DragDrop/DMSlotLayerDragDropOperation.h"
 #include "UI/Menus/DMMaterialSlotLayerAddEffectMenus.h"
@@ -359,6 +360,78 @@ void SDMMaterialSlotEditor::DeleteSelectedLayer()
 	SelectedLayer->Modify();
 
 	Slot->RemoveLayer(SelectedLayer);
+}
+
+bool SDMMaterialSlotEditor::SelectLayer_CanExecute(int32 InIndex) const
+{
+	return LayerViewSlot.HasWidget() && LayerViewSlot->GetItems().IsValidIndex(InIndex);
+}
+
+void SDMMaterialSlotEditor::SelectLayer_Execute(int32 InIndex)
+{
+	if (!SelectLayer_CanExecute(InIndex))
+	{
+		return;
+	}
+
+	TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget();
+
+	if (!EditorWidget.IsValid())
+	{
+		return;
+	}
+
+	UDMMaterialSlot* Slot = GetSlot();
+
+	if (!Slot)
+	{
+		return;
+	}
+
+	TArray<UDMMaterialLayerObject*> Layers = Slot->GetLayers();
+
+	// Layer order is reversed.
+	const int32 LayerIndex = Layers.Num() - 1 - InIndex;
+
+	if (!Layers.IsValidIndex(InIndex))
+	{
+		return;
+	}
+
+	UDMMaterialLayerObject* Layer = Layers[LayerIndex];
+
+	// Switch between stages
+	if (LayerViewSlot->GetSelectedLayer() == Layer)
+	{
+		if (TSharedPtr<SDMMaterialComponentEditor> ComponentEditorWidget = EditorWidget->GetComponentEditorWidget())
+		{
+			UDMMaterialStage* BaseStage = Layer->GetFirstEnabledStage(EDMMaterialLayerStage::Base);
+			UDMMaterialStage* MaskStage = Layer->GetFirstEnabledStage(EDMMaterialLayerStage::Mask);
+
+			if (MaskStage && ComponentEditorWidget->GetObject() == BaseStage)
+			{
+				EditorWidget->EditComponent(MaskStage);
+			}
+			else if (BaseStage && ComponentEditorWidget->GetObject() == MaskStage)
+			{
+				EditorWidget->EditComponent(BaseStage);
+			}
+		}
+	}
+	// Select new layer
+	else
+	{
+		LayerViewSlot->SetSelectedLayer(Layer);
+
+		if (UDMMaterialStage* Stage = Layer->GetFirstEnabledStage(EDMMaterialLayerStage::All))
+		{
+			EditorWidget->EditComponent(Stage, /* Force Refersh */ false);
+		}
+		else
+		{
+			EditorWidget->EditComponent(nullptr);
+		}
+	}
 }
 
 TSharedRef<SDMMaterialSlotLayerView> SDMMaterialSlotEditor::GetLayerView() const
