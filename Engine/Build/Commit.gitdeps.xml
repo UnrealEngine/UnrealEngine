@@ -80897,6 +80897,7 @@
     <File Name="Engine/Content/Slate/Starship/Common/FlipHorizontal.svg" Hash="0516caed3072a4b407ef130a6f9953a5a0615ef2" />
     <File Name="Engine/Content/Slate/Starship/Common/FlipVertical.svg" Hash="65872d6aaca10acd067a2d84bdeff47096e972f5" />
     <File Name="Engine/Content/Slate/Starship/Common/Group_20.svg" Hash="4f82d0a5ee4a09fd7ccbffa1983309139bdbeb26" />
+    <File Name="Engine/Content/Slate/Starship/Common/HiddenInGame.svg" Hash="18238476f440222f27b3ca1970a3da665331988c" />
     <File Name="Engine/Content/Slate/Starship/Common/Info.svg" Hash="0f3da09313f27a53475b4002a39fcd9786887425" />
     <File Name="Engine/Content/Slate/Starship/Common/Layout.svg" Hash="388df1eb81bc809c8a63b0cfa4566e72526bcb8c" />
     <File Name="Engine/Content/Slate/Starship/Common/Linked.svg" Hash="b26d19894600efb6143d0f31e9f508e667bfb590" />
@@ -80929,6 +80930,7 @@
     <File Name="Engine/Content/Slate/Starship/Common/UnsavedAssets.svg" Hash="b4ccd61af7a2b15b1b0c44c773d672c4e59780b4" />
     <File Name="Engine/Content/Slate/Starship/Common/UnsavedAssetsWarning.svg" Hash="2794e2280a1c604658642ce4cff7f56a9c4e39ce" />
     <File Name="Engine/Content/Slate/Starship/Common/Update.svg" Hash="ad2a420588a8f0f539bf1b0a623c722ace9daa23" />
+    <File Name="Engine/Content/Slate/Starship/Common/VisibleInGame.svg" Hash="2a207aa43e1025b0a35bfd2673ac0593d6cdddad" />
     <File Name="Engine/Content/Slate/Starship/Common/Visualizer.svg" Hash="8a5673a8f616f07196cf170a2833cf01673b2b98" />
     <File Name="Engine/Content/Slate/Starship/Common/alert-circle.svg" Hash="3f776d2e8d4fc9384c33a4ac8b1d9d1c367879ab" />
     <File Name="Engine/Content/Slate/Starship/Common/alert-triangle-64.svg" Hash="500beb26a7db5b5b4a37f3d32245f2e6af6a56f5" />
