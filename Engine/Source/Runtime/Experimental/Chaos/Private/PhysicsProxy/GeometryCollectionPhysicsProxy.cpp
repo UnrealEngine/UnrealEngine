@@ -3190,10 +3190,13 @@ void FGeometryCollectionPhysicsProxy::SetWorldTransform_External(const FTransfor
 		PreviousWorldTransform_External = WorldTransform_External;
 		WorldTransform_External = WorldTransform;
 
+		// Because SetWorldTransform_Internal is running on the physics thread we need to capture this parameter 
+		// (it is transient and may changed after calling this function)
+		const bool bSkipChildToParentUpdate = GetSkipChildToParentUpdateWhenInClusterUnion();
 		ExecuteOnPhysicsThread(*this,
-			[this, WorldTransform]()
+			[this, WorldTransform, bSkipChildToParentUpdate]()
 			{	
-				SetWorldTransform_Internal(WorldTransform);
+				SetWorldTransform_Internal(WorldTransform, bSkipChildToParentUpdate);
 			});
 	}
 }
@@ -3221,7 +3224,7 @@ void FGeometryCollectionPhysicsProxy::ScaleClusterGeometry_Internal(const FVecto
 	}
 }
 
-void FGeometryCollectionPhysicsProxy::SetWorldTransform_Internal(const FTransform& InWorldTransform)
+void FGeometryCollectionPhysicsProxy::SetWorldTransform_Internal(const FTransform& InWorldTransform, bool bInSkipChildToParentUpdateWhenInClusterUnion)
 {
 	using namespace Chaos;
 
@@ -3303,7 +3306,7 @@ void FGeometryCollectionPhysicsProxy::SetWorldTransform_Internal(const FTransfor
 		// This should only happen on the server otherwise the client may override the replicated child to parent before it's even set.
 		if (bIsAuthority && ClusterUnionIndex != INDEX_NONE && !DeferredClusterUnionParticleUpdates.IsEmpty() && !DeferredClusterUnionChildToParentUpdates.IsEmpty())
 		{
-			if (!bSkipChildToParentUpdateWhenInClusterUnion)
+			if (!bInSkipChildToParentUpdateWhenInClusterUnion)
 			{
 				ClusterUnionManager.UpdateClusterUnionParticlesChildToParent(ClusterUnionIndex, DeferredClusterUnionParticleUpdates, DeferredClusterUnionChildToParentUpdates, false);
 			}
