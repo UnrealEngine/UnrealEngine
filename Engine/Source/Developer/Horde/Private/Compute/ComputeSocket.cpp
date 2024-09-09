@@ -25,13 +25,13 @@ TSharedPtr<FComputeChannel> FComputeSocket::CreateChannel(int ChannelId)
 	FComputeBuffer RecvBuffer;
 	if (!RecvBuffer.CreateNew(FComputeBuffer::FParams()))
 	{
-		return MakeShared<FComputeChannel>();
+		return {};
 	}
 
 	FComputeBuffer SendBuffer;
 	if (!SendBuffer.CreateNew(FComputeBuffer::FParams()))
 	{
-		return MakeShared<FComputeChannel>();
+		return {};
 	}
 
 	return CreateChannel(ChannelId, std::move(RecvBuffer), std::move(SendBuffer));
