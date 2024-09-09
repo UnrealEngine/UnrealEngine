@@ -1144,6 +1144,9 @@ public:
 	/** A map from primitive ID to a boolean ray tracing visibility value. */
 	FSceneBitArray PrimitiveRayTracingVisibilityMap;
 
+	/** Bit set when a primitive is known to be un-occluded. */
+	FSceneBitArray PrimitiveDefinitelyUnoccludedMap;
+
 	/** A map from primitive ID to a boolean is fading value. */
 	FSceneBitArray PotentiallyFadingPrimitiveMap;
 
