@@ -10,6 +10,7 @@
 #include "Parameterization/PatchBasedMeshUVGenerator.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "Parameterization/MeshLocalParam.h"
+#include "ParameterizationOps/UVLayoutOp.h"
 #include "TriangleTypes.h"
 #include "XAtlasWrapper.h"
 #include "ParameterizationOps/TexelDensityOp.h"
@@ -840,7 +841,88 @@ UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::RepackMeshUVs(
 	return TargetMesh;
 }
 
+UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::LayoutMeshUVs(
+	UDynamicMesh* TargetMesh,
+	int UVSetIndex,
+	FGeometryScriptLayoutUVsOptions LayoutOptions,
+	FGeometryScriptMeshSelection Selection,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("LayoutMeshUVs_InvalidInput", "LayoutMeshUVs: TargetMesh is Null"));
+		return TargetMesh;
+	}
 
+
+	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
+		{
+
+			TSharedPtr<FDynamicMesh3> SourceMesh = MakeShared<FDynamicMesh3>(MoveTemp(EditMesh));
+
+			FUVLayoutOp Op;
+
+			Op.OriginalMesh = SourceMesh;
+
+			switch (LayoutOptions.LayoutType)
+			{
+			case EGeometryScriptUVLayoutType::Normalize:
+				Op.UVLayoutMode = EUVLayoutOpLayoutModes::Normalize;
+				break;
+			case EGeometryScriptUVLayoutType::Repack:
+				Op.UVLayoutMode = EUVLayoutOpLayoutModes::RepackToUnitRect;
+				break;
+			case EGeometryScriptUVLayoutType::Stack:
+				Op.UVLayoutMode = EUVLayoutOpLayoutModes::StackInUnitRect;
+				break;
+			case EGeometryScriptUVLayoutType::Transform:
+				Op.UVLayoutMode = EUVLayoutOpLayoutModes::TransformOnly;
+				break;
+			default:
+				ensure(false);
+				break;
+			}
+
+
+			TArray<int32> TriangleSelection;
+			Selection.ConvertToMeshIndexArray(*SourceMesh, TriangleSelection, EGeometryScriptIndexType::Triangle);
+
+			Op.TextureResolution = LayoutOptions.TextureResolution;
+			Op.bPreserveScale = LayoutOptions.bPreserveScale;
+			Op.bPreserveRotation = LayoutOptions.bPreserveRotation;
+			Op.bAllowFlips = LayoutOptions.bAllowFlips;
+			Op.UVScaleFactor = LayoutOptions.Scale;
+			Op.UVTranslation = FVector2f(LayoutOptions.Translation);
+			Op.bMaintainOriginatingUDIM = LayoutOptions.bEnableUDIMLayout;					
+			Op.UVLayerIndex = UVSetIndex;
+			Op.TextureResolution = LayoutOptions.TextureResolution;
+			Op.SetTransform(FTransformSRT3d::Identity());
+			Op.bMaintainOriginatingUDIM = LayoutOptions.bEnableUDIMLayout;
+			if (TriangleSelection.Num() > 0)
+			{
+				Op.Selection = TSet<int32>(TriangleSelection);
+			}
+			if (LayoutOptions.UDIMResolutions.Num() > 0)
+			{
+				Op.TextureResolutionPerUDIM = LayoutOptions.UDIMResolutions;
+			}
+
+			Op.CalculateResult(nullptr);
+			if (Op.GetResultInfo().Result == EGeometryResultType::Success)
+			{
+				TUniquePtr<FDynamicMesh3> ResultMesh = Op.ExtractResult();
+				EditMesh = MoveTemp(*ResultMesh);
+			}
+			else
+			{
+				EditMesh = MoveTemp(*SourceMesh);
+				UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("LayoutMeshUVs_ComputeError", "LayoutMeshUVs: Error computing result, returning input mesh"));
+			}
+
+		}, EDynamicMeshChangeType::AttributeEdit, EDynamicMeshAttributeChangeFlags::UVs, false);
+
+	return TargetMesh;
+}
 
 
 UDynamicMesh* UGeometryScriptLibrary_MeshUVFunctions::AutoGeneratePatchBuilderMeshUVs( 
