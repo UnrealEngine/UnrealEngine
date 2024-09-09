@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
-#include "Templates/UniquePtr.h"
+
+#include "DiffUtils.h"
 #include "Engine/EngineTypes.h"
 #include "Misc/Attribute.h"
+#include "Templates/UniquePtr.h"
 
 enum class ETreeDiffResult
 {
@@ -33,43 +35,45 @@ enum class ETreeTraverseControl
 
 /// To use TAsyncTreeDifferences, define the following template specializations for your type
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-namespace TreeDiffSpecification
-{
-	/**
-	 * determine whether the values stored in two nodes are equal.
-	 * @param TreeNodeA node from the first user provided tree (guaranteed not to be null)
-	 * @param TreeNodeB node from the second user provided tree (guaranteed not to be null)
-	 */
-	template<typename InNodeType>
-	bool AreValuesEqual(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB);
-
-	/**
-	 * determine whether two nodes occupy the same space in their trees
-	 * for example if you have a tree key/value pairs, AreMatching should compare the keys while AreValuesEqual
-	 * should compare the values
-	 * @param TreeNodeA node from the first user provided tree (guaranteed not to be null)
-	 * @param TreeNodeB node from the second user provided tree (guaranteed not to be null)
-	 */
-	template<typename InNodeType>
-	bool AreMatching(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB);
-
-	/**
-	 * retrieves an array of children nodes from the parent node
-	 * @param InParent node from one of the two user provided trees (guaranteed not to be null)
-	 * @param[out] OutChildren to be filled with the children of parent
-	 */
-	template<typename InNodeType>
-	void GetChildren(const InNodeType& InParent, TArray<InNodeType>& OutChildren);
-
-	/**
-	 * return true for nodes that match using AreValuesEqual first, and pair up by position second
-	 * this is useful for arrays since we often want to keep elements with the same data paired while diffing other elements in order
-	 * @param TreeNode node from one of the two user provided trees (guaranteed not to be null)
-	*/
-	template<typename InNodeType>
-	bool ShouldMatchByValue(const InNodeType& TreeNode);
-
-}
+//namespace TreeDiffSpecification
+//{
+//	/**
+//	 * determine whether the values stored in two nodes are equal.
+//	 * @param TreeNodeA node from the first user provided tree (guaranteed not to be null)
+//	 * @param TreeNodeB node from the second user provided tree (guaranteed not to be null)
+//	 * @param OutDifferingProperties optional output list of property paths for the properties that differs between the two nodes
+//	 */
+//	template<typename InNodeType>
+//	bool AreValuesEqual(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties = nullptr);
+//
+//	/**
+//	 * determine whether two nodes occupy the same space in their trees
+//	 * for example if you have a tree key/value pairs, AreMatching should compare the keys while AreValuesEqual
+//	 * should compare the values
+//	 * @param TreeNodeA node from the first user provided tree (guaranteed not to be null)
+//	 * @param TreeNodeB node from the second user provided tree (guaranteed not to be null)
+//	 * @param OutDifferingProperties optional output list of property paths for the properties that differs between the two nodes
+//	 */
+//	template<typename InNodeType>
+//	bool AreMatching(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties = nullptr);
+//
+//	/**
+//	 * retrieves an array of children nodes from the parent node
+//	 * @param InParent node from one of the two user provided trees (guaranteed not to be null)
+//	 * @param[out] OutChildren to be filled with the children of parent
+//	 */
+//	template<typename InNodeType>
+//	void GetChildren(const InNodeType& InParent, TArray<InNodeType>& OutChildren);
+//
+//	/**
+//	 * return true for nodes that match using AreValuesEqual first, and pair up by position second
+//	 * this is useful for arrays since we often want to keep elements with the same data paired while diffing other elements in order
+//	 * @param TreeNode node from one of the two user provided trees (guaranteed not to be null)
+//	*/
+//	template<typename InNodeType>
+//	bool ShouldMatchByValue(const InNodeType& TreeNode);
+//
+//}
 
 template<typename InNodeType>
 class TTreeDiffSpecification
@@ -81,8 +85,9 @@ public:
 	 * determine whether the values stored in two nodes are equal.
 	 * @param TreeNodeA node from the first user provided tree (guaranteed not to be null)
 	 * @param TreeNodeB node from the second user provided tree (guaranteed not to be null)
+	 * @param OutDifferingProperties optional output list of property paths for the properties that differs between the two nodes
 	 */
-	virtual bool AreValuesEqual(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB) const
+	bool AreValuesEqual(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties = nullptr) const
 	{
 		return TreeNodeA == TreeNodeB;
 	}
@@ -93,8 +98,9 @@ public:
 	 * should compare the values
 	 * @param TreeNodeA node from the first user provided tree (guaranteed not to be null)
 	 * @param TreeNodeB node from the second user provided tree (guaranteed not to be null)
+	 * @param OutDifferingProperties optional output list of property paths for the properties that differs between the two nodes
 	 */
-	virtual bool AreMatching(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB) const
+	bool AreMatching(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB, TArray<FPropertySoftPath>* OutDifferingProperties = nullptr) const
 	{
 		return TreeNodeA == TreeNodeB;
 	}
@@ -104,7 +110,7 @@ public:
 	 * @param InParent node from one of the two user provided trees (guaranteed not to be null)
 	 * @param[out] OutChildren to be filled with the children of parent
 	 */
-	virtual void GetChildren(const InNodeType& InParent, TArray<InNodeType>& OutChildren) const
+	void GetChildren(const InNodeType& InParent, TArray<InNodeType>& OutChildren) const
 	{}
 
 	/**
@@ -112,7 +118,7 @@ public:
 	 * this is useful for arrays since we often want to keep elements with the same data paired while diffing other elements in order
 	 * @param TreeNode node from one of the two user provided trees (guaranteed not to be null)
 	*/
-	virtual bool ShouldMatchByValue(const InNodeType& TreeNode) const
+	bool ShouldMatchByValue(const InNodeType& TreeNode) const
 	{
 		return true;
 	}
@@ -121,7 +127,7 @@ public:
 	 * return true if TreeNode is considered equal when all it's children are equal.
 	 * This avoids an unnecessary call to AreValuesEqual
 	*/
-	virtual bool ShouldInheritEqualFromChildren(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB) const
+	bool ShouldInheritEqualFromChildren(const InNodeType& TreeNodeA, const InNodeType& TreeNodeB) const
 	{
 		return false;
 	}
@@ -142,6 +148,7 @@ struct TDiffNode
 	ValueType ValueB = NullValue;
 	
 	TArray<TUniquePtr<TDiffNode>> Children = {};
+	TArray<FPropertySoftPath> DifferingProperties;
 	const TDiffNode* Parent = nullptr;
 	ETreeDiffResult DiffResult = ETreeDiffResult::Invalid;
 
@@ -212,6 +219,8 @@ private:
 template <typename InNodeType>
 void TDiffNode<InNodeType>::SetDiffType(TUniquePtr<TTreeDiffSpecification<ValueType>>& Specification)
 {
+	DifferingProperties.Reset();
+
 	if (ValueA != NullValue && ValueB != NullValue)
 	{
 		if (Specification->ShouldInheritEqualFromChildren(ValueA, ValueB) && !Children.IsEmpty())
@@ -230,7 +239,7 @@ void TDiffNode<InNodeType>::SetDiffType(TUniquePtr<TTreeDiffSpecification<ValueT
 		}
 		else
 		{
-			if (Specification->AreValuesEqual(ValueA, ValueB))
+			if (Specification->AreValuesEqual(ValueA, ValueB, &DifferingProperties))
 			{
 				DiffResult = ETreeDiffResult::Identical;
 				return;
