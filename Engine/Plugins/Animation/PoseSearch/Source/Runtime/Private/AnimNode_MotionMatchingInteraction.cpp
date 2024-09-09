@@ -3,6 +3,7 @@
 #include "PoseSearch/AnimNode_MotionMatchingInteraction.h"
 #include "Animation/AnimInertializationSyncScope.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimRootMotionProvider.h"
 #include "PoseSearch/PoseSearchInteractionAsset.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseHistoryProvider.h"
@@ -65,12 +66,7 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 
 	int32 NewInteractingRolesNum = 0;
 	const float DeltaTime = Context.GetDeltaTime();
-	FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>();
-	if (!PoseHistoryProvider)
-	{
-		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatchingInteraction::Update_AnyThread couldn't find the FPoseHistoryProvider"));
-	}
-	else
+	if (FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
 	{
 		// we're NOT providing the UMultiAnimAsset here, relying on the interaction subsystem to resolve the ContinuingProperties properly
 		FPoseSearchContinuingProperties ContinuingProperties;
@@ -142,6 +138,34 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 				bBlendToExecuted = true;
 			}
 		}
+
+		if (bUseAnimRootMotionProvider)
+		{
+			const IPoseHistory& PoseHistory = PoseHistoryProvider->GetPoseHistory();
+			const USkeleton* Skeleton = Context.AnimInstanceProxy->GetSkeleton();
+			FTransform RootBoneTrasform;
+			PoseHistory.GetTransformAtTime(0.f, RootBoneTrasform, Skeleton, RootBoneIndexType, WorldSpaceIndexType);
+
+			const FTransform LerpedAlignedActorRootBoneTransform(
+				FQuat::Slerp(RootBoneTrasform.GetRotation(), FullAlignedActorRootBoneTransform.GetRotation(), RotationWarpLerp),
+				FMath::Lerp(RootBoneTrasform.GetTranslation(), FullAlignedActorRootBoneTransform.GetTranslation(), TranslationWarpLerp),
+				FVector::ZeroVector);
+
+#if ENABLE_ANIM_DEBUG
+			if (CVarAnimNodeMotionMatchingInteractionDebug.GetValueOnAnyThread())
+			{
+				Context.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(RootBoneTrasform.GetLocation(), RootBoneTrasform.Rotator(), 25.f, false, 0.f, 0.f, SDPG_Foreground);
+				Context.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.Rotator(), 50.f, false, 0.f, 0.f, SDPG_Foreground);
+			}
+#endif // ENABLE_ANIM_DEBUG
+
+			WarpRootMotionTransform = LerpedAlignedActorRootBoneTransform.GetRelativeTransform(RootBoneTrasform);
+			check(WarpRootMotionTransform.IsRotationNormalized());
+		}
+	}
+	else
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatchingInteraction::Update_AnyThread couldn't find the FPoseHistoryProvider"));
 	}
 
 	const bool bDidBlendToRequestAnInertialBlend = bBlendToExecuted && bUseInertialBlend;
@@ -235,20 +259,34 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 
 	if (TranslationWarpLerp > UE_KINDA_SMALL_NUMBER || RotationWarpLerp > UE_KINDA_SMALL_NUMBER)
 	{
-		const FTransform ComponentTransform = Output.AnimInstanceProxy->GetComponentTransform();
-		const FTransform FullAlignedActorRootBoneLocalTransform = FullAlignedActorRootBoneTransform.GetRelativeTransform(ComponentTransform);
+		if (bUseAnimRootMotionProvider)
+		{
+			if (const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get())
+			{
+				RootMotionProvider->OverrideRootMotion(WarpRootMotionTransform, Output.CustomAttributes);
+			}
+			else
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread couldn't find the IAnimRootMotionProvider"));
+			}
+		}
+		else
+		{
+			const FTransform ComponentTransform = Output.AnimInstanceProxy->GetComponentTransform();
+			const FTransform FullAlignedActorRootBoneLocalTransform = FullAlignedActorRootBoneTransform.GetRelativeTransform(ComponentTransform);
 
 #if ENABLE_ANIM_DEBUG
-		if (CVarAnimNodeMotionMatchingInteractionDebug.GetValueOnAnyThread())
-		{
-			Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.Rotator(), 15.f, false, 0.f, 0.f, SDPG_Foreground);
-			Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(ComponentTransform.GetLocation(), ComponentTransform.Rotator(), 5.f, false, 0.f, 0.f, SDPG_Foreground);
-		}
+			if (CVarAnimNodeMotionMatchingInteractionDebug.GetValueOnAnyThread())
+			{
+				Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.Rotator(), 15.f, false, 0.f, 0.f, SDPG_Foreground);
+				Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(ComponentTransform.GetLocation(), ComponentTransform.Rotator(), 5.f, false, 0.f, 0.f, SDPG_Foreground);
+			}
 #endif // ENABLE_ANIM_DEBUG
 
-		const FCompactPoseBoneIndex RootBoneIndex(0);
-		FTransform& RootBoneTransform = Output.Pose[RootBoneIndex];
-		RootBoneTransform.SetTranslation(FMath::Lerp(RootBoneTransform.GetTranslation(), FullAlignedActorRootBoneLocalTransform.GetTranslation(), TranslationWarpLerp));
-		RootBoneTransform.SetRotation(FQuat::Slerp(RootBoneTransform.GetRotation(), FullAlignedActorRootBoneLocalTransform.GetRotation(), RotationWarpLerp));
+			const FCompactPoseBoneIndex RootBoneIndex(0);
+			FTransform& RootBoneTransform = Output.Pose[RootBoneIndex];
+			RootBoneTransform.SetTranslation(FMath::Lerp(RootBoneTransform.GetTranslation(), FullAlignedActorRootBoneLocalTransform.GetTranslation(), TranslationWarpLerp));
+			RootBoneTransform.SetRotation(FQuat::Slerp(RootBoneTransform.GetRotation(), FullAlignedActorRootBoneLocalTransform.GetRotation(), RotationWarpLerp));
+		}
 	}
 }

@@ -19,3 +19,25 @@ void UMotionMatchingInteractionAnimNodeLibrary::SetAvailabilities(const FMotionM
 		UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingInteractionAnimNodeLibrary::SetAvailabilities called on an invalid context or with an invalid type"));
 	}
 }
+
+float UMotionMatchingInteractionAnimNodeLibrary::GetTranslationWarpLerp(const FMotionMatchingInteractionAnimNodeReference& MotionMatchingInteractionNode)
+{
+	if (const FAnimNode_MotionMatchingInteraction* MotionMatchingInteractionNodePtr = MotionMatchingInteractionNode.GetAnimNodePtr<FAnimNode_MotionMatchingInteraction>())
+	{
+		return MotionMatchingInteractionNodePtr->GetTranslationWarpLerp();
+	}
+
+	UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingInteractionAnimNodeLibrary::GetTranslationWarpLerp called on an invalid context or with an invalid type"));
+	return 0.f;
+}
+
+float UMotionMatchingInteractionAnimNodeLibrary::GetRotationWarpLerp(const FMotionMatchingInteractionAnimNodeReference& MotionMatchingInteractionNode)
+{
+	if (FAnimNode_MotionMatchingInteraction* MotionMatchingInteractionNodePtr = MotionMatchingInteractionNode.GetAnimNodePtr<FAnimNode_MotionMatchingInteraction>())
+	{
+		return MotionMatchingInteractionNodePtr->GetRotationWarpLerp();
+	}
+	
+	UE_LOG(LogPoseSearch, Warning, TEXT("UMotionMatchingInteractionAnimNodeLibrary::GetRotationWarpLerp called on an invalid context or with an invalid type"));
+	return 0.f;
+}

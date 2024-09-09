@@ -43,8 +43,11 @@ struct POSESEARCH_API FAnimNode_MotionMatchingInteraction : public FAnimNode_Ble
 	bool bValidateResultAgainstAvailabilities = true;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
-	bool bEnableWarping = false;
+	bool bEnableWarping = true;
 
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
+	bool bUseAnimRootMotionProvider = true;
+	
 	// time from the beginning of the interaction to warp to full translation alignment
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Warping, meta = (PinHiddenByDefault, ClampMin = "0"))
 	float InitialTranslationWarpTime = 0.2f;
@@ -64,6 +67,9 @@ struct POSESEARCH_API FAnimNode_MotionMatchingInteraction : public FAnimNode_Ble
 
 	virtual void Reset() override;
 
+	float GetTranslationWarpLerp() const { return TranslationWarpLerp; }
+	float GetRotationWarpLerp() const { return RotationWarpLerp; }
+
 protected:
 	float BlendLerp = 0.f;
 	float TranslationWarpLerp = 0.f;
@@ -78,4 +84,5 @@ protected:
 
 	// wanted world transform for full aligment interaction
 	FTransform FullAlignedActorRootBoneTransform = FTransform::Identity;
+	FTransform WarpRootMotionTransform = FTransform::Identity;
 };
