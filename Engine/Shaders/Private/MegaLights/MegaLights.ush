@@ -42,8 +42,8 @@
 // Keep in sync with MegaLights.cpp
 #define DOWNSAMPLE_FACTOR			2
 #define TILE_SIZE					8
-// Limited by PackLightSample and SharedCandidateLightHiMask
-#define MAX_LOCAL_LIGHT_NUM			1024
+// Limited by PackLightSample
+#define MAX_LOCAL_LIGHT_NUM			4096
 #define MAX_LOCAL_LIGHT_INDEX		(MAX_LOCAL_LIGHT_NUM - 1)
 #define SHARED_LIGHT_MASK_SIZE		(MAX_LOCAL_LIGHT_NUM / 32)
 #define VISIBLE_LIGHT_HASH_SIZE		4 // 4 uints
@@ -115,7 +115,7 @@ FLightSample InitLightSample()
 
 uint PackLightSample(FLightSample LightSample)
 {
-	uint PackedLightSample = LightSample.LocalLightIndex & 0x3FF;
+	uint PackedLightSample = LightSample.LocalLightIndex & 0xFFF;
 	PackedLightSample |= LightSample.bVisible ? 0x8000 : 0;
 	PackedLightSample |= LightSample.bCompleted ? 0x4000 : 0;
 	PackedLightSample |= LightSample.bGuidedAsVisible ? 0x2000 : 0;
@@ -127,7 +127,7 @@ uint PackLightSample(FLightSample LightSample)
 FLightSample UnpackLightSample(uint PackedLightSample)
 {
 	FLightSample LightSample;
-	LightSample.LocalLightIndex = PackedLightSample & 0x3FF;
+	LightSample.LocalLightIndex = PackedLightSample & 0xFFF;
 	LightSample.bVisible = PackedLightSample & 0x8000 ? true : false;
 	LightSample.bCompleted = PackedLightSample & 0x4000 ? true : false;
 	LightSample.bGuidedAsVisible = PackedLightSample & 0x2000 ? true : false;
