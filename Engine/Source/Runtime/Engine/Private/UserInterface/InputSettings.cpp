@@ -640,7 +640,8 @@ bool FHardwareDeviceIdentifier::operator!=(const FHardwareDeviceIdentifier& Othe
 // UInputPlatformSettings
 
 UInputPlatformSettings::UInputPlatformSettings()
-	: MaxTriggerFeedbackPosition(8)
+	: MaxPlatformUserCount(8)
+	, MaxTriggerFeedbackPosition(8)
 	, MaxTriggerFeedbackStrength(8)
 	, MaxTriggerVibrationTriggerPosition(9)
 	, MaxTriggerVibrationFrequency(255)

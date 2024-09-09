@@ -516,6 +516,17 @@ public:
 	ENGINE_API const TArray<FHardwareDeviceIdentifier>& GetHardwareDevices() const;
 
 	////////////////////////////////////////////////////
+	// Input Device Mapping
+
+	/**
+	* The max number of FPlatformUserId's which can be allocated on this platform.
+	* 
+	* This is checked in FGenericPlatformInputDeviceMapper::AllocateNewUserId
+	*/
+	UPROPERTY(config, EditAnywhere, Category = "Device Mapping")
+	int32 MaxPlatformUserCount;
+	
+	////////////////////////////////////////////////////
 	// Trigger Feedback
 	
 	/**
