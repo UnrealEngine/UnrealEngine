@@ -302,6 +302,10 @@ namespace UE::PixelStreamingVCam
 	void FVCamPixelStreamingSessionLogic::OnPostEditChangeProperty(DecoupledOutputProvider::IOutputProviderEvent& Args, FPropertyChangedEvent& PropertyChangedEvent)
 	{
 		UVCamPixelStreamingSession* This = Cast<UVCamPixelStreamingSession>(&Args.GetOutputProvider());
+		if (!This)
+		{
+			return;
+		}
 
 		FProperty* Property = PropertyChangedEvent.MemberProperty;
 		if (Property && PropertyChangedEvent.ChangeType != EPropertyChangeType::Interactive)
@@ -329,8 +333,7 @@ namespace UE::PixelStreamingVCam
 		//		- OnActivate creates new StreamerId and sets the subject name to some value,
 		//		- PreEditChange is called, the original StreamerId is serialized into This, followed by PostEditChange.
 		//		- PostEditChange will now take the StreamerId MU serialized into us and object the Live Link subject name making sure they match.
-		if (UVCamPixelStreamingSubsystem* PixelStreamingSubsystem = UVCamPixelStreamingSubsystem::Get()
-			; PixelStreamingSubsystem && This)
+		if (UVCamPixelStreamingSubsystem* PixelStreamingSubsystem = UVCamPixelStreamingSubsystem::Get())
 		{
 			PixelStreamingSubsystem->UpdateLiveLinkSource(This);
 		}
