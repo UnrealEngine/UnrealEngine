@@ -17,6 +17,11 @@ bool UWorldPartitionRuntimeHashSet::GenerateRuntimePartitionsStreamingDescs(cons
 	UWorld* OuterWorld = GetTypedOuter<UWorld>();
 	const bool bIsMainWorldPartition = (World == OuterWorld);
 
+	if (RuntimePartitions.IsEmpty())
+	{
+		return false;
+	}
+
 	//
 	// Split actor sets into their corresponding runtime partition implementation
 	//
