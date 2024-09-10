@@ -148,13 +148,6 @@ void UCustomizableObjectNodeStaticMesh::AllocateDefaultPins(UCustomizableObjectN
 				Pin->bDefaultValueIsIgnored = true;
 				LODs[i].Materials[MaterialIndex].MeshPinRef.SetPin(Pin);
 
-				// Layout
-				// TODO: Multiple layout ui
-				const FString LayoutName = MaterialName + TEXT(" Layout");
-				Pin = CustomCreatePin(EGPD_Input, Schema->PC_Layout, FName(*LayoutName));
-				Pin->bDefaultValueIsIgnored = true;
-				LODs[i].Materials[MaterialIndex].LayoutPinRef.SetPin(Pin);
-
 				// Images
 				if (MaterialInterface)
 				{
@@ -200,13 +193,6 @@ FText UCustomizableObjectNodeStaticMesh::GetNodeTitle(ENodeTitleType::Type Title
 	{
 		return LOCTEXT("Static_Mesh", "Static Mesh");
 	}
-}
-
-
-FLinearColor UCustomizableObjectNodeStaticMesh::GetNodeTitleColor() const
-{
-	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-	return Schema->GetPinTypeColor(Schema->PC_Mesh);
 }
 
 
@@ -305,11 +291,6 @@ UEdGraphPin* UCustomizableObjectNodeStaticMesh::GetMeshPin(const int32 LODIndex,
 bool UCustomizableObjectNodeStaticMesh::IsPinRelevant(const UEdGraphPin* Pin) const
 {
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
-
-	if (Pin->Direction == EEdGraphPinDirection::EGPD_Output)
-	{
-		return Pin->PinType.PinCategory == Schema->PC_Layout;
-	}
 
 	if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
 	{	
