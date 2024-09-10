@@ -2,14 +2,12 @@
 
 #pragma once
 
-#include "CustomizableObjectNodeDetails.h"
+#include "CustomizableObjectNodeModifierBaseDetails.h"
 #include "IDetailCustomization.h"
-#include "Types/SlateEnums.h"
-#include "Misc/AssertionMacros.h"
 
 class IDetailLayoutBuilder;
 
-class FCustomizableObjectNodeModifierRemoveMeshDetails : public FCustomizableObjectNodeDetails
+class FCustomizableObjectNodeModifierRemoveMeshDetails : public FCustomizableObjectNodeModifierBaseDetails
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */
