@@ -40,7 +40,6 @@ namespace mu
 			Parent = m_pParent->GetParentComponentNew();
 		}
 
-		check(Parent);
 		return Parent;
 	}
 
