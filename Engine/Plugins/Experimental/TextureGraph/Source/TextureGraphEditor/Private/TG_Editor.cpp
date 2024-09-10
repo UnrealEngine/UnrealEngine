@@ -1396,7 +1396,8 @@ void FTG_Editor::PasteNodesHere(const FVector2D& Location, const class UEdGraph*
 	// Import the nodes
 	TSet<UEdGraphNode*> PastedNodes;
 	FEdGraphUtilities::ImportNodesFromText(ExpressionGraph, TextToImport, /*out*/ PastedNodes);
-
+	ExpressionGraph->FixDuplicatedNodesPinConnections(PastedNodes);
+	
 	//Average position of nodes so we can move them while still maintaining relative distances to each other
 	FVector2D AvgNodePosition(0.0f, 0.0f);
 
