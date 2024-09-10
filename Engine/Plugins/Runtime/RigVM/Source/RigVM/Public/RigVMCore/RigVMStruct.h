@@ -157,7 +157,7 @@ private:
 	FRigVMCreateExternalVariableDelegate CreateExternalVariableDelegate;
 	FRigVMBindPinToExternalVariableDelegate BindPinToExternalVariableDelegate;
 
-	FName FindFirstVariableOfType(UObject* InCPPTypeObject) const;
+	RIGVM_API FName FindFirstVariableOfType(UObject* InCPPTypeObject) const;
 
 	friend class URigVMController;
 	friend struct FScope;
