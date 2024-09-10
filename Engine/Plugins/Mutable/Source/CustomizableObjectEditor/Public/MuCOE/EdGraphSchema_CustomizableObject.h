@@ -108,6 +108,9 @@ public:
 	static const FName PC_Wildcard;
 	static const FName PC_PoseAsset;
 
+	// Node categories
+	static const FText NC_Experimental;
+
 	// EdGraphSchema interface
 	virtual void GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const override;
 	virtual void GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const override;
