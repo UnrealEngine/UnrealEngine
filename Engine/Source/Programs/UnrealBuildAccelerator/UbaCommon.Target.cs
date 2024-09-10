@@ -2,7 +2,7 @@
 
 using UnrealBuildTool;
 
-[SupportedPlatforms()]
+[SupportedPlatforms(UnrealPlatformClass.Desktop)]
 public class UbaCommonTarget : TargetRules
 {
 	public UbaCommonTarget(TargetInfo Target) : base(Target)
