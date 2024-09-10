@@ -1031,6 +1031,15 @@ IMPLEMENT_GLOBAL_SHADER(FUpdatePhysicalPages, "/Engine/Private/VirtualShadowMaps
 class FVirtualShadowMapPerPageShader : public FVirtualShadowMapPageManagementShader
 {
 public:
+	FVirtualShadowMapPerPageShader()
+	{
+	}
+
+	FVirtualShadowMapPerPageShader(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FVirtualShadowMapPageManagementShader(Initializer)
+	{
+	}
+
 	static constexpr int32 ThreadGroupSizeX = 64;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
