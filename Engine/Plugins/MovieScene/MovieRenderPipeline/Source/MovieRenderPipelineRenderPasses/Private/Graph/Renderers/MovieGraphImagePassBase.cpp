@@ -46,16 +46,10 @@ FSceneViewInitOptions FMovieGraphImagePassBase::CreateViewInitOptions(const UE::
 		FPlane(1, 0, 0, 0),
 		FPlane(0, 1, 0, 0),
 		FPlane(0, 0, 0, 1));
-	
-	float ViewFOV = InCameraInfo.ViewInfo.FOV;
-
-	// Inflate our FOV to support the overscan 
-	// ToDo: This is a duplicate of the logic in CalculateProjectionMatrix, should combine.
-	ViewFOV = 2.0f * FMath::RadiansToDegrees(FMath::Atan((1.0f + InCameraInfo.OverscanFraction) * FMath::Tan(FMath::DegreesToRadians( ViewFOV * 0.5f ))));
 
 	ViewInitOptions.SceneViewStateInterface = InViewStateRef.GetReference();
-	ViewInitOptions.FOV = ViewFOV;
-	ViewInitOptions.DesiredFOV = ViewFOV;
+	ViewInitOptions.FOV = InCameraInfo.ViewInfo.FOV;
+	ViewInitOptions.DesiredFOV = InCameraInfo.ViewInfo.FOV;
 	
 	return ViewInitOptions;
 }
@@ -305,17 +299,7 @@ void FMovieGraphImagePassBase::CalculateProjectionMatrix(UE::MovieGraph::Default
 
 	const float DestAspectRatio = ViewRectWidth / ViewRectHeight;
 	const float CameraAspectRatio = InOutCameraInfo.bAllowCameraAspectRatio ? InOutCameraInfo.ViewInfo.AspectRatio : DestAspectRatio;
-
-	float ViewFOV = InOutCameraInfo.ViewInfo.FOV;
-
-	// Inflate our FOV to support the overscan 
-	ViewFOV = 2.0f * FMath::RadiansToDegrees(FMath::Atan((1.0f + InOutCameraInfo.OverscanFraction) * FMath::Tan(FMath::DegreesToRadians(ViewFOV * 0.5f))));
-	InOutCameraInfo.ViewInfo.FOV = ViewFOV;
-	InOutCameraInfo.ViewInfo.DesiredFOV = ViewFOV;
-
-	// Overscan the Orthographic pass too.
-	InOutCameraInfo.ViewInfo.OrthoWidth *= 1.0f + InOutCameraInfo.OverscanFraction;
-
+	
 	const int TotalTileCount = InOutCameraInfo.TilingParams.TileCount.X * InOutCameraInfo.TilingParams.TileCount.Y;
 
 	// If they're using high-resolution tiling we can't support letterboxing (as the blended areas we would render with

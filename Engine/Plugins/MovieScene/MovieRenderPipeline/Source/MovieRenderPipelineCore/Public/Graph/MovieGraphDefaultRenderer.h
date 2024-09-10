@@ -47,7 +47,6 @@ namespace UE::MovieGraph::DefaultRenderer
 	{
 		FCameraInfo()
 			: ViewActor(nullptr)
-			, OverscanFraction(0.f)
 			, bAllowCameraAspectRatio(true)
 			, DoFSensorScale(1.0f)
 			, bUseCameraManagerPostProcess(true)
@@ -61,9 +60,6 @@ namespace UE::MovieGraph::DefaultRenderer
 
 		/** The name to use for the {camera_name} token. Filled out by the renderer where possible. */
 		FString CameraName;
-
-		/** In the [0-1] Range. */
-		float OverscanFraction;
 
 		/** should we respect the camera's aspect ratio settings. */
 		bool bAllowCameraAspectRatio;
