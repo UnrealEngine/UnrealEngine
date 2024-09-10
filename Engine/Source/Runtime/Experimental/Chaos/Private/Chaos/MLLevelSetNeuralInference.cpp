@@ -1,3 +1,4 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
 #include "Chaos/MLLevelSetNeuralInference.h"
 
 namespace Chaos
