@@ -6,6 +6,7 @@
 
 #include "HierarchyTableWidgetConstructor.generated.h"
 
+class UHierarchyTable;
 struct FHierarchyTableEntryData;
 
 USTRUCT()
@@ -19,7 +20,7 @@ public:
 
 	virtual ~FHierarchyTableWidgetConstructor() override = default;
 
-	virtual TSharedRef<SWidget> CreateInternalWidget(FHierarchyTableEntryData* EntryData);
+	virtual TSharedRef<SWidget> CreateInternalWidget(UHierarchyTable* HierarchyTable, int32 EntryIndex);
 
 protected:
 	// Begin FHierarchyTableWidgetConstructor

@@ -525,6 +525,35 @@ void FAnimationRuntime::BlendTwoPosesTogether(const FAnimationPoseData& SourcePo
 }
 
 void FAnimationRuntime::BlendTwoPosesTogetherPerBone(
+		const FCompactPose& SourcePose,
+		const FCompactPose& TargetPose,
+		const TArray<float>& TargetWeights,
+		/*out*/ FCompactPose& OutPose)
+{
+	for (FCompactPoseBoneIndex BoneIndex : OutPose.ForEachBoneIndex())
+	{
+		const float BlendWeight = TargetWeights[BoneIndex.GetInt()];
+		if (FAnimationRuntime::IsFullWeight(BlendWeight))
+		{
+			OutPose[BoneIndex] = TargetPose[BoneIndex];
+		}
+		// if it doesn't have weight, take source pose 1
+		else if (FAnimationRuntime::HasWeight(BlendWeight))
+		{
+			BlendTransform<ETransformBlendMode::Overwrite>(SourcePose[BoneIndex], OutPose[BoneIndex], 1.f - BlendWeight);
+			BlendTransform<ETransformBlendMode::Accumulate>(TargetPose[BoneIndex], OutPose[BoneIndex], BlendWeight);
+		}
+		else
+		{
+			OutPose[BoneIndex] = SourcePose[BoneIndex];
+		}
+	}
+
+	// Ensure that all of the resulting rotations are normalized
+	OutPose.NormalizeRotations();
+}
+
+void FAnimationRuntime::BlendTwoPosesTogetherPerBone(
 	const FCompactPose& SourcePose1,
 	const FCompactPose& SourcePose2,
 	const FBlendedCurve& SourceCurve1,
@@ -550,28 +579,7 @@ void FAnimationRuntime::BlendTwoPosesTogetherPerBone(const FAnimationPoseData& S
 
 	const FCompactPose& SourcePoseOne = SourcePoseOneData.GetPose();
 	const FCompactPose& SourcePoseTwo = SourcePoseTwoData.GetPose();
-
-	for (FCompactPoseBoneIndex BoneIndex : OutPose.ForEachBoneIndex())
-	{
-		const float BlendWeight = WeightsOfSource2[BoneIndex.GetInt()];
-		if (FAnimationRuntime::IsFullWeight(BlendWeight))
-		{
-			OutPose[BoneIndex] = SourcePoseTwo[BoneIndex];
-		}
-		// if it doesn't have weight, take source pose 1
-		else if (FAnimationRuntime::HasWeight(BlendWeight))
-		{
-			BlendTransform<ETransformBlendMode::Overwrite>(SourcePoseOne[BoneIndex], OutPose[BoneIndex], 1.f - BlendWeight);
-			BlendTransform<ETransformBlendMode::Accumulate>(SourcePoseTwo[BoneIndex], OutPose[BoneIndex], BlendWeight);
-		}
-		else
-		{
-			OutPose[BoneIndex] = SourcePoseOne[BoneIndex];
-		}
-	}
-
-	// Ensure that all of the resulting rotations are normalized
-	OutPose.NormalizeRotations();
+	BlendTwoPosesTogetherPerBone(SourcePoseOne, SourcePoseTwo, WeightsOfSource2, OutPose);
 
 	// @note : This isn't perfect as curve can link to joint, and it would be the best to use that information
 	// but that is very expensive option as we have to have another indirect look up table to search. 
