@@ -131,27 +131,59 @@ TEST_CASE("CString.memcpy")
 	const char* const From = "Kittie says meow";
 	char To[] = "Doggie says woof";
 
-	SECTION("With Abort")
+	SECTION("Direct")
 	{
-		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		SECTION("With Abort")
 		{
-			memcpy(To, From, 6);
-			AutoRTFM::AbortTransaction();
-		});
-		CLANG_END_DISABLE_OPTIMIZATIONS
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				memcpy(To, From, 6);
+				AutoRTFM::AbortTransaction();
+			});
+			CLANG_END_DISABLE_OPTIMIZATIONS
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-		REQUIRE("Doggie says woof" == std::string_view(To));
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE("Doggie says woof" == std::string_view(To));
+		}
+
+		SECTION("With Commit")
+		{
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::Commit([&] { memcpy(To, From, 6); });
+			CLANG_END_DISABLE_OPTIMIZATIONS
+
+			REQUIRE("Kittie says woof" == std::string_view(To));
+		}
 	}
 
-	SECTION("With Commit")
+	SECTION("Indirect")
 	{
-		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { memcpy(To, From, 6); });
-		CLANG_END_DISABLE_OPTIMIZATIONS
+		using FnPtr = void*(*)(void*, const void*, size_t);
+		FnPtr Fn = &memcpy;
 
-		REQUIRE("Kittie says woof" == std::string_view(To));
+		SECTION("With Abort")
+		{
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				Fn(To, From, 6);
+				AutoRTFM::AbortTransaction();
+			});
+			CLANG_END_DISABLE_OPTIMIZATIONS
+
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE("Doggie says woof" == std::string_view(To));
+		}
+
+		SECTION("With Commit")
+		{
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::Commit([&] { Fn(To, From, 6); });
+			CLANG_END_DISABLE_OPTIMIZATIONS
+
+			REQUIRE("Kittie says woof" == std::string_view(To));
+		}
 	}
 }
 
@@ -159,27 +191,119 @@ TEST_CASE("CString.memmove")
 {
 	char To[] = "Hello, world!";
 
-	SECTION("With Abort")
+	SECTION("Direct")
 	{
-		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		SECTION("With Abort")
 		{
-			memmove(To + 7, To, 5);
-			AutoRTFM::AbortTransaction();
-		});
-		CLANG_END_DISABLE_OPTIMIZATIONS
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				memmove(To + 7, To, 5);
+				AutoRTFM::AbortTransaction();
+			});
+			CLANG_END_DISABLE_OPTIMIZATIONS
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-		REQUIRE("Hello, world!" == std::string_view(To));
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE("Hello, world!" == std::string_view(To));
+		}
+
+		SECTION("With Commit")
+		{
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::Commit([&] { memmove(To + 7, To, 5); });
+			CLANG_END_DISABLE_OPTIMIZATIONS
+
+			REQUIRE("Hello, Hello!" == std::string_view(To));
+		}
 	}
 
-	SECTION("With Commit")
+	SECTION("Indirect")
 	{
-		CLANG_BEGIN_DISABLE_OPTIMIZATIONS
-		AutoRTFM::Commit([&] { memmove(To + 7, To, 5); });
-		CLANG_END_DISABLE_OPTIMIZATIONS
+		using FnPtr = void*(*)(void*, const void*, size_t);
+		FnPtr Fn = &memmove;
 
-		REQUIRE("Hello, Hello!" == std::string_view(To));
+		SECTION("With Abort")
+		{
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				Fn(To + 7, To, 5);
+				AutoRTFM::AbortTransaction();
+			});
+			CLANG_END_DISABLE_OPTIMIZATIONS
+
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE("Hello, world!" == std::string_view(To));
+		}
+
+		SECTION("With Commit")
+		{
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::Commit([&] { Fn(To + 7, To, 5); });
+			CLANG_END_DISABLE_OPTIMIZATIONS
+
+			REQUIRE("Hello, Hello!" == std::string_view(To));
+		}
+	}
+}
+
+TEST_CASE("CString.memset")
+{
+	char To[] = "Hello, world!";
+
+	SECTION("Direct")
+	{
+		SECTION("With Abort")
+		{
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				memset(To + 7, 'X', 5);
+				AutoRTFM::AbortTransaction();
+			});
+			CLANG_END_DISABLE_OPTIMIZATIONS
+
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE("Hello, world!" == std::string_view(To));
+		}
+
+		SECTION("With Commit")
+		{
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::Commit([&] { memset(To + 7, 'X', 5); });
+			CLANG_END_DISABLE_OPTIMIZATIONS
+
+			REQUIRE("Hello, XXXXX!" == std::string_view(To));
+		}
+	}
+
+	SECTION("Indirect")
+	{
+		using FnPtr = void*(*)(void*, int, size_t);
+		FnPtr Fn = &memset;
+
+		SECTION("With Abort")
+		{
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				Fn(To + 7, 'X', 5);
+				AutoRTFM::AbortTransaction();
+			});
+			CLANG_END_DISABLE_OPTIMIZATIONS
+
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE("Hello, world!" == std::string_view(To));
+		}
+
+		SECTION("With Commit")
+		{
+			CLANG_BEGIN_DISABLE_OPTIMIZATIONS
+			AutoRTFM::Commit([&] { Fn(To + 7, 'X', 5); });
+			CLANG_END_DISABLE_OPTIMIZATIONS
+
+			REQUIRE("Hello, XXXXX!" == std::string_view(To));
+		}
 	}
 }
 

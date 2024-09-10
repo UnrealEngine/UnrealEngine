@@ -5,8 +5,8 @@
 namespace NoAutoRTFM
 {
     int DoSomethingC(int I);
-    int DoSomethingInTransactionC(int I, void*);
+    int DoSomethingInTransactionC(int I);
 
     int DoSomethingCpp(int I);
-    int DoSomethingInTransactionCpp(int I, void*);
+    int DoSomethingInTransactionCpp(int I);
 }

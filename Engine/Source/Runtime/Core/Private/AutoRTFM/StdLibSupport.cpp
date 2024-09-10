@@ -90,11 +90,25 @@ static void ThrowIfFormatContainsPercentN(const wchar_t* Format)
 
 }
 
-UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(memcpy, Memcpy);
-UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(memmove, Memmove);
-UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(memset, Memset);
+void* RTFM_memcpy(void* Dst, const void* Src, size_t Size) throw()
+{
+    return Memcpy(Dst, Src, Size, FContext::Get());
+}
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION(memcpy);
 
-void* RTFM_malloc(size_t Size)
+void* RTFM_memmove(void* Dst, const void* Src, size_t Size) throw()
+{
+    return Memmove(Dst, Src, Size, FContext::Get());
+}
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION(memmove);
+
+void* RTFM_memset(void* Dst, int Value, size_t Size) throw()
+{
+    return Memset(Dst, Value, Size, FContext::Get());
+}
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION(memset);
+
+void* RTFM_malloc(size_t Size) throw()
 {
     void* Result = malloc(Size);
 	FContext* Context = FContext::Get();
@@ -108,7 +122,7 @@ void* RTFM_malloc(size_t Size)
 
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION(malloc);
 
-void* RTFM_calloc(size_t Count, size_t Size)
+void* RTFM_calloc(size_t Count, size_t Size) throw()
 {
     void* Result = calloc(Count, Size);
 	FContext* Context = FContext::Get();
@@ -122,7 +136,7 @@ void* RTFM_calloc(size_t Count, size_t Size)
 
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION(calloc);
 
-void RTFM_free(void* Ptr)
+void RTFM_free(void* Ptr) throw()
 {
     if (Ptr)
     {
@@ -135,7 +149,7 @@ void RTFM_free(void* Ptr)
 }
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION(free);
 
-void* RTFM_realloc(void* Ptr, size_t Size)
+void* RTFM_realloc(void* Ptr, size_t Size) throw()
 {
     void* NewObject = RTFM_malloc(Size);
     if (Ptr)
@@ -155,7 +169,7 @@ void* RTFM_realloc(void* Ptr, size_t Size)
 }
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION(realloc);
 
-char* RTFM_strcpy(char* const Dst, const char* const Src)
+char* RTFM_strcpy(char* const Dst, const char* const Src) throw()
 {
     const size_t SrcLen = strlen(Src);
 
@@ -165,7 +179,7 @@ char* RTFM_strcpy(char* const Dst, const char* const Src)
 }
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION(strcpy);
 
-char* RTFM_strncpy(char* const Dst, const char* const Src, const size_t Num)
+char* RTFM_strncpy(char* const Dst, const char* const Src, const size_t Num) throw()
 {
 	FContext* Context = FContext::Get();
     Context->RecordWrite(Dst, Num);
@@ -173,7 +187,7 @@ char* RTFM_strncpy(char* const Dst, const char* const Src, const size_t Num)
 }
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION(strncpy);
 
-char* RTFM_strcat(char* const Dst, const char* const Src)
+char* RTFM_strcat(char* const Dst, const char* const Src) throw()
 {
     const size_t DstLen = strlen(Dst);
     const size_t SrcLen = strlen(Src);
@@ -184,7 +198,7 @@ char* RTFM_strcat(char* const Dst, const char* const Src)
 }
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION(strcat);
 
-char* RTFM_strncat(char* const Dst, const char* const Src, const size_t Num)
+char* RTFM_strncat(char* const Dst, const char* const Src, const size_t Num) throw()
 {
     const size_t DstLen = strlen(Dst);
 
@@ -197,12 +211,12 @@ UE_AUTORTFM_REGISTER_OPEN_FUNCTION(strncat);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(memcmp);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(strcmp);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(strncmp);
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<const char*(*)(const char*, int)>(&strchr));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<const char* (*)(const char*, int)>(&strrchr));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<const char* (*)(const char*, const char*)>(&strstr));
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const char* (const char*, int), strchr);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const char* (const char*, int), strrchr);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const char* (const char*, const char*), strstr);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(strlen);
 
-long int RTFM_strtol(const char* String, char** EndPtr, int Radix)
+long RTFM_strtol(char const* String, char** EndPtr, int Radix) throw()
 {
     if (nullptr != EndPtr)
     {
@@ -214,11 +228,12 @@ long int RTFM_strtol(const char* String, char** EndPtr, int Radix)
 }
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION(strtol);
 
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<const wchar_t* (*)(const wchar_t*, wchar_t)>(&wcschr));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<wchar_t* (*)(wchar_t*, wchar_t)>(&wcschr));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<wchar_t* (*)(wchar_t*, const wchar_t*)>(&wcsstr));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<const wchar_t* (*)(const wchar_t*, const wchar_t*)>(&wcsstr));
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const wchar_t* (const wchar_t*, wchar_t), wcschr);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(wchar_t* (wchar_t*, wchar_t), wcschr);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(wchar_t* (wchar_t*, const wchar_t*), wcsstr);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const wchar_t*(const wchar_t*, const wchar_t*), wcsstr);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(wcscmp);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(wcslen);
 
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(iswupper);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(iswlower);
@@ -255,46 +270,46 @@ UE_AUTORTFM_REGISTER_SELF_FUNCTION(fmod);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(modf);
 // Linux (likely Mac) have ambiguous overrides to these math functions
 #else
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&sqrt));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&sqrt));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&sin));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&sin));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&cos));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&cos));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&tan));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&tan));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&asin));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&asin));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&acos));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&acos));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&atan));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&atan));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float, float)>(&atan2));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double, long double)>(&atan2));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&sinh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&sinh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&cosh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&cosh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&tanh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&tanh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&asinh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&asinh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&acosh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&acosh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&atanh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&atanh));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&exp));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&exp));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float)>(&log));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double)>(&log));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float, float)>(&pow));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double, long double)>(&pow));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long long(*)(float)>(&llrint));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long long(*)(long double)>(&llrint));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float, float)>(&fmod));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double, long double)>(&fmod));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float, float*)>(&modf));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<long double(*)(long double, long double*)>(&modf));
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), sqrt);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), sqrt);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), sin);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), sin);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), cos);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), cos);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), tan);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), tan);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), asin);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), asin);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), acos);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), acos);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), atan);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), atan);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float, float), atan2);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double, long double), atan2);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), sinh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), sinh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), cosh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), cosh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), tanh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), tanh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), asinh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), asinh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), acosh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), acosh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), atanh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), atanh);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), exp);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), exp);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float), log);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double), log);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float, float), pow);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double, long double), pow);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long long (float), llrint);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long long (long double), llrint);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float, float), fmod);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double, long double), fmod);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float, float*), modf);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double, long double*), modf);
 #endif
 
 // Self register Math functions
@@ -323,7 +338,7 @@ UE_AUTORTFM_REGISTER_SELF_FUNCTION(modff);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(modfl);
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM_vsnprintf(char* Str, size_t Size, const char* Format, va_list ArgList)
+int RTFM_vsnprintf(char* Str, size_t Size, const char* Format, va_list ArgList) throw()
 {
     ThrowIfFormatContainsPercentN(Format);
 
@@ -373,9 +388,9 @@ int RTFM_vswprintf(wchar_t* Str, size_t Size, const wchar_t* Format, va_list Arg
 
     return vswprintf(Str, Size, Format, ArgList);
 }
-UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(
-    static_cast<int(*)(wchar_t*, size_t, const wchar_t*, va_list)>(&vswprintf),
-    RTFM_vswprintf);
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    int (wchar_t*, size_t, const wchar_t*, va_list),
+    vswprintf, RTFM_vswprintf);
 
 // FIXME: Does not currently support %n format specifiers.
 int RTFM_swprintf(wchar_t* Buffer, size_t BufferCount, wchar_t const* Format, ...)
@@ -388,12 +403,12 @@ int RTFM_swprintf(wchar_t* Buffer, size_t BufferCount, wchar_t const* Format, ..
 
     return Count;
 }
-UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(
-    static_cast<int(*)(wchar_t*, size_t, wchar_t const*, ...)>(&swprintf),
-    RTFM_swprintf);
+UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(
+    int(wchar_t*, size_t, wchar_t const*, ...),
+    swprintf, RTFM_swprintf);
 
 // FIXME: Does not currently support %n format specifiers.
-int RTFM_snprintf(char* Str, size_t Size, const char* Format, ...)
+int RTFM_snprintf(char* Str, size_t Size, const char* Format, ...) throw()
 {
     va_list ArgList;
 
@@ -445,7 +460,7 @@ UE_AUTORTFM_REGISTER_OPEN_FUNCTION(puts);
 
 #if PLATFORM_WINDOWS
 
-FILE* RTFM___acrt_iob_func(int Index)
+FILE* RTFM___acrt_iob_func(unsigned Index)
 {
     switch (Index)
     {
@@ -554,8 +569,8 @@ extern "C" size_t _ZNSt3__112__next_primeEm(size_t N) __attribute__((weak));
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(_ZNSt3__112__next_primeEm);
 #endif // PLATFORM_WINDOWS -> so end of !PLATFORM_WINDOWS
 
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<float(*)(float, float)>(&powf));
-UE_AUTORTFM_REGISTER_SELF_FUNCTION(static_cast<double(*)(double, double)>(&pow));
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float, float), powf);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(double (double, double), pow);
 
 #if PLATFORM_WINDOWS
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(_tcsncmp);
@@ -599,7 +614,7 @@ UE_AUTORTFM_REGISTER_SELF_FUNCTION(bcmp);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(pthread_getspecific);
 #endif // PLATFORM_LINUX
 
-wchar_t* RTFM_wcscpy(wchar_t* Dst, const wchar_t* Src)
+wchar_t* RTFM_wcscpy(wchar_t* Dst, const wchar_t* Src) throw()
 {
     const size_t SrcLen = wcslen(Src);
 
@@ -608,7 +623,7 @@ wchar_t* RTFM_wcscpy(wchar_t* Dst, const wchar_t* Src)
     return wcscpy(Dst, Src);
 }
 
-wchar_t* RTFM_wcsncpy(wchar_t* Dst, const wchar_t* Src, size_t Count)
+wchar_t* RTFM_wcsncpy(wchar_t* Dst, const wchar_t* Src, size_t Count) throw()
 {
 	FContext* Context = FContext::Get();
 	Context->RecordWrite(Dst, Count * sizeof(wchar_t));
@@ -631,7 +646,7 @@ UE_AUTORTFM_REGISTER_OPEN_FUNCTION(wcsncpy);
 #pragma warning(pop)
 #endif
 
-int RTFM_atexit(void(__cdecl*Callback)(void))
+int RTFM_atexit(void(*Callback)(void)) throw()
 {
 	FContext* Context = FContext::Get();
 	Context->GetCurrentTransaction()->DeferUntilCommit([Callback]

@@ -930,7 +930,7 @@ namespace ForTheRuntime
 
 	// Register a transactional version of a function that wasn't compiled by the
 	// autortfm compiler. Normally, code is transactionalized by the compiler by
-	// emitting a clone that has transactional openation, with some magic to
+	// emitting a clone that has transactional operation, with some magic to
 	// redirect all function calls within a transaction to the transactional clone.
 	// This allows you to hook in your own transactionalized implementations of
 	// functions that the compiler did not see.
@@ -938,18 +938,20 @@ namespace ForTheRuntime
 	// Use with great caution!
 	//
 	// This results in calls to ClosedVariant to happen in open mode. We will call
-	// ClosedVariant's nontransactional version within the transaction. This happens
+	// ClosedVariant's non-transactional version within the transaction. This happens
 	// with the additional caveat that the function signatures must match.
-	static UE_AUTORTFM_FORCEINLINE void RegisterOpenFunction(void* const OpenFunction, void* const ClosedVariant)
+	template<typename FN_TYPE>
+	static UE_AUTORTFM_FORCEINLINE void RegisterOpenFunction(FN_TYPE* OPEN, FN_TYPE* CLOSED)
 	{
-		autortfm_register_open_function(OpenFunction, ClosedVariant);
+		autortfm_register_open_function(reinterpret_cast<void*>(OPEN), reinterpret_cast<void*>(CLOSED));
 	}
 
+	template<typename FN_TYPE, FN_TYPE* OPEN, FN_TYPE* CLOSED>
 	struct FRegisterOpenFunction
 	{
-		FRegisterOpenFunction(void* const OriginalFunction, void* const NewFunction)
+		FRegisterOpenFunction()
 		{
-			RegisterOpenFunction(OriginalFunction, NewFunction);
+			RegisterOpenFunction<FN_TYPE>(OPEN, CLOSED);
 		}
 	};
 
@@ -1096,22 +1098,35 @@ namespace AutoRTFM::Private
 #define UE_AUTORTFM_CONCAT(A, B) UE_AUTORTFM_CONCAT_IMPL(A, B)
 
 #if UE_AUTORTFM
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(OriginalFunction, NewFunction) static const AutoRTFM::ForTheRuntime::FRegisterOpenFunction UE_AUTORTFM_CONCAT(AutoRTFMFunctionRegistration, __COUNTER__)(reinterpret_cast<void*>(OriginalFunction), reinterpret_cast<void*>(NewFunction))
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_IMPL(OriginalFunction) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(OriginalFunction, RTFM_ ## OriginalFunction)
-#define UE_AUTORTFM_REGISTER_SELF_FUNCTION_IMPL(OriginalFunction) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(OriginalFunction, OriginalFunction)
+#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(Signature, OriginalFunction, NewFunction) \
+	static const AutoRTFM::ForTheRuntime::FRegisterOpenFunction<Signature, OriginalFunction, NewFunction> UE_AUTORTFM_CONCAT(AutoRTFMFunctionRegistration, __COUNTER__)
+#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_IMPL(Signature, OriginalFunction) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(Signature, OriginalFunction, RTFM_ ## OriginalFunction)
+#define UE_AUTORTFM_REGISTER_SELF_FUNCTION_IMPL(Signature, OriginalFunction) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(Signature, OriginalFunction, OriginalFunction)
 #else
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(OriginalFunction, NewFunction)
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_IMPL(OriginalFunction)
-#define UE_AUTORTFM_REGISTER_SELF_FUNCTION_IMPL(OriginalFunction)
+#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(Signature, OriginalFunction, NewFunction)
+#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_IMPL(Signature, OriginalFunction)
+#define UE_AUTORTFM_REGISTER_SELF_FUNCTION_IMPL(Signature, OriginalFunction)
 #endif
 
 // Register that a specific OpenFunction maps to a closed variant when called in closed code.
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(OpenFunction, ClosedVariant) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(OpenFunction, ClosedVariant)
+#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(OpenFunction, ClosedVariant) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(decltype(OpenFunction), OpenFunction, ClosedVariant)
+
+// Similar to UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT, but takes an
+// additional Signature parameter used to distinguish the overload that is to
+// be registered.
+// Signature is in the form: ReturnType(ArgType1, ArgType2, ...)
+#define UE_AUTORTFM_REGISTER_OPEN_OVERLOADED_FUNCTION_EXPLICIT(Signature, OpenFunction, ClosedVariant) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT_IMPL(Signature, OpenFunction, ClosedVariant)
 
 // Tells the runtime that OpenFunction maps to an explicit closed variant with the "RTFM_" prefix.
-#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION(OpenFunction) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_IMPL(OpenFunction)
+#define UE_AUTORTFM_REGISTER_OPEN_FUNCTION(OpenFunction) UE_AUTORTFM_REGISTER_OPEN_FUNCTION_IMPL(decltype(OpenFunction), OpenFunction)
 
 // Tells the runtime that OpenFunction maps to itself in closed code (EG. it has no transactional semantics).
-#define UE_AUTORTFM_REGISTER_SELF_FUNCTION(OpenFunction) UE_AUTORTFM_REGISTER_SELF_FUNCTION_IMPL(OpenFunction)
+#define UE_AUTORTFM_REGISTER_SELF_FUNCTION(OpenFunction) UE_AUTORTFM_REGISTER_SELF_FUNCTION_IMPL(decltype(OpenFunction), OpenFunction)
+
+// Similar to UE_AUTORTFM_REGISTER_SELF_FUNCTION, but takes an additional
+// Signature parameter used to distinguish the overload that is to be
+// registered.
+// Signature is in the form: ReturnType(ArgType1, ArgType2, ...)
+#define UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(Signature, OpenFunction) UE_AUTORTFM_REGISTER_SELF_FUNCTION_IMPL(Signature, OpenFunction)
 
 #endif // __cplusplus

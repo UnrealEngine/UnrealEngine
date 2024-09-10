@@ -733,8 +733,8 @@ TEST_CASE("API.Close")
 TEST_CASE("API.RegisterOpenFunction")
 {
     AutoRTFM::ForTheRuntime::RegisterOpenFunction(
-        reinterpret_cast<void*>(NoAutoRTFM::DoSomethingCpp),
-        reinterpret_cast<void*>(NoAutoRTFM::DoSomethingInTransactionCpp));
+        NoAutoRTFM::DoSomethingCpp,
+        NoAutoRTFM::DoSomethingInTransactionCpp);
 
     int I = -42;
 
