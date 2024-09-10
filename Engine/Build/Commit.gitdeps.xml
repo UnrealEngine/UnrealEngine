@@ -92165,6 +92165,7 @@
     <File Name="Engine/Plugins/Experimental/PropertyAnimator/Resources/Animators/SoundWave.png" Hash="a7dbaeafd022e9ae3f53a7fed3f8f9cc1901b125" />
     <File Name="Engine/Plugins/Experimental/PropertyAnimator/Resources/Animators/Time.svg" Hash="7d788f514832afe77bac528d65d61b129dab1caf" />
     <File Name="Engine/Plugins/Experimental/PropertyAnimator/Resources/Animators/Wiggle.svg" Hash="ee0e524a1422a016c7d510dd4564f8581b43522c" />
+    <File Name="Engine/Plugins/Experimental/PropertyAnimatorCore/Content/EditorIcons/Export.svg" Hash="cf967f0d43572b41d043722e363891c668fd6ed8" />
     <File Name="Engine/Plugins/Experimental/PropertyAnimatorCore/Content/EditorIcons/Pause.svg" Hash="d93d40d1f1c000c0d52a2e0d5755a7ade6ff541a" />
     <File Name="Engine/Plugins/Experimental/PropertyAnimatorCore/Content/EditorIcons/Play.svg" Hash="72d5a639dffe0168755aade9feb338cb58d08944" />
     <File Name="Engine/Plugins/Experimental/PropertyAnimatorCore/Content/EditorIcons/PlayReverse.svg" Hash="4ef8a140319f6436efaf47516057139ac319408c" />
