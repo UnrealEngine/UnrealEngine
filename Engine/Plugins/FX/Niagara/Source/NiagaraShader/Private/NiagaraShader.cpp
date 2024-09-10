@@ -546,9 +546,9 @@ void FNiagaraShaderMap::LoadFromDerivedDataCache(const FNiagaraShaderScript* Scr
 				COOK_STAT(Timer.AddHit(CachedData.Num()));
 				InOutShaderMap = new FNiagaraShaderMap();
 				FMemoryReader Ar(CachedData, true);
-				FShaderSerializeContext Ctx(Ar);
+
 				// Deserialize from the cached data
-				if (InOutShaderMap->Serialize(Ctx))
+				if (InOutShaderMap->Serialize(Ar, FShaderMapBase::FSerializationContext{}))
 				{
 					check(InOutShaderMap->GetShaderMapId() == ShaderMapId);
 
@@ -578,8 +578,7 @@ void FNiagaraShaderMap::SaveToDerivedDataCache(const FNiagaraShaderScript* Scrip
 	COOK_STAT(auto Timer = NiagaraShaderCookStats::UsageStats.TimeSyncWork());
 	TArray<uint8> SaveData;
 	FMemoryWriter Ar(SaveData, true);
-	FShaderSerializeContext Ctx(Ar);
-	Serialize(Ctx);
+	Serialize(Ar, FShaderMapBase::FSerializationContext{});
 
 	GetDerivedDataCacheRef().Put(*GetNiagaraShaderMapKeyString(GetContent()->ShaderMapId, GetShaderPlatform()), SaveData, Script ? Script->GetFriendlyName() : TEXT(""));
 	COOK_STAT(Timer.AddMiss(SaveData.Num()));
@@ -1058,12 +1057,12 @@ FNiagaraShaderMap::~FNiagaraShaderMap()
 	check(!bRegistered);
 }
 
-bool FNiagaraShaderMap::Serialize(FShaderSerializeContext& Ctx)
+bool FNiagaraShaderMap::Serialize(FArchive& Ar, const FShaderMapBase::FSerializationContext& Ctx)
 {
 	// Note: This is saved to the DDC, not into packages (except when cooked)
 	// Backwards compatibility therefore will not work based on the version of Ar
 	// Instead, just bump NIAGARASHADERMAP_DERIVEDDATA_VER
-	return Super::Serialize(Ctx);
+	return Super::Serialize(Ar, Ctx);
 }
 
 #if WITH_EDITOR

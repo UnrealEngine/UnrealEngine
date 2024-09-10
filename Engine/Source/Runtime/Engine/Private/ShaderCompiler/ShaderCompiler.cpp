@@ -43,7 +43,6 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/NameAsStringProxyArchive.h"
 #include "ShaderCodeLibrary.h"
-#include "ShaderSerialization.h"
 #include "ShaderDiagnostics.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "StaticBoundShaderState.h"
@@ -5046,13 +5045,13 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 				using namespace UE::DerivedData;
 
 				int32 BufferIndex = 0;
-				TArray<FCacheGetRequest> Requests;
+				TArray<FCacheGetValueRequest> Requests;
 
 				// Submit DDC requests.
 				SlowTask.EnterProgressFrame(ProgressStep, LOCTEXT("SubmitDDCRequests", "Submitting global shader DDC Requests..."));
 				for (const auto& ShaderFilenameDependencies : ShaderMapId.GetShaderFilenameToDependeciesMap())
 				{
-					FCacheGetRequest& Request = Requests.AddDefaulted_GetRef();
+					FCacheGetValueRequest& Request = Requests.AddDefaulted_GetRef();
 					Request.Name = GetGlobalShaderMapName(ShaderMapId, Platform, ShaderFilenameDependencies.Key);
 					Request.Key = GetGlobalShaderMapKey(ShaderMapId, Platform, TargetPlatform, ShaderFilenameDependencies.Value);
 					Request.UserData = uint64(BufferIndex);
@@ -5079,22 +5078,20 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 
 				// Process finished DDC requests.
 				SlowTask.EnterProgressFrame(ProgressStep, LOCTEXT("ProcessDDCRequests", "Processing global shader DDC requests..."));
-				TArray<FShaderCacheLoadContext> GlobalShaderMapLoads;
-				GlobalShaderMapLoads.SetNum(Requests.Num());
+				TArray<FValue> GlobalShaderMapBuffers;
+				GlobalShaderMapBuffers.SetNum(Requests.Num());
 				{
 					COOK_STAT(auto Timer = GlobalShaderCookStats::UsageStats.TimeSyncWork());
 					COOK_STAT(Timer.TrackCyclesOnly());
 					FRequestOwner BlockingOwner(EPriority::Blocking);
-					GetCache().Get(Requests, BlockingOwner, [&GlobalShaderMapLoads, &bTempNoShaderDDC](FCacheGetResponse&& Response)
+					GetCache().GetValue(Requests, BlockingOwner, [&GlobalShaderMapBuffers, &bTempNoShaderDDC](FCacheGetValueResponse&& Response)
 					{
 						if (bTempNoShaderDDC)
 						{
 							return;
 						}
-						if (Response.Status == EStatus::Ok)
-						{
-							GlobalShaderMapLoads[int32(Response.UserData)].ReadFromRecord(Response.Record);
-						}
+
+						GlobalShaderMapBuffers[int32(Response.UserData)] = MoveTemp(Response.Value);
 					});
 					BlockingOwner.Wait();
 				}
@@ -5103,10 +5100,12 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 				for (const auto& ShaderFilenameDependencies : ShaderMapId.GetShaderFilenameToDependeciesMap())
 				{
 					COOK_STAT(auto Timer = GlobalShaderCookStats::UsageStats.TimeSyncWork());
-					if (GlobalShaderMapLoads[BufferIndex].ShaderObjectData)
+					if (GlobalShaderMapBuffers[BufferIndex].HasData())
 					{
-						GGlobalShaderMap[Platform]->AddSection(FGlobalShaderMapSection::CreateFromCache(GlobalShaderMapLoads[BufferIndex]));
-						COOK_STAT(Timer.AddHit(int64(GlobalShaderMapLoads[BufferIndex].GetSerializedSize())));
+						COOK_STAT(Timer.AddHit(int64(GlobalShaderMapBuffers[BufferIndex].GetRawSize())));
+						const FSharedBuffer CachedData = GlobalShaderMapBuffers[BufferIndex].GetData().Decompress();
+						FMemoryReaderView MemoryReader(CachedData);
+						GGlobalShaderMap[Platform]->AddSection(FGlobalShaderMapSection::CreateFromArchive(MemoryReader));
 						DDCHits++;
 					}
 					else

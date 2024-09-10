@@ -671,8 +671,7 @@ bool FComputeKernelShaderMap::Serialize(FArchive& Ar)
 	// Note: This is saved to the DDC, not into packages (except when cooked)
 	// Backwards compatibility therefore will not work based on the version of Ar
 	// Instead, just bump COMPUTEKERNEL_DERIVEDDATA_VER
-	FShaderSerializeContext Ctx(Ar);
-	return Super::Serialize(Ctx);
+	return Super::Serialize(Ar, {});
 }
 
 #if WITH_EDITOR

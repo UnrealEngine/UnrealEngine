@@ -24,7 +24,6 @@
 #include "ProfilingDebugging/StallDetector.h"
 #include "Serialization/NameAsStringProxyArchive.h"
 #include "ShaderDiagnostics.h"
-#include "ShaderSerialization.h"
 #include "UObject/Linker.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
@@ -543,7 +542,8 @@ static void SaveGlobalShaderMapToDerivedDataCache(EShaderPlatform Platform)
 	COOK_STAT(auto Timer = GlobalShaderCookStats::UsageStats.TimeSyncWork());
 
 	const ITargetPlatform* TargetPlatform = GGlobalShaderTargetPlatform[Platform];
-	FShaderCacheSaveContext Ctx;
+	TArray<uint8> SaveData;
+
 	FGlobalShaderMapId ShaderMapId(Platform, TargetPlatform);
 	// caller should prevent incomplete shadermaps to be saved
 	FGlobalShaderMap* GlobalSM = GetGlobalShaderMap(Platform);
@@ -554,19 +554,19 @@ static void SaveGlobalShaderMapToDerivedDataCache(EShaderPlatform Platform)
 		{
 			Section->FinalizeContent();
 
-			// reuse serialize context, internal allocations will be kept so this minimizes heap alloc churn
-			Ctx.Reset();
-
-			Section->Serialize(Ctx);
-			COOK_STAT(Timer.AddMiss(Ctx.GetSerializedSize()));
+			SaveData.Reset();
+			FMemoryWriter Ar(SaveData, true);
+			Section->Serialize(Ar);
+			COOK_STAT(Timer.AddMiss(SaveData.Num()));
 
 			using namespace UE::DerivedData;
-			UE::FSharedString Name = GetGlobalShaderMapName(ShaderMapId, Platform, ShaderFilenameDependencies.Key);
-			FCacheKey Key = GetGlobalShaderMapKey(ShaderMapId, Platform, TargetPlatform, ShaderFilenameDependencies.Value);
-
+			FCachePutValueRequest Request;
+			Request.Name = GetGlobalShaderMapName(ShaderMapId, Platform, ShaderFilenameDependencies.Key);
+			Request.Key = GetGlobalShaderMapKey(ShaderMapId, Platform, TargetPlatform, ShaderFilenameDependencies.Value);
+			Request.Value = FValue::Compress(MakeSharedBufferFromArray(MoveTemp(SaveData)));
 			FRequestOwner AsyncOwner(EPriority::Normal);
 			FRequestBarrier AsyncBarrier(AsyncOwner);
-			GetCache().Put({ { Name, Ctx.BuildCacheRecord(Key) } }, AsyncOwner);
+			GetCache().PutValue({ Request }, AsyncOwner);
 			AsyncOwner.KeepAlive();
 		}
 	}

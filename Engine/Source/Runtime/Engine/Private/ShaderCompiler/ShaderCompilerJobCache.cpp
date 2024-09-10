@@ -17,7 +17,6 @@
 #include "ProfilingDebugging/StallDetector.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
-#include "ShaderSerialization.h"
 
 
 // Switch to Verbose after initial testing
@@ -140,6 +139,7 @@ namespace
 {
 	/** The FCacheBucket used with the DDC, cached to avoid recreating it for each request */
 	UE::DerivedData::FCacheBucket ShaderJobCacheDDCBucket = UE::DerivedData::FCacheBucket(ANSITEXTVIEW("FShaderJobCacheShaders"), TEXTVIEW("Shader"));
+	UE::DerivedData::FValueId ShaderJobCacheId = UE::DerivedData::FValueId::FromName("FShaderJobCacheShaderID");
 }
 #endif
 
@@ -377,9 +377,6 @@ public:
 	/** Canned output */
 	FSharedBuffer JobOutput;
 
-	/** Separate blobs for shader code */
-	TArray<FSharedBuffer> JobCode;
-
 	/** Path to where the cached debug info is stored. */
 	FString CachedDebugInfoPath;
 
@@ -612,6 +609,7 @@ public:
 
 private:
 	using FJobOutputHash = FBlake3Hash;
+	using FJobCachedOutput = FSharedBuffer;
 	using FStoredOutput = FShaderJobCacheStoredOutput;
 
 	// cannot allow managing this from outside as the caching logic is not exposed
@@ -622,22 +620,10 @@ private:
 		return PrevNumOutstandingJobs - Value;
 	}
 
-	FJobOutputHash ComputeJobHash(const FShaderCacheSerializeContext& SerializeContext)
-	{
-		FBlake3 Hasher;
-		check(SerializeContext);
-		Hasher.Update(SerializeContext.ShaderObjectData.GetData(), SerializeContext.ShaderObjectData.GetSize());
-		for (const FSharedBuffer& CodeBuf : SerializeContext.ShaderCode)
-		{
-			Hasher.Update(CodeBuf.GetData(), CodeBuf.GetSize());
-		}
-		return Hasher.Finalize();
-	}
-
 	void InternalSetPriority(FShaderCommonCompileJob* Job, EShaderCompileJobPriority InPriority);
 
 	/** Looks for or adds an entry for the given hash in the cache.  Returns cached output if it exists, or may initialize DDC request if one has been issued. */
-	FShaderCacheLoadContext FindOrAdd(const FShaderCompilerInputHash& Hash, FShaderCommonCompileJob* Job, const bool bCheckDDC);
+	FShaderJobCacheRef FindOrAdd(const FShaderCompilerInputHash& Hash, EShaderCompileJobPriority JobPriority, const bool bCheckDDC, TPimplPtr<UE::DerivedData::FRequestOwner>& InoutRequestOwner, FJobCachedOutput*& OutCachedOutput);
 
 	/** Find an existing item in the cache. */
 	FShaderJobData* Find(const FShaderCompilerInputHash& Hash);
@@ -649,7 +635,7 @@ private:
 	void RemoveDuplicateJob(FShaderCommonCompileJob* DuplicateJob);
 
 	/** Adds a job output to the cache */
-	void AddJobOutput(FShaderJobData& JobData, const FShaderCommonCompileJob* FinishedJob, const FShaderCompilerInputHash& Hash, FShaderCacheSaveContext& SaveContext, int32 InitialHitCount, const bool bAddToDDC);
+	void AddJobOutput(FShaderJobData& JobData, const FShaderCommonCompileJob* FinishedJob, const FShaderCompilerInputHash& Hash, const FJobCachedOutput& Contents, int32 InitialHitCount, const bool bAddToDDC);
 
 	/** Returns memory used by the cache*/
 	uint64 GetAllocatedMemory() const;
@@ -1379,10 +1365,11 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 		}
 		check(Job->JobIndex != INDEX_NONE);
 
-		FShaderCacheLoadContext LoadContext = FindOrAdd(InputHash, Job, bCheckDDC);
+		FSharedBuffer* ExistingOutput;
+		FShaderJobCacheRef JobCacheRef = FindOrAdd(InputHash, Job->Priority, bCheckDDC, Job->RequestOwner, ExistingOutput);
 
-		// see if there are already cached results for this job that were returned synchronously by FindOrAdd
-		if (LoadContext)
+		// see if there are already cached results for this job
+		if (ExistingOutput)
 		{
 			Unlink(*Job);		// from PendingSubmitJobTaskJobs
 
@@ -1393,15 +1380,17 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 			bJobCacheLocked = false;
 
 			UE_LOG(LogShaderCompilers, UE_SHADERCACHE_LOG_LEVEL, TEXT("There is already a cached job with the ihash %s, processing the new one immediately."), *LexToString(InputHash));
-
-			Job->SerializeOutput(LoadContext);
+			FMemoryReaderView MemReader(*ExistingOutput);
+			Job->SerializeOutput(MemReader);
 
 			// finish the job instantly
 			Job->TimeTaskSubmitJobsStall += ProcessFinishedJob(Job, true);
 		}
 		else
 		{
-			FShaderJobData& JobData = GetShaderJobData(Job->JobCacheRef);
+			FShaderJobData& JobData = GetShaderJobData(JobCacheRef);
+			Job->JobCacheRef = JobCacheRef;
+
 			// see if another job with the same input hash is being worked on
 			if (JobData.JobInFlight)
 			{
@@ -1435,10 +1424,11 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 	}
 	else if (ShaderCompiler::IsJobCacheDebugValidateEnabled())
 	{
+		FSharedBuffer* ExistingOutput;
 		const FShaderCompilerInputHash& InputHash = Job->GetInputHash();
 		const bool bCheckDDC = !(Job->bIsDefaultMaterial || Job->bIsGlobalShader);
 		JobLock.WriteLock();
-		FShaderCacheLoadContext LoadContext = FindOrAdd(InputHash, Job, bCheckDDC);
+		Job->JobCacheRef = FindOrAdd(InputHash, Job->Priority, bCheckDDC, Job->RequestOwner, ExistingOutput);
 		bJobCacheLocked = true;
 	}
 
@@ -1578,8 +1568,11 @@ void FShaderJobCache::AddToCacheAndProcessPending(FShaderCommonCompileJob* Finis
 	ensureMsgf(FinishedJob->bInputHashSet, TEXT("Finished job didn't have input hash set, was shader compiler jobs cache toggled runtime?"));
 
 	const FShaderCompilerInputHash& InputHash = FinishedJob->GetInputHash();
-	FShaderCacheSaveContext SaveContext;
-	FinishedJob->SerializeOutput(SaveContext);
+	TArray<uint8> Output;
+	FMemoryWriter Writer(Output);
+	FinishedJob->SerializeOutput(Writer);
+
+	FSharedBuffer Buffer = MakeSharedBufferFromArray(MoveTemp(Output));
 
 	FShaderJobData& JobData = GetShaderJobData(FinishedJob->JobCacheRef);
 
@@ -1612,7 +1605,7 @@ void FShaderJobCache::AddToCacheAndProcessPending(FShaderCommonCompileJob* Finis
 		{
 			const bool bAddToDDC = GShaderCompilerPerShaderDDCGlobal || !(FinishedJob->bIsDefaultMaterial || FinishedJob->bIsGlobalShader);
 			// we only cache jobs that succeded
-			AddJobOutput(JobData, FinishedJob, InputHash, SaveContext, FinishedDuplicateJobs.Num(), bAddToDDC);
+			AddJobOutput(JobData, FinishedJob, InputHash, Buffer, FinishedDuplicateJobs.Num(), bAddToDDC);
 		}
 
 		// remove ourselves from the jobs in flight
@@ -1633,16 +1626,10 @@ void FShaderJobCache::AddToCacheAndProcessPending(FShaderCommonCompileJob* Finis
 	{
 		UE_LOG(LogShaderCompilers, UE_SHADERCACHE_LOG_LEVEL, TEXT("Processed %d outstanding jobs with the same ihash %s."), FinishedDuplicateJobs.Num(), *LexToString(InputHash));
 
-		check(JobData.HasOutput());
-		FStoredOutput** StoredOutput = Outputs.Find(JobData.OutputHash);
-		check(StoredOutput);
-		// Construct a single load context pointing to the data now stored in the cache
-		FShaderCacheLoadContext LoadContext((*StoredOutput)->JobOutput, (*StoredOutput)->JobCode);
 		for (FShaderCommonCompileJob* DuplicateJob : FinishedDuplicateJobs)
 		{
-			// reuse the same load context for each duplicate job to avoid reallocating anything
-			LoadContext.Reuse();
-			DuplicateJob->SerializeOutput(LoadContext);
+			FMemoryReaderView MemReader(Buffer);
+			DuplicateJob->SerializeOutput(MemReader);
 			checkf(DuplicateJob->bSucceeded == FinishedJob->bSucceeded, TEXT("Different success status for the job with the same ihash"));
 
 			// finish the job instantly
@@ -1744,7 +1731,7 @@ int32 FShaderJobCache::GetPendingJobs(EShaderCompilerWorkerType InWorkerType, ES
 	return NumJobs;
 }
 
-FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHash& Hash, FShaderCommonCompileJob* Job, const bool bCheckDDC)
+FShaderJobCacheRef FShaderJobCache::FindOrAdd(const FShaderCompilerInputHash& Hash, EShaderCompileJobPriority JobPriority, const bool bCheckDDC, TPimplPtr<UE::DerivedData::FRequestOwner>& InoutRequestOwner, FJobCachedOutput*& OutCachedOutput)
 {
 	LLM_SCOPE_BYTAG(ShaderCompiler);
 
@@ -1753,10 +1740,13 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 	++TotalSearchAttempts;
 	TRACE_COUNTER_INCREMENT(Shaders_JobCacheSearchAttempts);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderJobCache::Find);
+
+	OutCachedOutput = nullptr;
+
 	uint64 InputHashToJobDataSize = InputHashToJobData.GetAllocatedSize();
 
-	Job->JobCacheRef = InputHashToJobData.FindOrAdd(Hash);
-	FShaderJobData& JobData = GetShaderJobData(Job->JobCacheRef);
+	FShaderJobCacheRef JobCacheRef = InputHashToJobData.FindOrAdd(Hash);
+	FShaderJobData& JobData = GetShaderJobData(JobCacheRef);
 
 	CurrentlyAllocatedMemory += InputHashToJobData.GetAllocatedSize() - InputHashToJobDataSize;
 
@@ -1772,7 +1762,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 		// update the output hit count
 		(*CannedOutput)->NumHits++;
 
-		return FShaderCacheLoadContext((*CannedOutput)->JobOutput, (*CannedOutput)->JobCode);
+		OutCachedOutput = &(*CannedOutput)->JobOutput;
 	}
 #if WITH_EDITOR
 	else
@@ -1783,7 +1773,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 		// If we didn't find it in memory search the DDC if it's enabled.
 		// Don't search if this isn't the first job with this hash (JobInFlight already set), or there's already a request in flight.
 		const bool bCachePerShaderDDC = IsShaderJobCacheDDCEnabled() && bCheckDDC && !bNoShaderDDC;
-		if (bCachePerShaderDDC && (JobData.JobInFlight == nullptr) && !Job->RequestOwner)
+		if (bCachePerShaderDDC && (JobData.JobInFlight == nullptr) && !InoutRequestOwner)
 		{
 			TRACE_COUNTER_INCREMENT(Shaders_JobCacheDDCRequests);
 
@@ -1801,15 +1791,15 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 				}
 				else
 				{
-					switch (Job->Priority)
+					switch (JobPriority)
 					{
 					case EShaderCompileJobPriority::Low:		DerivedDataPriority = UE::DerivedData::EPriority::Low;		break;
 					case EShaderCompileJobPriority::Normal:		DerivedDataPriority = UE::DerivedData::EPriority::Normal;	break;
 					default:									DerivedDataPriority = UE::DerivedData::EPriority::Highest;	break;
 					}
 				}
-				Job->RequestOwner = MakePimpl<UE::DerivedData::FRequestOwner>(DerivedDataPriority);
-				RequestOwner = Job->RequestOwner.Get();
+				InoutRequestOwner = MakePimpl<UE::DerivedData::FRequestOwner>(DerivedDataPriority);
+				RequestOwner = InoutRequestOwner.Get();
 			}
 			else
 			{
@@ -1824,17 +1814,15 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 			Request.Key.Hash = Hash;
 			Request.Policy = IsShaderJobCacheDDCRemotePolicyEnabled() ? UE::DerivedData::ECachePolicy::Default : UE::DerivedData::ECachePolicy::Local;
 
+			// Optionally read the cached output back to the main thread
+			FJobCachedOutput** OutCachedOutputPtr = &OutCachedOutput;
 			bool bCompletedSynchronously = false;
 			bool* bCompletedSynchronouslyPtr = &bCompletedSynchronously;
-			
-			// Optionally read the cached output back to the main thread (this is only ever set if bCompletedSynchronously is true)
-			FStoredOutput* StoredOutput = nullptr;
-			FStoredOutput** StoredOutputPtr = &StoredOutput;
 
 			UE::DerivedData::GetCache().Get(
 				{ Request },
 				*RequestOwner,
-				[this, JobDataPtr = &JobData, DerivedDataPriority, StoredOutputPtr, bCompletedSynchronouslyPtr](UE::DerivedData::FCacheGetResponse&& Response)
+				[this, JobDataPtr = &JobData, OutCachedOutputPtr, DerivedDataPriority, bCompletedSynchronouslyPtr](UE::DerivedData::FCacheGetResponse&& Response)
 				{
 					if (GShaderCompilerDebugStallDDCQuery > 0)
 					{
@@ -1855,11 +1843,10 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 					{
 						// Retrieve the shared buffer containing the job output and compute the associated output hash for the result retrieved from DDC
 						// If an existing duplicate of this buffer is already registered in the Outputs map, this copy will be freed at end of scope
-						FShaderCacheLoadContext LoadContext;
-						LoadContext.ReadFromRecord(Response.Record);
-						FJobOutputHash OutputHash = ComputeJobHash(LoadContext);
+						FSharedBuffer JobOutput = Response.Record.GetValue(ShaderJobCacheId).GetData().Decompress();
+						FJobOutputHash OutputHash = FBlake3::HashBuffer(JobOutput.GetData(), JobOutput.GetSize());
 
-						TRACE_COUNTER_ADD(Shaders_JobCacheDDCBytesReceived, LoadContext.GetSerializedSize());
+						TRACE_COUNTER_ADD(Shaders_JobCacheDDCBytesReceived, JobOutput.GetSize());
 						TRACE_COUNTER_INCREMENT(Shaders_JobCacheDDCHits);
 
 						// If we are running the cache logic async (not blocking in the main thread), we need a lock before writing to the job cache.
@@ -1900,10 +1887,8 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 						if (StoredOutput == nullptr)
 						{
 							// Create a new entry to store in the FShaderJobCache if one doesn't already exist for this output hash
-							check(LoadContext); // sanity check that the load context was populated properly
 							StoredOutput = new FStoredOutput();
-							StoredOutput->JobOutput = LoadContext.ShaderObjectData;
-							StoredOutput->JobCode = MoveTemp(LoadContext.OwnedShaderCode);
+							StoredOutput->JobOutput = JobOutput;
 							Outputs.Add(OutputHash, StoredOutput);
 							CurrentlyAllocatedMemory += StoredOutput->GetAllocatedSize();
 						}
@@ -1949,14 +1934,11 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 							// Need to release the lock before calling ProcessFinishedJobs
 							JobLock.WriteUnlock();
 
-							// Re-initialize load context pointing to the stored code array in the cache and reuse for each duplicate job needing population
-							LoadContext = FShaderCacheLoadContext(StoredOutput->JobOutput, StoredOutput->JobCode);
-
 							// Call ProcessFinishedJob on main job and duplicates
 							for (FShaderCommonCompileJob* FinishedJob : FinishedJobs)
 							{
-								LoadContext.Reuse();
-								FinishedJob->SerializeOutput(LoadContext);
+								FMemoryReaderView MemReader(StoredOutput->JobOutput);
+								FinishedJob->SerializeOutput(MemReader);
 								ProcessFinishedJob(FinishedJob, true);
 							}
 
@@ -1968,7 +1950,7 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 						else
 						{
 							// Send results back to the main thread when running synchronous
-							*StoredOutputPtr = StoredOutput;
+							*OutCachedOutputPtr = &StoredOutput->JobOutput;
 						}
 					}
 					else
@@ -2019,17 +2001,13 @@ FShaderCacheLoadContext FShaderJobCache::FindOrAdd(const FShaderCompilerInputHas
 				// in which case we can delete the TPimplPtr request owner by setting it to null.  This tells the main thread
 				// there is no async DDC request in flight, and it should handle adding the pending job to the queue, since the
 				// DDC request callback won't be handling that.
-				Job->RequestOwner = nullptr;
-
-				if (StoredOutput)
-				{
-					return FShaderCacheLoadContext(StoredOutput->JobOutput, StoredOutput->JobCode);
-				}
+				InoutRequestOwner = nullptr;
 			}
 		}
 	}
 #endif
-	return FShaderCacheLoadContext();
+
+	return JobCacheRef;
 }
 
 FShaderJobData* FShaderJobCache::Find(const FShaderCompilerInputHash& Hash)
@@ -2093,7 +2071,7 @@ FShaderJobCache::~FShaderJobCache()
 	}
 }
 
-void FShaderJobCache::AddJobOutput(FShaderJobData& JobData, const FShaderCommonCompileJob* FinishedJob, const FShaderCompilerInputHash& Hash, FShaderCacheSaveContext& SaveContext, int32 InitialHitCount, const bool bAddToDDC)
+void FShaderJobCache::AddJobOutput(FShaderJobData& JobData, const FShaderCommonCompileJob* FinishedJob, const FShaderCompilerInputHash& Hash, const FJobCachedOutput& Contents, int32 InitialHitCount, const bool bAddToDDC)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderJobCache::Add);
 
@@ -2107,11 +2085,7 @@ void FShaderJobCache::AddJobOutput(FShaderJobData& JobData, const FShaderCommonC
 		return;
 	}
 
-	// Explicitly finalize the serialization to generate the job struct FSharedBuffer since we store
-	// this in the in-memory cache prior to pushing to DDC (subsequent Finalize call in BuildCacheRecord 
-	// will be a noop)
-	SaveContext.Finalize();
-	FJobOutputHash OutputHash = ComputeJobHash(SaveContext);
+	FJobOutputHash OutputHash = FBlake3::HashBuffer(Contents.GetData(), Contents.GetSize());
 
 	if (JobData.HasOutput() && ShaderCompiler::IsJobCacheDebugValidateEnabled())
 	{
@@ -2205,11 +2179,9 @@ void FShaderJobCache::AddJobOutput(FShaderJobData& JobData, const FShaderCommonC
 		{
 			const uint64 OutputsOriginalSize = Outputs.GetAllocatedSize();
 
-			check(SaveContext);
 			FStoredOutput* NewStoredOutput = new FStoredOutput();
 			NewStoredOutput->NumHits = InitialHitCount;
-			NewStoredOutput->JobOutput = SaveContext.ShaderObjectData;
-			NewStoredOutput->JobCode = MoveTemp(SaveContext.OwnedShaderCode);
+			NewStoredOutput->JobOutput = Contents;
 			NewStoredOutput->CachedDebugInfoPath = InputDebugInfoPath;
 			NewStoredOutput->AddRef();
 			Outputs.Add(OutputHash, NewStoredOutput);
@@ -2230,14 +2202,8 @@ void FShaderJobCache::AddJobOutput(FShaderJobData& JobData, const FShaderCommonC
 			// Write new allocated cache file
 			if (!InputDebugInfoPath.IsEmpty())
 			{
-				const FString CacheOutputFilename = FString::Printf(TEXT("%s/%s.joboutput"), *InputDebugInfoPath, *InputSourceFilename);
-				FFileHelper::SaveArrayToFile(TArrayView<const uint8>((const uint8*)SaveContext.ShaderObjectData.GetData(), SaveContext.ShaderObjectData.GetSize()), *CacheOutputFilename);
-				for (int32 CodeIndex = 0; CodeIndex < SaveContext.ShaderCode.Num(); ++CodeIndex)
-				{
-					const FString CacheCodeFilename = FString::Printf(TEXT("%s/%s_%d.bytecode"), *InputDebugInfoPath, *InputSourceFilename);
-					const FSharedBuffer& JobCode = SaveContext.ShaderCode[CodeIndex];
-					FFileHelper::SaveArrayToFile(TArrayView<const uint8>((const uint8*)JobCode.GetData(), JobCode.GetSize()), *CacheCodeFilename);
-				}
+				const FString CacheFilename = FString::Printf(TEXT("%s/%s.bytecode"), *InputDebugInfoPath, *InputSourceFilename);
+				FFileHelper::SaveArrayToFile(TArrayView<const uint8>((const uint8*)Contents.GetData(), Contents.GetSize()), *CacheFilename);
 			}
 		}
 
@@ -2269,21 +2235,21 @@ void FShaderJobCache::AddJobOutput(FShaderJobData& JobData, const FShaderCommonC
 		UE::DerivedData::FCacheKey Key;
 		Key.Bucket = ShaderJobCacheDDCBucket;
 		Key.Hash = Hash;
+		UE::DerivedData::FCacheRecordBuilder RecordBuilder(Key);
+
+		RecordBuilder.AddValue(ShaderJobCacheId, FSharedBuffer::MakeView(Contents));
+
+		TRACE_COUNTER_ADD(Shaders_JobCacheDDCBytesSent, Contents.GetSize());
 
 		UE::DerivedData::FRequestOwner RequestOwner(UE::DerivedData::EPriority::Normal);
 		UE::DerivedData::FRequestBarrier RequestBarrier(RequestOwner);
 		RequestOwner.KeepAlive();
 		UE::DerivedData::GetCache().Put(
-			{ {{TEXT("FShaderJobCache")}, SaveContext.BuildCacheRecord(Key), IsShaderJobCacheDDCRemotePolicyEnabled() ? UE::DerivedData::ECachePolicy::Default : UE::DerivedData::ECachePolicy::Local } },
+			{ {{TEXT("FShaderJobCache")}, RecordBuilder.Build(), IsShaderJobCacheDDCRemotePolicyEnabled() ? UE::DerivedData::ECachePolicy::Default : UE::DerivedData::ECachePolicy::Local } },
 			RequestOwner
 		);
-
-
-		TRACE_COUNTER_ADD(Shaders_JobCacheDDCBytesSent, SaveContext.GetSerializedSize());
 	}
 #endif
-
-
 }
 
 /** Returns memory used by the cache*/

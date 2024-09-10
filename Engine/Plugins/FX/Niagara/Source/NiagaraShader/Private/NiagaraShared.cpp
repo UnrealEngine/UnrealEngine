@@ -344,8 +344,7 @@ void FNiagaraShaderScript::SerializeShaderMap(FArchive& Ar)
 				{
 					GameThreadShaderMap->AssociateWithAsset(BaseVMScript->GetOutermost()->GetFName());
 				}
-				FShaderSerializeContext Ctx(Ar);
-				GameThreadShaderMap->Serialize(Ctx);
+				GameThreadShaderMap->Serialize(Ar, FShaderMapBase::FSerializationContext{});
 			}
 			//else if (GameThreadShaderMap != nullptr && !GameThreadShaderMap->CompiledSuccessfully())
 			//{
@@ -362,9 +361,7 @@ void FNiagaraShaderScript::SerializeShaderMap(FArchive& Ar)
 			if (bValid)
 			{
 				FNiagaraShaderMapRef LoadedShaderMap = new FNiagaraShaderMap();
-				FShaderSerializeContext Ctx(Ar);
-				Ctx.bLoadingCooked = true;
-				bool bLoaded = LoadedShaderMap->Serialize(Ctx);
+				bool bLoaded = LoadedShaderMap->Serialize(Ar, FShaderMapBase::FSerializationContext{ /*bLoadedByCookedMaterial*/ true });
 
 				// Toss the loaded shader data if this is a server only instance
 				//@todo - don't cook it in the first place

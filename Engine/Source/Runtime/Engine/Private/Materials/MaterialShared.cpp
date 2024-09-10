@@ -1540,8 +1540,7 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 
 			if (bValid)
 			{
-				FShaderSerializeContext Ctx{ Ar };
-				GameThreadShaderMap->Serialize(Ctx);
+				GameThreadShaderMap->Serialize(Ar, FShaderMapBase::FSerializationContext{});
 			}
 			else
 			{
@@ -1563,10 +1562,7 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 			if (bValid)
 			{
 				TRefCountPtr<FMaterialShaderMap> LoadedShaderMap = new FMaterialShaderMap();
-				FShaderSerializeContext Ctx(Ar);
-				Ctx.bLoadingCooked = bCooked && Ar.IsLoading();
-				Ctx.SerializingAsset = SerializingAsset;
-				if (LoadedShaderMap->Serialize(Ctx))
+				if (LoadedShaderMap->Serialize(Ar, FShaderMapBase::FSerializationContext{ bCooked && Ar.IsLoading(), SerializingAsset }))
 				{
 					GameThreadShaderMap = MoveTemp(LoadedShaderMap);
 					GameThreadShaderMap->GetResource()->SetOwnerName(GetOwnerFName());
@@ -1583,7 +1579,7 @@ void FMaterial::SerializeInlineShaderMap(FArchive& Ar, const FName& SerializingA
 	}
 }
 
-void FMaterial::RegisterInlineShaderMap(bool bLoadingCooked)
+void FMaterial::RegisterInlineShaderMap(bool bLoadedByCookedMaterial)
 {
 	if (GameThreadShaderMap)
 	{

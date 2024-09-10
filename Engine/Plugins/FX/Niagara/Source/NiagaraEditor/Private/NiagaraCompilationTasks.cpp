@@ -275,8 +275,7 @@ namespace NiagaraCompilationTasksImpl
 
 		TArray<uint8> BinaryData;
 		FMemoryWriter Ar(BinaryData, true);
-		FShaderSerializeContext Ctx(Ar);
-		ShaderMap->Serialize(Ctx);
+		ShaderMap->Serialize(Ar, FShaderMapBase::FSerializationContext{});
 
 		if (!BinaryData.IsEmpty() && !Ar.IsError())
 		{
@@ -295,8 +294,7 @@ namespace NiagaraCompilationTasksImpl
 
 		FMemoryReaderView Ar(SharedBuffer.GetView(), true);
 		FNiagaraShaderMapRef ShaderMap = new FNiagaraShaderMap(FNiagaraShaderMap::WorkerThread);
-		FShaderSerializeContext Ctx(Ar);
-		ShaderMap->Serialize(Ctx);
+		ShaderMap->Serialize(Ar, FShaderMapBase::FSerializationContext{});
 
 		if (Ar.IsError())
 		{

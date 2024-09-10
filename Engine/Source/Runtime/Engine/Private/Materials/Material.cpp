@@ -856,13 +856,13 @@ void ProcessSerializedInlineShaderMaps(UMaterialInterface* Owner, TArray<FMateri
 	}
 
 #if WITH_EDITORONLY_DATA
-	const bool bLoadingCooked = FPlatformProperties::RequiresCookedData() || Owner->GetOutermost()->bIsCookedForEditor;
+	const bool bLoadedByCookedMaterial = FPlatformProperties::RequiresCookedData() || Owner->GetOutermost()->bIsCookedForEditor;
 #else
-	const bool bLoadingCooked = FPlatformProperties::RequiresCookedData();
+	const bool bLoadedByCookedMaterial = FPlatformProperties::RequiresCookedData();
 #endif
 	for (FMaterialResource& Resource : LoadedResources)
 	{
-		Resource.RegisterInlineShaderMap(bLoadingCooked);
+		Resource.RegisterInlineShaderMap(bLoadedByCookedMaterial);
 	}
 
 	const bool bDiscardUnusedQualityLevels = CVarDiscardUnusedQualityLevels.GetValueOnAnyThread() != 0;

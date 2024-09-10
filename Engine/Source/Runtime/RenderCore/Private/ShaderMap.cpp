@@ -235,9 +235,8 @@ void FShaderMapBase::UnfreezeContent()
 
 #define CHECK_SHADERMAP_DEPENDENCIES (WITH_EDITOR || !(UE_BUILD_SHIPPING || UE_BUILD_TEST))
 
-bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
+bool FShaderMapBase::Serialize(FArchive& Ar, const FSerializationContext& Ctx)
 {
-	FArchive& Ar = Ctx.GetMainArchive();
 	LLM_SCOPE(ELLMTag::Shaders);
 	if (Ar.IsSaving())
 	{
@@ -289,10 +288,10 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 			Ar << ResourceHash;
 			FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, GetAssociatedAssets());
 		}
-		else 
+		else
 #endif // WITH_EDITOR
 		{
-			Code->Serialize(Ctx);
+			Code->Serialize(Ar, Ctx.bLoadedByCookedMaterial);
 		}
 	}
 	else
@@ -332,7 +331,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 		else
 		{
 			Code = new FShaderMapResourceCode();
-			Code->Serialize(Ctx);
+			Code->Serialize(Ar, Ctx.bLoadedByCookedMaterial);
 			Resource = new FShaderMapResource_InlineCode(ShaderPlatform, Code);
 		}
 
