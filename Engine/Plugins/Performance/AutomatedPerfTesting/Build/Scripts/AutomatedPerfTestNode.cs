@@ -127,7 +127,7 @@ namespace AutomatedPerfTest
 				}
 				LogParser.ReadStream();
 				string LogChannelName = Context.BuildInfo.ProjectName + "Test";
-				List<string> TestLines = LogParser.GetLogFromChannel(LogChannelName).ToList();
+				List<string> TestLines = LogParser.GetLogFromChannel(LogChannelName, false).ToList();
 
 				string LogCategory = "Log" + LogChannelName;
 				string LogCategoryError = LogCategory + ": Error:";
