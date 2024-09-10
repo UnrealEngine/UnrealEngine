@@ -13,6 +13,8 @@
 #include "StreamerReconnectTimer.h"
 #include "EpicRtcManager.h"
 
+#include "epic_rtc/core/stats.h"
+
 class IPixelStreaming2Module;
 
 namespace UE::PixelStreaming2
@@ -93,6 +95,7 @@ namespace UE::PixelStreaming2
 		void TriggerMouseLeave(FString InStreamerId);
 		void RemoveSession(bool bDisconnect);
 		void RemoveRoom();
+		void OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats);
 
 	private:
 		FString StreamerId;

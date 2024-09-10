@@ -663,6 +663,8 @@ namespace UE::PixelStreaming2
 
 		WebsocketFactory = MakeRefCount<FEpicRtcWebsocketFactory>();
 
+		StatsCollector = MakeRefCount<FEpicRtcStatsCollector>();
+
 		// clang-format off
 		EpicRtcConfig ConferenceConfig = {
 			._websocketFactory = WebsocketFactory.GetReference(),
@@ -697,6 +699,11 @@ namespace UE::PixelStreaming2
 				._level = UnrealLogToEpicRtcCategoryMap[LogPixelStreaming2EpicRtc.GetVerbosity()],
 				._levelWebRtc = UnrealLogToEpicRtcCategoryMap[LogPixelStreaming2EpicRtc.GetVerbosity()]
 #endif
+			},
+			._stats = {
+				._statsCollectorCallback = StatsCollector.GetReference(),
+				._statsCollectorInterval = 1000,
+				._jsonFormatOnly = false
 			}
 		};
 		// clang-format on

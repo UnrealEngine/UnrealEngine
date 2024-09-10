@@ -66,6 +66,8 @@ void UPixelStreaming2Peer::BeginPlay()
 	EpicRtcManager->VideoTrackObserverFactory = new UE::PixelStreaming2::FEpicRtcVideoTrackObserverFactory(EpicRtcManager);
 	EpicRtcManager->DataTrackObserverFactory = new UE::PixelStreaming2::FEpicRtcDataTrackObserverFactory(EpicRtcManager);
 
+	UE::PixelStreaming2::FPixelStreaming2Module::GetModule()->GetStatsCollector()->OnStatsReady.AddUObject(this, &UPixelStreaming2Peer::OnStatsReady);
+
 	Super::BeginPlay();
 }
 
@@ -192,6 +194,9 @@ bool UPixelStreaming2Peer::Subscribe(const FString& StreamerId)
 	}
 
 	EpicRtcManager->EpicRtcRoom->Join();
+
+	// Create a stats collector so we can receive stats from the subscribed streamer
+	StatsCollector = UE::PixelStreaming2::FRTCStatsCollector::Create(StreamerId);
 
 	return true;
 }
@@ -414,4 +419,20 @@ void UPixelStreaming2Peer::OnDataTrackState(EpicRtcDataTrackInterface* DataTrack
 
 void UPixelStreaming2Peer::OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack)
 {
+}
+
+void UPixelStreaming2Peer::OnStatsReady(const FString& PeerId, const EpicRtcConnectionStats& ConnectionStats)
+{
+	if (!StatsCollector)
+	{
+		return;
+	}
+
+	FString StreamId = *SubscribedStream;
+	if (PeerId != StreamId)
+	{
+		return;
+	}
+
+	StatsCollector->Process(ConnectionStats);
 }

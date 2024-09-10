@@ -2,12 +2,13 @@
 
 #pragma once
 
+#include "AudioSink.h"
 #include "Blueprints/PixelStreaming2MediaTexture.h"
 #include "Components/SynthComponent.h"
 #include "Containers/Utf8String.h"
-#include "IPixelStreaming2AudioConsumer.h"
-#include "AudioSink.h"
 #include "EpicRtcManager.h"
+#include "IPixelStreaming2AudioConsumer.h"
+#include "RTCStatsCollector.h"
 #include "VideoSink.h"
 
 #include "PixelStreaming2Peer.generated.h"
@@ -79,12 +80,14 @@ private:
 	FUtf8String		PlayerName;
 	static uint32_t PlayerId;
 
-	TSharedPtr<UE::PixelStreaming2::FAudioSink>							AudioSink;
+	TSharedPtr<UE::PixelStreaming2::FAudioSink>							  AudioSink;
 	TSharedPtr<UE::PixelStreaming2::FSoundGenerator, ESPMode::ThreadSafe> SoundGenerator;
 
 	TSharedPtr<UE::PixelStreaming2::FVideoSink> VideoSink;
 
 	TSharedPtr<UE::PixelStreaming2::FEpicRtcManager> EpicRtcManager;
+
+	TSharedPtr<UE::PixelStreaming2::FRTCStatsCollector> StatsCollector;
 
 public:
 	/* Begin IPixelStreaming2AudioConsumer Callbacks */
@@ -122,6 +125,8 @@ public:
 	void OnDataTrackState(EpicRtcDataTrackInterface* DataTrack, const EpicRtcTrackState State);
 	void OnDataTrackMessage(EpicRtcDataTrackInterface* DataTrack);
 	/* End FEpicRtcManager Callbacks */
+
+	void OnStatsReady(const FString& PeerId, const EpicRtcConnectionStats& ConnectionStats);
 
 private:
 	EpicRtcSessionState SessionState = EpicRtcSessionState::Disconnected;

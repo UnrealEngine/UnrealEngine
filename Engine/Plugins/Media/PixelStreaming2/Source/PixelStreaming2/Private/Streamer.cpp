@@ -69,6 +69,8 @@ namespace UE::PixelStreaming2
 		Streamer->EpicRtcManager->OnDataTrackState.AddSP(Streamer.ToSharedRef(), &FStreamer::OnDataTrackState);
 		Streamer->EpicRtcManager->OnDataTrackMessage.AddSP(Streamer.ToSharedRef(), &FStreamer::OnDataTrackMessage);
 
+		FPixelStreaming2Module::GetModule()->GetStatsCollector()->OnStatsReady.AddSP(Streamer.ToSharedRef(), &FStreamer::OnStatsReady);
+
 		return Streamer;
 	}
 
@@ -258,6 +260,22 @@ namespace UE::PixelStreaming2
 		EpicRtcManager->EpicRtcSession->RemoveRoom(ToEpicRtcStringView(Utf8StreamerId));
 
 		EpicRtcManager->EpicRtcRoom = nullptr;
+	}
+
+	void FStreamer::OnStatsReady(const FString& PlayerId, const EpicRtcConnectionStats& ConnectionStats)
+	{
+		FPlayerContext* PlayerContext = Players->Find(PlayerId);
+		if (!PlayerContext)
+		{
+			return;
+		}
+
+		if (!PlayerContext->StatsCollector)
+		{
+			return;
+		}
+
+		PlayerContext->StatsCollector->Process(ConnectionStats);
 	}
 
 	IPixelStreaming2Streamer::FPreConnectionEvent& FStreamer::OnPreConnection()
@@ -722,8 +740,8 @@ namespace UE::PixelStreaming2
 				FStats* Stats = FStats::Get();
 				if (Stats)
 				{
-					Stats->QueryPeerStat(PlayerId, RTCStatTypes::OutboundRTP, PixelStreaming2StatNames::MeanEncodeTime, EncodeMs);
-					Stats->QueryPeerStat(PlayerId, RTCStatTypes::OutboundRTP, PixelStreaming2StatNames::AvgSendDelay, CaptureToSendMs);
+					Stats->QueryPeerStat(PlayerId, RTCStatCategories::LocalVideoTrack, PixelStreaming2StatNames::MeanEncodeTime, EncodeMs);
+					Stats->QueryPeerStat(PlayerId, RTCStatCategories::LocalVideoTrack, PixelStreaming2StatNames::AvgSendDelay, CaptureToSendMs);
 				}
 
 				double TransmissionTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
@@ -927,6 +945,7 @@ namespace UE::PixelStreaming2
 
 		FPlayerContext& PlayerContext = Players->FindOrAdd(ParticipantId);
 		PlayerContext.ParticipantInterface = Participant;
+		PlayerContext.StatsCollector = FRTCStatsCollector::Create(ParticipantId);
 
 		TRefCountPtr<EpicRtcConnectionInterface> ParticipantConnection = Participant->GetConnection();
 		ParticipantConnection->SetManualNegotiation(true);
@@ -965,12 +984,12 @@ namespace UE::PixelStreaming2
 		}
 
 		const EVideoCodec SelectedCodec = GetEnumFromCVar<EVideoCodec>(UPixelStreaming2PluginSettings::CVarEncoderCodec);
-		const bool bNegotiateCodecs = UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs.GetValueOnAnyThread();
-		const bool bTransmitUEVideo = !UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitVideo.GetValueOnAnyThread();
-		bool bReceiveBrowserVideo = !UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveVideo.GetValueOnAnyThread();
-		
+		const bool		  bNegotiateCodecs = UPixelStreaming2PluginSettings::CVarWebRTCNegotiateCodecs.GetValueOnAnyThread();
+		const bool		  bTransmitUEVideo = !UPixelStreaming2PluginSettings::CVarWebRTCDisableTransmitVideo.GetValueOnAnyThread();
+		bool			  bReceiveBrowserVideo = !UPixelStreaming2PluginSettings::CVarWebRTCDisableReceiveVideo.GetValueOnAnyThread();
+
 		// Check if the user has selected only H.264 on a AMD gpu and disable receiving video.
-		// WebRTC does not support using SendRecv if the encoding and decoding do not support the same codec. 
+		// WebRTC does not support using SendRecv if the encoding and decoding do not support the same codec.
 		// AMD GPUs currently have decoding disabled so WebRTC fails to create SDP codecs with SendRecv.
 		if (IsRHIDeviceAMD() && !bNegotiateCodecs && SelectedCodec == EVideoCodec::H264)
 		{

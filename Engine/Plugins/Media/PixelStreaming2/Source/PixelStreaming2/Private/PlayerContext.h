@@ -7,6 +7,7 @@
 #include "EpicRtcDataTrack.h"
 #include "EpicRtcVideoSink.h"
 #include "EpicRtcVideoSource.h"
+#include "RTCStatsCollector.h"
 #include "Templates/RefCounting.h"
 #include "Utils.h"
 
@@ -28,6 +29,8 @@ namespace UE::PixelStreaming2
 		TSharedPtr<FEpicRtcVideoSink>	VideoSink;
 
 		TSharedPtr<FEpicRtcDataTrack> DataTrack;
+
+		TSharedPtr<FRTCStatsCollector> StatsCollector;
 	};
 
 } // namespace UE::PixelStreaming2

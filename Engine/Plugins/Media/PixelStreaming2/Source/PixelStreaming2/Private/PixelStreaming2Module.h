@@ -4,6 +4,7 @@
 
 #include "IPixelStreaming2Module.h"
 #include "EpicRtcConferenceUtils.h"
+#include "EpicRtcStatsCollector.h"
 
 #include "epic_rtc/core/platform.h"
 #include "epic_rtc/plugins/signalling/signalling_type.h"
@@ -44,14 +45,15 @@ namespace UE::PixelStreaming2
 		virtual FString									  GetDefaultSignallingURL() override;
 
 		// These are staying on the module at the moment as theres no way of the BPs knowing which streamer they are relevant to
-		virtual void										  AddInputComponent(UPixelStreaming2Input* InInputComponent);
-		virtual void										  RemoveInputComponent(UPixelStreaming2Input* InInputComponent);
+		virtual void								 AddInputComponent(UPixelStreaming2Input* InInputComponent);
+		virtual void								 RemoveInputComponent(UPixelStreaming2Input* InInputComponent);
 		virtual const TArray<UPixelStreaming2Input*> GetInputComponents();
-		virtual void										  ForEachStreamer(const TFunction<void(TSharedPtr<IPixelStreaming2Streamer>)>& Func) override;
+		virtual void								 ForEachStreamer(const TFunction<void(TSharedPtr<IPixelStreaming2Streamer>)>& Func) override;
 		/** End IPixelStreaming2Module implementation */
 
 		TSharedPtr<class FEpicRtcAudioMixingCapturer> GetAudioCapturer();
 		TRefCountPtr<EpicRtcConferenceInterface>	  GetEpicRtcConference() { return EpicRtcConference; }
+		TRefCountPtr<FEpicRtcStatsCollector>		  GetStatsCollector() { return StatsCollector; }
 
 	private:
 		/** IModuleInterface implementation */
@@ -76,7 +78,7 @@ namespace UE::PixelStreaming2
 		FReadyEvent		ReadyEvent;
 		FDelegateHandle LogStatsHandle;
 
-		TArray<UPixelStreaming2Input*>			  InputComponents;
+		TArray<UPixelStreaming2Input*>					  InputComponents;
 		mutable FCriticalSection						  StreamersCS;
 		TMap<FString, TWeakPtr<IPixelStreaming2Streamer>> Streamers;
 		TSharedPtr<IPixelStreaming2Streamer>			  DefaultStreamer;
@@ -87,6 +89,7 @@ namespace UE::PixelStreaming2
 		TSharedPtr<class FEpicRtcAudioMixingCapturer> AudioMixingCapturer;
 		TRefCountPtr<EpicRtcPlatformInterface>		  EpicRtcPlatform;
 		TRefCountPtr<EpicRtcConferenceInterface>	  EpicRtcConference;
+		TRefCountPtr<FEpicRtcStatsCollector>		  StatsCollector;
 
 		TRefCountPtr<FEpicRtcWebsocketFactory>	   WebsocketFactory;
 		TUniqueTaskPtr<FEpicRtcTickConferenceTask> TickConferenceTask;
