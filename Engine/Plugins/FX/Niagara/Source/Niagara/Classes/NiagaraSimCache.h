@@ -266,7 +266,8 @@ struct FNiagaraSimCacheDataBuffersLayout
 		const uint8*			SourceBCurr			= nullptr;
 		uint32					SourceBStride		= 0;
 		const uint8*			Velocity			= nullptr;
-		FTransform				RebaseTransform;
+		FTransform				RebaseATransform;
+		FTransform				RebaseBTransform;
 		TConstArrayView<uint32>	InterpMappings;
 	};
 
