@@ -738,11 +738,6 @@ struct FMutableGraphGenerationContext
 	// Check if the Id of the node Node already exists, if it's new adds it to NodeIds array, otherwise, returns new Id
 	const FGuid GetNodeIdUnique(const UCustomizableObjectNode* Node);
 
-	/** Generates new tags for the UCustomizableObjectNodeModifierClipWithMesh nodes which have assigned a CO in the
-	* UCustomizableObjectNodeModifierClipWithMesh::CustomizableObjectToClipWith field
-	* @return nothing */
-	void GenerateClippingCOInternalTags();
-
 	/** Generates shared surface IDs for all surface nodes. If one or more nodes are equal, they will use the same SharedSurfaceId */
 	void GenerateSharedSurfacesUniqueIds();
 
@@ -792,9 +787,6 @@ struct FMutableGraphGenerationContext
 	// Data structures used for clipping feature by assigning a Customizable Object
 	// Map with pairs (Unreal Mutable material node Guid, array with its corresponding Mutable surface node) to add tags from clipping nodes
 	TMap<class UCustomizableObjectNodeMaterial*, TArray<mu::Ptr<mu::NodeSurfaceNew>>> MapMaterialNodeToMutableSurfaceNodeArray;
-
-	// Map with pairs (Unreal Mutable clip mesh node, array with its corresponding Mutable mesh modifier nodes) to add tags
-	TMap<class UCustomizableObjectNodeModifierClipWithMesh*, TArray<mu::Ptr<mu::NodeModifierMeshClipWithMesh>>> MapClipMeshNodeToMutableClipMeshNodeArray;
 
 	// Data used for MorphTarget reconstruction.
 	TMap<uint32, FRealTimeMorphMeshData> RealTimeMorphTargetPerMeshData;

@@ -143,7 +143,7 @@ void UCustomizableObjectNodeModifierClipMorph::AllocateDefaultPins(UCustomizable
 
 FText UCustomizableObjectNodeModifierClipMorph::GetNodeTitle(ENodeTitleType::Type TitleType) const
 {
-	return LOCTEXT("Clip_Morph_Mesh", "Clip Morph Mesh");
+	return LOCTEXT("ClipMeshWithPlaneAndMorph", "Clip Mesh With Plane and Morph");
 }
 
 

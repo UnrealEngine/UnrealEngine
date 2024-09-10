@@ -18,33 +18,29 @@ struct FGuid;
 UCLASS()
 class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeModifierClipWithMesh : public UCustomizableObjectNodeModifierBase
 {
-public:
 	GENERATED_BODY()
 
-	UCustomizableObjectNodeModifierClipWithMesh();
+public:
 
 	UPROPERTY()
 	TArray<FString> Tags_DEPRECATED;
 
 	//!< If assigned, then a material inside this CO will be clipped by this node.
     //!< If several materials with the same name, all are considered (to cover all LOD levels)
-    UPROPERTY(EditAnywhere, Category = CustomizableObjectToClip)
-	TObjectPtr<UCustomizableObject> CustomizableObjectToClipWith;
+    UPROPERTY()
+	TObjectPtr<UCustomizableObject> CustomizableObjectToClipWith_DEPRECATED = nullptr;
 
     //!< Array with the Guids of the nodes with the same material inside the CustomizableObjectToClipWith CO (if any is assigned)
-    UPROPERTY(EditAnywhere, Category = CustomizableObjectToClip)
-    TArray<FGuid> ArrayMaterialNodeToClipWithID;
+    UPROPERTY()
+    TArray<FGuid> ArrayMaterialNodeToClipWithID_DEPRECATED;
 
-	/** Mesh Transform*/
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
+	/** Transform to apply to the clip mesh before clipping. */
+	UPROPERTY(EditAnywhere, Category = ClipMesh)
 	FTransform Transform;
 
-	// Details view variables
-	// The clipping node uses tags
-	bool bUseTags;
+public:
 
-	// The clipping node uses a material name
-	bool bUseMaterials;
+	UCustomizableObjectNodeModifierClipWithMesh();
 
 	// EdGraphNode interface
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
@@ -52,10 +48,6 @@ public:
 
 	// UCustomizableObjectNode interface
 	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	virtual void ReconstructNode(UCustomizableObjectNodeRemapPins* RemapPinsMode) override;
-	virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
-	virtual void UpdateReferencedNodeId(const FGuid& NewGuid) override;
-	virtual void BeginPostDuplicate(bool bDuplicateForPIE) override;
 	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// Own interface

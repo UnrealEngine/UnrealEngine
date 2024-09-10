@@ -273,62 +273,6 @@ const FGuid FMutableGraphGenerationContext::GetNodeIdUnique(const UCustomizableO
 }
 
 
-void FMutableGraphGenerationContext::GenerateClippingCOInternalTags()
-{
-	int32 i = 0;
-	int32 j;
-
-	// The following array ArrayCachedTaggedMaterialNodes and related functionality was removed because it prevented two clip nodes from
-	// clipping the same material node
-	// In the case more than one CO clips a particular CO, the associated mu::NodeSurfaceNewPtr nodes with that particular CO only need to be tagged once
-	//TArray<FGuid> ArrayCachedTaggedMaterialNodes;
-
-	for (auto It = MapClipMeshNodeToMutableClipMeshNodeArray.CreateConstIterator(); It; ++It)
-	{
-		FString TagName = FString::Printf(TEXT("ClippingTag_%d"), i);
-		i++;
-
-		for (j = 0; j < It->Value.Num(); ++j)
-		{
-			It->Value[j]->RequiredTags.Add(TagName);
-		}
-
-		UCustomizableObjectNodeModifierClipWithMesh* CustomizableObjectNodeModifierClipWithMesh = It->Key;
-
-		// Tag also those nodes in the material side of the clipping functionality (since a CO can have several materials with the same LOD,
-		// all of them are considered, so CustomizableObjectNodeMeshClipWithMesh->ArrayMaterialNodeToClipWithID contains the Guids of all
-		// the material nodes with the same name selected for being affected by the clipping operation
-		TArray<FGuid>& ArrayMaterialNodeToClipWithID = CustomizableObjectNodeModifierClipWithMesh->ArrayMaterialNodeToClipWithID;
-
-		for (j = 0; j < ArrayMaterialNodeToClipWithID.Num(); ++j)
-		{
-			// The following lines were commented for the same reasons as ArrayCachedTaggedMaterialNodes above
-			//if (ArrayCachedTaggedMaterialNodes.Find(CustomizableObjectNodeMeshClipWithMesh->ArrayMaterialNodeToClipWithID[j]) != INDEX_NONE)
-			//{
-			//    continue;
-			//}
-
-			bool FoundEntryInMap = false;
-			for (auto It2 = MapMaterialNodeToMutableSurfaceNodeArray.CreateConstIterator(); (It2 && !FoundEntryInMap); ++It2)
-			{
-				if (It2->Key->NodeGuid == ArrayMaterialNodeToClipWithID[j])
-				{
-					FoundEntryInMap = true;
-
-					for (int32 k = 0; k < It2->Value.Num(); ++k)
-					{
-						It2->Value[k]->Tags.Add(TagName);
-					}
-				}
-			}
-
-			// The following lines were commented for the same reasons as ArrayCachedTaggedMaterialNodes above
-			//ArrayCachedTaggedMaterialNodes.Add(CustomizableObjectNodeMeshClipWithMesh->ArrayMaterialNodeToClipWithID[j]);
-		}
-	}
-}
-
-
 void FMutableGraphGenerationContext::GenerateSharedSurfacesUniqueIds()
 {
 	int32 UniqueId = 0;

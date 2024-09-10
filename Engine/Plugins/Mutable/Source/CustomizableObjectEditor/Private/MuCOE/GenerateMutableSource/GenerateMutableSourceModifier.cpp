@@ -198,23 +198,6 @@ mu::Ptr<mu::NodeModifier> GenerateMutableSourceModifier(const UEdGraphPin * Pin,
 		ClipNode->MultipleTagsPolicy = TypedNodeClipMesh->MultipleTagPolicy;
 		ClipNode->RequiredTags = TypedNodeClipMesh->RequiredTags;
 
-		if (TypedNodeClipMesh->CustomizableObjectToClipWith != nullptr)
-		{
-			TArray<mu::Ptr<mu::NodeModifierMeshClipWithMesh>>* ArrayDataPtr = GenerationContext.MapClipMeshNodeToMutableClipMeshNodeArray.Find(Cast<UCustomizableObjectNodeModifierClipWithMesh>(Pin->GetOwningNode()));
-
-			if (ArrayDataPtr == nullptr)
-			{
-				TArray<mu::Ptr<mu::NodeModifierMeshClipWithMesh>> ArrayData;
-				ArrayData.Add(ClipNode);
-				UCustomizableObjectNodeModifierClipWithMesh* CastedNode = Cast<UCustomizableObjectNodeModifierClipWithMesh>(Pin->GetOwningNode());
-				GenerationContext.MapClipMeshNodeToMutableClipMeshNodeArray.Add(CastedNode, ArrayData);
-			}
-			else
-			{
-				ArrayDataPtr->AddUnique(ClipNode);
-			}
-		}
-
 		GenerationContext.MeshGenerationFlags.Pop();
 	}
 
