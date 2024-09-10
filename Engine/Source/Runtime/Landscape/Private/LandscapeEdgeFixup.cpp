@@ -1057,7 +1057,7 @@ int32 ULandscapeHeightmapTextureEdgeFixup::CheckAndPatchTextureEdgesFromEdgeSnap
 			}
 
 			// Because the corner hashes are just a copy of the corner data, we can directly compare them with the expected result
-			FHeightmapTexel Blended, GPUExisting;
+			FHeightmapTexel Blended, GPUExisting = {};
 			BlendCornerData(Blended, CornerIndex, NeighborSnapshots);
 
 			GPUExisting.Data32 = GPUEdgeHashes[(int32)CornerIndex];
