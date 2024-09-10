@@ -70,6 +70,12 @@ public:
      */
     virtual EMRTC_API void SetConnectionRates(const EpicRtcBitrate& inBitrate) = 0;
 
+    /**
+     * Stats toggle at Connection level, set to false to disable stats for this specific connection only.
+     * @param enabled Enable/disable flag
+     */
+    virtual EMRTC_API void SetStatsEnabled(EpicRtcBool enabled) = 0;
+
     // Prevent copying
     EpicRtcConnectionInterface(const EpicRtcConnectionInterface&) = delete;
     EpicRtcConnectionInterface& operator=(const EpicRtcConnectionInterface&) = delete;
