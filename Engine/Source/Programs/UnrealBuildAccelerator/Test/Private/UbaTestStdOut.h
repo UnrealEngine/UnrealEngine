@@ -2,11 +2,14 @@
 
 #pragma once
 
+#include "UbaNetworkBackendTcp.h"
 #include "UbaSessionServer.h"
 #include "UbaStorageServer.h"
 
 namespace uba
 {
+	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out);
+
 	bool TestStdOut(LoggerWithWriter& logger, const StringBufferBase& testRootDir, bool remote, const tchar* app = nullptr, const tchar* arg = nullptr, const tchar* expectedOut = nullptr)
 	{
 		LogWriter& logWriter = logger.m_writer;

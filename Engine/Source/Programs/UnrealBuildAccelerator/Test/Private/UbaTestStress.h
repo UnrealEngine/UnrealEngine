@@ -3,12 +3,16 @@
 #pragma once
 
 #include "UbaCoordinatorWrapper.h"
+#include "UbaFileAccessor.h"
+#include "UbaNetworkBackendTcp.h"
 #include "UbaScheduler.h"
 #include "UbaSessionServer.h"
 #include "UbaStorageServer.h"
 
 namespace uba
 {
+	void GetTestAppPath(LoggerWithWriter& logger, StringBufferBase& out);
+
 	bool TestStress(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 		LogWriter& logWriter = logger.m_writer;

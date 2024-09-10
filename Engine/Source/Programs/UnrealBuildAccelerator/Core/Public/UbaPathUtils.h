@@ -7,6 +7,12 @@
 
 namespace uba
 {
+	#if !defined(UBA_IS_DETOURED_INCLUDE)
+	u32 GetLongPathNameW(const tchar* lpszShortPath, tchar* lpszLongPath, u32 cchBuffer);
+	#define Local_GetLongPathNameW GetLongPathNameW
+	#endif
+
+
 	inline bool FixPath2(const tchar* fileName, const tchar* workingDir, u64 workingDirCharLen, tchar* buffer, u64 bufferCharCapacity, u32* outBufferCharLen)
 	{
 		buffer[1] = 0;

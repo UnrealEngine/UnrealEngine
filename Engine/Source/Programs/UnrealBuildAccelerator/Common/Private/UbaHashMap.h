@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "UbaMemory.h"
+
 namespace uba
 {
 	template<typename Key, typename Value>

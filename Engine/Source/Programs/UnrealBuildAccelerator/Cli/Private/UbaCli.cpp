@@ -843,9 +843,9 @@ namespace uba
 
 			if (populateCache)
 			{
-				logger.Error(TC("Populating cache not implemented... todo"));
-				RootPaths rootPaths;
-				cacheClient->WriteToCache(rootPaths, 0, pinfo, nullptr, 1, nullptr, 0, nullptr, 0);
+				return logger.Error(TC("Populating cache not implemented... todo"));
+				//RootPaths rootPaths;
+				//cacheClient->WriteToCache(rootPaths, 0, pinfo, nullptr, 1, nullptr, 0, nullptr, 0);
 			}
 			return true;
 		};

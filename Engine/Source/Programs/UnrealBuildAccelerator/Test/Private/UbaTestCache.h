@@ -8,6 +8,7 @@
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkClient.h"
 #include "UbaNetworkServer.h"
+#include "UbaRootPaths.h"
 #include "UbaSessionServer.h"
 #include "UbaStorageServer.h"
 #include "../Private/UbaHashMap.h"

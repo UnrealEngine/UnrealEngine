@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#define Local_GetLongPathNameW uba::GetLongPathNameW
-
 #include "UbaObjectFile.h"
 #include "UbaDirectoryIterator.h"
 #include "UbaFileAccessor.h"

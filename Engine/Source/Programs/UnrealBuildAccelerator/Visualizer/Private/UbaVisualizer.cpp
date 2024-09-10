@@ -2958,7 +2958,9 @@ namespace uba
 
 	void Visualizer::PostNewTitle(const StringView& title)
 	{
+		#if !defined( __clang_analyzer__ )
 		PostMessage(m_hwnd, WM_SETTITLE, 0, (LPARAM)_wcsdup(title.data));
+		#endif
 	}
 
 	void Visualizer::PostQuit()

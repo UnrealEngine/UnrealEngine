@@ -2,8 +2,6 @@
 
 #pragma once
 
-#define Local_GetLongPathNameW uba::GetLongPathNameW
-
 #include "UbaFile.h"
 #include "UbaDirectoryTable.h"
 #include "UbaFileMapping.h"

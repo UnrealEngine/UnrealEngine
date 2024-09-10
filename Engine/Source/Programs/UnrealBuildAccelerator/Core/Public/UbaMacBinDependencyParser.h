@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if PLATFORM_MAC
+
 #include "UbaStringBuffer.h"
 
 #if !defined(UBA_IS_DETOURED_INCLUDE)
@@ -86,3 +88,5 @@ namespace uba
 		return true;
 	}
 }
+
+#endif

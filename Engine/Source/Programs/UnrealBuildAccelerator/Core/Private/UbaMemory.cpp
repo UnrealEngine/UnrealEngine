@@ -168,7 +168,7 @@ namespace uba
 
 	bool SupportsHugePages()
 	{
-		return UBA_SUPPORTS_HUGE_PAGES != 0;
+		return UBA_SUPPORTS_HUGE_PAGES;
 	}
 	u64 GetHugePageCount()
 	{

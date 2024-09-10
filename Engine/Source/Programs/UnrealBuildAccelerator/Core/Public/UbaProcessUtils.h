@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UbaPlatform.h"
 #include "UbaStringBuffer.h"
 
 namespace uba

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "UbaFileAccessor.h"
+#include "UbaNetworkBackendTcp.h"
 #include "UbaSessionServer.h"
 #include "UbaSessionClient.h"
 #include "UbaStorageServer.h"

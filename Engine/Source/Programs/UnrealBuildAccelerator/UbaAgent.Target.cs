@@ -32,6 +32,8 @@ public class UbaAgentTarget : TargetRules
 		Rules.bCompileAgainstApplicationCore = false;
 		Rules.bCompileICU = false;
 
+		Rules.GlobalDefinitions.Add("UBA_BUILD=1");
+
 		// to build with automation tests:
 		// bForceCompileDevelopmentAutomationTests = true;
 
@@ -117,7 +119,6 @@ public class UbaAgentTarget : TargetRules
 
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
-			Rules.AdditionalCompilerArguments = "/wd4100 "; // -- C4100: unreferenced formal parameter
 			if (ShouldExport)
 			{
 				Rules.GlobalDefinitions.Add("UBA_API=__declspec(dllexport)");

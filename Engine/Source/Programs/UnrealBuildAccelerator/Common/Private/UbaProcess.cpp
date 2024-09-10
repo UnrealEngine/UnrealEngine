@@ -603,11 +603,17 @@ namespace uba
 		const tchar* fromFileBegin = m_startInfo.arguments;
 		const tchar* fromFileEnd = TStrchr(fromFileBegin, '\"');
 		UBA_ASSERT(fromFileEnd);
+		if (!fromFileEnd)
+			return false;
 		const tchar* toFileBegin = TStrchr(fromFileEnd + 1, '\"');
 		UBA_ASSERT(toFileBegin);
+		if (!toFileBegin)
+			return false;
 		++toFileBegin;
 		const tchar* toFileEnd = TStrchr(toFileBegin, '\"');
 		UBA_ASSERT(toFileEnd);
+		if (!toFileEnd)
+			return false;
 
 		m_processStats.wallTime = GetTime() - m_startTime;
 

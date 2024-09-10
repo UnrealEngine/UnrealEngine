@@ -106,6 +106,9 @@ namespace uba
 	bool ObjectFile::CopyMemoryAndClose()
 	{
 		u8* data = (u8*)malloc(m_dataSize);
+		UBA_ASSERT(false);
+		if (!data)
+			return false;
 		memcpy(data, m_data, m_dataSize);
 		if (m_ownsData)
 			free(m_data);

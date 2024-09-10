@@ -2,8 +2,6 @@
 
 #pragma once
 
-#define Local_GetLongPathNameW uba::GetLongPathNameW
-
 #include "UbaBinaryReaderWriter.h"
 #include "UbaFile.h"
 #include "UbaPathUtils.h"

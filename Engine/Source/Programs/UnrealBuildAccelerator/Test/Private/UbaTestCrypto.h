@@ -3,7 +3,8 @@
 #pragma once
 
 #include "UbaCrypto.h"
-#include "UbaNetwork.h"
+#include "UbaLogger.h"
+#include "UbaStringBuffer.h"
 
 namespace uba
 {

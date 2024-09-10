@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if UBA_IS_DETOURED_INCLUDE
+#if defined(UBA_IS_DETOURED_INCLUDE)
 #define UBA_DETOURED_API __declspec(dllexport)
 #else
 #define UBA_DETOURED_API __declspec(dllimport)

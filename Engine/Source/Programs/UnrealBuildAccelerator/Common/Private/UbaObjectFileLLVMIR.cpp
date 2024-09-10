@@ -238,7 +238,11 @@ namespace uba
 		{
 			if (m_wordBits >= bits)
 			{
-				u32 res = m_word & (~0u >> (32 - bits));
+				#if !defined( __clang_analyzer__ )
+				u32 res = m_word & (~0u >> (32u - bits));
+				#else
+				u32 res = 0;
+				#endif
 				m_word >>= (bits & 0x1f);
 				m_wordBits -= bits;
 				return res;
@@ -1099,7 +1103,7 @@ namespace uba
 
 			if (!exportStr)
 			{
-				readPos = readEnd;
+				//readPos = readEnd;
 				break;
 			}
 

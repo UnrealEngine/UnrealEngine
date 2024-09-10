@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaConfig.h"
+#include "UbaPlatform.h"
 
 namespace uba
 {

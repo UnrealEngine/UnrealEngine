@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaObjectFile.h"
+#include <memory>
 
 namespace uba
 {
