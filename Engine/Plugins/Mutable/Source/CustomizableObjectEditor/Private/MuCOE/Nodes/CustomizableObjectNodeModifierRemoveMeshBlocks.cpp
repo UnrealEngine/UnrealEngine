@@ -8,6 +8,10 @@
 #include "MuCOE/EdGraphSchema_CustomizableObject.h"
 #include "MuCOE/ICustomizableObjectEditor.h"
 #include "MuCOE/Nodes/CustomizableObjectNodeMaterial.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeSkeletalMesh.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeTable.h"
+#include "MuCOE/Nodes/CustomizableObjectNodeLayoutBlocks.h"
+#include "MuCOE/GraphTraversal.h"
 
 class UCustomizableObjectNodeRemapPins;
 class UEdGraphPin;
@@ -85,7 +89,72 @@ void UCustomizableObjectNodeModifierRemoveMeshBlocks::BackwardsCompatibleFixup(i
 		}
 		else
 		{
-			ParentLayouts = ParentMaterialNode->GetLayouts();
+			[&]()
+				{
+					UCustomizableObjectNodeMaterial* NodeMaterial = ParentMaterialNode->GetMaterialNode();
+					if (!NodeMaterial)
+					{
+						return;
+					}
+
+					UEdGraphPin* MeshPin = NodeMaterial->GetMeshPin();
+					if (!MeshPin)
+					{
+						return;
+					}
+
+					const UEdGraphPin* ConnectedPin = FollowInputPin(*MeshPin);
+					if (!ConnectedPin)
+					{
+						return;
+					}
+
+					const UEdGraphPin* SourceMeshPin = FindMeshBaseSource(*ConnectedPin, false);
+					if (!SourceMeshPin)
+					{
+						return;
+					}
+
+					if (const UCustomizableObjectNodeSkeletalMesh* MeshNode = Cast<UCustomizableObjectNodeSkeletalMesh>(SourceMeshPin->GetOwningNode()))
+					{
+						UCustomizableObjectNodeSkeletalMeshPinDataMesh* MeshPinData = Cast<UCustomizableObjectNodeSkeletalMeshPinDataMesh>(MeshNode->GetPinData(*SourceMeshPin));
+
+						if (!MeshPinData)
+						{
+							return;
+						}
+
+						// The custom version of SkeletalMesh nodes may be up to date if it belongs to a different CO. 
+						ParentLayouts = MeshPinData->Layouts;
+
+						if (ParentLayouts.IsEmpty())
+						{
+							// Pre FCustomizableObjectCustomVersion::RemoveNodeLayout code. Get Layouts from NodeLayoutBlocks
+							for (const UEdGraphPin* Pin : MeshNode->GetAllNonOrphanPins())
+							{
+								if (const UCustomizableObjectNodeSkeletalMeshPinDataLayout* PinData = Cast<UCustomizableObjectNodeSkeletalMeshPinDataLayout>(MeshNode->GetPinData(*Pin)))
+								{
+									if (PinData->GetLODIndex() == MeshPinData->GetLODIndex() &&
+										PinData->GetSectionIndex() == MeshPinData->GetSectionIndex())
+									{
+										if (const UEdGraphPin* SourceLayoutConnectedPin = FollowInputPin(*Pin))
+										{
+											const UCustomizableObjectNodeLayoutBlocks* LayoutNode = Cast<UCustomizableObjectNodeLayoutBlocks>(SourceLayoutConnectedPin->GetOwningNode());
+											if (LayoutNode && LayoutNode->Layout)
+											{
+												ParentLayouts.Add(LayoutNode->Layout);
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+					else if (const UCustomizableObjectNodeTable* TableNode = Cast<UCustomizableObjectNodeTable>(SourceMeshPin->GetOwningNode()))
+					{
+						ParentLayouts = TableNode->GetLayouts(SourceMeshPin);
+					}
+				}(); // invoke lambda GetLayouts();
 		}
 
 		if (!ParentLayouts.IsValidIndex(ParentLayoutIndex))
