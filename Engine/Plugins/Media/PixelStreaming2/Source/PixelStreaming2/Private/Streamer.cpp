@@ -440,19 +440,34 @@ namespace UE::PixelStreaming2
 
 	void FStreamer::PlayerRequestsBitrate(FString PlayerId, int MinBitrate, int MaxBitrate)
 	{
-		// TODO (Migration): Reimplement once RTCP-6957 lands. This should only set the bitrate of the streams of this player (easier said than done)
-		UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate->Set(MinBitrate, ECVF_SetByCode);
-		UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate->Set(MaxBitrate, ECVF_SetByCode);
+		UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate.AsVariable()->Set(MinBitrate);
+		UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate.AsVariable()->Set(MaxBitrate);
 	}
 
 	void FStreamer::RefreshStreamBitrate()
 	{
 		Players->Apply([this](FString PlayerId, FPlayerContext& PlayerContext) {
-			// TODO (Migration) Reimplement once RTCP-6957 lands
-			// if (PlayerContext.PeerConnection)
-			// {
-			// PlayerContext.PeerConnection->RefreshStreamBitrate();
-			// }
+			if (!PlayerContext.ParticipantInterface)
+			{
+				return;
+			}
+
+			TRefCountPtr<EpicRtcConnectionInterface> ConnectionInterface = PlayerContext.ParticipantInterface->GetConnection();
+			if (!ConnectionInterface)
+			{
+				return;
+			}
+
+			EpicRtcBitrate Bitrates = {
+				._minBitrateBps = UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate.GetValueOnAnyThread(),
+				._hasMinBitrateBps = true,
+				._maxBitrateBps = UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate.GetValueOnAnyThread(),
+				._hasMaxBitrateBps = true,
+				._startBitrateBps = UPixelStreaming2PluginSettings::CVarWebRTCStartBitrate.GetValueOnAnyThread(),
+				._hasStartBitrateBps = true
+			};
+
+			ConnectionInterface->SetConnectionRates(Bitrates);
 		});
 	}
 
@@ -1044,6 +1059,17 @@ namespace UE::PixelStreaming2
 		};
 
 		ParticipantConnection->AddDataSource(DataSource);
+
+		EpicRtcBitrate Bitrates = {
+			._minBitrateBps = UPixelStreaming2PluginSettings::CVarWebRTCMinBitrate.GetValueOnAnyThread(),
+			._hasMinBitrateBps = true,
+			._maxBitrateBps = UPixelStreaming2PluginSettings::CVarWebRTCMaxBitrate.GetValueOnAnyThread(),
+			._hasMaxBitrateBps = true,
+			._startBitrateBps = UPixelStreaming2PluginSettings::CVarWebRTCStartBitrate.GetValueOnAnyThread(),
+			._hasStartBitrateBps = true
+		};
+
+		ParticipantConnection->SetConnectionRates(Bitrates);
 
 		ParticipantConnection->StartNegotiation();
 	}
