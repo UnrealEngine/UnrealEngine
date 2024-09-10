@@ -1244,7 +1244,7 @@ void PopulateReferenceSkeletalMeshesData(FMutableGraphGenerationContext& Generat
 	const FString PlatformName = GenerationContext.Options.TargetPlatform->IniPlatformName();
 	
 	const uint32 LODCount = GenerationContext.NumLODsInRoot;
-	const uint32 ComponentCount = GenerationContext.NumComponents;
+	const uint32 ComponentCount = GenerationContext.ComponentInfos.Num();
 
 	GenerationContext.ReferenceSkeletalMeshesData.AddDefaulted(ComponentCount);
 	for(uint32 ComponentIndex = 0; ComponentIndex < ComponentCount; ++ComponentIndex)

@@ -755,7 +755,12 @@ struct FMutableGraphGenerationContext
 
 	TMap<FName, UCustomizableObjectNodeComponentMesh*> MeshComponents;
 
+	/** Only Mesh Components (no passthrough). */
 	TArray<FMutableComponentInfo> ComponentInfos;
+
+	/** All components. Index is the ObjectComponentIndex. */
+	TArray<FName> ComponentNames;
+	
 	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;
 	
 	TArray<UMaterialInterface*> ReferencedMaterials;
@@ -814,7 +819,6 @@ struct FMutableGraphGenerationContext
 	mu::Ptr<mu::NodeMesh> ComponentMeshOverride;
 
 	uint8 NumLODsInRoot = 0;
-	uint8 NumComponents = 0;
 
 	uint8 FirstLODAvailable = MAX_MESH_LOD_COUNT;
 	uint8 NumMaxLODsToStream = MAX_MESH_LOD_COUNT;

@@ -738,7 +738,6 @@ void FModelResources::Serialize(FObjectAndNameAsStringProxyArchive& MemoryWriter
 	MemoryWriter << ClothingAssetsData;
 	MemoryWriter << ClothSharedConfigsData;
 
-	MemoryWriter << NumComponents;
 	MemoryWriter << NumLODs;
 	MemoryWriter << NumLODsToStream;
 	MemoryWriter << FirstLODAvailable;
@@ -890,7 +889,6 @@ bool FModelResources::Unserialize(FObjectAndNameAsStringProxyArchive& MemoryRead
 	MemoryReader << ClothingAssetsData;
 	MemoryReader << ClothSharedConfigsData;
 
-	MemoryReader << NumComponents;
 	MemoryReader << NumLODs;
 	MemoryReader << NumLODsToStream;
 	MemoryReader << FirstLODAvailable;
@@ -1405,7 +1403,7 @@ int32 UCustomizableObject::GetComponentCount() const
 {
 	if (IsCompiled())
 	{
-		return GetPrivate()->GetModelResources().NumComponents;
+		return GetPrivate()->GetModelResources().ComponentNames.Num();
 	}
 
 	return 0;

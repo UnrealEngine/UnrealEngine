@@ -1134,12 +1134,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		ModelResources.CustomizableObjectPathMap = MoveTemp(GenerationContext.CustomizableObjectPathMap);
 #endif
 
-		ModelResources.NumComponents = GenerationContext.NumComponents;
-
-		for (int32 Index = 0; Index <  GenerationContext.ComponentInfos.Num(); ++Index)
-		{
-			ModelResources.ComponentNames.Add(GenerationContext.ComponentInfos[Index].ComponentName);
-		}
+		ModelResources.ComponentNames = MoveTemp(GenerationContext.ComponentNames);
 		
 		ModelResources.NumLODs = GenerationContext.NumLODsInRoot;
 		ModelResources.NumLODsToStream = GenerationContext.bEnableLODStreaming ? GenerationContext.NumMaxLODsToStream : 0;

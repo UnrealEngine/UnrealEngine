@@ -277,8 +277,9 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 		}
 		
 		mu::Ptr<mu::NodeComponentNew> NodeComponentNew = new mu::NodeComponentNew();
-		NodeComponentNew->Id = GenerationContext.NumComponents++;
-		
+		NodeComponentNew->Id = GenerationContext.ComponentNames.Num();
+		GenerationContext.ComponentNames.Add(TypedComponentMesh->ComponentName);
+	
 		NodeComponentNew->SetMessageContext(Node);
 		ObjectNode->Components.Add(NodeComponentNew);
 
@@ -323,29 +324,29 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 		}
 	}
 	
-	else if (const UCustomizableObjectNodeComponentPassthroughMesh* TypeComponentPassthroughMesh = Cast<UCustomizableObjectNodeComponentPassthroughMesh>(Node))
+	else if (const UCustomizableObjectNodeComponentPassthroughMesh* TypedComponentPassthroughMesh = Cast<UCustomizableObjectNodeComponentPassthroughMesh>(Node))
 	{
-		GenerationContext.CurrentMeshComponent = TypeComponentPassthroughMesh->ComponentName;
+		GenerationContext.CurrentMeshComponent = TypedComponentPassthroughMesh->ComponentName;
 
-		if (TypeComponentPassthroughMesh->ComponentName.IsNone())
+		if (TypedComponentPassthroughMesh->ComponentName.IsNone())
 		{
 			FString Msg = FString::Printf(TEXT("Invalid Component Name."));
-			GenerationContext.Compiler->CompilerLog(FText::FromString(Msg), TypeComponentPassthroughMesh, EMessageSeverity::Warning);
+			GenerationContext.Compiler->CompilerLog(FText::FromString(Msg), TypedComponentPassthroughMesh, EMessageSeverity::Warning);
 			return nullptr;
 		}
 
-		if (!TypeComponentPassthroughMesh->Mesh.IsValid())
+		if (!TypedComponentPassthroughMesh->Mesh.IsValid())
 		{
 			FString Msg = FString::Printf(TEXT("No mesh set for component node."));
-			GenerationContext.Compiler->CompilerLog(FText::FromString(Msg), TypeComponentPassthroughMesh, EMessageSeverity::Warning);
+			GenerationContext.Compiler->CompilerLog(FText::FromString(Msg), TypedComponentPassthroughMesh, EMessageSeverity::Warning);
 			return nullptr;
 		}
 
-		USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(TypeComponentPassthroughMesh->Mesh.TryLoad());
+		USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(TypedComponentPassthroughMesh->Mesh.TryLoad());
 		if (!SkeletalMesh)
 		{
 			FString Msg = FString::Printf(TEXT("Only SkeletalMeshes are supported in this node, for now."));
-			GenerationContext.Compiler->CompilerLog(FText::FromString(Msg), TypeComponentPassthroughMesh, EMessageSeverity::Warning);
+			GenerationContext.Compiler->CompilerLog(FText::FromString(Msg), TypedComponentPassthroughMesh, EMessageSeverity::Warning);
 			return nullptr;
 		}
 
@@ -358,14 +359,15 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 			constexpr bool bIsReference = true;
 			TSoftClassPtr<UAnimInstance> AnimInstance;
 			mu::Ptr<mu::Mesh> MutableMesh = GenerateMutableMesh(SkeletalMesh, AnimInstance, 0, 0, 0, 0, MeshUniqueTags, 
-																GenerationContext, TypeComponentPassthroughMesh, nullptr, bIsReference);
+																GenerationContext, TypedComponentPassthroughMesh, nullptr, bIsReference);
 
 			MeshNode->SetValue(MutableMesh);
 		}
 
 		// Create the component node
 		mu::Ptr<mu::NodeComponentNew> ComponentNode = new mu::NodeComponentNew;
-		ComponentNode->Id = GenerationContext.NumComponents++;
+		ComponentNode->Id = GenerationContext.ComponentNames.Num();
+		GenerationContext.ComponentNames.Add(TypedComponentPassthroughMesh->ComponentName);
 
 		// Create a LOD for each pass-through mesh LOD.
 		const FSkeletalMeshModel* Model = SkeletalMesh->GetImportedModel();
@@ -380,7 +382,7 @@ mu::Ptr<mu::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin
 			for (int32 SectionIndex = 0; SectionIndex < SectionCount; ++SectionIndex)
 			{
 				// Is there a pin in the unreal node for this section?
-				if (UEdGraphPin* InMaterialPin = TypeComponentPassthroughMesh->GetMaterialPin(LODIndex,SectionIndex))
+				if (UEdGraphPin* InMaterialPin = TypedComponentPassthroughMesh->GetMaterialPin(LODIndex,SectionIndex))
 				{
 					if (UEdGraphPin* ConnectedMaterialPin = FollowInputPin(*InMaterialPin))
 					{

@@ -1081,10 +1081,6 @@ struct FModelResources
 	UPROPERTY()
 	TArray<FCustomizableObjectStreamedResourceData> StreamedResourceData;
 
-	/** Max number of components in the compiled Model. */
-	UPROPERTY()
-	uint8 NumComponents = 0; 
-
 	/** Max number of LODs in the compiled Model. */
 	UPROPERTY()
 	uint8 NumLODs = 0;
@@ -1471,6 +1467,8 @@ public:
 		DerivedDataCache,
 
 		ComponentsArray,
+
+		FixComponentNames,
 		
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion
