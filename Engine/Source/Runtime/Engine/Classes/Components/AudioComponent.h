@@ -225,13 +225,9 @@ class UAudioComponent : public USceneComponent, public ISoundParameterController
 	/** Whether or not to apply a low-pass filter to the sound that plays in this audio component. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sound, meta = (InlineEditConditionToggle, DisplayAfter = "PitchMultiplier"))
 	uint8 bEnableLowPassFilter : 1;
-	
-	/** Whether or not to apply a low-pass filter to the sound that plays in this audio component. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sound, meta = (InlineEditConditionToggle, DisplayAfter = "LowPassFilterFrequency"))
-	uint8 bEnableHighPassFilter : 1;
 
 	/** Whether or not to override the priority of the given sound with the value provided. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sound, meta = (InlineEditConditionToggle, DisplayAfter = "HighPassFilterFrequency"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sound, meta = (InlineEditConditionToggle, DisplayAfter = "LowPassFilterFrequency"))
 	uint8 bOverridePriority:1;
 
 	/** If true, subtitles in the sound data will be ignored. */
@@ -335,7 +331,7 @@ public:
 	int32 EnvelopeFollowerReleaseTime;
 
 	/** If enabled, overrides the priority of the selected sound with the value provided. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sound, meta = (ClampMin = "0.0", UIMin = "0.0", EditCondition = "bOverridePriority", DisplayAfter = "HighPassFilterFrequency"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sound, meta = (ClampMin = "0.0", UIMin = "0.0", EditCondition = "bOverridePriority", DisplayAfter = "LowPassFilterFrequency"))
 	float Priority;
 
 	/** Used by the subtitle manager to prioritize subtitles wave instances spawned by this component. */
@@ -361,10 +357,6 @@ public:
 	/** If enabled, the frequency of the Lowpass Filter (in Hz) to apply to this voice. A frequency of 0.0 is the device sample rate and will bypass the filter. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sound, meta = (ClampMin = "0.0", UIMin = "0.0", EditCondition = "bEnableLowPassFilter", DisplayAfter = "PitchMultiplier"))
 	float LowPassFilterFrequency;
-	
-	/** If enabled, the frequency of the Highpass Filter (in Hz) to apply to this voice. A frequency of 0.0 is the device sample rate and will bypass the filter. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sound, meta = (ClampMin = "0.0", UIMin = "0.0", EditCondition = "bEnableHighPassFilter", DisplayAfter = "LowPassFilterFrequency"))
-	float HighPassFilterFrequency;
 
 	/** A count of how many times we've started playing */
 	int32 ActiveCount;
@@ -676,25 +668,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API void SetLowPassFilterEnabled(bool InLowPassFilterEnabled);
-	
-	/** When set to TRUE, enables an additional High Pass Filter Frequency to be calculated in with the
-	 *  sound instance’s HPF total, allowing designers to set filter settings for the targeted Audio Component’s
-	 *  sound instance.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
-	ENGINE_API void SetHighPassFilterEnabled(bool InHighPassFilterEnabled);
 
 	/** Sets a cutoff frequency, in Hz, for the targeted Audio Component’s sound’s Low Pass Filter calculation.
 	 *  The lowest cutoff frequency from all of the sound instance’s possible LPF calculations wins.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
 	ENGINE_API void SetLowPassFilterFrequency(float InLowPassFilterFrequency);
-	
-	/** Sets a cutoff frequency, in Hz, for the targeted Audio Component’s sound’s High Pass Filter calculation.
-	 *  The highest cutoff frequency from all of the sound instance’s possible HPF calculations wins.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")
-	ENGINE_API void SetHighPassFilterFrequency(float InHighPassFilterFrequency);
 
 	/** Sets whether or not to output the audio to bus only. */
 	UFUNCTION(BlueprintCallable, Category = "Audio|Components|Audio")

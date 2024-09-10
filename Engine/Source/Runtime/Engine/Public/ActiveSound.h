@@ -172,9 +172,6 @@ struct FSoundParseParameters
 
 	// The lowpass filter frequency to apply (if enabled)
 	float LowPassFilterFrequency;
-	
-	// The highpass filter frequency to apply (if enabled)
-	float HighPassFilterFrequency;
 
 	// The lowpass filter frequency to apply due to distance attenuation
 	float AttenuationLowpassFilterFrequency;
@@ -209,9 +206,6 @@ struct FSoundParseParameters
 
 	// Whether we have enabled low-pass filtering of this sound
 	uint8 bEnableLowPassFilter:1;
-	
-	// Whether we have enabled high-pass filtering of this sound
-	uint8 bEnableHighPassFilter:1;
 
 	// Whether this sound is occluded
 	uint8 bIsOccluded:1;
@@ -259,7 +253,6 @@ struct FSoundParseParameters
 		, AudioLinkSettingsOverride(nullptr)
 		, SourceEffectChain(nullptr)
 		, LowPassFilterFrequency(MAX_FILTER_FREQUENCY)
-		, HighPassFilterFrequency(MIN_FILTER_FREQUENCY)
 		, AttenuationLowpassFilterFrequency(MAX_FILTER_FREQUENCY)
 		, AttenuationHighpassFilterFrequency(MIN_FILTER_FREQUENCY)
 		, OcclusionFilterFrequency(MAX_FILTER_FREQUENCY)
@@ -271,7 +264,6 @@ struct FSoundParseParameters
 		, bUseSpatialization(false)
 		, bLooping(false)
 		, bEnableLowPassFilter(false)
-		, bEnableHighPassFilter(false)
 		, bIsOccluded(false)
 		, bIsPaused(false)
 		, bEnableRetrigger(false)
@@ -509,9 +501,6 @@ public:
 
 	/** Whether or not we have a low-pass filter enabled on this active sound. */
 	uint8 bEnableLowPassFilter : 1;
-	
-	/** Whether or not we have a low-pass filter enabled on this active sound. */
-	uint8 bEnableHighPassFilter : 1;
 
 	/** Whether or not this active sound will update play percentage. Based on set delegates on audio component. */
 	uint8 bUpdatePlayPercentage:1;
@@ -574,9 +563,6 @@ public:
 
 	/** The low-pass filter frequency to apply if bEnableLowPassFilter is true. */
 	float LowPassFilterFrequency;
-	
-	/** The high-pass filter frequency to apply if bEnableHighPassFilter is true. */
-	float HighPassFilterFrequency;
 
 	/** Fader that tracks component volume */
 	Audio::FVolumeFader ComponentVolumeFader;
