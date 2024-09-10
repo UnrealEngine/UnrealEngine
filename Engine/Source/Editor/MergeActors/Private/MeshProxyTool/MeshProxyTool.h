@@ -87,32 +87,3 @@ protected:
 	UMeshProxySettingsObject* SettingsObject;
 };
 
-/**
-* Third Party Mesh Proxy Tool
-*/
-class FThirdPartyMeshProxyTool : public IMergeActorsTool
-{
-	friend class SThirdPartyMeshProxyDialog;
-
-public:
-
-	// IMergeActorsTool interface
-	virtual TSharedRef<SWidget> GetWidget() override;
-	virtual FName GetIconName() const override;
-	virtual FText GetToolNameText() const override;
-	virtual FText GetTooltipText() const override;
-	virtual FString GetDefaultPackageName() const override;
-	virtual bool GetReplaceSourceActors() const override { return bReplaceSourceActors; }
-	virtual void SetReplaceSourceActors(bool bInReplaceSourceActors) override { bReplaceSourceActors = bInReplaceSourceActors; }
-	virtual bool RunMergeFromSelection() override;
-	virtual bool RunMergeFromWidget() override;
-	virtual bool CanMergeFromSelection() const override;
-	virtual bool CanMergeFromWidget() const override;
-
-protected:
-	virtual bool RunMerge(const FString& PackageName);
-
-protected:
-	bool bReplaceSourceActors = false;
-	FMeshProxySettings ProxySettings;
-};

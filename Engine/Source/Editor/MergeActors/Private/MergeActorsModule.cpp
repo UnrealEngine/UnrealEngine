@@ -118,16 +118,10 @@ void FMergeActorsModule::StartupModule()
 	IMeshReductionManagerModule& MeshReductionModule = FModuleManager::Get().LoadModuleChecked<IMeshReductionManagerModule>("MeshReductionInterface");
 	if (MeshReductionModule.GetMeshMergingInterface() != nullptr)
 	{
-		// Choose the correct UI.  This isn't ideal.
 		if (MeshReductionModule.GetMeshMergingInterface()->GetName().Equals(FString("ProxyLODMeshMerging")))
 		{
 			// Our Native tool
 			ensure(RegisterMergeActorsTool(MakeUnique<FMeshProxyTool>()));
-		}
-		else
-		{
-			// This is the Simplygon tool
-			ensure(RegisterMergeActorsTool(MakeUnique<FThirdPartyMeshProxyTool>()));
 		}
 	}
 
