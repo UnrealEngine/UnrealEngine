@@ -169,7 +169,6 @@ void FCustomizableObjectNodeObjectDetails::CustomizeDetails( IDetailLayoutBuilde
 
 	IDetailCategoryBuilder& StatesCategory = DetailBuilder.EditCategory("States");
 	IDetailCategoryBuilder& ExternalCategory = DetailBuilder.EditCategory("AttachedToExternalObject");
-	IDetailCategoryBuilder& RealTimeMorphTargets = DetailBuilder.EditCategory("RealTime Morph Targets");
 	
 	if (BaseObjectNode.IsValid())
 	{
@@ -248,16 +247,6 @@ void FCustomizableObjectNodeObjectDetails::CustomizeDetails( IDetailLayoutBuilde
 				
 				DetailBuilder.HideProperty(StatesProperty);
 			}
-            else
-            {
-                RealTimeMorphTargets.AddCustomRow(
-                    LOCTEXT("FCustomizableObjectNodeObjectMorphTargetsDetails", 
-                            "Realtime Morph Targets Override "))
-                [
-                    SNew(SCustomizableObjectNodeSkeletalMeshRTMorphTargetOverride)
-                    .Node(BaseObjectNode.Get())
-                ];
-            }
 		}
 		else
 		{

@@ -9,6 +9,7 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SExpandableArea.h"
 #include "Widgets/Views/SListView.h"
+#include "DetailLayoutBuilder.h"
 
 class ITableRow;
 class STableViewBase;
@@ -66,18 +67,20 @@ TSharedRef<SWidget> SRowWidget::GenerateWidgetForColumn(const FName& ColumnName)
     {
         return
             SNew(SVerticalBox)
-            + SVerticalBox::Slot().AutoHeight().Padding(4).VAlign(VAlign_Center)
+            + SVerticalBox::Slot().AutoHeight().VAlign(VAlign_Center)
             [
                 SNew(SHorizontalBox)
-                + SHorizontalBox::Slot().Padding(4).VAlign(VAlign_Center)
+                + SHorizontalBox::Slot().Padding(4,0,0,0).VAlign(VAlign_Center)
                 [
                     SNew(STextBlock).Text(FText::FromName(Item->SkeletalMeshName))
+                        .Font(IDetailLayoutBuilder::GetDetailFont())
                 ]
-                +SHorizontalBox::Slot().Padding(4).HAlign(HAlign_Right)
+                +SHorizontalBox::Slot().Padding(4,0,0,0).HAlign(HAlign_Right)
                 [
                     SNew(SEnumComboBox, StaticEnum<ECustomizableObjectSelectionOverride>())
                     .CurrentValue(this, &ThisType::OverrideCurrentValue)
                     .OnEnumSelectionChanged(this, &ThisType::OnEnumSelectionChanged)
+                    .Font(IDetailLayoutBuilder::GetDetailFont())
                 ]
             ];
     }
@@ -102,14 +105,18 @@ ECustomizableObjectSelectionOverride* SRowWidget::GetItemEnumPtr(UCustomizableOb
         return nullptr;
     }
 
-    int32 SkeletalMeshIndex = MorphFound->SkeletalMeshesNames.Find(Item->SkeletalMeshName);
+    FSkeletalMeshMorphTargetOverride* SkeletalMeshOverride = MorphFound->SkeletalMeshes.FindByPredicate(
+            [SkeletalMeshName = Item->SkeletalMeshName](FSkeletalMeshMorphTargetOverride& O) 
+            { 
+                return O.SkeletalMeshName == SkeletalMeshName; 
+            });
     
-    if (SkeletalMeshIndex == INDEX_NONE)
+    if (!SkeletalMeshOverride)
     {
         return nullptr;
     }
 
-    return &MorphFound->Override[SkeletalMeshIndex];
+    return &SkeletalMeshOverride->SelectionOverride;
 }
 
 void SRowWidget::OnEnumSelectionChanged(int32 InEnumValue, ESelectInfo::Type)
@@ -157,8 +164,8 @@ void SSkeletalMeshListViewWidget::UpdateWidget()
     
     ChildSlot
     [
-        SNew(SBorder)
-        [
+        //SNew(SBorder)
+        //[
             SNew(SVerticalBox)
             +SVerticalBox::Slot()
             [
@@ -172,9 +179,9 @@ void SSkeletalMeshListViewWidget::UpdateWidget()
                     SNew(SHeaderRow)
                     + SHeaderRow::Column(ViewRows::NameColumn)
                     .DefaultLabel(LOCTEXT("SkeletalMeshLabel", "Skeletal Meshes"))
-                )
+                ) 
             ]
-        ]
+        //]
     ];
 
     View->RequestListRefresh();
@@ -221,15 +228,14 @@ void SSkeletalMeshListViewWidget::PopulateItems()
             FilterText.IsEmpty() || 
             MorphName.ToString().Contains(FilterText);
 
-    for (const FName& SkeletalMeshName : Found->SkeletalMeshesNames)
+    for (const FSkeletalMeshMorphTargetOverride& SkeletalMeshOverride : Found->SkeletalMeshes)
     {
         const bool bFilterPass =
-            bMorphFilterPass || 
-            SkeletalMeshName.ToString().Contains(FilterText);
+            bMorphFilterPass || SkeletalMeshOverride.SkeletalMeshName.ToString().Contains(FilterText);
 
         if (bFilterPass)
         {
-            Items.Emplace(MakeShareable(new Internal::FItemInfo(MorphName, SkeletalMeshName)));
+            Items.Emplace(MakeShareable(new Internal::FItemInfo(MorphName, SkeletalMeshOverride.SkeletalMeshName)));
         }
     } 
 }
@@ -278,30 +284,34 @@ TSharedRef<SWidget> SRowWidget::GenerateWidgetForColumn(const FName& ColumnName)
             SNew(SBorder)
             [ 
                 SNew(SVerticalBox)
-                + SVerticalBox::Slot().AutoHeight().Padding(4).VAlign(VAlign_Center)
+                + SVerticalBox::Slot().AutoHeight().VAlign(VAlign_Center)
                 [
                     SNew(SExpandableArea)
+                    .BorderImage(FAppStyle::GetBrush("DetailsView.GridLine"))
                     .InitiallyCollapsed(true)
                     .HeaderContent()
                     [
                     SNew(SHorizontalBox)
-                        + SHorizontalBox::Slot().Padding(4).VAlign(VAlign_Center)
+                    + SHorizontalBox::Slot().VAlign(VAlign_Center)
                     [
-                        SNew(STextBlock).Text(FText::FromName(Item->Name))
+                        SNew(STextBlock)
+                        .Text(FText::FromName(Item->Name))
+                        .Font(IDetailLayoutBuilder::GetDetailFont())
                     ]
-                    + SHorizontalBox::Slot().Padding(4).HAlign(HAlign_Right)
+                    + SHorizontalBox::Slot().HAlign(HAlign_Right)
                     [
                         SNew(SEnumComboBox, StaticEnum<ECustomizableObjectSelectionOverride>())
                         .CurrentValue(this, &ThisType::SelectionCurrentValue)
                         .OnEnumSelectionChanged(this, &ThisType::OnEnumSelectionChanged)
+                        .Font(IDetailLayoutBuilder::GetDetailFont())
                     ]
-                ]
+                    ]
                     .BodyContent()
-                [
+                    [
                     SNew(SSkeletalMeshListViewWidget)
                     .MorphName(Item->Name)
                     .MainWidget(MainWidget)
-                ]
+                    ]
                 ]
             ];
     }
@@ -410,9 +420,9 @@ void SCustomizableObjectNodeSkeletalMeshRTMorphTargetOverride::PopulateItems()
 
         const bool bSearchBoxContainsSkeletalMeshName = [&]()
             {
-                for (const FName& SkeletalMeshName : Override.SkeletalMeshesNames)
+                for (const FSkeletalMeshMorphTargetOverride& SkeletalMeshOverride : Override.SkeletalMeshes)
                 {
-                    if (SkeletalMeshName.ToString().Contains(SearchBoxFilter))
+                    if (SkeletalMeshOverride.SkeletalMeshName.ToString().Contains(SearchBoxFilter))
                     {
                         return true;
                     }

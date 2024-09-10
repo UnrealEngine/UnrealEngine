@@ -512,6 +512,24 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 			}
 		}
 	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::RealTimeMorphTargetOverrideDataStructureRework)
+	{
+		for (FRealTimeMorphSelectionOverride& Override : RealTimeMorphSelectionOverrides)
+		{
+			for (int32 SkeletalMeshIndex = 0; SkeletalMeshIndex < Override.SkeletalMeshesNames_DEPRECATED.Num(); ++SkeletalMeshIndex)
+			{
+				// Only add SkeletalMesh override if the morph selection was NoOverride and the the skeletalmesh had override. 
+				if (Override.SelectionOverride == ECustomizableObjectSelectionOverride::NoOverride &&
+					Override.Override_DEPRECATED[SkeletalMeshIndex] != ECustomizableObjectSelectionOverride::NoOverride)
+				{
+					FSkeletalMeshMorphTargetOverride& SkeletalMeshOverride = Override.SkeletalMeshes.AddDefaulted_GetRef();
+					SkeletalMeshOverride.SkeletalMeshName = Override.SkeletalMeshesNames_DEPRECATED[SkeletalMeshIndex];
+					SkeletalMeshOverride.SelectionOverride = Override.Override_DEPRECATED[SkeletalMeshIndex];
+				}
+			}
+		}
+	}
 }
 
 

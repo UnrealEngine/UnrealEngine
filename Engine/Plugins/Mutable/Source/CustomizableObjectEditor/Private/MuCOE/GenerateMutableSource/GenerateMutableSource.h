@@ -654,8 +654,8 @@ struct FMutableGraphGenerationContext
 	// These textures will become mutable images in the compiled model.
 	TMap<TSoftObjectPtr<const UTexture>, FGeneratedReferencedTexture> CompileTimeTextureMap;
 
-	// Global morph selection overrides.
-	TArray<FRealTimeMorphSelectionOverride> RealTimeMorphTargetsOverrides;
+    // Global morph selection overrides.
+    TArray<FRealTimeMorphSelectionOverride> RealTimeMorphTargetsOverrides;
 
 	// Mutable meshes already build for source UStaticMesh or USkeletalMesh.
 	struct FGeneratedMeshData

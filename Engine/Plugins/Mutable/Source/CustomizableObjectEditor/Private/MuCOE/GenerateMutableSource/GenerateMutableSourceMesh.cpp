@@ -1178,28 +1178,6 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(const USkeletalMesh* InSkeletalMesh, co
 		const UCustomizableObjectNodeTable* NodeTypedTable = Cast<UCustomizableObjectNodeTable>(CurrentNode);
 		check(NodeTypedSkMesh || (NodeTypedTable));
 
-        // Add SkeletalMesh morphs to the usage override data structure.
-        // Notice this will only be populated here, when compiling.
-		TArray<FRealTimeMorphSelectionOverride>& RealTimeMorphTargetOverrides = GenerationContext.RealTimeMorphTargetsOverrides;
-        for (const UMorphTarget* MorphTarget : SkeletalMeshMorphTargets)
-		{
-            // Find if the morph target global override is already present
-            // and add it if needed.
-            FRealTimeMorphSelectionOverride* MorphFound = RealTimeMorphTargetOverrides.FindByPredicate(
-                    [MorphTarget](const FRealTimeMorphSelectionOverride& O) { return O.MorphName == MorphTarget->GetFName(); });
-
-            MorphFound = MorphFound 
-                    ? MorphFound 
-                    : &RealTimeMorphTargetOverrides.Emplace_GetRef(MorphTarget->GetFName());
-
-            const int32 AddedMeshNameIdx = MorphFound->SkeletalMeshesNames.AddUnique(InSkeletalMesh->GetFName());
-
-			if (AddedMeshNameIdx >= MorphFound->Override.Num())
-			{
-				MorphFound->Override.Add(ECustomizableObjectSelectionOverride::NoOverride);
-			}
-        }
-
         // Add SkeletalMesh node used defined realtime morph targets to a temporal array where
         // the actual to be used real-time morphs names will be placed.        
         TArray<FName> UsedMorphTargetsNames = Invoke([&]()
@@ -1241,28 +1219,24 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(const USkeletalMesh* InSkeletalMesh, co
             return MorphTargetsNames;
         });
 
-        //Apply global morph targets overrides to the SkeletalMesh user defined RT morph targets. 
+		TArray<FRealTimeMorphSelectionOverride>& RealTimeMorphTargetOverrides = GenerationContext.RealTimeMorphTargetsOverrides;
         for (FRealTimeMorphSelectionOverride& MorphTargetOverride : RealTimeMorphTargetOverrides)
         {
             const ECustomizableObjectSelectionOverride OverrideValue = 
 				Invoke([&]() -> ECustomizableObjectSelectionOverride
 				{
-					const ECustomizableObjectSelectionOverride GlobalOverrideValue = MorphTargetOverride.SelectionOverride;
-					
-					if (GlobalOverrideValue != ECustomizableObjectSelectionOverride::NoOverride)
-					{
-						return GlobalOverrideValue;
-					} 
-				
-					const int32 FoundIdx = 
-							MorphTargetOverride.SkeletalMeshesNames.Find(InSkeletalMesh->GetFName());
+					const int32 FoundMeshIndex = MorphTargetOverride.SkeletalMeshes.IndexOfByPredicate(
+							[Name = InSkeletalMesh->GetFName()](const FSkeletalMeshMorphTargetOverride& Elem)
+							{
+								return Name == Elem.SkeletalMeshName;
+							});
 
-					if (FoundIdx != INDEX_NONE)
+					if (FoundMeshIndex != INDEX_NONE)
 					{
-						return MorphTargetOverride.Override[FoundIdx];
+						return MorphTargetOverride.SkeletalMeshes[FoundMeshIndex].SelectionOverride;
 					}
 
-					return ECustomizableObjectSelectionOverride::NoOverride;
+					return MorphTargetOverride.SelectionOverride;
 				});
 
             if (OverrideValue == ECustomizableObjectSelectionOverride::Enable)
@@ -1274,6 +1248,8 @@ mu::MeshPtr ConvertSkeletalMeshToMutable(const USkeletalMesh* InSkeletalMesh, co
                 UsedMorphTargetsNames.Remove(MorphTargetOverride.MorphName);
             }
         }
+
+
 
 		for (const UMorphTarget* MorphTarget : SkeletalMeshMorphTargets)
 		{

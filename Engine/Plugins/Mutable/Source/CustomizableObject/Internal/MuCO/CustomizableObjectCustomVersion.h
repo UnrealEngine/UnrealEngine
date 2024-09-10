@@ -158,6 +158,8 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectCustomVersion
 
 		ModifierClipWithMeshCleanup,
 
+		RealTimeMorphTargetOverrideDataStructureRework,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

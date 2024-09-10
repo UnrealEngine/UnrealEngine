@@ -74,35 +74,38 @@ private:
 	bool bDontCompressRuntimeTextures_DEPRECATED = false;
 };
 
+USTRUCT()
+struct FSkeletalMeshMorphTargetOverride
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = RealTimeMorphTargets)
+	FName SkeletalMeshName;
+
+	UPROPERTY(EditAnywhere, Category = RealTimeMorphTargets)
+	ECustomizableObjectSelectionOverride SelectionOverride = ECustomizableObjectSelectionOverride::NoOverride;
+};
 
 USTRUCT()
 struct FRealTimeMorphSelectionOverride
 {
 	GENERATED_BODY()
 
-    FRealTimeMorphSelectionOverride()
-    {
-    }
+	UPROPERTY(EditAnywhere, Category = RealTimeMorphTargets)
+	FName MorphName;
 
-    FRealTimeMorphSelectionOverride(const FName& InMorphName)
-        : MorphName(InMorphName)
-    {
-    }
+	UPROPERTY(EditAnywhere, Category = RealTimeMorphTargets)
+	ECustomizableObjectSelectionOverride SelectionOverride = ECustomizableObjectSelectionOverride::NoOverride;
 
-    UPROPERTY()
-    FName MorphName;
+	UPROPERTY(EditAnywhere, Category = RealTimeMorphTargets, meta=(TitleProperty=SkeletalMeshName))
+	TArray<FSkeletalMeshMorphTargetOverride> SkeletalMeshes;
 
     UPROPERTY()
-    ECustomizableObjectSelectionOverride SelectionOverride = 
-        ECustomizableObjectSelectionOverride::NoOverride;
+    TArray<FName> SkeletalMeshesNames_DEPRECATED;
 
     UPROPERTY()
-    TArray<FName> SkeletalMeshesNames;
-
-    UPROPERTY()
-    TArray<ECustomizableObjectSelectionOverride> Override;
+    TArray<ECustomizableObjectSelectionOverride> Override_DEPRECATED;
 };
-
 
 UCLASS()
 class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeObject : public UCustomizableObjectNode
@@ -139,12 +142,12 @@ public:
 	UPROPERTY()
 	FGuid Identifier;
 
-    UPROPERTY()
-    TArray<FRealTimeMorphSelectionOverride> RealTimeMorphSelectionOverrides;
+	UPROPERTY(EditAnywhere, Category = RealTimeMorphTargets, meta=(TitleProperty=MorphName, EditCondition="ParentObject==nullptr"))
+	TArray<FRealTimeMorphSelectionOverride> RealTimeMorphSelectionOverrides;
 
 	UPROPERTY()
 	TArray<FComponentSettings> ComponentSettings_DEPRECATED;
-	
+		
 	// UObject interface.
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
