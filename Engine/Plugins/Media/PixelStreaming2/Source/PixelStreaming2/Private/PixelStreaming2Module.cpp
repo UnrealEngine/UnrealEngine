@@ -137,7 +137,7 @@ namespace UE::PixelStreaming2
 		EpicRtcThread = MakeShared<FEpicRtcThread>();
 
 		// By calling InitDefaultStreamer post engine init we can use pixel streaming in standalone editor mode
-		FCoreDelegates::OnFEngineLoopInitComplete.AddLambda([this, RHIType]() {
+		FCoreDelegates::OnPostEngineInit.AddLambda([this, RHIType]() {
 			// Need to initialize after other modules have initialized such as NVCodec.
 			if (!InitializeEpicRtc())
 			{
