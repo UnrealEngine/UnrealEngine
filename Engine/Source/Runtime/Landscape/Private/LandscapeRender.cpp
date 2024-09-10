@@ -694,7 +694,7 @@ void FLandscapeRenderSystem::CreateResources_Internal(FRHICommandListBase& RHICm
 		// project onto the Component X/Y plane to calculate the render coordinates
 		FVector Delta = SectionCenterWorldSpace - ComponentOrigin;
 		SectionInfo->RenderCoord.X = FMath::RoundToInt32(Delta.Dot(ComponentXVector) / ComponentXVector.SquaredLength());
-		SectionInfo->RenderCoord.Y = FMath::RoundToInt32(Delta.Dot(ComponentYVector) / ComponentXVector.SquaredLength());
+		SectionInfo->RenderCoord.Y = FMath::RoundToInt32(Delta.Dot(ComponentYVector) / ComponentYVector.SquaredLength());
 	}
 
 	// we changed the RenderCoord, need to update the uniform buffer

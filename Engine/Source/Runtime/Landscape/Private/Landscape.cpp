@@ -64,6 +64,7 @@ Landscape.cpp: Terrain rendering
 #include "ComponentRecreateRenderStateContext.h"
 #include "LandscapeWeightmapUsage.h"
 #include "LandscapeSubsystem.h"
+#include "LandscapeGroup.h"
 #include "LandscapeGrassMapsBuilder.h"
 #include "LandscapeCulling.h"
 #include "ContentStreaming.h"
@@ -2103,14 +2104,116 @@ static void OnStaticMeshLODDistanceScaleChanged()
 
 FAutoConsoleVariableSink OnStaticMeshLODDistanceScaleChangedSink(FConsoleCommandDelegate::CreateStatic(&OnStaticMeshLODDistanceScaleChanged));
 
+ULandscapeHeightmapTextureEdgeFixup* ULandscapeComponent::InstallOrUpdateTextureUserDatas(bool bUseEdgeFixup, bool bUseCompression, bool bUpdateSnapshotNow)
+{
+	if (HeightmapTexture == nullptr)
+	{
+		UE_LOG(LogLandscape, Warning, TEXT("Tried to install EdgeFixup on component %s (proxy %s), but it had NO heightmap"), *GetPathName(), *GetLandscapeProxy()->GetPathName());
+		return nullptr;
+	}
+
+	// grid scale must be updated to get proper normal calculations on the edges
+	FVector LandscapeGridScale = GetLandscapeProxy()->GetRootComponent()->GetRelativeScale3D();
+
+	// first update or install the heightmap texture edge fixup
+	ULandscapeHeightmapTextureEdgeFixup* EdgeFixup = nullptr;
+	if (bUseEdgeFixup && UE::Landscape::ShouldInstallEdgeFixup())
+	{
+		// find or create edge fixup
+		EdgeFixup = ULandscapeHeightmapTextureEdgeFixup::FindOrCreateFor(HeightmapTexture);
+#if WITH_EDITOR
+		if (bUpdateSnapshotNow)
+		{
+			EdgeFixup->UpdateEdgeSnapshotFromHeightmapSource(LandscapeGridScale);
+		}
+#endif // WITH_EDITOR
+	}
+	else
+	{
+		// remove any existing edge fixup (we will remove the factory references to the EdgeFixup below)
+		HeightmapTexture->RemoveUserDataOfClass(ULandscapeHeightmapTextureEdgeFixup::StaticClass());
+		EdgeFixup = nullptr;
+	}
+
+	// check if the heightmap has a ULandscapeTextureMipEdgeOverrideFactory or a ULandscapeTextureStorageProviderFactory
+	ULandscapeTextureMipEdgeOverrideFactory* OverrideFactory = (ULandscapeTextureMipEdgeOverrideFactory*) HeightmapTexture->GetAssetUserDataOfClass(ULandscapeTextureMipEdgeOverrideFactory::StaticClass());
+	ULandscapeTextureStorageProviderFactory* StorageFactory = (ULandscapeTextureStorageProviderFactory*) HeightmapTexture->GetAssetUserDataOfClass(ULandscapeTextureStorageProviderFactory::StaticClass());
+
+	// we should never have both
+	check(!OverrideFactory || !StorageFactory);
+
+#if WITH_EDITOR
+	if (bUseCompression || StorageFactory)
+#else // !WITH_EDITOR
+	check(bUseCompression == false); // cannot install compression in non-editor builds
+	if (StorageFactory)
+#endif // !WITH_EDITOR
+	{
+		// Remove any existing mip edge override factory
+		if (OverrideFactory)
+		{
+			OverrideFactory->SetupEdgeFixup(nullptr);
+			HeightmapTexture->RemoveUserDataOfClass(ULandscapeTextureMipEdgeOverrideFactory::StaticClass());
+			OverrideFactory = nullptr;
+		}
+
+#if WITH_EDITOR
+		// Install or Update the Storage Factory [editor only]
+		if (StorageFactory == nullptr)
+		{
+			StorageFactory = ULandscapeTextureStorageProviderFactory::ApplyTo(HeightmapTexture, LandscapeGridScale);
+		}
+#endif // WITH_EDITOR
+		StorageFactory->SetupEdgeFixup(EdgeFixup);
+	}
+		
+	if (EdgeFixup != nullptr)
+	{
+		// an edge fixup requires at least one factory -- if storage factory doesn't exist, create an override factory
+		if (StorageFactory == nullptr)
+		{
+			if (OverrideFactory == nullptr)
+			{
+				OverrideFactory = ULandscapeTextureMipEdgeOverrideFactory::AddTo(HeightmapTexture);
+			}
+			OverrideFactory->SetupEdgeFixup(EdgeFixup);
+		}
+	}
+	else
+	{
+		// no edge fixup, override factory not needed -- remove any existing one
+		if (OverrideFactory)
+		{
+			OverrideFactory->SetupEdgeFixup(nullptr);
+			HeightmapTexture->RemoveUserDataOfClass(ULandscapeTextureMipEdgeOverrideFactory::StaticClass());
+			OverrideFactory = nullptr;
+		}
+	}
+
+	// double check we've achieved the desired relationships..
+	if (EdgeFixup)
+	{
+		// EdgeFixup must have exactly one factory
+		check(!!OverrideFactory == !StorageFactory);
+	}
+	else
+	{
+		// No EdgeFixup means No override factory
+		// (storage factory is optional, it can exist without an EdgeFixup)
+		check(!OverrideFactory);
+	}
+
+	return EdgeFixup;
+}
+
 void ULandscapeComponent::OnRegister()
 {
 	Super::OnRegister();
 
-	if (GetLandscapeProxy())
+	if (ALandscapeProxy* Proxy = GetLandscapeProxy())
 	{
 		// Generate MID representing the MIC
-		if (GetLandscapeProxy()->bUseDynamicMaterialInstance)
+		if (Proxy->bUseDynamicMaterialInstance)
 		{
 			MaterialInstancesDynamic.Reserve(MaterialInstances.Num());
 
@@ -2121,7 +2224,7 @@ void ULandscapeComponent::OnRegister()
 		}
 
 		// AActor::GetWorld checks for Unreachable and BeginDestroyed
-		UWorld* World = GetLandscapeProxy()->GetWorld();
+		UWorld* World = Proxy->GetWorld();
 		if (World)
 		{
 			if (ULandscapeInfo* Info = GetLandscapeInfo())
@@ -3743,15 +3846,13 @@ void ALandscapeProxy::PreSave(FObjectPreSaveContext ObjectSaveContext)
 			CVarLandscapeHeightmapCompressionMode->GetValue(HeightmapCompressionMode);
 		}
 
-		bool bShouldCompressHeightmap = (HeightmapCompressionMode == 0) ? bUseCompressedHeightmapStorage : (HeightmapCompressionMode > 0);
-		if (bShouldCompressHeightmap)
+		const bool bShouldCompressHeightmap = (HeightmapCompressionMode == 0) ? bUseCompressedHeightmapStorage : (HeightmapCompressionMode > 0);
+		const bool bIsStreamingProxy = this->IsA<ALandscapeStreamingProxy>();
+		const bool bUseEdgeFixups = bIsStreamingProxy;
+		const bool bUpdateSnapshotNow = true;
+		for (ULandscapeComponent* LandscapeComponent : LandscapeComponents)
 		{
-			for (ULandscapeComponent* LandscapeComponent : LandscapeComponents)
-			{
-				UTexture2D* HeightmapTex = LandscapeComponent->GetHeightmap();
-				FVector LandscapeGridScale = GetRootComponent()->GetRelativeScale3D();
-				ULandscapeTextureStorageProviderFactory::ApplyTo(HeightmapTex, LandscapeGridScale);
-			}
+			LandscapeComponent->InstallOrUpdateTextureUserDatas(bUseEdgeFixups, bShouldCompressHeightmap, bUpdateSnapshotNow);
 		}
 	}
 #endif // WITH_EDITOR
@@ -5507,6 +5608,9 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 #if WITH_EDITOR
 		StreamingProxy->FixupSharedData(Landscape, bMapCheck);
 #endif // WITH_EDITOR
+
+		Proxy->bIsLandscapeActorRegisteredWithLandscapeInfo = true;
+		FLandscapeGroup::RegisterAllComponentsOnStreamingProxy(StreamingProxy);
 	}
 
 #if WITH_EDITOR
@@ -5551,6 +5655,8 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 		}
 	}
 #endif // WITH_EDITOR
+
+	Proxy->bIsLandscapeActorRegisteredWithLandscapeInfo = true;
 }
 
 void ULandscapeInfo::RegisterActor(ALandscapeProxy* Proxy, bool bMapCheck, bool bUpdateAllAddCollisions)
@@ -5738,6 +5844,8 @@ void ULandscapeInfo::UnregisterActor(ALandscapeProxy* Proxy)
 		ALandscapeStreamingProxy* StreamingProxy = CastChecked<ALandscapeStreamingProxy>(Proxy);
 		TWeakObjectPtr<ALandscapeStreamingProxy> StreamingProxyPtr = StreamingProxy;
 		StreamingProxies.Remove(StreamingProxyPtr);
+
+		FLandscapeGroup::UnregisterAllComponentsOnStreamingProxy(StreamingProxy);
 	}
 
 #if WITH_EDITOR
@@ -5772,6 +5880,7 @@ void ULandscapeInfo::UnregisterActor(ALandscapeProxy* Proxy)
 #if WITH_EDITORONLY_DATA
 	Proxy->bIsRegisteredWithLandscapeInfo = false;
 #endif // WITH_EDITORONLY_DATA
+	Proxy->bIsLandscapeActorRegisteredWithLandscapeInfo = false;
 }
 
 #if WITH_EDITOR

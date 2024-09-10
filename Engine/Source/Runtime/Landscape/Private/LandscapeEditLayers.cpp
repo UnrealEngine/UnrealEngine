@@ -23,6 +23,8 @@ LandscapeEditLayers.cpp: Landscape editing layers mode
 #include "LandscapeUtilsPrivate.h"
 #include "LandscapeSubsystem.h"
 #include "LandscapeTextureStreamingManager.h"
+#include "LandscapeEdgeFixup.h"
+#include "LandscapeGroup.h"
 
 #include "Application/SlateApplicationBase.h"
 #include "Shader.h"
@@ -3226,6 +3228,17 @@ void ExecuteCopyToReadbackTexture(TArray<FLandscapeLayersCopyReadbackTexturePara
 	}
 	for (FLandscapeLayersCopyReadbackTextureParams& Params : InParams)
 	{
+		// stop any GPU texture edge patching on readback components,
+		// until we can update the GPU edge hashes after the readback results are available
+		// (otherwise we might might get incorrect GPU edge hashes in our tracking)
+		if (TObjectPtr<ULandscapeComponent>* ComponentPtr = FLandscapeGroup::HeightmapTextureToActiveComponent.Find(Params.Source))
+		{
+			if (ULandscapeHeightmapTextureEdgeFixup* Fixup = (*ComponentPtr)->RegisteredEdgeFixup)
+			{
+				Fixup->PauseTextureEdgePatchingUntilGPUEdgeHashesUpdated();
+			}
+		}
+
 		Params.Dest->Enqueue(Params.Source, MoveTemp(Params.Context));
 	}
 }
@@ -7802,7 +7815,7 @@ void ALandscape::ResolveLayersHeightmapTexture(
 	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_ResolveLayersHeightmapTexture);
 
 	ULandscapeInfo* Info = GetLandscapeInfo();
-	if (Info == nullptr)
+	if (Info == nullptr || HeightmapsToResolve.Num() == 0)
 	{
 		return;
 	}
@@ -7818,6 +7831,17 @@ void ALandscape::ResolveLayersHeightmapTexture(
 			if (bChanged)
 			{
 				ChangedComponents.Append(MapHelper.HeightmapToComponents[Heightmap]);
+			}
+
+			// issue the edge update request whether it was changed or not, as we need to update GPU edge hashes anyways
+			if (TObjectPtr<ULandscapeComponent>* ComponentPtr = FLandscapeGroup::HeightmapTextureToActiveComponent.Find(Heightmap))
+			{
+				if (ULandscapeHeightmapTextureEdgeFixup* Fixup = (*ComponentPtr)->RegisteredEdgeFixup)
+				{
+					// since the texture source was just updated via GPU-readback, also update the GPU edge hashes when updating edge data
+					const bool bUpdateGPUEdgeHashes = true;
+					Fixup->RequestEdgeSnapshotUpdateFromHeightmapSource(bUpdateGPUEdgeHashes);
+				}
 			}
 		}
 	}

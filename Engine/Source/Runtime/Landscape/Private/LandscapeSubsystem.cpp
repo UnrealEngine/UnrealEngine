@@ -19,6 +19,9 @@
 #include "LandscapePrivate.h"
 #include "LandscapeSettings.h"
 #include "LandscapeGrassMapsBuilder.h"
+#include "LandscapeTextureStorageProvider.h"
+#include "LandscapeComponent.h"
+#include "LandscapeGroup.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "WorldPartition/WorldPartitionSubsystem.h"
 #include "ActorPartition/ActorPartitionSubsystem.h"
@@ -142,28 +145,66 @@ void ULandscapeSubsystem::RegisterActor(ALandscapeProxy* Proxy)
 {
 	check(Proxy != nullptr);
 
- 	TObjectPtr<ALandscapeProxy> ProxyPtr(Proxy);
+	TObjectPtr<ALandscapeProxy> ProxyPtr(Proxy);
 
-	// editor can get multiple registration calls, ensure we don't register more than once
- 	Proxies.AddUnique(ProxyPtr);
+	// in editor we can get multiple registration calls, so ensure we don't register more than once
+	if (Proxy->bIsRegisteredWithSubsystem)
+	{
+		checkSlow(Proxies.Contains(ProxyPtr));
+		return;
+	}
+	checkSlow(!Proxies.Contains(ProxyPtr));
+	Proxies.Add(ProxyPtr);
 	
 	if (ALandscape* LandscapeActor = Cast<ALandscape>(Proxy))
 	{
 		TObjectPtr<ALandscape> LandscapeActorPtr(LandscapeActor);
 		LandscapeActors.AddUnique(LandscapeActorPtr);
 	}
+	else if (ALandscapeStreamingProxy* StreamingProxy = Cast<ALandscapeStreamingProxy>(Proxy))
+	{
+		// We want to know when a streaming proxy is moved, so we can adjust the map
+		StreamingProxy->GetRootComponent()->TransformUpdated.AddUObject(this, &ULandscapeSubsystem::OnProxyMoved);
+	}
+
+	Proxy->bIsRegisteredWithSubsystem = true;
 }
 
 void ULandscapeSubsystem::UnregisterActor(ALandscapeProxy* Proxy)
 {
 	check(Proxy != nullptr);
 	TObjectPtr<ALandscapeProxy> ProxyPtr(Proxy);
-	Proxies.Remove(ProxyPtr);
+
+	// in editor we can get multiple unregistration calls, so ensure we don't register more than once
+	if (!Proxy->bIsRegisteredWithSubsystem)
+	{
+		check(!Proxies.Contains(ProxyPtr));
+		return;
+	}
+	int32 RemovedCount = Proxies.Remove(ProxyPtr);
+	check(RemovedCount == 1);
 
 	if (ALandscape* LandscapeActor = Cast<ALandscape>(Proxy))
 	{
 		TObjectPtr<ALandscape> LandscapeActorPtr(LandscapeActor);
 		LandscapeActors.Remove(LandscapeActorPtr);
+	}
+	else if (ALandscapeStreamingProxy* StreamingProxy = Cast<ALandscapeStreamingProxy>(Proxy))
+	{
+		StreamingProxiesNeedingReregister.Remove(StreamingProxy);
+	}
+
+	Proxy->bIsRegisteredWithSubsystem = false;
+}
+
+void ULandscapeSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+	ULandscapeSubsystem* const TypedThis = Cast<ULandscapeSubsystem>(InThis);
+
+	for (auto Pair : TypedThis->Groups)
+	{
+		FLandscapeGroup::AddReferencedObjects(Pair.Value, Collector);
 	}
 }
 
@@ -248,7 +289,7 @@ void ULandscapeSubsystem::Deinitialize()
 	Scalability::OnScalabilitySettingsChanged.Remove(OnScalabilityChangedHandle);
 	
 #if WITH_EDITOR
-	
+
 	while (NaniteBuildsInFlight != 0)
 	{
 		ENamedThreads::Type CurrentThread = FTaskGraphInterface::Get().GetCurrentThreadIfKnown();
@@ -256,12 +297,23 @@ void ULandscapeSubsystem::Deinitialize()
 		FAssetCompilingManager::Get().ProcessAsyncTasks();
 	}
 
-	delete GrassMapsBuilder;
 	delete PhysicalMaterialBuilder;
 	delete NotificationManager;
+#endif
+
+	delete GrassMapsBuilder;
 	delete TextureStreamingManager;
 
-#endif
+	// cleanup landscape groups
+	for (auto Pair : Groups)
+	{
+		FLandscapeGroup* Group = Pair.Value;
+		delete Group;
+	}
+	Groups.Empty();
+
+	StreamingProxiesNeedingReregister.Empty();
+
 	Proxies.Empty();
 	LandscapeActors.Empty();
 
@@ -274,21 +326,59 @@ void ULandscapeSubsystem::HandlePostGarbageCollect()
 	GetTextureStreamingManager()->CleanupPostGarbageCollect();
 }
 
+void ULandscapeSubsystem::OnProxyMoved(USceneComponent* MovedComponent, EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
+{
+	AActor* Owner = MovedComponent->GetOwner();
+	if (ALandscapeStreamingProxy* StreamingProxy = Cast<ALandscapeStreamingProxy>(Owner))
+	{
+		StreamingProxiesNeedingReregister.Add(StreamingProxy);
+	}
+}
+
 TStatId ULandscapeSubsystem::GetStatId() const
 {
 	RETURN_QUICK_DECLARE_CYCLE_STAT(ULandscapeSubsystem, STATGROUP_Tickables);
 }
 
+FLandscapeGroup* ULandscapeSubsystem::GetLandscapeGroupForProxy(ALandscapeProxy* Proxy)
+{
+	check(Proxy);
+
+	// use LODGroupKey instead of LandscapeGUID when LODGroupKey is non-zero
+	uint32 LandscapeGroupKey = (Proxy->LODGroupKey != 0) ? Proxy->LODGroupKey : GetTypeHash(Proxy->GetLandscapeGuid());
+
+	FLandscapeGroup*& GroupPtr = Groups.FindOrAdd(LandscapeGroupKey);
+	if (GroupPtr == nullptr)
+	{
+		GroupPtr = new FLandscapeGroup(LandscapeGroupKey);
+	}
+	return GroupPtr;
+}
+
+FLandscapeGroup* ULandscapeSubsystem::GetLandscapeGroupForComponent(ULandscapeComponent* Component)
+{
+	return GetLandscapeGroupForProxy(Component->GetLandscapeProxy());
+}
+
 void ULandscapeSubsystem::RegisterComponent(ULandscapeComponent* Component)
 {
+ 	if (FLandscapeGroup* Group = GetLandscapeGroupForComponent(Component))
+ 	{
+ 		Group->RegisterComponent(Component);
+ 	}
+
 	GetGrassMapBuilder()->RegisterComponent(Component);
 }
 
 void ULandscapeSubsystem::UnregisterComponent(ULandscapeComponent* Component)
 {
 	GetGrassMapBuilder()->UnregisterComponent(Component);
-}
 
+	if (FLandscapeGroup* Group = Component->RegisteredLandscapeGroup)
+	{
+		Group->UnregisterComponent(Component);
+	}
+}
 
 void ULandscapeSubsystem::RemoveGrassInstances(const TSet<ULandscapeComponent*>* ComponentsToRemoveGrassInstances)
 {
@@ -389,7 +479,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 		const bool bNewShowCollisions = NumViewsWithShowCollision > 0;
 		const bool bShowCollisionChanged = (bNewShowCollisions != bAnyViewShowCollisions);
 		bAnyViewShowCollisions = bNewShowCollisions;
-        
+
 		if (bShowCollisionChanged)
 		{
 			for (ULandscapeHeightfieldCollisionComponent* LandscapeHeightfieldCollisionComponent : TObjectRange<ULandscapeHeightfieldCollisionComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, true, EInternalObjectFlags::Garbage))
@@ -433,9 +523,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 		}
 	}
 
-	// dereference and filter TWeakObjectPtr proxies once, up front, to get the list of active proxies
-	// also run early update on Proxies, and determine if all of the proxies are ready for grass generation to start
-	// TODO [chris.tchou] We should drop the usage of TWeakObjectPtr to reduce the dereference cost, can rely on register/unregister instead
+	// run early update on Proxies, and determine if all of the proxies are ready for grass generation to start
 	bool bAllProxiesReadyForGrassMapGeneration = true;
 	bool bAllProxiesRuntimeGrassMapsDisabled = true;
 
@@ -511,6 +599,14 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 	bool bAllowStartGrassMapGeneration = bAllProxiesReadyForGrassMapGeneration && !bGrassMapGenerationDisabled && (!bIsGameWorld || GGrassMapUseRuntimeGeneration);
 
 	GrassMapsBuilder->AmortizedUpdateGrassMaps(Cameras ? *Cameras : TArray<FVector>(), bIsGrassCreationPrioritized, bAllowStartGrassMapGeneration);
+
+	// run edge fixup for streaming proxies, which only exist in partitioned worlds
+	// TODO [chris.tchou] : remove this check once we support edge fixup on non-partitioned worlds (requires removing heightmap sharing between components)
+	bool bRunEdgeFixup = UWorld::IsPartitionedWorld(GetWorld());
+	if (bRunEdgeFixup)
+	{
+		TickEdgeFixup();
+	}
 
 #if WITH_EDITOR
 	int32 NumProxiesUpdated = 0;
@@ -639,6 +735,52 @@ void ULandscapeSubsystem::OnNaniteEnabledChanged(IConsoleVariable*)
 			Proxy->UpdateRenderingMethod();
 		}
 	}
+
+void ULandscapeSubsystem::TickEdgeFixup()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeSubsystem::TickEdgeFixup);
+
+	// apply any requested re-registrations first
+	if (StreamingProxiesNeedingReregister.Num() > 0)
+	{
+		int32 ComponentsUnregistered = 0;
+		int32 ComponentsRegistered = 0;
+
+		// unregister all first, from whatever group they are registered to
+		for (ALandscapeProxy* StreamingProxy : StreamingProxiesNeedingReregister)
+		{
+			for (ULandscapeComponent* Component : StreamingProxy->LandscapeComponents)
+			{
+				if (FLandscapeGroup* Group = Component->RegisteredLandscapeGroup)
+				{
+					Group->UnregisterComponent(Component);
+					ComponentsUnregistered++;
+				}
+			}
+		}
+
+		// then re-register them to the group they should be in
+		for (ALandscapeProxy* StreamingProxy : StreamingProxiesNeedingReregister)
+		{
+			FLandscapeGroup* NewGroup = GetLandscapeGroupForProxy(StreamingProxy);
+			for (ULandscapeComponent* Component : StreamingProxy->LandscapeComponents)
+			{
+				NewGroup->RegisterComponent(Component);
+				ComponentsRegistered++;
+			}
+		}
+
+		StreamingProxiesNeedingReregister.Empty();
+	}
+
+	// tick each group
+	const bool bForcePatchAll = UE::Landscape::ShouldPatchAllLandscapeComponentEdges(/* bResetForNext = */ true);
+	for (auto Pair : Groups)
+	{
+		FLandscapeGroup* Group = Pair.Value;
+		Group->TickEdgeFixup(this, bForcePatchAll);
+	}
+}
 
 #if WITH_EDITOR
 void ULandscapeSubsystem::BuildAll()

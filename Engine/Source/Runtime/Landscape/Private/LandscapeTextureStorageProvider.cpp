@@ -8,19 +8,157 @@ LandscapeTextureStorageProvider.cpp: Alternative Texture Storage for Landscape T
 #include "LandscapeDataAccess.h"
 #include "RHIGlobals.h"
 #include "ContentStreaming.h"
+#include "LandscapeGroup.h"
 #include "LandscapePrivate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeTextureStorageProvider)
+
+// enables verbose debug spew
+//#define ENABLE_LANDSCAPE_PROVIDER_DEBUG_SPEW 1
+#ifdef ENABLE_LANDSCAPE_PROVIDER_DEBUG_SPEW
+#define PROVIDER_DEBUG_LOG(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
+#define PROVIDER_DEBUG_LOG_DETAIL(...) UE_LOG(LogLandscape, Warning, __VA_ARGS__)
+#else
+#define PROVIDER_DEBUG_LOG(...) UE_LOG(LogLandscape, Verbose, __VA_ARGS__)
+#define PROVIDER_DEBUG_LOG_DETAIL(...) do {} while(0)
+#endif // ENABLE_LANDSCAPE_PROVIDER_DEBUG_SPEW
+
+FLandscapeTextureMipEdgeOverrideProvider::FLandscapeTextureMipEdgeOverrideProvider(ULandscapeHeightmapTextureEdgeFixup* InEdgeFixup, UTexture2D* InTexture)
+	: FTextureMipDataProvider(InTexture, ETickState::GetMips, ETickThread::Async)
+{
+	this->EdgeFixup = InEdgeFixup;
+	TextureName = InTexture->GetFName();
+}
+
+FLandscapeTextureMipEdgeOverrideProvider::~FLandscapeTextureMipEdgeOverrideProvider()
+{
+}
+
+void FLandscapeTextureMipEdgeOverrideProvider::Init(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions)
+{
+	AdvanceTo(ETickState::GetMips, ETickThread::Async);
+}
+
+int32 FLandscapeTextureMipEdgeOverrideProvider::GetMips(const FTextureUpdateContext& Context, int32 StartingMipIndex, const FTextureMipInfoArray& MipInfos, const FTextureUpdateSyncOptions& SyncOptions)
+{
+	// make a copy of the dest mip infos, for reference in PollMips
+	DestMipInfos = MipInfos;
+
+	AdvanceTo(ETickState::PollMips, ETickThread::Async);
+	return StartingMipIndex;	// we don't directly handle any mips -- return the same starting mip index
+}
+
+bool FLandscapeTextureMipEdgeOverrideProvider::PollMips(const FTextureUpdateSyncOptions& SyncOptions)
+{
+	using namespace UE::Landscape;
+
+	// poll mips will run once all io requests are complete (or cancelled)
+	// here we are relying on the behavior of the default providers, whose PollMips run _after_ PollMips on custom providers like this one.
+	// We rely on the fact that they do not modify the MipData in PollMips.
+	// THIS IS NOT TRUE OF ALL PROVIDERS -- for example the FLandscapeTextureStorageMipProvider will write to mip data in PollMips
+	// however, we handle that case by merging the override functionality into FLandscapeTextureStorageMipProvider, so we don't need a separate override provider.
+	bool bSuccess= true;
+
+	if (!ShouldPatchStreamingMipEdges())
+	{
+		AdvanceTo(ETickState::Done, ETickThread::None);
+		return bSuccess;
+	}
+
+	if ((EdgeFixup == nullptr) || !EdgeFixup->IsActive())
+	{
+		// this heightmap is not yet registered and active -- we can't patch yet.
+		// not to worry though!  When it DOES register, it will fix all existing mips.
+		// (so this mip will be handled at that point)
+		PROVIDER_DEBUG_LOG_DETAIL(TEXT("---- PollMips Coord Mips (%d ... %d) -- NOT READY"), PendingFirstLODIdx, CurrentFirstLODIdx - 1);
+		AdvanceTo(ETickState::Done, ETickThread::None);
+		return bSuccess;
+	}
+
+	int32 PatchedEdges = 0;
+
+	// ensure no one modifies neighbor mapping or snapshots while we are reading them
+	FReadScopeLock ScopeReadLock(EdgeFixup->ActiveGroup->RWLock);
+
+	// Grab neighbor snapshots (null if they don't exist) -- IN A THREAD SAFE MANNER
+	FNeighborSnapshots NeighborSnapshots;
+	EdgeFixup->GetNeighborSnapshots(NeighborSnapshots);
+
+	// patch edges for ALL mips that are requested
+	if (NeighborSnapshots.ExistingNeighbors != ENeighborFlags::None)
+	{
+		PatchedEdges += EdgeFixup->PatchTextureEdgesForStreamingMips(PendingFirstLODIdx, CurrentFirstLODIdx, DestMipInfos, NeighborSnapshots);
+	}
+
+	PROVIDER_DEBUG_LOG(TEXT("---- PollMips Coord (%d,%d) Mips (%d ... %d) -- PATCHED %d edges"), EdgeFixup->GetGroupCoord().X, EdgeFixup->GetGroupCoord().Y, PendingFirstLODIdx, CurrentFirstLODIdx - 1, PatchedEdges);
+
+	AdvanceTo(ETickState::Done, ETickThread::None);
+	return bSuccess;
+}
+
+void FLandscapeTextureMipEdgeOverrideProvider::CleanUp(const FTextureUpdateSyncOptions& SyncOptions)
+{
+	AdvanceTo(ETickState::Done, ETickThread::None);
+}
+
+void FLandscapeTextureMipEdgeOverrideProvider::Cancel(const FTextureUpdateSyncOptions& SyncOptions)
+{
+}
+
+FTextureMipDataProvider::ETickThread FLandscapeTextureMipEdgeOverrideProvider::GetCancelThread() const
+{
+	return ETickThread::None;
+}
+
+ULandscapeTextureMipEdgeOverrideFactory::ULandscapeTextureMipEdgeOverrideFactory(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
+ULandscapeTextureMipEdgeOverrideFactory* ULandscapeTextureMipEdgeOverrideFactory::AddTo(UTexture2D* TargetTexture)
+{
+	check(TargetTexture);
+
+	// try to get an existing factory
+	ULandscapeTextureMipEdgeOverrideFactory* Factory = TargetTexture->GetAssetUserData<ULandscapeTextureMipEdgeOverrideFactory>();
+	if (Factory == nullptr)
+	{
+		// create a new one (with TargetTexture as outer)
+		Factory = NewObject<ULandscapeTextureMipEdgeOverrideFactory>(TargetTexture);
+		Factory->Texture = TargetTexture;
+		TargetTexture->AddAssetUserData(Factory);
+	}
+
+	check(Factory->Texture == TargetTexture);
+	check(Factory->GetOuter() == TargetTexture);
+
+	return Factory;
+}
+
+void ULandscapeTextureMipEdgeOverrideFactory::SetupEdgeFixup(ULandscapeHeightmapTextureEdgeFixup* InEdgeFixup)
+{
+	this->EdgeFixup = InEdgeFixup;
+}
+
+void ULandscapeTextureMipEdgeOverrideFactory::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar << Texture;
+}
+
+void ULandscapeTextureMipEdgeOverrideFactory::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+	ULandscapeTextureMipEdgeOverrideFactory* const TypedThis = Cast<ULandscapeTextureMipEdgeOverrideFactory>(InThis);
+	Collector.AddReferencedObject(TypedThis->Texture);
+	Collector.AddReferencedObject(TypedThis->EdgeFixup);
+}
 
 FLandscapeTextureStorageMipProvider::FLandscapeTextureStorageMipProvider(ULandscapeTextureStorageProviderFactory* InFactory)
 	: FTextureMipDataProvider(InFactory->Texture, ETickState::Init, ETickThread::Async)
 {
 	this->Factory = InFactory;
-
-	if (InFactory->Texture)
-	{
-		TextureName = InFactory->Texture->GetFName();
-	}
+	TextureName = InFactory->Texture->GetFName();
 }
 
 FLandscapeTextureStorageMipProvider::~FLandscapeTextureStorageMipProvider()
@@ -114,6 +252,14 @@ void ULandscapeTextureStorageProviderFactory::Serialize(FArchive& Ar)
 		});
 
 	Ar << Texture;
+}
+
+void ULandscapeTextureStorageProviderFactory::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(InThis, Collector);
+	ULandscapeTextureStorageProviderFactory* const TypedThis = Cast<ULandscapeTextureStorageProviderFactory>(InThis);
+	Collector.AddReferencedObject(TypedThis->Texture);
+	Collector.AddReferencedObject(TypedThis->EdgeFixup);
 }
 
 FStreamableRenderResourceState ULandscapeTextureStorageProviderFactory::GetResourcePostInitState(const UTexture* Owner, bool bAllowStreaming)
@@ -315,6 +461,7 @@ ULandscapeTextureStorageProviderFactory* ULandscapeTextureStorageProviderFactory
 		TargetTexture->AddAssetUserData(Factory);
 	}
 
+	// need this to properly calculate normals
 	Factory->LandscapeGridScale = InLandsapeGridScale;
 
 	// calculate number of non-streaming mips
@@ -373,6 +520,11 @@ ULandscapeTextureStorageProviderFactory* ULandscapeTextureStorageProviderFactory
 }
 #endif // WITH_EDITORONLY_DATA
 
+
+void ULandscapeTextureStorageProviderFactory::SetupEdgeFixup(ULandscapeHeightmapTextureEdgeFixup* InEdgeFixup)
+{
+	this->EdgeFixup = InEdgeFixup;
+}
 
 // Helper to configure the AsyncFileCallBack.
 void FLandscapeTextureStorageMipProvider::CreateAsyncFileCallback(const FTextureUpdateSyncOptions& SyncOptions)
@@ -452,10 +604,12 @@ void FLandscapeTextureStorageMipProvider::Init(const FTextureUpdateContext& Cont
 	AdvanceTo(ETickState::GetMips, ETickThread::Async);
 }
 
-int32 FLandscapeTextureStorageMipProvider::GetMips(const FTextureUpdateContext& Context, int32 StartingMipIndex, const FTextureMipInfoArray& MipInfos, const FTextureUpdateSyncOptions& SyncOptions)\
+int32 FLandscapeTextureStorageMipProvider::GetMips(const FTextureUpdateContext& Context, int32 StartingMipIndex, const FTextureMipInfoArray& MipInfos, const FTextureUpdateSyncOptions& SyncOptions)
 {
 	CreateAsyncFileCallback(SyncOptions);	// this just creates it... callback has to be passed to the IO request completion to actually get called...
 	check(SyncOptions.Counter != nullptr);
+
+	DestMipInfos = MipInfos;
 
 	FirstRequestedMipIndex = StartingMipIndex;
 	while (StartingMipIndex < CurrentFirstLODIdx && MipInfos.IsValidIndex(StartingMipIndex))
@@ -507,6 +661,8 @@ int32 FLandscapeTextureStorageMipProvider::GetMips(const FTextureUpdateContext& 
 
 bool FLandscapeTextureStorageMipProvider::PollMips(const FTextureUpdateSyncOptions& SyncOptions)
 {
+	using namespace UE::Landscape;
+
 	// poll mips will run once all io requests are complete (or cancelled)
 
 	// Notify that some files have possibly been unmounted / missing.
@@ -530,6 +686,31 @@ bool FLandscapeTextureStorageMipProvider::PollMips(const FTextureUpdateSyncOptio
 			int64 DestDataBytes = SourceMip->SizeX * SourceMip->SizeY * 4;
 			uint8* DestData = IORequests[MipIndex].DestMipData;
 			Factory->DecompressMip(SourceData, SourceMip->BulkData.GetBulkDataSize(), DestData, DestDataBytes, MipIndex);
+		}
+		
+		if (ShouldPatchStreamingMipEdges())
+		{
+			// run mip patching if EdgeFixup is valid
+			ULandscapeHeightmapTextureEdgeFixup* EdgeFixup = Factory->EdgeFixup;
+			if ((EdgeFixup != nullptr) && EdgeFixup->IsActive())
+			{
+				int32 PatchedEdges = 0;
+			
+				// ensure no one modifies neighbor mapping or snapshots while we are reading them
+				FReadScopeLock ScopeReadLock(EdgeFixup->ActiveGroup->RWLock);
+
+				// Grab neighbor snapshots (null if they don't exist)
+				FNeighborSnapshots NeighborSnapshots;
+				EdgeFixup->GetNeighborSnapshots(NeighborSnapshots);
+
+				// patch edges for ALL mips that are requested
+				if (NeighborSnapshots.ExistingNeighbors != ENeighborFlags::None)
+				{
+					PatchedEdges += EdgeFixup->PatchTextureEdgesForStreamingMips(PendingFirstLODIdx, CurrentFirstLODIdx, DestMipInfos, NeighborSnapshots);
+				}
+
+				PROVIDER_DEBUG_LOG(TEXT("---- PollMips Coord (%d,%d) Mips (%d ... %d) -- PATCHED COMPRESSED %d edges"), EdgeFixup->GetGroupCoord().X, EdgeFixup->GetGroupCoord().Y, PendingFirstLODIdx, CurrentFirstLODIdx - 1, PatchedEdges);
+			}
 		}
 	}
 
@@ -791,3 +972,7 @@ void ULandscapeTextureStorageProviderFactory::DecompressMip(uint8* SourceData, i
 
 	check(SourceOffset == SourceDataBytes);
 }
+
+#undef PROVIDER_DEBUG_LOG
+#undef PROVIDER_DEBUG_LOG_DETAIL
+

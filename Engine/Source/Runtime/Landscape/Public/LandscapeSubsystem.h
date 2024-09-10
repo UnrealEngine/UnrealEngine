@@ -9,6 +9,7 @@
 
 class ALandscapeProxy;
 class ALandscape;
+class ALandscapeStreamingProxy;
 class AWorldSettings;
 class IConsoleVariable;
 class ULandscapeInfo;
@@ -19,6 +20,9 @@ class FLandscapeTextureStreamingManager;
 struct FActionableMessage;
 struct FDateTime;
 struct FScopedSlowTask;
+class ULandscapeHeightmapTextureEdgeFixup;
+struct FLandscapeGroup;
+enum class EUpdateTransformFlags : int32;
 
 namespace UE::Landscape
 {
@@ -71,6 +75,8 @@ public:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 	virtual TStatId GetStatId() const override;
 	// End FTickableGameObject overrides
+
+	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	// setting this to true causes grass instance generation to go wider (multiplies the limits by GGrassCreationPrioritizedMultipler)
 	void PrioritizeGrassCreation(bool bPrioritizeGrassCreation) { bIsGrassCreationPrioritized = bPrioritizeGrassCreation; }
@@ -143,6 +149,12 @@ public:
 	void WaitLaunchNaniteBuild(); 
 #endif // WITH_EDITOR
 
+	// runs per-tick edge fixup on ALL landscape groups in the subsystem
+	void TickEdgeFixup();
+
+	FLandscapeGroup* GetLandscapeGroupForProxy(ALandscapeProxy* Proxy);
+	FLandscapeGroup* GetLandscapeGroupForComponent(ULandscapeComponent* Component);
+
 private:
 	LANDSCAPE_API void ForEachLandscapeInfo(TFunctionRef<bool(ULandscapeInfo*)> ForEachLandscapeInfoFunc) const;
 
@@ -155,15 +167,25 @@ private:
 	void OnNaniteEnabledChanged(IConsoleVariable*);
 
 	void HandlePostGarbageCollect();
+	
+	// When proxies move, we may need to update their position in the landscape group
+	void OnProxyMoved(USceneComponent*, EUpdateTransformFlags, ETeleportType);
+
+	// LODGroupKey --> Landscape Group
+	TMap<uint32, FLandscapeGroup*> Groups;
+
+	// list of streaming proxies that need to re-register with their group because they moved, or changed their LODGroupKey
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	TSet<TObjectPtr<ALandscapeStreamingProxy>> StreamingProxiesNeedingReregister;
 
 	bool bIsGrassCreationPrioritized = false;
 
-	// UPROPERTY ensures these objects are not deleted before being unregistered
-	// (technically not necessary, as actors should always unregister prior to deletion)
-	UPROPERTY()
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	TArray<TObjectPtr<ALandscape>> LandscapeActors;
 
-	UPROPERTY()
+	// UPROPERTY ensures these objects are not deleted before being unregistered
+	// (technically not necessary, as actors should always unregister prior to deletion)
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	TArray<TObjectPtr<ALandscapeProxy>> Proxies;
 
 	FDelegateHandle OnNaniteWorldSettingsChangedHandle;

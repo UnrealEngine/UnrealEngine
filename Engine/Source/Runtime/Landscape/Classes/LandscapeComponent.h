@@ -40,6 +40,8 @@ struct FLandscapeTextureDataInfo;
 struct FStaticLightingPrimitiveInfo;
 struct FLandscapeEditDataInterface;
 struct FLandscapeMobileRenderData;
+class ULandscapeHeightmapTextureEdgeFixup;
+struct FLandscapeGroup;
 
 //
 // FLandscapeEditToolRenderData
@@ -612,6 +614,15 @@ public:
 	UPROPERTY()
 	FGuid StateId;
 
+	/** When the component has registered a heightmap texture edge fixup,
+	  * a reference to the edge fixup and the group are stored here for easy access
+	  *  (the fixup is also referenced via the heightmap AssetUserDatas,
+	  *  and the group can be accessed via the ULandcapeSubsystem)
+	  */
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	TObjectPtr<ULandscapeHeightmapTextureEdgeFixup> RegisteredEdgeFixup;
+	FLandscapeGroup* RegisteredLandscapeGroup;
+
 #if WITH_EDITORONLY_DATA
 	/**	Legacy irrelevant lights */
 	UE_DEPRECATED(5.5, "IrrelevantLights is officially deprecated now and will be removed in a future version")
@@ -873,6 +884,26 @@ public:
 
 	/** If the LandscapeMaterial has changed, updates the GrassTypes array. Returns true if the GrassTypes array was updated. */
 	LANDSCAPE_API bool UpdateGrassTypes(bool bForceUpdate = false);
+
+	/** Installs new or updates existing TextureUserDatas for this component: up to one ULandscapeHeightmapTextureEdgeFixup and
+	  * up to one UTextureMipDataProviderFactory (either ULandscapeTextureStorageProviderFactory or ULandscapeTextureMipEdgeOverrideFactory).
+	  * 
+	  * The edge fixup class ULandscapeHeightmapTextureEdgeFixup is used to store edge snapshots and manage edge blending with neighboring heightmap textures.
+	  * 
+	  * ULandscapeTextureStorageProviderFactory is used to stream custom-compressed heightmap texture mip data,
+	  *   and it supports also applying edge blending from the edge fixup class while streaming its mips.
+	  * 
+	  * If bUseEdgeFixup is enabled, but bUseCompression is not, the ULandscapeTextureMipEdgeOverrideFactory is used to apply the edge blending
+	  *   on top of the standard built-in texture mip streaming.
+	  * 
+	  * This function will ensure an edge fixup class exists if bUseEdgeFixup is true, or it will remove any existing ones otherwise.
+	  * 
+	  * [EDITOR ONLY] It will capture a new snapshot for the edge fixup, when bUpdateSnapshotNow is true.  Ignored in non-editor builds.
+	  * 
+	  * [EDITOR ONLY] It will compress heightmaps to a ULandscapeTextureStorageProviderFactory when bUseCompression is true.  Ignored in non-editor builds.
+	  *    NOTE: It will NOT remove an existing one if false -- applying compression is a one-way street, and should only be used in cooked content.
+	  */
+	ULandscapeHeightmapTextureEdgeFixup* InstallOrUpdateTextureUserDatas(bool bUseEdgeFixup, bool bUseCompression = false, bool bUpdateSnapshotNow = true);
 
 #if WITH_EDITOR
 	/** Deletes a layer from this component if it does not contain data, calling DeleteLayerAllocation. */
