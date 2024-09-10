@@ -38,6 +38,7 @@
 #include "Misc/LazySingleton.h"
 #include "SceneManagement.h"
 #include "SceneView.h"
+#include "Chaos/MLLevelset.h"
 #if WITH_EDITOR
 #include "CanvasItem.h"     //
 #include "Engine/Canvas.h"  // For draw text
@@ -52,6 +53,9 @@ namespace Chaos
 	{
 		static int DrawSkinnedLattice = 0;
 		static FAutoConsoleVariableRef CVarClothVizDrawSkinnedLattice(TEXT("p.ChaosClothVisualization.DrawSkinnedLattice"), DrawSkinnedLattice, TEXT("Draw skinned lattice, 0 = none, 1 = filled, 2 = empty, 3 = both"));
+		
+		static int DrawMLLevelSetFlag = 0;
+		static FAutoConsoleVariableRef CVarChaosDrawMLLevelSet(TEXT("p.ChaosClothVisualization.DrawMLLevelSetFlag"), DrawMLLevelSetFlag, TEXT("Default: 0 -> Draws nothing. 1,3,5 : Draws MLLevelSet Isocounters. 2,3 : Draws Bounding Box. 4, 5: Draws Training Bounding Box Axes."));
 
 		// TODO: move these options to be somewhere the new cloth editor visualization can use.
 		enum class EBendingDrawMode : int
@@ -850,6 +854,118 @@ namespace Chaos
 		}
 	}
 
+	static void DrawMLLevelSet(FPrimitiveDrawInterface* PDI, const FTransform& Transform, const FMaterialRenderProxy* MaterialRenderProxy, const FMLLevelSet& MLLevelSet)
+	{
+#if WITH_EDITOR
+		if (PDI && MaterialRenderProxy)
+		{
+			//Draw MLLevelSet Isosurface (this takes significant amount of time. Only use for debugging)
+			if (Private::DrawMLLevelSetFlag%2 == 1)
+			{
+				TArray<FVector3f> Vertices;
+				TArray<FIntVector> Tris;
+				MLLevelSet.GetZeroIsosurfaceGridCellFaces(Vertices, Tris);
+
+				FDynamicMeshBuilder MeshBuilder(PDI->View->GetFeatureLevel());
+				for (const FVector3f& V : Vertices)
+				{
+					MeshBuilder.AddVertex(FDynamicMeshVertex(V));
+				}
+				for (const FIntVector& T : Tris)
+				{
+					MeshBuilder.AddTriangle(T[0], T[1], T[2]);
+				}
+
+				MeshBuilder.Draw(PDI, Transform.ToMatrixWithScale(), MaterialRenderProxy, SDPG_World, false, false);
+			}
+
+			// Draw the Local grid that MLLevelSet lives in.
+			if (Private::DrawMLLevelSetFlag == 2 || Private::DrawMLLevelSetFlag == 3)
+			{
+				TArray<FVector> LocalGridCorners;
+				LocalGridCorners.SetNum(8);
+				TUniformGrid<FReal, 3> MGrid = MLLevelSet.GetGrid();
+				TArray<FVector> MinMaxCorners;
+				MinMaxCorners.SetNum(2);
+				MinMaxCorners[0] = MGrid.MinCorner();
+				MinMaxCorners[1] = MGrid.MaxCorner();
+
+				for (int32 i1 = 0; i1 < 2; i1++)
+				{
+					for (int32 i2 = 0; i2 < 2; i2++)
+					{
+						for (int32 i3 = 0; i3 < 2; i3++)
+						{
+							int32 i = 4 * i1 + 2 * i2 + i3;
+							LocalGridCorners[i][0] = MinMaxCorners[i1][0];
+							LocalGridCorners[i][1] = MinMaxCorners[i2][1];
+							LocalGridCorners[i][2] = MinMaxCorners[i3][2];
+						}
+					}
+				}
+
+				const FVector P000 = Transform.TransformPosition(LocalGridCorners[0]);
+				const FVector P001 = Transform.TransformPosition(LocalGridCorners[1]);
+				const FVector P010 = Transform.TransformPosition(LocalGridCorners[2]);
+				const FVector P011 = Transform.TransformPosition(LocalGridCorners[3]);
+				const FVector P100 = Transform.TransformPosition(LocalGridCorners[4]);
+				const FVector P101 = Transform.TransformPosition(LocalGridCorners[5]);
+				const FVector P110 = Transform.TransformPosition(LocalGridCorners[6]);
+				const FVector P111 = Transform.TransformPosition(LocalGridCorners[7]);
+
+				PDI->AddReserveLines(SDPG_World, 12);
+				const FColor& Color = FColor::Purple;
+				const FColor& ColorZ = FColor::Blue;
+				const FColor& ColorY = FColor::Green;
+				const FColor& ColorX = FColor::Red;
+				PDI->DrawLine(P000, P001, ColorZ, SDPG_World);
+				PDI->DrawLine(P000, P010, ColorY, SDPG_World);
+				PDI->DrawLine(P000, P100, ColorX, SDPG_World);
+				PDI->DrawLine(P001, P011, Color, SDPG_World);
+				PDI->DrawLine(P001, P101, Color, SDPG_World);
+				PDI->DrawLine(P010, P011, Color, SDPG_World);
+				PDI->DrawLine(P010, P110, Color, SDPG_World);
+				PDI->DrawLine(P011, P111, Color, SDPG_World);
+				PDI->DrawLine(P100, P101, Color, SDPG_World);
+				PDI->DrawLine(P100, P110, Color, SDPG_World);
+				PDI->DrawLine(P101, P111, Color, SDPG_World);
+				PDI->DrawLine(P110, P111, Color, SDPG_World);
+			}
+
+			//Draw the training grid.
+			if (Private::DrawMLLevelSetFlag == 4 || Private::DrawMLLevelSetFlag == 5)
+			{
+				FVector3f LocalGridCorner = MLLevelSet.GetTrainingGridMin();
+
+				TArray<FVector3f> CornersXYZ;
+				CornersXYZ.SetNum(3);
+				for (int32 i = 0; i < 3; i++)
+				{
+					CornersXYZ[i] = LocalGridCorner + MLLevelSet.GetTrainingGridVector(i);
+				}
+
+				const FVector P000 = Transform.TransformPosition((FVector)LocalGridCorner);
+				const FVector P001 = Transform.TransformPosition((FVector)CornersXYZ[2]);
+				const FVector P010 = Transform.TransformPosition((FVector)CornersXYZ[1]);
+				const FVector P100 = Transform.TransformPosition((FVector)CornersXYZ[0]);
+
+				PDI->AddReserveLines(SDPG_World, 3);
+				const FColor& Color = FColor::Purple;
+				const FColor& ColorZ = FColor::Blue;
+				const FColor& ColorY = FColor::Green;
+				const FColor& ColorX = FColor::Red;
+				PDI->DrawLine(P000, P001, ColorZ, SDPG_World);
+				PDI->DrawLine(P000, P010, ColorY, SDPG_World);
+				PDI->DrawLine(P000, P100, ColorX, SDPG_World);
+			}
+		}
+		else
+#endif
+		{
+			DrawCoordinateSystem(PDI, Transform.GetRotation(), Transform.GetTranslation());
+		}
+	}
+
 	void FClothVisualizationNoGC::DrawBounds(FPrimitiveDrawInterface* PDI) const
 	{
 		if (!Solver)
@@ -1434,6 +1550,19 @@ namespace Chaos
 #endif
 								DrawSkinnedLevelSet(PDI, WeightedLevelset, Rotation, Position, Solver->GetLocalSpaceScale(), MaterialRenderProxy);
 
+							}
+							break;
+						case (ImplicitObjectType::MLLevelSet):
+							{
+								const FTransform CombinedTransform = FTransform(Rotation, Position);
+								const FMLLevelSet& MLLevelSet = Object->GetObjectChecked<FMLLevelSet>();
+								const FMaterialRenderProxy* MaterialRenderProxy =
+#if WITH_EDITOR
+									FMaterials::GetInstance().GetCollisionMaterial() ? FMaterials::GetInstance().GetCollisionMaterial()->GetRenderProxy() : nullptr;
+#else
+									nullptr;
+#endif
+								DrawMLLevelSet(PDI, CombinedTransform, MaterialRenderProxy, MLLevelSet);
 							}
 							break;
 						default:

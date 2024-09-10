@@ -21,6 +21,7 @@ namespace EAggCollisionShape
 		TaperedCapsule,
 		LevelSet,
 		SkinnedLevelSet,
+		MLLevelSet,
 
 		Unknown
 	};

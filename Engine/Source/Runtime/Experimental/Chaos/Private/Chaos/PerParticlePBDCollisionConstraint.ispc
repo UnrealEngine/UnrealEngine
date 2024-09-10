@@ -27,7 +27,10 @@ enum ImplicitObjectType
 	UnionClustered,
 	TaperedCapsule,
 	WeightedLatticeBone,
-	WeightedLatticeLevelSetType = 38, // == LevelSet | IsWeightedLattice (cannot use expressions like this in ISPC)
+	MLLevelSet,
+	MLLevelSetBone,
+	WeightedLatticeLevelSetType = 38, //== LevelSet | IsWeightedLattice (cannot use expressions like this in ISPC)
+
 
 	//Add entries above this line for serialization
 	IsWeightedLattice = 1 << 5,
@@ -714,6 +717,21 @@ export void ApplyPerParticleCollisionFastFriction(uniform FVector4f ParticlesPan
 					GetPhiWithNormalAndVelocityBone(CollisionParticles, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, (uniform int *uniform)&VelocityBone, i, PerGroupThickness, programCount, IMMask);
 					break;
 				}
+			case MLLevelSetBone:
+				{
+					Phi = PerGroupThickness + 10;
+					break;
+				}
+			case MLLevelSet:
+				{
+					uniform int IMMask;
+					if(IM != 0)
+					{
+						IMMask = lanemask();
+					}
+					GetPhiWithNormalAndVelocityBone(CollisionParticles, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, (uniform int *uniform)&VelocityBone, i, PerGroupThickness, programCount, IMMask);
+					break;
+				}
 			default:
 				{
 					uniform int IMMask;
@@ -808,9 +826,20 @@ export void ApplyPerParticleCollisionFastFrictionNoGroupCheck(uniform FVector4f 
 
 		for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
 		{
+
+			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
+			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
+			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
+			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+
+			if(Type == WeightedLatticeBone || Type == WeightedLatticeLevelSetType || Type == MLLevelSet || Type == MLLevelSetBone)
+			{
+				continue;
+			}
+
 			// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
 			const FVector3f TranslatedVec = P - CollisionX[i];
-			const FVector4f InverseR = QuatInverse(CollisionR[i]);
+			const uniform FVector4f InverseR = QuatInverse(CollisionR[i]);
 			const FVector3f PhiWithNormalInputFloat = VectorQuaternionRotateVector(InverseR, TranslatedVec);
 			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
 			FVector NormalReal;
@@ -818,12 +847,6 @@ export void ApplyPerParticleCollisionFastFrictionNoGroupCheck(uniform FVector4f 
 			FVector3f Normal;
 			float Phi;
 
-			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
-			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
-			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
-			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
-
-			int32 VelocityBone = i;
 			switch(Type)
 			{
 			case Sphere:
@@ -862,18 +885,15 @@ export void ApplyPerParticleCollisionFastFrictionNoGroupCheck(uniform FVector4f 
 					break;
 				}
 			case WeightedLatticeBone:
+			case WeightedLatticeLevelSetType: // Skip these here. They're done in a separate pass with batched calls to PhiAndNormal
 				{
 					Phi = PerGroupThickness + 10;
 					break;
 				}
-			case WeightedLatticeLevelSetType:
+			case MLLevelSet:
+			case MLLevelSetBone: // Skip these here. They're done in a separate pass with batched calls to PhiAndNormal
 				{
-					uniform int IMMask;
-					if(IM != 0)
-					{
-						IMMask = lanemask();
-					}
-					GetPhiWithNormalAndVelocityBoneCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, (uniform int *uniform)&VelocityBone, i, PerGroupThickness, programCount, IMMask);
+					Phi = PerGroupThickness + 10;
 					break;
 				}
 			default:
@@ -895,44 +915,80 @@ export void ApplyPerParticleCollisionFastFrictionNoGroupCheck(uniform FVector4f 
 				// TransformVector. Scale is 1 so that part can be removed.
 				const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR[i], Normal);
 				P = P + (Penetration * NormalWorld);
-				if(Type == WeightedLatticeLevelSetType)
-				{
-					#pragma ignore warning(perf)
-					const FVector3f CollisionXVal = CollisionX[VelocityBone];
-					const FVector3f VectorToPoint = P - CollisionXVal;
-					const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
-					
-					#pragma ignore warning(perf)
-					const FVector3f CollisionVVal = CollisionV[VelocityBone];
-					#pragma ignore warning(perf)
-					const FVector3f CollisionWVal = CollisionW[VelocityBone];
-					const FVector3f RelativeDisplacement = (P - X) - (CollisionVVal + VectorCross(CollisionWVal, VectorToPoint)) * Dt; // This corresponds to the tangential velocity multiplied by dt (friction will drive this to zero if it is high enough)
-					const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement, NormalWorld) * NormalWorld; // Project displacement into the tangential plane
-					const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
+				const FVector3f VectorToPoint = P - CollisionX[i];
+				const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
 
-					const float PositionCorrection = min(Penetration * PerGroupFriction, RelativeDisplacementTangentLength);
-					const float CorrectionRatio = select(RelativeDisplacementTangentLength < FLOAT_SMALL_NUMBER, 0.0f, PositionCorrection / RelativeDisplacementTangentLength);
-					P = P - (CorrectionRatio * RelativeDisplacementTangent);
-				
-				}
-				else
-				{
-					const FVector3f VectorToPoint = P - CollisionX[i];
-					const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+				const FVector3f RelativeDisplacement = (P - X) - (CollisionV[i] + VectorCross(CollisionW[i], VectorToPoint)) * Dt; // This corresponds to the tangential velocity multiplied by dt (friction will drive this to zero if it is high enough)
+				const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement, NormalWorld) * NormalWorld; // Project displacement into the tangential plane
+				const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
 
-					const FVector3f RelativeDisplacement = (P - X) - (CollisionV[i] + VectorCross(CollisionW[i], VectorToPoint)) * Dt; // This corresponds to the tangential velocity multiplied by dt (friction will drive this to zero if it is high enough)
-					const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement, NormalWorld) * NormalWorld; // Project displacement into the tangential plane
-					const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
-
-					const float PositionCorrection = min(Penetration * PerGroupFriction, RelativeDisplacementTangentLength);
-					const float CorrectionRatio = select(RelativeDisplacementTangentLength < FLOAT_SMALL_NUMBER, 0.0f, PositionCorrection / RelativeDisplacementTangentLength);
-					P = P - (CorrectionRatio * RelativeDisplacementTangent);
-				}
+				const float PositionCorrection = min(Penetration * PerGroupFriction, RelativeDisplacementTangentLength);
+				const float CorrectionRatio = select(RelativeDisplacementTangentLength < FLOAT_SMALL_NUMBER, 0.0f, PositionCorrection / RelativeDisplacementTangentLength);
+				P = P - (CorrectionRatio * RelativeDisplacementTangent);
 			}
 		}
 
 		if(IM != 0)
 		{
+			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+		}
+	}
+}
+
+export void ApplyPerParticleCollisionFastFrictionBatchedPhiAndNormal(uniform FVector4f ParticlesPandInvM[],
+													const uniform FVector3f ParticlesX[],
+													const uniform int CollisionIndex,
+													const uniform float BatchPhis[],
+													const uniform FVector3f BatchNormals[],
+													const uniform int BatchVelocityBones[],
+													const uniform FVector3f CollisionV[],
+													const uniform FVector3f CollisionX[],
+													const uniform FVector3f CollisionW[],
+													const uniform FVector4f& CollisionR,
+													const uniform float PerGroupFriction,
+													const uniform float PerGroupThickness,
+													const uniform float Dt,
+													const uniform int InnerCollisionCount,
+													const uniform int OuterParticleBatchBegin,
+													const uniform int OuterParticleBatchEnd)
+{
+	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	{
+		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+		varying FVector3f P;
+		varying float IM;
+		UnzipPandInvM(PandInvM, P, IM);
+
+		const float Phi = BatchPhis[Index];
+
+		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		if(IM != 0 && Penetration > 0.0f)
+		{
+			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
+
+			// TransformVector. Scale is 1 so that part can be removed.
+			const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR, Normal);
+			P = P + (Penetration * NormalWorld);
+
+			const int VelocityBone = BatchVelocityBones[Index] >= 0 && BatchVelocityBones[Index] < InnerCollisionCount ? BatchVelocityBones[Index] : CollisionIndex;
+
+			#pragma ignore warning(perf)
+			const FVector3f CollisionXVal = CollisionX[VelocityBone];
+			const FVector3f VectorToPoint = P - CollisionXVal;
+			const FVector3f X = VectorLoad(&ParticlesX[extract(Index, 0)]);
+					
+			#pragma ignore warning(perf)
+			const FVector3f CollisionVVal = CollisionV[VelocityBone];
+			#pragma ignore warning(perf)
+			const FVector3f CollisionWVal = CollisionW[VelocityBone];
+			const FVector3f RelativeDisplacement = (P - X) - (CollisionVVal + VectorCross(CollisionWVal, VectorToPoint)) * Dt; // This corresponds to the tangential velocity multiplied by dt (friction will drive this to zero if it is high enough)
+			const FVector3f RelativeDisplacementTangent = RelativeDisplacement - VectorDot(RelativeDisplacement, NormalWorld) * NormalWorld; // Project displacement into the tangential plane
+			const float RelativeDisplacementTangentLength = VectorSize(RelativeDisplacementTangent);
+
+			const float PositionCorrection = min(Penetration * PerGroupFriction, RelativeDisplacementTangentLength);
+			const float CorrectionRatio = select(RelativeDisplacementTangentLength < FLOAT_SMALL_NUMBER, 0.0f, PositionCorrection / RelativeDisplacementTangentLength);
+			P = P - (CorrectionRatio * RelativeDisplacementTangent);
+			
 			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
 		}
 	}
@@ -1114,6 +1170,16 @@ export void ApplyPerParticleCollisionNoFrictionNoGroupCheck(uniform FVector4f Pa
 
 		for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
 		{
+			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
+			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
+			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
+			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
+
+			if(Type == WeightedLatticeBone || Type == WeightedLatticeLevelSetType || Type == MLLevelSet || Type == MLLevelSetBone)
+			{
+				continue;
+			}
+
 			// InverseTransformPosition. Can skip Scale calculation because it is 1 for xyz.
 			const FVector3f TranslatedVec = P - CollisionX[i];
 			const FVector4f InverseR = QuatInverse(CollisionR[i]);
@@ -1124,10 +1190,6 @@ export void ApplyPerParticleCollisionNoFrictionNoGroupCheck(uniform FVector4f Pa
 			FVector3f Normal;
 			float Phi;
 
-			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
-			const uniform uint8 *uniform Ptr = GeometryPtr[i].Ptr;
-			const uniform uint8 *uniform TypedPtr = Ptr + SizeofFImplicitObject;
-			const uniform uint8 Type = Ptr[OffsetofGeometryType] & 0x3F;
 
 			switch(Type)
 			{
@@ -1167,6 +1229,13 @@ export void ApplyPerParticleCollisionNoFrictionNoGroupCheck(uniform FVector4f Pa
 					break;
 				}
 			case WeightedLatticeBone:
+			case WeightedLatticeLevelSetType: // Skip these here. They're done in a separate pass with batched calls to PhiAndNormal
+				{
+					Phi = PerGroupThickness + 10;
+					break;
+				}
+			case MLLevelSet:
+			case MLLevelSetBone: // Skip these here. They're done in a separate pass with batched calls to PhiAndNormal
 				{
 					Phi = PerGroupThickness + 10;
 					break;
@@ -1195,6 +1264,38 @@ export void ApplyPerParticleCollisionNoFrictionNoGroupCheck(uniform FVector4f Pa
 
 		if(IM != 0)
 		{
+			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
+		}
+	}
+}
+
+export void ApplyPerParticleCollisionNoFrictionBatchedPhiAndNormal(uniform FVector4f ParticlesPandInvM[],
+												const uniform float BatchPhis[],
+												const uniform FVector3f BatchNormals[],
+												const uniform FVector4f& CollisionR,
+												const uniform float PerGroupThickness,
+												const uniform float Dt,
+												const uniform int OuterParticleBatchBegin,
+												const uniform int OuterParticleBatchEnd)
+{
+
+	foreach(Index = OuterParticleBatchBegin ... OuterParticleBatchEnd)
+	{
+		const FVector4f PandInvM = VectorLoad(&ParticlesPandInvM[extract(Index, 0)]);
+		varying FVector3f P;
+		varying float IM;
+		UnzipPandInvM(PandInvM, P, IM);
+
+		const float Phi = BatchPhis[Index];
+
+		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		if(IM != 0 && Penetration > 0.0f)
+		{
+			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
+
+			// TransformVector. Scale is 1 so that part can be removed.
+			const FVector3f NormalWorld = VectorQuaternionRotateVector(CollisionR, Normal);
+			P = P + (Penetration * NormalWorld);
 			VectorStore(&ParticlesPandInvM[extract(Index, 0)], SetVector4(P, IM));
 		}
 	}

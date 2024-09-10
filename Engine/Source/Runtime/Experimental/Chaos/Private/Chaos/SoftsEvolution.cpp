@@ -6,6 +6,12 @@
 
 namespace Chaos::Softs {
 
+bool bPostTimestepCollisionUpdate = false;
+#if !UE_BUILD_SHIPPING
+static FAutoConsoleVariableRef CVarClothbPostTimestepCollisionUpdate(TEXT("p.Chaos.Cloth.PostTimestepCollisionUpdate"), bPostTimestepCollisionUpdate, TEXT("Do collision update at the end of the timestep instead of the beginning [def: false]"));
+
+#endif
+
 namespace Private
 {
 namespace EvolutionSolverDefault
@@ -508,6 +514,20 @@ void FEvolution::AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 Ti
 				}
 			}
 		}
+
+		{
+			if (bDoCollisionPerTimestep && !bPostTimestepCollisionUpdate)		
+			{	
+				// Presubstep Collision Rules
+				TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_PreSubstepCollisionRules);
+				TConstArrayView<PBDCollisionConstraintRuleFunc> PerIterationCollisionConstraintRules(SoftBodies.PerIterationCollisionPBDConstraintRules[SoftBodyId]);
+				for (const PBDCollisionConstraintRuleFunc& ConstraintRule : PerIterationCollisionConstraintRules)
+				{
+					ConstraintRule(SoftBodies.ParticleRanges[SoftBodyId], Dt, ActiveCollisionRanges);
+				}		
+			}
+		}
+
 		{
 			// Parallel Inits
 			TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_PostInitialGuessParallelInits);
@@ -540,10 +560,13 @@ void FEvolution::AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 Ti
 						ConstraintRule(SoftBodies.ParticleRanges[SoftBodyId], Dt);
 					}
 
-					TConstArrayView<PBDCollisionConstraintRuleFunc> PerIterationCollisionConstraintRules(SoftBodies.PerIterationCollisionPBDConstraintRules[SoftBodyId]);
-					for (const PBDCollisionConstraintRuleFunc& ConstraintRule : PerIterationCollisionConstraintRules)
+					if (!bDoCollisionPerTimestep)
 					{
-						ConstraintRule(SoftBodies.ParticleRanges[SoftBodyId], Dt, ActiveCollisionRanges);
+						TConstArrayView<PBDCollisionConstraintRuleFunc> PerIterationCollisionConstraintRules(SoftBodies.PerIterationCollisionPBDConstraintRules[SoftBodyId]);
+						for (const PBDCollisionConstraintRuleFunc& ConstraintRule : PerIterationCollisionConstraintRules)
+						{
+							ConstraintRule(SoftBodies.ParticleRanges[SoftBodyId], Dt, ActiveCollisionRanges);
+						}
 					}
 
 					TConstArrayView<PBDConstraintRuleFunc> PerIterationPostCollisionsConstraintRules(SoftBodies.PerIterationPostCollisionsPBDConstraintRules[SoftBodyId]);
@@ -569,6 +592,18 @@ void FEvolution::AdvanceOneTimeStepInternal(const FSolverReal Dt, const int32 Ti
 		else
 		{
 			Private::CopyVtoVPrev(SoftBodies.ParticleRanges[SoftBodyId]);
+		}
+
+		{
+			if (bDoCollisionPerTimestep && bPostTimestepCollisionUpdate)		
+			{	
+				TRACE_CPUPROFILER_EVENT_SCOPE(FSoftsEvolution_AdvanceOneTimeStepInternal_PostSubstepCollisionRules);
+				TConstArrayView<PBDCollisionConstraintRuleFunc> PerIterationCollisionConstraintRules(SoftBodies.PerIterationCollisionPBDConstraintRules[SoftBodyId]);
+				for (const PBDCollisionConstraintRuleFunc& ConstraintRule : PerIterationCollisionConstraintRules)
+				{
+					ConstraintRule(SoftBodies.ParticleRanges[SoftBodyId], Dt, ActiveCollisionRanges);
+				}		
+			}
 		}
 		
 		// Linear system update... currently we don't have any cross-softbody constraints. 

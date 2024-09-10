@@ -212,6 +212,8 @@ public:
 	bool GetDoQuasistatics() const { return bDoQuasistatics; }
 	void SetDisableTimeDependentNumIterations(bool bDisable) { bDisableTimeDependentNumIterations = bDisable; }
 	CHAOS_API void SetSolverProperties(const FCollectionPropertyConstFacade& PropertyCollection);
+	bool DoCollisionPerTimestep() const { return bDoCollisionPerTimestep; }
+	void SetDoCollisionPerTimestep(bool bInDoCollisionPerTimestep) { bDoCollisionPerTimestep = bInDoCollisionPerTimestep; }
 
 private:
 
@@ -436,6 +438,8 @@ private:
 	bool bDoQuasistatics;
 	FSolverReal SolverFrequency; 
 	FLinearSystemParameters LinearSystemParameters; // Per-solver parameters that need to be passed to the linear system solver
+	bool bDoCollisionPerTimestep = false; // Use PlanarConstraints
+
 
 	// Per-Particle data
 	FSolverParticles Particles;

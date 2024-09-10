@@ -45,6 +45,13 @@ namespace Chaos
 			TArray<int32> MappedSkinnedBones;
 		};
 
+		struct FMLLevelSetCollisionData
+		{
+			const TSharedPtr<Chaos::FMLLevelSet> MLLevelSet;
+			int32 ParentBoneIndex;
+			TArray<int32> MappedActiveBoneIndices;
+		};
+
 		CHAOSCLOTH_API FClothingSimulationCollider(const UPhysicsAsset* InPhysicsAsset, const FReferenceSkeleton* InReferenceSkeleton);
 		CHAOSCLOTH_API ~FClothingSimulationCollider();
 
@@ -93,6 +100,7 @@ namespace Chaos
 		// ---- End of the debugging and visualization functions ----
 
 		// Extract all collisions from the physics asset into a more cloth friendly format
+		UE_DEPRECATED(5.5, "Use the version that includes MLLevelSetCollisions.")
 		CHAOSCLOTH_API static void ExtractPhysicsAssetCollision(
 			const UPhysicsAsset* PhysicsAsset,
 			const FReferenceSkeleton* ReferenceSkeleton,
@@ -103,7 +111,19 @@ namespace Chaos
 			bool bUseSphylOnly = false,
 			bool bSkipMissingBones = false);
 
-	private:
+		// Extract all collisions from the physics asset into a more cloth friendly format
+		CHAOSCLOTH_API static void ExtractPhysicsAssetCollision(
+			const UPhysicsAsset* PhysicsAsset,
+			const FReferenceSkeleton* ReferenceSkeleton,
+			FClothCollisionData& ClothCollisionData,
+			TArray<FLevelSetCollisionData>& LevelSetCollisions,
+			TArray<FSkinnedLevelSetCollisionData>& SkinnedLevelSetCollisions,
+			TArray<FMLLevelSetCollisionData>& MLLevelSetCollisions,
+			TArray<int32>& UsedBoneIndices,
+			bool bUseSphylOnly = false,
+			bool bSkipMissingBones = false);
+
+	private:	
 		CHAOSCLOTH_API int32 GetNumGeometries(int32 InSlotIndex) const;
 
 		// Return the collision particle range ID for the specified slot being LODLess, external, or any of the LODs collision.

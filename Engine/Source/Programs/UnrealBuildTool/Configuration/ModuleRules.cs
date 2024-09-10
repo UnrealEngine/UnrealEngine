@@ -1659,6 +1659,7 @@ namespace UnrealBuildTool
 					"PhysicsCore",
 					"ChaosCore",
 					"Chaos",
+					"NNE",
 					}
 				);
 

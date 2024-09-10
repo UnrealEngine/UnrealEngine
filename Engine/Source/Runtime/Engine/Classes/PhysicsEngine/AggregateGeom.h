@@ -6,6 +6,7 @@
 #include "UObject/ObjectMacros.h"
 #include "PhysicsEngine/ConvexElem.h"
 #include "PhysicsEngine/LevelSetElem.h"
+#include "PhysicsEngine/MLLevelSetElem.h"
 #include "PhysicsEngine/BoxElem.h"
 #include "PhysicsEngine/SkinnedLevelSetElem.h"
 #include "PhysicsEngine/SphereElem.h"
@@ -43,6 +44,9 @@ struct FKAggregateGeom
 	UPROPERTY(EditAnywhere, editfixedsize, Category = "Aggregate Geometry", meta = (DisplayName = "(Experimental) Skinned Level Sets", TitleProperty = "Name"), Experimental)
 	TArray<FKSkinnedLevelSetElem> SkinnedLevelSetElems;
 
+	UPROPERTY(EditAnywhere, editfixedsize, Category = "Aggregate Geometry", meta = (DisplayName = "(Experimental) ML Level Sets"))
+	TArray<FKMLLevelSetElem> MLLevelSetElems;
+
 	FKAggregateGeom()
 		: RenderInfoPtr(nullptr)
 	{
@@ -63,12 +67,12 @@ struct FKAggregateGeom
 
 	int32 GetElementCount() const
 	{
-		return SphereElems.Num() + SphylElems.Num() + BoxElems.Num() + ConvexElems.Num() + TaperedCapsuleElems.Num() + LevelSetElems.Num() + SkinnedLevelSetElems.Num();
+		return SphereElems.Num() + SphylElems.Num() + BoxElems.Num() + ConvexElems.Num() + TaperedCapsuleElems.Num() + LevelSetElems.Num() + SkinnedLevelSetElems.Num() + MLLevelSetElems.Num();
 	}
 
 	ENGINE_API int32 GetElementCount(EAggCollisionShape::Type Type) const;
 
-	SIZE_T GetAllocatedSize() const { return SphereElems.GetAllocatedSize() + SphylElems.GetAllocatedSize() + BoxElems.GetAllocatedSize() + ConvexElems.GetAllocatedSize() + TaperedCapsuleElems.GetAllocatedSize() + LevelSetElems.GetAllocatedSize() + SkinnedLevelSetElems.GetAllocatedSize(); }
+	SIZE_T GetAllocatedSize() const { return SphereElems.GetAllocatedSize() + SphylElems.GetAllocatedSize() + BoxElems.GetAllocatedSize() + ConvexElems.GetAllocatedSize() + TaperedCapsuleElems.GetAllocatedSize() + LevelSetElems.GetAllocatedSize() + SkinnedLevelSetElems.GetAllocatedSize() + MLLevelSetElems.GetAllocatedSize(); }
 
 	FKShapeElem* GetElement(const EAggCollisionShape::Type Type, const int32 Index)
 	{
@@ -88,6 +92,8 @@ struct FKAggregateGeom
 			if (ensure(LevelSetElems.IsValidIndex(Index))) { return &LevelSetElems[Index]; }
 		case EAggCollisionShape::SkinnedLevelSet:
 			if (ensure(SkinnedLevelSetElems.IsValidIndex(Index))) { return &SkinnedLevelSetElems[Index]; }
+		case EAggCollisionShape::MLLevelSet:
+			if (ensure(MLLevelSetElems.IsValidIndex(Index))) { return &MLLevelSetElems[Index]; }
 		default:
 			ensure(false);
 			return nullptr;
@@ -130,6 +136,8 @@ struct FKAggregateGeom
 		if (Index < LevelSetElems.Num()) { return &LevelSetElems[Index]; }
 		Index -= LevelSetElems.Num();
 		if (Index < SkinnedLevelSetElems.Num()) { return &SkinnedLevelSetElems[Index]; }
+		Index -= SkinnedLevelSetElems.Num();
+		if (Index < MLLevelSetElems.Num()) { return &MLLevelSetElems[Index]; }
 		ensure(false);
 		return nullptr;
 	}
@@ -163,6 +171,10 @@ struct FKAggregateGeom
 		else if (const FKShapeElem* FoundSkinnedLevelSetElem = GetElementByName<FKSkinnedLevelSetElem>(MakeArrayView(SkinnedLevelSetElems), InName))
 		{
 			return FoundSkinnedLevelSetElem;
+		}
+		else if (const FKShapeElem* FoundMLLevelSetElem = GetElementByName<FKMLLevelSetElem>(MakeArrayView(MLLevelSetElems), InName))
+		{
+			return FoundMLLevelSetElem;
 		}
 
 		return nullptr;
@@ -219,6 +231,12 @@ struct FKAggregateGeom
 			return FoundIndex + StartIndex;
 		}
 
+		FoundIndex = GetElementIndexByName<FKMLLevelSetElem>(MakeArrayView(MLLevelSetElems), InName);
+		if (FoundIndex != INDEX_NONE)
+		{
+			return FoundIndex;
+		}
+
 		return INDEX_NONE;
 	}
 
@@ -253,7 +271,7 @@ struct FKAggregateGeom
 		TaperedCapsuleElems.Empty();
 		LevelSetElems.Empty();
 		SkinnedLevelSetElems.Empty();
-
+		MLLevelSetElems.Empty();
 		FreeRenderInfo();
 	}
 
@@ -298,6 +316,7 @@ private:
 		TaperedCapsuleElems = Other.TaperedCapsuleElems;
 		LevelSetElems = Other.LevelSetElems;
 		SkinnedLevelSetElems = Other.SkinnedLevelSetElems;
+		MLLevelSetElems = Other.MLLevelSetElems;
 	}
 
 	template <class T>

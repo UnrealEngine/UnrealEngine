@@ -39,6 +39,7 @@
 #include "PhysicsEngine/Experimental/ChaosCooking.h"
 #include "PhysicsEngine/SphylElem.h"
 #include "PhysicsEngine/TaperedCapsuleElem.h"
+#include "PhysicsEngine/MLLevelSetElem.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -184,6 +185,7 @@ void UBodySetup::AddCollisionFrom(const FKAggregateGeom& FromAggGeom)
 	}
 
 	AggGeom.LevelSetElems.Append(FromAggGeom.LevelSetElems);
+	AggGeom.MLLevelSetElems.Append(FromAggGeom.MLLevelSetElems);
 }
 
 namespace
@@ -2325,6 +2327,14 @@ void FKSkinnedLevelSetElem::CloneElem(const FKSkinnedLevelSetElem& Other)
 {
 	Super::CloneElem(Other);
 	WeightedLatticeLevelSet = Other.WeightedLatticeLevelSet;
+}
+
+void FKMLLevelSetElem::CloneElem(const FKMLLevelSetElem& Other)
+{
+	Super::CloneElem(Other);
+	MLLevelSet = Other.MLLevelSet;
+	NNESignedDistanceModelData = Other.NNESignedDistanceModelData;
+	NNEIncorrectZoneModelData = Other.NNEIncorrectZoneModelData;
 }
 
 #if WITH_EDITOR

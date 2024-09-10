@@ -23,6 +23,7 @@
 #include "Styling/AppStyle.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
 #include "Chaos/Levelset.h"
+#include "Chaos/MLLevelset.h"
 
 namespace
 {
@@ -248,6 +249,12 @@ FTransform UPhysicsAssetEditorSkeletalMeshComponent::GetPrimitiveTransform(const
 		PrimTM.ScaleTranslation(Scale3D);
 		return PrimTM * BoneTM;
 	}
+	else if (PrimType == EAggCollisionShape::MLLevelSet)
+	{
+		FTransform PrimTM = ManTM * SharedBodySetup->AggGeom.MLLevelSetElems[PrimIndex].GetTransform();
+		PrimTM.ScaleTranslation(Scale3D);
+		return PrimTM * BoneTM;
+	}
 
 	// Should never reach here
 	check(0);
@@ -372,6 +379,7 @@ void UPhysicsAssetEditorSkeletalMeshComponent::RefreshBoneTransforms(FActorCompo
 		bNeedToFlipSpaceBaseBuffers = true;
 	}
 	UpdateSkinnedLevelSets();
+	UpdateMLLevelSets();
 }
 
 void UPhysicsAssetEditorSkeletalMeshComponent::AddImpulseAtLocation(FVector Impulse, FVector Location, FName BoneName)
@@ -477,6 +485,49 @@ void UPhysicsAssetEditorSkeletalMeshComponent::UpdateSkinnedLevelSets()
 						}
 
 						SkinnedLevelSet.WeightedLevelSet()->DeformPoints(Transforms);
+					}
+				}
+			}
+		}
+	}
+}
+
+void UPhysicsAssetEditorSkeletalMeshComponent::UpdateMLLevelSets()
+{
+	UPhysicsAsset* const PhysicsAsset = GetPhysicsAsset();
+	if (!PhysicsAsset)
+	{
+		return;
+	}
+	for (int32 i = 0; i < PhysicsAsset->SkeletalBodySetups.Num(); ++i)
+	{
+		const int32 BoneIndex = GetBoneIndex(PhysicsAsset->SkeletalBodySetups[i]->BoneName);
+		if (BoneIndex != INDEX_NONE)
+		{
+			FKAggregateGeom* const AggGeom = &PhysicsAsset->SkeletalBodySetups[i]->AggGeom;
+			if (AggGeom)
+			{
+				for (FKMLLevelSetElem& MLLevelsetElem : AggGeom->MLLevelSetElems)
+				{
+					if (MLLevelsetElem.GetMLLevelSet().IsValid())
+					{
+						const TArray<FName>& ActiveBoneNames = MLLevelsetElem.GetMLLevelSet()->GetActiveBoneNames();
+						TArray<FTransform> RelativeActiveBoneTransforms;
+						RelativeActiveBoneTransforms.SetNum(ActiveBoneNames.Num());
+						const FTransform ParentRootTransformInv = GetBoneTransform(BoneIndex, FTransform::Identity).Inverse();
+						for (int32 ActiveBoneIndex = 0; ActiveBoneIndex < ActiveBoneNames.Num(); ActiveBoneIndex++)
+						{
+							int32 LocalActiveBoneIndex = GetBoneIndex(ActiveBoneNames[ActiveBoneIndex]);
+							if (LocalActiveBoneIndex != INDEX_NONE)
+							{
+								RelativeActiveBoneTransforms[ActiveBoneIndex] = GetBoneTransform(LocalActiveBoneIndex, ParentRootTransformInv);							
+							}
+							else
+							{
+								RelativeActiveBoneTransforms[ActiveBoneIndex] = ParentRootTransformInv;
+							}							
+						}
+						MLLevelsetElem.GetMLLevelSet()->UpdateActiveBonesRelativeTransformsAndUpdateDebugPhi(RelativeActiveBoneTransforms);
 					}
 				}
 			}

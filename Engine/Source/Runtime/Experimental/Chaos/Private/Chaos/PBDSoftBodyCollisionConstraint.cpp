@@ -2,6 +2,7 @@
 
 #include "Chaos/PBDSoftBodyCollisionConstraint.h"
 #include "Chaos/Levelset.h"
+#include "Chaos/MLLevelset.h"
 #include "Chaos/SoftsEvolutionLinearSystem.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
 #include "ChaosStats.h"
@@ -30,6 +31,8 @@ static_assert(ispc::ImplicitObjectType::TaperedCapsule == Chaos::ImplicitObjectT
 static_assert(ispc::ImplicitObjectType::Convex == Chaos::ImplicitObjectType::Convex);
 static_assert(ispc::ImplicitObjectType::WeightedLatticeBone == Chaos::ImplicitObjectType::WeightedLatticeBone);
 static_assert(ispc::ImplicitObjectType::IsWeightedLattice == Chaos::ImplicitObjectType::IsWeightedLattice);
+static_assert(ispc::ImplicitObjectType::MLLevelSet == Chaos::ImplicitObjectType::MLLevelSet);
+static_assert(ispc::ImplicitObjectType::MLLevelSetBone == Chaos::ImplicitObjectType::MLLevelSetBone);
 static_assert(ispc::ImplicitObjectType::WeightedLatticeLevelSetType == (Chaos::ImplicitObjectType::IsWeightedLattice | Chaos::ImplicitObjectType::LevelSet));
 static_assert(sizeof(ispc::TArray) == sizeof(TArray<int>));
 // Sphere
@@ -116,9 +119,11 @@ static FAutoConsoleVariableRef CVarChaosSoftBodyCollisionISPCEnabled(TEXT("p.Cha
 #endif
 #endif
 
+static int MLLevelSetParallelize = 0;
 static int32 Chaos_SoftBodyCollision_ISPC_ParallelBatchSize = 128;
 #if !UE_BUILD_SHIPPING
 FAutoConsoleVariableRef CVarChaosSoftBodyCollisionISPCParallelBatchSize(TEXT("p.Chaos.SoftBodyCollision.ISPC.ParallelBatchSize"), Chaos_SoftBodyCollision_ISPC_ParallelBatchSize, TEXT("Parallel batch size for ISPC"));
+static FAutoConsoleVariableRef CVarChaosMLLevelSetParallelize(TEXT("p.Chaos.Cloth.ParallelizeMLLevelSet"), MLLevelSetParallelize, TEXT("Parallelize MLLevelSet Call: 0 = No, 1 = Yes"));
 #endif
 
 namespace Chaos::Softs {
@@ -126,8 +131,7 @@ namespace Chaos::Softs {
 // Helper function to call PhiWithNormal and return data to ISPC
 extern "C" void GetPhiWithNormalCollisionParticleRange(const uint8 * CollisionParticlesRange, const FSolverReal * InV, FSolverReal * Normal, FSolverReal * Phi, const int32 i, const int32 ProgramCount, const int32 Mask)
 {
-	const FSolverCollisionParticlesRange& C = *(const FSolverCollisionParticlesRange*)CollisionParticlesRange;
-
+	const FSolverCollisionParticlesRange& C = *(const FSolverCollisionParticlesRange*)CollisionParticlesRange;	
 	for (int32 Index = 0; Index < ProgramCount; ++Index)
 	{
 		if (Mask & (1 << Index))
@@ -239,7 +243,11 @@ void FPBDSoftBodyCollisionConstraintBase::Apply(FSolverParticlesRange& Particles
 	{
 		if (bWithFriction)
 		{
-			if (bRealTypeCompatibleWithISPC && bChaos_SoftBodyCollision_ISPC_Enabled)
+			if (bDoCollisionPerTimestep)
+			{	
+				ApplyInternalISPCPerTimestep<true>(Particles, Dt, CollisionParticles);				
+			}
+			else if (bRealTypeCompatibleWithISPC && bChaos_SoftBodyCollision_ISPC_Enabled)
 			{
 				ApplyInternalISPC<true>(Particles, Dt, CollisionParticles);
 			}
@@ -254,7 +262,11 @@ void FPBDSoftBodyCollisionConstraintBase::Apply(FSolverParticlesRange& Particles
 		}
 		else
 		{
-			if (bRealTypeCompatibleWithISPC && bChaos_SoftBodyCollision_ISPC_Enabled)
+			if (bDoCollisionPerTimestep)
+			{
+				ApplyInternalISPCPerTimestep<false>(Particles, Dt, CollisionParticles);				
+			}
+			else if (bRealTypeCompatibleWithISPC && bChaos_SoftBodyCollision_ISPC_Enabled)
 			{
 				ApplyInternalISPC<false>(Particles, Dt, CollisionParticles);
 			}
@@ -287,36 +299,25 @@ void FPBDSoftBodyCollisionConstraintBase::ApplyInternal(FSolverParticlesRange& P
 		{
 			for(int32 CollisionIndex = 0; CollisionIndex < CollisionParticlesRange.GetRangeSize(); ++CollisionIndex)
 			{
-				if (CollisionParticlesRange.GetGeometry(CollisionIndex)->GetType() == Chaos::ImplicitObjectType::WeightedLatticeBone)
+				const Chaos::EImplicitObjectType CollisionType = CollisionParticlesRange.GetGeometry(CollisionIndex)->GetType();
+				if ( CollisionType == Chaos::ImplicitObjectType::WeightedLatticeBone || CollisionType == TWeightedLatticeImplicitObject<FLevelSet>::StaticType())
 				{
+					// Skip skinned levelsets here. We will do a batch query for those in a second pass to match ISPC.
+					continue;
+				}
+
+				if (CollisionType == Chaos::ImplicitObjectType::MLLevelSetBone || CollisionType == Chaos::ImplicitObjectType::MLLevelSet)
+				{
+					// Skip  mllevelsets here. 
 					continue;
 				}
 
 				const FSolverRigidTransform3 Frame(CollisionParticlesRange.GetX(CollisionIndex), CollisionParticlesRange.R(CollisionIndex));
 				const FVec3 RigidSpacePosition(Frame.InverseTransformPosition(PAndInvM[Index].P));  // PhiWithNormal requires FReal based arguments
 				FVec3 ImplicitNormal;                                                                // since implicits don't use FSolverReal
-				FSolverReal Phi;
-				int32 VelocityBone = CollisionIndex;
-				FSolverReal Penetration;
-				if (const TWeightedLatticeImplicitObject<FLevelSet>* LevelSet = CollisionParticlesRange.GetGeometry(CollisionIndex)->GetObject< TWeightedLatticeImplicitObject<FLevelSet> >())
-				{
-					FWeightedLatticeImplicitObject::FEmbeddingCoordinate SurfaceCoord;
-					Phi = (FSolverReal)LevelSet->PhiWithNormalAndSurfacePoint(RigidSpacePosition, ImplicitNormal, SurfaceCoord);
-					Penetration = CollisionThickness - Phi; // This is related to the Normal impulse
-					if (bWithFriction && Penetration > (FSolverReal)0.)
-					{
-						const int32 StrongestBone = SurfaceCoord.GreatestInfluenceBone(LevelSet->GetBoneData());
-						if (StrongestBone != INDEX_NONE)
-						{
-							VelocityBone = LevelSet->GetSolverBoneIndices()[StrongestBone];
-						}
-					}
-				}
-				else
-				{
-					Phi = (FSolverReal)CollisionParticlesRange.GetGeometry(CollisionIndex)->PhiWithNormal(RigidSpacePosition, ImplicitNormal);
-					Penetration = CollisionThickness - Phi; // This is related to the Normal impulse
-				}
+				const FSolverReal Phi = (FSolverReal)CollisionParticlesRange.GetGeometry(CollisionIndex)->PhiWithNormal(RigidSpacePosition, ImplicitNormal);
+				const int32 VelocityBone = CollisionIndex;
+				const FSolverReal Penetration = CollisionThickness - Phi; // This is related to the Normal impulse
 				const FSolverVec3 Normal(ImplicitNormal);
 
 				if (Penetration > (FSolverReal)0.)
@@ -354,6 +355,74 @@ void FPBDSoftBodyCollisionConstraintBase::ApplyInternal(FSolverParticlesRange& P
 			}
 		}
 	});
+
+	// Skinned levelset passes
+	for (const FSolverCollisionParticlesRange& CollisionParticlesRange : CollisionParticles)
+	{
+		for (int32 CollisionIndex = 0; CollisionIndex < CollisionParticlesRange.GetRangeSize(); ++CollisionIndex)
+		{
+			if (const TWeightedLatticeImplicitObject<FLevelSet>* const LevelSet = CollisionParticlesRange.GetGeometry(CollisionIndex)->GetObject< TWeightedLatticeImplicitObject<FLevelSet> >())
+			{
+				const FSolverRigidTransform3 Frame(CollisionParticlesRange.X(CollisionIndex), CollisionParticlesRange.R(CollisionIndex));
+				if constexpr (bWithFriction)
+				{
+					LevelSet->BatchPhiWithNormalAndGreatestInfluenceBone(Particles.GetPAndInvM(), Frame.Inverse(), CollisionThickness, BatchPhis, BatchNormals, BatchVelocityBones);
+					check(BatchPhis.Num() == Particles.GetRangeSize());
+					check(BatchNormals.Num() == Particles.GetRangeSize());
+					check(BatchVelocityBones.Num() == Particles.GetRangeSize());
+				}
+				else
+				{
+					LevelSet->BatchPhiWithNormal(Particles.GetPAndInvM(), Frame.Inverse(), BatchPhis, BatchNormals);
+					check(BatchPhis.Num() == Particles.GetRangeSize());
+					check(BatchNormals.Num() == Particles.GetRangeSize());
+				}
+				const FSolverReal* const CollisionPhis = BatchPhis.GetData();
+				const FSolverVec3* const CollisionNormals = BatchNormals.GetData();
+				const int32* const VelocityBones = bWithFriction ? BatchVelocityBones.GetData() : nullptr;
+				PhysicsParallelFor(Particles.GetRangeSize(), [this, Dt, &CollisionParticlesRange, CollisionIndex, &PAndInvM, &X, &Frame, &CollisionPhis, &CollisionNormals, &VelocityBones](int32 Index)
+				{
+					if (PAndInvM[Index].InvM == (FSolverReal)0.)
+					{
+						return;
+					}
+
+					const FSolverReal Penetration = CollisionThickness - CollisionPhis[Index];
+					if (Penetration > (FSolverReal)0.)
+					{
+						const FSolverVec3 NormalWorld = Frame.TransformVector(CollisionNormals[Index]);
+						if constexpr (bLockAndWriteContacts)
+						{
+							checkSlow(Contacts);
+							checkSlow(Normals);
+							checkSlow(Phis);
+							FScopeLock Lock(&DebugMutex);
+							CollisionParticlesRange.GetArrayView(*CollisionParticleCollided)[CollisionIndex] = true;
+							Contacts->Emplace(PAndInvM[Index].P);
+							Normals->Emplace(NormalWorld);
+							Phis->Emplace(CollisionPhis[Index]);
+						}
+
+						PAndInvM[Index].P = Penetration * NormalWorld;
+						if constexpr (bWithFriction)
+						{
+							const int32 VelocityBone = CollisionParticlesRange.IsValidIndex(VelocityBones[Index]) ? VelocityBones[Index] : CollisionIndex;
+							const FSolverVec3 VectorToPoint = PAndInvM[Index].P - CollisionParticlesRange.X(VelocityBone);
+							const FSolverVec3 RelativeDisplacement = (PAndInvM[Index].P - X[Index]) - (CollisionParticlesRange.V(VelocityBone) + FSolverVec3::CrossProduct(CollisionParticlesRange.W(VelocityBone), VectorToPoint)) * Dt; // This corresponds to the tangential velocity multiplied by dt (friction will drive this to zero if it is high enough)
+							const FSolverVec3 RelativeDisplacementTangent = RelativeDisplacement - FSolverVec3::DotProduct(RelativeDisplacement, NormalWorld) * NormalWorld; // Project displacement into the tangential plane
+							const FSolverReal RelativeDisplacementTangentLength = RelativeDisplacementTangent.Size();
+							if (RelativeDisplacementTangentLength >= UE_SMALL_NUMBER)
+							{
+								const FSolverReal PositionCorrection = FMath::Min<FSolverReal>(Penetration * FrictionCoefficient, RelativeDisplacementTangentLength);
+								const FSolverReal CorrectionRatio = PositionCorrection / RelativeDisplacementTangentLength;
+								PAndInvM[Index].P -= CorrectionRatio * RelativeDisplacementTangent;
+							}
+						}
+					}
+				});
+			}
+		}
+	}
 }
 
 template<bool bLockAndWriteContacts, bool bWithFriction>
@@ -375,6 +444,11 @@ void FPBDSoftBodyCollisionConstraintBase::ApplyInternalCCD(FSolverParticlesRange
 			for (int32 CollisionIndex = 0; CollisionIndex < CollisionParticlesRange.GetRangeSize(); ++CollisionIndex)
 			{
 				if (CollisionParticlesRange.GetGeometry(CollisionIndex)->GetType() == Chaos::ImplicitObjectType::WeightedLatticeBone)
+				{
+					continue;
+				}
+
+				if (CollisionParticlesRange.GetGeometry(CollisionIndex)->GetType() == Chaos::ImplicitObjectType::MLLevelSetBone)
 				{
 					continue;
 				}
@@ -458,6 +532,7 @@ void FPBDSoftBodyCollisionConstraintBase::ApplyInternalISPC(FSolverParticlesRang
 #if INTEL_ISPC
 	check(bRealTypeCompatibleWithISPC);
 	const int32 NumBatches = FMath::CeilToInt((FSolverReal)(Particles.GetRangeSize()) / (FSolverReal)Chaos_SoftBodyCollision_ISPC_ParallelBatchSize);
+	
 	PhysicsParallelFor(NumBatches, [this, &Particles, Dt, &CollisionParticles](int32 BatchNumber)
 	{
 		const int32 BatchBegin = (Chaos_SoftBodyCollision_ISPC_ParallelBatchSize * BatchNumber);
@@ -467,6 +542,7 @@ void FPBDSoftBodyCollisionConstraintBase::ApplyInternalISPC(FSolverParticlesRang
 		{
 			if constexpr (bWithFriction)
 			{
+				//This function skips Skinned LevelSets, MLLevelSets, and their proxy bones.
 				ispc::ApplyPerParticleCollisionFastFrictionNoGroupCheck(
 					(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
 					(const ispc::FVector3f*)Particles.XArray().GetData(),
@@ -488,6 +564,7 @@ void FPBDSoftBodyCollisionConstraintBase::ApplyInternalISPC(FSolverParticlesRang
 			}
 			else
 			{
+				//This function skips Skinned LevelSets, MLLevelSets, and their proxy bones.
 				ispc::ApplyPerParticleCollisionNoFrictionNoGroupCheck(
 					(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
 					(const ispc::FVector3f*)Particles.XArray().GetData(),
@@ -508,8 +585,711 @@ void FPBDSoftBodyCollisionConstraintBase::ApplyInternalISPC(FSolverParticlesRang
 			}
 		}
 	});
+	
+
+	// Skinned levelset passes
+	for (const FSolverCollisionParticlesRange& CollisionParticlesRange : CollisionParticles)
+	{
+		for (int32 CollisionIndex = 0; CollisionIndex < CollisionParticlesRange.GetRangeSize(); ++CollisionIndex)
+		{
+			if (const TWeightedLatticeImplicitObject<FLevelSet>* const LevelSet = CollisionParticlesRange.GetGeometry(CollisionIndex)->GetObject< TWeightedLatticeImplicitObject<FLevelSet> >())
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FPBDSoftBodyCollisionConstraint_ApplyInternalISPC_LevelSet);
+				const FSolverRigidTransform3 Frame = FSolverRigidTransform3(CollisionParticlesRange.X(CollisionIndex), CollisionParticlesRange.R(CollisionIndex)).Inverse();
+				if constexpr (bWithFriction)
+				{
+					LevelSet->BatchPhiWithNormalAndGreatestInfluenceBone(Particles.GetPAndInvM(), Frame, CollisionThickness, BatchPhis, BatchNormals, BatchVelocityBones);
+					check(BatchPhis.Num() == Particles.GetRangeSize());
+					check(BatchNormals.Num() == Particles.GetRangeSize());
+					check(BatchVelocityBones.Num() == Particles.GetRangeSize());
+
+
+					const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+					ispc::ApplyPerParticleCollisionFastFrictionBatchedPhiAndNormal(
+						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+						(const ispc::FVector3f*)Particles.XArray().GetData(),
+						CollisionIndex,
+						BatchPhis.GetData(),
+						(const ispc::FVector3f*)BatchNormals.GetData(),
+						BatchVelocityBones.GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.GetV().GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.XArray().GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.GetW().GetData(),
+						reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+						//(const ispc::FVector4f&)CollisionParticlesRange.R(CollisionIndex),
+						FrictionCoefficient,
+						CollisionThickness,
+						Dt,
+						CollisionParticlesRange.GetRangeSize(),
+						0,
+						Particles.GetRangeSize());
+				}
+				else
+				{
+					LevelSet->BatchPhiWithNormal(Particles.GetPAndInvM(), Frame, BatchPhis, BatchNormals);
+					check(BatchPhis.Num() == Particles.GetRangeSize());
+					check(BatchNormals.Num() == Particles.GetRangeSize());
+					const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+					ispc::ApplyPerParticleCollisionNoFrictionBatchedPhiAndNormal(
+						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+						BatchPhis.GetData(),
+						(const ispc::FVector3f*)BatchNormals.GetData(),
+						reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+						//(const ispc::FVector4f&)CollisionParticlesRange.R(CollisionIndex),
+						CollisionThickness,
+						Dt,
+						0,
+						Particles.GetRangeSize());
+				}
+			}
+		}
+	}
+
+	// MLLevelset passes ApplyInternalISPC
+	for (const FSolverCollisionParticlesRange& CollisionParticlesRange : CollisionParticles)
+	{
+		const int32 NumberOfParticles = Particles.GetRangeSize();
+		FPAndInvM* const PAndInvM = Particles.GetPAndInvM().GetData();
+
+		if (MLLevelSetParallelize == 0)
+		{
+			for (int32 CollisionIndex = 0; CollisionIndex < CollisionParticlesRange.GetRangeSize(); ++CollisionIndex)
+			{
+				const FSolverRigidTransform3 Frame = FSolverRigidTransform3(CollisionParticlesRange.X(CollisionIndex), CollisionParticlesRange.R(CollisionIndex)).Inverse();
+				if (FMLLevelSet* MLLevelSet = CollisionParticlesRange.GetGeometry(CollisionIndex)->GetObject<FMLLevelSet>())
+				{
+					if constexpr (bWithFriction)
+					{
+						BatchPhis.SetNum(Particles.GetRangeSize());
+						BatchNormals.SetNum(Particles.GetRangeSize());
+						BatchVelocityBones.SetNum(Particles.GetRangeSize());
+
+						const int32 MLLevelSetThreadNum = 0;
+						const int32 BatchBegin = 0;
+						const int32 BatchEnd = Particles.GetRangeSize();
+
+						MLLevelSet->BatchPhiWithNormalWithGreatestInfluenceBone(Particles.GetPAndInvM(), Frame,
+							BatchPhis, BatchNormals, BatchVelocityBones,
+							CollisionThickness, MLLevelSetThreadNum, BatchBegin, BatchEnd);
+
+						check(BatchPhis.Num() == Particles.GetRangeSize());
+						check(BatchNormals.Num() == Particles.GetRangeSize());
+						check(BatchVelocityBones.Num() == Particles.GetRangeSize());
+
+						const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+						ispc::ApplyPerParticleCollisionFastFrictionBatchedPhiAndNormal(
+							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+							(const ispc::FVector3f*)Particles.XArray().GetData(),
+							CollisionIndex,
+							BatchPhis.GetData(),
+							(const ispc::FVector3f*)BatchNormals.GetData(),
+							BatchVelocityBones.GetData(),
+							(const ispc::FVector3f*)CollisionParticlesRange.GetV().GetData(),
+							(const ispc::FVector3f*)CollisionParticlesRange.XArray().GetData(),
+							(const ispc::FVector3f*)CollisionParticlesRange.GetW().GetData(),
+							reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+							//(const ispc::FVector4f&)CollisionParticlesRange.R(CollisionIndex),
+							FrictionCoefficient,
+							CollisionThickness,
+							Dt,
+							CollisionParticlesRange.GetRangeSize(),
+							BatchBegin,
+							BatchEnd);
+					}
+					else
+					{
+						BatchPhis.SetNum(Particles.GetRangeSize());
+						BatchNormals.SetNum(Particles.GetRangeSize());
+
+						const int32 MLLevelSetThreadNum = 0;
+						const int32 BatchBegin = 0;
+						const int32 BatchEnd = Particles.GetRangeSize();
+
+						MLLevelSet->BatchPhiWithNormalWithGreatestInfluenceBone(Particles.GetPAndInvM(), Frame,
+							BatchPhis, BatchNormals, BatchVelocityBones,
+							CollisionThickness, MLLevelSetThreadNum, BatchBegin, BatchEnd);
+
+						check(BatchPhis.Num() == Particles.GetRangeSize());
+						check(BatchNormals.Num() == Particles.GetRangeSize());
+
+						const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+						ispc::ApplyPerParticleCollisionNoFrictionBatchedPhiAndNormal(
+							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+							BatchPhis.GetData(),
+							(const ispc::FVector3f*)BatchNormals.GetData(),
+							reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+							//(const ispc::FVector4f&)(CollisionParticlesRange.R(CollisionIndex)),
+							CollisionThickness,
+							Dt,
+							BatchBegin,
+							BatchEnd);
+					}
+				}
+			}
+		}
+
+		if (MLLevelSetParallelize == 1)
+		{
+			//Find MLLevelSet CollisionIndices for Parallelization
+			TArray<int32> MLLevelSetIndexes;
+			for (int32 CollisionIndex = 0; CollisionIndex < CollisionParticlesRange.GetRangeSize(); ++CollisionIndex)
+			{
+				if (FMLLevelSet* MLLevelSet = CollisionParticlesRange.GetGeometry(CollisionIndex)->GetObject<FMLLevelSet>())
+				{
+					MLLevelSetIndexes.Add(CollisionIndex);
+				}
+			}
+
+			const int32 NumberOfMLLevelSets = MLLevelSetIndexes.Num();
+			if (NumberOfMLLevelSets > 0)
+			{
+				int32 NumberOfParallelThreadsPerMLLevelset = 1;
+
+				for (int32 MLCollisionIndex : MLLevelSetIndexes)
+				{
+					FMLLevelSet* MLLevelSet = CollisionParticlesRange.GetGeometry(MLCollisionIndex)->GetObject<FMLLevelSet>();
+					MLLevelSet->UpdateNeuralInferencesNumber(NumberOfParallelThreadsPerMLLevelset);
+				}
+
+				const int32 NumberOfParallelCalls = NumberOfParallelThreadsPerMLLevelset * NumberOfMLLevelSets;
+				TArray<TArray<FSolverReal>> BatchPhisArr;
+				TArray<TArray<FSolverVec3>> BatchNormalsArr;
+				TArray<TArray<int32>> BatchVelocityBonesArr;
+
+				BatchPhisArr.SetNum(MLLevelSetIndexes.Num());
+				BatchNormalsArr.SetNum(MLLevelSetIndexes.Num());
+				BatchVelocityBonesArr.SetNum(MLLevelSetIndexes.Num());
+
+				// Allocate TArray's for Parallel MLLevelSet Calls.
+				for (int32 MLLevelSetIndex = 0; MLLevelSetIndex < NumberOfMLLevelSets; MLLevelSetIndex++)
+				{
+					BatchPhisArr[MLLevelSetIndex].SetNum(NumberOfParticles);
+					BatchNormalsArr[MLLevelSetIndex].SetNum(NumberOfParticles);
+					BatchVelocityBonesArr[MLLevelSetIndex].SetNum(NumberOfParticles);
+				}
+
+				PhysicsParallelFor(MLLevelSetIndexes.Num(), [this, &Particles, Dt, &MLLevelSetIndexes, &CollisionParticlesRange,
+					&PAndInvM, &BatchVelocityBonesArr, &BatchNormalsArr, &BatchPhisArr, NumberOfParallelThreadsPerMLLevelset](int32 IndexML)
+					{
+						const int32 MLLevelSetIndex = IndexML / NumberOfParallelThreadsPerMLLevelset;
+						const int32 CollisionIndex = MLLevelSetIndexes[MLLevelSetIndex];
+
+						const int32 MLLevelSetThread = IndexML % NumberOfParallelThreadsPerMLLevelset;
+						const int32 MLLevelSetThreadBlock = Particles.GetRangeSize() / NumberOfParallelThreadsPerMLLevelset;
+						int32 OuterParticleBatchBegin;
+						int32 OuterParticleBatchEnd;
+
+						if (MLLevelSetThread < NumberOfParallelThreadsPerMLLevelset - 1)
+						{
+							OuterParticleBatchBegin = MLLevelSetThread * MLLevelSetThreadBlock;
+							OuterParticleBatchEnd = (MLLevelSetThread + 1) * MLLevelSetThreadBlock;
+						}
+						else
+						{
+							OuterParticleBatchBegin = (NumberOfParallelThreadsPerMLLevelset - 1) * MLLevelSetThreadBlock;;
+							OuterParticleBatchEnd = Particles.GetRangeSize() - 1;
+						}
+
+						FMLLevelSet* MLLevelSet = CollisionParticlesRange.GetGeometry(CollisionIndex)->GetObject<FMLLevelSet>();
+						FSolverRigidTransform3 Frame = FSolverRigidTransform3(CollisionParticlesRange.X(CollisionIndex), CollisionParticlesRange.R(CollisionIndex)).Inverse();
+
+						if constexpr (bWithFriction)
+						{
+							MLLevelSet->BatchPhiWithNormalWithGreatestInfluenceBone(Particles.GetPAndInvM(), Frame,
+								BatchPhisArr[MLLevelSetIndex], BatchNormalsArr[MLLevelSetIndex], BatchVelocityBonesArr[MLLevelSetIndex],
+								CollisionThickness, MLLevelSetThread, OuterParticleBatchBegin, OuterParticleBatchEnd);
+
+							check(BatchPhisArr[MLLevelSetIndex].Num() == Particles.GetRangeSize());
+							check(BatchNormalsArr[MLLevelSetIndex].Num() == Particles.GetRangeSize());
+							check(BatchVelocityBonesArr[MLLevelSetIndex].Num() == Particles.GetRangeSize());
+
+							const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+							ispc::ApplyPerParticleCollisionFastFrictionBatchedPhiAndNormal(
+								(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+								(const ispc::FVector3f*)Particles.XArray().GetData(),
+								CollisionIndex,
+								BatchPhisArr[MLLevelSetIndex].GetData(),
+								(const ispc::FVector3f*)BatchNormalsArr[MLLevelSetIndex].GetData(),
+								BatchVelocityBonesArr[MLLevelSetIndex].GetData(),
+								(const ispc::FVector3f*)CollisionParticlesRange.GetV().GetData(),
+								(const ispc::FVector3f*)CollisionParticlesRange.XArray().GetData(),
+								(const ispc::FVector3f*)CollisionParticlesRange.GetW().GetData(),
+								reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+								//(const ispc::FVector4f&)CollisionParticlesRange.R(CollisionIndex),
+								FrictionCoefficient,
+								CollisionThickness,
+								Dt,
+								CollisionParticlesRange.GetRangeSize(),
+								OuterParticleBatchBegin,
+								OuterParticleBatchEnd);
+						}
+						else
+						{
+							MLLevelSet->BatchPhiWithNormal(Particles.GetPAndInvM(), Frame,
+								BatchPhisArr[MLLevelSetIndex], BatchNormalsArr[MLLevelSetIndex],
+								CollisionThickness, MLLevelSetThread, OuterParticleBatchBegin, OuterParticleBatchEnd);
+
+							check(BatchPhisArr[MLLevelSetIndex].Num() == Particles.GetRangeSize());
+							check(BatchNormalsArr[MLLevelSetIndex].Num() == Particles.GetRangeSize());
+
+							const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+							ispc::ApplyPerParticleCollisionNoFrictionBatchedPhiAndNormal(
+								(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+								BatchPhisArr[MLLevelSetIndex].GetData(),
+								(const ispc::FVector3f*)BatchNormalsArr[MLLevelSetIndex].GetData(),
+								reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+								//(const ispc::FVector4f&)CollisionParticlesRange.R(CollisionIndex),
+								CollisionThickness,
+								Dt,
+								OuterParticleBatchBegin,
+								OuterParticleBatchEnd);
+						}
+					});
+			}		
+		}		
+	}
 #endif  // #if INTEL_ISPC
 }
+
+template<bool bWithFriction>
+void FPBDSoftBodyCollisionConstraintBase::ApplyInternalISPCPerTimestep(FSolverParticlesRange& Particles, const FSolverReal Dt, const TArray<FSolverCollisionParticlesRange>& CollisionParticles) const
+{
+#if INTEL_ISPC
+	check(bRealTypeCompatibleWithISPC);
+	const int32 NumBatches = FMath::CeilToInt((FSolverReal)(Particles.GetRangeSize()) / (FSolverReal)Chaos_SoftBodyCollision_ISPC_ParallelBatchSize);
+	{
+		PhysicsParallelFor(NumBatches, [this, &Particles, Dt, &CollisionParticles](int32 BatchNumber)
+		{
+			const int32 BatchBegin = (Chaos_SoftBodyCollision_ISPC_ParallelBatchSize * BatchNumber);
+			const int32 BatchEnd = FMath::Min(Particles.GetRangeSize(), BatchBegin + Chaos_SoftBodyCollision_ISPC_ParallelBatchSize);
+
+			for (const FSolverCollisionParticlesRange& CollisionParticlesRange : CollisionParticles)
+			{
+				if constexpr (bWithFriction)
+				{
+					ispc::ApplyPerParticleCollisionFastFrictionNoGroupCheck(
+						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+						(const ispc::FVector3f*)Particles.XArray().GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.GetV().GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.XArray().GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.GetW().GetData(),
+						(const ispc::FVector4f*)CollisionParticlesRange.GetR().GetData(),
+						FrictionCoefficient,
+						CollisionThickness,
+						(const uint8*)&CollisionParticlesRange,
+						(const uint8*)CollisionParticlesRange.GetAllGeometry().GetData(),
+						sizeof(FImplicitObject),
+						FImplicitObject::GetOffsetOfType(),
+						FImplicitObject::GetOffsetOfMargin(),
+						Dt,
+						CollisionParticlesRange.GetRangeSize(),
+						BatchBegin,
+						BatchEnd);
+				}
+				else
+				{
+					ispc::ApplyPerParticleCollisionNoFrictionNoGroupCheck(
+						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+						(const ispc::FVector3f*)Particles.XArray().GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.GetV().GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.XArray().GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.GetW().GetData(),
+						(const ispc::FVector4f*)CollisionParticlesRange.GetR().GetData(),
+						CollisionThickness,
+						(const uint8*)&CollisionParticlesRange,
+						(const uint8*)CollisionParticlesRange.GetAllGeometry().GetData(),
+						sizeof(FImplicitObject),
+						FImplicitObject::GetOffsetOfType(),
+						FImplicitObject::GetOffsetOfMargin(),
+						Dt,
+						CollisionParticlesRange.GetRangeSize(),
+						BatchBegin,
+						BatchEnd);
+				}
+			}
+		});
+	}
+
+	FPAndInvM* const PAndInvM = Particles.GetPAndInvM().GetData();
+
+	CollisionIndices.Empty();
+	CollisionTargets.Empty();
+	CollisionNormalsOutput.Empty();
+	TSet<int32> CollisionIndicesSet;
+
+	// Skinned levelset passes
+	for (const FSolverCollisionParticlesRange& CollisionParticlesRange : CollisionParticles)
+	{
+		for (int32 CollisionIndex = 0; CollisionIndex < CollisionParticlesRange.GetRangeSize(); ++CollisionIndex)
+		{
+			//This part is updated to visualize Normals. This part will be returned back.
+			if (const TWeightedLatticeImplicitObject<FLevelSet>* const LevelSet = CollisionParticlesRange.GetGeometry(CollisionIndex)->GetObject< TWeightedLatticeImplicitObject<FLevelSet> >())
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FPBDSoftBodyCollisionConstraint_ApplyInternalISPC_LevelSet);
+				const FSolverRigidTransform3 Frame = FSolverRigidTransform3(CollisionParticlesRange.X(CollisionIndex), CollisionParticlesRange.R(CollisionIndex)).Inverse();
+				if constexpr (bWithFriction)
+				{
+					LevelSet->BatchPhiWithNormalAndGreatestInfluenceBone(Particles.GetPAndInvM(), Frame, CollisionThickness, BatchPhis, BatchNormals, BatchVelocityBones);
+					check(BatchPhis.Num() == Particles.GetRangeSize());
+					check(BatchNormals.Num() == Particles.GetRangeSize());
+					check(BatchVelocityBones.Num() == Particles.GetRangeSize());
+
+					const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+					ispc::ApplyPerParticleCollisionFastFrictionBatchedPhiAndNormal(
+						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+						(const ispc::FVector3f*)Particles.XArray().GetData(),
+						CollisionIndex,
+						BatchPhis.GetData(),
+						(const ispc::FVector3f*)BatchNormals.GetData(),
+						BatchVelocityBones.GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.GetV().GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.XArray().GetData(),
+						(const ispc::FVector3f*)CollisionParticlesRange.GetW().GetData(),
+						reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+						//(const ispc::FVector4f*)CollisionParticlesRange.R(CollisionIndex),
+						FrictionCoefficient,
+						CollisionThickness,
+						Dt,
+						CollisionParticlesRange.GetRangeSize(),
+						0,
+						Particles.GetRangeSize());
+				}
+				else
+				{
+					LevelSet->BatchPhiWithNormal(Particles.GetPAndInvM(), Frame, BatchPhis, BatchNormals);
+					check(BatchPhis.Num() == Particles.GetRangeSize());
+					check(BatchNormals.Num() == Particles.GetRangeSize());
+
+					const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+					ispc::ApplyPerParticleCollisionNoFrictionBatchedPhiAndNormal(
+						(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+						BatchPhis.GetData(),
+						(const ispc::FVector3f*)BatchNormals.GetData(),
+						reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+						//(const ispc::FVector4f&)CollisionParticlesRange.R(CollisionIndex),
+						CollisionThickness,
+						Dt,
+						0,
+						Particles.GetRangeSize());
+				}
+
+				//obtain data for planar constraints 
+				const FSolverReal* const CollisionPhis = BatchPhis.GetData();
+				const FSolverVec3* const CollisionNormals = BatchNormals.GetData();
+				for (int32 Index = 0; Index < BatchPhis.Num(); Index++)
+				{
+					if (PAndInvM[Index].InvM == (FSolverReal)0.)
+					{
+						continue;
+					}
+
+					const FSolverReal Penetration = CollisionThickness - CollisionPhis[Index];
+
+					if (Penetration > (FSolverReal)0.)
+					{
+						const FSolverVec3 NormalWorld = Frame.TransformVector(CollisionNormals[Index]);
+						if (!CollisionIndicesSet.Contains(Index))
+						{
+							CollisionIndicesSet.Add(Index);
+							CollisionIndices.Emplace(Index);
+							CollisionTargets.Emplace(PAndInvM[Index].P);
+							CollisionNormalsOutput.Emplace(NormalWorld);
+						}
+					}
+				}
+
+			}
+		}
+	}
+
+	// MLLevelset passes in ApplyInternalISPCPerTimestep
+	for (const FSolverCollisionParticlesRange& CollisionParticlesRange : CollisionParticles)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PBDSoftBody_ApplyInternalISPCPerTimestep_FMLLevelset);		
+		const int32 NumberOfParticles = Particles.GetRangeSize();
+
+		if (MLLevelSetParallelize == 0)
+		{			
+			for (int32 CollisionIndex = 0; CollisionIndex < CollisionParticlesRange.GetRangeSize(); ++CollisionIndex)
+			{
+				const FSolverRigidTransform3 Frame = FSolverRigidTransform3(CollisionParticlesRange.X(CollisionIndex), CollisionParticlesRange.R(CollisionIndex)).Inverse();
+				
+				if (const FMLLevelSet* const MLLevelSet = CollisionParticlesRange.GetGeometry(CollisionIndex)->GetObject<FMLLevelSet>())
+				{
+					BatchPhis.Empty();
+					BatchNormals.Empty();
+					BatchVelocityBones.Empty();
+					if constexpr (bWithFriction)
+					{
+						BatchPhis.SetNum(Particles.GetRangeSize());
+						BatchNormals.SetNum(Particles.GetRangeSize());
+						BatchVelocityBones.SetNum(Particles.GetRangeSize());
+						
+						const int32 MLLevelSetThreadNum = 0;
+						const int32 BatchBegin = 0;
+						const int32 BatchEnd = Particles.GetRangeSize();
+
+						MLLevelSet->BatchPhiWithNormalWithGreatestInfluenceBone(Particles.GetPAndInvM(), Frame, 
+							BatchPhis, BatchNormals, BatchVelocityBones, 
+							CollisionThickness, MLLevelSetThreadNum, BatchBegin, BatchEnd);
+
+						check(BatchPhis.Num() == Particles.GetRangeSize());
+						check(BatchNormals.Num() == Particles.GetRangeSize());
+						check(BatchVelocityBones.Num() == Particles.GetRangeSize());
+
+						const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+						ispc::ApplyPerParticleCollisionFastFrictionBatchedPhiAndNormal(
+							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+							(const ispc::FVector3f*)Particles.XArray().GetData(),
+							CollisionIndex,
+							BatchPhis.GetData(),
+							(const ispc::FVector3f*)BatchNormals.GetData(),
+							BatchVelocityBones.GetData(),
+							(const ispc::FVector3f*)CollisionParticlesRange.GetV().GetData(),
+							(const ispc::FVector3f*)CollisionParticlesRange.XArray().GetData(),
+							(const ispc::FVector3f*)CollisionParticlesRange.GetW().GetData(),
+							reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+							//(const ispc::FVector4f&)CollisionParticlesRange.R(CollisionIndex),
+							FrictionCoefficient,
+							CollisionThickness,
+							Dt,
+							CollisionParticlesRange.GetRangeSize(),
+							0,
+							Particles.GetRangeSize());
+					}
+					else
+					{
+						BatchPhis.SetNum(Particles.GetRangeSize());
+						BatchNormals.SetNum(Particles.GetRangeSize());
+						const int32 MLLevelSetThreadNum = 0;
+						const int32 BatchBegin = 0;
+						const int32 BatchEnd = Particles.GetRangeSize();
+
+						MLLevelSet->BatchPhiWithNormal(Particles.GetPAndInvM(), Frame, BatchPhis, BatchNormals, 
+							CollisionThickness, MLLevelSetThreadNum, BatchBegin, BatchEnd);
+
+						check(BatchPhis.Num() == Particles.GetRangeSize());
+						check(BatchNormals.Num() == Particles.GetRangeSize());
+
+						const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+						ispc::ApplyPerParticleCollisionNoFrictionBatchedPhiAndNormal(
+							(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+							BatchPhis.GetData(),
+							(const ispc::FVector3f*)BatchNormals.GetData(),
+							reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+							//(const ispc::FVector4f&)CollisionParticlesRange.R(CollisionIndex),
+							CollisionThickness,
+							Dt,
+							0,
+							Particles.GetRangeSize());
+					}
+
+
+					const FSolverReal* const CollisionPhis = BatchPhis.GetData();
+					const FSolverVec3* const CollisionNormals = BatchNormals.GetData();
+					
+					for (int32 Index = 0; Index < BatchPhis.Num(); Index++)
+					{
+						if (PAndInvM[Index].InvM == (FSolverReal)0.)
+						{
+							continue;
+						}
+
+						const FSolverReal Penetration = CollisionThickness - CollisionPhis[Index];
+
+						if (Penetration > (FSolverReal)0.)
+						{
+							if (!CollisionIndicesSet.Contains(Index))
+							{
+								const FSolverVec3 NormalWorld = Frame.TransformVector(CollisionNormals[Index]);
+
+								CollisionIndicesSet.Add(Index);
+								CollisionIndices.Emplace(Index);
+								CollisionTargets.Emplace(PAndInvM[Index].P);
+								CollisionNormalsOutput.Emplace(NormalWorld);
+							}
+
+						}
+					}
+					
+				}
+			}
+		}
+
+		if (MLLevelSetParallelize == 1)
+		{
+			//Find MLLevelSet CollisionIndices for Parallelization
+			TArray<int32> MLLevelSetIndexes;
+			for (int32 CollisionIndex = 0; CollisionIndex < CollisionParticlesRange.GetRangeSize(); ++CollisionIndex)
+			{
+				if (FMLLevelSet* MLLevelSet = CollisionParticlesRange.GetGeometry(CollisionIndex)->GetObject<FMLLevelSet>())
+				{
+					MLLevelSetIndexes.Add(CollisionIndex);
+				}
+			}			
+			
+			const int32 NumberOfMLLevelSets = MLLevelSetIndexes.Num();
+			if (NumberOfMLLevelSets > 0)
+			{
+				int32 NumberOfParallelThreadsPerMLLevelset = 1;
+
+				for (int32 MLCollisionIndex : MLLevelSetIndexes)
+				{
+					FMLLevelSet* MLLevelSet = CollisionParticlesRange.GetGeometry(MLCollisionIndex)->GetObject<FMLLevelSet>();
+					MLLevelSet->UpdateNeuralInferencesNumber(NumberOfParallelThreadsPerMLLevelset);
+				}
+
+				const int32 NumberOfParallelCalls = NumberOfParallelThreadsPerMLLevelset * NumberOfMLLevelSets;
+				TArray<TArray<FSolverReal>> BatchPhisArr;
+				TArray<TArray<FSolverVec3>> BatchNormalsArr;
+				TArray<TArray<int32>> BatchVelocityBonesArr;
+
+				BatchPhisArr.SetNum(MLLevelSetIndexes.Num());
+				BatchNormalsArr.SetNum(MLLevelSetIndexes.Num());
+				BatchVelocityBonesArr.SetNum(MLLevelSetIndexes.Num());
+
+				// Allocate TArray's for Parallel MLLevelSet Calls.
+				for (int32 MLLevelSetIndex = 0; MLLevelSetIndex < NumberOfMLLevelSets; MLLevelSetIndex++)
+				{
+					BatchPhisArr[MLLevelSetIndex].SetNum(NumberOfParticles);
+					BatchNormalsArr[MLLevelSetIndex].SetNum(NumberOfParticles);
+					BatchVelocityBonesArr[MLLevelSetIndex].SetNum(NumberOfParticles);
+				}
+
+				// Data for the Planar Constraints.
+				TArray<TArray<int32>> BatchCollisionIndices;
+				TArray<TArray<FSolverVec3>> BatchCollisionTargets;
+				TArray<TArray<FSolverVec3>> BatchCollisionNormalsOutput;
+
+				BatchCollisionIndices.SetNum(NumberOfParallelCalls);
+				BatchCollisionTargets.SetNum(NumberOfParallelCalls);
+				BatchCollisionNormalsOutput.SetNum(NumberOfParallelCalls);
+
+				PhysicsParallelFor(NumberOfParallelThreadsPerMLLevelset* MLLevelSetIndexes.Num(), [this, &Particles, Dt, &MLLevelSetIndexes, &CollisionParticlesRange,
+					&PAndInvM, &BatchVelocityBonesArr, &BatchNormalsArr, &BatchPhisArr, NumberOfParallelThreadsPerMLLevelset,
+					&BatchCollisionIndices, &BatchCollisionTargets, &BatchCollisionNormalsOutput](int32 IndexML)
+					{
+						const int32 MLLevelSetIndex = IndexML / NumberOfParallelThreadsPerMLLevelset;
+						const int32 CollisionIndex = MLLevelSetIndexes[MLLevelSetIndex];
+
+						const int32 MLLevelSetThread = IndexML % NumberOfParallelThreadsPerMLLevelset;
+						const int32 MLLevelSetThreadBlock = Particles.GetRangeSize() / NumberOfParallelThreadsPerMLLevelset;
+						int32 OuterParticleBatchBegin;
+						int32 OuterParticleBatchEnd;
+
+						if (MLLevelSetThread < NumberOfParallelThreadsPerMLLevelset - 1)
+						{
+							OuterParticleBatchBegin = MLLevelSetThread * MLLevelSetThreadBlock;
+							OuterParticleBatchEnd = (MLLevelSetThread + 1) * MLLevelSetThreadBlock;
+						}
+						else
+						{
+							OuterParticleBatchBegin = (NumberOfParallelThreadsPerMLLevelset - 1) * MLLevelSetThreadBlock;;
+							OuterParticleBatchEnd = Particles.GetRangeSize() - 1;
+						}
+
+						FMLLevelSet* MLLevelSet = CollisionParticlesRange.GetGeometry(CollisionIndex)->GetObject<FMLLevelSet>();
+						FSolverRigidTransform3 Frame = FSolverRigidTransform3(CollisionParticlesRange.X(CollisionIndex), CollisionParticlesRange.R(CollisionIndex)).Inverse();
+
+						if constexpr (bWithFriction)
+						{
+							MLLevelSet->BatchPhiWithNormalWithGreatestInfluenceBone(Particles.GetPAndInvM(), Frame,
+								BatchPhisArr[MLLevelSetIndex], BatchNormalsArr[MLLevelSetIndex], BatchVelocityBonesArr[MLLevelSetIndex],
+								CollisionThickness, MLLevelSetThread, OuterParticleBatchBegin, OuterParticleBatchEnd);
+
+							check(BatchPhisArr[MLLevelSetIndex].Num() == Particles.GetRangeSize());
+							check(BatchNormalsArr[MLLevelSetIndex].Num() == Particles.GetRangeSize());
+							check(BatchVelocityBonesArr[MLLevelSetIndex].Num() == Particles.GetRangeSize());
+
+							const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+							ispc::ApplyPerParticleCollisionFastFrictionBatchedPhiAndNormal(
+								(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+								(const ispc::FVector3f*)Particles.XArray().GetData(),
+								CollisionIndex,
+								BatchPhisArr[MLLevelSetIndex].GetData(),
+								(const ispc::FVector3f*)BatchNormalsArr[MLLevelSetIndex].GetData(),
+								BatchVelocityBonesArr[MLLevelSetIndex].GetData(),
+								(const ispc::FVector3f*)CollisionParticlesRange.GetV().GetData(),
+								(const ispc::FVector3f*)CollisionParticlesRange.XArray().GetData(),
+								(const ispc::FVector3f*)CollisionParticlesRange.GetW().GetData(),
+								reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+								//(const ispc::FVector4f&)CollisionParticlesRange.R(CollisionIndex),
+								FrictionCoefficient,
+								CollisionThickness,
+								Dt,
+								CollisionParticlesRange.GetRangeSize(),
+								OuterParticleBatchBegin,
+								OuterParticleBatchEnd);
+						}
+						else
+						{
+							MLLevelSet->BatchPhiWithNormal(Particles.GetPAndInvM(), Frame,
+								BatchPhisArr[MLLevelSetIndex], BatchNormalsArr[MLLevelSetIndex],
+								CollisionThickness, MLLevelSetThread, OuterParticleBatchBegin, OuterParticleBatchEnd);
+
+							check(BatchPhisArr[MLLevelSetIndex].Num() == Particles.GetRangeSize());
+							check(BatchNormalsArr[MLLevelSetIndex].Num() == Particles.GetRangeSize());
+
+							const FSolverRotation3 CPR_R = CollisionParticlesRange.R(CollisionIndex);
+							ispc::ApplyPerParticleCollisionNoFrictionBatchedPhiAndNormal(
+								(ispc::FVector4f*)Particles.GetPAndInvM().GetData(),
+								BatchPhisArr[MLLevelSetIndex].GetData(),
+								(const ispc::FVector3f*)BatchNormalsArr[MLLevelSetIndex].GetData(),
+								reinterpret_cast<const ispc::FVector4f&>(CPR_R),
+								//(const ispc::FVector4f&)CollisionParticlesRange.R(CollisionIndex),
+								CollisionThickness,
+								Dt,
+								OuterParticleBatchBegin,
+								OuterParticleBatchEnd);
+						}
+
+						//obtain data for planar constraints 
+						const FSolverReal* const CollisionPhis = BatchPhisArr[MLLevelSetIndex].GetData();
+						const FSolverVec3* const CollisionNormals = BatchNormalsArr[MLLevelSetIndex].GetData();
+						for (int32 Index = OuterParticleBatchBegin; Index < OuterParticleBatchEnd; Index++)
+						{
+							if (PAndInvM[Index].InvM == (FSolverReal)0.)
+							{
+								continue;
+							}
+
+							const FSolverReal Penetration = CollisionThickness - CollisionPhis[Index];
+
+							if (Penetration > (FSolverReal)0.)
+							{
+								const FSolverVec3 NormalWorld = Frame.TransformVector(CollisionNormals[Index]);
+								BatchCollisionIndices[IndexML].Emplace(Index);
+								BatchCollisionTargets[IndexML].Emplace(PAndInvM[Index].P);
+								BatchCollisionNormalsOutput[IndexML].Emplace(NormalWorld);
+							}
+						}
+					});
+
+				for (int32 MLLevelSetIndex = 0; MLLevelSetIndex < NumberOfMLLevelSets; MLLevelSetIndex++)
+				{
+					for (int32 MLLevelSetThread = 0; MLLevelSetThread < NumberOfParallelThreadsPerMLLevelset; MLLevelSetThread++)
+					{
+						int32 IndexML = NumberOfParallelThreadsPerMLLevelset * MLLevelSetIndex + MLLevelSetThread;
+
+						for (int32 IndexIndex = 0; IndexIndex < BatchCollisionIndices[IndexML].Num(); IndexIndex++)
+						{
+							int32 Index = BatchCollisionIndices[IndexML][IndexIndex];
+							if (!CollisionIndicesSet.Contains(Index))
+							{
+								CollisionIndicesSet.Add(Index);
+								CollisionIndices.Emplace(Index);
+								CollisionTargets.Emplace(BatchCollisionTargets[IndexML][IndexIndex]);
+								CollisionNormalsOutput.Emplace(BatchCollisionNormalsOutput[IndexML][IndexIndex]);
+							}
+						}
+					}
+				}				
+			}			
+		}
+	}
+#endif  // #if INTEL_ISPC
+}
+
 
 void FPBDSoftBodyCollisionConstraintBase::UpdateLinearSystem(const FSolverParticlesRange& Particles, const FSolverReal Dt, const TArray<FSolverCollisionParticlesRange>& CollisionParticles, FEvolutionLinearSystem& LinearSystem) const
 {
@@ -545,7 +1325,12 @@ void FPBDSoftBodyCollisionConstraintBase::UpdateLinearSystem(const FSolverPartic
 					continue;
 				}
 
-				const FSolverRigidTransform3 Frame(CollisionParticlesRange.GetX(CollisionIndex), CollisionParticlesRange.R(CollisionIndex));
+				if (CollisionParticlesRange.GetGeometry(CollisionIndex)->GetType() == Chaos::ImplicitObjectType::MLLevelSetBone)
+				{
+					continue;
+				}
+
+				const FSolverRigidTransform3 Frame(CollisionParticlesRange.X(CollisionIndex), CollisionParticlesRange.R(CollisionIndex));
 				const FVec3 RigidSpacePosition(Frame.InverseTransformPosition(PAndInvM[Index].P));  // PhiWithNormal requires FReal based arguments
 				FVec3 ImplicitNormal;                                                                // since implicits don't use FSolverReal
 				const FSolverReal Phi = (FSolverReal)CollisionParticlesRange.GetGeometry(CollisionIndex)->PhiWithNormal(RigidSpacePosition, ImplicitNormal);

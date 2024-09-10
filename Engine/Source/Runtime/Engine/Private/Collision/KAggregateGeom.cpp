@@ -20,11 +20,15 @@
 #include "PhysicsEngine/TaperedCapsuleElem.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
 #include "AutoRTFM/AutoRTFM.h"
+#include "Chaos/MLLevelset.h"
+#include "UObject/Package.h"
+
 #if INTEL_ISPC
 #include "KAggregateGeom.ispc.generated.h"
 #endif
 
-
+bool bEnableMLLevelSet = false;
+static FAutoConsoleVariableRef CVarShowExperimentalImportMLLevelSetButton(TEXT("p.Experimental.EnableMLLevelSet"), bEnableMLLevelSet, TEXT("Shows Import MLLevelSet button. [def: false]"));
 
 #define MIN_HULL_VERT_DISTANCE		(0.1f)
 #define MIN_HULL_VALID_DIMENSION	(0.5f)
@@ -119,6 +123,11 @@ FBox FKAggregateGeom::CalcAABB(const FTransform& Transform) const
 	for (int32 i = 0; i < SkinnedLevelSetElems.Num(); i++)
 	{
 		Box += SkinnedLevelSetElems[i].CalcAABB(BoneTM, (FVector)Scale3D);
+	}
+
+	for (int32 i = 0; i < MLLevelSetElems.Num(); i++)
+	{
+		Box += MLLevelSetElems[i].CalcAABB(BoneTM, (FVector)Scale3D);
 	}
 
 	return Box;
@@ -688,6 +697,93 @@ FTransform FKSkinnedLevelSetElem::GetTransform() const
 	return FTransform();
 }
 
+///////////////////////////////////////
+//////// FKMLLevelSetElem ///////////////
+///////////////////////////////////////
+
+
+FBox FKMLLevelSetElem::CalcAABB(const FTransform& BoneTM, const FVector& Scale3D) const
+{
+	FBox Box(ForceInit);
+
+	if (MLLevelSet.IsValid())
+	{
+		Box = FBox(MLLevelSet->BoundingBox().Min(), MLLevelSet->BoundingBox().Max());
+		const FTransform LocalToWorld = FTransform(FQuat::Identity, FVector::ZeroVector, Scale3D) * BoneTM;
+		return Box.TransformBy(LocalToWorld);
+	}
+
+	return Box;
+}
+
+FBox FKMLLevelSetElem::UntransformedAABB() const
+{
+	FBox Box(ForceInit);
+
+	if (MLLevelSet.IsValid())
+	{
+		Box = FBox(MLLevelSet->BoundingBox().Min(), MLLevelSet->BoundingBox().Max());
+		return Box;
+	}
+
+	return Box;
+}
+
+FIntVector3 FKMLLevelSetElem::GridResolution() const
+{
+	if (MLLevelSet.IsValid())
+	{
+		const Chaos::TVec3<int32>& Dim = MLLevelSet->GetGrid().Counts();
+		return FIntVector3(Dim[0], Dim[1], Dim[2]);
+	}
+
+	return FIntVector3(0, 0, 0);
+}
+
+void FKMLLevelSetElem::BuildMLLevelSet(Chaos::FMLLevelSetImportData&& MLLevelSetImportData)
+{
+	NNESignedDistanceModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *MLLevelSetImportData.NNEModelDataArr[0].NNEModelPath);
+	NNEIncorrectZoneModelData = LoadObject<UNNEModelData>(GetTransientPackage(), *MLLevelSetImportData.NNEModelDataArr[1].NNEModelPath);
+		
+	MLLevelSetImportData.NNEModelDataArr[0].NNEModelData = NNESignedDistanceModelData;
+	MLLevelSetImportData.NNEModelDataArr[1].NNEModelData = NNEIncorrectZoneModelData;
+
+	MLLevelSet = TSharedPtr<Chaos::FMLLevelSet>(new Chaos::FMLLevelSet(MoveTemp(MLLevelSetImportData)));
+}
+
+void FKMLLevelSetElem::GetInteriorGridCells(TArray<FBox>& CellBoxes, double InteriorThreshold) const
+{
+	if (MLLevelSet.IsValid())
+	{
+		const Chaos::TUniformGrid<Chaos::FReal, 3>& Grid = MLLevelSet->GetGrid();
+		const Chaos::TVector<int32, 3> Cells = Grid.Counts();
+		for (int i = 0; i < Cells.X; ++i)
+		{
+			for (int j = 0; j < Cells.Y; ++j)
+			{
+				for (int k = 0; k < Cells.Z; ++k)
+				{
+					const double Value = MLLevelSet->GetPhiArray()(i, j, k);
+
+					if (Value <= InteriorThreshold)
+					{
+						const FVector3d CellMin = Grid.MinCorner() + Grid.Dx() * FVector3d(i, j, k);
+						const FVector3d CellMax = CellMin + Grid.Dx() * FVector3d(1, 1, 1);
+						CellBoxes.Emplace(FBox(CellMin, CellMax));
+					}
+				}
+			}
+		}
+	}
+}
+
+void FKMLLevelSetElem::GetZeroIsosurfaceGridCellFaces(TArray<FVector3f>& Vertices, TArray<FIntVector>& Tris) const
+{
+	if (MLLevelSet.IsValid())
+	{
+		MLLevelSet->GetZeroIsosurfaceGridCellFaces(Vertices, Tris);
+	}
+}
 
 static const float DIST_COMPARE_THRESH = 0.1f;
 static const float DIR_COMPARE_THRESH = 0.0003f; // about 1 degree
@@ -1026,6 +1122,24 @@ bool FKSkinnedLevelSetElem::Serialize(FArchive& Ar)
 	{
 		Chaos::FChaosArchive ChaosAr(Ar);
 		WeightedLatticeLevelSet->Serialize(ChaosAr);
+	}
+
+	return true;
+}
+
+bool FKMLLevelSetElem::Serialize(FArchive& Ar)
+{
+	Ar << NNESignedDistanceModelData;
+	Ar << NNEIncorrectZoneModelData;
+
+	if (Ar.IsLoading())
+	{
+		MLLevelSet = TSharedPtr<Chaos::FMLLevelSet>(new Chaos::FMLLevelSet(NNESignedDistanceModelData, NNEIncorrectZoneModelData));
+	}
+
+	if (MLLevelSet.IsValid())
+	{
+		MLLevelSet->Serialize(Ar);
 	}
 
 	return true;

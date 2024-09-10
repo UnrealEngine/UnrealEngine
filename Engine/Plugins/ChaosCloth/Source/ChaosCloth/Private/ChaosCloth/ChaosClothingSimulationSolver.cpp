@@ -11,6 +11,7 @@
 #include "Chaos/PBDFlatWeightMap.h"
 #include "Chaos/WeightedLatticeImplicitObject.h"
 #include "Chaos/Levelset.h"
+#include "Chaos/MLLevelset.h" 
 #include "GeometryCollection/ManagedArrayCollection.h"
 #if INTEL_ISPC
 #include "ChaosClothingSimulationSolver.ispc.generated.h"
@@ -264,6 +265,23 @@ FClothingSimulationSolver::FClothingSimulationSolver(FClothingSimulationConfig* 
 					}
 					SkinnedLevelSet->DeformPoints(SubBoneTransforms);
 					SkinnedLevelSet->UpdateSpatialHierarchy();
+				}
+				
+				if (FMLLevelSet* MLLevelSet =
+					const_cast<FImplicitObject*>(ParticlesInput.GetGeometry(Index).GetReference())->GetObject<FMLLevelSet>())
+				{
+					const TArray<int32>& ActiveBoneIndices = MLLevelSet->GetSolverActiveBoneIndices();
+					TArray<FTransform> ActiveBoneTransforms;
+					ActiveBoneTransforms.SetNum(ActiveBoneIndices.Num());
+					const FTransform RootTransform = TRigidTransform<FReal, 3>(X[Index], R[Index]);
+					for (int32 ActiveBoneIndex = 0; ActiveBoneIndex < ActiveBoneIndices.Num(); ++ActiveBoneIndex)
+					{
+						const int32 ActiveBoneIndexLocal = ActiveBoneIndices[ActiveBoneIndex] - ParticlesInput.GetOffset();
+						checkSlow(ActiveBoneIndexLocal < Index);
+						const FTransform ActiveBoneTransform = TRigidTransform<FReal, 3>(X[ActiveBoneIndexLocal], R[ActiveBoneIndexLocal]);
+						ActiveBoneTransforms[ActiveBoneIndex] = ActiveBoneTransform.GetRelativeTransform(RootTransform);
+					}
+					MLLevelSet->UpdateActiveBonesRelativeTransforms(ActiveBoneTransforms);
 				}
 			}
 		});

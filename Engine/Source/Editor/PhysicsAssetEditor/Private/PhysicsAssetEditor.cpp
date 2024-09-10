@@ -90,6 +90,7 @@
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "AnimationEditorPreviewActor.h"
 #include "Preferences/PersonaOptions.h"
+#include "PhysicsEngine/MLLevelSetModelAndBonesBinningInfo.h"
 
 const FName PhysicsAssetEditorModes::PhysicsAssetEditorMode("PhysicsAssetEditorMode");
 
@@ -764,6 +765,12 @@ void FPhysicsAssetEditor::ExtendMenu()
 			Section.AddMenuEntry(Commands.SelectShapesQueryAndProbe);
 			Section.AddMenuEntry(Commands.SelectShapesProbeOnly);
 		}
+		
+		if(bEnableMLLevelSet)
+		{
+			FToolMenuSection& Section = EditMenu->AddSection("Import", LOCTEXT("PhatEditImport", "Import"));
+			Section.AddMenuEntry(Commands.ImportMLLevelSet);
+		}
 	}
 }
 
@@ -1256,6 +1263,11 @@ void FPhysicsAssetEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		Commands.SelectShapesProbeOnly,
 		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::OnSelectShapes, ECollisionEnabled::ProbeOnly),
+		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsNotSimulation));
+
+	ToolkitCommands->MapAction(
+		Commands.ImportMLLevelSet,
+		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::ImportMLLevelSetFromDataTable),
 		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsNotSimulation));
 
 	ToolkitCommands->MapAction(
@@ -1886,6 +1898,7 @@ void FPhysicsAssetEditor::BuildMenuWidgetSelection(FMenuBuilder& InMenuBuilder)
 		}
 		InMenuBuilder.AddMenuEntry( Commands.SelectShapesQueryAndProbe);
 		InMenuBuilder.AddMenuEntry( Commands.SelectShapesProbeOnly);
+		InMenuBuilder.AddMenuEntry( Commands.ImportMLLevelSet);
 		InMenuBuilder.EndSection();
 	}
 	InMenuBuilder.PopCommandList();
@@ -3535,6 +3548,313 @@ void FPhysicsAssetEditor::OnSelectShapes(const ECollisionEnabled::Type Collision
 	}
 	SharedData->ClearSelectedBody();
 	SharedData->SetSelectedBodiesPrimitivesWithCollisionType(SelectedBodyIndices.Array(), CollisionEnabled, true);
+}
+
+bool FPhysicsAssetEditor::LoadMLLevelSetFromDataTable(UDataTable* DataTableMLLevelSetModelBoneBinningInfo, TArray<FString>& ErrorMessages)
+{
+	USkeletalMesh* EditorSkelMesh = GetSharedData()->PhysicsAsset->GetPreviewMesh();
+	bool bCanLoadAll=true;
+	if (DataTableMLLevelSetModelBoneBinningInfo && EditorSkelMesh != nullptr)
+	{
+		for (FName RowName : DataTableMLLevelSetModelBoneBinningInfo->GetRowNames())
+		{
+			bool bCanLoadRow = true;
+			FMLLevelSetModelAndBonesBinningInfo* Row = DataTableMLLevelSetModelBoneBinningInfo->FindRow<FMLLevelSetModelAndBonesBinningInfo>(RowName, TEXT("GENERAL"));
+			if (Row)
+			{
+				const FName ParentBoneName = FName(*(Row->ParentBoneName));
+				const FString ActiveBoneNamesStringUnited = (*(Row->ActiveBoneNames));
+				TArray<FString> ActiveBoneNamesStringArray;
+				ActiveBoneNamesStringUnited.ParseIntoArray(ActiveBoneNamesStringArray, TEXT(","), true);
+				TArray<FName> ActiveBoneNames;
+				for (int32 i = 0; i < ActiveBoneNamesStringArray.Num(); i++)
+				{
+					ActiveBoneNames.Add(FName(ActiveBoneNamesStringArray[i]));
+				}
+				const int NumberOfActiveJoints = ActiveBoneNames.Num();
+
+				if (NumberOfActiveJoints == 0)
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". There must be at least one Active Joint");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				if (Row->DebugGridResolution.Num() != 3)
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". DebugGridResolution must be TArray of 3 int values.");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				if (Row->DebugGridResolution[0] < 5 || Row->DebugGridResolution[1] < 5 || Row->DebugGridResolution[2] < 5)
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". DebugGridResolution must be at least 5 in each component.");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				if (Row->SignedDistanceScaling <= 0.0)
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". SignedDistanceScaling must be a positive number.");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				if (Row->TrainingGridOrigin.Num() != 3)
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". TrainingGridOrigin cannot be imported. It must contain exactly 3 values.");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				if (Row->TrainingGridAxisX.Num() != 3)
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". TrainingGridAxisX cannot be imported. It must contain exactly 3 values.");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				if (Row->TrainingGridAxisY.Num() != 3)
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". TrainingGridAxisY cannot be imported. It must contain exactly 3 values.");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				if (Row->TrainingGridAxisZ.Num() != 3)
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". TrainingGridAxisZ cannot be imported. It must contain exactly 3 values.");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				//Check the initial joint rotations and translations matches with the number of active joints
+				if (NumberOfActiveJoints * 3 != Row->ReferenceBoneRotations.Num())
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". ReferenceBoneRotations cannot be imported. It must contain exactly 3 values per active joint.");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				if (NumberOfActiveJoints * 3 != Row->ReferenceBoneTranslations.Num())
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". ReferenceBoneTranslations cannot be imported. It must contain exactly 3 values per active joint.");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				if (NumberOfActiveJoints != Row->NumberOfRotationComponentsPerBone.Num())
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". NumberOfRotationComponentsPerBone cannot be imported. It must contain exactly 1 value per active joint.");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				int32 TotalNumberOfActiveRotationComponents = 0;
+				for (int32 i = 0; i < Row->NumberOfRotationComponentsPerBone.Num(); i++)
+				{
+					TotalNumberOfActiveRotationComponents += Row->NumberOfRotationComponentsPerBone[i];
+				}
+
+				if (TotalNumberOfActiveRotationComponents != Row->RotationComponentIndexes.Num())
+				{
+					bCanLoadRow = false;
+					FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". RotationComponentIndexes does not match with NumberOfRotationComponentsPerBone.");
+					ErrorMessages.Add(ErrorMessage);
+				}
+
+				if(bCanLoadRow)
+				{					
+					const double SignedDistanceScaling = Row->SignedDistanceScaling;
+					FIntVector DebugGridResolution = { Row->DebugGridResolution[0],Row->DebugGridResolution[1], Row->DebugGridResolution[2] };
+					const FVector3f TrainingGridMin = { Row->TrainingGridOrigin[0], Row->TrainingGridOrigin[1], Row->TrainingGridOrigin[2] };
+					TArray<FVector3f> TrainingGridAxes;
+					TrainingGridAxes.SetNum(3);
+					TrainingGridAxes[0] = FVector3f(Row->TrainingGridAxisX[0], Row->TrainingGridAxisX[1], Row->TrainingGridAxisX[2]);
+					TrainingGridAxes[1] = FVector3f(Row->TrainingGridAxisY[0], Row->TrainingGridAxisY[1], Row->TrainingGridAxisY[2]);
+					TrainingGridAxes[2] = FVector3f(Row->TrainingGridAxisZ[0], Row->TrainingGridAxisZ[1], Row->TrainingGridAxisZ[2]);
+
+					TArray<FVector3f> ReferenceBoneRotations;
+					TArray<FVector3f> ReferenceBoneTranslations;
+					ReferenceBoneRotations.SetNum(NumberOfActiveJoints);
+					ReferenceBoneTranslations.SetNum(NumberOfActiveJoints);
+					for (int32 i = 0; i < NumberOfActiveJoints; i++)
+					{
+						ReferenceBoneRotations[i] = FVector3f(Row->ReferenceBoneRotations[3 * i], Row->ReferenceBoneRotations[3 * i + 1], Row->ReferenceBoneRotations[3 * i + 2]);
+						ReferenceBoneTranslations[i] = FVector3f(Row->ReferenceBoneTranslations[3 * i], Row->ReferenceBoneTranslations[3 * i + 1], Row->ReferenceBoneTranslations[3 * i + 2]);
+					}
+					
+					TArray<TArray<int32>> ActiveBonesJointRotationComponents;
+					ActiveBonesJointRotationComponents.SetNum(NumberOfActiveJoints);
+
+					int32 ActiveRotationComponentIndexHelper = 0;
+					for (int32 i = 0; i < NumberOfActiveJoints; i++)
+					{
+						ActiveBonesJointRotationComponents[i].SetNum(Row->NumberOfRotationComponentsPerBone[i]);
+						for (int32 j = 0; j < ActiveBonesJointRotationComponents[i].Num(); j++)
+						{
+							ActiveBonesJointRotationComponents[i][j] = Row->RotationComponentIndexes[ActiveRotationComponentIndexHelper + j];
+						}
+						ActiveRotationComponentIndexHelper += Row->NumberOfRotationComponentsPerBone[i];
+					}
+					
+					UDataTable* MLLevelSetModelInferenceInfo = LoadObject<UDataTable>(nullptr, *(Row->MLModelInferenceInfoDataTablePath));
+					if (MLLevelSetModelInferenceInfo)
+					{
+						FMLLevelSetModelInferenceInfo* RowModelInferenceInfo = MLLevelSetModelInferenceInfo->FindRow<FMLLevelSetModelInferenceInfo>(FName(Row->MLModelInferenceInfoDataTableIndex), TEXT("GENERAL"));
+						if (RowModelInferenceInfo) 
+						{
+							const FString NNIModelDir = RowModelInferenceInfo->NNEModelPath;
+							const FString MLModelWeightsString = RowModelInferenceInfo->MLModelWeights;
+
+							const int32 ParentBoneIndex = EditorSkelMesh->GetRefSkeleton().FindBoneIndex(ParentBoneName);
+							if (ParentBoneIndex == INDEX_NONE)
+							{
+								UE_LOG(LogChaos, Error, TEXT("(Parent) Bone Index index with name %s is not found for the MLLevelSet."), *ParentBoneName.ToString());
+								bCanLoadRow = false;
+								FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". ParentBoneIndex is not found.");
+								ErrorMessages.Add(ErrorMessage);
+							}
+							else 
+							{								
+								int32 ParentBodyIndex = GetSharedData()->PhysicsAsset->FindBodyIndex(ParentBoneName);	
+								
+								// Body associated with parent body does not exist. Create new body.
+								if(ParentBodyIndex == INDEX_NONE)
+								{									
+									FPhysAssetCreateParams NewBodyData = GetDefault<UPhysicsAssetGenerationSettings>()->CreateParams;
+									NewBodyData.GeomType = EPhysAssetFitGeomType::EFG_MLLevelSet;
+									ParentBodyIndex = FPhysicsAssetUtils::CreateNewBody(SharedData->PhysicsAsset,ParentBoneName, NewBodyData);
+								}
+
+								if (ParentBodyIndex == INDEX_NONE)
+								{
+									UE_LOG(LogChaos, Error, TEXT("Controlling Body with index %d is not found or cannot be created for MLLevelSet."), ParentBodyIndex);
+									bCanLoadRow = false;
+									FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". Controlling Body is not found or cannot be created for MLLevelSet.");
+									ErrorMessages.Add(ErrorMessage);
+								}
+								else
+								{
+									const FReferenceSkeleton& RefSkeleton = EditorSkelMesh->GetRefSkeleton();
+									UE_LOG(LogChaos, Display, TEXT("MLLevelSet is imported and attached to ParentBone =%s with index %d"), *ParentBoneName.ToString(), ParentBoneIndex);
+									UBodySetup* DestBody = GetSharedData()->PhysicsAsset->SkeletalBodySetups[ParentBodyIndex];
+									DestBody->Modify(); 
+									FKMLLevelSetElem MLLevelsetElem;
+									
+									FMLLevelSetModelInferenceInfo* RowModelInferenceForIncorrectZoneInfo = MLLevelSetModelInferenceInfo->FindRow<FMLLevelSetModelInferenceInfo>(FName(Row->MLModelInferenceForIncorrectZoneInfoDataTableIndex), TEXT("GENERAL"));
+									if (RowModelInferenceForIncorrectZoneInfo)
+									{
+										TArray<Chaos::FMLLevelSetNNEModelData> NNEModelDataArr;
+										NNEModelDataArr.Add({ RowModelInferenceInfo->ModelArchitectureActivationNodeSizes, MLModelWeightsString, NNIModelDir, nullptr});
+										const FString NNIModelIncorrectZoneDir = RowModelInferenceForIncorrectZoneInfo->NNEModelPath;
+										const FString MLModelIncorrectZoneWeightsString = RowModelInferenceForIncorrectZoneInfo->MLModelWeights;
+										NNEModelDataArr.Add({ RowModelInferenceForIncorrectZoneInfo->ModelArchitectureActivationNodeSizes, MLModelIncorrectZoneWeightsString, NNIModelIncorrectZoneDir, nullptr });
+
+										Chaos::FMLLevelSetImportData MLLevelSetImportData = { ParentBoneName,ActiveBoneNames, MoveTemp(NNEModelDataArr),
+											MoveTemp(ReferenceBoneRotations), MoveTemp(ReferenceBoneTranslations),
+											SignedDistanceScaling, MoveTemp(ActiveBonesJointRotationComponents),TrainingGridMin, TrainingGridAxes, DebugGridResolution };
+										
+										MLLevelsetElem.BuildMLLevelSet(MoveTemp(MLLevelSetImportData));
+									}
+									// No Incorrect Zone Model.
+									else 
+									{
+										TArray<Chaos::FMLLevelSetNNEModelData> NNEModelDataArr;
+										NNEModelDataArr.Add({ RowModelInferenceInfo->ModelArchitectureActivationNodeSizes, MLModelWeightsString, NNIModelDir, nullptr });
+										
+										Chaos::FMLLevelSetImportData MLLevelSetImportData = { ParentBoneName,ActiveBoneNames, MoveTemp(NNEModelDataArr),
+											MoveTemp(ReferenceBoneRotations), MoveTemp(ReferenceBoneTranslations),
+											SignedDistanceScaling, MoveTemp(ActiveBonesJointRotationComponents),TrainingGridMin, TrainingGridAxes, DebugGridResolution };
+
+										MLLevelsetElem.BuildMLLevelSet(MoveTemp(MLLevelSetImportData));
+									}
+									DestBody->AggGeom.MLLevelSetElems.Add(MLLevelsetElem);	
+									RecreatePhysicsState();
+									RefreshHierachyTree();
+									RefreshPreviewViewport();
+								}
+							}
+						}
+						else
+						{
+							bCanLoadRow = false;
+							FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". Data Table for MLModelInferenceInfo could not be loaded.");
+							ErrorMessages.Add(ErrorMessage);
+						}
+					}
+					else
+					{
+						bCanLoadRow = false;
+						FString ErrorMessage = FString("Error in Row ") + RowName.ToString() + FString(". Data Table for MLModelInferenceInfo could not be loaded. See MLModelInferenceInfoDataTablePath.");
+						ErrorMessages.Add(ErrorMessage);
+					}
+				}			
+			}
+			else
+			{
+				bCanLoadRow = false;
+				FString ErrorMessage = FString("Row ") + RowName.ToString() + FString(" cannot be imported. Wrong Data Table type imported. Data Table has to be FMLLevelSetModelAndBonesBinningInfo");
+				ErrorMessages.Add(ErrorMessage);
+			}
+			bCanLoadAll = bCanLoadAll ? bCanLoadRow : false;
+		} 
+	}
+	else
+	{
+		ErrorMessages.Add(FString("EditorSkelMesh could not be loaded."));
+		bCanLoadAll = false;
+	}
+
+	return bCanLoadAll;
+}
+
+void FPhysicsAssetEditor::ImportMLLevelSetFromDataTable()
+{
+	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
+	FOpenAssetDialogConfig OpenAssetDialogConfig;
+	OpenAssetDialogConfig.DialogTitleOverride = FText::FromString(TEXT("Select DataTable for MLLevelSet Import"));
+	OpenAssetDialogConfig.AssetClassNames.Add(UDataTable::StaticClass()->GetClassPathName());
+	OpenAssetDialogConfig.bAllowMultipleSelection = false;
+	
+	TArray<FAssetData> SelectedDataTable = ContentBrowserModule.Get().CreateModalOpenAssetDialog(OpenAssetDialogConfig);
+	TArray<FString> ErrorMessages;
+
+	if (SelectedDataTable.Num() > 0)
+	{
+		FAssetData SelectedAsset = SelectedDataTable[0];
+		if (SelectedDataTable[0].IsValid())
+		{
+			UDataTable* DataTableMLLevelSetModelBoneBinningInfo = LoadObject<UDataTable>(nullptr, *SelectedDataTable[0].GetObjectPathString());
+			if (DataTableMLLevelSetModelBoneBinningInfo)
+			{
+				LoadMLLevelSetFromDataTable(DataTableMLLevelSetModelBoneBinningInfo, ErrorMessages);
+			}
+			else
+			{
+				ErrorMessages.Add(FString("Data Table could not be loaded."));
+			}
+		}
+		else
+		{
+			ErrorMessages.Add(FString("Selected Data Table is not valid."));
+		}
+	}
+	else
+	{
+		ErrorMessages.Add(FString("Data Table could not be selected."));
+	}
+
+	if (ErrorMessages.Num() >= 1)
+	{
+		FString ErrorMessagesStr = "";
+		for (FString ErrorMessage : ErrorMessages)
+		{
+			ErrorMessagesStr += ErrorMessage + FString("\n");
+		}
+		FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("MLLevelSetDataTableErrorMessage", "{0}"), FText::FromString(ErrorMessagesStr)));
+	}
 }
 
 void FPhysicsAssetEditor::OnSelectAllConstraints()

@@ -43,6 +43,9 @@ extern TAutoConsoleVariable<float> CVarGravityMultiplier;
 }
 
 bool bEnableGS = false;
+bool bDoPlanarCollisionConstraints = false;
+Softs::FSolverReal PlanarCollisionTol = 0.f;
+Softs::FSolverReal PlanarCollisionStiffness = 1e10;
 
 #if !UE_BUILD_SHIPPING
     static FAutoConsoleVariableRef CVarClothbEnableGS(TEXT("p.Chaos.Cloth.EnableGaussSeidel"), bEnableGS, TEXT("Use Gauss Seidel constraints instead of XPBD [def: false]"));
@@ -99,6 +102,11 @@ bool bEnableGS = false;
 
 	static FAutoConsoleVariableRef CVarClothSOROmega(TEXT("p.Chaos.Cloth.SOROmega"), SOROmega, TEXT("SOR omega coefficient for acceleration [def: 1.7]"));
 
+	static FAutoConsoleVariableRef CVarClothDoPlanarCollisionConstraints(TEXT("p.Chaos.Cloth.DoPlanarCollisionConstraints"), bDoPlanarCollisionConstraints, TEXT("Do body collision at the beginning of timestep only and then do xpbd planar constraints [def: true]"));
+
+	static FAutoConsoleVariableRef CVarClothPlanarCollisionTol(TEXT("p.Chaos.Cloth.PlanarCollisionTol"), PlanarCollisionTol, TEXT("Collision tolerance for XPBD planar constraint [def: 0.]"));
+
+	static FAutoConsoleVariableRef CVarClothPlanarCollisionStiffness(TEXT("p.Chaos.Cloth.PlanarCollisionStiffness"), PlanarCollisionStiffness, TEXT("Collision stiffness for XPBD planar constraint [def: 1e10.]"));
 #endif
 
 class FClothConstraints::FRuleCreator
@@ -1393,6 +1401,17 @@ void FClothConstraints::CreateCollisionConstraint(
 			);
 		++NumCollisionConstraintRules;
 		++NumUpdateLinearSystemCollisionsRules;
+		if (bDoPlanarCollisionConstraints) 
+		{
+			CollisionConstraint->SetDoCollisionPerTimestep(true);
+			XPlanarConstraints = MakeShared<Softs::TXPBDPlanarConstraints<FSolverReal>>();
+			XPlanarConstraints->SetTolerance(PlanarCollisionTol);
+			XPlanarConstraints->SetStiffness(PlanarCollisionStiffness);
+			++NumConstraintRules;
+			++NumConstraintInits;
+			Evolution->SetDoCollisionPerTimestep(true);
+		}
+
 	}
 }
 
@@ -1742,6 +1761,20 @@ void FClothConstraints::CreateForceBasedRules(const TSharedPtr<Softs::FMultiResC
 				LongRangeConstraints->ApplyProperties(Dt, NumLRAIterations);
 				LongRangeConstraints->Apply(Particles, Dt);  // Run the LRA constraint only once per timestep
 			}
+		});
+	}
+	if (bDoPlanarCollisionConstraints)
+	{
+		RuleCreator.AddPerIterationPBDConstraintRule(
+			[this](Softs::FSolverParticlesRange& Particles, const Softs::FSolverReal Dt)
+		{
+			XPlanarConstraints->Apply(Particles, Dt, CollisionConstraint->GetCollisionIndices(), CollisionConstraint->GetCollisionTargets(), CollisionConstraint->GetCollisionNormalsOutput());
+		});
+
+		RuleCreator.AddPostInitialGuessParallelInitRule(
+			[this](const Softs::FSolverParticlesRange& Particles, const Softs::FSolverReal Dt, const Softs::ESolverMode SolverMode)
+		{
+			XPlanarConstraints->Init(Particles, Dt, CollisionConstraint->GetCollisionIndices().Num());
 		});
 	}
 }

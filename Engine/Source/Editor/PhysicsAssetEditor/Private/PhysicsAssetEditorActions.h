@@ -124,6 +124,7 @@ public:
 	TSharedPtr<FUICommandInfo> SelectShapesPhysicsOnly;
 	TSharedPtr<FUICommandInfo> SelectShapesQueryAndProbe;
 	TSharedPtr<FUICommandInfo> SelectShapesProbeOnly;
+	TSharedPtr<FUICommandInfo> ImportMLLevelSet; 
 	TSharedPtr<FUICommandInfo> SelectAllConstraints;
 	TSharedPtr<FUICommandInfo> ToggleSelectionType;
 	TSharedPtr<FUICommandInfo> ToggleSelectionTypeWithUserConstraints;

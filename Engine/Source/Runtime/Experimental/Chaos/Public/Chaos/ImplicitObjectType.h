@@ -28,7 +28,8 @@ namespace Chaos
 			UnionClustered,
 			TaperedCapsule,
 			WeightedLatticeBone,
-
+			MLLevelSet,
+			MLLevelSetBone,
 			//Add entries above this line for serialization
 			ConcreteObjectCount, // Used to ensure bitflags do not overlap concrete type
 			IsWeightedLattice = 1 << 5,
@@ -95,6 +96,8 @@ namespace Chaos
 				TEXT("EImplicitObjectType:UnionClustered"),
 				TEXT("EImplicitObjectType:TaperedCapsule"),
 				TEXT("EImplicitObjectType:WeightedLatticeBone"),
+				TEXT("EImplicitObjectType:MLLevelSet"),
+				TEXT("EImplicitObjectType:MLLevelSetBone"),
 			};
 
 		static_assert(Chaos::ImplicitObjectType::ConcreteObjectCount == UE_ARRAY_COUNT(Names), "");

@@ -5,6 +5,7 @@
 #include "Chaos/ArrayND.h"
 #include "Chaos/AABB.h"
 #include "Chaos/HierarchicalSpatialHash.h"
+#include "Chaos/PBDSoftsEvolutionFwd.h"
 
 struct FKSkinnedLevelSetElem;
 
@@ -186,6 +187,10 @@ public:
 	TWeightedLatticeImplicitObject(ObjectType&& InObject, TUniformGrid<FReal, 3>&& InGrid,
 		TArrayND<FWeightedLatticeInfluenceData, 3>&& InBoneData, TArray<FName>&& InUsedBones, TArray<FTransform>&& InReferenceRelativeTransforms);
 
+	virtual ~TWeightedLatticeImplicitObject() override = default;
+
+	TWeightedLatticeImplicitObject(const TWeightedLatticeImplicitObject& Other) = delete;
+
 	TWeightedLatticeImplicitObject(TWeightedLatticeImplicitObject&& Other);
 
 	static constexpr EImplicitObjectType StaticType()
@@ -211,6 +216,20 @@ public:
 	// When bIncludeEmptyCells is true, the closest non-empty lattice cell will be used to find the closest surface point.
 	FReal PhiWithNormalAndSurfacePoint(const FVec3& X, FVec3& Normal, FEmbeddingCoordinate& SurfaceCoord, bool bIncludeEmptyCells = false) const;
 
+	// Batch calls used by cloth.
+	// Note that if x is in an empty cell / outside the deformed lattice, Phi will be UE_BIG_NUMBER and Normal will be unchanged (BatchNormals will be resized using SetNumUninitialized, so it may be left uninitialized)
+	// GreatestInfluenceBone will not be calculated (and set to INDEX_NONE) if Phi is >= Thickness.
+	// All outputs will be unchanged (and possibly uninitialized) for points with InvM == 0.
+	void BatchPhiWithNormalAndGreatestInfluenceBone(const TConstArrayView<Softs::FPAndInvM> PAndInvMArray,
+		const Softs::FSolverRigidTransform3& SolverToThis, const Softs::FSolverReal Thickness,
+		TArray<Softs::FSolverReal>& OutBatchPhis, TArray<Softs::FSolverVec3>& OutBatchNormals, TArray<int32>& OutBatchGreatestInfluenceSolverBones) const;
+
+	// Batch calls used by cloth.
+	// Note that if x is in an empty cell / outside the deformed lattice, Phi will be UE_BIG_NUMBER and Normal will be unchanged (BatchNormals will be resized using SetNumUninitialized, so it may be left uninitialized)
+	// All outputs will be unchanged (and possibly uninitialized) for points with InvM == 0.
+	void BatchPhiWithNormal(const TConstArrayView<Softs::FPAndInvM> PAndInvMArray,
+		const Softs::FSolverRigidTransform3& SolverToThis, TArray<Softs::FSolverReal>& OutBatchPhis, TArray<Softs::FSolverVec3>& OutBatchNormals) const;
+
 	virtual FReal PhiWithNormal(const FVec3& x, FVec3& Normal) const override
 	{
 		FEmbeddingCoordinate SurfaceCoordUnused;
@@ -228,12 +247,6 @@ public:
 private:
 	// Serialized data
 	ObjectType Object;
-
-	static TWeightedLatticeImplicitObject<TConcrete>* CopyHelper(const TWeightedLatticeImplicitObject<TConcrete>* Obj)
-	{
-		FImplicitObjectPtr CopiedShape = Obj->Object->CopyGeometry();
-		return new TWeightedLatticeImplicitObject<TConcrete>(reinterpret_cast<ObjectType&&>(CopiedShape), *Obj);
-	}
 
 	TWeightedLatticeImplicitObject(ObjectType&& InObject, const FWeightedLatticeImplicitObject& Other)
 		: FWeightedLatticeImplicitObject(Other)

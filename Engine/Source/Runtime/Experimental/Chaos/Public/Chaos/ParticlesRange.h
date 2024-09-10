@@ -53,6 +53,10 @@ public:
 	int32 GetOffset() const { return Offset; }
 	int32 GetRangeSize() const { return RangeSize; }
 	int32 Size() const { return RangeSize; } // So this has same interface as Particles
+	bool IsValidIndex(int32 Index) const 
+	{
+		return (Index >= 0) && (Index < RangeSize);
+	}
 
 protected:
 

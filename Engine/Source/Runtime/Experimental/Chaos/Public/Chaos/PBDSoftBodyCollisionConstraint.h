@@ -50,9 +50,16 @@ public:
 
 	void SetWriteDebugContacts(bool bWrite) { bWriteDebugContacts = bWrite; }
 
+	// This method uses mutable data that is not thread-safe.
 	CHAOS_API void Apply(FSolverParticlesRange& Particles, const FSolverReal Dt, const TArray<FSolverCollisionParticlesRange>& CollisionParticles) const;
-
+	
 	CHAOS_API void UpdateLinearSystem(const FSolverParticlesRange& Particles, const FSolverReal Dt, const TArray<FSolverCollisionParticlesRange>& CollisionParticles, FEvolutionLinearSystem& LinearSystem) const;
+
+	CHAOS_API const bool DoCollisionPerTimestep() const { return bDoCollisionPerTimestep; }
+	CHAOS_API void SetDoCollisionPerTimestep(bool bInDoCollisionPerTimestep) { bDoCollisionPerTimestep = bInDoCollisionPerTimestep; }
+	CHAOS_API TArray<int32>& GetCollisionIndices() { return CollisionIndices; }
+	CHAOS_API TArray<FSolverVec3>& GetCollisionTargets() { return CollisionTargets; }
+	CHAOS_API TArray<FSolverVec3>& GetCollisionNormalsOutput() { return CollisionNormalsOutput; }
 
 private:
 	template<bool bLockAndWriteContacts, bool bWithFriction>
@@ -61,6 +68,8 @@ private:
 	void ApplyInternalCCD(FSolverParticlesRange& Particles, const FSolverReal Dt, const TArray<FSolverCollisionParticlesRange>& CollisionParticles) const;
 	template<bool bWithFriction>
 	void ApplyInternalISPC(FSolverParticlesRange& Particles, const FSolverReal Dt, const TArray<FSolverCollisionParticlesRange>& CollisionParticles) const;
+	template<bool bWithFriction>
+	void ApplyInternalISPCPerTimestep(FSolverParticlesRange& Particles, const FSolverReal Dt, const TArray<FSolverCollisionParticlesRange>& CollisionParticles) const;
 
 protected:
 	const TArray<FSolverRigidTransform3>& LastCollisionTransforms; // Used by CCD
@@ -77,6 +86,17 @@ protected:
 	TArray<FSolverVec3>* const Normals;
 	TArray<FSolverReal>* const Phis;
 	mutable FCriticalSection DebugMutex;
+
+private:
+	// These arrays are used to do batch PhiAndNormal queries. They live here so they don't need to be reallocated each Apply call. 
+	mutable TArray<FSolverReal> BatchPhis;
+	mutable TArray<FSolverVec3> BatchNormals;
+	mutable TArray<int32> BatchVelocityBones;
+
+	mutable TArray<int32> CollisionIndices;
+	mutable TArray<FSolverVec3> CollisionTargets;
+	mutable TArray<FSolverVec3> CollisionNormalsOutput;
+	bool bDoCollisionPerTimestep = false;
 };
 
 

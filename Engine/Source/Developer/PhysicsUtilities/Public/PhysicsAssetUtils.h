@@ -24,6 +24,7 @@ enum EPhysAssetFitGeomType : int
 	EFG_MultiConvexHull		UMETA(DisplayName="Multi Convex Hull"),
 	EFG_LevelSet			UMETA(DisplayName="Level Set"),
 	EFG_SkinnedLevelSet		UMETA(DisplayName="Skinned Level Set"),
+	EFG_MLLevelSet			UMETA(DisplayName="ML Level Set"),
 };
 
 UENUM()

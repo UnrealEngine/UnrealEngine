@@ -19,9 +19,10 @@ namespace UnrealBuildTool.Rules
                 "IntelISPC",
 				"TraceLog",
                 "Voronoi",
-				"GeometryCore"
+				"GeometryCore",
+				"NNE",
 				}
-            );
+			);
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 				"Eigen"

@@ -2,9 +2,15 @@
 #include "Chaos/WeightedLatticeImplicitObject.h"
 #include "Chaos/Levelset.h"
 #include "Chaos/Tetrahedron.h"
+#include "Chaos/PBDSoftsSolverParticles.h"
 
 namespace Chaos
 {
+
+static int32 Chaos_WeightedLattice_PhiAndNormalBatchSize = 16;
+#if !UE_BUILD_SHIPPING
+FAutoConsoleVariableRef CVarChaosWeightedLatticePhiAndNormalBatchSize(TEXT("p.Chaos.WeightedLattice.PhiAndNormal.ParallelBatchSize"), Chaos_WeightedLattice_PhiAndNormalBatchSize, TEXT("Parallel batch size PhiAndNormal queries"));
+#endif
 
 FWeightedLatticeImplicitObject::FEmbeddingCoordinate::FEmbeddingCoordinate(const TVec3<int32>& InCellIndex, const FVec3& TrilinearCoordinate)
 	:CellIndex(InCellIndex)
@@ -648,7 +654,7 @@ template<typename TConcrete>
 FReal TWeightedLatticeImplicitObject<TConcrete>::PhiWithNormalAndSurfacePoint(const FVec3& X, FVec3& Normal, FEmbeddingCoordinate& SurfaceCoord, bool bIncludeEmptyCells) const
 {
 	TArray<FEmbeddingCoordinate> Coordinates;
-	if (GetEmbeddingCoordinates(X, Coordinates))
+	if (GetEmbeddingCoordinates(X, Coordinates, bIncludeEmptyCells))
 	{
 		// Choose "deepest" point here.
 		FReal MinPhiUndeformed = std::numeric_limits<FReal>::max();
@@ -697,6 +703,80 @@ FReal TWeightedLatticeImplicitObject<TConcrete>::PhiWithNormalAndSurfacePoint(co
 		SurfaceCoord = FEmbeddingCoordinate();
 		return UE_BIG_NUMBER;
 	}
+}
+
+template<typename TConcrete>
+void TWeightedLatticeImplicitObject<TConcrete>::BatchPhiWithNormalAndGreatestInfluenceBone(const TConstArrayView<Softs::FPAndInvM> PAndInvMArray, 
+	const Softs::FSolverRigidTransform3& SolverToThis, const Softs::FSolverReal Thickness,
+	TArray<Softs::FSolverReal>& OutBatchPhis, TArray<Softs::FSolverVec3>& OutBatchNormals, TArray<int32>& OutBatchGreatestInfluenceSolverBones) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(TWeightedLatticeImplicitObject_BatchPhiWithNormalAndGreatestInfluenceBone);
+	const int32 NumParticles = PAndInvMArray.Num();
+	OutBatchPhis.SetNumUninitialized(NumParticles);
+	OutBatchNormals.SetNumUninitialized(NumParticles);
+	OutBatchGreatestInfluenceSolverBones.SetNumUninitialized(NumParticles);
+	
+	const Softs::FPAndInvM* const PAndInvM = PAndInvMArray.GetData();
+	Softs::FSolverReal* const Phis = OutBatchPhis.GetData();
+	Softs::FSolverVec3* const Normals = OutBatchNormals.GetData();
+	int32* const GreatestInfluenceSolverBones = OutBatchGreatestInfluenceSolverBones.GetData();
+
+	const int32 NumBatches = FMath::CeilToInt((FRealSingle)(NumParticles) / (FRealSingle)Chaos_WeightedLattice_PhiAndNormalBatchSize);
+	PhysicsParallelFor(NumBatches, [this, NumParticles, &PAndInvM, &SolverToThis, Thickness, &Phis, &Normals, &GreatestInfluenceSolverBones](int32 BatchNumber)
+	{
+		const int32 BatchBegin = (Chaos_WeightedLattice_PhiAndNormalBatchSize * BatchNumber);
+		const int32 BatchEnd = FMath::Min(NumParticles, BatchBegin + Chaos_WeightedLattice_PhiAndNormalBatchSize);
+		for (int32 Index = BatchBegin; Index < BatchEnd; ++Index)
+		{
+			if (PAndInvM[Index].InvM == (Softs::FSolverReal)0.)
+			{
+				continue;
+			}
+
+			const FVec3 RigidSpacePosition(SolverToThis.TransformPositionNoScale(PAndInvM[Index].P));
+			FWeightedLatticeImplicitObject::FEmbeddingCoordinate SurfaceCoord;
+			FVec3 Normal;
+			constexpr bool bIncludeEmptyCellsFalse = false;
+			Phis[Index] = (Softs::FSolverReal)PhiWithNormalAndSurfacePoint(RigidSpacePosition, Normal, SurfaceCoord, bIncludeEmptyCellsFalse);
+			Normals[Index] = Softs::FSolverVec3(Normal);
+			const Softs::FSolverReal Penetration = Thickness - Phis[Index]; // This is related to the Normal impulse
+			const int32 StrongestBone = Penetration > (Softs::FSolverReal)0. ? SurfaceCoord.GreatestInfluenceBone(GetBoneData()) : INDEX_NONE;
+			GreatestInfluenceSolverBones[Index] = SolverBoneIndices.IsValidIndex(StrongestBone) ? SolverBoneIndices[StrongestBone] : INDEX_NONE;
+		}
+	});
+}
+
+template<typename TConcrete>
+void TWeightedLatticeImplicitObject<TConcrete>::BatchPhiWithNormal(const TConstArrayView<Softs::FPAndInvM> PAndInvMArray,
+	const Softs::FSolverRigidTransform3& SolverToThis, TArray<Softs::FSolverReal>& OutBatchPhis, TArray<Softs::FSolverVec3>& OutBatchNormals) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(TWeightedLatticeImplicitObject_BatchPhiWithNormal);
+	const int32 NumParticles = PAndInvMArray.Num();
+	OutBatchPhis.SetNumUninitialized(NumParticles);
+	OutBatchNormals.SetNumUninitialized(NumParticles);
+	const Softs::FPAndInvM* const PAndInvM = PAndInvMArray.GetData();
+	Softs::FSolverReal* const Phis = OutBatchPhis.GetData();
+	Softs::FSolverVec3* const Normals = OutBatchNormals.GetData();
+
+	const int32 NumBatches = FMath::CeilToInt((FRealSingle)(NumParticles) / (FRealSingle)Chaos_WeightedLattice_PhiAndNormalBatchSize);
+	PhysicsParallelFor(NumBatches, [this, NumParticles, &PAndInvM, &SolverToThis, &Phis, &Normals](int32 BatchNumber)
+	{
+		const int32 BatchBegin = (Chaos_WeightedLattice_PhiAndNormalBatchSize * BatchNumber);
+		const int32 BatchEnd = FMath::Min(NumParticles, BatchBegin + Chaos_WeightedLattice_PhiAndNormalBatchSize);
+		for (int32 Index = BatchBegin; Index < BatchEnd; ++Index)
+		{
+			if (PAndInvM[Index].InvM == (Softs::FSolverReal)0.)
+			{
+				continue;
+			}
+			const FVec3 RigidSpacePosition(SolverToThis.TransformPositionNoScale(PAndInvM[Index].P));
+			FWeightedLatticeImplicitObject::FEmbeddingCoordinate SurfaceCoord;
+			FVec3 Normal;
+			constexpr bool bIncludeEmptyCellsFalse = false;
+			Phis[Index] = (Softs::FSolverReal)PhiWithNormalAndSurfacePoint(RigidSpacePosition, Normal, SurfaceCoord, bIncludeEmptyCellsFalse);
+			Normals[Index] = Softs::FSolverVec3(Normal);
+		}
+	});
 }
 
 void FWeightedLatticeImplicitObjectBuilder::GenerateGrid(const int32 GridResolution, const TAABB<FReal, 3>& ObjectBBox)

@@ -21,6 +21,7 @@
 #include "BodySetupEnums.h"
 #include "Containers/ArrayView.h"
 #include "GraphEditor.h"
+#include "Engine/DataTable.h"
 
 class IDetailLayoutBuilder;
 struct FAssetData;
@@ -328,6 +329,8 @@ private:
 	void OnShowAll();
 	void OnHideAll();
 	void OnDeselectAll();
+	bool LoadMLLevelSetFromDataTable(UDataTable* DataTableMLLevelSetModelBoneBinningInfo, TArray<FString>& ErrorMessages);
+	void ImportMLLevelSetFromDataTable();
 
 	FText GetRepeatLastSimulationToolTip() const;
 	FSlateIcon GetRepeatLastSimulationIcon() const;

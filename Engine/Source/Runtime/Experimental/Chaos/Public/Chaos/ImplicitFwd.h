@@ -14,6 +14,7 @@ namespace Chaos
 	class FHeightField;
 	class FImplicitObject;
 	class FLevelSet;
+	class FMLLevelSet;
 	class FTriangleMeshImplicitObject;
 	class FImplicitObjectUnionClustered;
 	class FImplicitObjectUnion;
@@ -33,6 +34,7 @@ namespace Chaos
 	using FConvexPtr = TRefCountPtr<FConvex>;
 	using FTriangleMeshImplicitObjectPtr = TRefCountPtr<FTriangleMeshImplicitObject>;
 	using FLevelSetPtr = TRefCountPtr<FLevelSet>;
+	using FMLLevelSetPtr = TRefCountPtr<FMLLevelSet>; 
 	using FHeightFieldPtr = TRefCountPtr<FHeightField>;
 	using FCapsulePtr = TRefCountPtr<FCapsule>;
 	using FPlanePtr = TRefCountPtr<FImplicitPlane3>;
@@ -46,6 +48,7 @@ namespace Chaos
 	using FConvexRef = FConvex*;
 	using FTriangleMeshImplicitObjectRef = FTriangleMeshImplicitObject*;
 	using FLevelSetRef = FLevelSet*;
+	using FMLLevelSetRef = FMLLevelSet*;
 	using FHeightFieldRef = FHeightField*;
 	using FCapsuleRef = FCapsule*;
 	using FPlaneRef = FImplicitPlane3*;

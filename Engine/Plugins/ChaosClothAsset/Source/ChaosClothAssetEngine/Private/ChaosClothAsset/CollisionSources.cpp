@@ -162,6 +162,7 @@ namespace UE::Chaos::ClothAsset
 					// Extract collisions
 					TArray<::Chaos::FClothingSimulationCollider::FLevelSetCollisionData> LevelSetCollisions;
 					TArray<::Chaos::FClothingSimulationCollider::FSkinnedLevelSetCollisionData> SkinnedLevelSetCollisions;
+					TArray<::Chaos::FClothingSimulationCollider::FMLLevelSetCollisionData> MLLevelSetCollisions;
 
 					constexpr bool bSkipMissingBones = true;
 					::Chaos::FClothingSimulationCollider::ExtractPhysicsAssetCollision(
@@ -170,6 +171,7 @@ namespace UE::Chaos::ClothAsset
 						CachedCollisionData,
 						LevelSetCollisions,
 						SkinnedLevelSetCollisions,
+						MLLevelSetCollisions,
 						CachedUsedBoneIndices,
 						bUseSphylsOnly,
 						bSkipMissingBones);
