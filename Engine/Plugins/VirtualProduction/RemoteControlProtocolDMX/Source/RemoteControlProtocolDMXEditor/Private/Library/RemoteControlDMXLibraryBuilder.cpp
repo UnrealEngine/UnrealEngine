@@ -42,7 +42,7 @@ namespace UE::RemoteControl::DMX
 				[](const TSharedRef<FRemoteControlDMXControlledPropertyPatch>& PropertyPatch)
 				{
 					return
-						PropertyPatch->GetOwnerObject() &&
+						PropertyPatch->GetOwnerActor() &&
 						PropertyPatch->GetFixturePatch();
 				},
 				[](const TSharedRef<FRemoteControlDMXControlledPropertyPatch>& PropertyPatch)

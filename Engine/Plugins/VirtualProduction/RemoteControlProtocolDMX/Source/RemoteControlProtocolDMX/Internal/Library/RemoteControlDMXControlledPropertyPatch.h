@@ -35,8 +35,8 @@ namespace UE::RemoteControl::DMX
 		/** Returns the fixture patch corresponding to this property patch */
 		UDMXEntityFixturePatch* GetFixturePatch() const;
 
-		/** Returns the owner object of this patch */
-		const UObject* GetOwnerObject() const;
+		/** Returns the owner actor of this patch, or nullptr if there is no outer Actor. */
+		const UObject* GetOwnerActor() const;
 
 	private:
 #if WITH_EDITOR

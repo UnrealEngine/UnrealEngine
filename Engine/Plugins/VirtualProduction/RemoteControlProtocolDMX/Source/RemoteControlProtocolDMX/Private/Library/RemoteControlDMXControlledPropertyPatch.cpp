@@ -35,9 +35,9 @@ namespace UE::RemoteControl::DMX
 		return DMXControlledProperties.IsEmpty() ? nullptr : DMXControlledProperties[0]->GetFixturePatch();
 	}
 
-	const UObject* FRemoteControlDMXControlledPropertyPatch::GetOwnerObject() const
+	const UObject* FRemoteControlDMXControlledPropertyPatch::GetOwnerActor() const
 	{
-		return DMXControlledProperties.IsEmpty() ? nullptr : DMXControlledProperties[0]->GetOwnerObject();
+		return DMXControlledProperties.IsEmpty() ? nullptr : DMXControlledProperties[0]->GetOwnerActor();
 	}
 
 #if WITH_EDITOR

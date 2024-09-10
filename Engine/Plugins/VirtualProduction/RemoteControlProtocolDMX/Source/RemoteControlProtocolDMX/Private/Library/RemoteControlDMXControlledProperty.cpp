@@ -28,7 +28,7 @@ namespace UE::RemoteControl::DMX
 		UnifyEntities();
 	}
 
-	const UObject* FRemoteControlDMXControlledProperty::GetOwnerObject() const
+	const UObject* FRemoteControlDMXControlledProperty::GetOwnerActor() const
 	{
 		const UObject* BoundObject = ExposedProperty->GetBoundObject();
 		if (!BoundObject)
@@ -125,7 +125,7 @@ namespace UE::RemoteControl::DMX
 
 	FString FRemoteControlDMXControlledProperty::GetSubobjectPath() const
 	{
-		if (const UObject* OwnerObject = GetOwnerObject())
+		if (const UObject* OwnerObject = GetOwnerActor())
 		{
 			const FString OwnerName = OwnerObject->GetFName().ToString();
 			const FString BindingPath = ExposedProperty->GetLastBindingPath().ToString();
