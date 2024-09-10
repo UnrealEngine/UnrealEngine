@@ -129,6 +129,11 @@ struct FAndroidPlatformProperties
 		return true;
 	}
 
+	static FORCEINLINE int64 GetMemoryMappingAlignment()
+	{
+		return 4096;
+	}
+
 	static FORCEINLINE bool SupportsVirtualTextureStreaming()
 	{
 		return true;
