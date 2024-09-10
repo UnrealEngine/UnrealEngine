@@ -21,6 +21,9 @@ UCustomizableObjectLayout::UCustomizableObjectLayout()
 	GridSize = FIntPoint(4, 4);
 	MaxGridSize = FIntPoint(4, 4);
 
+	FCustomizableObjectLayoutBlock Block(FIntPoint(0, 0), FIntPoint(4, 4));
+	Blocks.Add(Block);
+
 	PackingStrategy = ECustomizableObjectTextureLayoutPackingStrategy::Resizable;
 	BlockReductionMethod = ECustomizableObjectLayoutBlockReductionMethod::Halve;
 }

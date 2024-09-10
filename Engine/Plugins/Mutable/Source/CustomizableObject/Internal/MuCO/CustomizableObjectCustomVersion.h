@@ -159,6 +159,8 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectCustomVersion
 		ModifierClipWithMeshCleanup,
 
 		RealTimeMorphTargetOverrideDataStructureRework,
+		
+		FixAutomaticBlocksStrategyLegacyNodes,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

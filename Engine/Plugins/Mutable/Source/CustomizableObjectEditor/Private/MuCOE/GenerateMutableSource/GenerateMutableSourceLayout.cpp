@@ -80,7 +80,7 @@ mu::Ptr<mu::NodeLayout> CreateMutableLayoutNode(FMutableGraphGenerationContext& 
 			LayoutNode->Blocks[0].bReduceByTwo = false;
 		}
 	}
-	else if (UnrealLayout->Blocks.IsEmpty())
+	else
 	{
 		// Convert the UE mesh in the layout into a Mutable mesh.
 		mu::Ptr<mu::Mesh> MutableMesh = nullptr;

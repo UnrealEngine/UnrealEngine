@@ -661,6 +661,23 @@ void UCustomizableObjectNodeSkeletalMesh::BackwardsCompatibleFixup(int32 Customi
 			}
 		}
 	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::FixAutomaticBlocksStrategyLegacyNodes)
+	{
+		for (UEdGraphPin* Pin : GetAllPins())
+		{
+			if (UCustomizableObjectNodeSkeletalMeshPinDataMesh* MeshPinData = Cast<UCustomizableObjectNodeSkeletalMeshPinDataMesh>(GetPinData(*Pin)))
+			{
+				for (UCustomizableObjectLayout* Layout : MeshPinData->Layouts)
+				{
+					if (Layout)
+					{
+						Layout->AutomaticBlocksStrategy = ECustomizableObjectLayoutAutomaticBlocksStrategy::Ignore;
+					}
+				}
+			}
+		}
+	}
 }
 
 
