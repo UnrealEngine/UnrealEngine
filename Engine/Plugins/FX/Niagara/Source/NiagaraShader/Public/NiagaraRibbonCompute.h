@@ -133,6 +133,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNiagaraRibbonVertexReductionParameters, NIAGARASH
 	SHADER_PARAMETER_UAV(RWBuffer<uint32>, OutputSegments)
 	SHADER_PARAMETER_SRV(Buffer<float>, InputTessellationStats)
 	SHADER_PARAMETER_UAV(RWBuffer<float>, OutputTessellationStats)
+	SHADER_PARAMETER_UAV(RWBuffer<FRibbonAccumulationValues>, OutputAccumulationBuffer)
 	SHADER_PARAMETER(float, CurveTension)
 	SHADER_PARAMETER(int, PrefixScanStride)
 END_SHADER_PARAMETER_STRUCT()
@@ -148,17 +149,6 @@ class FNiagaraRibbonVertexReductionInitializationCS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
-class FNiagaraRibbonVertexReductionPropagateCS : public FGlobalShader
-{
-	DECLARE_EXPORTED_GLOBAL_SHADER(FNiagaraRibbonVertexReductionPropagateCS, NIAGARASHADER_API);
-	SHADER_USE_PARAMETER_STRUCT(FNiagaraRibbonVertexReductionPropagateCS, FGlobalShader);
-	
-	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID, FRibbonWantsConstantTessellation, FRibbonWantsAutomaticTessellation, FRibbonHasTwist>;
-	using FParameters = FNiagaraRibbonVertexReductionParameters;
-	
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
-};
-
 BEGIN_SHADER_PARAMETER_STRUCT(FNiagaraRibbonVertexReductionFinalizationParameters, NIAGARASHADER_API)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FRibbonComputeUniformParameters, Common)
 	SHADER_PARAMETER_SRV(Buffer<uint32>, SortedIndices)
@@ -166,6 +156,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FNiagaraRibbonVertexReductionFinalizationParameter
 	SHADER_PARAMETER_SRV(Buffer<uint32>, MultiRibbonIndices)
 	SHADER_PARAMETER_SRV(Buffer<uint32>, Segments)
 	SHADER_PARAMETER_SRV(Buffer<float>, TessellationStats)
+	SHADER_PARAMETER_SRV(Buffer<FRibbonAccumulationValues>, AccumulationBuffer)
 	SHADER_PARAMETER_UAV(RWBuffer<uint32>, PackedPerRibbonData)
 	SHADER_PARAMETER_UAV(RWBuffer<uint32>, OutputCommandBuffer)
 	SHADER_PARAMETER(int, OutputCommandBufferIndex)
@@ -296,6 +287,45 @@ class FNiagaraRibbonCreateIndexBufferCS : public FGlobalShader
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
+BEGIN_SHADER_PARAMETER_STRUCT(FNiagaraRibbonAggregationStepParameters, NIAGARASHADER_API)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FRibbonComputeUniformParameters, Common)
+	SHADER_PARAMETER_SRV(Buffer<uint32>, SortedIndices)
+	SHADER_PARAMETER_SRV(Buffer<FRibbonAccumulationValues>, InputAccumulation)
+	SHADER_PARAMETER_UAV(RWBuffer<FRibbonAccumulationValues>, OutputAccumulation)
+	SHADER_PARAMETER(uint32, PrefixScanStride)
+END_SHADER_PARAMETER_STRUCT()
+
+class FNiagaraRibbonAggregationStepCS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FNiagaraRibbonAggregationStepCS, NIAGARASHADER_API);
+	SHADER_USE_PARAMETER_STRUCT(FNiagaraRibbonAggregationStepCS, FGlobalShader);
+
+	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID, FRibbonWantsConstantTessellation, FRibbonWantsAutomaticTessellation, FRibbonHasTwist>;
+	using FParameters = FNiagaraRibbonAggregationStepParameters;
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+};
+
+BEGIN_SHADER_PARAMETER_STRUCT(FNiagaraRibbonAggregationApplyParameters, NIAGARASHADER_API)
+	SHADER_PARAMETER_STRUCT_INCLUDE(FRibbonComputeUniformParameters, Common)
+	SHADER_PARAMETER_SRV(Buffer<uint32>, SortedIndices)
+	SHADER_PARAMETER_SRV(Buffer<FRibbonAccumulationValues>, InputAccumulation)
+	SHADER_PARAMETER_UAV(RWBuffer<float>, OutputTangentsAndDistances)
+	SHADER_PARAMETER_UAV(RWBuffer<uint>, OutputMultiRibbonIndices)
+	SHADER_PARAMETER_UAV(RWBuffer<float>, OutputTessellationStats)
+	SHADER_PARAMETER_UAV(RWBuffer<uint>, OutputSegments)
+END_SHADER_PARAMETER_STRUCT()
+
+class FNiagaraRibbonAggregationApplyCS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FNiagaraRibbonAggregationApplyCS, NIAGARASHADER_API);
+	SHADER_USE_PARAMETER_STRUCT(FNiagaraRibbonAggregationApplyCS, FGlobalShader);
+
+	using FPermutationDomain = TShaderPermutationDomain<FRibbonHasFullRibbonID, FRibbonHasRibbonID, FRibbonWantsConstantTessellation, FRibbonWantsAutomaticTessellation, FRibbonHasTwist>;
+	using FParameters = FNiagaraRibbonAggregationApplyParameters;
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+};
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_3
 #include "CoreMinimal.h"

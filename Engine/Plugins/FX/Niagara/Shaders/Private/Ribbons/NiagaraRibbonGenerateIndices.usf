@@ -60,7 +60,8 @@ void GenerateIndices(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const uint IndicesPerSubSegment = TrianglesPerSegment * 3;	
 	const uint SegmentIndex = Segments[RawParticleID];
 	
-	if (RawParticleID < MaxPossibleSegments)
+	// make sure to ignore those segments that have been marked as invalid (INDEX_NONE)
+	if (RawParticleID < MaxPossibleSegments && SegmentIndex != INDEX_NONE)
 	{		
 #if HAS_RIBBON_ID
 		const int ThisRibbonID = MultiRibbonIndices[RawParticleID];

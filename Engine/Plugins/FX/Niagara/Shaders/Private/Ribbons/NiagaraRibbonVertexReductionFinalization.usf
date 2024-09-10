@@ -19,6 +19,8 @@ Buffer<uint> Segments;
 Buffer<float> TessellationStats;
 #endif
 
+StructuredBuffer<FRibbonAccumulationValues> AccumulationBuffer;
+
 // Buffer containing basic stats about each ribbon
 // including the first/last indices, as well as UV offsets/scales/distributions for both channels
 RWBuffer<uint> PackedPerRibbonData;
@@ -113,7 +115,7 @@ void OutputRibbonStats(uint3 DispatchThreadId : SV_DispatchThreadID)
 #if !HAS_RIBBON_ID
 		const int TotalNumRibbons = 1;
 #else
-		const int TotalNumRibbons = MultiRibbonIndices[LastParticleIndex] + 1;
+		const int TotalNumRibbons = AccumulationBuffer[LastParticleIndex].MultiRibbonCount;
 #endif		
 
 		// Calculate the indirect args for the finalization shader
@@ -121,8 +123,8 @@ void OutputRibbonStats(uint3 DispatchThreadId : SV_DispatchThreadID)
 		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_FINALIZATION_INDIRECT_ARGS_OFFSET + 1] = 1;
 		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_FINALIZATION_INDIRECT_ARGS_OFFSET + 2] = 1;
 		
-		// Total num segments, we can get it from taking the last segment index and adding one to get the count (segments is one less in length than sorted particles, so we need the 2nd to last particle
-		const int TotalSegments = Segments[LastParticleIndex - 1] + 1;
+		// Total num segments
+		const int TotalSegments = AccumulationBuffer[LastParticleIndex].SegmentCount;
 		OutputCommandBuffer[OutputCommandBufferOffset + VERTEX_GEN_OUTPUT_DATA_TOTAL_NUM_SEGMENTS_OFFSET] = TotalSegments;
 
 		// Total num ribbons

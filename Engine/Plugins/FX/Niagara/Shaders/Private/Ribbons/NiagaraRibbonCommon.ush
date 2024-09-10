@@ -249,3 +249,21 @@ float AcosFast(float InX)
 	Res *= sqrt(max(0.f, 1.0f - X));
 	return (InX >= 0) ? Res : PI - Res;
 }
+
+struct FRibbonAccumulationValues
+{
+	float RibbonDistance;
+	uint SegmentCount;
+#if HAS_RIBBON_ID
+	uint MultiRibbonCount;
+#endif // HAS_RIBBON_ID
+#if RIBBONS_WANTS_AUTOMATIC_TESSELLATION
+	float TessTotalLength;
+	float TessAvgSegmentLength;
+	float TessAvgSegmentAngle;
+#if RIBBON_HAS_TWIST
+	float TessTwistAvgAngle;
+	float TessTwistAvgWidth;
+#endif // RIBBON_HAS_TWIST
+#endif // RIBBONS_WANTS_AUTOMATIC_TESSELLATION
+};
