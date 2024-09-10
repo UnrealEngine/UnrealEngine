@@ -325,6 +325,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = CompileOptions)
 	bool bEnablePhysicsAssetMerge = false;
 
+	/** Experimental */
 	UPROPERTY(EditAnywhere, Category = CompileOptions)
 	bool bEnableAnimBpPhysicsAssetsManipualtion = false;
 
