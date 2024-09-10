@@ -51,11 +51,11 @@ public:
 	UPROPERTY(Category=CustomizableObject, EditAnywhere)
 	FString MorphTargetName;
 
-	/** Enable the deformation of the skeleton of the base mesh. */
+	/** Experimental - Enable the deformation of the skeleton of the base mesh. */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	bool bReshapeSkeleton = false;
 
-	/** Enable the deformation of physics volumes of the base mesh */
+	/** Experimental - Enable the deformation of physics volumes of the base mesh */
     UPROPERTY(EditAnywhere, Category = CustomizableObject)
     bool bReshapePhysicsVolumes = false;
 
