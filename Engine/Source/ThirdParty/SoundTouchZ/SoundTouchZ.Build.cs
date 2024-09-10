@@ -11,7 +11,7 @@ public class SoundTouchZ : ModuleRules
 	{
 		get
 		{
-			return (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Architecture != UnrealArch.Arm64) ||
+			return Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ||
 				   Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) ||
 				   Target.Platform == UnrealTargetPlatform.Mac ||
 				   // we only have arm64 libs, so we can't enable it when building for x86 or x86+arm64, since there's only one #define possible
@@ -56,7 +56,8 @@ public class SoundTouchZ : ModuleRules
 			}
 			else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 			{
-				PublicAdditionalLibraries.Add(Path.Combine(LibraryRootDir, "lib", "Win64", "libSoundTouchZ-Win64-Shipping.lib"));
+				string PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "Win64/arm64" : "Win64";
+				PublicAdditionalLibraries.Add(Path.Combine(LibraryRootDir, "lib", PlatformSubdir, "Release", "SoundTouchZ.lib"));
 			}
 			else if (Target.Platform == UnrealTargetPlatform.Mac)
 			{

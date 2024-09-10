@@ -11,7 +11,7 @@ public class dr_libs : ModuleRules
 	{
 		get
 		{
-			return (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) && Target.Architecture != UnrealArch.Arm64) ||
+			return Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ||
 				   (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix) && Target.Architecture != UnrealArch.Arm64) ||
 				   Target.Platform == UnrealTargetPlatform.Mac ||
 				   Target.Platform == UnrealTargetPlatform.IOS ||
@@ -38,8 +38,12 @@ public class dr_libs : ModuleRules
 
 		    if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		    {
-			    string LibraryPath = Path.Combine(drlibsLibPath, "Win64");
-			    PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "libdr_libs_mp3-Win64-Shipping.lib"));
+			    string LibraryPath = Path.Combine(drlibsLibPath, "Win64", "Release");
+				if (Target.Architecture == UnrealArch.Arm64)
+				{
+					LibraryPath = Path.Combine(drlibsLibPath, "Win64", "arm64", "Release");
+				}
+			    PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "dr_libs.lib"));
 		    }
 		    else if (Target.Platform == UnrealTargetPlatform.Android)
 		    {
