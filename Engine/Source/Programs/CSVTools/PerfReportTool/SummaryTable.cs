@@ -147,7 +147,7 @@ namespace PerfSummaries
 			}
 			for (int i = 0; i < list.Count; i++)
 			{
-				if (substitutionsDict.TryGetValue(list[i], out List<string> replaceList))
+				if (substitutionsDict.TryGetValue(list[i].ToLowerInvariant(), out List<string> replaceList))
 				{
 					list.RemoveAt(i);
 					list.InsertRange(i, replaceList);
@@ -162,7 +162,7 @@ namespace PerfSummaries
 			{
 				return str;
 			}
-			if (substitutionsDict.TryGetValue(str, out List<string> replaceList))
+			if (substitutionsDict.TryGetValue(str.ToLowerInvariant(), out List<string> replaceList))
 			{
 				if (replaceList.Count>1 || replaceList.Count == 0)
 				{

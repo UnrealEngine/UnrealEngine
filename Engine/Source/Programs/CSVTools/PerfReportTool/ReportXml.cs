@@ -326,7 +326,7 @@ namespace PerfReportTool
 						string [] pair = substStr.Split('=');
 						if (pair.Length == 2)
 						{
-							substitutionsDict[pair[0]] = pair[1].Split(",").ToList();
+							substitutionsDict[pair[0].ToLowerInvariant()] = pair[1].Split(",").ToList();
 						}
 					}
 				}
