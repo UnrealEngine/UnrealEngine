@@ -1489,6 +1489,12 @@ TSharedPtr<SWidget> FNiagaraSystemToolkitParameterPanelViewModel::CreateContextM
 
 FNiagaraParameterUtilities::EParameterContext FNiagaraSystemToolkitParameterPanelViewModel::GetParameterContext() const
 {
+	TSharedPtr<class FNiagaraScratchPadScriptViewModel> ScratchPadScriptVM = SystemViewModel->GetDocumentViewModel()->GetActiveScratchPadViewModelIfSet();
+	if (ScratchPadScriptVM.IsValid())
+	{
+		return FNiagaraParameterUtilities::EParameterContext::Script;
+	}
+	
 	return FNiagaraParameterUtilities::EParameterContext::System;
 }
 
