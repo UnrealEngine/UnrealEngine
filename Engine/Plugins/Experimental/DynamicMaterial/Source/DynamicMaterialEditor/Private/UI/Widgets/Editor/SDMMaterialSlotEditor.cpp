@@ -32,13 +32,13 @@
 #include "Model/DynamicMaterialModelDynamic.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "SAssetDropTarget.h"
-#include "SDMMaterialComponentEditor.h"
 #include "UI/DragDrop/DMLayerEffectsDragDropOperation.h"
 #include "UI/DragDrop/DMSlotLayerDragDropOperation.h"
 #include "UI/Menus/DMMaterialSlotLayerAddEffectMenus.h"
 #include "UI/Menus/DMMaterialSlotLayerMenus.h"
 #include "UI/Utils/DMDropTargetPrivateSetter.h"
 #include "UI/Utils/DMWidgetStatics.h"
+#include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
 #include "UI/Widgets/Editor/SlotEditor/SDMMaterialSlotLayerView.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
 #include "Utils/DMMaterialSlotFunctionLibrary.h"
@@ -434,6 +434,19 @@ void SDMMaterialSlotEditor::SelectLayer_Execute(int32 InIndex)
 	}
 }
 
+bool SDMMaterialSlotEditor::SetOpacity_CanExecute()
+{
+	return LayerOpacityValueWeak.IsValid();
+}
+
+void SDMMaterialSlotEditor::SetOpacity_Execute(float InOpacity)
+{
+	if (UDMMaterialValueFloat1* OpacityValue = LayerOpacityValueWeak.Get())
+	{
+		OpacityValue->SetValue(InOpacity);
+	}
+}
+
 TSharedRef<SDMMaterialSlotLayerView> SDMMaterialSlotEditor::GetLayerView() const
 {
 	return *LayerViewSlot;
@@ -612,6 +625,7 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_SlotSettings()
 
 TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_LayerOpacity()
 {
+	LayerOpacityValueWeak.Reset();
 	LayerOpacityItem = nullptr;
 
 	if (LayerViewSlot.IsValid())
@@ -624,6 +638,8 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_LayerOpacity()
 				{
 					if (UDMMaterialValueFloat1* OpacityValue = Cast<UDMMaterialValueFloat1>(SelectedOpacityStageInputValue->GetValue()))
 					{
+						LayerOpacityValueWeak = OpacityValue;
+
 						UWorld* World = OpacityValue->GetWorld();
 						TSharedPtr<IDetailKeyframeHandler> KeyframeHandler = nullptr;
 

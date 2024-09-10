@@ -11,6 +11,7 @@
 #include "Misc/Optional.h"
 #include "UI/Utils/DMWidgetSlot.h"
 
+class FDMKeyTracker;
 class FDMPreviewMaterialManager;
 class FSlotBase;
 class FUICommandList;
@@ -177,6 +178,7 @@ protected:
 	TOptional<FDMObjectMaterialProperty> ObjectMaterialPropertyOpt;
 
 	TSharedRef<FUICommandList> CommandList;
+	TSharedPtr<FDMKeyTracker> KeyTracker_V;
 	TSharedRef<FDMPreviewMaterialManager> PreviewMaterialManager;
 	TSharedPtr<SDockTab> MaterialPreviewTab;
 	TDMWidgetSlot<SWidget> MaterialPreviewTabSlot;
@@ -268,4 +270,6 @@ protected:
 
 	void NavigateBack_Execute();
 	bool NavigateBack_CanExecute();
+
+	bool CheckOpacityInput(const FKeyEvent& InKeyEvent);
 };

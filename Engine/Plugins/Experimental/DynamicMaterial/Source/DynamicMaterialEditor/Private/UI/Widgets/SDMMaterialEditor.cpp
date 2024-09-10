@@ -11,6 +11,7 @@
 #include "DynamicMaterialEditorSettings.h"
 #include "DynamicMaterialModule.h"
 #include "Engine/Texture.h"
+#include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Materials/Material.h"
@@ -44,6 +45,67 @@
 
 #define LOCTEXT_NAMESPACE "SDMMaterialEditor"
 
+/**
+ * This is used to track a key, similar to how modifier keys are tracked by the engine...
+ * because non-modifier keys are not tracked.
+ */
+class FDMKeyTracker : public IInputProcessor
+{
+public:
+	FDMKeyTracker(const FKey& InTrackedKey)
+		: TrackedKey(InTrackedKey)
+		, bKeyDown(false)
+	{
+		
+	}
+
+	const FKey& GetTrackedKey() const
+	{
+		return TrackedKey;
+	}
+
+	bool IsKeyDown() const
+	{
+		return bKeyDown;
+	}
+
+	//~ Begin IInputProcessor
+	virtual void Tick(const float InDeltaTime, FSlateApplication& InSlateApp, TSharedRef<ICursor> InCursor) override
+	{		
+	}
+
+	virtual bool HandleKeyDownEvent(FSlateApplication& InSlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		if (InKeyEvent.GetKey() == TrackedKey)
+		{
+			bKeyDown = true;
+		}
+
+		return false;
+	}
+
+	/** Key up input */
+	virtual bool HandleKeyUpEvent(FSlateApplication& InSlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		if (InKeyEvent.GetKey() == TrackedKey)
+		{
+			bKeyDown = false;
+		}
+
+		return false;
+	}
+
+	virtual const TCHAR* GetDebugName() const override
+	{
+		return TEXT("FDMKeyTracker");
+	}
+	//~ End IInputProcessor
+
+private:
+	const FKey& TrackedKey;
+	bool bKeyDown;
+};
+
 FDMMaterialEditorPage FDMMaterialEditorPage::Preview = {EDMMaterialEditorMode::MaterialPreview, EDMMaterialPropertyType::None};
 FDMMaterialEditorPage FDMMaterialEditorPage::GlobalSettings = {EDMMaterialEditorMode::GlobalSettings, EDMMaterialPropertyType::None};
 FDMMaterialEditorPage FDMMaterialEditorPage::Properties = {EDMMaterialEditorMode::Properties, EDMMaterialPropertyType::None};
@@ -75,6 +137,11 @@ SDMMaterialEditor::~SDMMaterialEditor()
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 	CloseMaterialPreviewTab();
 	DestroyMaterialPreviewToolTip();
+
+	if (KeyTracker_V.IsValid() && FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().UnregisterInputPreProcessor(KeyTracker_V.ToSharedRef());
+	}
 
 	if (!FDynamicMaterialModule::AreUObjectsSafe())
 	{
@@ -123,6 +190,9 @@ void SDMMaterialEditor::Construct(const FArguments& InArgs, const TSharedRef<SDM
 	{
 		Settings->GetOnSettingsChanged().AddSP(this, &SDMMaterialEditor::OnSettingsChanged);
 	}
+
+	KeyTracker_V = MakeShared<FDMKeyTracker>(EKeys::V);
+	FSlateApplication::Get().RegisterInputPreProcessor(KeyTracker_V);
 }
 
 TSharedPtr<SDMMaterialDesigner> SDMMaterialEditor::GetDesignerWidget() const
@@ -565,6 +635,12 @@ bool SDMMaterialEditor::SupportsKeyboardFocus() const
 
 FReply SDMMaterialEditor::OnKeyDown(const FGeometry& InMyGeometry, const FKeyEvent& InKeyEvent)
 {
+	// Cannot make a key bind that has 2 buttons, so hard code that here.
+	if (CheckOpacityInput(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+
 	if (CommandList->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
@@ -638,6 +714,18 @@ void SDMMaterialEditor::BindCommands(SDMMaterialSlotEditor* InSlotEditor)
 		FExecuteAction::CreateSP(InSlotEditor, &SDMMaterialSlotEditor::InsertNewLayer),
 		FCanExecuteAction::CreateSP(InSlotEditor, &SDMMaterialSlotEditor::CanInsertNewLayer)
 	);
+
+	for (const TPair<FKey, FDynamicMaterialEditorCommands::FOpacityCommand>& OpacityCommandPair : DMEditorCommands.SetOpacities)
+	{
+		const float Opacity = OpacityCommandPair.Value.Opacity;
+		const TSharedPtr<FUICommandInfo>& OpacityCommand = OpacityCommandPair.Value.Command;
+
+		CommandList->MapAction(
+			OpacityCommand,
+			FExecuteAction::CreateSP(InSlotEditor, &SDMMaterialSlotEditor::SetOpacity_Execute, Opacity),
+			FCanExecuteAction::CreateSP(InSlotEditor, &SDMMaterialSlotEditor::SetOpacity_CanExecute)
+		);
+	}
 
 	CommandList->MapAction(
 		GenericCommands.Copy,
@@ -1222,6 +1310,24 @@ void SDMMaterialEditor::NavigateBack_Execute()
 bool SDMMaterialEditor::NavigateBack_CanExecute()
 {
 	return PageHistoryActive > 0;
+}
+
+bool SDMMaterialEditor::CheckOpacityInput(const FKeyEvent& InKeyEvent)
+{
+	if (!KeyTracker_V.IsValid() || !KeyTracker_V->IsKeyDown() || InKeyEvent.GetKey() == KeyTracker_V->GetTrackedKey())
+	{
+		return false;
+	}
+
+	const FDynamicMaterialEditorCommands& DMEditorCommands = FDynamicMaterialEditorCommands::Get();
+
+	if (const FDynamicMaterialEditorCommands::FOpacityCommand* OpacityCommandPair = DMEditorCommands.SetOpacities.Find(InKeyEvent.GetKey()))
+	{
+		const TSharedRef<FUICommandInfo>& OpacityCommand = OpacityCommandPair->Command;
+		return CommandList->TryExecuteAction(OpacityCommand);
+	}
+
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE
