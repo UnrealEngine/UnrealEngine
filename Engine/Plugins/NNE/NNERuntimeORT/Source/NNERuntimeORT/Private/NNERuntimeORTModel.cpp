@@ -901,9 +901,10 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 			return EEnqueueRDGStatus::Fail;
 		}
 
-		if (Binding.Buffer->Desc.GetSize() != InputTensors[i].GetDataSize())
+		const uint64 DmlImpliedSizeBytes = CalcRDGBufferSizeForDirectML(InputTensors[i].GetDataSize());
+		if (Binding.Buffer && Binding.Buffer->Desc.GetSize() != DmlImpliedSizeBytes)
 		{
-			UE_LOG(LogNNERuntimeORT, Error, TEXT("Binding input tensor %d size does not match size given by tensor descriptor (got %d, expected %d)."), i, Binding.Buffer->Desc.GetSize(), InputTensors[i].GetDataSize());
+			UE_LOG(LogNNERuntimeORT, Error, TEXT("Binding input tensor %d size does not match tensor buffer size required by DirectML (got %d, expected %d, data size was %d)."), i, Binding.Buffer->Desc.GetSize(), DmlImpliedSizeBytes, InputTensors[i].GetDataSize());
 			return EEnqueueRDGStatus::Fail;
 		}
 
@@ -915,11 +916,15 @@ FModelInstanceORTDmlRDG::EEnqueueRDGStatus FModelInstanceORTDmlRDG::EnqueueRDG(F
 	{
 		const NNE::FTensorBindingRDG& Binding = Outputs[i];
 
-		if (Binding.Buffer && Binding.Buffer->Desc.GetSize() >= OutputTensors[i].GetDataSize())
+		const uint64 DmlImpliedSizeBytes = CalcRDGBufferSizeForDirectML(OutputTensors[i].GetDataSize());
+		if (Binding.Buffer && Binding.Buffer->Desc.GetSize() != DmlImpliedSizeBytes)
 		{
-			PassParameters->OutputBuffers.Emplace(Binding.Buffer, ERHIAccess::CopyDest);
-			ValidOutputs.Add(i);
+			UE_LOG(LogNNERuntimeORT, Error, TEXT("Binding output tensor %d size does not match tensor buffer size required by DirectML (got %d, expected %d, data size was %d)."), i, Binding.Buffer->Desc.GetSize(), DmlImpliedSizeBytes, OutputTensors[i].GetDataSize());
+			return EEnqueueRDGStatus::Fail;
 		}
+
+		PassParameters->OutputBuffers.Emplace(Binding.Buffer, ERHIAccess::CopyDest);
+		ValidOutputs.Add(i);
 	}
 
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, FNNERuntimeORTDmlRDG, "FModelInstanceORTDmlRDG::EnqueueRDG");

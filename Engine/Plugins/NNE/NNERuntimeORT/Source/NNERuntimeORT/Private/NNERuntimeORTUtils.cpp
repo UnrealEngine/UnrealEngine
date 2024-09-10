@@ -445,4 +445,14 @@ TypeInfoORT TranslateTensorTypeORTToNNE(ONNXTensorElementDataType OrtDataType)
 	return TypeInfoORT{ DataType, ElementSize };
 }
 
+uint64 CalcRDGBufferSizeForDirectML(uint64 DataSize)
+{
+	uint64 MinimumImpliedSizeInBytes = DataSize;
+
+	// Round up to the nearest 4 bytes.
+	MinimumImpliedSizeInBytes = (MinimumImpliedSizeInBytes + 3) & ~3ull;
+
+	return MinimumImpliedSizeInBytes;
+}
+
 } // namespace UE::NNERuntimeORT::Private
