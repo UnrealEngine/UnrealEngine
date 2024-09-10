@@ -50,7 +50,7 @@ they can do is to list a few examples;
 11. .info
 
 Each of ushell's commands accept a '--help' argument which will show
-documentation for the command, details on how to its invoked, and descriptions
+documentation for the command, details on how it is invoked, and descriptions
 for the available options.
 
 # Tab Completion And Command History
@@ -58,18 +58,18 @@ for the available options.
 Anyone familiar with editing commands and recalling previous ones in Bash (i.e.
 Readline) will feel at home at a ushell prompt.
 
-There is extensive context-sensitive Tab completion available for commands and
+There is extensive context-sensitive tab completion available for commands and
 their arguments. Hitting Tab can help both to discover commands and their
-arguments, and also aid in fast convenient command entry. For example;
+arguments, and also aid in quick and convenient command entry. For example;
 
 1. .<tab><tab>            : displays available commands
 2. .b<tab>                : completes ".build "
 3. .run <tab><tab>        : shows options for the .run commands first argument
 4. .build editor --p<tab> : adds "--platform=" (further Tabs complete platforms)
 
-Ushell maintains a history of commands run which is persisted from one session to
-the next. Previous commands can be conveniently recalled in a few ways. To step
-backwards through prior commands by prefix use PgUp;
+Ushell maintains a history of previously run commands which persists from one
+session to the next. Previous commands can be conveniently recalled in a few
+ways. To step backwards through prior commands by prefix use PgUp;
 
 1. .bu<pgup>                : Cycle back through commands that started with ".bu"
 2. .run game switch<pgup>   : Iterate through previous runs on Switch.

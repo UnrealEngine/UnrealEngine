@@ -188,12 +188,12 @@ class _PrettyPrinter(prettyprinter.Printer):
 #-------------------------------------------------------------------------------
 class _BuildCmd(unrealcmd.Cmd):
     """ The 'fileormod' argument allows the build to be constrained to a specific
-    module or source file to. It accepts one of the following forms as input;
+    module or source file. It accepts one of the following forms as input;
 
       CoreTest                 - builds the target's "CoreTest" module
       CoreTest/SourceFile.cpp  - compiles CoreTest/Private/**/SourceFile.cpp
       path/to/a/SourceFile.cpp - absolute or relative single file to compile
-      -                        - fuzzy find the file/modules to build (single dash)
+      .                        - fuzzy find the file/modules to build (a dot)
     """
     _variant  = unrealcmd.Arg("development", "The build variant to have the build build")
     fileormod = unrealcmd.Arg("", "Constrain build to a single file or module")
@@ -238,7 +238,7 @@ class _BuildCmd(unrealcmd.Cmd):
         if not file_or_module:
             return
 
-        if file_or_module == "-":
+        if file_or_module == ".":
             print("Select .cpp/.Build.cs...", end="")
             file_or_module = _fuzzy_find_code(".build [...] ")
             if not file_or_module:

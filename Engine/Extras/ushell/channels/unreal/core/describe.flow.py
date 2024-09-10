@@ -54,7 +54,7 @@ ripgrep_darwin_arm = flow.describe.Tool()
 ripgrep_darwin_arm.version("14.1.0")
 ripgrep_darwin_arm.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-aarch64-apple-darwin.tar.gz")
 ripgrep_darwin_arm.sha1("59d0d543a7e25831b29ebe2943da366d4c005d26")
-ripgrep_darwin_arm.platform("darwin-amd64")
+ripgrep_darwin_arm.platform("darwin-arm64")
 ripgrep_darwin_arm.bin("rg")
 
 
