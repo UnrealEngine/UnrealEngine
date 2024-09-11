@@ -511,13 +511,21 @@ void FArchive::SerializeBool( bool& D )
 		OldUBoolValue = D ? 1 : 0;
 		this->Serialize(&OldUBoolValue, sizeof(OldUBoolValue));
 	}
+
 	if (OldUBoolValue > 1)
 	{
 		UE_LOG(LogSerialization, Error, TEXT("Invalid boolean encountered while reading archive %s - stream is most likely corrupted."), *GetArchiveName());
 
 		this->SetError();
 	}
-	D = !!OldUBoolValue;
+
+	if (this->IsLoading())
+	{
+		// Only write to our input if we are loading to make sure we don't
+		// write to 'read-only' memory (e.g. FMemoryWriter) as this can cause TSAN
+		// validation races
+		D = !!OldUBoolValue;
+	}
 }
 #endif
 

@@ -1456,7 +1456,13 @@ public:
 				Ar.SetError();
 			}
 
-			D = !!OldUBoolValue;
+			if (Ar.IsLoading())
+			{
+				// Only write to our input if we are loading to make sure we don't
+				// write to 'read-only' memory (e.g. FMemoryWriter) as this can cause TSAN
+				// validation races
+				D = !!OldUBoolValue;
+			}
 		}
 		return Ar;
 	}
