@@ -19,8 +19,10 @@ namespace uba
 
 	struct CacheEntry
 	{
+		// Times are in file time from creation of cache database
 		u64 creationTime = 0;
 		u64 lastUsedTime = 0;
+		
 		u32 id = 0;
 		LogLinesType logLinesType = LogLinesType_Empty;
 
