@@ -13585,21 +13585,17 @@ int32 UMaterialExpressionTransformPosition::Compile(class FMaterialCompiler* Com
 			PeriodicWorldTileSizeIdx = Compiler->Constant(ConstPeriodicWorldTileSize);
 		}
 
+		if (TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld && TransformType == TRANSFORMPOSSOURCE_PeriodicWorld)
+		{
+			return VecInputIdx;
+		}
 		if (TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld)
 		{
-			if (TransformType == TRANSFORMPOSSOURCE_PeriodicWorld)
-			{
-				return VecInputIdx;
-			}
 			const auto TransformDestBasis = GetMaterialCommonBasis(TransformType);
 			return Compiler->TransformFromPeriodicWorldPosition(TransformDestBasis, PeriodicWorldTileSizeIdx, VecInputIdx);
 		}
 		else
 		{
-			if (TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld)
-			{
-				return VecInputIdx;
-			}
 			const auto TransformSourceBasis = GetMaterialCommonBasis(TransformSourceType);
 			return Compiler->TransformToPeriodicWorldPosition(TransformSourceBasis, PeriodicWorldTileSizeIdx, VecInputIdx);
 		}

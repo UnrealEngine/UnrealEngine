@@ -3851,23 +3851,18 @@ bool UMaterialExpressionTransformPosition::GenerateHLSLExpression(FMaterialHLSLG
 	{
 		const FExpression* PeriodicWorldTileSizeExpression = PeriodicWorldTileSize.AcquireHLSLExpressionOrConstant(Generator, Scope, ConstPeriodicWorldTileSize);
 
+		if (TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld && TransformType == TRANSFORMPOSSOURCE_PeriodicWorld)
+		{
+			OutExpression = ExpressionInput;
+			return true;
+		}
 		if (TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld)
 		{
-			if (TransformType == TRANSFORMPOSSOURCE_PeriodicWorld)
-			{
-				OutExpression = ExpressionInput;
-				return true;
-			}
 			OutExpression = TransformFromPeriodicWorldPosition(Generator.GetTree(), kTable[TransformType], PeriodicWorldTileSizeExpression, ExpressionInput);
 			return true;
 		}
 		else
 		{
-			if (TransformSourceType == TRANSFORMPOSSOURCE_PeriodicWorld)
-			{
-				OutExpression = ExpressionInput;
-				return true;
-			}
 			OutExpression = TransformToPeriodicWorldPosition(Generator.GetTree(), kTable[TransformSourceType], PeriodicWorldTileSizeExpression, ExpressionInput);
 			return true;
 		}
