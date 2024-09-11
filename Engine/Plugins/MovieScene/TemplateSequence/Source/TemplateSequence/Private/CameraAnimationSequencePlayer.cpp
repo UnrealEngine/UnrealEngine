@@ -511,16 +511,3 @@ void UCameraAnimationSequencePlayer::Stop()
 		}
 	}
 }
-
-void UCameraAnimationSequencePlayer::StartScrubbing()
-{
-	ensure(Status == EMovieScenePlayerStatus::Playing);
-	Status = EMovieScenePlayerStatus::Scrubbing;
-}
-
-void UCameraAnimationSequencePlayer::EndScrubbing()
-{
-	ensure(Status == EMovieScenePlayerStatus::Scrubbing);
-	Status = EMovieScenePlayerStatus::Playing;
-}
-

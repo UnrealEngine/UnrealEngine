@@ -278,37 +278,6 @@ void UMovieSceneSequenceTickManager::UnregisterTickClientImpl(IMovieSceneSequenc
 	}
 }
 
-// DEPRECATED
-void UMovieSceneSequenceTickManager::RegisterSequenceActor(AActor* InActor)
-{
-	TScriptInterface<IMovieSceneSequenceTickManagerClient> Interface(InActor);
-	check(InActor && Interface);
-
-	FMovieSceneSequenceTickInterval ResolvedTickInterval(InActor);
-	RegisterTickClient(ResolvedTickInterval, Interface);
-}
-// DEPRECATED
-void UMovieSceneSequenceTickManager::RegisterSequenceActor(AActor* InActor, TScriptInterface<IMovieSceneSequenceTickManagerClient> InActorInterface)
-{
-	check(InActor && InActorInterface);
-
-	FMovieSceneSequenceTickInterval ResolvedTickInterval(InActor);
-	RegisterTickClient(ResolvedTickInterval, InActorInterface);
-}
-// DEPRECATED
-void UMovieSceneSequenceTickManager::UnregisterSequenceActor(AActor* InActor)
-{
-	TScriptInterface<IMovieSceneSequenceTickManagerClient> Interface(InActor);
-	check(Interface);
-	UnregisterTickClient(Interface);
-}
-// DEPRECATED
-void UMovieSceneSequenceTickManager::UnregisterSequenceActor(AActor* InActor, TScriptInterface<IMovieSceneSequenceTickManagerClient> InActorInterface)
-{
-	check(InActorInterface);
-	UnregisterTickClient(InActorInterface);
-}
-
 void UMovieSceneSequenceTickManager::TickSequenceActors(float DeltaSeconds)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(MovieSceneEval);

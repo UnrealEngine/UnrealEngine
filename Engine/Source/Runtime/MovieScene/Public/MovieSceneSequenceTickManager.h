@@ -86,18 +86,6 @@ public:
 
 public:
 
-	/*~ -------------------------------------------------------------- */
-	/*~ Deprecated functions that previously used 'Actor' nomenclature */
-	UE_DEPRECATED(5.1, "Please use RegisterTickClient")
-	MOVIESCENE_API void RegisterSequenceActor(AActor* InActor);
-	UE_DEPRECATED(5.1, "Please use RegisterTickClient")
-	MOVIESCENE_API void RegisterSequenceActor(AActor* InActor, TScriptInterface<IMovieSceneSequenceTickManagerClient> InActorInterface);
-	UE_DEPRECATED(5.1, "Please use UnregisterTickClient")
-	MOVIESCENE_API void UnregisterSequenceActor(AActor* InActor);
-	UE_DEPRECATED(5.1, "Please use UnregisterTickClient")
-	MOVIESCENE_API void UnregisterSequenceActor(AActor* InActor, TScriptInterface<IMovieSceneSequenceTickManagerClient> InActorInterface);
-	/*~ -------------------------------------------------------------- */
-
 	static MOVIESCENE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 private:

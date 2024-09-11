@@ -78,9 +78,6 @@ public:
 	/** Switch the selected section's take sequence */
 	virtual void ChangeTake(UMovieSceneSequence* Sequence);
 
-	UE_DEPRECATED(5.3, "SwitchTake has been deprecated, please use ChangeTake(UMovieSceneSequence*)")
-	virtual void SwitchTake(UObject* TakeObject);
-
 	/** Generate a menu for takes for this section */
 	virtual void AddTakesMenu(UMovieSceneSubSection* Section, FMenuBuilder& MenuBuilder);
 

@@ -383,14 +383,6 @@ struct FCameraShakeState
 	/** Helper method to get GetShakeInfo().Duration.IsInifnite() */
 	bool IsInfinite() const { return ShakeInfo.Duration.IsInfinite(); }
 
-public:
-
-	UE_DEPRECATED(5.3, "Please use Start")
-	void Initialize(const FCameraShakeInfo& InShakeInfo) { Start(InShakeInfo); }
-
-	UE_DEPRECATED(5.3, "Please use IsPlaying")
-	bool IsActive() const { return bIsPlaying; }
-
 private:
 
 	ENGINE_API void InitializePlaying();
@@ -592,9 +584,6 @@ public:
 
 	/** Tears down this camera shake before destruction or recycling */
 	ENGINE_API void TeardownShake();
-
-	UE_DEPRECATED(5.3, "Elapsed time doesn't exist anymore, get the information from the root shake pattern")
-	float GetElapsedTime() const { return 0.f; }
 
 public:
 

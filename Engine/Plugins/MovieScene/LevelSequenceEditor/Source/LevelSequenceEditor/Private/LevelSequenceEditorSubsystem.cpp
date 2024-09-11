@@ -1635,57 +1635,6 @@ void ULevelSequenceEditorSubsystem::BakeTransformInternal()
 	BakeWidget->OpenDialog(true);
 }
 
-void ULevelSequenceEditorSubsystem::BakeTransform(const TArray<FMovieSceneBindingProxy>& ObjectBindings, const FFrameTime& BakeInTime, const FFrameTime& BakeOutTime, const FFrameTime& BakeInterval, const FMovieSceneScriptingParams& Params)
-{
-	TSharedPtr<ISequencer> Sequencer = GetActiveSequencer();
-	if (Sequencer == nullptr)
-	{
-		return;
-	}
-
-	UMovieScene* FocusedMovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
-	if (!FocusedMovieScene)
-	{
-		return;
-	}
-
-	if (FocusedMovieScene->IsReadOnly())
-	{
-		FSequencerUtilities::ShowReadOnlyError();
-		return;
-	}
-
-	if (ObjectBindings.Num() == 0)
-	{
-		return;
-	}
-
-	FFrameRate TickResolution = FocusedMovieScene->GetTickResolution();
-	FFrameRate DisplayRate = FocusedMovieScene->GetDisplayRate();
-	FFrameTime InFrame = BakeInTime;
-	FFrameTime OutFrame = BakeOutTime;
-	FFrameTime Interval = BakeInterval;
-
-	if (Params.TimeUnit == EMovieSceneTimeUnit::DisplayRate)
-	{
-		InFrame = ConvertFrameTime(BakeInTime, DisplayRate, TickResolution);
-		OutFrame = ConvertFrameTime(BakeOutTime, DisplayRate, TickResolution);
-		Interval = ConvertFrameTime(BakeInterval, DisplayRate, TickResolution);
-	}
-
-	FBakingAnimationKeySettings Settings;
-	FFrameTime OneFrame = ConvertFrameTime(1, DisplayRate, TickResolution);
-	//we never want subframes when baking so use frame increments
-	Settings.FrameIncrement = Interval.FrameNumber.Value / OneFrame.FrameNumber.Value;
-	Settings.FrameIncrement = Settings.FrameIncrement <= 0 ? 1 : Settings.FrameIncrement;
-	Settings.StartFrame = InFrame.GetFrame();
-	Settings.EndFrame = OutFrame.GetFrame();
-	Settings.BakingKeySettings = EBakingKeySettings::AllFrames;
-	FMovieSceneScriptingParams NewParams;
-	NewParams.TimeUnit = EMovieSceneTimeUnit::TickResolution;
-	BakeTransformWithSettings(ObjectBindings, Settings, NewParams);
-}
-
 void ULevelSequenceEditorSubsystem::CalculateFramesPerGuid(TSharedPtr<ISequencer>& Sequencer, const FBakingAnimationKeySettings& InSettings, TMap<FGuid, ULevelSequenceEditorSubsystem::FBakeData>& OutBakeDataMap,
 	TSortedMap<FFrameNumber, FFrameNumber>& OutFrameMap)
 {

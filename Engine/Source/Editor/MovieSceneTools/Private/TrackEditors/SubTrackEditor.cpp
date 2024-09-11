@@ -844,11 +844,6 @@ void FSubTrackEditor::CreateNewTake(UMovieSceneSubSection* Section)
 	}
 }
 
-void FSubTrackEditor::SwitchTake(UObject* TakeObject)
-{
-	ChangeTake(Cast<UMovieSceneSequence>(TakeObject));
-}
-
 void FSubTrackEditor::ChangeTake(UMovieSceneSequence* Sequence)
 {
 	bool bChangedTake = false;
