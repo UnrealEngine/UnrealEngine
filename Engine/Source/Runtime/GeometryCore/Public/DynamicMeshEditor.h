@@ -248,7 +248,17 @@ public:
 	/**
 	 * Splits any bowties specifically on the given vertex, and (if not null) updates (does not reset!) NewVertices with any added vertices
 	 */
-	GEOMETRYCORE_API void SplitBowties(int VertexID, TArray<int32>* NewVertices = nullptr);
+	void SplitBowties(int VertexID, TArray<int32>* NewVertices = nullptr)
+	{
+		TArray<int> Triangles, ContiguousGroupLengths;
+		TArray<bool> GroupIsLoop;
+		SplitBowtiesInternal(VertexID, Triangles, ContiguousGroupLengths, GroupIsLoop, NewVertices);
+	}
+
+private:
+	// Internal version of split bowties that takes some arrays for reusable storage
+	GEOMETRYCORE_API void SplitBowtiesInternal(int VertexID, TArray<int>& Triangles, TArray<int>& ContiguousGroupLengths, TArray<bool>& GroupIsLoop, TArray<int32>* NewVertices = nullptr);
+public:
 
 	/**
 	 * Splits any bowties specifically on the given vertex, and updates (does not reset!) ResultOut with any added vertices
