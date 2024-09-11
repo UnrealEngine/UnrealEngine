@@ -7,6 +7,7 @@
 #include "LandscapeComponent.h"
 #include "LandscapeTextureStreamingManager.h"
 #include "Containers/AllocatorFixedSizeFreeList.h"
+#include "Spatial/PointHashGrid3.h"
 
 class FLandscapeGrassWeightExporter;
 struct FScopedSlowTask;
@@ -88,7 +89,7 @@ private:
 	// (based on distance from the given Camera set) -- Cameras must not be empty.
 	void StartPrioritizedGrassMapGeneration(const TArray<FVector>& Cameras, int32 MaxComponentsToStart, bool bOnlyWhenCloserThanEvictionRange);
 	
-	enum class EComponentStage
+	enum class EComponentStage : uint8
 	{
 		Pending,							// initial state; the component is waiting to start the generation process.
 		NotReady,							// tried to start generation process, but either no grass types exist or the material is not ready. wait for that to change.
@@ -106,6 +107,8 @@ private:
 		ULandscapeComponent* Component = nullptr;
 
 		EComponentStage Stage = EComponentStage::Pending;
+
+		bool bInPendingHeap = false;
 
 		// counts the number of ticks this component has remained in the current stage
 		int32 TickCount = 0;
@@ -144,10 +147,10 @@ private:
 			return PriorityKey < Other.PriorityKey;
 		}
 
-		void UpdatePriorityDistance(const TArray<FVector>& Cameras);
+		void UpdatePriorityDistance(const TArray<FVector>& Cameras, float MustHaveDistanceScale);
 
 		FComponentState* State = nullptr;
-		double PriorityKey = -1.0;
+		double PriorityKey = TNumericLimits<double>::Lowest();
 	};
 
 	// structure to do an amortized update of a set of update elements in a (conceptual) array
@@ -230,13 +233,18 @@ private:
 
 	// Pending components, in a min heap by distance to streaming cameras
 	TArray<FPendingComponent> PendingComponentsHeap;
+	int32 FirstNewPendingComponent = TNumericLimits<int32>::Max();
 	int32 PendingUpdateAmortizationCounter = 0;
+	float LastMustHaveDistanceScale = 0.0f;			// used to detect spawn distance scales changing
 
 	// state to amortize the update of components
 	FAmortizedUpdate AmortizedUpdate;
 
 	// system to manage texture streaming requests
 	FLandscapeTextureStreamingManager& TextureStreamingManager;
+
+	// hash grid storing previously used camera locations (to determine when cameras have jumped)
+	UE::Geometry::TPointHashGrid3<FVector, double> PreviousCameraHashGrid;
 
 	// tries to cancel any in flight operations and transition back to the Pending state
 	// returns true when the state has been successfully transitioned back to Pending
@@ -266,6 +274,9 @@ private:
 	void PendingToPopulatedFastPathAlreadyHasData(FComponentState& State);
 	void PendingToPopulatedFastPathNoGrass(FComponentState& State);
 	void PendingToStreaming(FComponentState& State);
+
+	// pending component heap add/remove
+	void AddToPendingComponentHeap(FComponentState* State);
 	void RemoveFromPendingComponentHeap(FComponentState* State);
 
 	void CompleteAllAsyncTasksNow();

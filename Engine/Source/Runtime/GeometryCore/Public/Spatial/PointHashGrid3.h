@@ -56,6 +56,16 @@ public:
 		Hash.Reserve(Num);
 	}
 
+	/**
+	 * Remove all entries in the underlying hash map, without resizing or releasing any allocations, and reset the cell size.
+	 * @param NewCellSize The size of grid cells
+	 */
+	void Reset(RealType NewCellSize)
+	{
+		Hash.Reset();
+		Indexer.CellSize = NewCellSize;
+	}
+
 	/** Invalid grid value */
 	PointDataType GetInvalidValue() const
 	{

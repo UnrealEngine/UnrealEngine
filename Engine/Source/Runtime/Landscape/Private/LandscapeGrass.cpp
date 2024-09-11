@@ -1035,27 +1035,33 @@ void ALandscapeProxy::UpdateGrassTypeSummary()
 
 	bool bGrassQualityLevelEnabled = GEngine && GEngine->UseGrassVarityPerQualityLevels;
 
-	bool bAnyGrass = false;
+	bool bProxyHasAnyGrass = false;
 	double ProxyMaxGrassCullDistance = 0.0;
 	for (ULandscapeComponent* Component : LandscapeComponents)
 	{
 		double ComponentMaxGrassCullDistance;
+		int32 ComponentGrassVarietyCount = 0;
 		if (Component->GrassTypeSummary.bInvalid)
 		{
-			// Update the component cache
+			// Update the component grass type summary
 			ComponentMaxGrassCullDistance = 0.0;
 			for (ULandscapeGrassType* GrassType : Component->GetGrassTypes())
 			{
-				if (GrassType)
+				if (GrassType != nullptr)
 				{
 					for (FGrassVariety& GrassVariety : GrassType->GrassVarieties)
 					{
-						int32 EndCullDistance = bGrassQualityLevelEnabled ? GrassVariety.EndCullDistanceQuality.GetValue(GGrassQualityLevel) : GrassVariety.EndCullDistance.GetValue();
-						ComponentMaxGrassCullDistance = FMath::Max(ComponentMaxGrassCullDistance, EndCullDistance);
+						if (GrassVariety.GrassMesh != nullptr)
+						{
+							int32 EndCullDistance = bGrassQualityLevelEnabled ? GrassVariety.EndCullDistanceQuality.GetValue(GGrassQualityLevel) : GrassVariety.EndCullDistance.GetValue();
+							ComponentMaxGrassCullDistance = FMath::Max(ComponentMaxGrassCullDistance, EndCullDistance);
+							ComponentGrassVarietyCount++;
+						}
 					}
 				}
 			}
 			Component->GrassTypeSummary.MaxInstanceDiscardDistance = ComponentMaxGrassCullDistance;
+			Component->GrassTypeSummary.bHasAnyGrass = (ComponentGrassVarietyCount > 0);
 			Component->GrassTypeSummary.bInvalid = false;
 		}
 		else
@@ -1063,11 +1069,11 @@ void ALandscapeProxy::UpdateGrassTypeSummary()
 			ComponentMaxGrassCullDistance = Component->GrassTypeSummary.MaxInstanceDiscardDistance;
 		}
 
-		bAnyGrass |= (Component->GetGrassTypes().Num() > 0);
+		bProxyHasAnyGrass = bProxyHasAnyGrass || Component->GrassTypeSummary.bHasAnyGrass;
 		ProxyMaxGrassCullDistance = FMath::Max(ProxyMaxGrassCullDistance, ComponentMaxGrassCullDistance);
 	}
 
-	GrassTypeSummary.bHasAnyGrass = bAnyGrass;
+	GrassTypeSummary.bHasAnyGrass = bProxyHasAnyGrass;
 	GrassTypeSummary.MaxInstanceDiscardDistance = ProxyMaxGrassCullDistance;
 	GrassTypeSummary.LandscapeComponentCount = LandscapeComponents.Num();
 }

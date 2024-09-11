@@ -568,6 +568,7 @@ public:
 	struct FGrassTypeSummary
 	{
 		bool bInvalid = true;
+		bool bHasAnyGrass = true;
 		double MaxInstanceDiscardDistance = DBL_MAX;
 	};
 	FGrassTypeSummary GrassTypeSummary;
