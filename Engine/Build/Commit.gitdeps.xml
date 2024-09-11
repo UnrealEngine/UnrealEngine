@@ -102939,6 +102939,7 @@
     <File Name="Engine/Source/Developer/ZenPluggableTransport/xmake.lua" Hash="fb2a057e52978f8c25cdd17ed930377ee911c446" />
     <File Name="Engine/Source/Developer/ZenPluggableTransport/zenbase/xmake.lua" Hash="d27fd18394456af441428ecf092379864900744c" />
     <File Name="Engine/Source/Editor/NNEEditor/Bin/Linux/libNNEEditorOnnxTools.so" Hash="948f449bf73c0e0ab14c685d141104e1b59d5a96" IsExecutable="true" />
+    <File Name="Engine/Source/Editor/NNEEditor/Bin/Mac/libNNEEditorOnnxTools.dylib" Hash="6489cd296b6263be0889311710648f2a09feac34" IsExecutable="true" />
     <File Name="Engine/Source/Editor/NNEEditor/Bin/Win64/NNEEditorOnnxTools.dll" Hash="e84b34c8a1a44891c0a8bec7a90584eef00c2273" />
     <File Name="Engine/Source/Editor/SequencerCore/SequencerCore.natvis" Hash="06a799649a194a535a81c5020509e524b1d2920a" />
     <File Name="Engine/Source/Programs/AutomationTool/Gauntlet/SelfTest/TestData/GifTest/screenshot00000.jpg" Hash="488c6d110e69ca8c777f00093b47c10285d8097e" />
@@ -150767,6 +150768,7 @@
     <Blob Hash="6488cefee9f047bb641ca046dec8eeff4d234599" Size="2244" PackHash="254f0e75ca25ca1b01645ed9d74410afc33f063d" PackOffset="1752192" />
     <Blob Hash="648936b7b0d2043eff9bb5f120b8a55b94b791ad" Size="39838" PackHash="1bf118a3c31234cf31a4fe1fb9ca4898a05ce2de" PackOffset="2017609" />
     <Blob Hash="64896855d19215b7fb37b49fdfecda64ed4fa438" Size="1019" PackHash="b82dede9842ce814fdf1bc109f359aad41fdaa7e" PackOffset="118908" />
+    <Blob Hash="6489cd296b6263be0889311710648f2a09feac34" Size="3006664" PackHash="39dceaaffd4e92499a25e4ebfe3094ae3a9a5b56" PackOffset="8" />
     <Blob Hash="648a70d9a5df12ce5371f660a73b294004507945" Size="1535" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="664559" />
     <Blob Hash="648af9759295d3cbe8ee675a1416c4445228501b" Size="21296" PackHash="91b85ca69737fc43fe0185a5ca71bbd34b77ae83" PackOffset="924996" />
     <Blob Hash="648d0043e7831b154ff4f12f55d08fb03b1ebbbf" Size="2377" PackHash="1eb62ae7feec4adaa170ed9f2295bf7252d07fd7" PackOffset="53960" />
@@ -195498,6 +195500,7 @@
     <Pack Hash="39b62dffb42efb9331f32e33a691862d0f563995" Size="1809444" CompressedSize="374292" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="39c7d29917cd0c0c10fffcc590375487c6beef17" Size="6471634" CompressedSize="2080393" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="39cf049aff1cb9bb37d3dc9d4d9dbb24be632c31" Size="1829058" CompressedSize="1474745" RemotePath="UnrealEngine-26059130" />
+    <Pack Hash="39dceaaffd4e92499a25e4ebfe3094ae3a9a5b56" Size="3006672" CompressedSize="709228" RemotePath="UnrealEngine-36184049" />
     <Pack Hash="39e6fbbaebfef43af81a74d8cd3f2be979c6ce73" Size="2096264" CompressedSize="564282" RemotePath="UnrealEngine-34455894" />
     <Pack Hash="39ee428511eb963b22af2d25a5099bb020be8390" Size="82666" CompressedSize="15658" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="39f984c408df813201c58cfc97f6ead7d320c543" Size="1165886" CompressedSize="318543" RemotePath="UnrealEngine-25357016" />
