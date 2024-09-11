@@ -246,6 +246,15 @@ bool ParseSymbolFile(const std::string& SymbolFile, std::vector<Record>& out_Rec
 			else
 			{
 				Record LastRecord = out_Records.back();
+
+				// We at times have a line number of zero from dump_syms, this can mess up compressing chunks of the same PC range
+				// just to save on size lets just assume if its a zero, use the previous line number. While not correct, not any less
+				// incorrect then 0, and helps reduce the sym file size by a good amount
+				if (Out.LineNumber == 0)
+				{
+					Out.LineNumber = LastRecord.LineNumber;
+				}
+
 				if (LastRecord.LineNumber != Out.LineNumber || LastRecord.FileRelativeOffset != Out.FileRelativeOffset)
 				{
 					// Same as the FileAbsoluteOffset but for the Symbol name. Need to covert at the end when all the memory we are going to write is in the structure

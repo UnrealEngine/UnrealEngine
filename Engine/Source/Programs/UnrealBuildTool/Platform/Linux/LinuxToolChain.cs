@@ -433,8 +433,10 @@ namespace UnrealBuildTool
 				|| Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) || Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) || Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer)
 				|| CompileEnvironment.Configuration == CppConfiguration.Debug;
 
+
 			if (CompileEnvironment.Configuration == CppConfiguration.Shipping)
 			{
+
 				if (!bRetainFramePointers)
 				{
 					Arguments.Add("-fomit-frame-pointer");
@@ -865,6 +867,11 @@ namespace UnrealBuildTool
 					Arguments.Add($"-L\"{NormalizeCommandLinePath(DirectoryReference.Combine(SysRootPath, "usr", "lib"))}\"");
 					Arguments.Add($"-L\"{NormalizeCommandLinePath(DirectoryReference.Combine(SysRootPath, "usr", "lib64"))}\"");
 				}
+			}
+
+			if (LinkEnvironment.Configuration == CppConfiguration.Shipping)
+			{
+				Arguments.Add("-Wl,--icf=all"); // Enables ICF (Identical Code Folding). [all, safe] safe == fold functions that can be proven not to have their address taken.
 			}
 		}
 
