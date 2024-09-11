@@ -81,4 +81,7 @@ class EpicStageAppAPIVersion implements Comparable<EpicStageAppAPIVersion> {
 
   /// Whether compression of WebSocket traffic can be enabled in the engine.
   bool get bIsWebSocketCompressionAvailable => this >= const EpicStageAppAPIVersion(1, 9, 0);
+
+  /// Whether the engine supports the Blending Mode property for light cards.
+  bool get bIsLightCardBlendingModeAvailable => this >= const EpicStageAppAPIVersion(1, 10, 0);
 }
