@@ -15,8 +15,10 @@
 #include <vector>
 #include <chrono>
 
+UNSYNC_THIRD_PARTY_INCLUDES_START
 #include <fmt/format.h>
 #include <fmt/chrono.h>
+UNSYNC_THIRD_PARTY_INCLUDES_END
 
 #if UNSYNC_PLATFORM_WINDOWS
 #	include <Dbghelp.h>
