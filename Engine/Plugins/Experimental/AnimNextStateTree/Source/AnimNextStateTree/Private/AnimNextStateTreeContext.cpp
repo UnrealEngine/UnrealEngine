@@ -5,6 +5,7 @@
 #include "TraitCore/TraitStackBinding.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/ISmoothBlend.h"
+#include "TraitInterfaces/ITimeline.h"
 
 bool FAnimNextStateTreeTraitContext::PushAnimationGraphOntoBlendStack(TNonNullPtr<UAnimNextAnimationGraph> InAnimationGraph, const FAlphaBlendArgs& InBlendArguments) const
 {		
@@ -35,4 +36,20 @@ bool FAnimNextStateTreeTraitContext::PushAnimationGraphOntoBlendStack(TNonNullPt
 	}
 
 	return false;
+}
+
+float FAnimNextStateTreeTraitContext::QueryPlaybackRatio(TNonNullPtr<UAnimNextAnimationGraph> InAnimationGraph) const
+{
+	if (Binding && Context)
+	{
+		UE::AnimNext::TTraitBinding<UE::AnimNext::ITimeline> Timeline;
+		if (Binding->GetInterface<UE::AnimNext::ITimeline>(Timeline))
+		{
+			UE::AnimNext::FTimelineProgress Progress = Timeline.GetProgress(*Context);
+
+			return Progress.GetPositionRatio();
+		}
+	}
+
+	return 1.0f;
 }

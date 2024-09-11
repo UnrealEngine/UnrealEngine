@@ -31,6 +31,10 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::Tick(FStateTreeExecutio
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 	if (InstanceData.bContinueTicking)
 	{
+		FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
+
+		InstanceData.PlaybackRatio = ExecContext.QueryPlaybackRatio(InstanceData.AnimationGraph.Get());
+
 		return EStateTreeRunStatus::Running;
 	}
 	

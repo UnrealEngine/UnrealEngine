@@ -22,6 +22,9 @@ struct ANIMNEXTSTATETREE_API FAnimNextGraphInstanceTaskInstanceData
 
 	UPROPERTY(EditAnywhere, Category = Animation)
 	bool bContinueTicking = true;
+
+	UPROPERTY(VisibleAnywhere, Category = Animation)
+	float PlaybackRatio = 1.0f;
 };
 
 // Basic task pushing AnimationGraph onto blend stack
