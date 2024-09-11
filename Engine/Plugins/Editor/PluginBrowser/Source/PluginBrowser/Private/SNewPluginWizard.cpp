@@ -363,10 +363,13 @@ TSharedRef<ITableRow> SNewPluginWizard::OnGenerateTemplateRow(TSharedRef<FPlugin
 {
 	const float PaddingAmount = FPluginStyle::Get()->GetFloat("PluginTile.Padding");
 	const float ThumbnailImageSize = FPluginStyle::Get()->GetFloat("PluginTile.ThumbnailImageSize");
+	const bool bTemplateEnabled = InItem->bSupportsContentOnlyProjects || !IsContentOnlyProject();
 
 	GeneratePluginTemplateDynamicBrush(InItem);
 
 	return SNew(STableRow< TSharedRef<FPluginTemplateDescription> >, OwnerTable)
+		.IsEnabled(bTemplateEnabled)
+		.ToolTipText_Lambda([bTemplateEnabled] { return !bTemplateEnabled ? LOCTEXT("TemplateDisabled", "This template is not available in Blueprint-only projects.") : FText::GetEmpty(); })
 		[
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("NoBorder"))
