@@ -104,6 +104,10 @@ namespace Jupiter.FunctionalTests.Storage
 			requestContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
 			requestContent.Headers.ContentLength = S3FileContent.Length;
 			HttpResponseMessage putResponse = await _httpClient!.PutAsync(new Uri($"api/v1/s/{TestNamespaceName}/{S3FileContentHash}", UriKind.Relative), requestContent);
+			if (!putResponse.IsSuccessStatusCode)
+			{
+				Assert.Fail("Non-success status code ({0}) with body: {1}", putResponse.StatusCode, await putResponse.Content.ReadAsStringAsync());
+			}
 			putResponse.EnsureSuccessStatusCode();
 			InsertResponse? response = await putResponse.Content.ReadFromJsonAsync<InsertResponse>();
 			Assert.IsNotNull(response);
