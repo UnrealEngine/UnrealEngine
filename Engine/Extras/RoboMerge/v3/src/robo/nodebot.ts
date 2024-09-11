@@ -2307,7 +2307,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				
 						let triager = getNagProperty("triager")
 
-						if (triager && !triager.startsWith('@'))
+						if (triager && !triager.startsWith('@') && !triager.startsWith('<'))
 						{
 							const emailAddress = await this.findEmail(triager)
 							if (emailAddress)
