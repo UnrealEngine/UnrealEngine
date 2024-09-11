@@ -430,6 +430,12 @@ struct FOnDemandCacheUsage
 	uint64 ReferencedBlockSize = 0;
 };
 
+enum class ELogOnDemandCacheUsage : uint8
+{
+	None = 0,
+	Default,
+};
+
 /** Token used for signalling an operation to be cancelled. */
 class FOnDemandCancellationToken
 {
@@ -496,7 +502,7 @@ public:
 	  * if there are requests currently being processed. 
 	  * This should only be used for purposes such as debugging telemetry. 
 	  */
-	UE_API TIoStatusOr<FOnDemandCacheUsage> GetCacheUsage() const;
+	UE_API TIoStatusOr<FOnDemandCacheUsage> GetCacheUsage(ELogOnDemandCacheUsage LogMode = ELogOnDemandCacheUsage::None) const;
 
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;

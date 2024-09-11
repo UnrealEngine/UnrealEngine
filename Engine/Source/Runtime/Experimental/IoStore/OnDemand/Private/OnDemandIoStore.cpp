@@ -23,6 +23,7 @@
 #include "HAL/PlatformProcess.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoContainerHeader.h"
+#include "IO/IoStoreOnDemand.h"
 #include "IO/PackageStore.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -876,6 +877,9 @@ FIoStatus FOnDemandIoStore::InitializeOnDemandInstallCache()
 		}
 	}
 #endif
+
+	// Log initial cache state
+	GetCacheUsage(ELogOnDemandCacheUsage::Default);
 
 	return EIoErrorCode::Ok;
 }
@@ -1929,9 +1933,20 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 	}
 }
 
-FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage() const
+FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(ELogOnDemandCacheUsage LogMode) const
 {
 	FOnDemandInstallCacheStorageUsage Usage = InstallCache->GetStorageUsage();
+
+	if (LogMode == ELogOnDemandCacheUsage::Default)
+	{
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT(""));
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("* IoStore On Demand Cache Usage"));
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("* \tMax Size:              %" UINT64_FMT), Usage.MaxSize);
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("* \tTotal Size:            %" UINT64_FMT), Usage.TotalSize);
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("* \tReferenced Block Size: %" UINT64_FMT), Usage.ReferencedBlockSize);
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT(""));
+	}
+
 	return FOnDemandCacheUsage
 	{
 		.MaxSize = Usage.MaxSize,

@@ -1186,11 +1186,11 @@ FIoStatus FIoStoreOnDemandModule::GetInstallSizesByMountId(const FOnDemandGetIns
 	return FIoStatus(EIoErrorCode::InvalidCode, NotInitializedError);
 }
 
-TIoStatusOr<FOnDemandCacheUsage> FIoStoreOnDemandModule::GetCacheUsage() const
+TIoStatusOr<FOnDemandCacheUsage> FIoStoreOnDemandModule::GetCacheUsage(ELogOnDemandCacheUsage LogMode) const
 {
 	if (IoStore)
 	{
-		return IoStore->GetCacheUsage();
+		return IoStore->GetCacheUsage(LogMode);
 	}
 
 	return FIoStatus(EIoErrorCode::InvalidCode, NotInitializedError);

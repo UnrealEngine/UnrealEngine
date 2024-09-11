@@ -27,6 +27,7 @@ namespace UE::IoStore
 
 class IOnDemandPackageStoreBackend;
 class IOnDemandInstallCache;
+enum class ELogOnDemandCacheUsage : uint8;
 using FSharedPackageStoreBackend	= TSharedPtr<IOnDemandPackageStoreBackend>;
 using FSharedInstallCache			= TSharedPtr<IOnDemandInstallCache>;
 using FWeakOnDemandIoStore			= TWeakPtr<FOnDemandIoStore, ESPMode::ThreadSafe>;
@@ -300,7 +301,7 @@ public:
 	FOnDemandChunkInfo		GetInstalledChunkInfo(const FIoChunkId& ChunkId);
 	void					ReleaseContent(FOnDemandInternalContentHandle& ContentHandle);
 	void					GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices);
-	FOnDemandCacheUsage		GetCacheUsage() const;
+	FOnDemandCacheUsage		GetCacheUsage(ELogOnDemandCacheUsage LogMode = ELogOnDemandCacheUsage::None) const;
 
 private:
 	FIoStatus				GetContainersForInstall(
