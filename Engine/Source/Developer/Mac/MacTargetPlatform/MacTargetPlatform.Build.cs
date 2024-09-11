@@ -17,5 +17,10 @@ public class MacTargetPlatform : ModuleRules
 				"MacTargetPlatformControls",
 			}
 		);
+
+		if (Target.bCompileAgainstEngine)
+		{
+			PublicIncludePathModuleNames.Add("Engine");
+        }
 	}
 }

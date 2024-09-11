@@ -30,7 +30,13 @@ public class MacTargetPlatformControls : ModuleRules
 
 		if (Target.bCompileAgainstEngine)
 		{
-			PrivateDependencyModuleNames.Add("Engine");
+            PublicIncludePathModuleNames.Add("Engine");
+            PrivateDependencyModuleNames.AddRange(
+                new string[] {
+                    "Engine",
+                    "CookedEditor",
+                }
+            );
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
 		}
 	}

@@ -6,7 +6,9 @@
 #include "Interfaces/ITargetPlatformControlsModule.h"
 #include "Modules/ModuleManager.h"
 #include "IMacTargetPlatformSettingsModule.h"
-
+#if WITH_ENGINE
+#include "CookedEditorTargetPlatformControls.h"
+#endif
 #define LOCTEXT_NAMESPACE "FMacTargetPlatformControlsModule"
 
 /**
@@ -32,6 +34,17 @@ public:
 			TargetPlatforms.Add(EditorTP);
 			TargetPlatforms.Add(ServerTP);
 			TargetPlatforms.Add(ClientTP);
+#if WITH_ENGINE
+			// currently this TP requires the engine for allowing GameDelegates usage
+			bool bSupportCookedEditor;
+			if (GConfig->GetBool(TEXT("CookedEditorSettings"), TEXT("bSupportCookedEditor"), bSupportCookedEditor, GGameIni) && bSupportCookedEditor)
+			{
+				ITargetPlatformControls* CookedEditorTP = new TCookedEditorTargetPlatformControls<FMacEditorTargetPlatformControlsParent>(ModuleSettings->GetCookedEditorPlatformSettings());
+				ITargetPlatformControls* CookedCookerTP = new TCookedCookerTargetPlatformControls<FMacEditorTargetPlatformControlsParent>(ModuleSettings->GetCookedCookerPlatformSettings());
+				TargetPlatforms.Add(CookedEditorTP);
+				TargetPlatforms.Add(CookedCookerTP);
+			}
+#endif
 		}
 	}
 

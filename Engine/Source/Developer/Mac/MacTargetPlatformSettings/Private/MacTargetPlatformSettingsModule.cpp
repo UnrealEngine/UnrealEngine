@@ -12,6 +12,10 @@
 #include "UObject/WeakObjectPtr.h"
 #include "IMacTargetPlatformSettingsModule.h"
 
+#if WITH_ENGINE
+#include "CookedEditorTargetPlatformSettings.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "FMacTargetPlatformSettingsModule"
 
 /**
@@ -39,11 +43,35 @@ public:
 		ITargetPlatformSettings* ClientTP = new TGenericMacTargetPlatformSettings<false, false, true>();
 		TargetPlatforms.Add(ClientTP);
 		PlatformNameToPlatformSettings.Add(FMacPlatformProperties<false, false, true>::PlatformName(), ClientTP);
+        
+#if WITH_ENGINE && COOKEDEDITOR_WITH_MACTARGETPLATFORM
+        // currently this TP requires the engine for allowing GameDelegates usage
+        bool bSupportCookedEditor;
+        if (GConfig->GetBool(TEXT("CookedEditorSettings"), TEXT("bSupportCookedEditor"), bSupportCookedEditor, GGameIni) && bSupportCookedEditor)
+        {
+			ITargetPlatformSettings* CookedEditorTP = new TCookedEditorTargetPlatformSettings<FMacEditorTargetPlatformSettingsParent>();
+			ITargetPlatformSettings* CookedCookerTP = new TCookedCookerTargetPlatformSettings<FMacEditorTargetPlatformSettingsParent>();
+			PlatformSettingsCookedEditor = CookedEditorTP;
+			PlatformSettingsCookedCooker = CookedCookerTP;
+			TargetPlatforms.Add(CookedEditorTP);
+			TargetPlatforms.Add(CookedCookerTP);
+        }
+#endif
 	}
 
 	virtual void GetPlatformSettingsMaps(TMap<FString, ITargetPlatformSettings*>& OutMap) override
 	{
 		OutMap = PlatformNameToPlatformSettings;
+	}
+
+	virtual ITargetPlatformSettings* GetCookedEditorPlatformSettings() override
+	{
+		return PlatformSettingsCookedEditor;
+	}
+
+	virtual ITargetPlatformSettings* GetCookedCookerPlatformSettings() override
+	{
+		return PlatformSettingsCookedCooker;
 	}
 
 public:
@@ -131,6 +159,8 @@ public:
 
 private:
 	TMap<FString, ITargetPlatformSettings*> PlatformNameToPlatformSettings;
+	ITargetPlatformSettings* PlatformSettingsCookedEditor;
+	ITargetPlatformSettings* PlatformSettingsCookedCooker;
 
 	// Holds the target settings.
 	UMacTargetSettings* TargetSettings;

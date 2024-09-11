@@ -26,8 +26,13 @@ public class MacTargetPlatformSettings : ModuleRules
 		);
 
 		if (Target.bCompileAgainstEngine)
-		{
-			PrivateDependencyModuleNames.Add("Engine");
+		{  
+            PublicDependencyModuleNames.AddRange(
+                new string[] {
+                    "CookedEditor",
+                }
+            );
+            PrivateDependencyModuleNames.Add("Engine");
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
 		}
 	}
