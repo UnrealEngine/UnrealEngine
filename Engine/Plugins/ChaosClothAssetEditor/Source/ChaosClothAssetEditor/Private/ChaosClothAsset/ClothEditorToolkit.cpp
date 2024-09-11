@@ -158,13 +158,14 @@ FChaosClothAssetEditorToolkit::FChaosClothAssetEditorToolkit(UAssetEditor* InOwn
 	
 	ClothPreviewScene = MakeShared<FChaosClothPreviewScene>(PreviewSceneArgs);
 	ClothPreviewScene->SetFloorVisibility(false, true);
+
+	// The PreviewScene's ModeManager is used to keep track of selected components
 	ClothPreviewEditorModeManager = MakeShared<FAssetEditorModeManager>();
 	ClothPreviewEditorModeManager->SetPreviewScene(ClothPreviewScene.Get());
 	ClothPreviewScene->SetModeManager(ClothPreviewEditorModeManager);
 
 	ClothEditorSimulationVisualization = MakeShared<FClothEditorSimulationVisualization>();
 
-	//ClothPreviewInputRouter = ClothPreviewEditorModeManager->GetInteractiveToolsContext()->InputRouter;
 	ClothPreviewTabContent = MakeShareable(new FEditorViewportTabContent());
 	ClothPreviewViewportClient = MakeShared<FChaosClothAssetEditor3DViewportClient>(ClothPreviewEditorModeManager.Get(), ClothPreviewScene, ClothEditorSimulationVisualization);
 	ClothPreviewViewportClient->RegisterDelegates();
@@ -268,7 +269,6 @@ void FChaosClothAssetEditorToolkit::InitializeEdMode(UBaseCharacterFXEditorMode*
 	{
 		FChaosClothAssetEditorModeToolkit* ClothModeToolkit = static_cast<FChaosClothAssetEditorModeToolkit*>(ModeToolkit.Get());
 		ClothModeToolkit->SetRestSpaceViewportWidget(RestSpaceViewportWidget);
-		ClothModeToolkit->SetPreviewViewportWidget(PreviewViewportWidget);
 
 		FName ParentToolbarName;
 		const FName ToolBarName = GetToolMenuToolbarName(ParentToolbarName);

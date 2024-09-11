@@ -37,18 +37,11 @@ public:
 	virtual FText GetBaseToolkitName() const override;
 
 	void SetRestSpaceViewportWidget(TWeakPtr<SChaosClothAssetEditorRestSpaceViewport>);
-	void SetPreviewViewportWidget(TWeakPtr<SChaosClothAssetEditor3DViewport>);
 
 private:
-
-	// Get the viewport widget associated with the given manager
-	// TODO: This should not be necessary any more as we do not run tools in the Cloth Preview Viewport (JIRA UE-201248)
-	SBaseCharacterFXEditorViewport* GetViewportWidgetForManager(UInteractiveToolManager* Manager);
 
 	UEditorInteractiveToolsContext* GetCurrentToolsContext();
 
 	TWeakPtr<SChaosClothAssetEditorRestSpaceViewport> RestSpaceViewportWidget;
-	TWeakPtr<SChaosClothAssetEditor3DViewport> PreviewViewportWidget;
-
 };
 } // namespace UE::Chaos::ClothAsset

@@ -316,16 +316,10 @@ const USkeletalMeshComponent* FChaosClothPreviewScene::GetSkeletalMeshComponent(
 	return SkeletalMeshComponent;
 }
 
-void FChaosClothPreviewScene::SetModeManager(TSharedPtr<FAssetEditorModeManager> InClothPreviewEditorModeManager)
+void FChaosClothPreviewScene::SetModeManager(const TSharedPtr<FAssetEditorModeManager>& InClothPreviewEditorModeManager)
 {
 	ClothPreviewEditorModeManager = InClothPreviewEditorModeManager;
 }
-
-const TSharedPtr<const FAssetEditorModeManager> FChaosClothPreviewScene::GetClothPreviewEditorModeManager() const
-{
-	return ClothPreviewEditorModeManager;
-}
-
 
 bool FChaosClothPreviewScene::IsComponentSelected(const UPrimitiveComponent* InComponent)
 {

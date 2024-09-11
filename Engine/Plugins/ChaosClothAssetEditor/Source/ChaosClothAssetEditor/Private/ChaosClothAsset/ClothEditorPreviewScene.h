@@ -108,8 +108,8 @@ public:
 	
 	const USkeletalMeshComponent* GetSkeletalMeshComponent() const;
 
-	void SetModeManager(TSharedPtr<FAssetEditorModeManager> InClothPreviewEditorModeManager);
-	const TSharedPtr<const FAssetEditorModeManager> GetClothPreviewEditorModeManager() const;
+	/** Set the scene's ModeManager, which is mainly used to track selected components */
+	void SetModeManager(const TSharedPtr<FAssetEditorModeManager>& InClothPreviewEditorModeManager);
 
 	void SetGizmoDataBinder(TSharedPtr<FTransformGizmoDataBinder> InDataBinder);
 

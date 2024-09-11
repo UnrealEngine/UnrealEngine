@@ -166,38 +166,6 @@ const FSlateBrush* FChaosClothAssetEditorModeToolkit::GetActiveToolIcon(const FS
 	return FChaosClothAssetEditorStyle::Get().GetOptionalBrush(ActiveToolIconName);
 }
 
-SBaseCharacterFXEditorViewport* FChaosClothAssetEditorModeToolkit::GetViewportWidgetForManager(UInteractiveToolManager* Manager)
-{
-	if (OwningEditorMode.IsValid(false))
-	{
-		const UEdMode* const Mode = OwningEditorMode.Get();
-
-		if (const UChaosClothAssetEditorMode* const ClothEdMode = Cast<UChaosClothAssetEditorMode>(Mode))
-		{
-			const FChaosClothPreviewScene* const PreviewScene = ClothEdMode->PreviewScene;
-			const UEditorInteractiveToolsContext* const PreviewToolsContext = PreviewScene->GetClothPreviewEditorModeManager()->GetInteractiveToolsContext();
-			const UInteractiveToolManager* const PreviewToolManager = PreviewToolsContext->ToolManager;
-			 
-			if (Manager == PreviewToolManager)
-			{
-				if (const TSharedPtr<SChaosClothAssetEditor3DViewport> Widget = PreviewViewportWidget.Pin())
-				{
-					return Widget.Get();
-				}
-			}
-			else
-			{
-				if (const TSharedPtr<SChaosClothAssetEditorRestSpaceViewport> Widget = RestSpaceViewportWidget.Pin())
-				{
-					return Widget.Get();
-				}
-			}
-		}
-	}
-
-	return nullptr;
-}
-
 UEditorInteractiveToolsContext* FChaosClothAssetEditorModeToolkit::GetCurrentToolsContext()
 {
 	if (OwningEditorMode.IsValid(/*bEvenIfPendingKill*/ false))
@@ -243,7 +211,7 @@ void FChaosClothAssetEditorModeToolkit::OnToolStarted(UInteractiveToolManager* M
 	ActiveToolIdentifier.InsertAt(0, ".");
 	ActiveToolIcon = GetActiveToolIcon(ActiveToolIdentifier);
 
-	if (SBaseCharacterFXEditorViewport* Widget = GetViewportWidgetForManager(Manager))
+	if (TSharedPtr<SBaseCharacterFXEditorViewport> Widget = RestSpaceViewportWidget.Pin())
 	{
 		Widget->AddOverlayWidget(ViewportOverlayWidget.ToSharedRef());
 
@@ -261,7 +229,7 @@ void FChaosClothAssetEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Man
 	ClearNotification();
 	ClearWarning();
 	
-	if (SBaseCharacterFXEditorViewport* const Widget = GetViewportWidgetForManager(Manager))
+	if (TSharedPtr<SBaseCharacterFXEditorViewport> Widget = RestSpaceViewportWidget.Pin())
 	{
 		Widget->RemoveOverlayWidget(ViewportOverlayWidget.ToSharedRef());
 	}
@@ -276,11 +244,6 @@ void FChaosClothAssetEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Man
 void FChaosClothAssetEditorModeToolkit::SetRestSpaceViewportWidget(TWeakPtr<SChaosClothAssetEditorRestSpaceViewport> InRestSpaceViewportWidget)
 {
 	RestSpaceViewportWidget = InRestSpaceViewportWidget;
-}
-
-void FChaosClothAssetEditorModeToolkit::SetPreviewViewportWidget(TWeakPtr<SChaosClothAssetEditor3DViewport> InPreviewViewportWidget)
-{
-	PreviewViewportWidget = InPreviewViewportWidget;
 }
 
 } // namespace UE::Chaos::ClothAsset

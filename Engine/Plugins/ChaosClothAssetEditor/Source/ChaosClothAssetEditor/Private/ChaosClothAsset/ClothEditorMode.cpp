@@ -331,10 +331,6 @@ void UChaosClothAssetEditorMode::RegisterAddNodeCommand(TSharedPtr<FUICommandInf
 }
 
 
-void UChaosClothAssetEditorMode::RegisterPreviewTools()
-{
-}
-
 void UChaosClothAssetEditorMode::RegisterTools()
 {
 	using namespace UE::Chaos::ClothAsset;
@@ -364,14 +360,6 @@ bool UChaosClothAssetEditorMode::ShouldToolStartBeAllowed(const FString& ToolIde
 		return false;
 	}
 	
-	if (PreviewScene && PreviewScene->GetClothPreviewEditorModeManager() && PreviewScene->GetClothPreviewEditorModeManager()->GetInteractiveToolsContext())
-	{
-		if (PreviewScene->GetClothPreviewEditorModeManager()->GetInteractiveToolsContext()->HasActiveTool())
-		{
-			return false;
-		}
-	}
-
 	if (UE::Chaos::ClothAsset::Private::bClothEditorEnableToolsInPIE)
 	{
 		// UEdMode::ShouldToolStartBeAllowed returns (!GEditor->PlayWorld && !GIsPlayInEditorWorld) but we want to allow tools to start while in PIE
@@ -510,28 +498,7 @@ void UChaosClothAssetEditorMode::Exit()
 
 void UChaosClothAssetEditorMode::SetPreviewScene(UE::Chaos::ClothAsset::FChaosClothPreviewScene* InPreviewScene)
 {
-	using namespace UE::Chaos::ClothAsset;
-
 	PreviewScene = InPreviewScene;
-
-
-	UEditorInteractiveToolsContext* const PreviewToolsContext = PreviewScene->GetClothPreviewEditorModeManager()->GetInteractiveToolsContext();
-	UInteractiveToolManager* const PreviewToolManager = PreviewToolsContext->ToolManager;
-	PreviewToolsContext->TargetManager->AddTargetFactory(NewObject<USkeletalMeshComponentToolTargetFactory>(PreviewToolManager));
-
-	PreviewToolManager->OnToolStarted.AddUObject(this, &UChaosClothAssetEditorMode::OnToolStarted);
-	PreviewToolManager->OnToolEnded.AddUObject(this, &UChaosClothAssetEditorMode::OnToolEnded);
-
-	check(Toolkit.IsValid());
-	
-	// FBaseToolkit's OnToolStarted and OnToolEnded are protected, so we use the subclass to get at them
-	FChaosClothAssetEditorModeToolkit* const ClothModeToolkit = static_cast<FChaosClothAssetEditorModeToolkit*>(Toolkit.Get());	
-
-	PreviewToolManager->OnToolStarted.AddSP(ClothModeToolkit, &FChaosClothAssetEditorModeToolkit::OnToolStarted);
-	PreviewToolManager->OnToolEnded.AddSP(ClothModeToolkit, &FChaosClothAssetEditorModeToolkit::OnToolEnded);
-
-	// TODO: It would be nice if the PreviewScene could be specified before the UBaseCharacterFXEditorMode::Enter() function is called. Then we could register both sets of tools from there.
-	RegisterPreviewTools();
 }
 
 void UChaosClothAssetEditorMode::CreateToolTargets(const TArray<TObjectPtr<UObject>>& AssetsIn) 
