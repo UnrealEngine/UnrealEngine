@@ -39,9 +39,9 @@ namespace uba
 	{
 		Bucket(u32 id_)
 		:	id(id_)
-		,	serverPathTable(CachePathTableMaxSize, CompactPathTable::V1, CaseInsensitiveFs)
+		,	serverPathTable(CachePathTableMaxSize, CaseInsensitiveFs)
 		,	serverCasKeyTable(CacheCasKeyTableMaxSize)
-		,	sendPathTable(CachePathTableMaxSize, CompactPathTable::V1, CaseInsensitiveFs)
+		,	sendPathTable(CachePathTableMaxSize, CaseInsensitiveFs)
 		,	sendCasKeyTable(CacheCasKeyTableMaxSize)
 		{
 		}
