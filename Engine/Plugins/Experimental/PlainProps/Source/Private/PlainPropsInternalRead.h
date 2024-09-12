@@ -39,6 +39,17 @@ inline uint64 GrabRangeNum(ERangeSizeType MaxSize, FByteReader& ByteIt, FBitCach
 	return 0;
 }
 
+inline FMemoryView GrabRangeValues(uint64 Num, FMemberType InnerType, /* in-out */ FByteReader& ByteIt)
+{
+	if (Num == 0)
+	{
+		return FMemoryView();
+	}
+
+	uint64 NumBytes = InnerType.IsLeaf() ? GetLeafRangeSize(Num, InnerType.AsLeaf()) : ByteIt.GrabVarIntU();
+	return ByteIt.GrabSlice(NumBytes);
+}
+
 //////////////////////////////////////////////////////////////////////////
 
 template<class T>

@@ -716,7 +716,7 @@ TEST_CASE_NAMED(FPlainPropsReadWriteTest, "System::Core::Serialization::PlainPro
 			CHECK(Objects.Num() == 1);
 
 			FReadBatchId Batch = Objects[0].Schema.Batch;
-			auto GetEnumName = [Batch, &Names](FLeafView Leaf) { return Names[ResolveEnumSchema(Batch, Leaf.Enum).Type.Name]; };
+			auto GetEnumName = [Batch, &Names](FLeafView Leaf) { return Names[ResolveEnumSchema(Batch, Leaf.Enum.Get()).Type.Name]; };
 
 			FTestMemberReader It1(Objects[0]);
 			CHECK(It1.GrabLeaf().AsEnum8() == 2);

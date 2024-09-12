@@ -147,10 +147,21 @@ void* FLeafRangeAllocator::Allocate(FUnpackedLeafType Leaf, uint64 Num)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FCustomBindings::BindStruct(FStructSchemaId BindId, FStructSchemaId DeclId, ICustomBinding& Binding)
+static bool operator==(FInnerStruct A, FInnerStruct B) { return A.Name == B.Name && A.BindId == B.BindId; }
+
+void FCustomBindings::BindStruct(FStructSchemaId BindId, FStructSchemaId DeclId, TConstArrayView<FInnerStruct> LoweredInners, ICustomBinding& Binding)
 {
 	checkf(!Find(BindId), TEXT("'%s' already bound"), *Debug.Print(BindId));
-	Entries.Emplace(BindId, DeclId, &Binding);
+	FInnersHandle Inners = StoreInners(LoweredInners);
+	check(Algo::Compare(LoweredInners, FetchInners(Inners)));
+	Entries.Emplace(BindId, DeclId, &Binding, Inners);
+}
+
+const ICustomBinding* FCustomBindings::FindStruct(FStructSchemaId BindId, TConstArrayView<FInnerStruct>& OutLoweredInners) const
+{
+	FCustomBindingEntry Entry = Find(BindId);
+	OutLoweredInners = FetchInners(Entry.LoweredInners);
+	return Entry.Binding;
 }
 
 void FCustomBindings::DropStruct(FStructSchemaId BindId)
@@ -184,6 +195,37 @@ FCustomBindingEntry	FCustomBindings::Find(FStructSchemaId BindId) const
 	}
 
 	return Base ? Base->Find(BindId) : FCustomBindingEntry{};
+}
+
+const FCustomBindings& FCustomBindings::GetBottom() const
+{
+	const FCustomBindings* It;
+	for (It = this; It->Base; It = It->Base) {}
+	return *It;
+}
+
+FInnersHandle FCustomBindings::StoreInners(TConstArrayView<FInnerStruct> In)
+{
+	if (uint32 Num = static_cast<uint32>(In.Num()))
+	{
+		// Optimizable: Inline encode if Num == 1
+		TArray<FInnerStruct>& All = GetBottom().AllLoweredInners;
+		FInnersHandle Out = { Num, static_cast<uint32>(All.Num()) };
+		All.Append(In);
+		return Out;
+	}
+
+	return {};
+}
+
+TConstArrayView<FInnerStruct> FCustomBindings::FetchInners(FInnersHandle In) const
+{
+	if (int32 Num = static_cast<int32>(In.Num))
+	{
+		const TArray<FInnerStruct>& All = GetBottom().AllLoweredInners;
+		return { &All[In.Idx], Num };
+	}
+	return {};
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

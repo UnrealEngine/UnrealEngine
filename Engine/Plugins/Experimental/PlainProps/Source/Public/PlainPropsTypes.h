@@ -378,6 +378,16 @@ template<> inline constexpr FUnpackedLeafType ReflectArithmetic<char8_t>	= { ELe
 template<> inline constexpr FUnpackedLeafType ReflectArithmetic<char16_t>	= { ELeafType::Unicode,	ELeafWidth::B16 };
 template<> inline constexpr FUnpackedLeafType ReflectArithmetic<char32_t>	= { ELeafType::Unicode,	ELeafWidth::B32 };
 
+
+template<Arithmetic T>
+inline constexpr FUnpackedLeafType MakeLeafType() { return ReflectArithmetic<T>; }
+
+template<Enumeration T>
+inline constexpr FUnpackedLeafType MakeLeafType() { return ReflectEnum<T>; }
+
+template<typename T>
+inline constexpr FUnpackedLeafType ReflectLeaf = MakeLeafType<T>();
+
 //////////////////////////////////////////////////////////////////////////
 
 inline constexpr ERangeSizeType RangeSizeOf(bool)	{ return ERangeSizeType::Uni; }

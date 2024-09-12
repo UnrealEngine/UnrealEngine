@@ -145,40 +145,22 @@ FParametricTypeView ResolveUntranslatedParametricType(FReadBatchId Batch, FParam
 FLeafRangeView FRangeView::AsLeaves() const
 {
 	FUnpackedLeafType Leaf = Schema.ItemType.AsLeaf();
-
-	FLeafRangeView Out;
-	Out.Type = Leaf.Type;
-	Out.Width = Leaf.Width;
-	Out.Batch = Schema.Batch;
-	Out.Enum = static_cast<FOptionalEnumSchemaId>(Schema.InnermostSchema);
-	Out.NumItems = NumItems;
-	Out.Values = static_cast<const uint8*>(Values.GetData());
-
-	return Out;
+	FOptionalEnumSchemaId EnumId = static_cast<FOptionalEnumSchemaId>(Schema.InnermostSchema);
+	const uint8* Data = static_cast<const uint8*>(Values.GetData());
+	return {Leaf, Schema.Batch, EnumId, NumItems, Data };
 }
 
 FStructRangeView FRangeView::AsStructs() const
 {
 	check(IsStructRange());
-
-	FStructRangeView Out;
-	Out.NumItems = NumItems;
-	Out.Data = Values;
-	Out.Schema.Id = static_cast<FStructSchemaId>(Schema.InnermostSchema.Get());
-	Out.Schema.Batch = Schema.Batch;
-
-	return Out;
+	FStructSchemaId Id = static_cast<FStructSchemaId>(Schema.InnermostSchema.Get());
+	return {NumItems, Values, {Id, Schema.Batch}};
 }
 
 FNestedRangeView FRangeView::AsRanges() const
 {
 	check(IsNestedRange());
-
-	FNestedRangeView Out;
-	Out.NumItems = NumItems;
-	Out.Data = Values;
-	Out.Schema = Schema;
-	return Out;
+	return {NumItems, Values, Schema};
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -189,18 +171,6 @@ const FStructSchema& FStructSchemaHandle::ResolveSuper() const
 }
 
 //////////////////////////////////////////////////////////////////////////
-
-static FMemoryView GrabRangeValues(uint64 Num, FMemberType InnerType, /* in-out */ FByteReader& ByteIt)
-{
-	if (Num == 0)
-	{
-		return FMemoryView();
-	}
-
-	uint64 NumBytes = InnerType.GetKind() == EMemberKind::Leaf ? GetLeafRangeSize(Num, InnerType.AsLeaf()) : ByteIt.GrabVarIntU();
-
-	return ByteIt.GrabSlice(NumBytes);
-}
 
 FRangeView FNestedRangeIterator::operator*() const 
 {

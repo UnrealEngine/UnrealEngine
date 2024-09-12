@@ -132,23 +132,34 @@ inline uint64 ValueCast(char32_t Value)		{ return static_cast<uint32>(Value); }
 
 //////////////////////////////////////////////////////////////////////////
 
-// Todo: Turn into smart pointer where dtor call FBuiltRange::Delete if Values not detached to FBuiltValue
 struct FTypedRange
 {
 	FMemberSchema Schema;
 	FBuiltRange* Values = nullptr;
 };
 
+template<Arithmetic T>
+FMemberSchema MakeLeafRangeSchema(ERangeSizeType MaxSize)
+{
+	return { FMemberType(MaxSize), ReflectArithmetic<T>.Pack(), 1, NoId, nullptr };
+}
+
 template<Arithmetic T, typename SizeType>
 FMemberSchema MakeLeafRangeSchema()
 {
-	return { FMemberType(RangeSizeOf(SizeType{})), ReflectArithmetic<T>.Pack(), 1, NoId, nullptr };
+	return MakeLeafRangeSchema<T>(RangeSizeOf(SizeType{}));
+}
+
+template<Enumeration T>
+FMemberSchema MakeEnumRangeSchema(ERangeSizeType MaxSize, FEnumSchemaId Schema)
+{
+	return { FMemberType(MaxSize), ReflectEnum<T>.Pack(), 1, Schema, nullptr };
 }
 
 template<Enumeration T, typename SizeType>
 FMemberSchema MakeEnumRangeSchema(FEnumSchemaId Schema)
 {
-	return { FMemberType(RangeSizeOf(SizeType{})), ReflectEnum<T>.Pack(), 1, Schema, nullptr };
+	return MakeEnumRangeSchema<T>(RangeSizeOf(SizeType{}), Schema);
 }
 
 inline constexpr FMemberType DefaultStructType = FMemberType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0});
@@ -161,13 +172,6 @@ inline FMemberSchema MakeStructRangeSchema(ERangeSizeType SizeType, FStructSchem
 }
 
 PLAINPROPS_API FMemberSchema MakeNestedRangeSchema(FScratchAllocator& Scratch, ERangeSizeType SizeType, FMemberSchema InnerRangeSchema);
-
-// @param InnerTypes must outlive FMemberSchema
-template<uint16 N>
-inline FMemberSchema MakeNestedRangeSchema(ERangeSizeType SizeType, const FMemberType (&InnerTypes)[N], FOptionalSchemaId InnermostSchema)
-{
-	return { FMemberType(SizeType), InnerTypes[0], N, InnermostSchema, N > 1 ? InnerTypes : nullptr };
-}
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -207,8 +211,15 @@ union FBuiltValue
 	FBuiltRange*	Range;
 };
 
+struct FTypedValue
+{
+	FMemberSchema	Schema;
+	FBuiltValue		Value;
+};
+
 struct FBuiltMember
 {
+	FBuiltMember(FMemberId InName, FTypedValue In) : FBuiltMember(InName, In.Schema, In.Value) {}
 	FBuiltMember(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumSchemaId Schema, uint64 Value);
 	FBuiltMember(FMemberId Name, FTypedRange Range);
 	FBuiltMember(FMemberId Name, FStructSchemaId Schema, FBuiltStruct* Value);
@@ -246,6 +257,7 @@ public:
 	void AddLeaf(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumSchemaId Enum, uint64 Value)	{ Members.Emplace(Name, Leaf, Enum, Value); }
 	void AddRange(FMemberId Name, FTypedRange Range)												{ Members.Emplace(Name, Range); }
 	void AddStruct(FMemberId Name, FStructSchemaId Schema, FBuiltStruct* Struct)					{ Members.Emplace(Name, Schema, Struct); }
+	void Add(FMemberId Name, FTypedValue TypedValue)												{ Members.Emplace(Name, TypedValue); }
 	
 	// Build members into a single nested super struct member, no-op if no non-super members has been added
 	PLAINPROPS_API void BuildSuperStruct(FScratchAllocator&	Scratch, const FStructDeclaration& Super, const FDebugIds& Debug);

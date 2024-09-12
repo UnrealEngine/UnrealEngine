@@ -4,6 +4,7 @@
 #include "PlainPropsBind.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
+#include "PlainPropsSaveMember.h"
 #include "Algo/Find.h"
 #include <type_traits>
 
@@ -194,9 +195,9 @@ template<class SaverType, typename InnerContextType>
 	return { Member.InnerTypes + 1, Member.RangeBindings + 1, static_cast<uint16>(Member.NumRanges - 1), Member.InnermostSchema };
 }
 
-[[nodiscard]] static FBuiltRange* SaveLeafRangeBinding(FScratchAllocator& Scratch, const void* Range, const ILeafRangeBinding& Binding, FUnpackedLeafType Leaf)
+FBuiltRange* SaveLeafRange(const void* Range, const ILeafRangeBinding& Binding, FUnpackedLeafType Leaf, const FSaveContext& Ctx)
 {
-	FLeafRangeAllocator Allocator(Scratch, Leaf);
+	FLeafRangeAllocator Allocator(Ctx.Scratch, Leaf);
 	Binding.SaveLeaves(Range, Allocator);
 	return Allocator.GetAllocatedRange();
 }
@@ -226,7 +227,7 @@ ELeafWidth GetArithmeticWidth(FLeafBindType Leaf)
 
 	if (Binding.IsLeafBinding())
 	{
-		return SaveLeafRangeBinding(Ctx.Scratch, Range, Binding.AsLeafBinding(), UnpackNonBitfield(InnerType.AsLeaf()));
+		return SaveLeafRange(Range, Binding.AsLeafBinding(), UnpackNonBitfield(InnerType.AsLeaf()), Ctx);
 	}
 
 	const IItemRangeBinding& ItemBinding = Binding.AsItemBinding();
@@ -563,5 +564,15 @@ FBuiltStruct* SaveStructDelta(const void* Struct, const void* Default, FStructSc
 	
 	return Out.IsEmpty() ? nullptr : Out.BuildAndReset(Ctx.Scratch, *Declaration, Ctx.Declarations.GetDebug());
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FRangeSaverBase::FRangeSaverBase(FScratchAllocator& Scratch, uint64 Num, SIZE_T ItemSize)
+: Range(FBuiltRange::Create(Scratch, Num, ItemSize))
+, It(Range->Data)
+#if DO_CHECK
+, End(It + Num * ItemSize)
+#endif
+{}
 
 } // namespace PlainProps

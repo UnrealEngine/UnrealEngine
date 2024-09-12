@@ -46,20 +46,20 @@ void FTransformBinding::Save(FMemberBuilder& Dst, const FTransform& Src, const F
 }
 
 template<typename T>
-T GrabAndMemcpy(FMemberReader& Members)
+T GrabAndMemcpy(FMemberLoader& Members)
 {
 	T Out;
-	FStructView Struct = Members.GrabStruct();
+	FStructLoadView Struct = Members.GrabStruct();
 	Struct.Values.CheckSize(sizeof(T));
 	FMemory::Memcpy(&Out, Struct.Values.Peek(), sizeof(T));
 	return Out;
 }
 
-void FTransformBinding::Load(FTransform& Dst, FStructView Src, ECustomLoadMethod Method, const FLoadBatch& Batch) const
+void FTransformBinding::Load(FTransform& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
 {
 	static_assert(std::is_same_v<decltype(FTransform().GetTranslation().X), double>);
 
-	FMemberReader Members(Src);
+	FMemberLoader Members(Src);
 
 	if (Method == ECustomLoadMethod::Construct)
 	{

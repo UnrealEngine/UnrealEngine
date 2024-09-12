@@ -13,6 +13,7 @@ namespace PlainProps
 {
 
 struct FEnumSchema;
+class FMemberLoader;
 struct FSchemaBatch;
 struct FStructSchema;
 
@@ -180,7 +181,7 @@ struct FLeafView
 {
 	FUnpackedLeafType		Leaf;
 	FReadBatchId			Batch;
-	FEnumSchemaId			Enum;
+	FOptionalEnumSchemaId	Enum;
 	FMemberValue			Value;
 
 	FORCEINLINE bool		AsBool() const		{ return Value.bValue; }
@@ -202,18 +203,10 @@ struct FLeafView
 	FORCEINLINE uint32		AsEnum32() const	{ return As<uint32,	FUnpackedLeafType{ELeafType::Enum, ELeafWidth::B32}>(); }
 	FORCEINLINE uint64		AsEnum64() const	{ return As<uint64,	FUnpackedLeafType{ELeafType::Enum, ELeafWidth::B64}>(); }
 
-private:
-	template<Arithmetic T, FUnpackedLeafType ExpectedLeaf = ReflectArithmetic<T>>
-	FORCEINLINE T As() const
+	template<typename T, FUnpackedLeafType ExpectedLeaf = ReflectLeaf<T>>
+	FORCEINLINE T			As() const
 	{
-		check(ExpectedLeaf == Leaf);
-		return *reinterpret_cast<const T*>(Value.Ptr);
-	}
-
-	template<Enumeration T, FUnpackedLeafType ExpectedLeaf = ReflectEnum<T>>
-	FORCEINLINE T As() const
-	{
-		check(ExpectedLeaf == Leaf);
+		check(Leaf == ExpectedLeaf);
 		return *reinterpret_cast<const T*>(Value.Ptr);
 	}
 };
@@ -258,9 +251,8 @@ private:
 //////////////////////////////////////////////////////////////////////////
 
 class FMemberReader;
-class FRangeLoader;
-class FStructRangeIterator;
 class FNestedRangeIterator;
+class FStructRangeIterator;
 
 template<typename IteratorType>
 class TStructuralRangeView;
@@ -291,9 +283,9 @@ public:
 	PLAINPROPS_API FNestedRangeView	AsRanges() const;		// @pre IsNestedRange()
 
 private:
+	friend FMemberLoader;
 	friend FMemberReader;
 	friend FNestedRangeIterator;
-	friend FRangeLoader;
 
 	FRangeSchema					Schema;
 	uint64							NumItems;
@@ -405,22 +397,40 @@ bool EqualItems(RangeTypeA&& A, RangeTypeB&& B)
 class FLeafRangeView
 {
 public:
+	FLeafRangeView(FUnpackedLeafType Leaf, FReadBatchId InBatch, FOptionalEnumSchemaId InEnum, uint64 Num, const uint8* Data) 
+	: Type(Leaf.Type)
+	, Width(Leaf.Width)
+	, Batch(InBatch)
+	, Enum(InEnum)
+	, NumItems(Num)
+	, Values(Data)
+	{}
+
 	ELeafType				GetType() const;
 	SIZE_T					GetSizeOf() const;
 	uint64					Num() const			{ return NumItems; }
 	uint64					NumBytes() const	{ return NumItems * GetSizeOf(); }
-	
-	// These ranges hide the internal representations so we can change format in the future, 
-	// e.g. store zeroes or 1.0f in some compact fashion or even var int encodings
+
+	// These range views hide the internal representations to enable future format changes, 
+	// e.g. store zeroes or 1.0f in some compact fashion or even variable length int encodings
 	//
 	// They could also provide various conversion helpers
+	
+	template<typename T>
+	auto					As() const
+	{
+		check(FUnpackedLeafType(Type, Width) == ReflectLeaf<T>);
+		return TRangeView<T>(reinterpret_cast<const T*>(Values), NumItems);	
+	}
+
+	template<> auto			As<bool>() const	{ return AsBools(); }
 
 	FBoolRangeView			AsBools() const
 	{
 		check(Type == ELeafType::Bool);
 		return FBoolRangeView(Values, NumItems);
 	}
-	
+
 	TRangeView< int8>		AsS8s() const		{ return As< int8>(); }
 	TRangeView<uint8>		AsU8s() const		{ return As<uint8>(); }
 	TRangeView< int16>		AsS16s() const		{ return As< int16>(); }
@@ -434,52 +444,8 @@ public:
 	TRangeView<char8_t>		AsUtf8() const		{ return As<char8_t>(); }
 	TRangeView<char16_t>	AsUtf16() const		{ return As<char16_t>(); }
 	TRangeView<char32_t>	AsUtf32() const		{ return As<char32_t>(); }
-	
-	template<Arithmetic T>
-	TRangeView<T> As() const
-	{
-		static_assert(!std::is_same_v<T, bool>);
-		check(FUnpackedLeafType(Type, Width) == ReflectArithmetic<T>);
-		return TRangeView<T>(reinterpret_cast<const T*>(Values), NumItems);
-	}
-
-	template<Enumeration T>
-	TRangeView<T> As() const
-	{
-		check(FUnpackedLeafType(Type, Width) == ReflectEnum<T>);
-		return TRangeView<T>(reinterpret_cast<const T*>(Values), NumItems);
-	}
-
-	//FEnumFlatRangeView		AsFlatEnums();	// @pre GetType() == ELeafType::Enum
-	//FEnumFlagRangeView		AsFlagEnums();	// @pre GetType() == ELeafType::Enum && 
-
-	//// Option B Memcopying + copy conversion apis
-	//
-	//void					ConvertBits(TArrayView<bool> Out);
-	//void					ConvertBits(TArrayView<uint8> Out);
-	//void					ConvertBits(TArrayView<uint16> Out);
-	//void					ConvertBits(TArrayView<uint32> Out);
-	//void					ConvertBits(TArrayView<uint64> Out);
-
-	//template<typename T>
-	//void					CopyExact(TArrayView<T> Out);
-
-	//// E.g. IntCastChecked, double -> float ok but not float -> double if it loses precision
-	////						uint64 -> uint32 ok if all 
-	//template<typename T>
-	//bool					TryConvertLossless(TArrayView<uint64> Out);
-
-	////  
-	//template<typename T>
-	//bool					TryConvert(TArrayView<T> Out);
-
-	//template<typename T>
-	//void					CopyStaticCast(TArrayView<T> Out);
-
 
 private:
-	friend class FRangeView;
-
 	ELeafType						Type;
 	ELeafWidth						Width;
 	FReadBatchId					Batch;
@@ -530,6 +496,7 @@ class TStructuralRangeView
 {
 public:
 	using SchemaType = decltype(IteratorType::Schema);
+	TStructuralRangeView(uint64 N, FMemoryView D, SchemaType S) : NumItems(N), Data(D), Schema(S) {}
 
 	uint64			Num() const		{ return NumItems; }
 	SchemaType		GetSchema() const { return Schema; }
@@ -538,8 +505,6 @@ public:
 	IteratorType	end() const		{ return IteratorType(Schema, FMemoryView(Data.GetDataEnd(), 0)); }
 
 private:
-	friend class FRangeView;
-
 	uint64				NumItems;
 	FMemoryView			Data;
 	SchemaType			Schema;
@@ -567,6 +532,8 @@ private:
 //	uint32				BatchId; // To resolve struct schema
 //	FMemberValue		Value;
 //};
+
+//////////////////////////////////////////////////////////////////////////
 
 // Iterates over struct members
 class FMemberReader
