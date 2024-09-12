@@ -27,6 +27,39 @@ const FName UVerseClass::InitCDOFunctionName(TEXT("$InitCDO"));
 const FName UVerseClass::StructPaddingDummyName(TEXT("$StructPaddingDummy"));
 UVerseClass::FOnPropertyRemoved UVerseClass::OnPropertyRemoved;
 
+UVerseClass::UVerseClass(
+	EStaticConstructor,
+	FName InName,
+	uint32 InSize,
+	uint32 InAlignment,
+	EClassFlags InClassFlags,
+	EClassCastFlags InClassCastFlags,
+	const TCHAR* InClassConfigName,
+	EObjectFlags InFlags,
+	ClassConstructorType InClassConstructor,
+	ClassVTableHelperCtorCallerType InClassVTableHelperCtorCaller,
+	FUObjectCppClassStaticFunctions&& InCppClassStaticFunctions)
+	: Super(
+		EC_StaticConstructor,
+		InName,
+		InSize,
+		InAlignment,
+		InClassFlags,
+		InClassCastFlags,
+		InClassConfigName,
+		InFlags,
+		InClassConstructor,
+		InClassVTableHelperCtorCaller,
+		MoveTemp(InCppClassStaticFunctions))
+	, SolClassFlags(VCLASS_UHTNative)
+{
+}
+
+UVerseClass::UVerseClass(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+}
+
 UE::Core::FVersePath UVerseClass::GetVersePath() const
 {
 	if (MangledPackageVersePath.IsNone())

@@ -22,6 +22,7 @@ enum EVerseClassFlags
 	VCLASS_UniversallyAccessible = 0x00000002u, // The class is accessible from any Verse path, and is in a package with a public scope.
 	VCLASS_Concrete = 0x00000004u,              // The class can be instantiated without explicitly setting any properties
 	VCLASS_Module = 0x00000008u,                // This class represents a Verse module
+	VCLASS_UHTNative = 0x00000010u,             // This class was created by UHT
 
 	// @TODO: this should be a per-function flag; a class flag is not granular enough
 	VCLASS_Err_Inoperable = 0x40000000u, // One or more of the class's functions contain mis-linked (malformed) bytecode
@@ -126,6 +127,22 @@ class UVerseClass : public UClass
 	GENERATED_BODY()
 
 public:
+	UVerseClass() = default;
+	explicit UVerseClass(
+		EStaticConstructor,
+		FName InName,
+		uint32 InSize,
+		uint32 InAlignment,
+		EClassFlags InClassFlags,
+		EClassCastFlags InClassCastFlags,
+		const TCHAR* InClassConfigName,
+		EObjectFlags InFlags,
+		ClassConstructorType InClassConstructor,
+		ClassVTableHelperCtorCallerType InClassVTableHelperCtorCaller,
+		FUObjectCppClassStaticFunctions&& InCppClassStaticFunctions);
+	explicit UVerseClass(const FObjectInitializer& ObjectInitializer);
+
+public:
 	//~ Begin UObjectBaseUtility interface
 	COREUOBJECT_API virtual UE::Core::FVersePath GetVersePath() const override;
 	//~ End UObjectBaseUtility interface
@@ -166,7 +183,7 @@ private:
 
 public:
 	UPROPERTY()
-	uint32 SolClassFlags;
+	uint32 SolClassFlags = VCLASS_None;
 
 	// All coroutine task classes belonging to this class (one for each coroutine in this class)
 	UPROPERTY()

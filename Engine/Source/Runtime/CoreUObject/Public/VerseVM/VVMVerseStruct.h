@@ -27,9 +27,19 @@ class COREUOBJECT_API UVerseStruct : public UScriptStruct
 	virtual uint32 GetStructTypeHash(const void* Src) const override;
 
 public:
+	UVerseStruct() = default;
+	explicit UVerseStruct(
+		const FObjectInitializer& ObjectInitializer,
+		UScriptStruct* InSuperStruct,
+		ICppStructOps* InCppStructOps = nullptr,
+		EStructFlags InStructFlags = STRUCT_NoFlags,
+		SIZE_T ExplicitSize = 0,
+		SIZE_T ExplicitAlignment = 0);
+	explicit UVerseStruct(const FObjectInitializer& ObjectInitializer);
+
 	/** EVerseClassFlags */
 	UPROPERTY()
-	uint32 VerseClassFlags;
+	uint32 VerseClassFlags = 0;
 
 	virtual FGuid GetCustomGuid() const override
 	{
@@ -55,7 +65,7 @@ public:
 	TObjectPtr<UFunction> OverrideFactoryFunction;
 
 	UPROPERTY()
-	EVerseEffectSet ConstructorEffects;
+	EVerseEffectSet ConstructorEffects = EVerseEffectSet::None;
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);

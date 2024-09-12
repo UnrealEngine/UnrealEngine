@@ -14,6 +14,29 @@
 #include "UObject/CookedMetaData.h"
 #endif
 
+UVerseStruct::UVerseStruct(
+	const FObjectInitializer& ObjectInitializer,
+	UScriptStruct* InSuperStruct,
+	ICppStructOps* InCppStructOps /*= nullptr*/,
+	EStructFlags InStructFlags /*= STRUCT_NoFlags*/,
+	SIZE_T ExplicitSize /*= 0*/,
+	SIZE_T ExplicitAlignment /*= 0*/)
+	: Super(
+		ObjectInitializer,
+		InSuperStruct,
+		InCppStructOps,
+		InStructFlags,
+		ExplicitSize,
+		ExplicitAlignment)
+	, VerseClassFlags(VCLASS_UHTNative)
+{
+}
+
+UVerseStruct::UVerseStruct(const FObjectInitializer& ObjectInitializer)
+	: UScriptStruct(ObjectInitializer)
+{
+}
+
 void UVerseStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	Super::Link(Ar, bRelinkExistingProperties);
