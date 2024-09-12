@@ -138,17 +138,22 @@ UObject* UDNAAssetImportFactory::FactoryCreateFile(UClass* InClass, UObject* InP
 	ImportUI->bIsReimport = false;
 	ImportUI->ReimportMesh = nullptr;
 
-	USkeletalMesh* SkeletalMeshForDNAImport = nullptr;
-	ForEachObjectWithOuter(InParent, [&SkeletalMeshForDNAImport](UObject* Object)
-	{
-		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Object))
-		{
-			SkeletalMeshForDNAImport = SkeletalMesh;
-			return false;
-		}
-		return true;
-	});
-	ImportUI->SkeletalMesh = SkeletalMeshForDNAImport;
+	// If the user provided a SkeletalMesh through the AssetImportTask Options 
+	// refrain from searching for the Skeletal Mesh in the asset package
+
+	if (!IsValid(ImportUI->SkeletalMesh)) {
+		USkeletalMesh* SkeletalMeshForDNAImport = nullptr;
+		ForEachObjectWithOuter(InParent, [&SkeletalMeshForDNAImport](UObject* Object)
+			{
+				if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Object))
+				{
+					SkeletalMeshForDNAImport = SkeletalMesh;
+					return false;
+				}
+				return true;
+			});
+		ImportUI->SkeletalMesh = SkeletalMeshForDNAImport;
+	}
 
 	// Show the import dialog only when not in a "yes to all" state or when automating import
 	bool bIsAutomated = IsAutomatedImport();
