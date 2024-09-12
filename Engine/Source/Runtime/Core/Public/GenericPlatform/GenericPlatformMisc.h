@@ -1920,6 +1920,14 @@ public:
 		return false;
 	}
 
+	/**
+	*	Return true if the game is being streamed to a separate client device
+	*/
+	static bool WasLaunchedStreaming()
+	{
+		return false;
+	}
+
 	static void DisableScreenTimeout()
 	{
 	}
