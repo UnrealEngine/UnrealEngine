@@ -2523,6 +2523,11 @@ void FLumenViewOrigin::Init(const FViewInfo& View)
 	FrustumTranslatedWorldToClip = FMatrix44f(View.ViewMatrices.GetTranslatedViewProjectionMatrix());
 	OrthoMaxDimension = View.ViewMatrices.GetOrthoDimensions().GetMax();			// Returns zero if not orthographic
 	LastEyeAdaptationExposure = View.GetLastEyeAdaptationExposure();
+	if (LastEyeAdaptationExposure <= 0.f)
+	{
+		// InverseExposureLerp() returns NaN if fed a non-positive exposure value
+		LastEyeAdaptationExposure = 1.f;
+	}
 	MaxTraceDistance = Lumen::GetMaxTraceDistance(View);
 	CardMaxDistance = LumenScene::GetCardMaxDistance(View);
 	LumenSceneDetail = FMath::Clamp<float>(View.FinalPostProcessSettings.LumenSceneDetail, .125f, 8.0f);
