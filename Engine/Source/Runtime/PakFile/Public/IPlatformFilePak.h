@@ -35,6 +35,8 @@
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/SecureHash.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
+#include "Misc/TransactionallySafeScopeLock.h"
 #include "RSA.h"
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryImage.h"
@@ -1949,7 +1951,7 @@ class FPakPlatformFile : public IPlatformFile
 	/** True if this we're using signed content. */
 	bool bSigned;
 	/** Synchronization object for accessing the list of currently mounted pak files. */
-	mutable FCriticalSection PakListCritical;
+	mutable FTransactionallySafeCriticalSection PakListCritical;
 	/** Cache of extensions that we automatically reject if not found in pak file */
 	TSet<FName> ExcludedNonPakExtensions;
 	/** The extension used for ini files, used for excluding ini files */
@@ -1972,7 +1974,7 @@ class FPakPlatformFile : public IPlatformFile
 	 */
 	FORCEINLINE void GetMountedPaks(TArray<FPakListEntry>& Paks)
 	{
-		FScopeLock ScopedLock(&PakListCritical);
+		FTransactionallySafeScopeLock ScopedLock(&PakListCritical);
 		Paks.Append(PakFiles);
 	}
 
@@ -2102,7 +2104,7 @@ public:
 	*/
 	FORCEINLINE void GetMountedPakFilenames(TArray<FString>& PakFilenames)
 	{
-		FScopeLock ScopedLock(&PakListCritical);
+		FTransactionallySafeScopeLock ScopedLock(&PakListCritical);
 		PakFilenames.Empty(PakFiles.Num());
 		for (FPakListEntry& Entry : PakFiles)
 		{
@@ -2115,7 +2117,7 @@ public:
 	*/
 	FORCEINLINE void GetMountedPakFilenames(TSet<FString>& PakFilenames)
 	{
-		FScopeLock ScopedLock(&PakListCritical);
+		FTransactionallySafeScopeLock ScopedLock(&PakListCritical);
 		PakFilenames.Empty(PakFiles.Num());
 		for (FPakListEntry& Entry : PakFiles)
 		{
