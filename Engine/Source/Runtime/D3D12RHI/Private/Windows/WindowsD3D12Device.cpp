@@ -1475,6 +1475,31 @@ void FD3D12DynamicRHI::Init()
 			{
 				UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to query support for 64 bit atomics"));
 			}
+
+			NvAPI_Status NvStatusSER = NvAPI_D3D12_IsNvShaderExtnOpCodeSupported(GetAdapter().GetD3DDevice(), NV_EXTN_OP_HIT_OBJECT_REORDER_THREAD, &GRHIGlobals.SupportsShaderExecutionReordering);
+			if (NvStatusSER == NVAPI_OK && GRHIGlobals.SupportsShaderExecutionReordering)
+			{
+				NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAPS ReorderCaps = NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE;
+				NvStatusSER = NvAPI_D3D12_GetRaytracingCaps(
+					GetAdapter().GetD3DDevice(),
+					NVAPI_D3D12_RAYTRACING_CAPS_TYPE_THREAD_REORDERING,
+					&ReorderCaps,
+					sizeof(ReorderCaps));
+
+				if (NvStatusSER != NVAPI_OK || ReorderCaps == NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE)
+				{
+					GRHIGlobals.SupportsShaderExecutionReordering = false;
+				}
+			}
+
+			if (GRHIGlobals.SupportsShaderExecutionReordering)
+			{
+				UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Shader Execution Reordering interface supported!"));
+			}
+			else
+			{
+				UE_LOG(LogD3D12RHI, Log, TEXT("NVIDIA Shader Execution Reordering NOT supported!"));
+			}
 		}
 		else
 		{

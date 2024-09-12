@@ -680,6 +680,9 @@ struct FRHIGlobals
 
 	/** True if RHI supports Linear texture format in 3D/Cube/Array texture */
 	bool SupportLinearTextureVolumeFormat = true;
+
+	/** true if the RHI supports shader execution reordering. */
+	bool SupportsShaderExecutionReordering = false;
 };
 
 extern RHI_API FRHIGlobals GRHIGlobals;
