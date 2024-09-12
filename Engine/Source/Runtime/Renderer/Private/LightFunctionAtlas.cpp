@@ -276,7 +276,7 @@ void FLightFunctionAtlas::BeginSceneFrame(const FViewFamilyInfo& ViewFamily, TAr
 	AtlasSetup = GetLightFunctionAtlasSetup();
 
 	// Now lets check if we need to generate the atlas for this frame
-	bLightFunctionAtlasEnabled = CVarLightFunctionAtlas.GetValueOnRenderThread() > 0 && ViewFamily.EngineShowFlags.LightFunctions > 0;
+	bLightFunctionAtlasEnabled = CVarLightFunctionAtlas.GetValueOnRenderThread() > 0 && ViewFamily.EngineShowFlags.LightFunctions;
 #if !UE_BUILD_SHIPPING
 	LightCountSkippedDueToMissingAtlasSlot = 0;
 	SkippedLightFunctionsSet.Empty();
