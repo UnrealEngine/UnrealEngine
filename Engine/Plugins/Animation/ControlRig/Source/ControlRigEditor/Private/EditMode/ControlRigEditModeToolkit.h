@@ -89,6 +89,7 @@ protected:
 	/* FModeToolkit Interface */
 	virtual void RequestModeUITabs() override;
 	virtual void InvokeUI() override;
+	virtual void ShutdownUI() override;
 
 	//this also saves the layout
 	void UnregisterAndRemoveFloatingTabs();

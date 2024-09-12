@@ -433,12 +433,6 @@ void FControlRigEditModeToolkit::RequestModeUITabs()
 			.SetGroup(MenuGroup)
 			.SetIcon(FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.AnimLayers")));
 		ModeUILayerPtr->GetTabManager()->RegisterDefaultTabWindowSize(AnimLayerTabName, FVector2D(425, 200));
-
-
-
-		ModeUILayer.Pin()->ToolkitHostShutdownUI().BindSP(this, &FControlRigEditModeToolkit::UnregisterAndRemoveFloatingTabs);
-
-
 	}
 };
 
@@ -473,6 +467,13 @@ void FControlRigEditModeToolkit::InvokeUI()
 			TryInvokeToolkitUI(PoseTabName);
 		}
 	}	
+}
+
+void FControlRigEditModeToolkit::ShutdownUI()
+{
+	FModeToolkit::ShutdownUI();
+
+	UnregisterAndRemoveFloatingTabs();
 }
 
 void FControlRigEditModeToolkit::UnregisterAndRemoveFloatingTabs()

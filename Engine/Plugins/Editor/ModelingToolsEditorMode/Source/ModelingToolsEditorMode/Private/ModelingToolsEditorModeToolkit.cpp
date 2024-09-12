@@ -2218,7 +2218,12 @@ void FModelingToolsEditorModeToolkit::InvokeUI()
 	}
 }
 
+void FModelingToolsEditorModeToolkit::ShutdownUI()
+{
+	FModeToolkit::ShutdownUI();
 
+	ClearNotification();
+}
 
 void FModelingToolsEditorModeToolkit::ForceToolPaletteRebuild()
 {

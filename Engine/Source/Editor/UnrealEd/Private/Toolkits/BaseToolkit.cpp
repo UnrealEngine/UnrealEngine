@@ -234,9 +234,9 @@ void FModeToolkit::SetModeUILayer(const TSharedPtr<FAssetEditorModeUILayer> InLa
 	// responsible for a generic set of "Mode Commands"
 	ModeUILayer.Pin()->GetModeCommands()->Append(GetToolkitCommands());
 	ModeUILayer.Pin()->ToolkitHostReadyForUI().BindSP(this, &FModeToolkit::InvokeUI);
+	ModeUILayer.Pin()->ToolkitHostShutdownUI().BindSP(this, &FModeToolkit::ShutdownUI);
 
 	ModeUILayer.Pin()->RegisterSecondaryModeToolbarExtension().BindSP(this, &FModeToolkit::ExtendSecondaryModeToolbar);
-
 }
 
 void FModeToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager)

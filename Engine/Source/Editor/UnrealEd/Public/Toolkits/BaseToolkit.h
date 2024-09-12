@@ -164,6 +164,14 @@ public:
 	UNREALED_API virtual void InvokeUI();
 
 	/**
+	* Override this function to perform any UI cleanup before the ModeUILayer is no longer valid.
+	* 
+	* Note: If you had an existing delegate binding to ModeUILayer.Pin()->ToolkitHostShutdownUI() you
+	* will need to remove that in order for this method to be invoked.  Overriding this method is preferred.
+	*/
+	virtual void ShutdownUI() {}
+
+	/**
 	 * Override this function to extend the secondary mode toolbar (that appears below the main toolbar) for your mode by
 	 * filling in the UToolMenu that is passed in
 	 */

@@ -84,6 +84,7 @@ public:
 	void OnActiveViewportChanged(TSharedPtr<IAssetViewport>, TSharedPtr<IAssetViewport> );
 
 	virtual void InvokeUI() override;
+	virtual void ShutdownUI() override;
 	virtual void ExtendSecondaryModeToolbar(UToolMenu *InModeToolbarMenu) override;
 
 	virtual bool RequestAcceptCancelButtonOverride(IToolHostCustomizationAPI::FAcceptCancelButtonOverrideParams& Params);
