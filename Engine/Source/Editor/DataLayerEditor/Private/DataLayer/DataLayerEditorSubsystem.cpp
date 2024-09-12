@@ -1585,15 +1585,19 @@ bool UDataLayerEditorSubsystem::PassDataLayersFilter(UWorld* World, const FWorld
 		// If Actor is loaded and dirty, use a newly resolved DataLayerInstanceNames array
 		auto GetLatestDataLayerInstanceNames = [DataLayerManager, ActorHandle]() -> FDataLayerInstanceNames
 		{
-			if(AActor* Actor = ActorHandle->GetActor(false); Actor && Actor->GetPackage()->IsDirty())
+			FWorldPartitionHandle TopActorHandle(ActorHandle);
+			while (TopActorHandle->GetParentActor().IsValid())
+			{
+				TopActorHandle = FWorldPartitionHandle(TopActorHandle->GetContainerInstance(), TopActorHandle->GetParentActor());
+			}
+
+			if(AActor* Actor = TopActorHandle->GetActor(false); Actor && Actor->GetPackage()->IsDirty())
 			{
 				TUniquePtr<FWorldPartitionActorDesc> NewActorDesc = Actor->CreateActorDesc();
 				return FDataLayerUtils::ResolveDataLayerInstanceNames(DataLayerManager, NewActorDesc.Get());
 			}
-			else
-			{
-				return ActorHandle->GetDataLayerInstanceNames();
-			}
+
+			return TopActorHandle->GetDataLayerInstanceNames();
 		};
 
 		if (IsRunningCookCommandlet())
