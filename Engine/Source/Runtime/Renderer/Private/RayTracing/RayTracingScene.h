@@ -160,9 +160,6 @@ public:
 	// Geometries which still have a pending build request but are used this frame and require a force build.
 	TArray<const FRayTracingGeometry*> GeometriesToBuild;
 
-	// Used coarse mesh streaming handles during the last TLAS build
-	TArray<Nanite::CoarseMeshStreamingHandle> UsedCoarseMeshStreamingHandles;
-
 	bool bNeedsDebugInstanceGPUSceneIndexBuffer = false;
 
 	// Used for transforming to translated world space in which TLAS was built.

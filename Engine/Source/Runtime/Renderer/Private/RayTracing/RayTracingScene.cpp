@@ -604,7 +604,6 @@ void FRayTracingScene::Reset(bool bInInstanceDebugDataEnabled)
 	CallableCommands.Reset();
 	UniformBuffers.Reset();
 	GeometriesToBuild.Reset();
-	UsedCoarseMeshStreamingHandles.Reset();
 
 	NumSegments = 0;
 	NumMissShaderSlots = 1;
@@ -632,7 +631,6 @@ void FRayTracingScene::EndFrame()
 		CallableCommands.Empty();
 		UniformBuffers.Empty();
 		GeometriesToBuild.Empty();
-		UsedCoarseMeshStreamingHandles.Empty();
 
 #if STATS
 		ReleaseReadbackBuffers();
