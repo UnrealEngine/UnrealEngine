@@ -6278,6 +6278,15 @@ namespace UECodeGen_Private
 #endif
 	}
 
+	void FinalizeConstructedUScriptStruct(UScriptStruct* Struct, const FStructParams& Params)
+	{
+		ConstructFProperties(Struct, Params.PropertyArray, Params.NumProperties);
+		Struct->StaticLink();
+#if WITH_METADATA
+		AddMetaData(Struct, Params.MetaDataArray, Params.NumMetaData);
+#endif
+	}
+
 	void ConstructUScriptStruct(UScriptStruct*& OutStruct, const FStructParams& Params)
 	{
 		UObject*                      (*OuterFunc)()     = Params.OuterFunc;
@@ -6296,15 +6305,8 @@ namespace UECodeGen_Private
 		UScriptStruct* NewStruct = new(EC_InternalUseOnlyConstructor, Outer, UTF8_TO_TCHAR(Params.NameUTF8), Params.ObjectFlags) UScriptStruct(FObjectInitializer(), Super, StructOps, (EStructFlags)Params.StructFlags, Params.SizeOf, Params.AlignOf);
 		OutStruct = NewStruct;
 
-		ConstructFProperties(NewStruct, Params.PropertyArray, Params.NumProperties);
-
-		NewStruct->StaticLink();
-
-#if WITH_METADATA
-		AddMetaData(NewStruct, Params.MetaDataArray, Params.NumMetaData);
-#endif
+		FinalizeConstructedUScriptStruct(NewStruct, Params);
 	}
-
 	void ConstructUPackage(UPackage*& OutPackage, const FPackageParams& Params)
 	{
 		if (OutPackage)
@@ -6439,7 +6441,7 @@ namespace UECodeGen_Private
 
 		NewClass->SetSparseClassDataStruct(NewClass->GetSparseClassDataArchetypeStruct());
 	}
-}
+} // namespace UECodeGen_Private
 
 void FReferenceCollector::AddStableReferenceSetFwd(TSet<FObjectPtr>* Objects)
 {

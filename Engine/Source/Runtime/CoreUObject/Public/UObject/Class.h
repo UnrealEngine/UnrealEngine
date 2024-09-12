@@ -3760,6 +3760,16 @@ UObject* InternalVTableHelperCtorCaller(FVTableHelper& Helper)
 }
 
 COREUOBJECT_API void InitializePrivateStaticClass(
+	class UClass* (*TClass_StaticClassFn)(),
+	class UClass* TClass_Super_StaticClass,
+	class UClass* TClass_PrivateStaticClass,
+	class UClass* TClass_WithinClass_StaticClass,
+	const TCHAR* PackageName,
+	const TCHAR* Name
+);
+
+UE_DEPRECATED(5.6, "Use the new method above and specify UClass::StaticClass as the first argument")
+COREUOBJECT_API void InitializePrivateStaticClass(
 	class UClass* TClass_Super_StaticClass,
 	class UClass* TClass_PrivateStaticClass,
 	class UClass* TClass_WithinClass_StaticClass,

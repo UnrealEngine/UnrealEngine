@@ -47,6 +47,7 @@ class UObjectBase
 	friend struct FInternalUObjectBaseUtilityIsValidFlagsChecker; // for access to InternalIndex
 	friend COREUOBJECT_API void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease);
 	friend COREUOBJECT_API void InitializePrivateStaticClass(
+		class UClass* (*TClass_StaticClassFn)(),
 		class UClass* TClass_Super_StaticClass,
 		class UClass* TClass_PrivateStaticClass,
 		class UClass* TClass_WithinClass_StaticClass,
@@ -104,8 +105,10 @@ protected:
 	virtual void RegisterDependencies() {}
 
 	/** Enqueue the registration for this object. */
-	COREUOBJECT_API void Register(const TCHAR* PackageName,const TCHAR* Name);
-	
+	COREUOBJECT_API void Register(class UClass* (*StaticClassFn)(), const TCHAR* PackageName, const TCHAR* Name);
+	UE_DEPRECATED(5.6, "Use the new method above and specify UClass::StaticClass as the first argument")
+	COREUOBJECT_API void Register(const TCHAR* PackageName, const TCHAR* Name);
+
 	/**
 	 * Convert a boot-strap registered class into a real one, add to uobject array, etc
 	 *

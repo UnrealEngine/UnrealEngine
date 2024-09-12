@@ -59,9 +59,12 @@ struct FPendingRegistrantInfo
 {
 	const TCHAR*	Name;
 	const TCHAR*	PackageName;
-	FPendingRegistrantInfo(const TCHAR* InName,const TCHAR* InPackageName)
-		:	Name(InName)
-		,	PackageName(InPackageName)
+	class UClass*  (*StaticClassFn)();
+
+	FPendingRegistrantInfo(class UClass* (*InStaticClassFn)(), const TCHAR* InName, const TCHAR* InPackageName)
+		: Name(InName)
+		, PackageName(InPackageName)
+		, StaticClassFn(InStaticClassFn)
 	{}
 	static TMap<UObjectBase*, FPendingRegistrantInfo>& GetMap()
 	{
@@ -165,7 +168,7 @@ UObjectBase::~UObjectBase()
 /**
  * Convert a boot-strap registered class into a real one, add to uobject array, etc
  *
- * @param UClassStaticClass Now that it is known, fill in UClass::StaticClass() as the class
+ * @param UClassStaticClass Now that it is known, fill in ClassPrivate.  This is usually UClass::StaticClass.
  */
 void UObjectBase::DeferredRegister(UClass *UClassStaticClass,const TCHAR* PackageName,const TCHAR* InName)
 {
@@ -462,13 +465,18 @@ static FAutoConsoleCommand DumpPendingUObjectModulesCmd(
 #endif
 
 /** Enqueue the registration for this object. */
-void UObjectBase::Register(const TCHAR* PackageName,const TCHAR* InName)
+void UObjectBase::Register(const TCHAR* PackageName, const TCHAR* InName)
+{
+	Register(UClass::StaticClass, PackageName, InName);
+}
+
+void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* PackageName, const TCHAR* InName)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
 
 	FPendingRegistrant* PendingRegistration = new FPendingRegistrant(this);
-	PendingRegistrants.Add(this, FPendingRegistrantInfo(InName, PackageName));
+	PendingRegistrants.Add(this, FPendingRegistrantInfo(StaticClassFn, InName, PackageName));
 
 #if USE_PER_MODULE_UOBJECT_BOOTSTRAP
 	if (FName(PackageName) != FName("/Script/CoreUObject"))
@@ -555,8 +563,9 @@ void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 		}
 #endif
 		const TCHAR* Name = Info->Name;
+		UClass* StaticClass = Info->StaticClassFn();
 		PendingRegistrants.Remove(Object);  // delete this first so that it doesn't try to do it twice
-		Object->DeferredRegister(UClass::StaticClass(),PackageName,Name);
+		Object->DeferredRegister(StaticClass, PackageName, Name);
 	}
 }
 

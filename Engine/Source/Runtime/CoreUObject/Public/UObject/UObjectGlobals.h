@@ -3954,6 +3954,9 @@ namespace UECodeGen_Private
 	COREUOBJECT_API void ConstructUScriptStruct(UScriptStruct*& OutStruct, const FStructParams& Params);
 	COREUOBJECT_API void ConstructUPackage(UPackage*& OutPackage, const FPackageParams& Params);
 	COREUOBJECT_API void ConstructUClass(UClass*& OutClass, const FClassParams& Params);
+
+	// Helper methods to finish the construction process for different types
+	COREUOBJECT_API void FinalizeConstructedUScriptStruct(UScriptStruct* Struct, const FStructParams& Params);
 }
 /// @endcond
 

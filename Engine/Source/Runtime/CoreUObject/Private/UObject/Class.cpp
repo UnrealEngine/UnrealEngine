@@ -106,6 +106,7 @@ FThreadSafeBool& InternalSafeGetTokenStreamDirtyFlag()
  * Shared function called from the various InitializePrivateStaticClass functions generated my the IMPLEMENT_CLASS macro.
  */
 COREUOBJECT_API void InitializePrivateStaticClass(
+	class UClass* (*TClass_StaticClassFn)(),
 	class UClass* TClass_Super_StaticClass,
 	class UClass* TClass_PrivateStaticClass,
 	class UClass* TClass_WithinClass_StaticClass,
@@ -130,8 +131,25 @@ COREUOBJECT_API void InitializePrivateStaticClass(
 	TClass_PrivateStaticClass->RegisterDependencies();
 	{
 		// Defer
-		TClass_PrivateStaticClass->Register(PackageName, Name);
+		TClass_PrivateStaticClass->Register(TClass_StaticClassFn, PackageName, Name);
 	}
+}
+
+COREUOBJECT_API void InitializePrivateStaticClass(
+	class UClass* TClass_Super_StaticClass,
+	class UClass* TClass_PrivateStaticClass,
+	class UClass* TClass_WithinClass_StaticClass,
+	const TCHAR* PackageName,
+	const TCHAR* Name
+)
+{
+	InitializePrivateStaticClass(
+		UClass::StaticClass,
+		TClass_Super_StaticClass,
+		TClass_PrivateStaticClass,
+		TClass_WithinClass_StaticClass,
+		PackageName,
+		Name);
 }
 
 void FNativeFunctionRegistrar::RegisterFunction(class UClass* Class, const ANSICHAR* InName, FNativeFuncPtr InPointer)
@@ -7100,6 +7118,7 @@ void GetPrivateStaticClassBody(
 	check(ReturnClass);
 	
 	InitializePrivateStaticClass(
+		UClass::StaticClass,
 		InSuperClassFn(),
 		ReturnClass,
 		InWithinClassFn(),
