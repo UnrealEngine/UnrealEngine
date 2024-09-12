@@ -15,6 +15,7 @@ namespace Audio
 		B,
 		C,
 		D,
+		K,
 		None
 	};
 

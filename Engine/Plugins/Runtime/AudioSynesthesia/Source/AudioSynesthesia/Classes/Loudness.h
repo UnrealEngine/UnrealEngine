@@ -20,6 +20,8 @@ enum class ELoudnessCurveTypeEnum : uint8
 	C		UMETA(DisplayName = "C"),
 	/** Loudness Curve D Weighting. Similar to "B" but with an emphasis on presence in the 2kHz-6KHz frequency range. */
 	D		UMETA(DisplayName = "D"),
+	/** Loudness Curve K Weighting. Correlates with subjective perception of recorded broadcast content. */
+	K		UMETA(DisplayName = "K"),
 	/** No loudness curve weighting. */
 	None	UMETA(DisplayName = "None"),
 };
@@ -123,7 +125,7 @@ public:
 	ULoudnessAnalyzer();
 
 	/** The settings for the audio analyzer.  */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AudioAnalyzer)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = AudioAnalyzer, meta = (ExposeOnSpawn))
 	TObjectPtr<ULoudnessSettings> Settings;
 
 	/** Delegate to receive all overall loudness results since last delegate call. */

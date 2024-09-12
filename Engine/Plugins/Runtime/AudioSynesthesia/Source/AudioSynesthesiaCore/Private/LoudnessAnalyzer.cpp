@@ -45,6 +45,67 @@ namespace Audio
 		return (Freq / 6.8966888496476e-5f) * FMath::Sqrt(H / ((FreqSqrd + 79919.29f) * (FreqSqrd + 1345600.f)));
     }
 
+	float CalculatePolynomial(const float Freq, const float x0, const float x1, const float x2)
+    {
+	    const double CosFreq = FMath::Cos(Freq);
+    	return x1 * x1 + (x0 - x2) * (x0 - x2) + 2.f * x1 * (x0 + x2) * CosFreq + 4.f * x0 * x2 * CosFreq * CosFreq;
+    }
+
+	float GetEqualLoudnessKWeightForFrequency(const float Freq)
+    {
+	    constexpr float OriginalSampleRateOfKFilter = 48000.f;
+    	constexpr float Nyquist = OriginalSampleRateOfKFilter / 2.f;
+
+    	if (Freq > Nyquist)
+    	{
+    		/**
+    		 * 24kHz is not audible and does not contribute to perceived loudness.
+    		 * This may deviate from other implementations because ITU-R BS.1770-5
+    		 * does not prescribe how to handle higher sampling rates.
+    		 */
+    		return 0.f;
+    	}
+    	if (Freq < 0.f)
+    	{
+    		return 0.f;
+    	}
+
+    	const float NormalizedFrequency = Freq / OriginalSampleRateOfKFilter * 2.f * PI;
+
+    	float PreFilterPower = 0.f;
+	    {
+	    	constexpr float a0 =  1.53512485958697f;
+	    	constexpr float a1 = -2.69169618940638f;
+	    	constexpr float a2 =  1.19839281085285f;
+	    	constexpr float b0 =  1.f;
+	    	constexpr float b1 = -1.69065929318241f;
+	    	constexpr float b2 =  0.73248077421585f;
+
+	    	const float Numerator = CalculatePolynomial(NormalizedFrequency, a0, a1, a2);
+	    	const float Denominator = CalculatePolynomial(NormalizedFrequency, b0, b1, b2);
+
+	    	PreFilterPower = Denominator != 0.f ? Numerator / Denominator : 0.f;
+	    }
+
+    	float RLBFilterPower = 0.f;
+	    {
+	    	constexpr float a0 =  1.f;
+	    	constexpr float a1 = -2.f;
+	    	constexpr float a2 =  1.f;
+	    	constexpr float b0 =  1.f;
+	    	constexpr float b1 = -1.99004745483398f;
+	    	constexpr float b2 =  0.99007225036621f;
+
+	    	const float Numerator = CalculatePolynomial(NormalizedFrequency, a0, a1, a2);
+	    	const float Denominator = CalculatePolynomial(NormalizedFrequency, b0, b1, b2);
+
+	    	RLBFilterPower = Denominator != 0.f ? Numerator / Denominator : 0.f;
+	    }
+
+    	// Convert power to magnitude
+    	return FMath::Sqrt(FMath::Abs(PreFilterPower * RLBFilterPower));
+    }
+
     float GetEqualLoudnessNoneWeightForFrequency(const float Freq)
     {
         return 1.0f;
@@ -111,6 +172,10 @@ namespace Audio
 					LoudnessMapFn = GetEqualLoudnessDWeightForFrequency;
 					break;
 
+				case ELoudnessCurveType::K:
+					LoudnessMapFn = GetEqualLoudnessKWeightForFrequency;
+					break;
+
 				case ELoudnessCurveType::None:
 				default:
 					LoudnessMapFn = GetEqualLoudnessNoneWeightForFrequency;
@@ -147,6 +212,10 @@ namespace Audio
 
 					case ELoudnessCurveType::D:
 						Weighting *= GetEqualLoudnessDWeightForFrequency(Freq);
+						break;
+
+					case ELoudnessCurveType::K:
+						Weighting *= GetEqualLoudnessKWeightForFrequency(Freq);
 						break;
 
 					case ELoudnessCurveType::None:

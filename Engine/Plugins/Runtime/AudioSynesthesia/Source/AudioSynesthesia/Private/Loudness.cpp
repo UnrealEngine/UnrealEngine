@@ -31,6 +31,10 @@ TUniquePtr<Audio::IAnalyzerSettings> ULoudnessSettings::GetSettings(const int32 
 		Settings->LoudnessCurveType = Audio::ELoudnessCurveType::D;
 		break;
 
+	case ELoudnessCurveTypeEnum::K:
+		Settings->LoudnessCurveType = Audio::ELoudnessCurveType::K;
+		break;
+
 	case ELoudnessCurveTypeEnum::None:
 	default:
 		Settings->LoudnessCurveType = Audio::ELoudnessCurveType::None;
@@ -54,7 +58,10 @@ UClass* ULoudnessSettings::GetSupportedClass() const
 
 ULoudnessAnalyzer::ULoudnessAnalyzer()
 {
-	Settings = CreateDefaultSubobject<ULoudnessSettings>(TEXT("DefaultLoudnessSettings"));
+	if (!Settings)
+	{
+		Settings = CreateDefaultSubobject<ULoudnessSettings>(TEXT("DefaultLoudnessSettings"));
+	}
 }
 
 TUniquePtr<Audio::IAnalyzerSettings> ULoudnessAnalyzer::GetSettings(const int32 InSampleRate, const int32 InNumChannels) const
