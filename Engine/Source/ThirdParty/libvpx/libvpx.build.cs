@@ -20,7 +20,8 @@ public class LibVpx : ModuleRules
 
 		if ((Target.Platform == UnrealTargetPlatform.Win64))
 		{
-			PublicAdditionalLibraries.Add(Path.Combine(LibvpxLibraryPath, "Win64", Config, "libvpx.lib"));
+			string PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
+			PublicAdditionalLibraries.Add(Path.Combine(LibvpxLibraryPath, PlatformSubdir, Config, "libvpx.lib"));
 		} 
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{
