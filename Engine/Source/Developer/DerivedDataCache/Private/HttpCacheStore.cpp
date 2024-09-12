@@ -27,6 +27,7 @@
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "Http/HttpClient.h"
+#include "Http/HttpHostBuilder.h"
 #include "IO/IoHash.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/App.h"
@@ -220,6 +221,7 @@ struct FHttpCacheStoreParams
 {
 	FString Name;
 	FString Host;
+	FString DiscoveryHost;
 	FString HostPinnedPublicKeys;
 	FString Namespace;
 	FString HttpVersion;
@@ -2123,6 +2125,33 @@ FHttpCacheStore::FHttpCacheStore(const FHttpCacheStoreParams& Params, ICacheStor
 	while (Domain.RemoveFromEnd(TEXT("/")));
 
 	EffectiveDomain.Append(Domain);
+
+	TAnsiStringBuilder<256> ResolvedHost;
+	double ResolvedLatency;
+	FHttpHostBuilder HostBuilder;
+	HostBuilder.AddFromString(EffectiveDomain);
+	if (!Params.DiscoveryHost.IsEmpty())
+	{
+		TAnsiStringBuilder<256> DiscoveryHost;
+		DiscoveryHost.Append(Params.DiscoveryHost);
+		AcquireAccessToken();
+		HostBuilder.AddFromEndpoint(DiscoveryHost, WriteToAnsiString<1024>(*Access));
+	}
+	if (HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, ResolvedHost, ResolvedLatency))
+	{
+		EffectiveDomain.Reset();
+		EffectiveDomain.Append(ResolvedHost);
+	}
+	else
+	{
+		// even if we fail to resolve a host to use the returned host will at least contain the first of the possible hosts which we can attempt to use
+		EffectiveDomain.Reset();
+		EffectiveDomain.Append(ResolvedHost);
+
+		FString HostCandidates = HostBuilder.GetHostCandidatesString();
+		UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Unable to resolve best host candidate to use, most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), *NodeName, *HostCandidates);
+	}
+
 	TAnsiStringBuilder<256> ResolvedDomain;
 	if (Params.bResolveHostCanonicalName && TryResolveCanonicalHost(EffectiveDomain, ResolvedDomain))
 	{
@@ -3156,6 +3185,8 @@ void FHttpCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 		}
 	}
 
+	FParse::Value(Config, TEXT("DiscoveryHost="), DiscoveryHost);
+
 	FParse::Value(Config, TEXT("HostPinnedPublicKeys="), HostPinnedPublicKeys);
 
 	FParse::Bool(Config, TEXT("ResolveHostCanonicalName="), bResolveHostCanonicalName);
@@ -3312,7 +3343,7 @@ ILegacyCacheStore* CreateHttpCacheStore(const TCHAR* NodeName, const TCHAR* Conf
 		UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Missing required parameter 'StructuredNamespace', falling back to '%s'"), NodeName, *Params.Namespace);
 	}
 
-	if (bValidParams && !Params.Host.StartsWith(TEXT("http://localhost")))
+	if (bValidParams && (!Params.Host.StartsWith(TEXT("http://localhost")) || !Params.Host.StartsWith(TEXT("https://localhost"))))
 	{
 		bool bValidOAuthAccessToken = !Params.OAuthAccessToken.IsEmpty();
 

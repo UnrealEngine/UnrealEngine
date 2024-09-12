@@ -21,6 +21,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/Thread.h"
 #include "Http/HttpClient.h"
+#include "Http/HttpHostBuilder.h"
 #include "Math/UnrealMathUtility.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
@@ -2167,6 +2168,29 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 	{
 		Params.Namespace = FApp::GetProjectName();
 		UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Missing required parameter 'Namespace', falling back to '%s'"), NodeName, *Params.Namespace);
+	}
+
+	if (!Params.Host.IsEmpty())
+	{
+		// if a host is specified we check to see if that is potentially a list of multiple hosts and then benchmark them to find the best to use
+		// if the host is empty it just means to connect to localhost, no need to do any benchmarking then
+		
+		TAnsiStringBuilder<256> ResolvedHost;
+		double ResolvedLatency;
+		FHttpHostBuilder HostBuilder;
+		HostBuilder.AddFromString(Params.Host);
+
+		if (HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, ResolvedHost, ResolvedLatency))
+		{
+			Params.Host = FString(ResolvedHost);
+		}
+		else
+		{
+			// even if we fail to resolve a host to use the returned host will at least contain the first of the possible hosts which we can attempt to use
+			Params.Host = FString(ResolvedHost);
+			FString HostCandidates = HostBuilder.GetHostCandidatesString();
+			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Unable to resolve best host candidate to use, most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), NodeName, *HostCandidates);
+		}		
 	}
 
 	bool bHasSandbox = !Params.Sandbox.IsEmpty();
