@@ -16,6 +16,7 @@ struct FRayTracingMaskAndFlags
 		, bReverseCulling(false)
 		, bAnySegmentsDecal(false)
 		, bAllSegmentsDecal(false)
+		, bAllSegmentsTranslucent(false)
 	{}
 
 	/** Instance mask that can be used to exclude the instance from specific effects (eg. ray traced shadows). */
@@ -33,6 +34,9 @@ struct FRayTracingMaskAndFlags
 	/** Whether any or all of the segments in the instance are decals. */
 	uint8 bAnySegmentsDecal : 1;
 	uint8 bAllSegmentsDecal : 1;
+
+	/** Whether all of the segments in the instance are translucent. */
+	uint8 bAllSegmentsTranslucent : 1;
 };
 
 enum class ERayTracingInstanceLayer : uint8

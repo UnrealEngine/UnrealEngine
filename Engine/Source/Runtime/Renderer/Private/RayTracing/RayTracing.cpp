@@ -705,6 +705,11 @@ namespace RayTracing
 						SceneInfo->UpdateCachedRayTracingInstanceMaskAndFlags(InstanceMaskAndFlags);
 					}
 
+					if (!SceneOptions.bTranslucentGeometry && SceneInfo->bCachedRayTracingInstanceAllSegmentsTranslucent)
+					{
+						continue;
+					}
+
 					const bool bNeedMainInstance = !SceneInfo->bCachedRayTracingInstanceAllSegmentsDecal;
 
 					// if primitive has mixed decal and non-decal segments we need to have two ray tracing instances

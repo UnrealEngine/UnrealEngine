@@ -318,6 +318,7 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	bCachedRayTracingInstanceMaskAndFlagsDirty(true),
 	bCachedRayTracingInstanceAnySegmentsDecal(false),
 	bCachedRayTracingInstanceAllSegmentsDecal(false),
+	bCachedRayTracingInstanceAllSegmentsTranslucent(false),
 	CoarseMeshStreamingHandle(InAdapter.SceneProxy->GetCoarseMeshStreamingHandle()),
 	RayTracingGeometryGroupHandle(INDEX_NONE),
 #endif
@@ -1331,6 +1332,7 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingInstance(FPrimitiveSceneInfo* Sc
 		SceneInfo->CachedRayTracingInstance.Flags = ERayTracingInstanceFlags::None;
 		SceneInfo->bCachedRayTracingInstanceAnySegmentsDecal = false;
 		SceneInfo->bCachedRayTracingInstanceAllSegmentsDecal = false;
+		SceneInfo->bCachedRayTracingInstanceAllSegmentsTranslucent = false;
 
 		SceneInfo->bCachedRayTracingInstanceMaskAndFlagsDirty = true;
 	}
@@ -1381,6 +1383,7 @@ void FPrimitiveSceneInfo::UpdateCachedRayTracingInstanceMaskAndFlags(FRayTracing
 
 	bCachedRayTracingInstanceAnySegmentsDecal = InstanceMaskAndFlags.bAnySegmentsDecal;
 	bCachedRayTracingInstanceAllSegmentsDecal = InstanceMaskAndFlags.bAllSegmentsDecal;
+	bCachedRayTracingInstanceAllSegmentsTranslucent = InstanceMaskAndFlags.bAllSegmentsTranslucent;
 
 	bCachedRayTracingInstanceMaskAndFlagsDirty = false;
 }

@@ -703,6 +703,7 @@ public:
 	bool bCachedRayTracingInstanceMaskAndFlagsDirty : 1;
 	bool bCachedRayTracingInstanceAnySegmentsDecal : 1;
 	bool bCachedRayTracingInstanceAllSegmentsDecal : 1;
+	bool bCachedRayTracingInstanceAllSegmentsTranslucent : 1;
 	Nanite::CoarseMeshStreamingHandle CoarseMeshStreamingHandle;
 	RayTracing::GeometryGroupHandle RayTracingGeometryGroupHandle;
 
