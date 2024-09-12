@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	StaticMeshRender.cpp: Static mesh rendering code.
+	StaticMeshSceneProxy.cpp: Static mesh rendering code.
 =============================================================================*/
 
+#include "StaticMeshSceneProxy.h"
 #include "BodySetupEnums.h"
 #include "EngineStats.h"
 #include "EngineLogs.h"
@@ -21,7 +22,6 @@
 #include "EngineUtils.h"
 #include "StaticMeshComponentLODInfo.h"
 #include "StaticMeshResources.h"
-#include "StaticMeshSceneProxy.h"
 #include "PhysicalMaterials/PhysicalMaterialMask.h"
 
 #include "DistanceFieldAtlas.h"

@@ -669,7 +669,7 @@ void FGeometryCollectionSceneProxy::GetDynamicMeshElements(const TArray<const FS
 
 		// flag to indicate whether we've set a debug material yet
 		// Note: Will be used if we add more debug material options
-		// (compare to variable of same name in StaticMeshRender.cpp)
+		// (compare to variable of same name in StaticMeshSceneProxy.cpp)
 		bool bDebugMaterialRenderProxySet = false;
 
 		if (!bDebugMaterialRenderProxySet && bProxyIsSelected && EngineShowFlags.VertexColors && AllowDebugViewmodes())
