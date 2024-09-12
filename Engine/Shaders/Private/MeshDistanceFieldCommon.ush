@@ -4,6 +4,8 @@
 	MeshDistanceFieldCommon.ush
 =============================================================================*/
 
+#pragma once
+
 float DistanceToNearestSurfaceForObject(FDFObjectData DFObjectData, FDFVector3 WorldPosition, float MaxDistance)
 {
 	const float3 VolumePosition = DFMultiplyDemote(WorldPosition, DFObjectData.WorldToVolume);

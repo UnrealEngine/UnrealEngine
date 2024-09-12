@@ -4,6 +4,8 @@
 	DistanceFieldLightingShared.usf
 =============================================================================*/
 
+#pragma once
+
 #ifndef THREADGROUP_SIZEX
 #define THREADGROUP_SIZEX 1
 #endif   
