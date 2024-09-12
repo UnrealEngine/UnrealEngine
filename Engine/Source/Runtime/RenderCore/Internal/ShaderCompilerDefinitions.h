@@ -2,13 +2,10 @@
 
 #pragma once
 
-// Currently, "ShaderCore.h" includes this header, so this is a circular include, but we will remove this header from "ShaderCore.h" in 5.5,
-// as part of hiding FShaderCompilerDefinitions from public view, and will need to add this include back in.
-// #include "ShaderCore.h"
-
 #include "HAL/Platform.h"
 #include "Misc/CoreMiscDefines.h"
 #include "UObject/NameTypes.h"
+#include "ShaderCore.h"
 #include "ShaderParameterMetadata.h"
 
 #define SHADER_COMPILER_FLOAT32_FORMAT_STRING TEXT("%#.9gf")
@@ -21,10 +18,6 @@ enum class EShaderCompilerDefineVariant : uint8
 	Float,
 	String
 };
-
-class UE_DEPRECATED(5.4, "FShaderCompilerDefinitions will be made internal in the future, use FShaderCompilerEnvironment instead.") FShaderCompilerDefinitions;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 /** Container for shader compiler definitions. */
 class FShaderCompilerDefinitions
@@ -480,5 +473,3 @@ private:
 
 	friend struct FShaderInitialDefinesInitializer;
 };
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

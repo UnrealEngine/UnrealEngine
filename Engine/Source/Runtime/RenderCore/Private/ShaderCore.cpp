@@ -171,8 +171,6 @@ DEFINE_STAT(STAT_Shaders_ShaderPreloadMemory);
 
 CSV_DEFINE_CATEGORY(Shaders, (!UE_BUILD_SHIPPING));
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
-
 /**
  * Singleton initial set of defines added when constructing a defines structure with bIncludeInitialDefines==true.  The
  * advantage of using preset defines is that the index of the initial define can be cached in the FShaderCompilerDefineNameCache
@@ -204,9 +202,6 @@ void FShaderCompilerDefinitions::InitializeInitialDefines(const FShaderCompilerD
 	*GInitialDefines = InDefines;
 	GInitialDefines->InitialDefineCount = InDefines.Pairs.Num();
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 
 // Apply lock striping as we're mostly reader lock bound.
 constexpr int32 GSHADERFILECACHE_BUCKETS = 31; /* prime number for best distribution using modulo */
@@ -937,9 +932,7 @@ FShaderCompilerEnvironment::FShaderCompilerEnvironment()
 	// Enable initial defines in FShaderCompilerEnvironment to improve performance (helpful here, but not for defines declared in various shader compiler backends).
 	const bool bIncludeInitialDefines = true;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 	Definitions = MakePimpl<FShaderCompilerDefinitions, EPimplPtrMode::DeepCopy>(bIncludeInitialDefines);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Presize to reduce re-hashing while building shader jobs
 	IncludeVirtualPathToContentsMap.Empty(15);
@@ -948,14 +941,6 @@ FShaderCompilerEnvironment::FShaderCompilerEnvironment()
 FShaderCompilerEnvironment::FShaderCompilerEnvironment(FMemoryHasherBlake3& Hasher) : Hasher(&Hasher)
 {
 }
-
-/** Initialization constructor. */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
-FShaderCompilerEnvironment::FShaderCompilerEnvironment(const FShaderCompilerDefinitions& InDefinitions)
-{
-	Definitions = MakePimpl<FShaderCompilerDefinitions, EPimplPtrMode::DeepCopy>(InDefinitions);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FShaderCompilerEnvironment::Merge(const FShaderCompilerEnvironment& Other)
 {
@@ -991,10 +976,8 @@ void FShaderCompilerEnvironment::Merge(const FShaderCompilerEnvironment& Other)
 			}
 		}
 	}
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS	// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 	checkf(Definitions.IsValid(), TEXT("Merge is not supported on FShaderCompilerEnvironment in hashing mode"));
 	Definitions->Merge(*Other.Definitions);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	CompileArgs.Append(Other.CompileArgs);
 	RenderTargetOutputFormatsMap.Append(Other.RenderTargetOutputFormatsMap);
 	FullPrecisionInPS |= Other.FullPrecisionInPS;
@@ -1004,10 +987,8 @@ FString FShaderCompilerEnvironment::GetDefinitionsAsCommentedCode() const
 {
 	checkf(Definitions.IsValid(), TEXT("GetDefinitionsAsCommentedCode is not supported on FShaderCompilerEnvironment in hashing mode"));
 	TArray<FString> DefinesLines;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS // FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 	DefinesLines.Reserve(Definitions->Num());
 	for (FShaderCompilerDefinitions::FConstIterator DefineIt(*Definitions); DefineIt; ++DefineIt)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		DefinesLines.Add(FString::Printf(TEXT("// #define %s %s\n"), DefineIt.Key(), DefineIt.Value()));
 	}
@@ -1021,8 +1002,6 @@ FString FShaderCompilerEnvironment::GetDefinitionsAsCommentedCode() const
 
 	return MakeInjectedShaderCodeBlock(TEXT("DumpShaderDefinesAsCommentedCode"), Defines);
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 
 // Pass through functions to definitions
 void FShaderCompilerEnvironment::SetDefine(const TCHAR* Name, const TCHAR* Value)
@@ -1266,8 +1245,6 @@ bool FShaderCompilerEnvironment::ContainsDefinition(FName Name) const
 	// not significant enough to worry about.
 	return false;
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /** This "core" serialization is also used for the hashing the compiler job (where files are handled differently). Should stay in sync with the ShaderCompileWorker. */
 void FShaderCompilerEnvironment::SerializeEverythingButFiles(FArchive& Ar)

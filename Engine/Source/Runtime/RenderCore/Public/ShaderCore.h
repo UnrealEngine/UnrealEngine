@@ -42,9 +42,6 @@
 #include "UObject/UnrealNames.h"
 #include "UniformBuffer.h"
 
-// Temporarily included here until we can fully deprecate access to FShaderCompilerDefinitions in a future version
-#include "ShaderCompilerDefinitions.h"
-
 class Error;
 class FMemoryImageWriter;
 class FMemoryUnfreezeContent;
@@ -504,6 +501,30 @@ struct FShaderResourceTableMap
 	RENDERCORE_API void FixupOnLoad(const TMap<FString, FUniformBufferEntry>& UniformBufferMap);
 };
 
+class FShaderCompilerDefineNameCache
+{
+public:
+	FShaderCompilerDefineNameCache(const TCHAR* InName)
+		: Name(InName), MapIndex(INDEX_NONE)
+	{}
+
+	FString ToString() const 
+	{
+		return Name.ToString();
+	}
+
+	operator FName() const
+	{
+		return Name;
+	}
+
+private:
+	FName Name;
+	int32 MapIndex;
+
+	friend class FShaderCompilerDefinitions;
+};
+
 /** The environment used to compile a shader. */
 struct FShaderCompilerEnvironment
 {
@@ -512,9 +533,6 @@ struct FShaderCompilerEnvironment
 	TMap<FString,FString> IncludeVirtualPathToContentsMap;
 
 	TMap<FString, FThreadSafeSharedAnsiStringPtr> IncludeVirtualPathToSharedContentsMap;
-
-	UE_DEPRECATED(5.4, "IncludeVirtualPathToExternalContentsMap has been replaced with IncludeVirtualPathToSharedContentsMap (type change from FString to ANSI string).")
-	TMap<FString, FThreadSafeSharedStringPtr> IncludeVirtualPathToExternalContentsMap;
 
 	FShaderCompilerFlags CompilerFlags;
 	TMap<uint32,uint8> RenderTargetOutputFormatsMap;
@@ -537,27 +555,6 @@ struct FShaderCompilerEnvironment
 
 	/** Constructor used when enviroment is constructed temporarily purely for the purpose of hashing for inclusion in DDC keys. */
 	RENDERCORE_API FShaderCompilerEnvironment(FMemoryHasherBlake3& Hasher);
-
-	/** Initialization constructor. */
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.4, "FShaderCompilerDefinitions is being made private in the future, do not use this constructor.")
-	RENDERCORE_API explicit FShaderCompilerEnvironment(const FShaderCompilerDefinitions& InDefinitions);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	// Used as a baseclass, make sure we're not incorrectly destroyed through a baseclass pointer
-	// This will be expensive to destroy anyway, additional vcall overhead should be small
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Temporarily disable deprecation warnings for this default destructor triggering due to the 
-	// deprecated RemoteServerData field. When the field is removed warning disable should be as 
-	// well, but the defaulted destructor should remain due to the above comment.
-	virtual ~FShaderCompilerEnvironment() = default;
-
-	// Explicitly default assignment operator and copy constructor operator with warnings disabled
-	// to avoid warnings in implicitly-generated functions due to deprecation of IncludeVirtualPathToExternalContentsMap. 
-	// These can be removed entirely (revert to implicitly-generated) when the field itself is.
-	FShaderCompilerEnvironment(const FShaderCompilerEnvironment&) = default;
-	FShaderCompilerEnvironment& operator=(const FShaderCompilerEnvironment&) = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
 	 * Works for TCHAR
@@ -701,9 +698,7 @@ private:
 	friend class FShaderCompileUtilities;
 	friend class FShaderPreprocessorUtilities;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 	TPimplPtr<FShaderCompilerDefinitions, EPimplPtrMode::DeepCopy> Definitions;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FMemoryHasherBlake3* Hasher = nullptr;
 

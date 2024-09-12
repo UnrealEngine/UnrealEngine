@@ -980,9 +980,6 @@ public:
 	ENGINE_API int32 GetNumPendingJobs() const;
 	ENGINE_API int32 GetNumOutstandingJobs() const;
 
-	UE_DEPRECATED(5.4, "FShaderCompilingManager::GatherAnalytics is deprecated; use GatherShaderAnalytics function from ShaderAnalytics.h instead")
-	inline void GatherAnalytics(TArray<FAnalyticsEventAttribute>& Attributes) const {}
-
 	/** 
 	 * Returns whether to display a notification that shader compiling is happening in the background. 
 	 * Note: This is dependent on NumOutstandingJobs which is updated from another thread, so the results are non-deterministic.
@@ -1154,9 +1151,6 @@ public:
 	 * Prints stats related to shader compilation to the log.
 	 */
 	ENGINE_API void PrintStats();
-
-	UE_DEPRECATED(5.4, "PrintStats no longer accepts a 'force' boolean since printing on an interval has become the responsibility of FShaderStatsCollector. Call the no-argument version instead.")
-	inline void PrintStats(bool bForceLogIgnoringTimeInterval) { PrintStats(); }
 
 	/** Retrieve compiler statistics for all compilation done in this process.
 	  *	Note that this will not include stats for any compilation that occurs in worker processes in a multiprocess cook. 
@@ -1442,8 +1436,6 @@ extern ENGINE_API const FString& GetMaterialShaderMapDDCKey();
 extern ENGINE_API const FGuid& GetMaterialShaderMapDDCGuid();
 
 extern ENGINE_API bool ShouldDumpShaderDDCKeys();
-UE_DEPRECATED(5.4, "DumpShaderDDCKeyToFile now takes DebugGroupName as parameter (these files now go into the ShaderDebugInfo folder alongside other debug artifacts).")
-extern ENGINE_API void DumpShaderDDCKeyToFile(const EShaderPlatform InPlatform, bool bWithEditor, const FString& FileName, const FString& DDCKey);
 extern ENGINE_API void DumpShaderDDCKeyToFile(const EShaderPlatform InPlatform, bool bWithEditor, const TCHAR* DebugGroupName, const FString& DDCKey);
 
 /**
@@ -1454,9 +1446,3 @@ extern ENGINE_API void DumpShaderDDCKeyToFile(const EShaderPlatform InPlatform, 
 * @param GlobalShaderMap				Byte array that contains the serialized global shadermap from across the network.
 **/
 extern ENGINE_API void ProcessCookOnTheFlyShaders(bool bReloadGlobalShaders, const TArray<uint8>& MeshMaterialMaps, const TArray<FString>& MaterialsToLoad, const TArray<uint8>& GlobalShaderMap);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "CoreMinimal.h"
-#include "AsyncCompilationHelpers.h"
-#include "AssetCompilingManager.h"
-#endif

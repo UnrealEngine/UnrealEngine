@@ -2654,8 +2654,6 @@ bool GenerateDeferredMobileShaders(std::string& GlslSource, GLSLCompileParameter
 		OutString += ESVersionString + "\n";
 		OutString += "#ifdef UE_MRT_FRAMEBUFFER_FETCH\n";
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
-
 		FShaderCompilerDefinitions CompileFlagsCopy = *GLSLCompileParams.TargetDesc->CompileFlags;
 
 		// Add defines for FBF in spirv-glsl
@@ -2682,8 +2680,6 @@ bool GenerateDeferredMobileShaders(std::string& GlslSource, GLSLCompileParameter
 		}
 
 		*GLSLCompileParams.TargetDesc->CompileFlags = CompileFlagsCopy;
-
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		OutString += FBFSourceString;
 
@@ -2738,9 +2734,7 @@ bool GenerateDeferredMobileShaders(std::string& GlslSource, GLSLCompileParameter
 					DefineValue = GBufferOutputNames[i];
 				}
 
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 				GLSLCompileParams.TargetDesc->CompileFlags->SetDefine(*DefineKey, *DefineValue);
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
@@ -2853,13 +2847,9 @@ static bool CompileToGlslWithShaderConductor(
 		SourceData = HlslFrameBufferDeclarations + SourceData;
 	}
 	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
-
 	// Inject additional macro definitions to circumvent missing features: external textures
 	FShaderCompilerDefinitions AdditionalDefines;
 	AdditionalDefines.SetDefine(TEXT("TextureExternal"), TEXT("Texture2D"));
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	uint32_t BlendFlags = GetDecalBlendFlags(Input);
 
@@ -2927,8 +2917,6 @@ static bool CompileToGlslWithShaderConductor(
 
 		CrossCompiler::FShaderConductorTarget TargetDesc;
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
-
 		TargetDesc.CompileFlags->SetDefine(TEXT("relax_nan_checks"), 1);
 
 		switch (Version)
@@ -2957,8 +2945,6 @@ static bool CompileToGlslWithShaderConductor(
 			TargetDesc.Version = 320;
 			break;
 		}
-
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TSet<FString> ExternalTextures;
 		int32 Pos = 0;

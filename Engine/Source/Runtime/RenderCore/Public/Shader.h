@@ -611,82 +611,6 @@ public:
 
 /** Encapsulates information about a shader's serialization behavior, used to detect when C++ serialization changes to auto-recompile. */
 
-class UE_DEPRECATED(5.4, "FSerializationHistory is no longer used and will be removed") FSerializationHistory 
-{
-public: 
-
-	/** Token stream stored as uint32's.  Each token is 4 bits, with a 0 meaning there's an associated 32 bit value in FullLengths. */
-	TArray<uint32> TokenBits;
-
-	/** Number of tokens in TokenBits. */
-	int32 NumTokens;
-
-	/** Full size length entries. One of these are used for every token with a value of 0. */
-	TArray<uint32> FullLengths;
-
-	FSerializationHistory() :
-		NumTokens(0)
-	{}
-
-	FORCEINLINE void AddValue(uint32 InValue)
-	{
-		const int32 UIntIndex = NumTokens / 8; 
-
-		if (UIntIndex >= TokenBits.Num())
-		{
-			// Add another uint32 if needed
-			TokenBits.AddZeroed();
-		}
-
-		uint8 Token;
-
-		// Anything that does not fit in 4 bits needs to go into FullLengths, with a special token value of 0
-		// InValue == 0 also should go into FullLengths, because its Token value is also 0
-		if (InValue > 7 || InValue == 0)
-		{
-			Token = 0;
-			FullLengths.Add(InValue);
-		}
-		else
-		{
-			Token = (uint8)InValue;
-		}
-
-		const uint32 Shift = (NumTokens % 8) * 4;
-		// Add the new token bits into the existing uint32
-		TokenBits[UIntIndex] = TokenBits[UIntIndex] | (Token << Shift);
-		NumTokens++;
-	}
-
-	FORCEINLINE uint8 GetToken(int32 Index) const
-	{
-		checkSlow(Index < NumTokens);
-		const int32 UIntIndex = Index / 8; 
-		checkSlow(UIntIndex < TokenBits.Num());
-		const uint32 Shift = (Index % 8) * 4;
-		const uint8 Token = (TokenBits[UIntIndex] >> Shift) & 0xF;
-		return Token;
-	}
-
-	void AppendKeyString(FString& KeyString) const
-	{
-		KeyString += FString::FromInt(NumTokens);
-		KeyString += BytesToHex((uint8*)TokenBits.GetData(), TokenBits.Num() * TokenBits.GetTypeSize());
-		KeyString += BytesToHex((uint8*)FullLengths.GetData(), FullLengths.Num() * FullLengths.GetTypeSize());
-	}
-
-	inline bool operator==(const FSerializationHistory& Other) const
-	{
-		return TokenBits == Other.TokenBits && NumTokens == Other.NumTokens && FullLengths == Other.FullLengths;
-	}
-
-	friend FArchive& operator<<(FArchive& Ar,class FSerializationHistory& Ref)
-	{
-		Ar << Ref.TokenBits << Ref.NumTokens << Ref.FullLengths;
-		return Ar;
-	}
-};
-
 class FShaderKey
 {
 public:
@@ -2561,51 +2485,6 @@ public:
 	TOptionalShaderMapRef(const typename ShaderType::ShaderMapType* ShaderIndex):
 		TShaderRef<ShaderType>(TShaderRef<ShaderType>::Cast(ShaderIndex->GetShader(&ShaderType::GetStaticType()))) // gcc3 needs the template quantifier so it knows the < is not a less-than
 	{}
-};
-
-/** Tracks state when traversing a FSerializationHistory. */
-class UE_DEPRECATED(5.4, "FSerializationHistoryTraversalState is no longer used and will be removed") FSerializationHistoryTraversalState
-{
-public:
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FSerializationHistoryTraversalState(const FSerializationHistory& InHistory)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	{}
-
-	/** Gets the length value from NextTokenIndex + Offset into history. */
-	uint32 GetValue(int32 Offset)
-	{
-		return 0;
-	}
-
-	FORCEINLINE void StepForward()
-	{
-	}
-
-	void StepBackward()
-	{
-	}
-};
-
-/** Archive used when saving shaders, which generates data used to detect serialization mismatches on load. */
-class UE_DEPRECATED(5.4, "FShaderSaveArchive is no longer used and will be removed") FShaderSaveArchive final : public FArchiveProxy
-{
-public:
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FShaderSaveArchive(FArchive& Archive, FSerializationHistory& InHistory) : 
-		FArchiveProxy(Archive)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	{
-	}
-
-	virtual ~FShaderSaveArchive()
-	{
-	}
-
-	virtual void Serialize( void* V, int64 Length )
-	{
-	}
 };
 
 /**

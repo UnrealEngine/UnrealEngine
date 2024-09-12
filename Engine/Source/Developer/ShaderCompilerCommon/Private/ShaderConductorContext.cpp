@@ -233,8 +233,6 @@ namespace CrossCompiler
 		}
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
-
 	// Converts a map of string pairs to a C-Style macro defines array
 	static void ConvertDefineMapToMacroDefines(const FShaderCompilerDefinitions& Definitions, TArray<TPair<FAnsiString, FAnsiString>>& OutPairs, TArray<ShaderConductor::MacroDefine>& OutPairRefs)
 	{
@@ -252,8 +250,7 @@ namespace CrossCompiler
 			OutPairRefs[Index].value = *OutPairs[Index].Value;
 		}
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
+	
 	static void ConvertScTargetDesc(FShaderConductorContext::FShaderConductorIntermediates& Intermediates, const FShaderConductorTarget& InTarget, ShaderConductor::Compiler::TargetDesc& OutTargetDesc)
 	{
 		// Convert FString to ANSI string and store them as intermediates
@@ -561,9 +558,7 @@ namespace CrossCompiler
 
 	FShaderConductorTarget::FShaderConductorTarget()
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 		CompileFlags = MakePimpl<FShaderCompilerDefinitions>();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FShaderConductorContext::FShaderConductorContext()
@@ -592,9 +587,7 @@ namespace CrossCompiler
 		return *this;
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 	bool FShaderConductorContext::LoadSource(FStringView ShaderSource, const FString& Filename, const FString& EntryPoint, EShaderFrequency ShaderStage, const FShaderCompilerDefinitions* Definitions, const TArray<FString>* ExtraDxcArgs)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		// Convert FString to ANSI string and store them as intermediates
 		Intermediates->ShaderSource = ShaderSource;
@@ -618,9 +611,7 @@ namespace CrossCompiler
 		return true;
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 	bool FShaderConductorContext::LoadSource(FAnsiStringView ShaderSource, const FString& Filename, const FString& EntryPoint, EShaderFrequency ShaderStage, const FShaderCompilerDefinitions* Definitions, const TArray<FString>* ExtraDxcArgs)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		Intermediates->ShaderSource = ShaderSource;
 		Intermediates->Filename = Filename;
@@ -644,16 +635,12 @@ namespace CrossCompiler
 	}
 
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 	bool FShaderConductorContext::LoadSource(const FString& ShaderSource, const FString& Filename, const FString& EntryPoint, EShaderFrequency ShaderStage, const FShaderCompilerDefinitions* Definitions, const TArray<FString>* ExtraDxcArgs)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return LoadSource(FStringView(ShaderSource), Filename, EntryPoint, ShaderStage, Definitions, ExtraDxcArgs);
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 	bool FShaderConductorContext::LoadSource(const ANSICHAR* ShaderSource, const ANSICHAR* Filename, const ANSICHAR* EntryPoint, EShaderFrequency ShaderStage, const FShaderCompilerDefinitions* Definitions, const TArray<FString>* ExtraDxcArgs)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		Intermediates->ShaderSource = ShaderSource;
 		Intermediates->Filename = Filename;

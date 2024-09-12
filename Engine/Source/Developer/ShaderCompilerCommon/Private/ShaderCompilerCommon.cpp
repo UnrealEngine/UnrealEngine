@@ -13,6 +13,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "String/RemoveFrom.h"
+#include "ShaderCompilerDefinitions.h"
 #include "ShaderPreprocessor.h"
 #include "ShaderPreprocessTypes.h"
 #include "ShaderSymbolExport.h"
@@ -2047,9 +2048,7 @@ namespace UE::ShaderCompilerCommon
 		FShaderPreprocessOutput& PreprocessOutput,
 		const FShaderCompilerInput& Input,
 		const FShaderCompilerEnvironment& Environment,
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const FShaderCompilerDefinitions& AdditionalDefines
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FBaseShaderFormat_PreprocessShader);
@@ -2090,6 +2089,16 @@ namespace UE::ShaderCompilerCommon
 		}
 
 		return bSuccess;
+	}
+
+	bool ExecuteShaderPreprocessingSteps(
+		FShaderPreprocessOutput& PreprocessOutput,
+		const FShaderCompilerInput& Input,
+		const FShaderCompilerEnvironment& Environment
+	)
+	{
+		// overloaded function rather than defaulting definitions parameter to avoid including internal header in public header
+		return ExecuteShaderPreprocessingSteps(PreprocessOutput, Input, Environment, FShaderCompilerDefinitions());
 	}
 
 	FString FDebugShaderDataOptions::GetDebugShaderPath(const FShaderCompilerInput& Input, const TCHAR* Suffix) const
@@ -2375,172 +2384,6 @@ void DumpDebugShaderDisassembledDxil(const FShaderCompilerInput& Input, void* In
 
 namespace CrossCompiler
 {
-	FString CreateResourceTableFromEnvironment(const FShaderCompilerEnvironment& Environment)
-	{
-		FString Line = TEXT("\n#if 0 /*BEGIN_RESOURCE_TABLES*/\n");
-		for (auto Pair : Environment.UniformBufferMap)
-		{
-			Line += FString::Printf(TEXT("%s, %d\n"), *Pair.Key, Pair.Value.LayoutHash);
-		}
-		Line += TEXT("NULL, 0\n");
-		for (const FUniformResourceEntry& Entry : Environment.ResourceTableMap.Resources)
-		{
-			Line += FString::Printf(TEXT("%s, %s, %d, %d\n"), Entry.UniformBufferMemberName, *FString(Entry.GetUniformBufferName()), Entry.Type, Entry.ResourceIndex);
-		}
-		Line += TEXT("NULL, NULL, 0, 0\n");
-
-		Line += TEXT("#endif /*END_RESOURCE_TABLES*/\n");
-		return Line;
-	}
-
-	void CreateEnvironmentFromResourceTable(const FString& String, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FString Prolog = TEXT("#if 0 /*BEGIN_RESOURCE_TABLES*/");
-		int32 FoundBegin = String.Find(Prolog, ESearchCase::CaseSensitive);
-		if (FoundBegin == INDEX_NONE)
-		{
-			return;
-		}
-		int32 FoundEnd = String.Find(TEXT("#endif /*END_RESOURCE_TABLES*/"), ESearchCase::CaseSensitive, ESearchDir::FromStart, FoundBegin);
-		if (FoundEnd == INDEX_NONE)
-		{
-			return;
-		}
-
-		// +1 for EOL
-		const TCHAR* Ptr = &String[FoundBegin + 1 + Prolog.Len()];
-		while (*Ptr == '\r' || *Ptr == '\n')
-		{
-			++Ptr;
-		}
-		const TCHAR* PtrEnd = &String[FoundEnd];
-		while (Ptr < PtrEnd)
-		{
-			FString UB;
-			if (!CrossCompiler::ParseIdentifier(Ptr, UB))
-			{
-				return;
-			}
-			if (!CrossCompiler::Match(Ptr, TEXT(", ")))
-			{
-				return;
-			}
-			int32 Hash;
-			if (!CrossCompiler::ParseSignedNumber(Ptr, Hash))
-			{
-				return;
-			}
-			// Optional \r
-			CrossCompiler::Match(Ptr, '\r');
-			if (!CrossCompiler::Match(Ptr, '\n'))
-			{
-				return;
-			}
-
-			if (UB == TEXT("NULL") && Hash == 0)
-			{
-				break;
-			}
-
-			FUniformBufferEntry& UniformBufferEntry = OutEnvironment.UniformBufferMap.FindOrAdd(UB);
-			UniformBufferEntry.LayoutHash = (uint32)Hash;
-
-			if (!UniformBufferEntry.MemberNameBuffer)
-			{
-				TArray<TCHAR>* MemberNameBuffer = new TArray<TCHAR>();
-				UniformBufferEntry.MemberNameBuffer = MakeShareable(MemberNameBuffer);
-			}
-		}
-
-		// Need to iterate through Uniform Buffer Map to add strings to correct MemberNameBuffer storage
-		auto UniformBufferMapIt = OutEnvironment.UniformBufferMap.begin();
-		
-		// If we exit parse early due to error, we still want to fixup the string names for the members we found,
-		// so the partial data isn't corrupt.
-		struct FFixupOnExit
-		{
-			FFixupOnExit(FShaderCompilerEnvironment& OutEnvironment) : Environment(OutEnvironment) {}
-			~FFixupOnExit()
-			{
-				Environment.ResourceTableMap.FixupOnLoad(Environment.UniformBufferMap);
-			}
-			
-			FShaderCompilerEnvironment& Environment;
-		};
-		FFixupOnExit FixupOnExit(OutEnvironment);
-
-		while (Ptr < PtrEnd)
-		{
-			FString Name;
-			if (!CrossCompiler::ParseIdentifier(Ptr, Name))
-			{
-				return;
-			}
-			if (!CrossCompiler::Match(Ptr, TEXT(", ")))
-			{
-				return;
-			}
-			FString UB;
-			if (!CrossCompiler::ParseIdentifier(Ptr, UB))
-			{
-				return;
-			}
-			if (!CrossCompiler::Match(Ptr, TEXT(", ")))
-			{
-				return;
-			}
-			int32 Type;
-			if (!CrossCompiler::ParseSignedNumber(Ptr, Type))
-			{
-				return;
-			}
-			if (!CrossCompiler::Match(Ptr, TEXT(", ")))
-			{
-				return;
-			}
-			int32 ResourceIndex;
-			if (!CrossCompiler::ParseSignedNumber(Ptr, ResourceIndex))
-			{
-				return;
-			}
-			// Optional
-			CrossCompiler::Match(Ptr, '\r');
-			if (!CrossCompiler::Match(Ptr, '\n'))
-			{
-				return;
-			}
-
-			if (Name == TEXT("NULL") && UB == TEXT("NULL") && Type == 0 && ResourceIndex == 0)
-			{
-				break;
-			}
-
-			// Advance the uniform buffer map if this is a different UB name
-			while (UniformBufferMapIt.Key() != UB)
-			{
-				++UniformBufferMapIt;
-				if (UniformBufferMapIt == OutEnvironment.UniformBufferMap.end())
-				{
-					return;
-				}
-			}
-
-			// Append the Name we parsed to the member name buffer
-			TArray<TCHAR>& Buffer = *UniformBufferMapIt.Value().MemberNameBuffer.Get();
-			uint32 MemberNameLength = Name.Len();
-			
-			Buffer.Append(*Name, MemberNameLength + 1);
-
-			// The member name field of the entries is initialized at the end of parsing by the FixupOnLoad call from FFixupOnExit, so we can set it to nullptr here
-			OutEnvironment.ResourceTableMap.Resources.Add({
-				nullptr,
-				(uint8)UB.Len(),
-				(uint8)Type,
-				(uint16)ResourceIndex
-			});
-		}
-	}
-
 	/**
 	 * Parse an error emitted by the HLSL cross-compiler.
 	 * @param OutErrors - Array into which compiler errors may be added.

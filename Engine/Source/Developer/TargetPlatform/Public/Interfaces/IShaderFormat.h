@@ -20,9 +20,6 @@ class IShaderFormat
 {
 public:
 
-	UE_DEPRECATED(5.4, "Monolithic CompileShader is deprecated. Please implement separate compilation and preprocess via PreprocessShader/CompilePreprocessedShader")
-	virtual void CompileShader(FName Format, const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, const FString& WorkingDirectory) const {};
-
 	/**
 	 * Gets the current version of the specified shader format.
 	 *
@@ -196,9 +193,6 @@ public:
 		const FShaderPreprocessOutput& SecondaryPreprocessOutput,
 		const FShaderCompilerOutput& Output,
 		const FShaderCompilerOutput& SecondaryOutput) const {};
-
-	UE_DEPRECATED(5.4, "SupportsIndependentPreprocessing is no longer called now that all shader backends have been migrated.")
-	virtual bool SupportsIndependentPreprocessing() const { return false; }
 
 public:
 	/** Virtual destructor. */

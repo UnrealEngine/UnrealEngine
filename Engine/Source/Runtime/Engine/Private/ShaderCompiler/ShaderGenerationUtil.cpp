@@ -39,8 +39,6 @@ bool NeedsVelocityDepth(EShaderPlatform TargetPlatform)
 
 #define SET_COMPILE_BOOL_IF_TRUE(X) { if (DerivedDefines.X) { OutEnvironment.SetDefine(TEXT(#X), 1); } }
 
-// disable deprecation warnings due to FShaderCompilerDefinitions moving to internal. This can be removed when the move is complete.
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #define FETCH_COMPILE_BOOL(X) {																\
 	static FShaderCompilerDefineNameCache Cache_##X(TEXT(#X));								\
 	SrcDefines.X = Container.GetIntegerValue(Cache_##X, SrcDefines.X) != 0 ? 1 : 0; }
@@ -248,8 +246,6 @@ void ApplyFetchEnvironmentInternal(FShaderCompilerDefines& SrcDefines, const Con
 
 	FETCH_COMPILE_BOOL(PLATFORM_SUPPORTS_DEVELOPMENT_SHADERS);
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 
 void FShaderCompileUtilities::ApplyFetchEnvironment(FShaderGlobalDefines& SrcDefines, const FShaderCompilerEnvironment& Environment, const EShaderPlatform Platform)
 {
@@ -303,8 +299,6 @@ struct FShaderInitialDefinesInitializer
 		ApplyFetchEnvironmentInternal(LightmapDefines, GatherNames);
 		ApplyFetchEnvironmentInternal(CompilerDefines, GatherNames);
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
-
 		FShaderCompilerDefinitions InitialDefines;
 		for (FName DefineKey : GatherNames.Names)
 		{
@@ -312,8 +306,6 @@ struct FShaderInitialDefinesInitializer
 			InitialDefines.FindOrAddMapIndex(DefineKey);
 		}
 		FShaderCompilerDefinitions::InitializeInitialDefines(InitialDefines);
-
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };
 static FShaderInitialDefinesInitializer GInitialDefinesInitializer;

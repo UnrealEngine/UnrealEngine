@@ -837,7 +837,6 @@ static bool CompileAndProcessD3DShaderFXCExt(
 			TargetDesc.Language = CrossCompiler::EShaderConductorLanguage::Hlsl;
 			TargetDesc.Version = 50;
 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 			TargetDesc.CompileFlags->SetDefine(TEXT("implicit_resource_binding"), 1);
 			TargetDesc.CompileFlags->SetDefine(TEXT("reconstruct_global_uniforms"), 1);
 			TargetDesc.CompileFlags->SetDefine(TEXT("reconstruct_cbuffer_names"), 1);
@@ -845,7 +844,6 @@ static bool CompileAndProcessD3DShaderFXCExt(
 			TargetDesc.CompileFlags->SetDefine(TEXT("force_zero_initialized_variables"), 1);
 			TargetDesc.CompileFlags->SetDefine(TEXT("relax_nan_checks"), 1);
 			TargetDesc.CompileFlags->SetDefine(TEXT("preserve_structured_buffers"), 1);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			// Patch SPIR-V for workarounds to prevent potential additional FXC failures
 			PatchSpirvForPrecompilation(Spirv);

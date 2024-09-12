@@ -19,9 +19,6 @@
 #include "Misc/CoreStats.h"
 #include "ShaderCore.h"
 #include "ShaderParameterMetadata.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "ShaderParameterParser.h"
-#endif
 
 class Error;
 class IShaderFormat;
@@ -266,16 +263,8 @@ struct FShaderCompilerInput
 
 	uint32 SupportedHardwareMask = 0;
 
-	// Skips the preprocessor and instead loads the usf file directly
-	UE_DEPRECATED(5.4, "bSkipPreprocessedCache member is deprecated; set EShaderDebugInfoFlags::CompileFromDebugUSF on DebugInfoFlags instead.")
-	bool bSkipPreprocessedCache = false;
-
 	// Indicates which additional debug outputs should be written for this compile job.
 	EShaderDebugInfoFlags DebugInfoFlags = EShaderDebugInfoFlags::Default;
-
-	UE_DEPRECATED(5.4, "bIndependentPreprocessed member no longer used now that all backends have been migrated to the new IShaderFormat API")
-	// True if the backend for this job implements the independent preprocessing API.
-	bool bIndependentPreprocessed = true;
 
 	UE_DEPRECATED(5.5, "bCachePreprocessed member no longer used; preprocessed job cache is now the only path for in-memory caching of shader jobs")
 	// True if the cache key for this job should be based on preprocessed source. If so,
@@ -328,9 +317,8 @@ struct FShaderCompilerInput
 	FOodleDataCompression::ECompressionLevel OodleLevel;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Explicitly-defaulted ctors & assignment operators are needed temporarily due to 
-	// deprecation of bSkipPreprocessedCache/bIndependentPreprocessed fields. These can be removed once 
-	// the deprecation window for said fields ends.
+	// Explicitly-defaulted ctors & assignment operators are needed temporarily due to deprecation
+	// of bCachePreprocessed field. Can be removed once the deprecation window for said field ends.
 	FShaderCompilerInput() = default;
 	FShaderCompilerInput(FShaderCompilerInput&&) = default;
 	FShaderCompilerInput(const FShaderCompilerInput&) = default;
@@ -589,9 +577,8 @@ struct FShaderCompilerOutput
 	TArray<FString> UsedAttributes;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Explicitly-defaulted copy/move ctors & assignment operators are needed temporarily due to 
-	// deprecation of OptionalFinalShaderSource and PragmaDirectives fields. These can be removed 
-	// once the deprecation window for said fields ends.
+	// Explicitly-defaulted copy/move ctors & assignment operators are needed temporarily due to deprecation
+	// of PragmaDirectives field. These can be removed once the deprecation window for said field ends.
 	FShaderCompilerOutput(FShaderCompilerOutput&&) = default;
 	FShaderCompilerOutput(const FShaderCompilerOutput&) = default;
 	FShaderCompilerOutput& operator=(FShaderCompilerOutput&&) = default;
@@ -604,9 +591,6 @@ struct FShaderCompilerOutput
 	TArray<FShaderCodeValidationUBSize> ParametersUBSizeToValidate;
 
 	TArray<FShaderDiagnosticData> ShaderDiagnosticDatas;
-
-	UE_DEPRECATED(5.4, "OptionalFinalShaderSource is no longer used; set ModifiedShaderSource instead if the shader backend makes additional source code manipulations.")
-	FString OptionalFinalShaderSource;
 
 	/** Use this field to store the shader source code if it's modified as part of the shader format's compilation process. This should only be set when 
 	 * additional manipulation of source code  is required that is not part of the implementation of PreprocessShader. This version of the source, if set, 

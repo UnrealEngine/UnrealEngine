@@ -63,9 +63,3 @@ inline FArchive& operator<<(FArchive& Ar, FVectorVMCompilationOutput& Output)
 	Ar << Output.Errors;
 	return Ar;
 }
-
-UE_DEPRECATED(5.4, "Direct VectorVM compilation will no longer be exposed outside of the TestCompileVectorVMShader function")
-inline bool CompileShader_VectorVM(const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, const FString& WorkingDirectory, uint8 Version) { return false; }
-
-UE_DEPRECATED(5.4, "This overload of CompileShader_VectorVM is superceded by TestCompileShaderVectorVM")
-inline bool CompileShader_VectorVM(const FShaderCompilerInput& Input, FShaderCompilerOutput& Output, const FString& WorkingDirectory, uint8 Version, FVectorVMCompilationOutput& VMCompilationOutput, bool bSkipBackendOptimizations = false) { return false; }

@@ -68,7 +68,6 @@ struct FCompareResultPath
 	}
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 static void AddStbDefine(stb_arena* MacroArena, macro_definition**& StbDefines, const TCHAR* Name, const TCHAR* Value);
 static void AddStbDefines(stb_arena* MacroArena, macro_definition**& StbDefines, const FShaderCompilerDefinitions& Defines);
 
@@ -82,7 +81,6 @@ public:
 		AddStbDefines(MacroArena, OutDefines, AdditionalDefines);
 	}
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 //////////////////////////////////////////////////////////////////////////
 extern "C"
@@ -674,8 +672,6 @@ static void AddStbDefine(stb_arena* MacroArena, macro_definition**& StbDefines, 
 	arrput(StbDefines, pp_define(MacroArena, Define.ToString()));
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
-
 static void AddStbDefines(stb_arena* MacroArena, macro_definition**& StbDefines, const FShaderCompilerDefinitions& Defines)
 {
 	for (FShaderCompilerDefinitions::FConstIterator It(Defines); It; ++It)
@@ -683,8 +679,6 @@ static void AddStbDefines(stb_arena* MacroArena, macro_definition**& StbDefines,
 		AddStbDefine(MacroArena, StbDefines, It.Key(), It.Value());
 	}
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
  * Preprocess a shader.
@@ -699,17 +693,13 @@ bool PreprocessShader(
 	FShaderPreprocessOutput& Output,
 	const FShaderCompilerInput& Input,
 	const FShaderCompilerEnvironment& Environment,
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 	const FShaderCompilerDefinitions& AdditionalDefines
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PreprocessShader);
 
 	stb_arena MacroArena = { 0 };
 	macro_definition** StbDefines = nullptr;
-	
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	
 	FShaderPreprocessorUtilities::PopulateDefines(Environment, AdditionalDefines, &MacroArena, StbDefines);
 
@@ -721,8 +711,6 @@ bool PreprocessShader(
 	// outside the shader for printing in code when an assert is triggered, while ShaderPrint stores TEXT in the shader itself.
 	arrput(StbDefines, pp_define_custom_macro(&MacroArena, ShaderPrintTextIdentifier, 1));
 	arrput(StbDefines, pp_define_custom_macro(&MacroArena, ShaderPrintAssertIdentifier, 0));
-
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FStbPreprocessContext Context{ Input, Environment };
 
@@ -851,25 +839,10 @@ bool PreprocessShader(
 }
 
 bool PreprocessShader(
-	FString& OutPreprocessedShader,
-	FShaderCompilerOutput& ShaderOutput,
-	const FShaderCompilerInput& ShaderInput,
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
-	const FShaderCompilerDefinitions& AdditionalDefines,
-	EDumpShaderDefines DefinesPolicy
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-)
+	FShaderPreprocessOutput& Output,
+	const FShaderCompilerInput& Input,
+	const FShaderCompilerEnvironment& MergedEnvironment)
 {
-	FShaderPreprocessOutput Output;
-	// when called via this overload, environment is assumed to be already merged in input struct
-	const FShaderCompilerEnvironment& Environment = ShaderInput.Environment;
-	bool bSucceeded = PreprocessShader(Output, ShaderInput, Environment, AdditionalDefines);
-
-	OutPreprocessedShader = FString(Output.GetSourceViewWide());
-
-	for (FShaderCompilerError& Error : Output.EditErrors())
-	{
-		ShaderOutput.Errors.Add(MoveTemp(Error));
-	}
-	return bSucceeded;
+	// overload instead of defaulting FShaderCompilerDefinitions arg to avoid including an internal header in a public header.
+	return PreprocessShader(Output, Input, MergedEnvironment, FShaderCompilerDefinitions());
 }

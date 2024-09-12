@@ -66,13 +66,6 @@ public:
 	{
 	}
 	
-	UE_DEPRECATED(5.4, "Use StringView accessors")
-	const FString& GetSource() const
-	{
-		static FString Empty;
-		return Empty;
-	}
-
 	FShaderSource::FViewType GetSourceView() const
 	{
 		return PreprocessedSource.GetView();
@@ -102,14 +95,6 @@ public:
 #else
 		return PreprocessedSource.GetView();
 #endif
-	}
-
-	UE_DEPRECATED(5.4, "Use GetUnstrippedSourceView")
-	const FString& GetUnstrippedSource() const
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GetSource();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FStringView GetUnstrippedSourceView() const
@@ -325,7 +310,3 @@ private:
 
 	TArray<FShaderDiagnosticData> ShaderDiagnosticDatas;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "ShaderParameterParser.h"
-#endif

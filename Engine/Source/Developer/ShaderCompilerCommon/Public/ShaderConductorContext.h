@@ -155,9 +155,7 @@ namespace CrossCompiler
 		int32 Version = 0;
 
 		/** Cross compilation flags. This is used for high-level cross compilation (such as Metal output) that is send over to SPIRV-Cross, e.g. { "invariant_float_math", "1" }. */
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
 		TPimplPtr<FShaderCompilerDefinitions> CompileFlags;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		/** Optional callback to rename certain variable types. */
 		TFunction<bool(const FAnsiStringView& VariableName, const FAnsiStringView& TypeName, FString& OutRenamedTypeName)> VariableTypeRenameCallback;

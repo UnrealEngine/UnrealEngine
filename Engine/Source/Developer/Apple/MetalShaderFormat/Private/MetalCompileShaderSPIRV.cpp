@@ -931,8 +931,6 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 
 		CrossCompiler::FShaderConductorTarget TargetDesc;
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS		// FShaderCompilerDefinitions will be made internal in the future, marked deprecated until then
-
 		if (Result)
 		{
 			SideTableIndex = FPlatformMath::CountTrailingZeros64(BufferIndices);
@@ -1007,8 +1005,6 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				TargetDesc.CompileFlags->SetDefine(TEXT("argument_buffer_offset"), IABOffsetIndex);
 			}
 			TargetDesc.CompileFlags->SetDefine(TEXT("texture_buffer_native"), 1);
-
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			
 			switch (VersionEnum)
 			{
