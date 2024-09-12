@@ -605,9 +605,12 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 		const uint64 ContextObjectPathNameHash = CityHash64(TCHAR_TO_ANSI(*ContextObjectPathName), ContextObjectPathName.Len());
 		PackageNameBuilder.Appendf(TEXT("_%llx"), ContextObjectPathNameHash);
 
-		// Distinguish between loading the same package after a reload between GCs (only for PIE)
-		static uint32 ContextObjectUniqueID = 0;
-		PackageNameBuilder.Appendf(TEXT("_%llx"), ContextObjectUniqueID++);
+		if (!IsRunningCommandlet())
+		{
+			// Distinguish between loading the same package after a reload between GCs (only for PIE)
+			static uint32 ContextObjectUniqueID = 0;
+			PackageNameBuilder.Appendf(TEXT("_%llx"), ContextObjectUniqueID++);
+		}
 
 		return PackageNameBuilder.ToString();
 	};
