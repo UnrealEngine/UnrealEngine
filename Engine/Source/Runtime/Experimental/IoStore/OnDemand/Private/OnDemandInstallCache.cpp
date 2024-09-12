@@ -1705,7 +1705,7 @@ TSharedPtr<IOnDemandInstallCache> MakeOnDemandInstallCache(
 		return TSharedPtr<IOnDemandInstallCache>();
 	}
 
-	return MakeShareable<IOnDemandInstallCache>(new FOnDemandInstallCache(Config, IoStore));
+	return MakeShared<FOnDemandInstallCache>(Config, IoStore);
 }
 
 } // namespace UE::IoStore

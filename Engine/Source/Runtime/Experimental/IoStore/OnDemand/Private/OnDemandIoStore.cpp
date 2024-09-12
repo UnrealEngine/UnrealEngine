@@ -789,13 +789,22 @@ FIoStatus FOnDemandIoStore::InitializeOnDemandInstallCache()
 	{
 		FOnDemandInstallCacheConfig CacheConfig;
 
-		if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.DiskQuota"), ValueStr, GEngineIni))
+		const int64 DiskQuota = []
 		{
-			int64 DiskQuota = ParseSizeParam(ValueStr);
-			if (DiskQuota > 0)
+			if (FString ParamValue; FParse::Value(FCommandLine::Get(), TEXT("-Iad.FileCache.DiskQuota="), ParamValue))
 			{
-				CacheConfig.DiskQuota = DiskQuota;
+				return ParseSizeParam(ParamValue);
 			}
+			else if (FString ValueStr; GConfig->GetString(TEXT("OnDemandInstall"), TEXT("FileCache.DiskQuota"), ValueStr, GEngineIni))
+			{
+				return ParseSizeParam(ValueStr);
+			}
+			return int64(-1);
+		}();
+
+		if (DiskQuota > 0)
+		{
+			CacheConfig.DiskQuota = DiskQuota;
 		}
 
 		CacheConfig.RootDirectory = Private::GetInstallCacheDirectory();
@@ -830,7 +839,7 @@ FIoStatus FOnDemandIoStore::InitializeOnDemandInstallCache()
 
 #if !(UE_BUILD_SHIPPING|UE_BUILD_TEST)
 	FString ParamValue;
-	if (FParse::Value(FCommandLine::Get(), TEXT("Iad.Fill="), ParamValue))
+	if (FParse::Value(FCommandLine::Get(), TEXT("-Iad.Fill="), ParamValue))
 	{
 		ParamValue.TrimStartAndEndInline();
 		int64 FillSize = -1;
