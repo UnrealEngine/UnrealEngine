@@ -146,6 +146,9 @@ private:
 	/** Opens the module versioning tab. */
 	void ManageVersions();
 
+	/** Focuses the search bar in the graph. */
+	void FindInCurrentView() const;
+
 	void InitViewWithVersionedData();
 	void SwitchToVersion(FGuid VersionGuid);
 	bool IsVersionSelected(FNiagaraAssetVersion Version) const;

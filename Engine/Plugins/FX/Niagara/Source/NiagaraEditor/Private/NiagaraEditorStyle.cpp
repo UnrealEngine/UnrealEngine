@@ -673,6 +673,11 @@ void FNiagaraEditorStyle::InitScriptGraph()
 {
 	Set("NiagaraEditor.ScriptGraph.SearchBorderColor", FLinearColor(.1f, .1f, .1f, 1.f));
 	Set("NiagaraEditor.ScriptGraph.AffectedAssetsWarningColor", FLinearColor(FColor(255, 184, 0)));
+
+	FSearchBoxStyle SearchBoxStyle = FCoreStyle::Get().GetWidgetStyle<FSearchBoxStyle>("SearchBox");
+	SearchBoxStyle.SetLeftAlignGlassImageAndClearButton(true);
+	SearchBoxStyle.SetLeftAlignSearchResultButtons(false);
+	Set("NiagaraEditor.ScriptGraph.SearchBoxStyle", SearchBoxStyle);
 }
 
 void FNiagaraEditorStyle::InitDebuggerStyle()

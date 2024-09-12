@@ -722,8 +722,11 @@ void FNiagaraScriptToolkit::SetupCommands()
 		FNiagaraEditorCommands::Get().RefreshNodes,
 		FExecuteAction::CreateRaw(this, &FNiagaraScriptToolkit::RefreshNodes));
 	GetToolkitCommands()->MapAction(
-        FNiagaraEditorCommands::Get().ModuleVersioning,
-        FExecuteAction::CreateSP(this, &FNiagaraScriptToolkit::ManageVersions));
+		FNiagaraEditorCommands::Get().ModuleVersioning,
+		FExecuteAction::CreateSP(this, &FNiagaraScriptToolkit::ManageVersions));
+	GetToolkitCommands()->MapAction(
+		FNiagaraEditorCommands::Get().FindInCurrentView,
+		FExecuteAction::CreateRaw(this, &FNiagaraScriptToolkit::FindInCurrentView));
 }
 
 const FName FNiagaraScriptToolkit::GetNiagaraScriptMessageLogName(FVersionedNiagaraScript InScript) const
@@ -922,6 +925,14 @@ void FNiagaraScriptToolkit::RefreshNodes()
 void FNiagaraScriptToolkit::ManageVersions()
 {
 	TabManager->TryInvokeTab(VersioningTabID);
+}
+
+void FNiagaraScriptToolkit::FindInCurrentView() const
+{
+	if (NiagaraScriptGraphWidget.IsValid())
+	{
+		NiagaraScriptGraphWidget->FocusGraphSearchBox();
+	}
 }
 
 void FNiagaraScriptToolkit::SwitchToVersion(FGuid VersionGuid)
