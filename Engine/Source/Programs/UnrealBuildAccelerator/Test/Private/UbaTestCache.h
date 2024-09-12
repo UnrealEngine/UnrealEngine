@@ -5,13 +5,14 @@
 #include "UbaCacheClient.h"
 #include "UbaCacheEntry.h"
 #include "UbaCacheServer.h"
+#include "UbaCompactTables.h"
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkClient.h"
 #include "UbaNetworkServer.h"
 #include "UbaRootPaths.h"
 #include "UbaSessionServer.h"
 #include "UbaStorageServer.h"
-#include "../Private/UbaHashMap.h"
+#include "UbaHashMap.h"
 
 namespace uba
 {
@@ -209,12 +210,40 @@ namespace uba
 		return true;
 	}
 
+	bool TestCompactPathTable(Logger& logger, const StringBufferBase& rootDir)
+	{
+		CompactPathTable table(CaseInsensitiveFs, 0, 0);
+
+		StringBuffer<> str;
+		str.Append("foo").EnsureEndsWithSlash().Append("bar");
+		u32 offset = table.Add(str.data, str.count);
+
+		StringBuffer<> str2;
+		table.GetString(str2, offset);
+		if (!str.Equals(str2.data))
+			return false;
+
+		str.Clear().Append(PathSeparator).Append("foo").Append(PathSeparator).Append("bar");
+		offset = table.Add(str.data, str.count);
+		table.GetString(str2.Clear(), offset);
+		if (!str.Equals(str2.data))
+			return false;
+
+		CompactPathTable table2(CaseInsensitiveFs, 0, 0);
+		BinaryReader reader(table.GetMemory(), 0, table.GetSize());
+		table2.ReadMem(reader, true);
+		u32 offset2 = table2.Add(str.data, str.count);
+		if (offset != offset2)
+			return false;
+		return true;
+	}
+
 	bool TestHashTable(Logger& logger, const StringBufferBase& rootDir)
 	{
 		{
 			MemoryBlock memoryBlock(1024*1024);
 			HashMap<u32, u32> casMap;
-			casMap.Init(memoryBlock, 3);
+			casMap.Init(memoryBlock, memoryBlock, 3);
 			if (casMap.Find(1))
 				return false;
 			casMap.Insert(1) = 2;
@@ -222,6 +251,16 @@ namespace uba
 				return false;
 			casMap.Insert(1) = 3;
 			if (*casMap.Find(1) != 3)
+				return false;
+
+			MemoryBlock valuesMemoryBlock(1024*1024);
+			HashMap<u32, u32, true> casMap2;
+			casMap2.Init(memoryBlock, valuesMemoryBlock, 1);
+			casMap2.Insert(1) = 1;
+			casMap2.Insert(2) = 2;
+			if (*casMap2.Find(1) != 1)
+				return false;
+			if (*casMap2.Find(2) != 2)
 				return false;
 		}
 

@@ -39,9 +39,9 @@ namespace uba
 	{
 		Bucket(u32 id_)
 		:	id(id_)
-		,	serverPathTable(CachePathTableMaxSize, CaseInsensitiveFs)
+		,	serverPathTable(CaseInsensitiveFs, 0, 0)
 		,	serverCasKeyTable(CacheCasKeyTableMaxSize)
-		,	sendPathTable(CachePathTableMaxSize, CaseInsensitiveFs)
+		,	sendPathTable(CaseInsensitiveFs, 0, 0)
 		,	sendCasKeyTable(CacheCasKeyTableMaxSize)
 		{
 		}
@@ -237,7 +237,7 @@ namespace uba
 			}
 
 
-			u32 pathOffset = bucket.sendPathTable.Add(qualifiedPath.c_str(), u32(qualifiedPath.size()), &requiredPathTableSize);
+			u32 pathOffset = bucket.sendPathTable.Add(qualifiedPath.c_str(), u32(qualifiedPath.size()), requiredPathTableSize);
 
 			if (!isOutput) // Output files should be removed from input files.. For example when cl.exe compiles pch it reads previous pch file and we don't want it to be input
 			{

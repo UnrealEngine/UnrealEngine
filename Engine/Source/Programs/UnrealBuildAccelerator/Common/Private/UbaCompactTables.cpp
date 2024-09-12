@@ -5,9 +5,11 @@
 
 namespace uba
 {
-	CompactPathTable::CompactPathTable(u64 reserveSize, bool caseInsensitive, u64 reservePathCount, u64 reserveSegmentCount)
-	:	m_reserveSize(reserveSize)
-	,	m_caseInsensitive(caseInsensitive)
+	static constexpr u32 CachePathTableMaxSize = 20*1024*1024; // Max size for string memory
+
+
+	CompactPathTable::CompactPathTable(bool caseInsensitive, u64 reservePathCount, u64 reserveSegmentCount)
+	:	m_caseInsensitive(caseInsensitive)
 	{
 		if (reservePathCount)
 			m_offsets.reserve(reservePathCount);
@@ -15,21 +17,27 @@ namespace uba
 			m_segmentOffsets.reserve(reserveSegmentCount);
 	}
 
-	u32 CompactPathTable::Add(const tchar* str, u64 strLen, u32* outRequiredCasTableSize)
+	u32 CompactPathTable::Add(const tchar* str, u64 strLen)
 	{
 		SCOPED_WRITE_LOCK(m_lock, lock);
 		u32 res = AddNoLock(str, strLen);
-		if (outRequiredCasTableSize)
-			*outRequiredCasTableSize = u32(m_mem.writtenSize);
+		return res;
+	}
+
+	u32 CompactPathTable::Add(const tchar* str, u64 strLen, u32& outRequiredCasTableSize)
+	{
+		SCOPED_WRITE_LOCK(m_lock, lock);
+		u32 res = AddNoLock(str, strLen);
+		outRequiredCasTableSize = u32(m_stringMem.writtenSize);
 		return res;
 	}
 
 	u32 CompactPathTable::AddNoLock(const tchar* str, u64 strLen)
 	{
-		if (!m_mem.memory)
-			m_mem.Init(m_reserveSize);
-		if (!m_mem.writtenSize)
-			m_mem.AllocateNoLock(1, 1, TC(""));
+		if (!m_stringMem.memory)
+			m_stringMem.Init(CachePathTableMaxSize);
+		if (!m_stringMem.writtenSize)
+			m_stringMem.AllocateNoLock(1, 1, TC(""));
 
 		const tchar* stringKeyString = str;
 		StringBuffer<MaxPath> tempStringKeyStr;
@@ -69,12 +77,12 @@ namespace uba
 			// Put string directly after current element and set segment offset to 0
 			u64 bytesForString = GetStringWriteSize(seg, segLen);
 			u64 memSize = bytesForParent + 1 + bytesForString;
-			u8* mem = (u8*)m_mem.AllocateNoLock(memSize, 1, TC(""));
+			u8* mem = (u8*)m_stringMem.AllocateNoLock(memSize, 1, TC(""));
 			BinaryWriter writer(mem, 0, memSize);
 			writer.Write7BitEncoded(parentOffset);
 			writer.Write7BitEncoded(0);
 			writer.WriteString(seg, segLen);
-			u32 offset = u32(mem - m_mem.memory);
+			u32 offset = u32(mem - m_stringMem.memory);
 			insres.first->second = offset;
 			insres2.first->second = offset + bytesForParent + 1;
 			return offset;
@@ -82,18 +90,18 @@ namespace uba
 
 		#if 0
 		StringBuffer<> temp;
-		BinaryReader reader(m_mem.memory, insres2.first->second, 1000);
+		BinaryReader reader(m_stringMem.memory, insres2.first->second, 1000);
 		reader.ReadString(temp);
 		UBA_ASSERT(temp.count == segLen && wcsncmp(temp.data, seg, segLen) == 0);
 		#endif
 
 		u32 strOffset = insres2.first->second;
 		u64 memSize = bytesForParent + Get7BitEncodedCount(strOffset);
-		u8* mem = (u8*)m_mem.AllocateNoLock(memSize, 1, TC(""));
+		u8* mem = (u8*)m_stringMem.AllocateNoLock(memSize, 1, TC(""));
 		BinaryWriter writer(mem, 0, memSize);
 		writer.Write7BitEncoded(parentOffset);
 		writer.Write7BitEncoded(strOffset);
-		insres.first->second = u32(mem - m_mem.memory);
+		insres.first->second = u32(mem - m_stringMem.memory);
 		return insres.first->second;
 	}
 
@@ -102,7 +110,7 @@ namespace uba
 		#if UBA_DEBUG
 		{
 			SCOPED_READ_LOCK(const_cast<CompactPathTable*>(this)->m_lock, lock)
-			UBA_ASSERTF(offset < m_mem.writtenSize, TC("Reading path key from offset %llu which is out of bounds (Max %llu)"), offset, m_mem.writtenSize);
+			UBA_ASSERTF(offset < m_stringMem.writtenSize, TC("Reading path key from offset %llu which is out of bounds (Max %llu)"), offset, m_stringMem.writtenSize);
 		}
 		#endif
 
@@ -110,7 +118,7 @@ namespace uba
 		offsets[0] = u32(offset);
 		u32 offsetCount = 0;
 
-		BinaryReader reader(m_mem.memory, offset, m_mem.writtenSize);
+		BinaryReader reader(m_stringMem.memory, offset, m_stringMem.writtenSize);
 
 		while (offset)
 		{
@@ -141,29 +149,34 @@ namespace uba
 
 	u8* CompactPathTable::GetMemory()
 	{
-		return m_mem.memory;
+		return m_stringMem.memory;
 	}
 
 	u32 CompactPathTable::GetSize()
 	{
 		SCOPED_READ_LOCK(m_lock, lock2)
-		return u32(m_mem.writtenSize);
+		return u32(m_stringMem.writtenSize);
+	}
+
+	bool CompactPathTable::GetCaseInsensitive()
+	{
+		return m_caseInsensitive;
 	}
 
 	void CompactPathTable::ReadMem(BinaryReader& reader, bool populateLookup)
 	{
-		if (!m_mem.memory)
-			m_mem.Init(m_reserveSize);
+		if (!m_stringMem.memory)
+			m_stringMem.Init(CachePathTableMaxSize);
 
-		u64 writtenSize = m_mem.writtenSize;
+		u64 writtenSize = m_stringMem.writtenSize;
 		u64 left = reader.GetLeft();
-		void* mem = m_mem.AllocateNoLock(left, 1, TC(""));
+		void* mem = m_stringMem.AllocateNoLock(left, 1, TC(""));
 		reader.ReadBytes(mem, left);
 
 		if (!populateLookup)
 			return;
 
-		BinaryReader reader2(m_mem.memory, writtenSize, m_mem.writtenSize);
+		BinaryReader reader2(m_stringMem.memory, writtenSize, m_stringMem.writtenSize);
 		if (!writtenSize)
 			reader2.Skip(1);
 
@@ -191,10 +204,10 @@ namespace uba
 	{
 		m_offsets.swap(other.m_offsets);
 		m_segmentOffsets.swap(other.m_segmentOffsets);
-		m_mem.Swap(other.m_mem);
-		u64 rs = m_reserveSize;
-		m_reserveSize = other.m_reserveSize;
-		other.m_reserveSize = rs;
+		m_stringMem.Swap(other.m_stringMem);
+		bool ci = m_caseInsensitive;
+		m_caseInsensitive = other.m_caseInsensitive;
+		other.m_caseInsensitive = ci;
 	}
 
 	CompactCasKeyTable::CompactCasKeyTable(u64 reserveSize, u64 reserveOffsetsCount)

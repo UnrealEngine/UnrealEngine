@@ -3,7 +3,6 @@
 #pragma once
 
 #include "UbaBinaryReaderWriter.h"
-#include "UbaCompactTables.h"
 #include "UbaFileAccessor.h"
 #include "UbaPathUtils.h"
 #include "UbaPlatform.h"
@@ -375,37 +374,6 @@ namespace uba
 		return true;
 	}
 	#endif
-
-	bool TestCompactPathTable(Logger& logger, const StringBufferBase& rootDir)
-	{
-		for (u32 i=0;i!=2; ++i)
-		{
-			CompactPathTable table(64*1024, CompactPathTable::Version(i), CaseInsensitiveFs);
-
-			StringBuffer<> str;
-			str.Append("foo").EnsureEndsWithSlash().Append("bar");
-			u32 offset = table.Add(str.data, str.count);
-
-			StringBuffer<> str2;
-			table.GetString(str2, offset);
-			if (!str.Equals(str2.data))
-				return false;
-
-			str.Clear().Append(PathSeparator).Append("foo").Append(PathSeparator).Append("bar");
-			offset = table.Add(str.data, str.count);
-			table.GetString(str2.Clear(), offset);
-			if (!str.Equals(str2.data))
-				return false;
-
-			CompactPathTable table2(64*1024, CompactPathTable::Version(i), CaseInsensitiveFs);
-			BinaryReader reader(table.GetMemory(), 0, table.GetSize());
-			table2.ReadMem(reader, true);
-			u32 offset2 = table2.Add(str.data, str.count);
-			if (offset != offset2)
-				return false;
-		}
-		return true;
-	}
 
 	bool TestRootPaths(Logger& logger, const StringBufferBase& rootDir)
 	{

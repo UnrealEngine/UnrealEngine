@@ -124,7 +124,7 @@ namespace uba
 
 	struct CacheServer::ConnectionBucket
 	{
-		ConnectionBucket(u64 i) : pathTable(CachePathTableMaxSize, IsCaseInsensitive(i)), casKeyTable(CacheCasKeyTableMaxSize), id(i) {}
+		ConnectionBucket(u64 i) : pathTable(IsCaseInsensitive(i), 0, 0), casKeyTable(CacheCasKeyTableMaxSize), id(i) {}
 		CompactPathTable pathTable;
 		CompactCasKeyTable casKeyTable;
 
@@ -141,7 +141,7 @@ namespace uba
 
 	struct CacheServer::Bucket
 	{
-		Bucket(u64 id) : m_pathTable(CachePathTableMaxSize, IsCaseInsensitive(id)), m_casKeyTable(CacheCasKeyTableMaxSize) {}
+		Bucket(u64 id) : m_pathTable(IsCaseInsensitive(id), 0, 0), m_casKeyTable(CacheCasKeyTableMaxSize) {}
 		ReaderWriterLock m_cacheEntryLookupLock;
 		UnorderedMap<CasKey, CacheEntries> m_cacheEntryLookup;
 
@@ -628,7 +628,7 @@ namespace uba
 			SCOPED_WRITE_LOCK(m_storage.m_casLookupLock, lookupLock);
 			
 			totalCasCount = m_storage.m_casLookup.size();
-			existingCas.Init(existingCasMemoryBlock, totalCasCount);
+			existingCas.Init(existingCasMemoryBlock, existingCasMemoryBlock, totalCasCount);
 
 			for (auto i=m_storage.m_casLookup.begin(), e=m_storage.m_casLookup.end(); i!=e;)
 			{
@@ -1032,15 +1032,16 @@ namespace uba
 
 			// Build new path table based on used offsets
 			HashMap2<u32, u32> oldToNewPathOffset;
-			u32 oldSize = bucket.m_pathTable.GetSize();
+			auto& oldPathTable = bucket.m_pathTable;
+			u32 oldSize = oldPathTable.GetSize();
 			{
-				CompactPathTable newPathTable(CachePathTableMaxSize, bucket.m_pathTable.GetPathCount(), bucket.m_pathTable.GetSegmentCount());
+				CompactPathTable newPathTable(oldPathTable.GetCaseInsensitive(), oldPathTable.GetPathCount(), oldPathTable.GetSegmentCount());
 				oldToNewPathOffset.Init(memoryBlock, usedPathOffsets.CountSetBits());
 
 				StringBuffer<> temp;
 				usedPathOffsets.Traverse([&](u32 pathOffset)
 				{
-					bucket.m_pathTable.GetString(temp.Clear(), pathOffset);
+					oldPathTable.GetString(temp.Clear(), pathOffset);
 					u32 newPathOffset = newPathTable.AddNoLock(temp.data, temp.count);
 
 					#if 0
@@ -1052,9 +1053,9 @@ namespace uba
 					if (pathOffset != newPathOffset)
 						oldToNewPathOffset.Insert(pathOffset) = newPathOffset;
 				});
-				bucket.m_pathTable.Swap(newPathTable);
+				oldPathTable.Swap(newPathTable);
 			}
-			m_logger.Detail(TC("    Bucket %u Recreated path table. %s -> %s (%s)"), bucket.index, BytesToText(oldSize).str, BytesToText(bucket.m_pathTable.GetSize()).str, TimeToText(GetTime() - recreatePathTableStart).str);
+			m_logger.Detail(TC("    Bucket %u Recreated path table. %s -> %s (%s)"), bucket.index, BytesToText(oldSize).str, BytesToText(oldPathTable.GetSize()).str, TimeToText(GetTime() - recreatePathTableStart).str);
 
 
 			// Build new caskey table based on used offsets

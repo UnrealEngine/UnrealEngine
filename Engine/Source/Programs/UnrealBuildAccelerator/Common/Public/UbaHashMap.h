@@ -6,7 +6,7 @@
 
 namespace uba
 {
-	template<typename Key, typename Value>
+	template<typename Key, typename Value, bool AllowGrow = false>
 	struct HashMap
 	{
 		struct Entry
@@ -15,7 +15,7 @@ namespace uba
 			u32 next; // If this is 0 it means that it is unused, ~0u means it is the end of a chain, otherwise offset into entry array
 		};
 
-		void Init(MemoryBlock& memory, u64 maxSize)
+		void Init(MemoryBlock& entriesMem, MemoryBlock& valuesMem, u64 maxSize)
 		{
 			u32 v = u32(maxSize);
 			v--;
@@ -29,16 +29,30 @@ namespace uba
 			mask = lookupSize - 1;
 			nextAvailableEntry = 1;
 
+			maxEntries = u32(maxSize) + 1;
 			// This code relies on that allocated memory is zeroed out
-			lookup = (u32*)memory.Allocate(lookupSize*sizeof(u32), 1, TC(""));
-			entries = (Entry*)memory.Allocate((maxSize+1)*sizeof(Entry), alignof(Entry), TC(""));
-			values = (Value*)memory.Allocate((maxSize+1)*sizeof(Value), alignof(Value), TC(""));
+			lookup = (u32*)entriesMem.AllocateNoLock(lookupSize*sizeof(u32), 1, TC(""));
+			entries = (Entry*)entriesMem.AllocateNoLock(maxEntries*sizeof(Entry), alignof(Entry), TC(""));
+			values = (Value*)valuesMem.AllocateNoLock(maxEntries*sizeof(Value), alignof(Value), TC(""));
+			UBA_ASSERT(&entriesMem != &valuesMem || !AllowGrow);
+
+			entriesMemory = &entriesMem;
+			valuesMemory = &valuesMem;
 		}
 
 		Value& Insert(const Key& key)
 		{
 			u32 index = std::hash<Key>()(key) & mask;
 			u32 entryIndex = lookup[index];
+
+			UBA_ASSERT(nextAvailableEntry < maxEntries || AllowGrow);
+			if constexpr (AllowGrow)
+				if (nextAvailableEntry == maxEntries)
+				{
+					++maxEntries;
+					entriesMemory->AllocateNoLock(sizeof(Value), alignof(Value), TC(""));
+					valuesMemory->AllocateNoLock(sizeof(Value), alignof(Value), TC(""));
+				}
 
 			if (entryIndex == 0)
 			{
@@ -142,12 +156,16 @@ namespace uba
 		Value* ValuesBegin() { return values + 1; }
 		Value* ValuesEnd() { return values + nextAvailableEntry; }
 
+		MemoryBlock* entriesMemory;
+		MemoryBlock* valuesMemory;
+
 		Entry* entries;
 		Value* values;
 
 		u32* lookup;
 		u32 mask;
 		u32 nextAvailableEntry;
+		u32 maxEntries;
 	};
 
 	template<typename Key, typename Value>
@@ -174,9 +192,9 @@ namespace uba
 			mask = lookupSize - 1;
 			nextAvailableEntry = 1;
 
-			// This code relies on that allocated memory is zeroed out
-			lookup = (u32*)memory.Allocate(lookupSize*sizeof(u32), 1, TC(""));
-			entries = (Entry*)memory.Allocate((maxSize+1)*sizeof(Entry), alignof(Entry), TC(""));
+			// This code relies on that AllocateNoLockd memory is zeroed out
+			lookup = (u32*)memory.AllocateNoLock(lookupSize*sizeof(u32), 1, TC(""));
+			entries = (Entry*)memory.AllocateNoLock((maxSize+1)*sizeof(Entry), alignof(Entry), TC(""));
 		}
 
 		Value& Insert(const Key& key)

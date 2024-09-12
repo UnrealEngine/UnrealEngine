@@ -15,15 +15,17 @@ namespace uba
 	class CompactPathTable
 	{
 	public:
-		CompactPathTable(u64 reserveSize, bool caseSensitive, u64 reservePathCount = 0, u64 reserveSegmentCount = 0);
+		CompactPathTable(bool caseSensitive, u64 reservePathCount, u64 reserveSegmentCount);
 
-		u32 Add(const tchar* str, u64 strLen, u32* outRequiredCasTableSize = nullptr);
+		u32 Add(const tchar* str, u64 strLen);
+		u32 Add(const tchar* str, u64 strLen, u32& outRequiredCasTableSize);
 		u32 AddNoLock(const tchar* str, u64 strLen);
 
 		void GetString(StringBufferBase& out, u64 offset) const;
 
 		u8* GetMemory();
 		u32 GetSize();
+		bool GetCaseInsensitive();
 
 		void ReadMem(BinaryReader& reader, bool populateLookup);
 		void Swap(CompactPathTable& other);
@@ -34,10 +36,9 @@ namespace uba
 	private:
 		u32 InternalAdd(const tchar* str, const tchar* stringKeyString, u64 strLen);
 		ReaderWriterLock m_lock;
-		MemoryBlock m_mem;
+		MemoryBlock m_stringMem;
 		UnorderedMap<StringKey, u32> m_offsets;
 		UnorderedMap<StringKey, u32> m_segmentOffsets;
-		u64 m_reserveSize;
 		bool m_caseInsensitive;
 	};
 
