@@ -69,7 +69,7 @@ namespace HordeTrayApp
 			}
 
 			BuildAvaloniaApp()
-				.StartWithClassicDesktopLifetime(Array.Empty<string>(), ShutdownMode.OnExplicitShutdown);
+				.StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
 
 			return 0;
 		}

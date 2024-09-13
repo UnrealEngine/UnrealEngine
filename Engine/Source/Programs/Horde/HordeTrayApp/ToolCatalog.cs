@@ -1,0 +1,709 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Diagnostics;
+using System.Text.Json;
+using EpicGames.Core;
+using EpicGames.Horde;
+using EpicGames.Horde.Storage.Nodes;
+using EpicGames.Horde.Tools;
+using Microsoft.Extensions.Logging;
+
+#nullable enable
+
+namespace HordeTrayApp
+{
+	class ToolCatalog : IToolCatalog, IAsyncDisposable
+	{
+		record class ItemState(string Name, string Description, CurrentToolDeploymentInfo? Current, PendingToolDeploymentInfo? Pending, IToolDeployment? Latest);
+
+		[DebuggerDisplay("{Id}")]
+		class Item : IToolCatalogItem
+		{
+			public ToolId Id { get; }
+
+			readonly ToolCatalog _catalog;
+
+			// Keep a separate copy of the state on the main thread; we will update it explicitly. This prevents tearing of updates on UI threads.
+			public ItemState _mainThreadState;
+			public ToolDeploymentInfo? _mainThreadLatest;
+
+			// Public properties only expose main thread data
+			string IToolCatalogItem.Name => _mainThreadState.Name;
+			string IToolCatalogItem.Description => _mainThreadState.Description;
+			ToolDeploymentInfo? IToolCatalogItem.Latest => _mainThreadLatest;
+			CurrentToolDeploymentInfo? IToolCatalogItem.Current => _mainThreadState.Current;
+			PendingToolDeploymentInfo? IToolCatalogItem.Pending => _mainThreadState.Pending;
+
+			public ItemState _state;
+			public DeploymentTask? _deploymentTask;
+			public event Action? OnItemChanged;
+
+			public Item(ToolCatalog catalog, ToolId id, ItemState state)
+			{
+				_catalog = catalog;
+				Id = id;
+				_state = state;
+
+				_mainThreadState = null!;
+				UpdateMainThreadState();
+			}
+
+			public void UpdateMainThreadState()
+			{
+				_mainThreadState = _state;
+				_mainThreadLatest = (_state.Latest == null) ? null : new ToolDeploymentInfo(_state.Latest.Id, _state.Latest.Version);
+			}
+
+			public void NotifyChanged()
+			{
+				OnItemChanged?.Invoke();
+			}
+
+			public void SetState(ItemState state)
+			{
+				_state = state;
+				OnItemChanged?.Invoke();
+			}
+
+			public void Cancel()
+				=> _catalog.CancelDeployment(this, _mainThreadState.Pending?.Deployment);
+
+			// Installing or uninstalling changes the pending task state immediately, and anyone copying the pending state will always see the value of that state.
+			// UI things may wait on that state, and will get notified from that state.
+			// So we should basically post a notice to the main thread to say we've queued up the next state.
+
+			public void Install()
+				=> _catalog.UpdateDeployment(this, _mainThreadState.Latest);
+
+			public void Uninstall()
+				=> _catalog.UpdateDeployment(this, null);
+		}
+
+#pragma warning disable CA1001 // Cancellation source is disposed by the task itself
+		class DeploymentTask
+#pragma warning restore CA1001
+		{
+			public ToolDeploymentInfo Deployment { get; }
+
+			CancellationTokenSource? _cancellationSource;
+			readonly Task _task;
+
+			public DeploymentTask(ToolDeploymentInfo deployment, Func<CancellationToken, Task> func, DeploymentTask? lastDeploymentTask)
+			{
+				Deployment = deployment;
+
+				CancellationTokenSource cancellationSource = new CancellationTokenSource();
+				_task = Task.Run(() => RunAsync(func, lastDeploymentTask, cancellationSource), CancellationToken.None);
+
+				_cancellationSource = cancellationSource;
+			}
+
+			async Task RunAsync(Func<CancellationToken, Task> func, DeploymentTask? lastDeploymentTask, CancellationTokenSource cancellationSource)
+			{
+				CancellationToken cancellationToken = cancellationSource!.Token;
+				try
+				{
+					if (lastDeploymentTask != null)
+					{
+						lastDeploymentTask.Cancel();
+						await lastDeploymentTask.WaitAsync(CancellationToken.None);
+					}
+					await func(cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+				}
+				finally
+				{
+					lock (_task)
+					{
+						cancellationSource.Dispose(); // Note; the instance passed into this function, not the class member.
+						_cancellationSource = null;
+					}
+				}
+			}
+
+			public Task WaitAsync(CancellationToken cancellationToken)
+				=> _task.WaitAsync(cancellationToken);
+
+			public void Cancel()
+			{
+				lock (_task)
+				{
+					_cancellationSource?.Cancel();
+					_cancellationSource = null;
+				}
+			}
+		}
+
+		#region Json serialization
+
+		class JsonState
+		{
+			public List<JsonItemState> Items { get; set; } = new List<JsonItemState>();
+		}
+
+		class JsonItemState
+		{
+			public ToolId Id { get; set; }
+			public string Name { get; set; }
+			public string Description { get; set; }
+			public JsonDeploymentState? Current { get; set; }
+
+			public JsonItemState()
+			{
+				Name = String.Empty;
+				Description = String.Empty;
+			}
+
+			public JsonItemState(ToolId id, ItemState state)
+			{
+				Id = id;
+				Name = state.Name;
+				Description = state.Description;
+				Current = (state.Current == null) ? null : new JsonDeploymentState(state.Current);
+			}
+		}
+
+		class JsonDeploymentState
+		{
+			public ToolDeploymentId Id { get; set; }
+			public string Version { get; set; }
+
+			public JsonDeploymentState()
+			{
+				Version = String.Empty;
+			}
+
+			public JsonDeploymentState(ToolDeploymentInfo current)
+			{
+				Id = current.Id;
+				Version = current.Version;
+			}
+
+			public ToolDeploymentInfo ToToolDeploymentInfo()
+				=> new ToolDeploymentInfo(Id, Version);
+		}
+
+		#endregion
+
+		readonly IHordeClientProvider _hordeClientProvider;
+		readonly ILogger _logger;
+		readonly object _workerThreadLockObject = new object();
+		readonly DirectoryReference _baseDir;
+		readonly FileReference _configFile;
+		readonly AsyncEvent _updateEvent;
+		readonly BackgroundTask _updateTask;
+		readonly AsyncEvent _cleanupEvent;
+		readonly BackgroundTask _cleanupTask;
+
+		readonly SynchronizationContext? _mainThreadSynchronizationContext;
+
+		IReadOnlyDictionary<ToolId, Item> _mainThreadItems;
+		IReadOnlyList<IToolCatalogItem> _mainThreadItemList;
+		IReadOnlyList<IToolCatalogItem> IToolCatalog.Items => _mainThreadItemList;
+
+		IReadOnlyDictionary<ToolId, Item> _items;
+
+		Uri? _serverUri;
+
+		public DirectoryReference BaseDir => _baseDir;
+
+		public event Action? OnItemsChanged;
+
+		static readonly JsonSerializerOptions s_jsonSerializerOptions = new JsonSerializerOptions { AllowTrailingCommas = true, PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
+
+		public ToolCatalog(IHordeClientProvider hordeClientProvider, ILogger<ToolCatalog> logger)
+		{
+			DirectoryReference? toolsDir = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData);
+			toolsDir ??= DirectoryReference.GetCurrentDirectory();
+
+			_hordeClientProvider = hordeClientProvider;
+			_logger = logger;
+			_baseDir = DirectoryReference.Combine(toolsDir, "Horde", "Launcher");
+			_configFile = FileReference.Combine(_baseDir, "state.json");
+			_updateEvent = new AsyncEvent();
+			_updateTask = new BackgroundTask(UpdateAsync);
+			_cleanupEvent = new AsyncEvent();
+			_cleanupTask = new BackgroundTask(CleanupAsync);
+			_mainThreadSynchronizationContext = SynchronizationContext.Current;
+
+			_items = LoadState();
+			_mainThreadItems = null!;
+			_mainThreadItemList = null!;
+
+			UpdateMainThread();
+		}
+
+		void PostMainThreadUpdate()
+		{
+			if (_mainThreadSynchronizationContext == null)
+			{
+				UpdateMainThread();
+			}
+			else
+			{
+				_mainThreadSynchronizationContext.Post(_ => UpdateMainThread(), null);
+			}
+		}
+
+		void UpdateMainThread()
+		{
+			bool updatedCollection = false;
+			List<Item> updatedItems = new List<Item>();
+
+			lock (_workerThreadLockObject)
+			{
+				if (_items != _mainThreadItems)
+				{
+					UpdateMainThreadItemsState();
+					updatedCollection = true;
+				}
+
+				foreach (Item item in _items.Values)
+				{
+					if (item._state != item._mainThreadState)
+					{
+						item.UpdateMainThreadState();
+						updatedItems.Add(item);
+					}
+				}
+			}
+
+			if (updatedCollection)
+			{
+				OnItemsChanged?.Invoke();
+			}
+			foreach (Item updatedItem in updatedItems)
+			{
+				updatedItem.NotifyChanged();
+			}
+		}
+
+		void UpdateMainThreadItemsState()
+		{
+			_mainThreadItems = _items;
+			_mainThreadItemList = _items.Values.OrderBy(x => x._mainThreadState.Name).ToArray();
+		}
+
+		public void Start()
+		{
+			_updateTask.Start();
+			_cleanupTask.Start();
+
+			_hordeClientProvider.OnStateChanged += OnServerChange;
+		}
+
+		public async Task StopAsync(CancellationToken cancellationToken)
+		{
+			_hordeClientProvider.OnStateChanged -= OnServerChange;
+
+			foreach (Item item in _items.Values)
+			{
+				DeploymentTask? deploymentTask = item._deploymentTask;
+				if (deploymentTask != null)
+				{
+					deploymentTask.Cancel();
+					await deploymentTask.WaitAsync(cancellationToken);
+				}
+			}
+
+			await _updateTask.StopAsync(cancellationToken);
+			await _cleanupTask.StopAsync(cancellationToken);
+		}
+
+		public async ValueTask DisposeAsync()
+		{
+			await StopAsync(CancellationToken.None);
+			await _updateTask.DisposeAsync();
+			await _cleanupTask.DisposeAsync();
+		}
+
+		void OnServerChange()
+		{
+			_updateEvent.Pulse();
+		}
+
+		DirectoryReference GetToolDir(ToolId toolId, ToolDeploymentId deploymentId)
+		{
+			return DirectoryReference.Combine(_baseDir, toolId.ToString(), deploymentId.ToString());
+		}
+
+		ToolConfig LoadToolConfig(DirectoryReference toolDir)
+		{
+			FileReference configFile = FileReference.Combine(toolDir, "Launcher.json");
+			if (FileReference.Exists(configFile))
+			{
+				JsonSerializerOptions jsonSerializerOptions = new JsonSerializerOptions();
+				jsonSerializerOptions.PropertyNameCaseInsensitive = true;
+				jsonSerializerOptions.AllowTrailingCommas = true;
+				jsonSerializerOptions.ReadCommentHandling = JsonCommentHandling.Skip;
+
+				try
+				{
+					byte[] data = FileReference.ReadAllBytes(configFile);
+					return JsonSerializer.Deserialize<ToolConfig>(data, jsonSerializerOptions) ?? new ToolConfig();
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Error reading {File}: {Message}", configFile, ex.Message);
+				}
+			}
+			return new ToolConfig();
+		}
+
+		IReadOnlyDictionary<ToolId, Item> LoadState()
+		{
+			Dictionary<ToolId, Item> items = new Dictionary<ToolId, Item>();
+
+			byte[]? data = FileTransaction.ReadAllBytes(_configFile);
+			if (data != null)
+			{
+				JsonState? state = JsonSerializer.Deserialize<JsonState>(data, s_jsonSerializerOptions);
+				if (state != null)
+				{
+					foreach (JsonItemState jsonItem in state.Items)
+					{
+						CurrentToolDeploymentInfo? current = null;
+						if (jsonItem.Current != null)
+						{
+							DirectoryReference toolDir = GetToolDir(jsonItem.Id, jsonItem.Current.Id);
+							ToolConfig toolConfig = LoadToolConfig(toolDir);
+							current = new CurrentToolDeploymentInfo(jsonItem.Current.Id, jsonItem.Current.Version, toolDir, toolConfig);
+						}
+
+						ItemState itemState = new ItemState(jsonItem.Name, jsonItem.Description, current, null, null);
+						items.Add(jsonItem.Id, new Item(this, jsonItem.Id, itemState));
+					}
+				}
+			}
+
+			return items;
+		}
+
+		async Task SaveStateAsync(CancellationToken cancellationToken)
+		{
+			JsonState state;
+			lock (_workerThreadLockObject)
+			{
+				state = new JsonState();
+				foreach (Item item in _items.Values)
+				{
+					if (item._state.Current != null)
+					{
+						state.Items.Add(new JsonItemState(item.Id, item._state));
+					}
+				}
+			}
+
+			byte[] data = JsonSerializer.SerializeToUtf8Bytes(state, s_jsonSerializerOptions);
+			await FileTransaction.WriteAllBytesAsync(_configFile, data, cancellationToken);
+		}
+
+		void CancelDeployment(Item item, ToolDeploymentInfo? deployment)
+		{
+			if (deployment != null)
+			{
+				lock (_workerThreadLockObject)
+				{
+					if (item._deploymentTask != null && item._deploymentTask.Deployment == deployment)
+					{
+						item._deploymentTask.Cancel();
+					}
+				}
+			}
+		}
+
+		void UpdateDeployment(Item item, IToolDeployment? deployment)
+		{
+			lock (_workerThreadLockObject)
+			{
+				DeploymentTask? lastDeploymentTask = item._deploymentTask;
+				if (deployment != null)
+				{
+					ToolDeploymentInfo deploymentInfo = new ToolDeploymentInfo(deployment.Id, deployment.Version);
+					item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateCurrentDeploymentAsync(item, deployment, deploymentInfo, ctx), lastDeploymentTask);
+				}
+				else if (item._state.Current != null)
+				{
+					ToolDeploymentInfo deploymentInfo = item._state.Current;
+					item._deploymentTask = new DeploymentTask(deploymentInfo, ctx => UpdateCurrentDeploymentAsync(item, deployment, deploymentInfo, ctx), lastDeploymentTask);
+				}
+			}
+		}
+
+		async Task UpdateCurrentDeploymentAsync(Item item, IToolDeployment? deployment, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
+		{
+			try
+			{
+				if (deployment == null)
+				{
+					UpdateStateAndNotify(item, state => state with { Current = null });
+					_cleanupEvent.Set();
+				}
+				else
+				{
+					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo) });
+
+					DirectoryReference targetDir = DirectoryReference.Combine(_baseDir, item.Id.ToString(), deployment.Id.ToString());
+					DirectoryReference.CreateDirectory(targetDir);
+					await deployment.Content.ExtractAsync(targetDir.ToDirectoryInfo(), _logger, cancellationToken);
+
+					DirectoryReference toolDir = GetToolDir(item.Id, deploymentInfo.Id);
+					ToolConfig toolConfig = LoadToolConfig(toolDir);
+					CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
+
+					UpdateStateAndNotify(item, state => state with { Pending = null, Current = current });
+				}
+
+				await SaveStateAsync(cancellationToken);
+			}
+			catch (OperationCanceledException)
+			{
+				_logger.LogInformation("Deployment cancelled");
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Cancelled.", deploymentInfo) });
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Error updating deployment: {Message}", ex.Message);
+				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Error updating. See log.", deploymentInfo) });
+			}
+		}
+
+		void UpdateStateAndNotify(Item item, Func<ItemState, ItemState> update)
+		{
+			lock (_workerThreadLockObject)
+			{
+				item._state = update(item._state);
+			}
+			PostMainThreadUpdate();
+		}
+
+		#region Cleanup
+
+		async Task CleanupAsync(CancellationToken cancellationToken)
+		{
+			while (!cancellationToken.IsCancellationRequested)
+			{
+				Task cleanupTask = _cleanupEvent.Task;
+
+				bool success = false;
+				try
+				{
+					success = CleanupOnce();
+				}
+				catch (OperationCanceledException)
+				{
+					break;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Exception while running cleanup over installed tools: {Message}", ex.Message);
+				}
+
+				Task waitTask = cleanupTask.WaitAsync(cancellationToken);
+				if (!success)
+				{
+					waitTask = Task.WhenAny(waitTask, Task.Delay(TimeSpan.FromMinutes(1.0), cancellationToken));
+				}
+
+				await waitTask;
+			}
+		}
+
+		bool CleanupOnce()
+		{
+			bool result = true;
+
+			List<DirectoryInfo> deleteToolDirs = new List<DirectoryInfo>();
+			List<DirectoryInfo> deleteDeploymentDirs = new List<DirectoryInfo>();
+
+			DirectoryInfo baseDirInfo = _baseDir.ToDirectoryInfo();
+			if (baseDirInfo.Exists)
+			{
+				foreach (DirectoryInfo toolDir in baseDirInfo.EnumerateDirectories())
+				{
+					if (!toolDir.Name.StartsWith('.'))
+					{
+						DirectoryInfo[] deploymentDirs = toolDir.GetDirectories();
+
+						ToolId? toolId;
+						try
+						{
+							toolId = new ToolId(toolDir.Name);
+						}
+						catch
+						{
+							toolId = null;
+						}
+
+						lock (_workerThreadLockObject)
+						{
+							ItemState? itemState = null;
+							if (toolId != null && _items.TryGetValue(toolId.Value, out Item? item))
+							{
+								itemState = item._state;
+							}
+
+							bool deleteToolDir = true;
+							for (int idx = 0; idx < deploymentDirs.Length; idx++)
+							{
+								DirectoryInfo deploymentDir = deploymentDirs[idx];
+								if (!deploymentDir.Name.StartsWith('.'))
+								{
+									if (!BinaryId.TryParse(deploymentDir.Name, out BinaryId deploymentId))
+									{
+										deleteDeploymentDirs.Add(deploymentDir);
+									}
+									else if (itemState != null && itemState.Current != null && itemState.Current.Id.Id == deploymentId)
+									{
+										deleteToolDir = false;
+									}
+									else if (itemState != null && itemState.Pending?.Deployment != null && itemState.Pending.Deployment.Id.Id == deploymentId)
+									{
+										deleteToolDir = false;
+									}
+									else if (TryRenameDir(deploymentDir, deploymentDir.FullName + ".dead"))
+									{
+										deleteDeploymentDirs.Add(deploymentDir);
+									}
+									else
+									{
+										result = deleteToolDir = false;
+									}
+								}
+							}
+
+							if (deleteToolDir)
+							{
+								deleteToolDirs.Add(toolDir);
+							}
+						}
+					}
+				}
+			}
+
+			// Try to delete all the deployment directories
+			foreach (DirectoryInfo deleteDeploymentDir in deleteDeploymentDirs)
+			{
+				result &= TryDeleteDir(deleteDeploymentDir, true);
+			}
+
+			// Try to delete all the tool directories if they're empty
+			foreach (DirectoryInfo deleteToolDir in deleteToolDirs)
+			{
+				result &= TryDeleteDir(deleteToolDir, false);
+			}
+
+			return result;
+		}
+
+		bool TryRenameDir(DirectoryInfo dirInfo, string newName)
+		{
+			try
+			{
+				dirInfo.MoveTo(newName);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to rename directory {DirName}: {Message}", dirInfo.FullName, ex.Message);
+				return false;
+			}
+		}
+
+		bool TryDeleteDir(DirectoryInfo dirInfo, bool recursive)
+		{
+			try
+			{
+				dirInfo.Delete(recursive);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to delete directory {DirName}: {Message}", dirInfo.FullName, ex.Message);
+				return false;
+			}
+		}
+
+		#endregion
+
+		#region Updates
+
+		async Task UpdateAsync(CancellationToken cancellationToken)
+		{
+			while (!cancellationToken.IsCancellationRequested)
+			{
+				Task updateTask = _updateEvent.Task;
+				try
+				{
+					await PollForUpdatesOnceAsync(cancellationToken);
+				}
+				catch (OperationCanceledException)
+				{
+					break;
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Exception while checking for tool updates: {Message}", ex.Message);
+				}
+				await Task.WhenAny(updateTask, Task.Delay(TimeSpan.FromMinutes(5.0), cancellationToken));
+			}
+		}
+
+		async Task PollForUpdatesOnceAsync(CancellationToken cancellationToken)
+		{
+			using IHordeClientRef? hordeClientRef = await _hordeClientProvider.GetClientRefAsync();
+			if (hordeClientRef == null)
+			{
+				SetTools(Enumerable.Empty<ITool>());
+			}
+			else
+			{
+				if (_serverUri != hordeClientRef.Client.ServerUrl)
+				{
+					SetTools(Enumerable.Empty<ITool>());
+					_serverUri = hordeClientRef.Client.ServerUrl;
+				}
+
+				IEnumerable<ITool> tools = await hordeClientRef.Client.Tools.GetAllAsync(cancellationToken);
+				SetTools(tools);
+			}
+		}
+
+		void SetTools(IEnumerable<ITool> tools)
+		{
+			lock (_workerThreadLockObject)
+			{
+				Dictionary<ToolId, Item> newItems = new Dictionary<ToolId, Item>();
+				foreach (ITool tool in tools)
+				{
+					//				if (tool.ShowInUgs)
+					{
+						IToolDeployment? latestDeployment = (tool.Deployments.Count > 0) ? tool.Deployments[^1] : null;
+						if (_items.TryGetValue(tool.Id, out Item? item))
+						{
+							item._state = new ItemState(tool.Name, tool.Description, item._state.Current, item._state.Pending, latestDeployment);
+						}
+						else
+						{
+							item = new Item(this, tool.Id, new ItemState(tool.Name, tool.Description, null, null, latestDeployment));
+						}
+						newItems[item.Id] = item;
+					}
+				}
+				foreach (Item existingItem in _items.Values)
+				{
+					if (existingItem._state.Current != null && !newItems.ContainsKey(existingItem.Id))
+					{
+						newItems.Add(existingItem.Id, existingItem);
+					}
+				}
+				_items = newItems;
+			}
+			PostMainThreadUpdate();
+		}
+
+		#endregion
+	}
+}

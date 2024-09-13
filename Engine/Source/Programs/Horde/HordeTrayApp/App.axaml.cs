@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
+using EpicGames.Core;
+using HordeTrayApp.Plugins.HordeAgent;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace HordeTrayApp
 {
@@ -13,18 +17,31 @@ namespace HordeTrayApp
 	/// </summary>
 	public sealed partial class App : Application, ITrayAppHost
 	{
-		readonly List<ITrayAppPlugin> _plugins = new List<ITrayAppPlugin>();
+		readonly ServiceProvider _serviceProvider;
 
 		WindowIcon? _normalIcon;
 		WindowIcon? _busyIcon;
 		WindowIcon? _pausedIcon;
 		WindowIcon? _errorIcon;
 
+		SettingsWindow? _settingsWindow;
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
 		public App()
 		{
+			ServiceCollection serviceCollection = new ServiceCollection();
+			serviceCollection.AddLogging(builder => builder.AddEpicDefault());
+			serviceCollection.AddSingleton<IHordeClientProvider, HordeClientProvider>();
+			serviceCollection.AddSingleton<ToolCatalog>();
+			serviceCollection.AddSingleton<IToolCatalog, ToolCatalog>(sp => sp.GetRequiredService<ToolCatalog>());
+			serviceCollection.AddSingleton<ITrayAppHost>(this);
+
+			// Configure plugins
+			serviceCollection.AddSingleton<ITrayAppPlugin, HordeAgentPlugin>();
+
+			_serviceProvider = serviceCollection.BuildServiceProvider();
 		}
 
 		/// <inheritdoc/>
@@ -37,6 +54,18 @@ namespace HordeTrayApp
 			_pausedIcon = (WindowIcon)Resources["StatusPaused"]!;
 			_errorIcon = (WindowIcon)Resources["StatusError"]!;
 
+			UpdateMenu();
+
+			ToolCatalog toolCatalog = _serviceProvider.GetRequiredService<ToolCatalog>();
+			toolCatalog.OnItemsChanged += UpdateMenu;
+			toolCatalog.Start();
+		}
+
+		private void UpdateMenu()
+		{
+			NativeMenuItem settingsMenuItem = new NativeMenuItem("Settings...");
+			settingsMenuItem.Click += TrayIcon_Settings;
+
 			NativeMenuItem exitMenuItem = new NativeMenuItem("Exit");
 			exitMenuItem.Click += TrayIcon_Exit;
 
@@ -45,25 +74,107 @@ namespace HordeTrayApp
 			TrayIcon trayIcon = TrayIcon.GetIcons(this)![0];
 			trayIcon.Menu = contextMenu;
 
-//			_icon = new TrayIcon();
-//			_icon.Icon = _normalIcon;
-//			_icon.Menu = contextMenu;
-//			_icon.ToolTipText = "Hello world";
-
-//			TrayIcons icons = new TrayIcons();
-//			icons.Add(_icon);
-
-//			TrayIcon.SetIcons(this, icons);
-
-			_plugins.Add(new AgentPlugin(this));
-
-//			NativeMenu contextMenu = trayIcon.Menu!;
-			foreach (ITrayAppPlugin plugin in _plugins)
+			foreach (ITrayAppPlugin plugin in _serviceProvider.GetServices<ITrayAppPlugin>())
 			{
 				plugin.PopulateContextMenu(contextMenu);
 			}
-			contextMenu.Items.Add(new NativeMenuItemSeparator());
+
+			int numItems = contextMenu.Items.Count;
+			if (numItems > 0)
+			{
+				contextMenu.Items.Add(new NativeMenuItemSeparator());
+				numItems++;
+			}
+
+			IToolCatalog toolCatalog = _serviceProvider.GetRequiredService<IToolCatalog>();
+			foreach (IToolCatalogItem item in toolCatalog.Items)
+			{
+				CurrentToolDeploymentInfo? current = item.Current;
+				if (current != null)
+				{
+					ToolConfig? toolConfig = current.Config;
+					if (toolConfig != null && toolConfig.PopupMenu != null)
+					{
+						AddMenuItems(item, toolConfig.PopupMenu, contextMenu);
+					}
+				}
+			}
+
+			if (contextMenu.Items.Count > numItems)
+			{
+				contextMenu.Items.Add(new NativeMenuItemSeparator());
+			}
+			contextMenu.Items.Add(settingsMenuItem);
 			contextMenu.Items.Add(exitMenuItem);
+		}
+
+		static void AddMenuItems(IToolCatalogItem item, ToolMenuItem toolMenuItem, NativeMenu menu)
+		{
+			if (!String.IsNullOrEmpty(toolMenuItem.Label))
+			{
+				NativeMenuItem menuItem = new NativeMenuItem(toolMenuItem.Label);
+				if (toolMenuItem.Children != null && toolMenuItem.Children.Count > 0)
+				{
+					NativeMenu subMenu = new NativeMenu();
+					foreach (ToolMenuItem child in toolMenuItem.Children)
+					{
+						AddMenuItems(item, child, subMenu);
+					}
+					menuItem.Menu = subMenu;
+				}
+				else
+				{
+					if (toolMenuItem.Command != null)
+					{
+						menuItem.Click += (_, _) => TrayIcon_RunCommand(item, toolMenuItem.Command);
+					}
+				}
+				menu.Items.Add(menuItem);
+			}
+		}
+
+		static void TrayIcon_RunCommand(IToolCatalogItem item, ToolMenuCommand command)
+		{
+			ProcessStartInfo startInfo = new ProcessStartInfo(command.FileName);
+			if (command.Arguments != null)
+			{
+				foreach (string argument in command.Arguments)
+				{
+					startInfo.ArgumentList.Add(argument);
+				}
+			}
+			startInfo.WorkingDirectory = item.Current!.Dir.FullName;
+			Process.Start(startInfo);
+		}
+
+		private void TrayIcon_Click(object? sender, EventArgs e)
+		{
+			OpenSettings();
+		}
+
+		private void TrayIcon_Settings(object? sender, EventArgs e)
+		{
+			OpenSettings();
+		}
+
+		private void OpenSettings()
+		{
+			if (_settingsWindow != null)
+			{
+				_settingsWindow.BringIntoView();
+				_settingsWindow.Show();
+			}
+			else
+			{
+				_settingsWindow = new SettingsWindow(_serviceProvider);
+				_settingsWindow.Closed += SettingsWindow_Closed;
+				_settingsWindow.Show();
+			}
+		}
+
+		private void SettingsWindow_Closed(object? sender, EventArgs e)
+		{
+			_settingsWindow = null;
 		}
 
 		private void TrayIcon_Exit(object? sender, EventArgs e)
@@ -82,7 +193,7 @@ namespace HordeTrayApp
 			TrayAppPluginState state = TrayAppPluginState.Undefined;
 			List<string> messages = new List<string>();
 
-			foreach (ITrayAppPlugin plugin in _plugins)
+			foreach (ITrayAppPlugin plugin in _serviceProvider.GetServices<ITrayAppPlugin>())
 			{
 				TrayAppPluginStatus status = plugin.GetStatus();
 				if (status.State >= state)

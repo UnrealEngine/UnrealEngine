@@ -1,0 +1,158 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+
+namespace HordeTrayApp
+{
+	partial class ToolCatalogViewModel : ObservableObject, IDisposable
+	{
+		readonly IToolCatalog? _catalog;
+		readonly Dictionary<IToolCatalogItem, ToolCatalogItemViewModel> _items = new Dictionary<IToolCatalogItem, ToolCatalogItemViewModel>();
+
+		public ObservableCollection<ToolCatalogItemViewModel> Items { get; } = new ObservableCollection<ToolCatalogItemViewModel>();
+
+		public bool ShowTools => Items.Count > 0;
+
+		public ToolCatalogViewModel()
+			: this(null)
+		{ }
+
+		public ToolCatalogViewModel(IToolCatalog? catalog)
+		{
+			if (catalog != null)
+			{
+				_catalog = catalog;
+				_catalog.OnItemsChanged += RefreshItems;
+
+				Items.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ShowTools));
+
+				RefreshItems();
+			}
+		}
+
+		public void Dispose()
+		{
+			foreach (ToolCatalogItemViewModel item in _items.Values)
+			{
+				item.Dispose();
+			}
+			if (_catalog != null)
+			{
+				_catalog.OnItemsChanged -= RefreshItems;
+			}
+		}
+
+		void RefreshItems()
+		{
+			if (_catalog != null)
+			{
+				Items.Clear();
+
+				HashSet<IToolCatalogItem> newItemSet = new HashSet<IToolCatalogItem>(_catalog.Items);
+				foreach ((IToolCatalogItem item, ToolCatalogItemViewModel itemViewModel) in _items.ToArray())
+				{
+					if (!newItemSet.Contains(item))
+					{
+						_items.Remove(item);
+						itemViewModel.Dispose();
+					}
+				}
+
+				foreach (IToolCatalogItem item in _catalog.Items)
+				{
+					ToolCatalogItemViewModel? itemViewModel;
+					if (!_items.TryGetValue(item, out itemViewModel))
+					{
+						itemViewModel = new ToolCatalogItemViewModel(item);
+						_items.Add(item, itemViewModel);
+					}
+					Items.Add(itemViewModel);
+				}
+			}
+		}
+	}
+
+	partial class ToolCatalogItemViewModel : ObservableObject, IDisposable
+	{
+		readonly IToolCatalogItem _item;
+
+		public ToolCatalogItemViewModel(IToolCatalogItem item)
+		{
+			_item = item;
+			_item.OnItemChanged += UpdateFromModel;
+			UpdateFromModel();
+		}
+
+		public void Dispose()
+		{
+			_item.OnItemChanged -= UpdateFromModel;
+		}
+
+		[ObservableProperty]
+		string _name = String.Empty;
+
+		[ObservableProperty]
+		string _description = String.Empty;
+
+		[ObservableProperty]
+		string _status = String.Empty;
+
+		[ObservableProperty]
+		bool _showAdd;
+
+		[ObservableProperty]
+		bool _showUpdate;
+
+		[ObservableProperty]
+		bool _showRemove;
+
+		internal void UpdateFromModel()
+		{
+			Name = _item.Name;
+			Description = _item.Description;
+
+			PendingToolDeploymentInfo? pending = _item.Pending;
+			if (pending != null)
+			{
+				if (pending.Message != null)
+				{
+					Status = pending.Message;
+				}
+				else if (pending.Deployment == null)
+				{
+					Status = "Removing...";
+				}
+				else
+				{
+					Status = $"Updating to {pending.Deployment.Version}...";
+				}
+			}
+			else
+			{
+				ToolDeploymentInfo? current = _item.Current;
+				if (current != null)
+				{
+					Status = current.Version;
+				}
+				else
+				{
+					Status = String.Empty;
+				}
+			}
+
+			ShowAdd = _item.Latest != null && _item.Current == null;
+			ShowUpdate = _item.Latest != null && _item.Current != null && _item.Latest.Id != _item.Current.Id;
+			ShowRemove = _item.Current != null;
+		}
+
+		public void Add()
+			=> _item.Install();
+
+		public void Remove()
+			=> _item.Uninstall();
+
+		public void Update()
+			=> _item.Install();
+	}
+}

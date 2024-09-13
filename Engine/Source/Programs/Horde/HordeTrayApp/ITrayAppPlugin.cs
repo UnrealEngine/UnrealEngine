@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using Avalonia.Controls;
+using FluentAvalonia.UI.Controls;
 
 namespace HordeTrayApp
 {
@@ -16,7 +17,10 @@ namespace HordeTrayApp
 	/// <summary>
 	/// Reported status of a plugin
 	/// </summary>
-	record class TrayAppPluginStatus(TrayAppPluginState State, string? Message);
+	record class TrayAppPluginStatus(TrayAppPluginState State, string? Message)
+	{
+		public static TrayAppPluginStatus Default { get; } = new TrayAppPluginStatus(TrayAppPluginState.Undefined, null);
+	}
 
 	/// <summary>
 	/// Plugin for the tray app
@@ -24,36 +28,28 @@ namespace HordeTrayApp
 	interface ITrayAppPlugin : IAsyncDisposable
 	{
 		/// <summary>
+		/// Name of the plugin to show in the settings page
+		/// </summary>
+		string Name { get; }
+
+		/// <summary>
+		/// Icon to show on the settings page
+		/// </summary>
+		IconSource Icon { get; }
+
+		/// <summary>
 		/// Get the current status of this plugin
 		/// </summary>
 		TrayAppPluginStatus GetStatus();
 
 		/// <summary>
+		/// Create a settings page for this plugin
+		/// </summary>
+		Control CreateSettingsPage(SettingsContext context);
+
+		/// <summary>
 		/// Allow the plugin to customize the tray icon context menu
 		/// </summary>
 		void PopulateContextMenu(NativeMenu contextMenu);
-	}
-
-	/// <summary>
-	/// Plugin for the tray app
-	/// </summary>
-	abstract class TrayAppPluginBase : ITrayAppPlugin
-	{
-		/// <inheritdoc/>
-		public virtual TrayAppPluginStatus GetStatus()
-		{
-			return new TrayAppPluginStatus(TrayAppPluginState.Undefined, null);
-		}
-
-		/// <inheritdoc/>
-		public virtual void PopulateContextMenu(NativeMenu contextMenu)
-		{
-		}
-
-		/// <inheritdoc/>
-		public virtual ValueTask DisposeAsync()
-		{
-			return default;
-		}
 	}
 }
