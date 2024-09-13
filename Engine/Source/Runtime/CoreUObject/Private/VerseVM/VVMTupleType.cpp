@@ -5,6 +5,7 @@
 #include "VerseVM/VVMTupleType.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMVerse.h"
 
 namespace Verse
@@ -61,7 +62,32 @@ void VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Scope, TWri
 {
 	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
 	check(Environment);
-	Environment->CreateUStruct(Context, this, Scope, Result);
+
+	// Create package for the struct
+	EVersePackageType PackageType;
+	FString PackageName = Verse::FPackageName::GetUClassPackagePath(*Scope->GetName().AsString(), *FString(GetUEMangledName().AsStringView()), &PackageType);
+	UPackage* Package = Scope->GetOrCreateUPackage(Context, *PackageName);
+
+	// Create the UE struct
+	UVerseStruct* UeStruct = NewObject<UVerseStruct>(Package, FName(GetUEMangledName().AsStringView()), RF_Public /* | RF_Transient*/);
+	Result.Set(Context, UeStruct);
+
+#if WITH_EDITOR
+	UeStruct->SetMetaData(TEXT("IsBlueprintBase"), TEXT("false"));
+#endif
+
+	// Generate properties
+	FField** PrevProperty = &UeStruct->ChildProperties;
+	for (uint32 Index = 0; Index < NumElements; ++Index)
+	{
+		FProperty* FieldProperty = Environment->CreateProperty(Context, Scope, UeStruct, FUtf8String::Printf("Elem%d", Index), GetElementTypes()[Index].Get(), true);
+		*PrevProperty = FieldProperty;
+		PrevProperty = &FieldProperty->Next;
+	}
+
+	// Finalize struct
+	UeStruct->Bind();
+	UeStruct->StaticLink(/*bRelinkExistingProperties =*/true);
 }
 
 } // namespace Verse

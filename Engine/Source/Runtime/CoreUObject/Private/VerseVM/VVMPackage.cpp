@@ -17,6 +17,53 @@
 namespace Verse
 {
 
+namespace Private
+{
+const TCHAR* AdornPackageName(const TCHAR* PackageName, Verse::EPackageStage Stage, FString& ScratchSpace)
+{
+	using namespace Verse;
+
+	static uint32 DeadPackageNameNumber = 0;
+
+	if (Stage == EPackageStage::Global)
+	{
+		return PackageName;
+	}
+
+	ScratchSpace = PackageName;
+
+	// Locate the third slash
+	int ThirdSlash = 0;
+	for (int Index = 0; ThirdSlash < ScratchSpace.Len(); ++ThirdSlash)
+	{
+		if (ScratchSpace[ThirdSlash] == '/')
+		{
+			++Index;
+			if (Index == 3)
+			{
+				break;
+			}
+		}
+	}
+	ensure(ThirdSlash < ScratchSpace.Len()); // we are expecting "/a/b/..." but were unable to find the third slash
+
+	if (Stage == EPackageStage::Temp)
+	{
+		ScratchSpace.InsertAt(ThirdSlash, TEXT("_TEMP"));
+	}
+	else if (Stage == EPackageStage::Dead)
+	{
+		ScratchSpace.InsertAt(ThirdSlash, TEXT("_DEAD"));
+		ScratchSpace.Appendf(TEXT("_%d"), ++DeadPackageNameNumber);
+	}
+	else
+	{
+		ensure(!"Unexpected value for the package stage");
+	}
+	return *ScratchSpace;
+}
+} // namespace Private
+
 DEFINE_DERIVED_VCPPCLASSINFO(VPackage);
 TGlobalTrivialEmergentTypePtr<&VPackage::StaticCppClassInfo> VPackage::GlobalTrivialEmergentType;
 
@@ -34,7 +81,7 @@ UPackage* VPackage::GetOrCreateUPackage(FAllocationContext Context, const TCHAR*
 		IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
 		ensure(Environment);
 		FString ScratchSpace;
-		const TCHAR* AdornedPackageName = Environment->AdornPackageName(UEPackageName, PackageStage, ScratchSpace);
+		const TCHAR* AdornedPackageName = Private::AdornPackageName(UEPackageName, PackageStage, ScratchSpace);
 		Package = Environment->CreateUPackage(Context, AdornedPackageName);
 		UPackageMap.AddValue(Context, Utf8PackageName, VValue(Package));
 	}
@@ -57,8 +104,6 @@ void VPackage::SetStage(EPackageStage InPackageStage)
 		return;
 	}
 	PackageStage = InPackageStage;
-	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
-	ensure(Environment);
 	for (uint32 Index = UPackageMap.Num(); Index-- > 0;)
 	{
 		const VArray& Utf8PackageName = UPackageMap.GetName(Index);
@@ -68,7 +113,7 @@ void VPackage::SetStage(EPackageStage InPackageStage)
 			UPackage* Package = Cast<UPackage>(PackageValue.AsUObject());
 			FString UPackageName = Utf8PackageName.AsString();
 			FString ScratchSpace;
-			const TCHAR* AdornedPackageName = Environment->AdornPackageName(*UPackageName, PackageStage, ScratchSpace);
+			const TCHAR* AdornedPackageName = Private::AdornPackageName(*UPackageName, PackageStage, ScratchSpace);
 			Package->Rename(AdornedPackageName);
 		}
 	}

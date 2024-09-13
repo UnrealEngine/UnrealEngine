@@ -21,6 +21,7 @@
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMTypeCreator.h"
 #include "VerseVM/VVMValuePrinting.h"
@@ -470,6 +471,16 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForImportedNativeStruct(FAllocatio
 	return *NewEmergentType;
 }
 
+namespace Private
+{
+FUtf8StringView GetQualifiedClassName(const VClass* Class)
+{
+	FUtf8StringView QualifiedClassName = !Class->GetUEMangledName().IsEmpty() ? Class->GetUEMangledName() : Class->ExtractClassName();
+	ensure(QualifiedClassName.Len() > 0);
+	return QualifiedClassName;
+}
+} // namespace Private
+
 UStruct* VClass::CreateUStruct(FAllocationContext Context)
 {
 	ensure(!AssociatedUStruct); // Caller must ensure that this is not already set
@@ -478,9 +489,258 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 
 	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
 	check(Environment);
-	Environment->CreateUStruct(Context, this, AssociatedUStruct);
 
-	return GetUStruct<UStruct>();
+	// Create package for the class/struct
+
+	UPackage* Package = nullptr;
+	FUtf8StringView ClassNameText;
+	if (Scope)
+	{
+		// If we do have a scope, the package name might be influenced by the qualified/mangled class name.
+		FUtf8StringView QualifiedClassName = Private::GetQualifiedClassName(this);
+		EVersePackageType PackageType;
+		FString PackageName = Verse::FPackageName::GetUClassPackagePath(*Scope->GetName().AsString(), *FString(QualifiedClassName), &PackageType);
+
+		Package = Scope->GetOrCreateUPackage(Context, *PackageName);
+		ClassNameText = PackageType == EVersePackageType::VNI ? QualifiedClassName : ExtractClassName();
+	}
+	else
+	{
+		// If we have no scope, then use the transient package that the raw class name
+		Package = GetTransientPackage();
+		ClassNameText = ExtractClassName();
+	}
+
+	const FName UeClassFName = ClassNameText.Len() > 0 ? FName(ClassNameText) : NAME_None;
+
+	// Create the UE class/struct
+
+	UStruct* UeClassOrStruct = nullptr;
+	UVerseStruct* UeStruct = nullptr;
+	UVerseClass* UeClass = nullptr;
+	if (IsStruct())
+	{
+		// Create the UE script struct
+
+		UeClassOrStruct = UeStruct = NewObject<UVerseStruct>(Package, UeClassFName, RF_Public /* | RF_Transient*/);
+		AssociatedUStruct.Set(Context, UeStruct);
+
+		if (IsNative())
+		{
+			UeStruct->VerseClassFlags |= VCLASS_NativeBound;
+		}
+	}
+	else
+	{
+		// Create the UE class
+
+		UeClassOrStruct = UeClass = NewObject<UVerseClass>(Package, UeClassFName, RF_Public /* | RF_Transient*/);
+		AssociatedUStruct.Set(Context, UeClass);
+		UeClass->Class.Set(Context, this);
+
+		if (GetKind() == VClass::EKind::Interface)
+		{
+			UeClass->ClassFlags |= CLASS_Interface;
+		}
+
+		if (IsNative())
+		{
+			UeClass->SolClassFlags |= VCLASS_NativeBound;
+		}
+
+		// Also create UE classes for the superclass and for interfaces
+		UClass* SuperUClass;
+		uint32 FirstInterfaceIndex;
+		if (NumInherited > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
+		{
+			SuperUClass = Inherited[0]->GetOrCreateUStruct<UClass>(Context);
+			FirstInterfaceIndex = 1;
+		}
+		else
+		{
+			SuperUClass = UObject::StaticClass();
+			FirstInterfaceIndex = 0;
+		}
+		UeClass->SetSuperStruct(SuperUClass);
+		UeClass->PropertyLink = SuperUClass->PropertyLink;
+
+		uint32 NumDirectInterfaces = NumInherited - FirstInterfaceIndex;
+		UeClass->Interfaces.Reserve(NumDirectInterfaces);
+		for (uint32 Index = FirstInterfaceIndex; Index < NumInherited; ++Index)
+		{
+			VClass* InheritedClass = Inherited[Index].Get();
+			V_DIE_UNLESS(InheritedClass->GetKind() == VClass::EKind::Interface);
+
+			UClass* InheritedUClass = InheritedClass->GetOrCreateUStruct<UClass>(Context);
+
+			// Note: We always set PointerOffset to 0 here even though the interface might be native and have non-zero PointerOffset
+			// This is because PointerOffset is not currently used anywhere with relevance to Verse generated code
+			UeClass->Interfaces.Emplace(InheritedUClass, 0, false);
+		}
+
+		// Compute transitive closure of interface hierarchy
+		// Each of the added interfaces already has a respective transitive closure so all we need is to merge
+		for (uint32 Index = 0; Index < NumDirectInterfaces; ++Index)
+		{
+			uint32 NumCurrentInterfaces = UeClass->Interfaces.Num();
+			for (const FImplementedInterface& SuperInterface : UeClass->Interfaces[Index].Class->Interfaces)
+			{
+				for (uint32 CompareIndex = 0; CompareIndex < NumCurrentInterfaces; ++CompareIndex)
+				{
+					if (UeClass->Interfaces[CompareIndex].Class == SuperInterface.Class)
+					{
+						goto AlreadyExists;
+					}
+				}
+				// Note: We just copy PointerOffset from the super interface here which is technically wrong
+				// But since it's unused this should cause no issues
+				UeClass->Interfaces.Emplace(SuperInterface);
+			AlreadyExists:;
+			}
+		}
+	}
+
+#if WITH_EDITOR
+	UeClassOrStruct->SetMetaData(TEXT("IsBlueprintBase"), TEXT("false"));
+#endif
+
+	// Populate shape and class members
+
+	FField** PrevProperty = &UeClassOrStruct->ChildProperties;
+
+	VShape* SuperShape = nullptr;
+	if (UeClass)
+	{
+		if (UVerseClass* SuperVerseUClass = Cast<UVerseClass>(UeClass->GetSuperStruct()))
+		{
+			SuperShape = SuperVerseUClass->Shape.Get();
+		}
+	}
+
+	VShape::FieldsMap Fields;
+	for (uint32 Index = 0; Index < Constructor->NumEntries; ++Index)
+	{
+		VConstructor::VEntry& Entry = Constructor->Entries[Index];
+		if (VUniqueString* FieldName = Entry.Name.Get())
+		{
+			// UObjects store data fields as properties in the object, and methods in the function map.
+			if (Entry.bDynamic || !Entry.IsMethod())
+			{
+				// Dynamic fields are not allowed in interfaces
+				V_DIE_UNLESS(GetKind() != VClass::EKind::Interface);
+
+				const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(*FieldName) : nullptr;
+				if (SuperEntry)
+				{
+					// If the super shape has it, recycle the same property
+					checkSlow(SuperEntry->IsProperty());
+					Fields.Add({Context, FieldName}, *SuperEntry);
+				}
+				else
+				{
+					// Otherwise create a new property for it
+					FProperty* FieldProperty = Environment->CreateProperty(Context, GetScope(), UeClassOrStruct, FieldName->AsStringView(), Entry.Type.Get(), Entry.bNative);
+
+					// If needed update the property flags prior to finalizing the UClass
+					if (Entry.bDynamic && !Entry.Value.Get())
+					{
+						// For the editor: This property has no default and therefore must be specified
+						FieldProperty->PropertyFlags |= EPropertyFlags::CPF_RequiredParm;
+					}
+
+					// Link the newly created property to the property list
+					*PrevProperty = FieldProperty;
+					PrevProperty = &FieldProperty->Next;
+
+					if (Entry.Type->PropertyType == Verse::EPropertyType::Pointer)
+					{
+						Fields.Add({Context, FieldName}, VShape::VEntry::PropertyVar(FieldProperty));
+					}
+					else
+					{
+						Fields.Add({Context, FieldName}, VShape::VEntry::Property(FieldProperty));
+					}
+				}
+			}
+			else
+			{
+				// TODO: Create a UFunction wrapping Entry.Value and add it to the UClass FuncMap
+
+				Fields.Add({Context, FieldName}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
+			}
+		}
+	}
+	VShape* Shape = VShape::New(Context, MoveTemp(Fields));
+
+	// Finalize class/struct
+
+	UeClassOrStruct->Bind();
+	UeClassOrStruct->StaticLink(/*bRelinkExistingProperties =*/true);
+
+	if (UeClass)
+	{
+		UeClass->ClassConfigName = UeClass->GetSuperClass()->ClassConfigName;
+	}
+
+	// Bind the class if native.  This will adjust the offsets for all the properties to point
+	// to the actual location of the data in the native C++ class.
+	if (IsNative())
+	{
+		Environment->TryBindNativeStruct(GetScope(), UeClassOrStruct);
+	}
+
+	if (UeClass)
+	{
+		UeClass->Shape.Set(Context, *Shape);
+
+		// Collect all UObjects referenced by FProperties and assemble the GC token stream
+
+		UeClass->CollectBytecodeAndPropertyReferencedObjectsRecursively();
+		UeClass->AssembleReferenceTokenStream(/*bForce=*/true);
+
+		// Setup the CDO
+
+		check(UeClass->GetDefaultObject(false) == nullptr);
+		UObject* CDO = UeClass->GetDefaultObject();
+		V_DIE_UNLESS(CDO);
+		FOpResult InitResult = InitInstance(Context, *Shape, CDO);
+		V_DIE_UNLESS(InitResult.Kind == FOpResult::Return);
+	}
+	if (UeStruct)
+	{
+		VEmergentType* EmergentType = VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo);
+
+		UScriptStruct::ICppStructOps* CppStructOps = UeStruct->GetCppStructOps();
+		V_DIE_UNLESS(CppStructOps->GetAlignment() <= VObject::DataAlignment);
+		// We cannot handle native ARO yet.
+		V_DIE_IF(CppStructOps->HasAddStructReferencedObjects());
+
+		for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+		{
+			switch (It->Value.Type)
+			{
+				case EFieldType::FProperty:
+				{
+					// We cannot handle native schema-based references yet.
+					TArray<const FStructProperty*> EncounteredStructProps;
+					V_DIE_IF(It->Value.UProperty->ContainsObjectReference(EncounteredStructProps));
+					break;
+				}
+				case EFieldType::FVerseProperty:
+					// These are traced by VNativeStruct.
+					break;
+				case EFieldType::Offset:
+				case EFieldType::FPropertyVar:
+				case EFieldType::Constant:
+					V_DIE("Unexpected field type in a native struct");
+					break;
+			}
+		}
+
+		UeStruct->EmergentType.Set(Context, EmergentType);
+	}
+
+	return UeClassOrStruct;
 }
 
 FOpResult VClass::InitInstance(FAllocationContext Context, VShape& Shape, void* Data) const

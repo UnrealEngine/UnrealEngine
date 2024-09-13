@@ -14,7 +14,6 @@
 
 class UObject;
 class UVerseVMClass;
-class FVerseVMEngineEnvironment;
 
 namespace Verse
 {
@@ -181,8 +180,6 @@ public:
 	COREUOBJECT_API static VClass& New(FAllocationContext Context, VPackage* Scope, VArray* Name, VArray* UEMangledName, UStruct* ImportStruct, bool bNative, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor);
 
 private:
-	friend class ::FVerseVMEngineEnvironment;
-
 	VClass(FAllocationContext Context, VPackage* InScope, VArray* InName, VArray* InUEMangledName, UStruct* InImportStruct, bool bInNative, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor);
 
 	/// Append to `Entries` those elements of `Base` which are not already overridden, indicated by `Fields`.

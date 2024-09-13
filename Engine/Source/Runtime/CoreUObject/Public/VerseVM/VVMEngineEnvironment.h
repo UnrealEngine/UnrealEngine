@@ -45,22 +45,19 @@ public:
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// Collect property information during code generation.
-	virtual VPropertyType* CollectPropertyInfo(FAllocationContext Context, CSymbolToResult* Environment, const uLang::CTypeBase* Type, VPackage* Scope) = 0;
+	virtual VPropertyType* CollectPropertyInfo(FAllocationContext Context, CSymbolToResult* Environment, VPackage* Scope, const uLang::CTypeBase* Type) = 0;
+
+	// Create a property
+	virtual FProperty* CreateProperty(FAllocationContext Context, VPackage* Scope, UStruct* Struct, FUtf8StringView PropertyName, const VPropertyType* Type, bool bIsNative) = 0;
 
 	// Bind a native module, class, or struct.
 	virtual void TryBindNativeAsset(FAllocationContext Context, const FTopLevelAssetPath& Path) = 0;
 
-	// Given a UPackage name, adjust the name when the package stage is either DEAD or TEMP.
-	virtual const TCHAR* AdornPackageName(const TCHAR* PackageName, EPackageStage Stage, FString& ScratchSpace) = 0;
+	// Bind a native structure
+	virtual void TryBindNativeStruct(VPackage* Scope, UStruct* Struct) = 0;
 
 	// Create a new UPackage with the given package name
 	virtual UPackage* CreateUPackage(FAllocationContext Context, const TCHAR* PackageName) = 0;
-
-	// Create a new UClass/UScriptStruct from an existing VClass during native binding or for CVarUObjectProbability.
-	virtual void CreateUStruct(FAllocationContext Context, VClass* Class, TWriteBarrier<VValue>& Result) = 0;
-
-	// Create a new UScriptStruct for a given tuple type
-	virtual void CreateUStruct(FAllocationContext Context, VTupleType* Tuple, VPackage* Scope, TWriteBarrier<VValue>& Result) = 0;
 #endif // WITH_VERSE_VM
 };
 } // namespace Verse
