@@ -250,7 +250,7 @@ void FVisualLogEntry::AddSegment(const FVector& Start, const FVector& End, const
 	ElementsToDraw.Add(Element);
 }
 
-void FVisualLogEntry::AddArrow(const FVector& Start, const FVector& End, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
+void FVisualLogEntry::AddArrow(const FVector& Start, const FVector& End, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, const uint16 Mag)
 {
 	FVisualLogShapeElement Element(EVisualLoggerShapeElement::Arrow);
 	Element.Category = CategoryName;
@@ -260,10 +260,11 @@ void FVisualLogEntry::AddArrow(const FVector& Start, const FVector& End, const F
 	Element.Points.Add(Start);
 	Element.Points.Add(End);
 	Element.Verbosity = Verbosity;
+	Element.Mag = Mag;
 	ElementsToDraw.Add(Element);
 }
 
-void FVisualLogEntry::AddCircle(const FVector& Center, const FVector& UpAxis, const float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, const uint16 Thickness)
+void FVisualLogEntry::AddCircle(const FVector& Center, const FVector& UpAxis, const float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, const uint16 Thickness, bool bInUseWires)
 {
 	FVisualLogShapeElement Element(EVisualLoggerShapeElement::Circle);
 	Element.Category = CategoryName;
@@ -274,6 +275,7 @@ void FVisualLogEntry::AddCircle(const FVector& Center, const FVector& UpAxis, co
 	Element.Points.Add(Center);
 	Element.Points.Add(UpAxis);
 	Element.Points.Add(FVector(Radius, 0., 0.));
+	Element.Type = bInUseWires ? EVisualLoggerShapeElement::WireCircle : EVisualLoggerShapeElement::Circle;
 	Element.Verbosity = Verbosity;
 	ElementsToDraw.Add(Element);
 }

@@ -62,14 +62,52 @@ public:
 
 	FORCEINLINE static bool PointInView(const FVector& Location, const FSceneView* View)
 	{
-		return View ? View->ViewFrustum.IntersectBox(Location, FVector::ZeroVector) : false;
+		return View ? PointInFrustum(Location, View->ViewFrustum) : false;
 	}
 
-	FORCEINLINE static bool PointInRange(const FVector& Start, const FSceneView* View, float Range)
+	FORCEINLINE static bool SegmentInView(const FVector& StartPoint, const FVector& EndPoint, const FSceneView* View)
+	{
+		return View ? SegmentInFrustum(StartPoint, EndPoint, View->ViewFrustum) : false;
+	}
+
+	FORCEINLINE static bool BoxInView(const FVector& Origin, const FVector& Extent, const FSceneView* View)
+	{
+		return View ? BoxInFrustum(Origin, Extent, View->ViewFrustum) : false;
+	}
+
+	FORCEINLINE static bool SphereInView(const FVector& Center, double Radius, const FSceneView* View)
+	{
+		return View ? SphereInFrustum(Center, Radius, View->ViewFrustum) : false;
+	}
+
+	FORCEINLINE static bool PointInFrustum(const FVector& Location, const FConvexVolume& ViewFrustum)
+	{
+		return ViewFrustum.IntersectPoint(Location);
+	}
+
+	FORCEINLINE static bool SegmentInFrustum(const FVector& StartPoint, const FVector& EndPoint, const FConvexVolume& ViewFrustum)
+	{
+		return ViewFrustum.IntersectLineSegment(StartPoint, EndPoint);
+	}
+
+	FORCEINLINE static bool BoxInFrustum(const FVector& Origin, const FVector& Extent, const FConvexVolume& ViewFrustum)
+	{
+		return ViewFrustum.IntersectBox(Origin, Extent);
+	}
+
+	FORCEINLINE static bool SphereInFrustum(const FVector& Center, double Radius, const FConvexVolume& ViewFrustum)
+	{
+		return ViewFrustum.IntersectSphere(Center, static_cast<float>(Radius));
+	}
+
+	FORCEINLINE static bool PointInRange(const FVector& Start, const FSceneView* View, double Range)
 	{
 		return FVector::DistSquared(Start, View->ViewMatrices.GetViewOrigin()) <= FMath::Square(Range);
 	}
 
+	// Create a new frustum out of the view, taking into account the far clipping distance (if InFarClippingDistance > 0.0) 
+	ENGINE_API static FConvexVolume AdjustViewFrustumForFarClipping(const FSceneView* InView, double InFarClippingDistance);
+	
 	struct FMaterialCache
 	{
 		FMaterialCache(FMeshElementCollector& InCollector, bool bUseLight = false, UMaterial* InMaterial = nullptr);
@@ -97,6 +135,26 @@ public:
 		float Thickness;
 
 		ENGINE_API void Draw(FPrimitiveDrawInterface* PDI) const;
+	};
+
+	/** Struct to hold info about circles to render. */
+	struct FCircle
+	{
+		FCircle(const FVector& InCenter, const FVector& InAxis, const float InRadius, const FColor& InColor, EDrawType InDrawTypeOverride = EDrawType::Invalid)
+			: Center(InCenter)
+			, Axis(InAxis)
+			, Radius(InRadius)
+			, Color(InColor)
+			, DrawTypeOverride(InDrawTypeOverride)
+		{}
+
+		ENGINE_API void Draw(FPrimitiveDrawInterface* PDI, EDrawType InDrawType, uint32 InDrawAlpha, FMaterialCache& MaterialCache, int32 ViewIndex, FMeshElementCollector& Collector) const;
+
+		FVector Center;
+		FVector Axis;
+		float Radius;
+		FColor Color;
+		EDrawType DrawTypeOverride = EDrawType::Invalid;
 	};
 
 	/** Struct to hold info about boxes to render. */
@@ -148,7 +206,7 @@ public:
 	/** Struct to hold info about lined stars to render. */
 	struct FWireStar
 	{
-		FWireStar(const FVector &InPosition, const FColor &InColor, const float &InSize)
+		FWireStar(const FVector &InPosition, const FColor &InColor, const float InSize)
 			: Position(InPosition)
 			, Color(InColor)
 			, Size(InSize) 
@@ -164,17 +222,22 @@ public:
 	/** Struct to hold info about arrowed lines to render. */
 	struct FArrowLine
 	{
-		FArrowLine(const FVector &InStart, const FVector &InEnd, const FColor &InColor) 
+		FArrowLine(const FVector &InStart, const FVector &InEnd, const FColor &InColor, const float InMag = 0.0f) 
 			: Start(InStart)
 			, End(InEnd)
 			, Color(InColor) 
+			, Mag(InMag > 0.0f ? InMag : 8.0f) // default to a Mag of 8.0 as it used to be the default in the past
 		{}
 
-		ENGINE_API void Draw(FPrimitiveDrawInterface* PDI, const float Mag) const;
+		ENGINE_API void Draw(FPrimitiveDrawInterface* PDI) const;
+
+		UE_DEPRECATED(5.6, "Use the other Draw function and pass the proper data in the constructor")
+		ENGINE_API void Draw(FPrimitiveDrawInterface* PDI, const float InMag) const;
 
 		FVector Start;
 		FVector End;
 		FColor Color;
+		float Mag;
 	};
 
 	/** Struct to gold info about dashed lines to render. */
@@ -251,8 +314,9 @@ public:
 
 	struct FMesh
 	{
-		TArray<FDynamicMeshVertex>	Vertices;
+		TArray<FDynamicMeshVertex> Vertices;
 		TArray <uint32> Indices;
+		FBox Box = FBox(ForceInit);
 		FColor Color;
 	};
 
@@ -283,6 +347,7 @@ public:
 	TArray<FDebugLine> Lines;
 	TArray<FDashedLine>	DashedLines;
 	TArray<FArrowLine> ArrowLines;
+	TArray<FCircle> Circles;
 	TArray<FWireCylinder> Cylinders;
 	TArray<FWireStar> Stars;
 	TArray<FDebugBox> Boxes;
@@ -299,6 +364,7 @@ public:
 	FDelegateHandle DebugTextDrawingDelegateHandle;
 	EDrawType DrawType;
 	uint32 DrawAlpha;
+	double FarClippingDistance = 0.0;
 
 	TWeakObjectPtr<UMaterial> SolidMeshMaterial;
 
@@ -313,6 +379,7 @@ struct FDebugDrawDelegateHelper
 		: State(UndefinedState)
 		, ViewFlagName(TEXT("Game"))
 		, TextWithoutShadowDistance(1500)
+		, FarClippingDistance(0.0)
 	{}
 
 	virtual ~FDebugDrawDelegateHelper() {}
@@ -330,6 +397,7 @@ public:
 		ViewFlagName = InSceneProxy->ViewFlagName;
 		TextWithoutShadowDistance = InSceneProxy->TextWithoutShadowDistance;
 		State = (State == UndefinedState) ? InitializedState : State;
+		FarClippingDistance = InSceneProxy->FarClippingDistance;
 	}
 
 	UE_DEPRECATED(5.0, "This method is deprecated. Call RequestRegisterDebugDrawDelegate or override RegisterDebugDrawDelegateInternal instead.")
@@ -369,6 +437,7 @@ protected:
 	void ResetTexts() { Texts.Reset(); }
 	const TextArray& GetTexts() const { return Texts; }
 	float GetTextWithoutShadowDistance() const {return TextWithoutShadowDistance; }
+	double GetFarClippingDistance() const { return FarClippingDistance; }
 
 protected:
 	FDebugDrawDelegate DebugTextDrawingDelegate;
@@ -386,4 +455,5 @@ private:
 	TextArray Texts;
 	FString ViewFlagName;
 	float TextWithoutShadowDistance;
+	double FarClippingDistance;
 };

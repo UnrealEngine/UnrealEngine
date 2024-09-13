@@ -4,8 +4,12 @@
 #include "Styling/AppStyle.h"
 #include "Framework/MultiBox/MultiBoxDefs.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Widgets/Input/SNumericEntryBox.h"
 #include "LogVisualizerStyle.h"
+#include "LogVisualizerPublic.h"
 #include "VisualLoggerCommands.h"
+#include "VisualLoggerRenderingActor.h"
+#include "VisualLoggerDatabase.h"
 #define LOCTEXT_NAMESPACE "SVisualLoggerToolbar"
 
 /* SVisualLoggerToolbar interface
@@ -42,9 +46,38 @@ TSharedRef<SWidget> SVisualLoggerToolbar::MakeToolbar(const TSharedRef<FUIComman
 		ToolBarBuilder.AddToolBarButton(FVisualLoggerCommands::Get().ResetData, NAME_None, LOCTEXT("ResetData", "Clear"), TAttribute<FText>(), FSlateIcon(FLogVisualizerStyle::Get().GetStyleSetName(), TEXT("Toolbar.Remove")));
 		ToolBarBuilder.AddToolBarButton(FVisualLoggerCommands::Get().ToggleGraphs, NAME_None, LOCTEXT("ToggleGraphs", "Graphs"), TAttribute<FText>(), FSlateIcon(FLogVisualizerStyle::Get().GetStyleSetName(), TEXT("Toolbar.Graphs")));
 		ToolBarBuilder.AddToolBarButton(FVisualLoggerCommands::Get().Refresh, NAME_None, LOCTEXT("ForceRefresh", "Refresh"), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Refresh"));
+
+		ToolBarBuilder.AddSeparator();
+		ToolBarBuilder.AddToolBarWidget(MakeClippingDistanceWidget(), LOCTEXT("FarClippingDistance", "Far Clipping Distance"), /*InTutorialHighlightName = */NAME_None, /*bInSearchable = */true, LOCTEXT("FarClipDistanceTooltip", "Max distance after which visual log items will stop being rendered (ignored if <=0). This can help performance/visibility in situations where lots of visual logs are displayed on screen."));
 	}
 
 	return ToolBarBuilder.MakeWidget();
+}
+
+TSharedRef<SWidget> SVisualLoggerToolbar::MakeClippingDistanceWidget()
+{
+	return SNew(SSpinBox<double>)
+		.MinValue(0.0)
+		.Delta(10.0f)
+		.MinDesiredWidth(70.0f)
+		.Justification(ETextJustify::Center)
+		.Value_Lambda([]()
+			{
+				AVisualLoggerRenderingActor* HelperActor = Cast<AVisualLoggerRenderingActor>(FVisualLoggerEditorInterface::Get()->GetHelperActor(FLogVisualizer::Get().GetWorld()));
+				if (ensure(HelperActor != nullptr))
+				{
+					return HelperActor->GetFarClippingDistance();
+				}
+				return 0.0;
+			})
+		.OnValueChanged_Lambda([](double Value)
+			{
+				AVisualLoggerRenderingActor* HelperActor = Cast<AVisualLoggerRenderingActor>(FVisualLoggerEditorInterface::Get()->GetHelperActor(FLogVisualizer::Get().GetWorld()));
+				if (ensure(HelperActor != nullptr))
+				{
+					HelperActor->SetFarClippingDistance(Value);
+				}
+			});
 }
 
 #undef LOCTEXT_NAMESPACE

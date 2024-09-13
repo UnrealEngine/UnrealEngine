@@ -38,4 +38,6 @@ protected:
 	* @return The toolbar widget.
 	*/
 	TSharedRef<SWidget> MakeToolbar(const TSharedRef<FUICommandList>& CommandList);
+
+	TSharedRef<SWidget> MakeClippingDistanceWidget();
 };

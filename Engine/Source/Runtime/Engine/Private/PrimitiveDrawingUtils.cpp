@@ -500,6 +500,73 @@ void DrawCone(FPrimitiveDrawInterface* PDI,const FMatrix& ConeToWorld, float Ang
 	}
 }
 
+void BuildDiscVerts(const FVector& Center, const FVector& XAxis, const FVector& YAxis, double Radius, uint32 Sides, TArray<FDynamicMeshVertex>& OutVerts, TArray<uint32>& OutIndices)
+{
+	const float	AngleDelta = 2.0f * UE_PI / Sides;
+	FVector	LastVertex = Center + XAxis * Radius;
+	FVector	ZAxis = XAxis ^ YAxis;
+
+	FVector2D TC = FVector2D(0.0f, 0.0f);
+	float TCStep = 1.0f / Sides;
+
+	int32 BaseVertIndex = OutVerts.Num();
+
+	for (uint32 SideIndex = 0; SideIndex < Sides; SideIndex++)
+	{
+		const FVector Vertex = Center + (XAxis * FMath::Cos(AngleDelta * (SideIndex + 1)) + YAxis * FMath::Sin(AngleDelta * (SideIndex + 1))) * Radius;
+		FVector Normal = Vertex - Center;
+		Normal.Normalize();
+
+		FDynamicMeshVertex MeshVertex;
+
+		MeshVertex.Position = FVector3f(Vertex);
+		MeshVertex.TextureCoordinate[0] = FVector2f(TC);
+
+		MeshVertex.SetTangents(
+			(FVector3f)-ZAxis,
+			FVector3f((-ZAxis) ^ Normal),
+			(FVector3f)Normal
+		);
+
+		OutVerts.Add(MeshVertex); //Add bottom vertex
+
+		LastVertex = Vertex;
+		TC.X += TCStep;
+	}
+
+	//Add top triangles, in the style of a fan.
+	//Note if we wanted nice rendering of the caps then we need to duplicate the vertices and modify
+	//texture/tangent coordinates.
+	for (uint32 SideIndex = 1; SideIndex < Sides; SideIndex++)
+	{
+		int32 V0 = BaseVertIndex;
+		int32 V1 = BaseVertIndex + SideIndex;
+		int32 V2 = BaseVertIndex + ((SideIndex + 1) % Sides);
+
+		//bottom
+		OutIndices.Add(V0);
+		OutIndices.Add(V1);
+		OutIndices.Add(V2);
+	}
+}
+
+void GetDiscMesh(const FVector& Center, const FVector& XAxis, const FVector& YAxis, double Radius, int32 Sides, const FMaterialRenderProxy* MaterialRenderProxy, uint8 DepthPriority, int32 ViewIndex, FMeshElementCollector& Collector, HHitProxy* HitProxy)
+{
+	GetDiscMesh(FMatrix::Identity, Center, XAxis, YAxis, Radius, Sides, MaterialRenderProxy, DepthPriority, ViewIndex, Collector, HitProxy);
+}
+
+void GetDiscMesh(const FMatrix& ToWorld, const FVector& Center, const FVector& XAxis, const FVector& YAxis, double Radius, int32 Sides, const FMaterialRenderProxy* MaterialRenderProxy, uint8 DepthPriority, int32 ViewIndex, FMeshElementCollector& Collector, HHitProxy* HitProxy)
+{
+	TArray<FDynamicMeshVertex> MeshVerts;
+	TArray<uint32> MeshIndices;
+	BuildDiscVerts(Center, XAxis, YAxis, Radius, Sides, MeshVerts, MeshIndices);
+
+	FDynamicMeshBuilder MeshBuilder(Collector.GetFeatureLevel());
+	MeshBuilder.AddVertices(MeshVerts);
+	MeshBuilder.AddTriangles(MeshIndices);
+
+	MeshBuilder.GetMesh(ToWorld, MaterialRenderProxy, DepthPriority, false, false, true, ViewIndex, Collector, HitProxy);
+}
 
 void BuildCylinderVerts(const FVector& Base, const FVector& XAxis, const FVector& YAxis, const FVector& ZAxis, double Radius, double HalfHeight, uint32 Sides, TArray<FDynamicMeshVertex>& OutVerts, TArray<uint32>& OutIndices)
 {
@@ -988,7 +1055,7 @@ void DrawCircle(FPrimitiveDrawInterface* PDI, const FVector& Base, const FVector
 	const float	AngleDelta = 2.0f * UE_PI / NumSides;
 	FVector	LastVertex = Base + X * Radius;
 
-	for(int32 SideIndex = 0;SideIndex < NumSides;SideIndex++)
+	for(int32 SideIndex = 0; SideIndex < NumSides; SideIndex++)
 	{
 		const FVector Vertex = Base + (X * FMath::Cos(AngleDelta * (SideIndex + 1)) + Y * FMath::Sin(AngleDelta * (SideIndex + 1))) * Radius;
 		PDI->DrawTranslucentLine(LastVertex, Vertex, Color, DepthPriority, Thickness, DepthBias, bScreenSpace);
@@ -1089,7 +1156,7 @@ void DrawRectangle(class FPrimitiveDrawInterface* PDI, const FVector& Center, co
 
 void DrawWireSphere(class FPrimitiveDrawInterface* PDI, const FVector& Base, const FLinearColor& Color, double Radius, int32 NumSides, uint8 DepthPriority, float Thickness, float DepthBias, bool bScreenSpace)
 {
-	DrawCircle(PDI, Base, FVector(1,0,0), FVector(0,1,0), Color, Radius, NumSides, DepthPriority, Thickness, DepthBias, bScreenSpace);
+	DrawCircle(PDI, Base, FVector(1, 0, 0), FVector(0, 1, 0), Color, Radius, NumSides, DepthPriority, Thickness, DepthBias, bScreenSpace);
 	DrawCircle(PDI, Base, FVector(1, 0, 0), FVector(0, 0, 1), Color, Radius, NumSides, DepthPriority, Thickness, DepthBias, bScreenSpace);
 	DrawCircle(PDI, Base, FVector(0, 1, 0), FVector(0, 0, 1), Color, Radius, NumSides, DepthPriority, Thickness, DepthBias, bScreenSpace);
 }
@@ -1107,7 +1174,6 @@ void DrawWireSphere(class FPrimitiveDrawInterface* PDI, const FTransform& Transf
 	DrawCircle(PDI, Transform.GetLocation(), Transform.GetScaledAxis(EAxis::X), Transform.GetScaledAxis(EAxis::Z), Color, Radius, NumSides, DepthPriority, Thickness, DepthBias, bScreenSpace);
 	DrawCircle(PDI, Transform.GetLocation(), Transform.GetScaledAxis(EAxis::Y), Transform.GetScaledAxis(EAxis::Z), Color, Radius, NumSides, DepthPriority, Thickness, DepthBias, bScreenSpace);
 }
-
 
 void DrawWireSphereAutoSides(class FPrimitiveDrawInterface* PDI, const FTransform& Transform, const FLinearColor& Color, double Radius, uint8 DepthPriority, float Thickness, float DepthBias, bool bScreenSpace)
 {
