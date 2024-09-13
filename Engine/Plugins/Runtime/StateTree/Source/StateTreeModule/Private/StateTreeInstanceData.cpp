@@ -2,6 +2,7 @@
 
 #include "StateTreeInstanceData.h"
 #include "StateTreeExecutionTypes.h"
+#include "Debugger/StateTreeRuntimeValidationInstanceData.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "VisualLogger/VisualLogger.h"
@@ -83,7 +84,14 @@ namespace UE::StateTree
 // FStateTreeInstanceStorage
 //----------------------------------------------------------------//
 
+#if WITH_STATETREE_DEBUG
+FStateTreeInstanceStorage::FStateTreeInstanceStorage()
+	: RuntimeValidationData(MakePimpl<UE::StateTree::Debug::FRuntimeValidationInstanceData>())
+{
+}
+#else
 FStateTreeInstanceStorage::FStateTreeInstanceStorage() = default;
+#endif
 
 FStateTreeInstanceStorage::FStateTreeInstanceStorage(const FStateTreeInstanceStorage& Other)
 	: InstanceStructs(Other.InstanceStructs)
@@ -92,6 +100,9 @@ FStateTreeInstanceStorage::FStateTreeInstanceStorage(const FStateTreeInstanceSto
 	, EventQueue(MakeShared<FStateTreeEventQueue>(*Other.EventQueue))
 	, TransitionRequests(Other.TransitionRequests)
 	, GlobalParameters(Other.GlobalParameters)
+#if WITH_STATETREE_DEBUG
+	, RuntimeValidationData(MakePimpl<UE::StateTree::Debug::FRuntimeValidationInstanceData>(*Other.RuntimeValidationData))
+#endif
 {
 }
 
@@ -102,8 +113,14 @@ FStateTreeInstanceStorage::FStateTreeInstanceStorage(FStateTreeInstanceStorage&&
 	, EventQueue(Other.EventQueue)
 	, TransitionRequests(MoveTemp(Other.TransitionRequests))
 	, GlobalParameters(MoveTemp(Other.GlobalParameters))
+#if WITH_STATETREE_DEBUG
+	, RuntimeValidationData(MoveTemp(Other.RuntimeValidationData))
+#endif
 {
 	Other.EventQueue = MakeShared<FStateTreeEventQueue>();
+#if WITH_STATETREE_DEBUG
+	Other.RuntimeValidationData = MakePimpl<UE::StateTree::Debug::FRuntimeValidationInstanceData>();
+#endif
 }
 
 FStateTreeInstanceStorage& FStateTreeInstanceStorage::operator=(const FStateTreeInstanceStorage& Other)
@@ -267,6 +284,19 @@ void FStateTreeInstanceStorage::Reset()
 	ExecutionState.Reset();
 	TemporaryInstances.Reset();
 	GlobalParameters.Reset();
+
+#if WITH_STATETREE_DEBUG
+	RuntimeValidationData = MakePimpl<UE::StateTree::Debug::FRuntimeValidationInstanceData>();
+#endif
+}
+
+UE::StateTree::Debug::FRuntimeValidation FStateTreeInstanceStorage::GetRuntimeValidation() const
+{
+#if WITH_STATETREE_DEBUG
+	return UE::StateTree::Debug::FRuntimeValidation(RuntimeValidationData.Get());
+#else
+	return UE::StateTree::Debug::FRuntimeValidation();
+#endif
 }
 
 //----------------------------------------------------------------//

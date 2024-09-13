@@ -8,6 +8,7 @@
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeReference.h"
 #include "Containers/StaticArray.h"
+#include "Debugger/StateTreeDebug.h"
 #include "Debugger/StateTreeTrace.h"
 #include "Debugger/StateTreeTraceTypes.h"
 #include "Misc/ScopeExit.h"
@@ -117,6 +118,8 @@ FStateTreeExecutionContext::FStateTreeExecutionContext(UObject& InOwner, const U
 
 		InstanceDataStorage = &InstanceData.GetMutableStorage();
 		check(InstanceDataStorage);
+
+		InstanceDataStorage->GetRuntimeValidation().SetContext(&InOwner, &InStateTree);
 		
 		EventQueue = InstanceData.GetSharedMutableEventQueue();
 
@@ -264,6 +267,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(const FInstancedPropertyBa
 
 	// Initialize instance data. No active states yet, so we'll initialize the evals and global tasks.
 	InstanceData.Reset();
+
+	InstanceDataStorage->GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
 
 	if (!InitialParameters || !SetGlobalParameters(*InitialParameters))
 	{
@@ -434,7 +439,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Stop(EStateTreeRunStatus Complet
 		// Transition to Succeeded state.
 		FStateTreeTransitionResult Transition;
 		Transition.TargetState = FStateTreeStateHandle::FromCompletionStatus(CompletionStatus);
-		Transition.CurrentRunStatus = CompletionStatus;		
+		Transition.CurrentRunStatus = CompletionStatus;	
 		ExitState(Transition);
 
 		// No active states or global tasks anymore, reset frames.
@@ -1616,10 +1621,10 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 		FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
 		const UStateTree* CurrentStateTree = NextFrame.StateTree;
 
-		for (int32 Index = 0; Index < NextFrame.ActiveStates.Num() && Result != EStateTreeRunStatus::Failed; Index++)
+		for (int32 StateIndex = 0; StateIndex < NextFrame.ActiveStates.Num() && Result != EStateTreeRunStatus::Failed; StateIndex++)
 		{
-			const FStateTreeStateHandle CurrentHandle = NextFrame.ActiveStates[Index];
-			const FStateTreeStateHandle PreviousHandle = PreviousActiveStates.GetStateSafe(Index);
+			const FStateTreeStateHandle CurrentHandle = NextFrame.ActiveStates[StateIndex];
+			const FStateTreeStateHandle PreviousHandle = PreviousActiveStates.GetStateSafe(StateIndex);
 			const FCompactStateTreeState& State = CurrentStateTree->States[CurrentHandle.Index];
 
 			FCurrentlyProcessedStateScope StateScope(*this, CurrentHandle);
@@ -1656,8 +1661,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 			if (bIsEnteringState)
 			{
 				STATETREE_TRACE_STATE_EVENT(CurrentHandle, EStateTreeTraceEventType::OnEntering);
-				STATETREE_LOG(Log, TEXT("%*sState '%s' %s"), Index*UE::StateTree::DebugIndentSize, TEXT(""),
-					*DebugGetStatePath(Transition.NextActiveFrames, &NextFrame, Index),
+				STATETREE_LOG(Log, TEXT("%*sState '%s' %s"), StateIndex*UE::StateTree::DebugIndentSize, TEXT(""),
+					*DebugGetStatePath(Transition.NextActiveFrames, &NextFrame, StateIndex),
 					*UEnum::GetDisplayValueAsText(CurrentTransition.ChangeType).ToString());
 			}
 
@@ -1682,7 +1687,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 								// Use validated copy, since we test in situations where the sources are not always valid (e.g. enter conditions may try to access inactive parent state).
 								CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, ConditionInstanceView, Cond.BindingsBatch);
 							}
-								
+
+							UE_STATETREE_DEBUG_NODE_ENTERSTATE(this, CurrentFrame.StateTree, FStateTreeIndex16(ConditionIndex));
 							Cond.EnterState(*this, Transition);
 
 							// Reset copied properties that might contain object references.
@@ -1721,7 +1727,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(FStateTreeTransitionR
 
 				if (bIsEnteringState && bShouldCallStateChange)
 				{
-					STATETREE_LOG(Verbose, TEXT("%*s  Task '%s'"), Index*UE::StateTree::DebugIndentSize, TEXT(""), *Task.Name.ToString());
+					STATETREE_LOG(Verbose, TEXT("%*s  Task '%s'"), StateIndex*UE::StateTree::DebugIndentSize, TEXT(""), *Task.Name.ToString());
+					UE_STATETREE_DEBUG_NODE_ENTERSTATE(this, NextFrame.StateTree, FStateTreeIndex16(TaskIndex));
 
 					EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
 					{
@@ -1954,8 +1961,8 @@ void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Tra
 
 						if (bShouldCallStateChange)
 						{
-
 							STATETREE_LOG(Verbose, TEXT("%*s  Task '%s'"), Index*UE::StateTree::DebugIndentSize, TEXT(""), *Task.Name.ToString());
+							UE_STATETREE_DEBUG_NODE_EXITSTATE(this, CurrentStateTree, FStateTreeIndex16(TaskIndex));
 							{
 								QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_ExitState);
 								CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Task_ExitState);
@@ -1987,7 +1994,8 @@ void FStateTreeExecutionContext::ExitState(const FStateTreeTransitionResult& Tra
 									// Use validated copy, since we test in situations where the sources are not always valid (e.g. enter conditions may try to access inactive parent state).
 									CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, ConditionInstanceView, Cond.BindingsBatch);
 								}
-								
+
+								UE_STATETREE_DEBUG_NODE_EXITSTATE(this, CurrentFrame.StateTree, FStateTreeIndex16(ConditionIndex));
 								Cond.ExitState(*this, Transition);
 
 								// Reset copied properties that might contain object references.
@@ -2283,9 +2291,10 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartEvaluatorsAndGlobalTasks(FS
 				}
 
 				STATETREE_LOG(Verbose, TEXT("  Start: '%s'"), *Task.Name.ToString());
+				UE_STATETREE_DEBUG_NODE_ENTERSTATE(this, CurrentStateTree, FStateTreeIndex16(TaskIndex));
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_TreeStart);
-					const EStateTreeRunStatus TaskStatus = Task.EnterState(*this, Transition); 
+					const EStateTreeRunStatus TaskStatus = Task.EnterState(*this, Transition);
 
 					STATETREE_TRACE_TASK_EVENT(TaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnEntered, TaskStatus);
 
@@ -2395,6 +2404,7 @@ void FStateTreeExecutionContext::CallStopOnEvaluatorsAndGlobalTasks(const FState
 		if (TaskIndex <= LastInitializedTaskIndex.Get())
 		{
 			STATETREE_LOG(Verbose, TEXT("  Stop: '%s'"), *Task.Name.ToString());
+			UE_STATETREE_DEBUG_NODE_EXITSTATE(this, CurrentStateTree, FStateTreeIndex16(TaskIndex));
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_TreeStop);
 				Task.ExitState(*this, Transition);
@@ -2500,9 +2510,10 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartTemporaryEvaluatorsAndGloba
 			CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskDataView, Task.BindingsBatch);
 		}
 
-		STATETREE_LOG(Verbose, TEXT("  Start: '%s'"), *Task.Name.ToString());
 		if (bWasCreated)
 		{
+			STATETREE_LOG(Verbose, TEXT("  Start: '%s'"), *Task.Name.ToString());
+			UE_STATETREE_DEBUG_NODE_ENTERSTATE(this, CurrentStateTree, FStateTreeIndex16(TaskIndex));
 			QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_TreeStart);
 			const EStateTreeRunStatus TaskStatus = Task.EnterState(*this, Transition);
 
@@ -2559,6 +2570,7 @@ void FStateTreeExecutionContext::StopTemporaryEvaluatorsAndGlobalTasks(const FSt
 			if (const FStateTreeTaskBase* Task = NodeView.GetPtr<const FStateTreeTaskBase>())
 			{
 				STATETREE_LOG(Verbose, TEXT("  Stop: '%s'"), *Task->Name.ToString());
+				UE_STATETREE_DEBUG_NODE_EXITSTATE(this, CurrentFrame.StateTree, FStateTreeIndex16(Index));
 				{
 					QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_TreeStop);
 					Task->ExitState(*this, Transition);

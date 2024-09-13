@@ -3,14 +3,23 @@
 #pragma once
 
 #include "StructUtils/InstancedStructContainer.h"
+#include "Debugger/StateTreeRuntimeValidation.h"
 #include "StateTreeEvents.h"
 #include "StateTreeTypes.h"
 #include "StateTreeExecutionTypes.h"
+#include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "StateTreeInstanceData.generated.h"
 
 struct FStateTreeTransitionRequest;
 struct FStateTreeExecutionState;
+
+#if WITH_STATETREE_DEBUG
+namespace UE::StateTree::Debug
+{
+	class FRuntimeValidationInstanceData;
+}
+#endif
 
 /** Wrapper class to store an object amongst the structs. */
 USTRUCT()
@@ -238,6 +247,9 @@ struct STATETREEMODULE_API FStateTreeInstanceStorage
 
 	/** Resets the storage to initial state. */
 	void Reset();
+
+	/** Get the data used at runtime to confirm the inner working of the StateTree. */
+	UE::StateTree::Debug::FRuntimeValidation GetRuntimeValidation() const;
 	
 	UE_DEPRECATED(5.4, "Use Num() instead.")
 	int32 NumStructs() const { return 0; }
@@ -266,9 +278,6 @@ protected:
 
 	/** Events (Transient) */
 	TSharedRef<FStateTreeEventQueue> EventQueue = MakeShared<FStateTreeEventQueue>();
-
-	/* True if the storage owns the event queue. */
-	bool bIsOwningEventQueue = true;
 	
 	/** Requested transitions */
 	UPROPERTY(Transient)
@@ -277,6 +286,13 @@ protected:
 	/** Global parameters */
 	UPROPERTY(Transient)
 	FInstancedPropertyBag GlobalParameters;
+
+	/* True if the storage owns the event queue. */
+	bool bIsOwningEventQueue = true;
+
+#if WITH_STATETREE_DEBUG
+	TPimplPtr<UE::StateTree::Debug::FRuntimeValidationInstanceData> RuntimeValidationData;
+#endif
 
 	friend struct FStateTreeInstanceData;
 };
@@ -443,6 +459,12 @@ struct STATETREEMODULE_API FStateTreeInstanceData
 	void ResetTemporaryInstances()
 	{
 		return GetMutableStorage().ResetTemporaryInstances();
+	}
+
+	/** Get the data used at runtime to confirm the inner working of the StateTree. */
+	UE::StateTree::Debug::FRuntimeValidation GetRuntimeValidation() const
+	{
+		return GetStorage().GetRuntimeValidation();
 	}
 	
 	UE_DEPRECATED(5.4, "Use the structs only Init(), objects should be wrapped in FStateTreeInstanceObjectWrapper.")
