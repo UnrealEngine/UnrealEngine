@@ -193,7 +193,7 @@ export class AutoBranchUpdater implements Bot {
 
 					if (retryCount < 5) {
 						this.abuLogger.warn(`Mirror file reloading error (retries ${retryCount}: ${err}`)
-						p4util.cleanWorkspaces(this.p4, [[mirrorWorkspace.name, mirrorWorkspace.depotpath]])
+						p4util.cleanWorkspace(this.p4, mirrorWorkspace.name, mirrorWorkspace.depotpath)
 					}
 					else {
 						this.abuLogger.error('Mirror file reloading failed, retries exhausted')

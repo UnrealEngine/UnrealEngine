@@ -174,27 +174,11 @@ export async function convertIntegrateToEdit(p4: PerforceContext, roboWorkspace:
 	}
 }
 
-export async function cleanWorkspaces(p4: PerforceContext, workspaces: [string, string][], edgeServerAddress?: string) {
-	const changes = await p4.get_pending_changes() as Change[]
-
-	const nameSet = new Set(workspaces.map(([name, _]) => name))
-	const toRevert: Change[] = []
-	const ignoredChangeCounts = new Map<string, number>()
-	for (const change of changes) {
-		if (nameSet.has(change.client)) {
-			toRevert.push(change);
-		}
-		else {
-			ignoredChangeCounts.set(change.client, (ignoredChangeCounts.get(change.client) || 0) + 1);
-		}
-	}
-
-	for (const [ws, count] of ignoredChangeCounts.entries()) {
-		p4utilsLogger.info(`Ignoring ${count} changelist${count > 1 ? 's' : ''} in ${ws} which is not monitored by this bot`);
-	}
+export async function cleanWorkspace(p4: PerforceContext, workspaceName: string, workspaceRoot: string, edgeServerAddress?: string) {
+	const changes = await p4.get_pending_changes(workspaceName) as Change[]
 
 	// revert any pending changes left over from previous runs
-	for (const change of toRevert) {
+	for (const change of changes) {
 		const changeStr = `CL ${change.change}: ${change.desc}`
 		const workspace = change.client
 		if (change.shelved) {
@@ -220,7 +204,7 @@ export async function cleanWorkspaces(p4: PerforceContext, workspaces: [string, 
 	}
 
 	p4utilsLogger.info('Resetting all workspaces to revision 0')
-	await Promise.all(workspaces.map(([name, root]) => p4.sync(name, root + '#0', {edgeServerAddress})))
+	await p4.sync(workspaceName, workspaceRoot + '#0', {edgeServerAddress})
 }
 
 export async function getWorkspacesForUser(p4: PerforceContext, user: string) {
