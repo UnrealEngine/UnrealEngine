@@ -124,7 +124,7 @@ namespace uba
 
 	struct CacheServer::ConnectionBucket
 	{
-		ConnectionBucket(u64 i) : pathTable(IsCaseInsensitive(i), 0, 0), casKeyTable(CacheCasKeyTableMaxSize), id(i) {}
+		ConnectionBucket(u64 i) : pathTable(IsCaseInsensitive(i), 0, 0), id(i) {}
 		CompactPathTable pathTable;
 		CompactCasKeyTable casKeyTable;
 
@@ -141,7 +141,7 @@ namespace uba
 
 	struct CacheServer::Bucket
 	{
-		Bucket(u64 id) : m_pathTable(IsCaseInsensitive(id), 0, 0), m_casKeyTable(CacheCasKeyTableMaxSize) {}
+		Bucket(u64 id) : m_pathTable(IsCaseInsensitive(id), 0, 0) {}
 		ReaderWriterLock m_cacheEntryLookupLock;
 		UnorderedMap<CasKey, CacheEntries> m_cacheEntryLookup;
 
@@ -628,7 +628,7 @@ namespace uba
 			SCOPED_WRITE_LOCK(m_storage.m_casLookupLock, lookupLock);
 			
 			totalCasCount = m_storage.m_casLookup.size();
-			existingCas.Init(existingCasMemoryBlock, existingCasMemoryBlock, totalCasCount);
+			existingCas.Init(existingCasMemoryBlock, totalCasCount);
 
 			for (auto i=m_storage.m_casLookup.begin(), e=m_storage.m_casLookup.end(); i!=e;)
 			{
@@ -1064,7 +1064,7 @@ namespace uba
 			oldSize = bucket.m_casKeyTable.GetSize();
 			{
 				oldToNewCasKeyOffset.Init(memoryBlock, usedCasKeyOffsetsCount);
-				CompactCasKeyTable newCasKeyTable(CacheCasKeyTableMaxSize, usedCasKeyOffsetsCount);
+				CompactCasKeyTable newCasKeyTable(usedCasKeyOffsetsCount);
 				BinaryReader reader2(bucket.m_casKeyTable.GetMemory(), 0, bucket.m_casKeyTable.GetSize());
 				usedCasKeyOffsets.Traverse([&](u32 casKeyOffset)
 				{
@@ -1074,7 +1074,7 @@ namespace uba
 					u32 newPathOffset = oldPathOffset;
 					if (auto value = oldToNewPathOffset.Find(oldPathOffset))
 						newPathOffset = *value;
-					u32 newCasKeyOffset = newCasKeyTable.Add(casKey, newPathOffset);
+					u32 newCasKeyOffset = newCasKeyTable.AddNoLock(casKey, newPathOffset);
 					if (casKeyOffset != newCasKeyOffset)
 						oldToNewCasKeyOffset.Insert(casKeyOffset) = newCasKeyOffset;
 				});
@@ -1352,7 +1352,8 @@ namespace uba
 			UBA_ASSERT(test.Equals(path.data));
 			#endif
 
-			u32 casKeyOffset = bucket.m_casKeyTable.Add(casKey, pathOffset);
+			u32 requiredCasTableSize;
+			u32 casKeyOffset = bucket.m_casKeyTable.Add(casKey, pathOffset, requiredCasTableSize);
 			auto insres = inputs.insert(casKeyOffset);
 			if (!insres.second)
 			{
@@ -1466,7 +1467,8 @@ namespace uba
 			UBA_ASSERT(test.Equals(path.data));
 			#endif
 
-			u32 casKeyOffset = bucket.m_casKeyTable.Add(casKey, pathOffset);
+			u32 requiredCasTableSize;
+			u32 casKeyOffset = bucket.m_casKeyTable.Add(casKey, pathOffset, requiredCasTableSize);
 			outputs.insert(casKeyOffset);
 			bytesForOutput += Get7BitEncodedCount(casKeyOffset);
 

@@ -238,12 +238,19 @@ namespace uba
 		return true;
 	}
 
+	bool TestCompactCasKeyTable(Logger& logger, const StringBufferBase& rootDir)
+	{
+		CompactCasKeyTable table(0);
+		table.AddNoLock(CasKeyZero, 0);
+		return true;
+	}
+
 	bool TestHashTable(Logger& logger, const StringBufferBase& rootDir)
 	{
 		{
 			MemoryBlock memoryBlock(1024*1024);
 			HashMap<u32, u32> casMap;
-			casMap.Init(memoryBlock, memoryBlock, 3);
+			casMap.Init(memoryBlock, 3);
 			if (casMap.Find(1))
 				return false;
 			casMap.Insert(1) = 2;
@@ -253,15 +260,31 @@ namespace uba
 			if (*casMap.Find(1) != 3)
 				return false;
 
-			MemoryBlock valuesMemoryBlock(1024*1024);
 			HashMap<u32, u32, true> casMap2;
-			casMap2.Init(memoryBlock, valuesMemoryBlock, 1);
-			casMap2.Insert(1) = 1;
-			casMap2.Insert(2) = 2;
-			if (*casMap2.Find(1) != 1)
-				return false;
-			if (*casMap2.Find(2) != 2)
-				return false;
+			casMap2.Init(4);
+			for (u32 i=0;i!=4; ++i)
+			{
+				casMap2.Insert(i) = i;
+				if (*casMap2.Find(i) != i)
+					return false;
+			}
+			for (u32 i=0;i!=4; ++i)
+				if (*casMap2.Find(i) != i)
+					return false;
+
+			casMap2.Insert(4) = 4;
+			for (u32 i=0;i!=5; ++i)
+				if (*casMap2.Find(i) != i)
+					return false;
+
+			for (u32 i=5;i!=1000; ++i)
+			{
+				if (casMap2.Find(i))
+					return false;
+				casMap2.Insert(i) = i;
+				if (*casMap2.Find(i) != i)
+					return false;
+			}
 		}
 
 #if 0

@@ -40,9 +40,7 @@ namespace uba
 		Bucket(u32 id_)
 		:	id(id_)
 		,	serverPathTable(CaseInsensitiveFs, 0, 0)
-		,	serverCasKeyTable(CacheCasKeyTableMaxSize)
 		,	sendPathTable(CaseInsensitiveFs, 0, 0)
-		,	sendCasKeyTable(CacheCasKeyTableMaxSize)
 		{
 		}
 
@@ -330,7 +328,7 @@ namespace uba
 			}
 
 			UBA_ASSERT(IsCompressed(casKey));
-			insres.first->second = bucket.sendCasKeyTable.Add(casKey, pathOffset, &requiredCasTableSize);
+			insres.first->second = bucket.sendCasKeyTable.Add(casKey, pathOffset, requiredCasTableSize);
 		}
 
 		if (!success)

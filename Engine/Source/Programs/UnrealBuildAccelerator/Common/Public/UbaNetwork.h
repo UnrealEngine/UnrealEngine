@@ -18,8 +18,6 @@ namespace uba
 	static constexpr u32 SessionNetworkVersion = 34;
 	static constexpr u32 CacheNetworkVersion = 5;
 
-	static constexpr u32 CacheCasKeyTableMaxSize = 64*1024*1024;
-
 	// Messages used over network between client/server (system, storage and session)
 
 	enum SystemMessageType : u8

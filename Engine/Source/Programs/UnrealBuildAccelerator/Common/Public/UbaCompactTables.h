@@ -18,7 +18,7 @@ namespace uba
 		CompactPathTable(bool caseSensitive, u64 reservePathCount, u64 reserveSegmentCount);
 
 		u32 Add(const tchar* str, u64 strLen);
-		u32 Add(const tchar* str, u64 strLen, u32& outRequiredCasTableSize);
+		u32 Add(const tchar* str, u64 strLen, u32& outRequiredPathTableSize);
 		u32 AddNoLock(const tchar* str, u64 strLen);
 
 		void GetString(StringBufferBase& out, u64 offset) const;
@@ -36,7 +36,7 @@ namespace uba
 	private:
 		u32 InternalAdd(const tchar* str, const tchar* stringKeyString, u64 strLen);
 		ReaderWriterLock m_lock;
-		MemoryBlock m_stringMem;
+		MemoryBlock m_pathTableMem;
 		UnorderedMap<StringKey, u32> m_offsets;
 		UnorderedMap<StringKey, u32> m_segmentOffsets;
 		bool m_caseInsensitive;
@@ -45,10 +45,11 @@ namespace uba
 	class CompactCasKeyTable
 	{
 	public:
-		CompactCasKeyTable(u64 reserveSize, u64 reserveOffsetsCount = 0);
+		CompactCasKeyTable(u64 reserveOffsetsCount = 1024);
 		~CompactCasKeyTable();
 
-		u32 Add(const CasKey& casKey, u64 stringOffset, u32* outRequiredCasTableSize = nullptr);
+		u32 Add(const CasKey& casKey, u64 stringOffset, u32& outRequiredCasTableSize);
+		u32 AddNoLock(const CasKey& casKey, u64 stringOffset);
 
 		template<typename Func>
 		void TraverseOffsets(const CasKey& casKey, const Func& func) const;
@@ -63,13 +64,13 @@ namespace uba
 		void ReadMem(BinaryReader& reader, bool populateLookup);
 		void Swap(CompactCasKeyTable& other);
 
-		u64 GetKeyCount() { return m_offsets.size(); }
+		u64 GetKeyCount() { return m_offsets.Size(); }
 
 	private:
 		u32* InternalAdd(const CasKey& casKey, u64 stringOffset, bool& outAdded);
 
 		ReaderWriterLock m_lock;
-		MemoryBlock m_mem;
+		MemoryBlock m_casKeyTableMem;
 		struct Value
 		{
 			union
@@ -84,18 +85,17 @@ namespace uba
 			u32 count; // If count is 1, single is set, otherwise stringAndCasKeyOffsets is allocated and contains two offsets per entry
 		};
 
-		UnorderedMap<CasKey, Value> m_offsets;
-		u64 m_reserveSize;
+		HashMap<CasKey, Value, true> m_offsets;
 	};
 
 
 	template<typename Func>
 	void CompactCasKeyTable::TraverseOffsets(const CasKey& casKey, const Func& func) const
 	{
-		auto findIt = m_offsets.find(casKey);
-		if (findIt == m_offsets.end())
+		const Value* valuePtr = m_offsets.Find(casKey);
+		if (!valuePtr)
 			return;
-		const Value& value = findIt->second;
+		const Value& value = *valuePtr;
 		if (value.count == 1)
 			func(value.single.casKeyOffset);
 		else
