@@ -2585,7 +2585,7 @@ namespace UnrealBuildTool
 			// Copy Verse BPVM usage flag
 			Makefile.bUseVerseBPVM = Rules.bUseVerseBPVM;
 
-			Task VNITask = VNIExecution.RunVNIAsync(ModulesToGenerateHeadersFor, RulesAssembly, Rules, Makefile, TargetDescriptor, Logger);
+			Task VNITask = VNIExecution.RunVNIAsync(ModulesToGenerateHeadersFor, Makefile, TargetDescriptor, Logger);
 #endif
 
 			// NOTE: Even in Gather mode, we need to run UHT to make sure the files exist for the static action graph to be setup correctly.  This is because UHT generates .cpp

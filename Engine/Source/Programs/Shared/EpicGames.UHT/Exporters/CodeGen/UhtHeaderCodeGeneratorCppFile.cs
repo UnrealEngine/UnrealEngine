@@ -109,17 +109,9 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					includesToAdd.Add("Net/Serialization/FastArraySerializerImplementation.h");
 				}
-				if (headerInfo.NeedsVerseClass)
+				if (headerInfo.NeedsVerseClass || headerInfo.NeedsVerseEnum || headerInfo.NeedsVerseStruct)
 				{
-					includesToAdd.Add("VerseVM/VVMVerseClass.h");
-				}
-				if (headerInfo.NeedsVerseStruct)
-				{
-					includesToAdd.Add("VerseVM/VVMVerseStruct.h");
-				}
-				if (headerInfo.NeedsVerseEnum)
-				{
-					includesToAdd.Add("VerseVM/VVMVerseEnum.h");
+					includesToAdd.Add("VerseVM/VVMUECodeGen.h");
 				}
 
 				foreach (UhtType type in HeaderFile.Children)
@@ -282,7 +274,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						continue;
 					}
 
-					string name = $"Z_CompiledInDeferFile_{headerInfo.FileId}";
+					string name = $"Z_CompiledInDeferFile_{headerInfo.FileId}_{PackageInfos[package.PackageTypeIndex].StrippedName}";
 					string staticsName = $"{name}_Statics";
 
 					uint combinedHash = UInt32.MaxValue;
@@ -775,7 +767,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\t{\r\n");
 				if (scriptStruct.IsVerseField)
 				{
-					builder.Append("\t\tUECodeGen_Private::ConstructUScriptStruct(").Append(innerSingletonName).Append(", ").Append(staticsName).Append("::StructParams, Verse::Private::ConstructUScriptStructFunc);\r\n");
+					builder.Append("\t\tVerse::CodeGen::Private::ConstructUVerseStruct(").Append(innerSingletonName).Append(", ").Append(staticsName).Append("::StructParams);\r\n");
 				}
 				else 
 				{
