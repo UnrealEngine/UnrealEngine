@@ -807,6 +807,11 @@ void FDynamicMeshAttributeSet::OnNewVertex(int VertexID, bool bInserted)
 		float NewWeight = 0.0f;
 		WeightLayer.SetNewValue(VertexID, &NewWeight);
 	}
+
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AttribPair.Value->OnNewVertex(VertexID, bInserted);
+	}
 }
 
 
@@ -814,9 +819,11 @@ void FDynamicMeshAttributeSet::OnRemoveVertex(int VertexID)
 {
 	FDynamicMeshAttributeSetBase::OnRemoveVertex(VertexID);
 
-	for (FDynamicMeshWeightAttribute& WeightLayer : WeightLayers)
+	// no standard attributes need to update on vertex removals, but custom generic attributes may need to
+
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
 	{
-		WeightLayer.OnRemoveVertex(VertexID);
+		AttribPair.Value->OnRemoveVertex(VertexID);
 	}
 }
 
@@ -848,6 +855,11 @@ void FDynamicMeshAttributeSet::OnNewTriangle(int TriangleID, bool bInserted)
 		int32 NewGroup = 0;
 		PolygroupLayer.SetNewValue(TriangleID, &NewGroup);
 	}
+
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AttribPair.Value->OnNewTriangle(TriangleID, bInserted);
+	}
 }
 
 
@@ -869,6 +881,11 @@ void FDynamicMeshAttributeSet::OnRemoveTriangle(int TriangleID)
 	}
 
 	// has no effect on MaterialIDAttrib
+
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AttribPair.Value->OnRemoveTriangle(TriangleID);
+	}
 }
 
 void FDynamicMeshAttributeSet::OnReverseTriOrientation(int TriangleID)
@@ -888,6 +905,11 @@ void FDynamicMeshAttributeSet::OnReverseTriOrientation(int TriangleID)
 		ColorLayer->OnReverseTriOrientation(TriangleID);
 	}
 	// has no effect on MaterialIDAttrib
+
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AttribPair.Value->OnReverseTriOrientation(TriangleID);
+	}
 }
 
 void FDynamicMeshAttributeSet::OnSplitEdge(const FDynamicMesh3::FEdgeSplitInfo& SplitInfo)
@@ -921,6 +943,10 @@ void FDynamicMeshAttributeSet::OnSplitEdge(const FDynamicMesh3::FEdgeSplitInfo& 
 		WeightLayer.OnSplitEdge(SplitInfo);
 	}
 
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AttribPair.Value->OnSplitEdge(SplitInfo);
+	}
 }
 
 void FDynamicMeshAttributeSet::OnFlipEdge(const FDynamicMesh3::FEdgeFlipInfo & flipInfo)
@@ -954,6 +980,10 @@ void FDynamicMeshAttributeSet::OnFlipEdge(const FDynamicMesh3::FEdgeFlipInfo & f
 		WeightLayer.OnFlipEdge(flipInfo);
 	}
 
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AttribPair.Value->OnFlipEdge(flipInfo);
+	}
 }
 
 
@@ -988,6 +1018,10 @@ void FDynamicMeshAttributeSet::OnCollapseEdge(const FDynamicMesh3::FEdgeCollapse
 		WeightLayer.OnCollapseEdge(collapseInfo);
 	}
 
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AttribPair.Value->OnCollapseEdge(collapseInfo);
+	}
 }
 
 void FDynamicMeshAttributeSet::OnPokeTriangle(const FDynamicMesh3::FPokeTriangleInfo & pokeInfo)
@@ -1019,6 +1053,11 @@ void FDynamicMeshAttributeSet::OnPokeTriangle(const FDynamicMesh3::FPokeTriangle
 	for (FDynamicMeshWeightAttribute& WeightLayer : WeightLayers)
 	{
 		WeightLayer.OnPokeTriangle(pokeInfo);
+	}
+
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AttribPair.Value->OnPokeTriangle(pokeInfo);
 	}
 }
 
@@ -1052,6 +1091,11 @@ void FDynamicMeshAttributeSet::OnMergeEdges(const FDynamicMesh3::FMergeEdgesInfo
 	{
 		WeightLayer.OnMergeEdges(mergeInfo);
 	}
+
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AttribPair.Value->OnMergeEdges(mergeInfo);
+	}
 }
 
 void FDynamicMeshAttributeSet::OnMergeVertices(const DynamicMeshInfo::FMergeVerticesInfo& MergeInfo)
@@ -1084,6 +1128,11 @@ void FDynamicMeshAttributeSet::OnMergeVertices(const DynamicMeshInfo::FMergeVert
 	{
 		WeightLayer.OnMergeVertices(MergeInfo);
 	}
+
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AttribPair.Value->OnMergeVertices(MergeInfo);
+	}
 }
 
 void FDynamicMeshAttributeSet::OnSplitVertex(const DynamicMeshInfo::FVertexSplitInfo& SplitInfo, const TArrayView<const int>& TrianglesToUpdate)
@@ -1115,6 +1164,11 @@ void FDynamicMeshAttributeSet::OnSplitVertex(const DynamicMeshInfo::FVertexSplit
 	for (FDynamicMeshWeightAttribute& WeightLayer : WeightLayers)
 	{
 		WeightLayer.OnSplitVertex(SplitInfo, TrianglesToUpdate);
+	}
+
+	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	{
+		AttribPair.Value->OnSplitVertex(SplitInfo, TrianglesToUpdate);
 	}
 }
 

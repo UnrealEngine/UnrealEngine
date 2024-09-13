@@ -294,6 +294,11 @@ void FDynamicMesh3::RemoveUnusedVertices()
 		if (VertexRefCounts.GetRefCount(VID) == 1)
 		{
 			VertexRefCounts.Decrement(VID);
+
+			if (HasAttributes())
+			{
+				Attributes()->OnRemoveVertex(VID);
+			}
 			checkSlow(VertexRefCounts.IsValid(VID) == false); // vertex should now not be valid
 			checkSlow(VertexEdgeLists.GetCount(VID) == 0); // vertex should not have had any edges attached
 		}
@@ -648,6 +653,11 @@ EMeshResult FDynamicMesh3::RemoveVertex(int vID, bool bPreserveManifold)
 	VertexRefCounts.Decrement(vID);
 	ensure(VertexRefCounts.IsValid(vID) == false);
 	VertexEdgeLists.Clear(vID);
+
+	if (HasAttributes())
+	{
+		Attributes()->OnRemoveVertex(vID);
+	}
 
 	UpdateChangeStamps(true, true);
 	return EMeshResult::Ok;
