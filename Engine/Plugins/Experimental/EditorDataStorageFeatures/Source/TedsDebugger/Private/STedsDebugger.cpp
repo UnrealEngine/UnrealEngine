@@ -78,9 +78,12 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 		FTabManager::FOnPersistLayout::CreateStatic(
 			[](const TSharedRef<FTabManager::FLayout>& InLayout)
 			{
-				if (InLayout->GetPrimaryArea().Pin().IsValid())
+				if (FGlobalTabmanager::Get()->CanSavePersistentLayouts())
 				{
-					FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, InLayout);
+					if (InLayout->GetPrimaryArea().Pin().IsValid())
+					{
+						FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, InLayout);
+					}
 				}
 			}
 		)
@@ -125,7 +128,7 @@ TSharedRef<SDockTab> STedsDebugger::SpawnToolbar(const FSpawnTabArgs& Args)
 
 TSharedRef<SDockTab> STedsDebugger::SpawnQueryEditorTab(const FSpawnTabArgs& Args)
 {
-	TSharedRef<SDockTab> DockTab = SNew(SDockTab).TabRole(ETabRole::NomadTab);
+	TSharedRef<SDockTab> DockTab = SNew(SDockTab).TabRole(ETabRole::PanelTab);
 	if (!QueryEditorModel)
 	{
 		UTypedElementRegistry* Registry = UTypedElementRegistry::GetInstance();
