@@ -797,11 +797,11 @@ void FLayoutsMenuLoad::ReloadCurrentLayout()
 		bAutoRestoreAndDisableSavingOverride = AssetEditorSubsystem->GetAutoRestoreAndDisableSavingOverride();
 		AssetEditorSubsystem->SetAutoRestoreAndDisableSavingOverride(true);
 	}
-	FUnrealEdMisc::Get().AllowSavingLayoutOnClose(false);
+	FGlobalTabmanager::Get()->SetCanSavePersistentLayouts(false);
 	// Editor is reset on-the-fly
 	EditorReinit();
 	// Reenable config saving
-	FUnrealEdMisc::Get().AllowSavingLayoutOnClose(true);
+	FGlobalTabmanager::Get()->SetCanSavePersistentLayouts(true);
 	if (bAreAssetEditorOpened)
 	{
 		check(AssetEditorSubsystem);

@@ -2973,6 +2973,16 @@ void FGlobalTabmanager::FinishRestore()
 	}
 }
 
+void FGlobalTabmanager::SetCanSavePersistentLayouts(bool bInCanSavePersistentLayouts)
+{
+	bCanSavePersistentLayouts = bInCanSavePersistentLayouts;
+}
+
+bool FGlobalTabmanager::CanSavePersistentLayouts() const
+{
+	return bCanSavePersistentLayouts;
+}
+
 void FGlobalTabmanager::SetProxyTabManager(TSharedPtr<FProxyTabmanager> InProxyTabManager)
 {
 	ProxyTabManager = InProxyTabManager;

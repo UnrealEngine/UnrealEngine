@@ -211,7 +211,6 @@ namespace UnrealEdMiscDefs
 FUnrealEdMisc::FUnrealEdMisc() :
 	bCancelBuild( false ),
 	bInitialized( false ),
-	bSaveLayoutOnClose( true ),
 	bDeletePreferences( false ),
 	bIsAssetAnalyticsPending( false ),
 	PerformanceAnalyticsStats(new FPerformanceAnalyticsStats()),
@@ -1773,6 +1772,16 @@ void FUnrealEdMisc::LogAssetUpdate(UObject* UpdatedAsset, FObjectPreSaveContext 
 		uint32& NumUpdates = NumUpdatesByAssetName.FindOrAdd(UpdatedAsset->GetClass()->GetFName());
 		NumUpdates++;
 	}
+}
+
+void FUnrealEdMisc::AllowSavingLayoutOnClose(bool bIsEnabled)
+{
+	FGlobalTabmanager::Get()->SetCanSavePersistentLayouts(bIsEnabled);
+}
+
+bool FUnrealEdMisc::IsSavingLayoutOnClosedAllowed()
+{
+	return FGlobalTabmanager::Get()->CanSavePersistentLayouts();
 }
 
 void FUnrealEdMisc::SwitchProject(const FString& GameOrProjectFileName, bool bWarn, const TOptional<FString>& NewCommandLine)

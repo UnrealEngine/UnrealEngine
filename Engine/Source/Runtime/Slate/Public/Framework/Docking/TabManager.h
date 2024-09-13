@@ -1372,6 +1372,12 @@ public:
 	/** Returns the highest number of parent windows that were open simultaneously during this session */
 	int32 GetMaximumWindowCount() const { return AllAreasWindowMaxCount; }
 
+	/** Sets whether or not any layouts ( across all tab managers ) can be saved at this time. */
+	SLATE_API void SetCanSavePersistentLayouts(bool bInCanSavePersistentLayouts);
+
+	/** Returns true if any layouts ( across all tab managers ) can be saved at this time. */
+	SLATE_API bool CanSavePersistentLayouts() const;
+
 	SLATE_API void SetProxyTabManager(TSharedPtr<FProxyTabmanager> InProxyTabManager);
 
 	DECLARE_DELEGATE(FOnOverrideDockableAreaRestore);
@@ -1454,6 +1460,7 @@ private:
 	: FTabManager( TSharedPtr<SDockTab>(), MakeShareable( new FTabSpawner() ) )
 		, AllTabsMaxCount(0)
 		, AllAreasWindowMaxCount(0)
+		, bCanSavePersistentLayouts(true)
 	{
 	}
 
@@ -1479,6 +1486,9 @@ private:
 
 	/** Keeps track of the running-maximum number of unique parent windows in all dock areas and sub-managers during this session */
 	int32 AllAreasWindowMaxCount;
+
+	/** true if any layouts ( across all tab managers ) can be saved at this time. */
+	bool bCanSavePersistentLayouts;
 
 	/**  */
 	TSharedPtr<FProxyTabmanager> ProxyTabManager;

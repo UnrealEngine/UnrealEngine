@@ -12,7 +12,6 @@
 #include "Widgets/Input/SComboBox.h"
 #if WITH_EDITOR
 #include "Editor.h"
-#include "UnrealEdMisc.h"
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "SMassDebugger"
@@ -140,16 +139,13 @@ void SMassDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 		FTabManager::FOnPersistLayout::CreateStatic(
 			[](const TSharedRef<FTabManager::FLayout>& InLayout)
 			{
-#if WITH_EDITOR
-				if (FUnrealEdMisc::Get().IsSavingLayoutOnClosedAllowed() == false)
+				if (FGlobalTabmanager::Get()->CanSavePersistentLayouts())
 				{
-					return;
-				}
-#endif // WITH_EDITOR
-				if (InLayout->GetPrimaryArea().Pin().IsValid())
-				{
-					FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, InLayout);
-				}
+					if (InLayout->GetPrimaryArea().Pin().IsValid())
+					{
+						FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, InLayout);
+					}
+				}				
 			}
 		)
 	);

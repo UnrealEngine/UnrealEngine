@@ -169,7 +169,7 @@ public:
 				if ( !bOkToExit && !bPromptedForExit )
 				{
 					FUnrealEdMisc::Get().ClearPendingProjectName();
-					FUnrealEdMisc::Get().AllowSavingLayoutOnClose(true);
+					FGlobalTabmanager::Get()->SetCanSavePersistentLayouts(true);
 					FUnrealEdMisc::Get().ForceDeletePreferences(false);
 					FUnrealEdMisc::Get().ClearConfigRestoreFilenames();
 				}
@@ -258,7 +258,7 @@ private:
 	// Callback for persisting the Level Editor's layout.
 	void HandleTabManagerPersistLayout( const TSharedRef<FTabManager::FLayout>& LayoutToSave )
 	{
-		if (FUnrealEdMisc::Get().IsSavingLayoutOnClosedAllowed())
+		if (FGlobalTabmanager::Get()->CanSavePersistentLayouts())
 		{
 			FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, LayoutToSave);
 		}

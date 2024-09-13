@@ -62,7 +62,6 @@
 #if WITH_EDITOR
 #include "Framework/Docking/LayoutService.h"
 #include "PropertyEditorModule.h"
-#include "UnrealEdMisc.h"
 #endif
 
 #define LOCTEXT_NAMESPACE "SWidgetReflector"
@@ -1066,7 +1065,7 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetList(const FSpawnTabArgs& Args
 void SWidgetReflector::HandleTabManagerPersistLayout(const TSharedRef<FTabManager::FLayout>& LayoutToSave)
 {
 #if WITH_EDITOR
-	if (FUnrealEdMisc::Get().IsSavingLayoutOnClosedAllowed())
+	if (FGlobalTabmanager::Get()->CanSavePersistentLayouts())
 	{
 		FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, LayoutToSave);
 	}

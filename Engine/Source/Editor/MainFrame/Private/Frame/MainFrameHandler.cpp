@@ -137,7 +137,7 @@ void FMainFrameHandler::ShutDownEditor()
 	// Save the visual state of the editor before we even
 	// ask whether we can shut down.
 	TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
-	if (FUnrealEdMisc::Get().IsSavingLayoutOnClosedAllowed())
+	if (GlobalTabManager->CanSavePersistentLayouts())
 	{
 		GlobalTabManager->SaveAllVisualState();
 	}

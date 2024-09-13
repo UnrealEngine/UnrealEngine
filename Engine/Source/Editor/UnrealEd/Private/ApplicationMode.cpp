@@ -30,7 +30,7 @@ void FApplicationMode::DeactivateMode(TSharedPtr<FTabManager> InTabManager)
 {
 	// Save the layout to INI
 	check(InTabManager.IsValid());
-	if (FUnrealEdMisc::Get().IsSavingLayoutOnClosedAllowed())
+	if (FGlobalTabmanager::Get()->CanSavePersistentLayouts())
 	{
 		FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, InTabManager->PersistLayout());
 	}
