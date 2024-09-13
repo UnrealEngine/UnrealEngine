@@ -22,6 +22,7 @@ namespace UnrealBuildTool.Rules
 					"Renderer",
 					"VectorVM",
 					"RHI",
+					"TraceLog",
 					"StaticMeshDescription"
 				});
 

@@ -23,6 +23,7 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/LargeMemoryWriter.h"
 #include "Tasks/Task.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 namespace UE::IoStore
 {
@@ -952,6 +953,7 @@ public:
 	virtual bool								DoesChunkExist(const FIoChunkId& ChunkId) const override;
 	virtual TIoStatusOr<uint64>					GetSizeForChunk(const FIoChunkId& ChunkId) const override;
 	virtual TIoStatusOr<FIoMappedRegion>		OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options) override;
+	virtual const TCHAR*						GetName() const override;
 
 	// IOnDemandInstallCache
 	virtual bool								IsChunkCached(const FIoHash& ChunkHash) override;
@@ -988,6 +990,7 @@ FOnDemandInstallCache::FOnDemandInstallCache(const FOnDemandInstallCacheConfig& 
 	, CacheDirectory(Config.RootDirectory)
 	, MaxCacheSize(Config.DiskQuota)
 {
+
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Initializing install cache, MaxCacheSize=%.2lf MiB"),
 		ToMiB(MaxCacheSize));
 
@@ -1178,6 +1181,12 @@ TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId&
 	return FIoStatus(EIoErrorCode::FileOpenFailed);
 }
 
+const TCHAR* FOnDemandInstallCache::GetName() const
+{
+	return TEXT("OnDemandInstallCache");
+}
+
+
 bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 {
 	FOnDemandChunkInfo ChunkInfo = IoStore.GetInstalledChunkInfo(Request->ChunkId);
@@ -1292,6 +1301,7 @@ bool FOnDemandInstallCache::Resolve(FIoRequestImpl* Request)
 		});
 	};
 
+	TRACE_IOSTORE_BACKEND_REQUEST_STARTED(Request, this);
 	ChunkRequest.FileReadRequest.Reset(FileHandle->ReadRequest(
 		CasLoc.BlockOffset + ChunkRequest.ChunkRange.GetOffset(),
 		ChunkRequest.ChunkRange.GetLength(),
@@ -1676,6 +1686,11 @@ void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, bool bFileR
 	{
 		Request->SetResult(FIoBuffer());
 		Request->SetFailed();
+		TRACE_IOSTORE_BACKEND_REQUEST_FAILED(Request);
+	}
+	else
+	{
+		TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, Request->GetBuffer().GetSize());
 	}
 
 	{

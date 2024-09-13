@@ -13,6 +13,7 @@
 #include "Serialization/VersionedArchive.h"
 #include "Serialization/MemoryReader.h"
 #include "GameFramework/WorldSettings.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 using FVersionedMemoryReaderView = TVersionedReader<FMemoryReaderView>;
 
@@ -230,6 +231,7 @@ IBulkDataIORequest* FVolumetricLightmapGridManager::RequestVolumetricLightMapCel
 		}
 	};
 
+	TRACE_IOSTORE_METADATA_SCOPE_TAG("PrecomputedVolumetricLightmap");
 	IBulkDataIORequest* IORequest = Cell.BulkData.CreateStreamingRequest(AIOP_Normal, &RequestCallback, nullptr);
 
 	if (!IORequest)

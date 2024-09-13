@@ -9,6 +9,7 @@ AnimationStreaming.cpp: Manager to handle streaming animation data
 #include "Algo/Find.h"
 #include "EngineLogs.h"
 #include "HAL/PlatformFile.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 static int32 SpoofFailedAnimationChunkLoad = 0;
 FAutoConsoleVariableRef CVarSpoofFailedAnimationChunkLoad(
@@ -224,6 +225,7 @@ void FStreamingAnimationData::BeginPendingRequests(const TArray<uint32>& Indices
 
 			UE_LOG(LogAnimation, Warning, TEXT("Loading Stream Anim %s Chunk:%i Length: %.3f Offset:%i Size:%i File:%s\n"),
 				*StreamableAnim->GetName(), ChunkIndex, Chunk.SequenceLength, Chunk.BulkData.GetBulkDataOffsetInFile(), Chunk.BulkData.GetBulkDataSize(), *Chunk.BulkData.GetDebugName());
+			TRACE_IOSTORE_METADATA_SCOPE_TAG(*StreamableAnim->GetName());
 			ChunkStorage.IORequest = Chunk.BulkData.CreateStreamingRequest(AsyncIOPriority, &AsyncFileCallBack, nullptr);
 			if (!ChunkStorage.IORequest)
 			{

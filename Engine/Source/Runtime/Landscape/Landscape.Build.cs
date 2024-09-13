@@ -28,6 +28,7 @@ public class Landscape : ModuleRules
 				"Renderer",
 				"Foliage",
 				"GeometryCore",
+				"TraceLog",
 				"DeveloperSettings"
 			}
 		);

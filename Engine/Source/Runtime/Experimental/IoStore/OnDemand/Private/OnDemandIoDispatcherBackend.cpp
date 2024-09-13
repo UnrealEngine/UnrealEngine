@@ -34,6 +34,7 @@
 #include "OnDemandIoStore.h"
 #include "Statistics.h"
 #include "Tasks/Task.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 #include <atomic>
 
@@ -1039,6 +1040,7 @@ public:
 	virtual TIoStatusOr<uint64> GetSizeForChunk(const FIoChunkId& ChunkId, const FIoOffsetAndLength& ChunkRange, uint64& OutAvailable) const;
 	virtual FIoRequestImpl* GetCompletedIoRequests() override;
 	virtual TIoStatusOr<FIoMappedRegion> OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options) override;
+	virtual const TCHAR* GetName() const override;
 
 	// I/O Http backend
 	virtual void SetBulkOptionalEnabled(bool bEnabled) override;
@@ -1269,7 +1271,7 @@ void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
 				Request->GetBuffer().DataSize(), Request->Options.GetOffset(),
 				ChunkRequest->Params.ChunkRange, ChunkRequest->Params.ChunkInfo.EncodedSize(),
 				ChunkRequest->Priority, ChunkRequest->bCached);
-				
+			TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, Request->GetBuffer().GetSize());
 		}
 		else
 		{
@@ -1281,6 +1283,7 @@ void FOnDemandIoBackend::CompleteRequest(FChunkRequest* ChunkRequest)
 				0, Request->Options.GetOffset(),
 				ChunkRequest->Params.ChunkRange, ChunkRequest->Params.ChunkInfo.EncodedSize(),
 				ChunkRequest->Priority, ChunkRequest->bCached);
+			TRACE_IOSTORE_BACKEND_REQUEST_FAILED(Request);
 		}
 
 		CompletedRequests.Enqueue(Request);
@@ -1357,6 +1360,8 @@ bool FOnDemandIoBackend::Resolve(FIoRequestImpl* Request)
 			return false;
 		}
 	}
+
+	TRACE_IOSTORE_BACKEND_REQUEST_STARTED(Request, this);
 
 	Stats.OnIoRequestEnqueue();
 	bool bPending = false;
@@ -1520,6 +1525,11 @@ FIoRequestImpl* FOnDemandIoBackend::GetCompletedIoRequests()
 TIoStatusOr<FIoMappedRegion> FOnDemandIoBackend::OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options)
 {
 	return FIoStatus::Unknown;
+}
+
+const TCHAR* FOnDemandIoBackend::GetName() const
+{
+	return TEXT("OnDemand");
 }
 
 bool FOnDemandIoBackend::ResolveDistributedEndpoint(const FDistributedEndpointUrl& DistributedEndpointUrl)

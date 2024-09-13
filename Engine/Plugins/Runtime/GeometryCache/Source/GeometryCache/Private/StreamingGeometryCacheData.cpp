@@ -8,6 +8,7 @@
 #include "StreamingGeometryCacheData.h"
 #include "GeometryCacheStreamingManager.h"
 #include "RenderingThread.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 static TAutoConsoleVariable<float> CVarPrefetchSeconds(
 	TEXT("GeometryCache.PrefetchSeconds"),
@@ -227,6 +228,7 @@ void FStreamingGeometryCacheData::UpdateStreamingStatus()
 					this->OnAsyncReadComplete(NeededIndex, Req);
 				};
 				
+				TRACE_IOSTORE_METADATA_SCOPE_TAG("GeometryCache");
 				ResidentChunk.IORequest = Chunk.BulkData.CreateStreamingRequest(AsyncIOPriority, &AsyncFileCallBack, nullptr);
 				if (!ResidentChunk.IORequest)
 				{

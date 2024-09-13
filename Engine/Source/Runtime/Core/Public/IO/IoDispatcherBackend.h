@@ -213,4 +213,7 @@ struct IIoDispatcherBackend
 
 	/** Read the chunk as a memory mapped file. */
 	virtual TIoStatusOr<FIoMappedRegion> OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options) = 0;
+
+	/** Returns the name of this backend, for logging purposes */
+	virtual const TCHAR* GetName() const = 0;
 };

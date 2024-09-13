@@ -23,6 +23,7 @@
 #include "DistanceFieldLightingShared.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "GlobalDistanceField.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 CSV_DEFINE_CATEGORY(DistanceField, true);
 
@@ -738,6 +739,8 @@ void FDistanceFieldSceneData::AsyncUpdate(FRHICommandListBase& RHICmdList, FDist
 
 		if (bIODispatcher)
 		{
+			TRACE_IOSTORE_METADATA_SCOPE_TAG("DistanceField");
+
 			// Use IODispatcher when available
 			FIoChunkId ChunkID = ReadRequest.BulkData->CreateChunkId();
 			FIoReadOptions ReadOptions;

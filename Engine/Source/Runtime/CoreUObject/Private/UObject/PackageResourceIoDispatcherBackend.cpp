@@ -6,6 +6,7 @@
 #include "Async/MappedFileHandle.h"
 #include "Misc/PackageSegment.h"
 #include "Misc/ScopeLock.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 namespace UE
 {
@@ -180,7 +181,7 @@ public:
 	virtual TIoStatusOr<uint64> GetSizeForChunk(const FIoChunkId& ChunkId) const override;
 	virtual FIoRequestImpl* GetCompletedIoRequests() override;
 	virtual TIoStatusOr<FIoMappedRegion> OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options) override;
-
+	virtual const TCHAR* GetName() const override;
 private:
 	bool Resolve(FIoRequestImpl* Request);
 
@@ -254,10 +255,12 @@ bool FPackageResourceIoBackend::Resolve(FIoRequestImpl* Request)
 					: FIoBuffer(FIoBuffer::AssumeOwnership, Data, Request->Options.GetSize());
 
 				Request->SetResult(Buffer);
+				TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, Request->Options.GetSize());
 			}
 			else
 			{
 				Request->SetFailed();
+				TRACE_IOSTORE_BACKEND_REQUEST_FAILED(Request);
 			}
 			
 			CompletedRequests.Enqueue(Request);
@@ -267,6 +270,7 @@ bool FPackageResourceIoBackend::Resolve(FIoRequestImpl* Request)
 		const FIoReadOptions& Options = Request->Options;
 		const EAsyncIOPriorityAndFlags AsyncIoPriority = ConvertToAsyncIoPriority(Request->Priority);
 
+		TRACE_IOSTORE_BACKEND_REQUEST_STARTED(Request, this);
 		return FileHandle.ReadRequest(
 			Options.GetOffset(),
 			Options.GetSize(),
@@ -364,6 +368,11 @@ TIoStatusOr<FIoMappedRegion> FPackageResourceIoBackend::OpenMapped(const FIoChun
 	}
 
 	return FIoStatus(EIoErrorCode::NotFound);
+}
+
+const TCHAR* FPackageResourceIoBackend::GetName() const
+{
+	return TEXT("PackageResource");
 }
 
 TSharedRef<IIoDispatcherBackend> MakePackageResourceIoDispatcherBackend(IPackageResourceManager& Mgr)

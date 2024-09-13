@@ -9,6 +9,7 @@
 
 #include "ACLImpl.h"
 #include "Serialization/BulkData.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 THIRD_PARTY_INCLUDES_START
 #include <acl/decompression/database/database_streamer.h>
@@ -114,6 +115,7 @@ public:
 		uint8* StreamedBulkDataPtr = BulkData[TierIndex];
 		uint8* DestBulkDataPtr = StreamedBulkDataPtr + Offset;
 
+		TRACE_IOSTORE_METADATA_SCOPE_TAG("ACL");
 		PendingIORequest = StreamableBulkData.CreateStreamingRequest(BulkDataReadOffset, Size, AIOP_Low, &AsyncFileCallBack, DestBulkDataPtr);
 		if (PendingIORequest == nullptr)
 		{

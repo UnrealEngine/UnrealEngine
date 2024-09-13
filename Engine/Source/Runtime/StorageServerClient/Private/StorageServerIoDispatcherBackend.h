@@ -31,6 +31,7 @@ public:
 	{
 		return FIoStatus(EIoErrorCode::NotFound);
 	}
+	const TCHAR* GetName() const override;
 
 	virtual bool Init() override
 	{

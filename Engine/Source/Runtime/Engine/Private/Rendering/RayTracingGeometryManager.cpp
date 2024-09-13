@@ -17,6 +17,7 @@
 #include "Math/UnitConversion.h"
 
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 #if RHI_RAYTRACING
 
@@ -935,6 +936,7 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 
 		// TODO: We're currently using a single batch per request so we can individually cancel and wait on requests.
 		// This isn't ideal and should be revisited in the future.
+		TRACE_IOSTORE_METADATA_SCOPE_TAG("RaytracingGeometry");
 		FBulkDataBatchRequest::FScatterGatherBuilder Batch = FBulkDataBatchRequest::ScatterGather(1);
 		Batch.Read(*StreamableData, RegisteredGeometry.StreamableDataOffset, RegisteredGeometry.StreamableDataSize);
 		Batch.Issue(StreamingRequest.RequestBuffer, AIOP_Low, [](FBulkDataRequest::EStatus) {}, StreamingRequest.Request);
@@ -1005,6 +1007,7 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 
 				FByteBulkData* StreamableData = RegisteredGeometry.StreamableData;
 
+				TRACE_IOSTORE_METADATA_SCOPE_TAG("RaytracingGeometry (Retry)");
 				FBulkDataBatchRequest::FScatterGatherBuilder Batch = FBulkDataBatchRequest::ScatterGather(1);
 				Batch.Read(*StreamableData, RegisteredGeometry.StreamableDataOffset, RegisteredGeometry.StreamableDataSize);
 				Batch.Issue(PendingRequest.RequestBuffer, AIOP_Low, [](FBulkDataRequest::EStatus) {}, PendingRequest.Request);

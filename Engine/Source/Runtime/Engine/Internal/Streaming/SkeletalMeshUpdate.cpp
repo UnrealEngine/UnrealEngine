@@ -15,6 +15,7 @@ SkeletalMeshUpdate.cpp: Helpers to stream in and out skeletal mesh LODs.
 #include "Components/SkinnedMeshComponent.h"
 #include "Streaming/RenderAssetUpdate.inl"
 #include "RHIResourceReplace.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 extern int32 GStreamingMaxReferenceChecks;
 
@@ -452,6 +453,8 @@ void FSkeletalMeshStreamIn_IO::SetIORequest(const FContext& Context)
 	FSkeletalMeshRenderData* RenderData = Context.RenderData;
 	if (Mesh && RenderData)
 	{
+		TRACE_IOSTORE_METADATA_SCOPE_TAG(*Mesh->GetName());
+
 		const int32 BatchCount = CurrentFirstLODIdx - PendingFirstLODIdx;
 		FBulkDataBatchRequest::FScatterGatherBuilder Batch = FBulkDataBatchRequest::ScatterGather(BatchCount);
 		for (int32 Index = PendingFirstLODIdx; Index < CurrentFirstLODIdx; ++Index)

@@ -10,6 +10,7 @@ Texture2DMipDataProvider_IO.cpp : Implementation of FTextureMipDataProvider usin
 #include "TextureResource.h"
 #include "Streaming/TextureStreamingHelpers.h"
 #include "ContentStreaming.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 FTexture2DMipDataProvider_IO::FTexture2DMipDataProvider_IO(const UTexture* InTexture, bool InPrioritizedIORequest)
 	: FTextureMipDataProvider(InTexture, ETickState::Init, ETickThread::Async)
@@ -119,6 +120,7 @@ int32 FTexture2DMipDataProvider_IO::GetMips(
 			}
 		}
 
+		TRACE_IOSTORE_METADATA_SCOPE_TAG("Texture2DMip");
 		IORequests[StartingMipIndex].BulkDataIORequest.Reset(
 			OwnerMip.BulkData.CreateStreamingRequest(
 				0,

@@ -15,6 +15,8 @@
 #include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
+#include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Templates/Greater.h"
 
 DEFINE_LOG_CATEGORY(LogIoDispatcher);
@@ -366,10 +368,22 @@ public:
 			for (const FBackendAndPriority& Backend : Backends)
 			{
 				Backend.Value->Initialize(BackendContext);
+				TRACE_IOSTORE_BACKEND_NAME(&Backend.Value.Get(), Backend.Value->GetName());
 			}
 			// If there are no mounted backends the resolve thread is not needed
 			StartThread();
 		}
+
+		#if UE_TRACE_IOSTORE_ENABLED
+		FTraceAuxiliary::OnConnection.AddLambda([this]()
+		{
+			// send the backend names again now Insights has connected
+			for (const FBackendAndPriority& Backend : Backends)
+			{
+				TRACE_IOSTORE_BACKEND_NAME(&Backend.Value.Get(), Backend.Value->GetName());
+			}
+		});
+		#endif //UE_TRACE_IOSTORE_ENABLED
 	}
 
 	FIoBatchImpl* AllocBatch()
@@ -1070,6 +1084,7 @@ FIoBatch::ReadInternal(const FIoChunkId& ChunkId, const FIoReadOptions& Options,
 		TailRequest->NextRequest = Request;
 		TailRequest = Request;
 	}
+	TRACE_IOSTORE_REQUEST_CREATE(this, Request);
 	return Request;
 }
 

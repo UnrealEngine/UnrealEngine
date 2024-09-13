@@ -4059,7 +4059,9 @@ private:
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(InitializeAsyncPackageFromPackageStore);
 		UE_ASYNC_PACKAGE_DEBUG(AsyncPackage->Desc);
-		
+		UE_TRACE_METADATA_SCOPE_PACKAGE_ID(AsyncPackage->Desc.UPackageId);
+		UE_TRACE_PACKAGE_NAME(AsyncPackage->Desc.UPackageId, AsyncPackage->Desc.UPackageName);
+
 		FAsyncPackageData& Data = AsyncPackage->Data;
 
 		const int32 ImportedPackagesCount = PackageStoreEntry.ImportedPackageIds.Num();
@@ -5670,6 +5672,8 @@ void FAsyncPackage2::DetachLinker()
 void FAsyncPackage2::StartLoading(FAsyncLoadingThreadState2& ThreadState, FIoBatch& IoBatch)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(StartLoading);
+	UE_TRACE_METADATA_SCOPE_PACKAGE_ID(Desc.UPackageId);
+	UE_TRACE_PACKAGE_NAME(Desc.UPackageId, Desc.UPackageName);
 
 	LoadStartTime = FPlatformTime::Seconds();
 
@@ -9421,6 +9425,8 @@ void FAsyncPackage2::CreateUPackage()
 		UE_ASYNC_PACKAGE_LOG_VERBOSE(VeryVerbose, Desc, TEXT("CreateUPackage: UpdatePackage"),
 			TEXT("Existing UPackage updated."));
 	}
+
+	UE_TRACE_PACKAGE_NAME(Desc.UPackageId, Desc.UPackageName);
 }
 
 EAsyncPackageState::Type FAsyncPackage2::ProcessExternalReads(FAsyncLoadingThreadState2& ThreadState, EExternalReadAction Action)

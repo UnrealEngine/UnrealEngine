@@ -7,6 +7,7 @@
 #include "Misc/StringBuilder.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 #include "HAL/PlatformFileManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "GenericPlatformIoDispatcher.h"
@@ -1482,6 +1483,7 @@ bool FFileIoStore::Resolve(FIoRequestImpl* Request)
 				Request->Priority);
 			Request->BackendData = ResolvedRequest;
 
+			TRACE_IOSTORE_BACKEND_REQUEST_STARTED(Request, this);
 			if (ResolvedSize > 0)
 			{
 				FFileIoStoreReadRequestList CustomRequests;
@@ -1705,6 +1707,11 @@ void FFileIoStore::CompleteDispatcherRequest(FFileIoStoreResolvedRequest* Resolv
 	if (ResolvedRequest->bFailed)
 	{
 		DispatcherRequest->SetFailed();
+		TRACE_IOSTORE_BACKEND_REQUEST_FAILED(DispatcherRequest);
+	}
+	else
+	{
+		TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(DispatcherRequest, ResolvedRequest->GetResolvedSize());
 	}
 	DispatcherRequest->BackendData = nullptr;
 	if (!CompletedRequestsTail)
@@ -2052,6 +2059,11 @@ TIoStatusOr<FIoMappedRegion> FFileIoStore::OpenMapped(const FIoChunkId& ChunkId,
 
 	// We didn't find any entry for the ChunkId.
 	return FIoStatus(EIoErrorCode::NotFound);
+}
+
+const TCHAR* FFileIoStore::GetName() const
+{
+	return TEXT("PakFile");
 }
 
 void FFileIoStore::ReopenAllFileHandles()

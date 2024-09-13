@@ -19,6 +19,8 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.Add("Core");
 			PublicDependencyModuleNames.Add("CoreUObject");
 			PublicDependencyModuleNames.Add("Engine");
+			
+			PrivateDependencyModuleNames.Add("TraceLog");
 
 			if (Target.bBuildEditor)
 			{

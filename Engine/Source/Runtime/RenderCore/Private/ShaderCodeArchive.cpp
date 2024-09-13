@@ -20,6 +20,7 @@
 #include "ShaderCore.h"
 #include "Stats/Stats.h"
 #include "Serialization/StaticMemoryReader.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 #if WITH_EDITOR
 #include "Misc/Optional.h"
@@ -2044,6 +2045,7 @@ bool FIoStoreShaderCodeArchive::GroupOnlyContainsRaytracingShaders(int32 ShaderG
 bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
+	TRACE_IOSTORE_METADATA_SCOPE_TAG(*LibraryName);
 	const FIoStoreShaderMapEntry& ShaderMapEntry = Header.ShaderMapEntries[ShaderMapIndex];
 
 #if UE_SCA_DEBUG_PRELOADING
@@ -2081,6 +2083,7 @@ bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FGraphEve
 bool FIoStoreShaderCodeArchive::PreloadShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
 {
 	LLM_SCOPE(ELLMTag::Shaders);
+	TRACE_IOSTORE_METADATA_SCOPE_TAG(*LibraryName);
 	const FIoStoreShaderMapEntry& ShaderMapEntry = Header.ShaderMapEntries[ShaderMapIndex];
 
 	FGraphEventArray Dummy;

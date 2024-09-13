@@ -13,6 +13,7 @@
 #include "RHIGPUReadback.h"
 #include "HAL/PlatformFileManager.h"
 #include "ShaderPermutationUtils.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 #if WITH_EDITOR
 #include "DerivedDataCache.h"
@@ -2571,6 +2572,7 @@ uint32 FStreamingManager::DetermineReadyPages(uint32& TotalPageSize)
 							const FPageStreamingState& PageStreamingState = Resources->PageStreamingStates[PendingPage.InstallKey.PageIndex];
 							UE_LOG(LogNaniteStreaming, Warning, TEXT("IO Request failed. RuntimeResourceID: %8X, Offset: %d, Size: %d. Retrying..."), PendingPage.InstallKey.RuntimeResourceID, PageStreamingState.BulkOffset, PageStreamingState.BulkSize);
 
+							TRACE_IOSTORE_METADATA_SCOPE_TAG("NaniteReadyPages");
 							FBulkDataBatchRequest::FBatchBuilder Batch = FBulkDataBatchRequest::NewBatch(1);
 							Batch.Read(Resources->StreamablePages, PageStreamingState.BulkOffset, PageStreamingState.BulkSize, AIOP_Low, PendingPage.RequestBuffer, PendingPage.Request);
 							(void)Batch.Issue();
@@ -3294,6 +3296,7 @@ void FStreamingManager::AsyncUpdate()
 							// UE_LOG(LogNaniteStreaming, Verbose, TEXT("This should be a rare event."));
 							break;
 						}
+						TRACE_IOSTORE_METADATA_SCOPE_TAG("NaniteGPU");
 						uint8* Dst = PendingPageStagingMemory.GetData() + AllocatedOffset;
 						PendingPage.RequestBuffer = FIoBuffer(FIoBuffer::Wrap, Dst, PageStreamingState.BulkSize);
 						Batch.Read(BulkData, PageStreamingState.BulkOffset, PageStreamingState.BulkSize, AIOP_Low, PendingPage.RequestBuffer, PendingPage.Request);

@@ -12,7 +12,7 @@ AudioStreaming.cpp: Implementation of audio streaming classes.
 #include "CanvasTypes.h"
 #include "Engine/Engine.h"
 #include "Stats/StatsTrace.h"
-
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 DEFINE_LOG_CATEGORY(LogAudioStreamCaching);
 
@@ -1853,6 +1853,7 @@ void FAudioChunkCache::KickOffAsyncLoad(FCacheElement* CacheElement, const FChun
 			
 			UE_LOG(LogAudioStreamCaching, Verbose, TEXT("Loading Chunk: %s, %d"), *InKey.SoundWaveName.ToString(), InKey.ChunkIndex);
 
+			TRACE_IOSTORE_METADATA_SCOPE_TAG(InKey.SoundWaveName);
 			IBulkDataIORequest* LocalReadRequest = Chunk->BulkData.CreateStreamingRequest(0, ChunkDataSize, AsyncIOPriority | AIOP_FLAG_DONTCACHE, &AsyncFileCallBack, CacheElement->ChunkData);
 			if (!LocalReadRequest)
 			{

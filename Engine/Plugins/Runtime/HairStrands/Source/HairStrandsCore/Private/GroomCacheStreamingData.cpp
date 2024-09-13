@@ -8,6 +8,7 @@
 #include "GroomPluginSettings.h"
 #include "Misc/ScopeLock.h"
 #include "Serialization/MemoryReader.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 DEFINE_LOG_CATEGORY(LogGroomCacheStreaming);
 
@@ -226,6 +227,7 @@ void FGroomCacheStreamingData::UpdateStreamingStatus(bool bAsyncDeletionAllowed)
 				
 				// Start the read request
 				EAsyncIOPriorityAndFlags AsyncIOPriority = AIOP_BelowNormal;
+				TRACE_IOSTORE_METADATA_SCOPE_TAG("GroomCache");
 				ResidentChunk.IORequest = Chunk.BulkData.CreateStreamingRequest(AsyncIOPriority, &AsyncFileCallBack, nullptr);
 				if (!ResidentChunk.IORequest)
 				{

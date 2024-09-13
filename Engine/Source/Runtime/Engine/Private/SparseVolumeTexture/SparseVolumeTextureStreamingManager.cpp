@@ -13,6 +13,7 @@
 #include "SparseVolumeTextureUpload.h"
 #include "SparseVolumeTextureStreamingInstance.h"
 #include "GlobalRenderResources.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCache.h"
@@ -1327,6 +1328,7 @@ void FStreamingManager::IssueRequests()
 					const EAsyncIOPriorityAndFlags Priority = PendingRequest.bBlocking ? AIOP_CriticalPath : AIOP_Low;
 					// SVT_TODO: We're currently using a single batch per request so we can individually cancel and wait on requests.
 					// This isn't ideal and should be revisited in the future.
+					TRACE_IOSTORE_METADATA_SCOPE_TAG("SparseVolumeTexture");
 					FBulkDataBatchRequest::FScatterGatherBuilder Batch = FBulkDataBatchRequest::ScatterGather(1);
 					Batch.Read(BulkData, ReadOffset, ReadSize);
 					Batch.Issue(PendingRequest.RequestBuffer, Priority, [](FBulkDataRequest::EStatus){}, PendingRequest.Request);
@@ -1461,6 +1463,7 @@ int32 FStreamingManager::DetermineReadyRequests()
 							*SVTInfo->SVTName.ToString(), PendingRequest.FrameIndex, PendingRequest.TileOffset, PendingRequest.TileCount, ReadOffset, ReadSize);
 					}
 					
+					TRACE_IOSTORE_METADATA_SCOPE_TAG("SparseVolumeTexture (retry)");
 					FBulkDataBatchRequest::FScatterGatherBuilder Batch = FBulkDataBatchRequest::ScatterGather(1);
 					Batch.Read(Resources->StreamableMipLevels, ReadOffset, ReadSize);
 					Batch.Issue(PendingRequest.RequestBuffer, AIOP_Low, [](FBulkDataRequest::EStatus) {}, PendingRequest.Request);

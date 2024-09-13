@@ -10,6 +10,7 @@ LandscapeTextureStorageProvider.cpp: Alternative Texture Storage for Landscape T
 #include "ContentStreaming.h"
 #include "LandscapeGroup.h"
 #include "LandscapePrivate.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeTextureStorageProvider)
 
@@ -640,6 +641,7 @@ int32 FLandscapeTextureStorageMipProvider::GetMips(const FTextureUpdateContext& 
 
 		int64 StreamDataSize = SourceMip->BulkData.GetBulkDataSize();
 		uint8* StreamData = static_cast<uint8*>(FMemory::Malloc(StreamDataSize));
+		TRACE_IOSTORE_METADATA_SCOPE_TAG("Landscape");
 		IORequests[StartingMipIndex].BulkDataIORequest.Reset(
 			SourceMip->BulkData.CreateStreamingRequest(
 				0,

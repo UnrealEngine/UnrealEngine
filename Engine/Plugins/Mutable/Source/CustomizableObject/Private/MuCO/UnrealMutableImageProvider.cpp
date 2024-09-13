@@ -12,6 +12,7 @@
 #include "MuR/ImageTypes.h"
 #include "MuR/Model.h"
 #include "MuR/Mesh.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 
 
 //-------------------------------------------------------------------------------------------------
@@ -267,6 +268,7 @@ TTuple<UE::Tasks::FTask, TFunction<void()>> FUnrealMutableResourceProvider::GetI
 				// This can *not* be done in the IOCallback because it would cause a deadlock so it is deferred to the returned
 				// cleanup function. Another solution could be to spwan a new task that depends on the 
 				// IORequestComplitionEvent which deletes it.
+				TRACE_IOSTORE_METADATA_SCOPE_TAG(Id);
 				IORequest = BulkData.CreateStreamingRequest(EAsyncIOPriorityAndFlags::AIOP_High, &IOCallback, MutImageDataView.GetData());
 
 				if (IORequest)
