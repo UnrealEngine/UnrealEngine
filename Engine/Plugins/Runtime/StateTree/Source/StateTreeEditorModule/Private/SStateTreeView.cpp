@@ -4,13 +4,23 @@
 #include "Debugger/StateTreeDebuggerTypes.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Modules/ModuleManager.h"
+#include "SEnumCombo.h"
 #include "SPositiveActionButton.h"
 #include "SStateTreeViewRow.h"
 #include "StateTreeViewModel.h"
 #include "StateTreeState.h"
 #include "StateTreeEditorCommands.h"
-#include "StateTreeSettings.h"
+#include "StateTreeEditorUserSettings.h"
 #include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Layout/SSpacer.h"
+
+#include "DetailCategoryBuilder.h"
+#include "DetailLayoutBuilder.h"
+#include "DetailWidgetRow.h"
+#include "IDetailCustomization.h"
+#include "IDetailsView.h"
+#include "PropertyEditorModule.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -23,14 +33,19 @@ SStateTreeView::SStateTreeView()
 
 SStateTreeView::~SStateTreeView()
 {
-	if (StateTreeViewModel)
+	if (UObjectInitialized())
 	{
-		StateTreeViewModel->GetOnAssetChanged().RemoveAll(this);
-		StateTreeViewModel->GetOnStatesRemoved().RemoveAll(this);
-		StateTreeViewModel->GetOnStatesMoved().RemoveAll(this);
-		StateTreeViewModel->GetOnStateAdded().RemoveAll(this);
-		StateTreeViewModel->GetOnStatesChanged().RemoveAll(this);
-		StateTreeViewModel->GetOnSelectionChanged().RemoveAll(this);
+		GetMutableDefault<UStateTreeEditorUserSettings>()->OnSettingsChanged.Remove(SettingsChangedHandle);
+
+		if (StateTreeViewModel)
+		{
+			StateTreeViewModel->GetOnAssetChanged().RemoveAll(this);
+			StateTreeViewModel->GetOnStatesRemoved().RemoveAll(this);
+			StateTreeViewModel->GetOnStatesMoved().RemoveAll(this);
+			StateTreeViewModel->GetOnStateAdded().RemoveAll(this);
+			StateTreeViewModel->GetOnStatesChanged().RemoveAll(this);
+			StateTreeViewModel->GetOnSelectionChanged().RemoveAll(this);
+		}
 	}
 }
 
@@ -44,6 +59,8 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 	StateTreeViewModel->GetOnStateAdded().AddSP(this, &SStateTreeView::HandleModelStateAdded);
 	StateTreeViewModel->GetOnStatesChanged().AddSP(this, &SStateTreeView::HandleModelStatesChanged);
 	StateTreeViewModel->GetOnSelectionChanged().AddSP(this, &SStateTreeView::HandleModelSelectionChanged);
+
+	SettingsChangedHandle = GetMutableDefault<UStateTreeEditorUserSettings>()->OnSettingsChanged.AddSP(this, &SStateTreeView::HandleUserSettingsChanged);
 
 	bUpdatingSelection = false;
 
@@ -92,6 +109,32 @@ void SStateTreeView::Construct(const FArguments& InArgs, TSharedRef<FStateTreeVi
 					.Icon(FAppStyle::Get().GetBrush("Icons.Plus")) 
 					.Text(LOCTEXT("AddState", "Add State"))
 					.OnClicked(this, &SStateTreeView::HandleAddStateButton)
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				[
+					SNew(SSpacer)
+				]
+
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				[
+					SNew(SComboButton)
+					.HasDownArrow(false)
+					.ContentPadding(0.0f)
+					.ForegroundColor(FSlateColor::UseForeground())
+					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+					.MenuContent()
+					[
+						HandleGenerateSettingsMenu()
+					]
+					.ButtonContent()
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("DetailsView.ViewOptions"))
+					]
 				]
 			]
 		]
@@ -367,7 +410,10 @@ void SStateTreeView::UpdateTree(bool bExpandPersistent)
 	bItemsDirty = false;
 }
 
-
+void SStateTreeView::HandleUserSettingsChanged()
+{
+	TreeView->RebuildList();
+}
 
 void SStateTreeView::HandleModelAssetChanged()
 {
@@ -484,6 +530,66 @@ void SStateTreeView::HandleTreeExpansionChanged(TWeakObjectPtr<UStateTreeState> 
 	{
 		State->bExpanded = bExpanded;
 	}
+}
+
+TSharedRef<SWidget> SStateTreeView::HandleGenerateSettingsMenu()
+{
+	FDetailsViewArgs DetailsViewArgs;
+	DetailsViewArgs.bUpdatesFromSelection = false;
+	DetailsViewArgs.bLockable = false;
+	DetailsViewArgs.bShowPropertyMatrixButton = false;
+	DetailsViewArgs.bAllowSearch = false;
+	DetailsViewArgs.bShowOptions = false;
+	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+	DetailsViewArgs.ViewIdentifier = NAME_None;
+
+	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+	TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+
+	DetailsView->RegisterInstancedCustomPropertyLayout(UStateTreeEditorUserSettings::StaticClass(), FOnGetDetailCustomizationInstance::CreateLambda([]()
+		{
+			class FStateTreeEditorUserSettingsDetailsCustomication : public IDetailCustomization
+			{
+			public:
+				virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override
+				{
+					DetailLayout.HideCategory("OtherStuff");
+					{
+						IDetailCategoryBuilder& CategoryBuilder = DetailLayout.EditCategory("State View");
+						TArray<TSharedRef<IPropertyHandle>> AllProperties;
+						CategoryBuilder.GetDefaultProperties(AllProperties);
+
+						const FName PropertyToFind = "StatesViewDisplayNodeType";
+						TSharedRef<IPropertyHandle>* FoundProperty = AllProperties.FindByPredicate([PropertyToFind](TSharedRef<IPropertyHandle>& Other)
+							{
+								return Other->GetProperty()->GetFName() == PropertyToFind;
+							});
+						if (ensure(FoundProperty))
+						{
+							CategoryBuilder.AddProperty(*FoundProperty).CustomWidget()
+							.NameContent()
+							[
+								(*FoundProperty)->CreatePropertyNameWidget()
+							]
+							.ValueContent()
+							[
+								SNew(SEnumComboBox, StaticEnum<EStateTreeEditorUserSettingsNodeType>())
+									.OnEnumSelectionChanged(SEnumComboBox::FOnEnumSelectionChanged::CreateLambda([](int32 NewValue, ESelectInfo::Type)
+										{
+											GetMutableDefault<UStateTreeEditorUserSettings>()->SetStatesViewDisplayNodeType((EStateTreeEditorUserSettingsNodeType)NewValue);
+										}))
+									.CurrentValue(MakeAttributeLambda([]() { return (int32)GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewDisplayNodeType(); }))
+											.Font(IDetailLayoutBuilder::GetDetailFont())
+							];
+						}
+					}
+				}
+			};
+			return MakeShared<FStateTreeEditorUserSettingsDetailsCustomication>();
+		}));
+
+	DetailsView->SetObject(GetMutableDefault<UStateTreeEditorUserSettings>());
+	return DetailsView;
 }
 
 TSharedPtr<SWidget> SStateTreeView::HandleContextMenuOpening()

@@ -55,6 +55,7 @@ namespace UnrealBuildTool.Rules
 				"Kismet",
 				"KismetCompiler",
 				"EditorInteractiveToolsFramework",
+				"EditorWidgets",
 				"InteractiveToolsFramework",
 			}
 			);

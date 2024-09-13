@@ -14,6 +14,7 @@
 #include "StateTreeDescriptionHelpers.h"
 #include "StateTreeDragDrop.h"
 #include "StateTreeEditorModule.h"
+#include "StateTreeEditorUserSettings.h"
 #include "StateTreeState.h"
 #include "StateTreeTaskBase.h"
 #include "StateTreeViewModel.h"
@@ -56,9 +57,6 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 		, InOwnerTableView);
 
 	static constexpr FLinearColor IconTint = FLinearColor(1, 1, 1, 0.5f);
-
-	const float ExpanderArrowTopPadding = FMath::FloorToFloat((UE::StateTree::Editor::StateRowHeight - 16.f) / 2.f);
-
 	
 	auto MakeTransitionWidget = [this](const EStateTreeTransitionTrigger Trigger, const FSlateBrush* Icon)
 	{
@@ -66,7 +64,7 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 		FilterOptions.bUseMask = EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent);
 		
 			return SNew(SBox)
-			.HeightOverride(UE::StateTree::Editor::StateRowHeight)
+			.HeightOverride(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewStateRowHeight())
 			.Visibility(this, &SStateTreeViewRow::GetTransitionsVisibility, Trigger)
 			[
 				SNew(SHorizontalBox)
@@ -136,6 +134,9 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 			];
 	};
 	
+	TSharedPtr<SVerticalBox> StateAndTasksVerticalBox;
+	TSharedPtr<SHorizontalBox> StateHorizontalBox;
+
 	this->ChildSlot
 	.HAlign(HAlign_Fill)
 	[
@@ -176,16 +177,16 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 			.Padding(FMargin(0, 6, 0, 6))
 			[
 				// State and tasks
-				SNew(SVerticalBox)
+				SAssignNew(StateAndTasksVerticalBox, SVerticalBox)
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
 					// State
 					SNew(SBox)
-					.HeightOverride(UE::StateTree::Editor::StateRowHeight)
+					.HeightOverride(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewStateRowHeight())
 					.HAlign(HAlign_Left)
 					[
-						SNew(SHorizontalBox)
+						SAssignNew(StateHorizontalBox, SHorizontalBox)
 
 						// State Box
 						+ SHorizontalBox::Slot()
@@ -194,7 +195,7 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 						.AutoWidth()
 						[
 							SNew(SBox)
-							.HeightOverride(UE::StateTree::Editor::StateRowHeight)
+							.HeightOverride(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewStateRowHeight())
 							.VAlign(VAlign_Fill)
 							[
 								SNew(SBorder)
@@ -224,7 +225,7 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 											[
 												SNew(SBox)
 												.WidthOverride(4.f)
-												.HeightOverride(UE::StateTree::Editor::StateRowHeight)
+												.HeightOverride(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewStateRowHeight())
 												.Visibility(this, &SStateTreeViewRow::GetSubTreeVisibility)
 												.VAlign(VAlign_Fill)
 												.HAlign(HAlign_Fill)
@@ -302,7 +303,7 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 											.AutoWidth()
 											[
 												SNew(SBox)
-												.HeightOverride(UE::StateTree::Editor::StateRowHeight)
+												.HeightOverride(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewStateRowHeight())
 												.VAlign(VAlign_Fill)
 												.Visibility(this, &SStateTreeViewRow::GetLinkedStateVisibility)
 												[
@@ -369,78 +370,89 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 								]
 							]
 						]
-						
-						+ SHorizontalBox::Slot()
-						.VAlign(VAlign_Fill)
-						.HAlign(HAlign_Left)
-						[
-							// Transitions
-							SNew(SHorizontalBox)
-
-							+ SHorizontalBox::Slot()
-							.VAlign(VAlign_Top)
-							.AutoWidth()
-							[
-								SNew(SBox)
-								.HeightOverride(UE::StateTree::Editor::StateRowHeight)
-								.Visibility(this, &SStateTreeViewRow::GetTransitionDashVisibility)
-								.VAlign(VAlign_Center)
-								[
-									SNew(SImage)
-									.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Dash"))
-									.ColorAndOpacity(IconTint)
-								]
-							]
-
-							// Completed transitions
-							+ SHorizontalBox::Slot()
-							.VAlign(VAlign_Top)
-							.AutoWidth()
-							[
-								MakeTransitionWidget(EStateTreeTransitionTrigger::OnStateCompleted, nullptr)
-							]
-
-							// Succeeded transitions
-							+ SHorizontalBox::Slot()
-							.VAlign(VAlign_Top)
-							.AutoWidth()
-							[
-								MakeTransitionWidget(EStateTreeTransitionTrigger::OnStateSucceeded, FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Succeeded"))
-							]
-
-							// Failed transitions
-							+ SHorizontalBox::Slot()
-							.VAlign(VAlign_Top)
-							.AutoWidth()
-							[
-								MakeTransitionWidget(EStateTreeTransitionTrigger::OnStateFailed, FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Failed"))
-							]
-
-							// Transitions
-							+ SHorizontalBox::Slot()
-							.VAlign(VAlign_Top)
-							.AutoWidth()
-							[
-								MakeTransitionWidget(EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent, FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Condition"))
-							]
-						]
 					]
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(FMargin(0, 2, 0, 0))
-				[
-					MakeConditionsWidget(ViewBox)
-				]
-				+ SVerticalBox::Slot()
-				.AutoHeight()
-				.Padding(FMargin(0, 2, 0, 0))
-				[
-					MakeTasksWidget(ViewBox)
 				]
 			]
 		]
 	];
+
+	if (EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewDisplayNodeType(), EStateTreeEditorUserSettingsNodeType::Transition))
+	{
+		StateHorizontalBox->AddSlot()
+		.VAlign(VAlign_Fill)
+		.HAlign(HAlign_Left)
+		[
+			// Transitions
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Top)
+			.AutoWidth()
+			[
+				SNew(SBox)
+				.HeightOverride(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewStateRowHeight())
+				.Visibility(this, &SStateTreeViewRow::GetTransitionDashVisibility)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Dash"))
+					.ColorAndOpacity(IconTint)
+				]
+			]
+
+			// Completed transitions
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Top)
+			.AutoWidth()
+			[
+				MakeTransitionWidget(EStateTreeTransitionTrigger::OnStateCompleted, nullptr)
+			]
+
+			// Succeeded transitions
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Top)
+			.AutoWidth()
+			[
+				MakeTransitionWidget(EStateTreeTransitionTrigger::OnStateSucceeded, FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Succeeded"))
+			]
+
+			// Failed transitions
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Top)
+			.AutoWidth()
+			[
+				MakeTransitionWidget(EStateTreeTransitionTrigger::OnStateFailed, FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Failed"))
+			]
+
+			// Transitions
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Top)
+			.AutoWidth()
+			[
+				MakeTransitionWidget(EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent, FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Condition"))
+			]
+		];
+	}
+
+	if (EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewDisplayNodeType(), EStateTreeEditorUserSettingsNodeType::Condition))
+	{
+		StateAndTasksVerticalBox->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(0, 2, 0, 0))
+		[
+			MakeConditionsWidget(ViewBox)
+		];
+	}
+
+	if (EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewDisplayNodeType(), EStateTreeEditorUserSettingsNodeType::Task))
+	{
+		StateAndTasksVerticalBox->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(0, 2, 0, 0))
+		[
+			MakeTasksWidget(ViewBox)
+		];
+	}
 }
 
 TSharedRef<SWidget> SStateTreeViewRow::MakeTasksWidget(const TSharedPtr<SScrollBox>& ViewBox)
@@ -550,7 +562,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTasksWidget(const TSharedPtr<SScrollB
 							+ SOverlay::Slot()
 							[
 								SNew(SBox)
-								.HeightOverride(UE::StateTree::Editor::TaskRowHeight)
+								.HeightOverride(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewNodeRowHeight())
 								.Padding(FMargin(0.f, 0.f))
 								[
 									SNew(SHorizontalBox)
@@ -717,7 +729,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 					.Padding(0)
 					[
 						SNew(SBox)
-						.HeightOverride(UE::StateTree::Editor::TaskRowHeight)
+						.HeightOverride(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewNodeRowHeight())
 						[
 							SNew(SHorizontalBox)
 

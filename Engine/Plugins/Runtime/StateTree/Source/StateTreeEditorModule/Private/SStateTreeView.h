@@ -15,13 +15,6 @@ class UStateTreeState;
 class SScrollBox;
 class FUICommandList;
 
-namespace UE::StateTree::Editor
-{
-static constexpr float StateRowHeight = 32.0f;
-static constexpr float TaskRowHeight = 16.0f;
-
-} // UE::StateTree::Editor
-
 class SStateTreeView : public SCompoundWidget
 {
 public:
@@ -45,7 +38,10 @@ private:
 
 	void UpdateTree(bool bExpandPersistent = false);
 
-	// ViewModel handlers
+	//~ Editor/User settings handlers
+	void HandleUserSettingsChanged();
+
+	//~ ViewModel handlers
 	void HandleModelAssetChanged();
 	void HandleModelStatesRemoved(const TSet<UStateTreeState*>& AffectedParents);
 	void HandleModelStatesMoved(const TSet<UStateTreeState*>& AffectedParents, const TSet<UStateTreeState*>& MovedStates);
@@ -53,16 +49,17 @@ private:
 	void HandleModelStatesChanged(const TSet<UStateTreeState*>& AffectedStates, const FPropertyChangedEvent& PropertyChangedEvent);
 	void HandleModelSelectionChanged(const TArray<TWeakObjectPtr<UStateTreeState>>& SelectedStates);
 
-	// Treeview handlers
+	//~ Treeview handlers
 	TSharedRef<ITableRow> HandleGenerateRow(TWeakObjectPtr<UStateTreeState> InState, const TSharedRef<STableViewBase>& InOwnerTableView);
 	void HandleGetChildren(TWeakObjectPtr<UStateTreeState> InParent, TArray<TWeakObjectPtr<UStateTreeState>>& OutChildren);
 	void HandleTreeSelectionChanged(TWeakObjectPtr<UStateTreeState> InSelectedItem, ESelectInfo::Type SelectionType);
 	void HandleTreeExpansionChanged(TWeakObjectPtr<UStateTreeState> InSelectedItem, bool bExpanded);
 	
 	TSharedPtr<SWidget> HandleContextMenuOpening();
+	TSharedRef<SWidget> HandleGenerateSettingsMenu();
 
-	// Action handlers
-	// @todo: these are also defined in the outliner, figure out how to share code.
+	//~ Action handlers
+	//~ @todo: these are also defined in the outliner, figure out how to share code.
 	UStateTreeState* GetFirstSelectedState() const;
 	FReply HandleAddStateButton();
 	void HandleAddSiblingState();
@@ -94,6 +91,7 @@ private:
 	TSharedPtr<FUICommandList> CommandList;
 
 	UStateTreeState* RequestedRenameState;
+	FDelegateHandle SettingsChangedHandle;
 	bool bItemsDirty;
 	bool bUpdatingSelection;
 };
