@@ -96,15 +96,24 @@ bool FWorldPartitionHelpers::IsActorDescClassCompatibleWith(const FWorldPartitio
 
 void FWorldPartitionHelpers::ForEachIntersectingActorDescInstance(UWorldPartition* WorldPartition, const FBox& Box, TSubclassOf<AActor> ActorClass, TFunctionRef<bool(const FWorldPartitionActorDescInstance*)> Func)
 {
-	bool bProcessNextActors = true;
-
-	WorldPartition->EditorHash->ForEachIntersectingActor(Box, [&ActorClass, Func, &bProcessNextActors](const FWorldPartitionActorDescInstance* ActorDescInstance)
+	if (WorldPartition->EditorHash)
 	{
-		if (bProcessNextActors && IsActorDescClassCompatibleWith(ActorDescInstance->GetActorDesc(), ActorClass))
+		bool bProcessNextActors = true;
+		WorldPartition->EditorHash->ForEachIntersectingActor(Box, [&ActorClass, Func, &bProcessNextActors](const FWorldPartitionActorDescInstance* ActorDescInstance)
 		{
-			bProcessNextActors = Func(ActorDescInstance);
-		}
-	});
+			if (bProcessNextActors && IsActorDescClassCompatibleWith(ActorDescInstance->GetActorDesc(), ActorClass))
+			{
+				bProcessNextActors = Func(ActorDescInstance);
+			}
+		});
+	}
+	else
+	{
+		ForEachActorDescInstance(WorldPartition, ActorClass, [&Box, Func](const FWorldPartitionActorDescInstance* ActorDescInstance)
+		{
+			return !ActorDescInstance->GetEditorBounds().Intersect(Box) || Func(ActorDescInstance);
+		});
+	}
 }
 
 void FWorldPartitionHelpers::ForEachActorDescInstance(UWorldPartition* WorldPartition, TSubclassOf<AActor> ActorClass, TFunctionRef<bool(const FWorldPartitionActorDescInstance*)> Func)
