@@ -91738,6 +91738,7 @@
     <File Name="Engine/Plugins/Experimental/MoverTests/Content/Materials/M_Translucent_Base.uasset" Hash="054f1856da678fcbfd36d0a5df1dd9eb7604a41f" />
     <File Name="Engine/Plugins/Experimental/MoverTests/Content/Pawns/MoverTestPawn.uasset" Hash="367532f0570a952eb2b60596135d9522fd45dea8" />
     <File Name="Engine/Plugins/Experimental/MoverTests/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Experimental/MutablePopulation/Resources/Icon128.png" Hash="4e0def95b4fdbf819c4036ae0911f0a8239f8141" />
     <File Name="Engine/Plugins/Experimental/NNERuntimeBasicCpu/Content/Python/nne_runtime_basic_cpu.py" Hash="7aeb8fa2d05a6553b3127be39e0e43b598a73158" />
     <File Name="Engine/Plugins/Experimental/NNERuntimeBasicCpu/Content/Python/nne_runtime_basic_cpu_pytorch.py" Hash="17bea56d8d9293df00dccaa56c7be2533e819125" />
     <File Name="Engine/Plugins/Experimental/NNERuntimeIREE/Binaries/ThirdParty/IREE/Linux/iree-compile" Hash="5e566403871639faebedb112f7725a687cd5e672" IsExecutable="true" />
