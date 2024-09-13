@@ -1043,6 +1043,7 @@ namespace uba
 		UBA_ASSERTF(m_shouldWriteToDisk || m_allowMemoryMaps, TC("Can't disable both should write to disk and allow memory maps"));
 
 		m_storeObjFilesCompressed = info.storeObjFilesCompressed;
+		m_allowLocalDetour = true;
 
 		m_detailedTrace = info.detailedTrace;
 		m_traceChildProcesses = info.traceChildProcesses;
@@ -1126,10 +1127,11 @@ namespace uba
 
 		m_fileMappingBuffer.AddTransient(TC("FileMappings"));
 
-		u64 reserveSize = CommunicationMemSize * 512;
-		if (!m_processCommunicationAllocator.Init(CommunicationMemSize, reserveSize))
-			return false;
-
+		if (!m_processCommunicationAllocator.Init(CommunicationMemSize, CommunicationMemSize * 512))
+		{
+			m_allowLocalDetour = false;
+			m_logger.Warning(TC("Failed to create process communication allocator.. local detouring will be disabled."));
+		}
 		if (!CreateProcessJobObject())
 			return false;
 
@@ -1257,6 +1259,7 @@ namespace uba
 	{
 		FlushDeadProcesses();
 		ValidateStartInfo(startInfo);
+		enableDetour &= m_allowLocalDetour;
 		return InternalRunProcess(startInfo, async, nullptr, enableDetour);
 	}
 
@@ -1295,9 +1298,9 @@ namespace uba
 			si.rules = GetRules(si);
 
 		void* env = GetProcessEnvironmentVariables();
-		auto process = new ProcessImpl(*this, processId, parent);
+		auto process = new ProcessImpl(*this, processId, parent, enableDetour);
 		ProcessHandle h(process);
-		if (!process->Start(startInfo, m_runningRemote, env, async, enableDetour))
+		if (!process->Start(startInfo, m_runningRemote, env, async))
 			return {};
 
 		si.logFile = originalLogFile;

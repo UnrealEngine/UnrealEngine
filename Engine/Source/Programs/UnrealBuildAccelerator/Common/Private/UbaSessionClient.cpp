@@ -1695,7 +1695,7 @@ namespace uba
 
 					void* env = GetProcessEnvironmentVariables();
 
-					auto process = new ProcessImpl(*this, startInfo.processId, nullptr);
+					auto process = new ProcessImpl(*this, startInfo.processId, nullptr, true);
 
 					activeProcesses.emplace_back(process);
 					ProcessRec* rec = &activeProcesses.back();
@@ -1810,7 +1810,7 @@ namespace uba
 							session.m_processFinished(&process);
 					};
 
-					process->Start(startInfo, true, env, true, true);
+					process->Start(startInfo, true, env, true);
 				}
 
 				RemoveInactiveProcesses();

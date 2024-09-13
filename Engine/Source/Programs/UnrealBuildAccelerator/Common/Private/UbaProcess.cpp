@@ -88,24 +88,28 @@ namespace uba
 		TString currentString;
 	};
 
-	ProcessImpl::ProcessImpl(Session& session, u32 id, ProcessImpl* parent)
+	ProcessImpl::ProcessImpl(Session& session, u32 id, ProcessImpl* parent, bool detourEnabled)
 	:	m_session(session)
 	,	m_parentProcess(parent)
 	,	m_id(id)
-	,	m_comMemory(m_session.m_processCommunicationAllocator.Alloc(TC("")))
+	,	m_comMemory(detourEnabled ? m_session.m_processCommunicationAllocator.Alloc(TC("")) : FileMappingAllocator::Allocation())
 		#if !PLATFORM_WINDOWS
-	,	m_cancelEvent(*new (m_comMemory.memory) Event)
-	,	m_writeEvent(*new (m_comMemory.memory + sizeof(Event)) Event)
-	,	m_readEvent(*new (m_comMemory.memory + sizeof(Event)*2) Event)
+	,	m_cancelEvent(*(m_comMemory.memory ? (new (m_comMemory.memory) Event) : (Event*)nullptr))
+	,	m_writeEvent(*(m_comMemory.memory ? (new (m_comMemory.memory + sizeof(Event)) Event) : (Event*)nullptr))
+	,	m_readEvent(*(m_comMemory.memory ? (new (m_comMemory.memory + sizeof(Event)*2) Event) : (Event*)nullptr))
 		#endif
+	,	m_detourEnabled(detourEnabled)
 	,	m_writtenFilesLock(parent ? parent->m_writtenFilesLock : *new ReaderWriterLock())
 	,	m_writtenFiles(parent ? parent->m_writtenFiles : *new UnorderedMap<TString, WrittenFile>())
 	,	m_tempFilesLock(parent ? parent->m_tempFilesLock : *new ReaderWriterLock())
 	,	m_tempFiles(parent ? parent->m_tempFiles : *new UnorderedMap<StringKey, WrittenFile>)
 	{
-		m_cancelEvent.Create(true, true);
-		m_writeEvent.Create(false, true);
-		m_readEvent.Create(false, true);
+		if (m_comMemory.memory)
+		{
+			m_cancelEvent.Create(true, true);
+			m_writeEvent.Create(false, true);
+			m_readEvent.Create(false, true);
+		}
 	}
 
 	ProcessImpl::~ProcessImpl()
@@ -145,10 +149,8 @@ namespace uba
 		}
 	}
 
-	bool ProcessImpl::Start(const ProcessStartInfo& startInfo, bool runningRemote, void* environment, bool async, bool enableDetour)
+	bool ProcessImpl::Start(const ProcessStartInfo& startInfo, bool runningRemote, void* environment, bool async)
 	{
-		m_detourEnabled = enableDetour;
-
 		m_startTime = GetTime();
 
 		m_startInfo = startInfo;
@@ -556,6 +558,7 @@ namespace uba
 
 		m_hasExited = true;
 
+		if (m_comMemory.memory)
 		{
 			#if !PLATFORM_WINDOWS
 			SCOPED_WRITE_LOCK(m_comMemoryLock, lock);

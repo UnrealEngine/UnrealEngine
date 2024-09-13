@@ -56,12 +56,12 @@ namespace uba
 		virtual ProcessExecutionType GetExecutionType() const override { return m_detourEnabled ? ProcessExecutionType_Detoured : ProcessExecutionType_Native; }
 		virtual bool IsChild() override { return m_parentProcess != nullptr; }
 
-		ProcessImpl(Session& session, u32 id, ProcessImpl* parent);
+		ProcessImpl(Session& session, u32 id, ProcessImpl* parent, bool detourEnabled);
 		~ProcessImpl();
 
 		struct PipeReader;
 
-		bool Start(const ProcessStartInfo& startInfo, bool runningRemote, void* environment, bool async, bool enableDetour);
+		bool Start(const ProcessStartInfo& startInfo, bool runningRemote, void* environment, bool async);
 
 		bool IsActive();
 		bool IsCancelled();
