@@ -24,6 +24,7 @@ import { roboAnalytics, setGlobalAnalytics } from './roboanalytics';
 import { RoboServer } from './roboserver';
 import { notificationsInit } from './notifications'
 import { settingsInit } from './settings'
+import { Vault } from './vault'
 import * as Preview from './preview'
 
 /*************************
@@ -210,7 +211,8 @@ if (!maybeNullArgs) {
 }
 const args = maybeNullArgs!
 
-notificationsInit(args)
+const vault = new Vault(args.vault)
+notificationsInit(args, vault)
 settingsInit(args)
 Preview.init(args.branchSpecsRootPath)
 

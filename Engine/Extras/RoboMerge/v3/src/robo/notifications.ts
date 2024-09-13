@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import * as fs from 'fs';
 import { DateTimeFormatOptions } from 'intl';
 import { Args } from '../common/args';
 import { Badge } from '../common/badge';
@@ -13,10 +12,9 @@ import { NodeBot } from './nodebot';
 import { BlockageNodeOpUrls } from './roboserver';
 import { Context } from './settings';
 import { Slack, SlackAttachment, SlackFile, SlackLinkButtonAction, SlackLinkButtonsAttachment, SlackMessageField, SlackMessage, SlackMessageStyles } from './slack';
+import { Vault } from './vault'
 import { WebServer } from '../common/webserver'
 import { DummySlackApp } from '../common/dummyslackserver'
-
-const notificationsStartupLogger = new ContextualLogger('Notifications Startup')
 
 export const NOTIFICATIONS_PERSISTENCE_KEY = 'notifications'
 export const SLACK_MESSAGES_PERSISTENCE_KEY = 'slackMessages'
@@ -32,7 +30,7 @@ let SLACK_TOKENS: {[name: string]: string} = {}
 const SLACK_DEV_DUMMY_TOKEN = 'dev'
 
 let args: Args
-export function notificationsInit(inArgs: Args) {
+export function notificationsInit(inArgs: Args, vault: Vault) {
 	
 	args = inArgs
 
@@ -47,18 +45,7 @@ export function notificationsInit(inArgs: Args) {
 		return
 	}
 
-	let vault
-	try {
-		const vaultString = fs.readFileSync(args.vault + '/vault.json', 'ascii')
-		vault = JSON.parse(vaultString)
-	}
-	catch (err) {
-		const errStr = err.toString().replace(/(E|e)(R|r)(R|r)(O|o)(R|r)/,"$1$2$30$5")
-		notificationsStartupLogger.warn(`Warning, failed to find Slack secrets in vault (ok in dev): ${errStr}`)
-		return
-	}
-
-	const tokensObj = vault['slack-tokens']
+	const tokensObj = vault.slackTokens
 	if (tokensObj) {
 		SLACK_TOKENS = tokensObj
 	}
