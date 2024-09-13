@@ -39,6 +39,12 @@ namespace JobDriver.Tests.Execution
 			private readonly Dictionary<StreamId, RpcGetStreamResponse> _streamIdToStreamResponse = new();
 			private readonly Dictionary<JobId, RpcGetJobResponse> _jobIdToJobResponse = new();
 
+			public event Action? OnAccessTokenStateChanged
+			{
+				add { }
+				remove { }
+			}
+
 			public void AddStream(StreamId streamId, string streamName)
 			{
 				if (_streamIdToStreamResponse.ContainsKey(streamId))
