@@ -12,7 +12,6 @@ import { BotConfig, BranchDefs, BranchGraphDefinition } from './branchdefs';
 import { BranchGraph } from './branchgraph';
 import { PersistentConflict } from './conflict-interfaces';
 import { BotEventHandler, BotEventTriggers } from './events';
-import { GraphInterface } from './graph-interface';
 import { NodeBot } from './nodebot';
 import { bindBotNotifications, BotNotifications, NOTIFICATIONS_PERSISTENCE_KEY } from './notifications';
 import { postMessageToChannel, postToRobomergeAlerts, SlackMessages } from './notifications';
@@ -28,7 +27,7 @@ import { GraphAPI } from '../new/graph';
 const MAX_ERROR_LENGTH_TO_REPORT = 2000
 
 export type ReloadListeners = (graphBot: GraphBot, logger: ContextualLogger) => void
-export class GraphBot implements GraphInterface, BotEventHandler {
+export class GraphBot implements BotEventHandler {
 	static dataDirectory: string
 	branchGraph: BranchGraph
 	filename: string

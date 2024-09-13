@@ -6,7 +6,7 @@ import { ContextualLogger } from '../common/logger';
 import { P4_FORCE, PerforceContext, Workspace } from '../common/perforce';
 import { Bot } from './bot-interfaces';
 import { BranchDefs } from './branchdefs';
-import { GraphInterface } from './graph-interface';
+import { GraphBot } from './graphbot';
 import * as p4util from '../common/p4util';
 
 const DISABLE = false
@@ -48,7 +48,7 @@ export class AutoBranchUpdater implements Bot {
 
 	tickCount = 0
 
-	constructor(private graphBot: GraphInterface, parentLogger: ContextualLogger, private readonly previewMode: boolean) {
+	constructor(private graphBot: GraphBot, parentLogger: ContextualLogger, private readonly previewMode: boolean) {
 		this.p4 = AutoBranchUpdater.p4!
 
 		const config = AutoBranchUpdater.config
@@ -248,7 +248,7 @@ export class AutoBranchUpdater implements Bot {
 		await this.p4.submit(workspace, cl)
 	}
 
-	static getMirrorWorkspace(bot: GraphInterface): MirrorPaths | null {
+	static getMirrorWorkspace(bot: GraphBot): MirrorPaths | null {
 		const mirrorPathBits = bot.branchGraph.config.mirrorPath
 		if (mirrorPathBits.length === 0) {
 			return null
