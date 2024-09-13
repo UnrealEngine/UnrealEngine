@@ -427,9 +427,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				// Verse declarations
 				if (scriptStruct.IsVerseField)
 				{
-					builder.Append("#if WITH_VERSE_BPVM\r\n");
 					builder.Append("VUHT_DECLARE_STRUCT_RUNTIME_TRAITS(struct ").Append(scriptStruct.SourceName).Append(")\r\n");
-					builder.Append("#endif // WITH_VERSE_BPVM\r\n");
 					builder.Append("\r\n");
 				}
 			}
