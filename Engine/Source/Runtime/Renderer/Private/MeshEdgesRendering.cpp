@@ -278,9 +278,6 @@ void RenderMeshEdges_RenderThread(
 
 	FUniformExpressionCacheAsyncUpdateScope AsyncUpdateScope;
 
-	// update any resources that needed a deferred update
-	FDeferredUpdateResource::UpdateResources(RHICmdList);
-
 	FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("MeshEdges"), ERDGBuilderFlags::Parallel);
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "RenderMeshEdges_RenderThread");
