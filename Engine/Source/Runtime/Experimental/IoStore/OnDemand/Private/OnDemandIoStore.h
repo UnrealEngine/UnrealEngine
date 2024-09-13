@@ -343,7 +343,7 @@ private:
 	TArray<FSharedMountRequest>			MountRequests;
 	TArray<FSharedInstallRequest>		InstallRequests;
 	TArray<FSharedPurgeRequest>			PurgeRequests;
-	UE::FMutex							MountRequestMutex;
+	UE::FMutex							RequestMutex;
 
 	bool								bTicking = false;
 	bool								bTickRequested = false;

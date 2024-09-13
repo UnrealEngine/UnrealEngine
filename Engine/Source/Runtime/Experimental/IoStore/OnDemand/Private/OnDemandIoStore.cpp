@@ -594,7 +594,7 @@ void FOnDemandIoStore::Mount(FOnDemandMountArgs&& Args, FOnDemandMountCompleted&
 
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Enqueing mount request, MountId='%s'"), *MountRequest->Args.MountId);
 	{
-		UE::TUniqueLock Lock(MountRequestMutex);
+		UE::TUniqueLock Lock(RequestMutex);
 		MountRequests.Add(MoveTemp(MountRequest));
 	}
 
@@ -614,7 +614,7 @@ void FOnDemandIoStore::Install(
 	InstallRequest->CancellationToken	= CancellationToken;
 
 	{
-		UE::TUniqueLock Lock(MountRequestMutex);
+		UE::TUniqueLock Lock(RequestMutex);
 		InstallRequests.Add(MoveTemp(InstallRequest));
 	}
 
@@ -628,7 +628,7 @@ void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&
 	PurgeRequest->OnCompleted	= MoveTemp(OnCompleted);
 
 	{
-		UE::TUniqueLock Lock(MountRequestMutex);
+		UE::TUniqueLock Lock(RequestMutex);
 		PurgeRequests.Add(MoveTemp(PurgeRequest));
 	}
 
@@ -642,7 +642,7 @@ FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 	bool bPendingMount = false;
 
 	{
-		UE::TUniqueLock Lock(MountRequestMutex);
+		UE::TUniqueLock Lock(RequestMutex);
 		bPendingMount = Algo::AnyOf(MountRequests, 
 			[MountId](const FSharedMountRequest& Request) { return Request->Args.MountId == MountId; });
 	}
@@ -915,7 +915,7 @@ void FOnDemandIoStore::TryEnterTickLoop()
 {
 	bool bEnterTickLoop = false;
 	{
-		UE::TUniqueLock Lock(MountRequestMutex);
+		UE::TUniqueLock Lock(RequestMutex);
 		bTickRequested = true;
 		if (bTicking == false)
 		{
@@ -949,7 +949,7 @@ void FOnDemandIoStore::TickLoop()
 		const bool bTicked = Tick();
 		if (bTicked == false)
 		{
-			UE::TUniqueLock Lock(MountRequestMutex);
+			UE::TUniqueLock Lock(RequestMutex);
 			if (bTickRequested == false)
 			{
 				bTicking = false;
@@ -964,7 +964,7 @@ bool FOnDemandIoStore::Tick()
 {
 	TArray<FSharedMountRequest> LocalMountRequests;
 	{
-		UE::TUniqueLock Lock(MountRequestMutex);
+		UE::TUniqueLock Lock(RequestMutex);
 		LocalMountRequests = MountRequests;
 	}
 
@@ -976,7 +976,7 @@ bool FOnDemandIoStore::Tick()
 		FIoStatus MountStatus = TickMountRequest(*Request);
 
 		{
-			UE::TUniqueLock Lock(MountRequestMutex);
+			UE::TUniqueLock Lock(RequestMutex);
 			MountRequests.Remove(Request);
 		}
 
@@ -991,7 +991,7 @@ bool FOnDemandIoStore::Tick()
 
 	TArray<FSharedPurgeRequest> LocalPurgeRequests;
 	{
-		UE::TUniqueLock Lock(MountRequestMutex);
+		UE::TUniqueLock Lock(RequestMutex);
 		LocalPurgeRequests = MoveTemp(PurgeRequests);
 		PurgeRequests.Empty();
 	}
@@ -1013,7 +1013,7 @@ bool FOnDemandIoStore::Tick()
 
 	TArray<FSharedInstallRequest> LocalInstallRequests;
 	{
-		UE::TUniqueLock Lock(MountRequestMutex);
+		UE::TUniqueLock Lock(RequestMutex);
 		LocalInstallRequests = InstallRequests;
 	}
 
@@ -1023,7 +1023,7 @@ bool FOnDemandIoStore::Tick()
 		FOnDemandInstallResult Result = TickInstallRequest(*Request);
 
 		{
-			UE::TUniqueLock Lock(MountRequestMutex);
+			UE::TUniqueLock Lock(RequestMutex);
 			InstallRequests.Remove(Request);
 		}
 
