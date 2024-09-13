@@ -29,6 +29,7 @@ public:
 	virtual FName GetRuntimeGrid() const = 0;
 	virtual bool GetIsSpatiallyLoaded() const = 0;
 	virtual bool GetActorIsEditorOnly() const = 0;
+	virtual bool GetActorIsNonPIEEditorOnly() const = 0;
 	virtual bool GetActorIsRuntimeOnly() const = 0;
 	virtual bool IsRuntimeRelevant() const = 0;
 	virtual bool IsEditorRelevant() const = 0;

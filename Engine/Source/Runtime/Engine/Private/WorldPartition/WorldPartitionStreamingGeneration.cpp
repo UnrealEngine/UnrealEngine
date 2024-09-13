@@ -800,7 +800,10 @@ class FWorldPartitionStreamingGenerator
 				OutContainerInstances.Add(InActorDescView);
 			}
 
-			if (!InActorDescView.GetActorIsEditorOnly() || (InActor && !InActor->IsEditorOnly()))
+			const bool bActorIsEditorOnly = InActorDescView.GetActorIsEditorOnly() || (InActor && !InActor->IsEditorOnly());
+			const bool bActorIsNonPIEEditorOnly = InActorDescView.GetActorIsNonPIEEditorOnly();
+
+			if (!bActorIsEditorOnly || bActorIsNonPIEEditorOnly)
 			{
 				const FGuid ActorGuid = InActorDescView.GetGuid();
 				OutActorDescViewMap.Emplace(ActorGuid, MoveTemp(InActorDescView));
@@ -1318,6 +1321,23 @@ class FWorldPartitionStreamingGenerator
 					{
 						References.Emplace(FActorReferenceInfo{ TopParentDescView->GetGuid(), TopParentDescView, ActorDescView.GetGuid(), &ActorDescView });
 					}
+				}
+
+				// Non-PIE editor-only actors can only be non-spatially loaded and can't have data layers
+				if (ActorDescView.GetActorIsNonPIEEditorOnly() && (ActorDescView.GetIsSpatiallyLoaded() || ActorDescView.GetRuntimeDataLayerInstanceNames().GetNonExternalDataLayers().Num()))
+				{
+					if (ensure(PassType == EPassType::ErrorReporting))
+					{
+						// No error reporting here because this is not a data issue rather than a code issue. Actor classes returning true to IsNonPIEEditorOnly should be non-spatially loaded
+						// and can't be associated to data layers, so make sure they also have CanChangeIsSpatiallyLoadedFlag and ActorTypeSupportsDataLayer return false.
+					}
+					else
+					{
+						ActorDescView.SetForcedNonSpatiallyLoaded();
+						ActorDescView.SetForcedNoDataLayers();
+					}
+
+					NbErrorsDetected++;
 				}
 
 				for (FActorReferenceInfo& Info : References)

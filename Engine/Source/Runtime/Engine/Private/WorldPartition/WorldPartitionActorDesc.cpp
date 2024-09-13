@@ -429,6 +429,11 @@ void FWorldPartitionActorDesc::SerializeTo(TArray<uint8>& OutData, FWorldPartiti
 	OutData.Append(PayloadData);
 }
 
+bool FWorldPartitionActorDesc::GetActorIsNonPIEEditorOnly() const
+{
+	return ActorNativeClass->GetDefaultObject<AActor>()->IsNonPIEEditorOnly();
+}
+
 TArray<FName> FWorldPartitionActorDesc::GetDataLayers(bool bIncludeExternalDataLayer) const
 {
 	const FName ExternalDataLayer = GetExternalDataLayer();

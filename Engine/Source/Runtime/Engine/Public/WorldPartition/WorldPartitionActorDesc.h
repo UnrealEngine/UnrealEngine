@@ -165,6 +165,7 @@ public:
 	inline bool GetIsSpatiallyLoaded() const { return RuntimeBounds.IsValid ? bIsSpatiallyLoaded : false; }
 	inline bool GetIsSpatiallyLoadedRaw() const { return bIsSpatiallyLoaded; }
 	inline bool GetActorIsEditorOnly() const { return bActorIsEditorOnly; }
+	ENGINE_API bool GetActorIsNonPIEEditorOnly() const;
 	inline bool GetActorIsRuntimeOnly() const { return bActorIsRuntimeOnly; }
 
 	inline bool GetActorIsHLODRelevant() const { return bActorIsHLODRelevant; }

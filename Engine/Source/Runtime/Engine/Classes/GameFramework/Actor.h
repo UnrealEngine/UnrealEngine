@@ -2283,7 +2283,8 @@ public:
 	ENGINE_API virtual bool CanBeInCluster() const override;
 	static ENGINE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	ENGINE_API virtual bool IsEditorOnly() const override;
-	virtual bool IsRuntimeOnly() const { return false; }
+	ENGINE_API virtual bool IsNonPIEEditorOnly() const { return false; }
+	ENGINE_API virtual bool IsRuntimeOnly() const { return false; }
 	ENGINE_API virtual bool IsAsset() const override;
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS // Suppress compiler warning on override of deprecated function

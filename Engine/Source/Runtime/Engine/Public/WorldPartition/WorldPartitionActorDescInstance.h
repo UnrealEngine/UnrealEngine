@@ -45,6 +45,7 @@ public:
 	virtual FName GetRuntimeGrid() const { return ActorDesc->GetRuntimeGrid(); }
 	virtual bool GetIsSpatiallyLoaded() const { return !GetForceNonSpatiallyLoaded() && ActorDesc->GetIsSpatiallyLoaded(); }
 	virtual bool GetActorIsEditorOnly() const { return ActorDesc->GetActorIsEditorOnly(); }
+	virtual bool GetActorIsNonPIEEditorOnly() const { return ActorDesc->GetActorIsNonPIEEditorOnly(); }
 	virtual bool GetActorIsRuntimeOnly() const { return ActorDesc->GetActorIsRuntimeOnly(); }
 	ENGINE_API virtual bool IsRuntimeRelevant() const;
 	ENGINE_API virtual bool IsEditorRelevant() const;
