@@ -466,12 +466,12 @@ protected:
 				const double MinDisplayedLine = this->bNavigateOnScrollIntoView ? FMath::FloorToDouble(ScrollLineOffset) : FMath::CeilToDouble(ScrollLineOffset);
 				const double MaxDisplayedLine = this->bNavigateOnScrollIntoView ? FMath::CeilToDouble(ScrollLineOffset + NumFullLinesInView) : FMath::FloorToDouble(ScrollLineOffset + NumFullLinesInView);
 
-				if (LineOfItem < MinDisplayedLine || LineOfItem > MaxDisplayedLine)
+				if (LineOfItem < MinDisplayedLine || LineOfItem > MaxDisplayedLine || MaxDisplayedLine - MinDisplayedLine <= 1)
 				{
 					// Set the line with the item at the beginning of the view area
 					float NewLineOffset = (float)LineOfItem;
 					// Center the line in the view area
-					NewLineOffset -= NumLinesInView * 0.5f;
+					NewLineOffset -= (NumLinesInView * 0.5f) - 0.5f;
 					// Convert the line offset into an item offset
 					double NewScrollOffset = NewLineOffset * (double)NumItemsPerLine;
 					// And clamp the scroll offset within the allowed limits

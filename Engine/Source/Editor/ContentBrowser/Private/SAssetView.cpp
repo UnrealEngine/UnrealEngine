@@ -4801,7 +4801,7 @@ void SAssetView::RequestScrollIntoView(const TSharedPtr<FAssetViewItem>& Item)
 	switch ( GetCurrentViewType() )
 	{
 		case EAssetViewType::List: ListView->RequestScrollIntoView(Item); break;
-		case EAssetViewType::Tile: TileView->RequestScrollIntoView(Item); break;
+		case EAssetViewType::Tile: TileView->RequestNavigateToItem(Item); break;
 		case EAssetViewType::Column: ColumnView->RequestScrollIntoView(Item); break;
 		case EAssetViewType::Custom: ViewExtender->RequestScrollIntoView(Item); break;
 	}
