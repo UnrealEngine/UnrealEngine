@@ -5,7 +5,7 @@ import * as p4util from '../common/p4util';
 
 import { ContextualLogger } from "../common/logger";
 import { Recipients } from "../common/mailer";
-import { Change, coercePerforceWorkspace, ConflictedResolveNFile, EdgeServer, EditChangeOpts, EXCLUSIVE_CHECKOUT_REGEX, getPerforceUsername, getRootDirectoryForBranch, IntegrationSource, IntegrationTarget, isExecP4Error, OpenedFileRecord, PerforceContext } from "../common/perforce";
+import { Change, coercePerforceWorkspace, ConflictedResolveNFile, EdgeServer, EditChangeOpts, EXCLUSIVE_CHECKOUT_REGEX, getRootDirectoryForBranch, IntegrationSource, IntegrationTarget, isExecP4Error, OpenedFileRecord, PerforceContext } from "../common/perforce";
 import { VersionReader } from "../common/version";
 import { EdgeBotInterface, IPCControls, ReconsiderArgs } from "./bot-interfaces";
 import { AlreadyIntegrated, Branch, ChangeInfo, ConflictingFile, ExclusiveFile, Failure, MergeAction, PendingChange } from "./branch-interfaces";
@@ -115,7 +115,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		this.graphBotName = sourceNode.graphBotName
 		this.edgeBotLogger = new ContextualLogger(this.fullNameForLogging)
 
-		this.p4 = new PerforceContext(this.edgeBotLogger)
+		this.p4 = PerforceContext.getServerContext(this.edgeBotLogger)
 		this.eventTriggers.onChangeParsed((info: ChangeInfo) => this.onGlobalChange(info))
 		this.gate = new Gate(
 			{ from: this.sourceBranch
@@ -470,7 +470,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				workspaceName += fromName
 			}
 		}
-		const p4username = getPerforceUsername()
+		const p4username = this.p4.username
 		if (p4username !== 'robomerge') {
 			workspaceName = [p4username!.toUpperCase(), process.platform.toUpperCase(), workspaceName].join('_')
 		}

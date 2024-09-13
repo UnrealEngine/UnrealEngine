@@ -52,7 +52,7 @@ class BadgeHandler implements BotEventHandler {
 		this.externalUrl = externalUrl
 
 		this.badgeHandlerLogger = parentLogger.createChild('BadgeHandler')
-		this.p4 = new PerforceContext(this.badgeHandlerLogger)
+		this.p4 = PerforceContext.getServerContext(this.badgeHandlerLogger)
 	}
 
 	/** See if this change implies badges should be added or updated */

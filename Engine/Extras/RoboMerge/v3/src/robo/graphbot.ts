@@ -53,7 +53,7 @@ export class GraphBot implements BotEventHandler {
 		}
 
 		graphBot.botLogger = new ContextualLogger(botname.toUpperCase())
-		graphBot.p4 = new PerforceContext(graphBot.botLogger)
+		graphBot.p4 = PerforceContext.getServerContext(graphBot.botLogger)
 
 		graphBot.branchGraph = new BranchGraph(botname)
 		graphBot.filename = botname + '.branchmap.json'

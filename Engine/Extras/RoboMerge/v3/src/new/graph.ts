@@ -813,7 +813,7 @@ export class Trace {
 	constructor(private graph: Graph, parentLogger: ContextualLogger)
 	{
 		this.traceLogger = parentLogger.createChild('Trace')
-		this.p4 = new PerforceContext(this.traceLogger)
+		this.p4 = PerforceContext.getServerContext(this.traceLogger)
 	}
 
 	async traceRoute(cl: number, sourceNodeStr: string, targetNodeStr: string) {

@@ -106,7 +106,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		this.externalRobomergeUrl = externalUrl
 
-		this.p4 = new PerforceContext(this.nodeBotLogger)
+		this.p4 = PerforceContext.getServerContext(this.nodeBotLogger)
 
 		this.mailer = mailer
 

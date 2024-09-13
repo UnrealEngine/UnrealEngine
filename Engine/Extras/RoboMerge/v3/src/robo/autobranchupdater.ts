@@ -42,14 +42,13 @@ export class AutoBranchUpdater implements Bot {
 	isRunning = false
 	isActive = false
 
-	static p4: PerforceContext
 	static config: AutoBranchUpdaterConfig
 	static initialCl: number
 
 	tickCount = 0
 
 	constructor(private graphBot: GraphBot, parentLogger: ContextualLogger, private readonly previewMode: boolean) {
-		this.p4 = AutoBranchUpdater.p4!
+		this.p4 = PerforceContext.getServerContext(parentLogger)
 
 		const config = AutoBranchUpdater.config
 		this.filePath = `${config.rootPath}/${graphBot.filename}`
@@ -59,14 +58,13 @@ export class AutoBranchUpdater implements Bot {
 		this.abuLogger = parentLogger.createChild('ABU')
 	}
 
-	static async init(deps: any, config: AutoBranchUpdaterConfig, parentLogger: ContextualLogger) {
-		this.p4 = deps.p4
+	static async init(p4: PerforceContext, config: AutoBranchUpdaterConfig, parentLogger: ContextualLogger) {
 		this.config = config
 		const logger = parentLogger.createChild('ABU')
 
 		logger.info(`Finding most recent branch spec changelist from ${config.rootPath}`)
 		var bsRoot = config.rootPath + '/...'
-		const change = await this.p4.latestChange(bsRoot)
+		const change = await p4.latestChange(bsRoot)
 		if (change === null)
 			throw new Error(`Unable to query for most recent branch specs CL`)
 
@@ -85,7 +83,7 @@ export class AutoBranchUpdater implements Bot {
 		}
 
 		const opts = !config.devMode ? [P4_FORCE] : undefined 
-		await this.p4.sync(config.workspace, `${bsRoot}@${change.change}`, {opts})
+		await p4.sync(config.workspace, `${bsRoot}@${change.change}`, {opts})
 	}
 	
 	async start() {

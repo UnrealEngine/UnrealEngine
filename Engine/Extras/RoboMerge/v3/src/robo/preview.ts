@@ -15,7 +15,7 @@ export function init(_root: string) {
 export async function getPreview(cl: number, singleBot?: string) {
 	// @todo print content from shelf
 	if (!p4) {
-		p4 = new PerforceContext(logger)
+		p4 = PerforceContext.getServerContext(logger)
 	}
 
 	const status = new Status(new Date(), 'preview', logger)

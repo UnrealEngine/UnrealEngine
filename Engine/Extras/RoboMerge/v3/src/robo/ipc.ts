@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { ContextualLogger, isNpmLogLevel, NpmLogLevelCompare, NpmLogLevelValues } from '../common/logger';
-import { DescribeResult, getRunningPerforceCommands } from '../common/perforce';
+import { DescribeResult, getRunningPerforceCommands, PerforceContext } from '../common/perforce';
 import { Trace } from '../new/graph';
 import { IPCControls, EdgeBotInterface, NodeBotInterface } from './bot-interfaces';
 import { OperationResult } from './branch-interfaces';
@@ -149,7 +149,7 @@ export class IPC {
 	}
 
 	private async getWorkspaces(username: string): Promise<OperationReturnType> {
-		const workspaces = await p4util.getWorkspacesForUser(this.robo.p4, username)
+		const workspaces = await p4util.getWorkspacesForUser(PerforceContext.getServerContext(this.robo.roboMergeLogger), username)
 		
 		if (!workspaces) {
 			return {
@@ -233,12 +233,13 @@ export class IPC {
 			}
 		}
 
+		let p4 = PerforceContext.getServerContext(this.robo.roboMergeLogger)
 		let changes = new Map<number, any>()
 
 		let data: any = {originalCL: cl, changes: {}}
 
 		let gatherCLInfo = async (cl: number, opts?: any) => {
-			let desc = await this.robo.p4.describe(cl, 1)
+			let desc = await p4.describe(cl, 1)
 			const mergeMethod = cl != data.originalCL ? getMergeMethod(desc.description) : 'initialSubmit'
 			const clNode = getNode(desc)
 			if (clNode || (RobomergeMethodStrings as readonly string[]).includes(mergeMethod)) {
@@ -331,7 +332,7 @@ export class IPC {
 				const entry = changeToConsider.desc.entries[i]
 				// integrated for move/delete will point at the paired move/add not where it was merged to in another stream, so not useful to evaluate it
 				if (entry.action != 'move/delete') {
-					const integrated = await this.robo.p4.integrated(null, entry.depotFile, {intoOnly: true, startCL: clToConsider})
+					const integrated = await p4.integrated(null, entry.depotFile, {intoOnly: true, startCL: clToConsider})
 					if (integrated.length > 0) {
 						for (let integ of integrated) {
 							const startToRev = integ.startToRev == "#none" ? 0 : parseInt(integ.startToRev.slice(1))
@@ -357,13 +358,13 @@ export class IPC {
 					// get more of the files. If the path is a root directory try and get a sampling 
 					// of files, otherwise just get an additional block to evaluate
 					if (changeToConsider.desc.path.endsWith("/...")) {
-						const dirs = await this.robo.p4.dirs(`${changeToConsider.desc.path.slice(0,-3)}*@=${clToConsider}`)
+						const dirs = await p4.dirs(`${changeToConsider.desc.path.slice(0,-3)}*@=${clToConsider}`)
 						for (const dir of dirs) {
-							changeToConsider.desc.entries.push(...(await this.robo.p4.files(`${dir}/...@=${clToConsider}`, 1)))
+							changeToConsider.desc.entries.push(...(await p4.files(`${dir}/...@=${clToConsider}`, 1)))
 						}
 					}
 					else {
-						changeToConsider.desc = await this.robo.p4.describe(clToConsider, 100)
+						changeToConsider.desc = await p4.describe(clToConsider, 100)
 					}
 				}
 			}

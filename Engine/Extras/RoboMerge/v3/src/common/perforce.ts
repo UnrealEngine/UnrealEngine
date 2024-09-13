@@ -268,7 +268,6 @@ interface ExecOpts {
 	stdin?: string
 	quiet?: boolean
 	noCwd?: boolean
-	noUsername?: boolean
 	numRetries?: number
 	trace?: boolean
 	edgeServerAddress?: string
@@ -314,6 +313,12 @@ export interface ConflictedResolveNFile {
 	resolveType: string // e.g. 'content', 'branch'
 	resolveFlag: string // 'c' ?
 	contentResolveType?: string  // e.g. '3waytext', '2wayraw' -- not applicable for delete/branch merges
+}
+
+interface ServerConfig {
+	username: string
+	serverVersion: number
+	multiServerEnvironment: boolean
 }
 
 export class ResolveResult {
@@ -442,23 +447,11 @@ export const getRunningPerforceCommands = () => [...runningPerforceCommands]
 export const P4_FORCE = '-f';
 const robomergeVersion = `v${VersionReader.getBuildNumber()}`
 
-// check if we are logged in and p4 is set up correctly
-let perforceUsername: string
-export function getPerforceUsername() {
-	if (!perforceUsername) {
-		throw new Error('Attempting to access Perforce username information before login completed.')
-	}
-	return perforceUsername
-}
-
-let perforceMultiServerEnvironment: boolean
-let perforceServerVersion: number
-
 const MIN_SERVER_VERSION: number = 2020.1
 
 /**
- * This method must succeed before PerforceContext can be used. Otherwise retrieving the Perforce username through
- * getPerforceUsername() will error.
+ * This method must succeed before PerforceContext can be used. Otherwise retrieving the Perforce context through
+ * getServerContext() will error.
  */
 export async function initializePerforce(logger: ContextualLogger) {
 	setInterval(() => {
@@ -471,25 +464,8 @@ export async function initializePerforce(logger: ContextualLogger) {
 		}
 	}, 5*60*1000)
 
-	const output = await PerforceContext.execAndParse(logger, null, ["login", "-s"], { noUsername: true });
-	let resp = output[0];
-
-	if (resp && resp.User) {
-		perforceUsername = resp.User;
-
-		const serverVersion = await PerforceContext._execP4(logger, null, ["-ztag","-F","%serverVersion%","info"])
-		const match = serverVersion.match(/.*\/(\d+\.\d+)\/.*/)
-		if (!match) {
-			throw new Error(`Unable to parse server version from ${serverVersion}`)
-		}
-		perforceServerVersion = parseFloat(match[1])
-		if (perforceServerVersion < MIN_SERVER_VERSION) {
-			throw new Error(`Robomerge requires a minimum server version of ${MIN_SERVER_VERSION}`)
-		}
-
-		const serversOutput = await PerforceContext.execAndParse(logger, null, ["servers"]);
-		perforceMultiServerEnvironment = serversOutput.length > 1
-	}
+	logger.info("Robomerge running in single server mode")
+	await PerforceContext.initServer(logger, "default")
 }
 
 /**
@@ -497,10 +473,71 @@ export async function initializePerforce(logger: ContextualLogger) {
  * internal serialization object.
  */
 export class PerforceContext {
-	username = getPerforceUsername()
 
 	// Use same logger as instance owner, to cut down on context length
-	constructor(private readonly logger: ContextualLogger) {
+	private constructor(private readonly logger: ContextualLogger, private _serverConfig: ServerConfig) {
+	}
+
+	static readonly servers: Map<string, ServerConfig> = new Map()
+
+	static async initServer(logger: ContextualLogger, serverID: string, serverDetails?: any) {
+		
+		const serverAddress = serverDetails && serverDetails.port
+
+		const output = await PerforceContext.execAndParse(logger, null, ["login", "-s"], { edgeServerAddress: serverAddress });
+		let resp = output[0];
+	
+		if (resp && resp.User) {
+			const rawServerVersion = await PerforceContext._execP4(logger, null, ["-u", resp.User, "-ztag","-F","%serverVersion%","info"], { edgeServerAddress: serverAddress} )
+			const match = rawServerVersion.match(/.*\/(\d+\.\d+)\/.*/)
+			if (!match) {
+				throw new Error(`Unable to parse server version from ${rawServerVersion}`)
+			}
+			let serverVersion = parseFloat(match[1])
+			if (serverVersion < MIN_SERVER_VERSION) {
+				throw new Error(`Robomerge requires a minimum server version of ${MIN_SERVER_VERSION}`)
+			}
+	
+			const serversOutput = await PerforceContext.execAndParse(logger, null, ["-u", resp.User, "servers"], { edgeServerAddress: serverAddress });
+
+			let serverConfig: ServerConfig = {
+				username: resp.User,
+				serverVersion,
+				multiServerEnvironment: serversOutput.length > 1
+			}
+			this.servers.set(serverID, serverConfig)
+
+			if (serverAddress) {
+				logger.info(`P4 server ${serverID}: ${serverAddress} initialized. User=${resp.User}`)
+			}
+			else {
+				logger.info(`P4 initialized. User=${resp.User}`)
+			}
+		}
+		else {
+			throw new Error(`Failed to login to ${serverAddress || "server"}`)
+		}
+	}
+
+	static getServerContext(logger: ContextualLogger, serverID?: string) {
+		serverID = serverID || 'default'
+		const server = this.servers.get(serverID)
+		if (!server) {
+			throw new Error(`Unknown server ${serverID}`)
+		}
+		return new PerforceContext(logger, server)
+	}
+
+	get username() {
+		return this._serverConfig.username
+	}
+
+	get serverVersion() {
+		return this._serverConfig.serverVersion
+	}
+
+	get multiServerEnvironment() {
+		return this._serverConfig.multiServerEnvironment
 	}
 
 	// get a list of all pending changes for this user
@@ -938,7 +975,7 @@ export class PerforceContext {
 		let noSuchFilesPossible = false // Helper variable for error catching
 		// Branchspec -- takes priority above other possibilities
 		if (source.branchspec) {
-			if (perforceServerVersion >= 2024.1) {
+			if (this.serverVersion >= 2024.1) {
 				// 2024.1 now prevents merges between streams by default
 				cmdList.push("-F")
 			}
@@ -961,7 +998,7 @@ export class PerforceContext {
 		}
 		// Basic branch to branch
 		else {
-			if (perforceServerVersion >= 2024.1) {
+			if (this.serverVersion >= 2024.1) {
 				// 2024.1 now prevents merges between streams by default
 				cmdList.push("-F")
 			}
@@ -1228,7 +1265,7 @@ export class PerforceContext {
 		}
 		else {
 			// see which workspace has a file checked out/added
-			args.push(exclusive && perforceMultiServerEnvironment ? '-x' : '-a', arg)
+			args.push(exclusive && this.multiServerEnvironment ? '-x' : '-a', arg)
 		}
 		return this.execAndParse(roboWorkspace, args) as Promise<OpenedFileRecord[]>
 	}
@@ -1593,11 +1630,6 @@ export class PerforceContext {
 
 		const opts = optsIn || {}
 
-		// Perforce can get mighty confused if you log into multiple accounts at any point (only relevant to local debugging)
-		if (!opts.noUsername) {
-			args = ['-u', getPerforceUsername(), ...args]
-		}
-
 		if (workspace && workspace.name) {
 			args = ['-c', workspace.name, ...args]
 		}
@@ -1762,7 +1794,7 @@ export class PerforceContext {
 	}
 
 	private _execP4(roboWorkspace: RoboWorkspace, args: string[], optsIn?: ExecOpts) {
-		return PerforceContext._execP4(this.logger, roboWorkspace, args, optsIn)
+		return PerforceContext._execP4(this.logger, roboWorkspace, ['-u', this.username, ...args], optsIn)
 	}
 
 	static async _execP4Ztag(logger: ContextualLogger, roboWorkspace: RoboWorkspace, args: string[], opts?: ExecZtagOpts) {
@@ -1775,7 +1807,7 @@ export class PerforceContext {
 	}
 
 	private async _execP4Ztag(roboWorkspace: RoboWorkspace, args: string[], opts?: ExecZtagOpts) {
-		return PerforceContext._execP4Ztag(this.logger, roboWorkspace, args, opts)
+		return PerforceContext._execP4Ztag(this.logger, roboWorkspace, ['-u', this.username, ...args], opts)
 	}
 
 	static parseValue(key: string, value: any, parseOptions?: ParseOptions)
@@ -1848,7 +1880,7 @@ export class PerforceContext {
 	}
 
 	async execAndParse(roboWorkspace: RoboWorkspace, args: string[], execOptions?: ExecOpts, parseOptions?: ParseOptions) {
-		return PerforceContext.execAndParse(this.logger, roboWorkspace, args, execOptions, parseOptions)
+		return PerforceContext.execAndParse(this.logger, roboWorkspace, ['-u', this.username, ...args], execOptions, parseOptions)
 	}
 
 	static async execAndParseArray(logger: ContextualLogger, roboWorkspace: RoboWorkspace, args: string[], execOptions?: ExecOpts, headerOptions?: ParseOptions, arrayEntryOptions?: ParseOptions) {
