@@ -8,9 +8,9 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimCurveCompressionCodec_ACL)
 
 #include "Animation/AnimCurveUtils.h"
+#include "AnimationCompression.h"
 
 #if WITH_EDITORONLY_DATA
-#include "AnimationCompression.h"
 #include "Animation/MorphTarget.h"
 #include "Engine/SkeletalMesh.h"
 #include "Rendering/SkeletalMeshModel.h"
