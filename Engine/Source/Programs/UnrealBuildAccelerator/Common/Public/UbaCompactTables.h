@@ -30,15 +30,15 @@ namespace uba
 		void ReadMem(BinaryReader& reader, bool populateLookup);
 		void Swap(CompactPathTable& other);
 
-		u64 GetPathCount() { return m_offsets.size(); }
-		u64 GetSegmentCount() { return m_segmentOffsets.size(); }
+		u64 GetPathCount() { return m_offsets.Size(); }
+		u64 GetSegmentCount() { return m_segmentOffsets.Size(); }
 
 	private:
 		u32 InternalAdd(const tchar* str, const tchar* stringKeyString, u64 strLen);
 		ReaderWriterLock m_lock;
 		MemoryBlock m_pathTableMem;
-		UnorderedMap<StringKey, u32> m_offsets;
-		UnorderedMap<StringKey, u32> m_segmentOffsets;
+		HashMap<StringKey, u32, true> m_offsets;
+		HashMap<StringKey, u32, true> m_segmentOffsets;
 		bool m_caseInsensitive;
 	};
 
@@ -64,6 +64,8 @@ namespace uba
 		void ReadMem(BinaryReader& reader, bool populateLookup);
 		void Swap(CompactCasKeyTable& other);
 
+		void Debug(const CompactPathTable& pathTable);
+
 		u64 GetKeyCount() { return m_offsets.Size(); }
 
 	private:
@@ -71,18 +73,22 @@ namespace uba
 
 		ReaderWriterLock m_lock;
 		MemoryBlock m_casKeyTableMem;
+
+		struct StringAndKey
+		{
+			u32 stringOffset;
+			u32 casKeyOffset;
+		};
+
 		struct Value
 		{
 			union
 			{
-				u32* stringAndCasKeyOffsets;
-				struct
-				{
-					u32 stringOffset;
-					u32 casKeyOffset;
-				} single;
+				StringAndKey single;
+				StringAndKey* array;
+				UnorderedMap<u32, u32>* stringLookup;
 			};
-			u32 count; // If count is 1, single is set, otherwise stringAndCasKeyOffsets is allocated and contains two offsets per entry
+			u32 count; // If count is 1, single is set, otherwise array is allocated up to 8 elements and contains two offsets per entry. After 8 it turns to a stringlookup
 		};
 
 		HashMap<CasKey, Value, true> m_offsets;
@@ -98,8 +104,15 @@ namespace uba
 		const Value& value = *valuePtr;
 		if (value.count == 1)
 			func(value.single.casKeyOffset);
+		else if (value.count <= 16)
+		{
+			for (u32 i=0, e=value.count; i!=e; ++i)
+				func(value.array[i].casKeyOffset);
+		}
 		else
-			for (u32 i=1, e=value.count*2+1; i!=e; i+=2)
-				func(value.stringAndCasKeyOffsets[i]);
+		{
+			for (auto& kv : *value.stringLookup)
+				func(kv.second);
+		}
 	}
 }

@@ -240,8 +240,27 @@ namespace uba
 
 	bool TestCompactCasKeyTable(Logger& logger, const StringBufferBase& rootDir)
 	{
-		CompactCasKeyTable table(0);
-		table.AddNoLock(CasKeyZero, 0);
+		CompactCasKeyTable table;
+		u32 offset0 = table.AddNoLock(CasKeyZero, 0);
+		u32 offset1 = table.AddNoLock(CasKeyZero, 1);
+		u32 offset2 = table.AddNoLock(CasKeyZero, 2);
+
+		CompactCasKeyTable table2;
+		BinaryReader reader(table.GetMemory(), 0, table.GetSize());
+		table2.ReadMem(reader, true);
+		if (table2.AddNoLock(CasKeyZero, 0) != offset0)
+			return false;
+		if (table2.AddNoLock(CasKeyZero, 1) != offset1)
+			return false;
+		if (table2.AddNoLock(CasKeyZero, 2) != offset2)
+			return false;
+
+		CompactCasKeyTable table3(table.GetKeyCount());
+		table3.AddNoLock(CasKeyZero, 0);
+		table3.AddNoLock(CasKeyZero, 1);
+		table3.AddNoLock(CasKeyZero, 2);
+		table3.AddNoLock(CasKeyZero, 3);
+		table3.AddNoLock(CasKeyZero, 4);
 		return true;
 	}
 

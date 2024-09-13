@@ -18,36 +18,27 @@ namespace uba
 		~HashMap()
 		{
 			if (m_ownsMemory)
-			{
-				delete m_entriesMemory;
-				delete m_valuesMemory;
-			}
+				delete m_memory;
 		}
 
 		void Init(MemoryBlock& mem, u64 reserveCount)
 		{
-			reserveCount = Max(reserveCount, 4ull);
-			u64 lookupCount = GetLookupCount(reserveCount);
-			m_entriesMemory = &mem;
-			m_valuesMemory = &mem;
+			reserveCount = Max(reserveCount + 1, 4ull);
+			m_memory = &mem;
 			UBA_ASSERT(!AllowGrow);
-			InternalInit(reserveCount, lookupCount);
+			InternalInit(reserveCount, GetLookupCount(reserveCount));
 		}
 
 		void Init(u64 reserveCount = 4)
 		{
-			reserveCount = Max(reserveCount, 4ull);
+			reserveCount = Max(reserveCount + 1, 4ull);
 			u64 lookupCount = GetLookupCount(reserveCount);
 
 			u64 lookupSize = lookupCount*sizeof(u32);
 			u64 entriesSize = sizeof(Entry)*(reserveCount+1);
-			m_entriesMemory = new MemoryBlock();
-			m_entriesMemory->Init(lookupSize + entriesSize);
-
 			u64 valuesSize = sizeof(Value)*(reserveCount+1);
-			m_valuesMemory = new MemoryBlock();
-			m_valuesMemory->Init(valuesSize);
-
+			m_memory = new MemoryBlock();
+			m_memory->Init(lookupSize + entriesSize + valuesSize);
 			m_ownsMemory = true;
 
 			InternalInit(reserveCount, lookupCount);
@@ -55,20 +46,32 @@ namespace uba
 
 		bool IsInitialized()
 		{
-			return m_entriesMemory != nullptr;
+			return m_memory != nullptr;
 		}
 
 		Value& Insert(const Key& key)
+		{
+			bool added = false;
+			return Insert(key, added);
+		}
+
+		Value& Insert(const Key& key, bool& outAdded)
+		{
+			u32 index = InsertIndex(key, outAdded);
+			return m_values[index];
+		}
+
+		u32 InsertIndex(const Key& key, bool& outAdded)
 		{
 			UBA_ASSERT(m_nextAvailableEntry < m_reserveCount || AllowGrow);
 			if constexpr (AllowGrow)
 				if (m_nextAvailableEntry == m_reserveCount)
 				{
+					// Create a new map, populate and swap. Note that we need the entries and values to be at the same index as before
 					HashMap newMap;
 					newMap.Init(GetNextReserveCount(m_reserveCount));
 					for (u32 i=1, e=m_nextAvailableEntry; i!=e; ++i)
-						if (m_entries[i].next)
-							newMap.Insert(m_entries[i].key) = m_values[i];
+						newMap.Insert(m_entries[i].key) = m_values[i];
 					Swap(newMap);
 				}
 
@@ -82,14 +85,15 @@ namespace uba
 				Entry& entry = m_entries[entryIndex];
 				entry.key = key;
 				entry.next = ~0u;
-				return m_values[entryIndex];
+				outAdded = true;
+				return entryIndex;
 			}
 
 			while (true)
 			{
 				Entry& entry = m_entries[entryIndex];
 				if (entry.key == key)
-					return m_values[entryIndex];
+					return entryIndex;
 
 				if (entry.next != ~0u)
 				{
@@ -103,7 +107,8 @@ namespace uba
 				Entry& newEntry = m_entries[newEntryIndex];
 				newEntry.key = key;
 				newEntry.next = ~0u;
-				return m_values[newEntryIndex];
+				outAdded = true;
+				return newEntryIndex;
 			}
 		}
 
@@ -134,6 +139,11 @@ namespace uba
 			return &entry.key;
 		}
 
+		Value& GetValueFromIndex(u32 index)
+		{
+			return m_values[index];
+		}
+
 		u32 Size()
 		{
 			return m_nextAvailableEntry - 1;
@@ -141,6 +151,7 @@ namespace uba
 
 		void Erase(const Key& key)
 		{
+			UBA_ASSERT(!AllowGrow);
 			u32 index = std::hash<Key>()(key) & m_mask;
 			u32 entryIndex = m_lookup[index];
 			if (entryIndex == 0)
@@ -190,11 +201,11 @@ private:
 		{
 			m_mask = u32(lookupCount - 1);
 			m_nextAvailableEntry = 1;
-			m_reserveCount = u32(reserveCount) + 1;
+			m_reserveCount = u32(reserveCount);
 			// This code relies on that allocated memory is zeroed out
-			m_lookup = (u32*)m_entriesMemory->AllocateNoLock(lookupCount*sizeof(u32), 1, TC(""));
-			m_entries = (Entry*)m_entriesMemory->AllocateNoLock(m_reserveCount*sizeof(Entry), alignof(Entry), TC(""));
-			m_values = (Value*)m_valuesMemory->AllocateNoLock(m_reserveCount*sizeof(Value), alignof(Value), TC(""));
+			m_lookup = (u32*)m_memory->AllocateNoLock(lookupCount*sizeof(u32), 1, TC(""));
+			m_entries = (Entry*)m_memory->AllocateNoLock(m_reserveCount*sizeof(Entry), alignof(Entry), TC(""));
+			m_values = (Value*)m_memory->AllocateNoLock(m_reserveCount*sizeof(Value), alignof(Value), TC(""));
 		}
 
 		u32 GetLookupCount(u64 reserveCount)
@@ -217,8 +228,7 @@ private:
 			return reserveCount + 50'000;
 		}
 
-		MemoryBlock* m_entriesMemory = nullptr;
-		MemoryBlock* m_valuesMemory = nullptr;
+		MemoryBlock* m_memory = nullptr;
 
 		Entry* m_entries = nullptr;
 		Value* m_values = nullptr;

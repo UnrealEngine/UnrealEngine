@@ -8,15 +8,14 @@ namespace uba
 	static constexpr u32 PathTableMaxSize = 20*1024*1024; // Max size for string memory
 	static constexpr u32 CasKeyTableMaxSize = 64*1024*1024;
 	static constexpr u32 CasKeyLookupInitialCount = 1024;
+	static constexpr u32 CasKeyArrayMaxSize = 16;
 
 
 	CompactPathTable::CompactPathTable(bool caseInsensitive, u64 reservePathCount, u64 reserveSegmentCount)
 	:	m_caseInsensitive(caseInsensitive)
 	{
-		if (reservePathCount)
-			m_offsets.reserve(reservePathCount);
-		if (reserveSegmentCount)
-			m_segmentOffsets.reserve(reserveSegmentCount);
+		m_offsets.Init(reservePathCount);
+		m_segmentOffsets.Init(reserveSegmentCount);
 	}
 
 	u32 CompactPathTable::Add(const tchar* str, u64 strLen)
@@ -52,9 +51,10 @@ namespace uba
 	u32 CompactPathTable::InternalAdd(const tchar* str, const tchar* stringKeyString, u64 strLen)
 	{
 		StringKey key = ToStringKeyNoCheck(stringKeyString, strLen);
-		auto insres = m_offsets.try_emplace(key);
-		if (!insres.second)
-			return insres.first->second;
+		bool added = false;
+		u32 offsetIndex = m_offsets.InsertIndex(key, added); // m_offsets might re-allocate so we need to track index instead
+		if (!added)
+			return m_offsets.GetValueFromIndex(offsetIndex);
 			
 		const tchar* seg = str;
 		u32 parentOffset = 0;
@@ -72,9 +72,12 @@ namespace uba
 		u64 segLen = strLen - (seg - str);
 		u8 bytesForParent = Get7BitEncodedCount(parentOffset);
 
+		u32& offset = m_offsets.GetValueFromIndex(offsetIndex);
+
 		StringKey segmentKey = ToStringKeyNoCheck(seg, segLen);
-		auto insres2 = m_segmentOffsets.try_emplace(segmentKey);
-		if (insres2.second)
+		added = false;
+		u32& strOffset = m_segmentOffsets.Insert(segmentKey, added);
+		if (added)
 		{
 			// Put string directly after current element and set segment offset to 0
 			u64 bytesForString = GetStringWriteSize(seg, segLen);
@@ -84,9 +87,8 @@ namespace uba
 			writer.Write7BitEncoded(parentOffset);
 			writer.Write7BitEncoded(0);
 			writer.WriteString(seg, segLen);
-			u32 offset = u32(mem - m_pathTableMem.memory);
-			insres.first->second = offset;
-			insres2.first->second = offset + bytesForParent + 1;
+			offset = u32(mem - m_pathTableMem.memory);
+			strOffset = offset + bytesForParent + 1;
 			return offset;
 		}
 
@@ -97,14 +99,13 @@ namespace uba
 		UBA_ASSERT(temp.count == segLen && wcsncmp(temp.data, seg, segLen) == 0);
 		#endif
 
-		u32 strOffset = insres2.first->second;
 		u64 memSize = bytesForParent + Get7BitEncodedCount(strOffset);
 		u8* mem = (u8*)m_pathTableMem.AllocateNoLock(memSize, 1, TC(""));
 		BinaryWriter writer(mem, 0, memSize);
 		writer.Write7BitEncoded(parentOffset);
 		writer.Write7BitEncoded(strOffset);
-		insres.first->second = u32(mem - m_pathTableMem.memory);
-		return insres.first->second;
+		offset = u32(mem - m_pathTableMem.memory);
+		return offset;
 	}
 
 	void CompactPathTable::GetString(StringBufferBase& out, u64 offset) const
@@ -192,20 +193,20 @@ namespace uba
 				u32 strOffset = u32(reader2.GetPosition());
 				StringBuffer<> seg;
 				reader2.ReadString(seg);
-				m_segmentOffsets.try_emplace(ToStringKeyNoCheck(seg.data, seg.count), strOffset);
+				m_segmentOffsets.Insert(ToStringKeyNoCheck(seg.data, seg.count)) = strOffset;
 			}
 			StringBuffer<> str;
 			GetString(str, offset);
 			if (m_caseInsensitive)
 				str.MakeLower();
-			m_offsets.try_emplace(ToStringKeyNoCheck(str.data, str.count), offset);
+			m_offsets.Insert(ToStringKeyNoCheck(str.data, str.count)) = offset;
 		}
 	}
 
 	void CompactPathTable::Swap(CompactPathTable& other)
 	{
-		m_offsets.swap(other.m_offsets);
-		m_segmentOffsets.swap(other.m_segmentOffsets);
+		m_offsets.Swap(other.m_offsets);
+		m_segmentOffsets.Swap(other.m_segmentOffsets);
 		m_pathTableMem.Swap(other.m_pathTableMem);
 		bool ci = m_caseInsensitive;
 		m_caseInsensitive = other.m_caseInsensitive;
@@ -222,8 +223,12 @@ namespace uba
 	{
 		if (m_offsets.IsInitialized())
 			for (auto i = m_offsets.ValuesBegin(), e = m_offsets.ValuesEnd(); i!=e; ++i)
-				if (i->count > 1)
-					delete[] i->stringAndCasKeyOffsets;
+			{
+				if (i->count > CasKeyArrayMaxSize)
+					delete i->stringLookup;
+				else if (i->count > 1)
+					delete[] i->array;
+			}
 	}
 
 	u32 CompactCasKeyTable::Add(const CasKey& casKey, u64 stringOffset, u32& outRequiredCasTableSize)
@@ -277,10 +282,24 @@ namespace uba
 		return *casKeyOffset;
 	}
 
+	u32 NextPow2(u32 v)
+	{
+		v--;
+		v |= v >> 1;
+		v |= v >> 2;
+		v |= v >> 4;
+		v |= v >> 8;
+		v |= v >> 16;
+		v++;
+		return v;
+	}
+
+
 	u32* CompactCasKeyTable::InternalAdd(const CasKey& casKey, u64 stringOffset, bool& outAdded)
 	{
-		Value& value = m_offsets.Insert(casKey);
-		if (value.count == 0)
+		bool added = false;
+		Value& value = m_offsets.Insert(casKey, added);
+		if (added)
 		{
 			value.count = 1;
 			value.single.stringOffset = u32(stringOffset);
@@ -293,28 +312,73 @@ namespace uba
 			if (value.single.stringOffset == stringOffset)
 				return &value.single.casKeyOffset;
 
-			u32* newOffsets = new u32[4];
-			newOffsets[0] = value.single.stringOffset;
-			newOffsets[1] = value.single.casKeyOffset;
-			newOffsets[2] = u32(stringOffset);
-			value.stringAndCasKeyOffsets = newOffsets;
+			auto newOffsets = new StringAndKey[2];
+			newOffsets[0].stringOffset = value.single.stringOffset;
+			newOffsets[0].casKeyOffset = value.single.casKeyOffset;
+			newOffsets[1].stringOffset = u32(stringOffset);
+			value.array = newOffsets;
 			value.count = 2;
 			outAdded = true;
-			return &newOffsets[3];
+			return &newOffsets[1].casKeyOffset;
 		}
 
-		for (u32 i=0, e=value.count*2; i!=e; i+=2)
-			if (value.stringAndCasKeyOffsets[i] == stringOffset)
-				return &value.stringAndCasKeyOffsets[i + 1];
+		if (value.count <= CasKeyArrayMaxSize)
+		{
+			for (u32 i=0, e=value.count; i!=e; ++i)
+				if (value.array[i].stringOffset == stringOffset)
+					return &value.array[i].casKeyOffset;
 
-		u32* newOffsets = new u32[(value.count+1)*2];
-		memcpy(newOffsets, value.stringAndCasKeyOffsets, value.count*2*sizeof(u32));
-		newOffsets[value.count*2] = u32(stringOffset);
-		delete[] value.stringAndCasKeyOffsets;
-		value.stringAndCasKeyOffsets = newOffsets;
-		++value.count;
-		outAdded = true;
-		return &newOffsets[value.count*2 - 1];
+			outAdded = true;
+
+			u32 index = value.count;
+			u32 newCount = index + 1;
+
+			if (newCount <= CasKeyArrayMaxSize)
+			{
+				u32 capacity = NextPow2(index);
+
+				if (newCount <= capacity)
+				{
+					value.array[index].stringOffset = u32(stringOffset);
+					value.count = newCount;
+					return &value.array[index].casKeyOffset;
+				}
+				u32 newCapacity = NextPow2(newCount);
+				auto newArray = new StringAndKey[newCapacity];
+				memcpy(newArray, value.array, index*sizeof(StringAndKey));
+
+				#if PLATFORM_WINDOWS
+				#pragma warning(push)
+				#pragma warning(disable:6385) // analyzer claims that newArray can have buffer overrun.. but can't see how that can happen
+				#pragma warning(disable:6386) // analyzer claims that newArray can have buffer overrun.. but can't see how that can happen
+				#endif
+
+				newArray[index].stringOffset = u32(stringOffset);
+				delete[] value.array;
+				value.array = newArray;
+				value.count = newCount;
+				return &newArray[index].casKeyOffset;
+
+				#if PLATFORM_WINDOWS
+				#pragma warning(pop)
+				#endif
+			}
+
+			auto& lookup = *new UnorderedMap<u32, u32>();
+			for (u32 i=0, e=value.count; i!=e; ++i)
+				lookup[value.array[i].stringOffset] = value.array[i].casKeyOffset;
+			delete[] value.array;
+
+			value.stringLookup = &lookup;
+			value.count = newCount;
+
+			return &lookup[u32(stringOffset)];
+		}
+
+		auto& lookup = *value.stringLookup;
+		auto insres = lookup.try_emplace(u32(stringOffset));
+		outAdded = insres.second;
+		return &insres.first->second;
 	}
 
 	void CompactCasKeyTable::GetKey(CasKey& outKey, u64 offset) const
@@ -377,6 +441,39 @@ namespace uba
 			UBA_ASSERT(added);
 			*casKeyOffset = offset;
 		}
+	}
+
+	void CompactCasKeyTable::Debug(const CompactPathTable& pathTable)
+	{
+		#if 0
+		for (auto vi=m_offsets.ValuesBegin(), ve=m_offsets.ValuesEnd(); vi!=ve; ++vi)
+		{
+			auto& value = *vi;
+			if (value.count < 2)
+				continue;
+
+			if (value.count <= CasKeyArrayMaxSize)
+			{
+				printf("COUNT: %u\n", value.count);
+				for (u32 i=0, e=value.count; i!=e; ++i)
+				{
+					StringBuffer<> str;
+					pathTable.GetString(str, value.array[i].stringOffset);
+					wprintf(L"   %s\n", str.data);
+				}
+			}
+			else
+			{
+				printf("COUNT: %u\n", u32(value.stringLookup->size()));
+				for (auto& kv : *value.stringLookup)
+				{
+					StringBuffer<> str;
+					pathTable.GetString(str, kv.first);
+					wprintf(L"   %s\n", str.data);
+				}
+			}
+		}
+		#endif
 	}
 
 	void CompactCasKeyTable::Swap(CompactCasKeyTable& other)

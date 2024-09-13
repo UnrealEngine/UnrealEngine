@@ -326,6 +326,8 @@ namespace uba
 			BinaryReader casKeyTableReader(reader.GetPositionData(), 0, casKeyTableSize);
 			bucket.m_casKeyTable.ReadMem(casKeyTableReader, true);
 			reader.Skip(casKeyTableSize);
+
+			bucket.m_casKeyTable.Debug(bucket.m_pathTable);
 		}
 		outStats.totalCasKeyTableSize += casKeyTableSize;
 
@@ -1035,7 +1037,9 @@ namespace uba
 			auto& oldPathTable = bucket.m_pathTable;
 			u32 oldSize = oldPathTable.GetSize();
 			{
-				CompactPathTable newPathTable(oldPathTable.GetCaseInsensitive(), oldPathTable.GetPathCount(), oldPathTable.GetSegmentCount());
+				u64 pathReserveCount = oldPathTable.GetPathCount() + 1000; // Add extra reservation space for growth
+				u64 segmentReserveCount = oldPathTable.GetSegmentCount() + 1000;  // Add extra reservation space for growth
+				CompactPathTable newPathTable(oldPathTable.GetCaseInsensitive(), pathReserveCount, segmentReserveCount);
 				oldToNewPathOffset.Init(memoryBlock, usedPathOffsets.CountSetBits());
 
 				StringBuffer<> temp;
@@ -1061,11 +1065,12 @@ namespace uba
 			// Build new caskey table based on used offsets
 			u64 recreateCasKeyTableStart = GetTime();
 			HashMap2<u32, u32> oldToNewCasKeyOffset;
-			oldSize = bucket.m_casKeyTable.GetSize();
+			auto& oldCasKeyTable = bucket.m_casKeyTable;
+			oldSize = oldCasKeyTable.GetSize();
 			{
 				oldToNewCasKeyOffset.Init(memoryBlock, usedCasKeyOffsetsCount);
-				CompactCasKeyTable newCasKeyTable(usedCasKeyOffsetsCount);
-				BinaryReader reader2(bucket.m_casKeyTable.GetMemory(), 0, bucket.m_casKeyTable.GetSize());
+				CompactCasKeyTable newCasKeyTable(usedCasKeyOffsetsCount + Min(usedCasKeyOffsetsCount/2, 10'000ull)); // Add extra reservation space for growth
+				BinaryReader reader2(oldCasKeyTable.GetMemory(), 0, oldSize);
 				usedCasKeyOffsets.Traverse([&](u32 casKeyOffset)
 				{
 					reader2.SetPosition(casKeyOffset);
@@ -1078,7 +1083,7 @@ namespace uba
 					if (casKeyOffset != newCasKeyOffset)
 						oldToNewCasKeyOffset.Insert(casKeyOffset) = newCasKeyOffset;
 				});
-				bucket.m_casKeyTable.Swap(newCasKeyTable);
+				oldCasKeyTable.Swap(newCasKeyTable);
 			}
 			m_logger.Detail(TC("    Bucket %u Recreated caskey table. %s -> %s (%s)"), bucket.index, BytesToText(oldSize).str, BytesToText(bucket.m_casKeyTable.GetSize()).str, TimeToText(GetTime() - recreateCasKeyTableStart).str);
 
