@@ -45,7 +45,7 @@ namespace EpicGames.UHT.Parsers
 			{
 				fieldObj.LogError($"Verse specifier must include the name");
 			}
-			else if(fieldObj.Outer is not UhtPackage)
+			else if (fieldObj.Outer is not UhtPackage)
 			{
 				fieldObj.LogError($"Verse specifier can only appear on top level classes and structures");
 			}

@@ -169,14 +169,14 @@ namespace UnrealBuildTool
 		public VerseScope VerseScope;
 
 		/// <summary>
+		/// Mount point for UE definitions
+		/// </summary>
+		public string VerseMountPoint;
+
+		/// <summary>
 		/// If true, verse scripts were found
 		/// </summary>
 		public bool HasVerse;
-
-		/// <summary>
-		/// Verse plugin name
-		/// </summary>
-		public string VersePluginName;
 
 		public UHTModuleInfo(
 			string ModuleName, 
@@ -191,7 +191,7 @@ namespace UnrealBuildTool
 			string VersePath,
 			VerseScope VerseScope,
 			bool HasVerse,
-			string VersePluginName)
+			string VerseMountPoint)
 		{
 			this.ModuleName = ModuleName;
 			this.ModuleRulesFile = ModuleRulesFile;
@@ -210,7 +210,7 @@ namespace UnrealBuildTool
 			this.VersePath = VersePath;
 			this.VerseScope = VerseScope;
 			this.HasVerse = HasVerse;
-			this.VersePluginName = VersePluginName;
+			this.VerseMountPoint = VerseMountPoint;
 		}
 
 		public UHTModuleInfo(BinaryArchiveReader Reader)
@@ -233,7 +233,7 @@ namespace UnrealBuildTool
 			VersePath = Reader.ReadString()!;
 			VerseScope = (VerseScope)Reader.ReadInt();
 			HasVerse = Reader.ReadBool();
-			VersePluginName = Reader.ReadString()!;
+			VerseMountPoint = Reader.ReadString()!;
 		}
 
 		public void Write(BinaryArchiveWriter Writer)
@@ -256,7 +256,7 @@ namespace UnrealBuildTool
 			Writer.WriteString(VersePath);
 			Writer.WriteInt((int)VerseScope);
 			Writer.WriteBool(HasVerse);
-			Writer.WriteString(VersePluginName);
+			Writer.WriteString(VerseMountPoint);
 		}
 
 		public override string ToString()
@@ -431,6 +431,7 @@ namespace UnrealBuildTool
 
 		public static void SetupUObjectModules(
 			IEnumerable<UEBuildModuleCPP> ModulesToGenerateHeadersFor,
+			RulesAssembly RulesAssembly, 
 			UnrealTargetPlatform Platform, 
 			ProjectDescriptor? ProjectDescriptor, 
 			List<UHTModuleInfo> UObjectModules,
@@ -463,19 +464,19 @@ namespace UnrealBuildTool
 					DirectoryReference ModuleIncludeBase = FindIncludeBase(Module, Logger);
 
 					UHTModuleInfo Info = new UHTModuleInfo(
-						Module.Name, 
-						Module.RulesFile, 
-						Module.ModuleDirectories, 
-						ModuleIncludeBase, 
-						ModuleToType[Module], 
-						GeneratedCodeDirectory, 
-						GeneratedCodeVersion, 
-						Module.Rules.bUsePrecompiled, 
+						Module.Name,
+						Module.RulesFile,
+						Module.ModuleDirectories,
+						ModuleIncludeBase,
+						ModuleToType[Module],
+						GeneratedCodeDirectory,
+						GeneratedCodeVersion,
+						Module.Rules.bUsePrecompiled,
 						Module.Rules.OverridePackageType,
 						Module.Rules.VersePath ?? "",
 						Module.Rules.VerseScope,
 						Module.bHasVerse,
-						Module.bHasVerse ? (Module.Rules.Plugin != null ? Module.Rules.Plugin.Name : Module.Name) : string.Empty);
+						Module.bHasVerse ? VNIExecution.GetMountPointForModule(Module, RulesAssembly) : string.Empty);
 					ModuleInfoArray[Idx] = Info;
 
 					Queue.Enqueue(() => SetupUObjectModule(Info, ExcludedFolders, MetadataCache, Queue));
@@ -1049,8 +1050,8 @@ namespace UnrealBuildTool
 						VersePath = UObjectModule.VersePath,
 						VerseScope = (UHTVerseScope)Enum.Parse(typeof(UHTVerseScope), UObjectModule.VerseScope.ToString()),
 						HasVerse = UObjectModule.HasVerse,
-						VersePluginName = UObjectModule.VersePluginName,
-					});
+						VerseMountPoint = UObjectModule.VerseMountPoint,
+					}); ;
 			}
 
 			List<string> UhtPlugins = new List<string>();
