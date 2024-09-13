@@ -401,6 +401,9 @@ static void UpdateSceneCaptureContentDeferred_RenderThread(
 {
 	SceneRenderer->RenderThreadBegin(RHICmdList);
 
+	// update any resources that needed a deferred update
+	FDeferredUpdateResource::UpdateResources(RHICmdList);
+
 	const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer->FeatureLevel;
 
 #if WANTS_DRAW_MESH_EVENTS
@@ -498,6 +501,9 @@ static void UpdateSceneCaptureContentMobile_RenderThread(
 	const FGenerateMipsParams& GenerateMipsParams)
 {
 	SceneRenderer->RenderThreadBegin(RHICmdList);
+
+	// update any resources that needed a deferred update
+	FDeferredUpdateResource::UpdateResources(RHICmdList);
 
 #if WANTS_DRAW_MESH_EVENTS
 	SCOPED_DRAW_EVENTF(RHICmdList, SceneCaptureMobile, TEXT("SceneCaptureMobile %s"), EventName);

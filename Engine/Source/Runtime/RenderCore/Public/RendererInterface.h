@@ -861,7 +861,7 @@ public:
 	virtual void InvalidatePathTracedOutput() = 0;
 
 	/** Experimental:  Render multiple view families in a single scene render call.  All families must reference the same FScene.  Scene Capture not yet supported. */
-	virtual void BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayView<FSceneViewFamily*> ViewFamilies) = 0;
+	virtual void BeginRenderingViewFamilies(FCanvas* Canvas, TArrayView<FSceneViewFamily*> ViewFamilies) = 0;
 
 	/** Resets the scene texture extent history. Call this method after rendering with very large render
 	 *  targets. The next scene render will create them at the requested size.

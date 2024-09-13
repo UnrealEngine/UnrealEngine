@@ -2088,8 +2088,8 @@ public:
 	RENDERER_API void RenderThreadBegin(FRHICommandListImmediate& RHICmdList);
 	RENDERER_API void RenderThreadEnd(FRHICommandListImmediate& RHICmdList);
 
-	RENDERER_API static void RenderThreadBegin(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSceneRenderer*> SceneRenderers);
-	RENDERER_API static void RenderThreadEnd(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSceneRenderer*> SceneRenderers);
+	RENDERER_API static void RenderThreadBegin(FRHICommandListImmediate& RHICmdList, const TArray<FSceneRenderer*>& SceneRenderers);
+	RENDERER_API static void RenderThreadEnd(FRHICommandListImmediate& RHICmdList, const TArray<FSceneRenderer*>& SceneRenderers);
 
 	// ISceneRenderer interface
 	virtual UE::Renderer::Private::IShadowInvalidatingInstances *GetShadowInvalidatingInstancesInterface(const FSceneView *SceneView) override;
@@ -2121,7 +2121,7 @@ public:
 #endif
 
 	/** Logic to update render targets across all GPUs */
-	static void PreallocateCrossGPUFences(TConstArrayView<FSceneRenderer*> SceneRenderers);
+	static void PreallocateCrossGPUFences(const TArray<FSceneRenderer*>& SceneRenderers);
 	void DoCrossGPUTransfers(FRDGBuilder& GraphBuilder, FRDGTextureRef ViewFamilyTexture, TArrayView<FViewInfo> InViews, bool bCrossGPUTransferFencesDefer, FRHIGPUMask RenderTargetGPUMask);
 	void FlushCrossGPUFences(FRDGBuilder& GraphBuilder);
 
