@@ -587,8 +587,8 @@ public:
 
 private:
 	mutable FRWLock InternalDataRW;
-	TChunkedArray<TTypedElementInternalData<ElementDataType>> InternalDataArray;
 	TArray<int32> InternalDataFreeIndices;
+	TChunkedArray<TTypedElementInternalData<ElementDataType>> InternalDataArray;
 	TMap<FTypedHandleElementId, FScriptTypedElementInternalDataOwner> ScriptInternalDataMap;
 };
 
