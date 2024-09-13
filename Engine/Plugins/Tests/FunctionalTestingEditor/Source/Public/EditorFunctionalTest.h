@@ -15,6 +15,11 @@ class AEditorFunctionalTest : public AFunctionalTest
 	{
 		return true;
 	}
+
+	virtual bool IsNonPIEEditorOnly() const override
+	{
+		return true;
+	}
 };
 
 /** Editor-only version of screenshot functional test */
@@ -24,6 +29,11 @@ class AEditorScreenshotFunctionalTest : public AScreenshotFunctionalTest
 	GENERATED_BODY()
 
 	virtual bool IsEditorOnly() const override
+	{
+		return true;
+	}
+
+	virtual bool IsNonPIEEditorOnly() const override
 	{
 		return true;
 	}
