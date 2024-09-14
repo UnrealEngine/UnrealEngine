@@ -84,9 +84,14 @@ namespace UE::Anim
 		FCoreUObjectDelegates::PostReachabilityAnalysis.Remove(PostReachabilityAnalysisHandle);
 	}
 
-	FName FAnimSequenceCompilingManager::GetAssetTypeName() const
+	FName FAnimSequenceCompilingManager::GetStaticAssetTypeName()
 	{
 		return TEXT("UE-AnimationSequence");
+	}
+
+	FName FAnimSequenceCompilingManager::GetAssetTypeName() const
+	{
+		return GetStaticAssetTypeName();
 	}
 
 	FTextFormat FAnimSequenceCompilingManager::GetAssetNameFormat() const
@@ -321,7 +326,7 @@ namespace UE::Anim
 	{
 		if (GetNumRemainingAssets())
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FNaniteDisplacedMeshCompilingManager::CancelUnreachableMeshes);
+			TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceCompilingManager::CancelUnreachableMeshes);
 
 			TArray<UAnimSequence*> PendingAnimationSequences;
 			PendingAnimationSequences.Reserve(GetNumRemainingAssets());

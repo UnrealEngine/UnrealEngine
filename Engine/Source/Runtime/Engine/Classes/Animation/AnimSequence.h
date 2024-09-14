@@ -948,4 +948,6 @@ public:
 	friend class UE::Anim::FAnimSequenceCompilingManager;
 	friend UE::AnimNext::FDecompressionTools;
 	friend class FAnimSequenceDetails;
+	friend class UAnimBank;
+	friend class FAnimBankBuildAsyncCacheTask;
 };

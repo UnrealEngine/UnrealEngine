@@ -1,27 +1,580 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Animation/AnimBank.h"
-#include "UObject/FrameworkObjectVersion.h"
-#include "UObject/UE5MainStreamObjectVersion.h"
-#include "UObject/ObjectSaveContext.h"
-#include "UObject/UObjectThreadContext.h"
-#include "EngineUtils.h"
+#include "Animation/AnimBank.h"
+#include "Animation/AnimBoneCompressionCodec.h"
+#include "Animation/AnimSequence.h"
+#include "Animation/AnimSequenceDecompressionContext.h"
+#include "AnimationRuntime.h"
 #include "AnimationUtils.h"
-#include "Logging/MessageLog.h"
+#include "AnimEncoding.h"
+#include "Async/ParallelFor.h"
 #include "DerivedDataCacheInterface.h"
+#include "EngineUtils.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Logging/MessageLog.h"
+#include "Misc/App.h"
+#include "ReferenceSkeleton.h"
+#include "RenderUtils.h"
+#include "SkeletalRenderPublic.h"
+#include "UObject/FrameworkObjectVersion.h"
+#include "UObject/ObjectSaveContext.h"
+#include "UObject/UE5MainStreamObjectVersion.h"
+#include "UObject/UObjectThreadContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBank)
+
+#if WITH_EDITOR
+#include "Animation/AnimationSequenceCompiler.h"
+#include "Animation/AnimBankCompiler.h"
+#include "Async/AsyncWork.h"
+#include "DerivedDataCache.h"
+#include "DerivedDataRequestOwner.h"
+#include "Experimental/Misc/ExecutionResource.h"
+#include "Serialization/MemoryHasher.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "AnimBank"
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(ENGINE_API, Animation);
 
-UAnimBank::UAnimBank(const FObjectInitializer& ObjectInitializer)
-: Super(ObjectInitializer)
+DEFINE_LOG_CATEGORY(LogAnimBank);
+
+#if WITH_EDITOR
+
+UAnimBank::FOnDependenciesChanged UAnimBank::OnDependenciesChanged;
+
+static inline void DecomposeTransform(const FTransform& Transform, FVector3f& OutTranslation, FQuat4f& OutRotation)
 {
+	// Get Translation
+	OutTranslation = (FVector3f)Transform.GetTranslation();
+
+	// Get Rotation 
+	OutRotation = (FQuat4f)Transform.GetRotation();
 }
+
+static inline void DecomposeTransforms(
+	const TArray<FTransform>& Transforms,
+	TArray<FVector3f>& OutTranslations,
+	TArray<FQuat4f>& OutRotations)
+{
+	const int32 NumTransforms = Transforms.Num();
+	for (int32 Index = 0; Index < NumTransforms; ++Index)
+	{
+		FVector3f Translation;
+		FQuat4f Rotation;
+		DecomposeTransform(Transforms[Index], Translation, Rotation);
+		OutTranslations.Emplace(MoveTemp(Translation));
+		OutRotations.Emplace(MoveTemp(Rotation));
+	}
+}
+
+class FAnimBankAsyncBuildWorker : public FNonAbandonableTask
+{
+	FAnimBankBuildAsyncCacheTask* Owner;
+	FIoHash IoHash;
+
+public:
+	FAnimBankAsyncBuildWorker(FAnimBankBuildAsyncCacheTask* InOwner, const FIoHash& InIoHash)
+	: Owner(InOwner)
+	, IoHash(InIoHash)
+	{
+	}
+
+	FORCEINLINE TStatId GetStatId() const
+	{
+		RETURN_QUICK_DECLARE_CYCLE_STAT(FAnimBankAsyncBuildWorker, STATGROUP_ThreadPoolAsyncTasks);
+	}
+
+	void DoWork();
+};
+
+struct FAnimBankAsyncBuildTask : public FAsyncTask<FAnimBankAsyncBuildWorker>
+{
+	FAnimBankAsyncBuildTask(FAnimBankBuildAsyncCacheTask* InOwner, const FIoHash& InIoHash)
+	: FAsyncTask<FAnimBankAsyncBuildWorker>(InOwner, InIoHash)
+	{
+	}
+};
+
+class FAnimBankBuildAsyncCacheTask
+{
+public:
+	FAnimBankBuildAsyncCacheTask(
+		const FIoHash& InKeyHash,
+		FAnimBankData* InData,
+		UAnimBank& InDisplacedMesh,
+		const ITargetPlatform* TargetPlatform
+	);
+
+	inline void Wait()
+	{
+		if (bIsWaitingOnCompilation)
+		{
+			WaitForDependenciesAndBeginCache();
+		}
+
+		if (BuildTask != nullptr)
+		{
+			BuildTask->EnsureCompletion();
+		}
+
+		Owner.Wait();
+	}
+
+	inline bool WaitWithTimeout(float TimeLimitSeconds)
+	{
+		if (bIsWaitingOnCompilation)
+		{
+			if (!WaitForDependenciesAndBeginCacheWithTimeout(TimeLimitSeconds))
+			{
+				return false;
+			}
+		}
+
+		if (BuildTask != nullptr && !BuildTask->WaitCompletionWithTimeout(TimeLimitSeconds))
+		{
+			return false;
+		}
+
+		return Owner.Poll();
+	}
+
+	inline bool Poll()
+	{
+		if (bIsWaitingOnCompilation)
+		{
+			BeginCacheIfDependenciesAreFree();
+			return false;
+		}
+
+		if (BuildTask && !BuildTask->IsDone())
+		{
+			return false;
+		}
+
+		return Owner.Poll();
+	}
+
+	inline void Cancel()
+	{
+		// Cancel the waiting on the build
+		bIsWaitingOnCompilation = false;
+
+		if (BuildTask)
+		{
+			BuildTask->Cancel();
+		}
+
+		Owner.Cancel();
+	}
+
+	void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority);
+
+private:
+	bool ShouldWaitForCompilation() const;
+
+	void BeginCacheIfDependenciesAreFree();
+	void WaitForDependenciesAndBeginCache();
+	bool WaitForDependenciesAndBeginCacheWithTimeout(float TimeLimitSeconds);
+
+	void BeginCache(const FIoHash& KeyHash);
+	void EndCache(UE::DerivedData::FCacheGetValueResponse&& Response);
+	bool BuildData(const UE::FSharedString& Name, const UE::DerivedData::FCacheKey& Key);
+
+private:
+	friend class FAnimBankAsyncBuildWorker;
+	TUniquePtr<FAnimBankAsyncBuildTask> BuildTask;
+	FAnimBankData* Data;
+	TWeakObjectPtr<UAnimBank> WeakAnimBank;
+
+	TArray<FAnimBankItem> BankItems;
+
+	UE::DerivedData::FRequestOwner Owner;
+	TRefCountPtr<IExecutionResource> ExecutionResource;
+
+	bool bIsWaitingOnCompilation;
+	FIoHash KeyHash;
+};
+
+void FAnimBankAsyncBuildWorker::DoWork()
+{
+	using namespace UE::DerivedData;
+	if (UAnimBank* Bank = Owner->WeakAnimBank.Get())
+	{
+		// Grab any execution resources currently assigned to this worker so that we maintain
+		// concurrency limit and memory pressure until the whole multi-step task is done.
+		Owner->ExecutionResource = FExecutionResourceContext::Get();
+
+		static const FCacheBucket Bucket("AnimBank");
+		GetCache().GetValue({ {{Bank->GetPathName()}, {Bucket, IoHash}} }, Owner->Owner,
+			[Task = Owner](FCacheGetValueResponse&& Response)
+			{
+				Task->EndCache(MoveTemp(Response));
+			}
+		);
+	}
+}
+
+FAnimBankBuildAsyncCacheTask::FAnimBankBuildAsyncCacheTask(
+	const FIoHash& InKeyHash,
+	FAnimBankData* InData,
+	UAnimBank& InBank,
+	const ITargetPlatform* TargetPlatform
+)
+: Data(InData)
+, WeakAnimBank(&InBank)
+, BankItems(InBank.Items)
+// Once we pass the BeginCache throttling gate, we want to finish as fast as possible
+// to avoid holding on to memory for a long time. We use the high priority since it will go fast,
+// but also it will avoid starving the critical threads in the subsequent task.
+, Owner(UE::DerivedData::EPriority::High)
+, bIsWaitingOnCompilation(ShouldWaitForCompilation())
+, KeyHash(InKeyHash)
+{
+	/**
+	 * Unfortunately our async builds are not made to handle the assets that use data from other assets
+	 * This will delay the start of the actual cache until the build of the sequences is done
+	 * This will fix a race condition with the sequence build without blocking the game thread by default.
+	 * Note: This is not a perfect solution since it also delays the DDC data pull.
+	 */
+	if (!bIsWaitingOnCompilation)
+	{
+		BeginCache(InKeyHash);
+	}
+}
+
+bool FAnimBankBuildAsyncCacheTask::ShouldWaitForCompilation() const 
+{
+	if (UAnimBank* Bank = WeakAnimBank.Get())
+	{
+		for (FAnimBankItem& BankItem : Bank->Items)
+		{
+			if (!BankItem.Sequence)
+			{
+				continue;
+			}
+
+			// If the sequence is still waiting for a post load call, let it build its stuff first to avoid blocking the Game Thread
+			if (BankItem.Sequence->HasAnyFlags(RF_NeedPostLoad) || BankItem.Sequence->IsCompiling())
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void FAnimBankBuildAsyncCacheTask::BeginCacheIfDependenciesAreFree()
+{
+	if (UAnimBank* Bank = WeakAnimBank.Get())
+	{
+		if (!ShouldWaitForCompilation())
+		{
+			bIsWaitingOnCompilation = false;
+			BeginCache(KeyHash);
+		}
+	}
+	else
+	{
+		bIsWaitingOnCompilation = false;
+	}
+}
+
+void FAnimBankBuildAsyncCacheTask::WaitForDependenciesAndBeginCache()
+{
+	if (UAnimBank* Bank = WeakAnimBank.Get())
+	{
+		for (FAnimBankItem& BankItem : Bank->Items)
+		{
+			if (!BankItem.Sequence)
+			{
+				continue;
+			}
+
+			if (BankItem.Sequence->HasAnyFlags(RF_NeedPostLoad))
+			{
+				BankItem.Sequence->ConditionalPostLoad();
+			}
+
+			UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({ BankItem.Sequence.Get() });
+		}
+
+		bIsWaitingOnCompilation = false;
+		BeginCache(KeyHash);
+	}
+	else
+	{
+		bIsWaitingOnCompilation = false;
+	}
+}
+
+bool FAnimBankBuildAsyncCacheTask::WaitForDependenciesAndBeginCacheWithTimeout(float TimeLimitSeconds)
+{
+	if (UAnimBank* Bank = WeakAnimBank.Get())
+	{
+		for (FAnimBankItem& BankItem : Bank->Items)
+		{
+			if (!BankItem.Sequence || !BankItem.Sequence->IsCompiling())
+			{
+				continue;
+			}
+
+			if (!BankItem.Sequence->WaitForAsyncTasks(TimeLimitSeconds))
+			{
+				return false;
+			}
+		}
+	}
+
+	// Performs any necessary cleanup now that the async task (if any) is complete
+	WaitForDependenciesAndBeginCache();
+
+	return true;
+}
+
+void FAnimBankBuildAsyncCacheTask::BeginCache(const FIoHash& InKeyHash)
+{
+	using namespace UE::DerivedData;
+
+	if (UAnimBank* Bank = WeakAnimBank.Get())
+	{
+		// Queue this launch through the thread pool so that we benefit from fair scheduling and memory throttling
+		FQueuedThreadPool* ThreadPool = FAnimBankCompilingManager::Get().GetThreadPool();
+		EQueuedWorkPriority BasePriority = FAnimBankCompilingManager::Get().GetBasePriority(Bank);
+
+		int64 RequiredMemory = -1; // @todo RequiredMemory
+
+		check(BuildTask == nullptr);
+		BuildTask = MakeUnique<FAnimBankAsyncBuildTask>(this, InKeyHash);
+		BuildTask->StartBackgroundTask(ThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("AnimBank"));
+	}
+}
+
+void FAnimBankBuildAsyncCacheTask::EndCache(UE::DerivedData::FCacheGetValueResponse&& Response)
+{
+	using namespace UE::DerivedData;
+
+	if (Response.Status == EStatus::Ok)
+	{
+		Owner.LaunchTask(TEXT("AnimBankSerialize"), [this, Value = MoveTemp(Response.Value)]
+		{
+			// Release execution resource as soon as the task is done
+			ON_SCOPE_EXIT { ExecutionResource = nullptr; };
+
+			if (UAnimBank* Bank = WeakAnimBank.Get())
+			{
+				FSharedBuffer RecordData = Value.GetData().Decompress();
+				FMemoryReaderView Ar(RecordData, /*bIsPersistent*/ true);
+				Ar << *Data;
+
+				// The initialization of the resources is done by FAnimBankCompilingManager to avoid race conditions
+			}
+		});
+	}
+	else if (Response.Status == EStatus::Error)
+	{
+		Owner.LaunchTask(TEXT("AnimBankBuild"), [this, Name = Response.Name, Key = Response.Key]
+		{
+			// Release execution resource as soon as the task is done
+			ON_SCOPE_EXIT { ExecutionResource = nullptr; };
+
+			if (!BuildData(Name, Key))
+			{
+				return;
+			}
+
+			if (UAnimBank* Bank = WeakAnimBank.Get())
+			{
+				TArray64<uint8> RecordData;
+				FMemoryWriter64 Ar(RecordData, /*bIsPersistent*/ true);
+				Ar << *Data;
+
+				GetCache().PutValue({ {Name, Key, FValue::Compress(MakeSharedBufferFromArray(MoveTemp(RecordData)))} }, Owner);
+
+				// The initialization of the resources is done by FAnimBankCompilingManager to avoid race conditions
+			}
+		});
+	}
+	else
+	{
+		// Release execution resource as soon as the task is done
+		ExecutionResource = nullptr;
+	}
+}
+
+bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const UE::DerivedData::FCacheKey& Key)
+{
+	using namespace UE::DerivedData;
+
+	UAnimBank* AnimBank = WeakAnimBank.Get();
+	if (!AnimBank)
+	{
+		return false;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnimBankBuildAsyncCacheTask::BuildData);
+
+	*Data = {};
+
+	if (!IsValid(AnimBank->Asset))
+	{
+		UE_LOG(LogAnimBank, Error, TEXT("Cannot find a valid skinned asset to build the animation bank asset."));
+		return false;
+	}
+
+	UE::AnimBank::BuildSkinnedAssetMapping(*AnimBank->Asset.Get(), Data->Mapping);
+
+	const FReferenceSkeleton& MeshRefSkeleton = AnimBank->Asset->GetRefSkeleton();
+	const FReferenceSkeleton& AnimRefSkeleton = AnimBank->Asset->GetSkeleton()->GetReferenceSkeleton();
+
+	// Get the skeleton reference pose in local space
+	const TArray<FTransform>& MeshLocalRefPose = MeshRefSkeleton.GetRawRefBonePose();
+	const TArray<FTransform>& AnimLocalRefPose = AnimRefSkeleton.GetRawRefBonePose();
+
+	const int32 NumMeshBones = MeshRefSkeleton.GetRawBoneNum();
+	const int32 NumAnimBones = AnimRefSkeleton.GetRawBoneNum();
+
+	// Scratch memory
+	BoneTrackArray TrackToBoneIndexMap;
+
+	Data->Entries.SetNum(AnimBank->Items.Num());
+	for (int32 ItemIndex = 0; ItemIndex < AnimBank->Items.Num(); ++ItemIndex)
+	{
+		FAnimBankEntry& BankEntry = Data->Entries[ItemIndex];
+
+		UAnimSequence* Sequence = AnimBank->Items[ItemIndex].Sequence.Get();
+		if (Sequence == nullptr)
+		{
+			continue;
+		}
+
+		Sequence->FinishAsyncTasks();
+
+		check(!Sequence->DoesNeedRecompress());
+		check(Sequence->IsCompressedDataValid() && Sequence->CompressedData.CompressedTrackToSkeletonMapTable.Num() > 0);
+
+		const FCompressedAnimSequence& SampledSequence = Sequence->CompressedData;
+
+		BankEntry.KeyCount = Sequence->GetNumberOfSampledKeys();
+
+		// Set up mapping tables for the decompressor to map internal tracks to the pose array (which is in bone order).
+		const int32 NumTracks = Sequence->CompressedData.CompressedTrackToSkeletonMapTable.Num();
+
+		TrackToBoneIndexMap.Reset(NumTracks);
+		for (int32 TrackIndex = 0; TrackIndex < NumTracks; ++TrackIndex)
+		{
+			const int32 BoneIndex = SampledSequence.GetSkeletonIndexFromTrackIndex(TrackIndex);
+
+			// We only care about raw bones.
+			if (BoneIndex < NumAnimBones)
+			{
+				TrackToBoneIndexMap.Add(BoneTrackPair(BoneIndex, TrackIndex));
+			}
+		}
+
+		// Prep to uncompress a non-additive animation.
+		FAnimSequenceDecompressionContext DecompressionContext(
+			Sequence->GetSamplingFrameRate(),
+			Sequence->GetSamplingFrameRate().AsFrameTime(Sequence->GetPlayLength()).RoundToFrame().Value,
+			EAnimInterpolationType::Linear,
+			Sequence->GetRetargetTransformsSourceName(),
+			*SampledSequence.CompressedDataStructure,
+			AnimRefSkeleton.GetRefBonePose(),
+			SampledSequence.CompressedTrackToSkeletonMapTable,
+			nullptr,
+			false,
+			AAT_None
+		);
+
+		BankEntry.FrameCount = Sequence->GetSamplingFrameRate().AsFrameTime(Sequence->GetPlayLength()).RoundToFrame().Value;
+		check(BankEntry.FrameCount > 0);
+
+		// The sampled pose transforms from the sequence are in bone (parent) space. We need to convert them
+		// to local space (component space) to retarget to the mesh and create ref -> anim pose transform.  
+		TArray<FTransform> SampledLocalAnimPose = AnimRefSkeleton.GetRawRefBonePose();
+		TArray<FTransform> SampledLocalMeshPose;
+		TArray<FTransform> SampledGlobalMeshPose;
+
+		SampledLocalMeshPose.SetNumUninitialized(NumMeshBones);
+		SampledGlobalMeshPose.SetNumUninitialized(NumMeshBones);
+
+		BankEntry.PositionKeys.SetNumUninitialized(BankEntry.FrameCount * NumMeshBones);
+		BankEntry.RotationKeys.SetNumUninitialized(BankEntry.FrameCount * NumMeshBones);
+
+		int32 KeyIndex = 0;
+
+		for (uint32 Frame = 0; Frame < BankEntry.FrameCount; ++Frame)
+		{
+			// Some paths in the decompression code use mem stack, so make sure we put a mark here.
+			FMemMark Mark(FMemStack::Get());
+
+			const double SeekTime = Sequence->GetSamplingFrameRate().AsSeconds(FFrameTime(int32(Frame)));
+			DecompressionContext.Seek(SeekTime);
+
+			TArrayView<FTransform> SampledLocalPoseView(SampledLocalAnimPose);
+			SampledSequence.BoneCompressionCodec->DecompressPose(DecompressionContext, TrackToBoneIndexMap, TrackToBoneIndexMap, TrackToBoneIndexMap, SampledLocalPoseView);
+
+			// Retarget from the anim skeleton to the mesh skeleton.
+			for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
+			{
+				const int32 AnimBoneIndex = Data->Mapping.MeshToAnimIndexMap[MeshBoneIndex];
+				if (AnimBoneIndex != INDEX_NONE)
+				{
+					const TTuple<FQuat, FQuat>& RetargetingItem = Data->Mapping.RetargetingTable[MeshBoneIndex];
+					FTransform SourceToTargetTransform(
+						RetargetingItem.Get<0>() * AnimLocalRefPose[AnimBoneIndex].GetRotation() * RetargetingItem.Get<1>(),
+						RetargetingItem.Get<0>().RotateVector(AnimLocalRefPose[AnimBoneIndex].GetTranslation()),
+						FVector::OneVector
+					);
+			
+					SampledLocalMeshPose[MeshBoneIndex].SetRotation(SampledLocalAnimPose[AnimBoneIndex].GetRotation() * SourceToTargetTransform.GetRotation().Inverse() * MeshLocalRefPose[MeshBoneIndex].GetRotation());
+					SampledLocalMeshPose[MeshBoneIndex].SetTranslation(SampledLocalAnimPose[AnimBoneIndex].GetTranslation() + (MeshLocalRefPose[MeshBoneIndex].GetTranslation() - SourceToTargetTransform.GetTranslation()));
+					SampledLocalMeshPose[MeshBoneIndex].SetScale3D(FVector::OneVector);
+				}
+				else
+				{
+					SampledLocalMeshPose[MeshBoneIndex] = FTransform::Identity;
+				}
+			}
+		
+			// Convert local pose from the sequence to global pose (in the animation skeleton's space -- we retarget below to the mesh skeleton's space, as needed).
+			UE::AnimBank::ConvertLocalToGlobalSpaceTransforms(MeshRefSkeleton, SampledLocalMeshPose, SampledGlobalMeshPose);
+
+			for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
+			{
+				BankEntry.PositionKeys[KeyIndex] = FVector3f(SampledGlobalMeshPose[MeshBoneIndex].GetTranslation());
+				BankEntry.RotationKeys[KeyIndex] = FQuat4f(SampledGlobalMeshPose[MeshBoneIndex].GetRotation());
+				++KeyIndex;
+			}
+		}
+
+		check(BankEntry.PositionKeys.Num() > 0);
+		check(BankEntry.RotationKeys.Num() > 0);
+		check(BankEntry.FrameCount > 0);
+	}
+
+	if (Owner.IsCanceled())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+void FAnimBankBuildAsyncCacheTask::Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority)
+{
+	if (BuildTask)
+	{
+		BuildTask->Reschedule(InThreadPool, InPriority);
+	}
+}
+
+#endif
 
 void UAnimBank::Serialize(FArchive& Ar)
 {
@@ -31,16 +584,121 @@ void UAnimBank::Serialize(FArchive& Ar)
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 
 	Super::Serialize(Ar);
+
+	if (Ar.IsFilterEditorOnly() && !Ar.IsObjectReferenceCollector() && !Ar.ShouldSkipBulkData())
+	{
+	#if WITH_EDITOR
+		if (Ar.IsCooking())
+		{
+			if (IsCompiling())
+			{
+				FAnimBankCompilingManager::Get().FinishCompilation({this});
+			}
+
+			FAnimBankData& CookedData = CacheDerivedData(Ar.CookingTarget());
+			Ar << CookedData;
+		}
+		else
+	#endif
+		{
+			Ar << Data;
+		}
+	}
 }
 
 void UAnimBank::PostLoad()
 {
 	Super::PostLoad();
+
+	if (FApp::CanEverRender())
+	{
+		// Only valid for cooked builds
+		if (Data.Entries.Num() > 0)
+		{
+			InitResources();
+		}
+	#if WITH_EDITOR
+		else if (ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform())
+		{
+			BeginCacheDerivedData(RunningPlatform);
+		}
+	#endif
+	}
+
+#if WITH_EDITOR
+	OnDependenciesChanged.Broadcast(this);
+#endif
 }
 
 void UAnimBank::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
+}
+
+void UAnimBank::BeginDestroy()
+{
+	ReleaseResources();
+
+#if WITH_EDITOR
+	OnDependenciesChanged.Broadcast(this);
+#endif
+
+	Super::BeginDestroy();
+}
+
+bool UAnimBank::IsReadyForFinishDestroy()
+{
+	if (!Super::IsReadyForFinishDestroy())
+	{
+		return false;
+	}
+
+#if WITH_EDITOR
+	if (!TryCancelAsyncTasks())
+	{
+		return false;
+	}
+#endif
+
+	return ReleaseResourcesFence.IsFenceComplete();
+}
+
+bool UAnimBank::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const
+{
+	return DoesTargetPlatformSupportNanite(TargetPlatform);
+}
+
+void UAnimBank::InitResources()
+{
+	if (!FApp::CanEverRender())
+	{
+		return;
+	}
+
+	if (!bIsInitialized)
+	{
+		// TODO:
+		//Data.ResourcesPtr->InitResources(this);
+		bIsInitialized = true;
+	}
+}
+
+void UAnimBank::ReleaseResources()
+{
+	if (!bIsInitialized)
+	{
+		return;
+	}
+
+	// TODO:
+	//if (Data.ResourcesPtr->ReleaseResources())
+	{
+		// Make sure the renderer is done processing the command,
+		// and done using the GPU resources before we overwrite the data.
+		ReleaseResourcesFence.BeginFence();
+	}
+
+	bIsInitialized = false;
 }
 
 #if WITH_EDITOR
@@ -61,6 +719,54 @@ void UAnimBank::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 			// ...
 		}
 	}
+
+	OnDependenciesChanged.Broadcast(this);
+
+	// Synchronously build the new data. This calls InitResources.
+	ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	BeginCacheDerivedData(RunningPlatform);
+}
+
+void UAnimBank::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	Super::BeginCacheForCookedPlatformData(TargetPlatform);
+	BeginCacheDerivedData(TargetPlatform);
+}
+
+bool UAnimBank::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
+{
+	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
+	if (KeyHash.IsZero())
+	{
+		return true;
+	}
+
+	if (PollCacheDerivedData(KeyHash))
+	{
+		EndCacheDerivedData(KeyHash);
+		return true;
+	}
+
+	return false;
+}
+
+void UAnimBank::ClearAllCachedCookedPlatformData()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimBank::ClearAllCachedCookedPlatformData);
+
+	if (!TryCancelAsyncTasks())
+	{
+		FinishAsyncTasks();
+	}
+
+	/**
+	 * TryCancelAsyncTasks or FinishAsyncTasks should have been able to clear all tasks.If any tasks remain
+	 * then they must still be running, and we would crash when attempting to delete them.
+	*/
+	check(CacheTasksByKeyHash.IsEmpty());
+
+	DataByPlatformKeyHash.Empty();
+	Super::ClearAllCachedCookedPlatformData();
 }
 
 bool UAnimBank::GetAllAnimationSequencesReferred(TArray<UAnimationAsset*>& AnimationAssets, bool bRecursive)
@@ -106,6 +812,368 @@ void UAnimBank::ReplaceReferredAnimations(const TMap<UAnimationAsset*, UAnimatio
 	}
 }
 
+bool UAnimBank::IsCompiling() const
+{
+	return CacheTasksByKeyHash.Num() > 0;
+}
+
+bool UAnimBank::TryCancelAsyncTasks()
+{
+	bool bHadCachedTaskForRunningPlatform = CacheTasksByKeyHash.Contains(DataKeyHash);
+	
+	for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
+	{
+		if (It->Value->Poll())
+		{
+			It.RemoveCurrent();
+		}
+		else
+		{
+			It->Value->Cancel();
+
+			// Try to see if we can remove the task now that it might have been canceled
+			if (It->Value->Poll())
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
+	
+
+	if (bHadCachedTaskForRunningPlatform && !CacheTasksByKeyHash.Contains(DataKeyHash))
+	{
+		// Reset the cached Key for the running platform since we won't have any GPU data
+		DataKeyHash = FIoHash();
+	}
+
+	return CacheTasksByKeyHash.IsEmpty();
+}
+
+bool UAnimBank::IsAsyncTaskComplete() const
+{
+	for (auto& Pair : CacheTasksByKeyHash)
+	{
+		if (!Pair.Value->Poll())
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool UAnimBank::WaitForAsyncTasks(float TimeLimitSeconds)
+{
+	double StartTimeSeconds = FPlatformTime::Seconds();
+	for (auto& Pair : CacheTasksByKeyHash)
+	{
+		// Clamp to 0 as it implies polling
+		const float TimeLimit = FMath::Min(0.0f, TimeLimitSeconds - (FPlatformTime::Seconds() - StartTimeSeconds));
+		if (!Pair.Value->WaitWithTimeout(TimeLimit))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+void UAnimBank::FinishAsyncTasks()
+{
+	for (auto It = CacheTasksByKeyHash.CreateIterator(); It; ++It)
+	{
+		It->Value->Wait();
+		It.RemoveCurrent();
+	}
+}
+
+void UAnimBank::Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority)
+{
+	for (auto& Pair : CacheTasksByKeyHash)
+	{
+		Pair.Value->Reschedule(InThreadPool, InPriority);
+	}
+}
+
+FIoHash UAnimBank::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform)
+{
+	if (!DoesTargetPlatformSupportNanite(TargetPlatform))
+	{
+		return FIoHash::Zero;
+	}
+
+	FMemoryHasherBlake3 Writer;
+
+	FGuid AnimBankVersionGuid(0x2FA68926, 0x4EB94719, 0x9B928A29, 0xAE522B0F);
+	Writer << AnimBankVersionGuid;
+
+	if (IsValid(Asset))
+	{
+		FString AssetHash = Asset->BuildDerivedDataKey(TargetPlatform);
+		Writer << AssetHash;
+	}
+
+	for (int32 BankIndex = 0; BankIndex < Items.Num(); ++BankIndex)
+	{
+		Writer << BankIndex;
+
+		FAnimBankItem& BankItem = Items[BankIndex];
+		if (IsValid(BankItem.Sequence))
+		{
+			FIoHash SequenceHash = BankItem.Sequence->CreateDerivedDataKeyHash(TargetPlatform);
+			Writer << SequenceHash;
+		}
+
+		uint8 bLooping		= BankItem.bLooping ? 1 : 0;
+		uint8 bAutoStart	= BankItem.bAutoStart ? 1 : 0;
+
+		Writer << bLooping;
+		Writer << bAutoStart;
+		Writer << BankItem.Position;
+		Writer << BankItem.PlayRate;
+	}
+
+#if PLATFORM_CPU_ARM_FAMILY
+	// Separate out arm keys as x64 and arm64 clang do not generate the same data for a given
+	// input. Add the arm specifically so that a) we avoid rebuilding the current DDC and
+	// b) we can remove it once we get arm64 to be consistent.
+	FString ArmSuffix(TEXT("_arm64"));
+	Writer << ArmSuffix;
 #endif
 
-#undef LOCTEXT_NAMESPACE 
+	return Writer.Finalize();
+}
+
+FIoHash UAnimBank::BeginCacheDerivedData(const ITargetPlatform* TargetPlatform)
+{
+	const FIoHash KeyHash = CreateDerivedDataKeyHash(TargetPlatform);
+
+	if (KeyHash.IsZero() || DataKeyHash == KeyHash || DataByPlatformKeyHash.Contains(KeyHash))
+	{
+		return KeyHash;
+	}
+
+	// Make sure we finish the previous build before starting another one
+	FAnimBankCompilingManager::Get().FinishCompilation({ this });
+
+	// Make sure the GPU is no longer referencing the current GPU resource data.
+	ReleaseResources();
+	ReleaseResourcesFence.Wait();
+	Data = {};
+
+	NotifyOnGPUDataChanged();
+
+	FAnimBankData* TargetData = nullptr;
+	if (TargetPlatform->IsRunningPlatform())
+	{
+		DataKeyHash = KeyHash;
+		TargetData = &Data;
+	}
+	else
+	{
+		TargetData = DataByPlatformKeyHash.Emplace(KeyHash, MakeUnique<FAnimBankData>()).Get();
+	}
+
+	for (FAnimBankItem& BankItem : Items)
+	{
+		if (!IsValid(BankItem.Sequence))
+		{
+			continue;
+		}
+
+		if (BankItem.Sequence->DoesNeedRecompress() || !BankItem.Sequence->IsCompressedDataValid())
+		{
+			BankItem.Sequence->BeginCacheDerivedData(TargetPlatform);
+		}
+	}
+
+	CacheTasksByKeyHash.Emplace(KeyHash, MakePimpl<FAnimBankBuildAsyncCacheTask>(KeyHash, TargetData, *this, TargetPlatform));
+
+	// The compiling manager provides throttling, notification manager, etc... for the asset being built.
+	FAnimBankCompilingManager::Get().AddAnimBanks({this});
+
+	return KeyHash;
+}
+
+bool UAnimBank::PollCacheDerivedData(const FIoHash& KeyHash) const
+{
+	if (KeyHash.IsZero())
+	{
+		return true;
+	}
+
+	if (const TPimplPtr<FAnimBankBuildAsyncCacheTask>* Task = CacheTasksByKeyHash.Find(KeyHash))
+	{
+		return (*Task)->Poll();
+	}
+
+	return true;
+}
+
+void UAnimBank::EndCacheDerivedData(const FIoHash& KeyHash)
+{
+	if (KeyHash.IsZero())
+	{
+		return;
+	}
+
+	TPimplPtr<FAnimBankBuildAsyncCacheTask> Task;
+	if (CacheTasksByKeyHash.RemoveAndCopyValue(KeyHash, Task))
+	{
+		Task->Wait();
+	}
+}
+
+FAnimBankData& UAnimBank::CacheDerivedData(const ITargetPlatform* TargetPlatform)
+{
+	const FIoHash KeyHash = BeginCacheDerivedData(TargetPlatform);
+	EndCacheDerivedData(KeyHash);
+	FAnimBankData& AnimBankData = (DataKeyHash == KeyHash) ? Data : *DataByPlatformKeyHash[KeyHash];
+	return AnimBankData;
+}
+
+FDelegateHandle UAnimBank::RegisterOnGPUDataChanged(const FOnRebuild& Delegate)
+{
+	return OnGPUDataChanged.Add(Delegate);
+}
+
+void UAnimBank::UnregisterOnGPUDataChanged(void* Unregister)
+{
+	OnGPUDataChanged.RemoveAll(Unregister);
+}
+
+void UAnimBank::UnregisterOnGPUDataChanged(FDelegateHandle Handle)
+{
+	OnGPUDataChanged.Remove(Handle);
+}
+
+void UAnimBank::NotifyOnGPUDataChanged()
+{
+	OnGPUDataChanged.Broadcast();
+}
+
+#endif
+
+void FAnimBankItem::ValidatePosition()
+{
+	float Min = 0.0f, Max = 0.0f;
+
+	if (Sequence)
+	{
+		Max = Sequence->GetPlayLength();
+	}
+
+	Position = FMath::Clamp<float>(Position, Min, Max);
+}
+
+namespace UE::AnimBank
+{
+
+void ConvertLocalToGlobalSpaceTransforms(
+	const FReferenceSkeleton& InRefSkeleton,
+	const TArray<FTransform>& InLocalSpaceTransforms,
+	TArray<FTransform>& OutGlobalSpaceTransforms
+)
+{
+	OutGlobalSpaceTransforms.Reset();
+
+	if (!ensure(InRefSkeleton.GetRawBoneNum() == InLocalSpaceTransforms.Num()))
+	{
+		return;
+	}
+
+	const int32 NumTransforms = InLocalSpaceTransforms.Num();
+	OutGlobalSpaceTransforms.SetNumUninitialized(NumTransforms);
+
+	for (int32 BoneIndex = 0; BoneIndex < NumTransforms; ++BoneIndex)
+	{
+		// Initialize to identity since some of them don't have tracks
+		int32 IterBoneIndex = BoneIndex;
+		FTransform ComponentSpaceTransform = InLocalSpaceTransforms[BoneIndex];
+
+		do
+		{
+			const int32 ParentIndex = InRefSkeleton.GetRawParentIndex(IterBoneIndex); // Get only raw bones (no virtual)
+			if (ParentIndex != INDEX_NONE)
+			{
+				ComponentSpaceTransform *= InLocalSpaceTransforms[ParentIndex];
+			}
+
+			IterBoneIndex = ParentIndex;
+		}
+		while (InRefSkeleton.IsValidIndex(IterBoneIndex));
+
+		OutGlobalSpaceTransforms[BoneIndex] = ComponentSpaceTransform;
+	}
+}
+
+void BuildSkinnedAssetMapping(const USkinnedAsset& Asset, FSkinnedAssetMapping& Mapping)
+{
+	const FReferenceSkeleton& MeshRefSkeleton = Asset.GetRefSkeleton();
+	const FReferenceSkeleton& AnimRefSkeleton = Asset.GetSkeleton()->GetReferenceSkeleton();
+
+	const int32 NumMeshBones = MeshRefSkeleton.GetRawBoneNum();
+	const int32 NumAnimBones = AnimRefSkeleton.GetRawBoneNum();
+
+	// Get Number of RawBones (no virtual)
+	Mapping.BoneCount = AnimRefSkeleton.GetRawBoneNum();
+
+	// Get the skeleton reference pose in local space;
+	const TArray<FTransform>& MeshLocalRefPose = MeshRefSkeleton.GetRawRefBonePose();
+	const TArray<FTransform>& AnimLocalRefPose = AnimRefSkeleton.GetRawRefBonePose();
+
+	// Get the bone transforms in global pose.
+	ConvertLocalToGlobalSpaceTransforms(MeshRefSkeleton, MeshRefSkeleton.GetRawRefBonePose(), Mapping.MeshGlobalRefPose);
+	ConvertLocalToGlobalSpaceTransforms(AnimRefSkeleton, AnimRefSkeleton.GetRawRefBonePose(), Mapping.AnimGlobalRefPose);
+
+	// A map to go from the mesh skeleton bone index to anim skeleton bone index.
+	Mapping.MeshToAnimIndexMap.SetNumUninitialized(NumMeshBones);
+	for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
+	{
+		Mapping.MeshToAnimIndexMap[MeshBoneIndex] = AnimRefSkeleton.FindRawBoneIndex(MeshRefSkeleton.GetBoneName(MeshBoneIndex));
+	}
+
+	// Construct a retargeting table to go from the anim skeleton to the mesh skeleton.
+	Mapping.RetargetingTable.SetNumUninitialized(NumMeshBones);
+	Mapping.RetargetingTable[0] = MakeTuple(FQuat::Identity, AnimRefSkeleton.GetRawRefBonePose()[0].GetRotation().Inverse() * MeshRefSkeleton.GetRawRefBonePose()[0].GetRotation());
+	for (int32 MeshBoneIndex = 1; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
+	{
+		const int32 AnimBoneIndex = Mapping.MeshToAnimIndexMap[MeshBoneIndex];
+		if (AnimBoneIndex != INDEX_NONE)
+		{
+			const int32 AnimParentIndex = AnimRefSkeleton.GetParentIndex(AnimBoneIndex);
+			const int32 MeshParentIndex = MeshRefSkeleton.GetParentIndex(MeshBoneIndex);
+			check(AnimParentIndex != INDEX_NONE);
+			check(MeshParentIndex != INDEX_NONE);
+
+			const FQuat Pa = Mapping.AnimGlobalRefPose[AnimParentIndex].GetRotation();
+			const FQuat Pm = Mapping.MeshGlobalRefPose[MeshParentIndex].GetRotation();
+
+			const FQuat Ra = AnimLocalRefPose[AnimBoneIndex].GetRotation();
+			const FQuat Rm = MeshLocalRefPose[MeshBoneIndex].GetRotation();
+
+			const FQuat Q0 = Pm.Inverse() * Pa;
+			const FQuat Q1 = Ra.Inverse() * Pa.Inverse() * Pm * Rm;
+
+			Mapping.RetargetingTable[MeshBoneIndex] = MakeTuple(Q0, Q1);
+		}
+		else
+		{
+			Mapping.RetargetingTable[MeshBoneIndex] = MakeTuple(FQuat::Identity, FQuat::Identity);
+		}
+	}
+
+	Mapping.PositionKeys.AddUninitialized(NumMeshBones);
+	Mapping.RotationKeys.AddUninitialized(NumMeshBones);
+	for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
+	{
+		const FTransform InvMeshGlobalRefPoseXform = Mapping.MeshGlobalRefPose[MeshBoneIndex].Inverse();
+		Mapping.PositionKeys[MeshBoneIndex] = FVector3f(InvMeshGlobalRefPoseXform.GetTranslation());
+		Mapping.RotationKeys[MeshBoneIndex] = FQuat4f(InvMeshGlobalRefPoseXform.GetRotation());
+	}
+}
+
+} // UE::AnimBank
+
+#undef LOCTEXT_NAMESPACE
+

@@ -2,9 +2,94 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "AnimationAsset.h"
+#include "Interfaces/Interface_AsyncCompilation.h"
+#include "IO/IoHash.h"
+#include "Logging/LogMacros.h"
+#include "RenderCommandFence.h"
+
 #include "AnimBank.generated.h"
+
+ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogAnimBank, Log, All);
+
+class FQueuedThreadPool;
+enum class EQueuedWorkPriority : uint8;
+struct FPropertyChangedEvent;
+
+struct FReferenceSkeleton;
+class USkinnedAsset;
+class FAnimBankBuildAsyncCacheTask;
+
+struct FSkinnedAssetMapping
+{
+	// Bone transforms in global pose.
+	TArray<FTransform> MeshGlobalRefPose;
+	TArray<FTransform> AnimGlobalRefPose;
+
+	// A map to go from the mesh skeleton bone index to anim skeleton bone index.
+	TArray<int32> MeshToAnimIndexMap;
+
+	// Retargeting table to go from the anim skeleton to the mesh skeleton.
+	TArray<TTuple<FQuat, FQuat>> RetargetingTable;
+
+	// Inverse global space transforms
+	TArray<FVector3f> PositionKeys;
+	TArray<FQuat4f> RotationKeys;
+
+	uint32 BoneCount = 0;
+};
+
+inline FArchive& operator<<(FArchive& Ar, FSkinnedAssetMapping& AssetMapping)
+{
+	Ar << AssetMapping.MeshGlobalRefPose;
+	Ar << AssetMapping.AnimGlobalRefPose;
+	Ar << AssetMapping.MeshToAnimIndexMap;
+	Ar << AssetMapping.RetargetingTable;
+	Ar << AssetMapping.PositionKeys;
+	Ar << AssetMapping.RotationKeys;
+	Ar << AssetMapping.BoneCount;
+	return Ar;
+}
+
+struct FAnimBankEntry
+{
+	TArray<FVector3f>	PositionKeys;
+	TArray<FQuat4f>		RotationKeys;
+	TArray<FVector3f>	ScalingKeys;
+
+	float Position		= 0.0f;
+	float PlayRate		= 1.0f;
+
+	uint32 FrameCount	= 0u;
+	uint32 KeyCount		= 0u;
+	uint32 Flags		= 0u;
+};
+
+inline FArchive& operator<<(FArchive& Ar, FAnimBankEntry& BankEntry)
+{
+	Ar << BankEntry.PositionKeys;
+	Ar << BankEntry.RotationKeys;
+	Ar << BankEntry.ScalingKeys;
+	Ar << BankEntry.Position;
+	Ar << BankEntry.PlayRate;
+	Ar << BankEntry.FrameCount;
+	Ar << BankEntry.KeyCount;
+	Ar << BankEntry.Flags;
+	return Ar;
+}
+
+struct FAnimBankData
+{
+	FSkinnedAssetMapping Mapping;
+	TArray<FAnimBankEntry> Entries;
+};
+
+inline FArchive& operator<<(FArchive& Ar, FAnimBankData& BankData)
+{
+	Ar << BankData.Mapping;
+	Ar << BankData.Entries;
+	return Ar;
+}
 
 USTRUCT(BlueprintType)
 struct FAnimBankItem
@@ -39,26 +124,120 @@ struct FAnimBankItem
 };
 
 UCLASS(BlueprintType, hidecategories=Object, editinlinenew, MinimalAPI)
-class UAnimBank : public UAnimationAsset
+class UAnimBank : public UAnimationAsset, public IInterface_AsyncCompilation
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
+private:
+#if WITH_EDITOR
+	DECLARE_MULTICAST_DELEGATE(FOnGPUDataChanged);
+#endif
+
+public:
+#if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sequences, meta = (ShowOnlyInnerProperties))
 	TArray<struct FAnimBankItem> Items;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mapping, meta = (ShowOnlyInnerProperties))
+	TObjectPtr<USkinnedAsset> Asset;
+#endif
+
 public:
-	//~ Begin UObject Interface
-	ENGINE_API virtual void Serialize(FArchive& Ar) override;
-	ENGINE_API virtual void PostLoad() override;
+	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostLoad() override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
-	//~ End UObject Interface
+	virtual void BeginDestroy() override;
+	virtual bool IsReadyForFinishDestroy() override;
+	virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
+
+	void InitResources();
+	void ReleaseResources();
+
+	inline const FAnimBankData& GetData() const
+	{
+		// TODO: Temp
+		return Data;
+	}
 
 #if WITH_EDITOR
-	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform) override;
+	virtual bool IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform) override;
+	virtual void ClearAllCachedCookedPlatformData() override;
 
-	//~ Begin AnimationAsset interface
 	virtual bool GetAllAnimationSequencesReferred(TArray<UAnimationAsset*>& AnimationAssets, bool bRecursive = true) override;
 	virtual void ReplaceReferredAnimations(const TMap<UAnimationAsset*, UAnimationAsset*>& ReplacementMap) override;
-	//~ End AnimationAsset interface
+
+	/** Returns whether or not the asset is currently being compiled */
+	bool IsCompiling() const override;
+
+	/** Try to cancel any pending async tasks.
+	*  Returns true if there is no more async tasks pending, false otherwise.
+	*/
+	bool TryCancelAsyncTasks();
+
+	/** Returns false if there is currently an async task running */
+	bool IsAsyncTaskComplete() const;
+
+	/**
+	* Wait until all async tasks are complete, up to a time limit
+	* Returns true if all tasks are completed
+	**/
+	bool WaitForAsyncTasks(float TimeLimitSeconds);
+
+	/** Make sure all async tasks are completed before returning */
+	void FinishAsyncTasks();
+
+	typedef FOnGPUDataChanged::FDelegate FOnRebuild;
+	FDelegateHandle RegisterOnGPUDataChanged(const FOnRebuild& Delegate);
+	void UnregisterOnGPUDataChanged(void* Unregister);
+	void UnregisterOnGPUDataChanged(FDelegateHandle Handle);
+	void NotifyOnGPUDataChanged();
+#endif
+
+private:
+#if WITH_EDITOR
+	friend class FAnimBankCompilingManager;
+	void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority);
+
+	FIoHash CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatform);
+	FIoHash BeginCacheDerivedData(const ITargetPlatform* TargetPlatform);
+	bool PollCacheDerivedData(const FIoHash& KeyHash) const;
+	void EndCacheDerivedData(const FIoHash& KeyHash);
+
+	/** Synchronously cache and return derived data for the target platform. */
+	FAnimBankData& CacheDerivedData(const ITargetPlatform* TargetPlatform);
+#endif
+
+private:
+	bool bIsInitialized = false;
+
+	FAnimBankData Data;
+	FRenderCommandFence ReleaseResourcesFence;
+
+#if WITH_EDITOR
+	FIoHash DataKeyHash;
+	TMap<FIoHash, TUniquePtr<FAnimBankData>> DataByPlatformKeyHash;
+	TMap<FIoHash, TPimplPtr<FAnimBankBuildAsyncCacheTask>> CacheTasksByKeyHash;
+
+	FOnGPUDataChanged OnGPUDataChanged;
+
+	DECLARE_EVENT_OneParam(UAnimBank, FOnDependenciesChanged, UAnimBank*);
+	static FOnDependenciesChanged OnDependenciesChanged;
 #endif
 };
+
+namespace UE::AnimBank
+{
+
+// Convert a list of transforms from bone/local space to mesh/global space by walking through the
+// hierarchy of a reference skeleton.
+ENGINE_API void ConvertLocalToGlobalSpaceTransforms(
+	const FReferenceSkeleton& InRefSkeleton,
+	const TArray<FTransform>& InLocalSpaceTransforms,
+	TArray<FTransform>& OutGlobalSpaceTransforms
+);
+
+ENGINE_API void BuildSkinnedAssetMapping(const USkinnedAsset& Asset, FSkinnedAssetMapping& Mapping);
+
+}

@@ -22,6 +22,8 @@ namespace UE::Anim
 		static FAnimSequenceCompilingManager& Get();
 
 		FAnimSequenceCompilingManager();
+
+		static FName GetStaticAssetTypeName();
 	
 		virtual void FinishAllCompilation() override;
 		virtual void Shutdown() override;
