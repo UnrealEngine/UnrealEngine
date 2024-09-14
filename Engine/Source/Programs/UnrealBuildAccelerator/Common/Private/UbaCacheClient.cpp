@@ -1176,6 +1176,8 @@ namespace uba
 					StringBuffer<> fullPath;
 					FixPath(rsp.data, workingDir.data, workingDir.count, fullPath);
 					CasKey rspCasKey = rootPaths.NormalizeAndHashFile(m_logger, rsp.data);
+					if (rspCasKey == CasKeyZero)
+						return CasKeyZero;
 					hasher.Update(&rspCasKey, sizeof(CasKey));
 				}
 			}

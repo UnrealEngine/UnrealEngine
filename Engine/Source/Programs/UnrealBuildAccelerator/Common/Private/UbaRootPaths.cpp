@@ -122,7 +122,7 @@ namespace uba
 	CasKey RootPaths::NormalizeAndHashFile(Logger& logger, const tchar* filename) const
 	{
 		FileAccessor file(logger, filename);
-		if (!file.OpenMemoryRead())
+		if (!file.OpenMemoryRead(0, false))
 			return CasKeyZero;
 
 		bool wasNormalized = false;
