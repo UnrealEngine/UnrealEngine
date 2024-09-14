@@ -696,28 +696,21 @@ class FWorldPartitionStreamingGenerator
 		}
 	}
 
-	void ResolveRuntimeDataLayers(FStreamingGenerationActorDescView& ActorDescView, FContainerCollectionInstanceDescriptor& InContainerCollectionInstanceDescriptor)
+	void ResolveRuntimeDataLayers(FStreamingGenerationActorDescView& ActorDescView, const TArray<const FWorldDataLayersActorDesc*>& InDataLayerResolvers)
 	{
-		FStreamingGenerationActorDescView* TopParentDescView = &ActorDescView;
-
-		// Resolve the parent chain since actors will use their top parent data layers
-		while (TopParentDescView)
+		// Resolve DataLayerInstanceNames of ActorDescView only when necessary (i.e. when container is a template)
+		if (!ActorDescView.HasResolvedDataLayerInstanceNames())
 		{
-			if (!TopParentDescView->HasResolvedDataLayerInstanceNames())
-			{
-				// Build a WorldDataLayerActorDescs if DataLayerManager can't resolve Data Layers (i.e. when validating changelists and World is not loaded)
-				static const TArray<const FWorldDataLayersActorDesc*> Empty;
-				const bool bDataLayerManagerCanResolve = DataLayerManager && DataLayerManager->CanResolveDataLayers();
-				const TArray<const FWorldDataLayersActorDesc*>& DataLayerResolvers = !bDataLayerManagerCanResolve ? InContainerCollectionInstanceDescriptor.DataLayerResolvers : Empty;
-				const FDataLayerInstanceNames DataLayerInstanceNames = FDataLayerUtils::ResolveDataLayerInstanceNames(DataLayerManager, TopParentDescView->GetActorDesc(), DataLayerResolvers);
-				TopParentDescView->SetDataLayerInstanceNames(DataLayerInstanceNames);
-			}
-
-			TopParentDescView = InContainerCollectionInstanceDescriptor.ActorDescViewMap->FindByGuid(TopParentDescView->GetParentActor());
+			// Build a WorldDataLayerActorDescs if DataLayerManager can't resolve Data Layers (i.e. when validating changelists and World is not loaded)
+			static const TArray<const FWorldDataLayersActorDesc*> Empty;
+			const bool bDataLayerManagerCanResolve = DataLayerManager && DataLayerManager->CanResolveDataLayers();
+			const TArray<const FWorldDataLayersActorDesc*>& DataLayerResolvers = !bDataLayerManagerCanResolve ? InDataLayerResolvers : Empty;
+			const FDataLayerInstanceNames DataLayerInstanceNames = FDataLayerUtils::ResolveDataLayerInstanceNames(DataLayerManager, ActorDescView.GetActorDesc(), DataLayerResolvers);
+			ActorDescView.SetDataLayerInstanceNames(DataLayerInstanceNames);
 		}
 
 		FDataLayerInstanceNames RuntimeDataLayerInstanceNames;
-		if (FDataLayerUtils::ResolveRuntimeDataLayerInstanceNames(DataLayerManager, ActorDescView, InContainerCollectionInstanceDescriptor.DataLayerResolvers, RuntimeDataLayerInstanceNames))
+		if (FDataLayerUtils::ResolveRuntimeDataLayerInstanceNames(DataLayerManager, ActorDescView, InDataLayerResolvers, RuntimeDataLayerInstanceNames))
 		{
 			ActorDescView.SetRuntimeDataLayerInstanceNames(RuntimeDataLayerInstanceNames);
 		}
@@ -1086,11 +1079,11 @@ class FWorldPartitionStreamingGenerator
 	{
 		auto ResolveActorDescView = [this, &ContainerCollectionInstanceDescriptor](FStreamingGenerationActorDescView& ActorDescView)
 		{
-			ResolveParentView(ActorDescView, ContainerCollectionInstanceDescriptor.ActorDescViewMap.Get(), ContainerCollectionInstanceDescriptor.EditorOnlyActorDescSet, ContainerCollectionInstanceDescriptor.EditorOnlyParentActorTransforms);
 			ResolveRuntimeSpatiallyLoaded(ActorDescView);
 			ResolveRuntimeGrid(ActorDescView);
-			ResolveRuntimeDataLayers(ActorDescView, ContainerCollectionInstanceDescriptor);
-			ResolveHLODLayer(ActorDescView, WorldPartitionContext ? FSoftObjectPath(WorldPartitionContext->GetDefaultHLODLayer()) : FSoftObjectPath());			
+			ResolveRuntimeDataLayers(ActorDescView, ContainerCollectionInstanceDescriptor.DataLayerResolvers);
+			ResolveHLODLayer(ActorDescView, WorldPartitionContext ? FSoftObjectPath(WorldPartitionContext->GetDefaultHLODLayer()) : FSoftObjectPath());
+			ResolveParentView(ActorDescView, ContainerCollectionInstanceDescriptor.ActorDescViewMap.Get(), ContainerCollectionInstanceDescriptor.EditorOnlyActorDescSet, ContainerCollectionInstanceDescriptor.EditorOnlyParentActorTransforms);
 		};
 
 		ContainerCollectionInstanceDescriptor.ActorDescViewMap->ForEachActorDescView([this, &ResolveActorDescView](FStreamingGenerationActorDescView& ActorDescView)
