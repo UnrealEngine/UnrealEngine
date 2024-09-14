@@ -33,7 +33,7 @@ namespace HordeTrayApp.Plugins.HordeAgent
 
 		public string Name => "Horde Agent";
 
-		public IconSource Icon => new SymbolIconSource() { Symbol = Symbol.Globe };
+		public IconSource Icon => new SymbolIconSource() { Symbol = Symbol.People };
 
 		public Control CreateSettingsPage(SettingsContext context)
 			=> new HordeAgentSettingsPage(context, this);

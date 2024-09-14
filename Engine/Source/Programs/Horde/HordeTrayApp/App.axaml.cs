@@ -8,6 +8,7 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using EpicGames.Core;
 using HordeTrayApp.Plugins.HordeAgent;
+using HordeTrayApp.Plugins.HordeProxy;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace HordeTrayApp
@@ -40,6 +41,7 @@ namespace HordeTrayApp
 
 			// Configure plugins
 			serviceCollection.AddSingleton<ITrayAppPlugin, HordeAgentPlugin>();
+			serviceCollection.AddSingleton<ITrayAppPlugin, HordeProxyPlugin>();
 
 			_serviceProvider = serviceCollection.BuildServiceProvider();
 		}
