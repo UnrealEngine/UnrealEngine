@@ -3,6 +3,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace HordeTrayApp.Plugins.HordeProxy
@@ -10,6 +11,8 @@ namespace HordeTrayApp.Plugins.HordeProxy
 	partial class HordeProxySettingsViewModel : ObservableObject
 	{
 		readonly HordeProxyPlugin? _plugin;
+
+		int _pendingUpdate;
 
 		[ObservableProperty]
 		bool _enabled;
@@ -23,15 +26,16 @@ namespace HordeTrayApp.Plugins.HordeProxy
 		public HordeProxySettingsViewModel(HordeProxyPlugin? plugin)
 		{
 			_plugin = plugin;
-			if (_plugin != null)
-			{
-				Status = _plugin.Status;
-				_plugin.OnStatusChanged += OnStatusChanged;
-			}
 
 			HordeProxySettings settings = plugin?.Settings ?? new HordeProxySettings();
 			_enabled = settings.Enabled;
 			_port = settings.Port;
+
+			if (_plugin != null)
+			{
+				_status = _plugin.Status;
+				_plugin.OnStatusChanged += OnStatusChanged;
+			}
 		}
 
 		void OnStatusChanged()
@@ -43,11 +47,28 @@ namespace HordeTrayApp.Plugins.HordeProxy
 
 			if (_plugin != null)
 			{
-				HordeProxySettings settings = new HordeProxySettings();
+				int currentUpdate = Interlocked.Increment(ref _pendingUpdate);
+				ApplySettingsAsync(currentUpdate);
+			}
+		}
 
+		async void ApplySettingsAsync(int currentUpdate)
+		{
+			await Task.Delay(TimeSpan.FromSeconds(1.0));
+
+			if (Interlocked.CompareExchange(ref _pendingUpdate, 0, 0) == currentUpdate)
+			{
+				ApplySettings();
+			}
+		}
+
+		void ApplySettings()
+		{
+			if (_plugin != null)
+			{
+				HordeProxySettings settings = new HordeProxySettings();
 				settings.Enabled = Enabled;
 				settings.Port = Port;
-
 				_plugin.UpdateSettings(settings);
 			}
 		}

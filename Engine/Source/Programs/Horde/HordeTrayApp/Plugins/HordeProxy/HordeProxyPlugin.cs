@@ -17,18 +17,15 @@ namespace HordeTrayApp.Plugins.HordeProxy
 {
 	class HordeProxyPlugin : ITrayAppPlugin
 	{
-		readonly FileReference _settingsFile;
 		readonly BackgroundTask _serverTask;
 		readonly IHordeClientProvider _hordeClientProvider;
 		readonly AsyncEvent _restartServerEvent = new AsyncEvent();
 		readonly SynchronizationContext? _synchronizationContext;
+		readonly JsonConfig<HordeProxySettings> _settings;
 
 		string _status = "Starting...";
 
-		byte[] _settingsData = Array.Empty<byte>();
-		HordeProxySettings _settings = new HordeProxySettings();
-
-		public HordeProxySettings Settings => _settings;
+		public HordeProxySettings Settings => _settings.Current;
 
 		public event Action? OnStatusChanged;
 
@@ -46,9 +43,8 @@ namespace HordeTrayApp.Plugins.HordeProxy
 
 			DirectoryReference ? settingsRoot = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.CommonApplicationData);
 			settingsRoot ??= DirectoryReference.GetCurrentDirectory();
-			_settingsFile = FileReference.Combine(settingsRoot, "Epic", "Horde", "Proxy", "Settings.json");
-
-			LoadSettings();
+			_settings = new JsonConfig<HordeProxySettings>(FileReference.Combine(settingsRoot, "Epic", "Horde", "Proxy", "Settings.json"));
+			_settings.LoadSettings();
 
 			_serverTask = BackgroundTask.StartNew(RunServerAsync);
 		}
@@ -56,21 +52,7 @@ namespace HordeTrayApp.Plugins.HordeProxy
 		public Control CreateSettingsPage(SettingsContext context)
 			=> new HordeProxySettingsPage(this);
 
-		public void UpdateSettings(HordeProxySettings settings)
-		{
-			byte[] data = JsonSerializer.SerializeToUtf8Bytes(settings, GetJsonSerializerOptions());
-			if (!data.SequenceEqual(_settingsData))
-			{
-				_settings = settings;
-				_settingsData = data;
-				_restartServerEvent.Pulse();
-
-				DirectoryReference.CreateDirectory(_settingsFile.Directory);
-				FileReference.WriteAllBytes(_settingsFile, data);
-			}
-		}
-
-		public void SetStatus(string status)
+		void SetStatus(string status)
 		{
 			_status = status;
 
@@ -84,6 +66,14 @@ namespace HordeTrayApp.Plugins.HordeProxy
 			}
 		}
 
+		public void UpdateSettings(HordeProxySettings settings)
+		{
+			if (_settings.UpdateSettings(settings))
+			{
+				_restartServerEvent.Pulse();
+			}
+		}
+
 		public async ValueTask DisposeAsync()
 		{
 			_hordeClientProvider.OnStateChanged -= OnStateChanged;
@@ -93,41 +83,6 @@ namespace HordeTrayApp.Plugins.HordeProxy
 		void OnStateChanged()
 		{
 			_restartServerEvent.Pulse();
-		}
-
-		static JsonSerializerOptions GetJsonSerializerOptions()
-		{
-			JsonSerializerOptions options = new JsonSerializerOptions();
-			options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-			options.PropertyNameCaseInsensitive = true;
-			options.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
-			options.AllowTrailingCommas = true;
-			options.WriteIndented = true;
-			options.Converters.Add(new JsonStringEnumConverter());
-			return options;
-		}
-
-		void LoadSettings()
-		{
-			if (FileReference.Exists(_settingsFile))
-			{
-				try
-				{
-					byte[] data = FileReference.ReadAllBytes(_settingsFile);
-					if (!data.SequenceEqual(_settingsData))
-					{
-						_settings = JsonSerializer.Deserialize<HordeProxySettings>(data, GetJsonSerializerOptions())!;
-						_settingsData = data;
-						_restartServerEvent.Pulse();
-						return;
-					}
-				}
-				catch (Exception)
-				{
-				}
-			}
-
-			UpdateSettings(new HordeProxySettings());
 		}
 
 		public void PopulateContextMenu(NativeMenu contextMenu)
@@ -143,7 +98,7 @@ namespace HordeTrayApp.Plugins.HordeProxy
 			{
 				Task restartServerTask = _restartServerEvent.Task;
 
-				HordeProxySettings settings = _settings;
+				HordeProxySettings settings = _settings.Current;
 				if (settings.Enabled)
 				{
 					using CancellationTokenSource cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
