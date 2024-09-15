@@ -135,7 +135,7 @@ namespace HordeTrayApp
 			}
 		}
 
-		static void TrayIcon_RunCommand(IToolCatalogItem item, ToolMenuCommand command)
+		static void TrayIcon_RunCommand(IToolCatalogItem item, ToolCommand command)
 		{
 			ProcessStartInfo startInfo = new ProcessStartInfo(command.FileName);
 			if (command.Arguments != null)

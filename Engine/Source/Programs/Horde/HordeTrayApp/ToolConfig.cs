@@ -11,6 +11,16 @@ namespace HordeTrayApp
 		/// Popup menu item for the tool
 		/// </summary>
 		public ToolMenuItem? PopupMenu { get; set; }
+
+		/// <summary>
+		/// Command to run when installing
+		/// </summary>
+		public ToolCommand? InstallCommand { get; set; }
+
+		/// <summary>
+		/// Command to run when uninstalling
+		/// </summary>
+		public ToolCommand? UninstallCommand { get; set; }
 	}
 
 	/// <summary>
@@ -26,7 +36,7 @@ namespace HordeTrayApp
 		/// <summary>
 		/// Command to run when the menu item is clicked. Will be executed in the root directory of the downloaded tool.
 		/// </summary>
-		public ToolMenuCommand? Command { get; set; }
+		public ToolCommand? Command { get; set; }
 
 		/// <summary>
 		/// Child menu items. Cannot be specified at the same time as a tool.
@@ -37,7 +47,7 @@ namespace HordeTrayApp
 	/// <summary>
 	/// Command to run for a menu item.
 	/// </summary>
-	public class ToolMenuCommand
+	public class ToolCommand
 	{
 		/// <summary>
 		/// Executable to run

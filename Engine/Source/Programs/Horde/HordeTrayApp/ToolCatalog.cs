@@ -439,22 +439,18 @@ namespace HordeTrayApp
 			{
 				if (deployment == null)
 				{
-					UpdateStateAndNotify(item, state => state with { Current = null });
+					await UninstallAsync(item, cancellationToken);
 					_cleanupEvent.Set();
 				}
 				else
 				{
 					UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(false, $"Updating to {deployment.Version}", deploymentInfo) });
 
-					DirectoryReference targetDir = DirectoryReference.Combine(_baseDir, item.Id.ToString(), deployment.Id.ToString());
-					DirectoryReference.CreateDirectory(targetDir);
-					await deployment.Content.ExtractAsync(targetDir.ToDirectoryInfo(), _logger, cancellationToken);
-
 					DirectoryReference toolDir = GetToolDir(item.Id, deploymentInfo.Id);
-					ToolConfig toolConfig = LoadToolConfig(toolDir);
-					CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
+					DirectoryReference.CreateDirectory(toolDir);
+					await deployment.Content.ExtractAsync(toolDir.ToDirectoryInfo(), _logger, cancellationToken);
 
-					UpdateStateAndNotify(item, state => state with { Pending = null, Current = current });
+					await InstallAsync(item, toolDir, deploymentInfo, cancellationToken);
 				}
 
 				await SaveStateAsync(cancellationToken);
@@ -468,6 +464,80 @@ namespace HordeTrayApp
 			{
 				_logger.LogError(ex, "Error updating deployment: {Message}", ex.Message);
 				UpdateStateAndNotify(item, state => state with { Pending = new PendingToolDeploymentInfo(true, $"Error updating. See log.", deploymentInfo) });
+			}
+		}
+
+		async Task InstallAsync(Item item, DirectoryReference toolDir, ToolDeploymentInfo deploymentInfo, CancellationToken cancellationToken)
+		{
+			ToolConfig toolConfig = LoadToolConfig(toolDir);
+
+			await UninstallAsync(item, cancellationToken);
+
+			if (toolConfig.InstallCommand != null)
+			{
+				int exitCode = await RunCommandAsync(item.Id.ToString(), toolConfig.InstallCommand, toolDir.FullName, cancellationToken);
+				if (exitCode != 0)
+				{
+					PendingToolDeploymentInfo pending = new PendingToolDeploymentInfo(true, $"Installation failed ({exitCode}). See log.", deploymentInfo);
+					UpdateStateAndNotify(item, state => state with { Pending = pending });
+					return;
+				}
+			}
+
+			CurrentToolDeploymentInfo current = new CurrentToolDeploymentInfo(deploymentInfo.Id, deploymentInfo.Version, toolDir, toolConfig);
+			UpdateStateAndNotify(item, state => state with { Pending = null, Current = current });
+		}
+
+		async Task UninstallAsync(Item item, CancellationToken cancellationToken)
+		{
+			CurrentToolDeploymentInfo? current = null;
+			UpdateStateAndNotify(item, state =>
+			{
+				current = state.Current;
+
+				PendingToolDeploymentInfo? pending = null;
+				if (current != null)
+				{
+					pending = new PendingToolDeploymentInfo(false, $"Removing {current.Version}", null);
+				}
+
+				return state with { Pending = pending, Current = null };
+			});
+
+			if (current != null)
+			{
+				ToolCommand? uninstallCommand = current.Config.UninstallCommand;
+				if (uninstallCommand != null)
+				{
+					await RunCommandAsync(current.Id.ToString(), uninstallCommand, current.Dir.FullName, cancellationToken);
+				}
+			}
+
+			UpdateStateAndNotify(item, state => state with { Pending = null, Current = null });
+		}
+
+		async Task<int> RunCommandAsync(string toolName, ToolCommand command, string workingDir, CancellationToken cancellationToken)
+		{
+			string arguments = String.Empty;
+			if (command.Arguments != null)
+			{
+				arguments = CommandLineArguments.Join(command.Arguments);
+			}
+
+			using (ManagedProcessGroup newProcessGroup = new ManagedProcessGroup())
+			using (ManagedProcess newProcess = new ManagedProcess(newProcessGroup, command.FileName, arguments, workingDir, null, null, ProcessPriorityClass.Normal))
+			{
+				for (; ; )
+				{
+					string? line = await newProcess.ReadLineAsync(cancellationToken);
+					if (line == null)
+					{
+						await newProcess.WaitForExitAsync(cancellationToken);
+						_logger.LogInformation("{ToolName}> Exit code {ExitCode}", toolName, newProcess.ExitCode);
+						return newProcess.ExitCode;
+					}
+					_logger.LogInformation("{ToolName}> {Line}", toolName, line);
+				}
 			}
 		}
 
