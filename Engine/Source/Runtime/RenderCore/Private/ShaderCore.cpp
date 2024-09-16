@@ -311,6 +311,11 @@ public:
 		return Platforms[ShaderPlatform].ShaderHashCache.Add(VirtualFilePath, FSHAHash());
 	}
 
+	void RemoveHash(EShaderPlatform ShaderPlatform, const FString& VirtualFilePath)
+	{
+		Platforms[ShaderPlatform].ShaderHashCache.Remove(VirtualFilePath);
+	}
+
 	static bool IsPlatformInclude(const FString& VirtualFilePath)
 	{
 		return (VirtualFilePath.StartsWith(TEXT("/Engine/Private/Platform/"))
@@ -3237,6 +3242,23 @@ void FlushShaderFileCache()
 	}
 
 	UE_LOG(LogShaders, Log, TEXT("FlushShaderFileCache() end"));
+}
+
+void InvalidateShaderFileCacheEntry(const TCHAR* InVirtualFilePath, EShaderPlatform InShaderPlatform, const FName* InShaderPlatformName)
+{
+	FString VirtualFilePath(InVirtualFilePath);
+	FixupShaderFilePath(VirtualFilePath, InShaderPlatform, InShaderPlatformName);
+
+	const uint32 CurrentHash = GetTypeHash(VirtualFilePath);
+	FShaderFileCache& ShaderFileCache = GShaderFileCache[CurrentHash % GSHADERFILECACHE_BUCKETS];
+	{
+		FRWScopeLock ScopeLock(ShaderFileCache.Lock, SLT_Write);
+		ShaderFileCache.Map.RemoveByHash(CurrentHash, VirtualFilePath);
+	}
+	{
+		FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_Write);
+		GShaderHashCache.RemoveHash(InShaderPlatform, VirtualFilePath);
+	}
 }
 
 #if WITH_EDITOR

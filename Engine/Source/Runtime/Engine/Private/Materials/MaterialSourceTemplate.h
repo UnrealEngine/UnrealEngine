@@ -14,6 +14,8 @@ struct FMaterialSourceTemplate
 	/** Returns the singleton instance */
 	static FMaterialSourceTemplate& Get();
 
+	FMaterialSourceTemplate();
+
 	/** Creates and returns a string template resolver for the specified shader platform.
 	 * The appropriate template is loaded for the first time if it wasn't loaded before.*/
 	FStringTemplateResolver BeginResolve(EShaderPlatform ShaderPlatform, int32* MaterialTemplateLineNumber = nullptr);
@@ -39,9 +41,14 @@ struct FMaterialSourceTemplate
 	/** Cached material template line numbers per shader platform */
 	int32 MaterialTemplateLineNumbers[SP_NumPlatforms];
 
+	/** Per shader platform flags that are set true if the template is invalidated by a file change. */
+	bool bFileWatchInvalidation[SP_NumPlatforms];
+
+	/** Handle for file watcher. */
+	FDelegateHandle FileWatchHandle;
+
 	/** RW locks for thread safe access */
 	FRWLock RWLocks[SP_NumPlatforms];
-
 };
 
 #endif // WITH_EDITOR

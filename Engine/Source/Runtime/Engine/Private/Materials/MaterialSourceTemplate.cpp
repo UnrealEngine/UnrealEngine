@@ -3,14 +3,49 @@
 #if WITH_EDITOR
 
 #include "MaterialSourceTemplate.h"
-#include "Misc/ScopeRWLock.h"
-#include "ShaderCore.h"
+
+#include "DirectoryWatcherModule.h"
+#include "IDirectoryWatcher.h"
 #include "MaterialShared.h"
+#include "Misc/ScopeRWLock.h"
+#include "Modules/ModuleManager.h"
+#include "ShaderCore.h"
 
 FMaterialSourceTemplate& FMaterialSourceTemplate::Get()
 {
 	static FMaterialSourceTemplate Instance;
 	return Instance;
+}
+
+FMaterialSourceTemplate::FMaterialSourceTemplate()
+{
+	for (int32 ShaderPlatformIndex = 0; ShaderPlatformIndex < SP_NumPlatforms; ++ShaderPlatformIndex)
+	{
+		MaterialTemplateLineNumbers[ShaderPlatformIndex] = INDEX_NONE;
+		bFileWatchInvalidation[ShaderPlatformIndex] = false;
+	}
+
+	FString FileWatchDirectory(FPaths::EngineDir() + TEXT("Shaders/Private"));
+
+	FDirectoryWatcherModule& DirectoryWatcherModule = FModuleManager::LoadModuleChecked<FDirectoryWatcherModule>("DirectoryWatcher");
+	DirectoryWatcherModule.Get()->RegisterDirectoryChangedCallback_Handle(
+		FileWatchDirectory,
+		IDirectoryWatcher::FDirectoryChanged::CreateLambda([this](const TArray<struct FFileChangeData>& Changes)
+		{
+			for (FFileChangeData const& Change : Changes)
+			{
+				if ((Change.Action == FFileChangeData::FCA_Modified || Change.Action == FFileChangeData::FCA_Added) && Change.Filename.EndsWith(TEXT("MaterialTemplate.ush")))
+				{
+					for (int32 ShaderPlatformIndex = 0; ShaderPlatformIndex < SP_NumPlatforms; ++ShaderPlatformIndex)
+					{
+						FWriteScopeLock Lock{ RWLocks[ShaderPlatformIndex] };
+						// Only set invalidation flag for this shader platform if we have the template loaded.
+						bFileWatchInvalidation[ShaderPlatformIndex] = !Templates[ShaderPlatformIndex].GetTemplateString().IsEmpty();
+					}
+				}
+			}
+		}),
+		FileWatchHandle);
 }
 
 FStringTemplateResolver FMaterialSourceTemplate::BeginResolve(EShaderPlatform ShaderPlatform, int32* MaterialTemplateLineNumber)
@@ -42,7 +77,7 @@ bool FMaterialSourceTemplate::Preload(EShaderPlatform ShaderPlatform)
 	// Is the material source template already loaded?
 	{
 		FReadScopeLock Lock{ RWLocks[ShaderPlatform] };
-		if (!Templates[ShaderPlatform].GetTemplateString().IsEmpty())
+		if (!Templates[ShaderPlatform].GetTemplateString().IsEmpty() && !bFileWatchInvalidation[ShaderPlatform])
 		{
 			return true;
 		}
@@ -50,13 +85,21 @@ bool FMaterialSourceTemplate::Preload(EShaderPlatform ShaderPlatform)
 
 	// Material source template not yet loaded. Acquire a write lock an try again.
 	FWriteScopeLock Lock{ RWLocks[ShaderPlatform] };
-	if (!Templates[ShaderPlatform].GetTemplateString().IsEmpty())
+	if (!Templates[ShaderPlatform].GetTemplateString().IsEmpty() && !bFileWatchInvalidation[ShaderPlatform])
 	{
 		return true;
 	}
 
+	static const TCHAR* VirtualFilePath = TEXT("/Engine/Private/MaterialTemplate.ush");
+	
+	if (bFileWatchInvalidation[ShaderPlatform])
+	{
+		InvalidateShaderFileCacheEntry(VirtualFilePath, ShaderPlatform);
+		bFileWatchInvalidation[ShaderPlatform] = false;
+	}
+
 	FString MaterialTemplateString;
-	LoadShaderSourceFileChecked(TEXT("/Engine/Private/MaterialTemplate.ush"), ShaderPlatform, MaterialTemplateString);
+	LoadShaderSourceFileChecked(VirtualFilePath, ShaderPlatform, MaterialTemplateString);
 
 	// Normalize line endings -- preprocessor does this later if necessary, but that can run faster if it's already done, and doing it here
 	// means it only happens once when the template gets loaded, rather than for every Material shader.

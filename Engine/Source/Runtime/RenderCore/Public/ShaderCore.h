@@ -1383,6 +1383,9 @@ extern RENDERCORE_API const class FSHAHash& GetShaderFilesHash(const TArray<FStr
  */
 extern RENDERCORE_API void FlushShaderFileCache();
 
+/** Invalidates a single entry in the shader file and CRC caches. */
+extern RENDERCORE_API void InvalidateShaderFileCacheEntry(const TCHAR* InVirtualFilePath, EShaderPlatform InShaderPlatform, const FName* InShaderPlatformName = nullptr);
+
 extern RENDERCORE_API void VerifyShaderSourceFiles(EShaderPlatform ShaderPlatform);
 
 #if WITH_EDITOR
