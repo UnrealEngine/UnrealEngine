@@ -32,6 +32,7 @@ public:
 	UTexture*	SourceTexture;
 	uint32		RectAtlasId;
 	float		LightFunctionConeAngleTangent;	// Use Ortho projection if 0
+	FVector4f	SourceTextureScaleOffset;
 
 	FRectLightSceneProxy(const URectLightComponent* Component);
 	virtual ~FRectLightSceneProxy();

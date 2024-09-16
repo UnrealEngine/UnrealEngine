@@ -8,9 +8,11 @@
 // Add texture
 #if SHADER_RECT_VS
 
-uint SlotBufferOffset;
 Buffer<uint4> SlotBuffer;
+Buffer<float4> ScaleOffsetBuffer;
+uint SlotBufferOffset;
 int2 AtlasResolution;
+int  bHasScaleOffset;
 
 void MainVS(
 	uint InVertexId : SV_VertexID,
@@ -23,6 +25,13 @@ void MainVS(
 	const uint4 Rect = SlotBuffer.Load(SlotBufferOffset + InInstanceId);
 	const int2 RectOffset = Rect.xy;
 	const int2 RectResolution = Rect.zw;
+	
+	// Only used for source texture, when copying source texture data into the atlas
+	float4 ScaleOffset = float4(1.0f, 1.0f, 0.0f, 0.0f);
+	if (bHasScaleOffset != 0)
+	{
+		ScaleOffset = ScaleOffsetBuffer.Load(SlotBufferOffset + InInstanceId);;
+	}
 
 	OutId = InInstanceId;
 
@@ -30,7 +39,7 @@ void MainVS(
 	float2 SrcUV = 0;
 	SrcUV.x = InVertexId == 1 || InVertexId == 2 || InVertexId == 4 ? 1.f : 0.f;
 	SrcUV.y = InVertexId == 2 || InVertexId == 4 || InVertexId == 5 ? 1.f : 0.f;
-	OutUV = SrcUV;
+	OutUV = SrcUV * ScaleOffset.xy + ScaleOffset.zw;
 	OutCoord = SrcUV * RectResolution;
 
 	// UV relative to the atlas
@@ -306,8 +315,11 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		if (all(AtlasUV < 1.0f))
 		{
 			// Display the atlas, but gray scale it for easing slot visualization
-			const float TintScale = 0.25f;
-			float4 Color = AtlasTexture.SampleLevel(AtlasSampler, AtlasUV, AtlasMIPIndex) * TintScale;
+			const float TintScale_Valid   = 1.0f;
+			const float TintScale_Invalid = 0.25f;
+			const float4 AtlasColor = AtlasTexture.SampleLevel(AtlasSampler, AtlasUV, AtlasMIPIndex);
+
+			float4 OutColor = 0.0f; 
 
 			// Color valid slot with a green border
 			const float BorderSize =  float(AtlasResolution.x) / float(DisplayAtlasResolution.x) * 2.f;
@@ -319,10 +331,12 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 				const uint4 Slot = SlotBuffer[SlotIt];
 				if (IsInSlot(AtlasCoord, Slot.xy, Slot.xy + Slot.zw))
 				{
+					// only show actual used texture samples ?
+					OutColor = AtlasColor * TintScale_Valid;
 					bScaleDownColor = false;
 					if (IsOnBorder(AtlasCoord, Slot.xy, Slot.xy + Slot.zw, BorderSize))
 					{
-						Color = float4(0, 1, 0, 1);
+						OutColor = float4(0, 1, 0, 1);
 						break;
 					}
 				}
@@ -336,9 +350,8 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 				{
 					if (IsOnBorder(AtlasCoord, Slot.xy, Slot.xy + Slot.zw, BorderSize))
 					{
-						bScaleDownColor = false;
-						Color = float4(ColorMapViridis(HorizonIt / float(HorizonCount - 1)), 1);
-						Color = float4(1, 0, 0, 1);
+						OutColor = float4(ColorMapViridis(HorizonIt / float(HorizonCount - 1)), 1);
+						OutColor = float4(1, 0, 0, 1);
 						break;
 					}
 				}
@@ -350,22 +363,16 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 				const uint4 Slot = FreeBuffer[FreeIt];
 				if (IsInSlot(AtlasCoord, Slot.xy, Slot.xy + Slot.zw))
 				{
+					OutColor = AtlasColor * TintScale_Invalid;
 					if (IsOnBorder(AtlasCoord, Slot.xy, Slot.xy + Slot.zw, BorderSize))
 					{
-						bScaleDownColor = false;
-						Color = float4(1, 1, 0, 1);
+						OutColor = float4(1, 1, 0, 1);
 						break;
 					}
 				}
 			}
 
-			// Extra graying if not within a valid slot
-			if (bScaleDownColor)
-			{
-				Color *= TintScale;
-			}
-
-			OutputTexture[DispatchThreadId.xy] = float4(Color.xyz, 1.0f);
+			OutputTexture[DispatchThreadId.xy] = float4(OutColor.xyz, 1.0f);
 		}
 	}
 	else

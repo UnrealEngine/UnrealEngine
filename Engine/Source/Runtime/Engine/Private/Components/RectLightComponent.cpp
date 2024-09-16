@@ -103,6 +103,8 @@ URectLightComponent::URectLightComponent(const FObjectInitializer& ObjectInitial
 	SourceWidth = 64.0f;
 	SourceHeight = 64.0f;
 	SourceTexture = nullptr;
+	SourceTextureOffset = FVector2f(0.0f, 0.0f);
+	SourceTextureScale = FVector2f(1.0f, 1.0f);
 	BarnDoorAngle = GetRectLightBarnDoorMaxAngle();
 	BarnDoorLength = 20.0f;
 	LightFunctionConeAngle = 0.0f;
@@ -291,6 +293,11 @@ FRectLightSceneProxy::FRectLightSceneProxy(const URectLightComponent* Component)
 	, RayTracingData(Component->RayTracingData)
 	, SourceTexture(Component->SourceTexture)
 	, LightFunctionConeAngleTangent(Component->LightFunctionConeAngle > 0 ? FMath::Tan(FMath::Clamp(Component->LightFunctionConeAngle, 0.0f, 89.0f) * (float)UE_PI / 180.0f) : 0.0f)
+	, SourceTextureScaleOffset(FVector4f(
+	  FMath::Clamp(Component->SourceTextureScale.X, 0.f, 1.f), 
+	  FMath::Clamp(Component->SourceTextureScale.Y, 0.f, 1.f), 
+	  FMath::Clamp(Component->SourceTextureOffset.X, 0.f, 1.f), 
+	  FMath::Clamp(Component->SourceTextureOffset.Y, 0.f, 1.f)))
 {
 	RectAtlasId = ~0u;
 }

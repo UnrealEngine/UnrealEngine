@@ -61,6 +61,14 @@ class URectLightComponent : public ULocalLightComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light)
 	TObjectPtr<class UTexture> SourceTexture;
 
+	/** Scales the source texture. Value in 0..1. (default=1) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light, meta = (UIMin = "0.0", UIMax = "1.0"), AdvancedDisplay)
+	FVector2f SourceTextureScale;
+
+	/** Offsets the source texture. Value in 0..1. (default=0) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Light, meta = (UIMin = "0.0", UIMax = "1.0"), AdvancedDisplay)
+	FVector2f SourceTextureOffset;
+
 	UFUNCTION(BlueprintCallable, Category = "Rendering|Lighting")
 	ENGINE_API void SetSourceTexture(UTexture* NewValue);
 

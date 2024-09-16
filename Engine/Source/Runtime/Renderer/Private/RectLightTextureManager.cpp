@@ -94,16 +94,20 @@ namespace RectLightAtlas
 static const uint32 InvalidSlotIndex = ~0u;
 static const FIntPoint InvalidOrigin = FIntPoint(-1, -1);
 
-FIntPoint GetSourceResolution(const FRHITexture* Tex)
+static FIntPoint GetSourceResolution(const FRHITexture* Tex, const FVector4f& ScaleOffset)
 {
 	FIntPoint Out(1, 1);
 	if (Tex)
 	{
 		const FIntVector SourceOriginalResolution = Tex->GetSizeXYZ();
-		const float RatioYX = float(SourceOriginalResolution.Y) / float(SourceOriginalResolution.X);
-		const float RatioXY = float(SourceOriginalResolution.X) / float(SourceOriginalResolution.Y);
 
-		Out = FIntPoint(SourceOriginalResolution.X, SourceOriginalResolution.Y);
+		float ScaledResolutionX = ScaleOffset.X * SourceOriginalResolution.X;
+		float ScaledResolutionY = ScaleOffset.Y * SourceOriginalResolution.Y;
+
+		const float RatioYX = ScaledResolutionY / ScaledResolutionX;
+		const float RatioXY = ScaledResolutionX / ScaledResolutionY;
+
+		Out = FIntPoint(ScaledResolutionX, ScaledResolutionY);
 		// Max Ratio of 2
 		const float RatioThreshold = FMath::Clamp(CVarRectLighMaxTextureRatio.GetValueOnAnyThread(), 1, 16);
 		if (RatioYX > RatioThreshold)
@@ -164,6 +168,7 @@ struct FAtlasSlot
 {
 	uint32 Id = InvalidSlotIndex;
 	FAtlasRect Rect;
+	FVector4f SourceScaleOffset;
 	FTextureReferenceRHIRef SourceTexture = nullptr;
 	uint32 RefCount = 0;
 	bool bForceRefresh = false;
@@ -172,7 +177,7 @@ struct FAtlasSlot
 
 	FIntPoint GetSourceResolution() const 
 	{ 
-		return RectLightAtlas::GetSourceResolution(SourceTexture ? SourceTexture->GetReferencedTexture() : nullptr);
+		return RectLightAtlas::GetSourceResolution(SourceTexture ? SourceTexture->GetReferencedTexture() : nullptr, SourceScaleOffset);
 	}
 };
 
@@ -243,6 +248,7 @@ static bool Traits_IsValid(const FAtlasSlot& In)					{ return In.IsValid(); }
 static const FAtlasRect& Traits_GetRect(const FAtlasRect& In)		{ return In; }
 static const FAtlasRect& Traits_GetRect(const FAtlasHorizon& In)	{ return In.ExtendedLine; }
 static const FAtlasRect& Traits_GetRect(const FAtlasSlot& In)		{ return In.Rect; }
+static const FVector4f&	 Traits_GetScaleOffset(const FAtlasSlot& In) { return In.SourceScaleOffset; }
 
 template<typename T>
 static FRDGBufferRef CreateSlotBuffer(FRDGBuilder& GraphBuilder, const TArray<T>& In, const TCHAR* InBufferName)
@@ -278,6 +284,43 @@ static FRDGBufferRef CreateSlotBuffer(FRDGBuilder& GraphBuilder, const TArray<T>
 	GraphBuilder.QueueBufferUpload(Buffer, SlotData.GetData(), SlotData.Num() * sizeof(FAtlasGPUSlot));
 	return Buffer;
 }
+
+template<typename T>
+static FRDGBufferRef CreateScaleOffsetBuffer(FRDGBuilder& GraphBuilder, const TArray<T>& In, const TCHAR* InBufferName)
+{
+	struct FAtlasGPUScaleOffset
+	{
+		float  SourceScaleX;
+		float  SourceScaleY;
+		float  SourceOffsetX;
+		float  SourceOffsetY;
+	};
+
+	if (In.IsEmpty())
+	{
+		return GSystemTextures.GetDefaultBuffer(GraphBuilder, sizeof(FAtlasGPUScaleOffset), 0u);
+	}
+
+	TArray<FAtlasGPUScaleOffset> ScaleOffsetData;
+	ScaleOffsetData.Reserve(In.Num());
+	for (const T& I : In)
+	{
+		if (Traits_IsValid(I))
+		{
+			//Traits_GetRect(I);
+			const FVector4f& ScaleOffset = Traits_GetScaleOffset(I);
+			FAtlasGPUScaleOffset& GPUSlot	= ScaleOffsetData.AddDefaulted_GetRef();
+			GPUSlot.SourceScaleX	= ScaleOffset.X;
+			GPUSlot.SourceScaleY	= ScaleOffset.Y;
+			GPUSlot.SourceOffsetX	= ScaleOffset.Z;
+			GPUSlot.SourceOffsetY	= ScaleOffset.W;
+		}
+	}
+	FRDGBufferRef Buffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(FAtlasGPUScaleOffset), ScaleOffsetData.Num()), InBufferName);
+	GraphBuilder.QueueBufferUpload(Buffer, ScaleOffsetData.GetData(), ScaleOffsetData.Num() * sizeof(FAtlasGPUScaleOffset));
+	return Buffer;
+}
+
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Debug
@@ -405,9 +448,11 @@ class FRectLightAtlasVS : public FGlobalShader
 	SHADER_USE_PARAMETER_STRUCT(FRectLightAtlasVS, FGlobalShader);
 	
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(FIntPoint, AtlasResolution)
-		SHADER_PARAMETER(uint32, SlotBufferOffset)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SlotBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, ScaleOffsetBuffer)
+		SHADER_PARAMETER(uint32, SlotBufferOffset)
+		SHADER_PARAMETER(FIntPoint, AtlasResolution)
+		SHADER_PARAMETER(int32, bHasScaleOffset)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
@@ -473,7 +518,8 @@ static void AddSlotsPass(
 	const FIntRect Viewport(FIntPoint::ZeroValue, OutAtlas->Desc.Extent);
 	const FIntPoint Resolution(Viewport.Width(), Viewport.Height());
 
-	FRDGBufferRef SlotBuffer = CreateSlotBuffer(GraphBuilder, Slots, TEXT("RectLight.AtlasSlotBuffer"));
+	FRDGBufferRef SlotBuffer		= CreateSlotBuffer(GraphBuilder, Slots, TEXT("RectLight.AtlasSlotBuffer"));
+	FRDGBufferRef ScaleOffsetBuffer = CreateScaleOffsetBuffer(GraphBuilder, Slots, TEXT("RectLight.AtlasScaleOffsetBuffer"));
 
 	// Batch new slots into several passes
 	const uint32 SlotCountPerPass = 8u;
@@ -527,6 +573,8 @@ static void AddSlotsPass(
 		Parameters->VS.AtlasResolution = Resolution;
 		Parameters->VS.SlotBufferOffset = SlotOffset;
 		Parameters->VS.SlotBuffer = GraphBuilder.CreateSRV(SlotBuffer, PF_R16G16B16A16_UINT);
+		Parameters->VS.ScaleOffsetBuffer = GraphBuilder.CreateSRV(ScaleOffsetBuffer, PF_A32B32G32R32F);
+		Parameters->VS.bHasScaleOffset   = true;
 		Parameters->RenderTargets[0] = FRenderTargetBinding(OutAtlas, ERenderTargetLoadAction::ELoad, 0);
 
 		TShaderMapRef<FRectLightAtlasVS> VertexShader(ShaderMap);
@@ -595,6 +643,8 @@ static void CopySlotsPass(
 	const FRDGTextureRef& InAtlas,
 	FRDGTextureRef& OutAtlas)
 {
+	FRDGBufferSRVRef DummyScaleOffsetBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, 16u, 1u), PF_A32B32G32R32F);
+
 	// For each MIP, copy the slot from the old atlas (InAtlas) to the new atlas (OutAtlas)	
 	const uint32 MipCount = InAtlas->Desc.NumMips; // FMath::Log2(FMath::Min(InAtlas->Desc.Extent.X, InAtlas->Desc.Extent.Y));
 	for (uint32 MipIt = 0; MipIt < MipCount; ++MipIt)
@@ -640,6 +690,9 @@ static void CopySlotsPass(
 			Parameters->VS.AtlasResolution = Resolution;
 			Parameters->VS.SlotBufferOffset = 0;
 			Parameters->VS.SlotBuffer = GraphBuilder.CreateSRV(DstSlotBuffer, PF_R16G16B16A16_UINT);
+			Parameters->VS.ScaleOffsetBuffer = DummyScaleOffsetBuffer;
+			Parameters->VS.bHasScaleOffset   = false;
+		
 			Parameters->RenderTargets[0] = FRenderTargetBinding(OutAtlas, ERenderTargetLoadAction::ELoad, MipIt);
 
 			TShaderMapRef<FRectLightAtlasVS> VertexShader(ShaderMap);
@@ -710,6 +763,8 @@ static void FilterSlotsPass(
 	const TArray<FAtlasSlot>& InSlots,
 	FRDGTextureRef& InAtlas)
 {
+	FRDGBufferSRVRef DummyScaleOffsetBuffer = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultBuffer(GraphBuilder, 16u, 1u), PF_A32B32G32R32F);
+
 	const uint32 MipCount = InAtlas->Desc.NumMips; // FMath::Log2(FMath::Min(InAtlas->Desc.Extent.X, InAtlas->Desc.Extent.Y));
 	for (uint32 DstMip = 1; DstMip < MipCount; ++DstMip)
 	{
@@ -756,6 +811,8 @@ static void FilterSlotsPass(
 			Parameters->VS.AtlasResolution	= ToMIP(InAtlas->Desc.Extent, DstMip);
 			Parameters->VS.SlotBufferOffset = 0;
 			Parameters->VS.SlotBuffer		= GraphBuilder.CreateSRV(DstSlotBuffer, PF_R16G16B16A16_UINT);
+			Parameters->VS.ScaleOffsetBuffer = DummyScaleOffsetBuffer;
+			Parameters->VS.bHasScaleOffset   = false;
 			Parameters->RenderTargets[0] = FRenderTargetBinding(InAtlas, ERenderTargetLoadAction::ELoad, DstMip);
 
 			TShaderMapRef<FRectLightAtlasVS> VertexShader(ShaderMap);
@@ -1437,7 +1494,7 @@ static void PackAtlas(
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // API
 
-uint32 AddTexture(UTexture* In)
+uint32 AddTexture(UTexture* In, const FVector4f& ScaleOffset)
 {
 	check(IsInRenderingThread());
 
@@ -1448,7 +1505,8 @@ uint32 AddTexture(UTexture* In)
 		bool bFound = false;
 		for (FAtlasSlot& Slot : GRectLightTextureManager.AtlasSlots)
 		{
-			if (Slot.SourceTexture == In->TextureReference.TextureReferenceRHI)
+			if ((Slot.SourceTexture == In->TextureReference.TextureReferenceRHI) &&
+			    (Slot.SourceScaleOffset == ScaleOffset))
 			{
 				Slot.RefCount++;
 				SlotIndex = Slot.Id;
@@ -1475,9 +1533,10 @@ uint32 AddTexture(UTexture* In)
 
 			*Slot = FAtlasSlot();
 			Slot->SourceTexture = In->TextureReference.TextureReferenceRHI;
+			Slot->SourceScaleOffset = ScaleOffset;
 			Slot->Id = SlotIndex;
 			Slot->Rect.Origin = InvalidOrigin;
-			Slot->Rect.Resolution = GetSourceResolution(Tex);
+			Slot->Rect.Resolution = GetSourceResolution(Tex, ScaleOffset);
 			Slot->RefCount = 1;
 
 			GRectLightTextureManager.bHasPendingAdds = true;
