@@ -121,6 +121,8 @@ namespace Chaos
 			void SetNumVelocityIterations(const int32 InNumIterations) { Iterations.SetNumVelocityIterations(InNumIterations); }
 			void SetNumProjectionIterations(const int32 InNumIterations) { Iterations.SetNumProjectionIterations(InNumIterations); }
 
+			FIterationSettings GetIslandGroupIterations(const int32 GroupIndex) const { return IslandGroups[GroupIndex]->GetIterationSettings(); }
+
 			/**
 			 * Get the default iteration settings. These are the minimum number of iterations that will be run. An island may run more
 			 * depending on the settings on the dynamic bodies in that island.

@@ -50,6 +50,7 @@ namespace ChaosTest {
 
 			FPBDJointSettings Settings = Constraint->GetSettings();
 			Settings.LinearProjection = 1.0;
+			SetTestJointSetting(Settings);
 			Constraint->SetSettings(Settings);
 
 			// @todo(chaos): this should be automatic, but it's handled by the proxy. Fix this
@@ -74,6 +75,8 @@ namespace ChaosTest {
 			}
 		}
 
+		TFunction<void(FPBDJointSettings&)>& SetSetTestJointSetting() { return SetTestJointSetting; }
+
 		// Initial particles setup
 		TArray<FVec3> ParticlePositions;
 		TArray<FVec3> ParticleSizes;
@@ -82,6 +85,8 @@ namespace ChaosTest {
 		// Initial joints setup
 		TArray<FVec3> JointPositions;
 		TArray<TVec2<int32>> JointParticleIndices;
+
+		TFunction<void(FPBDJointSettings&)> SetTestJointSetting = [](FPBDJointSettings& InputSetting) {};
 	};
 
 	/**
@@ -120,6 +125,12 @@ namespace ChaosTest {
 		{
 			{ 0, 1 },
 		};
+
+		Test.SetSetTestJointSetting() = [](FPBDJointSettings& JointSettings)
+			{
+				JointSettings.bUseLinearSolver = false;
+			};
+
 
 		Test.Create();
 
@@ -472,6 +483,219 @@ namespace ChaosTest {
 		EXPECT_LT(MaxDistanceError, AcceptableDistanceError) << "On frame " << MaxDistanceErrorFrameIndex;
 	}
 
+	/**
+	 * Pendulum with animated root with varying number of iterations.
+	 */
+	template <typename TEvolution>
+	void JointConstraint_LongChainVaryingIterations()
+	{
+		const int NumParticles = 10;
+		const int32 NumIterations = 20;
+		const FReal Gravity = 980;
+		const FReal BoxSize = 100;
+		const FReal BoxMass = 1000;
+		const FReal Dt = (FReal)1 / 20;
+		const FReal AcceptableDistanceError = 5;
+		const FReal Separation = 2 * BoxSize;
+		const FVec3 Begin = FVec3(0, 0, (NumParticles + 10) * Separation);
+		const FVec3 Dir = FVec3(0, 1, 0);
+
+		// Create a chain of connected particles, with particle 0 fixed
+		FJointConstraintsTest<TEvolution> Test(NumIterations, Gravity);
+		for (int32 ParticleIndex = 0; ParticleIndex < NumParticles; ++ParticleIndex)
+		{
+			Test.ParticlePositions.Add(Begin + ParticleIndex * Separation * Dir);
+			Test.ParticleSizes.Add({ BoxSize, BoxSize, BoxSize });
+			Test.ParticleMasses.Add((ParticleIndex == 0) ? (FReal)0 : BoxMass);
+		}
+		for (int32 JointIndex = 0; JointIndex < NumParticles - 1; ++JointIndex)
+		{
+			Test.JointPositions.Add(Test.ParticlePositions[JointIndex]);
+			Test.JointParticleIndices.Add({ JointIndex, JointIndex + 1 });
+		}
+
+		Test.Create();
+
+		const FVec3 Box2LocalSpaceJointPosition = Test.JointPositions[0] - Test.ParticlePositions[1];
+
+		FReal MaxDistanceErrorBigIterations = 0.0f;
+		FReal MaxDistanceErrorSmallIterations = 0.0f;
+
+		const int32 SmallPositionIterations = 1;
+		const int32 SmallVelocityIterations = 1;
+		const int32 SmallProjectionIterations = 1;
+		const int32 BigPositionIterations = 100;
+		const int32 BigVelocityIterations = 100;
+		const int32 BigProjectionIterations = 100;
+
+		Test.Evolution.SetNumPositionIterations(BigPositionIterations);
+		Test.Evolution.SetNumVelocityIterations(BigVelocityIterations);
+		Test.Evolution.SetNumProjectionIterations(BigProjectionIterations);
+
+		const FVec3 RootPosition = Test.ParticlePositions[0];
+		Test.Evolution.SetParticleKinematicTarget(Test.GetParticle(0)->CastToKinematicParticle(), FKinematicTarget::MakePositionTarget(RootPosition, Test.GetParticle(0)->GetR()));
+
+
+		for (int32 FrameIndex = 0; FrameIndex < 10; ++FrameIndex)
+		{
+			const FReal Time = FrameIndex * Dt;
+			Test.Evolution.AdvanceOneTimeStep(Dt);
+			Test.Evolution.EndFrame(Dt);
+
+			Chaos::Private::FIterationSettings GroupIterations = Test.Evolution.GetIslandGroupManager().GetIslandGroupIterations(0);
+
+			EXPECT_EQ(GroupIterations.GetNumPositionIterations(), 100);
+			EXPECT_EQ(GroupIterations.GetNumVelocityIterations(), 100);
+			EXPECT_EQ(GroupIterations.GetNumProjectionIterations(), 100);
+		}
+
+		// Particles should remain fixed distance apart
+		for (int JointIndex = 0; JointIndex < Test.JointPositions.Num(); ++JointIndex)
+		{
+			const int32 ParticleIndex1 = Test.JointParticleIndices[JointIndex][0];
+			const int32 ParticleIndex2 = Test.JointParticleIndices[JointIndex][1];
+			const FVec3 Delta = Test.GetParticle(ParticleIndex2)->CastToRigidParticle()->GetP() - Test.GetParticle(ParticleIndex1)->GetX();
+			const FReal Distance = Delta.Size();
+			const FReal ExpectedDistance = (Test.ParticlePositions[ParticleIndex2] - Test.ParticlePositions[ParticleIndex1]).Size();
+			EXPECT_NEAR(Distance, ExpectedDistance, AcceptableDistanceError) << "Joint " << JointIndex;
+
+			// Track largest error that exceeds threshold
+			const FReal DistanceError = FMath::Abs(Distance - ExpectedDistance);
+			if (DistanceError > MaxDistanceErrorBigIterations)
+			{
+				MaxDistanceErrorBigIterations = DistanceError;
+			}
+		}
+
+		// Report the largest error and when it occurred if it exceeded the threshold
+		EXPECT_LT(MaxDistanceErrorBigIterations, AcceptableDistanceError);
+
+		Test.Evolution.SetNumPositionIterations(SmallPositionIterations);
+		Test.Evolution.SetNumVelocityIterations(SmallVelocityIterations);
+		Test.Evolution.SetNumProjectionIterations(SmallProjectionIterations);
+
+		for (int32 FrameIndex = 0; FrameIndex < 10; ++FrameIndex)
+		{
+			Test.Evolution.AdvanceOneTimeStep(Dt);
+			Test.Evolution.EndFrame(Dt);
+
+			Chaos::Private::FIterationSettings GroupIterations = Test.Evolution.GetIslandGroupManager().GetIslandGroupIterations(0);
+
+			EXPECT_EQ(GroupIterations.GetNumPositionIterations(), 1);
+			EXPECT_EQ(GroupIterations.GetNumVelocityIterations(), 1);
+			EXPECT_EQ(GroupIterations.GetNumProjectionIterations(), 1);
+
+		}
+		// Check max distance error between particles
+		for (int JointIndex = 0; JointIndex < Test.JointPositions.Num(); ++JointIndex)
+		{
+			const int32 ParticleIndex1 = Test.JointParticleIndices[JointIndex][0];
+			const int32 ParticleIndex2 = Test.JointParticleIndices[JointIndex][1];
+			const FVec3 Delta = Test.GetParticle(ParticleIndex2)->CastToRigidParticle()->GetP() - Test.GetParticle(ParticleIndex1)->GetX();
+			const FReal Distance = Delta.Size();
+			const FReal ExpectedDistance = (Test.ParticlePositions[ParticleIndex2] - Test.ParticlePositions[ParticleIndex1]).Size();
+			const FReal DistanceError = FMath::Abs(Distance - ExpectedDistance);
+			if (DistanceError > MaxDistanceErrorSmallIterations)
+			{
+				MaxDistanceErrorSmallIterations = DistanceError;
+			}
+		}
+		// Report if distance error from many iterations is bigger than that from small iterations. 
+		EXPECT_LT(MaxDistanceErrorBigIterations, MaxDistanceErrorSmallIterations);
+	}
+
+	/**
+	 * Two pendulums, one solved using the linear solver, the other using nonlinear solver
+	 */
+	template <typename TEvolution>
+	void JointConstraint_LongChainLinearJoints()
+	{
+		const int NumParticles = 10;
+		const int32 NumIterations = 5;
+		const FReal Gravity = 980;
+		const FReal BoxLength = 0.01;
+		const FReal BoxWidth = 0.005;
+		const FReal BoxMass = 10;
+		const FReal Dt = (FReal)1 / 20;
+		const FReal Separation = 2 * BoxLength;
+		const FVec3 Begin = FVec3(0, 0, (NumParticles + 10) * Separation);
+		const FVec3 Dir = FVec3(0, 1, 0);
+
+		// Create two chains of connected particles, with particle 0 fixed
+		FJointConstraintsTest<TEvolution> LinearJointTest(NumIterations, Gravity), NonLinearJointTest(NumIterations, Gravity);
+		for (int32 ParticleIndex = 0; ParticleIndex < NumParticles; ++ParticleIndex)
+		{
+			LinearJointTest.ParticlePositions.Add(Begin + ParticleIndex * Separation * Dir);
+			LinearJointTest.ParticleSizes.Add({ BoxWidth, BoxLength, BoxWidth });
+			LinearJointTest.ParticleMasses.Add((ParticleIndex == 0) ? (FReal)0 : BoxMass);
+			NonLinearJointTest.ParticlePositions.Add(Begin + ParticleIndex * Separation * Dir);
+			NonLinearJointTest.ParticleSizes.Add({ BoxWidth, BoxLength, BoxWidth });
+			NonLinearJointTest.ParticleMasses.Add((ParticleIndex == 0) ? (FReal)0 : BoxMass);
+		}
+		for (int32 JointIndex = 0; JointIndex < NumParticles - 1; ++JointIndex)
+		{
+			LinearJointTest.JointPositions.Add(LinearJointTest.ParticlePositions[JointIndex]);
+			LinearJointTest.JointParticleIndices.Add({ JointIndex, JointIndex + 1 });
+			NonLinearJointTest.JointPositions.Add(LinearJointTest.ParticlePositions[JointIndex]);
+			NonLinearJointTest.JointParticleIndices.Add({ JointIndex, JointIndex + 1 });
+		}
+
+		LinearJointTest.SetSetTestJointSetting() = [](FPBDJointSettings& JointSettings)
+			{
+				JointSettings.bUseLinearSolver = true;
+				JointSettings.AngularMotionTypes = TVector<EJointMotionType, 3>(EJointMotionType::Locked);
+			};
+
+		NonLinearJointTest.SetSetTestJointSetting() = [](FPBDJointSettings& JointSettings)
+			{
+				JointSettings.bUseLinearSolver = false;
+				JointSettings.AngularMotionTypes = TVector<EJointMotionType, 3>(EJointMotionType::Locked);
+			};
+
+		LinearJointTest.Create();
+		NonLinearJointTest.Create();
+		for (int32 ParticleIndex = 0; ParticleIndex < NumParticles; ++ParticleIndex)
+		{
+			LinearJointTest.GetParticle(ParticleIndex)->CastToRigidParticle()->SetInertiaConditioningEnabled(false);
+			NonLinearJointTest.GetParticle(ParticleIndex)->CastToRigidParticle()->SetInertiaConditioningEnabled(false);
+		}
+
+		const FVec3 Box2LocalSpaceJointPosition = LinearJointTest.JointPositions[0] - LinearJointTest.ParticlePositions[1];
+
+		FReal MaxDistanceError = 0.0f;
+		int32 MaxDistanceErrorFrameIndex = INDEX_NONE;
+		for (int32 FrameIndex = 0; FrameIndex < 100; ++FrameIndex)
+		{
+			const FReal Time = FrameIndex * Dt;
+
+			LinearJointTest.Evolution.SetParticleKinematicTarget(LinearJointTest.GetParticle(0)->CastToKinematicParticle(), FKinematicTarget::MakePositionTarget(LinearJointTest.ParticlePositions[0], LinearJointTest.GetParticle(0)->GetR()));
+
+			LinearJointTest.Evolution.AdvanceOneTimeStep(Dt);
+			LinearJointTest.Evolution.EndFrame(Dt);
+
+			NonLinearJointTest.Evolution.SetParticleKinematicTarget(NonLinearJointTest.GetParticle(0)->CastToKinematicParticle(), FKinematicTarget::MakePositionTarget(NonLinearJointTest.ParticlePositions[0], NonLinearJointTest.GetParticle(0)->GetR()));
+
+			NonLinearJointTest.Evolution.AdvanceOneTimeStep(Dt);
+			NonLinearJointTest.Evolution.EndFrame(Dt);
+		}
+
+		// The chain solved using the nonlinear solver should have less error than the one using linear solver. 
+		for (int JointIndex = 0; JointIndex < LinearJointTest.JointPositions.Num(); ++JointIndex)
+		{
+			const int32 ParticleIndex1 = LinearJointTest.JointParticleIndices[JointIndex][0];
+			const int32 ParticleIndex2 = LinearJointTest.JointParticleIndices[JointIndex][1];
+			const FVec3 LinearDelta = LinearJointTest.GetParticle(ParticleIndex2)->CastToRigidParticle()->GetP() - LinearJointTest.GetParticle(ParticleIndex1)->GetX();
+			const FReal LinearDistance = LinearDelta.Size();
+			const FVec3 NonLinearDelta = NonLinearJointTest.GetParticle(ParticleIndex2)->CastToRigidParticle()->GetP() - NonLinearJointTest.GetParticle(ParticleIndex1)->GetX();
+			const FReal NonLinearDistance = NonLinearDelta.Size();
+			const FReal ExpectedDistance = (LinearJointTest.ParticlePositions[ParticleIndex2] - LinearJointTest.ParticlePositions[ParticleIndex1]).Size();
+			const FReal LinearDistanceError = FMath::Abs(ExpectedDistance - LinearDistance);
+			const FReal NonLinearDistanceError = FMath::Abs(ExpectedDistance - NonLinearDistance);
+			EXPECT_LT(NonLinearDistanceError * 10, LinearDistanceError);
+		}
+	}
+
+
 	template <typename TEvolution>
 	void SpringConstraint()
 	{
@@ -677,6 +901,14 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllEvolutions, JointTests_TestLongJointChainWithAnimatedRoot) {
 		JointConstraint_LongChainAnimated<FPBDRigidsEvolutionGBF>();
+	}
+
+	GTEST_TEST(AllEvolutions, JointTests_TestLongJointChainWithVaryingIterations) {
+		JointConstraint_LongChainVaryingIterations<FPBDRigidsEvolutionGBF>();
+	}
+
+	GTEST_TEST(AllEvolutions, JointTests_TestLongJointChainWithNonLinearSolvers) {
+		JointConstraint_LongChainLinearJoints<FPBDRigidsEvolutionGBF>();
 	}
 
 	GTEST_TEST(AllEvolutions, JointTests_TestSingleSpringConstraint) {

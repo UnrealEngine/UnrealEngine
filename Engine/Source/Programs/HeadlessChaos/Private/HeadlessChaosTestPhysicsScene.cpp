@@ -1673,6 +1673,66 @@ namespace ChaosTest {
 		EXPECT_EQ(Particle.V()[1], YVelAfterChange);
 	}
 
+	GTEST_TEST(EngineInterface, IterationSetOnGT)
+	{
+		//Need to test:
+		//Before set iteration on game thread the iterations are default (8, 2, 1)
+		//After set iteration on game thread the data goes through.
+		FPBDPositionConstraints SinglePositionConstraint;
+		const FReal FixedDT = 1;
+		FChaosScene Scene(nullptr, FixedDT);
+		Scene.GetSolver()->SetThreadingMode_External(EThreadingModeTemp::SingleThread);
+
+		FActorCreationParams Params;
+		Params.Scene = &Scene;
+
+		FPhysicsActorHandle Proxy = nullptr;
+
+		FChaosEngineInterface::CreateActor(Params, Proxy);
+		FRigidBodyHandle_External& Particle = Proxy->GetGameThreadAPI();
+		{
+			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			Particle.SetGeometry(Sphere);
+		}
+
+		TArray<FPhysicsActorHandle> Proxys = { Proxy };
+		Scene.AddActorsToScene_AssumesLocked(Proxys);
+		Particle.SetObjectState(EObjectStateType::Dynamic);
+		Particle.SetGravityEnabled(true);
+
+		FReal Time = 0;
+		const FReal GTDt = FixedDT * 4;
+		const int32 BigIteration = 100;
+
+		FVec3 Grav(0, 0, -1);
+		Scene.SetUpForFrame(&Grav, GTDt, 0, 99999, 99999, 10, false);
+		Scene.StartFrame();
+		Scene.EndFrame();
+		Chaos::Private::FIterationSettings GroupIterations = Scene.GetSolver()->GetEvolution()->GetIslandGroupManager().GetIslandGroupIterations(0);
+
+		EXPECT_EQ(GroupIterations.GetNumPositionIterations(), 8);
+		EXPECT_EQ(GroupIterations.GetNumVelocityIterations(), 2);
+		EXPECT_EQ(GroupIterations.GetNumProjectionIterations(), 1);
+		
+		auto FirstHandle = Scene.GetSolver()->GetEvolution()->GetParticleHandles().Handle(0)->CastToRigidParticle();
+		TArray<FPBDRigidParticleHandle*> Dynamics = { FirstHandle };
+		TArray<FVec3> Positions = { FVec3(1) };
+		FPBDPositionConstraints PositionConstraints(MoveTemp(Positions), MoveTemp(Dynamics), 1.f);
+		SinglePositionConstraint = PositionConstraints;
+		Scene.GetSolver()->GetEvolution()->AddConstraintContainer(SinglePositionConstraint);
+
+		Particle.SetPositionSolverIterations(BigIteration);
+		Particle.SetVelocitySolverIterations(BigIteration);
+		Particle.SetProjectionSolverIterations(BigIteration);
+
+		Scene.StartFrame();
+		Scene.EndFrame();
+		Chaos::Private::FIterationSettings GroupIterationsTemp = Scene.GetSolver()->GetEvolution()->GetIslandGroupManager().GetIslandGroupIterations(0);
+		EXPECT_EQ(GroupIterationsTemp.GetNumPositionIterations(), 100);
+		EXPECT_EQ(GroupIterationsTemp.GetNumVelocityIterations(), 100);
+		EXPECT_EQ(GroupIterationsTemp.GetNumProjectionIterations(), 100);
+	}
+
 	GTEST_TEST(EngineInterface, FlushCommand)
 	{
 		//Need to test:
