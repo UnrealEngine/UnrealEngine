@@ -132,4 +132,6 @@ bool FAutoRTFMLockFreeFixedSizeAllocator::RunTest(const FString& Parameters)
 	return true;
 }
 
+#undef CHECK_EQ
+
 #endif  // WITH_DEV_AUTOMATION_TESTS
