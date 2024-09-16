@@ -2,6 +2,7 @@
 
 #include "AnimationModifiersAssetUserData.h"
 #include "AnimationModifier.h"
+#include "AnimationModifierHelpers.h"
 #include "UObject/UObjectThreadContext.h"
 
 #include "HAL/PlatformCrt.h"
@@ -33,6 +34,44 @@ void UAnimationModifiersAssetUserData::RemoveAnimationModifierInstance(UAnimatio
 const TArray<UAnimationModifier*>& UAnimationModifiersAssetUserData::GetAnimationModifierInstances() const
 {
 	return AnimationModifierInstances;
+}
+
+bool UAnimationModifiersAssetUserData::AddAnimationModifierOfClass(UAnimSequenceBase* AnimationSequenceBase, TSubclassOf<UAnimationModifier> InModifierClass)
+{
+	if (AnimationSequenceBase != nullptr)
+	{
+		UClass* ModifierClassToAdd = InModifierClass.Get();
+		if (ModifierClassToAdd != nullptr)
+		{
+			if (UAnimationModifiersAssetUserData* AssetUserData = FAnimationModifierHelpers::RetrieveOrCreateModifierUserData(AnimationSequenceBase))
+			{
+				if(UAnimationModifier* ModifierInstance = FAnimationModifierHelpers::CreateModifierInstance(AssetUserData, ModifierClassToAdd))
+				{					
+					AssetUserData->AddAnimationModifier(ModifierInstance);
+					return true;
+				}
+				else
+				{
+					UE_LOG(LogAnimation, Warning, TEXT("Failed to instantiate Animation Modifier class supplied for AddAnimationModifierOfClass"));
+				}
+			}
+			else
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("Invalid Animation Modifier class supplied for AddAnimationModifierOfClass"));
+			}
+			
+		}
+		else
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("Invalid Animation Modifier class supplied for AddAnimationModifierOfClass"));
+		}
+	}
+	else
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("Invalid Animation Sequence supplied for AddAnimationModifierOfClass"));
+	}
+
+	return false;
 }
 
 void UAnimationModifiersAssetUserData::ChangeAnimationModifierIndex(UAnimationModifier* Instance, int32 Direction)

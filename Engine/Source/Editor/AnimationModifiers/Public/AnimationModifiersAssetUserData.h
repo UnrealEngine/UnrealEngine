@@ -30,6 +30,9 @@ class ANIMATIONMODIFIERS_API UAnimationModifiersAssetUserData : public UAssetUse
 public:
 	UAnimationModifiersAssetUserData(const FObjectInitializer& ObjectInitializer);
 	const TArray<UAnimationModifier*>& GetAnimationModifierInstances() const;
+	
+	UFUNCTION(BlueprintCallable, Category=Animation, meta = (ScriptMethod))
+	static bool AddAnimationModifierOfClass(UAnimSequenceBase* AnimationSequenceBase, TSubclassOf<UAnimationModifier> InModifierClass);
 protected:	 
 	/** Begin UAssetUserData overrides */
 	virtual void PostLoad() override;
