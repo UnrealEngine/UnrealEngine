@@ -76,6 +76,10 @@ public:
 	/** True if we want to allow updating content when in PIE with the PIE viewport focused */
 	UPROPERTY()
 	bool bShouldUpdateContentWhileInPIEFocused = false;
+
+	/** True if we want to collapse Outliner tree on new selection, except for the item that was just selected */
+	UPROPERTY()
+	bool bCollapseOutlinerTreeOnNewSelection = false;
 };
 
 UCLASS(EditorConfig="ActorBrowsingMode")

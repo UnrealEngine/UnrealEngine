@@ -279,7 +279,8 @@ FActorBrowsingMode::FActorBrowsingMode(SSceneOutliner* InSceneOutliner, TWeakObj
 		}), FSceneOutlinerFilter::EDefaultBehaviour::Pass));
 
 	bAlwaysFrameSelection = LocalSettings.bAlwaysFrameSelection;
-
+	bCollapseOutlinerTreeOnNewSelection = LocalSettings.bCollapseOutlinerTreeOnNewSelection;
+	
 	Rebuild();
 }
 
@@ -565,6 +566,18 @@ void FActorBrowsingMode::InitializeViewMenuExtender(TSharedPtr<FExtender> Extend
 			EUserInterfaceActionType::ToggleButton
 		);
 
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("CollapseOutlinerTreeOnNewSelectionLabel", "Collapse Hierarchy on Viewport Selection"),
+			LOCTEXT("CollapseOutlinerTreeOnNewSelectionTooltip", "When enabled, all items except the one that was just selected are collapsed."),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateRaw(this, &FActorBrowsingMode::OnToggleCollapseOutlinerTreeOnNewSelection),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateRaw(this, &FActorBrowsingMode::CollapseOutlinerTreeOnNewSelection)
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
 
 		MenuBuilder.EndSection();
 
@@ -1246,6 +1259,21 @@ void FActorBrowsingMode::OnToggleShouldUpdateContentWhileInPIEFocused()
 bool FActorBrowsingMode::ShouldUpdateContentWhileInPIEFocused() const
 {
 	return bShouldUpdateContentWhileInPIEFocused;
+}
+
+void FActorBrowsingMode::OnToggleCollapseOutlinerTreeOnNewSelection()
+{
+	if (FActorBrowsingModeConfig* Settings = GetMutableConfig())
+	{
+		Settings->bCollapseOutlinerTreeOnNewSelection = !Settings->bCollapseOutlinerTreeOnNewSelection;
+		bCollapseOutlinerTreeOnNewSelection = Settings->bCollapseOutlinerTreeOnNewSelection;
+		SaveConfig();
+	}
+}
+
+bool FActorBrowsingMode::CollapseOutlinerTreeOnNewSelection() const
+{
+	return bCollapseOutlinerTreeOnNewSelection;
 }
 
 void FActorBrowsingMode::OnFilterTextCommited(FSceneOutlinerItemSelection& Selection, ETextCommit::Type CommitType)

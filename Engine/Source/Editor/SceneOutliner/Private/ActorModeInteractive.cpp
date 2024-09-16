@@ -66,6 +66,11 @@ void FActorModeInteractive::OnLevelSelectionChanged(UObject* Obj)
 		// Scroll last item into view  - this means if we are multi-selecting, we show newest selection. @TODO Not perfect though
 		if (const AActor* LastSelectedActor = GEditor->GetSelectedActors()->GetBottom<AActor>())
 		{
+			if (bCollapseOutlinerTreeOnNewSelection)
+			{
+				SceneOutliner->CollapseAll();
+			}
+			
 			if (FSceneOutlinerTreeItemPtr TreeItem = SceneOutliner->GetTreeItem(LastSelectedActor, false))
 			{
 				// Only scroll if selection framing is enabled

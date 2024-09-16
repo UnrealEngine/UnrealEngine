@@ -148,4 +148,6 @@ protected:
 	 * the components
 	 */
 	bool bSearchComponentsByActorName;
+	/** Should Outliner Tree get collapsed on selection, except for the item that was just selected */
+	bool bCollapseOutlinerTreeOnNewSelection;
 };

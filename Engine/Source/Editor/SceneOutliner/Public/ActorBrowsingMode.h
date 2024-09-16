@@ -160,6 +160,9 @@ private:
 	void OnToggleShouldUpdateContentWhileInPIEFocused();
 	bool ShouldUpdateContentWhileInPIEFocused() const;
 
+	void OnToggleCollapseOutlinerTreeOnNewSelection();
+	bool CollapseOutlinerTreeOnNewSelection() const;
+
 	/**
 	 * Get a mutable version of the ActorBrowser config for setting values.
 	 * @returns		The config for this ActorBrowser.
