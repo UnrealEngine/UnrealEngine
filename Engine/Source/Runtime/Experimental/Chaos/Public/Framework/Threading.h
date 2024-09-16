@@ -12,6 +12,7 @@
 #include <atomic>
 #include "HAL/CriticalSection.h"
 #include "AutoRTFM/AutoRTFM.h"
+#include "Templates/SharedPointer.h"
 
 #ifndef PHYSICS_THREAD_CONTEXT
 	#if (!UE_BUILD_SHIPPING && !UE_BUILD_TEST)
@@ -973,6 +974,47 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 	//                                    effects of the open-threads writes!
 	struct FPhysSceneLockTransactionallySafe final
 	{
+		// Always open because the constructor arguments will create the underlying lock.
+		UE_AUTORTFM_ALWAYS_OPEN
+		FPhysSceneLockTransactionallySafe() : State(MakeShared<FState>())
+		{
+			if (AutoRTFM::IsTransactional())
+			{
+				const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
+					{
+						AutoRTFM::PushOnAbortHandler(this, [this]
+							{
+								this->~FPhysSceneLockTransactionallySafe();
+							});
+					});
+
+				ensure(AutoRTFM::EContextStatus::OnTrack == Status);
+			}
+		}
+
+		~FPhysSceneLockTransactionallySafe()
+		{
+			if (AutoRTFM::IsTransactional())
+			{
+				const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
+					{
+						AutoRTFM::PopOnAbortHandler(this);
+
+						// We explicitly copy the state here for the case that `this` was stack
+						// allocated and has already died before the on-commit is hit.
+						AutoRTFM::OnCommit([State = this->State]
+							{
+								ensure(0 == State->TransactionalLockCount);
+							});
+					});
+
+				ensure(AutoRTFM::EContextStatus::OnTrack == Status);
+			}
+
+			// As the State was constructed in the open, it must be released in the open.
+			AutoRTFM::Open([&] { State = nullptr; });
+		}
+
 		void ReadLock()
 		{
 			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
@@ -982,8 +1024,8 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			}
 			else
 			{
-				Lock.ReadLock();
-				ensure(0 == TransactionalLockCount);
+				State->Lock.ReadLock();
+				ensure(0 == State->TransactionalLockCount);
 			}
 		}
 
@@ -996,8 +1038,8 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 			}
 			else
 			{
-				ensure(0 == TransactionalLockCount);
-				Lock.ReadUnlock();
+				ensure(0 == State->TransactionalLockCount);
+				State->Lock.ReadUnlock();
 			}
 		}
 
@@ -1005,33 +1047,36 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		{
 			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 			{
-				AutoRTFM::Open([&]
+				AutoRTFM::Open([this]
 					{
 						// The transactional system which can increment TransactionalLockCount
 						// is always single-threaded, thus this is safe to check without atomicity.
-						if (0 == TransactionalLockCount)
+						if (0 == State->TransactionalLockCount)
 						{
-							Lock.WriteLock();
+							State->Lock.WriteLock();
 						}
 
-						TransactionalLockCount += 1;
+						State->TransactionalLockCount += 1;
 					});
 
-				AutoRTFM::OnAbort([this]
+				// We explicitly copy the state here for the case that `this` was stack
+				// allocated and has already died before the on-abort is hit.
+				AutoRTFM::OnAbort([State = this->State]
 					{
-						ensure(0 != TransactionalLockCount);
-						TransactionalLockCount -= 1;
+						ensure(0 != State->TransactionalLockCount);
 
-						if (0 == TransactionalLockCount)
+						State->TransactionalLockCount -= 1;
+
+						if (0 == State->TransactionalLockCount)
 						{
-							Lock.WriteUnlock();
+							State->Lock.WriteUnlock();
 						}
 					});
 			}
 			else
 			{
-				Lock.WriteLock();
-				ensure(0 == TransactionalLockCount);
+				State->Lock.WriteLock();
+				ensure(0 == State->TransactionalLockCount);
 			}
 		}
 
@@ -1039,27 +1084,37 @@ FORCEINLINE void EnsureIsInGameThreadContext()
 		{
 			if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 			{
-				AutoRTFM::OnCommit([this]
+				// We explicitly copy the state here for the case that `this` was stack
+				// allocated and has already died before the on-commit is hit.
+				AutoRTFM::OnCommit([State = this->State]
 					{
-						ensure(0 != TransactionalLockCount);
-						TransactionalLockCount -= 1;
+						ensure(0 != State->TransactionalLockCount);
 
-						if (0 == TransactionalLockCount)
+						State->TransactionalLockCount -= 1;
+
+						if (0 == State->TransactionalLockCount)
 						{
-							Lock.WriteUnlock();
+							State->Lock.WriteUnlock();
 						}
 					});
 			}
 			else
 			{
-				ensure(0 == TransactionalLockCount);
-				Lock.WriteUnlock();
+				ensure(0 == State->TransactionalLockCount);
+				State->Lock.WriteUnlock();
 			}
 		}
 
 	private:
-		FPhysSceneLockNonTransactional Lock;
-		uint32 TransactionalLockCount;
+		UE_NONCOPYABLE(FPhysSceneLockTransactionallySafe)
+
+		struct FState final
+		{
+			FPhysSceneLockNonTransactional Lock;
+			uint32 TransactionalLockCount = 0;
+		};
+
+		TSharedPtr<FState> State;
 	};
 
 	using FPhysSceneLock = FPhysSceneLockTransactionallySafe;
