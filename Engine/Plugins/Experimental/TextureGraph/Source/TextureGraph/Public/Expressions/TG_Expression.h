@@ -122,11 +122,31 @@ protected:
 	// Only concrete implementation for Dynamic Expression
 	virtual void NotifySignatureChanged() const;
 
+	// Variant expression API: specialized when using the macro TG_DECLARE_VARIANT_EXPRESSION: 
+	// When input connection are changing, the graph / node calls ResetCommonInputVariantType in order for the expression
+	// to reeval its CommonInputVariant type as well as it s signature if it changes 
+	virtual bool ResetCommonInputVariantType(FTG_Variant::EType InType = FTG_Variant::EType::Invalid) const { return false; }
+	virtual void NotifyCommonInputVariantTypeChanged(FTG_Variant::EType NewType = FTG_Variant::EType::Invalid) const final {
+		if (ResetCommonInputVariantType(NewType))
+			NotifySignatureChanged();
+	}
+	virtual FTG_Variant::EType GetCommonInputVariantType() const { return FTG_Variant::EType::Scalar; }
 
-	virtual FTG_Variant::EType GetCommonVariantType() const { return FTG_Variant::EType::Scalar; }
-	virtual bool AssignCommonVariantType(FTG_Variant::EType InType) const { return false; }
-	virtual void NotifyCommonVariantTypeChanged(FTG_Variant::EType NewType) const {}
-	FTG_Variant::EType EvalExpressionCommonVariantType() const { return GetParentNode()->EvalExpressionCommonVariantType(); }
+	// Variant expression API:
+	// Eval the common input variant type used by the expression (only if it is variant)
+	// by looking at the various input pins connected or default types and come up with a "common input" type used for 
+	// how to interpret all the input variants
+	// Default implementation: The common variant type is found as the type that superseeds all the variant input arguments
+	//           currently fed from other nodes 
+	// This call can be modified in a specific class to get a different behavior.
+	virtual FTG_Variant::EType EvalExpressionCommonInputVariantType() const;
+
+	// Variant expression API:
+	// Similarly, this call eval the common output variant type used by the expression (only if it is variant)
+	// Default implementation: the common output variant is the same as the common input variant.
+	// this call can be modified in a specific class to get a differnet behavior, see Expression_Dot for an example.
+	virtual FTG_Variant::EType EvalExpressionCommonOutputVariantType() const;
+
 
 	// In some cases, evaluation or change in the Expression needs to be feedback to the matching pin's value
 	// This is not needed for the standard flow of evaluation but is sometime required for coupled member.
@@ -164,29 +184,28 @@ protected:
 	public: virtual FName GetCategory() const override { return Category; } 
 
 #define TG_DECLARE_VARIANT_EXPRESSION(Category) \
-	protected: mutable FTG_Variant::EType CommonVariantType = FTG_Variant::EType::Scalar; \
+	protected: mutable FTG_Variant::EType CommonInputVariantType = FTG_Variant::EType::Scalar; \
 	virtual void Initialize() override { \
 		Super::Initialize(); \
-		CommonVariantType = EvalExpressionCommonVariantType(); \
+		CommonInputVariantType = EvalExpressionCommonInputVariantType(); \
 	} \
-	virtual FTG_Variant::EType GetCommonVariantType() const final { return CommonVariantType; } \
-	virtual bool AssignCommonVariantType(FTG_Variant::EType InType) const final { \
-		if (CommonVariantType != InType) { \
-			CommonVariantType = InType; \
+	virtual FTG_Variant::EType GetCommonInputVariantType() const final { return CommonInputVariantType; } \
+	virtual bool ResetCommonInputVariantType(FTG_Variant::EType InType = FTG_Variant::EType::Invalid) const final { \
+		if (InType == FTG_Variant::EType::Invalid) { \
+			InType = EvalExpressionCommonInputVariantType(); \
+		} \
+		if (CommonInputVariantType != InType) { \
+			CommonInputVariantType = InType; \
 			return true; \
 		} \
 		return false; \
-	} \
-	virtual void NotifyCommonVariantTypeChanged(FTG_Variant::EType InType) const final { \
-		if (AssignCommonVariantType(InType)) \
-			NotifySignatureChanged(); \
 	} \
 	protected: mutable FTG_SignaturePtr DynSignature = nullptr; \
 	virtual FTG_SignaturePtr BuildSignatureDynamically() const final { \
 		FTG_Signature::FInit SignatureInit = GetSignatureInitArgsFromClass(); \
 		for (auto& a : SignatureInit.Arguments) { \
 			if (a.IsOutput()) { \
-				a.CPPTypeName = FTG_Variant::GetArgNameFromType(CommonVariantType); \
+				a.CPPTypeName = FTG_Variant::GetArgNameFromType(EvalExpressionCommonOutputVariantType()); \
 			} \
 		} \
 		return MakeShared<FTG_Signature>(SignatureInit); \

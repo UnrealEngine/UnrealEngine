@@ -42,7 +42,7 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 
 		if (InPin->IsArgVariant() && !InPin->IsConnected())
 		{
-			auto VariantType = Context->CurrentNode->GetExpressionCommonVariantType();
+			auto VariantType = Context->CurrentNode->GetExpressionCommonInputVariantType();
 			Var->EditAs<FTG_Variant>().ResetTypeAs(VariantType);
 		}
 
@@ -171,7 +171,7 @@ void FloatToFTG_Variant_Converter(FTG_Evaluation::VarConverterInfo& Info)
 	auto Input = Info.InVar->GetAs<float>();
 	auto& Output = Info.OutVar->EditAs<FTG_Variant>();
 
-	FTG_Variant::EType VariantType = Info.Context->CurrentNode->GetExpressionCommonVariantType();
+	FTG_Variant::EType VariantType = Info.Context->CurrentNode->GetExpressionCommonInputVariantType();
 
 	switch (VariantType)
 	{
@@ -200,7 +200,7 @@ void FLinearColorToFTG_Variant_Converter(FTG_Evaluation::VarConverterInfo& Info)
 	auto Input = Info.InVar->GetAs<FLinearColor>();
 	auto& Output = Info.OutVar->EditAs<FTG_Variant>();
 
-	FTG_Variant::EType VariantType = Info.Context->CurrentNode->GetExpressionCommonVariantType();
+	FTG_Variant::EType VariantType = Info.Context->CurrentNode->GetExpressionCommonInputVariantType();
 
 	switch (VariantType)
 	{
@@ -227,7 +227,7 @@ void FVector4fToFTG_Variant_Converter(FTG_Evaluation::VarConverterInfo& Info)
 	auto Input = Info.InVar->GetAs<FVector4f>();
 	auto& Output = Info.OutVar->EditAs<FTG_Variant>();
 
-	FTG_Variant::EType VariantType = Info.Context->CurrentNode->GetExpressionCommonVariantType();
+	FTG_Variant::EType VariantType = Info.Context->CurrentNode->GetExpressionCommonInputVariantType();
 
 	switch (VariantType)
 	{

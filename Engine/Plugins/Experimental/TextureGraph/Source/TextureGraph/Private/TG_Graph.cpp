@@ -273,7 +273,7 @@ void UTG_Graph::RegenerateNode(UTG_Node* InNode)
 	// Last and not least, if there is a variant pin, let's reevaluate the common variant type
 	if (bHasVariant)
 	{
-		InNode->GetExpression()->AssignCommonVariantType(InNode->EvalExpressionCommonVariantType());
+		InNode->GetExpression()->ResetCommonInputVariantType();
 	}
 }
 

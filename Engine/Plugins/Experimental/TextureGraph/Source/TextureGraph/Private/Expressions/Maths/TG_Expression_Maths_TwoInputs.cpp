@@ -68,7 +68,7 @@ FTG_Texture	UTG_Expression_Subtract::EvaluateTexture(FTG_EvaluationContext* InCo
 //////////////////////////////////////////////////////////////////////////
 float UTG_Expression_Dot::EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const ValuePtr, size_t Count)
 {
-	return 0;
+	return  ValuePtr[0] * ValuePtr[1];
 }
 
 FVector4f UTG_Expression_Dot::EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const Value, size_t Count)
@@ -81,6 +81,58 @@ FVector4f UTG_Expression_Dot::EvaluateVector_WithValue(FTG_EvaluationContext* In
 FTG_Texture	UTG_Expression_Dot::EvaluateTexture(FTG_EvaluationContext* InContext)
 {
 	return T_Maths_TwoInputs::CreateDot(InContext->Cycle, Output.EditTexture().GetBufferDescriptor(), InContext->TargetId, Input1.GetTexture(InContext), Input2.GetTexture(InContext));
+}
+
+FTG_Variant::EType	UTG_Expression_Dot::EvalExpressionCommonOutputVariantType() const
+{
+	// Run the default behavior for comon type and force to scalar if it is NOT a texture type
+	auto DefaultCommonType = GetCommonInputVariantType();
+	switch (DefaultCommonType)
+	{
+	case FTG_Variant::EType::Scalar:
+	case FTG_Variant::EType::Color:
+	case FTG_Variant::EType::Vector:
+		return FTG_Variant::EType::Scalar;
+	case FTG_Variant::EType::Texture:
+		return FTG_Variant::EType::Texture;
+	case FTG_Variant::EType::Invalid:
+	default:
+		return FTG_Variant::EType::Invalid; // THis shouldn't happen
+	}
+}
+
+
+void UTG_Expression_Dot::Evaluate(FTG_EvaluationContext* InContext)
+{
+	UTG_Expression::Evaluate(InContext);
+
+	// For dot product, common output variant is scalar for simple types or texture
+	switch (GetCommonInputVariantType())
+	{
+	case FTG_Variant::EType::Scalar:
+		Output.EditScalar() = EvaluateScalar(InContext);
+		break;
+	case FTG_Variant::EType::Color:
+	{
+		Output.EditScalar() = EvaluateColor(InContext).R;
+		break;
+	}
+	case FTG_Variant::EType::Vector:
+	{
+		Output.EditScalar() = EvaluateVector(InContext).X;
+		break;
+	}
+	case FTG_Variant::EType::Texture:
+	{
+		Output.EditTexture() = EvaluateTexture(InContext).RasterBlob;
+		break;
+	}
+	default:
+	{
+		Output.EditScalar() = 0.0f;
+		break;
+	}
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////

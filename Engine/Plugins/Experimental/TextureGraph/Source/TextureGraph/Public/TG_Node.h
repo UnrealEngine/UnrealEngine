@@ -166,9 +166,9 @@ public:
 	// along with their names optionally
 	int GetAllOutputValues(TArray<FTG_Texture>& OutTextures, TArray<FName>* OutNames = nullptr) const;
 
-	// Get the current common variant type of the expression
+	// Get the current common input variant type of the expression
 	// only valid for expression with FTG_Variant arguments
-	FTG_Variant::EType GetExpressionCommonVariantType() const;
+	FTG_Variant::EType GetExpressionCommonInputVariantType() const;
 
 	void OnPinConnectionUndo(FTG_Id InPinId);
 
@@ -200,11 +200,6 @@ protected:
 	void OnPinRenamed(FTG_Id InPinId, FName OldName);
 
 	void OnPinConnectionChanged(FTG_Id InPinId, FTG_Id OldPinId, FTG_Id NewPinId);
-
-	// Eval the common variant type used by the expression (only if it is variant)
-	// The common variant type is found as the type that superseeds all the variant input arguments
-	// currently fed from other nodes 
-	FTG_Variant::EType EvalExpressionCommonVariantType() const;
 
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

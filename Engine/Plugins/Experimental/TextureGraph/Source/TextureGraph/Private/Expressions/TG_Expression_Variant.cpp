@@ -93,9 +93,7 @@ void UTG_Expression_Variant::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);
 
-	//CommonVariantType = EvalExpressionCommonVariantType();
-
-	switch (CommonVariantType)
+	switch (GetCommonInputVariantType())
 	{
 	case FTG_Variant::EType::Scalar:
 		Output.EditScalar() = EvaluateScalar(InContext);

@@ -110,6 +110,10 @@ protected:
 	virtual float						EvaluateScalar_WithValue(FTG_EvaluationContext* InContext, const float* const Value, size_t Count) override;
 	virtual FVector4f					EvaluateVector_WithValue(FTG_EvaluationContext* InContext, const FVector4f* const Value, size_t Count) override;
 	virtual FTG_Texture					EvaluateTexture(FTG_EvaluationContext* InContext) override;
+
+	virtual void						Evaluate(FTG_EvaluationContext* InContext) override;
+
+	virtual FTG_Variant::EType			EvalExpressionCommonOutputVariantType() const override; // specify the logic to decide the output variant type
 };
 
 //////////////////////////////////////////////////////////////////////////

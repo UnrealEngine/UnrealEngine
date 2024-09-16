@@ -187,8 +187,7 @@ void UTG_Node::OnPinConnectionChanged(FTG_Id InPinId, FTG_Id OldPinId, FTG_Id Ne
 
 	if (ThePin->IsArgVariant())
 	{
-		FTG_Variant::EType CommonType = EvalExpressionCommonVariantType();
-		GetExpression()->NotifyCommonVariantTypeChanged(CommonType);
+		GetExpression()->NotifyCommonInputVariantTypeChanged(); // notify and update the common type and the signature accordingly
 	}
 
 	if (!ThePin->IsConnected())
@@ -208,8 +207,7 @@ void UTG_Node::OnPinConnectionUndo(FTG_Id InPinId)
 	// Reset the Pin to Default in this case
 	if (PinTo->IsArgVariant())
 	{
-		FTG_Variant::EType CommonType = FTG_Variant::EType::Scalar;
-		GetExpression()->NotifyCommonVariantTypeChanged(CommonType);
+		GetExpression()->NotifyCommonInputVariantTypeChanged(FTG_Variant::EType::Scalar); // notify and update the common type and the signature accordingly
 	}
 	else if (PinTo->IsArgTexture())
 	{
@@ -485,41 +483,9 @@ bool UTG_Node::CheckPinSignatureAgainstExpression() const
 	return ExpArguments == PinArguments;
 }
 
-FTG_Variant::EType UTG_Node::GetExpressionCommonVariantType() const
+FTG_Variant::EType UTG_Node::GetExpressionCommonInputVariantType() const
 {
-	return GetExpression()->GetCommonVariantType();
-}
-
-FTG_Variant::EType UTG_Node::EvalExpressionCommonVariantType() const
-{
-	FTG_Variant::EType Type = FTG_Variant::EType::Invalid;
-
-	for (auto Pin : Pins)
-	{
-		if (Pin->IsInput() && Pin->IsArgVariant())
-		{
-			if (Pin->IsConnected())
-			{
-				// now we know the thing connected to the pin variant exist, what is its type?
-				UTG_Pin* OtherPin = GetGraph()->GetPin(Pin->GetVarId());
-
-				if (OtherPin)
-				{
-					FTG_Variant::EType OtherType = FTG_Variant::GetTypeFromName(OtherPin->GetArgumentCPPTypeName());
-					Type = FTG_Variant::WhichCommonType(Type, OtherType);
-				}
-				else
-					return FTG_Variant::EType::Invalid;
-			}
-			// removed the else part here since the selfvar/default will be reset to the common type on the next evaluation
-			/*else
-			{
-				Type = FTG_Variant::WhichCommonType(Type, Pin->GetSelfVar()->GetAs<FTG_Variant>().GetType());
-			}*/
-		}
-	}
-
-	return Type;
+	return GetExpression()->GetCommonInputVariantType();
 }
 
 int UTG_Node::GetAllOutputValues(TArray<FTG_Variant>& OutVariants, TArray<FName>* OutNames) const

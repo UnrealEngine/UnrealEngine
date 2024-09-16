@@ -324,3 +324,42 @@ void UTG_Expression::LogEvaluation(FTG_EvaluationContext* InContext)
 
 	UE_LOG(LogTextureGraph, VeryVerbose, TEXT("%-*s %s"), UTG_Graph::LogHeaderWidth, *GetDefaultName().ToString(), *UTG_Graph::LogCall(InVarIds, OutVarIds));
 }
+
+
+FTG_Variant::EType UTG_Expression::EvalExpressionCommonInputVariantType() const
+{
+	FTG_Variant::EType Type = FTG_Variant::EType::Invalid;
+	const UTG_Node* ParentNode = GetParentNode();
+	for (auto Pin : ParentNode->Pins)
+	{
+		if (Pin->IsInput() && Pin->IsArgVariant())
+		{
+			if (Pin->IsConnected())
+			{
+				// now we know the thing connected to the pin variant exist, what is its type?
+				UTG_Pin* OtherPin = ParentNode->GetGraph()->GetPin(Pin->GetVarId());
+
+				if (OtherPin)
+				{
+					FTG_Variant::EType OtherType = FTG_Variant::GetTypeFromName(OtherPin->GetArgumentCPPTypeName());
+					Type = FTG_Variant::WhichCommonType(Type, OtherType);
+				}
+				else
+					return FTG_Variant::EType::Invalid;
+			}
+			// removed the else part here since the selfvar/default will be reset to the common type on the next evaluation
+			/*else
+				{
+				Type = FTG_Variant::WhichCommonType(Type, Pin->GetSelfVar()->GetAs<FTG_Variant>().GetType());
+				}*/
+		}
+	}
+
+	return Type;
+}
+
+
+FTG_Variant::EType UTG_Expression::EvalExpressionCommonOutputVariantType() const
+{
+	return GetCommonInputVariantType();
+}
