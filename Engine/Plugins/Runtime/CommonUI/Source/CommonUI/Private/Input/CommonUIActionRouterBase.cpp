@@ -303,12 +303,26 @@ void UCommonUIActionRouterBase::RegisterAnalogCursorTick()
 void UCommonUIActionRouterBase::Deinitialize()
 {
 	Super::Deinitialize();
-	
+
 	if (FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().OnFocusChanging().RemoveAll(this);
-		FSlateApplication::Get().UnregisterInputPreProcessor(AnalogCursor);
+		FSlateApplication& SlateApplication = FSlateApplication::Get();
+
+		SlateApplication.OnFocusChanging().RemoveAll(this);
+		SlateApplication.UnregisterInputPreProcessor(AnalogCursor);
+
+#if WITH_EDITOR
+		ULocalPlayer* LocalPlayer = GetLocalPlayer();
+		const bool bCursorUser = IsValid(LocalPlayer) && LocalPlayer->GetSlateUser() == SlateApplication.GetCursorUser();
+
+		if (bCursorUser)
+		{
+			// This restores cursor visibility when exiting PIE while using a gamepad.
+			SlateApplication.UsePlatformCursorForCursorUser(true);
+		}
+#endif
 	}
+
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	SetActiveRoot(nullptr);
 	HeldKeys.Empty();
