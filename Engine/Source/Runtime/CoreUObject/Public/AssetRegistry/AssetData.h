@@ -101,7 +101,6 @@ struct FAssetRegistryVersion
 		RemoveAssetPathFNames,				// Asset bundles are serialized as FTopLevelAssetPath instead of FSoftObjectPath, deprecated FAssetData::ObjectPath	
 		AddedHeader,						// Added header with bFilterEditorOnlyData flag 
 		AssetPackageDataHasExtension,		// Added Extension to AssetPackageData.
-		AssetPackageDataHasPackageLocation,	// Added PackageLocation to AssetPackageData.
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
@@ -1015,33 +1014,13 @@ public:
 	COREUOBJECT_API void NetworkWrite(FCbWriter& Writer) const;
 	COREUOBJECT_API bool TryNetworkRead(FCbFieldView Field);
 
-	COREUOBJECT_API void SetPackageLocation(FPackageName::EPackageLocationFilter PackageLocation)
-	{	
-		// Clear existing location flags
-		Flags = Flags & ~FLAG_PACKAGE_LOCATION_MASK;
-
-		check((uint8)PackageLocation < 4); // We only support 2 bits for location currently
-		Flags |= uint32(PackageLocation) << FLAG_PACKAGE_LOCATION_TO_ENUM_SHIFT_SIZE;
-	}
-
-	COREUOBJECT_API FPackageName::EPackageLocationFilter GetPackageLocation() const
-	{
-		return FPackageName::EPackageLocationFilter((Flags & FLAG_PACKAGE_LOCATION_MASK) >> FLAG_PACKAGE_LOCATION_TO_ENUM_SHIFT_SIZE);
-	}
-
 private:
 	FORCEINLINE void SerializeForCacheInternal(FArchive& Ar, FAssetPackageData& PackageData, FAssetRegistryVersion::Type Version);
 
-	enum : uint32
+	enum
 	{
-		FLAG_LICENSEE_VERSION						= 1u << 0,
-		FLAG_HAS_VIRTUALIZED_PAYLOADS				= 1u << 1,
-
-		FLAG_PACKAGE_LOCATION_IODISPATCHER			= 1u << 30,
-		FLAG_PACKAGE_LOCATION_FILESYSTEM			= 1u << 31,
-
-		FLAG_PACKAGE_LOCATION_TO_ENUM_SHIFT_SIZE	= 30u,
-		FLAG_PACKAGE_LOCATION_MASK					= 0xc0000000
+		FLAG_LICENSEE_VERSION			= 1 << 0,
+		FLAG_HAS_VIRTUALIZED_PAYLOADS	= 1 << 1
 	};
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

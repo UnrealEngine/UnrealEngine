@@ -1231,8 +1231,6 @@ void FGenerationHelper::FinishGeneratedPlatformSave(FPackageData& PackageData,
 	OutGeneratedResult.AssetPackageData.FileVersionUE = GPackageFileUEVersion;
 	OutGeneratedResult.AssetPackageData.FileVersionLicenseeUE = GPackageFileLicenseeUEVersion;
 	OutGeneratedResult.AssetPackageData.SetIsLicenseeVersion(FEngineVersion::Current().IsLicenseeVersion());
-	// Currently assumes IoDispatcher however should we cook to loose files in the future this would need updating
-	OutGeneratedResult.AssetPackageData.SetPackageLocation(FPackageName::EPackageLocationFilter::IoDispatcher);
 	OutGeneratedResult.AssetPackageData.Extension = FPackagePath::ParseExtension(
 		WriteToString<256>(PackageData.GetFileName()));
 	OutGeneratedResult.AssetPackageData.SetPackageSavedHash(Info->PackageHash);

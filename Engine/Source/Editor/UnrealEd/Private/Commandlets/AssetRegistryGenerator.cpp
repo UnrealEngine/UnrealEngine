@@ -1441,9 +1441,6 @@ FAssetPackageData FAssetRegistryGenerator::CopyAssetPackageDataForIncrementalCoo
 	Result.SetIsLicenseeVersion(Source.IsLicenseeVersion());
 	Result.SetHasVirtualizedPayloads(Source.HasVirtualizedPayloads());
 
-	// Currently assumes IoDispatcher however should we cook to loose files in the future this would need updating
-	Result.SetPackageLocation(FPackageName::EPackageLocationFilter::IoDispatcher);
-
 	// CustomVersions are not read by the cook
 	//Result.SetCustomVersions(Source.GetCustomVersions());
 
