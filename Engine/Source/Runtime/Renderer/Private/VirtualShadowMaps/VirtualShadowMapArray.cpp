@@ -1162,7 +1162,7 @@ public:
 			ClearUnusedGraphResources(ComputeShader, ParametersMetadata, Parameters);
 
 			GraphBuilder.AddPass(Forward<FRDGEventName>(PassName), ParametersMetadata, Parameters, ERDGPassFlags::Compute,
-			[ParametersMetadata, Parameters, ComputeShader, Bins = Bins](FRHIComputeCommandList& RHICmdList)
+			[ParametersMetadata, Parameters, ComputeShader, Bins = Bins](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
 			{
 				for (int32 BinIndex = 0; BinIndex < BinCount; ++BinIndex)
 				{
