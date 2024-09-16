@@ -1968,34 +1968,45 @@ FPackageName::EPackageLocationFilter FPackageName::DoesPackageExistEx(const FPac
 		return EPackageLocationFilter::None;
 	}
 
-
 #if WITH_EDITOR
 	IAssetRegistryInterface* AssetRegistry = IAssetRegistryInterface::GetPtr();
-
-	// Todo: The AssetRegistry currently cannot determine if a package comes from the Filesystem 
-	// or cooked content so we avoid registry lookups since we can't provide a reliable Location
-	if (AssetRegistry && ((uint8)Filter & (uint8)EPackageLocationFilter::FileSystem) && (!FIoDispatcher::IsInitialized() || !FIoDispatcherInternal::HasPackageData()))
+	if (AssetRegistry)
 	{
-		FName PackageName = PackagePath.GetPackageFName();
 		FName CorrectCasePackageName;
 		FAssetPackageData AssetPackageData;
-		if (AssetRegistry->TryGetAssetPackageData(PackageName, AssetPackageData, CorrectCasePackageName) == UE::AssetRegistry::EExists::Exists)
+		FName PackageName = PackagePath.GetPackageFName();
+		UE::AssetRegistry::EExists ExistsStatus = AssetRegistry->TryGetAssetPackageData(PackageName, AssetPackageData, CorrectCasePackageName);
+		if (ExistsStatus == UE::AssetRegistry::EExists::Exists)
 		{
-			if (OutPackagePath)
+			EPackageLocationFilter PackageLocation = AssetPackageData.GetPackageLocation();
+
+			// If the registry doesn't have this information at all, we can't trust it (e.g. reading older cache version)
+			if (PackageLocation != EPackageLocationFilter::None)
 			{
-				if (AssetPackageData.Extension != EPackageExtension::Unspecified && AssetPackageData.Extension != EPackageExtension::Custom)
+				PackageLocation = EPackageLocationFilter((uint8)Filter & (uint8)PackageLocation);
+				if (!OutPackagePath)
 				{
-					*OutPackagePath = FPackagePath::FromPackageNameUnchecked(MoveTemp(CorrectCasePackageName));
-					OutPackagePath->SetHeaderExtension(AssetPackageData.Extension);
-					return EPackageLocationFilter::FileSystem;
+					return PackageLocation;
 				}
-				// Intentionally do not return a EPackageLocationFilter if an OutPackagePath was provided but a custom or 
-				// unspecified extension was used. In such cases we must use the disk scanning code futher down to allow the 
-				// PackageResourceManager to handle the unspecified and custom extension cases
-			}
-			else
-			{
-				return EPackageLocationFilter::FileSystem;
+
+				*OutPackagePath = FPackagePath::FromPackageNameUnchecked(MoveTemp(CorrectCasePackageName));
+				if ((uint8)PackageLocation & (uint8)EPackageLocationFilter::FileSystem)
+				{
+					// If an OutPackagePath was provided but a custom or unspecified extension was used we must use the disk
+					// scanning code futher down to allow the PackageResourceManager to handle the unspecified and custom extension cases
+					if (AssetPackageData.Extension != EPackageExtension::Unspecified && AssetPackageData.Extension != EPackageExtension::Custom)
+					{
+						OutPackagePath->SetHeaderExtension(AssetPackageData.Extension);
+						return PackageLocation;
+					}
+					// Intentionally do not return a EPackageLocationFilter if an OutPackagePath was provided but a custom or 
+					// unspecified extension was used. In such cases we must use the disk scanning code futher down to allow the 
+					// PackageResourceManager to handle the unspecified and custom extension cases
+				}
+				else
+				{
+					return PackageLocation;
+				}
 			}
 		}
 	}

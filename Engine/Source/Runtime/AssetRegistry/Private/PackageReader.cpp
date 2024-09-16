@@ -754,6 +754,7 @@ bool FPackageReader::ReadDependencyData(FPackageDependencyData& OutDependencyDat
 		PackageData.FileVersionUE = PackageFileSummary.GetFileVersionUE();
 		PackageData.FileVersionLicenseeUE = PackageFileSummary.GetFileVersionLicenseeUE();
 		PackageData.SetIsLicenseeVersion(PackageFileSummary.SavedByEngineVersion.IsLicenseeVersion());
+		PackageData.SetPackageLocation(FPackageName::EPackageLocationFilter::FileSystem);
 		PackageData.Extension = FPackagePath::ParseExtension(PackageFilename);
 
 		if (!SerializeImportedClasses(ImportMap, PackageData.ImportedClasses))

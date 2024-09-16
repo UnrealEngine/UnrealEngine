@@ -10687,6 +10687,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 					FAssetPackageData* AssetPackageData = Generator.GetAssetPackageData(HashSet.Key);
 					TRefCountPtr<FPackageHashes>& PackageHashes = HashSet.Value;
 
+					AssetPackageData->SetPackageLocation(FPackageName::EPackageLocationFilter::IoDispatcher);
 					AssetPackageData->CookedHash = PackageHashes->PackageHash;
 					Move(AssetPackageData->ChunkHashes, PackageHashes->ChunkHashes);
 				}
