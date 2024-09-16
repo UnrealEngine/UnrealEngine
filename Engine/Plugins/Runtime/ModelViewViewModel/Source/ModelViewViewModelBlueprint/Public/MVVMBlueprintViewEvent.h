@@ -175,4 +175,6 @@ private:
 
 	FDelegateHandle OnGraphChangedHandle;
 	FDelegateHandle OnUserDefinedPinRenamedHandle;
+
+	bool bNeedsToRegenerateChildren;
 };

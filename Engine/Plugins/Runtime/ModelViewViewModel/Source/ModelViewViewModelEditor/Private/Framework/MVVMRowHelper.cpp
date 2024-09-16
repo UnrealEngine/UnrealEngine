@@ -23,6 +23,7 @@
 #include "MVVMBlueprintViewBinding.h"
 #include "MVVMBlueprintViewConversionFunction.h"
 #include "MVVMBlueprintViewEvent.h"
+#include "MVVMBlueprintViewCondition.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
 #include "Misc/MessageDialog.h"
 #include "Types/MVVMBindingEntry.h"
@@ -150,6 +151,13 @@ void FRowHelper::ShowBlueprintGraph(FBlueprintEditor* BlueprintEditor, UWidgetBl
 			if (UMVVMBlueprintViewEvent* Event = Entry->GetEvent())
 			{
 				ShowGraph(Event->GetWrapperGraph());
+			}
+		}
+		else if (Entry->GetRowType() == FBindingEntry::ERowType::Condition)
+		{
+			if (UMVVMBlueprintViewCondition* Condition = Entry->GetCondition())
+			{
+				ShowGraph(Condition->GetWrapperGraph());
 			}
 		}
 	}
