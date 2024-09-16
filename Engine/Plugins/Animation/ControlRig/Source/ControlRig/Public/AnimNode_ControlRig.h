@@ -132,6 +132,23 @@ private:
 	FCurveMappings InputCurveMappings;
 	FCurveMappings OutputCurveMappings;
 
+	/* This function is used to copy the property values going thru the hierarchy without any caching mechanism. */
+	void PropagateInputPropertiesNoCache(const UObject* InSourceInstance, const UControlRig* InControlRig, URigHierarchy* InHierarchy);
+	
+	/*
+	 * Cached functions used to copy property values to avoid looking for them for every PropagateInputProperties calls.
+	 * They are stored in InitializeProperties and basically represent 'set value' functions on controls and variables.
+	 */
+	void AddControlFunction(FRigControlElement* InControlElement, FProperty* InSourceProperty, URigHierarchy* InTargetHierarchy);
+	void AddVariableFunction(const FRigVMExternalVariable& InVariable, FProperty* InSourceProperty);
+	
+	using PropertyUpdateFunction = TFunction<void(const UObject*)>;
+
+	void AddUpdateFunction(PropertyUpdateFunction&& InFunction);
+
+	TArray<PropertyUpdateFunction> UpdateFunctions;
+	TArray<FRigVMExternalVariable> Variables;
+
 protected:
 	virtual UClass* GetTargetClass() const override;
 	virtual void UpdateInput(UControlRig* InControlRig, FPoseContext& InOutput) override;
