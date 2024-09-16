@@ -125,7 +125,7 @@ namespace Metasound
 		{
 			using namespace Frontend;
 
-			FConstOutputHandle OutputHandle = GetReroutedOutputHandle();
+			FConstOutputHandle ReroutedOutputHandle = GetReroutedOutputHandle();
 			ColorLiterals = PinValueInspectorPrivate::InitializeLiterals(ReroutedOutputHandle->GetDataType());
 			Update();
 			DisplayName = FGraphBuilder::GetDisplayName(*ReroutedOutputHandle);
