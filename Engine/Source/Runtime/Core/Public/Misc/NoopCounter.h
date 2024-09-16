@@ -8,6 +8,7 @@
 class FNoopCounter
 {
 public:
+	using IntegerType = int32;
 
 	FNoopCounter() { }
 	FNoopCounter( const FNoopCounter& Other ) { }

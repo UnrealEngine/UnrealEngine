@@ -7,6 +7,7 @@
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/NoopCounter.h"
+#include "Misc/TransactionallySafeCounter.h"
 #include "Containers/LockFreeList.h"
 
 /**
@@ -205,14 +206,6 @@ public:
 			check(!NumUsed.GetValue());
 			Trim();
 		};
-
-		// If we are in a transaction and this allocator exists on the transaction's stack, 
-		// running the ONABORT handler after destruction is dangerous and could stomp memory
-		// that belongs to someone else.
-		if (AutoRTFM::IsClosed() && AutoRTFM::IsOnCurrentTransactionStack(this))
-		{
-			AutoRTFM::PopAllOnAbortHandlers(this);
-		}
 	}
 
 	/**
@@ -223,15 +216,8 @@ public:
 	 */
 	void* Allocate()
 	{
-		UE_AUTORTFM_OPEN
-		{
-			NumUsed.Increment();
-		};
-		AutoRTFM::PushOnAbortHandler(this, [this]() 
-		{
-			// TODO: investigate reusing the same OnAbort handler for multiple allocations/frees.
-			NumUsed.Decrement();
-		});
+		NumUsed.Increment();
+
 		// When we are in an AutoRTFM transaction, it is simpler and faster to allocate a new block instead
 		// of reusing an existing one, since we don't need to track changes on newly allocated memory.
 		// If the transaction is aborted, AutoRTFM should clean it up for us automatically.
@@ -260,15 +246,8 @@ public:
 	 */
 	void Free(void* Item)
 	{
-		UE_AUTORTFM_OPEN
-		{
-			NumUsed.Decrement();
-		};
-		AutoRTFM::PushOnAbortHandler(this, [this]()
-		{
-			// TODO: investigate reusing the same OnAbort handler for multiple allocations/frees.
-			NumUsed.Increment();
-		});
+		NumUsed.Decrement();
+
 		if (AutoRTFM::IsClosed())
 		{
 			// When we are in an AutoRTFM transaction, it is simpler to free blocks directly.
@@ -307,7 +286,7 @@ public:
 	 */
 	const TTrackingCounter& GetNumUsed() const
 	{
-		return NumUsed;
+		return NumUsed.GetCounter();
 	}
 
 	/**
@@ -327,7 +306,7 @@ private:
 	TLockFreePointerListUnordered<void, TPaddingForCacheContention> FreeList;
 
 	/** Total number of blocks outstanding and not in the free list. */
-	TTrackingCounter NumUsed;
+	TTransactionallySafeCounter<TTrackingCounter> NumUsed;
 
 	/** Total number of blocks in the free list. */
 	TTrackingCounter NumFree;
