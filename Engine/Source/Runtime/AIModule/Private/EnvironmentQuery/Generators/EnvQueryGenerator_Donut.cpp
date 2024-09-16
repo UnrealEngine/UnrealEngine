@@ -116,7 +116,7 @@ bool UEnvQueryGenerator_Donut::GenerateDonutNavPoints(const TArray<FVector>& Cen
 	const FVector::FReal AngleDelta = 2. * UE_DOUBLE_PI / NumPoints;
 	FVector::FReal SectionAngle = FMath::DegreesToRadians(ArcBisectDeg);
 
-	Points.Reserve(NumPoints * NumRings);
+	Points.Reserve(NumPoints * NumRings * CenterPoints.Num());
 
 	if (!bUseSpiralPattern)
 	{
