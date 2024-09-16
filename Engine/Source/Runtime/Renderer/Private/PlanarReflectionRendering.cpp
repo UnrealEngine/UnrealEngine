@@ -347,9 +347,6 @@ static void UpdatePlanarReflectionContents_RenderThread(
 
 	FUniformExpressionCacheAsyncUpdateScope AsyncUpdateScope;
 
-	// update any resources that needed a deferred update
-	FDeferredUpdateResource::UpdateResources(RHICmdList);
-
 	const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer->FeatureLevel;
 	FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("PlanarReflection"), ERDGBuilderFlags::Parallel);
 

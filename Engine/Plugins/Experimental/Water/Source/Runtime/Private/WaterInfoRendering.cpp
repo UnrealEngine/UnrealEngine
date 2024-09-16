@@ -434,7 +434,6 @@ static void UpdateWaterInfoRendering_RenderThread(
 	ON_SCOPE_EXIT {bIsUpdatingWaterInfo = false;};
 
 	FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions();
-	FDeferredUpdateResource::UpdateResources(RHICmdList);
 
 	FRenderTarget* RenderTarget = Params.RenderTarget;
 	FTexture* OutputTexture = Params.OutputTexture;

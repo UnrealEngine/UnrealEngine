@@ -141,7 +141,7 @@ public:
 
 	virtual void InvalidatePathTracedOutput() override;
 
-	virtual void BeginRenderingViewFamilies(FCanvas* Canvas, TArrayView<FSceneViewFamily*> ViewFamilies) override;
+	virtual void BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayView<FSceneViewFamily*> ViewFamilies) override;
 
 	virtual void ResetSceneTextureExtentHistory() override;
 

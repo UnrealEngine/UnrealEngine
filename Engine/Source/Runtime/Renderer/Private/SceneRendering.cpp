@@ -3644,7 +3644,7 @@ static void GetCrossGPUTransfers(FSceneRenderer* SceneRenderer, TArray<FCrossGPU
 }
 #endif // WITH_MGPU
 
-void FSceneRenderer::PreallocateCrossGPUFences(const TArray<FSceneRenderer*>& SceneRenderers)
+void FSceneRenderer::PreallocateCrossGPUFences(TConstArrayView<FSceneRenderer*> SceneRenderers)
 {
 #if WITH_MGPU
 	if (SceneRenderers.Num() > 1)
@@ -4966,7 +4966,7 @@ inline ESceneRenderCleanUpMode GetSceneRenderCleanUpMode()
 	return (ESceneRenderCleanUpMode)GSceneRenderCleanUpMode;
 }
 
-static void FinishCleanUp(FRHICommandListImmediate& RHICmdList)
+static void FinishCleanUp()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FinishCleanUp);
 
@@ -4976,7 +4976,7 @@ static void FinishCleanUp(FRHICommandListImmediate& RHICmdList)
 	FGraphicsMinimalPipelineStateId::ResetLocalPipelineIdTableSize();
 }
 
-static void DeleteSceneRenderers(const TArray<FSceneRenderer*>& SceneRenderers)
+static void DeleteSceneRenderers(TConstArrayView<FSceneRenderer*> SceneRenderers)
 {
 	SCOPED_NAMED_EVENT_TEXT("DeleteSceneRenderer", FColor::Red);
 
@@ -5002,7 +5002,7 @@ static void DeleteSceneRenderers(const TArray<FSceneRenderer*>& SceneRenderers)
 	}
 }
 
-static void WaitForTasksAndDeleteSceneRenderers(FRHICommandListImmediate& RHICmdList, const TArray<FSceneRenderer*>& SceneRenderers)
+static void WaitForTasksAndDeleteSceneRenderers(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSceneRenderer*> SceneRenderers)
 {
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_DeleteSceneRenderer_WaitForTasks);
@@ -5014,23 +5014,15 @@ static void WaitForTasksAndDeleteSceneRenderers(FRHICommandListImmediate& RHICmd
 
 void FSceneRenderer::RenderThreadBegin(FRHICommandListImmediate& RHICmdList)
 {
-	// Pass through to multi-scene-renderer version of function
-	TArray<FSceneRenderer*> SceneRenderers;
-	SceneRenderers.Add(this);
-
-	RenderThreadBegin(RHICmdList, SceneRenderers);
+	RenderThreadBegin(RHICmdList, MakeArrayView({ this }));
 }
 
 void FSceneRenderer::RenderThreadEnd(FRHICommandListImmediate& RHICmdList)
 {
-	// Pass through to multi-scene renderer version of function
-	TArray<FSceneRenderer*> SceneRenderers;
-	SceneRenderers.Add(this);
-
-	RenderThreadEnd(RHICmdList, SceneRenderers);
+	RenderThreadEnd(RHICmdList, MakeArrayView({ this }));
 }
 
-void FSceneRenderer::RenderThreadBegin(FRHICommandListImmediate& RHICmdList, const TArray<FSceneRenderer*>& SceneRenderers)
+void FSceneRenderer::RenderThreadBegin(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSceneRenderer*> SceneRenderers)
 {
 	CleanUp(RHICmdList);
 
@@ -5064,6 +5056,8 @@ void FSceneRenderer::RenderThreadBegin(FRHICommandListImmediate& RHICmdList, con
 	{
 		SceneRenderer->FXSystem = FXSystem;
 	}
+
+	FDeferredUpdateResource::UpdateResources(RHICmdList);
 }
 
 struct FSceneRenderCleanUpState
@@ -5076,7 +5070,7 @@ struct FSceneRenderCleanUpState
 
 static FSceneRenderCleanUpState GSceneRenderCleanUpState;
 
-void FSceneRenderer::RenderThreadEnd(FRHICommandListImmediate& RHICmdList, const TArray<FSceneRenderer*>& SceneRenderers)
+void FSceneRenderer::RenderThreadEnd(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSceneRenderer*> SceneRenderers)
 {
 	// We need to sync async uniform expression cache updates since we're about to start deleting material proxies.
 	FUniformExpressionCacheAsyncUpdateScope::WaitForTask();
@@ -5090,7 +5084,7 @@ void FSceneRenderer::RenderThreadEnd(FRHICommandListImmediate& RHICmdList, const
 	if (GSceneRenderCleanUpState.CompletionMode == ESceneRenderCleanUpMode::Immediate)
 	{
 		WaitForTasksAndDeleteSceneRenderers(RHICmdList, SceneRenderers);
-		FinishCleanUp(RHICmdList);
+		FinishCleanUp();
 	}
 	else
 	{
@@ -5140,9 +5134,9 @@ void FSceneRenderer::RenderThreadEnd(FRHICommandListImmediate& RHICmdList, const
 			check(IsInRenderingThread());
 			FGraphEventArray CommandListTasks = MoveTemp(GRHICommandList.WaitOutstandingTasks);
 
-			GSceneRenderCleanUpState.Task = FFunctionGraphTask::CreateAndDispatchWhenReady([LocalSceneRenderers = CopyTemp(SceneRenderers)]
+			GSceneRenderCleanUpState.Task = FFunctionGraphTask::CreateAndDispatchWhenReady([SceneRenderers = TArray<FSceneRenderer*, TInlineAllocator<1>>(SceneRenderers)]
 			{
-				DeleteSceneRenderers(LocalSceneRenderers);
+				DeleteSceneRenderers(SceneRenderers);
 			}, TStatId(), &CommandListTasks);
 		}
 	}
@@ -5178,7 +5172,7 @@ void FSceneRenderer::CleanUp(FRHICommandListImmediate& RHICmdList)
 		}
 	}
 
-	FinishCleanUp(RHICmdList);
+	FinishCleanUp();
 	GSceneRenderCleanUpState = {};
 }
 
@@ -5220,7 +5214,7 @@ void ResetAndShrinkModifiedBounds(TArray<FBox>& Bounds)
  *
  * @param SceneRenderers	List of scene renderers to use for rendering.
  */
-static void RenderViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdList, const TArray<FSceneRenderer*>& SceneRenderers)
+static void RenderViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSceneRenderer*> SceneRenderers)
 {
 	LLM_SCOPE(ELLMTag::SceneRender);
 
@@ -5235,9 +5229,6 @@ static void RenderViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdList
 	// Flag so we only call FGPUSkinCacheVisualizationData::Update and draw the visualization text once
 	bool bUpdatedGPUSkinCacheVisualization = false;
 #endif
-
-	// update any resources that needed a deferred update
-	FDeferredUpdateResource::UpdateResources(RHICmdList);
 
 	for (FSceneRenderer* SceneRenderer : SceneRenderers)
 	{
@@ -5449,10 +5440,10 @@ extern CORE_API bool GRenderThreadPollingOn;
 
 void FRendererModule::BeginRenderingViewFamily(FCanvas* Canvas, FSceneViewFamily* ViewFamily)
 {
-	BeginRenderingViewFamilies(Canvas, TArrayView<FSceneViewFamily*>(&ViewFamily, 1));
+	BeginRenderingViewFamilies(Canvas, MakeArrayView({ ViewFamily }));
 }
 
-void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TArrayView<FSceneViewFamily*> ViewFamilies)
+void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayView<FSceneViewFamily*> ViewFamilies)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(BeginRenderingViewFamily);
 	check(Canvas);
