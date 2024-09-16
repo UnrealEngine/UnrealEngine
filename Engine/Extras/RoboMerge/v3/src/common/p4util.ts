@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+import { _setTimeout } from './helper';
 import { ContextualLogger } from './logger';
 import { Change, ClientSpec, PerforceContext } from './perforce';
 
@@ -8,7 +9,25 @@ const USER_WORKSPACE_EXCLUDE_PATTERNS: (RegExp | string)[] = [
 	'swarm-'
 ]
 
+// true has been cleaned, false is being cleaned, undefined needs cleaning
+let cleanedWorkspaces: Map<string, boolean> = new Map()
+
 export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceContext, workspaceName: string, workspaceRoot: string, edgeServerAddress?: string) {
+	
+	// if the workspace is being cleaned, wait for it to finish
+	let workspaceCleaned = cleanedWorkspaces.get(workspaceName)
+	while (workspaceCleaned === false) {
+		logger.info(`Waiting on ${workspaceName} being cleaned`)
+		await _setTimeout(1000)
+		workspaceCleaned = cleanedWorkspaces.get(workspaceName)
+	}
+
+	if (workspaceCleaned) {
+		return
+	}
+
+	logger.info(`Cleaning ${workspaceName}`)
+	cleanedWorkspaces.set(workspaceName, false)
 	const changes = await p4.get_pending_changes(workspaceName) as Change[]
 
 	// revert any pending changes left over from previous runs
@@ -37,8 +56,10 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 		await p4.deleteCl(workspace, change.change, edgeServerAddress)
 	}
 
-	logger.info('Resetting all workspaces to revision 0')
+	logger.info(`Resetting workspace ${workspaceName} to revision 0`)
 	await p4.sync(workspaceName, workspaceRoot + '#0', {edgeServerAddress})
+
+	cleanedWorkspaces.set(workspaceName, true)
 }
 
 export async function getWorkspacesForUser(p4: PerforceContext, user: string) {
