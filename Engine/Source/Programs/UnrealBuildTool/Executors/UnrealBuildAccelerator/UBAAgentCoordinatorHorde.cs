@@ -544,6 +544,8 @@ namespace UnrealBuildTool
 
 						arguments.Add("-Dir=%UE_HORDE_SHARED_DIR%\\Uba");
 						arguments.Add("-Eventfile=%UE_HORDE_TERMINATION_SIGNAL_FILE%");
+						arguments.Add("-MaxCpu=%UE_HORDE_CPU_COUNT%");
+						arguments.Add("-MulCpu=%UE_HORDE_CPU_MULTIPLIER%");
 						arguments.Add("-MaxIdle=15");
 
 						if (_owner.UBAConfig.bLogEnabled)
