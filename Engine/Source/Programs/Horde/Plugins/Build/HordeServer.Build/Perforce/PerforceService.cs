@@ -1237,6 +1237,8 @@ namespace HordeServer.Perforce
 						string filter = GetFilter($"//{perforce.Settings.ClientName}/...", minChange, maxChange);
 
 						List<ChangesRecord> changes = await perforce.GetChangesAsync(ChangesOptions.IncludeTimes | ChangesOptions.LongOutput, maxResults ?? -1, ChangeStatus.Submitted, filter, cancellationToken);
+						changes.SortBy(x => x.Number);
+
 						foreach (ChangesRecord change in changes)
 						{
 							ICommit commit = await PerforceService.CreateCommitAsync(StreamConfig, change, info, cancellationToken);
@@ -1262,6 +1264,8 @@ namespace HordeServer.Perforce
 							const int MaxFiles = 1000;
 
 							List<DescribeRecord> describeRecords = await perforce.DescribeAsync(DescribeOptions.None, MaxFiles, changesRecords.Select(x => x.Number).ToArray(), cancellationToken);
+							describeRecords.SortBy(x => x.Number);
+
 							foreach (DescribeRecord describeRecord in describeRecords)
 							{
 								bool hasAllFiles = describeRecord.Files.Count < MaxFiles;
