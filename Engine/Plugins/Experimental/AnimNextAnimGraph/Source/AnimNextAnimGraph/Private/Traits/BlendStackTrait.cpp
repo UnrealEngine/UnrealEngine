@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Traits/BlendStackTrait.h"
+#include "DataInterface/DataInterfaceStructAdapter.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitCore/ExecutionContext.h"
 
@@ -51,9 +52,9 @@ namespace UE::AnimNext
 		IGarbageCollection::UnregisterWithGC(Context, Binding);
 	}
 
-	void FBlendStackCoreTrait::FGraphState::Initialize(const IBlendStack::FGraphRequest& GraphRequest)
+	void FBlendStackCoreTrait::FGraphState::Initialize(IBlendStack::FGraphRequest&& GraphRequest)
 	{
-		Request = GraphRequest;
+		Request = MoveTemp(GraphRequest);
 		State = FBlendStackCoreTrait::EGraphState::Active;
 		bNewlyCreated = true;
 	}
@@ -266,11 +267,10 @@ namespace UE::AnimNext
 		}
 	}
 
-	void FBlendStackCoreTrait::PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, const IBlendStack::FGraphRequest& GraphRequest, FAnimNextGraphInstancePtr& OutGraphInstance) const
+	void FBlendStackCoreTrait::PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const
 	{
 		if (GraphRequest.AnimationGraph == nullptr)
 		{
-			OutGraphInstance.Release();
 			return;
 		}
 
@@ -281,27 +281,53 @@ namespace UE::AnimNext
 		const int32 OldChildIndex = InstanceData->CurrentlyActiveGraphIndex;
 		const int32 NewChildIndex = FBlendStackCoreTrait::FindFreeGraphIndexOrAdd(*InstanceData);
 		FBlendStackCoreTrait::FGraphState& Graph = InstanceData->ChildGraphs[NewChildIndex];
-		Graph.Initialize(GraphRequest);
+		Graph.Initialize(MoveTemp(GraphRequest));
 
 		TTraitBinding<IDiscreteBlend> DiscreteBlendTrait;
 		Binding.GetStackInterface(DiscreteBlendTrait);
 		DiscreteBlendTrait.OnBlendTransition(Context, OldChildIndex, NewChildIndex);
 		
 		InstanceData->CurrentlyActiveGraphIndex = NewChildIndex;
-		OutGraphInstance = Graph.Instance;
+
+		const int32 NumPayloads = Graph.Request.Payloads.Num();
+		if (NumPayloads > 0)
+		{
+			// stack allocating uninitialized arrays to contain FDataInterfaceStructAdapter(s)
+			TArrayView<FDataInterfaceStructAdapter> Adapters((FDataInterfaceStructAdapter*)FMemory_Alloca(NumPayloads * sizeof(FDataInterfaceStructAdapter)), NumPayloads);
+			TArrayView<IDataInterfaceHost*> PayloadVariableBindings((IDataInterfaceHost**)FMemory_Alloca(NumPayloads * sizeof(IDataInterfaceHost*)), NumPayloads);
+
+			// initializing the FDataInterfaceStructAdapter(s) with their respective Graph.Request.Payloads
+			for (int32 PayloadIndex = 0; PayloadIndex < NumPayloads; ++PayloadIndex)
+			{
+				FInstancedStruct& Payload = Graph.Request.Payloads[PayloadIndex];
+				PayloadVariableBindings[PayloadIndex] = new (&Adapters[PayloadIndex]) FDataInterfaceStructAdapter(Graph.Request.AnimationGraph, Payload);
+			}
+			
+			// binding 
+			Graph.Instance.BindPublicVariables(PayloadVariableBindings);
+			
+			// uninitializing the FDataInterfaceStructAdapter(s)
+			for (int32 PayloadIndex = 0; PayloadIndex < NumPayloads; ++PayloadIndex)
+			{
+				Adapters[PayloadIndex].~FDataInterfaceStructAdapter();
+			}
+
+			// abandoning no longer initialized stack allocated arrays to their demise
+		}
 	}
 
-	void FBlendStackCoreTrait::GetActiveGraphRequest(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest& OutRequest) const
+	void FBlendStackCoreTrait::GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
 		if (CurrentlyActiveGraphIndex != INDEX_NONE)
 		{
-			OutRequest = InstanceData->ChildGraphs[CurrentlyActiveGraphIndex].Request;
+			FGraphState& GraphState = InstanceData->ChildGraphs[CurrentlyActiveGraphIndex];
+			OutGraphRequest = &GraphState.Request;
 			return;
 		}
 
-		return IBlendStack::GetActiveGraphRequest(Context, Binding, OutRequest);
+		return IBlendStack::GetActiveGraph(Context, Binding, OutGraphRequest);
 	}
 
 	void FBlendStackTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
@@ -319,12 +345,11 @@ namespace UE::AnimNext
 			TTraitBinding<IBlendStack> BlendStackTrait;
 			Binding.GetStackInterface(BlendStackTrait);
 
-			FAnimNextGraphInstancePtr NewGraphInstance;
 			IBlendStack::FGraphRequest GraphRequest;
 			GraphRequest.AnimationGraph = DesiredAnimationGraph;
 			GraphRequest.BlendArgs.BlendTime = SharedData->GetBlendTime(Binding);
 
-			BlendStackTrait.PushGraph(Context, GraphRequest, NewGraphInstance);
+			BlendStackTrait.PushGraph(Context, MoveTemp(GraphRequest));
 		}
 	}
 
@@ -338,17 +363,16 @@ namespace UE::AnimNext
 			TTraitBinding<IBlendStack> BlendStackTrait;
 			Binding.GetStackInterface(BlendStackTrait);
 
-			IBlendStack::FGraphRequest ActiveGraphRequest;
-			BlendStackTrait.GetActiveGraphRequest(Context, ActiveGraphRequest);
+			IBlendStack::FGraphRequestPtr ActiveGraphRequest;
+			BlendStackTrait.GetActiveGraph(Context, ActiveGraphRequest);
 			const bool bForceBlend = SharedData->GetbForceBlend(Binding);
-			if (bForceBlend || (DesiredAnimationGraph != ActiveGraphRequest.AnimationGraph))
+			if (bForceBlend || !ActiveGraphRequest || (DesiredAnimationGraph != ActiveGraphRequest->AnimationGraph))
 			{
-				FAnimNextGraphInstancePtr NewGraphInstance;
 				IBlendStack::FGraphRequest GraphRequest;
 				GraphRequest.AnimationGraph = DesiredAnimationGraph;
 				GraphRequest.BlendArgs.BlendTime = SharedData->GetBlendTime(Binding);
 
-				BlendStackTrait.PushGraph(Context, GraphRequest, NewGraphInstance);
+				BlendStackTrait.PushGraph(Context, MoveTemp(GraphRequest));
 			}
 		}
 	}
@@ -363,12 +387,11 @@ namespace UE::AnimNext
 		const UAnimNextAnimationGraph* DesiredAnimationGraph = SharedData->GetAnimationGraph(Binding);
 		if (DesiredAnimationGraph != nullptr)
 		{
-			FAnimNextGraphInstancePtr NewGraphInstance;
 			IBlendStack::FGraphRequest GraphRequest;
 			GraphRequest.AnimationGraph = DesiredAnimationGraph;
 			GraphRequest.BlendArgs.BlendTime = SharedData->GetBlendTime(Binding);
 
-			BlendStackTrait.PushGraph(Context, GraphRequest, NewGraphInstance);
+			BlendStackTrait.PushGraph(Context, MoveTemp(GraphRequest));
 		}
 	}
 }

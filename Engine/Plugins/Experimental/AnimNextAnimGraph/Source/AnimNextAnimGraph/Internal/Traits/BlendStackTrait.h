@@ -112,7 +112,7 @@ namespace UE::AnimNext
 			// Whether or not this graph was previously relevant
 			bool bNewlyCreated = false;
 
-			void Initialize(const IBlendStack::FGraphRequest& GraphRequest);
+			void Initialize(IBlendStack::FGraphRequest&& GraphRequest);
 			void Terminate();
 		};
 
@@ -161,8 +161,8 @@ namespace UE::AnimNext
 		virtual void AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const override;
 
 		// IBlendStack impl
-		virtual void PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, const IBlendStack::FGraphRequest& GraphRequest, FAnimNextGraphInstancePtr& OutGraphInstance) const;
-		virtual void GetActiveGraphRequest(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest& OutRequest) const;
+		virtual void PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const override;
+		virtual void GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const override;
 
 #if WITH_EDITOR
 		virtual bool IsHidden() const override { return true; }

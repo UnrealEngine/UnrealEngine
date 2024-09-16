@@ -14,22 +14,18 @@ bool FAnimNextStateTreeTraitContext::PushAnimationGraphOntoBlendStack(TNonNullPt
 		UE::AnimNext::TTraitBinding<UE::AnimNext::IBlendStack> BlendStackBinding;
 		if(Binding->GetInterface<UE::AnimNext::IBlendStack>(BlendStackBinding))
 		{
-			UE::AnimNext::IBlendStack::FGraphRequest CurrentRequest;			
-			BlendStackBinding.GetActiveGraphRequest(*Context, CurrentRequest);
+			UE::AnimNext::IBlendStack::FGraphRequestPtr ActiveGraphRequest;
+			BlendStackBinding.GetActiveGraph(*Context, ActiveGraphRequest);
 
-			if (CurrentRequest.AnimationGraph != nullptr)
+			if (ActiveGraphRequest && ActiveGraphRequest->AnimationGraph == InAnimationGraph)
 			{
-				if (CurrentRequest.AnimationGraph == InAnimationGraph)
-				{
-					return true;
-				}
+				return true;
 			}
 			
-			FAnimNextGraphInstancePtr GraphPtr;
-			UE::AnimNext::IBlendStack::FGraphRequest GraphRequest;
-			GraphRequest.BlendArgs = InBlendArguments;
-			GraphRequest.AnimationGraph = InAnimationGraph.Get();
-			BlendStackBinding.PushGraph(*Context, GraphRequest, GraphPtr);
+			UE::AnimNext::IBlendStack::FGraphRequest NewGraphRequest;
+			NewGraphRequest.BlendArgs = InBlendArguments;
+			NewGraphRequest.AnimationGraph = InAnimationGraph.Get();
+			BlendStackBinding.PushGraph(*Context, MoveTemp(NewGraphRequest));
 
 			return true;
 		}

@@ -21,27 +21,24 @@ namespace UE::AnimNext
 	}
 #endif // WITH_EDITOR
 
-	void IBlendStack::PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, const IBlendStack::FGraphRequest& GraphRequest, FAnimNextGraphInstancePtr& OutGraphInstance) const
+	void IBlendStack::PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const
 	{
 		TTraitBinding<IBlendStack> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))
 		{
-			SuperBinding.PushGraph(Context, GraphRequest, OutGraphInstance);
-			return;
+			SuperBinding.PushGraph(Context, MoveTemp(GraphRequest));
 		}
-
-		OutGraphInstance.Release();
 	}
 
-	void IBlendStack::GetActiveGraphRequest(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest& OutRequest) const
+	void IBlendStack::GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const
 	{
 		TTraitBinding<IBlendStack> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))
 		{
-			SuperBinding.GetActiveGraphRequest(Context, OutRequest);
+			SuperBinding.GetActiveGraph(Context, OutGraphRequest);
 			return;
 		}
 
-		OutRequest.AnimationGraph = nullptr;
+		OutGraphRequest = nullptr;
 	}
 }

@@ -27,6 +27,9 @@ namespace UE::AnimNext
 			 * Consider making dynamic payload if we want to implement a special blend framework.
 			 */
 
+			// Payloads applied to the AnimationGraph's variables via its data interfaces.
+			TArray<FInstancedStruct> Payloads;
+
 			// Blend-in duration for this graph request 
 			FAlphaBlendArgs BlendArgs;
 
@@ -34,11 +37,13 @@ namespace UE::AnimNext
 			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
 		};
 
+		typedef FGraphRequest* FGraphRequestPtr;
+
 		// Pushes a new subgraph along with blend settings defined in GraphRequest. Outputs the in-place created subgraph OutGraphInstance
-		virtual void PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, const IBlendStack::FGraphRequest& GraphRequest, FAnimNextGraphInstancePtr& OutGraphInstance) const;
+		virtual void PushGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest&& GraphRequest) const;
 		
 		// Gets the graph request info from the most recent PushGraph
-		virtual void GetActiveGraphRequest(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequest& OutRequest) const;
+		virtual void GetActiveGraph(FExecutionContext& Context, const TTraitBinding<IBlendStack>& Binding, IBlendStack::FGraphRequestPtr& OutGraphRequest) const;
 
 #if WITH_EDITOR
 		virtual const FText& GetDisplayName() const override;
@@ -53,17 +58,17 @@ namespace UE::AnimNext
 	struct TTraitBinding<IBlendStack> : FTraitBinding
 	{
 		// @see IBlendStack::PushGraph
-		void PushGraph(FExecutionContext& Context, const IBlendStack::FGraphRequest& GraphRequest, FAnimNextGraphInstancePtr& OutGraphInstance) const
+		void PushGraph(FExecutionContext& Context, IBlendStack::FGraphRequest&& GraphRequest) const
 		{
-			GetInterface()->PushGraph(Context, *this, GraphRequest, OutGraphInstance);
+			GetInterface()->PushGraph(Context, *this, MoveTemp(GraphRequest));
 		}
 
-		// @see IBlendStack::GetActiveGraphRequest
-		void GetActiveGraphRequest(FExecutionContext& Context, IBlendStack::FGraphRequest& OutRequest) const
+		// @see IBlendStack::GetActiveGraph
+		void GetActiveGraph(FExecutionContext& Context, IBlendStack::FGraphRequestPtr& OutGraphRequest) const
 		{
-			GetInterface()->GetActiveGraphRequest(Context, *this, OutRequest);
+			GetInterface()->GetActiveGraph(Context, *this, OutGraphRequest);
 		}
-
+		
 	protected:
 		const IBlendStack* GetInterface() const { return GetInterfaceTyped<IBlendStack>(); }
 	};
