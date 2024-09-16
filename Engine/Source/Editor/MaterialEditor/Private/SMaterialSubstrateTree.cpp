@@ -55,6 +55,7 @@
 #include "Styling/StyleColors.h"
 #include "MaterialEditorStyle.h"
 #include "DetailTreeNode.h"
+#include "Framework/Commands/GenericCommands.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 
 #define LOCTEXT_NAMESPACE "MaterialSubstrateTree"
@@ -153,33 +154,37 @@ ECheckBoxState SMaterialSubstrateTreeItem::GetFilterChecked(SMaterialSubstrateTr
 	return GetFilterState(InTree, InStackData) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
+int32 SMaterialSubstrateTreeItem::GetLayerFunctionIndex() const
+{
+	return Tree->GetLayerFunctionIndex(StackParameterData->ParameterInfo.Index);
+}
+
+int32 SMaterialSubstrateTreeItem::GetBlendFunctionIndex() const
+{
+	return Tree->GetBlendFunctionIndex(StackParameterData->ParameterInfo.Index);
+}
+
 FReply SMaterialSubstrateTreeItem::ToggleLayerVisibility()
 {
-	int32 LayerFuncIndex = Tree->FunctionInstance->GetLayerFuncIndex(StackParameterData->ParameterInfo.Index);
+	int32 LayerFuncIndex = GetLayerFunctionIndex();
 	return Tree->ToggleLayerVisibility(LayerFuncIndex);
 }
 
 bool SMaterialSubstrateTreeItem::IsLayerVisible() const
 {
-	int32 LayerFuncIndex = Tree->FunctionInstance->GetLayerFuncIndex(StackParameterData->ParameterInfo.Index);
+	int32 LayerFuncIndex = GetLayerFunctionIndex();
 	return Tree->IsLayerVisible(LayerFuncIndex);
-}
-
-FReply SMaterialSubstrateTreeItem::UnlinkLayer()
-{
-	int32 LayerFuncIndex = Tree->FunctionInstance->GetLayerFuncIndex(StackParameterData->ParameterInfo.Index);
-	return Tree->UnlinkLayer(LayerFuncIndex);
 }
 
 EVisibility SMaterialSubstrateTreeItem::GetUnlinkLayerVisibility() const
 {
-	int32 LayerFuncIndex = Tree->FunctionInstance->GetLayerFuncIndex(StackParameterData->ParameterInfo.Index);
+	int32 LayerFuncIndex = GetLayerFunctionIndex();
 	return Tree->GetUnlinkLayerVisibility(LayerFuncIndex);
 }
 
 FText SMaterialSubstrateTreeItem::GetLayerName() const
 {
-	int32 LayerFuncIndex = Tree->FunctionInstance->GetLayerFuncIndex(StackParameterData->ParameterInfo.Index);
+	int32 LayerFuncIndex = GetLayerFunctionIndex();
 	return Tree->FunctionInstance->GetLayerName(LayerFuncIndex);
 }
 
@@ -193,7 +198,7 @@ FText SMaterialSubstrateTreeItem::GetLayerDesc() const
 void SMaterialSubstrateTreeItem::OnNameChanged(const FText& InText, ETextCommit::Type CommitInfo)
 {
 	const FScopedTransaction Transaction(LOCTEXT("RenamedSection", "Renamed layer and blend section"));
-	int32 LayerFuncIndex = Tree->FunctionInstance->GetLayerFuncIndex(StackParameterData->ParameterInfo.Index);
+	int32 LayerFuncIndex = GetLayerFunctionIndex();
 	Tree->FunctionInstanceHandle->NotifyPreChange();
 	Tree->FunctionInstance->EditorOnly.LayerNames[LayerFuncIndex] = InText;
 	Tree->FunctionInstance->UnlinkLayerFromParent(LayerFuncIndex);
@@ -456,6 +461,12 @@ void  SMaterialSubstrateTreeItem::OnOverrideParameter(bool NewValue, TObjectPtr<
 	OnOverrideParameter(NewValue, Parameter.Get());
 }
 
+FReply SMaterialSubstrateTreeItem::OnAddMaterialAttributeClicked(int32 index)
+{
+	Tree->AddNodeLayer(index);
+	return FReply::Handled();
+}
+
 void SMaterialSubstrateTreeItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 {
 	
@@ -504,8 +515,7 @@ void SMaterialSubstrateTreeItem::Construct(const FArguments& InArgs, const TShar
 	if (StackParameterData->StackDataType == EStackDataType::Stack)
 	{
 #if WITH_EDITOR
-		int32 LayerFuncIndex = Tree->FunctionInstance->GetLayerFuncIndex(StackParameterData->ParameterInfo.Index);
-		int32 BlendFuncIndex = Tree->FunctionInstance->GetBlendFuncIndex(StackParameterData->ParameterInfo.Index);
+		int32 LayerFuncIndex = GetLayerFunctionIndex();
 		NameOverride = Tree->FunctionInstance->GetLayerName(LayerFuncIndex);
 #endif
 		TSharedRef<SHorizontalBox> HeaderRowWidget = SNew(SHorizontalBox);
@@ -640,9 +650,9 @@ void SMaterialSubstrateTreeItem::Construct(const FArguments& InArgs, const TShar
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					[
-						SNew(STextBlock)
-						.Text(NameOverride)
-						.TextStyle(FSubstrateMaterialEditorStyle::Get(), "LayerView.Row.HeaderText")
+						SAssignNew(InlineRenameWidget, SInlineEditableTextBlock)
+							.Text(this, &SMaterialSubstrateTreeItem::GetDisplayName)
+							.OnTextCommitted(this, &SMaterialSubstrateTreeItem::OnNameChanged)
 					]
 
 					+ SVerticalBox::Slot()
@@ -655,28 +665,6 @@ void SMaterialSubstrateTreeItem::Construct(const FArguments& InArgs, const TShar
 				
 				];
 		}
-
-		// Unlink UI
-		HeaderRowWidget->AddSlot()
-			.FillWidth(1.0f)
-			.VAlign(VAlign_Center)
-			[
-				SNullWidget::NullWidget
-			];
-
-		HeaderRowWidget->AddSlot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(0.0f, 0.0f, 0.0f, 0.0f)
-			[
-				SNew(SButton)
-				.Text(LOCTEXT("Unlink", "Unlink"))
-				.HAlign(HAlign_Center)
-				.OnClicked(this, &SMaterialSubstrateTreeItem::UnlinkLayer)
-				.ToolTipText(LOCTEXT("UnlinkLayer", "Whether or not to unlink this layer/blend combination from the parent."))
-				.Visibility(this, &SMaterialSubstrateTreeItem::GetUnlinkLayerVisibility)
-			];
-
 		LeftSideWidget = HeaderRowWidget;
 	}
 // END STACK
@@ -691,7 +679,28 @@ void SMaterialSubstrateTreeItem::Construct(const FArguments& InArgs, const TShar
 			[
 				LeftSideWidget
 			];
-		
+
+		// Add button
+		if (bCanAppendSubLayer)
+		{
+			MainStack->AddSlot()
+					.VAlign(VAlign_Center)
+					.Padding(2,0,0,0)
+					.AutoWidth()
+					[
+						SNew(SButton)
+						.ContentPadding(FMargin(1, 0))
+						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+							.ToolTipText(LOCTEXT("AddMaterialAttribute", "Add Material Attribute"))
+							.OnClicked(this, &SMaterialSubstrateTreeItem::OnAddMaterialAttributeClicked, StackParameterData->ParameterInfo.Index)
+							[
+								SNew(SImage)
+								.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
+								.ColorAndOpacity(FStyleColors::AccentGreen)
+							]
+					
+					];
+		}
 		if (bCanReorderLayer)
 		{
 			MainStack->AddSlot()
@@ -723,7 +732,11 @@ void SMaterialSubstrateTreeItem::Construct(const FArguments& InArgs, const TShar
 	
 	this->SetDesiredSizeScale(FVector2d(1.0f, 1.2f));
 }
-
+FText SMaterialSubstrateTreeItem::GetDisplayName() const
+{
+	int32 LayerFuncIndex = GetLayerFunctionIndex();
+	return Tree->FunctionInstance->GetLayerName(LayerFuncIndex);
+}
 int32 SMaterialSubstrateTreeItem::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	const FSlateBrush* BackgroundBrushResource = Tree->BackgroundBrush.Get();
@@ -779,11 +792,19 @@ int32 SMaterialSubstrateTreeItem::OnPaint(const FPaintArgs& Args, const FGeometr
 	return STableRow<TSharedPtr<FSortedParamData>>::OnPaint(Args, BorderGeom, MyCullingRect, OutDrawElements, LayerId+1, InWidgetStyle, bParentEnabled);
 }
 
+void SMaterialSubstrateTreeItem::Rename()
+{
+	if (InlineRenameWidget)
+	{
+		InlineRenameWidget->EnterEditingMode();
+	}
+}
+
 
 FString SMaterialSubstrateTreeItem::GetInstancePath(SMaterialSubstrateTree* InTree) const
 {
-	int32 LayerFuncIndex = Tree->FunctionInstance->GetLayerFuncIndex(StackParameterData->ParameterInfo.Index);
-	int32 BlendFuncIndex = Tree->FunctionInstance->GetBlendFuncIndex(StackParameterData->ParameterInfo.Index);
+	int32 LayerFuncIndex = GetLayerFunctionIndex();
+	int32 BlendFuncIndex = GetBlendFunctionIndex();
 
 	FString InstancePath;
 	if (StackParameterData->ParameterInfo.Association == EMaterialParameterAssociation::BlendParameter && InTree->FunctionInstance->Blends.IsValidIndex(BlendFuncIndex))
@@ -799,31 +820,60 @@ FString SMaterialSubstrateTreeItem::GetInstancePath(SMaterialSubstrateTree* InTr
 
 TSharedPtr<SWidget> SMaterialSubstrateTree::CreateContextMenu()
 {
-	const bool bCloseAfterSelection = true;
-	
-	FMenuBuilder MenuBuilder(bCloseAfterSelection, TSharedPtr<FUICommandList>());
+	FMenuBuilder MenuBuilder(true, CommandList);
 
 	TArray<FSortedParamDataPtr> SelectedItemsArray = GetSelectedItems();
 	if (SelectedItemsArray.Num() > 0)
 	{
 		FSortedParamDataPtr StackParameterData = SelectedItemsArray[0];
-		
+		bool bCanUnlinkLayer = GetUnlinkLayerVisibility(StackParameterData->ParameterInfo.Index) == EVisibility::Visible;
 		bool bCanAppendSubLayer = FunctionInstance->CanAppendLayerNode(StackParameterData->ParameterInfo.Index);
-		bool bCanRemoveLayer = FunctionInstance->CanRemoveLayerNode(StackParameterData->ParameterInfo.Index);
-	
 		if (bCanAppendSubLayer)
 		{
 			const FSlateIcon PlusIcon(FAppStyle::GetAppStyleSetName(), "Plus");
 			MenuBuilder.AddMenuEntry(LOCTEXT("AddNewLayer", "Add New Layer"), FText(), PlusIcon, FUIAction(FExecuteAction::CreateSP(this, &SMaterialSubstrateTree::AddNodeLayer, StackParameterData->ParameterInfo.Index)));
 		}
-
-		if (bCanRemoveLayer)
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+		
+		if (bCanUnlinkLayer)
 		{
-			const FSlateIcon MinusIcon(FAppStyle::GetAppStyleSetName(), "Icons.Minus");
-			MenuBuilder.AddMenuEntry(LOCTEXT("RemoveLayer", "Remove Layer"), FText(), MinusIcon, FUIAction(FExecuteAction::CreateSP(this, &SMaterialSubstrateTree::RemoveNodeLayer, StackParameterData->ParameterInfo.Index)));
+			int32 LayerFuncIndex;
+			LayerFuncIndex = GetLayerFunctionIndex(StackParameterData->ParameterInfo.Index);
+			MenuBuilder.AddMenuEntry(LOCTEXT("UnlinkLayer", "Unlink Layer"),
+			                         LOCTEXT("UnlinkLayer", "Whether or not to unlink this layer/blend combination from the parent."),
+			                         FSlateIcon(),
+			                         FUIAction(FExecuteAction::CreateSP(this, &SMaterialSubstrateTree::UnlinkLayer, LayerFuncIndex)));
 		}
 	}
 	return MenuBuilder.MakeWidget();
+}
+
+void SMaterialSubstrateTree::CreateCommandList()
+{
+	CommandList = MakeShareable(new FUICommandList);
+	CommandList->MapAction(FGenericCommands::Get().Delete,
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SMaterialSubstrateTree::OnDeleteSelectedTreeViewItems),
+			FCanExecuteAction::CreateSP(this, &SMaterialSubstrateTree::CanDeleteSelectedTreeViewItems)
+		)
+	);
+	CommandList->MapAction(FGenericCommands::Get().Rename,
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SMaterialSubstrateTree::OnRenameSelectedTreeViewItems),
+			FCanExecuteAction::CreateSP(this, &SMaterialSubstrateTree::CanRenameSelectedTreeViewItem)
+		)
+	);
+}
+
+
+FReply SMaterialSubstrateTree::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (CommandList.IsValid() && CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
 }
 
 void SMaterialSubstrateTree::Construct(const FArguments& InArgs)
@@ -835,7 +885,7 @@ void SMaterialSubstrateTree::Construct(const FArguments& InArgs)
 	Wrapper = InArgs._InWrapper;
 	ShowHiddenDelegate = InArgs._InShowHiddenDelegate;
 	CreateGroupsWidget();
-
+	CreateCommandList();
 #if WITH_EDITOR
 	//Fixup for adding new bool arrays to the class
 	if (FunctionInstance)
@@ -938,6 +988,16 @@ void SMaterialSubstrateTree::SetParentsExpansionState()
 	}
 }
 
+int32 SMaterialSubstrateTree::GetLayerFunctionIndex(int32 NodeIndex) const
+{
+	return FunctionInstance ? FunctionInstance->GetLayerFuncIndex(NodeIndex) : -1;
+}
+
+int32 SMaterialSubstrateTree::GetBlendFunctionIndex(int32 NodeIndex) const
+{
+	return FunctionInstance ? FunctionInstance->GetBlendFuncIndex(NodeIndex) : -1;
+}
+
 void SMaterialSubstrateTree::RefreshOnAssetChange(const struct FAssetData& InAssetData, int32 InNodeId, EMaterialParameterAssociation MaterialType)
 {
 	auto NodePayload = FunctionInstance->GetNodePayload(InNodeId);
@@ -948,6 +1008,7 @@ void SMaterialSubstrateTree::RefreshOnAssetChange(const struct FAssetData& InAss
 		return;
 
 	FMaterialPropertyHelpers::OnMaterialLayerAssetChanged(InAssetData, Index, MaterialType, FunctionInstanceHandle, FunctionInstance);
+	
 	//set their overrides back to 0
 	MaterialEditorInstance->CleanParameterStack(Index, MaterialType);
 	CreateGroupsWidget();
@@ -1009,17 +1070,17 @@ void SMaterialSubstrateTree::RemoveNodeLayer(int32 InNodeId)
 	RequestTreeRefresh();
 }
 
-FReply SMaterialSubstrateTree::UnlinkLayer(int32 Index)
+void SMaterialSubstrateTree::UnlinkLayer(int32 Index)
 {
 	const FScopedTransaction Transaction(LOCTEXT("UnlinkLayerFromParent", "Unlink a layer from the parent"));
 	FunctionInstanceHandle->NotifyPreChange();
 	FunctionInstance->UnlinkLayerFromParent(Index);
 	FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 	CreateGroupsWidget();
-	return FReply::Handled();
+	Wrapper->Refresh();
 }
 
-FReply SMaterialSubstrateTree::RelinkLayersToParent()
+void SMaterialSubstrateTree::RelinkLayersToParent()
 {
 	const FScopedTransaction Transaction(LOCTEXT("RelinkLayersToParent", "Relink layers to parent"));
 	FunctionInstanceHandle->NotifyPreChange();
@@ -1027,7 +1088,7 @@ FReply SMaterialSubstrateTree::RelinkLayersToParent()
 	FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
 	MaterialEditorInstance->RegenerateArrays();
 	CreateGroupsWidget();
-	return FReply::Handled();
+	Wrapper->Refresh();
 }
 
 EVisibility SMaterialSubstrateTree::GetUnlinkLayerVisibility(int32 Index) const
@@ -1319,7 +1380,7 @@ void SMaterialSubstrateTree::CreateGroupsWidget()
 		DeferredSearches.Empty();
 
 		// Create the hierarchy of Sorted items recursivelly following the LayerFunctions Tree
-#ifdef ENABLE_MATERIAL_LAYER_PROTOTYPE
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 		if (FunctionParameterHandle)
 		{
 			TSharedPtr<IPropertyHandle>	LayerHandle = FunctionParameterHandle->GetChildHandle("Layers").ToSharedRef();
@@ -1527,6 +1588,53 @@ void SMaterialSubstrateTree::ShowSubParameters(TSharedPtr<FSortedParamData> Pare
 
 		}
 	}
+}
+
+void SMaterialSubstrateTree::OnDeleteSelectedTreeViewItems()
+{
+	TArray<FSortedParamDataPtr> SelectedItemsArray = GetSelectedItems();
+	if (SelectedItemsArray.Num() > 0)
+	{
+		FSortedParamDataPtr StackParameterData = SelectedItemsArray[0];
+		RemoveNodeLayer(StackParameterData->ParameterInfo.Index);
+	}
+}
+
+bool SMaterialSubstrateTree::CanDeleteSelectedTreeViewItems() const
+{
+	bool bCanRemoveLayer = false;
+	TArray<FSortedParamDataPtr> SelectedItemsArray = GetSelectedItems();
+	if (SelectedItemsArray.Num() > 0)
+	{
+		FSortedParamDataPtr StackParameterData = SelectedItemsArray[0];
+		bCanRemoveLayer = FunctionInstance->CanRemoveLayerNode(StackParameterData->ParameterInfo.Index);
+	}
+	return bCanRemoveLayer;
+}
+
+void SMaterialSubstrateTree::OnRenameSelectedTreeViewItems()
+{
+	TArray<FSortedParamDataPtr> SelectedItemsArray = GetSelectedItems();
+	if (SelectedItemsArray.Num() > 0)
+	{
+		FSortedParamDataPtr StackParameterData = SelectedItemsArray[0];
+
+		TSharedPtr<SMaterialSubstrateTreeItem> TreeItem = StaticCastSharedPtr<SMaterialSubstrateTreeItem>(WidgetFromItem(StackParameterData));
+		TreeItem->Rename();
+	}
+}
+
+bool SMaterialSubstrateTree::CanRenameSelectedTreeViewItem() const
+{
+	bool bCanRenameLayer = false;
+	TArray<FSortedParamDataPtr> SelectedItemsArray = GetSelectedItems();
+	if (SelectedItemsArray.Num() > 0)
+	{
+		FSortedParamDataPtr StackParameterData = SelectedItemsArray[0];
+		// only allow Material Evaluation layers to be renamed for now
+		bCanRenameLayer = FunctionInstance->GetNodeDepth(StackParameterData->ParameterInfo.Index) == 1;
+	}
+	return bCanRenameLayer;
 }
 
 #undef LOCTEXT_NAMESPACE

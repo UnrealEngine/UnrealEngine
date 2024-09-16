@@ -36,7 +36,9 @@
 #include "Materials/MaterialFunctionInstance.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Curves/CurveLinearColor.h"
 #include "Curves/CurveLinearColorAtlas.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -1798,9 +1800,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 	
 	if (LayerParameter != nullptr)
 	{
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-		FOnClicked OnRelinkToParent = FOnClicked::CreateSP(NestedTree.ToSharedRef(), &SMaterialSubstrateTree::RelinkLayersToParent);
-#else
+#if !ENABLE_MATERIAL_LAYER_PROTOTYPE
 		FOnClicked OnRelinkToParent = FOnClicked::CreateSP(NestedTree.ToSharedRef(), &SMaterialLayersFunctionsInstanceTree::RelinkLayersToParent);
 #endif
 		
@@ -1873,20 +1873,73 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 		];
 		if (FMaterialPropertyHelpers::IsOverriddenExpression(NestedTree->FunctionParameter))
 		{
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+			FMenuBuilder DetailViewOptions( true, nullptr);
+			DetailViewOptions.AddMenuEntry(
+			LOCTEXT("AddMaterialEvaluation", "Add Material Evaluation"),
+			LOCTEXT("AddMaterialEvaluation_ToolTip", "Add new Material Evaluation to the Substrate tree"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateSP(NestedTree.Get(), &SMaterialSubstrateTree::AddRootNodeLayer)));
+
+			if (NestedTree->GetRelinkLayersToParentVisibility() == EVisibility::Visible)
+			{
+				DetailViewOptions.AddMenuEntry(
+				LOCTEXT("Relink", "Relink"),
+				LOCTEXT("RelinkToParentLayers", "Relink to Parent Layers and Blends"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateSP(NestedTree.Get(), &SMaterialSubstrateTree::RelinkLayersToParent)));
+			}
+			DetailViewOptions.AddMenuEntry(
+			LOCTEXT("SaveSibling", "Save Sibling"),
+			LOCTEXT("SaveToSiblingInstance", "Save to Sibling Instance"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([this, OnSiblingButtonClicked]()	{ OnSiblingButtonClicked.Execute(); })));
+
+			DetailViewOptions.AddMenuEntry(
+			LOCTEXT("SaveChild", "Save Child"),
+			LOCTEXT("SaveToChildInstance", "Save To Child Instance"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([this, OnChildButtonClicked]()	{ OnChildButtonClicked.Execute(); })));
+
+			HeaderBox->AddSlot()
+			.FillWidth(1.0f)
+			[
+				SNullWidget::NullWidget
+			];
+			HeaderBox->AddSlot()
+				.HAlign(HAlign_Right)
+				.AutoWidth()
+				.Padding(2.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SComboButton)
+						.ContentPadding(0.f)
+						.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
+						.HasDownArrow(false)
+						.MenuContent()
+						[
+							DetailViewOptions.MakeWidget()
+						]
+						.ButtonContent()
+						[
+							SNew(SImage)
+							.ColorAndOpacity(FSlateColor::UseForeground())
+							.Image(FAppStyle::GetBrush( "PropertyEditor.VerticalDottedLine"))
+						]
+				];
+			
+#else
 			HeaderBox->AddSlot()
 				.HAlign(HAlign_Left)
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
-#if ENABLE_MATERIAL_LAYER_PROTOTYPE
-				PropertyCustomizationHelpers::MakeAddButton(FSimpleDelegate::CreateSP(NestedTree.Get(), &SMaterialSubstrateTree::AddRootNodeLayer))
-#else
 					PropertyCustomizationHelpers::MakeAddButton(FSimpleDelegate::CreateSP(NestedTree.Get(), &SMaterialLayersFunctionsInstanceTree::AddLayer))
-#endif
 				];
+#endif
 		}
 
-#ifndef ENABLE_MATERIAL_LAYER_PROTOTYPE
+#if !ENABLE_MATERIAL_LAYER_PROTOTYPE
 		HeaderBox->AddSlot()
 			.FillWidth(1.0f)
 			[

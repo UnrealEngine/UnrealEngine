@@ -49,7 +49,12 @@ public:
 	void OnSelectionChangedMaterialSubstrateView(TSharedPtr<FSortedParamData> InSelectedItem, ESelectInfo::Type SelectInfo);
 	void SetParentsExpansionState();
 
+	int32 GetLayerFunctionIndex(int32 NodeIndex) const;
+	int32 GetBlendFunctionIndex(int32 NodeIndex) const;
 	TSharedPtr<SWidget> CreateContextMenu();
+	void CreateCommandList();
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
 	void ShowHiddenValues(bool& bShowHiddenParameters) { bShowHiddenParameters = true; }
 	TWeakObjectPtr<class UDEditorParameterValue> FunctionParameter;
 	struct FMaterialLayersFunctions* FunctionInstance;
@@ -61,8 +66,8 @@ public:
 	void AddNodeLayer(int32 InParent = -1);
 	void RemoveNodeLayer(int32 InNodeId);
 
-	FReply UnlinkLayer(int32 Index);
-	FReply RelinkLayersToParent();
+	void UnlinkLayer(int32 Index);
+	void RelinkLayersToParent();
 	EVisibility GetUnlinkLayerVisibility(int32 Index) const;
 	EVisibility GetRelinkLayersToParentVisibility() const;
 	FReply ToggleLayerVisibility(int32 Index);
@@ -93,8 +98,12 @@ public:
 protected:
 
 	void ShowSubParameters(TSharedPtr<FSortedParamData> ParentParameter);
-
+	void OnDeleteSelectedTreeViewItems();
+	bool CanDeleteSelectedTreeViewItems() const;
+	void OnRenameSelectedTreeViewItems();
+	bool CanRenameSelectedTreeViewItem() const;
 private:
+	TSharedPtr<FUICommandList> CommandList;
 	TArray<TSharedPtr<FSortedParamData>> LayerProperties;
 	
 	TArray<FUnsortedParamData> NonLayerProperties;
@@ -131,10 +140,18 @@ public:
 
 	bool bIsBeingDragged = false;
 
+
 private:
 	bool bIsHoveredDragTarget = false;
+	
+	/** Widget to display the name of the asset item and allows for renaming */
+	TSharedPtr<class SInlineEditableTextBlock> InlineRenameWidget;
+	
+	/** Handles verifying name changes */
+	bool VerifyNameChanged(const FText& InName, FText& OutError) const;
 
-
+	/** Returns false if this folder is in the process of being created */
+	bool IsReadOnly() const;
 	FString GetCurvePath(class UDEditorScalarParameterValue* Parameter) const;
 	const FSlateBrush* GetBorderImage() const;
 
@@ -145,6 +162,8 @@ public:
 	bool GetFilterState(SMaterialSubstrateTree* InTree, TSharedPtr<FSortedParamData> InStackData) const;
 	void FilterClicked(const ECheckBoxState NewCheckedState, SMaterialSubstrateTree* InTree, TSharedPtr<FSortedParamData> InStackData);
 	ECheckBoxState GetFilterChecked(SMaterialSubstrateTree* InTree, TSharedPtr<FSortedParamData> InStackData) const;
+	int32 GetLayerFunctionIndex() const;
+	int32 GetBlendFunctionIndex() const;
 	FText GetLayerName() const;
 	FText GetLayerDesc() const;
 	void OnNameChanged(const FText& InText, ETextCommit::Type CommitInfo);
@@ -179,13 +198,16 @@ public:
 	void OnOverrideParameter(bool NewValue, class UDEditorParameterValue* Parameter);
 	void OnOverrideParameter(bool NewValue, TObjectPtr<UDEditorParameterValue> Parameter);
 
+	FReply OnAddMaterialAttributeClicked(int32 ParentIndex);
 	/**
 	* Construct the widget
 	*
 	* @param InArgs   A declaration from which to construct the widget
 	*/
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView);
+	FText GetDisplayName() const;
 	int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
+	void Rename();
 	/** The node info to build the tree view row from. */
 	
 	FSortedParamDataPtr StackParameterData;
