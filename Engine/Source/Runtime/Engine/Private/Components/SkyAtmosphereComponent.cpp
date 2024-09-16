@@ -395,7 +395,9 @@ SKY_DECLARE_BLUEPRINT_SETFUNCTION_LINEARCOEFFICIENT(OtherAbsorption);
 
 SKY_DECLARE_BLUEPRINT_SETFUNCTION_LINEARCOEFFICIENT(SkyLuminanceFactor);
 SKY_DECLARE_BLUEPRINT_SETFUNCTION(float, AerialPespectiveViewDistanceScale);
+SKY_DECLARE_BLUEPRINT_SETFUNCTION(float, AerialPerspectiveStartDepth);
 SKY_DECLARE_BLUEPRINT_SETFUNCTION(float, HeightFogContribution);
+SKY_DECLARE_BLUEPRINT_SETFUNCTION(float, TransmittanceMinLightElevationAngle);
 
 void USkyAtmosphereComponent::SetHoldout(bool bNewHoldout)
 {
