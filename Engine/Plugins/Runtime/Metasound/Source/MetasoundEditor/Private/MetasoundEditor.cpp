@@ -2376,6 +2376,18 @@ namespace Metasound
 				FExecuteAction::CreateSP(this, &FEditor::DuplicateSelectedMemberItems),
 				FCanExecuteAction::CreateSP(this, &FEditor::CanDuplicateSelectedMemberItems));
 
+			ToolkitCommands->MapAction(FGenericCommands::Get().Copy,
+				FExecuteAction::CreateSP(this, &FEditor::CopySelectedMemberItems),
+				FCanExecuteAction::CreateSP(this, &FEditor::CanCopySelectedMemberItems));
+
+			ToolkitCommands->MapAction(FGenericCommands::Get().Cut,
+				FExecuteAction::CreateSP(this, &FEditor::CutSelectedMemberItems),
+				FCanExecuteAction::CreateSP(this, &FEditor::CanCutSelectedMemberItems));
+
+			ToolkitCommands->MapAction(FGenericCommands::Get().Paste,
+				FExecuteAction::CreateSP(this, &FEditor::PasteSelectedMemberItems),
+				FCanExecuteAction::CreateSP(this, &FEditor::CanPasteSelectedMemberItems));
+
 			ToolkitCommands->MapAction(
 				FEditorCommands::Get().UpdateNodeClass,
 				FExecuteAction::CreateSP(this, &FEditor::UpdateSelectedNodeClasses));
@@ -3847,6 +3859,175 @@ namespace Metasound
 			}
 		}
 
+		bool FEditor::CanCopySelectedMemberItems() const
+		{
+			if (!GraphMembersMenu.IsValid())
+			{
+				return false;
+			}
+
+			if (!IsGraphEditable())
+			{
+				return false;
+			}
+
+			TArray<TSharedPtr<FEdGraphSchemaAction>> Actions;
+			GraphMembersMenu->GetSelectedActions(Actions);
+
+			if (Actions.IsEmpty())
+			{
+				return false;
+			}
+
+			for (const TSharedPtr<FEdGraphSchemaAction>& Action : Actions)
+			{
+				TSharedPtr<FMetasoundGraphMemberSchemaAction> MetasoundAction = StaticCastSharedPtr<FMetasoundGraphMemberSchemaAction>(Action);
+				if (MetasoundAction.IsValid())
+				{
+					if (const UMetasoundEditorGraphVertex* GraphVertex = Cast<UMetasoundEditorGraphVertex>(MetasoundAction->GetGraphMember()))
+					{
+						if (GraphVertex->IsInterfaceMember())
+						{
+							return false;
+						}
+					}
+				}
+			}
+
+			return true;
+		}
+
+		void FEditor::CopySelectedMemberItems()
+		{
+			if (!GraphMembersMenu.IsValid())
+			{
+				return;
+			}
+
+			TArray<TSharedPtr<FEdGraphSchemaAction>> Actions;
+			GraphMembersMenu->GetSelectedActions(Actions);
+
+			if (Actions.IsEmpty())
+			{
+				return;
+			}
+			
+			TSharedPtr<FMetasoundGraphMemberSchemaAction> MetasoundAction = StaticCastSharedPtr<FMetasoundGraphMemberSchemaAction>(Actions.Last());
+			MetasoundAction->GetGraphMember()->CacheBreadcrumb();
+			FDocumentClipboardUtils::CopyMemberToClipboard(MetasoundAction->GetGraphMember());
+		}
+
+		bool FEditor::CanCutSelectedMemberItems() const
+		{
+			return CanCopySelectedMemberItems() && CanDeleteInterfaceItems();
+		}
+
+		void FEditor::CutSelectedMemberItems()
+		{
+			CopySelectedMemberItems();
+			DeleteSelectedInterfaceItems();
+		}
+
+		bool FEditor::CanPasteSelectedMemberItems() const
+		{
+			if (!GraphMembersMenu.IsValid())
+			{
+				return false;
+			}
+			
+			if (!IsGraphEditable())
+			{
+				return false;
+			}
+
+			FString ClipboardText;			
+			FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+
+			if (ClipboardText.IsEmpty())
+			{
+				return false;
+			}
+
+			if (FDocumentClipboardUtils::CanImportMemberFromText(ClipboardText))
+			{
+				return true;
+			}
+
+			return false;
+		}
+
+		void FEditor::PasteSelectedMemberItems()
+		{
+			const UMetasoundEditorGraphMember* Member = FDocumentClipboardUtils::GetMemberFromClipboard();		
+			if (Member)
+			{
+				if (const UMetasoundEditorGraphVertex* SourceGraphVertex = Cast<UMetasoundEditorGraphVertex>(Member))
+				{
+					UObject* MetaSound = GetMetasoundObject();
+					if (!MetaSound)
+					{
+						return;
+					}
+
+					UMetasoundEditorGraph& Graph = GetMetaSoundGraphChecked();
+					MetaSound->Modify();
+					Graph.Modify();
+
+					FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Frontend::IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&Graph.GetMetasoundChecked());				
+					const FMetasoundEditorGraphVertexBreadcrumb Breadcrumb = SourceGraphVertex->GetBreadcrumb();
+
+					FCreateNodeVertexParams VertexParams;
+					VertexParams.DataType = SourceGraphVertex->GetDataType();
+					VertexParams.AccessType = Breadcrumb.AccessType;
+
+					const EMetasoundFrontendClassType ClassType = SourceGraphVertex->GetClassType();
+
+					if (ClassType == EMetasoundFrontendClassType::Input)
+					{				
+						TArray<FMetasoundFrontendClassInputDefault> InputDefaults;
+						Algo::Transform(Breadcrumb.DefaultLiterals, InputDefaults, [](const TPair<FGuid, FMetasoundFrontendLiteral>& Pair)
+							{
+								return FMetasoundFrontendClassInputDefault(Pair.Key, Pair.Value);
+							});
+
+						FMetasoundFrontendClassInput ClassInput = FGraphBuilder::CreateUniqueClassInput(*MetaSound, VertexParams, InputDefaults, &Breadcrumb.MemberName);
+						ClassInput.Metadata.SetDescription(Breadcrumb.Description);
+						ClassInput.Metadata.SetIsAdvancedDisplay(Breadcrumb.bIsAdvancedDisplay);
+						ClassInput.Metadata.SortOrderIndex = Breadcrumb.SortOrderIndex;
+						
+						DocumentBuilder.AddGraphInput(ClassInput);	
+					}
+					else if (ClassType == EMetasoundFrontendClassType::Output)
+					{
+						FMetasoundFrontendClassOutput ClassOutput = FGraphBuilder::CreateUniqueClassOutput(*MetaSound, VertexParams, &Breadcrumb.MemberName);
+						ClassOutput.Metadata.SetDescription(Breadcrumb.Description);
+						ClassOutput.Metadata.SetIsAdvancedDisplay(Breadcrumb.bIsAdvancedDisplay);
+						ClassOutput.Metadata.SortOrderIndex = Breadcrumb.SortOrderIndex;					
+
+						DocumentBuilder.AddGraphOutput(ClassOutput);
+					}
+				}
+				else if (const UMetasoundEditorGraphVariable* SourceGraphVariable = Cast<UMetasoundEditorGraphVariable>(Member))
+				{
+					UObject* MetaSound = GetMetasoundObject();
+
+					const FMetasoundEditorGraphVariableBreadcrumb Breadcrumb = SourceGraphVariable->GetBreadcrumb();
+
+					Frontend::FVariableHandle FrontendVariable = FGraphBuilder::AddVariableHandle(*MetaSound, SourceGraphVariable->GetDataType(), &Breadcrumb.MemberName);
+					FrontendVariable->SetDescription(Breadcrumb.Description);
+					FrontendVariable->SetLiteral(Breadcrumb.DefaultLiteral);
+
+					if (ensure(FrontendVariable->IsValid()))
+					{
+						UMetasoundEditorGraph& Graph = GetMetaSoundGraphChecked();
+						Graph.FindOrAddVariable(FrontendVariable);
+					}
+				}
+
+				return;
+			}
+		}
+
 		void FEditor::RefreshDetails()
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Editor::FEditor::RefreshDetails);
@@ -4387,6 +4568,23 @@ namespace Metasound
 				if (!Builder->IsPreset())
 				{
 					MenuBuilder.BeginSection("GraphActionMenuSectionActions", LOCTEXT("SectionActionsMenuHeader", "Section Actions"));
+
+					if (const UMetasoundEditorGraphMember* Member = FDocumentClipboardUtils::GetMemberFromClipboard())
+					{
+						FText PasteTooltip;
+
+						if (Member->IsA<UMetasoundEditorGraphVertex>())
+						{
+							PasteTooltip = FText::Format(LOCTEXT("PasteVertexTooltip", "Pastes the {0} to this MetaSound"), Member->GetGraphMemberLabel());
+						}
+						else if (Member->IsA<UMetasoundEditorGraphVariable>())
+						{
+							PasteTooltip = LOCTEXT("PasteVariableTooltip", "Pastes the Variable to this Graph");
+						}
+
+						MenuBuilder.AddMenuEntry(FGenericCommands::Get().Paste, NAME_None, FText::Format(LOCTEXT("PasteMember","Paste {0}"), Member->GetGraphMemberLabel()), PasteTooltip);
+					}
+
 					MenuBuilder.AddMenuEntry(
 						LOCTEXT("DeleteAllUnusedInSection", "Delete Unused Members"),
 						LOCTEXT("DeleteAllUnusedInSectionTooltip", "Delete all Unused Members under this Section"),
@@ -4400,9 +4598,7 @@ namespace Metasound
 			else //Member is selected
 			{
 				MenuBuilder.BeginSection("GraphActionMenuMemberActions", LOCTEXT("MemberActionsMenuHeader", "Member Actions"));
-				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
-				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
 				MenuBuilder.AddMenuEntry(
 					LOCTEXT("JumpToNodesMenuEntry", "Jump to Node(s) in Graph"),
 					LOCTEXT("JumpToNodesMenuEntryTooltip", "Jump to the corresponding node(s) in the MetaSound graph"),
@@ -4410,6 +4606,10 @@ namespace Metasound
 					FUIAction(
 						FExecuteAction::CreateSP(this, &FEditor::JumpToNodesForSelectedInterfaceItem), 
 						FCanExecuteAction::CreateSP(this, &FEditor::CanJumpToNodesForSelectedInterfaceItem)));
+				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
+				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
+				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
+				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 				MenuBuilder.EndSection();
 			}
 

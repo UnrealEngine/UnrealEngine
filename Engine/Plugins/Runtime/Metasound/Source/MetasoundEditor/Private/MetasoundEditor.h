@@ -343,6 +343,24 @@ namespace Metasound::Editor
 		/** Duplicate selected Member items. */
 		void DuplicateSelectedMemberItems();
 
+		/** Whether the currently selected Member item(s) can be copied. */
+		bool CanCopySelectedMemberItems() const;
+
+		/** Copy selected Member items. */
+		void CopySelectedMemberItems();		
+		
+		/** Whether the currently selected Member item(s) can be cut. */
+		bool CanCutSelectedMemberItems() const;
+
+		/** Cut selected Member items. */
+		void CutSelectedMemberItems();
+
+		/** Whether the currently selected Member item(s) can be pasted. */
+		bool CanPasteSelectedMemberItems() const;
+
+		/** Paste selected Member items. */
+		void PasteSelectedMemberItems();
+
 		/** Whether there are nodes to jump to for the currently selected interface item. */
 		bool CanJumpToNodesForSelectedInterfaceItem() const;
 

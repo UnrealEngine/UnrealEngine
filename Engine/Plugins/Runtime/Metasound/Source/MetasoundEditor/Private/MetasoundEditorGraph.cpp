@@ -437,6 +437,17 @@ bool UMetasoundEditorGraphVertex::SetIsAdvancedDisplay(const bool IsAdvancedDisp
 }
 #endif // WITH_EDITORONLY_DATA
 
+void UMetasoundEditorGraphVertex::CacheBreadcrumb()
+{
+	Breadcrumb = { };
+
+	Breadcrumb.MemberName = GetMemberName();
+	Breadcrumb.AccessType = GetVertexAccessType();
+	Breadcrumb.Description = GetDescription();
+	Breadcrumb.SortOrderIndex = GetSortOrderIndex();
+	Breadcrumb.bIsAdvancedDisplay = GetFrontendClassVertex()->GetIsAdvancedDisplay();
+}
+
 Metasound::Frontend::FNodeHandle UMetasoundEditorGraphVertex::GetNodeHandle()
 {
 	using namespace Metasound;
@@ -1015,6 +1026,20 @@ bool UMetasoundEditorGraphInput::Synchronize()
 	return bModified;
 }
 
+void UMetasoundEditorGraphInput::CacheBreadcrumb()
+{
+	Super::CacheBreadcrumb();
+
+	const FMetaSoundFrontendDocumentBuilder& Builder = GetFrontendBuilderChecked();
+	if (const FMetasoundFrontendClassInput* Input = Builder.FindGraphInput(GetMemberName()))
+	{
+		Input->IterateDefaults([this](const FGuid& InPageID, const FMetasoundFrontendLiteral& InLiteral)
+		{
+			Breadcrumb.DefaultLiterals.Add(InPageID, InLiteral);
+		});
+	}
+}
+
 void UMetasoundEditorGraphInput::UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID)
 {
 	using namespace Metasound::Editor;
@@ -1367,6 +1392,15 @@ const FText& UMetasoundEditorGraphVariable::GetGraphMemberLabel() const
 {
 	static const FText Label = LOCTEXT("GraphMemberLabel_Variable", "Variable");
 	return Label;
+}
+
+void UMetasoundEditorGraphVariable::CacheBreadcrumb()
+{
+	Breadcrumb = { };
+
+	Breadcrumb.MemberName = GetMemberName();
+	Breadcrumb.DefaultLiteral = GetVariableHandle()->GetLiteral();
+	Breadcrumb.Description = GetDescription();
 }
 
 Metasound::Frontend::FVariableHandle UMetasoundEditorGraphVariable::GetVariableHandle()

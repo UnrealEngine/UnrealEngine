@@ -43,6 +43,45 @@ namespace Metasound
 	} // namespace Editor
 } // namespace Metasound
 
+USTRUCT()
+struct FMetasoundEditorGraphMemberBreadcrumb
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FName MemberName;
+
+	UPROPERTY()
+	FText Description;
+};
+
+USTRUCT()
+struct FMetasoundEditorGraphVertexBreadcrumb : public FMetasoundEditorGraphMemberBreadcrumb
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	EMetasoundFrontendVertexAccessType AccessType = EMetasoundFrontendVertexAccessType::Unset;
+
+	UPROPERTY()
+	TMap<FGuid, FMetasoundFrontendLiteral> DefaultLiterals;
+
+	UPROPERTY()
+	bool bIsAdvancedDisplay = false;
+
+	UPROPERTY()
+	int32 SortOrderIndex = 0;
+};
+
+USTRUCT()
+struct FMetasoundEditorGraphVariableBreadcrumb : public FMetasoundEditorGraphMemberBreadcrumb
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FMetasoundFrontendLiteral DefaultLiteral;
+};
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnMetasoundMemberNameChanged, FGuid /* NodeID */);
 DECLARE_MULTICAST_DELEGATE(FOnMetasoundMemberRenameRequested);
 
@@ -199,6 +238,9 @@ public:
 	/** Whether the displayed default supports paged values or is a single default value (i.e. characterized per page). */
 	virtual bool IsDefaultPaged() const { return false; }
 
+	/** Cache breadcrumb data before copying member to the clipboard*/
+	virtual void CacheBreadcrumb() { };
+
 #if WITH_EDITOR
 	virtual void PostEditUndo() override;
 #endif // WITH_EDITOR
@@ -271,7 +313,11 @@ public:
 	virtual void SetMemberName(const FName& InNewName, bool bPostTransaction) override;
 	virtual void SetDisplayName(const FText& InNewName, bool bPostTransaction) override;
 	virtual bool Synchronize() override;
+	virtual void CacheBreadcrumb() override;
 	/* ~End UMetasoundEditorGraphMember interface */
+
+	/** Returns Breadcrumb data of this Vertex*/
+	const FMetasoundEditorGraphVertexBreadcrumb& GetBreadcrumb() const { return Breadcrumb; };
 
 	/** Version of interface membership, or invalid version if not an interface member. */
 	virtual const FMetasoundFrontendVersion& GetInterfaceVersion() const;
@@ -312,6 +358,11 @@ public:
 	virtual bool CanRename() const override;
 
 	friend class Metasound::Editor::FEditor;
+
+protected:
+
+	UPROPERTY()
+	FMetasoundEditorGraphVertexBreadcrumb Breadcrumb;
 };
 
 UCLASS()
@@ -334,6 +385,7 @@ public:
 	virtual void SetVertexAccessType(EMetasoundFrontendVertexAccessType InNewAccessType, bool bPostTransaction) override;
 	virtual void SetMemberName(const FName& InNewName, bool bPostTransaction) override;
 	virtual bool Synchronize() override;
+	virtual void CacheBreadcrumb() override;
 	virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr) override;
 	virtual EMetasoundFrontendVertexAccessType GetVertexAccessType() const override;
 
@@ -407,6 +459,7 @@ public:
 
 	virtual void ResetToClassDefault() override;
 	virtual bool Synchronize() override;
+	virtual void CacheBreadcrumb() override;
 	virtual void UpdateFrontendDefaultLiteral(bool bPostTransaction, const FGuid* InPageID = nullptr) override;
 
 	virtual TArray<UMetasoundEditorGraphMemberNode*> GetNodes() const override;
@@ -416,10 +469,18 @@ public:
 
 	const FGuid& GetVariableID() const;
 
+	/**Returns Breadcrumb data of this Variable*/
+	const FMetasoundEditorGraphVariableBreadcrumb& GetBreadcrumb() const { return Breadcrumb; };
+
 	Metasound::Frontend::FVariableHandle GetVariableHandle();
 	Metasound::Frontend::FConstVariableHandle GetConstVariableHandle() const;
 
 	virtual bool CanRename() const override;
+
+protected:
+
+	UPROPERTY()
+	FMetasoundEditorGraphVariableBreadcrumb Breadcrumb;
 
 protected:
 	UE_DEPRECATED(5.5, "No longer supported in favor of internal Editor::FGraphBuilder API which is actively being transitioned to using Document Builder API")

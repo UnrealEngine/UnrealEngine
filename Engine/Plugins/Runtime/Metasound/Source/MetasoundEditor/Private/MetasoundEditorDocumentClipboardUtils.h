@@ -25,6 +25,15 @@ namespace Metasound::Editor
 	{
 		static TArray<UEdGraphNode*> PasteClipboardString(const FText& InTransactionText, const FString& InClipboardString, const FVector2D& InLocation, UObject& OutMetaSound, FDocumentPasteNotifications& OutNotifications);
 
+		/** Copy MetasoundMember to Clipboard*/
+		static void CopyMemberToClipboard(class UMetasoundEditorGraphMember* Content);
+
+		/** Return MetasoundMember that is in Clipboard, if any*/
+		static const UMetasoundEditorGraphMember* GetMemberFromClipboard();
+
+		/** Whether the string can be imported to a MetasoundMember */
+		static const bool CanImportMemberFromText(const FString& TextToImport);
+
 	private:
 		static void ProcessPastedCommentNodes(FMetasoundAssetBase& OutAsset, const TArrayView<UMetasoundEditorGraphCommentNode*> CommentNodes);
 

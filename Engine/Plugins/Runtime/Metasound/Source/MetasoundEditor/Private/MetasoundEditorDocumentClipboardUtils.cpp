@@ -4,12 +4,15 @@
 
 #include "Algo/Transform.h"
 #include "EdGraphUtilities.h"
+#include "Exporters/Exporter.h"
+#include "Factories.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Logging/TokenizedMessage.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundFrontendSearchEngine.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "ScopedTransaction.h"
-
+#include "UnrealExporter.h"
 
 namespace Metasound::Editor
 {
@@ -397,6 +400,38 @@ namespace Metasound::Editor
 		}
 	}
 
+	class FMemberClipboardObjectTextFactory : public FCustomizableTextObjectFactory
+	{
+	public:
+
+		FMemberClipboardObjectTextFactory()
+			: FCustomizableTextObjectFactory(GWarn)
+			, Member(nullptr)
+		{
+		}
+
+		class UMetasoundEditorGraphMember* Member;
+
+	protected:
+
+		virtual bool CanCreateClass(UClass* InObjectClass, bool& bOmitSubObjs) const override
+		{
+			if (InObjectClass->IsChildOf(UMetasoundEditorGraphMember::StaticClass()))
+			{
+				return true;
+			}
+			return false;
+		}
+
+		virtual void ProcessConstructedObject(UObject* CreatedObject) override
+		{
+			if (CreatedObject->IsA<UMetasoundEditorGraphMember>())
+			{
+				Member = CastChecked<UMetasoundEditorGraphMember>(CreatedObject);
+			}
+		}
+	};
+
 	void FDocumentClipboardUtils::ProcessPastedNodeConnections(FMetasoundAssetBase& OutAsset, TArray<UMetasoundEditorGraphNode*>& OutPastedNodes)
 	{
 		using namespace Frontend;
@@ -484,5 +519,39 @@ namespace Metasound::Editor
 		PastedNodes.Append(MoveTemp(PastedCommentNodes));
 
 		return PastedNodes;
+	}
+
+	void FDocumentClipboardUtils::CopyMemberToClipboard(UMetasoundEditorGraphMember* Content)
+	{
+		// Clear the mark state for saving.
+		UnMarkAllObjects(EObjectMark(OBJECTMARK_TagExp | OBJECTMARK_TagImp));
+
+		// Export the clipboard to text.
+		FStringOutputDevice Archive;
+		const FExportObjectInnerContext Context;
+		UExporter::ExportToOutputDevice(&Context, Content, nullptr, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, Content->GetOuter());
+		FPlatformApplicationMisc::ClipboardCopy(*Archive);
+	}
+
+	const UMetasoundEditorGraphMember* FDocumentClipboardUtils::GetMemberFromClipboard()
+	{
+		// Get the text from the clipboard.
+		FString ClipboardText;
+		FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+
+		FMemberClipboardObjectTextFactory Factory;
+		if (Factory.CanCreateObjectsFromText(ClipboardText))
+		{
+			Factory.ProcessBuffer(GetTransientPackage(), RF_Transactional, ClipboardText);
+			return Factory.Member;
+		}
+		
+		return nullptr;
+	}
+
+	const bool FDocumentClipboardUtils::CanImportMemberFromText(const FString& TextToImport)
+	{
+		FMemberClipboardObjectTextFactory Factory;
+		return Factory.CanCreateObjectsFromText(TextToImport);
 	}
 } // namespace Metasound::Editor
