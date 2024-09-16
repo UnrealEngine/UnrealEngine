@@ -2288,10 +2288,12 @@ public:
     CExprSubtype(TSRef<CExpressionBase>&& InnerTypeAst): CExprUnaryTypeFormer(Move(InnerTypeAst)) {}
 
     virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Invoke_Subtype; }
-    virtual CUTF8String GetErrorDesc() const override { return "subtype(..)"; }
+    virtual CUTF8String GetErrorDesc() const override { return _bRequiresCastable ? "castable_subtype(..)" : "subtype(..)"; }
     virtual bool operator==(const CExpressionBase& Other) const override { return false; }
     
     const CTypeType& GetSubtypeType() const;
+
+    bool _bRequiresCastable = false;
 };
 
 // Get or create a tuple tuple based on `tuple(type1, type2, ...)`

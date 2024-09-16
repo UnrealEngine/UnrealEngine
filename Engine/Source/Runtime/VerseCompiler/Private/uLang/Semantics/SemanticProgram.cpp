@@ -294,7 +294,7 @@ const CTypeBase* CSemanticProgram::InstantiateTaskType(const CTypeBase* TypeArgu
     const CFunctionType* InstTaskType = SemanticTypeUtils::Instantiate(TaskFunction->_Signature.GetFunctionType());
     // `task` does not make use of the negative part of the type argument.  Any
     // type at or above `TypeArgument` will do.
-    bool bConstrained = SemanticTypeUtils::Constrain(&GetOrCreateTypeType(&_anyType, TypeArgument), &InstTaskType->GetParamsType());
+    bool bConstrained = SemanticTypeUtils::Constrain(&GetOrCreateTypeType(&_anyType, TypeArgument, ERequiresCastable::No), &InstTaskType->GetParamsType());
     ULANG_ASSERTF(bConstrained, "Expected %s <= t for task(t)", TypeArgument->AsCode(ETypeSyntaxPrecedence::Comparison).AsCString());
     const CTypeType& ParamTypeType = InstTaskType->GetParamsType().GetNormalType().AsChecked<CTypeType>();
     const CFlowType* ParamNegativeFlowType = ParamTypeType.NegativeType()->AsFlowType();
@@ -426,14 +426,15 @@ COptionType& CSemanticProgram::GetOrCreateOptionType(const CTypeBase* ValueType)
     return *OptionType;
 }
 
-CTypeType& CSemanticProgram::GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType)
+CTypeType& CSemanticProgram::GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType, const ERequiresCastable RequiresCastable)
 {
     ULANG_ASSERTF(NegativeType, "Unexpected null value type for negative type");
     ULANG_ASSERTF(PositiveType, "Unexpected null value type for negative type");
-    CTypeType* TypeType = _TypeTypes.Find({NegativeType, PositiveType});
+
+    CTypeType* TypeType = _TypeTypes.Find({NegativeType, PositiveType, RequiresCastable });
     if (!TypeType)
     {
-        TURef<CTypeType> NewTypeType = TURef<CTypeType>::New(*this, NegativeType, PositiveType);
+        TURef<CTypeType> NewTypeType = TURef<CTypeType>::New(*this, NegativeType, PositiveType, RequiresCastable);
         TypeType = NewTypeType;
         _TypeTypes.Add(Move(NewTypeType));
     }
@@ -443,6 +444,11 @@ CTypeType& CSemanticProgram::GetOrCreateTypeType(const CTypeBase* NegativeType, 
 CTypeType& CSemanticProgram::GetOrCreateSubtypeType(const CTypeBase* NegativeType)
 {
     return GetOrCreateTypeType(&_falseType, NegativeType);
+}
+
+CTypeType& CSemanticProgram::GetOrCreateCastableSubtypeType(const CTypeBase* NegativeType)
+{
+    return GetOrCreateTypeType(&_falseType, NegativeType, ERequiresCastable::Yes);
 }
 
 CTupleType& CSemanticProgram::GetOrCreateTupleType(CTupleType::ElementArray&& Elements)
@@ -658,7 +664,7 @@ void CSemanticProgram::PopulateCoreAPI()
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     // Create and cache built-in types
-    _typeType = &GetOrCreateTypeType(&_falseType, &_anyType);
+    _typeType = &GetOrCreateTypeType(&_falseType, &_anyType, ERequiresCastable::No);
     CModule& VerseDotOrgModule = CreateModule(GetSymbols()->AddChecked("Verse.org"));
     VerseDotOrgModule.SetAccessLevel({SAccessLevel::EKind::Public});
     _VerseModule = &VerseDotOrgModule.CreateModule(GetSymbols()->AddChecked("Verse"));
@@ -825,6 +831,13 @@ void CSemanticProgram::PopulateCoreAPI()
         _nativeCallClass->_Definition->AddAttributeClass(_attributeScopeFunction);
         _nativeCallClass->_Definition->AddAttributeClass(_attributeScopeName);
         _nativeCallClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
+    }
+    _castableClass = CreateAttributeClass("castable", _attributeClass);
+    {
+        _castableClass->_Definition->AddAttributeClass(_attributeScopeClass);
+        _castableClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
+        _castableClass->_Definition->AddAttributeClass(_attributeScopeInterface);
+        _castableClass->_Definition->AddAttributeClass(_attributeScopeInterfaceMacro);
     }
     _constructorClass = CreateAttributeClass("constructor", _attributeClass);
     {
@@ -1054,8 +1067,8 @@ void CSemanticProgram::PopulateCoreAPI()
         TSRef<CFunction> NewFunction = _BuiltinSnippet->CreateFunction(FunctionName);
         TSRef<CTypeVariable> Type = NewFunction->CreateTypeVariable(
             _Symbols->AddChecked("t"),
-            &GetOrCreateTypeType(&_falseType, &_comparableType));
-        Type->_NegativeType = &GetOrCreateTypeType(&_falseType, &_comparableType);
+            &GetOrCreateTypeType(&_falseType, &_comparableType, ERequiresCastable::No));
+        Type->_NegativeType = &GetOrCreateTypeType(&_falseType, &_comparableType, ERequiresCastable::No);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({Type.Get(), &_comparableType}),
             *Type,
@@ -1267,7 +1280,7 @@ void CSemanticProgram::PopulateCoreAPI()
         _ArrayRefCallOp->AddAttributeClass(_intrinsicClass);
     }
 
-    CTypeType& ComparableSubtypeType = GetOrCreateTypeType(&_falseType, &_comparableType);
+    CTypeType& ComparableSubtypeType = GetOrCreateTypeType(&_falseType, &_comparableType, ERequiresCastable::No);
 
     //
     // Map generics
@@ -1413,7 +1426,7 @@ void CSemanticProgram::PopulateCoreAPI()
 
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({ExplicitKeyType->GetType(), ExplicitValueType->GetType()}),
-            GetOrCreateTypeType(&MapType, &NegativeMapType),
+            GetOrCreateTypeType(&MapType, &NegativeMapType, ERequiresCastable::No),
             ConvergesEffectSet,
             {KeyType, NegativeKeyType, ValueType, NegativeValueType},
             true);
@@ -1455,7 +1468,7 @@ void CSemanticProgram::PopulateCoreAPI()
     // `FitsInPlayer`
     //
     {
-        const CTypeType& PersistableSubtypeType = GetOrCreateTypeType(&_falseType, &_persistableType);
+        const CTypeType& PersistableSubtypeType = GetOrCreateTypeType(&_falseType, &_persistableType, ERequiresCastable::No);
         _FitsInPlayerMap = _BuiltinSnippet->CreateFunction(_IntrinsicSymbols._FuncNameFitsInPlayerMap);
         TSRef<CTypeVariable> ValType = _FitsInPlayerMap->CreateTypeVariable(
             _Symbols->AddChecked("t"),
@@ -1618,7 +1631,7 @@ void CSemanticProgram::ValidateEffectDescriptorTable(const TMap<const CClass*, S
 
             const SEffectDescriptor* TargetDescriptor = DescriptorTable.Find(TargetClass);
             ULANG_ASSERTF(TargetDescriptor != nullptr, "All mutually exclusive effect classes must also have a descriptor in the table - `%s` is missing", TargetClass->Definition()->AsNameCString());
-            ULANG_ASSERTF(TargetDescriptor->_MutualExclusions.Contains(SourceClass), "All mutual exlusion relationships must be reciprocated - `%s` lacks `%s`", TargetClass->Definition()->AsNameCString(), SourceClass->Definition()->AsNameCString());
+            ULANG_ASSERTF(TargetDescriptor->_MutualExclusions.Contains(SourceClass), "All mutual exclusion relationships must be reciprocated - `%s` lacks `%s`", TargetClass->Definition()->AsNameCString(), SourceClass->Definition()->AsNameCString());
         }
 
         ULANG_ASSERTF(_AllEffectClasses.Contains(SourceClass), "All effect classes must be in both the descriptor table and the all-effects list", SourceClass->Definition()->AsNameCString());

@@ -101,7 +101,8 @@ CUTF8String CTypeType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TA
         {
             return "type";
         }
-        return CUTF8String("subtype(%s)", PositiveType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable).AsCString());
+        const char* const KeywordString = RequiresCastable() ? "castable_subtype" : "subtype";
+        return CUTF8String("%s(%s)", KeywordString, PositiveType.AsCodeRecursive(ETypeSyntaxPrecedence::List, VisitedFlowTypes, bLinkable).AsCString());
     }
     if (_PositiveType == &GetProgram()._anyType)
     {
@@ -612,7 +613,7 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
         // types and need not be instantiated.  This will cease to be true once
         // non-constructor closed-world functions are supported (the result type
         // of such a function may point to a negative type if the result is an
-        // instantiated parameteric function); or if the `type` macro is
+        // instantiated parametric function); or if the `type` macro is
         // supported with arbitrary values.  For example,
         // @code
         // Identity(X:t):t = X

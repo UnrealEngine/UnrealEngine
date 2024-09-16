@@ -269,6 +269,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3675, Error,   ErrSemantic_ProfileOnlyAllowedInFunctions,     "") \
     v(3676, Error,   ErrSemantic_PackageRoleMismatch,               "") \
     v(3677, Error,   ErrSemantic_NativePackageDependencyCycle,      "") \
+    v(3678, Error,   ErrSemantic_TypeNotMarkedAsCastable,         	"") \
     /* Assembler errors */ \
     v(9000, Error,   ErrAssembler_Internal,                         "Assembler encountered an internal error") \
     v(9001, Error,   ErrAssembler_Unsupported,                      "Assembler cannot generate code because target architecture does not allow it") \

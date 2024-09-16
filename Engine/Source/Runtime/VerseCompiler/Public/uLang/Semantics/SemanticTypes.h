@@ -129,6 +129,8 @@ public:
 
     virtual bool CanBeCustomAccessorDataType() const = 0;
 
+    virtual bool RequiresCastable() const { return false; }
+
     /**
      * Converts this class into its source code string equivalent, for use in error messages.
      * This is essentially a disassembly of the internal language data-structures into source code.
@@ -322,15 +324,18 @@ using CPathType = CGlobalType<ETypeKind::Path>;
 using CRangeType = CGlobalType<ETypeKind::Range>;
 using CPersistableType = CGlobalType<ETypeKind::Persistable>;
 
+enum class ERequiresCastable { No, Yes, Negative, Positive };
+
 class VERSECOMPILER_API CTypeType : public CNormalType
 {
 public:
     static const ETypeKind StaticTypeKind = ETypeKind::Type;
 
-    CTypeType(CSemanticProgram& Program, const CTypeBase* NegativeType, const CTypeBase* PositiveType)
+    CTypeType(CSemanticProgram& Program, const CTypeBase* NegativeType, const CTypeBase* PositiveType, const ERequiresCastable RequiresCastable = ERequiresCastable::Positive)
         : CNormalType(StaticTypeKind, Program)
         , _NegativeType(NegativeType)
         , _PositiveType(PositiveType)
+        , _RequiresCastable(RequiresCastable)
     {
     }
 
@@ -350,42 +355,58 @@ public:
 
     const CTypeBase* PositiveType() const { return _PositiveType; }
 
+    virtual bool RequiresCastable() const override 
+    { 
+        switch (_RequiresCastable)
+        {
+        case ERequiresCastable::No: return false;
+        case ERequiresCastable::Yes: return true;
+        case ERequiresCastable::Negative: return _NegativeType->RequiresCastable();
+        case ERequiresCastable::Positive: return _PositiveType->RequiresCastable();
+        }
+
+        ULANG_UNREACHABLE();
+    }
+
     struct Key
     {
         const CTypeBase* NegativeType;
         const CTypeBase* PositiveType;
+        const ERequiresCastable RequiresCastable;
 
         friend bool operator==(const Key& Left, const Key& Right)
         {
             return
                 Left.NegativeType == Right.NegativeType &&
-                Left.PositiveType == Right.PositiveType;
+                Left.PositiveType == Right.PositiveType && 
+                Left.RequiresCastable == Right.RequiresCastable;
         }
 
         friend bool operator!=(const Key& Left, const Key& Right)
         {
             return
                 Left.NegativeType != Right.NegativeType ||
-                Left.PositiveType != Right.PositiveType;
+                Left.PositiveType != Right.PositiveType ||
+                Left.RequiresCastable != Right.RequiresCastable;
         }
 
         friend bool operator<(const Key& Left, const Key& Right)
         {
-            if (Left.NegativeType < Right.NegativeType)
+            if (Left.NegativeType == Right.NegativeType)
             {
-                return true;
+                if (Left.PositiveType == Right.PositiveType)
+                {
+                    return Left.RequiresCastable < Right.RequiresCastable;
+                }
+                return Left.PositiveType < Right.PositiveType;
             }
-            if (Right.NegativeType < Left.NegativeType)
-            {
-                return false;
-            }
-            return Left.PositiveType < Right.PositiveType;
+            return Left.NegativeType < Right.NegativeType;
         }
     };
 
     operator Key() const
     {
-        return {_NegativeType, _PositiveType};
+        return { _NegativeType, _PositiveType, _RequiresCastable };
     }
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
@@ -393,6 +414,7 @@ public:
 private:
     const CTypeBase* _NegativeType;
     const CTypeBase* _PositiveType;
+    const ERequiresCastable _RequiresCastable;
 };
 
 /// Class defining instance and class objects
@@ -915,6 +937,8 @@ public:
     virtual CUTF8String AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const override;
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; }
+
+    virtual bool RequiresCastable() const override { return _Child->RequiresCastable(); }
 
 private:
     ETypePolarity _Polarity;

@@ -158,6 +158,34 @@ bool CInterface::IsUnique() const
     return false;
 }
 
+bool CInterface::HasCastableAttribute() const
+{
+    return _EffectAttributable.HasAttributeClass(GetProgram()._castableClass, GetProgram());
+}
+
+const CNominalType* CInterface::FindExplicitlyCastableBase() const
+{
+    if (HasCastableAttribute())
+    {
+        return this;
+    }
+
+    for (const CInterface* Interface : _SuperInterfaces)
+    {
+        if (Interface->HasCastableAttribute())
+        {
+            return Interface;
+        }
+
+        if (const CNominalType* Result = Interface->FindExplicitlyCastableBase())
+        {
+            return Result;
+        }
+    }
+
+    return nullptr;
+}
+
 const CNormalType& CInstantiatedInterface::CreateNormalType() const
 {
     if (CInterface* InstInterface = InstantiateInterface(*_Interface, GetPolarity(), GetSubstitutions()))

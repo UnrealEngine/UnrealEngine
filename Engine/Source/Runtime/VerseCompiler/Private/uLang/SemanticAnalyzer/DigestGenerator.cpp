@@ -1067,9 +1067,9 @@ private:
                 Clause::EForm::NoSemicolonOrNewline));
     }
 
-    TSRef<Verse::Vst::Node> GenerateForSubtypeType(const CTypeBase* NegativeType) const
+    TSRef<Verse::Vst::Node> GenerateForSubtypeType(const CTypeBase* NegativeType, bool bRequiresCastable) const
     {
-        return GenerateForTypeInvocation("subtype", NegativeType);
+        return GenerateForTypeInvocation(bRequiresCastable ? "castable_subtype" : "subtype", NegativeType);
     }
 
     TSRef<Verse::Vst::Node> GenerateForSupertypeType(const CTypeBase* PositiveType) const
@@ -1218,7 +1218,7 @@ private:
                 {
                     return TSRef<Identifier>::New("type", NullWhence());
                 }
-                return GenerateForSubtypeType(TypeType.PositiveType());
+                return GenerateForSubtypeType(TypeType.PositiveType(), TypeType.RequiresCastable());
             }
             if (PositiveType.IsA<CAnyType>())
             {

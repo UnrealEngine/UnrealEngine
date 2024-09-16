@@ -63,7 +63,7 @@ CClass::CClass(CClass* PositiveClass)
 
 const CTypeType* CClass::GetTypeType() const
 {
-    return &GetProgram().GetOrCreateTypeType(this->_NegativeClass, this);
+    return &GetProgram().GetOrCreateTypeType(this->_NegativeClass, this, ERequiresCastable::No);
 }
 
 bool CClass::IsAbstract() const
@@ -130,6 +130,37 @@ const CClass* CClass::FindInitialConcreteBase() const
         }
     }
     return Result;
+}
+
+bool CClass::HasCastableAttribute() const
+{
+    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._castableClass, GetProgram());
+}
+
+const CNominalType* CClass::FindExplicitlyCastableBase() const
+{
+    for (const CClass* Class = this; Class != nullptr; Class = Class->_Superclass)
+    {
+        if (Class->HasCastableAttribute())
+        {
+            return Class;
+        }
+    }
+
+    for (const CInterface* Interface : _SuperInterfaces)
+    {
+        if (Interface->HasCastableAttribute())
+        {
+            return Interface;
+        }
+
+        if (const CNominalType* Result = Interface->FindExplicitlyCastableBase())
+        {
+            return Result;
+        }
+    }
+
+    return nullptr;
 }
 
 SAccessLevel CClass::GetDefaultDefinitionAccessLevel() const

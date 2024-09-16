@@ -122,6 +122,15 @@ public:
     virtual bool IsPersistenceCompatConstraint() const override { return false; }
 
     bool IsUnique() const;
+
+    /// Does this interface hold a castable attribute?
+    bool HasCastableAttribute() const;
+
+    /// Return first class in the inheritance chain that contains the castable attribute. Otherwise null
+    const CNominalType* FindExplicitlyCastableBase() const;
+
+    /// Is this interface castable either by having a castable attribute or inheriting one
+    bool IsExplicitlyCastable() const { return FindExplicitlyCastableBase() != nullptr; }
 };
 
 class VERSECOMPILER_API CInstantiatedInterface : public CInstantiatedType

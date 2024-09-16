@@ -293,6 +293,7 @@ public:
     CClass* _intrinsicClass{nullptr};    // <intrinsic> - implementation is generated inline by backend
     CClass* _nativeClass{nullptr};       // <native> - native body/implementation in C++
     CClass* _nativeCallClass{nullptr};   // <native_callable> - script function which can be called from C++
+    CClass* _castableClass{nullptr};     // <castable> - enforces that a class or interface is castable - effectively non-parametric
 
     CClass* _suspendsClass{nullptr};     // <suspends> - a durational, coroutine function
     CClass* _decidesClass{nullptr};      // <decides> - failure effect
@@ -491,8 +492,9 @@ public:
     CPointerType& GetOrCreatePointerType(const CTypeBase* NegativeValueType, const CTypeBase* PositiveValueType);
     CReferenceType& GetOrCreateReferenceType(const CTypeBase* NegativeValueType, const CTypeBase* PositiveValueType);
     COptionType& GetOrCreateOptionType(const CTypeBase* ValueType);
-    CTypeType& GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType);
+    CTypeType& GetOrCreateTypeType(const CTypeBase* NegativeType, const CTypeBase* PositiveType, const ERequiresCastable RequiresCastable = ERequiresCastable::Positive);
     CTypeType& GetOrCreateSubtypeType(const CTypeBase* PositiveType);
+    CTypeType& GetOrCreateCastableSubtypeType(const CTypeBase* PositiveType);
     CTupleType& GetOrCreateTupleType(CTupleType::ElementArray&& Elements);
     CTupleType& GetOrCreateTupleType(
         CTupleType::ElementArray&& Elements,

@@ -21,6 +21,7 @@
     DECLARE_RESERVED_SYMBOL(Branch, u8"branch", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                  \
     DECLARE_RESERVED_SYMBOL(Break, u8"break", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \
     DECLARE_RESERVED_SYMBOL(Case, u8"case", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                      \
+    DECLARE_RESERVED_SYMBOL(CastableSubtype, u8"castable_subtype", EIsReservedSymbolResult::ReservedFuture, Verse::Version::Primordial, 3200)                             \
     DECLARE_RESERVED_SYMBOL(Char16, u8"char16", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                  \
     DECLARE_RESERVED_SYMBOL(Char32, u8"char32", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                  \
     DECLARE_RESERVED_SYMBOL(Char8, u8"char8", EIsReservedSymbolResult::Reserved, Verse::Version::Primordial, VerseFN::UploadedAtFNVersion::Primordial)                    \

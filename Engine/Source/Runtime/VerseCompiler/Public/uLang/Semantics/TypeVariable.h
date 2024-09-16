@@ -55,6 +55,8 @@ public:
     const CTypeBase* GetType() const { return _Type; }
     void SetType(const CTypeBase* Type) { _Type = Type; }
 
+    virtual bool RequiresCastable() const override { return _Type->RequiresCastable(); }
+
     virtual EComparability GetComparability() const override
     {
         const CTypeType* TypeType = GetType() ? GetType()->GetNormalType().AsNullable<CTypeType>() : nullptr;

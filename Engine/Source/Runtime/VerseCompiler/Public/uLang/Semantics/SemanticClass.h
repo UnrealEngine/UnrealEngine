@@ -14,6 +14,7 @@
 #include "uLang/Semantics/SemanticScope.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
 #include "uLang/Semantics/StructOrClass.h"
+#include "uLang/Semantics/TypeVariable.h"
 #include "uLang/Semantics/VisitStamp.h"
 
 namespace uLang
@@ -126,6 +127,15 @@ public:
     /// Is this class concrete either by having a concrete attribute or inheriting one
     bool IsConcrete() const { return FindConcreteBase() != nullptr; }
 
+    /// Does this class hold a castable attribute?
+    bool HasCastableAttribute() const;
+
+    /// Return first class in the inheritance chain that contains the castable attribute. Otherwise null
+    const CNominalType* FindExplicitlyCastableBase() const;
+
+    /// Is this class castable either by having a castable attribute or inheriting one
+    bool IsExplicitlyCastable() const { return FindExplicitlyCastableBase() != nullptr; }
+
     // CScope interface
     virtual CSymbol GetScopeName() const override { return Definition()->GetName(); }
     virtual const CTypeBase* ScopeAsType() const override { return this; }
@@ -220,6 +230,16 @@ public:
     }
 
     virtual bool CanBeCustomAccessorDataType() const override { return false; };
+
+    virtual bool RequiresCastable() const override 
+    {
+        bool bRequiresCastable = false;
+        for (const STypeVariableSubstitution& Substitution : GetSubstitutions())
+        {
+            bRequiresCastable = bRequiresCastable || Substitution._TypeVariable->RequiresCastable();
+        }
+        return bRequiresCastable; 
+    }
 
 protected:
     virtual const CNormalType& CreateNormalType() const override;
