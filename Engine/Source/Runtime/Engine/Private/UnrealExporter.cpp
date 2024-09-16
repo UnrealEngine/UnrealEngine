@@ -32,7 +32,7 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogExporter, Log, All);
 
-namespace Private
+namespace UnrealExporterPrivate
 {
 	FOverriddenPropertySet* GetOverriddenProperties(UObject& Object)
 	{
@@ -488,7 +488,7 @@ void UExporter::EmitBeginObject( FOutputDevice& Ar, UObject* Obj, uint32 PortFla
 			Ar.Logf(TEXT(" Archetype=%s"), *FObjectPropertyBase::GetExportPath(Archetype, nullptr, /*ExportRootScope =*/nullptr, (PortFlags | PPF_Delimited) & ~PPF_ExportsNotFullyQualified));
 		}
 
-		if (FOverriddenPropertySet* ObjectOverriddenProperties = Private::GetOverriddenProperties(*Obj))
+		if (FOverriddenPropertySet* ObjectOverriddenProperties = UnrealExporterPrivate::GetOverriddenProperties(*Obj))
 		{
 			const EOverriddenPropertyOperation Operation = ObjectOverriddenProperties->GetOverriddenPropertyOperation((FArchiveSerializedPropertyChain*)nullptr, (FProperty*)nullptr);
 			Ar.Logf(TEXT(" OverriddenOperation=%s"), *GetOverriddenOperationString(Operation));
@@ -704,7 +704,7 @@ void ExportProperties
 {
 	check(ObjectClass != NULL);
 
-	FOverriddenPropertySet* OverriddenProperties = Object ? Private::GetOverriddenProperties(*(UObject*)Object) : nullptr;
+	FOverriddenPropertySet* OverriddenProperties = Object ? UnrealExporterPrivate::GetOverriddenProperties(*(UObject*)Object) : nullptr;
 	FEnableOverridableSerializationScope Scope(OverriddenProperties!= nullptr, OverriddenProperties);
 
 	for (FProperty* Property = ObjectClass->PropertyLink; Property; Property = Property->PropertyLinkNext)
