@@ -5,6 +5,8 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetDataTagMap.h"
 #include "Async/Async.h"
+#include "Misc/TransactionallySafeCounter.h"
+#include "HAL/ThreadSafeCounter.h"
 
 struct FAssetRegistrySerializationOptions;
 
@@ -72,7 +74,7 @@ namespace FixedTagPrivate
 		explicit FStore(uint32 InIndex) : Index(InIndex) {}
 		~FStore();
 
-		mutable FThreadSafeCounter RefCount;
+		mutable TTransactionallySafeCounter<FThreadSafeCounter> RefCount;
 	};
 
 	struct FOptions
