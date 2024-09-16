@@ -216,24 +216,91 @@ UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const char* (const char*, int), st
 UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const char* (const char*, const char*), strstr);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(strlen);
 
-long RTFM_strtol(char const* String, char** EndPtr, int Radix) throw()
-{
-    if (nullptr != EndPtr)
-    {
-        FContext* Context = FContext::Get();
-        Context->RecordWrite(EndPtr, sizeof(char*));
-    }
-
-    return strtol(String, EndPtr, Radix);
-}
-UE_AUTORTFM_REGISTER_OPEN_FUNCTION(strtol);
-
 UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const wchar_t* (const wchar_t*, wchar_t), wcschr);
 UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(wchar_t* (wchar_t*, wchar_t), wcschr);
 UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(wchar_t* (wchar_t*, const wchar_t*), wcsstr);
 UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const wchar_t*(const wchar_t*, const wchar_t*), wcsstr);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(wcscmp);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(wcslen);
+
+template<typename RETURN, typename CHAR, RETURN FN(const CHAR*, CHAR**)>
+RETURN RTFM_StringToFloat(const CHAR* String, CHAR** EndPtr) throw()
+{
+    if (nullptr != EndPtr)
+    {
+        FContext* Context = FContext::Get();
+        Context->RecordWrite(EndPtr, sizeof(CHAR*));
+    }
+    return FN(String, EndPtr);
+}
+
+template<typename RETURN, typename CHAR, RETURN FN(const CHAR*, CHAR**, int)>
+RETURN RTFM_StringToInt(const CHAR* String, CHAR** EndPtr, int Radix) throw()
+{
+    if (nullptr != EndPtr)
+    {
+        FContext* Context = FContext::Get();
+        Context->RecordWrite(EndPtr, sizeof(CHAR*));
+    }
+    return FN(String, EndPtr, Radix);
+}
+
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(strtol, (RTFM_StringToInt<long, char, strtol>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstod, (RTFM_StringToFloat<double, wchar_t, wcstod>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstof, (RTFM_StringToFloat<float, wchar_t, wcstof>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstold, (RTFM_StringToFloat<long double, wchar_t, wcstold>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstol, (RTFM_StringToInt<long, wchar_t, wcstol>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstoll, (RTFM_StringToInt<long long, wchar_t, wcstoll>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstoul, (RTFM_StringToInt<unsigned long, wchar_t, wcstoul>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(wcstoull, (RTFM_StringToInt<unsigned long long, wchar_t, wcstoull>));
+
+#if PLATFORM_WINDOWS
+template<typename RETURN, typename CHAR, RETURN FN(const CHAR*, CHAR**, _locale_t)>
+RETURN RTFM_StringToFloat(const CHAR* String, CHAR** EndPtr, _locale_t Locale)
+{
+    if (nullptr != EndPtr)
+    {
+        FContext* Context = FContext::Get();
+        Context->RecordWrite(EndPtr, sizeof(CHAR*));
+    }
+    return FN(String, EndPtr, Locale);
+}
+
+template<typename RETURN, typename CHAR, RETURN FN(const CHAR*, CHAR**, int, _locale_t)>
+RETURN RTFM_StringToInt(const CHAR* String, CHAR** EndPtr, int Radix, _locale_t Locale)
+{
+    if (nullptr != EndPtr)
+    {
+        FContext* Context = FContext::Get();
+        Context->RecordWrite(EndPtr, sizeof(CHAR*));
+    }
+    return FN(String, EndPtr, Radix, Locale);
+}
+
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(_wcstoi64, (RTFM_StringToInt<long long, wchar_t, _wcstoi64>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(_wcstoui64, (RTFM_StringToInt<unsigned long long, wchar_t, _wcstoui64>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(_wcstod_l, (RTFM_StringToFloat<double, wchar_t, _wcstod_l>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(_wcstof_l, (RTFM_StringToFloat<float, wchar_t, _wcstof_l>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(_wcstold_l, (RTFM_StringToFloat<long double, wchar_t, _wcstold_l>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(_wcstol_l, (RTFM_StringToInt<long, wchar_t, _wcstol_l>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(_wcstoll_l, (RTFM_StringToInt<long long, wchar_t, _wcstoll_l>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(_wcstoul_l, (RTFM_StringToInt<unsigned long, wchar_t, _wcstoul_l>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(_wcstoull_l, (RTFM_StringToInt<unsigned long long, wchar_t, _wcstoull_l>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(_wcstoi64_l, (RTFM_StringToInt<long long, wchar_t, _wcstoi64_l>));
+UE_AUTORTFM_REGISTER_OPEN_FUNCTION_EXPLICIT(_wcstoui64_l, (RTFM_StringToInt<unsigned long long, wchar_t, _wcstoui64_l>));
+
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(_wtof);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(_wtof);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(_wtol);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(_wtoll);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(_wtoi);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(_wtoi64);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(_wtof_l);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(_wtol_l);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(_wtoll_l);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(_wtoi_l);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(_wtoi64_l);
+#endif
 
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(iswupper);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(iswlower);
