@@ -14,17 +14,18 @@ class FHttpHostBuilder
 {
 public:
     // accept a semicolon seperated list of hosts to pick from
-	void AddFromString(const FAnsiStringView HostList);
-	void AddFromString(FString HostList);
+	void AddFromString(FAnsiStringView HostList);
+	void AddFromString(FStringView HostList);
 
 	// a url that is expected to host a /status/peers endpoint with endpoints we should attempt to use
-	void AddFromEndpoint(const FAnsiStringView HostUrl, const FAnsiStringView AccessToken);
+	void AddFromEndpoint(FAnsiStringView HostUrl, FAnsiStringView AccessToken);
 
-	FString GetHostCandidatesString();
+	// produces a string of all the host candidates used for display purposes
+	FString GetHostCandidatesString() const;
 
 	bool ResolveHost(double WarningTimeoutSeconds, double TimeoutSeconds, FAnsiStringBuilderBase& OutHost, double& OutLatency);
 private:
-	bool BenchmarkHostList(const TArray<FString> HostCandidates, double WarningTimeoutSeconds, double TimeoutSeconds, FAnsiStringBuilderBase& OutHost, double& OutLatency);
+	static bool BenchmarkHostList(TConstArrayView<FString> HostCandidates, double WarningTimeoutSeconds, double TimeoutSeconds, FAnsiStringBuilderBase& OutHost, double& OutLatency);
 
 	TArray<FString> HostCandidates;
 };
