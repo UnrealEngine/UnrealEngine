@@ -87807,6 +87807,12 @@
     <File Name="Engine/Plugins/ChaosVD/Resources/icon_tab_WorldOutliner_16x.png" Hash="a75cd5062896f0a4d028de8ef372695c55f33ecf" />
     <File Name="Engine/Plugins/ChaosVD/Resources/lock-unlocked.svg" Hash="f26ff850012d9914e209eaeaa79bcb68670c8a02" />
     <File Name="Engine/Plugins/ChaosVD/Resources/lock.svg" Hash="8ccdc51475e93ac619623e4a69c8433dcc7a8233" />
+    <File Name="Engine/Plugins/Chooser/Content/ChooserIcon_16.svg" Hash="32c2c1241bf8a0ead1315e32fe0b1aadfd63a1a0" />
+    <File Name="Engine/Plugins/Chooser/Content/ChooserIcon_24.svg" Hash="5eb87571afc03c29bac50e70812eb67f67e96163" />
+    <File Name="Engine/Plugins/Chooser/Content/Fallback.svg" Hash="d1e10fa768531ad297b8649fba74df5f472f0c42" />
+    <File Name="Engine/Plugins/Chooser/Content/ProxyAnimSequence_64.svg" Hash="4da1762483bb185ac9a5e4ee42dfd7b2da069ca6" />
+    <File Name="Engine/Plugins/Chooser/Content/ProxyAsset_64.svg" Hash="c712c05797ae0703371e1510809ce6d60f0a3cbf" />
+    <File Name="Engine/Plugins/Chooser/Content/ProxyTable_64.svg" Hash="ac26a253c83d8f0bc4014beaa52a6f0e98cf2ccb" />
     <File Name="Engine/Plugins/Compositing/Composure/Content/Blueprints/BP_BlueprintHelpersLibrary.uasset" Hash="bf3def6560ef360b9263642d501539246dd7f6e9" />
     <File Name="Engine/Plugins/Compositing/Composure/Content/Blueprints/CompositingElements/BP_CgCaptureCompElement.uasset" Hash="5470fed0cbad8f3690cab58f2fa5825d510f4bcf" />
     <File Name="Engine/Plugins/Compositing/Composure/Content/Blueprints/CompositingElements/BP_CgMatteCompElement.uasset" Hash="8b0a529d4627c153f4361cc4f0be9a2439074bb7" />
@@ -90267,12 +90273,6 @@
     <File Name="Engine/Plugins/Experimental/ChaosVehiclesPlugin/Resources/ChaosVehicles_64x.png" Hash="286035347754153a63b67f78b597cbf7fe7d81cb" />
     <File Name="Engine/Plugins/Experimental/ChaosVehiclesPlugin/Resources/Icon128.png" Hash="a38a02eb5f0cef16372071efb166e82afc1a09b8" />
     <File Name="Engine/Plugins/Experimental/CharacterAI/Resources/Icon128.png" Hash="6f537ab2de19e3a48a5002a634c342d93d94d8c0" />
-    <File Name="Engine/Plugins/Experimental/Chooser/Content/ChooserIcon_16.svg" Hash="32c2c1241bf8a0ead1315e32fe0b1aadfd63a1a0" />
-    <File Name="Engine/Plugins/Experimental/Chooser/Content/ChooserIcon_24.svg" Hash="5eb87571afc03c29bac50e70812eb67f67e96163" />
-    <File Name="Engine/Plugins/Experimental/Chooser/Content/Fallback.svg" Hash="d1e10fa768531ad297b8649fba74df5f472f0c42" />
-    <File Name="Engine/Plugins/Experimental/Chooser/Content/ProxyAnimSequence_64.svg" Hash="4da1762483bb185ac9a5e4ee42dfd7b2da069ca6" />
-    <File Name="Engine/Plugins/Experimental/Chooser/Content/ProxyAsset_64.svg" Hash="c712c05797ae0703371e1510809ce6d60f0a3cbf" />
-    <File Name="Engine/Plugins/Experimental/Chooser/Content/ProxyTable_64.svg" Hash="ac26a253c83d8f0bc4014beaa52a6f0e98cf2ccb" />
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/AttachMount/M_CineCameraAttachMount_Preview.uasset" Hash="c80e11573b5faefe05b317850a69fbfa44189461" />
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/AttachMount/M_CineCameraAttachMount_PreviewBack.uasset" Hash="fff8cb8249154cb2eaef4d56ce653f2e1c2f223e" />
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/AttachMount/SM_CineCameraAttachMount_PreviewMesh.uasset" Hash="1c18dcd5968a8ff4bcba85c2ee67813da570f8e4" />
