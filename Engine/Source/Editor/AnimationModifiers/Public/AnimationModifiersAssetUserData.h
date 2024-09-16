@@ -8,11 +8,11 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
+#include "AnimationModifier.h"
 
 #include "AnimationModifiersAssetUserData.generated.h"
 
 class FArchive;
-class UAnimationModifier;
 class UObject;
 template <typename T> struct TObjectPtr;
 

@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimationModifiersAssetUserData.h"
-#include "AnimationModifier.h"
 #include "AnimationModifierHelpers.h"
 #include "UObject/UObjectThreadContext.h"
 
