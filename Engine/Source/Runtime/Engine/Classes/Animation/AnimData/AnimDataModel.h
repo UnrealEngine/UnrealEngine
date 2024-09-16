@@ -83,7 +83,11 @@ protected:
 	virtual void OnNotify(const EAnimDataModelNotifyType& NotifyType, const FAnimDataModelNotifPayload& Payload) override {}
 	virtual void LockEvaluationAndModification() const override final {}
 	virtual bool TryLockEvaluationAndModification() const override final { return true; }
-	virtual void UnlockEvaluationAndModification() const override final {}
+	virtual void UnlockEvaluationAndModification() const override final {}	
+	virtual bool& GetPopulationFlag() override final
+	{
+		return bPopulated;
+	}
 	/** End IAnimationDataModel overrides */
 
 private:

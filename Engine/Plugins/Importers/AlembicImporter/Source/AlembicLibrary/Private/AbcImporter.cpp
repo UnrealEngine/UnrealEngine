@@ -703,6 +703,8 @@ TArray<UObject*> FAbcImporter::ImportAsSkeletalMesh(UObject* InParent, EObjectFl
 		Controller.OpenBracket(LOCTEXT("ImportAsSkeletalMesh", "Importing Alembic Animation"), bShouldTransact);
 		Controller.InitializeModel();
 
+		IAnimationDataModel::FReimportScope ReimportScope(Sequence->GetDataModel());
+
 		const FFrameRate FrameRate(FMath::RoundToInt(AbcFile->GetFramerate()), 1);
 		Controller.SetFrameRate(FrameRate, bShouldTransact);	
 		const FFrameNumber FrameNumber = FrameRate.AsFrameNumber(AbcFile->GetImportLength());

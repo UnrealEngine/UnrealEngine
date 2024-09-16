@@ -128,6 +128,18 @@ class IAnimationDataModel
 public:
 	GENERATED_BODY()
 
+#if WITH_EDITOR
+	// RAII helper to allow repopulating data model without warnings during reimporting
+	struct FReimportScope
+	{
+		FReimportScope(IAnimationDataModel* InModel) : PopulationFlagGuard(InModel->GetPopulationFlag(), false)
+		{
+		}
+	private:
+		TGuardValue<bool> PopulationFlagGuard;
+	};
+#endif // WITH_EDITOR
+
 	/**
 	* @return	Total length of play-able animation data 
 	*/
@@ -383,7 +395,8 @@ protected:
 
 	virtual void LockEvaluationAndModification() const = 0;
 	virtual bool TryLockEvaluationAndModification() const = 0;
-	virtual void UnlockEvaluationAndModification() const = 0;	
+	virtual void UnlockEvaluationAndModification() const = 0;
+	virtual bool& GetPopulationFlag() = 0;
 	
 	struct FModelNotifier;
 	virtual IAnimationDataModel::FModelNotifier& GetNotifier() = 0;

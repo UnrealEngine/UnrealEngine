@@ -134,6 +134,11 @@ protected:
 	{
 		EvaluationLock.Unlock();
 	}
+
+	virtual bool& GetPopulationFlag() override final
+	{
+		return bPopulated;
+	}
 	/** End IAnimationDataModel overrides */
 	
 	/** Controller helper functionality */

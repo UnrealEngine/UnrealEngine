@@ -1646,6 +1646,7 @@ bool UnFbx::FFbxImporter::ImportAnimation(USkeleton* Skeleton, UAnimSequence * D
 	float PreviousSequenceLength = DestSeq->GetPlayLength();
 
 	const bool bShouldTransact = bReimport;
+	IAnimationDataModel::FReimportScope ReimportScope(DestSeq->GetDataModel());
 	IAnimationDataController& Controller = DestSeq->GetController();
 	Controller.OpenBracket(LOCTEXT("ImportAnimation_Bracket", "Importing Animation"), bShouldTransact);
 
