@@ -412,6 +412,15 @@ void UExponentialHeightFogComponent::SetRenderInMainPass(bool bValue)
 	}
 }
 
+void UExponentialHeightFogComponent::SetSkyAtmosphereAmbientContributionColorScale(FLinearColor NewValue)
+{
+	if (SkyAtmosphereAmbientContributionColorScale != NewValue)
+	{
+		SkyAtmosphereAmbientContributionColorScale = NewValue;
+		MarkRenderStateDirty();
+	}
+}
+
 void UExponentialHeightFogComponent::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);

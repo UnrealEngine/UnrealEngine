@@ -310,6 +310,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetRenderInMainPass(bool bValue);
 
+	UFUNCTION(BlueprintCallable, Category="Rendering|DirectionalInscattering")
+	ENGINE_API void SetSkyAtmosphereAmbientContributionColorScale(FLinearColor NewValue);
+
 protected:
 	//~ Begin UActorComponent Interface.
 	ENGINE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
