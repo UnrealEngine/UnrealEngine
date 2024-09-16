@@ -7,6 +7,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimCurveCompressionCodec_ACL)
 
+#include "AnimationCompression.h"
 #include "Animation/AnimCurveUtils.h"
 #include "AnimationCompression.h"
 
