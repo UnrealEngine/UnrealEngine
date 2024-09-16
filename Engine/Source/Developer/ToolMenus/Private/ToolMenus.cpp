@@ -1770,7 +1770,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				true,
 				Block.TutorialHighlightName,
 				VisibilityOverride,
-				ToolbarLabelOverride
+				ToolbarLabelOverride,
+				Block.ToolBarData.PlacementOverride
 			);
 		}
 	}
@@ -1790,7 +1791,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				Block.ToolBarData.bSimpleComboBox,
 				Block.TutorialHighlightName,
 				VisibilityOverride,
-				ToolbarLabelOverride
+				ToolbarLabelOverride,
+				Block.ToolBarData.PlacementOverride
 			);
 		}
 		else
@@ -1807,7 +1809,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				Block.ToolBarData.bSimpleComboBox,
 				Block.TutorialHighlightName,
 				VisibilityOverride,
-				ToolbarLabelOverride
+				ToolbarLabelOverride,
+				Block.ToolBarData.PlacementOverride
 			);
 
 			// Also add any top-level flagged children to the toolbar.

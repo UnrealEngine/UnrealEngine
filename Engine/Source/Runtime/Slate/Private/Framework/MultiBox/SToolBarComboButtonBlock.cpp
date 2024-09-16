@@ -16,7 +16,8 @@ FToolBarComboButtonBlock::FToolBarComboButtonBlock(
 	const TAttribute<FText>& InToolTip,
 	const TAttribute<FSlateIcon>& InIcon,
 	bool bInSimpleComboBox,
-	TAttribute<FText> InToolbarLabelOverride
+	TAttribute<FText> InToolbarLabelOverride,
+	TAttribute<EMenuPlacement> InPlacementOverride
 )
 	: FMultiBlock(InAction, NAME_None, EMultiBlockType::ToolBarComboButton)
 	, MenuContentGenerator(InMenuContentGenerator)
@@ -24,6 +25,7 @@ FToolBarComboButtonBlock::FToolBarComboButtonBlock(
 	, ToolbarLabelOverride(InToolbarLabelOverride)
 	, ToolTip(InToolTip)
 	, Icon(InIcon)
+	, PlacementOverride(InPlacementOverride)
 	, LabelVisibility()
 	, bSimpleComboBox(bInSimpleComboBox)
 	, bForceSmallIcons(false)
@@ -32,7 +34,6 @@ FToolBarComboButtonBlock::FToolBarComboButtonBlock(
 
 void FToolBarComboButtonBlock::CreateMenuEntry(FMenuBuilder& MenuBuilder) const
 {
-	FName IconName;
 	FText EntryLabel = Label.Get();
 	if ( EntryLabel.IsEmpty() )
 	{
@@ -218,6 +219,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 		.ComboButtonStyle(ComboStyle)
 		.ButtonStyle(ButtonStyle)
 		.ToolTipText(ToolBarComboButtonBlock->ToolTip)
+		.MenuPlacement(ToolBarComboButtonBlock->PlacementOverride)
 		.ForegroundColor(this, &SToolBarComboButtonBlock::OnGetForegroundColor)
 		// Route the content generator event
 		.OnGetMenuContent(this, &SToolBarComboButtonBlock::OnGetMenuContent)
@@ -226,7 +228,6 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 			ButtonContent
 		]
 	];
-
 
 	FMargin Padding = ToolBarStyle.ComboButtonPadding;
 	if (ToolBarComboButtonBlock->bSimpleComboBox)

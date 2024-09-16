@@ -66,6 +66,9 @@ public:
 
 	/** Whether this toolbar should always use small icons, regardless of the current settings. */
 	bool bForceSmallIcons;
+
+	/** Optional override placement to customize menu placement once opened via e.g. a toolbar menu button */
+	TAttribute<EMenuPlacement> PlacementOverride;
 };
 
 

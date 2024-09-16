@@ -585,13 +585,14 @@ void FToolBarBuilder::AddComboButton(
 	bool bInSimpleComboBox,
 	FName InTutorialHighlightName,
 	TAttribute<EVisibility> InVisibilityOverride,
-	TAttribute<FText> InToolbarLabelOverride
+	TAttribute<FText> InToolbarLabelOverride,
+	TAttribute<EMenuPlacement> InPlacementOverride
 )
 {
 	ApplySectionBeginning();
 
 	TSharedRef<FToolBarComboButtonBlock> NewToolBarComboButtonBlock(new FToolBarComboButtonBlock(
-		InAction, InMenuContentGenerator, InLabelOverride, InToolTipOverride, InIconOverride, bInSimpleComboBox, InToolbarLabelOverride
+		InAction, InMenuContentGenerator, InLabelOverride, InToolTipOverride, InIconOverride, bInSimpleComboBox, InToolbarLabelOverride, InPlacementOverride
 	));
 
 	if ( LabelVisibility.IsSet() )

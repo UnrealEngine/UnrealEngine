@@ -40,7 +40,8 @@ public:
 		const TAttribute<FText>& InToolTip = TAttribute<FText>(),
 		const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>(),
 		bool bInSimpleComboBox = false,
-		TAttribute<FText> InToolbarLabelOverride = TAttribute<FText>()
+		TAttribute<FText> InToolbarLabelOverride = TAttribute<FText>(),
+		TAttribute<EMenuPlacement> InPlacementOverride = MenuPlacement_ComboBox
 	);
 
 	/** FMultiBlock interface */
@@ -87,6 +88,9 @@ private:
 
 	/** Optional overridden icon for this tool bar button.  IF not set, then the action's icon will be used instead. */
 	TAttribute<FSlateIcon> Icon;
+
+	/** Optional overriden setting for handling placement */
+	TAttribute<EMenuPlacement> PlacementOverride;
 
 	/** Controls the Labels visibility, defaults to GetIconVisibility if no override is provided */
 	TOptional< EVisibility > LabelVisibility;

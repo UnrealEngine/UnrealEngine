@@ -622,7 +622,8 @@ public:
 		bool bInSimpleComboBox = false,
 		FName InTutorialHighlightName = NAME_None,
 		TAttribute<EVisibility> InVisibilityOverride = TAttribute<EVisibility>(),
-		TAttribute<FText> InToolbarLabelOverride = TAttribute<FText>() );
+		TAttribute<FText> InToolbarLabelOverride = TAttribute<FText>(),
+		TAttribute<EMenuPlacement> InPlacementOverride = TAttribute<EMenuPlacement>());
 
 	/**
 	 * Adds a tool bar stack button
