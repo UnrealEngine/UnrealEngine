@@ -2,6 +2,7 @@
 
 #include "UObject/OverriddenPropertySet.h"
 
+#include "HAL/IConsoleManager.h"
 #include "UObject/OverridableManager.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/PropertyOptional.h"
@@ -19,14 +20,60 @@ DEFINE_LOG_CATEGORY(LogOverridableObject);
 //----------------------------------------------------------------------//
 // FOverridableSerializationLogic
 //----------------------------------------------------------------------//
+
+struct FOverridableSerializationLogicInternalAdapter
+{
+	static void SetCapability(FOverridableSerializationLogic::ECapabilities InCapability, bool bEnable)
+	{
+		if (bEnable)
+		{
+			FOverridableSerializationLogic::Capabilities = FOverridableSerializationLogic::Capabilities | InCapability;
+		}
+		else
+		{
+			FOverridableSerializationLogic::Capabilities = FOverridableSerializationLogic::Capabilities & ~InCapability;
+		}
+	}
+};
+
+namespace Private
+{
+	bool bEnableT3D = false;
+	FAutoConsoleVariableRef CVar_bT3DOverrideSerializationEnabled(
+		TEXT("OverridableSerializationLogic.Capabilities.T3D"),
+		bEnableT3D,
+		TEXT("Enables serialization of override state into/from T3D"),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Variable)
+		{
+			FOverridableManager& Manager = FOverridableManager::Get();
+			FOverridableSerializationLogicInternalAdapter::SetCapability(FOverridableSerializationLogic::ECapabilities::T3DSerialization, bEnableT3D);
+		}));
+}
+
+ENUM_CLASS_FLAGS(FOverridableSerializationLogic::ECapabilities);
+
+FOverridableSerializationLogic::ECapabilities FOverridableSerializationLogic::Capabilities = FOverridableSerializationLogic::ECapabilities::None;
 thread_local bool FOverridableSerializationLogic::bUseOverridableSerialization = false;
 thread_local FOverriddenPropertySet* FOverridableSerializationLogic::OverriddenProperties = nullptr;
+thread_local FPropertyVisitorPath* FOverridableSerializationLogic::OverriddenPortTextPropertyPath = nullptr;
 
-EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenPropertyOperation(const FArchive& Ar, FProperty* Property /*= nullptr*/, uint8* DataPtr /*= nullptr*/, uint8* DefaultValue)
+namespace Private
+{
+	struct FCapabilitiesAutoInitializer
+	{
+		FCapabilitiesAutoInitializer()
+		{
+			FOverridableSerializationLogicInternalAdapter::SetCapability(FOverridableSerializationLogic::ECapabilities::T3DSerialization, bEnableT3D);
+		}
+	};
+
+	static FCapabilitiesAutoInitializer CapabilitiesAutoInitializer;
+}
+
+EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenPropertyOperation(const int32 PortFlags, const FArchiveSerializedPropertyChain* CurrentPropertyChain, FProperty* Property, const void* DataPtr, const void* DefaultValue)
 {
 	checkf(bUseOverridableSerialization, TEXT("Nobody should use this method if it is not setup to use overridable serialization"));
 
-	const FArchiveSerializedPropertyChain* CurrentPropertyChain = Ar.GetSerializedPropertyChain();
 	const FProperty* CurrentProperty = Property ? Property : (CurrentPropertyChain ? CurrentPropertyChain->GetPropertyFromStack(0) : nullptr);
 	if (CurrentProperty && CurrentProperty->HasAnyPropertyFlags(CPF_ExperimentalNeverOverriden))
 	{
@@ -51,7 +98,7 @@ EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenProper
 		if (OverriddenProperties && OverriddenProperties->IsCDOOwningProperty(*CurrentProperty))
 		{
 			// Only need serialize this value if it is different from the default property value
-			if (!CurrentProperty->Identical(DataPtr, DefaultValue, Ar.GetPortFlags()))
+			if (!CurrentProperty->Identical(DataPtr, DefaultValue, PortFlags))
 			{
 				return 	EOverriddenPropertyOperation::Replace;
 			}
@@ -59,6 +106,41 @@ EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenProper
 	}
 	
 	return EOverriddenPropertyOperation::None;
+}
+
+bool FOverridableSerializationLogic::HasCapabilities(ECapabilities InCapabilities)
+{
+	return (Capabilities & InCapabilities) == InCapabilities;
+}
+
+EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenPropertyOperation(const FArchive& Ar, FProperty* Property /*= nullptr*/, uint8* DataPtr /*= nullptr*/, uint8* DefaultValue /*= nullptr*/)
+{
+	const FArchiveSerializedPropertyChain* CurrentPropertyChain = Ar.GetSerializedPropertyChain();
+	return GetOverriddenPropertyOperation(Ar.GetPortFlags(), CurrentPropertyChain, Property, DataPtr, DefaultValue);
+}
+
+EOverriddenPropertyOperation FOverridableSerializationLogic::GetOverriddenPropertyOperationForPortText(const void* DataPtr, const void* DefaultValue, int32 PortFlags)
+{
+	checkf(OverriddenPortTextPropertyPath, TEXT("Expecting an overridden port text path"));
+
+	const FArchiveSerializedPropertyChain CurrentPropertyChain = OverriddenPortTextPropertyPath->ToSerializedPropertyChain();
+	return GetOverriddenPropertyOperation(PortFlags,  &CurrentPropertyChain, nullptr, DataPtr, DefaultValue);
+}
+
+FPropertyVisitorPath* FOverridableSerializationLogic::GetOverriddenPortTextPropertyPath()
+{
+	return OverriddenPortTextPropertyPath;
+}
+
+void FOverridableSerializationLogic::SetOverriddenPortTextPropertyPath(FPropertyVisitorPath& Path)
+{
+	checkf(OverriddenPortTextPropertyPath == nullptr, TEXT("Should not set a path on top of an existing one"));
+	OverriddenPortTextPropertyPath = &Path;
+}
+
+void FOverridableSerializationLogic::ResetOverriddenPortTextPropertyPath()
+{
+	OverriddenPortTextPropertyPath = nullptr;
 }
 
 //----------------------------------------------------------------------//
@@ -91,6 +173,49 @@ FEnableOverridableSerializationScope::~FEnableOverridableSerializationScope()
 	}
 }
 
+//----------------------------------------------------------------------//
+// FOverridableTextImportPropertyPathScope
+//----------------------------------------------------------------------//
+FOverridableTextPortPropertyPathScope::FOverridableTextPortPropertyPathScope(const FProperty* InProperty, int32 InIndex/* = INDEX_NONE*/, EPropertyVisitorInfoType InPropertyInfo /*= EPropertyVisitorInfoType::None*/)
+{
+	if (!FOverridableSerializationLogic::IsEnabled())
+	{
+		return;
+	}
+
+	checkf(InProperty, TEXT("Expecting a valid property ptr"));
+
+	// Save property for comparison in the destructor
+	Property = InProperty;
+
+	FPropertyVisitorPath* Path = FOverridableSerializationLogic::GetOverriddenPortTextPropertyPath();
+	if (!Path)
+	{
+		FOverridableSerializationLogic::SetOverriddenPortTextPropertyPath(DefaultPath);
+		Path = &DefaultPath;
+	}
+
+	Path->Push(FPropertyVisitorInfo(InProperty, InIndex, InPropertyInfo));
+}
+
+FOverridableTextPortPropertyPathScope::~FOverridableTextPortPropertyPathScope()
+{
+	if (Property)
+	{
+		FPropertyVisitorPath* Path = FOverridableSerializationLogic::GetOverriddenPortTextPropertyPath();
+		checkf(Path, TEXT("Expecting a valid path "));
+		checkf(Path->Num(), TEXT("Expecting at least one property in the path"));
+		verifyf(Path->Pop().Property == Property, TEXT("Expecting at the top property to match the one we pushed in the constructor"));
+		if (!Path->Num())
+		{
+			FOverridableSerializationLogic::ResetOverriddenPortTextPropertyPath();
+		}
+	}
+}
+
+//----------------------------------------------------------------------//
+// FOverriddenPropertyNodeID
+//----------------------------------------------------------------------//
 FOverriddenPropertyNodeID::FOverriddenPropertyNodeID(const FProperty* Property)
 	: Object(nullptr)
 {
@@ -178,9 +303,6 @@ int32 FOverriddenPropertyNodeID::ToMapInternalIndex(FScriptMapHelper& MapHelper)
 	return INDEX_NONE;
 }
 
-//----------------------------------------------------------------------//
-// FOverriddenPropertyNodeID
-//----------------------------------------------------------------------//
 void FOverriddenPropertyNodeID::HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map)
 {
 	if (!Object)
@@ -1099,11 +1221,11 @@ void FOverriddenPropertySet::RemoveOverriddenSubProperties(FOverriddenPropertyNo
 	PropertyNode.SubPropertyNodeKeys.Empty();
 }
 
-void FOverriddenPropertySet::CacheArchetype()
+void FOverriddenPropertySet::CacheArchetype(UObject* Archetype /*= nullptr*/)
 {
 	if (!CachedArchetype)
 	{
-		CachedArchetype = Owner->GetArchetype();
+		CachedArchetype = Archetype ? Archetype : Owner->GetArchetype();
 	}
 }
 

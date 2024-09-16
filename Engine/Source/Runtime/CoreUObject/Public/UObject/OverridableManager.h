@@ -92,6 +92,7 @@ enum class EOverriddenState : uint8
 	Added, // This object was added
 };
 
+struct FOverrideManagerCapabilityInterface;
 
 /*
  *************************************************************************************
@@ -132,8 +133,9 @@ public:
 	 * NOTE: ONLY CACHE THE ARCHETYPE POINTER ON OBJECTS THAT ARE ABOUT TO BE REINSTANTIATED.
 	 * This is only a utility method to ensure the archetype is not lost during reinstantiation
 	 * as it renames and changes outers which makes impossible to retrieve it during the process.
-	 * @param Object top cache its archetype */
-	COREUOBJECT_API void CacheArchetype(UObject& Object);
+	 * @param Object top cache its archetype
+	 * @param Archetype to use as a cache, if null it will use GetArchetype on the owner of the specified object */
+	COREUOBJECT_API void CacheArchetype(UObject& Object, UObject* Archetype = nullptr);
 
 	/**
 	 * Return true if this object needs subobject template instantiation

@@ -284,6 +284,7 @@
 #include "UDIMUtilities.h"
 #include "FileHelpers.h"
 #include "StaticMeshOperations.h"
+#include "UObject/OverridableManager.h"
 
 
 DEFINE_LOG_CATEGORY(LogEditorFactories);
@@ -5307,6 +5308,8 @@ void FCustomizableTextObjectFactory::ProcessBuffer(UObject* InParent, EObjectFla
 	int32 NestedDepth     = 0;
 	int32 OmittedOuterObj = 0; // zero signifies "nothing omitted"
 
+	const bool bT3DOverrideEnabled = FOverridableSerializationLogic::HasCapabilities(FOverridableSerializationLogic::ECapabilities::T3DSerialization);
+
 	FString StrLine;
 	while( FParse::Line(&Buffer,StrLine) )
 	{
@@ -5349,6 +5352,14 @@ void FCustomizableTextObjectFactory::ProcessBuffer(UObject* InParent, EObjectFla
 					ObjArchetype = LoadObject<UObject>(nullptr, *ObjArchetypeName, nullptr, LOAD_None, nullptr);
 				}
 
+				FName OverriddenOperationName = NAME_None;
+				TOptional<EOverriddenPropertyOperation> OverriddenOperation;
+				const bool bParsed = FParse::Value(Str,TEXT("OverriddenOperation="),OverriddenOperationName);
+				if (bParsed && bT3DOverrideEnabled)
+				{
+					OverriddenOperation = GetOverriddenOperationFromName(OverriddenOperationName);
+				}
+
 				UObject* ObjectParent = InParent ? InParent : GetParentForNewObject(ObjClass);
 
 				// Make sure we are allowed to create this object
@@ -5363,6 +5374,19 @@ void FCustomizableTextObjectFactory::ProcessBuffer(UObject* InParent, EObjectFla
 
 				// Spawn the object and reset it's archetype
 				UObject* CreatedObject = NewObject<UObject>(ObjectParent, ObjClass, ObjName, Flags, ObjArchetype, !!ObjectParent, &InstanceGraph);
+
+				// Overridable handling
+				if (bT3DOverrideEnabled)
+				{
+					if (OverriddenOperation.IsSet())
+					{
+						FOverridableManager::Get().SetOverriddenProperties(*CreatedObject, OverriddenOperation.GetValue(), /*bNeedsSubObjectTemplateInstantiation*/true);
+					}
+					else
+					{
+						FOverridableManager::Get().Disable(*CreatedObject);
+					}
+				}
 
 				// Get property text for the new object.
 				FString PropText, PropLine;

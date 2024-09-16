@@ -3207,24 +3207,33 @@ public:
 		//disabled
 	}
 
-	void Describe(const FString& InDescription, TFunction<void()> DoWork)
+	void Describe(const TArray<FString> InDescriptions, TFunction<void(int32 /*Iteration*/)> DoWork)
 	{
 		LLM_SCOPE_BYNAME(TEXT("AutomationTest/Framework"));
-		const TSharedRef<FSpecDefinitionScope> ParentScope = DefinitionScopeStack.Last();
-		const TSharedRef<FSpecDefinitionScope> NewScope = MakeShareable(new FSpecDefinitionScope());
-		NewScope->Description = InDescription;
-		ParentScope->Children.Push(NewScope);
 
-		DefinitionScopeStack.Push(NewScope);
-		PushDescription(InDescription);
-		DoWork();
-		PopDescription(InDescription);
-		DefinitionScopeStack.Pop();
-
-		if (NewScope->It.Num() == 0 && NewScope->Children.Num() == 0)
+		for (int32 It = 0; It < InDescriptions.Num(); ++It)
 		{
-			ParentScope->Children.Remove(NewScope);
+			const TSharedRef<FSpecDefinitionScope> ParentScope = DefinitionScopeStack.Last();
+			const TSharedRef<FSpecDefinitionScope> NewScope = MakeShareable(new FSpecDefinitionScope());
+			NewScope->Description = InDescriptions[It];
+			ParentScope->Children.Push(NewScope);
+
+			DefinitionScopeStack.Push(NewScope);
+			PushDescription(InDescriptions[It]);
+			DoWork(It);
+			PopDescription(InDescriptions[It]);
+			DefinitionScopeStack.Pop();
+
+			if (NewScope->It.Num() == 0 && NewScope->Children.Num() == 0)
+			{
+				ParentScope->Children.Remove(NewScope);
+			}
 		}
+	}
+
+	void Describe(const FString& InDescription, TFunction<void()> DoWork)
+	{
+		Describe({InDescription}, [DoWork](int32){DoWork();});
 	}
 
 	void xIt(const FString& InDescription, TFunction<void()> DoWork)
