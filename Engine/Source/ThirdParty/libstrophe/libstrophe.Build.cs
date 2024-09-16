@@ -43,8 +43,8 @@ public class libstrophe : ModuleRules
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			string LibrayPath = Path.Combine(StropheLibRootPath, "Win64", "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName(), ConfigName) + "/";
-			PublicAdditionalLibraries.Add(LibrayPath + "strophe.lib");
+			string PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64/VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName();
+			PublicAdditionalLibraries.Add(Path.Combine(StropheLibRootPath, PlatformSubdir, ConfigName, "strophe.lib"));
 		}
 		else if (Target.IsInPlatformGroup(UnrealPlatformGroup.Unix))
 		{

@@ -4543,7 +4543,12 @@ namespace MemPro
 	int64 Platform::GetHiResTimer()
 	{
 		#ifdef MEMPRO64
-			return (int64)__rdtsc();
+			#ifdef _M_ARM64
+				// this will get CNTVCT_EL0, which appears to be the best replacement on arm
+				return (int)_ReadStatusReg(ARM64_SYSREG(0x3, 0x3, 0xe, 0x0, 0x2));
+			#else
+				return (int64)__rdtsc();
+			#endif
 		#else
 			__asm
 			{

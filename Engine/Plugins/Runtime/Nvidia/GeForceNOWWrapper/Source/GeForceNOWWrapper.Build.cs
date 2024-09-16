@@ -29,7 +29,8 @@ public class GeForceNOWWrapper : ModuleRules
 				   && Target.Type != TargetRules.TargetType.Program
 				   && Target.Configuration != UnrealTargetConfiguration.Unknown
 				   && Target.Configuration != UnrealTargetConfiguration.Debug
-				   && Target.Platform == UnrealTargetPlatform.Win64;
+				   && Target.Platform == UnrealTargetPlatform.Win64
+				   && Target.Architecture != UnrealArch.Arm64;
 				   
 		PublicDefinitions.Add("NV_GEFORCENOW=" + (bNVGFN ? 1 : 0));
 	}

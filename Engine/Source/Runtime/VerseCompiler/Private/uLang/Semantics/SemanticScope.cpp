@@ -17,6 +17,11 @@
 #include "uLang/Semantics/TypeVariable.h"
 #include "uLang/Semantics/VisitStamp.h"
 
+#ifdef _MSC_VER
+// needed for alloca, with arm64
+#include <malloc.h>
+#endif
+
 namespace uLang
 {
 

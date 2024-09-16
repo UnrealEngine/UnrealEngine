@@ -12,7 +12,8 @@ public class portmidi : ModuleRules
 
         if (Target.Platform == UnrealTargetPlatform.Win64)
         {
-            PublicAdditionalLibraries.Add(Target.UEThirdPartySourceDirectory + "portmidi/lib/Win64/portmidi_64.lib");
+			string PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64";
+            PublicAdditionalLibraries.Add(Target.UEThirdPartySourceDirectory + $"portmidi/lib/{PlatformSubdir}/portmidi_64.lib");
         }
         else if (Target.Platform == UnrealTargetPlatform.Mac)
         {
