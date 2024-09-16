@@ -10,8 +10,15 @@
 namespace UE::StateTree::Debug
 {
 
-FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnNodeEnterState_AnyThread;
-FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnNodeExitState_AnyThread;
+FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnConditionEnterState_AnyThread;
+FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnTestCondition_AnyThread;
+FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnConditionExitState_AnyThread;
+FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnEvaluatorEnterTree_AnyThread;
+FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnTickEvaluator_AnyThread;
+FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnEvaluatorExitTree_AnyThread;
+FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnTaskEnterState_AnyThread;
+FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnTickTask_AnyThread;
+FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnTaskExitState_AnyThread;
 
 FStateTreeDebug::FNodeReference::FNodeReference(gsl::not_null<const UStateTree*> InStateTree, FStateTreeIndex16 InNodeIndex)
 	: StateTree(InStateTree)
@@ -19,7 +26,9 @@ FStateTreeDebug::FNodeReference::FNodeReference(gsl::not_null<const UStateTree*>
 {
 }
 
-void FStateTreeDebug::NodeEnterState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
+namespace Private
+{
+void NodeEnter(const FStateTreeExecutionContext& ExecutionContext, FStateTreeDebug::FNodeReference Node, FStateTreeDebug::FNodeDelegate& Delegate)
 {
 	FStateTreeInstanceData* InstanceData = ExecutionContext.GetMutableInstanceData();
 	FGuid NodeId = Node.StateTree->GetNodeIdFromIndex(Node.Index);
@@ -29,11 +38,11 @@ void FStateTreeDebug::NodeEnterState(const FStateTreeExecutionContext& Execution
 		{
 			RuntimeValidation->NodeEnterState(NodeId);
 		}
-		OnNodeEnterState_AnyThread.Broadcast(ExecutionContext, FNodeDelegateArgs{.Node = Node, .NodeId = NodeId});
+		Delegate.Broadcast(ExecutionContext, FStateTreeDebug::FNodeDelegateArgs{ .Node = Node, .NodeId = NodeId });
 	}
 }
 
-void FStateTreeDebug::NodeExitState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
+void NodeExit(const FStateTreeExecutionContext& ExecutionContext, FStateTreeDebug::FNodeReference Node, FStateTreeDebug::FNodeDelegate& Delegate)
 {
 	FStateTreeInstanceData* InstanceData = ExecutionContext.GetMutableInstanceData();
 	FGuid NodeId = Node.StateTree->GetNodeIdFromIndex(Node.Index);
@@ -43,8 +52,64 @@ void FStateTreeDebug::NodeExitState(const FStateTreeExecutionContext& ExecutionC
 		{
 			RuntimeValidation->NodeExitState(NodeId);
 		}
-		OnNodeExitState_AnyThread.Broadcast(ExecutionContext, FNodeDelegateArgs{.Node = Node, .NodeId = NodeId});
+		Delegate.Broadcast(ExecutionContext, FStateTreeDebug::FNodeDelegateArgs{ .Node = Node, .NodeId = NodeId });
 	}
+}
+
+void NodeTick(const FStateTreeExecutionContext& ExecutionContext, FStateTreeDebug::FNodeReference Node, FStateTreeDebug::FNodeDelegate& Delegate)
+{
+	FStateTreeInstanceData* InstanceData = ExecutionContext.GetMutableInstanceData();
+	FGuid NodeId = Node.StateTree->GetNodeIdFromIndex(Node.Index);
+	if (ensure(NodeId.IsValid()))
+	{
+		Delegate.Broadcast(ExecutionContext, FStateTreeDebug::FNodeDelegateArgs{ .Node = Node, .NodeId = NodeId });
+	}
+}
+} //namespace Private
+
+void FStateTreeDebug::ConditionEnterState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
+{
+	Private::NodeEnter(ExecutionContext, Node, OnConditionEnterState_AnyThread);
+}
+
+void FStateTreeDebug::ConditionTest(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
+{
+	Private::NodeTick(ExecutionContext, Node, OnTestCondition_AnyThread);
+}
+
+void FStateTreeDebug::ConditionExitState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
+{
+	Private::NodeExit(ExecutionContext, Node, OnConditionExitState_AnyThread);
+}
+
+void FStateTreeDebug::EvaluatorEnterTree(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
+{
+	Private::NodeEnter(ExecutionContext, Node, OnEvaluatorEnterTree_AnyThread);
+}
+
+void FStateTreeDebug::EvaluatorTick(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
+{
+	Private::NodeTick(ExecutionContext, Node, OnTickEvaluator_AnyThread);
+}
+
+void FStateTreeDebug::EvaluatorExitTree(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
+{
+	Private::NodeExit(ExecutionContext, Node, OnEvaluatorExitTree_AnyThread);
+}
+
+void FStateTreeDebug::TaskEnterState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
+{
+	Private::NodeEnter(ExecutionContext, Node, OnTaskEnterState_AnyThread);
+}
+
+void FStateTreeDebug::TaskTick(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
+{
+	Private::NodeTick(ExecutionContext, Node, OnTickTask_AnyThread);
+}
+
+void FStateTreeDebug::TaskExitState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
+{
+	Private::NodeExit(ExecutionContext, Node, OnTaskExitState_AnyThread);
 }
 
 }//namespace UE::StateTree::Debug
