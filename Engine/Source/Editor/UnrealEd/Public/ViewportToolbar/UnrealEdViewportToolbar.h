@@ -70,6 +70,9 @@ DECLARE_DELEGATE_RetVal_OneParam(bool, FScaleGridCheckboxListIsCheckedDelegate, 
 
 DECLARE_DELEGATE_OneParam(FNumericEntryExecuteActionDelegate, float);
 
+DECLARE_DELEGATE_TwoParams(FOnViewportClientCamSpeedChanged, const TSharedRef<SEditorViewport>&, int32);
+DECLARE_DELEGATE_TwoParams(FOnViewportClientCamSpeedScalarChanged, const TSharedRef<SEditorViewport>&, float);
+
 UNREALED_API TSharedRef<SWidget> BuildRotationGridCheckBoxList(
 	FName InExtentionHook,
 	const FText& InHeading,
@@ -159,6 +162,11 @@ UNREALED_API FToolMenuEntry CreateDefaultShowSubmenu();
 UNREALED_API void AddDefaultShowFlags(UToolMenu* InMenu);
 
 UNREALED_API FToolMenuEntry CreateToggleRealtimeEntry();
+
+UNREALED_API FOnViewportClientCamSpeedChanged& OnViewportClientCamSpeedChanged();
+UNREALED_API FOnViewportClientCamSpeedScalarChanged& OnViewportClientCamSpeedScalarChanged();
+
+UNREALED_API void CreateCameraSpeedMenu(UToolMenu* InMenu);
 
 // Camera Menu Widgets
 TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& InViewport);

@@ -176,41 +176,6 @@ float GetFarViewPlaneValue(const TSharedRef<::SLevelViewport>& InLevelViewport)
 	return ViewportClient.GetFarClipPlaneOverride();
 }
 
-// TODO: properly implement
-void SetCameraSpeed(const TSharedRef<::SLevelViewport>& InLevelViewport, float NewValue)
-{
-}
-
-void SetCameraSpeedScalarValue(const TSharedRef<::SLevelViewport>& InLevelViewport, float NewValue)
-{
-	if (InLevelViewport->GetViewportClient().IsValid())
-	{
-		InLevelViewport->GetViewportClient()->SetCameraSpeedScalar(NewValue);
-
-		// TODO: make sure something like this gets called if needed (e.g. future menus sharing code)
-		// Also, verify where/how to deal with this callback
-		// OnCamSpeedScalarChanged.ExecuteIfBound(NewValue);
-	}
-}
-
-// TODO: properly implement
-float GetCamSpeedSliderPosition(const TSharedRef<::SLevelViewport>& InLevelViewport)
-{
-	return 1.0f;
-}
-
-float GetCamSpeedScalarSliderPosition(const TSharedRef<::SLevelViewport>& InLevelViewport)
-{
-	float CamSpeedScalar = 1.0f;
-
-	if (InLevelViewport->GetViewportClient().IsValid())
-	{
-		CamSpeedScalar = (InLevelViewport->GetViewportClient()->GetCameraSpeedScalar());
-	}
-
-	return CamSpeedScalar;
-}
-
 bool AddJumpToBookmarkMenu(UToolMenu* InMenu, const TWeakPtr<::SLevelViewport>& InViewport)
 {
 	FToolMenuSection& Section =
@@ -2254,104 +2219,6 @@ FToolMenuEntry CreateFarViewPlaneMenu(TWeakPtr<::SLevelViewport> InLevelViewport
 	);
 }
 
-FToolMenuEntry CreateCameraSpeedSlider(TWeakPtr<::SLevelViewport> InLevelViewportWeak)
-{
-	constexpr float MinSpeed = 0.033f;
-	constexpr float MaxSpeed = 32.0f;
-
-	return UnrealEd::CreateNumericEntry(
-		"CameraSpeed",
-		LOCTEXT("CameraSpeedLabel", "Camera Speed"),
-		LOCTEXT("CameraSpeedTooltip", "Camera Speed"),
-		FCanExecuteAction(),
-		UnrealEd::FNumericEntryExecuteActionDelegate::CreateLambda(
-			[InLevelViewportWeak](float InValue)
-			{
-				if (TSharedPtr<::SLevelViewport> LevelViewport = InLevelViewportWeak.Pin())
-				{
-					Private::SetCameraSpeed(LevelViewport.ToSharedRef(), InValue);
-				}
-			}
-		),
-		TAttribute<float>::CreateLambda(
-			[InLevelViewportWeak]()
-			{
-				if (TSharedPtr<::SLevelViewport> Viewport = InLevelViewportWeak.Pin())
-				{
-					return Private::GetCamSpeedSliderPosition(Viewport.ToSharedRef());
-				}
-
-				return 1.0f;
-			}
-		),
-		MinSpeed,
-		MaxSpeed,
-		3
-	);
-}
-
-FToolMenuEntry CreateCameraSpeedScalarSlider(TWeakPtr<::SLevelViewport> InLevelViewportWeak)
-{
-	constexpr float MinSpeed = 1.0f;
-	constexpr float MaxSpeed = 128.0f;
-
-	return UnrealEd::CreateNumericEntry(
-		"CameraSpeedScalar",
-		LOCTEXT("CameraSpeedScalarLabel", "Speed Scalar"),
-		LOCTEXT("CameraSpeedScalarTooltip", "Scalar to increase camera movement range"),
-		FCanExecuteAction(),
-		UnrealEd::FNumericEntryExecuteActionDelegate::CreateLambda(
-			[InLevelViewportWeak](float InValue)
-			{
-				if (TSharedPtr<::SLevelViewport> LevelViewport = InLevelViewportWeak.Pin())
-				{
-					Private::SetCameraSpeedScalarValue(LevelViewport.ToSharedRef(), InValue);
-				}
-			}
-		),
-		TAttribute<float>::CreateLambda(
-			[InLevelViewportWeak]()
-			{
-				if (TSharedPtr<::SLevelViewport> Viewport = InLevelViewportWeak.Pin())
-				{
-					return Private::GetCamSpeedScalarSliderPosition(Viewport.ToSharedRef());
-				}
-
-				return MinSpeed;
-			}
-		),
-		MinSpeed,
-		MaxSpeed,
-		1
-	);
-}
-
-void CreateCameraSpeedMenu(UToolMenu* InMenu)
-{
-	if (!InMenu)
-	{
-		return;
-	}
-
-	FToolMenuSection& Section = InMenu->AddSection("Section");
-
-	ULevelViewportContext* const LevelViewportContext = InMenu->FindContext<ULevelViewportContext>();
-	if (!LevelViewportContext)
-	{
-		return;
-	}
-
-	const TSharedPtr<::SLevelViewport> LevelViewport = LevelViewportContext->LevelViewport.Pin();
-
-	if (!LevelViewport)
-	{
-		return;
-	}
-
-	Section.AddEntry(CreateCameraSpeedSlider(LevelViewport));
-	Section.AddEntry(CreateCameraSpeedScalarSlider(LevelViewport));
-}
-
 void AddCameraActorSelectSection(UToolMenu* InMenu)
 {
 	ULevelViewportContext* const LevelViewportContext = InMenu->FindContext<ULevelViewportContext>();
@@ -2544,7 +2411,7 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 							FNewToolMenuDelegate::CreateLambda(
 								[LevelViewportWeak](UToolMenu* InMenu)
 								{
-									CreateCameraSpeedMenu(InMenu);
+									UE::UnrealEd::CreateCameraSpeedMenu(InMenu);
 								}
 							),
 							false,
@@ -2558,6 +2425,7 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 							}
 						);
 						Entry.SetShowInToolbarTopLevel(true);
+						Entry.ToolBarData.PlacementOverride = MenuPlacement_BelowRightAnchor;
 					}
 
 					PositioningSection.AddSeparator("PositioningSeparator_1");

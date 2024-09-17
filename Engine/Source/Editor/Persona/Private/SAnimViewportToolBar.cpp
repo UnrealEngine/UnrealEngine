@@ -387,8 +387,46 @@ void SAnimViewportToolBar::Construct(const FArguments& InArgs, TSharedPtr<class 
 			.OnCamSpeedChanged(this, &SAnimViewportToolBar::OnCamSpeedChanged)
 			.OnCamSpeedScalarChanged(this, &SAnimViewportToolBar::OnCamSpeedScalarChanged)
 		];
-			
-	
+
+	TWeakPtr<SAnimViewportToolBar> AnimViewportToolbarWeak = SharedThis(this);
+	UE::UnrealEd::OnViewportClientCamSpeedChanged().BindLambda(
+		[AnimViewportToolbarWeak, EditorViewportWeak = InRealViewport.ToWeakPtr()](const TSharedRef<SEditorViewport>& InEditorViewport, int32 InNewValue)
+		{
+			TSharedPtr<SAnimViewportToolBar> AnimViewportToolbar = AnimViewportToolbarWeak.Pin();
+			if (!AnimViewportToolbar)
+			{
+				return;
+			}
+
+			if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
+			{
+				if (EditorViewport == InEditorViewport)
+				{
+					AnimViewportToolbar->OnCamSpeedChanged(InNewValue);
+				}
+			}
+		}
+	);
+
+	UE::UnrealEd::OnViewportClientCamSpeedScalarChanged().BindLambda(
+		[AnimViewportToolbarWeak, EditorViewportWeak = InRealViewport.ToWeakPtr()](const TSharedRef<SEditorViewport>& InEditorViewport, float InNewValue)
+		{
+			TSharedPtr<SAnimViewportToolBar> AnimViewportToolbar = AnimViewportToolbarWeak.Pin();
+			if (!AnimViewportToolbar)
+			{
+				return;
+			}
+
+			if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
+			{
+				if (EditorViewport == InEditorViewport)
+				{
+					AnimViewportToolbar->OnCamSpeedScalarChanged(InNewValue);
+				}
+			}
+		}
+	);
+
 	//@TODO: Need clipping horizontal box: LeftToolbar->AddWrapButton();
 
 	// Create our pinned commands before we bind commands

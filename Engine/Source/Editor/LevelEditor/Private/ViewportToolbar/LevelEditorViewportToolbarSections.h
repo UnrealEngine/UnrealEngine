@@ -16,7 +16,6 @@ namespace UE::LevelEditor
 {
 void CreateCameraSpawnMenu(UToolMenu* InMenu);
 void CreateBookmarksMenu(UToolMenu* InMenu);
-void CreateCameraSpeedMenu(UToolMenu* InMenu);
 void AddCameraActorSelectSection(UToolMenu* InMenu);
 
 FToolMenuEntry CreateFOVMenu(TWeakPtr<SLevelViewport> InLevelViewportWeak);
