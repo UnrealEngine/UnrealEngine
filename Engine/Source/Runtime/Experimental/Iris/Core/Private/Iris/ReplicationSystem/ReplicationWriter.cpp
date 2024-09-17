@@ -3463,7 +3463,7 @@ UDataStream::EWriteResult FReplicationWriter::Write(FNetSerializationContext& Co
 	// https://jira.it.epicgames.com/browse/UE-127371
 	if (HasDataToSend(WriteContext))
 	{
-		if (WriteContext.bHasHugeObjectToSend)
+		if (WriteContext.bHasHugeObjectToSend || (WriteContext.bHasOOBAttachmentsToSend && CanSendObject(ObjectIndexForOOBAttachment)))
 		{
 			WriteResult = UDataStream::EWriteResult::HasMoreData;
 		}
