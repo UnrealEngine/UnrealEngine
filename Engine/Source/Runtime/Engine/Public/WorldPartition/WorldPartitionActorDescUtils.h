@@ -27,6 +27,7 @@ struct FWorldPartitionActorDescUtils
 		FString ToString() const;
 
 		FName PathName;
+		FName BaseClassName;
 		FName NativeClassName;
 		FString AssetData;
 	};

@@ -65,6 +65,7 @@ FWorldPartitionActorDescUtils::FActorDescInitParams::FActorDescInitParams(const 
 	TUniquePtr<FWorldPartitionActorDesc> ActorDesc(InActor->CreateActorDesc());
 
 	PathName = *InActor->GetPathName();
+	BaseClassName = !InActor->GetClass()->IsNative() ? FName(*InActor->GetClass()->GetPathName()) : NAME_None;
 	NativeClassName = *(GetParentNativeClass(InActor->GetClass()))->GetPathName();
 	AssetData = FWorldPartitionActorDescUtils::GetAssetDataFromActorDescriptor(ActorDesc);
 }
@@ -75,6 +76,7 @@ FWorldPartitionActorDescUtils::FActorDescInitParams::FActorDescInitParams(const 
 	if (InString.ParseIntoArray(ParsedAssetData, TEXT(",")))
 	{
 		PathName = *ParsedAssetData[0];
+		BaseClassName = ParsedAssetData.IsValidIndex(3) ? FName(*ParsedAssetData[3]) : NAME_None;
 		NativeClassName = *ParsedAssetData[1];
 		AssetData = *ParsedAssetData[2];
 	}
@@ -82,7 +84,7 @@ FWorldPartitionActorDescUtils::FActorDescInitParams::FActorDescInitParams(const 
 
 FString FWorldPartitionActorDescUtils::FActorDescInitParams::ToString() const
 {
-	return FString::Printf(TEXT("%s,%s,%s"), *PathName.ToString(), *NativeClassName.ToString(), *AssetData);
+	return FString::Printf(TEXT("%s,%s,%s,%s"), *PathName.ToString(), *NativeClassName.ToString(), *AssetData, *BaseClassName.ToString());
 }
 
 FName FWorldPartitionActorDescUtils::ActorMetaDataClassTagName()
