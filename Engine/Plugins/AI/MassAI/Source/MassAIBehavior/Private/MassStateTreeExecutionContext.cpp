@@ -15,12 +15,12 @@ bool CollectExternalData(const FStateTreeExecutionContext& Context, const UState
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTreeProcessorCollectExternalData);
 	
-	const FMassStateTreeExecutionContext& MassContext = static_cast<const FMassStateTreeExecutionContext&>(Context); 
-	const FMassEntityManager& EntityManager = MassContext.GetEntityManager();
-	const UWorld* World = MassContext.GetWorld();
+	const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<const FMassStateTreeExecutionContext&>(Context); 
+	const FMassEntityManager& EntityManager = MassStateTreeContext.GetEntityManager();
+	const UWorld* World = MassStateTreeContext.GetWorld();
 	
 	bool bFoundAll = true;
-	const FMassEntityView EntityView(EntityManager, MassContext.GetEntity());
+	const FMassEntityView EntityView(EntityManager, MassStateTreeContext.GetEntity());
 
 	check(ExternalDataDescs.Num() == OutDataViews.Num());
 
@@ -120,7 +120,7 @@ FMassStateTreeExecutionContext::FMassStateTreeExecutionContext(UObject& InOwner,
 	: FStateTreeExecutionContext(InOwner, InStateTree, InInstanceData, FOnCollectStateTreeExternalData::CreateStatic(UE::MassBehavior::CollectExternalData))
 	, EntityManager(&InEntityManager)
 	, SignalSubsystem(&InSignalSubsystem)
-	, EntitySubsystemExecutionContext(&InContext)
+	, MassEntityExecutionContext(&InContext)
 {
 }
 
@@ -129,6 +129,6 @@ void FMassStateTreeExecutionContext::BeginDelayedTransition(const FStateTreeTran
 	if (SignalSubsystem != nullptr && Entity.IsSet())
 	{
 		// Tick again after the games time has passed to see if the condition still holds true.
-		SignalSubsystem->DelaySignalEntity(UE::Mass::Signals::DelayedTransitionWakeup, Entity, DelayedState.TimeLeft + KINDA_SMALL_NUMBER);
+		SignalSubsystem->DelaySignalEntityDeferred(GetMassEntityExecutionContext(), UE::Mass::Signals::DelayedTransitionWakeup, Entity, DelayedState.TimeLeft + KINDA_SMALL_NUMBER);
 	}
 }

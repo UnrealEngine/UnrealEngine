@@ -20,7 +20,7 @@ public:
 	FMassStateTreeExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData, FMassEntityManager& InEntityManager, UMassSignalSubsystem& InSignalSubsystem, FMassExecutionContext& InContext);
 
 	FMassEntityManager& GetEntityManager() const { check(EntityManager); return *EntityManager; }
-	FMassExecutionContext& GetEntitySubsystemExecutionContext() const { return *EntitySubsystemExecutionContext; }
+	FMassExecutionContext& GetMassEntityExecutionContext() const { return *MassEntityExecutionContext; }
 
 	FMassEntityHandle GetEntity() const { return Entity; }
 	void SetEntity(const FMassEntityHandle InEntity) { Entity = InEntity; }
@@ -34,6 +34,6 @@ protected:
 
 	FMassEntityManager* EntityManager;
 	UMassSignalSubsystem* SignalSubsystem = nullptr;
-	FMassExecutionContext* EntitySubsystemExecutionContext = nullptr;
+	FMassExecutionContext* MassEntityExecutionContext = nullptr;
 	FMassEntityHandle Entity;
 };

@@ -37,12 +37,12 @@ void FMassFindSmartObjectTask::ExitState(FStateTreeExecutionContext& Context, co
 	// Stop any request that are still in flight.
 	if (InstanceData.SearchRequestID.IsSet())
 	{
-		const FMassStateTreeExecutionContext& MassContext = static_cast<FMassStateTreeExecutionContext&>(Context);
+		const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<FMassStateTreeExecutionContext&>(Context);
 		USmartObjectSubsystem& SmartObjectSubsystem = Context.GetExternalData(SmartObjectSubsystemHandle);
 		UMassSignalSubsystem& SignalSubsystem = Context.GetExternalData(MassSignalSubsystemHandle);
 		const FMassSmartObjectHandler MassSmartObjectHandler(
-			MassContext.GetEntityManager(),
-			MassContext.GetEntitySubsystemExecutionContext(),
+			MassStateTreeContext.GetEntityManager(),
+			MassStateTreeContext.GetMassEntityExecutionContext(),
 			SmartObjectSubsystem,
 			SignalSubsystem);
 		MassSmartObjectHandler.RemoveRequest(InstanceData.SearchRequestID);
@@ -80,10 +80,10 @@ EStateTreeRunStatus FMassFindSmartObjectTask::Tick(FStateTreeExecutionContext& C
 	const UWorld* World = Context.GetWorld();
 	USmartObjectSubsystem& SmartObjectSubsystem = Context.GetExternalData(SmartObjectSubsystemHandle);
 	UMassSignalSubsystem& SignalSubsystem = Context.GetExternalData(MassSignalSubsystemHandle);
-	const FMassStateTreeExecutionContext& MassContext = static_cast<FMassStateTreeExecutionContext&>(Context);
+	const FMassStateTreeExecutionContext& MassStateTreeContext = static_cast<FMassStateTreeExecutionContext&>(Context);
 	const FMassSmartObjectHandler MassSmartObjectHandler(
-		MassContext.GetEntityManager(),
-		MassContext.GetEntitySubsystemExecutionContext(),
+		MassStateTreeContext.GetEntityManager(),
+		MassStateTreeContext.GetMassEntityExecutionContext(),
 		SmartObjectSubsystem,
 		SignalSubsystem);
 
@@ -114,7 +114,7 @@ EStateTreeRunStatus FMassFindSmartObjectTask::Tick(FStateTreeExecutionContext& C
 		if (bTimeForNextUpdate || bLaneHasChanged)
 		{
 			// Use lanes if possible for faster queries using zone graph annotations
-			const FMassEntityHandle RequestingEntity = MassContext.GetEntity();
+			const FMassEntityHandle RequestingEntity = MassStateTreeContext.GetEntity();
 			if (LaneLocation != nullptr)
 			{
 				MASSBEHAVIOR_CLOG(!LaneLocation->LaneHandle.IsValid(), Error, TEXT("Always expecting a valid lane from the ZoneGraph movement"));
@@ -151,14 +151,14 @@ EStateTreeRunStatus FMassFindSmartObjectTask::Tick(FStateTreeExecutionContext& C
 			InstanceData.SearchRequestID.Reset();
 
 			// Schedule next update.
-			const FMassEntityHandle Entity = MassContext.GetEntity(); 
+			const FMassEntityHandle Entity = MassStateTreeContext.GetEntity();
 
 			constexpr float SearchIntervalDeviation = 0.1f;
 			const float DelayInSeconds = SearchInterval * FMath::FRandRange(1.0f - SearchIntervalDeviation, 1.0f + SearchIntervalDeviation);
 				
 			InstanceData.NextUpdate = World->GetTimeSeconds() + DelayInSeconds;
 			UMassSignalSubsystem& MassSignalSubsystem = Context.GetExternalData(MassSignalSubsystemHandle);
-			MassSignalSubsystem.DelaySignalEntity(UE::Mass::Signals::SmartObjectRequestCandidates, Entity, DelayInSeconds);
+			MassSignalSubsystem.DelaySignalEntityDeferred(MassStateTreeContext.GetMassEntityExecutionContext(), UE::Mass::Signals::SmartObjectRequestCandidates, Entity, DelayInSeconds);
 		}
 	}
 	

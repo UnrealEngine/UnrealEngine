@@ -4,6 +4,7 @@
 
 #include "MassEntityManager.h"
 #include "MassSubsystemBase.h"
+#include "Misc/MTAccessDetector.h"
 #include "MassSignalSubsystem.generated.h"
 
 namespace UE::MassSignal 
@@ -102,6 +103,9 @@ protected:
 
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override;
+
+	/** Multithreading access detector to validate accesses to the list of delayed signals */
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(DelayedSignalsAccessDetector);
 
 	TMap<FName, UE::MassSignal::FSignalDelegate> NamedSignals;
 

@@ -28,6 +28,8 @@ void UMassSignalSubsystem::Tick(float DeltaTime)
 	CA_ASSUME(CachedWorld);
 	const double CurrentTime = CachedWorld->GetTimeSeconds();
 
+	UE_MT_SCOPED_WRITE_ACCESS(DelayedSignalsAccessDetector);
+
 	for (int i = 0; i < DelayedSignals.Num();)
 	{
 		FDelayedSignal& DelayedSignal = DelayedSignals[i];
@@ -76,6 +78,13 @@ void UMassSignalSubsystem::DelaySignalEntity(FName SignalName, const FMassEntity
 
 void UMassSignalSubsystem::DelaySignalEntities(FName SignalName, TConstArrayView<FMassEntityHandle> Entities, const float DelayInSeconds)
 {
+	// If you hit this ensure
+	// - With another thread trying to delay signal then you can use DelaySignalEntityDeferred/DelaySignalEntitiesDeferred
+	//   if you have access to a FMassExecutionContext.
+	// - With the game thread executing UMassSignalSubsystem::Tick then you need to reorganize your tasks to prevent senders from executing
+	//   at the same time as the subsystem tick.
+	UE_MT_SCOPED_WRITE_ACCESS(DelayedSignalsAccessDetector);
+
 	FDelayedSignal& DelayedSignal = DelayedSignals.Emplace_GetRef();
 	DelayedSignal.SignalName = SignalName;
 	DelayedSignal.Entities = Entities;
