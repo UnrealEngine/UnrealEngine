@@ -4,6 +4,7 @@ using System.Buffers;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq.Expressions;
+using System.Threading.Tasks.Dataflow;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Bundles;
@@ -1073,73 +1074,124 @@ namespace HordeServer.Storage
 			}
 		}
 
+		class GcSweepState
+		{
+			long _score;
+			int _numItemsRemoved;
+
+			public int NumRemovedItems
+				=> _numItemsRemoved;
+
+			public GcSweepState(double score)
+				=> _score = BitConverter.DoubleToInt64Bits(score);
+
+			public double GetNextScore()
+				=> BitConverter.Int64BitsToDouble(Interlocked.Increment(ref _score));
+
+			public void OnRemovedItem()
+				=> Interlocked.Increment(ref _numItemsRemoved);
+		}
+
 		async Task TickGcForNamespaceAsync(NamespaceInfo namespaceInfo, ObjectId lastImportBlobInfoId, DateTime utcNow, bool deleteObjects, CancellationToken cancellationToken)
 		{
-			IStorageNamespace client = this.GetNamespace(namespaceInfo.Id);
+			bool modified = false;
+			using IDisposable? notification = _storageConfig.OnChange((_, _) => modified = true);
 
-			Stopwatch timer = Stopwatch.StartNew();
-			_logger.LogInformation("Running garbage collection for namespace {NamespaceId}...", namespaceInfo.Id);
-			int numItemsRemoved = 0;
+			StorageConfig storageConfig = _storageConfig.CurrentValue;
+			if (storageConfig.EnableGc || storageConfig.EnableGcVerification)
+			{
+				IStorageNamespace client = this.GetNamespace(namespaceInfo.Id);
 
-			double score = GetGcTimestamp(utcNow);
+				Stopwatch timer = Stopwatch.StartNew();
+				_logger.LogInformation("Running garbage collection for namespace {NamespaceId}...", namespaceInfo.Id);
+
+				GcSweepState sweepState = new GcSweepState(GetGcTimestamp(utcNow));
+				RedisSortedSetKey<RedisValue> checkSet = GetGcCheckSet(namespaceInfo.Id);
+
+				// Create a dataflow pipeline for deleting blobs
+				BufferBlock<ObjectId> sourceBlock = new BufferBlock<ObjectId>(
+					new DataflowBlockOptions { BoundedCapacity = 1000, CancellationToken = cancellationToken });
+
+				ActionBlock<ObjectId> deleteBlock = new ActionBlock<ObjectId>(blobInfoId => RemoveBlobIfUnreferencedAsync(namespaceInfo, blobInfoId, sweepState, storageConfig, cancellationToken),
+					new ExecutionDataflowBlockOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken });
+
+				sourceBlock.LinkTo(deleteBlock,
+					new DataflowLinkOptions { PropagateCompletion = true });
+
+				// Push items into the source block
+				double minScore = Double.NegativeInfinity;
+				while (!modified)
+				{
+					long length = await _redisService.GetDatabase().SortedSetLengthAsync(checkSet);
+					int batchSize = (int)Math.Min(length, 1024);
+					_logger.LogInformation("Garbage collection queue for namespace {NamespaceId} ({QueueName}) has {Length} entries; taking {Count}", namespaceInfo.Id, checkSet.Inner, length, batchSize);
+
+					if (length == 0)
+					{
+						break;
+					}
+
+					SortedSetEntry<RedisValue>[] entries = await _redisService.GetDatabase().SortedSetRangeByScoreWithScoresAsync(checkSet, start: minScore, exclude: Exclude.Start, take: batchSize);
+					foreach (SortedSetEntry<RedisValue> entry in entries)
+					{
+						ObjectId blobInfoId = new ObjectId(((byte[]?)entry.ElementValue)!);
+						if (blobInfoId <= lastImportBlobInfoId)
+						{
+							await sourceBlock.SendAsync(blobInfoId, cancellationToken);
+						}
+						minScore = entry.Score;
+					}
+				}
+
+				// Mark the dataflow as complete and wait for it to flush
+				sourceBlock.Complete();
+				await deleteBlock.Completion;
+
+				// Update the 
+				await _gcState.UpdateAsync(state => state.FindOrAddNamespace(namespaceInfo.Id).LastTime = utcNow, cancellationToken);
+				_logger.LogInformation("Finished garbage collection for namespace {NamespaceId} in {TimeSecs}s ({NumItems} removed)", namespaceInfo.Id, timer.Elapsed.TotalSeconds, sweepState.NumRemovedItems);
+			}
+		}
+
+		async Task RemoveBlobIfUnreferencedAsync(NamespaceInfo namespaceInfo, ObjectId blobInfoId, GcSweepState state, StorageConfig storageConfig, CancellationToken cancellationToken)
+		{
+			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickGcForNamespaceAsync)}");
+			span.SetAttribute("BlobId", blobInfoId.ToString());
 
 			RedisSortedSetKey<RedisValue> checkSet = GetGcCheckSet(namespaceInfo.Id);
-			while (_storageConfig.CurrentValue.EnableGc || _storageConfig.CurrentValue.EnableGcVerification)
+			if (!await IsBlobReferencedAsync(blobInfoId, cancellationToken))
 			{
-				long length = await _redisService.GetDatabase().SortedSetLengthAsync(checkSet);
-				int batchSize = (int)Math.Min(length, 1024);
-				_logger.LogInformation("Garbage collection queue for namespace {NamespaceId} ({QueueName}) has {Length} entries; taking {Count}", namespaceInfo.Id, checkSet.Inner, length, batchSize);
-
-				if (length == 0)
+				BlobInfo? info;
+				if (storageConfig.EnableGc)
 				{
-					await _gcState.UpdateAsync(state => state.FindOrAddNamespace(namespaceInfo.Id).LastTime = utcNow, cancellationToken);
-					_logger.LogInformation("Finished garbage collection for namespace {NamespaceId} in {TimeSecs}s ({NumItems} removed)", namespaceInfo.Id, timer.Elapsed.TotalSeconds, numItemsRemoved);
-					break;
+					info = await _blobCollection.FindOneAndDeleteAsync(x => x.Id == blobInfoId, cancellationToken: cancellationToken);
+				}
+				else
+				{
+					info = await _blobCollection.FindOneAndUpdateAsync(x => x.Id == blobInfoId, Builders<BlobInfo>.Update.Set(x => x.GcVersion, CurrentGcVersion), cancellationToken: cancellationToken);
 				}
 
-				RedisValue[] values = await _redisService.GetDatabase().SortedSetRangeByRankAsync(checkSet, 0, batchSize);
-				foreach (RedisValue value in values)
+				if (info != null)
 				{
-					ObjectId blobInfoId = new ObjectId(((byte[]?)value)!);
-
-					using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(StorageService)}.{nameof(TickGcForNamespaceAsync)}");
-					span.SetAttribute("BlobId", blobInfoId.ToString());
-
-					if (blobInfoId <= lastImportBlobInfoId && !await IsBlobReferencedAsync(blobInfoId, cancellationToken))
+					if (info.Imports != null)
 					{
-						BlobInfo? info;
-						if (deleteObjects)
-						{
-							info = await _blobCollection.FindOneAndDeleteAsync(x => x.Id == blobInfoId, cancellationToken: cancellationToken);
-						}
-						else
-						{
-							info = await _blobCollection.FindOneAndUpdateAsync(x => x.Id == blobInfoId, Builders<BlobInfo>.Update.Set(x => x.GcVersion, CurrentGcVersion), cancellationToken: cancellationToken);
-						}
-
-						if (info != null)
-						{
-							if (info.Imports != null)
-							{
-								SortedSetEntry<RedisValue>[] entries = info.Imports.Select(x => new SortedSetEntry<RedisValue>(x.ToByteArray(), score)).ToArray();
-								_ = _redisService.GetDatabase().SortedSetAddAsync(checkSet, entries, flags: CommandFlags.FireAndForget);
-								score = Math.BitIncrement(score);
-							}
-
-							ObjectKey objectKey = GetObjectKey(new BlobLocator(info.Path));
-							_logger.LogDebug("Deleting {NamespaceId} blob {BlobId}, key: {ObjectKey} ({ImportCount} imports)", namespaceInfo.Id, blobInfoId, objectKey, info.Imports?.Count ?? 0);
-
-							if (deleteObjects)
-							{
-								await namespaceInfo.Store.DeleteAsync(objectKey, cancellationToken);
-							}
-
-							numItemsRemoved++;
-						}
+						SortedSetEntry<RedisValue>[] entries = info.Imports.Select(x => new SortedSetEntry<RedisValue>(x.ToByteArray(), state.GetNextScore())).ToArray();
+						_ = _redisService.GetDatabase().SortedSetAddAsync(checkSet, entries, flags: CommandFlags.FireAndForget);
 					}
-					_ = _redisService.GetDatabase().SortedSetRemoveAsync(checkSet, value, CommandFlags.FireAndForget);
+
+					ObjectKey objectKey = GetObjectKey(new BlobLocator(info.Path));
+					_logger.LogDebug("Deleting {NamespaceId} blob {BlobId}, key: {ObjectKey} ({ImportCount} imports)", namespaceInfo.Id, blobInfoId, objectKey, info.Imports?.Count ?? 0);
+
+					if (storageConfig.EnableGc)
+					{
+						await namespaceInfo.Store.DeleteAsync(objectKey, cancellationToken);
+					}
+
+					state.OnRemovedItem();
 				}
 			}
+
+			_ = _redisService.GetDatabase().SortedSetRemoveAsync(checkSet, blobInfoId.ToByteArray(), CommandFlags.FireAndForget);
 		}
 
 		static void SyncNamespaceList(GcState state, List<NamespaceConfig> namespaces)
