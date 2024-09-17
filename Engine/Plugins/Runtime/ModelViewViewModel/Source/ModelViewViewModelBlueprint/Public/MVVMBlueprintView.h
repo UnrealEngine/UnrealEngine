@@ -171,7 +171,7 @@ public:
 	void AddAssetTags(FAssetRegistryTagsContext Context) const;
 	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
 	void AddAssetTags(TArray<FAssetRegistryTag>& OutTags) const;
-	void WidgetRenamed(FName OldObjectName, FName NewObjectName);
+	void OnFieldRenamed(UClass* FieldOwnerClass, FName OldObjectName, FName NewObjectName);
 #endif
 
 	virtual void Serialize(FArchive& Ar) override;

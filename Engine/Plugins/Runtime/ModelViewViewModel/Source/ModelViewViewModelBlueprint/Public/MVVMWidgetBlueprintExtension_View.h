@@ -96,7 +96,8 @@ public:
 	//~ End UWidgetBlueprintExtension interface
 
 	void VerifyWidgetExtensions();
-	void RenameWidgetExtensions(FName OldName, FName NewName);
+	void OnFieldRenamed(UClass* FieldOwnerClass, FName OldName, FName NewName);
+	void RenameWidgetExtensions(FName OldWidgetName, FName NewWidgetName);
 	UMVVMBlueprintViewExtension* CreateBlueprintWidgetExtension(TSubclassOf<UMVVMBlueprintViewExtension> ExtensionClass, FName WidgetName);
 	void RemoveBlueprintWidgetExtension(UMVVMBlueprintViewExtension* ExtensionToRemove, FName WidgetName);
 	TArray<UMVVMBlueprintViewExtension*> GetBlueprintExtensionsForWidget(FName WidgetName) const;

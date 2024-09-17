@@ -190,17 +190,26 @@ void UMVVMWidgetBlueprintExtension_View::VerifyWidgetExtensions()
 	}
 }
 
-void UMVVMWidgetBlueprintExtension_View::RenameWidgetExtensions(FName OldName, FName NewName)
+void UMVVMWidgetBlueprintExtension_View::OnFieldRenamed(UClass* FieldOwnerClass, FName OldName, FName NewName)
+{
+	const UWidgetBlueprint* WidgetBlueprint = GetWidgetBlueprint();
+	if (WidgetBlueprint != nullptr && WidgetBlueprint->GeneratedClass == FieldOwnerClass)
+	{
+		RenameWidgetExtensions(OldName, NewName);
+	}
+}
+
+void UMVVMWidgetBlueprintExtension_View::RenameWidgetExtensions(FName OldWidgetName, FName NewWidgetName)
 {
 	for (FMVVMExtensionItem& Extension : BlueprintExtensions)
 	{
-		if (Extension.WidgetName == OldName)
+		if (Extension.WidgetName == OldWidgetName)
 		{
 			Modify();
-			Extension.WidgetName = NewName;
+			Extension.WidgetName = NewWidgetName;
 			if (Extension.ExtensionObj)
 			{
-				Extension.ExtensionObj->WidgetRenamed(OldName, NewName);
+				Extension.ExtensionObj->WidgetRenamed(OldWidgetName, NewWidgetName);
 			}
 		}
 	}

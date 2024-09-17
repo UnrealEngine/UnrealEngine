@@ -344,6 +344,28 @@ bool FMVVMBlueprintPropertyPath::HasFieldInLocalScope() const
 
 namespace UE::MVVM::Private
 {
+UMVVMBlueprintView* GetView(const UBlueprint* Blueprint)
+{
+	const TObjectPtr<UBlueprintExtension>* ExtensionViewPtr = Blueprint->GetExtensions().FindByPredicate([](const UBlueprintExtension* Other)
+	{
+		return Other && Other->GetClass() == UMVVMWidgetBlueprintExtension_View::StaticClass();
+	});
+	if (ExtensionViewPtr && IsValid(*ExtensionViewPtr))
+	{
+		return CastChecked<UMVVMWidgetBlueprintExtension_View>(*ExtensionViewPtr)->GetBlueprintView();
+	}
+	return nullptr;
+}
+
+
+FName GetViewModelName(const UBlueprint* Blueprint, FGuid Id)
+{
+	UMVVMBlueprintView* BlueprintView = GetView(Blueprint);
+	const FMVVMBlueprintViewModelContext* ViewModel = BlueprintView ? BlueprintView->FindViewModel(Id) : nullptr;
+	return ViewModel ? ViewModel->GetViewModelName() : NAME_None;
+}
+
+
 FText GetWidgetDisplayName(const UWidgetBlueprint* WidgetBlueprint, FName WidgetName, bool bUseDisplayName, bool bIncludeMetaData)
 {
 	if (!bUseDisplayName && !bIncludeMetaData)
@@ -392,6 +414,41 @@ FText GetRootName(const UWidgetBlueprint* WidgetBlueprint, const FMVVMBlueprintP
 }
 }//namespace
 
+
+bool FMVVMBlueprintPropertyPath::OnFieldRenamed(const UBlueprint* InContext, UClass* FieldOwnerClass, FName OldObjectName, FName NewObjectName)
+{
+	if (InContext != nullptr)
+	{
+		const EMVVMBlueprintFieldPathSource PathSource = GetSource(InContext);
+		const UClass* SelfContext = InContext->GeneratedClass;
+		if (SelfContext == FieldOwnerClass)
+		{
+			if (PathSource == EMVVMBlueprintFieldPathSource::Widget && GetWidgetName() == OldObjectName)
+			{
+				SetWidgetName(NewObjectName);
+				return true;
+			}
+			// Checking against NewObjectName since the viewmodel would have already updated its name
+			else if (PathSource == EMVVMBlueprintFieldPathSource::ViewModel && UE::MVVM::Private::GetViewModelName(InContext, GetViewModelId()) == NewObjectName)
+			{
+				// Nothing to rename since we reference the VM by ID, but the path does contain the renamed field
+				return true;
+			}
+		}
+
+		// Check the path components for the renamed field
+		for (FMVVMBlueprintFieldPath& Path : Paths)
+		{
+			if (Path.GetParentClass(SelfContext) == FieldOwnerClass && Path.GetFieldName(SelfContext) == OldObjectName)
+			{
+				Path.SetMemberName(NewObjectName);
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
 
 FText FMVVMBlueprintPropertyPath::ToText(const UWidgetBlueprint* WidgetBlueprint, bool bUseDisplayName) const
 {

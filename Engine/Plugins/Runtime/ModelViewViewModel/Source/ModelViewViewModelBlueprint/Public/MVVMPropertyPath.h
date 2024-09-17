@@ -67,6 +67,11 @@ public:
 	void SetDeprecatedBindingReference(const FMemberReference& InBindingReference, EBindingKind InBindingKind);
 	/** */
 	void SetDeprecatedSelfReference(const UBlueprint* Context);
+	
+	void SetMemberName(FName NewName)
+	{
+		BindingReference.SetMemberName(NewName);
+	}
 #endif
 
 public:
@@ -250,6 +255,12 @@ public:
 		ResetSource();
 		Source = EMVVMBlueprintFieldPathSource::SelfContext;
 	}
+
+	/**
+	 * Handle when a field that is part of the path is renamed
+	 * Returns true if the renamed field was part of the path
+	 */
+	bool OnFieldRenamed(const UBlueprint* InContext, UClass* FieldClass, FName OldObjectName, FName NewObjectName);
 
 	bool IsValid() const
 	{

@@ -643,29 +643,26 @@ void UMVVMBlueprintView::AddAssetTags(FAssetRegistryTagsContext Context) const
 	}
 }
 
-void UMVVMBlueprintView::WidgetRenamed(FName OldObjectName, FName NewObjectName)
+void UMVVMBlueprintView::OnFieldRenamed(UClass* FieldOwnerClass, FName OldObjectName, FName NewObjectName)
 {
 	bool bRenamed = false;
 
 	UWidgetBlueprint* WidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 
-	auto RenameWidget = [WidgetBlueprint , &bRenamed, OldObjectName, NewObjectName](FMVVMBlueprintPropertyPath& PropertyPath) -> bool
+	auto UpdatePaths = [WidgetBlueprint, FieldOwnerClass, &bRenamed, OldObjectName, NewObjectName](FMVVMBlueprintPropertyPath& PropertyPath) -> bool
 	{
-		if (PropertyPath.GetSource(WidgetBlueprint) == EMVVMBlueprintFieldPathSource::Widget && PropertyPath.GetWidgetName() == OldObjectName)
-		{
-			PropertyPath.SetWidgetName(NewObjectName);
-			bRenamed = true;
-			return true;
-		}
-		return false;
+		const bool bDidPathContainField = PropertyPath.OnFieldRenamed(WidgetBlueprint, FieldOwnerClass, OldObjectName, NewObjectName);
+		bRenamed |= bDidPathContainField;
+		return bDidPathContainField;
 	};
 
-	UE::MVVM::Private::ForEachPropertyPath_Update(this, RenameWidget, true);
+	UE::MVVM::Private::ForEachPropertyPath_Update(this, UpdatePaths, true);
 
 	if (bRenamed)
 	{
 		Modify();
 		OnBindingsUpdated.Broadcast();
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(WidgetBlueprint);
 	}
 }
 #endif

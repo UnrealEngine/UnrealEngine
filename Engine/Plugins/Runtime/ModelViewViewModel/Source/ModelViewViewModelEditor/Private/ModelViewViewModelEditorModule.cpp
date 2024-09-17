@@ -68,7 +68,8 @@ void FModelViewViewModelEditorModule::StartupModule()
 		, IUMGEditorModule::FOnGetInstancePropertyTypeCustomizationInstance::CreateStatic(UE::MVVM::FBlueprintViewModelContextDetailCustomization::MakeInstance)
 		);
 
-	FBlueprintEditorUtils::OnRenameVariableReferencesEvent.AddRaw(this, &FModelViewViewModelEditorModule::HandleRenameVariableReferences);
+	FBlueprintEditorUtils::OnRenameVariableReferencesEvent.AddRaw(this, &FModelViewViewModelEditorModule::HandleRenameFieldReferences);
+	FBlueprintEditorUtils::OnRenameFunctionReferencesEvent.AddRaw(this, &FModelViewViewModelEditorModule::HandleRenameFieldReferences);
 
 	{
 		FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
@@ -101,6 +102,7 @@ void FModelViewViewModelEditorModule::ShutdownModule()
 	}
 
 	FBlueprintEditorUtils::OnRenameVariableReferencesEvent.RemoveAll(this);
+	FBlueprintEditorUtils::OnRenameFunctionReferencesEvent.RemoveAll(this);
 
 	if (IUMGEditorModule* UMGEditorModule = FModuleManager::GetModulePtr<IUMGEditorModule>("UMGEditor"))
 	{
@@ -150,7 +152,7 @@ void FModelViewViewModelEditorModule::HandleRegisterBlueprintEditorTab(const FWi
 }
 
 
-void FModelViewViewModelEditorModule::HandleRenameVariableReferences(UBlueprint* Blueprint, UClass* VariableClass, const FName& OldVarName, const FName& NewVarName)
+void FModelViewViewModelEditorModule::HandleRenameFieldReferences(UBlueprint* Blueprint, UClass* FieldOwnerClass, const FName& OldVarName, const FName& NewVarName)
 {
 	if (UWidgetBlueprint* WidgetBlueprint = Cast<UWidgetBlueprint>(Blueprint))
 	{
@@ -158,10 +160,10 @@ void FModelViewViewModelEditorModule::HandleRenameVariableReferences(UBlueprint*
 		{
 			if (UMVVMBlueprintView* BlueprintView = ViewExtension->GetBlueprintView())
 			{
-				BlueprintView->WidgetRenamed(OldVarName, NewVarName);
+				BlueprintView->OnFieldRenamed(FieldOwnerClass, OldVarName, NewVarName);
 			}
 
-			ViewExtension->RenameWidgetExtensions(OldVarName, NewVarName);
+			ViewExtension->OnFieldRenamed(FieldOwnerClass, OldVarName, NewVarName);
 		}
 	}
 }
