@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "CoreTypes.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Containers/Array.h"
@@ -381,13 +382,15 @@ private:
 	/** Increments the lock counter for the invocation list. */
 	inline void LockInvocationList( ) const
 	{
-		++InvocationListLockCount;
+		UE_AUTORTFM_OPEN { ++InvocationListLockCount; };
+		UE_AUTORTFM_ONABORT(this) { --InvocationListLockCount; };
 	}
 
 	/** Decrements the lock counter for the invocation list. */
 	inline void UnlockInvocationList( ) const
 	{
-		--InvocationListLockCount;
+		UE_AUTORTFM_OPEN { --InvocationListLockCount; };
+		UE_AUTORTFM_ONABORT(this) { ++InvocationListLockCount; };
 	}
 
 	/** Returns the lock counter for the invocation list. */
