@@ -111,10 +111,23 @@ void UAnimGraphNode_AnimDynamics::CustomizeDetails(IDetailLayoutBuilder& DetailB
 	}
 }
 
-
 void UAnimGraphNode_AnimDynamics::ValidateAnimNodeDuringCompilation(USkeleton* ForSkeleton, FCompilerResultsLog& MessageLog)
 {
 	Super::ValidateAnimNodeDuringCompilation(ForSkeleton, MessageLog);
+}
+
+void UAnimGraphNode_AnimDynamics::UpdatePreviewDynamicsNode(const int32 PhysicsBodyIndex)
+{
+	// Update the preview node from details panel and reset physics simulation.
+
+	if(FAnimNode_AnimDynamics* const ActivePreviewNode = GetPreviewDynamicsNode())
+	{
+		if(ActivePreviewNode->PhysicsBodyDefinitions.IsValidIndex(PhysicsBodyIndex) && Node.PhysicsBodyDefinitions.IsValidIndex(PhysicsBodyIndex))
+		{
+			ActivePreviewNode->PhysicsBodyDefinitions[PhysicsBodyIndex] = Node.PhysicsBodyDefinitions[PhysicsBodyIndex];
+			ResetSim();
+		}
+	}
 }
 
 FEditorModeID UAnimGraphNode_AnimDynamics::GetEditorMode() const
@@ -271,7 +284,7 @@ void UAnimGraphNode_AnimDynamics::Serialize(FArchive& Ar)
 
 	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AnimDynamicsEditableChainParameters)
 	{
-		// Initialise first physics body using deprecated parameters then re-initialize chain.
+		// Initialize first physics body using deprecated parameters then re-initialize chain.
 		Node.PhysicsBodyDefinitions.Reset();		
 		FAnimPhysBodyDefinition PhysBodyDef;
 		PhysBodyDef.BoundBone = Node.BoundBone;
@@ -310,6 +323,8 @@ void UAnimGraphNode_AnimDynamics::OnPhysicsBodyDefCustomizeDetails(TSharedRef<IP
 				.Text_Lambda([this, ElementIndex]() -> FText { return this->BodyDefinitionUINameString(ElementIndex); })
 			];
 	}
+
+	ElementProperty->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateLambda([this, ElementIndex]() { this->UpdatePreviewDynamicsNode(ElementIndex); }));
 }
 
 FText UAnimGraphNode_AnimDynamics::BodyDefinitionUINameString(const uint32 BodyIndex) const

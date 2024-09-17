@@ -92,6 +92,8 @@ public:
 	void OnPhysicsBodyDefCustomizeDetails(TSharedRef<IPropertyHandle> ElementProperty, int32 ElementIndex, IDetailChildrenBuilder& ChildrenBuilder, IDetailLayoutBuilder* DetailLayout);
 	FText BodyDefinitionUINameString(const uint32 BodyIndex) const;
 
+	void UpdatePreviewDynamicsNode(const int32 PhysicsBodyIndex);
+
 protected:
 
 	virtual FText GetControllerDescription() const override;
