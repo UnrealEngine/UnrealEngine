@@ -112,7 +112,7 @@ bool FDetailWidgetExtensionHandler::IsPropertyExtendable(const UClass* ObjectCla
 	IUMGEditorModule& EditorModule = FModuleManager::LoadModuleChecked<IUMGEditorModule>("UMGEditor");
 	for (const TSharedPtr<IPropertyBindingExtension>& Extension : EditorModule.GetPropertyBindingExtensibilityManager()->GetExtensions())
 	{
-		if (Extension->CanExtend(WidgetBlueprint, Widget, PropertyHandle.GetProperty()))
+		if (Extension->CanExtend(WidgetBlueprint, Widget, PropertyHandle.AsShared()))
 		{
 			return true;
 		}
@@ -162,7 +162,7 @@ void FDetailWidgetExtensionHandler::ExtendWidgetRow(
 		IUMGEditorModule& EditorModule = FModuleManager::LoadModuleChecked<IUMGEditorModule>("UMGEditor");
 		for (const TSharedPtr<IPropertyBindingExtension>& Extension : EditorModule.GetPropertyBindingExtensibilityManager()->GetExtensions())
 		{
-			bShouldShowWidget |= Extension->CanExtend(WidgetBlueprint, Widget, InPropertyHandle->GetProperty());
+			bShouldShowWidget |= Extension->CanExtend(WidgetBlueprint, Widget, InPropertyHandle);
 		}
 	}
 

@@ -139,7 +139,7 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 	IUMGEditorModule& EditorModule = FModuleManager::LoadModuleChecked<IUMGEditorModule>("UMGEditor");
 	for (const TSharedPtr<IPropertyBindingExtension>& Extension : EditorModule.GetPropertyBindingExtensibilityManager()->GetExtensions())
 	{
-		if (Extension->CanExtend(WidgetBlueprint, Widget, InPropertyHandle->GetProperty()))
+		if (Extension->CanExtend(WidgetBlueprint, Widget, InPropertyHandle))
 		{
 			MenuExtenders.Add(Extension->CreateMenuExtender(WidgetBlueprint, Widget, InPropertyHandle));
 			ActiveExtensions.Add(Extension);
@@ -339,7 +339,7 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 				{
 					for (const TSharedPtr<IPropertyBindingExtension>& Extension : ActiveExtensions)
 					{
-						TOptional<FLinearColor> Color = Extension->GetCurrentIconColor(ThisBlueprint, Widget, InPropertyHandle->GetProperty());
+						TOptional<FLinearColor> Color = Extension->GetCurrentIconColor(ThisBlueprint, Widget, InPropertyHandle);
 						if (Color.IsSet())
 						{
 							return Color.GetValue();
@@ -440,7 +440,7 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 			{
 				for (const TSharedPtr<IPropertyBindingExtension>& Extension : ActiveExtensions)
 				{
-					Extension->ClearCurrentValue(ThisBlueprint, Widget, InPropertyHandle->GetProperty());
+					Extension->ClearCurrentValue(ThisBlueprint, Widget, InPropertyHandle);
 				}
 			}
 		}
@@ -474,7 +474,7 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 			{
 				for (const TSharedPtr<IPropertyBindingExtension>& Extension : ActiveExtensions)
 				{
-					TOptional<FName> Name = Extension->GetCurrentValue(ThisBlueprint, Widget, InPropertyHandle->GetProperty());
+					TOptional<FName> Name = Extension->GetCurrentValue(ThisBlueprint, Widget, InPropertyHandle);
 					if (Name.IsSet())
 					{
 						return true;
@@ -573,7 +573,7 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 			{
 				for (const TSharedPtr<IPropertyBindingExtension>& Extension : ActiveExtensions)
 				{
-					TOptional<FName> Name = Extension->GetCurrentValue(ThisBlueprint, Widget, InPropertyHandle->GetProperty());
+					TOptional<FName> Name = Extension->GetCurrentValue(ThisBlueprint, Widget, InPropertyHandle);
 					if (Name.IsSet())
 					{
 						return FText::FromName(Name.GetValue());
@@ -629,7 +629,7 @@ TSharedRef<SWidget> FBlueprintWidgetCustomization::MakePropertyBindingWidget(TWe
 			{
 				for (const TSharedPtr<IPropertyBindingExtension>& Extension : ActiveExtensions)
 				{
-					const FSlateBrush* Brush = Extension->GetCurrentIcon(ThisBlueprint, Widget, InPropertyHandle->GetProperty());
+					const FSlateBrush* Brush = Extension->GetCurrentIcon(ThisBlueprint, Widget, InPropertyHandle);
 					if (Brush != nullptr)
 					{
 						return Brush;
@@ -698,9 +698,9 @@ bool FBlueprintWidgetCustomization::HasPropertyBindings(TWeakPtr<FWidgetBlueprin
 
 		for (const TSharedPtr<IPropertyBindingExtension>& BindingExtension : EditorModule.GetPropertyBindingExtensibilityManager()->GetExtensions())
 		{
-			if (BindingExtension->CanExtend(ThisBlueprint, Widget, InPropertyHandle->GetProperty()))
+			if (BindingExtension->CanExtend(ThisBlueprint, Widget, InPropertyHandle))
 			{
-				TOptional<FName> CurrentValue = BindingExtension->GetCurrentValue(ThisBlueprint, Widget, InPropertyHandle->GetProperty());
+				TOptional<FName> CurrentValue = BindingExtension->GetCurrentValue(ThisBlueprint, Widget, InPropertyHandle);
 				if (CurrentValue.IsSet())
 				{
 					return true;
