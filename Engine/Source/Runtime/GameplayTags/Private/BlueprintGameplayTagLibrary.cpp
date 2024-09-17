@@ -88,6 +88,15 @@ bool UBlueprintGameplayTagLibrary::HasAllTags(const FGameplayTagContainer& TagCo
 	return TagContainer.HasAll(OtherContainer);
 }
 
+FGameplayTagContainer UBlueprintGameplayTagLibrary::Filter(const FGameplayTagContainer& TagContainer, const FGameplayTagContainer& OtherContainer, bool bExactMatch)
+{
+	if (bExactMatch)
+	{
+		return TagContainer.FilterExact(OtherContainer);
+	}
+	return TagContainer.Filter(OtherContainer);
+}
+
 bool UBlueprintGameplayTagLibrary::IsTagQueryEmpty(const FGameplayTagQuery& TagQuery)
 {
 	return TagQuery.IsEmpty();

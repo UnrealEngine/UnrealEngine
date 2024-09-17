@@ -107,6 +107,17 @@ class UBlueprintGameplayTagLibrary : public UBlueprintFunctionLibrary
 	static GAMEPLAYTAGS_API bool HasAllTags(const FGameplayTagContainer& TagContainer, const FGameplayTagContainer& OtherContainer, bool bExactMatch);
 
 	/**
+	 * Returns a filtered version of this container, returns all tags that match against any of the tags in OtherContainer
+	 *
+	 * @param OtherContainer		The Container to filter against
+	 * @param bExactMatch			If true, the tag has to be exactly present, if false then TagContainer will include it's parent tags while matching
+	 *
+	 * @return A FGameplayTagContainer containing the filtered tags
+	 */
+	UFUNCTION(BlueprintPure, Category="GameplayTags", meta = (BlueprintThreadSafe))
+	static GAMEPLAYTAGS_API FGameplayTagContainer Filter(const FGameplayTagContainer& TagContainer, const FGameplayTagContainer& OtherContainer, bool bExactMatch);
+
+	/**
 	 * Check if the specified tag query is empty
 	 * 
 	 * @param TagQuery				Query to check
