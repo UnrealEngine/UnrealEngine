@@ -10,10 +10,14 @@
 #include "Containers/RingBuffer.h"
 #include "HAL/CriticalSection.h"
 #include "Math/NumericLimits.h"
+#include "Misc/TransactionallySafeRWLock.h"
+#include "Misc/TransactionallySafeRWScopeLock.h"
 #include "ModuleDescriptor.h"
 #include "PackageDependencyData.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
+
+#include <atomic>
 
 // Disable premade asset registry until the target specifies it in UBT
 #ifndef ASSETREGISTRY_ENABLE_PREMADE_REGISTRY_IN_EDITOR
@@ -33,9 +37,9 @@ namespace UE::AssetRegistry::Impl { struct FInitializeContext; }
 namespace UE::AssetRegistry::Impl { struct FScanPathContext; }
 namespace UE::AssetRegistry::Impl { struct FTickContext; }
 namespace UE::AssetRegistry::Impl { struct FClassInheritanceContext; }
-namespace UE::AssetRegistry { template<typename TScopeLockType> class TRWScopeLockWithPriority; }
-namespace UE::AssetRegistry { using FInterfaceReadScopeLock = TRWScopeLockWithPriority<FReadScopeLock>; }
-namespace UE::AssetRegistry { using FInterfaceWriteScopeLock = TRWScopeLockWithPriority<FWriteScopeLock>; }
+namespace UE::AssetRegistry { template <typename TScopeLockType> class TRWScopeLockWithPriority; }
+namespace UE::AssetRegistry { using FInterfaceReadScopeLock = TRWScopeLockWithPriority<FTransactionallySafeReadScopeLock>; }
+namespace UE::AssetRegistry { using FInterfaceWriteScopeLock = TRWScopeLockWithPriority<FTransactionallySafeWriteScopeLock>; }
 namespace UE::AssetRegistry { using FInterfaceRWScopeLock = class FRWScopeLockWithPriority; }
 
 #if WITH_EDITOR
@@ -84,10 +88,18 @@ namespace Private
 	 *  to work correctly it must be used with the associated TPriorityScopeLock types 
 	 *  (TScopeLockWithPriority and FRWScopeLockWithPriority)
 	 */
-	class FRWLockWithPriority : public FRWLock
+	class FRWLockWithPriority : public FTransactionallySafeRWLock
 	{
 	public:
-		bool HasWaiters() const { return HighPriorityWaitersCount.load(std::memory_order_relaxed) > 0; }
+		bool HasWaiters() const 
+		{
+			bool Result;
+			UE_AUTORTFM_OPEN
+			{
+				Result = HighPriorityWaitersCount.load(std::memory_order_relaxed) > 0; 
+			};
+			return Result;
+		}
 	
 	private:
 		friend FInterfaceReadScopeLock;

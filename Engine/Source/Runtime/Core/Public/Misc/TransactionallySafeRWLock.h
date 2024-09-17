@@ -36,7 +36,7 @@
 	//   WriteUnlock     -------------
 	//   -----------     ReadLock      <- Invalid because the transaction can potentially observe side
 	//                                    effects of the open-threads writes!
-struct FTransactionallySafeRWLockDefinition final
+struct FTransactionallySafeRWLockDefinition
 {
 	// Always open because the constructor arguments will create the underlying critical section.
 	UE_AUTORTFM_ALWAYS_OPEN

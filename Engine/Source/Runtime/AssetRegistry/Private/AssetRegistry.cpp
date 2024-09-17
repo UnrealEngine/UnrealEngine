@@ -11,6 +11,7 @@
 #include "AssetRegistryPrivate.h"
 #include "Async/Async.h"
 #include "Async/ParallelFor.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "DependsNode.h"
 #include "GenericPlatform/GenericPlatformChunkInstall.h"
@@ -32,6 +33,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TrackedActivity.h"
+#include "Misc/TransactionallySafeRWScopeLock.h"
 #include "AssetRegistry/PackageReader.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "Serialization/ArrayReader.h"
@@ -192,12 +194,51 @@ namespace UE::AssetRegistry::Impl
 
 namespace UE::AssetRegistry
 {
+
+/** 
+ * Tracks high-priority waiters on a lock, in an thread- and transactionally-safe manner.
+ */
+class FScopedHighPriorityWaitTracker
+{
+public:
+	FScopedHighPriorityWaitTracker(std::atomic<int32>* InCounter, Private::ELockPriority InPriority)
+		: Counter((InPriority == Private::PriorityHigh) ? InCounter : nullptr)
+	{
+		if (Counter)
+		{
+			UE_AUTORTFM_OPEN
+			{
+				Counter->fetch_add(1, std::memory_order_relaxed);
+			};
+			AutoRTFM::PushOnAbortHandler(this, [this]
+			{
+				Counter->fetch_sub(1, std::memory_order_relaxed);
+			});
+		}
+	}
+
+	~FScopedHighPriorityWaitTracker()
+	{
+		if (Counter)
+		{
+			UE_AUTORTFM_OPEN
+			{
+				Counter->fetch_sub(1, std::memory_order_relaxed);
+			};
+			AutoRTFM::PopOnAbortHandler(this);
+		}
+	}
+
+private:
+	std::atomic<int32>* Counter = nullptr;
+};
+
 /** Keeps a FRWLock read-locked while this scope lives */
 /** This is almost a clone of the existing FReadScopeLock and similar types
-	however this adds an extra flag to help the background processing thread 
+	however this adds an extra flag to help the background processing thread
 	know when a higher priority thread would like to gain access to the protected
 	data */
-template<typename TScopeLockType> class TRWScopeLockWithPriority
+template <typename TScopeLockType> class TRWScopeLockWithPriority
 {
 public:
 	UE_NODISCARD_CTOR explicit TRWScopeLockWithPriority(Private::FRWLockWithPriority& InLock, 
@@ -205,15 +246,8 @@ public:
 	: Lock(InLock)
 	, Priority(InPriority)
 	{
-		if (Priority == Private::PriorityHigh)
-		{
-			Lock.HighPriorityWaitersCount.fetch_add(1, std::memory_order_relaxed);
-		}
+		FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
 		GuardWrapper.Emplace(Lock);
-		if (Priority == Private::PriorityHigh)
-		{
-			Lock.HighPriorityWaitersCount.fetch_sub(1, std::memory_order_relaxed);
-		}
 	}
 
 	TOptional<TScopeLockType> GuardWrapper;
@@ -230,15 +264,8 @@ public:
 		, Priority(InPriority)
 		, LockType(InLockType)
 	{
-		if (Priority == Private::PriorityHigh)
-		{
-			Lock.HighPriorityWaitersCount.fetch_add(1, std::memory_order_relaxed);
-		}
+		FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
 		GuardWrapper.Emplace(Lock, LockType);
-		if (Priority == Private::PriorityHigh)
-		{
-			Lock.HighPriorityWaitersCount.fetch_sub(1, std::memory_order_relaxed);
-		}
 	}
 
 	// NOTE: As the name suggests, this function should be used with caution. 
@@ -250,21 +277,16 @@ public:
 		if (LockType == SLT_ReadOnly)
 		{
 			GuardWrapper.Reset();
-			if (Priority == Private::PriorityHigh)
 			{
-				Lock.HighPriorityWaitersCount.fetch_add(1, std::memory_order_relaxed);
-			}
-			GuardWrapper.Emplace(Lock, SLT_Write);
-			if (Priority == Private::PriorityHigh)
-			{
-				Lock.HighPriorityWaitersCount.fetch_sub(1, std::memory_order_relaxed);
+				FScopedHighPriorityWaitTracker Tracker(&Lock.HighPriorityWaitersCount, Priority);
+				GuardWrapper.Emplace(Lock, SLT_Write);
 			}
 			LockType = SLT_Write;
 		}
 	}
 
 	UE::AssetRegistry::Private::FRWLockWithPriority& Lock;
-	TOptional<FRWScopeLock> GuardWrapper;
+	TOptional<FTransactionallySafeRWScopeLock> GuardWrapper;
 	UE::AssetRegistry::Private::ELockPriority Priority;
 	FRWScopeLockType LockType;
 };
