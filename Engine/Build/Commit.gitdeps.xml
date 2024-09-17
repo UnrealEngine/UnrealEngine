@@ -119192,6 +119192,7 @@
     <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/Mac/Release/libsystem_wrappers.a" Hash="804531e07c6e1b4f5e98ea21d9f1afc1d22a5bb1" />
     <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/Mac/Release/libwebrtc.a" Hash="67221b1f58f8dcb54f4a7997b6267d7ed167d0f4" />
     <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/Win64/Release/webrtc.lib" Hash="cb3f620844b8cdfe2ca83078303eb8b6125547f8" />
+    <File Name="Engine/Source/ThirdParty/WebRTC/5414/Lib/WinArm64/Release/webrtc.lib" Hash="c9920dea564c81969ad75d46e8d40c9793ed39e3" />
     <File Name="Engine/Source/ThirdParty/WiX/3.8/LuxTasks.dll" Hash="30843ece4aa7c095ab0301fec02f0c93545afc5f" />
     <File Name="Engine/Source/ThirdParty/WiX/3.8/Microsoft.Deployment.Compression.Cab.dll" Hash="9d310757a952d470cf157bc7d1b194b43dd8e4e4" />
     <File Name="Engine/Source/ThirdParty/WiX/3.8/Microsoft.Deployment.Compression.dll" Hash="df4360c317d55828cac2c6e99c241c36da7bbbbe" />
@@ -178866,6 +178867,7 @@
     <Blob Hash="c99135a03f384ed7a959c89b1654699706d366e0" Size="12494" PackHash="89ea7dd0cdbc589db39d32c0dd71767dce5b9d03" PackOffset="1691398" />
     <Blob Hash="c9917850e3cac9dac9f7e4100ae3b6646a003743" Size="47264" PackHash="423e5d4c459319a59b9e559cb45b5a3975050148" PackOffset="2032728" />
     <Blob Hash="c991c83aac1039e5f87f498ce27586b1f2d39e1f" Size="1408" PackHash="4b6b5d2c6f67f1e74382bf1f42e903311a5fa5a9" PackOffset="502119" />
+    <Blob Hash="c9920dea564c81969ad75d46e8d40c9793ed39e3" Size="54044810" PackHash="5fd27371f54e8f0076b8e3bac9e7ec9a6f62edcb" PackOffset="8" />
     <Blob Hash="c99268a2cc77b76090618ec2dd9386a76e5c9703" Size="45712" PackHash="83725e0cc711d4cb64c11c273160b33a4add08bb" PackOffset="1086" />
     <Blob Hash="c99298e268e23476cc837986dee5e2ea42f1eb44" Size="1580" PackHash="0d1a8db8ecac47de71532ff5913a517c64111ce7" PackOffset="818949" />
     <Blob Hash="c992a21af85620c6fe7119e1389cef959c1347f6" Size="1272" PackHash="8dafabf5cf3e170da2047f6f78972e62ed602681" PackOffset="1061921" />
@@ -197216,6 +197218,7 @@
     <Pack Hash="5fc470b561c4058f477548b237b91ce6b3d2e955" Size="2767956" CompressedSize="1398652" RemotePath="UnrealEngine-30007202" />
     <Pack Hash="5fc66b2c48858526a18bc08f46d784aafca2db9d" Size="18480690" CompressedSize="18482588" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="5fca51e6e2ea7741fe5bf7c124175f2d1ac1eec5" Size="3556396" CompressedSize="1312647" RemotePath="UnrealEngine-25328963" />
+    <Pack Hash="5fd27371f54e8f0076b8e3bac9e7ec9a6f62edcb" Size="54044818" CompressedSize="11945334" RemotePath="UnrealEngine-36347527" />
     <Pack Hash="5fdcd492ad0489c53539f7ee7c4840b1abbd00d6" Size="3408419" CompressedSize="379222" RemotePath="UnrealEngine-31179454" />
     <Pack Hash="5fe417966c37c86570f152a5f387ef5864ef06d0" Size="4849312" CompressedSize="1773538" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="5fe5d9a591d7d53c5af0ee2839ecac01d2cfa533" Size="368188" CompressedSize="56444" RemotePath="UnrealEngine-25357016" />

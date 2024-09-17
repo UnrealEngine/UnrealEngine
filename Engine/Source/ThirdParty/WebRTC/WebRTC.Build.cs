@@ -77,7 +77,7 @@ public class WebRTC : ModuleRules
 			{
 				PublicDefinitions.Add("WEBRTC_WIN=1");
 
-				PlatformSubdir = "Win64"; // windows-based platform extensions can share this library
+				PlatformSubdir = Target.Architecture == UnrealArch.Arm64 ? "WinArm64" : "Win64"; // windows-based platform extensions can share this library
 				string LibraryPath = Path.Combine(WebRtcSdkPath, "Lib", PlatformSubdir, ConfigPath);
 				
 				PublicAdditionalLibraries.Add(Path.Combine(LibraryPath, "webrtc.lib"));

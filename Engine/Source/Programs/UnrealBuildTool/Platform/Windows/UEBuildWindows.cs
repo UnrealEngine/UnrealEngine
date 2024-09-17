@@ -1165,8 +1165,8 @@ namespace UnrealBuildTool
 							"OnlineSubsystemSteam",
 							"SteamSockets",
 
-							// WebRTC / VPX
-							"VirtualCamera",
+							// nvapi
+							"Reflex",
 
 							// Boost (some of these may not be needed, but it doesn't hurt to list)
 							"USDImporter",
@@ -1195,6 +1195,7 @@ namespace UnrealBuildTool
 							"WinDualShock",
 						});
 
+						// CEF3
 						Target.bCompileCEF3 = false;
 					}
 
