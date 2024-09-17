@@ -191,7 +191,7 @@ private:
 	FAnimBankData* Data;
 	TWeakObjectPtr<UAnimBank> WeakAnimBank;
 
-	TArray<FAnimBankItem> BankItems;
+	TArray<FAnimBankSequence> BankItems;
 
 	UE::DerivedData::FRequestOwner Owner;
 	TRefCountPtr<IExecutionResource> ExecutionResource;
@@ -227,7 +227,7 @@ FAnimBankBuildAsyncCacheTask::FAnimBankBuildAsyncCacheTask(
 )
 : Data(InData)
 , WeakAnimBank(&InBank)
-, BankItems(InBank.Items)
+, BankItems(InBank.Sequences)
 // Once we pass the BeginCache throttling gate, we want to finish as fast as possible
 // to avoid holding on to memory for a long time. We use the high priority since it will go fast,
 // but also it will avoid starving the critical threads in the subsequent task.
@@ -251,15 +251,15 @@ bool FAnimBankBuildAsyncCacheTask::ShouldWaitForCompilation() const
 {
 	if (UAnimBank* Bank = WeakAnimBank.Get())
 	{
-		for (FAnimBankItem& BankItem : Bank->Items)
+		for (FAnimBankSequence& BankSequence : Bank->Sequences)
 		{
-			if (!BankItem.Sequence)
+			if (!IsValid(BankSequence.Sequence))
 			{
 				continue;
 			}
 
 			// If the sequence is still waiting for a post load call, let it build its stuff first to avoid blocking the Game Thread
-			if (BankItem.Sequence->HasAnyFlags(RF_NeedPostLoad) || BankItem.Sequence->IsCompiling())
+			if (BankSequence.Sequence->HasAnyFlags(RF_NeedPostLoad) || BankSequence.Sequence->IsCompiling())
 			{
 				return true;
 			}
@@ -289,19 +289,19 @@ void FAnimBankBuildAsyncCacheTask::WaitForDependenciesAndBeginCache()
 {
 	if (UAnimBank* Bank = WeakAnimBank.Get())
 	{
-		for (FAnimBankItem& BankItem : Bank->Items)
+		for (FAnimBankSequence& BankSequence : Bank->Sequences)
 		{
-			if (!BankItem.Sequence)
+			if (!BankSequence.Sequence)
 			{
 				continue;
 			}
 
-			if (BankItem.Sequence->HasAnyFlags(RF_NeedPostLoad))
+			if (BankSequence.Sequence->HasAnyFlags(RF_NeedPostLoad))
 			{
-				BankItem.Sequence->ConditionalPostLoad();
+				BankSequence.Sequence->ConditionalPostLoad();
 			}
 
-			UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({ BankItem.Sequence.Get() });
+			UE::Anim::FAnimSequenceCompilingManager::Get().FinishCompilation({ BankSequence.Sequence.Get() });
 		}
 
 		bIsWaitingOnCompilation = false;
@@ -317,14 +317,14 @@ bool FAnimBankBuildAsyncCacheTask::WaitForDependenciesAndBeginCacheWithTimeout(f
 {
 	if (UAnimBank* Bank = WeakAnimBank.Get())
 	{
-		for (FAnimBankItem& BankItem : Bank->Items)
+		for (FAnimBankSequence& BankSequence : Bank->Sequences)
 		{
-			if (!BankItem.Sequence || !BankItem.Sequence->IsCompiling())
+			if (!BankSequence.Sequence || !BankSequence.Sequence->IsCompiling())
 			{
 				continue;
 			}
 
-			if (!BankItem.Sequence->WaitForAsyncTasks(TimeLimitSeconds))
+			if (!BankSequence.Sequence->WaitForAsyncTasks(TimeLimitSeconds))
 			{
 				return false;
 			}
@@ -429,6 +429,8 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 
 	UE::AnimBank::BuildSkinnedAssetMapping(*AnimBank->Asset.Get(), Data->Mapping);
 
+	const FBoxSphereBounds AssetBounds = AnimBank->Asset->GetBounds();
+
 	const FReferenceSkeleton& MeshRefSkeleton = AnimBank->Asset->GetRefSkeleton();
 	const FReferenceSkeleton& AnimRefSkeleton = AnimBank->Asset->GetSkeleton()->GetReferenceSkeleton();
 
@@ -442,12 +444,12 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 	// Scratch memory
 	BoneTrackArray TrackToBoneIndexMap;
 
-	Data->Entries.SetNum(AnimBank->Items.Num());
-	for (int32 ItemIndex = 0; ItemIndex < AnimBank->Items.Num(); ++ItemIndex)
+	Data->Entries.SetNum(AnimBank->Sequences.Num());
+	for (int32 ItemIndex = 0; ItemIndex < AnimBank->Sequences.Num(); ++ItemIndex)
 	{
 		FAnimBankEntry& BankEntry = Data->Entries[ItemIndex];
 
-		UAnimSequence* Sequence = AnimBank->Items[ItemIndex].Sequence.Get();
+		UAnimSequence* Sequence = AnimBank->Sequences[ItemIndex].Sequence.Get();
 		if (Sequence == nullptr)
 		{
 			continue;
@@ -552,6 +554,10 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 				++KeyIndex;
 			}
 		}
+
+		// TODO: Calculate conservative bounds across all key frames
+		// Also account for translated root motion
+		BankEntry.ConservativeBounds = AssetBounds;
 
 		check(BankEntry.PositionKeys.Num() > 0);
 		check(BankEntry.RotationKeys.Num() > 0);
@@ -679,8 +685,9 @@ void UAnimBank::InitResources()
 	{
 		// TODO:
 		//Data.ResourcesPtr->InitResources(this);
-		bIsInitialized = true;
 	}
+
+	bIsInitialized = true;
 }
 
 void UAnimBank::ReleaseResources()
@@ -714,7 +721,7 @@ void UAnimBank::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 
 	if (PropertyChangedEvent.Property)
 	{
-		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimBank, Items))
+		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimBank, Sequences))
 		{
 			// ...
 		}
@@ -771,13 +778,14 @@ void UAnimBank::ClearAllCachedCookedPlatformData()
 
 bool UAnimBank::GetAllAnimationSequencesReferred(TArray<UAnimationAsset*>& AnimationAssets, bool bRecursive)
 {
-	Super::GetAllAnimationSequencesReferred(AnimationAssets, bRecursive);
+	UAnimationAsset::GetAllAnimationSequencesReferred(AnimationAssets, bRecursive);
 
-	for (FAnimBankItem& BankItem : Items)
+	for (FAnimBankSequence& BankSequence : Sequences)
 	{
-		if (BankItem.Sequence && !AnimationAssets.Contains(BankItem.Sequence))
+		UAnimSequence* Sequence = BankSequence.Sequence;
+		if (Sequence && !AnimationAssets.Contains(Sequence))
 		{
-			BankItem.Sequence->HandleAnimReferenceCollection(AnimationAssets, bRecursive);
+			Sequence->HandleAnimReferenceCollection(AnimationAssets, bRecursive);
 		}
 	}
 
@@ -804,11 +812,11 @@ inline void HandleAnimBankReferenceReplacement(TObjectPtr<AssetType>& OriginalAs
 
 void UAnimBank::ReplaceReferredAnimations(const TMap<UAnimationAsset*, UAnimationAsset*>& ReplacementMap)
 {
-	Super::ReplaceReferredAnimations(ReplacementMap);
+	UAnimationAsset::ReplaceReferredAnimations(ReplacementMap);
 
-	for (FAnimBankItem& BankItem : Items)
+	for (FAnimBankSequence& BankSequence : Sequences)
 	{
-		HandleAnimBankReferenceReplacement(BankItem.Sequence, ReplacementMap);
+		HandleAnimBankReferenceReplacement(BankSequence.Sequence, ReplacementMap);
 	}
 }
 
@@ -913,24 +921,25 @@ FIoHash UAnimBank::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatfor
 		Writer << AssetHash;
 	}
 
-	for (int32 BankIndex = 0; BankIndex < Items.Num(); ++BankIndex)
+	for (int32 SequenceIndex = 0; SequenceIndex < Sequences.Num(); ++SequenceIndex)
 	{
-		Writer << BankIndex;
+		Writer << SequenceIndex;
 
-		FAnimBankItem& BankItem = Items[BankIndex];
-		if (IsValid(BankItem.Sequence))
+		FAnimBankSequence& BankSequence = Sequences[SequenceIndex];
+		if (IsValid(BankSequence.Sequence))
 		{
-			FIoHash SequenceHash = BankItem.Sequence->CreateDerivedDataKeyHash(TargetPlatform);
+			FIoHash SequenceHash = BankSequence.Sequence->CreateDerivedDataKeyHash(TargetPlatform);
 			Writer << SequenceHash;
 		}
 
-		uint8 bLooping		= BankItem.bLooping ? 1 : 0;
-		uint8 bAutoStart	= BankItem.bAutoStart ? 1 : 0;
+		uint8 bLooping		= BankSequence.bLooping ? 1 : 0;
+		uint8 bAutoStart	= BankSequence.bAutoStart ? 1 : 0;
 
 		Writer << bLooping;
 		Writer << bAutoStart;
-		Writer << BankItem.Position;
-		Writer << BankItem.PlayRate;
+		Writer << BankSequence.Position;
+		Writer << BankSequence.PlayRate;
+		Writer << BankSequence.BoundsScale;
 	}
 
 #if PLATFORM_CPU_ARM_FAMILY
@@ -974,16 +983,17 @@ FIoHash UAnimBank::BeginCacheDerivedData(const ITargetPlatform* TargetPlatform)
 		TargetData = DataByPlatformKeyHash.Emplace(KeyHash, MakeUnique<FAnimBankData>()).Get();
 	}
 
-	for (FAnimBankItem& BankItem : Items)
+	for (FAnimBankSequence& BankSequence : Sequences)
 	{
-		if (!IsValid(BankItem.Sequence))
+		UAnimSequence* Sequence = BankSequence.Sequence;
+		if (!IsValid(Sequence))
 		{
 			continue;
 		}
 
-		if (BankItem.Sequence->DoesNeedRecompress() || !BankItem.Sequence->IsCompressedDataValid())
+		if (Sequence->DoesNeedRecompress() || !Sequence->IsCompressedDataValid())
 		{
-			BankItem.Sequence->BeginCacheDerivedData(TargetPlatform);
+			Sequence->BeginCacheDerivedData(TargetPlatform);
 		}
 	}
 
@@ -1054,7 +1064,7 @@ void UAnimBank::NotifyOnGPUDataChanged()
 
 #endif
 
-void FAnimBankItem::ValidatePosition()
+void FAnimBankSequence::ValidatePosition()
 {
 	float Min = 0.0f, Max = 0.0f;
 
@@ -1064,6 +1074,48 @@ void FAnimBankItem::ValidatePosition()
 	}
 
 	Position = FMath::Clamp<float>(Position, Min, Max);
+}
+
+uint32 FAnimBankDesc::GetHash() const
+{
+	struct FHashKey
+	{
+		uint32	BankHash;
+		uint32	SequenceIndex;
+		uint32	AssetHash;
+		float	Position;
+		float	PlayRate;
+		uint8	Flags;
+
+		static inline uint32 PointerHash(const void* Key)
+		{
+		#if PLATFORM_64BITS
+			// Ignoring the lower 4 bits since they are likely zero anyway.
+			// Higher bits are more significant in 64 bit builds.
+			return reinterpret_cast<UPTRINT>(Key) >> 4;
+		#else
+			return reinterpret_cast<UPTRINT>(Key);
+		#endif
+		};
+
+	} HashKey;
+
+	FMemory::Memzero(HashKey);
+
+	const UAnimBank* BankPtr = BankAsset.Get();
+	const USkinnedAsset* AssetPtr = Asset.Get();
+
+	HashKey.BankHash		= FHashKey::PointerHash(BankPtr);
+	HashKey.SequenceIndex	= SequenceIndex;
+	HashKey.AssetHash		= FHashKey::PointerHash(AssetPtr);
+	HashKey.Flags			= 0;
+	HashKey.Flags		   |= bLooping   ? 0x1u : 0x0u;
+	HashKey.Flags		   |= bAutoStart ? 0x2u : 0x0u;
+	HashKey.Position		= Position;
+	HashKey.PlayRate		= PlayRate;
+
+	const uint64 DescHash = CityHash64((char*)&HashKey, sizeof(FHashKey));
+	return HashCombineFast(uint32(DescHash & 0xFFFFFFFF), uint32((DescHash >> 32) & 0xFFFFFFFF));
 }
 
 namespace UE::AnimBank

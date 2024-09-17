@@ -1119,30 +1119,39 @@ void FSkinningSceneExtension::ProvideAnimRuntimeTransforms(FSkinningTransformPro
 
 		// Fetch bone transforms from Nanite mesh object and upload to GPU (3x4 transposed)
 		const TArray<FMatrix3x4>* SrcCurrentTransforms = SkinnedProxy->GetMeshObject()->GetCurrentBoneTransforms();
-		check(SrcCurrentTransforms);
-
 		const TArray<FMatrix3x4>* SrcPreviousTransforms = SkinnedProxy->GetMeshObject()->GetPreviousBoneTransforms();
-		check(SrcPreviousTransforms);
 
-		check(uint32(SrcCurrentTransforms->Num() + SrcPreviousTransforms->Num()) == TotalTransformCount);
-		const FMatrix3x4* SrcCurrentTransformsPtr  = SrcCurrentTransforms->GetData();
-		const FMatrix3x4* SrcPreviousTransformsPtr = SrcPreviousTransforms->GetData();
+		FMatrix3x4* DstCurrentTransforms	= Transforms + TransformWrite;
+		FMatrix3x4* DstPreviousTransforms	= DstCurrentTransforms + TransformCount;
 
-		FMatrix3x4* DstCurrentTransforms  = Transforms + TransformWrite;
-		FMatrix3x4* DstPreviousTransforms = DstCurrentTransforms + TransformCount;
-
-		const uint32 StridedPtrStep = TransformCount * 2u;
-
-		for (uint32 UniqueAnimation = 0; UniqueAnimation < AnimationCount; ++UniqueAnimation)
+		if (SrcCurrentTransforms != nullptr && SrcPreviousTransforms != nullptr &&
+			(uint32(SrcCurrentTransforms->Num() + SrcPreviousTransforms->Num()) == TotalTransformCount))
 		{
-			FMemory::Memcpy(DstCurrentTransforms,  SrcCurrentTransformsPtr,  sizeof(FMatrix3x4) * TransformCount);
-			FMemory::Memcpy(DstPreviousTransforms, SrcPreviousTransformsPtr, sizeof(FMatrix3x4) * TransformCount);
+			const FMatrix3x4* SrcCurrentTransformsPtr  = SrcCurrentTransforms->GetData();
+			const FMatrix3x4* SrcPreviousTransformsPtr = SrcPreviousTransforms->GetData();
 
-			 DstCurrentTransforms += StridedPtrStep;
-			DstPreviousTransforms += StridedPtrStep;
+			const uint32 StridedPtrStep = TransformCount * 2u;
 
-			 SrcCurrentTransforms += TransformCount;
-			SrcPreviousTransforms += TransformCount;
+			for (uint32 UniqueAnimation = 0; UniqueAnimation < AnimationCount; ++UniqueAnimation)
+			{
+				FMemory::Memcpy(DstCurrentTransforms,  SrcCurrentTransformsPtr,  sizeof(FMatrix3x4) * TransformCount);
+				FMemory::Memcpy(DstPreviousTransforms, SrcPreviousTransformsPtr, sizeof(FMatrix3x4) * TransformCount);
+
+				 DstCurrentTransforms += StridedPtrStep;
+				DstPreviousTransforms += StridedPtrStep;
+
+				 SrcCurrentTransforms += TransformCount;
+				SrcPreviousTransforms += TransformCount;
+			}
+		}
+		else
+		{
+			// Data is invalid, replace with reference pose
+			for (uint32 TransformIndex = 0; TransformIndex < (TransformCount * AnimationCount); ++TransformIndex)
+			{
+				DstCurrentTransforms[TransformIndex].SetIdentity();
+				DstPreviousTransforms[TransformIndex].SetIdentity();
+			}
 		}
 
 		FCopyCommand& Command = CopyCommands.Emplace_GetRef();

@@ -3,10 +3,13 @@
 #pragma once
 
 #include "AnimationAsset.h"
+#include "Experimental/Containers/RobinHoodHashTable.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "IO/IoHash.h"
 #include "Logging/LogMacros.h"
 #include "RenderCommandFence.h"
+#include "UObject/ObjectPtr.h"
+#include "UObject/WeakObjectPtr.h"
 
 #include "AnimBank.generated.h"
 
@@ -57,6 +60,8 @@ struct FAnimBankEntry
 	TArray<FQuat4f>		RotationKeys;
 	TArray<FVector3f>	ScalingKeys;
 
+	FBoxSphereBounds ConservativeBounds;
+
 	float Position		= 0.0f;
 	float PlayRate		= 1.0f;
 
@@ -70,6 +75,7 @@ inline FArchive& operator<<(FArchive& Ar, FAnimBankEntry& BankEntry)
 	Ar << BankEntry.PositionKeys;
 	Ar << BankEntry.RotationKeys;
 	Ar << BankEntry.ScalingKeys;
+	Ar << BankEntry.ConservativeBounds;
 	Ar << BankEntry.Position;
 	Ar << BankEntry.PlayRate;
 	Ar << BankEntry.FrameCount;
@@ -92,7 +98,7 @@ inline FArchive& operator<<(FArchive& Ar, FAnimBankData& BankData)
 }
 
 USTRUCT(BlueprintType)
-struct FAnimBankItem
+struct FAnimBankSequence
 {
 	GENERATED_USTRUCT_BODY()
 
@@ -111,9 +117,18 @@ struct FAnimBankItem
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (DisplayName = "PlayRate"))
 	float PlayRate;
 
-	FAnimBankItem()
+	/**
+	 * Scales the bounds of the instances playing this sequence.
+	 * This is useful when the animation moves the vertices of the mesh outside of its bounds.
+	 * Warning: Increasing the bounds will reduce performance!
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation, meta = (UIMin = "1", UIMax = "10.0"))
+	float BoundsScale;
+
+	FAnimBankSequence()
 	{
 		Sequence	= nullptr;
+		BoundsScale	= 1.0f;
 		PlayRate	= 1.0f;
 		bLooping 	= true;
 		bAutoStart	= true;
@@ -136,7 +151,7 @@ private:
 public:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Sequences, meta = (ShowOnlyInnerProperties))
-	TArray<struct FAnimBankItem> Items;
+	TArray<struct FAnimBankSequence> Sequences;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mapping, meta = (ShowOnlyInnerProperties))
 	TObjectPtr<USkinnedAsset> Asset;
@@ -155,7 +170,6 @@ public:
 
 	inline const FAnimBankData& GetData() const
 	{
-		// TODO: Temp
 		return Data;
 	}
 
@@ -226,6 +240,100 @@ private:
 	static FOnDependenciesChanged OnDependenciesChanged;
 #endif
 };
+
+USTRUCT(BlueprintType)
+struct FAnimBankItem
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	TObjectPtr<class UAnimBank> BankAsset;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	int32 SequenceIndex;
+
+	FAnimBankItem()
+	{
+		BankAsset		= nullptr;
+		SequenceIndex	= 0;
+	}
+};
+
+struct FAnimBankDesc
+{
+	typedef Experimental::FHashType FDescHash;
+
+	TWeakObjectPtr<const UAnimBank> BankAsset;
+	TWeakObjectPtr<const USkinnedAsset> Asset;
+
+	uint32 SequenceIndex	= 0u;
+	float Position			= 0.0f;
+	float PlayRate			= 1.0f;
+	uint8 bLooping   : 1	= 1;
+	uint8 bAutoStart : 1	= 1;
+
+	ENGINE_API uint32 GetHash() const;
+
+	friend uint32 GetTypeHash(const FAnimBankDesc& Desc)
+	{
+		return Desc.GetHash();
+	}
+};
+
+struct FAnimBankRecordHandle
+{
+	int32 Id	= INDEX_NONE;
+	uint32 Hash	= 0u;
+
+	inline bool IsValid() const
+	{
+		return Id != INDEX_NONE && Hash != 0u;
+	}
+};
+
+struct FAnimBankRecord
+{
+	typedef Experimental::FHashElementId FRecordId;
+
+	FAnimBankDesc Desc;
+	int32 RecordId = INDEX_NONE;
+	int32 KeyOffset = INDEX_NONE;
+	int32 FrameCount = 0;
+	int32 ReferenceCount = 0;
+
+	// TODO: De-dup using USkinnedAsset*
+	FSkinnedAssetMapping AssetMapping;
+
+	TArray<FVector3f>	PositionKeys;
+	TArray<FQuat4f>		RotationKeys;
+
+	// Playback
+	uint8				Playing : 1 = 0;
+	float				CurrentTime = 0.0f;
+	float				PreviousTime = 0.0f;
+};
+
+struct FAnimBankDescKeyFuncs : TDefaultMapHashableKeyFuncs<FAnimBankDesc, FAnimBankRecord, false>
+{
+	static inline bool Matches(KeyInitType A, KeyInitType B)
+	{
+		return
+			A.BankAsset		== B.BankAsset &&
+			A.SequenceIndex	== B.SequenceIndex &&
+			A.Asset			== B.Asset &&
+			A.Position		== B.Position &&
+			A.PlayRate		== B.PlayRate &&
+			A.bLooping		== B.bLooping &&
+			A.bAutoStart	== B.bAutoStart;
+	}
+
+	static inline uint32 GetKeyHash(KeyInitType Key)
+	{
+		return Key.GetHash();
+	}
+};
+
+using FAnimBankRecordMap = Experimental::TRobinHoodHashMap<FAnimBankDesc, FAnimBankRecord, FAnimBankDescKeyFuncs>;
 
 namespace UE::AnimBank
 {
