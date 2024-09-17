@@ -1192,6 +1192,7 @@ public:
 	ENGINE_API ~FSkyAtmosphereSceneProxy();
 
 	FLinearColor GetSkyLuminanceFactor() const { return SkyLuminanceFactor; }
+	FLinearColor GetSkyAndAerialPerspectiveLuminanceFactor() const { return SkyAndAerialPerspectiveLuminanceFactor; }
 	float GetAerialPespectiveViewDistanceScale() const { return AerialPespectiveViewDistanceScale; }
 	float GetHeightFogContribution() const { return HeightFogContribution; }
 	float GetAerialPerspectiveStartDepthKm() const { return AerialPerspectiveStartDepthKm; }
@@ -1214,6 +1215,7 @@ private:
 	FAtmosphereSetup AtmosphereSetup;
 
 	FLinearColor SkyLuminanceFactor;
+	FLinearColor SkyAndAerialPerspectiveLuminanceFactor;
 	float AerialPespectiveViewDistanceScale;
 	float HeightFogContribution;
 	float AerialPerspectiveStartDepthKm;

@@ -1050,7 +1050,8 @@ void RenderSkyAtmosphereRayMarchingPS(
 		SVPos, WorldPos, WorldDir,
 		Ground, Sampling, DeviceZ, MieRayPhase,
 		View.AtmosphereLightDirection[0].xyz, View.AtmosphereLightDirection[1].xyz, 
-		View.AtmosphereLightIlluminanceOuterSpace[0].rgb, View.AtmosphereLightIlluminanceOuterSpace[1].rgb,
+		View.AtmosphereLightIlluminanceOuterSpace[0].rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor, 
+		View.AtmosphereLightIlluminanceOuterSpace[1].rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor,
 		AerialPespectiveViewDistanceScale);
 
 	PreExposedL += ss.L * LuminanceScale;
@@ -1333,7 +1334,8 @@ void RenderSkyViewLutCS(uint3 ThreadId : SV_DispatchThreadID)
 		float4(PixPos, 0.0f, 1.0f), WorldPos, WorldDir,
 		Ground, Sampling, DeviceZ, MieRayPhase,
 		AtmosphereLightDirection0, AtmosphereLightDirection1,
-		View.AtmosphereLightIlluminanceOuterSpace[0].rgb, View.AtmosphereLightIlluminanceOuterSpace[1].rgb,
+		View.AtmosphereLightIlluminanceOuterSpace[0].rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor,
+		View.AtmosphereLightIlluminanceOuterSpace[1].rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor,
 		AerialPespectiveViewDistanceScale);
 
 	const float Transmittance = dot(ss.Transmittance, float3(1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f));
@@ -1392,7 +1394,8 @@ void RenderDistantSkyLightLutCS(uint3 ThreadId : SV_DispatchThreadID)
 		float4(PixPos, 0.0f, 1.0f), SamplePos, SampleDir,
 		Ground, Sampling, DeviceZ, MieRayPhase,
 		AtmosphereLightDirection0.xyz, AtmosphereLightDirection1.xyz, 
-		AtmosphereLightIlluminanceOuterSpace0.rgb, AtmosphereLightIlluminanceOuterSpace1.rgb,
+		AtmosphereLightIlluminanceOuterSpace0.rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor,
+		AtmosphereLightIlluminanceOuterSpace1.rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor,
 		AerialPespectiveViewDistanceScale);
 
 	GroupSkyLuminanceSamples[LinearIndex] = ss.L * SkyAtmosphere.SkyLuminanceFactor;
@@ -1616,7 +1619,8 @@ void RenderCameraAerialPerspectiveVolumeCS(uint3 ThreadId : SV_DispatchThreadID)
 		float4(PixPos, 0.0f, 1.0f), RayStartWorldPos, WorldDir,
 		Ground, Sampling, DeviceZ, MieRayPhase,
 		View.AtmosphereLightDirection[0].xyz, View.AtmosphereLightDirection[1].xyz, 
-		View.AtmosphereLightIlluminanceOuterSpace[0].rgb, View.AtmosphereLightIlluminanceOuterSpace[1].rgb,
+		View.AtmosphereLightIlluminanceOuterSpace[0].rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor,
+		View.AtmosphereLightIlluminanceOuterSpace[1].rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor,
 		AerialPespectiveViewDistanceScale,
 		tMaxMax);
 
@@ -1704,7 +1708,8 @@ void RenderSkyAtmosphereDebugPS(
 				SVPos, WorldPos, WorldDir,
 				Ground, Sampling, DeviceZ, MieRayPhase,
 				View.AtmosphereLightDirection[0].xyz, NullLightDirection, 
-				View.AtmosphereLightIlluminanceOuterSpace[0].rgb, NullLightIlluminance,
+				View.AtmosphereLightIlluminanceOuterSpace[0].rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor, 
+				NullLightIlluminance,
 				AerialPespectiveViewDistanceScale);
 			OutLuminance = float4(SimpleTonemap(SS.L), 0.0f);
 			return;
@@ -1744,7 +1749,8 @@ void RenderSkyAtmosphereDebugPS(
 			SVPos, WorldPos, WorldDir,
 			Ground, Sampling, DeviceZ, MieRayPhase,
 			LightDir, NullLightDirection, 
-			View.AtmosphereLightIlluminanceOuterSpace[0].rgb, NullLightIlluminance,
+			View.AtmosphereLightIlluminanceOuterSpace[0].rgb * SkyAtmosphere.SkyAndAerialPerspectiveLuminanceFactor, 
+			NullLightIlluminance,
 			AerialPespectiveViewDistanceScale);
 
 		OutLuminance = float4(SimpleTonemap(SS.L), 0.0f);

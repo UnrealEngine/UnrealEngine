@@ -144,6 +144,10 @@ class USkyAtmosphereComponent : public USceneComponent
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Art Direction", meta = (HideAlphaChannel))
 	FLinearColor SkyLuminanceFactor;
 
+	/** Scales the luminance of pixels representing the sky and the aerial perspective. This will impact the captured sky light. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Art Direction", meta = (HideAlphaChannel))
+	FLinearColor SkyAndAerialPerspectiveLuminanceFactor;
+
 	/** Makes the aerial perspective look thicker by scaling distances from view to surfaces (opaque and translucent). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, interp, Category = "Art Direction", meta = (DisplayName = "Aerial Perspective View Distance Scale", UIMin = 0.0, UIMax = 3.0, ClampMin = 0.0, SliderExponent = 2.0))
 	float AerialPespectiveViewDistanceScale;
@@ -215,6 +219,8 @@ class USkyAtmosphereComponent : public USceneComponent
 
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetSkyLuminanceFactor(FLinearColor NewValue);
+	UFUNCTION(BlueprintCallable, Category = "Rendering")
+	ENGINE_API void SetSkyAndAerialPerspectiveLuminanceFactor(FLinearColor NewValue);
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	ENGINE_API void SetAerialPespectiveViewDistanceScale(float NewValue);
 	UFUNCTION(BlueprintCallable, Category = "Rendering")

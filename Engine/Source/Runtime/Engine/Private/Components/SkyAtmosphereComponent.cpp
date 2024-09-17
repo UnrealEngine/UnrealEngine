@@ -72,6 +72,7 @@ USkyAtmosphereComponent::USkyAtmosphereComponent(const FObjectInitializer& Objec
 	OtherTentDistribution.Width       = 15.0f;
 
 	SkyLuminanceFactor = FLinearColor(FLinearColor::White);
+	SkyAndAerialPerspectiveLuminanceFactor = FLinearColor(FLinearColor::White);
 	MultiScatteringFactor = 1.0f;
 	AerialPespectiveViewDistanceScale = 1.0f;
 	HeightFogContribution = 1.0f;
@@ -394,6 +395,7 @@ SKY_DECLARE_BLUEPRINT_SETFUNCTION(float, OtherAbsorptionScale);
 SKY_DECLARE_BLUEPRINT_SETFUNCTION_LINEARCOEFFICIENT(OtherAbsorption);
 
 SKY_DECLARE_BLUEPRINT_SETFUNCTION_LINEARCOEFFICIENT(SkyLuminanceFactor);
+SKY_DECLARE_BLUEPRINT_SETFUNCTION_LINEARCOEFFICIENT(SkyAndAerialPerspectiveLuminanceFactor);
 SKY_DECLARE_BLUEPRINT_SETFUNCTION(float, AerialPespectiveViewDistanceScale);
 SKY_DECLARE_BLUEPRINT_SETFUNCTION(float, AerialPerspectiveStartDepth);
 SKY_DECLARE_BLUEPRINT_SETFUNCTION(float, HeightFogContribution);
@@ -512,6 +514,7 @@ FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const USkyAtmosphereComponent
 	, bRenderInMainPass(InComponent->bRenderInMainPass > 0)
 {
 	SkyLuminanceFactor = InComponent->SkyLuminanceFactor;
+	SkyAndAerialPerspectiveLuminanceFactor = InComponent->SkyAndAerialPerspectiveLuminanceFactor;
 	AerialPespectiveViewDistanceScale = InComponent->AerialPespectiveViewDistanceScale;
 	HeightFogContribution = InComponent->HeightFogContribution;
 	AerialPerspectiveStartDepthKm = InComponent->AerialPerspectiveStartDepth;
