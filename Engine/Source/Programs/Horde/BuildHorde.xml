@@ -101,6 +101,22 @@
 		</Node>
 	</Agent>
 	
+	<Agent Name="HordeTrayApp" Type="Win64">
+		<Node Name="Analyze HordeTrayApp">
+			<DotNet Arguments="build &quot;$(EngineDir)/Source/Programs/Horde/HordeTrayApp/HordeTrayApp.csproj&quot; -p:Configuration=Analyze --nologo" DotNetPath="$(DotNetPath)"/>
+		</Node>	
+		
+		<Node Name="Check HordeTrayApp Licenses" Requires="Analyze HordeTrayApp">
+			<Property Name="IgnorePackages">
+				NETStandard.Library@2.0.0
+				Serilog.Enrichers.OpenTracing@0.0.2
+				SharpCompress@0.30.1
+				Humanizer.Core@2.2.0
+			</Property>
+			<NuGet-LicenseCheck BaseDir="Engine/Source/Programs/Horde/HordeTrayApp" IgnorePackages="$(IgnorePackages)" LicenseDir="Engine/Source/Programs/Horde/ThirdParty/Licenses" DotNetPath="$(DotNetPath)"/>
+		</Node>
+	</Agent>
+	
 	<!-- INSTALLER -->
 	
 	<Property Name="InstallerDir" Value="$(RootDir)/Engine/Source/Programs/Horde/Installer"/>
