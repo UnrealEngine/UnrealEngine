@@ -243,12 +243,14 @@ class FGenericAsyncReadFileHandle final : public IAsyncReadFileHandle
 	IFileHandle* HandleCache[MAX_CACHED_SYNC_FILE_HANDLES_PER_GENERIC_ASYNC_FILE_HANDLE];
 	bool bOpenFailed;
 	bool bDisableHandleCaching;
+	bool bAllowWrite;
 public:
-	FGenericAsyncReadFileHandle(IPlatformFile* InLowerLevel, const TCHAR* InFilename)
+	FGenericAsyncReadFileHandle(IPlatformFile* InLowerLevel, const TCHAR* InFilename, bool bInAllowWrite)
 		: LowerLevel(InLowerLevel)
 		, Filename(InFilename)
 		, bOpenFailed(false)
 		, bDisableHandleCaching(!!DISABLE_HANDLE_CACHING)
+		, bAllowWrite(bInAllowWrite)
 	{
 #if !WITH_EDITOR
 		if (GCacheHandleForPakFilesOnly && !Filename.EndsWith(TEXT(".pak")))
@@ -327,9 +329,9 @@ public:
 		if (bDisableHandleCaching)
 		{
 #if DISABLE_BUFFERING_ON_GENERIC_ASYNC_FILE_HANDLE
-			return LowerLevel->OpenReadNoBuffering(*Filename);
+			return LowerLevel->OpenReadNoBuffering(*Filename, bAllowWrite);
 #else
-			return LowerLevel->OpenRead(*Filename);
+			return LowerLevel->OpenRead(*Filename, bAllowWrite);
 #endif
 		}
 		IFileHandle* Result = nullptr;
@@ -340,9 +342,9 @@ public:
 			if (!HandleCache[0] && !bOpenFailed)
 			{
 #if DISABLE_BUFFERING_ON_GENERIC_ASYNC_FILE_HANDLE
-				HandleCache[0] = LowerLevel->OpenReadNoBuffering(*Filename);
+				HandleCache[0] = LowerLevel->OpenReadNoBuffering(*Filename, bAllowWrite);
 #else
-				HandleCache[0] = LowerLevel->OpenRead(*Filename);
+				HandleCache[0] = LowerLevel->OpenRead(*Filename, bAllowWrite);
 #endif
 				bOpenFailed = (HandleCache[0] == nullptr);
 			}
@@ -367,9 +369,9 @@ public:
 			if (!Result && !bOpenFailed)
 			{
 #if DISABLE_BUFFERING_ON_GENERIC_ASYNC_FILE_HANDLE
-				Result = LowerLevel->OpenReadNoBuffering(*Filename);
+				Result = LowerLevel->OpenReadNoBuffering(*Filename, bAllowWrite);
 #else
-				Result = LowerLevel->OpenRead(*Filename);
+				Result = LowerLevel->OpenRead(*Filename, bAllowWrite);
 #endif
 				bOpenFailed = (Result == nullptr);
 			}
@@ -512,9 +514,27 @@ FFileOpenResult IPlatformFile::OpenRead(const TCHAR* Filename, IPlatformFile::EO
 	}
 }
 
-IAsyncReadFileHandle* IPlatformFile::OpenAsyncRead(const TCHAR* Filename)
+FFileOpenAsyncResult IPlatformFile::OpenAsyncRead(const TCHAR* Filename, EOpenReadFlags Flags)
 {
-	return new FGenericAsyncReadFileHandle(this, Filename);
+	if (EnumHasAnyFlags(Flags, EOpenReadFlags::AllowDelete))
+	{
+		return MakeError(TEXTVIEW("The current IPlatformFile implementation does not support the EReadFlags::AllowDelete flag"));
+	}
+
+	const bool bWrite = EnumHasAnyFlags(Flags, EOpenReadFlags::AllowWrite);
+
+	IAsyncReadFileHandle* Handle = OpenAsyncRead(Filename, bWrite);
+	if (Handle != nullptr)
+	{
+		return MakeValue(Handle);
+	}
+
+	return MakeError(TEXTVIEW("[Unknown Error] Current IPlatformFile implementation does not support returning error messages"));
+}
+
+IAsyncReadFileHandle* IPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite /*= false*/)
+{
+	return new FGenericAsyncReadFileHandle(this, Filename, bAllowWrite);
 }
 
 DEFINE_STAT(STAT_AsyncFileMemory);

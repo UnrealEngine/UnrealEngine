@@ -970,14 +970,14 @@ bool FSandboxPlatformFile::CopyFile(const TCHAR* To, const TCHAR* From, EPlatfor
 	return Result;
 }
 
-IAsyncReadFileHandle* FSandboxPlatformFile::OpenAsyncRead(const TCHAR* Filename)
+IAsyncReadFileHandle* FSandboxPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite /*= false*/)
 {
 	FString UserFilename(*ConvertToSandboxPath(Filename));
 	if (!OkForInnerAccess(Filename) || LowerLevel->FileExists(*UserFilename))
 	{
-		return LowerLevel->OpenAsyncRead(*UserFilename);
+		return LowerLevel->OpenAsyncRead(*UserFilename, bAllowWrite);
 	}
-	return LowerLevel->OpenAsyncRead(Filename);
+	return LowerLevel->OpenAsyncRead(Filename, bAllowWrite);
 }
 void FSandboxPlatformFile::SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Priority)
 {

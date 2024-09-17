@@ -218,10 +218,10 @@ public:
 	{
 		return LowerLevel->SendMessageToServer(Message, Handler);
 	}
-	virtual IAsyncReadFileHandle* OpenAsyncRead(const TCHAR* Filename) override
+	virtual IAsyncReadFileHandle* OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite = false) override
 	{
 		// we must not record the "open" here...what matters is when we start reading the file!
-		return new FLoggingAsyncReadFileHandle(this, Filename, LowerLevel->OpenAsyncRead(Filename));
+		return new FLoggingAsyncReadFileHandle(this, Filename, LowerLevel->OpenAsyncRead(Filename, bAllowWrite));
 	}
 	virtual IMappedFileHandle* OpenMapped(const TCHAR* Filename) override
 	{

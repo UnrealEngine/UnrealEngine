@@ -482,13 +482,13 @@ public:
 	}
 	CORE_API void HandleDumpCommand(const TCHAR* Cmd, FOutputDevice& Ar);
 #endif
-	virtual IAsyncReadFileHandle* OpenAsyncRead(const TCHAR* Filename) override
+	virtual IAsyncReadFileHandle* OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite = false) override
 	{
 		FString DataStr = FString::Printf(TEXT("OpenAsyncRead %s"), Filename);
 		SCOPED_NAMED_EVENT_FSTRING(DataStr, FColor::Emerald);
 		FILE_LOG(LogPlatformFile, Log, TEXT("%s"), *DataStr);
 		double StartTime = FPlatformTime::Seconds();
-		IAsyncReadFileHandle* Result = LowerLevel->OpenAsyncRead(Filename);
+		IAsyncReadFileHandle* Result = LowerLevel->OpenAsyncRead(Filename, bAllowWrite);
 		double ThisTime = (FPlatformTime::Seconds() - StartTime) / 1000.0;
 		FILE_LOG(LogPlatformFile, Log, TEXT("OpenAsyncRead return %llx [%fms]"), uint64(Result), ThisTime);
 		//@todo no wrapped logging for async file handles (yet)

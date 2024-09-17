@@ -4636,7 +4636,7 @@ IMappedFileHandle* FPakPlatformFile::OpenMapped(const TCHAR* Filename)
 	return nullptr;
 }
 
-IAsyncReadFileHandle* FPakPlatformFile::OpenAsyncRead(const TCHAR* Filename)
+IAsyncReadFileHandle* FPakPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite /*= false*/)
 {
 	CSV_SCOPED_TIMING_STAT(FileIOVerbose, PakOpenAsyncRead);
 #if USE_PAK_PRECACHE
@@ -4668,7 +4668,8 @@ IAsyncReadFileHandle* FPakPlatformFile::OpenAsyncRead(const TCHAR* Filename)
 		}
 	}
 #endif
-	return IPlatformFile::OpenAsyncRead(Filename);
+	// TODO: This seems wrong?  Shouldn't it be LowerLevel->OpenAsyncRead() ?
+	return IPlatformFile::OpenAsyncRead(Filename, bAllowWrite);
 }
 
 void FPakPlatformFile::SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Priority)

@@ -277,7 +277,11 @@ class FFileSystemError
 {
 public:
 	FFileSystemError() = delete;
-	UE_NONCOPYABLE(FFileSystemError);
+
+	FFileSystemError(const FFileSystemError&) = delete;
+	FFileSystemError(FFileSystemError&&) = default;	
+	FFileSystemError& operator=(const FFileSystemError&) = delete;
+	FFileSystemError& operator=(FFileSystemError&&) = default;
 
 	explicit FFileSystemError(FString&& InErrorMessage, int32 InSystemErrorCode = 0)
 		: ErrorMessage(MoveTemp(InErrorMessage))
@@ -325,6 +329,7 @@ private:
 
 /** Data structure returned by calls to IPlatformFile::OpenRead */
 using FFileOpenResult = TValueOrError<TUniquePtr<IFileHandle>, FFileSystemError>;
+using FFileOpenAsyncResult = TValueOrError<TUniquePtr<IAsyncReadFileHandle>, FFileSystemError>;
 
 /**
 * File I/O Interface
@@ -709,11 +714,18 @@ public:
 	/////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	/** Open a file for async reading. This call does not hit the disk or block.
+	* 
+	* @param Flags		Allows specialization of the open operation, @see EReadFlags
+	* @return	The return value will either contain the valid file handle or an error message. @see FFileOpenAsyncResult
+	*/
+	CORE_API virtual FFileOpenAsyncResult OpenAsyncRead(const TCHAR* Filename, EOpenReadFlags Flags);
+
+	/** Open a file for async reading. This call does not hit the disk or block.
 	*
 	* @param Filename file to be opened
 	* @return Close the file by delete'ing the handle. A non-null return value does not mean the file exists, since that may not be determined yet.
 	*/
-	CORE_API virtual IAsyncReadFileHandle* OpenAsyncRead(const TCHAR* Filename);
+	CORE_API virtual IAsyncReadFileHandle* OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite = false);
 
 	/** Controls if the pak precacher should process precache requests.
 	* Requests below this threshold will not get precached. Without this throttle, quite a lot of memory

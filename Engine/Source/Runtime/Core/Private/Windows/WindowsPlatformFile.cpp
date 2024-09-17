@@ -1230,10 +1230,10 @@ bool FWindowsPlatformFile::SetMarkOfTheWeb(FStringView Filename, bool bNewStatus
 }
 
 #if USE_WINDOWS_ASYNC_IMPL
-IAsyncReadFileHandle* FWindowsPlatformFile::OpenAsyncRead(const TCHAR* Filename)
+IAsyncReadFileHandle* FWindowsPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite /*= false*/)
 {
 	uint32  Access = GENERIC_READ;
-	uint32  WinFlags = FILE_SHARE_READ;
+	uint32  WinFlags = FILE_SHARE_READ | (bAllowWrite ? FILE_SHARE_WRITE : 0);
 	uint32  Create = OPEN_EXISTING;
 
 
