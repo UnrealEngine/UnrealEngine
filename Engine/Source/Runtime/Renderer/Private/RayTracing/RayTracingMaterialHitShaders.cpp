@@ -776,6 +776,13 @@ void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
 		PipelineState = FallbackPipelineState;
 	}
 
+	if (FallbackPipelineState != nullptr && PipelineState != FallbackPipelineState && bIsPathTracing && !View.bIsOfflineRender)
+	{
+		// When using path tracing, a change in pipeline state compared to the previous frame means some new materials got added to the RTPSO
+		// and we should restart sample accumulation.
+		Scene->InvalidatePathTracedOutput();
+	}
+
 	check(PipelineState);
 
 	const int32 OpaqueShadowMaterialIndex = FindRayTracingHitGroupIndex(PipelineState, OpaqueShadowShader, true);
