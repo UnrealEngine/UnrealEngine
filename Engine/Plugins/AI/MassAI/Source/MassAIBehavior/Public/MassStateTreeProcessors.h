@@ -70,4 +70,8 @@ protected:
 	virtual void Initialize(UObject& Owner) override;
 	virtual void ConfigureQueries() override;
 	virtual void SignalEntities(FMassEntityManager& EntityManager, FMassExecutionContext& Context, FMassSignalNameLookup& EntitySignals) override;
+
+	/** Configures whether parallel update for FMassArchetypeChunks should be used instead of the default single threaded update (i.e., ParallelForEachEntityChunk instead of ForEachEntityChunk). */
+	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
+	bool bProcessEntitiesInParallel = false;
 };
