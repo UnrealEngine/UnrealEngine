@@ -27,7 +27,8 @@ public:
 	/** See tooltips in cpp for documentation */
 	
 	TSharedPtr<FUICommandInfo> RegenerateBodies;
-	TSharedPtr<FUICommandInfo> AddBodies;
+	TSharedPtr<FUICommandInfo> CreateBodies;
+	TSharedPtr<FUICommandInfo> CreateOrRegenerateBodies;
 	TSharedPtr<FUICommandInfo> ApplyPhysicalMaterial;
 	TSharedPtr<FUICommandInfo> Snap;
 	TSharedPtr<FUICommandInfo> CopyBodies;

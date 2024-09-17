@@ -335,6 +335,12 @@ private:
 	FText GetRepeatLastSimulationToolTip() const;
 	FSlateIcon GetRepeatLastSimulationIcon() const;
 
+	/** Add a specified skeleton tree context menu entriy specific to bones. */
+	void BuildMenuWidgetBone(FMenuBuilder& InMenuBuilder, const TSharedPtr< const FUICommandInfo > InCommand);
+
+	/** Add skeleton tree context menu entries specific to the currently selected set of bones. */
+	void BuildMenuWidgetBone(FMenuBuilder& InMenuBuilder, const TArray<TSharedPtr<ISkeletonTreeItem>>* const SelectedBones);
+
 	/** Handle initial preview scene setup */
 	void HandlePreviewSceneCreated(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);
 
