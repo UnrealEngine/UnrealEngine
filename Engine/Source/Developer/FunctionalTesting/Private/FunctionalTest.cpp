@@ -434,6 +434,7 @@ void AFunctionalTest::FinishTest(EFunctionalTestResult TestResult, const FString
 	bIsRunning = false;
 	SetActorTickEnabled(false);
 
+	ReceiveTestFinished();
 	OnTestFinished.Broadcast();
 
 	TObjectPtr<AActor>* ActorToDestroy = AutoDestroyActors.GetData();

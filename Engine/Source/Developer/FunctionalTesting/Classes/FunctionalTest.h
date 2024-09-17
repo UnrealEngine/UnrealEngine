@@ -762,6 +762,13 @@ protected:
 	void ReceiveStartTest();
 
 	/**
+	 * Called during FinishTest().  Allows for clean-up on the blueprint side, so that the user can bring the test
+	 * back to its default state, making it ready for the next one.
+	 */
+	UFUNCTION(BlueprintImplementableEvent, meta=( DisplayName="Test Finished" ))
+	void ReceiveTestFinished();
+
+	/**
 	 * IsReady() is called once per frame after a test is run, until it returns true.  You should use this function to
 	 * delay Start being called on the test until preconditions are met.
 	 */
