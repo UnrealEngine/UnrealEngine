@@ -546,4 +546,7 @@ private:
 
 	/** When true the external selection is being updated from changes to the sequencer selection. */
 	bool bUpdatingExternalSelection;
+
+	/** True when the selected object is the preview widget. Used to restore selection after refreshing the preview.*/
+	bool bIsPreviewWidgetSelected;
 };

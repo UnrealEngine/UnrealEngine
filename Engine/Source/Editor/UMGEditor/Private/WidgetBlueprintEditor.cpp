@@ -102,6 +102,7 @@ FWidgetBlueprintEditor::FWidgetBlueprintEditor()
 	, bRefreshGeneratedClassAnimations(false)
 	, bUpdatingSequencerSelection(false)
 	, bUpdatingExternalSelection(false)
+	, bIsPreviewWidgetSelected(false)
 {
 	PreviewScene.GetWorld()->SetBegunPlay(false);
 
@@ -618,6 +619,7 @@ void FWidgetBlueprintEditor::SelectWidgets(const TSet<FWidgetReference>& Widgets
 	}
 	SelectedObjects.Empty();
 	SelectedNamedSlot.Reset();
+	bIsPreviewWidgetSelected = false;
 
 	for ( const FWidgetReference& Widget : TempSelection )
 	{
@@ -641,10 +643,15 @@ void FWidgetBlueprintEditor::SelectObjects(const TSet<UObject*>& Objects)
 	SelectedWidgets.Empty();
 	SelectedObjects.Empty();
 	SelectedNamedSlot.Reset();
+	bIsPreviewWidgetSelected = false;
 
 	for ( UObject* Obj : Objects )
 	{
 		SelectedObjects.Add(Obj);
+		if (Obj == GetPreview())
+		{
+			bIsPreviewWidgetSelected = true;
+		}
 	}
 
 	OnSelectedWidgetsChanged.Broadcast();
@@ -685,6 +692,7 @@ void FWidgetBlueprintEditor::SetSelectedNamedSlot(TOptional<FNamedSlotSelection>
 	SelectedWidgets.Empty();
 	SelectedObjects.Empty();
 	SelectedNamedSlot.Reset();
+	bIsPreviewWidgetSelected = false;
 
 	SelectedNamedSlot = InSelectedNamedSlot;
 	if (InSelectedNamedSlot.IsSet())
@@ -720,6 +728,19 @@ void FWidgetBlueprintEditor::CleanSelection()
 	if ( TempSelection.Num() != SelectedWidgets.Num() )
 	{
 		SelectWidgets(TempSelection, false);
+	}
+	else if ( bIsPreviewWidgetSelected )
+	{
+		TSet<UObject*> ValidObjects = { GetPreview() };
+		for ( const TWeakObjectPtr<UObject>& SelectedObject : SelectedObjects )
+		{
+			if ( SelectedObject.IsValid() )
+			{
+				ValidObjects.Add(SelectedObject.Get());
+			}
+		}
+
+		SelectObjects(ValidObjects);
 	}
 }
 
