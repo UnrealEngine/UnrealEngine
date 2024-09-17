@@ -793,7 +793,7 @@ class FWorldPartitionStreamingGenerator
 				OutContainerInstances.Add(InActorDescView);
 			}
 
-			const bool bActorIsEditorOnly = InActorDescView.GetActorIsEditorOnly() || (InActor && !InActor->IsEditorOnly());
+			const bool bActorIsEditorOnly = InActor ? InActor->IsEditorOnly() : InActorDescView.GetActorIsEditorOnly();
 			const bool bActorIsNonPIEEditorOnly = InActorDescView.GetActorIsNonPIEEditorOnly();
 
 			if (!bActorIsEditorOnly || (bIsPIE && bActorIsNonPIEEditorOnly))
