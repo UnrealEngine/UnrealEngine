@@ -5,40 +5,7 @@
 #include "/Engine/Private/SceneData.ush"
 #include "/Engine/Private/BoneTransform.ush"
 #include "/Engine/Private/Visualization.ush"
-
-struct FBoneBlockHeader
-{
-	uint BlockLocalIndex;
-	uint BlockBoneCount;
-	uint BlockTransformOffset;
-	uint BankRecordOffset;
-};
-
-struct FScatterBlockHeader
-{
-	uint BlockLocalIndex;
-	uint BlockSrcTransformOffset;
-	uint BlockDstTransformOffset;
-	uint BlockTransformCount : 8;
-	uint TotalTransformCount : 24;
-};
-
-struct FBankRecordHeader
-{
-	uint BoneCount;
-	uint FrameCount;
-	
-	float SampleRate;
-	float PlayRate;
-
-	float CurrentTime;
-	float PreviousTime;
-
-	uint TransformOffset	: 29;
-	uint Playing			: 1;
-	uint Interpolating		: 1;
-	uint HasScale			: 1;
-};
+#include "/Engine/Shared/SkinningDefinitions.h"
 
 ByteAddressBuffer HeaderBuffer;
 ByteAddressBuffer BankBuffer;
@@ -103,12 +70,12 @@ FKeyIndices GetKeyIndicesFromTime(float Time, int KeyCount, float SequenceLength
 }
 
 [numthreads(BONES_PER_GROUP, 1, 1)]
-void BankEvaluateCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex, uint3 DispatchThreadId : SV_DispatchThreadID)
+void BankEvaluateCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
 	const uint BoneBlock		= GroupId.x;
 	const uint LocalBoneIndex	= GroupIndex;
 
-	const FBoneBlockHeader BoneBlockHeader = HeaderBuffer.Load<FBoneBlockHeader>(BoneBlock * uint(sizeof(FBoneBlockHeader)));
+	const FBankBlockHeader BoneBlockHeader = HeaderBuffer.Load<FBankBlockHeader>(BoneBlock * uint(sizeof(FBankBlockHeader)));
 	if (LocalBoneIndex < BoneBlockHeader.BlockBoneCount)
 	{
 		const uint BankRecordHeaderOffset = BoneBlockHeader.BankRecordOffset;
@@ -188,7 +155,7 @@ void BankScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 	const uint GlobalBlockIndex		= GroupId.x;
 	const uint LocalTransformIndex	= GroupIndex;
 
-	const FScatterBlockHeader BlockHeader = HeaderBuffer.Load<FScatterBlockHeader>(GlobalBlockIndex * uint(sizeof(FScatterBlockHeader)));
+	const FBankScatterHeader BlockHeader = HeaderBuffer.Load<FBankScatterHeader>(GlobalBlockIndex * uint(sizeof(FBankScatterHeader)));
 	if (LocalTransformIndex < BlockHeader.BlockTransformCount)
 	{
 		const uint DstTransformOffset = BlockHeader.BlockDstTransformOffset + (LocalTransformIndex * (uint)sizeof(float3x4));

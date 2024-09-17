@@ -8,6 +8,7 @@
 #include "IO/IoHash.h"
 #include "Logging/LogMacros.h"
 #include "RenderCommandFence.h"
+#include "SkinningDefinitions.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
 
@@ -68,6 +69,16 @@ struct FAnimBankEntry
 	uint32 FrameCount	= 0u;
 	uint32 KeyCount		= 0u;
 	uint32 Flags		= 0u;
+
+	inline bool IsLooping() const
+	{
+		return (Flags & ANIM_BANK_FLAG_LOOPING) != 0;
+	}
+
+	inline bool IsAutoStart() const
+	{
+		return (Flags & ANIM_BANK_FLAG_AUTOSTART) != 0;
+	}
 };
 
 inline FArchive& operator<<(FArchive& Ar, FAnimBankEntry& BankEntry)

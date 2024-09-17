@@ -19,6 +19,7 @@
 #include "ScenePrivate.h"
 #include "SceneView.h"
 #include "SkeletalRenderPublic.h"
+#include "SkinningDefinitions.h"
 
 static FGuid AnimBankGPUProviderId(0xA5C0027A, 0x8F884C7C, 0x9312F138, 0x71A9300F);
 static FGuid AnimBankCPUProviderId(0xE7D6173D, 0x246F431A, 0x912D384E, 0x156C0D2C);
@@ -160,13 +161,16 @@ FAnimBankRecordHandle FAnimBankTransformProvider::RegisterBank(const FAnimBankDe
 
 		// Calculate total number of sequence rot/pos keys
 		const FAnimBankData& BankData = Desc.BankAsset.Get()->GetData();
-		const uint32 KeyCount = BankData.Entries[Desc.SequenceIndex].KeyCount;
-		BankRecord.KeyOffset		= BankAllocator.Allocate(KeyCount);
-		BankRecord.Playing = 1;// TODO: BankData.Entries[Desc.SequenceIndex].Flags;
-		BankRecord.FrameCount	= BankData.Entries[Desc.SequenceIndex].FrameCount;
-		BankRecord.PositionKeys = BankData.Entries[Desc.SequenceIndex].PositionKeys;
-		BankRecord.RotationKeys = BankData.Entries[Desc.SequenceIndex].RotationKeys;
-		BankRecord.AssetMapping = BankData.Mapping;
+
+		check(Desc.SequenceIndex < uint32(BankData.Entries.Num()));
+		const FAnimBankEntry& BankEntry = BankData.Entries[Desc.SequenceIndex];
+
+		BankRecord.KeyOffset	= BankAllocator.Allocate(BankEntry.KeyCount);
+		BankRecord.Playing		= BankEntry.IsAutoStart() ? 1 : 0;
+		BankRecord.FrameCount	= BankEntry.FrameCount;
+		BankRecord.PositionKeys = BankEntry.PositionKeys; // TODO: Avoid copy
+		BankRecord.RotationKeys = BankEntry.RotationKeys; // TODO: Avoid copy
+		BankRecord.AssetMapping = BankData.Mapping; // TODO: Avoid copy
 	}
 
 	++BankRecord.ReferenceCount;
@@ -220,43 +224,6 @@ struct FAnimBankCPUData
 	bool bValid = false;
 };
 
-// TODO: Share with GPU
-struct FBankRecordHeader
-{
-	uint32 BoneCount;
-	uint32 FrameCount;
-
-	float SampleRate;
-	float PlayRate;
-
-	float CurrentTime;
-	float PreviousTime;
-
-	uint32 TransformOffset	: 29;
-	uint32 Playing			: 1;
-	uint32 Interpolating	: 1;
-	uint32 HasScale			: 1;
-};
-
-// TODO: Share with GPU
-struct FBoneBlockHeader
-{
-	uint32 BlockLocalIndex;
-	uint32 BlockBoneCount;
-	uint32 BlockTransformOffset;
-	uint32 BankRecordOffset;
-};
-
-// TODO: Share with GPU
-struct FScatterBlockHeader
-{
-	uint32 BlockLocalIndex;
-	uint32 BlockSrcTransformOffset;
-	uint32 BlockDstTransformOffset;
-	uint32 BlockTransformCount : 8;
-	uint32 TotalTransformCount : 24;
-};
-
 static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecordMap, FRDGBuilder& GraphBuilder)
 {
 	const uint32 BonesPerGroup = FAnimBankEvaluateCS::BonesPerGroup;
@@ -299,14 +266,14 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 		}
 
 		// Bank Record Data
-		const uint32 BankHeaderSize = sizeof(FBankRecordHeader) * BankData.RecordCount;
+		const uint32 BankHeaderSize = sizeof(UE::HLSL::FBankRecordHeader) * BankData.RecordCount;
 		const uint32 BankMappingSize = sizeof(float) * 7 * BankData.TransformCount;
 		const uint32 BankKeySize = sizeof(float) * 7 * BankData.KeyCount;
 		const uint32 BankDataSize = BankHeaderSize + BankMappingSize + BankKeySize;
 		uint8* BankRecordData = GraphBuilder.AllocPODArray<uint8>(BankDataSize);
 
 		// Bone Block Headers
-		FBoneBlockHeader* BlockHeaders = GraphBuilder.AllocPODArray<FBoneBlockHeader>(BankData.BlockCount);
+		UE::HLSL::FBankBlockHeader* BlockHeaders = GraphBuilder.AllocPODArray<UE::HLSL::FBankBlockHeader>(BankData.BlockCount);
 
 		// Construct Headers and Indirections
 		{
@@ -329,8 +296,8 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 
 				const uint32 BankRecordOffset = UE_PTRDIFF_TO_UINT32(BankRecordWrite - BankRecordData);
 
-				FBankRecordHeader& Header = *reinterpret_cast<FBankRecordHeader*>(BankRecordWrite);
-				BankRecordWrite += sizeof(FBankRecordHeader);
+				UE::HLSL::FBankRecordHeader& Header = *reinterpret_cast<UE::HLSL::FBankRecordHeader*>(BankRecordWrite);
+				BankRecordWrite += sizeof(UE::HLSL::FBankRecordHeader);
 
 				Header.BoneCount		= BoneCount;
 				Header.FrameCount		= BankRecord.FrameCount;
@@ -427,9 +394,9 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 		BankData.BoneBlockBuffer = CreateByteAddressBuffer(
 			GraphBuilder,
 			TEXT("AnimBank.BlockHeaders"),
-			FMath::RoundUpToPowerOfTwo(sizeof(FBoneBlockHeader) * BankData.BlockCount),
+			FMath::RoundUpToPowerOfTwo(sizeof(UE::HLSL::FBankBlockHeader) * BankData.BlockCount),
 			BlockHeaders,
-			sizeof(FBoneBlockHeader) * BankData.BlockCount,
+			sizeof(UE::HLSL::FBankBlockHeader) * BankData.BlockCount,
 			// The buffer data is allocated above on the RDG timeline
 			ERDGInitialDataFlags::NoCopy
 		);
@@ -613,7 +580,7 @@ void FAnimBankTransformProvider::ScatterAnimation(
 		BlockCount += FMath::DivideAndRoundUp(TransformCount, BonesPerGroup) * AnimationCount;
 	}
 
-	FScatterBlockHeader* BlockHeaders = GraphBuilder.AllocPODArray<FScatterBlockHeader>(BlockCount);
+	UE::HLSL::FBankScatterHeader* BlockHeaders = GraphBuilder.AllocPODArray<UE::HLSL::FBankScatterHeader>(BlockCount);
 
 	uint32 BlockWrite = 0;
 	for (const FUintVector2& Indirection : Context.Indirections)
@@ -687,9 +654,9 @@ void FAnimBankTransformProvider::ScatterAnimation(
 	FRDGBufferRef ScatterBlockHeaders = CreateByteAddressBuffer(
 		GraphBuilder,
 		TEXT("AnimBank.ScatterHeaders"),
-		FMath::RoundUpToPowerOfTwo(sizeof(FScatterBlockHeader) * BlockCount),
+		FMath::RoundUpToPowerOfTwo(sizeof(UE::HLSL::FBankScatterHeader) * BlockCount),
 		BlockHeaders,
-		sizeof(FScatterBlockHeader) * BlockCount,
+		sizeof(UE::HLSL::FBankScatterHeader) * BlockCount,
 		// The buffer data is allocated above on the RDG timeline
 		ERDGInitialDataFlags::NoCopy
 	);

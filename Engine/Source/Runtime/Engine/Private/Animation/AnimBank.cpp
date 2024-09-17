@@ -72,6 +72,23 @@ static inline void DecomposeTransforms(
 	}
 }
 
+static inline uint32 BankFlagsFromSequence(const FAnimBankSequence& BankSequence)
+{
+	uint32 Flags = ANIM_BANK_FLAG_NONE;
+
+	if (BankSequence.bLooping)
+	{
+		Flags |= ANIM_BANK_FLAG_LOOPING;
+	}
+
+	if (BankSequence.bAutoStart)
+	{
+		Flags |= ANIM_BANK_FLAG_AUTOSTART;
+	}
+
+	return Flags;
+}
+
 class FAnimBankAsyncBuildWorker : public FNonAbandonableTask
 {
 	FAnimBankBuildAsyncCacheTask* Owner;
@@ -449,7 +466,8 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 	{
 		FAnimBankEntry& BankEntry = Data->Entries[ItemIndex];
 
-		UAnimSequence* Sequence = AnimBank->Sequences[ItemIndex].Sequence.Get();
+		FAnimBankSequence& BankSequence = AnimBank->Sequences[ItemIndex];
+		UAnimSequence* Sequence = BankSequence.Sequence.Get();
 		if (Sequence == nullptr)
 		{
 			continue;
@@ -558,6 +576,8 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 		// TODO: Calculate conservative bounds across all key frames
 		// Also account for translated root motion
 		BankEntry.ConservativeBounds = AssetBounds;
+
+		BankEntry.Flags = BankFlagsFromSequence(BankSequence);
 
 		check(BankEntry.PositionKeys.Num() > 0);
 		check(BankEntry.RotationKeys.Num() > 0);
@@ -911,8 +931,7 @@ FIoHash UAnimBank::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatfor
 	}
 
 	FMemoryHasherBlake3 Writer;
-
-	FGuid AnimBankVersionGuid(0x2FA68926, 0x4EB94719, 0x9B928A29, 0xAE522B0F);
+	FGuid AnimBankVersionGuid(0x09961556, 0xCDAF4D9F, 0xB03ABA3C, 0x40EC8690);
 	Writer << AnimBankVersionGuid;
 
 	if (IsValid(Asset))
@@ -932,11 +951,9 @@ FIoHash UAnimBank::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatfor
 			Writer << SequenceHash;
 		}
 
-		uint8 bLooping		= BankSequence.bLooping ? 1 : 0;
-		uint8 bAutoStart	= BankSequence.bAutoStart ? 1 : 0;
+		uint32 Flags = BankFlagsFromSequence(BankSequence);
+		Writer << Flags;
 
-		Writer << bLooping;
-		Writer << bAutoStart;
 		Writer << BankSequence.Position;
 		Writer << BankSequence.PlayRate;
 		Writer << BankSequence.BoundsScale;
