@@ -112,6 +112,7 @@
 				Serilog.Enrichers.OpenTracing@0.0.2
 				SharpCompress@0.30.1
 				Humanizer.Core@2.2.0
+				Avalonia.BuildServices@0.0.29
 			</Property>
 			<NuGet-LicenseCheck BaseDir="Engine/Source/Programs/Horde/HordeTrayApp" IgnorePackages="$(IgnorePackages)" LicenseDir="Engine/Source/Programs/Horde/ThirdParty/Licenses" DotNetPath="$(DotNetPath)"/>
 		</Node>
