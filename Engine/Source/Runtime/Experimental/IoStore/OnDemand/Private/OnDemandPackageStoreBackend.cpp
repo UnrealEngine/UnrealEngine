@@ -134,7 +134,7 @@ void FOnDemandPackageStoreBackend::OnMounted(TSharedRef<const FPackageStoreBacke
 
 void FOnDemandPackageStoreBackend::BeginRead()
 {
-	ensure(Mutex.TryLock());
+	Mutex.Lock();
 	UpdateLookupTables();
 }
 
