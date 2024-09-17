@@ -21,6 +21,7 @@
 class UNiagaraComponent;
 class UNiagaraSystem;
 class AWaterBody;
+class AWaterZone;
 
 UENUM(BlueprintType)
 enum EShallowWaterRenderState : int
@@ -93,6 +94,8 @@ public:
 	void Bake();
 
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+
+	UFUNCTION()
 	void OnWaterInfoTextureArrayCreated(const UTextureRenderTarget2DArray* InWaterInfoTexture);
 #endif // WITH_EDITOR
 
@@ -117,6 +120,8 @@ protected:
 private:
 	bool bIsInitialized;	
 	bool bTickInitialize;
+
+	AWaterZone* WaterZoneForWIT = nullptr;
 
 	UPROPERTY()
 	TSet < TObjectPtr<AWaterBody>> AllWaterBodies;
