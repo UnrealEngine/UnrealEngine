@@ -564,7 +564,7 @@ public:
 		float CollisionRadius = 0.f;
 		float OverrideGravityZ = 0;
 		ESuggestProjVelocityTraceOption::Type TraceOption = ESuggestProjVelocityTraceOption::TraceFullPath;
-		FCollisionResponseParams& ResponseParam = FCollisionResponseParams::DefaultResponseParam;
+		FCollisionResponseParams ResponseParam = FCollisionResponseParams::DefaultResponseParam;
 		TArray<AActor*> ActorsToIgnore = TArray<AActor*>();
 		bool bDrawDebug = false;
 		bool bAcceptClosestOnNoSolutions = false;
