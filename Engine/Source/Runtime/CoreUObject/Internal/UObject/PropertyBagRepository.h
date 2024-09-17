@@ -50,9 +50,6 @@ private:
 	
 	TMap<const UObject*, const UObject*> InstanceDataObjectToOwner;
 
-	// used to make sure IDOs don't have name overlap
-	TMap<const UObject*, TObjectPtr<UObject>> Namespaces;
-
 	FPropertyBagRepository() = default;
 
 public:
