@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace HordeTrayApp
@@ -13,6 +14,9 @@ namespace HordeTrayApp
 		public ObservableCollection<ToolCatalogItemViewModel> Items { get; } = new ObservableCollection<ToolCatalogItemViewModel>();
 
 		public bool ShowTools => Items.Count > 0;
+
+		[ObservableProperty]
+		bool _autoUpdate = true;
 
 		public ToolCatalogViewModel()
 			: this(null)
@@ -28,6 +32,16 @@ namespace HordeTrayApp
 				Items.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ShowTools));
 
 				RefreshItems();
+			}
+		}
+
+		protected override void OnPropertyChanged(PropertyChangedEventArgs e)
+		{
+			base.OnPropertyChanged(e);
+
+			if (_catalog != null)
+			{
+				_catalog.AutoUpdate = AutoUpdate;
 			}
 		}
 

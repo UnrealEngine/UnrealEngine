@@ -141,6 +141,7 @@ namespace HordeTrayApp
 
 		class JsonState
 		{
+			public bool AutoUpdate { get; set; }
 			public List<JsonItemState> Items { get; set; } = new List<JsonItemState>();
 		}
 
@@ -207,12 +208,26 @@ namespace HordeTrayApp
 		IReadOnlyDictionary<ToolId, Item> _items;
 
 		Uri? _serverUri;
+		bool _autoUpdate = true;
 
 		public DirectoryReference BaseDir => _baseDir;
 
 		public event Action? OnItemsChanged;
 
 		static readonly JsonSerializerOptions s_jsonSerializerOptions = new JsonSerializerOptions { AllowTrailingCommas = true, PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
+
+		public bool AutoUpdate
+		{
+			get => _autoUpdate;
+			set
+			{
+				if (_autoUpdate != value)
+				{
+					_autoUpdate = value;
+					_ = SaveStateAsync(CancellationToken.None);
+				}
+			}
+		}
 
 		public ToolCatalog(IHordeClientProvider hordeClientProvider, ILogger<ToolCatalog> logger)
 		{
@@ -221,8 +236,8 @@ namespace HordeTrayApp
 
 			_hordeClientProvider = hordeClientProvider;
 			_logger = logger;
-			_baseDir = DirectoryReference.Combine(toolsDir, "Horde", "Launcher");
-			_configFile = FileReference.Combine(_baseDir, "state.json");
+			_baseDir = DirectoryReference.Combine(toolsDir, "Epic Games", "Horde", "TrayApp");
+			_configFile = FileReference.Combine(_baseDir, "Tools.json");
 			_updateEvent = new AsyncEvent();
 			_updateTask = new BackgroundTask(UpdateAsync);
 			_cleanupEvent = new AsyncEvent();
@@ -363,6 +378,7 @@ namespace HordeTrayApp
 				JsonState? state = JsonSerializer.Deserialize<JsonState>(data, s_jsonSerializerOptions);
 				if (state != null)
 				{
+					_autoUpdate = state.AutoUpdate;
 					foreach (JsonItemState jsonItem in state.Items)
 					{
 						CurrentToolDeploymentInfo? current = null;
@@ -388,6 +404,7 @@ namespace HordeTrayApp
 			lock (_workerThreadLockObject)
 			{
 				state = new JsonState();
+				state.AutoUpdate = _autoUpdate;
 				foreach (Item item in _items.Values)
 				{
 					if (item._state.Current != null)
@@ -398,6 +415,8 @@ namespace HordeTrayApp
 			}
 
 			byte[] data = JsonSerializer.SerializeToUtf8Bytes(state, s_jsonSerializerOptions);
+
+			DirectoryReference.CreateDirectory(_configFile.Directory);
 			await FileTransaction.WriteAllBytesAsync(_configFile, data, cancellationToken);
 		}
 
@@ -771,6 +790,17 @@ namespace HordeTrayApp
 					}
 				}
 				_items = newItems;
+
+				if (_autoUpdate)
+				{
+					foreach (Item item in _items.Values)
+					{
+						if (item._state.Current != null && item._state.Latest != null && item._state.Latest.Id != item._state.Current.Id)
+						{
+							UpdateDeployment(item, item._state.Latest);
+						}
+					}
+				}
 			}
 			PostMainThreadUpdate();
 		}
