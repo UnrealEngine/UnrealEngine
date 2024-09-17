@@ -6,6 +6,7 @@
 #include "ZoneGraphTypes.h"
 #include "ZoneGraphAnnotationTypes.h"
 #include "Misc/MTAccessDetector.h"
+#include "Misc/SpinLock.h"
 #include "Subsystems/WorldSubsystem.h"
 
 #include "ZoneGraphAnnotationSubsystem.generated.h"
@@ -82,9 +83,10 @@ public:
 	template <typename T>
 	typename TEnableIf<TIsDerivedFrom<T, FZoneGraphAnnotationEventBase>::IsDerived, void>::Type SendEvent(const T& InRequest)
 	{
-		// This method is thread safe.
-		UE_MT_SCOPED_WRITE_ACCESS(EventsDetector);
 		FConstStructView Event = FConstStructView::Make(InRequest);
+
+		// Allow multiple threads to append events (as long as they don't do so while the subsystem gets ticked)
+		UE::TScopeLock ScopeLock(EventsLock);
 		Events[CurrentEventStream].Append(MakeArrayView(&Event, 1));
 	}
 
@@ -128,9 +130,7 @@ protected:
 	UPROPERTY(Transient)
 	FInstancedStructContainer Events[2];
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(EventsDetector);
-
-	/** Index of the current event stream. */
-	int32 CurrentEventStream = 0;
+	UE::FSpinLock EventsLock;
 
 	/** Lookup table from tag index to Annotation */
 	UPROPERTY(Transient)
@@ -141,4 +141,11 @@ protected:
 
 	FDelegateHandle OnPostZoneGraphDataAddedHandle;
 	FDelegateHandle OnPreZoneGraphDataRemovedHandle;
+
+private:
+	/**
+	 * Index of the current event stream.
+	 * It's marked as "private" to ensure the correctness of the assumptions regarding when it can change. 
+	 */
+	int32 CurrentEventStream = 0;
 };
