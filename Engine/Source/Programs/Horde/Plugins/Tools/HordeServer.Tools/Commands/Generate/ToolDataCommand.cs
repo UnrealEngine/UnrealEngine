@@ -39,6 +39,7 @@ namespace HordeServer.Commands.Generate
 		public string? Group { get; set; }
 
 		[CommandLine(ListSeparator = ';')]
+		[Description("Semicolon delimited list of tool platforms")]
 		public string[]? Platforms { get; set; }
 
 		[CommandLine]
