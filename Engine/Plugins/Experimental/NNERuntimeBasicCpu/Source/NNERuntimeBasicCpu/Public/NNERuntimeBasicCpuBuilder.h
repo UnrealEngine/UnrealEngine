@@ -49,6 +49,7 @@ namespace UE::NNE::RuntimeBasic
 		/** Common activation function types. */
 		enum class EActivationFunction : uint8
 		{
+
 			ReLU = 0,
 			ELU = 1,
 			TanH = 2,
@@ -198,6 +199,25 @@ namespace UE::NNE::RuntimeBasic
 		FModelBuilderElement MakeMLPWithRandomKaimingWeights(
 			const uint32 InputSize,
 			const uint32 OutputSize, 
+			const uint32 HiddenSize,
+			const uint32 LayerNum,
+			const EActivationFunction ActivationFunction,
+			const bool bActivationOnFinalLayer = false);
+
+
+		/**
+		 * Makes a Multi-Layer Perceptron network with randomly initialized weights using the Kaiming method with LayerNorm before all activations.
+		 *
+		 * @param InputSize					Input Vector Size
+		 * @param OutputSize				Output Vector Size
+		 * @param HiddenSize				Number of hidden units to use on internal layers.
+		 * @param LayerNum					Number of layers. Includes input and output layers.
+		 * @param ActivationFunction		Activation function to use.
+		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
+		 */
+		FModelBuilderElement MakeMLPWithRandomKaimingWeightsWithLayerNorm(
+			const uint32 InputSize,
+			const uint32 OutputSize,
 			const uint32 HiddenSize,
 			const uint32 LayerNum,
 			const EActivationFunction ActivationFunction,
@@ -474,6 +494,5 @@ namespace UE::NNE::RuntimeBasic
 		/** Pool of all sizes data used by the `MakeSizes` functions. */
 		TArray<TArray<uint32>> SizesPool;
 	};
-
 
 }

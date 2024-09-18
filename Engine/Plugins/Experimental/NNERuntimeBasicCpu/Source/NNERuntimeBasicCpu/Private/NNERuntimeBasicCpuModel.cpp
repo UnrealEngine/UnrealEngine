@@ -4605,6 +4605,42 @@ namespace UE::NNE::RuntimeBasic
 		return MakeSequence(Layers);
 	}
 
+	FModelBuilderElement FModelBuilder::MakeMLPWithRandomKaimingWeightsWithLayerNorm(
+		const uint32 InputSize, 
+		const uint32 OutputSize, 
+		const uint32 HiddenSize, 
+		const uint32 LayerNum, 
+		const EActivationFunction ActivationFunction, 
+		const bool bActivationOnFinalLayer)
+	{
+		check(LayerNum >= 2);
+
+		TArray<FModelBuilderElement, TInlineAllocator<32>> Layers;
+		Layers.Reserve(2 * LayerNum - (bActivationOnFinalLayer ? 0 : 1) + LayerNum - 1);
+
+		for (uint32 LayerIdx = 0; LayerIdx < LayerNum; LayerIdx++)
+		{
+			const uint32 LayerInputSize = LayerIdx == 0 ? InputSize : HiddenSize;
+			const uint32 LayerOuputSize = LayerIdx == LayerNum - 1 ? OutputSize : HiddenSize;
+
+			Layers.Emplace(MakeLinearWithRandomKaimingWeights(LayerInputSize, LayerOuputSize));
+			
+			if (LayerIdx != LayerNum - 1)
+			{
+				Layers.Emplace(
+					MakeLayerNorm(LayerOuputSize, MakeWeightsZero(LayerOuputSize), MakeWeightsConstant(LayerOuputSize, 1.0f))
+				);
+			}
+
+			if (bActivationOnFinalLayer || LayerIdx != LayerNum - 1)
+			{
+				Layers.Emplace(MakeActivation(LayerOuputSize, ActivationFunction));
+			}
+		}
+
+		return MakeSequence(Layers);
+	}
+
 	FModelBuilderElement FModelBuilder::MakeCompressedMLPWithRandomKaimingWeights(
 		const uint32 InputSize,
 		const uint32 OutputSize,
