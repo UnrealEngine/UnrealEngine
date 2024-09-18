@@ -36,6 +36,7 @@ class UnrealDeltaSlider extends UnrealWidget {
     this.hardMin,
     this.hardMax,
     this.exponent = 1.0,
+    this.bIsInteger = false,
     this.bShowResetButton = true,
     this.fillColor,
     this.valueMessageOverride,
@@ -67,6 +68,9 @@ class UnrealDeltaSlider extends UnrealWidget {
   /// smaller at smaller slider values.
   final double exponent;
 
+  /// If true, treat the value as an integer by rounding it to the nearest whole value
+  final bool bIsInteger;
+
   /// If true, show the reset button.
   final bool bShowResetButton;
 
@@ -95,6 +99,7 @@ class _UnrealDeltaSliderState extends State<UnrealDeltaSlider> with UnrealWidget
         values: makeValueDataList(),
         bShowResetButton: bIsInResetMode && widget.bShowResetButton,
         bIsEnabled: !bIsInResetMode,
+        bIsInteger: widget.bIsInteger,
         onChanged: handleOnChangedByUser,
         onValuesSet: _onValuesSet,
         onReset: handleOnResetByUser,
@@ -131,6 +136,7 @@ class DrivenDeltaSlider extends StatefulWidget {
     this.bShowResetButton = true,
     this.bIgnoreSensitivity = false,
     this.bIsEnabled = true,
+    this.bIsInteger = false,
     this.defaultValue,
     this.onReset,
     this.onInteractionFinished,
@@ -168,6 +174,9 @@ class DrivenDeltaSlider extends StatefulWidget {
   /// If false, grey out the widget and don't accept inputs. Note that this doesn't affect the reset button.
   final bool bIsEnabled;
 
+  /// If true, treat the value as an integer by rounding it to the nearest whole value
+  final bool bIsInteger;
+
   /// Default value to reset to when the reset button is pressed.
   final double? defaultValue;
 
@@ -202,6 +211,9 @@ class DrivenDeltaSlider extends StatefulWidget {
 class _DrivenDeltaSliderState extends State<DrivenDeltaSlider> with DeltaWidgetStateMixin {
   /// How long the min/max labels take to fade in/out.
   static const _minMaxFadeDuration = Duration(milliseconds: 100);
+
+  /// If in integer mode, this value is used to determine how close we are to crossing to the next integer
+  double _subIntegerPosition = 0;
 
   bool _bIsBeingDragged = false;
 
@@ -399,6 +411,10 @@ class _DrivenDeltaSliderState extends State<DrivenDeltaSlider> with DeltaWidgetS
 
   /// Format a value on the slider as a string for display to the user.
   String _getStringForValue(double value) {
+    if (widget.bIsInteger) {
+      return value.round().toString();
+    }
+
     return value.toStringAsFixed(2);
   }
 
@@ -415,7 +431,29 @@ class _DrivenDeltaSliderState extends State<DrivenDeltaSlider> with DeltaWidgetS
       return;
     }
 
-    final double delta = details.primaryDelta! * _valueSpan * deltaMultiplier / (context.size?.width ?? 1.0);
+    double delta = details.primaryDelta! * _valueSpan * deltaMultiplier / (context.size?.width ?? 1.0);
+
+    if (widget.bIsInteger) {
+      _subIntegerPosition += delta;
+
+      // Check if we've passed the integer threshold
+      bool bHasPassedThreshold = false;
+      if (_subIntegerPosition > 0.5) {
+        bHasPassedThreshold = true;
+        delta = (_subIntegerPosition - 0.5).ceilToDouble();
+      } else if (_subIntegerPosition < -0.5) {
+        bHasPassedThreshold = true;
+        delta = (_subIntegerPosition + 0.5).floorToDouble();
+      }
+
+      if (bHasPassedThreshold) {
+        _subIntegerPosition -= delta;
+      } else {
+        // The integer value hasn't changed, so don't report this change
+        return;
+      }
+    }
+
     final List<double> deltaValues = List.filled(widget.values.length, delta);
 
     if (widget.exponent != 1.0) {
@@ -443,6 +481,7 @@ class _DrivenDeltaSliderState extends State<DrivenDeltaSlider> with DeltaWidgetS
   void _onDragEnd() {
     widget.onInteractionFinished?.call();
     setState(() {
+      _subIntegerPosition = 0;
       _bIsBeingDragged = false;
     });
   }
@@ -462,18 +501,34 @@ class _DrivenDeltaSliderState extends State<DrivenDeltaSlider> with DeltaWidgetS
       return;
     }
 
-    final TextInputModalDialogResult<double>? result = await GenericModalDialogRoute.showDialog(
+    final String modalTitle = AppLocalizations.of(context)!.sliderKeyboardInputModalTitle(widget.label);
+    final double modalValue = widget.values[0]!.value;
+    final bool bShowResetButton = true;
+
+    final TextInputModalDialogResult? result = await GenericModalDialogRoute.showDialog(
       context: context,
-      builder: (context) => DoubleTextInputModalDialog(
-        title: AppLocalizations.of(context)!.sliderKeyboardInputModalTitle(widget.label),
-        initialValue: widget.values[0]!.value,
-        bShowResetButton: true,
-      ),
+      builder: (context) => widget.bIsInteger
+          ? IntegerTextInputModalDialog(
+              title: modalTitle,
+              initialValue: modalValue.round(),
+              bShowResetButton: bShowResetButton,
+            )
+          : DoubleTextInputModalDialog(
+              title: modalTitle,
+              initialValue: modalValue,
+              bShowResetButton: bShowResetButton,
+            ),
     );
 
     switch (result?.action) {
       case TextInputModalDialogAction.apply:
-        _setAllValues(result!.value!);
+        dynamic newValue = result!.value!;
+
+        if (widget.bIsInteger) {
+          newValue = newValue.toDouble();
+        }
+
+        _setAllValues(newValue);
         break;
 
       case TextInputModalDialogAction.reset:

@@ -6,14 +6,14 @@ import 'dart:collection';
 import 'package:epic_common/preferences.dart';
 import 'package:epic_common/theme.dart';
 import 'package:epic_common/widgets.dart';
-import 'package:epic_stage_app/models/api_version.dart';
-import 'package:epic_stage_app/models/engine_connection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_gen/gen_l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
 
 import '../../../../models/actor_data/light_card_actor_data.dart';
+import '../../../../models/api_version.dart';
+import '../../../../models/engine_connection.dart';
 import '../../../../models/property_modify_operations.dart';
 import '../../../../models/settings/details_tab_settings.dart';
 import '../../../../models/settings/main_screen_settings.dart';
@@ -25,6 +25,7 @@ import '../../../../utilities/guarded_refresh_state.dart';
 import '../../../elements/delta_slider.dart';
 import '../../../elements/dropdown_button.dart';
 import '../../../elements/dropdown_text.dart';
+import '../../../elements/property_divider.dart';
 import '../../../elements/reset_mode_button.dart';
 import '../../../elements/stepper.dart';
 import '../../../elements/unreal_property_builder.dart';
@@ -300,12 +301,24 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
                 overrideName: AppLocalizations.of(context)!.propertyLightCardMask,
                 unrealProperties: _getPropertiesOnValidActors('Mask'),
               ),
+              for (final Widget slider in _createCommonStageActorOrientationPropertyWidgets()) slider,
+              const PropertyDivider(),
               if (apiVersion?.bIsLightCardBlendingModeAvailable == true)
                 UnrealDropdownSelector(
                   overrideName: AppLocalizations.of(context)!.propertyLightCardBlendingMode,
                   unrealProperties: _getPropertiesOnValidActors('PerLightcardRenderMode'),
                 ),
-              for (final Widget slider in _createCommonStageActorOrientationPropertyWidgets()) slider,
+              UnrealDeltaSlider(
+                overrideName: AppLocalizations.of(context)!.propertyLightCardSortPriority,
+                bIsInteger: true,
+                softMin: 0,
+                softMax: 5,
+                // This property lives on the light card component, which we assume to exist at this path
+                unrealProperties: _getPropertiesOnActors(
+                  'TranslucencySortPriority',
+                  _getValidActorPaths().map((path) => path + '.LightCard'),
+                ),
+              ),
             ];
             break;
 
@@ -506,6 +519,10 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
 
     final List<String> scalableActorPaths = _getValidActorPathsOfClasses(scalableActorClasses);
 
+    final bool bHasNonUvLightCards = scalableActorPaths.any(
+      (actorPath) => _actorManager.getActorAtPath(actorPath)?.getPerClassData<LightCardActorData>()?.bIsUV != true,
+    );
+
     final List<Widget> scaleSliders = [];
     if (scalableActorPaths.isNotEmpty) {
       scaleSliders.addAll([
@@ -518,7 +535,7 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
           ),
           overrideName: AppLocalizations.of(context)!.propertyLightCardScaleX,
           hardMin: 0,
-          softMax: 10,
+          softMax: bHasNonUvLightCards ? 10 : 1,
         ),
         UnrealDeltaSlider(
           key: Key('Scale Y'),
@@ -529,7 +546,7 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
           ),
           overrideName: AppLocalizations.of(context)!.propertyLightCardScaleY,
           hardMin: 0,
-          softMax: 10,
+          softMax: bHasNonUvLightCards ? 10 : 1,
         ),
       ]);
     }
@@ -555,7 +572,7 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
   /// and its return value will be used in place of [name].
   List<UnrealProperty> _getPropertiesOnActors(
     String name,
-    List<String> actorPaths, {
+    Iterable<String> actorPaths, {
     String Function(String actorPath, String propertyName)? modifierFunction,
     String? typeNameOverride,
   }) {

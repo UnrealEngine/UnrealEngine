@@ -49,6 +49,11 @@ Map<String, _UnrealTypeConversionData> _typeConverters = {
     },
     dartToJson: _noConversion.dartToJson,
   ),
+  'int32': _UnrealTypeConversionData(
+    jsonToDart: (dynamic jsonValue, dynamic previousValue, Map<String, dynamic> conversionMetadata) =>
+        jsonNumberToDouble(jsonValue, null),
+    dartToJson: (dynamic dartValue, dynamic conversionMetadata) => dartValue.round(),
+  ),
   'float': _UnrealTypeConversionData(
     jsonToDart: (dynamic jsonValue, dynamic previousValue, Map<String, dynamic> conversionMetadata) =>
         jsonNumberToDouble(jsonValue, null),
