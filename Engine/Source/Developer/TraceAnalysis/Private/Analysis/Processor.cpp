@@ -38,6 +38,11 @@ uint32 FAnalysisProcessor::FImpl::Run()
 {
 	LLM_SCOPE_BYNAME(TEXT("TraceAnalysis"));
 
+	// Allow async streams to establish the data connection before
+	// starting the read loop.
+	while (!StopEvent->Wait(0, true) && !DataStream.WaitUntilReady())
+	{}
+
 	AnalysisEngine.Begin();
 
 	FStreamBuffer Buffer(4 << 20);

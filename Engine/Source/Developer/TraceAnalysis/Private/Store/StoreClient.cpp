@@ -4,95 +4,11 @@
 #include "Algo/Transform.h"
 #include "Asio/Asio.h"
 #include "CborPayload.h"
+#include "DataStreamInternal.h"
 #include "Templates/UnrealTemplate.h"
 
 namespace UE {
 namespace Trace {
-
-////////////////////////////////////////////////////////////////////////////////
-class FTraceDataStream
-	: public IInDataStream
-{
-public:
-							FTraceDataStream(asio::ip::tcp::socket& InSocket);
-	virtual					~FTraceDataStream();
-	bool					IsOpen() const;
-	virtual void			Close() override;
-	virtual int32			Read(void* Dest, uint32 DestSize) override;
-
-private:
-	asio::ip::tcp::socket	Socket;
-};
-
-////////////////////////////////////////////////////////////////////////////////
-FTraceDataStream::FTraceDataStream(asio::ip::tcp::socket& InSocket)
-: Socket(MoveTemp(InSocket))
-{
-	asio::socket_base::receive_buffer_size RecvBufferSize(4 << 20);
-	Socket.set_option(RecvBufferSize);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-FTraceDataStream::~FTraceDataStream()
-{
-	Close();
-}
-
-////////////////////////////////////////////////////////////////////////////////
-bool FTraceDataStream::IsOpen() const
-{
-	return Socket.is_open();
-}
-
-////////////////////////////////////////////////////////////////////////////////
-void FTraceDataStream::Close()
-{
-	Socket.shutdown(asio::ip::tcp::socket::shutdown_receive);
-	Socket.close();
-}
-
-////////////////////////////////////////////////////////////////////////////////
-int32 FTraceDataStream::Read(void* Dest, uint32 DestSize)
-{
-	auto Handle = Socket.native_handle();
-
-	fd_set Fds;
-	FD_ZERO(&Fds);
-	FD_SET(Handle, &Fds);
-
-	timeval Timeout;
-	Timeout.tv_sec = 1;
-	Timeout.tv_usec = 0;
-
-	while (true)
-	{
-		fd_set ReadFds = Fds;
-		int Ret = select((int)Handle + 1, &ReadFds, 0, 0, &Timeout);
-
-		if (Ret < 0)
-		{
-			Close();
-			return -1;
-		}
-
-		if (Ret == 0)
-		{
-			continue;
-		}
-
-		asio::error_code ErrorCode;
-		size_t BytesRead = Socket.read_some(asio::buffer(Dest, DestSize), ErrorCode);
-		if (ErrorCode)
-		{
-			Close();
-			return -1;
-		}
-
-		return int32(BytesRead);
-	}
-}
-
-
 
 ////////////////////////////////////////////////////////////////////////////////
 class FStoreCborClient
