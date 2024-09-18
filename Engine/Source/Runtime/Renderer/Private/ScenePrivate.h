@@ -3179,9 +3179,6 @@ public:
 	
 	/** SBT object to be used with hardware ray tracing */
 	FRayTracingShaderBindingTable RayTracingSBT;
-
-	bool bHasLightsWithRayTracedShadows = false;
-	void UpdateRayTracedLights(const FSceneViewFamily& ViewFamily);
 #endif // RHI_RAYTRACING
 
 	/** Distance field object scene data. */

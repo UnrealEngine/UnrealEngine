@@ -3873,6 +3873,7 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder)
 	{
 #if RHI_RAYTRACING
 		RayTracing::OnRenderBegin(*Scene, Views, ViewFamily);
+		InitializeRayTracingFlags_RenderThread();
 #endif
 
 		if (!ViewFamily.ViewExtensions.IsEmpty())
@@ -4782,40 +4783,6 @@ void FSceneRenderer::CreateSceneRenderers(TArrayView<const FSceneViewFamily*> In
 			InViewFamily->ViewExtensions[ViewExt]->PostCreateSceneRenderer(*InViewFamily, OutSceneRenderers.Last());
 		}
 	}
-
-#if RHI_RAYTRACING
-	// Update ray tracing flags.  We need to do this on the render thread, since "AnyRayTracingPassEnabled" accesses CVars which
-	// are only visible on the render thread.
-	if (ShadingPath == EShadingPath::Deferred)
-	{
-		ENQUEUE_RENDER_COMMAND(InitializeMultiRendererRayTracingFlags)(
-			[SceneRenderers = CopyTemp(OutSceneRenderers)](FRHICommandList& RHICmdList)
-		{
-			// For multi-view-family scene rendering, we need to determine which scene renderer will update the ray tracing
-			// scene.  This will be the first view family that uses ray tracing, and subsequent families that use ray
-			// tracing can skip that step.  If the optimization to update the ray tracing scene once is disabled, we'll
-			// update it for all scene renders.
-			bool bShouldUpdateRayTracingScene = true;
-			const bool bRayTracingSceneUpdateOnce = CVarRayTracingSceneUpdateOnce.GetValueOnRenderThread() != 0;
-
-			for (int32 RendererIndex = 0; RendererIndex < SceneRenderers.Num(); RendererIndex++)
-			{
-				FDeferredShadingSceneRenderer* SceneRenderer = (FDeferredShadingSceneRenderer*)SceneRenderers[RendererIndex];
-
-				SceneRenderer->InitializeRayTracingFlags_RenderThread();
-
-				if (SceneRenderer->bAnyRayTracingPassEnabled)
-				{
-					SceneRenderer->bShouldUpdateRayTracingScene = bShouldUpdateRayTracingScene;
-					if (bRayTracingSceneUpdateOnce)
-					{
-						bShouldUpdateRayTracingScene = false;
-					}
-				}
-			}
-		});
-	}
-#endif  // RHI_RAYTRACING
 
 #if !UE_BUILD_SHIPPING
 	if (bSplitScreenDebug)

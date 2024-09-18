@@ -76,7 +76,6 @@ namespace RayTracing
 // Whether a particular effect should be used, taking into account debug override
 extern bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, const FSceneView* View);
 
-extern bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View);
 extern bool AnyInlineRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View);
 extern FRayTracingPrimaryRaysOptions GetRayTracingTranslucencyOptions(const FViewInfo& View);
 
@@ -105,11 +104,6 @@ extern bool CanUseRayTracingAMDHitToken();
 #else // RHI_RAYTRACING
 
 FORCEINLINE bool ShouldRenderRayTracingEffect(bool bEffectEnabled, ERayTracingPipelineCompatibilityFlags CompatibilityFlags, const FSceneView* View)
-{
-	return false;
-}
-
-FORCEINLINE bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View)
 {
 	return false;
 }

@@ -587,10 +587,10 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 		return false;
 	}
 
-	if (!bAnyRayTracingPassEnabled)
+	if (!FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
 	{
 		return false;
-	}	
+	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT);
 
@@ -748,7 +748,7 @@ bool FDeferredShadingSceneRenderer::SetupRayTracingPipelineStatesAndSBT(FRDGBuil
 
 void FDeferredShadingSceneRenderer::SetupRayTracingLightDataForViews(FRDGBuilder& GraphBuilder)
 {
-	if (!bAnyRayTracingPassEnabled)
+	if (!FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
 	{
 		return;
 	}
@@ -781,15 +781,14 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 {
 	OutDynamicGeometryScratchBuffer = nullptr;
 
-	// We only need to update ray tracing scene for the first view family, if multiple are rendered in a single scene render call.
-	if (!bShouldUpdateRayTracingScene)
+	if (!FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
 	{
 		// - Nanite ray tracing instances are already pointing at the new BLASes and RayTracingDataOffsets in GPUScene have been updated
 		Nanite::GRayTracingManager.ProcessBuildRequests(GraphBuilder);
 		return false;
 	}
 
-	check(IsRayTracingEnabled() && bAnyRayTracingPassEnabled && !Views.IsEmpty());
+	check(IsRayTracingEnabled() && !Views.IsEmpty());
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates);
 
@@ -856,7 +855,7 @@ bool FDeferredShadingSceneRenderer::DispatchRayTracingWorldUpdates(FRDGBuilder& 
 
 void FDeferredShadingSceneRenderer::WaitForRayTracingScene(FRDGBuilder& GraphBuilder)
 {
-	check(bAnyRayTracingPassEnabled);
+	check(FamilyPipelineState[&FFamilyPipelineState::bRayTracing]);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::WaitForRayTracingScene);
 
@@ -1069,7 +1068,7 @@ void FDeferredShadingSceneRenderer::CommitFinalPipelineState()
 			GetViewPipelineStateWritable(View).Commit();
 		}
 		FamilyPipelineState.Commit();
-	} 
+	}
 }
 
 void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& InViews, FSceneTextures& SceneTextures, bool bIsEarlyDepthComplete,
@@ -1487,10 +1486,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 		ShadowSceneRenderer->BeginRender(GraphBuilder);
 
 #if RHI_RAYTRACING
-		// Initialize ray tracing flags, in case they weren't initialized in the CreateSceneRenderers code path
-		InitializeRayTracingFlags_RenderThread();
-
-		if (bAnyRayTracingPassEnabled)
+		if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
 		{
 			const int32 ReferenceViewIndex = 0;
 			FViewInfo& ReferenceView = Views[ReferenceViewIndex];
@@ -1783,7 +1779,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 	if (RendererOutput == ERendererOutput::FinalSceneColor)
 	{
 #if RHI_RAYTRACING
-		if (bAnyRayTracingPassEnabled)
+		if (FamilyPipelineState[&FFamilyPipelineState::bRayTracing])
 		{
 			RayTracing::FinishGatherInstances(
 				GraphBuilder,
@@ -2803,7 +2799,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 
 #if RHI_RAYTRACING
 			// Only used by ray traced shadows
-			if (IsRayTracingEnabled() && Scene->bHasLightsWithRayTracedShadows && Views[0].IsRayTracingAllowedForView())
+			if (IsRayTracingEnabled() && Views[0].bHasRayTracingShadows && Views[0].IsRayTracingAllowedForView())
 			{
 				RenderDitheredLODFadingOutMask(GraphBuilder, Views[0], SceneTextures.Depth.Target);
 			}
@@ -3499,7 +3495,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 
 #if RHI_RAYTRACING
 
-bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View)
+static bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View, bool bSceneHasRayTracedShadows)
 {
 	if (!IsRayTracingEnabled(View.GetShaderPlatform()) || Scene == nullptr)
 	{
@@ -3517,11 +3513,11 @@ bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View)
 		return false;
 	}
 
-	return ShouldRenderRayTracingAmbientOcclusion(View)
+	return bSceneHasRayTracedShadows
+		|| ShouldRenderRayTracingAmbientOcclusion(View)
 		|| ShouldRenderRayTracingTranslucency(View)
 		|| ShouldRenderRayTracingSkyLight(Scene->SkyLight, View.GetShaderPlatform())
 		|| ShouldRenderRayTracingShadows()
-		|| Scene->bHasLightsWithRayTracedShadows
 		|| ShouldRenderPluginRayTracingGlobalIllumination(View)
         || Lumen::AnyLumenHardwareRayTracingPassEnabled(Scene, View)
 		|| MegaLights::UseHardwareRayTracing(*View.Family);
@@ -3572,24 +3568,30 @@ bool HasRayTracedOverlay(const FSceneViewFamily& ViewFamily)
 
 void FDeferredShadingSceneRenderer::InitializeRayTracingFlags_RenderThread()
 {
-	// The result of this call is used by AnyRayTracingPassEnabled to decide if we have any RT shadows enabled
-	Scene->UpdateRayTracedLights(ViewFamily);
+	bool bRayTracingShadows = false;
+	bool bRayTracing = false;
 
-	// This function may be called twice -- once in CreateSceneRenderers and again in Render.  We deliberately skip the logic
-	// if the flag is already set, because CreateSceneRenderers fills in the correct value for "bShouldUpdateRayTracingScene"
-	// in that case, and we don't want to overwrite it.
-	if (!bAnyRayTracingPassEnabled && !ViewFamily.EngineShowFlags.HitProxies)
+	// We currently don't need a full list of RT lights, only whether there are any RT lights at all.
+	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
 	{
-		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+		if (GetLightOcclusionType(LightSceneInfoCompact, ViewFamily) == FLightOcclusionType::Raytraced)
 		{
-			bool bHasRayTracing = AnyRayTracingPassEnabled(Scene, Views[ViewIndex]);
-
-			Views[ViewIndex].bHasAnyRayTracingPass = bHasRayTracing;
-
-			bAnyRayTracingPassEnabled |= bHasRayTracing;
+			bRayTracingShadows = true;
+			break;
 		}
-
-		bShouldUpdateRayTracingScene = bAnyRayTracingPassEnabled;
 	}
+
+	for (FViewInfo& View : Views)
+	{
+		const bool bViewHasRayTracing = AnyRayTracingPassEnabled(Scene, View, bRayTracingShadows);
+
+		View.bHasAnyRayTracingPass = bViewHasRayTracing;
+		View.bHasRayTracingShadows = bRayTracingShadows;
+
+		bRayTracing |= bViewHasRayTracing;
+	}
+
+	FamilyPipelineState.Set(&FFamilyPipelineState::bRayTracingShadows, bRayTracingShadows);
+	FamilyPipelineState.Set(&FFamilyPipelineState::bRayTracing, bRayTracing);
 }
 #endif // RHI_RAYTRACING

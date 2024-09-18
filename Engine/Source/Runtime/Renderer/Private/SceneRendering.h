@@ -1548,6 +1548,7 @@ public:
 	int32 PathTracingVolumetricCloudCallableShaderIndex = -1;
 
 	bool bHasAnyRayTracingPass = false;
+	bool bHasRayTracingShadows = false;
 #endif // RHI_RAYTRACING
 
 	/**
@@ -2074,11 +2075,6 @@ public:
 	bool bIsFirstSceneRenderer;
 	bool bIsLastSceneRenderer;
 
-#if RHI_RAYTRACING
-	/** Wheter any ray tracing pass has been enabled on the current frame. */
-	bool bAnyRayTracingPassEnabled = false;
-#endif
-
 public:
 
 	FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer);
@@ -2548,6 +2544,10 @@ private:
 	void PrepareViewStateForVisibility(const FSceneTexturesConfig& SceneTexturesConfig);
 
 	bool bShadowDepthRenderCompleted;
+
+#if RHI_RAYTRACING
+	virtual void InitializeRayTracingFlags_RenderThread() {}
+#endif
 
 	friend class FRendererModule;
 };

@@ -571,9 +571,9 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder)
 {
 	const bool bNaniteEnabled = UseNanite(ShaderPlatform);
 
-	CommitFinalPipelineState();
-
 	IVisibilityTaskData* VisibilityTaskData = OnRenderBegin(GraphBuilder);
+
+	CommitFinalPipelineState();
 
 	GPU_MESSAGE_SCOPE(GraphBuilder);
 

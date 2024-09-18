@@ -159,7 +159,7 @@ namespace RayTracing
 	{
 		bTranslucentGeometry = false;
 		LumenHardwareRayTracing::SetRayTracingSceneOptions(View, DiffuseIndirectMethod, ReflectionsMethod, *this);
-		RayTracingShadows::SetRayTracingSceneOptions(Scene.bHasLightsWithRayTracedShadows, *this);
+		RayTracingShadows::SetRayTracingSceneOptions(View.bHasRayTracingShadows, *this);
 
 		if (ShouldRenderRayTracingTranslucency(View))
 		{

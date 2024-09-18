@@ -313,12 +313,6 @@ public:
 	FLumenCardRenderer LumenCardRenderer;
 	FSceneCullingRenderer SceneCullingRenderer;
 
-#if RHI_RAYTRACING
-	bool bShouldUpdateRayTracingScene =  false;
-
-	void InitializeRayTracingFlags_RenderThread();
-#endif
-
 	FDeferredShadingSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyConsumer* HitProxyConsumer);
 
 	/** Determine and commit the final state of the pipeline for the view family and views. */
@@ -453,6 +447,10 @@ public:
 
 private:
 
+#if RHI_RAYTRACING
+	void InitializeRayTracingFlags_RenderThread() override;
+#endif
+
 	/** Structure that contains the final state of deferred shading pipeline for a FViewInfo */
 	struct FPerViewPipelineState
 	{
@@ -479,6 +477,14 @@ private:
 	// Structure that contains the final state of deferred shading pipeline for the FSceneViewFamily
 	struct FFamilyPipelineState
 	{
+#if RHI_RAYTRACING
+		// Whether the scene has lights with ray traced shadows.
+		bool bRayTracingShadows = false;
+
+		// Whether any ray tracing passes are enabled.
+		bool bRayTracing = false;
+#endif
+
 		// Whether Nanite is enabled.
 		bool bNanite;
 
