@@ -33,10 +33,17 @@ namespace Gauntlet
 
 		public string Password { get; protected set; }
 
+		public string EpicAccountId { get; protected set; }
+
 		public EpicAccount(string InUsername, string InPassword)
 		{
 			Username = InUsername;
 			Password = InPassword;
+		}
+
+		public EpicAccount(string InUserName, string InPassword, string InAccountId) : this(InUserName, InPassword)
+		{
+			EpicAccountId = InAccountId;
 		}
 
 		public override void ApplyToConfig(UnrealAppConfig AppConfig)
