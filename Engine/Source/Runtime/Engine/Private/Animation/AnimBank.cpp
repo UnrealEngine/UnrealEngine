@@ -516,8 +516,6 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 
 		const FCompressedAnimSequence& SampledSequence = Sequence->CompressedData;
 
-		BankEntry.KeyCount = Sequence->GetNumberOfSampledKeys();
-
 		// Set up mapping tables for the decompressor to map internal tracks to the pose array (which is in bone order).
 		const int32 NumTracks = Sequence->CompressedData.CompressedTrackToSkeletonMapTable.Num();
 
@@ -550,6 +548,13 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 		BankEntry.FrameCount = Sequence->GetSamplingFrameRate().AsFrameTime(Sequence->GetPlayLength()).RoundToFrame().Value;
 		check(BankEntry.FrameCount > 0);
 
+		BankEntry.KeyCount = BankEntry.FrameCount * NumMeshBones;//  Sequence->GetNumberOfSampledKeys();
+		check(BankEntry.KeyCount > 0);
+
+		BankEntry.Flags = BankFlagsFromSequence(BankSequence);
+		BankEntry.Position = BankSequence.Position;
+		BankEntry.PlayRate = BankSequence.PlayRate;
+
 		// The sampled pose transforms from the sequence are in bone (parent) space. We need to convert them
 		// to local space (component space) to retarget to the mesh and create ref -> anim pose transform.  
 		TArray<FTransform> SampledLocalAnimPose = AnimRefSkeleton.GetRawRefBonePose();
@@ -559,8 +564,8 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 		SampledLocalMeshPose.SetNumUninitialized(NumMeshBones);
 		SampledGlobalMeshPose.SetNumUninitialized(NumMeshBones);
 
-		BankEntry.PositionKeys.SetNumUninitialized(BankEntry.FrameCount * NumMeshBones);
-		BankEntry.RotationKeys.SetNumUninitialized(BankEntry.FrameCount * NumMeshBones);
+		BankEntry.PositionKeys.SetNumUninitialized(BankEntry.KeyCount);
+		BankEntry.RotationKeys.SetNumUninitialized(BankEntry.KeyCount);
 
 		// Initialize bounds to the mesh vertex positions in reference pose.
 		FVector3f AnimatedBoundsMin(AssetBounds.Origin - AssetBounds.BoxExtent);
@@ -639,8 +644,6 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 		// Apply per-sequence bounds scale (if specified)
 		BankEntry.SampledBounds.BoxExtent *= BankSequence.BoundsScale;
 		BankEntry.SampledBounds.SphereRadius *= BankSequence.BoundsScale;
-
-		BankEntry.Flags = BankFlagsFromSequence(BankSequence);
 
 		check(BankEntry.PositionKeys.Num() > 0);
 		check(BankEntry.RotationKeys.Num() > 0);
@@ -993,7 +996,7 @@ FIoHash UAnimBank::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatfor
 	}
 
 	FMemoryHasherBlake3 Writer;
-	FGuid AnimBankVersionGuid(0x40961173, 0xCBAF4D9D, 0xF03ABA3C, 0x30EC8690);
+	FGuid AnimBankVersionGuid(0x50961173, 0xDBAF4D9D, 0xE03ABA3C, 0x40EC8690);
 	Writer << AnimBankVersionGuid;
 
 	if (IsValid(Asset))

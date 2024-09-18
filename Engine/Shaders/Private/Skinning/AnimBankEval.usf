@@ -89,7 +89,12 @@ void BankEvaluateCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 
 			const float SampleInterval = 1.0f / BankRecordHeader.SampleRate;
 			const float TrackLength = (BankRecordHeader.FrameCount - 1) * SampleInterval;
-			const float Time = fmod(BankRecordHeader.CurrentTime, TrackLength);
+
+			float Time = fmod(BankRecordHeader.CurrentTime, TrackLength);
+			if (Time < 0.0f) 
+			{
+				Time += TrackLength;
+			}
 
 			const float FramesPerSecond = -1.0f;
 			FKeyIndices KeyIndices = GetKeyIndicesFromTime(Time, BankRecordHeader.FrameCount, TrackLength, FramesPerSecond);

@@ -26,14 +26,22 @@ static FGuid AnimBankCPUProviderId(0xE7D6173D, 0x246F431A, 0x912D384E, 0x156C0D2
 
 IMPLEMENT_SCENE_EXTENSION(FAnimBankTransformProvider);
 
+// Animation is always sampled at 30hz
+#define ANIM_BANK_SAMPLE_RATE 30.0f
+
 int32 GAnimBankInterp = 1;
 FAutoConsoleVariableRef CVarAnimBankInterp(
 	TEXT("r.AnimBank.Interpolation"),
 	GAnimBankInterp,
 	TEXT(""),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
-	{
-	}),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+float GAnimBankTimeScale = 1.0f;
+FAutoConsoleVariableRef CVarAnimBankTimeScale(
+	TEXT("r.AnimBank.TimeScale"),
+	GAnimBankTimeScale,
+	TEXT(""),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -165,12 +173,20 @@ FAnimBankRecordHandle FAnimBankTransformProvider::RegisterBank(const FAnimBankDe
 		check(Desc.SequenceIndex < uint32(BankData.Entries.Num()));
 		const FAnimBankEntry& BankEntry = BankData.Entries[Desc.SequenceIndex];
 
+		const float SampleInterval = 1.0f / ANIM_BANK_SAMPLE_RATE;
+		const float TrackLength = float(BankEntry.FrameCount - 1) * SampleInterval;
+
 		BankRecord.KeyOffset	= BankAllocator.Allocate(BankEntry.KeyCount);
+		BankRecord.KeyCount		= BankEntry.KeyCount;
+		BankRecord.CurrentTime	= FMath::Clamp<float>(BankEntry.Position, 0.0f, TrackLength);
+		BankRecord.PreviousTime = BankRecord.CurrentTime;
 		BankRecord.Playing		= BankEntry.IsAutoStart() ? 1 : 0;
 		BankRecord.FrameCount	= BankEntry.FrameCount;
 		BankRecord.PositionKeys = BankEntry.PositionKeys; // TODO: Avoid copy
 		BankRecord.RotationKeys = BankEntry.RotationKeys; // TODO: Avoid copy
 		BankRecord.AssetMapping = BankData.Mapping; // TODO: Avoid copy
+
+		check(BankEntry.KeyCount == BankRecord.PositionKeys.Num() && BankEntry.KeyCount == BankRecord.RotationKeys.Num());
 	}
 
 	++BankRecord.ReferenceCount;
@@ -188,10 +204,7 @@ void FAnimBankTransformProvider::UnregisterBank(const FAnimBankRecordHandle& Han
 
 	if (BankRecord.ReferenceCount == 0)
 	{
-		const FAnimBankData& BankData = BankRecord.Desc.BankAsset->GetData();
-		const uint32 KeyCount = BankData.Entries[BankRecord.Desc.SequenceIndex].KeyCount;
-
-		BankAllocator.Free(BankRecord.KeyOffset, KeyCount);
+		BankAllocator.Free(BankRecord.KeyOffset, BankRecord.KeyCount);
 		BankRecordMap.RemoveByElementId(RecordId);
 	}
 }
@@ -285,8 +298,7 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 			for (auto& RecordPair : BankRecordMap)
 			{
 				const FAnimBankRecord& BankRecord = RecordPair.Value;
-				const int32 KeyCount = BankRecord.PositionKeys.Num();
-				if (KeyCount == 0 || !BankRecord.Playing)
+				if (BankRecord.KeyCount == 0 || !BankRecord.Playing)
 				{
 					continue;
 				}
@@ -301,7 +313,7 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 
 				Header.BoneCount		= BoneCount;
 				Header.FrameCount		= BankRecord.FrameCount;
-				Header.SampleRate		= 30.0f; // 30hz
+				Header.SampleRate		= ANIM_BANK_SAMPLE_RATE;
 				Header.PlayRate			= BankRecord.Desc.PlayRate;
 				Header.CurrentTime		= BankRecord.CurrentTime;
 				Header.PreviousTime		= BankRecord.PreviousTime;
@@ -367,7 +379,7 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 					const FVector3f* PositionKeys	= BankRecord.PositionKeys.GetData();
 					const FQuat4f* RotationKeys		= BankRecord.RotationKeys.GetData();
 
-					for (int32 KeyIndex = 0; KeyIndex < KeyCount; ++KeyIndex)
+					for (uint32 KeyIndex = 0; KeyIndex < BankRecord.KeyCount; ++KeyIndex)
 					{
 						float* KeyWrite = reinterpret_cast<float*>(BankRecordWrite);
 
@@ -468,11 +480,14 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 
 			BankData.IdToOffsetMapping[BankRecord.RecordId] = (TransformOffset * sizeof(FMatrix3x4));
 
-			const float SampleRate = 30.0f; // 30hz
-			const float SampleInterval = 1.0f / SampleRate;
+			const float SampleInterval = 1.0f / ANIM_BANK_SAMPLE_RATE;
 			const float TrackLength = float(BankRecord.FrameCount - 1) * SampleInterval;
 
 			double Time = (double)FMath::Fmod(BankRecord.CurrentTime, TrackLength);
+			if (Time < 0.0)
+			{
+				Time += TrackLength;
+			}
 
 			int32 KeyIndex0, KeyIndex1;
 			float Alpha;
@@ -544,6 +559,8 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 
 void FAnimBankTransformProvider::AdvanceAnimation(FSkinningTransformProvider::FProviderContext& Context)
 {
+	const float GlobalTimeScale = GAnimBankTimeScale;
+
 	for (auto& RecordPair : BankRecordMap)
 	{
 		FAnimBankRecord& BankRecord = RecordPair.Value;
@@ -553,10 +570,7 @@ void FAnimBankTransformProvider::AdvanceAnimation(FSkinningTransformProvider::FP
 		}
 
 		BankRecord.PreviousTime = BankRecord.CurrentTime;
-
-		// TODO: Support negative rate to play in reverse
-		const float PlayRate = FMath::Abs(BankRecord.Desc.PlayRate);
-		BankRecord.CurrentTime += (Context.DeltaTime * PlayRate);
+		BankRecord.CurrentTime += (Context.DeltaTime * BankRecord.Desc.PlayRate) * GlobalTimeScale;
 	}
 }
 

@@ -329,6 +329,7 @@ struct FAnimBankRecord
 	FAnimBankDesc Desc;
 	int32 RecordId = INDEX_NONE;
 	int32 KeyOffset = INDEX_NONE;
+	uint32 KeyCount = 0;
 	int32 FrameCount = 0;
 	int32 ReferenceCount = 0;
 
