@@ -171,16 +171,16 @@ void FColorGradingEditorDataModel::SetPanelState(const FColorGradingPanelState& 
 	SelectedColorGradingGroupIndex = InPanelState.SelectedColorGradingGroup;
 	SelectedColorGradingElementIndex = InPanelState.SelectedColorGradingElement;
 
-	TArray<UObject*> ObjectsToSelect;
-	for (const TWeakObjectPtr<UObject>& Object : InPanelState.SelectedObjects)
+	TArray<UObject*> ObjectsToControl;
+	for (const TWeakObjectPtr<UObject>& Object : InPanelState.ControlledObjects)
 	{
 		if (Object.IsValid())
 		{
-			ObjectsToSelect.Add(Object.Get());
+			ObjectsToControl.Add(Object.Get());
 		}
 	}
 
-	for (const UObject* Object : ObjectsToSelect)
+	for (const UObject* Object : ObjectsToControl)
 	{
 		if (Object)
 		{
@@ -190,7 +190,7 @@ void FColorGradingEditorDataModel::SetPanelState(const FColorGradingPanelState& 
 
 	if (PropertyRowGenerator.IsValid())
 	{
-		PropertyRowGenerator->SetObjects(ObjectsToSelect);
+		PropertyRowGenerator->SetObjects(ObjectsToControl);
 	}
 
 	// After the data model has been created as part of the SetObjects call, check that the saved selected color grading group is still valid,

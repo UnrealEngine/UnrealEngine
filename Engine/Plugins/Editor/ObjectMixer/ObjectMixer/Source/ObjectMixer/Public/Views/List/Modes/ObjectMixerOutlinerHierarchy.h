@@ -8,6 +8,7 @@ class FObjectMixerOutlinerMode;
 class FWorldPartitionActorDescInstance;
 class UActorFolder;
 class ULevelInstanceSubsystem;
+class UObjectMixerObjectFilter;
 class UWorldPartition;
 
 class FObjectMixerOutlinerHierarchy : public ISceneOutlinerHierarchy, public FNoncopyable
@@ -18,6 +19,7 @@ public:
 	static TUniquePtr<FObjectMixerOutlinerHierarchy> Create(class ISceneOutlinerMode* Mode, const TWeakObjectPtr<UWorld>& World);
 
 	FObjectMixerOutlinerMode* GetCastedMode() const;
+	const UObjectMixerObjectFilter* GetObjectFilter() const;
 
 	/** Create a linearization of all applicable items in the hierarchy */
 	virtual void CreateItems(TArray<FSceneOutlinerTreeItemPtr>& OutItems) const override;
@@ -45,8 +47,15 @@ protected:
 	
 	/**
 	 * Create all component items for an actor if we are showing components and place them in OutItems. Items not added if filtered out.
+	 * @return true if any items would have been returned before filtering
 	 */
-	void CreateComponentItems(const AActor* Actor, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const;
+	bool CreateComponentItems(AActor* Actor, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const;
+
+	/**
+	 * Create all associated actor items for an actor and place them in OutItems. Items not added if filtered out.
+	 * @return true if any items would have been returned before filtering
+	 */
+	bool CreateAssociatedActorItems(AActor* Actor, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const;
 
 	/**
 	 * Create all component items for an actor if we are showing components and place them in OutItems. Items not added if filtered out.

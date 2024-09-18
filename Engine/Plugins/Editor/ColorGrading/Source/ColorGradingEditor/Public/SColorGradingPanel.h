@@ -57,8 +57,12 @@ public:
 	/** Sets the state of the panel UI */
 	void SetPanelState(const FColorGradingPanelState& InPanelState);
 
-	/** Set the list of selected objects, updating state and data model as appropriate */
-	void SetSelectedObjects(const TArray<UObject*>& Objects);
+	/**
+	 * Set the list of selected objects, updating state and data model as appropriate.
+	 * If ControlledObjects is provided, only the objects in that array will be used to display the color grading wheels.
+	 * Otherwise, the controlled objects will use the contents of SelectedObjects.
+	 */
+	void SetSelectedObjects(const TArray<UObject*>& SelectedObjects, const TArray<UObject*>* ControlledObjects = nullptr);
 
 private:
 	/** Creates the button used to dock the drawer in the operator panel */
@@ -115,6 +119,8 @@ private:
 	/** Update the selected items to match the list view */
 	void UpdateSelectionFromList();
 
+	/** Given an array of selected tree items, determine which objects will be selected and/or controlled */
+	void GetSelectedAndControlledObjects(const TArray<FSceneOutlinerTreeItemPtr>& InSelectedItems, TArray<UObject*>& OutSelectedObjects, TArray<UObject*>& OutControlledObjects) const;
 
 private:
 	/** Model for the object mixer list used to display the color gradable object hierarchy. */

@@ -5,6 +5,7 @@
 #include "ColorGradingCommands.h"
 #include "ColorGradingEditorDataModel.h"
 #include "ColorGradingMixerObjectFilter.h"
+#include "ColorGradingMixerObjectFilterRegistry.h"
 #include "IColorGradingEditor.h"
 #include "SColorGradingColorWheelPanel.h"
 
@@ -19,6 +20,7 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "LevelEditorSubsystem.h"
 #include "Views/List/ObjectMixerEditorList.h"
+#include "Views/List/RowTypes/ObjectMixerEditorListRowActor.h"
 #include "Views/List/SObjectMixerEditorList.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
@@ -213,32 +215,13 @@ void SColorGradingPanel::GetPanelState(FColorGradingPanelState& OutPanelState) c
 	if (ColorGradingObjectListView.IsValid())
 	{
 		TArray<FSceneOutlinerTreeItemPtr> SelectedItems = ColorGradingObjectListView->GetSelectedItems();
+		TArray<UObject*> SelectedObjects;
+		TArray<UObject*> ControlledObjects;
 
-		for (const FSceneOutlinerTreeItemPtr& SelectedItem : SelectedItems)
-		{
-			if (!SelectedItem.IsValid())
-			{
-				continue;
-			}
-			
-			if (const FComponentTreeItem* ComponentTreeItem = SelectedItem->CastTo<FComponentTreeItem>())
-			{
-				if (ComponentTreeItem->Component.IsValid())
-				{
-					OutPanelState.SelectedObjects.Add(ComponentTreeItem->Component.Get());
-					continue;
-				}
-			}
-			
-			if (const FActorTreeItem* ActorTreeItem = SelectedItem->CastTo<FActorTreeItem>())
-			{
-				if (ActorTreeItem->Actor.IsValid())
-				{
-					OutPanelState.SelectedObjects.Add(ActorTreeItem->Actor.Get());
-					continue;
-				}
-			}
-		}
+		GetSelectedAndControlledObjects(SelectedItems, SelectedObjects, ControlledObjects);
+
+		OutPanelState.SelectedObjects.Append(SelectedObjects);
+		OutPanelState.ControlledObjects.Append(ControlledObjects);
 	}
 }
 
@@ -259,7 +242,6 @@ void SColorGradingPanel::SetPanelState(const FColorGradingPanelState& InPanelSta
 			ItemsToSelect.Add(Item);
 			break;
 		}
-
 	}
 
 	if (!ItemsToSelect.IsEmpty() && ColorGradingObjectListView.IsValid())
@@ -276,15 +258,20 @@ void SColorGradingPanel::SetPanelState(const FColorGradingPanelState& InPanelSta
 	}
 }
 
-void SColorGradingPanel::SetSelectedObjects(const TArray<UObject*>& Objects)
+void SColorGradingPanel::SetSelectedObjects(const TArray<UObject*>& SelectedObjects, const TArray<UObject*>* ControlledObjects)
 {
-	ColorGradingDataModel->SetObjects(Objects);
+	const TArray<UObject*>& ControlledObjectsToUse = ControlledObjects ? *ControlledObjects : SelectedObjects;
+
+	ColorGradingDataModel->SetObjects(ControlledObjectsToUse);
 
 	FColorGradingPanelState PanelState;
 	GetPanelState(PanelState);
 
-	PanelState.SelectedObjects.Empty(Objects.Num());
-	PanelState.SelectedObjects.Append(Objects);
+	PanelState.SelectedObjects.Empty(SelectedObjects.Num());
+	PanelState.SelectedObjects.Append(SelectedObjects);
+
+	PanelState.ControlledObjects.Empty(ControlledObjectsToUse.Num());
+	PanelState.ControlledObjects.Append(ControlledObjectsToUse);
 
 	SetPanelState(PanelState);
 }
@@ -546,30 +533,66 @@ void SColorGradingPanel::UpdateSelectionFromList()
 {
 	TArray<FSceneOutlinerTreeItemPtr> SelectedOutlinerItems = ColorGradingObjectListView->GetSelectedItems();
 	TArray<UObject*> SelectedObjects;
+	TArray<UObject*> ControlledObjects;
 
-	for (FSceneOutlinerTreeItemPtr OutlinerItems : SelectedOutlinerItems)
+	GetSelectedAndControlledObjects(SelectedOutlinerItems, SelectedObjects, ControlledObjects);
+
+	TArray<TWeakObjectPtr<UObject>> OldControlledObjects = ColorGradingDataModel->GetObjects();
+	if (!Algo::Compare(OldControlledObjects, ControlledObjects))
 	{
-		if (const FActorTreeItem* ActorTreeItem = OutlinerItems->CastTo<FActorTreeItem>())
-		{
-			if (ActorTreeItem->Actor.IsValid())
-			{
-				SelectedObjects.Add(ActorTreeItem->Actor.Get());
-			}
-		}
-
-		if (const FComponentTreeItem* ComponentTreeItem = OutlinerItems->CastTo<FComponentTreeItem>())
-		{
-			if (ComponentTreeItem->Component.IsValid())
-			{
-				SelectedObjects.Add(ComponentTreeItem->Component.Get());
-			}
-		}
+		SetSelectedObjects(SelectedObjects, &ControlledObjects);
 	}
+}
 
-	TArray<TWeakObjectPtr<UObject>> OldSelectedObjects = ColorGradingDataModel->GetObjects();
-	if (!Algo::Compare(OldSelectedObjects, SelectedObjects))
+void SColorGradingPanel::GetSelectedAndControlledObjects(const TArray<FSceneOutlinerTreeItemPtr>& InSelectedItems, TArray<UObject*>& OutSelectedObjects, TArray<UObject*>& OutControlledObjects) const
+{
+	OutSelectedObjects.Reserve(InSelectedItems.Num());
+	OutControlledObjects.Reserve(InSelectedItems.Num());
+
+	for (FSceneOutlinerTreeItemPtr TreeItem : InSelectedItems)
 	{
-		SetSelectedObjects(SelectedObjects);
+		if (!TreeItem.IsValid())
+		{
+			continue;
+		}
+
+		if (const FActorTreeItem* ActorTreeItem = TreeItem->CastTo<FActorTreeItem>())
+		{
+			if (AActor* Actor = ActorTreeItem->Actor.Get())
+			{
+				// Check if this actor is listed as an associated actor, in which case its parent is the actual selection target for color grading
+				if (const FObjectMixerEditorListRowActor* ObjectMixerActorItem = TreeItem->CastTo<FObjectMixerEditorListRowActor>())
+				{
+					if (AActor* ParentActor = ObjectMixerActorItem->OverrideParent.Get())
+					{
+						if (const IColorGradingMixerObjectHierarchyConfig* HierarchyConfig = FColorGradingMixerObjectFilterRegistry::GetClassHierarchyConfig(ParentActor->GetClass()))
+						{
+							if (HierarchyConfig->IsActorAssociated(ParentActor, Actor))
+							{
+								OutControlledObjects.Add(ParentActor);
+								OutSelectedObjects.Add(Actor);
+								continue;
+							}
+						}
+					}
+				}
+
+				// Otherwise we want to control it directly
+				OutControlledObjects.Add(Actor);
+				OutSelectedObjects.Add(Actor);
+				continue;
+			}
+		}
+
+		if (const FComponentTreeItem* ComponentTreeItem = TreeItem->CastTo<FComponentTreeItem>())
+		{
+			if (UActorComponent* Component = ComponentTreeItem->Component.Get())
+			{
+				OutControlledObjects.Add(Component);
+				OutSelectedObjects.Add(Component);
+				continue;
+			}
+		}
 	}
 }
 

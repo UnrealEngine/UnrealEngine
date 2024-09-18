@@ -14,6 +14,11 @@ public:
 
 	virtual TSet<UClass*> GetObjectClassesToFilter() const override;
 	virtual TSet<TSubclassOf<AActor>> GetObjectClassesToPlace() const override;
+	virtual TArray<AActor*> FindAssociatedActors(AActor* InActor) const override;
+	virtual bool IsActorAssociated(AActor* Actor, AActor* AssociatedActor) const override;
+	virtual bool HasCustomDropHandling(const ISceneOutlinerTreeItem& DropTarget) const override;
+	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
+	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
 
 	virtual bool GetShowTransientObjects() const override
 	{
@@ -62,4 +67,8 @@ public:
 	{
 		return EObjectMixerInheritanceInclusionOptions::None;
 	}
+
+private:
+	/** Given a tree item, get the object it represents */
+	UObject* GetObjectForTreeItem(const ISceneOutlinerTreeItem& TreeItem) const;
 };

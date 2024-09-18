@@ -3,6 +3,7 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
+#include "SceneOutlinerDragDrop.h"
 #include "UObject/Class.h"
 
 #include "ObjectMixerEditorObjectFilter.generated.h"
@@ -136,6 +137,29 @@ public:
 	 * Add a property name to this list if you expect the list to change in some way after changing that property.
 	 */
 	virtual TSet<FName> GetPropertiesThatRequireListRefresh() const;
+
+	/**
+	 * Fills OutAssociatedActors with additional actors to include as children in the ObjectMixer hierarchy for the given actor.
+	 */
+	virtual TArray<AActor*> FindAssociatedActors(AActor* InActor) const;
+
+	/**
+	 * Returns true if AssociatedActor is associated with Actor.
+	 * This should return true if the actor would be included in FindAssociatedActors, but is a separate function to avoid allocating an array every time.
+	 */
+	virtual bool IsActorAssociated(AActor* Actor, AActor* AssociatedActor) const;
+
+	/** 
+	 * Returns true if the given tree item should override the Object Mixer's standard handling for drop operations (ValidateDrop/OnDrop)
+	 */
+	virtual bool HasCustomDropHandling(const ISceneOutlinerTreeItem& DropTarget) const;
+
+	/** Test whether the specified payload can be dropped onto a tree item */
+	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const;
+
+	/** Called when a payload is dropped onto a target */
+	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const;
+
 
 	static TSet<UClass*> GetParentAndChildClassesFromSpecifiedClasses(
 		const TSet<UClass*>& InSpecifiedClasses, EObjectMixerInheritanceInclusionOptions Options);

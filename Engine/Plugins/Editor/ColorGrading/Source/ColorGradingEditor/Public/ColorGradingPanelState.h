@@ -15,6 +15,13 @@ struct COLORGRADINGEDITOR_API FColorGradingPanelState
 	/** The objects that are selected in the list */
 	TArray<TWeakObjectPtr<UObject>> SelectedObjects;
 
+	/**
+	 * The objects that are being controlled by the color grading controls.
+	 * This can differ from SelectedObjects when SelectedObjects contains objects that are associated
+	 * with a color-gradable object, but don't have controls themselves.
+	 */
+	TArray<TWeakObjectPtr<UObject>> ControlledObjects;
+
 	/** The color grading group that is selected */
 	int32 SelectedColorGradingGroup = INDEX_NONE;
 

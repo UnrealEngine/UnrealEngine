@@ -19,6 +19,7 @@
 #include "EditorActorFolders.h"
 #include "ISceneOutlinerMode.h"
 #include "LevelTreeItem.h"
+#include "ObjectFilter/ObjectMixerEditorObjectFilter.h"
 #include "ObjectMixerEditorSettings.h"
 #include "WorldTreeItem.h"
 #include "Engine/Engine.h"
@@ -85,6 +86,16 @@ FObjectMixerOutlinerMode* FObjectMixerOutlinerHierarchy::GetCastedMode() const
 	return StaticCast<FObjectMixerOutlinerMode*>(Mode);
 }
 
+const UObjectMixerObjectFilter* FObjectMixerOutlinerHierarchy::GetObjectFilter() const
+{
+	if (const TSharedPtr<FObjectMixerEditorList> ListModel = GetCastedMode()->GetListModelPtr().Pin())
+	{
+		return ListModel->GetMainObjectFilterInstance();
+	}
+
+	return nullptr;
+}
+
 FObjectMixerOutlinerHierarchy::FObjectMixerOutlinerHierarchy(ISceneOutlinerMode* Mode, const TWeakObjectPtr<UWorld>& World)
 	: ISceneOutlinerHierarchy(Mode)
 	, RepresentingWorld(World)
@@ -141,6 +152,20 @@ FSceneOutlinerTreeItemPtr FObjectMixerOutlinerHierarchy::FindOrCreateParentItem(
 	}
 	else if (const FActorTreeItem* ActorTreeItem = Item.CastTo<FActorTreeItem>())
 	{
+		// Override parent
+		if (const FObjectMixerEditorListRowActor* ObjectMixerActorItem = Item.CastTo<FObjectMixerEditorListRowActor>())
+		{
+			if (AActor* ParentActor = ObjectMixerActorItem->OverrideParent.Get())
+			{
+				// If OverrideParent is set, assume this item was created in the process of creating the parent, so we
+				// don't have to create the parent as a fallback here
+				if (const FSceneOutlinerTreeItemPtr* ParentItem = Items.Find(ParentActor))
+				{
+					return *ParentItem;
+				}
+			}
+		}
+
 		if (AActor* Actor = ActorTreeItem->Actor.Get())
 		{
 			// Parent Actor (Actor attachement / parenting)
@@ -543,8 +568,10 @@ void FObjectMixerOutlinerHierarchy::CreateWorldChildren(UWorld* World, TArray<FS
 	}
 }
 
-void FObjectMixerOutlinerHierarchy::CreateComponentItems(const AActor* Actor, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
+bool FObjectMixerOutlinerHierarchy::CreateComponentItems(AActor* Actor, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
 {
+	bool bAnyItemsBeforeFiltering = false;
+
 	check(Actor);
 	// Add all this actors components if showing components and the owning actor was created
 	if (bShowingComponents)
@@ -554,7 +581,9 @@ void FObjectMixerOutlinerHierarchy::CreateComponentItems(const AActor* Actor, TA
 		for (UActorComponent* Component : ActorComponents)
 		{
 			if (IsValid(Component) && DoesWorldObjectHaveAcceptableClass(Component))
-			{					
+			{
+				bAnyItemsBeforeFiltering = true;
+
 				if (FSceneOutlinerTreeItemPtr ComponentItem =
 					Mode->CreateItemFor<FObjectMixerEditorListRowComponent>(
 						FObjectMixerEditorListRowComponent(Component, GetCastedMode()->GetSceneOutliner())))
@@ -564,6 +593,36 @@ void FObjectMixerOutlinerHierarchy::CreateComponentItems(const AActor* Actor, TA
 			}
 		}
 	}
+
+	return bAnyItemsBeforeFiltering;
+}
+
+bool FObjectMixerOutlinerHierarchy::CreateAssociatedActorItems(AActor* Actor, TArray<FSceneOutlinerTreeItemPtr>& OutItems) const
+{
+	bool bAnyItemsBeforeFiltering = false;
+
+	check(Actor);
+	if (const UObjectMixerObjectFilter* Filter = GetObjectFilter())
+	{
+		const TArray<AActor*> AssociatedActors = Filter->FindAssociatedActors(Actor);
+
+		for (AActor* AssociatedActor : AssociatedActors)
+		{
+			if (IsValid(Actor))
+			{
+				bAnyItemsBeforeFiltering = true;
+
+				if (FSceneOutlinerTreeItemPtr ObjectItem =
+					Mode->CreateItemFor<FObjectMixerEditorListRowActor>(
+						FObjectMixerEditorListRowActor(AssociatedActor, GetCastedMode()->GetSceneOutliner(), FText::GetEmpty(), Actor)))
+				{
+					OutItems.Add(ObjectItem);
+				}
+			}
+		}
+	}
+
+	return bAnyItemsBeforeFiltering;
 }
 
 TArray<FSceneOutlinerTreeItemPtr> FObjectMixerOutlinerHierarchy::ConditionallyCreateActorAndComponentItems(AActor* Actor) const
@@ -573,32 +632,17 @@ TArray<FSceneOutlinerTreeItemPtr> FObjectMixerOutlinerHierarchy::ConditionallyCr
 		return {};
 	}
 	
-	// Whether or not we have components to return, we should create an actor row if components would be returned if there were no filters
-	bool bWouldReturnAnyComponentsBeforeFiltering = false;
+	// Whether or not we have children to return, we should create an actor row if children would be returned if there were no filters
+	bool bWouldReturnAnyChildItemsBeforeFiltering = false;
 	
 	TArray<FSceneOutlinerTreeItemPtr> ComponentRows;
-	if (bShowingComponents)
-	{
-		TArray<UActorComponent*> ActorComponents;
-		Actor->GetComponents(ActorComponents);
-		for (UActorComponent* Component : ActorComponents)
-		{
-			if (IsValid(Component) && DoesWorldObjectHaveAcceptableClass(Component))
-			{
-				bWouldReturnAnyComponentsBeforeFiltering = true;
-					
-				if (FSceneOutlinerTreeItemPtr ComponentItem =
-					Mode->CreateItemFor<FObjectMixerEditorListRowComponent>(
-						FObjectMixerEditorListRowComponent(Component, GetCastedMode()->GetSceneOutliner())))
-				{
-					ComponentRows.Add(ComponentItem);
-				}
-			}
-		}
-	}
+	bWouldReturnAnyChildItemsBeforeFiltering |= CreateComponentItems(Actor, ComponentRows);
+
+	TArray<FSceneOutlinerTreeItemPtr> AssociatedActorRows;
+	bWouldReturnAnyChildItemsBeforeFiltering |= CreateAssociatedActorItems(Actor, AssociatedActorRows);
 
 	const bool bShouldCreateActorItem =
-		bWouldReturnAnyComponentsBeforeFiltering || !bShowingOnlyActorWithValidComponents || DoesWorldObjectHaveAcceptableClass(Actor);
+		bWouldReturnAnyChildItemsBeforeFiltering || !bShowingOnlyActorWithValidComponents || DoesWorldObjectHaveAcceptableClass(Actor);
 
 	TArray<FSceneOutlinerTreeItemPtr> ReturnValue;
 	if (bShouldCreateActorItem)
@@ -608,7 +652,7 @@ TArray<FSceneOutlinerTreeItemPtr> FObjectMixerOutlinerHierarchy::ConditionallyCr
 				FObjectMixerEditorListRowActor(Actor, GetCastedMode()->GetSceneOutliner())))
 		{
 			const bool bIsHybridModeEnabled = GetCastedMode()->ShouldAllowHybridRows() && GetDefault<UObjectMixerEditorSettings>()->IsHybridRowModeEnabled();
-			if (bIsHybridModeEnabled && ComponentRows.Num() == 1) // Create hybrid row
+			if (bIsHybridModeEnabled && ComponentRows.Num() == 1 && AssociatedActorRows.IsEmpty()) // Create hybrid row
 			{
 				if (FObjectMixerEditorListRowActor* AsActorRow = FObjectMixerUtils::AsActorRow(ActorItem))
 				{
@@ -623,6 +667,7 @@ TArray<FSceneOutlinerTreeItemPtr> FObjectMixerOutlinerHierarchy::ConditionallyCr
 			else
 			{
 				ReturnValue.Append(ComponentRows);
+				ReturnValue.Append(AssociatedActorRows);
 			}
 
 			// Place ActorItem before components
@@ -680,6 +725,7 @@ void FObjectMixerOutlinerHierarchy::CreateChildren(const FSceneOutlinerTreeItemP
 		}
 
 		CreateComponentItems(ParentActor, OutChildren);
+		CreateAssociatedActorItems(ParentActor, OutChildren);
 
 		TArray<AActor*> ChildActors;
 

@@ -22,7 +22,8 @@
 
 const TArray<FName> VisibleCategories = {
 	TEXT("Region"),
-	TEXT("Color Grading")
+	TEXT("Color Grading"),
+	TEXT("PerActorColorCorrection")
 };
 
 TSharedRef<IColorGradingEditorDataModelGenerator> FColorGradingDataModelGenerator_ColorCorrectRegion::MakeInstance()
@@ -62,6 +63,11 @@ public:
 
 		// TransformCommon is a custom category that doesn't get returned by GetCategoryNames that also needs to be hidden
 		DetailBuilder.HideCategory(TEXT("TransformCommon"));
+
+		IDetailCategoryBuilder& PerActorCCCategoryBuilder = DetailBuilder.EditCategory(TEXT("PerActorColorCorrection"), LOCTEXT("PerActorCCDisplayName", "Per-Actor Color Correction"));
+
+		PerActorCCCategoryBuilder.AddProperty(DetailBuilder.GetProperty((GET_MEMBER_NAME_CHECKED(AColorCorrectionRegion, bEnablePerActorCC))));
+		PerActorCCCategoryBuilder.AddProperty(DetailBuilder.GetProperty((GET_MEMBER_NAME_CHECKED(AColorCorrectionRegion, PerActorColorCorrection))));
 
 		// Hide CCR-specific properties if CCWs are present in the selection
 		const bool bHasCCWs = DetailBuilder.GetSelectedObjects().ContainsByPredicate([](const TWeakObjectPtr<UObject>& SelectedObject)

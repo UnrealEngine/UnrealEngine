@@ -903,6 +903,22 @@ TArray<UActorComponent*> FObjectMixerOutlinerMode::GetSelectedComponentsInEditor
 	return TArray<UActorComponent*>();
 }
 
+bool FObjectMixerOutlinerMode::GetIsObjectOfFilteredClass(const UObject* Object) const
+{
+	if (IsValid(Object))
+	{
+		for (UClass* Class : GetListModelPtr().Pin()->ObjectClassesToFilterCache)
+		{
+			if (Object->IsA(Class))
+			{
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
 void FObjectMixerOutlinerMode::OnActorLabelChanged(AActor* ChangedActor)
 {
 	if (!ensure(ChangedActor))
@@ -910,13 +926,40 @@ void FObjectMixerOutlinerMode::OnActorLabelChanged(AActor* ChangedActor)
 		return;
 	}
 
-	if (IsActorDisplayable(ChangedActor) && RepresentingWorld.Get() == ChangedActor->GetWorld())
+	if (!IsActorDisplayable(ChangedActor) || RepresentingWorld.Get() != ChangedActor->GetWorld())
+	{
+		return;
+	}
+
+	// Check if this actor is one of the registered types
+	if (GetIsObjectOfFilteredClass(ChangedActor))
 	{
 		// Force create the item otherwise the outliner may not be notified of a change to the item if it is filtered out
 		if (FSceneOutlinerTreeItemPtr Item = CreateItemFor<FObjectMixerEditorListRowActor>(
 			FObjectMixerEditorListRowActor(ChangedActor, GetSceneOutliner()), true))
 		{
 			SceneOutliner->OnItemLabelChanged(Item);
+		}
+	}
+	else if (const UObjectMixerObjectFilter* Filter = GetListModelPtr().Pin()->GetMainObjectFilterInstance())
+	{
+		// This actor is likely an associated actor of one or more registered type actors, so we need to force an update for each parent/associated pair
+		const TSet<TWeakObjectPtr<AActor>> ApplicableActorsCopy = ApplicableActors; // This set may change while we're iterating, so make a copy
+		for (TWeakObjectPtr<AActor> ApplicableActor : ApplicableActorsCopy)
+		{
+			if (!ApplicableActor.IsValid())
+			{
+				continue;
+			}
+
+			if (Filter->IsActorAssociated(ApplicableActor.Get(), ChangedActor))
+			{
+				if (FSceneOutlinerTreeItemPtr Item = CreateItemFor<FObjectMixerEditorListRowActor>(
+					FObjectMixerEditorListRowActor(ChangedActor, GetSceneOutliner(), FText::GetEmpty(), ApplicableActor.Get()), true))
+				{
+					SceneOutliner->OnItemLabelChanged(Item);
+				}
+			}
 		}
 	}
 }
@@ -1889,6 +1932,20 @@ void FObjectMixerOutlinerMode::OnItemAdded(FSceneOutlinerTreeItemPtr Item)
 			// Synchronize selection with editor if enabled
 			if (ShouldSyncSelectionFromEditor() && GetSelectedActorsInEditor().Contains(ActorItem->Actor.Get()))
 			{
+				if (const FObjectMixerEditorListRowActor* ObjectMixerItem = Item->CastTo<FObjectMixerEditorListRowActor>())
+				{
+					if (ObjectMixerItem->OverrideParent)
+					{
+						// If there's an OverrideParent, this actor may appear multiple times. We disambiguate the selection
+						// based on a GUID that combines the parent and actor itself, but the general editor doesn't. To avoid
+						// selecting the wrong one, skip selecting this new item if it wasn't previously selected.
+						if (!SelectedIDs.Contains(ObjectMixerItem->GetID()))
+						{
+							return;
+						}
+					}
+				}
+
 				SceneOutliner->SetItemSelection(Item, true);
 			}
 		}
@@ -2466,6 +2523,14 @@ void FObjectMixerOutlinerMode::SynchronizeSelectedActorDescs()
 
 FSceneOutlinerDragValidationInfo FObjectMixerOutlinerMode::ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const
 {
+	if (const UObjectMixerObjectFilter* Filter = GetListModelPtr().Pin()->GetMainObjectFilterInstance())
+	{
+		if (Filter->HasCustomDropHandling(DropTarget))
+		{
+			return Filter->ValidateDrop(DropTarget, Payload);
+		}
+	}
+
 	if (Payload.Has<FFolderTreeItem>())
 	{
 		FFolder::FRootObject TargetRootObject = DropTarget.GetRootObject();
@@ -2759,6 +2824,15 @@ FSceneOutlinerDragValidationInfo FObjectMixerOutlinerMode::ValidateDrop(const IS
 
 void FObjectMixerOutlinerMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const
 {
+	if (const UObjectMixerObjectFilter* Filter = GetListModelPtr().Pin()->GetMainObjectFilterInstance())
+	{
+		if (Filter->HasCustomDropHandling(DropTarget))
+		{
+			Filter->OnDrop(DropTarget, Payload, ValidationInfo);
+			return;
+		}
+	}
+
 	if (const FActorTreeItem* ActorItem = DropTarget.CastTo<FActorTreeItem>())
 	{
 		AActor* DropActor = ActorItem->Actor.Get();

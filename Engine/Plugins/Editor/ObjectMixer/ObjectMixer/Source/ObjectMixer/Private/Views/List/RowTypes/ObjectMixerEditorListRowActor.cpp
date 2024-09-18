@@ -18,3 +18,14 @@ void FObjectMixerEditorListRowActor::OnVisibilityChanged(const bool bNewVisibili
 		ListView->EvaluateAndSetEditorVisibilityPerRow();
 	}
 }
+
+FSceneOutlinerTreeItemID FObjectMixerEditorListRowActor::GetID() const
+{
+	if (!OverrideParent.IsValid())
+	{
+		return FActorTreeItem::GetID();
+	}
+
+	// The same actor can appear as the child of multiple override parents, so generate unique IDs to let it display separately under each parent
+	return FSceneOutlinerTreeItemID(FGuid::Combine(GetGuid(), OverrideParent.Get()->GetActorGuid()));
+}

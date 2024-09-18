@@ -318,6 +318,9 @@ protected:
 
 	/** Get the list of components selected in the editor */
 	TArray<UActorComponent*> GetSelectedComponentsInEditor() const;
+
+	/** Check if an object is a member of one of the classes our list model is filtered to */
+	bool GetIsObjectOfFilteredClass(const UObject* Object) const;
 	
 	/** Build and up the context menu */
 	TSharedPtr<SWidget> BuildContextMenu();

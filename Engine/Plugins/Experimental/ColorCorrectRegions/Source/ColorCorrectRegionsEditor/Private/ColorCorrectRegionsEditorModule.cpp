@@ -9,6 +9,7 @@
 #include "ColorCorrectWindow.h"
 #include "ColorGradingDataModelGenerator_ColorCorrectRegion.h"
 #include "ColorGradingEditorDataModel.h"
+#include "ColorGradingHierarchyConfig_ColorCorrectRegion.h"
 #include "ColorGradingMixerObjectFilterRegistry.h"
 #include "IPlacementModeModule.h"
 #include "PropertyEditorModule.h"
@@ -29,7 +30,10 @@ void FColorCorrectRegionsEditorModule::StartupModule()
 	FColorGradingMixerObjectFilterRegistry::RegisterActorClassToPlace(AColorCorrectionRegion::StaticClass());
 	FColorGradingMixerObjectFilterRegistry::RegisterActorClassToPlace(AColorCorrectionWindow::StaticClass());
 
-	FColorGradingMixerObjectFilterRegistry::RegisterObjectClassToFilter(AColorCorrectRegion::StaticClass());
+	FColorGradingMixerObjectFilterRegistry::RegisterObjectClassToFilter(
+		AColorCorrectRegion::StaticClass(),
+		FGetObjectHierarchyConfig::CreateStatic(&FColorGradingHierarchyConfig_ColorCorrectRegion::MakeInstance)
+	);
 
 	RegisterSectionMappings();
 
