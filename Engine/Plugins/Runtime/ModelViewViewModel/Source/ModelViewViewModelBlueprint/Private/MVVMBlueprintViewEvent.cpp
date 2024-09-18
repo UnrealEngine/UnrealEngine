@@ -34,7 +34,8 @@ void UMVVMBlueprintViewEvent::SetEventPath(FMVVMBlueprintPropertyPath InEventPat
 		return;
 	}
 
-	RemoveWrapperGraph();
+	UpdatePinValues();
+	RemoveWrapperGraph(LeaveConversionFunctionCurrentValues);
 
 	EventPath = MoveTemp(InEventPath);
 	GraphName = FName();
@@ -50,7 +51,6 @@ void UMVVMBlueprintViewEvent::SetEventPath(FMVVMBlueprintPropertyPath InEventPat
 	bNeedsToRegenerateChildren = true;
 
 	CreateWrapperGraphInternal();
-	SavePinValues();
 }
 
 void UMVVMBlueprintViewEvent::SetDestinationPath(FMVVMBlueprintPropertyPath InDestinationPath)
@@ -60,7 +60,7 @@ void UMVVMBlueprintViewEvent::SetDestinationPath(FMVVMBlueprintPropertyPath InDe
 		return;
 	}
 
-	RemoveWrapperGraph();
+	RemoveWrapperGraph(RemoveConversionFunctionCurrentValues);
 
 	DestinationPath = MoveTemp(InDestinationPath);
 
@@ -109,7 +109,7 @@ UEdGraph* UMVVMBlueprintViewEvent::GetOrCreateWrapperGraph()
 	return CachedWrapperGraph;
 }
 
-void UMVVMBlueprintViewEvent::RemoveWrapperGraph()
+void UMVVMBlueprintViewEvent::RemoveWrapperGraph(ERemoveWrapperGraphParam ActionForCurrentValues)
 {
 	if (CachedWrapperGraph)
 	{
@@ -118,7 +118,10 @@ void UMVVMBlueprintViewEvent::RemoveWrapperGraph()
 	}
 
 	Messages.Empty();
-	SavedPins.Empty();
+	if(ActionForCurrentValues == RemoveConversionFunctionCurrentValues)
+	{
+		SavedPins.Empty();
+	}
 }
 
 UEdGraphPin* UMVVMBlueprintViewEvent::GetOrCreateGraphPin(const FMVVMBlueprintPinId& PinId)

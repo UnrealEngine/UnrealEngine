@@ -31,11 +31,10 @@ void UMVVMK2Node_IsConditionValid::AllocateDefaultPins()
 	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
 
 	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Exec, UEdGraphSchema_K2::PN_Execute);
-
 	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Byte, StaticEnum<EMVVMConditionOperation>(), PN_Operation);
-	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Real, PN_Value);
-	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Real, PN_CompareValue);
-	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Real, PN_CompareMaxValue);
+	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Real, UEdGraphSchema_K2::PC_Double, PN_Value);
+	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Real, UEdGraphSchema_K2::PC_Double, PN_CompareValue);
+	CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Real, UEdGraphSchema_K2::PC_Double, PN_CompareMaxValue);
 
 	UEdGraphPin* TruePin = CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Exec, UEdGraphSchema_K2::PN_Then);
 	TruePin->PinFriendlyName = LOCTEXT("true", "true");

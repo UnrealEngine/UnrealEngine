@@ -34,7 +34,8 @@ void UMVVMBlueprintViewCondition::SetConditionPath(FMVVMBlueprintPropertyPath In
 		return;
 	}
 
-	RemoveWrapperGraph();
+	UpdatePinValues();
+	RemoveWrapperGraph(LeaveConversionFunctionCurrentValues);
 
 	ConditionPath = MoveTemp(InConditionPath);
 	GraphName = FName();
@@ -50,7 +51,6 @@ void UMVVMBlueprintViewCondition::SetConditionPath(FMVVMBlueprintPropertyPath In
 	bNeedsToRegenerateChildren = true;
 
 	CreateWrapperGraphInternal();
-	SavePinValues();
 }
 
 void UMVVMBlueprintViewCondition::SetDestinationPath(FMVVMBlueprintPropertyPath InDestinationPath)
@@ -60,7 +60,8 @@ void UMVVMBlueprintViewCondition::SetDestinationPath(FMVVMBlueprintPropertyPath 
 		return;
 	}
 
-	RemoveWrapperGraph();
+	// when we update the conversion function, we want to reset all the values to their default
+	RemoveWrapperGraph(RemoveConversionFunctionCurrentValues);
 
 	DestinationPath = MoveTemp(InDestinationPath);
 
@@ -77,13 +78,13 @@ void UMVVMBlueprintViewCondition::SetOperation(EMVVMConditionOperation InOperati
 		return;
 	}
 
-	RemoveWrapperGraph();
+	UpdatePinValues();
+	RemoveWrapperGraph(LeaveConversionFunctionCurrentValues);
 	ConditionOperation = InOperation;
 
 	bNeedsToRegenerateChildren = true;
 
 	CreateWrapperGraphInternal();
-	SavePinValues();
 }
 
 void UMVVMBlueprintViewCondition::SetOperationValue(float NewValue)
@@ -94,13 +95,13 @@ void UMVVMBlueprintViewCondition::SetOperationValue(float NewValue)
 		return;
 	}
 
-	RemoveWrapperGraph();
+	UpdatePinValues();
+	RemoveWrapperGraph(LeaveConversionFunctionCurrentValues);
 	Value = NewValue;
 
 	bNeedsToRegenerateChildren = true;
 
 	CreateWrapperGraphInternal();
-	SavePinValues();
 }
 
 void UMVVMBlueprintViewCondition::SetOperationMaxValue(float NewMaxValue) 
@@ -111,13 +112,13 @@ void UMVVMBlueprintViewCondition::SetOperationMaxValue(float NewMaxValue)
 		return;
 	}
 
-	RemoveWrapperGraph();
+	UpdatePinValues();
+	RemoveWrapperGraph(LeaveConversionFunctionCurrentValues);
 	MaxValue = NewMaxValue;
 
 	bNeedsToRegenerateChildren = true;
 
 	CreateWrapperGraphInternal();
-	SavePinValues();
 }
 
 void UMVVMBlueprintViewCondition::SetCachedWrapperGraphInternal(UEdGraph* Graph, UK2Node* Node, UMVVMK2Node_IsConditionValid* SourceNode)
@@ -159,7 +160,7 @@ UEdGraph* UMVVMBlueprintViewCondition::GetOrCreateWrapperGraph()
 	return CachedWrapperGraph;
 }
 
-void UMVVMBlueprintViewCondition::RemoveWrapperGraph()
+void UMVVMBlueprintViewCondition::RemoveWrapperGraph(ERemoveWrapperGraphParam ActionForCurrentValues)
 {
 	if (CachedWrapperGraph)
 	{
@@ -168,7 +169,10 @@ void UMVVMBlueprintViewCondition::RemoveWrapperGraph()
 	}
 
 	Messages.Empty();
-	SavedPins.Empty();
+	if (ActionForCurrentValues == RemoveConversionFunctionCurrentValues)
+	{
+		SavedPins.Empty();
+	}
 }
 
 UEdGraphPin* UMVVMBlueprintViewCondition::GetOrCreateGraphPin(const FMVVMBlueprintPinId& PinId)

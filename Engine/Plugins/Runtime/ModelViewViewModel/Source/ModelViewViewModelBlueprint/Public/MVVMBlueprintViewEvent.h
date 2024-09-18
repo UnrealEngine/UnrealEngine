@@ -75,7 +75,12 @@ public:
 		return GraphName;
 	}
 
-	void RemoveWrapperGraph();
+	enum ERemoveWrapperGraphParam
+	{
+		RemoveConversionFunctionCurrentValues, // when removing or changing the conversion function, we want to remove all the conversion function parameters
+		LeaveConversionFunctionCurrentValues // when we remove the wrapper graph because the event path has changed, we want to keep the conversion function parameters
+	};
+	void RemoveWrapperGraph(ERemoveWrapperGraphParam ActionForCurrentValues = RemoveConversionFunctionCurrentValues);
 
 	UK2Node* GetWrapperNode() const
 	{
