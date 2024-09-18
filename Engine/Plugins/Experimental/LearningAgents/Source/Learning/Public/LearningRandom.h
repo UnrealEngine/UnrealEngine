@@ -144,6 +144,13 @@ namespace UE::Learning::Random
 		const float Mean = 0.0f,
 		const float Std = 1.0f);
 
+	LEARNING_API void ClippedGaussianArray(
+		TLearningArrayView<1, float> Output,
+		const uint32 State,
+		const float Mean = 0.0f,
+		const float Std = 1.0f,
+		const float Clip = 10.0f);
+
 	LEARNING_API void PlanarClippedGaussianArray(
 		TLearningArrayView<1, FVector> Output,
 		const uint32 State,
@@ -265,6 +272,13 @@ namespace UE::Learning::Random
 		uint32& State,
 		const float Mean = 0.0f,
 		const float Std = 1.0f);
+	
+	LEARNING_API void SampleClippedGaussianArray(
+		TLearningArrayView<1, float> Output,
+		uint32& State,
+		const float Mean = 0.0f,
+		const float Std = 1.0f,
+		const float Clip = 10.0f);
 
 	LEARNING_API void SamplePlanarClippedGaussianArray(
 		TLearningArrayView<1, FVector> Output,

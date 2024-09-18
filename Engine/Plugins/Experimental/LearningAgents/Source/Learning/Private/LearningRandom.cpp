@@ -252,6 +252,23 @@ namespace UE::Learning::Random
 #endif
 	}
 
+	void ClippedGaussianArray(
+		TLearningArrayView<1, float> Output,
+		const uint32 State,
+		const float Mean,
+		const float Std,
+		const float Clip)
+	{
+		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::ClippedGaussianArray);
+
+		const int32 ElementNum = Output.Num();
+
+		for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+		{
+			Output[ElementIdx] = ClippedGaussian(State ^ 0x11a760f7 ^ Int(ElementIdx ^ 0x1dfc9b77), Mean, Std, Clip);
+		}
+	}
+
 	void PlanarClippedGaussianArray(
 		TLearningArrayView<1, FVector> Output,
 		const uint32 State,
@@ -558,6 +575,17 @@ namespace UE::Learning::Random
 		GaussianArray(Output, State ^ 0xf2381309, Mean, Std);
 	}
 
+	void SampleClippedGaussianArray(
+		TLearningArrayView<1, float> Output,
+		uint32& State,
+		const float Mean,
+		const float Std,
+		const float Clip)
+	{
+		State = Int(State ^ 0xb96fa3cf);
+		ClippedGaussianArray(Output, State ^ 0xfc1bc4a9, Mean, Std, Clip);
+	}
+
 	void SamplePlanarClippedGaussianArray(
 		TLearningArrayView<1, FVector> Output,
 		uint32& State,
@@ -624,5 +652,4 @@ namespace UE::Learning::Random
 			Logits,
 			Scale);
 	}
-
 }
