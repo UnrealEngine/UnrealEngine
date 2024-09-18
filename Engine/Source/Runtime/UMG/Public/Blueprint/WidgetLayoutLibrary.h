@@ -20,6 +20,7 @@ class UScrollBoxSlot;
 class USafeZoneSlot;
 class UScaleBoxSlot;
 class USizeBoxSlot;
+class UStackBoxSlot;
 class UWrapBoxSlot;
 class UWidgetSwitcherSlot;
 class UWidget;
@@ -184,6 +185,13 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Slot")
 	static UMG_API USizeBoxSlot* SlotAsSizeBoxSlot(UWidget* Widget);
+
+	/**
+	 * Gets the slot object on the child widget as a Stack Box Slot, allowing you to manipulate its information.
+	 * @param Widget The child widget of a Stack Box.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Slot")
+	static UMG_API UStackBoxSlot* SlotAsStackBoxSlot(UWidget* Widget);
 
 	/**
 	 * Gets the slot object on the child widget as a Wrap Box Slot, allowing you to manipulate its information.

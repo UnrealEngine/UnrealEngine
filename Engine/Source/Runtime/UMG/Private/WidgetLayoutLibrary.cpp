@@ -18,6 +18,7 @@
 #include "Components/ScaleBoxSlot.h"
 #include "Components/ScrollBoxSlot.h"
 #include "Components/SizeBoxSlot.h"
+#include "Components/StackBoxSlot.h"
 #include "Components/WrapBoxSlot.h"
 #include "Components/WidgetSwitcherSlot.h"
 #include "Engine/UserInterfaceSettings.h"
@@ -333,6 +334,16 @@ USizeBoxSlot* UWidgetLayoutLibrary::SlotAsSizeBoxSlot(UWidget* Widget)
 	if (Widget)
 	{
 		return Cast<USizeBoxSlot>(Widget->Slot);
+	}
+
+	return nullptr;
+}
+
+UStackBoxSlot* UWidgetLayoutLibrary::SlotAsStackBoxSlot(UWidget* Widget)
+{
+	if (Widget)
+	{
+		return Cast<UStackBoxSlot>(Widget->Slot);
 	}
 
 	return nullptr;
