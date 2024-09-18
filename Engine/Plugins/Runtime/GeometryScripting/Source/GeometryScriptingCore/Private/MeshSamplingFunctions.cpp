@@ -35,6 +35,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSamplingFunctions::ComputePointSampling
 	Sampler.MaxSamples = Options.MaxNumSamples;
 	Sampler.SubSampleDensity = Options.SubSampleDensity;
 	Sampler.RandomSeed = Options.RandomSeed;
+	Sampler.SamplingMethodVersion = Options.SamplingMethodVersion;
 
 	TargetMesh->ProcessMesh([&](const FDynamicMesh3& ReadMesh)
 	{
@@ -78,6 +79,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSamplingFunctions::ComputeNonUniformPoi
 	Sampler.MaxSamples = Options.MaxNumSamples;
 	Sampler.SubSampleDensity = Options.SubSampleDensity;
 	Sampler.RandomSeed = Options.RandomSeed;
+	Sampler.SamplingMethodVersion = Options.SamplingMethodVersion;
 	if (NonUniformOptions.MaxSamplingRadius > Options.SamplingRadius)
 	{
 		Sampler.MaxSampleRadius = NonUniformOptions.MaxSamplingRadius;
@@ -131,6 +133,7 @@ UDynamicMesh* UGeometryScriptLibrary_MeshSamplingFunctions::ComputeVertexWeighte
 	Sampler.MaxSamples = Options.MaxNumSamples;
 	Sampler.SubSampleDensity = Options.SubSampleDensity;
 	Sampler.RandomSeed = Options.RandomSeed;
+	Sampler.SamplingMethodVersion = Options.SamplingMethodVersion;
 	bool bIsNonUniform = false;
 	if (NonUniformOptions.MaxSamplingRadius > Options.SamplingRadius)
 	{

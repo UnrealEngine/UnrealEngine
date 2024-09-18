@@ -30,6 +30,16 @@ public:
 	/** Density of subsampling used in Poisson strategy. Larger numbers mean "more accurate" (but slower) results. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	double SubSampleDensity = 10;
+
+	/**
+	 * If < 0, the latest, recommended sampling methods will be used. Otherwise, requests a specific sampling method version.
+	 * Set this for more consistent results across UE versions, at the risk of worse performance or quality.
+	 * Valid versions are:
+	 * Method 0: UE 5.5 and earlier sampling method. Slower initial (dense) point sampling, less robust to degenerate triangles.
+	 * Method 1: Currently the default method.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, AdvancedDisplay)
+	int SamplingMethodVersion = INDEX_NONE;
 };
 
 /** Control how active Weights are used to affect point radius */

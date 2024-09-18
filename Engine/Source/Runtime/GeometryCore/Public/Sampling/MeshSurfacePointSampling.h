@@ -43,6 +43,15 @@ public:
 	/** Safety threshold for maximum number of points in subsampling. */
 	int32 MaxSubSamplePoints = 50000000;
 
+	/**
+	 * If < 0, the latest, recommended sampling methods will be used. Otherwise, requests a specific sampling method version.
+	 * Set this for more consistent results across UE versions, at the risk of worse performance or quality.
+	 * Valid versions are:
+	 * Method 0: UE 5.5 and earlier sampling method. Slower initial (dense) point sampling, less robust to degenerate triangles.
+	 * Method 1: Currently the default method.
+	 */
+	int32 SamplingMethodVersion = INDEX_NONE;
+
 	//
 	// Parameters for non-uniform / variable-radius sampling. 
 	// Disabled if MaxSampleRadius <= SampleRadius
