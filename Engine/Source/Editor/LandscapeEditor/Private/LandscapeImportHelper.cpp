@@ -417,7 +417,7 @@ void FLandscapeImportHelper::ChooseBestComponentSizeForImport(int32 Width, int32
 
 		if (!bValidQuadsPerSectionParam)
 		{
-			InOutSectionsPerComponent = FLandscapeConfig::SubsectionSizeQuadsValues[0];
+			InOutQuadsPerSection = FLandscapeConfig::SubsectionSizeQuadsValues[0];
 		}
 
 		// if there was no exact match, try increasing the section size until we encompass the whole heightmap
