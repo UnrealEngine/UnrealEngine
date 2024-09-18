@@ -2577,7 +2577,7 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 
 #if WITH_NAVMESH_SEGMENT_LINKS
 		// Store the entry point to test when entering a segment link portal.
-		dtReal segmentLinkEntryPoint[3];
+		dtReal segmentLinkEntryPoint[3] = { 0., 0., 0. };
 
 		// Store the current state of the segment link portal entry test.
 		ESegmentLinkPortalEntryTestState segmentLinkPortalEntryTestState = ESegmentLinkPortalEntryTestState::None;
