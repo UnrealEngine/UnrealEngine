@@ -26,14 +26,14 @@ class MainScreenTabs {
       createTabContents: (context) => const DetailsTab(),
     ),
     MainScreenTabConfig(
-      getTitle: CameraSettingsTab.getTitle,
-      iconPath: CameraSettingsTab.iconPath,
-      createTabContents: (context) => const CameraSettingsTab(),
-    ),
-    MainScreenTabConfig(
       getTitle: ColorGradingTab.getTitle,
       iconPath: ColorGradingTab.iconPath,
       createTabContents: (context) => const ColorGradingTab(),
+    ),
+    MainScreenTabConfig(
+      getTitle: CameraSettingsTab.getTitle,
+      iconPath: CameraSettingsTab.iconPath,
+      createTabContents: (context) => const CameraSettingsTab(),
     ),
     MainScreenTabConfig(
       getTitle: WebBrowserTab.getTitle,
