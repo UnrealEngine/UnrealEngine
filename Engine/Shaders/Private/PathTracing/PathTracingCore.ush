@@ -39,6 +39,17 @@
 #include "../ShaderPrint.ush"
 #endif
 
+#if PATH_TRACER_USE_SER
+
+#define NV_SHADER_EXTN_SLOT u0
+#define NV_SHADER_EXTN_REGISTER_SPACE space1001
+
+#define NV_HITOBJECT_USE_MACRO_API
+#include "/Engine/Shared/ThirdParty/NVIDIA/nvHLSLExtns.h"
+
+#endif
+
+
 float BlendFactor;
 float BaseExposure;
 uint Iteration;
@@ -488,6 +499,26 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		PackedPayload.SetDBufferB(float4(0, 0, 0, 1));
 		PackedPayload.SetDBufferC(float4(0, 0, 0, 1));
 		PackedPayload.SetStochasticSlabRand(RISRandSample.z);
+#if PATH_TRACER_USE_SER 
+		{
+			NvHitObject Hit;
+			NvTraceRayHitObject(
+				TLAS,
+				RayFlags,
+				InstanceInclusionMask,
+				RAY_TRACING_SHADER_SLOT_MATERIAL,
+				RAY_TRACING_NUM_SHADER_SLOTS,
+				MissShaderIndex,
+				PathState.Ray.GetNativeDesc(),
+				PackedPayload,
+				Hit);
+			if (!bIsCameraRay)
+			{
+				NvReorderThread(Hit);
+			}
+			NvInvokeHitObject(TLAS, Hit, PackedPayload);
+		}
+#else
 		// Trace the ray
 		TraceRay(
 			TLAS,
@@ -498,7 +529,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			MissShaderIndex,
 			PathState.Ray.GetNativeDesc(),
 			PackedPayload);
-
+#endif
 		FVolumeIntersectionList VolumeIsectList = VolumeIntersect(PathState.Ray.Origin, PathState.Ray.Direction, PathState.Ray.TMin, PathState.Ray.TMax, PathState.GetPathRoughness(), VolumeFlags);
 		if (VolumeIsectList.HitBlocker() && (PackedPayload.IsMiss() || VolumeIsectList.BlockerHitT < PackedPayload.HitT))
 		{

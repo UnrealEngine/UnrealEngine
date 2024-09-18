@@ -36,14 +36,15 @@ int2 ComputeTextureIndex(uint2 DispatchIdx)
 	return DispatchIdx + TileTextureOffset;
 }
 
-#if PATH_TRACER_USE_COMPACTION == 1
+int FirstBounce;
 
-int Bounce;
 RWStructuredBuffer<FPathTracingPackedPathState> PathStateData;
 RWBuffer<uint> ActivePaths;
-RWBuffer<uint> NextActivePaths;
 RWBuffer<uint> NumPathStates;
 
+#if PATH_TRACER_USE_COMPACTION
+RWBuffer<uint> NextActivePaths;
+#endif
 
 FPathState LoadPathStateData(uint Index)
 {
@@ -63,6 +64,7 @@ FPathState LoadPathStateData(uint Index)
 	return Output;
 }
 
+#if PATH_TRACER_USE_COMPACTION
 void StorePathStateData(FPathState PathState, uint Index)
 {
 	FPathTracingPackedPathState Data;
@@ -77,6 +79,7 @@ void StorePathStateData(FPathState PathState, uint Index)
 	Data.PackedRoughnessSigma = PathState.PackedRoughnessSigma;
 	PathStateData[Index] = Data;
 }
+#endif
 
 RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 {
@@ -85,14 +88,16 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 
 	uint LinearPixelIndex = DispatchIdx.x + DispatchDim.x * DispatchIdx.y;
 	uint PathIndex = DispatchIdx.x + 65536 * DispatchIdx.y;
+#if PATH_TRACER_USE_COMPACTION == 1
 	if (LinearPixelIndex == 0)
 	{
 		// write other dimensions for indirect dispatch of the next bounce
-		NumPathStates[3 * Bounce + 4] = 1;
-		NumPathStates[3 * Bounce + 5] = 1;
+		NumPathStates[3 * FirstBounce + 4] = 1;
+		NumPathStates[3 * FirstBounce + 5] = 1;
 	}
+#endif
 	FPathState PathState;
-	if (Bounce == 0)
+	if (FirstBounce == 0)
 	{
 #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
 		if (Iteration > 0)
@@ -112,17 +117,17 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 	else
 	{
 		// compare to number of active paths from the previous bounce
-		if (LinearPixelIndex >= NumPathStates[3 * Bounce + 0])
+		if (LinearPixelIndex >= NumPathStates[3 * FirstBounce + 0])
 		{
 			return; // nothing left to do on this thread
 		}
 		PathIndex = ActivePaths[LinearPixelIndex];
 		PathState = LoadPathStateData((PathIndex & 65535) + ScanlineWidth * (PathIndex >> 16));
 	}
-
-	const bool KeepGoing = PathTracingKernel(PathState, Bounce);
+#if PATH_TRACER_USE_COMPACTION == 1
+	const bool KeepGoing = PathTracingKernel(PathState, FirstBounce);
 	const uint2 TextureIndex = ComputeTextureIndex(uint2(PathIndex & 65535, PathIndex >> 16));
-	if (Bounce == 0)
+	if (FirstBounce == 0)
 	{
 		// Camera ray must write depth right away because we don't want to have to carry DepthZ in the PackedPathState
 		PathState.WriteDepth(TextureIndex);
@@ -131,7 +136,7 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 	{
 	    // Add the path to the set of valid paths for the next bounce
 		uint PathStateIndex;
-		InterlockedAdd(NumPathStates[3 * Bounce + 3], 1, PathStateIndex);
+		InterlockedAdd(NumPathStates[3 * FirstBounce + 3], 1, PathStateIndex);
 		NextActivePaths[PathStateIndex] = PathIndex;
 		StorePathStateData(PathState, (PathIndex & 65535) + ScanlineWidth * (PathIndex >> 16));
 	}
@@ -141,36 +146,8 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 		// Accumulate radiance and update pixel variance
 		PathState.WritePixel(TextureIndex);
 	}
-}
-
 #else // PATH_TRACER_USE_COMPACTION == 0
-
-#if PATH_TRACER_USE_ADAPTIVE_SAMPLING
-RWBuffer<int> ActivePaths;
-RWBuffer<uint> NumPathStates;
-#endif
-
-RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
-{
-	uint2 DispatchIdx = DispatchRaysIndex().xy;
-	const uint2 DispatchDim = DispatchRaysDimensions().xy;
-
-#if PATH_TRACER_USE_ADAPTIVE_SAMPLING
-	if (Iteration > 0)
-	{
-		uint LinearPixelIndex = DispatchIdx.x + DispatchDim.x * DispatchIdx.y;
-		if (LinearPixelIndex >= NumPathStates[0])
-		{
-			return;
-		}
-		uint PathIndex = ActivePaths[LinearPixelIndex];
-		DispatchIdx = uint2(PathIndex & 65535, PathIndex >> 16);
-		LinearPixelIndex = DispatchIdx.x + DispatchDim.x * DispatchIdx.y;
-	}
-#endif
-	FPathState PathState = CreatePathState(ComputePixelIndex(DispatchIdx), ComputeTextureIndex(DispatchIdx));
-
-	for (int Bounce = 0; Bounce <= MaxBounces; Bounce++)
+	for (int Bounce = FirstBounce; Bounce <= MaxBounces; Bounce++)
 	{
 		if (!PathTracingKernel(PathState, Bounce))
 		{
@@ -180,9 +157,11 @@ RAY_TRACING_ENTRY_RAYGEN(PathTracingMainRG)
 	}
 
 	// Accumulate radiance and update pixel variance
-	int2 TextureIndex = ComputeTextureIndex(DispatchIdx);
+	const uint2 TextureIndex = ComputeTextureIndex(uint2(PathIndex & 65535, PathIndex >> 16));
 	PathState.WritePixel(TextureIndex);
-	PathState.WriteDepth(TextureIndex);
-}
-
+	if (FirstBounce == 0)
+	{
+		PathState.WriteDepth(TextureIndex);
+	}
 #endif
+}
