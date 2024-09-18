@@ -277,24 +277,25 @@ protected:
 	virtual EWorldPartitionStreamingPerformance GetStreamingPerformanceForCell(const UWorldPartitionRuntimeCell* Cell) const;
 
 #if WITH_EDITORONLY_DATA
-	struct FAlwaysLoadedActorForPIE
+	struct FEditorAlwaysLoadedActor
 	{
-		FAlwaysLoadedActorForPIE(const FWorldPartitionReference& InReference, AActor* InActor)
-			: Reference(InReference), Actor(InActor)
+		FEditorAlwaysLoadedActor(const FWorldPartitionReference& InReference, AActor* InActor)
+			: Reference(InReference)
+			, Actor(InActor)
 		{}
 
 		FWorldPartitionReference Reference;
 		TWeakObjectPtr<AActor> Actor;
 	};
 
-	TArray<FAlwaysLoadedActorForPIE> AlwaysLoadedActorsForPIE;
+	TArray<FEditorAlwaysLoadedActor> EditorAlwaysLoadedActor;
 
 	TMap<FString, TObjectPtr<UWorldPartitionRuntimeCell>> PackagesToGenerateForCook;
 #endif
 
 protected:
 #if WITH_EDITOR
-	ENGINE_API void ForceExternalActorLevelReference(bool bForceExternalActorLevelReferenceForPIE);
+	ENGINE_API void ForceExternalActorLevelReference(bool bForceExternalActorLevelReference);
 	ENGINE_API bool ResolveBlockOnSlowStreamingForCell(bool bInOwnerBlockOnSlowStreaming, bool bInIsHLODCell, const TArray<const UDataLayerInstance*>& InCellDataLayerInstances) const;
 #endif
 
