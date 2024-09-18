@@ -9,6 +9,6 @@ class USkeletalMeshComponent;
 
 namespace TransformableHandleUtils
 {
-	CONSTRAINTS_API void TickDependantComponents(const USceneComponent* InComponent);
+	CONSTRAINTS_API void TickDependantComponents(USceneComponent* InComponent);
 	CONSTRAINTS_API void TickSkeletalMeshComponent(USkeletalMeshComponent* InSkeletalMeshComponent);
 }

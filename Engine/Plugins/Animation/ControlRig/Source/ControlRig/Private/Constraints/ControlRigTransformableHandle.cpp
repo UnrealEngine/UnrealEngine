@@ -107,7 +107,7 @@ void UTransformableControlHandle::TickTarget() const
 		return;
 	}
 	
-	if (const USkeletalMeshComponent* SkeletalMeshComponent = GetSkeletalMesh())
+	if (USkeletalMeshComponent* SkeletalMeshComponent = GetSkeletalMesh())
 	{
 		return TransformableHandleUtils::TickDependantComponents(SkeletalMeshComponent);
 	}

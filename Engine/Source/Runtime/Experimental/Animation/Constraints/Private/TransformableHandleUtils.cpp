@@ -8,12 +8,36 @@
 
 namespace TransformableHandleUtils
 {
+
+static int32 SkeletalMeshTickingMode = 2;
+static FAutoConsoleVariableRef CVarSkeletalMeshTickingMode(
+	TEXT("Constraints.SkeletalMesh.TickingMode"),
+	SkeletalMeshTickingMode,
+	TEXT( "Constraint skeletal mesh ticking mode ([0, 2] - default: 2):\n" )
+		TEXT( "0 - do not tick any related skeletal mesh\n" )
+		TEXT( "1 - only tick the constrained skeletal mesh\n")
+		TEXT( "2 - tick all the skeletal meshes attached to the constrained actor\n"),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*)
+	{
+		SkeletalMeshTickingMode = FMath::Clamp(SkeletalMeshTickingMode, 0, 2);
+	})
+);
 	
-void TickDependantComponents(const USceneComponent* InComponent)
+void TickDependantComponents(USceneComponent* InComponent)
 {
+	if (SkeletalMeshTickingMode <= 0)
+	{
+		return;
+	}
+	
 	if (!InComponent)
 	{
 		return;
+	}
+
+	if (SkeletalMeshTickingMode == 1)
+	{
+		return TickSkeletalMeshComponent(Cast<USkeletalMeshComponent>(InComponent));
 	}
 
 	static constexpr bool bIncludeFromChildActors = true;
