@@ -292,6 +292,22 @@ TEST_CASE("Abort.PushOnAbortHandler_WithAbort")
 	REQUIRE(Value == 77);
 }
 
+TEST_CASE("Abort.PushOnAbortHandler_MutableCapture")
+{
+	FString Message = "Hello";
+
+	AutoRTFM::Transact([&]
+	{
+		AutoRTFM::PushOnAbortHandler(UIntToPointer(12345), [MessageCopy = Message]() mutable
+		{
+			MessageCopy += " World!";
+			REQUIRE(MessageCopy == "Hello World!");
+		});
+
+		AutoRTFM::AbortTransaction();
+	});
+}
+
 TEST_CASE("Abort.PushOnAbortHandler_WithPop_NoAbort")
 {
 	int Value = 55;

@@ -729,11 +729,11 @@ template<typename TFunctor> [[nodiscard]] static UE_AUTORTFM_FORCEINLINE EContex
 // this just adds the work to the work deferred until the outer nest's commit.
 // If this is called outside a transaction or from an open nest then the work
 // happens immediately.
-template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnCommit(const TFunctor& Work)
+template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnCommit(TFunctor&& Work)
 {
 	if (autortfm_is_closed())
 	{
-		ForTheRuntime::OnCommitInternal(Work);
+		ForTheRuntime::OnCommitInternal(std::forward<TFunctor>(Work));
 	}
 	else
 	{
@@ -745,17 +745,17 @@ template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnCommit(const T
 // this just adds the work to the work deferred until the outer nest's commit.
 // If this is called outside a transaction or from an open nest then the work
 // happens immediately.
-template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnCommit(const TFunctor& Work) { Work(); }
+template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnCommit(TFunctor&& Work) { Work(); }
 #endif
 
 #if UE_AUTORTFM
 // Have some work happen when this transaction aborts. If this is called
 // outside a transaction or from an open nest then the work is ignored.
-template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnAbort(const TFunctor& Work)
+template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnAbort(TFunctor&& Work)
 {
 	if (autortfm_is_closed())
 	{
-		ForTheRuntime::OnAbortInternal(Work);
+		ForTheRuntime::OnAbortInternal(std::forward<TFunctor>(Work));
 	}
 }
 
@@ -763,11 +763,11 @@ template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnAbort(const TF
 // the handler can be unregistered (see PopOnAbortHandler). This is useful
 // for scoped mutations that need an abort handler present unless execution
 // reaches the end of the relevant scope.
-template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHandler(const void* Key, const TFunctor& Work)
+template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHandler(const void* Key, TFunctor&& Work)
 {
 	if (autortfm_is_closed())
 	{
-		ForTheRuntime::PushOnAbortHandlerInternal(Key, Work);
+		ForTheRuntime::PushOnAbortHandlerInternal(Key, std::forward<TFunctor>(Work));
 	}
 }
 
@@ -791,13 +791,13 @@ static UE_AUTORTFM_FORCEINLINE void PopAllOnAbortHandlers(const void* Key)
 #else
 // Have some work happen when this transaction aborts. If this is called
 // outside a transaction or from an open nest then the work is ignored.
-template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnAbort(const TFunctor&) {}
+template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnAbort(TFunctor&&) {}
 
 // Register a handler for transaction abort. Takes a key parameter so that
 // the handler can be unregistered (see PopOnAbortHandler). This is useful
 // for scoped mutations that need an abort handler present unless execution
 // reaches the end of the relevant scope.
-template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHandler(const void* Key, const TFunctor&) {}
+template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHandler(const void* Key, TFunctor&&) {}
 
 // Unregister the most recently pushed handler (via PushOnAbortHandler) for the given key.
 static UE_AUTORTFM_FORCEINLINE void PopOnAbortHandler(const void* Key) {}

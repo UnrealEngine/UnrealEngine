@@ -877,6 +877,20 @@ TEST_CASE("API.OnCommit")
     REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == NestResult);
 }
 
+TEST_CASE("API.OnCommit_MutableCapture")
+{
+	FString Message = "Hello";
+
+	AutoRTFM::Transact([&]
+	{
+		AutoRTFM::OnCommit([MessageCopy = Message]() mutable
+		{
+			MessageCopy += " World!";
+			REQUIRE(MessageCopy == "Hello World!");
+		});
+	});
+}
+
 TEST_CASE("API.OnCommitMacro_NoAbort")
 {
 	int Value = 123;
@@ -1000,6 +1014,22 @@ TEST_CASE("API.OnAbort")
     REQUIRE(true == InnerTransactionWithAbort);
     REQUIRE(false == InnerOpenNest);
     REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == NestResult);
+}
+
+TEST_CASE("API.OnAbort_MutableCapture")
+{
+	FString Message = "Hello";
+
+	AutoRTFM::Transact([&]
+	{
+		AutoRTFM::OnAbort([MessageCopy = Message]() mutable
+		{
+			MessageCopy += " World!";
+			REQUIRE(MessageCopy == "Hello World!");
+		});
+
+		AutoRTFM::AbortTransaction();
+	});
 }
 
 TEST_CASE("API.OnAbortMacro_NoAbort")
