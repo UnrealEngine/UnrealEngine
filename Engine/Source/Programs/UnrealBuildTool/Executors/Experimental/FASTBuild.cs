@@ -1009,9 +1009,16 @@ namespace UnrealBuildTool
 				AddText($"\t\t'$Root$/msobj{platformVersionNumber}.dll'\n");
 				AddText($"\t\t'$Root$/mspdb{platformVersionNumber}.dll'\n");
 
-				List<string> PotentialMSVCRedistPaths = new List<string>(Directory.EnumerateDirectories(String.Format("{0}/Redist/MSVC", VCEnv.GetVCInstallDirectory())));
+				string RedistInstallDirectory = String.Format("{0}/Redist/MSVC", VCEnv.GetVCInstallDirectory());
+				List<string> PotentialMSVCRedistPaths = new List<string>(Directory.EnumerateDirectories(RedistInstallDirectory));
 				string? PrefferedMSVCRedistPath = null;
 				string? FinalMSVCRedistPath = "";
+
+				if (PotentialMSVCRedistPaths.Count == 0)
+				{
+					// We cannot possibly derive a FinalMSVCRedistPath, as all paths are predicated on there being at least 1 install directory within PotentialMSVCRedistPaths
+					throw new Exception($"Couldn't find any installations under the VC Redist install directory: {RedistInstallDirectory}");
+				}
 
 				if (MsvcCRTRedistVersion.Length > 0)
 				{
@@ -1024,7 +1031,8 @@ namespace UnrealBuildTool
 
 				if (PrefferedMSVCRedistPath == null)
 				{
-					PrefferedMSVCRedistPath = PotentialMSVCRedistPaths[^2];
+					// If upon Visual Studio installation the user selects "latest", two folders are created. If however the user only specifies one, only the selected folder is created.
+					PrefferedMSVCRedistPath = PotentialMSVCRedistPaths.Count == 1 ? PotentialMSVCRedistPaths[0] : PotentialMSVCRedistPaths[^2];
 
 					if (MsvcCRTRedistVersion.Length > 0)
 					{
