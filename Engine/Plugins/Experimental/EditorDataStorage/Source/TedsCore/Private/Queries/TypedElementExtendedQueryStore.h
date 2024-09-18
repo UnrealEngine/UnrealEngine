@@ -22,6 +22,20 @@ namespace UE::Editor::DataStorage
 		FMassEntityQuery NativeQuery; // Used if there's no processor bound.
 		IEditorDataStorageProvider::FQueryDescription Description;
 		TStrongObjectPtr<UMassProcessor> Processor;
+		FMassEntityQuery* QueryReference;
+		
+		FMassEntityQuery* GetQuery()
+		{
+			if (Processor)
+			{
+				return QueryReference;
+			}
+			else
+			{
+				return &NativeQuery;
+			}
+		}
+		
 	};
 
 	/**
@@ -167,7 +181,7 @@ namespace UE::Editor::DataStorage
 		FMassEntityQuery& SetupNativeQuery(IEditorDataStorageProvider::FQueryDescription& Query, FExtendedQuery& StoredQuery);
 		bool SetupDynamicColumns(IEditorDataStorageProvider::FQueryDescription& Query, FEnvironment& Environment);
 		bool SetupSelectedColumns(IEditorDataStorageProvider::FQueryDescription& Query, FMassEntityQuery& NativeQuery);
-		bool SetupConditions(IEditorDataStorageProvider::FQueryDescription& Query, FMassEntityQuery& NativeQuery);
+		bool SetupConditions(IEditorDataStorageProvider::FQueryDescription& Query, FEnvironment& Environment, FMassEntityQuery& NativeQuery);
 		bool SetupChunkFilters(Handle QueryHandle, IEditorDataStorageProvider::FQueryDescription& Query, FEnvironment& Environment, FMassEntityQuery& NativeQuery);
 		bool SetupDependencies(IEditorDataStorageProvider::FQueryDescription& Query, FMassEntityQuery& NativeQuery);
 		bool SetupTickGroupDefaults(IEditorDataStorageProvider::FQueryDescription& Query);

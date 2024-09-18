@@ -121,6 +121,7 @@ namespace UE::Editor::DataStorage::Queries
 		friend class Count;
 		friend class Select;
 		friend class FSimpleQuery;
+		friend class FQueryConditionQuery;
 	public:
 		template<typename... TargetTypes>
 		FDependency& ReadOnly();
@@ -354,6 +355,20 @@ namespace UE::Editor::DataStorage::Queries
 		const Dependency& GetCachedDependency() const;
 	};
 
+	class FQueryConditionQuery
+	{
+	public:
+		friend class Count;
+		friend class Select;
+
+		TYPEDELEMENTFRAMEWORK_API FDependency DependsOn();
+		TYPEDELEMENTFRAMEWORK_API FQueryDescription&& Compile();
+	private:
+		TYPEDELEMENTFRAMEWORK_API explicit FQueryConditionQuery(FQueryDescription* Query);
+
+		FQueryDescription* Query;
+	};
+
 	// Explicitly not following the naming convention in order to present this as a query that can be read as such.
 	class Select final
 	{
@@ -403,6 +418,9 @@ namespace UE::Editor::DataStorage::Queries
 		TYPEDELEMENTFRAMEWORK_API Select& ReadWrite(const FDynamicColumnDescription& Description);
 		template<TDataColumnType Target>
 		Select& ReadWrite(const FName& Identifier);
+
+		// Query Condition API
+		TYPEDELEMENTFRAMEWORK_API FQueryConditionQuery Where(const Queries::FConditions& Condition);
 
 		TYPEDELEMENTFRAMEWORK_API FQueryDescription&& Compile();
 		TYPEDELEMENTFRAMEWORK_API FSimpleQuery Where();

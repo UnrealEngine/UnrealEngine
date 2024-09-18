@@ -623,6 +623,22 @@ private:
 
 public:
 
+#if WITH_EDITOR || WITH_MASSENTITY_DEBUG
+	template<typename CallableT>
+	void ForEachArchetype(int32 BeginRange, int32 EndRange, const CallableT& Callable) const
+	{
+		if (EndRange > AllArchetypes.Num())
+		{
+			EndRange = AllArchetypes.Num();
+		}
+		for (int32 Cursor = BeginRange; Cursor < EndRange; ++Cursor)
+		{
+			FMassArchetypeHandle Handle(AllArchetypes[Cursor]);
+			Callable(*this, Handle);
+		}
+	}
+#endif
+
 	template<typename T, typename... TArgs>
 	UE_DEPRECATED(5.5, "This method will no longer be exposed. Use GetOrCreateSharedFragment instead.")
 	const FSharedStruct& GetOrCreateSharedFragmentByHash(const uint32 Hash, TArgs&&... InArgs)

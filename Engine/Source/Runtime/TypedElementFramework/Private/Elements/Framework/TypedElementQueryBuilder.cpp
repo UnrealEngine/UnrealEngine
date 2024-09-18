@@ -393,6 +393,22 @@ namespace UE::Editor::DataStorage::Queries
 	 * Select
 	 */
 
+	FDependency FQueryConditionQuery::DependsOn()
+	{
+		return FDependency{ Query };
+	}
+
+	FQueryDescription&& FQueryConditionQuery::Compile()
+	{
+		return MoveTemp(*Query);
+	}
+
+	FQueryConditionQuery::FQueryConditionQuery(FQueryDescription* InQuery)
+		: Query(InQuery)
+	{
+		
+	}
+
 	Select::Select()
 	{
 		Query.Action = FQueryDescription::EActionType::Select;
@@ -495,6 +511,12 @@ namespace UE::Editor::DataStorage::Queries
 	FDependency Select::DependsOn()
 	{
 		return FDependency{ &Query };
+	}
+
+	FQueryConditionQuery Select::Where(const Queries::FConditions& Condition)
+	{
+		Query.Conditions.Emplace(Condition);
+		return FQueryConditionQuery(&Query);
 	}
 
 	FQueryDescription&& Select::Compile()

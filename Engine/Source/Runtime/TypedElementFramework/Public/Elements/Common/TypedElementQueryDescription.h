@@ -6,9 +6,11 @@
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Elements/Common/TypedElementHandles.h"
 #include "Elements/Common/TypedElementCommonTypes.h"
+#include "Elements/Common/TypedElementQueryConditions.h"
 #include "Elements/Common/TypedElementQueryTypes.h"
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 #include "Elements/Framework/TypedElementMetaData.h"
+#include "Misc/Optional.h"
 #include "Templates/Function.h"
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtr.h"
@@ -106,6 +108,8 @@ namespace UE::Editor::DataStorage
 		TArray<FDynamicColumnDescription, TInlineAllocator<NumInlineConditions>> DynamicConditionDescriptions;
 
 		TArray<FValueTagData> ValueTags;
+
+		TOptional<UE::Editor::DataStorage::Queries::FConditions> Conditions;
 
 		TArray<TWeakObjectPtr<const UClass>, TInlineAllocator<NumInlineDependencies>> DependencyTypes;
 		TArray<EQueryDependencyFlags, TInlineAllocator<NumInlineDependencies>> DependencyFlags;

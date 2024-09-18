@@ -11,6 +11,25 @@
 #include "MassRequirements.h"
 #include "MassEntityQuery.generated.h"
 
+#ifndef WITH_ARCHETYPE_MATCH_OVERRIDE
+#define WITH_ARCHETYPE_MATCH_OVERRIDE (WITH_EDITOR)
+#endif //  WITH_ARCHETYPE_MATCH_OVERRIDE
+
+#ifndef MASS_ACHETYPE_OVERRIDE_MAX_SIZE
+#define MASS_ACHETYPE_OVERRIDE_MAX_SIZE 16
+#endif
+	
+#ifndef MASS_ACHETYPE_OVERRIDE_MAX_ALIGNMENT
+#define MASS_ACHETYPE_OVERRIDE_MAX_ALIGNMENT 8
+#endif
+
+#if WITH_ARCHETYPE_MATCH_OVERRIDE
+template<typename T>
+concept TArchetypeMatchOverrideConcept = requires(const FMassArchetypeCompositionDescriptor& Descriptor)
+{
+	{ static_cast<const T*>(nullptr)->Match(Descriptor) } -> std::convertible_to<bool>;
+};
+#endif
 
 /** 
  *  FMassEntityQuery is a structure that is used to trigger calculations on cached set of valid archetypes as described 
@@ -24,8 +43,20 @@ USTRUCT()
 struct MASSENTITY_API FMassEntityQuery : public FMassFragmentRequirements, public FMassSubsystemRequirements
 {
 	GENERATED_BODY()
-
+	
+	static constexpr int32 ArchetypeMatchOverrideSize = MASS_ACHETYPE_OVERRIDE_MAX_SIZE;
+	static constexpr uint32 ArchetypeMatchOverrideAlignment = MASS_ACHETYPE_OVERRIDE_MAX_ALIGNMENT;
+	
 	friend struct FMassDebugger;
+
+private:
+	struct FArchetypeMatchOverride
+    {
+		using MatchFunction = bool (*)(const void* /*Context*/, const FMassArchetypeCompositionDescriptor&);
+		
+		MatchFunction Match;
+    	TAlignedBytes<ArchetypeMatchOverrideSize, ArchetypeMatchOverrideAlignment> Data;
+    };
 
 public:
 	enum EParallelForMode
@@ -126,6 +157,11 @@ public:
 	void ClearChunkFilter() { ChunkCondition.Reset(); }
 
 	bool HasChunkFilter() const { return bool(ChunkCondition); }
+	
+#if WITH_ARCHETYPE_MATCH_OVERRIDE
+	template<typename T> requires TArchetypeMatchOverrideConcept<T>
+	void SetArchetypeMatchOverride(const T& Override);
+#endif
 
 	/** 
 	 * If ArchetypeHandle is among ValidArchetypes then the function retrieves requirements mapping cached for it,
@@ -175,11 +211,41 @@ private:
 	 */
 	uint8 bAllowParallelCommands : 1 = true;
 	uint8 bRequiresMutatingWorldAccess : 1 = false;
+#if WITH_ARCHETYPE_MATCH_OVERRIDE
+	uint8 bHasArchetypeMatchOverride : 1 = false;
+#endif
 
 	EMassExecutionContextType ExpectedContextType = EMassExecutionContextType::Local;
 
 #if WITH_MASSENTITY_DEBUG
 	uint8 bRegistered : 1;
 #endif // WITH_MASSENTITY_DEBUG
+
+#if WITH_ARCHETYPE_MATCH_OVERRIDE
+	FArchetypeMatchOverride ArchetypeMatchOverride;
+#endif
 };
 
+#if WITH_ARCHETYPE_MATCH_OVERRIDE
+template <typename T> requires TArchetypeMatchOverrideConcept<T>
+void FMassEntityQuery::SetArchetypeMatchOverride(const T& Context)
+{
+	static_assert(sizeof(T) <= sizeof(FArchetypeMatchOverride));
+	static_assert(alignof(T) <= alignof(FArchetypeMatchOverride));
+	static_assert(std::is_trivially_copyable_v<T>);
+	static_assert(std::is_trivially_destructible_v<T>);
+
+	check(!bHasArchetypeMatchOverride);
+	bHasArchetypeMatchOverride = true;
+
+	ArchetypeMatchOverride.Match = [](const void* TypeErasedContext, const FMassArchetypeCompositionDescriptor& Descriptor)->bool
+	{
+		const T* Context = static_cast<const T*>(TypeErasedContext);
+		return Context->Match(Descriptor);	
+	};
+	FMemory::Memcpy(&ArchetypeMatchOverride.Data, &Context, sizeof(T));
+}
+#endif
+
+#undef MASS_ACHETYPE_OVERRIDE_MAX_SIZE
+#undef MASS_ACHETYPE_OVERRIDE_MAX_ALIGNMENT

@@ -307,6 +307,70 @@ namespace UE::Editor::DataStorage::Tests
 						}
 					});
 
+					Describe("RegisterQuery", [this]()
+					{
+						It("QueryCondition", [this]()
+						{
+							using namespace Queries;
+							auto Query = TedsInterface->RegisterQuery(
+								Select()
+								.ReadOnly<FTestColumnD>()
+								.Where((TColumn<FTestColumnA>() && TColumn<FTestColumnB>()) || TColumn<FTestColumnC>())
+								.Compile());
+
+							if(!TestNotEqual(TEXT("Expect RegisterQuery to provide a valid query handle"), Query, InvalidQueryHandle))
+							{
+								return;
+							}
+
+							// Should not match
+							{
+								// Expected to have FTestColumnA && FTestColumnB but not FTestColumnD
+								RowHandle Handle = TedsInterface->AddRow(TestTableHandleA);
+								CreatedRows.Add(Handle);
+							}
+
+							// Should match
+							{
+								// Expected to have FTestColumnA && FTestColumnB
+								RowHandle Handle = TedsInterface->AddRow(TestTableHandleA);
+								CreatedRows.Add(Handle);
+								TedsInterface->AddColumn<FTestColumnD>(Handle, FTestColumnD{});
+							}
+
+							// Should not match
+							{
+								// Expected to have FTestColumnA only
+								RowHandle Handle = TedsInterface->AddRow(TestTableHandleA);
+								CreatedRows.Add(Handle);
+								TedsInterface->RemoveColumn<FTestColumnB>(Handle);
+								TedsInterface->AddColumn<FTestColumnD>(Handle, FTestColumnD{});
+							}
+
+							// Should match
+							{
+								// Expected to have FTestColumnC only
+								RowHandle Handle = TedsInterface->AddRow(TestTableHandleA);
+								CreatedRows.Add(Handle);
+								TedsInterface->RemoveColumn<FTestColumnA>(Handle);
+								TedsInterface->RemoveColumn<FTestColumnB>(Handle);
+								TedsInterface->AddColumn<FTestColumnC>(Handle, FTestColumnC{});
+								TedsInterface->AddColumn<FTestColumnD>(Handle, FTestColumnD{});
+							}
+
+							FQueryResult Result = TedsInterface->RunQuery(
+								Query,
+								CreateDirectQueryCallbackBinding([](IDirectQueryContext& Context, const RowHandle* RowHandles, const FTestColumnD* DColumns)
+							{
+									
+							}));
+
+							TestEqual(TEXT("Expect number of rows matched equal to created rows"), Result.Count, 2);
+
+							TedsInterface->UnregisterQuery(Query);
+						});
+					});
+
 					Describe("", [this]()
 					{
 						BeforeEach([this]()

@@ -123,7 +123,23 @@ void FMassEntityQuery::CacheArchetypes(const FMassEntityManager& InEntityManager
 	if (bUpdateArchetypes)
 	{
 		TArray<FMassArchetypeHandle> NewValidArchetypes;
-		InEntityManager.GetMatchingArchetypes(*this, NewValidArchetypes, LastUpdatedArchetypeDataVersion);
+#if WITH_EDITOR
+		if (bHasArchetypeMatchOverride)
+		{
+			InEntityManager.ForEachArchetype(static_cast<int32>(LastUpdatedArchetypeDataVersion), TNumericLimits<int32>::Max() /*last*/, [this, &NewValidArchetypes](const FMassEntityManager& EntityManager, const FMassArchetypeHandle& Handle)
+			{
+				const FMassArchetypeCompositionDescriptor& Composition = EntityManager.GetArchetypeComposition(Handle);
+				if (ArchetypeMatchOverride.Match(&ArchetypeMatchOverride.Data, Composition))
+				{
+					NewValidArchetypes.Add(Handle);
+				}
+			});
+		}
+		else
+#endif
+		{
+			InEntityManager.GetMatchingArchetypes(*this, NewValidArchetypes, LastUpdatedArchetypeDataVersion);
+		}
 		LastUpdatedArchetypeDataVersion = InEntityManager.GetArchetypeDataVersion();
 		if (NewValidArchetypes.Num())
 		{
