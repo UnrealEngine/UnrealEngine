@@ -52,12 +52,13 @@ void FBindingEntry::SetBindingId(FGuid Id)
 	BindingId = Id;
 }
 
-void FBindingEntry::SetBindingParameter(FGuid Id, FMVVMBlueprintPinId Parameter)
+void FBindingEntry::SetBindingParameter(FGuid Id, FMVVMBlueprintPinId Parameter, FEdGraphPinType ParameterType)
 {
 	check(RowType == ERowType::None);
 	RowType = ERowType::BindingParameter;
 	BindingId = Id;
 	PinId = MoveTemp(Parameter);
+	PinType = MoveTemp(ParameterType);
 }
 
 UMVVMBlueprintViewEvent* FBindingEntry::GetEvent() const
@@ -72,12 +73,13 @@ void FBindingEntry::SetEvent(UMVVMBlueprintViewEvent* InEvent)
 	Event = InEvent;
 }
 
-void FBindingEntry::SetEventParameter(UMVVMBlueprintViewEvent* InEvent, FMVVMBlueprintPinId Parameter)
+void FBindingEntry::SetEventParameter(UMVVMBlueprintViewEvent* InEvent, FMVVMBlueprintPinId Parameter, FEdGraphPinType ParameterType)
 {
 	check(RowType == ERowType::None);
 	RowType = ERowType::EventParameter;
 	Event = InEvent;
 	PinId = MoveTemp(Parameter);
+	PinType = MoveTemp(ParameterType);
 }
 
 UMVVMBlueprintViewCondition* FBindingEntry::GetCondition() const
@@ -92,12 +94,13 @@ void FBindingEntry::SetCondition(UMVVMBlueprintViewCondition* InCondition)
 	Condition = InCondition;
 }
 
-void FBindingEntry::SetConditionParameter(UMVVMBlueprintViewCondition* InCondition, FMVVMBlueprintPinId Parameter)
+void FBindingEntry::SetConditionParameter(UMVVMBlueprintViewCondition* InCondition, FMVVMBlueprintPinId Parameter, FEdGraphPinType ParameterType)
 {
 	check(RowType == ERowType::None);
 	RowType = ERowType::ConditionParameter;
 	Condition = InCondition;
 	PinId = MoveTemp(Parameter);
+	PinType = MoveTemp(ParameterType);
 }
 
 
@@ -130,7 +133,9 @@ bool FBindingEntry::operator==(const FBindingEntry& Other) const
 		&& Name == Other.Name
 		&& BindingId == Other.BindingId
 		&& PinId == Other.PinId
-		&& Event == Other.Event;
+		&& PinType == Other.PinType
+		&& Event == Other.Event
+		&& Condition == Other.Condition;
 }
 
 FString FBindingEntry::GetSearchNameString(UMVVMBlueprintView* View, UWidgetBlueprint* WidgetBP)
@@ -145,6 +150,7 @@ FString FBindingEntry::GetSearchNameString(UMVVMBlueprintView* View, UWidgetBlue
 		break;
 	case UE::MVVM::FBindingEntry::ERowType::BindingParameter:
 	case UE::MVVM::FBindingEntry::ERowType::EventParameter:
+	case UE::MVVM::FBindingEntry::ERowType::ConditionParameter:
 		RowToString = PinId.ToString();
 		break;
 	case UE::MVVM::FBindingEntry::ERowType::Binding:
@@ -158,6 +164,12 @@ FString FBindingEntry::GetSearchNameString(UMVVMBlueprintView* View, UWidgetBlue
 		if (UMVVMBlueprintViewEvent* EventInRow = GetEvent())
 		{
 			RowToString.Append(EventInRow->GetSearchableString());
+		}
+		break;
+	case UE::MVVM::FBindingEntry::ERowType::Condition:
+		if (UMVVMBlueprintViewCondition* ConditionInRow = GetCondition())
+		{
+			RowToString.Append(ConditionInRow->GetSearchableString());
 		}
 		break;
 	default:

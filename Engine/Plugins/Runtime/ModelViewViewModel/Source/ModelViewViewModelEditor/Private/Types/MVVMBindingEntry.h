@@ -75,8 +75,13 @@ struct FBindingEntry
 	{
 		return PinId;
 	}
+	
+	const FEdGraphPinType& GetBindingParameterType() const
+	{
+		return PinType;
+	}
 
-	void SetBindingParameter(FGuid Id, FMVVMBlueprintPinId Parameter);
+	void SetBindingParameter(FGuid Id, FMVVMBlueprintPinId Parameter, FEdGraphPinType ParameterType);
 
 	//~ event
 	UMVVMBlueprintViewEvent* GetEvent() const;
@@ -88,19 +93,31 @@ struct FBindingEntry
 	{
 		return PinId;
 	}
+	
+	const FEdGraphPinType& GetEventParameterType() const
+	{
+		return PinType;
+	}
 
-	void SetEventParameter(UMVVMBlueprintViewEvent* Event, FMVVMBlueprintPinId Parameter);
+	void SetEventParameter(UMVVMBlueprintViewEvent* Event, FMVVMBlueprintPinId Parameter, FEdGraphPinType ParameterType);
 
+	//~ condition
 	UMVVMBlueprintViewCondition* GetCondition() const;
 
 	void SetCondition(UMVVMBlueprintViewCondition* InCondition);
 
+	//~ condition parameter
 	const FMVVMBlueprintPinId& GetConditionParameterId() const
 	{
 		return PinId;
 	}
+	
+	const FEdGraphPinType& GetConditionParameterType() const
+	{
+		return PinType;
+	}
 
-	void SetConditionParameter(UMVVMBlueprintViewCondition* Condition, FMVVMBlueprintPinId Parameter);
+	void SetConditionParameter(UMVVMBlueprintViewCondition* Condition, FMVVMBlueprintPinId Parameter, FEdGraphPinType ParameterType);
 
 
 	//~ children
@@ -131,6 +148,7 @@ private:
 	FName Name;
 	FGuid BindingId;
 	FMVVMBlueprintPinId PinId;
+	FEdGraphPinType PinType;
 	TWeakObjectPtr<UMVVMBlueprintViewEvent> Event;
 	TWeakObjectPtr<UMVVMBlueprintViewCondition> Condition;
 	TArray<TSharedPtr<FBindingEntry>> AllChildren;

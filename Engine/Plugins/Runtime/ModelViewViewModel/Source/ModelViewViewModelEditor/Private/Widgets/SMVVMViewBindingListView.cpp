@@ -419,13 +419,14 @@ void SBindingsList::Refresh()
 						continue;
 					}
 
+					FEdGraphPinType PinType = GraphPin ? GraphPin->PinType : FEdGraphPinType();
 					TSharedPtr<FBindingEntry> ArgumentEntry;
 					if (PreviousGroupEntry)
 					{
 						TSharedPtr<FBindingEntry>* FoundParameter = PreviousGroupEntry->Children.FindByPredicate(
-							[BindingId, ArgumentId = Pin.GetId()](const TSharedPtr<FBindingEntry>& Other)
+							[BindingId, &PinType, ArgumentId = Pin.GetId()](const TSharedPtr<FBindingEntry>& Other)
 							{
-								return Other->GetBindingId() == BindingId && Other->GetRowType() == FBindingEntry::ERowType::BindingParameter && Other->GetBindingParameterId() == ArgumentId;
+								return Other->GetBindingId() == BindingId && Other->GetRowType() == FBindingEntry::ERowType::BindingParameter && Other->GetBindingParameterId() == ArgumentId && Other->GetBindingParameterType() == PinType;
 							});
 						if (FoundParameter)
 						{
@@ -436,7 +437,7 @@ void SBindingsList::Refresh()
 					if (!ArgumentEntry.IsValid())
 					{
 						ArgumentEntry = MakeShared<FBindingEntry>();
-						ArgumentEntry->SetBindingParameter(Binding.BindingId, Pin.GetId());
+						ArgumentEntry->SetBindingParameter(Binding.BindingId, Pin.GetId(), MoveTemp(PinType));
 
 						NewEntries.Add(ArgumentEntry);
 					}
@@ -509,13 +510,14 @@ void SBindingsList::Refresh()
 					continue;
 				}
 
+				FEdGraphPinType PinType = GraphPin ? GraphPin->PinType : FEdGraphPinType();
 				TSharedPtr<FBindingEntry> ArgumentEntry;
 				if (PreviousGroupEntry)
 				{
 					TSharedPtr<FBindingEntry>* FoundParameter = PreviousGroupEntry->Children.FindByPredicate(
-						[Event, ArgumentId = Pin.GetId()](const TSharedPtr<FBindingEntry>& Other)
+						[Event, &PinType, ArgumentId = Pin.GetId()](const TSharedPtr<FBindingEntry>& Other)
 						{
-							return Other->GetRowType() == FBindingEntry::ERowType::EventParameter && Other->GetEvent() == Event && Other->GetEventParameterId() == ArgumentId;
+							return Other->GetRowType() == FBindingEntry::ERowType::EventParameter && Other->GetEvent() == Event && Other->GetEventParameterId() == ArgumentId && Other->GetEventParameterType() == PinType;
 						});
 					if (FoundParameter)
 					{
@@ -526,7 +528,7 @@ void SBindingsList::Refresh()
 				if (!ArgumentEntry.IsValid())
 				{
 					ArgumentEntry = MakeShared<FBindingEntry>();
-					ArgumentEntry->SetEventParameter(Event, Pin.GetId());
+					ArgumentEntry->SetEventParameter(Event, Pin.GetId(), MoveTemp(PinType));
 
 					NewEntries.Add(ArgumentEntry);
 				}
@@ -581,13 +583,14 @@ void SBindingsList::Refresh()
 					continue;
 				}
 
+				FEdGraphPinType PinType = GraphPin ? GraphPin->PinType : FEdGraphPinType();
 				TSharedPtr<FBindingEntry> ArgumentEntry;
 				if (PreviousGroupEntry)
 				{
 					TSharedPtr<FBindingEntry>* FoundParameter = PreviousGroupEntry->Children.FindByPredicate(
-						[Condition, ArgumentId = Pin.GetId()](const TSharedPtr<FBindingEntry>& Other)
+						[Condition, &PinType, ArgumentId = Pin.GetId()](const TSharedPtr<FBindingEntry>& Other)
 						{
-							return Other->GetRowType() == FBindingEntry::ERowType::ConditionParameter && Other->GetCondition() == Condition && Other->GetConditionParameterId() == ArgumentId;
+							return Other->GetRowType() == FBindingEntry::ERowType::ConditionParameter && Other->GetCondition() == Condition && Other->GetConditionParameterId() == ArgumentId && Other->GetConditionParameterType() == PinType;
 						});
 					if (FoundParameter)
 					{
@@ -598,7 +601,7 @@ void SBindingsList::Refresh()
 				if (!ArgumentEntry.IsValid())
 				{
 					ArgumentEntry = MakeShared<FBindingEntry>();
-					ArgumentEntry->SetConditionParameter(Condition, Pin.GetId());
+					ArgumentEntry->SetConditionParameter(Condition, Pin.GetId(), MoveTemp(PinType));
 
 					NewEntries.Add(ArgumentEntry);
 				}
