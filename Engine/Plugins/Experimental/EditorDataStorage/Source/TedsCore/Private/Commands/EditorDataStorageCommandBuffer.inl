@@ -150,7 +150,7 @@ namespace UE::Editor::DataStorage
 			Left = MoveToNextNonNop(0);
 			Right = MoveToNextNonNop(Left);
 		}
-		else if (Commands.CommandReferences[1]->template IsType<FNopCommand>())
+		else if (Commands.CommandReferences.IsValidIndex(1) && Commands.CommandReferences[1]->template IsType<FNopCommand>())
 		{
 			Right = MoveToNextNonNop(1);
 		}
@@ -162,12 +162,12 @@ namespace UE::Editor::DataStorage
 		, Right(InLeft + 1)
 		, Commands(InCommands)
 	{
-		if (!Commands.CommandReferences.IsEmpty() && Commands.CommandReferences[Left]->template IsType<FNopCommand>())
+		if (Commands.CommandReferences.IsValidIndex(Left) && Commands.CommandReferences[Left]->template IsType<FNopCommand>())
 		{
 			Left = MoveToNextNonNop(Left);
 			Right = MoveToNextNonNop(Left);
 		}
-		else if (Commands.CommandReferences[Right]->template IsType<FNopCommand>())
+		else if (Commands.CommandReferences.IsValidIndex(Right) && Commands.CommandReferences[Right]->template IsType<FNopCommand>())
 		{
 			Right = MoveToNextNonNop(Right);
 		}
@@ -180,12 +180,12 @@ namespace UE::Editor::DataStorage
 		, Right(InLeft + 1)
 		, Commands(InCommands)
 	{
-		if (!Commands.CommandReferences.IsEmpty() && Commands.CommandReferences[Left]->template IsType<FNopCommand>())
+		if (Commands.CommandReferences.IsValidIndex(Left) && Commands.CommandReferences[Left]->template IsType<FNopCommand>())
 		{
 			Left = MoveToNextNonNop(Left);
 			Right = MoveToNextNonNop(Left);
 		}
-		else if (Commands.CommandReferences[Right]->template IsType<FNopCommand>())
+		else if (Commands.CommandReferences.IsValidIndex(Right) && Commands.CommandReferences[Right]->template IsType<FNopCommand>())
 		{
 			Right = MoveToNextNonNop(Right);
 		}

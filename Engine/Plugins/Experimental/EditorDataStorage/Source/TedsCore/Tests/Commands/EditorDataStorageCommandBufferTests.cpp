@@ -409,6 +409,35 @@ TEST_CASE_NAMED(EditorDataStorage_FCommandBuffer_FOptimizer, "Editor::DataStorag
 	TestCommandBuffer CommandBuffer;
 	CommandBuffer.Initialize(ScratchBuffer);
 
+	SECTION("Optimizing empty buffer")
+	{
+		TestCommandBuffer::FCollection Commands;
+		CommandBuffer.Collect(Commands);
+		
+		// Expecting no crash.
+		TestCommandBuffer::FOptimizer Optimizer(Commands);
+	}
+
+	SECTION("Optimizing buffer with single command")
+	{
+		TestCommandBuffer::FCollection Commands;
+		CommandBuffer.Collect(Commands);
+		Commands.AddCommand(FTestCommandA{ .Value = 1 });
+
+		// Expecting no crash.
+		TestCommandBuffer::FOptimizer Optimizer(Commands);
+	}
+
+	SECTION("Optimizing buffer with nop command")
+	{
+		TestCommandBuffer::FCollection Commands;
+		CommandBuffer.Collect(Commands);
+		Commands.AddCommand<FNopCommand>();
+
+		// Expecting no crash.
+		TestCommandBuffer::FOptimizer Optimizer(Commands);
+	}
+
 	SECTION("Constructor corrects for nops before left")
 	{
 		TestCommandBuffer::FCollection Commands;
