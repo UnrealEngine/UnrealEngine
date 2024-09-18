@@ -92,7 +92,7 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* Lo
         FMemoryLocation Key(LogicalAddress);
         Key.SetTopTag(static_cast<uint16_t>(Size));
 
-        if (!HitSet.Insert(Key))
+        if (HitSet.FindOrTryInsert(Key))
         {
             Stats.Collect<EStatsKind::HitSetHit>();
             return;
@@ -135,7 +135,7 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransacti
     FMemoryLocation Key(LogicalAddress);
     Key.SetTopTag(static_cast<uint16_t>(SIZE));
 
-    if (!HitSet.Insert(Key))
+    if (HitSet.FindOrTryInsert(Key))
     {
         Stats.Collect<EStatsKind::HitSetHit>();
         return;

@@ -160,7 +160,7 @@ void FTransaction::CommitNested()
 		FHitSet::Key HitSetEntry(Write.GetOriginal());
 		HitSetEntry.SetTopTag(static_cast<uint16_t>(Write.GetSize()));
 
-        Parent->HitSet.Insert(HitSetEntry);
+        Parent->HitSet.FindOrTryInsert(HitSetEntry);
     }
 
     Parent->WriteLogBumpAllocator.Merge(MoveTemp(WriteLogBumpAllocator));
