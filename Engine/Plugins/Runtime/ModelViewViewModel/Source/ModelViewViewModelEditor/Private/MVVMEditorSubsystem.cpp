@@ -173,6 +173,12 @@ namespace UE::MVVM::Private
 			AssetRegistry.GetReferencers(Blueprint->GetPackage()->GetFName(), Filter.PackageNames, UE::AssetRegistry::EDependencyCategory::Package);
 
 			TArray<FAssetData> BlueprintReferencers;
+			if (Filter.PackageNames.IsEmpty())
+			{
+				// Nothing references the blueprint
+				return true;
+			}
+			
 			AssetRegistry.GetAssets(Filter, BlueprintReferencers);
 
 			BlueprintReferencers = BlueprintReferencers.FilterByPredicate([](const FAssetData& Asset)
