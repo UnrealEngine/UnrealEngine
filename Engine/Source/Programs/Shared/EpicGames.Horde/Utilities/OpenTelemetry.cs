@@ -2,6 +2,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Text;
+using System.Text.Json;
 
 namespace EpicGames.Horde.Utilities;
 
@@ -67,4 +69,40 @@ public class OpenTelemetryProtocolExporterSettings
 	/// Protocol for the exporter ('grpc' or 'httpprotobuf')
 	/// </summary>
 	public string Protocol { get; set; } = "grpc";
+}
+
+/// <summary>
+/// Provides extension methods for serializing and deserializing OpenTelemetrySettings
+/// </summary>
+public static class OpenTelemetrySettingsExtensions
+{
+	/// <summary>
+	/// Serializes OpenTelemetrySettings to a JSON string, with an option to encode as base64
+	/// </summary>
+	/// <param name="settings">OpenTelemetrySettings to serialize.</param>
+	/// <param name="asBase64">If true, the resulting JSON string is encoded as base64</param>
+	public static string Serialize(OpenTelemetrySettings settings, bool asBase64 = false)
+	{
+		string data = JsonSerializer.Serialize(settings);
+		return asBase64 ? Convert.ToBase64String(Encoding.UTF8.GetBytes(data)) : data;
+	}
+	
+	/// <summary>
+	/// Deserializes a JSON string of OpenTelemetrySettings
+	/// </summary>
+	/// <param name="data">The string to deserialize, which can be either a JSON string or a Base64 encoded JSON string.</param>
+	/// <param name="asBase64">If true, the input string is treated as base64 encoded</param>
+	/// <returns>The deserialized OpenTelemetrySettings</returns>
+	/// <exception cref="JsonException">Thrown when deserialization fails or results in a null object.</exception>
+	public static OpenTelemetrySettings Deserialize(string data, bool asBase64 = false)
+	{
+		byte[] temp = asBase64 ? Convert.FromBase64String(data) : Encoding.UTF8.GetBytes(data);
+		OpenTelemetrySettings? settings = JsonSerializer.Deserialize<OpenTelemetrySettings>(temp);
+		if (settings == null)
+		{
+			throw new JsonException($"Unable to deserialize {nameof(OpenTelemetrySettings)} from JSON");
+		}
+		
+		return settings;
+	}
 }
