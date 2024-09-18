@@ -47,8 +47,8 @@ namespace HordeServer.Commands.Generate
 		public bool ShowInUgs { get; set; }
 
 		[CommandLine]
-		[Description("Shows the tool for download in the Horde Launcher")]
-		public bool ShowInLauncher { get; set; }
+		[Description("Shows the tool for download in the Unreal Toolbox")]
+		public bool ShowInToolbox { get; set; }
 
 		[CommandLine("-ShowInDashboard=")]
 		[Description("Shows the tool for download on the dashboard")]
@@ -130,9 +130,9 @@ namespace HordeServer.Commands.Generate
 				{
 					bundledTool[nameof(BundledToolConfig.Public)] = true;
 				}
-				if (ShowInLauncher)
+				if (ShowInToolbox)
 				{
-					bundledTool[nameof(BundledToolConfig.ShowInLauncher)] = true;
+					bundledTool[nameof(BundledToolConfig.ShowInToolbox)] = true;
 				}
 				if (ShowInUgs)
 				{

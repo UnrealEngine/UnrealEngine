@@ -809,11 +809,15 @@ namespace UnrealToolbox
 
 		static bool ShouldIncludeTool(ITool tool)
 		{
+			if (!tool.ShowInToolbox)
+			{
+				return false;
+			}
 			if (tool.Platforms != null && !tool.Platforms.Any(x => HostPlatformRids.Contains(x)))
 			{
 				return false;
 			}
-			return true; // TODO: ShowInUgs?
+			return true;
 		}
 
 		static HashSet<string> GetHostPlatformRids()
