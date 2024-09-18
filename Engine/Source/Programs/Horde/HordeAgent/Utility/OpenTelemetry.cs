@@ -133,7 +133,6 @@ public static class OpenTelemetryHelper
 	private static void ConfigureMetrics(MeterProviderBuilder builder, OpenTelemetrySettings settings)
 	{
 		builder.AddMeter(OpenTelemetryMeters.MeterNames);
-		builder.AddAspNetCoreInstrumentation();
 		builder.AddHttpClientInstrumentation();
 
 		if (settings.EnableConsoleExporter)
