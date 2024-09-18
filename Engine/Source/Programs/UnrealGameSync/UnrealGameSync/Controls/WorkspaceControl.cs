@@ -4271,12 +4271,14 @@ namespace UnrealGameSync
 					}
 					if (openedFilesTask.Result)
 					{
+#pragma warning disable CA2000 // Dispose objects before losing scope
 						SwitchStreamWarningWindow switchStreamWarningWindow = new SwitchStreamWarningWindow(openedFiles);
 						switchStreamWarningWindow.FormBorderStyle = FormBorderStyle.FixedDialog;
 						if (switchStreamWarningWindow.ShowDialog() == DialogResult.Cancel)
 						{
 							return;
 						}
+#pragma warning restore CA2000 // Dispose objects before losing scope
 					}
 
 					// switch to the new stream
