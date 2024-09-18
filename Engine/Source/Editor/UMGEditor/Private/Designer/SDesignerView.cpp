@@ -80,6 +80,7 @@
 #include "ToolMenus.h"
 #include "Styling/ToolBarStyle.h"
 #include "UMGEditorProjectSettings.h"
+#include "Types/InvisibleToWidgetReflectorMetaData.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -338,6 +339,7 @@ void SDesignerView::Construct(const FArguments& InArgs, TSharedPtr<FWidgetBluepr
 				[
 					SAssignNew(EffectsLayer, SPaintSurface)
 					.OnPaintHandler(this, &SDesignerView::HandleEffectsPainting)
+					.AddMetaData<FInvisibleToWidgetReflectorMetaData>(FInvisibleToWidgetReflectorMetaData())
 				]
 
 				// 
