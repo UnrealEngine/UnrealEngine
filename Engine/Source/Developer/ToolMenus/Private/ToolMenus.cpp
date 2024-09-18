@@ -1771,7 +1771,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				Block.TutorialHighlightName,
 				VisibilityOverride,
 				ToolbarLabelOverride,
-				Block.ToolBarData.PlacementOverride
+				Block.ToolBarData.PlacementOverride,
+				Block.UserInterfaceActionType
 			);
 		}
 	}
@@ -1792,7 +1793,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				Block.TutorialHighlightName,
 				VisibilityOverride,
 				ToolbarLabelOverride,
-				Block.ToolBarData.PlacementOverride
+				Block.ToolBarData.PlacementOverride,
+				Block.UserInterfaceActionType
 			);
 		}
 		else
@@ -1810,7 +1812,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 				Block.TutorialHighlightName,
 				VisibilityOverride,
 				ToolbarLabelOverride,
-				Block.ToolBarData.PlacementOverride
+				Block.ToolBarData.PlacementOverride,
+				Block.UserInterfaceActionType
 			);
 
 			// Also add any top-level flagged children to the toolbar.

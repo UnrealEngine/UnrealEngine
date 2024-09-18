@@ -1,13 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Framework/MultiBox/SToolBarComboButtonBlock.h"
+
+#include "Framework/Application/SlateApplication.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Styling/ToolBarStyle.h"
 #include "Widgets/Images/SLayeredImage.h"
+#include "Widgets/SToolTip.h"
 
 FToolBarComboButtonBlock::FToolBarComboButtonBlock(
 	const FUIAction& InAction,
@@ -17,7 +21,8 @@ FToolBarComboButtonBlock::FToolBarComboButtonBlock(
 	const TAttribute<FSlateIcon>& InIcon,
 	bool bInSimpleComboBox,
 	TAttribute<FText> InToolbarLabelOverride,
-	TAttribute<EMenuPlacement> InPlacementOverride
+	TAttribute<EMenuPlacement> InPlacementOverride,
+	const EUserInterfaceActionType InUserInterfaceActionType
 )
 	: FMultiBlock(InAction, NAME_None, EMultiBlockType::ToolBarComboButton)
 	, MenuContentGenerator(InMenuContentGenerator)
@@ -27,6 +32,7 @@ FToolBarComboButtonBlock::FToolBarComboButtonBlock(
 	, Icon(InIcon)
 	, PlacementOverride(InPlacementOverride)
 	, LabelVisibility()
+	, UserInterfaceActionType(InUserInterfaceActionType)
 	, bSimpleComboBox(bInSimpleComboBox)
 	, bForceSmallIcons(false)
 {
@@ -71,7 +77,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 	
 	TSharedRef< const FToolBarComboButtonBlock > ToolBarComboButtonBlock = StaticCastSharedRef< const FToolBarComboButtonBlock >( MultiBlock.ToSharedRef() );
 
-	//TSharedPtr< const FUICommandInfo > UICommand = ToolBarComboButtonBlock->GetAction();
+	TSharedPtr<const FUICommandInfo> UICommand = ToolBarComboButtonBlock->GetAction();
 
 	TAttribute<FText> Label;
 
@@ -196,12 +202,10 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 				.TextStyle(&ToolBarStyle.LabelStyle)
 			];
 	}
-	
-		
+
 	EMultiBlockLocation::Type BlockLocation = GetMultiBlockLocation();
 	FName BlockStyle = EMultiBlockLocation::ToName(ISlateStyle::Join(StyleName, ".Button"), BlockLocation);
 	const FButtonStyle* ButtonStyle = BlockLocation == EMultiBlockLocation::None ? &ToolBarStyle.ButtonStyle : &StyleSet->GetWidgetStyle<FButtonStyle>(BlockStyle);
-
 	const FComboButtonStyle* ComboStyle = &ToolBarStyle.ComboButtonStyle;
 	if (ToolBarComboButtonBlock->bSimpleComboBox)
 	{
@@ -211,23 +215,130 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 
 	OpenForegroundColor = ButtonStyle->HoveredForeground;
 
-	ChildSlot
-	[
-		SAssignNew(ComboButtonWidget, SComboButton)
-		.AddMetaData<FTagMetaData>(FTagMetaData(TagName))
-		.ContentPadding(0.f)
-		.ComboButtonStyle(ComboStyle)
-		.ButtonStyle(ButtonStyle)
-		.ToolTipText(ToolBarComboButtonBlock->ToolTip)
-		.MenuPlacement(ToolBarComboButtonBlock->PlacementOverride)
-		.ForegroundColor(this, &SToolBarComboButtonBlock::OnGetForegroundColor)
-		// Route the content generator event
-		.OnGetMenuContent(this, &SToolBarComboButtonBlock::OnGetMenuContent)
-		.ButtonContent()
+	TAttribute<FText> ActualToolTip;
+	if (ToolBarComboButtonBlock->ToolTip.IsSet())
+	{
+		ActualToolTip = ToolBarComboButtonBlock->ToolTip;
+	}
+	else
+	{
+		ActualToolTip = UICommand.IsValid() ? UICommand->GetDescription() : FText::GetEmpty();
+	}
+
+	EUserInterfaceActionType UserInterfaceType = ToolBarComboButtonBlock->UserInterfaceActionType;
+	if (UICommand.IsValid())
+	{
+		// If we have a UICommand, then this is specified in the command.
+		UserInterfaceType = UICommand->GetUserInterfaceType();
+	}
+
+	if (UserInterfaceType == EUserInterfaceActionType::Button)
+	{
+		// clang-format off
+		ChildSlot
 		[
-			ButtonContent
-		]
-	];
+			SAssignNew(ComboButtonWidget, SComboButton)
+			.AddMetaData<FTagMetaData>(FTagMetaData(TagName))
+			.ContentPadding(0.f)
+			.ComboButtonStyle(ComboStyle)
+			.ButtonStyle(ButtonStyle)
+			.ToolTipText(ToolBarComboButtonBlock->ToolTip)
+			.MenuPlacement(ToolBarComboButtonBlock->PlacementOverride)
+			.ForegroundColor(this, &SToolBarComboButtonBlock::OnGetForegroundColor)
+			// Route the content generator event
+			.OnGetMenuContent(this, &SToolBarComboButtonBlock::OnGetMenuContent)
+			.ButtonContent()
+			[
+				ButtonContent
+			]
+		];
+		// clang-format on
+	}
+
+	else if (ensure(
+				 UserInterfaceType == EUserInterfaceActionType::ToggleButton
+				 || UserInterfaceType == EUserInterfaceActionType::RadioButton
+			 ))
+	{
+		FName ToggleBlockStyle = EMultiBlockLocation::ToName(ISlateStyle::Join(StyleName, ".ToggleButton"), BlockLocation);
+
+		const FCheckBoxStyle* CheckStyle;
+		if (!Icon.IsSet())
+		{
+			CheckStyle = &FCoreStyle::Get().GetWidgetStyle<FCheckBoxStyle>("Checkbox");
+			IconWidget = SNullWidget::NullWidget;
+		}
+		else if (BlockLocation == EMultiBlockLocation::None)
+		{
+			CheckStyle = &ToolBarStyle.ToggleButton;
+		}
+		else
+		{
+			CheckStyle = &StyleSet->GetWidgetStyle<FCheckBoxStyle>(ToggleBlockStyle);
+		}
+
+		if (OptionsBlockWidget.IsValid())
+		{
+			CheckStyle = &ToolBarStyle.SettingsToggleButton;
+		}
+
+		// clang-format off
+		const TSharedRef<SCheckBox> CheckBox = SNew(SCheckBox)
+			// Use the tool bar style for this check box
+			.Style(CheckStyle)
+			.CheckBoxContentUsesAutoWidth(false)
+			.OnCheckStateChanged(this, &SToolBarComboButtonBlock::OnCheckStateChanged)
+			.OnGetMenuContent(this, &SToolBarComboButtonBlock::OnGetMenuContent)
+			.IsChecked(this, &SToolBarComboButtonBlock::GetCheckState)
+			.IsEnabled(this, &SToolBarComboButtonBlock::IsEnabled)
+			[
+				IconWidget
+			];
+		// clang-format on
+
+		// clang-format off
+		const TSharedRef<SComboButton> ComboButton = SAssignNew(ComboButtonWidget, SComboButton)
+			.AddMetaData<FTagMetaData>(FTagMetaData(TagName))
+			.ContentPadding(0.f)
+			.ComboButtonStyle(ComboStyle)
+			.ButtonStyle(ButtonStyle)
+			.MenuPlacement(ToolBarComboButtonBlock->PlacementOverride)
+			.ForegroundColor(this, &SToolBarComboButtonBlock::OnGetForegroundColor)
+			// Route the content generator event
+			.OnGetMenuContent(this, &SToolBarComboButtonBlock::OnGetMenuContent)
+			.ButtonContent()
+			[
+				SNew(STextBlock)
+				.Visibility(ToolBarComboButtonBlock->bSimpleComboBox ? EVisibility::Collapsed : LabelVisibility)
+				.Text(Label)
+				// Smaller font for tool tip labels
+				.TextStyle(&ToolBarStyle.LabelStyle)
+				.Margin(0)
+			];
+		// clang-format on
+
+		// clang-format off
+		ChildSlot
+		[
+			SNew(SHorizontalBox)
+			.ToolTip(FMultiBoxSettings::ToolTipConstructor.Execute(
+				ActualToolTip, nullptr, UICommand, /*ShowActionShortcut=*/true
+			))
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				CheckBox
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			[
+				ComboButton
+			]
+		];
+		// clang-format on
+	}
 
 	FMargin Padding = ToolBarStyle.ComboButtonPadding;
 	if (ToolBarComboButtonBlock->bSimpleComboBox)
@@ -236,6 +347,7 @@ void SToolBarComboButtonBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet
 	}
 
 	ChildSlot.Padding(Padding);
+
 	// Bind our widget's enabled state to whether or not our action can execute
 	SetEnabled(TAttribute<bool>( this, &SToolBarComboButtonBlock::IsEnabled));
 
@@ -247,6 +359,60 @@ TSharedRef<SWidget> SToolBarComboButtonBlock::OnGetMenuContent()
 {
 	TSharedRef< const FToolBarComboButtonBlock > ToolBarButtonComboBlock = StaticCastSharedRef< const FToolBarComboButtonBlock >( MultiBlock.ToSharedRef() );
 	return ToolBarButtonComboBlock->MenuContentGenerator.Execute();
+}
+
+FReply SToolBarComboButtonBlock::OnClicked()
+{
+	// Button was clicked, so trigger the action!
+	TSharedPtr<const FUICommandList> ActionList = MultiBlock->GetActionList();
+	TSharedPtr<const FUICommandInfo> Action = MultiBlock->GetAction();
+	const FUIAction& DirectActions = MultiBlock->GetDirectActions();
+
+	if (ActionList.IsValid() && Action.IsValid())
+	{
+		ActionList->ExecuteAction(Action.ToSharedRef());
+	}
+	else
+	{
+		// There is no action list or action associated with this block via a UI command.  Execute any direct action we have
+		MultiBlock->GetDirectActions().Execute();
+	}
+
+	TSharedRef<const FMultiBox> MultiBox(OwnerMultiBoxWidget.Pin()->GetMultiBox());
+
+	// If this is a context menu, then we'll also dismiss the window after the user clicked on the item
+	const bool bClosingMenu = MultiBox->ShouldCloseWindowAfterMenuSelection();
+	if (bClosingMenu)
+	{
+		FSlateApplication::Get().DismissMenuByWidget(AsShared());
+	}
+
+	return FReply::Handled();
+}
+
+void SToolBarComboButtonBlock::OnCheckStateChanged(const ECheckBoxState NewCheckedState)
+{
+	OnClicked();
+}
+
+ECheckBoxState SToolBarComboButtonBlock::GetCheckState() const
+{
+	TSharedPtr<const FUICommandList> ActionList = MultiBlock->GetActionList();
+	TSharedPtr<const FUICommandInfo> Action = MultiBlock->GetAction();
+	const FUIAction& DirectActions = MultiBlock->GetDirectActions();
+
+	ECheckBoxState CheckState = ECheckBoxState::Unchecked;
+	if (ActionList.IsValid() && Action.IsValid())
+	{
+		CheckState = ActionList->GetCheckState(Action.ToSharedRef());
+	}
+	else
+	{
+		// There is no action list or action associated with this block via a UI command.  Execute any direct action we have
+		CheckState = DirectActions.GetCheckState();
+	}
+
+	return CheckState;
 }
 
 bool SToolBarComboButtonBlock::IsEnabled() const

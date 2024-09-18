@@ -23,15 +23,17 @@ public:
 	/**
 	 * Constructor
 	 *
-	 * @param	InAction				UI action that sets the enabled state for this combo button
-	 * @param	InMenuContentGenerator	Delegate that generates a widget for this combo button's menu content.
+	 * @param	InAction					UI action that sets the enabled state for this combo button
+	 * @param	InMenuContentGenerator		Delegate that generates a widget for this combo button's menu content.
 	 * Called when the menu is summoned.
-	 * @param	InLabel					Optional label for this combo button.
-	 * @param	InToolTip				Tool tip string (required!)
-	 * @param	InIcon					Optional icon to use for the tool bar image
-	 * @param	bInSimpleComboBox		If true, the icon and label won't be displayed
-	 * @param	InToolbarLabelOverride	Optional label to use when the block appears in a toolbar. If omitted, then the
+	 * @param	InLabel						Optional label for this combo button.
+	 * @param	InToolTip					Tool tip string (required!)
+	 * @param	InIcon						Optional icon to use for the tool bar image
+	 * @param	bInSimpleComboBox			If true, the icon and label won't be displayed
+	 * @param	InToolbarLabelOverride		Optional label to use when the block appears in a toolbar. If omitted, then the
 	 * label override or command name will be used instead.
+	 * @param	InPlacementOverride			Optional override placement to customize menu placement once opened via e.g. a toolbar menu button.
+	 * @param	InUserInterfaceActionType	Optional type of user interface action to use. If a command is bound, the user interface action type associated with the command will be used instead.
 	 */
 	FToolBarComboButtonBlock(
 		const FUIAction& InAction,
@@ -41,7 +43,8 @@ public:
 		const TAttribute<FSlateIcon>& InIcon = TAttribute<FSlateIcon>(),
 		bool bInSimpleComboBox = false,
 		TAttribute<FText> InToolbarLabelOverride = TAttribute<FText>(),
-		TAttribute<EMenuPlacement> InPlacementOverride = MenuPlacement_ComboBox
+		TAttribute<EMenuPlacement> InPlacementOverride = MenuPlacement_ComboBox,
+		const EUserInterfaceActionType InUserInterfaceActionType = EUserInterfaceActionType::Button
 	);
 
 	/** FMultiBlock interface */
@@ -94,6 +97,10 @@ private:
 
 	/** Controls the Labels visibility, defaults to GetIconVisibility if no override is provided */
 	TOptional< EVisibility > LabelVisibility;
+
+	/** In the case where a command is not bound, the user interface action type to use. If a command is bound, we
+		simply use the action type associated with that command. */
+	EUserInterfaceActionType UserInterfaceActionType;
 
 	/** If true, the icon and label won't be displayed */
 	bool bSimpleComboBox;
@@ -151,6 +158,22 @@ protected:
 	 */
 	SLATE_API TSharedRef<SWidget> OnGetMenuContent();
 
+	/**
+	 * Called by Slate when this tool bar button's button is clicked
+	 */
+	SLATE_API FReply OnClicked();
+
+	/**
+	 * Called by Slate when this tool bar check box button is toggled
+	 */
+	SLATE_API void OnCheckStateChanged(const ECheckBoxState NewCheckedState);
+
+	/**
+	 * Called by slate to determine if this button should appear checked
+	 *
+	 * @return ECheckBoxState::Checked if it should be checked, ECheckBoxState::Unchecked if not.
+	 */
+	SLATE_API ECheckBoxState GetCheckState() const;
 
 	/**
 	 * Called by Slate to determine if this button is enabled
