@@ -24,9 +24,6 @@ enum class ETG_VariantType : int8
 };
 ENUM_RANGE_BY_FIRST_AND_LAST(ETG_VariantType, ETG_VariantType::Scalar, ETG_VariantType::Texture);
 
-//////////////////////////////////////////////////////////////////////////
-/// Base class for making working with Variants easier and less repetitive
-//////////////////////////////////////////////////////////////////////////
 USTRUCT()
 struct TEXTUREGRAPH_API FTG_Variant
 {
@@ -180,47 +177,6 @@ struct TStructOpsTypeTraits<FTG_Variant>
 		WithIdenticalViaEquality = true
 	};
 };
-
 //////////////////////////////////////////////////////////////////////////
-/// Variant Arrays
+/// Base class for making working with Variants easier and less repetitive
 //////////////////////////////////////////////////////////////////////////
-USTRUCT()
-struct TEXTUREGRAPH_API FTG_VariantArray
-{
-	GENERATED_BODY()
-
-private: 
-	TArray<FTG_Variant> Array;			/// An array of textures
-	int ViewIndex = 0;
-
-public:
-	void SetNum(int Count);
-	void Set(int Index, const FTG_Variant& Var);
-	void Set(int Index, const FTG_Texture& Tex);
-	void SetViewIndex(int Index);
-
-	FORCEINLINE int Num() const
-	{
-		return Array.Num();
-	}
-
-	FORCEINLINE FTG_Variant& Get(int Index)
-	{
-		check(Index >= 0 && Index < Array.Num());
-		return Array[Index];
-	}
-
-	FORCEINLINE const TArray<FTG_Variant>& GetArray() const
-	{
-		return Array;
-	}
-
-	FORCEINLINE FTG_Texture GetViewTexture() const
-	{
-		if (ViewIndex >= 0 && ViewIndex < Array.Num() && Array[ViewIndex].IsTexture())
-			return Array[ViewIndex].GetTexture();
-
-		return FTG_Texture::GetBlack();
-	}
-};
-

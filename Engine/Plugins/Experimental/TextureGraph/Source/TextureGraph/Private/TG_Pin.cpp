@@ -494,13 +494,7 @@ bool UTG_Pin::GetValue(FVector4f& OutValue) const
 
 bool UTG_Pin::GetValue(FTG_Texture& OutValue) const
 {
-	if (IsArgArray())
-	{
-		FTG_VariantArray& VarArray = GetSelfVar()->GetAs<FTG_VariantArray>();
-		OutValue = VarArray.GetViewTexture();
-		return true;
-	}
-	else if (IsArgTexture())
+	if (IsArgTexture())
 	{
 		if (IsArgVariant())
 		{
@@ -517,16 +511,6 @@ bool UTG_Pin::GetValue(FTG_Texture& OutValue) const
 	return false;
 }
 
-bool UTG_Pin::GetValue(FTG_VariantArray& OutValue) const
-{
-	if (IsArgArray())
-	{
-		OutValue = GetSelfVar()->GetAs<FTG_VariantArray>();
-		return true;
-	}
-	return false;
-}
-
 
 // Variant value getter only if a Variant argument OR if the argument is one of the supported type by Variant (Scalar/Color/Vector/Texture)
 // After getting the value, the next step is to check the type contained in the variant.
@@ -534,7 +518,6 @@ bool UTG_Pin::GetValue(FTG_Variant& OutValue) const
 {
 	if (IsArgVariant())
 	{
-		check(!IsArgArray());
 		OutValue = GetSelfVar()->GetAs<FTG_Variant>();
 		return true;
 	}

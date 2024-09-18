@@ -7,7 +7,6 @@
 #include "TG_Signature.h"
 #include "TG_Var.h"
 #include "TG_Texture.h"
-#include "TG_Variant.h"
 
 #include "TG_Pin.generated.h"
 
@@ -170,7 +169,6 @@ public:
 	bool IsArgString() const { return Argument.IsString(); }
 	bool IsArgColor() const { return Argument.IsColor(); }
 	bool IsArgVector() const { return Argument.IsVector(); }
-	bool IsArgArray() const { return Argument.IsArray() || (GetSelfVar() && GetSelfVar()->IsArray()); }
 	bool IsArgTexture() const { return Argument.IsTexture(); }
 	bool IsArgVariant() const { return Argument.IsVariant(); }
 	bool IsArgObject(UClass* InClass) const { return Argument.IsObject(InClass); }
@@ -194,9 +192,6 @@ public:
 
 	// Texture value getter only on a Texture argument
 	bool GetValue(FTG_Texture& OutValue) const;
-
-	// Texture value getter only on a Texture argument
-	bool GetValue(FTG_VariantArray& OutValue) const;
 
 	// Variant value getter only if a Variant argument OR if the argument is one of the supported type by Variant (Scalar/Color/Vector/Texture)
 	// After getting the value, the next step is to check the type contained in the variant.
@@ -231,7 +226,6 @@ public:
 
 	bool SetValue(const float* Value, size_t Count);
 	bool SetValue(FTG_Texture&) { return false; } // this is not a possible case
-	bool SetValue(FTG_VariantArray&) { return false; } // this is not a possible case
 	bool SetValue(const FTG_TextureDescriptor& Value); 
 
 	// Template version of the setter works correctly as long as the selfvar contains exactly the specified type

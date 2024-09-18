@@ -13,7 +13,6 @@ const FName TG_Category::Procedural = "Procedural";
 const FName TG_Category::Maths = "Math";
 const FName TG_Category::Utilities = "Utilities";
 const FName TG_Category::Filter = "Filter";
-const FName TG_Category::Arrays = "Arrays";
 const FName TG_Category::Custom = "Custom";
 
 void UTG_Expression::Serialize(FArchive& Ar)

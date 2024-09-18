@@ -142,35 +142,26 @@ void UTG_EdGraph::OnNodeCreateThumbnail(UTG_Node* InNode, const FTG_EvaluationCo
 			TArray<UTG_Pin*> OutputPins;
 			InNode->GetOutputPins(OutputPins);
 			// Loop over all Output pins
-			for (UTG_Pin* Pin : OutputPins)
+			for(UTG_Pin* Pin : OutputPins)
 			{
 				check (Pin);
-				FTG_Texture OutTexture;
-
-				if (Pin->IsArgArray())
+				if (Pin->IsArgTexture())
 				{
-					FTG_VariantArray OutVarArray;
-					Pin->GetValue(OutVarArray);
-					OutTexture = OutVarArray.GetViewTexture();
-				}
-				else if (Pin->IsArgTexture())
-				{
-					Pin->GetValue(OutTexture);
-				}
-
-				if (OutTexture)
-				{
-					UMixInterface* Mix = InContext->Cycle->GetMix();
-					int32 TargetId = InContext->TargetId;
-
-					if (!OutTexture.RasterBlob)
+					FTG_Texture OutTexture;
+					if(Pin->GetValue(OutTexture))
 					{
-						OutTexture = FTG_Texture::GetBlack();
+						UMixInterface* Mix = InContext->Cycle->GetMix();
+						auto TargetId = InContext->TargetId;
+
+						if (!OutTexture.RasterBlob)
+						{
+							OutTexture = FTG_Texture::GetBlack();
+						}
+
+						TiledBlobPtr ThumbBlob = T_Thumbnail::Bind(Mix, Pin, OutTexture.RasterBlob, TargetId);
+
+						CacheThumbBlob(Pin->GetId(), ThumbBlob);
 					}
-
-					TiledBlobPtr ThumbBlob = T_Thumbnail::Bind(Mix, Pin, OutTexture.RasterBlob, TargetId);
-
-					CacheThumbBlob(Pin->GetId(), ThumbBlob);
 				}
 			}
 		}

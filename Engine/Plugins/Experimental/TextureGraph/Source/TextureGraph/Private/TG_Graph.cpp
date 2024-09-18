@@ -1068,6 +1068,7 @@ void UTG_Graph::Evaluate(FTG_EvaluationContext* InContext)
 	FTG_Evaluation::EvaluateGraph(this, InContext);
 }
 
+
 FString NewLine = TEXT("\r\n");
 
 void UTG_Graph::Log()

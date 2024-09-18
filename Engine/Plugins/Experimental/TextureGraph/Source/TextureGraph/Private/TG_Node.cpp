@@ -497,33 +497,17 @@ int UTG_Node::GetAllOutputValues(TArray<FTG_Variant>& OutVariants, TArray<FName>
 		{
 			// For each valid output pin, grab the result in a variant if valid
 			// and the name if container provided
-			if (!Pin->IsArgArray())
+			FTG_Variant OutVariant;
+			if (Pin->GetValue(OutVariant))
 			{
-				FTG_Variant OutVariant;
-				if (Pin->GetValue(OutVariant))
-				{
-					OutVariants.Add(OutVariant);
-					if (OutNames)
-						OutNames->Add(Pin->GetAliasName());
-					NumFounds++;
-				}
-				else
-				{
-					UE_LOG(LogTextureGraph, Warning, TEXT("Output {} failed to collect as variant"), *(Pin->GetAliasName().ToString()));
-				}
+				OutVariants.Add(OutVariant);
+				if (OutNames)
+					OutNames->Add(Pin->GetAliasName());
+				NumFounds++;
 			}
 			else
 			{
-				FTG_VariantArray VarArray;
-				Pin->GetValue(VarArray);
-
-				for (int Index = 0; Index < VarArray.Num(); Index++)
-				{
-					OutVariants.Add(VarArray.GetArray()[Index]);
-					if (OutNames)
-						OutNames->Add(Pin->GetAliasName());
-					NumFounds++;
-				}
+				UE_LOG(LogTextureGraph, Warning, TEXT("Output {} failed to collect as variant"), *(Pin->GetAliasName().ToString()));
 			}
 		}
 	}

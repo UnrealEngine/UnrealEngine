@@ -49,7 +49,7 @@ struct TEXTUREGRAPH_API FTG_Var
 	static void RegisterVarPropertySerializer(FName CPPTypeName, VarPropertySerializer Serializer);
 	static void UnregisterVarPropertySerializer(FName CPPTypeName);
 
-	bool CopyGeneric(UTG_Expression* Owner, const FTG_Argument& Arg, bool CopyVarToProperty, int Index = -1);
+	bool CopyGeneric(UTG_Expression* Owner, const FTG_Argument& Arg, bool CopyVarToProperty);
 
 	// Map of per type serializer for the var to/from an Archive
 	struct VarArchiveSerialInfo
@@ -98,10 +98,9 @@ struct TEXTUREGRAPH_API FTG_Var
 	}
 
 public:
-	FTG_Var();
-	FTG_Var(FTG_Id InPinUuid);
-	FTG_Var(const FTG_Var& InVar);
-
+	FTG_Var()									{}
+	FTG_Var(FTG_Id InPinUuid)					: PinId(InPinUuid) {}
+	FTG_Var(const FTG_Var& InVar)				: PinId(InVar.PinId), Concept(InVar.Concept) {}
 	FTG_Var& operator = (const FTG_Var& InVar) { PinId = InVar.PinId; Concept = InVar.Concept; return *this; }
 
 	void ShareData(const FTG_Var& InVar)
@@ -116,8 +115,6 @@ public:
 
 	// Check if the Var has No Data allocated
 	bool IsEmpty() const { return !Concept; } 
-	bool IsArray() const { return Concept && Concept->IsArray(); }
-	void SetArray() { check(Concept);  Concept->SetArray(); }
 
 	FString LogValue() const { if (Concept) return Concept->LogValue(); else return TEXT("nullptr"); }
 
@@ -125,14 +122,19 @@ public:
 	
 	// Manage data Arg provide the type name and rely on the VarAllocator map to create the concrete cpp type
 	// If Owner is provided then Var can be initialized from the matching owner's property if found
-	void CopyTo(UTG_Expression* Owner, FTG_Argument& Arg, int Index = -1);
-	void CopyFrom(UTG_Expression* Owner, FTG_Argument& Arg, int Index = -1);
+	void CopyTo(UTG_Expression* Owner, FTG_Argument& Arg);
+	void CopyFrom(UTG_Expression* Owner, FTG_Argument& Arg);
 
-	void CopyTo(FTG_Var* InVar);
+	void CopyTo(FTG_Var* InVar)
+	{
+		if (Concept && InVar)
+		{
+			InVar->Concept = Concept->Clone();
+		}
+	}
 	void CopyFrom(FTG_Var* InVar);
 
 	// Manage the Var Data with the knowledge of the Type
-	void Reset() { Concept = nullptr; }
 	template <class T> void ResetAs() const { Concept = MakeShared<FModel<T>>(); }
 	template <class T> T& GetAs() const
 	{
@@ -173,16 +175,23 @@ private:
 		virtual FString LogValue() = 0;
 		virtual void SetValueFromString(const FString& String) = 0;
 		virtual TSharedPtr<FConcept> Clone() = 0;
-		virtual void SetArray() = 0;
-		virtual bool IsArray() const = 0;
+
+		/// Array related
+		virtual int32 Count() const 
+		{ 
+			return 1; 
+		}
+
+		virtual bool IsArray() 
+		{ 
+			return Count() > 1; 
+		}
 	};
 
 	template <class T>
 	struct TEXTUREGRAPH_API FModel : public FConcept
 	{
 		T Value;
-		bool bIsArray = false;
-
 		FString LogValue() override 
 		{ 
 			return TG_Var_LogValue(Value); 
@@ -197,17 +206,47 @@ private:
 		{
 			auto Ptr = MakeShared<FModel<T>>();
 			Ptr->Value = Value;
-			Ptr->bIsArray = bIsArray;
 			return Ptr;
 		}
+	};
 
-		virtual void SetArray() 
+	template <class T>
+	struct TEXTUREGRAPH_API FModelArray : public FModel<TArray<T> >
+	{
+		using FModelBase = FModel<TArray<T>>;
+		virtual int32 Count() const override
 		{ 
-			bIsArray = true; 
+			return FModelBase::Value.Num(); 
 		}
-		virtual bool IsArray() const 
+		virtual bool IsArray() 
 		{ 
-			return bIsArray; 
+			return true; 
+		}
+
+		FString LogValue() override 
+		{ 
+			FString Log = "[";
+			for (int32 Index = 0; Index < FModelBase::Value.Num() - 1; Index++)
+				Log += (TG_Var_LogValue<T>(FModelBase::Value[Index]) + TEXT(","));
+
+			if (!FModelBase::Value.IsEmpty()) {
+				Log += TG_Var_LogValue<T>(FModelBase::Value[FModelBase::Value.Num() - 1]);
+			}
+
+			Log += TEXT("]");
+
+			return Log; 
+		}
+
+		void SetValueFromString(const FString& StrValue) override 
+		{ 
+			TArray<FString> ArrayValues;
+			StrValue.ParseIntoArray(ArrayValues, TEXT(","));
+			FModelBase::Value.Empty();
+			FModelBase::Value.SetNum(ArrayValues.Num());
+
+			for (int32 Index = 0; Index < ArrayValues.Num(); Index++)
+				TG_Var_SetValueFromString<T>(FModelBase::Value[Index], ArrayValues[Index]);
 		}
 	};
 
