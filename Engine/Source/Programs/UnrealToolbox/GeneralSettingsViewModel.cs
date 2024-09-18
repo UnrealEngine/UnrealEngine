@@ -7,7 +7,7 @@ using EpicGames.Horde;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace HordeToolbox
+namespace UnrealToolbox
 {
 	partial class GeneralSettingsViewModel : ObservableObject, IDisposable
 	{

@@ -2,7 +2,7 @@
 
 using EpicGames.Horde;
 
-namespace HordeToolbox
+namespace UnrealToolbox
 {
 	/// <summary>
 	/// Reference to a Horde client instance. Should be disposed of when done.

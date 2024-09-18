@@ -3,7 +3,7 @@
 using EpicGames.Core;
 using EpicGames.Horde.Tools;
 
-namespace HordeToolbox
+namespace UnrealToolbox
 {
 	/// <summary>
 	/// Describes a tool available to be installed

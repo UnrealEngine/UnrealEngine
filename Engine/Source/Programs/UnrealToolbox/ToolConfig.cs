@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-namespace HordeToolbox
+namespace UnrealToolbox
 {
 	/// <summary>
 	/// Configuration for a tool that can be shown in the launcher

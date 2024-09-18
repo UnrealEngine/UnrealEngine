@@ -2,7 +2,7 @@
 
 #pragma warning disable CS1591
 
-namespace HordeToolbox.Plugins.HordeAgent
+namespace UnrealToolbox.Plugins.HordeAgent
 {
 	public enum AgentMode
 	{

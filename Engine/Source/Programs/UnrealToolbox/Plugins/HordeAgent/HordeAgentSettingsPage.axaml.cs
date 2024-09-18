@@ -2,7 +2,7 @@
 
 using Avalonia.Controls;
 
-namespace HordeToolbox.Plugins.HordeAgent
+namespace UnrealToolbox.Plugins.HordeAgent
 {
 	partial class HordeAgentSettingsPage : UserControl
 	{

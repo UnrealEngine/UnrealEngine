@@ -2,7 +2,7 @@
 
 using Avalonia.Controls;
 
-namespace HordeToolbox
+namespace UnrealToolbox
 {
 	partial class GeneralSettingsPage : UserControl, IDisposable
 	{

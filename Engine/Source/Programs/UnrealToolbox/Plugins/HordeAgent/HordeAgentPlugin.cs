@@ -11,7 +11,7 @@ using FluentAvalonia.UI.Controls;
 using HordeAgent;
 using Microsoft.Win32;
 
-namespace HordeToolbox.Plugins.HordeAgent
+namespace UnrealToolbox.Plugins.HordeAgent
 {
 	class HordeAgentPlugin : ITrayAppPlugin
 	{

@@ -4,7 +4,7 @@ using Avalonia.Controls;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace HordeToolbox
+namespace UnrealToolbox
 {
 	record class SettingsContext(Window? SettingsWindow, IServiceProvider ServiceProvider)
 	{
