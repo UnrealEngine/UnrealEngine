@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Channel.h"
+#include "Trace/Detail/Atomic.h"
 
 #if TRACE_PRIVATE_MINIMAL_ENABLED
 
@@ -14,7 +15,7 @@ extern TRACELOG_API FChannel& TraceLogChannel;
 ////////////////////////////////////////////////////////////////////////////////
 inline bool FChannel::IsEnabled() const
 {
-	return Enabled >= 0;
+	return Private::AtomicLoadRelaxed((volatile int32*) &Enabled) >= 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
