@@ -121,6 +121,9 @@ namespace UnrealToolbox
 		[ObservableProperty]
 		bool _showRemove;
 
+		[ObservableProperty]
+		bool _isBusy;
+
 		internal void UpdateFromModel()
 		{
 			Name = _item.Name;
@@ -141,6 +144,7 @@ namespace UnrealToolbox
 				{
 					Status = $"Updating to {pending.Deployment.Version}...";
 				}
+				IsBusy = true;
 			}
 			else
 			{
@@ -153,6 +157,7 @@ namespace UnrealToolbox
 				{
 					Status = String.Empty;
 				}
+				IsBusy = false;
 			}
 
 			ShowAdd = _item.Latest != null && _item.Current == null;
