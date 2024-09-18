@@ -2030,6 +2030,12 @@ bool FAnimMontageInstance::SimulateAdvance(float DeltaTime, float& InOutPosition
 			}
 			else
 			{
+				// Clamp position to prevent playing past the end of the current section
+				float CurrentSectionStartTime, CurrentSectionEndTime;
+				Montage->GetSectionStartAndEndTime(CurrentSectionIndex, CurrentSectionStartTime, CurrentSectionEndTime);
+
+				InOutPosition = bPlayingForward ? (CurrentSectionEndTime - UE_KINDA_SMALL_NUMBER) : CurrentSectionStartTime;
+
 				// Reached end of last section. Exit.
 				break;
 			}
