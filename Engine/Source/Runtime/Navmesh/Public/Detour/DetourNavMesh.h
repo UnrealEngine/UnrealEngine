@@ -30,6 +30,10 @@
 
 NAVMESH_API DECLARE_LOG_CATEGORY_EXTERN(LogDetour, Log, All);
 
+#if WITH_NAVMESH_SEGMENT_LINKS
+NAVMESH_API DECLARE_LOG_CATEGORY_EXTERN(LogSegmentLink, Warning, All);
+#endif
+
 // Note: If you want to use 64-bit refs, change the types of both dtPolyRef & dtTileRef.
 // It is also recommended that you change dtHashRef() to a proper 64-bit hash.
 
@@ -266,8 +270,8 @@ struct dtBVNode
 };
 
 //@UE BEGIN
-// This is an unsupported feature and has not been finished to production quality.
 #if WITH_NAVMESH_SEGMENT_LINKS
+/// This is an experimental feature and has not been finished to production quality.
 struct dtOffMeshSegmentConnection
 {
 	dtReal startA[3];				///< Start point of segment A
@@ -391,7 +395,7 @@ struct dtMeshHeader
 	unsigned short detailTriCount;		///< The number of triangles in the detail mesh.
 	unsigned short bvNodeCount;			///< The number of bounding volume nodes. (Zero if bounding volumes are disabled.)
 	unsigned short offMeshConCount;		///< The number of point type off-mesh connections.
-	unsigned short offMeshBase;			///< The index of the first polygon which is an point type off-mesh connection.
+	unsigned short offMeshBase;			///< The index of the first polygon which is a point type off-mesh connection.
 
 	//@UE BEGIN
 #if WITH_NAVMESH_SEGMENT_LINKS
@@ -528,6 +532,15 @@ public:
 	///  @param[out]	result		The tile reference. (If the tile was succesfully added.) [opt]
 	/// @return The status flags for the operation.
 	NAVMESH_API dtStatus addTile(unsigned char* data, int dataSize, int flags, dtTileRef lastRef, dtTileRef* result);
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+	/// Create segment link connections within a tile.
+	///  @param[in]		tileRef						The tileRef of the tile owning the segment link connections.
+	///  @param[in]		maxSkippedNeighborTiles		The max number of neighbor indices that can be held in skippedNeighborTiles.
+	///  @param[out]	skippedNeighborTiles		Array containing the indices of the neighbor tiles processed.
+	///  @param[out]	numSkippedNeighborTiles		The number of neighbor tiles skipped during link connection.
+	NAVMESH_API void processSegmentLinksForTile(dtTileRef tileRef, unsigned int maxSkippedNeighborTiles, dtTileRef* skippedNeighborTiles, unsigned int& numSkippedNeighborTiles);
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 	
 	/// Removes the specified tile from the navigation mesh.
 	///  @param[in]		ref			The reference of the tile to remove.
@@ -594,6 +607,12 @@ public:
 	/// @return The tile for the specified reference, or null if the 
 	///		reference is invalid.
 	NAVMESH_API const dtMeshTile* getTileByRef(dtTileRef ref) const;
+
+	/// Gets the tile for the specified tile reference.
+	///  @param[in]	ref		The tile reference of the tile to retrieve.
+	/// @return The tile for the specified reference, or null if the 
+	///		reference is invalid.
+	NAVMESH_API dtMeshTile* getMutableTileByRef(dtTileRef ref) const;
 	
 	/// The maximum number of tiles supported by the navigation mesh.
 	/// @return The maximum number of tiles supported by the navigation mesh.
@@ -824,7 +843,7 @@ public:
 #endif // WITH_NAVMESH_CLUSTER_LINKS
 
 	/// Helper for creating links in off-mesh connections
-	NAVMESH_API void linkOffMeshHelper(dtMeshTile* tile0, unsigned int polyIdx0, dtMeshTile* tile1, unsigned int polyIdx1, unsigned char side, unsigned char edge);
+	NAVMESH_API void linkOffMeshHelper(dtMeshTile* tile0, unsigned int polyIdx0, const dtMeshTile* tile1, unsigned int polyIdx1, unsigned char side, unsigned char edge);
 
 	inline bool isEmpty() const
 	{

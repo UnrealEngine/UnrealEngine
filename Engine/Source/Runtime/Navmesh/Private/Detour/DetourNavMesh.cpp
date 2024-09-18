@@ -25,6 +25,10 @@
 
 DEFINE_LOG_CATEGORY(LogDetour);
 
+#if WITH_NAVMESH_SEGMENT_LINKS
+DEFINE_LOG_CATEGORY(LogSegmentLink);
+#endif
+
 //@UE BEGIN Adding support for memory tracking.
 static dtStatsPostAddTileFunc* sAddTileFunc = nullptr;
 static dtStatsPreRemoveTileFunc* sRemoveTileFunc = nullptr;
@@ -346,15 +350,26 @@ struct dtOffMeshSegmentTileIntersection
 
 struct dtOffMeshSegmentIntersectionLink
 {
-	dtReal t;
+	// Links connect intersection points on different segments so the t values for both edge
+	// segments are needed to retrieve the correct intersection points later.
+	dtReal tA, tB;
 	unsigned int polyA, polyB;
 	dtMeshTile* tileA;
 	dtMeshTile* tileB;
 };
 
+// This class stores pairs of intersection links.
+// The pairs found will be sorted by relative t values and then converted into segment parts in order.
+struct dtOffMeshSegmentIntersectionLinkPair
+{
+	dtOffMeshSegmentIntersectionLink links[2];
+};
+
 struct dtOffMeshSegmentPart
 {
-	dtReal t0, t1;
+	// Separate t values for A and B edges.
+	// Parts are formed from two unique segments requiring their own t values to retrieve the correct end points from the original segments.
+	dtReal tA0, tA1, tB0, tB1;
 	unsigned short vA0, vA1, vB0, vB1;
 	unsigned int polyA, polyB;
 	dtMeshTile* tileA;
@@ -384,30 +399,40 @@ static bool isPolyIntersectingSegment(const dtMeshTile* tile, int polyIdx,
 	return dtIntersectSegmentPoly2D(spos, epos, verts, poly->vertCount, tmin, tmax, smin, smax);
 }
 
-static void addSegmentIntersections(dtOffMeshSegmentIntersection* isec, dtOffMeshSegmentIntersection* list, int& nlist)
+static void addSegmentIntersections(const dtOffMeshSegmentIntersection* isec, dtOffMeshSegmentIntersection* list, int& nlist)
 {
+	UE_LOG(LogSegmentLink, Log, TEXT("         %hs"), __FUNCTION__);
+	
 	int minIdx = -1;
 	int maxIdx = -1;
 	for (int i = 0; i < nlist; i++)
 	{
-		if (isIntersectionPointEqual(list[i].t, isec[0].t)) minIdx = i;
-		if (isIntersectionPointEqual(list[i].t, isec[1].t)) maxIdx = i;
+		if (isIntersectionPointEqual(list[i].t, isec[0].t))
+			minIdx = i;
+		
+		if (isIntersectionPointEqual(list[i].t, isec[1].t))
+			maxIdx = i;
 	}
 
 	// min = overwrite if exists or add new one
 	if (minIdx < 0)
 	{
+		UE_LOG(LogSegmentLink, Log, TEXT("            %hs minIdx=%i, add seg intersection, tile (%i,%i,%i), poly %i, %f"),
+			__FUNCTION__, minIdx, isec[0].tile->header->x, isec[0].tile->header->y, isec[0].tile->header->layer, isec[0].poly, isec[0].t);
 		list[nlist] = isec[0];
 		nlist++;
 	}
 	else
 	{
+		UE_LOG(LogSegmentLink, Log, TEXT("            %hs override"), __FUNCTION__);
 		list[minIdx] = isec[0];
 	}
 
 	// max = skip if exists or add new one
 	if (maxIdx < 0 && nlist < DT_MAX_OFFMESH_SEGMENT_POINTS)
 	{
+		UE_LOG(LogSegmentLink, Log, TEXT("            %hs maxIdx=%i, add seg intersection, tile (%i,%i,%i), poly %i, %f"),
+			__FUNCTION__, maxIdx, isec[1].tile->header->x, isec[1].tile->header->y, isec[1].tile->header->layer, isec[1].poly, isec[1].t);
 		list[nlist] = isec[1];
 		nlist++;
 	}
@@ -426,15 +451,21 @@ static void gatherSegmentIntersections(dtMeshTile* tile,
 	dtOffMeshSegmentTileIntersection& list)
 {
 	// get all polys intersecting with segment
-	dtReal segBMin[3], segBMax[3], segRad[3] = { radius, walkableClimb, radius };
-	dtVcopy(segBMin, spos);
-	dtVcopy(segBMax, spos);
-	dtVmin(segBMin, epos);
-	dtVmax(segBMax, epos);
-	dtVsub(segBMin, segBMin, segRad);
-	dtVadd(segBMax, segBMax, segRad);
+	
+	UE_LOG(LogSegmentLink, Log, TEXT("      %hs for (%i,%i,%i) segment: start (%0.2f, %0.2f, %0.2f) end (%0.2f, %0.2f, %0.2f)"),
+		__FUNCTION__, tile->header->x, tile->header->y, tile->header->layer,
+		spos[0], spos[1], spos[2], epos[0], epos[1], epos[2]);
 
-	if (!dtOverlapBounds(segBMin, segBMax, tile->header->bmin, tile->header->bmax))
+	// compute bounds including radius
+	dtReal segBoundsMin[3], segBoundsMax[3], segRad[3] = { radius, walkableClimb, radius };
+	dtVcopy(segBoundsMin, spos);
+	dtVcopy(segBoundsMax, spos);
+	dtVmin(segBoundsMin, epos);
+	dtVmax(segBoundsMax, epos);
+	dtVsub(segBoundsMin, segBoundsMin, segRad);
+	dtVadd(segBoundsMax, segBoundsMax, segRad);
+
+	if (!dtOverlapBounds(segBoundsMin, segBoundsMax, tile->header->bmin, tile->header->bmax))
 		return;
 
 	dtOffMeshSegmentIntersection intersec[2];
@@ -454,7 +485,7 @@ static void gatherSegmentIntersections(dtMeshTile* tile,
 		}
 
 		// use simple AABB overlap test first
-		if (dtOverlapBounds(segBMin, segBMax, bmin, bmax))
+		if (dtOverlapBounds(segBoundsMin, segBoundsMax, bmin, bmax))
 		{
 			// mark intersection
 			if (isPolyIntersectingSegment(tile, i, spos, epos, intersec[0].t, intersec[1].t))
@@ -474,12 +505,14 @@ static dtOffMeshSegmentData* initSegmentIntersection(const dtNavMesh& navMesh, d
 {
 	const int segCount = tile->header->offMeshSegConCount;
 	if (segCount <= 0)
-		return NULL;
+		return nullptr;
 
 	dtOffMeshSegmentData* segs = (dtOffMeshSegmentData*)dtAlloc(sizeof(dtOffMeshSegmentData)*segCount, DT_ALLOC_TEMP);
-	if (segs == NULL)
-		return NULL;
+	if (segs == nullptr)
+		return nullptr;
 
+	UE_LOG(LogSegmentLink, Log, TEXT("   %hs for tile (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+	
 	memset(segs, 0, sizeof(dtOffMeshSegmentData)*segCount);
 	for (int i = 0; i < segCount; i++)
 	{
@@ -493,9 +526,9 @@ static dtOffMeshSegmentData* initSegmentIntersection(const dtNavMesh& navMesh, d
 	return segs;
 }
 
-static void appendSegmentIntersection(const dtNavMesh& navMesh, dtOffMeshSegmentData* seg, dtMeshTile* tile, dtMeshTile* nei)
+static void appendSegmentIntersection(const dtNavMesh& navMesh, dtOffMeshSegmentData* seg, const dtMeshTile* tile, dtMeshTile* nei)
 {
-	if (seg == NULL)
+	if (seg == nullptr)
 		return;
 
 	for (int i = 0; i < tile->header->offMeshSegConCount; i++)
@@ -507,146 +540,228 @@ static void appendSegmentIntersection(const dtNavMesh& navMesh, dtOffMeshSegment
 	}
 }
 
-int segmentIntersectionLinkSorter(const void* i1, const void* i2)
+int segmentIntersectionLinkPairSorter(const void* i1, const void* i2)
 {
-	// lesser "t" goes first
-	const dtOffMeshSegmentIntersectionLink* a = (const dtOffMeshSegmentIntersectionLink*)i1;
-	const dtOffMeshSegmentIntersectionLink* b = (const dtOffMeshSegmentIntersectionLink*)i2;
-	return (a->t < b->t) ? -1 : (a->t > b->t) ? 1 : 0;
+	// lesser combined "t" goes first
+	const dtOffMeshSegmentIntersectionLinkPair* first = (const dtOffMeshSegmentIntersectionLinkPair*)i1;
+	const dtOffMeshSegmentIntersectionLinkPair* second = (const dtOffMeshSegmentIntersectionLinkPair*)i2;
+
+	const int tFirst = (first->links[1].tA - first->links[0].tA) + (first->links[1].tB - first->links[0].tB);
+	const int tSecond = (second->links[1].tA - second->links[0].tA) + (second->links[1].tB - second->links[0].tB);
+
+	return (tFirst < tSecond) ? -1 : (tFirst > tSecond) ? 1 : 0;
 }
 
 int segmentPartSorter(const void* i1, const void* i2)
 {
-	// higher length (t1-t0) goes first
+	// higher combined relative edge length ((tA1-tA0) + (tB1-tB0)) goes first
 	const dtOffMeshSegmentPart* a = (const dtOffMeshSegmentPart*)i1;
 	const dtOffMeshSegmentPart* b = (const dtOffMeshSegmentPart*)i2;
-	const dtReal lenA = a->t1 - a->t0;
-	const dtReal lenB = b->t1 - b->t0;
+	const dtReal lenA = (a->tA1 - a->tA0) + (a->tB1 - a->tB0);
+	const dtReal lenB = (b->tA1 - b->tA0) + (b->tB1 - b->tB0);
 	return (lenA > lenB) ? -1 : (lenA < lenB) ? 1 : 0;
 }
 
-static unsigned int findMatchingSegmentIntersection(const dtReal t, const dtOffMeshSegmentIntersection* points, const int npoints, bool bAllowExisting)
+// Advance the index into the specified list skipping over sections of the segment that do not intersect any polygons.
+// 
+// In this image, intersection points are defined with an X. The first two intersection points are owned by PolyA. The fact
+// that both points are owned by the same poly signals that there is no polygon that shares the edge where the intersection occurs.
+// If PolyA and PolyB shared the edge where the second intersection occurred, then PolyB would be the owner of the second
+// intersection point and we would know that there is no gap.
+// 
+//          PolyA           Gap           PolyB
+//      ##############               ##############
+//      #            #               #            #
+//      #            #               #            #
+//      #            # ----Skip----> #            #
+//  ----X------------X---------------X------------X---->
+//      #            #               #            #
+//      #            #               #            #
+//      ##############               ##############
+//
+static void advanceListIndex(int& listIndex, const dtOffMeshSegmentTileIntersection& list)
 {
-	if (npoints < 1 || t < points[0].t || t > points[npoints - 1].t)
-		return DT_INVALID_SEGMENT;
-
-	unsigned int seg = DT_INVALID_SEGMENT;
-	for (int i = 1; i < npoints; i++)
+	unsigned int lastPoly = list.points[listIndex].poly;
+	const dtMeshTile* lastTile = list.points[listIndex].tile;
+	if (++listIndex < list.npoints)
 	{
-		if (t <= points[i].t)
+		unsigned int nextPoly = list.points[listIndex].poly;
+		const dtMeshTile* nextTile = list.points[listIndex].tile;
+		// The next intersection point will be owned by a different poly if the segment continues directly into another polygon on the navmesh.
+		// Otherwise, there is a gap and we should not link any part of a segment that intersects a gap.
+		if (lastPoly == nextPoly && lastTile == nextTile)
 		{
-			if (bAllowExisting || (!isIntersectionPointEqual(t, points[i].t) && !isIntersectionPointEqual(t, points[i-1].t)))
-			{
-				if (i < 2 || points[i - 2].poly != points[i - 1].poly)
-					seg = i - 1;
-			}
-
-			return seg;
+			// This there is a gap between the previous poly intersected and the next poly intersected by this segment.
+			// Advance one more index to get to the next poly that is intersected.
+			++listIndex;
 		}
 	}
-
-	return seg;
 }
 
-static bool canConnectSegmentPart(unsigned int startPoly, unsigned int endPoly,
-	const dtMeshTile* startTile, const dtMeshTile* endTile,
-	const dtOffMeshSegmentIntersection* points, const int npoints)
+// This function matches points in listA with points in listB that can form a pair of links that can later be converted into segment parts.
+// Points in the longer list will be shared with other pairs at most once, but points in the shorter list might be shared as many times
+// as it takes to create a link to every point in the shorter list.
+// The number of link pairs found is returned.
+static int findSegmentIntersectionLinkPairs(const dtOffMeshSegmentTileIntersection& listA, const dtOffMeshSegmentTileIntersection& listB, dtOffMeshSegmentIntersectionLinkPair* outLinkPairs)
 {
-	if ((startPoly != endPoly || startTile != endTile) && (npoints > 1))
+	// Each points array needs at least two points to create at least one pair of segment links.
+	if (listA.npoints < 2 || listB.npoints < 2)
 	{
-		for (int i = 1; i < npoints; i++)
-		{
-			if (points[i-1].poly == points[i].poly &&
-				points[i-1].tile == points[i].tile &&
-				startPoly == points[i].poly &&
-				startTile == points[i].tile)
-			{
-				return false;
-			}
-		}
+		return 0;
 	}
 
-	return true;
+	int nPairs = 0;
+	int indexA = 0;
+	int indexB = 0;
+
+	// Determine aliases to A and B specific data based on the length of the lists involved.
+	bool bListAisLonger = listA.npoints > listB.npoints;
+	const dtOffMeshSegmentTileIntersection& longerList = bListAisLonger ? listA : listB;
+	const dtOffMeshSegmentTileIntersection& shorterList = bListAisLonger ? listB : listA;
+	int& longerListIndex = bListAisLonger ? indexA : indexB;
+	int& shorterListIndex = bListAisLonger ? indexB : indexA;
+
+	// Lambda function for convenience to create link pairs.
+	auto createSegmentIntersectionLinkPair = [&outLinkPairs, &nPairs, &listA, &listB, &indexA, &indexB]()
+	{
+		dtOffMeshSegmentIntersectionLink& firstLink = outLinkPairs[nPairs].links[0];
+		firstLink.tA = listA.points[indexA].t;
+		firstLink.polyA = listA.points[indexA].poly;
+		firstLink.tileA = listA.points[indexA].tile;
+		firstLink.tB = listB.points[indexB].t;
+		firstLink.polyB = listB.points[indexB].poly;
+		firstLink.tileB = listB.points[indexB].tile;
+
+		dtOffMeshSegmentIntersectionLink& secondLink = outLinkPairs[nPairs].links[1];
+		secondLink.tA = listA.points[indexA + 1].t;
+		secondLink.polyA = listA.points[indexA + 1].poly;
+		secondLink.tileA = listA.points[indexA + 1].tile;
+		secondLink.tB = listB.points[indexB + 1].t;
+		secondLink.polyB = listB.points[indexB + 1].poly;
+		secondLink.tileB = listB.points[indexB + 1].tile;
+
+		nPairs++;
+	};
+
+	// Create the first pair of links which is guaranteed to connect the first two points in listA with the first two points in listB.
+	createSegmentIntersectionLinkPair();
+
+	// Advance to the next point in the longer list looking for the next pair of links.
+	advanceListIndex(longerListIndex, longerList);
+
+	// Iterate over the longer list since it is known that the pair of points used in the longer list will increment after each segment link pair is created.
+	while (longerListIndex < longerList.npoints - 1)
+	{
+		// Calculate the number of points remaining in each list that have not been considered for pairing yet.
+		const int numRemainingLongListPoints = longerList.npoints - longerListIndex - 2;
+		const int numRemainingShortListPoints = shorterList.npoints - shorterListIndex - 2;
+
+		// Determine if the index to the pair of points used in the shorter list should increment based on
+		// which points in the shorter list have closer t values to the current points in the longer list.
+		if (numRemainingShortListPoints > 0)
+		{
+			// Ensure every point in the shorter list also gets a connection to a point in the longer list regardless of t values.
+			if (numRemainingShortListPoints > numRemainingLongListPoints)
+			{
+				advanceListIndex(shorterListIndex, shorterList);
+			}
+			else
+			{
+				int currentTDiff = dtAbs(longerList.points[longerListIndex].t - shorterList.points[shorterListIndex].t) +
+					dtAbs(longerList.points[longerListIndex + 1].t - shorterList.points[shorterListIndex + 1].t);
+
+				int nextTDiff = dtAbs(longerList.points[longerListIndex].t - shorterList.points[shorterListIndex + 1].t) +
+					dtAbs(longerList.points[longerListIndex + 1].t - shorterList.points[shorterListIndex + 2].t);
+
+				if (nextTDiff < currentTDiff)
+				{
+					// The next pair of points in the shorter list are more appropriate to link to the current points in the longer list.
+					advanceListIndex(shorterListIndex, shorterList);
+				}
+			}
+		}
+
+		// Create the next pair of segment intersection links based on the currently selected points in both lists.
+		createSegmentIntersectionLinkPair();
+
+		// Advance to the next point in the longer list looking for the next pair of links.
+		advanceListIndex(longerListIndex, longerList);
+	}
+
+	return nPairs;
 }
 
-static unsigned short findOrAddUniqueValue(dtReal v, dtReal* arr, unsigned short& narr)
+static unsigned short findOrAddUniqueValue(dtReal value, dtReal* array, unsigned short& narray)
 {
-	for (unsigned short i = 0; i < narr; i++)
+	for (unsigned short i = 0; i < narray; i++)
 	{
-		if (arr[i] == v)
+		if (array[i] == value)
 			return i;
 	}
 
-	const unsigned short pos = narr;
-	arr[pos] = v;
-	narr++;
+	const unsigned short pos = narray;
+	array[pos] = value;
+	narray++;
 	return pos;
 }
 
-static void createSegmentParts(dtMeshTile* tile, const dtOffMeshSegmentData& segData,
+static void createSegmentParts(const dtMeshTile* tile, const dtOffMeshSegmentData& segData,
 	dtOffMeshSegmentPart* parts, const int maxParts, int& nparts, unsigned short& nverts)
 {
 	if (segData.listA.npoints <= 0 && segData.listB.npoints <= 0)
 		return;
 
-	const int maxLinks = DT_MAX_OFFMESH_SEGMENT_POINTS * 2;
-	dtOffMeshSegmentIntersectionLink links[maxLinks];
-	memset(links, 0, sizeof(dtOffMeshSegmentIntersectionLink)*maxLinks);
-	int nlinks = 0;
+	UE_LOG(LogSegmentLink, Log, TEXT("   %hs (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+	
+	// Create dtOffMeshSegmentIntersectionLinkPair list.
+	const int maxLinkPairs = DT_MAX_OFFMESH_SEGMENT_POINTS - 1;
+	dtOffMeshSegmentIntersectionLinkPair linkPairs[maxLinkPairs];
+	memset(linkPairs, 0, sizeof(dtOffMeshSegmentIntersectionLinkPair) * maxLinkPairs);
 
-	// match from A to B
-	for (int i = 0; i < segData.listA.npoints; i++)
+	int nlinkPairs = findSegmentIntersectionLinkPairs(segData.listA, segData.listB, linkPairs);
+
+	// There needs to be at least one pair of links to create a segment part.
+	if (nlinkPairs < 1)
 	{
-		unsigned int idxB = findMatchingSegmentIntersection(segData.listA.points[i].t, segData.listB.points, segData.listB.npoints, true);
-		if (idxB != DT_INVALID_SEGMENT)
-		{
-			links[nlinks].t = segData.listA.points[i].t;
-			links[nlinks].polyA = segData.listA.points[i].poly;
-			links[nlinks].polyB = segData.listB.points[idxB].poly;
-			links[nlinks].tileA = segData.listA.points[i].tile;
-			links[nlinks].tileB = segData.listB.points[idxB].tile;
-			nlinks++;
-		}
-	}
-
-	// match from B to A
-	for (int i = 0; i < segData.listA.npoints; i++)
-	{
-		unsigned int idxA = findMatchingSegmentIntersection(segData.listB.points[i].t, segData.listA.points, segData.listA.npoints, false);
-		if (idxA != DT_INVALID_SEGMENT)
-		{
-			links[nlinks].t = segData.listB.points[i].t;
-			links[nlinks].polyA = segData.listA.points[idxA].poly;
-			links[nlinks].polyB = segData.listB.points[i].poly;
-			links[nlinks].tileA = segData.listA.points[idxA].tile;
-			links[nlinks].tileB = segData.listB.points[i].tile;
-			nlinks++;
-		}
-	}
-
-	if (nlinks < 2)
 		return;
+	}
 
-	// sort positions
-	qsort(links, nlinks, sizeof(dtOffMeshSegmentIntersectionLink), segmentIntersectionLinkSorter);
+	UE_LOG(LogSegmentLink, Log, TEXT("   %hs %i nlinkPairs"), __FUNCTION__, nlinkPairs);
+
+	qsort(linkPairs, nlinkPairs, sizeof(dtOffMeshSegmentIntersectionLinkPair), segmentIntersectionLinkPairSorter);
 
 	// create segments
 	memset(parts, 0, sizeof(dtOffMeshSegmentPart)*maxParts);
 	nparts = 0;
 
-	for (int i = 1; i < nlinks; i++)
+	// Create segment parts for link pairs that belong to the current tile.
+	for (int i = 0; i < nlinkPairs; i++)
 	{
-		if (links[i-1].tileA == tile || links[i-1].tileB == tile ||
-			links[i  ].tileA == tile || links[i  ].tileB == tile ||
-			canConnectSegmentPart(links[i-1].polyA, links[i].polyA, links[i-1].tileA, links[i].tileA, segData.listA.points, segData.listA.npoints))
+		const dtOffMeshSegmentIntersectionLinkPair& linkPair = linkPairs[i];
+		
+		if (linkPair.links[0].tileA == tile || linkPair.links[0].tileB == tile ||
+			linkPair.links[1].tileA == tile || linkPair.links[1].tileB == tile)
 		{
-			parts[nparts].t0 = links[i-1].t;
-			parts[nparts].t1 = links[i].t;
-			parts[nparts].polyA = links[i-1].polyA;
-			parts[nparts].polyB = links[i-1].polyB;
-			parts[nparts].tileA = links[i-1].tileA;
-			parts[nparts].tileB = links[i-1].tileB;
+			dtOffMeshSegmentPart& part = parts[nparts];
+
+			part.tA0 = linkPair.links[0].tA;
+			part.tA1 = linkPair.links[1].tA;
+			part.tB0 = linkPair.links[0].tB;
+			part.tB1 = linkPair.links[1].tB;
+			part.polyA = linkPair.links[0].polyA;
+			part.polyB = linkPair.links[0].polyB;
+			part.tileA = linkPair.links[0].tileA;
+			part.tileB = linkPair.links[0].tileB;
+
 			nparts++;
+			
+			UE_LOG(LogSegmentLink, Log, TEXT("   %hs seg part %i created tA: %f, %f, tb: %f, %f, tileA (%i,%i,%i), tileB (%i,%i,%i), tile=%p, tileA=%p, tileB=%p"),
+				__FUNCTION__, nparts,
+				part.tA0, part.tA1,
+				part.tB0, part.tB1,
+				part.tileA->header->x, part.tileA->header->y, part.tileA->header->layer,
+				part.tileB->header->x, part.tileB->header->y, part.tileB->header->layer,
+				tile, part.tileA, part.tileB);
 		}
 	}
 
@@ -662,17 +777,25 @@ static void createSegmentParts(dtMeshTile* tile, const dtOffMeshSegmentData& seg
 	unsigned short nPos = 0;
 	for (int i = 0; i < nparts; i++)
 	{
-		parts[i].vA0 = findOrAddUniqueValue(parts[i].t0, uniquePos, nPos);
-		parts[i].vA1 = findOrAddUniqueValue(parts[i].t1, uniquePos, nPos);
+		// Use specific t values for the A segment part.
+		parts[i].vA0 = findOrAddUniqueValue(parts[i].tA0, uniquePos, nPos);
+		parts[i].vA1 = findOrAddUniqueValue(parts[i].tA1, uniquePos, nPos);
 	}
+	
+	dtReal uniquePosB[DT_MAX_OFFMESH_SEGMENT_PARTS*2];
+	unsigned short nPosB = 0;
 
 	for (int i = 0; i < nparts; i++)
 	{
-		parts[i].vB0 = parts[i].vA0 + nPos;
-		parts[i].vB1 = parts[i].vA1 + nPos;
+		// Use specific t values for the B segment part.
+		// B values can also be unique.
+		parts[i].vB0 = findOrAddUniqueValue(parts[i].tB0, uniquePosB, nPosB) + nPos;
+		parts[i].vB1 = findOrAddUniqueValue(parts[i].tB1, uniquePosB, nPosB) + nPos;
 	}
 
-	nverts = nPos * 2;
+	nverts = (nPos + nPosB) * 2;
+	
+	UE_LOG(LogSegmentLink, Log, TEXT("   %hs %i nparts created"), __FUNCTION__, nparts);
 }
 
 static void createSegmentPolys(dtNavMesh* nav, dtMeshTile* tile, dtOffMeshSegmentConnection* con,
@@ -692,10 +815,10 @@ static void createSegmentPolys(dtNavMesh* nav, dtMeshTile* tile, dtOffMeshSegmen
 		dtOffMeshSegmentPart* it = &parts[i];
 
 		// add verts
-		dtVmad(&tile->verts[(vertBase+it->vA0)*3], con->startA, lenA, it->t0);
-		dtVmad(&tile->verts[(vertBase+it->vA1)*3], con->startA, lenA, it->t1);
-		dtVmad(&tile->verts[(vertBase+it->vB0)*3], con->startB, lenB, it->t0);
-		dtVmad(&tile->verts[(vertBase+it->vB1)*3], con->startB, lenB, it->t1);
+		dtVmad(&tile->verts[(vertBase+it->vA0)*3], con->startA, lenA, it->tA0);
+		dtVmad(&tile->verts[(vertBase+it->vA1)*3], con->startA, lenA, it->tA1);
+		dtVmad(&tile->verts[(vertBase+it->vB0)*3], con->startB, lenB, it->tB0);
+		dtVmad(&tile->verts[(vertBase+it->vB1)*3], con->startB, lenB, it->tB1);
 
 		// add poly
 		dtPoly* poly = &tile->polys[polyBase + i];
@@ -718,10 +841,12 @@ static void createSegmentPolys(dtNavMesh* nav, dtMeshTile* tile, dtOffMeshSegmen
 
 static void createSegmentLinks(dtNavMesh* nav, dtOffMeshSegmentData* seg, dtMeshTile* tile)
 {
-	if (seg == NULL)
+	if (seg == nullptr)
 		return;
 
-	unsigned short vertBase = (unsigned short)tile->header->offMeshSegVertBase;
+	UE_LOG(LogSegmentLink, Log, TEXT("%hs (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+
+	unsigned short vertBase = tile->header->offMeshSegVertBase;
 	int polyBase = tile->header->offMeshSegPolyBase;
 	for (int i = 0; i < tile->header->offMeshSegConCount; i++)
 	{
@@ -739,7 +864,11 @@ static void createSegmentLinks(dtNavMesh* nav, dtOffMeshSegmentData* seg, dtMesh
 
 		createSegmentPolys(nav, tile, &con, parts, nparts, vertBase, polyBase);
 		vertBase += nverts;
-		polyBase += nparts;
+
+		// The polys array is allocated enough memory to contain the max off-mesh segment parts when it is created.
+		// Therefore, polyBase must be incremented by the max off-mesh segment parts count for subsequent connections to access the correct data.
+		// See dtCreateNavMeshData for polys array creation and initialization.
+		polyBase += DT_MAX_OFFMESH_SEGMENT_PARTS;
 	}
 }
 #endif // WITH_NAVMESH_SEGMENT_LINKS
@@ -1124,7 +1253,7 @@ void dtNavMesh::connectExtLinks(dtMeshTile* tile, dtMeshTile* target, int side, 
 }
 
 //@UE BEGIN
-void dtNavMesh::linkOffMeshHelper(dtMeshTile* tile0, unsigned int polyIdx0, dtMeshTile* tile1, unsigned int polyIdx1, unsigned char side, unsigned char edge)
+void dtNavMesh::linkOffMeshHelper(dtMeshTile* tile0, unsigned int polyIdx0, const dtMeshTile* tile1, unsigned int polyIdx1, unsigned char side, unsigned char edge)
 {
 	dtPoly* poly0 = &tile0->polys[polyIdx0];
 
@@ -1865,10 +1994,6 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 
 	connectIntLinks(tile);
 	baseOffMeshLinks(tile);
-	
-#if WITH_NAVMESH_SEGMENT_LINKS
-	dtOffMeshSegmentData* segList = initSegmentIntersection(*this, tile);
-#endif // WITH_NAVMESH_SEGMENT_LINKS
 
 	// Create connections with neighbour tiles.
 	ReadTilesHelper TileArray;
@@ -1890,9 +2015,6 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 		{
 			connectExtLinks(tile, neis[j], -1, bHasClusters);
 			connectExtLinks(neis[j], tile, -1, bHasClusters);
-#if WITH_NAVMESH_SEGMENT_LINKS
-			appendSegmentIntersection(*this, segList, tile, neis[j]);
-#endif // WITH_NAVMESH_SEGMENT_LINKS
 			connectExtOffMeshLinks(tile, neis[j], -1, bHasClusters);
 		}
 		connectExtOffMeshLinks(neis[j], tile, -1, bHasClusters);
@@ -1919,19 +2041,11 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 				connectExtLinks(tile, neis[j], i, bHasClusters);
 				connectExtLinks(neis[j], tile, dtOppositeTile(i), bHasClusters);
 			}
-#if WITH_NAVMESH_SEGMENT_LINKS
-			appendSegmentIntersection(*this, segList, tile, neis[j]);
-#endif // WITH_NAVMESH_SEGMENT_LINKS
 
 			connectExtOffMeshLinks(tile, neis[j], i, bHasClusters);
 			connectExtOffMeshLinks(neis[j], tile, dtOppositeTile(i), bHasClusters);
 		}
 	}
-
-#if WITH_NAVMESH_SEGMENT_LINKS
-	createSegmentLinks(this, segList, tile);
-	dtFree(segList, DT_ALLOC_TEMP);
-#endif // WITH_NAVMESH_SEGMENT_LINKS
 	
 	if (result)
 		*result = getTileRef(tile);
@@ -1941,6 +2055,98 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 	return DT_SUCCESS;
 }
 //@UE END
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+void dtNavMesh::processSegmentLinksForTile(dtTileRef tileRef, unsigned int maxSkippedNeigborTiles, dtTileRef* skippedNeigborTiles, unsigned int& numSkippedNeighborTiles)
+{
+	dtMeshTile* tile = getMutableTileByRef(tileRef);
+
+	if (tile == nullptr || tile->header == nullptr)
+	{
+		return;
+	}
+
+	const int tileX = tile->header->x;
+	const int tileY = tile->header->y;
+	const unsigned short tileL = tile->header->layer;
+	
+	UE_LOG(LogSegmentLink, Log, TEXT("%hs (%i,%i,%i)"), __FUNCTION__, tile->header->x, tile->header->y, tile->header->layer);
+	
+	// Find list of intersections with tile polys.
+	dtOffMeshSegmentData* segList = initSegmentIntersection(*this, tile);
+
+	if (segList == nullptr)
+	{
+		return;
+	}
+
+	numSkippedNeighborTiles = 0;
+
+	// Create connections with neighbour tiles.
+	ReadTilesHelper TileArray;
+
+	// Connect with layers in current tile.
+	UE_LOG(LogSegmentLink, Log, TEXT("   %hs Connect with layers in current tile."), __FUNCTION__);
+	int nneis = getTileCountAt(tileX, tileY);
+	dtMeshTile** neis = TileArray.PrepareArray(nneis);
+	getTilesAt(tileX, tileY, neis, nneis);
+	for (int j = 0; j < nneis; ++j)
+	{
+		dtMeshTile* neiTile = neis[j];
+		if (neiTile != tile && neiTile->header)
+		{
+			const int neiX = neiTile->header->x;
+			const int neiY = neiTile->header->y;
+			const unsigned short neiL = neiTile->header->layer;
+ 			if (neiX < tileX && neiY < tileY && neiL < tileL)
+			{
+				if (numSkippedNeighborTiles < maxSkippedNeigborTiles)
+				{
+					skippedNeigborTiles[numSkippedNeighborTiles] = getTileRef(neis[j]);
+				}
+				++numSkippedNeighborTiles;
+				continue;
+			}
+
+			appendSegmentIntersection(*this, segList, tile, neis[j]);
+		}
+	}
+
+	// Connect with neighbour tiles.
+	UE_LOG(LogSegmentLink, Log, TEXT("   %hs Connect with neighbour tiles."), __FUNCTION__);
+	for (int i = 0; i < 8; ++i)
+	{
+		nneis = getNeighbourTilesCountAt(tileX, tileY, i);
+		neis = TileArray.PrepareArray(nneis);
+		getNeighbourTilesAt(tileX, tileY, i, neis, nneis);
+
+		for (int j = 0; j < nneis; ++j)
+		{
+			dtMeshTile* neiTile = neis[j];
+			if (neiTile->header)
+			{
+				const int neiX = neiTile->header->x;
+				const int neiY = neiTile->header->y;
+				const unsigned short neiL = neiTile->header->layer;
+				if (neiX < tileX && neiY < tileY && neiL < tileL)
+				{
+					if (numSkippedNeighborTiles < maxSkippedNeigborTiles)
+					{
+						skippedNeigborTiles[numSkippedNeighborTiles] = getTileRef(neis[j]);
+					}
+					++numSkippedNeighborTiles;
+					continue;
+				}
+
+				appendSegmentIntersection(*this, segList, tile, neis[j]);
+			}
+		}
+	}
+
+	createSegmentLinks(this, segList, tile);
+	dtFree(segList, DT_ALLOC_TEMP);
+}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 
 const dtMeshTile* dtNavMesh::getTileAt(const int x, const int y, const int layer) const
 {
@@ -2097,6 +2303,20 @@ const dtMeshTile* dtNavMesh::getTileByRef(dtTileRef ref) const
 	if ((int)tileIndex >= m_maxTiles)
 		return 0;
 	const dtMeshTile* tile = &m_tiles[tileIndex];
+	if (tile->salt != tileSalt)
+		return 0;
+	return tile;
+}
+
+dtMeshTile* dtNavMesh::getMutableTileByRef(dtTileRef ref) const
+{
+	if (!ref)
+		return 0;
+	unsigned int tileIndex = decodePolyIdTile((dtPolyRef)ref);
+	unsigned int tileSalt = decodePolyIdSalt((dtPolyRef)ref);
+	if ((int)tileIndex >= m_maxTiles)
+		return 0;
+	dtMeshTile* tile = &m_tiles[tileIndex];
 	if (tile->salt != tileSalt)
 		return 0;
 	return tile;
@@ -2437,6 +2657,8 @@ dtStatus dtNavMesh::restoreTileState(dtMeshTile* tile, const unsigned char* data
 /// inside a normal polygon. So an off-mesh connection is "entered" from a 
 /// normal polygon at one of its endpoints. This is the polygon identified by 
 /// the prevRef parameter.
+/// For segment links, find the starting position closest to currentPos return the end position closest to that starting position.
+/// If currentPos is not provided, use the midpoint on the starting edge as the starting position.
 dtStatus dtNavMesh::getOffMeshConnectionPolyEndPoints(dtPolyRef prevRef, dtPolyRef polyRef, const dtReal* currentPos, dtReal* startPos, dtReal* endPos) const
 {
 	unsigned int salt, it, ip;
@@ -2489,10 +2711,27 @@ dtStatus dtNavMesh::getOffMeshConnectionPolyEndPoints(dtPolyRef prevRef, dtPolyR
 		dtVcopy(start0, &tile->verts[poly->verts[idx0]*3]);
 		dtVcopy(start1, &tile->verts[poly->verts[idx1]*3]);
 		dtReal t = 0;
-		dtDistancePtSegSqr2D(startPos, start0, start1, t);
+		
+		// Find the point on the segment link edge that is closest to the agent's current position.
+		// However, this function can be called with a null currentPos. In that case, just use the midpoint of the edge.
+		if (currentPos != nullptr)
+		{
+			dtDistancePtSegSqr2D(currentPos, start0, start1, t);
+		}
+		else
+		{
+			t = 0.5;
+		}
 
 		dtVlerp(startPos, start0, start1, t);
-		dtVlerp(endPos, &tile->verts[poly->verts[idx2]*3], &tile->verts[poly->verts[idx3]*3], t);
+		
+		// We want to use the shortest path to cross the segment link as this is generally the most sensible thing to do.
+		// This change also matches the change to the string pulling algorithm used by traditional path following.
+		dtReal end0[3], end1[3];
+		dtVcopy(end0, &tile->verts[poly->verts[idx2] * 3]);
+		dtVcopy(end1, &tile->verts[poly->verts[idx3] * 3]);
+		dtDistancePtSegSqr2D(startPos, end0, end1, t);
+		dtVlerp(endPos, end0, end1, t);
 	}
 	else
 #endif // WITH_NAVMESH_SEGMENT_LINKS

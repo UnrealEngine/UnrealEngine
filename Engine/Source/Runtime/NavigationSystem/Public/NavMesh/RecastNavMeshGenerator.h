@@ -1129,6 +1129,11 @@ protected:
 	/** List of dirty tiles currently being regenerated */
 	TNavStatArray<TRunningTileElement<FRecastTileGeneratorWrapper>> RunningDirtyTiles;
 
+#if WITH_NAVMESH_SEGMENT_LINKS
+	/** List of tiles that have been generated but have not completed segment link connections yet */
+	TSet<FNavTileRef> TilesPendingSegmentLinkConnections;
+#endif // WITH_NAVMESH_SEGMENT_LINKS
+
 #if WITH_EDITOR
 	/** List of tiles that were recently regenerated */
 	TNavStatArray<FTileTimestamp> RecentlyBuiltTiles;

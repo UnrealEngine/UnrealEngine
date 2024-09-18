@@ -2506,6 +2506,15 @@ dtStatus dtNavMeshQuery::appendPortals(const int startIdx, const int endIdx, con
 	return DT_IN_PROGRESS;
 }
 
+#if WITH_NAVMESH_SEGMENT_LINKS
+enum class ESegmentLinkPortalEntryTestState : uint8
+{
+	None,
+	Requested,
+	Active
+};
+#endif // WITH_NAVMESH_SEGMENT_LINKS
+
 /// @par
 /// 
 /// This method peforms what is often called 'string pulling'.
@@ -2565,6 +2574,14 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 
 		dtPolyRef leftPolyRef = path[0];
 		dtPolyRef rightPolyRef = path[0];
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+		// Store the entry point to test when entering a segment link portal.
+		dtReal segmentLinkEntryPoint[3];
+
+		// Store the current state of the segment link portal entry test.
+		ESegmentLinkPortalEntryTestState segmentLinkPortalEntryTestState = ESegmentLinkPortalEntryTestState::None;
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 		
 		for (int i = 0; i < pathSize; ++i)
 		{
@@ -2618,8 +2635,9 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 			// Lock moving through segment off-mesh connections
 			if (fromType == DT_POLYTYPE_OFFMESH_SEGMENT)
 			{
-				if (segSwapped)
-					segt = 1.0f - segt;
+				// Use the shortest path to exit the segment link, so just find the point on the exit edge
+				// that is closest to the point used on the entrance edge.
+				dtDistancePtSegSqr2D(segmentLinkEntryPoint, left, right, segt);
 
 				dtReal lockedPortal[3];
 				dtVlerp(lockedPortal, left, right, segt);
@@ -2627,28 +2645,50 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 				dtVcopy(right, lockedPortal);
 			}
 
-			segSwapped = false;
-			if (toType == DT_POLYTYPE_OFFMESH_SEGMENT && i != apexIndex)
+			// The value of seqSwapped should not be calculated if this iteration is occurring due to a segment link portal entry test.
+			// In this case, the value of seqSwapped was previously calculated during the previous iteration.
+			if (segmentLinkPortalEntryTestState == ESegmentLinkPortalEntryTestState::None)
 			{
-				dtReal mid0[3], mid1[3];
-				dtVadd(mid0, portalLeft, portalRight);
-				dtVscale(mid0, mid0, 0.5f);
-				dtVadd(mid1, left, right);
-				dtVscale(mid1, mid1, 0.5f);
-				dtReal dirm[3], dir0[3], dir1[3];
-				dtVsub(dirm, mid1, mid0);
-				dtVsub(dir0, portalLeft, mid0);
-				dtVsub(dir1, left, mid1);
-				const dtReal c0 = dtVperp2D(dirm, dir0);
-				const dtReal c1 = dtVperp2D(dirm, dir1);
-				segSwapped = ((c0 > 0.f) && (c1 < 0.f)) || ((c0 < 0.f) && (c1 > 0.f));
+				segSwapped = false;
+				if (toType == DT_POLYTYPE_OFFMESH_SEGMENT && i != apexIndex)
+				{
+					dtReal mid0[3], mid1[3];
+					dtVadd(mid0, portalLeft, portalRight);
+					dtVscale(mid0, mid0, 0.5f);
+					dtVadd(mid1, left, right);
+					dtVscale(mid1, mid1, 0.5f);
+					dtReal dirm[3], dir0[3], dir1[3];
+					dtVsub(dirm, mid1, mid0);
+					dtVsub(dir0, portalLeft, mid0);
+					dtVsub(dir1, left, mid1);
+					const dtReal c0 = dtVperp2D(dirm, dir0);
+					const dtReal c1 = dtVperp2D(dirm, dir1);
+					segSwapped = ((c0 > 0.f) && (c1 < 0.f)) || ((c0 < 0.f) && (c1 > 0.f));
+				}
 			}
+
 			if (segSwapped)
 			{
 				dtReal tmp[3];
 				dtVcopy(tmp, left);
 				dtVcopy(left, right);
 				dtVcopy(right, tmp);
+			}
+
+			// Handle requested and active segment link portal entry tests.
+			if (toType == DT_POLYTYPE_OFFMESH_SEGMENT && segmentLinkPortalEntryTestState == ESegmentLinkPortalEntryTestState::Requested)
+			{
+				// Lock left and right to test the single segment link entry point.
+				dtVcopy(left, segmentLinkEntryPoint);
+				dtVcopy(right, segmentLinkEntryPoint);
+
+				// The segment link entry point check is now active.
+				segmentLinkPortalEntryTestState = ESegmentLinkPortalEntryTestState::Active;
+			}
+			else
+			{
+				// Segment link entry point check is not active for this iteration.
+				segmentLinkPortalEntryTestState = ESegmentLinkPortalEntryTestState::None;
 			}
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 //@UE END
@@ -2695,7 +2735,8 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 
 					//@UE BEGIN
 #if WITH_NAVMESH_SEGMENT_LINKS
-					if (toType == DT_POLYTYPE_OFFMESH_SEGMENT)
+					// The value of segt has already been calculated in the previous iteration when a segment link portal entry check is active.
+					if (toType == DT_POLYTYPE_OFFMESH_SEGMENT && segmentLinkPortalEntryTestState == ESegmentLinkPortalEntryTestState::None)
 						dtDistancePtSegSqr2D(portalApex, left, right, segt);
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 					//@UE END
@@ -2749,7 +2790,8 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 
 					//@UE BEGIN
 #if WITH_NAVMESH_SEGMENT_LINKS
-					if (toType == DT_POLYTYPE_OFFMESH_SEGMENT)
+					// The value of segt has already been calculated in the previous iteration when a segment link portal entry check is active.
+					if (toType == DT_POLYTYPE_OFFMESH_SEGMENT && segmentLinkPortalEntryTestState == ESegmentLinkPortalEntryTestState::None)
 						dtDistancePtSegSqr2D(portalApex, left, right, segt);
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 					//@UE END
@@ -2766,8 +2808,37 @@ dtStatus dtNavMeshQuery::findStraightPath(const dtReal* startPos, const dtReal* 
 			// Handle entering off-mesh segments
 			if (toType == DT_POLYTYPE_OFFMESH_SEGMENT)
 			{
-				dtDistancePtSegSqr2D(portalApex, left, right, segt);
-				dtVlerp(portalApex, left, right, segt);
+				// Check if the segment link entry point needs to be tested against the current portal apex.
+				if (segmentLinkPortalEntryTestState == ESegmentLinkPortalEntryTestState::None)
+				{
+					// Segment link portal entry test is not needed when the link is being entered directly from
+					// the current apex because there is no current funnel to test against. There is guaranteed
+					// to be a clear path to the segment link portal entry point.
+					if (i == apexIndex)
+					{
+						dtDistancePtSegSqr2D(portalApex, left, right, segt);
+						dtVlerp(portalApex, left, right, segt);
+
+						// segmentLinkEntryPoint still needs to be set to determine the exit point on the other edge of the segment link.
+						dtVcopy(segmentLinkEntryPoint, portalApex);
+					}
+					else
+					{
+						// Calculate the value of segt to use during the segment link portal entry point test.
+						dtDistancePtSegSqr2D(portalApex, left, right, segt);
+
+						// Set the test point for segment link entry instead of portalApex directly.
+						// This point will be used as the new portal apex if it passes the funnel algorithm.
+						dtVlerp(segmentLinkEntryPoint, left, right, segt);
+
+						// Set up the next iteration for the segment link portal test. 
+						segmentLinkPortalEntryTestState = ESegmentLinkPortalEntryTestState::Requested;
+
+						// The current iteration is restarted to perform the segment link portal test.
+						--i;
+						continue;
+					}
+				}
 
 				stat = appendVertex(portalApex, DT_STRAIGHTPATH_OFFMESH_CONNECTION, path[i + 1], result);
 				if (stat != DT_IN_PROGRESS)

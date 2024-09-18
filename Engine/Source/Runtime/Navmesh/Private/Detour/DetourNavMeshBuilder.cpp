@@ -303,7 +303,7 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 
 		memset(offMeshConClass, 0, sizeof(unsigned char)*params->offMeshConCount*2);
 
-		// Find tight heigh bounds, used for culling out off-mesh start locations.
+		// Find tight height bounds, used for culling out off-mesh start locations.
 		dtReal hmin = DT_REAL_MAX;
 		dtReal hmax = -DT_REAL_MAX;
 		
@@ -333,12 +333,15 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 		dtVcopy(bmax, params->bmax);
 		bmin[1] = hmin;
 		bmax[1] = hmax;
-		
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+		// This is to fix an issues observed with dtIntersectSegmentPoly2D. The poly verts need to be in clockwise order.
 		dtReal bverts[3*4];
-		bverts[ 0] = bmin[0]; bverts[ 2] = bmin[2];
-		bverts[ 3] = bmax[0]; bverts[ 5] = bmin[2];
-		bverts[ 6] = bmax[0]; bverts[ 8] = bmax[2];
-		bverts[ 9] = bmin[0]; bverts[11] = bmax[2];
+		bverts[0] = bmin[0]; bverts[2] = bmax[2];
+		bverts[3] = bmax[0]; bverts[5] = bmax[2];
+		bverts[6] = bmax[0]; bverts[8] = bmin[2];
+		bverts[9] = bmin[0]; bverts[11] = bmin[2];
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 
 		for (int i = 0; i < params->offMeshConCount; ++i)
 		{
@@ -362,6 +365,7 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 				if (offMeshConClass[i*2+0] == 0xff)
 					storedOffMeshConCount++;
 			}
+#if WITH_NAVMESH_SEGMENT_LINKS
 			else if (offMeshCon.type & DT_OFFMESH_CON_SEGMENT)
 			{
 				int smin, smax;
@@ -377,6 +381,7 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 					storedOffMeshSegCount++;
 				}
 			}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 		}
 	}
 	

@@ -553,7 +553,7 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 		}
 		
 		NumTiles = TilesToSave.Num();
-		UE_LOG(LogNavigation, VeryVerbose, TEXT("%s Ar.IsSaving() %i tiles in %s."), ANSI_TO_TCHAR(__FUNCTION__), NumTiles, *NavMeshOwner->GetFullName());
+		UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs Ar.IsSaving() %i tiles in %s."), __FUNCTION__, NumTiles, *NavMeshOwner->GetFullName());
 	}
 
 	Ar << NumTiles;
@@ -662,6 +662,13 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 				UE_VLOG(NavMeshOwner, LogNavigation, Error, TEXT("Failed to initialize NavMesh"));
 			}
 
+#if WITH_NAVMESH_SEGMENT_LINKS			
+			// Store the tileRefs when iterating over the tile list.
+			// These will be processed again to add the segment link connections.
+			TArray<dtTileRef> AddedTiles;
+			AddedTiles.Reserve(NumTiles);
+#endif // WITH_NAVMESH_SEGMENT_LINKS			
+
 			for (int i = 0; i < NumTiles; ++i)
 			{
 				dtTileRef TileRef = MAX_uint64;
@@ -679,12 +686,16 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 
 				if (TileData != NULL)
 				{
+#if WITH_NAVMESH_SEGMENT_LINKS					
+					AddedTiles.Add(TileRef);
+#endif
+
 					dtMeshHeader* const TileHeader = (dtMeshHeader*)TileData;
 					Status = DetourNavMesh->addTile(TileData, TileDataSize, DT_TILE_FREE_DATA, TileRef, NULL);
 					if (dtStatusDetail(Status, DT_OUT_OF_MEMORY))
 					{
-						UE_LOG(LogNavigation, Warning, TEXT("%s Failed to add tile (%d,%d:%d), %d tile limit reached in %s. If using FixedTilePoolSize, try increasing the TilePoolSize or using bigger tiles."),
-							ANSI_TO_TCHAR(__FUNCTION__), TileHeader->x, TileHeader->y, TileHeader->layer, DetourNavMesh->getMaxTiles(), *NavMeshOwner->GetFullName());
+						UE_LOG(LogNavigation, Warning, TEXT("%hs Failed to add tile (%d,%d:%d), %d tile limit reached in %s. If using FixedTilePoolSize, try increasing the TilePoolSize or using bigger tiles."),
+							__FUNCTION__, TileHeader->x, TileHeader->y, TileHeader->layer, DetourNavMesh->getMaxTiles(), *NavMeshOwner->GetFullName());
 					}
 
 					// Serialize compressed tile cache layer
@@ -699,6 +710,14 @@ void FPImplRecastNavMesh::Serialize( FArchive& Ar, int32 NavMeshVersion )
 					}
 				}
 			}
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+			// Create segment link connections now that all the tiles have been loaded.
+			for (int i = 0; i < AddedTiles.Num(); ++i)
+			{
+				ProcessSegmentLinksForTile(FNavTileRef(AddedTiles[i]));
+			}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 		}
 	}
 	else if (Ar.IsSaving())
@@ -2098,6 +2117,20 @@ void FPImplRecastNavMesh::UpdateSegmentLinkArea(int32 UserId, uint8 AreaType, ui
 		DetourNavMesh->updateOffMeshSegmentConnectionByUserId(UserId, AreaType, PolyFlags);
 	}
 }
+
+void FPImplRecastNavMesh::ProcessSegmentLinksForTile(FNavTileRef TileRef) const
+{
+	uint32 NumSkippedNeighborTiles;
+	ProcessSegmentLinksForTile(TileRef, 0 /*MaxSkippedNeigborTiles*/, nullptr /*OutSkippedNeigborTiles*/, NumSkippedNeighborTiles);
+}
+
+void FPImplRecastNavMesh::ProcessSegmentLinksForTile(FNavTileRef TileRef, uint32 MaxSkippedNeigborTiles, dtTileRef* OutSkippedNeigborTiles, uint32& OutNumSkippedNeigborTiles) const
+{
+	if (DetourNavMesh)
+	{
+		DetourNavMesh->processSegmentLinksForTile(static_cast<dtTileRef>(TileRef), MaxSkippedNeigborTiles, OutSkippedNeigborTiles, OutNumSkippedNeigborTiles);
+	}
+}
 #endif // WITH_NAVMESH_SEGMENT_LINKS
 
 bool FPImplRecastNavMesh::GetPolyCenter(NavNodeRef PolyID, FVector& OutCenter) const
@@ -2154,6 +2187,16 @@ bool FPImplRecastNavMesh::GetPolyVerts(NavNodeRef PolyID, TArray<FVector>& OutVe
 				const FVector::FReal* V = &Tile->verts[Poly->verts[VertIdx]*3];
 				OutVerts.Add( Recast2UnrVector(V) );
 			}
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+			// Segment polys store each segment edge from left to right.
+			// Therefore, swap the edge stored at indices 2 and 3 to ensure the poly verts
+			// are in proper clockwise order for drawing to avoid twisted segment link polys.
+			if (Poly->getType() == DT_POLYTYPE_OFFMESH_SEGMENT)
+			{
+				OutVerts.SwapMemory(2, 3);
+			}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 
 			return true;
 		}
@@ -2927,8 +2970,8 @@ int32 FPImplRecastNavMesh::GetTilesDebugGeometry(const FRecastNavMeshGenerator* 
 		if (bIsBeingBuilt)
 		{
 			const dtTileRef TileRef = DetourNavMesh->getTileRef(&Tile);
-			UE_LOG(LogNavigation, VeryVerbose, TEXT("%s TileId: %d Salt: %d TileRef: 0x%llx bIsBeingBuilt"),
-				ANSI_TO_TCHAR(__FUNCTION__), DetourNavMesh->decodePolyIdTile(TileRef), DetourNavMesh->decodePolyIdSalt(TileRef), TileRef);	
+			UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs TileId: %d Salt: %d TileRef: 0x%llx bIsBeingBuilt"),
+				__FUNCTION__, DetourNavMesh->decodePolyIdTile(TileRef), DetourNavMesh->decodePolyIdSalt(TileRef), TileRef);	
 		}
 	});
 

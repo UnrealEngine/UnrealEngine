@@ -734,6 +734,10 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category = Generation, config, meta = (ClampMin = "1", UIMin = "1"), AdvancedDisplay)
 	int32 TileNumberHardLimit;
 
+	/** Used when connecting segment links across layers to determine how much memory to allocate to hold skipped layers */
+	UPROPERTY(EditAnywhere, Category = Generation, config, meta = (ClampMin = "1", UIMin = "1"), AdvancedDisplay)
+	int32 ExpectedMaxLayersPerTile;
+
 	UPROPERTY(VisibleAnywhere, Category = Generation, AdvancedDisplay)
 	int32 PolyRefTileBits;
 
@@ -1144,6 +1148,11 @@ public:
 
 	/** called after regenerating tiles */
 	NAVIGATIONSYSTEM_API virtual void OnNavMeshTilesUpdated(const TArray<FNavTileRef>& ChangedTiles);
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+	/** Creates segment link connections for the given tiles. Called after navigation tiles are finished generating. */
+	NAVIGATIONSYSTEM_API virtual void CreateSegmentLinkConnections(TSet<FNavTileRef>& TilesPendingSegmentLinks);
+#endif
 
 	/** Event from generator that navmesh build has finished */
 	NAVIGATIONSYSTEM_API virtual void OnNavMeshGenerationFinished();

@@ -1402,7 +1402,8 @@ struct FOffMeshData
 			});
 		}
 	}
-	
+
+#if WITH_NAVMESH_SEGMENT_LINKS	
 	void AddSegmentLinks(const TArray<FNavigationSegmentLink>& Links, const FTransform& LocalToWorld, int32 AgentIndex, float DefaultSnapHeight)
 	{
 		for (int32 LinkIndex = 0; LinkIndex < Links.Num(); ++LinkIndex)
@@ -1442,6 +1443,7 @@ struct FOffMeshData
 			LinkParams.Add(NewInfo);
 		}
 	}
+#endif // WITH_NAVMESH_SEGMENT_LINKS
 
 protected:
 
@@ -7173,6 +7175,18 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAndGetUpdatedTiles(
 	}
 #endif
 
+#if WITH_NAVMESH_SEGMENT_LINKS
+	const dtNavMesh* DetourMesh = DestNavMesh->GetRecastNavMeshImpl()->GetRecastMesh();
+	if (DetourMesh)
+	{
+		TilesPendingSegmentLinkConnections.Reserve(TilesPendingSegmentLinkConnections.Num() + UpdatedTiles.Num());
+		for (FNavTileRef TileRef : UpdatedTiles)
+		{
+			TilesPendingSegmentLinkConnections.Add(TileRef);
+		}
+	}
+#endif
+
 	// Notify owner in case all tasks has been completed
 	const bool bHasTasksAtEnd = GetNumRemaningBuildTasks() > 0;
 	if (bHasTasksAtStart && !bHasTasksAtEnd)
@@ -7184,7 +7198,12 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAndGetUpdatedTiles(
 			UE_LOG(LogNavigationDataBuild, Display, TEXT("   %hs build time: %.2fs"), __FUNCTION__, (FPlatformTime::Seconds() - RebuildAllStartTime));
 			RebuildAllStartTime = 0;
 		}
-		
+
+#if WITH_NAVMESH_SEGMENT_LINKS
+		DestNavMesh->CreateSegmentLinkConnections(TilesPendingSegmentLinkConnections);
+		TilesPendingSegmentLinkConnections.Empty();
+#endif
+
 		DestNavMesh->OnNavMeshGenerationFinished();
 	}
 
