@@ -29,6 +29,7 @@
 #include "Templates/ValueOrError.h"
 #include "Trace/Detail/Channel.h"
 #include "AutoRTFM/AutoRTFM.h"
+#include "Misc/TransactionallySafeMutex.h"
 #include "Async/Mutex.h"
 
 #define LOCTEXT_NAMESPACE "TextFormatter"
@@ -381,14 +382,8 @@ public:
 	 */
 	FORCEINLINE bool IsValid() const
 	{
-		bool bIsValid = false;
-		UE_AUTORTFM_OPEN
-		{
-			UE::TScopeLock Lock(CompiledDataMutex);
-			bIsValid = IsValid_NoLock();
-		};
-
-		return bIsValid;
+		UE::TScopeLock Lock(CompiledDataMutex);
+		return IsValid_NoLock();
 	}
 
 	/**
@@ -402,14 +397,8 @@ public:
 	 */
 	FORCEINLINE bool ValidatePattern(const FCulturePtr& InCulture, TArray<FString>& OutValidationErrors)
 	{
-		bool bIsValid = false;
-		UE_AUTORTFM_OPEN
-		{
-			UE::TScopeLock Lock(CompiledDataMutex);
-			bIsValid = ValidatePattern_NoLock(InCulture, OutValidationErrors);
-		};
-
-		return bIsValid;
+		UE::TScopeLock Lock(CompiledDataMutex);
+		return ValidatePattern_NoLock(InCulture, OutValidationErrors);
 	}
 
 	/**
@@ -417,14 +406,8 @@ public:
 	 */
 	FORCEINLINE FString Format(const FPrivateTextFormatArguments& InFormatArgs)
 	{
-		FString RetString;
-		UE_AUTORTFM_OPEN
-		{
-			UE::TScopeLock Lock(CompiledDataMutex);
-			RetString = Format_NoLock(InFormatArgs);
-		};
-
-		return RetString;
+		UE::TScopeLock Lock(CompiledDataMutex);
+		return Format_NoLock(InFormatArgs);
 	}
 
 	/**
@@ -432,11 +415,8 @@ public:
 	 */
 	FORCEINLINE void GetFormatArgumentNames(TArray<FString>& OutArgumentNames)
 	{
-		UE_AUTORTFM_OPEN
-		{
-			UE::TScopeLock Lock(CompiledDataMutex);
-			GetFormatArgumentNames_NoLock(OutArgumentNames);
-		};
+		UE::TScopeLock Lock(CompiledDataMutex);
+		GetFormatArgumentNames_NoLock(OutArgumentNames);
 	}
 
 	/**
@@ -462,14 +442,8 @@ public:
 	 */
 	FORCEINLINE FTextFormat::EExpressionType GetExpressionType() const
 	{
-		FTextFormat::EExpressionType RetType = FTextFormat::EExpressionType::Invalid;
-		UE_AUTORTFM_OPEN
-		{
-			UE::TScopeLock Lock(CompiledDataMutex);
-			RetType = CompiledExpressionType;
-		};
-
-		return RetType;
+		UE::TScopeLock Lock(CompiledDataMutex);
+		return CompiledExpressionType;
 	}
 
 	/**
@@ -554,7 +528,7 @@ private:
 	/**
 	 * Mutex protecting the compiled data from being modified concurrently.
 	 */
-	mutable UE::FMutex CompiledDataMutex;
+	mutable FTransactionallySafeMutex CompiledDataMutex;
 
 	/**
 	 * Copy of the string that was last compiled.

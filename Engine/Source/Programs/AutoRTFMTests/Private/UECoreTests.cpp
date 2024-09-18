@@ -14,6 +14,7 @@
 #include "MyAutoRTFMTestObject.h"
 #include "Misc/TransactionallySafeScopeLock.h"
 #include "Misc/TransactionallySafeRWScopeLock.h"
+#include "Misc/TransactionallySafeMutex.h"
 #include "Containers/Queue.h"
 #include "Misc/ConfigCacheIni.h"
 
@@ -1469,6 +1470,108 @@ TEST_CASE("UECore.TransactionallySafeWriteScopeLock")
 				InnerResult = AutoRTFM::Transact([&]
 					{
 						FTransactionallySafeWriteScopeLock Lock(RWLock);
+					});
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == InnerResult);
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+}
+
+TEST_CASE("UECore.TransactionallySafeMutex")
+{
+	SECTION("Outside Transaction")
+	{
+		FTransactionallySafeMutex Mutex;
+
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				UE::TScopeLock Lock(Mutex);
+				AutoRTFM::AbortTransaction();
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+
+		Result = AutoRTFM::Transact([&]
+			{
+				UE::TScopeLock Lock(Mutex);
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Inside Transaction")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeMutex Mutex;
+				UE::TScopeLock Lock(Mutex);
+				AutoRTFM::AbortTransaction();
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+
+		Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeMutex Mutex;
+				UE::TScopeLock Lock(Mutex);
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Inside Transaction Used In Nested Transaction")
+	{
+		AutoRTFM::ETransactionResult InnerResult = AutoRTFM::ETransactionResult::Committed;
+
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeMutex Mutex;
+
+				InnerResult = AutoRTFM::Transact([&]
+					{
+						UE::TScopeLock Lock(Mutex);
+						AutoRTFM::CascadingAbortTransaction();
+					});
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByCascade == Result);
+
+		Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeMutex Mutex;
+
+				InnerResult = AutoRTFM::Transact([&]
+					{
+						UE::TScopeLock Lock(Mutex);
+						AutoRTFM::AbortTransaction();
+					});
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == InnerResult);
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+
+		Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeMutex Mutex;
+
+				InnerResult = AutoRTFM::Transact([&]
+					{
+						UE::TScopeLock Lock(Mutex);
+					});
+
+				AutoRTFM::AbortTransaction();
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+
+		Result = AutoRTFM::Transact([&]
+			{
+				FTransactionallySafeMutex Mutex;
+
+				InnerResult = AutoRTFM::Transact([&]
+					{
+						UE::TScopeLock Lock(Mutex);
 					});
 			});
 
