@@ -33,6 +33,7 @@ namespace UE::IoStoreInsights
 			RouteId_RequestCompleted,
 			RouteId_RequestFailed,
 			RouteId_PackageMapping,
+			RouteId_RequestUnresolved,
 		};
 
 		struct FPendingActivity

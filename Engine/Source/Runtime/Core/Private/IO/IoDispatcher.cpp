@@ -838,6 +838,7 @@ private:
 				{
 					check(Request->NextRequest == nullptr);
 					Request->Backend = nullptr;
+					TRACE_IOSTORE_REQUEST_UNRESOLVED(Request);
 					CompleteRequest(Request, EIoErrorCode::NotFound);
 					Request->ReleaseRef();
 					UnresolvedCount++;

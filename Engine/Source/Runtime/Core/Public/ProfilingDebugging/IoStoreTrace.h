@@ -29,6 +29,7 @@ struct FIoStoreTrace
 {
 	static CORE_API void BackendName(IIoDispatcherBackend* IoDispatcherBackend, const TCHAR* Name);
 	static CORE_API void RequestCreate(FIoBatch* IoBatch, FIoRequestImpl* IoRequestImpl);
+	static CORE_API void RequestUnresolved(FIoRequestImpl* IoRequestImpl);
 	static CORE_API void RequestStarted(FIoRequestImpl* IoRequestImpl, IIoDispatcherBackend* IoDispatcherBackend);
 	static CORE_API void RequestCompleted(FIoRequestImpl* IoRequestImpl, uint64 Size);
 	static CORE_API void RequestFailed(FIoRequestImpl* IoRequestImpl);
@@ -41,6 +42,9 @@ UE_TRACE_CHANNEL_EXTERN(IoStoreChannel, CORE_API);
 
 #define TRACE_IOSTORE_REQUEST_CREATE(IoBatch,IoRequestImpl) \
 	FIoStoreTrace::RequestCreate(IoBatch,IoRequestImpl);
+
+#define TRACE_IOSTORE_REQUEST_UNRESOLVED(IoRequestImpl) \
+	FIoStoreTrace::RequestUnresolved(IoRequestImpl);
 
 #define TRACE_IOSTORE_BACKEND_REQUEST_STARTED(IoRequestImpl, IoDispatcherBackend) \
 	FIoStoreTrace::RequestStarted(IoRequestImpl, IoDispatcherBackend);
@@ -69,6 +73,7 @@ UE_TRACE_CHANNEL_EXTERN(IoStoreChannel, CORE_API);
 
 #define TRACE_IOSTORE_BACKEND_NAME(...)
 #define TRACE_IOSTORE_REQUEST_CREATE(...)
+#define TRACE_IOSTORE_REQUEST_UNRESOLVED(...)
 #define TRACE_IOSTORE_BACKEND_REQUEST_STARTED(...)
 #define TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(...)
 #define TRACE_IOSTORE_BACKEND_REQUEST_FAILED(...)

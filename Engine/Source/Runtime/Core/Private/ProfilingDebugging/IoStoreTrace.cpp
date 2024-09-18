@@ -34,6 +34,11 @@ UE_TRACE_EVENT_BEGIN(IoStore, RequestCreate)
 	UE_TRACE_EVENT_FIELD(uint64, Size)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(IoStore, RequestUnresolved)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(uint64, RequestHandle)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(IoStore, RequestStarted)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
 	UE_TRACE_EVENT_FIELD(uint64, RequestHandle)
@@ -80,6 +85,14 @@ void FIoStoreTrace::RequestCreate(FIoBatch* IoBatch, FIoRequestImpl* IoRequestIm
 		<< RequestCreate.CallstackId(CallstackId)
 		<< RequestCreate.Offset(IoRequestImpl->Options.GetOffset())
 		<< RequestCreate.Size(IoRequestImpl->Options.GetSize())
+		;
+}
+
+void FIoStoreTrace::RequestUnresolved(FIoRequestImpl* IoRequestImpl)
+{
+	UE_TRACE_LOG(IoStore, RequestUnresolved, IoStoreChannel)
+		<< RequestUnresolved.Cycle(FPlatformTime::Cycles64())
+		<< RequestUnresolved.RequestHandle((uint64)IoRequestImpl)
 		;
 }
 

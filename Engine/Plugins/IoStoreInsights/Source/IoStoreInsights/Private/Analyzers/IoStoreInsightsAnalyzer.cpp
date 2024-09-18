@@ -78,6 +78,27 @@ namespace UE::IoStoreInsights
 			}
 			break;
 
+			case RouteId_RequestUnresolved:
+			{
+				const uint64 Cycle			= EventData.GetValue<uint64>("Cycle");
+				const double Time			= Context.EventTime.AsSeconds(Cycle);
+
+				Session.UpdateDurationSeconds(Time);
+
+				const uint64 RequestHandle	= EventData.GetValue<uint64>("RequestHandle");
+				const uint32 ThreadId		= Context.ThreadInfo.GetId();
+				const uint64 Size			= 0;
+				const bool bFailed			= true;
+
+				if (const FPendingActivity* FindRead = ActiveReadsMap.Find(RequestHandle))
+				{
+					Provider.EndIoStoreActivity(FindRead->IoStoreRequestIndex, FindRead->ActivityIndex, Size, bFailed, Time);
+					ActiveReadsMap.Remove(RequestHandle);
+				}
+				ActiveRequestsMap.Remove(RequestHandle); // note: we don't have a separate "request destroy", so clean everything up once it has been read
+			}
+			break;
+
 			case RouteId_RequestStarted:
 			{
 				const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
