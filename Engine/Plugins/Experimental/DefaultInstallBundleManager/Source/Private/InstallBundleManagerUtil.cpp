@@ -315,8 +315,8 @@ namespace InstallBundleManagerUtil
 	void FPersistentStatContainer::UpdateForContentState(const FInstallBundleCombinedContentState& ContentState, const FString& SessionName)
 	{
 		FSessionAnalyticsData& FoundData = SessionAnalyticsDataMap.FindOrAdd(SessionName);
-		FoundData.bRequiresDownload = ContentState.ContentSize.DownloadSize > 0;
-		FoundData.bRequiresInstall = ContentState.ContentSize.SpaceRequiredForInstall > 0;
+		FoundData.bRequiresDownload = ContentState.DownloadSize > 0;
+		FoundData.bRequiresInstall = ContentState.InstallSize > 0;
 		
 		//Reset so that it can react to the above values being changed
 		FoundData.ResetShouldSendBGAnalytics();

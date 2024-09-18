@@ -124,52 +124,15 @@ struct FInstallBundleContentState
 	TMap<FInstallBundleSourceType, FString> Version;
 };
 
-struct FInstallBundleContentSize
-{
-	uint64 DownloadSize = 0;
-	uint64 SpaceRequiredForInstall = 0;
-	FInstallBundleContentSize operator+(const FInstallBundleContentSize& Other) const
-	{
-		FInstallBundleContentSize Result;
-		Result.DownloadSize = DownloadSize + Other.DownloadSize;
-		Result.SpaceRequiredForInstall = SpaceRequiredForInstall + Other.SpaceRequiredForInstall;
-		return Result;
-	}
-	FInstallBundleContentSize& operator+=(const FInstallBundleContentSize& Other)
-	{
-		*this = *this + Other;
-		return *this;
-	}
-};
-
 struct FInstallBundleCombinedContentState
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FInstallBundleCombinedContentState() = default;
-	FInstallBundleCombinedContentState(FInstallBundleCombinedContentState&&) = default;
-	FInstallBundleCombinedContentState& operator=(FInstallBundleCombinedContentState&&) = default;
-	FInstallBundleCombinedContentState(const FInstallBundleCombinedContentState&) = default;
-	FInstallBundleCombinedContentState& operator=(const FInstallBundleCombinedContentState&) = default;
-	~FInstallBundleCombinedContentState() = default;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
 	TMap<FName, FInstallBundleContentState> IndividualBundleStates;
 	TMap<FInstallBundleSourceType, FString> CurrentVersion;
-	
-#if !UE_BUILD_SHIPPING
-	UE_DEPRECATED(5.6, "Please switch to using ContentSize and BackgroundDownloadContentSize")
 	uint64 DownloadSize = 0;
-	UE_DEPRECATED(5.6, "Please switch to using ContentSize")
 	uint64 InstallSize = 0;
-	UE_DEPRECATED(5.6, "Please switch to using ContentSize")
 	uint64 InstallOverheadSize = 0;
-	UE_DEPRECATED(5.6, "Please switch to using BackgroundDownloadContentSize")
 	uint64 MaxDiskSpaceRequired = 0;
-#endif
-	
 	uint64 FreeSpace = 0;
-	FInstallBundleContentSize ContentSize;
-	TOptional<FInstallBundleContentSize> BackgroundDownloadContentSize;
 
 	INSTALLBUNDLEMANAGER_API bool GetAllBundlesHaveState(EInstallBundleInstallState State, TArrayView<const FName> ExcludedBundles = TArrayView<const FName>()) const;	
 	INSTALLBUNDLEMANAGER_API bool GetAnyBundleHasState(EInstallBundleInstallState State, TArrayView<const FName> ExcludedBundles = TArrayView<const FName>()) const;
