@@ -120,11 +120,9 @@ protected:
 private:
 	bool bIsInitialized;	
 	bool bTickInitialize;
-
-	AWaterZone* WaterZoneForWIT = nullptr;
-
+	
 	UPROPERTY()
-	TSet < TObjectPtr<AWaterBody>> AllWaterBodies;
+	TSet <TObjectPtr<AWaterBody>> AllWaterBodies;
 
 	UPROPERTY()
 	FVector2D WorldGridSize;
