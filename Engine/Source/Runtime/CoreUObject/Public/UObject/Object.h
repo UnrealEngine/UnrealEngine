@@ -1479,8 +1479,10 @@ public:
 	 * Call the actor's function remotely
 	 *
 	 * @param Function function to call
-	 * @param Parameters arguments to the function call
+	 * @param Parms arguments to the function call
+	 * @param OutParms out parameter information (irrelevant for RPC's)
 	 * @param Stack stack frame for the function call
+	 * @return returns true if the function was processed by a NetDriver
 	 */
 	virtual bool CallRemoteFunction( UFunction* Function, void* Parms, struct FOutParmRec* OutParms, FFrame* Stack )
 	{
