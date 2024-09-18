@@ -13653,15 +13653,17 @@ FExpressionInput* UMaterialExpressionTransformPosition::GetInput(int32 InputInde
 }
 #undef IF_INPUT_RETURN
 
-#define IF_INPUT_RETURN(Name) if(!InputIndex) return Name; --InputIndex
 FName UMaterialExpressionTransformPosition::GetInputName(int32 InputIndex) const
 {
-	IF_INPUT_RETURN(TEXT(""));
-	IF_INPUT_RETURN(TEXT("Periodic World Tile Size"));
+	const FExpressionInput* FoundInput = static_cast<const UMaterialExpression*>(this)->GetInput(InputIndex);
 
-	return TEXT("");
+	if (FoundInput == &PeriodicWorldTileSize)
+	{
+		return TEXT("Periodic World Tile Size");
+	}
+
+	return Super::GetInputName(InputIndex);
 }
-#undef IF_INPUT_RETURN
 
 void UMaterialExpressionTransformPosition::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
