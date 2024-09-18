@@ -540,6 +540,7 @@ public:
 
 	//~ Begin UActorComponent Interface.
 protected: 
+	ENGINE_API virtual void OnPreRegister() override;
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual void OnUnregister() override;
 	ENGINE_API virtual void BeginPlay() override;
@@ -549,6 +550,8 @@ protected:
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
 	ENGINE_API virtual bool ShouldCreatePhysicsState() const override;
 	ENGINE_API virtual bool ShouldCreateRenderState() const override;
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreationAndDestruction() const override;
+
 public:
 	ENGINE_API virtual void InvalidateLightingCacheDetailed(bool bInvalidateBuildEnqueuedLighting, bool bTranslationOnly) override;
 	ENGINE_API virtual UObject const* AdditionalStatObject() const override;

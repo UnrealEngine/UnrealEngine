@@ -3216,6 +3216,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 	// Don't make this level visible if it's currently being made invisible
 	if( bExecuteNextStep && CurrentLevelPendingVisibility == NULL && CurrentLevelPendingInvisibility != Level )
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld_CurrentLevelPendingInvisibility);
 		TRACE_BEGIN_REGION(*WriteToString<256>(TEXT("AddToWorld: "), Level->GetOutermost()->GetName()));
 
 		Level->OwningWorld = this;
@@ -3251,6 +3252,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 
 	if( bExecuteNextStep && !Level->bAlreadyMovedActors )
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld_MoveActors);
 		CSV_SCOPED_TIMING_STAT(LevelStreamingDetail, AddToWorld_MoveActors);
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_AddToWorldTime_MoveActors);
 		SCOPE_TIME_TO_VAR(&MoveActorTime);
@@ -3265,6 +3267,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 
 	if( bExecuteNextStep && !Level->bAlreadyShiftedActors )
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld_ShiftActors);
 		CSV_SCOPED_TIMING_STAT(LevelStreamingDetail, AddToWorld_ShiftActors);
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_AddToWorldTime_ShiftActors);
 		SCOPE_TIME_TO_VAR(&ShiftActorsTime);
@@ -3323,6 +3326,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 	// Updates the level components (Actor components and UModelComponents).
 	if( bExecuteNextStep && !Level->bAlreadyUpdatedComponents )
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(AddToWorld_UpdateComponents);
 		CSV_SCOPED_TIMING_STAT(LevelStreamingDetail, AddToWorld_UpdateComponents);
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_AddToWorldTime_UpdatingComponents);
 		SCOPE_TIME_TO_VAR(&UpdateComponentsTime);
@@ -3339,25 +3343,26 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 		// from disk rather than duplicated
 		const bool bRerunConstructionScript = !FPlatformProperties::RequiresCookedData() && (!bIsGameWorld || !Level->bHasRerunConstructionScripts);
 
-		// Prepare context used to store batch/parallelize AddPrimitive calls
-		FRegisterComponentContext Context(this);
-		FRegisterComponentContext* ContextPtr = GLevelStreamingAddPrimitiveGranularity == 0 ? nullptr : &Context;
-
-		// Incrementally update components.
-		int32 NumComponentsToUpdate = (!bConsiderTimeLimit || !bIsGameWorld || IsRunningCommandlet() ? 0 : GLevelStreamingComponentsRegistrationGranularity);
-		do
+		// Incremental update components
 		{
-			Level->IncrementalUpdateComponents( NumComponentsToUpdate, bRerunConstructionScript, ContextPtr);
-			// Process AddPrimitives if threshold is reached
-			if (Context.Count() > GLevelStreamingAddPrimitiveGranularity)
+			// Prepare context used to store batch/parallelize AddPrimitive calls
+			const double ElapsedTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000;
+			const double IncrementalUpdateTimeLimitMs = bConsiderTimeLimit ? FMath::Max<double>(0.0, TimeLimit - ElapsedTimeMs) : -1;
+			FRegisterComponentContext Context = FRegisterComponentContext(this)
+				.SetIncrementalUpdateTimeLimitMs(IncrementalUpdateTimeLimitMs)
+				.SetIncrementalUpdateAddPrimitiveBatchSize(FMath::Max<int32>(0, GLevelStreamingAddPrimitiveGranularity));
+
+			// Incrementally update components.
+			const int32 NumComponentsToUpdate = (!bConsiderTimeLimit || !bIsGameWorld || IsRunningCommandlet() ? 0 : GLevelStreamingComponentsRegistrationGranularity);
+			do
 			{
-				Context.Process();
-			}
+				Level->IncrementalUpdateComponents(NumComponentsToUpdate, bRerunConstructionScript, &Context);
+				if (Level->bAreComponentsCurrentlyRegistered || FLevelRegistrationAccessor::HasPreRegisteringComponents(Level))
+				{
+					break;
+				}
+			} while (!IsTimeLimitExceeded(TEXT("updating components"), StartTime, Level, TimeLimit));
 		}
-		while (!Level->bAreComponentsCurrentlyRegistered && !IsTimeLimitExceeded(TEXT("updating components"), StartTime, Level, TimeLimit));
-		
-		// Process remaining AddPrimitives
-		Context.Process();
 
 		// We are done once all components are attached.
 		Level->bAlreadyUpdatedComponents	= Level->bAreComponentsCurrentlyRegistered;

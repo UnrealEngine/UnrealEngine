@@ -2613,7 +2613,7 @@ void UInstancedStaticMeshComponent::CreateAllInstanceBodies()
 
 		if (InstanceBodiesSanitized.Num() > 0 && Mobility != EComponentMobility::Movable)
 		{
-			FBodyInstance::InitStaticBodies(InstanceBodiesSanitized, Transforms, BodySetup, this, GetWorld()->GetPhysicsScene());
+			FBodyInstance::InitStaticBodies(MoveTemp(InstanceBodiesSanitized), MoveTemp(Transforms), BodySetup, this, GetWorld()->GetPhysicsScene());
 		}
 	}
 	else
@@ -2705,11 +2705,13 @@ bool UInstancedStaticMeshComponent::CanEditSimulatePhysics()
 
 FBoxSphereBounds UInstancedStaticMeshComponent::CalcBounds(const FTransform& BoundTransform) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::CalcBounds);
 	return CalcBoundsImpl(BoundTransform, /*bForNavigation*/false);
 }
 
 void UInstancedStaticMeshComponent::CalcAndCacheNavigationBounds()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::CalcAndCacheNavigationBounds);
 	NavigationBounds = CalcBoundsImpl(GetComponentTransform(), /*bForNavigation*/true).GetBox();
 }
 
@@ -2749,7 +2751,7 @@ void UInstancedStaticMeshComponent::UpdateBounds()
 		Super::UpdateBounds();
 	}
 
-	if (bCanEverAffectNavigation && IsRegistered())
+	if (bCanEverAffectNavigation && (IsRegistered() || IsPreRegistering()))
 	{
 		CalcAndCacheNavigationBounds();
 	}
@@ -4499,7 +4501,7 @@ TArray<int32> UInstancedStaticMeshComponent::GetInstancesOverlappingBox(const FB
 
 bool UInstancedStaticMeshComponent::ShouldCreatePhysicsState() const
 {
-	return !bDisableCollision && IsRegistered() && !IsBeingDestroyed() && GetStaticMesh() && !GetStaticMesh()->IsCompiling() && (bAlwaysCreatePhysicsState || IsCollisionEnabled());
+	return !bDisableCollision && (IsRegistered() || (IsPreRegistering() && AllowsAsyncPhysicsStateCreationAndDestruction())) && !IsBeingDestroyed() && GetStaticMesh() && !GetStaticMesh()->IsCompiling() && (bAlwaysCreatePhysicsState || IsCollisionEnabled());
 }
 
 float UInstancedStaticMeshComponent::GetTextureStreamingTransformScale() const
@@ -4759,6 +4761,7 @@ void UInstancedStaticMeshComponent::InitPerInstanceRenderData(bool InitializeFro
 
 void UInstancedStaticMeshComponent::OnRegister()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::OnRegister())
 	Super::OnRegister();
 	
 	PreviousComponentTransform = GetComponentTransform();
@@ -5184,6 +5187,7 @@ void UInstancedStaticMeshComponent::PartialNavigateUpdateForCurrentInstances()
 
 void UInstancedStaticMeshComponent::PartialNavigationUpdate(int32 InstanceIdx)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::PartialNavigationUpdate);
 	if (!IsNavigationRelevant())
 	{
 		return;

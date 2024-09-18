@@ -125,6 +125,12 @@ static FAutoConsoleVariableRef CVarRouteActorInitializationWorkUnitWeighting(
 	ECVF_Default
 );
 
+bool GAllowIncrementalPreRegisterComponents = false;
+static FAutoConsoleVariableRef CVarAllowIncrementalPreregisterComponents(
+	TEXT("s.AllowIncrementalPreRegisterComponents"),
+	GAllowIncrementalPreRegisterComponents,
+	TEXT("Whether to allow level streaming incremental pre-registration of actor components."));
+
 #if WITH_EDITOR
 
 TArray<ULevel::FLevelExternalActorsPathsProviderDelegate> ULevel::LevelExternalActorsPathsProviders;
@@ -1404,6 +1410,7 @@ bool ULevel::CanBeClusterRoot() const
 
 void ULevel::CreateCluster()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULevel::CreateCluster);
 	// ULevels are not cluster roots themselves, instead they create a special actor container
 	// that holds a reference to all actors that are to be clustered. This is because only
 	// specific actor types can be clustered so the remaining actors that are not clustered
@@ -1575,6 +1582,7 @@ void ULevel::UpdateLevelComponents(bool bRerunConstructionScripts, FRegisterComp
  */
 static void SortActorsHierarchy(TArray<TObjectPtr<AActor>>& Actors, ULevel* Level)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SortActorsHierarchy);
 	const double StartTime = FPlatformTime::Seconds();
 
 	TMap<AActor*, int32> DepthMap;
@@ -1697,7 +1705,7 @@ static void SortActorsHierarchy(TArray<TObjectPtr<AActor>>& Actors, ULevel* Leve
 }
 
 DECLARE_CYCLE_STAT(TEXT("Deferred Init Bodies"), STAT_DeferredUpdateBodies, STATGROUP_Physics);
-void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bRerunConstructionScripts, FRegisterComponentContext* Context)
+void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bRerunConstructionScripts, FRegisterComponentContext* InContext)
 {
 #if !WITH_EDITOR
 	ensure(!bRerunConstructionScripts);
@@ -1717,20 +1725,56 @@ void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bReru
 	// The editor is never allowed to incrementally update components.  Make sure to pass in a value of zero for NumActorsToUpdate.
 	check(bFullyUpdateComponents || OwningWorld->IsGameWorld());
 
+	auto IsServer = [this]()
+	{
+		const ENetMode NetMode = OwningWorld->GetNetMode();
+		return NetMode == NM_DedicatedServer || NetMode == NM_ListenServer;
+	};
+
+	FRegisterComponentContext LocalContext(OwningWorld);
+	FRegisterComponentContext& Context = InContext ? *InContext : LocalContext;
+	Context.SetIncrementalUpdateTimeLimitMs(InContext ? InContext->GetIncrementalUpdateTimeLimitMs() : 0);
+	Context.SetIncrementalUpdateNumComponentsToUpdate(NumComponentsToUpdate);
+	Context.SetIncrementalUpdateAddPrimitiveBatchSize(InContext ? InContext->GetIncrementalUpdateAddPrimitiveBatchSize() : 0);
+
+	bool bAllowLoop;
 	do
 	{
+		bAllowLoop = false;
 		switch (IncrementalComponentState)
 		{
 		case EIncrementalComponentState::Init:
-			// Do BSP on the first pass.
-			UpdateModelComponents();
-			// Sort actors to ensure that parent actors will be registered before child actors
-			SortActorsHierarchy(Actors, this);
-			IncrementalComponentState = EIncrementalComponentState::RegisterInitialComponents;
-
-			//pass through
+			{
+				// Do BSP on the first pass.
+				UpdateModelComponents();
+				// Sort actors to ensure that parent actors will be registered before child actors
+				SortActorsHierarchy(Actors, this);
+				// Skip PreRegisterInitialComponents step if any of these conditions are true
+				// - running on server 
+				// - not running in incremental update mode 
+				// - asynchronous physics state creation is not supported
+				// - world is inside a blocking level streaming
+				const bool bIsPreRegisterInitialComponentsAllowed = !bFullyUpdateComponents &&
+					GAllowIncrementalPreRegisterComponents &&
+					!IsServer() &&
+					FPhysScene::SupportsAsyncPhysicsStateCreation() &&
+					!OwningWorld->bRequestedBlockOnAsyncLoading && 
+					!OwningWorld->GetIsInBlockTillLevelStreamingCompleted();
+				// Because pre-register is only done during incremental update, it is implicitly only used in a game world
+				check(!bIsPreRegisterInitialComponentsAllowed || OwningWorld->IsGameWorld());
+				IncrementalComponentState = bIsPreRegisterInitialComponentsAllowed ? EIncrementalComponentState::PreRegisterInitialComponents : EIncrementalComponentState::RegisterInitialComponents;
+				bAllowLoop = true;
+			}
+			break;
+		case EIncrementalComponentState::PreRegisterInitialComponents:
+			if (IncrementalPreRegisterComponents(Context))
+			{
+				IncrementalComponentState = EIncrementalComponentState::RegisterInitialComponents;
+				bAllowLoop = true;
+			}
+			break;
 		case EIncrementalComponentState::RegisterInitialComponents:
-			if (IncrementalRegisterComponents(true, NumComponentsToUpdate, Context))
+			if (IncrementalRegisterComponents(Context))
 			{
 #if WITH_EDITOR
 				const bool bShouldRunConstructionScripts = !bHasRerunConstructionScripts && bRerunConstructionScripts && !IsTemplate();
@@ -1753,14 +1797,12 @@ void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bReru
 		case EIncrementalComponentState::Finalize:
 			IncrementalComponentState = EIncrementalComponentState::Init;
 			CurrentActorIndexForIncrementalUpdate = 0;
-			bHasCurrentActorCalledPreRegister = false;
 			bAreComponentsCurrentlyRegistered = true;
 			CreateCluster();
 			break;
 		}
-	}while(bFullyUpdateComponents && !bAreComponentsCurrentlyRegistered);
+	} while (bAllowLoop || (bFullyUpdateComponents && !bAreComponentsCurrentlyRegistered));
 	
-
 	{
 		SCOPE_CYCLE_COUNTER(STAT_DeferredUpdateBodies);
 
@@ -1772,15 +1814,75 @@ void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bReru
 	}
 }
 
-bool ULevel::IncrementalRegisterComponents(bool bPreRegisterComponents, int32 NumComponentsToUpdate, FRegisterComponentContext* Context)
+bool ULevel::IncrementalPreRegisterComponents(FRegisterComponentContext& Context)
 {
-	// Find next valid actor to process components registration
+	auto ProcessPreRegisteringComponents = [this]()
+	{
+		if (HasPreRegisteringComponents())
+		{
+			if (FPhysScene* PhysScene = OwningWorld->GetPhysicsScene())
+			{
+				PhysScene->ProcessAsyncPhysicsStateJobs();
+			}
+		}
+	};
+
+	const double StartTime = FPlatformTime::Seconds();
+	const double TimeLimitMs = Context.GetIncrementalUpdateTimeLimitMs();
+	const bool bConsiderTimeLimit = TimeLimitMs >= 0;
+	
+	ON_SCOPE_EXIT
+	{
+		if (bConsiderTimeLimit)
+		{
+			const double ElapsedTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000;
+			const double IncrementalUpdateTimeLimitMs = bConsiderTimeLimit ? FMath::Max<double>(0.0, TimeLimitMs - ElapsedTimeMs) : -1;
+			Context.SetIncrementalUpdateTimeLimitMs(IncrementalUpdateTimeLimitMs);
+		}
+	};
+
+	check(OwningWorld);
+	
+	while (CurrentActorIndexForIncrementalUpdate < Actors.Num())
+	{
+		AActor* Actor = Actors[CurrentActorIndexForIncrementalUpdate];
+		CurrentActorIndexForIncrementalUpdate++;
+		if (IsValid(Actor))
+		{
+			FActorPreRegistrationAccessor::IncrementalPreRegisterComponents(Actor);
+		}
+
+		if (bConsiderTimeLimit)
+		{
+			if (const double ElapseTimeMs = (FPlatformTime::Seconds() - StartTime) * 1000; ElapseTimeMs > TimeLimitMs)
+			{
+				break;
+			}
+		}
+	}
+
+	// Process pending preregistering components
+	ProcessPreRegisteringComponents();
+
+	if (!HasPreRegisteringComponents() && (CurrentActorIndexForIncrementalUpdate >= Actors.Num()))
+	{
+		// Reset CurrentActorIndexForIncrementalUpdate for IncrementalRegisterComponents
+		CurrentActorIndexForIncrementalUpdate = 0;
+		return true;
+	}
+	return false;
+}
+
+bool ULevel::IncrementalRegisterComponents(FRegisterComponentContext& Context)
+{
+	const int32 NumComponentsToUpdate = Context.GetIncrementalUpdateNumComponentsToUpdate();
 
 	if (OwningWorld)
 	{
 		OwningWorld->SetAllowDeferredPhysicsStateCreation(true);
 	}
 
+	// Find next valid actor to process components registration
 	while (CurrentActorIndexForIncrementalUpdate < Actors.Num())
 	{
 		AActor* Actor = Actors[CurrentActorIndexForIncrementalUpdate];
@@ -1792,12 +1894,11 @@ bool ULevel::IncrementalRegisterComponents(bool bPreRegisterComponents, int32 Nu
 #if PERF_TRACK_DETAILED_ASYNC_STATS
 				FScopeCycleCounterUObject ContextScope(Actor);
 #endif
-				if (bPreRegisterComponents && !bHasCurrentActorCalledPreRegister)
+				if (!FActorPreRegistrationAccessor::HasPreRegisteredAllComponents(Actor))
 				{
 					Actor->PreRegisterAllComponents();
-					bHasCurrentActorCalledPreRegister = true;
 				}
-				bAllComponentsRegistered = Actor->IncrementalRegisterComponents(NumComponentsToUpdate, Context);
+				bAllComponentsRegistered = Actor->IncrementalRegisterComponents(NumComponentsToUpdate, &Context);
 			}
 #if !UE_BUILD_SHIPPING
 			else if (GOptimizeActorRegistration == 2)
@@ -1815,7 +1916,6 @@ bool ULevel::IncrementalRegisterComponents(bool bPreRegisterComponents, int32 Nu
 		{
 			// All components have been registered for this actor, move to a next one
 			CurrentActorIndexForIncrementalUpdate++;
-			bHasCurrentActorCalledPreRegister = false;
 		}
 
 		// If we do an incremental registration return to outer loop after each processed actor 
@@ -1830,10 +1930,7 @@ bool ULevel::IncrementalRegisterComponents(bool bPreRegisterComponents, int32 Nu
 	{
 		// We need to process pending adds prior to rerunning the construction scripts, which may internally
 		// perform removals / adds themselves.
-		if (Context)
-		{
-			Context->Process();
-		}
+		Context.Process();
 		CurrentActorIndexForIncrementalUpdate = 0;
 		return true;
 	}

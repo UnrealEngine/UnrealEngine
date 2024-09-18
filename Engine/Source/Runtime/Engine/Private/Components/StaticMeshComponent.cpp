@@ -774,15 +774,28 @@ void UStaticMeshComponent::PostEditImport()
 
 #endif // #if WITH_EDITOR
 
+void UStaticMeshComponent::OnPreRegister()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMeshComponent::OnPreRegister)
+	UpdateCollisionFromStaticMesh();
+	Super::OnPreRegister();
+}
+
 void UStaticMeshComponent::OnRegister()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UStaticMeshComponent::OnRegister)
+
 #if WITH_EDITORONLY_DATA
 	FGuardValue_Bitfield(bRegistering, true);
 #endif
 
 	NotifyIfStaticMeshChanged();
 
-	UpdateCollisionFromStaticMesh();
+	// No need to call UpdateCollisionFromStaticMesh if pre-registered as it has already been called in UStaticMeshComponent::OnPreRegister
+	if (!IsPreRegistered())
+	{
+		UpdateCollisionFromStaticMesh();
+	}
 
 #if WITH_EDITORONLY_DATA
 	//Remap the override materials if the import version is different
@@ -856,7 +869,15 @@ void UStaticMeshComponent::OnCreatePhysicsState()
 	Super::OnCreatePhysicsState();
 
 	bNavigationRelevant = IsNavigationRelevant();
-	FNavigationSystem::UpdateComponentData(*this);
+
+	// Async physics state creation is currently only done through component pre-registration.
+	// No need to call FNavigationSystem::UpdateComponentData for a pre-registering component.
+	// Once async physics state creation completes, component registration will call FNavigationSystem::OnComponentRegistered.
+	if (!IsAsyncCreatePhysicsStateRunning())
+	{
+		check(!IsPreRegistering());
+		FNavigationSystem::UpdateComponentData(*this);
+	}
 }
 
 void UStaticMeshComponent::OnDestroyPhysicsState()
@@ -2276,6 +2297,12 @@ bool UStaticMeshComponent::ShouldCreatePhysicsState() const
 {
 	// The physics state will be recreated after compilation finishes in case it is skipped here.
 	return Super::ShouldCreatePhysicsState() && GetStaticMesh() && !GetStaticMesh()->IsCompiling();
+}
+
+bool UStaticMeshComponent::AllowsAsyncPhysicsStateCreationAndDestruction() const
+{
+	// Async physics state creation is supported for static collision or primitive component not using welding
+	return (FInitBodySpawnParams(this).bStaticPhysics || !BodyInstance.bAutoWeld || !GetAttachParent());
 }
 
 void UStaticMeshComponent::SetStaticMeshInternal(UStaticMesh* NewMesh)

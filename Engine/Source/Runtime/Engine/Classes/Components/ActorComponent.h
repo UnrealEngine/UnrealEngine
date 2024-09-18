@@ -12,6 +12,7 @@
 #include "UObject/ScriptMacros.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "UObject/StructOnScope.h"
+#include "PhysicsInterfaceDeclaresCore.h"
 #include "PropertyPairsMap.h"
 #include "ComponentInstanceDataCache.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
@@ -37,12 +38,33 @@ class FRegisterComponentContext
 public:
 	FRegisterComponentContext(UWorld* InWorld)
 		: World(InWorld)
+		, IncrementalUpdateTimeLimitMs(0)
+		, IncrementalUpdateAddPrimitiveBatchSize(0)
+		, IncrementalUpdateNumComponentsToUpdate(0)
 	{}
+
+	~FRegisterComponentContext()
+	{
+		Process();
+	}
+
+	FRegisterComponentContext& SetIncrementalUpdateTimeLimitMs(double Value) { IncrementalUpdateTimeLimitMs = Value; return *this; }
+	FRegisterComponentContext& SetIncrementalUpdateAddPrimitiveBatchSize(int32 Value) { IncrementalUpdateAddPrimitiveBatchSize = Value; return *this; }
+	FRegisterComponentContext& SetIncrementalUpdateNumComponentsToUpdate(int32 Value) { IncrementalUpdateNumComponentsToUpdate = Value; return *this; }
+
+	double GetIncrementalUpdateTimeLimitMs() const { return IncrementalUpdateTimeLimitMs; }
+	int32 GetIncrementalUpdateAddPrimitiveBatchSize() const { return IncrementalUpdateAddPrimitiveBatchSize; }
+	int32 GetIncrementalUpdateNumComponentsToUpdate() const { return IncrementalUpdateNumComponentsToUpdate; }
 
 	void AddPrimitive(UPrimitiveComponent* PrimitiveComponent)
 	{
 		checkSlow(!AddPrimitiveBatches.Contains(PrimitiveComponent));
 		AddPrimitiveBatches.Add(PrimitiveComponent);
+		
+		if ((IncrementalUpdateAddPrimitiveBatchSize > 0) && (AddPrimitiveBatches.Num() > IncrementalUpdateAddPrimitiveBatchSize))
+		{
+			Process();
+		}
 	}
 
 	void AddSendRenderDynamicData(UPrimitiveComponent* PrimitiveComponent)
@@ -53,11 +75,16 @@ public:
 
 	ENGINE_API static void SendRenderDynamicData(FRegisterComponentContext* Context, UPrimitiveComponent* PrimitiveComponent);
 
+	UE_DEPRECATED(5.5, "This function is not used anymore")
 	int32 Count() const { return AddPrimitiveBatches.Num(); }
+
 	void Process();
 
 private:
 	UWorld* World;
+	double	IncrementalUpdateTimeLimitMs;
+	int32	IncrementalUpdateAddPrimitiveBatchSize;
+	int32	IncrementalUpdateNumComponentsToUpdate;
 	TArray<UPrimitiveComponent*, FConcurrentLinearArrayAllocator> AddPrimitiveBatches;
 	TArray<UPrimitiveComponent*, FConcurrentLinearArrayAllocator> SendRenderDynamicDataPrimitives;
 };
@@ -169,6 +196,20 @@ private:
 	int32 UCSSerializationIndex;
 
 protected:
+
+	enum class EComponentRegistrationState
+	{
+		/** Component is not in any of the listed states, code should rely on bRegistered to determine if component is registered or not. */
+		None,
+		/** Component is pre-registering (not registered) */
+		PreRegistering,
+		/** Component is pre-registered (not registered) */
+		PreRegistered
+	};
+
+	/** Indicates if this ActorComponent is currently pre-registering or pre-registered with a scene. */
+	EComponentRegistrationState RegistrationState;
+
 	/** 
 	 *  Indicates if this ActorComponent is currently registered with a scene. 
 	 */
@@ -187,6 +228,9 @@ protected:
 
 	/** If the physics state is currently created for this component */
 	uint8 bPhysicsStateCreated:1;
+
+	/** If the physics state was created while component was pre-registering, notification to GameThread is deferred next time CreatePhysicsState is called. */
+	uint8 bCallAsyncPhysicsStateCreatedDelegate:1;
 
 	/** Is this component safe to ID over the network by name?  */
 	UPROPERTY()
@@ -331,6 +375,9 @@ private:
 	/** Whether to use use the async physics tick with this component. */
 	uint8 bAsyncPhysicsTickEnabled : 1;
 
+	/** If non-null, physics state creation is done asynchronously by FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs. */
+	FPhysScene* AsyncCreatePhysicsStateScene;
+
 public:
 
 	/** Describes how a component instance will be created */
@@ -356,6 +403,9 @@ private:
 	ENGINE_API void DetermineUCSSerializationIndexForLegacyComponent();
 
 public:
+
+	/** Whether asynchronous physics state creation is running or not. */
+	ENGINE_API bool IsAsyncCreatePhysicsStateRunning() const { return AsyncCreatePhysicsStateScene != nullptr; }
 
 	/** Tracks whether the component has been added to one of the world's end of frame update lists */
 	uint32 GetMarkedForEndOfFrameUpdateState() const { return MarkedForEndOfFrameUpdateState; }
@@ -665,11 +715,6 @@ private:
 	/** Private version without inlining that does *not* check Dedicated server build flags (which should already have been done). */
 	ENGINE_API ENetMode InternalGetNetMode() const;
 
-protected:
-	/** Return true if this component is in a state where it can be activated normally. */
-	ENGINE_API virtual bool ShouldActivate() const;
-
-private:
 	/** Calls OnUnregister, DestroyRenderState_Concurrent and OnDestroyPhysicsState. */
 	ENGINE_API void ExecuteUnregisterEvents();
 
@@ -678,7 +723,19 @@ private:
 
 	/** Utility function for each of the PostEditChange variations to call for the same behavior */
 	ENGINE_API void ConsolidatedPostEditChange(const FPropertyChangedEvent& PropertyChangedEvent);
+
 protected:
+	/** Return true if this component is in a state where it can be activated normally. */
+	ENGINE_API virtual bool ShouldActivate() const;
+
+	/** Returns whether this component should create its physics state asynchronously. */
+	ENGINE_API virtual bool ShouldAsyncCreatePhysicsState(UWorld* WorldContext) const;
+
+	/** Called by PreRegisterComponentWithWorld when the component is being pre-registered. */
+	ENGINE_API virtual void OnPreRegister();
+
+	/** Called once the component is pre-registered. */
+	ENGINE_API virtual void OnPreRegistered();
 
 	/**
 	 * Called when a component is registered, after Scene is set, but before CreateRenderState_Concurrent or OnCreatePhysicsState are called.
@@ -743,6 +800,19 @@ protected:
 	ENGINE_API virtual void RegisterComponentTickFunctions(bool bRegister);
 
 public:
+
+	/** Returns whether PreRegisterComponentWithWorld should be called for this component when its Level is being added to the world. */
+	ENGINE_API virtual bool ShouldIncrementalPreRegister(UWorld* WorldContext) const;
+
+	/** Returns whether this component allows having its physics state being created and destroyed asynchronously (outside of the GameThread). */
+	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreationAndDestruction() const { return false; }
+
+	/** Used to create any physics engine information for this component outside of the GameThread. */
+	ENGINE_API virtual void OnAsyncCreatePhysicsState();
+
+	/** Called on the GameThread once the component's physic engine information is created. */
+	ENGINE_API virtual void OnAsyncCreatePhysicsStateDone_GameThread();
+
 	/**
 	 * Initializes the component.  Occurs at level startup or actor spawn. This is before BeginPlay (Actor or Component).  
 	 * All Components in the level will be Initialized on load before any Actor/Component gets BeginPlay
@@ -862,6 +932,13 @@ public:
 	/** Returns the tick interval for this component's primary tick function, which is the frequency in seconds at which it will be executed */
 	UFUNCTION(BlueprintCallable, Category="Components|Tick")
 	ENGINE_API float GetComponentTickInterval() const;
+
+	/**
+	 * Pre-registers a component with a specific world. Only called on components that return ShouldIncrementalPreRegister().
+	 * Will initialize the necessary before calling OnPreRegister().
+	 * @param InWorld - The world to pre-register the component with.
+	 */
+	ENGINE_API void PreRegisterComponentWithWorld(UWorld* InWorld);
 
 	/**
 	 * Registers a component with a specific world, which creates any visual/physical state
@@ -1091,6 +1168,12 @@ public:
 
 	/** See if the owning Actor is currently running the UCS */
 	ENGINE_API bool IsOwnerRunningUserConstructionScript() const;
+
+	/** See if this component is currently pre-registering */
+	FORCEINLINE bool IsPreRegistering() const { return RegistrationState == EComponentRegistrationState::PreRegistering; }
+
+	/** See if this component is currently pre-registered */
+	FORCEINLINE bool IsPreRegistered() const { return RegistrationState == EComponentRegistrationState::PreRegistered; }
 
 	/** See if this component is currently registered */
 	FORCEINLINE bool IsRegistered() const { return bRegistered; }

@@ -314,6 +314,9 @@ private:
 	ENGINE_API void BeginScopedMovementUpdate(FScopedMovementUpdate& ScopedUpdate);
 	ENGINE_API void EndScopedMovementUpdate(FScopedMovementUpdate& ScopedUpdate);
 
+	/** Internally called by OnRegister() or OnPreRegister() to handle parent attachement. */
+	void AttachToParent();
+
 	/** Cache that avoids Quat<->Rotator conversions if possible. Only to be used with GetComponentTransform().GetRotation(). */
 	FRotationConversionCache WorldRotationCache;
 
@@ -886,6 +889,7 @@ public:
 
 	//~ Begin ActorComponent Interface
 	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	ENGINE_API virtual void OnPreRegister() override;
 	ENGINE_API virtual void OnRegister() override;
 	ENGINE_API virtual void OnUnregister() override;
 	ENGINE_API virtual void EndPlay(EEndPlayReason::Type Reason) override;

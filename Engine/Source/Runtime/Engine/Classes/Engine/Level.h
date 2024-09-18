@@ -16,6 +16,7 @@
 #include "Engine/MaterialMerging.h"
 #include "Engine/TextureStreamingTypes.h"
 #include "Misc/EditorPathObjectInterface.h"
+#include "Components/ActorComponent.h"
 #include <atomic>
 
 #include "Level.generated.h"
@@ -644,6 +645,7 @@ public:
 	enum class EIncrementalComponentState : uint8
 	{
 		Init,
+		PreRegisterInitialComponents,
 		RegisterInitialComponents,
 #if WITH_EDITOR
 		RunConstructionScripts,
@@ -651,7 +653,7 @@ public:
 		Finalize
 	};
 
-	/** Whether the actor referenced by CurrentActorIndexForUpdateComponents has called PreRegisterAllComponents */
+	UE_DEPRECATED(5.5, "This property shouldn't be used anymore.")
 	uint8										bHasCurrentActorCalledPreRegister:1;
 	/** The current stage for incrementally updating actor components in the level*/
 	EIncrementalComponentState					IncrementalComponentState;
@@ -774,6 +776,13 @@ private:
 
 	/** Cached level collection that this level is contained in, for faster access than looping through the collections in the world. */
 	FLevelCollection* CachedLevelCollection;
+
+	ENGINE_API void OnPreRegisterComponent(UActorComponent* Component) { check(IsValid(Component)); PreRegisteringActorComponents.Add(Component); }
+	ENGINE_API void OnRemovedPreRegisteringComponent(UActorComponent* Component) { check(IsValid(Component)); verify(PreRegisteringActorComponents.Remove(Component)); }
+	ENGINE_API void OnPreRegisteredComponent(UActorComponent* Component) { OnRemovedPreRegisteringComponent(Component); }
+	ENGINE_API bool HasPreRegisteringComponents() const { return PreRegisteringActorComponents.Num() > 0; }
+	TSet<UActorComponent*> PreRegisteringActorComponents;
+	friend struct FLevelRegistrationAccessor;
 
 protected:
 
@@ -1394,7 +1403,8 @@ public:
 #endif
 
 private:
-	bool IncrementalRegisterComponents(bool bPreRegisterComponents, int32 NumComponentsToUpdate, FRegisterComponentContext* Context);
+	bool IncrementalPreRegisterComponents(FRegisterComponentContext& Context);
+	bool IncrementalRegisterComponents(FRegisterComponentContext& Context);
 #if WITH_EDITOR
 	bool IncrementalRunConstructionScripts(bool bProcessAllActors);
 	TOptional<bool> bCachedHasStaticMeshCompilationPending;
@@ -1453,6 +1463,18 @@ private:
 	void OnMultipleLSAsPopupDismissed();
 
 #endif // WITH_EDITOR
+};
+
+/** Accessor used by World/ActorComponent for component registration. */
+struct FLevelRegistrationAccessor
+{
+private:
+	ENGINE_API static void OnPreRegisterComponent(ULevel* InLevel, UActorComponent* InComponent) { InLevel->OnPreRegisterComponent(InComponent); }
+	ENGINE_API static void OnPreRegisteredComponent(ULevel* InLevel, UActorComponent* InComponent) { InLevel->OnPreRegisteredComponent(InComponent); }
+	ENGINE_API static void OnRemovedPreRegisteringComponent(ULevel* InLevel, UActorComponent* InComponent) { InLevel->OnRemovedPreRegisteringComponent(InComponent); }
+	ENGINE_API static bool HasPreRegisteringComponents(const ULevel* InLevel) { return InLevel->HasPreRegisteringComponents(); }
+	friend class UActorComponent;
+	friend class UWorld;
 };
 
 #if WITH_EDITOR

@@ -891,8 +891,20 @@ void UPrimitiveComponent::OnCreatePhysicsState()
 		}
 	}
 
+	if (!IsAsyncCreatePhysicsStateRunning())
+	{
+		OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Created);
+	}
+}
+
+void UPrimitiveComponent::OnAsyncCreatePhysicsStateDone_GameThread()
+{
+	check(IsPhysicsStateCreated());
+
 	OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Created);
-}	
+
+	Super::OnAsyncCreatePhysicsStateDone_GameThread();
+}
 
 void UPrimitiveComponent::EnsurePhysicsStateCreated()
 {
@@ -1689,7 +1701,7 @@ bool UPrimitiveComponent::ShouldCreatePhysicsState() const
 		return false;
 	}
 
-	bool bShouldCreatePhysicsState = IsRegistered() && (bAlwaysCreatePhysicsState || BodyInstance.GetCollisionEnabled() != ECollisionEnabled::NoCollision);
+	bool bShouldCreatePhysicsState = (IsRegistered() || (IsPreRegistering() && AllowsAsyncPhysicsStateCreationAndDestruction())) && (bAlwaysCreatePhysicsState || BodyInstance.GetCollisionEnabled() != ECollisionEnabled::NoCollision);
 
 #if WITH_EDITOR
 	if (BodyInstance.bSimulatePhysics)

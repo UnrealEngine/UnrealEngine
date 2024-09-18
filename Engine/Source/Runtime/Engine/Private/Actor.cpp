@@ -237,6 +237,7 @@ void AActor::InitializeDefaults()
 	DefaultUpdateOverlapsMethodDuringLevelStreaming = EActorUpdateOverlapsMethod::OnlyUpdateMovable;
 	
 	bHasDeferredComponentRegistration = false;
+	bHasPreRegisteredAllComponents = false;
 	bHasRegisteredAllComponents = false;
 
 #if WITH_EDITORONLY_DATA
@@ -3678,6 +3679,8 @@ void AActor::DisableComponentsSimulatePhysics()
 
 void AActor::PreRegisterAllComponents()
 {
+	ensureMsgf(!bHasPreRegisteredAllComponents, TEXT("Actor %s PreRegisterAllComponents has already been called (or bHasPreRegisteredAllComponents was not properly reset)."), *this->GetFullName());
+	bHasPreRegisteredAllComponents = true;
 }
 
 void AActor::PostRegisterAllComponents() 
@@ -5479,6 +5482,8 @@ void AActor::UnregisterAllComponents(const bool bForReregister)
 
 		PostUnregisterAllComponents();
 	}
+
+	bHasPreRegisteredAllComponents = false;
 }
 
 void AActor::PostUnregisterAllComponents()
@@ -5493,12 +5498,17 @@ void AActor::RegisterAllComponents()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_AActor_RegisterAllComponents);
 	
 	PreRegisterAllComponents();
+	ensureMsgf(HasPreRegisteredAllComponents(), TEXT("Actor %s PreRegisterAllComponents implementation seems be to missing a call to AActor::PreRegisterAllComponents."), *this->GetFullName());
 
 	// 0 - means register all components
 	bool bAllRegistered = IncrementalRegisterComponents(0);
 	check(bAllRegistered);
 }
 
+namespace UE
+{
+namespace Private
+{
 // Walks through components hierarchy and returns closest to root parent component that is unregistered
 // Only for components that belong to the same owner
 static USceneComponent* GetUnregisteredParent(UActorComponent* Component)
@@ -5521,6 +5531,96 @@ static USceneComponent* GetUnregisteredParent(UActorComponent* Component)
 	}
 
 	return ParentComponent;
+}
+
+static USceneComponent* GetNonPreRegisteredParent(UActorComponent* Component)
+{
+	USceneComponent* ParentComponent = nullptr;
+	USceneComponent* SceneComponent = Cast<USceneComponent>(Component);
+
+	while (SceneComponent && 
+		   SceneComponent->GetAttachParent() && 
+		   SceneComponent->GetAttachParent()->GetOwner() == Component->GetOwner() && 
+		   !SceneComponent->GetAttachParent()->IsPreRegistering() &&
+		   !SceneComponent->GetAttachParent()->IsPreRegistered())
+	{
+		SceneComponent = SceneComponent->GetAttachParent();
+		if (SceneComponent->bAutoRegister && IsValidChecked(SceneComponent))
+		{
+			// We found non-preregistered parent that should be preregistered
+			// Keep looking up the tree
+			ParentComponent = SceneComponent;
+		}
+	}
+
+	return ParentComponent;
+}
+} // namespace Private
+} // namespace UE
+
+void AActor::IncrementalPreRegisterComponents()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(AActor::IncrementalPreRegisterComponents);
+
+	// First call PreRegisterAllComponents (IncrementalPreRegisterComponents includes PreRegisterAllComponents)
+#if WITH_EDITOR
+	// In PIE, WorldSettings is spawned when world partition cell level is created, AActor::PostSpawnInitialize will 
+	// have already called RegisterAllComponents (which calls PreRegisterAllComponents)
+	if (!HasPreRegisteredAllComponents())
+#endif
+	{
+		PreRegisterAllComponents();
+	}
+	ensureMsgf(HasPreRegisteredAllComponents(), TEXT("Actor %s PreRegisterAllComponents implementation seems be to missing a call to AActor::PreRegisterAllComponents."), *this->GetFullName());
+
+	UWorld* const World = GetWorld();
+	TInlineComponentArray<UActorComponent*> Components;
+	ForEachComponent<UActorComponent>(false, [World, &Components](UActorComponent* Component)
+	{
+		if (Component->ShouldIncrementalPreRegister(World))
+		{
+			Components.Add(Component);
+		}
+	});
+
+	// No component found to pre-register
+	if (Components.IsEmpty())
+	{
+		return;
+	}
+
+	// Pre-register RootComponent first so all other children components can reliably use it (i.e., call GetLocation) when they pre-register
+	if (RootComponent && RootComponent->bAutoRegister && !RootComponent->IsPreRegistered())
+	{
+		check(!RootComponent->IsPreRegistering());
+		RootComponent->PreRegisterComponentWithWorld(World);
+	}
+
+	TSet<UActorComponent*> PreRegisteredParents;
+	for (int32 CompIdx = 0; CompIdx < Components.Num(); CompIdx++)
+	{
+		UActorComponent* Component = Components[CompIdx];
+		if (!Component->IsPreRegistered() && !Component->IsPreRegistering() && Component->bAutoRegister && IsValidChecked(Component))
+		{
+			// Ensure that all parents are pre-registered first
+			USceneComponent* NonPreRegisteredParentComponent = UE::Private::GetNonPreRegisteredParent(Component);
+			if (NonPreRegisteredParentComponent)
+			{
+				bool bParentAlreadyHandled = false;
+				PreRegisteredParents.Add(NonPreRegisteredParentComponent, &bParentAlreadyHandled);
+				if (bParentAlreadyHandled)
+				{
+					UE_LOG(LogActor, Error, TEXT("AActor::IncrementalPreRegisterComponents parent component '%s' cannot be pre-registered in actor '%s'"), *GetPathNameSafe(NonPreRegisteredParentComponent), *GetPathName());
+					break;
+				}
+
+				// Register parent first, then return to this component on a next iteration
+				Component = NonPreRegisteredParentComponent;
+				CompIdx--;
+			}
+			Component->PreRegisterComponentWithWorld(World);
+		}
+	}
 }
 
 bool AActor::IncrementalRegisterComponents(int32 NumComponentsToRegister, FRegisterComponentContext* Context)
@@ -5569,7 +5669,7 @@ bool AActor::IncrementalRegisterComponents(int32 NumComponentsToRegister, FRegis
 		if (!Component->IsRegistered() && Component->bAutoRegister && IsValidChecked(Component))
 		{
 			// Ensure that all parent are registered first
-			USceneComponent* UnregisteredParentComponent = GetUnregisteredParent(Component);
+			USceneComponent* UnregisteredParentComponent = UE::Private::GetUnregisteredParent(Component);
 			if (UnregisteredParentComponent)
 			{
 				bool bParentAlreadyHandled = false;

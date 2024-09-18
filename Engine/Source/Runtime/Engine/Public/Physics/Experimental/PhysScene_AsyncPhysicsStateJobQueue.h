@@ -1,0 +1,82 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Tasks/Pipe.h"
+#include "Tasks/Task.h"
+#include "Async/Fundamental/Task.h"
+#include "Components/ActorComponent.h"
+#include "PhysicsInterfaceDeclaresCore.h"
+
+class UActorComponent;
+
+struct FPhysScene_AsyncPhysicsStateJobQueue
+{
+	FPhysScene_AsyncPhysicsStateJobQueue(FPhysScene* InPhysicScene)
+		: PhysScene(InPhysicScene)
+	{}
+
+	enum class EJobType
+	{
+		CreatePhysicsState,
+		DestroyPhysicsState
+	};
+
+	struct FJob
+	{
+		FJob(UActorComponent* InComponent, EJobType InType)
+			: Component(InComponent)
+			, Type(InType)
+			, bIsCancelled(false)
+		{}
+
+		bool IsValid() const { return ::IsValid(Component); }
+		void Execute() const;
+		void OnPostExecute_GameThread() const;
+
+		inline bool operator == (const FJob& Other) const
+		{
+			return (Component == Other.Component) && (Type == Other.Type);
+		}
+
+		friend inline uint32 GetTypeHash(const FJob& InJob)
+		{
+			return GetTypeHash(TPair<UActorComponent*, EJobType>{InJob.Component, InJob.Type});
+		}
+
+		UActorComponent* Component;
+		EJobType Type;
+		bool bIsCancelled;
+	};
+
+	struct FJobSet
+	{
+		void Add(const FJob& Job) { Jobs.Add(Job); }
+		int32 Remove(const FJob& Job) { return Jobs.Remove(Job); }
+		bool IsEmpty() const { return Jobs.IsEmpty(); }
+
+		void OnPreExecute_GameThread() const;
+		void Execute() const;
+		void OnPostExecute_GameThread() const;
+
+	private:
+		TSet<FJob> Jobs;
+	};
+
+	void Tick();
+	void AddJob(const FJob& Job);
+	void RemoveJob(const FJob& Job);
+	bool IsCompleted() const { return !Pipe.HasWork(); }
+
+private:
+
+	void Launch();
+	void WaitForCompletion();
+
+	FPhysScene* PhysScene;
+	using FJobs = TUniquePtr<FJobSet>;
+	FJobs PendingJobs;
+	TArray<FJobs> PipedJobs;
+	TArray<UE::Tasks::FTask> PipeTasks;
+	UE::Tasks::FPipe Pipe{ TEXT("FPhysScene::AsyncCreatePhysicStateQueue") };
+};

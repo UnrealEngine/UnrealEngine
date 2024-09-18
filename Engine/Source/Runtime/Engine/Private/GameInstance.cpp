@@ -526,7 +526,6 @@ FGameInstancePIEResult UGameInstance::StartPlayInEditorGameInstance(ULocalPlayer
 		{
 			FRegisterComponentContext Context(PlayWorld);
 			PlayWorld->InitializeActorsForPlay(URL, true, &Context);
-			Context.Process();
 		}
 		// calling it after InitializeActorsForPlay has been called to have all potential bounding boxed initialized
 		FNavigationSystem::AddNavigationSystemToWorld(*PlayWorld, FNavigationSystemRunMode::PIEMode);

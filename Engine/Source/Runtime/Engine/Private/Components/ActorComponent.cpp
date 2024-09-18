@@ -122,44 +122,47 @@ void FRegisterComponentContext::Process()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRegisterComponentContext::Process)
 
-	bool bSingleThreaded = !FApp::ShouldUseThreadingForPerformance();
+	if (AddPrimitiveBatches.Num())
+	{
+		bool bSingleThreaded = !FApp::ShouldUseThreadingForPerformance();
 #if WITH_EDITOR
-	// This is required for async static mesh compilation in case a scene proxy is not async aware.
-	// A stall until the compilation is finished might occur, and this is only supported on the game thread for now.
-	bSingleThreaded |= FStaticMeshCompilingManager::Get().IsAsyncStaticMeshCompilationEnabled();
+		// This is required for async static mesh compilation in case a scene proxy is not async aware.
+		// A stall until the compilation is finished might occur, and this is only supported on the game thread for now.
+		bSingleThreaded |= FStaticMeshCompilingManager::Get().IsAsyncStaticMeshCompilationEnabled();
 #endif
 
-	FSceneInterface* Scene = World->Scene;
-	const bool bAppCanEverRender = FApp::CanEverRender();
+		FSceneInterface* Scene = World->Scene;
+		const bool bAppCanEverRender = FApp::CanEverRender();
 
-	ParallelFor(AddPrimitiveBatches.Num(),
-		[&](int32 Index)
-		{
-			FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
-			UPrimitiveComponent* Component = AddPrimitiveBatches[Index];
-
-			// AActor::PostRegisterAllComponents (called by AActor::IncrementalRegisterComponents) can trigger code 
-			// that either unregisters or re-registers components. If unregistered, skip this component.
-			// If re-registered, FRegisterComponentContext is not passed, so SceneProxy can be created.
-			if (IsValid(Component) && Component->IsRegistered())
+		ParallelFor(AddPrimitiveBatches.Num(),
+			[&](int32 Index)
 			{
-				if (Component->IsRenderStateCreated() || !bAppCanEverRender)
+				FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+				UPrimitiveComponent* Component = AddPrimitiveBatches[Index];
+
+				// AActor::PostRegisterAllComponents (called by AActor::IncrementalRegisterComponents) can trigger code 
+				// that either unregisters or re-registers components. If unregistered, skip this component.
+				// If re-registered, FRegisterComponentContext is not passed, so SceneProxy can be created.
+				if (IsValid(Component) && Component->IsRegistered())
 				{
-					// Skip if SceneProxy is already created
-					if (Component->SceneProxy == nullptr)
+					if (Component->IsRenderStateCreated() || !bAppCanEverRender)
 					{
-						Scene->AddPrimitive(Component);
+						// Skip if SceneProxy is already created
+						if (Component->SceneProxy == nullptr)
+						{
+							Scene->AddPrimitive(Component);
+						}
+					}
+					else // Fallback for some edge case where the component renderstate are missing
+					{
+						Component->CreateRenderState_Concurrent(nullptr);
 					}
 				}
-				else // Fallback for some edge case where the component renderstate are missing
-				{
-					Component->CreateRenderState_Concurrent(nullptr);
-				}
-			}
-		},
-		bSingleThreaded
-	);
-	AddPrimitiveBatches.Empty();
+			},
+			bSingleThreaded
+		);
+		AddPrimitiveBatches.Empty();
+	}
 
 	for (UPrimitiveComponent* Primitive : SendRenderDynamicDataPrimitives)
 	{
@@ -434,6 +437,8 @@ FTransactionallySafeRWLock UActorComponent::AllUCSModifiedPropertiesLock;
 
 UActorComponent::UActorComponent(const FObjectInitializer& ObjectInitializer /*= FObjectInitializer::Get()*/)
 	: Super(ObjectInitializer)
+	, RegistrationState(EComponentRegistrationState::None)
+	, AsyncCreatePhysicsStateScene(nullptr)
 {
 	OwnerPrivate = GetTypedOuter<AActor>();
 
@@ -461,6 +466,7 @@ UActorComponent::UActorComponent(const FObjectInitializer& ObjectInitializer /*=
 
 	bMarkedForPreEndOfFrameSync = false;
 	bAsyncPhysicsTickEnabled = false;
+	bCallAsyncPhysicsStateCreatedDelegate = false;
 
 	bReplicateUsingRegisteredSubObjectList = GDefaultUseSubObjectReplicationList;
 }
@@ -1115,8 +1121,67 @@ void UActorComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 
 #endif // WITH_EDITOR
 
+bool UActorComponent::ShouldAsyncCreatePhysicsState(UWorld* WorldContext) const
+{
+	check(WorldContext);
+	check(FPhysScene::SupportsAsyncPhysicsStateCreation());
+	TGuardValue<EComponentRegistrationState> Guard(const_cast<UActorComponent*>(this)->RegistrationState, EComponentRegistrationState::PreRegistering);
+	return (!bPhysicsStateCreated && WorldContext->GetPhysicsScene() && AllowsAsyncPhysicsStateCreationAndDestruction() && ShouldCreatePhysicsState());
+}
+
+bool UActorComponent::ShouldIncrementalPreRegister(UWorld* WorldContext) const
+{
+	// For now the only criteria is if the component should create physics state asynchronously
+	return ShouldAsyncCreatePhysicsState(WorldContext);
+}
+
+void UActorComponent::OnPreRegister()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnPreRegister)
+	checkf(WorldPrivate, TEXT("OnPreRegister: %s to %s"), *GetDetailedInfo(), *GetFullNameSafe(GetOwner()));
+	checkf(RegistrationState == EComponentRegistrationState::None, TEXT("OnPreRegister: %s to %s"), *GetDetailedInfo(), *GetFullNameSafe(GetOwner()));
+	checkf(!bRegistered, TEXT("OnPreRegister: %s to %s"), *GetDetailedInfo(), *GetFullNameSafe(GetOwner()));
+
+	RegistrationState = EComponentRegistrationState::PreRegistering;
+
+	AActor* MyOwner = GetOwner();
+	if (ULevel* Level = MyOwner ? MyOwner->GetLevel() : nullptr)
+	{
+		FLevelRegistrationAccessor::OnPreRegisterComponent(Level, this);
+	}
+
+	UpdateComponentToWorld();
+
+	if (ShouldAsyncCreatePhysicsState(WorldPrivate))
+	{
+		FPhysScene_Chaos* PhysScene = WorldPrivate->GetPhysicsScene();
+		check(PhysScene);
+		check(!IsAsyncCreatePhysicsStateRunning());
+		verify(PhysScene->PushAsyncCreatePhysicsStateJob(this));
+		AsyncCreatePhysicsStateScene = PhysScene;
+		check(IsAsyncCreatePhysicsStateRunning());
+	}
+	else
+	{
+		OnPreRegistered();
+	}
+}
+
+void UActorComponent::OnPreRegistered()
+{
+	check(RegistrationState == EComponentRegistrationState::PreRegistering);
+	RegistrationState = EComponentRegistrationState::PreRegistered;
+
+	AActor* MyOwner = GetOwner();
+	if (ULevel* Level = MyOwner ? MyOwner->GetLevel() : nullptr)
+	{
+		FLevelRegistrationAccessor::OnPreRegisteredComponent(Level, this);
+	}
+}
+
 void UActorComponent::OnRegister()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnRegister)
 #if !UE_BUILD_SHIPPING
 	// These are removed in shipping because they are still likely to fail in Test and Development builds, and checks in shipping makes this rather expensive.
 	checkf(!IsUnreachable(), TEXT("%s"), *GetDetailedInfo());
@@ -1127,9 +1192,17 @@ void UActorComponent::OnRegister()
 	checkf(WorldPrivate, TEXT("OnRegister: %s to %s"), *GetDetailedInfo(), GetOwner() ? *GetOwner()->GetFullName() : TEXT("*** No Owner ***") );
 	checkf(!bRegistered, TEXT("OnRegister: %s to %s"), *GetDetailedInfo(), GetOwner() ? *GetOwner()->GetFullName() : TEXT("*** No Owner ***") );
 
+	const bool bHasBeenPreRegistered = IsPreRegistered();
 	bRegistered = true;
+	
+	// Reset pre-register state as the component is now marked registered
+	RegistrationState = EComponentRegistrationState::None;
 
-	UpdateComponentToWorld();
+	// No need to call UpdateComponentToWorld if pre-registered as it has already been called in UActorComponent::OnPreRegister
+	if (!bHasBeenPreRegistered)
+	{
+		UpdateComponentToWorld();
+	}
 
 	if (bAutoActivate)
 	{
@@ -1145,6 +1218,9 @@ void UActorComponent::OnUnregister()
 {
 	check(bRegistered);
 	bRegistered = false;
+
+	check(!IsPreRegistering());
+	RegistrationState = EComponentRegistrationState::None;
 
 	ClearNeedEndOfFrameUpdate();
 }
@@ -1410,6 +1486,66 @@ void UActorComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, F
 	}
 }
 
+void UActorComponent::PreRegisterComponentWithWorld(UWorld* InWorld)
+{
+	checkf(!IsUnreachable(), TEXT("%s"), *GetFullName());
+
+	if (!IsValid(this))
+	{
+		UE_LOG(LogActorComponent, Log, TEXT("Trying to pre-register component with IsValid() == false. Aborting."));
+		return;
+	}
+
+	if (IsPreRegistering())
+	{
+		UE_LOG(LogActorComponent, Log, TEXT("Component already pre-registering. Aborting."));
+		return;
+	}
+
+	// If the component was already pre-registered, do nothing
+	if (IsPreRegistered())
+	{
+		UE_LOG(LogActorComponent, Log, TEXT("Component already pre-registered. Aborting."));
+		return;
+	}
+
+	if (InWorld == nullptr)
+	{
+		return;
+	}
+
+	// If not pre-registered, should not have a world
+	checkf(WorldPrivate == nullptr, TEXT("%s"), *GetFullName());
+
+	AActor* MyOwner = GetOwner();
+	checkSlow(MyOwner == nullptr || MyOwner->OwnsComponent(this));
+
+	if (MyOwner && MyOwner->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists))
+	{
+		UE_LOG(LogActorComponent, Log, TEXT("Component owner belongs to a DEADCLASS"));
+		return;
+	}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	// Can only pre-register with an Actor if we are created within one
+	if (MyOwner)
+	{
+		checkf(!MyOwner->IsUnreachable(), TEXT("%s"), *GetFullName());
+		// The only time you should specify a scene that is not Owner->GetWorld() is when you don't have an Actor
+		UE_CLOG(InWorld != MyOwner->GetWorld(), LogActorComponent, Log, TEXT("Specifying a world, but an Owner Actor found, and InWorld is not GetOwner()->GetWorld()"));
+	}
+#endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+
+	if (!bHasBeenCreated)
+	{
+		OnComponentCreated();
+	}
+
+	WorldPrivate = InWorld;
+
+	OnPreRegister();
+}
+
 void UActorComponent::RegisterComponentWithWorld(UWorld* InWorld, FRegisterComponentContext* Context)
 {
 	SCOPE_CYCLE_COUNTER(STAT_RegisterComponent);
@@ -1436,8 +1572,8 @@ void UActorComponent::RegisterComponentWithWorld(UWorld* InWorld, FRegisterCompo
 		return;
 	}
 
-	// If not registered, should not have a scene
-	checkf(WorldPrivate == nullptr, TEXT("%s"), *GetFullName());
+	// If not registered/pre-registered, should not have a world
+	checkf(WorldPrivate == nullptr || (IsPreRegistered()), TEXT("%s"), *GetFullName());
 
 	AActor* MyOwner = GetOwner();
 	checkSlow(MyOwner == nullptr || MyOwner->OwnsComponent(this));
@@ -1453,9 +1589,6 @@ void UActorComponent::RegisterComponentWithWorld(UWorld* InWorld, FRegisterCompo
 	if(MyOwner)
 	{
 		checkf(!MyOwner->IsUnreachable(), TEXT("%s"), *GetFullName());
-		// can happen with undo because the owner will be restored "next"
-		//checkf(IsValid(MyOwner), TEXT("%s"), *GetFullName());
-
 		if(InWorld != MyOwner->GetWorld())
 		{
 			// The only time you should specify a scene that is not Owner->GetWorld() is when you don't have an Actor
@@ -1706,11 +1839,34 @@ void UActorComponent::DestroyRenderState_Concurrent()
 
 void UActorComponent::OnCreatePhysicsState()
 {
-	check(IsRegistered());
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnCreatePhysicsState)
+	check(IsRegistered() || IsPreRegistering());
 	check(ShouldCreatePhysicsState());
 	check(WorldPrivate->GetPhysicsScene());
 	check(!bPhysicsStateCreated);
 	bPhysicsStateCreated = true;
+}
+
+void UActorComponent::OnAsyncCreatePhysicsState()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::OnAsyncCreatePhysicsState)
+	check(AllowsAsyncPhysicsStateCreationAndDestruction());
+	OnCreatePhysicsState();
+}
+
+void UActorComponent::OnAsyncCreatePhysicsStateDone_GameThread()
+{
+	check(IsPhysicsStateCreated());
+	check(IsPreRegistering())
+	check(IsAsyncCreatePhysicsStateRunning());
+	check(!IsA<UPrimitiveComponent>() || !Cast<UPrimitiveComponent>(this)->DeferredCreatePhysicsStateScene);
+
+	// Reset members used by asynchronous physics state creation
+	AsyncCreatePhysicsStateScene = nullptr;
+	bCallAsyncPhysicsStateCreatedDelegate = true;
+
+	OnPreRegistered();
+	check(IsPreRegistered());
 }
 
 void UActorComponent::OnDestroyPhysicsState()
@@ -1727,6 +1883,7 @@ void UActorComponent::CreatePhysicsState(bool bAllowDeferral)
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(NAME_None, NAME_None, GetPackage()->GetFName());
 
 	SCOPE_CYCLE_COUNTER(STAT_ComponentCreatePhysicsState);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::CreatePhysicsState)
 
 	if (!bPhysicsStateCreated && WorldPrivate->GetPhysicsScene() && ShouldCreatePhysicsState())
 	{
@@ -1766,12 +1923,38 @@ void UActorComponent::CreatePhysicsState(bool bAllowDeferral)
 			GlobalCreatePhysicsDelegate.Broadcast(this);
 		}
 	}
-
+	// Asynchronous physics state was created, but GlobalCreatePhysicsDelegate needs to be broadcasted
+	else if (bCallAsyncPhysicsStateCreatedDelegate)
+	{
+		check(bPhysicsStateCreated);
+		bCallAsyncPhysicsStateCreatedDelegate = false;
+		if (ensure(WorldPrivate->GetPhysicsScene()))
+		{
+			GlobalCreatePhysicsDelegate.Broadcast(this);
+		}
+	}
 }
 
 void UActorComponent::DestroyPhysicsState()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::DestroyPhysicsState)
 	SCOPE_CYCLE_COUNTER(STAT_ComponentDestroyPhysicsState);
+
+	if (IsAsyncCreatePhysicsStateRunning())
+	{
+		check(!IsA<UPrimitiveComponent>() || !Cast<UPrimitiveComponent>(this)->DeferredCreatePhysicsStateScene);
+		AsyncCreatePhysicsStateScene->RemoveAsyncPhysicsStateJobs(this);
+		
+		// Reset members used by asynchronous physics state creation
+		AsyncCreatePhysicsStateScene = nullptr;
+		bCallAsyncPhysicsStateCreatedDelegate = false;
+		
+		AActor* MyOwner = GetOwner();
+		if (ULevel* Level = MyOwner ? MyOwner->GetLevel() : nullptr)
+		{
+			FLevelRegistrationAccessor::OnRemovedPreRegisteringComponent(Level, this);
+		}
+	}
 
 	if (bPhysicsStateCreated)
 	{
@@ -1822,7 +2005,6 @@ void UActorComponent::ExecuteRegisterEvents(FRegisterComponentContext* Context)
 
 void UActorComponent::ExecuteUnregisterEvents()
 {
-	// Delay the destroying the physics, as well as the rendering state until after we commit
 	DestroyPhysicsState();
 
 	if (bRenderStateCreated)
@@ -1883,6 +2065,9 @@ void UActorComponent::RecreateRenderState_Concurrent()
 
 void UActorComponent::RecreatePhysicsState()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UActorComponent::RecreatePhysicsState);
+	check(!IsAsyncCreatePhysicsStateRunning());
+	
 	DestroyPhysicsState();
 
 	if (IsRegistered())

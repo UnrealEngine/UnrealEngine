@@ -631,11 +631,13 @@ AActor* FPhysScene_Chaos::GetSolverActor() const
 
 void FPhysScene_Chaos::RegisterForCollisionEvents(UPrimitiveComponent* Component)
 {
+	UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(CollisionEventRegistrationsLock);
 	CollisionEventRegistrations.Add(Component);
 }
 
 void FPhysScene_Chaos::UnRegisterForCollisionEvents(UPrimitiveComponent* Component)
 {
+	UE_CHAOS_ASYNC_INITBODY_WRITESCOPELOCK(CollisionEventRegistrationsLock);
 	CollisionEventRegistrations.Remove(Component);
 }
 
@@ -1031,6 +1033,7 @@ void FPhysScene_Chaos::HandleCollisionEvents(const Chaos::FCollisionEventData& E
 	{
 		LastEventDispatchTime = Event.CollisionData.TimeCreated;
 
+		UE_CHAOS_ASYNC_INITBODY_READSCOPELOCK(CollisionEventRegistrationsLock);
 		// Iterate through the smallest between events registration and physics proxies
 		if (PhysicsProxyToCollisionIndicesMap.Num() <= CollisionEventRegistrations.Num())
 		{
@@ -1746,6 +1749,58 @@ void FPhysScene_Chaos::ProcessDeferredCreatePhysicsState()
 	}
 
 	DeferredCreatePhysicsStateComponents.Reset();
+}
+
+bool FPhysScene_Chaos::SupportsAsyncPhysicsStateCreation()
+{
+	return Chaos::CVars::bEnableAsyncInitBody;
+}
+
+bool FPhysScene_Chaos::PushAsyncCreatePhysicsStateJob(UActorComponent* Component)
+{
+	if (SupportsAsyncPhysicsStateCreation())
+	{
+		check(IsInGameThread());
+		check(!Component->IsPhysicsStateCreated());
+		check(Component->AllowsAsyncPhysicsStateCreationAndDestruction());
+
+		if (!AsyncPhysicsStateJobQueue.IsValid())
+		{
+			AsyncPhysicsStateJobQueue = MakeUnique<FPhysScene_AsyncPhysicsStateJobQueue>(this);
+		}
+		AsyncPhysicsStateJobQueue->AddJob({ Component, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
+		return true;
+	}
+
+	return false;
+}
+
+void FPhysScene_Chaos::RemoveAsyncPhysicsStateJobs(UActorComponent* Component)
+{
+	if (SupportsAsyncPhysicsStateCreation())
+	{
+		check(IsInGameThread());
+		if (AsyncPhysicsStateJobQueue.IsValid())
+		{
+			AsyncPhysicsStateJobQueue->RemoveJob({ Component, FPhysScene_AsyncPhysicsStateJobQueue::EJobType::CreatePhysicsState });
+		}
+	}
+}
+
+void FPhysScene_Chaos::ProcessAsyncPhysicsStateJobs()
+{
+	if (SupportsAsyncPhysicsStateCreation())
+	{
+		check(IsInGameThread());
+		if (AsyncPhysicsStateJobQueue.IsValid())
+		{
+			AsyncPhysicsStateJobQueue->Tick();
+			if (AsyncPhysicsStateJobQueue->IsCompleted())
+			{
+				AsyncPhysicsStateJobQueue.Reset();
+			}
+		}
+	}
 }
 
 // Collect the actors and transforms of all the bodies we have to move, and process them in bulk

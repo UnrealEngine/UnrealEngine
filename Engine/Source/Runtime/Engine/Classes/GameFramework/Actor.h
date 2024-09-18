@@ -576,6 +576,9 @@ private:
 	/** True if this actor is currently running user construction script (used to defer component registration) */
 	uint8 bRunningUserConstructionScript:1;
 
+	/** True if PreRegisterAllComponents was called on this actor. */
+	uint8 bHasPreRegisteredAllComponents : 1;
+
 	/** Set true just before PostRegisterAllComponents() is called and false just before PostUnregisterAllComponents() is called */
 	uint8 bHasRegisteredAllComponents:1;
 
@@ -1471,6 +1474,12 @@ public:
 private:
 	ENGINE_API TArray<const UDataLayerInstance*> GetDataLayerInstancesInternal(bool bUseLevelContext, bool bIncludeParentDataLayers = true) const;
 	ENGINE_API const IWorldPartitionCell* GetWorldPartitionRuntimeCell() const;
+
+	/** Incrementally pre-registers components associated with this actor, used during level streaming */
+	ENGINE_API void IncrementalPreRegisterComponents();
+
+	/** Returns bHasPreRegisteredAllComponents which indicates whether this actor has pre-registered all its components. */
+	ENGINE_API bool HasPreRegisteredAllComponents() const { return bHasPreRegisteredAllComponents; }
 
 	//~=============================================================================
 	// General functions.
@@ -4299,6 +4308,7 @@ private:
 	friend struct FMarkActorIsBeingDestroyed;
 	friend struct FActorParentComponentSetter;
 	friend struct FSetActorWantsDestroyDuringBeginPlay;
+	friend struct FActorPreRegistrationAccessor;
 #if WITH_EDITOR
 	ENGINE_API bool IsActorFolderValid() const;
 	ENGINE_API void SetFolderPathInternal(const FName& InNewFolderPath, bool bInBroadcastChange = true);
@@ -4569,6 +4579,15 @@ inline FActorLastRenderTime* FActorLastRenderTime::GetPtr(AActor* InActor)
 {
 	return (InActor ? &InActor->LastRenderTime : nullptr);
 }
+
+/** Accessor use by Level for Actor pre-pregistration. */
+struct FActorPreRegistrationAccessor
+{
+private:
+	ENGINE_API static void IncrementalPreRegisterComponents(AActor* InActor) { InActor->IncrementalPreRegisterComponents(); }
+	ENGINE_API static bool HasPreRegisteredAllComponents(const AActor* InActor) { return InActor->HasPreRegisteredAllComponents(); }
+	friend class ULevel;
+};
 
 #if WITH_EDITOR
 struct FSetActorHiddenInSceneOutliner

@@ -763,7 +763,7 @@ void USceneComponent::UpdateComponentToWorldWithParent(USceneComponent* Parent,F
 	}
 }
 
-void USceneComponent::OnRegister()
+void USceneComponent::AttachToParent()
 {
 	// If we need to perform a call to AttachTo, do that now
 	// At this point scene component still has no any state (rendering, physics),
@@ -781,7 +781,19 @@ void USceneComponent::OnRegister()
 			SetShouldSnapScaleWhenAttached(false);
 		}
 	}
-	
+}
+
+void USceneComponent::OnPreRegister()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USceneComponent::OnPreRegister)
+	AttachToParent();
+	Super::OnPreRegister();
+}
+
+void USceneComponent::OnRegister()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(USceneComponent::OnRegister)
+	AttachToParent();
 	// Cache the level collection that contains the level in which this component is registered for fast access in IsVisible().
 	const UWorld* const World = GetWorld();
 	if (World)
@@ -975,6 +987,7 @@ bool USceneComponent::IsDeferringMovementUpdates(const FScopedMovementUpdate& Sc
 
 bool USceneComponent::UpdateOverlaps(const TOverlapArrayView* PendingOverlaps /* = nullptr */, bool bDoNotifies /* = true */, const TOverlapArrayView* OverlapsAtEndLocation /* = nullptr */)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(USceneComponent::UpdateOverlaps)
 	if (IsDeferringMovementUpdates())
 	{
 		GetCurrentScopedMovement()->ForceOverlapUpdate();

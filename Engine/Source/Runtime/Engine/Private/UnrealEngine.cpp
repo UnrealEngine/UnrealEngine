@@ -15901,7 +15901,6 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 	{
 		FRegisterComponentContext Context(WorldContext.World());
 		WorldContext.World()->InitializeActorsForPlay(URL, true, &Context);
-		Context.Process();
 	}
 
 	// calling it after InitializeActorsForPlay has been called to have all potential bounding boxed initialized

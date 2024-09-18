@@ -7,6 +7,7 @@
 #include "EventsData.h"
 #include "Physics/PhysScene.h"
 #include "Physics/Experimental/ChaosEventType.h"
+#include "Physics/Experimental/PhysScene_AsyncPhysicsStateJobQueue.h"
 #include "GameFramework/Actor.h"
 #include "PhysicsPublic.h"
 #include "PhysInterface_Chaos.h"
@@ -261,6 +262,11 @@ public:
 	ENGINE_API void RemoveDeferredPhysicsStateCreation(UPrimitiveComponent* Component);
 	ENGINE_API void ProcessDeferredCreatePhysicsState();
 
+	ENGINE_API static bool SupportsAsyncPhysicsStateCreation();
+	ENGINE_API bool PushAsyncCreatePhysicsStateJob(UActorComponent* Component);
+	ENGINE_API void RemoveAsyncPhysicsStateJobs(UActorComponent* Component);
+	ENGINE_API void ProcessAsyncPhysicsStateJobs();
+
 	UChaosEventRelay* GetChaosEventRelay() const { return ChaosEventRelay.Get(); }
 
 	/** Get cached state for replication, if no state is cached RegisterForReplicationCache() is called */
@@ -448,8 +454,14 @@ private:
 
 	TSet<UPrimitiveComponent*> DeferredCreatePhysicsStateComponents;
 
-	// RWLock for for thread safe access to PhysicsProxyToComponentMap and ComponentToPhysicsProxyMap.
+	// Queue used to create/destroy physics state asynchronously.
+	TUniquePtr<FPhysScene_AsyncPhysicsStateJobQueue> AsyncPhysicsStateJobQueue;
+
+	// RWLock for thread safe access to PhysicsProxyToComponentMap and ComponentToPhysicsProxyMap.
 	mutable FRWLock PhysicsProxyComponentMapsLock;
+
+	// RWLock for thread safe access to CollisionEventRegistrations
+	mutable FRWLock CollisionEventRegistrationsLock;
 
 	//Body Instances
 	TUniquePtr<Chaos::TArrayCollectionArray<FBodyInstance*>> BodyInstances;
