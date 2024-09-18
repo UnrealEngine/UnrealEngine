@@ -36,11 +36,9 @@ private:
 	TWeakPtr<class SNiagaraSystemViewport> WeakViewport = nullptr;
 	TWeakPtr<ISequencer> Sequencer = nullptr;
 	bool bIsSimulationRealtime = true;
-	
+
 	EVisibility GetSimulationRealtimeWarningVisibility() const;
 	FReply OnSimulationRealtimeWarningClicked() const;
 
 	FText GetSimulationSpeedText() const;
-
-	void MakeMotionMenu(FMenuBuilder& MenuBuilder) const;
 };

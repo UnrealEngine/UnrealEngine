@@ -9,9 +9,11 @@ class SNiagaraSystemViewport;
 
 namespace UE::NiagaraSystemEditor
 {
-TSharedRef<SWidget> CreateShowMenuWidget(const TSharedRef<SNiagaraSystemViewport>& InNiagaraSystemEditorViewport, bool bInShowViewportStatsToggle = true);
 FToolMenuEntry CreateShowSubmenu();
+void FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewportStatsToggle = true);
 
 TSharedRef<SWidget> CreateMotionMenuWidget(const TSharedRef<SNiagaraSystemViewport>& InNiagaraSystemEditorViewport);
 FToolMenuEntry CreateSettingsSubmenu();
+void FillSettingsSubmenu(UToolMenu* InMenu);
+void AddMotionSettingsToSection(FToolMenuSection& InSection);
 }

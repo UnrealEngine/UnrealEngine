@@ -6,68 +6,12 @@
 #include "NiagaraEditorCommands.h"
 #include "SNiagaraSystemViewport.h"
 #include "ToolMenu.h"
+#include "ToolMenus.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "Widgets/Input/SSpinBox.h"
 
 #define LOCTEXT_NAMESPACE "NiagaraSystemEditorViewportToolbarSections"
-
-TSharedRef<SWidget> UE::NiagaraSystemEditor::CreateShowMenuWidget(
-	const TSharedRef<SNiagaraSystemViewport>& InNiagaraSystemEditorViewport, bool bInShowViewportStatsToggle
-)
-{
-	InNiagaraSystemEditorViewport->OnFloatingButtonClicked();
-	TSharedRef<SEditorViewport> ViewportRef = InNiagaraSystemEditorViewport->GetViewportWidget();
-
-	constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
-
-	// TODO move to UToolMenu*
-	FMenuBuilder ShowMenuBuilder(bInShouldCloseWindowAfterMenuSelection, ViewportRef->GetCommandList());
-	{
-		FNiagaraEditorCommands Commands = FNiagaraEditorCommands::Get();
-
-		if (bInShowViewportStatsToggle)
-		{
-			ShowMenuBuilder.AddSubMenu(
-				LOCTEXT("ViewportStatsSubMenu", "Viewport Stats"),
-				LOCTEXT("ViewportStatsSubMenu_ToolTip", "Viewport Stats settings"),
-				FNewMenuDelegate::CreateLambda(
-					[](FMenuBuilder& InMenuBuilder)
-					{
-						InMenuBuilder.BeginSection("CommonStats", LOCTEXT("CommonStatsLabel", "Common Stats"));
-
-						InMenuBuilder.AddMenuEntry(
-							FEditorViewportCommands::Get().ToggleStats,
-							"ViewportStats",
-							LOCTEXT("ViewportStatsLabel", "Show Stats")
-						);
-
-						InMenuBuilder.AddMenuEntry(
-							FEditorViewportCommands::Get().ToggleFPS, "ViewportFPS", LOCTEXT("ViewportFPSLabel", "Show FPS")
-						);
-
-						InMenuBuilder.AddMenuSeparator();
-						InMenuBuilder.EndSection();
-					}
-				),
-				false,
-				FSlateIcon()
-			);
-		}
-
-		ShowMenuBuilder.BeginSection("CommonShowFlags", LOCTEXT("CommonShowFlagsLabel", "Common Show Flags"));
-
-		ShowMenuBuilder.AddMenuEntry(Commands.TogglePreviewGrid);
-		ShowMenuBuilder.AddMenuSeparator();
-		ShowMenuBuilder.AddMenuEntry(Commands.ToggleEmitterExecutionOrder);
-		ShowMenuBuilder.AddMenuEntry(Commands.ToggleGpuTickInformation);
-		ShowMenuBuilder.AddMenuEntry(Commands.ToggleInstructionCounts);
-		ShowMenuBuilder.AddMenuEntry(Commands.ToggleMemoryInfo);
-		ShowMenuBuilder.AddMenuEntry(Commands.ToggleParticleCounts);
-		ShowMenuBuilder.AddMenuEntry(Commands.ToggleStatelessInfo);
-	}
-
-	return ShowMenuBuilder.MakeWidget();
-}
 
 FToolMenuEntry UE::NiagaraSystemEditor::CreateShowSubmenu()
 {
@@ -78,8 +22,130 @@ FToolMenuEntry UE::NiagaraSystemEditor::CreateShowSubmenu()
 		FNewToolMenuDelegate::CreateLambda(
 			[](UToolMenu* Submenu) -> void
 			{
+				UE::NiagaraSystemEditor::FillShowSubmenu(Submenu);
+			}
+		)
+	);
+}
+
+void UE::NiagaraSystemEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewportStatsToggle)
+{
+	const FNiagaraEditorCommands& Commands = FNiagaraEditorCommands::Get();
+
+	if (bInShowViewportStatsToggle)
+	{
+		FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
+		UnnamedSection.AddSubMenu(
+			"ViewportStats",
+			LOCTEXT("ViewportStatsSubMenu", "Viewport Stats"),
+			LOCTEXT("CameraSubmenuTooltip", "Camera options"),
+			FNewToolMenuDelegate::CreateLambda(
+				[](UToolMenu* Submenu) -> void
+				{
+					FToolMenuSection& CommonStatsSection =
+						Submenu->FindOrAddSection("CommonStats", LOCTEXT("CommonStatsLabel", "Common Stats"));
+
+					CommonStatsSection.AddMenuEntry(
+						FEditorViewportCommands::Get().ToggleStats, LOCTEXT("ViewportStatsLabel", "Show Stats")
+					);
+
+					CommonStatsSection.AddSeparator(NAME_None);
+
+					CommonStatsSection.AddMenuEntry(
+						FEditorViewportCommands::Get().ToggleFPS, LOCTEXT("ViewportFPSLabel", "Show FPS")
+					);
+				}
+			)
+		);
+	}
+
+	FToolMenuSection& CommonShowFlagsSection =
+		InMenu->FindOrAddSection("CommonShowFlags", LOCTEXT("CommonShowFlagsLabel", "Common Show Flags"));
+
+	CommonShowFlagsSection.AddMenuEntry(Commands.TogglePreviewGrid);
+	CommonShowFlagsSection.AddSeparator(NAME_None);
+	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleEmitterExecutionOrder);
+	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleGpuTickInformation);
+	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleInstructionCounts);
+	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleMemoryInfo);
+	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleParticleCounts);
+	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleStatelessInfo);
+}
+
+FToolMenuEntry UE::NiagaraSystemEditor::CreateSettingsSubmenu()
+{
+	return FToolMenuEntry::InitSubMenu(
+		"Settings",
+		LOCTEXT("SettingsSubmenuLabel", "Settings"),
+		LOCTEXT("SettingsSubmenuTooltip", "Settings options"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* Submenu) -> void
+			{
+				UE::NiagaraSystemEditor::FillSettingsSubmenu(Submenu);
+			}
+		)
+	);
+}
+
+TSharedRef<SWidget> UE::NiagaraSystemEditor::CreateMotionMenuWidget(const TSharedRef<SNiagaraSystemViewport>& InNiagaraSystemEditorViewport
+)
+{
+	// We generate a menu via UToolMenus, so we can use FillShowSubmenu call from both old and new toolbar
+	FName OldShowMenuName = "NiagaraSystemEditor.OldViewportToolbar.Motion";
+
+	if (!UToolMenus::Get()->IsMenuRegistered(OldShowMenuName))
+	{
+		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(OldShowMenuName, NAME_None, EMultiBoxType::Menu, false);
+		Menu->AddDynamicSection(
+			"BaseSection",
+			FNewToolMenuDelegate::CreateLambda(
+				[](UToolMenu* InMenu)
+				{
+					FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
+					UE::NiagaraSystemEditor::AddMotionSettingsToSection(UnnamedSection);
+				}
+			)
+		);
+	}
+
+	FToolMenuContext MenuContext;
+	{
+		MenuContext.AppendCommandList(InNiagaraSystemEditorViewport->GetCommandList());
+
+		// Add the UnrealEd viewport toolbar context.
+		{
+			UUnrealEdViewportToolbarContext* const ContextObject =
+				UE::UnrealEd::CreateViewportToolbarDefaultContext(InNiagaraSystemEditorViewport);
+
+			MenuContext.AddObject(ContextObject);
+		}
+	}
+
+	return UToolMenus::Get()->GenerateWidget(OldShowMenuName, MenuContext);
+}
+
+void UE::NiagaraSystemEditor::FillSettingsSubmenu(UToolMenu* InMenu)
+{
+	FToolMenuSection& ViewportControlsSection =
+		InMenu->FindOrAddSection("ViewportControls", LOCTEXT("ViewportControlsLabel", "Viewport Controls"));
+
+	AddMotionSettingsToSection(ViewportControlsSection);
+}
+void UE::NiagaraSystemEditor::AddMotionSettingsToSection(FToolMenuSection& InSection)
+{
+	InSection.AddSubMenu(
+		"MotionOptions",
+		LOCTEXT("MotionOptionsSubMenu", "Motion Options"),
+		LOCTEXT("MotionOptionsSubMenu_ToolTip", "Set Motion Options for the Niagara Component"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* InMenu)
+			{
+				FToolMenuSection& UnnamedSection = InMenu->FindOrAddSection(NAME_None);
+
+				UnnamedSection.AddMenuEntry(FNiagaraEditorCommands::Get().ToggleMotion);
+
 				UUnrealEdViewportToolbarContext* ViewportToolbarContext =
-					Submenu->FindContext<UUnrealEdViewportToolbarContext>();
+					InMenu->FindContext<UUnrealEdViewportToolbarContext>();
 				if (!ViewportToolbarContext)
 				{
 					return;
@@ -92,102 +158,37 @@ FToolMenuEntry UE::NiagaraSystemEditor::CreateShowSubmenu()
 					return;
 				}
 
-				FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
-
-				UnnamedSection.AddEntry(FToolMenuEntry::InitWidget(
-					"ShowMenuItems",
-					UE::NiagaraSystemEditor::CreateShowMenuWidget(NiagaraSystemViewport.ToSharedRef(), true),
-					FText(),
-					true
-				));
-			}
-		)
-	);
-}
-
-FToolMenuEntry UE::NiagaraSystemEditor::CreateSettingsSubmenu()
-{
-	return FToolMenuEntry::InitSubMenu(
-		"Settings",
-		LOCTEXT("SettingsSubmenuLabel", "Settings"),
-		LOCTEXT("SettingsSubmenuTooltip", "Settings options"),
-		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* Submenu) -> void
-			{
-				FToolMenuSection& ViewportControlsSection =
-					Submenu->FindOrAddSection("ViewportControls", LOCTEXT("ViewportControlsLabel", "Viewport Controls"));
-
-				ViewportControlsSection.AddSubMenu(
-					"MotionOptions",
-					LOCTEXT("MotionOptionsSubMenu", "Motion Options"),
-					LOCTEXT("MotionOptionsSubMenu_ToolTip", "Set Motion Options for the Niagara Component"),
-					FNewToolMenuDelegate::CreateLambda(
-						[](UToolMenu* InMenu)
-						{
-							UUnrealEdViewportToolbarContext* ViewportToolbarContext =
-								InMenu->FindContext<UUnrealEdViewportToolbarContext>();
-							if (!ViewportToolbarContext)
-							{
-								return;
-							}
-
-							TSharedPtr<SNiagaraSystemViewport> NiagaraSystemViewport =
-								StaticCastSharedPtr<SNiagaraSystemViewport>(ViewportToolbarContext->Viewport.Pin());
-							if (!NiagaraSystemViewport)
-							{
-								return;
-							}
-
-							InMenu->AddMenuEntry(
-								"MotionOptions",
-								FToolMenuEntry::InitWidget(
-									"MotionOptions",
-									UE::NiagaraSystemEditor::CreateMotionMenuWidget(NiagaraSystemViewport.ToSharedRef()),
-									FText(),
-									true
-								)
-							);
-						}
-					),
-					false,
-					FSlateIcon()
+				FToolMenuEntry MotionRateEntry = FToolMenuEntry::InitWidget(
+					"MotionRate",
+					SNew(SSpinBox<float>)
+						.IsEnabled(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::IsMotionEnabled)
+						.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+						.MinSliderValue(0.0f)
+						.MaxSliderValue(360.0f)
+						.Value(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::GetMotionRate)
+						.OnValueChanged(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::SetMotionRate),
+					LOCTEXT("MotionSpeed", "Motion Speed")
 				);
+
+				FToolMenuEntry MotionRadiusEntry = FToolMenuEntry::InitWidget(
+					"MotionRadius",
+					SNew(SSpinBox<float>)
+						.IsEnabled(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::IsMotionEnabled)
+						.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
+						.MinSliderValue(0.0f)
+						.MaxSliderValue(1000.0f)
+						.Value(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::GetMotionRadius)
+						.OnValueChanged(NiagaraSystemViewport.Get(), &SNiagaraSystemViewport::SetMotionRadius),
+					LOCTEXT("MotionRadius", "Motion Radius")
+				);
+
+				UnnamedSection.AddEntry(MotionRateEntry);
+				UnnamedSection.AddEntry(MotionRadiusEntry);
 			}
-		)
+		),
+		false,
+		FSlateIcon()
 	);
-}
-
-TSharedRef<SWidget> UE::NiagaraSystemEditor::CreateMotionMenuWidget(const TSharedRef<SNiagaraSystemViewport>& InNiagaraSystemEditorViewport
-)
-{
-	constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
-	FMenuBuilder MotionMenuBuilder(bInShouldCloseWindowAfterMenuSelection, InNiagaraSystemEditorViewport->GetCommandList());
-
-	MotionMenuBuilder.AddMenuEntry(FNiagaraEditorCommands::Get().ToggleMotion);
-
-	MotionMenuBuilder.AddWidget(
-		SNew(SSpinBox<float>)
-			.IsEnabled(InNiagaraSystemEditorViewport, &SNiagaraSystemViewport::IsMotionEnabled)
-			.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-			.MinSliderValue(0.0f)
-			.MaxSliderValue(360.0f)
-			.Value(InNiagaraSystemEditorViewport, &SNiagaraSystemViewport::GetMotionRate)
-			.OnValueChanged(InNiagaraSystemEditorViewport, &SNiagaraSystemViewport::SetMotionRate),
-		LOCTEXT("MotionSpeed", "Motion Speed")
-	);
-
-	MotionMenuBuilder.AddWidget(
-		SNew(SSpinBox<float>)
-			.IsEnabled(InNiagaraSystemEditorViewport, &SNiagaraSystemViewport::IsMotionEnabled)
-			.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-			.MinSliderValue(0.0f)
-			.MaxSliderValue(1000.0f)
-			.Value(InNiagaraSystemEditorViewport, &SNiagaraSystemViewport::GetMotionRadius)
-			.OnValueChanged(InNiagaraSystemEditorViewport, &SNiagaraSystemViewport::SetMotionRadius),
-		LOCTEXT("MotionRadius", "Motion Radius")
-	);
-
-	return MotionMenuBuilder.MakeWidget();
 }
 
 #undef LOCTEXT_NAMESPACE

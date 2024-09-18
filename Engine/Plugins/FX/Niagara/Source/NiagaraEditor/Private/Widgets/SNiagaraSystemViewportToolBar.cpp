@@ -7,6 +7,7 @@
 #include "NiagaraEditorCommands.h"
 #include "EditorViewportCommands.h"
 #include "NiagaraEditorSettings.h"
+#include "NiagaraSystemEditorViewportToolbarSections.h"
 #include "SEditorViewportToolBarButton.h"
 #include "PreviewProfileController.h"
 
@@ -92,11 +93,11 @@ void SNiagaraSystemViewportToolBar::ExtendOptionsMenu(FMenuBuilder& OptionsMenuB
 {
 	OptionsMenuBuilder.BeginSection("LevelViewportNavigationOptions", LOCTEXT("NavOptionsMenuHeader", "Navigation Options"));
 	OptionsMenuBuilder.AddMenuEntry(FNiagaraEditorCommands::Get().ToggleOrbit);
-	OptionsMenuBuilder.AddSubMenu(
-		LOCTEXT("MotionOptions", "Motion Options"),
-		LOCTEXT("MotionOptionsToolTip", "Set Motion Options For the Niagara Component"),
-		FNewMenuDelegate::CreateSP(this, &SNiagaraSystemViewportToolBar::MakeMotionMenu)
-	);
+
+	if (TSharedPtr<SNiagaraSystemViewport> NiagaraSystemViewport = WeakViewport.Pin())
+	{
+		OptionsMenuBuilder.AddWidget(UE::NiagaraSystemEditor::CreateMotionMenuWidget(NiagaraSystemViewport.ToSharedRef()), FText());
+	}
 
 	OptionsMenuBuilder.EndSection();
 }
@@ -121,40 +122,6 @@ void SNiagaraSystemViewportToolBar::ExtendLeftAlignedToolbarSlots(TSharedPtr<SHo
 			.ColorAndOpacity(FLinearColor::Black)
 		]
 	];
-}
-
-void SNiagaraSystemViewportToolBar::MakeMotionMenu(FMenuBuilder& MenuBuilder) const
-{
-	MenuBuilder.AddMenuEntry(FNiagaraEditorCommands::Get().ToggleMotion);
-
-	if (TSharedPtr<SNiagaraSystemViewport> ViewportSP = WeakViewport.Pin())
-	{
-		TSharedRef<SNiagaraSystemViewport> Viewport = ViewportSP.ToSharedRef();
-
-		MenuBuilder.AddWidget(
-			SNew(SSpinBox<float>)
-				.IsEnabled(Viewport, &SNiagaraSystemViewport::IsMotionEnabled)
-				.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-				.MinSliderValue(0.0f)
-				.MaxSliderValue(360.0f)
-				.Value(Viewport, &SNiagaraSystemViewport::GetMotionRate)
-				.OnValueChanged(Viewport, &SNiagaraSystemViewport::SetMotionRate)
-			,
-			LOCTEXT("MotionSpeed", "Motion Speed")
-		);
-
-		MenuBuilder.AddWidget(
-			SNew(SSpinBox<float>)
-			.IsEnabled(Viewport, &SNiagaraSystemViewport::IsMotionEnabled)
-			.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-			.MinSliderValue(0.0f)
-			.MaxSliderValue(1000.0f)
-			.Value(Viewport, &SNiagaraSystemViewport::GetMotionRadius)
-			.OnValueChanged(Viewport, &SNiagaraSystemViewport::SetMotionRadius)
-			,
-			LOCTEXT("MotionRadius", "Motion Radius")
-		);
-	}
 }
 
 #undef LOCTEXT_NAMESPACE
