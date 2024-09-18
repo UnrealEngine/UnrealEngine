@@ -9,12 +9,12 @@ using EpicGames.Core;
 
 #pragma warning disable CA1806 // Not checking return code from MessageBox
 
-namespace HordeTrayApp
+namespace HordeToolbox
 {
 	static class Program
 	{
-		const string MutexName = "Horde.Agent.TrayApp-Mutex";
-		const string EventName = "Horde.Agent.TrayApp-Exit";
+		const string MutexName = "HordeToolbox-Mutex";
+		const string EventName = "HordeToolbox-Exit";
 
 		[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
 		public static extern int MessageBox(IntPtr hWnd, string text, string? caption, uint type);
@@ -45,7 +45,7 @@ namespace HordeTrayApp
 					if (FileReference.Exists(sourceExe) && !sourceExe.IsUnderDirectory(localAppData))
 					{
 						DirectoryReference sourceDir = sourceExe.Directory;
-						DirectoryReference targetDir = DirectoryReference.Combine(localAppData, "Epic Games", "HordeTrayApp");
+						DirectoryReference targetDir = DirectoryReference.Combine(localAppData, "Epic Games", "HordeToolbox");
 						try
 						{
 							DirectoryReference.CreateDirectory(targetDir);

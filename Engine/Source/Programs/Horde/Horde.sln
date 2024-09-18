@@ -65,7 +65,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "EpicGames.OIDC", "..\Shared
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "HordeCmd", "HordeCmd\HordeCmd.csproj", "{1995E4FA-DFFF-44BD-A4C8-C2E59D07E468}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "HordeTrayApp", "HordeTrayApp\HordeTrayApp.csproj", "{AAA04F58-16A1-4F9E-983D-0C526485D9F5}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "HordeToolbox", "HordeToolbox\HordeToolbox.csproj", "{AAA04F58-16A1-4F9E-983D-0C526485D9F5}"
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Installer", "Installer", "{BEC23DA9-595D-4411-A12C-34A2F201B904}"
 	ProjectSection(SolutionItems) = preProject

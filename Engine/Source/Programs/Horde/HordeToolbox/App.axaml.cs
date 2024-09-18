@@ -7,11 +7,11 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using EpicGames.Core;
-using HordeTrayApp.Plugins.HordeAgent;
-using HordeTrayApp.Plugins.HordeProxy;
+using HordeToolbox.Plugins.HordeAgent;
+using HordeToolbox.Plugins.HordeProxy;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace HordeTrayApp
+namespace HordeToolbox
 {
 	/// <summary>
 	/// Main application class

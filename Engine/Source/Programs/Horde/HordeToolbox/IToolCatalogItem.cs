@@ -3,7 +3,7 @@
 using EpicGames.Core;
 using EpicGames.Horde.Tools;
 
-namespace HordeTrayApp
+namespace HordeToolbox
 {
 	/// <summary>
 	/// Describes a tool available to be installed

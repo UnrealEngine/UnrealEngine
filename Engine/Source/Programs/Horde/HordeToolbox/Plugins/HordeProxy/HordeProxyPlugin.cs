@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
-namespace HordeTrayApp.Plugins.HordeProxy
+namespace HordeToolbox.Plugins.HordeProxy
 {
 	class HordeProxyPlugin : ITrayAppPlugin
 	{

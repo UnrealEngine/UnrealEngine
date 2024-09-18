@@ -5,7 +5,7 @@ using System.Diagnostics;
 using Avalonia.Platform.Storage;
 using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace HordeTrayApp.Plugins.HordeAgent
+namespace HordeToolbox.Plugins.HordeAgent
 {
 	partial class HordeAgentSettingsViewModel : ObservableObject
 	{

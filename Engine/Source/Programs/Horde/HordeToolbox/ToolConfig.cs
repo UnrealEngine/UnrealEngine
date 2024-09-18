@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-namespace HordeTrayApp
+namespace HordeToolbox
 {
 	/// <summary>
 	/// Configuration for a tool that can be shown in the launcher

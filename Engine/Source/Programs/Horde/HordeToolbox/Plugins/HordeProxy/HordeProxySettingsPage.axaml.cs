@@ -2,7 +2,7 @@
 
 using Avalonia.Controls;
 
-namespace HordeTrayApp.Plugins.HordeProxy
+namespace HordeToolbox.Plugins.HordeProxy
 {
 	partial class HordeProxySettingsPage : UserControl
 	{

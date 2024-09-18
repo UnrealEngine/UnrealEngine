@@ -6,7 +6,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 
-namespace HordeTrayApp.Plugins.HordeProxy
+namespace HordeToolbox.Plugins.HordeProxy
 {
 	partial class HordeProxySettingsViewModel : ObservableObject
 	{

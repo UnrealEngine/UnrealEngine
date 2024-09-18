@@ -3,7 +3,7 @@
 using Avalonia.Controls;
 using FluentAvalonia.UI.Controls;
 
-namespace HordeTrayApp
+namespace HordeToolbox
 {
 	enum TrayAppPluginState
 	{

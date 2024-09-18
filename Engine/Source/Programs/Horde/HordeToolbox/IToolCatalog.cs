@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-namespace HordeTrayApp
+namespace HordeToolbox
 {
 	/// <summary>
 	/// Interface for the tool catalog

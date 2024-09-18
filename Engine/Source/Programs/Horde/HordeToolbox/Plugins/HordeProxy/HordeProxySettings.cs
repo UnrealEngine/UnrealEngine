@@ -2,7 +2,7 @@
 
 #pragma warning disable CS1591
 
-namespace HordeTrayApp.Plugins.HordeProxy
+namespace HordeToolbox.Plugins.HordeProxy
 {
 	[Serializable]
 	public class HordeProxySettings

@@ -5,7 +5,7 @@ using EpicGames.Horde;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace HordeTrayApp
+namespace HordeToolbox
 {
 	/// <summary>
 	/// Implements a mechanism for creating scoped HordeClient instances, and modifying configuration settings

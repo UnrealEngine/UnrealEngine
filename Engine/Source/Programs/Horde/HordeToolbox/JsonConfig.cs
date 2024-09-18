@@ -9,7 +9,7 @@ using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using EpicGames.Core;
 
-namespace HordeTrayApp
+namespace HordeToolbox
 {
 	class JsonConfig<T> where T : class, new()
 	{

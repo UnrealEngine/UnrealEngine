@@ -11,7 +11,7 @@ using Microsoft.Extensions.Logging;
 
 #nullable enable
 
-namespace HordeTrayApp
+namespace HordeToolbox
 {
 	class ToolCatalog : IToolCatalog, IAsyncDisposable
 	{

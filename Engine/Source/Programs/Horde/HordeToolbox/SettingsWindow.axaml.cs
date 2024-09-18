@@ -4,7 +4,7 @@ using Avalonia.Controls;
 using FluentAvalonia.UI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace HordeTrayApp
+namespace HordeToolbox
 {
 	record class SettingsContext(Window? SettingsWindow, IServiceProvider ServiceProvider)
 	{
