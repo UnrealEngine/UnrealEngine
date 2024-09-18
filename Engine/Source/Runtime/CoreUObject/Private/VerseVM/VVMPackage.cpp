@@ -17,53 +17,6 @@
 namespace Verse
 {
 
-namespace Private
-{
-const TCHAR* AdornPackageName(const TCHAR* PackageName, Verse::EPackageStage Stage, FString& ScratchSpace)
-{
-	using namespace Verse;
-
-	static uint32 DeadPackageNameNumber = 0;
-
-	if (Stage == EPackageStage::Global)
-	{
-		return PackageName;
-	}
-
-	ScratchSpace = PackageName;
-
-	// Locate the third slash
-	int ThirdSlash = 0;
-	for (int Index = 0; ThirdSlash < ScratchSpace.Len(); ++ThirdSlash)
-	{
-		if (ScratchSpace[ThirdSlash] == '/')
-		{
-			++Index;
-			if (Index == 3)
-			{
-				break;
-			}
-		}
-	}
-	ensure(ThirdSlash < ScratchSpace.Len()); // we are expecting "/a/b/..." but were unable to find the third slash
-
-	if (Stage == EPackageStage::Temp)
-	{
-		ScratchSpace.InsertAt(ThirdSlash, TEXT("_TEMP"));
-	}
-	else if (Stage == EPackageStage::Dead)
-	{
-		ScratchSpace.InsertAt(ThirdSlash, TEXT("_DEAD"));
-		ScratchSpace.Appendf(TEXT("_%d"), ++DeadPackageNameNumber);
-	}
-	else
-	{
-		ensure(!"Unexpected value for the package stage");
-	}
-	return *ScratchSpace;
-}
-} // namespace Private
-
 DEFINE_DERIVED_VCPPCLASSINFO(VPackage);
 TGlobalTrivialEmergentTypePtr<&VPackage::StaticCppClassInfo> VPackage::GlobalTrivialEmergentType;
 
@@ -81,9 +34,8 @@ UPackage* VPackage::GetOrCreateUPackage(FAllocationContext Context, const TCHAR*
 		IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
 		ensure(Environment);
 		FString ScratchSpace;
-		const TCHAR* AdornedPackageName = Private::AdornPackageName(UEPackageName, PackageStage, ScratchSpace);
-		Package = Environment->CreateUPackage(Context, AdornedPackageName);
-		UPackageMap.AddValue(Context, Utf8PackageName, VValue(Package));
+		Package = Environment->CreateUPackage(Context, UEPackageName);
+		UPackages.AddValue(Context, Utf8PackageName, VValue(Package));
 	}
 	return Package;
 }
@@ -97,38 +49,22 @@ void VPackage::NotifyUsedTupleType(FAllocationContext Context, VTupleType* Tuple
 	UsedTupleTypes->Add(Context, TupleType, TupleType);
 }
 
-void VPackage::SetStage(EPackageStage InPackageStage)
+UPackage* VPackage::GetUPackage(uint32 Index) const
 {
-	if (PackageStage == InPackageStage)
-	{
-		return;
-	}
-	PackageStage = InPackageStage;
-	for (uint32 Index = UPackageMap.Num(); Index-- > 0;)
-	{
-		const VArray& Utf8PackageName = UPackageMap.GetName(Index);
-		VValue PackageValue = UPackageMap.GetValue(Index);
-		if (PackageValue.IsUObject())
-		{
-			UPackage* Package = Cast<UPackage>(PackageValue.AsUObject());
-			FString UPackageName = Utf8PackageName.AsString();
-			FString ScratchSpace;
-			const TCHAR* AdornedPackageName = Private::AdornPackageName(*UPackageName, PackageStage, ScratchSpace);
-			Package->Rename(AdornedPackageName);
-		}
-	}
+	VValue PackageValue = UPackages.GetValue(Index);
+	return PackageValue.IsUObject() ? CastChecked<UPackage>(PackageValue.AsUObject()) : nullptr;
 }
 
 UPackage* VPackage::GetUPackageInternal(FUtf8StringView UEPackageName) const
 {
-	VValue PackageValue = UPackageMap.Lookup(UEPackageName);
+	VValue PackageValue = UPackages.Lookup(UEPackageName);
 	return PackageValue.IsUObject() ? Cast<UPackage>(PackageValue.AsUObject()) : nullptr;
 }
 
 template <typename TVisitor>
 void VPackage::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Map.Visit(Visitor, TEXT("DefinitionMap"));
+	Definitions.Visit(Visitor, TEXT("Definitions"));
 	if (FVersionedDigest* DigestVariant = DigestVariants[(int)EDigestVariant::PublicAndEpicInternal].GetPtrOrNull())
 	{
 		Visitor.Visit(DigestVariant->Code, TEXT("PublicAndEpicInternalDigest.Code"));
@@ -139,7 +75,7 @@ void VPackage::VisitReferencesImpl(TVisitor& Visitor)
 	}
 	Visitor.Visit(PackageName, TEXT("PackageName"));
 	Visitor.Visit(UsedTupleTypes, TEXT("UsedTupleTypes"));
-	UPackageMap.Visit(Visitor, TEXT("UPackageMap"));
+	UPackages.Visit(Visitor, TEXT("UPackages"));
 }
 
 } // namespace Verse

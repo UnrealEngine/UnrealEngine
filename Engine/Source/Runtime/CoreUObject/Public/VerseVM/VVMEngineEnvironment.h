@@ -24,7 +24,6 @@ struct VClass;
 struct VPackage;
 struct VPropertyType;
 struct VTupleType;
-enum class EPackageStage : uint8;
 class CSymbolToResult;
 
 // This interface must be implemented if Verse needs to create UObject instances.

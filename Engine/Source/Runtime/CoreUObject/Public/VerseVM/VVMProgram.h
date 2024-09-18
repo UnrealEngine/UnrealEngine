@@ -17,8 +17,8 @@ struct VProgram : VCell
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	uint32 Num() const { return PackageMap.Num(); }
-	const VArray& GetName(uint32 Index) const { return PackageMap.GetName(Index); }
+	uint32 NumPackages() const { return PackageMap.Num(); }
+	const VArray& GetPackageName(uint32 Index) const { return PackageMap.GetName(Index); }
 	VPackage& GetPackage(uint32 Index) const { return PackageMap.GetCell<VPackage>(Index); }
 	void AddPackage(FAllocationContext Context, VArray& Name, VPackage& Package) { PackageMap.AddValue(Context, Name, VValue(Package)); }
 	VPackage* LookupPackage(FUtf8StringView VersePackageName) const { return PackageMap.LookupCell<VPackage>(VersePackageName); }
