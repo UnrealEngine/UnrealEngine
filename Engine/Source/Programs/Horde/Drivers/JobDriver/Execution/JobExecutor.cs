@@ -554,7 +554,7 @@ namespace JobDriver.Execution
 					if (res.AbortRequested)
 					{
 						leaseLogger.LogDebug("Step was aborted by server (JobId={JobId} BatchId={BatchId} StepId={StepId})", jobId, batchId, stepId);
-						stepCancelSource.Cancel();
+						await stepCancelSource.CancelAsync();
 						break;
 					}
 				}
