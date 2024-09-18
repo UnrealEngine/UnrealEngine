@@ -457,6 +457,7 @@ namespace P4VUtils
 				}
 
 				InstallDir = DirectoryReference.Combine(InstallDir, "Epic Games", "P4VUtils");
+				Logger.LogInformation("Copying application files to {Dir}", InstallDir);
 
 				try
 				{
