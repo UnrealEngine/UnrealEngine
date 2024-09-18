@@ -1239,6 +1239,20 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 
 		AddReferentialTWS(ShaderPrint, LocalToTranslatedWorld, 50.f);
 
+		if (GetPickingDomain() == NANITE_PICKING_DOMAIN_INSTANCE)
+		{
+			const float3 InstanceBoxBoundsCenter = InstanceData.LocalBoundsCenter;
+			const float3 InstanceBoxBoundsExtent = InstanceData.LocalBoundsExtent;
+
+			AddOBBTWS(
+				ShaderPrint,
+				InstanceBoxBoundsCenter - InstanceBoxBoundsExtent,
+				InstanceBoxBoundsCenter + InstanceBoxBoundsExtent,
+				InstanceBoundsColor,
+				LocalToTranslatedWorld
+			);
+		}
+
 		// Only show the cluster LOD bounds with cluster picking to reduce visual noise
 		if (GetPickingDomain() == NANITE_PICKING_DOMAIN_CLUSTER)
 		{

@@ -424,6 +424,36 @@ void FAnimBankBuildAsyncCacheTask::EndCache(UE::DerivedData::FCacheGetValueRespo
 	}
 }
 
+static void GetRefBoneGlobalSpace(const FReferenceSkeleton& RefSkeleton, TArray<FTransform>& Transforms)
+{
+	Transforms.Reset();
+
+	const TArray<FTransform>& BoneSpaceTransforms = RefSkeleton.GetRawRefBonePose(); // Get only raw bones (no virtual)
+
+	const int32 NumTransforms = BoneSpaceTransforms.Num();
+	Transforms.SetNumUninitialized(NumTransforms);
+
+	for (int32 BoneIndex = 0; BoneIndex < NumTransforms; ++BoneIndex)
+	{
+		// Initialize to identity since some of them don't have tracks
+		int32 IterBoneIndex = BoneIndex;
+		FTransform ComponentSpaceTransform = BoneSpaceTransforms[BoneIndex];
+
+		do
+		{
+			const int32 ParentIndex = RefSkeleton.GetRawParentIndex(IterBoneIndex); // Get only raw bones (no virtual)
+			if (ParentIndex != INDEX_NONE)
+			{
+				ComponentSpaceTransform *= BoneSpaceTransforms[ParentIndex];
+			}
+
+			IterBoneIndex = ParentIndex;
+		} while (RefSkeleton.IsValidIndex(IterBoneIndex));
+
+		Transforms[BoneIndex] = ComponentSpaceTransform;
+	}
+}
+
 bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, const UE::DerivedData::FCacheKey& Key)
 {
 	using namespace UE::DerivedData;
@@ -454,6 +484,12 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 	// Get the skeleton reference pose in local space
 	const TArray<FTransform>& MeshLocalRefPose = MeshRefSkeleton.GetRawRefBonePose();
 	const TArray<FTransform>& AnimLocalRefPose = AnimRefSkeleton.GetRawRefBonePose();
+
+#if 0
+	// Get the skeleton reference pose in global space (needed for delta bounds)
+	TArray<FTransform> RefBoneGlobalSpace;
+	GetRefBoneGlobalSpace(AnimRefSkeleton, RefBoneGlobalSpace);
+#endif
 
 	const int32 NumMeshBones = MeshRefSkeleton.GetRawBoneNum();
 	const int32 NumAnimBones = AnimRefSkeleton.GetRawBoneNum();
@@ -526,6 +562,13 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 		BankEntry.PositionKeys.SetNumUninitialized(BankEntry.FrameCount * NumMeshBones);
 		BankEntry.RotationKeys.SetNumUninitialized(BankEntry.FrameCount * NumMeshBones);
 
+		// Initialize bounds to the mesh vertex positions in reference pose.
+		FVector3f AnimatedBoundsMin(AssetBounds.Origin - AssetBounds.BoxExtent);
+		FVector3f AnimatedBoundsMax(AssetBounds.Origin + AssetBounds.BoxExtent);
+
+		VectorRegister4Float VecAnimatedBoundsMin = VectorLoadFloat3(&AnimatedBoundsMin.X);
+		VectorRegister4Float VecAnimatedBoundsMax = VectorLoadFloat3(&AnimatedBoundsMax.X);
+
 		int32 KeyIndex = 0;
 
 		for (uint32 Frame = 0; Frame < BankEntry.FrameCount; ++Frame)
@@ -569,13 +612,33 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 			{
 				BankEntry.PositionKeys[KeyIndex] = FVector3f(SampledGlobalMeshPose[MeshBoneIndex].GetTranslation());
 				BankEntry.RotationKeys[KeyIndex] = FQuat4f(SampledGlobalMeshPose[MeshBoneIndex].GetRotation());
+
+				// Expand animated bounds
+				{
+					const VectorRegister4Float VecBonePosition = VectorLoadFloat3(&BankEntry.PositionKeys[KeyIndex].X);
+					VecAnimatedBoundsMin = VectorMin(VecAnimatedBoundsMin, VecBonePosition);
+					VecAnimatedBoundsMax = VectorMax(VecAnimatedBoundsMax, VecBonePosition);
+				}
+
 				++KeyIndex;
 			}
 		}
 
-		// TODO: Calculate conservative bounds across all key frames
-		// Also account for translated root motion
-		BankEntry.ConservativeBounds = AssetBounds;
+		VectorStoreFloat3(VecAnimatedBoundsMin, &AnimatedBoundsMin);
+		VectorStoreFloat3(VecAnimatedBoundsMax, &AnimatedBoundsMax);
+
+		// Calculate (nearly) conservative bounds across all key frames
+		// Also accounts for translated root motion
+		BankEntry.SampledBounds = FBoxSphereBounds(
+			FBox(
+				FVector(AnimatedBoundsMin),
+				FVector(AnimatedBoundsMax)
+			)
+		);
+
+		// Apply per-sequence bounds scale (if specified)
+		BankEntry.SampledBounds.BoxExtent *= BankSequence.BoundsScale;
+		BankEntry.SampledBounds.SphereRadius *= BankSequence.BoundsScale;
 
 		BankEntry.Flags = BankFlagsFromSequence(BankSequence);
 
@@ -866,7 +929,6 @@ bool UAnimBank::TryCancelAsyncTasks()
 			}
 		}
 	}
-	
 
 	if (bHadCachedTaskForRunningPlatform && !CacheTasksByKeyHash.Contains(DataKeyHash))
 	{
@@ -931,7 +993,7 @@ FIoHash UAnimBank::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatfor
 	}
 
 	FMemoryHasherBlake3 Writer;
-	FGuid AnimBankVersionGuid(0x09961556, 0xCDAF4D9F, 0xB03ABA3C, 0x40EC8690);
+	FGuid AnimBankVersionGuid(0x40961173, 0xCBAF4D9D, 0xF03ABA3C, 0x30EC8690);
 	Writer << AnimBankVersionGuid;
 
 	if (IsValid(Asset))
