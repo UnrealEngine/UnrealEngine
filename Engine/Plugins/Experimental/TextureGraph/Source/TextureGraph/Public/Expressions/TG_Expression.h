@@ -27,6 +27,7 @@ public:
 	static const FName Maths;
 	static const FName Utilities;
 	static const FName Filter;
+	static const FName Arrays;
 	static const FName Custom;
 };
 

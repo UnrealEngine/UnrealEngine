@@ -88,15 +88,20 @@ struct TEXTUREGRAPH_API FTG_Evaluation
 	static const FString GFloatToTextureAutoConv_Name;
 
 	static void EvaluateGraph(UTG_Graph* InGraph, FTG_EvaluationContext* Context);
+	static void EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr<UTG_Pin>>& ArrayInputs, 
+		const TArray<TObjectPtr<UTG_Pin>>& NonArrayPins, int MaxCount, FTG_EvaluationContext* Context);
 	static void EvaluateNode(UTG_Node* InNode, FTG_EvaluationContext* Context);
 
-	static void TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Context);
+	static void TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Context, int Index);
+	static int FilterArrayInputs(FTG_EvaluationContext* InContext, const TArray<TObjectPtr<UTG_Pin>>& InPins, 
+		TArray<TObjectPtr<UTG_Pin>>& ArrayPins, TArray<TObjectPtr<UTG_Pin>>& NonArrayPins);
 
 	// Converter used to introduce transformation from one var to another var when the arguments are compatible but require to be converted
 	struct VarConverterInfo
 	{
 		FTG_Var* InVar = nullptr;
 		FTG_Var* OutVar = nullptr;
+		int Index = -1;
 		FTG_EvaluationContext* Context = nullptr;
 	};
 	typedef std::function<void(VarConverterInfo& Info)> VarConverter;
@@ -110,7 +115,8 @@ struct TEXTUREGRAPH_API FTG_Evaluation
     {
     	FTG_Var* InVar = nullptr;
     	FTG_Var* OutVar = nullptr;
-    	FTG_EvaluationContext* Context = nullptr;
+		int Index = -1;
+		FTG_EvaluationContext* Context = nullptr;
     };
     typedef std::function<bool(VarConformerInfo& Info)> VarConformer;
 	
