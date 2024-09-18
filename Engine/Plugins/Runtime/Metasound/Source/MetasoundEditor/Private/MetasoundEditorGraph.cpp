@@ -701,11 +701,14 @@ void UMetasoundEditorGraphMemberDefaultLiteral::PostEditChangeChainProperty(FPro
 		if (const FProperty* ChildProperty = MemberNode->GetValue())
 		{
 			const FName ChildPropertyName = ChildProperty->GetFName();
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			if (ChildPropertyName.IsEqual(GetDefaultsPropertyName()) || ChildPropertyName.IsEqual(GetDefaultPropertyName()))
 			{
 				ResolvePageDefaults();
 				SortPageDefaults();
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 

@@ -135,6 +135,8 @@ public:
 
 	UMetasoundEditorGraphMember* FindMember() const;
 
+	UE_DEPRECATED(5.5, "Due to serialization optimization, literals now inherit from LiteralMetadata and are no longer parented under members. "
+		"Use 'GetDefaultsPropertyName' instead to get transient paged defaults property name")
 	static FName GetDefaultPropertyName()
 	{
 		return "Default";
