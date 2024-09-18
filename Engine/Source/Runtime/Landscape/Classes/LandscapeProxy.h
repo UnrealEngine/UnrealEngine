@@ -895,6 +895,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** True when this Proxy is registered with the ULandscapeSubsystem */
 	bool bIsRegisteredWithSubsystem : 1 = false;
 
+	/** Used to detect incorrect registration/unregistration behavior */
+	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
+	TObjectPtr<ULandscapeSubsystem> RegisteredToSubsystem;
+
 	/** Data set at creation time */
 	UPROPERTY(meta = (LandscapeInherited))
 	int32 ComponentSizeQuads;    // Total number of quads in each component
