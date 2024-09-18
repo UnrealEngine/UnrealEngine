@@ -474,7 +474,7 @@ TSharedRef<SWidget> SNiagaraParameterPanel::OnGenerateWidgetForItem(const FNiaga
 		FString DetailReferences;
 		for (const TPair<FName, TArray<FNiagaraParameterReferencePath>>& Pair : PathByParent)
 		{
-			DetailReferences += "\n" + Pair.Key.ToString() + ":\n";
+			DetailReferences += "\n" + Pair.Key.GetDisplayNameEntry()->GetPlainNameString() + ":\n";
 			for (const FNiagaraParameterReferencePath& Path : Pair.Value)
 			{
 				FString Prefix = (Path.bRead && Path.bWrite) ? "R+W" : (Path.bRead ? "R" : "W");

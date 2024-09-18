@@ -2024,6 +2024,38 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 					{
 						// use the name of the module input for usages as stack function inputs
 						Source.ModuleName = History.ReadPin.Pin->LinkedTo[0]->PinName;
+
+						// find the name of the module this belongs to when used in a dynamic input
+						TArray<UEdGraphNode*> NodesToCheck;
+						NodesToCheck.Add(History.ReadPin.Pin->LinkedTo[0]->GetOwningNode());
+						int32 NodeIndex = 0;
+						while (NodesToCheck.IsValidIndex(NodeIndex))
+						{
+							if (UNiagaraNode* Node = Cast<UNiagaraNode>(NodesToCheck[NodeIndex]))
+							{
+								if (UNiagaraNodeFunctionCall* FunctionNode = Cast<UNiagaraNodeFunctionCall>(Node))
+								{
+									if (FunctionNode->FunctionScript->IsModuleScript() && FunctionNode->IsNodeEnabled())
+									{
+										// Found the module
+										FString CurrentName = Source.ModuleName.ToString();
+										if (!CurrentName.StartsWith(FunctionNode->GetFunctionName()))
+										{
+											Source.ModuleName = FName("[" + FunctionNode->GetFunctionName() + "] " + CurrentName);
+										}
+										break;
+									}
+								}
+								if (UEdGraphPin* OutputPin = FNiagaraStackGraphUtilities::GetParameterMapOutputPin(*Node))
+								{
+									for (UEdGraphPin* LinkedPin : OutputPin->LinkedTo)
+									{
+										NodesToCheck.AddUnique(LinkedPin->GetOwningNode());
+									}
+								}
+							}
+							NodeIndex++;
+						}
 					}
 					Item.AddToReadCount(Source);
 				};
