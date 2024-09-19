@@ -1140,6 +1140,12 @@ class FPathTracingRG : public FGlobalShader
 				}
 			}
 		}
+		if (PermutationVector.Get<FUseSER>() && Parameters.Platform != SP_PCD3D_SM6)
+		{
+			// only D3D12 supports SER for now
+			return false;
+		}
+
 		if (!Substrate::IsSubstrateEnabled())
 		{
 			// If we aren't using Substrate, no need to compile the complex material path
