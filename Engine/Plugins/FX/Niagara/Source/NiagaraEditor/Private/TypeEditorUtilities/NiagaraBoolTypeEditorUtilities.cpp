@@ -118,3 +118,30 @@ bool FNiagaraEditorBoolTypeUtilities::TryUpdateTypedValueFromClipboardPortableVa
 	}
 	return false;
 }
+
+int32 FNiagaraEditorBoolTypeUtilities::VariableToSelectNumericValue(const FNiagaraVariable& InVariableValue) const
+{
+	FNiagaraTypeDefinition BaseDefinition = InVariableValue.GetType().RemoveStaticDef();
+	if (ensureMsgf(BaseDefinition == FNiagaraTypeDefinition::GetBoolDef() && InVariableValue.IsDataAllocated(),
+		TEXT("InVariableValue must be of type FNiagaraBool and have its data allocated to convert to a select value.")) == false)
+	{
+		return INDEX_NONE;
+	}
+
+	// The select values for bools differ from the underlying variant value in that it uses 1 for true and not -1.
+	bool bBoolValue = InVariableValue.GetValue<FNiagaraBool>().GetValue();
+	return bBoolValue ? 1 : 0;
+}
+
+FName FNiagaraEditorBoolTypeUtilities::GetDebugNameForSelectValue(const FNiagaraTypeDefinition& ValueType, int32 SelectValue) const
+{
+	if (SelectValue == 1)
+	{
+		return *LexToString(true);
+	}
+	if (SelectValue == 0)
+	{
+		return *LexToString(false);
+	}
+	return NAME_None;
+}

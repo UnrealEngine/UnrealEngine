@@ -60,6 +60,12 @@ public:
 	virtual bool CanUpdateTypedValueFromClipboardPortableValue(const FNiagaraClipboardPortableValue& InSourceClipboardPortableValue, const FNiagaraTypeDefinition& InTargetType) const = 0;
 
 	virtual bool TryUpdateTypedValueFromClipboardPortableValue(const FNiagaraClipboardPortableValue& InSourceClipboardPortableValue, const FNiagaraTypeDefinition& InTargetType, FNiagaraVariant& InTargetValue) const = 0;
+
+	virtual bool CanBeSelectValue() const = 0;
+
+	virtual int32 VariableToSelectNumericValue(const FNiagaraVariable& InVariableValue) const = 0;
+
+	virtual FName GetDebugNameForSelectValue(const FNiagaraTypeDefinition& ValueType, int32 SelectValue) const = 0;
 };
 
 class FNiagaraEditorTypeUtilities : public INiagaraEditorTypeUtilities, public TSharedFromThis<FNiagaraEditorTypeUtilities, ESPMode::ThreadSafe>
@@ -93,6 +99,17 @@ public:
 		return TryUpdateTypedValueFromClipboardPortableValue(InSourceClipboardPortableValue, InTargetType, Unused);
 	}
 	virtual bool TryUpdateTypedValueFromClipboardPortableValue(const FNiagaraClipboardPortableValue& InSourceClipboardPortableValue, const FNiagaraTypeDefinition& InTargetType, FNiagaraVariant& InTargetValue) const override { return false; }
+	virtual bool CanBeSelectValue() const override { return false; }
+	virtual int32 VariableToSelectNumericValue(const FNiagaraVariable& InVariableValue) const override
+	{
+		unimplemented();
+		return INDEX_NONE;
+	}
+	virtual FName GetDebugNameForSelectValue(const FNiagaraTypeDefinition& ValueType, int32 SelectValue) const override
+	{
+		unimplemented();
+		return NAME_None;
+	}
 };
 
 class INiagaraEditorPropertyUtilities

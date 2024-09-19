@@ -60,12 +60,19 @@ class UNiagaraParameterCollection;
 struct FNiagaraSystemAsyncCompileResults;
 class ITargetPlatform;
 
+namespace UE::Niagara::TraversalCache
+{
+	class FTraversalBuilder;
+	class FTraversalCache;
+}
+
 DECLARE_STATS_GROUP(TEXT("Niagara Editor"), STATGROUP_NiagaraEditor, STATCAT_Niagara);
 
 extern NIAGARAEDITOR_API int32 GbShowNiagaraDeveloperWindows;
 extern NIAGARAEDITOR_API int32 GbPreloadSelectablePluginAssetsOnDemand;
 extern NIAGARAEDITOR_API int32 GbEnableExperimentalInlineDynamicInputs;
 extern NIAGARAEDITOR_API int32 GbEnableCustomInlineDynamicInputFormats;
+extern NIAGARAEDITOR_API int32 GbEnableTraversalCache;
 
 /* Defines methods for allowing external modules to supply widgets to the core editor module. */
 class INiagaraEditorWidgetProvider
@@ -298,6 +305,10 @@ public:
 	FOnScriptApplied& OnScriptApplied();
 
 	UPackage* GetTempPackage() { return TempPackage; }
+
+
+	UE::Niagara::TraversalCache::FTraversalBuilder& GetParameterTraversalBuilder() { return *TraversalBuilder.Get(); };
+	UE::Niagara::TraversalCache::FTraversalCache& GetParameterTraversalCache() { return *TraversalCache.Get(); }
 
 private:
 	class FDeferredDestructionContainerBase
@@ -540,4 +551,7 @@ private:
 	TSharedPtr<FNiagaraRecentAndFavoritesManager> RecentAndFavoritesManager;
 
 	UPackage* TempPackage = nullptr;
+
+	TSharedPtr<UE::Niagara::TraversalCache::FTraversalBuilder> TraversalBuilder;
+	TSharedPtr<UE::Niagara::TraversalCache::FTraversalCache> TraversalCache;
 };

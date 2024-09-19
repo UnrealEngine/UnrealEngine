@@ -290,3 +290,19 @@ bool FNiagaraEditorIntegerTypeUtilities::TryUpdateTypedValueFromClipboardPortabl
 	}
 	return false;
 }
+
+int32 FNiagaraEditorIntegerTypeUtilities::VariableToSelectNumericValue(const FNiagaraVariable& InVariableValue) const
+{
+	FNiagaraTypeDefinition BaseDefinition = InVariableValue.GetType().RemoveStaticDef();
+	if (ensureMsgf(BaseDefinition == FNiagaraTypeDefinition::GetIntDef() && InVariableValue.IsDataAllocated(),
+		TEXT("InVariableValue must be an FNiagaraInt32 and must have its data allocated to convert to a select value.")) == false)
+	{
+		return INDEX_NONE;
+	}
+	return InVariableValue.GetValue<FNiagaraInt32>().Value;
+}
+
+FName FNiagaraEditorIntegerTypeUtilities::GetDebugNameForSelectValue(const FNiagaraTypeDefinition& ValueType, int32 SelectValue) const
+{
+	return *LexToString(SelectValue);
+}

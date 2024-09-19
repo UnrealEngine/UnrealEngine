@@ -18,6 +18,9 @@ public:
 	virtual bool SupportsClipboardPortableValues() const override { return true; }
 	virtual bool TryUpdateClipboardPortableValueFromTypedValue(const FNiagaraTypeDefinition& InSourceType, const FNiagaraVariant& InSourceValue, FNiagaraClipboardPortableValue& InTargetClipboardPortableValue) const override;
 	virtual bool TryUpdateTypedValueFromClipboardPortableValue(const FNiagaraClipboardPortableValue& InSourceClipboardPortableValue, const FNiagaraTypeDefinition& InTargetType, FNiagaraVariant& InTargetValue) const override;
+	virtual bool CanBeSelectValue() const override { return true; }
+	virtual int32 VariableToSelectNumericValue(const FNiagaraVariable& InVariableValue) const override;
+	virtual FName GetDebugNameForSelectValue(const FNiagaraTypeDefinition& ValueType, int32 SelectValue) const override;
 };
 
 class SNiagaraIntegerParameterEditor : public SNiagaraParameterEditor

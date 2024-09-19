@@ -32,7 +32,7 @@ public:
 	UEdGraphPin* RequestNewTypedPin(EEdGraphPinDirection Direction, const FNiagaraTypeDefinition& Type);
 
 	/** Helper to identify if a pin is an Add pin.*/
-	bool IsAddPin(const UEdGraphPin* Pin) const;
+	static bool IsAddPin(const UEdGraphPin* Pin);
 
 	/** Helper to identify if a pin is an Add pin.*/
 	bool IsExecPin(const UEdGraphPin* Pin) const;

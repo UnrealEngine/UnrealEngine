@@ -137,7 +137,7 @@ void UNiagaraNodeWithDynamicPins::CreateAddPin(EEdGraphPinDirection Direction)
 	CreatePin(Direction, FEdGraphPinType(UEdGraphSchema_Niagara::PinCategoryMisc, AddPinSubCategory, nullptr, EPinContainerType::None, false, FEdGraphTerminalType()), TEXT("Add"));
 }
 
-bool UNiagaraNodeWithDynamicPins::IsAddPin(const UEdGraphPin* Pin) const
+bool UNiagaraNodeWithDynamicPins::IsAddPin(const UEdGraphPin* Pin)
 {
 	return Pin->PinType.PinCategory == UEdGraphSchema_Niagara::PinCategoryMisc && 
 		Pin->PinType.PinSubCategory == AddPinSubCategory;

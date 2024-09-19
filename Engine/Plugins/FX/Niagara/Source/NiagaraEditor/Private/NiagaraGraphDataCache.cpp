@@ -153,6 +153,11 @@ void FNiagaraGraphDataCache::GetStackFunctionInputs(const UNiagaraNodeFunctionCa
 	}
 }
 
+void FNiagaraGraphDataCache::InvalidateCache()
+{
+	StackFunctionInputPinCache.Empty(GNiagaraGraphDataCacheSize);
+}
+
 FNiagaraGraphDataCache::FStackFunctionInputPinKey::FStackFunctionInputPinKey(const UNiagaraNodeFunctionCall& FunctionCallNode, const UNiagaraGraph* CalledGraph, TConstArrayView<FNiagaraVariable> StaticVariables, const FCompileConstantResolver& InConstantResolver, FNiagaraStackGraphUtilities::ENiagaraGetStackFunctionInputPinsOptions InOptions, bool bInIgnoreDisabled, bool bInFilterForCompilation)
 {
 	if (ensure(CalledGraph))

@@ -181,6 +181,9 @@
 #include "NiagaraRecentAndFavoritesManager.h"
 #include "Widgets/DataChannel/NiagaraDataChannelWizard.h"
 
+#include "TraversalCache/TraversalBuilder.h"
+#include "TraversalCache/TraversalCache.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraEditorModule)
 
 IMPLEMENT_MODULE( FNiagaraEditorModule, NiagaraEditor );
@@ -217,6 +220,13 @@ static FAutoConsoleVariableRef CVarEnableCustomInlineDynamicInputFormats(
 	TEXT("fx.Niagara.EnableCustomInlineDynamicInputFormats"),
 	GbEnableCustomInlineDynamicInputFormats,
 	TEXT("If > 0 and experimental inline editors for dynamic input trees are enabled, custom formats which are defined on scripts will be applied.\n"),
+	ECVF_Default);
+
+int32 GbEnableTraversalCache = 0;
+static FAutoConsoleVariableRef CVarEnableTraversalCache(
+	TEXT("fx.Niagara.EnableTraversalCache"),
+	GbEnableTraversalCache,
+	TEXT("If > 0 the new traversal cache will be used to speed up utilities like GetStackFunctionInputs.\n"),
 	ECVF_Default);
 
 // this is required for gpu script compilation ticks
@@ -1782,6 +1792,11 @@ void FNiagaraEditorModule::OnPostEngineInit()
 	const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
 	AssetRegistryOnLoadCompleteHandle = AssetRegistry.OnFilesLoaded().AddRaw(this, &FNiagaraEditorModule::OnAssetRegistryLoadComplete);
+
+	TraversalBuilder = MakeShared<UE::Niagara::TraversalCache::FTraversalBuilder>();
+	TraversalBuilder->Initialize();
+	TraversalCache = MakeShared<UE::Niagara::TraversalCache::FTraversalCache>();
+	TraversalCache->Initialize();
 }
 
 void FNiagaraEditorModule::OnDeviceProfileManagerUpdated()

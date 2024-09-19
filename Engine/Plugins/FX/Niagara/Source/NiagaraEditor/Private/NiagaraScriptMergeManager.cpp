@@ -271,7 +271,7 @@ FNiagaraStackFunctionMergeAdapter::FNiagaraStackFunctionMergeAdapter(const FVers
 		TArray<FName> FunctionInputVariableNames;
 
 		{
-			FCompileConstantResolver Resolver(InOwningEmitter, ENiagaraScriptUsage::Function);
+			FCompileConstantResolver Resolver(InOwningEmitter, InOwningScript.GetUsage());
 			TArray<FNiagaraVariable> AllFunctionInputVariables;
 			GetStackFunctionInputs(*FunctionCallNode, AllFunctionInputVariables, Resolver, FNiagaraStackGraphUtilities::ENiagaraGetStackFunctionInputPinsOptions::ModuleInputsOnly, false);
 

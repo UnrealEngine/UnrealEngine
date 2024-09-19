@@ -1433,6 +1433,16 @@ const TSharedPtr<FNiagaraGraphCachedDataBase, ESPMode::ThreadSafe>& UNiagaraEmit
 	EmitterData->CachedTraversalData = NiagaraModule.CacheGraphTraversal(this, EmitterVersion);
 	return EmitterData->CachedTraversalData;
 }
+
+void UNiagaraEmitter::InvalidateCachedTraversalData(const FGuid& EmitterVersion)
+{
+	const FVersionedNiagaraEmitterData* EmitterData = GetEmitterData(EmitterVersion);
+	if (EmitterData->CachedTraversalData.IsValid() && EmitterData->CachedTraversalData->IsValidForEmitter(EmitterData))
+	{
+		EmitterData->CachedTraversalData.Reset();
+	}
+}
+
 #endif // WITH_EDITORONLY_DATA
 
 bool UNiagaraEmitter::IsEnabledOnPlatform(const FString& PlatformName)const
@@ -1601,7 +1611,7 @@ void FVersionedNiagaraEmitterData::GetScripts(TArray<UNiagaraScript*>& OutScript
 	}
 }
 
-UNiagaraScript* FVersionedNiagaraEmitterData::GetScript(ENiagaraScriptUsage Usage, FGuid UsageId)
+UNiagaraScript* FVersionedNiagaraEmitterData::GetScript(ENiagaraScriptUsage Usage, FGuid UsageId) const
 {
 	TArray<UNiagaraScript*> Scripts;
 	GetScripts(Scripts, false);

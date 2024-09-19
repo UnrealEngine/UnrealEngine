@@ -280,7 +280,7 @@ void UNiagaraNodeParameterMapGet::RemoveDynamicPin(UEdGraphPin* Pin)
 	Super::RemoveDynamicPin(Pin);
 }
 
-UEdGraphPin* UNiagaraNodeParameterMapGet::GetDefaultPin(UEdGraphPin* OutputPin) const
+UEdGraphPin* UNiagaraNodeParameterMapGet::GetDefaultPin(const UEdGraphPin* OutputPin) const
 {
 	FPinCollectorArray InputPins;
 	GetInputPins(InputPins);
