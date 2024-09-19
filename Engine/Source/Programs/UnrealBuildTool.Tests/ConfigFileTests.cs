@@ -52,6 +52,8 @@ namespace UnrealBuildToolTests
 		[TestMethod]
 		public void ConfigFileTestsQuotations()
 		{
+			UnrealHelper.InitializePath();
+
 			const string TestSection = "MySection";
 			const string TestValueKey = "Name";
 			const string TestValue = "\"https://www.unrealengine.com/\"";
