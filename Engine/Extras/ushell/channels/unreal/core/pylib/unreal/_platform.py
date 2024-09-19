@@ -147,6 +147,12 @@ class Platform(object):
             yield Value(key, value)
 
     @_optional_api
+    def get_stage_name(self, target):
+        if hasattr(self, "_get_stage_name"):
+            return self._get_stage_name(target)
+        return self.get_cook_form(target)
+
+    @_optional_api
     def get_cook_form(self, target):
         form = self._get_cook_form(target)
         if form:

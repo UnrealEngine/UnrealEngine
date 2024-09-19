@@ -9,7 +9,7 @@ class _Impl(unrealcmd.Cmd):
     target   = unrealcmd.Arg(str, "Cooked target to stage")
     platform = unrealcmd.Arg("", "Platform whose cook should be staged")
     variant  = unrealcmd.Arg("development", "Build variant to stage binaries to copy")
-    style    = unrealcmd.Arg("auto", "Type of result to stage ('auto' makes the best choice for common use)")
+    style    = unrealcmd.Arg("auto", "Type of result to stage ('pak', 'nopak', 'zen', or 'auto' which is the default and makes the best choice for common use)")
     uatargs  = unrealcmd.Arg([str], "Additional arguments to pass to UAT")
 
     complete_target = ("game", "client", "server")

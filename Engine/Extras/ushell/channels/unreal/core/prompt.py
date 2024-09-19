@@ -56,7 +56,7 @@ class Prompt(object):
             for line in file.readlines():
                 line = line.strip()
                 if line.startswith("ref: "):
-                    context.UE_PROJECT = line[5:].split("/")[-1]
+                    context.UE_PROJECT = "/".join(line[5:].split("/")[2:])
                 else:
                     context.UE_PROJECT = line[:6]
                 break

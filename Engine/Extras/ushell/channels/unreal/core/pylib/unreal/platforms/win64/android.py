@@ -106,6 +106,9 @@ class Platform(unreal.Platform):
     def _get_cook_flavor(self):
         return "ASTC"
 
+    def _get_stage_name(self, target):
+        return "Android"
+
     def _get_package_name(self):
         config = self.get_unreal_context().get_config()
         if ret := str(config.get("Engine", Platform.config_section, "PackageName")):
