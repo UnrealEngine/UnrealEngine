@@ -22,14 +22,34 @@ struct FModulePendingAction
 	enum class EType : int32
 	{
 		None = 0,
-		ReleaseHandle,
-		EnableHandle,
-		DisableHandle,
+		ReleaseHandle,			// Payload = FModulePayloadNone
+		EnableHandle,			// Payload = bool
+		EnableDebugDrawing,		// Payload = bool
+	};
+
+	// Marker struct for an 'empty' payload
+	struct FModulePayloadNone
+	{
 	};
 
 	FModulePendingAction() = default;
 
-	FModulePendingAction(EType InType, FModuleHandle InHandle);
+	FModulePendingAction(FModuleHandle InHandle, EType InType)
+		: Handle(InHandle)
+		, Type(InType)
+	{
+		Payload.Set<FModulePayloadNone>(FModulePayloadNone());
+	}
+
+	template<typename PayloadType>
+	FModulePendingAction(FModuleHandle InHandle, EType InType, PayloadType InPayload)
+		: Handle(InHandle)
+		, Type(InType)
+	{
+		Payload.Set<PayloadType>(InPayload);
+	}
+
+	TVariant<FModulePayloadNone, bool> Payload;
 
 	FModuleHandle Handle;
 
@@ -73,6 +93,12 @@ protected:
 	// Enables or disables the module represented by the supplied handle
 	// This operation is deferred until the next time the schedule ticks
 	void EnableHandle(UE::AnimNext::FModuleHandle InHandle, bool bInEnabled);
+
+#if UE_ENABLE_DEBUG_DRAWING
+	// Enables or disables the module's debug drawing
+	// This operation is deferred until the next time the schedule ticks
+	void ShowDebugDrawingHandle(UE::AnimNext::FModuleHandle InHandle, bool bInShowDebugDrawing);
+#endif
 
 	// Queue a task to run at a particular point in a schedule
 	// @param	InHandle			The handle to execute the task on

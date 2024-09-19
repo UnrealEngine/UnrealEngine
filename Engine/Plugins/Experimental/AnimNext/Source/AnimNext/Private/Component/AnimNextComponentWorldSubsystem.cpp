@@ -33,6 +33,16 @@ void UAnimNextComponentWorldSubsystem::SetEnabled(UAnimNextComponent* InComponen
 	EnableHandle(InComponent->ModuleHandle, bInEnabled);
 }
 
+#if UE_ENABLE_DEBUG_DRAWING
+void UAnimNextComponentWorldSubsystem::ShowDebugDrawing(UAnimNextComponent* InComponent, bool bInShowDebugDrawing)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	check(InComponent);
+	ShowDebugDrawingHandle(InComponent->ModuleHandle, bInShowDebugDrawing);
+}
+#endif
+
 void UAnimNextComponentWorldSubsystem::QueueTask(UAnimNextComponent* InComponent, FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
 {
 	using namespace UE::AnimNext;

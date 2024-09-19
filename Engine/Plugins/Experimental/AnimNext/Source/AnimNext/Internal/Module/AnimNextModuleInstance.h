@@ -20,6 +20,11 @@ namespace UE::AnimNext
 	struct FProxyVariablesContext;
 }
 
+namespace UE::AnimNext::Debug
+{
+	struct FDebugDraw;
+}
+
 namespace UE::AnimNext
 {
 
@@ -50,7 +55,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 {
 	GENERATED_BODY()
 
-	FAnimNextModuleInstance() = default;
+	FAnimNextModuleInstance();
 	FAnimNextModuleInstance(
 		UAnimNextModule* InModule,
 		UObject* InObject,
@@ -87,6 +92,14 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	// Get the module that this instance represents
 	ANIMNEXT_API const UAnimNextModule* GetModule() const;
 
+#if UE_ENABLE_DEBUG_DRAWING
+	// Get the debug draw interface
+	ANIMNEXT_API FRigVMDrawInterface& GetDebugDrawInterface();
+
+	// Set whether to show the module's debug drawing instructions in the viewport
+	ANIMNEXT_API void ShowDebugDrawing(bool bInShowDebugDrawing);
+#endif
+
 	// Object this entry is bound to
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> Object = nullptr;
@@ -113,6 +126,12 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	UPROPERTY(Transient)
 	FAnimNextPublicVariablesProxy PublicVariablesProxy;
 
+#if UE_ENABLE_DEBUG_DRAWING
+	// Debug draw support
+	// TODO: Move this to a 'module component' once that code is checked in
+	TUniquePtr<UE::AnimNext::Debug::FDebugDraw> DebugDraw;
+#endif
+
 	enum class ERunState : uint8
 	{
 		None,
@@ -133,7 +152,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 
 	// Transition to the specified run state, verifying that the current state is valid
 	void TransitionToRunState(ERunState InNewState);
-	
+
 	// How this entry initializes
 	EAnimNextModuleInitMethod InitMethod = EAnimNextModuleInitMethod::InitializeAndPauseInEditor;
 

@@ -15,11 +15,13 @@
 #include "TraitCore/NodeHandle.h"
 #include "Graph/AnimNextGraphInstancePtr.h"
 #include "Graph/GraphInstanceComponent.h"
+#include "EngineDefines.h"
 
 #include <type_traits>
 
 struct FAnimNextGraphInstance;
 class FMemStack;
+struct FRigVMDrawInterface;
 
 namespace UE::AnimNext
 {
@@ -202,6 +204,10 @@ namespace UE::AnimNext
 		// Returns the local thread memstack
 		FMemStack& GetMemStack() const { return MemStack; }
 
+#if UE_ENABLE_DEBUG_DRAWING
+		// Get the debug draw interface
+		FRigVMDrawInterface& GetDebugDrawInterface();
+#endif
 	private:
 		// No copy or move
 		FExecutionContext(const FExecutionContext&) = delete;

@@ -22,6 +22,9 @@ void UAnimNextComponent::OnRegister()
 
 		CreatePublicVariablesProxy();
 		Subsystem->Register(this);
+#if UE_ENABLE_DEBUG_DRAWING
+		Subsystem->ShowDebugDrawing(this, bShowDebugDrawing);
+#endif
 	}
 }
 
@@ -162,6 +165,17 @@ void UAnimNextComponent::SetEnabled(bool bEnabled)
 	{
 		Subsystem->SetEnabled(this, bEnabled);
 	}
+}
+
+void UAnimNextComponent::ShowDebugDrawing(bool bInShowDebugDrawing)
+{
+#if UE_ENABLE_DEBUG_DRAWING
+	bShowDebugDrawing = bInShowDebugDrawing;
+	if(Subsystem)
+	{
+		Subsystem->ShowDebugDrawing(this, bInShowDebugDrawing);
+	}
+#endif
 }
 
 void UAnimNextComponent::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)

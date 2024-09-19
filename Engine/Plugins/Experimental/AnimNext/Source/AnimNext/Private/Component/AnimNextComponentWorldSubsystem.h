@@ -30,6 +30,12 @@ class UAnimNextComponentWorldSubsystem : public UAnimNextWorldSubsystem
 	// This operation is deferred until the next time the schedule ticks
 	void SetEnabled(UAnimNextComponent* InComponent, bool bInEnabled);
 
+#if UE_ENABLE_DEBUG_DRAWING
+	// Enables or disables debug drawing for the module represented by the supplied handle
+	// This operation is deferred until the next time the schedule ticks
+	void ShowDebugDrawing(UAnimNextComponent* InComponent, bool bInShowDebugDrawing);
+#endif
+
 	// Queue a task to run at a particular point in a schedule
 	// @param	InComponent			The component to execute the task on
 	// @param	InModuleEventName	The name of the event in the module to run the supplied task relative to. If this is NAME_None, then the first valid event will be used.

@@ -2,6 +2,7 @@
 
 #include "Module/ModuleTickFunction.h"
 
+#include "AnimNextDebugDraw.h"
 #include "RigVMRuntimeDataRegistry.h"
 #include "Algo/TopologicalSort.h"
 #include "Module/AnimNextModule.h"
@@ -114,6 +115,11 @@ void FModuleEndTickFunction::Run()
 				}
 			});
 	}
+
+#if UE_ENABLE_DEBUG_DRAWING
+	// Perform any debug drawing
+	ModuleInstance->DebugDraw->Draw();
+#endif
 }
 
 FString FModuleEndTickFunction::DiagnosticMessage()
@@ -144,6 +150,10 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 		// RigVM setup
 		AnimNextContext.SetDeltaTime(InDeltaTime);
+
+#if UE_ENABLE_DEBUG_DRAWING
+		AnimNextContext.SetDrawInterface(&ModuleInstance->GetDebugDrawInterface());
+#endif
 
 		// Module setup
 		AnimNextContext.SetContextData<FAnimNextModuleContextData>(ModuleInstance);

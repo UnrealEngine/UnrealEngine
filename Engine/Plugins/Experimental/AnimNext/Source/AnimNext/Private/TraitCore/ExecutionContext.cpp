@@ -586,4 +586,12 @@ namespace UE::AnimNext
 		check(Template.GetRegistryHandle().IsValid());
 		return TraitRegistry.Find(Template.GetRegistryHandle());
 	}
+
+#if UE_ENABLE_DEBUG_DRAWING
+	FRigVMDrawInterface& FExecutionContext::GetDebugDrawInterface()
+	{
+		check(IsBound());
+		return RootGraphInstance->GetModuleInstance()->GetDebugDrawInterface();
+	}
+#endif
 }

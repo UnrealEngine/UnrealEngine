@@ -13,7 +13,8 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"RigVM",
 					"ControlRig",
-					"Engine"
+					"Engine",
+					"RenderCore"
 				}
 			);
 

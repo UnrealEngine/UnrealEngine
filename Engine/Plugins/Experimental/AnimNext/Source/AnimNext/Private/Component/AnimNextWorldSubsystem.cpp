@@ -11,11 +11,6 @@
 namespace UE::AnimNext
 {
 
-FModulePendingAction::FModulePendingAction(EType InType, FModuleHandle InHandle)
-	: Handle(InHandle)
-	, Type(InType)
-{
-}
 
 }
 
@@ -107,15 +102,17 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 				if (IsValidHandle(PendingAction.Handle))
 				{
 					FAnimNextModuleInstance& Instance = Instances.Get(PendingAction.Handle);
-					Instance.Enable(true);
+					Instance.Enable(PendingAction.Payload.Get<bool>());
 				}
 				break;
-			case FModulePendingAction::EType::DisableHandle:
+			case FModulePendingAction::EType::EnableDebugDrawing:
+#if UE_ENABLE_DEBUG_DRAWING
 				if (IsValidHandle(PendingAction.Handle))
 				{
 					FAnimNextModuleInstance& Instance = Instances.Get(PendingAction.Handle);
-					Instance.Enable(false);
+					Instance.ShowDebugDrawing(PendingAction.Payload.Get<bool>());
 				}
+#endif
 				break;
 			default:
 				break;
@@ -155,15 +152,27 @@ void UAnimNextWorldSubsystem::UnregisterHandle(UE::AnimNext::FModuleHandle& InOu
 	}
 }
 
-void UAnimNextWorldSubsystem::EnableHandle(UE::AnimNext::FModuleHandle InOutHandle, bool bInEnabled)
+void UAnimNextWorldSubsystem::EnableHandle(UE::AnimNext::FModuleHandle InHandle, bool bInEnabled)
 {
 	using namespace UE::AnimNext;
 	check(IsInGameThread());
-	if (IsValidHandle(InOutHandle))
+	if (IsValidHandle(InHandle))
 	{
-		PendingActions.Emplace(bInEnabled ? FModulePendingAction::EType::EnableHandle : FModulePendingAction::EType::DisableHandle, InOutHandle);
+		PendingActions.Emplace(InHandle, FModulePendingAction::EType::EnableHandle, bInEnabled);
 	}
 }
+
+#if UE_ENABLE_DEBUG_DRAWING
+void UAnimNextWorldSubsystem::ShowDebugDrawingHandle(UE::AnimNext::FModuleHandle InHandle, bool bInShowDebugDrawing)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	if (IsValidHandle(InHandle))
+	{
+		PendingActions.Emplace(InHandle, FModulePendingAction::EType::EnableDebugDrawing, bInShowDebugDrawing);
+	}
+}
+#endif
 
 void UAnimNextWorldSubsystem::QueueTaskHandle(UE::AnimNext::FModuleHandle InOutHandle, FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation)
 {

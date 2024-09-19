@@ -61,6 +61,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimNext")
 	ANIMNEXT_API void SetEnabled(bool bEnabled);
 
+	// Enable or disable debug drawing. Note only works in builds with UE_ENABLE_DEBUG_DRAWING enabled
+	UFUNCTION(BlueprintCallable, Category = "AnimNext")
+	ANIMNEXT_API void ShowDebugDrawing(bool bShowDebugDrawing);
+
 	// Queues an input trait event
 	// Input events will be processed in the next graph update after they are queued
 	ANIMNEXT_API void QueueInputTraitEvent(FAnimNextTraitEventPtr Event);
@@ -78,7 +82,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimNextComponentWorldSubsystem> Subsystem = nullptr;
-	
+
 	// Handle to the registered module
 	UE::AnimNext::FModuleHandle ModuleHandle;
 
@@ -95,4 +99,8 @@ private:
 	// How to initialize the module
 	UPROPERTY(EditAnywhere, Category="Module")
 	EAnimNextModuleInitMethod InitMethod = EAnimNextModuleInitMethod::InitializeAndPauseInEditor;
+
+	/** When checked, the module's debug drawing instructions are drawn in the viewport */
+	UPROPERTY(EditAnywhere, Category = "Rendering")
+	uint8 bShowDebugDrawing : 1 = false;
 };

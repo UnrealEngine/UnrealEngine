@@ -2,8 +2,12 @@
 
 #include "Module/AnimNextModuleInstance.h"
 
+#if UE_ENABLE_DEBUG_DRAWING
+#include "AnimNextDebugDraw.h"
+#endif
 #include "Engine/World.h"
 #include "AnimNextStats.h"
+#include "SceneInterface.h"
 #include "Algo/TopologicalSort.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/EnumerateRange.h"
@@ -14,6 +18,8 @@
 
 DEFINE_STAT(STAT_AnimNext_InitializeInstance);
 
+FAnimNextModuleInstance::FAnimNextModuleInstance() = default;
+
 FAnimNextModuleInstance::FAnimNextModuleInstance(
 		UAnimNextModule* InModule,
 		UObject* InObject,
@@ -23,11 +29,19 @@ FAnimNextModuleInstance::FAnimNextModuleInstance(
 	, InitMethod(InInitMethod)
 {
 	DataInterface = InModule;
+
+#if UE_ENABLE_DEBUG_DRAWING
+	DebugDraw = MakeUnique<UE::AnimNext::Debug::FDebugDraw>(Object);
+#endif
 }
 
 FAnimNextModuleInstance::~FAnimNextModuleInstance()
 {
 	ResetBindingsAndInstanceData();
+
+#if UE_ENABLE_DEBUG_DRAWING
+	DebugDraw.Reset();
+#endif
 
 	Object = nullptr;
 	DataInterface = nullptr;
@@ -366,5 +380,19 @@ void FAnimNextModuleInstance::OnModuleCompiled()
 
 	ResetBindingsAndInstanceData();
 	Initialize();
+}
+#endif
+
+#if UE_ENABLE_DEBUG_DRAWING
+FRigVMDrawInterface& FAnimNextModuleInstance::GetDebugDrawInterface()
+{
+	check(DebugDraw.IsValid());
+	return DebugDraw->DrawInterface;
+}
+
+void FAnimNextModuleInstance::ShowDebugDrawing(bool bInShowDebugDrawing)
+{
+	check(DebugDraw.IsValid());
+	DebugDraw->SetEnabled(bInShowDebugDrawing);
 }
 #endif
