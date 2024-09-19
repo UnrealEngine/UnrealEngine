@@ -9,6 +9,7 @@
 #include "Misc/CommandLine.h"
 #include "UObject/UnrealType.h"
 #include "UObject/UObjectIterator.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InputSettings)
@@ -20,6 +21,19 @@
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
 #endif
+
+namespace UE::Input
+{
+	static int32 DeviceMappingPolicy = 1;
+	static FAutoConsoleVariableRef CVarDeviceMappingPolicy(TEXT("input.DeviceMappingPolicy"),
+	DeviceMappingPolicy,
+	TEXT("The policy defining the behavior of a newly connected input device. See EInputDeviceMappingPolicy\n")
+	TEXT("0 - UseManagedPlatformLogin\n")
+	TEXT("1 - PrimaryUserSharesKeyboardAndFirstGamepad (PC Default)\n")
+	TEXT("2 - CreateUniquePlatformUserForEachDevice\n")
+	TEXT("3 - MapAllDevicesToPrimaryUser\n"),
+	ECVF_Default);
+};
 
 UInputSettings::UInputSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -641,6 +655,7 @@ bool FHardwareDeviceIdentifier::operator!=(const FHardwareDeviceIdentifier& Othe
 
 UInputPlatformSettings::UInputPlatformSettings()
 	: MaxPlatformUserCount(8)
+	, DeviceMappingPolicy(EInputDeviceMappingPolicy::PrimaryUserSharesKeyboardAndFirstGamepad)
 	, MaxTriggerFeedbackPosition(8)
 	, MaxTriggerFeedbackStrength(8)
 	, MaxTriggerVibrationTriggerPosition(9)
@@ -683,6 +698,18 @@ const TArray<FHardwareDeviceIdentifier>& UInputPlatformSettings::GetHardwareDevi
 }
 
 #if WITH_EDITOR
+void UInputPlatformSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+	
+	const FName MemberPropertyName = PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetFName();
+	
+	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UInputPlatformSettings, DeviceMappingPolicy))
+	{
+		IPlatformInputDeviceMapper::Get().HandleInputDevicePolicyChanged(DeviceMappingPolicy);
+	}
+}
+
 const TArray<FName>& UInputPlatformSettings::GetAllHardwareDeviceNames()
 {
 	static TArray<FName> HardwareDevices;

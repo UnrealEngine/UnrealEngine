@@ -10,6 +10,8 @@
 
 DECLARE_LOG_CATEGORY_EXTERN(LogInputDeviceMapper, Log, All);
 
+enum class EInputDeviceMappingPolicy : int32;
+
 /**
  * Base class to private a mapping of Platform Users (FPlatformUserID)
  * to their associated available input devices (FInputDeviceID).
@@ -99,6 +101,17 @@ public:
 	/** Returns the default device id used for things like keyboard/mouse input */
 	virtual FInputDeviceId GetDefaultInputDevice() const = 0;
 
+	/**
+	 * Returns the platform user id that a newly connected device should be mapped to.
+	 *
+	 * If "ShouldCreateUniqueUserForEachDevice" is true, then a new platform user id will be allocated for this device.
+	 * Otherwise, this will return the primary platform user.
+	 *
+	 * @param InUserId		An optional user index which can be passed in. If this is not -1, and IsUsingControllerIdAsUserId is true,
+	 *						then the platform user id for that user will be returned. 	
+	 */
+	APPLICATIONCORE_API virtual FPlatformUserId GetPlatformUserForNewlyConnectedDevice(const int32 InUserId = -1); 
+
 	/** Returns the platform user attached to this input device, or PLATFORMUSERID_NONE if invalid */
 	APPLICATIONCORE_API virtual FPlatformUserId GetUserForInputDevice(FInputDeviceId DeviceId) const;
 
@@ -178,6 +191,14 @@ public:
 
 	FOnUserInputDeviceConnectionChange& GetOnInputDeviceConnectionChange() const { return OnInputDeviceConnectionChange; }
 	FOnUserInputDevicePairingChange& GetOnInputDevicePairingChange() const { return OnInputDevicePairingChange; }
+
+#if WITH_EDITOR
+	/**
+	 * Remaps the currently connected input devices based on the new given policy. This property can only be changed
+	 * at editor time and should not be used at runtime.
+	 */
+	APPLICATIONCORE_API void HandleInputDevicePolicyChanged(const EInputDeviceMappingPolicy NewPolicy);
+#endif	// #if WITH_EDITOR
 	
 	//////////////////////////////////////////////////////////////////////////////
 	// Functions to provide compatibility between the old "int32 ControllerId"

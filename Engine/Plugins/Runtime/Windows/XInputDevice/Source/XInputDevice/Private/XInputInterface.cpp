@@ -15,6 +15,8 @@
 #include "Windows/HideWindowsPlatformTypes.h"
 #pragma pack (pop)
 
+#include "GameFramework/InputDeviceSubsystem.h"
+
 static int32 ForceControllerStateUpdate = 0;
 FAutoConsoleVariableRef CVarForceControllerStateUpdate(
 	TEXT("XInput.ForceControllerStateUpdate"),
@@ -22,6 +24,8 @@ FAutoConsoleVariableRef CVarForceControllerStateUpdate(
 	TEXT("Force XInput refresh of controller state on each frame.\n")
 	TEXT("0: Not Enabled, 1: Enabled"),
 	ECVF_Default);
+
+DEFINE_LOG_CATEGORY_STATIC(LogXInput, Log, All);
 
 TSharedRef< XInputInterface > XInputInterface::Create(  const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler, bool bShouldBePrimaryDevice )
 {
@@ -114,11 +118,27 @@ void XInputInterface::GetPlatformUserAndDevice(int32 InControllerId, EInputDevic
 {
 	if (bIsPrimaryDevice)
 	{
+		OutDeviceId = InternalDeviceIdMappings.GetOrCreateDeviceId(InControllerId);
+
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-		DeviceMapper.RemapControllerIdToPlatformUserAndDevice(InControllerId, OUT OutPlatformUserId, OUT OutDeviceId);
+
+		// If we have just been connected, then get the new platform user for a new device connection
+		if (InDeviceState == EInputDeviceConnectionState::Connected)
+		{
+			OutPlatformUserId = DeviceMapper.GetPlatformUserForNewlyConnectedDevice();
+		}
+		// If we have been disconnected, remap this device to the unpaired device user
+		else if (InDeviceState == EInputDeviceConnectionState::Disconnected)
+		{
+			OutPlatformUserId = DeviceMapper.GetUserForUnpairedInputDevices();
+		}
+		else
+		{
+			OutPlatformUserId = DeviceMapper.GetUserForInputDevice(OutDeviceId);
+		}
 
 		// If the controller is connected now but was not before, refresh the information
-		if (InDeviceState == EInputDeviceConnectionState::Connected || InDeviceState == EInputDeviceConnectionState::Disconnected)
+		if (InDeviceState == EInputDeviceConnectionState::Connected)
 		{
 			DeviceMapper.Internal_MapInputDeviceToUser(OutDeviceId, OutPlatformUserId, InDeviceState);
 		}
@@ -189,9 +209,23 @@ void XInputInterface::SendControllerEvents()
 
 			FPlatformUserId PlatformUser = PLATFORMUSERID_NONE;
 			FInputDeviceId InputDevice = INPUTDEVICEID_NONE;
-			EInputDeviceConnectionState State = UE::XInputInterface::Private::GetInputDeviceConnectionState(bWasConnected, ControllerState.bIsConnected);
-			GetPlatformUserAndDevice(ControllerState.ControllerId, State, OUT PlatformUser, OUT InputDevice);
+			const EInputDeviceConnectionState ConnectionState = UE::XInputInterface::Private::GetInputDeviceConnectionState(bWasConnected, ControllerState.bIsConnected);
+			GetPlatformUserAndDevice(ControllerState.ControllerId, ConnectionState, OUT PlatformUser, OUT InputDevice);
 
+			// If the device has been disconnected, it needs to be remapped to the "Unpaired" input device
+			// at the end of it's input processing. Use the last valid platform user to ensure they receive
+			// "release" events for every active input.
+			if (!PlatformUser.IsValid() && ConnectionState == EInputDeviceConnectionState::Disconnected)
+			{
+				PlatformUser = ControllerState.LastUsedValidPlatformUserId;
+			}
+
+			// If we never got a valid platform user for some reason, we can't do anything
+			if (!PlatformUser.IsValid())
+			{
+				return;
+			}
+			
 			bool CurrentStates[MAX_NUM_CONTROLLER_BUTTONS] = {0};
 		
 			// Get the current state of all buttons
@@ -225,6 +259,9 @@ void XInputInterface::SendControllerEvents()
 				if (OldAxisValue != NewAxisValue || FMath::Abs((int32)NewAxisValue) > DeadZone)
 				{
 					MessageHandler->OnControllerAnalog(GamePadKey, PlatformUser, InputDevice, NewAxisValueNormalized);
+
+					UE_LOG(LogXInput, VeryVerbose, TEXT("[%hs] PlatUser: %d DeviceId %d Key: '%s'     Value: %.3f"),
+						__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *GamePadKey.ToString(), NewAxisValueNormalized);
 				}
 				OldAxisValue = NewAxisValue;
 			};
@@ -250,10 +287,16 @@ void XInputInterface::SendControllerEvents()
 					if( CurrentStates[ButtonIndex] )
 					{
 						MessageHandler->OnControllerButtonPressed( Buttons[ButtonIndex], PlatformUser, InputDevice, false );
+						
+						UE_LOG(LogXInput, Verbose, TEXT("[%hs] OnControllerButtonPressed PlatUser: %d DeviceId %d Key: '%s' bIsRepeat: false"),
+							__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *Buttons[ButtonIndex].ToString());
 					}
 					else
 					{
 						MessageHandler->OnControllerButtonReleased( Buttons[ButtonIndex], PlatformUser, InputDevice, false );
+						
+						UE_LOG(LogXInput, Verbose, TEXT("[%hs] OnControllerButtonReleased PlatUser: %d DeviceId %d Key: '%s' bIsRepeat: false"),
+							__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *Buttons[ButtonIndex].ToString());
 					}
 
 					if ( CurrentStates[ButtonIndex] != 0 )
@@ -265,6 +308,9 @@ void XInputInterface::SendControllerEvents()
 				else if ( CurrentStates[ButtonIndex] != 0 && ControllerState.NextRepeatTime[ButtonIndex] <= CurrentTime )
 				{
 					MessageHandler->OnControllerButtonPressed( Buttons[ButtonIndex], PlatformUser, InputDevice, true );
+					
+					UE_LOG(LogXInput, Verbose, TEXT("[%hs] OnControllerButtonPressed PlatUser: %d DeviceId %d Key: '%s' bIsRepeat: true"),
+						__func__, PlatformUser.GetInternalId(), InputDevice.GetId(), *Buttons[ButtonIndex].ToString());
 
 					// set the button's NextRepeatTime to the ButtonRepeatDelay
 					ControllerState.NextRepeatTime[ButtonIndex] = CurrentTime + ButtonRepeatDelay;
@@ -290,6 +336,20 @@ void XInputInterface::SendControllerEvents()
 				ControllerState.LastLargeValue = LargeValue;
 				ControllerState.LastSmallValue = SmallValue;
 			}
+
+			// Keep track of the last valid platform user id
+			if (PlatformUser.IsValid())
+			{
+				ControllerState.LastUsedValidPlatformUserId = PlatformUser;	
+			}
+
+			// Remap the input device to the now invalid platform user at the end of the frame
+			// This way we can ensure that slate gets reported the "0.0" analog values to stop any
+			// active inputs upon disconnect
+			if (ConnectionState == EInputDeviceConnectionState::Disconnected)
+			{
+				IPlatformInputDeviceMapper::Get().Internal_MapInputDeviceToUser(InputDevice, IPlatformInputDeviceMapper::Get().GetUserForUnpairedInputDevices(), ConnectionState);
+			}
 		}
 	}
 
@@ -314,14 +374,26 @@ void XInputInterface::SetDeviceProperty(int32 ControllerId, const FInputDevicePr
 
 void XInputInterface::SetChannelValue( int32 ControllerId, const FForceFeedbackChannelType ChannelType, const float Value )
 {
+	const FPlatformUserId UserId = IPlatformInputDeviceMapper::Get().GetPlatformUserForUserIndex(ControllerId);
+
+	UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get();
+	check(DeviceSubsystem);
+	const FInputDeviceId MostRecentDevice = DeviceSubsystem->GetMostRecentlyUsedInputDeviceId(UserId);
+	
 	if (ControllerId >= 0 && ControllerId < MAX_NUM_XINPUT_CONTROLLERS)
 	{
-		FControllerState& ControllerState = ControllerStates[ ControllerId ];
-
-		if( ControllerState.bIsConnected )
+		for (int32 i = 0; i < MAX_NUM_XINPUT_CONTROLLERS; ++i)
 		{
-			switch( ChannelType )
+			FControllerState& ControllerState = ControllerStates[ i ];
+
+			const FInputDeviceId CurrentDeviceId = InternalDeviceIdMappings.FindDeviceId(ControllerState.ControllerId);
+
+			if (ControllerState.bIsConnected &&
+				ControllerState.LastUsedValidPlatformUserId == UserId &&
+				CurrentDeviceId.IsValid() && MostRecentDevice == CurrentDeviceId)
 			{
+				switch( ChannelType )
+				{
 				case FForceFeedbackChannelType::LEFT_LARGE:
 					ControllerState.ForceFeedback.LeftLarge = Value;
 					break;
@@ -337,20 +409,34 @@ void XInputInterface::SetChannelValue( int32 ControllerId, const FForceFeedbackC
 				case FForceFeedbackChannelType::RIGHT_SMALL:
 					ControllerState.ForceFeedback.RightSmall = Value;
 					break;
+				}
 			}
-		}
+		}	
 	}
 }
 
 void XInputInterface::SetChannelValues( int32 ControllerId, const FForceFeedbackValues &Values )
 {
+	const FPlatformUserId UserId = IPlatformInputDeviceMapper::Get().GetPlatformUserForUserIndex(ControllerId);
+
+	UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get();
+	check(DeviceSubsystem);
+	const FInputDeviceId MostRecentDevice = DeviceSubsystem->GetMostRecentlyUsedInputDeviceId(UserId);
+	
 	if (ControllerId >= 0 && ControllerId < MAX_NUM_XINPUT_CONTROLLERS)
 	{
-		FControllerState& ControllerState = ControllerStates[ ControllerId ];
-
-		if( ControllerState.bIsConnected )
+		for (int32 i = 0; i < MAX_NUM_XINPUT_CONTROLLERS; ++i)
 		{
-			ControllerState.ForceFeedback = Values;
-		}
+			FControllerState& ControllerState = ControllerStates[ i ];
+			
+			const FInputDeviceId CurrentDeviceId = InternalDeviceIdMappings.FindDeviceId(ControllerState.ControllerId);
+
+			if (ControllerState.bIsConnected &&
+				ControllerState.LastUsedValidPlatformUserId == UserId &&
+				CurrentDeviceId.IsValid() && CurrentDeviceId == MostRecentDevice)
+			{
+				ControllerState.ForceFeedback = Values;
+			}	
+		}		
 	}
 }

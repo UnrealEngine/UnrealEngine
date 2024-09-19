@@ -63,6 +63,7 @@
 
 #include "../../../ApplicationCore/Public/GenericPlatform/ICursor.h"
 #include "../../../ApplicationCore/Public/GenericPlatform/IInputInterface.h"
+#include "../../../ApplicationCore/Public/GenericPlatform/InputDeviceMappingPolicy.h"
 
 #endif
 
@@ -2664,6 +2665,67 @@ enum class EInputDeviceConnectionState : uint8
 
 	/** Definitely connected and powered on */
 	Connected
+};
+
+/**
+ * The input device mapping policy controls how Human Interface Devices (HID's)
+ * are "mapped" or "assigned" to local players in your game. Depending on this
+ * policy, the creation of FPlatformUserId's and FInputDeviceId's can change.
+ *
+ * This policy is only in affect on platforms which do NOT have a managed user login
+ * or some kind of dedicated input mapping OS functionality (consoles). 
+ */
+UENUM()
+enum class EInputDeviceMappingPolicy : int32
+{
+	/**
+	 * Invalid mapping policy. Used to validate that the one in the settings is correct.
+	 */
+	Invalid = -1 UMETA(Hidden),
+	
+	/**
+	 * Use the current build target's built in platform login functionality.
+	 * This is often times a prompt which is displayed by the target system
+	 * to assign an input device to a specific player.
+	 */
+	UseManagedPlatformLogin = 0,
+	
+	/**
+	 * Maps the keyboard/mouse and the first connected controller to the primary platform user.
+	 * Any subsequently connected gamepads will be mapped to the next platform user without a
+	 * valid input device already assigned to them.
+	 *
+	 * An example of this policy when you have 3 gamepads and a keyboard/mouse connected would be something like this;
+	 *
+	 * -- Platform User 0 (Primary)
+	 * ---> Keyboard and mouse
+	 * ---> Gamepad 0
+	 * |
+	 * -- Platform User 1
+	 * ---> Gamepad 1
+	 * |
+	 * -- PlatformUser 2
+	 * ---> Gamepad 2
+	 */
+	PrimaryUserSharesKeyboardAndFirstGamepad = 1,
+
+	/**
+	 * If this policy is set, then every input device that is connected will be mapped
+	 * to a unique platform user, meaning that it is treated as a separate local player.
+	 * This is what you want if you want plugging in a new controller to mean that you have a
+	 * new local player in your game.
+	 *
+	 * This only defines the default behavior upon connection of a new device, you can still remap
+	 * these input devices to new platform users later in the application lifecycle.
+	 */
+	CreateUniquePlatformUserForEachDevice = 2,
+
+	/**
+	 * If this policy is set, then every connected input device will be mapped to the
+	 * primary platform user and new platform user Id's will not be created from input
+	 * devices. 
+	 */
+	MapAllDevicesToPrimaryUser = 3
 };
 
 /**

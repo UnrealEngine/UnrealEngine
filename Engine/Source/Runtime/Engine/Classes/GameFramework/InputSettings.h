@@ -8,6 +8,7 @@
 #include "InputCoreTypes.h"
 #include "UObject/SoftObjectPath.h"
 #include "GameFramework/PlayerInput.h"
+#include "GenericPlatform/InputDeviceMappingPolicy.h"
 #include "Components/InputComponent.h"
 #include "Engine/PlatformSettings.h"
 
@@ -525,6 +526,17 @@ public:
 	*/
 	UPROPERTY(config, EditAnywhere, Category = "Device Mapping")
 	int32 MaxPlatformUserCount;
+
+	/**
+	 * The input device mapping policy controls how Human Interface Devices (HID's)
+	 * are "mapped" or "assigned" to local players in your game. Depending on this
+	 * policy, the creation of FPlatformUserId's and FInputDeviceId's can change.
+	 *
+	 * This policy is only in affect on platforms which do NOT have a managed user login
+	 * or some kind of dedicated input mapping OS functionality (consoles have this).
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Device Mapping", meta=(ConsoleVariable="input.DeviceMappingPolicy"))
+	EInputDeviceMappingPolicy DeviceMappingPolicy;
 	
 	////////////////////////////////////////////////////
 	// Trigger Feedback
@@ -573,6 +585,10 @@ public:
 	int32 MaxTriggerVibrationAmplitude;
 	
 protected:
+
+#if WITH_EDITOR
+	ENGINE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+#endif
 
 	/** A list of identifiable hardware devices available on this platform */
 	UPROPERTY(config, EditAnywhere, Category = "Hardware")

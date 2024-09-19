@@ -4,6 +4,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/ConfigCacheIni.h"
+#include "GenericPlatform/InputDeviceMappingPolicy.h"
 
 ///////////////////////////////////////////////////////////////////////////
 // IPlatformInputDeviceMapper
@@ -42,8 +43,56 @@ namespace UE::Input
 		
 		return CachedMaxUserCount;
 	}
+
+	/** Cache the input device policy from the config so we don't need to read from the config cache as often */
+	static EInputDeviceMappingPolicy CachedDevicePolicy = EInputDeviceMappingPolicy::Invalid;
+	
+	/**
+	* Returns the currently set mapping policy for the current platform.
+	* This is set by UInputSettings::DeviceMappingPolicy.
+	*/
+	static EInputDeviceMappingPolicy GetDeviceMappingPolicyFromConfig()
+	{
+		if (CachedDevicePolicy == EInputDeviceMappingPolicy::Invalid)
+		{
+			int32 PolicyInt = -1;
+			const FString InputSettingsSection = FString::Printf(TEXT("InputPlatformSettings_%s InputPlatformSettings"), ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName()));
+			static const TCHAR* DeviceMappingPolicyName = TEXT("input.DeviceMappingPolicy");
+			
+			if (GConfig->GetInt(*InputSettingsSection, DeviceMappingPolicyName, OUT PolicyInt, GInputIni))
+			{
+				CachedDevicePolicy = static_cast<EInputDeviceMappingPolicy>(PolicyInt);
+			}
+			else
+			{
+				// Require a input.DeviceMappingPolicy setting to exist in some Input.ini
+#if PLATFORM_DESKTOP
+				ensureMsgf(false, TEXT("Unable to find an input device mapping policy, PrimaryUserSharesKeyboardAndFirstGamepad will be used."));
+				CachedDevicePolicy = EInputDeviceMappingPolicy::PrimaryUserSharesKeyboardAndFirstGamepad;
+#else
+				ensureMsgf(false, TEXT("Unable to find an input device mapping policy, UseManagedPlatformLogin will be used."));
+				CachedDevicePolicy = EInputDeviceMappingPolicy::UseManagedPlatformLogin;
+#endif
+			}	
+		}
+		
+		return CachedDevicePolicy;
+	}
 };
 
+FString LexToString(const EInputDeviceMappingPolicy Policy)
+{
+	switch (Policy)
+	{
+	case EInputDeviceMappingPolicy::Invalid: return TEXT("Invalid"); break;
+	case EInputDeviceMappingPolicy::UseManagedPlatformLogin: return TEXT("UseManagedPlatformLogin"); break;
+	case EInputDeviceMappingPolicy::PrimaryUserSharesKeyboardAndFirstGamepad: return TEXT("PrimaryUserSharesKeyboardAndFirstGamepad"); break;
+	case EInputDeviceMappingPolicy::CreateUniquePlatformUserForEachDevice: return TEXT("CreateUniquePlatformUserForEachDevice"); break;
+	case EInputDeviceMappingPolicy::MapAllDevicesToPrimaryUser: return TEXT("MapAllDevicesToPrimaryUser"); break;
+	}
+
+	return TEXT("Unknown EInputDeviceMappingPolicy");
+}
 
 IPlatformInputDeviceMapper& IPlatformInputDeviceMapper::Get()
 {
@@ -151,6 +200,46 @@ bool IPlatformInputDeviceMapper::IsInputDeviceMappedToUnpairedUser(const FInputD
 		return IsUnpairedUserId(DeviceState->OwningPlatformUser);
 	}
 	return false;
+}
+
+FPlatformUserId IPlatformInputDeviceMapper::GetPlatformUserForNewlyConnectedDevice(const int32 InUserId /*= -1*/)
+{
+	const EInputDeviceMappingPolicy Policy = UE::Input::GetDeviceMappingPolicyFromConfig();
+	const FPlatformUserId PrimaryUser = GetPrimaryPlatformUser();
+	
+	// If the policy is to always map to the primary user, then do so.
+	if (Policy == EInputDeviceMappingPolicy::MapAllDevicesToPrimaryUser)
+	{
+		return PrimaryUser;
+	}
+	// If the primary user is supposed to share the first gamepad and keyboard,
+	// then we will map this device to it if it only has one device connected to it. 
+	else if (Policy == EInputDeviceMappingPolicy::PrimaryUserSharesKeyboardAndFirstGamepad)
+	{
+		TArray<FInputDeviceId> PrimaryUserDevices;
+		GetAllInputDevicesForUser(PrimaryUser, OUT PrimaryUserDevices);
+
+		if (PrimaryUserDevices.Num() <= 1)
+		{
+			return PrimaryUser;
+		}
+	}
+	// If you have given an optional UserID and this platform is using controller ID as it's user id, then
+	// we can return the platform user associated with that user.
+	else if (InUserId != -1 && IsUsingControllerIdAsUserId())
+	{
+		return GetPlatformUserForUserIndex(InUserId);
+	}
+
+	// Return the first valid platform user which does not have any input devices mapped to it
+	const FPlatformUserId ValidUserWithNoDevices = GetFirstPlatformUserWithNoInputDevice();
+	if (ValidUserWithNoDevices.IsValid())
+	{
+		return ValidUserWithNoDevices;
+	}
+
+	// If all current platform users have a valid input device mapped to them, then we want to create a new one!
+	return AllocateNewUserId();
 }
 
 FPlatformUserId IPlatformInputDeviceMapper::GetUserForInputDevice(FInputDeviceId DeviceId) const
@@ -310,6 +399,132 @@ bool IPlatformInputDeviceMapper::Internal_ChangeInputDeviceUserMapping(FInputDev
 	return true;
 }
 
+
+#if WITH_EDITOR
+void IPlatformInputDeviceMapper::HandleInputDevicePolicyChanged(const EInputDeviceMappingPolicy NewPolicy)
+{
+	if (NewPolicy == UE::Input::CachedDevicePolicy)
+	{
+		UE_LOG(LogInputDeviceMapper, Log, TEXT("[%hs] Device Mapping Policy is already set to '%s'..."),
+			__func__,
+			*LexToString(UE::Input::CachedDevicePolicy));
+		
+		return;
+	}
+
+	UE_LOG(LogInputDeviceMapper, Log, TEXT("[%hs] Changing device mapping policy from '%s' to '%s'..."),
+		__func__,
+		*LexToString(UE::Input::CachedDevicePolicy),
+		*LexToString(NewPolicy));
+	
+	const FPlatformUserId PrimaryUser = GetPrimaryPlatformUser();
+	const FPlatformUserId UnpairedUser = GetUserForUnpairedInputDevices();
+
+	TArray<FInputDeviceId> AllConnectedDevices;
+	GetAllConnectedInputDevices(OUT AllConnectedDevices);
+		
+	switch(NewPolicy)
+	{
+	case EInputDeviceMappingPolicy::UseManagedPlatformLogin:
+		// Since this would be handled by the platform... no need to do anything
+		break;
+	case EInputDeviceMappingPolicy::PrimaryUserSharesKeyboardAndFirstGamepad:
+		{
+			// Start off by remapping all input devices to the invalid platform user id
+			// except for the primary device
+			for (FInputDeviceId Device : AllConnectedDevices)
+			{
+				if (Device == GetDefaultInputDevice())
+				{
+					continue;
+				}
+				
+				const FPlatformUserId OldUserId = GetUserForInputDevice(Device);
+				Internal_ChangeInputDeviceUserMapping(Device, UnpairedUser, OldUserId);
+			}
+		
+			TArray<FInputDeviceId> PrimaryUserDevices;
+			
+			// Ensure that the primary user has the primary input devices (keyboard)
+			// and a gamepad assigned to them
+			while (!AllConnectedDevices.IsEmpty())
+			{
+				const FInputDeviceId Device = AllConnectedDevices.Pop();
+				
+				const FPlatformUserId OldUserId = GetUserForInputDevice(Device);
+				
+				GetAllInputDevicesForUser(PrimaryUser, OUT PrimaryUserDevices);
+
+				// If the primary user only has 1 device then map this gamepad to it
+				// We also want to ensure that the default input device is always mapped to the primary user
+				if (PrimaryUserDevices.Num() <= 1 || Device == GetDefaultInputDevice())
+				{
+					Internal_ChangeInputDeviceUserMapping(Device, PrimaryUser, OldUserId);
+					continue;
+				}
+
+				// Otherwise, map to the next available platform user or a new one if necessary
+				FPlatformUserId NextUser = GetFirstPlatformUserWithNoInputDevice();
+				if (!NextUser.IsValid())
+				{
+					NextUser = AllocateNewUserId();
+				}
+
+				Internal_ChangeInputDeviceUserMapping(Device, NextUser, OldUserId);
+			}
+		}
+		break;
+	case EInputDeviceMappingPolicy::CreateUniquePlatformUserForEachDevice:
+		{
+			// Start off by remapping all input devices to the invalid platform user id
+			// except for the primary device
+			for (FInputDeviceId Device : AllConnectedDevices)
+			{
+				if (Device == GetDefaultInputDevice())
+				{
+					continue;
+				}
+				
+				const FPlatformUserId OldUserId = GetUserForInputDevice(Device);
+				Internal_ChangeInputDeviceUserMapping(Device, UnpairedUser, OldUserId);
+			}
+
+			while (!AllConnectedDevices.IsEmpty())
+			{
+				const FInputDeviceId Device = AllConnectedDevices.Pop();
+
+				// Map to the next available platform user ID, or create a new one if necessary
+				FPlatformUserId NextUser = GetFirstPlatformUserWithNoInputDevice();
+				if (!NextUser.IsValid())
+				{
+					NextUser = AllocateNewUserId();
+				}
+
+				Internal_ChangeInputDeviceUserMapping(Device, NextUser, PLATFORMUSERID_NONE);
+			}
+		}
+		break;
+	case EInputDeviceMappingPolicy::MapAllDevicesToPrimaryUser:
+	{
+		// Map all connected input devices to the primary platform user
+		for (const FInputDeviceId Device : AllConnectedDevices)
+		{
+			const FPlatformUserId OldUserId = GetUserForInputDevice(Device);
+			Internal_ChangeInputDeviceUserMapping(Device, PrimaryUser, OldUserId);
+		}
+	}
+	break;
+	case EInputDeviceMappingPolicy::Invalid:
+	default:
+		checkNoEntry();
+		break;
+	}
+
+	// Update the cached value to use this new one
+	UE::Input::CachedDevicePolicy = NewPolicy;
+}
+#endif	// #if WITH_EDITOR
+
 int32 IPlatformInputDeviceMapper::GetMaxPlatformUserCount() const
 {
 	// By default, return the cached value from the input config.
@@ -328,8 +543,11 @@ void IPlatformInputDeviceMapper::UnbindCoreDelegates()
 
 bool IPlatformInputDeviceMapper::ShouldCreateUniqueUserForEachDevice() const
 {
-	// TODO: Get this from some settings you can toggle per platform in the editor
-	return true;
+	const EInputDeviceMappingPolicy Policy = UE::Input::GetDeviceMappingPolicyFromConfig();
+
+	return 
+		Policy == EInputDeviceMappingPolicy::CreateUniquePlatformUserForEachDevice || 
+		Policy == EInputDeviceMappingPolicy::UseManagedPlatformLogin;
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -387,8 +605,12 @@ bool FGenericPlatformInputDeviceMapper::RemapControllerIdToPlatformUserAndDevice
 		}
 		else if (ControllerId >= 0)
 		{
-			// Just use controller id, and copy over device
-			OutInputDeviceId = FInputDeviceId::CreateFromInternalId(ControllerId);
+			//if (!OutInputDeviceId.IsValid())
+			{
+				// Just use controller id, and copy over device
+				OutInputDeviceId = FInputDeviceId::CreateFromInternalId(ControllerId);	
+			}
+			
 			// If we were already given a valid platform user then we can just stop now.
 			// This will be the case on platforms with an existing concept of "User Logins" from platform itself
 			if (InOutUserId.IsValid())
