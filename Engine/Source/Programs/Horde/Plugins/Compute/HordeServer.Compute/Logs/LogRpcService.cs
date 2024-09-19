@@ -111,7 +111,7 @@ namespace HordeServer.Logs
 							_logger.LogWarning(ex, "Exception while waiting for tail next");
 						}
 
-						await completeTask; // Allow moveNextTask to throw if it was the thing that finished
+						await completeTask; // Allow moveNextTask to throw if it finished due to cancellation, so we don't write to 
 					}
 				}
 
