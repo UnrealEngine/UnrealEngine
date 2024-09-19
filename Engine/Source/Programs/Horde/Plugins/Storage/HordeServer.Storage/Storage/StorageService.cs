@@ -4,7 +4,7 @@ using System.Buffers;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq.Expressions;
-using System.Threading.Tasks.Dataflow;
+using System.Threading.Channels;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Bundles;
@@ -1123,33 +1123,27 @@ namespace HordeServer.Storage
 						break;
 					}
 
-					// Create a dataflow pipeline for deleting blobs
-					BufferBlock<ObjectId> sourceBlock = new BufferBlock<ObjectId>(
-						new DataflowBlockOptions { CancellationToken = cancellationToken });
+					// Create a pipeline for deleting blobs
+					Channel<ObjectId> channel = Channel.CreateUnbounded<ObjectId>();
 
-					ActionBlock<ObjectId> deleteBlock = new ActionBlock<ObjectId>(blobInfoId => RemoveBlobIfUnreferencedAsync(namespaceInfo, blobInfoId, sweepState, storageConfig, cancellationToken),
-						new ExecutionDataflowBlockOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken });
+					await using AsyncPipeline pipeline = new AsyncPipeline(cancellationToken);
+					pipeline.AddTasks<ObjectId>(4, channel.Reader, (blobInfoId, ctx) => RemoveBlobIfUnreferencedAsync(namespaceInfo, blobInfoId, sweepState, storageConfig, ctx));
 
-					sourceBlock.LinkTo(deleteBlock,
-						new DataflowLinkOptions { PropagateCompletion = true });
-
-					// Push items into the pipeline
 					RedisValue[] entries = await _redisService.GetDatabase().SortedSetRangeByRankAsync(checkSet, 0, batchSize);
-					foreach (RedisValue entry in entries)
+					foreach(RedisValue entry in entries)
 					{
 						ObjectId blobInfoId = new ObjectId(((byte[]?)entry)!);
 						if (blobInfoId <= lastImportBlobInfoId)
 						{
-							await sourceBlock.SendAsync(blobInfoId, cancellationToken);
+							await channel.Writer.WriteAsync(blobInfoId, cancellationToken);
 						}
 					}
 
-					// Mark the dataflow as complete and wait for it to flush
-					sourceBlock.Complete();
-					await deleteBlock.Completion;
+					channel.Writer.TryComplete();
+					await pipeline.WaitForCompletionAsync();
 				}
 
-				// Update the 
+				// Update the GC timestamp
 				await _gcState.UpdateAsync(state => state.FindOrAddNamespace(namespaceInfo.Id).LastTime = utcNow, cancellationToken);
 				_logger.LogInformation("Finished garbage collection for namespace {NamespaceId} in {TimeSecs}s ({NumItems} removed)", namespaceInfo.Id, timer.Elapsed.TotalSeconds, sweepState.NumRemovedItems);
 			}
