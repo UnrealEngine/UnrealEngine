@@ -91,7 +91,11 @@ void UAssetDefinition::PostCDOContruct()
 
 	if (CanRegisterStatically())
 	{
-		UAssetDefinitionRegistry::Get()->RegisterAssetDefinition(this);
+		// The Registry might be null if the module owning the instanced CDO is loaded late into editor lifecycle.
+		if (UAssetDefinitionRegistry* AssetDefinitionRegistry = UAssetDefinitionRegistry::Get())
+		{
+			AssetDefinitionRegistry->RegisterAssetDefinition(this);
+		}
 	}
 }
 
