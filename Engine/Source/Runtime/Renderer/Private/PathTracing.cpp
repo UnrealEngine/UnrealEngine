@@ -1140,9 +1140,10 @@ class FPathTracingRG : public FGlobalShader
 				}
 			}
 		}
-		if (PermutationVector.Get<FUseSER>() && Parameters.Platform != SP_PCD3D_SM6)
+
+		// Only compile SER extensions on platforms that could support it
+		if (PermutationVector.Get<FUseSER>() && !FDataDrivenShaderPlatformInfo::GetSupportsShaderExecutionReordering(Parameters.Platform))
 		{
-			// only D3D12 supports SER for now
 			return false;
 		}
 
