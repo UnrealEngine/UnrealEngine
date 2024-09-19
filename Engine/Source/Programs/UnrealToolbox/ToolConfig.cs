@@ -13,6 +13,11 @@ namespace UnrealToolbox
 		public ToolMenuItem? PopupMenu { get; set; }
 
 		/// <summary>
+		/// Whether the install/uninstall for this tool needs to be triggered manually
+		/// </summary>
+		public bool ManualInstall { get; set; }
+
+		/// <summary>
 		/// Command to run when installing
 		/// </summary>
 		public ToolCommand? InstallCommand { get; set; }

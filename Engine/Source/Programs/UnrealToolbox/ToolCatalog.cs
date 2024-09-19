@@ -804,9 +804,12 @@ namespace UnrealToolbox
 				{
 					foreach (Item item in _items.Values)
 					{
-						if (item._state.Current != null && item._state.Latest != null && item._state.Latest.Id != item._state.Current.Id)
+						if (item._state.Current != null && !item._state.Current.Config.ManualInstall)
 						{
-							UpdateDeployment(item, item._state.Latest);
+							if (item._state.Latest != null && item._state.Latest.Id != item._state.Current.Id)
+							{
+								UpdateDeployment(item, item._state.Latest);
+							}
 						}
 					}
 				}
