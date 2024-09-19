@@ -226,7 +226,10 @@ void Generic_Struct_Serializer(FTG_Var::VarPropertySerialInfo& Info)
 	if (Info.CopyVarToProperty)
 	{
 		if (!Info.Var->IsEmpty() && Info.Var->IsValid())
-			*PropertyValue = Info.Var->GetAs<T_ValueType>();
+		{
+			if (!Info.Var->IsArray())
+				*PropertyValue = Info.Var->GetAs<T_ValueType>();
+		}
 		else
 		{
 			T_ValueType* DefaultValue = StructProperty->ContainerPtrToValuePtrForDefaults<T_ValueType>(StructProperty->Struct, Info.Owner, Info.ClampedIndex());
@@ -240,9 +243,33 @@ void Generic_Struct_Serializer(FTG_Var::VarPropertySerialInfo& Info)
 	}
 }
 
+FTG_Var::FTG_Var()
+{
+}
+
+FTG_Var::FTG_Var(FTG_Id InPinUuid) 
+	: PinId(InPinUuid) 
+{
+}
+
+FTG_Var::FTG_Var(const FTG_Var& InVar) 
+	: PinId(InVar.PinId)
+	, Concept(InVar.Concept) 
+{
+}
+
 void VarPropertySerializer_FTG_Texture(FTG_Var::VarPropertySerialInfo& Info)
 {
 	Generic_Struct_Serializer<FTG_Texture>(Info);
+}
+
+void VarPropertySerializer_FTG_VariantArray(FTG_Var::VarPropertySerialInfo& Info)
+{
+	/// Just call the base generic serializer and set the var to array
+	Generic_Struct_Serializer<FTG_VariantArray>(Info);
+
+	if (!Info.CopyVarToProperty)
+		Info.Var->SetArray();
 }
 
 void VarPropertySerializer_FVector4f(FTG_Var::VarPropertySerialInfo& Info)
@@ -296,10 +323,12 @@ void VarPropertySerializer_FName(FTG_Var::VarPropertySerialInfo& Info)
 {
 	Generic_Simple_Serializer<FNameProperty, FName>(Info);
 }
+
 void VarPropertySerializer_FString(FTG_Var::VarPropertySerialInfo& Info)
 {
 	Generic_Simple_Serializer<FStrProperty, FString>(Info);
 }
+
 void VarPropertySerializer_UObjectPtr(FTG_Var::VarPropertySerialInfo& Info)
 {
 	Generic_Struct_Serializer<FTG_Texture>(Info);
@@ -315,12 +344,28 @@ void VarPropertySerializer_FTG_Variant(FTG_Var::VarPropertySerialInfo& Info)
 	{
 		if (!Info.Var->IsEmpty() && Info.Var->IsValid())
 		{
-			*PropertyValue = Info.Var->GetAs<FTG_Variant>();
+			if (!Info.Var->IsArray())
+				*PropertyValue = Info.Var->GetAs<FTG_Variant>();
+			else
+			{
+				const FTG_VariantArray& VarArray = Info.Var->GetAs<FTG_VariantArray>();
+				int Index = Info.ClampedIndex();
+				check(Index < VarArray.Num());
+				*PropertyValue = VarArray.GetArray()[Index];
+			}
 		}
 	}
 	else
 	{
-		Info.Var->SetAs<FTG_Variant>(*PropertyValue);
+		if (!Info.Var->IsArray())
+			Info.Var->SetAs<FTG_Variant>(*PropertyValue);
+		else
+		{
+			FTG_VariantArray& VarArray = Info.Var->GetAs<FTG_VariantArray>();
+			int Index = Info.ClampedIndex();
+			check(Index < VarArray.Num());
+			VarArray.Set(Index, *PropertyValue);
+		}
 	}
 }
 
@@ -468,6 +513,7 @@ FTG_Var::VarPropertySerializerMap FTG_Var::DefaultPropertySerializers
 		VAR_PROPERTY_SERIALIZER_DEF(FPatternMaskBevel_TS),
 		VAR_PROPERTY_SERIALIZER_DEF(FPatternMaskJitter_TS),
 		VAR_PROPERTY_SERIALIZER_DEF(FPatternMaskPlacement_TS),
+		VAR_PROPERTY_SERIALIZER_DEF(FTG_VariantArray),
 	}
 );
 
@@ -486,7 +532,7 @@ void FTG_Var::UnregisterVarPropertySerializer(FName CPPTypeName)
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-bool FTG_Var::CopyGeneric(UTG_Expression* Owner, const FTG_Argument& Arg, bool CopyVarToProperty)
+bool FTG_Var::CopyGeneric(UTG_Expression* Owner, const FTG_Argument& Arg, bool CopyVarToProperty, int Index)
 {
 	FProperty* Property = Owner->GetClass()->FindPropertyByName(Arg.GetName());
 	if (Property)
@@ -515,13 +561,11 @@ bool FTG_Var::CopyGeneric(UTG_Expression* Owner, const FTG_Argument& Arg, bool C
 			}
 		}
 
-		//const FTG_Var::VarPropertySerializer Serializer = *SerializerIt;
-
 		VarPropertySerialInfo Info = {
 			this,
 			Owner,
 			Arg,
-			-1,
+			Index,
 			CopyVarToProperty
 		};
 
@@ -534,16 +578,23 @@ bool FTG_Var::CopyGeneric(UTG_Expression* Owner, const FTG_Argument& Arg, bool C
 	return false;
 }
 
-void FTG_Var::CopyTo(UTG_Expression* Owner, FTG_Argument& Arg)
+void FTG_Var::CopyTo(UTG_Expression* Owner, FTG_Argument& Arg, int Index)
 {
 	Owner->CopyVarToExpressionArgument(Arg, this);
 }
 
-void FTG_Var::CopyFrom(UTG_Expression* Owner, FTG_Argument& Arg)
+void FTG_Var::CopyFrom(UTG_Expression* Owner, FTG_Argument& Arg, int Index)
 {
 	Owner->CopyVarFromExpressionArgument(Arg, this);
 }
 
+void FTG_Var::CopyTo(FTG_Var* InVar)
+{
+	if (Concept && InVar)
+	{
+		InVar->Concept = Concept->Clone();
+	}
+}
 
 void FTG_Var::CopyFrom(FTG_Var* InVar)
 {
@@ -576,6 +627,11 @@ void Generic_Simple_ArSerializer(FTG_Var::VarArchiveSerialInfo& Info)
 void VarArchiveSerializer_FTG_Texture(FTG_Var::VarArchiveSerialInfo& Info)
 {
 	//Generic_Simple_ArSerializer<FTG_Texture>(Info);
+}
+
+void VarArchiveSerializer_FTG_VariantArray(FTG_Var::VarArchiveSerialInfo& Info)
+{
+	//Generic_Simple_ArSerializer<FTG_TextureArray>(Info);
 }
 
 void VarArchiveSerializer_FVector4f(FTG_Var::VarArchiveSerialInfo& Info)
@@ -623,6 +679,7 @@ FTG_Var::VarArchiveSerializerMap FTG_Var::DefaultArchiveSerializers
 		VAR_ARCHIVE_SERIALIZER_DEF(FVector4f),
 		VAR_ARCHIVE_SERIALIZER_DEF(FVector2f),
 		VAR_ARCHIVE_SERIALIZER_DEF(FLinearColor),
+		VAR_ARCHIVE_SERIALIZER_DEF(FTG_VariantArray)
 	}
 ); 
 

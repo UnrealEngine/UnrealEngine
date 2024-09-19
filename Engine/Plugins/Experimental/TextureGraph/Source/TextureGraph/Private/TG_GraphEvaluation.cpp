@@ -6,8 +6,36 @@
 #include "TG_Texture.h"
 #include "TG_Variant.h"
 #include "Transform/Expressions/T_FlatColorTexture.h"
+#include "TextureGraphEngine/TextureGraphEngine.h"
 
-void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Context)
+int FTG_Evaluation::FilterArrayInputs(FTG_EvaluationContext* InContext, const TArray<TObjectPtr<UTG_Pin>>& InPins, 
+	TArray<TObjectPtr<UTG_Pin>>& ArrayInputs, TArray<TObjectPtr<UTG_Pin>>& NonArrayPins)
+{
+	int MaxCount = -1;
+	for (const TObjectPtr<UTG_Pin>& InPin : InPins)
+	{
+		FTG_Argument Arg = InPin->GetArgument();
+
+		const auto VarId = InPin->GetVarId();
+		FTG_Var* Var = InContext->Graph->GetVar(VarId);
+
+		if (Var)
+		{
+			/// If it's input and not an array but the var is an array
+			if (Arg.IsInput() && !Arg.IsArray() && Var->IsArray())
+			{
+				ArrayInputs.Add(InPin);
+				MaxCount = FMath::Max<int>(MaxCount, Var->GetAs<FTG_VariantArray>().Num());
+			}
+			else
+				NonArrayPins.Add(InPin);
+		}
+	}
+
+	return MaxCount;
+}
+
+void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Context, int Index)
 {
 	FTG_Argument Arg = InPin->GetArgument();
 
@@ -28,15 +56,17 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 			// Else COnverter is valid and we need to run it 
 			if ((*Converter))
 			{
-				FTG_Evaluation::VarConverterInfo info;
-				info.Context = Context;
-				info.InVar = Var;
-				info.OutVar = InPin->EditConvertedVar(); // Generate the converted version of the connected input into the CoonvertedVar of the Pin
-				(*Converter)(info);
+				FTG_Evaluation::VarConverterInfo Info;
+				Info.Context = Context;
+				Info.InVar = Var;
+				Info.OutVar = InPin->EditConvertedVar(); // Generate the converted version of the connected input into the CoonvertedVar of the Pin
+				Info.Index = Index;
+
+				(*Converter)(Info);
 
 				// Since the source var is converted into the converted var
 				// we need to pass the self var as the input for the pin
-				Var = info.OutVar;
+				Var = Info.OutVar;
 			}
 		}
 
@@ -48,16 +78,17 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 
 		if (InPin->NeedsConformance())
 		{
-	 		FTG_Evaluation::VarConformerInfo info;
-	 		info.Context = Context;
-	 		info.InVar = Var;
-	 		info.OutVar = InPin->EditSelfVar();
-			bool result = (InPin->ConformerFunctor)(info);
-	 		if(result)
+	 		FTG_Evaluation::VarConformerInfo Info;
+	 		Info.Context = Context;
+	 		Info.InVar = Var;
+	 		Info.OutVar = InPin->EditSelfVar();
+			Info.Index = Index;
+			bool Result = (InPin->ConformerFunctor)(Info);
+	 		if (Result)
 			{
 				// Since the source var is conformed into the SelfVar
 	            // we need to pass the self var as the input for the pin
-	            Var = info.OutVar;
+	            Var = Info.OutVar;
 			}
 		}
 
@@ -65,6 +96,10 @@ void FTG_Evaluation::TransferVarToPin(UTG_Pin* InPin, FTG_EvaluationContext* Con
 	}
 	else if (Arg.IsOutput())
 	{
+		/// OK, if the output is an array then we just reset the VAR to NULL. 
+		/// This will get copied to anyway when the expression runs. 
+		if (Var->IsArray())
+			Var->Reset();
 		Context->Outputs.VarArguments.Add(Arg.GetName(), { Var, Arg });
 	}
 }
@@ -251,16 +286,22 @@ void FVector4fToFTG_Variant_Converter(FTG_Evaluation::VarConverterInfo& Info)
 
 void FTG_TextureToFTG_Variant_Converter(FTG_Evaluation::VarConverterInfo& Info)
 {
-	auto Input = Info.InVar->GetAs<FTG_Texture>();
-	auto& Output = Info.OutVar->EditAs<FTG_Variant>();
+	FTG_Texture Input = FTG_Texture::GetBlack();
+
+	if (Info.InVar->IsArray())
+	{
+		FTG_VariantArray VarArray = Info.InVar->GetAs<FTG_VariantArray>();
+		check(Info.Index >= 0 && Info.Index < VarArray.Num());
+		Input = VarArray.Get(Info.Index).GetTexture();
+	}
+	else
+		Input = Info.InVar->GetAs<FTG_Texture>();
+	FTG_Variant& Output = Info.OutVar->EditAs<FTG_Variant>();
 	Output.Data.Set<FTG_Texture>(Input);
 }
 
-void FTG_VariantToFloat_Converter(FTG_Evaluation::VarConverterInfo& Info)
+void FTG_VariantToFloat_Converter_Internal(float& Output, const FTG_Variant& Input)
 {
-	auto Input = Info.InVar->GetAs<FTG_Variant>();
-	auto& Output = Info.OutVar->EditAs<float>();
-
 	FTG_Variant::EType SourceType = Input.GetType();
 
 	switch (SourceType)
@@ -280,11 +321,15 @@ void FTG_VariantToFloat_Converter(FTG_Evaluation::VarConverterInfo& Info)
 	}
 }
 
-void FTG_VariantToFLinearColor_Converter(FTG_Evaluation::VarConverterInfo& Info)
+void FTG_VariantToFloat_Converter(FTG_Evaluation::VarConverterInfo& Info)
 {
 	auto Input = Info.InVar->GetAs<FTG_Variant>();
-	auto& Output = Info.OutVar->EditAs<FLinearColor>();
+	auto& Output = Info.OutVar->EditAs<float>();
+	FTG_VariantToFloat_Converter_Internal(Output, Input);
+}
 
+void FTG_VariantToFLinearColor_Converter_Internal(FLinearColor& Output, const FTG_Variant& Input)
+{
 	FTG_Variant::EType SourceType = Input.GetType();
 
 	switch (SourceType)
@@ -304,11 +349,15 @@ void FTG_VariantToFLinearColor_Converter(FTG_Evaluation::VarConverterInfo& Info)
 	}
 }
 
-void FTG_VariantToFVector4f_Converter(FTG_Evaluation::VarConverterInfo& Info)
+void FTG_VariantToFLinearColor_Converter(FTG_Evaluation::VarConverterInfo& Info)
 {
 	auto Input = Info.InVar->GetAs<FTG_Variant>();
-	auto& Output = Info.OutVar->EditAs<FVector4f>();
+	auto& Output = Info.OutVar->EditAs<FLinearColor>();
+	FTG_VariantToFLinearColor_Converter_Internal(Output, Input);
+}
 
+void FTG_VariantToFVector4f_Converter_Internal(FVector4f& Output, const FTG_Variant& Input)
+{
 	FTG_Variant::EType SourceType = Input.GetType();
 
 	switch (SourceType)
@@ -328,12 +377,15 @@ void FTG_VariantToFVector4f_Converter(FTG_Evaluation::VarConverterInfo& Info)
 	}
 }
 
-
-void FTG_VariantToFVector2f_Converter(FTG_Evaluation::VarConverterInfo& Info)
+void FTG_VariantToFVector4f_Converter(FTG_Evaluation::VarConverterInfo& Info)
 {
 	auto Input = Info.InVar->GetAs<FTG_Variant>();
-	auto& Output = Info.OutVar->EditAs<FVector2f>();
+	auto& Output = Info.OutVar->EditAs<FVector4f>();
+	FTG_VariantToFVector4f_Converter_Internal(Output, Input);
+}
 
+void FTG_VariantToFVector2f_Converter_Internal(FVector2f& Output, const FTG_Variant& Input)
+{
 	FTG_Variant::EType SourceType = Input.GetType();
 
 	switch (SourceType)
@@ -353,12 +405,28 @@ void FTG_VariantToFVector2f_Converter(FTG_Evaluation::VarConverterInfo& Info)
 	}
 }
 
+void FTG_VariantToFTG_VariantArray_Converter_Internal(FTG_VariantArray& Output, const FTG_Variant& Input, int Index)
+{
+	check(Index >= 0 && Index < Output.Num());
+	Output.Set(Index, Input);
+}
 
-void FTG_VariantToFTG_Texture_Converter(FTG_Evaluation::VarConverterInfo& Info)
+void FTG_VariantToFTG_VariantArray_Converter(FTG_Evaluation::VarConverterInfo& Info)
+{
+	FTG_Variant& Input = Info.InVar->GetAs<FTG_Variant>();
+	FTG_VariantArray& Output = Info.OutVar->EditAs<FTG_VariantArray>();
+	FTG_VariantToFTG_VariantArray_Converter_Internal(Output, Input, Info.Index);
+}
+
+void FTG_VariantToFVector2f_Converter(FTG_Evaluation::VarConverterInfo& Info)
 {
 	auto Input = Info.InVar->GetAs<FTG_Variant>();
-	auto& Output = Info.OutVar->EditAs<FTG_Texture>();
+	auto& Output = Info.OutVar->EditAs<FVector2f>();
+	FTG_VariantToFVector2f_Converter_Internal(Output, Input);
+}
 
+void FTG_VariantToFTG_Texture_Converter_Internal(FTG_Texture& Output, const FTG_Variant& Input, FTG_Evaluation::VarConverterInfo& Info)
+{
 	FTG_Variant::EType SourceType = Input.GetType();
 
 	FLinearColor Color = FLinearColor::Black;
@@ -381,10 +449,33 @@ void FTG_VariantToFTG_Texture_Converter(FTG_Evaluation::VarConverterInfo& Info)
 	}
 	BufferDescriptor Desc = GetFlatColorDesc(SourceType);
 	Output = T_FlatColorTexture::Create(Info.Context->Cycle, Desc, Color, Info.Context->TargetId);
-
 }
 
+void FTG_VariantToFTG_Texture_Converter(FTG_Evaluation::VarConverterInfo& Info)
+{
+	auto Input = Info.InVar->GetAs<FTG_Variant>();
+	auto& Output = Info.OutVar->EditAs<FTG_Texture>();
+	FTG_VariantToFTG_Texture_Converter_Internal(Output, Input, Info);
+}
 
+void FTG_VariantArrayToFTG_Variant_Converter(FTG_Evaluation::VarConverterInfo& Info)
+{
+	const FTG_VariantArray& InputArray = Info.InVar->GetAs<FTG_VariantArray>();
+	check(Info.Index >= 0 && Info.Index < InputArray.Num());
+	const FTG_Variant& Input = InputArray.GetArray()[Info.Index];
+	FTG_Variant& Output = Info.OutVar->EditAs<FTG_Variant>();
+	Output = Input;
+}
+
+void FTG_VariantArrayToFTG_Texture_Converter(FTG_Evaluation::VarConverterInfo& Info)
+{
+	const FTG_VariantArray& InputArray = Info.InVar->GetAs<FTG_VariantArray>();
+	check(Info.Index >= 0 && Info.Index < InputArray.Num());
+	const FTG_Variant& Input = InputArray.GetArray()[Info.Index];
+
+	FTG_Texture& Output = Info.OutVar->EditAs<FTG_Texture>();
+	FTG_VariantToFTG_Texture_Converter_Internal(Output, Input, Info);
+}
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 #define VAR_CONVERTER(nameFrom, nameTo, function)	{ MakeConvertKey(TEXT(#nameFrom), TEXT(#nameTo)), std::bind(&function, std::placeholders::_1) }
@@ -417,6 +508,9 @@ FTG_Evaluation::ConverterMap FTG_Evaluation::DefaultConverters
 		VAR_CONVERTER(FVector4f, FTG_Variant, FVector4fToFTG_Variant_Converter),
 		VAR_CONVERTER(FTG_Texture, FTG_Variant, FTG_TextureToFTG_Variant_Converter),
 
+		VAR_CONVERTER(FTG_VariantArray, FTG_Variant, FTG_VariantArrayToFTG_Variant_Converter),
+		VAR_CONVERTER(FTG_VariantArray, FTG_Texture, FTG_VariantArrayToFTG_Texture_Converter),
+
 		VAR_CONVERTER(FTG_Variant.Scalar, float, FTG_VariantToFloat_Converter),
 
 		VAR_CONVERTER(FTG_Variant.Scalar, FLinearColor, FTG_VariantToFLinearColor_Converter),
@@ -436,6 +530,10 @@ FTG_Evaluation::ConverterMap FTG_Evaluation::DefaultConverters
 		VAR_CONVERTER(FTG_Variant.Color, FVector2f, FTG_VariantToFVector2f_Converter),
 		VAR_CONVERTER(FTG_Variant.Vector, FVector2f, FTG_VariantToFVector2f_Converter),
 
+		VAR_CONVERTER(FTG_Variant.Scalar, FTG_VariantArray, FTG_VariantToFTG_VariantArray_Converter),
+		VAR_CONVERTER(FTG_Variant.Color, FTG_VariantArray, FTG_VariantToFTG_VariantArray_Converter),
+		VAR_CONVERTER(FTG_Variant.Vector, FTG_VariantArray, FTG_VariantToFTG_VariantArray_Converter),
+		VAR_CONVERTER(FTG_Variant.Texture, FTG_VariantArray, FTG_VariantToFTG_VariantArray_Converter),
 
 		VAR_CONVERTER_NULL(FTG_Variant.Scalar, FTG_Variant),
 		VAR_CONVERTER_NULL(FTG_Variant.Color, FTG_Variant),
@@ -468,7 +566,6 @@ bool FTG_Evaluation::AreArgumentsCompatible(const FTG_Argument& ArgFrom, const F
 	return false;
 }
 
-
 void FTG_Evaluation::EvaluateGraph(UTG_Graph* InGraph, FTG_EvaluationContext* InContext)
 {
 	// Entering a new Graph scope, we build a new EvaluationContext
@@ -487,7 +584,7 @@ void FTG_Evaluation::EvaluateGraph(UTG_Graph* InGraph, FTG_EvaluationContext* In
 			auto TheVar = InGraph->GetVar(ParamId);
 			if (TheVar)
 			{
-				(*V.Value.Var).CopyTo(TheVar);
+				V.Value.Var->CopyTo(TheVar);
 				//TheVar->ShareData(*V.Value.Var);
 				EvalContext.ConnectedInputParamIds.Add(ParamId);
 			}
@@ -525,6 +622,107 @@ void FTG_Evaluation::EvaluateGraph(UTG_Graph* InGraph, FTG_EvaluationContext* In
 	}
 }
 
+void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr<UTG_Pin>>& ArrayInputs, 
+	const TArray<TObjectPtr<UTG_Pin>>& NonArrayPins, int MaxCount, FTG_EvaluationContext* InContext)
+{
+	check(!ArrayInputs.IsEmpty());
+	check(MaxCount > 0);
+
+	/// Non array pins only need to have transfer once
+	for (UTG_Pin* Pin : NonArrayPins)
+	{
+		FTG_Evaluation::TransferVarToPin(Pin, InContext, -1);
+	}
+
+	/// Initialize an array for each of the output pins/vars
+	TMap<FName, FTG_VariantArray> ArrayOutputs;
+	for (auto& OutputVar : InContext->Outputs.VarArguments)
+	{
+		FTG_VariantArray ArrayOutput;
+		ArrayOutput.SetNum(MaxCount);
+		ArrayOutputs.Add(OutputVar.Key, std::move(ArrayOutput));
+	}
+
+	for (int VarIndex = 0; VarIndex < MaxCount; VarIndex++)
+	{
+		/// Run through array inputs, one at a time
+		for (int ArrayIndex = 0; ArrayIndex < ArrayInputs.Num(); ArrayIndex++)
+		{
+			UTG_Pin* ArrayPin = ArrayInputs[ArrayIndex];
+			FTG_Var* Var = InContext->Graph->GetVar(ArrayPin->GetVarId());
+			check(Var && Var->IsArray());
+			const FTG_VariantArray& VarArray = Var->GetAs<FTG_VariantArray>();
+
+			/// If an array is smaller than the largest array supplied in the inputs, then we 
+			/// simply clamp it. Currently, it's the responsibility of the user to ensure that 
+			/// inputs match up in terms of their arrays (with the exception that the array has
+			/// one input)
+			int VarArrayIndex = FMath::Min(VarIndex, VarArray.Num() - 1);
+
+			if (VarIndex >= VarArray.Num() && VarArray.Num() > 1)
+			{
+				FString ErrorMsg = FString::Printf(TEXT("Input array mismatch. Array input %s has total number of %d items but the maximum input array length for the node is: %d"),
+					*ArrayPin->GetArgumentName().ToString(), VarArray.Num(), MaxCount);
+				TextureGraphEngine::GetErrorReporter(InContext->Cycle->GetMix())
+					->ReportWarning((int32)ETextureGraphErrorType::INPUT_ARRAY_WARNING, ErrorMsg, InNode);
+			}
+
+			FTG_Evaluation::TransferVarToPin(ArrayPin, InContext, VarArrayIndex);
+		}
+
+		UTG_Expression* Expression = InNode->GetExpression();
+		/// Trigger the Evaluation
+		Expression->SetupAndEvaluate(InContext);
+
+		for (auto& OutputVar : InContext->Outputs.VarArguments)
+		{
+			FTG_VariantArray* ArrayOutput = ArrayOutputs.Find(OutputVar.Key);
+			check(ArrayOutput && ArrayOutput->Num() > VarIndex);
+
+			FName ConverterKey = FName();
+			FString FromType = OutputVar.Value.Argument.GetCPPTypeName().ToString();
+			FString ToType = TEXT("FTG_Variant");
+
+			/// If the output type is not a variant then we need to convert it variant
+			if (FromType.Find(ToType) != 0)
+			{
+				FName FromToName = MakeConvertKey(FName(*FromType), FName(*ToType));
+				VarConverter* Converter = DefaultConverters.Find(FromToName);
+				check(Converter);
+
+				FTG_Var VariantVar;
+				FTG_Variant Variant;
+				VariantVar.SetAs<FTG_Variant>(Variant);
+
+				FTG_Evaluation::VarConverterInfo Info;
+				Info.Context = InContext;
+				Info.InVar = OutputVar.Value.Var;
+				Info.OutVar = &VariantVar; // Generate the converted version of the connected input into the CoonvertedVar of the Pin
+				Info.Index = -1;
+
+				(*Converter)(Info);
+
+				/// We just copy it over in the array
+				ArrayOutput->Set(VarIndex, VariantVar.GetAs<FTG_Variant>());
+			}
+			else
+			{
+				ArrayOutput->Set(VarIndex, OutputVar.Value.Var->GetAs<FTG_Variant>());
+			}
+		}
+	}
+
+	/// We secretly replace the output var(s) with the array outputs that we've accumulated in the 
+	/// loop above. This will ensure that the array of outputs flows downstream to other connected nodes
+	for (auto& OutputVar : InContext->Outputs.VarArguments)
+	{
+		FTG_VariantArray* ArrayOutput = ArrayOutputs.Find(OutputVar.Key);
+		OutputVar.Value.Var->ResetAs<FTG_VariantArray>();
+		OutputVar.Value.Var->SetAs<FTG_VariantArray>(*ArrayOutput);
+		OutputVar.Value.Var->SetArray();
+	}
+}
+
 void FTG_Evaluation::EvaluateNode(UTG_Node* InNode, FTG_EvaluationContext* InContext)
 {
 	const auto Expression = InNode->GetExpression();
@@ -535,14 +733,25 @@ void FTG_Evaluation::EvaluateNode(UTG_Node* InNode, FTG_EvaluationContext* InCon
 		// Grab the vars from the pins and load them in the context's input and output arrays
 		InContext->Inputs.Empty();
 		InContext->Outputs.Empty();
-		for (auto Pin : InNode->Pins)
+
+		TArray<TObjectPtr<UTG_Pin>> ArrayInputs, NonArrayPins;
+		int MaxCount = FilterArrayInputs(InContext, InNode->Pins, ArrayInputs, NonArrayPins); 
+
+		if (ArrayInputs.IsEmpty())
 		{
-			FTG_Evaluation::TransferVarToPin(Pin, InContext);
+			/// Just do normal evaluation
+			for (UTG_Pin* Pin : InNode->Pins)
+			{
+				FTG_Evaluation::TransferVarToPin(Pin, InContext, -1);
+			}
+
+			// Trigger the evaluation of the expression
+			Expression->SetupAndEvaluate(InContext);
 		}
-
-		// Trigger the evaluation of the expression
-		Expression->SetupAndEvaluate(InContext);
-
+		else
+		{
+			EvaluateNodeArray(InNode, ArrayInputs, NonArrayPins, MaxCount, InContext);
+		}
 
 		// After the evaluation, notify the postEvaluate for thumbnails
 		InNode->GetGraph()->NotifyNodePostEvaluate(InNode, InContext);
