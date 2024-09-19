@@ -462,7 +462,6 @@ public:
 	/** Request a certain transform widget for the next update */
 	void RequestTransformWidgetMode(UE::Widget::EWidgetMode InWidgetMode);
 	
-	UControlRigDetailPanelControlProxies* GetControlProxy() { return ControlProxy; }
 private:
 	/** Whether or not Pivot Transforms have changed, in which case we need to redraw viewport*/
 	bool HasPivotTransformsChanged() const;
@@ -516,7 +515,6 @@ private:
 	void ChangeControlShapeTransform(AControlRigShapeActor* ShapeActor, const bool bTranslation, FVector& InDrag,
 		const bool bRotation, FRotator& InRot, const bool bScale, FVector& InScale, const FTransform& ToWorldTransform);
 
-	void TickControlShape(AControlRigShapeActor* ShapeActor, const FTransform& ComponentTransform) const;
 	bool ModeSupportedByShapeActor(const AControlRigShapeActor* ShapeActor, UE::Widget::EWidgetMode InMode) const;
 
 public:
@@ -540,7 +538,7 @@ private:
 
 	// Post pose update handler
 	void OnPoseInitialized();
-	void PostPoseUpdate() const;
+	void PostPoseUpdate(const FEditorViewportClient* InViewportClient = nullptr) const;
 	void UpdateSelectabilityOnSkeletalMeshes(UControlRig* InControlRig, bool bEnabled);
 
 	bool IsMovingCamera(const FViewport* InViewport) const;
@@ -609,27 +607,3 @@ private:
 	friend class UControlRigEditModeDelegateHelper;
 	friend class SControlRigEditModeTools;
 };
-
-namespace ControlRigEditMode::Shapes
-{
-	// Returns the list of controls for which a shape is expected
-	void GetControlsEligibleForShapes(UControlRig* InControlRig, TArray<FRigControlElement*>& OutControls);
-
-	// Destroys shape actors and removes them from their UWorld
-	void DestroyShapesActorsFromWorld(const TArray<TObjectPtr<AControlRigShapeActor>>& InShapeActorsToDestroy);
-
-	// Parameters used to update shape actors (transform, visibility, etc.)
-	struct FShapeUpdateParams
-	{
-		FShapeUpdateParams(const UControlRig* InControlRig, const FTransform& InComponentTransform, const bool InSkeletalMeshVisible);
-		const UControlRig* ControlRig = nullptr;
-		const URigHierarchy* Hierarchy = nullptr;
-		const UControlRigEditModeSettings* Settings = nullptr;
-		const FTransform& ComponentTransform = FTransform::Identity;
-		const bool bIsSkeletalMeshVisible = false;
-		bool IsValid() const;
-	};
-
-	// Updates shape actors transform, visibility, etc.
-	void UpdateControlShape(AControlRigShapeActor* InShapeActor, FRigControlElement* InControlElement, const FShapeUpdateParams& InUpdateParams);
-}
