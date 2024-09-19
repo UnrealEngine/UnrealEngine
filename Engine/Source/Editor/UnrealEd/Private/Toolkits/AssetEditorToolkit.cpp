@@ -1501,7 +1501,10 @@ void FAssetEditorToolkit::RegenerateMenusAndToolbars()
 
 	PostRegenerateMenusAndToolbars();
 
-	HostWidget->SetToolbar(Toolbar);
+	if (HostWidget)
+	{
+		HostWidget->SetToolbar(Toolbar);
+	}
 }
 
 
