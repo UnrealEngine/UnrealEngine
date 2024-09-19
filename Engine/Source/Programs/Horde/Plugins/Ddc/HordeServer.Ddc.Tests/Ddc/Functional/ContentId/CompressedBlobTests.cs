@@ -162,7 +162,7 @@ namespace HordeServer.Tests.Ddc.FunctionalTests.CompressedBlobs
 						blocksToCompress.Add(block);
 					}
 					Hash blake3Hash = hasher.Finalize();
-					byte[] hash = blake3Hash.AsSpan().Slice(0, 20).ToArray();
+					byte[] hash = blake3Hash.AsSpanUnsafe().Slice(0, 20).ToArray();
 					uncompressedContentHash = new IoHash(hash);
 
 					await using FileStream fs = tempCompressedFile.OpenWrite();
