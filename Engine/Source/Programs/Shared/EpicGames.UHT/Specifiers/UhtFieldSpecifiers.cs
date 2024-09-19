@@ -18,12 +18,13 @@ namespace EpicGames.UHT.Parsers
 	[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 	public static class UhtFieldSpecifiers
 	{
-		[UhtSpecifier(Extends = UhtTableNames.Struct, ValueType = UhtSpecifierValueType.KeyValuePairList)]
-		[UhtSpecifier(Extends = UhtTableNames.Class, ValueType = UhtSpecifierValueType.KeyValuePairList)]
+		[UhtSpecifier(Extends = UhtTableNames.Struct, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
+		[UhtSpecifier(Extends = UhtTableNames.Class, ValueType = UhtSpecifierValueType.OptionalEqualsKeyValuePairList)]
 		private static void VerseSpecifier(UhtSpecifierContext specifierContext, List<KeyValuePair<StringView, StringView>> values)
 		{
 			UhtField fieldObj = (UhtField)specifierContext.Type;
 
+			// Extract all the elements of the meta data
 			foreach (KeyValuePair<StringView, StringView> kvp in values)
 			{
 				ReadOnlySpan<char> key = kvp.Key.Span;
@@ -41,6 +42,35 @@ namespace EpicGames.UHT.Parsers
 				}
 			}
 
+			// If no name was specified, generate one using the following algorithm FVerseXxYyZz -> xx_yy_zz
+			if (String.IsNullOrEmpty(fieldObj.VerseName))
+			{
+				if (fieldObj.EngineName.StartsWith("Verse", StringComparison.Ordinal))
+				{
+					using BorrowStringBuilder borrowStringBuilder = new BorrowStringBuilder(StringBuilderCache.Small);
+					ReadOnlySpan<char> span = fieldObj.EngineName.AsSpan(5);
+					bool first = true;
+					foreach (char c in span)
+					{
+						if (c >= 'A' && c <= 'Z')
+						{
+							if (!first)
+							{
+								borrowStringBuilder.StringBuilder.Append('_');
+							}
+							borrowStringBuilder.StringBuilder.Append(Char.ToLower(c));
+						}
+						else
+						{
+							borrowStringBuilder.StringBuilder.Append(c);
+						}
+						first = false;
+					}
+					fieldObj.VerseName = borrowStringBuilder.StringBuilder.ToString();
+				}
+			}
+
+			// Final validation
 			if (!fieldObj.IsVerseField)
 			{
 				fieldObj.LogError($"Verse specifier must include the name");
