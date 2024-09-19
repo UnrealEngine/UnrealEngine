@@ -460,7 +460,11 @@ int64 FApplePlatformFile::FileSize(const TCHAR* Filename)
 {
 	struct stat FileInfo;
 	FileInfo.st_size = -1;
-	Stat(Filename, &FileInfo);
+	if (Stat(Filename, &FileInfo) != 0)
+	{
+		return -1;
+	}
+	
 	// make sure to return -1 for directories
 	if (S_ISDIR(FileInfo.st_mode))
 	{
@@ -704,10 +708,17 @@ bool FApplePlatformFile::CreateDirectory(const TCHAR* Directory)
 {
 	SCOPED_AUTORELEASE_POOL;
 
+	// Using native functions on program targets to be able to use detour and remote helpers
+#if IS_PROGRAM
+	if (mkdir(TCHAR_TO_UTF8(*NormalizeFilename(Directory)), 0775) == 0)
+		return true;
+	return errno == EEXIST;
+#else
 	CFStringRef CFDirectory = FPlatformString::TCHARToCFString(*NormalizeFilename(Directory));
 	bool Result = [[NSFileManager defaultManager] createDirectoryAtPath:(NSString*)CFDirectory withIntermediateDirectories:true attributes:nil error:nil];
 	CFRelease(CFDirectory);
 	return Result;
+#endif
 }
 
 bool FApplePlatformFile::DeleteDirectory(const TCHAR* Directory)
