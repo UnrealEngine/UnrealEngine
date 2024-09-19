@@ -89,7 +89,7 @@ public:
 	{
 	}
 
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
 	explicit FORCEINLINE FObjectPtr(FObjectHandle Handle)
 		: Handle(Handle)
 	{
@@ -358,7 +358,7 @@ namespace ObjectPtr_Private
 			return !Other;
 		}
 
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
 		if (Ptr.IsResolved())
 		{
 			return Ptr.GetNoResolveNoCheck() == Other;
@@ -773,6 +773,12 @@ namespace ObjectPtr_Private
 		{
 			return reinterpret_cast<T*>(UE::CoreUObject::Private::ResolveObjectHandleNoRead(Ptr.ObjectPtr.GetHandleRef()));
 		}
+
+		template <typename T>
+		FORCEINLINE static T* NoAccessTrackingGetNoResolve(const TObjectPtr<T>& Ptr)
+		{
+			return reinterpret_cast<T*>(UE::CoreUObject::Private::NoResolveObjectHandleNoRead(Ptr.ObjectPtr.GetHandleRef()));
+		}
 	};
 	
 	template <typename T>
@@ -800,6 +806,11 @@ namespace ObjectPtr_Private
 		T* Get() const
 		{
 			return ObjectPtr_Private::Friend::NoAccessTrackingGet(ObjectPtr);
+		}
+
+		UE_INTERNAL T* GetNoResolve() const
+		{
+			return ObjectPtr_Private::Friend::NoAccessTrackingGetNoResolve(ObjectPtr);
 		}
 
 		explicit operator UPTRINT() const

@@ -14,7 +14,7 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/ObjectRef.h"
 #include "UObject/PackedObjectRef.h"
-
+#include "UObject/RemoteObject.h"
 
 class UClass;
 class UPackage;
@@ -31,6 +31,15 @@ namespace UE::CoreUObject::Private
 }
 
 using FObjectHandle = UE::CoreUObject::Private::FObjectHandlePrivate;
+
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+
+namespace UE::CoreUObject::Private
+{
+	struct FRemoteObjectHandlePrivate;
+}
+
+using FObjectHandle = UE::CoreUObject::Private::FRemoteObjectHandlePrivate;
 
 #else
 
@@ -65,6 +74,25 @@ namespace UE::CoreUObject::Private
 	/* Creates and ObjectRef from a packed object ref*/
 	COREUOBJECT_API FObjectRef MakeObjectRef(FPackedObjectRef Handle);
 
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+
+	struct FRemoteObjectHandlePrivate
+	{
+		UPTRINT PointerOrHandle;
+
+		FRemoteObjectHandlePrivate() = default;
+		COREUOBJECT_API explicit FRemoteObjectHandlePrivate(UObject* Object);
+		COREUOBJECT_API explicit FRemoteObjectHandlePrivate(UE::RemoteObject::Handle::FRemoteObjectStub* RemoteInfo);
+
+		FORCEINLINE const UE::RemoteObject::Handle::FRemoteObjectStub* ToStub() const
+		{
+			return reinterpret_cast<UE::RemoteObject::Handle::FRemoteObjectStub*>(PointerOrHandle & ~UPTRINT(1));
+		}
+
+		COREUOBJECT_API static FRemoteObjectHandlePrivate ConvertToRemoteHandle(UObject* Object);
+		COREUOBJECT_API static FRemoteObjectHandlePrivate FromIdNoResolve(FRemoteObjectId ObjectId);
+	};
+
 #endif
 
 	///these functions are always defined regardless of UE_WITH_OBJECT_HANDLE_LATE_RESOLVE value
@@ -97,6 +125,8 @@ inline bool IsObjectHandleNull(FObjectHandle Handle)
 {
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	return !Handle.PointerOrRef;
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+	return !Handle.PointerOrHandle;
 #else
 	return !Handle;
 #endif
@@ -110,6 +140,31 @@ inline bool IsObjectHandleResolved(FObjectHandle Handle)
 {
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	return !(Handle.PointerOrRef & 1);
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+	if (!!(Handle.PointerOrHandle & 1))
+	{
+		return false;
+	}
+	else if (!IsObjectHandleNull(Handle))
+	{
+		return !UE::RemoteObject::Handle::IsRemote(ReadObjectHandlePointerNoCheck(Handle));
+	}
+	return true;
+#else
+	return true;
+#endif
+}
+
+/* checks if a handle is resolved.
+ * nullptr counts as resolved
+ * all handles are resolved when late resolved is off
+ */
+inline bool IsObjectHandleResolved_ForGC(FObjectHandle Handle)
+{
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+	return !(Handle.PointerOrRef & 1);
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+	return !(Handle.PointerOrHandle & 1);
 #else
 	return true;
 #endif
@@ -122,6 +177,8 @@ inline bool IsObjectHandleTypeSafe(FObjectHandle Handle)
 {
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE && UE_WITH_OBJECT_HANDLE_TYPE_SAFETY
 	return !((Handle.PointerOrRef & 3) == 3);
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+	return true;
 #else
 	return true;
 #endif
@@ -208,6 +265,75 @@ inline uint32 GetTypeHash(UE::CoreUObject::Private::FObjectHandlePrivate Handle)
 	}
 	return GetTypeHash(Handle.PointerOrRef);
 }
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+inline bool operator==(UE::CoreUObject::Private::FRemoteObjectHandlePrivate LHS, UE::CoreUObject::Private::FRemoteObjectHandlePrivate RHS)
+{
+	using namespace UE::CoreUObject::Private;
+	using namespace UE::RemoteObject::Handle;
+
+	bool bLhsResolved = IsObjectHandleResolved(LHS);
+	bool bRhsResolved = IsObjectHandleResolved(RHS);
+
+	//if both resolved or both unresolved compare the uintptr
+	if (bLhsResolved == bRhsResolved)
+	{
+		return LHS.PointerOrHandle == RHS.PointerOrHandle;
+	}
+
+	//only one side can be resolved
+	if (bLhsResolved)
+	{
+		//both sides can't be null as resolved status would have be true for both
+		const UObject* Obj = ReadObjectHandlePointerNoCheck(LHS);
+		if (!Obj)
+		{
+			return false;
+		}
+
+		const FRemoteObjectStub* RhsStub = RHS.ToStub();
+		return RhsStub->Id == FRemoteObjectId::FromObject(Obj);
+	}
+	else
+	{
+		//both sides can't be null as resolved status would have be true for both
+		const UObject* Obj = ReadObjectHandlePointerNoCheck(RHS);
+		if (!Obj)
+		{
+			return false;
+		}
+
+		const FRemoteObjectStub* LhsStub = LHS.ToStub();
+		return LhsStub->Id == FRemoteObjectId::FromObject(Obj);
+	}
+
+}
+
+inline bool operator!=(UE::CoreUObject::Private::FRemoteObjectHandlePrivate LHS, UE::CoreUObject::Private::FRemoteObjectHandlePrivate RHS)
+{
+	return !(LHS == RHS);
+}
+
+/**
+* GetTypeHash for FRemoteObjectHandlePrivate is guaranteed to return the same value whether a non-null handle is resolved or not (GetTypeHash of FRemoteObjectId)
+*/
+inline uint32 GetTypeHash(UE::CoreUObject::Private::FRemoteObjectHandlePrivate Handle)
+{
+	using namespace UE::CoreUObject::Private;
+	using namespace UE::RemoteObject::Handle;
+
+	if (Handle.PointerOrHandle == 0)
+	{
+		return 0;
+	}
+
+	if (IsObjectHandleResolved(Handle))
+	{
+		const UObject* Obj = ReadObjectHandlePointerNoCheck(Handle);
+		return GetTypeHash(FRemoteObjectId::FromObject(Obj));
+	}
+	const FRemoteObjectStub* Stub = Handle.ToStub();
+	return GetTypeHash(Stub->Id);
+}
 #endif
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -218,6 +344,8 @@ namespace UE::CoreUObject::Private
 	{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 		{ return { UPTRINT(Object) }; }
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+		return FObjectHandle(Object);
 #else
 		return Object;
 #endif
@@ -228,6 +356,9 @@ namespace UE::CoreUObject::Private
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_OBJECT_HANDLE_TRACKING
 		UObject* ResolvedObject = ResolveObjectHandleNoRead(Handle);
 		UE::CoreUObject::Private::OnHandleRead(ResolvedObject);
+		return ResolvedObject;
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+		UObject* ResolvedObject = ResolveObjectHandleNoRead(Handle);
 		return ResolvedObject;
 #else
 		return ReadObjectHandlePointerNoCheck(Handle);
@@ -256,6 +387,17 @@ namespace UE::CoreUObject::Private
 			FObjectRef ObjectRef = MakeObjectRef(PackedObjectRef);
 			return ObjectRef.ResolveObjectRefClass();
 		}
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+		UObject* Obj = nullptr;
+		if (IsObjectHandleResolved(Handle))
+		{
+			Obj = ReadObjectHandlePointerNoCheck(Handle);
+		}
+		else
+		{
+			Obj = ResolveObjectHandle(Handle);
+		}
+		return Obj != nullptr ? UE::CoreUObject::Private::GetClass(Obj) : nullptr;
 #else
 		UObject* Obj = ReadObjectHandlePointerNoCheck(Handle);
 		return Obj != nullptr ? UE::CoreUObject::Private::GetClass(Obj) : nullptr;
@@ -284,12 +426,44 @@ namespace UE::CoreUObject::Private
 			}
 			return ResolvedObject;
 		}
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+		FObjectHandle LocalHandle = Handle;
+		UObject* ResolvedObject = nullptr;
+		if (!!(LocalHandle.PointerOrHandle & 1))
+		{
+			ResolvedObject = UE::RemoteObject::Handle::ResolveObject(LocalHandle.ToStub());
+			
+		}
+		else if (!IsObjectHandleNull(Handle) && UE::RemoteObject::Handle::IsRemote(ReadObjectHandlePointerNoCheck(LocalHandle)))
+		{
+			ResolvedObject = UE::RemoteObject::Handle::ResolveObject(ReadObjectHandlePointerNoCheck(LocalHandle));
+		}
+		else
+		{
+			return ReadObjectHandlePointerNoCheck(LocalHandle);
+		}
+		Handle = MakeObjectHandle(ResolvedObject);
+		return ResolvedObject;
 #else
 		return ReadObjectHandlePointerNoCheck(Handle);
 #endif
 	}
 
-	
+
+	inline UObject* NoResolveObjectHandleNoRead(const FObjectHandle& Handle)
+	{
+		FObjectHandle LocalHandle = Handle;
+		if (IsObjectHandleResolved_ForGC(LocalHandle))
+		{
+			UObject* ResolvedObject = ReadObjectHandlePointerNoCheck(LocalHandle);
+			return ResolvedObject;
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
+
 	inline UObject* ResolveObjectHandleNoReadNoCheck(FObjectHandle& Handle)
 	{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
@@ -305,6 +479,13 @@ namespace UE::CoreUObject::Private
 			Handle = LocalHandle;
 		}
 		return ResolvedObject;
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+		FObjectHandle LocalHandle = Handle;
+		check(!!(LocalHandle.PointerOrHandle & 1) || !LocalHandle.PointerOrHandle);
+		UObject* ResolvedObject = UE::RemoteObject::Handle::ResolveObject(LocalHandle.ToStub());
+		LocalHandle = MakeObjectHandle(ResolvedObject);
+		Handle = LocalHandle;
+		return ResolvedObject;	
 #else
 		return ReadObjectHandlePointerNoCheck(Handle);
 #endif
@@ -314,6 +495,8 @@ namespace UE::CoreUObject::Private
 	{
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 		return reinterpret_cast<UObject*>(Handle.PointerOrRef);
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+		return reinterpret_cast<UObject*>(Handle.PointerOrHandle);
 #else
 		return Handle;
 #endif

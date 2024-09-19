@@ -796,12 +796,18 @@ void AActor::SetTickableWhenPaused(bool bTickableWhenPaused)
 
 void AActor::BeginDestroy()
 {
-	UnregisterAllComponents();
-	ULevel* Level = GetLevel();
-	if (Level && !Level->IsUnreachable())
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Remote actors have already gone through the pcoesses of removing from world and by repeating it we'd migrate them back
+	if (!HasAnyInternalFlags(EInternalObjectFlags::Remote))
 	{
-		Level->Actors.RemoveSingleSwap(this, EAllowShrinking::No);
+		UnregisterAllComponents();
+		ULevel* Level = GetLevel();
+		if (Level && !Level->IsUnreachable())
+		{
+			Level->Actors.RemoveSingleSwap(this, EAllowShrinking::No);
+		}
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 #if (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
 	// Decrement actor class count
@@ -1129,6 +1135,28 @@ void AActor::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
 		OldRoot->SetRelativeScale3D_Direct(FVector(1.0f, 1.0f, 1.0f));
 	}
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void AActor::PostMigrate(FRemoteServerId DestinationServerId)
+{
+	Super::PostMigrate(DestinationServerId);
+
+	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
+	if (DestinationServerId != UE::RemoteObject::GetGlobalServerId())
+	{
+		// Remove the actor from the world on this server as it is about to be migrated to another server.
+		// Migrated actors are unique to the server instance that currently owns their memory and are not replicated to other servers.
+		Destroy(false, false);
+	}
+	else
+	{
+		// Add the actor that was migrated from another server to this server's world
+		GetLevel()->TryAddActorToList(this, /*bAddUnique*/false);
+		PostSpawnInitialize(GetTransform(), GetOwner(), nullptr, false, true, false);
+		GetWorld()->AddNetworkActor(this);
+	}
+}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 void AActor::ProcessEvent(UFunction* Function, void* Parameters)
 {

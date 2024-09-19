@@ -15,6 +15,7 @@
 #include "UObject/UObjectHash.h"
 #include "UObject/Class.h"
 #include "UObject/DeferredRegistry.h"
+#include "UObject/ObjectHandlePrivate.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectStats.h"
 #include "UObject/Package.h"
@@ -25,6 +26,7 @@
 #include "Misc/CommandLine.h"
 #include "Interfaces/IPluginManager.h"
 #include "Serialization/LoadTimeTrace.h"
+#include <Atomic>
 
 DEFINE_LOG_CATEGORY_STATIC(LogUObjectBase, Log, All);
 DEFINE_STAT(STAT_UObjectsStatGroupTester);
@@ -105,6 +107,9 @@ static TMap<FName, TArray<FPendingRegistrant*>>& GetPerModuleBootstrapMap()
 UObjectBase::UObjectBase( EObjectFlags InFlags )
 :	ObjectFlags			(InFlags)
 ,	InternalIndex		(INDEX_NONE)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+,	RemoteId(FRemoteObjectId::Generate())
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 ,	ClassPrivate		(nullptr)
 ,	OuterPrivate		(nullptr)
 {
@@ -127,9 +132,13 @@ UObjectBase::UObjectBase(UClass* InClass,
 	UObject *InOuter,
 	FName InName,
 	int32 InInternalIndex,
-	int32 InSerialNumber)
+	int32 InSerialNumber,
+	FRemoteObjectId InRemoteId)
 :	ObjectFlags			(InFlags)
 ,	InternalIndex		(INDEX_NONE)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+,	RemoteId			(InRemoteId.IsValid() ? InRemoteId : FRemoteObjectId::Generate())
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 ,	ClassPrivate		(InClass)
 ,	OuterPrivate		(InOuter)
 {
@@ -273,7 +282,7 @@ UPackage* UObjectBase::GetExternalPackageInternal() const
 void UObjectBase::SetExternalPackage(UPackage* InPackage)
 {
 	// if we have no outer, consider this a package, packages have themselves as their external package and that shouldn't be added to the object hash
-	if (OuterPrivate == nullptr)
+	if (UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(this) == nullptr)
 	{
 		// Just validate that we tried to set ourselves or nothing as our external package which is a no-op. anything else is illegal for package
 		check(GetClass()->IsChildOf(UPackage::StaticClass()) && (InPackage == this || InPackage == nullptr));
@@ -353,7 +362,8 @@ bool UObjectBase::IsValidLowLevelFast(bool bRecursive /*= true*/) const
 	}
 
 	// These should all be 0.
-	const UPTRINT CheckZero = (GetFlagsInternal() & ~RF_AllFlags) | ((UPTRINT)ClassPrivate & AlignmentCheck) | ((UPTRINT)OuterPrivate & AlignmentCheck);
+	UObject* Outer = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve((UObject*)this);
+	const UPTRINT CheckZero = (GetFlagsInternal() & ~RF_AllFlags) | ((UPTRINT)ClassPrivate & AlignmentCheck) | ((UPTRINT)Outer & AlignmentCheck);
 	if (!!CheckZero)
 	{
 		UE_LOG(LogUObjectBase, Error, TEXT("Object flags are invalid or either Class or Outer is misaligned"));

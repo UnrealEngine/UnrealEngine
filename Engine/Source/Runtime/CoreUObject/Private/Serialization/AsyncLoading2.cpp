@@ -64,6 +64,7 @@
 #include "UObject/UObjectClusters.h"
 #include "UObject/LinkerInstancingContext.h"
 #include "UObject/LinkerLoadImportBehavior.h"
+#include "UObject/ObjectHandlePrivate.h"
 #include "UObject/ObjectSerializeAccessScope.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
@@ -8905,7 +8906,8 @@ void FAsyncLoadingThread2::CollectUnreachableObjects(
 			Item.ObjectIndex = GUObjectArray.ObjectToIndex(Object);
 			Item.ObjectName = Object->GetFName();
 
-			if (!Object->GetOuter())
+			UObject* Outer = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
+			if (!Outer)
 			{
 				UPackage* Package = static_cast<UPackage*>(Object);
 				if (Package->bCanBeImported)
@@ -8933,7 +8935,8 @@ void FAsyncLoadingThread2::CollectUnreachableObjects(
 			[this, &UnreachableObjectItems](int32 Index)
 		{
 			UObject* Object = static_cast<UObject*>(UnreachableObjectItems[Index]->Object);
-			if (!Object->GetOuter())
+			UObject* Outer = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
+			if (!Outer)
 			{
 				UPackage* Package = static_cast<UPackage*>(Object);
 				if (Package->bCanBeImported)

@@ -1,0 +1,125 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Templates/TypeHash.h"
+#include "Containers/Array.h"
+#include "Containers/UnrealString.h"
+
+class UObject;
+class FArchive;
+
+struct FRemoteServerId
+{
+	friend struct FRemoteObjectId;
+
+	FRemoteServerId() = default;
+	explicit FRemoteServerId(uint32 InId)
+		: Id(InId)
+	{
+		checkf(Id < (1 << 10), TEXT("Remote server id can only be a 10-bit value, got: %u"), Id);
+	}
+	FString ToString() const
+	{
+		return FString::FromInt(Id);
+	}
+	bool IsValid() const
+	{
+		return Id != 0;
+	}
+	bool operator == (FRemoteServerId Other) const
+	{
+		return Id == Other.Id;
+	}
+	bool operator != (FRemoteServerId Other) const
+	{
+		return Id != Other.Id;
+	}
+	bool operator < (FRemoteServerId Other) const
+	{
+		return Id < Other.Id;
+	}
+
+private:
+	uint32 Id = 0;
+};
+
+struct FRemoteObjectId
+{
+private:
+	union
+	{
+		struct
+		{
+			uint64 ServerId : 10;
+			uint64 SerialNumber : 54;
+		};
+		uint64 Id;
+	};
+
+public:
+
+	FRemoteObjectId()
+		: ServerId(0)
+		, SerialNumber(0)
+	{
+	}
+
+	explicit FRemoteObjectId(uint64 InId)
+		: Id(InId)
+	{
+
+	}
+
+	FRemoteObjectId(FRemoteServerId InServerId, uint64 InSerialNumber)
+		: ServerId(InServerId.Id)
+		, SerialNumber(InSerialNumber)
+	{
+	}
+	explicit FRemoteObjectId(ENoInit)
+	{
+	}
+	FORCEINLINE friend uint32 GetTypeHash(const FRemoteObjectId& ObjectId)
+	{
+		return GetTypeHash(ObjectId.Id);
+	}
+
+	FORCEINLINE bool operator==(const FRemoteObjectId& Other) const
+	{
+		return Id == Other.Id;
+	}
+	FORCEINLINE bool operator!=(const FRemoteObjectId& Other) const
+	{
+		return Id != Other.Id;
+	}
+	FORCEINLINE bool IsValid() const
+	{
+		return *this != FRemoteObjectId();
+	}
+
+	FORCEINLINE FRemoteServerId GetServerId() const
+	{
+		return FRemoteServerId(ServerId);
+	}
+
+	FORCEINLINE FString ToString() const
+	{
+		return FString::Printf(TEXT("%llu-%llu"), ServerId, SerialNumber);
+	}
+
+	COREUOBJECT_API static FRemoteObjectId Generate();
+
+	COREUOBJECT_API static FRemoteObjectId FromObject(const UObject* Object);
+
+	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteObjectId& Id);
+};
+
+
+/**
+* Structure that holds remote object memory
+*/
+struct FRemoteObjectData
+{
+	TArray<uint8> Bytes;
+};

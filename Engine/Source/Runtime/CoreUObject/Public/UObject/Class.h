@@ -4430,6 +4430,21 @@ template<> struct TBaseStructure<FTopLevelAssetPath>
 	static COREUOBJECT_API UScriptStruct* Get();
 };
 
+template<> struct TBaseStructure<FRemoteObjectId>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+template<> struct TBaseStructure<FRemoteObjectData>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
+template<> struct TBaseStructure<FRemoteServerId>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
 // TBaseStructure for explicit core variant types only. e.g. FVector3d returns "Vector3d" struct. 
 template< class T > struct TVariantStructure
 {

@@ -7730,7 +7730,23 @@ UScriptStruct* TBaseStructure<FTopLevelAssetPath>::Get()
 	return ScriptStruct;
 }
 
+UScriptStruct* TBaseStructure<FRemoteObjectId>::Get()
+{
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteObjectId"));
+	return ScriptStruct;
+}
 
+UScriptStruct* TBaseStructure<FRemoteObjectData>::Get()
+{
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteObjectData"));
+	return ScriptStruct;
+}
+
+UScriptStruct* TBaseStructure<FRemoteServerId>::Get()
+{
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteServerId"));
+	return ScriptStruct;
+}
 
 #define UE_DEFINE_CORE_VARIANT_TYPE(VARIANT, CORE)												\
 UScriptStruct* TBaseStructure<F##CORE>::Get()												\

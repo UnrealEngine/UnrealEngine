@@ -15,6 +15,7 @@
 #include "Stats/Stats.h"
 #include "Stats/Stats2.h"
 #include "UObject/NameTypes.h"
+#include "UObject/RemoteObjectTypes.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UnrealNames.h"
@@ -26,6 +27,11 @@ class UEnum;
 class UObject;
 class UPackage;
 class UScriptStruct;
+
+namespace UE::CoreUObject::Private
+{
+	struct FObjectHandleUtils;
+}
 
 // If FName is 4 bytes than we can use padding after it to store internal object list index and use array instead of a hash map for lookup in UObjectHash.cpp
 // This might change the each UClass' object list iteration order
@@ -45,6 +51,7 @@ class UObjectBase
 	friend class FUObjectArray; // for access to InternalIndex without revealing it to anyone else
 	friend class FUObjectAllocator; // for access to destructor without revealing it to anyone else
 	friend struct FInternalUObjectBaseUtilityIsValidFlagsChecker; // for access to InternalIndex
+	friend struct UE::CoreUObject::Private::FObjectHandleUtils; // for access to OuterPrivate
 	friend COREUOBJECT_API void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease);
 	friend COREUOBJECT_API void InitializePrivateStaticClass(
 		class UClass* (*TClass_StaticClassFn)(),
@@ -56,6 +63,9 @@ class UObjectBase
 		);
 protected:
 	UObjectBase() :
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		RemoteId(NoInit),
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 		ClassPrivate(NoInit),
 		NamePrivate(NoInit),  // screwy, but the name was already set and we don't want to set it again
 		OuterPrivate(NoInit)
@@ -85,7 +95,8 @@ public:
 			UObject *InOuter,
 			FName InName,
 			int32 InInternalIndex = -1,
-			int32 InSerialNumber = 0);
+			int32 InSerialNumber = 0,
+			FRemoteObjectId InRemoteId = FRemoteObjectId());
 
 	/**
 	 * Final destructor, removes the object from the object array, and indirectly, from any annotations
@@ -315,6 +326,11 @@ private:
 
 	/** Index into GObjectArray...very private. */
 	int32							InternalIndex;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** Unique Id associated with this object */
+	FRemoteObjectId					RemoteId;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	/** Class the object belongs to. */
 	ObjectPtr_Private::TNonAccessTrackedObjectPtr<UClass>							ClassPrivate;

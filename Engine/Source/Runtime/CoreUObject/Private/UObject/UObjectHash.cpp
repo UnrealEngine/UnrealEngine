@@ -8,6 +8,7 @@
 #include "UObject/Class.h"
 #include "UObject/GarbageCollectionGlobals.h"
 #include "UObject/Package.h"
+#include "UObject/ObjectHandlePrivate.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/ObjectVisibility.h"
 #include "Templates/Casts.h"
@@ -1046,7 +1047,8 @@ FORCEINLINE static UPackage* AssignExternalPackageToObject(FUObjectHashTables& T
 // Assumes that ThreadHash's critical is already locked
 FORCEINLINE static void RemoveFromOuterMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
-	FHashBucket& Bucket = ThreadHash.ObjectOuterMap.FindOrAdd(Object->GetOuter());
+	UObject* Outer = UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
+	FHashBucket& Bucket = ThreadHash.ObjectOuterMap.FindOrAdd(Outer);
 	int32 NumRemoved = Bucket.Remove(Object);
 
 	if (!LIKELY(NumRemoved == 1))
@@ -1056,7 +1058,7 @@ FORCEINLINE static void RemoveFromOuterMap(FUObjectHashTables& ThreadHash, UObje
 
 	if (!Bucket.Num())
 	{
-		ThreadHash.ObjectOuterMap.Remove(Object->GetOuter());
+		ThreadHash.ObjectOuterMap.Remove(Outer);
 	}
 }
 
@@ -1648,7 +1650,7 @@ void UnhashObject(UObjectBase* Object)
 			OnHashFailure((UObjectBaseUtility*)Object, TEXT("Hash"), TEXT("remove miscount"));
 		}
 
-		if (PTRINT Outer = (PTRINT)Object->GetOuter())
+		if (PTRINT Outer = (PTRINT)UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object))
 		{
 			Hash = GetObjectOuterHash(Name, Outer);
 			NumRemoved = ThreadHash.HashOuter.RemoveSingle(Hash, Object->GetUniqueID());

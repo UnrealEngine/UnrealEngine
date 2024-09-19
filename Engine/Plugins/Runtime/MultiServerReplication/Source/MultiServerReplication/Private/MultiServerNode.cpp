@@ -222,3 +222,27 @@ AMultiServerBeaconClient* UMultiServerNode::GetBeaconClientForURL(const FString&
 
 	return nullptr;
 }
+
+void UMultiServerNode::ForEachBeaconClient(TFunctionRef<void(AMultiServerBeaconClient*)> Operation)
+{
+	UNetDriver* HostNetDriver = BeaconHost ? BeaconHost->GetNetDriver() : nullptr;
+	if (HostNetDriver)
+	{
+		for (UNetConnection* ClientConnection : HostNetDriver->ClientConnections)
+		{
+			AMultiServerBeaconClient* BeaconClient = Cast<AMultiServerBeaconClient>(BeaconHost->GetClientActor(ClientConnection));
+			if (BeaconClient)
+			{
+				Operation(BeaconClient);
+			}
+		}
+	}
+	for (UMultiServerPeerConnection* Peer : PeerConnections)
+	{
+		AMultiServerBeaconClient* BeaconClient = Peer->BeaconClient;
+		if (BeaconClient)
+		{
+			Operation(BeaconClient);
+		}
+	}
+}

@@ -400,7 +400,7 @@ inline UObject* FFrame::ReadObject()
 {
 	UObject* Result = (UObject*) ReadPointer();
 
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
 	TObjectPtr<UObject> ObjPtr(Result);
 	return ObjPtr.Get();
 #else

@@ -1,0 +1,59 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "UObject/RemoteObjectTypes.h"
+#include "UObject/ObjectMacros.h"
+
+class UObject;
+
+namespace UE::RemoteObject
+{
+	/**
+	* Returns a unique id associated with this process
+	*/
+	COREUOBJECT_API FRemoteServerId GetGlobalServerId();
+
+}
+
+namespace UE::RemoteObject::Handle
+{
+	// Structure that holds basic information about a remote object
+	struct FRemoteObjectStub
+	{
+		FRemoteObjectId Id;
+		FRemoteObjectId OuterId;
+		/** Server id that currently owns the object */
+		FRemoteServerId RemoteServerId;
+
+		FRemoteObjectStub() = default;
+		COREUOBJECT_API explicit FRemoteObjectStub(UObject* Object);
+	};
+
+	/**
+	* Resolves a remote object given its stub
+	* @param Stub Basic data required to migrate a remote object
+	* @return Resolved object
+	*/
+	COREUOBJECT_API UObject* ResolveObject(const FRemoteObjectStub* Stub);
+
+	/**
+	* Resolves a remote object
+	* @param Object Object to resolve (remote object memory that has not yet been GC'd)
+	* @return Resolved object
+	*/
+	COREUOBJECT_API UObject* ResolveObject(UObject* Object);
+
+	/**
+	* Checks if an object associated with the specified unique id is remote
+	* @return True if an object associated with the specified unique id is remote
+	*/
+	COREUOBJECT_API bool IsRemote(FRemoteObjectId ObjectId);
+
+	/**
+	* Checks if an object (memory that has not yet been GC'd) is remote
+	* @return True if the object is remote
+	*/
+	COREUOBJECT_API bool IsRemote(UObject* Object);
+}

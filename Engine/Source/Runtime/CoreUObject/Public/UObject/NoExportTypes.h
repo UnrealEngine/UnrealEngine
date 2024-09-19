@@ -3306,6 +3306,33 @@ struct FTemplateString
 	FString Template;
 };
 
+USTRUCT(noexport, BlueprintType)
+struct FRemoteObjectId
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint64 Id;
+};
+
+USTRUCT(noexport, BlueprintType)
+struct FRemoteObjectData
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<uint8> Bytes;
+};
+
+USTRUCT(noexport, BlueprintType)
+struct FRemoteServerId
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint32 Id;
+};
+
 /// @endcond
 
 #endif

@@ -84,6 +84,8 @@ public:
 
 	TSubclassOf<AMultiServerBeaconClient> GetUserBeaconClass() const { return UserBeaconClass; }
 
+	void ForEachBeaconClient(TFunctionRef<void(AMultiServerBeaconClient*)> Operation);
+
 private:
 	friend AMultiServerBeaconClient;
 

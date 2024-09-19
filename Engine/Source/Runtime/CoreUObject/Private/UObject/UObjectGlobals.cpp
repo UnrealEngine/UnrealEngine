@@ -85,6 +85,7 @@
 #include "AutoRTFM/AutoRTFM.h"
 #include "UObject/PropertyOptional.h"
 #include "UObject/VerseValueProperty.h"
+#include "UObject/ObjectHandlePrivate.h"
 
 #include "Interfaces/IPluginManager.h"
 
@@ -243,6 +244,10 @@ FCoreUObjectDelegates::FShouldCookPackageForPlatform FCoreUObjectDelegates::Shou
 
 FCoreUObjectDelegates::FPackageCreatedForLoad FCoreUObjectDelegates::PackageCreatedForLoad;
 FCoreUObjectDelegates::FGetPrimaryAssetIdForObject FCoreUObjectDelegates::GetPrimaryAssetIdForObject;
+
+TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)> FCoreUObjectDelegates::RequestRemoteObjectDelegate;
+TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId ServerId, FRemoteObjectData& ObjectData)> FCoreUObjectDelegates::RemoteObjectTransferDelegate;
+TDelegate<void()> FCoreUObjectDelegates::FlushRemoteObjectRequestsDelegate;
 
 /** Check whether we should report progress or not */
 bool ShouldReportProgress()
@@ -3386,8 +3391,8 @@ UObject* StaticAllocateObject
 	EInternalObjectFlags InternalSetFlags,
 	bool bCanRecycleSubobjects,
 	bool* bOutRecycledSubobject,
-	UPackage* ExternalPackage
-)
+	UPackage* ExternalPackage,
+	FRemoteObjectId RemoteId)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 
@@ -3594,6 +3599,12 @@ UObject* StaticAllocateObject
 		}
 		else
 		{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (RemoteId.IsValid() && RemoteId != UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Obj))
+			{
+				UE::CoreUObject::Private::FObjectHandleUtils::ChangeRemoteId(Obj, RemoteId);
+			}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 			bSubObject = true;
 		}
 	}
@@ -3611,7 +3622,7 @@ UObject* StaticAllocateObject
 		UE_AUTORTFM_OPEN
 		{
 			FMemory::Memzero((void *)Obj, TotalSize);
-			new ((void *)Obj) UObjectBase(const_cast<UClass*>(InClass), InFlags|RF_NeedInitialization, InternalSetFlags, InOuter, InName, OldIndex, OldSerialNumber);
+			new ((void *)Obj) UObjectBase(const_cast<UClass*>(InClass), InFlags|RF_NeedInitialization, InternalSetFlags, InOuter, InName, OldIndex, OldSerialNumber, RemoteId);
 		};
 	}
 	else
@@ -4524,7 +4535,7 @@ UObject* StaticConstructObject_Internal(const FStaticConstructObjectParameters& 
 	const bool bCanRecycleSubobjects = bIsNativeFromCDO && (!(InFlags & RF_DefaultSubObject) || !FUObjectThreadContext::Get().IsInConstructor);
 
 	bool bRecycledSubobject = false;	
-	Result = StaticAllocateObject(InClass, InOuter, InName, InFlags, Params.InternalSetFlags, bCanRecycleSubobjects, &bRecycledSubobject, Params.ExternalPackage);
+	Result = StaticAllocateObject(InClass, InOuter, InName, InFlags, Params.InternalSetFlags, bCanRecycleSubobjects, &bRecycledSubobject, Params.ExternalPackage, Params.RemoteId);
 	check(Result != nullptr);
 	// Don't call the constructor on recycled subobjects, they haven't been destroyed.
 	if (!bRecycledSubobject)
@@ -4944,7 +4955,7 @@ void CollectArrayReferences(FReferenceCollector& Collector, FArrayProperty& Prop
 		{
 			if (bIsReferenceArray)
 			{
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
 				if (InnerProperty.HasAnyPropertyFlags(CPF_TObjectPtr))
 				{
 					Collector.AddReferencedObjects(*reinterpret_cast<TArray<TObjectPtr<UObject>>*>(Instance), Referencer, &Property);

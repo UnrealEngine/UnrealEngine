@@ -40,9 +40,11 @@
 #include "Traits/IsCharEncodingCompatibleWith.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/ObjectHandle.h"
 #include "UObject/PrimaryAssetId.h"
 #include "UObject/Script.h"
 #include "UObject/TopLevelAssetPath.h"
+#include "UObject/RemoteObjectTypes.h"
 #include "UObject/UnrealNames.h"
 #include "VerseTypesFwd.h"
 
@@ -1167,9 +1169,10 @@ bool StaticAllocateObjectErrorTests( const UClass* Class, UObject* InOuter, FNam
  * @param bCanReuseSubobjects	if set to true, SAO will not attempt to destroy a subobject if it already exists in memory.
  * @param bOutReusedSubobject	flag indicating if the object is a subobject that has already been created (in which case further initialization is not necessary).
  * @param ExternalPackage	External Package assigned to the allocated object, if any	
+ * @param RemoteId		Globally unique id for this object
  * @return	a pointer to a fully initialized object of the specified class.
  */
-COREUOBJECT_API UObject* StaticAllocateObject(const UClass* Class, UObject* InOuter, FName Name, EObjectFlags SetFlags, EInternalObjectFlags InternalSetFlags = EInternalObjectFlags::None, bool bCanReuseSubobjects = false, bool* bOutReusedSubobject = nullptr, UPackage* ExternalPackage = nullptr);
+COREUOBJECT_API UObject* StaticAllocateObject(const UClass* Class, UObject* InOuter, FName Name, EObjectFlags SetFlags, EInternalObjectFlags InternalSetFlags = EInternalObjectFlags::None, bool bCanReuseSubobjects = false, bool* bOutReusedSubobject = nullptr, UPackage* ExternalPackage = nullptr, FRemoteObjectId RemoteId = FRemoteObjectId());
 
 /** FObjectInitializer options */
 enum class EObjectInitializerOptions
@@ -1683,6 +1686,8 @@ struct FStaticConstructObjectParameters
 	/** Callback for custom code to initialize properties before PostInitProperties runs */
 	TFunction<void()> PropertyInitCallback;
 
+	/** Existing remote id for the object */
+	FRemoteObjectId RemoteId;
 private:
 	FObjectInitializer::FOverrides* SubobjectOverrides = nullptr;
 
@@ -1762,12 +1767,13 @@ COREUOBJECT_API void CheckIsClassChildOf_Internal(const UClass* Parent, const UC
  * @param	bCopyTransientsFromClassDefaults	if true, copy transient from the class defaults instead of the pass in archetype ptr (often these are the same)
  * @param	InInstanceGraph						contains the mappings of instanced objects and components to their templates
  * @param	ExternalPackage						Assign an external Package to the created object if non-null
+ * @param 	RemoteId	Globally unique id for this object
  *
  * @return	a pointer of type T to a new object of the specified class
  */
 template< class T >
 FUNCTION_NON_NULL_RETURN_START
-	T* NewObject(UObject* Outer, const UClass* Class, FName Name = NAME_None, EObjectFlags Flags = RF_NoFlags, UObject* Template = nullptr, bool bCopyTransientsFromClassDefaults = false, FObjectInstancingGraph* InInstanceGraph = nullptr, UPackage* ExternalPackage = nullptr)
+	T* NewObject(UObject* Outer, const UClass* Class, FName Name = NAME_None, EObjectFlags Flags = RF_NoFlags, UObject* Template = nullptr, bool bCopyTransientsFromClassDefaults = false, FObjectInstancingGraph* InInstanceGraph = nullptr, UPackage* ExternalPackage = nullptr, FRemoteObjectId RemoteId = FRemoteObjectId())
 FUNCTION_NON_NULL_RETURN_END
 {
 	if (Name == NAME_None)
@@ -1788,6 +1794,7 @@ FUNCTION_NON_NULL_RETURN_END
 	Params.bCopyTransientsFromClassDefaults = bCopyTransientsFromClassDefaults;
 	Params.InstanceGraph = InInstanceGraph;
 	Params.ExternalPackage = ExternalPackage;
+	Params.RemoteId = RemoteId;
 
 	T* Result = static_cast<T*>(StaticConstructObject_Internal(Params));
 	return Result;
@@ -2539,7 +2546,7 @@ public:
 	template<class UObjectType>
 	void AddReferencedObject(TObjectPtr<UObjectType>& Object, const UObject* ReferencingObject = nullptr, const FProperty* ReferencingProperty = nullptr)
 	{
-		if (Object.IsResolved())
+		if (IsObjectHandleResolved_ForGC(*reinterpret_cast<FObjectHandle*>(&Object)))
 		{
 			HandleObjectReference(*reinterpret_cast<UObject**>(&Object), ReferencingObject, ReferencingProperty);
 		}
@@ -3283,6 +3290,15 @@ struct FCoreUObjectDelegates
 	/** Called during cooking to see if a specific package should be cooked for a given target platform */
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FShouldCookPackageForPlatform, const UPackage*, const ITargetPlatform*);
 	static COREUOBJECT_API FShouldCookPackageForPlatform ShouldCookPackageForPlatform;
+
+	/** Delegate that transfers object data to another server */
+	static COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DestinationServerId*/, FRemoteObjectData& /*ObjectData*/)> RemoteObjectTransferDelegate;
+
+	/** Delegate that requests remote object data from CurrentOwnerServerId to be transferred to DestinationServerId */
+	static COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*CurrentOwnerServerId*/, FRemoteServerId /*DestinationServerId*/)> RequestRemoteObjectDelegate;
+
+	/** Delegate that flushes remote object requests */
+	static COREUOBJECT_API TDelegate<void()> FlushRemoteObjectRequestsDelegate;
 };
 
 /** Allows release builds to override not verifying GC assumptions. Useful for profiling as it's hitchy. */

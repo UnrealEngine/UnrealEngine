@@ -542,6 +542,13 @@ public:
 		PostDuplicate(DuplicateMode == EDuplicateMode::PIE);
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/**
+	 * Called when an object is about to be migrated and after it's been migrated to another process.
+	 */
+	virtual void PostMigrate(FRemoteServerId DestinationServerId) {}
+#endif
+
 	/**
 	 * Called during saving to determine the load flags to save with the object.
 	 * If false, this object will be discarded on clients

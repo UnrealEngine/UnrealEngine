@@ -744,7 +744,7 @@ struct TDirectDispatcher
 
 	FORCEINLINE void HandleReferenceDirectly(UObject* ReferencingObject, UObject*& Object, FMemberId MemberId, EOrigin Origin, bool bAllowReferenceElimination) const
 	{
-		if (IsObjectHandleResolved(*reinterpret_cast<FObjectHandle*>(&Object)))
+		if (IsObjectHandleResolved_ForGC(*reinterpret_cast<FObjectHandle*>(&Object)))
 		{
 			Processor.HandleTokenStreamObjectReference(Context, ReferencingObject, Object, MemberId, Origin, bAllowReferenceElimination);
 		}

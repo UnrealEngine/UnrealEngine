@@ -1128,7 +1128,7 @@ struct FResolvedMutableReference : FImmutableReference
 
 FORCEINLINE_DEBUGGABLE static bool ValidateReference(UObject* Object, FPermanentObjectPoolExtents PermanentPool, FReferenceToken Referencer, FMemberId MemberId)
 {
-	bool bOk = (!PermanentPool.Contains(Object)) & (!!Object) & IsObjectHandleResolved(reinterpret_cast<FObjectHandle&>(Object)); //-V792
+	bool bOk = (!PermanentPool.Contains(Object)) & (!!Object) & IsObjectHandleResolved_ForGC(reinterpret_cast<FObjectHandle&>(Object)); //-V792
 
 #if ENABLE_GC_OBJECT_CHECKS
 	if (bOk)
@@ -1580,7 +1580,7 @@ private:
 		for (uint32 Idx = 0; Idx < Num; ++Idx)
 		{
 			UObject* Object = GetObject(UnvalidatedReferences[Idx]);
-			ValidsB.Set(Idx, (!!Object) & IsObjectHandleResolved(reinterpret_cast<FObjectHandle&>(Object))); //-V792
+			ValidsB.Set(Idx, (!!Object) & IsObjectHandleResolved_ForGC(reinterpret_cast<FObjectHandle&>(Object))); //-V792
 		}
 		
 		FValidatedBitmask Validations = FValidatedBitmask::And(ValidsA, ValidsB);
@@ -2816,6 +2816,13 @@ int32 GetNumSlowAROs()
 // Helps identify code locations that kill references
 FORCEINLINE_DEBUGGABLE void KillReference(UObject*& Object) { Object = nullptr; }
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+FORCEINLINE_DEBUGGABLE void MakeRemoteReference(UObject*& Object) 
+{ 
+	Object = reinterpret_cast<UObject*>(FObjectHandle::ConvertToRemoteHandle(Object).PointerOrHandle);
+}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
 template <EGCOptions Options>
 constexpr FORCEINLINE EKillable MayKill(EOrigin Origin, bool bAllowKill)
 {
@@ -2894,7 +2901,13 @@ public:
 				KillReference(Object);
 				return;
 			}
-			
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			else if (Metadata.Has(EInternalObjectFlags::Remote))
+			{
+				MakeRemoteReference(Object);
+				return;
+			}
+#endif
 			DetectGarbageReference(Context, Metadata);
 			HandleValidReference(Context, /*ReferencingObject, */Reference, Metadata);
 		}
@@ -2908,6 +2921,12 @@ public:
 			checkSlow(Metadata.ObjectItem->GetOwnerIndex() <= 0);
 			KillReference(*Reference.Mutable);
 		}
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		else if (Metadata.Has(EInternalObjectFlags::Remote))
+		{
+			MakeRemoteReference(*Reference.Mutable);
+		}
+#endif
 		else
 		{
 			HandleValidReference(Context, Reference, Metadata);
@@ -3422,13 +3441,23 @@ public:
 					KillReference(Object);
 					return;
 				}
-				else if (!IsEliminatingGarbage(Options) && bTrackGarbage)
+				else if (!IsEliminatingGarbage(Options) && bTrackGarbage
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+					&& !Metadata.Has(EInternalObjectFlags::Remote)
+#endif
+					)
 				{
 					check(Origin == EOrigin::Other);
 					HandleGarbageReference(Context, ReferencingObject, Object, MemberId);
 				}
 			}
-			
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			if (Metadata.Has(EInternalObjectFlags::Remote))
+			{
+				MakeRemoteReference(Object);
+				return;
+			}
+#endif			
 			bool bReachedFirst = TReachabilityProcessor<Options>::HandleValidReference(Context, FImmutableReference{Object}, Metadata);
 
 			if (bReachedFirst && bTrackHistory)

@@ -42,6 +42,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectAnnotation.h"
 #include "UObject/ReferenceChainSearch.h"
+#include "UObject/RemoteObjectPrivate.h"
 #include "UObject/OverridableManager.h"
 #include "Serialization/ArchiveCountMem.h"
 #include "Serialization/ArchiveShowReferences.h"
@@ -5467,6 +5468,10 @@ void StaticUObjectInit()
 			CVarVerifyGCAssumptions->Set(false, ECVF_SetByCommandline);
 		}
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE::RemoteObject::Private::InitRemoteObjects();
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	UE_LOG(LogInit, Log, TEXT("Object subsystem initialized") );
 }

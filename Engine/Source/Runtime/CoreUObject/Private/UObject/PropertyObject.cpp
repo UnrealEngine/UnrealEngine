@@ -167,7 +167,7 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 	if (UnderlyingArchive.IsObjectReferenceCollector())
 	{
 		TObjectPtr<UObject> CurrentValue = *ObjectPtr;
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
 		if (HasAnyPropertyFlags(CPF_TObjectPtr))
 		{
 			FObjectPtr* Ptr = (FObjectPtr*)ObjectPtr;
@@ -188,7 +188,7 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 	}
 	else
 	{
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
 		if (HasAnyPropertyFlags(CPF_TObjectPtr))
 		{
 			FObjectHandle OriginalHandle = ObjectPtr->GetHandle();
@@ -403,7 +403,7 @@ void FObjectProperty::CopyCompleteValueFromScriptVM_InContainer(void* OutContain
 
 void FObjectProperty::CopyValuesInternal(void* Dest, void const* Src, int32 Count) const
 {
-#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
+#if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE || UE_WITH_REMOTE_OBJECT_HANDLE
 	if (HasAllPropertyFlags(CPF_TObjectPtr))
 	{
 		for (int32 Index = 0; Index < Count; Index++)

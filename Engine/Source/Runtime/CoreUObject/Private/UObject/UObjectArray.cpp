@@ -16,6 +16,7 @@
 #include "UObject/GarbageCollectionInternalFlags.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/ReachabilityAnalysisState.h"
+#include "UObject/RemoteObjectPrivate.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogUObjectArray, Log, All);
 
@@ -353,7 +354,10 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	UE::CoreUObject::Private::FreeObjectHandle(Object);
-#endif 	
+#elif UE_WITH_REMOTE_OBJECT_HANDLE
+	UE::RemoteObject::Private::UnmapObject((UObject*)Object);
+#endif
+
 
 	int32 Index = Object->InternalIndex;
 	FUObjectItem* ObjectItem = IndexToObject(Index);
