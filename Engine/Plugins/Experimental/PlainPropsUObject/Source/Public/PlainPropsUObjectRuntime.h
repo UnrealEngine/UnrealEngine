@@ -1,0 +1,60 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PlainPropsBind.h"
+#include "PlainPropsDeclare.h"
+#include "PlainPropsIndex.h"
+#include "PlainPropsTypes.h"
+#include "UObject/NameTypes.h"
+
+namespace PlainProps
+{
+template<> inline void AppendString(FString& Out, const FName& Name) { Name.AppendString(Out); }
+}
+
+namespace PlainProps::UE
+{
+
+struct FGlobals
+{
+	FGlobals();
+
+	TIdIndexer<FName>	Names;
+	FDeclarations		Types;
+	FSchemaBindings		Schemas;
+	FCustomBindings		Customs;
+	FCustomBindings		DeltaCustoms;
+};
+PLAINPROPSUOBJECT_API extern FGlobals GUE;
+
+struct FIds
+{
+	static FNameId				IndexName(FAnsiStringView Name)			{ return GUE.Names.MakeName(FName(Name)); }
+	static FMemberId			IndexMember(FAnsiStringView Name)		{ return GUE.Names.NameMember(FName(Name)); }
+	static FTypenameId			IndexTypename(FAnsiStringView Name)		{ return GUE.Names.MakeTypename(FName(Name)); }
+	static FFlatScopeId			IndexScope(FAnsiStringView Name)		{ return GUE.Names.MakeScope(FName(Name)); }
+	static FEnumSchemaId		IndexEnum(FTypeId Type)					{ return GUE.Names.IndexEnum(Type); }
+	static FStructSchemaId		IndexStruct(FTypeId Type)				{ return GUE.Names.IndexStruct(Type); }
+	static FIdIndexerBase&		GetIndexer()							{ return GUE.Names; }
+	static const FDebugIds&		GetDebug()								{ return GUE.Names; }
+};
+
+struct FDefaultRuntime
+{
+	using Ids = FIds;
+	template<class T> using CustomBindings = TCustomBind<T>;
+
+	static FDeclarations&		GetTypes()			{ return GUE.Types; }
+	static FSchemaBindings&		GetSchemas()		{ return GUE.Schemas; }
+	static FCustomBindings&		GetCustoms()		{ return GUE.Customs; }
+};
+
+struct FDeltaRuntime : FDefaultRuntime
+{
+	template<class T> using CustomBindings = TCustomDeltaBind<T>;
+
+	static FCustomBindings&		GetCustoms()		{ return GUE.DeltaCustoms; }
+};
+
+} // namespace PlainProps::UE

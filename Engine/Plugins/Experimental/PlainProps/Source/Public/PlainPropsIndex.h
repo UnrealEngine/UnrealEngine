@@ -50,6 +50,7 @@ class FIdIndexerBase : public FDebugIds
 {
 public:
 	PLAINPROPS_API FScopeId				NestScope(FScopeId Outer, FFlatScopeId Inner);
+	PLAINPROPS_API FScopeId				NestReversedScopes(TConstArrayView<FFlatScopeId> Inners);
 	PLAINPROPS_API FParametricTypeId	MakeParametricTypeId(FOptionalConcreteTypenameId Name, TConstArrayView<FTypeId> Params);
 	PLAINPROPS_API FTypeId				MakeParametricType(FTypeId Type, TConstArrayView<FTypeId> Params);
 	PLAINPROPS_API FTypeId				MakeAnonymousParametricType(TConstArrayView<FTypeId> Params);
@@ -88,10 +89,10 @@ class TIdIndexer : public FIdIndexerBase
 public:
 	template<typename T> FNameId		MakeName(T&& Str)									{ return { IntCastChecked<uint32>(Names.Add(NameType(Str)).AsInteger()) }; }
 	template<typename T> FMemberId		NameMember(T&& Name)								{ return { MakeName(Name) }; }
-	template<typename T> FScopeId		MakeScope(T&& Str)									{ return FScopeId(static_cast<FFlatScopeId>(MakeName(Str))); }
+	template<typename T> FFlatScopeId	MakeScope(T&& Str)									{ return static_cast<FFlatScopeId>(MakeName(Str)); }
 	template<typename T> FScopeId		NestScope(FScopeId Outer, T&& Inner)				{ return FIdIndexerBase::NestScope(Outer, static_cast<FFlatScopeId>(MakeName(Inner))); }
 	template<typename T> FTypenameId	MakeTypename(T&& Name)								{ return FTypenameId(FConcreteTypenameId(MakeName(Name))); }
-	template<typename T> FTypeId		MakeType(T&& Scope, T&& Name)						{ return { MakeScope(Scope), MakeTypename(Name) }; }
+	template<typename T> FTypeId		MakeType(T&& Scope, T&& Name)						{ return { FScopeId(MakeScope(Scope)), MakeTypename(Name) }; }
 
 	NameType							ResolveName(FNameId Id)	const						{ return Names.Get(FSetElementId::FromInteger(Id.Idx)); }
 	virtual uint32						NumNames() const override final						{ return static_cast<uint32>(Names.Num()); }

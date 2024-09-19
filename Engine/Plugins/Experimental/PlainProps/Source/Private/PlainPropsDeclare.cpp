@@ -7,31 +7,84 @@
 namespace PlainProps
 {
 
+// Note: For automated upgrade purposes it could be better to not strip out enum flag aliases,
+//		 E.g. Saving E::All in E { A=1, B=2, All=A|B }, adding C=4, All=A|B|C and loading will load A|B
+//		 It's impossible to know if a user set A|B or All when saving though, we only have the value 3.
+//		 To really know, we'd need to instead save an enum oplog, i.e. {set A, set B} or {set All}
+static TConstArrayView<FEnumerator> StripAliases(TConstArrayView<FEnumerator> In, EEnumMode Mode, TArray<FEnumerator, TInlineAllocator<64>>& OutTmp)
+{
+	TBitArray<> Aliases;
+	if (Mode == EEnumMode::Flag)
+	{
+		bool bSeen0 = false;
+		uint64 Seen = 0;
+		for (FEnumerator E : In)
+		{
+			bool bAlias = E.Constant ? (Seen & E.Constant) == E.Constant : bSeen0;
+			checkf(bAlias || FMath::CountBits(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator"));
+			
+			Aliases.Add(bAlias);
+			Seen |= E.Constant;
+			bSeen0 |= E.Constant == 0;
+		}
+	}
+	else
+	{
+		TSet<uint64, DefaultKeyFuncs<uint64>,TInlineSetAllocator<64>> Seen;
+		for (FEnumerator E : In)
+		{
+			bool bAlias;
+			Seen.FindOrAdd(E.Constant, /* out*/ &bAlias);
+			Aliases.Add(bAlias);
+		}
+	}
+
+	if (int32 NumAliases = Aliases.CountSetBits())
+	{
+		// All aliases are frequently at the end
+		int32 FirstAlias = Aliases.Find(true);
+		if (FirstAlias == In.Num() - NumAliases)
+		{
+			return In.Slice(0, FirstAlias);
+		}
+
+		// Aliases mixed in with values, make a copy and return it
+		const FEnumerator* InIt = &In[0];
+		for (bool bAlias : Aliases)
+		{
+			if (!bAlias)
+			{
+				OutTmp.Add(*InIt);
+			}
+			++InIt;
+		}
+		return OutTmp;
+	}
+
+	return In;
+}
+
 static void ValidateDeclaration(const FEnumDeclaration& Enum)
 {
 	if (Enum.Mode == EEnumMode::Flag)
 	{
 		for (FEnumerator E : Enum.GetEnumerators())
 		{
-			checkf(FMath::CountBits(E.Constant) == 1, TEXT("Flag enums must use one bit per enumerator"));
+			checkf(FMath::CountBits(E.Constant) <= 1, TEXT("Flag enums must use one bit per enumerator"));
 		}
 	}
 
 	TSet<uint32, DefaultKeyFuncs<uint32>, TInlineSetAllocator<64>> Names;
 	TSet<uint64, DefaultKeyFuncs<uint64>,TInlineSetAllocator<64>> Constants;
-	uint64 LastConstant = 0;
 	for (FEnumerator E : Enum.GetEnumerators())
 	{
-		checkf(FMath::FloorLog2_64(E.Constant) < 8 * SizeOf(Enum.Width), TEXT("Enumerator constant larger than declared width"));
+		//checkf(FMath::FloorLog2_64(E.Constant) < 8 * SizeOf(Enum.Width), TEXT("Enumerator constant larger than declared width"));
 
 		bool bDeclared;
 		Names.FindOrAdd(E.Name.Idx, /* out*/ &bDeclared);
 		checkf(!bDeclared, TEXT("Enumerator name declared twice"));
 		Constants.FindOrAdd(E.Constant, /* out*/ &bDeclared);
 		checkf(!bDeclared, TEXT("Enumerator constant declared twice"));
-
-		checkf(LastConstant <= E.Constant, TEXT("Enumerator constants must be declared in ascending order"));
-		LastConstant = E.Constant;
 	}
 }
 
@@ -71,7 +124,7 @@ void FDeclarations::DeclareStruct(FStructSchemaId DeclId, FTypeId Type, TConstAr
 	}
 }
 
-void FDeclarations::DeclareEnum(FEnumSchemaId Id, FTypeId Type, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators)
+void FDeclarations::DeclareEnum(FEnumSchemaId Id, FTypeId Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
 {
 	if (static_cast<int32>(Id.Idx) >= DeclaredEnums.Num())
 	{
@@ -81,7 +134,13 @@ void FDeclarations::DeclareEnum(FEnumSchemaId Id, FTypeId Type, EEnumMode Mode, 
 	TUniquePtr<FEnumDeclaration>& Ptr = DeclaredEnums[Id.Idx];
 	checkf(!Ptr, TEXT("'%s' is already declared"), *Debug.Print(Id));
 
-	FEnumDeclaration Header{Type, Mode, Width, IntCastChecked<uint16>(Enumerators.Num())};
+	TArray<FEnumerator, TInlineAllocator<64>> Tmp;
+	if (Policy == EEnumAliases::Strip)
+	{
+		Enumerators = StripAliases(Enumerators, Mode, /* out */ Tmp);
+	}
+
+	FEnumDeclaration Header{Type, Mode, IntCastChecked<uint16>(Enumerators.Num())};
 	void* Data = FMemory::Malloc(sizeof(FEnumDeclaration) + Enumerators.Num() * Enumerators.GetTypeSize());
 	Ptr.Reset(new (Data) FEnumDeclaration(Header));
 	CopyItems(Ptr->Enumerators, Enumerators);

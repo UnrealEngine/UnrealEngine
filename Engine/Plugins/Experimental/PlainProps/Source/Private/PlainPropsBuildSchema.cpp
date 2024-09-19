@@ -64,9 +64,10 @@ struct FEnumSchemaBuilder
 {
 	const FEnumDeclaration&						Declaration;
 	FEnumSchemaId								Id;
+	TOptional<ELeafWidth>						NotedWidth;
 	TSet<uint64>								NotedConstants;
 
-	void										NoteValue(uint64 Value);
+	void										NoteValue(uint64 Value, ELeafWidth Width);
 	FBuiltEnumSchema							Build() const;
 };
 
@@ -263,7 +264,7 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 			switch (Schema.Type.GetKind())
 			{
 			case EMemberKind::Leaf:
-				AllSchemas.NoteEnum(static_cast<FEnumSchemaId>(InnerSchema)).NoteValue(Member.Value.Leaf);
+				AllSchemas.NoteEnum(static_cast<FEnumSchemaId>(InnerSchema)).NoteValue(Member.Value.Leaf, Schema.Type.AsLeaf().Width);
 				break;
 
 			case EMemberKind::Struct:
@@ -287,7 +288,7 @@ void NoteEnumValues(FEnumSchemaBuilder& Schema, const IntType* Values, uint64 Nu
 {
 	for (IntType Value : TConstArrayView64<IntType>(Values, Num))
 	{
-		Schema.NoteValue(Value);
+		Schema.NoteValue(Value, LeafWidth<sizeof(IntType)>);
 	}
 }
 
@@ -362,7 +363,7 @@ FBuiltEnumSchema FEnumSchemaBuilder::Build() const
 {
 	FBuiltEnumSchema Out = { Declaration.Type, Id };
 	Out.Mode = Declaration.Mode;
-	Out.Width = Declaration.Width;
+	Out.Width = NotedWidth.GetValue();
 
 	if (int32 Num = NotedConstants.Num())
 	{
@@ -383,8 +384,11 @@ FBuiltEnumSchema FEnumSchemaBuilder::Build() const
 	return Out;
 }
 
-void FEnumSchemaBuilder::NoteValue(uint64 Value)
+void FEnumSchemaBuilder::NoteValue(uint64 Value, ELeafWidth Width)
 {
+	check(NotedWidth == NullOpt || NotedWidth == Width);
+	NotedWidth = Width;
+
 	if (Declaration.Mode == EEnumMode::Flag)
 	{
 		if (Value == 0)

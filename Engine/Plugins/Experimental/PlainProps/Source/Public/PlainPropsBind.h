@@ -321,8 +321,14 @@ private:
 template<typename T>
 struct TCustomBind { using Type = void; };
 
+template<class T>
+struct TCustomDeltaBind { using Type = void; };
+
 template<typename T>
 using CustomBind = typename TCustomBind<T>::Type;
+
+template<typename T>
+using CustomDeltaBind = typename TCustomDeltaBind<T>::Type;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -580,7 +586,7 @@ public:
 	PLAINPROPS_API const FSchemaBinding&	GetStruct(FStructSchemaId BindId) const;
 	PLAINPROPS_API void						DropStruct(FStructSchemaId BindId);
 
-	virtual FStructSchemaId					GetDeclId(FStructSchemaId BindId) const override final;
+	PLAINPROPS_API virtual FStructSchemaId	GetDeclId(FStructSchemaId BindId) const override final;
 private:
 	TArray<TUniquePtr<FSchemaBinding>>		Bindings;
 	const FDebugIds&						Debug;
@@ -1034,7 +1040,7 @@ FEnumSchemaId DeclareNativeEnum(FDeclarations& Out, EEnumMode Mode)
 		Enumerator.Name = Ids::IndexName(Ctti::Enumerators[&Enumerator - Enumerators].Name);
 		Enumerator.Constant = static_cast<uint64>(static_cast<UnderlyingType>(Ctti::Enumerators[&Enumerator - Enumerators].Constant));
 	}
-	Out.DeclareEnum(Id, Type, Mode, LeafWidth<sizeof(UnderlyingType)>, Enumerators);
+	Out.DeclareEnum(Id, Type, Mode, Enumerators, EEnumAliases::Fail);
 
 	return Id;
 }

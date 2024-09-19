@@ -980,10 +980,22 @@ struct TRangeBind<TSet<T, KeyFuncs, SetAllocator>>
 	using Type = UE::TSetBinding<T, KeyFuncs, SetAllocator>;
 };
 
+template <typename T, typename KeyFuncs, typename SetAllocator>
+struct TCustomDeltaBind<TSet<T, KeyFuncs, SetAllocator>>
+{
+	using Type = UE::TSetDeltaBinding<T, KeyFuncs, SetAllocator>;
+};
+
 template <typename K, typename V, typename SetAllocator, typename KeyFuncs>
 struct TRangeBind<TMap<K, V, SetAllocator, KeyFuncs>>
 {
 	using Type = UE::TMapBinding<K, V, SetAllocator, KeyFuncs>;
+};
+
+template <typename K, typename V, typename SetAllocator, typename KeyFuncs>
+struct TCustomDeltaBind<TMap<K, V, SetAllocator, KeyFuncs>>
+{
+	using Type = UE::TMapDeltaBinding<K, V, SetAllocator, KeyFuncs>;
 };
 
 template<typename T>

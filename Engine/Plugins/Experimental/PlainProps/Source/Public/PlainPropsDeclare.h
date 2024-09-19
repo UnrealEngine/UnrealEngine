@@ -22,7 +22,7 @@ struct FEnumDeclaration
 {
 	FTypeId					Type;			// Could be removed
 	EEnumMode				Mode;
-	ELeafWidth				Width;
+	//EOptionalLeafWidth	Width;			// Possible approach to declare enums w/o any noted values
 	uint16					NumEnumerators;
 	FEnumerator				Enumerators[0];	// Constants must be unique, no aliases allowed
 
@@ -50,13 +50,17 @@ struct FStructDeclaration
 	}
 };
 
+// Enum values are stored as integers. Aliased enum values are illegal, including composite flags.
+// Aliases can be automatically removed on declaration or detected and fail hard.
+enum class EEnumAliases { Strip, Fail };
+
 class FDeclarations
 {
 public:
 	UE_NONCOPYABLE(FDeclarations);
 	explicit FDeclarations(const FDebugIds& In) : Debug(In) {}
 
-	PLAINPROPS_API void								DeclareEnum(FEnumSchemaId DeclId, FTypeId Type, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators);
+	PLAINPROPS_API void								DeclareEnum(FEnumSchemaId DeclId, FTypeId Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy);
 	// Declare struct with ref count 1 or increment it and check that previous declaration matches
 	PLAINPROPS_API void								DeclareStruct(FStructSchemaId DeclId, FTypeId Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super = {});
 	

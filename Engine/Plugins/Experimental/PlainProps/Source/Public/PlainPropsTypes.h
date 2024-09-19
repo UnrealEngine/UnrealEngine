@@ -146,8 +146,8 @@ class FScopeId
 	uint32 Handle;
 public:
 	FScopeId(FNoId) : Handle(Unscoped) {}
-	explicit FScopeId(FFlatScopeId Flat) : Handle(Flat.Name.Idx) 				{ check(AsFlat().Name == Flat.Name); }
-	explicit FScopeId(FNestedScopeId Nested) : Handle(Nested.Idx | NestedBit) 	{ check(AsNested().Idx == Nested.Idx); }
+	FScopeId(FFlatScopeId Flat) : Handle(Flat.Name.Idx) 				{ check(AsFlat().Name == Flat.Name); }
+	FScopeId(FNestedScopeId Nested) : Handle(Nested.Idx | NestedBit) 	{ check(AsNested().Idx == Nested.Idx); }
 
 	explicit						operator bool() const			{ return Handle != ~0u; }
 	bool							IsFlat() const 					{ return !(Handle & NestedBit); }
