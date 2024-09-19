@@ -2035,7 +2035,8 @@ TArray<FNiagaraParameterPanelItem> FNiagaraSystemToolkitParameterPanelViewModel:
 							{
 								if (UNiagaraNodeFunctionCall* FunctionNode = Cast<UNiagaraNodeFunctionCall>(Node))
 								{
-									if (FunctionNode->FunctionScript->IsModuleScript() && FunctionNode->IsNodeEnabled())
+									const bool bIsModuleFunctionScript = FunctionNode->FunctionScript && FunctionNode->FunctionScript->IsModuleScript();
+									if (FunctionNode->IsNodeEnabled() && bIsModuleFunctionScript)
 									{
 										// Found the module
 										FString CurrentName = Source.ModuleName.ToString();
