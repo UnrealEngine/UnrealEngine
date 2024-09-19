@@ -142,6 +142,9 @@ private:
 #endif
 
 private:
+	/** Performs the work of LowLevelSend once we have confirmed that we want to send data to remote. */
+	void SendToRemote(uint8* Data, int32 CountBits, FOutPacketTraits& Traits);
+
 	/** Sets the local socket pointer, and safely cleans up any references to old sockets */
 	void SetSocket_Local(const TSharedPtr<FSocket>& InSocket);
 
