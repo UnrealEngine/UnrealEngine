@@ -13,6 +13,7 @@
 #include "UObject/ObjectHandlePrivate.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include <atomic>
 
 namespace UE::RemoteObject::Private
 {
