@@ -45,6 +45,7 @@
 #include "CanvasTypes.h"
 #include "CachedGeometry.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "Engine/SkinnedAssetCommon.h"
 
 class FGPUSkinPassthroughVertexFactory;
 class FGPUBaseSkinVertexFactory;
@@ -62,6 +63,8 @@ struct FRayTracingGeometrySegment;
 extern bool ShouldWeCompileGPUSkinVFShaders(EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel);
 
 extern ENGINE_API bool GPUSkinCacheNeedsDuplicatedVertices();
+
+extern ENGINE_API ESkinCacheDefaultBehavior GetSkinCacheDefaultBehavior();
 
 // Is it actually enabled?
 extern ENGINE_API int32 GEnableGPUSkinCache;

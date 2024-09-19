@@ -247,6 +247,13 @@ bool ShouldWeCompileGPUSkinVFShaders(EShaderPlatform Platform, ERHIFeatureLevel:
 	return (PerPlatformCVar.Get(Platform) == false);
 }
 
+ESkinCacheDefaultBehavior GetSkinCacheDefaultBehavior()
+{
+	return ESkinCacheDefaultBehavior(CVarDefaultGPUSkinCacheBehavior->GetInt()) == ESkinCacheDefaultBehavior::Inclusive
+		? ESkinCacheDefaultBehavior::Inclusive
+		: ESkinCacheDefaultBehavior::Exclusive;
+}
+
 ENGINE_API bool GPUSkinCacheNeedsDuplicatedVertices()
 {
 #if WITH_EDITOR // Duplicated vertices are used in the editor when merging meshes
