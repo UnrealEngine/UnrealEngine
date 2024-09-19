@@ -40,7 +40,7 @@ namespace HordeServer.Commands.Generate
 
 		[CommandLine(ListSeparator = ';')]
 		[Description("Semicolon delimited list of tool platforms")]
-		public string[]? Platforms { get; set; }
+		public List<string> Platforms { get; set; } = new List<string>();
 
 		[CommandLine]
 		[Description("Version string for the tool")]
@@ -136,7 +136,7 @@ namespace HordeServer.Commands.Generate
 					bundledTool[nameof(BundledToolConfig.Version)] = Version;
 				}
 
-				if (Platforms != null && Platforms.Length > 0)
+				if (Platforms.Count > 0)
 				{
 					JsonArray platforms = new JsonArray();
 					foreach (string platform in Platforms) 
