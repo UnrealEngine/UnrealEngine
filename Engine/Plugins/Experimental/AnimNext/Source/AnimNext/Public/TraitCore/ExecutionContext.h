@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EngineDefines.h"
 #include "TraitCore/TraitBinding.h"
 #include "TraitCore/TraitEvent.h"
 #include "TraitCore/TraitHandle.h"
@@ -58,6 +59,14 @@ namespace UE::AnimNext
 		// Derived types can control various features
 		virtual ~FExecutionContext() = default;
 
+#if UE_ENABLE_DEBUG_DRAWING
+		// Owner object our module instance belongs to. Usually the Anim Next Component. This access is NOT thread-safe.
+		const class UObject* GetHostObject() const;
+		
+		// The world transform of our host. Usually the actor containing our Anim Next Component
+		// @TODO: Not thread-safe and should be replaced ASAP by a subsystem so we can use this in scene graph/mass. Doesn't work for non-actors.
+		const FTransform GetHostTransform() const;
+#endif
 
 		//////////////////////////////////////////////////////////////////////////
 		// The following functions handle the context binding

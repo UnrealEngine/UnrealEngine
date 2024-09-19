@@ -11,6 +11,7 @@
 #include "TraitCore/NodeTemplateRegistry.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphInstance.h"
+#include "Components/SceneComponent.h"
 
 namespace UE::AnimNext
 {
@@ -592,6 +593,34 @@ namespace UE::AnimNext
 	{
 		check(IsBound());
 		return RootGraphInstance->GetModuleInstance()->GetDebugDrawInterface();
+	}
+
+	const UObject* FExecutionContext::GetHostObject() const
+	{
+		const FAnimNextModuleInstance* ModuleInstance = GetRootGraphInstance().GetModuleInstance();
+		if (ModuleInstance)
+		{
+			return ModuleInstance->Object;
+		}
+
+		return nullptr;
+	}
+
+	const FTransform FExecutionContext::GetHostTransform() const
+	{
+		if (const UObject* ContextObject = GetHostObject())
+		{
+			if (const UActorComponent* ActorComponent = Cast<UActorComponent>(ContextObject))
+			{
+				if (const AActor* OwningActor = ActorComponent->GetOwner())
+				{
+					return OwningActor->GetActorTransform();
+				}
+			}
+		}
+
+		// @TODO: Add support for non-actors.
+		return FTransform::Identity;
 	}
 #endif
 }

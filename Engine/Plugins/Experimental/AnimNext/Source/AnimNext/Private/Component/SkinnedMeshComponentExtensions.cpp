@@ -3,6 +3,7 @@
 #include "Component/SkinnedMeshComponentExtensions.h"
 #include "GenerationTools.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Animation/AnimTrace.h"
 
 namespace UE::Anim
 {
@@ -30,6 +31,11 @@ void FSkinnedMeshComponentExtensions::CompleteAndDispatch(
 
 		// Send updated transforms to the renderer
 		InComponent->SendRenderDynamicData_Concurrent();
+
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
+		{
+			TRACE_SKELETAL_MESH_COMPONENT(SkeletalMeshComponent);
+		}
 	}
 }
 
