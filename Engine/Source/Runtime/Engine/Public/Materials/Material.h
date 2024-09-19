@@ -194,7 +194,7 @@ struct FColorMaterialInput : public FMaterialInput
 	uint32 UseConstant : 1;
 
 	UPROPERTY()
-	FColor Constant;
+	FLinearColor Constant;
 
 	FColorMaterialInput() :
 		UseConstant(0) {}

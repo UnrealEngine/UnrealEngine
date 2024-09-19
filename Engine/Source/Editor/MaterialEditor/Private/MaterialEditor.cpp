@@ -5235,8 +5235,8 @@ void FMaterialEditor::OnResetToDefault(const FToolMenuContext& InMenuContext) co
 		UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData();
 		switch (PropertyId)
 		{
-			case MP_BaseColor:
-				EditorOnlyData->BaseColor.Constant = FColor(128, 128, 128);
+		case MP_BaseColor:
+				EditorOnlyData->BaseColor.Constant = FLinearColor::Gray;
 				TargetPin->GetSchema()->TrySetDefaultValue(*TargetPin, EditorOnlyData->BaseColor.GetDefaultValue());
 				break;
 
@@ -5306,12 +5306,12 @@ void FMaterialEditor::OnResetToDefault(const FToolMenuContext& InMenuContext) co
 				break;
 			
 			case MP_EmissiveColor:
-				EditorOnlyData->EmissiveColor.Constant = FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_EmissiveColor)).ToFColorSRGB();
+				EditorOnlyData->EmissiveColor.Constant = FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_EmissiveColor));
 				TargetPin->GetSchema()->TrySetDefaultValue(*TargetPin, EditorOnlyData->EmissiveColor.GetDefaultValue());
 				break;
 			
 			case MP_SubsurfaceColor:
-				EditorOnlyData->SubsurfaceColor.Constant = FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SubsurfaceColor)).ToFColorSRGB(); 
+				EditorOnlyData->SubsurfaceColor.Constant = FLinearColor(FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SubsurfaceColor)); 
 				TargetPin->GetSchema()->TrySetDefaultValue(*TargetPin, EditorOnlyData->SubsurfaceColor.GetDefaultValue());
 				break;
 			

@@ -598,7 +598,32 @@ bool FExpressionInput::Serialize(FArchive& Ar)
 
 bool FColorMaterialInput::Serialize(FArchive& Ar)
 {
-	return SerializeMaterialInput<FColor>(Ar, *this);
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MaterialInputUsesLinearColor)
+	{
+		FMaterialInput<FColor> OldValue;
+		if (SerializeMaterialInput<FColor>(Ar, OldValue))
+		{
+			this->Expression = OldValue.Expression;
+			this->OutputIndex = OldValue.OutputIndex;
+			this->InputName = OldValue.InputName;
+			this->Mask = OldValue.Mask;
+			this->MaskR = OldValue.MaskR;
+			this->MaskG = OldValue.MaskG;
+			this->MaskB = OldValue.MaskB;
+			this->MaskA = OldValue.MaskA;
+			this->UseConstant = OldValue.UseConstant;
+			this->Constant = OldValue.Constant.ReinterpretAsLinear();
+			return true;
+		}
+		else
+		{
+			return false;
+		}
+	}
+	else
+	{
+		return SerializeMaterialInput<FLinearColor>(Ar, *this);	
+	}
 }
 
 bool FScalarMaterialInput::Serialize(FArchive& Ar)
@@ -635,9 +660,7 @@ bool FMaterialAttributesInput::Serialize(FArchive& Ar)
 void FColorMaterialInput::DefaultValueChanged(const FString& DefaultValue)
 {
 #if WITH_EDITOR
-	FLinearColor Value;
-	Value.InitFromString(DefaultValue);
-	Constant = Value.QuantizeRound();
+	Constant.InitFromString(DefaultValue);
 	UseConstant = true;
 #endif
 }
@@ -646,8 +669,7 @@ FString FColorMaterialInput::GetDefaultValue() const
 {
 	FString DefaultValue;
 #if WITH_EDITOR
-	FLinearColor Color = Constant.ReinterpretAsLinear();
-	DefaultValue = Color.ToString();
+	DefaultValue = Constant.ToString();
 #endif
 	return DefaultValue;
 }
@@ -716,8 +738,7 @@ int32 FColorMaterialInput::CompileWithDefault(class FMaterialCompiler* Compiler,
 {
 	if (UseConstant)
 	{
-		FLinearColor LinearColor(Constant);
-		return Compiler->Constant3(LinearColor.R, LinearColor.G, LinearColor.B);
+		return Compiler->Constant3(Constant.R, Constant.G, Constant.B);
 	}
 	else if (Expression)
 	{

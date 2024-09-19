@@ -178,7 +178,7 @@ template<class InputType> struct FMaterialInput : FExpressionInput
 	FMaterialInput()
 	{
 		UseConstant = 0;
-		Constant = InputType(0);
+		Constant = {};
 	}
 
 #if WITH_EDITOR
@@ -189,7 +189,7 @@ template<class InputType> struct FMaterialInput : FExpressionInput
 	InputType	Constant;
 };
 
-struct FColorMaterialInput : FMaterialInput<FColor>
+struct FColorMaterialInput : FMaterialInput<FLinearColor>
 {
 #if WITH_EDITOR
 	ENGINE_API int32 CompileWithDefault(class FMaterialCompiler* Compiler, EMaterialProperty Property);

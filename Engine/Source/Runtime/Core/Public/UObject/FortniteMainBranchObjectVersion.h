@@ -527,6 +527,9 @@ struct FFortniteMainBranchObjectVersion
 		// Added support for to record the new solver iteration settings in CVD
 		SolverIterationsDataSupportInChaosVisualDebugger,
 
+		// Updated FColorMaterialInput to use FLinearColor instead of FColor
+		MaterialInputUsesLinearColor,
+		
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
