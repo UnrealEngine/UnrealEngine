@@ -50,7 +50,10 @@ namespace HordeServer.Tests.Storage
 
 			HashSet<BlobLocator> nodes = await FindNodesAsync(store, roots);
 
-			await Clock.AdvanceAsync(TimeSpan.FromDays(1.0));
+			for (int idx = 0; idx < 3; idx++)
+			{
+				await Clock.AdvanceAsync(TimeSpan.FromDays(1.0));
+			}
 
 			MemoryObjectStore backend = (MemoryObjectStore)ServiceProvider.GetRequiredService<IObjectStoreFactory>().CreateObjectStore(storageConfig.Backends[0]);
 
