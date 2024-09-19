@@ -12,7 +12,7 @@
 #include "TraitInterfaces/ISmoothBlend.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "Graph/AnimNextGraphInstancePtr.h"
+#include "Graph/AnimNextGraphInstance.h"
 #include "PlayAnim/PlayAnimEvents.h"
 #include "Chooser.h"
 
@@ -111,7 +111,7 @@ namespace UE::AnimNext
 			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
 
 			// The graph instance
-			FAnimNextGraphInstancePtr GraphInstance;
+			TSharedPtr<FAnimNextGraphInstance> GraphInstance;
 
 			// Our child handle
 			// If we use the source input, this is a strong handle to it, otherwise we are a weak handle to the graph instance's root

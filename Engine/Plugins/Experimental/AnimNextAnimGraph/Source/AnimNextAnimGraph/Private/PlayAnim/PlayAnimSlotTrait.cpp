@@ -382,12 +382,12 @@ namespace UE::AnimNext
 			if (SlotRequest.State == EPlayAnimRequestState::Active)
 			{
 				const FName EntryPoint = SlotRequest.AnimationGraph->DefaultEntryPoint;
-				SlotRequest.AnimationGraph->AllocateInstance(Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), SlotRequest.GraphInstance, EntryPoint);
-				SlotRequest.ChildPtr = SlotRequest.GraphInstance.GetGraphRootPtr();
+				SlotRequest.GraphInstance = SlotRequest.AnimationGraph->AllocateInstance(nullptr, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), EntryPoint);
+				SlotRequest.ChildPtr = SlotRequest.GraphInstance.IsValid() ? SlotRequest.GraphInstance->GetGraphRootPtr() : FTraitPtr();
 
 				// Note: args are mutable here as bindings allow writes!
 				FDataInterfaceStructAdapter VariableBinding(SlotRequest.AnimationGraph, SlotRequest.Request->GetMutableArgs().Payload);
-				SlotRequest.GraphInstance.BindPublicVariables({ &VariableBinding });
+				SlotRequest.GraphInstance->BindPublicVariables({ &VariableBinding });
 
 				// TODO: Validate that our child implements the ITimeline interface
 
@@ -420,7 +420,7 @@ namespace UE::AnimNext
 
 			if (SlotRequest.State == EPlayAnimRequestState::Active)
 			{
-				SlotRequest.GraphInstance.Release();
+				SlotRequest.GraphInstance.Reset();
 
 				{
 					// Queue our status update
@@ -526,6 +526,8 @@ namespace UE::AnimNext
 			}
 
 			Collector.AddReferencedObject(SlotRequest.AnimationGraph);
+			FAnimNextGraphInstance* ImplPtr = SlotRequest.GraphInstance.Get();
+			Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), ImplPtr);
 		}
 	}
 }

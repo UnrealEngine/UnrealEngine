@@ -10,7 +10,7 @@
 #include "TraitInterfaces/IHierarchy.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "Graph/AnimNextGraphInstancePtr.h"
+#include "Graph/AnimNextGraphInstance.h"
 
 #include "SubGraphHost.generated.h"
 
@@ -64,7 +64,7 @@ namespace UE::AnimNext
 			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
 
 			// The graph instance
-			FAnimNextGraphInstancePtr GraphInstance;
+			TSharedPtr<FAnimNextGraphInstance> GraphInstance;
 
 			// The entry point to use
 			FName EntryPoint;

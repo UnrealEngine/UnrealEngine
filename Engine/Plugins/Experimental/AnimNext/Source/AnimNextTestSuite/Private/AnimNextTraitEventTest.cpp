@@ -293,15 +293,14 @@ bool FAnimationAnimNextRuntimeTest_TraitEventRaising::RunTest(const FString& InP
 		// Read our graph
 		FTestUtils::LoadFromArchiveBuffer(*AnimationGraph, NodeHandles, GraphSharedDataArchiveBuffer);
 
-		FAnimNextGraphInstancePtr GraphInstance;
-		AnimationGraph->AllocateInstance(GraphInstance);
+		TSharedPtr<FAnimNextGraphInstance> GraphInstance = AnimationGraph->AllocateInstance();
 
-		FExecutionContext Context(GraphInstance);
+		FExecutionContext Context(*GraphInstance.Get());
 
 		{
 			FAnimNextTraitHandle TraitHandle0(NodeHandles[0], 0);	// Point to node base trait
 
-			FTraitPtr TraitPtr0 = Context.AllocateNodeInstance(*GraphInstance.GetImpl(), TraitHandle0);
+			FTraitPtr TraitPtr0 = Context.AllocateNodeInstance(*GraphInstance.Get(), TraitHandle0);
 			AddErrorIfFalse(TraitPtr0.IsValid(), "FAnimationAnimNextRuntimeTest_TraitEventRaising -> Failed to allocate a node instance");
 
 			// Node has 4 traits: AB base, AB add, A add, B add

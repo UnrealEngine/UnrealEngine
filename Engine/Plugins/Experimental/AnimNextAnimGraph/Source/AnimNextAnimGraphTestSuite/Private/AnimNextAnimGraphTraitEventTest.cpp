@@ -298,8 +298,7 @@ bool FAnimationAnimNextRuntimeTest_GraphTraitEvent::RunTest(const FString& InPar
 		// Read our graph
 		FTestUtils::LoadFromArchiveBuffer(*AnimationGraph, NodeHandles, GraphSharedDataArchiveBuffer);
 
-		FAnimNextGraphInstancePtr GraphInstance;
-		AnimationGraph->AllocateInstance(GraphInstance);
+		TSharedPtr<FAnimNextGraphInstance> GraphInstance = AnimationGraph->AllocateInstance();
 
 		{
 			// Raise EventA and EventB on graph, every node sees them
@@ -312,7 +311,7 @@ bool FAnimationAnimNextRuntimeTest_GraphTraitEvent::RunTest(const FString& InPar
 				InputEventList.Push(EventB);
 
 				FTraitEventList OutputEventList;
-				UpdateGraph(GraphInstance, 0.0333f, InputEventList, OutputEventList);
+				UpdateGraph(*GraphInstance.Get(), 0.0333f, InputEventList, OutputEventList);
 
 				UE_RETURN_ON_ERROR(EventA->VisitedTraits.Num() == 4, "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Unexpected number of traits visited");
 				AddErrorIfFalse(EventA->VisitedTraits[0] == NodeTemplateTraitListB[0], "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Unexpected trait visited");
@@ -336,7 +335,7 @@ bool FAnimationAnimNextRuntimeTest_GraphTraitEvent::RunTest(const FString& InPar
 				InputEventList.Push(EventA);
 
 				FTraitEventList OutputEventList;
-				UpdateGraph(GraphInstance, 0.0333f, InputEventList, OutputEventList);
+				UpdateGraph(*GraphInstance.Get(), 0.0333f, InputEventList, OutputEventList);
 
 				UE_RETURN_ON_ERROR(EventA->VisitedTraits.Num() == 2, "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Unexpected number of traits visited");
 				AddErrorIfFalse(EventA->VisitedTraits[0] == NodeTemplateTraitListB[0], "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Unexpected trait visited");
@@ -354,7 +353,7 @@ bool FAnimationAnimNextRuntimeTest_GraphTraitEvent::RunTest(const FString& InPar
 				InputEventList.Push(EventB);
 
 				FTraitEventList OutputEventList;
-				UpdateGraph(GraphInstance, 0.0333f, InputEventList, OutputEventList);
+				UpdateGraph(*GraphInstance.Get(), 0.0333f, InputEventList, OutputEventList);
 
 				UE_RETURN_ON_ERROR(EventA->VisitedTraits.Num() == 2, "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Unexpected number of traits visited");
 				AddErrorIfFalse(EventA->VisitedTraits[0] == NodeTemplateTraitListB[0], "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Unexpected trait visited");
@@ -376,7 +375,7 @@ bool FAnimationAnimNextRuntimeTest_GraphTraitEvent::RunTest(const FString& InPar
 				InputEventList.Push(EventB);
 
 				FTraitEventList OutputEventList;
-				UpdateGraph(GraphInstance, 0.0333f, InputEventList, OutputEventList);
+				UpdateGraph(*GraphInstance.Get(), 0.0333f, InputEventList, OutputEventList);
 
 				UE_RETURN_ON_ERROR(EventB->VisitedTraits.Num() == 4, "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Unexpected number of traits visited");
 				AddErrorIfFalse(EventB->VisitedTraits[0] == NodeTemplateTraitListB[0], "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Unexpected trait visited");
@@ -401,7 +400,7 @@ bool FAnimationAnimNextRuntimeTest_GraphTraitEvent::RunTest(const FString& InPar
 				InputEventList.Push(EventB);
 
 				FTraitEventList OutputEventList;
-				UpdateGraph(GraphInstance, 0.0333f, InputEventList, OutputEventList);
+				UpdateGraph(*GraphInstance.Get(), 0.0333f, InputEventList, OutputEventList);
 
 				UE_RETURN_ON_ERROR(EventB->VisitedTraits.Num() == 4, "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Unexpected number of traits visited");
 				AddErrorIfFalse(EventB->VisitedTraits[0] == NodeTemplateTraitListB[0], "FAnimationAnimNextRuntimeTest_GraphTraitEvent -> Unexpected trait visited");

@@ -31,90 +31,74 @@ UAnimNextAnimationGraph::UAnimNextAnimationGraph(const FObjectInitializer& Objec
 	ExtendedExecuteContext.SetContextPublicDataStruct(FAnimNextExecuteContext::StaticStruct());
 }
 
-void UAnimNextAnimationGraph::AllocateInstance(FAnimNextGraphInstancePtr& OutInstance, FAnimNextModuleInstance* InModuleInstance, FName InEntryPoint) const
-{
-	AllocateInstanceImpl(InModuleInstance, nullptr, OutInstance, InEntryPoint);
-}
-
-void UAnimNextAnimationGraph::AllocateInstance(FAnimNextGraphInstance& InParentGraphInstance, FAnimNextGraphInstancePtr& OutInstance, FName InEntryPoint) const
-{
-	AllocateInstanceImpl(InParentGraphInstance.GetModuleInstance(), &InParentGraphInstance, OutInstance, InEntryPoint);
-}
-
-void UAnimNextAnimationGraph::AllocateInstanceImpl(FAnimNextModuleInstance* InModuleInstance, FAnimNextGraphInstance* ParentGraphInstance, FAnimNextGraphInstancePtr& Instance, FName InEntryPoint) const
+TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(FAnimNextModuleInstance* InModuleInstance, FAnimNextGraphInstance* InParentGraphInstance, FName InEntryPoint) const
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_AllocateInstance);
-
-	Instance.Release();
 
 	const FName EntryPoint = (InEntryPoint == NAME_None) ? DefaultEntryPoint : InEntryPoint;
 	const FAnimNextTraitHandle ResolvedRootTraitHandle = ResolvedRootTraitHandles.FindRef(EntryPoint);
 	if (!ResolvedRootTraitHandle.IsValid())
 	{
-		return;
+		return nullptr;
 	}
 
+	TSharedPtr<FAnimNextGraphInstance> InstanceImpl = MakeShared<FAnimNextGraphInstance>();
+	InstanceImpl->DataInterface = this;
+	InstanceImpl->ModuleInstance = InModuleInstance;
+	InstanceImpl->ParentGraphInstance = InParentGraphInstance;
+	InstanceImpl->EntryPoint = EntryPoint;
+
+	// If we have a parent graph, use its root since we share the same root, otherwise if we have no parent, we are the root
+	InstanceImpl->RootGraphInstance = InParentGraphInstance != nullptr ? InParentGraphInstance->GetRootGraphInstance() : InstanceImpl.Get();
+
+	InstanceImpl->Variables = VariableDefaults;
+	InstanceImpl->ExtendedExecuteContext = ExtendedExecuteContext;
+	if(VariableDefaults.GetPropertyBagStruct() != nullptr)
 	{
-		TSharedPtr<FAnimNextGraphInstance> InstanceImpl = MakeShared<FAnimNextGraphInstance>();
+		InstanceImpl->PublicVariablesState = FAnimNextGraphInstance::EPublicVariablesState::Unbound;
 
-		InstanceImpl->DataInterface = this;
-		InstanceImpl->ModuleInstance = InModuleInstance;
-		InstanceImpl->ParentGraphInstance = ParentGraphInstance;
-		InstanceImpl->EntryPoint = EntryPoint;
-
-		// If we have a parent graph, use its root since we share the same root, otherwise if we have no parent, we are the root
-		InstanceImpl->RootGraphInstance = ParentGraphInstance != nullptr ? ParentGraphInstance->GetRootGraphInstance() : InstanceImpl.Get();
-
-		InstanceImpl->Variables = VariableDefaults;
-		InstanceImpl->ExtendedExecuteContext = ExtendedExecuteContext;
-		if(VariableDefaults.GetPropertyBagStruct() != nullptr)
+		// Setup external variables memory ptrs manually as we dont follow the pattern of owning multiple URigVMHosts like control rig.
+		// InitializeVM() is called, but only sets up handles for the defaults in the module, not for an instance
+		const int32 NumVariables = InstanceImpl->Variables.GetNumPropertiesInBag();
+		TArray<FRigVMExternalVariableRuntimeData> ExternalVariableRuntimeData;
+		ExternalVariableRuntimeData.Reserve(NumVariables);
+		TConstArrayView<FPropertyBagPropertyDesc> Descs = InstanceImpl->Variables.GetPropertyBagStruct()->GetPropertyDescs();
+		uint8* BasePtr = InstanceImpl->Variables.GetMutableValue().GetMemory();
+		for(int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)
 		{
-			InstanceImpl->PublicVariablesState = FAnimNextGraphInstance::EPublicVariablesState::Unbound;
-
-			// Setup external variables memory ptrs manually as we dont follow the pattern of owning multiple URigVMHosts like control rig.
-			// InitializeVM() is called, but only sets up handles for the defaults in the module, not for an instance
-			const int32 NumVariables = InstanceImpl->Variables.GetNumPropertiesInBag();
-			TArray<FRigVMExternalVariableRuntimeData> ExternalVariableRuntimeData;
-			ExternalVariableRuntimeData.Reserve(NumVariables);
-			TConstArrayView<FPropertyBagPropertyDesc> Descs = InstanceImpl->Variables.GetPropertyBagStruct()->GetPropertyDescs();
-			uint8* BasePtr = InstanceImpl->Variables.GetMutableValue().GetMemory();
-			for(int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)
-			{
-				ExternalVariableRuntimeData.Emplace(Descs[VariableIndex].CachedProperty->ContainerPtrToValuePtr<uint8>(BasePtr));
-			}
-			InstanceImpl->ExtendedExecuteContext.ExternalVariableRuntimeData = MoveTemp(ExternalVariableRuntimeData);
+			ExternalVariableRuntimeData.Emplace(Descs[VariableIndex].CachedProperty->ContainerPtrToValuePtr<uint8>(BasePtr));
 		}
-		else
-		{
-			InstanceImpl->PublicVariablesState = FAnimNextGraphInstance::EPublicVariablesState::None;
-		}
-
-		// Now initialize the 'instance', cache memory handles etc. in the context
-		VM->InitializeInstance(InstanceImpl->ExtendedExecuteContext);
-
-		// Move our implementation so that we can use the instance to allocate our root node
-		Instance.Impl = InstanceImpl;
+		InstanceImpl->ExtendedExecuteContext.ExternalVariableRuntimeData = MoveTemp(ExternalVariableRuntimeData);
+	}
+	else
+	{
+		InstanceImpl->PublicVariablesState = FAnimNextGraphInstance::EPublicVariablesState::None;
 	}
 
+	// Now initialize the 'instance', cache memory handles etc. in the context
+	VM->InitializeInstance(InstanceImpl->ExtendedExecuteContext);
+
 	{
-		UE::AnimNext::FExecutionContext Context(Instance);
-		Instance.Impl->GraphInstancePtr = Context.AllocateNodeInstance(*Instance.Impl, ResolvedRootTraitHandle);
+		UE::AnimNext::FExecutionContext Context(*InstanceImpl.Get());
+		InstanceImpl->GraphInstancePtr = Context.AllocateNodeInstance(*InstanceImpl, ResolvedRootTraitHandle);
 	}
 
-	if (!Instance.IsValid())
+	if (!InstanceImpl->IsValid())
 	{
-		// We failed to allocate our instance, clear everything
-		Instance.Release();
+		// We failed to allocate our instance, reset the ptr
+		InstanceImpl.Reset();
 	}
 
 #if WITH_EDITORONLY_DATA
-	if (Instance.IsValid())
+	if (InstanceImpl.IsValid() && InstanceImpl->IsValid())
 	{
 		FScopeLock Lock(&GraphInstancesLock);
-		check(!GraphInstances.Contains(Instance.Impl.Get()));
-		GraphInstances.Add(Instance.Impl.Get());
+		check(!GraphInstances.Contains(InstanceImpl.Get()));
+		GraphInstances.Add(InstanceImpl.Get());
 	}
 #endif
+
+	return InstanceImpl;
 }
 
 void UAnimNextAnimationGraph::Serialize(FArchive& Ar)

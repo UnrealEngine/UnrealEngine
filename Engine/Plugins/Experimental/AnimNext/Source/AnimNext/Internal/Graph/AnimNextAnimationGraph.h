@@ -20,7 +20,6 @@ class UAnimNextModule;
 class UAnimGraphNode_AnimNextGraph;
 struct FAnimNode_AnimNextGraph;
 struct FRigUnit_AnimNextGraphEvaluator;
-struct FAnimNextGraphInstancePtr;
 struct FAnimNextGraphInstance;
 struct FAnimNextScheduleGraphTask;
 struct FAnimNextEditorParam;
@@ -35,6 +34,7 @@ namespace UE::AnimNext
 	struct FTestUtils;
 	struct FParametersProxy;
 	struct FPlayAnimSlotTrait;
+	struct FAnimationGraphComponent;
 }
 
 namespace UE::AnimNext::UncookedOnly
@@ -66,25 +66,16 @@ public:
 	// UObject interface
 	virtual void Serialize(FArchive& Ar) override;
 
-	// Allocates an instance of the graph
-	// @param	OutInstance			The instance to allocate data for
-	// @param	InModuleInstance	The module instance to use
-	// @param	InEntryPoint		The entry point to use. If this is NAME_None then the default entry point for this graph is used
-	void AllocateInstance(FAnimNextGraphInstancePtr& OutInstance, FAnimNextModuleInstance* InModuleInstance = nullptr, FName InEntryPoint = NAME_None) const;
-
-	// Allocates an instance of the graph with the specified parent graph instance
+	// Allocates an instance of the graph with an optional module and/or parent graph instance
+	// @param	InModuleInstance			The module instance to use
 	// @param	InParentGraphInstance		The parent graph instance to use
-	// @param	OutInstance					The instance to allocate data for
 	// @param	InEntryPoint				The entry point to use. If this is NAME_None then the default entry point for this graph is used
-	void AllocateInstance(FAnimNextGraphInstance& InParentGraphInstance, FAnimNextGraphInstancePtr& OutInstance, FName InEntryPoint = NAME_None) const;
+	// @return the allocated instance. This can be invalid if the entry point was not found or the graph's root trait is invalid.
+	TSharedPtr<FAnimNextGraphInstance> AllocateInstance(FAnimNextModuleInstance* InModuleInstance = nullptr, FAnimNextGraphInstance* InParentGraphInstance = nullptr, FName InEntryPoint = NAME_None) const;
 
-protected:
-
+private:
 	// Loads the graph data from the provided archive buffer and returns true on success, false otherwise
 	bool LoadFromArchiveBuffer(const TArray<uint8>& SharedDataArchiveBuffer);
-
-	// Allocates an instance of the graph with an optional parent graph instance
-	void AllocateInstanceImpl(FAnimNextModuleInstance* InModuleInstance, FAnimNextGraphInstance* InParentGraphInstance, FAnimNextGraphInstancePtr& OutInstance, FName InEntryPoint) const;
 
 #if WITH_EDITORONLY_DATA
 	// During graph compilation, if we have existing graph instances, we freeze them by releasing their memory before thawing them
@@ -101,7 +92,6 @@ protected:
 	friend struct UE::AnimNext::UncookedOnly::FUtils;
 	friend class UE::AnimNext::Editor::FModuleEditor;
 	friend struct UE::AnimNext::FTestUtils;
-	friend FAnimNextGraphInstancePtr;
 	friend FAnimNextGraphInstance;
 	friend class UAnimGraphNode_AnimNextGraph;
 	friend UE::AnimNext::FExecutionContext;
@@ -110,7 +100,9 @@ protected:
 	friend class UE::AnimNext::Editor::FVariableCustomization;
 	friend struct UE::AnimNext::FParametersProxy;
 	friend struct UE::AnimNext::FPlayAnimSlotTrait;
+	friend struct UE::AnimNext::FAnimationGraphComponent;
 
+protected:
 #if WITH_EDITORONLY_DATA
 	mutable FCriticalSection GraphInstancesLock;
 

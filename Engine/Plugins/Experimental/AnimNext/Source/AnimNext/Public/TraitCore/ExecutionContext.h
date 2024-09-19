@@ -49,8 +49,8 @@ namespace UE::AnimNext
 		// Creates an unbound execution context
 		FExecutionContext();
 
-		// Creates an execution context and binds it to the specified graph instance
-		explicit FExecutionContext(FAnimNextGraphInstancePtr& InGraphInstance);
+		// Creates an execution context and binds it to the specified weak graph instance
+		explicit FExecutionContext(FAnimNextGraphInstancePtr& InWeakGraphInstance);
 
 		// Creates an execution context and binds it to the specified graph instance
 		explicit FExecutionContext(FAnimNextGraphInstance& InGraphInstance);
@@ -64,7 +64,7 @@ namespace UE::AnimNext
 		// In order to be used, the execution context must be bound to a valid root graph instance
 
 		// Binds the execution context to the specified graph instance if it differs from the currently bound instance
-		void BindTo(const FAnimNextGraphInstancePtr& InGraphInstance);
+		void BindTo(const FAnimNextGraphInstancePtr& InWeakGraphInstance);
 
 		// Binds the execution context to the specified graph instance if it differs from the currently bound instance
 		void BindTo(FAnimNextGraphInstance& InGraphInstance);
@@ -77,7 +77,7 @@ namespace UE::AnimNext
 
 		// Returns whether or not this execution context is bound to the specified graph instance
 		// Returns true if the root graphs match
-		bool IsBoundTo(const FAnimNextGraphInstancePtr& InGraphInstance) const;
+		bool IsBoundTo(const FAnimNextGraphInstancePtr& InWeakGraphInstance) const;
 
 		// Returns whether or not this execution context is bound to the specified graph instance
 		// Returns true if the root graphs match

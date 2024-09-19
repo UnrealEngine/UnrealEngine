@@ -383,6 +383,21 @@ void FAnimNextModuleInstance::OnModuleCompiled()
 }
 #endif
 
+UE::AnimNext::FModuleInstanceComponent* FAnimNextModuleInstance::TryGetComponent(int32 ComponentNameHash, FName ComponentName) const
+{
+	if (const TSharedPtr<UE::AnimNext::FModuleInstanceComponent>* Component = Components.FindByHash(ComponentNameHash, ComponentName))
+	{
+		return Component->Get();
+	}
+
+	return nullptr;
+}
+
+UE::AnimNext::FModuleInstanceComponent& FAnimNextModuleInstance::AddComponent(int32 ComponentNameHash, FName ComponentName, TSharedPtr<UE::AnimNext::FModuleInstanceComponent>&& Component)
+{
+	return *Components.AddByHash(ComponentNameHash, ComponentName, MoveTemp(Component)).Get();
+}
+
 #if UE_ENABLE_DEBUG_DRAWING
 FRigVMDrawInterface& FAnimNextModuleInstance::GetDebugDrawInterface()
 {

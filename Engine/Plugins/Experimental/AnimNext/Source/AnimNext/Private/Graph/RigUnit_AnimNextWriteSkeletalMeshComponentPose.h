@@ -5,7 +5,6 @@
 #include "AnimNextExecuteContext.h"
 #include "Graph/AnimNext_LODPose.h"
 #include "Graph/RigUnit_AnimNextBase.h"
-#include "Graph/AnimNextGraphInstancePtr.h"
 
 #include "RigUnit_AnimNextWriteSkeletalMeshComponentPose.generated.h"
 

@@ -23,6 +23,7 @@ namespace UE::AnimNext
 	struct FExecutionContext;
 	struct FGraphInstanceComponent;
 	class IDataInterfaceHost;
+	struct FAnimationGraphComponent;
 }
 
 using GraphInstanceComponentMapType = TMap<FName, TSharedPtr<UE::AnimNext::FGraphInstanceComponent>>;
@@ -41,7 +42,7 @@ struct ANIMNEXT_API FAnimNextGraphInstancePtr
 	// If the graph instance is allocated, we release it during destruction
 	~FAnimNextGraphInstancePtr();
 
-	// Releases the graph instance and frees all corresponding memory
+	// Releases the weak ptr to the graph instance
 	void Release();
 
 	// Returns true if we have a live graph instance, false otherwise
@@ -53,7 +54,7 @@ struct ANIMNEXT_API FAnimNextGraphInstancePtr
 	// Returns a weak handle to the root trait instance
 	UE::AnimNext::FWeakTraitPtr GetGraphRootPtr() const;
 
-	// Returns the graph instance implementation
+	// Returns the graph instance implementation. If the instance is invalid (i.e. its owner has released it) this returns nullptr
 	FAnimNextGraphInstance* GetImpl() const;
 
 	// Check to see if this instance data matches the provided animation graph
@@ -96,16 +97,21 @@ struct ANIMNEXT_API FAnimNextGraphInstancePtr
 	void BindPublicVariables(TConstArrayView<UE::AnimNext::IDataInterfaceHost*> InHosts) const;
 
 private:
+	// Private constructor for use by owners
+	FAnimNextGraphInstancePtr(const TSharedRef<FAnimNextGraphInstance>& InInstance);
+
 	// Returns a pointer to the specified component, or nullptr if not found
 	UE::AnimNext::FGraphInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
 
 	// Adds the specified component and returns a reference to it
 	UE::AnimNext::FGraphInstanceComponent& AddComponent(int32 ComponentNameHash, FName ComponentName, TSharedPtr<UE::AnimNext::FGraphInstanceComponent>&& Component);
 
-	// Indirection to hide implementation details and to fix the graph instance into a single memory location
-	TSharedPtr<FAnimNextGraphInstance> Impl;
+	// Weak ptr used to ensure references dont persist in work memory when passing this around in RivGM graphs
+	// Shared ptr owned ultimately by the module/sub-graph trait
+	TWeakPtr<FAnimNextGraphInstance> Impl;
 
-	friend UAnimNextAnimationGraph;			// The graph is the one that allocates instances
+	friend UAnimNextAnimationGraph;				// The graph is the one that allocates instances
+	friend UE::AnimNext::FAnimationGraphComponent; // The module component owns the instances
 	friend FRigUnit_AnimNextGraphEvaluator;		// We evaluate the instance
 	friend FRigUnit_AnimNextRunAnimationGraph;	// We evaluate the instance
 	friend UE::AnimNext::FExecutionContext;

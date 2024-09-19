@@ -5,6 +5,7 @@
 #include "Units/RigUnitContext.h"
 #include "AnimNextStats.h"
 #include "IAnimNextModuleInterface.h"
+#include "Graph/AnimationGraphComponent.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariables.h"
@@ -28,21 +29,24 @@ FRigUnit_AnimNextRunAnimationGraph_Execute()
 		return;
 	}
 
+	FAnimationGraphComponent& AnimationGraphComponent = ModuleInstance.GetComponent<FAnimationGraphComponent>();
+
 	if(Graph == nullptr)
 	{
-		Instance.Release();
+		AnimationGraphComponent.ReleaseInstance(Instance);
 		return;
 	}
 
-	// Lazily (re-)allocate graph instance if required
-	if(!Instance.IsValid() || !Instance.UsesAnimationGraph(Graph))
+	// Release the instance if the graph has changed
+	if(Instance.IsValid() && !Instance.UsesAnimationGraph(Graph))
 	{
-		Graph->AllocateInstance(Instance, &ModuleInstance);
+		AnimationGraphComponent.ReleaseInstance(Instance);
+	}
 
-		if(!Instance.IsValid())
-		{
-			return;
-		}
+	// Lazily (re-)allocate graph instance if required
+	if(!Instance.IsValid())
+	{
+		Instance = AnimationGraphComponent.AllocateInstance(Graph);
 	}
 
 	if(!Instance.IsValid())
@@ -104,8 +108,8 @@ FRigUnit_AnimNextRunAnimationGraph_Execute()
 	MemStack.Alloc(size_t(FPageAllocator::SmallPageSize) + 1, 16);
 
 	IAnimNextModuleInterface& AnimNextModule = IAnimNextModuleInterface::Get();
-	AnimNextModule.UpdateGraph(Instance, ExecuteContext.GetDeltaTime(), InputEventList, OutputEventList);
-	AnimNextModule.EvaluateGraph(Instance, RefPose, LOD, Result);
+	AnimNextModule.UpdateGraph(*Instance.GetImpl(), ExecuteContext.GetDeltaTime(), InputEventList, OutputEventList);
+	AnimNextModule.EvaluateGraph(*Instance.GetImpl(), RefPose, LOD, Result);
 
 	// We might have appended new input/output events, append them
 	{

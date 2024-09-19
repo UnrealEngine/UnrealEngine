@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "IAnimNextModuleInterface.h"
 
-struct FAnimNextGraphInstancePtr;
+struct FAnimNextGraphInstance;
 struct FAnimNextVariableBindingData;
 
 namespace UE::AnimNext
@@ -29,8 +29,8 @@ public:
 	// IAnimNextModuleInterface interface
 	virtual void RegisterAnimNextAnimGraph(const IAnimNextAnimGraph& InAnimGraphImpl) override;
 	virtual void UnregisterAnimNextAnimGraph() override;
-	virtual void UpdateGraph(const FAnimNextGraphInstancePtr& GraphInstance, float DeltaTime, FTraitEventList& InputEventList, FTraitEventList& OutputEventList) override;
-	virtual void EvaluateGraph(const FAnimNextGraphInstancePtr& GraphInstance, const FReferencePose& RefPose, int32 GraphLODLevel, FAnimNextGraphLODPose& OutputPose) const override;
+	virtual void UpdateGraph(FAnimNextGraphInstance& GraphInstance, float DeltaTime, FTraitEventList& InputEventList, FTraitEventList& OutputEventList) override;
+	virtual void EvaluateGraph(FAnimNextGraphInstance& GraphInstance, const FReferencePose& RefPose, int32 GraphLODLevel, FAnimNextGraphLODPose& OutputPose) const override;
 
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS
 	void ListNodeTemplates(const TArray<FString>& Args);

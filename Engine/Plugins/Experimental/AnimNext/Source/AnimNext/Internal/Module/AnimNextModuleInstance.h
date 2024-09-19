@@ -11,6 +11,7 @@
 #include "TraitCore/TraitEvent.h"
 #include "TraitCore/TraitEventList.h"
 #include "Module/ModuleHandle.h"
+#include "Module/ModuleInstanceComponent.h"
 #include "AnimNextModuleInstance.generated.h"
 
 struct FAnimNextModuleInstance;
@@ -47,6 +48,11 @@ namespace UE::AnimNext::Private
 {
 	// Pre-caches all possible module event info for events that have been predefined in code  
 	extern void CacheAllModuleEvents();
+}
+
+namespace UE::AnimNext
+{
+	using ModuleInstanceComponentMapType = TMap<FName, TSharedPtr<FModuleInstanceComponent>>;
 }
 
 // Root memory owner of a parameterized schedule 
@@ -91,6 +97,24 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 
 	// Get the module that this instance represents
 	ANIMNEXT_API const UAnimNextModule* GetModule() const;
+	
+	// Returns a typed module instance component, creating it lazily the first time it is queried
+	template<class ComponentType>
+	ComponentType& GetComponent();
+
+	// Returns a typed module instance component pointer if found or nullptr otherwise
+	template<class ComponentType>
+	ComponentType* TryGetComponent();
+
+	// Returns a typed module instance component pointer if found or nullptr otherwise
+	template<class ComponentType>
+	const ComponentType* TryGetComponent() const;
+
+	// Returns a pointer to the specified component, or nullptr if not found
+	UE::AnimNext::FModuleInstanceComponent* TryGetComponent(int32 ComponentNameHash, FName ComponentName) const;
+
+	// Adds the specified component and returns a reference to it
+	UE::AnimNext::FModuleInstanceComponent& AddComponent(int32 ComponentNameHash, FName ComponentName, TSharedPtr<UE::AnimNext::FModuleInstanceComponent>&& Component);
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// Get the debug draw interface
@@ -131,6 +155,9 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	// TODO: Move this to a 'module component' once that code is checked in
 	TUniquePtr<UE::AnimNext::Debug::FDebugDraw> DebugDraw;
 #endif
+
+	// Components of this module
+	UE::AnimNext::ModuleInstanceComponentMapType Components; 
 
 	enum class ERunState : uint8
 	{
@@ -173,3 +200,35 @@ struct TStructOpsTypeTraits<FAnimNextModuleInstance> : public TStructOpsTypeTrai
 		WithCopy = false
 	};
 };
+
+template<class ComponentType>
+ComponentType& FAnimNextModuleInstance::GetComponent()
+{
+	const FName ComponentName = ComponentType::StaticComponentName();
+	const int32 ComponentNameHash = GetTypeHash(ComponentName);
+
+	if (UE::AnimNext::FModuleInstanceComponent* Component = TryGetComponent(ComponentNameHash, ComponentName))
+	{
+		return *static_cast<ComponentType*>(Component);
+	}
+
+	return static_cast<ComponentType&>(AddComponent(ComponentNameHash, ComponentName, MakeShared<ComponentType>(*this)));
+}
+
+template<class ComponentType>
+ComponentType* FAnimNextModuleInstance::TryGetComponent()
+{
+	const FName ComponentName = ComponentType::StaticComponentName();
+	const int32 ComponentNameHash = GetTypeHash(ComponentName);
+
+	return static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName));
+}
+
+template<class ComponentType>
+const ComponentType* FAnimNextModuleInstance::TryGetComponent() const
+{
+	const FName ComponentName = ComponentType::StaticComponentName();
+	const int32 ComponentNameHash = GetTypeHash(ComponentName);
+
+	return static_cast<ComponentType*>(TryGetComponent(ComponentNameHash, ComponentName));
+}

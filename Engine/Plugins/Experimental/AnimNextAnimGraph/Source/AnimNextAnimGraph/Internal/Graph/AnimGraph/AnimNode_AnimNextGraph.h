@@ -4,8 +4,7 @@
 
 #include "Animation/AnimNode_CustomProperty.h"
 #include "Graph/AnimNextAnimationGraph.h"
-#include "Graph/AnimNextGraphInstancePtr.h"
-#include "TraitCore/TraitPtr.h"
+#include "Graph/AnimNextGraphInstance.h"
 #include "AnimNode_AnimNextGraph.generated.h"
 
 /**
@@ -44,8 +43,7 @@ private:
 	TObjectPtr<UAnimNextAnimationGraph> AnimationGraph;
 
 	// Our graph instance, we own it
-	UPROPERTY()
-	FAnimNextGraphInstancePtr GraphInstance;
+	TSharedPtr<FAnimNextGraphInstance> GraphInstance;
 
 	/*
 	 * Max LOD that this node is allowed to run
@@ -62,6 +60,7 @@ protected:
 public:
 
 	void PostSerialize(const FArchive& Ar);
+	void AddStructReferencedObjects(class FReferenceCollector& Collector);
 
 	friend class UAnimGraphNode_AnimNextGraph;
 };
@@ -73,5 +72,6 @@ struct TStructOpsTypeTraits<FAnimNode_AnimNextGraph> : public TStructOpsTypeTrai
 	{
 		WithCopy = false,
 		WithPostSerialize = true,
+		WithAddStructReferencedObjects = true,
 	};
 };

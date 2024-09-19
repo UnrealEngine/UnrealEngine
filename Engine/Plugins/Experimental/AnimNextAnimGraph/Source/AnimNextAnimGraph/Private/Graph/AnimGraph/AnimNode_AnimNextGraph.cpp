@@ -13,6 +13,7 @@
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "EvaluationVM/EvaluationVM.h"
+#include "Graph/AnimNextGraphInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_AnimNextGraph)
 
@@ -61,7 +62,7 @@ void FAnimNode_AnimNextGraph::Update_AnyThread(const FAnimationUpdateContext& Co
 
 		UE::AnimNext::FTraitEventList InputEventList;
 		UE::AnimNext::FTraitEventList OutputEventList;
-		UE::AnimNext::UpdateGraph(GraphInstance, Context.GetDeltaTime(), InputEventList, OutputEventList);
+		UE::AnimNext::UpdateGraph(*GraphInstance.Get(), Context.GetDeltaTime(), InputEventList, OutputEventList);
 	}
 
 	FAnimNode_CustomProperty::Update_AnyThread(Context);
@@ -77,9 +78,16 @@ void FAnimNode_AnimNextGraph::Initialize_AnyThread(const FAnimationInitializeCon
 
 	SourceLink.Initialize(Context);
 
-	if (!GraphInstance.IsValid() && AnimationGraph)
+	// Release the instance if the graph has changed
+	if(GraphInstance.IsValid() && !GraphInstance->UsesAnimationGraph(AnimationGraph))
 	{
-		AnimationGraph->AllocateInstance(GraphInstance);
+		GraphInstance.Reset();
+	}
+
+	// Lazily (re-)allocate graph instance if required
+	if(!GraphInstance.IsValid())
+	{
+		GraphInstance = AnimationGraph->AllocateInstance();
 	}
 
 	FAnimNode_CustomProperty::Initialize_AnyThread(Context);
@@ -115,7 +123,7 @@ void FAnimNode_AnimNextGraph::Evaluate_AnyThread(FPoseContext& Output)
 		ResultPose.LODPose = FLODPoseHeap(RefPose, LODLevel, true, Output.ExpectsAdditivePose());
 
 		{
-			const FEvaluationProgram EvaluationProgram = UE::AnimNext::EvaluateGraph(GraphInstance);
+			const FEvaluationProgram EvaluationProgram = UE::AnimNext::EvaluateGraph(*GraphInstance.Get());
 
 			FEvaluationVM EvaluationVM(EEvaluationFlags::All, RefPose, LODLevel);
 			bool bHasValidOutput = false;
@@ -172,6 +180,15 @@ void FAnimNode_AnimNextGraph::PostSerialize(const FArchive& Ar)
 		{
 			//AnimNextGraph->Initialize();
 		}
+	}
+}
+
+void FAnimNode_AnimNextGraph::AddStructReferencedObjects(FReferenceCollector& Collector)
+{
+	if(GraphInstance.IsValid())
+	{
+		FAnimNextGraphInstance* ImplPtr = GraphInstance.Get();
+		Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), ImplPtr);
 	}
 }
 

@@ -5,6 +5,7 @@
 #include "TraitCore/ExecutionContext.h"
 #include "TraitInterfaces/IHierarchy.h"
 #include "AnimNextAnimGraphStats.h"
+#include "Graph/AnimNextGraphInstance.h"
 
 DEFINE_STAT(STAT_AnimNext_EvaluateGraph);
 
@@ -88,7 +89,7 @@ namespace UE::AnimNext
 		}
 	};
 
-	FEvaluationProgram EvaluateGraph(const FAnimNextGraphInstancePtr& GraphInstance)
+	FEvaluationProgram EvaluateGraph(const FAnimNextGraphInstance& GraphInstance)
 	{
 		return EvaluateGraph(GraphInstance.GetGraphRootPtr());
 	}

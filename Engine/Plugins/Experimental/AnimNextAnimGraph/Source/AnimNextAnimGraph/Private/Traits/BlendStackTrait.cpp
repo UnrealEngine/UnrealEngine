@@ -61,7 +61,7 @@ namespace UE::AnimNext
 
 	void FBlendStackCoreTrait::FGraphState::Terminate()
 	{
-		Instance.Release();
+		Instance.Reset();
 		ChildPtr.Reset();
 		bNewlyCreated = false;
 		State = FBlendStackCoreTrait::EGraphState::Inactive;
@@ -151,8 +151,8 @@ namespace UE::AnimNext
 
 			//@TODO: Remove or implement entry points once we decide if we still need them.
 			static const FName EntryPoint = NAME_None;
-			Graph.Request.AnimationGraph->AllocateInstance(Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), Graph.Instance, EntryPoint);
-			Graph.ChildPtr = Graph.Instance.GetGraphRootPtr();
+			Graph.Instance = Graph.Request.AnimationGraph->AllocateInstance(nullptr, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), EntryPoint);
+			Graph.ChildPtr = Graph.Instance->GetGraphRootPtr();
 		}
 	}
 
@@ -264,6 +264,8 @@ namespace UE::AnimNext
 		for (FBlendStackCoreTrait::FGraphState& Graph : InstanceData->ChildGraphs)
 		{
 			Collector.AddReferencedObject(Graph.Request.AnimationGraph);
+			FAnimNextGraphInstance* ImplPtr = Graph.Instance.Get();
+			Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), ImplPtr);
 		}
 	}
 
@@ -304,7 +306,7 @@ namespace UE::AnimNext
 			}
 			
 			// binding 
-			Graph.Instance.BindPublicVariables(PayloadVariableBindings);
+			Graph.Instance->BindPublicVariables(PayloadVariableBindings);
 			
 			// uninitializing the FDataInterfaceStructAdapter(s)
 			for (int32 PayloadIndex = 0; PayloadIndex < NumPayloads; ++PayloadIndex)

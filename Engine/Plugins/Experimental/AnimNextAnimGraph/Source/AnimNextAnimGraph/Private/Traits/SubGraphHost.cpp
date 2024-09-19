@@ -57,7 +57,7 @@ namespace UE::AnimNext
 			else
 			{
 				// Even if the slot is inactive, we queue an empty handle
-				Children.Add(SubGraphEntry.GraphInstance.GetGraphRootPtr());
+				Children.Add(SubGraphEntry.GraphInstance.IsValid() ? SubGraphEntry.GraphInstance->GetGraphRootPtr() : FTraitPtr());
 			}
 		}
 	}
@@ -150,6 +150,11 @@ namespace UE::AnimNext
 		for (int32 SubGraphIndex = 0; SubGraphIndex < NumSubGraphs; ++SubGraphIndex)
 		{
 			const FSubGraphSlot& SubGraphSlot = InstanceData->SubGraphSlots[SubGraphIndex];
+			if(SubGraphSlot.AnimationGraph == nullptr || !SubGraphSlot.GraphInstance.IsValid())
+			{
+				continue;
+			}
+
 			const float BlendWeight = DiscreteBlendTrait.GetBlendWeight(Context, SubGraphIndex);
 
 			FTraitUpdateState SubGraphTraitState = TraitState
@@ -157,7 +162,7 @@ namespace UE::AnimNext
 				.AsBlendingOut(SubGraphIndex != InstanceData->CurrentlyActiveSubGraphIndex)
 				.AsNewlyRelevant(!SubGraphSlot.bWasRelevant);
 
-			TraversalQueue.Push(SubGraphSlot.GraphInstance.GetGraphRootPtr(), SubGraphTraitState);
+			TraversalQueue.Push(SubGraphSlot.GraphInstance->GetGraphRootPtr(), SubGraphTraitState);
 		}
 	}
 
@@ -210,7 +215,7 @@ namespace UE::AnimNext
 
 			if (SubGraphEntry.State == ESlotState::ActiveWithGraph)
 			{
-				SubGraphEntry.AnimationGraph->AllocateInstance(Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), SubGraphEntry.GraphInstance, SubGraphEntry.EntryPoint);
+				SubGraphEntry.GraphInstance = SubGraphEntry.AnimationGraph->AllocateInstance(nullptr, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), SubGraphEntry.EntryPoint);
 			}
 		}
 	}
@@ -226,7 +231,7 @@ namespace UE::AnimNext
 
 			if (SubGraphEntry.State == ESlotState::ActiveWithGraph)
 			{
-				SubGraphEntry.GraphInstance.Release();
+				SubGraphEntry.GraphInstance.Reset();
 			}
 
 			SubGraphEntry.State = ESlotState::Inactive;
@@ -242,7 +247,9 @@ namespace UE::AnimNext
 
 		for (FSubGraphSlot& SubGraphEntry : InstanceData->SubGraphSlots)
 		{
-			Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstancePtr::StaticStruct(), &SubGraphEntry.GraphInstance);
+			Collector.AddReferencedObject(SubGraphEntry.AnimationGraph);
+			FAnimNextGraphInstance* ImplPtr = SubGraphEntry.GraphInstance.Get();
+			Collector.AddPropertyReferencesWithStructARO(FAnimNextGraphInstance::StaticStruct(), ImplPtr);
 		}
 	}
 }

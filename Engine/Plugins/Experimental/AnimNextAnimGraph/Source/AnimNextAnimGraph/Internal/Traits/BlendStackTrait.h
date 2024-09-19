@@ -101,7 +101,7 @@ namespace UE::AnimNext
 			IBlendStack::FGraphRequest Request;
 
 			// The graph instance
-			FAnimNextGraphInstancePtr Instance;
+			TSharedPtr<FAnimNextGraphInstance> Instance;
 
 			// Our child handle
 			// Weak handle to the graph instance's root

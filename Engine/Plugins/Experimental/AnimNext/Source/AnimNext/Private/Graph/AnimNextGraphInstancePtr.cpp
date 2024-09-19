@@ -7,6 +7,11 @@
 
 FAnimNextGraphInstancePtr::FAnimNextGraphInstancePtr() = default;
 
+FAnimNextGraphInstancePtr::FAnimNextGraphInstancePtr(const TSharedRef<FAnimNextGraphInstance>& InInstance)
+	: Impl(InInstance)
+{
+}
+
 FAnimNextGraphInstancePtr::~FAnimNextGraphInstancePtr()
 {
 	Release();
@@ -19,86 +24,124 @@ void FAnimNextGraphInstancePtr::Release()
 
 bool FAnimNextGraphInstancePtr::IsValid() const
 {
-	return Impl && Impl->IsValid();
+	if(TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin())
+	{
+		return PinnedImpl->IsValid();
+	}
+	return false;
 }
 
 const UAnimNextAnimationGraph* FAnimNextGraphInstancePtr::GetAnimationGraph() const
 {
-	return Impl->GetAnimationGraph();
+	if(TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin())
+	{
+		return PinnedImpl->GetAnimationGraph();
+	}
+	return nullptr;
 }
 
 UE::AnimNext::FWeakTraitPtr FAnimNextGraphInstancePtr::GetGraphRootPtr() const
 {
-	return Impl ? Impl->GetGraphRootPtr() : UE::AnimNext::FWeakTraitPtr();
+	if(TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin())
+	{
+		return PinnedImpl->GetGraphRootPtr();
+	}
+	return UE::AnimNext::FWeakTraitPtr();
 }
 
 FAnimNextGraphInstance* FAnimNextGraphInstancePtr::GetImpl() const
 {
-	return Impl.Get();
+	if(TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin())
+	{
+		return PinnedImpl.Get();
+	}
+	return nullptr;
 }
 
 bool FAnimNextGraphInstancePtr::UsesAnimationGraph(const UAnimNextAnimationGraph* InAnimationGraph) const
 {
-	return Impl ? Impl->UsesAnimationGraph(InAnimationGraph) : false;
+	if(TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin())
+	{
+		return PinnedImpl->UsesAnimationGraph(InAnimationGraph);
+	}
+	return false;
 }
 
 bool FAnimNextGraphInstancePtr::IsRoot() const
 {
-	return Impl ? Impl->IsRoot() : true;
+	if(TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin())
+	{
+		return PinnedImpl->IsRoot();
+	}
+	return false;
 }
 
 bool FAnimNextGraphInstancePtr::HasUpdated() const
 {
-	return Impl ? Impl->HasUpdated() : false;
+	if(TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin())
+	{
+		return PinnedImpl->HasUpdated();
+	}
+	return false;
 }
 
 void FAnimNextGraphInstancePtr::AddStructReferencedObjects(FReferenceCollector& Collector)
 {
-	if (Impl)
+	if(TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin())
 	{
-		FAnimNextGraphInstance* ImplPtr = Impl.Get();
+		FAnimNextGraphInstance* ImplPtr = PinnedImpl.Get();
 		Collector.AddPropertyReferences(FAnimNextGraphInstance::StaticStruct(), ImplPtr);
-		Impl->AddStructReferencedObjects(Collector);
+		PinnedImpl->AddStructReferencedObjects(Collector);
 	}
 }
 
 UE::AnimNext::FGraphInstanceComponent* FAnimNextGraphInstancePtr::TryGetComponent(int32 ComponentNameHash, FName ComponentName) const
 {
-	return Impl ? Impl->TryGetComponent(ComponentNameHash, ComponentName) : nullptr;
+	if(TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin())
+	{
+		return PinnedImpl->TryGetComponent(ComponentNameHash, ComponentName);
+	}
+	return nullptr;
 }
 
 UE::AnimNext::FGraphInstanceComponent& FAnimNextGraphInstancePtr::AddComponent(int32 ComponentNameHash, FName ComponentName, TSharedPtr<UE::AnimNext::FGraphInstanceComponent>&& Component)
 {
-	check(Impl);
-	return Impl->AddComponent(ComponentNameHash, ComponentName, MoveTemp(Component));
+	TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin();
+	check(PinnedImpl);
+	return PinnedImpl->AddComponent(ComponentNameHash, ComponentName, MoveTemp(Component));
 }
 
 GraphInstanceComponentMapType::TConstIterator FAnimNextGraphInstancePtr::GetComponentIterator() const
 {
-	check(Impl);
-	return Impl->GetComponentIterator();
+	TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin();
+	check(PinnedImpl);
+	return PinnedImpl->GetComponentIterator();
 }
 
 void FAnimNextGraphInstancePtr::Update() const
 {
-	check(Impl);
-	Impl->Update();
+	TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin();
+	check(PinnedImpl);
+	PinnedImpl->Update();
 }
 
 FRigVMExtendedExecuteContext& FAnimNextGraphInstancePtr::GetExtendedExecuteContext() const
 {
-	check(Impl);
-	return Impl->GetExtendedExecuteContext();
+	TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin();
+	check(PinnedImpl);
+	return PinnedImpl->GetExtendedExecuteContext();
 }
 
 bool FAnimNextGraphInstancePtr::RequiresPublicVariableBinding() const
 {
-	check(Impl);
-	return Impl->PublicVariablesState == FAnimNextGraphInstance::EPublicVariablesState::Unbound;
+	TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin();
+	check(PinnedImpl);
+	return PinnedImpl->PublicVariablesState == FAnimNextGraphInstance::EPublicVariablesState::Unbound;
 }
 
 void FAnimNextGraphInstancePtr::BindPublicVariables(TConstArrayView<UE::AnimNext::IDataInterfaceHost*> InHosts) const
 {
-	check(Impl);
-	return Impl->BindPublicVariables(InHosts);
+	TSharedPtr<FAnimNextGraphInstance> PinnedImpl = Impl.Pin();
+	check(PinnedImpl);
+	return PinnedImpl->BindPublicVariables(InHosts);
 }

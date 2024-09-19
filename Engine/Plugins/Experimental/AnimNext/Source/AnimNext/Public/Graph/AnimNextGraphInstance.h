@@ -30,6 +30,8 @@ namespace UE::AnimNext
 	struct FGraphInstanceComponent;
 	struct FLatentPropertyHandle;
 	struct FTraitStackBinding;
+	struct FPlayAnimSlotTrait;
+	struct FBlendStackCoreTrait;
 }
 
 using GraphInstanceComponentMapType = TMap<FName, TSharedPtr<UE::AnimNext::FGraphInstanceComponent>>;
@@ -192,6 +194,8 @@ private:
 	friend UE::AnimNext::FExecutionContext;
 	friend FAnimNextGraphInstancePtr;
 	friend UE::AnimNext::FTraitStackBinding;
+	friend UE::AnimNext::FPlayAnimSlotTrait;
+	friend UE::AnimNext::FBlendStackCoreTrait;
 };
 
 template<>
