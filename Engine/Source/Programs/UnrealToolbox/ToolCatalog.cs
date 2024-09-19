@@ -685,13 +685,13 @@ namespace UnrealToolbox
 			// Try to delete all the deployment directories
 			foreach (DirectoryInfo deleteDeploymentDir in deleteDeploymentDirs)
 			{
-				result &= TryDeleteDir(deleteDeploymentDir, true);
+				result &= ForceDeleteDir(deleteDeploymentDir);
 			}
 
 			// Try to delete all the tool directories if they're empty
 			foreach (DirectoryInfo deleteToolDir in deleteToolDirs)
 			{
-				result &= TryDeleteDir(deleteToolDir, false);
+				result &= TryDeleteDir(deleteToolDir);
 			}
 
 			return result;
@@ -711,11 +711,25 @@ namespace UnrealToolbox
 			}
 		}
 
-		bool TryDeleteDir(DirectoryInfo dirInfo, bool recursive)
+		bool ForceDeleteDir(DirectoryInfo dirInfo)
 		{
 			try
 			{
-				dirInfo.Delete(recursive);
+				FileUtils.ForceDeleteDirectory(dirInfo);
+				return true;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogWarning(ex, "Unable to delete directory {DirName}: {Message}", dirInfo.FullName, ex.Message);
+				return false;
+			}
+		}
+
+		bool TryDeleteDir(DirectoryInfo dirInfo)
+		{
+			try
+			{
+				dirInfo.Delete(false);
 				return true;
 			}
 			catch (Exception ex)

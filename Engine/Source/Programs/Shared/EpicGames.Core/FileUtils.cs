@@ -543,15 +543,19 @@ namespace EpicGames.Core
 			{
 				dirName = RawPathPrefix + dirName;
 			}
+			if (!dirName.EndsWith("\\"))
+			{
+				dirName += "\\";
+			}
 
-			IntPtr hFind = FindFirstFileW(dirName + "\\*", ref findData);
+			IntPtr hFind = FindFirstFileW(dirName + "*", ref findData);
 			if (hFind != INVALID_HANDLE_VALUE)
 			{
 				try
 				{
 					for (; ; )
 					{
-						string fullName = dirName + "\\" + findData.cFileName;
+						string fullName = dirName + findData.cFileName;
 						if ((findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
 						{
 							if (findData.cFileName != "." && findData.cFileName != "..")
