@@ -760,6 +760,13 @@ FViewMatrices::FViewMatrices(const FMinimalInitializer& Initializer) : FViewMatr
 	Init(Initializer);
 }
 
+FSceneViewOwner::FSceneViewOwner(const AActor* InActor)
+	: ActorUniqueId(InActor ? InActor->GetUniqueID() : 0)
+#if !UE_STATE_STREAM
+	, Actor(InActor)
+#endif
+{
+}
 
 static void SetupViewFrustum(FSceneView& View)
 {

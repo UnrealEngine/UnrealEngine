@@ -1393,12 +1393,16 @@ void UWorldPartitionSubsystem::Draw(UCanvas* Canvas, class APlayerController* PC
 		return;
 	}
 
+#if !UE_STATE_STREAM // TODO: This needs to be fixed
+
 	// Filter out views that don't match our world
 	if (!GetWorld()->IsNetMode(NM_DedicatedServer) && !UWorldPartition::IsSimulating(false) &&
 		(Canvas->SceneView->ViewActor == nullptr || Canvas->SceneView->ViewActor->GetWorld() != GetWorld()))
 	{
 		return;
 	}
+
+#endif
 
 	// When GDrawWorldPartitionIndex < 0, draw all world partitions
 	const int32 WPDrawCount = (GDrawWorldPartitionIndex < 0) ? RegisteredWorldPartitions.Num() : 1;

@@ -14,6 +14,7 @@
 #include "PrimitiveComponentId.h"
 #include "RendererInterface.h"
 #include "RenderResource.h"
+#include "SceneViewOwner.h"
 #include "ShowFlags.h"
 #include "StereoRendering.h"
 #include "StereoRenderUtils.h"
@@ -174,7 +175,7 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 {
 	const FSceneViewFamily* ViewFamily;
 	FSceneViewStateInterface* SceneViewStateInterface;
-	const AActor* ViewActor;
+	FSceneViewOwner ViewActor; // TODO: Rename to ViewOwner
 	int32 PlayerIndex;
 	FViewElementDrawer* ViewElementDrawer;
 
@@ -259,7 +260,6 @@ struct FSceneViewInitOptions : public FSceneViewProjectionData
 	FSceneViewInitOptions()
 		: ViewFamily(NULL)
 		, SceneViewStateInterface(NULL)
-		, ViewActor(NULL)
 		, PlayerIndex(INDEX_NONE)
 		, ViewElementDrawer(NULL)
 		, BackgroundColor(FLinearColor::Transparent)
@@ -1323,7 +1323,7 @@ public:
 	FSceneViewInitOptions SceneViewInitOptions;
 
 	/** The actor which is being viewed from. */
-	const AActor* ViewActor;
+	FSceneViewOwner ViewActor; // TODO: Rename to ViewOwner
 	 
 	/** Player index this view is associated with or INDEX_NONE. */
 	int32 PlayerIndex;

@@ -242,7 +242,7 @@ void FPPMChainGraphSceneViewExtension::GatherChainGraphProxies
 
 			if (PPMChainGraphComponent->CameraViewHandlingMode == ECameraViewHandling::IgnoreCameraViews)
 			{
-				if (Camera == InView.ViewActor)
+				if (Camera.Get() == InView.ViewActor)
 				{
 					bCameraOptionIsValid = false;
 					break;
@@ -250,7 +250,7 @@ void FPPMChainGraphSceneViewExtension::GatherChainGraphProxies
 			}
 			else
 			{
-				if (Camera == InView.ViewActor)
+				if (Camera.Get() == InView.ViewActor)
 				{
 					bCameraOptionIsValid = true;
 					break;

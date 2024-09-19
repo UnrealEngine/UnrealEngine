@@ -365,7 +365,7 @@ void FLensDistortionSceneViewExtension::InvertDistortionMap_RenderThread(FRDGBui
 
 void FLensDistortionSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
 {
-	if (const ACameraActor* CameraActor = Cast<const ACameraActor>(InView.ViewActor))
+	if (const ACameraActor* CameraActor = Cast<const ACameraActor>(InView.ViewActor.Get()))
 	{
 		FDisplacementMapBlendingParams BlendState;
 		{

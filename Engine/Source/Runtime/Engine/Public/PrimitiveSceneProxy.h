@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SceneViewOwner.h"
 #include "Stats/Stats.h"
 #include "Misc/MemStack.h"
 #include "PrimitiveViewRelevance.h"
@@ -754,7 +755,7 @@ public:
 	inline bool SinglePassGDME() const { return bSinglePassGDME; }
 	inline bool IsCollisionEnabled() const { return bCollisionEnabled; }
 	inline bool IsHovered() const { return bHovered; }
-	inline bool IsOwnedBy(const AActor* Actor) const { return Owners.Find(Actor) != INDEX_NONE; }
+	inline bool IsOwnedBy(const FSceneViewOwner& Owner) const { return Owner.IsPartOf(Owners); }
 	inline bool HasViewDependentDPG() const { return bUseViewOwnerDepthPriorityGroup; }
 	inline bool HasStaticLighting() const { return bStaticLighting; }
 	inline bool NeedsUnbuiltPreviewLighting() const { return bNeedsUnbuiltPreviewLighting; }
@@ -1557,8 +1558,8 @@ protected:
 	TArray<ERuntimeVirtualTextureMaterialType> RuntimeVirtualTextureMaterialTypes;
 
 private:
-	/** The hierarchy of owners of this primitive.  These must not be dereferenced on the rendering thread, but the pointer values can be used for identification.  */
-	TArray<const AActor*> Owners;
+	/** The hierarchy of owners of this primitive. This array contains the unique id of actors.  */
+	TArray<uint32> Owners;
 
 	/** The primitive's local to world transform. */
 	FMatrix LocalToWorld;

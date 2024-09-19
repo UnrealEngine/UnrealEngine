@@ -330,7 +330,7 @@ void FPrimitiveSceneProxyDesc::InitializeFrom(const UPrimitiveComponent* InCompo
 			// Make a list of the actors which directly or indirectly own the InComponent.
 			for(const AActor* CurrentOwner = ActorOwner;CurrentOwner;CurrentOwner = CurrentOwner->GetOwner())
 			{
-				ActorOwners.Add(CurrentOwner);
+				ActorOwners.Add(CurrentOwner->GetUniqueID());
 			}
 		}
 		
@@ -1555,7 +1555,7 @@ bool FPrimitiveSceneProxy::IsShown(const FSceneView* View) const
 			return false;
 		}
 
-		const bool bOwnersContain = !Owners.IsEmpty() && Owners.Contains(View->ViewActor);
+		const bool bOwnersContain = View->ViewActor.IsPartOf(Owners);
 		if (bOnlyOwnerSee && !bOwnersContain)
 		{
 			return false;
@@ -1639,7 +1639,7 @@ bool FPrimitiveSceneProxy::IsShadowCast(const FSceneView* View) const
 
 		// In the OwnerSee cases, we still want to respect hidden shadows...
 		// This assumes that bCastHiddenShadow trumps the owner see flags.
-		const bool bOwnersContain = Owners.Contains(View->ViewActor);
+		const bool bOwnersContain = View->ViewActor.IsPartOf(Owners);
 		if (bOnlyOwnerSee && !bOwnersContain)
 		{
 			return false;

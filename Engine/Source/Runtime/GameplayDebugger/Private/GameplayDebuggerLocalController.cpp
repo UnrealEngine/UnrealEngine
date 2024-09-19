@@ -232,7 +232,7 @@ void UGameplayDebuggerLocalController::OnDebugDraw(UCanvas* Canvas, APlayerContr
 		RebuildDataPackMap();
 	}
 
-	if (Canvas->SceneView->ViewActor == nullptr)
+	if (!Canvas->SceneView->ViewActor.IsSet())
 	{
 		CachedReplicator->SetViewPoint(Canvas->SceneView->ViewLocation, Canvas->SceneView->ViewRotation.Vector());
 	}

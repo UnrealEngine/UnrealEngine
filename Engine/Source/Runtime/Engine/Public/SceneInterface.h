@@ -9,6 +9,7 @@
 #include "RenderGraphFwd.h"
 #include "Engine/EngineTypes.h"
 #include "PrimitiveComponentId.h"
+#include "SceneViewOwner.h"
 #include "ShowFlags.h"
 
 class AWorldSettings;
@@ -702,7 +703,7 @@ public:
 		TSet<FPrimitiveComponentId> HiddenPrimitives;
 		TOptional<TSet<FPrimitiveComponentId>> ShowOnlyPrimitives;
 		FEngineShowFlags EngineShowFlags;
-		const AActor* ViewActor = nullptr;
+		FSceneViewOwner ViewActor;
 		class FSceneViewStateInterface* ViewStateInterface = nullptr;
 		int32 PostVolumeUserFlags = 0;						// UserFlags from Post Process Volume, used if bOverridesPostVolumeUserFlags set, allows per-view material overrides
 		bool bIsSceneCapture = false;

@@ -177,7 +177,7 @@ struct FPrimitiveSceneProxyDesc
 	UWorld* World = nullptr;	
 
 	// Only used by actors for now, explicitly intended to be moved to the FPrimitiveSceneProxy
-	mutable TArray<const AActor*> ActorOwners;	
+	mutable TArray<uint32> ActorOwners;	
 	const FCustomPrimitiveData* CustomPrimitiveData = nullptr;
 	FSceneInterface* Scene = nullptr;
 	IPrimitiveComponent* PrimitiveComponentInterface = nullptr;
