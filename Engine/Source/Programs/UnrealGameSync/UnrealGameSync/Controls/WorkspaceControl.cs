@@ -3777,6 +3777,7 @@ namespace UnrealGameSync
 				if (_workspace.CurrentChangeNumber != -1)
 				{
 					programsLine.AddLink("Unreal Editor", FontStyle.Regular, () => { LaunchEditor(); });
+					programsLine.AddLink(" \u25BE", FontStyle.Regular, () => { ModifyEditorArguments(); });
 					programsLine.AddText("  |  ");
 				}
 
