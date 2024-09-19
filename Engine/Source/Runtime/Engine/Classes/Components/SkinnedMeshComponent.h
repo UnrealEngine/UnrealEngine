@@ -245,7 +245,7 @@ using FExternalMorphSets = TMap<int32, TSharedPtr<FExternalMorphSet>>;
  * @see USkeletalMeshComponent
 */
 UCLASS(hidecategories=Object, config=Engine, editinlinenew, abstract, MinimalAPI)
-class USkinnedMeshComponent : public UMeshComponent, public ILODSyncInterface
+class USkinnedMeshComponent : public UMeshComponent, public ILODSyncInterface, public IClothSimulationDataProvider
 {
 	GENERATED_UCLASS_BODY()
 
@@ -322,6 +322,8 @@ protected:
 	/** Object containing state for the bound MeshDeformer. */
 	UPROPERTY(Transient)
 	FMeshDeformerInstanceSet MeshDeformerInstances;
+public:
+	const FMeshDeformerInstanceSet& GetMeshDeformerInstances() const { return MeshDeformerInstances; }
 
 private:
 	/** Initializes the MeshDeformerInstances property */
@@ -940,7 +942,7 @@ public:
 	ENGINE_API FSkeletalMeshRenderData* GetSkeletalMeshRenderData() const;
 
 	/** Override this function to pass on cloth simulation data (or any deformable using the cloth pipeline) to the skeletal renderer. */
-	ENGINE_API virtual void GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutClothBlendWeight);
+	ENGINE_API virtual void GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutClothBlendWeight) const override;
 
 	/** 
 	 * Override the Physics Asset of the mesh. It uses SkeletalMesh.PhysicsAsset, but if you'd like to override use this function
@@ -1286,7 +1288,7 @@ public:
 	 *
 	 * @return true if should CPU skin. false otherwise
 	 */
-	ENGINE_API virtual bool ShouldCPUSkin();
+	ENGINE_API virtual bool ShouldCPUSkin() const;
 
 	/**
 	 * Getter for bCPUSkinning member variable

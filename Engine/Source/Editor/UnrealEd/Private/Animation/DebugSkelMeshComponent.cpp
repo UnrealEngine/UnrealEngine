@@ -706,7 +706,7 @@ void UDebugSkelMeshComponent::EnablePreview(bool bEnable, UAnimationAsset* Previ
 	}
 }
 
-bool UDebugSkelMeshComponent::ShouldCPUSkin()
+bool UDebugSkelMeshComponent::ShouldCPUSkin() const
 {
 	return 	GetCPUSkinningEnabled() || bDrawBoneInfluences || bDrawNormals || bDrawTangents || bDrawBinormals || bDrawMorphTargetVerts;
 }

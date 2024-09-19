@@ -104,7 +104,7 @@ static FAutoConsoleVariableRef CVarSkinnedMeshRenderNanite(
 	)
 );
 
-static bool ShouldRenderNaniteSkinnedMeshes()
+bool ShouldRenderNaniteSkinnedMeshes()
 {
 	return NaniteSkinnedMeshesSupported() && GSkinnedMeshRenderNanite != 0;
 }
@@ -1627,7 +1627,7 @@ bool USkinnedMeshComponent::ShouldNaniteSkin()
 	return ShouldRenderNaniteSkinnedMeshes() && UseNanite(ShaderPlatform) && HasValidNaniteData();
 }
 
-bool USkinnedMeshComponent::ShouldCPUSkin()
+bool USkinnedMeshComponent::ShouldCPUSkin() const
 {
 	return GetCPUSkinningEnabled();
 }
@@ -2547,7 +2547,7 @@ bool USkinnedMeshComponent::GetAlwaysUseMeshDeformer() const
 	return bAlwaysUseMeshDeformer;
 }
 
-static TAutoConsoleVariable<int32> CVarMeshDeformerMaxLod(
+TAutoConsoleVariable<int32> CVarMeshDeformerMaxLod(
 	TEXT("r.MeshDeformerMaxLOD"),
 	-1,
 	TEXT("Don't apply MeshDeformers to SkinnedMeshs above this LOD.\n")
@@ -2576,7 +2576,7 @@ FSkeletalMeshRenderData* USkinnedMeshComponent::GetSkeletalMeshRenderData() cons
 	}
 }
 
-void USkinnedMeshComponent::GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutClothBlendWeight)
+void USkinnedMeshComponent::GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutClothBlendWeight) const
 {
 	OutClothSimulData.Reset();
 	OutLocalToWorld = FMatrix::Identity;
@@ -3783,7 +3783,7 @@ void USkinnedMeshComponent::GetCurrentRefToLocalMatrices(TArray<FMatrix44f>& Out
 			TEXT("GetCurrentRefToLocalMatrices (SkelMesh :%s) input LODIndex (%d) doesn't match with render data size (%d)."),
 			*Asset->GetPathName(), InLodIdx, RenderData->LODRenderData.Num()))
 		{
-			UpdateRefToLocalMatrices(OutRefToLocals, this, RenderData, InLodIdx, ExtraRequiredBoneIndices);
+			UpdateRefToLocalMatrices(OutRefToLocals, FSkinnedMeshSceneProxyDynamicData(this), GetSkinnedAsset(), RenderData, InLodIdx, ExtraRequiredBoneIndices);
 		}
 		else
 		{

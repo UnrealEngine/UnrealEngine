@@ -20,6 +20,7 @@
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Animation/MeshDeformerGeometry.h"
+#include "SkinnedMeshSceneProxyDesc.h"
 
 enum class EGPUSkinCacheEntryMode;
 class FGPUSkinCache;
@@ -73,7 +74,9 @@ public:
 	* @param	InMorphTargetWeights - All morph target weights for the mesh
 	*/
 	ENGINE_API void InitDynamicSkelMeshObjectDataGPUSkin(
-		USkinnedMeshComponent* InMeshComponent,
+		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
+		const FPrimitiveSceneProxy* SceneProxy,
+		const USkinnedAsset* InSkinnedAsset,
 		FSkeletalMeshRenderData* InSkeletalMeshRenderData,
 		FSkeletalMeshObjectGPUSkin* InMeshObject,
 		int32 InLODIndex,
@@ -362,13 +365,14 @@ class FSkeletalMeshObjectGPUSkin : public FSkeletalMeshObject
 {
 public:
 	/** @param	InSkeletalMeshComponent - skeletal mesh primitive we want to render */
-	ENGINE_API FSkeletalMeshObjectGPUSkin(USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+	ENGINE_API FSkeletalMeshObjectGPUSkin(const USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+	ENGINE_API FSkeletalMeshObjectGPUSkin(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
 	ENGINE_API virtual ~FSkeletalMeshObjectGPUSkin();
 
 	//~ Begin FSkeletalMeshObject Interface
-	ENGINE_API virtual void InitResources(USkinnedMeshComponent* InMeshComponent) override;
+	ENGINE_API virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
 	ENGINE_API virtual void ReleaseResources() override;
-	ENGINE_API virtual void Update(int32 LODIndex,USkinnedMeshComponent* InMeshComponent,const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData) override;
+	ENGINE_API virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData) override;
 	ENGINE_API void UpdateDynamicData_RenderThread(FGPUSkinCache* GPUSkinCache, FRHICommandList& RHICmdList, FDynamicSkelMeshObjectDataGPUSkin* InDynamicData, FSceneInterface* Scene, uint64 FrameNumberToPrepare, uint32 RevisionNumber, uint32 PreviousRevisionNumber, bool bRecreating);
 	ENGINE_API virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex,int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
 	ENGINE_API virtual const FVertexFactory* GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const override;
@@ -461,7 +465,7 @@ public:
 	/** Check if a given morph set is active or not. If so, we will process it. */
 	ENGINE_API bool IsExternalMorphSetActive(int32 MorphSetID, const FExternalMorphSet& MorphSet) const;
 
-	ENGINE_API FSkinWeightVertexBuffer* GetSkinWeightVertexBuffer(int32 LODIndex) const;
+	ENGINE_API const FSkinWeightVertexBuffer* GetSkinWeightVertexBuffer(int32 LODIndex) const;
 
 	/** 
 	 * Get the skin vertex factory for direct skinning. 
@@ -475,7 +479,7 @@ public:
 	struct FVertexFactoryBuffers
 	{
 		FStaticMeshVertexBuffers* StaticVertexBuffers = nullptr;
-		FSkinWeightVertexBuffer* SkinWeightVertexBuffer = nullptr;
+		const FSkinWeightVertexBuffer* SkinWeightVertexBuffer = nullptr;
 		FColorVertexBuffer*	ColorVertexBuffer = nullptr;
 		FMorphVertexBufferPool* MorphVertexBufferPool = nullptr;
 		FSkeletalMeshVertexClothBuffer*	APEXClothVertexBuffer = nullptr;
@@ -486,7 +490,7 @@ public:
 	ENGINE_API FMatrix GetTransform() const;
 	ENGINE_API virtual void SetTransform(const FMatrix& InNewLocalToWorld, uint32 FrameNumber) override;
 	ENGINE_API virtual void RefreshClothingTransforms(const FMatrix& InNewLocalToWorld, uint32 FrameNumber) override;
-	ENGINE_API virtual void UpdateSkinWeightBuffer(USkinnedMeshComponent* InMeshComponent) override;
+	ENGINE_API virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override;
 
 	static ENGINE_API void GetUsedVertexFactoryData(FSkeletalMeshRenderData* SkelMeshRenderData, int32 InLOD, USkinnedMeshComponent* SkinnedMeshComponent, FSkelMeshRenderSection& RenderSection, ERHIFeatureLevel::Type InFeatureLevel, bool bHasMorphTargets, FPSOPrecacheVertexFactoryDataList& VertexFactoryDataList);
 
@@ -582,7 +586,7 @@ protected:
 		 */
 		void InitResources(
 			const FSkelMeshObjectLODInfo& MeshLODInfo,
-			FSkelMeshComponentLODInfo* CompLODInfo,
+			const FSkelMeshComponentLODInfo* CompLODInfo,
 			ERHIFeatureLevel::Type FeatureLevel,
 			FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask);
 
@@ -620,7 +624,7 @@ protected:
 		FVertexFactoryData GPUSkinVertexFactories;
 
 		/** Skin weight buffer to use, could be from asset or component override */
-		FSkinWeightVertexBuffer* MeshObjectWeightBuffer;
+		const FSkinWeightVertexBuffer* MeshObjectWeightBuffer;
 
 		/** Color buffer to user, could be from asset or component override */
 		FColorVertexBuffer* MeshObjectColorBuffer;
@@ -644,7 +648,7 @@ protected:
 										const TArray<int32>& SectionIdsUseByActiveMorphTargets, const FName& OwnerName, EGPUSkinCacheEntryMode Mode, FMorphVertexBuffer& MorphVertexBuffer,
 										bool bClearMorphVertexBuffer, bool bNormalizePass, const FVector4& MorphScale, const FVector4& InvMorphScale);
 
-		void UpdateSkinWeights(FSkelMeshComponentLODInfo* CompLODInfo);
+		void UpdateSkinWeights(const FSkelMeshComponentLODInfo* CompLODInfo);
 
 		/**
 		 * Determine the current vertex buffers valid for this LOD

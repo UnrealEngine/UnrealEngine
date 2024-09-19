@@ -1,0 +1,373 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SkinnedMeshSceneProxyDesc.h"
+
+#include "SkeletalRenderCPUSkin.h"
+#include "SkeletalRenderGPUSkin.h"
+#include "SkeletalRenderNanite.h"
+#include "SkeletalRenderStatic.h"
+#include "Engine/SkinnedAssetCommon.h"
+#include "Engine/SkinnedAsset.h"
+#include "Components/SkinnedMeshComponent.h"
+#include "SceneInterface.h"
+
+extern ENGINE_API int32 GEnableGPUSkinCache;
+
+FSkinnedMeshSceneProxyDesc::FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component)
+{ 
+	InitializeFrom(Component);
+}
+
+void FSkinnedMeshSceneProxyDesc::InitializeFrom(const USkinnedMeshComponent* InComponent)
+{
+	FPrimitiveSceneProxyDesc::InitializeFrom(InComponent);
+	bForceWireframe = InComponent->bForceWireframe;
+	bCanHighlightSelectedSections = InComponent->bCanHighlightSelectedSections;
+	bRenderStatic = InComponent->bRenderStatic;
+	bPerBoneMotionBlur = InComponent->bPerBoneMotionBlur;
+	bCastCapsuleDirectShadow = InComponent->bCastCapsuleDirectShadow;
+	bCastCapsuleIndirectShadow = InComponent->bCastCapsuleIndirectShadow;
+#if UE_ENABLE_DEBUG_DRAWING
+	bDrawDebugSkeleton = InComponent->ShouldDrawDebugSkeleton();
+#endif
+	bCPUSkinning = InComponent->ShouldCPUSkin();
+#if UE_ENABLE_DEBUG_DRAWING
+	DebugDrawColor = InComponent->GetDebugDrawColor();
+#endif
+	MaterialRelevance = InComponent->GetMaterialRelevance(ERHIFeatureLevel::SM6);
+	StreamingDistanceMultiplier = InComponent->StreamingDistanceMultiplier;
+	CapsuleIndirectShadowMinVisibility = InComponent->CapsuleIndirectShadowMinVisibility;
+	OverlayMaterialMaxDrawDistance = InComponent->OverlayMaterialMaxDrawDistance;
+	PredictedLODLevel = InComponent->GetPredictedLODLevel();
+	MaxDistanceFactor = InComponent->MaxDistanceFactor;
+	ComponentScale = InComponent->GetComponentScale();
+	LODInfo = InComponent->LODInfo;
+	MeshObject = InComponent->MeshObject;
+	PreviousMeshObject = InComponent->PreviousMeshObject;
+	SkinnedAsset = InComponent->GetSkinnedAsset();
+	PhysicsAsset = InComponent->GetPhysicsAsset();
+	OverlayMaterial = InComponent->GetOverlayMaterial();
+	MeshDeformerInstances = &InComponent->GetMeshDeformerInstances();
+	OverrideMaterials = InComponent->OverrideMaterials;
+	SkinCacheUsage = InComponent->SkinCacheUsage;
+#if WITH_EDITOR
+	SectionIndexPreview = InComponent->GetSectionPreview();
+	MaterialIndexPreview = InComponent->GetMaterialPreview();
+	SelectedEditorSection = InComponent->GetSelectedEditorSection();
+	SelectedEditorMaterial = InComponent->GetSelectedEditorMaterial();
+#endif
+}
+
+USkinnedAsset* FSkinnedMeshSceneProxyDesc::GetSkinnedAsset() const
+{
+	return SkinnedAsset;
+}
+
+UPhysicsAsset* FSkinnedMeshSceneProxyDesc::GetPhysicsAsset() const
+{
+	return PhysicsAsset;
+}
+
+bool FSkinnedMeshSceneProxyDesc::ShouldDrawDebugSkeleton() const
+{
+	return bDrawDebugSkeleton;
+}
+
+const TOptional<FLinearColor>& FSkinnedMeshSceneProxyDesc::GetDebugDrawColor() const
+{
+	return DebugDrawColor;
+}
+
+
+UMeshDeformerInstance* FSkinnedMeshSceneProxyDesc::GetMeshDeformerInstanceForLOD(int32 LODIndex) const
+{
+	if ((!MeshDeformerInstances) || !MeshDeformerInstances->InstanceIndexForLOD.IsValidIndex(LODIndex))
+	{
+		return nullptr;
+	}
+	
+	const int8 InstanceIndex = MeshDeformerInstances->InstanceIndexForLOD[LODIndex];
+	if (InstanceIndex == INDEX_NONE)
+	{
+		// Don't use a deformer for this LOD
+		return nullptr;
+	}
+
+	check(MeshDeformerInstances->DeformerInstances.IsValidIndex(InstanceIndex));
+	return MeshDeformerInstances->DeformerInstances[InstanceIndex];
+}
+
+void FSkinnedMeshSceneProxyDesc::GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const
+{
+	if (GetSkinnedAsset())
+	{
+		// Get the Pre-skinned bounds from the skeletal mesh. Note that these bounds are the "ExtendedBounds", so they can be tweaked on the SkeletalMesh   
+		OutBounds = GetSkinnedAsset()->GetBounds();
+	}
+	else
+	{
+		// Fall back
+		OutBounds = FBoxSphereBounds(ForceInitToZero);
+	}
+}
+
+int32 FSkinnedMeshSceneProxyDesc::GetBoneIndex(FName BoneName) const
+{
+	return (BoneName != NAME_None && GetSkinnedAsset()) ?  GetSkinnedAsset()->GetRefSkeleton().FindBoneIndex(BoneName) : INDEX_NONE;
+}
+
+FMaterialRelevance FSkinnedMeshSceneProxyDesc::GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	return MaterialRelevance;
+}
+
+float FSkinnedMeshSceneProxyDesc::GetOverlayMaterialMaxDrawDistance() const
+{
+	return OverlayMaterialMaxDrawDistance;
+}
+UMaterialInterface* FSkinnedMeshSceneProxyDesc::GetOverlayMaterial() const
+{
+	return OverlayMaterial;
+}
+
+UMaterialInterface* FSkinnedMeshSceneProxyDesc::GetMaterial(int32 MaterialIndex) const
+{
+	if(OverrideMaterials.IsValidIndex(MaterialIndex) && OverrideMaterials[MaterialIndex])
+	{
+		return OverrideMaterials[MaterialIndex];
+	}
+	else if (GetSkinnedAsset() && GetSkinnedAsset()->GetMaterials().IsValidIndex(MaterialIndex) && GetSkinnedAsset()->GetMaterials()[MaterialIndex].MaterialInterface)
+	{
+		return GetSkinnedAsset()->GetMaterials()[MaterialIndex].MaterialInterface;
+	}
+
+	return nullptr;
+}
+
+void FSkinnedMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials /* = false */) const
+{
+	if (GetSkinnedAsset())
+	{
+		const TArray<FSkeletalMaterial>& Materials = GetSkinnedAsset()->GetMaterials();
+		OutMaterials.Reserve( Materials.Num());
+		for(int32 Idx = 0; Idx < Materials.Num(); ++Idx)
+		{
+			if(OverrideMaterials.IsValidIndex(Idx) && OverrideMaterials[Idx] != nullptr)
+			{
+				OutMaterials.Add(OverrideMaterials[Idx]);
+			}
+			else
+			{
+				const FSkeletalMaterial& Material = Materials[Idx];
+				OutMaterials.Add(Material.MaterialInterface);
+			}
+		}
+	}
+}
+
+extern bool ShouldRenderNaniteSkinnedMeshes();
+
+bool FSkinnedMeshSceneProxyDesc::HasValidNaniteData() const
+{
+	const Nanite::FResources* NaniteResources = (GetSkinnedAsset() && GetSkinnedAsset()->GetResourceForRendering()) ?
+		GetSkinnedAsset()->GetResourceForRendering()->NaniteResourcesPtr.Get() : nullptr;
+	return NaniteResources != nullptr ? NaniteResources->PageStreamingStates.Num() > 0 : false;
+}
+
+bool FSkinnedMeshSceneProxyDesc::ShouldNaniteSkin() const
+{
+	const EShaderPlatform ShaderPlatform = GetScene() ? GetScene()->GetShaderPlatform() : GMaxRHIShaderPlatform;
+	return ShouldRenderNaniteSkinnedMeshes() && UseNanite(ShaderPlatform) && HasValidNaniteData();
+}
+
+FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinnedMeshSceneProxyDesc& Desc)
+{
+	FSkeletalMeshRenderData* SkelMeshRenderData = Desc.GetSkinnedAsset()->GetResourceForRendering();
+	const int32 MinLODIndex = SkelMeshRenderData->LODRenderData.Num()-1;
+	if (Desc.ShouldNaniteSkin() && !Desc.ShouldCPUSkin() /* Needed for calls to GetCPUSkinnedVertices() */)
+	{
+		FSkeletalMeshObjectNanite* NaniteMeshObject = ::new FSkeletalMeshObjectNanite(Desc, SkelMeshRenderData, Desc.FeatureLevel);
+		if (NaniteMeshObject->HasValidMaterials())
+		{
+			return NaniteMeshObject;
+		}
+		else
+		{
+			delete NaniteMeshObject;
+		}
+	}
+	
+	// Also check if skeletal mesh has too many bones/chunk for GPU skinning.
+	if (Desc.bRenderStatic)
+	{
+		// GPU skin vertex buffer + LocalVertexFactory
+		return ::new FSkeletalMeshObjectStatic(Desc, SkelMeshRenderData, Desc.FeatureLevel);
+	}
+	else if (Desc.ShouldCPUSkin())
+	{
+		return ::new FSkeletalMeshObjectCPUSkin(Desc, SkelMeshRenderData, Desc.FeatureLevel);
+	}
+	// don't silently enable CPU skinning for unsupported meshes, just do not render them, so their absence can be noticed and fixed
+	else if (!SkelMeshRenderData->RequiresCPUSkinning( Desc.FeatureLevel, MinLODIndex))
+	{
+		return ::new FSkeletalMeshObjectGPUSkin(Desc, SkelMeshRenderData,  Desc.FeatureLevel);
+	}
+	else
+	{
+		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
+		int32 MaxSupportedGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
+		int32 NumBoneInfluences = SkelMeshRenderData->GetNumBoneInfluences(MinLODIndex);
+		FString FeatureLevelName; GetFeatureLevelName(Desc.FeatureLevel, FeatureLevelName);
+
+		UE_LOG(LogSkeletalMesh, Warning, TEXT("SkeletalMesh %s, is not supported for current feature level (%s) and will not be rendered. MinLOD %d, NumBones %d (supported %d), NumBoneInfluences: %d"),
+			*GetNameSafe(Desc.GetSkinnedAsset()), *FeatureLevelName, MinLODIndex, MaxBonesPerChunk, MaxSupportedGPUSkinBones, NumBoneInfluences);
+	}
+
+	return nullptr;
+}
+
+bool FSkinnedMeshSceneProxyDesc::IsSkinCacheAllowed(int32 LodIdx) const
+{
+	static const IConsoleVariable* CVarDefaultGPUSkinCacheBehavior = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.DefaultBehavior"));
+	const bool bGlobalDefault = CVarDefaultGPUSkinCacheBehavior && ESkinCacheDefaultBehavior(CVarDefaultGPUSkinCacheBehavior->GetInt()) == ESkinCacheDefaultBehavior::Inclusive;
+
+	if (GetMeshDeformerInstance() != nullptr)
+	{
+		// Disable skin cache if a mesh deformer is in use.
+		// Any animation buffers are expected to be owned by the MeshDeformer.
+		return false;
+	}
+
+	if (!GetSkinnedAsset())
+	{
+		return GEnableGPUSkinCache && bGlobalDefault;
+	}
+
+	FSkeletalMeshLODInfo* LodInfo = GetSkinnedAsset()->GetLODInfo(LodIdx);
+	if (!LodInfo)
+	{
+		return GEnableGPUSkinCache && bGlobalDefault;
+	}
+
+	bool bLodEnabled = LodInfo->SkinCacheUsage == ESkinCacheUsage::Auto ?
+		bGlobalDefault :
+		LodInfo->SkinCacheUsage == ESkinCacheUsage::Enabled;
+
+	if (!SkinCacheUsage.IsValidIndex(LodIdx))
+	{
+		return GEnableGPUSkinCache && bLodEnabled;
+	}
+
+	bool bComponentEnabled = SkinCacheUsage[LodIdx] == ESkinCacheUsage::Auto ? 
+		bLodEnabled :
+		SkinCacheUsage[LodIdx] == ESkinCacheUsage::Enabled;
+
+	return GEnableGPUSkinCache && bComponentEnabled;
+}
+
+UMeshDeformerInstance* FSkinnedMeshSceneProxyDesc::GetMeshDeformerInstance() const
+{
+	return (MeshDeformerInstances && MeshDeformerInstances->DeformerInstances.Num() > 0)? MeshDeformerInstances->DeformerInstances[0] : nullptr;
+}
+
+bool FSkinnedMeshSceneProxyDynamicData::IsSkinCacheAllowed(int32 LodIdx, const USkinnedAsset* InSkinnedAsset) const
+{
+	static const IConsoleVariable* CVarDefaultGPUSkinCacheBehavior = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SkinCache.DefaultBehavior"));
+	const bool bGlobalDefault = CVarDefaultGPUSkinCacheBehavior && ESkinCacheDefaultBehavior(CVarDefaultGPUSkinCacheBehavior->GetInt()) == ESkinCacheDefaultBehavior::Inclusive;
+	
+	if (bHasMeshDeformerInstance)
+	{
+		// Disable skin cache if a mesh deformer is in use.
+		// Any animation buffers are expected to be owned by the MeshDeformer.
+		return false;
+	}
+
+	if (!InSkinnedAsset)
+	{
+		return GEnableGPUSkinCache && bGlobalDefault;
+	}
+
+	const FSkeletalMeshLODInfo* LodInfo = InSkinnedAsset->GetLODInfo(LodIdx);
+	if (!LodInfo)
+	{
+		return GEnableGPUSkinCache && bGlobalDefault;
+	}
+
+	bool bLodEnabled = LodInfo->SkinCacheUsage == ESkinCacheUsage::Auto ?
+		bGlobalDefault :
+		LodInfo->SkinCacheUsage == ESkinCacheUsage::Enabled;
+
+	if (!SkinCacheUsage.IsValidIndex(LodIdx))
+	{
+		return GEnableGPUSkinCache && bLodEnabled;
+	}
+
+	bool bComponentEnabled = SkinCacheUsage[LodIdx] == ESkinCacheUsage::Auto ? 
+		bLodEnabled :
+		SkinCacheUsage[LodIdx] == ESkinCacheUsage::Enabled;
+
+	return GEnableGPUSkinCache && bComponentEnabled;
+}
+
+extern TAutoConsoleVariable<int32> CVarMeshDeformerMaxLod;
+
+int32 FSkinnedMeshSceneProxyDynamicData::GetMeshDeformerMaxLOD() const
+{
+	const int32 MaxLod = CVarMeshDeformerMaxLod.GetValueOnGameThread();
+	return MaxLod >= 0 ? MaxLod : GetNumLODs() - 1;
+}
+
+UMeshDeformerInstance* FSkinnedMeshSceneProxyDynamicData::GetMeshDeformerInstanceForLOD(int32 LODIndex) const
+{
+	if (MeshDeformerInstances == nullptr || !MeshDeformerInstances->InstanceIndexForLOD.IsValidIndex(LODIndex))
+	{
+		return nullptr;
+	}
+	
+	const int8 InstanceIndex = MeshDeformerInstances->InstanceIndexForLOD[LODIndex];
+	if (InstanceIndex == INDEX_NONE)
+	{
+		// Don't use a deformer for this LOD
+		return nullptr;
+	}
+
+	check(MeshDeformerInstances->DeformerInstances.IsValidIndex(InstanceIndex));
+	return MeshDeformerInstances->DeformerInstances[InstanceIndex];
+}
+
+FSkinnedMeshSceneProxyDynamicData::FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* InSkinnedMeshComponent)
+	: FSkinnedMeshSceneProxyDynamicData(InSkinnedMeshComponent, InSkinnedMeshComponent->LeaderPoseComponent.Get())
+{}
+FSkinnedMeshSceneProxyDynamicData::FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* InSkinnedMeshComponent, const USkinnedMeshComponent* InLeaderPoseComponent)
+	: Name(InSkinnedMeshComponent->GetName())
+	, ClothSimulDataProvider(InSkinnedMeshComponent)
+	, MeshDeformerInstances(&InSkinnedMeshComponent->GetMeshDeformerInstances())
+	, RefPoseOverride(InSkinnedMeshComponent->GetRefPoseOverride())
+	, ExternalMorphSets(InSkinnedMeshComponent->ExternalMorphSets)
+	, ComponentSpaceTransforms(InLeaderPoseComponent != nullptr ? InLeaderPoseComponent->GetComponentSpaceTransforms() : InSkinnedMeshComponent->GetComponentSpaceTransforms())
+	, PreviousComponentSpaceTransforms(InLeaderPoseComponent != nullptr ? InLeaderPoseComponent->GetPreviousComponentTransformsArray() : InSkinnedMeshComponent->GetPreviousComponentTransformsArray() )
+	, BoneVisibilityStates(InLeaderPoseComponent != nullptr ? InLeaderPoseComponent->GetBoneVisibilityStates() : InSkinnedMeshComponent->GetBoneVisibilityStates())
+	, PreviousBoneVisibilityStates(InLeaderPoseComponent != nullptr ? InLeaderPoseComponent->GetPreviousBoneVisibilityStates() : InSkinnedMeshComponent->GetPreviousBoneVisibilityStates()) 
+	, LeaderBoneMap(InSkinnedMeshComponent->GetLeaderBoneMap())
+	, SkinCacheUsage(InSkinnedMeshComponent->SkinCacheUsage)
+	, ComponentWorldTransform(InSkinnedMeshComponent->GetComponentTransform())
+	, CurrentBoneTransformRevisionNumber(InSkinnedMeshComponent->GetBoneTransformRevisionNumber())
+	, PreviousBoneTransformRevisionNumber(InSkinnedMeshComponent->GetPreviousBoneTransformRevisionNumber())
+	, CurrentBoneTransformFrame(InSkinnedMeshComponent->GetCurrentBoneTransformFrame())
+	, NumLODs(static_cast<uint16>(InSkinnedMeshComponent->GetNumLODs()))
+	, bHasLeaderPoseComponent(InLeaderPoseComponent != nullptr)
+	, bHasMeshDeformerInstance(InSkinnedMeshComponent->GetMeshDeformerInstance() != nullptr)
+	, bRenderStateRecreating(InSkinnedMeshComponent->IsRenderStateRecreating())
+{
+	checkf(InLeaderPoseComponent == nullptr || InSkinnedMeshComponent->GetLeaderBoneMap().Num() == InSkinnedMeshComponent->GetSkinnedAsset()->GetRefSkeleton().GetNum(),
+		TEXT("Leader pose component skeleton doesn't match follower. LeaderPoseComponent: %s SkinnedMeshComponent: %s"),
+		InLeaderPoseComponent ? *InLeaderPoseComponent->GetFullName() : *FString("NULL"),
+		InSkinnedMeshComponent ? *InSkinnedMeshComponent->GetFullName() : *FString("NULL"));
+}
+
+FSkinnedMeshSceneProxyDynamicData::FSkinnedMeshSceneProxyDynamicData() { }
+
+const FExternalMorphSets& FSkinnedMeshSceneProxyDynamicData::GetExternalMorphSets(uint32 InLODIndex) const
+{
+	return ExternalMorphSets[InLODIndex];
+}

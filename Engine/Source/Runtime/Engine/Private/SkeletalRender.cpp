@@ -13,7 +13,7 @@
 #include "GPUSkinCache.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Engine/RendererSettings.h"
-
+#include "SkinnedMeshSceneProxyDesc.h"
 
 /*-----------------------------------------------------------------------------
 Globals
@@ -57,39 +57,45 @@ static TAutoConsoleVariable<bool> CVarSkeletalMeshClothBlendEnabled(TEXT("r.Skel
 /*-----------------------------------------------------------------------------
 FSkeletalMeshObject
 -----------------------------------------------------------------------------*/
+FSkeletalMeshObject::FSkeletalMeshObject(
+	const USkinnedMeshComponent* InMeshComponent,
+	FSkeletalMeshRenderData* InSkelMeshRenderData,
+	ERHIFeatureLevel::Type InFeatureLevel)
+	: FSkeletalMeshObject(FSkinnedMeshSceneProxyDesc(InMeshComponent), InSkelMeshRenderData, InFeatureLevel)
+{}
 
-FSkeletalMeshObject::FSkeletalMeshObject(USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
-:	MinDesiredLODLevel(InMeshComponent->GetPredictedLODLevel())
+FSkeletalMeshObject::FSkeletalMeshObject(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
+:	MinDesiredLODLevel(FMath::Max<int32>(InMeshDesc.GetPredictedLODLevel(), InSkelMeshRenderData->CurrentFirstLODIdx))
 ,	MaxDistanceFactor(0.f)
 ,	WorkingMinDesiredLODLevel(MinDesiredLODLevel)
 ,	WorkingMaxDistanceFactor(0.f)
 ,   bHasBeenUpdatedAtLeastOnce(false)
 #if RHI_RAYTRACING
-, bSupportRayTracing(IsSkeletalMeshRayTracingSupported() && InMeshComponent->GetSkinnedAsset()->GetSupportRayTracing())
+, bSupportRayTracing(IsSkeletalMeshRayTracingSupported() && InMeshDesc.GetSkinnedAsset()->GetSupportRayTracing())
 , bHiddenMaterialVisibilityDirtyForRayTracing(false)
 , bRayTracingGeometryRequiresUpdate(false)
-, RayTracingMinLOD(InMeshComponent->GetSkinnedAsset()->GetRayTracingMinLOD())
+, RayTracingMinLOD(InMeshDesc.GetSkinnedAsset()->GetRayTracingMinLOD())
 #endif
 #if !UE_BUILD_SHIPPING
-, DebugName(InMeshComponent->GetSkinnedAsset()->GetFName())
+, DebugName(InMeshDesc.GetSkinnedAsset()->GetFName())
 #endif // !UE_BUILD_SHIPPING
 #if WITH_EDITORONLY_DATA
-,   SectionIndexPreview(InMeshComponent->GetSectionPreview())
-,   MaterialIndexPreview(InMeshComponent->GetMaterialPreview())
-,	SelectedEditorSection(InMeshComponent->GetSelectedEditorSection())
-,	SelectedEditorMaterial(InMeshComponent->GetSelectedEditorMaterial())
+,   SectionIndexPreview(InMeshDesc.GetSectionPreview())
+,   MaterialIndexPreview(InMeshDesc.GetMaterialPreview())
+,	SelectedEditorSection(InMeshDesc.GetSelectedEditorSection())
+,	SelectedEditorMaterial(InMeshDesc.GetSelectedEditorMaterial())
 #endif	
 ,	SkeletalMeshRenderData(InSkelMeshRenderData)
 ,	SkinCacheEntry(nullptr)
 ,	SkinCacheEntryForRayTracing(nullptr)
 ,	LastFrameNumber(0)
-,	bUsePerBoneMotionBlur(InMeshComponent->bPerBoneMotionBlur)
-,	StatId(InMeshComponent->GetSkinnedAsset()->GetStatID(true))
+,	bUsePerBoneMotionBlur(InMeshDesc.bPerBoneMotionBlur)
+,	StatId(InMeshDesc.GetSkinnedAsset()->GetStatID(true))
 ,	FeatureLevel(InFeatureLevel)
-,	ComponentId(InMeshComponent->GetPrimitiveSceneId().PrimIDValue)
-,	WorldScale(InMeshComponent->GetComponentScale())
+,	ComponentId(InMeshDesc.GetPrimitiveSceneId().PrimIDValue)
+,	WorldScale(InMeshDesc.GetComponentScale())
 #if RHI_ENABLE_RESOURCE_INFO
-,	AssetPathName(InMeshComponent->GetSkinnedAsset()->GetPathName())
+,	AssetPathName(InMeshDesc.GetSkinnedAsset()->GetPathName())
 #endif
 {
 	check(SkeletalMeshRenderData);
@@ -106,10 +112,10 @@ FSkeletalMeshObject::FSkeletalMeshObject(USkinnedMeshComponent* InMeshComponent,
 	// cached, which will be 0.0 when first created, and a valid, updated value when recreating
 	// this mesh object (e.g. during a component reregister), avoiding issues with a transient
 	// assignment of 0.0 and then back to an updated value the next frame.
-	MaxDistanceFactor = InMeshComponent->MaxDistanceFactor;
+	MaxDistanceFactor = InMeshDesc.MaxDistanceFactor;
 	WorkingMaxDistanceFactor = MaxDistanceFactor;
 
-	InitLODInfos(InMeshComponent);
+	InitLODInfos(InMeshDesc.LODInfo, InMeshDesc.SkinnedAsset);
 }
 
 FSkeletalMeshObject::~FSkeletalMeshObject()
@@ -250,24 +256,22 @@ bool FSkeletalMeshObject::IsMaterialHidden(int32 InLODIndex,int32 MaterialIdx) c
 /**
  * Initialize the array of LODInfo based on the settings of the current skel mesh component
  */
-void FSkeletalMeshObject::InitLODInfos(const USkinnedMeshComponent* SkelComponent)
+void FSkeletalMeshObject::InitLODInfos(const TArrayView<const FSkelMeshComponentLODInfo> InComponentLODInfo, const USkinnedAsset* InSkinnedAsset)
 {
-	const USkinnedAsset* SkinnedAsset = SkelComponent->GetSkinnedAsset();
-	const int32 LODCount = SkinnedAsset->GetLODNum();
+	const int32 LODCount = InSkinnedAsset->GetLODNum();
 	
 	LODInfo.Reset(LODCount);
 	for (int32 Idx=0; Idx < LODCount; Idx++)
 	{
-		const FSkeletalMeshLODInfo& MeshLODInfo = *SkinnedAsset->GetLODInfo(Idx);
+		const FSkeletalMeshLODInfo& MeshLODInfo = *InSkinnedAsset->GetLODInfo(Idx);
 		FSkelMeshObjectLODInfo& MeshObjectLODInfo = LODInfo.AddDefaulted_GetRef();
 
 		MeshObjectLODInfo.ScreenSize = MeshLODInfo.ScreenSize;
 		MeshObjectLODInfo.LODHysteresis = MeshLODInfo.LODHysteresis;
 		
-		if (SkelComponent->LODInfo.IsValidIndex(Idx))
+		if (InComponentLODInfo.IsValidIndex(Idx))
 		{
-			const FSkelMeshComponentLODInfo &Info = SkelComponent->LODInfo[Idx];
-
+			const FSkelMeshComponentLODInfo &Info = InComponentLODInfo[Idx];
 			MeshObjectLODInfo.HiddenMaterials = Info.HiddenMaterials;
 		}
 	}
@@ -298,7 +302,7 @@ FName FSkeletalMeshObject::GetAssetPathName(int32 LODIndex) const
 #endif
 }
 
-FSkinWeightVertexBuffer* FSkeletalMeshObject::GetSkinWeightVertexBuffer(FSkeletalMeshLODRenderData& LODData, FSkelMeshComponentLODInfo* CompLODInfo)
+FSkinWeightVertexBuffer* FSkeletalMeshObject::GetSkinWeightVertexBuffer(FSkeletalMeshLODRenderData& LODData, const FSkelMeshComponentLODInfo* CompLODInfo)
 {
 	// If we have a skin weight override buffer (and it's the right size) use it
 	if (CompLODInfo && CompLODInfo->OverrideSkinWeights &&
@@ -319,7 +323,7 @@ FSkinWeightVertexBuffer* FSkeletalMeshObject::GetSkinWeightVertexBuffer(FSkeleta
 	}
 }
 
-FColorVertexBuffer* FSkeletalMeshObject::GetColorVertexBuffer(FSkeletalMeshLODRenderData& LODData, FSkelMeshComponentLODInfo* CompLODInfo)
+FColorVertexBuffer* FSkeletalMeshObject::GetColorVertexBuffer(FSkeletalMeshLODRenderData& LODData, const FSkelMeshComponentLODInfo* CompLODInfo)
 {
 	// If we have a vertex color override buffer (and it's the right size) use it
 	if (CompLODInfo && CompLODInfo->OverrideVertexColors &&
@@ -333,11 +337,21 @@ FColorVertexBuffer* FSkeletalMeshObject::GetColorVertexBuffer(FSkeletalMeshLODRe
 	}
 }
 
+void FSkeletalMeshObject::Update(int32 LODIndex, const USkinnedMeshComponent* InMeshComponent, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& MorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData)
+{
+	return Update(LODIndex, FSkinnedMeshSceneProxyDynamicData(InMeshComponent), InMeshComponent->GetSceneProxy(), InMeshComponent->GetSkinnedAsset(), InActiveMorphTargets, MorphTargetWeights, PreviousBoneTransformUpdateMode, InExternalMorphWeightData);
+}
+
+void FSkeletalMeshObject::UpdateSkinWeightBuffer(const USkinnedMeshComponent* InMeshComponent)
+{
+	UpdateSkinWeightBuffer(InMeshComponent->LODInfo);
+}
+
 /*-----------------------------------------------------------------------------
 Global functions
 -----------------------------------------------------------------------------*/
 
-void UpdateRefToLocalMatricesInner(TArray<FMatrix44f>& ReferenceToLocal, const TArray<FTransform>& ComponentTransform, const TArray<uint8>& BoneVisibilityStates, const TArray<int32>* LeaderBoneMap,
+void UpdateRefToLocalMatricesInner(TArray<FMatrix44f>& ReferenceToLocal, const TArrayView<const FTransform> ComponentTransform, const TArrayView<const uint8> BoneVisibilityStates, const TArrayView<const int32>* LeaderBoneMap,
 	const TArray<FMatrix44f>* RefBasesInvMatrix, const FReferenceSkeleton& RefSkeleton, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices, TArray<FTransform>* LeaderBoneMappedComponentSpaceTransform)
 {
 	const FSkeletalMeshLODRenderData& LOD = InSkeletalMeshRenderData->LODRenderData[LODIndex];
@@ -451,26 +465,23 @@ void UpdateRefToLocalMatricesInner(TArray<FMatrix44f>& ReferenceToLocal, const T
  * @param	ExtraRequiredBoneIndices - any extra bones apart from those active in the LOD that we'd like to update
  * @param	LeaderBoneMappedComponentSpaceTransform - optional output of follower component space transforms.
  */
-void UpdateRefToLocalMatrices( TArray<FMatrix44f>& ReferenceToLocal, const USkinnedMeshComponent* InMeshComponent, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, 
+void UpdateRefToLocalMatrices( TArray<FMatrix44f>& ReferenceToLocal, const FSkinnedMeshSceneProxyDynamicData& InDynamicData, const USkinnedAsset* SkinnedAsset, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, 
 	int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices, TArray<FTransform>* LeaderBoneMappedComponentSpaceTransform)
 {
-	const USkinnedAsset* const SkinnedAsset = InMeshComponent->GetSkinnedAsset();
-	const USkinnedMeshComponent* const LeaderComp = InMeshComponent->LeaderPoseComponent.Get();
 	const FSkeletalMeshLODRenderData& LOD = InSkeletalMeshRenderData->LODRenderData[LODIndex];
 
 	const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
-	const TArray<int32>& LeaderBoneMap = InMeshComponent->GetLeaderBoneMap();
-	const bool bIsLeaderCompValid = LeaderComp && LeaderBoneMap.Num() == SkinnedAsset->GetRefSkeleton().GetNum();
-	const TArray<FTransform>& ComponentTransform = (bIsLeaderCompValid)? LeaderComp->GetComponentSpaceTransforms() : InMeshComponent->GetComponentSpaceTransforms();
-	const TArray<uint8>& BoneVisibilityStates = (bIsLeaderCompValid) ? LeaderComp->GetBoneVisibilityStates() : InMeshComponent->GetBoneVisibilityStates();
+	const TArrayView<const int32> LeaderBoneMap = InDynamicData.GetLeaderBoneMap();
+	const bool bIsLeaderCompValid = InDynamicData.HasLeaderPoseComponent() && LeaderBoneMap.Num() == SkinnedAsset->GetRefSkeleton().GetNum();
+	const TArrayView<const FTransform> ComponentTransform = InDynamicData.GetComponentSpaceTransforms();
+	const TArrayView<const uint8> BoneVisibilityStates = InDynamicData.GetBoneVisibilityStates();
 	// Get inv ref pose matrices
 	const TArray<FMatrix44f>* RefBasesInvMatrix = &SkinnedAsset->GetRefBasesInvMatrix();
 
 	// Check if there is an override (and it's the right size)
-	if( InMeshComponent->GetRefPoseOverride() && 
-		InMeshComponent->GetRefPoseOverride()->RefBasesInvMatrix.Num() == RefBasesInvMatrix->Num() )
+	if( InDynamicData.GetRefPoseOverride() &&  InDynamicData.GetRefPoseOverride()->RefBasesInvMatrix.Num() == RefBasesInvMatrix->Num() )
 	{
-		RefBasesInvMatrix = &InMeshComponent->GetRefPoseOverride()->RefBasesInvMatrix;
+		RefBasesInvMatrix = &InDynamicData.GetRefPoseOverride()->RefBasesInvMatrix;
 	}
 
 	check( RefBasesInvMatrix->Num() != 0 );
@@ -506,24 +517,21 @@ void UpdateRefToLocalMatrices( TArray<FMatrix44f>& ReferenceToLocal, const USkin
 	UpdateRefToLocalMatricesInner(ReferenceToLocal, ComponentTransform, BoneVisibilityStates, (bIsLeaderCompValid)? &LeaderBoneMap : nullptr, RefBasesInvMatrix, RefSkeleton, InSkeletalMeshRenderData, LODIndex, ExtraRequiredBoneIndices, LeaderBoneMappedComponentSpaceTransform);
 }
 
-void UpdatePreviousRefToLocalMatrices(TArray<FMatrix44f>& ReferenceToLocal, const USkinnedMeshComponent* InMeshComponent, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices)
+void UpdatePreviousRefToLocalMatrices(TArray<FMatrix44f>& ReferenceToLocal, const FSkinnedMeshSceneProxyDynamicData& InDynamicData, const USkinnedAsset* InSkinnedAsset, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices)
 {
-	const USkinnedAsset* const ThisMesh = InMeshComponent->GetSkinnedAsset();
-	const USkinnedMeshComponent* const LeaderComp = InMeshComponent->LeaderPoseComponent.Get();
 	const FSkeletalMeshLODRenderData& LOD = InSkeletalMeshRenderData->LODRenderData[LODIndex];
 
-	const FReferenceSkeleton& RefSkeleton = ThisMesh->GetRefSkeleton();
-	const TArray<int32>& LeaderBoneMap = InMeshComponent->GetLeaderBoneMap();
-	const bool bIsLeaderCompValid = LeaderComp && LeaderBoneMap.Num() == ThisMesh->GetRefSkeleton().GetNum();
-	const TArray<FTransform>& ComponentTransform = (bIsLeaderCompValid) ? LeaderComp->GetPreviousComponentTransformsArray() : InMeshComponent->GetPreviousComponentTransformsArray();
-	const TArray<uint8>& BoneVisibilityStates = (bIsLeaderCompValid) ? LeaderComp->GetPreviousBoneVisibilityStates() : InMeshComponent->GetPreviousBoneVisibilityStates();
+	const FReferenceSkeleton& RefSkeleton = InSkinnedAsset->GetRefSkeleton();
+	const TArrayView<const int32> LeaderBoneMap = InDynamicData.GetLeaderBoneMap();
+	const bool bIsLeaderCompValid = InDynamicData.HasLeaderPoseComponent();
+	const TArrayView<const FTransform> ComponentTransform = InDynamicData.GetPreviousComponentTransformsArray();
+	const TArrayView<const uint8> BoneVisibilityStates = InDynamicData.GetPreviousBoneVisibilityStates();
 	// Get inv ref pose matrices
-	const TArray<FMatrix44f>* RefBasesInvMatrix = &ThisMesh->GetRefBasesInvMatrix();
+	const TArray<FMatrix44f>* RefBasesInvMatrix = &InSkinnedAsset->GetRefBasesInvMatrix();
 	// Check if there is an override (and it's the right size)
-	if (InMeshComponent->GetRefPoseOverride() &&
-		InMeshComponent->GetRefPoseOverride()->RefBasesInvMatrix.Num() == RefBasesInvMatrix->Num())
+	if (InDynamicData.GetRefPoseOverride() && InDynamicData.GetRefPoseOverride()->RefBasesInvMatrix.Num() == RefBasesInvMatrix->Num())
 	{
-		RefBasesInvMatrix = &InMeshComponent->GetRefPoseOverride()->RefBasesInvMatrix;
+		RefBasesInvMatrix = &InDynamicData.GetRefPoseOverride()->RefBasesInvMatrix;
 	}
 
 	check(RefBasesInvMatrix->Num() != 0);
@@ -543,7 +551,7 @@ void UpdatePreviousRefToLocalMatrices(TArray<FMatrix44f>& ReferenceToLocal, cons
 	{
 		UE_LOG(LogSkeletalMesh, Error,
 			TEXT("Mesh %s : Invalid LODIndex [count %d, index %d], streaming[Ready(%d), F(%d), P(%d)], \
-			ExtraRequiredBoneIndices is (%d), and total number is (%d)"), *GetNameSafe(ThisMesh),
+			ExtraRequiredBoneIndices is (%d), and total number is (%d)"), *GetNameSafe(InSkinnedAsset),
 			InSkeletalMeshRenderData->LODRenderData.Num(), LODIndex, InSkeletalMeshRenderData->bReadyForStreaming,
 			InSkeletalMeshRenderData->CurrentFirstLODIdx, InSkeletalMeshRenderData->PendingFirstLODIdx,
 			(ExtraRequiredBoneIndices) ? 1 : 0, (ExtraRequiredBoneIndices) ? ExtraRequiredBoneIndices->Num() : 0);
@@ -562,4 +570,3 @@ bool IsSkeletalMeshClothBlendEnabled()
 {
 	return CVarSkeletalMeshClothBlendEnabled.GetValueOnAnyThread();
 }
-

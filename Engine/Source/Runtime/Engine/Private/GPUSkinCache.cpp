@@ -444,7 +444,7 @@ public:
 
 	void UpdateSkinWeightBuffer()
 	{
-		FSkinWeightVertexBuffer* WeightBuffer = GPUSkin->GetSkinWeightVertexBuffer(LOD);
+		const FSkinWeightVertexBuffer* WeightBuffer = GPUSkin->GetSkinWeightVertexBuffer(LOD);
 		bUse16BitBoneIndex = WeightBuffer->Use16BitBoneIndex();
 		bUse16BitBoneWeight = WeightBuffer->Use16BitBoneWeight();
 		InputWeightIndexSize = WeightBuffer->GetBoneIndexByteSize() | (WeightBuffer->GetBoneWeightByteSize() << 8);
@@ -1768,7 +1768,7 @@ bool FGPUSkinCache::ProcessEntry(
 		SectionDispatchData.MorphBufferOffset = BatchElement.BaseVertexIndex;
 
 		// weight buffer
-		FSkinWeightVertexBuffer* WeightBuffer = Skin->GetSkinWeightVertexBuffer(LODIndex);
+		const FSkinWeightVertexBuffer* WeightBuffer = Skin->GetSkinWeightVertexBuffer(LODIndex);
 		uint32 WeightStride = WeightBuffer->GetConstantInfluencesVertexStride();
 		SectionDispatchData.InputWeightStart = (WeightStride * BatchElement.BaseVertexIndex) / sizeof(float);
 		InOutEntry->InputWeightStride = WeightStride;

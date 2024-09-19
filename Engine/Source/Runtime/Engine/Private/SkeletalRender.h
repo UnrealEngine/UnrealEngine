@@ -11,6 +11,8 @@
 
 class USkinnedMeshComponent;
 class FSkeletalMeshRenderData;
+class USkinnedAsset;
+struct FSkinnedMeshSceneProxyDynamicData;
 
 // smallest blend weight for vertex anims
 extern const float MinMorphTargetBlendWeight;
@@ -23,26 +25,26 @@ extern const float MaxMorphTargetBlendWeight;
 * Utility function that fills in the array of ref-pose to local-space matrices using 
 * the mesh component's updated space bases
 * @param	ReferenceToLocal - matrices to update
-* @param	SkeletalMeshComponent - mesh primitive with updated bone matrices
+* @param	InDynamicData - mesh primitive with updated bone matrices
+* @param	InSkinnedAsset - asset used to initialize mesh primitive
 * @param	InSkeletalMeshRenderData - resource for which to compute RefToLocal matrices
 * @param	LODIndex - each LOD has its own mapping of bones to update
 * @param	ExtraRequiredBoneIndices - any extra bones apart from those active in the LOD that we'd like to update
 * @param	LeaderBoneMappedComponentSpaceTransform - optional output of follower component space transforms.
 */
-ENGINE_API void UpdateRefToLocalMatrices( TArray<FMatrix44f>& ReferenceToLocal, const USkinnedMeshComponent* InMeshComponent, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, 
-	int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices = nullptr, TArray<FTransform>* LeaderBoneMappedComponentSpaceTransform = nullptr );
+ENGINE_API void UpdateRefToLocalMatrices( TArray<FMatrix44f>& ReferenceToLocal, const FSkinnedMeshSceneProxyDynamicData& InDynamicData, const USkinnedAsset* InSkinnedAsset, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices = nullptr, TArray<FTransform>* LeaderBoneMappedComponentSpaceTransform = nullptr );
 
 /**
 * Utility function that fills in the array of ref-pose to local-space matrices using 
 * the mesh component's updated previous space bases
 * @param	ReferenceToLocal - matrices to update
-* @param	SkeletalMeshComponent - mesh primitive with updated bone matrices
+* @param	InDynamicData - mesh primitive with updated bone matrices
+* @param	InSkinnedAsset - asset used to initialize mesh primitive
 * @param	InSkeletalMeshRenderData - resource for which to compute RefToLocal matrices
 * @param	LODIndex - each LOD has its own mapping of bones to update
 * @param	ExtraRequiredBoneIndices - any extra bones apart from those active in the LOD that we'd like to update
 */
-ENGINE_API void UpdatePreviousRefToLocalMatrices(TArray<FMatrix44f>& ReferenceToLocal, const USkinnedMeshComponent* InMeshComponent, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices = NULL);
-
+ENGINE_API void UpdatePreviousRefToLocalMatrices(TArray<FMatrix44f>& ReferenceToLocal, const FSkinnedMeshSceneProxyDynamicData& InDynamicData,  const USkinnedAsset* InSkinnedAsset, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices = NULL);
 
 extern ENGINE_API const VectorRegister		VECTOR_0001;
 
@@ -112,5 +114,3 @@ static FORCEINLINE void Pack4(VectorRegister4Double Normal, uint32* PackedNormal
 * Returns true if the cloth blend weight defined in the SkeletalMeshComponent should be used by skin rendereding.
 */
 bool IsSkeletalMeshClothBlendEnabled();
-
-

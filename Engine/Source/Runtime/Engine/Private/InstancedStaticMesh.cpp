@@ -1293,32 +1293,31 @@ FInstancedStaticMeshVFLooseUniformShaderParametersRef FInstancedStaticMeshSceneP
 	return CreateUniformBufferImmediate(LooseParameters, UniformBufferUsage);
 }
 
-FInstancedStaticMeshSceneProxyDesc::FInstancedStaticMeshSceneProxyDesc(UInstancedStaticMeshComponent* InComponent)
-	: FInstancedStaticMeshSceneProxyDesc()	  
+FInstancedStaticMeshSceneProxyDesc::FInstancedStaticMeshSceneProxyDesc(const UInstancedStaticMeshComponent* InComponent)
+	: FInstancedStaticMeshSceneProxyDesc()
 {
 	InitializeFrom(InComponent);
 }
 
-void FInstancedStaticMeshSceneProxyDesc::InitializeFrom(UInstancedStaticMeshComponent* InComponent)
+void FInstancedStaticMeshSceneProxyDesc::InitializeFrom(const UInstancedStaticMeshComponent* InComponent)
 {
 	FStaticMeshSceneProxyDesc::InitializeFrom(InComponent);
 
-	InstanceDataSceneProxy = InComponent->GetOrCreateInstanceDataSceneProxy();
+	InstanceDataSceneProxy = InComponent->GetInstanceDataSceneProxy();
+	check(InstanceDataSceneProxy)
 #if WITH_EDITOR
 	bHasSelectedInstances = InComponent->SelectedInstances.Find(true) != INDEX_NONE;
 #endif
 
 	InstanceStartCullDistance = InComponent->InstanceStartCullDistance ;
 	InstanceEndCullDistance = InComponent->InstanceEndCullDistance;
-
 	InstanceLODDistanceScale = InComponent->InstanceLODDistanceScale;
-
 	bUseGpuLodSelection = InComponent->bUseGpuLodSelection;
 }
 
 /** Initialization constructor. */
 FInstancedStaticMeshSceneProxy::FInstancedStaticMeshSceneProxy(UInstancedStaticMeshComponent* InComponent, ERHIFeatureLevel::Type InFeatureLevel)
-		: FInstancedStaticMeshSceneProxy(FInstancedStaticMeshSceneProxyDesc(InComponent), InFeatureLevel)
+	: FInstancedStaticMeshSceneProxy(FInstancedStaticMeshSceneProxyDesc(InComponent), InFeatureLevel)
 {
 
 }
@@ -2268,6 +2267,8 @@ FPrimitiveSceneProxy* UInstancedStaticMeshComponent::CreateStaticMeshSceneProxy(
 		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for UInstancedStaticMeshComponent %s (UInstancedStaticMeshComponent PSOs are still compiling)"), *GetFullName());
 		return nullptr;
 	}
+
+	GetOrCreateInstanceDataSceneProxy();
 
 	if (bCreateNanite)
 	{
@@ -4646,6 +4647,11 @@ TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe> UInstancedStaticMes
 		return PrimitiveInstanceDataManager.GetOrCreateProxy(Scene->GetFeatureLevel());
 	}
 	return nullptr;
+}
+
+const TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe>&  UInstancedStaticMeshComponent::GetInstanceDataSceneProxy() const
+{
+	return PrimitiveInstanceDataManager.GetProxy();
 }
 
 void UInstancedStaticMeshComponent::SetBakedLightingDataChanged(int32 InInstanceIndex)

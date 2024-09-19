@@ -416,7 +416,7 @@ void UChaosClothComponent::RefreshBoneTransforms(FActorComponentTickFunction* /*
 	bHasValidBoneTransform = true;
 }
 
-void UChaosClothComponent::GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutBlendWeight)
+void UChaosClothComponent::GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutBlendWeight) const
 {
 	OutLocalToWorld = GetComponentToWorld().ToMatrixWithScale();
 

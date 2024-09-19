@@ -27,7 +27,8 @@ struct FPrimitiveSceneDesc
 	FPrimitiveSceneProxyDesc* ProxyDesc = nullptr;
 	IPrimitiveComponent* PrimitiveComponentInterface = nullptr;
 	FPrimitiveSceneInfoData* PrimitiveSceneData = nullptr;
-	
+	FPrimitiveSceneProxy* SceneProxy = nullptr;
+
 	FPrimitiveComponentId LightingAttachmentComponentId;
 	FPrimitiveComponentId LodParentComponentId;
 
@@ -53,7 +54,7 @@ struct FPrimitiveSceneDesc
 	bool IsUnreachable() { return bIsUnreachable; }
 	bool ShouldRecreateProxyOnUpdateTransform() { return bRecreateProxyOnUpdateTransform; }
 
-	FThreadSafeCounter& GetAttachmentCounter() { return PrimitiveSceneData->AttachmentCounter; }
+	FThreadSafeCounter* GetAttachmentCounter() const { return PrimitiveSceneData ? &PrimitiveSceneData->AttachmentCounter : nullptr; }
 	FPrimitiveComponentId GetPrimitiveSceneId() const { return PrimitiveSceneData->PrimitiveSceneId; }
 	FPrimitiveComponentId GetLODParentId() const { return LodParentComponentId; }
 	FPrimitiveComponentId GetLightingAttachmentId() const { return LightingAttachmentComponentId; }
@@ -75,11 +76,26 @@ struct FPrimitiveSceneDesc
 	FBoxSphereBounds GetBounds() { return Bounds; }
 	FBoxSphereBounds GetLocalBounds() { return LocalBounds; }
 	
-	FPrimitiveSceneProxy* GetSceneProxy() { return PrimitiveSceneData->SceneProxy; }	
+	FPrimitiveSceneProxy* GetSceneProxy() const
+	{
+		if(PrimitiveSceneData)
+		{
+			return PrimitiveSceneData->SceneProxy;
+		}
+		return SceneProxy;
+	}
+	
 	FPrimitiveSceneProxyDesc* GetSceneProxyDesc() {  return ProxyDesc; }
 	FPrimitiveSceneInfoData& GetSceneData() { return *PrimitiveSceneData; }
 
-	void ReleaseSceneProxy() { PrimitiveSceneData->SceneProxy = nullptr; }	
+	void ReleaseSceneProxy()
+	{ 
+		SceneProxy = nullptr;
+		if(PrimitiveSceneData)
+		{
+			PrimitiveSceneData->SceneProxy = nullptr;
+		}
+	}
 
 	IPrimitiveComponent* GetPrimitiveComponentInterface() { return PrimitiveComponentInterface; }
 	const IPrimitiveComponent* GetPrimitiveComponentInterface() const { return PrimitiveComponentInterface; }

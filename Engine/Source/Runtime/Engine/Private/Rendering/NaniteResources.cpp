@@ -35,6 +35,7 @@
 #include "ComponentRecreateRenderStateContext.h"
 #include "StaticMeshSceneProxyDesc.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
+#include "SkinnedMeshSceneProxyDesc.h"
 #include "GPUSkinCacheVisualizationData.h"
 #include "VT/MeshPaintVirtualTexture.h"
 
@@ -2730,6 +2731,23 @@ TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> GetMaterialSlotInfos<USkinn
 	return Infos;
 }
 
+template<>
+TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> GetMaterialSlotInfos<FSkinnedMeshSceneProxyDesc>(const FSkinnedMeshSceneProxyDesc& Object)
+{
+	TArray<FAuditMaterialSlotInfo, TInlineAllocator<32>> Infos;
+	if (const USkinnedAsset* SkinnedAsset = Object.GetSkinnedAsset())
+	{
+		const TArray<FSkeletalMaterial>& Materials = SkinnedAsset->GetMaterials();
+		for (int32 Index = 0; Index < Materials.Num(); ++Index)
+		{
+			const FSkeletalMaterial& Material = Materials[Index];
+			Infos.Add({ Material.MaterialInterface, Material.MaterialSlotName, Material.UVChannelData });
+		}
+	}
+
+	return Infos;
+}
+
 template<class T>
 FString GetMaterialMeshName(const T& Object)
 {
@@ -2742,6 +2760,12 @@ FString GetMaterialMeshName<USkinnedMeshComponent>(const USkinnedMeshComponent& 
 	return Object.GetSkinnedAsset()->GetName();
 }
 
+template<>
+FString GetMaterialMeshName<FSkinnedMeshSceneProxyDesc>(const FSkinnedMeshSceneProxyDesc& Object)
+{
+	return Object.GetSkinnedAsset()->GetName();
+}
+
 template<class T>
 bool IsMaterialSkeletalMesh(const T& Object)
 {
@@ -2750,6 +2774,12 @@ bool IsMaterialSkeletalMesh(const T& Object)
 
 template<>
 bool IsMaterialSkeletalMesh<USkinnedMeshComponent>(const USkinnedMeshComponent& Object)
+{
+	return true;
+}
+
+template<>
+bool IsMaterialSkeletalMesh<FSkinnedMeshSceneProxyDesc>(const FSkinnedMeshSceneProxyDesc& Object)
 {
 	return true;
 }
@@ -2916,6 +2946,11 @@ void AuditMaterials(const UStaticMeshComponent* Component, FMaterialAudit& Audit
 }
 
 void AuditMaterials(const FStaticMeshSceneProxyDesc* ProxyDesc, FMaterialAudit& Audit, bool bSetMaterialUsage)
+{
+	AuditMaterialsImp(ProxyDesc, Audit, bSetMaterialUsage);
+}
+
+void AuditMaterials(const FSkinnedMeshSceneProxyDesc* ProxyDesc, FMaterialAudit& Audit, bool bSetMaterialUsage)
 {
 	AuditMaterialsImp(ProxyDesc, Audit, bSetMaterialUsage);
 }

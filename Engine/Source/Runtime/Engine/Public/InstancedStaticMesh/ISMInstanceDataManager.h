@@ -138,7 +138,7 @@ public:
 	ETrackingState GetState() const { return TrackingState; }
 
 	ENGINE_API TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe> GetOrCreateProxy(ERHIFeatureLevel::Type InFeatureLevel);
-
+	const TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe>& GetProxy() const { return Proxy; }
 	void Invalidate(int32 InNumInstances);
 	
 #if DO_GUARD_SLOW

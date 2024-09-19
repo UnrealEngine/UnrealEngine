@@ -49,3 +49,7 @@ enum class EClothingTeleportMode : uint8
 	HardReset
 };
 
+struct IClothSimulationDataProvider
+{
+	virtual void GetUpdateClothSimulationData_AnyThread(TMap<int32, FClothSimulData>& OutClothSimulData, FMatrix& OutLocalToWorld, float& OutClothBlendWeight) const = 0;
+};

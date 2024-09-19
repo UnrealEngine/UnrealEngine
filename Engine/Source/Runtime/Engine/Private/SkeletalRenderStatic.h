@@ -17,17 +17,20 @@
 class FPrimitiveDrawInterface;
 class UMorphTarget;
 
+struct FSkinnedMeshSceneProxyDesc;
+
 class FSkeletalMeshObjectStatic : public FSkeletalMeshObject
 {
 public:
 	/** @param	InSkeletalMeshComponent - skeletal mesh primitive we want to render */
-	ENGINE_API FSkeletalMeshObjectStatic(USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+	ENGINE_API FSkeletalMeshObjectStatic(const USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+	ENGINE_API FSkeletalMeshObjectStatic(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
 	ENGINE_API virtual ~FSkeletalMeshObjectStatic();
 
 	//~ Begin FSkeletalMeshObject Interface
-	ENGINE_API virtual void InitResources(USkinnedMeshComponent* InMeshComponent) override;
+	ENGINE_API virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
 	ENGINE_API virtual void ReleaseResources() override;
-	virtual void Update(int32 LODIndex,USkinnedMeshComponent* InMeshComponent,const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& MorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData) override {};
+	virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& MorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData) override {};
 	//virtual void UpdateRecomputeTangent(int32 MaterialIndex, int32 LODIndex, bool bRecomputeTangent) override {};
 	virtual void EnableOverlayRendering(bool bEnabled, const TArray<int32>* InBonesOfInterest, const TArray<UMorphTarget*>* InMorphTargetOfInterest) override {};
 	virtual bool IsCPUSkinned() const override { return true; }
@@ -53,8 +56,7 @@ public:
 			LODs[I].GetResourceSizeEx(CumulativeResourceSize);
 		}
 	}
-
-	virtual void UpdateSkinWeightBuffer(USkinnedMeshComponent* InMeshComponent) override {}
+	virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override {}
 
 	//~ End FSkeletalMeshObject Interface
 
@@ -90,7 +92,7 @@ private:
 		/** 
 		 * Init rendering resources for this LOD 
 		 */
-		void InitResources(FSkelMeshComponentLODInfo* CompLODInfo);
+		void InitResources(const FSkelMeshComponentLODInfo* CompLODInfo);
 		/** 
 		 * Release rendering resources for this LOD 
 		 */

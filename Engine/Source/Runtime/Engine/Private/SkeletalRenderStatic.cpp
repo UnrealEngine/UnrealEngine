@@ -8,13 +8,17 @@
 #include "RenderUtils.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/RenderCommandPipes.h"
+#include "SkinnedMeshSceneProxyDesc.h"
 
 #if RHI_RAYTRACING
 #include "Engine/SkinnedAssetCommon.h"
 #endif
 
-FSkeletalMeshObjectStatic::FSkeletalMeshObjectStatic(USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
-	: FSkeletalMeshObject(InMeshComponent, InSkelMeshRenderData, InFeatureLevel)
+FSkeletalMeshObjectStatic::FSkeletalMeshObjectStatic(const USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
+	: FSkeletalMeshObjectStatic(FSkinnedMeshSceneProxyDesc(InMeshComponent), InSkelMeshRenderData, InFeatureLevel) {}
+
+FSkeletalMeshObjectStatic::FSkeletalMeshObjectStatic(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
+	: FSkeletalMeshObject(InMeshDesc, InSkelMeshRenderData, InFeatureLevel)
 {
 	// create LODs to match the base mesh
 	for (int32 LODIndex = 0; LODIndex < InSkelMeshRenderData->LODRenderData.Num(); LODIndex++)
@@ -22,7 +26,7 @@ FSkeletalMeshObjectStatic::FSkeletalMeshObjectStatic(USkinnedMeshComponent* InMe
 		new(LODs) FSkeletalMeshObjectLOD(InFeatureLevel, InSkelMeshRenderData, LODIndex);
 	}
 
-	InitResources(InMeshComponent);
+	InitResources(InMeshDesc);
 	bSupportsStaticRelevance = true;
 }
 
@@ -30,7 +34,7 @@ FSkeletalMeshObjectStatic::~FSkeletalMeshObjectStatic()
 {
 }
 
-void FSkeletalMeshObjectStatic::InitResources(USkinnedMeshComponent* InMeshComponent)
+void FSkeletalMeshObjectStatic::InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc)
 {
 	for( int32 LODIndex=0;LODIndex < LODs.Num();LODIndex++ )
 	{
@@ -44,12 +48,7 @@ void FSkeletalMeshObjectStatic::InitResources(USkinnedMeshComponent* InMeshCompo
 		// Skip LODs that have their render data stripped
 		if (LODData.GetNumVertices() > 0)
 		{
-			FSkelMeshComponentLODInfo* CompLODInfo = nullptr;
-			if (InMeshComponent->LODInfo.IsValidIndex(LODIndex))
-			{
-				CompLODInfo = &InMeshComponent->LODInfo[LODIndex];
-			}
-
+			const FSkelMeshComponentLODInfo* CompLODInfo = InMeshDesc.LODInfo.IsValidIndex(LODIndex) ? CompLODInfo = &InMeshDesc.LODInfo[LODIndex] : nullptr;
 			SkelLOD.InitResources(CompLODInfo);
 
 #if RHI_RAYTRACING
@@ -193,7 +192,7 @@ int32 FSkeletalMeshObjectStatic::GetLOD() const
 	return FMath::Max<int32>(WorkingMinDesiredLODLevel, SkeletalMeshRenderData->CurrentFirstLODIdx);
 }
 
-void FSkeletalMeshObjectStatic::FSkeletalMeshObjectLOD::InitResources(FSkelMeshComponentLODInfo* CompLODInfo)
+void FSkeletalMeshObjectStatic::FSkeletalMeshObjectLOD::InitResources(const FSkelMeshComponentLODInfo* CompLODInfo)
 {
 	check(SkelMeshRenderData);
 	check(SkelMeshRenderData->LODRenderData.IsValidIndex(LODIndex));
@@ -252,4 +251,3 @@ void FSkeletalMeshObjectStatic::FSkeletalMeshObjectLOD::ReleaseResources()
 
 	bResourcesInitialized = false;
 }
-

@@ -158,17 +158,17 @@ struct FDefaultObjectSearchPredicate
 
 	bool operator() (IPrimitiveComponent* Object) const
 	{
-		return !Object->GetUObject()->HasAnyInternalFlags(ExcludedInternalFlags);
+		return Object->GetUObject() == nullptr || !Object->GetUObject()->HasAnyInternalFlags(ExcludedInternalFlags);
 	}
 
 	bool operator() (IStaticMeshComponent* Object) const
 	{
-		return !Object->GetPrimitiveComponentInterface()->GetUObject()->HasAnyInternalFlags(ExcludedInternalFlags);
+		return Object->GetPrimitiveComponentInterface()->GetUObject() == nullptr || !Object->GetPrimitiveComponentInterface()->GetUObject()->HasAnyInternalFlags(ExcludedInternalFlags);
 	}
 
 	bool operator() (UObject* Object) const
 	{
-		return !Object->HasAnyInternalFlags(ExcludedInternalFlags);
+		return Object==nullptr || !Object->HasAnyInternalFlags(ExcludedInternalFlags);
 	}
 };
 
@@ -1553,7 +1553,7 @@ void FObjectCacheEventSinkPrivate::NotifyStaticMeshChanged_Concurrent(IStaticMes
 	using namespace ObjectCacheContextImpl;
 
 	// Stop tracking components that are being destroyed
-	if (StaticMeshComponent->GetPrimitiveComponentInterface()->GetUObject()->HasAnyFlags(RF_BeginDestroyed) || StaticMeshComponent->GetStaticMesh() == nullptr)
+	if (StaticMeshComponent->GetPrimitiveComponentInterface()->GetUObject() && (StaticMeshComponent->GetPrimitiveComponentInterface()->GetUObject()->HasAnyFlags(RF_BeginDestroyed) || StaticMeshComponent->GetStaticMesh() == nullptr))
 	{
 		GStaticMeshToComponentLookupCache.Update(StaticMeshComponent, {});
 	}

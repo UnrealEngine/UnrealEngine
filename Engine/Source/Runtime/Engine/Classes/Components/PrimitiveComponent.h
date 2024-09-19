@@ -913,6 +913,7 @@ private:
 public:	
 
 	FPrimitiveSceneInfoData& GetSceneData() { return SceneData; }
+	FThreadSafeCounter* GetAttachmentCounter() { return &GetSceneData().AttachmentCounter; }
 
 	ENGINE_API int32 GetRayTracingGroupId() const;
 

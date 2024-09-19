@@ -16,6 +16,7 @@
 #include "SceneInterface.h"
 #include "Stats/StatsTrace.h"
 #include "Rendering/RenderCommandPipes.h"
+#include "SkinnedMeshSceneProxyDesc.h"
 
 #if RHI_RAYTRACING
 #include "Engine/SkinnedAssetCommon.h"
@@ -59,9 +60,11 @@ static void CalculateMorphTargetWeights(FFinalSkinVertex* DestVertex, FSkeletalM
 	FSkeletalMeshObjectCPUSkin
 -----------------------------------------------------------------------------*/
 
+FSkeletalMeshObjectCPUSkin::FSkeletalMeshObjectCPUSkin(const USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
+	: FSkeletalMeshObjectCPUSkin(FSkinnedMeshSceneProxyDesc(InMeshComponent), InSkelMeshRenderData, InFeatureLevel) {}
 
-FSkeletalMeshObjectCPUSkin::FSkeletalMeshObjectCPUSkin(USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
-	: FSkeletalMeshObject(InMeshComponent, InSkelMeshRenderData, InFeatureLevel)
+FSkeletalMeshObjectCPUSkin::FSkeletalMeshObjectCPUSkin(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel)
+	: FSkeletalMeshObject(InMeshDesc, InSkelMeshRenderData, InFeatureLevel)
 ,	DynamicData(NULL)
 ,	CachedVertexLOD(INDEX_NONE)
 ,	bRenderOverlayMaterial(false)
@@ -72,7 +75,7 @@ FSkeletalMeshObjectCPUSkin::FSkeletalMeshObjectCPUSkin(USkinnedMeshComponent* In
 		new(LODs) FSkeletalMeshObjectLOD(InFeatureLevel, InSkelMeshRenderData,LODIndex);
 	}
 
-	InitResources(InMeshComponent);
+	InitResources(InMeshDesc);
 
 	// This must be disabled since mesh caching doesn't support recreating the vertex factory on demand.
 	bSupportsStaticRelevance = false;
@@ -84,8 +87,7 @@ FSkeletalMeshObjectCPUSkin::~FSkeletalMeshObjectCPUSkin()
 	delete DynamicData;
 }
 
-
-void FSkeletalMeshObjectCPUSkin::InitResources(USkinnedMeshComponent* InMeshComponent)
+void FSkeletalMeshObjectCPUSkin::InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc)
 {
 	for( int32 LODIndex=0;LODIndex < LODs.Num();LODIndex++ )
 	{
@@ -94,12 +96,7 @@ void FSkeletalMeshObjectCPUSkin::InitResources(USkinnedMeshComponent* InMeshComp
 		// Skip LODs that have their render data stripped
 		if (SkelLOD.SkelMeshRenderData->LODRenderData[LODIndex].GetNumVertices() > 0)
 		{
-			FSkelMeshComponentLODInfo* CompLODInfo = nullptr;
-			if (InMeshComponent->LODInfo.IsValidIndex(LODIndex))
-			{
-				CompLODInfo = &InMeshComponent->LODInfo[LODIndex];
-			}
-
+			const FSkelMeshComponentLODInfo* CompLODInfo = InMeshDesc.LODInfo.IsValidIndex(LODIndex) ?  &InMeshDesc.LODInfo[LODIndex] : nullptr;
 			SkelLOD.InitResources(CompLODInfo);
 		}
 	}
@@ -135,42 +132,40 @@ void FSkeletalMeshObjectCPUSkin::EnableOverlayRendering(bool bEnabled, const TAr
 
 void FSkeletalMeshObjectCPUSkin::Update(
 	int32 LODIndex,
-	USkinnedMeshComponent* InMeshComponent,
+	const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
+	const FPrimitiveSceneProxy* InSceneProxy,
+	const USkinnedAsset* InSkinnedAsset,
 	const FMorphTargetWeightMap& InActiveMorphTargets,
 	const TArray<float>& InMorphTargetWeights,
 	EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode,
 	const FExternalMorphWeightData& InExternalMorphWeightData)
 {
-	if (InMeshComponent)
+	// create the new dynamic data for use by the rendering thread
+	// this data is only deleted when another update is sent
+	FDynamicSkelMeshObjectDataCPUSkin* NewDynamicData = new FDynamicSkelMeshObjectDataCPUSkin(InDynamicData, InSkinnedAsset, SkeletalMeshRenderData, LODIndex, InActiveMorphTargets, InMorphTargetWeights);
+
+	uint64 FrameNumberToPrepare = GFrameCounter;
+	uint32 RevisionNumber = 0;
+
+	if (InSceneProxy)
 	{
-		// create the new dynamic data for use by the rendering thread
-		// this data is only deleted when another update is sent
-		FDynamicSkelMeshObjectDataCPUSkin* NewDynamicData = new FDynamicSkelMeshObjectDataCPUSkin(InMeshComponent,SkeletalMeshRenderData,LODIndex,InActiveMorphTargets, InMorphTargetWeights);
+		RevisionNumber = InDynamicData.GetBoneTransformRevisionNumber();
+	}
 
-		uint64 FrameNumberToPrepare = GFrameCounter;
-		uint32 RevisionNumber = 0;
-
-		if (InMeshComponent->SceneProxy)
-		{
-			RevisionNumber = InMeshComponent->GetBoneTransformRevisionNumber();
-		}
-
-		// queue a call to update this data
-		{
-			FSkeletalMeshObjectCPUSkin* MeshObject = this;
-			ENQUEUE_RENDER_COMMAND(SkelMeshObjectUpdateDataCommand)(UE::RenderCommandPipe::SkeletalMesh,
-				[MeshObject, FrameNumberToPrepare, RevisionNumber, NewDynamicData](FRHICommandList& RHICmdList)
-				{
-					FScopeCycleCounter Context(MeshObject->GetStatId());
-					MeshObject->UpdateDynamicData_RenderThread(RHICmdList, NewDynamicData, FrameNumberToPrepare, RevisionNumber);
-				}
-			);
-		}
+	// queue a call to update this data
+	{
+		FSkeletalMeshObjectCPUSkin* MeshObject = this;
+		ENQUEUE_RENDER_COMMAND(SkelMeshObjectUpdateDataCommand)(UE::RenderCommandPipe::SkeletalMesh,
+			[MeshObject, FrameNumberToPrepare, RevisionNumber, NewDynamicData](FRHICommandList& RHICmdList)
+			{
+				FScopeCycleCounter Context(MeshObject->GetStatId());
+				MeshObject->UpdateDynamicData_RenderThread(RHICmdList, NewDynamicData, FrameNumberToPrepare, RevisionNumber);
+			}
+		);
 	}
 }
 
-
-void FSkeletalMeshObjectCPUSkin::UpdateSkinWeightBuffer(USkinnedMeshComponent* InMeshComponent)
+void FSkeletalMeshObjectCPUSkin::UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo)
 {
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); LODIndex++)
 	{
@@ -179,11 +174,7 @@ void FSkeletalMeshObjectCPUSkin::UpdateSkinWeightBuffer(USkinnedMeshComponent* I
 		// Skip LODs that have their render data stripped
 		if (SkelLOD.SkelMeshRenderData->LODRenderData[LODIndex].GetNumVertices() > 0)
 		{
-			FSkelMeshComponentLODInfo* CompLODInfo = nullptr;
-			if (InMeshComponent->LODInfo.IsValidIndex(LODIndex))
-			{
-				CompLODInfo = &InMeshComponent->LODInfo[LODIndex];
-			}
+			const FSkelMeshComponentLODInfo* CompLODInfo = InLODInfo.IsValidIndex(LODIndex) ? &InLODInfo[LODIndex] : nullptr;
 
 			SkelLOD.UpdateSkinWeights(CompLODInfo);
 		}
@@ -330,7 +321,7 @@ const FVertexFactory* FSkeletalMeshObjectCPUSkin::GetStaticSkinVertexFactory(int
 /** 
  * Init rendering resources for this LOD 
  */
-void FSkeletalMeshObjectCPUSkin::FSkeletalMeshObjectLOD::InitResources(FSkelMeshComponentLODInfo* CompLODInfo)
+void FSkeletalMeshObjectCPUSkin::FSkeletalMeshObjectLOD::InitResources(const FSkelMeshComponentLODInfo* CompLODInfo)
 {
 	check(SkelMeshRenderData);
 	check(SkelMeshRenderData->LODRenderData.IsValidIndex(LODIndex));
@@ -436,8 +427,7 @@ void FSkeletalMeshObjectCPUSkin::FSkeletalMeshObjectLOD::InitResources(FSkelMesh
 	bResourcesInitialized = true;
 }
 
-
-void FSkeletalMeshObjectCPUSkin::FSkeletalMeshObjectLOD::UpdateSkinWeights(FSkelMeshComponentLODInfo* CompLODInfo)
+void FSkeletalMeshObjectCPUSkin::FSkeletalMeshObjectLOD::UpdateSkinWeights(const FSkelMeshComponentLODInfo* CompLODInfo)
 {
 	check(SkelMeshRenderData);
 	check(SkelMeshRenderData->LODRenderData.IsValidIndex(LODIndex));
@@ -522,19 +512,19 @@ FDynamicSkelMeshObjectDataCPUSkin
 -----------------------------------------------------------------------------*/
 
 FDynamicSkelMeshObjectDataCPUSkin::FDynamicSkelMeshObjectDataCPUSkin(
-	USkinnedMeshComponent* InMeshComponent,
+	const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
+	const USkinnedAsset* InSkinnedAsset,
 	FSkeletalMeshRenderData* InSkelMeshRenderData,
 	int32 InLODIndex,
 	const FMorphTargetWeightMap& InActiveMorphTargets,
-	const TArray<float>& InMorphTargetWeights
-	)
+	const TArrayView<const float>& InMorphTargetWeights)
 :	LODIndex(InLODIndex)
 ,	ActiveMorphTargets(InActiveMorphTargets)
 ,	MorphTargetWeights(InMorphTargetWeights)
 ,	ClothBlendWeight(0.0f)
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	MeshComponentSpaceTransforms = InMeshComponent->GetComponentSpaceTransforms();
+	MeshComponentSpaceTransforms = InDynamicData.GetComponentSpaceTransforms();
 
 	const bool bCalculateComponentSpaceTransformsFromLeader = MeshComponentSpaceTransforms.IsEmpty(); // This will be empty for follower components.
 	TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = bCalculateComponentSpaceTransformsFromLeader ? &MeshComponentSpaceTransforms : nullptr;
@@ -542,11 +532,20 @@ FDynamicSkelMeshObjectDataCPUSkin::FDynamicSkelMeshObjectDataCPUSkin(
 	TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = nullptr;
 #endif
 
-	UpdateRefToLocalMatrices( ReferenceToLocal, InMeshComponent, InSkelMeshRenderData, LODIndex, nullptr, LeaderBoneMappedMeshComponentSpaceTransforms);
+	UpdateRefToLocalMatrices( ReferenceToLocal, InDynamicData, InSkinnedAsset, InSkelMeshRenderData, LODIndex, nullptr, LeaderBoneMappedMeshComponentSpaceTransforms );
 
 	// Update the clothing simulation mesh positions and normals
 	FMatrix LocalToWorld;
-	InMeshComponent->GetUpdateClothSimulationData_AnyThread(ClothSimulUpdateData, LocalToWorld, ClothBlendWeight);
+	if (const IClothSimulationDataProvider* Provider = InDynamicData.GetClothSimulationDataProvider())
+	{
+		Provider->GetUpdateClothSimulationData_AnyThread(ClothSimulUpdateData, LocalToWorld, ClothBlendWeight);
+	}
+	else
+	{
+		ClothSimulUpdateData.Reset();
+		LocalToWorld = FMatrix::Identity;
+		ClothBlendWeight = 0.f;
+	}
 
 	WorldToLocal = LocalToWorld.InverseFast();
 	if (!IsSkeletalMeshClothBlendEnabled())

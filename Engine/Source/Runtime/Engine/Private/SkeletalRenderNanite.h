@@ -37,6 +37,15 @@ public:
 		FSkeletalMeshObjectNanite* InMeshObject
 	);
 
+	ENGINE_API FDynamicSkelMeshObjectDataNanite(
+		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
+		const USkinnedAsset* InSkinnedAsset,
+		FSkeletalMeshRenderData* InRenderData,
+		int32 InLODIndex,
+		EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode,
+		FSkeletalMeshObjectNanite* InMeshObject
+	);
+
 	ENGINE_API virtual ~FDynamicSkelMeshObjectDataNanite();
 
 	// Current reference pose to local space transforms
@@ -72,7 +81,8 @@ private:
 	
 	void UpdateBonesRemovedByLOD(
 		TArray<FMatrix44f>& PoseBuffer,
-		USkinnedMeshComponent* InComponent,
+		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
+		const USkinnedAsset* InSkinnedAsset,
 		ETransformsToUpdate TransformsToUpdate) const;
 };
 
@@ -80,18 +90,21 @@ class FSkeletalMeshObjectNanite : public FSkeletalMeshObject
 {
 public:
 	ENGINE_API FSkeletalMeshObjectNanite(USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+	ENGINE_API FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProxyDesc& InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
 	ENGINE_API virtual ~FSkeletalMeshObjectNanite();
 
-	ENGINE_API virtual void InitResources(USkinnedMeshComponent* InComponent) override;
+	ENGINE_API virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
 	ENGINE_API virtual void ReleaseResources() override;
 	
-	virtual void Update(
+	void Update(
 		int32 LODIndex,
 		USkinnedMeshComponent* InComponent,
 		const FMorphTargetWeightMap& InActiveMorphTargets,
 		const TArray<float>& MorphTargetWeights,
 		EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode,
-		const FExternalMorphWeightData& InExternalMorphWeightData) override;
+		const FExternalMorphWeightData& InExternalMorphWeightData);
+	
+	ENGINE_API virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InSkeletalMeshDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData);
 
 	ENGINE_API void UpdateDynamicData_RenderThread(
 		FRHICommandList& RHICmdList,
@@ -118,7 +131,8 @@ public:
 
 	virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
 
-	virtual void UpdateSkinWeightBuffer(USkinnedMeshComponent* InMeshComponent) override;
+	void UpdateSkinWeightBuffer(USkinnedMeshComponent* InMeshComponent);
+	virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override;
 
 	virtual bool IsNaniteMesh() const override { return true; }
 
@@ -180,10 +194,10 @@ private:
 		{
 		}
 
-		void InitResources(FSkelMeshComponentLODInfo* LODInfo, ERHIFeatureLevel::Type FeatureLevel);
+		void InitResources(const FSkelMeshComponentLODInfo* LODInfo, ERHIFeatureLevel::Type FeatureLevel);
 		void ReleaseResources();
 		void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
-		void UpdateSkinWeights(FSkelMeshComponentLODInfo* LODInfo);
+		void UpdateSkinWeights(const FSkelMeshComponentLODInfo* LODInfo);
 	};
 
 	TArray<FSkeletalMeshObjectLOD> LODs;

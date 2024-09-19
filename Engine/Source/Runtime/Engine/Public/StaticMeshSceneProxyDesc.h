@@ -21,15 +21,15 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 		CastShadow = true;
 		bUseAsOccluder = true;
 
-		// bitfields init (until we switch to c++20)		
-		bReverseCulling = false;	
+		// bitfields init (until we switch to c++20)
+		bReverseCulling = false;
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 		bDrawMeshCollisionIfComplex = false;
 		bDrawMeshCollisionIfSimple = false;
 #endif
 		bEvaluateWorldPositionOffset = true;
 		bOverrideMinLOD = false;
-			 
+
 		bCastDistanceFieldIndirectShadow = false;
 		bOverrideDistanceFieldSelfShadowBias = false;
 		bEvaluateWorldPositionOffsetInRayTracing = false;
@@ -42,9 +42,9 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 		bUseProvidedMaterialRelevance = false;
 	}
-	
+
 	ENGINE_API FStaticMeshSceneProxyDesc(const UStaticMeshComponent*);
-	void InitializeFrom(const UStaticMeshComponent*);
+	ENGINE_API void InitializeFrom(const UStaticMeshComponent*);
 
 	UStaticMesh* StaticMesh = nullptr;
 	TArrayView<TObjectPtr<UMaterialInterface>>	OverrideMaterials;
@@ -55,17 +55,17 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	int32 WorldPositionOffsetDisableDistance = 0;
 	float NanitePixelProgrammableDistance = 0.0f;
 	
-	uint32 bReverseCulling : 1 = false;	
+	uint32 bReverseCulling : 1 = false;
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 	uint32 bDrawMeshCollisionIfComplex : 1;
 	uint32 bDrawMeshCollisionIfSimple : 1;
 #endif
 	uint32 bEvaluateWorldPositionOffset : 1;
 	uint32 bOverrideMinLOD : 1;
-		
+
 	uint32 bCastDistanceFieldIndirectShadow : 1;
 	uint32 bOverrideDistanceFieldSelfShadowBias : 1;
-	uint32 bEvaluateWorldPositionOffsetInRayTracing :1;	
+	uint32 bEvaluateWorldPositionOffsetInRayTracing :1;
 	uint32 bSortTriangles :1;
 
 	uint32 bDisplayNaniteFallbackMesh : 1;
@@ -97,7 +97,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	TArrayView<struct FStaticMeshComponentLODInfo> LODData;
 	FMaterialRelevance MaterialRelevance;
-		
+
 	UTexture* MeshPaintTexture = nullptr;
 	int32 MeshPaintTextureCoordinateIndex = 0;
 
@@ -134,7 +134,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	float GetOverlayMaterialMaxDrawDistance() const { return OverlayMaterialMaxDrawDistance; }
 
 	UMaterialInterface* GetMaterial(int32 MaterialIndex, bool bDoingNaniteMaterialAudit = false, bool bIgnoreNaniteOverrideMaterials = false) const
-	{ 
+	{
 		UMaterialInterface* OutMaterial = nullptr;
 
 		// If we have a base materials array, use that
@@ -148,7 +148,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 			OutMaterial = StaticMesh->GetMaterial(MaterialIndex);
 		}
 
-		// If we have a nanite override, use that		
+		// If we have a nanite override, use that
 		if (OutMaterial != nullptr && !bIgnoreNaniteOverrideMaterials && UseNaniteOverrideMaterials(bDoingNaniteMaterialAudit))
 		{
 			UMaterialInterface* NaniteOverride = OutMaterial->GetNaniteOverride();
@@ -166,7 +166,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	}
 
 	void SetMaterialRelevance(const FMaterialRelevance& InRelevance) { MaterialRelevance = InRelevance; bUseProvidedMaterialRelevance = true; }
-	ENGINE_API FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const ;
+	ENGINE_API FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
 	int32 GetStaticLightMapResolution() const { return StaticLightMapResolution; }
 	
 	FTextureResource* GetMeshPaintTextureResource() const;
@@ -194,7 +194,7 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	//@todo: share color selection logic according to mobility with USMC?
 	FColor	WireframeColor = FColor(0, 255, 255, 255);
 	FColor GetWireframeColor() const { return WireframeColor; }
-		
+
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override
 	{
 		if (GetStaticMesh())

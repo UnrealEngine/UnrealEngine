@@ -10,8 +10,8 @@ class UInstancedStaticMeshComponent;
 struct FInstancedStaticMeshSceneProxyDesc : public FStaticMeshSceneProxyDesc
 {		
 	FInstancedStaticMeshSceneProxyDesc() = default;
-	ENGINE_API FInstancedStaticMeshSceneProxyDesc(UInstancedStaticMeshComponent*);
-	void InitializeFrom(UInstancedStaticMeshComponent*);
+	ENGINE_API FInstancedStaticMeshSceneProxyDesc(const UInstancedStaticMeshComponent*);
+	ENGINE_API void InitializeFrom(const UInstancedStaticMeshComponent*);
 
 	TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy;
 #if WITH_EDITOR

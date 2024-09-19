@@ -2390,7 +2390,7 @@ void FScene::RemovePrimitive(FPrimitiveSceneDesc* Primitive)
 	BatchRemovePrimitives(MakeArrayView(&Primitive, 1));
 }
 
-template<class T> 	
+template <class T>
 void FScene::BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives)
 {
 	SCOPE_CYCLE_COUNTER(STAT_RemoveScenePrimitiveGT);
@@ -2415,7 +2415,7 @@ void FScene::BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives)
 
 			// Disassociate the primitive's scene proxy.
 			Primitive->ReleaseSceneProxy();
-			DestroyCommands.Add({ PrimitiveSceneInfo, PrimitiveSceneProxy, &Primitive->GetSceneData().AttachmentCounter });
+			DestroyCommands.Add({ PrimitiveSceneInfo, PrimitiveSceneProxy, Primitive->GetAttachmentCounter() });
 		}
 	}
 
@@ -2429,7 +2429,10 @@ void FScene::BatchRemovePrimitivesInternal(TArrayView<T*> InPrimitives)
 			{
 				RemovePrimitiveSceneInfo_RenderThread(Command.PrimitiveSceneInfo);
 				Command.PrimitiveSceneProxy->DestroyRenderThreadResources();
-				Command.AttachmentCounter->Decrement();
+				if(Command.AttachmentCounter)
+				{
+					Command.AttachmentCounter->Decrement();
+				}
 			}
 		});
 	}

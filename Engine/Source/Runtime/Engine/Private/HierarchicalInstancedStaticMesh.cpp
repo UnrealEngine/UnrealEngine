@@ -2967,6 +2967,8 @@ FPrimitiveSceneProxy* UHierarchicalInstancedStaticMeshComponent::CreateStaticMes
 {
 	LLM_SCOPE(ELLMTag::InstancedMesh);
 
+	GetOrCreateInstanceDataSceneProxy();
+
 	if (bCreateNanite)
 	{
 		return ::new Nanite::FSceneProxy(NaniteMaterials, this);

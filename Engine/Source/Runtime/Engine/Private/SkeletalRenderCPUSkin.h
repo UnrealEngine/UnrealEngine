@@ -38,12 +38,12 @@ public:
 	* @param	InMorphTargetWeights - All Morph Target weights to blend with during skinning
 	*/
 	ENGINE_API FDynamicSkelMeshObjectDataCPUSkin(
-		USkinnedMeshComponent* InMeshComponent,
+		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
+		const USkinnedAsset* InSkinnedAsset,
 		FSkeletalMeshRenderData* InSkelMeshRenderData,
 		int32 InLODIndex,
 		const FMorphTargetWeightMap& InActiveMorphTargets,
-		const TArray<float>& InMorphTargetWeights
-		);
+		const TArrayView<const float>& InMorphTargetWeights);
 
 	ENGINE_API virtual ~FDynamicSkelMeshObjectDataCPUSkin();
 
@@ -92,13 +92,14 @@ class FSkeletalMeshObjectCPUSkin : public FSkeletalMeshObject
 public:
 
 	/** @param	InSkeletalMeshComponent - skeletal mesh primitive we want to render */
-	ENGINE_API FSkeletalMeshObjectCPUSkin(USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+	ENGINE_API FSkeletalMeshObjectCPUSkin(const USkinnedMeshComponent* InMeshComponent, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
+	ENGINE_API FSkeletalMeshObjectCPUSkin(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData, ERHIFeatureLevel::Type InFeatureLevel);
 	ENGINE_API virtual ~FSkeletalMeshObjectCPUSkin();
 
 	//~ Begin FSkeletalMeshObject Interface
-	ENGINE_API virtual void InitResources(USkinnedMeshComponent* InMeshComponent) override;
+	ENGINE_API virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override;
 	ENGINE_API virtual void ReleaseResources() override;
-	ENGINE_API virtual void Update(int32 LODIndex,USkinnedMeshComponent* InMeshComponent,const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& MorphTargetsWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData) override;
+	ENGINE_API virtual void Update(int32 LODIndex, const FSkinnedMeshSceneProxyDynamicData& InDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData) override;
 	ENGINE_API void UpdateDynamicData_RenderThread(FRHICommandList& RHICmdList, FDynamicSkelMeshObjectDataCPUSkin* InDynamicData, uint64 FrameNumberToPrepare, uint32 RevisionNumber);
 	ENGINE_API virtual void EnableOverlayRendering(bool bEnabled, const TArray<int32>* InBonesOfInterest, const TArray<UMorphTarget*>* InMorphTargetOfInterest) override;
 	ENGINE_API virtual const FVertexFactory* GetSkinVertexFactory(const FSceneView* View, int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const override;
@@ -161,7 +162,7 @@ public:
 	const TArray<FFinalSkinVertex>& GetCachedFinalVertices() const { return CachedFinalVertices; }
 
 
-	ENGINE_API virtual void UpdateSkinWeightBuffer(USkinnedMeshComponent* InMeshComponent) override;
+	ENGINE_API virtual void UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) override;
 
 private:
 	/** vertex data for rendering a single LOD */
@@ -204,7 +205,7 @@ private:
 		/** 
 		 * Init rendering resources for this LOD 
 		 */
-		void InitResources(FSkelMeshComponentLODInfo* CompLODInfo);
+		void InitResources(const FSkelMeshComponentLODInfo* CompLODInfo);
 		/** 
 		 * Release rendering resources for this LOD 
 		 */
@@ -218,7 +219,7 @@ private:
 			CumulativeResourceSize.AddUnknownMemoryBytes(StaticMeshVertexBuffer.GetResourceSize() + PositionVertexBuffer.GetStride() * PositionVertexBuffer.GetNumVertices());
 		}
 
-		void UpdateSkinWeights(FSkelMeshComponentLODInfo* CompLODInfo);
+		void UpdateSkinWeights(const FSkelMeshComponentLODInfo* CompLODInfo);
 	};
 
 	/** Render data for each LOD */
@@ -242,4 +243,3 @@ private:
 	/** Bone weight viewing in editor */
 	bool bRenderOverlayMaterial;
 };
-

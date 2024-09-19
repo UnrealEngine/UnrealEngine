@@ -15,9 +15,27 @@
 #include "RenderCore.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "SkeletalRenderGPUSkin.h"
+#include "SkinnedMeshSceneProxyDesc.h"
 
 FDynamicSkelMeshObjectDataNanite::FDynamicSkelMeshObjectDataNanite(
 	USkinnedMeshComponent* InComponent,
+	FSkeletalMeshRenderData* InRenderData,
+	int32 InLODIndex,
+	EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode,
+	FSkeletalMeshObjectNanite* InMeshObject
+)
+	: FDynamicSkelMeshObjectDataNanite(
+		FSkinnedMeshSceneProxyDynamicData(InComponent),
+		InComponent->GetSkinnedAsset(),
+		InRenderData,
+		InLODIndex,
+		InPreviousBoneTransformUpdateMode,
+		InMeshObject)
+{}
+
+FDynamicSkelMeshObjectDataNanite::FDynamicSkelMeshObjectDataNanite(
+	const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
+	const USkinnedAsset* InSkinnedAsset,
 	FSkeletalMeshRenderData* InRenderData,
 	int32 InLODIndex,
 	EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode,
@@ -30,7 +48,7 @@ FDynamicSkelMeshObjectDataNanite::FDynamicSkelMeshObjectDataNanite(
 #endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	ComponentSpaceTransforms = InComponent->GetComponentSpaceTransforms();
+	ComponentSpaceTransforms = InDynamicData.GetComponentSpaceTransforms();
 
 	const bool bCalculateComponentSpaceTransformsFromLeader = ComponentSpaceTransforms.IsEmpty(); // This will be empty for follower components.
 	TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = bCalculateComponentSpaceTransformsFromLeader ? &ComponentSpaceTransforms : nullptr;
@@ -38,14 +56,15 @@ FDynamicSkelMeshObjectDataNanite::FDynamicSkelMeshObjectDataNanite(
 	TArray<FTransform>* const LeaderBoneMappedMeshComponentSpaceTransforms = nullptr;
 #endif
 
-	UpdateRefToLocalMatrices(ReferenceToLocal, InComponent, InRenderData, LODIndex, nullptr, LeaderBoneMappedMeshComponentSpaceTransforms);
+	UpdateRefToLocalMatrices(ReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex, nullptr, LeaderBoneMappedMeshComponentSpaceTransforms);
 #if RHI_RAYTRACING
 	if (RayTracingLODIndex != LODIndex)
 	{
-		UpdateRefToLocalMatrices(ReferenceToLocalForRayTracing, InComponent, InRenderData, RayTracingLODIndex, nullptr);
+		UpdateRefToLocalMatrices(ReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InRenderData, RayTracingLODIndex, nullptr);
 	}
 #endif
-	UpdateBonesRemovedByLOD(ReferenceToLocal, InComponent, ETransformsToUpdate::Current);
+
+	UpdateBonesRemovedByLOD(ReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Current);
 
 	CurrentBoneTransforms.SetNumUninitialized(ReferenceToLocal.Num());
 
@@ -63,26 +82,26 @@ FDynamicSkelMeshObjectDataNanite::FDynamicSkelMeshObjectDataNanite(
 		// Use previously uploaded buffer
 		// TODO: Nanite-Skinning, optimize scene extension upload to keep cached GPU representation using PreviousBoneTransformRevisionNumber
 		// For now we'll just redundantly update and upload previous transforms
-		UpdatePreviousRefToLocalMatrices(PrevReferenceToLocal, InComponent, InRenderData, LODIndex);
+		UpdatePreviousRefToLocalMatrices(PrevReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex);
 #if RHI_RAYTRACING
 		if (RayTracingLODIndex != LODIndex)
 		{
-			UpdatePreviousRefToLocalMatrices(PrevReferenceToLocalForRayTracing, InComponent, InRenderData, RayTracingLODIndex);
+			UpdatePreviousRefToLocalMatrices(PrevReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InRenderData, RayTracingLODIndex);
 		}
 #endif
-		UpdateBonesRemovedByLOD(PrevReferenceToLocal, InComponent, ETransformsToUpdate::Previous);
+		UpdateBonesRemovedByLOD(PrevReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Previous);
 		bUpdatePrevious = true;
 		break;
 
 	case EPreviousBoneTransformUpdateMode::UpdatePrevious:
-		UpdatePreviousRefToLocalMatrices(PrevReferenceToLocal, InComponent, InRenderData, LODIndex);
+		UpdatePreviousRefToLocalMatrices(PrevReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex);
 #if RHI_RAYTRACING
 		if (RayTracingLODIndex != LODIndex)
 		{
-			UpdatePreviousRefToLocalMatrices(PrevReferenceToLocalForRayTracing, InComponent, InRenderData, RayTracingLODIndex);
+			UpdatePreviousRefToLocalMatrices(PrevReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InRenderData, RayTracingLODIndex);
 		}
 #endif
-		UpdateBonesRemovedByLOD(PrevReferenceToLocal, InComponent, ETransformsToUpdate::Previous);
+		UpdateBonesRemovedByLOD(PrevReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Previous);
 		bUpdatePrevious = true;
 		break;
 
@@ -122,7 +141,8 @@ void FDynamicSkelMeshObjectDataNanite::GetResourceSizeEx(FResourceSizeEx& Cumula
 
 void FDynamicSkelMeshObjectDataNanite::UpdateBonesRemovedByLOD(
 	TArray<FMatrix44f>& PoseBuffer,
-	USkinnedMeshComponent* InComponent,
+	const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
+	const USkinnedAsset* SkinnedAsset,
 	ETransformsToUpdate CurrentOrPrevious) const
 {
 	// Why is this necessary?
@@ -136,7 +156,6 @@ void FDynamicSkelMeshObjectDataNanite::UpdateBonesRemovedByLOD(
 	//
 	// So we do an FK update here of the frozen branch of transforms...
 
-	const USkinnedAsset* SkinnedAsset = InComponent->GetSkinnedAsset();
 	const TArray<FBoneReference>& BonesToRemove = SkinnedAsset->GetLODInfo(LODIndex)->BonesToRemove;
 	if (BonesToRemove.IsEmpty())
 	{
@@ -145,19 +164,18 @@ void FDynamicSkelMeshObjectDataNanite::UpdateBonesRemovedByLOD(
 	
 	// get current OR previous component space pose (possibly from a leader component)
 	// any LOD'd out bones in this pose are "frozen" since their last update
-	const TArray<FTransform>& ComponentSpacePose = [InComponent, CurrentOrPrevious, SkinnedAsset]
+	TArrayView<const FTransform> ComponentSpacePose = [&InDynamicData, CurrentOrPrevious, SkinnedAsset]
 	{
-		const USkinnedMeshComponent* const LeaderComp = InComponent->LeaderPoseComponent.Get();
-		const bool bIsLeaderCompValid = LeaderComp && InComponent->GetLeaderBoneMap().Num() == SkinnedAsset->GetRefSkeleton().GetNum();
+		const bool bIsLeaderCompValid = InDynamicData.HasLeaderPoseComponent() && InDynamicData.GetLeaderBoneMap().Num() == SkinnedAsset->GetRefSkeleton().GetNum();
 		switch (CurrentOrPrevious)
 		{
 		case ETransformsToUpdate::Current:
-			return bIsLeaderCompValid ? LeaderComp->GetComponentSpaceTransforms() : InComponent->GetComponentSpaceTransforms();
+			return InDynamicData.GetComponentSpaceTransforms();
 		case ETransformsToUpdate::Previous:
-			return bIsLeaderCompValid ? LeaderComp->GetPreviousComponentTransformsArray() : InComponent->GetPreviousComponentTransformsArray();
+			return InDynamicData.GetPreviousComponentTransformsArray();
 		default:
 			checkNoEntry();
-			return TArray<FTransform>();
+			return TArrayView<const FTransform>();
 		}
 	}();
 	
@@ -207,15 +225,19 @@ void FDynamicSkelMeshObjectDataNanite::UpdateBonesRemovedByLOD(
 }
 
 FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
-: FSkeletalMeshObject(InComponent, InRenderData, InFeatureLevel)
+	: FSkeletalMeshObjectNanite(FSkinnedMeshSceneProxyDesc(InComponent), InRenderData, InFeatureLevel)
+{ }
+
+FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InRenderData, ERHIFeatureLevel::Type InFeatureLevel)
+: FSkeletalMeshObject(InMeshDesc, InRenderData, InFeatureLevel)
 , DynamicData(nullptr)
 , CachedLOD(INDEX_NONE)
 {
 #if RHI_RAYTRACING
 	FSkeletalMeshObjectNanite* PreviousMeshObject = nullptr;
-	if (InComponent->PreviousMeshObject && InComponent->PreviousMeshObject->IsNaniteMesh())
+	if (InMeshDesc.PreviousMeshObject && InMeshDesc.PreviousMeshObject->IsNaniteMesh())
 	{
-		PreviousMeshObject = (FSkeletalMeshObjectNanite*)InComponent->PreviousMeshObject;
+		PreviousMeshObject = (FSkeletalMeshObjectNanite*)InMeshDesc.PreviousMeshObject;
 
 		// Don't use re-create data if the mesh or feature level changed
 		if (PreviousMeshObject->SkeletalMeshRenderData != InRenderData || PreviousMeshObject->FeatureLevel != InFeatureLevel)
@@ -240,7 +262,8 @@ FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(USkinnedMeshComponent* InCo
 		);
 	}
 
-	RayTracingUpdateQueue = InComponent->GetScene()->GetRayTracingSkinnedGeometryUpdateQueue();
+
+	RayTracingUpdateQueue = InMeshDesc.GetScene()->GetRayTracingSkinnedGeometryUpdateQueue();
 #endif
 
 	for (int32 LODIndex = 0; LODIndex < InRenderData->LODRenderData.Num(); ++LODIndex)
@@ -248,11 +271,12 @@ FSkeletalMeshObjectNanite::FSkeletalMeshObjectNanite(USkinnedMeshComponent* InCo
 		new(LODs) FSkeletalMeshObjectLOD(InFeatureLevel, InRenderData, LODIndex);
 	}
 
-	InitResources(InComponent);
+	InitResources(InMeshDesc);
 
-	AuditMaterials(InComponent, NaniteMaterials, true /* Set material usage flags */);
+	AuditMaterials(&InMeshDesc, NaniteMaterials, true /* Set material usage flags */);
 
-	const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(InComponent->GetWorld(), false /* force Nanite for masked */);
+	const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(InMeshDesc.GetWorld(), false /* force Nanite for masked */);
+
 	bHasValidMaterials = NaniteMaterials.IsValid(bIsMaskingAllowed);
 }
 
@@ -261,7 +285,7 @@ FSkeletalMeshObjectNanite::~FSkeletalMeshObjectNanite()
 	delete DynamicData;
 }
 
-void FSkeletalMeshObjectNanite::InitResources(USkinnedMeshComponent* InComponent)
+void FSkeletalMeshObjectNanite::InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc)
 {
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
 	{
@@ -270,12 +294,7 @@ void FSkeletalMeshObjectNanite::InitResources(USkinnedMeshComponent* InComponent
 		// Skip LODs that have their render data stripped
 		if (LOD.RenderData->LODRenderData[LODIndex].GetNumVertices() > 0)
 		{
-			FSkelMeshComponentLODInfo* InitLODInfo = nullptr;
-			if (InComponent->LODInfo.IsValidIndex(LODIndex))
-			{
-				InitLODInfo = &InComponent->LODInfo[LODIndex];
-			}
-
+			const FSkelMeshComponentLODInfo* InitLODInfo = InMeshDesc.LODInfo.IsValidIndex(LODIndex) ? &InMeshDesc.LODInfo[LODIndex] : nullptr;
 			LOD.InitResources(InitLODInfo, FeatureLevel);
 		}
 	}
@@ -326,49 +345,62 @@ void FSkeletalMeshObjectNanite::ReleaseResources()
 }
 
 void FSkeletalMeshObjectNanite::Update(
-	int32 LODIndex,
+	int32 InLODIndex,
 	USkinnedMeshComponent* InComponent,
 	const FMorphTargetWeightMap& InActiveMorphTargets,
-	const TArray<float>& MorphTargetWeights,
-	EPreviousBoneTransformUpdateMode PreviousBoneTransformUpdateMode,
+	const TArray<float>& InMorphTargetWeights,
+	EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode,
 	const FExternalMorphWeightData& InExternalMorphWeightData)
 {
-	if (InComponent)
+	if(InComponent)
 	{
-		// Create the new dynamic data for use by the rendering thread
-		// this data is only deleted when another update is sent
-		FDynamicSkelMeshObjectDataNanite* NewDynamicData = new FDynamicSkelMeshObjectDataNanite(InComponent, SkeletalMeshRenderData, LODIndex, PreviousBoneTransformUpdateMode, this);
+		Update(
+			InLODIndex,
+			FSkinnedMeshSceneProxyDynamicData(InComponent),
+			InComponent->GetSceneProxy(),
+			InComponent->GetSkinnedAsset(),
+			InActiveMorphTargets,
+			InMorphTargetWeights,
+			InPreviousBoneTransformUpdateMode,
+			InExternalMorphWeightData);
+	}
+}
 
-		uint64 FrameNumberToPrepare = GFrameCounter;
-		uint32 RevisionNumber = 0;
-		uint32 PreviousRevisionNumber = 0;
+void FSkeletalMeshObjectNanite::Update(int32 InLODIndex, const FSkinnedMeshSceneProxyDynamicData& InDynamicData, const FPrimitiveSceneProxy* InSceneProxy, const USkinnedAsset* InSkinnedAsset, const FMorphTargetWeightMap& InActiveMorphTargets, const TArray<float>& InMorphTargetWeights, EPreviousBoneTransformUpdateMode InPreviousBoneTransformUpdateMode, const FExternalMorphWeightData& InExternalMorphWeightData)
+{
+	// Create the new dynamic data for use by the rendering thread
+	// this data is only deleted when another update is sent
+	FDynamicSkelMeshObjectDataNanite* NewDynamicData = new FDynamicSkelMeshObjectDataNanite(InDynamicData, InSkinnedAsset, SkeletalMeshRenderData, InLODIndex, InPreviousBoneTransformUpdateMode, this);
 
-		if (InComponent->SceneProxy)
+	uint64 FrameNumberToPrepare = GFrameCounter;
+	uint32 RevisionNumber = 0;
+	uint32 PreviousRevisionNumber = 0;
+
+	if (InSceneProxy)
+	{
+		RevisionNumber = InDynamicData.GetBoneTransformRevisionNumber();
+		PreviousRevisionNumber = InDynamicData.GetPreviousBoneTransformRevisionNumber();
+	}
+
+	// Queue a call to update this data
+	{
+
+		FGPUSkinCache* GPUSkinCache = nullptr;
+		if(InSceneProxy)
 		{
-			RevisionNumber = InComponent->GetBoneTransformRevisionNumber();
-			PreviousRevisionNumber = InComponent->GetPreviousBoneTransformRevisionNumber();
+			FSceneInterface& Scene = InSceneProxy->GetScene();
+			GPUSkinCache = Scene.GetGPUSkinCache();
 		}
 
-		// Queue a call to update this data
-		{
-
-			FGPUSkinCache* GPUSkinCache = nullptr;
-			if (InComponent && InComponent->GetScene())
+		const bool bRecreating = InDynamicData.IsRenderStateRecreating();
+		FSkeletalMeshObjectNanite* MeshObject = this;
+		ENQUEUE_RENDER_COMMAND(SkelMeshObjectUpdateDataCommand)(UE::RenderCommandPipe::SkeletalMesh,
+			[MeshObject, FrameNumberToPrepare, RevisionNumber, PreviousRevisionNumber, NewDynamicData, GPUSkinCache, InLODIndex, bRecreating](FRHICommandList& RHICmdList)
 			{
-				FSceneInterface* Scene = InComponent->GetScene();
-				GPUSkinCache = Scene->GetGPUSkinCache();
-			}			
-			
-			const bool bRecreating = InComponent->IsRenderStateRecreating();
-			FSkeletalMeshObjectNanite* MeshObject = this;
-			ENQUEUE_RENDER_COMMAND(SkelMeshObjectUpdateDataCommand)(UE::RenderCommandPipe::SkeletalMesh,
-				[MeshObject, FrameNumberToPrepare, RevisionNumber, PreviousRevisionNumber, NewDynamicData, GPUSkinCache, LODIndex, bRecreating](FRHICommandList& RHICmdList)
-				{
-					FScopeCycleCounter Context(MeshObject->GetStatId());
-					MeshObject->UpdateDynamicData_RenderThread(RHICmdList, NewDynamicData, FrameNumberToPrepare, RevisionNumber, PreviousRevisionNumber, GPUSkinCache, LODIndex, bRecreating);
-				}
-			);
-		}
+				FScopeCycleCounter Context(MeshObject->GetStatId());
+				MeshObject->UpdateDynamicData_RenderThread(RHICmdList, NewDynamicData, FrameNumberToPrepare, RevisionNumber, PreviousRevisionNumber, GPUSkinCache, InLODIndex, bRecreating);
+			}
+		);
 	}
 }
 
@@ -541,22 +573,21 @@ void FSkeletalMeshObjectNanite::GetResourceSizeEx(FResourceSizeEx& CumulativeRes
 
 void FSkeletalMeshObjectNanite::UpdateSkinWeightBuffer(USkinnedMeshComponent* InComponent)
 {
+	UpdateSkinWeightBuffer(InComponent->LODInfo);
+}
+
+void FSkeletalMeshObjectNanite::UpdateSkinWeightBuffer(const TArrayView<const FSkelMeshComponentLODInfo> InLODInfo)
+{
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); ++LODIndex)
 	{
 		FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
 
 		// Skip LODs that have their render data stripped
-		if (InComponent && LOD.RenderData->LODRenderData[LODIndex].GetNumVertices() > 0)
+		if (LOD.RenderData->LODRenderData[LODIndex].GetNumVertices() > 0)
 		{
-			FSkelMeshComponentLODInfo* UpdateLODInfo = nullptr;
-			if (InComponent->LODInfo.IsValidIndex(LODIndex))
-			{
-				UpdateLODInfo = &InComponent->LODInfo[LODIndex];
-			}
-
+			const FSkelMeshComponentLODInfo* UpdateLODInfo = InLODInfo.IsValidIndex(LODIndex) ? &InLODInfo[LODIndex] : nullptr;
 			LOD.UpdateSkinWeights(UpdateLODInfo);
 
-			if (InComponent && InComponent->SceneProxy)
 			{
 				if (SkinCacheEntryForRayTracing)
 				{
@@ -571,7 +602,7 @@ void FSkeletalMeshObjectNanite::UpdateSkinWeightBuffer(USkinnedMeshComponent* In
 	}
 }
 
-void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel)
+void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel)
 {
 	check(RenderData);
 	check(RenderData->LODRenderData.IsValidIndex(LODIndex));
@@ -670,7 +701,7 @@ void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::GetResourceSizeEx(FResou
 {
 }
 
-void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::UpdateSkinWeights(FSkelMeshComponentLODInfo* InLODInfo)
+void FSkeletalMeshObjectNanite::FSkeletalMeshObjectLOD::UpdateSkinWeights(const FSkelMeshComponentLODInfo* InLODInfo)
 {
 	check(RenderData);
 	check(RenderData->LODRenderData.IsValidIndex(LODIndex));

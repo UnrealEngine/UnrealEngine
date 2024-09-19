@@ -387,7 +387,7 @@ class UDebugSkelMeshComponent : public USkeletalMeshComponent
 	//~ End UPrimitiveComponent Interface.
 
 	//~ Begin SkinnedMeshComponent Interface
-	UNREALED_API virtual bool ShouldCPUSkin() override;
+	UNREALED_API virtual bool ShouldCPUSkin() const override;
 	UNREALED_API virtual bool ShouldNaniteSkin() override;
 	UNREALED_API virtual void PostInitMeshObject(class FSkeletalMeshObject* MeshObject) override;
 	UNREALED_API virtual void RefreshBoneTransforms(FActorComponentTickFunction* TickFunction = NULL) override;

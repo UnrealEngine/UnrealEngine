@@ -103,6 +103,7 @@
 #include "SkeletalMeshAttributes.h"
 #include "Algo/AnyOf.h"
 #include "Logging/StructuredLog.h"
+#include "SkinnedMeshSceneProxyDesc.h"
 
 #define LOCTEXT_NAMESPACE "SkeltalMesh"
 
@@ -6530,31 +6531,35 @@ const FQuat SphylBasis(FVector(1.0f / FMath::Sqrt(2.0f), 0.0f, 1.0f / FMath::Sqr
  * @param	Component - skeletal mesh primitive being added
  */
 FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Component, FSkeletalMeshRenderData* InSkelMeshRenderData)
-		:	FPrimitiveSceneProxy(Component, Component->GetSkinnedAsset()->GetFName())
-		,	Owner(Component->GetOwner())
-		,	MeshObject(Component->MeshObject)
+	: FSkeletalMeshSceneProxy(FSkinnedMeshSceneProxyDesc(Component), InSkelMeshRenderData)
+{ }
+
+FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDesc& InMeshDesc, FSkeletalMeshRenderData* InSkelMeshRenderData)
+		:	FPrimitiveSceneProxy(InMeshDesc, InMeshDesc.GetSkinnedAsset()->GetFName())
+		,	Owner(Cast<AActor>(InMeshDesc.GetOwner()))
+		,	MeshObject(InMeshDesc.MeshObject)
 		,	SkeletalMeshRenderData(InSkelMeshRenderData)
-		,	SkeletalMeshForDebug(Component->GetSkinnedAsset())
-		,	PhysicsAssetForDebug(Component->GetPhysicsAsset())
-		,	OverlayMaterial(Component->GetOverlayMaterial())
-		,	OverlayMaterialMaxDrawDistance(Component->GetOverlayMaterialMaxDrawDistance())
+		,	SkeletalMeshForDebug(InMeshDesc.GetSkinnedAsset())
+		,	PhysicsAssetForDebug(InMeshDesc.GetPhysicsAsset())
+		,	OverlayMaterial(InMeshDesc.GetOverlayMaterial())
+		,	OverlayMaterialMaxDrawDistance(InMeshDesc.GetOverlayMaterialMaxDrawDistance())
 #if RHI_RAYTRACING
 		,	bAnySegmentUsesWorldPositionOffset(false)
 #endif
-		,	bForceWireframe(Component->bForceWireframe)
-		,	bCanHighlightSelectedSections(Component->bCanHighlightSelectedSections)
-		,	bRenderStatic(Component->bRenderStatic)
+		,	bForceWireframe(InMeshDesc.bForceWireframe)
+		,	bCanHighlightSelectedSections(InMeshDesc.bCanHighlightSelectedSections)
+		,	bRenderStatic(InMeshDesc.bRenderStatic)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		,	bDrawDebugSkeleton(Component->ShouldDrawDebugSkeleton())
+		,	bDrawDebugSkeleton(InMeshDesc.ShouldDrawDebugSkeleton())
 #endif
 		,	FeatureLevel(GetScene().GetFeatureLevel())
 		,	bMaterialsNeedMorphUsage_GameThread(false)
-		,	MaterialRelevance(Component->GetMaterialRelevance(GetScene().GetFeatureLevel()))
+		,	MaterialRelevance(InMeshDesc.GetMaterialRelevance(GetScene().GetFeatureLevel()))
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		,	DebugDrawColor(Component->GetDebugDrawColor())
+		,	DebugDrawColor(InMeshDesc.GetDebugDrawColor())
 #endif
 #if WITH_EDITORONLY_DATA
-		,	StreamingDistanceMultiplier(FMath::Max(0.0f, Component->StreamingDistanceMultiplier))
+		,	StreamingDistanceMultiplier(FMath::Max(0.0f, InMeshDesc.StreamingDistanceMultiplier))
 #endif
 {
 	check(MeshObject);
@@ -6573,35 +6578,34 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Co
 
 	bIsCPUSkinned = MeshObject->IsCPUSkinned();
 
-	bCastCapsuleDirectShadow = Component->bCastDynamicShadow && Component->CastShadow && Component->bCastCapsuleDirectShadow;
-	bCastsDynamicIndirectShadow = Component->bCastDynamicShadow && Component->CastShadow && Component->bCastCapsuleIndirectShadow;
+	bCastCapsuleDirectShadow = InMeshDesc.bCastDynamicShadow && InMeshDesc.CastShadow && InMeshDesc.bCastCapsuleDirectShadow;
+	bCastsDynamicIndirectShadow = InMeshDesc.bCastDynamicShadow && InMeshDesc.CastShadow && InMeshDesc.bCastCapsuleIndirectShadow;
 
-	DynamicIndirectShadowMinVisibility = FMath::Clamp(Component->CapsuleIndirectShadowMinVisibility, 0.0f, 1.0f);
+	DynamicIndirectShadowMinVisibility = FMath::Clamp(InMeshDesc.CapsuleIndirectShadowMinVisibility, 0.0f, 1.0f);
 
 	// Force inset shadows if capsule shadows are requested, as they can't be supported with full scene shadows
 	bCastInsetShadow = bCastInsetShadow || bCastCapsuleDirectShadow;
 
 	// Get the pre-skinned local bounds
-	Component->GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
+	InMeshDesc.GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
 
-	const USkinnedMeshComponent* SkinnedMeshComponent = Cast<const USkinnedMeshComponent>(Component);
-	if(SkinnedMeshComponent && SkinnedMeshComponent->bPerBoneMotionBlur)
+	if(InMeshDesc.bPerBoneMotionBlur)
 	{
 		bAlwaysHasVelocity = true;
 	}
 
-	bool bForceDefaultMaterial = Component->ShouldRenderProxyFallbackToDefaultMaterial();
+	const bool bForceDefaultMaterial = InMeshDesc.ShouldRenderProxyFallbackToDefaultMaterial();
 
 	// setup materials and performance classification for each LOD.
 	extern bool GForceDefaultMaterial;
-	bool bCastShadow = Component->CastShadow;
+	const bool bCastShadow = InMeshDesc.CastShadow;
 	bool bAnySectionCastsShadow = false;
 	LODSections.Reserve(SkeletalMeshRenderData->LODRenderData.Num());
 	LODSections.AddZeroed(SkeletalMeshRenderData->LODRenderData.Num());
 	for(int32 LODIdx=0; LODIdx < SkeletalMeshRenderData->LODRenderData.Num(); LODIdx++)
 	{
 		const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIdx];
-		const FSkeletalMeshLODInfo& Info = *(Component->GetSkinnedAsset()->GetLODInfo(LODIdx));
+		const FSkeletalMeshLODInfo& Info = *(InMeshDesc.GetSkinnedAsset()->GetLODInfo(LODIdx));
 
 		FLODSectionElements& LODSection = LODSections[LODIdx];
 
@@ -6614,18 +6618,18 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Co
 			// If we are at a dropped LOD, route material index through the LODMaterialMap in the LODInfo struct.
 			int32 UseMaterialIndex = Section.MaterialIndex;			
 			{
-				if(SectionIndex < Info.LODMaterialMap.Num() && Component->GetSkinnedAsset()->IsValidMaterialIndex(Info.LODMaterialMap[SectionIndex]))
+				if(SectionIndex < Info.LODMaterialMap.Num() && InMeshDesc.GetSkinnedAsset()->IsValidMaterialIndex(Info.LODMaterialMap[SectionIndex]))
 				{
 					UseMaterialIndex = Info.LODMaterialMap[SectionIndex];
-					UseMaterialIndex = FMath::Clamp( UseMaterialIndex, 0, Component->GetSkinnedAsset()->GetNumMaterials());
+					UseMaterialIndex = FMath::Clamp( UseMaterialIndex, 0, InMeshDesc.GetSkinnedAsset()->GetNumMaterials());
 				}
 			}
 
 			// If Section is hidden, do not cast shadow
-			bool bSectionHidden = MeshObject->IsMaterialHidden(LODIdx,UseMaterialIndex);
+			const bool bSectionHidden = MeshObject->IsMaterialHidden(LODIdx,UseMaterialIndex);
 
 			// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material.
-			UMaterialInterface* Material = Component->GetMaterial(UseMaterialIndex);
+			UMaterialInterface* Material = InMeshDesc.GetMaterial(UseMaterialIndex);
 			if (bForceDefaultMaterial || (GForceDefaultMaterial && Material && !IsTranslucentBlendMode(*Material)))
 			{
 				Material = UMaterial::GetDefaultMaterial(MD_Surface);
@@ -6633,7 +6637,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Co
 			}
 
 			// if this is a clothing section, then enabled and will be drawn but the corresponding original section should be disabled
-			bool bClothSection = Section.HasClothingData();
+			const bool bClothSection = Section.HasClothingData();
 
 			bool bValidUsage = Material && Material->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh);
 			if (bClothSection)
@@ -6645,14 +6649,14 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Co
 			{
 				UE_CLOG(Material && !bValidUsage, LogSkeletalMesh, Warning,
 					TEXT("Material with missing usage flag was applied to skeletal mesh %s"),
-					*Component->GetSkinnedAsset()->GetPathName());
+					*InMeshDesc.GetSkinnedAsset()->GetPathName());
 
 				Material = UMaterial::GetDefaultMaterial(MD_Surface);
 				MaterialRelevance |= Material->GetRelevance(FeatureLevel);
 			}
 
-			bool bSectionCastsShadow = !bSectionHidden && bCastShadow &&
-				(Component->GetSkinnedAsset()->IsValidMaterialIndex(UseMaterialIndex) == false || Section.bCastShadow);
+			const bool bSectionCastsShadow = !bSectionHidden && bCastShadow &&
+				(InMeshDesc.GetSkinnedAsset()->IsValidMaterialIndex(UseMaterialIndex) == false || Section.bCastShadow);
 
 			bAnySectionCastsShadow |= bSectionCastsShadow;
 
@@ -6675,29 +6679,25 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const USkinnedMeshComponent* Co
 		if (!OverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh))
 		{
 			OverlayMaterial = UMaterial::GetDefaultMaterial(MD_Surface);
-			UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material with missing usage flag was applied to skeletal mesh %s"),	*Component->GetSkinnedAsset()->GetPathName());
+			UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material with missing usage flag was applied to skeletal mesh %s"),	*InMeshDesc.GetSkinnedAsset()->GetPathName());
 		}
 	}
 
 	bCastDynamicShadow = bCastDynamicShadow && bAnySectionCastsShadow;
 
 	// Copy out shadow physics asset data
-	if(SkinnedMeshComponent)
+	if (UPhysicsAsset* ShadowPhysicsAsset = InMeshDesc.GetSkinnedAsset()->GetShadowPhysicsAsset())
 	{
-		UPhysicsAsset* ShadowPhysicsAsset = SkinnedMeshComponent->GetSkinnedAsset()->GetShadowPhysicsAsset();
-
-		if (ShadowPhysicsAsset
-			&& SkinnedMeshComponent->CastShadow
-			&& (SkinnedMeshComponent->bCastCapsuleDirectShadow || SkinnedMeshComponent->bCastCapsuleIndirectShadow))
+		if (InMeshDesc.CastShadow && (InMeshDesc.bCastCapsuleDirectShadow || InMeshDesc.bCastCapsuleIndirectShadow))
 		{
 			for (int32 BodyIndex = 0; BodyIndex < ShadowPhysicsAsset->SkeletalBodySetups.Num(); BodyIndex++)
 			{
-				UBodySetup* BodySetup = ShadowPhysicsAsset->SkeletalBodySetups[BodyIndex];
-				int32 BoneIndex = SkinnedMeshComponent->GetBoneIndex(BodySetup->BoneName);
+				const UBodySetup* BodySetup = ShadowPhysicsAsset->SkeletalBodySetups[BodyIndex];
+				const int32 BoneIndex = InMeshDesc.GetBoneIndex(BodySetup->BoneName);
 
 				if (BoneIndex != INDEX_NONE)
 				{
-					const FMatrix& RefBoneMatrix = SkinnedMeshComponent->GetSkinnedAsset()->GetComposedRefPoseMatrix(BoneIndex);
+					const FMatrix& RefBoneMatrix = InMeshDesc.GetSkinnedAsset()->GetComposedRefPoseMatrix(BoneIndex);
 
 					const int32 NumSpheres = BodySetup->AggGeom.SphereElems.Num();
 					for (int32 SphereIndex = 0; SphereIndex < NumSpheres; SphereIndex++)

@@ -258,4 +258,6 @@ struct FPrimitiveSceneProxyDesc
 		check(World);
 		return World;
 	}
+
+	FPrimitiveComponentId GetPrimitiveSceneId() const { return ComponentId; }
 };
