@@ -19,8 +19,9 @@ struct VUniqueString;
 struct FDebugger
 {
 	virtual ~FDebugger() = default;
-	virtual void Notify(FRunningContext, VFrame&, const FOp&) = 0;
+	virtual void Notify(FRunningContext, VFrame&, const FOp&, VTask&) = 0;
 	virtual void AddLocation(FAllocationContext, VUniqueString& FilePath, const FLocation&) = 0;
+	virtual void AddTask(FAccessContext, VTask&) = 0;
 };
 
 COREUOBJECT_API FDebugger* GetDebugger();

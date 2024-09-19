@@ -2191,7 +2191,7 @@ class FInterpreter
 
 			if (FDebugger* Debugger = GetDebugger(); Debugger && State.PC != &StopInterpreterSentry)
 			{
-				Debugger->Notify(Context, *State.Frame, *State.PC);
+				Debugger->Notify(Context, *State.Frame, *State.PC, *Task);
 			}
 
 			switch (State.PC->Opcode)

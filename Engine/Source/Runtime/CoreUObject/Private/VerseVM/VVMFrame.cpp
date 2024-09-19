@@ -40,7 +40,7 @@ TGlobalHeapPtr<VFrame> VFrame::GlobalEmptyFrame;
 
 void VFrame::InitializeGlobalEmpty(FAllocationContext Context)
 {
-	VUniqueString& EmptyString = VUniqueString::New(Context, "Empty");
+	VUniqueString& EmptyString = VUniqueString::New(Context, "");
 	VProcedure& Procedure = VProcedure::NewUninitialized(
 		Context,
 		EmptyString,

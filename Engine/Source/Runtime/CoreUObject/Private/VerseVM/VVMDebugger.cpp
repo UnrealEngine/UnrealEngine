@@ -4,6 +4,7 @@
 
 #include "VerseVM/VVMDebugger.h"
 
+#include "VerseVM/VVMBytecodesAndCaptures.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFrame.h"
 
@@ -21,6 +22,8 @@ void Verse::SetDebugger(FDebugger* Arg)
 
 namespace Verse
 {
+extern FOpErr StopInterpreterSentry;
+
 namespace
 {
 bool IsFalse(VValue Arg)
@@ -56,8 +59,15 @@ void Debugger::ForEachStackFrame(FRunningContext Context, VFrame& Frame, const F
 			Registers.Emplace(K->Name, I->Registers[K->Index.Index].Get(Context));
 		}
 		FFrame DebuggerFrame{Context, *I->Procedure->Name, FilePath, ::MoveTemp(Registers)};
-		const FLocation* Location = I->Procedure->GetLocation(*J);
-		F(::MoveTemp(DebuggerFrame), Location);
+		if (J == &StopInterpreterSentry)
+		{
+			F(::MoveTemp(DebuggerFrame), nullptr);
+		}
+		else
+		{
+			const FLocation* Location = I->Procedure->GetLocation(*J);
+			F(::MoveTemp(DebuggerFrame), Location);
+		}
 		J = I->CallerPC;
 	}
 }

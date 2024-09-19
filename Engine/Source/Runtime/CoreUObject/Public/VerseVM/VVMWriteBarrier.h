@@ -141,6 +141,7 @@ struct TWriteBarrier
 
 	friend uint32 GetTypeHash(const TWriteBarrier<T>& WriteBarrier)
 	{
+		using ::GetTypeHash;
 		if constexpr (bIsVValue)
 		{
 			return GetTypeHash(WriteBarrier.Get());

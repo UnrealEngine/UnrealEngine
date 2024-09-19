@@ -197,6 +197,7 @@ private:
 template <typename T>
 uint32 GetTypeHash(const TWeakBarrier<T>& WeakBarrier)
 {
+	using ::GetTypeHash;
 	return GetTypeHash(WeakBarrier.Get());
 }
 } // namespace Verse
