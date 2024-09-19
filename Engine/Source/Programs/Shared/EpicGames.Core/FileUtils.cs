@@ -543,7 +543,7 @@ namespace EpicGames.Core
 			{
 				dirName = RawPathPrefix + dirName;
 			}
-			if (!dirName.EndsWith("\\"))
+			if (!dirName.EndsWith("\\", StringComparison.Ordinal))
 			{
 				dirName += "\\";
 			}
