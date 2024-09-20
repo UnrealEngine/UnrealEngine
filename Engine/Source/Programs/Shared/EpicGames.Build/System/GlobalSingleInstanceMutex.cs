@@ -4,12 +4,12 @@ using System;
 using System.Threading;
 using EpicGames.Core;
 
-namespace UnrealBuildTool
+namespace UnrealBuildBase
 {
 	/// <summary>
 	/// System-wide mutex allowing only one instance of the program to run at a time
 	/// </summary>
-	class GlobalSingleInstanceMutex : IDisposable
+	public class GlobalSingleInstanceMutex : IDisposable
 	{
 		/// <summary>
 		/// The global mutex instance
@@ -42,7 +42,7 @@ namespace UnrealBuildTool
 				}
 				else
 				{
-					throw new BuildException("A conflicting instance of UnrealBuildTool is already running.");
+					throw new BuildLogEventException("A conflicting instance of {Mutex} is already running.", mutexName);
 				}
 			}
 		}
