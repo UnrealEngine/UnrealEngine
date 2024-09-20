@@ -11,6 +11,7 @@
 
 class ASmartObjectTestingActor;
 class FDebugRenderSceneProxy;
+class USmartObjectSubsystem;
 
 /** Base class for SmartObject tests. */
 UCLASS(Abstract, EditInlineNew)

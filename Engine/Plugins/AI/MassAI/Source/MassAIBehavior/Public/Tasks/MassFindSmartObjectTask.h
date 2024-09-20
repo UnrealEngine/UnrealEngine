@@ -10,6 +10,7 @@
 #include "MassFindSmartObjectTask.generated.h"
 
 class UMassSignalSubsystem;
+class USmartObjectSubsystem;
 struct FMassSmartObjectUserFragment;
 struct FMassZoneGraphLaneLocationFragment;
 struct FTransformFragment;
