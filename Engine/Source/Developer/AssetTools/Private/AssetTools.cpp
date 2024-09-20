@@ -5106,6 +5106,13 @@ bool UAssetToolsImpl::CanCreateAsset(const FString& AssetName, const FString& Pa
 		return false;
 	}
 
+	// Check for delegates that disallow the particular path and name
+	if (!IsObjectPathAllowed(PackageName, &Reason))
+	{
+		FMessageDialog::Open(EAppMsgType::Ok, Reason);
+		return false;
+	}
+
 	// Find (or create!) the desired package for this object
 	UPackage* Pkg = CreatePackage(*PackageName);
 
@@ -6834,6 +6841,28 @@ void UAssetToolsImpl::RegisterIsNameAllowedDelegate(const FName OwnerName, FIsNa
 void UAssetToolsImpl::UnregisterIsNameAllowedDelegate(const FName OwnerName)
 {
 	IsNameAllowedDelegates.Remove(OwnerName);
+}
+
+bool UAssetToolsImpl::IsObjectPathAllowed(const FString& FullPathWithName, FText* OutErrorMessage /* = nullptr */) const
+{
+	for (const TPair<FName, FIsObjectPathAllowed>& DelegatePair : IsObjectPathAllowedDelegates)
+	{
+		if (!DelegatePair.Value.Execute(FullPathWithName, OutErrorMessage))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void UAssetToolsImpl::RegisterIsObjectPathAllowedDelegate(const FName OwnerName, FIsObjectPathAllowed Delegate)
+{
+	IsObjectPathAllowedDelegates.Add(OwnerName, Delegate);
+}
+
+void UAssetToolsImpl::UnregisterIsObjectPathAllowedDelegate(const FName OwnerName)
+{
+	IsObjectPathAllowedDelegates.Remove(OwnerName);
 }
 
 bool UAssetToolsImpl::SanitizeName(FString& NameToSanitize)
