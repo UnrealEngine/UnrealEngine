@@ -1924,4 +1924,41 @@ int32_t CAstProject::GetNumPackages() const
     return NumPackages;
 }
 
+TOptional<SAssignmentLhsIdentifier> IdentifierOfAssignmentLhs(const CExprAssignment* Assignment)
+{
+    if (!Assignment)
+    {
+        return {};
+    }
+
+    auto SetExpr = AsNullable<CExprSet>(Assignment->Lhs());
+    if (!SetExpr) { return {}; }
+
+    auto PtrToRef = AsNullable<CExprPointerToReference>(SetExpr->Operand());
+    if (!PtrToRef) { return {}; }
+
+    auto IdentifierData = AsNullable<CExprIdentifierData>(PtrToRef->Operand());
+    if (!IdentifierData) { return {}; }
+
+    return {{PtrToRef, IdentifierData}};
+}
+
+bool HasImplicitClassSelf(const CExprIdentifierData* Expr)
+{
+    if (!Expr)
+    {
+        return false;
+    }
+
+    const CScope& Scope = Expr->_DataDefinition._EnclosingScope.GetLogicalScope();
+    return !Expr->Context()
+        && Scope.GetKind() == CScope::EKind::Class
+        && static_cast<const CClassDefinition&>(Scope)._StructOrClass == EStructOrClass::Class;
+}
+
+bool IsClassMemberAccess(const CExprIdentifierData* Expr)
+{
+    return Expr && (Expr->Context() || HasImplicitClassSelf(Expr));
+}
+
 }  // namespace uLang

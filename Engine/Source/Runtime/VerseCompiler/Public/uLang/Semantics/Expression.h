@@ -1543,6 +1543,15 @@ private:
     TSPtr<CExpressionBase> _Rhs;
 };
 
+struct SAssignmentLhsIdentifier
+{
+    TSPtr<CExprPointerToReference> PointerToReference;
+    TSPtr<CExprIdentifierData> IdentifierData;
+};
+VERSECOMPILER_API TOptional<SAssignmentLhsIdentifier> IdentifierOfAssignmentLhs(const CExprAssignment* Assignment /* can be null */);
+VERSECOMPILER_API bool HasImplicitClassSelf(const CExprIdentifierData* Expr /* can be null */);
+VERSECOMPILER_API bool IsClassMemberAccess(const CExprIdentifierData* Expr /* can be null */);
+
 
 /**
  * Base class of unary operators.
