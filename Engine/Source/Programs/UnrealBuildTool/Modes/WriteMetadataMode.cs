@@ -96,8 +96,8 @@ namespace UnrealBuildTool
 		{
 			// Acquire a different mutex to the regular UBT instance, since this mode will be called as part of a build. We need the mutex to ensure that building two modular configurations 
 			// in parallel don't clash over writing shared *.modules files (eg. DebugGame and Development editors).
-			string MutexName = SingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_WriteMetadata", Unreal.RootDirectory.FullName);
-			using (new SingleInstanceMutex(MutexName, true))
+			string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_WriteMetadata", Unreal.RootDirectory);
+			using (new GlobalSingleInstanceMutex(MutexName, true))
 			{
 				return ExecuteInternal(Arguments, Logger);
 			}

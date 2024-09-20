@@ -439,7 +439,7 @@ namespace UnrealBuildTool
 		{
 			FileReference? RunFile = null;
 			DirectoryReference? TempDirectory = null;
-			SingleInstanceMutex? Mutex = null;
+			GlobalSingleInstanceMutex? Mutex = null;
 			JsonTracer? Tracer = null;
 
 			ILogger Logger = Log.Logger;
@@ -553,8 +553,8 @@ namespace UnrealBuildTool
 				{
 					using (GlobalTracer.Instance.BuildSpan("XmlConfig.ReadConfigFiles()").StartActive())
 					{
-						string XmlConfigMutexName = SingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex_XmlConfig", Assembly.GetExecutingAssembly().Location);
-						using (SingleInstanceMutex XmlConfigMutex = new SingleInstanceMutex(XmlConfigMutexName, true))
+						string XmlConfigMutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex_XmlConfig", FileReference.FromString(Assembly.GetExecutingAssembly().Location));
+						using (GlobalSingleInstanceMutex XmlConfigMutex = new GlobalSingleInstanceMutex(XmlConfigMutexName, true))
 						{
 							FileReference? XmlConfigCache = Arguments.GetFileReferenceOrDefault("-XmlConfigCache=", null);
 							XmlConfig.ReadConfigFiles(XmlConfigCache, null, Logger);
@@ -649,8 +649,8 @@ namespace UnrealBuildTool
 				{
 					using (GlobalTracer.Instance.BuildSpan("SingleInstanceMutex.Acquire()").StartActive())
 					{
-						string MutexName = SingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex", Assembly.GetExecutingAssembly().Location);
-						Mutex = new SingleInstanceMutex(MutexName, Options.bWaitMutex);
+						string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_Mutex", FileReference.FromString(Assembly.GetExecutingAssembly().Location));
+						Mutex = new GlobalSingleInstanceMutex(MutexName, Options.bWaitMutex);
 					}
 				}
 

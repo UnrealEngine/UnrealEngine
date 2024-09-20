@@ -82,8 +82,8 @@ namespace UnrealBuildTool
 		public static RulesAssembly CreateEngineRulesAssembly(bool bUsePrecompiled, bool bSkipCompile, bool bForceCompile, ILogger Logger)
 		{
 			// Prevent multiple conflicting processes building rules assembly at the same time
-			string MutexName = SingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", Unreal.EngineDirectory.FullName);
-			using (new SingleInstanceMutex(MutexName, true))
+			string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", Unreal.EngineDirectory);
+			using (new GlobalSingleInstanceMutex(MutexName, true))
 			{
 				if (EngineRulesAssembly == null)
 				{
@@ -240,8 +240,8 @@ namespace UnrealBuildTool
 		public static RulesAssembly CreateProjectRulesAssembly(FileReference ProjectFileName, bool bUsePrecompiled, bool bSkipCompile, bool bForceCompile, ILogger Logger)
 		{
 			// Prevent multiple conflicting processes building rules assembly at the same time
-			string MutexName = SingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", ProjectFileName.FullName);
-			using (new SingleInstanceMutex(MutexName, true))
+			string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", ProjectFileName);
+			using (new GlobalSingleInstanceMutex(MutexName, true))
 			{
 				// Check if there's an existing assembly for this project
 				return LoadedAssemblyMap.GetOrAdd(ProjectFileName, _ =>
@@ -350,8 +350,8 @@ namespace UnrealBuildTool
 		public static RulesAssembly CreatePluginRulesAssembly(FileReference PluginFileName, bool bSkipCompile, bool bForceCompile, RulesAssembly Parent, bool bBuildPluginAsLocal, bool bContainsEngineModules, ILogger Logger)
 		{
 			// Prevent multiple conflicting processes building rules assembly at the same time
-			string MutexName = SingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", PluginFileName.FullName);
-			using (new SingleInstanceMutex(MutexName, true))
+			string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateTargetRulesAssembly", PluginFileName);
+			using (new GlobalSingleInstanceMutex(MutexName, true))
 			{
 				// Check if there's an existing assembly for this project
 				return LoadedAssemblyMap.GetOrAdd(PluginFileName, _ =>

@@ -2462,11 +2462,11 @@ namespace UnrealBuildTool
 
 			FindSharedPCHs(Binaries, GlobalCompileEnvironment, Logger);
 
-			SingleInstanceMutex? mutex = null;
+			GlobalSingleInstanceMutex? mutex = null;
 			if (Rules.BuildEnvironment == TargetBuildEnvironment.Shared)
 			{
-				string MutexName = SingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateCompileEnvironmentForProjectFiles", Unreal.EngineDirectory.FullName);
-				mutex = new SingleInstanceMutex(MutexName, true);
+				string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_CreateCompileEnvironmentForProjectFiles", Unreal.EngineDirectory);
+				mutex = new GlobalSingleInstanceMutex(MutexName, true);
 			}
 
 			CreateSharedPCHInstances(Rules, TargetToolChain, Binaries, GlobalCompileEnvironment, new NullActionGraphBuilder(Logger), Logger);

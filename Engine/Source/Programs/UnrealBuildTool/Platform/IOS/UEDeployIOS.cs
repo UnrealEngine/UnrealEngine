@@ -509,8 +509,8 @@ namespace UnrealBuildTool
 			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Mac && !bBuildAsFramework)
 			{
 				// need to make sure touching this plist is in the same lock as FinalizeAppWithXcode()
-				string MutexName = SingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_XcodeBuild", Unreal.RootDirectory.FullName);
-				using (new SingleInstanceMutex(MutexName, true))
+				string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_XcodeBuild", Unreal.RootDirectory);
+				using (new GlobalSingleInstanceMutex(MutexName, true))
 				{
 					FileReference FinalPlistFile;
 					FinalPlistFile = new FileReference($"{ProjectDirectory}/Build/IOS/UBTGenerated/Info.Template.plist");
