@@ -4,6 +4,7 @@
 #include "Engine/World.h"
 #include "GameplayTagsManager.h"
 #include "SmartObjectComponent.h"
+#include "SmartObjectRequestTypes.h"
 #include "SmartObjectTestTypes.h"
 #include "WorldConditions/SmartObjectWorldConditionObjectTagQuery.h"
 

@@ -1,16 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tasks/MassUseSmartObjectTask.h"
-#include "MassCommonFragments.h"
+#include "Engine/World.h"
 #include "MassAIBehaviorTypes.h"
-#include "MassSignalSubsystem.h"
-#include "MassSmartObjectHandler.h"
-#include "MassSmartObjectFragments.h"
-#include "MassStateTreeExecutionContext.h"
+#include "MassCommonFragments.h"
 #include "MassNavigationFragments.h"
+#include "MassSignalSubsystem.h"
+#include "MassSmartObjectFragments.h"
+#include "MassSmartObjectHandler.h"
+#include "MassStateTreeExecutionContext.h"
 #include "MassZoneGraphNavigationFragments.h"
 #include "MassZoneGraphNavigationUtils.h"
-#include "Engine/World.h"
+#include "SmartObjectSubsystem.h"
 #include "StateTreeLinker.h"
 
 //----------------------------------------------------------------------//

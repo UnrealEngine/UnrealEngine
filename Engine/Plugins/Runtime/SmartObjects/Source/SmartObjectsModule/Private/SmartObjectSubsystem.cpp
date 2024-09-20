@@ -3,7 +3,9 @@
 #include "SmartObjectSubsystem.h"
 #include "Math/ColorList.h"
 #include "SmartObjectComponent.h"
+#include "SmartObjectDefinitionReference.h"
 #include "SmartObjectUserComponent.h"
+#include "SmartObjectRequestTypes.h"
 #include "SmartObjectTypes.h"
 #include "EngineUtils.h"
 #include "SmartObjectHashGrid.h"
@@ -1449,6 +1451,11 @@ bool USmartObjectSubsystem::GetSlotLocation(const FSmartObjectClaimHandle& Claim
 	return OptionalLocation.IsSet();
 }
 
+TOptional<FVector> USmartObjectSubsystem::GetSlotLocation(const FSmartObjectRequestResult& Result) const
+{
+	return GetSlotLocation(Result.SlotHandle);
+}
+
 TOptional<FVector> USmartObjectSubsystem::GetSlotLocation(const FSmartObjectSlotHandle SlotHandle) const
 {
 	const FSmartObjectRuntime* SmartObjectRuntime = nullptr;
@@ -1465,6 +1472,11 @@ bool USmartObjectSubsystem::GetSlotTransform(const FSmartObjectClaimHandle& Clai
 	const TOptional<FTransform> OptionalTransform = GetSlotTransform(ClaimHandle);
 	OutSlotTransform = OptionalTransform.Get(FTransform::Identity);
 	return OptionalTransform.IsSet();
+}
+
+TOptional<FTransform> USmartObjectSubsystem::GetSlotTransform(const FSmartObjectRequestResult& Result) const
+{
+	return GetSlotTransform(Result.SlotHandle);
 }
 
 bool USmartObjectSubsystem::GetSlotTransformFromRequestResult(const FSmartObjectRequestResult& RequestResult, FTransform& OutSlotTransform) const
@@ -2432,6 +2444,11 @@ FSmartObjectRequestResult USmartObjectSubsystem::FindSmartObject(const FSmartObj
 	FindSmartObjects(Request, Results, UserData);
 
 	return Results.Num() ? Results.Top() : FSmartObjectRequestResult();
+}
+
+FSmartObjectRequestResult USmartObjectSubsystem::FindSmartObject(const FSmartObjectRequest& Request, const AActor* UserActor) const
+{
+	return FindSmartObject(Request, FConstStructView::Make(FSmartObjectActorUserData(UserActor)));
 }
 
 bool USmartObjectSubsystem::FindSmartObjects(const FSmartObjectRequest& Request, TArray<FSmartObjectRequestResult>& OutResults, const FConstStructView UserData) const

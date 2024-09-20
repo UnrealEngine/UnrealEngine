@@ -2,18 +2,19 @@
 
 #include "AI/AITask_UseGameplayBehaviorSmartObject.h"
 #include "AIController.h"
-#include "SmartObjectComponent.h"
-#include "Tasks/AITask_MoveTo.h"
-#include "SmartObjectSubsystem.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/World.h"
 #include "GameplayBehavior.h"
 #include "GameplayBehaviorConfig.h"
+#include "GameplayBehaviorSmartObjectBehaviorDefinition.h"
 #include "GameplayBehaviorSubsystem.h"
 #include "GameplayTagAssetInterface.h"
-#include "VisualLogger/VisualLogger.h"
 #include "Misc/ScopeExit.h"
-#include "DrawDebugHelpers.h"
-#include "GameplayBehaviorSmartObjectBehaviorDefinition.h"
-#include "Engine/World.h"
+#include "SmartObjectComponent.h"
+#include "SmartObjectRequestTypes.h"
+#include "SmartObjectSubsystem.h"
+#include "Tasks/AITask_MoveTo.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AITask_UseGameplayBehaviorSmartObject)
 

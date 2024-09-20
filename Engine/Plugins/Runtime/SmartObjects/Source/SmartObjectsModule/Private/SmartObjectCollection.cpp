@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SmartObjectCollection.h"
+#include "SmartObjectDefinitionReference.h"
 #include "SmartObjectSubsystem.h"
 #include "Engine/World.h"
 

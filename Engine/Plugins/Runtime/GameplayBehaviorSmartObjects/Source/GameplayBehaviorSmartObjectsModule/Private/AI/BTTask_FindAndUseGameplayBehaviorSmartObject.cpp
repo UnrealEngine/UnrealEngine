@@ -3,12 +3,13 @@
 #include "AI/BTTask_FindAndUseGameplayBehaviorSmartObject.h"
 #include "AI/AITask_UseGameplayBehaviorSmartObject.h"
 #include "AIController.h"
-#include "GameplayTagAssetInterface.h"
-#include "GameplayBehaviorSmartObjectBehaviorDefinition.h"
-#include "SmartObjectSubsystem.h"
-#include "VisualLogger/VisualLogger.h"
 #include "EnvironmentQuery/EnvQueryManager.h"
 #include "EnvQueryItemType_SmartObject.h"
+#include "GameplayBehaviorSmartObjectBehaviorDefinition.h"
+#include "GameplayTagAssetInterface.h"
+#include "SmartObjectRequestTypes.h"
+#include "SmartObjectSubsystem.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BTTask_FindAndUseGameplayBehaviorSmartObject)
 

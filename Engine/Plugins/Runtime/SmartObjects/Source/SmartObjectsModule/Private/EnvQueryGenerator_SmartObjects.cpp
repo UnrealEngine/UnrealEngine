@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EnvQueryGenerator_SmartObjects.h"
+#include "Engine/Engine.h"
 #include "EnvironmentQuery/Contexts/EnvQueryContext_Querier.h"
 #include "EnvQueryItemType_SmartObject.h"
-#include "Engine/Engine.h"
+#include "SmartObjectDefinitionReference.h"
+#include "SmartObjectRequestTypes.h"
+#include "SmartObjectSubsystem.h"
 
 
 #define LOCTEXT_NAMESPACE "EnvQueryGenerator"
@@ -123,7 +126,7 @@ FText UEnvQueryGenerator_SmartObjects::GetDescriptionDetails() const
 				{
 					const TSubclassOf<USmartObjectBehaviorDefinition>& BehaviorClass = SmartObjectRequestFilter.BehaviorDefinitionClasses[i];
 					DescBuilder.AppendLineFormat(LOCTEXT("SmartObjectFilterBehaviorDefinitionClassesElement", "\t\t[{0}]: {1}")
-						, i, FText::FromString(GetNameSafe(SmartObjectRequestFilter.BehaviorDefinitionClasses[i])));
+						, i, FText::FromString(GetNameSafe(BehaviorClass)));
 				}
 			}
 		}

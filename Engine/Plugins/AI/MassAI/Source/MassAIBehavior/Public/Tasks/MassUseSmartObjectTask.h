@@ -4,6 +4,7 @@
 
 #include "MassSmartObjectRequest.h"
 #include "MassStateTreeTypes.h"
+#include "SmartObjectRuntime.h"
 #include "MassUseSmartObjectTask.generated.h"
 
 struct FStateTreeExecutionContext;

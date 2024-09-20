@@ -2,10 +2,13 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "SmartObjectSubsystem.h"
-#include "MassEntityTypes.h"
-#include "ZoneGraphTypes.h"
+#endif
 #include "Containers/StaticArray.h"
+#include "MassEntityTypes.h"
+#include "SmartObjectRequestTypes.h"
+#include "ZoneGraphTypes.h"
 #include "MassSmartObjectRequest.generated.h"
 
 /**

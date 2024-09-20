@@ -3,7 +3,10 @@
 #pragma once
 
 #include "EnvironmentQuery/EnvQueryGenerator.h"
+#include "SmartObjectRequestTypes.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "SmartObjectSubsystem.h"
+#endif
 #include "EnvQueryGenerator_SmartObjects.generated.h"
 
 

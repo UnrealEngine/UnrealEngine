@@ -1,17 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SmartObjectPersistentCollection.h"
-
-#include "GameplayTagAssetInterface.h"
-#include "SmartObjectSubsystem.h"
-#include "SmartObjectComponent.h"
-#include "Engine/Level.h"
-#include "Engine/World.h"
-#include "VisualLogger/VisualLogger.h"
 #include "Components/BillboardComponent.h"
+#include "Engine/Level.h"
 #include "Engine/Texture2D.h"
-#include "UObject/ConstructorHelpers.h"
+#include "Engine/World.h"
+#include "GameplayTagAssetInterface.h"
+#include "SmartObjectComponent.h"
 #include "SmartObjectContainerRenderingComponent.h"
+#include "SmartObjectDefinitionReference.h"
+#include "SmartObjectSubsystem.h"
+#include "UObject/ConstructorHelpers.h"
+#include "VisualLogger/VisualLogger.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectPersistentCollection)
 

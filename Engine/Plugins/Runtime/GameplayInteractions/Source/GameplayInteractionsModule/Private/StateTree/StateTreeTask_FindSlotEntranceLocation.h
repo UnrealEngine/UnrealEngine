@@ -1,14 +1,17 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "GameplayInteractionsTypes.h"
 #include "Annotations/SmartObjectSlotEntranceAnnotation.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "SmartObjectSubsystem.h"
+#endif
 #include "StateTreeTask_FindSlotEntranceLocation.generated.h"
 
 class USmartObjectSubsystem;
 class UNavigationQueryFilter;
+enum class FSmartObjectSlotEntrySelectionMethod : uint8;
 
 USTRUCT()
 struct FStateTreeTask_FindSlotEntranceLocation_InstanceData
@@ -62,7 +65,7 @@ protected:
 
 	/** Method to select an entry when multiple entries are present. */
 	UPROPERTY(EditAnywhere, Category="Default")
-	FSmartObjectSlotEntrySelectionMethod SelectMethod = FSmartObjectSlotEntrySelectionMethod::First;
+	FSmartObjectSlotEntrySelectionMethod SelectMethod;
 
 	/** If true, the result is required to be in or close to a navigable space. */
 	UPROPERTY(EditAnywhere, Category="Default")

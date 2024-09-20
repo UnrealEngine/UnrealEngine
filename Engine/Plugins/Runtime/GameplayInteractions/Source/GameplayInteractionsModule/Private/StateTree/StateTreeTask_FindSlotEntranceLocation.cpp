@@ -11,6 +11,7 @@
 #define LOCTEXT_NAMESPACE "GameplayInteractions"
 
 FStateTreeTask_FindSlotEntranceLocation::FStateTreeTask_FindSlotEntranceLocation()
+	: SelectMethod(FSmartObjectSlotEntrySelectionMethod::First)
 {
 	// No tick needed.
 	bShouldCallTick = false;

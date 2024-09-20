@@ -1,15 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tasks/MassFindSmartObjectTask.h"
-#include "ZoneGraphAnnotationSubsystem.h"
 #include "MassAIBehaviorTypes.h"
 #include "MassCommonFragments.h"
+#include "MassSignalSubsystem.h"
 #include "MassSmartObjectFragments.h"
 #include "MassSmartObjectHandler.h"
 #include "MassStateTreeExecutionContext.h"
 #include "MassZoneGraphNavigationFragments.h"
+#include "SmartObjectDefinitionReference.h"
+#include "SmartObjectSubsystem.h"
 #include "SmartObjectZoneAnnotations.h"
 #include "StateTreeLinker.h"
+#include "ZoneGraphAnnotationSubsystem.h"
 
 FMassFindSmartObjectTask::FMassFindSmartObjectTask()
 {

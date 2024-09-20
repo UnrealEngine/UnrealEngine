@@ -1,9 +1,10 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "MassSmartObjectRequest.h"
 #include "MassStateTreeTypes.h"
+#include "SmartObjectRuntime.h"
 #include "MassClaimSmartObjectTask.generated.h"
 
 struct FStateTreeExecutionContext;

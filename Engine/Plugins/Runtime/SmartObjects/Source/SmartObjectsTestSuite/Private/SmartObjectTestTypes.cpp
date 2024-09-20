@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SmartObjectTestTypes.h"
+#include "SmartObjectDefinitionReference.h"
 
 //----------------------------------------------------------------------//
 // USmartObjectTestSubsystem
