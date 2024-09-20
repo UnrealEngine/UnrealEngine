@@ -19,6 +19,8 @@ public:
 	virtual bool HasCustomDropHandling(const ISceneOutlinerTreeItem& DropTarget) const override;
 	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
 	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
+	virtual TSet<FName> GetPropertiesThatRequireListRefresh() const override;
+	virtual void OnContextMenuContextCreated(FToolMenuContext& Context) const override;
 
 	virtual bool GetShowTransientObjects() const override
 	{

@@ -8,6 +8,8 @@
 
 #include "ObjectMixerEditorObjectFilter.generated.h"
 
+struct FToolMenuContext;
+
 UENUM(BlueprintType)
 enum class EObjectMixerInheritanceInclusionOptions : uint8
 {
@@ -160,6 +162,8 @@ public:
 	/** Called when a payload is dropped onto a target */
 	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const;
 
+	/** Called when a context menu is being created from in the hierarchy. Allows subclasses to inject additonal context data. */
+	virtual void OnContextMenuContextCreated(FToolMenuContext& Context) const {}
 
 	static TSet<UClass*> GetParentAndChildClassesFromSpecifiedClasses(
 		const TSet<UClass*>& InSpecifiedClasses, EObjectMixerInheritanceInclusionOptions Options);

@@ -35,7 +35,13 @@ public:
 	virtual FSceneOutlinerDragValidationInfo ValidateDrop(UObject* DropTarget, const FSceneOutlinerDragDropPayload& Payload) const { return FSceneOutlinerDragValidationInfo::Invalid(); }
 
 	/** Called when a payload is dropped onto a target. If this returns true, the outliner will be refreshed after the operation. */
-	virtual bool OnDrop(UObject* DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const { return false;  }
+	virtual bool OnDrop(UObject* DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const { return false; }
+
+	/**
+	 * If a property is changed that has a name found in this set, the color grading mixer hierarchy will be refreshed.
+	 * Add a property name to this list if you expect the list to change in some way after changing that property.
+	 */
+	virtual TSet<FName> GetPropertiesThatRequireListRefresh() const { return {}; }
 };
 
 DECLARE_DELEGATE_RetVal(TSharedRef<IColorGradingMixerObjectHierarchyConfig>, FGetObjectHierarchyConfig);

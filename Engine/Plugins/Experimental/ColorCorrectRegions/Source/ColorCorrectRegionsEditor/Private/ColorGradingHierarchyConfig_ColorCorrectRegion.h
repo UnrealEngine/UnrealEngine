@@ -16,6 +16,6 @@ public:
 	virtual bool HasCustomDropHandling() const override;
 	virtual FSceneOutlinerDragValidationInfo ValidateDrop(UObject* DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
 	virtual bool OnDrop(UObject* DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
-
+	virtual TSet<FName> GetPropertiesThatRequireListRefresh() const override;
 	//~ End IColorGradingMixerObjectHierarchyConfig interface
 };

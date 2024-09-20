@@ -1876,6 +1876,11 @@ TSharedPtr<SWidget> FObjectMixerOutlinerMode::BuildContextMenu()
 	UObjectMixerEditorListMenuContext::RegisterObjectMixerDynamicCollectionsContextMenuExtension("LevelEditor.ComponentContextMenu");
 	UObjectMixerEditorListMenuContext::RegisterObjectMixerDynamicCollectionsContextMenuExtension("LevelEditor.ElementContextMenu");
 
+	if (const UObjectMixerObjectFilter* Filter = GetListModelPtr().Pin()->GetMainObjectFilterInstance())
+	{
+		Filter->OnContextMenuContextCreated(Context);
+	}
+
 	const FName MenuName = "LevelEditor.LevelEditorSceneOutliner.ContextMenu";
 	
 	const FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>("LevelEditor");

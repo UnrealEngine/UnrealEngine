@@ -4,8 +4,10 @@
 
 #include "ActorTreeItem.h"
 #include "ComponentTreeItem.h"
+#include "ColorGradingMixerContextObject.h"
 #include "ColorGradingMixerObjectFilterRegistry.h"
 #include "ISceneOutliner.h"
+#include "ToolMenuContext.h"
 
 TSet<UClass*> UColorGradingMixerObjectFilter::GetObjectClassesToFilter() const
 {
@@ -85,6 +87,26 @@ void UColorGradingMixerObjectFilter::OnDrop(ISceneOutlinerTreeItem& DropTarget, 
 			}
 		}
 	}
+}
+
+TSet<FName> UColorGradingMixerObjectFilter::GetPropertiesThatRequireListRefresh() const
+{
+	TSet<FName> PropertyNames;
+
+	for (UClass* Class : FColorGradingMixerObjectFilterRegistry::GetObjectClassesToFilter())
+	{
+		if (const IColorGradingMixerObjectHierarchyConfig* Config = FColorGradingMixerObjectFilterRegistry::GetClassHierarchyConfig(Class))
+		{
+			PropertyNames.Append(Config->GetPropertiesThatRequireListRefresh());
+		}
+	}
+
+	return MoveTemp(PropertyNames);
+}
+
+void UColorGradingMixerObjectFilter::OnContextMenuContextCreated(FToolMenuContext& Context) const
+{
+	Context.AddObject(NewObject<UColorGradingMixerContextObject>());
 }
 
 UObject* UColorGradingMixerObjectFilter::GetObjectForTreeItem(const ISceneOutlinerTreeItem& TreeItem) const

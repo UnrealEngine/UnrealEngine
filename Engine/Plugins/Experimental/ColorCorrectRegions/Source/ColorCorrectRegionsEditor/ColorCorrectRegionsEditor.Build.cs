@@ -13,6 +13,7 @@ public class ColorCorrectRegionsEditor : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"LevelEditor",
 				"Projects",
 				"UnrealEd",
 				"Slate",
@@ -21,6 +22,9 @@ public class ColorCorrectRegionsEditor : ModuleRules
 				"ColorGradingEditor",
 				"PlacementMode",
 				"SceneOutliner",
+				"ObjectMixerEditor",
+				"ToolMenus",
+				"TypedElementRuntime"
 			}
 		);
 	}

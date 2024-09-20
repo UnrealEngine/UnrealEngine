@@ -32,6 +32,7 @@ public class ColorGradingEditor : ModuleRules
 				"PropertyPath",
 				"Slate",
 				"SlateCore",
+				"ToolMenus",
 				"ToolWidgets",
 				"UnrealEd",
 				"WorkspaceMenuStructure",

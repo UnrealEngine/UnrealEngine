@@ -122,4 +122,12 @@ bool FColorGradingHierarchyConfig_ColorCorrectRegion::OnDrop(UObject* DropTarget
 	return false;
 }
 
+TSet<FName> FColorGradingHierarchyConfig_ColorCorrectRegion::GetPropertiesThatRequireListRefresh() const
+{
+	return {
+		GET_MEMBER_NAME_CHECKED(AColorCorrectionRegion, bEnablePerActorCC),
+		GET_MEMBER_NAME_CHECKED(AColorCorrectionRegion, AffectedActors)
+	};
+}
+
 #undef LOCTEXT_NAMESPACE
