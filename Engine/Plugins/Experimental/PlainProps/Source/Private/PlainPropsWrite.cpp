@@ -295,14 +295,13 @@ static FOptionalSchemaId GetStaticInnerSchema(const FMemberSchema& Schema, const
 		check(IsStructOrEnum(InnermostType));
 		if (InnermostType.IsLeaf())
 		{
-			return ToOptional(static_cast<FSchemaId>(NewIds.RemapEnum(InnerSchema.Get())));
+			return { NewIds.RemapEnum(InnerSchema.Get()) };
 		}
 		else if (!InnermostType.AsStruct().IsDynamic)
 		{
-			return ToOptional(static_cast<FSchemaId>(NewIds.RemapStruct(InnerSchema.Get())));
+			return { NewIds.RemapStruct(InnerSchema.Get()) };
 		}
 	}
-
 	return {};
 }
 
@@ -335,7 +334,7 @@ static TArray<IdType> RemapIds(const FWriteIds& NewIds, const TArray<IdType>& Na
 	return Out;
 }
 
-static ESuper GetInheritance(FOptionalSchemaId Super, TConstArrayView<const FMemberSchema*> Members)
+static ESuper GetInheritance(FOptionalStructSchemaId Super, TConstArrayView<const FMemberSchema*> Members)
 {
 	if (Super)
 	{
@@ -343,8 +342,14 @@ static ESuper GetInheritance(FOptionalSchemaId Super, TConstArrayView<const FMem
 		{
 			return ESuper::Unused;
 		}
-		
-		return Members[0]->Type.AsStruct().IsDynamic || Members[0]->InnerSchema != Super ? ESuper::Used : ESuper::Reused;
+
+		if (Super != static_cast<FOptionalStructSchemaId>(Members[0]->InnerSchema))
+		{
+			return ESuper::Used;
+		}
+
+		check(!Members[0]->Type.AsStruct().IsDynamic);
+		return ESuper::Reused;
 	}
 
 	return ESuper::No;
@@ -352,9 +357,7 @@ static ESuper GetInheritance(FOptionalSchemaId Super, TConstArrayView<const FMem
 
 static void WriteSchema(TArray64<uint8>& Out, const FBuiltStructSchema& Struct, const FWriteIds& NewIds)
 {
-	FOptionalSchemaId NewSuperId = Struct.Super ? ToOptionalSchema(NewIds.RemapStruct(Struct.Super.Get())) : NoId;
-	ESuper Inheritance = GetInheritance(NewSuperId, Struct.MemberSchemas);
-
+	ESuper Inheritance = GetInheritance(Struct.Super, Struct.MemberSchemas);
 	TArray<FMemberType> MemberTypes = GetMemberTypes(Struct);
 	TArray<FMemberType> InnerRangeTypes = GetInnerRangeTypes(Struct);
 	TArray<FMemberId> MemberNames = NewIds.HasStableNames() ? RemapIds(NewIds, Struct.MemberNames) : Struct.MemberNames;

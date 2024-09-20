@@ -160,7 +160,6 @@ struct FStructSchemaHandle
 	FReadBatchId			Batch;
 
 	const FStructSchema&	Resolve() const { return ResolveStructSchema(Batch, Id); }
-	const FStructSchema&	ResolveSuper() const;
 };
 
 struct FStructView

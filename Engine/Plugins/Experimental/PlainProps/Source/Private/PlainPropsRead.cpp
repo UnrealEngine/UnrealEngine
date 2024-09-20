@@ -165,13 +165,6 @@ FNestedRangeView FRangeView::AsRanges() const
 
 //////////////////////////////////////////////////////////////////////////
 
-const FStructSchema& FStructSchemaHandle::ResolveSuper() const
-{
-	return ResolveStructSchema(Batch, Resolve().GetSuperSchema().Get());
-}
-
-//////////////////////////////////////////////////////////////////////////
-
 FRangeView FNestedRangeIterator::operator*() const 
 {
 	FByteReader PeekBytes = ByteIt;
