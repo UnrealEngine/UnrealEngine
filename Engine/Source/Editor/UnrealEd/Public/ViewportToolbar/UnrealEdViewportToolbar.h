@@ -168,6 +168,8 @@ UNREALED_API FOnViewportClientCamSpeedScalarChanged& OnViewportClientCamSpeedSca
 
 UNREALED_API void CreateCameraSpeedMenu(UToolMenu* InMenu);
 
+UNREALED_API void ConstructScreenPercentageMenu(UToolMenu* InMenu);
+
 // Camera Menu Widgets
 TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& InViewport);
 TSharedRef<SWidget> CreateFOVMenuWidget(const TSharedRef<SEditorViewport>& InViewport);

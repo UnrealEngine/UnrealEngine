@@ -2835,7 +2835,7 @@ TSharedRef<SWidget> CreateCurrentScreenPercentageWidget(FEditorViewportClient& I
 	// clang-format on
 }
 
-static void ConstructScreenPercentageMenu(UToolMenu* InMenu)
+void ConstructScreenPercentageMenu(UToolMenu* InMenu)
 {
 	UUnrealEdViewportToolbarContext* const LevelViewportContext = InMenu->FindContext<UUnrealEdViewportToolbarContext>();
 	if (!LevelViewportContext)

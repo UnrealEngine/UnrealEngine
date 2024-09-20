@@ -1641,29 +1641,12 @@ FToolMenuEntry CreateViewportToolbarPerformanceAndScalabilitySubmenu()
 						FNewToolMenuDelegate::CreateLambda(
 							[](UToolMenu* ScreenPercentageSubMenu)
 							{
-								FToolMenuSection& UnnamedSection = ScreenPercentageSubMenu->FindOrAddSection(NAME_None);
-
 								ScreenPercentageSubMenu->AddDynamicSection(
 									NAME_None,
-									FNewToolMenuDelegateLegacy::CreateLambda(
-										[](FMenuBuilder& MenuBuilder, UToolMenu* InMenu) -> void
+									FNewToolMenuDelegate::CreateLambda(
+										[](UToolMenu* InMenu) -> void
 										{
-											ULevelViewportContext* const LevelViewportContext =
-												InMenu->FindContext<ULevelViewportContext>();
-											if (!LevelViewportContext)
-											{
-												return;
-											}
-
-											if (const TSharedPtr<::SLevelViewport> LevelViewport =
-													LevelViewportContext->LevelViewport.Pin())
-											{
-												TSharedPtr<FEditorViewportClient> Client =
-													LevelViewport->GetViewportClient();
-												SCommonEditorViewportToolbarBase::ConstructScreenPercentageMenu(
-													MenuBuilder, Client.Get()
-												);
-											}
+											UE::UnrealEd::ConstructScreenPercentageMenu(InMenu);
 										}
 									)
 								);

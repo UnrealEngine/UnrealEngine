@@ -462,6 +462,12 @@ TSharedRef<SWidget> SLevelViewportToolBar::GenerateOptionsMenu()
 			LevelContextObject->LevelViewport = Viewport;
 			MenuContext.AddObject(LevelContextObject);
 		}
+
+		{
+			UUnrealEdViewportToolbarContext* EdViewportToolbarContext = NewObject<UUnrealEdViewportToolbarContext>();
+			EdViewportToolbarContext->Viewport = Viewport;
+			MenuContext.AddObject(EdViewportToolbarContext);
+		}
 	}
 
 	return UToolMenus::Get()->GenerateWidget(MenuName, MenuContext);
@@ -514,12 +520,11 @@ void SLevelViewportToolBar::FillOptionsMenu(UToolMenu* Menu)
 				Section.AddEntry(UE::LevelEditor::CreateFarViewPlaneMenu(Viewport));
 			}
 
-			FEditorViewportClient& ViewportClient = Viewport.Pin()->GetLevelViewportClient();
 			Section.AddSubMenu(
 				"ScreenPercentageSubMenu",
 				LOCTEXT("ScreenPercentageSubMenu", "Screen Percentage"),
 				LOCTEXT("ScreenPercentageSubMenu_ToolTip", "Customize the viewport's screen percentage"),
-				FNewMenuDelegate::CreateStatic(&SCommonEditorViewportToolbarBase::ConstructScreenPercentageMenu, &ViewportClient));
+				FNewToolMenuDelegate::CreateStatic(&UE::UnrealEd::ConstructScreenPercentageMenu));
 		}
 
 		{

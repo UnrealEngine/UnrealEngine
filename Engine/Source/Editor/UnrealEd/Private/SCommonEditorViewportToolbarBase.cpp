@@ -29,6 +29,62 @@
 
 #define LOCTEXT_NAMESPACE "SCommonEditorViewportToolbarBase"
 
+namespace UE::UnrealEd::Private
+{
+// Used internally:
+// - by old viewport toolbar menu SCommonEditorViewportToolbarBase::GenerateOptionsMenu()
+// - by deprecated API function SCommonEditorViewportToolbarBase::ConstructScreenPercentageMenu(FMenuBuilder& MenuBuilder, FEditorViewportClient* InViewportClient)
+void AddScreenPercentageMenu(FMenuBuilder& InMenuBuilder, const FEditorViewportClient* InViewportClient)
+{
+	if (!InViewportClient)
+	{
+		return;
+	}
+
+	TSharedPtr<SEditorViewport> EditorViewport = InViewportClient->GetEditorViewportWidget();
+	if (!EditorViewport)
+	{
+		return;
+	}
+
+	FName OldScreenPercentageMenuName = "CommonEditorViewport.OldViewportToolbar.ScreenPercentage";
+	if (!UToolMenus::Get()->IsMenuRegistered(OldScreenPercentageMenuName))
+	{
+		UToolMenu* Menu =
+			UToolMenus::Get()->RegisterMenu(OldScreenPercentageMenuName, NAME_None, EMultiBoxType::Menu, false);
+
+		FToolMenuSection& UnnamedSection = Menu->FindOrAddSection(NAME_None);
+
+		UnnamedSection.AddSubMenu(
+			"ScreenPercentage",
+			LOCTEXT("ScreenPercentageSubMenu", "Screen Percentage"),
+			LOCTEXT("ScreenPercentageSubMenu_ToolTip", "Customize the viewport's screen percentage"),
+			FNewToolMenuDelegate::CreateLambda(
+				[](UToolMenu* Submenu) -> void
+				{
+					UE::UnrealEd::ConstructScreenPercentageMenu(Submenu);
+				}
+			)
+		);
+	}
+
+	FToolMenuContext MenuContext;
+	{
+		MenuContext.AppendCommandList(EditorViewport->GetCommandList());
+
+		// Add the UnrealEd viewport toolbar context.
+		{
+			UUnrealEdViewportToolbarContext* const ContextObject =
+				UE::UnrealEd::CreateViewportToolbarDefaultContext(EditorViewport);
+
+			MenuContext.AddObject(ContextObject);
+		}
+	}
+
+	InMenuBuilder.AddWidget(UToolMenus::Get()->GenerateWidget(OldScreenPercentageMenuName, MenuContext), FText());
+}
+} // namespace UE::UnrealEd::Private
+
 //////////////////////////////////////////////////////////////////////////
 // SPreviewSceneProfileSelector
 
@@ -284,65 +340,7 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 
 void SCommonEditorViewportToolbarBase::ConstructScreenPercentageMenu(FMenuBuilder& MenuBuilder, FEditorViewportClient* InViewportClient)
 {
-	FEditorViewportClient& ViewportClient = *InViewportClient;
-
-	FMargin CommonPadding(26.0f, 3.0f);
-
-	const int32 PreviewScreenPercentageMin = ISceneViewFamilyScreenPercentage::kMinTSRResolutionFraction * 100.0f;
-	const int32 PreviewScreenPercentageMax = ISceneViewFamilyScreenPercentage::kMaxTSRResolutionFraction * 100.0f;
-
-	const FEditorViewportCommands& BaseViewportCommands = FEditorViewportCommands::Get();
-
-	MenuBuilder.BeginSection("Summary", LOCTEXT("Summary", "Summary"));
-	{
-		MenuBuilder.AddWidget(
-			UE::UnrealEd::CreateCurrentPercentageWidget(ViewportClient),
-			FText::GetEmpty()
-		);
-
-		MenuBuilder.AddWidget(
-			UE::UnrealEd::CreateResolutionsWidget(ViewportClient),
-			FText::GetEmpty()
-		);
-		MenuBuilder.AddWidget(
-			UE::UnrealEd::CreateActiveViewportWidget(ViewportClient),
-			FText::GetEmpty()
-		);
-		MenuBuilder.AddWidget(
-			UE::UnrealEd::CreateSetFromWidget(ViewportClient),
-			FText::GetEmpty()
-		);
-		MenuBuilder.AddWidget(
-			UE::UnrealEd::CreateCurrentScreenPercentageSettingWidget(ViewportClient),
-			FText::GetEmpty()
-		);
-	}
-	MenuBuilder.EndSection();
-
-	MenuBuilder.BeginSection("ScreenPercentage", LOCTEXT("ScreenPercentage_ViewportOverride", "Viewport Override"));
-	{
-		MenuBuilder.AddMenuEntry(BaseViewportCommands.ToggleOverrideViewportScreenPercentage);
-		MenuBuilder.AddWidget(
-			UE::UnrealEd::CreateCurrentScreenPercentageWidget(ViewportClient),
-			LOCTEXT("ScreenPercentage", "Screen Percentage")
-		);
-	}
-	MenuBuilder.EndSection();
-
-	MenuBuilder.BeginSection("ScreenPercentageSettings", LOCTEXT("ScreenPercentage_ViewportSettings", "Viewport Settings"));
-	{
-		MenuBuilder.AddMenuEntry(BaseViewportCommands.OpenEditorPerformanceProjectSettings,
-			/* InExtensionHook = */ NAME_None,
-			/* InLabelOverride = */ TAttribute<FText>(),
-			/* InToolTipOverride = */ TAttribute<FText>(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "ProjectSettings.TabIcon"));
-		MenuBuilder.AddMenuEntry(BaseViewportCommands.OpenEditorPerformanceEditorPreferences,
-			/* InExtensionHook = */ NAME_None,
-			/* InLabelOverride = */ TAttribute<FText>(),
-			/* InToolTipOverride = */ TAttribute<FText>(),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorPreferences.TabIcon"));
-	}
-	MenuBuilder.EndSection();
+	UE::UnrealEd::Private::AddScreenPercentageMenu(MenuBuilder, InViewportClient);
 }
 
 FText SCommonEditorViewportToolbarBase::GetCameraMenuLabel() const
@@ -380,7 +378,7 @@ TSharedRef<SWidget> SCommonEditorViewportToolbarBase::GenerateOptionsMenu() cons
 	TSharedRef<SEditorViewport> ViewportRef = GetInfoProvider().GetViewportWidget();
 
 	const bool bIsPerspective = GetViewportClient().GetViewportType() == LVT_Perspective;
-	
+
 	const bool bInShouldCloseWindowAfterMenuSelection = true;
 	FMenuBuilder OptionsMenuBuilder(bInShouldCloseWindowAfterMenuSelection, ViewportRef->GetCommandList());
 	{
@@ -396,10 +394,7 @@ TSharedRef<SWidget> SCommonEditorViewportToolbarBase::GenerateOptionsMenu() cons
 				OptionsMenuBuilder.AddWidget( UE::UnrealEd::CreateFarViewPlaneMenuWidget(ViewportRef), LOCTEXT("FarViewPlane", "Far View Plane") );
 			}
 
-			OptionsMenuBuilder.AddSubMenu(
-				LOCTEXT("ScreenPercentageSubMenu", "Screen Percentage"),
-				LOCTEXT("ScreenPercentageSubMenu_ToolTip", "Customize the viewport's screen percentage"),
-				FNewMenuDelegate::CreateStatic(&SCommonEditorViewportToolbarBase::ConstructScreenPercentageMenu, &GetViewportClient()));
+			UE::UnrealEd::Private::AddScreenPercentageMenu(OptionsMenuBuilder, &GetViewportClient());
 		}
 		OptionsMenuBuilder.EndSection();
 
