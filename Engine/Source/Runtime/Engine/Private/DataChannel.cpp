@@ -14,6 +14,7 @@
 #if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #endif
+#include "Interfaces/ReplicatedObjectInterface.h"
 #include "Misc/MemStack.h"
 #include "Misc/ScopeExit.h"
 #include "Net/Core/Trace/Private/NetTraceInternal.h"
@@ -2612,7 +2613,23 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 		check(Actor == NULL || Actor->IsValidLowLevel());
 		checkSlow(Connection->IsValidLowLevel());
 		checkSlow(Connection->Driver->IsValidLowLevel());
-		if (Actor != NULL)
+
+		// Allow actors to customize behavior on relevancy changes.
+		bool bHandled = false;
+		if (IReplicatedObjectInterface* ReplicatedObject = Cast<IReplicatedObjectInterface>(Actor))
+		{
+			if (CloseReason == EChannelCloseReason::Relevancy)
+			{
+				ReplicatedObject->OnLostRelevancy();
+				if (!ReplicatedObject->ShouldClientDestroyWhenNotRelevant())
+				{
+					UE_LOG(LogNetTraffic, VeryVerbose, TEXT("UActorChannel::CleanUp: Closed for ReplicatedObject Relevancy. %s - [%s] FullNetGUIDPath: %s"), *Describe(), *ActorNetGUID.ToString(), *Connection->Driver->GuidCache->FullNetGUIDPath(ActorNetGUID));
+					bHandled = true;
+				}
+			}
+		}
+
+		if (!bHandled && Actor != nullptr)
 		{
 			if (CloseReason == EChannelCloseReason::TearOff && !Actor->GetTearOff())
 			{

@@ -67,6 +67,8 @@
 #include "Iris/ReplicationSystem/StringTokenStore.h"
 #include "GameplayTagTokenStore.h"
 #endif // UE_WITH_IRIS
+#include "Interfaces/ReplicatedObjectInterface.h"
+
 
 #if USE_SERVER_PERF_COUNTERS
 #endif
@@ -3977,8 +3979,13 @@ void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel)
 	if (bIsServer)
 	{
 		FActorDestructionInfo* DestructionInfo = nullptr;
+		bool IsStaticReplicator = false;
+		if (IReplicatedObjectInterface* ReplicatedObject = Cast<IReplicatedObjectInterface>(ThisActor))
+		{
+			IsStaticReplicator = ReplicatedObject->IsStaticReplicator();
+		}
 
-		const bool bIsActorStatic = !GuidCache->IsDynamicObject( ThisActor );
+		const bool bIsActorStatic = !GuidCache->IsDynamicObject( ThisActor ) || IsStaticReplicator;
 		const bool bActorHasRole = ThisActor->GetRemoteRole() != ROLE_None;
 		const bool bShouldCreateDestructionInfo = bIsServer && bIsActorStatic && bActorHasRole && !IsSeamlessTravel && !GIsReconstructingBlueprintInstances && !UE::Net::ShouldIgnoreStaticActorDestruction();
 
@@ -5079,6 +5086,7 @@ void UNetDriver::ServerReplicateActors_BuildConsiderList( TArray<FNetworkObjectI
 
 		if ( Actor->GetRemoteRole() == ROLE_None )
 		{
+			UE_LOG(LogNetTraffic, VeryVerbose, TEXT("Skipping Actor %s - it has no remote role!"), *Actor->GetName());
 			ActorsToRemove.Add( Actor );
 			continue;
 		}
@@ -5096,6 +5104,7 @@ void UNetDriver::ServerReplicateActors_BuildConsiderList( TArray<FNetworkObjectI
 		// Verify the actor is actually initialized (it might have been intentionally spawn deferred until a later frame)
 		if ( !Actor->IsActorInitialized() )
 		{
+			UE_LOG(LogNetTraffic, VeryVerbose, TEXT("Skipping Actor %s - it not initialized!"), *Actor->GetName());
 			continue;
 		}
 
@@ -5103,6 +5112,7 @@ void UNetDriver::ServerReplicateActors_BuildConsiderList( TArray<FNetworkObjectI
 		ULevel* Level = Actor->GetLevel();
 		if ( Level->HasVisibilityChangeRequestPending() || Level->bIsAssociatingLevel )
 		{
+			UE_LOG(LogNetTraffic, VeryVerbose, TEXT("Skipping Actor %s - it has a pending visibility change!"), *Actor->GetName());
 			continue;
 		}
 
@@ -5113,7 +5123,7 @@ void UNetDriver::ServerReplicateActors_BuildConsiderList( TArray<FNetworkObjectI
 			SCOPE_CYCLE_COUNTER( STAT_NetInitialDormantCheckTime );
 			NumInitiallyDormant++;
 			ActorsToRemove.Add( Actor );
-			//UE_LOG(LogNetTraffic, Log, TEXT("Skipping Actor %s - its initially dormant!"), *Actor->GetName() );
+			UE_LOG(LogNetTraffic, VeryVerbose, TEXT("Skipping Actor %s - its initially dormant!"), *Actor->GetName() );
 			continue;
 		}
 
@@ -5123,6 +5133,7 @@ void UNetDriver::ServerReplicateActors_BuildConsiderList( TArray<FNetworkObjectI
 		// Set defaults if this actor is replicating for first time
 		if ( ActorInfo->LastNetReplicateTime == 0 )
 		{
+			UE_LOG(LogNetTraffic, VeryVerbose, TEXT("Setting Actor %s - initial replication update time!"), *Actor->GetName());
 			ActorInfo->LastNetReplicateTime = World->TimeSeconds;
 			ActorInfo->OptimalNetUpdateDelta = 1.0f / Actor->GetNetUpdateFrequency();
 		}
@@ -5672,6 +5683,8 @@ int64 UNetDriver::SendDestructionInfo(UNetConnection* Connection, FActorDestruct
 
 	checkf(Connection, TEXT("SendDestructionInfo called with invalid connection: %s"), *GetDescription());
 	checkf(DestructionInfo, TEXT("SendDestructionInfo called with invalid destruction info: %s"), *GetDescription());
+
+	UE_LOG(LogNetTraffic, VeryVerbose, TEXT("Sending Destruction Info %s"), *GetDescription());
 
 	FScopedRepContext RepContext(Connection, DestructionInfo->Level.Get());
 

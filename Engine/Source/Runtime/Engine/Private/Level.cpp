@@ -863,15 +863,20 @@ void ULevel::CreateReplicatedDestructionInfo(AActor* const Actor)
 
 	if (bShouldCreateDestructionInfo)
 	{
-		FReplicatedStaticActorDestructionInfo NewInfo;
-		NewInfo.PathName = Actor->GetFName();
-		NewInfo.FullName = Actor->GetFullName();
-		NewInfo.DestroyedPosition = Actor->GetActorLocation();
-		NewInfo.ObjOuter = Actor->GetOuter();
-		NewInfo.ObjClass = Actor->GetClass();
-
-		DestroyedReplicatedStaticActors.Add(NewInfo);
+		AddReplicatedDestructionInfo(Actor);
 	}
+}
+
+void ULevel::AddReplicatedDestructionInfo(AActor* const Actor)
+{
+	FReplicatedStaticActorDestructionInfo NewInfo;
+	NewInfo.PathName = Actor->GetFName();
+	NewInfo.FullName = Actor->GetFullName();
+	NewInfo.DestroyedPosition = Actor->GetActorLocation();
+	NewInfo.ObjOuter = Actor->GetOuter();
+	NewInfo.ObjClass = Actor->GetClass();
+
+	DestroyedReplicatedStaticActors.Add(NewInfo);
 }
 
 const TArray<FReplicatedStaticActorDestructionInfo>& ULevel::GetDestroyedReplicatedStaticActors() const

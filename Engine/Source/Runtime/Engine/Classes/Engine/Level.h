@@ -842,6 +842,9 @@ public:
 
 	const TArray<FReplicatedStaticActorDestructionInfo>& GetDestroyedReplicatedStaticActors() const;
 
+	//** DO NOT USE - Part of internal networking implentation iteration. */
+	ENGINE_API void AddReplicatedDestructionInfo(AActor* const Actor);
+
 	/** Called when a level package has been dirtied. */
 	ENGINE_API static FSimpleMulticastDelegate LevelDirtiedEvent;
 
