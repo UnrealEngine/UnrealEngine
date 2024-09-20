@@ -12,9 +12,12 @@
 #include "Engine/SkinnedAsset.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Components/SkinnedMeshComponent.h"
-#include "Animation/DebugSkelMeshComponent.h"
 #include "SceneInterface.h"
 #include "GPUSkinCache.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Animation/DebugSkelMeshComponent.h"
+#endif
 
 extern ENGINE_API int32 GEnableGPUSkinCache;
 
