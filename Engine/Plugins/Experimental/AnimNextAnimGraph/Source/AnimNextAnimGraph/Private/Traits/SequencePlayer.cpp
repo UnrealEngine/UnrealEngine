@@ -41,7 +41,12 @@ namespace UE::AnimNext
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const bool bInterpolate = true;
 
-		FAnimNextAnimSequenceKeyframeTask Task = FAnimNextAnimSequenceKeyframeTask::MakeFromSampleTime(InstanceData->AnimSequence, InstanceData->InternalTimeAccumulator, bInterpolate);
+		FAnimNextAnimSequenceKeyframeTask Task;
+		Task.AnimSequence = InstanceData->AnimSequence;
+		Task.SampleTime = InstanceData->InternalTimeAccumulator;
+		Task.bInterpolate = bInterpolate;
+		Task.DeltaTimeRecord = InstanceData->DeltaTimeRecord;
+		Task.bLooping = SharedData->GetbLoop(Binding);
 		Task.bExtractTrajectory = true;	/*Output.AnimInstanceProxy->ShouldExtractRootMotion()*/
 
 		Context.AppendTask(Task);
@@ -103,7 +108,10 @@ namespace UE::AnimNext
 			const bool bIsLooping = SharedData->GetbLoop(Binding);
 			const float SequenceLength = AnimSeq->GetPlayLength();
 
-			FAnimationRuntime::AdvanceTime(bIsLooping, DeltaTime * PlayRate, InstanceData->InternalTimeAccumulator, SequenceLength);
+			const float PreviousTime = InstanceData->InternalTimeAccumulator;
+			const float MoveDelta = DeltaTime * PlayRate;
+			InstanceData->DeltaTimeRecord.Set(PreviousTime, MoveDelta);
+			FAnimationRuntime::AdvanceTime(bIsLooping, MoveDelta, InstanceData->InternalTimeAccumulator, SequenceLength);
 
 			return FTimelineProgress(InstanceData->InternalTimeAccumulator, SequenceLength);
 		}
@@ -119,7 +127,10 @@ namespace UE::AnimNext
 		{
 			const float SequenceLength = AnimSeq->GetPlayLength();
 
+			const float PreviousTime = InstanceData->InternalTimeAccumulator;
 			InstanceData->InternalTimeAccumulator = FMath::Clamp(ProgressRatio, 0.0f, 1.0f) * SequenceLength;
+			const float MoveDelta = InstanceData->InternalTimeAccumulator - PreviousTime;
+			InstanceData->DeltaTimeRecord.Set(PreviousTime, MoveDelta);
 		}
 	}
 

@@ -49,7 +49,7 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 	SkeletalMeshComponent->AnimCurves.CopyFrom(Pose.Curves);
 
 	// Attributes require remapping since the indices are LOD indices and we want mesh indices
-	FGenerationTools::RemapAttributes(Pose.LODPose, Pose.Attributes, SkeletalMeshComponent->CustomAttributes);
+	FGenerationTools::RemapAttributes(Pose.LODPose, Pose.Attributes, SkeletalMeshComponent->GetEditableCustomAttributes());
 
 	// Convert and dispatch to renderer
 	UE::Anim::FSkinnedMeshComponentExtensions::CompleteAndDispatch(

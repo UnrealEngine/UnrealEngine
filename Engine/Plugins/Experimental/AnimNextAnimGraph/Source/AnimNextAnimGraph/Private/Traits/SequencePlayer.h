@@ -62,6 +62,8 @@ namespace UE::AnimNext
 			// Cached value of the anim sequence we are playing
 			TObjectPtr<UAnimSequence> AnimSequence;
 
+			/** Delta time range required for root motion extraction **/
+			FDeltaTimeRecord DeltaTimeRecord;
 			float InternalTimeAccumulator = 0.0f;
 
 			void Construct(const FExecutionContext& Context, const FTraitBinding& Binding);

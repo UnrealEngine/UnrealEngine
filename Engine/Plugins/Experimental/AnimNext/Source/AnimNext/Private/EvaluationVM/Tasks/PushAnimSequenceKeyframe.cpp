@@ -36,10 +36,7 @@ void FAnimNextAnimSequenceKeyframeTask::Execute(UE::AnimNext::FEvaluationVM& VM)
 	{
 		const bool bIsAdditive = AnimSequencePtr->IsValidAdditive();
 
-		FDeltaTimeRecord DeltaTimeRecord;	// Not needed
 		const bool bExtractRootMotion = bExtractTrajectory;
-		const bool bLooping = false;		// Not needed
-
 		const FAnimExtractContext ExtractionContext(SampleTime, bExtractRootMotion, DeltaTimeRecord, bLooping);
 
 		FKeyframeState Keyframe = VM.MakeUninitializedKeyframe(bIsAdditive);

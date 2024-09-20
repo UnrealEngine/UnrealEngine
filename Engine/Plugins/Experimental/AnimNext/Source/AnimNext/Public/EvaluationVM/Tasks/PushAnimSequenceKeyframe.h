@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "EvaluationVM/EvaluationTask.h"
+#include "Animation/AnimationAsset.h"
 
 #include "PushAnimSequenceKeyframe.generated.h"
 
@@ -31,6 +32,9 @@ struct ANIMNEXT_API FAnimNextAnimSequenceKeyframeTask : public FAnimNextEvaluati
 	UPROPERTY()
 	TWeakObjectPtr<UAnimSequence> AnimSequence;
 
+	/** Delta time range required for root motion extraction **/
+	FDeltaTimeRecord DeltaTimeRecord;
+
 	// The point in time within the animation sequence at which we sample the keyframe.
 	// If negative, the sample time hasn't been provided and we should use the keyframe index.
 	UPROPERTY()
@@ -49,4 +53,7 @@ struct ANIMNEXT_API FAnimNextAnimSequenceKeyframeTask : public FAnimNextEvaluati
 	// Whether to extract trajectory or not
 	UPROPERTY()
 	bool bExtractTrajectory = false;
+
+	UPROPERTY()
+	bool bLooping = false;
 };
