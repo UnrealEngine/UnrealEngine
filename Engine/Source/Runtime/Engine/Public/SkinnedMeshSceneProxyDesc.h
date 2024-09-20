@@ -20,7 +20,7 @@ struct FMeshDeformerInstanceSet;
 struct ENGINE_API FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 {
 	static FSkeletalMeshObject* CreateMeshObject(const FSkinnedMeshSceneProxyDesc& Desc);
-	
+
 	FSkinnedMeshSceneProxyDesc() = default;
 	FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component);
 	void InitializeFrom(const USkinnedMeshComponent*);
@@ -74,7 +74,7 @@ struct ENGINE_API FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	float StreamingDistanceMultiplier = 1.0f;
 	float CapsuleIndirectShadowMinVisibility = 0.0f;
 	float OverlayMaterialMaxDrawDistance = 0.0f;
-				
+
 	uint8 bForceWireframe : 1 = false;
 	uint8 bCanHighlightSelectedSections : 1 = false;
 	uint8 bRenderStatic : 1 = false;
@@ -83,9 +83,12 @@ struct ENGINE_API FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	uint8 bCastCapsuleIndirectShadow : 1 = false;
 	uint8 bDrawDebugSkeleton : 1 = false;
 	uint8 bCPUSkinning : 1 = false;
+#if WITH_EDITORONLY_DATA
+	uint8 bClothPainting : 1 = false;
+#endif
 
 	/* SkeletalMesh Archetype Data End */
-	
+
 #if WITH_EDITORONLY_DATA
 	int32 GetSectionPreview() const { return SectionIndexPreview;  }
 	int32 GetMaterialPreview() const { return MaterialIndexPreview; }

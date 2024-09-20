@@ -6,10 +6,13 @@
 #include "SkeletalRenderGPUSkin.h"
 #include "SkeletalRenderNanite.h"
 #include "SkeletalRenderStatic.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/Engine.h"
 #include "Engine/SkinnedAssetCommon.h"
 #include "Engine/SkinnedAsset.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Animation/DebugSkelMeshComponent.h"
 #include "SceneInterface.h"
 #include "GPUSkinCache.h"
 
@@ -35,6 +38,9 @@ void FSkinnedMeshSceneProxyDesc::InitializeFrom(const USkinnedMeshComponent* InC
 	bCPUSkinning = InComponent->ShouldCPUSkin();
 #if UE_ENABLE_DEBUG_DRAWING
 	DebugDrawColor = InComponent->GetDebugDrawColor();
+#endif
+#if WITH_EDITORONLY_DATA
+	bClothPainting = InComponent->IsA<UDebugSkelMeshComponent>();
 #endif
 	MaterialRelevance = InComponent->GetMaterialRelevance(ERHIFeatureLevel::SM6);
 	StreamingDistanceMultiplier = InComponent->StreamingDistanceMultiplier;
@@ -172,6 +178,14 @@ void FSkinnedMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& O
 		if (UPhysicsAsset* PhysicsAssetForDebug = GetPhysicsAsset())
 		{
 			PhysicsAssetForDebug->GetUsedMaterials(OutMaterials);
+		}
+#endif
+
+#if WITH_EDITORONLY_DATA
+		if (bClothPainting)
+		{
+			OutMaterials.Add(GEngine->ClothPaintMaterialInstance);
+			OutMaterials.Add(GEngine->ClothPaintMaterialWireframeInstance);
 		}
 #endif
 	}
