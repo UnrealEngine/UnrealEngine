@@ -342,6 +342,11 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 		UObject* ReferencedTexture = nullptr;
 		UTextureCollection* ReferencedTextureCollection = nullptr;
 
+		// Add any expression specific custom shader tags
+		TArray<FName> ShaderTags;
+		Expression->GetShaderTags(ShaderTags);
+		EditorOnlyData->ShaderTags.Append(ShaderTags);
+
 		FMaterialParameterMetadata ParameterMeta;
 		if (Expression->GetParameterValue(ParameterMeta))
 		{

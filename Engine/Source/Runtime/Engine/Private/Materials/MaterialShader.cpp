@@ -248,7 +248,10 @@ void RecordOrEmitMaterialShaderMapKey(FMaterialKeyGeneratorContext& Context,
 		Context.RecordObjectStart("ShaderMapId");
 		ShaderMapId.RecordAndEmit(Context);
 		Context.RecordObjectEnd();
-		Context.Record("ShaderParameters", ShaderParameters);
+
+		Context.RecordObjectStart("ShaderParameters");
+		ShaderParameters.Record(Context);
+		Context.RecordObjectEnd();
 	}
 	else
 	{
@@ -2849,6 +2852,19 @@ void FMaterialShaderMap::ProcessCompilationResults(const TArray<FShaderCommonCom
 
 #endif // WITH_EDITOR
 
+// TODO - Move to header before submit
+uint64 GetMaterialShaderParametersHash(const FMaterialShaderParameters& MaterialParameters, uint64 Seed)
+{
+	if (MaterialParameters.MaterialShaderTags.Num())
+	{
+		uint32 ShaderTagsHash = GetArrayHash<FName>(MaterialParameters.MaterialShaderTags.GetData(), MaterialParameters.MaterialShaderTags.Num());
+		Seed = Seed ^ (uint64)ShaderTagsHash;
+	}
+
+	return CityHash64WithSeed((char*)&static_cast<const FMaterialShaderParametersBase&>(MaterialParameters), sizeof(FMaterialShaderParametersBase), Seed);
+}
+
+
 class FMaterialShaderMapLayoutCache
 {
 public:
@@ -2860,7 +2876,8 @@ public:
 
 	const FMaterialShaderMapLayout& AcquireLayout(EShaderPlatform Platform, EShaderPermutationFlags Flags, const FMaterialShaderParameters& MaterialParameters)
 	{
-		const uint64 ParameterHash = CityHash64WithSeed((char*)&MaterialParameters, sizeof(MaterialParameters), (uint64)Platform | ((uint64)Flags << 32));
+		
+		const uint64 ParameterHash = GetMaterialShaderParametersHash(MaterialParameters, (uint64)Platform | ((uint64)Flags << 32));
 
 		FMaterialShaderMapLayout* Layout = nullptr;
 		{

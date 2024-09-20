@@ -1923,6 +1923,12 @@ public:
 	 */
 	ENGINE_API void SetRenderTracePhysicalMaterialOutputs(TArrayView<TObjectPtr<UPhysicalMaterial>> PhysicalMaterials);
 
+#if WITH_EDITOR
+	/*
+	*/
+	ENGINE_API void GetShaderTags(TArray<FName>& OutShaderTags) const ;
+#endif
+
 private:
 #if WITH_EDITOR
 	static FMaterialCompilationFinished MaterialCompilationFinishedEvent;

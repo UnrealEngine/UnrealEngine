@@ -180,6 +180,9 @@ struct FMaterialCachedExpressionEditorOnlyData
 
 	UPROPERTY()
 	TSet<FName> UserSceneTextureInputs;
+
+	UPROPERTY()
+	TArray<FName> ShaderTags;
 };
 
 USTRUCT()

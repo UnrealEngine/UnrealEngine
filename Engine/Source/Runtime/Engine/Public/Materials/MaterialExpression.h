@@ -336,6 +336,10 @@ class UMaterialExpression : public UObject
 	 */
 	ENGINE_API virtual void Build(UE::MIR::FEmitter& Emitter);
 
+	/* Material expressions can add shader tags that to a material.  Adding a shader tag helps to identify materials
+	   that use certain material expressions, and can be used to limit shader generation to only materials that have
+	   use that material expression*/
+	ENGINE_API virtual void GetShaderTags(TArray<FName>& ShaderTagsOut) {}
 #endif // WITH_EDITOR
 
 	/**

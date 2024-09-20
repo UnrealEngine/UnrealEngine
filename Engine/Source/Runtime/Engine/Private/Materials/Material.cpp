@@ -2310,6 +2310,18 @@ void UMaterial::SetRenderTracePhysicalMaterialOutputs(TArrayView<TObjectPtr<clas
 	RenderTracePhysicalMaterialOutputs = PhysicalMaterials;
 }
 
+#if WITH_EDITOR
+void UMaterial::GetShaderTags(TArray<FName>& OutShaderTags) const
+{
+	if (!CachedExpressionData || !CachedExpressionData->EditorOnlyData)
+	{
+		return;
+	}
+
+	OutShaderTags.Append(CachedExpressionData->EditorOnlyData->ShaderTags);
+}
+#endif
+
 UMaterialInterface* UMaterial::GetNaniteOverride(TMicRecursionGuard RecursionGuard) const
 {
 	return NaniteOverrideMaterial.GetOverrideMaterial();

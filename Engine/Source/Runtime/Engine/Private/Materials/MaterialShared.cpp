@@ -53,6 +53,8 @@
 #include "Shader/PreshaderEvaluate.h"
 #include "Misc/AsciiSet.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "MaterialKeyGeneratorContext.h"
+#include "Serialization/CompactBinarySerialization.h"
 #endif
 #if WITH_ODSC
 #include "ODSC/ODSCManager.h"
@@ -2336,6 +2338,12 @@ UMaterialInterface* FMaterialResource::GetMaterialInterface() const
 }
 
 #if WITH_EDITOR
+void FMaterialResource::GetShaderTags(TArray<FName>& OutShaderTags) const
+{
+	const FMaterialCachedExpressionData& CachedExpressionData = GetMaterialInterface()->GetCachedExpressionData();
+	OutShaderTags.Append(CachedExpressionData.EditorOnlyData->ShaderTags);
+}
+
 void FMaterialResource::NotifyCompilationFinished()
 {
 	UMaterial::NotifyCompilationFinished(MaterialInstance ? (UMaterialInterface*)MaterialInstance : (UMaterialInterface*)Material);
@@ -5578,7 +5586,9 @@ bool FMemoryImageMaterialParameterInfo::RemapLayerIndex(TArrayView<const int32> 
 	return RemapParameterLayerIndex(IndexRemap, *this, OutResult);
 }
 
-FMaterialShaderParameters::FMaterialShaderParameters(const FMaterial* InMaterial)
+static_assert(TIsTrivial<FMaterialShaderParametersBase>::Value, "FMaterialShaderParametersBase - Must be trivial for serialization and hashing");
+
+FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* InMaterial)
 {
 	// zero-initialize is required even when InMaterial!=null so that all bytes in sizeof(*this) are initialized
 	// and we get consistent hashes.
@@ -5676,15 +5686,27 @@ FMaterialShaderParameters::FMaterialShaderParameters(const FMaterial* InMaterial
 	bAllowVariableRateShading = InMaterial->IsVariableRateShadingAllowed();
 }
 
+FMaterialShaderParameters::FMaterialShaderParameters(const FMaterial* InMaterial)
+	: FMaterialShaderParametersBase(InMaterial)
+{
 #if WITH_EDITOR
-void FMaterialShaderParameters::Save(FCbWriter& Writer) const
+	if (InMaterial)
+	{
+		InMaterial->GetShaderTags(MaterialShaderTags);
+	}
+#endif
+}
+
+#if WITH_EDITOR
+void FMaterialShaderParametersBase::Save(FCbWriter& Writer) const
 {
 	Writer.AddBinary(FMemoryView(this, sizeof(*this)));
 }
 
-bool FMaterialShaderParameters::TryLoad(FCbFieldView Field)
+bool FMaterialShaderParametersBase::TryLoad(FCbFieldView Field)
 {
-	*this = FMaterialShaderParameters();
+	*this = FMaterialShaderParametersBase();
+
 	FMemoryView MemoryView = Field.AsBinaryView();
 	if (Field.HasError() || MemoryView.GetSize() != sizeof(*this))
 	{
@@ -5694,9 +5716,15 @@ bool FMaterialShaderParameters::TryLoad(FCbFieldView Field)
 	return true;
 }
 
-bool LoadFromCompactBinary(FCbFieldView Field, FMaterialShaderParameters& OutValue)
+bool LoadFromCompactBinary(FCbFieldView Field, FMaterialShaderParametersBase& OutValue)
 {
 	return OutValue.TryLoad(Field);
+}
+
+void FMaterialShaderParameters::Record(FMaterialKeyGeneratorContext& Context)
+{
+	Context.Record("MaterialShaderParametersBase", static_cast<FMaterialShaderParametersBase&>(*this));
+	Context.Record("MaterialShaderTags", MaterialShaderTags);
 }
 
 int32 FMaterialCompilationOutput::FindOrAddUserSceneTexture(FName UserSceneTexture)

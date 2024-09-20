@@ -979,7 +979,7 @@ namespace EMaterialShaderMapUsage
 	};
 }
 
-struct FMaterialShaderParameters
+struct FMaterialShaderParametersBase
 {
 	EMaterialDomain MaterialDomain;
 	FMaterialShadingModelField ShadingModels;
@@ -1061,20 +1061,33 @@ struct FMaterialShaderParameters
 		};
 	};
 
-	FMaterialShaderParameters(const FMaterial* InMaterial=nullptr);
+	FMaterialShaderParametersBase(const FMaterial* InMaterial=nullptr);
 
 private:
 #if WITH_EDITOR
 	// Compact binary API with hidden friend operator<<
 	ENGINE_API void Save(FCbWriter& Writer) const;
 	bool TryLoad(FCbFieldView Field);
-	friend inline FCbWriter& operator<<(FCbWriter& Writer, const FMaterialShaderParameters& Value)
+	friend inline FCbWriter& operator<<(FCbWriter& Writer, const FMaterialShaderParametersBase& Value)
 	{
 		Value.Save(Writer);
 		return Writer;
 	}
-	friend ENGINE_API bool LoadFromCompactBinary(FCbFieldView Field, FMaterialShaderParameters& OutValue);
+	friend ENGINE_API bool LoadFromCompactBinary(FCbFieldView Field, FMaterialShaderParametersBase& OutValue);
 #endif
+};
+
+// FMaterialShaderParametersBase split out to ease serializing of raw data
+struct FMaterialShaderParameters : public FMaterialShaderParametersBase
+{
+	FMaterialShaderParameters(const FMaterial* InMaterial = nullptr);
+
+public:
+#if WITH_EDITOR
+	void Record(FMaterialKeyGeneratorContext& Context);
+#endif
+
+	TArray<FName> MaterialShaderTags;
 };
 
 /** Contains all the information needed to uniquely identify a FMaterialShaderMap. */
@@ -2253,6 +2266,8 @@ public:
 	virtual EMaterialShadingRate GetShadingRate() const { return MSR_1x1; }
 	virtual int32 GetNeuralProfileId() const { return INDEX_NONE; }
 	virtual bool IsVariableRateShadingAllowed() const { return true; }
+	virtual void GetShaderTags(TArray<FName>& OutShaderTags) const {};
+
 	/**
 	 * Should shaders compiled for this material be saved to disk?
 	 */
@@ -3018,6 +3033,7 @@ public:
 	ENGINE_API virtual uint16 GetPreshaderGap() const override;
 	ENGINE_API virtual UMaterialInterface* GetMaterialInterface() const override;
 	ENGINE_API virtual int32 GetNeuralProfileId() const override;
+
 	/**
 	 * Should shaders compiled for this material be saved to disk?
 	 */
@@ -3025,6 +3041,7 @@ public:
 	ENGINE_API virtual FGuid GetMaterialId() const override;
 
 #if WITH_EDITOR
+	ENGINE_API void GetShaderTags(TArray<FName>& OutShaderTags) const override;
 	ENGINE_API virtual void NotifyCompilationFinished() override;
 	/** Allows to associate the shader resources with the asset for load order. */
 	ENGINE_API virtual FName GetAssetPath() const override;
