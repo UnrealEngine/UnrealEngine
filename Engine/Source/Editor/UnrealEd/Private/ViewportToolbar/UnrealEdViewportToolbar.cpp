@@ -1273,6 +1273,19 @@ FToolMenuEntry GetLitWireframeEntryToSection(const TSharedPtr<SEditorViewport>& 
 	);
 }
 
+FSlateIcon GetViewModesSubmenuIcon(const TWeakPtr<SEditorViewport>& InViewport)
+{
+	if (TSharedPtr<SEditorViewport> PinnedViewport = InViewport.Pin())
+	{
+		const TSharedPtr<FEditorViewportClient> ViewportClient = PinnedViewport->GetViewportClient();
+		check(ViewportClient.IsValid());
+
+		return UViewModeUtils::GetViewModeDisplaySlateIcon(ViewportClient->GetViewMode());
+	}
+
+	return FSlateIcon();
+}
+
 void PopulateViewModesMenu(UToolMenu* InMenu)
 {
 	UUnrealEdViewportToolbarContext* const Context = InMenu->FindContext<UUnrealEdViewportToolbarContext>();
@@ -1685,6 +1698,7 @@ FToolMenuEntry CreateViewportToolbarViewModesSubmenu()
 			{
 				// Base the label on the current view mode.
 				TAttribute<FText> LabelAttribute = UE::UnrealEd::GetViewModesSubmenuLabel(nullptr);
+				TAttribute<FSlateIcon> IconAttribute = TAttribute<FSlateIcon>();
 				if (UUnrealEdViewportToolbarContext* const Context =
 						InDynamicSection.FindContext<UUnrealEdViewportToolbarContext>())
 				{
@@ -1692,6 +1706,13 @@ FToolMenuEntry CreateViewportToolbarViewModesSubmenu()
 						[WeakViewport = Context->Viewport]()
 						{
 							return UE::UnrealEd::GetViewModesSubmenuLabel(WeakViewport);
+						}
+					);
+
+					IconAttribute = TAttribute<FSlateIcon>::CreateLambda(
+						[WeakViewport = Context->Viewport]()
+						{
+							return UE::UnrealEd::GetViewModesSubmenuIcon(WeakViewport);
 						}
 					);
 				}
@@ -1705,7 +1726,9 @@ FToolMenuEntry CreateViewportToolbarViewModesSubmenu()
 						{
 							PopulateViewModesMenu(Submenu);
 						}
-					)
+					),
+					false,
+					IconAttribute
 				);
 			}
 		)

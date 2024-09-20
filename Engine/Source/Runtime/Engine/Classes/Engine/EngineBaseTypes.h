@@ -20,6 +20,7 @@
 
 class UActorComponent;
 struct FSlateBrush;
+struct FSlateIcon;
 struct FTickContext;
 
 //
@@ -1015,6 +1016,7 @@ public:
 	 */
 	static ENGINE_API FText GetViewModeDisplayName(const EViewModeIndex ViewModeIndex);
 	static ENGINE_API const FSlateBrush* GetViewModeDisplayIcon(const EViewModeIndex ViewModeIndex);
+	static ENGINE_API FSlateIcon GetViewModeDisplaySlateIcon(const EViewModeIndex InViewModeIndex);
 };
 
 

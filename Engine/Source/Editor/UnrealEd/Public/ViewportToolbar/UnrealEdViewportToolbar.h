@@ -46,6 +46,8 @@ UNREALED_API FToolMenuEntry CreateViewportToolbarSnappingSubmenu();
 
 UNREALED_API FText GetViewModesSubmenuLabel(TWeakPtr<SEditorViewport> InViewport);
 
+UNREALED_API FSlateIcon GetViewModesSubmenuIcon(const TWeakPtr<SEditorViewport>& InViewport);
+
 /**
  * Populate a given UToolMenu with entries for a View Modes viewport toolbar submenu.
  *
