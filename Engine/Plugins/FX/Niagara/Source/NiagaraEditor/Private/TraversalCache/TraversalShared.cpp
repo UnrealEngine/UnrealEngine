@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "TraversalCache/TraversalShared.h"
 
 #include "TraversalCache/TraversalBuilder.h"
