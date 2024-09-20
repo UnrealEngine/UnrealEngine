@@ -917,7 +917,7 @@ FMemberBindType BindInnermostType(FOptionalSchemaId& OutSchema)
 template<Enumeration Enum, class Ids>
 FMemberBindType BindInnermostType(FOptionalSchemaId& OutSchema)
 {
-	OutSchema = ToOptional(static_cast<FSchemaId>(GetEnumId<Ids, Enum>()));
+	OutSchema = FOptionalSchemaId(GetEnumId<Ids, Enum>());
 	return FMemberBindType(ReflectEnum<Enum>);
 }
 
