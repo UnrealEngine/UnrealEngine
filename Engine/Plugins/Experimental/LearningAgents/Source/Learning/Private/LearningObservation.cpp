@@ -929,8 +929,8 @@ namespace UE::Learning::Observation
 
 			OutElement = Builder.MakeDenormalize(
 				ValueNum,
-				Builder.MakeWeightsZero(ValueNum),
-				Builder.MakeWeightsConstant(ValueNum, 1.0f));
+				Builder.MakeValuesZero(ValueNum),
+				Builder.MakeValuesOne(ValueNum));
 			break;
 		}
 
@@ -965,14 +965,13 @@ namespace UE::Learning::Observation
 				NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
 				MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, SubElement, NetworkSettings);
 				BuilderSubLayers.Emplace(BuilderSubElement);
-				if (NetworkSettings.bUseCompressedLinearLayers)
-				{
-					BuilderEncoders.Emplace(Builder.MakeCompressedLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.EncodingSize));
-				}
-				else
-				{
-					BuilderEncoders.Emplace(Builder.MakeLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.EncodingSize));
-				}
+
+				NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings;
+				LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
+					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
+					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
+
+				BuilderEncoders.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.EncodingSize, LinearLayerSettings));
 			}
 
 			OutElement = Builder.MakeAggregateOrExclusive(Parameters.EncodingSize, BuilderSubLayers, BuilderEncoders);
@@ -996,18 +995,15 @@ namespace UE::Learning::Observation
 				NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
 				MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, SubElement, NetworkSettings);
 				BuilderSubLayers.Emplace(BuilderSubElement);
-				if (NetworkSettings.bUseCompressedLinearLayers)
-				{
-					BuilderQueryLayers.Emplace(Builder.MakeCompressedLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize));
-					BuilderKeyLayers.Emplace(Builder.MakeCompressedLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize));
-					BuilderValueLayers.Emplace(Builder.MakeCompressedLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.ValueEncodingSize));
-				}
-				else
-				{
-					BuilderQueryLayers.Emplace(Builder.MakeLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize));
-					BuilderKeyLayers.Emplace(Builder.MakeLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize));
-					BuilderValueLayers.Emplace(Builder.MakeLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.ValueEncodingSize));
-				}
+
+				NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings;
+				LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
+					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
+					NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
+
+				BuilderQueryLayers.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings));
+				BuilderKeyLayers.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings));
+				BuilderValueLayers.Emplace(Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.ValueEncodingSize, LinearLayerSettings));
 			}
 
 			OutElement = Builder.MakeAggregateOrInclusive(
@@ -1041,30 +1037,20 @@ namespace UE::Learning::Observation
 			NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
 			MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, Parameters.Element, NetworkSettings);
 
-			if (NetworkSettings.bUseCompressedLinearLayers)
-			{
-				OutElement = Builder.MakeAggregateSet(
-					Parameters.MaxNum,
-					Parameters.ValueEncodingSize,
-					Parameters.AttentionEncodingSize,
-					Parameters.AttentionHeadNum,
-					BuilderSubElement,
-					Builder.MakeCompressedLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize),
-					Builder.MakeCompressedLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize),
-					Builder.MakeCompressedLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.ValueEncodingSize));
-			}
-			else
-			{
-				OutElement = Builder.MakeAggregateSet(
-					Parameters.MaxNum,
-					Parameters.ValueEncodingSize,
-					Parameters.AttentionEncodingSize,
-					Parameters.AttentionHeadNum,
-					BuilderSubElement,
-					Builder.MakeLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize),
-					Builder.MakeLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize),
-					Builder.MakeLinearWithRandomKaimingWeights(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.ValueEncodingSize));
-			}
+			NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings;
+			LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
+				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
+				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
+
+			OutElement = Builder.MakeAggregateSet(
+				Parameters.MaxNum,
+				Parameters.ValueEncodingSize,
+				Parameters.AttentionEncodingSize,
+				Parameters.AttentionHeadNum,
+				BuilderSubElement,
+				Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings),
+				Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.AttentionEncodingSize, LinearLayerSettings),
+				Builder.MakeLinearLayer(SubElementEncodedSize, Parameters.AttentionHeadNum * Parameters.ValueEncodingSize, LinearLayerSettings));
 
 			break;
 		}
@@ -1078,32 +1064,22 @@ namespace UE::Learning::Observation
 			NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
 			MakeEncoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, Parameters.Element, NetworkSettings);
 
-			if (NetworkSettings.bUseCompressedLinearLayers)
-			{
-				OutElement = Builder.MakeSequence({
-					BuilderSubElement,
-					Builder.MakeCompressedMLPWithRandomKaimingWeights(
-						SubElementEncodedSize,
-						Parameters.EncodingSize,
-						Parameters.EncodingSize,
-						Parameters.LayerNum + 1, // Add 1 to account for input layer
-						Private::GetNNEActivationFunction(Parameters.ActivationFunction),
-						true)
-					});
-			}
-			else
-			{
-				OutElement = Builder.MakeSequence({
-					BuilderSubElement,
-					Builder.MakeMLPWithRandomKaimingWeights(
-						SubElementEncodedSize,
-						Parameters.EncodingSize,
-						Parameters.EncodingSize,
-						Parameters.LayerNum + 1, // Add 1 to account for input layer
-						Private::GetNNEActivationFunction(Parameters.ActivationFunction),
-						true)
-					});
-			}
+			NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings;
+			LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
+				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
+				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
+
+			OutElement = Builder.MakeSequence({
+				BuilderSubElement,
+				Builder.MakeMLP(
+					SubElementEncodedSize,
+					Parameters.EncodingSize,
+					Parameters.EncodingSize,
+					Parameters.LayerNum + 1, // Add 1 to account for input layer
+					Private::GetNNEActivationFunction(Parameters.ActivationFunction),
+					true,
+					LinearLayerSettings)
+				});
 
 			break;
 		}

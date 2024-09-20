@@ -4341,7 +4341,16 @@ namespace UE::NNE::RuntimeBasic
 		{
 			State = RngInt(State ^ 0x0c32dd74);
 		}
+
+		static inline float RngClippedGaussian(const uint32 State, const float Clip = 10.0f)
+		{
+			return FMath::Clamp(RngGaussian(State), -Clip, Clip);
+		}
+
 	}
+
+	FModelBuilder::FWeightInitializationSettings::FWeightInitializationSettings() = default;
+	FModelBuilder::FLinearLayerSettings::FLinearLayerSettings() = default;
 
 	FModelBuilder::FModelBuilder(int32 Seed) : Rng(Seed) {};
 
@@ -4401,35 +4410,79 @@ namespace UE::NNE::RuntimeBasic
 		return StaticCastSharedPtr<Private::ILayer>(LinearLayer);
 	}
 
-	FModelBuilderElement FModelBuilder::MakeLinearWithRandomKaimingWeights(
+	FModelBuilderElement FModelBuilder::MakeLipschiztLinear(
 		const uint32 InputSize,
 		const uint32 OutputSize,
-		const float WeightScale)
+		const TConstArrayView<float> Weights,
+		const TConstArrayView<float> Biases)
 	{
-		return MakeLinear(
-			InputSize,
-			OutputSize,
-			MakeWeightsRandomKaiming(InputSize, OutputSize, WeightScale),
-			MakeWeightsZero(OutputSize));
+		check(Biases.Num() == OutputSize);
+		check(Weights.Num() == InputSize * OutputSize);
+
+		const TSharedPtr<Private::FLipschiztLinearLayer> LipschiztLinearLayer = MakeShared<Private::FLipschiztLinearLayer>();
+		LipschiztLinearLayer->InputSize = InputSize;
+		LipschiztLinearLayer->OutputSize = OutputSize;
+		LipschiztLinearLayer->Biases = Biases;
+		LipschiztLinearLayer->Weights = Weights;
+
+		return StaticCastSharedPtr<Private::ILayer>(LipschiztLinearLayer);
 	}
 
-	FModelBuilderElement FModelBuilder::MakeCompressedLinearWithRandomKaimingWeights(
+	FModelBuilderElement FModelBuilder::MakeLinearLayer(
 		const uint32 InputSize,
 		const uint32 OutputSize,
-		const float WeightScale)
+		const FLinearLayerSettings& Settings)
 	{
-		TArrayView<uint16> Weights;
-		TArrayView<float> WeightOffsets;
-		TArrayView<float> WeightScales;
-		MakeCompressedWeightsRandomKaiming(Weights, WeightOffsets, WeightScales, InputSize, OutputSize, WeightScale);
+		switch (Settings.Type)
+		{
+		case ELinearLayerType::Normal:
+		{
+			return MakeLinear(
+				InputSize,
+				OutputSize,
+				MakeInitialWeights(InputSize, OutputSize, Settings.WeightInitializationSettings),
+				MakeInitialBiases(OutputSize, Settings.WeightInitializationSettings));
+		}
+					
+		case ELinearLayerType::Compressed:
+		{
+			TArrayView<uint16> Weights;
+			TArrayView<float> WeightOffsets;
+			TArrayView<float> WeightScales;
 
-		return MakeCompressedLinear(
-			InputSize,
-			OutputSize,
-			Weights,
-			WeightOffsets,
-			WeightScales,
-			MakeWeightsZero(OutputSize));
+			MakeInitialCompressedWeights(
+				Weights,
+				WeightOffsets,
+				WeightScales,
+				InputSize,
+				OutputSize,
+				Settings.WeightInitializationSettings);
+
+			return MakeCompressedLinear(
+				InputSize,
+				OutputSize,
+				Weights,
+				WeightOffsets,
+				WeightScales,
+				MakeInitialBiases(OutputSize, Settings.WeightInitializationSettings));
+		}
+
+		case ELinearLayerType::Lipschizt:
+		{
+			return MakeLipschiztLinear(
+				InputSize,
+				OutputSize,
+				MakeInitialWeights(InputSize, OutputSize, Settings.WeightInitializationSettings),
+				MakeInitialBiases(OutputSize, Settings.WeightInitializationSettings));
+		}
+
+		default:
+		{
+			checkNoEntry();
+			return FModelBuilderElement();
+		}
+
+		}
 	}
 
 	FModelBuilderElement FModelBuilder::MakeMultiLinear(
@@ -4576,25 +4629,29 @@ namespace UE::NNE::RuntimeBasic
 		return StaticCastSharedPtr<Private::ILayer>(SequenceLayer);
 	}
 
-	FModelBuilderElement FModelBuilder::MakeMLPWithRandomKaimingWeights(
+	FModelBuilderElement FModelBuilder::MakeMLP(
 		const uint32 InputSize,
 		const uint32 OutputSize,
 		const uint32 HiddenSize,
 		const uint32 LayerNum,
 		const EActivationFunction ActivationFunction,
-		const bool bActivationOnFinalLayer)
+		const bool bActivationOnFinalLayer,
+		const FLinearLayerSettings& LinearLayerSettings)
 	{
 		check(LayerNum >= 2);
 
+		// Reserve space for Linear + Activation on each layer, minus the final activation if it is not required.
+		const int32 TotalLayerNum = 2 * LayerNum - (bActivationOnFinalLayer ? 0 : 1);
+
 		TArray<FModelBuilderElement, TInlineAllocator<32>> Layers;
-		Layers.Reserve(2 * LayerNum - (bActivationOnFinalLayer ? 0 : 1));
+		Layers.Reserve(TotalLayerNum);
 
 		for (uint32 LayerIdx = 0; LayerIdx < LayerNum; LayerIdx++)
 		{
 			const uint32 LayerInputSize = LayerIdx == 0 ? InputSize : HiddenSize;
 			const uint32 LayerOuputSize = LayerIdx == LayerNum - 1 ? OutputSize : HiddenSize;
 
-			Layers.Emplace(MakeLinearWithRandomKaimingWeights(LayerInputSize, LayerOuputSize));
+			Layers.Emplace(MakeLinearLayer(LayerInputSize, LayerOuputSize, LinearLayerSettings));
 			
 			if (bActivationOnFinalLayer || LayerIdx != LayerNum - 1)
 			{
@@ -4602,34 +4659,42 @@ namespace UE::NNE::RuntimeBasic
 			}
 		}
 		
+		check(Layers.Num() == TotalLayerNum);
+
 		return MakeSequence(Layers);
 	}
 
-	FModelBuilderElement FModelBuilder::MakeMLPWithRandomKaimingWeightsWithLayerNorm(
+	FModelBuilderElement FModelBuilder::MakeMLPWithLayerNorm(
 		const uint32 InputSize, 
 		const uint32 OutputSize, 
 		const uint32 HiddenSize, 
 		const uint32 LayerNum, 
 		const EActivationFunction ActivationFunction, 
-		const bool bActivationOnFinalLayer)
+		const bool bActivationOnFinalLayer,
+		const FLinearLayerSettings& LinearLayerSettings)
 	{
 		check(LayerNum >= 2);
 
+		// Reserve space for Linear + Activation on each layer, minus the final activation if it is not required, 
+		// plus the LayerNorm in between each layer.
+		const int32 TotalLayerNum = 2 * LayerNum - (bActivationOnFinalLayer ? 0 : 1) + LayerNum - 1;
+
 		TArray<FModelBuilderElement, TInlineAllocator<32>> Layers;
-		Layers.Reserve(2 * LayerNum - (bActivationOnFinalLayer ? 0 : 1) + LayerNum - 1);
+		Layers.Reserve(TotalLayerNum);
 
 		for (uint32 LayerIdx = 0; LayerIdx < LayerNum; LayerIdx++)
 		{
 			const uint32 LayerInputSize = LayerIdx == 0 ? InputSize : HiddenSize;
 			const uint32 LayerOuputSize = LayerIdx == LayerNum - 1 ? OutputSize : HiddenSize;
 
-			Layers.Emplace(MakeLinearWithRandomKaimingWeights(LayerInputSize, LayerOuputSize));
+			Layers.Emplace(MakeLinearLayer(LayerInputSize, LayerOuputSize, LinearLayerSettings));
 			
 			if (LayerIdx != LayerNum - 1)
 			{
-				Layers.Emplace(
-					MakeLayerNorm(LayerOuputSize, MakeWeightsZero(LayerOuputSize), MakeWeightsConstant(LayerOuputSize, 1.0f))
-				);
+				Layers.Emplace(MakeLayerNorm(
+					LayerOuputSize, 
+					MakeValuesZero(LayerOuputSize), 
+					MakeValuesOne(LayerOuputSize)));
 			}
 
 			if (bActivationOnFinalLayer || LayerIdx != LayerNum - 1)
@@ -4638,34 +4703,7 @@ namespace UE::NNE::RuntimeBasic
 			}
 		}
 
-		return MakeSequence(Layers);
-	}
-
-	FModelBuilderElement FModelBuilder::MakeCompressedMLPWithRandomKaimingWeights(
-		const uint32 InputSize,
-		const uint32 OutputSize,
-		const uint32 HiddenSize,
-		const uint32 LayerNum,
-		const EActivationFunction ActivationFunction,
-		const bool bActivationOnFinalLayer)
-	{
-		check(LayerNum >= 2);
-
-		TArray<FModelBuilderElement, TInlineAllocator<32>> Layers;
-		Layers.Reserve(2 * LayerNum - (bActivationOnFinalLayer ? 0 : 1));
-
-		for (uint32 LayerIdx = 0; LayerIdx < LayerNum; LayerIdx++)
-		{
-			const uint32 LayerInputSize = LayerIdx == 0 ? InputSize : HiddenSize;
-			const uint32 LayerOuputSize = LayerIdx == LayerNum - 1 ? OutputSize : HiddenSize;
-
-			Layers.Emplace(MakeCompressedLinearWithRandomKaimingWeights(LayerInputSize, LayerOuputSize));
-
-			if (bActivationOnFinalLayer || LayerIdx != LayerNum - 1)
-			{
-				Layers.Emplace(MakeActivation(LayerOuputSize, ActivationFunction));
-			}
-		}
+		check(Layers.Num() == TotalLayerNum);
 
 		return MakeSequence(Layers);
 	}
@@ -4704,38 +4742,21 @@ namespace UE::NNE::RuntimeBasic
 		return StaticCastSharedPtr<Private::ILayer>(CellLayer);
 	}
 
-	FModelBuilderElement FModelBuilder::MakeMemoryCellWithLinearRandomKaimingWeights(
+	FModelBuilderElement FModelBuilder::MakeMemoryCellLayer(
 		const uint32 InputNum,
 		const uint32 OutputNum,
 		const uint32 MemoryNum,
-		const float WeightScale)
+		const FLinearLayerSettings& LinearLayerSettings)
 	{
 		return MakeMemoryCell(
 			InputNum,
 			OutputNum,
 			MemoryNum,
-			MakeLinearWithRandomKaimingWeights(InputNum + MemoryNum, MemoryNum, WeightScale),
-			MakeLinearWithRandomKaimingWeights(InputNum + MemoryNum, OutputNum, WeightScale),
-			MakeLinearWithRandomKaimingWeights(InputNum + MemoryNum, MemoryNum, WeightScale),
-			MakeLinearWithRandomKaimingWeights(InputNum + MemoryNum, OutputNum, WeightScale),
-			MakeLinearWithRandomKaimingWeights(MemoryNum, OutputNum, WeightScale));
-	}
-
-	FModelBuilderElement FModelBuilder::MakeMemoryCellWithCompressedLinearRandomKaimingWeights(
-		const uint32 InputNum,
-		const uint32 OutputNum,
-		const uint32 MemoryNum,
-		const float WeightScale)
-	{
-		return MakeMemoryCell(
-			InputNum,
-			OutputNum,
-			MemoryNum,
-			MakeCompressedLinearWithRandomKaimingWeights(InputNum + MemoryNum, MemoryNum, WeightScale),
-			MakeCompressedLinearWithRandomKaimingWeights(InputNum + MemoryNum, OutputNum, WeightScale),
-			MakeCompressedLinearWithRandomKaimingWeights(InputNum + MemoryNum, MemoryNum, WeightScale),
-			MakeCompressedLinearWithRandomKaimingWeights(InputNum + MemoryNum, OutputNum, WeightScale),
-			MakeCompressedLinearWithRandomKaimingWeights(MemoryNum, OutputNum, WeightScale));
+			MakeLinearLayer(InputNum + MemoryNum, MemoryNum, LinearLayerSettings),
+			MakeLinearLayer(InputNum + MemoryNum, OutputNum, LinearLayerSettings),
+			MakeLinearLayer(InputNum + MemoryNum, MemoryNum, LinearLayerSettings),
+			MakeLinearLayer(InputNum + MemoryNum, OutputNum, LinearLayerSettings),
+			MakeLinearLayer(MemoryNum, OutputNum, LinearLayerSettings));
 	}
 
 	FModelBuilderElement FModelBuilder::MakeMemoryBackbone(
@@ -4950,24 +4971,6 @@ namespace UE::NNE::RuntimeBasic
 		return StaticCastSharedPtr<Private::ILayer>(LayerNormLayer);
 	}
 
-	FModelBuilderElement FModelBuilder::MakeLipschiztLinear(
-		const uint32 InputSize,
-		const uint32 OutputSize,
-		const TConstArrayView<float> Weights,
-		const TConstArrayView<float> Biases)
-	{
-		check(Biases.Num() == OutputSize);
-		check(Weights.Num() == InputSize * OutputSize);
-
-		const TSharedPtr<Private::FLipschiztLinearLayer> LipschiztLinearLayer = MakeShared<Private::FLipschiztLinearLayer>();
-		LipschiztLinearLayer->InputSize = InputSize;
-		LipschiztLinearLayer->OutputSize = OutputSize;
-		LipschiztLinearLayer->Biases = Biases;
-		LipschiztLinearLayer->Weights = Weights;
-
-		return StaticCastSharedPtr<Private::ILayer>(LipschiztLinearLayer);
-	}
-
 	void FModelBuilder::Reset()
 	{
 		Rng = RngInitialState;
@@ -5022,28 +5025,33 @@ namespace UE::NNE::RuntimeBasic
 		WriteFileDataAndReset(MakeArrayView(FileData), OutInputSize, OutOutputSize, Element);
 	}
 
-	TArrayView<float> FModelBuilder::MakeWeightsCopy(const TConstArrayView<float> Weights)
+	TArrayView<float> FModelBuilder::MakeValuesCopy(const TConstArrayView<float> Values)
 	{
-		TArray<float>& Values = WeightsPool.AddDefaulted_GetRef();
-		Values = Weights;
-		return Values;
+		TArray<float>& OutValues = WeightsPool.AddDefaulted_GetRef();
+		OutValues = Values;
+		return OutValues;
 	}
 
-	TArrayView<float> FModelBuilder::MakeWeightsZero(const uint32 Size)
+	TArrayView<float> FModelBuilder::MakeValuesZero(const uint32 Size)
 	{
 		TArray<float>& Values = WeightsPool.AddDefaulted_GetRef();
 		Values.Init(0.0f, Size);
 		return Values;
 	}
 
-	TArrayView<float> FModelBuilder::MakeWeightsConstant(const uint32 Size, const float Value)
+	TArrayView<float> FModelBuilder::MakeValuesOne(const uint32 Size)
+	{
+		return MakeValuesConstant(Size, 1.0f);
+	}
+
+	TArrayView<float> FModelBuilder::MakeValuesConstant(const uint32 Size, const float Value)
 	{
 		TArray<float>& Values = WeightsPool.AddDefaulted_GetRef();
 		Values.Init(Value, Size);
 		return Values;
 	}
 
-	TArrayView<float> FModelBuilder::MakeWeightsRandomKaiming(const uint32 InputSize, const uint32 OutputSize, const float Scale)
+	TArrayView<float> FModelBuilder::MakeWeightsRandomKaimingGaussian(const uint32 InputSize, const uint32 OutputSize, const float Scale)
 	{
 		TArray<float>& Values = WeightsPool.AddDefaulted_GetRef();
 		Values.SetNumUninitialized(InputSize * OutputSize);
@@ -5052,14 +5060,64 @@ namespace UE::NNE::RuntimeBasic
 
 		for (uint32 Idx = 0; Idx < InputSize * OutputSize; Idx++)
 		{
-			Values[Idx] = Std * Private::RngGaussian(Rng);
+			Values[Idx] = Std * Private::RngClippedGaussian(Rng);
 			Private::RngUpdate(Rng);
 		}
 		
 		return Values;
 	}
 
-	void FModelBuilder::MakeCompressedWeightsRandomKaiming(
+	TArrayView<float> FModelBuilder::MakeWeightsRandomKaimingUniform(const uint32 InputSize, const uint32 OutputSize, const float Scale)
+	{
+		TArray<float>& Values = WeightsPool.AddDefaulted_GetRef();
+		Values.SetNumUninitialized(InputSize * OutputSize);
+
+		const float Gain = FMath::Sqrt(2.0f / (1.0f + 5.0f));
+		const float Std = Gain / FMath::Sqrt((float)InputSize);
+		const float Bound = Scale * FMath::Sqrt(3.0f) * Std;
+
+		for (uint32 Idx = 0; Idx < InputSize * OutputSize; Idx++)
+		{
+			Values[Idx] = Bound * (2.0f * Private::RngUniform(Rng) - 1.0f);
+			Private::RngUpdate(Rng);
+		}
+
+		return Values;
+	}
+
+	TArrayView<float> FModelBuilder::MakeBiasesRandomKaimingGaussian(const uint32 Size, const float Scale)
+	{
+		TArray<float>& Values = WeightsPool.AddDefaulted_GetRef();
+		Values.SetNumUninitialized(Size);
+
+		const float Std = Scale * FMath::Sqrt(2.0f / Size);
+
+		for (uint32 Idx = 0; Idx < Size; Idx++)
+		{
+			Values[Idx] = Std * Private::RngClippedGaussian(Rng);
+			Private::RngUpdate(Rng);
+		}
+
+		return Values;
+	}
+
+	TArrayView<float> FModelBuilder::MakeBiasesRandomKaimingUniform(const uint32 Size, const float Scale)
+	{
+		TArray<float>& Values = WeightsPool.AddDefaulted_GetRef();
+		Values.SetNumUninitialized(Size);
+
+		const float Bound = Scale / FMath::Sqrt((float)Size);
+
+		for (uint32 Idx = 0; Idx < Size; Idx++)
+		{
+			Values[Idx] = Bound * (2.0f * Private::RngUniform(Rng) - 1.0f);
+			Private::RngUpdate(Rng);
+		}
+
+		return Values;
+	}
+
+	void FModelBuilder::MakeCompressedWeightsRandomKaimingGaussian(
 		TArrayView<uint16>& OutWeightsView,
 		TArrayView<float>& OutWeightOffsetsView,
 		TArrayView<float>& OutWeightScalesView,
@@ -5076,7 +5134,7 @@ namespace UE::NNE::RuntimeBasic
 
 		for (uint32 Idx = 0; Idx < InputSize * OutputSize; Idx++)
 		{
-			Values[Idx] = Std * Private::RngGaussian(Rng);
+			Values[Idx] = Std * Private::RngClippedGaussian(Rng);
 			Private::RngUpdate(Rng);
 		}
 
@@ -5135,6 +5193,169 @@ namespace UE::NNE::RuntimeBasic
 		OutWeightScalesView = WeightScales;
 	}
 
+	void FModelBuilder::MakeCompressedWeightsRandomKaimingUniform(
+		TArrayView<uint16>& OutWeightsView,
+		TArrayView<float>& OutWeightOffsetsView,
+		TArrayView<float>& OutWeightScalesView,
+		const uint32 InputSize,
+		const uint32 OutputSize,
+		const float Scale)
+	{
+		// Make Kaiming Weights
+
+		TArray<float> Values;
+		Values.SetNumUninitialized(InputSize * OutputSize);
+
+		const float Gain = FMath::Sqrt(2.0f / (1.0f + 5.0f));
+		const float Std = Gain / FMath::Sqrt((float)InputSize);
+		const float Bound = Scale * FMath::Sqrt(3.0f) * Std;
+
+		for (uint32 Idx = 0; Idx < InputSize * OutputSize; Idx++)
+		{
+			Values[Idx] = Bound * (2.0f * Private::RngUniform(Rng) - 1.0f);
+			Private::RngUpdate(Rng);
+		}
+
+		// Find Min and Max
+
+		TArray<float> Mins;
+		TArray<float> Maxs;
+		Mins.SetNumUninitialized(InputSize);
+		Maxs.SetNumUninitialized(InputSize);
+
+		for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
+		{
+			Mins[RowIdx] = +FLT_MAX;
+			Maxs[RowIdx] = -FLT_MAX;
+		}
+
+		for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
+		{
+			for (uint32 ColIdx = 0; ColIdx < OutputSize; ColIdx++)
+			{
+				Mins[RowIdx] = FMath::Min(Mins[RowIdx], Values[RowIdx * OutputSize + ColIdx]);
+				Maxs[RowIdx] = FMath::Max(Maxs[RowIdx], Values[RowIdx * OutputSize + ColIdx]);
+			}
+		}
+
+		// Find Scale and Offset
+
+		TArray<float>& WeightOffsets = WeightsPool.AddDefaulted_GetRef();
+		WeightOffsets.SetNumUninitialized(InputSize);
+
+		TArray<float>& WeightScales = WeightsPool.AddDefaulted_GetRef();
+		WeightScales.SetNumUninitialized(InputSize);
+
+		for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
+		{
+			WeightOffsets[RowIdx] = Mins[RowIdx];
+			WeightScales[RowIdx] = FMath::Max(Maxs[RowIdx] - Mins[RowIdx], UE_SMALL_NUMBER) / 65535.0;
+		}
+
+		// Compress
+
+		TArray<uint16>& Weights = CompressedWeightsPool.AddDefaulted_GetRef();
+		Weights.SetNumUninitialized(InputSize * OutputSize);
+
+		for (uint32 RowIdx = 0; RowIdx < InputSize; RowIdx++)
+		{
+			for (uint32 ColIdx = 0; ColIdx < OutputSize; ColIdx++)
+			{
+				Weights[RowIdx * OutputSize + ColIdx] = (uint16)FMath::RoundToFloat(65535.0 *
+					FMath::Clamp((Values[RowIdx * OutputSize + ColIdx] - Mins[RowIdx]) / (Maxs[RowIdx] - Mins[RowIdx]), 0.0f, 1.0f));
+			}
+		}
+
+		OutWeightsView = Weights;
+		OutWeightOffsetsView = WeightOffsets;
+		OutWeightScalesView = WeightScales;
+	}
+
+	TArrayView<float> FModelBuilder::MakeInitialWeights(
+		const uint32 InputSize,
+		const uint32 OutputSize,
+		const FWeightInitializationSettings& WeightInitializationSettings)
+	{
+		switch (WeightInitializationSettings.Type)
+		{
+		case EWeightInitializationType::KaimingGaussian:
+
+			return MakeWeightsRandomKaimingGaussian(InputSize, OutputSize, WeightInitializationSettings.Scale);
+
+		case EWeightInitializationType::KaimingUniform:
+
+			return MakeWeightsRandomKaimingUniform(InputSize, OutputSize, WeightInitializationSettings.Scale);
+
+		default:
+			checkNoEntry();
+			return TArrayView<float>();
+		}
+	}
+
+	TArrayView<float> FModelBuilder::MakeInitialBiases(
+		const uint32 OutputSize,
+		const FWeightInitializationSettings& WeightInitializationSettings)
+	{
+		if (!WeightInitializationSettings.bInitializeBiases)
+		{
+			return MakeValuesZero(OutputSize);
+		}
+
+		switch (WeightInitializationSettings.Type)
+		{
+		case EWeightInitializationType::KaimingGaussian:
+
+			return MakeBiasesRandomKaimingGaussian(OutputSize, WeightInitializationSettings.Scale);
+
+		case EWeightInitializationType::KaimingUniform:
+
+			return MakeBiasesRandomKaimingUniform(OutputSize, WeightInitializationSettings.Scale);
+
+		default:
+			checkNoEntry();
+			return TArrayView<float>();
+		}
+	}
+
+	void FModelBuilder::MakeInitialCompressedWeights(
+		TArrayView<uint16>& OutWeightsView,
+		TArrayView<float>& OutWeightOffsetsView,
+		TArrayView<float>& OutWeightScalesView,
+		const uint32 InputSize,
+		const uint32 OutputSize,
+		const FWeightInitializationSettings& WeightInitializationSettings)
+	{
+		switch (WeightInitializationSettings.Type)
+		{
+		case EWeightInitializationType::KaimingGaussian:
+
+			MakeCompressedWeightsRandomKaimingGaussian(
+				OutWeightsView, 
+				OutWeightOffsetsView, 
+				OutWeightScalesView, 
+				InputSize, 
+				OutputSize, 
+				WeightInitializationSettings.Scale);
+
+			return;
+
+		case EWeightInitializationType::KaimingUniform:
+
+			MakeCompressedWeightsRandomKaimingUniform(
+				OutWeightsView,
+				OutWeightOffsetsView,
+				OutWeightScalesView,
+				InputSize,
+				OutputSize,
+				WeightInitializationSettings.Scale);
+
+			return;
+
+		default:
+			checkNoEntry();
+			return;
+		}
+	}
 
 	TArrayView<uint32> FModelBuilder::MakeSizesZero(const uint32 Size)
 	{

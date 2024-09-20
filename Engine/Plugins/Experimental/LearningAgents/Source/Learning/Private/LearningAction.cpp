@@ -1072,8 +1072,8 @@ namespace UE::Learning::Action
 
 			OutElement = Builder.MakeDenormalize(
 				ValueNum,
-				Builder.MakeWeightsZero(ValueNum),
-				Builder.MakeWeightsConstant(ValueNum, 1.0f));
+				Builder.MakeValuesZero(ValueNum),
+				Builder.MakeValuesOne(ValueNum));
 			break;
 		}
 
@@ -1091,8 +1091,8 @@ namespace UE::Learning::Action
 
 			OutElement = Builder.MakeDenormalize(
 				Parameters.Num,
-				Builder.MakeWeightsCopy(LogPriorProbabilities),
-				Builder.MakeWeightsConstant(Parameters.Num, 1.0f));
+				Builder.MakeValuesCopy(LogPriorProbabilities),
+				Builder.MakeValuesOne(Parameters.Num));
 
 			break;
 		}
@@ -1109,8 +1109,8 @@ namespace UE::Learning::Action
 			}
 
 			OutElement = Builder.MakeDenormalize(Parameters.Num,
-				Builder.MakeWeightsCopy(LogPriorProbabilities),
-				Builder.MakeWeightsConstant(Parameters.Num, 1.0f));
+				Builder.MakeValuesCopy(LogPriorProbabilities),
+				Builder.MakeValuesOne(Parameters.Num));
 			break;
 		}
 
@@ -1154,8 +1154,8 @@ namespace UE::Learning::Action
 
 			BuilderLayers.Emplace(Builder.MakeDenormalize(
 				LogPriorProbabilities.Num(),
-				Builder.MakeWeightsCopy(LogPriorProbabilities),
-				Builder.MakeWeightsConstant(LogPriorProbabilities.Num(), 1.0f)));
+				Builder.MakeValuesCopy(LogPriorProbabilities),
+				Builder.MakeValuesOne(LogPriorProbabilities.Num())));
 
 			OutElement = Builder.MakeConcat(BuilderLayers);
 			break;
@@ -1183,8 +1183,8 @@ namespace UE::Learning::Action
 
 			BuilderLayers.Emplace(Builder.MakeDenormalize(
 				LogPriorProbabilities.Num(),
-				Builder.MakeWeightsCopy(LogPriorProbabilities),
-				Builder.MakeWeightsConstant(LogPriorProbabilities.Num(), 1.0f)));
+				Builder.MakeValuesCopy(LogPriorProbabilities),
+				Builder.MakeValuesOne(LogPriorProbabilities.Num())));
 
 			OutElement = Builder.MakeConcat(BuilderLayers);
 			break;
@@ -1209,34 +1209,23 @@ namespace UE::Learning::Action
 			NNE::RuntimeBasic::FModelBuilderElement BuilderSubElement;
 			MakeDecoderNetworkModelBuilderElementFromSchema(BuilderSubElement, Builder, Schema, Parameters.Element, NetworkSettings);
 
-			if (NetworkSettings.bUseCompressedLinearLayers)
-			{
-				OutElement = Builder.MakeSequence({
-					Builder.MakeActivation(Parameters.EncodingSize, Private::GetNNEActivationFunction(Parameters.ActivationFunction)),
-					Builder.MakeCompressedMLPWithRandomKaimingWeights(
-						Parameters.EncodingSize,
-						SubElementEncodedSize,
-						Parameters.EncodingSize,
-						Parameters.LayerNum + 1,  // Add 1 to account for input layer 
-						Private::GetNNEActivationFunction(Parameters.ActivationFunction),
-						false),
-					BuilderSubElement,
-					});
-			}
-			else
-			{
-				OutElement = Builder.MakeSequence({
-					Builder.MakeActivation(Parameters.EncodingSize, Private::GetNNEActivationFunction(Parameters.ActivationFunction)),
-					Builder.MakeMLPWithRandomKaimingWeights(
-						Parameters.EncodingSize,
-						SubElementEncodedSize,
-						Parameters.EncodingSize,
-						Parameters.LayerNum + 1,  // Add 1 to account for input layer 
-						Private::GetNNEActivationFunction(Parameters.ActivationFunction),
-						false),
-					BuilderSubElement,
-					});
-			}
+			NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings LinearLayerSettings;
+			LinearLayerSettings.Type = NetworkSettings.bUseCompressedLinearLayers ?
+				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Compressed :
+				NNE::RuntimeBasic::FModelBuilder::ELinearLayerType::Normal;
+
+			OutElement = Builder.MakeSequence({
+				Builder.MakeActivation(Parameters.EncodingSize, Private::GetNNEActivationFunction(Parameters.ActivationFunction)),
+				Builder.MakeMLP(
+					Parameters.EncodingSize,
+					SubElementEncodedSize,
+					Parameters.EncodingSize,
+					Parameters.LayerNum + 1,  // Add 1 to account for input layer 
+					Private::GetNNEActivationFunction(Parameters.ActivationFunction),
+					false,
+					LinearLayerSettings),
+				BuilderSubElement,
+				});
 
 			break;
 		}

@@ -179,7 +179,7 @@ void ULearningAgentsCritic::SetupCritic(
 		TArray<uint8> FileData;
 		uint32 CriticInputSize, CriticOutputSize;
 		Builder.WriteFileDataAndReset(FileData, CriticInputSize, CriticOutputSize,
-			Builder.MakeMLPWithRandomKaimingWeights(
+			Builder.MakeMLP(
 				ObservationEncodedVectorSize + MemoryStateSize,
 				1,
 				CriticSettings.HiddenLayerSize,

@@ -39,7 +39,8 @@ namespace UE::NNE::RuntimeBasic
 	 * out to create a FileData object which can then be loaded with NNE.
 	 * 
 	 * Note: If you pass your own views into this model builder they must out-live the
-	 * builder itself as it will not create internal copies.
+	 * builder itself as it will not create internal copies. If you want to create an
+	 * internal copy use the `MakeValuesCopy` function.
 	 */
 	class NNERUNTIMEBASICCPU_API FModelBuilder
 	{
@@ -49,11 +50,64 @@ namespace UE::NNE::RuntimeBasic
 		/** Common activation function types. */
 		enum class EActivationFunction : uint8
 		{
-
 			ReLU = 0,
 			ELU = 1,
 			TanH = 2,
 			GELU = 3,
+		};
+
+		/** Linear Layer types. */
+		enum class ELinearLayerType : uint8
+		{
+			Normal = 0,
+			Compressed = 1,
+			Lipschizt = 2,
+		};
+
+		/** Weight initialization types. */
+		enum class EWeightInitializationType : uint8
+		{
+			// Good all-round default weight initialization
+			KaimingGaussian = 0,
+
+			// Default initialization used in PyTorch for Linear Layers
+			KaimingUniform = 1,
+		};
+
+		/*
+		 * There is a clang compiler bug that requires the following classes to declare a default constructor in the cpp file as a workaround:
+		 * 
+		 * https://github.com/llvm/llvm-project/issues/36032
+		 * https://stackoverflow.com/a/73248547
+		 */
+
+		/** Weight initialization settings. */
+		struct NNERUNTIMEBASICCPU_API FWeightInitializationSettings
+		{
+			// Workaround for clang compiler bug...
+			FWeightInitializationSettings();
+
+			// Type of initialization to use
+			EWeightInitializationType Type = EWeightInitializationType::KaimingGaussian;
+
+			// Overall scale of the weight initialization
+			float Scale = 1.0f;
+
+			// If true, initializes biases using the given initialization method, otherwise initializes them to zeros
+			bool bInitializeBiases = false;
+		};
+
+		/** Linear Layer settings including the type of layer and the way the weights are initialized */
+		struct NNERUNTIMEBASICCPU_API FLinearLayerSettings
+		{
+			// Workaround for clang compiler bug...
+			FLinearLayerSettings();
+
+			// Type of the Linear Layer to construct
+			ELinearLayerType Type = ELinearLayerType::Normal;
+
+			// Weight initialization Settings for the linear Layer
+			FWeightInitializationSettings WeightInitializationSettings;
 		};
 
 		/** Construct a new Model Builder with the given random seed. */
@@ -92,28 +146,30 @@ namespace UE::NNE::RuntimeBasic
 			const TConstArrayView<float> Biases);
 
 		/**
-		 * Makes a new linear layer with randomly initialized weights using the Kaiming method.
+		 * Makes a new Lipschizt linear layer.
 		 *
 		 * @param InputSize		Input Vector Size (Number of Rows)
 		 * @param OutputSize	Output Vector Size (Number of Columns)
-		 * @param WeightScale	Scaling factor for the weight creation.
+		 * @param Weights		Linear layer weights.
+		 * @param Biases		Linear layer biases.
 		 */
-		FModelBuilderElement MakeLinearWithRandomKaimingWeights(
+		FModelBuilderElement MakeLipschiztLinear(
 			const uint32 InputSize,
 			const uint32 OutputSize,
-			const float WeightScale = 1.0f);
+			const TConstArrayView<float> Weights,
+			const TConstArrayView<float> Biases);
 
 		/**
-		 * Makes a new compressed linear layer with randomly initialized weights using the Kaiming method.
+		 * Makes a new linear layer with the given settings.
 		 *
 		 * @param InputSize		Input Vector Size (Number of Rows)
 		 * @param OutputSize	Output Vector Size (Number of Columns)
-		 * @param WeightScale	Scaling factor for the weight creation.
+		 * @param Settings		Layer Settings.
 		 */
-		FModelBuilderElement MakeCompressedLinearWithRandomKaimingWeights(
+		FModelBuilderElement MakeLinearLayer(
 			const uint32 InputSize,
 			const uint32 OutputSize,
-			const float WeightScale = 1.0f);
+			const FLinearLayerSettings& Settings = FLinearLayerSettings());
 
 		/**
 		 * Makes a new multi linear layer.
@@ -141,6 +197,7 @@ namespace UE::NNE::RuntimeBasic
 			const uint32 InputOutputSize,
 			const TConstArrayView<float> Mean,
 			const TConstArrayView<float> Std);
+
 		/**
 		 * Makes a new Denormalization layer.
 		 *
@@ -187,7 +244,7 @@ namespace UE::NNE::RuntimeBasic
 		FModelBuilderElement MakeSequence(const TConstArrayView<FModelBuilderElement> Elements);
 
 		/**
-		 * Makes a Multi-Layer Perceptron network with randomly initialized weights using the Kaiming method.
+		 * Makes a Multi-Layer Perceptron network.
 		 *
 		 * @param InputSize					Input Vector Size
 		 * @param OutputSize				Output Vector Size
@@ -195,18 +252,19 @@ namespace UE::NNE::RuntimeBasic
 		 * @param LayerNum					Number of layers. Includes input and output layers.
 		 * @param ActivationFunction		Activation function to use.
 		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
+		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
 		 */
-		FModelBuilderElement MakeMLPWithRandomKaimingWeights(
+		FModelBuilderElement MakeMLP(
 			const uint32 InputSize,
 			const uint32 OutputSize, 
 			const uint32 HiddenSize,
 			const uint32 LayerNum,
 			const EActivationFunction ActivationFunction,
-			const bool bActivationOnFinalLayer = false);
-
+			const bool bActivationOnFinalLayer = false,
+			const FLinearLayerSettings& LinearLayerSettings = FLinearLayerSettings());
 
 		/**
-		 * Makes a Multi-Layer Perceptron network with randomly initialized weights using the Kaiming method with LayerNorm before all activations.
+		 * Makes a Multi-Layer Perceptron network with LayerNorm before all activations.
 		 *
 		 * @param InputSize					Input Vector Size
 		 * @param OutputSize				Output Vector Size
@@ -214,32 +272,16 @@ namespace UE::NNE::RuntimeBasic
 		 * @param LayerNum					Number of layers. Includes input and output layers.
 		 * @param ActivationFunction		Activation function to use.
 		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
+		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
 		 */
-		FModelBuilderElement MakeMLPWithRandomKaimingWeightsWithLayerNorm(
+		FModelBuilderElement MakeMLPWithLayerNorm(
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const uint32 HiddenSize,
 			const uint32 LayerNum,
 			const EActivationFunction ActivationFunction,
-			const bool bActivationOnFinalLayer = false);
-
-		/**
-		 * Makes a Compressed Multi-Layer Perceptron network with randomly initialized weights using the Kaiming method.
-		 *
-		 * @param InputSize					Input Vector Size
-		 * @param OutputSize				Output Vector Size
-		 * @param HiddenSize				Number of hidden units to use on internal layers.
-		 * @param LayerNum					Number of layers. Includes input and output layers.
-		 * @param ActivationFunction		Activation function to use.
-		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
-		 */
-		FModelBuilderElement MakeCompressedMLPWithRandomKaimingWeights(
-			const uint32 InputSize,
-			const uint32 OutputSize,
-			const uint32 HiddenSize,
-			const uint32 LayerNum,
-			const EActivationFunction ActivationFunction,
-			const bool bActivationOnFinalLayer = false);
+			const bool bActivationOnFinalLayer = false,
+			const FLinearLayerSettings& LinearLayerSettings = FLinearLayerSettings());
 
 		/**
 		 * Make a new Memory Cell layer.
@@ -264,32 +306,18 @@ namespace UE::NNE::RuntimeBasic
 			const FModelBuilderElement& OutputMemoryUpdateLayer);
 
 		/**
-		 * Make a new Memory Cell layer with randomly initialized weights using the Kaiming method.
+		 * Make a new Memory Cell layer with the given linear layer settings.
 		 *
-		 * @param InputNum			Number of normal inputs to the model
-		 * @param OutputNum			Number of normal outputs from the model
-		 * @param MemoryNum			The size of the memory vector used by the model
-		 * @param WeightScale		Scaling factor for the weight creation.
+		 * @param InputNum				Number of normal inputs to the model
+		 * @param OutputNum				Number of normal outputs from the model
+		 * @param MemoryNum				The size of the memory vector used by the model
+		 * @param LinearLayerSettings	Settings for the linear layers in the Memory Cell.
 		 */
-		FModelBuilderElement MakeMemoryCellWithLinearRandomKaimingWeights(
+		FModelBuilderElement MakeMemoryCellLayer(
 			const uint32 InputNum,
 			const uint32 OutputNum,
 			const uint32 MemoryNum,
-			const float WeightScale = 1.0f);
-
-		/**
-		 * Make a new Memory Cell layer with compressed weights randomly initialized using the Kaiming method.
-		 *
-		 * @param InputNum			Number of normal inputs to the model
-		 * @param OutputNum			Number of normal outputs from the model
-		 * @param MemoryNum			The size of the memory vector used by the model
-		 * @param WeightScale		Scaling factor for the weight creation.
-		 */
-		FModelBuilderElement MakeMemoryCellWithCompressedLinearRandomKaimingWeights(
-			const uint32 InputNum,
-			const uint32 OutputNum,
-			const uint32 MemoryNum,
-			const float WeightScale = 1.0f);
+			const FLinearLayerSettings& LinearLayerSettings = FLinearLayerSettings());
 
 		/**
 		 * Make a new Memory Backbone layer.
@@ -380,42 +408,69 @@ namespace UE::NNE::RuntimeBasic
 			const TConstArrayView<float> Scales,
 			const float Epsilon = 1e-5f);
 
-		/**
-		 * Makes a new Lipschizt linear layer.
-		 *
-		 * @param InputSize		Input Vector Size (Number of Rows)
-		 * @param OutputSize	Output Vector Size (Number of Columns)
-		 * @param Weights		Linear layer weights.
-		 * @param Biases		Linear layer biases.
-		 */
-		FModelBuilderElement MakeLipschiztLinear(
-			const uint32 InputSize,
-			const uint32 OutputSize,
-			const TConstArrayView<float> Weights,
-			const TConstArrayView<float> Biases);
-
 	public:
 
-		/** Creates a array of weights from a copy of the given array view */
-		TArrayView<float> MakeWeightsCopy(const TConstArrayView<float> Weights);
+		/** Creates a array of values from a copy of the given array view */
+		TArrayView<float> MakeValuesCopy(const TConstArrayView<float> Values);
 
-		/** Creates a array of weights set to zero of the given size */
-		TArrayView<float> MakeWeightsZero(const uint32 Size);
+		/** Creates a array of values set to zero of the given size */
+		TArrayView<float> MakeValuesZero(const uint32 Size);
 
-		/** Creates a array of weights set to the provided constant value of the given size */
-		TArrayView<float> MakeWeightsConstant(const uint32 Size, const float Value);
+		/** Creates a array of values set to one of the given size */
+		TArrayView<float> MakeValuesOne(const uint32 Size);
 
-		/** Creates a array of weights randomly initialized using the Kaiming method */
-		TArrayView<float> MakeWeightsRandomKaiming(const uint32 InputSize, const uint32 OutputSize, const float Scale = 1.0f);
+		/** Creates a array of values set to the provided constant value of the given size */
+		TArrayView<float> MakeValuesConstant(const uint32 Size, const float Value);
 
-		/** Creates a array of weights randomly initialized using the Kaiming method */
-		void MakeCompressedWeightsRandomKaiming(
+		/** Creates a array of weights randomly initialized using the Gaussian Kaiming method */
+		TArrayView<float> MakeWeightsRandomKaimingGaussian(const uint32 InputSize, const uint32 OutputSize, const float Scale = 1.0f);
+
+		/** Creates a array of weights randomly initialized using the Uniform Kaiming method */
+		TArrayView<float> MakeWeightsRandomKaimingUniform(const uint32 InputSize, const uint32 OutputSize, const float Scale = 1.0f);
+
+		/** Creates a array of biases randomly initialized using the Gaussian Kaiming method */
+		TArrayView<float> MakeBiasesRandomKaimingGaussian(const uint32 Size, const float Scale = 1.0f);
+
+		/** Creates a array of biases randomly initialized using the Uniform Kaiming method# */
+		TArrayView<float> MakeBiasesRandomKaimingUniform(const uint32 Size, const float Scale = 1.0f);
+
+		/** Creates a array of weights randomly initialized using the Gaussian Kaiming method and compresses them */
+		void MakeCompressedWeightsRandomKaimingGaussian(
 			TArrayView<uint16>& OutWeightsView,
 			TArrayView<float>& OutWeightOffsetsView,
 			TArrayView<float>& OutWeightScalesView,
 			const uint32 InputSize,
 			const uint32 OutputSize,
 			const float Scale = 1.0f);
+
+		/** Creates a array of weights randomly initialized using the Uniform Kaiming method and compresses them */
+		void MakeCompressedWeightsRandomKaimingUniform(
+			TArrayView<uint16>& OutWeightsView,
+			TArrayView<float>& OutWeightOffsetsView,
+			TArrayView<float>& OutWeightScalesView,
+			const uint32 InputSize,
+			const uint32 OutputSize,
+			const float Scale = 1.0f);
+
+		/** Creates a array of weights initialized using the given settings */
+		TArrayView<float> MakeInitialWeights(
+			const uint32 InputSize, 
+			const uint32 OutputSize,
+			const FWeightInitializationSettings& WeightInitializationSettings = FWeightInitializationSettings());
+
+		/** Creates a array of biases initialized using the given settings */
+		TArrayView<float> MakeInitialBiases(
+			const uint32 OutputSize,
+			const FWeightInitializationSettings& WeightInitializationSettings = FWeightInitializationSettings());
+
+		/** Creates a array of weights randomly initialized using the given settings and compresses them */
+		void MakeInitialCompressedWeights(
+			TArrayView<uint16>& OutWeightsView,
+			TArrayView<float>& OutWeightOffsetsView,
+			TArrayView<float>& OutWeightScalesView,
+			const uint32 InputSize,
+			const uint32 OutputSize,
+			const FWeightInitializationSettings& WeightInitializationSettings = FWeightInitializationSettings());
 
 		/** Creates an array of sizes, initialized to zero. */
 		TArrayView<uint32> MakeSizesZero(const uint32 Size);
@@ -480,12 +535,13 @@ namespace UE::NNE::RuntimeBasic
 
 	private:
 
+		/** Default initial state for the random number generator. */
 		static constexpr uint32 RngInitialState = 0xafcc2b45;
 
 		/** Random Number State for generating random weights */
 		uint32 Rng = RngInitialState;
 
-		/** Pool of all weights data used by the `MakeWeights` functions. */
+		/** Pool of all weights data used by the `MakeValues`, `MakeWeights` `MakeBiases` functions. */
 		TArray<TArray<float>> WeightsPool;
 
 		/** Pool of all compressed weights data used by the `MakeCompressedWeights` functions. */

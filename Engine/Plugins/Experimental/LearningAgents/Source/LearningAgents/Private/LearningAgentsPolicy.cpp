@@ -260,25 +260,29 @@ void ULearningAgentsPolicy::SetupPolicy(
 		const ELearningAgentsActivationFunction PolicyActivationFunction = PolicySettings.ActivationFunction;
 		const float PolicyInitialEncodedActionScale = PolicySettings.InitialEncodedActionScale;
 
+		// Scale down memory cell initial weights to improve stability at beginning of training
+		UE::NNE::RuntimeBasic::FModelBuilder::FLinearLayerSettings MemoryCellWeightSettings;
+		MemoryCellWeightSettings.WeightInitializationSettings.Scale = 0.1f;
+
 		TArray<uint8> FileData;
 		uint32 PolicyInputSize, PolicyOutputSize;
 		Builder.WriteFileDataAndReset(FileData, PolicyInputSize, PolicyOutputSize,
 			Builder.MakeMemoryBackbone(
 				MemoryStateSize,
-				Builder.MakeMLPWithRandomKaimingWeights(
+				Builder.MakeMLP(
 					ObservationEncodedVectorSize,
 					PolicyHiddenLayerSize,
 					PolicyHiddenLayerSize,
 					PolicyHiddenLayerNum / 2 + 2, // Add 2 to account for input and output layers
 					UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction),
 					true),
-				Builder.MakeMemoryCellWithLinearRandomKaimingWeights(
+				Builder.MakeMemoryCellLayer(
 					PolicyHiddenLayerSize,
 					PolicyHiddenLayerSize,
 					MemoryStateSize,
-					0.1f),
+					MemoryCellWeightSettings),
 				Builder.MakeSequence({
-					Builder.MakeMLPWithRandomKaimingWeights(
+					Builder.MakeMLP(
 						PolicyHiddenLayerSize,
 						ActionEncodedVectorSize,
 						PolicyHiddenLayerSize,
@@ -286,8 +290,8 @@ void ULearningAgentsPolicy::SetupPolicy(
 						UE::Learning::Agents::Policy::Private::GetBuilderActivationFunction(PolicyActivationFunction)),
 					Builder.MakeDenormalize(
 						ActionEncodedVectorSize,
-						Builder.MakeWeightsZero(ActionEncodedVectorSize),
-						Builder.MakeWeightsConstant(ActionEncodedVectorSize, PolicyInitialEncodedActionScale))
+						Builder.MakeValuesZero(ActionEncodedVectorSize),
+						Builder.MakeValuesConstant(ActionEncodedVectorSize, PolicyInitialEncodedActionScale))
 					})
 			));
 
