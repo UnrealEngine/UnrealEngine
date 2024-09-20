@@ -100,7 +100,7 @@ namespace JobDriver.Execution
 					await _autoSdkWorkspace.UpdateLocalCacheMarkerAsync(autoSdkCacheFile, autoSdkChangeNumber, -1);
 					await _autoSdkWorkspace.SyncAsync(autoSdkPerforce, autoSdkChangeNumber, -1, autoSdkCacheFile, cancellationToken);
 
-					await FileReference.WriteAllTextAsync(syncFile, syncText);
+					await FileReference.WriteAllTextAsync(syncFile, syncText, cancellationToken);
 				}
 			}
 
