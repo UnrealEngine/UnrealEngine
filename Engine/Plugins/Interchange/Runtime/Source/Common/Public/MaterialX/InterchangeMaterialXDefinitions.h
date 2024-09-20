@@ -47,6 +47,9 @@ enum class EInterchangeMaterialXShaders : uint8
 	/** A surface shader constructed from scattering and emission distribution functions. */
 	Surface,
 
+	/** Shader used for displacement. */
+	Displacement,
+
 	MaxShaderCount UMETA(hidden)
 };
 
@@ -610,6 +613,8 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* UsdPreviewSurface = "UsdPreviewSurface";
 		// Shader
 		static constexpr const char* SurfaceUnlit = "surface_unlit";
+		// Displacement Shader
+		static constexpr const char* Displacement = "displacement";
 		// Convolution
 		static constexpr const char* Blur = "blur";
 		static constexpr const char* HeightToNormal = "heighttonormal";
@@ -625,6 +630,8 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* DirectionalLight = "ND_directional_light";
 		static constexpr const char* SpotLight = "ND_spot_light";
 		static constexpr const char* Surface = "ND_surface";
+		static constexpr const char* DisplacementFloat = "ND_displacement_float";
+		static constexpr const char* DisplacementVector3 = "ND_displacement_vector3";
 	}
 
 	namespace Library

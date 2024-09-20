@@ -54,6 +54,11 @@ void FMaterialXBase::UpdateDocumentRecursively(MaterialX::GraphElementPtr Graph)
 	}
 }
 
+void FMaterialXBase::SetNodeDefinition(const char* NodeDef)
+{
+	this->NodeDefinition = NodeDef;
+}
+
 
 void FMaterialXBase::AddTexCoordToTiledImageNodes(MaterialX::ElementPtr Graph)
 {

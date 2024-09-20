@@ -52,6 +52,7 @@ void FMaterialXSurfaceMaterial::Translate(MaterialX::NodePtr SurfaceMaterialNode
 			if(bHasSurfaceShader)
 			{
 				ShaderTranslator->ShaderGraphNode = ShaderGraphNode;
+				ShaderTranslator->SetNodeDefinition(ConnectedNode->getNodeDef()->getName().c_str()); // we set the nodedef here, because a displacement shader can either be a float or vector3, we want to be sure to retrieve the correct one
 				ShaderTranslator->Translate(ConnectedNode);
 			}
 		}
