@@ -1354,15 +1354,10 @@ public:
 
 private:
 	RENDERCORE_API FRDGBuffer(const TCHAR* InName, const FRDGBufferDesc& InDesc, ERDGBufferFlags InFlags);
-
-	FRDGBuffer(const TCHAR* InName, const FRDGBufferDesc& InDesc, ERDGBufferFlags InFlags, FRDGBufferNumElementsCallback&& InNumElementsCallback)
-		: FRDGBuffer(InName, InDesc, InFlags)
-	{
-		NumElementsCallback = MoveTemp(InNumElementsCallback);
-	}
+	RENDERCORE_API FRDGBuffer(const TCHAR* InName, const FRDGBufferDesc& InDesc, ERDGBufferFlags InFlags, FRDGBufferNumElementsCallback&& InNumElementsCallback);
 
 	/** Finalizes any pending field of the buffer descriptor. */
-	void FinalizeDesc();
+	RENDERCORE_API void FinalizeDesc();
 
 	FRHIBuffer* GetRHIUnchecked() const
 	{
