@@ -107,6 +107,7 @@ TSharedRef<SWidget> SBindingRow::BuildRowWidget()
 				SNew(SCheckBox)
 				.IsChecked(this, &SBindingRow::IsBindingCompiled)
 				.OnCheckStateChanged(this, &SBindingRow::OnIsBindingCompileChanged)
+				.ToolTipText(LOCTEXT("MVVMEnabledTooltip", "Is enabled"))
 			]
 
 			+ SHorizontalBox::Slot()
