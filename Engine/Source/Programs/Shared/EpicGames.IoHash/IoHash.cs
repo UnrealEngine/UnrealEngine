@@ -135,7 +135,6 @@ namespace EpicGames.Core
 		/// <returns>New hash instance containing the hash of the data</returns>
 		public static IoHash Compute(string data, Encoding encoding) => Compute(encoding.GetBytes(data));
 
-
 		/// <summary>
 		/// Creates the IoHash for a string with the default encoding
 		/// </summary>
