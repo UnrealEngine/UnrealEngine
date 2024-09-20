@@ -1273,6 +1273,7 @@ public:
 	GLuint BufferResource = 0;
 	GLenum Format = 0;
 	uint8  UnrealFormat = 0;
+	uint8  Level = 0;
 
 	uint32 GetBufferSize() const
 	{

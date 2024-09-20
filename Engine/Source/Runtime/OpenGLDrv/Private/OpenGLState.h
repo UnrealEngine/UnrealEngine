@@ -224,6 +224,7 @@ struct FUAVStage
 	GLenum Access;
 	GLint Layer;
 	bool bLayered;
+	GLint Level;
 	
 	FUAVStage()
 	:	Format(GL_NONE)
@@ -231,6 +232,7 @@ struct FUAVStage
 	,	Access(GL_READ_WRITE)
 	,	Layer(0)
 	,	bLayered(false)
+	,	Level(0)
 	{
 	}
 };

@@ -637,7 +637,7 @@ void FOpenGLDynamicRHI::SetupTexturesForDraw( FOpenGLContextState& ContextState 
 	SetupTexturesForDraw(ContextState, PendingState.BoundShaderState, FOpenGL::GetMaxCombinedTextureImageUnits());
 }
 
-void FOpenGLDynamicRHI::InternalSetShaderImageUAV(GLint UAVIndex, GLenum Format, GLuint Resource, bool bLayered, GLint Layer, GLenum Access)
+void FOpenGLDynamicRHI::InternalSetShaderImageUAV(GLint UAVIndex, GLenum Format, GLuint Resource, bool bLayered, GLint Layer, GLenum Access, GLint Level)
 {
 	VERIFY_GL_SCOPE();
 	PendingState.UAVs[UAVIndex].Format = Format;
@@ -645,6 +645,7 @@ void FOpenGLDynamicRHI::InternalSetShaderImageUAV(GLint UAVIndex, GLenum Format,
 	PendingState.UAVs[UAVIndex].Access = Access;
 	PendingState.UAVs[UAVIndex].Layer = Layer;
 	PendingState.UAVs[UAVIndex].bLayered = bLayered;
+	PendingState.UAVs[UAVIndex].Level = Level;
 }
 
 void FOpenGLDynamicRHI::InternalSetShaderBufferUAV(GLint UAVIndex, GLuint Resource)
@@ -683,12 +684,12 @@ void FOpenGLDynamicRHI::SetupUAVsForProgram(FOpenGLContextState& ContextState, c
 	{
 		if (!NeededBits[UAVStageIndex])
 		{
-			CachedSetupUAVStage(ContextState, UAVStageIndex, 0, 0, false, 0, GL_READ_WRITE);
+			CachedSetupUAVStage(ContextState, UAVStageIndex, 0, 0, false, 0, GL_READ_WRITE, 0);
 		}
 		else
 		{
 			const FUAVStage& UAVStage = PendingState.UAVs[UAVStageIndex];
-			CachedSetupUAVStage(ContextState, UAVStageIndex, UAVStage.Format, UAVStage.Resource, UAVStage.bLayered, UAVStage.Layer, UAVStage.Access);
+			CachedSetupUAVStage(ContextState, UAVStageIndex, UAVStage.Format, UAVStage.Resource, UAVStage.bLayered, UAVStage.Layer, UAVStage.Access, UAVStage.Level);
 		}
 	}
 
@@ -699,7 +700,7 @@ void FOpenGLDynamicRHI::SetupUAVsForProgram(FOpenGLContextState& ContextState, c
 		const int32 NumUAVs = ContextState.UAVs.Num();
 		for (; UAVStageIndex < NumUAVs; ++UAVStageIndex)
 		{
-			CachedSetupUAVStage(ContextState, UAVStageIndex, 0, 0, false, 0, GL_READ_WRITE);
+			CachedSetupUAVStage(ContextState, UAVStageIndex, 0, 0, false, 0, GL_READ_WRITE, 0);
 		}
 	}
 }
@@ -734,7 +735,7 @@ static bool IsImageTextureFormatSupported(GLenum Format)
 	return true;
 }
 
-void FOpenGLDynamicRHI::CachedSetupUAVStage( FOpenGLContextState& ContextState, GLint UAVIndex, GLenum Format, GLuint Resource, bool bLayered, GLint Layer, GLenum Access)
+void FOpenGLDynamicRHI::CachedSetupUAVStage( FOpenGLContextState& ContextState, GLint UAVIndex, GLenum Format, GLuint Resource, bool bLayered, GLint Layer, GLenum Access, GLint Level)
 {
 	VERIFY_GL_SCOPE();
 	
@@ -744,7 +745,8 @@ void FOpenGLDynamicRHI::CachedSetupUAVStage( FOpenGLContextState& ContextState, 
 		UAVStage.Resource == Resource &&
 		UAVStage.Access == Access &&
 		UAVStage.Layer == Layer &&
-		UAVStage.bLayered == bLayered)
+		UAVStage.bLayered == bLayered &&
+		UAVStage.Level == Level)
 	{
 		// Nothing's changed, no need to update
 		return;
@@ -771,6 +773,7 @@ void FOpenGLDynamicRHI::CachedSetupUAVStage( FOpenGLContextState& ContextState, 
 			UAVStage.Access = GL_READ_WRITE;
 			UAVStage.Layer = 0;
 			UAVStage.bLayered = false;
+			UAVStage.Level = 0;
 		}
 	}
 	else
@@ -791,6 +794,7 @@ void FOpenGLDynamicRHI::CachedSetupUAVStage( FOpenGLContextState& ContextState, 
 			UAVStage.Access = GL_READ_WRITE;
 			UAVStage.Layer = 0;
 			UAVStage.bLayered = false;
+			UAVStage.Level = 0;
 			ContextState.StorageBufferBound = Resource;
 		}
 		else // Image
@@ -804,13 +808,14 @@ void FOpenGLDynamicRHI::CachedSetupUAVStage( FOpenGLContextState& ContextState, 
 			
 			check(IsImageTextureFormatSupported(Format));
 	
-			FOpenGL::BindImageTexture(UAVIndex, Resource, 0, bLayered ? GL_TRUE : GL_FALSE, Layer, Access, Format);
+			FOpenGL::BindImageTexture(UAVIndex, Resource, Level, bLayered ? GL_TRUE : GL_FALSE, Layer, Access, Format);
 	
 			UAVStage.Format = Format;
 			UAVStage.Resource = Resource;
 			UAVStage.Access = Access;
 			UAVStage.Layer = Layer;
 			UAVStage.bLayered = bLayered;
+			UAVStage.Level = Level;
 		}
 	}
 	
@@ -1029,7 +1034,7 @@ struct FOpenGLResourceBinder
 			if (UAV->Resource)
 			{
 				const GLenum Access = (ShaderFrequency == SF_Compute) ? GL_READ_WRITE : GL_WRITE_ONLY;
-				RHI.InternalSetShaderImageUAV(UAVIndex, UAV->Format, UAV->Resource, UAV->IsLayered(), UAV->GetLayer(), Access);
+				RHI.InternalSetShaderImageUAV(UAVIndex, UAV->Format, UAV->Resource, UAV->IsLayered(), UAV->GetLayer(), Access, UAV->Level);
 			}
 			else
 			{

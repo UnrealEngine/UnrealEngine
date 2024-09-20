@@ -239,7 +239,6 @@ void FOpenGLUnorderedAccessView::UpdateView()
 		auto const Info = ViewDesc.Texture.UAV.GetViewInfo(Texture);
 
 		ensureMsgf(Info.bAllSlices, TEXT("UAV array slice selection is currently unimplemented in OpenGL RHI."));
-		ensureMsgf(Info.MipLevel == 0, TEXT("UAV mip level selection not implemented in OpenGL RHI."));
 
 		const FOpenGLTextureFormat& GLFormat = GOpenGLTextureFormats[Info.Format];
 
@@ -247,6 +246,7 @@ void FOpenGLUnorderedAccessView::UpdateView()
 		this->Resource = Texture->GetResource();
 		this->Format = GLFormat.InternalFormat[0];
 		this->UnrealFormat = Info.Format;
+		this->Level = Info.MipLevel;
 	}
 }
 
@@ -262,6 +262,7 @@ void FOpenGLUnorderedAccessView::Invalidate()
 	BufferResource = 0;
 	Format = 0;
 	UnrealFormat = 0;
+	Level = 0;
 }
 
 FOpenGLUnorderedAccessView::~FOpenGLUnorderedAccessView()
