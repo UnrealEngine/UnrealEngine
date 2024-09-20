@@ -221,14 +221,6 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub)
 		UObject* Outer = Object ? Object->GetOuter() : ObjectMaps->FindObject(Stub->OuterId);
 		Object = MigrateObjectFromRemoteServer(Stub->Id, Stub->RemoteServerId, Outer);
 	}
-	if (Object)
-	{
-		MarkAsLocal(Object);
-	}
-	else
-	{
-		Object = nullptr;
-	}
 	return Object;
 }
 
@@ -251,23 +243,6 @@ namespace UE::CoreUObject::Private
 		UnmapObject((UObject*)Object);
 		Object->RemoteId = Id;
 		MapObject((UObject*)Object);
-	}
-
-	FRemoteObjectHandlePrivate::FRemoteObjectHandlePrivate(UObject* Object)
-	{
-		if (Object)
-		{
-			PointerOrHandle = UPTRINT(Object);
-		}
-		else
-		{
-			PointerOrHandle = 0;
-		}
-	}
-
-	FRemoteObjectHandlePrivate::FRemoteObjectHandlePrivate(UE::RemoteObject::Handle::FRemoteObjectStub* RemoteInfo)
-	{
-		PointerOrHandle = UPTRINT(RemoteInfo) | 1;
 	}
 
 	FRemoteObjectHandlePrivate FRemoteObjectHandlePrivate::ConvertToRemoteHandle(UObject* Object)
@@ -311,9 +286,9 @@ FRemoteObjectId FRemoteObjectId::Generate()
 	return FRemoteObjectId(RemoteServerId, RemoteObjectSerialNumber.fetch_add(1));
 }
 
-FRemoteObjectId FRemoteObjectId::FromObject(const UObject* Object)
+FRemoteObjectId::FRemoteObjectId(const UObjectBase* Object)
+	: FRemoteObjectId(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object))
 {
-	return UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
 }
 
 FArchive& operator<<(FArchive& Ar, FRemoteObjectId& Id)

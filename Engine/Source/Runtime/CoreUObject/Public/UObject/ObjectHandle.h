@@ -81,8 +81,14 @@ namespace UE::CoreUObject::Private
 		UPTRINT PointerOrHandle;
 
 		FRemoteObjectHandlePrivate() = default;
-		COREUOBJECT_API explicit FRemoteObjectHandlePrivate(UObject* Object);
-		COREUOBJECT_API explicit FRemoteObjectHandlePrivate(UE::RemoteObject::Handle::FRemoteObjectStub* RemoteInfo);
+		explicit FRemoteObjectHandlePrivate(UObject* Object)
+		{
+			PointerOrHandle = UPTRINT(Object);
+		}
+		explicit FRemoteObjectHandlePrivate(UE::RemoteObject::Handle::FRemoteObjectStub* RemoteInfo)
+		{
+			PointerOrHandle = UPTRINT(RemoteInfo) | 1;
+		}
 
 		FORCEINLINE const UE::RemoteObject::Handle::FRemoteObjectStub* ToStub() const
 		{
@@ -291,7 +297,7 @@ inline bool operator==(UE::CoreUObject::Private::FRemoteObjectHandlePrivate LHS,
 		}
 
 		const FRemoteObjectStub* RhsStub = RHS.ToStub();
-		return RhsStub->Id == FRemoteObjectId::FromObject(Obj);
+		return RhsStub->Id == FRemoteObjectId((const UObjectBase*)Obj);
 	}
 	else
 	{
@@ -303,7 +309,7 @@ inline bool operator==(UE::CoreUObject::Private::FRemoteObjectHandlePrivate LHS,
 		}
 
 		const FRemoteObjectStub* LhsStub = LHS.ToStub();
-		return LhsStub->Id == FRemoteObjectId::FromObject(Obj);
+		return LhsStub->Id == FRemoteObjectId((const UObjectBase*)Obj);
 	}
 
 }
@@ -329,7 +335,7 @@ inline uint32 GetTypeHash(UE::CoreUObject::Private::FRemoteObjectHandlePrivate H
 	if (IsObjectHandleResolved(Handle))
 	{
 		const UObject* Obj = ReadObjectHandlePointerNoCheck(Handle);
-		return GetTypeHash(FRemoteObjectId::FromObject(Obj));
+		return GetTypeHash(FRemoteObjectId((const UObjectBase*)Obj));
 	}
 	const FRemoteObjectStub* Stub = Handle.ToStub();
 	return GetTypeHash(Stub->Id);

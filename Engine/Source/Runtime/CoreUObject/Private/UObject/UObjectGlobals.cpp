@@ -3699,6 +3699,10 @@ void UObject::PostInitProperties()
 UE_AUTORTFM_ALWAYS_OPEN
 UObject::UObject()
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	checkf(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(this).IsValid(), TEXT("Constructing an object %s with an invalid RemoteId. Did UObjectBase() constructor reset it?"), *GetPathName());
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
 	EnsureNotRetrievingVTablePtr();
 
 	FObjectInitializer* ObjectInitializerPtr = FUObjectThreadContext::Get().TopInitializer();
@@ -3712,6 +3716,10 @@ UObject::UObject()
 UE_AUTORTFM_ALWAYS_OPEN
 UObject::UObject(const FObjectInitializer& ObjectInitializer)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	checkf(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(this).IsValid(), TEXT("Constructing an object %s with an invalid RemoteId. Did UObjectBase() constructor reset it?"), *GetPathName());
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
 	EnsureNotRetrievingVTablePtr();
 
 	UE_CLOG(ObjectInitializer.Obj != nullptr && ObjectInitializer.Obj != this, LogUObjectGlobals, Fatal, TEXT("UObject(const FObjectInitializer&) constructor called but it's not the object that's currently being constructed with NewObject. Maybe you are trying to construct it on the stack, which is not supported."));

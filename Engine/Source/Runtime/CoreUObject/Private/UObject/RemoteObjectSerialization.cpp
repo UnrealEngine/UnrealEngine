@@ -125,7 +125,6 @@ public:
 
 	virtual FArchive& operator<<(UObject*& Obj) override
 	{
-		FRemoteObjectId ObjId;
 		ERemoteReferenceType RefType = WriteObjectReference(Obj);
 		if (RefType == ERemoteReferenceType::IdOnly)
 		{

@@ -55,21 +55,16 @@ private:
 			uint64 ServerId : 10;
 			uint64 SerialNumber : 54;
 		};
-		uint64 Id;
+		uint64 Id = 0;
 	};
 
 public:
 
-	FRemoteObjectId()
-		: ServerId(0)
-		, SerialNumber(0)
-	{
-	}
+	FRemoteObjectId() = default;
 
 	explicit FRemoteObjectId(uint64 InId)
 		: Id(InId)
 	{
-
 	}
 
 	FRemoteObjectId(FRemoteServerId InServerId, uint64 InSerialNumber)
@@ -77,12 +72,12 @@ public:
 		, SerialNumber(InSerialNumber)
 	{
 	}
-	explicit FRemoteObjectId(ENoInit)
+
+	explicit COREUOBJECT_API FRemoteObjectId(const UObjectBase* InObject);
+
+	FORCEINLINE uint32 GetTypeHash() const
 	{
-	}
-	FORCEINLINE friend uint32 GetTypeHash(const FRemoteObjectId& ObjectId)
-	{
-		return GetTypeHash(ObjectId.Id);
+		return ::GetTypeHash(Id);
 	}
 
 	FORCEINLINE bool operator==(const FRemoteObjectId& Other) const
@@ -92,6 +87,18 @@ public:
 	FORCEINLINE bool operator!=(const FRemoteObjectId& Other) const
 	{
 		return Id != Other.Id;
+	}
+	FORCEINLINE bool operator<(const FRemoteObjectId& Other) const
+	{
+		if (ServerId < Other.ServerId)
+		{
+			return true;
+		}
+		else if (ServerId == Other.ServerId)
+		{
+			return SerialNumber < Other.SerialNumber;
+		}
+		return false;
 	}
 	FORCEINLINE bool IsValid() const
 	{
@@ -110,11 +117,13 @@ public:
 
 	COREUOBJECT_API static FRemoteObjectId Generate();
 
-	COREUOBJECT_API static FRemoteObjectId FromObject(const UObject* Object);
-
 	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteObjectId& Id);
 };
 
+FORCEINLINE uint32 GetTypeHash(const FRemoteObjectId& ObjectId)
+{
+	return ObjectId.GetTypeHash();
+}
 
 /**
 * Structure that holds remote object memory

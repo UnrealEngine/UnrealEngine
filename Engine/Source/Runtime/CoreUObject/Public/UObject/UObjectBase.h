@@ -64,7 +64,7 @@ class UObjectBase
 protected:
 	UObjectBase() :
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		RemoteId(NoInit),
+		RemoteId(this), // FRemoteObjectId is a literal type and can't have a NoInit constructor so copy the id from whatever is already set in (this) memory
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 		ClassPrivate(NoInit),
 		NamePrivate(NoInit),  // screwy, but the name was already set and we don't want to set it again
