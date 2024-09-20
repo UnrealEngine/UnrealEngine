@@ -60,6 +60,7 @@ namespace uba
 		struct Bucket;
 		struct LoadStats;
 
+		bool RunMaintenanceInternal(const Function<bool()>& shouldExit);
 		bool LoadBucket(Bucket& bucket, BinaryReader& reader, u32 databaseVersion, LoadStats& outStats);
 		bool SaveBucket(u64 bucketId, Bucket& bucket);
 		bool SaveNoLock();
@@ -91,6 +92,7 @@ namespace uba
 		Atomic<u64> m_cacheKeyFetchCount;
 		Atomic<u64> m_cacheKeyHitCount;
 		Atomic<bool> m_isRunningMaintenance;
+		Atomic<bool> m_bucketIsOverflowing;
 
 		ReaderWriterLock m_bucketsLock;
 		Map<u64, Bucket> m_buckets;
