@@ -2,6 +2,7 @@
 
 #include "MovementModeTransition.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "MoverComponent.h"
 #include "MoverSimulationTypes.h"
 #include "MoverTypes.h"
 
@@ -31,10 +32,34 @@ void UBaseMovementModeTransition::DoRegister()
 	UFunction* TriggerFunction = GetClass()->FindFunctionByName(TriggerFuncName);
 	bHasBlueprintTrigger = IsImplementedInBlueprint(TriggerFunction);
 
+	OnRegistered();
 }
 
 void UBaseMovementModeTransition::DoUnregister()
 {
+	OnUnregistered();
+}
+
+void UBaseMovementModeTransition::OnRegistered()
+{
+}
+
+void UBaseMovementModeTransition::OnUnregistered()
+{
+}
+
+UMoverComponent* UBaseMovementModeTransition::GetMoverComponent() const
+{
+	// Transitions can belong to either the mover component or to
+	// a particular movement mode
+	if (UBaseMovementMode* MovementMode = Cast<UBaseMovementMode>(GetOuter()))
+	{
+		return MovementMode->GetMoverComponent();
+	}
+	else
+	{
+		return Cast<UMoverComponent>(GetOuter());
+	}
 }
 
 FTransitionEvalResult UBaseMovementModeTransition::DoEvaluate(const FSimulationTickParams& Params) const

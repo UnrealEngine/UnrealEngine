@@ -10,6 +10,7 @@
 
 struct FProposedMove;
 class UImmediateMovementModeTransition;
+class UMovementModeTransition;
 
 /**
  * NullMovementMode: a default do-nothing mode used as a placeholder when no other mode is active
@@ -32,7 +33,7 @@ public:
  * - Modes only switch during simulation tick
  */
  UCLASS()
-class UMovementModeStateMachine : public UObject
+class MOVER_API UMovementModeStateMachine : public UObject
 {
 	 GENERATED_UCLASS_BODY()
 
@@ -43,6 +44,10 @@ public:
 	void UnregisterMovementMode(FName ModeName);
 	void UnregisterMovementMode(TObjectPtr<UBaseMovementMode> ModeToUnregister);
 	void ClearAllMovementModes();
+
+	void RegisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
+	void UnregisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition);
+	void ClearAllGlobalTransitions();
 
 	void SetDefaultMode(FName NewDefaultModeName);
 
@@ -74,6 +79,7 @@ protected:
 
 	UPROPERTY()
 	TMap<FName, TObjectPtr<UBaseMovementMode>> Modes;
+	TArray<TObjectPtr<UBaseMovementModeTransition>> GlobalTransitions;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UImmediateMovementModeTransition> QueuedModeTransition;

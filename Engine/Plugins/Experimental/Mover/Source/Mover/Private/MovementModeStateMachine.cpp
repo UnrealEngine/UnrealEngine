@@ -2,6 +2,7 @@
 
 
 #include "MovementModeStateMachine.h"
+#include "MovementModeTransition.h"
 #include "MoverDeveloperSettings.h"
 #include "MoverLog.h"
 #include "MoveLibrary/MovementUtils.h"
@@ -86,6 +87,29 @@ void UMovementModeStateMachine::SetDefaultMode(FName NewDefaultModeName)
 	DefaultModeName = NewDefaultModeName;
 }
 
+void UMovementModeStateMachine::RegisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition)
+{
+	GlobalTransitions.Add(Transition);
+
+	Transition->DoRegister();
+}
+
+void UMovementModeStateMachine::UnregisterGlobalTransition(TObjectPtr<UBaseMovementModeTransition> Transition)
+{
+	Transition->DoUnregister();
+
+	GlobalTransitions.Remove(Transition);
+}
+
+void UMovementModeStateMachine::ClearAllGlobalTransitions()
+{
+	for (TObjectPtr<UBaseMovementModeTransition>& Transition : GlobalTransitions)
+	{
+		Transition->DoUnregister();
+	}
+
+	GlobalTransitions.Empty();
+}
 
 void UMovementModeStateMachine::QueueNextMode(FName DesiredNextModeName, bool bShouldReenter)
 {
@@ -291,7 +315,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 
 				if (EvalResult.NextMode.IsNone())
 				{
-					for (UBaseMovementModeTransition* Transition : MoverComp->Transitions)
+					for (UBaseMovementModeTransition* Transition : GlobalTransitions)
 					{
 						if (IsValid(Transition))
 						{

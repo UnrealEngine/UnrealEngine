@@ -686,6 +686,7 @@ bool UMoverComponent::InitMoverSimulation()
 	// Set up FSM and initial movement states
 	ModeFSM = NewObject<UMovementModeStateMachine>(this, TEXT("MoverStateMachine"), RF_Transient);
 	ModeFSM->ClearAllMovementModes();
+	ModeFSM->ClearAllGlobalTransitions();
 
 	bool bHasMatchingStartingState = false;
 
@@ -701,6 +702,11 @@ bool UMoverComponent::InitMoverSimulation()
 		ModeFSM->RegisterMovementMode(Element.Key, Element.Value);
 
 		bHasMatchingStartingState |= (StartingMovementMode == Element.Key);
+	}
+
+	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
+	{
+		ModeFSM->RegisterGlobalTransition(Transition);
 	}
 
 	if (!bHasMatchingStartingState)
@@ -980,6 +986,30 @@ bool UMoverComponent::ValidateSetup(FDataValidationContext& Context) const
 					bDidFindAnyProblems = true;
 				}
 			}
+
+			for (const UBaseMovementModeTransition* Transition : Element.Value->Transitions)
+			{
+				for (const TSubclassOf<UObject>& Type : Transition->SharedSettingsClasses)
+				{
+					if (Type.Get() == nullptr)
+					{
+						Context.AddError(FText::Format(LOCTEXT("InvalidModeSettingsError", "Transition on mode {0} on {1}, has an invalid SharedSettingsClass. You may need to remove the invalid settings class."),
+							FText::FromName(Element.Key),
+							FText::FromString(GetNameSafe(GetOwner()))));
+
+						bDidFindAnyProblems = true;
+					}
+					else if (FindSharedSettings(Type) == nullptr)
+					{
+						Context.AddError(FText::Format(LOCTEXT("MissingModeSettingsError", "Transition on mode {0} on {1}, is missing its desired SharedSettingsClass {2}. You may need to save the asset and/or recompile."),
+							FText::FromName(Element.Key),
+							FText::FromString(GetNameSafe(GetOwner())),
+							FText::FromString(Type->GetName())));
+
+						bDidFindAnyProblems = true;
+					}
+				}
+			}
 		}
 	}
 
@@ -1002,6 +1032,25 @@ bool UMoverComponent::ValidateSetup(FDataValidationContext& Context) const
 				FText::FromString(GetNameSafe(GetOwner()))));
 
 			bDidFindAnyProblems = true;
+		}
+
+		for (const TSubclassOf<UObject>& Type : Transition->SharedSettingsClasses)
+		{
+			if (Type.Get() == nullptr)
+			{
+				Context.AddError(FText::Format(LOCTEXT("InvalidModeSettingsError", "Transition on {0}, has an invalid SharedSettingsClass. You may need to remove the invalid settings class."),
+					FText::FromString(GetNameSafe(GetOwner()))));
+
+				bDidFindAnyProblems = true;
+			}
+			else if (FindSharedSettings(Type) == nullptr)
+			{
+				Context.AddError(FText::Format(LOCTEXT("MissingModeSettingsError", "Transition on {0}, is missing its desired SharedSettingsClass {2}. You may need to save the asset and/or recompile."),
+					FText::FromString(GetNameSafe(GetOwner())),
+					FText::FromString(Type->GetName())));
+
+				bDidFindAnyProblems = true;
+			}
 		}
 	}
 
@@ -1106,6 +1155,64 @@ void UMoverComponent::RefreshSharedSettings()
 					UObject* NewSettings = NewObject<UObject>(this, SharedSettingsType, NAME_None, GetMaskedFlags(RF_PropagateToSubObjects) | RF_Transactional);
 					SharedSettings.Add(NewSettings);
 				}
+			}
+
+			for (const UBaseMovementModeTransition* Transition : Mode->Transitions)
+			{
+				for (const TSubclassOf<UObject>& SharedSettingsType : Transition->SharedSettingsClasses)
+				{
+					if (SharedSettingsType.Get() == nullptr)
+					{
+						UE_LOG(LogMover, Warning, TEXT("Invalid shared setting class detected on Transition on Movement Mode %s."), *Mode->GetName());
+						continue;
+					}
+
+					bool bFoundMatchingClass = false;
+					for (const TObjectPtr<UObject>& SettingsObj : SharedSettings)
+					{
+						if (SettingsObj && SettingsObj->IsA(SharedSettingsType))
+						{
+							bFoundMatchingClass = true;
+							UnreferencedSettingsObjs.Remove(SettingsObj);
+							break;
+						}
+					}
+
+					if (!bFoundMatchingClass)
+					{
+						UObject* NewSettings = NewObject<UObject>(this, SharedSettingsType, NAME_None, GetMaskedFlags(RF_PropagateToSubObjects) | RF_Transactional);
+						SharedSettings.Add(NewSettings);
+					}
+				}
+			}
+		}
+	}
+
+	for (const UBaseMovementModeTransition* Transition : Transitions)
+	{
+		for (const TSubclassOf<UObject>& SharedSettingsType : Transition->SharedSettingsClasses)
+		{
+			if (SharedSettingsType.Get() == nullptr)
+			{
+				UE_LOG(LogMover, Warning, TEXT("Invalid shared setting class detected on Transition."));
+				continue;
+			}
+
+			bool bFoundMatchingClass = false;
+			for (const TObjectPtr<UObject>& SettingsObj : SharedSettings)
+			{
+				if (SettingsObj && SettingsObj->IsA(SharedSettingsType))
+				{
+					bFoundMatchingClass = true;
+					UnreferencedSettingsObjs.Remove(SettingsObj);
+					break;
+				}
+			}
+
+			if (!bFoundMatchingClass)
+			{
+				UObject* NewSettings = NewObject<UObject>(this, SharedSettingsType, NAME_None, GetMaskedFlags(RF_PropagateToSubObjects) | RF_Transactional);
+				SharedSettings.Add(NewSettings);
 			}
 		}
 	}

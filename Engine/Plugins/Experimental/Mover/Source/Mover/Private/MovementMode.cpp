@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovementMode.h"
+#include "MovementModeTransition.h"
 #include "MoverComponent.h"
 #include "Engine/BlueprintGeneratedClass.h"
 
@@ -34,6 +35,11 @@ void UBaseMovementMode::DoRegister(const FName ModeName)
 	static FName GenMoveFuncName = FName(TEXT("K2_OnGenerateMove"));
 	UFunction* GenMoveFunction = GetClass()->FindFunctionByName(GenMoveFuncName);
 	bHasBlueprintGenerateMove = IsImplementedInBlueprint(GenMoveFunction);
+
+	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
+	{
+		Transition->DoRegister();
+	}
 
 	OnRegistered(ModeName);
 }

@@ -7,6 +7,7 @@
 #include "MovementModeTransition.generated.h"
 
 struct FSimulationTickParams;
+class UMoverComponent;
 
 /** 
  * Results from a movement mode transition evaluation
@@ -37,10 +38,19 @@ class MOVER_API UBaseMovementModeTransition : public UObject
 	GENERATED_UCLASS_BODY()
 
 public:
-	// TODO : add hooks for shared settings, so that transitions can refer to the same settings as the modes without needing to know about the mode's implementation
-
 	void DoRegister();
 	void DoUnregister();
+
+	UFUNCTION(BlueprintCallable, Category = Mover, meta = (DisplayName = "Get Mover Component"))
+	UMoverComponent* GetMoverComponent() const;
+
+	/** Templated convenience version of GetMoverComponent which checks the type is as presumed. */
+	template<class T>
+	T* GetMoverComponentChecked() const
+	{
+		static_assert(TPointerIsConvertibleFromTo<T, const UMoverComponent>::Value, "'T' template parameter to GetMoverComponentChecked must be derived from UMoverComponent");
+		return CastChecked<T>(GetMoverComponent());
+	}
 
 	FTransitionEvalResult DoEvaluate(const FSimulationTickParams& Params) const;
 
@@ -50,7 +60,14 @@ public:
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR
 
+	/** Settings object type that this mode depends on. May be shared with other transitions and movement modes. When the transition is added to a Mover Component, it will create a shared instance of this settings class. */
+	UPROPERTY(EditDefaultsOnly, Category = Mover, meta = (MustImplement = "/Script/Mover.MovementSettingsInterface"))
+	TArray<TSubclassOf<UObject>> SharedSettingsClasses;
+
 protected:
+	virtual void OnRegistered();
+
+	virtual void OnUnregistered();
 
 	virtual FTransitionEvalResult OnEvaluate(const FSimulationTickParams& Params) const;
 

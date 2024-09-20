@@ -69,7 +69,7 @@ public:
 	virtual void BeginPlay() override;
 
 	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-	
+
 	// Broadcast before each simulation tick
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnPreSimTick OnPreSimulationTick;
@@ -520,6 +520,17 @@ protected:
 	/** Tick function that may be called anytime after this actor's movement step, useful as a way to support based movement on objects that are not */
 	FMoverDynamicBasedMovementTickFunction BasedMovementTickFunction;
 
+	UPROPERTY(Transient)
+	TObjectPtr<UMovementModeStateMachine> ModeFSM;	// JAH TODO: Also consider allowing a type property on the component to allow an alternative machine implementation to be allocated/used
+
+	/** Used to store cached data & computations between decoupled systems, that can be referenced by name */
+	UPROPERTY(Transient)
+	TObjectPtr<UMoverBlackboard> SimBlackboard;
+
+	/** If enabled, this actor will be moved to follow a base actor that it's standing on. Typically disabled for physics-based movement, which handles based movement internally. */
+	UPROPERTY(EditDefaultsOnly, Category = "Mover")
+	bool bSupportsKinematicBasedMovement = true;
+
 private:
 	/** Collection of settings objects that are shared between movement modes. This list is automatically managed based on the @MovementModes contents. */
 	UPROPERTY(EditDefaultsOnly, EditFixedSize, Instanced, Category = Mover, meta = (NoResetToDefault, MustImplement = "/Script/Mover.MovementSettingsInterface"))
@@ -537,10 +548,6 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Mover|Constraints")
 	FPlanarConstraint PlanarConstraint;
 
-	/** If enabled, this actor will be moved to follow a base actor that it's standing on. Typically disabled for physics-based movement, which handles based movement internally. */
-	UPROPERTY(EditDefaultsOnly, Category = "Mover")
-	bool bSupportsKinematicBasedMovement = true;
-
 	/** Transient flag indicating whether we are executing OnRegister(). */
 	bool bInOnRegister = false;
 
@@ -549,13 +556,6 @@ private:
 
 	// Transient flag indicating we've had a rollback and haven't started simulating forward again yet
 	bool bHasRolledBack = false;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UMovementModeStateMachine> ModeFSM;	// JAH TODO: Also consider allowing a type property on the component to allow an alternative machine implementation to be allocated/used
-
-	/** Used to store cached data & computations between decoupled systems, that can be referenced by name */
-	UPROPERTY(Transient)
-	TObjectPtr<UMoverBlackboard> SimBlackboard;
 
 	friend class UBaseMovementMode;
 	friend class UMoverNetworkPhysicsLiaisonComponent;
