@@ -768,6 +768,14 @@ FSceneViewOwner::FSceneViewOwner(const AActor* InActor)
 {
 }
 
+#if !UE_STATE_STREAM
+void FSceneViewOwner::operator=(const AActor* InActor)
+{
+	Actor = InActor;
+	ActorUniqueId = InActor ? InActor->GetUniqueID() : 0;
+}
+#endif
+
 static void SetupViewFrustum(FSceneView& View)
 {
 	if (View.SceneViewInitOptions.OverrideFarClippingPlaneDistance > 0.0f)

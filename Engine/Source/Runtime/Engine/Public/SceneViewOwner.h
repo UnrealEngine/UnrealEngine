@@ -19,7 +19,7 @@ struct FSceneViewOwner
 	const AActor* Get() const { return Actor; }
 	operator const AActor*() const { return Actor; }
 	const AActor* operator->() const { return Actor; }
-	void operator=(const AActor* InActor) { Actor = InActor; }
+	ENGINE_API void operator=(const AActor* InActor);
 	friend bool operator==(const FSceneViewOwner& A, const AActor* B) { return A.Actor == B; }
 	const AActor* Actor;
 	#endif
