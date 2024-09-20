@@ -251,6 +251,10 @@ public:
 	}
 
 	void SetLayerCollides(bool bShouldCollide) { bLayerCollides = bShouldCollide; }
+	
+	// Should this layer generate collision?
+	// Note: This only has an effect if the owning tile map has collision enabled
+	bool GetLayerCollides() const { return bLayerCollides; }
 
 	void SetLayerCollisionThickness(bool bShouldOverride, float OverrideValue)
 	{
