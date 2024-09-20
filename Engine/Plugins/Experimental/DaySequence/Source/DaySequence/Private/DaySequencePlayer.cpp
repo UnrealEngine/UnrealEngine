@@ -22,7 +22,9 @@
 #include "GameFramework/WorldSettings.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
+#if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationFragmentUtil.h"
+#endif
 #include "Net/UnrealNetwork.h"
 #include "Engine/NetDriver.h"
 
