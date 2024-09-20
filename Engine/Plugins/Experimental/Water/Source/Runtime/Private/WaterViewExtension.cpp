@@ -799,7 +799,7 @@ void FWaterViewExtension::RemoveWaterZone(AWaterZone* InWaterZone)
 	UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s): RemoveWaterZone was called."), *GetNameSafe(InWaterZone));
 }
 
-FVector FWaterViewExtension::GetZoneLocation(const AWaterZone* InWaterZone, int32 PlayerIndex) const
+bool FWaterViewExtension::GetZoneLocation(const AWaterZone* InWaterZone, int32 PlayerIndex, FVector& OutLocation) const
 {
 	if (ensure(InWaterZone->HasActorRegisteredAllComponents()))
 	{
@@ -808,14 +808,17 @@ FVector FWaterViewExtension::GetZoneLocation(const AWaterZone* InWaterZone, int3
 		{
 			int32 ViewPlayerIndex = GetViewIndex(PlayerIndex);
 
-			if (ensure(ViewPlayerIndex != INDEX_NONE && ViewPlayerIndex < WaterZoneInfo->ViewInfos.Num()))
+			if (ViewPlayerIndex != INDEX_NONE && ViewPlayerIndex < WaterZoneInfo->ViewInfos.Num())
 			{
-				return WaterZoneInfo->ViewInfos[ViewPlayerIndex].Center;
-			}		
+				OutLocation = WaterZoneInfo->ViewInfos[ViewPlayerIndex].Center;
+				return true;
+			}
 		}
 	}
 
-	return FVector();
+	UE_LOG(LogWater, Verbose, TEXT("Water Zone (%s) called FWaterViewExtension::GetZoneLocation() but didn't get a valid location because of missing/uninitialized WaterZoneInfo->ViewInfos."), *GetNameSafe(InWaterZone));
+
+	return false;
 }
 
 void FWaterViewExtension::CreateSceneProxyQuadtrees(FWaterMeshSceneProxy* SceneProxy)

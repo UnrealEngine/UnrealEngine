@@ -1222,13 +1222,14 @@ void UShallowWaterSubsystem::TryGetOrWaitForWaterInfoTextureFromWaterBodies(TSet
 				{
 					// The following index assume that there is no split screen support and will request the position of the first player's water view.
 					const int32 PlayerIndex = 0;
-					const FVector2D ZoneLocation = FVector2D(WaterZone->GetDynamicWaterInfoCenter(PlayerIndex));
+					FVector ZoneLocation;
+					WaterZone->GetDynamicWaterInfoCenter(PlayerIndex, ZoneLocation);
 
 					const FVector2D ZoneExtent = FVector2D(WaterZone->GetDynamicWaterInfoExtent());
 					const FVector2D WaterHeightExtents = FVector2D(WaterZone->GetWaterHeightExtents());
 					const float GroundZMin = WaterZone->GetGroundZMin();
 
-					ShallowWaterNiagaraSimulation->SetVariableVec2(FName("WaterZoneLocation"), ZoneLocation);
+					ShallowWaterNiagaraSimulation->SetVariableVec2(FName("WaterZoneLocation"), FVector2D(ZoneLocation));
 					ShallowWaterNiagaraSimulation->SetVariableVec2(FName("WaterZoneExtent"), ZoneExtent);
 					ShallowWaterNiagaraSimulation->SetVariableInt(FName("WaterZoneIdx"), WaterZone->GetWaterZoneIndex());
 				}

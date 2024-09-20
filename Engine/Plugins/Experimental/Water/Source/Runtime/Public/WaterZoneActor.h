@@ -66,10 +66,10 @@ public:
 
 	uint32 GetVelocityBlurRadius() const { return VelocityBlurRadius; }
 
-	/** Retrieves the dynamic water info center for a specific player index. */
-	FVector GetDynamicWaterInfoCenter(int32 PlayerIndex) const;
-	/** Retrieves the dynamic water info bounds for a specific player index. */
-	FBox GetDynamicWaterInfoBounds(int32 PlayerIndex) const;
+	/** Retrieves the dynamic water info center for a specific player index in OutCenter. Returns true if a valid zone location has been found. */
+	bool GetDynamicWaterInfoCenter(int32 PlayerIndex, FVector& OutCenter) const;
+	/** Retrieves the dynamic water info bounds for a specific player index in OutBounds. Returns true if a valid zone location has been found.*/
+	bool GetDynamicWaterInfoBounds(int32 PlayerIndex, FBox& OutBounds) const;
 
 	FVector GetDynamicWaterInfoExtent() const;
 
