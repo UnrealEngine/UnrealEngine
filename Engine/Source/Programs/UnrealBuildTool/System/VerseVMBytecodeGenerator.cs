@@ -652,7 +652,14 @@ namespace UnrealBuildTool
 						S.Append($"    TArray<TWriteBarrier<{Arg.DefCppType()}>> Array{Arg.Name};\n");
 						S.Append($"    for (auto& CurrentValue : GetOperands(Op.{Arg.Name}))\n");
 						S.Append($"    {{\n");
-						S.Append($"        Array{Arg.Name}.Add({{Context, *CurrentValue}});\n");
+						if (Arg.CppTypeName == "VValue")
+						{
+							S.Append($"        Array{Arg.Name}.Add({{Context, CurrentValue.Get()}});\n");
+						}
+						else
+						{
+							S.Append($"        Array{Arg.Name}.Add({{Context, *CurrentValue}});\n");
+						}
 						S.Append($"    }}\n");
 					}
 					else
@@ -962,9 +969,11 @@ namespace UnrealBuildTool
 			Inst("NewClass")
 				.Arg("Dest", Role.UnifyDef)
 				.Arg("Package", Role.Immediate, Arity.Fixed, "VPackage")
+				.Arg("AttributeIndices", Role.Immediate, Arity.Variadic, "VValue")
+				.Arg("Attributes", Role.Use, Arity.Variadic)
+				.Arg("ImportStruct", Role.Immediate, Arity.Optional, "VValue")
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VArray")
 				.Arg("UEMangledName", Role.Immediate, Arity.Fixed, "VArray")
-				.Arg("ImportStruct", Role.Immediate, Arity.Optional, "VValue")
 				.Const("bNative", CppType.Bool)
 				.Const("ClassKind", CppType.ClassKind)
 				.Arg("Inherited", Role.Use, Arity.Variadic)

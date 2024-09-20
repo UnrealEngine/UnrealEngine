@@ -177,10 +177,10 @@ public:
 	 * @param Inherited     An array of base classes, in order of inheritance.
 	 * @param Constructor   The sequence of fields and blocks in the class body.
 	 */
-	COREUOBJECT_API static VClass& New(FAllocationContext Context, VPackage* Scope, VArray* Name, VArray* UEMangledName, UStruct* ImportStruct, bool bNative, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor);
+	COREUOBJECT_API static VClass& New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UStruct* ImportStruct, VArray* Name, VArray* UEMangledName, bool bNative, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor);
 
 private:
-	VClass(FAllocationContext Context, VPackage* InScope, VArray* InName, VArray* InUEMangledName, UStruct* InImportStruct, bool bInNative, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor);
+	VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, VArray* InName, VArray* InUEMangledName, bool bInNative, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor);
 
 	/// Append to `Entries` those elements of `Base` which are not already overridden, indicated by `Fields`.
 	COREUOBJECT_API static void Extend(TSet<VUniqueString*>& Fields, TArray<VConstructor::VEntry>& Entries, const VConstructor& Base);
@@ -197,6 +197,13 @@ private:
 
 	/// The package this class is in
 	TWriteBarrier<VPackage> Scope;
+
+	// Attributes holds all the attributes for this class and its members, flattened into one array.
+	// Each entry of AttributeIndices is the starting index of a group in Attributes.
+	// AttributeIndices has one extra element at the end, to simplify lookup.
+
+	TWriteBarrier<VArray> AttributeIndices;
+	TWriteBarrier<VArray> Attributes;
 
 	TWriteBarrier<VArray> ClassName;
 

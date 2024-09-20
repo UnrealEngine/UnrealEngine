@@ -3,6 +3,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Async/ExternalMutex.h"
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMType.h"
@@ -46,7 +47,7 @@ private:
 		}
 	}
 
-	COREUOBJECT_API void CreateUStruct(FAllocationContext Context, VPackage* Scope, TWriteBarrier<VValue>& Result);
+	COREUOBJECT_API UVerseStruct* CreateUStruct(FAllocationContext Context, VPackage* Scope);
 
 	TWriteBarrier<VArray> UEMangledName;
 
@@ -62,12 +63,12 @@ private:
 
 inline UVerseStruct* VTupleType::GetOrCreateUStruct(FAllocationContext Context, VPackage* Scope)
 {
-	TWriteBarrier<VValue>& Entry = AssociatedUStructs.FindOrAdd({Context, Scope});
-	if (!Entry)
+	if (TWriteBarrier<VValue>* Entry = AssociatedUStructs.Find({Context, Scope}))
 	{
-		CreateUStruct(Context, Scope, Entry);
+		return CastChecked<UVerseStruct>(Entry->Get().AsUObject());
 	}
-	return CastChecked<UVerseStruct>(Entry.Get().AsUObject());
+
+	return CreateUStruct(Context, Scope);
 }
 
 } // namespace Verse

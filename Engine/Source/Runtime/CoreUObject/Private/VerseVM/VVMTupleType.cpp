@@ -50,15 +50,13 @@ void VTupleType::VisitReferencesImpl(TVisitor& Visitor)
 			Visitor.Visit(ElementTypes[Index], TEXT("ElementType"));
 		}
 
-		for (auto It = AssociatedUStructs.CreateIterator(); It; ++It)
-		{
-			Visitor.Visit(It->Key, TEXT("Key"));
-			Visitor.Visit(It->Value, TEXT("Value"));
-		}
+		UE::FExternalMutex ExternalMutex(Mutex);
+		UE::TUniqueLock Lock(ExternalMutex);
+		Visitor.Visit(AssociatedUStructs, TEXT("AssociatedUStructs"));
 	}
 }
 
-void VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Scope, TWriteBarrier<VValue>& Result)
+UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Scope)
 {
 	IEngineEnvironment* Environment = VerseVM::GetEngineEnvironment();
 	check(Environment);
@@ -70,7 +68,13 @@ void VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Scope, TWri
 
 	// Create the UE struct
 	UVerseStruct* UeStruct = NewObject<UVerseStruct>(Package, FName(GetUEMangledName().AsStringView()), RF_Public /* | RF_Transient*/);
-	Result.Set(Context, UeStruct);
+	{
+		UE::FExternalMutex ExternalMutex(Mutex);
+		UE::TUniqueLock Lock(ExternalMutex);
+		AssociatedUStructs.Add({Context, Scope}, {Context, UeStruct});
+	}
+
+	UeStruct->VerseClassFlags |= VCLASS_Tuple;
 
 #if WITH_EDITOR
 	UeStruct->SetMetaData(TEXT("IsBlueprintBase"), TEXT("false"));
@@ -88,6 +92,8 @@ void VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Scope, TWri
 	// Finalize struct
 	UeStruct->Bind();
 	UeStruct->StaticLink(/*bRelinkExistingProperties =*/true);
+
+	return UeStruct;
 }
 
 } // namespace Verse

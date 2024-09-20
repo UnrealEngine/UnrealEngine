@@ -23,6 +23,7 @@ enum EVerseClassFlags
 	VCLASS_Concrete = 0x00000004u,              // The class can be instantiated without explicitly setting any properties
 	VCLASS_Module = 0x00000008u,                // This class represents a Verse module
 	VCLASS_UHTNative = 0x00000010u,             // This class was created by UHT
+	VCLASS_Tuple = 0x00000020u,                 // This class represents a tuple
 
 	// @TODO: this should be a per-function flag; a class flag is not granular enough
 	VCLASS_Err_Inoperable = 0x40000000u, // One or more of the class's functions contain mis-linked (malformed) bytecode

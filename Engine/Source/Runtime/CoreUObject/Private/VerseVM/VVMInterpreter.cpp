@@ -274,7 +274,7 @@ class FInterpreter
 		return TArrayView<TWriteBarrier<VValue>>(Operands);
 	}
 
-	TArrayView<FLabelOffset> GetConstants(FOp& PC, TOperandRange<FLabelOffset> Constants)
+	TArrayView<FLabelOffset> GetConstants(TOperandRange<FLabelOffset> Constants)
 	{
 		return TArrayView<FLabelOffset>(State.Labels + Constants.Index, Constants.Num);
 	}
@@ -1606,8 +1606,17 @@ class FInterpreter
 	template <typename OpType>
 	FOpResult NewClassImpl(OpType& Op)
 	{
-		auto Inherited = GetOperands(Op.Inherited);
+		auto AttrIndices = GetOperands(Op.AttributeIndices);
+		auto Attrs = GetOperands(Op.Attributes);
+		VArray& AttrIndicesValue = VArray::New(Context, AttrIndices.Num(), [this, &AttrIndices](uint32 Index) {
+			return AttrIndices[Index].Get();
+		});
+		VArray& AttrsValue = VArray::New(Context, Attrs.Num(), [this, &Attrs](uint32 Index) {
+			return GetOperand(Attrs[Index]);
+		});
+		UStruct* ImportStruct = Cast<UStruct>(Op.ImportStruct.Get().ExtractUObject());
 
+		auto Inherited = GetOperands(Op.Inherited);
 		TArray<VClass*> InheritedClasses = {};
 		const uint32 NumInherited = Inherited.Num();
 		InheritedClasses.Reserve(NumInherited);
@@ -1617,9 +1626,8 @@ class FInterpreter
 			REQUIRE_CONCRETE(CurrentArg);
 			InheritedClasses.Add(&CurrentArg.StaticCast<VClass>());
 		}
-		VConstructor* Constructor = Op.Constructor.Get();
-		UStruct* ImportStruct = Op.ImportStruct.Get() ? CastChecked<UStruct>(Op.ImportStruct.Get().AsUObject()) : nullptr;
-		VClass& NewClass = VClass::New(Context, Op.Package.Get(), Op.Name.Get(), Op.UEMangledName.Get(), ImportStruct, Op.bNative, Op.ClassKind, InheritedClasses, *Constructor);
+
+		VClass& NewClass = VClass::New(Context, Op.Package.Get(), &AttrIndicesValue, &AttrsValue, ImportStruct, Op.Name.Get(), Op.UEMangledName.Get(), Op.bNative, Op.ClassKind, InheritedClasses, *Op.Constructor);
 		DEF(Op.Dest, NewClass);
 		return {FOpResult::Return};
 	}
@@ -2277,7 +2285,7 @@ class FInterpreter
 				BEGIN_OP_CASE(Switch)
 				{
 					VValue Which = GetOperand(Op.Which);
-					TArrayView<FLabelOffset> Offsets = GetConstants(Op, Op.JumpOffsets);
+					TArrayView<FLabelOffset> Offsets = GetConstants(Op.JumpOffsets);
 					NextPC = Offsets[Which.AsInt32()].GetLabeledPC();
 				}
 				END_OP_CASE()

@@ -16,6 +16,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/Inline/VVMValueObjectInline.h"
+#include "VerseVM/VVMAttribute.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
@@ -152,6 +153,8 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 		Visitor.Visit(ClassName, TEXT("ClassName"));
 		Visitor.Visit(UEMangledName, TEXT("UEMangledName"));
 		Visitor.Visit(Scope, TEXT("Scope"));
+		Visitor.Visit(AttributeIndices, TEXT("AttributeIndices"));
+		Visitor.Visit(Attributes, TEXT("Attributes"));
 		Visitor.Visit(Constructor, TEXT("Constructor"));
 		Visitor.Visit(AssociatedUStruct, TEXT("AssociatedUStruct"));
 
@@ -175,9 +178,11 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 	});
 }
 
-VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InName, VArray* InUEMangledName, UStruct* InImportStruct, bool bInNative, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor)
+VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, VArray* InName, VArray* InUEMangledName, bool bInNative, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor)
 	: VType(Context, &GlobalTrivialEmergentType.Get(Context))
 	, Scope(Context, InScope)
+	, AttributeIndices(Context, InAttributeIndices)
+	, Attributes(Context, InAttributes)
 	, ClassName(Context, InName)
 	, UEMangledName(Context, InUEMangledName)
 	, bNative(bInNative)
@@ -568,10 +573,10 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 		UeClass->Interfaces.Reserve(NumDirectInterfaces);
 		for (uint32 Index = FirstInterfaceIndex; Index < NumInherited; ++Index)
 		{
-			VClass* InheritedClass = Inherited[Index].Get();
-			V_DIE_UNLESS(InheritedClass->GetKind() == VClass::EKind::Interface);
+			VClass* SuperInterface = Inherited[Index].Get();
+			V_DIE_UNLESS(SuperInterface->GetKind() == VClass::EKind::Interface);
 
-			UClass* InheritedUClass = InheritedClass->GetOrCreateUStruct<UClass>(Context);
+			UClass* InheritedUClass = SuperInterface->GetOrCreateUStruct<UClass>(Context);
 
 			// Note: We always set PointerOffset to 0 here even though the interface might be native and have non-zero PointerOffset
 			// This is because PointerOffset is not currently used anywhere with relevance to Verse generated code
@@ -617,6 +622,11 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 		}
 	}
 
+	TArray<TPair<int32, FAttributeElement>> AttributeElements;
+	AttributeElements.Reserve(Constructor->NumEntries);
+
+	AttributeElements.Emplace(0, FAttributeElement(UeClassOrStruct));
+
 	VShape::FieldsMap Fields;
 	for (uint32 Index = 0; Index < Constructor->NumEntries; ++Index)
 	{
@@ -639,7 +649,8 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 				else
 				{
 					// Otherwise create a new property for it
-					FProperty* FieldProperty = Environment->CreateProperty(Context, GetScope(), UeClassOrStruct, FieldName->AsStringView(), Entry.Type.Get(), Entry.bNative);
+					bool bHasAttributes = AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
+					FProperty* FieldProperty = Environment->CreateProperty(Context, GetScope(), UeClassOrStruct, FieldName->AsStringView(), Entry.Type.Get(), Entry.bNative || bHasAttributes);
 
 					// If needed update the property flags prior to finalizing the UClass
 					if (Entry.bDynamic && !Entry.Value.Get())
@@ -647,6 +658,8 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 						// For the editor: This property has no default and therefore must be specified
 						FieldProperty->PropertyFlags |= EPropertyFlags::CPF_RequiredParm;
 					}
+
+					AttributeElements.Emplace(1 + Index, FAttributeElement(FieldProperty));
 
 					// Link the newly created property to the property list
 					*PrevProperty = FieldProperty;
@@ -664,13 +677,22 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 			}
 			else
 			{
-				// TODO: Create a UFunction wrapping Entry.Value and add it to the UClass FuncMap
+				// TODO: Create a UFunction wrapping Entry.Value, add it to the UClass FuncMap, and add it to AttributeElements
 
 				Fields.Add({Context, FieldName}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
 			}
 		}
 	}
+
 	VShape* Shape = VShape::New(Context, MoveTemp(Fields));
+	if (UeClass)
+	{
+		UeClass->Shape.Set(Context, *Shape);
+	}
+	if (UeStruct)
+	{
+		UeStruct->EmergentType.Set(Context, VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo));
+	}
 
 	// Finalize class/struct
 
@@ -688,34 +710,14 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 	{
 		Environment->TryBindNativeStruct(GetScope(), UeClassOrStruct);
 	}
-
-	if (UeClass)
-	{
-		UeClass->Shape.Set(Context, *Shape);
-
-		// Collect all UObjects referenced by FProperties and assemble the GC token stream
-
-		UeClass->CollectBytecodeAndPropertyReferencedObjectsRecursively();
-		UeClass->AssembleReferenceTokenStream(/*bForce=*/true);
-
-		// Setup the CDO
-
-		check(UeClass->GetDefaultObject(false) == nullptr);
-		UObject* CDO = UeClass->GetDefaultObject();
-		V_DIE_UNLESS(CDO);
-		FOpResult InitResult = InitInstance(Context, *Shape, CDO);
-		V_DIE_UNLESS(InitResult.Kind == FOpResult::Return);
-	}
 	if (UeStruct)
 	{
-		VEmergentType* EmergentType = VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo);
-
 		UScriptStruct::ICppStructOps* CppStructOps = UeStruct->GetCppStructOps();
 		V_DIE_UNLESS(CppStructOps->GetAlignment() <= VObject::DataAlignment);
 		// We cannot handle native ARO yet.
 		V_DIE_IF(CppStructOps->HasAddStructReferencedObjects());
 
-		for (auto It = EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+		for (auto It = UeStruct->EmergentType->Shape->CreateFieldsIterator(); It; ++It)
 		{
 			switch (It->Value.Type)
 			{
@@ -736,8 +738,36 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 					break;
 			}
 		}
+	}
 
-		UeStruct->EmergentType.Set(Context, EmergentType);
+	TArray<FString> Errors;
+	V_DIE_UNLESS(Attributes->GetArrayType() == Verse::EArrayType::VValue || Attributes->GetArrayType() == Verse::EArrayType::None);
+	VValue* AttributeValues = Attributes->GetData<VValue>();
+	for (TPair<int32, FAttributeElement>& Element : AttributeElements)
+	{
+		int32 Begin = AttributeIndices->GetValue(Element.Key + 0).AsInt32();
+		int32 End = AttributeIndices->GetValue(Element.Key + 1).AsInt32();
+		for (VValue AttributeValue : TArrayView<VValue>(AttributeValues + Begin, End - Begin))
+		{
+			Element.Value.Apply(Context, AttributeValue, Errors);
+		}
+	}
+	V_DIE_UNLESS(Errors.IsEmpty());
+
+	if (UeClass)
+	{
+		// Collect all UObjects referenced by FProperties and assemble the GC token stream
+
+		UeClass->CollectBytecodeAndPropertyReferencedObjectsRecursively();
+		UeClass->AssembleReferenceTokenStream(/*bForce=*/true);
+
+		// Setup the CDO
+
+		check(UeClass->GetDefaultObject(false) == nullptr);
+		UObject* CDO = UeClass->GetDefaultObject();
+		V_DIE_UNLESS(CDO);
+		FOpResult InitResult = InitInstance(Context, *Shape, CDO);
+		V_DIE_UNLESS(InitResult.Kind == FOpResult::Return);
 	}
 
 	return UeClassOrStruct;
