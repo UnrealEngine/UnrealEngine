@@ -43,7 +43,7 @@ namespace HarmonixMetasound
 
 	bool bDisableMultithreadedRender = false;
 	FAutoConsoleVariableRef CVarMetaSoundProfileAllEnabled(
-		TEXT("au.Fusion.DisbaleThreadedRender"),
+		TEXT("au.Fusion.DisableThreadedRender"),
 		bDisableMultithreadedRender,
 		TEXT("Disable Multithreaded Rendering of Fusion Sampler Nodes."),
 		ECVF_Default);
