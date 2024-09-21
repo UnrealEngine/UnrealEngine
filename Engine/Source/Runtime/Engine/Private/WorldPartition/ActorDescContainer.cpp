@@ -125,17 +125,31 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 
 	UE_LOG(LogWorldPartition, Verbose, TEXT("Parsed actor descriptor container package '%s': %d external actors, %d internal actors"), *InitParams.PackageName.ToString(), ExternalAssets.Num(), InternalAssets.Num());
 
+	TSet<FTopLevelAssetPath> ClassPathsToPrefetch;
 	FWorldPartitionClassDescRegistry& ClassDescRegistry = FWorldPartitionClassDescRegistry::Get();
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GatherDescriptorsClass);
 		
-		TSet<FTopLevelAssetPath> ClassPaths;
 		for (const FAssetData& Asset : ExternalAssets)
 		{
-			ClassPaths.Add(Asset.AssetClassPath);
+			ClassPathsToPrefetch.Add(Asset.AssetClassPath);
 		}
 
-		ClassDescRegistry.PrefetchClassDescs(ClassPaths.Array());
+		for (const FString& InternalAsset : InternalAssets)
+		{
+			FWorldPartitionActorDescUtils::FActorDescInitParams ActorDescInitParams(InternalAsset);
+
+			if (!ActorDescInitParams.BaseClassName.IsNone())
+			{
+				ClassPathsToPrefetch.Emplace(ActorDescInitParams.BaseClassName.ToString());
+			}
+			else
+			{
+				ClassPathsToPrefetch.Emplace(ActorDescInitParams.NativeClassName.ToString());
+			}
+		}
+
+		ClassDescRegistry.PrefetchClassDescs(ClassPathsToPrefetch.Array());
 	}
 
 	TMap<FGuid, TUniquePtr<FWorldPartitionActorDesc>> ValidActorDescs;
@@ -214,8 +228,46 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 
 			TUniquePtr<FWorldPartitionActorDesc> ActorDesc = FWorldPartitionActorDescUtils::GetActorDescriptorFromInitParams(ActorDescInitParams, ContainerPackageName);
 
-			ActorDescsByPackage.Add(ActorDesc->GetActorPackage(), ActorDesc.Get());
-			ValidActorDescs.Add(ActorDesc->GetGuid(), MoveTemp(ActorDesc));
+			if (!ActorDesc.IsValid())
+			{
+				UE_LOG(LogWorldPartition, Warning, TEXT("Invalid actor descriptor for actor '%s' from package '%s'"), *ActorDescInitParams.PathName.ToString(), *InitParams.PackageName.ToString());
+			} 
+			else if (!ActorDesc->GetNativeClass().IsValid())
+			{
+				UE_LOG(LogWorldPartition, Warning, TEXT("Invalid actor native class: Actor: '%s' (guid '%s') from package '%s'"),
+					*ActorDesc->GetActorNameString(),
+					*ActorDesc->GetGuid().ToString(),
+					*ActorDesc->GetActorPackage().ToString());
+			}
+			else if (ActorDesc->GetBaseClass().IsValid() && !ClassDescRegistry.IsRegisteredClass(ActorDesc->GetBaseClass()) && ClassPathsToPrefetch.Contains(ActorDesc->GetBaseClass()))
+			{
+				UE_LOG(LogWorldPartition, Warning, TEXT("Unknown actor base class `%s`: Actor: '%s' (guid '%s') from package '%s'"),
+					*ActorDesc->GetBaseClass().ToString(),
+					*ActorDesc->GetActorNameString(),
+					*ActorDesc->GetGuid().ToString(),
+					*ActorDesc->GetActorPackage().ToString());
+			}
+			else if (!InitParams.FilterActorDesc || InitParams.FilterActorDesc(ActorDesc.Get()))
+			{
+				// At this point, the actor descriptor is well formed and valid on its own. We now make validations based on the already registered
+				// actor descriptors, such as duplicated actor GUIDs or multiple actors in the same package, etc.
+				if (TUniquePtr<FWorldPartitionActorDesc>* ExistingActorDescPtr = ValidActorDescs.Find(ActorDesc->GetGuid()))
+				{
+					const FWorldPartitionActorDesc* ExistingActorDesc = ExistingActorDescPtr->Get();
+					check(ExistingActorDesc->GetGuid() == ActorDesc->GetGuid());
+					UE_LOG(LogWorldPartition, Warning, TEXT("Duplicate actor descriptor guid `%s`: Actor: '%s' from package '%s' -> Existing actor '%s' from package '%s'"), 
+						*ActorDesc->GetGuid().ToString(), 
+						*ActorDesc->GetActorNameString(), 
+						*ActorDesc->GetActorPackage().ToString(),
+						*ExistingActorDesc->GetActorNameString(),
+						*ExistingActorDesc->GetActorPackage().ToString());
+				}
+				else
+				{
+					ActorDescsByPackage.Add(ActorDesc->GetActorPackage(), ActorDesc.Get());
+					ValidActorDescs.Add(ActorDesc->GetGuid(), MoveTemp(ActorDesc));
+				}
+			}
 		}
 	}
 
