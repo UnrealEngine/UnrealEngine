@@ -57,9 +57,34 @@ namespace UnrealBuildBase
 				FoundRootDirectory = FoundRootDirectory.ParentDirectory;
 			}
 
+			// Search up through the directory tree for the deepest instance of the sub-path "Engine/Source/Programs"
 			if (FoundRootDirectory == null)
 			{
-				throw new Exception($"This code requires that applications using it are launched from a path containing \"Engine/Binaries/DotNET\". This application was launched from {Path.GetDirectoryName(AssemblyLocation)}");
+				FoundRootDirectory = DirectoryReference.FindCorrectCase(DirectoryReference.FromString(AssemblyLocation)!);
+				while (FoundRootDirectory != null)
+				{
+					if (String.Equals("Programs", FoundRootDirectory.GetDirectoryName()))
+					{
+						FoundRootDirectory = FoundRootDirectory.ParentDirectory;
+						if (FoundRootDirectory != null && String.Equals("Source", FoundRootDirectory.GetDirectoryName()))
+						{
+							FoundRootDirectory = FoundRootDirectory.ParentDirectory;
+							if (FoundRootDirectory != null && String.Equals("Engine", FoundRootDirectory.GetDirectoryName()))
+							{
+								FoundRootDirectory = FoundRootDirectory.ParentDirectory;
+								break;
+							}
+							continue;
+						}
+						continue;
+					}
+					FoundRootDirectory = FoundRootDirectory.ParentDirectory;
+				}
+			}
+
+			if (FoundRootDirectory == null)
+			{
+				throw new Exception($"This code requires that applications using it are launched from a path containing \"Engine/Binaries/DotNET\" or \"Engine/Source/Programs\". This application was launched from {Path.GetDirectoryName(AssemblyLocation)}");
 			}
 
 			// Confirm that we've found a valid root directory, by testing for the existence of a well-known file

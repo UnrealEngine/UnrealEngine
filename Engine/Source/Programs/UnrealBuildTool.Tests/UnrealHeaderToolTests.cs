@@ -15,8 +15,6 @@ namespace UnrealBuildToolTests
 		[Ignore]
 		public void Run()
 		{
-			UnrealHelper.InitializePath();
-
 			string[] Arguments = System.Array.Empty<string>();
 			CommandLineArguments CommandLineArguments = new CommandLineArguments(Arguments);
 			UhtGlobalOptions Options = new UhtGlobalOptions(CommandLineArguments);
