@@ -494,6 +494,12 @@ namespace uba
 		return m_server;
 	}
 
+	void SessionServer::RegisterNetworkTrafficProvider(const NetworkTrafficProvider& provider)
+	{
+		ScopedCriticalSection lock(m_remoteProcessAndSessionLock);
+		m_provider = provider;
+	}
+
 	void SessionServer::OnDisconnected(const Guid& clientUid, u32 clientId)
 	{
 		u32 returnCount = 0;
@@ -1908,6 +1914,10 @@ namespace uba
 	void SessionServer::TraceSessionUpdate()
 	{
 		u32 sessionIndex = 1;
+
+		u64 serverSend = m_server.GetTotalSentBytes();
+		u64 serverRecv = m_server.GetTotalRecvBytes();
+
 		ScopedCriticalSection lock(m_remoteProcessAndSessionLock);
 		for (auto sptr : m_clientSessions)
 		{
@@ -1918,11 +1928,17 @@ namespace uba
 				m_trace.SessionUpdate(sessionIndex, stats.connectionCount, stats.send, stats.recv, s.lastPing, s.memAvail, s.memTotal, s.cpuLoad);
 			++sessionIndex;
 		}
+		if (m_provider)
+		{
+			u64 send;
+			u64 recv;
+			m_provider(send, recv);
+			serverSend += send;
+			serverRecv += recv;
+		}
 		lock.Leave();
 
 		float cpuLoad = UpdateCpuLoad();
-		u64 serverSend = m_server.GetTotalSentBytes();
-		u64 serverRecv = m_server.GetTotalRecvBytes();
 		u64 memAvail = m_memAvail;
 		u64 memTotal = m_memTotal;
 		m_trace.SessionUpdate(0, 0, serverSend, serverRecv, 0, memAvail, memTotal, cpuLoad);

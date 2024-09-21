@@ -65,6 +65,9 @@ namespace uba
 		// Get the network server used by this session
 		NetworkServer& GetServer();
 
+		using NetworkTrafficProvider = Function<void(u64& outSent, u64& outReceive)>;
+		void RegisterNetworkTrafficProvider(const NetworkTrafficProvider& provider);
+
 	protected:
 		struct ClientSession;
 
@@ -168,6 +171,8 @@ namespace uba
 		ReaderWriterLock m_applicationDataLock;
 		struct ApplicationData { ReaderWriterLock lock; Vector<u8> bytes; };
 		UnorderedMap<StringKey, ApplicationData> m_applicationData;
+
+		NetworkTrafficProvider m_provider;
 
 		Event m_memoryThreadEvent;
 		Thread m_memoryThread;

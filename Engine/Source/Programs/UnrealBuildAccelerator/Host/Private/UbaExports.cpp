@@ -581,6 +581,13 @@ extern "C"
 			delete networkClient;
 			return nullptr;
 		}
+
+		session->RegisterNetworkTrafficProvider([networkClient](u64& outSent, u64& outReceive)
+			{
+				outSent = networkClient->GetTotalSentBytes();
+				outReceive = networkClient->GetTotalRecvBytes();
+			});
+
 		CacheClientCreateInfo info{writer, storage, *networkClient, *session};
 		info.Apply(GetConfig());
 
@@ -647,6 +654,11 @@ extern "C"
 	void CacheClient_Destroy(uba::CacheClient* cacheClient)
 	{
 		using namespace uba;
+
+		auto& session = (SessionServer&)cacheClient->GetSession();
+		session.RegisterNetworkTrafficProvider({});
+
+
 		auto& networkClient = (NetworkClientWithBackend&)cacheClient->GetClient();
 		networkClient.Disconnect();
 		delete cacheClient;

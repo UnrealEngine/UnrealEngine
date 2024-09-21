@@ -59,6 +59,7 @@ namespace uba
 		inline MutableLogger& GetLogger() { return m_logger; }
 		inline NetworkClient& GetClient() { return m_client; }
 		inline StorageImpl& GetStorage() { return m_storage; }
+		inline Session& GetSession() { return m_session; }
 
 	private:
 		struct Bucket;
