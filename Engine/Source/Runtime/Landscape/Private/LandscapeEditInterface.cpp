@@ -539,6 +539,10 @@ void FLandscapeEditDataInterface::RecalculateNormals()
 		int32 Y1 = Component->GetSectionBase().Y-1;
 		int32 X2 = Component->GetSectionBase().X+ComponentSizeQuads+1;
 		int32 Y2 = Component->GetSectionBase().Y+ComponentSizeQuads+1;
+		const int32 OriginalX1 = X1;
+		const int32 OriginalY1 = Y1;
+		const int32 OriginalX2 = X2;
+		const int32 OriginalY2 = Y2;
 		int32 Stride = ComponentSizeQuads+3; 
 		int32 StrideSquared = FMath::Square(Stride);
 
@@ -550,8 +554,11 @@ void FLandscapeEditDataInterface::RecalculateNormals()
 
 		// Get XY offset
 		GetXYOffsetDataFast(X1,Y1,X2,Y2,XYOffsets,0);
+		check(X1 == OriginalX1 && Y1 == OriginalY1 && X2 == OriginalX2 && Y2 == OriginalY2);	// because we're querying within an existing component, we assume the data should always exist
+
 		// Get the vertex positions for entire quad
 		GetHeightData(X1,Y1,X2,Y2,HeightData,0);
+		check(X1 == OriginalX1 && Y1 == OriginalY1 && X2 == OriginalX2 && Y2 == OriginalY2);	// because we're querying within an existing component, we assume the data should always exist
 
 		// Contribute face normals for all triangles contributing to this components' normals
 		for( int32 Y=0;Y<Stride-1;Y++ )
@@ -1466,11 +1473,15 @@ void FLandscapeEditDataInterface::GetHeightDataInternal(int32& ValidX1, int32& V
 
 	if (bHasMissingValue)
 	{
+		// generate something to fill in any missing data within the requested region
 		CalcMissingValues<typename TDataAccess::DataType, TDataAccess, float>(X1, X2, Y1, Y2,
 			ComponentIndexX1, ComponentIndexX2, ComponentIndexY1, ComponentIndexY2,
 			ComponentSizeX, ComponentSizeY, CornerValues,
 			NoBorderY1, NoBorderY2, ComponentDataExist, StoreData);
-		// Update valid region
+
+		// clamp the returned bounds to the original request bounds
+		// this means the returned bounds are allowed to shrink (if there is only a smaller part of the request that actually exists)
+		// but it is not allowed to expand beyond the original request
 		ValidX1 = FMath::Max<int32>(X1, ValidX1);
 		ValidX2 = FMath::Min<int32>(X2, ValidX2);
 		ValidY1 = FMath::Max<int32>(Y1, ValidY1);
@@ -1478,6 +1489,7 @@ void FLandscapeEditDataInterface::GetHeightDataInternal(int32& ValidX1, int32& V
 	}
 	else
 	{
+		// if there were no missing values, then the entire requested bounds is returned
 		ValidX1 = X1;
 		ValidX2 = X2;
 		ValidY1 = Y1;
@@ -4272,11 +4284,15 @@ void FLandscapeEditDataInterface::GetWeightDataTempl(ULandscapeLayerInfoObject* 
 
 	if (bHasMissingValue)
 	{
+		// generate something to fill in any missing data within the requested region
 		CalcMissingValues<uint8, TStoreData, float>( X1, X2, Y1, Y2,
 			ComponentIndexX1, ComponentIndexX2, ComponentIndexY1, ComponentIndexY2, 
 			ComponentSizeX, ComponentSizeY, CornerValues,
 			NoBorderY1, NoBorderY2, ComponentDataExist, StoreData );
-		// Update valid region
+
+		// clamp the returned bounds to the original request bounds
+		// this means the returned bounds are allowed to shrink (if there is only a smaller part of the request that actually exists)
+		// but it is not allowed to expand beyond the original request
 		ValidX1 = FMath::Max<int32>(X1, ValidX1);
 		ValidX2 = FMath::Min<int32>(X2, ValidX2);
 		ValidY1 = FMath::Max<int32>(Y1, ValidY1);
@@ -4284,6 +4300,7 @@ void FLandscapeEditDataInterface::GetWeightDataTempl(ULandscapeLayerInfoObject* 
 	}
 	else
 	{
+		// if there were no missing values, then the entire requested bounds is returned
 		ValidX1 = X1;
 		ValidX2 = X2;
 		ValidY1 = Y1;
@@ -5501,11 +5518,15 @@ void FLandscapeEditDataInterface::GetXYOffsetDataTempl(int32& ValidX1, int32& Va
 
 	if (bHasMissingValue)
 	{
+		// generate something to fill in any missing data within the requested region
 		CalcMissingValues<FVector2D, TStoreData, FVector2D>(X1, X2, Y1, Y2,
 			ComponentIndexX1, ComponentIndexX2, ComponentIndexY1, ComponentIndexY2,
 			ComponentSizeX, ComponentSizeY, CornerValues,
 			NoBorderY1, NoBorderY2, ComponentDataExist, StoreData);
-		// Update valid region
+
+		// clamp the returned bounds to the original request bounds
+		// this means the returned bounds are allowed to shrink (if there is only a small part of the request that actually exists)
+		// but it is not allowed to expand beyond the original request
 		ValidX1 = FMath::Max<int32>(X1, ValidX1);
 		ValidX2 = FMath::Min<int32>(X2, ValidX2);
 		ValidY1 = FMath::Max<int32>(Y1, ValidY1);
@@ -5513,6 +5534,7 @@ void FLandscapeEditDataInterface::GetXYOffsetDataTempl(int32& ValidX1, int32& Va
 	}
 	else
 	{
+		// if there were no missing values, then the entire requested bounds is returned
 		ValidX1 = X1;
 		ValidX2 = X2;
 		ValidY1 = Y1;

@@ -276,15 +276,16 @@ void RasterizeHeight(int32& MinX, int32& MinY, int32& MaxX, int32& MaxY, FLandsc
 
 	if (ValidMinX > ValidMaxX || ValidMinY > ValidMaxY)
 	{
-		// The bounds don't intersect any data, so skip it
+		// The bounds don't intersect any data, so skip it.  Return the invalid bounds.
 		MinX = ValidMinX;
 		MinY = ValidMinY;
 		MaxX = ValidMaxX;
 		MaxY = ValidMaxY;
-
+			
 		return;
 	}
 
+	// shrink our data to the valid range returned by GetHeightData
 	FLandscapeEditDataInterface::ShrinkData(HeightData, MinX, MinY, MaxX, MaxY, ValidMinX, ValidMinY, ValidMaxX, ValidMaxY);
 
 	const ALandscape* Landscape = LandscapeEdit.GetTargetLandscape();
@@ -394,7 +395,7 @@ void RasterizeControlPointAlpha(int32& MinX, int32& MinY, int32& MaxX, int32& Ma
 
 	if (ValidMinX > ValidMaxX || ValidMinY > ValidMaxY)
 	{
-		// The control point's bounds don't intersect any data, so skip it
+		// The control point's bounds don't intersect any data, so skip it.  Return the invalid bounds.
 		MinX = ValidMinX;
 		MinY = ValidMinY;
 		MaxX = ValidMaxX;
@@ -403,6 +404,7 @@ void RasterizeControlPointAlpha(int32& MinX, int32& MinY, int32& MaxX, int32& Ma
 		return;
 	}
 
+	// shrink our data to the valid range returned by GetWeightData
 	FLandscapeEditDataInterface::ShrinkData(Data, MinX, MinY, MaxX, MaxY, ValidMinX, ValidMinY, ValidMaxX, ValidMaxY);
 
 	MinX = ValidMinX;
@@ -510,7 +512,7 @@ void RasterizeSegmentAlpha(int32& MinX, int32& MinY, int32& MaxX, int32& MaxY, F
 
 	if (ValidMinX > ValidMaxX || ValidMinY > ValidMaxY)
 	{
-		// The segment's bounds don't intersect any data, so skip it
+		// The segment's bounds don't intersect any data, so skip it.  Return the invalid bounds.
 		MinX = ValidMinX;
 		MinY = ValidMinY;
 		MaxX = ValidMaxX;
@@ -519,6 +521,7 @@ void RasterizeSegmentAlpha(int32& MinX, int32& MinY, int32& MaxX, int32& MaxY, F
 		return;
 	}
 
+	// shrink our data to the valid range returned by GetWeightData
 	FLandscapeEditDataInterface::ShrinkData(Data, MinX, MinY, MaxX, MaxY, ValidMinX, ValidMinY, ValidMaxX, ValidMaxY);
 
 	MinX = ValidMinX;
@@ -765,8 +768,9 @@ bool ULandscapeInfo::ApplySplinesInternal(bool bOnlySelected, TScriptInterface<I
 
 			if (MinX > MaxX || MinY > MaxY)
 			{
-				// The segment's bounds don't intersect any data, so we skip it entirely
-				// it wouldn't intersect any weightmap data either so we don't even bother trying
+				// The segment's bounds don't intersect any height data.
+				// This means it wouldn't intersect any weightmap data either so we can skip the alpha rasterize below
+				continue;
 			}
 		}
 

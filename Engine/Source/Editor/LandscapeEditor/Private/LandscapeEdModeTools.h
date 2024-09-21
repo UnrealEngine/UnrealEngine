@@ -312,8 +312,10 @@ public:
 				int32 ValidX2 = X2;
 				int32 ValidY2 = Y2;
 				DataAccess.GetData(ValidX1, ValidY1, ValidX2, ValidY2, CachedData);
-				if (!ensureMsgf(ValidX1 <= ValidX2 && ValidY1 <= ValidY2, TEXT("Invalid cache area: X(%d-%d), Y(%d-%d) from region X(%d-%d), Y(%d-%d)"), ValidX1, ValidX2, ValidY1, ValidY2, X1, X2, Y1, Y2))
+
+				if (ValidX1 > ValidX2 || ValidY1 > ValidY2)
 				{
+					// there was no data in the requested region
 					bIsValid = false;
 					return;
 				}
@@ -677,8 +679,11 @@ struct FXYOffsetmapAccessor
 	// accessors
 	void GetData(int32& X1, int32& Y1, int32& X2, int32& Y2, TMap<FIntPoint, FVector>& Data)
 	{
+		// NOTE: GetXYOffsetData may shrink X1/Y1/X2/Y2 to reflect the sub-range that contains valid data
 		LandscapeEdit->GetXYOffsetData(X1, Y1, X2, Y2, Data);
 
+		// NOTE: GetHeightData may shrink X1/Y1/X2/Y2 to reflect the sub-range that contains valid data
+		// In general, GetHeight should not further shrink the range, as anywhere the XYOffsets are valid, the Heights should also be valid.
 		TMap<FIntPoint, uint16> NewHeights;
 		LandscapeEdit->GetHeightData(X1, Y1, X2, Y2, NewHeights);
 		for (int32 Y = Y1; Y <= Y2; ++Y)
@@ -698,6 +703,9 @@ struct FXYOffsetmapAccessor
 	{
 		LandscapeEdit->GetXYOffsetDataFast(X1, Y1, X2, Y2, Data);
 
+		// NOTE: this can modify X1/Y1/X2/Y2 to reflect the region with valid height data, which may be a subset of the original range
+		// We rely on the fact that generally anywhere the XYOffsets are valid, the Heights should also be valid
+		// So in theory we should write the Z value for every XY Offset that was queried above.
 		TMap<FIntPoint, uint16> NewHeights;
 		LandscapeEdit->GetHeightData(X1, Y1, X2, Y2, NewHeights);
 		for (int32 Y = Y1; Y <= Y2; ++Y)
