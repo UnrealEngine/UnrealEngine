@@ -1384,6 +1384,7 @@ public:
 	/** constructor */
 	ENGINE_API FDeferredDecalProxy(const UDecalComponent* InComponent);
 	ENGINE_API FDeferredDecalProxy(const USceneComponent* InComponent, UMaterialInterface* InMaterial);
+	ENGINE_API FDeferredDecalProxy(const struct FDeferredDecalSceneProxyDesc& Desc);
 
 	/**
 	 * Updates the decal proxy's cached transform and bounds.

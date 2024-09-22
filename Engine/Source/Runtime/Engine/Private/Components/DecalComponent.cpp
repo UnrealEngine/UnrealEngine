@@ -15,6 +15,7 @@
 #include "LocalVertexFactory.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MarkActorRenderStateDirtyTask.h"
+#include "DeferredDecalSceneProxyDesc.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -117,6 +118,28 @@ FDeferredDecalProxy::FDeferredDecalProxy(const USceneComponent* InComponent, UMa
 	}
 }
 
+FDeferredDecalProxy::FDeferredDecalProxy(const FDeferredDecalSceneProxyDesc& Desc)
+	: DrawInGame(Desc.bDrawInGame)
+	, DrawInEditor(Desc.bDrawInEditor)
+	, InvFadeDuration(-1.0f)
+	, InvFadeInDuration(1.0f)
+	, FadeStartDelayNormalized(1.0f)
+	, FadeInStartDelayNormalized(0.0f)
+	, FadeScreenSize(Desc.FadeScreenSize)
+	, DecalColor(Desc.DecalColor)
+{
+	Component = Desc.Component;
+	DecalMaterial = Desc.DecalMaterial;
+	SetTransformIncludingDecalSize(Desc.TransformWithDecalScale, Desc.Bounds);
+	SortOrder = Desc.SortOrder;
+
+	// We don't want to fade when we're editing, only in Simulate/PIE/Game
+	if (Desc.bShouldFade)
+	{
+		InitializeFadingParameters(Desc.InitializationWorldTimeSeconds, Desc.FadeDuration, Desc.FadeStartDelay, Desc.FadeInDuration, Desc.FadeInStartDelay);
+	}
+}
+
 void FDeferredDecalProxy::SetTransformIncludingDecalSize(const FTransform& InComponentToWorldIncludingDecalSize, const FBoxSphereBounds& InBounds)
 {
 	ComponentTrans = InComponentToWorldIncludingDecalSize;
@@ -134,6 +157,49 @@ void FDeferredDecalProxy::InitializeFadingParameters(float AbsSpawnTime, float F
 	{
 		InvFadeInDuration = 1.0f / FadeInDuration;
 		FadeInStartDelayNormalized = (AbsSpawnTime + FadeInStartDelay) * -InvFadeInDuration;
+	}
+}
+
+FDeferredDecalSceneProxyDesc::FDeferredDecalSceneProxyDesc(const UDecalComponent* InComponent)
+{
+	Component = InComponent;
+	Bounds = InComponent->CalcBounds(InComponent->GetComponentTransform());
+	TransformWithDecalScale = InComponent->GetTransformIncludingDecalSize();
+	DecalColor = InComponent->DecalColor;
+	FadeScreenSize = InComponent->FadeScreenSize;
+	FadeDuration = InComponent->GetFadeDuration();
+	FadeStartDelay = InComponent->GetFadeStartDelay();
+	FadeInDuration = InComponent->GetFadeInDuration();
+	FadeInStartDelay = InComponent->GetFadeInStartDelay();
+	SortOrder = InComponent->SortOrder;
+	bDrawInGame = InComponent->GetVisibleFlag() && !InComponent->bHiddenInGame;
+	bDrawInEditor = InComponent->GetVisibleFlag();
+
+	DecalMaterial = [InComponent]
+	{
+		if(UMaterialInterface* ComponentMaterial = InComponent->GetDecalMaterial())
+		{
+			const UMaterial* BaseMaterial = ComponentMaterial->GetMaterial();
+			if (BaseMaterial->MaterialDomain == MD_DeferredDecal)
+			{
+				return ComponentMaterial;
+			}
+		}
+
+		return Cast<UMaterialInterface>(UMaterial::GetDefaultMaterial(MD_DeferredDecal));
+	}();
+
+#if WITH_EDITOR
+	// We don't want to fade when we're editing, only in Simulate/PIE/Game
+	bShouldFade = (!GIsEditor || (InComponent->GetWorld() && InComponent->GetWorld()->IsPlayInEditor()));
+#endif
+
+	if (InComponent->GetOwner())
+	{
+		bDrawInGame &= !(InComponent->GetOwner()->IsHidden());
+#if WITH_EDITOR
+		bDrawInEditor &= !InComponent->GetOwner()->IsHiddenEd();
+#endif
 	}
 }
 
