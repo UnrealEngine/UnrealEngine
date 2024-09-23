@@ -114,7 +114,7 @@ public class BlobService : IBlobService
 		return identifier;
 	}
 
-	public async Task<BlobId> PutObjectAsync(NamespaceId ns, IBufferedPayload payload, BlobId identifier, BucketId? bucketHint = null, CancellationToken cancellationToken = default)
+	public async Task<BlobId> PutObjectAsync(NamespaceId ns, IBufferedPayload payload, BlobId identifier, BucketId? bucketHint = null, bool? bypassCache = null, CancellationToken cancellationToken = default)
 	{
 		bool useContentAddressedStorage = _namespacePolicyResolver.GetPoliciesForNs(ns).UseContentAddressedStorage;
 		using TelemetrySpan scope = _tracer.StartActiveSpan("put_blob")
@@ -125,14 +125,14 @@ public class BlobService : IBlobService
 		await using Stream hashStream = payload.GetStream();
 		BlobId id = useContentAddressedStorage ? BlobId.FromContentHash(await VerifyContentMatchesHashAsync(hashStream, identifier, cancellationToken)) : identifier;
 
-		BlobId objectStoreIdentifier = await PutObjectToStoresAsync(ns, payload, id, bucketHint,cancellationToken);
+		BlobId objectStoreIdentifier = await PutObjectToStoresAsync(ns, payload, id, bucketHint,bypassCache, cancellationToken);
 		await _blobIndex.AddBlobToIndexAsync(ns, id, cancellationToken: cancellationToken);
 
 		return objectStoreIdentifier;
 
 	}
 
-	public async Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] payload, BlobId identifier, BucketId? bucketHint = null, CancellationToken cancellationToken = default)
+	public async Task<BlobId> PutObjectAsync(NamespaceId ns, byte[] payload, BlobId identifier, BucketId? bucketHint = null, bool? bypassCache = null, CancellationToken cancellationToken = default)
 	{
 		bool useContentAddressedStorage = _namespacePolicyResolver.GetPoliciesForNs(ns).UseContentAddressedStorage;
 		using TelemetrySpan scope = _tracer.StartActiveSpan("put_blob")
@@ -144,7 +144,7 @@ public class BlobService : IBlobService
 		await using Stream hashStream = new MemoryStream(payload);
 		BlobId id = useContentAddressedStorage ? BlobId.FromContentHash(await VerifyContentMatchesHashAsync(hashStream, identifier, cancellationToken)) : identifier;
 
-		BlobId objectStoreIdentifier = await PutObjectToStoresAsync(ns, payload, id, bucketHint: bucketHint, cancellationToken: cancellationToken);
+		BlobId objectStoreIdentifier = await PutObjectToStoresAsync(ns, payload, id, bucketHint: bucketHint, bypassCache, cancellationToken: cancellationToken);
 		await _blobIndex.AddBlobToIndexAsync(ns, id, cancellationToken: cancellationToken);
 
 		return objectStoreIdentifier;
@@ -187,7 +187,7 @@ public class BlobService : IBlobService
 		return null;
 	}
 
-	public async Task<BlobId> PutObjectKnownHashAsync(NamespaceId ns, IBufferedPayload content, BlobId identifier, BucketId? bucketHint, CancellationToken cancellationToken = default)
+	public async Task<BlobId> PutObjectKnownHashAsync(NamespaceId ns, IBufferedPayload content, BlobId identifier, BucketId? bucketHint, bool? bypassCache = null, CancellationToken cancellationToken = default)
 	{
 		using TelemetrySpan scope = _tracer.StartActiveSpan("put_blob")
 			.SetAttribute("operation.name", "put_blob")
@@ -195,18 +195,24 @@ public class BlobService : IBlobService
 			.SetAttribute("Content-Length", content.Length.ToString())
 			;
 
-		BlobId objectStoreIdentifier = await PutObjectToStoresAsync(ns, content, identifier, bucketHint, cancellationToken);
+		BlobId objectStoreIdentifier = await PutObjectToStoresAsync(ns, content, identifier, bucketHint, bypassCache, cancellationToken);
 		await _blobIndex.AddBlobToIndexAsync(ns, identifier, cancellationToken: cancellationToken);
 
 		return objectStoreIdentifier;
 	}
 
-	private async Task<BlobId> PutObjectToStoresAsync(NamespaceId ns, IBufferedPayload bufferedPayload, BlobId identifier, BucketId? bucketHint, CancellationToken cancellationToken = default)
+	private async Task<BlobId> PutObjectToStoresAsync(NamespaceId ns, IBufferedPayload bufferedPayload, BlobId identifier, BucketId? bucketHint, bool? bypassCache, CancellationToken cancellationToken = default)
 	{
 		IServerTiming? serverTiming = _httpContextAccessor.HttpContext?.RequestServices.GetService<IServerTiming>();
 
 		foreach (IBlobStore store in _blobStores)
 		{
+			// store is considered a cache layer if its filesystem or memory and it is not the last store in the list
+			bool isCacheLayer = store is FileSystemStore or MemoryBlobStore && _blobStores.Last() != store;
+			if (bypassCache.HasValue && bypassCache.Value && isCacheLayer)
+			{
+				continue;
+			}
 			using TelemetrySpan scope = _tracer.StartActiveSpan("put_blob_to_store")
 				.SetAttribute("operation.name", "put_blob_to_store")
 				.SetAttribute("resource.name", identifier.ToString())
@@ -224,7 +230,7 @@ public class BlobService : IBlobService
 		NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns);
 		if (policy.PopulateFallbackNamespaceOnUpload && policy.FallbackNamespace.HasValue)
 		{
-			await PutObjectToStoresAsync(policy.FallbackNamespace.Value, bufferedPayload, identifier, bucketHint, cancellationToken);
+			await PutObjectToStoresAsync(policy.FallbackNamespace.Value, bufferedPayload, identifier, bucketHint, bypassCache, cancellationToken);
 			await _blobIndex.AddBlobToIndexAsync(policy.FallbackNamespace.Value, identifier, cancellationToken: cancellationToken);
 		}
 
@@ -232,7 +238,7 @@ public class BlobService : IBlobService
 		return identifier;
 	}
 
-	private async Task<BlobId> PutObjectToStoresAsync(NamespaceId ns, byte[] payload, BlobId identifier, BucketId? bucketHint = null, CancellationToken cancellationToken = default)
+	private async Task<BlobId> PutObjectToStoresAsync(NamespaceId ns, byte[] payload, BlobId identifier, BucketId? bucketHint = null, bool? bypassCache = null, CancellationToken cancellationToken = default)
 	{
 		foreach (IBlobStore store in _blobStores)
 		{
@@ -242,7 +248,7 @@ public class BlobService : IBlobService
 		NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns);
 		if (policy.PopulateFallbackNamespaceOnUpload && policy.FallbackNamespace.HasValue)
 		{
-			await PutObjectToStoresAsync(policy.FallbackNamespace.Value, payload, identifier, bucketHint: bucketHint, cancellationToken: cancellationToken);
+			await PutObjectToStoresAsync(policy.FallbackNamespace.Value, payload, identifier, bucketHint: bucketHint, bypassCache: bypassCache, cancellationToken: cancellationToken);
 			await _blobIndex.AddBlobToIndexAsync(policy.FallbackNamespace.Value, identifier, cancellationToken: cancellationToken);
 		}
 		return identifier;
@@ -297,7 +303,7 @@ public class BlobService : IBlobService
 					await fallbackContent.Stream.CopyToAsync(tempStream, cancellationToken);
 					byte[] data = tempStream.ToArray();
 
-					await PutObjectAsync(ns, data, blob, bucketHint: null, cancellationToken);
+					await PutObjectAsync(ns, data, blob, bucketHint: null, bypassCache:false, cancellationToken);
 					return await GetObjectAsync(ns, blob, cancellationToken: cancellationToken);
 				}
 				catch (BlobNotFoundException)
@@ -628,7 +634,7 @@ public class BlobService : IBlobService
 
 			await using Stream s = await blobResponse.Content.ReadAsStreamAsync(cancellationToken);
 			using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFilesystemBufferedPayloadAsync(s, cancellationToken);
-			await PutObjectAsync(ns, payload, blob, bucketHint: bucketHint, cancellationToken);
+			await PutObjectAsync(ns, payload, blob, bucketHint: bucketHint, cancellationToken: cancellationToken);
 			replicated = true;
 			break;
 		}

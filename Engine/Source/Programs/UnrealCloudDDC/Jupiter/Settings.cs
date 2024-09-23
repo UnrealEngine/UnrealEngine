@@ -169,6 +169,12 @@ namespace Jupiter
 		public ulong MaxSizeBytes { get; set; } = 500 * 1024 * 1024;
 		public double TriggerThresholdPercentage { get; set; } = 0.95;
 		public double TargetThresholdPercentage { get; set; } = 0.85;
+
+		/// <summary>
+		/// Enable to switch garbage collection to per namespace mode where every namespace has their own dedicated amount of space they can use
+		/// This allows you to specify the MaxFilesystemStorageBytes option per namespace, the MaxSizeBytes in the Filesystem settings is considered the default value for namespaces that to not override it
+		/// </summary>
+		public bool PerNamespaceGC { get; set; } = false;
 	}
 
 	public class S3Settings

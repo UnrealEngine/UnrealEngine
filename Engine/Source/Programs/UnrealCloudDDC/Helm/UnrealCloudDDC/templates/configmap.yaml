@@ -141,6 +141,9 @@ FileSystem:
 {{- if $filesystem.TargetThresholdPercentage }}
   TargetThresholdPercentage: {{ $filesystem.TargetThresholdPercentage }}
 {{- end }}
+{{- if $filesystem.PerNamespaceGC }}
+  PerNamespaceGC: {{ $filesystem.PerNamespaceGC }}
+{{- end }}
 {{- end }}
 
 {{- if $config.Scylla }}

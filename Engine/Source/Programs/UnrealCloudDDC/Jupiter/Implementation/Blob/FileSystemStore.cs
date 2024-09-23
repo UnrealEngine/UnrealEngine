@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -19,17 +20,19 @@ namespace Jupiter.Implementation
 	public class FileSystemStore : IBlobStore, IBlobCleanup
 	{
 		private readonly IServiceProvider _provider;
+		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly IOptionsMonitor<FilesystemSettings> _settings;
 		private readonly Tracer _tracer;
 		private readonly ILogger<FileSystemStore> _logger;
 		private readonly ConcurrentDictionary<NamespaceId, FileStorageBackend> _backends = new ConcurrentDictionary<NamespaceId, FileStorageBackend>();
 
-		public FileSystemStore(IOptionsMonitor<FilesystemSettings> settings, Tracer tracer, ILogger<FileSystemStore> logger, IServiceProvider provider)
+		public FileSystemStore(IOptionsMonitor<FilesystemSettings> settings, Tracer tracer, ILogger<FileSystemStore> logger, IServiceProvider provider, INamespacePolicyResolver namespacePolicyResolver)
 		{
 			_settings = settings;
 			_tracer = tracer;
 			_logger = logger;
 			_provider = provider;
+			_namespacePolicyResolver = namespacePolicyResolver;
 		}
 
 		private FileStorageBackend GetBackend(NamespaceId ns)
@@ -177,24 +180,40 @@ namespace Jupiter.Implementation
 		/// Uses the configuration to remove the least recently accessed (modified) blobs
 		/// </summary>
 		/// <param name="cancellationToken">Cancellation token</param>
-		/// <param name="batchSize">Number of files to scan for clean up. A higher number is recommended since blob store can contain many small blobs</param>
 		/// <returns></returns>
-		public async Task<ulong> CleanupInternalAsync(CancellationToken cancellationToken, int batchSize = 1_000_000)
+		public async Task<ulong> CleanupInternalAsync(CancellationToken cancellationToken)
 		{
-			_ = batchSize;
-
 			using TelemetrySpan scope = _tracer.StartActiveSpan("gc.filesystem")
 				.SetAttribute("operation.name", "gc.filesystem");
 
-			ulong maxSizeBytes = _settings.CurrentValue.MaxSizeBytes;
-			long triggerSize = (long)(maxSizeBytes * _settings.CurrentValue.TriggerThresholdPercentage);
-			long targetSize = (long)(maxSizeBytes * _settings.CurrentValue.TargetThresholdPercentage); // Target to shrink to if triggered
+			bool perNamespaceGC = _settings.CurrentValue.PerNamespaceGC;
 			ulong countOfBlobsRemoved = 0;
+
+			if (perNamespaceGC)
+			{
+				await foreach (NamespaceId ns in ListNamespaces().WithCancellation(cancellationToken))
+				{
+					countOfBlobsRemoved += await RunGCAsync(ns, cancellationToken);
+				}
+			}
+			else
+			{
+				// legacy global GC
+				countOfBlobsRemoved += await RunGCAsync(ns: null, cancellationToken);
+			}
+
+			return countOfBlobsRemoved;
+		}
+
+		private async Task<ulong> RunGCAsync(NamespaceId? ns, CancellationToken cancellationToken)
+		{
+			ulong countOfBlobsRemoved = 0;
+			(long triggerSize, long targetSize) = GetTriggerAndTargetSize(ns);
 
 			// Perform a maximum of 5 clean up runs
 			for (int i = 0; i < 5; i++)
 			{
-				long size = await CalculateDiskSpaceUsedAsync();
+				long size = await CalculateDiskSpaceUsedAsync(ns);
 
 				// first check to see if we should trigger at all, this happens for each run but only really matters for the first attempt
 				if (size < triggerSize)
@@ -229,7 +248,7 @@ namespace Jupiter.Implementation
 
 				foreach (DateTime cutoff in cutoffPeriods)
 				{
-					IEnumerable<FileInfo> fileInfos = GetObjectsOlderThen(cutoff);
+					IEnumerable<FileInfo> fileInfos = GetObjectsOlderThen(cutoff, ns);
 
 					foreach (FileInfo fi in fileInfos)
 					{
@@ -264,6 +283,29 @@ namespace Jupiter.Implementation
 			}
 
 			return countOfBlobsRemoved;
+		}
+
+		private (long triggerSize, long targetSize) GetTriggerAndTargetSize(NamespaceId? ns)
+		{
+			if (ns == null)
+			{
+				ulong maxSizeBytes = _settings.CurrentValue.MaxSizeBytes;
+				long triggerSize = (long)(maxSizeBytes * _settings.CurrentValue.TriggerThresholdPercentage);
+				long targetSize = (long)(maxSizeBytes * _settings.CurrentValue.TargetThresholdPercentage); // Target to shrink to if triggered
+
+				return (triggerSize, targetSize);
+			}
+			else
+			{
+				NamespacePolicy policy = _namespacePolicyResolver.GetPoliciesForNs(ns.Value);
+
+				ulong? maxSizeBytesPerNs = policy.MaxFilesystemStorageBytes;
+				ulong maxSizeBytes = maxSizeBytesPerNs ?? _settings.CurrentValue.MaxSizeBytes;
+
+				long triggerSize = (long)(maxSizeBytes * _settings.CurrentValue.TriggerThresholdPercentage);
+				long targetSize = (long)(maxSizeBytes * _settings.CurrentValue.TargetThresholdPercentage); // Target to shrink to if triggered
+				return (triggerSize, targetSize);
+			}
 		}
 
 		public IEnumerable<FileInfo> GetObjectsOlderThen(DateTime cutoff, NamespaceId? ns = null)

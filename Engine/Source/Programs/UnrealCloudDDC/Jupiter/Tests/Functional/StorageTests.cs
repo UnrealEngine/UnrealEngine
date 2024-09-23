@@ -46,6 +46,8 @@ namespace Jupiter.FunctionalTests.Storage
 		private IAmazonS3? _s3;
 		private readonly string _localTestDir;
 
+		protected NamespaceId TestBypassCacheNamespaceName { get; } = new NamespaceId("test-namespace-bypass-cache");
+
 		public MixStorageTests()
 		{
 			_localTestDir = Path.Combine(Path.GetTempPath(), "MixFileSystemTests", Path.GetRandomFileName());
@@ -90,6 +92,36 @@ namespace Jupiter.FunctionalTests.Storage
 		{
 			HttpResponseMessage result = await HttpClient!.GetAsync(new Uri($"api/v1/s/{TestRedirectNamespaceName}/{SmallFileHash}", UriKind.Relative));
 			Assert.AreEqual(HttpStatusCode.Redirect, result.StatusCode);
+		}
+
+		[TestMethod]
+		public async Task PutBlobBypassCacheAsync()
+		{
+			byte[] payload = Encoding.ASCII.GetBytes("Foo bar bypass cache");
+			using ByteArrayContent requestContent = new ByteArrayContent(payload);
+			requestContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+			requestContent.Headers.ContentLength = payload.Length;
+			BlobId contentHash = BlobId.FromBlob(payload);
+			HttpResponseMessage putResponse = await HttpClient!.PutAsync(new Uri($"api/v1/blobs/{TestBypassCacheNamespaceName}/{contentHash}", UriKind.Relative), requestContent);
+			putResponse.EnsureSuccessStatusCode();
+			InsertResponse? response = await putResponse.Content.ReadFromJsonAsync<InsertResponse>();
+			Assert.IsNotNull(response);
+			Assert.AreEqual(contentHash, response.Identifier);
+
+			FileSystemStore filesystemStore = Server!.Services.GetService<FileSystemStore>()!;
+			AmazonS3Store s3Store = Server.Services.GetService<AmazonS3Store>()!;
+
+			// verify that it got uploaded to s3 but not to the filesystem cache as this is a bypass cache operation
+			Assert.IsTrue(await s3Store.ExistsAsync(TestBypassCacheNamespaceName, contentHash, forceCheck: true));
+			Assert.IsFalse(await filesystemStore.ExistsAsync(TestBypassCacheNamespaceName, contentHash, forceCheck: true));
+
+			HttpResponseMessage getResponse = await HttpClient.GetAsync(new Uri($"api/v1/blobs/{TestBypassCacheNamespaceName}/{contentHash}", UriKind.Relative));
+			getResponse.EnsureSuccessStatusCode();
+			CollectionAssert.AreEqual(payload, actual: await getResponse.Content.ReadAsByteArrayAsync());
+
+			// we have now done a get of the blob and it should be present in all layers
+			Assert.IsTrue(await s3Store.ExistsAsync(TestBypassCacheNamespaceName, contentHash, forceCheck: true));
+			Assert.IsTrue(await filesystemStore.ExistsAsync(TestBypassCacheNamespaceName, contentHash, forceCheck: true));
 		}
 
 		/// <summary>
@@ -312,6 +344,7 @@ namespace Jupiter.FunctionalTests.Storage
 	{
 		private readonly string _localTestDir;
 		private readonly NamespaceId _fooNamespace = new NamespaceId("foo");
+		private readonly NamespaceId _barNamespace = new NamespaceId("bar");
 
 		public FileSystemStoreTests()
 		{
@@ -321,7 +354,8 @@ namespace Jupiter.FunctionalTests.Storage
 		{
 			return new[] {
 				new KeyValuePair<string, string?>("UnrealCloudDDC:StorageImplementations:0", UnrealCloudDDCSettings.StorageBackendImplementations.FileSystem.ToString()),
-				new KeyValuePair<string, string?>("Filesystem:RootDir", _localTestDir)
+				new KeyValuePair<string, string?>("Filesystem:RootDir", _localTestDir),
+				new KeyValuePair<string, string?>("Namespaces:Policies:bar:MaxFilesystemStorageBytes", "600")
 			};
 		}
 
@@ -401,6 +435,7 @@ namespace Jupiter.FunctionalTests.Storage
 		}
 
 		[TestMethod]
+		[DoNotParallelize]
 		public async Task GarbageCollectAsync()
 		{
 			// Remove data added from test seeding
@@ -413,13 +448,13 @@ namespace Jupiter.FunctionalTests.Storage
 			Assert.IsNotNull(fsStore);
 
 			using CancellationTokenSource cts = new CancellationTokenSource();
-			Assert.IsTrue(await fsStore.CleanupInternalAsync(cts.Token, batchSize: 2) == 0); // No garbage to collect, should return false
+			Assert.IsTrue(await fsStore.CleanupInternalAsync(cts.Token) == 0); // No garbage to collect, should return false
 
 			FileInfo[] fooFiles = CreateFilesInNamespace(_fooNamespace, 10);
 
 			Assert.AreEqual(10 * 100, await fsStore.CalculateDiskSpaceUsedAsync());
 
-			Assert.IsTrue(await fsStore.CleanupInternalAsync(cts.Token, batchSize: 2) > 0);
+			Assert.IsTrue(await fsStore.CleanupInternalAsync(cts.Token) > 0);
 
 			Assert.AreEqual(5 * 100, await fsStore.CalculateDiskSpaceUsedAsync());
 
@@ -430,6 +465,49 @@ namespace Jupiter.FunctionalTests.Storage
 			// the files in the middle could have been deleted or not depending on sorting order, most recent and oldest objects are guaranteed to still be around / be deleted
 			Assert.IsFalse(fooFiles[8].Exists);
 			Assert.IsFalse(fooFiles[9].Exists); // Least recently accessed/modified
+		}
+
+		[TestMethod]
+		[DoNotParallelize]
+		public async Task GarbageCollectPerNamespaceAsync()
+		{
+			// Remove data added from test seeding
+			Directory.Delete(_localTestDir, true);
+			Directory.CreateDirectory(_localTestDir);
+
+			FilesystemSettings fsSettings = Server!.Services.GetService<IOptionsMonitor<FilesystemSettings>>()!.CurrentValue;
+			fsSettings.PerNamespaceGC = true;
+			fsSettings.MaxSizeBytes = 10_000; // set the default GC limit to a large number so that the foo namespace is not impacted by the GC
+
+			FileSystemStore? fsStore = Server!.Services.GetService<FileSystemStore>();
+			Assert.IsNotNull(fsStore);
+
+			using CancellationTokenSource cts = new CancellationTokenSource();
+			Assert.IsTrue(await fsStore.CleanupInternalAsync(cts.Token) == 0); // No garbage to collect, should return false
+
+			FileInfo[] fooFiles = CreateFilesInNamespace(_fooNamespace, 10);
+			FileInfo[] barFiles = CreateFilesInNamespace(_barNamespace, 10);
+
+			Assert.AreEqual(10 * 100, await fsStore.CalculateDiskSpaceUsedAsync(_barNamespace));
+
+			Assert.IsTrue(await fsStore.CleanupInternalAsync(cts.Token) > 0);
+
+			Assert.AreEqual(5 * 100, await fsStore.CalculateDiskSpaceUsedAsync(_barNamespace));
+
+			barFiles.ToList().ForEach(x => x.Refresh());
+			Assert.IsTrue(barFiles[0].Exists); // Most recently accessed/modified
+			Assert.IsTrue(barFiles[1].Exists);
+			Assert.IsTrue(barFiles[2].Exists);
+			// the files in the middle could have been deleted or not depending on sorting order, most recent and oldest objects are guaranteed to still be around / be deleted
+			Assert.IsFalse(barFiles[8].Exists);
+			Assert.IsFalse(barFiles[9].Exists); // Least recently accessed/modified
+
+			// verify we didn't touch the foo files
+			fooFiles.ToList().ForEach(x => x.Refresh());
+			foreach (FileInfo fooFile in fooFiles)
+			{
+				Assert.IsTrue(fooFile.Exists);
+			}
 		}
 
 		[TestMethod]

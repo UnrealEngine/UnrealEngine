@@ -154,7 +154,7 @@ namespace Jupiter.Implementation
 			Task<BlobId>? blobStorePut = null;
 			if (putIntoBlobStore)
 			{
-				blobStorePut = _blobService.PutObjectAsync(ns, payload.GetView().ToArray(), blobHash, bucketHint: bucket, cancellationToken);
+				blobStorePut = _blobService.PutObjectAsync(ns, payload.GetView().ToArray(), blobHash, bucketHint: bucket, bypassCache: false, cancellationToken: cancellationToken);
 			}
 
 			await objectStorePut;

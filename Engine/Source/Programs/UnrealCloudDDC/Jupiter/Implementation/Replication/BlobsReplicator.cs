@@ -505,7 +505,7 @@ namespace Jupiter.Implementation
 
 			using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromStreamAsync(s, contentLength.Value, cancellationToken);
 
-			await _blobService.PutObjectAsync(ns, payload, blob, bucketHint: bucketHint, cancellationToken);
+			await _blobService.PutObjectAsync(ns, payload, blob, bucketHint: bucketHint, cancellationToken: cancellationToken);
 
 			return true;
 		}

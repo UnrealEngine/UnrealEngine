@@ -52,6 +52,7 @@ namespace Jupiter.Controllers
 		private readonly BufferedPayloadFactory _bufferedPayloadFactory;
 		private readonly IReferenceResolver _referenceResolver;
 		private readonly NginxRedirectHelper _nginxRedirectHelper;
+		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly IRequestHelper _requestHelper;
 		private readonly Tracer _tracer;
 
@@ -62,7 +63,7 @@ namespace Jupiter.Controllers
 		private readonly IBlobIndex _blobIndex;
 		private readonly IPeerStatusService _peerStatusService;
 
-		public ReferencesController(IRefService refService, IBlobService blobStore, IBlobIndex blobIndex, IPeerStatusService peerStatusService, IDiagnosticContext diagnosticContext, FormatResolver formatResolver, BufferedPayloadFactory bufferedPayloadFactory, IReferenceResolver referenceResolver, NginxRedirectHelper nginxRedirectHelper, IRequestHelper requestHelper, Tracer tracer, ILogger<ReferencesController> logger, IOptionsMonitor<UnrealCloudDDCSettings> settings)
+		public ReferencesController(IRefService refService, IBlobService blobStore, IBlobIndex blobIndex, IPeerStatusService peerStatusService, IDiagnosticContext diagnosticContext, FormatResolver formatResolver, BufferedPayloadFactory bufferedPayloadFactory, IReferenceResolver referenceResolver, NginxRedirectHelper nginxRedirectHelper, INamespacePolicyResolver namespacePolicyResolver, IRequestHelper requestHelper, Tracer tracer, ILogger<ReferencesController> logger, IOptionsMonitor<UnrealCloudDDCSettings> settings)
 		{
 			_refService = refService;
 			_blobStore = blobStore;
@@ -73,6 +74,7 @@ namespace Jupiter.Controllers
 			_bufferedPayloadFactory = bufferedPayloadFactory;
 			_referenceResolver = referenceResolver;
 			_nginxRedirectHelper = nginxRedirectHelper;
+			_namespacePolicyResolver = namespacePolicyResolver;
 			_requestHelper = requestHelper;
 			_tracer = tracer;
 			_logger = logger;
@@ -837,7 +839,7 @@ namespace Jupiter.Controllers
 						{
 							// TODO: define a scheme for how a json object specifies references
 
-							blobHeader = await _blobStore.PutObjectAsync(ns, payload, headerHash, bucketHint: bucket, HttpContext.RequestAborted);
+							blobHeader = await _blobStore.PutObjectAsync(ns, payload, headerHash, bucketHint: bucket, cancellationToken: HttpContext.RequestAborted);
 
 							// TODO: convert the json object into a compact binary instead
 							CbWriter writer = new CbWriter();
@@ -860,7 +862,7 @@ namespace Jupiter.Controllers
 						}
 					case MediaTypeNames.Application.Octet:
 						{
-							blobHeader = await _blobStore.PutObjectAsync(ns, payload, headerHash, bucketHint: bucket, HttpContext.RequestAborted);
+							blobHeader = await _blobStore.PutObjectAsync(ns, payload, headerHash, bucketHint: bucket, cancellationToken: HttpContext.RequestAborted);
 
 							CbWriter writer = new CbWriter();
 							writer.BeginObject();
@@ -943,7 +945,7 @@ namespace Jupiter.Controllers
 					}
 					else
 					{
-						await _blobStore.PutObjectAsync(ns, blob, BlobId.FromIoHash(entry.AttachmentHash), bucketHint: bucket, HttpContext.RequestAborted);
+						await _blobStore.PutObjectAsync(ns, blob, BlobId.FromIoHash(entry.AttachmentHash), bucketHint: bucket, cancellationToken: HttpContext.RequestAborted);
 					}
 				}
 			}
@@ -1072,26 +1074,26 @@ namespace Jupiter.Controllers
 
 			try
 			{
-
+				bool? bypassCache = _namespacePolicyResolver.GetPoliciesForNs(ns).BypassCacheOnWrite;
 				if (Request.ContentType == CustomMediaTypeNames.UnrealCompressedBuffer)
 				{
 					ContentId cid = ContentId.FromBlobIdentifier(id);
 					using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
 
-					ContentId identifier = await _blobStore.PutCompressedObjectAsync(ns, payload, cid, HttpContext.RequestServices, HttpContext.RequestAborted, bucketHint: bucket);
+					ContentId identifier = await _blobStore.PutCompressedObjectAsync(ns, payload, cid, HttpContext.RequestServices, bucketHint: bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
 
 					return Ok(new { Identifier = identifier.ToString() });
 				}
 				else if (Request.ContentType == MediaTypeNames.Application.Octet)
 				{
-					Uri? uri = await _blobStore.MaybePutObjectWithRedirectAsync(ns, id, bucketHint: bucket, HttpContext.RequestAborted);
+					Uri? uri = await _blobStore.MaybePutObjectWithRedirectAsync(ns, id, bucketHint: bucket, cancellationToken: HttpContext.RequestAborted);
 					if (uri != null)
 					{
 						return Ok(new BlobUploadResponse(id.ToString(), uri));
 					}
 					using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
 
-					BlobId identifier = await _blobStore.PutObjectAsync(ns, payload, id, bucketHint: bucket, HttpContext.RequestAborted);
+					BlobId identifier = await _blobStore.PutObjectAsync(ns, payload, id, bucketHint: bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
 					return Ok(new
 					{
 						Identifier = identifier.ToString()
