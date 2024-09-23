@@ -664,7 +664,7 @@ namespace uba
 			process.stats.resize(dataEnd - dataStart);
 			memcpy(process.stats.data(), dataStart, dataEnd - dataStart);
 
-			if (out.version >= 34)
+			if (out.version >= 35)
 				process.breadcrumbs = reader.ReadString();
 
 			process.exitCode = 0u;
