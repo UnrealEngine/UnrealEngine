@@ -15,7 +15,6 @@ namespace Jupiter.Controllers
 {
 	[ApiController]
 	[Route("api/v1/admin")]
-	[InternalApiFilter]
 	[Authorize]
 	public class AdminController : Controller
 	{
@@ -69,7 +68,7 @@ namespace Jupiter.Controllers
 		{
 			ActionResult? result = await _requestHelper.HasAccessForGlobalOperationsAsync(User, new[] { JupiterAclAction.AdminAction });
 			if (result != null)
-			{
+			{	
 				return result;
 			}
 
