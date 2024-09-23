@@ -13,17 +13,17 @@
 // for the issue of uLangCore not depending on UE core, which is where
 // the AutoRTFM runtime currently resides (#jira SOL-5747)
 #if UE_AUTORTFM
-extern "C" void autortfm_open(void (*work)(void* arg), void* arg);
 extern "C" bool autortfm_is_transactional(void);
 extern "C" bool autortfm_is_closed(void);
 extern "C" void autortfm_push_on_abort_handler(const void* key, void (*work)(void* arg), void* arg);
 extern "C" void autortfm_pop_on_abort_handler(const void* key);
+#define UE_AUTORTFM_ALWAYS_OPEN [[clang::autortfm_always_open, clang::noinline]]
 #else
-inline void autortfm_open(void (*work)(void* arg), void* arg) { work(arg); }
 inline bool autortfm_is_transactional(void) { return false; }
 inline bool autortfm_is_closed(void) { return false; }
 inline void autortfm_push_on_abort_handler(const void* key, void (*work)(void* arg), void* arg) { }
 inline void autortfm_pop_on_abort_handler(const void* key) { }
+#define UE_AUTORTFM_ALWAYS_OPEN
 #endif
 
 // The way to access the control registers, and what should go
@@ -34,11 +34,13 @@ inline void autortfm_pop_on_abort_handler(const void* key) { }
 
 #include <pmmintrin.h>
 
-static uint32_t ReadFloatingPointState()
+UE_AUTORTFM_ALWAYS_OPEN
+static void ReadFloatingPointState(uint32_t* State)
 {
-    return _mm_getcsr();
+    *State = _mm_getcsr();
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 static void WriteFloatingPointState(uint32_t State)
 {
     _mm_setcsr(State);
@@ -58,14 +60,16 @@ static constexpr uint32_t ProblematicFloatingPointState = _MM_MASK_MASK | _MM_RO
 // With VC++, there are intrinsics
 #include <intrin.h>
 
-static uint32_t ReadFloatingPointState()
+UE_AUTORTFM_ALWAYS_OPEN
+static void ReadFloatingPointState(uint32_t* State)
 {
     // The system register read/write instructions use 64-bit registers,
     // but the actual register in AArch64 is defined to be 32-bit in the
     // ARMv8 ARM.
-    return (uint32_t)_ReadStatusReg(ARM64_FPCR);
+    State = static_cast<uint32_t>(_ReadStatusReg(ARM64_FPCR));
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 static void WriteFloatingPointState(uint32_t State)
 {
     _WriteStatusReg(ARM64_FPCR, State);
@@ -73,16 +77,18 @@ static void WriteFloatingPointState(uint32_t State)
 
 #elif defined(__GNUC__) || defined(__clang__)
 
-static uint32_t ReadFloatingPointState()
+UE_AUTORTFM_ALWAYS_OPEN
+static void ReadFloatingPointState(uint32_t* State)
 {
     uint64_t Value;
     // The system register read/write instructions use 64-bit registers,
     // but the actual register in AArch64 is defined to be 32-bit in the
     // ARMv8 ARM.
     __asm__ volatile("mrs %0, fpcr" : "=r"(Value));
-    return (uint32_t)Value;
+    State = static_cast<uint32_t>(Value);
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 static void WriteFloatingPointState(uint32_t State)
 {
     uint64_t State64 = State; // Actual reg is 32b, instruction wants a 64b reg
@@ -111,19 +117,10 @@ static constexpr uint32_t ProblematicFloatingPointState = 0x01c00000;
 namespace uLang
 {
 
-uint32_t ReadFloatingPointStateAutoRTFMSafe()
-{
-    uint32_t State = 0;
-
-    // #jira SOL-5747 - make this an AutoRTFM::Open instead.
-    autortfm_open([](void* Arg) { *reinterpret_cast<uint32_t*>(Arg) = ReadFloatingPointState(); }, &State);
-
-    return State;
-}
-
 void AssertExpectedFloatingPointState()
 {
-    const uint32_t CurrentState = ReadFloatingPointStateAutoRTFMSafe();
+    uint32_t CurrentState = 0;
+    ReadFloatingPointState(&CurrentState);
     const uint32_t CurrentStateMasked = CurrentState & FloatingPointStateCheckMask;
     const uint32_t DesiredStateMasked = DesiredFloatingPointState & FloatingPointStateCheckMask;
     ULANG_ASSERTF(CurrentStateMasked == DesiredStateMasked, "Unsupported floating-point state set");
@@ -139,24 +136,24 @@ void SetProblematicFloatingPointStateForTesting()
 
 CFloatStateSaveRestore::CFloatStateSaveRestore()
 {
-    _SavedState = ReadFloatingPointStateAutoRTFMSafe();
-
-    // #jira SOL-5747 - make this an AutoRTFM::Open instead.
-    autortfm_open([](void*) { WriteFloatingPointState(DesiredFloatingPointState); }, nullptr);
+    ReadFloatingPointState(&_SavedState);
+    WriteFloatingPointState(DesiredFloatingPointState);
 
     // #jira SOL-5747 - remove this when AutoRTFM::PushOnAbortHandler is used below.
     if (autortfm_is_closed())
     {
         // #jira SOL-5747 - make this an AutoRTFM::PushOnAbortHandler instead.
         // Fine to save the address of _SavedState, because the on-abort handler will only survive until the destructor is called.
-        autortfm_push_on_abort_handler(this, [](void* Arg) { WriteFloatingPointState(*reinterpret_cast<uint32_t*>(Arg)); }, &_SavedState);
+        autortfm_push_on_abort_handler(this, [](void* Arg)
+        { 
+            WriteFloatingPointState(*reinterpret_cast<uint32_t*>(Arg));
+        }, &_SavedState);
     }
 }
 
 CFloatStateSaveRestore::~CFloatStateSaveRestore()
 {
-    // #jira SOL-5747 - make this an AutoRTFM::Open instead.
-    autortfm_open([](void* Arg) { WriteFloatingPointState(*reinterpret_cast<uint32_t*>(Arg)); }, &_SavedState);
+    WriteFloatingPointState(_SavedState);
 
     // #jira SOL-5747 - remove this when AutoRTFM::PopOnAbortHandler is used below.
     if (autortfm_is_closed())
