@@ -48,7 +48,7 @@ void SampleLight(float3 TranslatedWorldPosition, float3 CameraVector, float Dist
 		Newline(Debug.Context);
 		Print(Debug.Context, LocalLightData.LightSceneId, Select(LocalLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
 		Print(Debug.Context, LocalLightIndex, Select(LocalLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
-		Print(Debug.Context, SampleWeight);
+		Print(Debug.Context, SampleWeight, Select(SampleWeight > VolumeMinSampleWeight, FontWhite, FontGrey));
 	}
 	#endif
 
