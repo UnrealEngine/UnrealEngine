@@ -3846,14 +3846,14 @@ float3 GetMaterialPreviousWorldPositionOffset(FMaterialVertexParameters Paramete
 }
 
 // .rgb:SubsurfaceColor, .a:SSProfileId in 0..1 range
-half4 GetMaterialSubsurfaceDataRaw(FPixelMaterialInputs PixelMaterialInputs)
+MaterialFloat4 GetMaterialSubsurfaceDataRaw(FPixelMaterialInputs PixelMaterialInputs)
 {
 	return PixelMaterialInputs.Subsurface;
 }
 
-half4 GetMaterialSubsurfaceData(FPixelMaterialInputs PixelMaterialInputs)
+MaterialFloat4 GetMaterialSubsurfaceData(FPixelMaterialInputs PixelMaterialInputs)
 {
-	half4 OutSubsurface = GetMaterialSubsurfaceDataRaw(PixelMaterialInputs);
+	MaterialFloat4 OutSubsurface = GetMaterialSubsurfaceDataRaw(PixelMaterialInputs);
 	OutSubsurface.rgb = saturate(OutSubsurface.rgb);
 	return OutSubsurface;
 }

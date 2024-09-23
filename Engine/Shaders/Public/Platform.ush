@@ -321,7 +321,7 @@
 #define FORCE_FLOATS 0
 #endif
 
-#if COMPILER_DXC && !FORCE_FLOATS && (ES3_1_PROFILE || METAL_PROFILE)
+#if COMPILER_DXC && !FORCE_FLOATS && (ES3_1_PROFILE || METAL_PROFILE || VULKAN_PROFILE_SM5)
 	#pragma dxc diagnostic ignored "-Wconversion"
 #endif
 
@@ -334,7 +334,7 @@
 	#define half3x3 min16float3x3
 	#define half3x4 min16float3x4
 	#define half4x4 min16float4x4
-#elif ((!(ES3_1_PROFILE || METAL_PROFILE)) && !PLATFORM_SUPPORTS_REAL_TYPES) || FORCE_FLOATS
+#elif ((!(ES3_1_PROFILE || METAL_PROFILE || VULKAN_PROFILE_SM5)) && !PLATFORM_SUPPORTS_REAL_TYPES) || FORCE_FLOATS
 	// Always use floats when using the ES3/METAL compiler, because platforms not optimized for lower precision, 
 	// And we don't want potential side effects on other platforms
 	#define half float
@@ -353,7 +353,7 @@
 	#define fixed3x3 float3x3
 	#define fixed4x4 float4x4
 	#define fixed4x3 float4x3
-#elif (VULKAN_PROFILE) || (COMPILER_GLSL_ES3_1 && !(COMPILER_HLSLCC && COMPILER_HLSLCC == 1))
+#elif (VULKAN_PROFILE || VULKAN_PROFILE_SM5) || (COMPILER_GLSL_ES3_1 && !(COMPILER_HLSLCC && COMPILER_HLSLCC == 1))
 	// For VULKAN and OPENGL ES31 use RelaxedPrecision for half floats
 	#define half min16float
 	#define half2 min16float2
@@ -697,7 +697,7 @@ void ShaderYield()
 #define COMPILER_SUPPORTS_MED3 0
 #endif
 
-#if ES3_1_PROFILE && !METAL_PROFILE
+#if (ES3_1_PROFILE && !METAL_PROFILE) || VULKAN_PROFILE_SM5
 #define HALF_TYPE half
 #define HALF2_TYPE half2
 #define HALF3_TYPE half3
