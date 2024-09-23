@@ -380,6 +380,8 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 		ActiveCoreCount += MachineCoreCount;
 	}
 
+	ON_SCOPE_EXIT{ EstimatedCoreCount -= MachineCoreCount; ActiveCoreCount -= MachineCoreCount; };
+
 	uint32 callCounter = 0; // TODO: This should react on the listen string instead of waiting for two text messages :)
 
 	while (Agent->IsValid() && !ShouldExit.Wait(100))
@@ -404,7 +406,4 @@ void FUbaHordeAgentManager::ThreadAgent(FHordeAgentWrapper& Wrapper)
 			}
 		}
 	}
-
-	ActiveCoreCount -= MachineCoreCount;
-	EstimatedCoreCount -= MachineCoreCount;
 }

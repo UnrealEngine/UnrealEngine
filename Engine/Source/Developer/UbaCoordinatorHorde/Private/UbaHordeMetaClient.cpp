@@ -102,6 +102,9 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 
 			FString OsFamily(TEXT("UNKNOWN-OS"));
 
+			uint16 LogicalCores = 0;
+			uint16 PhysicalCores = 0;
+
 			if (TSharedPtr<FJsonValue> PropertiesValue = OutJson->AsObject()->TryGetField(TEXT("properties")))
 			{
 				for (const TSharedPtr<FJsonValue>& PropertyEntryValue : PropertiesValue->AsArray())
@@ -116,9 +119,26 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 					}
 					if (PropertyElementString.StartsWith(TEXT("LogicalCores=")))
 					{
-						Info.LogicalCores = (uint16)FCString::Atoi(*PropertyElementString + 13);
+						LogicalCores = (uint16)FCString::Atoi(*PropertyElementString + 13);
+					}
+					if (PropertyElementString.StartsWith(TEXT("PhysicalCores=")))
+					{
+						PhysicalCores = (uint16)FCString::Atoi(*PropertyElementString + 14);
 					}
 				}
+			}
+
+			if (LogicalCores)
+			{
+				Info.LogicalCores = LogicalCores;
+			}
+			else if (PhysicalCores)
+			{
+				Info.LogicalCores = PhysicalCores * 2;
+			}
+			else
+			{
+				Info.LogicalCores = 16; // Wild guess
 			}
 
 			FString NonceString = NonceValue->AsString();
