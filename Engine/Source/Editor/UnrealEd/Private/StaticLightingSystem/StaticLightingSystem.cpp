@@ -466,7 +466,7 @@ void FStaticLightingManager::FinishLightingBuild()
 	// Verify if new MapBuildDataIDs were created during the build and mark their object's package dirty
 	for (UStaticMeshComponent* StaticMeshComponent : TObjectRange<UStaticMeshComponent>())
 	{
-		if (StaticMeshComponent->IsTemplate())
+		if (StaticMeshComponent->IsTemplate() || !StaticMeshComponent->HasStaticLighting())
 		{
 			continue;
 		}
