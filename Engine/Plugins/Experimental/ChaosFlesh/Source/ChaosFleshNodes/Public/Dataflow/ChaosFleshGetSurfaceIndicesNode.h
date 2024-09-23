@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Dataflow/DataflowCore.h"
 #include "Dataflow/DataflowEngine.h"
-
+#include "Dataflow/DataflowSelection.h"
 #include "ChaosFleshGetSurfaceIndicesNode.generated.h"
 
 USTRUCT(meta = (DataflowFlesh))
@@ -22,15 +22,15 @@ public:
 	UPROPERTY(meta = (DataflowInput, DisplayName = "GeometryGroupGuidsIn"))
 	TArray<FString> GeometryGroupGuidsIn;
 
-	UPROPERTY(meta = (DataflowOutput, DisplayName = "SurfaceIndicesOut"))
-	TArray<int32> SurfaceIndicesOut;
+	UPROPERTY(meta = (DataflowOutput, DisplayName = "SurfaceVertexSelection"))
+	FDataflowVertexSelection SurfaceVertexSelection;
 
 	FGetSurfaceIndicesNode(const Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
 	{
 		RegisterInputConnection(&Collection);
 		RegisterInputConnection(&GeometryGroupGuidsIn);
-		RegisterOutputConnection(&SurfaceIndicesOut);
+		RegisterOutputConnection(&SurfaceVertexSelection);
 	}
 
 	virtual void Evaluate(Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
