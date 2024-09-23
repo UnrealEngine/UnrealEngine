@@ -51,7 +51,7 @@ namespace uba
 		void SetMaxRemoteProcessCount(u32 count);
 
 		// Report an external process just to get it visible in the trace stream/visualizer. Returns an unique id that should be sent in to EndExternalProcess
-		u32 BeginExternalProcess(const tchar* description);
+		u32 BeginExternalProcess(const tchar* description, const tchar* breadcrumbs = TC(""));
 
 		// End external process.
 		void EndExternalProcess(u32 id, u32 exitCode);

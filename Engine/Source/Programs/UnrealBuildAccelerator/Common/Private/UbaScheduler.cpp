@@ -529,6 +529,7 @@ namespace uba
 			outNextProcess.workingDir = si.workingDir;
 			outNextProcess.description = si.description;
 			outNextProcess.logFile = si.logFile;
+			outNextProcess.breadcrumbs = si.breadcrumbs;
 
 			#if UBA_DEBUG
 			auto PrepPath = [this](StringBufferBase& out, const ProcessStartInfo& psi)

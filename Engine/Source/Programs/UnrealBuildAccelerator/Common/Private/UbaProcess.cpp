@@ -1217,7 +1217,7 @@ namespace uba
 		StringBuffer<> reason;
 		reader.ReadString(reason);
 		bool resetStats = reader.ReadBool();
-		bool result = m_session.UpdateEnvironment(*this, reason.data, resetStats);
+		bool result = m_session.UpdateEnvironment(*this, reason, resetStats);
 		writer.WriteBool(result);
 		return true;
 	}

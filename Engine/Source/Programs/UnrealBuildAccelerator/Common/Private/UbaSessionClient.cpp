@@ -2063,7 +2063,7 @@ namespace uba
 		return success;
 	}
 
-	bool SessionClient::UpdateEnvironment(ProcessImpl& process, const tchar* reason, bool resetStats)
+	bool SessionClient::UpdateEnvironment(ProcessImpl& process, const StringView& reason, bool resetStats)
 	{
 		StackBinaryReader<SendMaxSize> reader;
 

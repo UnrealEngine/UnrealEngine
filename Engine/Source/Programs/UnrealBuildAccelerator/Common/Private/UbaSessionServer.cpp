@@ -464,10 +464,10 @@ namespace uba
 		m_maxRemoteProcessCount.exchange(count);
 	}
 
-	u32 SessionServer::BeginExternalProcess(const tchar* description)
+	u32 SessionServer::BeginExternalProcess(const tchar* description, const tchar* breadcrumbs)
 	{
 		u32 processId = CreateProcessId();
-		m_trace.ProcessAdded(0, processId, description);
+		m_trace.ProcessAdded(0, processId, ToView(description), ToView(breadcrumbs));
 		return processId;
 	}
 
@@ -476,7 +476,7 @@ namespace uba
 		StackBinaryWriter<1024> statsWriter;
 		ProcessStats processStats;
 		processStats.Write(statsWriter);
-		m_trace.ProcessExited(id, exitCode, statsWriter.GetData(), statsWriter.GetPosition(), Vector<ProcessLogLine>(), TC(""));
+		m_trace.ProcessExited(id, exitCode, statsWriter.GetData(), statsWriter.GetPosition(), Vector<ProcessLogLine>());
 	}
 
 	void SessionServer::UpdateProgress(u32 processesTotal, u32 processesDone, u32 errorCount)
@@ -1245,7 +1245,7 @@ namespace uba
 		u32 id = process.m_processId;
 		Vector<ProcessLogLine> emptyLines;
 		auto& logLines = (exitCode != 0 || m_detailedTrace) ? process.m_logLines : emptyLines;
-		m_trace.ProcessExited(id, exitCode, reader.GetPositionData(), reader.GetLeft(), logLines, process.GetStartInfo().breadcrumbs);
+		m_trace.ProcessExited(id, exitCode, reader.GetPositionData(), reader.GetLeft(), logLines);
 
 		ProcessStats processStats;
 		processStats.Read(reader, ~0u);
@@ -1423,7 +1423,7 @@ namespace uba
 
 		StringBuffer<> reason;
 		reader.ReadString(reason);
-		m_trace.ProcessEnvironmentUpdated(processId, reason.data, reader.GetPositionData(), reader.GetLeft(), h.GetStartInfo().breadcrumbs);
+		m_trace.ProcessEnvironmentUpdated(processId, reason, reader.GetPositionData(), reader.GetLeft(), ToView(h.GetStartInfo().breadcrumbs));
 		return true;
 	}
 
@@ -1794,7 +1794,7 @@ namespace uba
 			SessionStats().Write(writer);
 			StorageStats().Write(writer);
 			KernelStats().Write(writer);
-			m_trace.ProcessExited(process->m_processId, process->m_exitCode, writer.GetData(), writer.GetPosition(), Vector<ProcessLogLine>(), process->GetStartInfo().breadcrumbs);
+			m_trace.ProcessExited(process->m_processId, process->m_exitCode, writer.GetData(), writer.GetPosition(), Vector<ProcessLogLine>());
 
 			m_logger.Warning(TC("Cancelling remote active processes has not been tested. Notify devs"));
 

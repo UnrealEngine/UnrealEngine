@@ -541,6 +541,10 @@ namespace uba
 			StringBuffer<> desc;
 			reader.ReadString(desc);
 
+			TString breadcrumbs;
+			if (out.version >= 35)
+				breadcrumbs = reader.ReadString();
+
 			if (out.version < 15)
 			{
 				time = reader.Read7BitEncoded();
@@ -551,7 +555,7 @@ namespace uba
 				}
 			}
 
-			ProcessBegin(out, sessionIndex, id, time, desc.data);
+			ProcessBegin(out, sessionIndex, id, time, desc, breadcrumbs);
 			break;
 		}
 		case TraceType_ProcessExited:
@@ -601,7 +605,7 @@ namespace uba
 			process.stats.resize(dataEnd - dataStart);
 			memcpy(process.stats.data(), dataStart, dataEnd - dataStart);
 
-			if (out.version >= 34)
+			if (out.version >= 34 && out.version < 35)
 				process.breadcrumbs = reader.ReadString();
 
 			process.createFilesTime = processStats.createFile.time;
@@ -664,8 +668,9 @@ namespace uba
 			process.stats.resize(dataEnd - dataStart);
 			memcpy(process.stats.data(), dataStart, dataEnd - dataStart);
 
+			TString breadcrumbs;
 			if (out.version >= 35)
-				process.breadcrumbs = reader.ReadString();
+				breadcrumbs = reader.ReadString();
 
 			process.exitCode = 0u;
 			process.stop = time;
@@ -677,6 +682,7 @@ namespace uba
 			m_activeProcesses[processId].processIndex = u32(processes.size() - 1);
 			process2.id = processId;
 			process2.description = reason.data;
+			process2.breadcrumbs = breadcrumbs;
 			process2.start = time;
 			process2.stop = ~u64(0);
 			process2.exitCode = ~0u;
@@ -1021,7 +1027,7 @@ namespace uba
 			u32 id = u32(reader.Read7BitEncoded());
 			StringBuffer<> desc;
 			reader.ReadString(desc);
-			ProcessBegin(out, 0, id, time, desc.data)->cacheFetch = true;
+			ProcessBegin(out, 0, id, time, desc, StringView())->cacheFetch = true;
 			break;
 		}
 		case TraceType_CacheEndFetch:
@@ -1145,7 +1151,7 @@ namespace uba
 		return nullptr;
 	}
 
-	TraceView::Process* TraceReader::ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, const tchar* description)
+	TraceView::Process* TraceReader::ProcessBegin(TraceView& out, u32 sessionIndex, u32 id, u64 time, const StringView& description, const StringView& breadcrumbs)
 	{
 		TraceView::Processor* processor = nullptr;
 		TraceView::Session& session = GetSession(out, sessionIndex);
@@ -1176,7 +1182,8 @@ namespace uba
 		++out.totalProcessActiveCount;
 
 		process.id = id;
-		process.description = description;
+		process.description = description.data;
+		process.breadcrumbs = breadcrumbs.data;
 		process.start = time;
 		process.stop = ~u64(0);
 		process.exitCode = ~0u;

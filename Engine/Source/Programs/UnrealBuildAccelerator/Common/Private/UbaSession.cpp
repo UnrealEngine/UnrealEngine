@@ -1485,8 +1485,9 @@ namespace uba
 	{
 		u32 processId = process.GetId();
 
+		auto& startInfo = process.GetStartInfo();
 		if (!process.IsChild() || m_traceChildProcesses)
-			m_trace.ProcessAdded(sessionId, processId, process.GetStartInfo().GetDescription());
+			m_trace.ProcessAdded(sessionId, processId, ToView(startInfo.GetDescription()), ToView(startInfo.breadcrumbs));
 
 		SCOPED_WRITE_LOCK(m_processesLock, lock);
 		bool success = m_processes.try_emplace(processId, ProcessHandle(&process)).second;
@@ -1512,7 +1513,7 @@ namespace uba
 			u32 exitCode = process.GetExitCode();
 			Vector<ProcessLogLine> emptyLines;
 			auto& logLines = (exitCode != 0 || m_detailedTrace) ? process.m_logLines : emptyLines;
-			m_trace.ProcessExited(id, exitCode, writer.GetData(), writer.GetPosition(), logLines, process.GetStartInfo().breadcrumbs);
+			m_trace.ProcessExited(id, exitCode, writer.GetData(), writer.GetPosition(), logLines);
 			SCOPED_WRITE_LOCK(m_processStatsLock, lock);
 			m_processStats.Add(process.m_processStats);
 			m_stats.Add(process.m_sessionStats);
@@ -2355,7 +2356,7 @@ namespace uba
 		if (!outNewProcess)
 			return true;
 
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description.c_str(), statsReader.GetPositionData(), statsReader.GetLeft(), process.GetStartInfo().breadcrumbs);
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description, statsReader.GetPositionData(), statsReader.GetLeft(), outNextProcess.breadcrumbs);
 
 		return true;
 	}
@@ -2431,7 +2432,7 @@ namespace uba
 		return true;
 	}
 
-	bool Session::UpdateEnvironment(ProcessImpl& process, const tchar* reason, bool resetStats)
+	bool Session::UpdateEnvironment(ProcessImpl& process, const StringView& reason, bool resetStats)
 	{
 		if (!resetStats)
 			return true;
@@ -2440,7 +2441,7 @@ namespace uba
 		process.m_processStats.Write(writer);
 		process.m_storageStats.Write(writer);
 		process.m_kernelStats.Write(writer);
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), reason, writer.GetData(), writer.GetPosition(), process.GetStartInfo().breadcrumbs);
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), reason, writer.GetData(), writer.GetPosition(), ToView(process.GetStartInfo().breadcrumbs));
 		process.m_processStats = {};
 		process.m_storageStats = {};
 		process.m_kernelStats = {};
