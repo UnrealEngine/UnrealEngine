@@ -97,26 +97,26 @@ bool TTransform<T>::InitFromString( const FString& Source )
 template<typename T>
 TTransform<T> TTransform<T>::GetRelativeTransformReverse(const TTransform<T>& Other) const
 {
-	// A (-1) * B = VQS(B)(VQS (A)(-1))
+	// A(-1) * B = VQS(B) * VQS(A)(-1)
 	// 
-	// Scale = S(B)/S(A)
+	// Scale = S(B) / S(A)
 	// Rotation = Q(B) * Q(A)(-1)
-	// Translation = T(B)-S(B)/S(A) *[Q(B)*Q(A)(-1)*T(A)*Q(A)*Q(B)(-1)]
+	// Translation = T(B) - [Q(B) * Q(A)(-1) * S(B)/S(A) * T(A) * Q(A) * Q(B)(-1)]
 	// where A = this, and B = Other
 	TTransform<T> Result;
 
 	TVector<T> SafeRecipScale3D = GetSafeScaleReciprocal(Scale3D);
-	Result.Scale3D = Other.Scale3D*SafeRecipScale3D;	
+	Result.Scale3D = Other.Scale3D * SafeRecipScale3D;
 
-	Result.Rotation = Other.Rotation*Rotation.Inverse();
+	Result.Rotation = Other.Rotation * Rotation.Inverse();
 
-	Result.Translation = Other.Translation - Result.Scale3D * ( Result.Rotation * Translation );
+	Result.Translation = Other.Translation - (Result.Rotation * (Result.Scale3D * Translation));
 
 #if DEBUG_INVERSE_TRANSFORM
 	TMatrix<T> AM = ToMatrixWithScale();
 	TMatrix<T> BM = Other.ToMatrixWithScale();
 
-	Result.DebugEqualMatrix(AM.InverseFast() *  BM);
+	Result.DebugEqualMatrix(AM.InverseFast() * BM);
 #endif
 
 	return Result;

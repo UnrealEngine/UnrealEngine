@@ -1522,6 +1522,34 @@ FORCENOINLINE void TestVectorExpLogFunctions()
 	}
 }
 
+template<typename TransformType>
+FORCENOINLINE void TestTransformFunctions()
+{
+	using FloatType = typename TransformType::FReal;
+	using VectorType = UE::Math::TVector<FloatType>;
+	using RotatorType = UE::Math::TRotator<FloatType>;
+	using Matrix44Type = UE::Math::TMatrix<FloatType>;
+
+	// Negative scale isn't behaving nicely with FTransform, stick to positive non-uniform for now
+	VectorType ScaleA(2.5f, 0.5f, 1.2f);
+	VectorType ScaleB(2.215f, 0.75f, 1.215f);
+
+	VectorType TranslationA(10.34f, -188.1f, 0.017f);
+	VectorType TranslationB(-110.354f, 18.16f, 0.17017f);
+
+	RotatorType RotationA(19.5f, 71.81f, 0.18f);
+	RotatorType RotationB(-13.5f, 1.781f, 7.18f);
+
+	TransformType TransformA(RotationA, TranslationA, ScaleA);
+	TransformType TransformB(RotationB, TranslationB, ScaleB);
+
+	TransformType TransformAB = TransformA * TransformB;
+
+	TransformType ExpectedTransformB = TransformA.GetRelativeTransformReverse(TransformAB);
+
+	LogTest<FloatType>(TEXT("FTransform::GetRelativeTransformReverse"), ExpectedTransformB.Equals(TransformB));
+}
+
 
 bool RunDoubleVectorTest()
 {
@@ -2197,6 +2225,8 @@ bool RunDoubleVectorTest()
 		LogTest<double>(TEXT("VectorTransformVector"), TestVectorsEqual(V1, V2, 1e-8));
 	}
 
+	// FTransform
+	TestTransformFunctions<FTransform3d>();
 
 	// Quat / Rotator conversion to vectors, matrices
 	{
@@ -3053,6 +3083,9 @@ TEST_CASE_NAMED(FVectorRegisterAbstractionTest, "System::Core::Math::Vector Regi
 		V2 = TestVectorTransformVector(V0, &M1);
 		LogTest<float>(TEXT("VectorTransformVector"), TestVectorsEqual(V1, V2, 1e-8f));
 	}
+
+	// FTransform
+	TestTransformFunctions<FTransform3f>();
 
 	// NaN / Inf tests
 	SetScratch(0.0f, 0.0f, 0.0f, 0.0f);

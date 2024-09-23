@@ -104,39 +104,39 @@ bool TTransform<T>::InitFromString( const FString& Source )
 template<typename T>
 TTransform<T> TTransform<T>::GetRelativeTransformReverse(const TTransform<T>& Other) const
 {
-	// A (-1) * B = VQS(B)(VQS (A)(-1))
+	// A(-1) * B = VQS(B) * VQS(A)(-1)
 	// 
-	// Scale = S(B)/S(A)
+	// Scale = S(B) / S(A)
 	// Rotation = Q(B) * Q(A)(-1)
-	// Translation = T(B)-S(B)/S(A) *[Q(B)*Q(A)(-1)*T(A)*Q(A)*Q(B)(-1)]
+	// Translation = T(B) - [Q(B) * Q(A)(-1) * S(B)/S(A) * T(A) * Q(A) * Q(B)(-1)]
 	// where A = this, and B = Other
 	TTransform<T> Result;
 
-	// Scale = S(B)/S(A)	
-	TransformVectorRegister VSafeScale3D	= VectorSet_W0(GetSafeScaleReciprocal(Scale3D));
+	// Scale = S(B) / S(A)
+	TransformVectorRegister VSafeScale3D = VectorSet_W0(GetSafeScaleReciprocal(Scale3D));
 	TransformVectorRegister VScale3D = VectorMultiply(Other.Scale3D, VSafeScale3D);
-	
-	// Rotation = Q(B) * Q(A)(-1)	
+
+	// Rotation = Q(B) * Q(A)(-1)
 	TransformVectorRegister VInverseRot = VectorQuaternionInverse(Rotation);
-	TransformVectorRegister VRotation = VectorQuaternionMultiply2(Other.Rotation, VInverseRot );
-	
-	// RotatedTranslation
-	TransformVectorRegister VR = VectorQuaternionRotateVector(VRotation, Translation);
+	TransformVectorRegister VRotation = VectorQuaternionMultiply2(Other.Rotation, VInverseRot);
 
-	// Translation = T(B)-S(B)/S(A) *[Q(B)*Q(A)(-1)*T(A)*Q(A)*Q(B)(-1)]	
-	TransformVectorRegister VTranslation = VectorSet_W0(VectorNegateMultiplyAdd(VScale3D, VR, Other.Translation));
+	// RotatedScaledTranslation
+	TransformVectorRegister VRS = VectorQuaternionRotateVector(VRotation, VectorMultiply(VScale3D, Translation));
 
-	Result.Scale3D = VScale3D;	
+	// Translation = T(B) - [Q(B) * Q(A)(-1) * S(B)/S(A) * T(A) * Q(A) * Q(B)(-1)]
+	TransformVectorRegister VTranslation = VectorSet_W0(VectorSubtract(Other.Translation, VRS));
+
+	Result.Scale3D = VScale3D;
 	Result.Translation = VTranslation;
 	Result.Rotation = VRotation;
 		
-	Result.DiagnosticCheckNaN_All(); 
+	Result.DiagnosticCheckNaN_All();
 
 #if DEBUG_INVERSE_TRANSFORM
 	TMatrix<T> AM = ToMatrixWithScale();
 	TMatrix<T> BM = Other.ToMatrixWithScale();
 
-	Result.DebugEqualMatrix(AM.InverseFast() *  BM);
+	Result.DebugEqualMatrix(AM.InverseFast() * BM);
 #endif
 
 	return Result;
