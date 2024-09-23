@@ -261,18 +261,19 @@ bool DoesLightAffectCardPageUVRange(FLumenLight LumenLight, FLumenCardPageData C
 RWStructuredBuffer<uint> RWLightTileAllocator;
 RWStructuredBuffer<uint2> RWLightTiles;
 RWStructuredBuffer<uint> RWLightTileAllocatorPerLight;
-RWStructuredBuffer<uint> RWLightAllocatorPerTile;
 RWStructuredBuffer<uint> RWLightTileAllocatorForPerCardTileDispatch;
 RWStructuredBuffer<uint> RWLightTileOffsetNumPerCardTile;
 
 uint MaxLightsPerTile;
 uint NumLights;
 uint NumViews;
+int bUseLightTilesPerLightType;
 
 struct FLightSample
 {
 	float Weight;
 	uint LightIndex;
+	uint LightType; // 0:standalone, 1:point, 2:spot, 3:rect
 	bool bHasShadowMask;
 };
 
@@ -294,9 +295,9 @@ FLightSampleAccumulator InitLightSampleAccumulator()
 uint PackLightSample(FLightSample LightSample)
 {
 	uint PackedLightSample = LightSample.LightIndex & 0x3FFF;
-	PackedLightSample |= LightSample.bHasShadowMask ? 0x4000 : 0;
-	PackedLightSample |= 0x8000; // bValid
-	PackedLightSample |= asuint(LightSample.Weight) & 0xFFFF0000;
+	PackedLightSample |= (LightSample.LightType << 14u) & 0xC000;
+	PackedLightSample |= LightSample.bHasShadowMask ? 0x10000 : 0;
+	PackedLightSample |= (asuint(LightSample.Weight) << 1u) & 0xFFFE0000;
 	return PackedLightSample;
 }
 
@@ -304,7 +305,8 @@ FLightSample UnpackLightSample(uint PackedLightSample)
 {
 	FLightSample LightSample = (FLightSample)0;
 	LightSample.LightIndex = PackedLightSample & 0x3FFF;
-	LightSample.bHasShadowMask = PackedLightSample & 0x4000 ? true : false;
+	LightSample.LightType = BitFieldExtractU32(PackedLightSample, 2, 14);
+	LightSample.bHasShadowMask = PackedLightSample & 0x10000 ? true : false;
 	LightSample.Weight = 0.0f;
 	return LightSample;
 }
@@ -416,6 +418,7 @@ void BuildLightTilesCS(
 						FLightSample LightSample;
 						LightSample.Weight = GetLightWeight(LumenLight, TranslatedWorldPosition);
 						LightSample.LightIndex = LightIndex;
+						LightSample.LightType = LumenLight.bIsStandaloneLight ? 0 : LumenLight.Type;
 						LightSample.bHasShadowMask = LumenLight.bHasShadowMask;
 						AddLightSample(LightSampleAccumulator, LightSample);
 					}
@@ -448,9 +451,13 @@ void BuildLightTilesCS(
 				LightTile.bHasShadowMask = LightSample.bHasShadowMask;
 				LightTile.CardTileIndex = CardTileIndex;
 				LightTile.CulledLightIndex = LightSampleIndex;
+				LightTile.LightType = LightSample.LightType;
 				RWLightTiles[LightTileOffset + LightSampleIndex] = PackLightTileForCompactionPass(LightTile);
 
-				InterlockedAdd(RWLightTileAllocatorPerLight[LightSample.LightIndex * NumViews + ViewIndex], 1);
+				uint SlotIndex = bUseLightTilesPerLightType != 0 && LightSample.LightType > 0 ?
+					LightSample.LightType - 1 :
+					NUM_BATCHABLE_LIGHT_TYPES + LightSample.LightIndex;
+				InterlockedAdd(RWLightTileAllocatorPerLight[SlotIndex * NumViews + ViewIndex], 1);
 			}
 
 			if (NumPackedLightSamples > 0)
@@ -484,8 +491,18 @@ void ComputeLightTileOffsetsPerLightCS(uint3 DispatchThreadId : SV_DispatchThrea
 		{			
 			for (uint LightIndex = 0; LightIndex < NumLights; ++LightIndex)
 			{
-				RWLightTileOffsetsPerLight[LightIndex * NumViews + ViewIndex] = TileOffset;
-				TileOffset += LightTileAllocatorPerLight[LightIndex * NumViews + ViewIndex];
+				uint Index = NUM_BATCHABLE_LIGHT_TYPES + LightIndex;
+				RWLightTileOffsetsPerLight[Index * NumViews + ViewIndex] = TileOffset;
+				TileOffset += LightTileAllocatorPerLight[Index * NumViews + ViewIndex];
+			}
+		}
+
+		for (uint ViewIndex = 0; ViewIndex < NumViews; ViewIndex++)
+		{
+			for (uint LightTypeIndex = 0; LightTypeIndex < NUM_BATCHABLE_LIGHT_TYPES; ++LightTypeIndex)
+			{
+				RWLightTileOffsetsPerLight[LightTypeIndex * NumViews + ViewIndex] = TileOffset;
+				TileOffset += LightTileAllocatorPerLight[LightTypeIndex * NumViews + ViewIndex];
 			}
 		}
 	}
@@ -513,9 +530,10 @@ void CompactLightTilesCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	{
 		FLightTileForCompactionPass LightTile = UnpackLightTileForCompactionPass(LightTiles[LightTileIndex]);
 
+		uint SlotIndex = bUseLightTilesPerLightType != 0 && LightTile.LightType > 0 ? LightTile.LightType - 1 : NUM_BATCHABLE_LIGHT_TYPES + LightTile.LightIndex;
 		uint CompactedLightTileIndex = 0;
-		InterlockedAdd(RWCompactedLightTileAllocatorPerLight[LightTile.LightIndex * NumViews + LightTile.ViewIndex], 1, CompactedLightTileIndex);
-		CompactedLightTileIndex += LightTileOffsetsPerLight[LightTile.LightIndex * NumViews + LightTile.ViewIndex];
+		InterlockedAdd(RWCompactedLightTileAllocatorPerLight[SlotIndex * NumViews + LightTile.ViewIndex], 1, CompactedLightTileIndex);
+		CompactedLightTileIndex += LightTileOffsetsPerLight[SlotIndex * NumViews + LightTile.ViewIndex];
 
 		uint CardTileIndex = LightTile.CardTileIndex;
 		FCardTileData CardTile = UnpackCardTileData(CardTiles[CardTileIndex]);

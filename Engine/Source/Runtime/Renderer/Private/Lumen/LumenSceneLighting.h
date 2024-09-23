@@ -229,12 +229,15 @@ namespace LumenSceneDirectLighting
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, LumenLightInfluenceSpheres)
 	END_SHADER_PARAMETER_STRUCT()
 
+	constexpr uint32 NumBatchableLightTypes = 3;
+
 	float GetMeshSDFShadowRayBias();
 	float GetHeightfieldShadowRayBias();
 	float GetGlobalSDFShadowRayBias();
 	float GetHardwareRayTracingShadowRayBias();
 
 	bool UseStochasticLighting(const FSceneViewFamily& ViewFamily);
+	bool UseLightTilesPerLightType();
 }
 
 void TraceLumenHardwareRayTracedDirectLightingShadows(

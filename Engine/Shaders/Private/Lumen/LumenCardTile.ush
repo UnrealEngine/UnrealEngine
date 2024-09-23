@@ -41,6 +41,7 @@ struct FLightTileForCompactionPass
 	uint bHasShadowMask;
 	uint CardTileIndex;
 	uint CulledLightIndex;
+	uint LightType;
 };
 
 struct FLightTileForShadowMaskPass
@@ -65,7 +66,8 @@ FLightTileForCompactionPass UnpackLightTileForCompactionPass(uint2 PackedTile)
 	Tile.ViewIndex = BitFieldExtractU32(PackedTile.x, 3, 28);
 	Tile.bHasShadowMask = BitFieldExtractU32(PackedTile.x, 1, 31);
 	Tile.CardTileIndex = BitFieldExtractU32(PackedTile.y, 24, 0);
-	Tile.CulledLightIndex = BitFieldExtractU32(PackedTile.y, 8, 24);
+	Tile.CulledLightIndex = BitFieldExtractU32(PackedTile.y, 6, 24);
+	Tile.LightType = BitFieldExtractU32(PackedTile.y, 2, 30);
 	return Tile;
 }
 
@@ -93,7 +95,7 @@ uint2 PackLightTileForCompactionPass(FLightTileForCompactionPass Tile)
 {
 	uint2 PackedTile;
 	PackedTile.x = Tile.LightIndex | (Tile.ViewIndex << 28) | (Tile.bHasShadowMask << 31);
-	PackedTile.y = Tile.CardTileIndex | (Tile.CulledLightIndex << 24);
+	PackedTile.y = Tile.CardTileIndex | (Tile.CulledLightIndex << 24) | (Tile.LightType << 30);
 	return PackedTile;
 }
 

@@ -111,8 +111,7 @@ void LumenCardBatchDirectLightingCS(
 	#if WAVE_OP_WAVE_SIZE == 64
 		if (WaveActiveAllTrue(!IsVisibleToLight(ShadowMaskRay.ShadowFactor)) || WaveActiveAllTrue(IsVisibleToLight(ShadowMaskRay.ShadowFactor)))
 		{
-			FLumenLight LumenLight = LoadLumenLight(LightTile.LightIndex, float3(0, 0, 0), 0);
-			SetLumenCardTileShadowDownsampleFactorForLight(TileShadowDownsampleFactorLow, TileShadowDownsampleFactorHigh, LumenLight.PersistentId);
+			SetLumenCardTileShadowDownsampleFactorForLight(TileShadowDownsampleFactorLow, TileShadowDownsampleFactorHigh, LightTile.LightIndex);
 		}
 	#elif WAVE_OP_WAVE_SIZE == 32
 		// TODO: add wave32 support

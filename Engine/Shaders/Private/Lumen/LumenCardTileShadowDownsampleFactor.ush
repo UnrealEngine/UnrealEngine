@@ -11,19 +11,19 @@
 
 Buffer<uint> TileShadowDownsampleFactorAtlas;
 
-bool LumenCardTileHasUniformVisibilityToLight(uint TileIndexInPhysicalAtlas, uint PersistentLightId)
+bool LumenCardTileHasUniformVisibilityToLight(uint TileIndexInPhysicalAtlas, uint LightIndex)
 {
-	uint BitIndex = PersistentLightId & LUMEN_CARD_TILE_SHADOW_DOWNSAMPLE_FACTOR_DWORDS_MASK;
+	uint BitIndex = LightIndex & LUMEN_CARD_TILE_SHADOW_DOWNSAMPLE_FACTOR_DWORDS_MASK;
 	uint DwordIndex = LUMEN_CARD_TILE_SHADOW_DOWNSAMPLE_FACTOR_DWORDS * TileIndexInPhysicalAtlas + BitIndex / 32;
 
 	uint MaskPart = TileShadowDownsampleFactorAtlas[DwordIndex];
 	return BitFieldExtractU32(MaskPart, 1, BitIndex % 32) != 0;
 }
 
-bool LumenCardTileHasUniformVisibilityToLight(uint2 TilePhysicalAtlasCoord, uint PhysicalAtlasWidthInTiles, uint PersistentLightId)
+bool LumenCardTileHasUniformVisibilityToLight(uint2 TilePhysicalAtlasCoord, uint PhysicalAtlasWidthInTiles, uint LightIndex)
 {
 	uint TileIndex = TilePhysicalAtlasCoord.y * PhysicalAtlasWidthInTiles + TilePhysicalAtlasCoord.x;
-	return LumenCardTileHasUniformVisibilityToLight(TileIndex, PersistentLightId);
+	return LumenCardTileHasUniformVisibilityToLight(TileIndex, LightIndex);
 }
 
 Buffer<uint4> TileShadowDownsampleFactorAtlasForResampling;
@@ -98,9 +98,9 @@ void WriteLumenCardTileShadowDownsampleFactor(uint4 FactorLow, uint4 FactorHigh,
 	WriteLumenCardTileShadowDownsampleFactor(FactorLow, FactorHigh, TileIndex);
 }
 
-void SetLumenCardTileShadowDownsampleFactorForLight(inout uint4 FactorLow, inout uint4 FactorHigh, uint PersistentLightId)
+void SetLumenCardTileShadowDownsampleFactorForLight(inout uint4 FactorLow, inout uint4 FactorHigh, uint LightIndex)
 {
-	uint BitIndex = PersistentLightId & LUMEN_CARD_TILE_SHADOW_DOWNSAMPLE_FACTOR_DWORDS_MASK;
+	uint BitIndex = LightIndex & LUMEN_CARD_TILE_SHADOW_DOWNSAMPLE_FACTOR_DWORDS_MASK;
 	uint DwordIndex = BitIndex / 32;
 	uint Mask = 1u << BitIndex % 32;
 

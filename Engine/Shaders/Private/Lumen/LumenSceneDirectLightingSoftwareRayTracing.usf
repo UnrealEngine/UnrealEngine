@@ -170,7 +170,8 @@ void LumenSceneDirectLightingTraceDistanceFieldShadowsCS(
 	uint ShadowMaskOffset = 0;
 #endif
 
-	uint LightTileIndex = LocalLightTileIndex + LightTileOffsetsPerLight[LightIndex * NumViews + ViewIndex];
+	uint SlotIndex = bUseLightTilesPerLightType != 0 && LIGHT_TYPE > 0 ? LIGHT_TYPE - 1 : NUM_BATCHABLE_LIGHT_TYPES + LightIndex;
+	uint LightTileIndex = LocalLightTileIndex + LightTileOffsetsPerLight[SlotIndex * NumViews + ViewIndex];
 
 	if (LinearGroupThreadId < ShadowMaskSize)
 	{
@@ -191,7 +192,15 @@ void LumenSceneDirectLightingTraceDistanceFieldShadowsCS(
 
 	if (!ShadowMaskRay.bShadowFactorComplete)
 	{
-		const FDeferredLightData LightData = InitDeferredLightFromUniforms(LIGHT_TYPE);
+		FDeferredLightData LightData;
+		if (bUseLightTilesPerLightType != 0)
+		{
+			LightData = LoadLumenLight(LightTile.LightIndex, DFHackToFloat(PrimaryView.PreViewTranslation), ViewExposure[ViewIndex]).DeferredLightData;
+		}
+		else
+		{
+			LightData = InitDeferredLightFromUniforms(LIGHT_TYPE);
+		}
 
 		FLumenCardData CardData = GetLumenCardData(CardPage.CardIndex);
 		FLumenSurfaceCacheData SurfaceCacheData = GetSurfaceCacheData(CardData, CardUV, AtlasUV);

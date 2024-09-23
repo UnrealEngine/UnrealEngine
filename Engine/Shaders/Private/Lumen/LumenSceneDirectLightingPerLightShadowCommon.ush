@@ -17,6 +17,7 @@ StructuredBuffer<uint> LightTileOffsetsPerLight;
 uint LightIndex;
 uint ViewIndex;
 uint NumViews;
+int bUseLightTilesPerLightType;
 
 // Workaround for a console shader compiler bug generating incorrect code. Likely can be removed in next SDK.
 uint DummyZeroForFixingShaderCompilerBug;
