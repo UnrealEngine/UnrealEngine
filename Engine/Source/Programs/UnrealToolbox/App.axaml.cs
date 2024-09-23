@@ -38,6 +38,7 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton<ToolCatalog>();
 			serviceCollection.AddSingleton<IToolCatalog, ToolCatalog>(sp => sp.GetRequiredService<ToolCatalog>());
 			serviceCollection.AddSingleton<ITrayAppHost>(this);
+			serviceCollection.AddSingleton<SelfUpdateService>();
 
 			// Configure plugins
 			serviceCollection.AddSingleton<ITrayAppPlugin, HordeAgentPlugin>();
@@ -61,6 +62,23 @@ namespace UnrealToolbox
 			ToolCatalog toolCatalog = _serviceProvider.GetRequiredService<ToolCatalog>();
 			toolCatalog.OnItemsChanged += UpdateMenu;
 			toolCatalog.Start();
+
+			SelfUpdateService selfUpdateService = _serviceProvider.GetRequiredService<SelfUpdateService>();
+			selfUpdateService.OnUpdateReady += UpdateReady;
+			selfUpdateService.Start();
+		}
+
+		private void UpdateReady()
+		{
+			Dispatcher.UIThread.Post(() => UpdateReadyMainThread());
+		}
+
+		void UpdateReadyMainThread()
+		{
+			if (_settingsWindow == null)
+			{
+				((IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!).Shutdown();
+			}
 		}
 
 		private void UpdateMenu()

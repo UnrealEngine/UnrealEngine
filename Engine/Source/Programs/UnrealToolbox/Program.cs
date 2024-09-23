@@ -7,8 +7,6 @@ using Avalonia;
 using Avalonia.Controls;
 using EpicGames.Core;
 
-#pragma warning disable CA1806 // Not checking return code from MessageBox
-
 namespace UnrealToolbox
 {
 	static class Program
@@ -16,77 +14,43 @@ namespace UnrealToolbox
 		const string MutexName = "UnrealToolbox-Mutex";
 		const string EventName = "UnrealToolbox-Exit";
 
-		[DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-		public static extern int MessageBox(IntPtr hWnd, string text, string? caption, uint type);
+		public static SelfUpdateState? Update { get; private set; }
 
 		[STAThread]
 		public static int Main(string[] args)
 		{
-			using EventWaitHandle closeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, EventName);
-			using SingleInstanceMutex mutex = new SingleInstanceMutex(MutexName);
-
-			if (args.Any(x => x.Equals("-close", StringComparison.OrdinalIgnoreCase)))
+			if (!args.Any(x => x.Equals("-NoUpdate", StringComparison.OrdinalIgnoreCase)))
 			{
-				closeEvent.Set();
-				return mutex.Wait(5000) ? 0 : 1;
+				Update = SelfUpdateState.TryCreate("Unreal Toolbox", args);
 			}
 
+			for (; ; )
+			{
+				if (Update != null && Update.TryLaunchLatest())
+				{
+					return 0;
+				}
+
+				int result = RealMain(args);
+				if (Update == null || !Update.IsUpdatePending())
+				{
+					return result;
+				}
+			}
+		}
+
+		static int RealMain(string[] args)
+		{
+			using SingleInstanceMutex mutex = new SingleInstanceMutex(MutexName);
 			if (!mutex.Wait(0))
 			{
 				return 1;
-			}
-
-			if (args.Any(x => x.Equals("-shadowcopy", StringComparison.OrdinalIgnoreCase)))
-			{
-				DirectoryReference? localAppData = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData);
-				if (localAppData != null)
-				{
-					FileReference sourceExe = new FileReference(Assembly.GetExecutingAssembly().Location).ChangeExtension(".exe");
-					if (FileReference.Exists(sourceExe) && !sourceExe.IsUnderDirectory(localAppData))
-					{
-						DirectoryReference sourceDir = sourceExe.Directory;
-						DirectoryReference targetDir = DirectoryReference.Combine(localAppData, "Epic Games", "UnrealToolbox");
-						try
-						{
-							DirectoryReference.CreateDirectory(targetDir);
-							FileUtils.ForceDeleteDirectoryContents(targetDir);
-
-							CopyFiles(sourceDir, targetDir);
-							mutex.Release();
-
-							FileReference targetExe = FileReference.Combine(targetDir, sourceExe.MakeRelativeTo(sourceDir)).ChangeExtension(".exe");
-							using Process process = Process.Start(targetExe.FullName, args);
-
-							return 0;
-						}
-						catch (Exception ex)
-						{
-							MessageBox(IntPtr.Zero, $"Unable to copy app to temp location. Error:\n\n{ex}", null, 0);
-							return 1;
-						}
-					}
-				}
 			}
 
 			BuildAvaloniaApp()
 				.StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
 
 			return 0;
-		}
-
-		static void CopyFiles(DirectoryReference sourceDir, DirectoryReference targetDir)
-		{
-			DirectoryReference.CreateDirectory(targetDir);
-			foreach (DirectoryReference sourceSubDir in DirectoryReference.EnumerateDirectories(sourceDir))
-			{
-				DirectoryReference targetSubDir = DirectoryReference.Combine(targetDir, sourceSubDir.GetDirectoryName());
-				CopyFiles(sourceSubDir, targetSubDir);
-			}
-			foreach (FileReference sourceFile in DirectoryReference.EnumerateFiles(sourceDir))
-			{
-				FileReference targetFile = FileReference.Combine(targetDir, sourceFile.GetFileName());
-				FileReference.Copy(sourceFile, targetFile, true);
-			}
 		}
 
 		// Avalonia configuration, don't remove; also used by visual designer.
