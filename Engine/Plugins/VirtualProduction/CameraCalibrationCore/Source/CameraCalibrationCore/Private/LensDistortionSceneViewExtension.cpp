@@ -33,13 +33,13 @@ FLensDistortionSceneViewExtension::FLensDistortionSceneViewExtension(const FAuto
 void FLensDistortionSceneViewExtension::UpdateDistortionState_AnyThread(ACameraActor* CameraActor, FDisplacementMapBlendingParams DistortionState)
 {
 	FScopeLock ScopeLock(&DistortionStateMapCriticalSection);
-	DistortionStateMap.Add(CameraActor, DistortionState);
+	DistortionStateMap.Add(CameraActor->GetUniqueID(), {DistortionState, CameraActor->GetCameraComponent()});
 }
 
 void FLensDistortionSceneViewExtension::ClearDistortionState_AnyThread(ACameraActor* CameraActor)
 {
 	FScopeLock ScopeLock(&DistortionStateMapCriticalSection);
-	DistortionStateMap.Remove(CameraActor);
+	DistortionStateMap.Remove(CameraActor->GetUniqueID());
 }
 
 class FDrawDistortionDisplacementMapCS : public FGlobalShader
@@ -365,67 +365,58 @@ void FLensDistortionSceneViewExtension::InvertDistortionMap_RenderThread(FRDGBui
 
 void FLensDistortionSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
 {
-	if (const ACameraActor* CameraActor = Cast<const ACameraActor>(InView.ViewActor.Get()))
+	FScopeLock ScopeLock(&DistortionStateMapCriticalSection);
+	Rec* Rec = DistortionStateMap.Find(InView.ViewActor.ActorUniqueId);
+	if (!Rec)
 	{
-		FDisplacementMapBlendingParams BlendState;
-		{
-			FScopeLock ScopeLock(&DistortionStateMapCriticalSection);
-			if (FDisplacementMapBlendingParams* BlendStatePtr = DistortionStateMap.Find(CameraActor))
-			{
-				BlendState = *BlendStatePtr;
-			}
-			else
-			{
-				return;
-			}
-		}
-
-		// Create the distortion map and undistortion map textures for the FLensDistortionLUT for this frame
-		const FIntPoint DisplacementMapResolution = FIntPoint(256, 256);
-
-		FRDGTextureDesc DistortionMapDesc = FRDGTextureDesc::Create2D(
-			DisplacementMapResolution,
-			PF_G32R32F,
-			FClearValueBinding::None,
-			TexCreate_ShaderResource | TexCreate_UAV);
-
-		FRDGTextureDesc UndistortionMapDesc = FRDGTextureDesc::Create2D(
-			DisplacementMapResolution,
-			PF_G32R32F,
-			FClearValueBinding::Black,
-			TexCreate_ShaderResource | TexCreate_RenderTargetable);
-
-		FLensDistortionLUT ViewDistortionLUT;
-
-		ViewDistortionLUT.DistortingDisplacementTexture = GraphBuilder.CreateTexture(DistortionMapDesc, TEXT("DistortionDisplacementMap"));
-		ViewDistortionLUT.UndistortingDisplacementTexture = GraphBuilder.CreateTexture(UndistortionMapDesc, TEXT("UndistortionDisplacementMap"));
-
-		// In order to guarantee that we can generate a complete undistortion map, the distortion map we invert needs to have some overscan 
-		float InverseOverscan = FMath::Clamp(CVarLensDistortionDisplacementOverscan.GetValueOnRenderThread(), 1.0f, 2.0f);
-
-		// Adjust the overscan resolution to be square, with each side being a multiple of 8
-		const FIntPoint OverscanResolution = FIntPoint(FMath::CeilToInt(InverseOverscan * 32) * 8);
-		InverseOverscan = float(OverscanResolution.X) / float(DisplacementMapResolution.X);
-
-		// Create the texture for the overscanned distortion map
-		FRDGTextureDesc OverscanDesc = FRDGTextureDesc::Create2D(
-			OverscanResolution,
-			PF_G32R32F,
-			FClearValueBinding::None,
-			TexCreate_ShaderResource | TexCreate_UAV);
-
-		FRDGTextureRef DistortionMapWithOverscan = GraphBuilder.CreateTexture(OverscanDesc, TEXT("DistortionMapWithOverscan"));
-
-		float CameraOverscan = 1.0f;
-		if (UCameraComponent* CameraComponent = CameraActor->GetCameraComponent())
-		{
-			CameraOverscan = CameraComponent->Overscan + 1.0f;
-		}
-
-		BlendDisplacementMaps_RenderThread(GraphBuilder, BlendState, InverseOverscan, CameraOverscan, DistortionMapWithOverscan);
-		InvertDistortionMap_RenderThread(GraphBuilder, DistortionMapWithOverscan, ViewDistortionLUT.UndistortingDisplacementTexture);
-		CropDisplacementMap_RenderThread(GraphBuilder, DistortionMapWithOverscan, ViewDistortionLUT.DistortingDisplacementTexture);
-
-		LensDistortion::SetLUTUnsafe(InView, ViewDistortionLUT);
+		return;
 	}
+
+	float CameraOverscan = Rec->Component ? (Rec->Component->Overscan + 1.0f) : 1.0f;
+	FDisplacementMapBlendingParams BlendState = Rec->Params;
+
+	ScopeLock.Unlock();
+
+
+	// Create the distortion map and undistortion map textures for the FLensDistortionLUT for this frame
+	const FIntPoint DisplacementMapResolution = FIntPoint(256, 256);
+
+	FRDGTextureDesc DistortionMapDesc = FRDGTextureDesc::Create2D(
+		DisplacementMapResolution,
+		PF_G32R32F,
+		FClearValueBinding::None,
+		TexCreate_ShaderResource | TexCreate_UAV);
+
+	FRDGTextureDesc UndistortionMapDesc = FRDGTextureDesc::Create2D(
+		DisplacementMapResolution,
+		PF_G32R32F,
+		FClearValueBinding::Black,
+		TexCreate_ShaderResource | TexCreate_RenderTargetable);
+
+	FLensDistortionLUT ViewDistortionLUT;
+
+	ViewDistortionLUT.DistortingDisplacementTexture = GraphBuilder.CreateTexture(DistortionMapDesc, TEXT("DistortionDisplacementMap"));
+	ViewDistortionLUT.UndistortingDisplacementTexture = GraphBuilder.CreateTexture(UndistortionMapDesc, TEXT("UndistortionDisplacementMap"));
+
+	// In order to guarantee that we can generate a complete undistortion map, the distortion map we invert needs to have some overscan 
+	float InverseOverscan = FMath::Clamp(CVarLensDistortionDisplacementOverscan.GetValueOnRenderThread(), 1.0f, 2.0f);
+
+	// Adjust the overscan resolution to be square, with each side being a multiple of 8
+	const FIntPoint OverscanResolution = FIntPoint(FMath::CeilToInt(InverseOverscan * 32) * 8);
+	InverseOverscan = float(OverscanResolution.X) / float(DisplacementMapResolution.X);
+
+	// Create the texture for the overscanned distortion map
+	FRDGTextureDesc OverscanDesc = FRDGTextureDesc::Create2D(
+		OverscanResolution,
+		PF_G32R32F,
+		FClearValueBinding::None,
+		TexCreate_ShaderResource | TexCreate_UAV);
+
+	FRDGTextureRef DistortionMapWithOverscan = GraphBuilder.CreateTexture(OverscanDesc, TEXT("DistortionMapWithOverscan"));
+
+	BlendDisplacementMaps_RenderThread(GraphBuilder, BlendState, InverseOverscan, CameraOverscan, DistortionMapWithOverscan);
+	InvertDistortionMap_RenderThread(GraphBuilder, DistortionMapWithOverscan, ViewDistortionLUT.UndistortingDisplacementTexture);
+	CropDisplacementMap_RenderThread(GraphBuilder, DistortionMapWithOverscan, ViewDistortionLUT.DistortingDisplacementTexture);
+
+	LensDistortion::SetLUTUnsafe(InView, ViewDistortionLUT);
 }

@@ -6,6 +6,8 @@
 
 #include "LensFileRendering.h"
 
+class UCameraComponent;
+
 /**
  * View extension drawing distortion/undistortion displacement maps
  */
@@ -45,7 +47,8 @@ private:
 
 private:
 	/** Map of cameras to their associated distortion state and blending parameters, used to determine if and how displacement maps should be rendered for a specific view */
-	TMap<TWeakObjectPtr<ACameraActor>, FDisplacementMapBlendingParams> DistortionStateMap;
+	struct Rec { FDisplacementMapBlendingParams Params; UCameraComponent* Component; };
+	TMap<uint32, Rec> DistortionStateMap;
 
 	/** Critical section to lock access to the distortion state map when potentially being accessed from multiple threads */
 	mutable FCriticalSection DistortionStateMapCriticalSection;
