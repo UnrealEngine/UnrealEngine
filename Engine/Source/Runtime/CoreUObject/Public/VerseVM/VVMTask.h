@@ -7,6 +7,7 @@
 #include "VerseVM/Inline/VVMValueObjectInline.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMClass.h"
+#include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMNativeFunction.h"
@@ -72,7 +73,12 @@ struct VTask : VValueObject
 	static VTask& New(FAllocationContext Context, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
 	{
 		VEmergentType& TaskEmergentType = *EmergentType;
-		return *new (AllocateCell(Context, TaskEmergentType)) VTask(Context, TaskEmergentType, YieldPC, YieldFrame, YieldTask, Parent);
+		VTask& Result = *new (AllocateCell(Context, TaskEmergentType)) VTask(Context, TaskEmergentType, YieldPC, YieldFrame, YieldTask, Parent);
+		if (FDebugger* Debugger = GetDebugger())
+		{
+			Debugger->AddTask(Context, Result);
+		}
+		return Result;
 	}
 
 	COREUOBJECT_API void ResumeInTransaction(FRunningContext Context, VValue ResumeArgument);
