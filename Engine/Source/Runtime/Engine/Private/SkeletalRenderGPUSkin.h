@@ -600,7 +600,7 @@ protected:
 		 * @param MeshLODInfo - information about the state of the bone influence swapping
 		 * @param Chunks - relevant chunk information (either original or from swapped influence)
 		 */
-		void InitMorphResources(const FSkelMeshObjectLODInfo& MeshLODInfo, bool bInUsePerBoneMotionBlur, ERHIFeatureLevel::Type FeatureLevel);
+		void InitMorphResources(const FSkelMeshObjectLODInfo& MeshLODInfo, ERHIFeatureLevel::Type FeatureLevel);
 
 		/**
 		 * @return memory in bytes of size of the resources for this LOD
@@ -664,7 +664,7 @@ protected:
 	/** 
 	* Initialize morph rendering resources for each LOD 
 	*/
-	ENGINE_API void InitMorphResources(bool bInUsePerBoneMotionBlur, const TArray<float>& MorphTargetWeights);
+	ENGINE_API void InitMorphResources(const TArray<float>& MorphTargetWeights);
 
 	ENGINE_API void ProcessUpdatedDynamicData(EGPUSkinCacheEntryMode Mode, FGPUSkinCache* GPUSkinCache, FRHICommandList& RHICmdList, uint32 FrameNumberToPrepare, uint32 RevisionNumber, uint32 PreviousRevisionNumber, bool bMorphNeedsUpdate, int32 LODIndex, bool bRecreating);
 
