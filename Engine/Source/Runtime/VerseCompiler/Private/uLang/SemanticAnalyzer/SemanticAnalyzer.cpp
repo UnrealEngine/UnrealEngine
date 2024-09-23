@@ -13728,25 +13728,24 @@ private:
             {
                 const TSPtr<CExprIdentifierData>& Identifier = Value.As<CExprIdentifierData>();
 
-                CClassDefinition* MessageClass = _Program->FindDefinitionByVersePath<CClassDefinition>("/Verse.org/Verse/message");
-                if (Identifier->_DataDefinition.GetType()->GetNormalType().AsNullable<CClass>() != MessageClass)
-                {
-                    break;
-                }
-
                 const CExprDataDefinition* Definition = static_cast<const CExprDataDefinition*>(Identifier->_DataDefinition.GetAstNode());
                 if (Definition == nullptr || Definition->Value()->GetNodeType() != EAstNodeType::Invoke_Type)
                 {
                     break;
                 }
+                MaybeAppendUnsupportedAttributeValueErrors(Definition->Value());
+                return;
+            }
 
-                const TSPtr<CExprInvokeType>& InvokeType = Definition->Value().As<CExprInvokeType>();
-                if (InvokeType->_Argument->GetNodeType() != EAstNodeType::Invoke_Invocation)
-                {
-                    break;
-                }
+            case EAstNodeType::Invoke_Type:
+            {
+                MaybeAppendUnsupportedAttributeValueErrors(Value.As<CExprInvokeType>()->_Argument);
+                return;
+            }
 
-                const TSPtr<CExprInvocation>& Invocation = InvokeType->_Argument.As<CExprInvocation>();
+            case EAstNodeType::Invoke_Invocation:
+            {
+                const TSPtr<CExprInvocation>& Invocation = Value.As<CExprInvocation>();
                 if (Invocation->GetCallee()->GetNodeType() != EAstNodeType::Identifier_Function)
                 {
                     break;
