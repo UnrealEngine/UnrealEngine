@@ -561,11 +561,8 @@ private:
 	/** Returns the thumbnails hint color and opacity */
 	FLinearColor GetThumbnailHintColorAndOpacity() const;
 
-	/** Register menu for when the view combo button is clicked */
-	static void RegisterGetViewButtonMenu();
-
-	/** Fill in menu content for when the view combo button is clicked */
-	void PopulateViewButtonMenu(UToolMenu* Menu);
+	/** Registers the menu used by the settings button */
+	static FDelayedAutoRegisterHelper AssetViewOptionsMenuRegistration;
 
 	/** Populate the given params for this AssetView */
 	void PopulateFilterAdditionalParams(FFiltersAdditionalParams& OutParams);

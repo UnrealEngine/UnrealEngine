@@ -1026,8 +1026,6 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 	// Update the breadcrumb trail path
 	OnContentBrowserSettingsChanged(NAME_None);
 
-	RegisterPathViewFiltersMenu();
-
 	// Initialize the search options
 	HandleAssetViewSearchOptionsChanged();
 }
@@ -3387,32 +3385,6 @@ FText SContentBrowser::GetAddNewToolTipText() const
 	}
 	
 	return LOCTEXT( "AddNewToolTip_NoPath", "No path is selected as an add target." );
-}
-
-void SContentBrowser::RegisterPathViewFiltersMenu()
-{
-	static const FName PathViewFiltersMenuName = TEXT("ContentBrowser.AssetViewOptions.PathViewFilters");
-	if (!UToolMenus::Get()->IsMenuRegistered(PathViewFiltersMenuName))
-	{
-		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(PathViewFiltersMenuName);
-		Menu->AddDynamicSection("DynamicContent", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
-		{
-			if (const UContentBrowserAssetViewContextMenuContext* AssetViewContext = InMenu->FindContext<UContentBrowserAssetViewContextMenuContext>())
-			{
-				if (TSharedPtr<SContentBrowser> ContentBrowser = AssetViewContext->OwningContentBrowser.Pin())
-				{
-					ContentBrowser->PopulatePathViewFiltersMenu(InMenu);
-				}
-			}
-			else if (const UContentBrowserMenuContext* ContentBrowserContext = InMenu->FindContext<UContentBrowserMenuContext>())
-			{
-				if (TSharedPtr<SContentBrowser> ContentBrowser = ContentBrowserContext->ContentBrowser.Pin())
-				{
-					ContentBrowser->PopulatePathViewFiltersMenu(InMenu);
-				}
-			}
-		}));
-	}
 }
 
 void SContentBrowser::PopulatePathViewFiltersMenu(UToolMenu* Menu)

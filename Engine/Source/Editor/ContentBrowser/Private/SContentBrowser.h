@@ -583,9 +583,6 @@ private:
 	/** Called when Asset View Options "Search" options change */
 	void HandleAssetViewSearchOptionsChanged();
 
-	/** Register menu for filtering path view */
-	static void RegisterPathViewFiltersMenu();
-
 	/** Fill menu for filtering path view with items */
 	void PopulatePathViewFiltersMenu(UToolMenu* Menu);
 
@@ -786,6 +783,10 @@ private:
 
 	/** Handle to a callback for when CVars change */
 	FConsoleVariableSinkHandle CVarSinkHandle;
+
+	/** Registers a sub-menu within the settings button menu */
+	static FDelayedAutoRegisterHelper PathViewFiltersMenuRegistration;
+
 public: 
 
 	/** The section of EditorPerProjectUserSettings in which to save content browser settings */
