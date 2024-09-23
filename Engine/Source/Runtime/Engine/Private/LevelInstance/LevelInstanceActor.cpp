@@ -52,14 +52,24 @@ void ALevelInstance::Serialize(FArchive& Ar)
 void ALevelInstance::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
 	FDoRepLifetimeParams Params;
 	Params.Condition = COND_InitialOnly;
 	DOREPLIFETIME_WITH_PARAMS_FAST(ALevelInstance, LevelInstanceSpawnGuid, Params);
+
+	// Generally the WorldAsset ref is set at edit time, but in cases where the LI is spawned during gameplay (ex: from PCG), the WorldAsset is set on spawn and needs to be replicated
+	// We can assume that these will never be changed during the lifetime of the LI and are assigned on spawn, so we only need the one initial rep
+#if WITH_EDITORONLY_DATA
+	DOREPLIFETIME_WITH_PARAMS_FAST(ALevelInstance, WorldAsset, Params);
+#endif
+	DOREPLIFETIME_WITH_PARAMS_FAST(ALevelInstance, CookedWorldAsset, Params);
 }
 
-void ALevelInstance::OnRep_LevelInstanceSpawnGuid()
+void ALevelInstance::PostNetInit()
 {
-	if (GetLocalRole() != ENetRole::ROLE_Authority && !LevelInstanceActorGuid.IsValid())
+	Super::PostNetInit();
+	
+	if (ensure(!LevelInstanceActorGuid.IsValid()))
 	{
 		check(LevelInstanceSpawnGuid.IsValid());
 		LevelInstanceActorGuid.ActorGuid = LevelInstanceSpawnGuid;

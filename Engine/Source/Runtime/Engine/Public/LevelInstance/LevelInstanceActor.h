@@ -25,19 +25,20 @@ public:
 protected:
 #if WITH_EDITORONLY_DATA
 	/** Level LevelInstance */
-	UPROPERTY(EditAnywhere, Category = Level, Meta = (NoCreate, DisplayName="Level", DisableLevelInstancePropertyOverride))
+	UPROPERTY(EditAnywhere, Replicated, Category = Level, Meta = (NoCreate, DisplayName="Level", DisableLevelInstancePropertyOverride))
 	TSoftObjectPtr<UWorld> WorldAsset;
 
 	UPROPERTY(VisibleAnywhere, Category = Override, meta = (EditInline, NoResetToDefault, EditCondition="PropertyOverrides != nullptr", EditConditionHides))
 	TObjectPtr<ULevelInstancePropertyOverrideAsset> PropertyOverrides;
 #endif
+	
 	UPROPERTY(VisibleAnywhere, Category = Default)
 	TObjectPtr<ULevelInstanceComponent> LevelInstanceComponent;
 
-	UPROPERTY()
+	UPROPERTY(Replicated)
 	TSoftObjectPtr<UWorld> CookedWorldAsset;
 
-	UPROPERTY(Transient, ReplicatedUsing=OnRep_LevelInstanceSpawnGuid)
+	UPROPERTY(Transient, Replicated)
 	FGuid LevelInstanceSpawnGuid;
 
 	FLevelInstanceActorGuid LevelInstanceActorGuid;
@@ -63,9 +64,7 @@ public:
 	ENGINE_API virtual void PostUnregisterAllComponents() override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-		
-	UFUNCTION()
-	ENGINE_API void OnRep_LevelInstanceSpawnGuid();
+	ENGINE_API virtual void PostNetInit() override;
 
 #if WITH_EDITOR
 	// Begin ILevelInstanceInterface
