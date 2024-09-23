@@ -92,6 +92,7 @@ namespace uba
 		MutableLogger& GetLogger();
 		u64 GetTotalSentBytes();
 		u64 GetTotalRecvBytes();
+		Timer& GetTotalSentTimer();
 		u32 GetConnectionCount();
 		void GetClientStats(ClientStats& out, u32 clientId);
 
@@ -175,7 +176,6 @@ namespace uba
 		UnorderedMap<u32, Client> m_clients;
 
 		Timer m_sendTimer;
-		Timer m_sendRawTimer;
 		Timer m_encryptTimer;
 		Timer m_decryptTimer;
 		Atomic<u64> m_sendBytes;

@@ -109,6 +109,7 @@ namespace uba
 		u64 m_lastMaintenance = 0;
 		u64 m_longestMaintenance = 0;
 		u64 m_expirationTimeSeconds = 0;
+		u32 m_peakConnectionCount = 0;
 		bool m_dbfileDirty = false;
 
 		bool m_checkInputsForDeletedCas = true;

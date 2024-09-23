@@ -890,6 +890,11 @@ namespace uba
 		return m_recvBytes;
 	}
 
+	Timer& NetworkServer::GetTotalSentTimer()
+	{
+		return m_sendTimer;
+	}
+
 	u32 NetworkServer::GetConnectionCount()
 	{
 		SCOPED_READ_LOCK(m_connectionsLock, lock);
