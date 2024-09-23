@@ -36,7 +36,7 @@ namespace uba
 		friend ProcessHandle;
 	};
 
-	class ProcessImpl : public Process
+	class ProcessImpl final : public Process
 	{
 	public:
 
@@ -70,7 +70,7 @@ namespace uba
 		bool WaitForRead(PipeReader& outReader, PipeReader& errReader);
 		void SetWritten();
 
-		void ThreadRun(bool runningRemote, void* environment);
+		void ThreadRun(void* environment);
 		void ThreadExit();
 
 		bool HandleMessage(BinaryReader& reader, BinaryWriter& writer);
@@ -91,7 +91,7 @@ namespace uba
 		bool PollStdPipes(PipeReader& outReader, PipeReader& errReader, int timeoutMs = -1);
 		#endif
 
-		u32 InternalCreateProcess(bool runningRemote, void* environment, FileMappingHandle communicationHandle, u64 communicationOffset);
+		u32 InternalCreateProcess(void* environment, FileMappingHandle communicationHandle, u64 communicationOffset);
 		u32	InternalExitProcess(bool cancel);
 		void ClearTempFiles();
 		void WaitForParent();
@@ -131,6 +131,7 @@ namespace uba
 		u32 m_exitCode = ~0u;
 		u32 m_messageCount = 0;
 		Atomic<bool> m_hasExited;
+		bool m_runningRemote = false;
 		bool m_messageSuccess = true;
 		bool m_echoOn = true;
 		bool m_gotExitMessage = false;

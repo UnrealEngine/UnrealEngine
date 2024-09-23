@@ -154,6 +154,7 @@ namespace uba
 		m_startTime = GetTime();
 
 		m_startInfo = startInfo;
+		m_runningRemote = runningRemote;
 
 		FixPathSeparators(m_startInfo.workingDirStr.data());
 		FixPathSeparators(m_startInfo.logFileStr.data());
@@ -203,15 +204,15 @@ namespace uba
 		m_session.ProcessAdded(*this, 0);
 
 		if (async)
-			m_messageThread.Start([this, runningRemote, environment]()
+			m_messageThread.Start([this, environment]()
 				{
-					ThreadRun(runningRemote, environment);
+					ThreadRun(environment);
 					ThreadExit();
 					return 0;
 				});
 		else
 		{
-			ThreadRun(runningRemote, environment);
+			ThreadRun(environment);
 			ThreadExit();
 		}
 		return true;
@@ -440,7 +441,7 @@ namespace uba
 		m_writeEvent.Set();
 	}
 
-	void ProcessImpl::ThreadRun(bool runningRemote, void* environment)
+	void ProcessImpl::ThreadRun(void* environment)
 	{
 		KernelStatsScope kernelStatsScope(m_kernelStats);
 		StorageStatsScope storageStatsScope(m_storageStats);
@@ -462,7 +463,7 @@ namespace uba
 
 		while (!IsCancelled())
 		{
-			exitCode = InternalCreateProcess(runningRemote, environment, m_comMemory.handle, m_comMemory.offset);
+			exitCode = InternalCreateProcess(environment, m_comMemory.handle, m_comMemory.offset);
 
 			if (exitCode == 0)
 			{
@@ -1241,7 +1242,8 @@ namespace uba
 		kernelStats.Add(m_kernelStats);
 
 		processStats.Write(statsWriter);
-		m_sessionStats.Write(statsWriter);
+		if (m_runningRemote)
+			m_sessionStats.Write(statsWriter);
 		m_storageStats.Write(statsWriter);
 		kernelStats.Write(statsWriter);
 		BinaryReader statsReader(statsWriter.GetData(), 0, statsWriter.GetPosition());
@@ -1422,7 +1424,7 @@ namespace uba
 #endif
 
 
-	u32 ProcessImpl::InternalCreateProcess(bool runningRemote, void* environment, FileMappingHandle communicationHandle, u64 communicationOffset)
+	u32 ProcessImpl::InternalCreateProcess(void* environment, FileMappingHandle communicationHandle, u64 communicationOffset)
 	{
 		SCOPED_WRITE_LOCK(m_initLock, initLock);
 		Logger& logger = m_session.m_logger;
@@ -1652,7 +1654,7 @@ namespace uba
 			payload.communicationOffset = communicationOffset;
 			payload.rulesIndex = m_startInfo.rules->index;
 			payload.version = ProcessMessageVersion;
-			payload.runningRemote = runningRemote;
+			payload.runningRemote = m_runningRemote;
 			payload.allowKeepFilesInMemory = m_session.m_allowKeepFilesInMemory;
 			payload.allowOutputFiles = m_session.m_allowOutputFiles;
 			payload.suppressLogging = m_session.m_suppressLogging;
@@ -1844,7 +1846,7 @@ namespace uba
 				envvars.push_back(comIdVar.data);
 				envvars.push_back(workingDir.data);
 				envvars.push_back(rulesStr.data);
-				if (runningRemote)
+				if (m_runningRemote)
 					envvars.push_back("UBA_REMOTE=1");
 				if (!logFile.IsEmpty())
 					envvars.push_back(logFile.data);

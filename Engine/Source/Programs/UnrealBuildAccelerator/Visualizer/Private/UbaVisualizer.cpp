@@ -1770,7 +1770,7 @@ namespace uba
 			const auto& breadcrumbs = process.breadcrumbs;
 			if (!breadcrumbs.empty())
 			{
-				constexpr TString::size_type maxLineLen = 37;
+				constexpr TString::size_type maxLineLen = 50;
 				logger.Info(L"");
 				logger.Info(L"  ------------ Breadcrumbs ------------");
 				for (TString::size_type lineStart = 0, lineEnd = 0; lineEnd < breadcrumbs.size(); lineStart = lineEnd + 1)

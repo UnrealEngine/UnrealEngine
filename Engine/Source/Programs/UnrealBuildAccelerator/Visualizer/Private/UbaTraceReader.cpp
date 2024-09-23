@@ -602,9 +602,7 @@ namespace uba
 			memcpy(process.stats.data(), dataStart, dataEnd - dataStart);
 
 			if (out.version >= 34)
-			{
 				process.breadcrumbs = reader.ReadString();
-			}
 
 			process.createFilesTime = processStats.createFile.time;
 			process.writeFilesTime = Max(processStats.writeFiles.time, processStats.sendFiles.time);
@@ -657,13 +655,17 @@ namespace uba
 			StorageStats storageStats;
 			KernelStats kernelStats;
 			processStats.Read(reader, out.version);
-			sessionStats.Read(reader, out.version);
+			if (process.isRemote || out.version < 35)
+				sessionStats.Read(reader, out.version);
 			storageStats.Read(reader, out.version);
 			kernelStats.Read(reader, out.version);
 
 			const u8* dataEnd = reader.GetPositionData();
 			process.stats.resize(dataEnd - dataStart);
 			memcpy(process.stats.data(), dataStart, dataEnd - dataStart);
+
+			if (out.version >= 34)
+				process.breadcrumbs = reader.ReadString();
 
 			process.exitCode = 0u;
 			process.stop = time;

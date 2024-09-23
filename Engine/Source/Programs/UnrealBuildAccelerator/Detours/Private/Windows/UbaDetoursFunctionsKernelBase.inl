@@ -2808,6 +2808,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	if (isChild)
 	{
 		TimerScope ts(g_stats.createProcess);
+		--g_stats.createProcess.count; // Don't want double count for one process
 		SCOPED_WRITE_LOCK(g_communicationLock, pcs);
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_StartProcess);

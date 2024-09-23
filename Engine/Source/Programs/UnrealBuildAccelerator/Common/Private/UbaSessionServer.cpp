@@ -1414,9 +1414,16 @@ namespace uba
 	bool SessionServer::HandleUpdateEnvironment(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 processId = reader.ReadU32();
+		SCOPED_WRITE_LOCK(m_processesLock, lock);
+		auto findIt = m_processes.find(processId);
+		if (findIt == m_processes.end())
+			return m_logger.Error(TC("Failed to find process for id %u when receiving custom message"), processId);
+		ProcessHandle h(findIt->second);
+		lock.Leave();
+
 		StringBuffer<> reason;
 		reader.ReadString(reason);
-		m_trace.ProcessEnvironmentUpdated(processId, reason.data, reader.GetPositionData(), reader.GetLeft());
+		m_trace.ProcessEnvironmentUpdated(processId, reason.data, reader.GetPositionData(), reader.GetLeft(), h.GetStartInfo().breadcrumbs);
 		return true;
 	}
 

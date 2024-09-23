@@ -2355,7 +2355,7 @@ namespace uba
 		if (!outNewProcess)
 			return true;
 
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description.c_str(), statsReader.GetPositionData(), statsReader.GetLeft());
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), outNextProcess.description.c_str(), statsReader.GetPositionData(), statsReader.GetLeft(), process.GetStartInfo().breadcrumbs);
 
 		return true;
 	}
@@ -2435,14 +2435,13 @@ namespace uba
 	{
 		if (!resetStats)
 			return true;
+		UBA_ASSERT(!m_runningRemote); // local do not write session stats
 		StackBinaryWriter<16 * 1024> writer;
 		process.m_processStats.Write(writer);
-		process.m_sessionStats.Write(writer);
 		process.m_storageStats.Write(writer);
 		process.m_kernelStats.Write(writer);
-		m_trace.ProcessEnvironmentUpdated(process.GetId(), reason, writer.GetData(), writer.GetPosition());
+		m_trace.ProcessEnvironmentUpdated(process.GetId(), reason, writer.GetData(), writer.GetPosition(), process.GetStartInfo().breadcrumbs);
 		process.m_processStats = {};
-		process.m_sessionStats = {};
 		process.m_storageStats = {};
 		process.m_kernelStats = {};
 		return true;
