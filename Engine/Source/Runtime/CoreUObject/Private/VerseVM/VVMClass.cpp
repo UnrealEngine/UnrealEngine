@@ -189,11 +189,6 @@ VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttribut
 	, Kind(InKind)
 	, NumInherited(InInherited.Num())
 {
-	if (InImportStruct != nullptr)
-	{
-		AssociatedUStruct.Set(Context, InImportStruct);
-	}
-
 	// NOTE: (yiliang.siew) If a class has no base class, we still want to set the scope accordingly for lambda captures,
 	// which may capture other variables but not necessitate having a superclass.
 	// We only need to create one scope, since all methods of this class should share the same one.
@@ -249,6 +244,32 @@ VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttribut
 	for (uint32 Index = 0; Index < NumInherited; ++Index)
 	{
 		new (&Inherited[Index]) TWriteBarrier<VClass>(Context, InInherited[Index]);
+	}
+
+	if (InImportStruct != nullptr)
+	{
+		AssociatedUStruct.Set(Context, InImportStruct);
+		bool bIsUHTVerseClass = false;
+		if (UVerseClass* UeClass = Cast<UVerseClass>(InImportStruct))
+		{
+			bIsUHTVerseClass = (UeClass->SolClassFlags & VCLASS_UHTNative) != 0;
+		}
+		else if (UVerseStruct* UeStruct = Cast<UVerseStruct>(InImportStruct))
+		{
+			bIsUHTVerseClass = (UeStruct->VerseClassFlags & VCLASS_UHTNative) != 0;
+		}
+
+		if (bIsUHTVerseClass)
+		{
+			CreateShapeForUStruct(Context,
+				[this, InImportStruct](VConstructor::VEntry& Entry, int32 Index) {
+					FName UePropName = Verse::Names::VersePropToUEFName(Entry.Name.Get()->AsString());
+					FProperty* FieldProperty = InImportStruct->FindPropertyByName(UePropName);
+					check(FieldProperty); // should have been verified at script compile time
+					return FieldProperty;
+				});
+			ValidateShape();
+		}
 	}
 }
 
@@ -476,15 +497,114 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForImportedNativeStruct(FAllocatio
 	return *NewEmergentType;
 }
 
-namespace Private
+FUtf8StringView VClass::GetQualifiedClassName() const
 {
-FUtf8StringView GetQualifiedClassName(const VClass* Class)
-{
-	FUtf8StringView QualifiedClassName = !Class->GetUEMangledName().IsEmpty() ? Class->GetUEMangledName() : Class->ExtractClassName();
+	FUtf8StringView QualifiedClassName = !GetUEMangledName().IsEmpty() ? GetUEMangledName() : ExtractClassName();
 	ensure(QualifiedClassName.Len() > 0);
 	return QualifiedClassName;
 }
-} // namespace Private
+
+void VClass::CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(VConstructor::VEntry&, int32)>&& CreateProperty)
+{
+	UStruct* UeClassOrStruct = GetUStruct<UStruct>(); // will fail if not set, must be set
+
+	VShape* SuperShape = nullptr;
+	if (UClass* UeClass = Cast<UClass>(UeClassOrStruct))
+	{
+		if (UVerseClass* SuperVerseUClass = Cast<UVerseClass>(UeClass->GetSuperStruct()))
+		{
+			SuperShape = SuperVerseUClass->Shape.Get();
+		}
+	}
+
+	FField** PrevProperty = &UeClassOrStruct->ChildProperties;
+	VShape::FieldsMap Fields;
+	for (uint32 Index = 0; Index < Constructor->NumEntries; ++Index)
+	{
+		VConstructor::VEntry& Entry = Constructor->Entries[Index];
+		if (VUniqueString* FieldName = Entry.Name.Get())
+		{
+			// UObjects store data fields as properties in the object, and methods in the function map.
+			if (Entry.bDynamic || !Entry.IsMethod())
+			{
+				// Dynamic fields are not allowed in interfaces
+				V_DIE_UNLESS(GetKind() != VClass::EKind::Interface);
+
+				const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(*FieldName) : nullptr;
+				if (SuperEntry)
+				{
+					// If the super shape has it, recycle the same property
+					checkSlow(SuperEntry->IsProperty());
+					Fields.Add({Context, FieldName}, *SuperEntry);
+				}
+				else
+				{
+					FProperty* FieldProperty = CreateProperty(Entry, Index);
+					ensure(FieldProperty != nullptr);
+					if (Entry.Type->PropertyType == Verse::EPropertyType::Pointer)
+					{
+						Fields.Add({Context, FieldName}, VShape::VEntry::PropertyVar(FieldProperty));
+					}
+					else
+					{
+						Fields.Add({Context, FieldName}, VShape::VEntry::Property(FieldProperty));
+					}
+				}
+			}
+			else
+			{
+				// TODO: Create a UFunction wrapping Entry.Value and add it to the UClass FuncMap
+
+				Fields.Add({Context, FieldName}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
+			}
+		}
+	}
+	VShape* Shape = VShape::New(Context, MoveTemp(Fields));
+
+	if (UVerseClass* UeClass = Cast<UVerseClass>(UeClassOrStruct))
+	{
+		UeClass->Shape.Set(Context, *Shape);
+	}
+	else if (UVerseStruct* UeStruct = Cast<UVerseStruct>(UeClassOrStruct))
+	{
+		UeStruct->EmergentType.Set(Context, VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo));
+	}
+}
+
+void VClass::ValidateShape()
+{
+	UStruct* UeClassOrStruct = GetUStruct<UStruct>(); // will fail if not set, must be set
+
+	if (UVerseStruct* UeStruct = Cast<UVerseStruct>(UeClassOrStruct))
+	{
+		UScriptStruct::ICppStructOps* CppStructOps = UeStruct->GetCppStructOps();
+		V_DIE_UNLESS(CppStructOps->GetAlignment() <= VObject::DataAlignment);
+		// We cannot handle native ARO yet.
+		V_DIE_IF(CppStructOps->HasAddStructReferencedObjects());
+
+		for (auto It = UeStruct->EmergentType->Shape->CreateFieldsIterator(); It; ++It)
+		{
+			switch (It->Value.Type)
+			{
+				case EFieldType::FProperty:
+				{
+					// We cannot handle native schema-based references yet.
+					TArray<const FStructProperty*> EncounteredStructProps;
+					V_DIE_IF(It->Value.UProperty->ContainsObjectReference(EncounteredStructProps));
+					break;
+				}
+				case EFieldType::FVerseProperty:
+					// These are traced by VNativeStruct.
+					break;
+				case EFieldType::Offset:
+				case EFieldType::FPropertyVar:
+				case EFieldType::Constant:
+					V_DIE("Unexpected field type in a native struct");
+					break;
+			}
+		}
+	}
+}
 
 UStruct* VClass::CreateUStruct(FAllocationContext Context)
 {
@@ -502,7 +622,7 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 	if (Scope)
 	{
 		// If we do have a scope, the package name might be influenced by the qualified/mangled class name.
-		FUtf8StringView QualifiedClassName = Private::GetQualifiedClassName(this);
+		FUtf8StringView QualifiedClassName = GetQualifiedClassName();
 		EVersePackageType PackageType;
 		FString PackageName = Verse::FPackageName::GetUClassPackagePath(*Scope->GetName().AsString(), *FString(QualifiedClassName), &PackageType);
 
@@ -609,90 +729,32 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 	UeClassOrStruct->SetMetaData(TEXT("IsBlueprintBase"), TEXT("false"));
 #endif
 
-	// Populate shape and class members
-
-	FField** PrevProperty = &UeClassOrStruct->ChildProperties;
-
-	VShape* SuperShape = nullptr;
-	if (UeClass)
-	{
-		if (UVerseClass* SuperVerseUClass = Cast<UVerseClass>(UeClass->GetSuperStruct()))
-		{
-			SuperShape = SuperVerseUClass->Shape.Get();
-		}
-	}
-
 	TArray<TPair<int32, FAttributeElement>> AttributeElements;
 	AttributeElements.Reserve(Constructor->NumEntries);
 
 	AttributeElements.Emplace(0, FAttributeElement(UeClassOrStruct));
 
-	VShape::FieldsMap Fields;
-	for (uint32 Index = 0; Index < Constructor->NumEntries; ++Index)
-	{
-		VConstructor::VEntry& Entry = Constructor->Entries[Index];
-		if (VUniqueString* FieldName = Entry.Name.Get())
+	// Populate shape and class members
+	FField** PrevProperty = &UeClassOrStruct->ChildProperties;
+	CreateShapeForUStruct(Context, [this, Environment, &Context, UeClassOrStruct, &PrevProperty, &AttributeElements](VConstructor::VEntry& Entry, int32 Index) {
+		// Create the property
+		bool bHasAttributes = AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
+		FProperty* FieldProperty = Environment->CreateProperty(Context, GetScope(), UeClassOrStruct, Entry.Name.Get()->AsStringView(), Entry.Type.Get(), Entry.bNative || bHasAttributes);
+
+		// If needed update the property flags prior to finalizing the UClass
+		if (Entry.bDynamic && !Entry.Value.Get())
 		{
-			// UObjects store data fields as properties in the object, and methods in the function map.
-			if (Entry.bDynamic || !Entry.IsMethod())
-			{
-				// Dynamic fields are not allowed in interfaces
-				V_DIE_UNLESS(GetKind() != VClass::EKind::Interface);
-
-				const VShape::VEntry* SuperEntry = SuperShape ? SuperShape->GetField(*FieldName) : nullptr;
-				if (SuperEntry)
-				{
-					// If the super shape has it, recycle the same property
-					checkSlow(SuperEntry->IsProperty());
-					Fields.Add({Context, FieldName}, *SuperEntry);
-				}
-				else
-				{
-					// Otherwise create a new property for it
-					bool bHasAttributes = AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
-					FProperty* FieldProperty = Environment->CreateProperty(Context, GetScope(), UeClassOrStruct, FieldName->AsStringView(), Entry.Type.Get(), Entry.bNative || bHasAttributes);
-
-					// If needed update the property flags prior to finalizing the UClass
-					if (Entry.bDynamic && !Entry.Value.Get())
-					{
-						// For the editor: This property has no default and therefore must be specified
-						FieldProperty->PropertyFlags |= EPropertyFlags::CPF_RequiredParm;
-					}
-
-					AttributeElements.Emplace(1 + Index, FAttributeElement(FieldProperty));
-
-					// Link the newly created property to the property list
-					*PrevProperty = FieldProperty;
-					PrevProperty = &FieldProperty->Next;
-
-					if (Entry.Type->PropertyType == Verse::EPropertyType::Pointer)
-					{
-						Fields.Add({Context, FieldName}, VShape::VEntry::PropertyVar(FieldProperty));
-					}
-					else
-					{
-						Fields.Add({Context, FieldName}, VShape::VEntry::Property(FieldProperty));
-					}
-				}
-			}
-			else
-			{
-				// TODO: Create a UFunction wrapping Entry.Value, add it to the UClass FuncMap, and add it to AttributeElements
-
-				Fields.Add({Context, FieldName}, VShape::VEntry::Constant(Context, Entry.Value.Get()));
-			}
+			// For the editor: This property has no default and therefore must be specified
+			FieldProperty->PropertyFlags |= EPropertyFlags::CPF_RequiredParm;
 		}
-	}
 
-	VShape* Shape = VShape::New(Context, MoveTemp(Fields));
-	if (UeClass)
-	{
-		UeClass->Shape.Set(Context, *Shape);
-	}
-	if (UeStruct)
-	{
-		UeStruct->EmergentType.Set(Context, VEmergentType::New(Context, Shape, this, &VNativeStruct::StaticCppClassInfo));
-	}
+		AttributeElements.Emplace(1 + Index, FAttributeElement(FieldProperty));
+
+		// Link the newly created property to the property list
+		*PrevProperty = FieldProperty;
+		PrevProperty = &FieldProperty->Next;
+		return FieldProperty;
+	});
 
 	// Finalize class/struct
 
@@ -710,35 +772,8 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 	{
 		Environment->TryBindNativeStruct(GetScope(), UeClassOrStruct);
 	}
-	if (UeStruct)
-	{
-		UScriptStruct::ICppStructOps* CppStructOps = UeStruct->GetCppStructOps();
-		V_DIE_UNLESS(CppStructOps->GetAlignment() <= VObject::DataAlignment);
-		// We cannot handle native ARO yet.
-		V_DIE_IF(CppStructOps->HasAddStructReferencedObjects());
 
-		for (auto It = UeStruct->EmergentType->Shape->CreateFieldsIterator(); It; ++It)
-		{
-			switch (It->Value.Type)
-			{
-				case EFieldType::FProperty:
-				{
-					// We cannot handle native schema-based references yet.
-					TArray<const FStructProperty*> EncounteredStructProps;
-					V_DIE_IF(It->Value.UProperty->ContainsObjectReference(EncounteredStructProps));
-					break;
-				}
-				case EFieldType::FVerseProperty:
-					// These are traced by VNativeStruct.
-					break;
-				case EFieldType::Offset:
-				case EFieldType::FPropertyVar:
-				case EFieldType::Constant:
-					V_DIE("Unexpected field type in a native struct");
-					break;
-			}
-		}
-	}
+	ValidateShape();
 
 	TArray<FString> Errors;
 	V_DIE_UNLESS(Attributes->GetArrayType() == Verse::EArrayType::VValue || Attributes->GetArrayType() == Verse::EArrayType::None);
@@ -766,7 +801,7 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 		check(UeClass->GetDefaultObject(false) == nullptr);
 		UObject* CDO = UeClass->GetDefaultObject();
 		V_DIE_UNLESS(CDO);
-		FOpResult InitResult = InitInstance(Context, *Shape, CDO);
+		FOpResult InitResult = InitInstance(Context, *UeClass->Shape, CDO);
 		V_DIE_UNLESS(InitResult.Kind == FOpResult::Return);
 	}
 

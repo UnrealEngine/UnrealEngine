@@ -49,6 +49,9 @@ public:
 	// Create a property
 	virtual FProperty* CreateProperty(FAllocationContext Context, VPackage* Scope, UStruct* Struct, FUtf8StringView PropertyName, const VPropertyType* Type, bool bIsNative) = 0;
 
+	// Validate property information during code generation
+	virtual bool ValidateProperty(FAllocationContext Context, Verse::CSymbolToResult* Environment, const FName& Name, const VPropertyType* Type, const FProperty* ExistingProperty, bool bIsNative) = 0;
+
 	// Bind a native module, class, or struct.
 	virtual void TryBindNativeAsset(FAllocationContext Context, const FTopLevelAssetPath& Path) = 0;
 

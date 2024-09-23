@@ -3,6 +3,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h" // For UScriptStruct::ICppStructOps which can not be fwd-declared
 #include "VerseVM/VVMArray.h"
@@ -13,7 +14,8 @@
 #include "VerseVM/VVMType.h"
 
 class UObject;
-class UVerseVMClass;
+class UVerseClass;
+class UVerseStruct;
 
 namespace Verse
 {
@@ -127,12 +129,14 @@ struct VClass : VType
 
 	FUtf8StringView GetName() const { return ClassName.Get() != nullptr ? ClassName->AsStringView() : FUtf8StringView(); }
 	FUtf8StringView GetUEMangledName() const { return UEMangledName.Get() != nullptr ? UEMangledName->AsStringView() : FUtf8StringView(); }
-	COREUOBJECT_API FUtf8StringView ExtractClassName() const;
 	VPackage* GetScope() const { return Scope.Get(); }
 	EKind GetKind() const { return Kind; }
 	bool IsStruct() const { return GetKind() == EKind::Struct; }
 	bool IsNative() const { return bNative; }
 	bool IsNativeStruct() const { return IsNative() && IsStruct(); }
+
+	// Fetches the class name from the full class name
+	COREUOBJECT_API FUtf8StringView ExtractClassName() const;
 
 	/// Allocate a new VValueObject. Also returns a sequence of VProcedures to invoke to finish the object's construction.
 	/// `ArchetypeValues` should match the order of IDs in `ArchetypeFields`.
@@ -188,12 +192,18 @@ private:
 	/// Creates an associated UClass or UScriptStruct for this VClass
 	COREUOBJECT_API UStruct* CreateUStruct(FAllocationContext Context);
 
-	COREUOBJECT_API VEmergentType& GetOrCreateEmergentTypeForImportedNativeStruct(FAllocationContext Context);
+	VEmergentType& GetOrCreateEmergentTypeForImportedNativeStruct(FAllocationContext Context);
 
 	/// Initialize an instance using the constructor
-	COREUOBJECT_API FOpResult InitInstance(FAllocationContext Context, VShape& Shape, void* Data) const;
+	FOpResult InitInstance(FAllocationContext Context, VShape& Shape, void* Data) const;
+
+	// Return the name to be used when creating the UE class.
+	FUtf8StringView GetQualifiedClassName() const;
 
 	COREUOBJECT_API bool SubsumesImpl(FAllocationContext, VValue);
+
+	void CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(VConstructor::VEntry&, int32)>&& CreateProperty);
+	void ValidateShape();
 
 	/// The package this class is in
 	TWriteBarrier<VPackage> Scope;
