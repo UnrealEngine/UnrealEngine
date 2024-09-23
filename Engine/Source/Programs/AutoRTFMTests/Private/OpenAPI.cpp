@@ -476,24 +476,32 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen1")
 
 TEST_CASE("OpenAPI.StackWriteCommitInTheOpen2")
 {
+	AutoRTFM::EContextStatus Status = AutoRTFM::EContextStatus::Idle;
+
 	int Value = 0;
+
 	AutoRTFM::Transact([&]()
 	{
 		AutoRTFM::Open([&]()
 		{
 			AutoRTFM::ForTheRuntime::StartTransaction();
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]()
+
+			Status = AutoRTFM::Close([&]()
 			{
 				AutoRTFM::Open([&]()
 				{
 					AutoRTFM::RecordOpenWrite(&Value);
 					Value = 10;
 				});
-			}));
+			});
 
 			AutoRTFM::ForTheRuntime::CommitTransaction();
-			REQUIRE(Value == 10);
 		});
+
+		// Note: REQUIRE() must be called outside of the Open() lambda as the Catch2 framework may
+		// perfore writes which are being tracked by the closed transaction.
+		REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
+		REQUIRE(Value == 10);
 	});
 }
 
@@ -543,8 +551,8 @@ TEST_CASE("OpenAPI.WriteMemory1")
 
 			AutoRTFM::ForTheRuntime::WriteMemory(&value1, &sourceValue);
 			AutoRTFM::ForTheRuntime::CommitTransaction();
-			REQUIRE(value1 == 10);
 		});
+		REQUIRE(value1 == 10);
 	});
 }
 

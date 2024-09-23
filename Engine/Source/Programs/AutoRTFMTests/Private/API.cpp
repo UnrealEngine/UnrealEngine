@@ -761,27 +761,28 @@ TEST_CASE("API.Close")
     bool InOpenNest = false;
     bool InClosedNestInOpenNest = false;
 
-    REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
+    AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
     {
         // A closed call inside a transaction does not abort.
-        REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]
-        {
-            InClosedNest = true;
-        }));
+        AutoRTFM::EContextStatus CloseStatusA = AutoRTFM::Close([&] { InClosedNest = true; });
+        REQUIRE(AutoRTFM::EContextStatus::OnTrack == CloseStatusA);
 
+        AutoRTFM::EContextStatus CloseStatusB{AutoRTFM::EContextStatus::Idle};
         AutoRTFM::Open([&]
         {
-            // A closed call inside an open does not abort either.
-			REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]
-            {
-                InClosedNestInOpenNest = true;
-            }));
-
+            CloseStatusB = AutoRTFM::Close([&] { InClosedNestInOpenNest = true; });
             InOpenNest = true;
         });
 
+        // A closed call inside an open does not abort either.
+        // Note: REQUIRE() must be called outside of the Open() lambda as the Catch2 framework may
+        // perform writes which are being tracked by the closed transaction.
+        REQUIRE(AutoRTFM::EContextStatus::OnTrack == CloseStatusB);
+
         AutoRTFM::AbortTransaction();
-    }));
+    });
+
+    REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 
     REQUIRE(false == InClosedNest);
     REQUIRE(true == InOpenNest);
