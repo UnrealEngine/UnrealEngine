@@ -3915,7 +3915,7 @@ void GlobalBeginCompileShader(
 		// We limit matrix definitions below to WORKING_COLOR_SPACE_IS_SRGB == 0.
 		if (!bWorkingColorSpaceIsSRGB)
 		{
-			const TCHAR MatrixFormat[] = TEXT("float3x3(%0.10f, %0.10f, %0.10f, %0.10f, %0.10f, %0.10f, %0.10f, %0.10f, %0.10f)");
+			static constexpr TCHAR MatrixFormat[] = TEXT("float3x3(%0.10f, %0.10f, %0.10f, %0.10f, %0.10f, %0.10f, %0.10f, %0.10f, %0.10f)");
 			const FColorSpace& WorkingColorSpace = FColorSpace::GetWorking();
 
 			// Note that we transpose the matrices during print since color matrices are usually pre-multiplied.

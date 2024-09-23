@@ -346,7 +346,7 @@ void FRigVMClient::RefreshAllModels(ERigVMLoadType InLoadType, bool bEnablePostL
 
 						if (UnitNode->GetScriptStruct() == nullptr)
 						{
-							static const TCHAR UnresolvedUnitNodeMessage[] = TEXT("Node %s could not be resolved.");
+							static constexpr TCHAR UnresolvedUnitNodeMessage[] = TEXT("Node %s could not be resolved.");
 							Controller->ReportErrorf(UnresolvedUnitNodeMessage, *ModelNode->GetNodePath(true));
 						}
 					}
@@ -355,7 +355,7 @@ void FRigVMClient::RefreshAllModels(ERigVMLoadType InLoadType, bool bEnablePostL
 				{
 					if (DispatchNode->GetFactory() == nullptr)
 					{
-						static const TCHAR UnresolvedDispatchNodeMessage[] = TEXT("Dispatch node %s has no factory..");
+						static constexpr TCHAR UnresolvedDispatchNodeMessage[] = TEXT("Dispatch node %s has no factory..");
 						Controller->ReportErrorf(UnresolvedDispatchNodeMessage, *ModelNode->GetNodePath(true));
 					}
 					else if (!DispatchNode->HasWildCardPin())
@@ -366,7 +366,7 @@ void FRigVMClient::RefreshAllModels(ERigVMLoadType InLoadType, bool bEnablePostL
 						}
 						if (DispatchNode->GetResolvedFunction() == nullptr)
 						{
-							static const TCHAR UnresolvedDispatchNodeMessage[] = TEXT("Node %s could not be resolved.");
+							static constexpr TCHAR UnresolvedDispatchNodeMessage[] = TEXT("Node %s could not be resolved.");
 							Controller->ReportErrorf(UnresolvedDispatchNodeMessage, *ModelNode->GetNodePath(true));
 						}
 					}

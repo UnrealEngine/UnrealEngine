@@ -103,8 +103,7 @@ struct RIGVM_API FRigVMBranchInfo
 
 	static FString GetFixedArrayLabel(const FString& InArrayName, const FString& InElementName)
 	{
-		static constexpr TCHAR Format[] = TEXT("%s_%s");
-		return FString::Printf(Format, *InArrayName, *InElementName);
+		return FString::Printf(TEXT("%s_%s"), *InArrayName, *InElementName);
 	}
 
 	static FName GetFixedArrayLabel(const FName& InArrayName, const FName& InElementName)

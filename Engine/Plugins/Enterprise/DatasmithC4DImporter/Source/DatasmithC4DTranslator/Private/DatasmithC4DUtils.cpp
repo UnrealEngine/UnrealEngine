@@ -334,7 +334,7 @@ FString GeDataToString(const cineware::GeData& Data)
 		return MelangeMatrixToFMatrix(Data.GetMatrix()).ToString();
 		break;
 	case cineware::DA_LLONG:
-		return FString::Printf(TEXT("%jd"), Data.GetInt64());
+		return FString::Printf(TEXT("%" INT64_FMT), Data.GetInt64());
 		break;
 	case cineware::DA_BYTEARRAY:
 	{

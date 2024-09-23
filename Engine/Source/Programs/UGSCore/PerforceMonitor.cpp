@@ -195,7 +195,7 @@ void FPerforceMonitor::RunInternal()
 		}
 		else
 		{
-			LastStatusMessage = FString::Printf(TEXT("Last update took %dms"), (FDateTime::UtcNow() - StartTime).GetTotalMilliseconds());
+			LastStatusMessage = FString::Printf(TEXT("Last update took %dms"), int((FDateTime::UtcNow() - StartTime).GetTotalMilliseconds()));
 		}
 
 		// Wait for another request, or scan for new builds after a timeout

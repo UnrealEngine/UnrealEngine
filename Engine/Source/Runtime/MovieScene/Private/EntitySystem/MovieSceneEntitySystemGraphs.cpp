@@ -225,7 +225,7 @@ void FMovieSceneEntitySystemGraph::UpdateCache()
 
 void FMovieSceneEntitySystemGraph::DebugPrint() const
 {
-	const TCHAR FormatString[] =
+	static constexpr TCHAR FormatString[] =
 		TEXT("----------------------------------------------------------------------------------\n")
 		TEXT("%s\n")
 		TEXT("----------------------------------------------------------------------------------\n");

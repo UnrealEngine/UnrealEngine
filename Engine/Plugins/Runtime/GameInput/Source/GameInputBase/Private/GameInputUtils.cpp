@@ -15,9 +15,10 @@ namespace UE::GameInput
 			const GameInputDeviceInfo* Info = Device->GetDeviceInfo();
 			const bool bIsVirtualDevice = Info->deviceFamily == GameInputFamilyVirtual;
 			
-			Result = FString::Printf(TEXT("%llp   DeviceName: %s %s ProdId: %04x (%u) VendId: %04x (%u)"), 
+			Result = FString::Printf(TEXT("%p   DeviceName: %.*hs %s ProdId: %04x (%u) VendId: %04x (%u)"),
 				Device, 
-				Info->displayName, 
+				Info->displayName->sizeInBytes,
+				Info->displayName->data,
 				bIsVirtualDevice ? TEXT("(virtual)") : TEXT(""),
 				Info->productId, (uint32)Info->productId,
 				Info->vendorId, (uint32)Info->vendorId);

@@ -1146,7 +1146,7 @@ AsyncInt Job::PreExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type R
 
 FString Job::GetDebugName() const
 {
-	return FString::Printf(TEXT("%s [%ju, %d, ID: %ju]"), *GetName(), GetTaskId(), GetPriority(), Id);
+	return FString::Printf(TEXT("%s [%" INT64_FMT ", %d, ID: %" INT64_FMT "]"), *GetName(), GetTaskId(), GetPriority(), Id);
 }
 
 FString Job::GetName() const

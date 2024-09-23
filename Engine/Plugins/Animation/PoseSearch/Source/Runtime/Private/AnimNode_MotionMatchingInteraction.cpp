@@ -23,7 +23,7 @@ void FAnimNode_MotionMatchingInteraction::GatherDebugData(FNodeDebugData& DebugD
 	FString DebugLine = DebugData.GetNodeName(this);
 #if ENABLE_ANIM_DEBUG
 	static bool bActive = true;
-	DebugLine += FString::Printf(TEXT("\n - Active: (%s)"), bActive);
+	DebugLine += FString::Printf(TEXT("\n - Active: (%s)"), bActive ? TEXT("True") : TEXT("False"));
 #endif
 	DebugData.AddDebugItem(DebugLine);
 }

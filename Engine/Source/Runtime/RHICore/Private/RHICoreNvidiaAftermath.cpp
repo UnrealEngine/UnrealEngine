@@ -412,7 +412,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 						const GFSDK_Aftermath_GpuCrashDump_ResourceInfo& FaultResInfo = FaultResources[ResIdx];
 						CrashResult.OutputLog += FString::Printf(
 							TEXT("\n\t\tResource %d/%d:")
-							TEXT("\n\t\t\tName                : '%s'")
+							TEXT("\n\t\t\tName                : '%hs'")
 							TEXT("\n\t\t\tGPU VA              : 0x%016llx")
 							TEXT("\n\t\t\tSize                : 0x%016llx")
 							TEXT("\n\t\t\tWidth               : %d")
@@ -563,7 +563,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 			}
 			else
 			{
-				CrashResult.OutputLog += FString::Printf(TEXT("\n\n%hs\n\n"), JsonStr.GetData());
+				CrashResult.OutputLog += FString::Printf(TEXT("\n\n%s\n\n"), StringCast<TCHAR>(JsonStr.GetData()).Get());
 			}
 		}
 	}

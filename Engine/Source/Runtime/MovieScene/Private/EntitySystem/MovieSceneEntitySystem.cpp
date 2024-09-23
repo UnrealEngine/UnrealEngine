@@ -149,7 +149,7 @@ struct FSystemDependencyGraph
 
 	void DebugPrint(bool bUpdateCache)
 	{
-		const TCHAR FormatString[] =
+		static constexpr TCHAR FormatString[] =
 			TEXT("----------------------------------------------------------------------------------\n")
 			TEXT("%s\n")
 			TEXT("----------------------------------------------------------------------------------\n");
@@ -245,7 +245,7 @@ struct FSystemDependencyGraph
 #if UE_MOVIESCENE_ENTITY_DEBUG
 						FlowStrings[0] += FString::Printf(TEXT("\t\tflow_node%d_0[label=\"%s\"];\n"), NodeID, *WriteComponentInfo.DebugInfo->DebugName);
 #else
-						FlowStrings[0] += FString::Printf(TEXT("\t\tflow_node%d_0[label=\"Component ID=%s\"];\n"), NodeID, Node.WriteComponentType.BitIndex());
+						FlowStrings[0] += FString::Printf(TEXT("\t\tflow_node%d_0[label=\"Component ID=%d\"];\n"), NodeID, Node.WriteComponentType.BitIndex());
 #endif
 					}
 					if (EnumHasAnyFlags(*ConnectedSystemPhase, ESystemPhase::Instantiation))
@@ -253,7 +253,7 @@ struct FSystemDependencyGraph
 #if UE_MOVIESCENE_ENTITY_DEBUG
 						FlowStrings[1] += FString::Printf(TEXT("\t\tflow_node%d_1[label=\"%s\"];\n"), NodeID, *WriteComponentInfo.DebugInfo->DebugName);
 #else
-						FlowStrings[1] += FString::Printf(TEXT("\t\tflow_node%d_1[label=\"Component ID=%s\"];\n"), NodeID, Node.WriteComponentType.BitIndex());
+						FlowStrings[1] += FString::Printf(TEXT("\t\tflow_node%d_1[label=\"Component ID=%d\"];\n"), NodeID, Node.WriteComponentType.BitIndex());
 #endif
 					}
 					if (EnumHasAnyFlags(*ConnectedSystemPhase, ESystemPhase::Evaluation | ESystemPhase::Scheduling))
@@ -261,7 +261,7 @@ struct FSystemDependencyGraph
 #if UE_MOVIESCENE_ENTITY_DEBUG
 						FlowStrings[2] += FString::Printf(TEXT("\t\tflow_node%d_2[label=\"%s\"];\n"), NodeID, *WriteComponentInfo.DebugInfo->DebugName);
 #else
-						FlowStrings[2] += FString::Printf(TEXT("\t\tflow_node%d_2[label=\"Component ID=%s\"];\n"), NodeID, Node.WriteComponentType.BitIndex());
+						FlowStrings[2] += FString::Printf(TEXT("\t\tflow_node%d_2[label=\"Component ID=%d\"];\n"), NodeID, Node.WriteComponentType.BitIndex());
 #endif
 					}
 					if (EnumHasAnyFlags(*ConnectedSystemPhase, ESystemPhase::Finalization))
@@ -269,7 +269,7 @@ struct FSystemDependencyGraph
 #if UE_MOVIESCENE_ENTITY_DEBUG
 						FlowStrings[3] += FString::Printf(TEXT("\t\tflow_node%d_3[label=\"%s\"];\n"), NodeID, *WriteComponentInfo.DebugInfo->DebugName);
 #else
-						FlowStrings[3] += FString::Printf(TEXT("\t\tflow_node%d_3[label=\"Component ID=%s\"];\n"), NodeID, Node.WriteComponentType.BitIndex());
+						FlowStrings[3] += FString::Printf(TEXT("\t\tflow_node%d_3[label=\"Component ID=%d\"];\n"), NodeID, Node.WriteComponentType.BitIndex());
 #endif
 					}
 				}

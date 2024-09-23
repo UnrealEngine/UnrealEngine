@@ -88,7 +88,7 @@ public:
 	{
 		if (GetSubjectWidget()->GetTestJSONObjectToWrite().IsValid() && !FSlateTestHelper::WriteJSONToTxt(GetSubjectWidget()->GetTestJSONObjectToWrite().ToSharedRef(), GetTestName()))
 		{
-			TestObj->AddError(FString::Printf(TEXT("Failed to write the ground truth JSON file for the test %s."), "ColorAndOpacity", *GetTestName()));
+			TestObj->AddError(FString::Printf(TEXT("Failed to write the ground truth JSON file for the test %s."), *GetTestName()));
 		}
 		FSlateApplication::Get().RequestDestroyWindow(GetMainWindow());
 	}

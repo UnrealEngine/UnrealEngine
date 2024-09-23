@@ -12,7 +12,7 @@ FString ToLogString(const FAchievementStatDefinition& Definition)
 
 FString ToLogString(const FAchievementDefinition& Definition)
 {
-	const TCHAR FormatString[] = TEXT(
+	static constexpr TCHAR FormatString[] = TEXT(
 		"AchievementId=\"%s\" "
 		"UnlockedDisplayName=\"%s\" "
 		"UnlockedDescription=\"%s\" "

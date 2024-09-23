@@ -97,7 +97,7 @@ ENamedThreads::Type DeviceNativeTask::GetExecutionThread() const
 
 FString DeviceNativeTask::GetDebugName() const
 {
-	return FString::Printf(TEXT("%s [%ju, %d]"), *GetName(), GetTaskId(), GetPriority());
+	return FString::Printf(TEXT("%s [%" INT64_FMT ", %d]"), *GetName(), GetTaskId(), GetPriority());
 }
 
 FString DeviceNativeTask::GetName() const

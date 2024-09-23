@@ -13,7 +13,7 @@ using namespace UE::AVCodecCore::VP8;
 		if (Res != VPX_CODEC_OK)                                                                                                                                                               \
 		{                                                                                                                                                                                      \
 			FString ErrorString(::vpx_codec_error_detail(Encoder));                                                                                                                            \
-			FAVResult::Log(EAVResult::Success, FString::Printf(TEXT("Error executing ::vpx_codec_control. Setting %s, Error: %d, Details: %s"), #Setting, Res, *ErrorString), TEXT("LibVpx")); \
+			FAVResult::Log(EAVResult::Success, FString::Printf(TEXT("Error executing ::vpx_codec_control. Setting %s, Error: %d, Details: %s"), TEXT(#Setting), Res, *ErrorString), TEXT("LibVpx")); \
 		}                                                                                                                                                                                      \
 	}
 

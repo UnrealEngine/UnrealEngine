@@ -288,9 +288,6 @@ FString FRigDispatch_AnimAttributeBase::GetNodeTitle(const FRigVMTemplateTypeMap
 		if(ValueTypeIndex != RigVMTypeUtils::TypeIndex::WildCard &&
 			ValueTypeIndex != RigVMTypeUtils::TypeIndex::WildCardArray)
 		{
-			static constexpr TCHAR GetFormat[] = TEXT("Get %s Animation Attribute");
-			static constexpr TCHAR SetFormat[] = TEXT("Set %s Animation Attribute");
-
 			const FRigVMTemplateArgumentType& ValueType = FRigVMRegistry::Get().GetType(ValueTypeIndex);
 			FString ValueName;
 
@@ -304,7 +301,7 @@ FString FRigDispatch_AnimAttributeBase::GetNodeTitle(const FRigVMTemplateTypeMap
 				ValueName = ValueName.Left(1).ToUpper() + ValueName.Mid(1);
 			}
 
-			return FString::Printf(IsSet() ? SetFormat : GetFormat, *ValueName); 
+			return FString::Printf(TEXT("%s %s Animation Attribute"), IsSet() ? TEXT("Set") : TEXT("Get"), *ValueName);
 		}
 	}
 	return FRigDispatchFactory::GetNodeTitle(InTypes);	

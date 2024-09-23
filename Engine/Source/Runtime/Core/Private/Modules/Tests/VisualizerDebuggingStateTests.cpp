@@ -107,7 +107,7 @@ bool FCoreDebuggingStateTest::RunTest(const FString& Parameters)
 
 	if (TestState.Assign(CollisionId, nullptr) != EVisualizerDebuggingStateResult::StringCollision)
 	{
-		this->AddError(FString::Printf(TEXT("Expected FVisualizerDebuggingState::Assign(\"%s\") to result in a string collision but it did not"), CollisionGuid));
+		this->AddError(FString::Printf(TEXT("Expected FVisualizerDebuggingState::Assign(\"%hs\") to result in a string collision but it did not"), CollisionGuid));
 		return false;
 	}
 

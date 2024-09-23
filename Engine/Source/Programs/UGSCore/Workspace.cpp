@@ -577,7 +577,7 @@ EWorkspaceUpdateResult FWorkspace::UpdateWorkspaceInternal(FWorkspaceUpdateConte
 					BuildVersionStrings.Add(TEXT("\"IsPromotedBuild\":"), TEXT(" 0,"));
 					if(!UpdateVersionFile(*(ClientRootPath + BuildVersionFileName), BuildVersionStrings, PendingChangeNumber))
 					{
-						OutStatusMessage = FString::Printf(TEXT("Failed to update %s."), *BuildVersionFileName);
+						OutStatusMessage = FString::Printf(TEXT("Failed to update %s."), BuildVersionFileName);
 						return EWorkspaceUpdateResult::FailedToSync;
 					}
 
@@ -587,12 +587,12 @@ EWorkspaceUpdateResult FWorkspace::UpdateWorkspaceInternal(FWorkspaceUpdateConte
 					VersionHeaderStrings.Add(TEXT("#define BRANCH_NAME"), TEXT(" \"") + BranchOrStreamName.Replace(TEXT("/"), TEXT("+")) + TEXT("\""));
 					if(!UpdateVersionFile(*(ClientRootPath + VersionHeaderFileName), VersionHeaderStrings, PendingChangeNumber))
 					{
-						OutStatusMessage = FString::Printf(TEXT("Failed to update %s."), *VersionHeaderFileName);
+						OutStatusMessage = FString::Printf(TEXT("Failed to update %s."), VersionHeaderFileName);
 						return EWorkspaceUpdateResult::FailedToSync;
 					}
 					if(!UpdateVersionFile(*(ClientRootPath + ObjectVersionFileName), TMap<FString,FString>(), PendingChangeNumber))
 					{
-						OutStatusMessage = FString::Printf(TEXT("Failed to update %s."), *ObjectVersionFileName);
+						OutStatusMessage = FString::Printf(TEXT("Failed to update %s."), ObjectVersionFileName);
 						return EWorkspaceUpdateResult::FailedToSync;
 					}
 				}
@@ -600,7 +600,7 @@ EWorkspaceUpdateResult FWorkspace::UpdateWorkspaceInternal(FWorkspaceUpdateConte
 				{
 					if(!UpdateVersionFile(*(ClientRootPath + BuildVersionFileName), TMap<FString, FString>(), PendingChangeNumber))
 					{
-						OutStatusMessage = FString::Printf(TEXT("Failed to update %s"), *BuildVersionFileName);
+						OutStatusMessage = FString::Printf(TEXT("Failed to update %s"), BuildVersionFileName);
 						return EWorkspaceUpdateResult::FailedToSync;
 					}
 
@@ -611,12 +611,12 @@ EWorkspaceUpdateResult FWorkspace::UpdateWorkspaceInternal(FWorkspaceUpdateConte
 					VersionStrings.Add(TEXT("#define BRANCH_NAME"), FString::Printf(TEXT(" \"%s\""), *BranchOrStreamName.Replace(TEXT("/"), TEXT("+"))));
 					if(!UpdateVersionFile(*(ClientRootPath + VersionHeaderFileName), VersionStrings, PendingChangeNumber))
 					{
-						OutStatusMessage = FString::Printf(TEXT("Failed to update %s"), *VersionHeaderFileName);
+						OutStatusMessage = FString::Printf(TEXT("Failed to update %s"), VersionHeaderFileName);
 						return EWorkspaceUpdateResult::FailedToSync;
 					}
 					if(!UpdateVersionFile(*(ClientRootPath + ObjectVersionFileName), VersionStrings, PendingChangeNumber))
 					{
-						OutStatusMessage = FString::Printf(TEXT("Failed to update %s"), *ObjectVersionFileName);
+						OutStatusMessage = FString::Printf(TEXT("Failed to update %s"), ObjectVersionFileName);
 						return EWorkspaceUpdateResult::FailedToSync;
 					}
 				}

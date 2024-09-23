@@ -317,7 +317,7 @@ FString FHTNBuilder_Domain::GetDebugDescription() const
 	for (auto It = PrimitiveTasks.CreateConstIterator(); It; ++It)
 	{
 		Description += FString::Printf(TEXT("%s:\n"), *It->Key.ToString());
-		Description += FString::Printf(TEXT("%\tOp: %d param: %d\n"), It->Value.ActionID, It->Value.Parameter);
+		Description += FString::Printf(TEXT("\tOp: %d param: %d\n"), It->Value.ActionID, It->Value.Parameter);
 
 		if (It->Value.Effects.Num() > 0)
 		{

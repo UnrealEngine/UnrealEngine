@@ -231,7 +231,7 @@ void FastBuildUtilities::WriteDependenciesForShaderToScript(const TArray<FTask*>
 
 void FastBuildUtilities::FASTBuildWriteScriptFileHeader(const TArray<FTask*>& InCompilationTasks, FArchive& ScriptFile, const FString& WorkerName)
 {	
-	static const TCHAR HeaderTemplate[] =
+	static constexpr TCHAR HeaderTemplate[] =
 		TEXT("Settings" LINE_TERMINATOR_ANSI)
 		TEXT("{" LINE_TERMINATOR_ANSI)
 		TEXT("\t.CachePath = '%s'" LINE_TERMINATOR_ANSI)

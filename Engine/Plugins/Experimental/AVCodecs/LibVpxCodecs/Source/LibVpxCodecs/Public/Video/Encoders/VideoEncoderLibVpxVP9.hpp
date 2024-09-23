@@ -766,7 +766,7 @@ FAVResult TVideoEncoderLibVpxVP9<TResource>::InitAndSetControlSettings(FVideoEnc
 	const vpx_codec_err_t Result = ::vpx_codec_enc_init(Encoder.Get(), vpx_codec_vp9_cx(), VpxConfig.Get(), VpxConfig->g_bit_depth == VPX_BITS_8 ? 0 : VPX_CODEC_USE_HIGHBITDEPTH);
 	if (Result != VPX_CODEC_OK)
 	{
-		return FAVResult(EAVResult::Error, FString::Printf(TEXT("Init error %s"), ::vpx_codec_err_to_string(Result)), TEXT("LibVpx"));
+		return FAVResult(EAVResult::Error, FString::Printf(TEXT("Init error %hs"), ::vpx_codec_err_to_string(Result)), TEXT("LibVpx"));
 	}
 
 	if (PerformanceFlags.bUsePerLayerSpeed)
@@ -933,18 +933,18 @@ TUniquePtr<FScalableVideoController> TVideoEncoderLibVpxVP9<TResource>::CreateSc
 	TOptional<EScalabilityMode> ScalabilityMode = ScalabilityModeFromString(Builder.ToString());
 	if (!ScalabilityMode.IsSet())
 	{
-		FAVResult::Log(EAVResult::Warning, FString::Printf(TEXT("Invalid scalability mode %s"), *Builder.ToString()), TEXT("LibVpx"));
+		FAVResult::Log(EAVResult::Warning, FString::Printf(TEXT("Invalid scalability mode %s"), Builder.ToString()), TEXT("LibVpx"));
 		return nullptr;
 	}
 
 	TUniquePtr<FScalableVideoController> ScalabilityStructureController = CreateScalabilityStructure(*ScalabilityMode);
 	if (!ScalabilityStructureController)
 	{
-		FAVResult::Log(EAVResult::Warning, FString::Printf(TEXT("Unsupported scalability structure %s"), *Builder.ToString()), TEXT("LibVpx"));
+		FAVResult::Log(EAVResult::Warning, FString::Printf(TEXT("Unsupported scalability structure %s"), Builder.ToString()), TEXT("LibVpx"));
 	}
 	else
 	{
-		FAVResult::Log(EAVResult::Success, FString::Printf(TEXT("Created scalability structure %s"), *Builder.ToString()), TEXT("LibVpx"));
+		FAVResult::Log(EAVResult::Success, FString::Printf(TEXT("Created scalability structure %s"), Builder.ToString()), TEXT("LibVpx"));
 	}
 	return ScalabilityStructureController;
 }
@@ -1343,7 +1343,7 @@ void TVideoEncoderLibVpxVP9<TResource>::FillReferenceIndices(const vpx_codec_cx_
 			}
 		}
 
-		FAVResult::Log(EAVResult::Success, FString::Printf(TEXT("Frame %d S%dT%d referenced buffers %s"), PicNum, LayerId.spatial_layer_id, LayerId.temporal_layer_id, RefBufFlags), TEXT("LibVpx"));
+		FAVResult::Log(EAVResult::Success, FString::Printf(TEXT("Frame %d S%dT%d referenced buffers %hs"), PicNum, LayerId.spatial_layer_id, LayerId.temporal_layer_id, RefBufFlags), TEXT("LibVpx"));
 	}
 	else if (!bIsKeyFrame)
 	{

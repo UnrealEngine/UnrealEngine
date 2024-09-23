@@ -4367,7 +4367,7 @@ FString FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::HeaderLin
 
 FString FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::ToString() const
 {
-	return FString::Printf(TEXT("%s,%d,%d,%d")
+	return FString::Printf(TEXT("%s,%d,%d")
 		, *ShaderHash.ToString()
 		, DeprecatedMaxPayloadSizeInBytes
 		, uint32(Frequency)

@@ -81,7 +81,7 @@ void HarmonixDsp::FAudioBuffer::DebugLog(const int16* InData, uint64 InNumSample
 			Db = -99.9f;
 		}
 		constexpr int32 ColumnWidth = 6;
-		DebugString += FString::Printf(TEXT("%u: %d %s (%f db)\n"), SampleIdx, ColumnWidth, InData[SampleIdx], *GetAsciiArtLevel(Sample), Db);
+		DebugString += FString::Printf(TEXT("%u: %d %d %s (%f db)\n"), SampleIdx, ColumnWidth, InData[SampleIdx], *GetAsciiArtLevel(Sample), Db);
 	}
 	DebugString += FString("------------------------------------\n");
 
