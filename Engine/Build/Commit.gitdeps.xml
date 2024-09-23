@@ -87444,6 +87444,7 @@
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/audio_insights_icon.svg" Hash="e7b6488403f35777d7555bde755f980bf45595c0" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/audio_log.svg" Hash="26b9dd852817750c7fa77933b6747466245ad5c8" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/audio_sources.svg" Hash="933293019847ded6a35ac5adc80a9556c526add0" />
+    <File Name="Engine/Plugins/AudioInsights/Content/Icons/audio_sources_plots.png" Hash="51c27bc378492ce4222540a4a43735d48193d22f" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/audio_submix.svg" Hash="1d9d7ee846b4e01334ba61558abffcccd97737eb" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/audio_virtualloop.svg" Hash="3b2d763d83329ba4cfe87936b69313fb90a0d77b" />
     <File Name="Engine/Plugins/AudioInsights/Content/Icons/content_browser.svg" Hash="7a65e8152954f11e3db5312962841ad56af2ba81" />
