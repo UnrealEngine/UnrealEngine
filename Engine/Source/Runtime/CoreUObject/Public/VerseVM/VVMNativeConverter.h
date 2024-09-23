@@ -7,6 +7,7 @@
 #include "HAL/Platform.h"
 #include "Templates/EnableIf.h"
 #include "VerseVM/Inline/VVMClassInline.h"
+#include "VerseVM/Inline/VVMEnumerationInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMMapInline.h"
 #include "VerseVM/Inline/VVMMutableArrayInline.h"
@@ -15,6 +16,7 @@
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMEnumeration.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFloat.h"
 #include "VerseVM/VVMInt.h"
@@ -174,6 +176,14 @@ struct FNativeConverter
 		return VValue::Char32(Char32);
 	}
 
+	template <typename EnumType, typename = typename TEnableIf<TIsEnumClass<EnumType>::Value>::Type>
+	static VValue ToVValue(FAllocationContext Context, EnumType Enumerator)
+	{
+		// We crash when this fails because VNI should make sure only valid enumerators get generated
+		// ...and if you do faulty enum arithmetic in your native function you also deserve to crash :-)
+		return StaticVEnumeration<EnumType>().GetEnumeratorChecked(static_cast<int32>(Enumerator));
+	}
+
 	template <class ObjectType>
 	static VValue ToVValue(FAllocationContext Context, ObjectType* Object)
 	{
@@ -307,6 +317,18 @@ struct FNativeConverter
 		return {FOpResult::Return};
 	}
 
+	template <class EnumType>
+	static typename TEnableIf<TIsEnumClass<EnumType>::Value, FOpResult>::Type
+	FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<EnumType>& OutNative)
+	{
+		V_REQUIRE_CONCRETE(Value);
+		V_DIE_UNLESS(Value.IsEnumerator());
+		int32 IntValue = Value.StaticCast<VEnumerator>().GetIntValue();
+		OutNative.Value = EnumType(IntValue);
+		V_RUNTIME_ERROR_IF(static_cast<int32>(OutNative.Value) != IntValue, Context, "Native enumerators must be integers between 0 and 255");
+		return {FOpResult::Return};
+	}
+
 	template <class ObjectType>
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<TNonNullPtr<ObjectType>>& OutNative)
 	{
@@ -320,8 +342,9 @@ struct FNativeConverter
 	template <class InterfaceProxyType>
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<TInterfaceInstance<InterfaceProxyType>>& OutNative);
 
-	template <class StructType, typename = typename TEnableIf<TIsNativeStruct<StructType>::Value>::Type>
-	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<StructType>& OutNative)
+	template <class StructType>
+	static typename TEnableIf<TIsNativeStruct<StructType>::Value, FOpResult>::Type
+	FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<StructType>& OutNative)
 	{
 		V_REQUIRE_CONCRETE(Value);
 		OutNative.Value = &Value.StaticCast<VNativeStruct>().GetStruct<StructType>();

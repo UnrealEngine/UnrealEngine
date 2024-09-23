@@ -7,6 +7,7 @@
 #include "UObject/VerseStringProperty.h"
 #include "UObject/VerseValueProperty.h"
 #include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/Inline/VVMEnumerationInline.h"
 #include "VerseVM/Inline/VVMVarInline.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMVerseEnum.h"
@@ -39,10 +40,22 @@ VValue VNativeRef::Get(FAllocationContext Context)
 
 VValue VNativeRef::Get(FAllocationContext Context, void* Container, FProperty* Property)
 {
-	if (FEnumProperty* TrueProperty = CastField<FEnumProperty>(Property); TrueProperty && TrueProperty->GetEnum() == StaticEnum<EVerseTrue>())
+	if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
-		EVerseTrue* NativeValue = TrueProperty->ContainerPtrToValuePtr<EVerseTrue>(Container);
-		return FNativeConverter::ToVValue(Context, *NativeValue);
+		UEnum* UeEnum = EnumProperty->GetEnum();
+		if (UeEnum == StaticEnum<EVerseTrue>())
+		{
+			// Get value of EVerseTrue even though technically not necessary as it's always zero
+			EVerseTrue* NativeValue = EnumProperty->ContainerPtrToValuePtr<EVerseTrue>(Container);
+			return FNativeConverter::ToVValue(Context, *NativeValue);
+		}
+
+		// Convert integer value to corresponding VEnumerator cell
+		UVerseEnum* VerseEnum = CastChecked<UVerseEnum>(UeEnum);
+		VEnumeration* Enumeration = VerseEnum->Enumeration.Get();
+		V_DIE_UNLESS(EnumProperty->GetUnderlyingProperty()->IsA<FByteProperty>());
+		uint8* NativeValue = EnumProperty->ContainerPtrToValuePtr<uint8>(Container);
+		return Enumeration->GetEnumeratorChecked(*NativeValue);
 	}
 	else if (FBoolProperty* LogicProperty = CastField<FBoolProperty>(Property))
 	{
@@ -233,9 +246,21 @@ FOpResult SetImpl(FAllocationContext Context, BaseType Base, void* Container, Pr
 template <bool bTransactional, typename BaseType>
 FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Container, FProperty* Property, VValue Value)
 {
-	if (FEnumProperty* TrueProperty = CastField<FEnumProperty>(Property); TrueProperty && TrueProperty->GetEnum() == StaticEnum<EVerseTrue>())
+	if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
 	{
-		return SetImpl<bTransactional, BaseType, EVerseTrue>(Context, Base, Container, TrueProperty, Value);
+		UEnum* UeEnum = EnumProperty->GetEnum();
+		if (UeEnum == StaticEnum<EVerseTrue>())
+		{
+			return SetImpl<bTransactional, BaseType, EVerseTrue>(Context, Base, Container, EnumProperty, Value);
+		}
+
+		V_DIE_UNLESS(Value.IsCellOfType<VEnumerator>() && EnumProperty->GetUnderlyingProperty()->IsA<FByteProperty>());
+		VEnumerator& Enumerator = Value.StaticCast<VEnumerator>();
+		uint8 NativeValue = static_cast<uint8>(Enumerator.GetIntValue());
+		V_RUNTIME_ERROR_IF(NativeValue != Enumerator.GetIntValue(), Context, "Native enumerators must be integers between 0 and 255");
+		return WriteImpl<bTransactional>(Context, Base, [EnumProperty, Container, NativeValue] {
+			*EnumProperty->ContainerPtrToValuePtr<uint8>(Container) = NativeValue;
+		});
 	}
 	else if (FBoolProperty* LogicProperty = CastField<FBoolProperty>(Property))
 	{

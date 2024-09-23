@@ -2252,8 +2252,8 @@ private:
             for (TSRef<CExpressionBase> Member : AstNode._Members)
             {
                 TSPtr<CExprEnumLiteral> EnumValue = Member.As<CExprEnumLiteral>();
-                if (EnumValue->_Enumerator->_Value < std::numeric_limits<uint8_t>::min() 
-                    || EnumValue->_Enumerator->_Value > std::numeric_limits<uint8_t>::max())
+                if (EnumValue->_Enumerator->_IntValue < std::numeric_limits<uint8_t>::min() 
+                    || EnumValue->_Enumerator->_IntValue > std::numeric_limits<uint8_t>::max())
                 {
                     AppendGlitch(*EnumValue,
                         EDiagnostic::ErrSemantic_Unsupported,

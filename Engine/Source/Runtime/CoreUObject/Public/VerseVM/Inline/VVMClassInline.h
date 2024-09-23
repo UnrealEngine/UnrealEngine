@@ -111,10 +111,10 @@ inline VNativeStruct& VClass::NewNativeStruct(FAllocationContext Context, CppStr
 inline VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context)
 {
 	V_DIE_UNLESS(IsNativeStruct());
-	V_DIE_UNLESS(AssociatedUStruct);
+	V_DIE_UNLESS(HasUEType());
 
 	// Get the singleton emergent type for this native struct
-	if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(AssociatedUStruct.Get().AsUObject()))
+	if (UVerseStruct* VerseStruct = GetUEType<UVerseStruct>())
 	{
 		return *VerseStruct->EmergentType;
 	}
@@ -131,7 +131,7 @@ inline VConstructor& VClass::GetConstructor() const
 inline VClass& VClass::New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UStruct* ImportStruct, VArray* Name, VArray* UEMangledName, bool bNative, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor)
 {
 	const size_t NumBytes = offsetof(VClass, Inherited) + Inherited.Num() * sizeof(Inherited[0]);
-	return *new (Context.AllocateFastCell(NumBytes)) VClass(Context, Scope, AttributeIndices, Attributes, ImportStruct, Name, UEMangledName, bNative, Kind, Inherited, Constructor);
+	return *new (Context.Allocate(FHeap::DestructorSpace, NumBytes)) VClass(Context, Scope, AttributeIndices, Attributes, ImportStruct, Name, UEMangledName, bNative, Kind, Inherited, Constructor);
 }
 
 } // namespace Verse

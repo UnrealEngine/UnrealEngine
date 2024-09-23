@@ -44,7 +44,7 @@ inline std::byte* VNativeStruct::AllocateCell(FAllocationContext Context, VEmerg
 
 inline UScriptStruct* VNativeStruct::GetUScriptStruct(VEmergentType& EmergentType)
 {
-	return EmergentType.Type->StaticCast<VClass>().GetUStruct<UScriptStruct>();
+	return EmergentType.Type->StaticCast<VClass>().GetUETypeChecked<UScriptStruct>();
 }
 
 template <class CppStructType>

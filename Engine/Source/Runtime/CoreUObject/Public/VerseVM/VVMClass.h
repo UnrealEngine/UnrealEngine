@@ -8,10 +8,10 @@
 #include "UObject/Class.h" // For UScriptStruct::ICppStructOps which can not be fwd-declared
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMNamedType.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMPropertyType.h"
 #include "VerseVM/VVMShape.h"
-#include "VerseVM/VVMType.h"
 
 class UObject;
 class UVerseClass;
@@ -115,9 +115,9 @@ private:
 	}
 };
 
-struct VClass : VType
+struct VClass : VNamedType
 {
-	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VNamedType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	enum class EKind : uint8
@@ -127,12 +127,8 @@ struct VClass : VType
 		Interface
 	};
 
-	FUtf8StringView GetName() const { return ClassName.Get() != nullptr ? ClassName->AsStringView() : FUtf8StringView(); }
-	FUtf8StringView GetUEMangledName() const { return UEMangledName.Get() != nullptr ? UEMangledName->AsStringView() : FUtf8StringView(); }
-	VPackage* GetScope() const { return Scope.Get(); }
 	EKind GetKind() const { return Kind; }
 	bool IsStruct() const { return GetKind() == EKind::Struct; }
-	bool IsNative() const { return bNative; }
 	bool IsNativeStruct() const { return IsNative() && IsStruct(); }
 
 	// Fetches the class name from the full class name
@@ -162,9 +158,7 @@ public:
 	VEmergentType& GetOrCreateEmergentTypeForNativeStruct(FAllocationContext Context);
 
 	template <class SubTypeOfUStruct>
-	COREUOBJECT_API SubTypeOfUStruct* GetUStruct() const; // Fails if it's not there
-	template <class SubTypeOfUStruct>
-	COREUOBJECT_API SubTypeOfUStruct* GetOrCreateUStruct(FAllocationContext Context);
+	SubTypeOfUStruct* GetOrCreateUEType(FAllocationContext Context);
 
 	/// Returns the constructor for the class.
 	COREUOBJECT_API VConstructor& GetConstructor() const;
@@ -181,46 +175,26 @@ public:
 	 * @param Inherited     An array of base classes, in order of inheritance.
 	 * @param Constructor   The sequence of fields and blocks in the class body.
 	 */
-	COREUOBJECT_API static VClass& New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UStruct* ImportStruct, VArray* Name, VArray* UEMangledName, bool bNative, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor);
+	static VClass& New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UStruct* ImportStruct, VArray* Name, VArray* UEMangledName, bool bNative, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor);
 
 private:
-	VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, VArray* InName, VArray* InUEMangledName, bool bInNative, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor);
+	COREUOBJECT_API VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, VArray* InName, VArray* InUEMangledName, bool bInNative, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor);
 
 	/// Append to `Entries` those elements of `Base` which are not already overridden, indicated by `Fields`.
 	COREUOBJECT_API static void Extend(TSet<VUniqueString*>& Fields, TArray<VConstructor::VEntry>& Entries, const VConstructor& Base);
 
 	/// Creates an associated UClass or UScriptStruct for this VClass
-	COREUOBJECT_API UStruct* CreateUStruct(FAllocationContext Context);
+	COREUOBJECT_API UStruct* CreateUEType(FAllocationContext Context);
 
 	VEmergentType& GetOrCreateEmergentTypeForImportedNativeStruct(FAllocationContext Context);
 
 	/// Initialize an instance using the constructor
 	FOpResult InitInstance(FAllocationContext Context, VShape& Shape, void* Data) const;
 
-	// Return the name to be used when creating the UE class.
-	FUtf8StringView GetQualifiedClassName() const;
-
 	COREUOBJECT_API bool SubsumesImpl(FAllocationContext, VValue);
 
 	void CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(VConstructor::VEntry&, int32)>&& CreateProperty);
 	void ValidateShape();
-
-	/// The package this class is in
-	TWriteBarrier<VPackage> Scope;
-
-	// Attributes holds all the attributes for this class and its members, flattened into one array.
-	// Each entry of AttributeIndices is the starting index of a group in Attributes.
-	// AttributeIndices has one extra element at the end, to simplify lookup.
-
-	TWriteBarrier<VArray> AttributeIndices;
-	TWriteBarrier<VArray> Attributes;
-
-	TWriteBarrier<VArray> ClassName;
-
-	TWriteBarrier<VArray> UEMangledName;
-	/// An associated UClass/UScriptStruct allows this VClass to create UObject/VNativeStruct instances
-	TWriteBarrier<VValue> AssociatedUStruct;
-	bool bNative;
 
 	EKind Kind;
 
@@ -239,14 +213,10 @@ private:
 };
 
 template <class SubTypeOfUStruct>
-inline SubTypeOfUStruct* VClass::GetUStruct() const
+inline SubTypeOfUStruct* VClass::GetOrCreateUEType(FAllocationContext Context)
 {
-	return CastChecked<SubTypeOfUStruct>(AssociatedUStruct.Get().AsUObject());
+	return HasUEType() ? GetUETypeChecked<SubTypeOfUStruct>() : CastChecked<SubTypeOfUStruct>(CreateUEType(Context));
 }
-template <class SubTypeOfUStruct>
-inline SubTypeOfUStruct* VClass::GetOrCreateUStruct(FAllocationContext Context)
-{
-	return AssociatedUStruct ? GetUStruct<SubTypeOfUStruct>() : CastChecked<SubTypeOfUStruct>(CreateUStruct(Context));
-}
-};     // namespace Verse
+
+} // namespace Verse
 #endif // WITH_VERSE_VM

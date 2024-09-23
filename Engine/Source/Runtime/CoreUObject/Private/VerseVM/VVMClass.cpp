@@ -21,8 +21,6 @@
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMNativeStruct.h"
-#include "VerseVM/VVMPackage.h"
-#include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMTypeCreator.h"
 #include "VerseVM/VVMValuePrinting.h"
@@ -150,13 +148,7 @@ template <typename TVisitor>
 void VClass::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.VisitClass(GetName(), [this, &Visitor] {
-		Visitor.Visit(ClassName, TEXT("ClassName"));
-		Visitor.Visit(UEMangledName, TEXT("UEMangledName"));
-		Visitor.Visit(Scope, TEXT("Scope"));
-		Visitor.Visit(AttributeIndices, TEXT("AttributeIndices"));
-		Visitor.Visit(Attributes, TEXT("Attributes"));
 		Visitor.Visit(Constructor, TEXT("Constructor"));
-		Visitor.Visit(AssociatedUStruct, TEXT("AssociatedUStruct"));
 
 		// Mark the inherited classes to ensure that they don't get swept during GC since we want to keep their information
 		// around when anything needs to query the class inheritance hierarchy.
@@ -179,13 +171,7 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 }
 
 VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, VArray* InName, VArray* InUEMangledName, bool bInNative, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor)
-	: VType(Context, &GlobalTrivialEmergentType.Get(Context))
-	, Scope(Context, InScope)
-	, AttributeIndices(Context, InAttributeIndices)
-	, Attributes(Context, InAttributes)
-	, ClassName(Context, InName)
-	, UEMangledName(Context, InUEMangledName)
-	, bNative(bInNative)
+	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InScope, InAttributeIndices, InAttributes, InImportStruct, InName, InUEMangledName, bInNative)
 	, Kind(InKind)
 	, NumInherited(InInherited.Num())
 {
@@ -248,7 +234,7 @@ VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttribut
 
 	if (InImportStruct != nullptr)
 	{
-		AssociatedUStruct.Set(Context, InImportStruct);
+		SetUEType(Context, InImportStruct);
 		bool bIsUHTVerseClass = false;
 		if (UVerseClass* UeClass = Cast<UVerseClass>(InImportStruct))
 		{
@@ -322,7 +308,7 @@ FOpResult VClass::NewNativeStruct(FAllocationContext Context, VUniqueStringSet& 
 {
 	V_DIE_UNLESS(IsNativeStruct());
 
-	VEmergentType& NewEmergentType = *GetUStruct<UVerseStruct>()->EmergentType;
+	VEmergentType& NewEmergentType = *GetUETypeChecked<UVerseStruct>()->EmergentType;
 	VNativeStruct* NewObject = &VNativeStruct::NewUninitialized(Context, NewEmergentType);
 	FOpResult Result = InitInstance(Context, *NewEmergentType.Shape, NewObject->GetData(*NewEmergentType.CppClassInfo));
 	if (Result.Kind != FOpResult::Return)
@@ -351,7 +337,7 @@ UObject* VClass::NewUObject(FAllocationContext Context, VUniqueStringSet& Archet
 {
 	V_DIE_IF(IsStruct());
 
-	UVerseClass* ObjectUClass = GetOrCreateUStruct<UVerseClass>(Context);
+	UVerseClass* ObjectUClass = GetOrCreateUEType<UVerseClass>(Context);
 
 	FStaticConstructObjectParameters Parameters(ObjectUClass);
 	// Note: Object will get a default name based on class name
@@ -482,7 +468,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForImportedNativeStruct(FAllocatio
 	}
 
 	// Make sure alignment holds for this native struct
-	UScriptStruct::ICppStructOps* CppStructOps = GetUStruct<UScriptStruct>()->GetCppStructOps();
+	UScriptStruct::ICppStructOps* CppStructOps = GetUETypeChecked<UScriptStruct>()->GetCppStructOps();
 	V_DIE_UNLESS(CppStructOps->GetAlignment() <= VObject::DataAlignment);
 
 	// Imported structs have no shape since their internals are opaque
@@ -497,16 +483,9 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForImportedNativeStruct(FAllocatio
 	return *NewEmergentType;
 }
 
-FUtf8StringView VClass::GetQualifiedClassName() const
-{
-	FUtf8StringView QualifiedClassName = !GetUEMangledName().IsEmpty() ? GetUEMangledName() : ExtractClassName();
-	ensure(QualifiedClassName.Len() > 0);
-	return QualifiedClassName;
-}
-
 void VClass::CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<FProperty*(VConstructor::VEntry&, int32)>&& CreateProperty)
 {
-	UStruct* UeClassOrStruct = GetUStruct<UStruct>(); // will fail if not set, must be set
+	UStruct* UeClassOrStruct = GetUETypeChecked<UStruct>(); // will fail if not set, must be set
 
 	VShape* SuperShape = nullptr;
 	if (UClass* UeClass = Cast<UClass>(UeClassOrStruct))
@@ -573,7 +552,7 @@ void VClass::CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<
 
 void VClass::ValidateShape()
 {
-	UStruct* UeClassOrStruct = GetUStruct<UStruct>(); // will fail if not set, must be set
+	UStruct* UeClassOrStruct = GetUETypeChecked<UStruct>(); // will fail if not set, must be set
 
 	if (UVerseStruct* UeStruct = Cast<UVerseStruct>(UeClassOrStruct))
 	{
@@ -606,9 +585,9 @@ void VClass::ValidateShape()
 	}
 }
 
-UStruct* VClass::CreateUStruct(FAllocationContext Context)
+UStruct* VClass::CreateUEType(FAllocationContext Context)
 {
-	ensure(!AssociatedUStruct); // Caller must ensure that this is not already set
+	ensure(!HasUEType()); // Caller must ensure that this is not already set
 
 	// Create the new UClass/UScriptStruct object
 
@@ -616,30 +595,9 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 	check(Environment);
 
 	// Create package for the class/struct
-
-	UPackage* Package = nullptr;
-	FUtf8StringView ClassNameText;
-	if (Scope)
-	{
-		// If we do have a scope, the package name might be influenced by the qualified/mangled class name.
-		FUtf8StringView QualifiedClassName = GetQualifiedClassName();
-		EVersePackageType PackageType;
-		FString PackageName = Verse::FPackageName::GetUClassPackagePath(*Scope->GetName().AsString(), *FString(QualifiedClassName), &PackageType);
-
-		Package = Scope->GetOrCreateUPackage(Context, *PackageName);
-		ClassNameText = PackageType == EVersePackageType::VNI ? QualifiedClassName : ExtractClassName();
-	}
-	else
-	{
-		// If we have no scope, then use the transient package that the raw class name
-		Package = GetTransientPackage();
-		ClassNameText = ExtractClassName();
-	}
-
-	const FName UeClassFName = ClassNameText.Len() > 0 ? FName(ClassNameText) : NAME_None;
+	FPackageInfo PackageInfo = GetOrCreateUPackage(Context);
 
 	// Create the UE class/struct
-
 	UStruct* UeClassOrStruct = nullptr;
 	UVerseStruct* UeStruct = nullptr;
 	UVerseClass* UeClass = nullptr;
@@ -647,8 +605,8 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 	{
 		// Create the UE script struct
 
-		UeClassOrStruct = UeStruct = NewObject<UVerseStruct>(Package, UeClassFName, RF_Public /* | RF_Transient*/);
-		AssociatedUStruct.Set(Context, UeStruct);
+		UeClassOrStruct = UeStruct = NewObject<UVerseStruct>(PackageInfo.Package, PackageInfo.TypeFName, RF_Public /* | RF_Transient*/);
+		SetUEType(Context, UeStruct);
 
 		if (IsNative())
 		{
@@ -659,8 +617,8 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 	{
 		// Create the UE class
 
-		UeClassOrStruct = UeClass = NewObject<UVerseClass>(Package, UeClassFName, RF_Public /* | RF_Transient*/);
-		AssociatedUStruct.Set(Context, UeClass);
+		UeClassOrStruct = UeClass = NewObject<UVerseClass>(PackageInfo.Package, PackageInfo.TypeFName, RF_Public /* | RF_Transient*/);
+		SetUEType(Context, UeClass);
 		UeClass->Class.Set(Context, this);
 
 		if (GetKind() == VClass::EKind::Interface)
@@ -678,7 +636,7 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 		uint32 FirstInterfaceIndex;
 		if (NumInherited > 0 && Inherited[0]->GetKind() == VClass::EKind::Class)
 		{
-			SuperUClass = Inherited[0]->GetOrCreateUStruct<UClass>(Context);
+			SuperUClass = Inherited[0]->GetOrCreateUEType<UClass>(Context);
 			FirstInterfaceIndex = 1;
 		}
 		else
@@ -696,7 +654,7 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 			VClass* SuperInterface = Inherited[Index].Get();
 			V_DIE_UNLESS(SuperInterface->GetKind() == VClass::EKind::Interface);
 
-			UClass* InheritedUClass = SuperInterface->GetOrCreateUStruct<UClass>(Context);
+			UClass* InheritedUClass = SuperInterface->GetOrCreateUEType<UClass>(Context);
 
 			// Note: We always set PointerOffset to 0 here even though the interface might be native and have non-zero PointerOffset
 			// This is because PointerOffset is not currently used anywhere with relevance to Verse generated code
@@ -738,7 +696,7 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 	FField** PrevProperty = &UeClassOrStruct->ChildProperties;
 	CreateShapeForUStruct(Context, [this, Environment, &Context, UeClassOrStruct, &PrevProperty, &AttributeElements](VConstructor::VEntry& Entry, int32 Index) {
 		// Create the property
-		bool bHasAttributes = AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
+		bool bHasAttributes = AttributeIndices && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
 		FProperty* FieldProperty = Environment->CreateProperty(Context, GetScope(), UeClassOrStruct, Entry.Name.Get()->AsStringView(), Entry.Type.Get(), Entry.bNative || bHasAttributes);
 
 		// If needed update the property flags prior to finalizing the UClass
@@ -775,19 +733,22 @@ UStruct* VClass::CreateUStruct(FAllocationContext Context)
 
 	ValidateShape();
 
-	TArray<FString> Errors;
-	V_DIE_UNLESS(Attributes->GetArrayType() == Verse::EArrayType::VValue || Attributes->GetArrayType() == Verse::EArrayType::None);
-	VValue* AttributeValues = Attributes->GetData<VValue>();
-	for (TPair<int32, FAttributeElement>& Element : AttributeElements)
+	if (Attributes)
 	{
-		int32 Begin = AttributeIndices->GetValue(Element.Key + 0).AsInt32();
-		int32 End = AttributeIndices->GetValue(Element.Key + 1).AsInt32();
-		for (VValue AttributeValue : TArrayView<VValue>(AttributeValues + Begin, End - Begin))
+		TArray<FString> Errors;
+		V_DIE_UNLESS(Attributes->GetArrayType() == Verse::EArrayType::VValue || Attributes->GetArrayType() == Verse::EArrayType::None);
+		VValue* AttributeValues = Attributes->GetData<VValue>();
+		for (TPair<int32, FAttributeElement>& Element : AttributeElements)
 		{
-			Element.Value.Apply(Context, AttributeValue, Errors);
+			int32 Begin = AttributeIndices->GetValue(Element.Key + 0).AsInt32();
+			int32 End = AttributeIndices->GetValue(Element.Key + 1).AsInt32();
+			for (VValue AttributeValue : TArrayView<VValue>(AttributeValues + Begin, End - Begin))
+			{
+				Element.Value.Apply(Context, AttributeValue, Errors);
+			}
 		}
+		V_DIE_UNLESS(Errors.IsEmpty());
 	}
-	V_DIE_UNLESS(Errors.IsEmpty());
 
 	if (UeClass)
 	{
@@ -873,20 +834,6 @@ bool VClass::SubsumesImpl(FAllocationContext Context, VValue Value)
 	}
 
 	return false;
-}
-
-FUtf8StringView VClass::ExtractClassName() const
-{
-	FUtf8StringView ScratchName = GetName();
-	if (ScratchName.Len() > 0)
-	{
-		int StartOfName = ScratchName.Find(":)");
-		StartOfName = StartOfName == INDEX_NONE ? 0 : StartOfName + 2;
-		int EndOfName = ScratchName.Find("(", StartOfName);
-		EndOfName = EndOfName == INDEX_NONE ? ScratchName.Len() : EndOfName;
-		ScratchName = ScratchName.SubStr(StartOfName, EndOfName - StartOfName);
-	}
-	return ScratchName;
 }
 
 } // namespace Verse

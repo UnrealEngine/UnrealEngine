@@ -1608,12 +1608,17 @@ class FInterpreter
 	{
 		auto AttrIndices = GetOperands(Op.AttributeIndices);
 		auto Attrs = GetOperands(Op.Attributes);
-		VArray& AttrIndicesValue = VArray::New(Context, AttrIndices.Num(), [this, &AttrIndices](uint32 Index) {
-			return AttrIndices[Index].Get();
-		});
-		VArray& AttrsValue = VArray::New(Context, Attrs.Num(), [this, &Attrs](uint32 Index) {
-			return GetOperand(Attrs[Index]);
-		});
+		VArray* AttrIndicesValue = nullptr;
+		VArray* AttrsValue = nullptr;
+		if (Attrs.Num() > 0)
+		{
+			AttrIndicesValue = &VArray::New(Context, AttrIndices.Num(), [this, &AttrIndices](uint32 Index) {
+				return AttrIndices[Index].Get();
+			});
+			AttrsValue = &VArray::New(Context, Attrs.Num(), [this, &Attrs](uint32 Index) {
+				return GetOperand(Attrs[Index]);
+			});
+		}
 		UStruct* ImportStruct = Cast<UStruct>(Op.ImportStruct.Get().ExtractUObject());
 
 		auto Inherited = GetOperands(Op.Inherited);
@@ -1627,7 +1632,7 @@ class FInterpreter
 			InheritedClasses.Add(&CurrentArg.StaticCast<VClass>());
 		}
 
-		VClass& NewClass = VClass::New(Context, Op.Package.Get(), &AttrIndicesValue, &AttrsValue, ImportStruct, Op.Name.Get(), Op.UEMangledName.Get(), Op.bNative, Op.ClassKind, InheritedClasses, *Op.Constructor);
+		VClass& NewClass = VClass::New(Context, Op.Package.Get(), AttrIndicesValue, AttrsValue, ImportStruct, Op.Name.Get(), Op.UEMangledName.Get(), Op.bNative, Op.ClassKind, InheritedClasses, *Op.Constructor);
 		DEF(Op.Dest, NewClass);
 		return {FOpResult::Return};
 	}

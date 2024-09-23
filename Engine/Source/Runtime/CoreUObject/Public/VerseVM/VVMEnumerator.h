@@ -15,18 +15,23 @@ struct VEnumerator : VHeapValue
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VEnumerator& New(FAllocationContext Context)
+	int32 GetIntValue() const { return IntValue; }
+
+	static VEnumerator& New(FAllocationContext Context, int32 IntValue)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VEnumerator))) VEnumerator(Context);
+		return *new (Context.AllocateFastCell(sizeof(VEnumerator))) VEnumerator(Context, IntValue);
 	}
 
 private:
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 
-	VEnumerator(FAllocationContext Context)
+	VEnumerator(FAllocationContext Context, int32 InIntValue)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
+		, IntValue(InIntValue)
 	{
 	}
+
+	int32 IntValue;
 };
 
 } // namespace Verse

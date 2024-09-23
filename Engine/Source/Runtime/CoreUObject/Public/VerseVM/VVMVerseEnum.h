@@ -6,6 +6,9 @@
 #include "Misc/EnumClassFlags.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+#include "VerseVM/VVMEnumeration.h"
+#endif
 #include "VVMVerseEnum.generated.h"
 
 class UEnumCookedMetaData;
@@ -39,6 +42,10 @@ public:
 	// UObject interface.
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+	Verse::TWriteBarrier<Verse::VEnumeration> Enumeration;
+#endif
 
 private:
 #if WITH_EDITORONLY_DATA

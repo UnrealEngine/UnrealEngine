@@ -27,8 +27,8 @@ public:
 
     static constexpr EKind StaticDefinitionKind = EKind::Enumerator;
 
-    /// The integer value denoting this enumerator.
-    const int32_t _Value;
+    /// The integer value denoting this enumerator for native representation.
+    const int32_t _IntValue;
 
     /// Type this enumerator belongs to
     CEnumeration* _Enumeration{nullptr};

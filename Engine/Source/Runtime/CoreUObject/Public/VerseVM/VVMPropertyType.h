@@ -14,6 +14,7 @@ namespace Verse
 {
 
 struct VPackage;
+struct VEnumeration;
 struct VTupleType;
 
 // These property types are similar to the uLang::ETypeKind enumeration but without the extra types
@@ -114,6 +115,28 @@ protected:
 		, ClampMax(InClampMax)
 	{
 	}
+};
+
+struct VEnumerationPropertyType final : VPropertyType
+{
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VPropertyType);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	VEnumeration* GetType() const { return Type.Get(); }
+
+	static VEnumerationPropertyType& New(FAllocationContext Context, VEnumeration* Type)
+	{
+		return *new (Context.AllocateFastCell(sizeof(VEnumerationPropertyType))) VEnumerationPropertyType(Context, Type);
+	}
+
+protected:
+	VEnumerationPropertyType(FAllocationContext Context, VEnumeration* InType)
+		: VPropertyType(Context, EPropertyType::Enumeration, &GlobalTrivialEmergentType.Get(Context))
+		, Type(Context, InType)
+	{
+	}
+
+	TWriteBarrier<VEnumeration> Type;
 };
 
 struct VTypePropertyType final : VPropertyType

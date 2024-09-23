@@ -3,6 +3,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMPropertyType.h"
 #include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/VVMEnumeration.h"
 #include "VerseVM/VVMTupleType.h"
 
 namespace Verse
@@ -18,6 +19,14 @@ DEFINE_TRIVIAL_VISIT_REFERENCES(VIntPropertyType)
 DEFINE_DERIVED_VCPPCLASSINFO(VFloatPropertyType);
 TGlobalTrivialEmergentTypePtr<&VFloatPropertyType::StaticCppClassInfo> VFloatPropertyType::GlobalTrivialEmergentType;
 DEFINE_TRIVIAL_VISIT_REFERENCES(VFloatPropertyType)
+
+DEFINE_DERIVED_VCPPCLASSINFO(VEnumerationPropertyType);
+TGlobalTrivialEmergentTypePtr<&VEnumerationPropertyType::StaticCppClassInfo> VEnumerationPropertyType::GlobalTrivialEmergentType;
+template <typename TVisitor>
+void VEnumerationPropertyType::VisitReferencesImpl(TVisitor& Visitor)
+{
+	Visitor.Visit(Type, TEXT("Type"));
+}
 
 DEFINE_DERIVED_VCPPCLASSINFO(VTypePropertyType)
 TGlobalTrivialEmergentTypePtr<&VTypePropertyType::StaticCppClassInfo> VTypePropertyType::GlobalTrivialEmergentType;

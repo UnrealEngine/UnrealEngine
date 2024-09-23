@@ -16,7 +16,7 @@ namespace uLang
 //=======================================================================================
 
 CEnumerator::CEnumerator(CEnumeration& Enumeration, const CSymbol& Name, int32_t Value)
-    : CDefinition(StaticDefinitionKind, Enumeration, Name), _Value(Value), _Enumeration(&Enumeration)
+    : CDefinition(StaticDefinitionKind, Enumeration, Name), _IntValue(Value), _Enumeration(&Enumeration)
 {}
 
 CUTF8String CEnumerator::AsCode() const
