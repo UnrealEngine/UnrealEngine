@@ -2,12 +2,14 @@
 
 import os
 import sys
+import shutil
+from pathlib import Path
+from typing import Iterable
+
 import fsutils
-import hashlib
 import marshal
 import flow.describe
 import subprocess as sp
-from pathlib import Path
 
 #-------------------------------------------------------------------------------
 class _Log(object):
@@ -134,6 +136,8 @@ def _validate_tool(name, tool):
 
 #-------------------------------------------------------------------------------
 def _acquire_tool(name, tool, target_dir, progress_cb):
+    import hashlib
+
     # Some boiler plate to provide a progress update
     payload_i = 0
     payload_n = sum(len(x._payloads) for x in tool._bundles.values())
@@ -223,7 +227,7 @@ def _manifest_tool(name, tool):
     }
 
 #-------------------------------------------------------------------------------
-def _install_tool(name, tool, channel_dir):
+def _install_tool(name, tool):
     manifest = _manifest_tool(name, tool)
 
     if req_platform := tool._platform:
@@ -283,112 +287,74 @@ def _install_tool(name, tool, channel_dir):
 
 
 #-------------------------------------------------------------------------------
-class _Action(object):
-    def __init__(self, name, input_path):
-        self._name = name
-        self._input_path = input_path
-
-    def needs_update(self):
-        return True
-
-
-
-#-------------------------------------------------------------------------------
-def _validate_command(channel_src_dir, name, command):
+def _validate_command(channel_dir, name, command):
     assert command._path, f"Command '{name}' missing call to invoke/composite()"
     assert command._py_path, f"Command '{name}' missing call to source()"
-    if not os.path.isfile(channel_src_dir + command._py_path):
+    if not (channel_dir / command._py_path).is_file():
         assert False, f"Command '{name}' missing source '{command._py_path}'"
 
 #-------------------------------------------------------------------------------
-def _select_update_type():
-    version_path = os.path.abspath(__file__ + "/../../version")
-    input_deps = (
-        version_path,             # primary version for schema/state invalidation
-        "../python/current/",     # embedded version of Python.
-    )
-    mtime = max(fsutils.get_mtime(x) for x in input_deps)
-    return _UpdateMaybe if fsutils.get_mtime("manifest") > mtime else _UpdateImpl
+def _build_channel(channel_name:str, channel_dir:Path) -> dict[str]:
+    _log.print(f"Updating channel '{channel_name}'")
+    _log.indent("Channel", channel_name)
 
-#-------------------------------------------------------------------------------
-class _UpdateImpl(_Action):
-    def run(self):
-        _log.print(f"Updating channel '{self._name}'")
-        _log.indent("Channel", self._name)
+    # Load the describe.flow.py as a module.
+    channel_py = channel_dir / "describe.flow.py"
+    module = fsutils.import_script(channel_py)
 
-        # Clean up the output. Updates are an install from scratch.
-        out_dir = f"channels/{self._name}/"
-        fsutils.rmdir(out_dir)
-        out_dir = fsutils.WorkPath(out_dir)
+    def read_items_by_type(type):
+        for name, value in module.__dict__.items():
+            if isinstance(value, type):
+                yield name, value
 
-        # Load the describe.flow.py as a module.
-        channel_py = self._input_path + "describe.flow.py"
-        module = fsutils.import_script(channel_py)
+    # Get the channel's description.
+    name, channel = next(read_items_by_type(flow.describe.Channel), (None, None))
+    assert channel, f"Channel() instance missing from channel '{channel_name}'"
+    assert channel._version != None, f"Channel '{channel_name}' has no version"
 
-        def read_items_by_type(type):
-            for name, value in module.__dict__.items():
-                if isinstance(value, type):
-                    yield name, value
-
-        # Get the channel's description.
-        name, channel = next(read_items_by_type(flow.describe.Channel), (None, None))
-        assert channel, f"Channel() instance missing from channel '{self._name}'"
-        assert channel._version != None, f"Channel '{self._name}' has no version"
-
-        # Install channel's pips.
-        if channel._pips:
-            _log.print("Pips:")
-            _log.indent("Pips")
-            for pip_name in channel._pips:
-                _log.print_write(pip_name)
-                cmd = (sys.executable, "-Xutf8", "-Esum", "pip", "install", pip_name)
-                result = sp.run(cmd, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-                if result.returncode:
-                    _log.print(" ...failed");
-            _log.unindent()
-
-        # Tools
-        tools_manifest = {}
-        tools = [x for x in read_items_by_type(flow.describe.Tool)]
-        if tools:
-            _log.print("Tools:")
-            _log.indent("Tools")
-            for name, tool in tools:
-                _validate_tool(name, tool)
-
-            for name, tool in tools:
-                tools_manifest[name] = _install_tool(name, tool, out_dir)
-            _log.unindent()
-
-        # Commands
-        commands = [x for x in read_items_by_type(flow.describe.Command)]
-        for name, command in commands:
-            _validate_command(self._input_path, name, command)
-            command._path = command._path or (name)
-            command._path = (command._prefix, *command._path)
-
-        # Build manifest
-        manifest = {}
-        manifest["name"] = self._name
-        manifest["path"] = self._input_path
-        manifest["parent"] = channel._parent or "flow.core"
-        manifest["tools"] = tools_manifest
-        manifest["commands"] = tuple(v.__dict__ for k,v in commands)
-
-        # Success. Write the action's output
-        with open(out_dir + "manifest", "wb") as x:
-            marshal.dump(manifest, x)
-
-        out_dir.keep()
-        _log.print("Done\n")
+    # Install channel's pips.
+    if channel._pips:
+        _log.print("Pips:")
+        _log.indent("Pips")
+        for pip_name in channel._pips:
+            _log.print_write(pip_name)
+            cmd = (sys.executable, "-Xutf8", "-Esum", "pip", "install", pip_name)
+            result = sp.run(cmd, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+            if result.returncode:
+                _log.print(" ...failed");
         _log.unindent()
 
-#-------------------------------------------------------------------------------
-class _UpdateMaybe(_UpdateImpl):
-    def needs_update(self):
-        in_mtime = fsutils.get_mtime(self._input_path + "describe.flow.py")
-        out_mtime = fsutils.get_mtime(f"channels/{self._name}/manifest")
-        return out_mtime <= in_mtime
+    # Tools
+    tools_manifest = {}
+    tools = [x for x in read_items_by_type(flow.describe.Tool)]
+    if tools:
+        _log.print("Tools:")
+        _log.indent("Tools")
+        for name, tool in tools:
+            _validate_tool(name, tool)
+
+        for name, tool in tools:
+            tools_manifest[name] = _install_tool(name, tool)
+        _log.unindent()
+
+    # Commands
+    commands = [x for x in read_items_by_type(flow.describe.Command)]
+    for name, command in commands:
+        _validate_command(channel_dir, name, command)
+        command._path = command._path or (name)
+        command._path = (command._prefix, *command._path)
+
+    # Build manifest
+    manifest = {}
+    manifest["name"] = channel_name
+    manifest["path"] = str(channel_dir) + "/"
+    manifest["parent"] = channel._parent or "flow.core"
+    manifest["tools"] = tools_manifest
+    manifest["commands"] = tuple(v.__dict__ for k,v in commands)
+
+    _log.print("Done\n")
+    _log.unindent()
+    return manifest
 
 
 
@@ -439,9 +405,13 @@ def _create_shims(manifest):
     builder = shims.Builder(shims_dir)
     builder.clean()
 
+    manifest_path = Path().resolve()
+    manifest_path = manifest_path.parent / manifest_path.name.split("$")[0]
+    manifest_path /= "manifest"
+    manifest_path = str(manifest_path)
+
     # Create command shims
     run_py = os.path.abspath(__file__ + "/../../run.py")
-    manifest_path = os.path.abspath("manifest")
     args_prefix = ("-Xutf8", "-Esu", run_py, manifest_path)
     for name in (x for x in manifest["cmd_tree"] if isinstance(x, str)):
         builder.create_python_shim(name, *args_prefix, name)
@@ -462,148 +432,234 @@ def _create_shims(manifest):
     builder.commit()
 
 #-------------------------------------------------------------------------------
-class _Finalise(_Action):
-    def needs_update(self):
-        self._manifest_paths = [x.path + "/manifest" for x in fsutils.read_dirs(self._input_path)]
-        mtime = max(fsutils.get_mtime(x) for x in self._manifest_paths)
-        mtime = max(mtime, fsutils.get_mtime(self._input_path))
-        return fsutils.get_mtime("manifest") <= mtime
+def _finalise(manifests):
+    # Assign each manifest an index
+    for i in range(len(manifests)):
+        manifests[i]["index"] = i
 
-    def run(self):
-        # Load channel manifests
+    # Connect children to their parents
+    manifests = {x["name"]:x for x in manifests}
+    for manifest in manifests.values():
+        parent = manifest["parent"]
+        assert parent in manifests, f"Invalid parent '{parent}' for channel '{manifest['name']}'"
+        manifest["parent"] = manifests[parent] if parent != manifest["name"] else None
+
+    # Sort the manifests topologically
+    topo_manifests = {}
+
+    def topo_insert(manifest):
+        if manifest:
+            topo_insert(manifest["parent"])
+            topo_manifests[manifest["name"]] = manifest
+
+    for manifest in manifests.values():
+        topo_insert(manifest)
+
+    manifests = topo_manifests
+    _log.write("Channels;", *(x["name"] for x in manifests.values()))
+
+    # Collect various paths for each channel
+    pylib_dirs = []
+    for manifest in manifests.values():
+        pylib_dir = manifest["path"] + "pylib/"
+        if os.path.isdir(pylib_dir):
+            pylib_dirs.append(pylib_dir)
+    _log.write("Pylib dirs;", *(x for x in pylib_dirs))
+
+    # Build the primary manifest.
+    primary = {
+        "channels"   : _carve_channels(manifests.values()),
+        "pylib_dirs" : tuple(pylib_dirs),
+        "tools_dir"  : os.path.abspath("../tools") + "/",
+        "cmd_tree"   : _plant_cmd_tree(manifests.values()),
+    }
+
+    # Create shims
+    _create_shims(primary)
+
+    # Write the primary manifest out.
+    with open("manifest", "wb") as x:
+        marshal.dump(primary, x)
+
+
+
+#-------------------------------------------------------------------------------
+class _Cleaner(object):
+    def __init__(self, working_dir:Path) -> None:
+        self._dir = working_dir / f"$cleaner/{os.getpid()}"
+        self._dir.mkdir(parents=True, exist_ok=True)
+        self._count = 0
+
+    def __del__(self) -> None:
+        shutil.rmtree(self._dir.parent, ignore_errors=True)
+
+    def delete(self, path:Path) -> bool:
+        try: path.rename(self._dir / str(self._count))
+        except: pass
+        self._count += 1
+
+
+
+#-------------------------------------------------------------------------------
+def _hashen(x:str) -> int:
+    ret = 5381
+    for c in x:
+        ret = ((ret << 5) + ret) + ord(c)
+        ret &= 0x7fffffff
+    return ret
+
+
+
+#-------------------------------------------------------------------------------
+class _StateDir(object):
+    _dir:Path
+
+    def __init__(self, root:Path):
+        loc_hash = _hashen(str(Path(__file__).resolve()))
+        self._dir = root / ("flow_%08x" % loc_hash)
+
+    def get_dir(self) -> Path:
+        return self._dir
+
+    def get_age(self) -> int:
+        try: return (self._dir / "manifest").stat().st_mtime
+        except FileNotFoundError: return 0
+
+
+
+#-------------------------------------------------------------------------------
+class _Sources(object):
+    _sources    :dict[str, str]
+    _key        :int
+
+    def __init__(self) -> None:
+        self._sources = {}
+        self._key = 0
+
+    def __iter__(self) -> Iterable[[str, Path]]:
+        yield from self._sources.items()
+
+    def add_source(self, name:str, flow_py_path:Path) -> None:
+        self._sources[name] = flow_py_path
+        self._key ^= _hashen(name);
+
+    def get_key(self) -> str:
+        return f"sources_{self._key:08x}"
+
+    def get_age(self) -> float:
+        deps = (
+            Path(sys.executable),
+            Path(__file__).parent.parent / "version",
+            *(self._sources.values()),
+        )
+        return max(x.stat().st_mtime for x in deps)
+
+
+
+#-------------------------------------------------------------------------------
+def _get_sources() -> _Sources:
+    sources = _Sources()
+
+    def _add_source(sources:_Sources, source_dir:Path, group_name:str="") -> int:
+        count = 0
+        for item in source_dir.glob("*"):
+            if not item.is_dir():
+                continue
+
+            candidate = item / "describe.flow.py"
+            if candidate.is_file():
+                sources.add_source(group_name + item.name, candidate)
+                count += 1
+            elif not group_name:
+                count += _add_source(sources, item, item.name + ".")
+
+        return count
+
+    for item in Path(__file__).parents:
+        if item.name == "channels":
+            _add_source(sources, item)
+            break
+
+    from_home = Path.home() / ".ushell/channels"
+    if from_home.is_dir():
+        _add_source(sources, from_home, "$home.")
+
+    if from_env := os.getenv("FLOW_CHANNELS_DIR"):
+        import shlex
+        for item in shlex.split(from_env):
+            item = Path(item).resolve()
+            if item.is_dir():
+                _add_source(sources, item, "$env.")
+
+    return sources
+
+#-------------------------------------------------------------------------------
+def _update(working_dir:Path, sources:_Sources) -> None:
+    class _CwdScope(object):
+        def __init__(self, dir:Path): self._prev_dir = os.getcwd(); os.chdir(dir)
+        def __del__(self) -> None:    os.chdir(self._prev_dir)
+    cwd_scope = _CwdScope(working_dir)
+
+    # Fire up our log. This needs to be deleted on the way out to not lock dirs
+    global _log
+    _log = _Log(working_dir / "setup.log")
+    _log.write("Working dir;", working_dir)
+    class _LogScope(object):
+        def __del__(self): global _log; _log = None
+    log_scope = _LogScope()
+
+    try:
+        # Build all the channels
         manifests = []
-        for manifest_path in self._manifest_paths:
-            with open(manifest_path, "rb") as x:
-                manifest = marshal.load(x)
-                manifests.append(manifest)
+        for name, flow_py_path in sources:
+            manifest = _build_channel(name, flow_py_path.parent)
+            manifests.append(manifest)
 
-        # Assign each manifest an index
-        for i in range(len(manifests)):
-            manifests[i]["index"] = i
+        # Aggregate all channels into a manifest and create command shims
+        _finalise(manifests)
 
-        # Connect children to their parents
-        manifests = {x["name"]:x for x in manifests}
-        for manifest in manifests.values():
-            parent = manifest["parent"]
-            assert parent in manifests, f"Invalid parent '{parent}' for channel '{manifest['name']}'"
-            manifest["parent"] = manifests[parent] if parent != manifest["name"] else None
-
-        # Sort the manifests topologically
-        topo_manifests = {}
-
-        def topo_insert(manifest):
-            if manifest:
-                topo_insert(manifest["parent"])
-                topo_manifests[manifest["name"]] = manifest
-
-        for manifest in manifests.values():
-            topo_insert(manifest)
-
-        manifests = topo_manifests
-        _log.write("Channels;", *(x["name"] for x in manifests.values()))
-
-        # Collect various paths for each channel
-        pylib_dirs = []
-        for manifest in manifests.values():
-            pylib_dir = manifest["path"] + "pylib/"
-            if os.path.isdir(pylib_dir):
-                pylib_dirs.append(pylib_dir)
-        _log.write("Pylib dirs;", *(x for x in pylib_dirs))
-
-        # Build the primary manifest.
-        primary = {
-            "channels"   : _carve_channels(manifests.values()),
-            "pylib_dirs" : tuple(pylib_dirs),
-            "tools_dir"  : os.path.abspath("../tools") + "/",
-            "cmd_tree"   : _plant_cmd_tree(manifests.values()),
-        }
-
-        # Create shims
-        _create_shims(primary)
-
-        # Write the primary manifest out.
-        with open("manifest", "wb") as x:
-            marshal.dump(primary, x)
-
-
+        # Add the marker to detect new/removed channels
+        with (working_dir / sources.get_key()).open("wb"):
+            pass
+    except:
+        import traceback
+        _log.write(traceback.format_exc())
+        raise
+    finally:
+        del cwd_scope
+        del log_scope
 
 #-------------------------------------------------------------------------------
-class _Prune(_Action):
-    def run(self):
-        _log.print_write(f"Removing old channel '{self._name}'")
-        fsutils.rmdir(self._input_path)
+def impl() -> Path:
+    # Assume we've our own Python (explicit or a venv) and use that to determine
+    # where the working directory is.
+    py_bin_path = Path(sys.executable)
+    for item in py_bin_path.parents:
+        if item.parent.name == "python":
+            working_dir = item.parent.parent
+            break
+    else:
+        working_dir = Path.home() / ".ushell"
 
+    sources = _get_sources()
 
+    state_dir = _StateDir(working_dir)
+    if sources.get_age() <= state_dir.get_age():
+        if (state_dir.get_dir() / sources.get_key()).is_file():
+            return state_dir.get_dir()
 
-#-------------------------------------------------------------------------------
-def impl(working_dir:Path, *channels_dirs:Path):
-    channels_dirs = [str(x.resolve()) for x in channels_dirs if x.is_dir()]
-    working_dir = str(working_dir.resolve())
+    dest_dir = state_dir.get_dir()
 
-    def _read_channels(dir, depth=0):
-        for item in fsutils.read_dirs(dir):
-            if os.path.isfile(item.path + "/describe.flow.py"):
-                yield item.name, os.path.abspath(item.path) + "/"
-            elif depth == 0:
-                for name, path in _read_channels(item.path, depth + 1):
-                    yield f"{item.name}.{name}", path
+    cleaner = _Cleaner(working_dir)
+    cleaner.delete(dest_dir)
 
-    # Seed the working dir with a hash of our location so we can detect movement
-    loc_hash = 5381
-    for c in os.path.abspath(__file__):
-        loc_hash = ((loc_hash << 5) + loc_hash) + (ord(c) | 0x20)
-        loc_hash &= 0x7fffffff
-    working_suffix = "flow_%08x" % loc_hash
+    temp_dir = dest_dir.parent / (dest_dir.name + f"${os.getpid()}")
+    try:
+        temp_dir.mkdir(parents=True)
+        _update(temp_dir, sources)
+        dest_dir = temp_dir.rename(dest_dir)
+    except:
+        cleaner.delete(temp_dir)
+        raise
 
-    # Change to the main working dir
-    working_dir += f"/{working_suffix}/"
-    try: os.makedirs(working_dir)
-    except FileExistsError: pass
-    boot_dir = os.getcwd()
-    os.chdir(working_dir)
-
-    lock = fsutils.DirLock("..")
-
-    # Build a list of actions to do. The flow channel must be first
-    actions = {"flow.core" : None}
-
-    # First; add existing channels for removal
-    for dest_dir in fsutils.read_dirs("channels"):
-        actions[dest_dir.name] = _Prune(dest_dir.name, dest_dir.path + "/")
-
-    # Second; add channels from source to get updated.
-    update_type = _select_update_type()
-    for channels_dir in channels_dirs:
-        for name, path in _read_channels(channels_dir):
-            actions[name] = update_type(name, path)
-
-    # Lastly; aggregate channels into a manifest and create command shims
-    actions["*finalise"] = _Finalise("*finalise", "channels/")
-
-    # If there's something to do, do it or wait for it to be done
-    for action in (x for x in actions.values() if x.needs_update()):
-        if lock.claim():
-            global _log
-            if not _log:
-                _log = _Log(working_dir + "setup.log")
-                _log.write("Working dir;", working_dir)
-
-            try:
-                _log.write("-- Running action;", type(action).__name__)
-                action.run()
-            except:
-                import traceback
-                _log.write(traceback.format_exc())
-                raise
-            continue
-
-        import time
-        print("Waiting for another instance to provision.", end="")
-        while not lock.can_claim():
-            time.sleep(1)
-            print(".", end="")
-
-        break
-
-    os.chdir(boot_dir)
-    return working_suffix
+    return dest_dir

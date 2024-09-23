@@ -7,6 +7,7 @@ import pprint
 import hashlib
 import marshal
 import flow.cmd
+import flow.describe
 from pathlib import Path
 from urllib.request import urlopen, URLError
 
@@ -83,6 +84,8 @@ class Wipe(flow.cmd.Cmd):
 
     def main(self):
         import shutil
+        from pathlib import Path
+
         channel = self.get_channel()
         system = channel.get_system()
         for item in (system.get_temp_dir(), system.get_working_dir()):
@@ -90,15 +93,19 @@ class Wipe(flow.cmd.Cmd):
             shutil.rmtree(item, ignore_errors=True)
             print("")
 
-        from pathlib import Path
+        del_dir = Path(system.get_working_dir()) / f"$cleaner/{os.getpid()}"
+        del_dir.mkdir(parents=True, exist_ok=True)
+
         tool_dir = Path(system.get_tools_dir())
         print("Tools dir:", tool_dir)
-        for item in tool_dir.glob("*"):
-            if item.is_dir():
-                print("Removing tool:", item.name, end="")
-                item = item.rename(str(item) + str(os.getpid()))
-                shutil.rmtree(item, ignore_errors=True)
-                print("...error" if item.is_dir() else "")
+        for i, item in enumerate(tool_dir.glob("*")):
+            if not item.is_dir():
+                continue
+
+            print("Removing tool:", item.name, end="")
+            item = item.rename(del_dir / str(i))
+            shutil.rmtree(item, ignore_errors=True)
+            print("...pending" if item.is_dir() else "")
 
 #-------------------------------------------------------------------------------
 class Paths(flow.cmd.Cmd):
@@ -125,14 +132,15 @@ class _Channels(flow.cmd.Cmd):
         channel = self.get_channel()
         system = channel.get_system()
 
-        self.channels = {}
-        channels_dir = system.get_working_dir() + "/channels/"
-        with os.scandir(channels_dir) as dirs:
-            for item in dirs:
-                with open(item.path + "/manifest", "rb") as data:
-                    manifest = marshal.load(data)
+        with open(system.get_working_dir() + "manifest", "rb") as x:
+            manifest = marshal.load(x)
 
-                self.channels[item.name] = manifest["tools"]
+        self.channels = {}
+        for item in (x for x in manifest["channels"] if x["tools"]):
+            self.channels[item["name"]] = {
+                "tools" : item["tools"],
+                "path" : item["path"],
+            }
 
 #-------------------------------------------------------------------------------
 class Tools(_Channels):
@@ -147,16 +155,31 @@ class Sha1s(_Channels):
     """ Shows channels' tools SHA1s """
 
     def _impl(self, name, manifest):
+        def import_script(script_path):
+            import importlib.util as import_util
+            spec = import_util.spec_from_file_location("", script_path)
+            module = import_util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+
+        tools = {}
+        module = import_script(Path(manifest["path"]) / "describe.flow.py")
+        for item_name in dir(module):
+            item = getattr(module, item_name)
+            if isinstance(item, flow.describe.Tool):
+                tools[item_name] = item
+
         print("--", name)
-        for tool_name, tool in manifest.items():
+        for tool_name, tool in tools.items():
             def on_data(file_name, recv_size, total_size, data):
                 if sys.stdout.isatty():
                     print("%.02f%%" % ((recv_size * 100) / total_size), end="\r")
                 digest.update(data)
 
             digest = hashlib.sha1()
-            for urls in tool["bundles"].values():
-                for url in urls:
+            for bundle_name, bundle in tool._bundles.items():
+                for url, file_type in bundle._payloads:
+                    url = url.replace("$VERSION", tool._version)
                     try: _http_get(url, on_data)
                     except URLError: pass
             sha1 = digest.hexdigest()

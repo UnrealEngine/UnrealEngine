@@ -23,28 +23,15 @@ def _enable_vt100():
 
 #-------------------------------------------------------------------------------
 def _main():
-    # Flow is started like this; boot.py [working_dir] [channel_dir] -- [shell_args]
-    boot_dirs = []
-    shell_args = []
-    collector = boot_dirs
-    for arg in sys.argv[1:]:
-        if arg == "--":
-            collector = shell_args
-            continue
-
-        collector.append(arg)
-
+    # Get all the channels ready and aggregated
     lib_dir = Path(__file__).resolve().parent / "lib"
     sys.path.append(str(lib_dir))
-
-    # Get all the channels ready and aggregated
     import bootstrap
-    working_dir, *channels_dirs = (Path(x) for x in boot_dirs)
-    working_suffix = bootstrap.impl(working_dir, *channels_dirs)
+    inst_dir = bootstrap.impl()
 
     # Run the '$boot' command
     import run
-    ret = run.main((f"{working_dir}/{working_suffix}/manifest", "$boot", *shell_args))
+    ret = run.main((f"{inst_dir}/manifest", "$boot", *sys.argv[1:]))
     raise SystemExit(ret)
 
 

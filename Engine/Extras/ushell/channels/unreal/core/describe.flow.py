@@ -256,6 +256,11 @@ odsc_all.source("cmds/odsc.py", "All")
 odsc_all.invoke("cook", "odsc", "all")
 
 #-------------------------------------------------------------------------------
+gather = flow.describe.Command()
+gather.source("cmds/gather.py", "Gather")
+gather.invoke("ushell", "gather")
+
+#-------------------------------------------------------------------------------
 prompt = flow.describe.Command()
 prompt.source("prompt.py", "Prompt")
 prompt.invoke("prompt")

@@ -7,12 +7,6 @@ if(![String]::IsNullOrEmpty($env:flow_working_dir)) {
 
 Write-Debug "Working dir: $Working"
 
-$Channels = @(Join-Path $PSScriptRoot "..\..\..\channels")
-$Channels += Join-Path $env:userprofile "\.ushell\channels"
-$Channels += $env:flow_channels_dir
-
-Write-Debug "Channels: $Channels"
-
 $ProvisionBat = Join-Path $PSScriptRoot "provision.bat"
 Write-Debug "Provisioning: $ProvisionBat"
 & "cmd.exe" "/d/c" "`"$ProvisionBat`" $Working"
@@ -32,7 +26,7 @@ $Cookie = Join-Path $TempDir "cmd_boot_$(New-Guid).ps1"
 $Cookie = New-Item $Cookie
 Write-Debug "Cookie: $Cookie"
 
-& $PythonPath "-Xutf8" "-Esu" $Bootpy $Working @Channels "--" "--bootarg=pwsh,$Cookie" $Args | Out-Host
+& $PythonPath "-Xutf8" "-Esu" $Bootpy "--bootarg=pwsh,$Cookie" $Args | Out-Host
 $PythonReturn = $?
 
 if(!$PythonReturn) {

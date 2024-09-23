@@ -163,7 +163,7 @@ class Workspace(flow.cmd.Cmd):
 
         if not self.args.dryrun:
             print("Creating...", end="")
-            P4.client(i=True).run(input_data=client_spec)
+            P4(u=username).client(i=True).run(input_data=client_spec)
             print(" done")
 
         # Write a P4CONFIG file

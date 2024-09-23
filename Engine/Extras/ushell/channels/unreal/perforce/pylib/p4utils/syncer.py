@@ -1,5 +1,6 @@
 import re
 import time
+import flow.cmd
 import threading
 from peafour import P4
 from . import view

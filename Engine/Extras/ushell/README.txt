@@ -99,6 +99,11 @@ It is also possible to distribute a copy of ushell as a `ushell.zip` file
 alongside `ushell.ini`. This can be useful to deploy ushell to users regardless
 of which branch they may be working on.
 
+`.ushell gather` is available to gather ushell from `Engine/Extras/ushell/` and
+create a standalone deployment. This can be useful as a mechanism for managing
+site-specific commands, or having a different ushell update schedule compared to
+that for engine integrations.
+
 # Scripting
 
 There is modest support for scripting ushell with Batch scripts. This can be
