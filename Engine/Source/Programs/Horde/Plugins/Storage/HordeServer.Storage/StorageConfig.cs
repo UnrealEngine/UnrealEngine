@@ -224,7 +224,7 @@ namespace HordeServer.Storage
 	/// Common settings object for different providers
 	/// </summary>
 	[DebuggerDisplay("{Id}")]
-	public class BackendConfig : IAwsStorageOptions
+	public class BackendConfig : IAwsStorageOptions, IAzureStorageOptions
 	{
 		/// <summary>
 		/// The storage backend ID
