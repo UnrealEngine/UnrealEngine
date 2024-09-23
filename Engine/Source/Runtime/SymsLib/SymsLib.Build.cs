@@ -17,8 +17,9 @@ public class SymsLib : ModuleRules
 		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 		{
 			bool bUseDebug = Target.Configuration == UnrealTargetConfiguration.Debug;
-			string LibPath = LibPathBase + "/x64" + (bUseDebug ? "/Debug" : "/Release");
-			PublicAdditionalLibraries.Add(LibPath + "/SymsLib.lib");
+			string Arch = Target.Architecture == UnrealArch.Arm64 ? "ARM64" : "x64";
+			string LibPath = Path.Combine(LibPathBase, Arch, (bUseDebug ? "Debug" : "Release"), "SymsLib.lib");
+			PublicAdditionalLibraries.Add(LibPath);
 		}
 		else if (Target.Platform.IsInGroup(UnrealPlatformGroup.Unix))
 		{
