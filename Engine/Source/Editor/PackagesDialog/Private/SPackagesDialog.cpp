@@ -185,6 +185,7 @@ void SPackagesDialog::Construct(const FArguments& InArgs)
 
 	if (!bReadOnly)
 	{
+		// clang-format off
 		HeaderRowWidget->AddColumn(
 			SHeaderRow::Column( SPackagesDialogDefs::ColumnID_CheckBoxLabel )
 			[
@@ -192,13 +193,68 @@ void SPackagesDialog::Construct(const FArguments& InArgs)
 				.Padding(FMargin(6,3,6,3))
 				.HAlign(HAlign_Center)
 				[
-					SAssignNew( ToggleSelectedCheckBox, SCheckBox )
-					.IsChecked(this, &SPackagesDialog::GetToggleSelectedState)
-					.OnCheckStateChanged(this, &SPackagesDialog::OnToggleSelectedCheckBox)
+					SNew(SCheckBox)
+					.IsChecked_Lambda(
+						[this]()
+						{
+							bool bAllChecked = true;
+							bool bAllUnchecked = true;
+							for (const TSharedPtr<FPackageItem>& Item : Items)
+							{
+								if (Item->GetState() != ECheckBoxState::Checked)
+								{
+									bAllChecked = false;
+								}
+								if (Item->GetState() != ECheckBoxState::Unchecked)
+								{
+									bAllUnchecked = false;
+								}
+							}
+
+							if (bAllChecked)
+							{
+								return ECheckBoxState::Checked;
+							}
+							else if (bAllUnchecked)
+							{
+								return ECheckBoxState::Unchecked;
+							}
+							else
+							{
+								return ECheckBoxState::Undetermined;
+							}
+						}
+					)
+					.OnCheckStateChanged_Lambda(
+						[this](ECheckBoxState InNewState)
+						{
+							for (const TSharedPtr<FPackageItem>& Item : Items)
+							{
+								if (InNewState == ECheckBoxState::Checked)
+								{
+									if (Item->IsDisabled())
+									{
+										Item->SetState(ECheckBoxState::Undetermined);
+									}
+									else
+									{
+										Item->SetState(ECheckBoxState::Checked);
+									}
+								}
+								else
+								{
+									Item->SetState(ECheckBoxState::Unchecked);
+								}
+							}
+
+							ItemListView->RequestListRefresh();
+						}
+					)
 				]
 			]
 			.FixedWidth( SPackagesDialogDefs::CheckBoxColumnWidth )
 		);
+		// clang-format on
 	}
 
 	HeaderRowWidget->AddColumn(
@@ -256,6 +312,7 @@ void SPackagesDialog::Construct(const FArguments& InArgs)
 			);
 	}
 
+	// clang-format off
 	this->ChildSlot
 	[
 		SNew(SBorder)
@@ -280,7 +337,7 @@ void SPackagesDialog::Construct(const FArguments& InArgs)
 					.OnGenerateRow(this, &SPackagesDialog::MakePackageListItemWidget)
 					.OnContextMenuOpening(this, &SPackagesDialog::MakePackageListContextMenu)
 					.HeaderRow( HeaderRowWidget )
-					.SelectionMode( ESelectionMode::Single )
+					.SelectionMode( ESelectionMode::Multi )
 			]
 			+ SVerticalBox::Slot()
 			.Padding(0, 16.0f, 0, 0)
@@ -300,6 +357,7 @@ void SPackagesDialog::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+	// clang-format on
 }
 
 /**
@@ -516,14 +574,40 @@ TSharedRef<SWidget> SPackagesDialog::GenerateWidgetForItemAndColumn( TSharedPtr<
 
 	if (ColumnID == SPackagesDialogDefs::ColumnID_CheckBoxLabel)
 	{
+		// clang-format off
 		ItemContentWidget = SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
 			.Padding(FMargin(10, 3, 6, 3))
 			[
 				SNew(SCheckBox)
 				.IsChecked(Item.Get(), &FPackageItem::OnGetDisplayCheckState)
-				.OnCheckStateChanged(Item.Get(), &FPackageItem::OnDisplayCheckStateChanged)
+				.OnCheckStateChanged_Lambda(
+					[this, WeakItem = Item.ToWeakPtr()](ECheckBoxState InNewState)
+					{
+						if (TSharedPtr<FPackageItem> PinnedItem = WeakItem.Pin())
+						{
+							const bool bAllIfNone = false;
+							const TArray<TSharedPtr<FPackageItem>> SelectedItems = this->GetSelectedItems(bAllIfNone);
+							const bool bItemIsSelected = SelectedItems.Contains(PinnedItem);
+
+							// If this item is selected, check/uncheck it together with all other checked items.
+							if (bItemIsSelected)
+							{
+								for (const TSharedPtr<FPackageItem>& SelectedItem : SelectedItems)
+								{
+									SelectedItem->SetState(InNewState);
+								}
+							}
+							// If this item is NOT in the current selection, just check/uncheck the current item.
+							else
+							{
+								PinnedItem->SetState(InNewState);
+							}
+						}
+					}
+				)
 			];
+		// clang-format on
 	}
 	else if (ColumnID == SPackagesDialogDefs::ColumnID_IconLabel)
 	{
@@ -712,54 +796,6 @@ TArray< TSharedPtr<FPackageItem> > SPackagesDialog::GetSelectedItems( bool bAllI
 	}
 
 	return SelectedItems;
-}
-
-ECheckBoxState SPackagesDialog::GetToggleSelectedState() const
-{
-	//default to a Checked state
-	ECheckBoxState PendingState = ECheckBoxState::Checked;
-
-	TArray< TSharedPtr<FPackageItem> > SelectedItems = GetSelectedItems( true );
-
-	//Iterate through the list of selected packages
-	for ( auto SelectedItem = SelectedItems.CreateConstIterator(); SelectedItem; ++SelectedItem )
-	{
-		if ( SelectedItem->Get()->GetState() == ECheckBoxState::Unchecked )
-		{
-			//if any package in the selection is Unchecked, then represent the entire set of highlighted packages as Unchecked,
-			//so that the first (user) toggle of ToggleSelectedCheckBox consistently Checks all highlighted packages
-			PendingState = ECheckBoxState::Unchecked;
-		}
-	}
-
-	return PendingState;
-}
-
-void SPackagesDialog::OnToggleSelectedCheckBox(ECheckBoxState InNewState)
-{
-	TArray< TSharedPtr<FPackageItem> > SelectedItems = GetSelectedItems( true );
-
-	for ( auto SelectedItem = SelectedItems.CreateConstIterator(); SelectedItem; ++SelectedItem )
-	{
-		FPackageItem *item = (*SelectedItem).Get();
-		if (InNewState == ECheckBoxState::Checked)
-		{
-			if(item->IsDisabled())
-			{
-				item->SetState(ECheckBoxState::Undetermined);
-			}
-			else
-			{
-				item->SetState(ECheckBoxState::Checked);
-			}
-		}
-		else
-		{
-			item->SetState(ECheckBoxState::Unchecked);
-		}
-	}
-
-	ItemListView->RequestListRefresh();
 }
 
 void SPackagesDialog::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)

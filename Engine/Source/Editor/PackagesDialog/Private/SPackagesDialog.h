@@ -508,18 +508,6 @@ private:
 	void RefreshButtons();
 
 	/** 
-	 * @return	the desired toggle state for the ToggleSelectedCheckBox.
-	 * Returns Unchecked, unless all of the selected packages are Checked.
-	 */
-	ECheckBoxState GetToggleSelectedState() const;
-
-	/** 
-	 * Toggles the highlighted packages.
-	 * If no packages are explicitly highlighted, toggles all packages in the list.
-	 */
-	void OnToggleSelectedCheckBox(ECheckBoxState InNewState);
-
-	/** 
 	 * Makes the widget for the checkbox items in the list view 
 	 */
 	TSharedRef<ITableRow> MakePackageListItemWidget(TSharedPtr<FPackageItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
@@ -542,8 +530,8 @@ private:
 	/** 
 	 * Get all the selected items in the dialog.
 	 * 
-	 * @param bAllIfNone - if true, returns all teh items when none are selected
-	 * @return the array of packages to be altered by ToggleSelectedCheckBox
+	 * @param bAllIfNone - if true, returns all items when none are selected
+	 * @return the array of selected packages
 	 */
 	TArray< TSharedPtr<FPackageItem> > GetSelectedItems( bool bAllIfNone ) const;
 
@@ -584,9 +572,6 @@ private:
 	 * Sorts the source list data according to the current sort column and mode.
 	 */
 	void SortTree();
-
-	/** A Checkbox used to toggle multiple packages. */
-	TSharedPtr< SCheckBox > ToggleSelectedCheckBox;
 
 	/** All checkbox items stored in this widget for the list view */
 	TArray< TSharedPtr<FPackageItem> > Items;
