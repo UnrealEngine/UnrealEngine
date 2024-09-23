@@ -105,13 +105,6 @@ namespace MovieSceneAudioSectionPrivate
 	}
 }
 
-void UMovieSceneAudioSection::PostEditImport()
-{
-	Super::PostEditImport();
-
-	CacheChannelProxy();
-}
-
 EMovieSceneChannelProxyType  UMovieSceneAudioSection::CacheChannelProxy()
 {
 	// Set up the channel proxy
@@ -265,8 +258,6 @@ void UMovieSceneAudioSection::PostLoad()
 {
 	Super::PostLoad();
 
-	CacheChannelProxy();
-
 	if (AudioDilationFactor_DEPRECATED != AudioDeprecatedMagicNumber)
 	{
 		PitchMultiplier.SetDefault(AudioDilationFactor_DEPRECATED);
@@ -374,7 +365,7 @@ UMovieSceneSection* UMovieSceneAudioSection::SplitSection(FQualifiedFrameTime Sp
 void UMovieSceneAudioSection::SetSound(USoundBase* InSound)
 {
 	Sound = InSound;
-	CacheChannelProxy();
+	InvalidateChannelProxy();
 }
 
 USceneComponent* UMovieSceneAudioSection::GetAttachComponent(const AActor* InParentActor, const FMovieSceneActorReferenceKey& Key) const
@@ -598,14 +589,3 @@ void UMovieSceneAudioSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* En
 		);
 	}
 }
-
-#if WITH_EDITOR
-
-void UMovieSceneAudioSection::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	CacheChannelProxy();
-}
-
-#endif
