@@ -95,6 +95,7 @@ namespace uba
 		Timer& GetTotalSentTimer();
 		u32 GetConnectionCount();
 		void GetClientStats(ClientStats& out, u32 clientId);
+		void ResetTotalStats();
 
 		bool DoAdditionalWork();
 

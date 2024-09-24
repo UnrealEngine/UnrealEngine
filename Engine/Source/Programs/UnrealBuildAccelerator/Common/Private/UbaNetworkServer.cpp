@@ -917,6 +917,13 @@ namespace uba
 		out.connectionCount += c.connectionCount;
 	}
 
+	void NetworkServer::ResetTotalStats()
+	{
+		m_sendTimer = {};
+		m_sendBytes = 0;
+		m_recvBytes = 0;
+	}
+
 	bool NetworkServer::DoAdditionalWork()
 	{
 		AdditionalWork work;
