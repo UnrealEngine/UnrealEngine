@@ -2,6 +2,7 @@
 
 #include "BoneControllers/AnimNode_OrientationWarping.h"
 
+#include "Animation/AnimBlendDebugScope.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeFunctionRef.h"
 #include "Animation/AnimRootMotionProvider.h"
@@ -16,9 +17,19 @@
 DECLARE_CYCLE_STAT(TEXT("OrientationWarping Eval"), STAT_OrientationWarping_Eval, STATGROUP_Anim);
 
 #if ENABLE_ANIM_DEBUG
-static TAutoConsoleVariable<int32> CVarAnimNodeOrientationWarpingDebug(TEXT("a.AnimNode.OrientationWarping.Debug"), 0, TEXT("Turn on visualization debugging for Orientation Warping."));
-static TAutoConsoleVariable<int32> CVarAnimNodeOrientationWarpingVerbose(TEXT("a.AnimNode.OrientationWarping.Verbose"), 0, TEXT("Turn on verbose graph debugging for Orientation Warping"));
-static TAutoConsoleVariable<int32> CVarAnimNodeOrientationWarpingEnable(TEXT("a.AnimNode.OrientationWarping.Enable"), 1, TEXT("Toggle Orientation Warping"));
+static int32 AnimNodeOrientationWarpingDebug = 0;
+static FAutoConsoleVariableRef CVarAnimNodeOrientationWarpingDebug(TEXT("a.AnimNode.OrientationWarping.Debug"), AnimNodeOrientationWarpingDebug, TEXT("Turn on visualization debugging for Orientation Warping."));
+
+static int32 AnimNodeOrientationWarpingVerbose = 0;
+static FAutoConsoleVariableRef CVarAnimNodeOrientationWarpingVerbose(TEXT("a.AnimNode.OrientationWarping.Verbose"), AnimNodeOrientationWarpingVerbose, TEXT("Turn on verbose graph debugging for Orientation Warping"));
+
+static int32 AnimNodeOrientationWarpingEnable = 1;
+static FAutoConsoleVariableRef CVarAnimNodeOrientationWarpingEnable(TEXT("a.AnimNode.OrientationWarping.Enable"), AnimNodeOrientationWarpingEnable, TEXT("Toggle Orientation Warping"));
+#endif
+
+#if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG
+static int32 AnimNodeOrientationWarpingDebugTransparency = 1;
+static FAutoConsoleVariableRef CVarAnimNodeOrientationWarpingDebugTransparency(TEXT("a.AnimNode.OrientationWarping.Debug.Transparency"), AnimNodeOrientationWarpingDebugTransparency, TEXT("Enable transparency for debug draws, based on blend weight"));
 #endif
 
 namespace UE::Anim
@@ -56,7 +67,7 @@ void FAnimNode_OrientationWarping::GatherDebugData(FNodeDebugData& DebugData)
 {
 	FString DebugLine = DebugData.GetNodeName(this);
 #if ENABLE_ANIM_DEBUG
-	if (CVarAnimNodeOrientationWarpingVerbose.GetValueOnAnyThread() == 1)
+	if (AnimNodeOrientationWarpingVerbose == 1)
 	{
 		if (Mode == EWarpingEvaluationMode::Manual)
 		{
@@ -108,6 +119,14 @@ void FAnimNode_OrientationWarping::UpdateInternal(const FAnimationUpdateContext&
 	}
 	UpdateCounter.SynchronizeWith(Context.AnimInstanceProxy->GetUpdateCounter());
 	BlendWeight = Context.GetFinalBlendWeight();
+
+#if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG
+	UE::Anim::FAnimBlendDebugScope* BlendDebugMessage = Context.GetMessage<UE::Anim::FAnimBlendDebugScope>();
+	if (BlendDebugMessage)
+	{
+		DebugColor = BlendDebugMessage->DebugColor;
+	}
+#endif
 
 	if (WarpingSpace == EOrientationWarpingSpace::RootBoneTransform)
 	{
@@ -372,7 +391,7 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 #else
 	constexpr float DebugDrawScale = 1.f;
 #endif
-	const int32 DebugIndex = CVarAnimNodeOrientationWarpingDebug.GetValueOnAnyThread();
+	const int32 DebugIndex = AnimNodeOrientationWarpingDebug;
 	bDebugging = bDebugging || (DebugIndex > 0);
 
 	if (bDebugging)
@@ -380,6 +399,7 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 		const FTransform ComponentTransform = Output.AnimInstanceProxy->GetComponentTransform();
 		const FVector ActorForwardDirection = Output.AnimInstanceProxy->GetActorTransform().GetRotation().GetForwardVector();
 		FVector DebugArrowOffset = FVector::ZAxisVector * DebugDrawScale;
+		uint8 DebugAlpha = AnimNodeOrientationWarpingDebugTransparency ? 255 * BlendWeight : 255;
 
 		// Draw debug shapes
 		{
@@ -387,6 +407,9 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 				? ComponentTransform.GetRotation().RotateVector(LocomotionForward)
 				: ActorForwardDirection;
 
+			Output.AnimInstanceProxy->AnimDrawDebugCircle(
+				ComponentTransform.GetLocation() + DebugArrowOffset + ForwardDirection * 100.f * DebugDrawScale,
+				4.f * DebugDrawScale, 8, DebugColor.WithAlpha(DebugAlpha), FVector::UpVector, false, 0.f, SDPG_World, 1.f);
 			Output.AnimInstanceProxy->AnimDrawDebugDirectionalArrow(
 				ComponentTransform.GetLocation() + DebugArrowOffset,
 				ComponentTransform.GetLocation() + DebugArrowOffset + ForwardDirection * 100.f * DebugDrawScale,
@@ -397,19 +420,26 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 				: ActorForwardDirection.RotateAngleAxis(OrientationAngle, RotationAxisVector);
 
 			DebugArrowOffset += FVector::ZAxisVector * DebugDrawScale;
+
+			Output.AnimInstanceProxy->AnimDrawDebugCircle(
+				ComponentTransform.GetLocation() + DebugArrowOffset + RotationDirection * 100.f * DebugDrawScale,
+				4.f * DebugDrawScale, 8, DebugColor.WithAlpha(DebugAlpha), FVector::UpVector, false, 0.f, SDPG_World, 1.f);
 			Output.AnimInstanceProxy->AnimDrawDebugDirectionalArrow(
 				ComponentTransform.GetLocation() + DebugArrowOffset,
 				ComponentTransform.GetLocation() + DebugArrowOffset + RotationDirection * 100.f * DebugDrawScale,
-				40.f * DebugDrawScale, FColor::Blue, false, 0.f, 2.f * DebugDrawScale);
+				40.f * DebugDrawScale, FColor::Blue.WithAlpha(DebugAlpha), false, 0.f, 2.f * DebugDrawScale);
 
 			if (bUsedFutureRootMotion && bGraphDrivenWarping)
 			{
 				const FVector FutureRotationDirection = ComponentTransform.GetRotation().RotateVector(FutureRootMotionDeltaDirection);
 
+				Output.AnimInstanceProxy->AnimDrawDebugCircle(
+					ComponentTransform.GetLocation() + DebugArrowOffset + FutureRotationDirection * 100.f * DebugDrawScale,
+					4.f * DebugDrawScale, 8, DebugColor.WithAlpha(DebugAlpha), FVector::UpVector, false, 0.f, SDPG_World, 1.f);
 				Output.AnimInstanceProxy->AnimDrawDebugDirectionalArrow(
 					ComponentTransform.GetLocation() + DebugArrowOffset,
 					ComponentTransform.GetLocation() + DebugArrowOffset + FutureRotationDirection * 100.f * DebugDrawScale,
-					40.f * DebugDrawScale, FColor::Yellow, false, 0.f, 2.f * DebugDrawScale);
+					40.f * DebugDrawScale, FColor::Yellow.WithAlpha(DebugAlpha), false, 0.f, 2.f * DebugDrawScale);
 			}
 
 			const float ActualOrientationAngleDegrees = FMath::RadiansToDegrees(ActualOrientationAngleRad);
@@ -418,10 +448,13 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 				: ActorForwardDirection.RotateAngleAxis(ActualOrientationAngleDegrees, RotationAxisVector);
 
 			DebugArrowOffset += FVector::ZAxisVector * DebugDrawScale;
+			Output.AnimInstanceProxy->AnimDrawDebugCircle(
+				ComponentTransform.GetLocation() + DebugArrowOffset + WarpedRotationDirection * 100.f * DebugDrawScale,
+				4.f * DebugDrawScale, 8, DebugColor.WithAlpha(DebugAlpha), FVector::UpVector, false, 0.f, SDPG_World, 1.f);
 			Output.AnimInstanceProxy->AnimDrawDebugDirectionalArrow(
 				ComponentTransform.GetLocation() + DebugArrowOffset,
 				ComponentTransform.GetLocation() + DebugArrowOffset + WarpedRotationDirection * 100.f * DebugDrawScale,
-				40.f * DebugDrawScale, FColor::Green, false, 0.f, 2.f * DebugDrawScale);
+				40.f * DebugDrawScale, FColor::Green.WithAlpha(DebugAlpha), false, 0.f, 2.f * DebugDrawScale);
 		}
 
 		// Draw text on mesh in world space
@@ -486,6 +519,7 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 		const FTransform ComponentTransform = Output.AnimInstanceProxy->GetComponentTransform();
 		const FVector ActorForwardDirection = Output.AnimInstanceProxy->GetActorTransform().GetRotation().GetForwardVector();
 		FVector DebugArrowOffset = FVector::ZAxisVector * DebugDrawScale;
+		uint8 DebugAlpha = AnimNodeOrientationWarpingDebugTransparency ? 255 * BlendWeight : 255;
 
 		// Draw debug shapes
 		{
@@ -493,29 +527,39 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 				? ComponentTransform.GetRotation().RotateVector(LocomotionForward)
 				: ActorForwardDirection;
 
+			UE_VLOG_CIRCLE_THICK(Output.AnimInstanceProxy->GetAnimInstanceObject(), "OrientationWarping", Display,
+				ComponentTransform.GetLocation() + DebugArrowOffset + ForwardDirection * 100.f * DebugDrawScale,
+				FVector::UpVector, 4.f * DebugDrawScale, DebugColor.WithAlpha(DebugAlpha), 1.0f, TEXT(""));
 			UE_VLOG_ARROW(Output.AnimInstanceProxy->GetAnimInstanceObject(), "OrientationWarping", Display,
 				ComponentTransform.GetLocation() + DebugArrowOffset,
 				ComponentTransform.GetLocation() + DebugArrowOffset + ForwardDirection * 100.f * DebugDrawScale,
-				FColor::Red, TEXT(""));
+				FColor::Red.WithAlpha(DebugAlpha), TEXT(""));
 
 			const FVector RotationDirection = bGraphDrivenWarping
 				? ComponentTransform.GetRotation().RotateVector(RootMotionDeltaDirection)
 				: ActorForwardDirection.RotateAngleAxis(OrientationAngle, RotationAxisVector);
 
 			DebugArrowOffset += FVector::ZAxisVector * DebugDrawScale;
+
+			UE_VLOG_CIRCLE_THICK(Output.AnimInstanceProxy->GetAnimInstanceObject(), "OrientationWarping", Display,
+				ComponentTransform.GetLocation() + DebugArrowOffset + RotationDirection * 100.f * DebugDrawScale,
+				FVector::UpVector, 4.f * DebugDrawScale, DebugColor.WithAlpha(DebugAlpha), 1.0f, TEXT(""));
 			UE_VLOG_ARROW(Output.AnimInstanceProxy->GetAnimInstanceObject(), "OrientationWarping", Display,
 				ComponentTransform.GetLocation() + DebugArrowOffset,
 				ComponentTransform.GetLocation() + DebugArrowOffset + RotationDirection * 100.f * DebugDrawScale,
-				FColor::Blue, TEXT(""));
+				FColor::Blue.WithAlpha(DebugAlpha), TEXT(""));
 
 			if (bUsedFutureRootMotion && bGraphDrivenWarping)
 			{
 				const FVector FutureRotationDirection = ComponentTransform.GetRotation().RotateVector(FutureRootMotionDeltaDirection);
 
-				Output.AnimInstanceProxy->AnimDrawDebugDirectionalArrow(
+				UE_VLOG_CIRCLE_THICK(Output.AnimInstanceProxy->GetAnimInstanceObject(), "OrientationWarping", Display,
+					ComponentTransform.GetLocation() + DebugArrowOffset + FutureRotationDirection * 100.f * DebugDrawScale,
+					FVector::UpVector, 4.f * DebugDrawScale, DebugColor.WithAlpha(DebugAlpha), 1.0f, TEXT(""));
+				UE_VLOG_ARROW(Output.AnimInstanceProxy->GetAnimInstanceObject(), "OrientationWarping", Display,
 					ComponentTransform.GetLocation() + DebugArrowOffset,
 					ComponentTransform.GetLocation() + DebugArrowOffset + FutureRotationDirection * 100.f * DebugDrawScale,
-					40.f * DebugDrawScale, FColor::Yellow, false, 0.f, 2.f * DebugDrawScale);
+					FColor::Yellow.WithAlpha(DebugAlpha), TEXT(""));
 			}
 
 			const float ActualOrientationAngleDegrees = FMath::RadiansToDegrees(ActualOrientationAngleRad);
@@ -525,10 +569,13 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 
 			DebugArrowOffset += FVector::ZAxisVector * DebugDrawScale;
 
+			UE_VLOG_CIRCLE_THICK(Output.AnimInstanceProxy->GetAnimInstanceObject(), "OrientationWarping", Display,
+				ComponentTransform.GetLocation() + DebugArrowOffset + WarpedRotationDirection * 100.f * DebugDrawScale,
+				FVector::UpVector, 4.f * DebugDrawScale, DebugColor.WithAlpha(DebugAlpha), 1.0f, TEXT(""));
 			UE_VLOG_ARROW(Output.AnimInstanceProxy->GetAnimInstanceObject(), "OrientationWarping", Display,
 				ComponentTransform.GetLocation() + DebugArrowOffset,
 				ComponentTransform.GetLocation() + DebugArrowOffset + WarpedRotationDirection * 100.f * DebugDrawScale,
-				FColor::Green, TEXT(""));
+				FColor::Green.WithAlpha(DebugAlpha), TEXT(""));
 		}
 	}
 #endif
@@ -609,7 +656,7 @@ void FAnimNode_OrientationWarping::EvaluateSkeletalControl_AnyThread(FComponentS
 bool FAnimNode_OrientationWarping::IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones)
 {
 #if ENABLE_ANIM_DEBUG
-	if (CVarAnimNodeOrientationWarpingEnable.GetValueOnAnyThread() == 0)
+	if (AnimNodeOrientationWarpingEnable == 0)
 	{
 		return false;
 	}

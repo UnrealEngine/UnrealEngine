@@ -68,6 +68,10 @@ struct BLENDSTACK_API FBlendStackAnimPlayer
 
 	FAnimNode_AssetPlayerBase* GetAssetPlayerNode();
 
+#if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG 
+	FColor GetDebugColor() const;
+#endif
+
 	// Curves to add to the pose after the player evaluates
 	TBaseBlendedCurve<FDefaultAllocator, UE::Anim::FCurveElement> OverrideCurve;
 
@@ -101,6 +105,10 @@ private:
 	float TotalBlendInTime = 0.f;
 	float CurrentBlendInTime = 0.f;
 	float TimeToActivation = 0.f;
+
+#if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG 
+	FColor DebugColor = FColor::Black;
+#endif
 };
 
 namespace UE::BlendStack

@@ -73,7 +73,7 @@ void FLineBatcherSceneProxy::GetDynamicMeshElements(const TArray<const FSceneVie
 #endif
 			for (const FBatchedLine& Line: Lines)
 			{
-				PDI->DrawLine(Line.Start,Line.End, Line.Color, Line.DepthPriority, Line.Thickness);
+				PDI->DrawTranslucentLine(Line.Start,Line.End, Line.Color, Line.DepthPriority, Line.Thickness);
 			}
 
 			for (const FBatchedPoint& Point: Points)

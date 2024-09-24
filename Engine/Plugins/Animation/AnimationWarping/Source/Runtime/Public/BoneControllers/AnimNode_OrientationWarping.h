@@ -228,9 +228,12 @@ private:
 	float CounterCompensateTargetAngleRad = 0.0f;
 
 #if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG
-	// Store these in debug only so that they can persist in debug / across pauses
+	// Store prediction in debug only so that they can persist across pauses
 	FVector FutureRootMotionDeltaDirection = FVector::ZeroVector;
 	bool bUsedFutureRootMotion = false;
+
+	// Stored from blend message, used to match with rewind debugger
+	FColor DebugColor = FColor::Black;
 #endif
 
 	// Internal orientation warping angle

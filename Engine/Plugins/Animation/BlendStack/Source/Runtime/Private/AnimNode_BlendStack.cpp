@@ -3,6 +3,7 @@
 #include "BlendStack/AnimNode_BlendStack.h"
 #include "Algo/MaxElement.h"
 #include "Animation/AnimComposite.h"
+#include "Animation/AnimBlendDebugScope.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimNode_Inertialization.h"
@@ -117,6 +118,20 @@ void FBlendStackAnimPlayer::Initialize(const FAnimationInitializeContext& Contex
 	PoseLinkIndex = InPoseLinkIdx;
 
 	OverrideCurve.Empty();
+
+#if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG 
+	// Matches 'MakeBlendWeightCurveColor' in DebugWeightsTrack.cpp to match rewind debugger color (Does not depend since do not want dependency on debug for color).
+	auto MakeDebugColor = [](uint32 InSeed)
+	{
+		FRandomStream Stream(InSeed);
+		const uint8 Hue = (uint8)(Stream.FRand() * 255.0f);
+		const uint8 SatVal = 196;
+		return FLinearColor::MakeFromHSV8(Hue, SatVal, SatVal);
+	};
+
+	uint64 AssetId = FObjectTrace::GetObjectId(AnimationAsset);
+	DebugColor = MakeDebugColor(CityHash32(reinterpret_cast<char*>(&AssetId), 8)).ToFColor(true);
+#endif
 }
 
 void FBlendStackAnimPlayer::UpdatePlayRate(float PlayRate)
@@ -352,6 +367,13 @@ FAnimNode_AssetPlayerBase* FBlendStackAnimPlayer::GetAssetPlayerNode()
 	// Anim player was initialized with an unsupported asset type.
 	return nullptr;
 }
+
+#if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG 
+FColor FBlendStackAnimPlayer::GetDebugColor() const
+{
+	return DebugColor;
+}
+#endif
 
 void FBlendStackAnimPlayer::UpdateWithDeltaTime(float DeltaTime, int32 PlayerDepth, float PlayerDepthBlendInTimeMultiplier)
 {
@@ -738,7 +760,13 @@ void FAnimNode_BlendStack_Standalone::UpdateAssetPlayer(const FAnimationUpdateCo
 		const float AnimPlayerBlendWeight = CurrentWeightMultiplier * BlendInPercentage;
 
 		FAnimationUpdateContext AnimPlayerContext = Context.FractionalWeightAndRootMotion(AnimPlayerBlendWeight, AnimPlayerBlendWeight);
-		UpdateSample((AnimPlayerIndex == 0) ? AnimPlayerContext : AnimPlayerContext.AsInactive(), AnimPlayerIndex);
+		{
+
+#if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG 
+			UE::Anim::TScopedGraphMessage<UE::Anim::FAnimBlendDebugScope> BlendDebugMessage(Context, Context, AnimPlayerIndex, BlendStackSize, AnimPlayer.GetDebugColor());
+#endif
+			UpdateSample((AnimPlayerIndex == 0) ? AnimPlayerContext : AnimPlayerContext.AsInactive(), AnimPlayerIndex);
+		}
 		CurrentWeightMultiplier *= (1.f - BlendInPercentage);
 
 		++AnimPlayerIndex;
