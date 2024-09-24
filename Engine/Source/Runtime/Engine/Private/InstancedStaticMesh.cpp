@@ -2054,6 +2054,7 @@ UInstancedStaticMeshComponent::UInstancedStaticMeshComponent(const FObjectInitia
 
 	bUseGpuLodSelection = true;
 	bInheritPerInstanceData = false;
+	bIsUpdatingBounds = false;
 
 #if STATS
 	{
@@ -2704,41 +2705,99 @@ bool UInstancedStaticMeshComponent::CanEditSimulatePhysics()
 	return false;
 }
 
-FBoxSphereBounds UInstancedStaticMeshComponent::CalcBounds(const FTransform& BoundTransform) const
+void UInstancedStaticMeshComponent::InvalidateCachedBounds()
+{
+	static_assert(UE_ARRAY_COUNT(CachedBounds) == int32(EBoundsCacheType::Count));
+	for (int i = 0; i < (int)EBoundsCacheType::Count; ++i)
+	{
+		CachedBounds[i].Invalidate();
+	}
+}
+
+FBoxSphereBounds UInstancedStaticMeshComponent::CalcBounds(const FTransform& InBoundTransform) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::CalcBounds);
-	return CalcBoundsImpl(BoundTransform, /*bForNavigation*/false);
+	EBoundsCacheType Type = bIsUpdatingBounds ? EBoundsCacheType::Component : InBoundTransform.Equals(FTransform::Identity) ? EBoundsCacheType::Local : EBoundsCacheType::Other;
+	return GetOrCalcBounds(InBoundTransform, Type);
 }
 
 void UInstancedStaticMeshComponent::CalcAndCacheNavigationBounds()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInstancedStaticMeshComponent::CalcAndCacheNavigationBounds);
-	NavigationBounds = CalcBoundsImpl(GetComponentTransform(), /*bForNavigation*/true).GetBox();
+	GetOrCalcBounds(GetComponentTransform(), EBoundsCacheType::Navigation).GetBox();
 }
 
-FBoxSphereBounds UInstancedStaticMeshComponent::CalcBoundsImpl(const FTransform& BoundTransform, const bool bForNavigation) const
+FBoxSphereBounds UInstancedStaticMeshComponent::GetOrCalcBounds(const FTransform& InBoundTransform, EBoundsCacheType InType) const
+{
+	if (GetStaticMesh() && PerInstanceSMData.Num() > 0)
+	{
+		const FBox InstanceBounds = (InType == EBoundsCacheType::Navigation) ? GetInstanceNavigationBounds() : GetStaticMesh()->GetBounds().GetBox();
+		if (InstanceBounds.IsValid)
+		{
+			const UWorld* const World = GetWorld();
+			const bool bIsGameWorld = World && World->IsGameWorld();
+			if (!bIsGameWorld || InType == EBoundsCacheType::Other)
+			{
+				FBoxSphereBounds Value = CalcBoundsImpl(InBoundTransform, InstanceBounds);
+				if (InType == EBoundsCacheType::Navigation)
+				{
+					// Store result for Navigation Cache as GetNavigationBounds() relies on it.
+					CachedBounds[(int32)EBoundsCacheType::Navigation].CacheValue(Value);
+				}
+				return Value;
+			}
+
+			const uint32 Hash = FBoundsCacheElement::GetHash(InBoundTransform, InstanceBounds);
+			int32 TypeAsInt = (int32)InType;
+			FBoundsCacheElement& TargetBounds = CachedBounds[TypeAsInt];
+			if (TargetBounds != Hash)
+			{
+				for (int32 TypeIndex = 0; TypeIndex < (int32)EBoundsCacheType::Count; ++TypeIndex)
+				{
+					if ((TypeIndex != TypeAsInt) && CachedBounds[TypeIndex] == Hash)
+					{
+						TargetBounds = CachedBounds[TypeIndex];
+						return TargetBounds.GetValue();
+					}
+				}
+				TargetBounds.CacheValue(CalcBoundsImpl(InBoundTransform, InstanceBounds), Hash);
+			}
+			return TargetBounds.GetValue();
+		}
+	}
+	return FBoxSphereBounds(InBoundTransform.GetLocation(), FVector::ZeroVector, 0.f);
+}
+
+// Deprecated
+FBoxSphereBounds UInstancedStaticMeshComponent::CalcBoundsImpl(const FTransform& BoundTransform, bool bForNavigation) const
 {
 	if (GetStaticMesh() && PerInstanceSMData.Num() > 0)
 	{
 		const FBox InstanceBounds = bForNavigation ? GetInstanceNavigationBounds() : GetStaticMesh()->GetBounds().GetBox();
 		if (InstanceBounds.IsValid)
 		{
-			const FMatrix BoundTransformMatrix = BoundTransform.ToMatrixWithScale();
-			FBoxSphereBounds::Builder BoundsBuilder;
-			for (int32 InstanceIndex = 0; InstanceIndex < PerInstanceSMData.Num(); InstanceIndex++)
-			{
-				BoundsBuilder += InstanceBounds.TransformBy(PerInstanceSMData[InstanceIndex].Transform * BoundTransformMatrix);
-			}
-
-			return BoundsBuilder;
+			return CalcBoundsImpl(BoundTransform, InstanceBounds);
 		}
 	}
-	
 	return FBoxSphereBounds(BoundTransform.GetLocation(), FVector::ZeroVector, 0.f);
+}
+
+FBoxSphereBounds UInstancedStaticMeshComponent::CalcBoundsImpl(const FTransform& BoundTransform, const FBox& InstanceBounds) const
+{
+	check(PerInstanceSMData.Num() > 0);
+	const FMatrix BoundTransformMatrix = BoundTransform.ToMatrixWithScale();
+	FBoxSphereBounds::Builder BoundsBuilder;
+	for (int32 InstanceIndex = 0; InstanceIndex < PerInstanceSMData.Num(); InstanceIndex++)
+	{
+		BoundsBuilder += InstanceBounds.TransformBy(PerInstanceSMData[InstanceIndex].Transform * BoundTransformMatrix);
+	}
+	return BoundsBuilder;
 }
 
 void UInstancedStaticMeshComponent::UpdateBounds()
 {
+	FGuardValue_Bitfield(bIsUpdatingBounds, true);
+	
 	if (GetNumRenderInstances() == 0)
 	{
 		Bounds = FBoxSphereBounds(GetComponentTransform().GetLocation(), FVector::ZeroVector, 0.f);
@@ -3248,6 +3307,7 @@ int32 UInstancedStaticMeshComponent::AddInstanceInternal(int32 InstanceIndex, FI
 		FInstancedStaticMeshDelegates::OnInstanceIndexUpdated.Broadcast(this, MakeArrayView(&IndexUpdate, 1));
 	}
 
+	InvalidateCachedBounds();
 	return InstanceIndex;
 }
 
@@ -3346,6 +3406,7 @@ TArray<int32> UInstancedStaticMeshComponent::AddInstancesInternal(TConstArrayVie
 		}
 	}
 
+	InvalidateCachedBounds();
 	return NewInstanceIndices;
 }
 
@@ -3664,6 +3725,8 @@ bool UInstancedStaticMeshComponent::RemoveInstanceInternal(int32 InstanceIndex, 
 #if WITH_EDITOR
 	DeletionState = EInstanceDeletionReason::NotDeleting;
 #endif
+
+	InvalidateCachedBounds();
 	return true;
 }
 
@@ -3851,6 +3914,7 @@ bool UInstancedStaticMeshComponent::UpdateInstanceTransform(const int32 Instance
 	}
 
 	Modify();
+	InvalidateCachedBounds();
 
 	FInstancedStaticMeshInstanceData& InstanceData = PerInstanceSMData[InstanceIndex];
 
@@ -3913,6 +3977,7 @@ bool UInstancedStaticMeshComponent::BatchUpdateInstancesTransforms(int32 StartIn
 	check(PerInstancePrevTransform.IsValidIndex(StartInstanceIndex) && PerInstancePrevTransform.IsValidIndex(StartInstanceIndex + NewInstancesPrevTransforms.Num() - 1));
 
 	Modify();
+	InvalidateCachedBounds();
 
 	// Navigation update required if the component is relevant to navigation and registered.
 	const bool bNavigationUpdateRequired = bNavigationRelevant && IsRegistered();
@@ -4028,6 +4093,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	}
 
 	Modify();
+	InvalidateCachedBounds();
 
 #if (CSV_PROFILER_STATS)
 	int32 TotalSizeUpdateBytes = 0;
@@ -4250,6 +4316,7 @@ bool UInstancedStaticMeshComponent::BatchUpdateInstancesTransformsInternal(int32
 	}
 
 	Modify();
+	InvalidateCachedBounds();
 
 	// Navigation update required if the component is relevant to navigation and registered.
 	const bool bNavigationUpdateRequired = bNavigationRelevant && IsRegistered();
@@ -4323,6 +4390,7 @@ bool UInstancedStaticMeshComponent::BatchUpdateInstancesTransform(int32 StartIns
 	}
 
 	Modify();
+	InvalidateCachedBounds();
 
 	// Navigation update required if the component is relevant to navigation and registered.
 	const bool bNavigationUpdateRequired = bNavigationRelevant && IsRegistered();
@@ -4393,6 +4461,7 @@ bool UInstancedStaticMeshComponent::BatchUpdateInstancesData(int32 StartInstance
 	}
 
 	Modify();
+	InvalidateCachedBounds();
 
 	// Navigation update required if the component is relevant to navigation and registered.
 	const bool bNavigationUpdateRequired = bNavigationRelevant && IsRegistered();
@@ -4569,6 +4638,8 @@ void UInstancedStaticMeshComponent::GetStreamingRenderAssetInfo(FStreamingTextur
 
 void UInstancedStaticMeshComponent::ClearInstances()
 {
+	InvalidateCachedBounds();
+
 #if WITH_EDITOR
 	DeletionState = EInstanceDeletionReason::Clearing;
 #endif
@@ -5429,8 +5500,9 @@ void UInstancedStaticMeshComponent::GetNavigationData(FNavigationRelevantData& D
 
 FBox UInstancedStaticMeshComponent::GetNavigationBounds() const
 {
-	ensureMsgf(NavigationBounds.IsValid, TEXT("Navigation bounds should be calculated before being requested."));
-	return NavigationBounds;
+	const UWorld* const World = GetWorld();
+	const bool bCheckValid = World && World->IsGameWorld();
+	return CachedBounds[(int)EBoundsCacheType::Navigation].GetValue(bCheckValid).GetBox();
 }
 
 bool UInstancedStaticMeshComponent::IsNavigationRelevant() const
@@ -5558,6 +5630,7 @@ void UInstancedStaticMeshComponent::PostEditChangeChainProperty(FPropertyChanged
 		}
 		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FInstancedStaticMeshInstanceData, Transform))
 		{
+			InvalidateCachedBounds();
 			// No need to update when using partial update since OnRegister will take care of it.
 			if (!SupportsPartialNavigationUpdate())
 			{
@@ -5592,6 +5665,8 @@ void UInstancedStaticMeshComponent::PostEditChangeChainProperty(FPropertyChanged
 
 void UInstancedStaticMeshComponent::PostEditUndo()
 {
+	InvalidateCachedBounds();
+
 	// Need to do this before, because the proxy is recreated up this stack, which ends up hitting a PrimitiveInstanceDataManager.FlushChanges.
 	PrimitiveInstanceDataManager.Invalidate(PerInstanceSMData.Num());
 	Super::PostEditUndo();

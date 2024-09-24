@@ -113,10 +113,6 @@ class UInstancedStaticMeshComponent : public UStaticMeshComponent, public ISMIns
 	UPROPERTY(Transient)
 	TArray<FMatrix> PerInstancePrevTransform;
 
-	/** Bounds are calculated and cached on component registration. */
-	UPROPERTY(Transient)
-	FBox NavigationBounds;
-	
 	/** Main transform stored to be able to send updates when component's transform changed. */
 	UPROPERTY(Transient)
 	FTransform PreviousComponentTransform;
@@ -183,6 +179,9 @@ private:
 
 	/** Flag for whether we are using conservative bounds. */
 	uint8 bUseConservativeBounds : 1;
+
+	/** Internally used to know when CalcBounds is called by UpdateBounds. */
+	uint8 bIsUpdatingBounds : 1;
 
 public:
 	/** Mapping from PerInstanceSMData order to instance render buffer order. If empty, the PerInstanceSMData order is used. */
@@ -647,6 +646,8 @@ protected:
 
 	FPrimitiveInstanceDataManager PrimitiveInstanceDataManager;
 
+	void InvalidateCachedBounds();
+
 	ENGINE_API void CalcAndCacheNavigationBounds();
 
 	/** Creates body instances for all instances owned by this component. */
@@ -658,11 +659,15 @@ protected:
 	/** Request to navigation system to update for the bounds of the ISM. */
 	ENGINE_API virtual void FullNavigationUpdate();
 
+	UE_DEPRECATED(5.5, "Use version with FBox")
+	FBoxSphereBounds CalcBoundsImpl(const FTransform& BoundTransform, bool bForNavigation) const;
+
 	/**
 	 * Calculates bounds from all instances.
-	 * @param bForNavigation Indicates if NavCollision must be used if available, using static mesh bounds otherwise.
+	 * @param BoundTransform The bounds transform
+	 * @param InstanceBounds The instance bounds
 	 */
-	FBoxSphereBounds CalcBoundsImpl(const FTransform& BoundTransform, bool bForNavigation) const;
+	FBoxSphereBounds CalcBoundsImpl(const FTransform& BoundTransform, const FBox& InstanceBounds) const;
 	
 	/** Does this component support partial navigation updates */
 	virtual bool SupportsPartialNavigationUpdate() const { return true; }
@@ -729,6 +734,73 @@ protected:
 	/** Used for dynamic stats */
 	TStatId StatId;
 #endif
+
+private:
+
+	struct FBoundsCacheElement
+	{
+		FBoundsCacheElement() 
+			: bIsValid(false)
+			, Hash(0)
+			, Value(ForceInit)
+		{}
+
+		void Invalidate()
+		{
+			bIsValid = false;
+		}
+
+		bool IsValid() const
+		{
+			return bIsValid;
+		}
+
+		void CacheValue(const FBoxSphereBounds& InValue, uint32 InHash = 0)
+		{
+			bIsValid = true;
+			Value = InValue;
+			Hash = InHash;
+		}
+
+		const FBoxSphereBounds& GetValue(bool bCheckValid = true) const
+		{
+			ensure(!bCheckValid || bIsValid);
+			return Value;
+		}
+
+		bool operator == (uint32 InHash) const
+		{
+			return bIsValid && (Hash == InHash);
+		}
+
+		bool operator != (uint32 InHash) const
+		{
+			return !(*this == InHash);
+		}
+
+		static uint32 GetHash(const FTransform& InBoundTransform, const FBox& InInstanceBounds)
+		{
+			return HashCombineFast(HashCombineFast(GetTypeHash(InBoundTransform), GetTypeHash(InInstanceBounds.Min)), GetTypeHash(InInstanceBounds.Max));
+		}
+
+	private:
+		bool bIsValid;
+		uint32 Hash;
+		FBoxSphereBounds Value;
+	};
+
+	enum class EBoundsCacheType : uint8
+	{
+		Component,
+		Navigation,
+		Local,
+		Count,
+		Other
+	};
+
+	FBoxSphereBounds GetOrCalcBounds(const FTransform& InBoundTransform, EBoundsCacheType InType) const;
+
+	mutable FBoundsCacheElement CachedBounds[(int)EBoundsCacheType::Count];
 };
 
 /** InstancedStaticMeshInstance hit proxy */
