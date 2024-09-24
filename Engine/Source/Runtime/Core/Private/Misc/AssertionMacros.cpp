@@ -628,7 +628,10 @@ bool FORCENOINLINE FDebug::CheckVerifyFailedImpl2V(
 	const TCHAR* Format,
 	va_list Args)
 {
-	FDebug::LogAssertFailedMessageImplV(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args);
+	va_list Args2;
+	va_copy(Args2, Args);
+	FDebug::LogAssertFailedMessageImplV(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args2);
+	va_end(Args2);
 
 	if (GLog)
 	{
@@ -641,9 +644,7 @@ bool FORCENOINLINE FDebug::CheckVerifyFailedImpl2V(
 	{
 		FPlatformMisc::PromptForRemoteDebugging(false);
 
-		va_list Args2;
-		va_copy(Args2, Args);
-		AssertFailedImplV(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args2);
+		AssertFailedImplV(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args);
 
 		return false;
 	}
@@ -801,7 +802,8 @@ bool UE_COLD UE_DEBUG_SECTION UE::Assert::Private::ExecCheckImplInternal(std::at
 		}
 
 		va_list Args = {};
-		return CheckVerifyImpl(bExecuted, bAlways, File, Line, PLATFORM_RETURN_ADDRESS(), Expr, TEXT(""), Args);
+		const bool bResult = CheckVerifyImpl(bExecuted, bAlways, File, Line, PLATFORM_RETURN_ADDRESS(), Expr, TEXT(""), Args);
+		return bResult;
 	}
 
 	return false;
@@ -815,7 +817,8 @@ bool UE_COLD UE_DEBUG_SECTION UE::Assert::Private::EnsureFailedV(std::atomic<boo
 		return false;
 	}
 
-	return CheckVerifyImpl(bExecuted, Ensure->bAlways, Ensure->File, Ensure->Line, ProgramCounter, Ensure->Expression, Ensure->Format, Args);
+	const bool bResult = CheckVerifyImpl(bExecuted, Ensure->bAlways, Ensure->File, Ensure->Line, ProgramCounter, Ensure->Expression, Ensure->Format, Args);
+	return bResult;
 }
 
 bool UE_COLD UE_DEBUG_SECTION VARARGS UE::Assert::Private::EnsureFailed(std::atomic<bool>& bExecuted, const FStaticEnsureRecord* Ensure, ...)

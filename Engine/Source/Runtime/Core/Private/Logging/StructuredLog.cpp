@@ -1079,6 +1079,7 @@ static void BasicLogV(const FLogCategoryBase& Category, const FStaticBasicLogRec
 			va_list Args2;
 			va_copy(Args2, Args);
 			BasicLogToTrace(Log, Log->Format, Args2);
+			va_end(Args2);
 		}
 	#endif
 		FMsg::LogV(Log->File, Log->Line, Category.GetCategoryName(), Log->Verbosity, Log->Format, Args);

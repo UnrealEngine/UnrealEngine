@@ -413,14 +413,16 @@ int RTFM_vsnprintf(char* Str, size_t Size, const char* Format, va_list ArgList) 
     {
         va_list ArgList2;
         va_copy(ArgList2, ArgList);
-
-        FContext* Context = FContext::Get();
         int Count = vsnprintf(nullptr, 0, Format, ArgList2);
+        va_end(ArgList2);
+
         if (Count >= 0)
         {
             size_t NumBytes = FMath::Min<size_t>(Size, (1 + Count)) * sizeof(char);
+            FContext* Context = FContext::Get();
             Context->RecordWrite(Str, NumBytes);
         }
+
     }
 
     return vsnprintf(Str, Size, Format, ArgList);
@@ -443,6 +445,8 @@ int RTFM_vswprintf(wchar_t* Str, size_t Size, const wchar_t* Format, va_list Arg
         // vswprintf(nullptr, 0, ...) will return -1.
         int Count = vfwprintf(FNullFile::Get(), Format, ArgList2);
 #endif
+
+        va_end(ArgList2);
 
         size_t NumChars = FMath::Min<size_t>(Size, (1 + FMath::Max(Count, 0)));
         size_t NumBytes = NumChars * sizeof(wchar_t);
@@ -574,12 +578,13 @@ int RTFM___stdio_common_vsprintf(
     {
         va_list ArgList2;
         va_copy(ArgList2, ArgList);
-
-        FContext* Context = FContext::Get();
         int Count = __stdio_common_vsprintf(Options, nullptr, 0, Format, Locale, ArgList2);
+        va_end(ArgList2);
+
         if (Count >= 0)
         {
             size_t NumBytes = FMath::Min<size_t>(BufferCount, (1 + Count)) * sizeof(char);
+            FContext* Context = FContext::Get();
             Context->RecordWrite(Buffer, NumBytes);
         }
     }
@@ -603,12 +608,13 @@ int RTFM___stdio_common_vswprintf(
     {
         va_list ArgList2;
         va_copy(ArgList2, ArgList);
-
-        FContext* Context = FContext::Get();
         int Count = __stdio_common_vswprintf(Options, nullptr, 0, Format, Locale, ArgList2);
+        va_end(ArgList2);
+
         if (Count >= 0)
         {
             size_t NumBytes = FMath::Min<size_t>(BufferCount, (1 + Count)) * sizeof(wchar_t);
+            FContext* Context = FContext::Get();
             Context->RecordWrite(Buffer, NumBytes);
         }
     }
