@@ -37,17 +37,19 @@ namespace UE::AnimNext
 		}
 
 		// Use our template to serialize our traits
+		const FTraitRegistry& TraitRegistry = FTraitRegistry::Get();
 		const FNodeTemplate* NodeTemplate = NodeTemplateRegistry.Find(TemplateHandle);
 
 		const uint32 NumTraits = NodeTemplate->GetNumTraits();
 		const FTraitTemplate* TraitTemplates = NodeTemplate->GetTraits();
 		for (uint32 TraitIndex = 0; TraitIndex < NumTraits; ++TraitIndex)
 		{
-			const FTraitRegistryHandle TraitHandle = TraitTemplates[TraitIndex].GetRegistryHandle();
-			const FTrait* Trait = FTraitRegistry::Get().Find(TraitHandle);
+			const FTraitTemplate& TraitTemplate = TraitTemplates[TraitIndex];
 
-			FAnimNextTraitSharedData* SharedData = TraitTemplates[TraitIndex].GetTraitDescription(*this);
+			const FTraitRegistryHandle TraitHandle = TraitTemplate.GetRegistryHandle();
+			FAnimNextTraitSharedData* SharedData = TraitTemplate.GetTraitDescription(*this);
 
+			const FTrait* Trait = TraitRegistry.Find(TraitHandle);
 			Trait->SerializeTraitSharedData(Ar, *SharedData);
 		}
 	}

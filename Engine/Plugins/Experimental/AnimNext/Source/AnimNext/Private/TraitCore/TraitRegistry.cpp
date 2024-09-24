@@ -8,9 +8,25 @@ namespace UE::AnimNext
 {
 	namespace Private
 	{
-		static FTraitRegistry* GTraitRegistry = nullptr;
+		// The trait registry relies on static initialization to queue traits that attempt to register
+		// before the module is ready. However, we need to store these pending requests in the meantime.
+		// To do so safely, we return this through a function to ensure that it initializes before we
+		// use it.
+		struct FTraitRegistryStaticData
+		{
+			TArray<TraitConstructorFunc> PendingRegistrationQueue;
+		};
 
-		static TArray<TraitConstructorFunc> GPendingRegistrationQueue;
+		static FTraitRegistryStaticData& GetTraitRegistryStaticData()
+		{
+			static FTraitRegistryStaticData StaticData;
+			return StaticData;
+		}
+
+		// Just a regular static to keep codegen clean as there is no race when accessing this during static
+		// init. This pointer will be null until the module initializes (for the duration of static init) and
+		// only returns to null when we shutdown the process and the module unloads.
+		static FTraitRegistry* GTraitRegistry = nullptr;
 	}
 
 	FTraitRegistry& FTraitRegistry::Get()
@@ -26,13 +42,14 @@ namespace UE::AnimNext
 			Private::GTraitRegistry = new FTraitRegistry();
 
 			// Register all our pending static init traits
-			for (TraitConstructorFunc TraitConstructor : Private::GPendingRegistrationQueue)
+			Private::FTraitRegistryStaticData& StaticData = Private::GetTraitRegistryStaticData();
+			for (TraitConstructorFunc TraitConstructor : StaticData.PendingRegistrationQueue)
 			{
 				Private::GTraitRegistry->AutoRegisterImpl(TraitConstructor);
 			}
 
 			// Reset the registration queue, it won't be used anymore now that the registry is up and ready
-			Private::GPendingRegistrationQueue.Empty(0);
+			StaticData.PendingRegistrationQueue.Empty(0);
 		}
 	}
 
@@ -64,7 +81,8 @@ namespace UE::AnimNext
 		{
 			// Registry isn't ready yet, queue up our trait
 			// Once Init() is called, our queue will be processed
-			Private::GPendingRegistrationQueue.Add(TraitConstructor);
+			Private::FTraitRegistryStaticData& StaticData = Private::GetTraitRegistryStaticData();
+			StaticData.PendingRegistrationQueue.Add(TraitConstructor);
 		}
 	}
 
@@ -78,10 +96,11 @@ namespace UE::AnimNext
 		else
 		{
 			// Registry isn't ready yet or it got destroyed before the traits are unregistering
-			const int32 TraitIndex = Private::GPendingRegistrationQueue.IndexOfByKey(TraitConstructor);
+			Private::FTraitRegistryStaticData& StaticData = Private::GetTraitRegistryStaticData();
+			const int32 TraitIndex = StaticData.PendingRegistrationQueue.IndexOfByKey(TraitConstructor);
 			if (TraitIndex != INDEX_NONE)
 			{
-				Private::GPendingRegistrationQueue.RemoveAtSwap(TraitIndex);
+				StaticData.PendingRegistrationQueue.RemoveAtSwap(TraitIndex);
 			}
 		}
 	}
