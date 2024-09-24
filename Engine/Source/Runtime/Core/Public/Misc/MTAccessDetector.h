@@ -107,6 +107,25 @@ public:
 		return !ErrorDetected;
 	}
 
+	/**
+	 * Upgrades a previously taken `AcquireReadAccess` to `AcquireWriteAccess`, and will check if there are other readers or writers
+	 * @return true if no errors were detected
+	 */
+	FORCEINLINE bool UpgradeReadAccessToWriteAccess() const
+	{
+		const bool bErrorDetected = AtomicValue.fetch_add(WriterIncrementValue, std::memory_order_relaxed) != 1;
+
+		if (UNLIKELY(bErrorDetected))
+		{
+			checkf(GIsAutomationTesting, TEXT("Upgrading a write access while there are ongoing read or write access"));
+			return false;
+		}
+
+		// Since we now hold the write lock, we can remove the read lock access we've upgraded to write lock access without re-checking!
+		AtomicValue -= 1;
+		return true;
+	}
+
 protected:
 
 	// We need to do an atomic operation to know there are multiple writers, this is why we reserve more than one bit for them.

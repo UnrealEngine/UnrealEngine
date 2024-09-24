@@ -6,63 +6,119 @@
 #include "HAL/Platform.h"
 #include "MTAccessDetector.h"
 #include "Misc/AssertionMacros.h"
+#include "Templates/SharedPointer.h"
 
 #if ENABLE_MT_DETECTOR
 
-/**
- * A version of FRWAccessDetector which also can be used in AutoRTFM transactions.
- *
- * When methods are called outside of a closed transaction they will behave
- * exactly the same as FRWAccessDetector.
- *
- * When called from a closed transaction:
- *  - The first call to AcquireWriteLock() will hold the internal write lock for
- *    the remaining duration of the transaction, even if the transaction calls
- *    ReleaseWriteLock(). This is done to guard against writes that would occur
- *    if the transaction were aborted. The transaction's use of the API remains
- *    unchanged, but unlocks and read locks are effectively no-ops and other 
- *    threads will "see" a longer duration of the write lock.
- *  - Each call to [Acquire|Release][Read|Write]Access is recorded as a pair
- *    of signed read and write counters so that the OnAbort and OnCommit
- *    handlers can restore or apply the read and write lock state, respectively.
- */
+// A transactionally safe access detector that works in the following novel ways:
+// - In the open (non-transactional):
+//   - Acquires the read/write access like before.
+//   - Release the read/write access like before.
+// - In the closed (transactional):
+//   - During acquiring read access we query `ReadLockCount`:
+//     - 0 means we haven't taken read access before in our transaction nest and we acquire it.
+//     - But **only** if we haven't previously taken write access (by querying `WriteLockCount`).
+//     - Then we bump `ReadLockCount` to remember we did a read.
+//     - We also register an on-abort handler to release the access.
+//   - During acquiring write access we query `WriteLockCount`:
+//     - 0 means we haven't taken write access before in our transaction nest and we acquire it.
+//     - But if `ReadLockCount` was non-zero then we have to upgrade the access from read to write.
+//     - Then we bump `WriteLockCount` to remember we did a write.
+//   - During releases we defer these to on-commit.
+// 
+// During on-commit we always release all our `ReadLockCount`'s first, so that we handle the case
+// correctly where we had read then write, we need to only actually release the write access and
+// this means we correctly handle that case.
 struct FRWTransactionallySafeAccessDetectorDefinition
 {
-public:
+	// Always open because the constructor arguments will create the underlying state.
+	UE_AUTORTFM_ALWAYS_OPEN FRWTransactionallySafeAccessDetectorDefinition() : State(MakeShared<FState>())
+	{
+		if (AutoRTFM::IsTransactional())
+		{
+			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
+				{
+					AutoRTFM::PushOnAbortHandler(this, [this]
+						{
+							this->~FRWTransactionallySafeAccessDetectorDefinition();
+						});
+				});
+
+			ensure(AutoRTFM::EContextStatus::OnTrack == Status);
+		}
+	}
+
+	~FRWTransactionallySafeAccessDetectorDefinition()
+	{
+		if (AutoRTFM::IsTransactional())
+		{
+			const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this]
+				{
+					AutoRTFM::PopOnAbortHandler(this);
+
+					// We explicitly copy the state here for the case that `this` was stack
+					// allocated and has already died before the on-commit is hit.
+					AutoRTFM::OnCommit([State = this->State]
+						{
+							ensure((0 == State->ReadLockCount) && (0 == State->WriteLockCount));
+						});
+				});
+
+			ensure(AutoRTFM::EContextStatus::OnTrack == Status);
+		}
+
+		// As the State was constructed in the open, it must be released in the open.
+		AutoRTFM::Open([&] { State = nullptr; });
+	}
+
+	// All the definitions in here are private because we do not want arbitrary code
+	// to call the acquire/release read/write access functions directly, and instead
+	// they should use `UE_MT_SCOPED_READ_ACCESS` and `UE_MT_SCOPED_WRITE_ACCESS`.
+	// This restriction means that all acquires and releases are pairs that must
+	// happen together in the open, or together in closed.
+private:
 	/**
 	 * Acquires read access, will check if there are any writers
 	 * @return true if no errors were detected
 	 */
 	FORCEINLINE bool AcquireReadAccess() const
 	{
-		if (!AutoRTFM::IsClosed())
+		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 		{
-			// Called outside of a closed transaction.
-			// Forward to the inner detector and return.
-			return Inner.AcquireReadAccess();
-		}
-
-		// AcquireReadAccess() called inside a closed transaction.
-		return AutoRTFM::Open([this]
-		{
-			if (!TransactionalState.HoldsInternalWriteLock)
-			{
-				// AcquireReadAccess() called before the first transactional
-				// call to AcquireWriteAccess(). Call the inner detector.
-				if (UNLIKELY(!Inner.AcquireReadAccess()))
+			const bool bResult = AutoRTFM::Open([&]
 				{
-					return false;
-				}
+					// The transactional system which can increment the lock counts
+					// is always single-threaded, thus this is safe to check without atomicity.
+					if (0 == State->ReadLockCount && 0 == State->WriteLockCount)
+					{
+						if (UNLIKELY(!State->Detector.AcquireReadAccess()))
+						{
+							return false;
+						}
+					}
 
-				// Register the abort handler if this is the first transactional
-				// method call.
-				MaybeRegisterAbortHandler();
+					State->ReadLockCount += 1;
+					return true;
+				});
+
+			if (UNLIKELY(!bResult))
+			{
+				return false;
 			}
 
-			// Increment the transactional read-lock counter.
-			TransactionalState.ReadLockDelta++;
+			RegisterOnAbortRelease();
 			return true;
-		});
+		}
+		else
+		{
+			if (UNLIKELY(!State->Detector.AcquireReadAccess()))
+			{
+				return false;
+			}
+
+			ensure(0 == State->WriteLockCount);
+			return true;
+		}
 	}
 
 	/**
@@ -71,34 +127,19 @@ public:
 	 */
 	FORCEINLINE bool ReleaseReadAccess() const
 	{
-		if (!AutoRTFM::IsClosed())
+		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 		{
-			// Called outside of a closed transaction.
-			// Forward to the inner detector and return.
-			return Inner.ReleaseReadAccess();
-		}
+			RegisterOnCommitRelease();
 
-		// ReleaseReadAccess() called inside a closed transaction.
-		return AutoRTFM::Open([this]
-		{
-			if (!TransactionalState.HoldsInternalWriteLock)
-			{
-				// ReleaseReadAccess() called before the first transactional
-				// call to AcquireWriteAccess(). Call the inner detector.
-				if (UNLIKELY(!Inner.ReleaseReadAccess()))
-				{
-					return false;
-				}
-
-				// Register the abort handler if this is the first transactional
-				// method call.
-				MaybeRegisterAbortHandler();
-			}
-
-			// Decrement the transactional read-lock counter.
-			TransactionalState.ReadLockDelta--;
+			// We can't do anything better here than returning true, because we
+			// are deferring the actual release until on commit!
 			return true;
-		});
+		}
+		else
+		{
+			ensure(0 == State->WriteLockCount);
+			return State->Detector.ReleaseReadAccess();
+		}
 	}
 
 	/** 
@@ -107,37 +148,51 @@ public:
 	 */
 	FORCEINLINE bool AcquireWriteAccess() const
 	{
-		if (!AutoRTFM::IsClosed())
+		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 		{
-			// Called outside of a closed transaction.
-			// Forward to the inner detector and return.
-			return Inner.AcquireWriteAccess();
-		}
-
-		return AutoRTFM::Open([this]
-		{
-			if (!TransactionalState.HoldsInternalWriteLock)
-			{
-				// First transactional call to AcquireWriteAccess(). 
-				// Call the inner detector.
-				if (UNLIKELY(!Inner.AcquireWriteAccess()))
+			const bool bResult = AutoRTFM::Open([&]
 				{
-					return false;
-				}
+					if ((0 == State->ReadLockCount) && (0 == State->WriteLockCount))
+					{
+						// There have been no prior calls to `AcquireReadAccess`
+						// so we can just claim write access directly.
+						if (UNLIKELY(!State->Detector.AcquireWriteAccess()))
+						{
+							return false;
+						}
+					}
+					else if (0 == State->WriteLockCount)
+					{
+						// There was a prior call to `AcquireReadAccess` so we need
+						// to upgrade our read access to write access.
+						if (UNLIKELY(!State->Detector.UpgradeReadAccessToWriteAccess()))
+						{
+							return false;
+						}
+					}
 
-				// Register the abort handler if this is the first transactional
-				// method call.
-				MaybeRegisterAbortHandler();
-				// Register the commit handler to unlock the write-lock which
-				// will be held until the transaction is done.
-				RegisterCommitHandler();
-				TransactionalState.HoldsInternalWriteLock = true;
+					State->WriteLockCount += 1;
+					return true;
+				});
+
+			if (UNLIKELY(!bResult))
+			{
+				return false;
 			}
 
-			// Increment the transactional write-lock counter.
-			TransactionalState.WriteLockDelta++;
+			RegisterOnAbortRelease();
 			return true;
-		});
+		}
+		else
+		{
+			if (UNLIKELY(!State->Detector.AcquireWriteAccess()))
+			{
+				return false;
+			}
+
+			ensure((0 == State->ReadLockCount) && (0 == State->WriteLockCount));
+			return true;
+		}
 	}
 
 	/** 
@@ -146,148 +201,98 @@ public:
 	 */
 	FORCEINLINE bool ReleaseWriteAccess() const
 	{
-		if (!AutoRTFM::IsClosed())
+		if (AutoRTFM::IsTransactional() || AutoRTFM::IsCommittingOrAborting())
 		{
-			// Called outside of a closed transaction.
-			// Forward to the inner detector and return.
-			return Inner.ReleaseWriteAccess();
-		}
+			RegisterOnCommitRelease();
 
-		return AutoRTFM::Open([this]
-		{
-			if (!TransactionalState.HoldsInternalWriteLock)
-			{
-				// ReleaseWriteAccess() called before the first transactional
-				// call to AcquireWriteAccess(). Call the inner detector.
-				if (UNLIKELY(!Inner.ReleaseWriteAccess()))
-				{
-					return false;
-				}
-
-				// Register the abort handler if this is the first transactional
-				// method call.
-				MaybeRegisterAbortHandler();
-			}
-
-			// Decrement the transactional write-lock counter.
-			TransactionalState.WriteLockDelta--;
+			// We can't do anything better here than returning true, because we
+			// are deferring the actual release until on commit!
 			return true;
-		});
+		}
+		else
+		{
+			ensure((0 == State->ReadLockCount) && (0 == State->WriteLockCount));
+			return State->Detector.ReleaseWriteAccess();
+		}
 	}
 
 private:
-	// Registers a transaction abort handler if this is the first call for the
-	// current transaction.
-	void MaybeRegisterAbortHandler() const
+	struct FState final
 	{
-		if (TransactionalState.AbortHandlerRegistered)
-		{
-			return; // Already registered.
-		}
-		TransactionalState.AbortHandlerRegistered = true;
-
-		// Call OnAbort() in the closed, otherwise it'll be a no-op.
-		(void) AutoRTFM::Close([&]
-		{
-			AutoRTFM::OnAbort([this]
-			{
-				// Transaction is being aborted. Undo all state changes.
-				if (TransactionalState.HoldsInternalWriteLock)
-				{
-					// AcquireWriteAccess() was called in the transaction.
-					// The initial state when entering the transaction must have
-					// been write-unlocked, otherwise we'd double-write-lock.
-					// Unlock the write.
-					Inner.ReleaseWriteAccess();
-				}
-				else
-				{
-					// AcquireWriteAccess() was not called in the transaction.
-					// Undo any transactional call ReleaseWriteAccess().
-					if (TransactionalState.WriteLockDelta < 0)
-					{
-						Inner.AcquireWriteAccess();
-					}
-					// Undo any transactional calls AcquireReadAccess().
-					for (; TransactionalState.ReadLockDelta > 0; TransactionalState.ReadLockDelta--)
-					{
-						Inner.ReleaseReadAccess();
-					}
-				}
-				
-				// Undo any transactional calls ReleaseReadAccess().
-				for (; TransactionalState.ReadLockDelta < 0; TransactionalState.ReadLockDelta++)
-				{
-					Inner.AcquireReadAccess();
-				}
-
-				// Clear the TransactionalState for the next transaction.
-				TransactionalState = {};
-			});
-		});
-	}
-
-	// Registers a transaction commit handler to rebalance locks after the first
-	// call to AcquireWriteAccess().
-	void RegisterCommitHandler() const
-	{
-		// Call OnCommit() in the closed, otherwise it'll invoke the callback 
-		// immediately instead of when the transaction is committed. 
-		(void) AutoRTFM::Close([&]
-		{
-			AutoRTFM::OnCommit([this]
-			{
-				// Transaction is being committed.
-				check(TransactionalState.HoldsInternalWriteLock);
-				check(TransactionalState.WriteLockDelta >= 0);
-				// Release the write-lock, if the write-lock is now balanced.
-				if (TransactionalState.WriteLockDelta == 0)
-				{
-					Inner.ReleaseWriteAccess();
-				}
-				// Calls to AcquireReadAccess() with the write-lock held 
-				// were a no-op, so apply them now.
-				for (; TransactionalState.ReadLockDelta > 0; TransactionalState.ReadLockDelta--)
-				{
-					Inner.AcquireReadAccess();
-				}
-
-				// Clear the TransactionalState for the next transaction.
-				TransactionalState = {};
-			});
-		});
-	}
-
-	struct FTransactionalState
-	{
-		// Incremented for each transactional call to AcquireReadAccess(),
-		// decremented for each transactional call to ReleaseReadAccess().
-		int16 ReadLockDelta = 0;
-
-		// Incremented for each transactional call to AcquireWriteAccess(),
-		// decremented for each transactional call to ReleaseWriteAccess().
-		int16 WriteLockDelta = 0;
-		
-		// If true, then the write-lock has been taken in a transaction and will
-		// be held until the transaction is complete (either aborted or 
-		// committed).
-		bool HoldsInternalWriteLock = false;
+		// The underlying FRWAccessDetector.
+		FRWAccessDetector Detector;
 
 		// True if the abort handler has been registered.
 		bool AbortHandlerRegistered = false;
+
+		unsigned ReadLockCount = 0;
+
+		unsigned WriteLockCount = 0;
 	};
 
-	// The inner FRWAccessDetector.
-	FRWAccessDetector Inner;
+	UE_AUTORTFM_NOAUTORTFM static void ReleaseAccess(TSharedPtr<FState> State)
+	{
+		if (0 < State->ReadLockCount)
+		{
+			State->ReadLockCount -= 1;
+
+			if ((0 == State->ReadLockCount) && (0 == State->WriteLockCount))
+			{
+				State->Detector.ReleaseReadAccess();
+			}
+		}
+		else if (0 < State->WriteLockCount)
+		{
+			State->WriteLockCount -= 1;
+
+			if (0 == State->WriteLockCount)
+			{
+				State->Detector.ReleaseWriteAccess();
+			}
+		}
+		else
+		{
+			// We should only register as many on-abort handlers as we had lock count increments!
+			check(false);
+		}
+	}
+
+	FORCEINLINE void RegisterOnAbortRelease() const
+	{
+		// We explicitly copy the state here for the case that `this` was stack
+		// allocated and has already died before the on-abort is hit.
+		AutoRTFM::OnAbort([State = this->State] { ReleaseAccess(State); });
+	}
+
+	FORCEINLINE void RegisterOnCommitRelease() const
+	{
+		// We explicitly copy the state here for the case that `this` was stack
+		// allocated and has already died before the on-abort is hit.
+		AutoRTFM::OnCommit([State = this->State] { ReleaseAccess(State); });
+	}
 
 	// The state held for calls made when in a transaction.
-	mutable FTransactionalState TransactionalState;
+	TSharedPtr<FState> State;
+
+	friend TScopedReaderAccessDetector<FRWTransactionallySafeAccessDetectorDefinition>;
+	friend TScopedWriterDetector<FRWTransactionallySafeAccessDetectorDefinition>;
+	friend TScopedReaderAccessDetector<const FRWTransactionallySafeAccessDetectorDefinition>;
+	friend TScopedWriterDetector<const FRWTransactionallySafeAccessDetectorDefinition>;
+};
+
+// TODO: if we made `FRWAccessDetector` have private + friend like below we don't need this anymore!
+struct FRWFallbackSafeAccessDetectorDefinition : private FRWAccessDetector
+{
+	friend TScopedReaderAccessDetector<FRWFallbackSafeAccessDetectorDefinition>;
+	friend TScopedWriterDetector<FRWFallbackSafeAccessDetectorDefinition>;
+	friend TScopedReaderAccessDetector<const FRWFallbackSafeAccessDetectorDefinition>;
+	friend TScopedWriterDetector<const FRWFallbackSafeAccessDetectorDefinition>;
 };
 
 #if UE_AUTORTFM
 using FRWTransactionallySafeAccessDetector = FRWTransactionallySafeAccessDetectorDefinition;
 #else
-using FRWTransactionallySafeAccessDetector = FRWAccessDetector;
+using FRWTransactionallySafeAccessDetector = FRWFallbackSafeAccessDetectorDefinition;
 #endif
 
 #define UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(AccessDetector) FRWTransactionallySafeAccessDetector AccessDetector;

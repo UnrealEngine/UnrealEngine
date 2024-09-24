@@ -3,447 +3,899 @@
 #include "Catch2Includes.h"
 #include "Misc/MTTransactionallySafeAccessDetector.h"
 #include <AutoRTFM/AutoRTFM.h>
+#include <atomic>
+#include <thread>
 
 #if ENABLE_MT_DETECTOR
 
 TEST_CASE("MTTransactionallySafeAccessDetector")
 {
-	FRWTransactionallySafeAccessDetector Detector;
-
-	SECTION("AcquireWriteAccess, ReleaseWriteAccess")
+	SECTION("Transact(UE_MT_SCOPED_READ_ACCESS, Scope(UE_MT_SCOPED_READ_ACCESS), Abort)")
 	{
-		Detector.AcquireWriteAccess();
-		Detector.ReleaseWriteAccess();
-	}
-
-	SECTION("AcquireReadAccess, ReleaseReadAccess")
-	{
-		Detector.AcquireReadAccess();
-		Detector.ReleaseReadAccess();
-	}
-
-	SECTION("AcquireReadAccess, AcquireReadAccess, ReleaseReadAccess, ReleaseReadAccess")
-	{
-		Detector.AcquireReadAccess();
-		Detector.AcquireReadAccess();
-		Detector.ReleaseReadAccess();
-		Detector.ReleaseReadAccess();
-	}
-
-	SECTION("Transact(AcquireWriteAccess, ReleaseWriteAccess)")
-	{
+		FRWTransactionallySafeAccessDetector Detector;
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireWriteAccess();
-			Detector.ReleaseWriteAccess();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-	}
-
-	SECTION("Transact(AcquireWriteAccess, ReleaseWriteAccess, Abort)")
-	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireWriteAccess();
-			Detector.ReleaseWriteAccess();
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	}
-
-	SECTION("Transact(AcquireWriteAccess), ReleaseWriteAccess")
-	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireWriteAccess();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-
-		Detector.ReleaseWriteAccess();
-	}
-
-	SECTION("Transact(AcquireWriteAccess, Abort)")
-	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireWriteAccess();
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	}
-
-	SECTION("Transact(AcquireReadAccess, Abort)")
-	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireReadAccess();
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	}
-
-	SECTION("AcquireReadAccess, Transact(AcquireReadAccess, Abort), ReleaseReadAccess")
-	{
-		Detector.AcquireReadAccess();
-
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireReadAccess();
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-
-		Detector.ReleaseReadAccess();
-	}
-
-	SECTION("AcquireWriteAccess, Transact(ReleaseWriteAccess)")
-	{
-		Detector.AcquireWriteAccess();
-
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.ReleaseWriteAccess();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-	}
-
-	SECTION("AcquireReadAccess, Transact(ReleaseReadAccess)")
-	{
-		Detector.AcquireReadAccess();
-
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.ReleaseReadAccess();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-	}
-
-	SECTION("AcquireWriteAccess, Transact(ReleaseWriteAccess, Abort), ReleaseWriteAccess")
-	{
-		Detector.AcquireWriteAccess();
-
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.ReleaseWriteAccess();
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-
-		Detector.ReleaseWriteAccess();
-	}
-
-	SECTION("Transact(AcquireReadAccess, AcquireReadAccess, ReleaseReadAccess, ReleaseReadAccess)")
-	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireReadAccess();
-			Detector.AcquireReadAccess();
-			Detector.ReleaseReadAccess();
-			Detector.ReleaseReadAccess();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-	}
-
-	SECTION("Transact(AcquireReadAccess, AcquireReadAccess, ReleaseReadAccess, ReleaseReadAccess, Abort)")
-	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireReadAccess();
-			Detector.AcquireReadAccess();
-			Detector.ReleaseReadAccess();
-			Detector.ReleaseReadAccess();
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	}
-	
-	SECTION("Transact(AcquireWriteAccess, ReleaseWriteAccess, AcquireReadAccess)")
-	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireWriteAccess();
-			Detector.ReleaseWriteAccess();
-			Detector.AcquireReadAccess();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-		
-		Detector.ReleaseReadAccess();
-	}
-
-	SECTION("Transact(AcquireWriteAccess, ReleaseWriteAccess, AcquireReadAccess, Abort)")
-	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireWriteAccess();
-			Detector.ReleaseWriteAccess();
-			Detector.AcquireReadAccess();
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	}
-
-	SECTION("Transact(AcquireWriteAccess, ReleaseWriteAccess, AcquireReadAccess, ReleaseReadAccess)")
-	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireWriteAccess();
-			Detector.ReleaseWriteAccess();
-			Detector.AcquireReadAccess();
-			Detector.ReleaseReadAccess();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-	}
-
-	SECTION("Transact(AcquireWriteAccess, ReleaseWriteAccess, AcquireReadAccess, ReleaseReadAccess, Abort)")
-	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.AcquireWriteAccess();
-			Detector.ReleaseWriteAccess();
-			Detector.AcquireReadAccess();
-			Detector.ReleaseReadAccess();
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	}
-
-	SECTION("AcquireReadAccess, Transact(ReleaseReadAccess, AcquireWriteAccess), ReleaseWriteAccess")
-	{
-		Detector.AcquireReadAccess();
-
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.ReleaseReadAccess();
-			Detector.AcquireWriteAccess();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-
-		Detector.ReleaseWriteAccess();
-	}
-
-	SECTION("AcquireReadAccess, Transact(ReleaseReadAccess, AcquireWriteAccess, Abort), ReleaseReadAccess")
-	{
-		Detector.AcquireReadAccess();
-
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.ReleaseReadAccess();
-			Detector.AcquireWriteAccess();
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-
-		Detector.ReleaseReadAccess();
-	}
-
-	SECTION("AcquireReadAccess, Transact(ReleaseReadAccess, AcquireWriteAccess, ReleaseWriteAccess)")
-	{
-		Detector.AcquireReadAccess();
-
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.ReleaseReadAccess();
-			Detector.AcquireWriteAccess();
-			Detector.ReleaseWriteAccess();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-	}
-
-	SECTION("AcquireReadAccess, Transact(ReleaseReadAccess, AcquireWriteAccess, ReleaseWriteAccess, Abort), ReleaseReadAccess")
-	{
-		Detector.AcquireReadAccess();
-
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-		{
-			Detector.ReleaseReadAccess();
-			Detector.AcquireWriteAccess();
-			Detector.ReleaseWriteAccess();
-			AutoRTFM::AbortTransaction();
-		});
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-
-		Detector.ReleaseReadAccess();
-	}
-
-	{
-		// These tests use AutoRTFM::Open() blocks to acquire / release locks.
-		// Transaction retries will cause the lock counts to go out of sync, so
-		// we can only test these with retries disabled retries.
-		struct DisableRetriesScope
-		{
-			DisableRetriesScope() : OldState(AutoRTFM::ForTheRuntime::GetRetryTransaction())
 			{
-				AutoRTFM::ForTheRuntime::SetRetryTransaction(AutoRTFM::ForTheRuntime::NoRetry);
-			}
-			~DisableRetriesScope()
-			{
-				AutoRTFM::ForTheRuntime::SetRetryTransaction(OldState);
-			}
-			AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState OldState;
-		};
-		DisableRetriesScope DisableRetries;
-
-		SECTION("Transact(AcquireReadAccess, Open(AcquireReadAccess, ReleaseReadAccess), ReleaseReadAccess)")
-		{
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-			{
-				Detector.AcquireReadAccess();
-				AutoRTFM::Open([&]
+				UE_MT_SCOPED_READ_ACCESS(Detector);
 				{
-					Detector.AcquireReadAccess();
-					Detector.ReleaseReadAccess();
-				});
-				Detector.ReleaseReadAccess();
-			});
-			REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-		}
-
-		SECTION("Transact(AcquireReadAccess, Open(AcquireReadAccess, ReleaseReadAccess), ReleaseReadAccess, Abort)")
-		{
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-			{
-				Detector.AcquireReadAccess();
-				AutoRTFM::Open([&]
-				{
-					Detector.AcquireReadAccess();
-					Detector.ReleaseReadAccess();
-				});
-				Detector.ReleaseReadAccess();
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
 				AutoRTFM::AbortTransaction();
 			});
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-		}
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
 
-		SECTION("Transact(AcquireReadAccess, Open(AcquireReadAccess)), ReleaseReadAccess, ReleaseReadAccess")
-		{
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	SECTION("UE_MT_SCOPED_READ_ACCESS, Transact(UE_MT_SCOPED_READ_ACCESS)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		UE_MT_SCOPED_READ_ACCESS(Detector);
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				Detector.AcquireReadAccess();
-				AutoRTFM::Open([&]
-				{
-					Detector.AcquireReadAccess();
-				});
+				UE_MT_SCOPED_READ_ACCESS(Detector);
 			});
-			REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
 
-			Detector.ReleaseReadAccess();
-			Detector.ReleaseReadAccess();
-		}
-
-		SECTION("Transact(Open(AcquireReadAccess), ReleaseReadAccess, AcquireWriteAccess, Abort), ReleaseReadAccess")
-		{
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	SECTION("UE_MT_SCOPED_READ_ACCESS, Transact(UE_MT_SCOPED_READ_ACCESS, Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		UE_MT_SCOPED_READ_ACCESS(Detector);
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				AutoRTFM::Open([&]
-				{
-					Detector.AcquireReadAccess();
-				});
-				Detector.ReleaseReadAccess();
-				Detector.AcquireWriteAccess();
+				UE_MT_SCOPED_READ_ACCESS(Detector);
 				AutoRTFM::AbortTransaction();
 			});
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
 
-			Detector.ReleaseReadAccess();
-		}
-
-		SECTION("Transact(AcquireReadAccess, Open(AcquireReadAccess), Abort), ReleaseReadAccess")
-		{
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	SECTION("Transact(UE_MT_SCOPED_WRITE_ACCESS)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				Detector.AcquireReadAccess();
-				AutoRTFM::Open([&]
-				{
-					Detector.AcquireReadAccess();
-				});
+				UE_MT_SCOPED_WRITE_ACCESS(Detector);
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(UE_MT_SCOPED_WRITE_ACCESS, Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				UE_MT_SCOPED_WRITE_ACCESS(Detector);
 				AutoRTFM::AbortTransaction();
 			});
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
 
-			Detector.ReleaseReadAccess();
-		}
-
-		SECTION("AcquireReadAccess, Transact(AcquireReadAccess, Open(ReleaseReadAccess), Abort)")
-		{
-			Detector.AcquireReadAccess();
-
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				Detector.AcquireReadAccess();
-				AutoRTFM::Open([&]
 				{
-					Detector.ReleaseReadAccess();
-				});
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
 				AutoRTFM::AbortTransaction();
 			});
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-		}
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
 
-		SECTION("AcquireWriteAccess, Transact(Open(ReleaseWriteAccess), AcquireReadAccess, ReleaseReadAccess)")
-		{
-			Detector.AcquireWriteAccess();
-
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Scope(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				AutoRTFM::Open([&]
 				{
-					Detector.ReleaseWriteAccess();
-				});
-				Detector.AcquireReadAccess();
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
 			});
-			REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
 
-			Detector.ReleaseReadAccess();
-		}
-
-		SECTION("AcquireWriteAccess, Transact(Open(ReleaseWriteAccess), AcquireReadAccess, Abort)")
-		{
-			Detector.AcquireWriteAccess();
-
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Scope(UE_MT_SCOPED_WRITE_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				AutoRTFM::Open([&]
 				{
-					Detector.ReleaseWriteAccess();
-				});
-				Detector.AcquireReadAccess();
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Scope(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Scope(UE_MT_SCOPED_WRITE_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Scope(UE_MT_SCOPED_READ_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
 				AutoRTFM::AbortTransaction();
 			});
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-		}
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
 
-		SECTION("AcquireReadAccess, Transact(Open(ReleaseReadAccess), AcquireWriteAccess), ReleaseWriteAccess")
-		{
-			Detector.AcquireReadAccess();
-
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Scope(UE_MT_SCOPED_WRITE_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				AutoRTFM::Open([&]
 				{
-					Detector.ReleaseReadAccess();
-				});
-				Detector.AcquireWriteAccess();
-			});
-			REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-		
-			Detector.ReleaseWriteAccess();
-		}
-
-		SECTION("AcquireReadAccess, Transact(Open(ReleaseReadAccess), AcquireWriteAccess, Abort)")
-		{
-			Detector.AcquireReadAccess();
-
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
-			{
-				AutoRTFM::Open([&]
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
 				{
-					Detector.ReleaseReadAccess();
-				});
-				Detector.AcquireWriteAccess();
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
 				AutoRTFM::AbortTransaction();
 			});
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-		}
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Scope(UE_MT_SCOPED_READ_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Scope(UE_MT_SCOPED_WRITE_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Scope(UE_MT_SCOPED_READ_ACCESS, Abort))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+					AutoRTFM::AbortTransaction();
+				}
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Scope(UE_MT_SCOPED_WRITE_ACCESS, Abort))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					AutoRTFM::AbortTransaction();
+				}
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Scope(UE_MT_SCOPED_READ_ACCESS, Abort))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+					AutoRTFM::AbortTransaction();
+				}
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Scope(UE_MT_SCOPED_WRITE_ACCESS, Abort))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					AutoRTFM::AbortTransaction();
+				}
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(UE_MT_SCOPED_READ_ACCESS, Open(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				UE_MT_SCOPED_READ_ACCESS(Detector);
+				AutoRTFM::Open([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(UE_MT_SCOPED_READ_ACCESS, Open(UE_MT_SCOPED_READ_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				UE_MT_SCOPED_READ_ACCESS(Detector);
+				AutoRTFM::Open([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS, Open(UE_MT_SCOPED_READ_ACCESS)), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+					AutoRTFM::Open([&]
+						{
+							UE_MT_SCOPED_READ_ACCESS(Detector);
+						});
+				}
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Open(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+				AutoRTFM::Open([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Open(UE_MT_SCOPED_WRITE_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+				AutoRTFM::Open([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Open(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+				AutoRTFM::Open([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Open(UE_MT_SCOPED_WRITE_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+				AutoRTFM::Open([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Open(UE_MT_SCOPED_READ_ACCESS), Scope(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				AutoRTFM::Open([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+				UE_MT_SCOPED_READ_ACCESS(Detector);
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Open(UE_MT_SCOPED_READ_ACCESS), Scope(UE_MT_SCOPED_WRITE_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				AutoRTFM::Open([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+				UE_MT_SCOPED_WRITE_ACCESS(Detector);
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Open(UE_MT_SCOPED_WRITE_ACCESS), Scope(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				AutoRTFM::Open([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+				UE_MT_SCOPED_READ_ACCESS(Detector);
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Open(UE_MT_SCOPED_WRITE_ACCESS), UE_MT_SCOPED_WRITE_ACCESS)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				AutoRTFM::Open([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+				UE_MT_SCOPED_WRITE_ACCESS(Detector);
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS, Spawn(UE_MT_SCOPED_READ_ACCESS)))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		std::atomic_uint Handshake = 0; // Used to order this thread and the spawnee.
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				// Because we can retry transactions reset handshake to zero.
+				AutoRTFM::Open([&]
+					{
+						Handshake = 0;
+					});
+
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+
+					AutoRTFM::Open([&]
+						{
+							std::thread([&]
+								{
+									// Let the main thread progress.
+									Handshake += 1;
+
+									UE_MT_SCOPED_READ_ACCESS(Detector);
+
+									// Wait for the main thread.
+									while (2 != Handshake) {}
+								}).detach();
+						});
+				}
+
+				AutoRTFM::Open([&]
+					{
+						// Wait for the spawnee.
+						while (1 != Handshake) {}
+
+						// Let the spawnee progress.
+						Handshake += 1;
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(UE_MT_SCOPED_READ_ACCESS, Transact(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				UE_MT_SCOPED_READ_ACCESS(Detector);
+
+				AutoRTFM::Commit([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Transact(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+
+				AutoRTFM::Commit([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Transact(UE_MT_SCOPED_WRITE_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+
+				AutoRTFM::Commit([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Transact(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+
+				AutoRTFM::Commit([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Transact(UE_MT_SCOPED_WRITE_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+
+				AutoRTFM::Commit([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Transact(UE_MT_SCOPED_READ_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+
+				AutoRTFM::Commit([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Transact(UE_MT_SCOPED_WRITE_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+
+				AutoRTFM::Commit([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Transact(UE_MT_SCOPED_READ_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+
+				AutoRTFM::Commit([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Transact(UE_MT_SCOPED_WRITE_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+
+				AutoRTFM::Commit([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Transact(UE_MT_SCOPED_READ_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+
+				AutoRTFM::ETransactionResult Result2 = AutoRTFM::Transact([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+						AutoRTFM::AbortTransaction();
+					});
+				REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result2);
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), Transact(UE_MT_SCOPED_WRITE_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+
+				AutoRTFM::ETransactionResult Result2 = AutoRTFM::Transact([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+						AutoRTFM::AbortTransaction();
+					});
+				REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result2);
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Transact(UE_MT_SCOPED_READ_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+
+				AutoRTFM::ETransactionResult Result2 = AutoRTFM::Transact([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+						AutoRTFM::AbortTransaction();
+					});
+				REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result2);
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), Transact(UE_MT_SCOPED_WRITE_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+
+				AutoRTFM::ETransactionResult Result2 = AutoRTFM::Transact([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+						AutoRTFM::AbortTransaction();
+					});
+				REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result2);
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), OnCommit(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+
+				AutoRTFM::OnCommit([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), OnCommit(UE_MT_SCOPED_WRITE_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+
+				AutoRTFM::OnCommit([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), OnCommit(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+
+				AutoRTFM::OnCommit([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), OnCommit(UE_MT_SCOPED_WRITE_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+
+				AutoRTFM::OnCommit([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), OnAbort(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+
+				AutoRTFM::OnAbort([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_READ_ACCESS), OnAbort(UE_MT_SCOPED_WRITE_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_READ_ACCESS(Detector);
+				}
+
+				AutoRTFM::OnAbort([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), OnAbort(UE_MT_SCOPED_READ_ACCESS))")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+
+				AutoRTFM::OnAbort([&]
+					{
+						UE_MT_SCOPED_READ_ACCESS(Detector);
+					});
+
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Scope(UE_MT_SCOPED_WRITE_ACCESS), OnAbort(UE_MT_SCOPED_WRITE_ACCESS), Abort)")
+	{
+		FRWTransactionallySafeAccessDetector Detector;
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				{
+					UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				}
+
+				AutoRTFM::OnAbort([&]
+					{
+						UE_MT_SCOPED_WRITE_ACCESS(Detector);
+					});
+
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Create, UE_MT_SCOPED_READ_ACCESS)")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				FRWTransactionallySafeAccessDetector Detector;
+				UE_MT_SCOPED_READ_ACCESS(Detector);
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Create, UE_MT_SCOPED_READ_ACCESS, Abort)")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				FRWTransactionallySafeAccessDetector Detector;
+				UE_MT_SCOPED_READ_ACCESS(Detector);
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	}
+
+	SECTION("Transact(Create, UE_MT_SCOPED_WRITE_ACCESS)")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				FRWTransactionallySafeAccessDetector Detector;
+				UE_MT_SCOPED_WRITE_ACCESS(Detector);
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("Transact(Create, UE_MT_SCOPED_WRITE_ACCESS, Abort)")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				FRWTransactionallySafeAccessDetector Detector;
+				UE_MT_SCOPED_WRITE_ACCESS(Detector);
+				AutoRTFM::AbortTransaction();
+			});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	}
 }
 
