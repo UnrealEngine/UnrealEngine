@@ -539,6 +539,7 @@ namespace HordeAgent.Services
 			if (numLogicalCores > 0)
 			{
 				capabilities.Resources.Add("LogicalCores", numLogicalCores);
+				capabilities.Properties.Add($"LogicalCores={numLogicalCores}");
 			}
 
 			if (numPhysicalCores > 0)
