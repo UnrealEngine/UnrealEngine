@@ -51,7 +51,7 @@ class UEditorPerformanceSettings : public UDeveloperSettings
 
 	/** Whether to create Insights Snapshots */
 	UPROPERTY(EditAnywhere, config, Category = EditorPerformanceTool, meta = (DisplayName = "Enable Snapshots", ConfigRestartRequired = false, EditCondition = "bEnableEditorPeformanceTool"))
-	bool bEnableSnapshots = true;
+	bool bEnableSnapshots = false;
 
 	/** Whether to Show Warnings Only */
 	UPROPERTY(EditAnywhere, config, Category = EditorPerformanceTool, meta = (DisplayName = "Show Warnings Only", ConfigRestartRequired = false, EditCondition = "bEnableEditorPeformanceTool"))
