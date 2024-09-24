@@ -2,12 +2,16 @@
 
 #include "GeometryFlowMeshProcessingEditorModule.h"
 #include "Modules/ModuleManager.h"
+#include "MeshProcessingEditorNodeRegistration.h"
 
 #define LOCTEXT_NAMESPACE "FGeometryFlowMeshProcessingEditorModule"
 
 void FGeometryFlowMeshProcessingEditorModule::StartupModule()
 {
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
+
+	// Register the geometry nodes in this module with the node factory
+	UE::GeometryFlow::RegisterMeshProcessingEditorNodes();
 }
 
 void FGeometryFlowMeshProcessingEditorModule::ShutdownModule()

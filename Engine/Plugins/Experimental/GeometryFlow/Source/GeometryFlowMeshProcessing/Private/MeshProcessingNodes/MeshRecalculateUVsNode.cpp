@@ -30,7 +30,7 @@ void FMeshRecalculateUVsNode::RecalculateUVsOnMesh(FDynamicMesh3& EditMesh, cons
 
 		FUVEditResult EditResult;
 
-		ERecalculateUVsUnwrapType UseUnwrapType = Settings.UnwrapType;
+		ERecalculateUVsUnwrapType UseUnwrapType = FromUEnum(Settings.UnwrapType);
 		if (UseUnwrapType == ERecalculateUVsUnwrapType::Auto)
 		{
 			UseUnwrapType = ERecalculateUVsUnwrapType::Conformal;

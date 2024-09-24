@@ -38,7 +38,9 @@ void FMakeMeshBakingCacheNode::Evaluate(
 				NewCache->BakeCache.SetDetailMesh(&NewCache->DetailMesh, &NewCache->DetailSpatial);
 				NewCache->BakeCache.SetBakeTargetMesh(&NewCache->TargetMesh);
 
-				NewCache->BakeCache.SetDimensions(Settings.Dimensions);
+				const int32 Width = FMath::Abs(Settings.Dimensions.X);
+				const int32 Height = FMath::Abs(Settings.Dimensions.Y);
+				NewCache->BakeCache.SetDimensions(FImageDimensions(Width, Height));
 				NewCache->BakeCache.SetUVLayer(Settings.UVLayer);
 				NewCache->BakeCache.SetThickness(Settings.Thickness);
 

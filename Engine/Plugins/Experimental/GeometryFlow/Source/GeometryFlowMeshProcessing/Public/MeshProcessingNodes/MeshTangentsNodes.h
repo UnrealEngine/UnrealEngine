@@ -3,6 +3,7 @@
 #pragma once
 
 #include "BaseNodes/TransformerWithSettingsNode.h"
+#include "BaseNodes/TransferNode.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "MeshProcessingNodes/MeshProcessingDataTypes.h"
 
@@ -10,8 +11,29 @@
 #include "GeometryFlowCoreNodes.h"
 #include "GeometryFlowMovableData.h"
 
+#include "MeshTangentsNodes.generated.h"
+
 namespace UE::GeometryFlow { template <typename T, int StorageTypeIdentifier> class TTransferNode; }
 
+UENUM()
+enum class EGeometryFlow_ComputeTangentsType
+{
+	PerTriangle = 0,
+	FastMikkT = 1
+};
+
+USTRUCT()
+struct FMeshTangentsSettings
+{
+	GENERATED_USTRUCT_BODY()
+	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::TangentsSettings);
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	EGeometryFlow_ComputeTangentsType TangentsType = EGeometryFlow_ComputeTangentsType::FastMikkT;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int UVLayer = 0;
+};
 
 namespace UE
 {
@@ -26,19 +48,18 @@ enum class EComputeTangentsType
 	FastMikkT = 1
 };
 
+static EComputeTangentsType FromUEnum(const EGeometryFlow_ComputeTangentsType& type) { return static_cast<EComputeTangentsType>(type); }
+static EGeometryFlow_ComputeTangentsType ToUEnum(const EComputeTangentsType& type) { return static_cast<EGeometryFlow_ComputeTangentsType>(type); }
 
-struct FMeshTangentsSettings
-{
-	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(EMeshProcessingDataTypes::TangentsSettings);
-
-	EComputeTangentsType TangentsType = EComputeTangentsType::FastMikkT;
-
-	int UVLayer = 0;
-};
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FMeshTangentsSettings, Tangents);
+// bringing this into the namespace so other code that relies on UE::GeometryFlow:: will work
+// @todo, update client code and remove this type def
+typedef FMeshTangentsSettings FMeshTangentsSettings;
 
 
-typedef TTransferNode<FMeshTangentsd, (int)EMeshProcessingDataTypes::MeshTangentSet> FMeshTangentsTransferNode;
+GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshTangentsSettings, Tangents, 1);
+
+
+class FMeshTangentsTransferNode : public  TTransferNode<FMeshTangentsd, (int)EMeshProcessingDataTypes::MeshTangentSet> {static constexpr int Version =1; GEOMETRYFLOW_NODE_INTERNAL(FMeshTangentsTransferNode, Version, FNode) };
 
 
 class FComputeMeshTangentsNode : public TTransformerWithSettingsNode<
@@ -46,6 +67,8 @@ class FComputeMeshTangentsNode : public TTransformerWithSettingsNode<
 	FMeshTangentsSettings, (int)EMeshProcessingDataTypes::TangentsSettings,
 	FMeshTangentsd, (int)EMeshProcessingDataTypes::MeshTangentSet>
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FComputeMeshTangentsNode, Version, FNode)
 public:
 	FComputeMeshTangentsNode() : TTransformerWithSettingsNode()
 	{
@@ -68,7 +91,7 @@ public:
 		}
 
 		FComputeTangentsOptions Options;
-		Options.bAveraged = (Settings.TangentsType == EComputeTangentsType::FastMikkT);
+		Options.bAveraged = (Settings.TangentsType == ToUEnum( EComputeTangentsType::FastMikkT) );
 
 		TangentsOut.SetMesh(&MeshIn);
 		TangentsOut.ComputeTriVertexTangents(

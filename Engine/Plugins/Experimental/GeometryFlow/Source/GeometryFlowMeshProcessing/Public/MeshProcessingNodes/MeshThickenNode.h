@@ -5,22 +5,32 @@
 #include "MeshProcessingNodes/MeshProcessingBaseNodes.h"
 #include "DataTypes/WeightMapData.h"
 
+#include "MeshThickenNode.generated.h"
+
+USTRUCT()
+struct GEOMETRYFLOWMESHPROCESSING_API FMeshThickenSettings 
+{
+	GENERATED_USTRUCT_BODY()
+	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::ThickenSettings);
+
+	float ThickenAmount = 1.0f;
+};
+
 namespace UE
 {
 namespace GeometryFlow
 {
 
-struct GEOMETRYFLOWMESHPROCESSING_API FMeshThickenSettings
-{
-	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(EMeshProcessingDataTypes::ThickenSettings);
+// @todo - remove this when other code is no longer expecting FMeshThickenSettings to be in the UE::GeometryFlow namespace
+typedef FMeshThickenSettings FMeshThickenSettings;
 
-	float ThickenAmount = 1.0f;
-};
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FMeshThickenSettings, Thicken);
+GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshThickenSettings, Thicken, 1);
 
 
 class GEOMETRYFLOWMESHPROCESSING_API FMeshThickenNode : public TProcessMeshWithSettingsBaseNode<FMeshThickenSettings>
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FMeshThickenNode, Version, FNode)
 public:
 
 	static const FString InParamWeightMap() { return TEXT("WeightMap"); }

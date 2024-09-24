@@ -4,32 +4,45 @@
 
 #include "MeshProcessingNodes/MeshProcessingBaseNodes.h"
 
+#include "MeshRepackUVsNode.generated.h"
+
+USTRUCT()
+struct GEOMETRYFLOWMESHPROCESSING_API FMeshRepackUVsSettings
+{
+	GENERATED_USTRUCT_BODY()
+	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::RepackUVsSettings);
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int32 UVLayer = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int32 TextureResolution = 512;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int32 GutterSize = 1;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bAllowFlips = false;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	FVector2f UVScale = FVector2f::One();
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	FVector2f UVTranslation = FVector2f::Zero();
+};
+
 namespace UE
 {
 namespace GeometryFlow
 {
 
 
-
-struct GEOMETRYFLOWMESHPROCESSING_API FMeshRepackUVsSettings
-{
-	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(EMeshProcessingDataTypes::RepackUVsSettings);
-
-	int32 UVLayer = 0;
-
-	int32 TextureResolution = 512;
-	int32 GutterSize = 1;
-	bool bAllowFlips = false;
-
-	FVector2f UVScale = FVector2f::One();
-	FVector2f UVTranslation = FVector2f::Zero();
-};
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FMeshRepackUVsSettings, MeshRepackUVs);
-
-
+GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshRepackUVsSettings, MeshRepackUVs, 1);
 
 class GEOMETRYFLOWMESHPROCESSING_API FMeshRepackUVsNode : public TProcessMeshWithSettingsBaseNode<FMeshRepackUVsSettings>
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FMeshRepackUVsNode, Version, FNode)
 public:
 	FMeshRepackUVsNode() : TProcessMeshWithSettingsBaseNode<FMeshRepackUVsSettings>()
 	{

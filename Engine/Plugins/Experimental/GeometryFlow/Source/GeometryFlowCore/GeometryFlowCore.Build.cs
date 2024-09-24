@@ -18,7 +18,7 @@ public class GeometryFlowCore : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				//"CoreUObject",
+				"CoreUObject",
 				//"Engine"
 			}
 			);

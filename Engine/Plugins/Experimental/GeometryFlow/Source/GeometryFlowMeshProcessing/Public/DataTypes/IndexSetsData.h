@@ -50,7 +50,9 @@ struct FIndexSets
 
 
 // declares FDataIndexSets, FIndexSetsInput, FIndexSetsOutput, FIndexSetsSourceNode
-GEOMETRYFLOW_DECLARE_BASIC_TYPES(IndexSets, FIndexSets, (int)EMeshProcessingDataTypes::IndexSets)
+template<> struct TSerializationMethod<FIndexSets> { static void Serialize(FArchive& Ar, FIndexSets& Data) { Ar << Data.IndexSets; } }; \
+GEOMETRYFLOW_DECLARE_BASIC_TYPES_WO_SERIALIZATION(IndexSets, FIndexSets, (int)EMeshProcessingDataTypes::IndexSets, 1)
+
 
 
 

@@ -32,7 +32,7 @@ void FNode::AddOutput(FString Name, TUniquePtr<INodeOutput>&& Output)
 EGeometryFlowResult FNode::GetInputType(FString Name, int32& TypeOut) const
 {
 	int32 Index = NodeInputs.IndexOfByPredicate([&](const FNodeInputInfo& Input) { return Input.Name == Name; });
-	if (ensure(Index != INDEX_NONE))
+	if (Index != INDEX_NONE)
 	{
 		TypeOut = NodeInputs[Index].Input->GetDataType();
 		return EGeometryFlowResult::Ok;
@@ -53,7 +53,7 @@ FNodeInputFlags FNode::GetInputFlags(FString InputName) const
 EGeometryFlowResult FNode::GetOutputType(FString Name, int32& TypeOut) const
 {
 	int32 Index = NodeOutputs.IndexOfByPredicate([&](const FNodeOutputInfo& Output) { return Output.Name == Name; });
-	if (ensure(Index != INDEX_NONE))
+	if (Index != INDEX_NONE)
 	{
 		TypeOut = NodeOutputs[Index].Output->GetDataType();
 		return EGeometryFlowResult::Ok;

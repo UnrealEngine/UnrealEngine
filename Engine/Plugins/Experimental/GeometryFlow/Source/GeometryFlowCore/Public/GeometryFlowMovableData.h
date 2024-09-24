@@ -3,6 +3,7 @@
 #pragma once
 
 #include "GeometryFlowNode.h"
+#include "Serialization/Archive.h"
 
 
 namespace UE
@@ -12,13 +13,20 @@ namespace GeometryFlow
 
 
 
-
+// This must be specialized for new data types.
+// see GeometryFlowTSourceNode.h for example
+template <typename DataType>
+struct TSerializationMethod
+{
+	static void Serialize(FArchive& Ar, DataType& T);
+};
 
 
 
 template<typename T, int32 DataTypeIdentifier>
 class TMovableData : public IData
 {
+	typedef IData Super;
 public:
 	T Data;
 
@@ -85,6 +93,12 @@ public:
 	{
 		Data = MoveTemp(DataIn);
 		IncrementTimestamp();
+	}
+
+	void Serialize(FArchive& Ar)
+	{
+		Ar << IData::Timestamp;
+		TSerializationMethod<T>::Serialize(Ar, Data);
 	}
 };
 

@@ -18,6 +18,8 @@ using namespace UE::Geometry;
 
 class FProcessMeshBaseNode : public FNode
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FProcessMeshBaseNode, Version, FNode)
 public:
 	static const FString InParamMesh() { return TEXT("Mesh"); }
 	static const FString OutParamResultMesh() { return TEXT("ResultMesh"); }
@@ -141,6 +143,8 @@ public:
 */
 class FSimpleInPlaceProcessMeshBaseNode : public FProcessMeshBaseNode
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FSimpleInPlaceProcessMeshBaseNode, Version, FProcessMeshBaseNode)
 public:
 	FSimpleInPlaceProcessMeshBaseNode()
 	{
@@ -184,6 +188,7 @@ inline void LogMeshProcessing(const TCHAR* Identifier, const TCHAR* Message)
 template<typename SettingsType>
 class TProcessMeshWithSettingsBaseNode : public FNode
 {
+	typedef FNode Super;
 public:
 	using SettingsDataType = TMovableData<SettingsType, SettingsType::DataTypeIdentifier>;
 

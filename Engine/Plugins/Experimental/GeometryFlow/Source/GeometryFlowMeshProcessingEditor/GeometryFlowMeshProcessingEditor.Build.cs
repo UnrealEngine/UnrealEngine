@@ -39,6 +39,7 @@ public class GeometryFlowMeshProcessingEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"CoreUObject",
 				"ModelingOperatorsEditorOnly"
 			}
 			);

@@ -7,6 +7,39 @@
 
 #include "DynamicMesh/MeshNormals.h"
 
+#include "MeshNormalsNodes.generated.h"
+
+UENUM()
+enum class EGeometryFlow_ComputeNormalsType
+{
+	PerTriangle = 0,
+	PerVertex = 1,
+	RecomputeExistingTopology = 2,
+	FromFaceAngleThreshold = 3,
+	FromGroups = 4
+};
+
+USTRUCT()
+struct FMeshNormalsSettings 
+{
+	GENERATED_USTRUCT_BODY()
+	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::NormalsSettings);
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	EGeometryFlow_ComputeNormalsType NormalsType = EGeometryFlow_ComputeNormalsType::FromFaceAngleThreshold;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bInvert = false;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bAreaWeighted = true;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bAngleWeighted = true;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow") // for FromAngleThreshold type
+	double AngleThresholdDeg = 180.0;
+};
 
 namespace UE
 {
@@ -24,21 +57,20 @@ enum class EComputeNormalsType
 	FromGroups = 4
 };
 
-struct FMeshNormalsSettings
+static EComputeNormalsType FromUEnum(const EGeometryFlow_ComputeNormalsType& ComputeNormalsType)
 {
-	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(EMeshProcessingDataTypes::NormalsSettings);
+	return static_cast<EComputeNormalsType>(ComputeNormalsType);
+}
+static EGeometryFlow_ComputeNormalsType ToUEnum(const EComputeNormalsType& ComputeNormalsType)
+{
+	return static_cast<EGeometryFlow_ComputeNormalsType>(ComputeNormalsType);
+}
 
-	EComputeNormalsType NormalsType = EComputeNormalsType::FromFaceAngleThreshold;
 
-	bool bInvert = false;
+// bring settings into the namespace.  @todo - fix code the expects the UE::GeometryFlow:: for this struct and delete this
+typedef FMeshNormalsSettings FMeshNormalsSettings;
 
-	bool bAreaWeighted = true;
-	bool bAngleWeighted = true;
-
-	// for FromAngleThreshold type
-	double AngleThresholdDeg = 180.0;
-};
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FMeshNormalsSettings, Normals);
+GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshNormalsSettings, Normals, 1);
 
 
 /**
@@ -46,6 +78,8 @@ GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FMeshNormalsSettings, Normals);
  */
 class FComputeMeshNormalsNode : public TProcessMeshWithSettingsBaseNode<FMeshNormalsSettings>
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FComputeMeshNormalsNode, Version, FNode)
 public:
 	FComputeMeshNormalsNode() : TProcessMeshWithSettingsBaseNode<FMeshNormalsSettings>()
 	{
@@ -88,13 +122,13 @@ public:
 			Normals = MeshInOut.Attributes()->PrimaryNormals();
 		}
 
-		if (Settings.NormalsType == EComputeNormalsType::PerTriangle)
+		if (Settings.NormalsType == ToUEnum( EComputeNormalsType::PerTriangle))
 		{
 			ensure(Settings.bInvert == false);		// not supported
 			FMeshNormals::InitializeMeshToPerTriangleNormals(&MeshInOut);
 			return;
 		}
-		else if (Settings.NormalsType == EComputeNormalsType::PerVertex)
+		else if (Settings.NormalsType == ToUEnum( EComputeNormalsType::PerVertex))
 		{
 			ensure(Settings.bInvert == false);		// not supported
 			FMeshNormals::InitializeOverlayToPerVertexNormals(Normals, false);
@@ -102,15 +136,15 @@ public:
 		}
 
 
-		if (Settings.NormalsType == EComputeNormalsType::FromFaceAngleThreshold)
+		if (Settings.NormalsType == ToUEnum( EComputeNormalsType::FromFaceAngleThreshold))
 		{
 			FMeshNormals::InitializeOverlayTopologyFromOpeningAngle(&MeshInOut, Normals, Settings.AngleThresholdDeg);
 		}
-		else if (Settings.NormalsType == EComputeNormalsType::FromGroups)
+		else if (Settings.NormalsType == ToUEnum( EComputeNormalsType::FromGroups))
 		{
 			FMeshNormals::InitializeOverlayTopologyFromFaceGroups(&MeshInOut, Normals);
 		}
-		else if (Settings.NormalsType != EComputeNormalsType::RecomputeExistingTopology)
+		else if (Settings.NormalsType != ToUEnum( EComputeNormalsType::RecomputeExistingTopology))
 		{
 			ensure(false);
 		}
@@ -129,6 +163,8 @@ public:
  */
 class FComputeMeshPerVertexOverlayNormalsNode : public FSimpleInPlaceProcessMeshBaseNode
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FComputeMeshPerVertexOverlayNormalsNode, Version, FSimpleInPlaceProcessMeshBaseNode)
 public:
 	virtual void ApplyNodeToMesh(FDynamicMesh3& MeshInOut, TUniquePtr<FEvaluationInfo>& EvaluationInfo) override
 	{
@@ -153,6 +189,8 @@ public:
  */
 class FComputeMeshPerVertexNormalsNode : public FSimpleInPlaceProcessMeshBaseNode
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FComputeMeshPerVertexNormalsNode, Version, FSimpleInPlaceProcessMeshBaseNode)
 public:
 	virtual void ApplyNodeToMesh(FDynamicMesh3& MeshInOut, TUniquePtr<FEvaluationInfo>& EvaluationInfo) override
 	{

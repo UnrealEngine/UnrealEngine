@@ -4,33 +4,64 @@
 
 #include "MeshProcessingNodes/MeshProcessingBaseNodes.h"
 
+#include "MeshMakeCleanGeometryNode.generated.h"
+
+USTRUCT()
+struct  FMeshMakeCleanGeometrySettings 
+{
+	GENERATED_USTRUCT_BODY()
+	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::MakeCleanGeometrySettings);
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int FillHolesEdgeCountThresh = 8;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	double FillHolesEstimatedAreaFraction = 0.001;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bDiscardAllAttributes = false;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bClearUVs = true;
+	
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bClearNormals = true;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bClearTangents = true;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bClearVertexColors = true;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bClearMaterialIDs = false;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bOutputMeshVertexNormals = true;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bOutputOverlayVertexNormals = true;
+};
+
 namespace UE
 {
 namespace GeometryFlow
 {
 
-struct GEOMETRYFLOWMESHPROCESSING_API FMeshMakeCleanGeometrySettings
-{
-	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(EMeshProcessingDataTypes::MakeCleanGeometrySettings);
+// bringing this into the namespace so other code that relies on UE::GeometryFlow::FMeshMakeCleanGeometrySettings will just work
+// @todo, update client code and remove this type def
+typedef FMeshMakeCleanGeometrySettings FMeshMakeCleanGeometrySettings;
 
-	int FillHolesEdgeCountThresh = 8;
-	double FillHolesEstimatedAreaFraction = 0.001;
 
-	bool bDiscardAllAttributes = false;
-	bool bClearUVs = true;
-	bool bClearNormals = true;
-	bool bClearTangents = true;
-	bool bClearVertexColors = true;
-	bool bClearMaterialIDs = false;
 
-	bool bOutputMeshVertexNormals = true;
-	bool bOutputOverlayVertexNormals = true;
-};
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FMeshMakeCleanGeometrySettings, MeshMakeCleanGeometry);
+GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshMakeCleanGeometrySettings, MeshMakeCleanGeometry, 1);
 
 
 class GEOMETRYFLOWMESHPROCESSING_API FMeshMakeCleanGeometryNode : public TProcessMeshWithSettingsBaseNode<FMeshMakeCleanGeometrySettings>
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FMeshMakeCleanGeometryNode, Version, FNode)
+
 public:
 
 	void ProcessMesh(

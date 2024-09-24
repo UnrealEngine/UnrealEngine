@@ -617,7 +617,7 @@ bool UGenerateStaticMeshLODProcess::InitializeGenerator()
 		FGenerateStaticMeshLODProcess_NormalsSettings::MapMethodType((int32)Generator->GetCurrentNormalsSettings().NormalsType, false));
 	CurrentSettings_Normals.Angle = Generator->GetCurrentNormalsSettings().AngleThresholdDeg;
 
-	CurrentSettings_Texture.BakeResolution = (EGenerateStaticMeshLODBakeResolution)Generator->GetCurrentBakeCacheSettings().Dimensions.GetWidth();
+	CurrentSettings_Texture.BakeResolution = (EGenerateStaticMeshLODBakeResolution)Generator->GetCurrentBakeCacheSettings().Dimensions.X;
 	CurrentSettings_Texture.BakeThickness = Generator->GetCurrentBakeCacheSettings().Thickness;
 
 	CurrentSettings_UV.UVMethod = static_cast<EGenerateStaticMeshLODProcess_AutoUVMethod>(Generator->GetCurrentAutoUVSettings().Method);
@@ -636,7 +636,7 @@ bool UGenerateStaticMeshLODProcess::InitializeGenerator()
 	CurrentSettings_Collision.PrefilterGridResolution = SimpleCollisionSettings.ConvexHullSettings.PrefilterGridResolution;
 	CurrentSettings_Collision.bSimplifyPolygons = SimpleCollisionSettings.SweptHullSettings.bSimplifyPolygons;
 	CurrentSettings_Collision.HullTolerance = SimpleCollisionSettings.SweptHullSettings.HullTolerance;
-	FMeshSimpleShapeApproximation::EProjectedHullAxisMode RHSMode = SimpleCollisionSettings.SweptHullSettings.SweepAxis;
+	FMeshSimpleShapeApproximation::EProjectedHullAxisMode RHSMode = static_cast<FMeshSimpleShapeApproximation::EProjectedHullAxisMode>(SimpleCollisionSettings.SweptHullSettings.SweepAxis);
 	CurrentSettings_Collision.SweepAxis = static_cast<EGenerateStaticMeshLODProjectedHullAxisMode>(RHSMode);
 
 
@@ -730,7 +730,7 @@ void UGenerateStaticMeshLODProcess::UpdateSimplifySettings(const FGenerateStatic
 		NewCombinedSettings.Tolerance != CurrentSettings_Simplify.Tolerance )
 	{
 		UE::GeometryFlow::FMeshSimplifySettings NewSimplifySettings = Generator->GetCurrentSimplifySettings();
-		NewSimplifySettings.TargetType = static_cast<UE::GeometryFlow::EMeshSimplifyTargetType>(NewCombinedSettings.Method);
+		NewSimplifySettings.TargetType = ToUEnum(static_cast<UE::GeometryFlow::EMeshSimplifyTargetType>(NewCombinedSettings.Method));
 		NewSimplifySettings.TargetCount = NewCombinedSettings.TargetCount;
 		NewSimplifySettings.TargetFraction = NewCombinedSettings.TargetPercentage / 100.0f;
 		NewSimplifySettings.GeometricTolerance = NewCombinedSettings.Tolerance;
@@ -774,8 +774,8 @@ void UGenerateStaticMeshLODProcess::UpdateNormalsSettings(const FGenerateStaticM
 	{
 		UE::GeometryFlow::FMeshNormalsSettings NewNormalsSettings = Generator->GetCurrentNormalsSettings();
 
-		NewNormalsSettings.NormalsType = static_cast<UE::GeometryFlow::EComputeNormalsType>(
-			FGenerateStaticMeshLODProcess_NormalsSettings::MapMethodType((int32)NewCombinedSettings.Method, true));
+		NewNormalsSettings.NormalsType = ToUEnum(static_cast<UE::GeometryFlow::EComputeNormalsType>(
+			FGenerateStaticMeshLODProcess_NormalsSettings::MapMethodType((int32)NewCombinedSettings.Method, true)));
 		NewNormalsSettings.AngleThresholdDeg = NewCombinedSettings.Angle;
 
 		Generator->UpdateNormalsSettings(NewNormalsSettings);
@@ -793,7 +793,7 @@ void UGenerateStaticMeshLODProcess::UpdateTextureSettings(const FGenerateStaticM
 		 (NewCombinedSettings.bCombineTextures != CurrentSettings_Texture.bCombineTextures))
 	{
 		UE::GeometryFlow::FMeshMakeBakingCacheSettings NewBakeSettings = Generator->GetCurrentBakeCacheSettings();
-		NewBakeSettings.Dimensions = FImageDimensions((int32)NewCombinedSettings.BakeResolution, (int32)NewCombinedSettings.BakeResolution);
+		NewBakeSettings.Dimensions = FIntPoint((int32)NewCombinedSettings.BakeResolution, (int32)NewCombinedSettings.BakeResolution);
 		NewBakeSettings.Thickness = NewCombinedSettings.BakeThickness;
 		Generator->UpdateBakeCacheSettings(NewBakeSettings);
 	}
@@ -816,7 +816,7 @@ void UGenerateStaticMeshLODProcess::UpdateUVSettings(const FGenerateStaticMeshLO
 		|| NewCombinedSettings.PatchBuilder.SmoothingAlpha != CurrentSettings_UV.PatchBuilder.SmoothingAlpha  ) 
 	{
 		UE::GeometryFlow::FMeshAutoGenerateUVsSettings NewAutoUVSettings = Generator->GetCurrentAutoUVSettings();
-		NewAutoUVSettings.Method = (EAutoUVMethod)(int)NewCombinedSettings.UVMethod;
+		NewAutoUVSettings.Method = ToUEnum( (EAutoUVMethod)(int)NewCombinedSettings.UVMethod);
 		//NewAutoUVSettings.UVAtlasStretch = 0.5;
 		NewAutoUVSettings.UVAtlasNumCharts = NewCombinedSettings.NumUVAtlasCharts;
 		//NewAutoUVSettings.XAtlasMaxIterations = 1;
@@ -853,13 +853,13 @@ void UGenerateStaticMeshLODProcess::UpdateCollisionSettings(const FGenerateStati
 		NewCombinedSettings.CollisionType != CurrentSettings_Collision.CollisionType)
 	{
 		UE::GeometryFlow::FGenerateSimpleCollisionSettings NewGenCollisionSettings = Generator->GetCurrentGenerateSimpleCollisionSettings();
-		NewGenCollisionSettings.Type = static_cast<UE::GeometryFlow::ESimpleCollisionGeometryType>(NewCombinedSettings.CollisionType);
+		NewGenCollisionSettings.Type = static_cast<EGeometryFlow_SimpleCollisionGeometryType>(NewCombinedSettings.CollisionType);
 		NewGenCollisionSettings.ConvexHullSettings.SimplifyToTriangleCount = NewCombinedSettings.ConvexTriangleCount;
 		NewGenCollisionSettings.ConvexHullSettings.bPrefilterVertices = NewCombinedSettings.bPrefilterVertices;
 		NewGenCollisionSettings.ConvexHullSettings.PrefilterGridResolution = NewCombinedSettings.PrefilterGridResolution;
 		NewGenCollisionSettings.SweptHullSettings.bSimplifyPolygons = NewCombinedSettings.bSimplifyPolygons;
 		NewGenCollisionSettings.SweptHullSettings.HullTolerance = NewCombinedSettings.HullTolerance;
-		NewGenCollisionSettings.SweptHullSettings.SweepAxis = static_cast<FMeshSimpleShapeApproximation::EProjectedHullAxisMode>(NewCombinedSettings.SweepAxis);
+		NewGenCollisionSettings.SweptHullSettings.SweepAxis = static_cast<EGeometryFlow_ProjectedHullAxisMode>(NewCombinedSettings.SweepAxis);
 		Generator->UpdateGenerateSimpleCollisionSettings(NewGenCollisionSettings);
 	}
 

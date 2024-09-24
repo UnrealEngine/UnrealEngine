@@ -10,14 +10,10 @@
 #include "DataTypes/IndexSetsData.h"
 
 
-namespace UE
-{
-namespace GeometryFlow
-{
+#include "GenerateSimpleCollisionNode.generated.h"
 
-using namespace UE::Geometry;
-
-enum class ESimpleCollisionGeometryType : uint8
+UENUM()
+enum class EGeometryFlow_SimpleCollisionGeometryType : uint8
 {
 	// NOTE: This must be kept in sync with EGenerateStaticMeshLODSimpleCollisionGeometryType in GenerateStaticMeshLODProcess.h
 
@@ -31,33 +27,84 @@ enum class ESimpleCollisionGeometryType : uint8
 	None
 };
 
-
-struct GEOMETRYFLOWMESHPROCESSING_API FGenerateSimpleCollisionSettings
+UENUM()
+enum class EGeometryFlow_ProjectedHullAxisMode
 {
-	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(EMeshProcessingDataTypes::GenerateSimpleCollisionSettings);
-
-	ESimpleCollisionGeometryType Type = ESimpleCollisionGeometryType::ConvexHulls;
-
-	struct FGenerateConvexHullSettings
-	{
-		int32 SimplifyToTriangleCount = 50;
-		bool bPrefilterVertices = true;
-		int PrefilterGridResolution = 10;
-	} ConvexHullSettings;
-
-	struct FGenerateSweptHullSettings
-	{
-		bool bSimplifyPolygons = true;
-		FMeshSimpleShapeApproximation::EProjectedHullAxisMode SweepAxis = FMeshSimpleShapeApproximation::EProjectedHullAxisMode::SmallestVolume;
-		float HullTolerance = 0.1;
-	} SweptHullSettings;
+	/** Use Unit X axis */
+	X = 0,
+	/** Use Unit Y axis */
+	Y = 1,
+	/** Use Unit Z axis */
+	Z = 2,
+	/** Use X/Y/Z axis with smallest axis-aligned-bounding-box dimension */
+	SmallestBoxDimension = 3,
+	/** Compute projected hull for each of X/Y/Z axes and use the one that has the smallest volume  */
+	SmallestVolume = 4
 };
 
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FGenerateSimpleCollisionSettings, GenerateSimpleCollision);
+
+USTRUCT()
+struct GEOMETRYFLOWMESHPROCESSING_API FGenerateConvexHullSettings
+{
+	GENERATED_USTRUCT_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int32 SimplifyToTriangleCount = 50;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bPrefilterVertices = true;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int PrefilterGridResolution = 10;
+};
+
+USTRUCT()
+struct GEOMETRYFLOWMESHPROCESSING_API FGenerateSweptHullSettings
+{
+	GENERATED_USTRUCT_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	bool bSimplifyPolygons = true;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	EGeometryFlow_ProjectedHullAxisMode SweepAxis = EGeometryFlow_ProjectedHullAxisMode::SmallestVolume;
+	
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	float HullTolerance = 0.1;
+};
+
+USTRUCT()
+struct GEOMETRYFLOWMESHPROCESSING_API FGenerateSimpleCollisionSettings
+{
+	GENERATED_USTRUCT_BODY()
+	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::GenerateSimpleCollisionSettings);
+
+	EGeometryFlow_SimpleCollisionGeometryType Type = EGeometryFlow_SimpleCollisionGeometryType::ConvexHulls;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	FGenerateConvexHullSettings ConvexHullSettings;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	FGenerateSweptHullSettings SweptHullSettings;
+};
+
+namespace UE
+{
+namespace GeometryFlow
+{
+
+using namespace UE::Geometry;
+
+typedef FGenerateSimpleCollisionSettings FGenerateSimpleCollisionSettings;
+
+
+GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FGenerateSimpleCollisionSettings, GenerateSimpleCollision, 1);
 
 
 class GEOMETRYFLOWMESHPROCESSING_API FGenerateSimpleCollisionNode : public FNode
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FGenerateSimpleCollisionNode, Version, FNode)
 protected:
 	using SettingsDataType = TMovableData<FGenerateSimpleCollisionSettings, FGenerateSimpleCollisionSettings::DataTypeIdentifier>;
 

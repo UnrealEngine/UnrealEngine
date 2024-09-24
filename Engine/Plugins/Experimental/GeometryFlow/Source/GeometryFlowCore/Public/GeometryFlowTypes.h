@@ -41,7 +41,8 @@ enum class EGeometryFlowResult
 	NoMatchesFound = 6,
 	MultipleMatchingAmbiguityFound = 7,
 	OperationCancelled = 8,
-	InputAlreadyConnected = 9
+	InputAlreadyConnected = 9,
+	ConnectionRejectedCreatesCycle = 10
 };
 
 
@@ -55,10 +56,19 @@ enum class EDataTypes
 	Float = 1,
 	Double = 2,
 	
+	IntegerStruct = 3,
+	FloatStruct = 4,
+	DoubleStruct = 5,
+
 	Vector3f = 20,
 	Vector3d = 21,
 
+	Vector3fStruct = 22,
+	Vector3dStruct = 23,
+
 	Name = 30,
+
+	NameStruct = 31,
 
 	BaseMeshProcessingTypes = 1000,
 	BaseMeshProcessingTypesEditor = 2000,

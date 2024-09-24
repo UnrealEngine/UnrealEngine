@@ -15,6 +15,9 @@ namespace GeometryFlow
 
 class FMeshDeleteTrianglesNode : public FProcessMeshBaseNode
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FMeshDeleteTrianglesNode, Version, FProcessMeshBaseNode)
+
 public:
 	static const FString InParamTriangleLists() { return TEXT("TriangleLists"); }
 

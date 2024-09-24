@@ -49,11 +49,11 @@ void FMeshNormalFlowNode::DoNormalFlow(const FMeshNormalFlowSettings& SettingsIn
 
 	Remesher.bEnableSmoothing = (SettingsIn.SmoothingStrength > 0.0f);
 	Remesher.SmoothSpeedT = SettingsIn.SmoothingStrength;
-	Remesher.SmoothType = SettingsIn.SmoothingType;
+	Remesher.SmoothType = FromUEnum(SettingsIn.SmoothingType);
 
 	if (!SettingsIn.bDiscardAttributes)
 	{
-		Remesher.FlipMetric = (SettingsIn.SmoothingType == FRemesher::ESmoothTypes::Uniform) ?
+		Remesher.FlipMetric = (SettingsIn.SmoothingType == ToUEnum(FRemesher::ESmoothTypes::Uniform)) ?
 			FRemesher::EFlipMetric::OptimalValence : FRemesher::EFlipMetric::MinEdgeLength;
 	}
 
@@ -62,9 +62,9 @@ void FMeshNormalFlowNode::DoNormalFlow(const FMeshNormalFlowSettings& SettingsIn
 
 	FMeshConstraints Constraints;
 	FMeshConstraintsUtil::ConstrainAllBoundariesAndSeams(Constraints, EditMesh,
-														 SettingsIn.MeshBoundaryConstraints,
-														 SettingsIn.GroupBorderConstraints,
-														 SettingsIn.MaterialBorderConstraints,
+														 FromUEnum(SettingsIn.MeshBoundaryConstraints),
+														 FromUEnum(SettingsIn.GroupBorderConstraints),
+														 FromUEnum(SettingsIn.MaterialBorderConstraints),
 														 true, !SettingsIn.bPreserveSharpEdges);
 
 	Remesher.SetExternalConstraints(MoveTemp(Constraints));

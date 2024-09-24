@@ -3,6 +3,7 @@
 #include "GeometryFlowGraph.h"
 #include "Async/Async.h"
 #include "Algo/Find.h"
+#include "UObject/UE5MainStreamObjectVersion.h"
 
 using namespace UE::GeometryFlow;
 
@@ -75,7 +76,24 @@ ENodeCachingStrategy FGraph::GetCachingStrategyForNode(FHandle NodeHandle) const
 }
 
 
-EGeometryFlowResult FGraph::AddConnection(FHandle FromNode, FString FromOutput, FHandle ToNode, FString ToInput)
+bool  FGraph::IsDependent(FHandle DependentNode, FHandle IndependentNode) const
+{
+	const FNodeInfo* DependentNodeInfo = AllNodes.Find(DependentNode);
+	const FNodeInfo* IndependentNodeInfo = AllNodes.Find(IndependentNode);
+
+	if (!DependentNodeInfo || !IndependentNodeInfo) return false;
+
+	// visit all nodes up-stream from the DependentNode and return true if we find the IndependentNode
+	auto Visitor = [IndependentNode](FHandle UpStreamNode) { return IndependentNode == UpStreamNode; };
+	if (DependentNode == IndependentNode || VistDependencies(DependentNode, Visitor) == true)
+	{
+		return true;
+	}
+	return false;
+}
+
+
+EGeometryFlowResult FGraph::CanAddConnection(FHandle FromNode, FString FromOutput, FHandle ToNode, FString ToInput) const
 {
 	int32 FromType = -1, ToType = -2;
 	EGeometryFlowResult FromTypeResult = GetOutputTypeForNode(FromNode, FromOutput, FromType);
@@ -94,7 +112,7 @@ EGeometryFlowResult FGraph::AddConnection(FHandle FromNode, FString FromOutput, 
 		return EGeometryFlowResult::UnmatchedTypes;
 	}
 
-	FConnection* Found = Algo::FindByPredicate(Connections, [&](const FConnection& Conn)
+	const FConnection* Found = Algo::FindByPredicate(Connections, [&](const FConnection& Conn)
 	{
 		return ((Conn.ToNode == ToNode) && (Conn.ToInput == ToInput));
 	});
@@ -103,11 +121,27 @@ EGeometryFlowResult FGraph::AddConnection(FHandle FromNode, FString FromOutput, 
 		return EGeometryFlowResult::InputAlreadyConnected;
 	}
 
-	Connections.Add({ FromNode, FromOutput, ToNode, ToInput });
+	// is the 'FromNode' already dependent on the 'ToNode'?  If so, the connection would create a cycle.
+	if (IsDependent(FromNode, ToNode))
+	{
+		return EGeometryFlowResult::ConnectionRejectedCreatesCycle;
+	};
 
 	return EGeometryFlowResult::Ok;
 }
 
+
+EGeometryFlowResult FGraph::AddConnection(FHandle FromNode, FString FromOutput, FHandle ToNode, FString ToInput)
+{
+	EGeometryFlowResult Result = CanAddConnection(FromNode, FromOutput, ToNode, ToInput);
+
+	if (Result == EGeometryFlowResult::Ok)
+	{
+		Connections.Add({ FromNode, FromOutput, ToNode, ToInput });
+	}
+
+	return Result;
+}
 
 
 EGeometryFlowResult FGraph::InferConnection(FHandle FromNodeHandle, FHandle ToNodeHandle)
@@ -118,6 +152,11 @@ EGeometryFlowResult FGraph::InferConnection(FHandle FromNodeHandle, FHandle ToNo
 	{
 		ensure(false);
 		return EGeometryFlowResult::NodeDoesNotExist;
+	}
+
+	if (FromNodeHandle == ToNodeHandle)
+	{
+		return EGeometryFlowResult::ConnectionRejectedCreatesCycle;
 	}
 
 	FString FromOutputName;
@@ -197,6 +236,35 @@ TSet<FGraph::FHandle> FGraph::GetNodesWithNoConnectedInputs() const
 }
 
 
+
+EGeometryFlowResult FGraph::RemoveConnectionForInput(FHandle ToNode, FString ToInput)
+{
+	for (int i = 0; i < Connections.Num(); ++i)
+	{
+		FConnection& Connection = Connections[i];
+		if (Connection.ToNode == ToNode && Connection.ToInput == ToInput)
+		{
+			Connections.RemoveAtSwap(i);
+			return EGeometryFlowResult::Ok;
+		}
+	}
+
+	return EGeometryFlowResult::ConnectionDoesNotExist;
+}
+
+EGeometryFlowResult FGraph::FindInputConnections(FHandle ToNode, TArray<FGraph::FConnection>& ConnectionsOut) const
+{
+	if (!AllNodes.Contains(ToNode)) return EGeometryFlowResult::NodeDoesNotExist;
+
+	for (const FConnection& Connection : Connections)
+	{
+		if (Connection.ToNode == ToNode)
+		{
+			ConnectionsOut.Add(Connection);
+		}
+	}
+	return EGeometryFlowResult::Ok;
+}
 
 
 EGeometryFlowResult FGraph::FindConnectionForInput(FHandle ToNode, FString ToInput, FConnection& ConnectionOut) const
@@ -339,6 +407,112 @@ TSafeSharedPtr<IData> FGraph::ComputeOutputData(
 }
 
 
+bool FGraph::CanComputeOutput(FHandle NodeHandle, FString OutputName)
+{
+	TSafeSharedPtr<FNode> Node = FindNode(NodeHandle);
+	if (!Node) return false;
+
+	TArray<FEvalRequirement> InputRequirements;
+	Node->CollectRequirements({ OutputName }, InputRequirements);
+
+	const int NumInputRequirements = InputRequirements.Num();
+
+	TArray<TFuture<bool>> AsyncFutures;
+	AsyncFutures.Reserve(NumInputRequirements);
+
+	// This will recursively call CanComputeOutput() on those (Node/Output) pairs
+	for (int32 k = 0; k < NumInputRequirements; ++k)
+	{
+		const FString& InputName = InputRequirements[k].InputName;
+
+		// find the connection for this input
+		FConnection Connection;
+		EGeometryFlowResult FoundResult = FindConnectionForInput(NodeHandle, InputName, Connection);
+
+		if (FoundResult == EGeometryFlowResult::ConnectionDoesNotExist)
+		{
+			TSafeSharedPtr<IData> DefaultData = Node->GetDefaultInputData(InputName);
+			if (!DefaultData) // the node input is not connected and has no default value;
+			{
+				return false;
+			}
+			continue;
+		}
+
+
+		TFuture<bool> Future = Async(GeometryFlowGraphAsyncExecTarget,
+			[this, &InputName, Connection]()
+			{
+				// recursively look upstream from this Input via Connection
+				const bool ValidUpstream = CanComputeOutput(Connection.FromNode, Connection.FromOutput);
+				return ValidUpstream;
+
+			});
+
+		AsyncFutures.Emplace(MoveTemp(Future));
+	}
+
+	bool bAllInputsValid = true;
+	for (TFuture<bool>& Future : AsyncFutures)
+	{
+		Future.Wait();
+		bAllInputsValid = bAllInputsValid && Future.Get();
+	}
+
+	return bAllInputsValid;
+}
+
+bool FGraph::VistDependencies(FHandle NodeHandle, TFunctionRef<bool(FGraph::FHandle)> Visitor) const
+{
+	TSafeSharedPtr<FNode> Node = FindNode(NodeHandle);
+	if (!Node) return false;
+
+	TArray<FEvalRequirement> InputRequirements;
+	Node->CollectAllRequirements(InputRequirements);
+
+	const int NumInputRequirements = InputRequirements.Num();
+
+	TArray<TFuture<bool>> AsyncFutures;
+	AsyncFutures.Reserve(NumInputRequirements);
+
+	// This will recursively call CanComputeOutput() on those (Node/Output) pairs
+	for (int32 k = 0; k < NumInputRequirements; ++k)
+	{
+		const FString& InputName = InputRequirements[k].InputName;
+
+		// find the connection for this input
+		FConnection Connection;
+		EGeometryFlowResult FoundResult = FindConnectionForInput(NodeHandle, InputName, Connection);
+
+		if (FoundResult == EGeometryFlowResult::ConnectionDoesNotExist)
+		{
+			continue;
+		}
+
+
+		TFuture<bool> Future = Async(GeometryFlowGraphAsyncExecTarget,
+			[this, &InputName, Connection, Visitor]()
+			{
+				if (Visitor(Connection.FromNode)) return true;
+
+				// recursively look upstream from this Input via Connection
+				const bool UpstreamResult = VistDependencies(Connection.FromNode, Visitor);
+				return UpstreamResult;
+			});
+
+		AsyncFutures.Emplace(MoveTemp(Future));
+	}
+
+	bool bVisitorTerminated = false;
+	for (TFuture<bool>& Future : AsyncFutures)
+	{
+		Future.Wait();
+		bVisitorTerminated = bVisitorTerminated || Future.Get();
+	}
+
+	return bVisitorTerminated;
+}
+
 
 
 
@@ -419,4 +593,74 @@ FString FGraph::DebugDumpGraph(TFunction<bool(TSafeSharedPtr<FNode>)> IncludeNod
 	}
 
 	return Out;
+}
+
+
+void FGraph::Serialize(FArchive& Ar)
+{
+
+
+	if (Ar.IsSaving())
+	{
+		float CurrentVersion = GetVersionID();
+		Ar << CurrentVersion;
+	}
+	else
+	{
+		float ArchievedVersion;
+		Ar << ArchievedVersion;
+
+		if (!ensureMsgf(ArchievedVersion == GetVersionID(), TEXT("Unable to load Geometry Flow Graph Version %f"), ArchievedVersion))
+		{
+			// any future version of this graph will have to provide some mechanism for loading older versions
+			return;
+		}
+	}
+	// Data for serialization:  NodeCounter, Connections, AllNodes (note, AllNodeLocks aren't serialized but are reconstructed during IsLoading)
+	Ar << NodeCounter;
+
+	Ar << Connections;
+
+	if (Ar.IsSaving())
+	{
+		int32 NumNodes = AllNodes.Num();
+		Ar << NumNodes;
+
+		for (TPair<FHandle, FNodeInfo>& Pair : AllNodes)
+		{
+			FHandle Handle = Pair.Key;
+			FNodeInfo& NodeInfo = Pair.Value;
+			FName NodeTypeName = NodeInfo.Node->GetType();
+			FString Identifier = NodeInfo.Node->GetIdentifier();
+			checkSlow(NodeTypeName == NodeInfo.NodeTypeName);
+			Ar << Handle;
+			Ar << NodeTypeName;
+			Ar << NodeInfo.CachingStrategy;
+			Ar << Identifier;
+
+			NodeInfo.Node->Serialize(Ar);
+		}
+	}
+	else if (Ar.IsLoading())
+	{
+		int32 NumNodes = 0;
+		Ar << NumNodes;
+
+		for (int32 i = 0; i < NumNodes; ++i)
+		{
+			FHandle Handle;
+			FName NodeTypeName;
+			ENodeCachingStrategy CachingStrategy;
+			FString Identifier;
+
+			Ar << Handle;
+			Ar << NodeTypeName;
+			Ar << CachingStrategy;
+			Ar << Identifier;
+
+			const ENodeAddResult AddResult = AddNodeOfType(NodeTypeName, Handle, Identifier, CachingStrategy); // automatically populates AllNodes and AllNodeLocks
+			checkSlow(AddResult == ENodeAddResult::Success);
+			ApplyToNode(Handle, [&Ar](FNode& Node) { Node.Serialize(Ar); });
+		}
+	}
 }

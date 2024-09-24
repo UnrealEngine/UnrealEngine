@@ -8,6 +8,21 @@
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
 #include "Implicit/Morphology.h"
 
+#include "MeshVoxMorphologyNode.generated.h"
+
+USTRUCT()
+struct FVoxMorphologyOpSettings 
+{
+	GENERATED_USTRUCT_BODY()
+
+	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::VoxMorphologyOpSettings);
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int VoxelResolution = 64;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	double Distance = 1.0;
+};
 
 namespace UE
 {
@@ -16,19 +31,25 @@ namespace GeometryFlow
 
 using namespace UE::Geometry;
 
-struct FVoxMorphologyOpSettings
-{
-	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(EMeshProcessingDataTypes::VoxMorphologyOpSettings);
+template<> 
+struct TSerializationMethod<FVoxMorphologyOpSettings> {static void Serialize(FArchive& Ar, FVoxMorphologyOpSettings& Data) { UStructSerializer(Ar, Data); } };
 
-	int VoxelResolution = 64;
-	double Distance = 1.0;
-};
+
 typedef FVoxMorphologyOpSettings FVoxOffsetSettings;
 typedef FVoxMorphologyOpSettings FVoxClosureSettings;
 typedef FVoxMorphologyOpSettings FVoxOpeningSettings;
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FVoxMorphologyOpSettings, VoxOffset);
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FVoxMorphologyOpSettings, VoxClosure);
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FVoxMorphologyOpSettings, VoxOpening);
+
+
+#define GEOMETRYFLOW_DECLARE_MORPHOLOGY_SETTINGS_TYPES(CppType, ReadableName) \
+typedef TMovableData<CppType, CppType::DataTypeIdentifier> FData##ReadableName##Settings; \
+class F##ReadableName##SettingsSourceNode : public TSourceNodeBase<CppType, CppType::DataTypeIdentifier>{ static constexpr int Version = 1; GEOMETRYFLOW_NODE_INTERNAL(F##ReadableName##SettingsSourceNode, Version, FSourceNodeBase) }; \
+
+
+GEOMETRYFLOW_DECLARE_MORPHOLOGY_SETTINGS_TYPES(FVoxOffsetSettings, VoxOffset);
+GEOMETRYFLOW_DECLARE_MORPHOLOGY_SETTINGS_TYPES(FVoxClosureSettings, VoxClosure);
+GEOMETRYFLOW_DECLARE_MORPHOLOGY_SETTINGS_TYPES(FVoxOpeningSettings, VoxOpening);
+
+#undef GEOMETRYFLOW_DECLARE_MORPHOLOGY_SETTINGS_TYPES
 
 
 template<TImplicitMorphology<FDynamicMesh3>::EMorphologyOp MorphologyOp>
@@ -76,9 +97,9 @@ public:
 
 };
 
-typedef TVoxMorphologyMeshNode<TImplicitMorphology<FDynamicMesh3>::EMorphologyOp::Dilate> FVoxDilateMeshNode;
-typedef TVoxMorphologyMeshNode<TImplicitMorphology<FDynamicMesh3>::EMorphologyOp::Close> FVoxClosureMeshNode;
-typedef TVoxMorphologyMeshNode<TImplicitMorphology<FDynamicMesh3>::EMorphologyOp::Open> FVoxOpeningMeshNode;
+class FVoxDilateMeshNode : public TVoxMorphologyMeshNode<TImplicitMorphology<FDynamicMesh3>::EMorphologyOp::Dilate> { static constexpr int Version = 1; GEOMETRYFLOW_NODE_INTERNAL(FVoxDilateMeshNode, Version, FNode) };
+class FVoxClosureMeshNode: public TVoxMorphologyMeshNode<TImplicitMorphology<FDynamicMesh3>::EMorphologyOp::Close> { static constexpr int Version = 1;  GEOMETRYFLOW_NODE_INTERNAL(FVoxClosureMeshNode, Version, FNode) };
+class FVoxOpeningMeshNode: public  TVoxMorphologyMeshNode<TImplicitMorphology<FDynamicMesh3>::EMorphologyOp::Open> { static constexpr int Version = 1;  GEOMETRYFLOW_NODE_INTERNAL(FVoxOpeningMeshNode, Version, FNode) };
 
 
 }	// end namespace GeometryFlow

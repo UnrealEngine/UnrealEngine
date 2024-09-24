@@ -8,6 +8,30 @@
 #include "GeometryFlowMovableData.h"
 #include "Sampling/MeshImageBakingCache.h"
 #include "Image/ImageOccupancyMap.h"
+#include "Image/ImageDimensions.h"
+
+
+#include "MeshImageBakingData.generated.h"
+
+USTRUCT()
+struct GEOMETRYFLOWMESHPROCESSING_API FMeshMakeBakingCacheSettings
+{
+
+	GENERATED_USTRUCT_BODY()
+	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::MakeBakingCacheSettings);
+
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	FIntPoint Dimensions;  //FImageDimensions Dimensions;
+	
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int32 UVLayer = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	float Thickness = 0.1;
+
+};
+
 
 namespace UE
 {
@@ -15,6 +39,8 @@ namespace GeometryFlow
 {
 
 using namespace UE::Geometry;
+
+typedef FMeshMakeBakingCacheSettings FMeshMakeBakingCacheSettings;
 
 struct GEOMETRYFLOWMESHPROCESSING_API FMeshBakingCache
 {
@@ -32,18 +58,8 @@ struct GEOMETRYFLOWMESHPROCESSING_API FMeshBakingCache
 typedef TImmutableData<FMeshBakingCache, FMeshBakingCache::DataTypeIdentifier> FMeshBakingCacheData;
 
 
+GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshMakeBakingCacheSettings, MeshMakeBakingCache, 1);
 
-
-struct GEOMETRYFLOWMESHPROCESSING_API FMeshMakeBakingCacheSettings
-{
-	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(EMeshProcessingDataTypes::MakeBakingCacheSettings);
-
-	FImageDimensions Dimensions;
-	int UVLayer = 0;
-	float Thickness = 0.1;
-
-};
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FMeshMakeBakingCacheSettings, MeshMakeBakingCache);
 
 
 

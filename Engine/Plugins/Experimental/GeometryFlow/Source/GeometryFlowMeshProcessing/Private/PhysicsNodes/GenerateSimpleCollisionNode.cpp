@@ -107,6 +107,7 @@ namespace GenerateSimpleCollisionNodeHelpers
 		}
 	}
 
+	FMeshSimpleShapeApproximation::EProjectedHullAxisMode FromUEnum(const EGeometryFlow_ProjectedHullAxisMode& Value) { return static_cast<FMeshSimpleShapeApproximation::EProjectedHullAxisMode>(Value); }
 } // namespace GenerateSimpleCollisionNodeHelpers
 
 
@@ -148,35 +149,35 @@ EGeometryFlowResult FGenerateSimpleCollisionNode::EvaluateInternal(const FDynami
 
 	 switch (Settings.Type)
 	 {
-	 case ESimpleCollisionGeometryType::AlignedBoxes:
+	 case EGeometryFlow_SimpleCollisionGeometryType::AlignedBoxes:
 		 ShapeApproximator.bDetectBoxes = true;
 		 ShapeApproximator.Generate_AlignedBoxes(OutCollisionGeometry.Geometry);
 		 break;
-	 case ESimpleCollisionGeometryType::OrientedBoxes:
+	 case EGeometryFlow_SimpleCollisionGeometryType::OrientedBoxes:
 		 ShapeApproximator.bDetectBoxes = true;
 		 ShapeApproximator.Generate_OrientedBoxes(OutCollisionGeometry.Geometry, Progress);
 		 break;
-	 case ESimpleCollisionGeometryType::MinimalSpheres:
+	 case EGeometryFlow_SimpleCollisionGeometryType::MinimalSpheres:
 		 ShapeApproximator.bDetectSpheres = true;
 		 ShapeApproximator.Generate_MinimalSpheres(OutCollisionGeometry.Geometry);
 		 break;
-	 case ESimpleCollisionGeometryType::Capsules:
+	 case EGeometryFlow_SimpleCollisionGeometryType::Capsules:
 		 ShapeApproximator.bDetectCapsules = true;
 		 ShapeApproximator.Generate_Capsules(OutCollisionGeometry.Geometry);
 		 break;
-	 case ESimpleCollisionGeometryType::ConvexHulls:
+	 case EGeometryFlow_SimpleCollisionGeometryType::ConvexHulls:
 		 GenerateSimpleCollisionNodeHelpers::GenerateConvexHulls(Mesh, IndexData, Settings, OutCollisionGeometry, Progress);
 		 break;
-	 case ESimpleCollisionGeometryType::SweptHulls:
+	 case EGeometryFlow_SimpleCollisionGeometryType::SweptHulls:
 		 ShapeApproximator.bDetectConvexes = true;
 		 ShapeApproximator.bSimplifyHulls = Settings.SweptHullSettings.bSimplifyPolygons;
 		 ShapeApproximator.HullSimplifyTolerance = Settings.SweptHullSettings.HullTolerance;
-		 ShapeApproximator.Generate_ProjectedHulls(OutCollisionGeometry.Geometry, Settings.SweptHullSettings.SweepAxis);
+		 ShapeApproximator.Generate_ProjectedHulls(OutCollisionGeometry.Geometry, GenerateSimpleCollisionNodeHelpers::FromUEnum(Settings.SweptHullSettings.SweepAxis));
 		 break;
-	 case ESimpleCollisionGeometryType::MinVolume:
+	 case EGeometryFlow_SimpleCollisionGeometryType::MinVolume:
 		 ShapeApproximator.Generate_MinVolume(OutCollisionGeometry.Geometry);
 		 break;
-	 case ESimpleCollisionGeometryType::None:
+	 case EGeometryFlow_SimpleCollisionGeometryType::None:
 		 break;
 	 }
 

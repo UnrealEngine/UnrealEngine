@@ -3,7 +3,8 @@
 #pragma once
 
 #include "GeometryFlowTypes.h"
-
+#include "UObject/StructOnScope.h"
+#include "Serialization/Archive.h"
 
 namespace UE::GeometryFlow { class FNode; }
 
@@ -293,11 +294,40 @@ public:
 	FNode& operator=(FNode&&) = default;
 	virtual ~FNode() = default;
 
+	//--- Derived nodes should implement these quasi-RTTI methods
+	//    using the provided macro GEOMETRYFLOW_NODE_RTTI()
+	static FName StaticType() { return "FNode"; }
+	virtual FName GetType() const { return "FNode"; }
+	virtual bool IsA(FName InType) const
+	{
+		return InType.ToString().Equals(StaticType().ToString());
+	}
+	//---
+	
 	void SetIdentifier(const FString& IdentifierIn) { Identifier = IdentifierIn; }
 	const FString& GetIdentifier() const { return Identifier; }
 
-	void AddInput(FString Name, TUniquePtr<INodeInput>&& Input, TSafeSharedPtr<IData> DefaultData = TSafeSharedPtr<IData>());
-	void AddOutput(FString Name, TUniquePtr<INodeOutput>&& Output);
+	// version number used for serialization - to allow for changes in node data.
+	virtual int32 GetVersionID() const { return -1; }
+	virtual void Serialize(FArchive& Ar)
+	{
+		if (Ar.IsLoading())
+		{
+			int32 SavedVersion;
+			Ar << SavedVersion;
+
+			const int32 ExpectedVersion = GetVersionID();
+			if (SavedVersion != ExpectedVersion)
+			{
+				UpdateVersion(Ar, SavedVersion);
+			}
+		}
+		else
+		{
+			int32 ThisVersion = GetVersionID();
+			Ar << ThisVersion;
+		}
+	}
 
 	EGeometryFlowResult GetInputType(FString Name, int32& TypeOut) const;
 	EGeometryFlowResult GetOutputType(FString Name, int32& TypeOut) const;
@@ -338,6 +368,11 @@ public:
 	}
 
 protected:
+
+	// derived types configure inputs and outputs in their constructor
+	void AddInput(FString Name, TUniquePtr<INodeInput>&& Input, TSafeSharedPtr<IData> DefaultData = TSafeSharedPtr<IData>());
+	void AddOutput(FString Name, TUniquePtr<INodeOutput>&& Output);
+
 
 	friend class FGraph;
 	friend class FGeometryFlowExecutor;
@@ -395,9 +430,37 @@ protected:
 
 	TSafeSharedPtr<IData> FindAndUpdateInputForEvaluate(const FString& InputName, const FNamedDataMap& DatasIn,
 		bool& bAccumModifiedOut, bool& bAccumValidOut);
+
+protected:
+
+	// override this in derived node if the version number has been bumped
+	virtual void UpdateVersion(FArchive& Ar, int32 SavedVersion) {}
 };
 
+template<typename NodeType>
+NodeType* CastToNodePtr(FNode* Node)
+{
+	NodeType* Result = nullptr;
+	if (Node->IsA(NodeType::StaticType()))
+	{
+		Result = static_cast<NodeType*>(Node);
+	}
+	return Result;
+}
 
+#define GEOMETRYFLOW_NODE_RTTI(TYPE, SuperType)                                             \
+public:                                                                                     \
+	typedef SuperType   Super;                                                              \
+	static FName StaticType() { return #TYPE;}                                              \
+	virtual FName GetType() const override {return #TYPE;}                                  \
+	virtual bool  IsA(FName InType) const override                                          \
+		{ return InType.ToString().Equals(StaticType().ToString()) || Super::IsA(InType); }	\
+private:                                                      	
+
+#define GEOMETRYFLOW_NODE_INTERNAL(TYPE, VersionID, SuperType)            \
+public:                                                                   \
+	virtual int32 GetVersionID() const override { return VersionID;}      \
+    GEOMETRYFLOW_NODE_RTTI(TYPE, SuperType)                               \
 
 
 

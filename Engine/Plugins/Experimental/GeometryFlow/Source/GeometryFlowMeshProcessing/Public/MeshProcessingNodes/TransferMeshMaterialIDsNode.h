@@ -16,6 +16,8 @@ namespace GeometryFlow
  */
 class FTransferMeshMaterialIDsNode : public FProcessMeshBaseNode
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FTransferMeshMaterialIDsNode, Version, FProcessMeshBaseNode)
 public:
 	static const FString InParamMaterialSourceMesh() { return TEXT("MaterialSourceMesh"); }
 

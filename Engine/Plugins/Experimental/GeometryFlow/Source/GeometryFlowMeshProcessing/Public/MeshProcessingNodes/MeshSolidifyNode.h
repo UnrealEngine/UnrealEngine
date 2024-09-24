@@ -9,6 +9,29 @@
 #include "Spatial/FastWinding.h"
 #include "Spatial/MeshAABBTree3.h"
 
+#include "MeshSolidifyNode.generated.h"
+
+USTRUCT()
+struct FMeshSolidifySettings
+{
+	GENERATED_USTRUCT_BODY()
+
+	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::SolidifySettings);
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int VoxelResolution = 64;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	float WindingThreshold = 0.5;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int SurfaceConvergeSteps = 5;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	float ExtendBounds = 2.0f;
+};
+
+
 
 namespace UE
 {
@@ -17,20 +40,18 @@ namespace GeometryFlow
 
 using namespace UE::Geometry;
 
-struct FMeshSolidifySettings
-{
-	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(EMeshProcessingDataTypes::SolidifySettings);
 
-	int VoxelResolution = 64;
-	float WindingThreshold = 0.5;
-	int SurfaceConvergeSteps = 5;
-	float ExtendBounds = 2.0f;
-};
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FMeshSolidifySettings, Solidify);
+// bringing this into the namespace so other code that relies on UE::GeometryFlow::FMeshSolidifySettings will just work
+// @todo, update client code and remove this type def
+typedef FMeshSolidifySettings FMeshSolidifySettings;
+
+GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FMeshSolidifySettings, Solidify, 1);
 
 
 class FSolidifyMeshNode : public TProcessMeshWithSettingsBaseNode<FMeshSolidifySettings>
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FSolidifyMeshNode, Version, FNode)
 public:
 
 	virtual void ProcessMesh(

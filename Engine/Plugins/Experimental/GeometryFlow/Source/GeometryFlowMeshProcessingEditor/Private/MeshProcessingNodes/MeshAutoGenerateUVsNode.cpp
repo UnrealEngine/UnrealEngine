@@ -32,11 +32,11 @@ void FMeshAutoGenerateUVsNode::GenerateUVs(const FDynamicMesh3& MeshIn,
 	ParameterizeMeshOp.bEnablePacking = Settings.bAutoPack;
 	ParameterizeMeshOp.Width = ParameterizeMeshOp.Height = Settings.PackingTargetWidth;
 	
-	if (Settings.Method == EAutoUVMethod::UVAtlas)
+	if (FromUEnum(Settings.Method) == EAutoUVMethod::UVAtlas)
 	{
 		ParameterizeMeshOp.Method = UE::Geometry::EParamOpBackend::UVAtlas;
 	}
-	else if (Settings.Method == EAutoUVMethod::XAtlas)
+	else if (FromUEnum(Settings.Method) == EAutoUVMethod::XAtlas)
 	{
 		ParameterizeMeshOp.Method = UE::Geometry::EParamOpBackend::XAtlas;
 	}

@@ -3,10 +3,7 @@
 #pragma once
 
 #include "GeometryFlowNode.h"
-
-namespace UE::GeometryFlow { template <typename T, int32 DataTypeIdentifier> class TMovableData; }
-namespace UE::GeometryFlow { template <typename T, int32 StorageTypeIdentifier> class TBasicNodeInput; }
-namespace UE::GeometryFlow { template <typename T, int32 StorageTypeIdentifier> class TBasicNodeOutput; }
+#include "GeometryFlowMovableData.h"
 
 
 namespace UE

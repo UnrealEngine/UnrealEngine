@@ -18,6 +18,8 @@ namespace GeometryFlow
 
 class FMakeTriangleSetsFromMeshNode : public FNode
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FMakeTriangleSetsFromMeshNode, Version, FNode)
 public:
 	static const FString InParam() { return TEXT("Mesh"); }
 
@@ -86,6 +88,8 @@ public:
 ///
 class FMakeTriangleSetsFromGroupsNode : public FMakeTriangleSetsFromMeshNode
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FMakeTriangleSetsFromGroupsNode, Version, FMakeTriangleSetsFromMeshNode)
 public:
 	static const FString InParamGroupLayer() { return TEXT("GroupLayerName"); }
 	static const FString InParamIgnoreGroups() { return TEXT("IgnoreGroups"); }
@@ -196,7 +200,8 @@ public:
 
 class FMakeTriangleSetsFromConnectedComponentsNode : public FMakeTriangleSetsFromMeshNode
 {
-
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FMakeTriangleSetsFromConnectedComponentsNode, Version, FMakeTriangleSetsFromMeshNode)
 public:
 
 	virtual void ComputeIndexSets(const FNamedDataMap& DatasIn, const FDynamicMesh3& Mesh, FIndexSets& SetsOut) override
@@ -218,7 +223,8 @@ public:
 /// vertex weight.
 class FMakeTriangleSetsFromWeightMapNode : public FMakeTriangleSetsFromMeshNode
 {
-
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FMakeTriangleSetsFromWeightMapNode, Version, FMakeTriangleSetsFromMeshNode)
 public:
 
 	static const FString InParamWeightMap() { return TEXT("WeightMap"); }

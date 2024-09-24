@@ -2,9 +2,24 @@
 
 #pragma once
 
+#include "GeometryFlowCoreNodes.h"
 #include "DataTypes/MeshImageBakingData.h"
 #include "DataTypes/TextureImageData.h"
 
+#include "BakeMeshTextureImageNode.generated.h"
+
+USTRUCT()
+struct GEOMETRYFLOWMESHPROCESSING_API FBakeMeshTextureImageSettings 
+{
+	GENERATED_USTRUCT_BODY()
+	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(UE::GeometryFlow::EMeshProcessingDataTypes::BakeTextureImageSettings);
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	int32 DetailUVLayer = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
+	double MaxDistance = 0.0;
+};
 
 namespace UE
 {
@@ -12,20 +27,15 @@ namespace GeometryFlow
 {
 
 
-struct GEOMETRYFLOWMESHPROCESSING_API FBakeMeshTextureImageSettings
-{
-	DECLARE_GEOMETRYFLOW_DATA_TYPE_IDENTIFIER(EMeshProcessingDataTypes::BakeTextureImageSettings);
-
-	int32 DetailUVLayer = 0;
-
-	double MaxDistance = 0.0;
-};
-GEOMETRYFLOW_DECLARE_SETTINGS_TYPES(FBakeMeshTextureImageSettings, BakeMeshTextureImage);
+GEOMETRYFLOW_DECLARE_USTRUCT_SETTINGS_TYPES(FBakeMeshTextureImageSettings, BakeMeshTextureImage, 1);
 
 
 
 class GEOMETRYFLOWMESHPROCESSING_API FBakeMeshTextureImageNode : public FNode
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FBakeMeshTextureImageNode, Version, FNode)
+
 protected:
 	using SettingsDataType = TMovableData<FBakeMeshTextureImageSettings, FBakeMeshTextureImageSettings::DataTypeIdentifier>;
 

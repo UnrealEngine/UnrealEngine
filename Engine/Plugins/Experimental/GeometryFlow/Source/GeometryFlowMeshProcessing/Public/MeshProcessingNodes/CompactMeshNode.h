@@ -15,6 +15,9 @@ namespace GeometryFlow
  */
 class FCompactMeshNode : public FProcessMeshBaseNode
 {
+	static constexpr int Version = 1;
+	GEOMETRYFLOW_NODE_INTERNAL(FCompactMeshNode, Version, FProcessMeshBaseNode)
+
 public:
 	FCompactMeshNode()
 	{

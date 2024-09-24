@@ -22,7 +22,10 @@ struct FWeightMap
 };
 
 
-GEOMETRYFLOW_DECLARE_BASIC_TYPES(WeightMap, FWeightMap, (int)EMeshProcessingDataTypes::WeightMap)
+// @todo - serialize, or reconsider this node as just being some form of graph output.
+template <> struct TSerializationMethod<FWeightMap> { static void Serialize(FArchive& Ar, FWeightMap& Data) { Ar << Data.Weights; } }; \
+GEOMETRYFLOW_DECLARE_BASIC_TYPES_WO_SERIALIZATION(WeightMap, FWeightMap, (int)EMeshProcessingDataTypes::WeightMap, 1)
+
 
 
 }	// end namespace GeometryFlow

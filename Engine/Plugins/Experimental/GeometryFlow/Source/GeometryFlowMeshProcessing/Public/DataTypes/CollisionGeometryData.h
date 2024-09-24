@@ -25,7 +25,8 @@ struct FCollisionGeometry
 
 
 // declares FDataCollisionGeometry, FCollisionGeometryInput, FCollisionGeometryOutput, FCollisionGeometrySourceNode
-GEOMETRYFLOW_DECLARE_BASIC_TYPES(CollisionGeometry, FCollisionGeometry, (int)EMeshProcessingDataTypes::CollisionGeometry);
+// @todo - add serialization.  
+GEOMETRYFLOW_DECLARE_BASIC_TYPES_NULL_SERIALIZE(CollisionGeometry, FCollisionGeometry, (int)EMeshProcessingDataTypes::CollisionGeometry, 1);
 
 
 typedef TTransferNode<FCollisionGeometry, (int)EMeshProcessingDataTypes::CollisionGeometry> FCollisionGeometryTransferNode;

@@ -29,7 +29,7 @@ public class GeometryFlowMeshProcessing : ModuleRules
 				"GeometryCore",
 				"GeometryAlgorithms",
 				"DynamicMesh",
-				"GeometryFlowCore"
+				"GeometryFlowCore",
 			}
             );
 			
@@ -37,8 +37,7 @@ public class GeometryFlowMeshProcessing : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				//"CoreUObject",
-				//"Engine"
+				"CoreUObject",
 			}
 			);
 		

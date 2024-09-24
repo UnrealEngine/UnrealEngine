@@ -24,8 +24,8 @@ struct FNormalMapImage
 
 
 // declares FDataNormalMapImage, FNormalMapImageInput, FNormalMapImageOutput, FNormalMapImageSourceNode
-GEOMETRYFLOW_DECLARE_BASIC_TYPES(NormalMapImage, FNormalMapImage, (int)EMeshProcessingDataTypes::NormalMapImage)
-
+// @todo - serialize, or reconsider this node as just being some form of graph output.
+GEOMETRYFLOW_DECLARE_BASIC_TYPES_NULL_SERIALIZE(NormalMapImage, FNormalMapImage, (int)EMeshProcessingDataTypes::NormalMapImage, 1)
 
 
 
