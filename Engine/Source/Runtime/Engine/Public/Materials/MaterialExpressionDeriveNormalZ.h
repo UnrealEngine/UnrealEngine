@@ -9,14 +9,13 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionDeriveNormalZ.generated.h"
 
-UCLASS(collapsecategories, hidecategories=Object)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
 class UMaterialExpressionDeriveNormalZ : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()
 
 	UPROPERTY()
 	FExpressionInput InXY;
-
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
