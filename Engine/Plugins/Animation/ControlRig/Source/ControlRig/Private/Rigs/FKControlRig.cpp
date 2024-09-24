@@ -122,7 +122,7 @@ bool UFKControlRig::Execute_Internal(const FName& InEventName)
 			const FName ControlName = GetControlName(BoneElement->GetFName(), BoneElement->GetType());
 			const FRigElementKey ControlKey(ControlName, ERigElementType::Control);
 			const int32 ControlIndex = GetHierarchy()->GetIndex(ControlKey);
-			if (ControlIndex != INDEX_NONE && IsControlActive[ControlIndex])
+			if (ControlIndex != INDEX_NONE && GetControlActive(ControlIndex))
 			{
 				FRigControlElement* Control = GetHierarchy()->Get<FRigControlElement>(ControlIndex);
 				const FTransform LocalTransform = GetHierarchy()->GetLocalTransform(ControlIndex);
@@ -160,7 +160,7 @@ bool UFKControlRig::Execute_Internal(const FName& InEventName)
 			const FRigElementKey ControlKey(ControlName, ERigElementType::Control);
 			const int32 ControlIndex = GetHierarchy()->GetIndex(ControlKey);
 			
-			if (ControlIndex != INDEX_NONE && IsControlActive[ControlIndex])
+			if (ControlIndex != INDEX_NONE && GetControlActive(ControlIndex))
 			{
 				const float CurveValue = GetHierarchy()->GetControlValue(ControlIndex).Get<float>();
 
