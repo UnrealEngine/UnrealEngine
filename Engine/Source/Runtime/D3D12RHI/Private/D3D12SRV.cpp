@@ -10,13 +10,15 @@
 // -----------------------------------------------------------------------------------------------------
 
 FD3D12ShaderResourceView::FD3D12ShaderResourceView(FD3D12Device* InDevice, FD3D12ShaderResourceView* FirstLinkedObject)
-	: TD3D12View(InDevice, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
-{}
+	: TD3D12View(InDevice, ED3D12ViewType::ShaderResource, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
+{
+}
 
 FD3D12ShaderResourceView::FD3D12ShaderResourceView(FD3D12Device* InDevice, FD3D12ShaderResourceView* FirstLinkedObject, FD3D12RayTracingScene* InRayTracingScene)
-	: TD3D12View(InDevice, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
+	: TD3D12View(InDevice, ED3D12ViewType::ShaderResource, ERHIDescriptorHeapType::Standard, FirstLinkedObject)
 	, RayTracingScene(InRayTracingScene)
-{}
+{
+}
 
 void FD3D12ShaderResourceView::UpdateResourceInfo(const FResourceInfo& InResource, const D3D12_SHADER_RESOURCE_VIEW_DESC& InD3DViewDesc, EFlags InFlags)
 {

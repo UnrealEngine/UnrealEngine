@@ -169,6 +169,16 @@ struct FD3D12ViewSubset
 	FD3D12ViewRange      Range;
 };
 
+// Enumeration of supported view types. Each view type must pass this up to their parent FD3D12View constructor.
+enum class ED3D12ViewType : uint8
+{
+	ShaderResource,
+	ConstantBuffer,
+	UnorderedAccess,
+	RenderTarget,
+	DepthStencil,
+};
+
 // Manages descriptor allocations and view creation
 class FD3D12View : public FD3D12DeviceChild, public FD3D12ShaderResourceRenameListener
 {
@@ -219,7 +229,8 @@ public:
 #endif
 
 protected:
-	FD3D12View(FD3D12Device* InDevice, ERHIDescriptorHeapType InHeapType, FD3D12View* FirstLinkedObject);
+	FD3D12View() = delete;
+	FD3D12View(FD3D12Device* InDevice, ED3D12ViewType InViewType, ERHIDescriptorHeapType InHeapType, FD3D12View* FirstLinkedObject);
 	virtual ~FD3D12View();
 		
 	virtual void UpdateDescriptor() = 0;
@@ -253,8 +264,8 @@ class TD3D12View : public FD3D12View
 protected:
 	TDesc D3DViewDesc;
 
-	TD3D12View(FD3D12Device* InDevice, ERHIDescriptorHeapType InHeapType, TD3D12View* FirstLinkedObject)
-		: FD3D12View(InDevice, InHeapType, FirstLinkedObject)
+	TD3D12View(FD3D12Device* InDevice, ED3D12ViewType InViewType, ERHIDescriptorHeapType InHeapType, TD3D12View* FirstLinkedObject)
+		: FD3D12View(InDevice, InViewType, InHeapType, FirstLinkedObject)
 	{}
 
 	void CreateView(FResourceInfo const& InResource, TDesc const& InD3DViewDesc)
