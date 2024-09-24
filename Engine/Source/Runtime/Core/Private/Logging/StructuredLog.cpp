@@ -24,6 +24,7 @@
 #include "Serialization/CompactBinaryValue.h"
 #include "Serialization/VarInt.h"
 #include "AutoRTFM/AutoRTFM.h"
+#include <cstdarg>
 
 void VARARGS StaticFailDebug (const TCHAR* Error, const ANSICHAR* Expression, const ANSICHAR* File, int32 Line, bool bIsEnsure, void* ProgramCounter, const TCHAR* DescriptionFormat, ...);
 void         StaticFailDebugV(const TCHAR* Error, const ANSICHAR* Expression, const ANSICHAR* File, int32 Line, bool bIsEnsure, void* ProgramCounter, const TCHAR* DescriptionFormat, va_list DescriptionArgs);
@@ -1037,17 +1038,14 @@ FORCENOINLINE static FCbObject SerializeBasicLogMessage(const FStaticBasicLogRec
 }
 
 UE_AUTORTFM_ALWAYS_OPEN
-void BasicLog(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, ...)
+static void BasicLogV(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, va_list Args)
 {
 #if !NO_LOGGING
 	EnsureBasicLogMessageSpec(Category, *Log);
 
 	if (GConvertBasicLogToLogRecord)
 	{
-		va_list Args;
-		va_start(Args, Log);
 		FCbObject Fields = SerializeBasicLogMessage(*Log, Args);
-		va_end(Args);
 
 		FLogRecord Record;
 		Record.SetFormat(GStaticBasicLogFormat);
@@ -1075,36 +1073,49 @@ void BasicLog(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log
 	}
 	else
 	{
-		va_list Args;
 	#if LOGTRACE_ENABLED
 		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel))
 		{
-			va_start(Args, Log);
-			BasicLogToTrace(Log, Log->Format, Args);
-			va_end(Args);
+			va_list Args2;
+			va_copy(Args2, Args);
+			BasicLogToTrace(Log, Log->Format, Args2);
 		}
 	#endif
-		va_start(Args, Log);
 		FMsg::LogV(Log->File, Log->Line, Category.GetCategoryName(), Log->Verbosity, Log->Format, Args);
-		va_end(Args);
 	}
 #endif
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
-void BasicFatalLog(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, ...)
+void BasicLog(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, ...)
 {
 #if !NO_LOGGING
 	va_list Args;
 	va_start(Args, Log);
-	StaticFailDebugV(TEXT("Fatal error:"), "", Log->File, Log->Line, /*bIsEnsure*/ false, PLATFORM_RETURN_ADDRESS(), Log->Format, Args);
+	BasicLogV(Category, Log, Args);
 	va_end(Args);
+#endif
+}
+
+UE_AUTORTFM_ALWAYS_OPEN
+static void BasicFatalLogV(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, va_list Args)
+{
+#if !NO_LOGGING
+	StaticFailDebugV(TEXT("Fatal error:"), "", Log->File, Log->Line, /*bIsEnsure*/ false, PLATFORM_RETURN_ADDRESS(), Log->Format, Args);
 
 	UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE();
 	FDebug::ProcessFatalError(PLATFORM_RETURN_ADDRESS());
 #endif
 }
 
+void BasicFatalLog(const FLogCategoryBase& Category, const FStaticBasicLogRecord* Log, ...)
+{
+#if !NO_LOGGING
+	va_list Args;
+	va_start(Args, Log);
+	BasicFatalLogV(Category, Log, Args);
+	va_end(Args);
+#endif
+}
 } // UE::Logging::Private
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

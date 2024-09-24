@@ -621,18 +621,14 @@ bool FORCENOINLINE FDebug::CheckVerifyFailedImpl(
 }
 
 UE_AUTORTFM_ALWAYS_OPEN
-bool FORCENOINLINE FDebug::CheckVerifyFailedImpl2(
+bool FORCENOINLINE FDebug::CheckVerifyFailedImpl2V(
 	const ANSICHAR* Expr,
 	const ANSICHAR* File,
 	int32 Line,
 	const TCHAR* Format,
-	...)
+	va_list Args)
 {
-	va_list Args;
-
-	va_start(Args, Format);
 	FDebug::LogAssertFailedMessageImplV(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args);
-	va_end(Args);
 
 	if (GLog)
 	{
@@ -645,9 +641,9 @@ bool FORCENOINLINE FDebug::CheckVerifyFailedImpl2(
 	{
 		FPlatformMisc::PromptForRemoteDebugging(false);
 
-		va_start(Args, Format);
-		AssertFailedImplV(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args);
-		va_end(Args);
+		va_list Args2;
+		va_copy(Args2, Args);
+		AssertFailedImplV(Expr, File, Line, PLATFORM_RETURN_ADDRESS(), Format, Args2);
 
 		return false;
 	}
@@ -657,6 +653,21 @@ bool FORCENOINLINE FDebug::CheckVerifyFailedImpl2(
 #else
 	return !GIgnoreDebugger;
 #endif
+}
+
+bool FORCENOINLINE FDebug::CheckVerifyFailedImpl2(
+	const ANSICHAR* Expr,
+	const ANSICHAR* File,
+	int32 Line,
+	const TCHAR* Format,
+	...)
+{
+	va_list Args;
+	va_start(Args, Format);
+	bool bResult = CheckVerifyFailedImpl2V(Expr, File, Line, Format, Args);
+	va_end(Args);
+
+	return bResult;
 }
 
 #endif // DO_CHECK || DO_GUARD_SLOW || DO_ENSURE
@@ -797,16 +808,21 @@ bool UE_COLD UE_DEBUG_SECTION UE::Assert::Private::ExecCheckImplInternal(std::at
 }
 
 UE_AUTORTFM_ALWAYS_OPEN
-bool UE_COLD UE_DEBUG_SECTION VARARGS UE::Assert::Private::EnsureFailed(std::atomic<bool>& bExecuted, const FStaticEnsureRecord* Ensure, ...)
+bool UE_COLD UE_DEBUG_SECTION UE::Assert::Private::EnsureFailedV(std::atomic<bool>& bExecuted, const FStaticEnsureRecord* Ensure, void* ProgramCounter, va_list Args)
 {
 	if (bExecuted.exchange(true, std::memory_order_release) && !(Ensure->bAlways && GEnsureAlwaysEnabled))
 	{
 		return false;
 	}
 
+	return CheckVerifyImpl(bExecuted, Ensure->bAlways, Ensure->File, Ensure->Line, ProgramCounter, Ensure->Expression, Ensure->Format, Args);
+}
+
+bool UE_COLD UE_DEBUG_SECTION VARARGS UE::Assert::Private::EnsureFailed(std::atomic<bool>& bExecuted, const FStaticEnsureRecord* Ensure, ...)
+{
 	va_list Args;
 	va_start(Args, Ensure);
-	const bool bResult = CheckVerifyImpl(bExecuted, Ensure->bAlways, Ensure->File, Ensure->Line, PLATFORM_RETURN_ADDRESS(), Ensure->Expression, Ensure->Format, Args);
+	const bool bResult = EnsureFailedV(bExecuted, Ensure, PLATFORM_RETURN_ADDRESS(), Args);
 	va_end(Args);
 
 	return bResult;
