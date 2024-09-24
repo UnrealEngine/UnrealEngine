@@ -1414,8 +1414,7 @@ class FInterpreter
 	template <typename OpType>
 	FOpResult CallImpl(OpType& Op, VValue Callee, VTask* TaskContext, VValue IncomingEffectToken)
 	{
-		// Handles FOpCall for all cases except VFunction calls which
-		// are handled differently for lenient and non-lenient calls.
+		// Handles FOpCall for all non-VFunction calls
 		check(!Callee.IsPlaceholder());
 
 		auto Arguments = GetOperands(Op.Arguments);
@@ -1432,31 +1431,44 @@ class FInterpreter
 			// But also, long term, this will make more programs stuck than we want.
 			REQUIRE_CONCRETE(IncomingEffectToken);
 
+			VValue Self;
+			if constexpr (std::is_same_v<OpType, FOpCallWithSelf>)
+			{
+				V_DIE_IF(NativeFunction->HasSelf());
+				Self = GetOperand(Op.Self);
+			}
+			else
+			{
+				Self = NativeFunction->Self.Get();
+			}
+
 			VFunction::Args Args;
-			Args.AddUninitialized(NativeFunction->NumParameters);
+			Args.AddUninitialized(NativeFunction->NumPositionalParameters);
+			uint32 NumPositionalParams = NativeFunction->NumPositionalParameters == VNativeFunction::WRAPPED ? Arguments.Num() : NativeFunction->NumPositionalParameters;
 			UnboxArguments(
-				Context, NativeFunction->NumParameters, 0, Arguments.Num(), nullptr, nullptr,
+				Context, NumPositionalParams, 0, Arguments.Num(), nullptr, nullptr,
 				[&](uint32 Arg) {
 					return GetOperand(Arguments[Arg]);
 				},
 				[&](uint32 Param, VValue Value) {
 					Args[Param] = Value;
 				},
-				[](uint32 NamedArg) -> VValue { VERSE_UNREACHABLE(); }, // Named params not supported for native functions yet - #JIRA SOL-5954
+				[](uint32 NamedArg) -> VValue { VERSE_UNREACHABLE(); },
 				[](uint32 NamedParam, VValue Value) -> VValue { VERSE_UNREACHABLE(); });
+
 			FNativeCallResult Result{FNativeCallResult::Error};
 			Context.RunInNativeContext(Failure, TaskContext, [&] {
-				Result = (*NativeFunction->Thunk)(Context, NativeFunction->Self.Get(), Args);
+				Result = (*NativeFunction->Thunk)(Context, Self, Args);
 			});
 			OP_RESULT_HELPER(Result);
 			DEF(Op.Dest, Result.Value);
+			return {FOpResult::Return};
 		}
 		else
 		{
 			V_DIE_UNLESS(Arguments.Num() == 1);
 
 			VValue Argument = GetOperand(Arguments[0]);
-			// Special cases for known container types.
 			if (VArrayBase* Array = Callee.DynamicCast<VArrayBase>())
 			{
 				REQUIRE_CONCRETE(Argument);
@@ -2567,7 +2579,7 @@ class FInterpreter
 						TArrayView<FValueOperand> NamedArgumentVals = GetOperands(Op.NamedArgumentVals);
 						VFrame& NewFrame = MakeFrameForCallee(
 							Context, NextPC, State.Frame, ReturnSlot, *Function, Arguments.Num(), &NamedArguments,
-							[&](uint32 Arg, uint32* NamedArg = nullptr) {
+							[&](uint32 Arg) {
 								return GetOperand(Arguments[Arg]);
 							},
 							[&](uint32 NamedArg) {
@@ -2580,7 +2592,15 @@ class FInterpreter
 						OP_IMPL_HELPER(Call, Callee, Task, EffectToken.Get(Context));
 					}
 				}
-				END_OP_CASE();
+				END_OP_CASE()
+
+				BEGIN_OP_CASE(CallWithSelf)
+				{
+					VValue Callee = GetOperand(Op.Callee);
+					REQUIRE_CONCRETE(Callee);
+					OP_IMPL_HELPER(Call, Callee, Task, EffectToken.Get(Context));
+				}
+				END_OP_CASE()
 
 				BEGIN_OP_CASE(Return)
 				{
@@ -2782,20 +2802,17 @@ class FInterpreter
 							{
 								FOp* CallerPC = nullptr;
 								VFrame* CallerFrame = nullptr;
-
 								VValue ReturnSlot = MakeReturnSlot(Op);
 								TArrayView<TWriteBarrier<VValue>> Arguments = GetOperands(Op.Arguments);
 								VFrame& NewFrame = MakeFrameForCallee(
 									Context, CallerPC, CallerFrame, ReturnSlot, *Function, Arguments.Num(), nullptr,
-									[&](uint32 Arg, uint32* NamedArg = nullptr) {
+									[&](uint32 Arg) {
 										return GetOperand(Arguments[Arg]);
 									},
 									[](uint32 NamedArg) -> VValue { VERSE_UNREACHABLE(); });
 								NewFrame.ReturnSlot.EffectToken.Set(Context, GetOperand(Op.ReturnEffectToken));
-								// TODO SOL-4435: Enact some recursion limit here since we're using the machine stack.
 								VFailureContext& FailureContext = *CurrentSuspension->FailureContext;
 								VTask& TaskContext = *CurrentSuspension->Task;
-
 								FInterpreter Interpreter(
 									Context,
 									FExecutionState(Function->GetProcedure().GetOpsBegin(), &NewFrame),
@@ -2845,7 +2862,6 @@ class FInterpreter
 										return GetOperand(NamedArgumentVals[NamedArg]);
 									});
 								NewFrame.ReturnSlot.EffectToken.Set(Context, GetOperand(Op.ReturnEffectToken));
-								// TODO SOL-4435: Enact some recursion limit here since we're using the machine stack.
 								VFailureContext& FailureContext = *CurrentSuspension->FailureContext;
 								VTask& TaskContext = *CurrentSuspension->Task;
 								FInterpreter Interpreter(
@@ -2861,6 +2877,27 @@ class FInterpreter
 								OP_IMPL_HELPER(Call, Callee, CurrentSuspension->Task.Get(), GetOperand(Op.EffectToken));
 								DEF(Op.ReturnEffectToken, GetOperand(Op.EffectToken));
 							}
+						}
+						END_OP_CASE()
+
+						BEGIN_OP_CASE(CallWithSelf)
+						{
+							VValue Callee = GetOperand(Op.Callee);
+							REQUIRE_CONCRETE(Callee);
+							FOpResult Result = CallImpl(Op, Callee, CurrentSuspension->Task.Get(), GetOperand(Op.EffectToken));
+							switch (Result.Kind)
+							{
+								case FOpResult::Return:
+								case FOpResult::Yield:
+									DEF(Op.ReturnEffectToken, GetOperand(Op.EffectToken));
+									break;
+
+								case FOpResult::Block:
+								case FOpResult::Fail:
+								case FOpResult::Error:
+									break;
+							}
+							OP_RESULT_HELPER(Result);
 						}
 						END_OP_CASE()
 

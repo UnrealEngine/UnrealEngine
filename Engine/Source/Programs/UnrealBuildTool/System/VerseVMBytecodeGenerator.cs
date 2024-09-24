@@ -873,6 +873,15 @@ namespace UnrealBuildTool
 				.CreatesNewReturnEffectToken()
 				.Suspends();
 
+			Inst("CallWithSelf")
+				.Arg("Dest", Role.UnifyDef)
+				.Arg("Callee", Role.Use)
+				.Arg("Self", Role.Use)
+				.Arg("Arguments", Role.Use, Arity.Variadic)
+				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
+				.Suspends();
+
 			Inst("Return")
 				.Arg("Value", Role.Use);
 			Inst("ResumeUnwind");

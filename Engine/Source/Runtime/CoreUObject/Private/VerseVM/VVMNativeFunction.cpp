@@ -23,7 +23,7 @@ void VNativeFunction::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseSc
 {
 	// Function names are decorated twice: Once with the scope path they are defined in,
 	// and once with the scope path of their base definition (usually these two are the same)
-	Verse::VNativeFunction* Function = Package->LookupDefinition<Verse::VNativeFunction>(VerseScopePath, DecoratedName);
+	Verse::VNativeFunction* Function = Package->LookupDefinition<Verse::VNativeFunction>(VNativeFunction::DecoratedName(VerseScopePath, DecoratedName).ToView());
 	if (!ensure(Function))
 	{
 		return;
