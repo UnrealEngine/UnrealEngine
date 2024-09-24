@@ -6,6 +6,7 @@
 #include "MassProcessor.h"
 #include "TypedElementDatabaseEnvironment.h"
 #include "Commands/EditorDataStorageCommandBuffer.h"
+#include "Elements/Common/TypedElementDataStorageLog.h"
 #include "Misc/OutputDevice.h"
 #include "Processors/TypedElementProcessorAdaptors.h"
 
@@ -49,10 +50,52 @@ namespace UE::Editor::DataStorage
 		FExtendedQueryStore::Handle QueryHandle;
 		FEnvironment& Environment;
 	};
+
+	static void FORCENOINLINE PrintQueryCompositionToLog(const FMassArchetypeCompositionDescriptor& CompositionDescriptor)
+	{
+		TStringBuilder<512> StringBuilder;
+		StringBuilder.Append( TEXT("Composition Descriptor:\nColumns: {"));
+		{
+			int32 FragmentsProcessed = 0;
+			const int32 FragmentCount = CompositionDescriptor.Fragments.CountStoredTypes();
+			for(auto IndexIterator = CompositionDescriptor.Fragments.GetIndexIterator(); IndexIterator; ++IndexIterator)
+			{
+				StringBuilder.Append(CompositionDescriptor.Fragments.GetTypeAtIndex(*IndexIterator)->GetName());
+				if (FragmentsProcessed != FragmentCount - 1)
+				{
+					StringBuilder.Append(TEXT(", "));
+				}
+				++FragmentsProcessed;
+			}
+			StringBuilder.Append(TEXT("}\n"));
+		}
+		{
+			int32 TagsProcessed = 0;
+			const int32 TagsCount = CompositionDescriptor.Tags.CountStoredTypes();
+			StringBuilder.Append(TEXT("Tags: {"));
+			for(auto IndexIterator = CompositionDescriptor.Tags.GetIndexIterator(); IndexIterator; ++IndexIterator)
+			{
+				StringBuilder.Append(CompositionDescriptor.Tags.GetTypeAtIndex(*IndexIterator)->GetName());
+				if (TagsProcessed != TagsCount - 1)
+				{
+					StringBuilder.Append(TEXT(", "));
+				}
+				++TagsProcessed;
+			}
+			StringBuilder.Append(TEXT("}"));
+		}
+		UE_LOG(LogEditorDataStorage, Error, TEXT("%s"), StringBuilder.ToString());
+	}
 	
 	bool FTedsQueryArchetypeMatchOverride::Match(const FMassArchetypeCompositionDescriptor& CompositionDescriptor) const
 	{
 		FExtendedQuery* Query = Environment.GetQueryStore().Get(QueryHandle);
+		if (UNLIKELY(!ensureAlwaysMsgf(Query != nullptr, TEXT("Invalid query discovered in Match function"))))
+		{
+			PrintQueryCompositionToLog(CompositionDescriptor);
+			// Failing this is likely a result of subqueries of a processor being unregistered without the processor being unregistered.
+			return false;
+		}
 		if (Query->Description.Conditions)
 		{
 			TArray<TWeakObjectPtr<const UScriptStruct>, TInlineAllocator<64>> ColumnTypes;
@@ -109,17 +152,6 @@ namespace UE::Editor::DataStorage
 		StoredQuery.Description = MoveTemp(Query);
 
 		FMassEntityQuery& NativeQuery = SetupNativeQuery(StoredQuery.Description, StoredQuery);
-
-		if (Private::bUseTedsMatchFunction)
-		{
-			const FTedsQueryArchetypeMatchOverride Context
-			{
-				.QueryHandle = Result,
-				.Environment = Environment
-			};
-
-			NativeQuery.SetArchetypeMatchOverride(Context);
-		}
 		
 		bool bContinueSetup =               SetupDynamicColumns(StoredQuery.Description, Environment);
 		bContinueSetup = bContinueSetup &&	SetupSelectedColumns(StoredQuery.Description, NativeQuery);
@@ -134,6 +166,19 @@ namespace UE::Editor::DataStorage
 		{
 			// This will also make the handle invalid.
 			Queries.Remove(Result);
+		}
+		else
+		{
+			if (Private::bUseTedsMatchFunction)
+			{
+				const FTedsQueryArchetypeMatchOverride Context
+				{
+					.QueryHandle = Result,
+					.Environment = Environment
+				};
+
+				NativeQuery.SetArchetypeMatchOverride(Context);
+			}
 		}
 
 		return Result;
