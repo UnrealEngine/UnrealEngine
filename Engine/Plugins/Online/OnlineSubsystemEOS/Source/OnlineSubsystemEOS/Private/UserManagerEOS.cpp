@@ -2438,11 +2438,21 @@ ELoginStatus::Type FUserManagerEOS::GetLoginStatus(const FUniqueNetIdEOS& UserId
 	if (!Settings.bUseEAS)
 	{
 		const EOS_ProductUserId ProductUserId = UserId.GetProductUserId();
-		if (ProductUserId != nullptr)
+		if (ProductUserId == nullptr)
 		{
-			return ELoginStatus::LoggedIn;
+			return ELoginStatus::NotLoggedIn;
 		}
-		return ELoginStatus::NotLoggedIn;
+		EOS_ELoginStatus LoginStatus = EOS_Connect_GetLoginStatus(EOSSubsystem->ConnectHandle, ProductUserId);
+		
+		// EOS_ELoginStatus::EOS_LS_UsingLocalProfile is only used with EOS_Auth
+		if (LoginStatus == EOS_ELoginStatus::EOS_LS_LoggedIn)
+		{
+			return ELoginStatus::LoggedIn; 
+		}
+		else
+		{
+			return ELoginStatus::NotLoggedIn;
+		}
 	}
 
 	const EOS_EpicAccountId AccountId = UserId.GetEpicAccountId();
