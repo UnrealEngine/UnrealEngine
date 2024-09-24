@@ -25,7 +25,6 @@ struct VNativeFunction : VHeapValue
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static constexpr uint32 WRAPPED = INT32_MAX;
 	static constexpr char DecoratorString[] = "Native";
 
 	const uint32 NumPositionalParameters;

@@ -1444,9 +1444,8 @@ class FInterpreter
 
 			VFunction::Args Args;
 			Args.AddUninitialized(NativeFunction->NumPositionalParameters);
-			uint32 NumPositionalParams = NativeFunction->NumPositionalParameters == VNativeFunction::WRAPPED ? Arguments.Num() : NativeFunction->NumPositionalParameters;
 			UnboxArguments(
-				Context, NumPositionalParams, 0, Arguments.Num(), nullptr, nullptr,
+				Context, NativeFunction->NumPositionalParameters, 0, Arguments.Num(), nullptr, nullptr,
 				[&](uint32 Arg) {
 					return GetOperand(Arguments[Arg]);
 				},
