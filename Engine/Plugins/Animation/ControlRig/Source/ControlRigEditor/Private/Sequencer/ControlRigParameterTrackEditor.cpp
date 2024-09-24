@@ -1413,7 +1413,7 @@ void FControlRigParameterTrackEditor::BakeInvertedPose(UControlRig* InControlRig
 	};
 
 	FInitAnimationCB InitCallback = FInitAnimationCB::CreateLambda([]{});
-	FStartAnimationCB StartCallback = FStartAnimationCB::CreateLambda([AnimTrackAdapter, KeyFrame]
+	FStartAnimationCB StartCallback = FStartAnimationCB::CreateLambda([AnimTrackAdapter, KeyFrame](FFrameNumber FrameNumber)
 	{
 		KeyFrame(AnimTrackAdapter.GetLocalStartFrame());
 	});

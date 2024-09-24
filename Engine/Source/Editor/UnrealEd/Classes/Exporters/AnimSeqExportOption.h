@@ -70,6 +70,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
 	bool bTransactRecording = true;
 
+	/** Set to true if sequence timecode should be baked into the sequence. Timecode rate will default to the project setting "Generate Default Timecode Frame Rate" */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
+	bool bBakeTimecode = false;
+
+	/** Set to true if the timecode rate should be overridden with the specified value. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, meta = (InlineEditConditionToggle), Category = Export)
+	bool bTimecodeRateOverride = false;
+
+	/** Overriding timecode rate to be used when baking. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, meta = (EditCondition = bTimecodeRateOverride), Category = Export)
+	FFrameRate OverrideTimecodeRate;
+
 	/** Whether or not to use custom time range */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = Export)
 	bool bUseCustomTimeRange = false;
@@ -99,6 +111,9 @@ public:
 		WarmUpFrames = 0;
 		DelayBeforeStart = 0;
 		bTransactRecording = true;
+		bBakeTimecode = false;
+		bTimecodeRateOverride = false;
+		OverrideTimecodeRate = FFrameRate(30, 1);
 		bUseCustomTimeRange = false;
 		CustomStartFrame = 0;
 		CustomEndFrame = 120;

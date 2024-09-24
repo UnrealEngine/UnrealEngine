@@ -77,7 +77,7 @@ struct FAnimExportSequenceParameters
 //callback's used by skel mesh recorders
 
 DECLARE_DELEGATE(FInitAnimationCB);
-DECLARE_DELEGATE(FStartAnimationCB);
+DECLARE_DELEGATE_OneParam(FStartAnimationCB, FFrameNumber);
 DECLARE_DELEGATE_TwoParams(FTickAnimationCB, float, FFrameNumber);
 DECLARE_DELEGATE(FEndAnimationCB);
 

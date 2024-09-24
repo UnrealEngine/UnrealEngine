@@ -91,6 +91,9 @@ private:
 	/** Unique notify states added to this sequence during recording */
 	TMap<UAnimNotifyState*, UAnimNotifyState*> UniqueNotifyStates;
 
+	/** This function returns the current timecode that the recorder should use to label the current frame */
+	TFunction<TOptional<FQualifiedFrameTime>()> GetCurrentFrameTimeFunction;
+
 	struct FRecordedAnimNotify
 	{
 		FRecordedAnimNotify(const FAnimNotifyEvent& InNewNotifyEvent, const FAnimNotifyEvent* InOriginalNotifyEvent, float InAnimNotifyStartTime, float InAnimNotifyEndTime)
@@ -153,6 +156,9 @@ public:
 	void SetSampleRateAndLength(FFrameRate SampleFrameRate, float LengthInSeconds);
 
 	bool SetAnimCompressionScheme(UAnimBoneCompressionSettings* Settings);
+
+	/** Sets the function that should be used to get the current timecode for the current frame. */
+	void SetCurrentFrameTimeGetter(TFunction<TOptional<FQualifiedFrameTime>()> InGetCurrentTimeFunction);
 
 	const FTransform& GetInitialRootTransform() const { return InitialRootTransform; }
 

@@ -99,6 +99,11 @@ bool FAnimationRecorder::SetAnimCompressionScheme(UAnimBoneCompressionSettings* 
 	return false;
 }
 
+void FAnimationRecorder::SetCurrentFrameTimeGetter(TFunction<TOptional<FQualifiedFrameTime>()> InGetCurrentTimeFunction)
+{
+	GetCurrentFrameTimeFunction = MoveTemp(InGetCurrentTimeFunction);
+}
+
 // Internal. Pops up a dialog to get saved asset path
 static bool PromptUserForAssetDetails(FString& AssetPath, FString& AssetName, FFrameRate& OutSampleRate, float& OutMaximumDuration)
 {
@@ -1026,7 +1031,18 @@ bool FAnimationRecorder::Record(USkeletalMeshComponent* Component, FTransform co
 			}
 		}
 
-		TOptional<FQualifiedFrameTime> CurrentTime = FApp::GetCurrentFrameTime();
+		TOptional<FQualifiedFrameTime> CurrentTime;
+		
+		// When set, use the custom time getter. Otherwise fall back to FApp::GetCurrentFrameTime.
+		if (GetCurrentFrameTimeFunction)
+		{
+			CurrentTime = GetCurrentFrameTimeFunction();
+		}
+		else
+		{
+			CurrentTime = FApp::GetCurrentFrameTime();
+		}
+
 		if (CurrentTime)
 		{
 			FQualifiedFrameTime TimeToRecord = *CurrentTime;
