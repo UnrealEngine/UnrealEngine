@@ -1122,6 +1122,7 @@ protected:
 	virtual int32 FontSignedDistanceData() override;
 
 	virtual int32 VertexColor() override;
+	virtual int32 MeshPaintTextureCoordinateIndex() override;
 	virtual int32 MeshPaintTextureDescriptor() override;
 	virtual int32 MeshPaintTextureReplace(int32 Invalid, int32 Valid) override;
 
