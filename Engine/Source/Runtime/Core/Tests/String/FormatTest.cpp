@@ -2,6 +2,7 @@
 
 #if WITH_TESTS
 
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Tests/TestHarnessAdapter.h"
 
