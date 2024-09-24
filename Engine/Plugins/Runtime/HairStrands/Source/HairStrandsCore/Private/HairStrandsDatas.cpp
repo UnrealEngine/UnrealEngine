@@ -725,6 +725,23 @@ float FHairStrandsBulkData::GetCoverageScale(float InCurvePercentage /*[0..1]*/)
 	return Out;
 }
 
+// Relies on bulk metadata being populated, which is only in cooked builds
+#if !WITH_EDITORONLY_DATA
+bool FHairStrandsBulkData::IsCookedBulkDataLoadedForCPUAccess() const
+{
+	bool bIsAllBulkDataLoaded = true;
+
+	bIsAllBulkDataLoaded &= Data.Positions.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.TranscodedPositions.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.CurveAttributes.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.PointAttributes.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.PointToCurve.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.Curves.IsBulkDataEmptyOrLoaded();
+
+	return bIsAllBulkDataLoaded;
+}
+#endif
+
 /////////////////////////////////////////////////////////////////////////////////////////
 // Interpolation bulk data
 
@@ -787,6 +804,19 @@ uint32 FHairStrandsInterpolationBulkData::GetSize() const
 	Out += Data.PointInterpolation.GetBulkDataSize();
 	return Out;
 }
+
+// Relies on bulk metadata being populated, which is only in cooked builds
+#if !WITH_EDITORONLY_DATA
+bool FHairStrandsInterpolationBulkData::IsCookedBulkDataLoadedForCPUAccess() const
+{
+	bool bIsAllBulkDataLoaded = true;
+
+	bIsAllBulkDataLoaded &= Data.CurveInterpolation.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.PointInterpolation.IsBulkDataEmptyOrLoaded();
+
+	return bIsAllBulkDataLoaded;
+}
+#endif
 
 void FHairStrandsInterpolationBulkData::ResetLoadedSize()
 {
@@ -887,6 +917,20 @@ uint32 FHairStrandsClusterBulkData::GetSize() const
 	Out += Data.PointLODs.GetBulkDataSize();
 	return Out;
 }
+
+// Relies on bulk metadata being populated, which is only in cooked builds
+#if !WITH_EDITORONLY_DATA
+bool FHairStrandsClusterBulkData::IsCookedBulkDataLoadedForCPUAccess() const
+{
+	bool bIsAllBulkDataLoaded = true;
+
+	bIsAllBulkDataLoaded &= Data.PackedClusterInfos.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.CurveToClusterIds.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.PointLODs.IsBulkDataEmptyOrLoaded();
+
+	return bIsAllBulkDataLoaded;
+}
+#endif
 
 uint32 FHairStrandsClusterBulkData::GetCurveCount(float InLODIndex) const
 {
@@ -997,6 +1041,24 @@ uint32 FHairStrandsRootBulkData::GetDataSize() const
 	Out += Data.RestSamplePositionsBuffer.GetBulkDataSize();
 	return Out;
 }
+
+// Relies on bulk metadata being populated, which is only in cooked builds
+#if !WITH_EDITORONLY_DATA
+bool FHairStrandsRootBulkData::IsCookedBulkDataLoadedForCPUAccess() const
+{
+	bool bIsAllBulkDataLoaded = true;
+
+	bIsAllBulkDataLoaded &= Data.RootBarycentricBuffer.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.RootToUniqueTriangleIndexBuffer.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.UniqueTriangleIndexBuffer.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.RestUniqueTrianglePositionBuffer.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.MeshInterpolationWeightsBuffer.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.MeshSampleIndicesAndSectionsBuffer.IsBulkDataEmptyOrLoaded();
+	bIsAllBulkDataLoaded &= Data.RestSamplePositionsBuffer.IsBulkDataEmptyOrLoaded();
+
+	return bIsAllBulkDataLoaded;
+}
+#endif
 
 void FHairStrandsRootBulkData::Reset()
 {

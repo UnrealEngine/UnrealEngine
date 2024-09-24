@@ -442,6 +442,9 @@ struct FHairBulkContainer
 	void SetBulkDataFlags(uint32 Flags) { Data.SetBulkDataFlags(Flags); }
 	void RemoveBulkData() 				{ Data.RemoveBulkData();  }
 	void Serialize(FArchive& Ar, UObject* Owner, int32 ChunkIndex, bool bAttemptFileMapping) { Data.Serialize(Ar, Owner, ChunkIndex, bAttemptFileMapping); }
+
+	// Returns true if all loadable data is loaded, i.e. either the data is loaded or there's no data to load
+	bool IsBulkDataEmptyOrLoaded()const { return Data.GetBulkDataSize() == 0 || Data.IsBulkDataLoaded(); }
 };
 
 struct HAIRSTRANDSCORE_API FHairStrandsBulkCommon
@@ -623,6 +626,9 @@ struct HAIRSTRANDSCORE_API FHairStrandsBulkData : FHairStrandsBulkCommon
 	void Reset();
 	virtual void ResetLoadedSize() override;
 	float GetCoverageScale(float InCurvePercentage /*[0..1]*/) const;
+#if !WITH_EDITORONLY_DATA
+	bool IsCookedBulkDataLoadedForCPUAccess() const;
+#endif
 
 	uint32 GetNumCurves() const { return Header.CurveCount;  };
 	uint32 GetNumPoints() const { return Header.PointCount; };
@@ -750,6 +756,9 @@ struct HAIRSTRANDSCORE_API FHairStrandsInterpolationBulkData : FHairStrandsBulkC
 	virtual void GetResources(FQuery& Out) override;
 	uint32 GetPointCount() const { return Header.PointCount; };
 	uint32 GetSize() const;
+#if !WITH_EDITORONLY_DATA
+	bool IsCookedBulkDataLoadedForCPUAccess() const;
+#endif
 
 	struct FHeader
 	{
@@ -801,6 +810,9 @@ struct HAIRSTRANDSCORE_API FHairStrandsClusterBulkData : FHairStrandsBulkCommon
 	virtual void GetResources(FQuery& Out) override;
 	uint32 GetCurveCount(float InLODIndex) const;
 	uint32 GetSize() const;
+#if !WITH_EDITORONLY_DATA
+	bool IsCookedBulkDataLoadedForCPUAccess() const;
+#endif
 
 	bool IsValid() const { return Header.ClusterCount > 0 && Header.PointCount > 0; }
 
@@ -897,6 +909,9 @@ struct FHairStrandsRootBulkData : FHairStrandsBulkCommon
 	const TArray<uint32>& GetValidSectionIndices() const;
 	uint32 GetRootCount()const { return Header.RootCount; }
 	uint32 GetDataSize() const;
+#if !WITH_EDITORONLY_DATA
+	bool IsCookedBulkDataLoadedForCPUAccess() const;
+#endif
 
 	struct FHeader
 	{		

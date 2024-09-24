@@ -1179,7 +1179,19 @@ bool FHairStrandsRestResource::InternalGetOrRequestData(uint32 InRequestedCurveC
 {
 	if (StreamingRequest.IsNone())
 	{
-		StreamingRequest.Request(InRequestedCurveCount, InRequestedPointCount, BulkData, false, false, false, OwnerName);
+#if !WITH_EDITORONLY_DATA
+		if (BulkData.IsCookedBulkDataLoadedForCPUAccess())
+		{
+			// Data is already in memory
+			StreamingRequest.CurveCount = InRequestedCurveCount; 
+			StreamingRequest.PointCount = InRequestedPointCount;
+			return true;
+		}
+		else
+#endif
+		{
+			StreamingRequest.Request(InRequestedCurveCount, InRequestedPointCount, BulkData, false, false, false, OwnerName);
+		}
 	}
 	return StreamingRequest.IsCompleted();
 }
@@ -1413,7 +1425,19 @@ bool FHairStrandsClusterResource::InternalGetOrRequestData(uint32 InRequestedCur
 {
 	if (StreamingRequest.IsNone())
 	{
-		StreamingRequest.Request(InRequestedCurveCount, InRequestedPointCount, BulkData, false, false, false, OwnerName);
+#if !WITH_EDITORONLY_DATA
+		if (BulkData.IsCookedBulkDataLoadedForCPUAccess())
+		{
+			// Data is already in memory
+			StreamingRequest.CurveCount = InRequestedCurveCount;
+			StreamingRequest.PointCount = InRequestedPointCount;
+			return true;
+		}
+		else
+#endif
+		{
+			StreamingRequest.Request(InRequestedCurveCount, InRequestedPointCount, BulkData, false, false, false, OwnerName);
+		}
 	}
 	return StreamingRequest.IsCompleted();
 }
@@ -1542,7 +1566,19 @@ bool FHairStrandsLODRestRootResource::InternalGetOrRequestData(uint32 InRequeste
 {
 	if (StreamingRequest.IsNone())
 	{
-		StreamingRequest.Request(InRequestedCurveCount, InRequestedPointCount, BulkData, false, false, false, OwnerName);
+#if !WITH_EDITORONLY_DATA
+		if (BulkData.IsCookedBulkDataLoadedForCPUAccess())
+		{
+			// Data is already in memory
+			StreamingRequest.CurveCount = InRequestedCurveCount;
+			StreamingRequest.PointCount = InRequestedPointCount;
+			return true;
+		}
+		else
+#endif
+		{
+			StreamingRequest.Request(InRequestedCurveCount, InRequestedPointCount, BulkData, false, false, false, OwnerName);
+		}
 	}
 	return StreamingRequest.IsCompleted();
 }
@@ -1807,7 +1843,19 @@ bool FHairStrandsInterpolationResource::InternalGetOrRequestData(uint32 InReques
 {
 	if (StreamingRequest.IsNone())
 	{
-		StreamingRequest.Request(InRequestedCurveCount, InRequestedPointCount, BulkData, false, false, false, OwnerName);
+#if !WITH_EDITORONLY_DATA
+		if (BulkData.IsCookedBulkDataLoadedForCPUAccess())
+		{
+			// Data is already in memory
+			StreamingRequest.CurveCount = InRequestedCurveCount;
+			StreamingRequest.PointCount = InRequestedPointCount;
+			return true;
+		}
+		else
+#endif
+		{
+			StreamingRequest.Request(InRequestedCurveCount, InRequestedPointCount, BulkData, false, false, false, OwnerName);
+		}
 	}
 	return StreamingRequest.IsCompleted();
 }
