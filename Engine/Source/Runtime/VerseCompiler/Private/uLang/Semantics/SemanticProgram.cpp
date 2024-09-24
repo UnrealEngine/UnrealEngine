@@ -1008,7 +1008,13 @@ void CSemanticProgram::PopulateCoreAPI()
         _moduleScopedVarWeakMapKeyClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
     }
 
+    _rtfmAlwaysOpen = CreateAttributeClass(VerseModuleBuiltInPart, "rtfm_always_open", _attributeClass, SAccessLevel::EKind::EpicInternal);
+    {
+        _rtfmAlwaysOpen->_Definition->AddAttributeClass(_attributeScopeFunction);
+    }
+
     _getterClass = CreateAttributeClass(VerseModuleBuiltInPart, "getter_attribute", _attributeClass, SAccessLevel::EKind::EpicInternal);
+
     {
         _getterClass->_Definition->AddAttributeClass(_attributeScopeData);
         _getterClass->_Definition->AddAttributeClass(_attributeScopeName);

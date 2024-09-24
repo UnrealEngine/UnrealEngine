@@ -47,7 +47,22 @@ public:
     // The rest of this is internalish.
     [[noreturn]] void AbortByLanguageAndThrow();
 
-	inline FTransaction* GetCurrentTransaction() const { return CurrentTransaction; }
+	inline uint64 GetNumDeferredTransactions()
+	{
+		return NumDeferredTransactions;
+	}
+	inline FTransaction* RawCurrentTransaction()
+	{
+		return CurrentTransaction;
+	}
+	inline FTransaction* GetCurrentTransaction()
+	{
+		if (UNLIKELY(GetNumDeferredTransactions()))
+		{
+			MaterializeDeferredTransactions();
+		}
+		return RawCurrentTransaction();
+	}
 	inline FCallNest* GetCurrentNest() const { return CurrentNest; }
 	inline EContextStatus GetStatus() const { return CurrentThreadId == FPlatformTLS::GetCurrentThreadId() ? Status : EContextStatus::Idle; }
 	[[noreturn]] void Throw();
@@ -68,6 +83,9 @@ private:
 	FContext() { Reset(); }
     FContext(const FContext&) = delete;
 
+	void MaterializeDeferredTransactions();
+	void StartNonDeferredTransaction();
+
 	void PushCallNest(FCallNest* NewCallNest);
 	void PopCallNest();
 
@@ -80,7 +98,10 @@ private:
     // All of this other stuff ought to be private?
     void Reset();
     
-    FTransaction* CurrentTransaction{nullptr};
+	// We defer allocating FTransactions at the top of the transaction stack.
+	// This allows us to make starting a transaction in the open a load, some math, and a store.
+	uint64 NumDeferredTransactions{0};
+    FTransaction* CurrentTransaction{nullptr}; 
 	FCallNest* CurrentNest{nullptr};
 
     FStackRange Stack;

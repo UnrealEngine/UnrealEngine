@@ -873,3 +873,27 @@ TEST_CASE("OpenAPI.TransOpenTransCloseAbortAbort")
 	REQUIRE(bGetsToD == true);
 	REQUIRE(!AutoRTFM::IsTransactional());
 }
+
+TEST_CASE("OpenAPI.DeferredStartTransactionOverflow")
+{
+	AutoRTFM::TransactThenOpen([&]
+	{
+		uint64 NestingCount = static_cast<uint64>(std::numeric_limits<uint16>::max()) + 42;
+		for (uint64 I = 0; I < NestingCount; ++I)
+		{
+			AutoRTFM::ForTheRuntime::StartTransaction();
+		}
+		for (uint64 I = 0; I < NestingCount; ++I)
+		{
+			if (!!(I % 2))
+			{
+				AutoRTFM::ForTheRuntime::CommitTransaction();
+			}
+			else
+			{
+				AutoRTFM::AbortTransaction();
+				AutoRTFM::ForTheRuntime::ClearTransactionStatus();
+			}
+		}
+	});
+}
