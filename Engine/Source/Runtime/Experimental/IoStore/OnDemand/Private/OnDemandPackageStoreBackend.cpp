@@ -115,7 +115,7 @@ FIoStatus FOnDemandPackageStoreBackend::Unmount(const FString& ContainerName)
 	});
 	check(NumRemoved <= 1);
 
-	bNeedsUpdate = NumRemoved > 0;
+	bNeedsUpdate = true;
 	return NumRemoved == 0 ? EIoErrorCode::NotFound : EIoErrorCode::Ok;
 }
 
