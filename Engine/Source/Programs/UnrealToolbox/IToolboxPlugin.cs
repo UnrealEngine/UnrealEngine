@@ -38,9 +38,19 @@ namespace UnrealToolbox
 		IconSource Icon { get; }
 
 		/// <summary>
+		/// Refresh the state of this plugin. Called when the application is activated or focussed.
+		/// </summary>
+		void Refresh();
+
+		/// <summary>
 		/// Get the current status of this plugin
 		/// </summary>
 		TrayAppPluginStatus GetStatus();
+
+		/// <summary>
+		/// Determines if the plugin should be shown in the settings page
+		/// </summary>
+		bool HasSettingsPage();
 
 		/// <summary>
 		/// Create a settings page for this plugin

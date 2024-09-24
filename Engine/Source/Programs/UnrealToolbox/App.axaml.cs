@@ -169,6 +169,11 @@ namespace UnrealToolbox
 
 		private void TrayIcon_Click(object? sender, EventArgs e)
 		{
+			foreach(ITrayAppPlugin plugin in _serviceProvider.GetServices<ITrayAppPlugin>())
+			{
+				plugin.Refresh();
+			}
+
 			OpenSettings();
 		}
 

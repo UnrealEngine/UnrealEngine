@@ -1,15 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Diagnostics;
-using System.IO.Pipes;
-using System.Runtime.InteropServices;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using Avalonia.Controls;
 using EpicGames.Core;
 using FluentAvalonia.UI.Controls;
 using HordeAgent;
 using Microsoft.Win32;
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace UnrealToolbox.Plugins.HordeAgent
 {
@@ -34,6 +34,11 @@ namespace UnrealToolbox.Plugins.HordeAgent
 		public string Name => "Horde Agent";
 
 		public IconSource Icon => new SymbolIconSource() { Symbol = Symbol.People };
+
+		public bool IsEnabled { get; private set; }
+
+		public bool HasSettingsPage()
+			=> IsEnabled;
 
 		public Control CreateSettingsPage(SettingsContext context)
 			=> new HordeAgentSettingsPage(context, this);
@@ -68,12 +73,20 @@ namespace UnrealToolbox.Plugins.HordeAgent
 
 			DirectoryReference? settingsRoot = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.CommonApplicationData);
 			settingsRoot ??= DirectoryReference.GetCurrentDirectory();
-			_settingsFile = FileReference.Combine(settingsRoot, "Epic", "Horde", "TrayApp", "Settings.json");
+			_settingsFile = FileReference.Combine(settingsRoot, "Epic", "Horde", "Agent", "Toolbox.json");
 
 			LoadSettings();
 
 			_clientTask = BackgroundTask.StartNew(StatusTaskAsync);
 			_tickPauseStateTask = BackgroundTask.StartNew(ctx => TickPauseStateAsync(ctx));
+		}
+
+		public void Refresh()
+		{
+			if (OperatingSystem.IsWindows())
+			{
+				IsEnabled = Registry.GetValue("HKEY_LOCAL_MACHINE\\SOFTWARE\\Epic Games\\Horde\\Agent", "Installed", null) != null;
+			}
 		}
 
 		static JsonSerializerOptions GetJsonSerializerOptions()
@@ -142,9 +155,12 @@ namespace UnrealToolbox.Plugins.HordeAgent
 
 		public void PopulateContextMenu(NativeMenu contextMenu)
 		{
-			NativeMenuItem enrollMenuItem = new NativeMenuItem("Enroll with Server...");
-			enrollMenuItem.Click += (s, e) => EnrollWithServer();
-			contextMenu.Items.Add(enrollMenuItem);
+			if (IsEnabled)
+			{
+				NativeMenuItem enrollMenuItem = new NativeMenuItem("Enroll with Server...");
+				enrollMenuItem.Click += (s, e) => EnrollWithServer();
+				contextMenu.Items.Add(enrollMenuItem);
+			}
 		}
 
 		public async ValueTask DisposeAsync()

@@ -49,6 +49,9 @@ namespace UnrealToolbox.Plugins.HordeProxy
 			_serverTask = BackgroundTask.StartNew(RunServerAsync);
 		}
 
+		public bool HasSettingsPage()
+			=> true;
+
 		public Control CreateSettingsPage(SettingsContext context)
 			=> new HordeProxySettingsPage(this);
 
@@ -78,6 +81,10 @@ namespace UnrealToolbox.Plugins.HordeProxy
 		{
 			_hordeClientProvider.OnStateChanged -= OnStateChanged;
 			await _serverTask.DisposeAsync();
+		}
+
+		public void Refresh()
+		{
 		}
 
 		void OnStateChanged()
