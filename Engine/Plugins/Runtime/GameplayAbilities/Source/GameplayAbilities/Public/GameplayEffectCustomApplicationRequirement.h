@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "UObject/Object.h"
 #include "GameplayEffectCustomApplicationRequirement.generated.h"
 
 struct FGameplayEffectSpec;
@@ -13,10 +13,9 @@ class UAbilitySystemComponent;
 UCLASS(BlueprintType, Blueprintable, Abstract)
 class GAMEPLAYABILITIES_API UGameplayEffectCustomApplicationRequirement : public UObject
 {
+	GENERATED_BODY()
 
 public:
-	GENERATED_UCLASS_BODY()
-	
 	/** Return whether the gameplay effect should be applied or not */
 	UFUNCTION(BlueprintNativeEvent, Category="Calculation")
 	bool CanApplyGameplayEffect(const UGameplayEffect* GameplayEffect, const FGameplayEffectSpec& Spec, UAbilitySystemComponent* ASC) const;

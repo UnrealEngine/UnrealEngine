@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "UObject/Object.h"
 #include "GameplayEffectComponent.generated.h"
 
 struct FActiveGameplayEffect;
