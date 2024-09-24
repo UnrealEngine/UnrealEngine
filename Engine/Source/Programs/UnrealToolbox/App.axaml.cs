@@ -4,12 +4,14 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
 using Avalonia.Threading;
 using EpicGames.Core;
 using UnrealToolbox.Plugins.HordeAgent;
 using UnrealToolbox.Plugins.HordeProxy;
 using Microsoft.Extensions.DependencyInjection;
+using DesktopNotifications;
 
 namespace UnrealToolbox
 {
@@ -40,6 +42,9 @@ namespace UnrealToolbox
 			serviceCollection.AddSingleton<ITrayAppHost>(this);
 			serviceCollection.AddSingleton<SelfUpdateService>();
 
+			serviceCollection.AddSingleton<ToolboxNotificationManager>();
+			serviceCollection.AddSingleton<IToolboxNotificationManager, ToolboxNotificationManager>(sp => sp.GetRequiredService<ToolboxNotificationManager>());
+
 			// Configure plugins
 			serviceCollection.AddSingleton<ITrayAppPlugin, HordeAgentPlugin>();
 			serviceCollection.AddSingleton<ITrayAppPlugin, HordeProxyPlugin>();
@@ -66,6 +71,9 @@ namespace UnrealToolbox
 			SelfUpdateService selfUpdateService = _serviceProvider.GetRequiredService<SelfUpdateService>();
 			selfUpdateService.OnUpdateReady += UpdateReady;
 			selfUpdateService.Start();
+
+			ToolboxNotificationManager notificationManager = _serviceProvider.GetRequiredService<ToolboxNotificationManager>();
+			notificationManager.Start();
 		}
 
 		private void UpdateReady()
@@ -217,10 +225,18 @@ namespace UnrealToolbox
 		{
 			TrayAppPluginState state = TrayAppPluginState.Undefined;
 			List<string> messages = new List<string>();
+			string? pluginName = null;
+			string? errorMessage = null; 
 
 			foreach (ITrayAppPlugin plugin in _serviceProvider.GetServices<ITrayAppPlugin>())
 			{
 				TrayAppPluginStatus status = plugin.GetStatus();
+				if (status.State == TrayAppPluginState.Error && !String.IsNullOrEmpty(status.NotificationMessage))
+				{
+					pluginName = plugin.Name;
+					errorMessage = status.NotificationMessage;
+				}
+
 				if (status.State >= state)
 				{
 					if (status.State > state)
@@ -244,6 +260,16 @@ namespace UnrealToolbox
 				_ => _normalIcon
 			};
 			trayIcon.ToolTipText = String.Join("\n", messages);
+
+			// Notify on errors
+			if (!String.IsNullOrEmpty(errorMessage))
+			{
+				IToolboxNotificationManager? notifications = _serviceProvider.GetService<IToolboxNotificationManager>();
+				if (notifications != null)
+				{
+					notifications.ShowNotification(pluginName ?? "Status Error", errorMessage);
+				}
+			}
 		}
 	}
 }

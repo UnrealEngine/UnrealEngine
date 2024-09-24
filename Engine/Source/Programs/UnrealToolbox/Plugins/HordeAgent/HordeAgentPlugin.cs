@@ -189,7 +189,7 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			if (!status.Healthy)
 			{
 				string message = String.IsNullOrEmpty(status.Detail) ? "Error. Check logs." : status.Detail.Length > 100 ? status.Detail.Substring(0, 100) : status.Detail;
-				_status = new TrayAppPluginStatus(TrayAppPluginState.Error, message);
+				_status = new TrayAppPluginStatus(TrayAppPluginState.Error, message, message);
 			}
 			else if (status.NumLeases > 0)
 			{
@@ -442,10 +442,10 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			AgentMessageBuffer message = new AgentMessageBuffer();
 			using (NamedPipeClientStream pipeClient = new NamedPipeClientStream(".", AgentMessagePipe.PipeName, PipeDirection.InOut))
 			{
-				SetStatus(new AgentStatusMessage(false, 0, "Connecting to agent..."));
+				SetStatus(new AgentStatusMessage(true, 0, "Connecting to agent..."));
 				await pipeClient.ConnectAsync(cancellationToken);
 
-				SetStatus(new AgentStatusMessage(false, 0, "Waiting for status update."));
+				SetStatus(new AgentStatusMessage(true, 0, "Waiting for status update."));
 				for (; ; )
 				{
 					Task idleChangeTask = _enabledChangedEvent.Task;
