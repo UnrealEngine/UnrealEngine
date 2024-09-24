@@ -4155,22 +4155,28 @@ private:
 
     //-------------------------------------------------------------------------------------------------
     // insert "OnChange" hook for each member variable of anything that
-    // subclasses /Verse.org/ParameterCollections/parameter_collection
-    bool IsParameterCollectionSubclass(const CClass* Class)
+    // implements /Verse.org/Native/property_changed_interface
+    bool IsPropertyChangedInterfaceSubclass(const CClass* Class)
     {
-        for (const CClass* Super = Class->_Superclass; Super; Super = Super->_Superclass)
+        for (const CClass* Super = Class; Super; Super = Super->_Superclass)
         {
-            const CUTF8String P = Super->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
-            if (P == "/Verse.org/ParameterCollections/parameter_collection")
+            for (const CInterface* SuperInterface : Super->_SuperInterfaces)
             {
-                return true;
+                if (SuperInterface)
+                {
+                    const CUTF8String P = SuperInterface->GetScopePath('/', CScope::EPathMode::PrefixSeparator);
+                    if (P == "/Verse.org/Native/property_changed_interface")
+                    {
+                        return true;
+                    }
+                }
             }
         }
 
         return false;
     }
 
-    TSPtr<CExprInvocation> MakeParameterCollectionOnChangeFuncInvocation(const CUTF8String& VarName, TSPtr<CExpressionBase> CalleeContext)
+    TSPtr<CExprInvocation> MakePropertyChangedInterfaceFuncInvocation(const CUTF8String& VarName, TSPtr<CExpressionBase> CalleeContext)
     {
         auto Callee = TSRef<CExprIdentifierUnresolved>::New(_Program->GetSymbols()->AddChecked("OnPropertyChangedFromVerse"));
         Callee->_bAllowUnrestrictedAccess = true;
@@ -4179,12 +4185,12 @@ private:
         return TSPtr<CExprInvocation>::New(CExprInvocation::EBracketingStyle::Parentheses, Move(Callee), Move(Arg));
     }
 
-    bool IsParameterCollectionClassVar(const CDataDefinition& Data)
+    bool IsPropertyChangedInterfaceClassVar(const CDataDefinition& Data)
     {
         return Data.IsVar() && !Data.IsNative();
     }
 
-    void TrySynthesizeParameterCollectionVarOnChangeHooks(CClass* Class,
+    void TrySynthesizePropertyChangedInterfaceVarOnChangeHooks(CClass* Class,
                                                           const TSRef<CExprClassDefinition>& ClassDefinition,
                                                           const SExprCtx& ExprCtx,
                                                           const EStructOrClass StructOrClass)
@@ -4197,7 +4203,7 @@ private:
         ULANG_ENSURE(StructOrClass == EStructOrClass::Class);
         ULANG_ENSURE(_CurrentTaskPhase >= Deferred_ValidateAttributes);
 
-        if (!IsParameterCollectionSubclass(Class))
+        if (!IsPropertyChangedInterfaceSubclass(Class))
         {
             return;
         }
@@ -4206,7 +4212,7 @@ private:
         for (TSRef<CExpressionBase> ClassMember : ClassDefinition->Members())
         {
             auto DataDef = AsNullable<CExprDataDefinition>(ClassMember);
-            if (!DataDef || !IsParameterCollectionClassVar(*DataDef->_DataMember))
+            if (!DataDef || !IsPropertyChangedInterfaceClassVar(*DataDef->_DataMember))
             {
                 continue;
             }
@@ -4222,7 +4228,7 @@ private:
 
             const CUTF8String VarName = DataDef->_DataMember->GetName().AsString();
 
-            TSPtr<CExpressionBase> FuncBody = MakeParameterCollectionOnChangeFuncInvocation(VarName, nullptr);
+            TSPtr<CExpressionBase> FuncBody = MakePropertyChangedInterfaceFuncInvocation(VarName, nullptr);
 
             // we prefix the OnChanged function name with "___ParameterCollection_" to avoid naming collisions with potential
             // user-defined functions
@@ -4604,7 +4610,7 @@ private:
                 }
 
 				ValidateClassUniqueAttribute(Class, DefinitionAst);
-                TrySynthesizeParameterCollectionVarOnChangeHooks(Class, DefinitionAst, ExprCtx, StructOrClass);
+                TrySynthesizePropertyChangedInterfaceVarOnChangeHooks(Class, DefinitionAst, ExprCtx, StructOrClass);
             });
         }
         else // StructOrClass == EStructOrClass::Struct
@@ -16422,7 +16428,7 @@ private:
     }
   
     //-------------------------------------------------------------------------------------------------
-    TSPtr<CExprIdentifierData> FindParameterCollectionVarLhs(TSPtr<CExprAssignment> Assignment)
+    TSPtr<CExprIdentifierData> FindPropertyInterfaceChangedVarLhs(TSPtr<CExprAssignment> Assignment)
     {
         auto ExprSet = AsNullable<CExprSet>(Assignment->Lhs());
         if (!ExprSet)
@@ -16436,7 +16442,7 @@ private:
         }
 
         auto IdentifierData = AsNullable<CExprIdentifierData>(PtrToRef->Operand());
-        if (!IdentifierData || !IsParameterCollectionClassVar(IdentifierData->_DataDefinition))
+        if (!IdentifierData || !IsPropertyChangedInterfaceClassVar(IdentifierData->_DataDefinition))
         {
             return {};
         }
@@ -16448,7 +16454,7 @@ private:
         }
 
         const CClassDefinition* Class = static_cast<const CClassDefinition*>(Scope.ScopeAsDefinition());
-        if (!IsParameterCollectionSubclass(Class))
+        if (!IsPropertyChangedInterfaceSubclass(Class))
         {
             return {};
         }
@@ -16458,8 +16464,8 @@ private:
 
     TSPtr<CExpressionBase> TryAnalyzeParameterCollectionVarAssignment(TSPtr<CExprAssignment> Assignment, const SExprCtx& ExprCtx)
     {
-        TSPtr<CExprIdentifierData> ParameterCollectionVarLhs = FindParameterCollectionVarLhs(Assignment);
-        if (!ParameterCollectionVarLhs)
+        TSPtr<CExprIdentifierData> PropertyInterfaceChangedVarLhs = FindPropertyInterfaceChangedVarLhs(Assignment);
+        if (!PropertyInterfaceChangedVarLhs)
         {
             return nullptr;
         }
@@ -16487,19 +16493,19 @@ private:
             AssignmentVSTNode->AddMapping(Expr);
         };
 
-        TSPtr<CExpressionBase> MaybeObj = ParameterCollectionVarLhs->Context();
+        TSPtr<CExpressionBase> MaybeObj = PropertyInterfaceChangedVarLhs->Context();
         TSPtr<CExprCodeBlock> Block = MakeCodeBlock();                                     // block:
         MapAssignmentVSTNodeTo(Block);
         {
             // Note: Obj may have a reference type, if it is itself (projected
             // from) a var.  The local Context should store the object (pointer)
             // itself, not a reference to it.  This is okay because
-            // FindParameterCollectionVarLhs only accepts classes, not structs.
+            // FindPropertyInterfaceChangedVarLhs only accepts classes, not structs.
             TSPtr<CExprIdentifierData> MaybeContext;
             if (MaybeObj)
             {
                 MaybeContext = MakeFreshLocal(*Block, ToValue(MaybeObj.AsRef()));          //    Context := Obj
-                ParameterCollectionVarLhs->SetContext(MaybeContext);
+                PropertyInterfaceChangedVarLhs->SetContext(MaybeContext);
             }
 
             TSPtr<CExprIdentifierData> Result;                                             //    R := set Context.X = Y
@@ -16513,8 +16519,8 @@ private:
 
             TSPtr<CExpressionBase> HookCall;                                               //    Context.OnPropertyChangedFromVerse("X")
             {
-                HookCall = MakeParameterCollectionOnChangeFuncInvocation(
-                    ParameterCollectionVarLhs->_DataDefinition.GetName().AsString(), MaybeContext
+                HookCall = MakePropertyChangedInterfaceFuncInvocation(
+                    PropertyInterfaceChangedVarLhs->_DataDefinition.GetName().AsString(), MaybeContext
                 );
                 MapAssignmentVSTNodeTo(HookCall);
 
