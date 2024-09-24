@@ -134,6 +134,10 @@ struct FAnimNextGraphOutlinerData : public FAnimNextAssetEntryOutlinerData
 UCLASS()
 class UAnimNextAssetWorkspaceAssetUserData : public UAssetUserData
 {
+public:
+	virtual bool IsEditorOnly() const override { return true; }
+
+private:
 	GENERATED_BODY()
 
 	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
