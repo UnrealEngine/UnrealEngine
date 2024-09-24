@@ -5,6 +5,8 @@
 #include "Algo/Accumulate.h"
 #include "Algo/AllOf.h"
 #include "Algo/NoneOf.h"
+#include "AutoRTFM/AutoRTFM.h"
+#include "Containers/AnsiString.h"
 #include "Containers/StringConv.h"
 #include "Containers/StringView.h"
 #include "CoreGlobals.h"
@@ -23,7 +25,7 @@
 #include "Serialization/CompactBinarySerialization.h"
 #include "Serialization/CompactBinaryValue.h"
 #include "Serialization/VarInt.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "Templates/Function.h"
 #include <cstdarg>
 
 void VARARGS StaticFailDebug (const TCHAR* Error, const ANSICHAR* Expression, const ANSICHAR* File, int32 Line, bool bIsEnsure, void* ProgramCounter, const TCHAR* DescriptionFormat, ...);
@@ -652,6 +654,60 @@ void FLogRecord::FormatMessageTo(FWideStringBuilderBase& Out) const
 namespace UE::Logging::Private
 {
 
+thread_local FLogContext* LogContextHead = nullptr;
+thread_local FLogContext* LogContextTail = nullptr;
+
+FLogContext::FLogContext(const FLogField& InField)
+: Prev(LogContextTail)
+{
+	(Prev ? Prev->Next : LogContextHead) = this;
+	LogContextTail = this;
+
+	const FUtf8StringView Name = InField.Name;
+
+	TCbWriter<256> Writer;
+	Writer.SetName(Name);
+	if (InField.WriteValue)
+	{
+		InField.WriteValue(Writer, InField.Value);
+	}
+	else
+	{
+		Writer.AddNull();
+	}
+	Field = Writer.Save();
+	Field.MakeOwned();
+
+	for (FLogContext* Node = Prev; Node; Node = Node->Prev)
+	{
+		if (Node->Field.GetName().Equals(Name))
+		{
+			Node->bDisabledByNewerContext = true;
+			bDisabledOlderContext = true;
+		}
+	}
+}
+
+FLogContext::~FLogContext()
+{
+	(Prev ? Prev->Next : LogContextHead) = Next;
+	(Next ? Next->Prev : LogContextTail) = Prev;
+
+	if (bDisabledOlderContext)
+	{
+		const FUtf8StringView Name = Field.GetName();
+		for (FLogContext* Node = Prev; Node; Node = Node->Prev)
+		{
+			if (Node->Field.GetName().Equals(Name))
+			{
+				Node->bDisabledByNewerContext = false;
+			}
+		}
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 class FLogTemplateFieldIterator
 {
 public:
@@ -734,13 +790,16 @@ FORCENOINLINE static FCbObject SerializeLogFields(
 	const FLogField* Fields,
 	const int32 FieldCount)
 {
-	if (FieldCount == 0)
+	const bool bHasContext = !!LogContextHead;
+	if (FieldCount == 0 && !bHasContext)
 	{
 		return FCbObject();
 	}
 
 	TCbWriter<1024> Writer;
 	Writer.BeginObject();
+
+	TArray<FAnsiString, TInlineAllocator<16>> FieldNames;
 
 	// Anonymous. Extract names from Template.
 	if (!Fields->Name)
@@ -750,7 +809,12 @@ FORCENOINLINE static FCbObject SerializeLogFields(
 		{
 			check(It);
 			const auto Name = StringCast<ANSICHAR>(It.GetName().GetData(), It.GetName().Len());
-			Fields->WriteValue(Writer.SetName(MakeStringView(Name.Get(), Name.Length())), Fields->Value);
+			const FAnsiStringView NameView(Name.Get(), Name.Length());
+			Fields->WriteValue(Writer.SetName(NameView), Fields->Value);
+			if (bHasContext)
+			{
+				FieldNames.Emplace(NameView);
+			}
 		}
 		check(!It);
 	}
@@ -760,7 +824,48 @@ FORCENOINLINE static FCbObject SerializeLogFields(
 		for (const FLogField* FieldsEnd = Fields + FieldCount; Fields != FieldsEnd; ++Fields)
 		{
 			Fields->WriteValue(Writer.SetName(Fields->Name), Fields->Value);
+			if (bHasContext)
+			{
+				FieldNames.Emplace(Fields->Name);
+			}
 		}
+	}
+
+	if (bHasContext)
+	{
+		TBitArray<> ActiveContext;
+		int32 ContextIndex = 0;
+
+		// Traverse contexts backward and activate any which have a name that has not been seen yet.
+		for (FLogContext* Node = LogContextTail; Node; Node = Node->Prev)
+		{
+			if (!Node->bDisabledByNewerContext)
+			{
+				const FUtf8StringView NodeName = Node->Field.GetName();
+				ActiveContext.Add(!FieldNames.FindByPredicate([NodeName](FAnsiStringView Name) { return NodeName.Equals(Name); }));
+				++ContextIndex;
+			}
+		}
+
+		// Traverse contexts forward and copy any which were activated above.
+		for (FLogContext* Node = LogContextHead; Node; Node = Node->Next)
+		{
+			if (!Node->bDisabledByNewerContext && ActiveContext[--ContextIndex])
+			{
+				Writer.AddField(Node->Field.GetName(), Node->Field);
+			}
+		}
+
+		// Traverse contexts forward and build an array of names in $Contexts.
+		Writer.BeginArray(ANSITEXTVIEW("$Contexts"));
+		for (FLogContext* Node = LogContextHead; Node; Node = Node->Next)
+		{
+			if (!Node->bDisabledByNewerContext)
+			{
+				Writer.AddString(Node->Field.GetName());
+			}
+		}
+		Writer.EndArray();
 	}
 
 	Writer.EndObject();
@@ -1032,7 +1137,34 @@ FORCENOINLINE static FCbObject SerializeBasicLogMessage(const FStaticBasicLogRec
 
 	TCbWriter<512> Writer;
 	Writer.BeginObject();
-	Writer.AddString(ANSITEXTVIEW("Message"), Message);
+
+	const FUtf8StringView MessageName = UTF8TEXTVIEW("Message");
+	Writer.AddString(MessageName, Message);
+
+	if (LogContextHead)
+	{
+		// Traverse contexts forward and copy any that Message did not override.
+		for (FLogContext* Node = LogContextHead; Node; Node = Node->Next)
+		{
+			const FUtf8StringView Name = Node->Field.GetName();
+			if (!Node->bDisabledByNewerContext && !Name.Equals(MessageName))
+			{
+				Writer.AddField(Name, Node->Field);
+			}
+		}
+
+		// Traverse contexts forward and build an array of names in $Contexts.
+		Writer.BeginArray(ANSITEXTVIEW("$Contexts"));
+		for (FLogContext* Node = LogContextHead; Node; Node = Node->Next)
+		{
+			if (!Node->bDisabledByNewerContext)
+			{
+				Writer.AddString(Node->Field.GetName());
+			}
+		}
+		Writer.EndArray();
+	}
+
 	Writer.EndObject();
 	return Writer.Save().AsObject();
 }
@@ -1057,19 +1189,7 @@ static void BasicLogV(const FLogCategoryBase& Category, const FStaticBasicLogRec
 		Record.SetVerbosity(Log->Verbosity);
 		Record.SetTime(FLogTime::Now());
 
-		FOutputDevice* OutputDevice = nullptr;
-		switch (Log->Verbosity)
-		{
-		case ELogVerbosity::Error:
-		case ELogVerbosity::Warning:
-		case ELogVerbosity::Display:
-		case ELogVerbosity::SetColor:
-			OutputDevice = GWarn;
-			break;
-		default:
-			break;
-		}
-		(OutputDevice ? OutputDevice : GLog)->SerializeRecord(Record);
+		DispatchStaticLogRecord(*Log, Record);
 	}
 	else
 	{
@@ -1127,6 +1247,18 @@ namespace UE
 void DispatchDynamicLogRecord(const FLogRecord& Record)
 {
 	Logging::Private::DispatchLogRecord(Record);
+}
+
+void VisitLogContext(TFunctionRef<void (const FCbField&)> Visitor)
+{
+	using namespace UE::Logging::Private;
+	for (const FLogContext* Node = LogContextHead; Node; Node = Node->Next)
+	{
+		if (!Node->bDisabledByNewerContext)
+		{
+			Visitor(Node->Field);
+		}
+	}
 }
 
 } // UE

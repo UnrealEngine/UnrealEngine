@@ -19,6 +19,7 @@
 #include <type_traits>
 
 class FTextFormat;
+template <typename FuncType> class TFunctionRef;
 
 #define UE_API CORE_API
 
@@ -105,6 +106,24 @@ class FTextFormat;
 /** Expands to a structured log value. UE_LOGFMT_VALUE(Value) */
 #define UE_LOGFMT_VALUE(Value) Value
 
+/**
+ * Registers a context on the calling thread, by name, with an optional value.
+ *
+ * The optional value can be anything that serializes to compact binary using FCbWriter or SerializeForLog.
+ * Context is unregistered when it goes out of scope.
+ * Context is overridden by a newer context with the same name.
+ * Context is overridden by a field of the same name in the log record.
+ * Context is copied to FLogRecord::Fields for every log record created in the lifetime of the context.
+ * Context names are written to FLogRecord::Fields in an array named $Context.
+ * Contexts can be visited by calling VisitLogContext.
+ *
+ * Examples:
+ * UE_LOG_CONTEXT("Loading");
+ * UE_LOG_CONTEXT("Count", 123.0);
+ * UE_LOG_CONTEXT("Asset", FAssetLog(AssetPath));
+ */
+#define UE_LOG_CONTEXT(Name, ...) ::UE::Logging::Private::FLogContext ANONYMOUS_VARIABLE(LogContext_)(Name, ##__VA_ARGS__)
+
 #else // #if !NO_LOGGING
 
 #define UE_LOGFMT(...)
@@ -117,6 +136,8 @@ class FTextFormat;
 
 #define UE_LOGFMT_FIELD(Name, Value)
 #define UE_LOGFMT_VALUE(Value)
+
+#define UE_LOG_CONTEXT(Name, Value)
 
 #endif
 
@@ -217,8 +238,17 @@ private:
  * Dynamic dispatch bypasses many optimizations provided by the macros.
  * Anything pointed to by the record MUST remain valid until threaded logs have been flushed.
  * Filtering by category or verbosity is the responsibility of the caller.
+ * Active log contexts will not be added to this record. If they are needed that is the responsibility of the caller.
  */
 UE_API void DispatchDynamicLogRecord(const FLogRecord& Record);
+
+/**
+ * Advanced function to visit the log contexts for the calling thread.
+ *
+ * Invokes the visitor once for each context, in order from the oldest context added on this thread to the newest.
+ * If there are multiple contexts with the same name, only the newest will be visited.
+ */
+UE_API void VisitLogContext(TFunctionRef<void (const FCbField&)> Visitor);
 
 /**
  * Serializes the value to be used in a log message.
@@ -393,14 +423,14 @@ struct FLogFieldCreator
 	template <typename ValueType, typename... FieldArgTypes, std::enable_if_t<ValueCount<ValueType>>* = nullptr>
 	inline static void Create(FLogField* Fields, const ValueType& Value, FieldArgTypes&&... FieldArgs)
 	{
-		new(Fields) FLogField{nullptr, &Value, FLogField::Write<std::remove_reference_t<ValueType>>};
+		new(Fields) FLogField{nullptr, &Value, FLogField::Write<ValueType>};
 		Create(Fields + 1, (FieldArgTypes&&)FieldArgs...);
 	}
 
 	template <typename NameType, typename ValueType, typename... FieldArgTypes>
 	inline static void Create(FLogField* Fields, TLogFieldName<NameType> Name, const ValueType& Value, FieldArgTypes&&... FieldArgs)
 	{
-		new(Fields) FLogField{Name.Name, &Value, FLogField::Write<std::remove_reference_t<ValueType>>};
+		new(Fields) FLogField{Name.Name, &Value, FLogField::Write<ValueType>};
 		Create(Fields + 1, (FieldArgTypes&&)FieldArgs...);
 	}
 };
@@ -473,6 +503,32 @@ inline void LogIfActive(const LogCategoryType& Category, const LogRecordType& Lo
 		}
 	}
 }
+
+struct FLogContext
+{
+	inline explicit FLogContext(const ANSICHAR* Name)
+		: FLogContext({Name, nullptr, nullptr})
+	{
+	}
+
+	template <typename ValueType>
+	inline explicit FLogContext(const ANSICHAR* Name, const ValueType& Value)
+		: FLogContext({Name, &Value, FLogField::Write<ValueType>})
+	{
+	}
+
+	UE_API explicit FLogContext(const FLogField& Field);
+	UE_API ~FLogContext();
+
+	FLogContext(const FLogContext&) = delete;
+	FLogContext& operator=(const FLogContext&) = delete;
+
+	FCbField Field;
+	FLogContext* Next = nullptr;
+	FLogContext* Prev = nullptr;
+	bool bDisabledByNewerContext = false;
+	bool bDisabledOlderContext = false;
+};
 
 } // UE::Logging::Private
 
