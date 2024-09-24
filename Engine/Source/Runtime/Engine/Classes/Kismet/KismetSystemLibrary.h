@@ -1063,6 +1063,21 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	static ENGINE_API bool BoxOverlapActors(const UObject* WorldContextObject, const FVector BoxPos, FVector BoxExtent, const TArray<TEnumAsByte<EObjectTypeQuery> > & ObjectTypes, UClass* ActorClassFilter, const TArray<AActor*>& ActorsToIgnore, TArray<class AActor*>& OutActors);
 
 	/**
+	 * Returns an array of actors that overlap the given axis-aligned box.
+	 * @param WorldContext	World context
+	 * @param BoxPos		Center of box.
+	 * @param BoxExtent		Extents of box.
+	 * @param Orientation	Orientation of the box.
+	 * @param Filter		Option to restrict results to only static or only dynamic.  For efficiency.
+	 * @param ClassFilter	If set, will only return results of this class or subclasses of it.
+	 * @param ActorsToIgnore		Ignore these actors in the list
+	 * @param OutActors		Returned array of actors. Unsorted.
+	 * @return				true if there was an overlap that passed the filters, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Collision", meta=(WorldContext="WorldContextObject", AutoCreateRefTerm="ActorsToIgnore", DisplayName="Box Overlap Actors With Orientation"))
+	static ENGINE_API bool BoxOverlapActorsWithOrientation(const UObject* WorldContextObject, const FVector BoxPos, FVector BoxExtent, FRotator Orientation, const TArray<TEnumAsByte<EObjectTypeQuery> > & ObjectTypes, UClass* ActorClassFilter, const TArray<AActor*>& ActorsToIgnore, TArray<class AActor*>& OutActors);
+
+	/**
 	 * Returns an array of components that overlap the given axis-aligned box.
 	 * @param WorldContext	World context
 	 * @param BoxPos		Center of box.
@@ -1075,6 +1090,21 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 */
 	UFUNCTION(BlueprintCallable, Category="Collision", meta=(WorldContext="WorldContextObject", AutoCreateRefTerm="ActorsToIgnore", DisplayName="Box Overlap Components"))
 	static ENGINE_API bool BoxOverlapComponents(const UObject* WorldContextObject, const FVector BoxPos, FVector Extent, const TArray<TEnumAsByte<EObjectTypeQuery> > & ObjectTypes, UClass* ComponentClassFilter, const TArray<AActor*>& ActorsToIgnore, TArray<class UPrimitiveComponent*>& OutComponents);
+
+	/**
+	 * Returns an array of components that overlap the given box.
+	 * @param WorldContext	World context
+	 * @param BoxPos		Center of box.
+	 * @param Extent		Extents of box.
+	 * @param Orientation	Orientation of the box.
+	 * @param Filter		Option to restrict results to only static or only dynamic.  For efficiency.
+	 * @param ClassFilter	If set, will only return results of this class or subclasses of it.
+	 * @param ActorsToIgnore		Ignore these actors in the list
+	 * @param OutActors		Returned array of actors. Unsorted.
+	 * @return				true if there was an overlap that passed the filters, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Collision", meta=(WorldContext="WorldContextObject", AutoCreateRefTerm="ActorsToIgnore", DisplayName="Box Overlap Components With Rotation"))
+	static ENGINE_API bool BoxOverlapComponentsWithOrientation(const UObject* WorldContextObject, const FVector BoxPos, FVector Extent, FRotator Orientation, const TArray<TEnumAsByte<EObjectTypeQuery> > & ObjectTypes, UClass* ComponentClassFilter, const TArray<AActor*>& ActorsToIgnore, TArray<class UPrimitiveComponent*>& OutComponents);
 
 
 	/**
@@ -1093,6 +1123,22 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	static ENGINE_API bool CapsuleOverlapActors(const UObject* WorldContextObject, const FVector CapsulePos, float Radius, float HalfHeight, const TArray<TEnumAsByte<EObjectTypeQuery> > & ObjectTypes, UClass* ActorClassFilter, const TArray<AActor*>& ActorsToIgnore, TArray<class AActor*>& OutActors);
 
 	/**
+	 * Returns an array of actors that overlap the given capsule.
+	 * @param WorldContext	World context
+	 * @param CapsulePos	Center of the capsule.
+	 * @param Radius		Radius of capsule hemispheres and radius of center cylinder portion.
+	 * @param HalfHeight	Half-height of the capsule (from center of capsule to tip of hemisphere.
+	 * @param Orientation	Orientation of the box.
+	 * @param Filter		Option to restrict results to only static or only dynamic.  For efficiency.
+	 * @param ClassFilter	If set, will only return results of this class or subclasses of it.
+	 * @param ActorsToIgnore		Ignore these actors in the list
+	 * @param OutActors		Returned array of actors. Unsorted.
+	 * @return				true if there was an overlap that passed the filters, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Collision", meta=(WorldContext="WorldContextObject", AutoCreateRefTerm="ActorsToIgnore", DisplayName="Capsule Overlap Actors With Orientation"))
+	static ENGINE_API bool CapsuleOverlapActorsWithOrientation(const UObject* WorldContextObject, const FVector CapsulePos, float Radius, float HalfHeight, FRotator Orientation, const TArray<TEnumAsByte<EObjectTypeQuery> > & ObjectTypes, UClass* ActorClassFilter, const TArray<AActor*>& ActorsToIgnore, TArray<class AActor*>& OutActors);
+
+	/**
 	 * Returns an array of components that overlap the given capsule.
 	 * @param WorldContext	World context
 	 * @param CapsulePos	Center of the capsule.
@@ -1107,6 +1153,21 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintCallable, Category="Collision", meta=(WorldContext="WorldContextObject", AutoCreateRefTerm="ActorsToIgnore", DisplayName="Capsule Overlap Components") )
 	static ENGINE_API bool CapsuleOverlapComponents(const UObject* WorldContextObject, const FVector CapsulePos, float Radius, float HalfHeight, const TArray<TEnumAsByte<EObjectTypeQuery> > & ObjectTypes, UClass* ComponentClassFilter, const TArray<AActor*>& ActorsToIgnore, TArray<class UPrimitiveComponent*>& OutComponents);
 
+	/**
+	 * Returns an array of components that overlap the given capsule.
+	 * @param WorldContext	World context
+	 * @param CapsulePos	Center of the capsule.
+	 * @param Radius		Radius of capsule hemispheres and radius of center cylinder portion.
+	 * @param HalfHeight	Half-height of the capsule (from center of capsule to tip of hemisphere.
+	 * @param Orientation	Orientation of the box.
+	 * @param Filter		Option to restrict results to only static or only dynamic.  For efficiency.
+	 * @param ClassFilter	If set, will only return results of this class or subclasses of it.
+	 * @param ActorsToIgnore		Ignore these actors in the list
+	 * @param OutActors		Returned array of actors. Unsorted.
+	 * @return				true if there was an overlap that passed the filters, false otherwise.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Collision", meta=(WorldContext="WorldContextObject", AutoCreateRefTerm="ActorsToIgnore", DisplayName="Capsule Overlap Components With Orietnation") )
+	static ENGINE_API bool CapsuleOverlapComponentsWithOrientation(const UObject* WorldContextObject, const FVector CapsulePos, float Radius, float HalfHeight, FRotator Orientation, const TArray<TEnumAsByte<EObjectTypeQuery> > & ObjectTypes, UClass* ComponentClassFilter, const TArray<AActor*>& ActorsToIgnore, TArray<class UPrimitiveComponent*>& OutComponents);
 
 	/**
 	 * Returns an array of actors that overlap the given component.
