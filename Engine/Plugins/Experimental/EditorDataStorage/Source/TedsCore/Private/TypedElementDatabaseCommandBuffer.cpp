@@ -55,6 +55,34 @@ namespace UE::Editor::DataStorage::Legacy
 		return PendingColumns.Contains(PendingColumnMappingKey(Row, ColumnType));
 	}
 
+	void FCommandBuffer::ListColumns(RowHandle Row, ColumnListCallbackRef Callback) const
+	{
+		for (const TPair<PendingColumnMappingKey, void*>& Column : PendingColumns)
+		{
+			if (Column.Key.Key == Row)
+			{
+				if (const UScriptStruct* ColumnType = Column.Key.Value.Get())
+				{
+					Callback(*ColumnType);
+				}
+			}
+		}
+	}
+
+	void FCommandBuffer::ListColumns(RowHandle Row, ColumnListWithDataCallbackRef Callback)
+	{
+		for (const TPair<PendingColumnMappingKey, void*>& Column : PendingColumns)
+		{
+			if (Column.Key.Key == Row)
+			{
+				if (const UScriptStruct* ColumnType = Column.Key.Value.Get())
+				{
+					Callback(Column.Value, *ColumnType);
+				}
+			}
+		}
+	}
+
 	void FCommandBuffer::Clear(RowHandle Row)
 	{
 		for (TMap<PendingColumnMappingKey, void*>::TIterator It = PendingColumns.CreateIterator(); It; ++It)

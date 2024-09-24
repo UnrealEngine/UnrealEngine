@@ -28,6 +28,10 @@ namespace UE::Editor::DataStorage
 			void* GetQueuedDataColumn(RowHandle Row, const UScriptStruct* ColumnType);
 			/** Returns if the column on the provided row is pending processing. */
 			bool HasColumn(RowHandle Row, const UScriptStruct* ColumnType) const;
+			/** Returns a list of columns pending processing for a row.. */
+			void ListColumns(RowHandle Row, ColumnListCallbackRef Callback) const;
+			/** Returns a list of columns and their data addresses (can be null for tags) pending processing for a row.. */
+			void ListColumns(RowHandle Row, ColumnListWithDataCallbackRef Callback);
 			/** Clears all entries in the internal cache for the provided row. */
 			void Clear(RowHandle Row);
 	

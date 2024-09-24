@@ -874,7 +874,10 @@ void UEditorDataStorage::ListColumns(RowHandle Row, ColumnListCallbackRef Callba
 				};
 			Composition.Fragments.ExportTypes(CallbackWrapper);
 			Composition.Tags.ExportTypes(CallbackWrapper);
-
+		}
+		else
+		{
+			Environment->GetDirectDeferredCommands().ListColumns(Row, Callback);
 		}
 	}
 }
@@ -908,6 +911,10 @@ void UEditorDataStorage::ListColumns(RowHandle Row, ColumnListWithDataCallbackRe
 					return true;
 				});
 
+		}
+		else
+		{
+			Environment->GetDirectDeferredCommands().ListColumns(Row, Callback);
 		}
 	}
 }

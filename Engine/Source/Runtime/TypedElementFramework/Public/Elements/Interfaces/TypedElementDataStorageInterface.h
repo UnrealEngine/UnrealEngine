@@ -278,18 +278,28 @@ public:
 	template<UE::Editor::DataStorage::TDataColumnType ColumnTypeTemplate>
 	const ColumnTypeTemplate* GetColumn(RowHandle Row, const FName& Identifer) const;
 	
-	/** Determines if the provided row contains the collection of columns and tags. */
+	/** 
+	 * Determines if the provided row contains the collection of columns and tags.
+	 * Note that for rows that haven't been assigned yet it's not possible to check if a column exists as the table to check for hasn't
+	 * been assigned yet. In these cases a list of known additions will be checked as these will be added once the table is assigned.
+	 */
 	virtual bool HasColumns(RowHandle Row, TConstArrayView<const UScriptStruct*> ColumnTypes) const = 0;
 	virtual bool HasColumns(RowHandle Row, TConstArrayView<TWeakObjectPtr<const UScriptStruct>> ColumnTypes) const = 0;
 	template<UE::Editor::DataStorage::TColumnType... ColumnTypes>
 	bool HasColumns(RowHandle Row) const;
 
-	/** Lists the columns on a row. This includes data and tag columns. */
+	/** 
+	 * Lists the columns on a row. This includes data and tag columns.
+	 * Note that for rows that haven't been assigned yet it's not possible to return the full list as no table has been assigned yet.
+	 * In these cases a list of known additions will be returned as these will be added once the table is assigned.
+	 */
 	virtual void ListColumns(RowHandle Row, ColumnListCallbackRef Callback) const = 0;
 
 	/** 
 	 * Lists the column type and data on a row. This includes data and tag columns. Not all columns may have data so the data pointer in 
 	 * the callback can be null.
+	 * Note that for rows that haven't been assigned yet it's not possible to return the full list as no table has been assigned yet.
+	 * In these cases a list of known additions will be returned.
 	 */
 	virtual void ListColumns(RowHandle Row, ColumnListWithDataCallbackRef Callback) = 0;
 
