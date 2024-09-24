@@ -5603,13 +5603,13 @@ void AActor::IncrementalPreRegisterComponents()
 
 	UWorld* const World = GetWorld();
 	TInlineComponentArray<UActorComponent*> Components;
-	ForEachComponent<UActorComponent>(false, [World, &Components](UActorComponent* Component)
+	for (UActorComponent* Component : GetComponents())
 	{
 		if (Component->ShouldIncrementalPreRegister(World))
 		{
 			Components.Add(Component);
 		}
-	});
+	}
 
 	// No component found to pre-register
 	if (Components.IsEmpty())

@@ -2318,7 +2318,7 @@ bool UStaticMeshComponent::ShouldCreatePhysicsState() const
 bool UStaticMeshComponent::AllowsAsyncPhysicsStateCreationAndDestruction() const
 {
 	// Async physics state creation is supported for static collision or primitive component not using welding
-	return (FInitBodySpawnParams(this).bStaticPhysics || !BodyInstance.bAutoWeld || !GetAttachParent());
+	return !BodyInstance.bAutoWeld || !GetAttachParent() || IsStaticPhysics();
 }
 
 void UStaticMeshComponent::SetStaticMeshInternal(UStaticMesh* NewMesh)

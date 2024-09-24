@@ -1640,9 +1640,7 @@ void TInitBodiesHelperBase<InAllocatorType>::InitBodies()
 
 FInitBodySpawnParams::FInitBodySpawnParams(const UPrimitiveComponent* PrimComp)
 {
-	bStaticPhysics = PrimComp == nullptr || (
-		PrimComp->Mobility != EComponentMobility::Movable &&
-		PrimComp->GetStaticWhenNotMoveable());
+	bStaticPhysics = PrimComp == nullptr || PrimComp->IsStaticPhysics();
 
 	if(const USkeletalMeshComponent* SKOwner = Cast<USkeletalMeshComponent>(PrimComp))
 	{
