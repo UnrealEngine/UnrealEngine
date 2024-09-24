@@ -93,6 +93,7 @@ public:
 		NumberedContent,
 		Header1,
 		Header2,
+		Header3,
 		ExcerptOpen,
 		ExcerptClose,
 		Image,
@@ -221,6 +222,8 @@ private:
 
 	FUDNParser( const TSharedRef< FParserConfiguration >& InConfiguration, const FDocumentationStyle& InStyle );
 	void Initialize();
+
+	static TOptional<FVector2D> GetImageDesiredSize(TSharedPtr<FSlateDynamicImageBrush> DynamicBrush, float MaxWidth);
 
 	/** A list of dynamic brushes we are using for the currently loaded tutorial */
 	TArray< TSharedPtr< FSlateDynamicImageBrush > > DynamicBrushesUsed;

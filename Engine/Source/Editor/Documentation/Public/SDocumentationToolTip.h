@@ -39,6 +39,7 @@ public:
 		, _AddDocumentation( true )
 		, _DocumentationMargin(0)
 		, _OverrideExtendedToolTipContent(nullptr)
+		, _OverridePromptContent(nullptr)
 		, _Content()
 		{}
 
@@ -76,6 +77,9 @@ public:
 
 		/** Extended ToolTip to use when Ctrl + Alt is pressed instead of loading it from the Documentation */
 		SLATE_ARGUMENT(TSharedPtr<SWidget>, OverrideExtendedToolTipContent)
+
+		/** Custom widget to prompt users to hit Ctrl + Alt, if needed to fit with the design of custom content overrides */
+		SLATE_ARGUMENT(TSharedPtr<SWidget>, OverridePromptContent)
 
 		/** Arbitrary content to be displayed in the tool tip; overrides any text that may be set. */
 		SLATE_DEFAULT_SLOT( FArguments, Content )
@@ -120,11 +124,11 @@ private:
 
 	void CreateExcerpt( FString FileSource, FString ExcerptName );
 
-	EVisibility GetFullTipVisibility() const;
 	EVisibility GetPromptVisibility() const;
+	EVisibility GetFullTipVisibility() const;
+	FOptionalSize GetPromptHeight() const;
 	EVisibility GetControlVisibility() const;
 	EVisibility GetShortcutVisibility() const;
-	const FSlateBrush* GetSimpleTipBorderStyle() const;
 
 private:
 
@@ -133,6 +137,7 @@ private:
 	TAttribute< FText > Shortcut;
 	TSharedPtr< SWidget > OverrideContent;
 	TSharedPtr< SWidget > OverrideFullTooltipContent;
+	TSharedPtr< SWidget > OverridePromptContent;
 	FTextBlockStyle StyleInfo;
 	FTextBlockStyle SubduedStyleInfo;
 	FTextBlockStyle HyperlinkTextStyleInfo;
@@ -147,11 +152,13 @@ private:
 	/** Content widget */
 	TSharedPtr< SBox > WidgetContent;
 
-	TSharedPtr< SWidget > SimpleTipContent;
+	TSharedPtr< SBox > SimpleTipContent;
 	bool IsDisplayingDocumentationLink;
 
 	TSharedPtr< SBox > FullTipContent;
-	TSharedPtr< SHorizontalBox > DocumentationControlBox;
+	TSharedPtr< SBox > PromptContent;
+	TSharedPtr< SBox > DocumentationControlBox;
+	TSharedPtr< SHorizontalBox > DocumentationControls;
 
 	TSharedPtr< IDocumentationPage > DocumentationPage;
 	bool IsShowingFullTip;
@@ -159,12 +166,9 @@ private:
 	bool bAddDocumentation;
 	FMargin DocumentationMargin;
 
-	FVector2D LastDesiredSize;
-	bool bIsInTransition;
 	double TransitionStartTime;
 	float TransitionLength;
-	float TransitionPercentage;
-	FVector2D TransitionStartSize;
 
 	bool bFullTipContentIsReady;
+	bool bIsPromptVisible;
 };

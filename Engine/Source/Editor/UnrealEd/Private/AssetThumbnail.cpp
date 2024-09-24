@@ -589,6 +589,7 @@ public:
 		const UClass* Class = FindObjectSafe<UClass>(AssetData.AssetClassPath);
 
 		TArray<FAssetDisplayInfo> OutSystemInfo;
+		TSharedRef<SBox> PromptBox = SNew(SBox);
 		TSharedRef<SVerticalBox> OverallTooltipVBox = SNew(SVerticalBox);
 		{
 			const FSlateBrush* ClassIcon = FAppStyle::GetDefaultBrush();
@@ -729,21 +730,13 @@ public:
 			// More info
 			if (!OutSystemInfo.IsEmpty())
 			{
-				OverallTooltipVBox->AddSlot()
-				.Padding(0.f, 2.f, 0.f, 0.f)
-				.AutoHeight()
-				.VAlign(VAlign_Center)
-				[
+				PromptBox->SetPadding(FMargin(0.f, 2.f, 0.f, 0.f));
+				PromptBox->SetContent(
 					SNew(SRichTextBlock)
-					.Visibility_Lambda([] ()
-					{
-						const FModifierKeysState ModifierKeys = FSlateApplication::Get().GetModifierKeys();
-						return ModifierKeys.IsAltDown() && ModifierKeys.IsControlDown() ? EVisibility::Collapsed : EVisibility::Visible;
-					})
 					.Justification(ETextJustify::Center)
 					.Text(NSLOCTEXT("AssetThumbnail", "MoreInfoTooltip", "Hold <WrappedCommand/> for more"))
-					+ SRichTextBlock::WidgetDecorator( TEXT("WrappedCommand"), this, &SAssetThumbnail::OnCreateWidgetDecoratorWidget )
-				];
+					+ SRichTextBlock::WidgetDecorator(TEXT("WrappedCommand"), this, &SAssetThumbnail::OnCreateWidgetDecoratorWidget)
+				);
 			}
 		}
 
@@ -769,6 +762,7 @@ public:
 
 		return SNew(SDocumentationToolTip)
 				.OverrideExtendedToolTipContent(ExtendedToolTip)
+				.OverridePromptContent(PromptBox)
 				[
 					OverallTooltipVBox
 				];
@@ -1578,7 +1572,7 @@ FAssetThumbnailPool::~FAssetThumbnailPool()
 {
 	UThumbnailManager* ThumbnailManager = UThumbnailManager::TryGet();
 	if ( IsValid( ThumbnailManager ) &&
-		 !ThumbnailManager->HasAnyFlags( RF_BeginDestroyed | RF_FinishDestroyed ) )
+		!ThumbnailManager->HasAnyFlags( RF_BeginDestroyed | RF_FinishDestroyed ) )
 	{
 		ThumbnailManager->GetOnThumbnailDirtied().RemoveAll(this);
 	}

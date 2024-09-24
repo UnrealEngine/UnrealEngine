@@ -2915,11 +2915,11 @@ void FStarshipEditorStyle::FStyle::SetupDockingStyles()
 void FStarshipEditorStyle::FStyle::SetupTutorialStyles()
 {
 	// Documentation tooltip defaults
-	const FSlateColor HyperlinkColor( FLinearColor( 0.1f, 0.1f, 0.5f ) );
+	const FSlateColor HyperlinkColor( FStyleColors::Foreground );
 	{
 		const FTextBlockStyle DocumentationTooltipText = FTextBlockStyle( NormalText )
 			.SetFont( DEFAULT_FONT( "Regular", 9 ) )
-			.SetColorAndOpacity( FLinearColor::Black );
+			.SetColorAndOpacity( FLinearColor::White );
 		Set("Documentation.SDocumentationTooltip", FTextBlockStyle(DocumentationTooltipText));
 
 		const FTextBlockStyle DocumentationTooltipTextSubdued = FTextBlockStyle( NormalText )
@@ -2942,7 +2942,7 @@ void FStarshipEditorStyle::FStyle::SetupTutorialStyles()
 
 	// Documentation defaults
 	const FTextBlockStyle DocumentationText = FTextBlockStyle(NormalText)
-		.SetColorAndOpacity( FLinearColor::Black )
+		.SetColorAndOpacity( FLinearColor::White )
 		.SetFont(DEFAULT_FONT( "Regular", 10 ));
 	Set("Documentation.Text", FTextBlockStyle(DocumentationText));
 
@@ -2951,8 +2951,8 @@ void FStarshipEditorStyle::FStyle::SetupTutorialStyles()
 	Set("Documentation.Hyperlink.Text", FTextBlockStyle(DocumentationHyperlinkText));
 
 	const FTextBlockStyle DocumentationHeaderText = FTextBlockStyle(NormalText)
-		.SetColorAndOpacity( FLinearColor::Black )
-		.SetFont(DEFAULT_FONT("Black", 32));
+		.SetColorAndOpacity( FLinearColor::White )
+		.SetFont(DEFAULT_FONT("Black", 16));
 	Set("Documentation.Header.Text", FTextBlockStyle(DocumentationHeaderText));
 
 	const FButtonStyle DocumentationHyperlinkButton = FButtonStyle()
@@ -2980,12 +2980,18 @@ void FStarshipEditorStyle::FStyle::SetupTutorialStyles()
 			.SetTypefaceFontName(TEXT("Italic")));
 
 		Set("Documentation.Header1", FTextBlockStyle(DocumentationHeaderText)
-			.SetFontSize(32));
+			.SetColorAndOpacity(FStyleColors::White)
+			.SetFontSize(16));
 
 		Set("Documentation.Header2", FTextBlockStyle(DocumentationHeaderText)
-			.SetFontSize(24));
+			.SetColorAndOpacity(FStyleColors::White)
+			.SetFontSize(14));
 
-		Set( "Documentation.Separator", new BOX_BRUSH( "Common/Separator", 1/4.0f, FLinearColor(1,1,1,0.5f) ) );
+		Set("Documentation.Header3", FTextBlockStyle(DocumentationHeaderText)
+			.SetColorAndOpacity(FStyleColors::White)
+			.SetFontSize(12));
+
+		Set( "Documentation.Separator", new FSlateColorBrush(FLinearColor::FromSRGBColor(FColor(59, 59, 59))));
 	}
 }
 

@@ -38,13 +38,29 @@ FDocumentationStyleSet::FDocumentationStyleSet()
 	const FVector2D Icon32x32(32.0f, 32.0f);
 	const FVector2D Icon128x128(128.0f, 128.0f);
 
-	Set("ToolTip.Header", new FSlateColorBrush(FStyleColors::Foreground));
+	const FLinearColor DarkHeaderBackground = COLOR("#383838FF");        // Dropdown
+	const FLinearColor ContentBackground = COLOR("#4F4F4FFF");           // New shade
+	const FLinearColor ItemBackground = COLOR("#808080FF");              // Hover2
+	const FLinearColor ItemBackgroundHighlight = COLOR("#A0A0A0FF");     // New shade between Hover2 and Foreground
 
-	Set("ToolTip.ScrollBox", FScrollBoxStyle());
+	Set("ToolTip.Header", new FSlateColorBrush(DarkHeaderBackground));
 
-	Set("ToolTip.TopSeparator", new BORDER_BRUSH("Common/Selector", FMargin(0.0f, 1.0f, 0.0f, 0.0f), FStyleColors::Hover));
+	Set("ToolTip.ScrollBox", FScrollBoxStyle()
+		.SetTopShadowBrush(FSlateNoResource())
+		.SetBottomShadowBrush(FSlateNoResource())
+	);
+	Set("ToolTip.Scrollbar", FScrollBarStyle(FAppStyle::GetWidgetStyle<FScrollBarStyle>("ScrollBar"))
+		.SetNormalThumbImage(FSlateRoundedBoxBrush(ItemBackground, 4.0f))
+		.SetDraggedThumbImage(FSlateRoundedBoxBrush(ItemBackgroundHighlight, 4.0f))
+		.SetHoveredThumbImage(FSlateRoundedBoxBrush(ItemBackgroundHighlight, 4.0f))
+		.SetVerticalBackgroundImage(FSlateColorBrush(DarkHeaderBackground))
+		.SetHorizontalBackgroundImage(FSlateColorBrush(DarkHeaderBackground))
+	);
+	Set("ToolTip.ContentBackground", new FSlateColorBrush(ContentBackground));
 
-	Set("ToolTip.KeybindBorder", new FSlateRoundedBoxBrush(FStyleColors::Hover2, 4.0f));
+	Set("ToolTip.TopSeparator", new BORDER_BRUSH("Common/Selector", FMargin(0.0f, 1.0f, 0.0f, 0.0f), FStyleColors::Black));
+
+	Set("ToolTip.KeybindBorder", new FSlateRoundedBoxBrush(ItemBackground, 4.0f));
 	const FTextBlockStyle KeybindText = FTextBlockStyle(FAppStyle::GetWidgetStyle<FTextBlockStyle>("NormalText"))
 		.SetFont(DEFAULT_FONT("Bold", 10))
 		.SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f));

@@ -53,6 +53,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+#include "Styling/StyleColors.h"
 
 class SWidget;
 
@@ -103,8 +104,8 @@ TSharedRef< FUDNParser > FUDNParser::Create( const TSharedPtr< FParserConfigurat
 FUDNParser::FUDNParser( const TSharedRef< FParserConfiguration >& InConfiguration, const FDocumentationStyle& InStyle )
 	: Configuration( InConfiguration )
 	, Style(InStyle)
-	, WrapAt(600.f)
-	, ContentWidth(600.f)
+	, WrapAt(450.f)
+	, ContentWidth(450.f)
 {
 
 }
@@ -171,13 +172,17 @@ void FUDNParser::Initialize()
 	TokenArray.Add(EUDNToken::Pound);
 	TokenArray.Add(EUDNToken::Pound);
 	TokenArray.Add(EUDNToken::Pound);
-	LineLibrary.Add(FTokenConfiguration(TokenArray, FUDNLine::Header2, true));
+	LineLibrary.Add(FTokenConfiguration(TokenArray, FUDNLine::Header3, true));
 
 	TokenArray.Empty();
 	TokenArray.Add(EUDNToken::Pound);
 	TokenArray.Add(EUDNToken::Pound);
-	LineLibrary.Add(FTokenConfiguration(TokenArray, FUDNLine::Header1, true));
+	LineLibrary.Add(FTokenConfiguration(TokenArray, FUDNLine::Header2, true));
 	
+	TokenArray.Empty();
+	TokenArray.Add(EUDNToken::Pound);
+	LineLibrary.Add(FTokenConfiguration(TokenArray, FUDNLine::Header1, true));
+
 	TokenArray.Empty();
 	TokenArray.Add(EUDNToken::OpenBracket);
 	TokenArray.Add(EUDNToken::Content);
@@ -813,6 +818,7 @@ void FUDNParser::AddCaptionToExcerpt(TSharedPtr<SVerticalBox> Box, const FString
 					SNew(STextBlock)
 					.Text(FText::Format(LOCTEXT("ImageCaptionLabel", "Image: {0}"), FText::FromString(ContentSource)))
 					.TextStyle(FAppStyle::Get(), Style.ItalicContentStyleName)
+					.ColorAndOpacity(FStyleColors::Foreground)
 					.WrapTextAt(WrapAt.Get() - IndentWidth)
 				]
 			]
@@ -871,9 +877,6 @@ TSharedRef< SWidget > FUDNParser::GenerateExcerptContent( const FString& InLink,
 	FMessageLog UDNParserLog(UDNParseErrorLog);
 
 	const FString FullPath = FPaths::GetPath(InLink);
-
-	FSlateFontInfo Header1Font = FCoreStyle::GetDefaultFontStyle("Regular", 18);
-	FSlateFontInfo Header2Font = FCoreStyle::GetDefaultFontStyle("Regular", 14);
 
 	bool bCriticalError = false;
 	FString VariableName;
@@ -1015,14 +1018,15 @@ TSharedRef< SWidget > FUDNParser::GenerateExcerptContent( const FString& InLink,
 				CurrentStringContent.Empty();
 
 				Box->AddSlot()
-					.HAlign(HAlign_Center)
+					.Padding(0.0f, 8.0f, 0.0f, 16.0f)
 					[
-						SNew(SBox)
-						.WidthOverride(ContentWidth)
-						.Padding(FMargin(0,0,0,10))
+						SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("Documentation.Separator"))
+						.Padding(0.0f, 1.0f)
 						[
-							SNew(SSeparator)
-							.SeparatorImage(FAppStyle::GetBrush(Style.SeparatorStyleName))
+							SNew(SBox)
+							.WidthOverride(ContentWidth)
+							.HeightOverride(0)
 						]
 					];
 
@@ -1053,6 +1057,19 @@ TSharedRef< SWidget > FUDNParser::GenerateExcerptContent( const FString& InLink,
 
 				AddLineSeperator(Excerpt);
 				Excerpt.RichText += FString::Printf(TEXT("<TextStyle Style=\"%s\">%s</>"), *Style.Header2StyleName.ToString(), *Line.AdditionalContent[0]);
+				break;
+			case FUDNLine::Header3:
+				AddContentToExcerpt(Box, CurrentStringContent, Excerpt);
+				CurrentStringContent.Empty();
+
+				AppendExcerpt(Box,
+					SNew(STextBlock)
+					.Text(FText::FromString(Line.AdditionalContent[0]))
+					.TextStyle(FAppStyle::Get(), Style.Header3StyleName)
+				);
+
+				AddLineSeperator(Excerpt);
+				Excerpt.RichText += FString::Printf(TEXT("<TextStyle Style=\"%s\">%s</>"), *Style.Header3StyleName.ToString(), *Line.AdditionalContent[0]);
 				break;
 			case FUDNLine::Link:
 				AddContentToExcerpt(Box, CurrentStringContent, Excerpt);
@@ -1100,6 +1117,7 @@ TSharedRef< SWidget > FUDNParser::GenerateExcerptContent( const FString& InLink,
 						SNew( SImage )
 						.Image(DynamicBrush.Get())
 						.ToolTipText(FText::FromString(Line.AdditionalContent[0]))
+						.DesiredSizeOverride(GetImageDesiredSize(DynamicBrush, ContentWidth.Get().Get()))
 						);
 
 					DynamicBrushesUsed.AddUnique(DynamicBrush);
@@ -1488,6 +1506,16 @@ bool FUDNParser::ParseAssetLink(FString &InternalLink)
 	}
 	
 	return false;
+}
+
+TOptional<FVector2D> FUDNParser::GetImageDesiredSize(TSharedPtr<FSlateDynamicImageBrush> DynamicBrush, float MaxWidth)
+{
+	if (MaxWidth && DynamicBrush->GetImageSize().X > MaxWidth)
+	{
+		float ratio = MaxWidth / DynamicBrush->GetImageSize().X;
+		return FVector2D(MaxWidth, ratio * DynamicBrush->GetImageSize().Y);
+	}
+	return FVector2D(DynamicBrush->GetImageSize());
 }
 
 #undef LOCTEXT_NAMESPACE

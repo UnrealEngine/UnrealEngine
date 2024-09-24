@@ -24,6 +24,7 @@ public:
 		, NumberedContentStyleName(TEXT("Documentation.NumberedContent"))
 		, Header1StyleName(TEXT("Documentation.Header1"))
 		, Header2StyleName(TEXT("Documentation.Header2"))
+		, Header3StyleName(TEXT("Documentation.Header3"))
 		, HyperlinkStyleName(TEXT("Documentation.Hyperlink"))
 		, HyperlinkButtonStyleName(TEXT("Documentation.Hyperlink.Button"))
 		, HyperlinkTextStyleName(TEXT("Documentation.Hyperlink.Text"))
@@ -73,6 +74,13 @@ public:
 		return *this;
 	}
 
+	/** Set the header 3 style for this documentation */
+	FDocumentationStyle& Header3Style(const FName& InName)
+	{
+		Header3StyleName = InName;
+		return *this;
+	}
+
 	/** Set the hyperlink button style for this documentation */
 	FDocumentationStyle& HyperlinkStyle(const FName& InName) 
 	{
@@ -118,6 +126,9 @@ public:
 
 	/** Header2 text style */
 	FName Header2StyleName;
+
+	/** Header3 text style */
+	FName Header3StyleName;
 
 	/** Hyperlink style */
 	FName HyperlinkStyleName;
