@@ -546,9 +546,6 @@ namespace uba
 		if (m_addsSinceMaintenance == 0 && !force && !m_bucketIsOverflowing)
 			return true;
 
-		KernelStats& kernelStats = KernelStats::GetGlobal();
-		auto kernelReset = MakeGuard([&]() { kernelStats = {}; });
-
 		bool isFirst = true;
 
 		do
@@ -588,7 +585,9 @@ namespace uba
 				auto& sentTimer = m_server.GetTotalSentTimer();
 				m_logger.Info(TC("  SendSocket         %8u %9s"), sentTimer.count.load(), TimeToText(sentTimer.time).str);
 				m_logger.Info(TC("     Bytes            %17s"), BytesToText(m_server.GetTotalSentBytes()).str);
-				kernelStats.Print(m_logger, false);
+				//KernelStats& kernelStats = KernelStats::GetGlobal();
+				//kernelStats.Print(m_logger, false);
+				//kernelStats = {};
 				m_server.ResetTotalStats();
 			}
 
