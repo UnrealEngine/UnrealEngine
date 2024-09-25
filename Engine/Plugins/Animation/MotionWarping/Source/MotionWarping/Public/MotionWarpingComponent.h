@@ -25,6 +25,7 @@ struct MOTIONWARPING_API FMotionWarpingCVars
 	static TAutoConsoleVariable<int32> CVarMotionWarpingDisable;
 	static TAutoConsoleVariable<int32> CVarMotionWarpingDebug;
 	static TAutoConsoleVariable<float> CVarMotionWarpingDrawDebugDuration;
+	static TAutoConsoleVariable<int32> CVarWarpedTargetDebug;
 };
 #endif
 
