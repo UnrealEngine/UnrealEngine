@@ -74,6 +74,7 @@ float MaxTraceDistance;
 float FarFieldMaxTraceDistance;
 float3 FarFieldReferencePos;
 
+float HardwareRayTracingEndBias;
 float HardwareRayTracingShadowRayBias;
 float HeightfieldShadowReceiverBias;
 float HeightfieldProjectionBiasSearchRadius;
@@ -167,7 +168,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenSceneDirectLightingHardwareRayTracing)
 			if (LumenLight.Type != LIGHT_TYPE_DIRECTIONAL)
 			{
 				ToLight = LumenLight.DeferredLightData.TranslatedWorldPosition - SceneData.TranslatedWorldPosition;
-				float LengthToLight = length(ToLight);
+				float LengthToLight = max(length(ToLight) - HardwareRayTracingEndBias, 0.0f);
 				NearFieldTMax = min(NearFieldTMax, LengthToLight);
 				FarFieldTMax = min(FarFieldTMax, LengthToLight);
 				L = normalize(ToLight);
@@ -195,7 +196,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenSceneDirectLightingHardwareRayTracing)
 				RayCone,
 				0, //TODO - CoordInCardTile,
 				0, //TODO - CoordInCardTile.x, // dummy coordinate
-				/*CullingMode*/ RAY_FLAG_CULL_FRONT_FACING_TRIANGLES,
+				/*CullingMode*/ FORCE_TWO_SIDED ? RAY_FLAG_NONE : RAY_FLAG_CULL_FRONT_FACING_TRIANGLES,
 				MaxTraversalIterations,
 				MeshSectionVisibilityTest != 0);
 
@@ -278,7 +279,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenSceneDirectLightingHardwareRayTracing)
 					if (LumenLight.Type != LIGHT_TYPE_DIRECTIONAL)
 					{
 						ToLight = LumenLight.DeferredLightData.TranslatedWorldPosition - TranslatedWorldPosition;
-						float LengthToLight = length(ToLight);
+						float LengthToLight = max(length(ToLight) - HardwareRayTracingEndBias, 0.0f);
 						NearFieldTMax = min(NearFieldTMax, LengthToLight);
 						FarFieldTMax = min(FarFieldTMax, LengthToLight);
 						L = normalize(ToLight);
@@ -306,7 +307,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenSceneDirectLightingHardwareRayTracing)
 						RayCone,
 						CoordInCardTile,
 						CoordInCardTile.x, // dummy coordinate
-						/*CullingMode*/ RAY_FLAG_CULL_FRONT_FACING_TRIANGLES,
+						/*CullingMode*/ FORCE_TWO_SIDED ? RAY_FLAG_NONE : RAY_FLAG_CULL_FRONT_FACING_TRIANGLES,
 						MaxTraversalIterations,
 						MeshSectionVisibilityTest != 0);
 

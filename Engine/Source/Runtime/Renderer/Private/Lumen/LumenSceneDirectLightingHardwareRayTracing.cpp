@@ -23,6 +23,20 @@ static TAutoConsoleVariable<int32> CVarLumenSceneDirectLightingHardwareRayTracin
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarLumenSceneDirectLightingHardwareRayTracingForceTwoSided(
+	TEXT("r.LumenScene.DirectLighting.HardwareRayTracing.ForceTwoSided"),
+	0,
+	TEXT("Whether to force two-sided on all meshes. This greatluy speedups ray tracing, but may cause mismatches with rasterization."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<float> CVarLumenSceneDirectLightingHardwareRayTracingEndBias(
+	TEXT("r.LumenScene.DirectLighting.HardwareRayTracing.EndBias"),
+	1.0f,
+	TEXT("Constant bias for hardware ray traced shadow rays to prevent proxy geo self-occlusion near the lights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int> CVarLumenSceneDirectLightingHardwareRayTracingHeightfieldProjectionBias(
 	TEXT("r.LumenScene.DirectLighting.HardwareRayTracing.HeightfieldProjectionBias"),
 	0,
@@ -50,6 +64,14 @@ namespace Lumen
 #endif
 	}
 } // namespace Lumen
+
+namespace LumenSceneDirectLighting
+{
+	bool IsForceTwoSided()
+	{
+		return CVarLumenSceneDirectLightingHardwareRayTracingForceTwoSided.GetValueOnRenderThread() != 0;
+	}
+};
 
 #if RHI_RAYTRACING
 
@@ -96,11 +118,12 @@ class FLumenDirectLightingHardwareRayTracing : public FLumenHardwareRayTracingSh
 {
 	DECLARE_LUMEN_RAYTRACING_SHADER(FLumenDirectLightingHardwareRayTracing)
 
+	class FForceTwoSided : SHADER_PERMUTATION_BOOL("FORCE_TWO_SIDED");
 	class FEnableFarFieldTracing : SHADER_PERMUTATION_BOOL("ENABLE_FAR_FIELD_TRACING");
 	class FEnableHeightfieldProjectionBias : SHADER_PERMUTATION_BOOL("ENABLE_HEIGHTFIELD_PROJECTION_BIAS");
 	class FSurfaceCacheAlphaMasking : SHADER_PERMUTATION_BOOL("SURFACE_CACHE_ALPHA_MASKING");
 	class FStochastic : SHADER_PERMUTATION_BOOL("USE_STOCHASTIC");
-	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FEnableFarFieldTracing, FEnableHeightfieldProjectionBias, FSurfaceCacheAlphaMasking, FStochastic>;
+	using FPermutationDomain = TShaderPermutationDomain<FLumenHardwareRayTracingShaderBase::FBasePermutationDomain, FForceTwoSided, FEnableFarFieldTracing, FEnableHeightfieldProjectionBias, FSurfaceCacheAlphaMasking, FStochastic>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenHardwareRayTracingShaderBase::FSharedParameters, SharedParameters)
@@ -119,6 +142,7 @@ class FLumenDirectLightingHardwareRayTracing : public FLumenHardwareRayTracingSh
 		SHADER_PARAMETER(FVector3f, FarFieldReferencePos)
 
 		SHADER_PARAMETER(float, HardwareRayTracingShadowRayBias)
+		SHADER_PARAMETER(float, HardwareRayTracingEndBias)
 		SHADER_PARAMETER(float, HeightfieldShadowReceiverBias)
 		SHADER_PARAMETER(float, HeightfieldProjectionBiasSearchRadius)
 
@@ -209,6 +233,7 @@ void FDeferredShadingSceneRenderer::PrepareLumenHardwareRayTracingDirectLighting
 	{
 		{
 			FLumenDirectLightingHardwareRayTracingRGS::FPermutationDomain PermutationVector;
+			PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FForceTwoSided>(LumenSceneDirectLighting::IsForceTwoSided());
 			PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FEnableFarFieldTracing>(Lumen::UseFarField(*View.Family));
 			PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FEnableHeightfieldProjectionBias>(CVarLumenSceneDirectLightingHardwareRayTracingHeightfieldProjectionBias.GetValueOnRenderThread() != 0);
 			PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
@@ -258,6 +283,7 @@ void SetLumenHardwareRayTracedDirectLightingShadowsParameters(
 	Parameters->FarFieldReferencePos = (FVector3f)Lumen::GetFarFieldReferencePos();
 	
 	Parameters->HardwareRayTracingShadowRayBias = LumenSceneDirectLighting::GetHardwareRayTracingShadowRayBias();
+	Parameters->HardwareRayTracingEndBias = CVarLumenSceneDirectLightingHardwareRayTracingEndBias.GetValueOnRenderThread();
 	Parameters->HeightfieldShadowReceiverBias = Lumen::GetHeightfieldReceiverBias();
 	Parameters->HeightfieldProjectionBiasSearchRadius = GetHeightfieldProjectionBiasSearchRadius();
 
@@ -376,6 +402,7 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 	}
 
 	FLumenDirectLightingHardwareRayTracingRGS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FForceTwoSided>(LumenSceneDirectLighting::IsForceTwoSided());
 	PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FEnableFarFieldTracing>(Lumen::UseFarField(*View.Family));
 	PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FEnableHeightfieldProjectionBias>(CVarLumenSceneDirectLightingHardwareRayTracingHeightfieldProjectionBias.GetValueOnRenderThread() != 0);
 	PermutationVector.Set<FLumenDirectLightingHardwareRayTracingRGS::FSurfaceCacheAlphaMasking>(LumenHardwareRayTracing::UseSurfaceCacheAlphaMasking());
