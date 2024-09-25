@@ -13,7 +13,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogAutoRTFM, Display, All)
 namespace AutoRTFM
 {
 
-[[noreturn]] inline void Unreachable()
+[[noreturn]] inline void Unreachable()  //-V1082 Silence PVS [[noreturn]] false positive warning
 {
 	LowLevelFatalError(TEXT("Unreachable encountered!"));
 
