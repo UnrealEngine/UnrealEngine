@@ -240,6 +240,9 @@ enum class EMotionWarpRotationType : uint8
 
 	/** Character rotates to face the sync point */
 	Facing,
+
+	/** Character rotates to match the rotation of the sync point, rotated by half of full angle around up axis (180 degrees yaw) */
+	OppositeDefault,
 };
 
 UENUM(BlueprintType)

@@ -301,18 +301,25 @@ void URootMotionModifier_Warp::OnTargetTransformChanged()
 
 FQuat URootMotionModifier_Warp::GetTargetRotation() const
 {
-	if (RotationType == EMotionWarpRotationType::Default)
+	switch (RotationType)
 	{
-		return CachedTargetTransform.GetRotation();
-	}
-	else if (RotationType == EMotionWarpRotationType::Facing)
-	{
-		if (const AActor* ActorOwner = GetActorOwner())
-		{
-			const FTransform& ActorTransform = ActorOwner->GetActorTransform();
-			const FVector ToSyncPoint = (CachedTargetTransform.GetLocation() - ActorTransform.GetLocation()).GetSafeNormal2D();
-			return FRotationMatrix::MakeFromXZ(ToSyncPoint, FVector::UpVector).ToQuat();
-		}
+		case EMotionWarpRotationType::Default:
+			return CachedTargetTransform.GetRotation();
+		
+		case EMotionWarpRotationType::Facing:
+			if (const AActor* ActorOwner = GetActorOwner())
+			{
+				const FTransform& ActorTransform = ActorOwner->GetActorTransform();
+				const FVector ToSyncPoint = (CachedTargetTransform.GetLocation() - ActorTransform.GetLocation()).GetSafeNormal2D();
+				return FRotationMatrix::MakeFromXZ(ToSyncPoint, FVector::UpVector).ToQuat();
+			}
+			break;
+		
+		case EMotionWarpRotationType::OppositeDefault:
+			return FRotationMatrix::MakeFromXZ(CachedTargetTransform.GetRotation().GetForwardVector() * -1, CachedTargetTransform.GetRotation().GetUpVector()).ToQuat();
+		
+		default:
+			checkNoEntry();
 	}
 
 	return FQuat::Identity;
