@@ -22,7 +22,7 @@ struct GEOMETRYFLOWMESHPROCESSING_API FMeshMakeBakingCacheSettings
 
 
 	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
-	FIntPoint Dimensions;  //FImageDimensions Dimensions;
+	FIntPoint Dimensions{ EForceInit::ForceInit };  //FImageDimensions Dimensions;
 	
 	UPROPERTY(EditAnywhere, Category = "Geometry Flow")
 	int32 UVLayer = 0;
