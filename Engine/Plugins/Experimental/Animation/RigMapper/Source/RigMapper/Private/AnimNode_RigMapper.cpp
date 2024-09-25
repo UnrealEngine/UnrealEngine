@@ -305,7 +305,7 @@ bool FAnimNode_RigMapper::InitializeRigMapping(USkeletalMesh* TargetMesh)
 		const FString& CurveName = OutputNames[OutputIndex];
 
 		// We need to cache the matching input curve index to allow lerping depending on the node's Alpha
-		int32 InputIndex = InputNames[OutputIndex] == CurveName ? OutputIndex : InputNames.Find(CurveName);
+		int32 InputIndex = InputNames.Find(CurveName);
 		OutputCurveMappings.Add(*OutputNames[OutputIndex], OutputIndex, InputIndex);
 	}
 	
