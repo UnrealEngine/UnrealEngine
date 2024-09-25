@@ -88,6 +88,9 @@ public:
 	FOnActiveInputModeChanged& OnActiveInputModeChanged() const { return OnActiveInputModeChangedEvent; }
 	ECommonInputMode GetActiveInputMode(ECommonInputMode DefaultInputMode = ECommonInputMode::All) const;
 	EMouseCaptureMode GetActiveMouseCaptureMode(EMouseCaptureMode DefaultMouseCapture = EMouseCaptureMode::NoCapture) const;
+	
+	DECLARE_EVENT_OneParam(UCommonUIActionRouterBase, FOnActiveInputConfigChanged, const FUIInputConfig);
+	FOnActiveInputConfigChanged& OnActiveInputConfigChanged() const { return OnActiveInputConfigChangedEvent; }
 
 	DECLARE_EVENT_OneParam(UCommonUIActionRouterBase, FOnActivationMetadataChanged, FActivationMetadata);
 	FOnActivationMetadataChanged& OnActivationMetadataChanged() const { return OnActivationMetadataChangedEvent; }
@@ -235,6 +238,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	mutable FSimpleMulticastDelegate OnBoundActionsUpdatedEvent;
 	mutable FOnActiveInputModeChanged OnActiveInputModeChangedEvent;
 	mutable FOnActivationMetadataChanged OnActivationMetadataChangedEvent;
+	mutable FOnActiveInputConfigChanged OnActiveInputConfigChangedEvent;
 
 	friend class FActionRouterBindingCollection;
 	friend class FActivatableTreeNode;

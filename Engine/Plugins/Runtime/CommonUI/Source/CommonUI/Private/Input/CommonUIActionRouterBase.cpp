@@ -1638,6 +1638,8 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 		{
 			OnActiveInputModeChanged().Broadcast(NewConfig.GetInputMode());
 		}
+
+		OnActiveInputConfigChanged().Broadcast(NewConfig);
 	}
 }
 
