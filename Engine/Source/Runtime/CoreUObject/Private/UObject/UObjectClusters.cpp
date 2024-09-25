@@ -6,6 +6,7 @@
 
 #include "UObject/UObjectClusters.h"
 #include "HAL/ThreadSafeCounter.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "Containers/LockFreeList.h"
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
@@ -872,6 +873,7 @@ void CreateClustersFromPackage(FLinkerLoad* PackageLinker, TArray<UObject*>& Out
 	}
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 void UObjectBaseUtility::AddToCluster(UObjectBaseUtility* ClusterRootOrObjectFromCluster, bool bAddAsMutableObject /* = false */)
 {
 	FUObjectCluster* Cluster = GUObjectClusters.GetObjectCluster(ClusterRootOrObjectFromCluster);

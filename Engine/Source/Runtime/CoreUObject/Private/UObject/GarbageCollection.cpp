@@ -14,8 +14,6 @@
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
-#include "Misc/TransactionallySafeCriticalSection.h"
-#include "Misc/TransactionallySafeScopeLock.h"
 #include "Tasks/Task.h"
 #include "UObject/ScriptInterface.h"
 #include "UObject/UObjectAllocator.h"
@@ -1230,7 +1228,7 @@ private:
 
 		void Push(void* Page)
 		{
-			FTransactionallySafeScopeLock Scope(&Lock);
+			FScopeLock Scope(&Lock);
 			Pages.Add(Page);
 		}
 
@@ -1241,7 +1239,7 @@ private:
 
 			if (Worker.Num > NumWorkerInitialPages)
 			{
-				FTransactionallySafeScopeLock Scope(&Lock);
+				FScopeLock Scope(&Lock);
 				Pages.Append(Worker.Pages + NumWorkerInitialPages, Worker.Num - NumWorkerInitialPages);
 				Worker.Num = NumWorkerInitialPages;
 			}
@@ -1249,11 +1247,11 @@ private:
 
 		void* Pop()
 		{
-			FTransactionallySafeScopeLock Scope(&Lock);
+			FScopeLock Scope(&Lock);
 			return Pages.IsEmpty() ? nullptr : Pages.Pop(EAllowShrinking::No);
 		}
 
-		FTransactionallySafeCriticalSection Lock;
+		FCriticalSection Lock;
 		TArray<void*> Pages;
 	};	
 
