@@ -20,7 +20,21 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FContext::RecordWrite(void* Logica
 
 template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FContext::RecordWrite(void* LogicalAddress)
 {
-    GetCurrentTransaction()->RecordWrite<SIZE>(LogicalAddress);
+	if (MustMaterializeDeferredTransactions())
+	{
+		AUTORTFM_MUST_TAIL return RecordWriteSlow<SIZE>(LogicalAddress);
+	}
+	else
+	{
+		GetCurrentTransactionAssumingNoMaterialization()->RecordWrite<SIZE>(LogicalAddress);
+	}
+}
+
+template<unsigned SIZE> AUTORTFM_NO_ASAN FORCENOINLINE void FContext::RecordWriteSlow(void* LogicalAddress)
+{
+	// Going through get current transaction will do the materialization of deferred transactions, but it is slow
+	// so that is why we use this carve out.
+	GetCurrentTransaction()->RecordWrite<SIZE>(LogicalAddress);
 }
 
 UE_AUTORTFM_FORCEINLINE void FContext::DidAllocate(void* LogicalAddress, size_t Size)

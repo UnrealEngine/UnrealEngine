@@ -45,10 +45,24 @@ namespace AutoRTFM
 			FMemory::Free(Payload);
 		}
 
+		enum class EInsertResult : uint8_t
+		{
+			Exists,
+			Inserted,
+			NotInserted
+		};
+
+		// Insert something in the HitSet, returning whether the key already
+		// exists, it was inserted, or not.
+		UE_AUTORTFM_FORCEINLINE EInsertResult FindOrTryInsertNoResize(Key K)
+		{
+			return InsertNoResize(K.GetPayload());
+		}
+
 		// Insert something in the HitSet, returning true if we found the key.
 		// If false is returned, we could have inserted or not - depending on
 		// whether the HitSet has reached its max capacity.
-		bool FindOrTryInsert(Key K)
+		UE_AUTORTFM_FORCEINLINE bool FindOrTryInsert(Key K)
 		{
 			while (true)
 			{
@@ -174,13 +188,6 @@ namespace AutoRTFM
 
 			return true;
 		}
-
-		enum class EInsertResult : uint8_t
-		{
-			Exists,
-			Inserted,
-			NotInserted
-		};
 
 		UE_AUTORTFM_FORCEINLINE uintptr_t FirstHashInRange(const uintptr_t Hashee) const
 		{

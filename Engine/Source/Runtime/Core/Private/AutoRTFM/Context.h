@@ -40,6 +40,7 @@ public:
     // Record that a write is about to occur at the given LogicalAddress of Size bytes.
     void RecordWrite(void* LogicalAddress, size_t Size);
     template<unsigned SIZE> void RecordWrite(void* LogicalAddress);
+	template<unsigned SIZE> void RecordWriteSlow(void* LogicalAddress);
 
     void DidAllocate(void* LogicalAddress, size_t Size);
     void DidFree(void* LogicalAddress);
@@ -47,18 +48,28 @@ public:
     // The rest of this is internalish.
     [[noreturn]] void AbortByLanguageAndThrow();
 
-	inline uint64 GetNumDeferredTransactions()
+	inline uint64 GetNumDeferredTransactions() const
 	{
 		return NumDeferredTransactions;
 	}
+	inline bool MustMaterializeDeferredTransactions() const
+	{
+		return (UNLIKELY(0 < GetNumDeferredTransactions()));
+	}
 	inline FTransaction* GetCurrentTransaction()
 	{
-		if (UNLIKELY(GetNumDeferredTransactions()))
+		if (MustMaterializeDeferredTransactions())
 		{
 			MaterializeDeferredTransactions();
 		}
 		return CurrentTransaction;
 	}
+	inline FTransaction* GetCurrentTransactionAssumingNoMaterialization()
+	{
+		ASSERT(!MustMaterializeDeferredTransactions());
+		return CurrentTransaction;
+	}
+
 	inline FCallNest* GetCurrentNest() const { return CurrentNest; }
 	inline EContextStatus GetStatus() const { return CurrentThreadId == FPlatformTLS::GetCurrentThreadId() ? Status : EContextStatus::Idle; }
 	[[noreturn]] void Throw();

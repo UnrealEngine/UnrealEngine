@@ -32,10 +32,7 @@ inline void* FunctionMapLookup(void* OldFunction, const char* Where)
 
 	if (UNLIKELY(!Result))
 	{
-#ifdef __clang__
-		[[clang::musttail]]
-#endif
-		return FunctionMapReportError(OldFunction, Where);
+		AUTORTFM_MUST_TAIL return FunctionMapReportError(OldFunction, Where);
 	}
 
 	return Result;

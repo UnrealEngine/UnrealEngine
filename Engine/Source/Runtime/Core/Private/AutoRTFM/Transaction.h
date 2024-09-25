@@ -105,6 +105,8 @@ public:
     void RecordWrite(void* LogicalAddress, size_t Size);
     void RecordWriteMaxPageSized(void* LogicalAddress, size_t Size);
     template<unsigned SIZE> void RecordWrite(void* LogicalAddress);
+	template<unsigned SIZE> void RecordWriteInsertedSlow(void* LogicalAddress);
+	template<unsigned SIZE> void RecordWriteNotInsertedSlow(void* LogicalAddress);
 
     void DidAllocate(void* LogicalAddress, size_t Size);
     void DidFree(void* LogicalAddress);

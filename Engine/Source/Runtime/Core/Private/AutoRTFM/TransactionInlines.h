@@ -135,14 +135,36 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransacti
     FMemoryLocation Key(LogicalAddress);
     Key.SetTopTag(static_cast<uint16_t>(SIZE));
 
-    if (HitSet.FindOrTryInsert(Key))
-    {
-        Stats.Collect<EStatsKind::HitSetHit>();
-        return;
-    }
+	switch (HitSet.FindOrTryInsertNoResize(Key))
+	{
+	case FHitSet::EInsertResult::Exists:
+		Stats.Collect<EStatsKind::HitSetHit>();
+		return;
+	case FHitSet::EInsertResult::Inserted:
+		AUTORTFM_MUST_TAIL return FTransaction::RecordWriteInsertedSlow<SIZE>(LogicalAddress);
+	case FHitSet::EInsertResult::NotInserted:
+		AUTORTFM_MUST_TAIL return FTransaction::RecordWriteNotInsertedSlow<SIZE>(LogicalAddress);
+	}
+}
 
-    Stats.Collect<EStatsKind::HitSetMiss>();
+template<unsigned SIZE> AUTORTFM_NO_ASAN FORCENOINLINE void FTransaction::RecordWriteNotInsertedSlow(void* LogicalAddress)
+{
+	FMemoryLocation Key(LogicalAddress);
+	Key.SetTopTag(static_cast<uint16_t>(SIZE));
 
+	if (HitSet.FindOrTryInsert(Key))
+	{
+		Stats.Collect<EStatsKind::HitSetHit>();
+		return;
+	}
+
+	Stats.Collect<EStatsKind::HitSetMiss>();
+
+	return RecordWriteInsertedSlow<SIZE>(LogicalAddress);
+}
+
+template<unsigned SIZE> AUTORTFM_NO_ASAN FORCENOINLINE void FTransaction::RecordWriteInsertedSlow(void* LogicalAddress)
+{
 	if (NewMemoryTracker.Contains(LogicalAddress, SIZE))
 	{
 		Stats.Collect<EStatsKind::NewMemoryTrackerHit>();

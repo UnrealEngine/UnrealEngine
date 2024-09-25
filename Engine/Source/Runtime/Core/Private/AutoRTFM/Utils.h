@@ -21,7 +21,7 @@ namespace AutoRTFM
     __assume(false);
 #else
     __builtin_unreachable();
-#endif // PLATFORM_WINDOWS
+#endif
 }
 
 FString GetFunctionDescription(void* FunctionPtr);
@@ -32,16 +32,54 @@ FString GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...))
     return GetFunctionDescription(reinterpret_cast<void*>(FunctionPtr));
 }
 
+// We use a special calling convention for this call to minimize
+// the cost of calling this function (which is super unlikely to
+// be called because it is the asserting true codepath, EG. only
+// fatal process destroying explosions happen here).
+#if UE_AUTORTFM
+[[clang::preserve_most]]
+#endif
+[[noreturn]] FORCENOINLINE inline void DoAssert(void(*Logger)())
+{
+	Logger();
+
+#if defined(_MSC_VER) && !defined(__clang__)
+	__assume(false);
+#else
+	__builtin_unreachable();
+#endif
+}
+
 } // namespace AutoRTFM
 
-#define ASSERT(exp) UE_CLOG(UNLIKELY(!(exp)), LogAutoRTFM, Fatal, TEXT("AutoRTFM assert!"))
+// This is all a bit funky - but for good reason! We want `ASSERT`
+// to be as close to *zero* cost if the assert wouldn't trigger.
+// We will always pay the cost of the unlikely branch, but we need
+// to make the body of taking the assert happen in another function
+// so as not to affect codegen, register allocation, and stack
+// reservation. But we also want the `ASSERT` to give us accurate
+// `__FILE__` and `__LINE__` information for the line that it was
+// triggered on. So what we do is have a lambda at the line that
+// actually does the assert (but crucially gets the correct file
+// and line numbers), but then pass this to another function
+// `DoAssert` which has a special calling convention that makes
+// the caller as optimal as possible (at the expense of the callee).
+#define ASSERT(exp) if (UNLIKELY(!(exp))) { auto Lambda = []() { UE_LOG(LogAutoRTFM, Fatal, TEXT("AutoRTFM assert %s!"), TEXT(#exp)); }; AutoRTFM::DoAssert(Lambda); }
 
 #if defined(__has_feature)
-	#if __has_feature(address_sanitizer)
-		#define AUTORTFM_NO_ASAN [[clang::no_sanitize("address")]]
-	#endif
+#if __has_feature(address_sanitizer)
+#define AUTORTFM_NO_ASAN [[clang::no_sanitize("address")]]
+#endif
 #endif
 
 #if !defined(AUTORTFM_NO_ASAN)
-	#define AUTORTFM_NO_ASAN
+#define AUTORTFM_NO_ASAN
+#endif
+
+#if defined(__clang__)
+#define AUTORTFM_MUST_TAIL [[clang::musttail]]
+#endif
+
+#if !defined(AUTORTFM_MUST_TAIL)
+#define AUTORTFM_MUST_TAIL
 #endif
