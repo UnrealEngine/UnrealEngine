@@ -2075,6 +2075,9 @@ namespace UnrealBuildTool
 				VCSharpProjectFile UnrealBuildToolProject = new VCSharpProjectFile(ProjectFileName, Logger);
 				UnrealBuildToolProject.ShouldBuildForAllSolutionTargets = true;
 
+				// Store it off as we need it when generating target projects.
+				UBTProject = UnrealBuildToolProject;
+
 				// Add the project
 				AddExistingProjectFile(UnrealBuildToolProject, bNeedsAllPlatformAndConfigurations: true, bForceDevelopmentConfiguration: true);
 
