@@ -144,7 +144,7 @@
 #define DETOURED_FUNCTIONS_SHLWAPI \
 	DETOURED_FUNCTIONS_SHLWAPI_DEBUG
 
-#if !defined( __clang_analyzer__ )
+#if !defined(__clang__)
 #define DETOURED_WSPLITPATH DETOURED_FUNCTION(_wsplitpath_s)
 #else
 #define DETOURED_WSPLITPATH
