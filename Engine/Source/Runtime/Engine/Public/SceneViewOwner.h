@@ -15,7 +15,7 @@ struct FSceneViewOwner
 	bool IsSet() const { return ActorUniqueId != 0; }
 	uint32 ActorUniqueId;
 
-	#if !UE_STATE_STREAM
+	#if !WITH_STATE_STREAM
 	const AActor* Get() const { return Actor; }
 	operator const AActor*() const { return Actor; }
 	const AActor* operator->() const { return Actor; }

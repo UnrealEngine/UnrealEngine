@@ -25,9 +25,10 @@
 // The number of lights to consider for sky/atmospheric light scattering
 #define NUM_ATMOSPHERE_LIGHTS 2
 
-// Statestream is WIP and is the system that is going to enable full separation of game and render updates
-#ifndef UE_STATE_STREAM
-	#define UE_STATE_STREAM 0
+// Enables StateStream for actor/component system
+// Set in .target.cs to enable
+#ifndef WITH_STATE_STREAM_ACTOR
+	#define WITH_STATE_STREAM_ACTOR 0
 #endif
 
 /*-----------------------------------------------------------------------------
