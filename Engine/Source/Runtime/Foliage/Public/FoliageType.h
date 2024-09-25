@@ -458,7 +458,7 @@ public:
 	UPROPERTY(Category=Procedural, EditAnywhere, meta=(Subcategory="Clustering"))
 	int32 DistributionSeed;
 
-	/** The seed that determines placement of initial seeds. */
+	/** The max seed used to compute global offset. */
 	UPROPERTY(Category=Procedural, EditAnywhere, meta=(Subcategory="Clustering"))
 	float MaxInitialSeedOffset;
 
