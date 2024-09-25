@@ -109,6 +109,13 @@ if [ $PERFORM_REBUILD -eq 1 ]; then
     exit 1
   fi
 
+  dotnet publish Programs/UnrealBuildTool/UnrealBuildTool.csproj -c Development --output ../Binaries/DotNET/UnrealBuildTool --no-build -v $MSBuild_Verbosity
+  if [ $? -ne 0 ]; then
+    echo "UnrealBuildTool publish failed"
+    popd >/dev/null
+    exit 1
+  fi
+
   touch ../Intermediate/Build/UnrealBuildToolLastBuildTime
 else
   echo "UnrealBuildTool.dll is up to date"

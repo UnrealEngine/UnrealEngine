@@ -19,6 +19,13 @@ if [ ! -f ../Build/BatchFiles/BuildUAT.sh ]; then
   exit 1
 fi
 
+# Ensure UnrealBuildTool is up to date as it is a prereq
+$SCRIPT_DIR/BuildUBT.sh
+if [ $? -ne 0 ]; then
+popd >/dev/null
+exit 1
+fi
+
 MSBuild_Verbosity="${1:-quiet}"
 
 # Check to see if the files in the AutomationTool, EpicGames.Build, EpicGames.Core, or UnrealBuildTool

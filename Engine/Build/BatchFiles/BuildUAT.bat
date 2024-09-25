@@ -19,6 +19,10 @@ rem ## Change the CWD to /Engine/Source.
 pushd "%~dp0..\..\Source"
 if not exist ..\Build\BatchFiles\BuildUAT.bat goto Error_BatchFileInWrongLocation
 
+rem Ensure UnrealBuildTool is up to date as it is a prereq
+call %~dp0\BuildUBT.bat
+if errorlevel 1 goto Error_UBTCompileFailed
+
 rem Check to see if the files in the AutomationTool, EpicGames.Build, EpicGames.Core, or UnrealBuildTool directory have changed.
 rem find ".cs" files to only lines that match those names - excludes lines that will change for uninteresting reasons, like free space
 md ..\Intermediate\Build >nul 2>nul
@@ -115,8 +119,12 @@ goto Exit
 
 :Error_UATCompileFailed
 echo.
-echo RunUBT ERROR: UnrealBuildTool failed to compile.
+echo RunUAT ERROR: AutomationTool failed to compile.
 echo.
+set RUNUAT_EXITCODE=1
+goto Exit
+
+:Error_UBTCompileFailed
 set RUNUAT_EXITCODE=1
 goto Exit
 

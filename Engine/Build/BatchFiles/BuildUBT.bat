@@ -90,6 +90,10 @@ echo Building UnrealBuildTool...
 dotnet build Programs\UnrealBuildTool\UnrealBuildTool.csproj -c Development -v %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UBTCompileFailed
 
+echo Publishing UnrealBuildTool...
+dotnet publish Programs\UnrealBuildTool\UnrealBuildTool.csproj -c Development --output ..\Binaries\DotNET\UnrealBuildTool --no-build -v %MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_UBTCompileFailed
+
 rem record input files - regardless of how we got here, these are now our point of reference
 copy /y ..\Intermediate\Build\UnrealBuildToolFiles.txt ..\Intermediate\Build\UnrealBuildToolPrevFiles.txt >nul
 
