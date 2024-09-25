@@ -26,6 +26,10 @@ class StageMapSettings {
           'stageMap.bIsInMultiSelectMode',
           defaultValue: false,
         ),
+        bShowOnlySelectedPins = preferences.persistent.getBool(
+          'stageMap.bShowOnlySelectedPins',
+          defaultValue: false,
+        ),
         perRootActorPreferences = preferences.persistent.getCustomValue(
           'stageMap.perRootActor',
           defaultValue: {},
@@ -71,6 +75,9 @@ class StageMapSettings {
   /// If false, the map is in map mode, and the user can pinch/pan to move the map or long-press pins to drag them
   /// around.
   final Preference<bool> bIsInTransformMode;
+
+  /// If true, only show the currently selected pin on the map.
+  final Preference<bool> bShowOnlySelectedPins;
 
   /// The camera's current projection mode for stage actor locations.
   late final PerRootActorPreference<ProjectionMode> projectionMode;

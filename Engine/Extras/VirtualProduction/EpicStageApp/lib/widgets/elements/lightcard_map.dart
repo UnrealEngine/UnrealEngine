@@ -238,7 +238,8 @@ class StageMapState extends State<StageMap> with PreviewRenderConsumer, GuardedR
               final Map<_StageMapPin, Offset> pinLocations = {};
               for (MapEntry<String, _MapActorData> actorPair in _mapActorDataByPath.entries) {
                 // Hide deselected pins if requested
-                if (widget.bShowOnlySelectedPins && !selectedActorSettings.isActorSelected(actorPair.key)) {
+                if ((stageMapSettings.bShowOnlySelectedPins.getValue() || widget.bShowOnlySelectedPins) &&
+                    !selectedActorSettings.isActorSelected(actorPair.key)) {
                   continue;
                 }
 
@@ -346,6 +347,7 @@ class StageMapState extends State<StageMap> with PreviewRenderConsumer, GuardedR
                               spacing: 16,
                               children: [
                                 const _StageMapControlModeToggle(),
+                                const _ShowOnlySelectedPinsToggle(),
 
                                 // View mode
                                 ConstrainedBox(
@@ -421,6 +423,7 @@ class StageMapState extends State<StageMap> with PreviewRenderConsumer, GuardedR
       selectedActorSettings.displayClusterRootPath.listen(_onDisplayClusterRootPathChanged),
       selectedActorSettings.selectedActors.listen((_) => _updateActorTransformRegistration()),
       stageMapSettings.bIsInTransformMode.listen(_onTransformModeChanged),
+      stageMapSettings.bShowOnlySelectedPins.listen((_) => guardedRefresh()),
     ]);
 
     _actorManager = Provider.of<UnrealActorManager>(context, listen: false);
@@ -1968,6 +1971,36 @@ class _StageMapControlModeToggleButton extends StatelessWidget {
       bIsToggledOn: bIsActive,
       iconPath: iconPath,
       buttonSize: const Size(48, 36),
+    );
+  }
+}
+
+/// Unique widget that lets the user toggle the mode that only shows selected pins
+class _ShowOnlySelectedPinsToggle extends StatelessWidget {
+  const _ShowOnlySelectedPinsToggle({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final stageMapSettings = Provider.of<StageMapSettings>(context, listen: false);
+
+    return PreferenceBuilder(
+      preference: stageMapSettings.bShowOnlySelectedPins,
+      builder: (_, final bool bShowOnlySelectedPins) => Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: EpicIconButton(
+          tooltipMessage: bShowOnlySelectedPins
+              ? AppLocalizations.of(context)!.stageMapShowOnlySelectedPinsOff
+              : AppLocalizations.of(context)!.stageMapShowOnlySelectedPinsOn,
+          iconPath: 'assets/images/icons/solo.svg',
+          buttonSize: const Size(48, 36),
+          bIsToggledOn: bShowOnlySelectedPins,
+          onPressed: () => stageMapSettings.bShowOnlySelectedPins.setValue(!bShowOnlySelectedPins),
+        ),
+      ),
     );
   }
 }
