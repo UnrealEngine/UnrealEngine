@@ -676,7 +676,7 @@ void FBlueprintCompilationManagerImpl::FlushCompilationQueueImpl(bool bSuppressB
 				if( BPGC->SimpleConstructionScript &&
 					BPGC->SimpleConstructionScript->GetSceneRootComponentTemplate(true) == nullptr)
 				{
-					bDefaultComponentMustBeAdded = true;
+					bDefaultComponentMustBeAdded = FBlueprintEditorUtils::SupportsConstructionScript(QueuedBP);
 				}
 
 				bHasPendingUberGraphFrame = BPGC->UberGraphFramePointerProperty || BPGC->UberGraphFunction;
