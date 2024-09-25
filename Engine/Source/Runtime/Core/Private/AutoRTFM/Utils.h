@@ -13,7 +13,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogAutoRTFM, Display, All)
 namespace AutoRTFM
 {
 
-[[noreturn]] inline void Unreachable()  //-V1082 Silence PVS [[noreturn]] false positive warning
+[[noreturn]] inline void Unreachable() //-V1082 Silence PVS [[noreturn]] false positive warning
 {
 	LowLevelFatalError(TEXT("Unreachable encountered!"));
 
@@ -39,7 +39,7 @@ FString GetFunctionDescription(TReturnType (*FunctionPtr)(TParameterTypes...))
 #if UE_AUTORTFM
 [[clang::preserve_most]]
 #endif
-[[noreturn]] FORCENOINLINE inline void DoAssert(void(*Logger)())
+[[noreturn]] FORCENOINLINE inline void DoAssert(void(*Logger)()) //-V1082 Silence PVS [[noreturn]] false positive warning
 {
 	Logger();
 
