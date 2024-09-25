@@ -524,7 +524,7 @@ namespace uba
 					header.SizeOfData = sizeOfData;
 					header.Ordinal = u16(i);
 					header.Type = symbol.type & 3;
-					header.NameType = symbol.type >> 2;
+					header.NameType = WORD(symbol.type >> 2);
 					header.Reserved = 0;
 
 					Write(&header, sizeof(header));
