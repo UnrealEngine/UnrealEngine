@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -21,8 +21,8 @@ class FSequencerTrackFilterMenu;
 class FUICommandList;
 class SComboButton;
 class SFilterBarIsolateHideShow;
-class SFilterSearchBox;
 class SSequencerFilterBar;
+class SSequencerSearchBox;
 enum class EFilterBarLayout : uint8;
 
 namespace UE::Sequencer
@@ -57,7 +57,7 @@ public:
 
 	TSharedPtr<ICustomTextFilter<FSequencerTrackFilterType>> CreateTextFilter();
 
-	TSharedRef<SSequencerFilterBar> GenerateWidget(const TSharedPtr<SFilterSearchBox>& InSearchBox, const EFilterBarLayout InLayout);
+	TSharedRef<SSequencerFilterBar> GenerateWidget(const TSharedPtr<SSequencerSearchBox>& InSearchBox, const EFilterBarLayout InLayout);
 
 	bool AreFiltersMuted() const;
 	void MuteFilters(const bool bInMute);

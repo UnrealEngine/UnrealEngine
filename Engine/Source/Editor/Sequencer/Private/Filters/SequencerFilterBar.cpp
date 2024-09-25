@@ -32,6 +32,7 @@
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/SFilterBarIsolateHideShow.h"
+#include "Widgets/SSequencerSearchBox.h"
 
 using namespace UE::Sequencer;
 
@@ -272,7 +273,7 @@ FName FSequencerFilterBar::GetIdentifier() const
 	return TEXT("SequencerMain");
 }
 
-TSharedRef<SSequencerFilterBar> FSequencerFilterBar::GenerateWidget(const TSharedPtr<SFilterSearchBox>& InSearchBox, const EFilterBarLayout InLayout)
+TSharedRef<SSequencerFilterBar> FSequencerFilterBar::GenerateWidget(const TSharedPtr<SSequencerSearchBox>& InSearchBox, const EFilterBarLayout InLayout)
 {
 	return SNew(SSequencerFilterBar, SharedThis(this))
 		.FilterBarLayout(InLayout)
@@ -293,7 +294,7 @@ void FSequencerFilterBar::MuteFilters(const bool bInMute)
 	{
 		FilterBarWidget->SetEnabled(!bFiltersMuted);
 
-		const TWeakPtr<SFilterSearchBox> WeakSearchBox = FilterBarWidget->GetSearchBox();
+		const TWeakPtr<SSequencerSearchBox> WeakSearchBox = FilterBarWidget->GetSearchBox();
 		if (WeakSearchBox.IsValid())
 		{
 			WeakSearchBox.Pin()->SetEnabled(!bFiltersMuted);

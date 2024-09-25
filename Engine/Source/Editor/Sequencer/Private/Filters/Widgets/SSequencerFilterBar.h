@@ -12,6 +12,7 @@ class FSequencerTrackFilter_CustomText;
 class SFilterBarClippingHorizontalBox;
 class SFilterExpressionHelpDialog;
 class SSequencerFilter;
+class SSequencerSearchBox;
 class UMovieSceneNodeGroup;
 enum class ESequencerFilterChange : uint8;
 
@@ -39,7 +40,7 @@ public:
 		/** An SFilterSearchBox that can be attached to this filter bar. When provided along with a CreateTextFilter
 		 *  delegate, allows the user to save searches from the Search Box as text filters for the filter bar.
 		 *	NOTE: Will bind a delegate to SFilterSearchBox::OnClickedAddSearchHistoryButton */
-		SLATE_ARGUMENT(TSharedPtr<SFilterSearchBox>, FilterSearchBox)
+		SLATE_ARGUMENT(TSharedPtr<SSequencerSearchBox>, FilterSearchBox)
 
 		/** The layout that determines how the filters are laid out */
 		SLATE_ARGUMENT(EFilterBarLayout, FilterBarLayout)
@@ -73,7 +74,7 @@ public:
 	EFilterBarLayout GetLayout() const;
 	void SetLayout(const EFilterBarLayout InFilterBarLayout);
 
-	void AttachFilterSearchBox(const TSharedPtr<SFilterSearchBox>& InFilterSearchBox);
+	void AttachFilterSearchBox(const TSharedPtr<SSequencerSearchBox>& InFilterSearchBox);
 
 	bool HasAnyFilterWidgets() const;
 
@@ -83,7 +84,7 @@ public:
 
 	void SaveCurrentFilterSetAsCustomTextFilter();
 
-	TWeakPtr<SFilterSearchBox> GetSearchBox() const;
+	TWeakPtr<SSequencerSearchBox> GetSearchBox() const;
 
 protected:
 	void AddWidgetToLayout(const TSharedRef<SWidget>& InWidget);
@@ -114,7 +115,7 @@ protected:
 
 	TWeakPtr<FSequencerFilterBar> WeakFilterBar;
 
-	TWeakPtr<SFilterSearchBox> WeakSearchBox;
+	TWeakPtr<SSequencerSearchBox> WeakSearchBox;
 
 	TSharedPtr<SWidgetSwitcher> FilterBoxWidget;
 	TSharedPtr<SFilterBarClippingHorizontalBox> HorizontalContainerWidget;

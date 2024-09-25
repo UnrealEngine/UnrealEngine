@@ -138,6 +138,7 @@
 #include "Sidebar/SSidebar.h"
 #include "Sidebar/SSidebarContainer.h"
 #include "Widgets/SOverlay.h"
+#include "Widgets/SSequencerSearchBox.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserModule.h"
 
@@ -1311,12 +1312,10 @@ TSharedRef<SWidget> SSequencer::ConstructSearchAndFilterRow()
 
 	if (!SearchBox.IsValid())
 	{
-		SearchBox = SNew(SFilterSearchBox)
+		SearchBox = SNew(SSequencerSearchBox, SharedThis(this))
 			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("SequencerFilterSearch")))
 			.HintText(LOCTEXT("FilterSearch", "Search..."))
 			.ToolTipText(LOCTEXT("FilterSearchHint", "Type here to search (pressing enter selects the results)"))
-			.DelayChangeNotificationsWhileTyping(true)
-			.ShowSearchHistory(true)
 			.OnTextChanged(this, &SSequencer::OnOutlinerSearchChanged)
 			.OnTextCommitted(this, &SSequencer::OnOutlinerSearchCommitted)
 			.OnSaveSearchClicked(this, &SSequencer::OnOutlinerSearchSaved);

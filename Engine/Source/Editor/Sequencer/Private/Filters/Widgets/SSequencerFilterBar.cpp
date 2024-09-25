@@ -13,6 +13,7 @@
 #include "SequencerLog.h"
 #include "SSequencerFilter.h"
 #include "SSequencerCustomTextFilterDialog.h"
+#include "Widgets/SSequencerSearchBox.h"
 #include "Widgets/SWindow.h"
 
 using namespace UE::Sequencer;
@@ -130,7 +131,7 @@ void SSequencerFilterBar::SetTextFilterString(const FString& InText)
 		return;
 	}
 
-	if (const TSharedPtr<SFilterSearchBox> SearchBox = WeakSearchBox.Pin())
+	if (const TSharedPtr<SSequencerSearchBox> SearchBox = WeakSearchBox.Pin())
 	{
 		if (!InText.Equals(SearchBox->GetText().ToString()))
 		{
@@ -169,7 +170,7 @@ void SSequencerFilterBar::SetLayout(const EFilterBarLayout InFilterBarLayout)
 	}
 }
 
-void SSequencerFilterBar::AttachFilterSearchBox(const TSharedPtr<SFilterSearchBox>& InFilterSearchBox)
+void SSequencerFilterBar::AttachFilterSearchBox(const TSharedPtr<SSequencerSearchBox>& InFilterSearchBox)
 {
 	if (InFilterSearchBox)
 	{
@@ -379,7 +380,7 @@ UWorld* SSequencerFilterBar::GetWorld() const
 	return PlaybackContext->GetWorld();
 }
 
-TWeakPtr<SFilterSearchBox> SSequencerFilterBar::GetSearchBox() const
+TWeakPtr<SSequencerSearchBox> SSequencerFilterBar::GetSearchBox() const
 {
 	return WeakSearchBox;
 }

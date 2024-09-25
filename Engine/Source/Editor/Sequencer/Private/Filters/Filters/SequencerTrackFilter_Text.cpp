@@ -133,6 +133,11 @@ void FSequencerTrackFilter_Text::SetRawFilterText(const FText& InFilterText)
 	}
 }
 
+const FTextFilterExpressionEvaluator& FSequencerTrackFilter_Text::GetTextFilterExpressionEvaluator() const
+{
+	return TextFilterExpressionEvaluator;
+}
+
 const TArray<TSharedRef<FSequencerTextFilterExpressionContext>>& FSequencerTrackFilter_Text::GetTextFilterExpressionContexts() const
 {
 	return TextFilterExpressionContexts;
