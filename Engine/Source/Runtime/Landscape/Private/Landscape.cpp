@@ -1988,7 +1988,7 @@ void ULandscapeComponent::PropagateLightingScenarioChange()
 
 bool ULandscapeComponent::IsHLODRelevant() const
 {
-	if (HasAnyFlags(RF_Transient))
+	if (!CanBeHLODRelevant(this))
 	{
 		return false;
 	}

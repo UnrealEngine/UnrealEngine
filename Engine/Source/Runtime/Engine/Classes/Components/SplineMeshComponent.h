@@ -184,6 +184,7 @@ public:
 	//Begin UObject Interface
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
+	ENGINE_API bool IsRelevantForSplinePartitioning() const;
 	ENGINE_API virtual bool IsEditorOnly() const override;
 	ENGINE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	ENGINE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

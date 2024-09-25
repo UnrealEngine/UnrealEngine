@@ -30,6 +30,7 @@
 #include "IHierarchicalLODUtilities.h"
 #include "HierarchicalLODUtilitiesModule.h"
 #include "LandscapeSplineActor.h"
+#include "LandscapeSplinesComponent.h"
 #endif // WITH_EDITOR
 
 namespace UE::SplineMesh
@@ -806,14 +807,37 @@ void USplineMeshComponent::Serialize(FArchive& Ar)
 }
 
 #if WITH_EDITOR
+bool USplineMeshComponent::IsRelevantForSplinePartitioning() const
+{
+	// Ignore editor only splines
+	// Avoid using USplineMeshComponent::IsEditorOnly() as that would exclude all spline mesh components that are partitioned already
+	if (Super::IsEditorOnly())
+	{
+		return false;
+	}
+
+	if (GetStaticMesh() == nullptr)
+	{
+		return false;
+	}
+
+	// Ignore editor splines
+	if (GetStaticMesh() == GetDefault<ULandscapeSplinesComponent>()->SplineEditorMesh)
+	{
+		return false;
+	}
+
+	return true;
+}
+
 bool USplineMeshComponent::IsEditorOnly() const
 {
-	if (Super::IsEditorOnly())
+	if (!IsRelevantForSplinePartitioning())
 	{
 		return true;
 	}
 
-	// If Landscape uses generated LandscapeSplineMeshesActors, SplineMeshComponents is removed from cooked build  
+	// If landscape uses generated LandscapeSplineMeshesActors, SplineMeshComponents is removed from cooked build  
 	const ALandscapeSplineActor* SplineActor = Cast<ALandscapeSplineActor>(GetOwner());
 	if (SplineActor && SplineActor->HasGeneratedLandscapeSplineMeshesActors())
 	{

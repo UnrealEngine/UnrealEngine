@@ -2860,5 +2860,36 @@ bool UActorComponent::NeedsInitialization() const
 TFunction<bool(const UActorComponent*)> GIsComponentSelectedInEditor;
 #endif
 
+bool UActorComponent::CanBeHLODRelevant(const UActorComponent* ActorComponent)
+{
+	if (!IsValid(ActorComponent))
+	{
+		return false;
+	}
+
+	if (ActorComponent->HasAnyFlags(RF_Transient)
+#if WITH_EDITOR 
+		&& !(ActorComponent->GetOwner() && ActorComponent->GetOwner()->IsInLevelInstance())			// Treat components in LI as HLOD relevant for the sake of visualisation modes
+#endif
+		)
+	{
+		return false;
+	}
+
+#if WITH_EDITORONLY_DATA
+	if (ActorComponent->IsEditorOnly())
+	{
+		return false;
+	}
+
+	if (ActorComponent->IsVisualizationComponent())
+	{
+		return false;
+	}
+#endif
+
+	return true;
+}
+
 #undef LOCTEXT_NAMESPACE
 

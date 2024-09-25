@@ -192,9 +192,14 @@ AActor* ALandscapeSplineActor::GetSceneOutlinerParent() const
 	return nullptr;
 }
 
+bool ALandscapeSplineActor::ShouldPartitionSpline() const
+{
+	return !IsEditorOnly() && bIsSpatiallyLoaded;
+}
+
 bool ALandscapeSplineActor::HasGeneratedLandscapeSplineMeshesActors() const
 {
-	return IsValid(LandscapeActor) && LandscapeActor->GetUseGeneratedLandscapeSplineMeshesActors();
+	return ShouldPartitionSpline() && IsValid(LandscapeActor) && LandscapeActor->GetUseGeneratedLandscapeSplineMeshesActors();
 }
 
 #endif

@@ -7280,6 +7280,11 @@ const FTransform& UGeometryCollectionComponent::GetPreviousComponentToWorld() co
 
 bool UGeometryCollectionComponent::IsHLODRelevant() const
 {
+	if (!CanBeHLODRelevant(this))
+	{
+		return false;
+	}
+
 	if (RestCollection == nullptr || !IsCustomRendererAvailable())
 	{
 		return false;
@@ -7291,11 +7296,6 @@ bool UGeometryCollectionComponent::IsHLODRelevant() const
 	}
 
 #if WITH_EDITORONLY_DATA
-	if (IsVisualizationComponent())
-	{
-		return false;
-	}
-
 	if (!bEnableAutoLODGeneration)
 	{
 		return false;

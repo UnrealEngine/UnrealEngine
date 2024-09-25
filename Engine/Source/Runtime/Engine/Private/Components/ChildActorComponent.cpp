@@ -977,6 +977,11 @@ void UChildActorComponent::BeginPlay()
 
 bool UChildActorComponent::IsHLODRelevant() const
 {
+	if (!CanBeHLODRelevant(this))
+	{
+		return false;
+	}
+
 	const bool bIsHLODRelevant = ChildActor && ChildActor->IsHLODRelevant();
 	return bIsHLODRelevant;
 }

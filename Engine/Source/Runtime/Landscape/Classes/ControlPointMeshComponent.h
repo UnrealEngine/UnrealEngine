@@ -34,4 +34,8 @@ class UControlPointMeshComponent : public UStaticMeshComponent
 #endif
 	virtual float GetVirtualTextureMainPassMaxDrawDistance() const override { return VirtualTextureMainPassMaxDrawDistance; }
 	//End UPrimitiveComponent Interface
+
+#if WITH_EDITOR
+	LANDSCAPE_API bool IsRelevantForSplinePartitioning() const;
+#endif
 };

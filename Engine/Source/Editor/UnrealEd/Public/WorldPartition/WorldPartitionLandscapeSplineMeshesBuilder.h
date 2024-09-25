@@ -36,6 +36,4 @@ private:
 	UNREALED_API ALandscapeSplineMeshesActor* GetOrCreatePartitionActorForComponent(class UWorld* InWorld, const UStaticMeshComponent* InMeshComponent, const FGuid& InLandscapeGuid);
 
 	uint32 NewGridSize;
-	
-	static UNREALED_API class UStaticMesh* SplineEditorMesh;
 };

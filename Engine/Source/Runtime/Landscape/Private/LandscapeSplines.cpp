@@ -1711,14 +1711,37 @@ UControlPointMeshComponent::UControlPointMeshComponent(const FObjectInitializer&
 }
 
 #if WITH_EDITOR
+bool UControlPointMeshComponent::IsRelevantForSplinePartitioning() const
+{
+	// Ignore editor only splines
+	// Avoid using USplineMeshComponent::IsEditorOnly() as that would exclude all spline mesh components that are partitioned already
+	if (Super::IsEditorOnly())
+	{
+		return false;
+	}
+
+	if (GetStaticMesh() == nullptr)
+	{
+		return false;
+	}
+
+	// Ignore editor splines
+	if (GetStaticMesh() == GetDefault<ULandscapeSplinesComponent>()->SplineEditorMesh)
+	{
+		return false;
+	}
+
+	return true;
+}
+
 bool UControlPointMeshComponent::IsEditorOnly() const
 {
-	if (Super::IsEditorOnly())
+	if (!IsRelevantForSplinePartitioning())
 	{
 		return true;
 	}
 
-	// If Landscape uses generated LandscapeSplineMeshesActors, ControlPointMeshComponents is removed from cooked build  
+	// If landscape uses generated LandscapeSplineMeshesActors, ControlPointMeshComponents is removed from cooked build  
 	ALandscapeSplineActor* SplineActor = Cast<ALandscapeSplineActor>(GetOwner());
 	if (SplineActor && SplineActor->HasGeneratedLandscapeSplineMeshesActors())
 	{

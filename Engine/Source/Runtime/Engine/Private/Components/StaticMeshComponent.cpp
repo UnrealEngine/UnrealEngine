@@ -3068,11 +3068,7 @@ void UStaticMeshComponent::ApplyComponentInstanceData(FStaticMeshComponentInstan
 
 bool UStaticMeshComponent::IsHLODRelevant() const
 {
-	if (HasAnyFlags(RF_Transient)
-#if WITH_EDITOR 
-		&& !(GetOwner() && GetOwner()->IsInLevelInstance())			// Treat components in LI as HLOD relevant for the sake of visualisation modes
-#endif
-		)
+	if (!CanBeHLODRelevant(this))
 	{
 		return false;
 	}
@@ -3093,11 +3089,6 @@ bool UStaticMeshComponent::IsHLODRelevant() const
 	}
 
 #if WITH_EDITORONLY_DATA
-	if (IsVisualizationComponent())
-	{
-		return false;
-	}
-
 	if (!bEnableAutoLODGeneration)
 	{
 		return false;

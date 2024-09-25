@@ -1278,6 +1278,9 @@ public:
 	static ENGINE_API FOnMarkRenderStateDirty MarkRenderStateDirtyEvent;
 
 protected:
+	/** Utility method used by subclasses to test basic conditions a component must fulfill to be considered HLOD relevant. */
+	static ENGINE_API bool CanBeHLODRelevant(const UActorComponent* ActorComponent);
+
 	/** Makes sure navigation system has up to date information regarding component's navigation relevancy 
 	 *	and if it can affect navigation at all 
 	 *	@param bForceUpdate by default updating navigation system will take place only if the component has
