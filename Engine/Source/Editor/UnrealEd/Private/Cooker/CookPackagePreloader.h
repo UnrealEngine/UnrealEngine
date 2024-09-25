@@ -111,8 +111,6 @@ private:
 	void EmptyImports();
 	/** Gather imports from the AssetRegistry, but skip Preloads that return true for NeedsLoad. */
 	void GatherUnloadedImports();
-	/** Called after loading when bDebugPreloadImports; report imports we thought we needed but did not load. */
-	void LogUnusedImports();
 
 	/**
 	 * Traverse the import tree of this Preloader, optionally gathering imports from the asset registry if they have not
@@ -191,7 +189,6 @@ private:
 
 	static bool bConfigInitialized;
 	static bool bAllowPreloadImports;
-	static bool bDebugPreloadImports;
 
 	friend UE::Cook::FLoadQueue;
 	friend UE::Cook::FPackagePreloaderPriorityWrapper;

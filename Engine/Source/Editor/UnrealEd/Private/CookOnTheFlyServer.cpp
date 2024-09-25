@@ -2714,7 +2714,11 @@ void UCookOnTheFlyServer::AssignRequests(TArrayView<UE::Cook::FPackageData*> Req
 		TArray<FWorkerId> Assignments;
 		CookDirector->AssignRequests(Requests, Assignments, MoveTemp(RequestGraph));
 		check(Assignments.Num() == NumRequests);
-		for (int32 Index = 0; Index < NumRequests; ++Index)
+
+		// The Input RequestQueue is in LeafToRoot order, but we want to save in RootToLeaf order,
+		// so reverse iterate. This is only important for the Assignment.IsLocal case; the other two
+		// cases go into order-independent containers.
+		for (int32 Index = NumRequests - 1; Index >= 0; --Index)
 		{
 			FPackageData* PackageData = Requests[Index];
 			FWorkerId Assignment = Assignments[Index];
@@ -2746,7 +2750,9 @@ void UCookOnTheFlyServer::AssignRequests(TArrayView<UE::Cook::FPackageData*> Req
 			Requests = Shuffled;
 		}
 
-		for (FPackageData* PackageData : Requests)
+		// The Input RequestQueue is in LeafToRoot order, but we want to save in RootToLeaf order,
+		// so reverse iterate.
+		for (FPackageData* PackageData : ReverseIterate(Requests))
 		{
 			RequestQueue.AddReadyRequest(PackageData);
 		}

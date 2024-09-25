@@ -22,23 +22,13 @@ namespace UE::Cook
 
 bool FPackagePreloader::bConfigInitialized = false;
 bool FPackagePreloader::bAllowPreloadImports = true;
-bool FPackagePreloader::bDebugPreloadImports = false;
 
 void FPackagePreloader::InitializeConfig()
 {
 	bConfigInitialized = true;
 
-	// bAllowPreloadImports is off by default, because it is currently loading unneeded imports for some packages
-	// and causing poor cook performance
-	bAllowPreloadImports = false;
-	bDebugPreloadImports = false;
+	bAllowPreloadImports = true;
 	FParse::Bool(FCommandLine::Get(), TEXT("-CookPreloadImports="), bAllowPreloadImports);
-	if (FParse::Param(FCommandLine::Get(), TEXT("CookDebugPreloadImports")))
-	{
-		bDebugPreloadImports = true;
-		// bAllowPreloadImports needs to be off for us to find which imports are not loaded by the load of the referencer.
-		bAllowPreloadImports = false;
-	}
 }
 
 FPackagePreloader::~FPackagePreloader()
@@ -201,30 +191,6 @@ void FPackagePreloader::GatherUnloadedImports()
 			}
 		}
 		UnloadedImports.Add(MoveTemp(ImportPreloader));
-	}
-}
-
-void FPackagePreloader::LogUnusedImports()
-{
-	if (!bDebugPreloadImports || !IsPackageLoaded())
-	{
-		return;
-	}
-
-	TStringBuilder<256> UnusedImportsStr;
-	for (TRefCountPtr<FPackagePreloader>& Import : UnloadedImports)
-	{
-		if (!Import->IsPackageLoaded())
-		{
-			UnusedImportsStr << Import->GetPackageData().GetPackageName() << TEXT(", ");
-		}
-	}
-	if (UnusedImportsStr.Len() != 0)
-	{
-		UnusedImportsStr.RemoveSuffix(2);
-		UE_LOG(LogCook, Warning,
-			TEXT("DebugPreloadImports: the load of %s did not end up loading these expected imports:\n\t%s"),
-			*WriteToString<256>(GetPackageData().GetPackageName()), *UnusedImportsStr);
 	}
 }
 
@@ -520,11 +486,6 @@ void FPackagePreloader::SetRequestedLoads(TArray<TRefCountPtr<FPackagePreloader>
 
 void FPackagePreloader::OnExitActive()
 {
-	if (bDebugPreloadImports)
-	{
-		LogUnusedImports();
-	}
-
 	ClearPreload();
 	EmptyImports();
 }
@@ -677,11 +638,6 @@ bool FPackagePreloader::PumpLoadsTryStartInboxPackage(UCookOnTheFlyServer& COTFS
 		else
 		{
 			NeedsLoadPreloaders.Add(Preloader);
-			if (bDebugPreloadImports)
-			{
-				// Gather the imports for *this, but do not activate them. We will review them after load.
-				Preloader->GatherUnloadedImports();
-			}
 		}
 		check(!NeedsLoadPreloaders.IsEmpty() && NeedsLoadPreloaders[0].GetReference() == Preloader);
 		Preloader->SetRequestedLoads(MoveTemp(NeedsLoadPreloaders));
