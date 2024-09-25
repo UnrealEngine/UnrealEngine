@@ -3,7 +3,6 @@
 #include "SmartObjectSubsystem.h"
 #include "Math/ColorList.h"
 #include "SmartObjectComponent.h"
-#include "SmartObjectDefinitionReference.h"
 #include "SmartObjectUserComponent.h"
 #include "SmartObjectRequestTypes.h"
 #include "SmartObjectTypes.h"
@@ -37,6 +36,19 @@
 #if WITH_EDITORONLY_DATA
 #include "SmartObjectCollection.h"
 #endif // WITH_EDITORONLY_DATA
+
+#define UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR()	UE_MT_SCOPED_READ_ACCESS(RuntimeInstanceListAccessDetector)
+#define UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR()	UE_MT_SCOPED_WRITE_ACCESS(RuntimeInstanceListAccessDetector)
+#define UE_MT_SCOPED_INSTANCE_READ_ACCESS_DETECTOR()		UE_MT_SCOPED_READ_ACCESS(SingleRuntimeInstanceAccessDetector)
+#define UE_MT_SCOPED_INSTANCE_WRITE_ACCESS_DETECTOR()		UE_MT_SCOPED_WRITE_ACCESS(SingleRuntimeInstanceAccessDetector)
+
+#if WITH_SMARTOBJECT_MT_INSTANCE_LOCK
+#define UE_MT_SCOPED_INSTANCE_READ_LOCK()	FScopeLock ScopedLock(&RuntimeInstanceLock)
+#define UE_MT_SCOPED_INSTANCE_WRITE_LOCK()	FScopeLock ScopedLock(&RuntimeInstanceLock)
+#else
+#define UE_MT_SCOPED_INSTANCE_READ_LOCK()
+#define UE_MT_SCOPED_INSTANCE_WRITE_LOCK()
+#endif // WITH_SMARTOBJECT_MT_INSTANCE_LOCK
 
 namespace UE::SmartObject
 {
@@ -234,13 +246,13 @@ struct FSmartObjectValidationContext
  +----------------------------+                                                                              / +-------------------------------------+
  +----------------------------+     +----------------------------+    (no comp)                             /
  | RegisterCollection()       |---->| AddContainerToSimulation() |-------------                            /
- +----------------------------+     +----------------------------+              \  +----------------------------------+
-                                        \                                        ->| AddCollectionEntryToSimulation() |
-                                  (comp) \   +----------------------------+ (1) /  +----------------------------------+
-                                          -> | AddComponentToSimulation() |---- 
-    (not registered & not in collection) /   +----------------------------+ (2) \
-                                        /                                        \
- +----------------------------+     +----------------------------+                \                            +-------------------------------------+
+ +----------------------------+     +----------------------------+              \         +----------------------------------+
+                                        \                                        ->       | AddCollectionEntryToSimulation() |
+                                  (comp) \   +------------------------------------+ (1) / +----------------------------------+
+                                          -> | AddComponentToSimulationInternal() |---
+    (not registered & not in collection) /   +------------------------------------+ (2) \
+                                        /                                                \
+ +----------------------------+     +----------------------------+                        \                    +-------------------------------------+
  | RegisterSmartObjectActor() |---->| RegisterSmartObject()      |-------------------------------------------->| BindComponentToSimulationInternal() |
  +----------------------------+     +----------------------------+   (registered | already in collection)      +-------------------------------------+
 
@@ -254,17 +266,17 @@ ________________________________________________________________________________
  | UnregisterSmartObjectActor() |---->| UnregisterSmartObject() |                                                 \
  +------------------------------+     +-------------------------+                                                  \
                                                \                                                                    \
-                                                \  +-------------------------------+ (keep runtime)                  \             +-----------------------------------------+
-                                                 ->| UnregisterSmartObjectInternal |---------------------------------------------> | UnbindComponentFromSimulationInternal() |
-                                                /  +-------------------------------+                                 /             +-----------------------------------------+
+                                                \  +-------------------------------+ (keep runtime)                  \                     +-----------------------------------------+
+                                                 ->| UnregisterSmartObjectInternal |-----------------------------------------------------> | UnbindComponentFromSimulationInternal() |
+                                                /  +-------------------------------+                                 /                     +-----------------------------------------+
                                                /                      \ (destroy runtime)                           / 
  +------------------------------+     +-------------------------+      \   +---------------------------------+     /
  | RemoveSmartObjectActor()     |---->| RemoveSmartObject()     |       -> | RemoveComponentFromSimulation() |    /
  +------------------------------+  /  +-------------------------+          +---------------------------------+   /
                                   / (comp)                                      \                               /
- +------------------------------+/                                               \   +---------------------------------------+     +-----------------------------------------+
- | DestroySmartObject()         |--------------------------------------------------> | RemoveRuntimeInstanceFromSimulation() |---->| DestroyRuntimeInstanceInternal()        |
- +------------------------------+ (no comp)                                          +---------------------------------------+     +-----------------------------------------+
+ +------------------------------+/                                               \   +-----------------------------------------------+     +-----------------------------------------+
+ | DestroySmartObject()         |--------------------------------------------------> | RemoveRuntimeInstanceFromSimulationInternal() |---->| DestroyRuntimeInstanceInternal()        |
+ +------------------------------+ (no comp)                                          +-----------------------------------------------+     +-----------------------------------------+
  
 __________________________________________________________________________________________________________________________________________________________________________________*/
 
@@ -327,14 +339,14 @@ USmartObjectSubsystem* USmartObjectSubsystem::GetCurrent(const UWorld* World)
 	return UWorld::GetSubsystem<USmartObjectSubsystem>(World);
 }
 
-FSmartObjectRuntime* USmartObjectSubsystem::AddComponentToSimulation(
+FSmartObjectRuntime* USmartObjectSubsystem::AddComponentToSimulationInternal(
 	USmartObjectComponent& SmartObjectComponent,
 	const FSmartObjectCollectionEntry& NewEntry
 	)
 {
 	checkf(SmartObjectComponent.GetDefinition() != nullptr, TEXT("Shouldn't reach this point with an invalid definition asset"));
 
-	FSmartObjectRuntime* SmartObjectRuntime = AddCollectionEntryToSimulation(NewEntry, *SmartObjectComponent.GetDefinition(), &SmartObjectComponent);
+	FSmartObjectRuntime* SmartObjectRuntime = AddCollectionEntryToSimulationInternal(NewEntry, *SmartObjectComponent.GetDefinition(), &SmartObjectComponent);
 	if (SmartObjectRuntime != nullptr)
 	{
 		BindComponentToSimulationInternal(SmartObjectComponent, *SmartObjectRuntime);
@@ -344,36 +356,32 @@ FSmartObjectRuntime* USmartObjectSubsystem::AddComponentToSimulation(
 
 bool USmartObjectSubsystem::UpdateSmartObjectTransform(const FSmartObjectHandle Handle, const FTransform& NewTransform)
 {
-	FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(Handle);
-	if (!SmartObjectRuntime)
-	{
-		return false;
-	}
+	return ExecuteOnValidatedMutableRuntime(Handle,
+		[this, &Handle, &NewTransform](FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			check(SpacePartition);
 
-	check(SpacePartition);
-	
-	// Remove from old location in spatial partition.
-	if (SmartObjectRuntime->SpatialEntryData.IsValid())
-	{
-		SpacePartition->Remove(Handle, SmartObjectRuntime->SpatialEntryData);
-	}
+			// Remove from old location in spatial partition.
+			if (SmartObjectRuntime.SpatialEntryData.IsValid())
+			{
+				SpacePartition->Remove(Handle, SmartObjectRuntime.SpatialEntryData);
+			}
 
-	// Set transform and register back to spatial partition.
-	SmartObjectRuntime->SetTransform(NewTransform);
+			// Set transform and register back to spatial partition.
+			SmartObjectRuntime.SetTransform(NewTransform);
 
-	const FBox Bounds = SmartObjectRuntime->GetDefinition().GetBounds().TransformBy(NewTransform);
-	SpacePartition->Add(Handle, Bounds, SmartObjectRuntime->SpatialEntryData);
+			const FBox Bounds = SmartObjectRuntime.GetDefinition().GetBounds().TransformBy(NewTransform);
+			SpacePartition->Add(Handle, Bounds, SmartObjectRuntime.SpatialEntryData);
 
 #if UE_ENABLE_DEBUG_DRAWING
-	// Refresh debug draw
-	SmartObjectRuntime->Bounds = Bounds;
-	if (RenderingActor != nullptr)
-	{
-		RenderingActor->MarkComponentsRenderStateDirty();
-	}
+			// Refresh debug draw
+			SmartObjectRuntime.Bounds = Bounds;
+			if (RenderingActor != nullptr)
+			{
+				RenderingActor->MarkComponentsRenderStateDirty();
+			}
 #endif // UE_ENABLE_DEBUG_DRAWING
-	
-	return true;
+		}, __FUNCTION__);
 }
 
 void USmartObjectSubsystem::BindComponentToSimulationInternal(USmartObjectComponent& SmartObjectComponent, FSmartObjectRuntime& SmartObjectRuntime) const
@@ -427,7 +435,7 @@ void USmartObjectSubsystem::UnbindComponentFromSimulationInternal(USmartObjectCo
 		*LexToString(SmartObjectRuntime.GetRegisteredHandle()));
 }
 
-FSmartObjectRuntime* USmartObjectSubsystem::AddCollectionEntryToSimulation(
+FSmartObjectRuntime* USmartObjectSubsystem::AddCollectionEntryToSimulationInternal(
 	const FSmartObjectCollectionEntry& Entry,
 	const USmartObjectDefinition& Definition,
 	USmartObjectComponent* OwnerComponent
@@ -450,6 +458,7 @@ FSmartObjectRuntime* USmartObjectSubsystem::AddCollectionEntryToSimulation(
 
 FSmartObjectRuntime* USmartObjectSubsystem::CreateRuntimeInstance(const FSmartObjectHandle Handle, const USmartObjectDefinition& Definition, const FBox Bounds, USmartObjectComponent* OwnerComponent)
 {
+	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
 	ensure(IsInGameThread() || IsInParallelGameThread());
 
 	if (!ensureMsgf(Handle.IsValid(), TEXT("SmartObject needs a valid Handle to be added to the simulation")))
@@ -457,7 +466,7 @@ FSmartObjectRuntime* USmartObjectSubsystem::CreateRuntimeInstance(const FSmartOb
 		return nullptr;
 	}
 
-	if (!ensureMsgf(RuntimeSmartObjects.Find(Handle) == nullptr, TEXT("Handle '%s' already registered in runtime simulation"), *LexToString(Handle)))
+	if (!ensureMsgf(GetRuntimeInstanceInternal(Handle) == nullptr, TEXT("Handle '%s' already registered in runtime simulation"), *LexToString(Handle)))
 	{
 		return nullptr;
 	}
@@ -471,7 +480,7 @@ FSmartObjectRuntime* USmartObjectSubsystem::CreateRuntimeInstance(const FSmartOb
 #endif
 
 	FWorldConditionContextData ConditionContextData(*Definition.GetWorldConditionSchema());
-	SetupConditionContextCommonData(ConditionContextData, Runtime);
+	SetupConditionContextCommonDataInternal(ConditionContextData, Runtime);
 
 	// Always initialize state (handles empty conditions)
 	Runtime.PreconditionState.Initialize(*this, Definition.GetPreconditions());
@@ -481,7 +490,7 @@ FSmartObjectRuntime* USmartObjectSubsystem::CreateRuntimeInstance(const FSmartOb
 	const bool bActivateConditions = Runtime.GetOwnerActor(ETrySpawnActorIfDehydrated::No) != nullptr;
 	if (bActivateConditions)
 	{
-		ActivateObjectPreconditions(ConditionContextData, Runtime);
+		ActivateObjectPreconditionsInternal(ConditionContextData, Runtime);
 	}
 	
 	// Create runtime data and entity for each slot
@@ -504,7 +513,7 @@ FSmartObjectRuntime* USmartObjectSubsystem::CreateRuntimeInstance(const FSmartOb
 
 		if (bActivateConditions)
 		{
-			ActivateSlotPreconditions(ConditionContextData, Slot, FSmartObjectSlotHandle(Handle, SlotIndex));
+			ActivateSlotPreconditionsInternal(ConditionContextData, Slot, FSmartObjectSlotHandle(Handle, SlotIndex));
 		}
 		
 		SlotIndex++;
@@ -526,7 +535,7 @@ FSmartObjectRuntime* USmartObjectSubsystem::CreateRuntimeInstance(const FSmartOb
 	return &Runtime;
 }
 
-bool USmartObjectSubsystem::RemoveRuntimeInstanceFromSimulation(FSmartObjectRuntime& SmartObjectRuntime, USmartObjectComponent* SmartObjectComponent)
+bool USmartObjectSubsystem::RemoveRuntimeInstanceFromSimulationInternal(FSmartObjectRuntime& SmartObjectRuntime, USmartObjectComponent* SmartObjectComponent)
 {
 	const FSmartObjectHandle Handle = SmartObjectRuntime.GetRegisteredHandle();
 
@@ -554,7 +563,7 @@ void USmartObjectSubsystem::DestroyRuntimeInstanceInternal(
 	)
 {
 	// Abort everything before removing since abort flow may require access to runtime data
-	AbortAll(Handle, SmartObjectRuntime);
+	AbortAllInternal(Handle, SmartObjectRuntime);
 
 	// Notify that the object is not in use anymore. 
 	if (SmartObjectRuntime.OnEvent.IsBound())
@@ -572,7 +581,7 @@ void USmartObjectSubsystem::DestroyRuntimeInstanceInternal(
 	if (SmartObjectRuntime.PreconditionState.AreConditionsActivated())
 	{
 		FWorldConditionContextData ConditionContextData(*SmartObjectRuntime.GetDefinition().GetWorldConditionSchema());
-		SetupConditionContextCommonData(ConditionContextData, SmartObjectRuntime);
+		SetupConditionContextCommonDataInternal(ConditionContextData, SmartObjectRuntime);
 
 		// Deactivate object and slot Preconditions
 		const FWorldConditionContext ObjectContext(SmartObjectRuntime.PreconditionState, ConditionContextData);
@@ -599,10 +608,12 @@ bool USmartObjectSubsystem::RemoveCollectionEntryFromSimulation(const FSmartObje
 
 void USmartObjectSubsystem::RemoveComponentFromSimulation(USmartObjectComponent& SmartObjectComponent)
 {
+	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
+
 	const FSmartObjectHandle Handle = SmartObjectComponent.GetRegisteredHandle();
-	if (FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(Handle))
+	if (FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstanceInternal(Handle))
 	{
-		if (RemoveRuntimeInstanceFromSimulation(*SmartObjectRuntime, &SmartObjectComponent))
+		if (RemoveRuntimeInstanceFromSimulationInternal(*SmartObjectRuntime, &SmartObjectComponent))
 		{
 			UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("%hs call succeeded for %s"), __FUNCTION__, *GetNameSafe(SmartObjectComponent.GetOwner()));
 		}
@@ -623,7 +634,7 @@ void USmartObjectSubsystem::RemoveComponentFromSimulation(USmartObjectComponent&
 	}
 }
 
-void USmartObjectSubsystem::AbortAll(const FSmartObjectHandle Handle, FSmartObjectRuntime& SmartObjectRuntime) const
+void USmartObjectSubsystem::AbortAllInternal(const FSmartObjectHandle Handle, FSmartObjectRuntime& SmartObjectRuntime) const
 {
 	for (TEnumerateRef<FSmartObjectRuntimeSlot> RuntimeSlot : EnumerateRange(SmartObjectRuntime.Slots))
 	{
@@ -641,7 +652,7 @@ void USmartObjectSubsystem::AbortAll(const FSmartObjectHandle Handle, FSmartObje
 				const FInstancedStruct Payload(MoveTemp(RuntimeSlot->UserData));
 				if (RuntimeSlot->Release(ClaimHandle, /* bAborted */true))
 				{
-					OnSlotChanged(SmartObjectRuntime, *RuntimeSlot, SlotHandle, ESmartObjectChangeReason::OnReleased, Payload);
+					OnSlotChangedInternal(SmartObjectRuntime, *RuntimeSlot, SlotHandle, ESmartObjectChangeReason::OnReleased, Payload);
 
 					UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Slot %s released by an abort"), *LexToString(ClaimHandle.SlotHandle));
 					UE_VLOG_LOCATION(this, LogSmartObject, Display, SmartObjectRuntime.Transform.TransformPosition(FVector(RuntimeSlot->Offset)), /*Radius*/50, FColor::Red, TEXT("Released by abort"));
@@ -663,6 +674,8 @@ void USmartObjectSubsystem::AbortAll(const FSmartObjectHandle Handle, FSmartObje
 
 bool USmartObjectSubsystem::RegisterSmartObject(USmartObjectComponent& SmartObjectComponent)
 {
+	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
+
 	const USmartObjectDefinition* Definition = SmartObjectComponent.GetDefinition();
 	if (Definition == nullptr)
 	{
@@ -708,14 +721,15 @@ bool USmartObjectSubsystem::RegisterSmartObject(USmartObjectComponent& SmartObje
 	{
 		if (SmartObjectComponent.GetRegisteredHandle().IsValid())
 		{
-			FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(SmartObjectComponent.GetRegisteredHandle());
-			if (ensureAlwaysMsgf(SmartObjectRuntime != nullptr, TEXT("Unable to bind '%s' with handle '%s' since an associated runtime doesn't exist."),
-					*SmartObjectComponent.GetFullName(),
-					*LexToString(SmartObjectComponent.GetRegisteredHandle())))
-			{
-				// Simply bind the newly available component to its active runtime instance
-				BindComponentToSimulationInternal(SmartObjectComponent, *SmartObjectRuntime);
-			}
+			const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent.GetRegisteredHandle(),
+				[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
+				{
+					BindComponentToSimulationInternal(SmartObjectComponent, SmartObjectRuntime);
+				}, __FUNCTION__);
+
+			ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to bind %s using handle '%s' since an associated runtime doesn't exist."),
+				*SmartObjectComponent.GetFullName(),
+				*LexToString(SmartObjectComponent.GetRegisteredHandle()));
 		}
 		else
 		{
@@ -725,19 +739,20 @@ bool USmartObjectSubsystem::RegisterSmartObject(USmartObjectComponent& SmartObje
 				if (bAlreadyInCollection)
 				{
 					SmartObjectComponent.SetRegisteredHandle(Entry->GetHandle(), ESmartObjectRegistrationType::BindToExistingInstance);
+					const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent.GetRegisteredHandle(),
+						[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
+						{
+							BindComponentToSimulationInternal(SmartObjectComponent, SmartObjectRuntime);
+						}, __FUNCTION__);
 
-					FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(SmartObjectComponent.GetRegisteredHandle());
-					if (ensureAlwaysMsgf(SmartObjectRuntime != nullptr, TEXT("Unable to bind '%s' with handle '%s' since an associated runtime doesn't exist."),
-							*SmartObjectComponent.GetFullName(),
-							*LexToString(SmartObjectComponent.GetRegisteredHandle())))
-					{
-						BindComponentToSimulationInternal(SmartObjectComponent, *SmartObjectRuntime);
-					}
+					ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to bind %s using handle '%s' since an associated runtime doesn't exist."),
+						*SmartObjectComponent.GetFullName(),
+						*LexToString(SmartObjectComponent.GetRegisteredHandle()));
 				}
 				else
 				{
 					SmartObjectComponent.SetRegisteredHandle(Entry->GetHandle(), ESmartObjectRegistrationType::Dynamic);
-					AddComponentToSimulation(SmartObjectComponent, *Entry);
+					AddComponentToSimulationInternal(SmartObjectComponent, *Entry);
 #if WITH_EDITOR
 					OnMainCollectionDirtied.Broadcast();
 #endif
@@ -796,9 +811,11 @@ FSmartObjectHandle USmartObjectSubsystem::CreateSmartObject(const USmartObjectDe
 
 bool USmartObjectSubsystem::DestroySmartObject(const FSmartObjectHandle Handle)
 {
+	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
+
 	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Destroying SmartObject using handle '%s'."), *LexToString(Handle));
 
-	if (FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstance(Handle))
+	if (FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstanceInternal(Handle))
 	{
 		if (USmartObjectComponent* Component = SmartObjectRuntime->GetOwnerComponent())
 		{
@@ -806,7 +823,7 @@ bool USmartObjectSubsystem::DestroySmartObject(const FSmartObjectHandle Handle)
 		}
 		else
 		{
-			return RemoveRuntimeInstanceFromSimulation(*SmartObjectRuntime);
+			return RemoveRuntimeInstanceFromSimulationInternal(*SmartObjectRuntime);
 		}
 	}
 
@@ -815,6 +832,8 @@ bool USmartObjectSubsystem::DestroySmartObject(const FSmartObjectHandle Handle)
 
 bool USmartObjectSubsystem::RemoveSmartObject(USmartObjectComponent& SmartObjectComponent)
 {
+	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
+
 	if (RegisteredSOComponents.Contains(&SmartObjectComponent))
 	{
 		return UnregisterSmartObjectInternal(SmartObjectComponent, /*bDestroyRuntimeState=*/true);
@@ -828,6 +847,8 @@ bool USmartObjectSubsystem::RemoveSmartObject(USmartObjectComponent& SmartObject
 
 bool USmartObjectSubsystem::UnregisterSmartObject(USmartObjectComponent& SmartObjectComponent)
 {
+	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
+
 	if (RegisteredSOComponents.Contains(&SmartObjectComponent))
 	{
 		return UnregisterSmartObjectInternal(SmartObjectComponent,
@@ -861,7 +882,7 @@ bool USmartObjectSubsystem::UnregisterSmartObjectInternal(USmartObjectComponent&
 			// otherwise we keep all the runtime entries in place - those will be removed along with the collection that has added them 
 			else
 			{
-				FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(SmartObjectComponent.GetRegisteredHandle());
+				FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstanceInternal(SmartObjectComponent.GetRegisteredHandle());
 				if (ensureAlwaysMsgf(SmartObjectRuntime != nullptr, TEXT("Unable to unbind '%s' using handle '%s' since an associated runtime doesn't exist."),
 						*SmartObjectComponent.GetFullName(),
 						*LexToString(SmartObjectComponent.GetRegisteredHandle())))
@@ -967,88 +988,93 @@ bool USmartObjectSubsystem::SetEnabledForReason(const FSmartObjectHandle Handle,
 		return false;
 	}
 
-	FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstance(Handle);
-	if (SmartObjectRuntime == nullptr)
-	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log,
-			TEXT("Failed to change SmartObject enabled state for '%s'. No associated runtime instance found."), *LexToString(Handle));
-
-		return false;
-	}
-
-	UE_VLOG_UELOG(this, LogSmartObject, VeryVerbose,
-		TEXT("%s Tag %s"), bEnabled ? TEXT("Removing") : TEXT("Adding"), *ReasonTag.ToString());
-
-	// Keep track of our previous state
-	const uint16 OldFlags = SmartObjectRuntime->DisableFlags;
-	const uint16 ReasonFlag = UE::SmartObject::GetMaskForEnabledReasonTag(ReasonTag);
-	const bool bWasEnabled = !(OldFlags & ReasonFlag); 
-
-	if (bWasEnabled == bEnabled)
-	{
-		// Already in the proper state, nothing to notify
-		UE_VLOG_UELOG(this, LogSmartObject, Log,
-			TEXT("Object is already in the desired state for Tag %s. That might indicates assymetrical calls to SetEnabledForReason(..., ReasonX, true|false)"), *ReasonTag.ToString());
-		return true;
-	}
-
-	// Apply the mask
-	SmartObjectRuntime->SetEnabled(bEnabled, ReasonFlag);
-	if (!OldFlags == !SmartObjectRuntime->DisableFlags)
-	{
-		// Already in the proper state for other reasons, nothing to notify
-		return true;
-	}
-
-	// Notify if needed
-	if (SmartObjectRuntime->OnEvent.IsBound())
-	{
-		FSmartObjectEventData Data;
-		Data.SmartObjectHandle = SmartObjectRuntime->GetRegisteredHandle();
-		Data.Reason = bEnabled ? ESmartObjectChangeReason::OnObjectEnabled : ESmartObjectChangeReason::OnObjectDisabled;
-		SmartObjectRuntime->OnEvent.Broadcast(Data);
-	}
-	
-	// Propagate object enabled state to slots and notify if needed.
-	for (TEnumerateRef<FSmartObjectRuntimeSlot> RuntimeSlot : EnumerateRange(SmartObjectRuntime->Slots))
-	{
-		const FSmartObjectSlotHandle SlotHandle(Handle, RuntimeSlot.GetIndex());
-		
-		// Using 'IsEnabled' to combine slot enable and smart object enable
-		const bool bSlotPreviousValue = RuntimeSlot->IsEnabled();
-
-		// Always set object enabled state even if combined result might not be affected
-		RuntimeSlot->bObjectEnabled = bEnabled;
-
-		// Using new combined value to detect changes
-		if (RuntimeSlot->IsEnabled() != bSlotPreviousValue)
+	return ExecuteOnValidatedMutableRuntime(Handle,
+		[this, Handle, ReasonTag, bEnabled](FSmartObjectRuntime& SmartObjectRuntime)
 		{
-			OnSlotChanged(*SmartObjectRuntime, *RuntimeSlot, SlotHandle, RuntimeSlot->IsEnabled() ? ESmartObjectChangeReason::OnSlotEnabled : ESmartObjectChangeReason::OnSlotDisabled, RuntimeSlot->UserData);
-		}
-	}
+			UE_VLOG_UELOG(this, LogSmartObject, VeryVerbose,
+			TEXT("%s Tag %s"), bEnabled ? TEXT("Removing") : TEXT("Adding"), *ReasonTag.ToString());
 
-	return true;
+			// Keep track of our previous state
+			const uint16 OldFlags = SmartObjectRuntime.DisableFlags;
+			const uint16 ReasonFlag = UE::SmartObject::GetMaskForEnabledReasonTag(ReasonTag);
+			const bool bWasEnabled = !(OldFlags & ReasonFlag);
+
+			if (bWasEnabled == bEnabled)
+			{
+				// Already in the proper state, nothing to notify
+				UE_VLOG_UELOG(this, LogSmartObject, Log,
+				TEXT("Object is already in the desired state for Tag %s. That might indicates asymmetrical calls to SetEnabledForReason(..., ReasonX, true|false)"),
+				*ReasonTag.ToString());
+				return;
+			}
+
+			// Apply the mask
+			SmartObjectRuntime.SetEnabled(bEnabled, ReasonFlag);
+			if (!OldFlags == !SmartObjectRuntime.DisableFlags)
+			{
+				// Already in the proper state for other reasons, nothing to notify
+				return;
+			}
+
+			// Notify if needed
+			if (SmartObjectRuntime.OnEvent.IsBound())
+			{
+				FSmartObjectEventData Data;
+				Data.SmartObjectHandle = SmartObjectRuntime.GetRegisteredHandle();
+				Data.Reason = bEnabled ? ESmartObjectChangeReason::OnObjectEnabled : ESmartObjectChangeReason::OnObjectDisabled;
+				SmartObjectRuntime.OnEvent.Broadcast(Data);
+			}
+
+			// Propagate object enabled state to slots and notify if needed.
+			for (TEnumerateRef<FSmartObjectRuntimeSlot> RuntimeSlot : EnumerateRange(SmartObjectRuntime.Slots))
+			{
+				const FSmartObjectSlotHandle SlotHandle(Handle, RuntimeSlot.GetIndex());
+
+				// Using 'IsEnabled' to combine slot enable and smart object enable
+				const bool bSlotPreviousValue = RuntimeSlot->IsEnabled();
+
+				// Always set object enabled state even if combined result might not be affected
+				RuntimeSlot->bObjectEnabled = bEnabled;
+
+				// Using new combined value to detect changes
+				if (RuntimeSlot->IsEnabled() != bSlotPreviousValue)
+				{
+					OnSlotChangedInternal(
+						SmartObjectRuntime,
+						*RuntimeSlot,
+						SlotHandle,
+						RuntimeSlot->IsEnabled() ? ESmartObjectChangeReason::OnSlotEnabled : ESmartObjectChangeReason::OnSlotDisabled,
+						RuntimeSlot->UserData);
+				}
+			}
+		}, __FUNCTION__);
 }
 
 bool USmartObjectSubsystem::IsEnabled(const FSmartObjectHandle Handle) const
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstance(Handle);
-	UE_CVLOG_UELOG(SmartObjectRuntime == nullptr, this, LogSmartObject, Log,
-		TEXT("Failed to get the SmartObject enabled state for '%s'. No associated runtime instance found."), *LexToString(Handle));
-	
-	return SmartObjectRuntime && SmartObjectRuntime->IsEnabled();
+	bool bOutIsEnabled = false;
+	ExecuteOnValidatedRuntime(Handle,
+		[&bOutIsEnabled](const FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			bOutIsEnabled = SmartObjectRuntime.IsEnabled();
+		}, __FUNCTION__);
+
+	return bOutIsEnabled;
 }
 
 bool USmartObjectSubsystem::IsEnabledForReason(const FSmartObjectHandle Handle, const FGameplayTag ReasonTag) const
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstance(Handle);
-	UE_CVLOG_UELOG(SmartObjectRuntime == nullptr, this, LogSmartObject, Log,
-		TEXT("Failed to get the SmartObject enabled state for '%s'. No associated runtime instance found."), *LexToString(Handle));
-	
-	return SmartObjectRuntime && SmartObjectRuntime->IsEnabledForReason(ReasonTag);
+	bool bOutIsEnabled = false;
+	ExecuteOnValidatedRuntime(Handle,
+		[&bOutIsEnabled, ReasonTag](const FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			bOutIsEnabled = SmartObjectRuntime.IsEnabledForReason(ReasonTag);
+		}, __FUNCTION__);
+
+	return bOutIsEnabled;
 }
 
-void USmartObjectSubsystem::SetupConditionContextCommonData(FWorldConditionContextData& ContextData, const FSmartObjectRuntime& SmartObjectRuntime) const
+void USmartObjectSubsystem::SetupConditionContextCommonDataInternal(FWorldConditionContextData& ContextData, const FSmartObjectRuntime& SmartObjectRuntime) const
 {
 	const USmartObjectWorldConditionSchema* DefaultSchema = GetDefault<USmartObjectWorldConditionSchema>();
 	ensureMsgf(ContextData.SetContextData(DefaultSchema->GetSmartObjectActorRef(), SmartObjectRuntime.GetOwnerActor()),
@@ -1059,7 +1085,7 @@ void USmartObjectSubsystem::SetupConditionContextCommonData(FWorldConditionConte
 		TEXT("Expecting USmartObjectWorldConditionSchema::SubsystemRef to be valid."));
 }
 
-void USmartObjectSubsystem::BindPropertiesFromStruct(FWorldConditionContextData& ContextData, const FConstStructView& UserData) const
+void USmartObjectSubsystem::BindPropertiesFromStructInternal(FWorldConditionContextData& ContextData, const FConstStructView& UserData) const
 {
 	const UWorldConditionSchema* Schema = ContextData.GetSchema();
 	check(Schema);
@@ -1091,7 +1117,7 @@ void USmartObjectSubsystem::BindPropertiesFromStruct(FWorldConditionContextData&
 	}
 }
 
-bool USmartObjectSubsystem::ActivateObjectPreconditions(const FWorldConditionContextData& ContextData, const FSmartObjectRuntime& SmartObjectRuntime) const
+bool USmartObjectSubsystem::ActivateObjectPreconditionsInternal(const FWorldConditionContextData& ContextData, const FSmartObjectRuntime& SmartObjectRuntime) const
 {
 	if (SmartObjectRuntime.PreconditionState.GetNumConditions() == 0)
 	{
@@ -1111,7 +1137,7 @@ bool USmartObjectSubsystem::ActivateObjectPreconditions(const FWorldConditionCon
 	return true;
 }
 
-bool USmartObjectSubsystem::ActivateSlotPreconditions(FWorldConditionContextData& ContextData, const FSmartObjectRuntimeSlot& Slot, const FSmartObjectSlotHandle SlotHandle) const
+bool USmartObjectSubsystem::ActivateSlotPreconditionsInternal(FWorldConditionContextData& ContextData, const FSmartObjectRuntimeSlot& Slot, const FSmartObjectSlotHandle SlotHandle) const
 {
 	if (Slot.PreconditionState.GetNumConditions() == 0)
 	{
@@ -1135,7 +1161,7 @@ bool USmartObjectSubsystem::ActivateSlotPreconditions(FWorldConditionContextData
 	return true;
 }
 
-bool USmartObjectSubsystem::TryActivatePreconditions(const FSmartObjectRuntime& SmartObjectRuntime) const
+bool USmartObjectSubsystem::TryActivatePreconditionsInternal(const FSmartObjectRuntime& SmartObjectRuntime) const
 {
 	if (SmartObjectRuntime.PreconditionState.AreConditionsActivated())
 	{
@@ -1150,9 +1176,9 @@ bool USmartObjectSubsystem::TryActivatePreconditions(const FSmartObjectRuntime& 
 	}
 
 	FWorldConditionContextData ContextData(*SmartObjectRuntime.GetDefinition().GetWorldConditionSchema());
-	SetupConditionContextCommonData(ContextData, SmartObjectRuntime);
+	SetupConditionContextCommonDataInternal(ContextData, SmartObjectRuntime);
 
-	if (!ActivateObjectPreconditions(ContextData, SmartObjectRuntime))
+	if (!ActivateObjectPreconditionsInternal(ContextData, SmartObjectRuntime))
 	{
 		// No need to continue with slot preconditions, we already failed. Errors are reported by ActivateObjectPreconditions.
 		return false;
@@ -1161,7 +1187,7 @@ bool USmartObjectSubsystem::TryActivatePreconditions(const FSmartObjectRuntime& 
 	int32 SlotIndex = 0;
 	for (const FSmartObjectRuntimeSlot& Slot : SmartObjectRuntime.Slots)
 	{
-		if (!ActivateSlotPreconditions(ContextData, Slot, FSmartObjectSlotHandle(SmartObjectRuntime.GetRegisteredHandle(), SlotIndex)))
+		if (!ActivateSlotPreconditionsInternal(ContextData, Slot, FSmartObjectSlotHandle(SmartObjectRuntime.GetRegisteredHandle(), SlotIndex)))
 		{
 			// No need to continue with other slots preconditions, we already failed. Errors are reported by ActivateSlotPreconditions.
 			return false;
@@ -1172,7 +1198,7 @@ bool USmartObjectSubsystem::TryActivatePreconditions(const FSmartObjectRuntime& 
 	return true;
 }
 
-bool USmartObjectSubsystem::EvaluateObjectConditions(const FWorldConditionContextData& ConditionContextData, const FSmartObjectRuntime& SmartObjectRuntime) const
+bool USmartObjectSubsystem::EvaluateObjectConditionsInternal(const FWorldConditionContextData& ConditionContextData, const FSmartObjectRuntime& SmartObjectRuntime) const
 {
 	// Evaluate object conditions. Note that unsuccessfully initialized conditions is supported (i.e. error during activation)
 	
@@ -1188,7 +1214,7 @@ bool USmartObjectSubsystem::EvaluateObjectConditions(const FWorldConditionContex
 	}
 
 	// Preconditions activation might have been delayed for dehydrated actors
-	if (!TryActivatePreconditions(SmartObjectRuntime))
+	if (!TryActivatePreconditionsInternal(SmartObjectRuntime))
 	{
 		// Errors are reported by TryActivatePreconditions.
 		return false;
@@ -1204,7 +1230,7 @@ bool USmartObjectSubsystem::EvaluateObjectConditions(const FWorldConditionContex
 	return true;
 }
 
-bool USmartObjectSubsystem::EvaluateSlotConditions(
+bool USmartObjectSubsystem::EvaluateSlotConditionsInternal(
 	FWorldConditionContextData& ConditionContextData,
 	const FSmartObjectRuntime& SmartObjectRuntime,
 	const FSmartObjectSlotHandle SlotHandle
@@ -1219,7 +1245,7 @@ bool USmartObjectSubsystem::EvaluateSlotConditions(
 
 	// Preconditions activation might have been delayed for dehydrated actors
 	// We try activate also for slots since the object might not have preconditions so it didn't need to activate any.
-	if (!TryActivatePreconditions(SmartObjectRuntime))
+	if (!TryActivatePreconditionsInternal(SmartObjectRuntime))
 	{
 		UE_VLOG_UELOG(this, LogSmartObject, Warning, TEXT("Preconditions for owning SmartObject '%s' can't be activated."), *LexToString(SmartObjectRuntime.GetRegisteredHandle()));
 		return false;
@@ -1241,11 +1267,6 @@ bool USmartObjectSubsystem::EvaluateSlotConditions(
 	return true;
 }
 
-FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObjectSlotHandle SlotHandle, const FConstStructView UserData)
-{
-	return MarkSlotAsClaimed(SlotHandle, ESmartObjectClaimPriority::Normal, UserData);
-}
-
 FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObjectSlotHandle SlotHandle, ESmartObjectClaimPriority ClaimPriority, const FConstStructView UserData)
 {
 	if (!SlotHandle.IsValid())
@@ -1254,83 +1275,107 @@ FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObj
 		return FSmartObjectClaimHandle::InvalidHandle;
 	}
 
-	FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (!GetValidatedMutableRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		return FSmartObjectClaimHandle::InvalidHandle;
-	}
+	FSmartObjectClaimHandle OutClaimHandle(FSmartObjectClaimHandle::InvalidHandle);
 
-	// Fast test to see if slot can be claimed (Parent smart object is enabled AND slot is free and enabled) 
-	if (!Slot->CanBeClaimed(ClaimPriority))
-	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log,
-			TEXT("Can't claim slot handle '%s' since it is, or its owning SmartObject '%s', disabled or not free."), *LexToString(SlotHandle), *LexToString(SlotHandle.GetSmartObjectHandle()));
-		return FSmartObjectClaimHandle::InvalidHandle;
-	}
+	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
+		[&OutClaimHandle, this, SlotHandle, ClaimPriority, UserData](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
+		{
+			// Fast test to see if slot can be claimed (Parent smart object is enabled AND slot is free and enabled) 
+			if (!Slot.CanBeClaimed(ClaimPriority))
+			{
+				UE_VLOG_UELOG(this, LogSmartObject, Log,
+					TEXT("Can't claim slot handle '%s' since it is, or its owning SmartObject '%s', disabled or not free."), *LexToString(SlotHandle), *LexToString(SlotHandle.GetSmartObjectHandle()));
+				return;
+			}
 
-	// We're overriding a claim, notify current listeners about the release.
-	bool bIsClaimOverridden = false;
-	if (Slot->GetState() == ESmartObjectSlotState::Claimed)
-	{
-		const FInstancedStruct Payload(MoveTemp(Slot->UserData));
-		const FSmartObjectClaimHandle ExistingClaim(SlotHandle.SmartObjectHandle, SlotHandle, Slot->User);
+			// We're overriding a claim, notify current listeners about the release.
+			bool bIsClaimOverridden = false;
+			if (Slot.GetState() == ESmartObjectSlotState::Claimed)
+			{
+				const FInstancedStruct Payload(MoveTemp(Slot.UserData));
+				const FSmartObjectClaimHandle ExistingClaim(SlotHandle.SmartObjectHandle, SlotHandle, Slot.User);
 
-		ensureMsgf(Slot->Release(ExistingClaim, /*bAborted*/ true), TEXT("Expecting the release to always succeed, since the slot can be claimed based on earlier check."));
-			
-		UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Released using handle '%s' due to claim override"), *LexToString(ExistingClaim));
-		UE_VLOG_LOCATION(this, LogSmartObject, Display, GetSlotLocation(ExistingClaim).GetValue(), 50, FColor::White, TEXT("Released (Override)"));
-		OnSlotChanged(*SmartObjectRuntime, *Slot, ExistingClaim.SlotHandle, ESmartObjectChangeReason::OnReleased, Payload);
+				ensureMsgf(Slot.Release(ExistingClaim, /*bAborted*/ true), TEXT("Expecting the release to always succeed, since the slot can be claimed based on earlier check."));
 
-		bIsClaimOverridden = true;
-	}
+				UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Released using handle '%s' due to claim override"), *LexToString(ExistingClaim));
+				UE_VLOG_LOCATION(this, LogSmartObject, Display, GetSlotLocation(ExistingClaim).GetValue(), 50, FColor::White, TEXT("Released (Override)"));
+				OnSlotChangedInternal(SmartObjectRuntime, Slot, ExistingClaim.SlotHandle, ESmartObjectChangeReason::OnReleased, Payload);
 
-	const FSmartObjectUserHandle User(NextFreeUserID++);
-	const bool bClaimed = Slot->Claim(User, ClaimPriority);
+				bIsClaimOverridden = true;
+			}
 
-	const FSmartObjectClaimHandle ClaimHandle(SlotHandle.GetSmartObjectHandle(), SlotHandle, User);
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Claim %s for handle '%s'. Slot State is '%s'"),
-		bClaimed ? TEXT("SUCCEEDED") : TEXT("FAILED"),
-		*LexToString(ClaimHandle),
-		*UEnum::GetValueAsString(Slot->GetState()));
-	UE_CVLOG_LOCATION(bClaimed, this, LogSmartObject, Display, GetSlotLocation(ClaimHandle).GetValue(), 50, FColor::Yellow, TEXT("Claim %s"), bIsClaimOverridden ? TEXT("[Override]") : TEXT(""));
+			const FSmartObjectUserHandle User(NextFreeUserID++);
+			const bool bClaimed = Slot.Claim(User, ClaimPriority);
 
-	if (bClaimed)
-	{
-		Slot->UserData = UserData;
-		OnSlotChanged(*SmartObjectRuntime, *Slot, SlotHandle, ESmartObjectChangeReason::OnClaimed, Slot->UserData);
-		return ClaimHandle;
-	}
+			const FSmartObjectClaimHandle ClaimHandle(SlotHandle.GetSmartObjectHandle(), SlotHandle, User);
+			UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Claim %s for handle '%s'. Slot State is '%s'"),
+				bClaimed ? TEXT("SUCCEEDED") : TEXT("FAILED"),
+				*LexToString(ClaimHandle),
+				*UEnum::GetValueAsString(Slot.GetState()));
+			UE_CVLOG_LOCATION(bClaimed, this, LogSmartObject, Display, GetSlotLocation(ClaimHandle).GetValue(), 50, FColor::Yellow, TEXT("Claim %s"), bIsClaimOverridden ? TEXT("[Override]") : TEXT(""));
 
-	return FSmartObjectClaimHandle::InvalidHandle;
+			if (bClaimed)
+			{
+				Slot.UserData = UserData;
+				OnSlotChangedInternal(SmartObjectRuntime, Slot, SlotHandle, ESmartObjectChangeReason::OnClaimed, Slot.UserData);
+				OutClaimHandle = ClaimHandle;
+			}
+		}, __FUNCTION__);
+
+	return OutClaimHandle;
 }
 
 bool USmartObjectSubsystem::CanBeClaimed(const FSmartObjectSlotHandle SlotHandle, ESmartObjectClaimPriority ClaimPriority) const
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	const FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		return Slot->CanBeClaimed(ClaimPriority);
-	}
-	return false;
+	bool bOutCanBeClaimed = false;
+	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
+		[&bOutCanBeClaimed, ClaimPriority](const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRuntimeSlot& Slot)
+		{
+			bOutCanBeClaimed = Slot.CanBeClaimed(ClaimPriority);
+		}, __FUNCTION__);
+
+	return bOutCanBeClaimed;
 }
 
 bool USmartObjectSubsystem::IsSmartObjectValid(const FSmartObjectHandle SmartObjectHandle) const
 {
-	return SmartObjectHandle.IsValid() && RuntimeSmartObjects.Find(SmartObjectHandle) != nullptr;
+	bool bOutIsValid = false;
+	ExecuteOnValidatedRuntime(SmartObjectHandle,
+		[&bOutIsValid](const FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			bOutIsValid = true;
+		}, __FUNCTION__);
+
+	return bOutIsValid;
 }
 
 bool USmartObjectSubsystem::IsClaimedSmartObjectValid(const FSmartObjectClaimHandle& ClaimHandle) const
 {
-	return ClaimHandle.IsValid() && RuntimeSmartObjects.Find(ClaimHandle.SmartObjectHandle) != nullptr;
+	return ClaimHandle.IsValid() && IsSmartObjectValid(ClaimHandle.SmartObjectHandle);
 }
 
-bool USmartObjectSubsystem::IsSlotValidVerbose(const FSmartObjectSlotHandle SlotHandle, const ANSICHAR* LogContext) const
+bool USmartObjectSubsystem::IsSlotValidVerbose(const FSmartObjectSlotHandle SlotHandle, const ANSICHAR* CallingFunctionName) const
 {
 	UE_CVLOG_UELOG(!SlotHandle.IsValid(), this, LogSmartObject, Log,
-		TEXT("%hs failed. SlotHandle is not set."), LogContext);
+		TEXT("%hs failed. SlotHandle is not set."), CallingFunctionName);
 	return IsSmartObjectSlotValid(SlotHandle);
+}
+
+bool USmartObjectSubsystem::IsSmartObjectSlotValid(const FSmartObjectSlotHandle SlotHandle) const
+{
+	if (!SlotHandle.IsValid())
+	{
+		return false;
+	}
+
+	bool bOutIsValid = false;
+	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
+		[&bOutIsValid](const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRuntimeSlot& Slot)
+		{
+			bOutIsValid = true;
+		}, __FUNCTION__);
+
+	return bOutIsValid;
 }
 
 const USmartObjectBehaviorDefinition* USmartObjectSubsystem::GetBehaviorDefinition(
@@ -1338,8 +1383,13 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::GetBehaviorDefiniti
 	TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
 	)
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = GetValidatedRuntime(ClaimHandle.SmartObjectHandle, __FUNCTION__);
-	return SmartObjectRuntime != nullptr ? GetBehaviorDefinition(*SmartObjectRuntime, ClaimHandle.SlotHandle, DefinitionClass) : nullptr;
+	const USmartObjectBehaviorDefinition* OutDefinition = nullptr;
+	ExecuteOnValidatedRuntime(ClaimHandle.SmartObjectHandle,
+		[&OutDefinition, &ClaimHandle, &DefinitionClass](const FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			OutDefinition = GetBehaviorDefinitionInternal(SmartObjectRuntime, ClaimHandle.SlotHandle, DefinitionClass);
+		}, __FUNCTION__);
+	return OutDefinition;
 }
 
 const USmartObjectBehaviorDefinition* USmartObjectSubsystem::GetBehaviorDefinitionByRequestResult(
@@ -1347,11 +1397,16 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::GetBehaviorDefiniti
 	TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
 	)
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = GetValidatedRuntime(RequestResult.SmartObjectHandle, __FUNCTION__);
-	return SmartObjectRuntime != nullptr ? GetBehaviorDefinition(*SmartObjectRuntime, RequestResult.SlotHandle, DefinitionClass) : nullptr;
+	const USmartObjectBehaviorDefinition* OutDefinition = nullptr;
+	ExecuteOnValidatedRuntime(RequestResult.SmartObjectHandle,
+		[&OutDefinition, &RequestResult, &DefinitionClass](const FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			OutDefinition = GetBehaviorDefinitionInternal(SmartObjectRuntime, RequestResult.SlotHandle, DefinitionClass);
+		}, __FUNCTION__);
+	return OutDefinition;
 }
 
-const USmartObjectBehaviorDefinition* USmartObjectSubsystem::GetBehaviorDefinition(
+const USmartObjectBehaviorDefinition* USmartObjectSubsystem::GetBehaviorDefinitionInternal(
 	const FSmartObjectRuntime& SmartObjectRuntime,
 	const FSmartObjectSlotHandle SlotHandle,
 	TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
@@ -1366,11 +1421,16 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupied(
 	TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
 	)
 {
-	FSmartObjectRuntime* SmartObjectRuntime = GetValidatedMutableRuntime(ClaimHandle.SmartObjectHandle, __FUNCTION__);
-	return SmartObjectRuntime != nullptr ? MarkSlotAsOccupied(*SmartObjectRuntime, ClaimHandle, DefinitionClass) : nullptr;
+	const USmartObjectBehaviorDefinition* OutDefinition = nullptr;
+	ExecuteOnValidatedMutableRuntime(ClaimHandle.SmartObjectHandle,
+		[this, &OutDefinition, &ClaimHandle, &DefinitionClass](FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			OutDefinition = MarkSlotAsOccupiedInternal(SmartObjectRuntime, ClaimHandle, DefinitionClass);
+		}, __FUNCTION__);
+	return OutDefinition;
 }
 
-const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupied(
+const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupiedInternal(
 	FSmartObjectRuntime& SmartObjectRuntime,
 	const FSmartObjectClaimHandle& ClaimHandle,
 	const TSubclassOf<USmartObjectBehaviorDefinition> DefinitionClass
@@ -1384,7 +1444,7 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupied(
 		return nullptr;
 	}
 
-	const USmartObjectBehaviorDefinition* BehaviorDefinition = GetBehaviorDefinition(SmartObjectRuntime, ClaimHandle.SlotHandle, DefinitionClass);
+	const USmartObjectBehaviorDefinition* BehaviorDefinition = GetBehaviorDefinitionInternal(SmartObjectRuntime, ClaimHandle.SlotHandle, DefinitionClass);
 	if (BehaviorDefinition == nullptr)
 	{
 		const UClass* ClassPtr = DefinitionClass.Get();
@@ -1403,7 +1463,7 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupied(
 			*LexToString(Slot), *LexToString(ClaimHandle), *LexToString(Slot.User)))
 	{
 		Slot.State = ESmartObjectSlotState::Occupied;
-		OnSlotChanged(SmartObjectRuntime, Slot, ClaimHandle.SlotHandle, ESmartObjectChangeReason::OnOccupied, Slot.UserData);
+		OnSlotChangedInternal(SmartObjectRuntime, Slot, ClaimHandle.SlotHandle, ESmartObjectChangeReason::OnOccupied, Slot.UserData);
 		return BehaviorDefinition;
 	}
 
@@ -1412,36 +1472,34 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupied(
 
 bool USmartObjectSubsystem::MarkSlotAsFree(const FSmartObjectClaimHandle& ClaimHandle)
 {
-	FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (!GetValidatedMutableRuntimeAndSlot(ClaimHandle.SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		return false;
-	}
+	bool bOutReleased = false;
+	ExecuteOnValidatedMutableRuntimeAndSlot(ClaimHandle.SlotHandle,
+		[&bOutReleased, this, &ClaimHandle](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
+		{
+			// Keep user data to be used as payload in the notification event
+			// since it will be released by the following call to Slot.Release 
+			const FInstancedStruct Payload(MoveTemp(Slot.UserData));
+			bOutReleased = Slot.Release(ClaimHandle, /*bAborted*/ false);
+			if (bOutReleased)
+			{
+				UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Released using handle '%s'"), *LexToString(ClaimHandle));
+				UE_VLOG_LOCATION(this, LogSmartObject, Display, GetSlotLocation(ClaimHandle).GetValue(), 50, FColor::White, TEXT("Released"));
+				OnSlotChangedInternal(SmartObjectRuntime, Slot, ClaimHandle.SlotHandle, ESmartObjectChangeReason::OnReleased, Payload);
+			}
+		}, __FUNCTION__);
 
-	// Keep user data to be used as payload in the notification event
-	// since it will be released by the following call to Slot.Release 
-	const FInstancedStruct Payload(MoveTemp(Slot->UserData));
-	const bool bSuccess = Slot->Release(ClaimHandle, /*bAborted*/ false);
-	if (bSuccess)
-	{
-		UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Released using handle '%s'"), *LexToString(ClaimHandle));
-		UE_VLOG_LOCATION(this, LogSmartObject, Display, GetSlotLocation(ClaimHandle).GetValue(), 50, FColor::White, TEXT("Released"));
-		OnSlotChanged(*SmartObjectRuntime, *Slot, ClaimHandle.SlotHandle, ESmartObjectChangeReason::OnReleased, Payload);
-	}
-
-	return bSuccess;
+	return bOutReleased;
 }
 
 ESmartObjectSlotState USmartObjectSubsystem::GetSlotState(const FSmartObjectSlotHandle SlotHandle) const
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	const FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		return Slot->GetState();
-	}
-	return ESmartObjectSlotState::Invalid;
+	ESmartObjectSlotState OutSlotState = ESmartObjectSlotState::Invalid;
+	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
+		[&OutSlotState](const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRuntimeSlot& Slot)
+		{
+			OutSlotState = Slot.GetState();
+		}, __FUNCTION__);
+	return OutSlotState;
 }
 
 bool USmartObjectSubsystem::GetSlotLocation(const FSmartObjectClaimHandle& ClaimHandle, FVector& OutSlotLocation) const
@@ -1458,13 +1516,13 @@ TOptional<FVector> USmartObjectSubsystem::GetSlotLocation(const FSmartObjectRequ
 
 TOptional<FVector> USmartObjectSubsystem::GetSlotLocation(const FSmartObjectSlotHandle SlotHandle) const
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	const FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		return SmartObjectRuntime->Transform.TransformPosition(FVector(Slot->Offset));
-	}
-	return {};
+	TOptional<FVector> OutLocation;
+	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
+		[&OutLocation](const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRuntimeSlot& Slot)
+		{
+			OutLocation = SmartObjectRuntime.Transform.TransformPosition(FVector(Slot.Offset));
+		}, __FUNCTION__);
+	return OutLocation;
 }
 
 bool USmartObjectSubsystem::GetSlotTransform(const FSmartObjectClaimHandle& ClaimHandle, FTransform& OutSlotTransform) const
@@ -1488,29 +1546,32 @@ bool USmartObjectSubsystem::GetSlotTransformFromRequestResult(const FSmartObject
 
 TOptional<FTransform> USmartObjectSubsystem::GetSlotTransform(const FSmartObjectSlotHandle SlotHandle) const
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	const FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		return Slot->GetSlotWorldTransform(SmartObjectRuntime->Transform);
-	}
-	return {};
+	TOptional<FTransform> OutTransform;
+	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
+		[&OutTransform](const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRuntimeSlot& Slot)
+		{
+			OutTransform = Slot.GetSlotWorldTransform(SmartObjectRuntime.Transform);
+		}, __FUNCTION__);
+	return OutTransform;
 }
 
 FTransform USmartObjectSubsystem::GetSlotTransformChecked(const FSmartObjectSlotHandle SlotHandle) const
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	const FSmartObjectRuntimeSlot* Slot = nullptr;
-	verify(GetValidatedRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__));
-	return Slot->GetSlotLocalTransform() * SmartObjectRuntime->Transform;
+	FTransform OutTransform;
+	verify(ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
+		[&OutTransform](const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRuntimeSlot& Slot)
+		{
+			OutTransform = Slot.GetSlotWorldTransform(SmartObjectRuntime.Transform);
+		}, __FUNCTION__));
+	return OutTransform;
 }
 
-bool USmartObjectSubsystem::GetValidatedMutableRuntimeAndSlot(const FSmartObjectSlotHandle SlotHandle, FSmartObjectRuntime*& OutSmartObjectRuntime, FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* Context)
+bool USmartObjectSubsystem::GetValidatedMutableRuntimeAndSlotInternal(const FSmartObjectSlotHandle SlotHandle, FSmartObjectRuntime*& OutSmartObjectRuntime, FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* CallingFunctionName) const
 {
 	const FSmartObjectRuntime* ConstSmartObjectRuntime = nullptr;
 	const FSmartObjectRuntimeSlot* ConstSlot = nullptr;
 
-	if (GetValidatedRuntimeAndSlot(SlotHandle, ConstSmartObjectRuntime, ConstSlot, Context))
+	if (GetValidatedRuntimeAndSlotInternal(SlotHandle, ConstSmartObjectRuntime, ConstSlot, CallingFunctionName))
 	{
 		OutSmartObjectRuntime = const_cast<FSmartObjectRuntime*>(ConstSmartObjectRuntime);
 		OutSlot = const_cast<FSmartObjectRuntimeSlot*>(ConstSlot);
@@ -1522,11 +1583,27 @@ bool USmartObjectSubsystem::GetValidatedMutableRuntimeAndSlot(const FSmartObject
 	return false;
 }
 
-bool USmartObjectSubsystem::GetValidatedRuntimeAndSlot(const FSmartObjectSlotHandle SlotHandle, const FSmartObjectRuntime*& OutSmartObjectRuntime, const FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* Context) const
+bool USmartObjectSubsystem::ExecuteOnValidatedMutableRuntimeAndSlot(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(FSmartObjectRuntime&, FSmartObjectRuntimeSlot&)> ExecFunction, const ANSICHAR* CallingFunctionName) const
+{
+	UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR();
+
+	FSmartObjectRuntime* SmartObjectRuntime = nullptr;
+	FSmartObjectRuntimeSlot* Slot = nullptr;
+	if (GetValidatedMutableRuntimeAndSlotInternal(SlotHandle, SmartObjectRuntime, Slot, CallingFunctionName))
+	{
+		UE_MT_SCOPED_INSTANCE_WRITE_LOCK();
+		UE_MT_SCOPED_INSTANCE_WRITE_ACCESS_DETECTOR();
+		ExecFunction(*SmartObjectRuntime, *Slot);
+		return true;
+	}
+	return false;
+}
+
+bool USmartObjectSubsystem::GetValidatedRuntimeAndSlotInternal(const FSmartObjectSlotHandle SlotHandle, const FSmartObjectRuntime*& OutSmartObjectRuntime, const FSmartObjectRuntimeSlot*& OutSlot, const ANSICHAR* CallingFunctionName) const
 {
 	if (SlotHandle.IsValid())
 	{
-		if (const FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(SlotHandle.GetSmartObjectHandle()))
+		if (const FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstanceInternal(SlotHandle.GetSmartObjectHandle()))
 		{
 			if (SmartObjectRuntime->Slots.IsValidIndex(SlotHandle.GetSlotIndex()))
 			{
@@ -1535,16 +1612,16 @@ bool USmartObjectSubsystem::GetValidatedRuntimeAndSlot(const FSmartObjectSlotHan
 				return true;
 			}
 
-			UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs Invalid slot index %d (%d slots)."), Context, SlotHandle.GetSlotIndex(), SmartObjectRuntime->Slots.Num());
+			UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs Invalid slot index %d (%d slots)."), CallingFunctionName, SlotHandle.GetSlotIndex(), SmartObjectRuntime->Slots.Num());
 		}
 		else
 		{
-			UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs failed using handle '%s'. SmartObject is no longer part of the simulation."), Context, *LexToString(SlotHandle));
+			UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs failed using handle '%s'. SmartObject is no longer part of the simulation."), CallingFunctionName, *LexToString(SlotHandle));
 		}
 	}
 	else
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs failed. Handle is not set."), Context);
+		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("%hs failed. Handle is not set."), CallingFunctionName);
 	}
 
 	OutSmartObjectRuntime = nullptr;
@@ -1552,67 +1629,113 @@ bool USmartObjectSubsystem::GetValidatedRuntimeAndSlot(const FSmartObjectSlotHan
 	return false;
 }
 
-FSmartObjectRuntime* USmartObjectSubsystem::GetValidatedMutableRuntime(const FSmartObjectHandle Handle, const ANSICHAR* Context) const
+bool USmartObjectSubsystem::ExecuteOnValidatedRuntimeAndSlot(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(const FSmartObjectRuntime&, const FSmartObjectRuntimeSlot&)> ExecFunction, const ANSICHAR* CallingFunctionName) const
 {
-	return const_cast<FSmartObjectRuntime*>(GetValidatedRuntime(Handle, Context));
+	UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR();
+
+	const FSmartObjectRuntime* SmartObjectRuntime = nullptr;
+	const FSmartObjectRuntimeSlot* Slot = nullptr;
+	if (GetValidatedRuntimeAndSlotInternal(SlotHandle, SmartObjectRuntime, Slot, CallingFunctionName))
+	{
+		UE_MT_SCOPED_INSTANCE_READ_LOCK();
+		UE_MT_SCOPED_INSTANCE_READ_ACCESS_DETECTOR();
+		ExecFunction(*SmartObjectRuntime, *Slot);
+		return true;
+	}
+	return false;
 }
 
-const FSmartObjectRuntime* USmartObjectSubsystem::GetValidatedRuntime(const FSmartObjectHandle Handle, const ANSICHAR* Context) const
+FSmartObjectRuntime* USmartObjectSubsystem::GetValidatedMutableRuntimeInternal(const FSmartObjectHandle Handle, const ANSICHAR* CallingFunctionName) const
+{
+	return const_cast<FSmartObjectRuntime*>(GetValidatedRuntimeInternal(Handle, CallingFunctionName));
+}
+
+bool USmartObjectSubsystem::ExecuteOnValidatedMutableRuntime(const FSmartObjectHandle Handle, TFunctionRef<void(FSmartObjectRuntime&)> ExecFunction, const ANSICHAR* CallingFunctionName) const
+{
+	UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR();
+	if (FSmartObjectRuntime* SmartObjectRuntime = GetValidatedMutableRuntimeInternal(Handle, CallingFunctionName))
+	{
+		UE_MT_SCOPED_INSTANCE_WRITE_LOCK();
+		UE_MT_SCOPED_INSTANCE_WRITE_ACCESS_DETECTOR();
+		ExecFunction(*SmartObjectRuntime);
+		return true;
+	}
+	return false;
+}
+
+const FSmartObjectRuntime* USmartObjectSubsystem::GetValidatedRuntimeInternal(const FSmartObjectHandle Handle, const ANSICHAR* CallingFunctionName) const
 {
 	const FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(Handle);
-	UE_CVLOG_UELOG(!Handle.IsValid(), this, LogSmartObject, Log, TEXT("%hs failed. Handle is not set."), Context);
+	UE_CVLOG_UELOG(!Handle.IsValid(), this, LogSmartObject, Log, TEXT("%hs failed. Handle is not set."), CallingFunctionName);
 	UE_CVLOG_UELOG(Handle.IsValid() && SmartObjectRuntime == nullptr, this, LogSmartObject, Log,
-		TEXT("%hs failed using handle '%s'. SmartObject is no longer part of the simulation."), Context, *LexToString(Handle));
+		TEXT("%hs failed using handle '%s'. SmartObject is no longer part of the simulation."), CallingFunctionName, *LexToString(Handle));
 
 	return SmartObjectRuntime;
 }
 
+bool USmartObjectSubsystem::ExecuteOnValidatedRuntime(const FSmartObjectHandle Handle, TFunctionRef<void(const FSmartObjectRuntime&)> ExecFunction, const ANSICHAR* CallingFunctionName) const
+{
+	UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR();
+	if (const FSmartObjectRuntime* SmartObjectRuntime = GetValidatedRuntimeInternal(Handle, CallingFunctionName))
+	{
+		UE_MT_SCOPED_INSTANCE_READ_LOCK();
+		UE_MT_SCOPED_INSTANCE_READ_ACCESS_DETECTOR();
+		ExecFunction(*SmartObjectRuntime);
+		return true;
+	}
+	return false;
+}
+
 FOnSmartObjectEvent* USmartObjectSubsystem::GetEventDelegate(const FSmartObjectHandle SmartObjectHandle)
 {
-	if (FSmartObjectRuntime* SmartObjectRuntime = GetValidatedMutableRuntime(SmartObjectHandle, __FUNCTION__))
-	{
-		return &SmartObjectRuntime->GetMutableEventDelegate();
-	}
-
-	return nullptr;
+	FOnSmartObjectEvent* OutEvent = nullptr;
+	ExecuteOnValidatedMutableRuntime(SmartObjectHandle,
+		[&OutEvent](FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			OutEvent = &SmartObjectRuntime.GetMutableEventDelegate();
+		}, __FUNCTION__);
+	return OutEvent;
 }
 
 const FGameplayTagContainer& USmartObjectSubsystem::GetInstanceTags(const FSmartObjectHandle Handle) const
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = GetValidatedRuntime(Handle, __FUNCTION__);
-	return SmartObjectRuntime != nullptr ? SmartObjectRuntime->GetTags() : FGameplayTagContainer::EmptyContainer;
+	const FGameplayTagContainer* OutTagContainer = nullptr;
+	ExecuteOnValidatedRuntime(Handle,
+		[&OutTagContainer](const FSmartObjectRuntime& SmartObjectRuntime)
+		{ 
+			OutTagContainer = &SmartObjectRuntime.GetTags();
+		}, __FUNCTION__);
+	return OutTagContainer ? *OutTagContainer : FGameplayTagContainer::EmptyContainer;
 }
 
 void USmartObjectSubsystem::AddTagToInstance(const FSmartObjectHandle Handle, const FGameplayTag& Tag)
 {
-	if (FSmartObjectRuntime* SmartObjectRuntime = GetValidatedMutableRuntime(Handle, __FUNCTION__))
-	{
-		AddTagToInstance(*SmartObjectRuntime, Tag);
-	}
+	ExecuteOnValidatedMutableRuntime(Handle,
+		[&Tag](FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			AddTagToInstanceInternal(SmartObjectRuntime, Tag);
+		}, __FUNCTION__);
 }
 
 void USmartObjectSubsystem::RemoveTagFromInstance(const FSmartObjectHandle Handle, const FGameplayTag& Tag)
 {
-	if (FSmartObjectRuntime* SmartObjectRuntime = GetValidatedMutableRuntime(Handle, __FUNCTION__))
-	{
-		RemoveTagFromInstance(*SmartObjectRuntime, Tag);
-	}
+	ExecuteOnValidatedMutableRuntime(Handle,
+		[&Tag](FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			RemoveTagFromInstanceInternal(SmartObjectRuntime, Tag);
+		}, __FUNCTION__);
 }
 
 const FGameplayTagContainer& USmartObjectSubsystem::GetSlotTags(const FSmartObjectSlotHandle SlotHandle) const
 {
-	static const FGameplayTagContainer EmptyTags;
-
-	const FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	const FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		return Slot->Tags;
-	}
-
-	return EmptyTags;
+	const FGameplayTagContainer* OutTagContainer = nullptr;
+	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
+		[&OutTagContainer](const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRuntimeSlot& Slot)
+		{
+			OutTagContainer = &Slot.Tags;
+		}, __FUNCTION__);
+	return OutTagContainer ? *OutTagContainer : FGameplayTagContainer::EmptyContainer;
 }
-
 
 void USmartObjectSubsystem::AddTagToSlot(const FSmartObjectSlotHandle SlotHandle, const FGameplayTag& Tag)
 {
@@ -1621,16 +1744,15 @@ void USmartObjectSubsystem::AddTagToSlot(const FSmartObjectSlotHandle SlotHandle
 		return;
 	}
 
-	FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedMutableRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		if (!Slot->Tags.HasTag(Tag))
+	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
+		[&Tag, &SlotHandle](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
 		{
-			Slot->Tags.AddTagFast(Tag);
-			OnSlotChanged(*SmartObjectRuntime, *Slot, SlotHandle, ESmartObjectChangeReason::OnTagAdded, Slot->GetUserData(), Tag);
-		}
-	}
+			if (!Slot.Tags.HasTag(Tag))
+			{
+				Slot.Tags.AddTagFast(Tag);
+				OnSlotChangedInternal(SmartObjectRuntime, Slot, SlotHandle, ESmartObjectChangeReason::OnTagAdded, Slot.GetUserData(), Tag);
+			}
+		}, __FUNCTION__);
 }
 
 bool USmartObjectSubsystem::RemoveTagFromSlot(const FSmartObjectSlotHandle SlotHandle, const FGameplayTag& Tag)
@@ -1640,67 +1762,70 @@ bool USmartObjectSubsystem::RemoveTagFromSlot(const FSmartObjectSlotHandle SlotH
 		return false;
 	}
 	
-	FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedMutableRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		if (Slot->Tags.RemoveTag(Tag))
+	bool bOutTagRemoved = false;
+	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
+		[&bOutTagRemoved, Tag, &SlotHandle](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
 		{
-			OnSlotChanged(*SmartObjectRuntime, *Slot, SlotHandle, ESmartObjectChangeReason::OnTagRemoved, Slot->GetUserData(), Tag);
-			return true;
-		}
-	}
-	return false;
+			if (Slot.Tags.RemoveTag(Tag))
+			{
+				OnSlotChangedInternal(SmartObjectRuntime, Slot, SlotHandle, ESmartObjectChangeReason::OnTagRemoved, Slot.GetUserData(), Tag);
+				bOutTagRemoved = true;
+			}
+		}, __FUNCTION__);
+
+	return bOutTagRemoved;
 }
 
 bool USmartObjectSubsystem::SetSlotEnabled(const FSmartObjectSlotHandle SlotHandle, const bool bEnabled)
 {
-	bool bPreviousValue = false;
-
-	FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedMutableRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		// Using 'IsEnabled' that combines both slot and smart object enabled state
-		bPreviousValue = Slot->IsEnabled();
-
-		// Always set slot enabled state even if combined result might not be affected
-		Slot->bSlotEnabled = bEnabled;
-
-		// Using new combined value to detect changes
-		if (Slot->IsEnabled() != bPreviousValue)
+	bool bOutPreviousValue = false;
+	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
+		[&bOutPreviousValue, bEnabled, &SlotHandle](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
 		{
-			OnSlotChanged(*SmartObjectRuntime, *Slot, SlotHandle,
-				Slot->IsEnabled() ? ESmartObjectChangeReason::OnSlotEnabled : ESmartObjectChangeReason::OnSlotDisabled, Slot->UserData);
-		}
-	}
+			// Using 'IsEnabled' that combines both slot and smart object enabled state
+			bOutPreviousValue = Slot.IsEnabled();
 
-	return bPreviousValue;
+			// Always set slot enabled state even if combined result might not be affected
+			Slot.bSlotEnabled = bEnabled;
+
+			// Using new combined value to detect changes
+			if (Slot.IsEnabled() != bOutPreviousValue)
+			{
+				OnSlotChangedInternal(
+					SmartObjectRuntime,
+					Slot,
+					SlotHandle,
+					Slot.IsEnabled() ? ESmartObjectChangeReason::OnSlotEnabled : ESmartObjectChangeReason::OnSlotDisabled,
+					Slot.UserData);
+			}
+		}, __FUNCTION__);
+
+	return bOutPreviousValue;
 }
 
 bool USmartObjectSubsystem::SendSlotEvent(const FSmartObjectSlotHandle SlotHandle, const FGameplayTag EventTag, const FConstStructView Payload)
 {
-	FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedMutableRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		// Runtime slot lifetime is bound to the runtime smart object so it should always be available.
-		if (SmartObjectRuntime->GetEventDelegate().IsBound())
+	bool bOutEventSent = false;
+	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
+		[&bOutEventSent, &SlotHandle, &EventTag, Payload](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
 		{
-			FSmartObjectEventData Data;
-			Data.SmartObjectHandle = SlotHandle.GetSmartObjectHandle();
-			Data.SlotHandle = SlotHandle;
-			Data.Reason = ESmartObjectChangeReason::OnEvent;
-			Data.Tag = EventTag;
-			Data.EventPayload = Payload;
-			SmartObjectRuntime->GetEventDelegate().Broadcast(Data);
-			return true;
-		}
-	}
-	return false;
+			// Runtime slot lifetime is bound to the runtime smart object, so it should always be available.
+			if (SmartObjectRuntime.GetEventDelegate().IsBound())
+			{
+				FSmartObjectEventData Data;
+				Data.SmartObjectHandle = SlotHandle.GetSmartObjectHandle();
+				Data.SlotHandle = SlotHandle;
+				Data.Reason = ESmartObjectChangeReason::OnEvent;
+				Data.Tag = EventTag;
+				Data.EventPayload = Payload;
+				SmartObjectRuntime.GetEventDelegate().Broadcast(Data);
+				bOutEventSent = true;
+			}
+		}, __FUNCTION__);
+	return bOutEventSent;
 }
 
-void USmartObjectSubsystem::AddTagToInstance(FSmartObjectRuntime& SmartObjectRuntime, const FGameplayTag& Tag)
+void USmartObjectSubsystem::AddTagToInstanceInternal(FSmartObjectRuntime& SmartObjectRuntime, const FGameplayTag& Tag)
 {
 	if (!SmartObjectRuntime.Tags.HasTag(Tag))
 	{
@@ -1714,7 +1839,7 @@ void USmartObjectSubsystem::AddTagToInstance(FSmartObjectRuntime& SmartObjectRun
 	}
 }
 
-void USmartObjectSubsystem::RemoveTagFromInstance(FSmartObjectRuntime& SmartObjectRuntime, const FGameplayTag& Tag)
+void USmartObjectSubsystem::RemoveTagFromInstanceInternal(FSmartObjectRuntime& SmartObjectRuntime, const FGameplayTag& Tag)
 {
 	if (SmartObjectRuntime.Tags.RemoveTag(Tag))
 	{
@@ -1726,12 +1851,12 @@ void USmartObjectSubsystem::RemoveTagFromInstance(FSmartObjectRuntime& SmartObje
 	}
 }
 
-void USmartObjectSubsystem::OnSlotChanged(
+void USmartObjectSubsystem::OnSlotChangedInternal(
 	const FSmartObjectRuntime& SmartObjectRuntime,
 	const FSmartObjectRuntimeSlot& Slot,
 	const FSmartObjectSlotHandle SlotHandle,
 	const ESmartObjectChangeReason Reason,
-	const FConstStructView Payload,		
+	const FConstStructView Payload,
 	const FGameplayTag ChangedTag
 	)
 {
@@ -1749,33 +1874,31 @@ void USmartObjectSubsystem::OnSlotChanged(
 
 void USmartObjectSubsystem::RegisterSlotInvalidationCallback(const FSmartObjectClaimHandle& ClaimHandle, const FOnSlotInvalidated& Callback)
 {
-	FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedMutableRuntimeAndSlot(ClaimHandle.SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		Slot->OnSlotInvalidatedDelegate = Callback;
-	}
+	ExecuteOnValidatedMutableRuntimeAndSlot(ClaimHandle.SlotHandle,
+		[&Callback](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
+		{
+			Slot.OnSlotInvalidatedDelegate = Callback;
+		}, __FUNCTION__);
 }
 
 void USmartObjectSubsystem::UnregisterSlotInvalidationCallback(const FSmartObjectClaimHandle& ClaimHandle)
 {
-	FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedMutableRuntimeAndSlot(ClaimHandle.SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		Slot->OnSlotInvalidatedDelegate.Unbind();
-	}
+	ExecuteOnValidatedMutableRuntimeAndSlot(ClaimHandle.SlotHandle,
+		[](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
+		{
+			Slot.OnSlotInvalidatedDelegate.Unbind();
+		}, __FUNCTION__);
 }
 
 FOnSmartObjectEvent* USmartObjectSubsystem::GetSlotEventDelegate(const FSmartObjectSlotHandle SlotHandle)
 {
-	FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedMutableRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		return &SmartObjectRuntime->GetMutableEventDelegate();
-	}
-	return nullptr;
+	FOnSmartObjectEvent* OutEventDelegate = nullptr;
+	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
+		[&OutEventDelegate](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
+		{
+			OutEventDelegate = &SmartObjectRuntime.GetMutableEventDelegate();
+		}, __FUNCTION__);
+	return OutEventDelegate;
 }
 
 #if UE_ENABLE_DEBUG_DRAWING
@@ -1799,66 +1922,73 @@ void USmartObjectSubsystem::DebugDraw(FDebugRenderSceneProxy* DebugProxy) const
 
 void USmartObjectSubsystem::AddSlotData(const FSmartObjectClaimHandle& ClaimHandle, const FConstStructView InData)
 {
-	FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (!GetValidatedMutableRuntimeAndSlot(ClaimHandle.SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		return;
-	}
-
-	// If we have a data of same type, override, else add.
-	bool bFound = false;
-	for (FStructView Data : Slot->StateData)
-	{
-		if (Data.GetScriptStruct() == InData.GetScriptStruct())
+	ExecuteOnValidatedMutableRuntimeAndSlot(ClaimHandle.SlotHandle,
+		[InData](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
 		{
-			Data.GetScriptStruct()->CopyScriptStruct(Data.GetMemory(), InData.GetMemory());
-			bFound = true;
-			break;;
-		}
-	}
+			// If we have a data of same type, override, else add.
+			bool bFound = false;
+			for (FStructView Data : Slot.StateData)
+			{
+				if (Data.GetScriptStruct() == InData.GetScriptStruct())
+				{
+					Data.GetScriptStruct()->CopyScriptStruct(Data.GetMemory(), InData.GetMemory());
+					bFound = true;
+					break;
+				}
+			}
 
-	if (!bFound)
-	{
-		Slot->StateData.Append({ InData });
-	}
+			if (!bFound)
+			{
+				Slot.StateData.Append({ InData });
+			}
+		}, __FUNCTION__);
 }
 
 FSmartObjectSlotView USmartObjectSubsystem::GetSlotView(const FSmartObjectSlotHandle SlotHandle) const
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	const FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		return FSmartObjectSlotView(SlotHandle, *const_cast<FSmartObjectRuntime*>(SmartObjectRuntime), *const_cast<FSmartObjectRuntimeSlot*>(Slot));
-	}
-	return {};
+	FSmartObjectSlotView OutSlotView;
+	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
+		[&OutSlotView, &SlotHandle](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
+		{
+			OutSlotView = FSmartObjectSlotView(SlotHandle, SmartObjectRuntime, Slot);
+		}, __FUNCTION__);
+	return OutSlotView;
+}
+
+bool USmartObjectSubsystem::ExecuteOnSlotView(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(FSmartObjectSlotView)> Function) const
+{
+	return ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
+		[Function, &SlotHandle](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
+		{
+			Function(FSmartObjectSlotView(SlotHandle, SmartObjectRuntime, Slot));
+		}, __FUNCTION__);
 }
 
 void USmartObjectSubsystem::FindSlots(const FSmartObjectHandle Handle, const FSmartObjectRequestFilter& Filter, TArray<FSmartObjectSlotHandle>& OutSlots, const FConstStructView UserData) const
 {
-	if (const FSmartObjectRuntime* SmartObjectRuntime = GetValidatedRuntime(Handle, __FUNCTION__))
-	{
-		FindSlots(Handle, *SmartObjectRuntime, Filter, OutSlots, UserData);
-	}
+	ExecuteOnValidatedRuntime(Handle,
+		[this, &Handle, &Filter, &OutSlots, UserData](const FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			FindSlotsInternal(Handle, SmartObjectRuntime, Filter, OutSlots, UserData);
+		}, __FUNCTION__);
 }
 
 void USmartObjectSubsystem::GetAllSlots(const FSmartObjectHandle Handle, TArray<FSmartObjectSlotHandle>& OutSlots) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SmartObject_FilterSlots");
 
-	OutSlots.Reset();
-	if (const FSmartObjectRuntime* SmartObjectRuntime = GetValidatedRuntime(Handle, __FUNCTION__))
-	{
-		OutSlots.Reserve(SmartObjectRuntime->Slots.Num());
-		for (int32 Index = 0; Index < SmartObjectRuntime->Slots.Num(); Index++)
+	ExecuteOnValidatedRuntime(Handle,
+		[&OutSlots, &Handle](const FSmartObjectRuntime& SmartObjectRuntime)
 		{
-			OutSlots.Add(FSmartObjectSlotHandle(Handle, Index));
-		}
-	}
+			OutSlots.Reserve(SmartObjectRuntime.Slots.Num());
+			for (int32 Index = 0; Index < SmartObjectRuntime.Slots.Num(); Index++)
+			{
+				OutSlots.Add(FSmartObjectSlotHandle(Handle, Index));
+			}
+		}, __FUNCTION__);
 }
 
-bool USmartObjectSubsystem::EvaluateConditionsForFiltering(
+bool USmartObjectSubsystem::EvaluateConditionsForFilteringInternal(
 	const FSmartObjectRuntime& SmartObjectRuntime,
 	const FSmartObjectSlotHandle SlotHandle,
 	FWorldConditionContextData& ContextData,
@@ -1870,7 +2000,7 @@ bool USmartObjectSubsystem::EvaluateConditionsForFiltering(
 	if (&SmartObjectRuntime != LastEvaluatedRuntime.Key)
 	{
 		LastEvaluatedRuntime.Key = &SmartObjectRuntime;
-			
+
 		// Set context schema and bind user data only if not set or changed 
 		const UWorldConditionSchema* PrevSchema = ContextData.GetSchema();
 		if (PrevSchema == nullptr || PrevSchema != SmartObjectRuntime.GetDefinition().GetWorldConditionSchema())
@@ -1878,18 +2008,64 @@ bool USmartObjectSubsystem::EvaluateConditionsForFiltering(
 			ContextData.SetSchema(*SmartObjectRuntime.GetDefinition().GetWorldConditionSchema());
 
 			// Setup some context data using user data
-			BindPropertiesFromStruct(ContextData, UserData);	
+			BindPropertiesFromStructInternal(ContextData, UserData);
 		}
 
 		// Setup system related data (object runtime, slot, subsystem, etc.)
-		SetupConditionContextCommonData(ContextData, SmartObjectRuntime);
+		SetupConditionContextCommonDataInternal(ContextData, SmartObjectRuntime);
 
 		// Evaluate object conditions.
-		LastEvaluatedRuntime.Value = EvaluateObjectConditions(ContextData, SmartObjectRuntime);
+		LastEvaluatedRuntime.Value = EvaluateObjectConditionsInternal(ContextData, SmartObjectRuntime);
 	}
 
 	// Evaluate slot conditions only if parent runtime passed its own selection conditions
-	return LastEvaluatedRuntime.Value ? EvaluateSlotConditions(ContextData, SmartObjectRuntime, SlotHandle) : false;
+	return LastEvaluatedRuntime.Value ? EvaluateSlotConditionsInternal(ContextData, SmartObjectRuntime, SlotHandle) : false;
+}
+
+void USmartObjectSubsystem::ExecuteOnSlotFilteredBySelectionConditions(
+	const TConstStridedView<FSmartObjectSlotHandle> SlotsToFilter,
+	const FConstStructView UserData,
+	TFunctionRef<void(const int32 Index)> ExecFunction
+	) const
+{
+	UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR();
+
+	FWorldConditionContextData ContextData;
+	TPair<const FSmartObjectRuntime*, bool> LastEvaluatedSmartObjectRuntime = {nullptr, false};
+
+	const FSmartObjectRuntime* CurrentRuntime = nullptr;
+	FSmartObjectHandle CurrentRuntimeHandle = {};
+
+	// Using explicit index since can't use TEnumerateRef with StridedView
+	int32 Index = 0;
+
+	for (const FSmartObjectSlotHandle& SlotHandle : SlotsToFilter)
+	{
+		const FSmartObjectHandle ObjectHandle = SlotHandle.GetSmartObjectHandle();
+		if (!CurrentRuntime || CurrentRuntimeHandle != ObjectHandle)
+		{
+			CurrentRuntimeHandle = ObjectHandle;
+			CurrentRuntime = GetValidatedRuntimeInternal(CurrentRuntimeHandle, __FUNCTION__);
+		}
+
+		if (CurrentRuntime && CurrentRuntime->Slots.IsValidIndex(SlotHandle.GetSlotIndex()))
+		{
+			UE_MT_SCOPED_INSTANCE_READ_LOCK();
+			UE_MT_SCOPED_INSTANCE_READ_ACCESS_DETECTOR();
+			if (EvaluateConditionsForFilteringInternal(*CurrentRuntime, SlotHandle, ContextData, UserData, LastEvaluatedSmartObjectRuntime))
+			{
+				ExecFunction(Index);
+			}
+		}
+		else
+		{
+			UE_VLOG_UELOG(this, LogSmartObject, Log,
+				TEXT("%hs failed using handle '%s'. Slot is no longer part of the simulation. Consider calling IsSmartObjectSlotValid to avoid this message."),
+				__FUNCTION__, *LexToString(SlotHandle));
+		}
+
+		Index++;
+	}
 }
 
 TArray<FSmartObjectSlotHandle> USmartObjectSubsystem::FilterSlotsBySelectionConditions(
@@ -1897,39 +2073,17 @@ TArray<FSmartObjectSlotHandle> USmartObjectSubsystem::FilterSlotsBySelectionCond
 	const FConstStructView UserData
 	) const
 {
-	TArray<FSmartObjectSlotHandle> Result;
-	Result.Reserve(SlotsToFilter.Num());
+	TArray<FSmartObjectSlotHandle> OutResults;
+	OutResults.Reserve(SlotsToFilter.Num());
 
-	FWorldConditionContextData ContextData;	
-	TPair<const FSmartObjectRuntime*, bool> LastEvaluatedSmartObjectRuntime = {nullptr, false};
-
-	const FSmartObjectRuntime* CurrentRuntime = nullptr;
-	FSmartObjectHandle CurrentRuntimeHandle = {};
-	
-	bool bSlotIsValid = false;
-	for (const FSmartObjectSlotHandle SlotHandle : SlotsToFilter)
-	{
-		if (!CurrentRuntime || CurrentRuntimeHandle != SlotHandle.GetSmartObjectHandle())
+	ExecuteOnSlotFilteredBySelectionConditions(MakeConstStridedView(SlotsToFilter), UserData,
+		[&OutResults, SlotsToFilter](const int32 Index)
 		{
-			CurrentRuntime = GetValidatedRuntime(SlotHandle.GetSmartObjectHandle(), __FUNCTION__);
-			CurrentRuntimeHandle = SlotHandle.GetSmartObjectHandle();
-		}
-		if (!CurrentRuntime || !CurrentRuntime->Slots.IsValidIndex(SlotHandle.GetSlotIndex()))
-		{
-			bSlotIsValid = false;
-		}
-		UE_CVLOG_UELOG(bSlotIsValid == false, this, LogSmartObject, Log,
-			TEXT("%hs failed using handle '%s'. Slot is no longer part of the simulation. Consider calling IsSmartObjectSlotValid to avoid this message."),
-			__FUNCTION__, *LexToString(SlotHandle));
+			OutResults.Add(SlotsToFilter[Index]);
+		});
 
-		if (bSlotIsValid && EvaluateConditionsForFiltering(*CurrentRuntime, SlotHandle, ContextData, UserData, LastEvaluatedSmartObjectRuntime))
-		{
-			Result.Add(SlotHandle);
-		}
-	}
-
-	Result.Shrink();
-	return MoveTemp(Result);
+	OutResults.Shrink();
+	return MoveTemp(OutResults);
 }
 
 TArray<FSmartObjectRequestResult> USmartObjectSubsystem::FilterResultsBySelectionConditions(
@@ -1937,40 +2091,17 @@ TArray<FSmartObjectRequestResult> USmartObjectSubsystem::FilterResultsBySelectio
 	const FConstStructView UserData
 	) const
 {
-	TArray<FSmartObjectRequestResult> Result;
-	Result.Reserve(ResultsToFilter.Num());
+	TArray<FSmartObjectRequestResult> OutResults;
+	OutResults.Reserve(ResultsToFilter.Num());
 
-	FWorldConditionContextData ContextData;	
-	TPair<const FSmartObjectRuntime*, bool> LastEvaluatedSmartObjectRuntime = {nullptr, false};
-
-	const FSmartObjectRuntime* CurrentRuntime = nullptr;
-	FSmartObjectHandle CurrentRuntimeHandle = {};
-
-	bool bSlotIsValid = false;
-	for (const FSmartObjectRequestResult RequestResult : ResultsToFilter)
-	{
-		if (!CurrentRuntime || CurrentRuntimeHandle != RequestResult.SlotHandle.GetSmartObjectHandle())
+	ExecuteOnSlotFilteredBySelectionConditions(MakeConstStridedView(ResultsToFilter, &FSmartObjectRequestResult::SlotHandle), UserData,
+		[&OutResults, ResultsToFilter](const int32 Index)
 		{
-			CurrentRuntime = GetValidatedRuntime(RequestResult.SlotHandle.GetSmartObjectHandle(), __FUNCTION__);
-			CurrentRuntimeHandle = RequestResult.SlotHandle.GetSmartObjectHandle();
-		}
-		if (!CurrentRuntime || !CurrentRuntime->Slots.IsValidIndex(RequestResult.SlotHandle.GetSlotIndex()))
-		{
-			bSlotIsValid = false;
-		}
+			OutResults.Add(ResultsToFilter[Index]);
+		});
 
-		UE_CVLOG_UELOG(bSlotIsValid == false, this, LogSmartObject, Log,
-			TEXT("%hs failed using handle '%s'. Slot is no longer part of the simulation. Consider calling IsSmartObjectSlotValid to avoid this message."),
-			__FUNCTION__, *LexToString(RequestResult.SlotHandle));
-
-		if (bSlotIsValid && EvaluateConditionsForFiltering(*CurrentRuntime, RequestResult.SlotHandle, ContextData, UserData, LastEvaluatedSmartObjectRuntime))
-		{
-			Result.Add(RequestResult);
-		}
-	}
-
-	Result.Shrink();
-	return MoveTemp(Result);
+	OutResults.Shrink();
+	return MoveTemp(OutResults);
 }
 
 bool USmartObjectSubsystem::EvaluateSelectionConditions(const FSmartObjectSlotHandle SlotHandle, const FConstStructView UserData) const
@@ -1978,14 +2109,15 @@ bool USmartObjectSubsystem::EvaluateSelectionConditions(const FSmartObjectSlotHa
 	FWorldConditionContextData ContextData;
 	TPair<const FSmartObjectRuntime*, bool> LastEvaluatedSmartObjectRuntime = {nullptr, false};
 
-	const FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	const FSmartObjectRuntimeSlot* Slot = nullptr;
-	if (GetValidatedRuntimeAndSlot(SlotHandle, SmartObjectRuntime, Slot, __FUNCTION__))
-	{
-		return EvaluateConditionsForFiltering(*SmartObjectRuntime, SlotHandle, ContextData, UserData, LastEvaluatedSmartObjectRuntime);
-	}
+	bool bOutConditionsPassed = false;
+	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
+		[&bOutConditionsPassed, this, &SlotHandle, &ContextData, UserData, &LastEvaluatedSmartObjectRuntime]
+		(const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRuntimeSlot& Slot)
+		{
+			bOutConditionsPassed = EvaluateConditionsForFilteringInternal(SmartObjectRuntime, SlotHandle, ContextData, UserData, LastEvaluatedSmartObjectRuntime);
+		}, __FUNCTION__);
 
-	return false;
+	return bOutConditionsPassed;
 }
 
 bool USmartObjectSubsystem::FindEntranceLocationForSlot(const FSmartObjectSlotHandle SlotHandle, const FSmartObjectSlotEntranceLocationRequest& Request, FSmartObjectSlotEntranceLocationResult& Result) const
@@ -2002,45 +2134,41 @@ bool USmartObjectSubsystem::FindEntranceLocationInternal(
 	const FSmartObjectSlotHandle SlotHandle,
 	const FSmartObjectSlotEntranceHandle SlotEntranceHandle,
 	const FSmartObjectSlotEntranceLocationRequest& Request,
-	FSmartObjectSlotEntranceLocationResult& Result
+	FSmartObjectSlotEntranceLocationResult& OutResult
 	) const
 {
-	Result = {};
+	OutResult = {};
+	bool bOutHasResult = false;
 
-	const FSmartObjectRuntime* SmartObjectRuntime = nullptr;
-	const FSmartObjectRuntimeSlot* RuntimeSlot = nullptr;
-	if (!GetValidatedRuntimeAndSlot(SlotHandle, SmartObjectRuntime, RuntimeSlot, __FUNCTION__))
-	{
-		return false;
-	}
+	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
+		[&bOutHasResult, this, &Request, &SlotHandle, &SlotEntranceHandle, &OutResult](const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRuntimeSlot& Slot)
+		{
+			UWorld* World = GetWorld();
 
-	UWorld* World = GetWorld();
-
-	FSmartObjectValidationContext ValidationContext;
-	if (!ValidationContext.Init(World, Request, SmartObjectRuntime->GetOwnerActor()))
-	{
-		return false;
-	}
-	
-	const FSmartObjectSlotDefinition& SlotDefinition = SmartObjectRuntime->GetDefinition().GetSlot(SlotHandle.GetSlotIndex());
-	const FTransform& SlotTransform = RuntimeSlot->GetSlotWorldTransform(SmartObjectRuntime->Transform);
-
-	bool bHasResult = false;
-	
-	QueryValidatedSlotEntranceLocationsInternal(
-			World, ValidationContext, Request, SlotHandle, SlotDefinition, SlotTransform, SlotEntranceHandle,
-			[&OutResult = Result, &bHasResult](const FSmartObjectSlotEntranceLocationResult& Result)
+			FSmartObjectValidationContext ValidationContext;
+			if (!ValidationContext.Init(World, Request, SmartObjectRuntime.GetOwnerActor()))
 			{
-				if (Result.bIsValid)
-				{
-					OutResult = Result;
-					bHasResult = true;
-					return false; // Stop iterating
-				}
-				return true; // Continue
-			});
+				return;
+			}
 
-	return bHasResult;
+			const FSmartObjectSlotDefinition& SlotDefinition = SmartObjectRuntime.GetDefinition().GetSlot(SlotHandle.GetSlotIndex());
+			const FTransform& SlotTransform = Slot.GetSlotWorldTransform(SmartObjectRuntime.Transform);
+
+			QueryValidatedSlotEntranceLocationsInternal(
+				World, ValidationContext, Request, SlotHandle, SlotDefinition, SlotTransform, SlotEntranceHandle,
+				[&OutResult = OutResult, &bOutHasResult](const FSmartObjectSlotEntranceLocationResult& Result)
+				{
+					if (Result.bIsValid)
+					{
+						OutResult = Result;
+						bOutHasResult = true;
+						return false; // Stop iterating
+					}
+					return true; // Continue
+				});
+		}, __FUNCTION__);
+	
+	return bOutHasResult;
 }
 
 bool USmartObjectSubsystem::QueryAllValidatedEntranceLocations(
@@ -2279,6 +2407,7 @@ void USmartObjectSubsystem::QueryValidatedSlotEntranceLocationsInternal(
 		{
 			Result.Tags = Candidate.EntranceAnnotation->Tags;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			// ReSharper disable once CppDeprecatedEntity
 			Result.Tag = Result.Tags.First();
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
@@ -2300,7 +2429,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
-void USmartObjectSubsystem::FindSlots(const FSmartObjectHandle Handle, const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRequestFilter& Filter, TArray<FSmartObjectSlotHandle>& OutResults, const FConstStructView UserData) const
+void USmartObjectSubsystem::FindSlotsInternal(const FSmartObjectHandle Handle, const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRequestFilter& Filter, TArray<FSmartObjectSlotHandle>& OutResults, const FConstStructView UserData) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SmartObject_FilterSlots");
 
@@ -2324,19 +2453,19 @@ void USmartObjectSubsystem::FindSlots(const FSmartObjectHandle Handle, const FSm
 	// Apply definition level filtering (Tags and BehaviorDefinition)
 	// This could be improved to cache results between a single query against multiple instances of the same definition
 	TArray<int32> ValidSlotIndices;
-	FindMatchingSlotDefinitionIndices(Definition, Filter, ValidSlotIndices);
+	FindMatchingSlotDefinitionIndicesInternal(Definition, Filter, ValidSlotIndices);
 
 	FWorldConditionContextData ConditionContextData;
 	ConditionContextData.SetSchema(*Definition.GetWorldConditionSchema());
 
 	// Setup default data
-	SetupConditionContextCommonData(ConditionContextData, SmartObjectRuntime);
+	SetupConditionContextCommonDataInternal(ConditionContextData, SmartObjectRuntime);
 
 	// Setup additional data related to requester
-	BindPropertiesFromStruct(ConditionContextData, UserData);
+	BindPropertiesFromStructInternal(ConditionContextData, UserData);
 
 	// Check object conditions.
-	if (Filter.bShouldEvaluateConditions && !EvaluateObjectConditions(ConditionContextData, SmartObjectRuntime))
+	if (Filter.bShouldEvaluateConditions && !EvaluateObjectConditionsInternal(ConditionContextData, SmartObjectRuntime))
 	{
 		return;
 	}
@@ -2359,7 +2488,7 @@ void USmartObjectSubsystem::FindSlots(const FSmartObjectHandle Handle, const FSm
 			const FSmartObjectSlotHandle SlotHandle(Handle, SlotIndex);
 		
 			// Check slot conditions.
-			if (Filter.bShouldEvaluateConditions && !EvaluateSlotConditions(ConditionContextData, SmartObjectRuntime, SlotHandle))
+			if (Filter.bShouldEvaluateConditions && !EvaluateSlotConditionsInternal(ConditionContextData, SmartObjectRuntime, SlotHandle))
 			{
 				continue;
 			}
@@ -2369,7 +2498,7 @@ void USmartObjectSubsystem::FindSlots(const FSmartObjectHandle Handle, const FSm
 	}
 }
 
-void USmartObjectSubsystem::FindMatchingSlotDefinitionIndices(const USmartObjectDefinition& Definition, const FSmartObjectRequestFilter& Filter, TArray<int32>& OutValidIndices)
+void USmartObjectSubsystem::FindMatchingSlotDefinitionIndicesInternal(const USmartObjectDefinition& Definition, const FSmartObjectRequestFilter& Filter, TArray<int32>& OutValidIndices)
 {
 	const ESmartObjectTagFilteringPolicy UserTagsFilteringPolicy = Definition.GetUserTagsFilteringPolicy();
 
@@ -2454,6 +2583,12 @@ FSmartObjectRequestResult USmartObjectSubsystem::FindSmartObject(const FSmartObj
 bool USmartObjectSubsystem::FindSmartObjects(const FSmartObjectRequest& Request, TArray<FSmartObjectRequestResult>& OutResults, const FConstStructView UserData) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("SmartObject_FindAllResults");
+	UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR();
+
+	// For now we want to enforce users to not use Find methods from a multithreaded context.
+	// Instead they should use async requests to batch them (see MassSmartObject).
+	// This is why we use the thread access detector for individual instance without locking.
+	UE_MT_SCOPED_INSTANCE_READ_ACCESS_DETECTOR();
 
 	if (!bRuntimeInitialized)
 	{
@@ -2466,12 +2601,12 @@ bool USmartObjectSubsystem::FindSmartObjects(const FSmartObjectRequest& Request,
 	const FSmartObjectRequestFilter& Filter = Request.Filter;
 	TArray<FSmartObjectHandle> QueryResults;
 
-	checkfSlow(SpacePartition != nullptr, TEXT("Space partition is expected to be valid since we use the plugins default in OnWorldComponentsUpdated."));
+	checkf(SpacePartition != nullptr, TEXT("Space partition is expected to be valid since we use the plugins default in OnWorldComponentsUpdated."));
 	SpacePartition->Find(Request.QueryBox, QueryResults);
 
 	for (const FSmartObjectHandle SmartObjectHandle : QueryResults)
 	{
-		const FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(SmartObjectHandle);
+		const FSmartObjectRuntime* SmartObjectRuntime = GetRuntimeInstanceInternal(SmartObjectHandle);
 		checkf(SmartObjectRuntime != nullptr, TEXT("Results returned by the space partition are expected to be valid."));
 
 		if (!Request.QueryBox.IsInside(SmartObjectRuntime->GetTransform().GetLocation()))
@@ -2480,7 +2615,7 @@ bool USmartObjectSubsystem::FindSmartObjects(const FSmartObjectRequest& Request,
 		}
 
 		TArray<FSmartObjectSlotHandle> SlotHandles;
-		FindSlots(SmartObjectHandle, *SmartObjectRuntime, Filter, SlotHandles, UserData);
+		FindSlotsInternal(SmartObjectHandle, *SmartObjectRuntime, Filter, SlotHandles, UserData);
 		OutResults.Reserve(OutResults.Num() + SlotHandles.Num());
 		for (FSmartObjectSlotHandle SlotHandle: SlotHandles)
 		{
@@ -2493,6 +2628,13 @@ bool USmartObjectSubsystem::FindSmartObjects(const FSmartObjectRequest& Request,
 
 bool USmartObjectSubsystem::FindSmartObjectsInList(const FSmartObjectRequestFilter& Filter, TConstArrayView<AActor*> ActorList, TArray<FSmartObjectRequestResult>& OutResults, const FConstStructView UserData) const
 {
+	UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR();
+
+	// For now we want to enforce users to not use Find methods from a multithreaded context.
+	// Instead they should use async requests to batch them (see MassSmartObject).
+	// This is why we use the thread access detector for individual instance without locking.
+	UE_MT_SCOPED_INSTANCE_READ_ACCESS_DETECTOR();
+
 	// Iterate the actor list, if it has a Smart Object Component in it, then find all the slots and populate our results
 	// We don't want to use a Query Box here because that could include smart objects from outside of this ActorList.
 	for (const AActor* SearchActor : ActorList)
@@ -2509,7 +2651,7 @@ bool USmartObjectSubsystem::FindSmartObjectsInList(const FSmartObjectRequestFilt
 		}
 
 		const FSmartObjectHandle SmartObjectHandle = FoundComponent->GetRegisteredHandle();
-		const FSmartObjectRuntime* SmartObjectRuntime = SmartObjectHandle.IsValid() ? RuntimeSmartObjects.Find(SmartObjectHandle) : nullptr;
+		const FSmartObjectRuntime* SmartObjectRuntime = SmartObjectHandle.IsValid() ? GetRuntimeInstanceInternal(SmartObjectHandle) : nullptr;
 		if (!SmartObjectRuntime)
 		{
 			continue;
@@ -2517,8 +2659,8 @@ bool USmartObjectSubsystem::FindSmartObjectsInList(const FSmartObjectRequestFilt
 
 		// We found a valid smart object runtime, populate our results with it's slots
 		TArray<FSmartObjectSlotHandle> SlotHandles;
-		FindSlots(SmartObjectHandle, *SmartObjectRuntime, Filter, SlotHandles, UserData);
-		OutResults.Reserve(OutResults.Num() + SlotHandles.Num());	
+		FindSlotsInternal(SmartObjectHandle, *SmartObjectRuntime, Filter, SlotHandles, UserData);
+		OutResults.Reserve(OutResults.Num() + SlotHandles.Num());
 		
 		for (FSmartObjectSlotHandle SlotHandle : SlotHandles)
 		{
@@ -2532,6 +2674,13 @@ bool USmartObjectSubsystem::FindSmartObjectsInList(const FSmartObjectRequestFilt
 
 bool USmartObjectSubsystem::FindSmartObjectsInTargetingRequest(const FSmartObjectRequestFilter& Filter, const FTargetingRequestHandle TargetingHandle, TArray<FSmartObjectRequestResult>& OutResults, const FConstStructView UserData) const
 {
+	UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR();
+
+	// For now we want to enforce users to not use Find methods from a multithreaded context.
+	// Instead they should use async requests to batch them (see MassSmartObject).
+	// This is why we use the thread access detector for individual instance without locking.
+	UE_MT_SCOPED_INSTANCE_READ_ACCESS_DETECTOR();
+
 	if (FTargetingDefaultResultsSet* Results = FTargetingDefaultResultsSet::Find(TargetingHandle))
 	{
 		for (const FTargetingDefaultResultData& Data : Results->TargetResults)
@@ -2549,7 +2698,7 @@ bool USmartObjectSubsystem::FindSmartObjectsInTargetingRequest(const FSmartObjec
 			}
 
 			const FSmartObjectHandle SmartObjectHandle = FoundComponent->GetRegisteredHandle();
-			const FSmartObjectRuntime* SmartObjectRuntime = SmartObjectHandle.IsValid() ? RuntimeSmartObjects.Find(SmartObjectHandle) : nullptr;
+			const FSmartObjectRuntime* SmartObjectRuntime = SmartObjectHandle.IsValid() ? GetRuntimeInstanceInternal(SmartObjectHandle) : nullptr;
 			if (!SmartObjectRuntime)
 			{
 				continue;
@@ -2557,8 +2706,8 @@ bool USmartObjectSubsystem::FindSmartObjectsInTargetingRequest(const FSmartObjec
 
 			// We found a valid smart object runtime, populate our results with it's slots
 			TArray<FSmartObjectSlotHandle> SlotHandles;
-			FindSlots(SmartObjectHandle, *SmartObjectRuntime, Filter, SlotHandles, UserData);
-			OutResults.Reserve(OutResults.Num() + SlotHandles.Num());	
+			FindSlotsInternal(SmartObjectHandle, *SmartObjectRuntime, Filter, SlotHandles, UserData);
+			OutResults.Reserve(OutResults.Num() + SlotHandles.Num());
 		
 			for (FSmartObjectSlotHandle SlotHandle : SlotHandles)
 			{
@@ -2584,8 +2733,6 @@ void USmartObjectSubsystem::RegisterCollectionInstances()
 		}
 	}
 }
-
-
 
 ESmartObjectCollectionRegistrationResult USmartObjectSubsystem::RegisterCollection(ASmartObjectPersistentCollection& InCollection)
 {
@@ -2629,6 +2776,8 @@ ESmartObjectCollectionRegistrationResult USmartObjectSubsystem::RegisterCollecti
 
 void USmartObjectSubsystem::UnregisterCollection(ASmartObjectPersistentCollection& InCollection)
 {
+	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
+
 	if (RegisteredCollections.Remove(&InCollection))
 	{
 		SmartObjectContainer.Remove(InCollection.GetSmartObjectContainer());
@@ -2660,6 +2809,8 @@ void USmartObjectSubsystem::UnregisterCollection(ASmartObjectPersistentCollectio
 
 void USmartObjectSubsystem::AddContainerToSimulation(const FSmartObjectContainer& InSmartObjectContainer)
 {
+	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
+
 	if (!ensureMsgf(bRuntimeInitialized, TEXT("%hs called before InitializeRuntime, this is not expected to happen."), __FUNCTION__))
 	{
 		return;
@@ -2689,7 +2840,7 @@ void USmartObjectSubsystem::AddContainerToSimulation(const FSmartObjectContainer
 				
 				// When component is available we add it to the simulation along with its collection entry to create the runtime instance and bound them together.
 				Component->SetRegisteredHandle(Entry.GetHandle(), ESmartObjectRegistrationType::BindToExistingInstance);
-				AddComponentToSimulation(*Component, Entry);
+				AddComponentToSimulationInternal(*Component, Entry);
 				continue;
 			}
 
@@ -2699,20 +2850,32 @@ void USmartObjectSubsystem::AddContainerToSimulation(const FSmartObjectContainer
 		}
 
 		// Otherwise we create the runtime instance based on the information from the collection and component will be bound later (e.g. on load)
-		AddCollectionEntryToSimulation(Entry, *Definition, nullptr);
+		AddCollectionEntryToSimulationInternal(Entry, *Definition, nullptr);
 	}
 }
 
 USmartObjectComponent* USmartObjectSubsystem::GetSmartObjectComponent(const FSmartObjectClaimHandle& ClaimHandle, const ETrySpawnActorIfDehydrated TrySpawnActorIfDehydrated) const
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(ClaimHandle.SmartObjectHandle);
-	return SmartObjectRuntime != nullptr ? SmartObjectRuntime->GetOwnerComponent(TrySpawnActorIfDehydrated) : nullptr;
+	USmartObjectComponent* OutComponent = nullptr;
+	ExecuteOnValidatedRuntime(ClaimHandle.SmartObjectHandle,
+		[&OutComponent, TrySpawnActorIfDehydrated](const FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			OutComponent = SmartObjectRuntime.GetOwnerComponent(TrySpawnActorIfDehydrated);
+		}, __FUNCTION__);
+
+	return OutComponent;
 }
 
 USmartObjectComponent* USmartObjectSubsystem::GetSmartObjectComponentByRequestResult(const FSmartObjectRequestResult& Result, const ETrySpawnActorIfDehydrated TrySpawnActorIfDehydrated) const
 {
-	const FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(Result.SmartObjectHandle);
-	return SmartObjectRuntime != nullptr ? SmartObjectRuntime->GetOwnerComponent(TrySpawnActorIfDehydrated) : nullptr;
+	USmartObjectComponent* OutComponent = nullptr;
+	ExecuteOnValidatedRuntime(Result.SmartObjectHandle,
+		[&OutComponent, TrySpawnActorIfDehydrated](const FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			OutComponent = SmartObjectRuntime.GetOwnerComponent(TrySpawnActorIfDehydrated);
+		}, __FUNCTION__);
+
+	return OutComponent;
 }
 
 void USmartObjectSubsystem::InitializeRuntime()
@@ -2760,6 +2923,8 @@ void USmartObjectSubsystem::InitializeRuntime()
 
 void USmartObjectSubsystem::CleanupRuntime()
 {
+	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
+
 	// Process component list first so they can be notified before we destroy their associated runtime instance
 	for (USmartObjectComponent* Component : RegisteredSOComponents)
 	{
@@ -2869,6 +3034,9 @@ int32 USmartObjectSubsystem::GetRegisteredSmartObjectsCompatibleWithCollection(
 	TArray<USmartObjectComponent*>& OutRelevantComponents
 	) const
 {
+	UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR();
+	ensureMsgf(IsInGameThread(), TEXT("%hs expected to be called from the game thread."), __FUNCTION__);
+
 	const int32 InitialCount = OutRelevantComponents.Num();
 
 	if (bIsPartitionedWorld == false)
@@ -2950,7 +3118,9 @@ int32 USmartObjectSubsystem::GetRegisteredSmartObjectsCompatibleWithCollection(
 
 void USmartObjectSubsystem::IterativelyBuildCollections()
 {
+	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
 	ensureMsgf(bIsPartitionedWorld, TEXT("%hs expected to be called in World Partitioned worlds"), __FUNCTION__);
+	ensureMsgf(IsInGameThread(), TEXT("%hs expected to be called from the game thread."), __FUNCTION__);
 
 	if (RegisteredSOComponents.Num() == 0)
 	{
@@ -3014,7 +3184,7 @@ void USmartObjectSubsystem::DebugUnregisterAllSmartObjects()
 {
 	for (USmartObjectComponent* Cmp : RegisteredSOComponents)
 	{
-		if (Cmp != nullptr && RuntimeSmartObjects.Find(Cmp->GetRegisteredHandle()) != nullptr)
+		if (Cmp != nullptr && GetRuntimeInstanceInternal(Cmp->GetRegisteredHandle()) != nullptr)
 		{
 			RemoveComponentFromSimulation(*Cmp);
 		}
@@ -3023,6 +3193,8 @@ void USmartObjectSubsystem::DebugUnregisterAllSmartObjects()
 
 void USmartObjectSubsystem::DebugRegisterAllSmartObjects()
 {
+	UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR();
+
 	for (USmartObjectComponent* Cmp : RegisteredSOComponents)
 	{
 		if (Cmp != nullptr)
@@ -3036,9 +3208,9 @@ void USmartObjectSubsystem::DebugRegisterAllSmartObjects()
 			// In this debug command we register back components that were already part of the simulation but
 			// removed using debug command 'ai.debug.so.UnregisterAllSmartObjects'.
 			// We need to find associated collection entry and pass it back so the callbacks can be bound properly
-			if (Entry && RuntimeSmartObjects.Find(Entry->GetHandle()) == nullptr)
+			if (Entry && GetRuntimeInstanceInternal(Entry->GetHandle()) == nullptr)
 			{
-				AddComponentToSimulation(*Cmp, *Entry);
+				AddComponentToSimulationInternal(*Cmp, *Entry);
 			}
 		}
 	}
@@ -3071,55 +3243,31 @@ void USmartObjectSubsystem::DebugCleanupRuntime()
 //----------------------------------------------------------------------//
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
-bool USmartObjectSubsystem::RegisterSmartObjectInternal(USmartObjectComponent& SmartObjectComponent)
-{
-	return RegisterSmartObject((SmartObjectComponent));
-}
-
 void USmartObjectSubsystem::BindComponentToSimulation(USmartObjectComponent& SmartObjectComponent)
 {
-	FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(SmartObjectComponent.GetRegisteredHandle());
-	if (ensureAlwaysMsgf(SmartObjectRuntime != nullptr, TEXT("Unable to bind %s using handle '%s' since an associated runtime doesn't exist."),
-			*UE::SmartObject::DebugGetComponentName(SmartObjectComponent),
-			*LexToString(SmartObjectComponent.GetRegisteredHandle())))
-	{
-		// Simply bind the newly available component to its active runtime instance
-		BindComponentToSimulationInternal(SmartObjectComponent, *SmartObjectRuntime);
-	}
+	const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent.GetRegisteredHandle(),
+		[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			// Simply bind the newly available component to its active runtime instance
+			BindComponentToSimulationInternal(SmartObjectComponent, SmartObjectRuntime);
+		}, __FUNCTION__);
+
+	ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to bind %s using handle '%s' since an associated runtime doesn't exist."),
+		*UE::SmartObject::DebugGetComponentName(SmartObjectComponent),
+		*LexToString(SmartObjectComponent.GetRegisteredHandle()));
 }
 
 void USmartObjectSubsystem::UnbindComponentFromSimulation(USmartObjectComponent& SmartObjectComponent)
 {
-	FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(SmartObjectComponent.GetRegisteredHandle());
-	if (ensureAlwaysMsgf(SmartObjectRuntime != nullptr, TEXT("Unable to bind %s using handle '%s' since an associated runtime doesn't exist."),
-			*UE::SmartObject::DebugGetComponentName(SmartObjectComponent),
-			*LexToString(SmartObjectComponent.GetRegisteredHandle())))
-	{
-		UnbindComponentFromSimulationInternal(SmartObjectComponent, *SmartObjectRuntime);
-	}
-}
+	const bool bInstanceFound = ExecuteOnValidatedMutableRuntime(SmartObjectComponent.GetRegisteredHandle(),
+		[this, &SmartObjectComponent](FSmartObjectRuntime& SmartObjectRuntime)
+		{
+			UnbindComponentFromSimulationInternal(SmartObjectComponent, SmartObjectRuntime);
+		}, __FUNCTION__);
 
-bool USmartObjectSubsystem::RemoveRuntimeInstanceFromSimulation(const FSmartObjectHandle Handle, USmartObjectComponent* SmartObjectComponent)
-{
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Removing SmartObject '%s' from runtime simulation%s."),
-		*LexToString(Handle),
-		SmartObjectComponent ? *FString::Printf(TEXT(" associated to %s"), *SmartObjectComponent->GetName()) : TEXT(""));
-
-	FSmartObjectRuntime* SmartObjectRuntime = RuntimeSmartObjects.Find(Handle);
-#if WITH_SMARTOBJECT_DEBUG
-	ensureMsgf(SmartObjectRuntime != nullptr, TEXT("RemoveFromSimulation is an internal call and should only be used for objects still part of the simulation"));
-#endif // WITH_SMARTOBJECT_DEBUG
-
-	if (SmartObjectRuntime == nullptr)
-	{
-		UE_VLOG_UELOG(this, LogSmartObject, Error, TEXT("%hs called with %s handle and no corresponding SmartObjectRuntime")
-			, __FUNCTION__
-			, Handle.IsValid() ? *FString::Printf(TEXT("a VALID '%s'"), *LexToString(Handle)) : TEXT("an INVALID"));
-		
-		return false;
-	}
-
-	return RemoveRuntimeInstanceFromSimulation(*SmartObjectRuntime, SmartObjectComponent);
+	ensureAlwaysMsgf(bInstanceFound, TEXT("Unable to unbind %s using handle '%s' since an associated runtime doesn't exist."),
+		*UE::SmartObject::DebugGetComponentName(SmartObjectComponent),
+		*LexToString(SmartObjectComponent.GetRegisteredHandle()));
 }
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
