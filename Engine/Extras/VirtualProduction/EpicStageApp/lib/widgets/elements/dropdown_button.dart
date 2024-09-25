@@ -93,49 +93,17 @@ abstract class _UnrealDropdownSelectorOuterState<WidgetType extends UnrealWidget
   @override
   Widget build(BuildContext context) {
     final SingleSharedValue<PropertyType> sharedValue = getSingleSharedValue();
-    final TextStyle textStyle = Theme.of(context).textTheme.labelMedium!;
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: 16),
-      child: TransientPreferenceBuilder(
-        preference: Provider.of<DeltaWidgetSettings>(context, listen: false).bIsInResetMode,
-        builder: (context, final bool bIsInResetMode) => Row(
-          children: [
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: DeltaWidgetConstants.widgetOuterXPadding),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.start,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      propertyLabel,
-                      style: textStyle.copyWith(
-                        color: textStyle.color!.withOpacity(bIsInResetMode ? 0.4 : 1.0),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(
-                        left: DeltaWidgetConstants.widgetInnerXPadding,
-                        right: DeltaWidgetConstants.widgetInnerXPadding,
-                        top: 4,
-                      ),
-                      child: buildDropdownSelector(
-                        bIsInResetMode: bIsInResetMode,
-                        sharedValue: sharedValue,
-                        hint: sharedValue.bHasMultipleValues ? AppLocalizations.of(context)!.mismatchedValuesLabel : '',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (bIsInResetMode)
-              Padding(
-                padding: const EdgeInsets.only(right: DeltaWidgetConstants.widgetOuterXPadding),
-                child: ResetValueButton(onPressed: handleOnResetByUser),
-              ),
-          ],
+    return TransientPreferenceBuilder(
+      preference: Provider.of<DeltaWidgetSettings>(context, listen: false).bIsInResetMode,
+      builder: (context, final bool bIsInResetMode) => DropdownSelectorPropertyWrapper(
+        propertyLabel: propertyLabel,
+        bIsInResetMode: bIsInResetMode,
+        onReset: handleOnResetByUser,
+        child: buildDropdownSelector(
+          bIsInResetMode: bIsInResetMode,
+          sharedValue: sharedValue,
+          hint: sharedValue.bHasMultipleValues ? AppLocalizations.of(context)!.mismatchedValuesLabel : '',
         ),
       ),
     );
@@ -160,5 +128,72 @@ abstract class _UnrealDropdownSelectorOuterState<WidgetType extends UnrealWidget
 
     handleOnChangedByUser(List.filled(widget.unrealProperties.length, newValue));
     endTransaction();
+  }
+}
+
+/// Wrapper for a [DropdownSelector] that styles it as an Unreal property.
+/// This only applies styling; see UnrealDropdownSelector for an implementation that actually talks to the engine.
+class DropdownSelectorPropertyWrapper extends StatelessWidget {
+  const DropdownSelectorPropertyWrapper({
+    super.key,
+    required this.child,
+    required this.propertyLabel,
+    this.bIsInResetMode = false,
+    this.onReset,
+  });
+
+  /// The DropdownSelector to display inside the wrapper.
+  final Widget child;
+
+  /// The label of the property to show to users.
+  final String propertyLabel;
+
+  /// If true, show a reset button next to the widget.
+  final bool bIsInResetMode;
+
+  /// Callback function for when the reset button is pressed.
+  final Function()? onReset;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextStyle textStyle = Theme.of(context).textTheme.labelMedium!;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Row(
+        children: [
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: DeltaWidgetConstants.widgetOuterXPadding),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    propertyLabel,
+                    style: textStyle.copyWith(
+                      color: textStyle.color!.withOpacity(bIsInResetMode ? 0.4 : 1.0),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(
+                      left: DeltaWidgetConstants.widgetInnerXPadding,
+                      right: DeltaWidgetConstants.widgetInnerXPadding,
+                      top: 4,
+                    ),
+                    child: child,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (bIsInResetMode)
+            Padding(
+              padding: const EdgeInsets.only(right: DeltaWidgetConstants.widgetOuterXPadding),
+              child: ResetValueButton(onPressed: onReset),
+            ),
+        ],
+      ),
+    );
   }
 }

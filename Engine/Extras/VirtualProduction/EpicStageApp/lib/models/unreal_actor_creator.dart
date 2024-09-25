@@ -134,7 +134,7 @@ class UnrealActorCreator {
       template: passedTemplate ?? defaultTemplate,
     );
 
-    createActor(className: lightCardClassName, settings: settings);
+    createStageActor(className: lightCardClassName, settings: settings);
 
     _recentActorSettings.addRecentlyPlacedActor(RecentlyPlacedActorData(
       name: passedTemplate?.name,
@@ -149,7 +149,7 @@ class UnrealActorCreator {
       settings = settings.copyWith(name: _localizations.newActorNameChromakeyCard);
     }
 
-    createActor(className: chromakeyCardClassName, settings: settings);
+    createStageActor(className: chromakeyCardClassName, settings: settings);
 
     _recentActorSettings.addRecentlyPlacedActor(RecentlyPlacedActorData(
       name: settings.template?.name,
@@ -191,7 +191,7 @@ class UnrealActorCreator {
       extraParams.addAll(settings.extraParams!);
     }
 
-    createActor(
+    createStageActor(
       className: lightCardClassName,
       settings: settings.copyWith(
         name: settings.name ?? _localizations.newActorNameFlag,
@@ -211,7 +211,7 @@ class UnrealActorCreator {
       settings = settings.copyWith(name: settings.name ?? _localizations.newActorNameColorCorrectWindow);
     }
 
-    createActor(
+    createStageActor(
       className: colorCorrectWindowClassNames.first,
       settings: settings.copyWith(
         mapPosition: settings.mapPosition ?? Offset(0.5, 0.5),
@@ -223,8 +223,28 @@ class UnrealActorCreator {
     ));
   }
 
-  /// Send a message to the engine requesting that a new actor be created.
-  void createActor({
+  /// Send a message to the engine requesting that a new CCR be created.
+  void createColorCorrectionRegion([ActorCreationSettings settings = ActorCreationSettings.defaults]) async {
+    if (settings.name == null) {
+      settings = settings.copyWith(name: settings.name ?? _localizations.newActorNameColorCorrectRegion);
+    }
+
+    createStageActor(
+      // colorCorrectRegionClassName (ColorCorrectRegion) is an abstract class, so we need to use the placeable class
+      // name here instead
+      className: '/Script/ColorCorrectRegions.ColorCorrectionRegion',
+      settings: settings.copyWith(
+        mapPosition: settings.mapPosition ?? Offset(0.5, 0.5),
+      ),
+    );
+
+    _recentActorSettings.addRecentlyPlacedActor(RecentlyPlacedActorData(
+      type: RecentlyPlacedActorType.colorCorrectRegion,
+    ));
+  }
+
+  /// Send a message to the engine requesting that a new stage actor be created.
+  void createStageActor({
     required String className,
     ActorCreationSettings settings = ActorCreationSettings.defaults,
   }) {

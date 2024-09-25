@@ -11,6 +11,7 @@ enum RecentlyPlacedActorType {
   chromakeyCard,
   flag,
   colorCorrectWindow,
+  colorCorrectRegion,
 }
 
 /// Data about an actor the user recently placed.

@@ -38,6 +38,7 @@ class UnrealDeltaSlider extends UnrealWidget {
     this.exponent = 1.0,
     this.bIsInteger = false,
     this.bShowResetButton = true,
+    this.bAreMinMaxRelative = false,
     this.fillColor,
     this.valueMessageOverride,
   });
@@ -74,6 +75,10 @@ class UnrealDeltaSlider extends UnrealWidget {
   /// If true, show the reset button.
   final bool bShowResetButton;
 
+  /// If true, the actual min/max is determined by adding the value of [min] and [max] (or 0) to the min/max values
+  /// in [values] whenever the selection changes (based on [selectionNumber]).
+  final bool bAreMinMaxRelative;
+
   /// The color to show in the filled portion of the bar (left of the value indicators).
   final Color? fillColor;
 
@@ -98,6 +103,7 @@ class _UnrealDeltaSliderState extends State<UnrealDeltaSlider> with UnrealWidget
       builder: (context, final bool bIsInResetMode) => DrivenDeltaSlider(
         values: makeValueDataList(),
         bShowResetButton: bIsInResetMode && widget.bShowResetButton,
+        bAreMinMaxRelative: widget.bAreMinMaxRelative,
         bIsEnabled: !bIsInResetMode,
         bIsInteger: widget.bIsInteger,
         onChanged: handleOnChangedByUser,
@@ -111,6 +117,7 @@ class _UnrealDeltaSliderState extends State<UnrealDeltaSlider> with UnrealWidget
         buildLabel: widget.buildLabel,
         fillColor: widget.fillColor,
         valueMessageOverride: widget.valueMessageOverride,
+        selectionNumber: trackedPropertyChangeCount,
       ),
     );
   }
@@ -134,6 +141,7 @@ class DrivenDeltaSlider extends StatefulWidget {
     this.max = 1.0,
     this.exponent = 1.0,
     this.bShowResetButton = true,
+    this.bAreMinMaxRelative = false,
     this.bIgnoreSensitivity = false,
     this.bIsEnabled = true,
     this.bIsInteger = false,
@@ -143,6 +151,7 @@ class DrivenDeltaSlider extends StatefulWidget {
     this.fillColor,
     this.valueMessageOverride,
     this.baseSensitivity,
+    this.selectionNumber,
   }) : super(key: key);
 
   /// Values to display on the slider.
@@ -167,6 +176,10 @@ class DrivenDeltaSlider extends StatefulWidget {
 
   /// If true, show the reset button.
   final bool bShowResetButton;
+
+  /// If true, the actual min/max is determined by adding the value of [min] and [max] (or -1/1) to the min/max values
+  /// in [values] whenever the selection changes (i.e. [selectionNumber] changes).
+  final bool bAreMinMaxRelative;
 
   /// If true, don't take sensitivity settings into account when calculating delta values.
   final bool bIgnoreSensitivity;
@@ -204,6 +217,9 @@ class DrivenDeltaSlider extends StatefulWidget {
   /// How sensitive the slider should be when the user's sensitivity is set to 1.0.
   final double? baseSensitivity;
 
+  /// When this changes, the slider's controlled selection is considered to have changed.
+  final int? selectionNumber;
+
   @override
   _DrivenDeltaSliderState createState() => _DrivenDeltaSliderState();
 }
@@ -212,10 +228,26 @@ class _DrivenDeltaSliderState extends State<DrivenDeltaSlider> with DeltaWidgetS
   /// How long the min/max labels take to fade in/out.
   static const _minMaxFadeDuration = Duration(milliseconds: 100);
 
+  /// The default minimum value.
+  static const double _defaultMin = 0;
+
+  /// The default maximum value.
+  static const double _defaultMax = 1;
+
   /// If in integer mode, this value is used to determine how close we are to crossing to the next integer
   double _subIntegerPosition = 0;
 
+  /// True if the slider is currently being dragged by the user.
   bool _bIsBeingDragged = false;
+
+  /// If true, we need to update [_minOverride] and [_maxOverride] when all values are non-null.
+  bool _bAreMinMaxOverridesDirty = true;
+
+  /// If set, the minimum will be no greater than this.
+  double? _minOverride;
+
+  /// If set, the minimum will be no less than this.
+  double? _maxOverride;
 
   @override
   bool get bIgnoreSensitivity => widget.bIgnoreSensitivity;
@@ -224,14 +256,18 @@ class _DrivenDeltaSliderState extends State<DrivenDeltaSlider> with DeltaWidgetS
   double get baseDeltaMultiplier => widget.baseSensitivity ?? super.baseDeltaMultiplier;
 
   /// Get the slider's minimum value.
-  /// If the widget has a set minimum, return it. Otherwise, default to a minimum of 0, but extend the minimum to match
-  /// the lowest controlled value.
+  /// If the widget has a set minimum, return it. Otherwise, default to a minimum of [_defaultMin], but extend the
+  /// minimum to match the lowest controlled value.
   double get _min {
+    if (_minOverride != null) {
+      return _minOverride!;
+    }
+
     if (widget.min != null) {
       return widget.min!;
     }
 
-    double minValue = 0.0;
+    double minValue = _defaultMin;
     for (final DeltaSliderValueData? valueData in widget.values) {
       if (valueData != null) {
         minValue = math.min(valueData.value, minValue);
@@ -242,14 +278,18 @@ class _DrivenDeltaSliderState extends State<DrivenDeltaSlider> with DeltaWidgetS
   }
 
   /// Get the slider's maximum value.
-  /// If the widget has a set maximum, return it. Otherwise, default to a maximum of 1, but extend the maximum to match
-  /// the highest controlled value.
+  /// If the widget has a set maximum, return it. Otherwise, default to a maximum of [_defaultMax], but extend the
+  /// maximum to match the highest controlled value.
   double get _max {
+    if (_maxOverride != null) {
+      return _maxOverride!;
+    }
+
     if (widget.max != null) {
       return widget.max!;
     }
 
-    double maxValue = 1.0;
+    double maxValue = _defaultMax;
     for (final DeltaSliderValueData? valueData in widget.values) {
       if (valueData != null) {
         maxValue = math.max(valueData.value, maxValue);
@@ -290,6 +330,21 @@ class _DrivenDeltaSliderState extends State<DrivenDeltaSlider> with DeltaWidgetS
     }
 
     return _getStringForValue(firstValue);
+  }
+
+  @override
+  void didUpdateWidget(DrivenDeltaSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.selectionNumber != widget.selectionNumber) {
+      // Selection has changed, so flag that we may need to update the min/max
+      _bAreMinMaxOverridesDirty = true;
+    }
+
+    // This is in a separate check because we may need to run this multiple times before all values are non-null
+    if (widget.bAreMinMaxRelative && _bAreMinMaxOverridesDirty) {
+      _updateMinMaxOverrides();
+    }
   }
 
   @override
@@ -568,6 +623,21 @@ class _DrivenDeltaSliderState extends State<DrivenDeltaSlider> with DeltaWidgetS
 
       widget.onChanged(deltas);
     }
+  }
+
+  /// If any values are outside the default min/max, adjust the min/max based on the current values (if ready).
+  void _updateMinMaxOverrides() {
+    if (widget.values.isEmpty || widget.values.any((value) => value == null)) {
+      // Don't adjust until all values are known
+      return;
+    }
+
+    final Iterable<double> values = widget.values.map((data) => data!.value);
+
+    _minOverride = values.reduce(math.min) + (widget.min ?? -1);
+    _maxOverride = values.reduce(math.max) + (widget.max ?? 1);
+
+    _bAreMinMaxOverridesDirty = false;
   }
 }
 

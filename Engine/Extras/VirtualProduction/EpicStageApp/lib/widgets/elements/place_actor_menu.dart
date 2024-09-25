@@ -10,7 +10,6 @@ import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
 import '../../models/settings/recent_actor_settings.dart';
 import '../../models/unreal_actor_creator.dart';
 import '../../models/unreal_types.dart';
-import 'dropdown_button.dart';
 import 'template_menu.dart';
 
 /// Button that opens the actor placement menu.
@@ -139,6 +138,14 @@ class PlaceActorDropDownMenu extends StatelessWidget {
           },
         ),
         ListMenuSimpleItem(
+          title: AppLocalizations.of(context)!.actorNameColorCorrectRegion,
+          iconPath: 'packages/epic_common/assets/icons/color_correct_region.svg',
+          onTap: () {
+            actorCreator.createColorCorrectionRegion(actorCreationSettings);
+            _closeMenu(context);
+          },
+        ),
+        ListMenuSimpleItem(
           title: AppLocalizations.of(context)!.placeActorMenuAllTemplates,
           iconPath: 'packages/epic_common/assets/icons/template.svg',
           bShowArrow: true,
@@ -204,6 +211,9 @@ class _RecentlyPlacedMenuItem extends StatelessWidget {
       case RecentlyPlacedActorType.colorCorrectWindow:
         return 'packages/epic_common/assets/icons/color_correct_window.svg';
 
+      case RecentlyPlacedActorType.colorCorrectRegion:
+        return 'packages/epic_common/assets/icons/color_correct_region.svg';
+
       default:
         return null;
     }
@@ -236,6 +246,9 @@ class _RecentlyPlacedMenuItem extends StatelessWidget {
 
       case RecentlyPlacedActorType.colorCorrectWindow:
         return AppLocalizations.of(context)!.actorNameColorCorrectWindow;
+
+      case RecentlyPlacedActorType.colorCorrectRegion:
+        return AppLocalizations.of(context)!.actorNameColorCorrectRegion;
     }
   }
 
@@ -268,6 +281,10 @@ class _RecentlyPlacedMenuItem extends StatelessWidget {
 
         case RecentlyPlacedActorType.colorCorrectWindow:
           actorCreator.createColorCorrectionWindow(actorSettings);
+          break;
+
+        case RecentlyPlacedActorType.colorCorrectRegion:
+          actorCreator.createColorCorrectionRegion(actorSettings);
           break;
 
         default:

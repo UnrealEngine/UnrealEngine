@@ -84,6 +84,9 @@ class UnrealPropertyController<PropertyType> with ChangeNotifier {
   /// Extra meta-data properties to pass to conversion functions operating on this widget's value.
   Map<String, dynamic>? get conversionMetadata => null;
 
+  /// Returns the number of times the tracked properties have changed.
+  int get trackedPropertyChangeCount => _latestTrackedPropertyVersion;
+
   /// Call this to indicate that the user has started interacting with the widget.
   /// This will be automatically called for you as soon as any properties change, but you can safely call it earlier.
   /// A [description] will be automatically generated if null is passed.

@@ -6,7 +6,10 @@ import 'delta_widget_base.dart';
 
 /// A divider used to split up groups of property widgets.
 class PropertyDivider extends StatelessWidget {
-  const PropertyDivider({super.key});
+  const PropertyDivider({super.key, this.padding = 16});
+
+  /// Padding under the divider.
+  final double padding;
 
   @override
   Widget build(BuildContext context) {
@@ -14,7 +17,7 @@ class PropertyDivider extends StatelessWidget {
       padding: EdgeInsets.only(
         left: DeltaWidgetConstants.widgetOuterXPadding,
         right: DeltaWidgetConstants.widgetOuterXPadding,
-        bottom: 16,
+        bottom: padding,
       ),
       child: Container(
         color: Theme.of(context).colorScheme.background,

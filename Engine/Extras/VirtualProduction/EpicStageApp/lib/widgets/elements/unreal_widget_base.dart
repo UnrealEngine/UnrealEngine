@@ -129,6 +129,9 @@ mixin UnrealWidgetStateMixin<WidgetType extends UnrealWidget, PropertyType> on S
   /// The property's possible enum values as received from the engine.
   List<String> get propertyEnumValues => _singlePropertyController.propertyEnumValues;
 
+  /// Returns the number of times the tracked properties have changed.
+  int get trackedPropertyChangeCount => _singlePropertyController.trackedPropertyChangeCount;
+
   @override
   void initState() {
     _singlePropertyController = UnrealPropertyController(context);

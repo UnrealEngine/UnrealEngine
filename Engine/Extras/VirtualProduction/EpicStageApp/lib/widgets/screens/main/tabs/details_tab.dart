@@ -8,6 +8,7 @@ import 'package:epic_common/theme.dart';
 import 'package:epic_common/widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_gen/gen_l10n/app_localizations.dart';
+import 'package:logging/logging.dart';
 import 'package:provider/provider.dart';
 import 'package:streaming_shared_preferences/streaming_shared_preferences.dart';
 
@@ -19,6 +20,7 @@ import '../../../../models/settings/details_tab_settings.dart';
 import '../../../../models/settings/main_screen_settings.dart';
 import '../../../../models/settings/selected_actor_settings.dart';
 import '../../../../models/unreal_actor_manager.dart';
+import '../../../../models/unreal_transaction_manager.dart';
 import '../../../../models/unreal_types.dart';
 import '../../../../utilities/constants.dart';
 import '../../../../utilities/guarded_refresh_state.dart';
@@ -31,6 +33,8 @@ import '../../../elements/stepper.dart';
 import '../../../elements/unreal_property_builder.dart';
 import '../sidebar/outliner_panel.dart';
 import 'base_color_tab.dart';
+
+final _log = Logger('DetailsTab');
 
 /// Which type of actor is being shown in the details tab.
 enum _DetailsActorType {
@@ -231,22 +235,11 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
       );
     }
 
-    // Buttons to toggle between property display types
-    Widget propertyDisplayTypeToggleButtons = PreferenceBuilder(
-      preference: _tabSettings.detailsPropertyDisplayType,
-      builder: (context, DetailsPropertyDisplayType detailsPropertyDisplayType) => SelectorBar(
-        value: detailsPropertyDisplayType,
-        onSelected: (DetailsPropertyDisplayType value) => _tabSettings.detailsPropertyDisplayType.setValue(value),
-        valueNames: {
-          DetailsPropertyDisplayType.orientation: AppLocalizations.of(context)!.colorTabOrientationPropertiesLabel,
-          DetailsPropertyDisplayType.appearance: AppLocalizations.of(context)!.colorTabAppearancePropertiesLabel,
-        },
-      ),
-    );
-
     late final BaseColorTabMode mode;
     late final List<UnrealProperty> colorProperties;
     late final Widget otherPropertiesColumn;
+
+    String orientationLabel = AppLocalizations.of(context)!.colorTabOrientationPropertiesLabel;
 
     switch (actorType) {
       case _DetailsActorType.lightCard:
@@ -267,9 +260,8 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
         colorProperties = _getPropertiesOnValidActors('ColorGradingSettings');
         otherPropertiesColumn = _createColorCorrectRegionPropertiesColumn();
 
-        // Can't control CCR orientation properties
-        propertyDisplayTypeToggleButtons =
-            FakeSelectorBar(AppLocalizations.of(context)!.colorTabAppearancePropertiesLabel);
+        // CCRs show Transform section instead
+        orientationLabel = AppLocalizations.of(context)!.colorTabTransformPropertiesLabel;
         break;
 
       default:
@@ -279,7 +271,19 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
     return BaseColorTab(
       colorProperties: colorProperties,
       mode: mode,
-      rightSideHeader: Center(child: propertyDisplayTypeToggleButtons),
+      rightSideHeader: Center(
+        child: PreferenceBuilder(
+          preference: _tabSettings.detailsPropertyDisplayType,
+          builder: (context, DetailsPropertyDisplayType detailsPropertyDisplayType) => SelectorBar(
+            value: detailsPropertyDisplayType,
+            onSelected: (DetailsPropertyDisplayType value) => _tabSettings.detailsPropertyDisplayType.setValue(value),
+            valueNames: {
+              DetailsPropertyDisplayType.orientation: orientationLabel,
+              DetailsPropertyDisplayType.appearance: AppLocalizations.of(context)!.colorTabAppearancePropertiesLabel,
+            },
+          ),
+        ),
+      ),
       rightSideContents: otherPropertiesColumn,
     );
   }
@@ -313,10 +317,9 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
                 bIsInteger: true,
                 softMin: 0,
                 softMax: 5,
-                // This property lives on the light card component, which we assume to exist at this path
-                unrealProperties: _getPropertiesOnActors(
+                unrealProperties: _getPropertiesOnValidActors(
                   'TranslucencySortPriority',
-                  _getValidActorPaths().map((path) => path + '.LightCard'),
+                  subObjectName: 'LightCard',
                 ),
               ),
             ];
@@ -364,35 +367,144 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
 
   /// Create property widgets for a CCR.
   Widget _createColorCorrectRegionPropertiesColumn() {
-    final temperatureTypeProperties = _getPropertiesOnValidActors('TemperatureType');
+    return PreferenceBuilder(
+      preference: _tabSettings.detailsPropertyDisplayType,
+      builder: (context, DetailsPropertyDisplayType detailsPropertyDisplayType) {
+        late List<Widget> widgets;
 
-    return Column(children: [
-      UnrealMultiPropertyBuilder<String>(
-        properties: temperatureTypeProperties,
-        fallbackValue: AppLocalizations.of(context)!.mismatchedValuesLabel,
-        builder: (_, String? sharedValue, __) => UnrealDeltaSlider(
-          overrideName: sharedValue,
-          unrealProperties: _getPropertiesOnValidActors('Temperature'),
-          buildLabel: (name) => UnrealDropdownText(unrealProperties: temperatureTypeProperties),
-        ),
-      ),
-      UnrealDeltaSlider(
-        unrealProperties: _getPropertiesOnValidActors('Tint'),
-      ),
-      UnrealDeltaSlider(
-        unrealProperties: _getPropertiesOnValidActors('Intensity'),
-      ),
-      UnrealDeltaSlider(
-        unrealProperties: _getPropertiesOnValidActors('Inner'),
-      ),
-      UnrealDeltaSlider(
-        unrealProperties: _getPropertiesOnValidActors('Outer'),
-      ),
-      UnrealDeltaSlider(
-        unrealProperties: _getPropertiesOnValidActors('Falloff'),
-        hardMax: 1,
-      ),
-    ]);
+        switch (detailsPropertyDisplayType) {
+          case DetailsPropertyDisplayType.appearance:
+            final temperatureTypeProperties = _getPropertiesOnValidActors('TemperatureType');
+
+            widgets = [
+              UnrealDropdownSelector(
+                overrideName: AppLocalizations.of(context)!.propertyCCRType,
+                unrealProperties: _getPropertiesOnValidActors('Type'),
+              ),
+              UnrealMultiPropertyBuilder<String>(
+                properties: temperatureTypeProperties,
+                fallbackValue: AppLocalizations.of(context)!.mismatchedValuesLabel,
+                builder: (_, String? sharedValue, __) => UnrealDeltaSlider(
+                  overrideName: sharedValue,
+                  unrealProperties: _getPropertiesOnValidActors('Temperature'),
+                  buildLabel: (name) => UnrealDropdownText(unrealProperties: temperatureTypeProperties),
+                ),
+              ),
+              UnrealDeltaSlider(
+                unrealProperties: _getPropertiesOnValidActors('Tint'),
+              ),
+              UnrealDeltaSlider(
+                unrealProperties: _getPropertiesOnValidActors('Intensity'),
+              ),
+              UnrealDeltaSlider(
+                unrealProperties: _getPropertiesOnValidActors('Inner'),
+              ),
+              UnrealDeltaSlider(
+                unrealProperties: _getPropertiesOnValidActors('Outer'),
+              ),
+              UnrealDeltaSlider(
+                unrealProperties: _getPropertiesOnValidActors('Falloff'),
+                hardMax: 1,
+              ),
+            ];
+            break;
+
+          case DetailsPropertyDisplayType.orientation:
+            // CCR transform settings live on the "Root" SceneComponent instead of the actor itself
+            getPropertiesOnValidActorRoots(String name) => _getPropertiesOnValidActors(
+                  name,
+                  subObjectName: 'Root',
+                );
+
+            widgets = [
+              UnrealMultiPropertyBuilder<bool?>(
+                properties: [
+                  ...getPropertiesOnValidActorRoots('bAbsoluteLocation'),
+                  ...getPropertiesOnValidActorRoots('bAbsoluteRotation'),
+                  ...getPropertiesOnValidActorRoots('bAbsoluteScale'),
+                ],
+                fallbackValue: null,
+                builder: (context, sharedValue, _) => DropdownSelectorPropertyWrapper(
+                  propertyLabel: AppLocalizations.of(context)!.propertyTransformMode,
+                  child: DropdownSelector<bool?>(
+                    value: sharedValue,
+                    items: [false, true],
+                    hint: AppLocalizations.of(context)!.mismatchedValuesLabel,
+                    onChanged: (newValue) => _setTransformModeOnValidActors(newValue ?? false),
+                    makeItemName: (item) => switch (item) {
+                      true => AppLocalizations.of(context)!.transformModeAbsolute,
+                      false => AppLocalizations.of(context)!.transformModeRelative,
+                      null => AppLocalizations.of(context)!.mismatchedValuesLabel,
+                    },
+                  ),
+                ),
+              ),
+              UnrealDeltaSlider(
+                overrideName: AppLocalizations.of(context)!.propertyLocationX,
+                softMin: -100,
+                softMax: 100,
+                bAreMinMaxRelative: true,
+                unrealProperties: getPropertiesOnValidActorRoots('RelativeLocation.X'),
+              ),
+              UnrealDeltaSlider(
+                overrideName: AppLocalizations.of(context)!.propertyLocationY,
+                softMin: -100,
+                softMax: 100,
+                bAreMinMaxRelative: true,
+                unrealProperties: getPropertiesOnValidActorRoots('RelativeLocation.Y'),
+              ),
+              UnrealDeltaSlider(
+                overrideName: AppLocalizations.of(context)!.propertyLocationZ,
+                softMin: -100,
+                softMax: 100,
+                bAreMinMaxRelative: true,
+                unrealProperties: getPropertiesOnValidActorRoots('RelativeLocation.Z'),
+              ),
+              const PropertyDivider(padding: 14),
+              UnrealDeltaSlider(
+                overrideName: AppLocalizations.of(context)!.propertyRotationPitch,
+                softMin: -180,
+                softMax: 180,
+                unrealProperties: getPropertiesOnValidActorRoots('RelativeRotation.Pitch'),
+              ),
+              UnrealDeltaSlider(
+                overrideName: AppLocalizations.of(context)!.propertyRotationYaw,
+                softMin: -180,
+                softMax: 180,
+                unrealProperties: getPropertiesOnValidActorRoots('RelativeRotation.Yaw'),
+              ),
+              UnrealDeltaSlider(
+                overrideName: AppLocalizations.of(context)!.propertyRotationRoll,
+                softMin: -180,
+                softMax: 180,
+                unrealProperties: getPropertiesOnValidActorRoots('RelativeRotation.Roll'),
+              ),
+              const PropertyDivider(padding: 14),
+              UnrealDeltaSlider(
+                overrideName: AppLocalizations.of(context)!.propertyScaleX,
+                softMin: 0,
+                softMax: 10,
+                unrealProperties: getPropertiesOnValidActorRoots('RelativeScale3D.X'),
+              ),
+              UnrealDeltaSlider(
+                overrideName: AppLocalizations.of(context)!.propertyScaleY,
+                softMin: 0,
+                softMax: 10,
+                unrealProperties: getPropertiesOnValidActorRoots('RelativeScale3D.Y'),
+              ),
+              UnrealDeltaSlider(
+                overrideName: AppLocalizations.of(context)!.propertyScaleZ,
+                softMin: 0,
+                softMax: 10,
+                unrealProperties: getPropertiesOnValidActorRoots('RelativeScale3D.Z'),
+              ),
+            ];
+            break;
+        }
+
+        return Column(children: widgets);
+      },
+    );
   }
 
   /// Create property widgets for a CCW.
@@ -517,7 +629,7 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
     final List<String> scalableActorClasses = [lightCardClassName];
     scalableActorClasses.addAll(colorCorrectWindowClassNames);
 
-    final List<String> scalableActorPaths = _getValidActorPathsOfClasses(scalableActorClasses);
+    final Iterable<String> scalableActorPaths = _getValidActorPathsOfClasses(scalableActorClasses);
 
     final bool bHasNonUvLightCards = scalableActorPaths.any(
       (actorPath) => _actorManager.getActorAtPath(actorPath)?.getPerClassData<LightCardActorData>()?.bIsUV != true,
@@ -590,14 +702,23 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
   /// Get a list of properties with the given [name] for all selected actors that belong to a valid class.
   /// If [modifierFunction] is provided, it will be called for each [actorPath] and the [propertyName] of the property,
   /// and its return value will be used in place of [name].
+  /// If [typeNameOverride] is provided, it will be used instead of the default typename for the property.
+  /// If [subObjectName] is provided, it it will be appended to actor paths.
   List<UnrealProperty> _getPropertiesOnValidActors(
     String name, {
     String Function(String actorPath, String propertyName)? modifierFunction,
     String? typeNameOverride,
+    String? subObjectName,
   }) {
+    Iterable<String> paths = _getValidActorPaths();
+
+    if (subObjectName != null) {
+      paths = paths.map((path) => path + '.' + subObjectName);
+    }
+
     return _getPropertiesOnActors(
       name,
-      _getValidActorPaths(),
+      paths,
       modifierFunction: modifierFunction,
       typeNameOverride: typeNameOverride,
     );
@@ -615,7 +736,7 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
   }
 
   /// Get a list of selected actor paths that we want to edit (i.e. have valid classes).
-  List<String> _getValidActorPaths() {
+  Iterable<String> _getValidActorPaths() {
     return _selectedActorSettings.selectedActors
         .getValue()
         .where((actorPath) => _isActorOfValidClass(actorPath))
@@ -623,7 +744,86 @@ class _DetailsTabState extends State<DetailsTab> with GuardedRefreshState {
   }
 
   /// Return all valid selected actors actors that are a member of at least one class in [classNames].
-  List<String> _getValidActorPathsOfClasses(List<String> classNames) => _getValidActorPaths()
+  Iterable<String> _getValidActorPathsOfClasses(List<String> classNames) => _getValidActorPaths()
       .where((path) => _actorManager.getActorAtPath(path)?.isAny(classNames) ?? false)
       .toList(growable: false);
+
+  /// Set the transform modes of all valid actors' root SceneComponents. If [bNewIsAbsolute] is true, they will be set
+  /// to Absolute mode; otherwise, they will be set to Relative.
+  void _setTransformModeOnValidActors(bool bNewIsAbsolute) async {
+    final transactionManager = Provider.of<UnrealTransactionManager>(context, listen: false);
+
+    // Start a transaction
+    if (!transactionManager.beginTransaction(AppLocalizations.of(context)!.transactionChangeTransformModes)) {
+      _log.warning('Failed to begin transaction for _setTransformModeOnValidActors');
+      return;
+    }
+
+    // Helper function to create a function call HTTP request
+    makeFunctionCall(String objectPath, String functionName, [bool generateTransaction = false, parameters = null]) =>
+        UnrealHttpRequest(
+          url: '/remote/object/call',
+          verb: 'PUT',
+          body: {
+            'objectPath': objectPath,
+            'functionName': functionName,
+            'parameters': parameters ?? {},
+            'generateTransaction': generateTransaction,
+          },
+        );
+
+    // Get the current world transform of each component
+    final componentPaths = _getValidActorPaths().map((path) => path + '.Root').toList(growable: false);
+    final worldTransformRequests = componentPaths.map((componentPath) => makeFunctionCall(
+          componentPath,
+          'GetWorldTransform',
+        ));
+
+    final connectionManager = Provider.of<EngineConnectionManager>(context, listen: false);
+    final UnrealHttpResponse worldTransformResponse =
+        await connectionManager.sendBatchedHttpRequest(worldTransformRequests);
+
+    if (worldTransformResponse.code != HttpResponseCode.ok) {
+      _log.warning('Failed to get world transforms for components in _setTransformModeOnValidActors');
+      transactionManager.endTransaction();
+      return;
+    }
+
+    if (worldTransformResponse.body.length != componentPaths.length) {
+      _log.warning('Wrong number of component world transforms received in _setTransformModeOnValidActors');
+      transactionManager.endTransaction();
+      return;
+    }
+
+    // Successfully received transforms. Now update each component's transform modes, then set world transform back
+    // so that the coordinates are correct in the new modes.
+    final List<UnrealHttpRequest> updateTransformRequests = [];
+
+    for (int componentIndex = 0; componentIndex < componentPaths.length; ++componentIndex) {
+      final String componentPath = componentPaths[componentIndex];
+      final worldTransform = worldTransformResponse.body?[componentIndex]?.body?['ReturnValue'];
+
+      if (worldTransform == null) {
+        _log.warning('No world transform received for $componentPath');
+        continue;
+      }
+
+      updateTransformRequests.add(makeFunctionCall(componentPath, 'SetAbsolute', true, {
+        'bNewAbsoluteLocation': bNewIsAbsolute,
+        'bNewAbsoluteRotation': bNewIsAbsolute,
+        'bNewAbsoluteScale': bNewIsAbsolute,
+      }));
+
+      updateTransformRequests.add(
+        makeFunctionCall(componentPath, 'SetWorldTransform', true, {
+          'NewTransform': worldTransform,
+        }),
+      );
+    }
+
+    connectionManager.sendBatchedHttpRequest(updateTransformRequests);
+
+    // Finally, close out the transaction
+    transactionManager.endTransaction();
+  }
 }
