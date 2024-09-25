@@ -309,6 +309,7 @@ class USkeletalMeshComponent : public USkinnedMeshComponent, public IInterface_C
 	friend struct FLinkedInstancesAdapter;
 	friend struct FLinkedAnimLayerClassData;
 	friend struct FRigUnit_AnimNextWriteSkeletalMeshComponentPose;
+	friend struct FRigUnit_AnimNextRemapPose;
 	
 #if WITH_EDITORONLY_DATA 
 private:

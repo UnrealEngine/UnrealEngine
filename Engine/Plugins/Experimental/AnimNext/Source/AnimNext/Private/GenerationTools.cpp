@@ -20,7 +20,9 @@
 #include "AnimNextStats.h"
 
 DEFINE_STAT(STAT_AnimNext_GenerateReferencePose);
-DEFINE_STAT(STAT_AnimNext_RemapPose);
+DEFINE_STAT(STAT_AnimNext_RemapPose_FromAnimBP);
+DEFINE_STAT(STAT_AnimNext_RemapPose_ToAnimBP);
+DEFINE_STAT(STAT_AnimNext_RemapPose_ToLocalTransforms);
 DEFINE_STAT(STAT_AnimNext_ConvertLocalSpaceToComponentSpace);
 
 DEFINE_LOG_CATEGORY_STATIC(LogAnimGenerationTools, Log, All)
@@ -506,7 +508,7 @@ void FGenerationTools::FixLODRequiredBones(const int32 NumLODs
 // The target pose should be assigned to the correct reference pose prior to this call
 /*static*/ void FGenerationTools::RemapPose(const FPoseContext& SourcePose, FLODPose& TargetPose)
 {
-	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RemapPose);
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RemapPose_FromAnimBP);
 	
 	const FBoneContainer& BoneContainer = SourcePose.Pose.GetBoneContainer();
 	const FReferencePose& RefPose = TargetPose.GetRefPose();
@@ -543,7 +545,7 @@ void FGenerationTools::FixLODRequiredBones(const int32 NumLODs
 // The target pose should be assigned to the correct reference pose prior to this call
 /*static*/ void FGenerationTools::RemapPose(const FLODPose& SourcePose, FPoseContext& TargetPose)
 {
-	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RemapPose);
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RemapPose_ToAnimBP);
 	
 	const FBoneContainer& BoneContainer = TargetPose.Pose.GetBoneContainer();
 	const FReferencePose& RefPose = SourcePose.GetRefPose();
@@ -582,7 +584,7 @@ void FGenerationTools::FixLODRequiredBones(const int32 NumLODs
 // in by this call if they are not affected by the current LOD.
 /*static*/ void FGenerationTools::RemapPose(const FLODPose& SourcePose, TArrayView<FTransform> TargetTransforms)
 {
-	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RemapPose);
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_RemapPose_ToLocalTransforms);
 	
 	const FReferencePose& RefPose = SourcePose.GetRefPose();
 	const TArrayView<const FBoneIndexType> LODBoneIndexes = RefPose.GetLODBoneIndexToMeshBoneIndexMap(SourcePose.LODLevel);

@@ -1,0 +1,67 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Animation/AttributesRuntime.h"
+#include "ReferencePose.h"
+#include "LODPose.h"
+
+#include "RemapPoseData.generated.h"
+
+USTRUCT()
+struct FRemappedBone
+{
+	GENERATED_BODY()
+
+	int32 SourceBoneIndex = INDEX_NONE;
+	int32 TargetBoneIndex = INDEX_NONE;
+};
+
+USTRUCT()
+struct FBoneRemapping
+{
+	GENERATED_BODY()
+
+	/**
+	 * Source to target bone index array for bones from the target pose that are also present in the source pose are stored.
+	 * This is a subset of the bones from the target pose. The smaller the subset, the less bones to remap.
+	 */
+	TArray<FRemappedBone> BoneIndexMap;
+};
+
+USTRUCT()
+struct FRemapPoseData
+{
+	GENERATED_BODY()
+
+	/**
+	 * Check if we need to re-initialize the mapping. This will return true in case of first time usage of the data,
+	 * or in the case that either the source or target pose changed.
+	 */
+	bool ShouldReinit(const UE::AnimNext::FReferencePose& InSourceRefPose,
+		const UE::AnimNext::FReferencePose& InTargetRefPose) const;
+
+	/**
+	 * Re-initializes the mapping for each LOD. Call ShouldReinit() before to avoid unnecessary compute.
+	 * Compare the bones from the source and target pose and find the subset of the target that is also present in the source.
+	 */
+	void Reinit(const UE::AnimNext::FReferencePose& InSourceRefPose,
+		const UE::AnimNext::FReferencePose& InTargetRefPose);
+
+	/**
+	 * Remap a pose using the previously cached mapping. Call this at runtime.
+	 */
+	void RemapPose(const UE::AnimNext::FLODPoseHeap& SourcePose,
+		UE::AnimNext::FLODPoseHeap& OutTargetPose) const;
+
+	void RemapAttributes(const UE::AnimNext::FLODPose& SourceLODPose,
+		const UE::Anim::FHeapAttributeContainer& InAttributes,
+		const UE::AnimNext::FLODPose& TargetLODPose,
+		UE::Anim::FHeapAttributeContainer& OutAttributes);
+
+	const UE::AnimNext::FReferencePose* SourceRefPose = nullptr;
+	const UE::AnimNext::FReferencePose* TargetRefPose = nullptr;
+
+	/** Bone mapping for each LOD level. */
+	TArray<FBoneRemapping> SourceToTargetBoneIndexMapPerLOD;
+};

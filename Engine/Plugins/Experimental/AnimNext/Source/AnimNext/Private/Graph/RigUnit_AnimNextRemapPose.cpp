@@ -1,0 +1,54 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "RigUnit_AnimNextRemapPose.h"
+
+#include "Units/RigUnitContext.h"
+#include "GenerationTools.h"
+#include "Component/SkinnedMeshComponentExtensions.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRemapPose)
+
+FRigUnit_AnimNextRemapPose_Execute()
+{
+	using namespace UE::AnimNext;
+
+	if(!TargetAnimGraphRefPose.ReferencePose.IsValid())
+	{
+		return;
+	}
+	
+	if(!Pose.LODPose.IsValid())
+	{
+		return;
+	}
+
+	FMemMark MemMark(FMemStack::Get());
+
+	const UE::AnimNext::FLODPoseHeap& SourcePose = Pose.LODPose;
+	const UE::AnimNext::FReferencePose& SourceRefPose = SourcePose.GetRefPose();
+	const USkeletalMesh* SourceMesh = SourceRefPose.SkeletalMesh.Get();
+
+	const UE::AnimNext::FReferencePose& TargetRefPose = TargetAnimGraphRefPose.ReferencePose.GetRef<UE::AnimNext::FReferencePose>();
+	UE::AnimNext::FLODPoseHeap& TargetPose = Result.LODPose;
+	const USkeletalMesh* TargetMesh = TargetRefPose.SkeletalMesh.Get();
+
+	if (SourceMesh == TargetMesh)
+	{
+		// Just copy the pose to the target in case there is nothing to convert.
+		TargetPose.CopyFrom(SourcePose);
+	}
+	else
+	{
+		// Pre-create the mapping and cache it to avoid runtime lookups.
+		if (RemapPoseData.ShouldReinit(SourceRefPose, TargetRefPose))
+		{
+			RemapPoseData.Reinit(SourceRefPose, TargetRefPose);
+		}
+
+		Result.Curves.CopyFrom(Pose.Curves);
+		RemapPoseData.RemapAttributes(Pose.LODPose, Pose.Attributes, Result.LODPose, Result.Attributes);
+		RemapPoseData.RemapPose(SourcePose, TargetPose);
+	}
+}
