@@ -157,7 +157,8 @@ private:
 
     // Returns a hash of all the memory written during this transaction and all parent transactions.
     // Can be used to ensure that no transaction written memory is modified during an open.
-    TWriteHash CalculateNestedWriteHash() const;
+    // NumWriteEntries is the number of write entries to hash before stopping.
+    TWriteHash CalculateNestedWriteHash(size_t NumWriteEntries) const;
 
     void CollectStats() const;
 
@@ -178,6 +179,7 @@ private:
     FWriteLogBumpAllocator WriteLogBumpAllocator;
     TStatStorage<uint64_t> StatDepth = 1;
     TWriteHash RecordedWriteHash = 0;
+    size_t NumWriteLogsHashed = 0;
     EMemoryValidationLevel CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
     EMemoryValidationLevel PendingMemoryValidationLevel = EMemoryValidationLevel::Disabled;
     EState CurrentState{EState::Uninitialized};
