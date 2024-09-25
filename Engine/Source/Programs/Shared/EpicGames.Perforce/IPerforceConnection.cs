@@ -9,7 +9,7 @@ namespace EpicGames.Perforce
 	/// <summary>
 	/// Base interface for Perforce clients
 	/// </summary>
-	public interface IPerforceConnection : IDisposable
+	public interface IPerforceConnection : IDisposable, IAsyncDisposable
 	{
 		/// <summary>
 		/// Connection settings

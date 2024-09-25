@@ -252,7 +252,10 @@ namespace UnrealGameSync
 			}
 			finally
 			{
-				perforceClient?.Dispose();
+				if(perforceClient != null)
+				{
+					await perforceClient.DisposeAsync().AsTask().ConfigureAwait(false);
+				}
 			}
 		}
 
