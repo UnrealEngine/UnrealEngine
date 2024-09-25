@@ -669,6 +669,13 @@ public:
 		bool bAllowScaling = true
 	);
 
+	ENGINE_API FSkinnedSceneProxy(
+		const FMaterialAudit& MaterialAudit,
+		const FSkinnedMeshSceneProxyDesc& InMeshDesc,
+		FSkeletalMeshRenderData* InRenderData,
+		bool bAllowScaling = true
+	);
+
 	ENGINE_API virtual ~FSkinnedSceneProxy();
 
 public:

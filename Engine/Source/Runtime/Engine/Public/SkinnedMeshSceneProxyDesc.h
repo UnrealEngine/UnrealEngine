@@ -17,40 +17,41 @@ struct FSkelMeshComponentLODInfo;
 class UMeshDeformerInstance;
 struct FMeshDeformerInstanceSet;
 
-struct ENGINE_API FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
+struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 {
-	static FSkeletalMeshObject* CreateMeshObject(const FSkinnedMeshSceneProxyDesc& Desc);
+	ENGINE_API static FSkeletalMeshObject* CreateMeshObject(const FSkinnedMeshSceneProxyDesc& Desc);
+	ENGINE_API static FPrimitiveSceneProxy* CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, int32 MinLODIndex);
 
 	FSkinnedMeshSceneProxyDesc() = default;
-	FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component);
-	void InitializeFrom(const USkinnedMeshComponent*);
-	USkinnedAsset* GetSkinnedAsset() const;
-	UPhysicsAsset* GetPhysicsAsset() const;
-	bool ShouldDrawDebugSkeleton() const;
-	const TOptional<FLinearColor>& GetDebugDrawColor() const;
-	void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const;
-	UMaterialInterface* GetMaterial(int32 MaterialIndex) const;
-	int32 GetBoneIndex( FName BoneName ) const;
+	ENGINE_API FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component);
+	ENGINE_API void InitializeFrom(const USkinnedMeshComponent*);
+	ENGINE_API USkinnedAsset* GetSkinnedAsset() const;
+	ENGINE_API UPhysicsAsset* GetPhysicsAsset() const;
+	ENGINE_API bool ShouldDrawDebugSkeleton() const;
+	ENGINE_API const TOptional<FLinearColor>& GetDebugDrawColor() const;
+	ENGINE_API void GetPreSkinnedLocalBounds(FBoxSphereBounds& OutBounds) const;
+	ENGINE_API UMaterialInterface* GetMaterial(int32 MaterialIndex) const;
+	ENGINE_API int32 GetBoneIndex( FName BoneName ) const;
 
-	FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
-	float GetOverlayMaterialMaxDrawDistance() const;
-	UMaterialInterface* GetOverlayMaterial() const;
+	ENGINE_API FMaterialRelevance GetMaterialRelevance(ERHIFeatureLevel::Type InFeatureLevel) const;
+	ENGINE_API float GetOverlayMaterialMaxDrawDistance() const;
+	ENGINE_API UMaterialInterface* GetOverlayMaterial() const;
 
-	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 
-	FORCEINLINE FVector GetComponentScale() const { return ComponentScale; }
-	FORCEINLINE int32 GetPredictedLODLevel() const { return PredictedLODLevel; }
-	FORCEINLINE float GetMaxDistanceFactor() const { return MaxDistanceFactor; }
+	FVector GetComponentScale() const { return ComponentScale; }
+	int32 GetPredictedLODLevel() const { return PredictedLODLevel; }
+	float GetMaxDistanceFactor() const { return MaxDistanceFactor; }
 
-	FORCEINLINE void SetLODInfo(TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) { LODInfo = InLODInfo; }
+	void SetLODInfo(TArrayView<const FSkelMeshComponentLODInfo> InLODInfo) { LODInfo = InLODInfo; }
 
-	FORCEINLINE bool ShouldCPUSkin() const { return bCPUSkinning; }
-	bool ShouldNaniteSkin() const;
-	bool HasValidNaniteData() const;
-	bool IsSkinCacheAllowed(int32 LodIdx) const;
-	UMeshDeformerInstance* GetMeshDeformerInstance() const;
+	bool ShouldCPUSkin() const { return bCPUSkinning; }
+	ENGINE_API bool ShouldNaniteSkin() const;
+	ENGINE_API bool HasValidNaniteData() const;
+	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx) const;
+	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstance() const;
 
-	UMeshDeformerInstance* GetMeshDeformerInstanceForLOD(int32 LODIndex) const;
+	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstanceForLOD(int32 LODIndex) const;
 
 
 	TOptional<FLinearColor> DebugDrawColor;
@@ -104,35 +105,35 @@ private:
 
 using FExternalMorphSets = TMap<int32, TSharedPtr<FExternalMorphSet>>;
 
-struct ENGINE_API FSkinnedMeshSceneProxyDynamicData
+struct FSkinnedMeshSceneProxyDynamicData
 {
-	FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* SkinnedMeshComponent);
-	FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* SkinnedMeshComponent, const USkinnedMeshComponent* InLeaderPoseComponent);
-	FSkinnedMeshSceneProxyDynamicData();
-	const FExternalMorphSets& GetExternalMorphSets(uint32 InLODIndex) const;
-	bool IsSkinCacheAllowed(int32 LodIdx, const USkinnedAsset* InSkinnedAsset) const;
-	int32 GetMeshDeformerMaxLOD() const;
-	UMeshDeformerInstance* GetMeshDeformerInstanceForLOD(int32 LODIndex) const;
+	ENGINE_API FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* SkinnedMeshComponent);
+	ENGINE_API FSkinnedMeshSceneProxyDynamicData(const USkinnedMeshComponent* SkinnedMeshComponent, const USkinnedMeshComponent* InLeaderPoseComponent);
+	ENGINE_API FSkinnedMeshSceneProxyDynamicData();
+	ENGINE_API const FExternalMorphSets& GetExternalMorphSets(uint32 InLODIndex) const;
+	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx, const USkinnedAsset* InSkinnedAsset) const;
+	ENGINE_API int32 GetMeshDeformerMaxLOD() const;
+	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstanceForLOD(int32 LODIndex) const;
 
-	FORCEINLINE const FName& GetFName() const { return Name; }
+	const FName& GetFName() const { return Name; }
 	
-	FORCEINLINE const IClothSimulationDataProvider* GetClothSimulationDataProvider() const { return ClothSimulDataProvider; }
-	FORCEINLINE const TArrayView<const FTransform>& GetComponentSpaceTransforms() const { return ComponentSpaceTransforms; }
-	FORCEINLINE const TArrayView<const FTransform>& GetPreviousComponentTransformsArray() const { return PreviousComponentSpaceTransforms; }
-	FORCEINLINE const TArrayView<const uint8>& GetBoneVisibilityStates() const { return BoneVisibilityStates; }
-	FORCEINLINE const TArrayView<const uint8>& GetPreviousBoneVisibilityStates() const { return PreviousBoneVisibilityStates; }
+	const IClothSimulationDataProvider* GetClothSimulationDataProvider() const { return ClothSimulDataProvider; }
+	const TArrayView<const FTransform>& GetComponentSpaceTransforms() const { return ComponentSpaceTransforms; }
+	const TArrayView<const FTransform>& GetPreviousComponentTransformsArray() const { return PreviousComponentSpaceTransforms; }
+	const TArrayView<const uint8>& GetBoneVisibilityStates() const { return BoneVisibilityStates; }
+	const TArrayView<const uint8>& GetPreviousBoneVisibilityStates() const { return PreviousBoneVisibilityStates; }
 	
-	FORCEINLINE FTransform GetComponentTransform() const { return ComponentWorldTransform; }
-	FORCEINLINE const TSharedPtr<FSkelMeshRefPoseOverride>& GetRefPoseOverride() const { return RefPoseOverride; }
-	FORCEINLINE const TArrayView<const int32>& GetLeaderBoneMap() const { return LeaderBoneMap; }
+	FTransform GetComponentTransform() const { return ComponentWorldTransform; }
+	const TSharedPtr<FSkelMeshRefPoseOverride>& GetRefPoseOverride() const { return RefPoseOverride; }
+	const TArrayView<const int32>& GetLeaderBoneMap() const { return LeaderBoneMap; }
 	
-	FORCEINLINE uint32 GetBoneTransformRevisionNumber() const { return CurrentBoneTransformRevisionNumber; }
-	FORCEINLINE uint32 GetPreviousBoneTransformRevisionNumber() const { return PreviousBoneTransformRevisionNumber; }
-	FORCEINLINE uint32 GetCurrentBoneTransformFrame() const { return CurrentBoneTransformFrame; }
-	FORCEINLINE int32 GetNumLODs() const { return static_cast<uint32>(NumLODs); }
-	FORCEINLINE bool HasLeaderPoseComponent() const { return bHasLeaderPoseComponent; }
-	FORCEINLINE bool HasMeshDeformerInstance() const { return bHasMeshDeformerInstance; }
-	FORCEINLINE bool IsRenderStateRecreating() const { return bRenderStateRecreating; }
+	uint32 GetBoneTransformRevisionNumber() const { return CurrentBoneTransformRevisionNumber; }
+	uint32 GetPreviousBoneTransformRevisionNumber() const { return PreviousBoneTransformRevisionNumber; }
+	uint32 GetCurrentBoneTransformFrame() const { return CurrentBoneTransformFrame; }
+	int32 GetNumLODs() const { return static_cast<uint32>(NumLODs); }
+	bool HasLeaderPoseComponent() const { return bHasLeaderPoseComponent; }
+	bool HasMeshDeformerInstance() const { return bHasMeshDeformerInstance; }
+	bool IsRenderStateRecreating() const { return bRenderStateRecreating; }
 
 	FName Name = NAME_None;
 	const IClothSimulationDataProvider* ClothSimulDataProvider = nullptr;

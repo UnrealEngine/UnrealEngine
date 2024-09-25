@@ -2,6 +2,7 @@
 
 #include "SkinnedMeshSceneProxyDesc.h"
 
+#include "SkeletalMeshSceneProxy.h"
 #include "SkeletalRenderCPUSkin.h"
 #include "SkeletalRenderGPUSkin.h"
 #include "SkeletalRenderNanite.h"
@@ -253,6 +254,41 @@ FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinned
 	}
 
 	return nullptr;
+}
+
+FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin, int32 MinLODIndex)
+{
+	LLM_SCOPE(ELLMTag::SkeletalMesh);
+	ERHIFeatureLevel::Type SceneFeatureLevel = Desc.FeatureLevel;
+	FPrimitiveSceneProxy* Result = nullptr;
+	FSkeletalMeshRenderData* SkelMeshRenderData = Desc.GetSkinnedAsset()->GetResourceForRendering();
+
+	FSkeletalMeshObject* MeshObject = Desc.MeshObject;
+
+	// Only create a scene proxy for rendering if properly initialized
+	if (SkelMeshRenderData &&
+		SkelMeshRenderData->LODRenderData.IsValidIndex(Desc.PredictedLODLevel) &&
+		!bHideSkin &&
+		MeshObject)
+	{
+		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
+		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
+		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
+		if (MaxBonesPerChunk <= MaxSupportedNumBones)
+		{
+			if (MeshObject->IsNaniteMesh())
+			{
+				const FSkeletalMeshObjectNanite* NaniteMeshObject = static_cast<const FSkeletalMeshObjectNanite*>(MeshObject);
+				Result = ::new Nanite::FSkinnedSceneProxy(NaniteMeshObject->GetMaterials(), Desc, SkelMeshRenderData);
+			}
+			else
+			{
+				Result = ::new FSkeletalMeshSceneProxy(Desc, SkelMeshRenderData);
+			}
+		}
+	}
+
+	return Result;
 }
 
 bool FSkinnedMeshSceneProxyDesc::IsSkinCacheAllowed(int32 LodIdx) const

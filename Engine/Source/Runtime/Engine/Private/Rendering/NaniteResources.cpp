@@ -2096,21 +2096,26 @@ uint32 FSceneProxy::GetMemoryFootprint() const
 
 static FGuid AnimRuntimeId(ANIM_RUNTIME_TRANSFORM_PROVIDER_GUID);
 
+FSkinnedSceneProxy::FSkinnedSceneProxy(const FMaterialAudit& MaterialAudit, USkinnedMeshComponent* InComponent, FSkeletalMeshRenderData* InRenderData, bool bAllowScaling)
+: FSkinnedSceneProxy(MaterialAudit, FSkinnedMeshSceneProxyDesc(InComponent), InRenderData, bAllowScaling)
+{
+}
+
 FSkinnedSceneProxy::FSkinnedSceneProxy(
 	const FMaterialAudit& MaterialAudit,
-	USkinnedMeshComponent* InComponent,
+	const FSkinnedMeshSceneProxyDesc& InMeshDesc,
 	FSkeletalMeshRenderData* InRenderData,
 	bool bAllowScaling
 )
-: FSceneProxyBase(InComponent)
-, SkinnedAsset(InComponent->GetSkinnedAsset())
-, Resources(InComponent->GetNaniteResources())
+: FSceneProxyBase(InMeshDesc)
+, SkinnedAsset(InMeshDesc.GetSkinnedAsset())
+, Resources(SkinnedAsset->GetResourceForRendering()->NaniteResourcesPtr.Get())
 , RenderData(InRenderData)
-, MeshObject(InComponent->MeshObject)
+, MeshObject(InMeshDesc.MeshObject)
 , TransformProviderId(AnimRuntimeId)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-, DebugDrawColor(InComponent->GetDebugDrawColor())
-, bDrawDebugSkeleton(InComponent->ShouldDrawDebugSkeleton())
+, DebugDrawColor(InMeshDesc.GetDebugDrawColor())
+, bDrawDebugSkeleton(InMeshDesc.ShouldDrawDebugSkeleton())
 #endif
 {
 	LLM_SCOPE_BYTAG(Nanite);
@@ -2118,7 +2123,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	// TODO: Nanite-Skinning
 	//Nanite::FMaterialAudit MaterialAudit{};
 
-	check(InComponent->MeshObject->IsNaniteMesh());
+	check(MeshObject->IsNaniteMesh());
 
 	// This should always be valid.
 	checkSlow(Resources && Resources->PageStreamingStates.Num() > 0);
@@ -2142,8 +2147,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	// Get the pre-skinned local bounds
 	//InComponent->GetPreSkinnedLocalBounds(PreSkinnedLocalBounds);
 
-	const USkinnedMeshComponent* SkinnedMeshComponent = Cast<const USkinnedMeshComponent>(InComponent);
-	if (SkinnedMeshComponent && SkinnedMeshComponent->bPerBoneMotionBlur)
+	if (InMeshDesc.bPerBoneMotionBlur)
 	{
 		bAlwaysHasVelocity = true;
 	}
@@ -2251,10 +2255,10 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		MaterialMaxIndex = FMath::Max(MaterialSection.MaterialIndex, MaterialMaxIndex);
 
 		// If Section is hidden, do not cast shadow
-		MaterialSection.bHidden = InComponent->MeshObject->IsMaterialHidden(FirstLODIndex, MaterialSection.MaterialIndex);
+		MaterialSection.bHidden = MeshObject->IsMaterialHidden(FirstLODIndex, MaterialSection.MaterialIndex);
 
 		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material.
-		UMaterialInterface* ShadingMaterial = InComponent->GetMaterial(MaterialSection.MaterialIndex);
+		UMaterialInterface* ShadingMaterial = InMeshDesc.GetMaterial(MaterialSection.MaterialIndex);
 		//check(ShadingMaterial);
 		/*if (bForceDefaultMaterial || (GForceDefaultMaterial && Material && !IsTranslucentBlendMode(*Material)))
 		{
@@ -2285,7 +2289,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 #endif
 
 	FilterFlags = EFilterFlags::SkeletalMesh;
-	FilterFlags |= InComponent->Mobility == EComponentMobility::Static ? EFilterFlags::StaticMobility : EFilterFlags::NonStaticMobility;
+	FilterFlags |= InMeshDesc.Mobility == EComponentMobility::Static ? EFilterFlags::StaticMobility : EFilterFlags::NonStaticMobility;
 
 	bReverseCulling = false;// InComponent->bReverseCulling;
 
