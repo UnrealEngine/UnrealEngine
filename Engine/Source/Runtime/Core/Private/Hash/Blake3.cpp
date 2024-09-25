@@ -22,7 +22,7 @@ void FBlake3::Reset()
 	// Call the blake3 function in the open (non-transactionally), and manually
 	// record the update to the Hasher structure.
 	bool bIsClosed = AutoRTFM::IsClosed();
-	UE_AUTORTFM_OPEN
+	UE_AUTORTFM_OPEN_NO_VALIDATION
 	{
 		if (bIsClosed)
 		{
@@ -44,7 +44,7 @@ void FBlake3::Update(const void* Data, uint64 Size)
 	// blake3 is a precompiled external library without AutoRTFM support.
 	// Call the blake3 function in the open (non-transactionally), and manually
 	// record the update to the Hasher structure.
-	UE_AUTORTFM_OPEN
+	UE_AUTORTFM_OPEN_NO_VALIDATION
 	{
 		if (bIsClosed)
 		{

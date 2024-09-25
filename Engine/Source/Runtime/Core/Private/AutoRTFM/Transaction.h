@@ -2,14 +2,15 @@
 
 #pragma once
 
+#include "AutoRTFM/AutoRTFM.h"
+#include "HAL/Platform.h"
+#include "Templates/Function.h"
+#include "CoreTypes.h"
 #include "HitSet.h"
 #include "IntervalTree.h"
-#include "LongJump.h"
 #include "StackRange.h"
 #include "Stats.h"
-#include "TaggedPtr.h"
 #include "TaskArray.h"
-#include "Templates/Function.h"
 #include "WriteLog.h"
 #include "WriteLogBumpAllocator.h"
 
@@ -20,24 +21,57 @@ class FContext;
 class FTransaction final
 {
 public:
+    // State flow diagram for a transaction:
+    //                       ┌──────────────────────────────────────┐
+    //                       │             Uninitialized            │
+    //                       └──────────────────────────────────────┘
+    //                               │                       │
+    //                               ▼                       ▼
+    // ┌────────────────┐    ┌────────────────┐    ┌────────────────┐    ┌────────────────┐
+    // │  OpenInactive  │ ←→ │   OpenActive   │ ←→ │  ClosedActive  │ ←→ │ ClosedInactive │
+    // └────────────────┘    └────────────────┘    └────────────────┘    └────────────────┘
+    //                               │                       │
+    //                               ▼                       ▼
+    //                       ┌──────────────────────────────────────┐
+    //                       │                 Done                 │
+    //                       └──────────────────────────────────────┘
+    enum class EState
+    {
+        // The initial state for the transaction.
+        // Can only transition to OpenActive or ClosedActive.
+        Uninitialized,
+        // The transaction is open (not recording writes) and is the current transcation.
+        // Can only transition to OpenInactive, ClosedActive or Done.
+        OpenActive,
+        // The transaction is closed (recording writes) and is the current transcation.
+        // Can only transition to ClosedInactive, OpenActive or Done.
+        ClosedActive,
+        // The transaction is open and the current transaction is a descendant.
+        // Can only transition to OpenActive.
+        OpenInactive,
+        // The transaction is closed and the current transaction is a descendant.
+        // Can only transition to ClosedActive.
+        ClosedInactive,
+        // The transaction is committed or aborted.
+        // Once in this state the transaction must be reset with Reset() or destructed.
+        Done,
+    };
+
+    // Constructor.
+    // The transaction is constructed in an initial Closed state.
     FTransaction(FContext* Context);
-    
+
+    // Destructor.
+    // The transaction must we in a Done state.
+    ~FTransaction();
+
+    void Initialize(EState State, FTransaction* Parent, bool bIsScoped, FStackRange StackRange);
+
+    // Clears the tracked transaction state and resets back to the default Uninitialized state.
+    void Reset();
+
     bool IsNested() const { return !!Parent; }
     FTransaction* GetParent() const { return Parent; }
-
-	void SetParent(FTransaction* NewParent)
-    {
-        Parent = NewParent;
-
-        // For stats, record the nested depth of the transaction.
-		if (NewParent)
-		{
-			StatDepth = NewParent->StatDepth + 1;
-		}
-
-		Stats.Collect<EStatsKind::AverageTransactionDepth>(StatDepth);
-		Stats.Collect<EStatsKind::MaximumTransactionDepth>(StatDepth);
-    }
 
     // This should just use type displays or ranges. Maybe ranges could even work out great.
     bool IsNestedWithin(const FTransaction* Other) const
@@ -55,12 +89,7 @@ public:
         }
     }
 
-    bool IsFresh() const;
-    bool IsDone() const { return bIsDone; }
-    void SetIsDone() { bIsDone = true; }
-    
 	inline bool IsScopedTransaction() const { return bIsStackScoped; }
-	inline void SetIsScopedTransaction() { bIsStackScoped = true; }
 
     void DeferUntilCommit(TFunction<void()>&&);
     void DeferUntilAbort(TFunction<void()>&&);
@@ -80,27 +109,60 @@ public:
     void DidAllocate(void* LogicalAddress, size_t Size);
     void DidFree(void* LogicalAddress);
 
+    // Changes the state of the transaction to NewState and returns the previous state.
+    EState SetState(EState NewState);
+    void SetActive();
+    void SetInactive();
+
+    // Only takes effect at the next state transition to OpenActive.
+    void SetMemoryValidationLevel(EMemoryValidationLevel Level);
+
+    // State querying
+    EState State() const { return CurrentState; }
+    bool IsFresh() const;
+    bool IsOpenActive() const { return CurrentState == EState::OpenActive; }
+    bool IsClosedActive() const { return CurrentState == EState::ClosedActive; }
+    bool IsOpenInactive() const { return CurrentState == EState::OpenInactive; }
+    bool IsClosedInactive() const { return CurrentState == EState::ClosedInactive; }
+    bool IsOpen() const { return IsOpenActive() || IsOpenInactive(); }
+    bool IsClosed() const { return IsClosedActive() || IsClosedInactive(); }
+    bool IsActive() const { return IsOpenActive() || IsClosedActive(); }
+    bool IsInactive() const { return IsOpenInactive() || IsClosedInactive(); }
+    bool IsDone() const { return CurrentState == EState::Done; }
+
     // The stack range represents all stack memory inside the transaction scope
-    inline void SetStackRange(FStackRange Range) { StackRange = Range;} 
     inline FStackRange GetStackRange() const { return StackRange; }
 
     // Returns true if the LogicalAddress is within the stack of the transaction.
     inline bool IsOnStack(const void* LogicalAddress) const;
 
 private:
+    using TWriteHash = uint64;
+
     void Undo();
 
     void CommitNested();
     bool AttemptToCommitOuterNest();
 
-    void Reset(); // Frees memory and sets us up for possible retry.
+    // Calculates the hash of all the memory written during the transaction and stores it to
+    // RecordedWriteHash.
+    void RecordWriteHash();
+
+    // Compares the hash of all the memory that will be written on abort against the
+    // RecordedWriteHash, raising a warning or error if the hashes are not equal.
+    // See CalculateNestedWriteHash().
+    void ValidateWriteHash() const;
+
+    // Returns a hash of all the memory written during this transaction and all parent transactions.
+    // Can be used to ensure that no transaction written memory is modified during an open.
+    TWriteHash CalculateNestedWriteHash() const;
 
     void CollectStats() const;
-    
+
     bool ShouldRecordWrite(void* LogicalAddress) const;
 
-    FContext* Context;
-    
+    FContext* Context{nullptr};
+
     // Are we nested? Then this is the parent.
     FTransaction* Parent{nullptr};
 
@@ -108,15 +170,17 @@ private:
     TTaskArray<TFunction<void()>> CommitTasks;
     TTaskArray<TFunction<void()>> AbortTasks;
 
-    bool bIsDone{false};
-	bool bIsStackScoped{false};
-
     FHitSet HitSet;
     FIntervalTree NewMemoryTracker;
     FWriteLog WriteLog;
     FWriteLogBumpAllocator WriteLogBumpAllocator;
     TStatStorage<uint64_t> StatDepth = 1;
+    TWriteHash RecordedWriteHash = 0;
+    EMemoryValidationLevel CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
+    EMemoryValidationLevel PendingMemoryValidationLevel = EMemoryValidationLevel::Disabled;
+    EState CurrentState{EState::Uninitialized};
     FStackRange StackRange;
+    bool bIsStackScoped = false;
 };
 
 } // namespace AutoRTFM

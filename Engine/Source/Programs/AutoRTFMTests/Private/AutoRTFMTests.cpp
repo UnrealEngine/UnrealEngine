@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "CoreMinimal.h"
 #include "Misc/EventPool.h"
 #include "Misc/LazySingleton.h"
@@ -97,6 +98,9 @@ int RunTests(int ArgC, const char* ArgV[])
 
 	// We don't want to trigger ensure's on abort because we are going to test that.
 	AutoRTFM::ForTheRuntime::SetEnsureOnAbortByLanguage(false);
+
+	// Unexpected memory validation errors should be full assertions.
+	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Enabled);
 
 	int Result = Session.run();
 

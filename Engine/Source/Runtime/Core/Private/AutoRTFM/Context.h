@@ -51,17 +51,13 @@ public:
 	{
 		return NumDeferredTransactions;
 	}
-	inline FTransaction* RawCurrentTransaction()
-	{
-		return CurrentTransaction;
-	}
 	inline FTransaction* GetCurrentTransaction()
 	{
 		if (UNLIKELY(GetNumDeferredTransactions()))
 		{
 			MaterializeDeferredTransactions();
 		}
-		return RawCurrentTransaction();
+		return CurrentTransaction;
 	}
 	inline FCallNest* GetCurrentNest() const { return CurrentNest; }
 	inline EContextStatus GetStatus() const { return CurrentThreadId == FPlatformTLS::GetCurrentThreadId() ? Status : EContextStatus::Idle; }
@@ -89,7 +85,7 @@ private:
 	void PushCallNest(FCallNest* NewCallNest);
 	void PopCallNest();
 
-	void PushTransaction(FTransaction* NewTransaction);
+	FTransaction* PushTransaction(bool bClosed, bool bIsScoped, FStackRange StackRange);
 	void PopTransaction();
 
 	ETransactionResult ResolveNestedTransaction(FTransaction* NewTransaction);

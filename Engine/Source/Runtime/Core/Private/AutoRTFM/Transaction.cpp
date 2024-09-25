@@ -2,9 +2,20 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 #include "Transaction.h"
-#include "TransactionInlines.h"
+
 #include "CallNestInlines.h"
 #include "GlobalData.h"
+#include "HAL/Platform.h"
+#include "Hash/xxhash.h"
+#include "Logging/LogMacros.h"
+#include "Logging/LogVerbosity.h"
+#include "Misc/AssertionMacros.h"
+#include "TransactionInlines.h"
+#include "Utils.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
 
 namespace AutoRTFM
 {
@@ -14,6 +25,42 @@ FTransaction::FTransaction(FContext* Context)
 {
 }
 
+FTransaction::~FTransaction()
+{
+	ASSERT(IsDone());
+}
+
+void FTransaction::Initialize(EState State, FTransaction* Parent_, bool bIsStackScoped_, FStackRange StackRange_)
+{
+	ASSERT(CurrentState == EState::Uninitialized);
+	ASSERT(State == EState::ClosedActive || State == EState::OpenActive);
+
+	CurrentState = State;
+	Parent = Parent_;
+	bIsStackScoped = bIsStackScoped_;
+	StackRange = StackRange_;
+
+	// For stats, record the nested depth of the transaction.
+	if (Parent)
+	{
+		StatDepth = Parent->StatDepth + 1;
+	}
+
+	Stats.Collect<EStatsKind::AverageTransactionDepth>(StatDepth);
+	Stats.Collect<EStatsKind::MaximumTransactionDepth>(StatDepth);
+}
+
+void FTransaction::Reset()
+{
+	// Complete the transaction, which will reset all members.
+	SetState(EState::Done);
+
+	// Reset to the initial state.
+	CurrentState = EState::ClosedActive;
+
+	ASSERT(IsFresh());
+}
+
 bool FTransaction::IsFresh() const
 {
     return HitSet.IsEmpty()
@@ -21,7 +68,7 @@ bool FTransaction::IsFresh() const
         && WriteLog.IsEmpty()
         && CommitTasks.IsEmpty()
         && AbortTasks.IsEmpty()
-        && !bIsDone;
+        && !IsDone();
 }
 
 void FTransaction::AbortWithoutThrowing()
@@ -29,10 +76,13 @@ void FTransaction::AbortWithoutThrowing()
 	UE_LOG(LogAutoRTFM, Verbose, TEXT("Aborting '%hs'!"), GetContextStatusName(Context->GetStatus()));
 
     ASSERT(Context->IsAborting());
-    ASSERT(Context->GetCurrentTransaction() == this);
 
     Stats.Collect<EStatsKind::Abort>();
     CollectStats();
+
+	// Ensure that we're closed before applying the undo, as this will ensure the open-memory
+	// validation is performed before the memory is reset.
+	SetState(EState::ClosedActive);
 
     // Call the destructors of all the OnCommit functors before undoing the transactional memory and
     // calling the OnAbort callbacks. This is important as the callback functions may have captured
@@ -59,7 +109,8 @@ void FTransaction::AbortWithoutThrowing()
 		ASSERT(Context->IsAborting());
     }
 
-    Reset();
+	// Transaction is now done.
+	SetState(EState::Done);
 }
 
 void FTransaction::AbortAndThrow()
@@ -86,13 +137,16 @@ bool FTransaction::AttemptToCommit()
     {
         bResult = AttemptToCommitOuterNest();
     }
-    Reset();
+
+	SetState(EState::Done);
+
     return bResult;
 }
 
 void FTransaction::Undo()
 {
 	UE_LOG(LogAutoRTFM, Verbose, TEXT("Undoing a transaction..."));
+	ASSERT(IsClosed());
 
 	int VerboseCounter = 0;
 	int Num = WriteLog.Num();
@@ -191,14 +245,179 @@ bool FTransaction::AttemptToCommitOuterNest()
     return true;
 }
 
-void FTransaction::Reset()
+FTransaction::EState FTransaction::SetState(EState NewState)
 {
-    CommitTasks.Reset();
-    AbortTasks.Reset();
-	HitSet.Reset();
-    NewMemoryTracker.Reset();
-	WriteLog.Reset();
-	WriteLogBumpAllocator.Reset();
+	if (NewState == State())
+	{
+		return NewState;
+	}
+
+	// Once Done, the transaction cannot change state without a call to Reset().
+	ASSERT(!IsDone());
+
+	switch (CurrentState)
+	{
+		// OpenActive -> OpenInactive, ClosedActive or Done
+		case EState::OpenActive:
+			ASSERT(NewState == EState::OpenInactive || NewState == EState::ClosedActive || NewState == EState::Done);
+			if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
+			{
+				ValidateWriteHash();
+				RecordedWriteHash = 0;
+			}
+			break;
+
+		// ClosedActive -> ClosedInactive, OpenActive or Done
+		case EState::ClosedActive:
+			ASSERT(NewState == EState::ClosedInactive || NewState == EState::OpenActive || NewState == EState::Done);
+			break;
+
+		// ClosedActive -> OpenActive
+		case EState::OpenInactive:
+			ASSERT(NewState == EState::OpenActive);
+			break;
+
+		// ClosedInactive -> ClosedActive
+		case EState::ClosedInactive:
+			ASSERT(NewState == EState::ClosedActive);
+			break;
+
+		default:
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
+			break;
+	}
+
+	switch (NewState) {
+		// OpenInactive, ClosedActive or Done -> OpenActive
+		case EState::OpenActive:
+			CurrentMemoryValidationLevel = PendingMemoryValidationLevel;
+			if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
+			{
+				ASSERT(RecordedWriteHash == 0);
+				RecordWriteHash();
+			}
+			break;
+
+		// OpenActive, ClosedActive -> Done
+		case EState::Done:
+			ASSERT(IsActive());
+			CommitTasks.Reset();
+			AbortTasks.Reset();
+			HitSet.Reset();
+			NewMemoryTracker.Reset();
+			WriteLog.Reset();
+			WriteLogBumpAllocator.Reset();
+			break;
+
+		default:
+			break;
+	}
+
+	EState OldState = CurrentState;
+	CurrentState = NewState;
+	return OldState;
+}
+
+void FTransaction::SetMemoryValidationLevel(EMemoryValidationLevel Level)
+{
+	PendingMemoryValidationLevel = Level;
+}
+
+void FTransaction::SetActive()
+{
+	switch (CurrentState)
+	{
+		case EState::OpenActive:
+		case EState::ClosedActive:
+			break;
+		case EState::OpenInactive:
+			SetState(EState::OpenActive);
+			break;
+		case EState::ClosedInactive:
+			SetState(EState::ClosedActive);
+			break;
+		default:
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
+	}
+}
+
+void FTransaction::SetInactive()
+{
+	switch (CurrentState)
+	{
+		case EState::OpenInactive:
+		case EState::ClosedInactive:
+			break;
+		case EState::OpenActive:
+			SetState(EState::OpenInactive);
+			break;
+		case EState::ClosedActive:
+			SetState(EState::ClosedInactive);
+			break;
+		default:
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
+	}
+}
+
+void FTransaction::RecordWriteHash()
+{
+	RecordedWriteHash = CalculateNestedWriteHash();
+}
+
+void FTransaction::ValidateWriteHash() const
+{
+	TWriteHash OldHash = RecordedWriteHash;
+	TWriteHash NewHash = CalculateNestedWriteHash();
+	if (LIKELY(OldHash == NewHash))
+	{
+		return;
+	}
+
+	static constexpr TCHAR Message[] =
+		TEXT("Memory modified in a transaction was also modified in an call to AutoRTFM::Open(). ")
+		TEXT("This may lead to memory corruption if the transaction is aborted.");
+	if (CurrentMemoryValidationLevel == EMemoryValidationLevel::EnabledAsWarning)
+	{
+		UE_LOG(LogAutoRTFM, Warning, Message);
+	}
+	else
+	{
+		UE_LOG(LogAutoRTFM, Error, Message);
+	}
+}
+
+FTransaction::TWriteHash FTransaction::CalculateNestedWriteHash() const
+{
+	FXxHash64Builder Hasher;
+	if (nullptr != Parent)
+	{
+		TWriteHash ParentHash = Parent->CalculateNestedWriteHash();
+		Hasher.Update(&ParentHash, sizeof(ParentHash));
+	}
+
+	using FSmallValue = uint64;
+	FSmallValue SmallValue = 0;
+	for(auto Iter = WriteLog.begin(); Iter != WriteLog.end(); ++Iter)
+	{
+		const FWriteLogEntry& Entry = *Iter;
+		const void* Original = Entry.GetOriginal();
+		size_t Size = Entry.GetSize();
+		if (Size <= sizeof(FSmallValue))
+		{
+			FSmallValue Value = 0;
+			memcpy(&Value, Original, Size);
+			SmallValue = SmallValue * 31 + Value;
+		}
+		else
+		{
+			Hasher.Update(Original, Size);
+		}
+	}
+	Hasher.Update(&SmallValue, sizeof(SmallValue));
+
+	auto Hash = Hasher.Finalize().Hash;
+	static_assert(std::is_same_v<decltype(Hash), TWriteHash>, "TWriteHash type mismatch");
+	return Hash;
 }
 
 } // namespace AutoRTFM
