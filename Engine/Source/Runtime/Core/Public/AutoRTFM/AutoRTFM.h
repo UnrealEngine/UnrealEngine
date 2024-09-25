@@ -35,9 +35,8 @@
 #endif
 
 #if UE_AUTORTFM
-#define UE_AUTORTFM_NOAUTORTFM [[clang::noautortfm, clang::noinline]]
-// #jira SOL-6589: remove clang::noinline once this JIRA is fixed.
-#define UE_AUTORTFM_ALWAYS_OPEN [[clang::autortfm_always_open, clang::noinline]]
+#define UE_AUTORTFM_NOAUTORTFM [[clang::noautortfm]]
+#define UE_AUTORTFM_ALWAYS_OPEN [[clang::autortfm_always_open]]
 #define UE_AUTORTFM_CALLSITE_FORCEINLINE [[clang::always_inline]]
 #else
 #define UE_AUTORTFM_NOAUTORTFM
