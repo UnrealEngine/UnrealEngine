@@ -103749,24 +103749,24 @@
     <File Name="Engine/Source/Programs/IOS/iPhonePackager/iPhonePackager.uprogram" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/ImageValidator/Icon1.ico" Hash="ca2c81c2565f661c1e9ad8f2b2271e00c0516453" />
     <File Name="Engine/Source/Programs/InterchangeWorker/Resources/Windows/BlankProgram.ico" Hash="b7d8e1442aec4db421d5c5d8427bbd5846a2cbd4" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Linux/LiveLinkHub.png" Hash="b742915a7c4b04d4a88ff7818476207b74389a35" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_128x128.png" Hash="848e23ea6d6b2299bdf71464fc27d3c0fd041dd6" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" Hash="a9ada8dd071b0cea991d504579dbc7f24f95b3cc" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_16x16.png" Hash="1122d5daac49cd8281b0c8bf8225e15c00c9d094" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_16x16@2x.png" Hash="005b7a1ee445e2230dd093a7b9d0800c04060e9b" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" Hash="a9ada8dd071b0cea991d504579dbc7f24f95b3cc" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_256x256@2x.png" Hash="0630aa1f08a9e15cab18a19d6c9d6806ec5dd811" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_32x32.png" Hash="005b7a1ee445e2230dd093a7b9d0800c04060e9b" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_32x32@2x.png" Hash="91b7a0959332dadf441a64b64471e2d2849c6f21" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_512x512.png" Hash="ed35a74f02d912a4104f3414eda9f2bf8f1ce808" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_512x512@2x.png" Hash="6d0b53708dd0b0c170a43389d59b1aeb2b43b835" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Mac/Info.plist" Hash="645ee36989398673405c6864dbf612c7776f45de" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Windows/LiveLinkHub.ico" Hash="fdc76667fbfd272b737273e97af6c263112e20f4" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Windows/LiveLinkHub/icon_16x16.png" Hash="1122d5daac49cd8281b0c8bf8225e15c00c9d094" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Windows/LiveLinkHub/icon_24x24.png" Hash="defa6aff8cbde0c3328a06c0765db27a2f7bd3c0" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Windows/LiveLinkHub/icon_256x256.png" Hash="b742915a7c4b04d4a88ff7818476207b74389a35" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Windows/LiveLinkHub/icon_32x32.png" Hash="005b7a1ee445e2230dd093a7b9d0800c04060e9b" />
-    <File Name="Engine/Source/Programs/LiveLinkHub/Resources/Windows/LiveLinkHub/icon_48x48.png" Hash="2990d8042de89d04a34229742202b2d06e2f7bf0" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Linux/LiveLinkHub.png" Hash="b742915a7c4b04d4a88ff7818476207b74389a35" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_128x128.png" Hash="848e23ea6d6b2299bdf71464fc27d3c0fd041dd6" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_128x128@2x.png" Hash="a9ada8dd071b0cea991d504579dbc7f24f95b3cc" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_16x16.png" Hash="1122d5daac49cd8281b0c8bf8225e15c00c9d094" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_16x16@2x.png" Hash="005b7a1ee445e2230dd093a7b9d0800c04060e9b" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_256x256.png" Hash="a9ada8dd071b0cea991d504579dbc7f24f95b3cc" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_256x256@2x.png" Hash="0630aa1f08a9e15cab18a19d6c9d6806ec5dd811" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_32x32.png" Hash="005b7a1ee445e2230dd093a7b9d0800c04060e9b" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_32x32@2x.png" Hash="91b7a0959332dadf441a64b64471e2d2849c6f21" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_512x512.png" Hash="ed35a74f02d912a4104f3414eda9f2bf8f1ce808" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Mac/Assets.xcassets/AppIcon.appiconset/icon_512x512@2x.png" Hash="6d0b53708dd0b0c170a43389d59b1aeb2b43b835" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Mac/Info.plist" Hash="645ee36989398673405c6864dbf612c7776f45de" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Windows/LiveLinkHub.ico" Hash="fdc76667fbfd272b737273e97af6c263112e20f4" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Windows/LiveLinkHub/icon_16x16.png" Hash="1122d5daac49cd8281b0c8bf8225e15c00c9d094" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Windows/LiveLinkHub/icon_24x24.png" Hash="defa6aff8cbde0c3328a06c0765db27a2f7bd3c0" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Windows/LiveLinkHub/icon_256x256.png" Hash="b742915a7c4b04d4a88ff7818476207b74389a35" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Windows/LiveLinkHub/icon_32x32.png" Hash="005b7a1ee445e2230dd093a7b9d0800c04060e9b" />
+    <File Name="Engine/Source/Programs/LiveLinkHub/Source/LiveLinkHubLauncher/Private/Resources/Windows/LiveLinkHub/icon_48x48.png" Hash="2990d8042de89d04a34229742202b2d06e2f7bf0" />
     <File Name="Engine/Source/Programs/LowLevelTests/vstest.runsettings" Hash="e9a16b79bf78c5096543c902e552eb34f09a79ba" />
     <File Name="Engine/Source/Programs/Mac/BootstrapPackagedGame/BootstrapPackagedGame.xcodeproj/project.pbxproj" Hash="31cc92ee2a3b0938481aad7f821c0bc1500c07b4" />
     <File Name="Engine/Source/Programs/Mac/BootstrapPackagedGame/BootstrapPackagedGame/Info.plist" Hash="10f7f1281f083a0c67025e745c866dc3618bbf23" />
