@@ -103,7 +103,9 @@ namespace PoseWatchManager
 
 		bool IsVisible() const
 		{
-			return IsVisible(WeakTreeItem.Pin(), WeakColumn.Pin());
+			TSharedPtr<FPoseWatchManagerColumnVisibility> Column = WeakColumn.Pin();
+			TSharedPtr<IPoseWatchManagerTreeItem> TreeItem = WeakTreeItem.Pin();
+			return (TreeItem.IsValid() && Column.IsValid()) ? IsVisible(TreeItem, Column) : false;
 		}
 
 		void SetIsVisible(const bool bVisible)
