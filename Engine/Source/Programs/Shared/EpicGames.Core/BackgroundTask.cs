@@ -9,7 +9,7 @@ namespace EpicGames.Core
 	/// <summary>
 	/// Runs a task in the background and allows stopping it on demand
 	/// </summary>
-	public sealed class BackgroundTask : IAsyncDisposable, IDisposable
+	public sealed class BackgroundTask : IAsyncDisposable
 	{
 		readonly Func<CancellationToken, Task> _runTask;
 		Task? _task;
@@ -27,13 +27,6 @@ namespace EpicGames.Core
 		public BackgroundTask(Func<CancellationToken, Task> runTask)
 		{
 			_runTask = runTask;
-		}
-
-		/// <inheritdoc/>
-		public void Dispose()
-		{
-			Stop();
-			_cancellationTokenSource.Dispose();
 		}
 
 		/// <inheritdoc/>
@@ -80,39 +73,26 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Signals the cancellation token and waits synchronously for the task to finish
-		/// </summary>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public void Stop(CancellationToken cancellationToken = default)
-		{
-
-			if (_task != null && !_task.IsCompleted)
-			{
-				try
-				{
-					_cancellationTokenSource.Cancel();
-					_task.Wait(cancellationToken);
-				}
-				catch (AggregateException e)
-				{
-					if (e.InnerException is not TaskCanceledException)
-					{
-						throw;
-					}
-				}
-			}
-		}
-
-		/// <summary>
 		/// Signals the cancellation token and waits for the task to finish
 		/// </summary>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task StopAsync(CancellationToken cancellationToken = default)
 		{
-			await Task.Run( () =>
+			if (_task != null && !_task.IsCompleted)
 			{
-				Stop( cancellationToken );
-			}, cancellationToken );
+				try
+				{
+#if NET8_0_OR_GREATER
+					await _cancellationTokenSource.CancelAsync();
+#else
+					_cancellationTokenSource.Cancel();
+#endif
+					await _task.WaitAsync(cancellationToken).ConfigureAwait(false);
+				}
+				catch (OperationCanceledException)
+				{
+				}
+			}
 		}
 
 		/// <summary>

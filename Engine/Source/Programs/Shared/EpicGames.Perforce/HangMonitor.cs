@@ -12,7 +12,7 @@ namespace EpicGames.Perforce
 	/// <summary>
 	/// Runs a background task that logs warnings if the Tick method isn't called within a certain time period
 	/// </summary>
-	public sealed class HangMonitor : IDisposable, IAsyncDisposable
+	public sealed class HangMonitor : IDisposable
 	{
 		class Scope : IDisposable
 		{
@@ -55,20 +55,11 @@ namespace EpicGames.Perforce
 		}
 
 		/// <inheritdoc/>
-		public async ValueTask DisposeAsync()
-		{
-			await Task.Run(() =>
-			{
-				Dispose();
-			} );
-		}
-
-		/// <inheritdoc/>
 		public void Dispose()
 		{
-			if (_hangTask != null && _hangTask is IDisposable)
+			if (_hangTask != null)
 			{
-				_hangTask.Dispose();
+				_hangTask.DisposeAsync().AsTask().Wait();
 				_hangTask = null;
 			}
 		}

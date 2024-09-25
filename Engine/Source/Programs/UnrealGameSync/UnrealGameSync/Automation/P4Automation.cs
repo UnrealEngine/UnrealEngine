@@ -58,9 +58,9 @@ namespace UnrealGameSync
 			finally
 			{
 				// If we created a new connection, tear it down now.
-				if (createNewConnection && connection != null)
+				if (createNewConnection)
 				{
-					await connection.DisposeAsync().AsTask();
+					connection?.Dispose();
 				}
 			}
 		}

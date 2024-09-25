@@ -73,15 +73,6 @@ namespace HordeServer.Perforce
 			}
 
 			/// <inheritdoc/>
-			public async ValueTask DisposeAsync()
-			{
-				await Task.Run(() =>
-				{
-					Dispose();
-				} );
-			}
-
-			/// <inheritdoc/>
 			public void Dispose()
 			{
 				if (_inner != null)

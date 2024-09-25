@@ -283,12 +283,6 @@ namespace EpicGames.Perforce
 		}
 
 		/// <inheritdoc/>
-		public ValueTask DisposeAsync()
-		{
-			return ValueTask.CompletedTask;
-		}
-
-		/// <inheritdoc/>
 		public void Dispose()
 		{
 		}

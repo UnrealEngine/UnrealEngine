@@ -20,7 +20,7 @@ namespace EpicGames.Perforce
 	/// <summary>
 	/// Experimental implementation of <see cref="IPerforceConnection"/> which wraps the native C++ API.
 	/// </summary>
-	public sealed class NativePerforceConnection : IPerforceConnection, IDisposable, IAsyncDisposable
+	public sealed class NativePerforceConnection : IPerforceConnection, IDisposable
 	{
 		const string NativeDll = "EpicGames.Perforce.Native";
 
@@ -368,11 +368,7 @@ namespace EpicGames.Perforce
 			}
 			catch
 			{
-				if ( connection != null )
-				{
-					await connection.DisposeAsync();
-				}
-				
+				connection?.Dispose();
 				throw;
 			}
 		}
@@ -423,16 +419,6 @@ namespace EpicGames.Perforce
 		~NativePerforceConnection()
 		{
 			Dispose(false);
-		}
-
-		/// <inheritdoc/>
-		public async ValueTask DisposeAsync()
-		{
-			await Task.Run(() =>
-			{
-				Dispose(true);
-				GC.SuppressFinalize(this);
-			});
 		}
 
 		/// <inheritdoc/>
