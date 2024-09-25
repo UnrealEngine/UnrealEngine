@@ -67,6 +67,9 @@ TEST_CASE("OpenAPI.RecordDataClosed_Illegal", "[.]")
 
 TEST_CASE("OpenAPI.WriteDataInTheOpen")
 {
+	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
 	int value = 0;
 	auto transactResult = AutoRTFM::Transact([&]()
 	{
@@ -79,6 +82,8 @@ TEST_CASE("OpenAPI.WriteDataInTheOpen")
 
 	REQUIRE(transactResult == AutoRTFM::ETransactionResult::Committed);
 	REQUIRE(value == 1);
+	REQUIRE_THAT(WarningContext.GetWarnings(),
+		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
 }
 
 TEST_CASE("OpenAPI.AbortTransactionScopedFromOpen")
@@ -477,6 +482,8 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen1")
 
 TEST_CASE("OpenAPI.StackWriteCommitInTheOpen2")
 {
+	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 	AutoRTFM::EContextStatus Status = AutoRTFM::EContextStatus::Idle;
 
 	int Value = 0;
@@ -504,6 +511,9 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen2")
 		REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
 		REQUIRE(Value == 10);
 	});
+
+	REQUIRE_THAT(WarningContext.GetWarnings(),
+		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
 }
 
 TEST_CASE("OpenAPI.StackWriteAbortInTheOpen1")

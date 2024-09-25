@@ -127,10 +127,6 @@ bool FTransaction::AttemptToCommit()
     Stats.Collect<EStatsKind::Commit>();
     CollectStats();
 
-	// Ensure that we're closed before applying the commit, as this will ensure the open-memory
-	// validation is performed before the write log is cleared.
-	SetState(EState::ClosedActive);
-
     bool bResult;
     if (IsNested())
     {
@@ -268,7 +264,6 @@ FTransaction::EState FTransaction::SetState(EState NewState)
 			{
 				ValidateWriteHash();
 				RecordedWriteHash = 0;
-				NumWriteLogsHashed = 0;
 			}
 			break;
 
@@ -366,14 +361,13 @@ void FTransaction::SetInactive()
 
 void FTransaction::RecordWriteHash()
 {
-	NumWriteLogsHashed = WriteLog.Num();
-	RecordedWriteHash = CalculateNestedWriteHash(NumWriteLogsHashed);
+	RecordedWriteHash = CalculateNestedWriteHash();
 }
 
 void FTransaction::ValidateWriteHash() const
 {
 	TWriteHash OldHash = RecordedWriteHash;
-	TWriteHash NewHash = CalculateNestedWriteHash(NumWriteLogsHashed);
+	TWriteHash NewHash = CalculateNestedWriteHash();
 	if (LIKELY(OldHash == NewHash))
 	{
 		return;
@@ -392,25 +386,19 @@ void FTransaction::ValidateWriteHash() const
 	}
 }
 
-FTransaction::TWriteHash FTransaction::CalculateNestedWriteHash(size_t NumWriteEntries) const
+FTransaction::TWriteHash FTransaction::CalculateNestedWriteHash() const
 {
 	FXxHash64Builder Hasher;
 	if (nullptr != Parent)
 	{
-		TWriteHash ParentHash = Parent->CalculateNestedWriteHash(Parent->WriteLog.Num());
+		TWriteHash ParentHash = Parent->CalculateNestedWriteHash();
 		Hasher.Update(&ParentHash, sizeof(ParentHash));
 	}
 
-	size_t WriteIndex = 0;
 	using FSmallValue = uint64;
 	FSmallValue SmallValue = 0;
 	for(auto Iter = WriteLog.begin(); Iter != WriteLog.end(); ++Iter)
 	{
-		if (WriteIndex++ == NumWriteEntries)
-		{
-			break;
-		}
-
 		const FWriteLogEntry& Entry = *Iter;
 		const void* Original = Entry.GetOriginal();
 		size_t Size = Entry.GetSize();
