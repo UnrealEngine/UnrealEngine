@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
-#include "Utils.h"
 #include <AutoRTFM/AutoRTFM.h>
 
 #include <map>
@@ -67,9 +66,6 @@ TEST_CASE("OpenAPI.RecordDataClosed_Illegal", "[.]")
 
 TEST_CASE("OpenAPI.WriteDataInTheOpen")
 {
-	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
-	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
-
 	int value = 0;
 	auto transactResult = AutoRTFM::Transact([&]()
 	{
@@ -82,8 +78,6 @@ TEST_CASE("OpenAPI.WriteDataInTheOpen")
 
 	REQUIRE(transactResult == AutoRTFM::ETransactionResult::Committed);
 	REQUIRE(value == 1);
-	REQUIRE_THAT(WarningContext.GetWarnings(),
-		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
 }
 
 TEST_CASE("OpenAPI.AbortTransactionScopedFromOpen")
@@ -482,8 +476,6 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen1")
 
 TEST_CASE("OpenAPI.StackWriteCommitInTheOpen2")
 {
-	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
-	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 	AutoRTFM::EContextStatus Status = AutoRTFM::EContextStatus::Idle;
 
 	int Value = 0;
@@ -511,9 +503,6 @@ TEST_CASE("OpenAPI.StackWriteCommitInTheOpen2")
 		REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
 		REQUIRE(Value == 10);
 	});
-
-	REQUIRE_THAT(WarningContext.GetWarnings(),
-		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
 }
 
 TEST_CASE("OpenAPI.StackWriteAbortInTheOpen1")
@@ -694,9 +683,6 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 
 TEST_CASE("OpenAPI.Footgun1")
 {
-	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
-	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
-
 	int valueA = 0;
 	int valueB = 0;
 
@@ -724,16 +710,10 @@ TEST_CASE("OpenAPI.Footgun1")
 	// We rollback the transaction to the value we had when we first recorded the address
 	REQUIRE(valueA == 10);
 	REQUIRE(valueB == 0);
-
-	REQUIRE_THAT(WarningContext.GetWarnings(),
-		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
 }
 
 TEST_CASE("OpenAPI.Footgun2")
 {
-	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
-	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
-
 	int valueB = 0;
 	int valueC = 0;
 	AutoRTFM::Transact([&]()
@@ -762,9 +742,6 @@ TEST_CASE("OpenAPI.Footgun2")
 	// We rollback the transaction to the value we had when we first recorded the address
 	REQUIRE(valueB == 0);
 	REQUIRE(valueC == 10);
-
-	REQUIRE_THAT(WarningContext.GetWarnings(),
-		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
 }
 
 #if 0

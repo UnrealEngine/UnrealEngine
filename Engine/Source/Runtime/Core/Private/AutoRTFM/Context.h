@@ -56,13 +56,17 @@ public:
 	{
 		return (UNLIKELY(0 < GetNumDeferredTransactions()));
 	}
+	inline FTransaction* RawCurrentTransaction()
+	{
+		return CurrentTransaction;
+	}
 	inline FTransaction* GetCurrentTransaction()
 	{
 		if (MustMaterializeDeferredTransactions())
 		{
 			MaterializeDeferredTransactions();
 		}
-		return CurrentTransaction;
+		return RawCurrentTransaction();
 	}
 	inline FTransaction* GetCurrentTransactionAssumingNoMaterialization()
 	{
@@ -96,7 +100,7 @@ private:
 	void PushCallNest(FCallNest* NewCallNest);
 	void PopCallNest();
 
-	FTransaction* PushTransaction(bool bClosed, bool bIsScoped, FStackRange StackRange);
+	void PushTransaction(FTransaction* NewTransaction);
 	void PopTransaction();
 
 	ETransactionResult ResolveNestedTransaction(FTransaction* NewTransaction);

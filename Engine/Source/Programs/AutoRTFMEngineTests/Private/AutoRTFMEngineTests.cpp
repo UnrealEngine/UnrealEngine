@@ -231,8 +231,6 @@ static void PreInit()
 
 	FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::StatSystemReady);
 
-	// Unexpected memory validation errors should be full assertions.
-	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Enabled);
 
 	// Ensure GCachedScalabilityCVars.bInitialized is set (required by some mesh components)
 	FTaskTagScope::SwapTag(ETaskTag::EGameThread);

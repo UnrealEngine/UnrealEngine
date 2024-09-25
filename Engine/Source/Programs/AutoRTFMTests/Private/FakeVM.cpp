@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
-#include "Utils.h"
 #include <AutoRTFM/AutoRTFM.h>
 #include <vector>
 
@@ -58,10 +57,6 @@ void Bad(int*, int)
 
 AutoRTFM::ETransactionResult FakeVM(const FOpcode* Opcodes, const int Length, int& Value)
 {
-	// SOL-6743: These tests perform writes within open and closed scopes to the same memory
-	// locations, which will cause memory validation errors.
-	AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION();
-
 	return AutoRTFM::Transact([Opcodes, Length, &Value]
 	{
 		AutoRTFM::Open([Opcodes, Length, &Value]
