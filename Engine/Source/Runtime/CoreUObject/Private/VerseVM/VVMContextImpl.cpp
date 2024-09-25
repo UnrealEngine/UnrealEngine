@@ -750,10 +750,16 @@ FNativeContext FContextImpl::MakeNewNativeContext()
 	extern FOpErr StopInterpreterSentry;
 	FAllocationContext Context(this, EIsInHandshake::No);
 
-	VTask* Task = _NativeContext.Task;
-	VFailureContext* FailureContext = _NativeContext.FailureContext;
-	if (!FailureContext)
+	VFailureContext* FailureContext;
+	VTask* Task;
+	if (_NativeContext)
 	{
+		FailureContext = _NativeContext->FailureContext;
+		Task = _NativeContext->Task;
+	}
+	else
+	{
+		FailureContext = nullptr;
 		// We're at top level - create a new outer task
 		Task = &VTask::New(Context, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
 	}
@@ -765,6 +771,8 @@ FNativeContext FContextImpl::MakeNewNativeContext()
 			*VFrame::GlobalEmptyFrame.Get(),
 			VValue(), // IncomingEffectToken doesn't matter here, since we bail out if we fail.
 			&StopInterpreterSentry),
+		nullptr,
+		nullptr,
 		Task,
 		nullptr};
 }

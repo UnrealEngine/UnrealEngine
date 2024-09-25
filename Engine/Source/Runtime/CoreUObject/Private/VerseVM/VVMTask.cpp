@@ -128,7 +128,7 @@ FOpResult VTask::AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunctio
 
 	if (!Self->Result)
 	{
-		VTask* Task = Context.NativeContext().Task;
+		VTask* Task = Context.NativeContext()->Task;
 
 		Task->Park(Context, Self->LastAwait);
 
@@ -170,7 +170,7 @@ FOpResult VTask::CancelImpl(FRunningContext Context, VValue Scope, VNativeFuncti
 	{
 		if (!Self->RequestCancel(Context))
 		{
-			VTask* Task = Context.NativeContext().Task;
+			VTask* Task = Context.NativeContext()->Task;
 
 			Task->Park(Context, Self->LastCancel);
 

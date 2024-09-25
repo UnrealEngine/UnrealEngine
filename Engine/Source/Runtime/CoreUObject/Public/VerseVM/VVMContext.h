@@ -420,7 +420,7 @@ struct FAccessContext : FContext
 		GetImpl()->SetCurrentTransaction(Transaction);
 	}
 
-	const FNativeContext& NativeContext() const
+	const FNativeContext* NativeContext() const
 	{
 		return GetImpl()->NativeContext();
 	}
@@ -738,12 +738,13 @@ template <typename TFunctor>
 void FContextImpl::RunInNativeContext(VFailureContext* FailureContext, const FOp* PC, VFrame* Frame, VTask* Task, const TFunctor& F)
 {
 	check(!AutoRTFM::IsClosed()); // This is meant to be run in the open
-	FFrameContext FrameContext{
+	FNativeContext NativeContext{
+		FailureContext,
 		PC,
 		Frame,
 		Task,
-		_NativeContext.FrameContext};
-	TGuardValue<FNativeContext> NativeContextGuard(_NativeContext, {FailureContext, Task, &FrameContext});
+		_NativeContext};
+	TGuardValue<FNativeContext*> NativeContextGuard(_NativeContext, &NativeContext);
 	F();
 }
 
@@ -751,11 +752,12 @@ template <typename TFunctor>
 void FContextImpl::TransactInNewNativeContext(const TFunctor& F)
 {
 	AutoRTFM::TransactThenOpen([&] {
-		TGuardValue<FNativeContext> NativeContextGuard(_NativeContext, MakeNewNativeContext());
+		FNativeContext NativeContext = MakeNewNativeContext();
+		TGuardValue<FNativeContext*> NativeContextGuard(_NativeContext, &NativeContext);
 		FRunningContext Context(this, EIsInHandshake::No);
-		_NativeContext.Start(Context);
+		_NativeContext->Start(Context);
 		F();
-		_NativeContext.Commit(Context);
+		_NativeContext->Commit(Context);
 	});
 }
 

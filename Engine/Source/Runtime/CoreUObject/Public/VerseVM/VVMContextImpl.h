@@ -74,26 +74,14 @@ enum class EContextLifecycleState
 	LiveAndInUse
 };
 
-struct FFrameContext
-{
-	const FOp* PC;
-	VFrame* Frame;
-	VTask* Task;
-	FFrameContext* Tail;
-};
-
 // Context variables stashed in the context during native C++ code invocation from the VM
 struct FNativeContext
 {
 	VFailureContext* FailureContext;
+	const FOp* PC;
+	VFrame* Frame;
 	VTask* Task;
-	FFrameContext* FrameContext;
-
-	bool IsValid() const
-	{
-		checkSlow(!FailureContext == !Task); // Either both must be present or both absent
-		return FailureContext != nullptr;
-	}
+	FNativeContext* Tail;
 
 	COREUOBJECT_API void Start(FRunningContext Context) const;
 	COREUOBJECT_API void Commit(FRunningContext Context) const;
@@ -404,7 +392,7 @@ struct FContextImpl
 		_CurrentTransaction = Transaction;
 	}
 
-	const FNativeContext& NativeContext() const
+	const FNativeContext* NativeContext() const
 	{
 		return _NativeContext;
 	}
@@ -568,7 +556,7 @@ private:
 	FConservativeStackExitFrame* TopExitFrame = nullptr;
 
 	FTransaction* _CurrentTransaction = nullptr;
-	FNativeContext _NativeContext{};
+	FNativeContext* _NativeContext = nullptr;
 
 	EContextHeapRole HeapRole;
 

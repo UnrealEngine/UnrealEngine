@@ -3011,14 +3011,14 @@ public:
 			});
 
 		// Check if we're inside native C++ code that was invoked by Verse
-		const FNativeContext& NativeContext = Context.NativeContext();
-		V_DIE_UNLESS(NativeContext.IsValid());
+		const FNativeContext* NativeContext = Context.NativeContext();
+		V_DIE_UNLESS(NativeContext);
 
 		FInterpreter Interpreter(
 			Context,
 			FExecutionState(Function.GetProcedure().GetOpsBegin(), &Frame),
-			NativeContext.FailureContext,
-			NativeContext.Task,
+			NativeContext->FailureContext,
+			NativeContext->Task,
 			VValue::EffectDoneMarker());
 
 		Interpreter.Execute();
@@ -3028,7 +3028,7 @@ public:
 			UE_LOG(LogVerseVM, Display, TEXT("\n"));
 		}
 
-		return NativeContext.FailureContext->bFailed ? FOpResult(FOpResult::Fail) : FOpResult(FOpResult::Return, ReturnSlot.Get(Context));
+		return NativeContext->FailureContext->bFailed ? FOpResult(FOpResult::Fail) : FOpResult(FOpResult::Return, ReturnSlot.Get(Context));
 	}
 
 	static void ResumeInTransaction(FRunningContext Context, VValue ResumeArgument, VTask& Task)
