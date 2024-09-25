@@ -128,7 +128,7 @@ bool ShouldOptimizedWPOAffectNonNaniteShaderSelection()
 
 bool CacheShadowDepthsFromPrimitivesUsingWPO()
 {
-	return CVarCacheWPOPrimitives.GetValueOnAnyThread(true) != 0;
+	return CVarCacheWPOPrimitives.GetValueOnAnyThread() != 0;
 }
 
 bool SupportsCachingMeshDrawCommands(const FMeshBatch& MeshBatch)
