@@ -150,15 +150,6 @@ struct FTAAPassParameters
 			OutputViewRect = InputViewRect;
 		}
 	}
-
-	// Shifts input and output view rect to top left corner
-	FORCEINLINE void TopLeftCornerViewRects()
-	{
-		InputViewRect.Max -= InputViewRect.Min;
-		InputViewRect.Min = FIntPoint::ZeroValue;
-		OutputViewRect.Max -= OutputViewRect.Min;
-		OutputViewRect.Min = FIntPoint::ZeroValue;
-	}
 	
 	/** Returns the texture resolution that will be output. */
 	FIntPoint GetOutputExtent() const;

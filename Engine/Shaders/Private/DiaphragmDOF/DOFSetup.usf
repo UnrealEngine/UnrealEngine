@@ -148,7 +148,7 @@ void SetupCS(
 		float OutCocRadius;
 		DownsampleSceneColorWithCoc(DownsampleParams, SceneColors, CocRadii, OutColor, OutCocRadius);
 	
-		uint2 HalfResOutputPixelPosition = GroupId * (GROUP_BORDER_SIZE / 2) + SubGroupPos;
+		uint2 HalfResOutputPixelPosition = (View.ViewRectMin.xy/2) + GroupId * (GROUP_BORDER_SIZE / 2) + SubGroupPos;
 
 		//if (all(HalfResOutputPixelPosition < ViewportRect.zw))
 		#if CONFIG_DOF_ALPHA
@@ -272,7 +272,7 @@ void SetupCS(
 		#if 0 // Lower VGPR footprint.
 			uint2 OutputPixelPosition = 0.5 * SceneBufferUV * View.BufferSizeAndInvSize.xy;
 		#else
-			uint2 OutputPixelPosition = DispatchThreadId;
+			uint2 OutputPixelPosition = (View.ViewRectMin.xy/2) + DispatchThreadId;
 		#endif
 
 		if (all(OutputPixelPosition < ViewportRect.zw))

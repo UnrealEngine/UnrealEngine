@@ -1490,7 +1490,6 @@ bool DiaphragmDOF::AddPasses(
 		}
 		
 		TAAParameters.SetupViewRect(View, PrefilteringResolutionDivisor);
-		TAAParameters.TopLeftCornerViewRects();
 
 		TAAParameters.Quality = CVarDOFTemporalAAQuality.GetValueOnRenderThread() == 0 ? ETAAQuality::Medium : ETAAQuality::High;
 	}
