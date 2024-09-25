@@ -459,7 +459,12 @@ private:
 
 	double NextInvokersUpdateTime;
 	NAVIGATIONSYSTEM_API void UpdateInvokers();
-	
+
+public:
+#if !UE_BUILD_SHIPPING
+	void DebugLogInvokers(FOutputDevice& OutputDevice) const;
+#endif // !UE_BUILD_SHIPPING
+
 protected:
 	NAVIGATIONSYSTEM_API virtual void UpdateNavDataActiveTiles();
 
