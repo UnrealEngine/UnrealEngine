@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/SFilterSearchBox.h"
+#include "Framework/Text/TextLayout.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SMenuAnchor.h"
 #include "Widgets/Views/SListView.h"
@@ -378,6 +379,16 @@ void SFilterSearchBox::SetOnSaveSearchHandler(FOnSaveSearchClicked InOnSaveSearc
 EVisibility SFilterSearchBox::GetSearchHistoryVisibility() const
 {
 	return bShowSearchHistory.Get() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+FTextSelection SFilterSearchBox::GetSelection() const
+{
+	return SearchBox->GetSelection();
+}
+
+void SFilterSearchBox::SelectText(const FTextLocation& InSelectionStart, const FTextLocation& InCursorLocation)
+{
+	SearchBox->SelectText(InSelectionStart, InCursorLocation);
 }
 
 #undef LOCTEXT_NAMESPACE

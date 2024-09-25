@@ -459,6 +459,16 @@ void SEditableText::EnableTextInputMethodContext()
 	EditableTextLayout->EnableTextInputMethodContext();
 }
 
+FTextSelection SEditableText::GetSelection() const
+{
+	return EditableTextLayout->GetSelection();
+}
+
+void SEditableText::SelectText(const FTextLocation& InSelectionStart, const FTextLocation& InCursorLocation)
+{
+	EditableTextLayout->SelectText(InSelectionStart, InCursorLocation);
+}
+
 void SEditableText::SynchronizeTextStyle()
 {
 	// Has the style used for this editable text changed?

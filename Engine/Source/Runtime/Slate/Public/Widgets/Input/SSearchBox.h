@@ -102,6 +102,12 @@ public:
 
 	SLATE_API void Construct( const FArguments& InArgs );
 
+	/** Get the current selection */
+	SLATE_API FTextSelection GetSelection() const;
+
+	/** Select a block of text */
+	SLATE_API void SelectText(const FTextLocation& InSelectionStart, const FTextLocation& InCursorLocation);
+
 private:
 
 	/** Callback for changes in the editable text box. */

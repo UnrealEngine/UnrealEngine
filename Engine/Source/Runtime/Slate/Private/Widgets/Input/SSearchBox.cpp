@@ -298,3 +298,13 @@ FSlateFontInfo SSearchBox::GetWidgetFont() const
 {
 	return EditableText->GetText().IsEmpty() ? InactiveFont : ActiveFont;
 }
+
+FTextSelection SSearchBox::GetSelection() const
+{
+	return EditableText->GetSelection();
+}
+
+void SSearchBox::SelectText(const FTextLocation& InSelectionStart, const FTextLocation& InCursorLocation)
+{
+	EditableText->SelectText(InSelectionStart, InCursorLocation);
+}

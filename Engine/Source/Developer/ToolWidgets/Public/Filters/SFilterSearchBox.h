@@ -10,6 +10,8 @@ class SMenuAnchor;
 class SSearchBox;
 template <typename T> class SListView;
 class SFilterSearchBoxImpl;
+class FTextSelection;
+struct FTextLocation;
 
 /** A SearchBox widget that contains support for displaying search history
  * When used with a FilterBar widget (@see SBasicFilterBar or SFilterBar), it allows the user to save searches from the
@@ -87,6 +89,12 @@ public:
 
 	/** Show a + button next to the current search, and set the handler for when that is clicked */
 	void SetOnSaveSearchHandler(FOnSaveSearchClicked InOnSaveSearchHandler);
+
+	/** Get the current selection */
+	FTextSelection GetSelection() const;
+
+	/** Select a block of text */
+	void SelectText(const FTextLocation& InSelectionStart, const FTextLocation& InCursorLocation);
 
 private:
 	
