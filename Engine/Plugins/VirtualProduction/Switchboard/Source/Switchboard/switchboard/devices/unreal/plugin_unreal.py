@@ -1261,6 +1261,7 @@ class DeviceUnreal(Device):
             DeviceUnreal.csettings['mediaprofile'],
             CONFIG.ENGINE_DIR,
             CONFIG.SOURCE_CONTROL_WORKSPACE,
+            CONFIG.PROJECT_WORKSPACE,
             CONFIG.UPROJECT_PATH,
         ]
 
@@ -1498,6 +1499,10 @@ class DeviceUnreal(Device):
             return
 
         client_name = CONFIG.SOURCE_CONTROL_WORKSPACE.get_value(self.name)
+        project_workspace = CONFIG.PROJECT_WORKSPACE.get_value(self.name)
+
+        if project_workspace:
+            client_name = project_workspace
 
         if not client_name:
             LOGGER.warning(
@@ -1619,35 +1624,48 @@ class DeviceUnreal(Device):
         super().disconnect_listener()
         self.unreal_client.disconnect()
 
-    def sync(self, engine_cl: Optional[int], project_cl: Optional[int]):
+    def sync(
+            self,
+            engine_cl: Optional[int],
+            project_cl: Optional[int],
+            puuid_dependency: Optional[uuid.UUID] = None
+            ) -> Optional[uuid.UUID]:
+
         if not engine_cl and not project_cl:
             LOGGER.warning(
                 "Neither project nor engine changelist is selected. "
                 "There is nothing to sync!")
-            return
+            return None
 
         for device in self.devices_sharing_workspace():
             if device.status >= DeviceStatus.OPEN:
                 LOGGER.warning(f'{self.name}: Unable to sync, because another '
                                f'device ({device.name}) using the same '
                                'workspace is already running.')
-                return
-
-        program_name = UnrealJobs.Sync.value
-
-        # check if it is already on its way:
-        try:
-            existing_puuid = self.program_start_queue.puuid_from_name(
-                program_name)
-            LOGGER.info(
-                f"{self.name}: Already syncing with puuid {existing_puuid}")
-            return
-        except KeyError:
-            pass
+                return None
 
         project_path = CONFIG.UPROJECT_PATH.get_value(self.name)
         engine_dir = CONFIG.ENGINE_DIR.get_value(self.name)
         workspace = CONFIG.SOURCE_CONTROL_WORKSPACE.get_value(self.name)
+        project_workspace = CONFIG.PROJECT_WORKSPACE.get_value(self.name)
+
+        # If only we're syncing the project and the project has a specified workspace, use the project workspace
+        # instead.
+        if not engine_cl and project_cl and project_workspace:
+            workspace = project_workspace
+
+        program_name = UnrealJobs.Sync.value
+
+        # If there are no task dependencies, check if it is already on its way:
+        if not puuid_dependency:
+            try:
+                existing_puuid = self.program_start_queue.puuid_from_name(
+                    program_name)
+                LOGGER.info(
+                    f"{self.name}: Already syncing with puuid {existing_puuid}")
+                return None
+            except KeyError:
+                pass
 
         sync_method = CONFIG.ENGINE_SYNC_METHOD.get_value()
         generate_proj_files = sync_method == EngineSyncMethod.Build_Engine.value
@@ -1674,12 +1692,18 @@ class DeviceUnreal(Device):
             'Source', 'Switchboard', 'sbl_helper.py'))
 
         sync_tool = python_path
-        sync_args = (
-            f'"{helper_path}" '
-            # '--log-level=DEBUG '
-            'sync '
-            f'--project="{project_path}" '
-            f'--engine-dir="{engine_dir}"')
+
+        sync_args = [
+            f'"{helper_path}"',
+            # '--log-level=DEBUG',
+            'sync',
+            f'--project="{project_path}"',
+        ]
+
+        if engine_cl:
+            sync_args.append(f'--engine-dir="{engine_dir}"')
+
+        sync_args = ' '.join(sync_args)
 
         if workspace:
             sync_args += f' --p4client={workspace}'
@@ -1687,10 +1711,14 @@ class DeviceUnreal(Device):
         if engine_cl:
             sync_args += f' --engine-cl={engine_cl}'
             self.inflight_engine_cl = engine_cl
+        else:
+            self.inflight_engine_cl = None
 
         if project_cl:
             sync_args += f' --project-cl={project_cl} --clobber-project'
             self.inflight_project_cl = project_cl
+        else:
+            self.inflight_project_cl = None
 
         if generate_proj_files:
             sync_args += ' --generate'
@@ -1738,8 +1766,8 @@ class DeviceUnreal(Device):
             if sync_precompiled_bins:
                 sync_args += ' --use-pcbs'
 
-                # If we're syncing 'Precompiled Binaries' one of those binaries may be the SwitchboardListener executable
-                # which means (on Windows atleast) we need to move the executable to make way for the new one
+                # If we're syncing 'Precompiled Binaries' one of those binaries may be the SwitchboardListener
+                # executable which means (on Windows atleast) we need to move the executable to make way for the new one
                 _, msg = message_protocol.create_free_listener_bin_message()
                 self.unreal_client.send_message(msg)
 
@@ -1757,7 +1785,7 @@ class DeviceUnreal(Device):
         self.program_start_queue.add(
             ProgramStartQueueItem(
                 name=program_name,
-                puuid_dependency=None,
+                puuid_dependency=puuid_dependency,
                 puuid=puuid,
                 msg_to_unreal_client=msg,
                 launch_fn=lambda: LOGGER.info(
@@ -1770,6 +1798,8 @@ class DeviceUnreal(Device):
         for device in self.devices_sharing_workspace():
             if device.status != DeviceStatus.SYNCING:
                 device.status = DeviceStatus.SYNCING
+
+        return puuid
 
     def build(self):
         if self.exclude_from_build.get_value():
@@ -2331,14 +2361,23 @@ class DeviceUnreal(Device):
 
     def do_program_running_update(self, prog):
         if prog.name == UnrealJobs.Unreal.value:
+
             self.status = DeviceStatus.OPEN
             self.unreal_started_signal.emit()
+
         elif prog.name.startswith(UnrealJobs.BuildPrefix.value):
+
             for device in self.devices_sharing_workspace():
                 device.status = DeviceStatus.BUILDING
+
         elif prog.name == UnrealJobs.Sync.value:
+
             for device in self.devices_sharing_workspace():
                 device.status = DeviceStatus.SYNCING
+
+                # Reset the progress.
+                device.device_qt_handler.signal_device_sync_update.emit(device, "")
+
         elif prog.name == UnrealJobs.PackageGame.value:
             self.status = DeviceStatus.PACKAGING
 
@@ -2466,6 +2505,11 @@ class DeviceUnreal(Device):
                 LOGGER.info(f"{self.name}: Sync successful")
                 self.last_sync_filter_hash.update_value(
                     self.inflight_sync_hash)
+
+                for device in self.devices_sharing_workspace():
+                    device.device_qt_handler.signal_device_sync_update.emit(
+                        device, "Done")
+
             else:
                 LOGGER.error(f"{self.name}: Sync failed!")
                 for line in get_stdout_str().splitlines():
@@ -2480,15 +2524,15 @@ class DeviceUnreal(Device):
 
             # If you build and sync the engine, update its CL
             if CONFIG.ENGINE_SYNC_METHOD.get_value() == EngineSyncMethod.Build_Engine.value:
-                self.engine_changelist = (
-                    self.inflight_engine_cl
-                    if self.inflight_engine_cl is not None
-                    else self.engine_changelist)
-                self.inflight_engine_cl = None
+
+                if self.inflight_engine_cl:
+                    self.engine_changelist = self.inflight_engine_cl
+                    self.inflight_engine_cl = None
 
             # Update CL with the one in flight
-            self.project_changelist = self.inflight_project_cl
-            self.inflight_project_cl = None
+            if self.inflight_project_cl:
+                self.project_changelist = self.inflight_project_cl
+                self.inflight_project_cl = None
 
             self.inflight_sync_hash = None
 
@@ -2716,14 +2760,21 @@ class DeviceUnreal(Device):
         only_connected: bool = True,
         skip: Optional[DeviceUnreal] = None,
     ) -> Generator[DeviceUnreal, None, None]:
+
         def get_ws(device):
-            return (CONFIG.SOURCE_CONTROL_WORKSPACE.get_value(
-                device.name) or '').casefold()
+            return (CONFIG.SOURCE_CONTROL_WORKSPACE.get_value(device.name) or '').casefold()
+
+        def get_prj_ws(device):
+            return (CONFIG.PROJECT_WORKSPACE.get_value(device.name) or '').casefold()
 
         self_ws = get_ws(self)
+        self_prj_ws = get_prj_ws(self)
+
         def predicate(device: DeviceUnreal):
-            if self_ws:
-                return get_ws(device) == self_ws
+            if self_ws or self_prj_ws:
+                same_ws = (get_ws(device) == self_ws) if self_ws else False
+                same_prj_ws = (get_prj_ws(device) == self_prj_ws) if self_prj_ws else False
+                return same_ws or same_prj_ws
             else:
                 return device is self
 
@@ -3308,11 +3359,13 @@ class DeviceWidgetUnreal(DeviceWidget):
         self.engine_changelist_label = QtWidgets.QLabel()
         self.engine_changelist_label.setObjectName('changelist')
         self.engine_changelist_label.setToolTip(BASE_ENGINE_CL_TOOLTIP)
+        self.engine_changelist_label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
         changelist_layout.addWidget(self.engine_changelist_label)
 
         self.project_changelist_label = QtWidgets.QLabel()
         self.project_changelist_label.setObjectName('changelist')
         self.project_changelist_label.setToolTip(BASE_PROJECT_CL_TOOLTIP)
+        self.project_changelist_label.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
         changelist_layout.addWidget(self.project_changelist_label)
 
         spacer = QtWidgets.QSpacerItem(

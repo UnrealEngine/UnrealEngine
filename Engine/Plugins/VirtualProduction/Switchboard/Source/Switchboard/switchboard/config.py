@@ -2293,9 +2293,15 @@ class Config(object):
                 category="Source Control Settings",
             ),
             "source_control_workspace": StringSetting(
-                "source_control_workspace", "Workspace Name",
-                data.get("source_control_workspace"),
+                "source_control_workspace", "Workspace",
+                data.get("source_control_workspace", ""),
                 tool_tip="SourceControl Workspace/Branch",
+                category="Source Control Settings",
+            ),
+            "project_workspace": StringSetting(
+                "project_workspace", "Project Workspace Override",
+                data.get("project_workspace", ""),
+                tool_tip="Only use if different to the Engine workspace",
                 category="Source Control Settings",
             ),
             "p4_sync_path": PerforcePathSetting(
@@ -2316,6 +2322,7 @@ class Config(object):
 
         self.P4_ENABLED = self.source_control_settings["p4_enabled"]
         self.SOURCE_CONTROL_WORKSPACE = self.source_control_settings["source_control_workspace"]
+        self.PROJECT_WORKSPACE = self.source_control_settings["project_workspace"]
         self.P4_PROJECT_PATH: PerforcePathSetting = self.source_control_settings["p4_sync_path"]
         self.P4_ENGINE_PATH: PerforcePathSetting = self.source_control_settings["p4_engine_path"]
 
@@ -2569,8 +2576,8 @@ class Config(object):
         data["p4_enabled"] = self.P4_ENABLED.get_value()
         data["p4_sync_path"] = self.P4_PROJECT_PATH.get_value()
         data["p4_engine_path"] = self.P4_ENGINE_PATH.get_value()
-        data["source_control_workspace"] = (
-            self.SOURCE_CONTROL_WORKSPACE.get_value())
+        data["source_control_workspace"] = (self.SOURCE_CONTROL_WORKSPACE.get_value())
+        data["project_workspace"] = (self.PROJECT_WORKSPACE.get_value())
 
         self.save_muserver(data)
 

@@ -820,6 +820,7 @@ class DevicenDisplay(DeviceUnreal):
             DevicenDisplay.csettings['packaged_game_path'],
             CONFIG.ENGINE_DIR,
             CONFIG.SOURCE_CONTROL_WORKSPACE,
+            CONFIG.PROJECT_WORKSPACE,
             CONFIG.UPROJECT_PATH,
         ]
 

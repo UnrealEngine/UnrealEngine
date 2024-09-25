@@ -1325,15 +1325,23 @@ class SwitchboardDialog(QtCore.QObject):
             if (do_sync and not can_sync) or (do_build and not can_build):
                 continue
 
-            workspace = CONFIG.SOURCE_CONTROL_WORKSPACE.get_value(
-                device.name).casefold()
-            if existing_device := workspace_to_device_map.get(workspace):
-                LOGGER.info(f'Skipping {actions_str} for {device.name} '
-                            f'because {existing_device.name} is already '
-                            'queued using the same workspace')
+            engine_workspace = CONFIG.SOURCE_CONTROL_WORKSPACE.get_value(device.name).casefold()
+            project_workspace = CONFIG.PROJECT_WORKSPACE.get_value(device.name).casefold()
+
+            workspaces = [ws for ws in [engine_workspace, project_workspace] if ws]
+
+            if len(workspaces) == 0:
+                LOGGER.info(f'Skipping {actions_str} for {device.name} because it has empty workspaces')
                 continue
 
-            workspace_to_device_map[workspace] = device
+            for workspace in workspaces:
+                if existing_device := workspace_to_device_map.get(workspace):
+                    LOGGER.info(f'Skipping {actions_str} for {device.name} '
+                                f'because {existing_device.name} is already '
+                                'queued using the same workspace')
+                    continue
+
+                workspace_to_device_map[workspace] = device
 
             if do_sync:
                 device.widget.sync_button_clicked()
@@ -1814,7 +1822,18 @@ class SwitchboardDialog(QtCore.QObject):
         device = self.device_manager.device_with_hash(device_widget.device_hash)
         project_cl = None if self.project_changelist == EMPTY_SYNC_ENTRY else self.project_changelist
         engine_cl = None if self.engine_changelist == EMPTY_SYNC_ENTRY else self.engine_changelist
-        device.sync(engine_cl, project_cl)
+
+        workspace = CONFIG.SOURCE_CONTROL_WORKSPACE.get_value(device.name)
+        project_workspace = CONFIG.PROJECT_WORKSPACE.get_value(device.name)
+
+        # If the project workspace is separate and there is a target project_cl, then we need to issue separate
+        # sync commands for engine and project.
+        if project_cl and project_workspace and (project_workspace != workspace):
+            puuid = device.sync(engine_cl=engine_cl, project_cl=None)
+            device.sync(engine_cl=None, project_cl=project_cl, puuid_dependency=puuid)
+        else:
+            # Specify engine and project together because they are in the same workspace
+            device.sync(engine_cl, project_cl)
 
     @QtCore.Slot(object)
     def device_widget_build(self, device_widget):
@@ -2072,16 +2091,21 @@ class SwitchboardDialog(QtCore.QObject):
         changelists: Optional[list[int]] = None
         descriptions: Optional[list[str]] = None
 
+        client = CONFIG.SOURCE_CONTROL_WORKSPACE.get_value()
+        project_client = CONFIG.PROJECT_WORKSPACE.get_value()
+
+        if project_client:
+            client = project_client
+
         if use_ugs:
             LOGGER.info("Using UnrealGameSync to refresh project changelists.")
-            changelists = ugs_utils.latest_chagelists(Path(CONFIG.UPROJECT_PATH.get_value()), client=CONFIG.SOURCE_CONTROL_WORKSPACE.get_value())
+            changelists = ugs_utils.latest_chagelists(Path(CONFIG.UPROJECT_PATH.get_value()), client=client)
             if not changelists:
                 LOGGER.error("UnrealGameSync failed to get the project's latest changelists. Falling back to using p4 commands directly.")
 
         if not changelists:
 
             LOGGER.info("Refreshing p4 project changelists")
-            client = CONFIG.SOURCE_CONTROL_WORKSPACE.get_value()
             paths = [f'{CONFIG.P4_PROJECT_PATH.get_value()}/...']
 
             if DeviceUnreal.ugs_config:
