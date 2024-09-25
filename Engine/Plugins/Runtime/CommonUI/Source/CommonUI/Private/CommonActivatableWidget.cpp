@@ -271,17 +271,7 @@ void UCommonActivatableWidget::NativeOnActivated()
 			UE_LOG(LogCommonUI, Verbose, TEXT("[%s] set visibility to [%s] on activation"), *GetName(), *StaticEnum<ESlateVisibility>()->GetDisplayValueAsText(ActivatedVisibility).ToString());
 		}
 
-		if (CommonUI::IsEnhancedInputSupportEnabled() && InputMapping)
-		{
-			if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
-			{
-				if (UEnhancedInputLocalPlayerSubsystem* InputSystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
-				{
-					InputSystem->AddMappingContext(InputMapping, InputMappingPriority);
-				}
-			}
-		}
-
+		ActivateMappingContext();
 		BP_OnActivated();
 		OnActivated().Broadcast();
 		BP_OnWidgetActivated.Broadcast();
@@ -298,16 +288,7 @@ void UCommonActivatableWidget::NativeOnDeactivated()
 			UE_LOG(LogCommonUI, Verbose, TEXT("[%s] set visibility to [%s] on deactivation"), *GetName(), *StaticEnum<ESlateVisibility>()->GetDisplayValueAsText(DeactivatedVisibility).ToString());
 		}
 
-		if (CommonUI::IsEnhancedInputSupportEnabled() && InputMapping)
-		{
-			if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
-			{
-				if (UEnhancedInputLocalPlayerSubsystem* InputSystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
-				{
-					InputSystem->RemoveMappingContext(InputMapping);
-				}
-			}
-		}
+		DeactivateMappingContext();
 
 		// Cancel any holds that were active
 		ClearActiveHoldInputs();
@@ -315,6 +296,34 @@ void UCommonActivatableWidget::NativeOnDeactivated()
 		BP_OnDeactivated();
 		OnDeactivated().Broadcast();
 		BP_OnWidgetDeactivated.Broadcast();
+	}
+}
+
+void UCommonActivatableWidget::ActivateMappingContext()
+{
+	if (CommonUI::IsEnhancedInputSupportEnabled() && InputMapping)
+	{
+		if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* InputSystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+			{
+				InputSystem->AddMappingContext(InputMapping, InputMappingPriority);
+			}
+		}
+	}
+}
+
+void UCommonActivatableWidget::DeactivateMappingContext()
+{
+	if (CommonUI::IsEnhancedInputSupportEnabled() && InputMapping)
+	{
+		if (const ULocalPlayer* LocalPlayer = GetOwningLocalPlayer())
+		{
+			if (UEnhancedInputLocalPlayerSubsystem* InputSystem = LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+			{
+				InputSystem->RemoveMappingContext(InputMapping);
+			}
+		}
 	}
 }
 

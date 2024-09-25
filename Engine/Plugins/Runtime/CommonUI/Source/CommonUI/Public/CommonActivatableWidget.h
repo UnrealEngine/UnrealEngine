@@ -149,10 +149,12 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = ActivatableWidget, meta = (DisplayName = "On Activated"))
 	void BP_OnActivated();
 	virtual void NativeOnActivated();
+	virtual void ActivateMappingContext();
 
 	UFUNCTION(BlueprintImplementableEvent, Category = ActivatableWidget, meta = (DisplayName = "On Deactivated"))
 	void BP_OnDeactivated();
 	virtual void NativeOnDeactivated();
+	virtual void DeactivateMappingContext();
 
 	/** 
 	 * Override in BP implementations to provide custom behavior when receiving a back action 
