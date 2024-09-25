@@ -32,9 +32,9 @@ bool IsFalse(VValue Arg)
 }
 } // namespace
 
-void Debugger::ForEachStackFrame(FRunningContext Context, VFrame& Frame, const FOp& Op, TFunctionRef<void(FFrame, const FLocation*)> F)
+void Debugger::ForEachStackFrame(FRunningContext Context, const FOp& PC, VFrame& Frame, TFunctionRef<void(const FLocation*, FFrame)> F)
 {
-	const FOp* J = &Op;
+	const FOp* J = &PC;
 	TWriteBarrier<VUniqueString> SelfName{Context, VUniqueString::New(Context, "Self")};
 	for (VFrame* I = &Frame; I; I = I->CallerFrame.Get())
 	{
@@ -61,12 +61,12 @@ void Debugger::ForEachStackFrame(FRunningContext Context, VFrame& Frame, const F
 		FFrame DebuggerFrame{Context, *I->Procedure->Name, FilePath, ::MoveTemp(Registers)};
 		if (J == &StopInterpreterSentry)
 		{
-			F(::MoveTemp(DebuggerFrame), nullptr);
+			F(nullptr, ::MoveTemp(DebuggerFrame));
 		}
 		else
 		{
 			const FLocation* Location = I->Procedure->GetLocation(*J);
-			F(::MoveTemp(DebuggerFrame), Location);
+			F(Location, ::MoveTemp(DebuggerFrame));
 		}
 		J = I->CallerPC;
 	}

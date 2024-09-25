@@ -765,7 +765,8 @@ FNativeContext FContextImpl::MakeNewNativeContext()
 			*VFrame::GlobalEmptyFrame.Get(),
 			VValue(), // IncomingEffectToken doesn't matter here, since we bail out if we fail.
 			&StopInterpreterSentry),
-		Task};
+		Task,
+		nullptr};
 }
 
 void FNativeContext::Start(FRunningContext Context) const

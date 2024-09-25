@@ -34,14 +34,16 @@ struct FHandshakeContext;
 struct FHardHandshakeContext;
 struct FIOContext;
 struct FIOContextScope;
+struct FOp;
 struct FRunningContext;
 struct FStoppedWorld;
 struct FThreadLocalContextHolder;
 struct FTransaction;
 struct VCell;
-struct VValue;
 struct VFailureContext;
+struct VFrame;
 struct VTask;
+struct VValue;
 
 template <typename T>
 struct TWriteBarrier;
@@ -72,11 +74,20 @@ enum class EContextLifecycleState
 	LiveAndInUse
 };
 
+struct FFrameContext
+{
+	const FOp* PC;
+	VFrame* Frame;
+	VTask* Task;
+	FFrameContext* Tail;
+};
+
 // Context variables stashed in the context during native C++ code invocation from the VM
 struct FNativeContext
 {
 	VFailureContext* FailureContext;
 	VTask* Task;
+	FFrameContext* FrameContext;
 
 	bool IsValid() const
 	{
@@ -401,7 +412,7 @@ struct FContextImpl
 	// Run the functor in the same transaction with the given native context stashed in this context
 	// TFunctor is ()->void
 	template <typename TFunctor>
-	void RunInNativeContext(VFailureContext* FailureContext, VTask* Task, const TFunctor& F);
+	void RunInNativeContext(VFailureContext*, const FOp*, VFrame*, VTask*, const TFunctor&);
 
 	// Run the functor in a new transaction with a fresh native context stashed in this context
 	// TFunctor is ()->void

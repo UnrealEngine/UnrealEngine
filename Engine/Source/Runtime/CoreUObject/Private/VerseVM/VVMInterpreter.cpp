@@ -1456,9 +1456,11 @@ class FInterpreter
 				[](uint32 NamedParam, VValue Value) -> VValue { VERSE_UNREACHABLE(); });
 
 			FNativeCallResult Result{FNativeCallResult::Error};
-			Context.RunInNativeContext(Failure, TaskContext, [&] {
-				Result = (*NativeFunction->Thunk)(Context, Self, Args);
-			});
+			{
+				Context.RunInNativeContext(Failure, State.PC, State.Frame, TaskContext, [&] {
+					Result = (*NativeFunction->Thunk)(Context, Self, Args);
+				});
+			}
 			OP_RESULT_HELPER(Result);
 			DEF(Op.Dest, Result.Value);
 			return {FOpResult::Return};
@@ -2215,7 +2217,7 @@ class FInterpreter
 
 			if (FDebugger* Debugger = GetDebugger(); Debugger && State.PC != &StopInterpreterSentry)
 			{
-				Debugger->Notify(Context, *State.Frame, *State.PC, *Task);
+				Debugger->Notify(Context, *State.PC, *State.Frame, *Task);
 			}
 
 			switch (State.PC->Opcode)

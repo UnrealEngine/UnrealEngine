@@ -428,9 +428,9 @@ struct FAccessContext : FContext
 	// Run the functor in the same transaction with the given native context stashed in this context
 	// TFunctor is ()->void
 	template <typename TFunctor>
-	void RunInNativeContext(VFailureContext* FailureContext, VTask* Task, const TFunctor& F)
+	void RunInNativeContext(VFailureContext* FailureContext, const FOp* PC, VFrame* Frame, VTask* Task, const TFunctor& F)
 	{
-		GetImpl()->RunInNativeContext(FailureContext, Task, F);
+		GetImpl()->RunInNativeContext(FailureContext, PC, Frame, Task, F);
 	}
 
 	// Run the functor in a new transaction with a fresh native context (i.e. new failure context) stashed in this context
@@ -735,11 +735,15 @@ inline FRunningContext FIOContext::AcquireAccessForManualStackScanning()
 }
 
 template <typename TFunctor>
-void FContextImpl::RunInNativeContext(VFailureContext* FailureContext, VTask* Task, const TFunctor& F)
+void FContextImpl::RunInNativeContext(VFailureContext* FailureContext, const FOp* PC, VFrame* Frame, VTask* Task, const TFunctor& F)
 {
 	check(!AutoRTFM::IsClosed()); // This is meant to be run in the open
-
-	TGuardValue<FNativeContext> NativeContextGuard(_NativeContext, {FailureContext, Task});
+	FFrameContext FrameContext{
+		PC,
+		Frame,
+		Task,
+		_NativeContext.FrameContext};
+	TGuardValue<FNativeContext> NativeContextGuard(_NativeContext, {FailureContext, Task, &FrameContext});
 	F();
 }
 
