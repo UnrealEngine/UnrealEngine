@@ -300,6 +300,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "bWarpTranslation"))
 	bool bIgnoreZAxis = true;
 
+	/** Whether we warp the actors location or their foot location to the warp target */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "bWarpTranslation"))
+	bool bWarpToFeetLocation = true;
+
 	/** Easing function used when adding translation. Only relevant when there is no translation in the animation */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "bWarpTranslation"))
 	EAlphaBlendOption AddTranslationEasingFunc = EAlphaBlendOption::Linear;

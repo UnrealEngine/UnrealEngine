@@ -160,7 +160,12 @@ FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InR
 	{
 		const FVector CurrentLocation       = OwnerAdapter->GetVisualRootLocation();
 		const FQuat CurrentRotation         = OwnerAdapter->GetActor()->GetActorQuat();
-		const FVector MeshTranslationOffset = OwnerAdapter->GetBaseVisualTranslationOffset();
+		FVector MeshTranslationOffset       = OwnerAdapter->GetBaseVisualTranslationOffset();
+		if (!bWarpToFeetLocation)
+		{
+			MeshTranslationOffset.Z = 0.f;
+		}
+
 		const FQuat MeshRotationOffset      = OwnerAdapter->GetBaseVisualRotationOffset();
 
 		const FVector DeltaTranslation = RootMotionDelta.GetLocation();
