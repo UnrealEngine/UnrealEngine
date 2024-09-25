@@ -602,7 +602,8 @@ struct FShaderCompilerMaterialCounters
 	void GatherAnalytics(TArray<FAnalyticsEventAttribute>& Attributes);
 };
 
-/** Structure used to describe compiling time of a shader type (for all the instances of it that we have seen). */
+/** Structure used to describe compiling time of a shader type (for all the instances of it that we have seen).
+	Can be dumped to CSV file via 'r.ShaderCompiler.DumpShaderTimeStats' CVar. */
 USTRUCT()
 struct FShaderTimings
 {
