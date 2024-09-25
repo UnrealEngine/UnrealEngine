@@ -118,7 +118,7 @@ namespace HordeAgent.Utility
 				}
 				return true;
 			}
-			else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+			else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) || RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
 			{
 				string shutdownArgs;
 				if (restartAfterShutdown)
