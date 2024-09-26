@@ -1121,7 +1121,7 @@ void SSequencer::OpenTickResolutionOptions()
 	TSharedRef<SWindow> TickResolutionOptionsWindow = SNew(SWindow)
 		.Title(LOCTEXT("TickResolutionOptions_Title", "Advanced Time Properties"))
 		.SupportsMaximize(false)
-		.ClientSize(FVector2D(600.f, 500.f))
+		.ClientSize(FVector2D(600.f, 510.f))
 		.Content()
 		[
 			SNew(SSequencerTimePanel, SequencerPtr)
