@@ -50,14 +50,14 @@ inline static constexpr ELeafType ToLeafType(ELeafBindType Type)
 	return Type == ELeafBindType::BitfieldBool ? ELeafType::Bool : static_cast<ELeafType>(static_cast<uint8>(Type));
 }
 
-struct FArithmeticBindType
+struct FBasicLeafBindType
 {
     EMemberKind		_ : 2;
 	ELeafBindType	__ : 3;
 	ELeafWidth		Width : 2;
 };
 
-struct FBitfieldBindType
+struct FBitfieldBoolBindType
 {
     EMemberKind		_ : 2;
 	ELeafBindType	__ : 3;
@@ -66,10 +66,10 @@ struct FBitfieldBindType
 
 union FLeafBindType
 {
-	constexpr explicit FLeafBindType(ELeafBindType ArithmeticType, ELeafWidth Width) : Arithmetic({EMemberKind::Leaf, ArithmeticType, Width}) {}
-	constexpr explicit FLeafBindType(FUnpackedLeafType In) : Arithmetic({EMemberKind::Leaf, ToLeafBindType(In.Type), In.Width}) {}
+	constexpr explicit FLeafBindType(ELeafBindType BasicType, ELeafWidth Width) : Basic({EMemberKind::Leaf, BasicType, Width}) {}
+	constexpr explicit FLeafBindType(FUnpackedLeafType In) : Basic({EMemberKind::Leaf, ToLeafBindType(In.Type), In.Width}) {}
 	constexpr explicit FLeafBindType(FLeafType In) : FLeafBindType(FUnpackedLeafType(In)) {}
-	constexpr explicit FLeafBindType(FBitfieldBindType In) : Bitfield({EMemberKind::Leaf, ELeafBindType::BitfieldBool, In.Idx}) {}
+	constexpr explicit FLeafBindType(FBitfieldBoolBindType In) : Bitfield({EMemberKind::Leaf, ELeafBindType::BitfieldBool, In.Idx}) {}
 	constexpr explicit FLeafBindType(uint8 BitfieldIdx) : Bitfield({EMemberKind::Leaf, ELeafBindType::BitfieldBool, BitfieldIdx}) {}
 
 	struct
@@ -77,8 +77,8 @@ union FLeafBindType
 		EMemberKind			_ : 2;
 		ELeafBindType		Type : 3;
 	}						Bind;
-	FArithmeticBindType		Arithmetic;
-	FBitfieldBindType		Bitfield;
+	FBasicLeafBindType		Basic;
+	FBitfieldBoolBindType	Bitfield;
 };
 
 inline static constexpr FLeafType ToLeafType(FLeafBindType Leaf)
@@ -88,7 +88,7 @@ inline static constexpr FLeafType ToLeafType(FLeafBindType Leaf)
 		return { EMemberKind::Leaf, ELeafWidth::B8, ELeafType::Bool };
 	}
 	
-	return { EMemberKind::Leaf,  Leaf.Arithmetic.Width, ToLeafType(Leaf.Bind.Type) };
+	return { EMemberKind::Leaf,  Leaf.Basic.Width, ToLeafType(Leaf.Bind.Type) };
 }
 
 struct FRangeBindType : FRangeType {};
@@ -100,7 +100,7 @@ union FMemberBindType
 	constexpr explicit FMemberBindType(FLeafType In) : Leaf(In) {}
 	constexpr explicit FMemberBindType(FUnpackedLeafType In) : Leaf(In) {}
 	constexpr explicit FMemberBindType(FLeafBindType In) : Leaf(In) {}
-	constexpr explicit FMemberBindType(FBitfieldBindType In) : Leaf(In) {}
+	constexpr explicit FMemberBindType(FBitfieldBoolBindType In) : Leaf(In) {}
 	constexpr explicit FMemberBindType(FRangeType In) : Range(In) {}
 	constexpr explicit FMemberBindType(ERangeSizeType MaxSize) : Range({EMemberKind::Range, MaxSize}) {}
 	constexpr explicit FMemberBindType(FStructType In) : Struct(In) {}
@@ -155,13 +155,12 @@ struct FUnpackedLeafBindType
 		uint8				BitfieldIdx;
 	};
 	
-	//constexpr FUnpackedLeafBindType(ELeafBindType InType, ELeafWidth InWidth) : Type(InType), Width(InWidth) {}
 	constexpr FUnpackedLeafBindType(FLeafBindType In)
 	: Type(In.Bind.Type)
 	{
 		if (Type == ELeafBindType::BitfieldBool)
 		{
-			Width = In.Arithmetic.Width;
+			Width = In.Basic.Width;
 		}
 		else
 		{
@@ -169,7 +168,6 @@ struct FUnpackedLeafBindType
 		}
 	}
 
-//	constexpr bool operator==(FUnpackedLeafBindType O) const { return Type == O.Type && Width == O.Width; }
 	FMemberBindType Pack() const
 	{ 
 		return FMemberBindType(Type == ELeafBindType::BitfieldBool ? FLeafBindType(BitfieldIdx) : FLeafBindType(Type, Width));

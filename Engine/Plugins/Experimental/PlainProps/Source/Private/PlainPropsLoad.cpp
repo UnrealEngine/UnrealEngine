@@ -964,7 +964,7 @@ private:
 				SetBit(*Member, Leaf.Bitfield.Idx, BitIt.GrabNext(ByteIt));
 				break;
 			default:
-				switch (Leaf.Arithmetic.Width)
+				switch (Leaf.Basic.Width)
 				{
 					case ELeafWidth::B8:	FMemory::Memcpy(Member, ByteIt.GrabBytes(1), 1); break;
 					case ELeafWidth::B16:	FMemory::Memcpy(Member, ByteIt.GrabBytes(2), 2); break;
