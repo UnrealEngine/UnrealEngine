@@ -1281,6 +1281,11 @@ namespace UnrealBuildTool
 						Arguments.Add("-fautortfm-verify");
 					}
 				}
+
+				if (CompileEnvironment.bAutoRTFMVerify)
+				{
+					Arguments.Add("-Xclang -mllvm -Xclang -autortfm-verify");
+				}
 			}
 
 			if (Target.WindowsPlatform.Compiler == WindowsCompiler.Intel)
@@ -1326,6 +1331,11 @@ namespace UnrealBuildTool
 					{
 						Arguments.Add("-fautortfm-verify");
 					}
+				}
+
+				if (CompileEnvironment.bAutoRTFMVerify)
+				{
+					Arguments.Add("-Xclang -mllvm -Xclang -autortfm-verify");
 				}
 			}
 		}

@@ -913,6 +913,16 @@ namespace UnrealBuildTool
 		public bool bUseAutoRTFMVerifier { get; set; } = false;
 
 		/// <summary>
+		/// Whether to run LLVM verification after the AutoRTFM compiler pass.
+		/// This is used by our compiler folks to ensure the pass works with
+		/// the various code-paths UBT can take us down.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-AutoRTFMVerify", Value = "true")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bAutoRTFMVerify { get; set; } = false;
+
+		/// <summary>
 		/// Whether to compile the Chaos physics plugin.
 		/// </summary>
 		[Obsolete("Deprecated in UE5.1 - No longer used as Chaos is always enabled.")]

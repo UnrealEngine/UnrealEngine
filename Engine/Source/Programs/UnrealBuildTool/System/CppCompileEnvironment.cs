@@ -298,6 +298,11 @@ namespace UnrealBuildTool
 		public bool bEnableAutoRTFMVerification = false;
 
 		/// <summary>
+		/// Whether we should run an extra LLVM verification pass after the AutoRTFM compiler pass.
+		/// </summary>
+		public bool bAutoRTFMVerify = false;
+
+		/// <summary>
 		/// If unity builds are enabled this can be used to override if this specific module will build using Unity.
 		/// This is set using the per module configurations in BuildConfiguration.
 		/// </summary>
@@ -787,6 +792,7 @@ namespace UnrealBuildTool
 			bUseAutoRTFMCompiler = Other.bUseAutoRTFMCompiler;
 			bDisableAutoRTFMInstrumentation = Other.bDisableAutoRTFMInstrumentation;
 			bEnableAutoRTFMVerification = Other.bEnableAutoRTFMVerification;
+			bAutoRTFMVerify = Other.bAutoRTFMVerify;
 			bCodeCoverage = Other.bCodeCoverage;
 			OptimizationLevel = Other.OptimizationLevel;
 			FPSemantics = Other.FPSemantics;

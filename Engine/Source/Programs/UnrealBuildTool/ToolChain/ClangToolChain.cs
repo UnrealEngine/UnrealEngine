@@ -405,6 +405,11 @@ namespace UnrealBuildTool
 					Arguments.Add("-fautortfm-verify");
 				}
 			}
+
+			if (CompileEnvironment.bAutoRTFMVerify)
+			{
+				Arguments.Add("-Xclang -mllvm -Xclang -autortfm-verify");
+			}
 		}
 
 		protected virtual void GetCStandardCompileArgument(CppCompileEnvironment CompileEnvironment, List<string> Arguments)

@@ -138,6 +138,7 @@ namespace UnrealBuildTool
 
 		public bool bUseAutoRTFMCompiler => Inner.bUseAutoRTFMCompiler;
 		public bool bUseAutoRTFMVerifier => Inner.bUseAutoRTFMVerifier;
+		public bool bAutoRTFMVerify => Inner.bAutoRTFMVerify;
 
 		[Obsolete("Deprecated in UE5.1 - No longer used as Chaos is always enabled.")]
 		public bool bCompileChaos => Inner.bCompileChaos;

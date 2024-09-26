@@ -1569,6 +1569,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.bUseAutoRTFMCompiler = ModuleCompileEnvironment.bUseAutoRTFMCompiler;
 			CompileEnvironment.bDisableAutoRTFMInstrumentation = ModuleCompileEnvironment.bDisableAutoRTFMInstrumentation;
 			CompileEnvironment.bEnableAutoRTFMVerification = ModuleCompileEnvironment.bEnableAutoRTFMVerification;
+			CompileEnvironment.bAutoRTFMVerify = ModuleCompileEnvironment.bAutoRTFMVerify;
 			CompileEnvironment.bValidateFormatStrings = ModuleCompileEnvironment.bValidateFormatStrings;
 			CompileEnvironment.bValidateInternalApi = ModuleCompileEnvironment.bValidateInternalApi;
 		}
@@ -2172,6 +2173,7 @@ namespace UnrealBuildTool
 			{
 				Result.bDisableAutoRTFMInstrumentation = Rules.bDisableAutoRTFMInstrumentation;
 				Result.bEnableAutoRTFMVerification = Target.bUseAutoRTFMVerifier;
+				Result.bAutoRTFMVerify = Target.bAutoRTFMVerify;
 			}
 
 			if (Result.OptimizationLevel != Rules.OptimizationLevel)
