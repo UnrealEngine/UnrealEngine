@@ -4,11 +4,12 @@
 #include "Solvers/Internal/MeshDiffusionSmoothing.h"
 #include "Solvers/Internal/ConstrainedMeshSmoothers.h"
 #include "MeshWeights.h"
+#include "Util/ProgressCancel.h"
 
 using namespace UE::Geometry;
 
 void UE::MeshDeformation::ComputeSmoothing_BiHarmonic(const ELaplacianWeightScheme WeightScheme, const FDynamicMesh3& OriginalMesh,
-	const double Speed, const double Intensity, const int32 NumIterations, TArray<FVector3d>& PositionArray)
+	const double Speed, const double Intensity, const int32 NumIterations, TArray<FVector3d>& PositionArray, FProgressCancel* Progress)
 {
 	// This is equivalent to taking a single backward Euler time step of bi-harmonic diffusion
 	// where L is the Laplacian (Del^2) , and L^T L is an approximation of the Del^4.
@@ -42,7 +43,7 @@ void UE::MeshDeformation::ComputeSmoothing_BiHarmonic(const ELaplacianWeightSche
 
 	const double TimeStep = Speed * FMath::Min(Intensity, 1.e6);
 
-	FBiHarmonicDiffusionMeshSmoother BiHarmonicDiffusionSmoother(OriginalMesh, WeightScheme);
+	FBiHarmonicDiffusionMeshSmoother BiHarmonicDiffusionSmoother(OriginalMesh, WeightScheme, Progress);
 
 	BiHarmonicDiffusionSmoother.Integrate_BackwardEuler(MatrixSolverType, NumIterations, TimeStep);
 
@@ -91,7 +92,7 @@ void UE::MeshDeformation::ComputeSmoothing_ImplicitBiHarmonicPCG(const ELaplacia
 }
 
 void UE::MeshDeformation::ComputeSmoothing_Diffusion(const ELaplacianWeightScheme WeightScheme, const FDynamicMesh3& OriginalMesh, bool bForwardEuler,
-	const double Speed, const double Intensity, const int32 IterationCount, TArray<FVector3d>& PositionArray)
+	const double Speed, const double Intensity, const int32 IterationCount, TArray<FVector3d>& PositionArray, FProgressCancel* Progress)
 {
 #ifndef EIGEN_MPL2_ONLY
 	const EMatrixSolverType MatrixSolverType = EMatrixSolverType::LTL;
@@ -112,7 +113,7 @@ void UE::MeshDeformation::ComputeSmoothing_Diffusion(const ELaplacianWeightSchem
 #endif
 	if (IterationCount < 1) return;
 
-	FLaplacianDiffusionMeshSmoother Smoother(OriginalMesh, WeightScheme);
+	FLaplacianDiffusionMeshSmoother Smoother(OriginalMesh, WeightScheme, Progress);
 
 	if (bForwardEuler)
 	{
@@ -129,7 +130,7 @@ void UE::MeshDeformation::ComputeSmoothing_Diffusion(const ELaplacianWeightSchem
 
 
 void UE::MeshDeformation::ComputeSmoothing_Forward(bool bUniformWeightScheme, bool bSmoothBoundary, const FDynamicMesh3& OriginalMesh,
-	TFunctionRef<double(int VID, bool bOnBoundary)> GetSmoothingAlpha, const int32 NumIterations, TArray<FVector3d>& PositionArray)
+	TFunctionRef<double(int VID, bool bOnBoundary)> GetSmoothingAlpha, const int32 NumIterations, TArray<FVector3d>& PositionArray, FProgressCancel* Progress)
 {
 	int32 NV = OriginalMesh.MaxVertexID();
 
@@ -157,6 +158,8 @@ void UE::MeshDeformation::ComputeSmoothing_Forward(bool bUniformWeightScheme, bo
 
 	for (int32 Iter = 0; Iter < NumIterations; ++Iter)
 	{
+		if (Progress && Progress->Cancelled()) return;
+
 		// calculate smoothed positions of interior vertices
 		ParallelFor(NV, [bUniformWeightScheme, &OriginalMesh, &GetSmoothingAlpha, &IsBoundary, &CurrentPositions, &NextPositions](int32 VID)
 		{

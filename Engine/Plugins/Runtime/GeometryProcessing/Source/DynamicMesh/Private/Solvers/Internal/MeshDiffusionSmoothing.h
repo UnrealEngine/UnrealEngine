@@ -12,13 +12,14 @@ namespace Geometry
 
 /**
  * Solve mesh diffusion using Laplacian matrix of various types
+ * Note: if canceled using the optional FProgressCancel, the results may be in an unusable state. 
  */
 class FLaplacianDiffusionMeshSmoother : public FMeshDiffusionIntegrator
 {
 public:
 
-	FLaplacianDiffusionMeshSmoother(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme)
-		: FMeshDiffusionIntegrator(DynamicMesh, Scheme)
+	FLaplacianDiffusionMeshSmoother(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme, FProgressCancel* Progress = nullptr)
+		: FMeshDiffusionIntegrator(DynamicMesh, Scheme, Progress)
 	{
 		Initialize(DynamicMesh, Scheme);
 	}
@@ -41,13 +42,14 @@ protected:
 
 /**
  * Solve mesh diffusion using Biharmonic (ie squared Laplacian) matrix of various types
+ * Note: if canceled using the optional FProgressCancel, the results may be in an unusable state. 
  */
 class  FBiHarmonicDiffusionMeshSmoother : public FMeshDiffusionIntegrator
 {
 public:
 
-	FBiHarmonicDiffusionMeshSmoother(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme)
-		: FMeshDiffusionIntegrator(DynamicMesh, Scheme)
+	FBiHarmonicDiffusionMeshSmoother(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme, FProgressCancel* Progress = nullptr)
+		: FMeshDiffusionIntegrator(DynamicMesh, Scheme, Progress)
 	{
 		Initialize(DynamicMesh, Scheme);
 	}

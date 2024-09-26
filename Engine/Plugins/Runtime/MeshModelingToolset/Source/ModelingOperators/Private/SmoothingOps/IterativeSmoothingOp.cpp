@@ -23,16 +23,21 @@ void FIterativeSmoothingOp::CalculateResult(FProgressCancel* Progress)
 	{
 		if (SmoothOptions.bUniform)
 		{
-			Smooth_MeanValue();
+			Smooth_MeanValue(Progress);
 		}
 		else
 		{
-			Smooth_Implicit_Cotan();
+			Smooth_Implicit_Cotan(Progress);
 		}
 	}
 	else
 	{
-		Smooth_Forward(SmoothOptions.bUniform);
+		Smooth_Forward(SmoothOptions.bUniform, Progress);
+	}
+
+	if (Progress && Progress->Cancelled())
+	{
+		return;
 	}
 
 	// Copy the results back into the result mesh and update normals
@@ -53,24 +58,24 @@ double FIterativeSmoothingOp::GetSmoothAlpha(int32 VertexID, bool bIsBoundary)
 }
 
 
-void FIterativeSmoothingOp::Smooth_Implicit_Cotan()
+void FIterativeSmoothingOp::Smooth_Implicit_Cotan(FProgressCancel* Progress)
 {
 	double Intensity = 1.;
 	UE::MeshDeformation::ComputeSmoothing_BiHarmonic(ELaplacianWeightScheme::ClampedCotangent, 
-		*ResultMesh, SmoothOptions.SmoothAlpha, Intensity, SmoothOptions.Iterations, PositionBuffer);
+		*ResultMesh, SmoothOptions.SmoothAlpha, Intensity, SmoothOptions.Iterations, PositionBuffer, Progress);
 }
 
 
-void FIterativeSmoothingOp::Smooth_MeanValue()
+void FIterativeSmoothingOp::Smooth_MeanValue(FProgressCancel* Progress)
 {
 	double Intensity = 1.;
 	UE::MeshDeformation::ComputeSmoothing_BiHarmonic(ELaplacianWeightScheme::MeanValue,
-		*ResultMesh, SmoothOptions.SmoothAlpha, Intensity, SmoothOptions.Iterations, PositionBuffer);
+		*ResultMesh, SmoothOptions.SmoothAlpha, Intensity, SmoothOptions.Iterations, PositionBuffer, Progress);
 }
 
 
-void FIterativeSmoothingOp::Smooth_Forward(bool bUniform)
+void FIterativeSmoothingOp::Smooth_Forward(bool bUniform, FProgressCancel* Progress)
 {
 	UE::MeshDeformation::ComputeSmoothing_Forward(bUniform, SmoothOptions.bSmoothBoundary,
-		*ResultMesh, [this](int VID, bool bBoundary) { return GetSmoothAlpha(VID, bBoundary); }, SmoothOptions.Iterations, PositionBuffer);
+		*ResultMesh, [this](int VID, bool bBoundary) { return GetSmoothAlpha(VID, bBoundary); }, SmoothOptions.Iterations, PositionBuffer, Progress);
 }

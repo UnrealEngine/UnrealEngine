@@ -5,7 +5,7 @@
 
 using namespace UE::Geometry;
 
-FMeshDiffusionIntegrator::FMeshDiffusionIntegrator(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme)
+FMeshDiffusionIntegrator::FMeshDiffusionIntegrator(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme, FProgressCancel* Progress)
 {
 	Id = 0;
 	bIsSymmetric = false;
@@ -13,6 +13,7 @@ FMeshDiffusionIntegrator::FMeshDiffusionIntegrator(const FDynamicMesh3& DynamicM
 
 	VertexCount = DynamicMesh.VertexCount();
 
+	ProgressCancel = Progress;
 }
 
 void FMeshDiffusionIntegrator::Initialize(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme)
@@ -86,6 +87,7 @@ void FMeshDiffusionIntegrator::Integrate_ForwardEuler(const int32 NumSteps, cons
 	Id = 0;
 	for (int32 s = 0; s < NumSteps; ++s)
 	{
+		if (ProgressCancel && ProgressCancel->Cancelled()) return;
 
 		int32 SrcBuffer = Id;
 		Id = 1 - Id;
@@ -145,6 +147,7 @@ void FMeshDiffusionIntegrator::Integrate_BackwardEuler(const EMatrixSolverType M
 		Id = 0;
 		for (int32 s = 0; s < NumSteps; ++s)
 		{
+			if (ProgressCancel && ProgressCancel->Cancelled()) return;
 
 			int32 SrcBuffer = Id;
 			Id = 1 - Id;
@@ -164,6 +167,7 @@ void FMeshDiffusionIntegrator::Integrate_BackwardEuler(const EMatrixSolverType M
 		Id = 0;
 		for (int32 s = 0; s < NumSteps; ++s)
 		{
+			if (ProgressCancel && ProgressCancel->Cancelled()) return;
 
 			int32 SrcBuffer = Id;
 			Id = 1 - Id;

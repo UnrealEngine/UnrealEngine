@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "Solvers/MeshLaplacian.h"
+#include "Util/ProgressCancel.h"
 
 namespace UE
 {
@@ -34,9 +35,10 @@ namespace UE
 		* weight = 1 / (k * Sqrt[dt] )
 		*
 		* The result is returned in the PositionArray
+		* Note: if canceled using the optional FProgressCancel, the results may be in an unusable state. 
 		*/
 		void DYNAMICMESH_API ComputeSmoothing_BiHarmonic(const ELaplacianWeightScheme WeightingScheme, const FDynamicMesh3& OriginalMesh,
-			const double Speed, const double Weight, const int32 NumIterations, TArray<FVector3d>& PositionArray);
+			const double Speed, const double Weight, const int32 NumIterations, TArray<FVector3d>& PositionArray, FProgressCancel* Progress = nullptr);
 
 		void  DYNAMICMESH_API ComputeSmoothing_ImplicitBiHarmonicPCG(const ELaplacianWeightScheme WeightScheme, const FDynamicMesh3& OriginalMesh,
 			const double Speed, const double Weight, const int32 MaxIterations, TArray<FVector3d>& PositionArray);
@@ -51,9 +53,10 @@ namespace UE
 		* with dt = Speed / Max(|w_ii|)
 		*
 		* here w_ii are the diagonal values of L
+		* Note: if canceled using the optional FProgressCancel, the results may be in an unusable state. 
 		*/
 		void  DYNAMICMESH_API ComputeSmoothing_Diffusion(const ELaplacianWeightScheme WeightScheme, const FDynamicMesh3& OriginalMesh, bool bForwardEuler,
-			const double Speed, double Weight, const int32 NumIterations, TArray<FVector3d>& PositionArray);
+			const double Speed, double Weight, const int32 NumIterations, TArray<FVector3d>& PositionArray, FProgressCancel* Progress = nullptr);
 
 
 		/**
@@ -66,9 +69,11 @@ namespace UE
 		 * @param GetSmoothingAlpha The amount to lerp each vertex towards the centroid, per iteration
 		 * @param NumIterations Number of iterations to smooth
 		 * @param PositionsArray Vertex positions (input and output)
+		 * @param Progress An optional interrupter that can terminate the iterations, leaving the results in an unusable state. 
 		 */
 		void DYNAMICMESH_API ComputeSmoothing_Forward(bool bUniformWeightScheme, bool bSmoothBoundary, const FDynamicMesh3& OriginalMesh,
-			TFunctionRef<double(int VID, bool bBoundary)> GetSmoothingAlpha, const int32 NumIterations, TArray<FVector3d>& PositionArray);
+			TFunctionRef<double(int VID, bool bBoundary)> GetSmoothingAlpha, const int32 NumIterations, TArray<FVector3d>& PositionArray, 
+			class FProgressCancel* Progress = nullptr);
 
 	}
 }

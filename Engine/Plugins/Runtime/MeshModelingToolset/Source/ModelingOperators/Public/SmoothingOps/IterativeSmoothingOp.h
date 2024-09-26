@@ -21,6 +21,7 @@ public:
 	~FIterativeSmoothingOp() override {};
 
 	// Apply smoothing. results in an updated ResultMesh
+    //Note: if canceled using the optional FProgressCancel, the results may be in an unusable state.
 	void CalculateResult(FProgressCancel* Progress) override;
 
 private:
@@ -28,13 +29,13 @@ private:
 	double GetSmoothAlpha(int32 VertexID, bool bIsBoundary);
 
 	// uniform iterative smoothing
-	void Smooth_Forward(bool bUniform);
+	void Smooth_Forward(bool bUniform, FProgressCancel* Progress = nullptr);
 
 	// cotan smoothing iterations
-	void Smooth_Implicit_Cotan();
+	void Smooth_Implicit_Cotan(FProgressCancel* Progress = nullptr);
 
 	// mean value smoothing iterations
-	void Smooth_MeanValue();
+	void Smooth_MeanValue(FProgressCancel* Progress = nullptr);
 };
 
 } // end namespace UE::Geometry

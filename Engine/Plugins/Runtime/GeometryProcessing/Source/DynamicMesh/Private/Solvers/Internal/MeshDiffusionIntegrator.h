@@ -8,6 +8,7 @@
 #include "Solvers/MeshLinearization.h"
 
 #include "MatrixSolver.h"
+#include "Util/ProgressCancel.h"
 
 namespace UE
 {
@@ -17,14 +18,14 @@ namespace Geometry
 
 /**
  * FMeshDiffusionIntegrator solves diffusion problems over vertices of a 3D triangle mesh.
- *
+ * Note: if canceled using the optional FProgressCancel, the results may be in an unusable state. 
  * (Could likely be generalized to other graph diffusion problems)
  */
 class FMeshDiffusionIntegrator
 {
 public:
 
-	FMeshDiffusionIntegrator(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme);
+	FMeshDiffusionIntegrator(const FDynamicMesh3& DynamicMesh, const ELaplacianWeightScheme Scheme, FProgressCancel* Progress = nullptr);
 	virtual ~FMeshDiffusionIntegrator() {}
 
 	void Integrate_ForwardEuler(const int32 NumSteps, const double Speed);
@@ -75,6 +76,8 @@ protected:
 
 	FSOAPositions                       Tmp[2];
 	int32                               Id; // double buffer id
+
+	FProgressCancel* ProgressCancel;
 };
 
 
