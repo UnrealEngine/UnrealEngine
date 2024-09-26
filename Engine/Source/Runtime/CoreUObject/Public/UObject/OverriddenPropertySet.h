@@ -379,20 +379,6 @@ public:
 	void Reset();
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
 
-	/**
-	 * Caches the archetype of this object for future reference
-	 * @param Archetype to use as a cache, if null it will use GetArchetype on the owner of this object
-	 */
-	void CacheArchetype(UObject* Archetype = nullptr);
-
-	/**
-	 * Gets the archetype that was cached when the CacheArchetype method was called
-	 * @return the cached Archetype if any */
-	UObject* GetCachedArchetype() const
-	{
-		return CachedArchetype;
-	}
-
 protected:
 
 	FOverriddenPropertyNode& FindOrAddNode(FOverriddenPropertyNode& ParentPropertyNode, FOverriddenPropertyNodeID NodeID);
@@ -417,8 +403,6 @@ private:
 
 	static inline FOverriddenPropertyNodeID RootNodeID = FOverriddenPropertyNodeID::RootNodeId();
 
-	/** Archetype is cache when it is or its archetype is about to be replaced **/
-	TObjectPtr<UObject> CachedArchetype = nullptr;
 public:
 	bool bNeedsSubobjectTemplateInstantiation = false;
 };
