@@ -369,9 +369,7 @@ void FAnimNode_DeadBlending::InitFrom(
 			const FVector SrcScalePrev = SrcPosePrev.BoneScales[PrevPoseBoneIndex];
 
 			const FVector TranslationDiff = SrcTranslationCurr - SrcTranslationPrev;
-
-			FQuat RotationDiff = SrcRotationCurr * SrcRotationPrev.Inverse();
-			RotationDiff.EnforceShortestArcWith(FQuat::Identity);
+			const FQuat RotationDiff = (SrcRotationCurr * SrcRotationPrev.Inverse()).GetShortestArcWith(FQuat::Identity);
 
 			const FVector ScaleDiffLinear = SrcScaleCurr - SrcScalePrev;
 			const FVector ScaleDiffExponential = UE::Anim::DeadBlending::Private::VectorDivMax(SrcScaleCurr, SrcScalePrev);

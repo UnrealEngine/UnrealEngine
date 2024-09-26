@@ -257,9 +257,7 @@ namespace UE::AnimNext::DeadBlending::Private
 
 			const FVector TranslationDiff = SrcTranslationCurr - SrcTranslationPrev;
 
-			FQuat RotationDiff = SrcRotationCurr * SrcRotationPrev.Inverse();
-			RotationDiff.EnforceShortestArcWith(FQuat::Identity);
-
+			const FQuat RotationDiff = (SrcRotationCurr * SrcRotationPrev.Inverse()).GetShortestArcWith(FQuat::Identity);
 			const FVector ScaleDiff = Private::VectorDivMax(SrcScaleCurr, SrcScalePrev);
 
 			SourceBoneTranslationVelocities[LODBoneIdx] = (FVector3f)(TranslationDiff / DeltaTime).GetClampedToMaxSize(Parameters.MaximumTranslationVelocity);
@@ -274,9 +272,7 @@ namespace UE::AnimNext::DeadBlending::Private
 
 			const FVector TranslationSrcDstDiff = DstTranslation - SrcTranslationCurr;
 
-			FQuat RotationSrcDstDiff = DstRotation * SrcRotationCurr.Inverse();
-			RotationSrcDstDiff.EnforceShortestArcWith(FQuat::Identity);
-
+			const FQuat RotationSrcDstDiff = DstRotation * SrcRotationCurr.Inverse().GetShortestArcWith(FQuat::Identity);
 			const FVector ScaleSrcDstDiff = Private::VectorDivMax(DstScale, SrcScaleCurr);
 
 			SourceBoneTranslationDecayHalfLives[LODBoneIdx] = Private::ComputeDecayHalfLifeFromDiffAndVelocity(

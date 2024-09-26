@@ -81,8 +81,7 @@ void UAttributeBasedRootMotionComponent::TickComponent(float DeltaTime, enum ELe
 				{
 					TranslationVelocity = RootMotionAttribute->Value.GetTranslation() / DeltaTime;
 
-					FQuat RootMotionRotation = RootMotionAttribute->Value.GetRotation();
-					RootMotionRotation.EnforceShortestArcWith(FQuat::Identity);
+					const FQuat RootMotionRotation = RootMotionAttribute->Value.GetRotation().GetShortestArcWith(FQuat::Identity);
 					RotationVelocity = RootMotionRotation.ToRotationVector() / DeltaTime;
 
 					if (Mode == EAttributeBasedRootMotionMode::ApplyDelta)

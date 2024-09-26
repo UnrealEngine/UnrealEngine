@@ -1567,8 +1567,7 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeRotationAction(UL
 
 FLearningAgentsActionObjectElement ULearningAgentsActions::MakeRotationActionFromQuat(ULearningAgentsActionObject* Object, const FQuat Rotation, const FQuat RelativeRotation, const FName Tag)
 {
-	FQuat LocalRotation = RelativeRotation.Inverse() * Rotation;
-	LocalRotation.EnforceShortestArcWith(FQuat::Identity);
+	FQuat LocalRotation = (RelativeRotation.Inverse() * Rotation).GetShortestArcWith(FQuat::Identity);
 	const FVector RotationVector = LocalRotation.ToRotationVector();
 
 	return MakeContinuousActionFromArrayView(Object, {
