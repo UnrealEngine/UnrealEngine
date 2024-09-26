@@ -14020,7 +14020,7 @@ bool URigVMController::AddTagToFunctionVariant(const FName& InFunctionName, cons
 		return Tag.Name == InTag.Name; 
 	}))
 	{
-		ReportErrorf(TEXT("Cannot add tag %s to function %s - tag already applied."), *InFunctionName.ToString());
+		ReportErrorf(TEXT("Cannot add tag %s to function %s - tag already applied."), *InTag.Name.ToString(), *InFunctionName.ToString());
 		return false;
 	}
 

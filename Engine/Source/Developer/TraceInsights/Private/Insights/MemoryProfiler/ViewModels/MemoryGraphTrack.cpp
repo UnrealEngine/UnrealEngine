@@ -1175,11 +1175,7 @@ FString FMemoryGraphTrack::FormatValue(const double InValue, const double InUnit
 		return FText::AsNumber(static_cast<int64>(InValue)).ToString();
 	}
 
-	FString OutText;
-
-	TCHAR FormatString[32];
-	FCString::Snprintf(FormatString, sizeof(FormatString), TEXT("%%.%df"), FMath::Abs(InDecimalDigitCount));
-	OutText = FString::Printf(FormatString, InValue / InUnitValue);
+	FString OutText = FString::Printf(TEXT("%.*f"), FMath::Abs(InDecimalDigitCount), InValue / InUnitValue);
 
 	if (InDecimalDigitCount < 0)
 	{

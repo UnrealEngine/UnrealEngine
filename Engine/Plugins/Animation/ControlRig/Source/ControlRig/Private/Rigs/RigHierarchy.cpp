@@ -52,7 +52,6 @@ TAutoConsoleVariable<bool> CVarControlRigHierarchyEnableRotationOrder(TEXT("Cont
 TAutoConsoleVariable<bool> CVarControlRigHierarchyEnableModules(TEXT("ControlRig.Hierarchy.Modules"), true, TEXT("enables the modular rigging functionality"));
 TAutoConsoleVariable<bool> CVarControlRigHierarchyEnablePhysics(TEXT("ControlRig.Hierarchy.Physics"), false, TEXT("enables physics support for the rig hierarchy"));
 static int32 sRigHierarchyLastTrace = INDEX_NONE;
-static TCHAR sRigHierarchyTraceFormat[16];
 
 // A console command to trace a single frame / single execution for a control rig anim node / control rig component
 FAutoConsoleCommandWithWorldAndArgs FCmdControlRigHierarchyTraceFrames
@@ -5172,10 +5171,6 @@ void URigHierarchy::CheckTraceFormatIfRequired()
 	if(sRigHierarchyLastTrace != CVarControlRigHierarchyTracePrecision->GetInt())
 	{
 		sRigHierarchyLastTrace = CVarControlRigHierarchyTracePrecision->GetInt();
-		const FString Format = FString::Printf(TEXT("%%.%df"), sRigHierarchyLastTrace);
-		check(Format.Len() < 16);
-		sRigHierarchyTraceFormat[Format.Len()] = '\0';
-		FMemory::Memcpy(sRigHierarchyTraceFormat, *Format, Format.Len() * sizeof(TCHAR));
 	}
 }
 
@@ -5186,7 +5181,7 @@ struct TRigHierarchyJsonPrintPolicy
 	static inline void WriteDouble(  FArchive* Stream, double Value )
 	{
 		URigHierarchy::CheckTraceFormatIfRequired();
-		TJsonPrintPolicy<CharType>::WriteString(Stream, FString::Printf(sRigHierarchyTraceFormat, Value));
+		TJsonPrintPolicy<CharType>::WriteString(Stream, FString::Printf(TEXT("%.*f"), sRigHierarchyLastTrace, Value));
 	}
 };
 
