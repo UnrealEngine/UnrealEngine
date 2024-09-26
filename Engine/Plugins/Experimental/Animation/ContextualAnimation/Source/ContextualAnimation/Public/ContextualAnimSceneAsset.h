@@ -82,6 +82,10 @@ struct CONTEXTUALANIMATION_API FContextualAnimSet
 	UPROPERTY(EditAnywhere, Category = "Defaults")
 	TMap<FName, FTransform> WarpPoints;
 
+	/** Optional name to identify this set */
+	UPROPERTY(EditAnywhere, Category = "Defaults")
+	FName Name = NAME_None;
+
 	/** Used by the selection mechanism to 'break the tie' when multiple Sets can be selected */
 	UPROPERTY(EditAnywhere, Category = "Defaults", meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
 	float RandomWeight = 1.f;
