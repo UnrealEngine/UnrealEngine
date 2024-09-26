@@ -122,7 +122,7 @@ protected:
 
 	// assumes SOComponent to not be part of the collection yet
 	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectComponent& SOComponent);
-	UE_DEPRECATED(5.6, "Use the overload with the definition in the parameter list.");
+	UE_DEPRECATED(5.6, "Use the overload with the definition in the parameter list.")
 	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectDefinition&, const USmartObjectComponent& SOComponent)
 	{
 		return AddSmartObjectInternal(Handle, SOComponent);
