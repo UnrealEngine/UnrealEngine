@@ -2,6 +2,9 @@
 
 #include "LevelSequenceEditorCommands.h"
 
+#include "CineCameraActor.h"
+#include "Styling/SlateIconFinder.h"
+
 #define LOCTEXT_NAMESPACE "LevelSequenceEditorCommands"
 
 FLevelSequenceEditorCommands::FLevelSequenceEditorCommands()
@@ -14,6 +17,17 @@ void FLevelSequenceEditorCommands::RegisterCommands()
 	UI_COMMAND(CreateNewLevelSequenceInLevel, "Add Level Sequence", "Create a new level sequence asset, and place an instance of it in this level", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(CreateNewLevelSequenceWithShotsInLevel, "Add Level Sequence with Shots", "Create a new level sequence with shots asset, and place an instance of it in this level", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ToggleCinematicViewportCommand, "Cinematic Viewport", "A viewport layout tailored to cinematic preview", EUserInterfaceActionType::RadioButton, FInputChord());
+
+	FUICommandInfo::MakeCommandInfo(
+		AsShared(),
+		ToggleCinematicViewportCommand,
+		TEXT("Cinematic Viewport"),
+		LOCTEXT("CinematicViewportLabel", "Cinematic Viewport"),
+		LOCTEXT("CinematicViewport_Tooltip", "A viewport layout tailored to cinematic preview"),
+		FSlateIconFinder::FindIconForClass(ACineCameraActor::StaticClass()),
+		EUserInterfaceActionType::RadioButton,
+		FInputChord()
+	);
 
 	UI_COMMAND(SnapSectionsToTimelineUsingSourceTimecode, "Snap Sections to Timeline using Source Timecode", "Snap selected sections to the position in the timeline matching their source timecode", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(SyncSectionsUsingSourceTimecode, "Sync Sections using Source Timecode", "Synchronize sections to the first selected section using source timecode", EUserInterfaceActionType::Button, FInputChord());

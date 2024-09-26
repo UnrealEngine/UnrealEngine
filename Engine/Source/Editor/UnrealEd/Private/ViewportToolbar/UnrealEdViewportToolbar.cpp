@@ -11,6 +11,7 @@
 #include "GPUSkinCache.h"
 #include "GPUSkinCacheVisualizationMenuCommands.h"
 #include "IPreviewProfileController.h"
+#include "LevelEditor.h"
 #include "LevelEditorActions.h"
 #include "RayTracingDebugVisualizationMenuCommands.h"
 #include "SEditorViewport.h"
@@ -2561,8 +2562,7 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 
 				FToolMenuInsert InsertPosition("LevelViewportCameraType_Ortho", EToolMenuInsertType::After);
 
-				FToolMenuSection& UnnamedSection =
-					InDynamicMenu->FindOrAddSection(NAME_None, FText(), InsertPosition);
+				FToolMenuSection& UnnamedSection = InDynamicMenu->FindOrAddSection(NAME_None, FText(), InsertPosition);
 				UnnamedSection.AddSeparator("CameraSubmenuSeparator");
 
 				UnnamedSection.AddEntry(FToolMenuEntry::InitWidget(
@@ -2579,6 +2579,59 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 			}
 		)
 	);
+}
+
+void GenerateViewportTypeMenu(UToolMenu* InMenu)
+{
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
+
+	int32 NumCustomViewportTypes = 0;
+	LevelEditorModule.IterateViewportTypes(
+		[&NumCustomViewportTypes](FName, const FViewportTypeDefinition&)
+		{
+			++NumCustomViewportTypes;
+		}
+	);
+
+	FText ViewportTypesHeading = LOCTEXT("ViewportTypes", "Viewport Type");
+	constexpr uint32 MaxViewportTypesInTopLevelMenu = 4;
+
+	auto PupoulateSection = [&LevelEditorModule](FToolMenuSection& InSection)
+	{
+		LevelEditorModule.IterateViewportTypes(
+			[&InSection](FName ViewportTypeName, const FViewportTypeDefinition& InDefinition)
+			{
+				if (InDefinition.ActivationCommand.IsValid())
+				{
+					InSection.AddMenuEntry(
+						*FString::Printf(TEXT("ViewportType_%s"), *ViewportTypeName.ToString()), InDefinition.ActivationCommand
+					);
+				}
+			}
+		);
+	};
+
+	if (NumCustomViewportTypes > MaxViewportTypesInTopLevelMenu)
+	{
+		FToolMenuSection& Section = InMenu->AddSection("ViewportTypes");
+		Section.AddSubMenu(
+			"ViewportTypes",
+			ViewportTypesHeading,
+			FText(),
+			FNewToolMenuDelegate::CreateLambda(
+				[PupoulateSection](UToolMenu* InSubmenu)
+				{
+					FToolMenuSection& Section = InSubmenu->AddSection(NAME_None);
+					PupoulateSection(Section);
+				}
+			)
+		);
+	}
+	else
+	{
+		FToolMenuSection& Section = InMenu->AddSection("ViewportTypes", ViewportTypesHeading);
+		PupoulateSection(Section);
+	}
 }
 
 static FFormatNamedArguments GetScreenPercentageFormatArguments(const FEditorViewportClient& ViewportClient)

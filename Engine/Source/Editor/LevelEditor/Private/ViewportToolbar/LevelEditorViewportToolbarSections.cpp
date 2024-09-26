@@ -2345,6 +2345,9 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 							}
 						));
 					}
+
+					UE::UnrealEd::GenerateViewportTypeMenu(InDynamicMenu);
+
 				}
 
 				// Create Section

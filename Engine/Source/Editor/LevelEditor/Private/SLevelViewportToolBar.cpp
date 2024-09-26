@@ -832,25 +832,7 @@ void SLevelViewportToolBar::FillCameraMenu(UToolMenu* Menu) const
 		GeneratePlacedCameraMenuEntries(Section, LookThroughActors);
 	}
 
-	{
-		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
-
-		int32 NumCustomViewportTypes = 0;
-		LevelEditorModule.IterateViewportTypes([&](FName, const FViewportTypeDefinition&){ ++NumCustomViewportTypes; });
-
-		FText ViewportTypesHeading = LOCTEXT("ViewportTypes", "Viewport Type");
-		const uint32 MaxViewportTypesInTopLevelMenu = 4;
-		if( NumCustomViewportTypes > MaxViewportTypesInTopLevelMenu )
-		{
-			FToolMenuSection& Section = Menu->AddSection("ViewportTypes");
-			Section.AddSubMenu("ViewportTypes", ViewportTypesHeading, FText(), FNewToolMenuDelegate::CreateSP(this, &SLevelViewportToolBar::GenerateViewportTypeMenu) );
-		}
-		else
-		{
-			FToolMenuSection& Section = Menu->AddSection("ViewportTypes", ViewportTypesHeading);
-			GenerateViewportTypeMenu(Section);
-		}
-	}
+	UE::UnrealEd::GenerateViewportTypeMenu(Menu);
 }
 
 TSharedRef<SWidget> SLevelViewportToolBar::GenerateShowMenu() const

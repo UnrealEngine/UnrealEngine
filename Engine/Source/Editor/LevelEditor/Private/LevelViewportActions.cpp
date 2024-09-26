@@ -16,6 +16,8 @@
 #include "VirtualShadowMapVisualizationData.h"
 #include "Bookmarks/BookmarkUI.h"
 #include "UnrealEdGlobals.h"
+#include "Camera/CameraActor.h"
+#include "Styling/SlateIconFinder.h"
 
 #define LOCTEXT_NAMESPACE "LevelViewportActions"
 
@@ -62,7 +64,16 @@ void FLevelViewportCommands::RegisterCommands()
 	UI_COMMAND( ViewportConfig_FourPanesBottom, "Layout Four Panes (one bottom, three top)", "Changes the viewport arrangement to four panes, one on the bottom, three on the top", EUserInterfaceActionType::ToggleButton, FInputChord() );
 	UI_COMMAND( ViewportConfig_FourPanes2x2, "Layout Four Panes (2x2)", "Changes the viewport arrangement to four panes, in a 2x2 grid", EUserInterfaceActionType::ToggleButton, FInputChord() );
 
-	UI_COMMAND( SetDefaultViewportType, "Default Viewport", "Reconfigures this viewport to the default arrangement", EUserInterfaceActionType::RadioButton, FInputChord() );
+	FUICommandInfo::MakeCommandInfo(
+		AsShared(),
+		SetDefaultViewportType,
+		TEXT("Default Viewport"),
+		LOCTEXT("DefaultViewportLabel", "Default Viewport"),
+		LOCTEXT("DefaultViewport_Tooltip", "Reconfigures this viewport to the default arrangement"),
+		FSlateIconFinder::FindIconForClass(ACameraActor::StaticClass()),
+		EUserInterfaceActionType::RadioButton,
+		FInputChord()
+	);
 
 	UI_COMMAND( ToggleViewportToolbar, "Show Toolbar", "Defines whether a toolbar should be displayed on this viewport", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Control | EModifierKey::Shift, EKeys::T) );
 

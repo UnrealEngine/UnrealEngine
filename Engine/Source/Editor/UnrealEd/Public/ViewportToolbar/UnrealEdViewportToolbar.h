@@ -149,6 +149,8 @@ UNREALED_API void PopulateCameraMenu(UToolMenu* InMenu);
  */
 UNREALED_API void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName);
 
+UNREALED_API void GenerateViewportTypeMenu(UToolMenu* InMenu);
+
 UNREALED_API bool ShouldShowViewportRealtimeWarning(const FEditorViewportClient& ViewportClient);
 
 UNREALED_API FToolMenuEntry CreatePerformanceAndScalabilitySubmenu();
