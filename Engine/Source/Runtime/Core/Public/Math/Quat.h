@@ -402,8 +402,11 @@ public:
 	 */
 	FORCEINLINE T SizeSquared() const;
 
-
-	/** Get the angle in radians of this quaternion */
+	/** 
+	 * Get the angle in radians of this quaternion 
+	 * @warning : The rotation returned may not be the shortest version.
+	 *            You may wish to call GetShortestArcWith(FQuat::Identity) first.
+	 */
 	FORCEINLINE T GetAngle() const;
 
 	/** 
@@ -412,6 +415,8 @@ public:
 	 * @param Axis{out] Normalized rotation axis of the quaternion
 	 * @param Angle{out] Angle of the quaternion in radians
 	 * @warning : Requires this quaternion to be normalized.
+	 * @warning : The rotation returned may not be the shortest version.
+	 *            You may wish to call GetShortestArcWith(FQuat::Identity) first.
 	 */
 	void ToAxisAndAngle(TVector<T>& Axis, float& Angle) const;
 	void ToAxisAndAngle(TVector<T>& Axis, double& Angle) const;
@@ -420,7 +425,9 @@ public:
 	 * Get the rotation vector corresponding to this quaternion. 
 	 * The direction of the vector represents the rotation axis, 
 	 * and the magnitude the angle in radians.
-	 * @warning : Requires this quaternion to be normalized.
+	 * @warning : Requires this quaternion to be normalized. 
+	 * @warning : The rotation returned may not be the shortest version. 
+	 *            You may wish to call GetShortestArcWith(FQuat::Identity) first.
 	 */
 	TVector<T> ToRotationVector() const;
 
@@ -468,6 +475,8 @@ public:
 
 	/**
 	 * @return quaternion with W=0 and V=theta*v.
+	 * @warning : The rotation returned may not be the shortest version.
+	 *            You may wish to call GetShortestArcWith(FQuat::Identity) first.
 	 */
 	CORE_API TQuat<T> Log() const;
 
@@ -489,7 +498,13 @@ public:
 	 * the shortest possible rotation angle
 	 */
 	void EnforceShortestArcWith(const TQuat<T>& OtherQuat);
-	
+
+	/**
+	 * Returns the version of this quaternion that represents the shortest rotation angle 
+	 * to the other quaternion
+	 */
+	TQuat<T> GetShortestArcWith(const TQuat<T>& OtherQuat) const;
+
 	/** Get the forward direction (X axis) after it has been rotated by this Quaternion. */
 	FORCEINLINE TVector<T> GetAxisX() const;
 
@@ -1248,6 +1263,13 @@ FORCEINLINE void TQuat<T>::EnforceShortestArcWith(const TQuat<T>& OtherQuat)
 	W *= Bias;
 }
 
+template<typename T>
+FORCEINLINE TQuat<T> TQuat<T>::GetShortestArcWith(const TQuat<T>& OtherQuat) const
+{
+	TQuat<T> Result(*this);
+	Result.EnforceShortestArcWith(OtherQuat);
+	return Result;
+}
 
 template<typename T>
 FORCEINLINE TVector<T> TQuat<T>::GetAxisX() const

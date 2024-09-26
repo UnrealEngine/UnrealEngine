@@ -1207,11 +1207,10 @@ bool UPhysicsControlComponent::SetControlTargetOrientation(
 	{
 		if (AngularVelocityDeltaTime != 0)
 		{
-			FQuat OldQ = Record->ControlTarget.TargetOrientation.Quaternion();
+			const FQuat OldQ = Record->ControlTarget.TargetOrientation.Quaternion();
 			const FQuat OrientationQ = Orientation.Quaternion();
-			OldQ.EnforceShortestArcWith(OrientationQ);
 			// Note that quats multiply in the opposite order to TMs
-			const FQuat DeltaQ = OrientationQ * OldQ.Inverse();
+			const FQuat DeltaQ = (OrientationQ * OldQ.Inverse()).GetShortestArcWith(FQuat::Identity);
 			Record->ControlTarget.TargetAngularVelocity =
 				DeltaQ.ToRotationVector() / (UE_TWO_PI * AngularVelocityDeltaTime);
 		}
@@ -1358,12 +1357,10 @@ bool UPhysicsControlComponent::SetControlTargetPoses(
 
 		if (VelocityDeltaTime != 0)
 		{
-			FQuat OldQ = Record->ControlTarget.TargetOrientation.Quaternion();
-			OldQ.EnforceShortestArcWith(OrientationQ);
+			const FQuat OldQ = Record->ControlTarget.TargetOrientation.Quaternion();
 			// Note that quats multiply in the opposite order to TMs
-			FQuat DeltaQ = OrientationQ * OldQ.Inverse();
-			Record->ControlTarget.TargetAngularVelocity =
-				DeltaQ.ToRotationVector() / (UE_TWO_PI * VelocityDeltaTime);
+			FQuat DeltaQ = (OrientationQ * OldQ.Inverse()).GetShortestArcWith(FQuat::Identity);
+			Record->ControlTarget.TargetAngularVelocity = DeltaQ.ToRotationVector() / (UE_TWO_PI * VelocityDeltaTime);
 
 			Record->ControlTarget.TargetVelocity =
 				(Position - Record->ControlTarget.TargetPosition) / VelocityDeltaTime;
