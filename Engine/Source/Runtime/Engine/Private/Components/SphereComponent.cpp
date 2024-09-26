@@ -199,8 +199,8 @@ FPrimitiveSceneProxy* USphereComponent::CreateSceneProxy()
 
 FCollisionShape USphereComponent::GetCollisionShape(float Inflation) const
 {
-	const float Radius = FMath::Max(0.f, GetScaledSphereRadius() + Inflation);
-	return FCollisionShape::MakeSphere(Radius);
+	const float Radius = GetScaledSphereRadius();
+	return FCollisionShape::MakeSphere(Radius).Inflate(Inflation);
 }
 
 bool USphereComponent::AreSymmetricRotations(const FQuat& A, const FQuat& B, const FVector& Scale3D) const

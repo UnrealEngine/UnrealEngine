@@ -2696,14 +2696,7 @@ bool UPrimitiveComponent::ShouldComponentIgnoreHitResult(FHitResult const& TestH
 FCollisionShape UPrimitiveComponent::GetCollisionShape(float Inflation) const
 {
 	// This is intended to be overridden by shape classes, so this is a simple, large bounding shape.
-	FVector Extent = Bounds.BoxExtent + Inflation;
-	if (Inflation < 0.f)
-	{
-		// Don't shrink below zero size.
-		Extent = Extent.ComponentMax(FVector::ZeroVector);
-	}
-
-	return FCollisionShape::MakeBox(Extent);
+	return FCollisionShape::MakeBox(Bounds.BoxExtent).Inflate(Inflation);
 }
 
 

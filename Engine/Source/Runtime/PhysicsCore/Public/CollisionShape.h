@@ -109,6 +109,31 @@ struct FCollisionShape
 		Capsule.HalfHeight = Extent.Z;
 	}
 
+	/** Utility function to set a shape from a type and extent */
+	void SetShape(const ECollisionShape::Type InShapeType, const FVector& Extent)
+	{
+		switch (InShapeType)
+		{
+		case ECollisionShape::Box:
+			{
+				SetBox(FVector3f(Extent));
+			}
+			break;
+		case ECollisionShape::Sphere:
+			{
+				SetSphere(static_cast<float>(Extent[0]));
+			}
+			break;
+		case ECollisionShape::Capsule:
+			{
+				SetCapsule(FVector3f(Extent));
+			}
+			break;
+		default:
+			ShapeType = InShapeType;
+		}
+	}
+
 	/** Return true if nearly zero. If so, it will back out and use line trace instead */
 	bool IsNearlyZero() const
 	{
@@ -118,7 +143,7 @@ struct FCollisionShape
 		{
 			return (Box.HalfExtentX <= FCollisionShape::MinBoxExtent() && Box.HalfExtentY <= FCollisionShape::MinBoxExtent() && Box.HalfExtentZ <= FCollisionShape::MinBoxExtent());
 		}
-		case  ECollisionShape::Sphere:
+		case ECollisionShape::Sphere:
 		{
 			return (Sphere.Radius <= FCollisionShape::MinSphereRadius());
 		}
@@ -141,7 +166,7 @@ struct FCollisionShape
 		{
 			return FVector(Box.HalfExtentX, Box.HalfExtentY, Box.HalfExtentZ);
 		}
-		case  ECollisionShape::Sphere:
+		case ECollisionShape::Sphere:
 		{
 			return FVector(Sphere.Radius, Sphere.Radius, Sphere.Radius);
 		}
@@ -184,6 +209,69 @@ struct FCollisionShape
 	const float GetCapsuleHalfHeight() const
 	{
 		return Capsule.HalfHeight;
+	}
+
+	FCollisionShape Inflate(const float Inflation) const
+	{
+		FCollisionShape InflatedShape;
+
+		if (Inflation == 0.f)
+		{
+			InflatedShape = *this;
+		}
+		else
+		{
+			// Don't shrink below zero size.
+			switch (ShapeType)
+			{
+			case ECollisionShape::Box:
+				{
+					const FVector3f InflatedExtent = FVector3f(Box.HalfExtentX + Inflation, Box.HalfExtentY + Inflation, Box.HalfExtentZ + Inflation).ComponentMax(FVector3f::ZeroVector);
+					InflatedShape.SetBox(InflatedExtent);
+				}
+				break;
+			case ECollisionShape::Sphere:
+				{
+					InflatedShape.SetSphere(FMath::Max(Sphere.Radius + Inflation, 0));
+				}
+				break;
+			case ECollisionShape::Capsule:
+				{
+					InflatedShape.SetCapsule(FMath::Max(Capsule.Radius + Inflation, 0), FMath::Max(Capsule.HalfHeight + Inflation, 0));
+				}
+				break;
+			default:
+				{
+					// do not inflate for unsupported shapes
+					InflatedShape = *this;
+				}
+			}
+		}
+
+		return InflatedShape;
+	}
+
+	FORCEINLINE FString ToString() const
+	{
+		switch (ShapeType)
+		{
+		case ECollisionShape::Box:
+			{
+				return FString::Printf(TEXT("Box=(X=%3.3f Y=%3.3f Z=%3.3f)"), Box.HalfExtentX, Box.HalfExtentY, Box.HalfExtentZ);
+			}
+		case ECollisionShape::Sphere:
+			{
+				return FString::Printf(TEXT("Sphere=(Radius=%3.3f)"), Sphere.Radius);
+			}
+		case ECollisionShape::Capsule:
+			{
+				return FString::Printf(TEXT("Capsule=(Radius=%3.3f HalfHeight=%3.3f)"), Capsule.Radius, Capsule.HalfHeight);
+			}
+		default:
+			{
+				return TEXT("Line");
+			}
+		}
 	}
 
 	/** Used by engine in multiple places. Since LineShape doesn't need any dimension, declare once and used by all codes. */

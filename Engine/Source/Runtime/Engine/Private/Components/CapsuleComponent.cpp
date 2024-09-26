@@ -238,9 +238,9 @@ bool UCapsuleComponent::IsZeroExtent() const
 
 FCollisionShape UCapsuleComponent::GetCollisionShape(float Inflation) const
 {
-	const float Radius = FMath::Max(0.f, GetScaledCapsuleRadius() + Inflation);
-	const float HalfHeight = FMath::Max(0.f, GetScaledCapsuleHalfHeight() + Inflation);
-	return FCollisionShape::MakeCapsule(Radius, HalfHeight);
+	const float Radius = GetScaledCapsuleRadius();
+	const float HalfHeight = GetScaledCapsuleHalfHeight();
+	return FCollisionShape::MakeCapsule(Radius, HalfHeight).Inflate(Inflation);
 }
 
 bool UCapsuleComponent::AreSymmetricRotations(const FQuat& A, const FQuat& B, const FVector& Scale3D) const

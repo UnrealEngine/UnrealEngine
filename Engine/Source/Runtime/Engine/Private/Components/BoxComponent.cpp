@@ -249,13 +249,7 @@ FPrimitiveSceneProxy* UBoxComponent::CreateSceneProxy()
 
 FCollisionShape UBoxComponent::GetCollisionShape(float Inflation) const
 {
-	FVector Extent = GetScaledBoxExtent() + Inflation;
-	if (Inflation < 0.f)
-	{
-		// Don't shrink below zero size.
-		Extent = Extent.ComponentMax(FVector::ZeroVector);
-	}
-
-	return FCollisionShape::MakeBox(Extent);
+	const FVector Extent = GetScaledBoxExtent();
+	return FCollisionShape::MakeBox(Extent).Inflate(Inflation);
 }
 

@@ -58,6 +58,15 @@ public:
 		: TCapsuleShape<T>(TVector<T>(From.Center), (T)From.Radius, TVector<T>(From.Orientation), (T)From.Length)
 	{
 	}
+
+	bool IsInside(const TVector<T>& In, T Tolerance = UE_KINDA_SMALL_NUMBER) const
+	{
+		const TVector<T> HalfLengthAxis = 0.5 * Length * Orientation;
+		const TVector<T> SegmentStart = Center - HalfLengthAxis;
+		const TVector<T> SegmentEnd = Center + HalfLengthAxis;
+		const TVector<T> Projection = FMath::ClosestPointOnSegment(In, SegmentStart, SegmentEnd);
+		return (Projection - In).SizeSquared() <= FMath::Square(Radius + Tolerance);
+	}
 };
 
 }	// namespace UE::Math

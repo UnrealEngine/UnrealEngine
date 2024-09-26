@@ -902,15 +902,8 @@ FCollisionShape UWidgetComponent::GetCollisionShape(float Inflation) const
 {
 	if ( Space != EWidgetSpace::Screen )
 	{
-		FVector BoxHalfExtent = ( FVector(0.01f, CurrentDrawSize.X * 0.5f, CurrentDrawSize.Y * 0.5f) * GetComponentTransform().GetScale3D() ) + Inflation;
-
-		if ( Inflation < 0.0f )
-		{
-			// Don't shrink below zero size.
-			BoxHalfExtent = BoxHalfExtent.ComponentMax(FVector::ZeroVector);
-		}
-
-		return FCollisionShape::MakeBox(BoxHalfExtent);
+		const FVector BoxHalfExtent = ( FVector(0.01f, CurrentDrawSize.X * 0.5f, CurrentDrawSize.Y * 0.5f) * GetComponentTransform().GetScale3D() );
+		return FCollisionShape::MakeBox(BoxHalfExtent).Inflate(Inflation);
 	}
 	else
 	{
