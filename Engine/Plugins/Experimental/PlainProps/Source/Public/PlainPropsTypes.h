@@ -20,6 +20,12 @@ inline constexpr SIZE_T SizeOf(ELeafWidth Width)
 	return SIZE_T(1) << static_cast<uint32>(Width);
 }
 
+inline ELeafWidth WidthOf(SIZE_T Size)
+{
+	check(Size == 1 || Size == 2 || Size == 4 || Size == 8);
+	return static_cast<ELeafWidth>(FMath::FloorLog2NonZero_64(Size));
+}
+
 inline SIZE_T SizeOf(ERangeSizeType Width)
 {
 	check(Width != ERangeSizeType::Uni);
