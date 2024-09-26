@@ -487,8 +487,10 @@ void LightGridInjectionCS(
 #define SUPPORT_CONTACT_SHADOWS 0
 #include "/Engine/Private/ShaderPrint.ush"
 #include "ColorMap.ush"
+#include "ScreenPass.ush"
 
 Texture2D<float4> DepthTexture;
+FScreenTransform ScreenToPrimaryScreenPos;
 uint DebugMode;
 uint MaxThreshold;
 
@@ -502,12 +504,11 @@ void DebugLightGridPS(
 
 	const uint EyeIndex = 0;
 	const uint2 PixelPos = SVPos.xy;
-	const uint2 LocalPixelPos = (SVPos.xy - ResolvedView.ViewRectMin.xy);
 
-	// Using View.ViewResolutionFraction to maintain a good look under any dynamic resolution factor.
-	const uint2 PixelPosDynRes = float2(PixelPos) * View.ViewResolutionFraction;
-	const uint2 LocalPixelPosDynRes = float2(LocalPixelPos) * View.ViewResolutionFraction;
-	const uint2 LocalPixelPosDynRes2 = float2(LocalPixelPos+1) * View.ViewResolutionFraction;
+	const float2 PixelPosDynRes = ApplyScreenTransform(PixelPos, ScreenToPrimaryScreenPos);
+	const float2 PixelPosDynRes2 = ApplyScreenTransform(PixelPos + 1, ScreenToPrimaryScreenPos);
+	const uint2 LocalPixelPosDynRes = (PixelPosDynRes.xy - ResolvedView.ViewRectMin.xy);
+	const uint2 LocalPixelPosDynRes2 = (PixelPosDynRes2.xy - ResolvedView.ViewRectMin.xy);
 
 	if (any(LocalPixelPosDynRes >= uint2(ResolvedView.ViewSizeAndInvSize.xy)))
 	{
@@ -564,7 +565,11 @@ void DebugLightGridPS(
 	{
 		OutLuminanceTransmittance.a   = 0.0f;
 		OutLuminanceTransmittance.rgb = GetHSVDebugColor(float(DebugNumLightsInGridCell) / MaxThreshold);
-		PrintSmallUint(PixelPos, OutLuminanceTransmittance.rgb, float3(0.1, 0.1, 0.1), (TileTopLeftPixelCoord + TileSize/2) / View.ViewResolutionFraction, float(DebugNumLightsInGridCell));
+
+		int2 TextTopLeftPosition = (TileTopLeftPixelCoord + TileSize / 2);
+		TextTopLeftPosition = (TextTopLeftPosition - ScreenToPrimaryScreenPos.zw) / ScreenToPrimaryScreenPos.xy; // invert ScreenToPrimaryScreenPos transform
+
+		PrintSmallUint(PixelPos, OutLuminanceTransmittance.rgb, float3(0.1, 0.1, 0.1), TextTopLeftPosition, float(DebugNumLightsInGridCell));
 	}
 
 	if ((TileTopLeftPixelCoord.x <= LocalPixelPosDynRes.x && TileTopLeftPixelCoord2.x >= LocalPixelPosDynRes.x)
