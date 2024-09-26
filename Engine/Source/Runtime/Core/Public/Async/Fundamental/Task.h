@@ -664,25 +664,4 @@ namespace LowLevelTasks
 		FPackedData LocalPackedData = PackedData.load(std::memory_order_relaxed);
 		return { LocalPackedData.GetDebugName(), LocalPackedData.GetPriority(), LocalPackedData.GetFlags() };
 	}
-
-	enum class UE_DEPRECATED(5.4, "This was meant for internal use only and will be removed") ESleepState
-	{
-		Affinity,
-		Running,
-		Drowsing,
-		Sleeping,
-	};
-
-	/*
-	* the struct is naturally 64 bytes aligned, the extra alignment just 
-	* re-enforces this assumption and will error if it changes in the future
-	*/
-	struct UE_DEPRECATED(5.4, "This was meant for internal use only and will be removed") alignas(64) FSleepEvent
-	{
-		FEventRef SleepEvent;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		std::atomic<ESleepState> SleepState { ESleepState::Running };
-		std::atomic<FSleepEvent*> Next { nullptr };
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	};
 }

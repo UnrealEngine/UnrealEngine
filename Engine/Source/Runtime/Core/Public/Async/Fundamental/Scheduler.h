@@ -139,10 +139,6 @@ namespace LowLevelTasks
 		// returns true if the current thread execution is in the context of busy-waiting
 		CORE_API static bool IsBusyWaiting();
 
-		// returns the AffinityIndex of the thread LocalQueue
-		UE_DEPRECATED(5.4, "This method will be removed.")
-		CORE_API static uint32 GetAffinityIndex();
-
 	protected:
 		inline static bool IsBackgroundWorker()
 		{
@@ -180,9 +176,6 @@ namespace LowLevelTasks
 
 		//try to launch the task, the return value will specify if the task was in the ready state and has been launched
 		inline bool TryLaunch(FTask& Task, EQueuePreference QueuePreference = EQueuePreference::DefaultPreference, bool bWakeUpWorker = true);
-
-		UE_DEPRECATED(5.4, "Use TryLaunch instead")
-		inline bool TryLaunchAffinity(FTask& Task, uint32 AffinityIndex);
 
 		//tries to do some work until the Task is completed
 		template<typename TaskType>
@@ -371,12 +364,6 @@ namespace LowLevelTasks
 			return true;
 		}
 		return false;
-	}
-
-	inline bool FScheduler::TryLaunchAffinity(FTask& Task, uint32 AffinityIndex)
-	{
-		// Redirect until we remove the deprecated function.
-		return FScheduler::Get().TryLaunch(Task);
 	}
 
 	inline uint32 FScheduler::GetNumWorkers() const
