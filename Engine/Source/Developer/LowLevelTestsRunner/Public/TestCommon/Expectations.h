@@ -33,7 +33,7 @@ namespace
 	{
 		if (Value.GetData())
 		{
-			return FString::Printf(TEXT("\"%.*hs\""), Value.Len(), Value.GetData());
+			return FString::Printf(TEXT("\"%s\""), *WriteToString<128>(Value));
 		}
 		else
 		{
@@ -96,7 +96,7 @@ namespace
 	{
 		if (Actual != Expected)
 		{
-			FAIL_CHECK(FString::Printf(TEXT("Expected '%s' to be %" "Iu" ", but it was %" "Iu" "."), What, Expected, Actual));
+			FAIL_CHECK(FString::Printf(TEXT("Expected '%s' to be %zu, but it was %zu."), What, Expected, Actual));
 			return false;
 		}
 		return true;

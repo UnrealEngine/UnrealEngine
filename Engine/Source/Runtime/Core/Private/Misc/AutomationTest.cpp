@@ -1608,7 +1608,7 @@ FString FAutomationTestBase::GetStringValueToDisplay(FUtf8StringView Value) cons
 {
 	if (Value.GetData())
 	{
-		return FString::Printf(TEXT("\"%.*hs\""), Value.Len(), Value.GetData());
+		return FString::Printf(TEXT("\"%s\""), *WriteToString<128>(Value));
 	}
 	else
 	{
