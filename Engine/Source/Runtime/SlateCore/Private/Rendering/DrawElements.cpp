@@ -81,7 +81,7 @@ void FSlateWindowElementList::StartMergeRenderBatches()
 	{
 		MergeBatchDataTask = UE::Tasks::Launch(TEXT("Slate::MergeRenderBatches"), [this]
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE("Slate::MergeRenderBatches")
+			TRACE_CPUPROFILER_EVENT_SCOPE(Slate::MergeRenderBatches);
 			BatchData.MergeRenderBatches();
 			BatchDataHDR.MergeRenderBatches();
 		});

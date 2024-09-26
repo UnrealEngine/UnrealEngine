@@ -408,7 +408,7 @@ namespace Chaos::Softs
 
 		void ModifyDmInverseFromFiberLength(const int32 e, const T L, const PMatrix<T, 3, 3>& MFiberDir, const T ContractionVolumeScale) const
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(TEXT("STAT_ChaosXPBDCorotatedModifyDmInverseFromFiberLength"));
+			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDCorotatedModifyDmInverseFromFiberLength);
 			PMatrix<T, 3, 3> DmInv = ElementDmInvSave(e);
 			if (L < 1)
 			{

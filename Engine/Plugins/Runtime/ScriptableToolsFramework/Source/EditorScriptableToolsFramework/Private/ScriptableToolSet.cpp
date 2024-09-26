@@ -60,7 +60,7 @@ void UScriptableToolSet::HandleAssetCanDelete(const TArray<UObject*>& InObjectsT
 
 void UScriptableToolSet::ReinitializeScriptableTools(FPreToolsLoadedDelegate PreDelegate, FToolsLoadedDelegate PostDelegate, FToolsLoadingUpdateDelegate UpdateDelegate, FScriptableToolGroupSet* TagsToFilter)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(TEXT("UScriptableToolSet::ReinitializeScriptableTools"))
+	TRACE_CPUPROFILER_EVENT_SCOPE(UScriptableToolSet::ReinitializeScriptableTools)
 
 	if (bActiveLoading)
 	{
@@ -151,7 +151,7 @@ void UScriptableToolSet::ForEachScriptableTool(
 
 void UScriptableToolSet::PostToolLoad(FToolsLoadedDelegate Delegate, TArray< FSoftObjectPath > ObjectsLoaded, TSharedPtr<FScriptableToolGroupSet> TagsToFilter)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(TEXT("UScriptableToolSet::PostToolLoad"))
+	TRACE_CPUPROFILER_EVENT_SCOPE(UScriptableToolSet::PostToolLoad)
 
 	TSet<UClass*> PotentialToolClasses;
 	UClass* ScriptableToolClass = UScriptableInteractiveTool::StaticClass();
