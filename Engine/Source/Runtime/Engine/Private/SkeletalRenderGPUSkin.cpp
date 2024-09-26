@@ -191,20 +191,17 @@ void FMorphVertexBuffer::ReleaseRHI()
 /*-----------------------------------------------------------------------------
 FMorphVertexBufferPool
 -----------------------------------------------------------------------------*/
-void FMorphVertexBufferPool::InitResources(const FName& OwnerName)
+void FMorphVertexBufferPool::InitResources(FName OwnerName)
 {
 	// InitResources may be called again when morph vertex data is persisted during render state re-creation.
 	if (!bInitializedResources)
 	{
-		MorphVertexBuffers[0].SetOwnerName(OwnerName);
-		MorphVertexBuffers[1].SetOwnerName(OwnerName);
-
 		check(!MorphVertexBuffers[0].VertexBufferRHI.IsValid());
 		check(!MorphVertexBuffers[1].VertexBufferRHI.IsValid());
-		BeginInitResource(&MorphVertexBuffers[0], &UE::RenderCommandPipe::SkeletalMesh);
+		BeginInitResource(OwnerName, &MorphVertexBuffers[0], &UE::RenderCommandPipe::SkeletalMesh);
 		if (bDoubleBuffer)
 		{
-			BeginInitResource(&MorphVertexBuffers[1], &UE::RenderCommandPipe::SkeletalMesh);
+			BeginInitResource(OwnerName, &MorphVertexBuffers[1], &UE::RenderCommandPipe::SkeletalMesh);
 		}
 
 		bInitializedResources = true;

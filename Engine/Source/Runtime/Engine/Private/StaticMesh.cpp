@@ -1268,13 +1268,6 @@ void FStaticMeshVertexBuffers::InitFromDynamicVertex(FRHICommandListBase* RHICmd
 	}
 };
 
-void FStaticMeshVertexBuffers::SetOwnerName(const FName& OwnerName)
-{
-	PositionVertexBuffer.SetOwnerName(OwnerName);
-	StaticMeshVertexBuffer.SetOwnerName(OwnerName);
-	ColorVertexBuffer.SetOwnerName(OwnerName);
-}
-
 FStaticMeshLODResources::FStaticMeshLODResources(bool bAddRef)
 	: CardRepresentationData(nullptr)
 	, MaxDeviation(0.0f)
@@ -1362,46 +1355,40 @@ void FStaticMeshLODResources::InitResources(UStaticMesh* Parent, int32 LODIndex)
 		UpdateIndexMemoryStats<true>();
 	}
 
-	IndexBuffer.SetOwnerName(OwnerName);
-	BeginInitResource(&IndexBuffer);
+	BeginInitResource(OwnerName, &IndexBuffer);
+
 	if(bHasWireframeIndices)
 	{
-		AdditionalIndexBuffers->WireframeIndexBuffer.SetOwnerName(OwnerName);
-		BeginInitResource(&AdditionalIndexBuffers->WireframeIndexBuffer);
+		BeginInitResource(OwnerName, &AdditionalIndexBuffers->WireframeIndexBuffer);
 	}
-	VertexBuffers.StaticMeshVertexBuffer.SetOwnerName(OwnerName);
-	BeginInitResource(&VertexBuffers.StaticMeshVertexBuffer);
-	VertexBuffers.PositionVertexBuffer.SetOwnerName(OwnerName);
-	BeginInitResource(&VertexBuffers.PositionVertexBuffer);
+
+	BeginInitResource(OwnerName, &VertexBuffers.StaticMeshVertexBuffer);
+	BeginInitResource(OwnerName, &VertexBuffers.PositionVertexBuffer);
+
 	if(bHasColorVertexData)
 	{
-		VertexBuffers.ColorVertexBuffer.SetOwnerName(OwnerName);
-		BeginInitResource(&VertexBuffers.ColorVertexBuffer);
+		BeginInitResource(OwnerName, &VertexBuffers.ColorVertexBuffer);
 	}
 
 	if (bHasReversedIndices)
 	{
-		AdditionalIndexBuffers->ReversedIndexBuffer.SetOwnerName(OwnerName);
-		BeginInitResource(&AdditionalIndexBuffers->ReversedIndexBuffer);
+		BeginInitResource(OwnerName, &AdditionalIndexBuffers->ReversedIndexBuffer);
 	}
 
 	if (bHasDepthOnlyIndices)
 	{
-		DepthOnlyIndexBuffer.SetOwnerName(OwnerName);
-		BeginInitResource(&DepthOnlyIndexBuffer);
+		BeginInitResource(OwnerName, &DepthOnlyIndexBuffer);
 	}
 
 	if (bHasReversedDepthOnlyIndices)
 	{
-		AdditionalIndexBuffers->ReversedDepthOnlyIndexBuffer.SetOwnerName(OwnerName);
-		BeginInitResource(&AdditionalIndexBuffers->ReversedDepthOnlyIndexBuffer);
+		BeginInitResource(OwnerName, &AdditionalIndexBuffers->ReversedDepthOnlyIndexBuffer);
 	}
 
 	if (Parent && Parent->bSupportGpuUniformlyDistributedSampling && Parent->bSupportUniformlyDistributedSampling && (AreaWeightedSampler.GetNumEntries() > 0))
 	{
 		AreaWeightedSectionSamplersBuffer.Init(&AreaWeightedSectionSamplers);
-		AreaWeightedSectionSamplersBuffer.SetOwnerName(OwnerName);
-		BeginInitResource(&AreaWeightedSectionSamplersBuffer);
+		BeginInitResource(OwnerName, &AreaWeightedSectionSamplersBuffer);
 	}
 
 	if (Parent && !Parent->bSupportRayTracing)
@@ -1626,12 +1613,9 @@ void FStaticMeshRayTracingProxyLOD::InitResources(UStaticMesh* Parent, int32 LOD
 
 	if (bOwnsBuffers)
 	{
-		IndexBuffer->SetOwnerName(OwnerName);
-		BeginInitResource(IndexBuffer);
-		VertexBuffers->StaticMeshVertexBuffer.SetOwnerName(OwnerName);
-		BeginInitResource(&VertexBuffers->StaticMeshVertexBuffer);
-		VertexBuffers->PositionVertexBuffer.SetOwnerName(OwnerName);
-		BeginInitResource(&VertexBuffers->PositionVertexBuffer);
+		BeginInitResource(OwnerName, IndexBuffer);
+		BeginInitResource(OwnerName, &VertexBuffers->StaticMeshVertexBuffer);
+		BeginInitResource(OwnerName, &VertexBuffers->PositionVertexBuffer);
 
 		// todo: support ColorVertexBuffer
 	}

@@ -329,7 +329,7 @@ public:
 		}
 	}
 
-	void InitResources(const FName& OwnerName);
+	void InitResources(FName OwnerName);
 	void ReleaseResources();
 	SIZE_T GetResourceSize() const;
 	void EnableDoubleBuffer(FRHICommandListBase& RHICmdList);

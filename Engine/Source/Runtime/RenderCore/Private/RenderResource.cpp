@@ -212,11 +212,6 @@ void FRenderResource::ReleaseResource()
 	}
 }
 
-void FRenderResource::UpdateRHI()
-{
-	UpdateRHI(FRHICommandListImmediate::Get());
-}
-
 void FRenderResource::UpdateRHI(FRHICommandListBase& RHICmdList)
 {
 	if (IsInitialized() && GIsRHIInitialized)
@@ -277,22 +272,6 @@ FBufferRHIRef FRenderResource::CreateRHIBufferInternal(
 
 	Buffer->SetOwnerName(InOwnerName);
 	return Buffer;
-}
-
-void FRenderResource::SetOwnerName(const FName& InOwnerName)
-{
-#if RHI_ENABLE_RESOURCE_INFO
-	OwnerName = InOwnerName;
-#endif
-}
-
-FName FRenderResource::GetOwnerName() const
-{
-#if RHI_ENABLE_RESOURCE_INFO
-	return OwnerName;
-#else
-	return NAME_None;
-#endif
 }
 
 void BeginInitResource(FRenderResource* Resource, FRenderCommandPipe* RenderCommandPipe)

@@ -658,18 +658,17 @@ FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy(
 			if (Vertices.Num() > 0)
 			{
 #if RHI_ENABLE_RESOURCE_INFO
-				FName Name = FName(TEXT("FLandscapeHeightfieldCollisionComponentSceneProxy ") + GetOwnerName().ToString());
-				VertexBuffers.SetOwnerName(Name);
-				IndexBuffer.SetOwnerName(Name);
-				VertexFactory.SetOwnerName(Name);
+				const FName OwnerName(TEXT("FLandscapeHeightfieldCollisionComponentSceneProxy ") + GetOwnerName().ToString());
+#else
+				const FName OwnerName = NAME_None;
 #endif
 
 				VertexBuffers.InitFromDynamicVertex(&VertexFactory, Vertices);
-				BeginInitResource(&VertexBuffers.PositionVertexBuffer);
-				BeginInitResource(&VertexBuffers.StaticMeshVertexBuffer);
-				BeginInitResource(&VertexBuffers.ColorVertexBuffer);
-				BeginInitResource(&IndexBuffer);
-				BeginInitResource(&VertexFactory);
+				BeginInitResource(OwnerName, &VertexBuffers.PositionVertexBuffer);
+				BeginInitResource(OwnerName, &VertexBuffers.StaticMeshVertexBuffer);
+				BeginInitResource(OwnerName, &VertexBuffers.ColorVertexBuffer);
+				BeginInitResource(OwnerName, &IndexBuffer);
+				BeginInitResource(OwnerName, &VertexFactory);
 
 				WireframeMaterialInstance.Reset(new FColoredMaterialRenderProxy(
 					GEngine->WireframeMaterial ? GEngine->WireframeMaterial->GetRenderProxy() : nullptr,

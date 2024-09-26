@@ -317,8 +317,10 @@ struct FStaticMeshVertexBuffers
 {
 	/** The buffer containing vertex data. */
 	FStaticMeshVertexBuffer StaticMeshVertexBuffer;
+
 	/** The buffer containing the position vertex data. */
 	FPositionVertexBuffer PositionVertexBuffer;
+
 	/** The buffer containing the vertex color data. */
 	FColorVertexBuffer ColorVertexBuffer;
 
@@ -369,7 +371,14 @@ struct FStaticMeshVertexBuffers
 		InitModelVF(nullptr, nullptr, VertexFactory);
 	}
 
-	void ENGINE_API SetOwnerName(const FName& OwnerName);
+	void SetOwnerName(FName OwnerName)
+	{
+#if RHI_ENABLE_RESOURCE_INFO
+		PositionVertexBuffer.SetOwnerName(OwnerName);
+		StaticMeshVertexBuffer.SetOwnerName(OwnerName);
+		ColorVertexBuffer.SetOwnerName(OwnerName);
+#endif
+	}
 
 private:
 	void ENGINE_API InitWithDummyData(FRHICommandListBase* RHICmdList, FRenderCommandPipe* RenderCommandPipe, FLocalVertexFactory* VertexFactory, uint32 NumVertices, uint32 NumTexCoords, uint32 LightMapIndex);
