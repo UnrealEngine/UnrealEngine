@@ -251,6 +251,7 @@ FShaderType::FShaderType(
 #if WITH_EDITOR
 	ModifyCompilationEnvironmentType InModifyCompilationEnvironmentRef,
 	ValidateCompiledResultType InValidateCompiledResultRef,
+	GetOverrideJobPriorityType InGetOverrideJobPriorityRef,
 #endif // WITH_EDITOR
 	uint32 InTypeSize,
 	const FShaderParametersMetadata* InRootParametersMetadata
@@ -275,6 +276,7 @@ FShaderType::FShaderType(
 #if WITH_EDITOR
 	ModifyCompilationEnvironmentRef(InModifyCompilationEnvironmentRef),
 	ValidateCompiledResultRef(InValidateCompiledResultRef),
+	GetOverrideJobPriorityRef(InGetOverrideJobPriorityRef),
 #endif // WITH_EDITOR
 	RootParametersMetadata(InRootParametersMetadata),
 	GlobalListLink(this)
@@ -516,6 +518,11 @@ void FShaderType::ModifyCompilationEnvironment(const FShaderPermutationParameter
 bool FShaderType::ValidateCompiledResult(EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutError) const
 {
 	return (*ValidateCompiledResultRef)(Platform, ParameterMap, OutError);
+}
+
+EShaderCompileJobPriority FShaderType::GetOverrideJobPriority() const
+{
+	return (*GetOverrideJobPriorityRef)();
 }
 
 void FShaderType::UpdateReferencedUniformBufferNames(const TMap<FString, TArray<const TCHAR*>>& ShaderFileToUniformBufferVariables)

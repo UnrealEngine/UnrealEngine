@@ -1034,6 +1034,12 @@ class FDeferredLightPS : public FGlobalShader
 		}
 	}
 
+	static EShaderCompileJobPriority GetOverrideJobPriority()
+	{
+		// FDeferredLightPS *can* take up to 11s
+		return EShaderCompileJobPriority::ExtraHigh;
+	}
+
 	void SetParameters(FRHIBatchedShaderParameters& BatchedParameters, const FDeferredLightUniformStruct& DeferredLightUniformsValue)
 	{
 		SetUniformBufferParameterImmediate(BatchedParameters, GetUniformBufferParameter<FDeferredLightUniformStruct>(), DeferredLightUniformsValue);

@@ -879,6 +879,12 @@ class FTSRRejectShadingCS : public FTSRConvolutionNetworkShader
 			PermutationVector.Get<FTSRConvolutionNetworkShader::FPermutationDomain>(),
 			OutEnvironment);
 	}
+
+	static EShaderCompileJobPriority GetOverrideJobPriority()
+	{
+		// FTSRRejectShadingCS takes up to 40s on average
+		return EShaderCompileJobPriority::ExtraHigh;
+	}
 }; // class FTSRRejectShadingCS
 
 class FTSRSpatialAntiAliasingCS : public FTSRShader

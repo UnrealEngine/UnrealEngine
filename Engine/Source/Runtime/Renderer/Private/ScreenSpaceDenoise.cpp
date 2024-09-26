@@ -1174,6 +1174,12 @@ class FSSDTemporalAccumulationCS : public FGlobalShader
 		OutEnvironment.CompilerFlags.Add(CFLAG_ForceOptimization);
 	}
 
+	static EShaderCompileJobPriority GetOverrideJobPriority()
+	{
+		// FSSDTemporalAccumulationCS takes up to 23s on average
+		return EShaderCompileJobPriority::ExtraHigh;
+	}
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_SCALAR_ARRAY(int32, bCameraCut, [IScreenSpaceDenoiser::kMaxBatchSize])
 		SHADER_PARAMETER(float, HistoryPreExposureCorrection)

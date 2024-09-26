@@ -1731,7 +1731,7 @@ int32 FShaderJobCache::GetPendingJobs(EShaderCompilerWorkerType InWorkerType, ES
 		OutJobs.Add(&Job);
 
 		// get a random number of jobs to skip (if we can). We're skipping after taking the first job so we can ensure that we always take the latest job into the batch
-		if (MaxJobsWeCanSkipOver > 0)
+		if (MaxJobsWeCanSkipOver > 0 && InPriority < EShaderCompileJobPriority::High)
 		{
 			int32 NumJobsToSkipOver = FMath::RandHelper(MaxJobsWeCanSkipOver + 1);
 			while (NumJobsToSkipOver > 0 && It)

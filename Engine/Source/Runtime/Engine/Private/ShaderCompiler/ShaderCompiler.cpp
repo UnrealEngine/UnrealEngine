@@ -884,7 +884,7 @@ FShaderCompilingManager::FShaderCompilingManager() :
 
 		// Only force-local jobs are guaranteed to stay on the local machine. Going wide with High priority jobs is important for the startup times,
 		// since special materials use High priority. Possibly the partition by priority is too rigid in general.
-		RemoteCompileThread->SetPriorityRange(EShaderCompileJobPriority::Low, EShaderCompileJobPriority::High);
+		RemoteCompileThread->SetPriorityRange(EShaderCompileJobPriority::Low, EShaderCompileJobPriority::ExtraHigh);
 		LocalThread->SetPriorityRange(EShaderCompileJobPriority::Normal, EShaderCompileJobPriority::ForceLocal);
 		Threads.Add(MoveTemp(RemoteCompileThread));
 	}
@@ -1437,7 +1437,7 @@ bool FShaderCompilingManager::IsCompilingShaderMap(uint32 Id)
 	return false;
 }
 
-FShaderCompileJob* FShaderCompilingManager::PrepareShaderCompileJob(uint32 Id, const FShaderCompileJobKey& Key, EShaderCompileJobPriority Priority)
+FShaderCompileJob* FShaderCompilingManager::PrepareShaderCompileJob(uint32 Id, const FShaderCompileJobKey& Key, EShaderCompileJobPriority InPriority)
 {
 	// don't allow any jobs if not allowed
 	if (!AllowShaderCompiling())
@@ -1445,10 +1445,15 @@ FShaderCompileJob* FShaderCompilingManager::PrepareShaderCompileJob(uint32 Id, c
 		return nullptr;
 	}
 
-	return AllJobs.PrepareJob(Id, Key, Priority);
+	// Check if shader type overrides job priority
+	check(Key.ShaderType != nullptr);
+	const EShaderCompileJobPriority OverrideJobPriority = Key.ShaderType->GetOverrideJobPriority();
+	const EShaderCompileJobPriority JobPriority = (OverrideJobPriority < EShaderCompileJobPriority::Num ? FMath::Max(OverrideJobPriority, InPriority) : InPriority);
+
+	return AllJobs.PrepareJob(Id, Key, JobPriority);
 }
 
-FShaderPipelineCompileJob* FShaderCompilingManager::PreparePipelineCompileJob(uint32 Id, const FShaderPipelineCompileJobKey& Key, EShaderCompileJobPriority Priority)
+FShaderPipelineCompileJob* FShaderCompilingManager::PreparePipelineCompileJob(uint32 Id, const FShaderPipelineCompileJobKey& Key, EShaderCompileJobPriority InPriority)
 {
 	// don't allow any jobs if not allowed
 	if (!AllowShaderCompiling())
@@ -1456,7 +1461,16 @@ FShaderPipelineCompileJob* FShaderCompilingManager::PreparePipelineCompileJob(ui
 		return nullptr;
 	}
 
-	return AllJobs.PrepareJob(Id, Key, Priority);
+	// Check if shader types in pipeline override job priority and pick highest one
+	check(Key.ShaderPipeline != nullptr);
+	EShaderCompileJobPriority JobPriority = InPriority;
+	for (const FShaderType* ShaderType : Key.ShaderPipeline->GetStages())
+	{
+		const EShaderCompileJobPriority OverrideJobPriority = ShaderType->GetOverrideJobPriority();
+		JobPriority = (OverrideJobPriority < EShaderCompileJobPriority::Num ? FMath::Max(OverrideJobPriority, JobPriority) : JobPriority);
+	}
+
+	return AllJobs.PrepareJob(Id, Key, JobPriority);
 }
 
 void FShaderCompilingManager::ProcessFinishedJob(FShaderCommonCompileJob* FinishedJob)

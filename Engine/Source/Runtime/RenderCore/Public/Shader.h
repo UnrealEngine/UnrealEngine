@@ -878,6 +878,10 @@ public:
 	/** Can be overridden by FShader subclasses to determine whether compilation is valid. */
 	static bool ValidateCompiledResult(EShaderPlatform InPlatform, const FShaderParameterMap& InParameterMap, TArray<FString>& OutError) { return true; }
 
+	/** Can be overridden by FShader subclasses to set a custom job priority (EShaderCompileJobPriority)
+		or EShaderCompileJobPriority::None to ignore custom priority. This can only increase priority. */
+	static EShaderCompileJobPriority GetOverrideJobPriority() { return EShaderCompileJobPriority::None; }
+
 	/** Can be overriden by FShader subclasses to specify which raytracing payload should be used. This method is only called for raytracing shaders. */
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId) { return static_cast<ERayTracingPayloadType>(0); }
 
@@ -1270,6 +1274,7 @@ public:
 #if WITH_EDITOR
 	typedef void (*ModifyCompilationEnvironmentType)(const FShaderPermutationParameters&, FShaderCompilerEnvironment&);
 	typedef bool (*ValidateCompiledResultType)(EShaderPlatform, const FShaderParameterMap&, TArray<FString>&);
+	typedef EShaderCompileJobPriority(*GetOverrideJobPriorityType)();
 #endif // WITH_EDITOR
 
 	/** @return The global shader factory list. */
@@ -1307,6 +1312,7 @@ public:
 #if WITH_EDITOR
 		ModifyCompilationEnvironmentType InModifyCompilationEnvironmentRef,
 		ValidateCompiledResultType InValidateCompiledResultRef,
+		GetOverrideJobPriorityType InGetOverrideJobPriorityRef,
 #endif // WITH_EDITOR
 		uint32 InTypeSize,
 		const FShaderParametersMetadata* InRootParametersMetadata
@@ -1332,6 +1338,9 @@ public:
 	* @param OutError - List for appending validation errors.
 	*/
 	RENDERCORE_API bool ValidateCompiledResult(EShaderPlatform Platform, const FShaderParameterMap& ParameterMap, TArray<FString>& OutError) const;
+
+	/** Returns a custom compile job priority or EShaderCompileJobPriority::None to ignore the customization. */
+	RENDERCORE_API EShaderCompileJobPriority GetOverrideJobPriority() const;
 #endif // WITH_EDITOR
 
 	RENDERCORE_API ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId) const;
@@ -1533,6 +1542,7 @@ private:
 #if WITH_EDITOR
 	ModifyCompilationEnvironmentType ModifyCompilationEnvironmentRef;
 	ValidateCompiledResultType ValidateCompiledResultRef;
+	GetOverrideJobPriorityType GetOverrideJobPriorityRef;
 #endif
 	const FShaderParametersMetadata* const RootParametersMetadata;
 
@@ -1664,7 +1674,8 @@ struct FShaderCompiledShaderInitializerType
 #if WITH_EDITOR
 #define SHADER_TYPE_EDITOR_VTABLE(ShaderClass) \
 	, ShaderClass::ModifyCompilationEnvironmentImpl \
-	, ShaderClass::ValidateCompiledResult
+	, ShaderClass::ValidateCompiledResult \
+	, ShaderClass::GetOverrideJobPriority
 #else
 #define SHADER_TYPE_EDITOR_VTABLE(ShaderClass)
 #endif

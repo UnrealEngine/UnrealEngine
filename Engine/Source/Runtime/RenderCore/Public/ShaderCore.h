@@ -785,6 +785,35 @@ struct FShaderCodeResourceMasks
 	uint32 UAVMask; // Mask of UAVs bound
 };
 
+
+enum class EShaderCompileJobPriority : uint8
+{
+	None = 0xff,
+
+	Low = 0u,
+	Normal,
+	High,		// All global shaders have at least High priorty.
+	ExtraHigh,	// Above high priority for shaders known to be slow
+	ForceLocal, // Force shader to skip distributed build and compile on local machine
+	Num,
+};
+static constexpr int32 NumShaderCompileJobPriorities = (int32)EShaderCompileJobPriority::Num;
+
+inline const TCHAR* ShaderCompileJobPriorityToString(EShaderCompileJobPriority InPriority)
+{
+	switch (InPriority)
+	{
+	case EShaderCompileJobPriority::None: return TEXT("None");
+	case EShaderCompileJobPriority::Low: return TEXT("Low");
+	case EShaderCompileJobPriority::Normal: return TEXT("Normal");
+	case EShaderCompileJobPriority::High: return TEXT("High");
+	case EShaderCompileJobPriority::ExtraHigh: return TEXT("ExtraHigh");
+	case EShaderCompileJobPriority::ForceLocal: return TEXT("ForceLocal");
+	default: checkNoEntry(); return TEXT("");
+	}
+}
+
+
 // if this changes you need to make sure all shaders get invalidated
 enum class EShaderCodeFeatures : uint16
 {

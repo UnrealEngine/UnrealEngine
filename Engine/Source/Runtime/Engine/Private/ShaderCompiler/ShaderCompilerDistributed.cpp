@@ -302,13 +302,12 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 
 		for (int32 i = 0; i < PendingJobs.Num(); i++)
 		{
-			// Randomize the shader compile jobs a little.
+			if (PendingJobs[i]->Priority > EShaderCompileJobPriority::High)
 			{
-				int32 PickedUpIndex = FMath::RandRange(i, PendingJobs.Num() - 1);
-				if (i != PickedUpIndex)
-				{
-					Swap(PendingJobs[i], PendingJobs[PickedUpIndex]);
-				}
+				// Submit single job immediately if it has a higher priority than the default
+				TArray<FShaderCommonCompileJobPtr> SingleJobArray{ PendingJobs[i] };
+				DispatchShaderCompileJobsBatch(SingleJobArray);
+				continue;
 			}
 
 			// Avoid to have multiple of permutation of same global shader in same batch, to avoid pending on long shader compilation

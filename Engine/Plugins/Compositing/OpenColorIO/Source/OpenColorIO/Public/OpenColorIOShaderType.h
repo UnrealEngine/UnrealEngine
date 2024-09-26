@@ -78,6 +78,7 @@ public:
 #if WITH_EDITOR
 		ModifyCompilationEnvironmentType InModifyCompilationEnvironmentRef,
 		ValidateCompiledResultType InValidateCompiledResultRef,
+		GetOverrideJobPriorityType InGetOverrideJobPriorityRef,
 #endif // WITH_EDITOR
 		uint32 InTypeSize,
 		const FShaderParametersMetadata* InRootParametersMetadata = nullptr
@@ -92,6 +93,7 @@ public:
 #if WITH_EDITOR
 			InModifyCompilationEnvironmentRef,
 			InValidateCompiledResultRef,
+			InGetOverrideJobPriorityRef,
 #endif // WITH_EDITOR
 			InTypeSize,
 			InRootParametersMetadata)

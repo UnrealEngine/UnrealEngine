@@ -145,6 +145,12 @@ class FClusteredShadingPS : public FGlobalShader
 		// Occupancy is very poor on this shader - this helps a bit in the mean time
 		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 	}
+
+	static EShaderCompileJobPriority GetOverrideJobPriority()
+	{
+		// FClusteredShadingPS takes up to 11s on average
+		return EShaderCompileJobPriority::ExtraHigh;
+	}
 };
 
 IMPLEMENT_GLOBAL_SHADER(FClusteredShadingPS, "/Engine/Private/ClusteredDeferredShadingPixelShader.usf", "ClusteredShadingPixelShader", SF_Pixel);

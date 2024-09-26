@@ -165,6 +165,12 @@ public:
 		OutEnvironment.CompilerFlags.Add(CFLAG_CheckForDerivativeOps);
 	}
 
+	static EShaderCompileJobPriority GetOverrideJobPriority()
+	{
+		// FLumenCardCS takes up to 12s on average
+		return EShaderCompileJobPriority::ExtraHigh;
+	}
+
 	void SetPassParameters(FRHIBatchedShaderParameters& BatchedParameters, const FUintVector4& PassData, FRHIUniformBuffer* Outputs)
 	{
 		SetShaderValue(BatchedParameters, PassDataParam, PassData);
