@@ -3173,7 +3173,11 @@ void USmartObjectSubsystem::CreatePersistentCollectionFromDeprecatedData(UWorld&
 		NewCollection->SmartObjectContainer.Bounds = DeprecatedCollection.Bounds;
 		NewCollection->SmartObjectContainer.CollectionEntries = DeprecatedCollection.CollectionEntries;
 		NewCollection->SmartObjectContainer.RegisteredIdToObjectMap = DeprecatedCollection.RegisteredIdToObjectMap;
-		NewCollection->SmartObjectContainer.Definitions = DeprecatedCollection.Definitions;
+		NewCollection->SmartObjectContainer.DefinitionReferences.Reserve(DeprecatedCollection.Definitions.Num());
+		for (const USmartObjectDefinition* SmartObjectDefinition : DeprecatedCollection.Definitions)
+		{
+			NewCollection->SmartObjectContainer.DefinitionReferences.Add(FSmartObjectDefinitionReference(SmartObjectDefinition));
+		}
 		NewCollection->bUpdateCollectionOnSmartObjectsChange = DeprecatedCollection.bBuildCollectionAutomatically;
 	}
 }

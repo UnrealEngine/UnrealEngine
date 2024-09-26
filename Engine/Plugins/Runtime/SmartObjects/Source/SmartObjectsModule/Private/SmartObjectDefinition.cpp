@@ -592,6 +592,21 @@ void USmartObjectDefinition::PostLoad()
 	Validate();
 }
 
+uint64 USmartObjectDefinition::GetVariationParametersHash(const FInstancedPropertyBag& Parameters)
+{
+	if (UPropertyBag* ParametersBag = const_cast<UPropertyBag*>(Parameters.GetPropertyBagStruct()))
+	{
+		TArray<uint8> Data;
+		FMemoryWriter Writer(Data);
+		FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/true);
+		ParametersBag->SerializeItem(WriterProxy, const_cast<uint8*>(Parameters.GetValue().GetMemory()), /* Defaults */ nullptr);
+
+		return CityHash64(reinterpret_cast<const char*>(Data.GetData()), Data.Num());
+	}
+
+	return 0;
+}
+
 USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstancedPropertyBag& VariationParameters)
 {
 	// If no parameters, return this asset.
@@ -618,17 +633,12 @@ USmartObjectDefinition* USmartObjectDefinition::GetAssetVariation(const FInstanc
 	}
 
 	// Calculate hash of the parameters, will be used to look up an existing variation.
-	TArray<uint8> Data;
-    FMemoryWriter Writer(Data);
-    FObjectAndNameAsStringProxyArchive WriterProxy(Writer, /*bInLoadIfFindFails*/true);
-	VariationParametersBag->SerializeItem(WriterProxy, const_cast<uint8*>(VariationParameters.GetValue().GetMemory()), /* Defaults */ nullptr);
-
-	const uint64 VariationParametersHash = CityHash64((const char*)Data.GetData(), Data.Num());
+	const uint64 VariationParametersHash = GetVariationParametersHash(VariationParameters);
 
 	const FSmartObjectDefinitionAssetVariation* ExistingVariation = Variations.FindByPredicate([VariationParametersHash](const FSmartObjectDefinitionAssetVariation& Variation)
-	{
-		return Variation.ParametersHash == VariationParametersHash;
-	});
+		{
+			return Variation.ParametersHash == VariationParametersHash;
+		});
 	if (ExistingVariation)
 	{
 		return ExistingVariation->DefinitionAsset.Get();

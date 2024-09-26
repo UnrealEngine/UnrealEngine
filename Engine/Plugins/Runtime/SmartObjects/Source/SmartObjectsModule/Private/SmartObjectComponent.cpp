@@ -286,10 +286,7 @@ const USmartObjectDefinition* USmartObjectComponent::GetDefinition() const
 {
 	if (!CachedDefinitionAssetVariation)
 	{
-		if (USmartObjectDefinition* BaseDefinitionAsset = const_cast<USmartObjectDefinition*>(DefinitionRef.GetSmartObjectDefinition()))
-		{
-			CachedDefinitionAssetVariation = BaseDefinitionAsset->GetAssetVariation(DefinitionRef.GetParameters());
-		}
+		CachedDefinitionAssetVariation = DefinitionRef.GetAssetVariation();
 	}
 	
 	return CachedDefinitionAssetVariation;

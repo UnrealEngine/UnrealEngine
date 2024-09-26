@@ -5,6 +5,12 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectDefinitionReference)
 
+USmartObjectDefinition* FSmartObjectDefinitionReference::GetAssetVariation() const
+{
+	USmartObjectDefinition* BaseDefinitionAsset = const_cast<USmartObjectDefinition*>(GetSmartObjectDefinition());
+	return BaseDefinitionAsset != nullptr ? BaseDefinitionAsset->GetAssetVariation(GetParameters()) : nullptr;
+}
+
 void FSmartObjectDefinitionReference::SyncParameters()
 {
 	if (SmartObjectDefinition == nullptr)
@@ -16,7 +22,7 @@ void FSmartObjectDefinitionReference::SyncParameters()
 		// In editor builds, sync with overrides.
 		Parameters.MigrateToNewBagInstanceWithOverrides(SmartObjectDefinition->GetDefaultParameters(), PropertyOverrides);
 		
-		// Remove overrides that do not exists anymore
+		// Remove overrides that do not exist anymore
 		if (!PropertyOverrides.IsEmpty())
 		{
 			if (const UPropertyBag* Bag = Parameters.GetPropertyBagStruct())
@@ -117,4 +123,19 @@ bool FSmartObjectDefinitionReference::SerializeFromMismatchedTag(const FProperty
 	}
 	
 	return false;
+}
+
+uint32 GetTypeHash(const FSmartObjectDefinitionReference& DefinitionReference)
+{
+	const USmartObjectDefinition* Definition = DefinitionReference.GetSmartObjectDefinition();
+	if (Definition == nullptr)
+	{
+		return 0;
+	}
+
+	const uint32 AssetPathHash = GetTypeHash(FSoftObjectPath(Definition).GetAssetPathString());
+	const uint32 ParametersHash = GetTypeHash(USmartObjectDefinition::GetVariationParametersHash(DefinitionReference.GetParameters()));
+	const uint32 OverridesHash = GetTypeHash(DefinitionReference.PropertyOverrides);
+
+	return HashCombine(AssetPathHash, HashCombine(ParametersHash, OverridesHash));
 }

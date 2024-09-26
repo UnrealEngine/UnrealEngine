@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SmartObjectPersistentCollection.h"
+#include "Algo/RemoveIf.h"
 #include "Components/BillboardComponent.h"
 #include "Engine/Level.h"
 #include "Engine/Texture2D.h"
@@ -32,7 +33,7 @@ namespace UE::SmartObject
 }
 
 //----------------------------------------------------------------------//
-// FSmartObjectCollectionEntry 
+// FSmartObjectCollectionEntry
 //----------------------------------------------------------------------//
 FSmartObjectCollectionEntry::FSmartObjectCollectionEntry(const FSmartObjectHandle SmartObjectHandle, const USmartObjectComponent& SmartObjectComponent, const uint32 DefinitionIndex)
 	: Path(&SmartObjectComponent)
@@ -55,6 +56,44 @@ USmartObjectComponent* FSmartObjectCollectionEntry::GetComponent() const
 //----------------------------------------------------------------------//
 // FSmartObjectContainer
 //----------------------------------------------------------------------//
+FSmartObjectContainer::FSmartObjectContainer(UObject* InOwner): Owner(InOwner)
+{
+}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FSmartObjectContainer::~FSmartObjectContainer()
+{
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+FSmartObjectContainer& FSmartObjectContainer::operator=(const FSmartObjectContainer& Other)
+{
+	if (this == &Other)
+	{
+		return *this;
+	}
+	Bounds = Other.Bounds;
+	CollectionEntries = Other.CollectionEntries;
+	RegisteredIdToObjectMap = Other.RegisteredIdToObjectMap;
+	DefinitionReferences = Other.DefinitionReferences;
+	Owner = Other.Owner;
+	return *this;
+}
+
+FSmartObjectContainer& FSmartObjectContainer::operator=(FSmartObjectContainer&& Other)
+{
+	if (this == &Other)
+	{
+		return *this;
+	}
+	Bounds = MoveTemp(Other.Bounds);
+	CollectionEntries = MoveTemp(Other.CollectionEntries);
+	RegisteredIdToObjectMap = MoveTemp(Other.RegisteredIdToObjectMap);
+	DefinitionReferences = MoveTemp(Other.DefinitionReferences);
+	Owner = MoveTemp(Other.Owner);
+	return *this;
+}
+
 void FSmartObjectContainer::Append(const FSmartObjectContainer& Other)
 {
 	if (Other.IsEmpty())
@@ -67,10 +106,10 @@ void FSmartObjectContainer::Append(const FSmartObjectContainer& Other)
 
 	// append definitions and create a mapping
 	TArray<int32> DefinitionsMapping;
-	DefinitionsMapping.Reserve(Other.Definitions.Num());
-	for (const TObjectPtr<const USmartObjectDefinition>& SODefinition : Other.Definitions)
+	DefinitionsMapping.Reserve(Other.DefinitionReferences.Num());
+	for (const FSmartObjectDefinitionReference& SODefinitionReference : Other.DefinitionReferences)
 	{
-		DefinitionsMapping.Add(Definitions.AddUnique(SODefinition));
+		DefinitionsMapping.Add(DefinitionReferences.AddUnique(SODefinitionReference));
 	}	
 
 	for (const FSmartObjectCollectionEntry& Entry : Other.CollectionEntries)
@@ -153,21 +192,14 @@ int32 FSmartObjectContainer::Remove(const FSmartObjectContainer& Other)
 uint32 GetTypeHash(const FSmartObjectContainer& Container)
 {
 	// Note; the flaw of this hashing function is that the value depends on the specific order of 
-	// entries, i.e. permutations of order result in different values. 
+	// entries, i.e. permutations of order result in different values.
 	uint32 Hash = HashCombine(GetTypeHash(Container.Bounds.Min), GetTypeHash(Container.Bounds.Max));
 	
 	TArray<uint32> DefinitionHashes;
-	DefinitionHashes.AddZeroed(Container.Definitions.Num());
+	DefinitionHashes.AddZeroed(Container.DefinitionReferences.Num());
 	for (int32 DefIndex = 0; DefIndex < DefinitionHashes.Num(); ++DefIndex)
-	{ 
-		if (!Container.Definitions[DefIndex])
-		{
-			continue;
-		}
-
-		const FSoftObjectPath ObjectPath = Container.Definitions[DefIndex];
-		const FString AssetPathString = ObjectPath.GetAssetPathString();
-		DefinitionHashes[DefIndex] = GetTypeHash(AssetPathString);
+	{
+		DefinitionHashes[DefIndex] = GetTypeHash(Container.DefinitionReferences[DefIndex]);
 	}
 
 	for (const FSmartObjectCollectionEntry& Entry : Container.CollectionEntries)
@@ -228,18 +260,15 @@ FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObject(USmartObjectC
 		}
 	}
 
-	const USmartObjectDefinition* Definition = SOComponent.GetDefinition();
-	checkf(Definition != nullptr, TEXT("Shouldn't reach this point with an invalid definition asset"));
-
-	return AddSmartObjectInternal(Handle, *Definition, SOComponent);
+	return AddSmartObjectInternal(Handle, SOComponent);
 }
 
-FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectDefinition& Definition, const USmartObjectComponent& SOComponent)
+FSmartObjectCollectionEntry* FSmartObjectContainer::AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectComponent& SOComponent)
 {
 	// this function is not supposed to be called without checking if a given smart object is already present in the collection first
 	checkSlow(RegisteredIdToObjectMap.Find(Handle) == nullptr);
-		
-	const uint32 DefinitionIndex = Definitions.AddUnique(&Definition);
+
+	const uint32 DefinitionIndex = DefinitionReferences.AddUnique(SOComponent.GetDefinitionReference());
 
 	UE_VLOG_UELOG(Owner, LogSmartObject, Verbose, TEXT("Adding '%s[%s]' to collection '%s'"), *SOComponent.GetPathName(SOComponent.GetOwner()), *LexToString(Handle), *GetPathNameSafe(Owner));
 	const int32 NewEntryIndex = CollectionEntries.Emplace(Handle, SOComponent, DefinitionIndex);
@@ -296,51 +325,87 @@ bool FSmartObjectContainer::UpdateSmartObject(const USmartObjectComponent& SOCom
 		return false;
 	}
 
-	const USmartObjectDefinition* Definition = SOComponent.GetDefinition();
-	if (Definition == nullptr)
+	const FSmartObjectDefinitionReference& DefinitionReference = SOComponent.GetDefinitionReference();
+	if (!DefinitionReference.IsValid())
 	{
 		UE_VLOG_UELOG(Owner, LogSmartObject, Error, TEXT("Updating '%s[%s]' in collection '%s' while the SmartObjectDefinition is None. Maintaining the previous definition.")
 			, *SOComponent.GetPathName(SOComponent.GetOwner()), *LexToString(SOHandle), *GetPathNameSafe(Owner));
+		return false;
 	}
-	else
+
+	// check if the definition changed
+	const uint32 PrevDefinitionIndex = UpdatedEntry->GetDefinitionIndex();
+
+	if (DefinitionReferences.IsValidIndex(PrevDefinitionIndex) == false || DefinitionReferences[PrevDefinitionIndex] != DefinitionReference)
 	{
-		// check if the definition changed
-		const uint32 PrevDefinitionIndex = UpdatedEntry->GetDefinitionIndex();
+		UpdatedEntry->SetDefinitionIndex(DefinitionReferences.AddUnique(DefinitionReference));
 
-		if (Definitions.IsValidIndex(PrevDefinitionIndex) == false || Definitions[PrevDefinitionIndex] != Definition)
+		// check if the old definition is still being used, if not remove it from Definitions and update the indices
+		bool bPrevDefinitionStillUsed = false;
+		for (const FSmartObjectCollectionEntry& Entry : CollectionEntries)
 		{
-			const uint32 NewDefinitionIndex = uint32(Definitions.AddUnique(Definition));
-			UpdatedEntry->SetDefinitionIndex(NewDefinitionIndex);
-
-			// check if the old definition is still being used, if not remove it from Definitions and update the indices
-			bool bPrevDefinitionStillUsed = false;
-			for (const FSmartObjectCollectionEntry& Entry : CollectionEntries)
+			if (Entry.GetDefinitionIndex() == PrevDefinitionIndex)
 			{
-				if (Entry.GetDefinitionIndex() == PrevDefinitionIndex)
-				{
-					bPrevDefinitionStillUsed = true;
-					break;
-				}
+				bPrevDefinitionStillUsed = true;
+				break;
 			}
-
-			// we only care if the definition being removed is not last. If it's last we can just remove it
-			// since it has no bearing on the other entries 
-			const uint32 LastIndex = uint32(Definitions.Num() - 1);
-			if (bPrevDefinitionStillUsed == false && PrevDefinitionIndex != LastIndex)
-			{
-				for (FSmartObjectCollectionEntry& Entry : CollectionEntries)
-				{
-					if (Entry.GetDefinitionIndex() == LastIndex)
-					{
-						Entry.SetDefinitionIndex(PrevDefinitionIndex);
-					}
-				}
-			}
-			Definitions.RemoveAtSwap(PrevDefinitionIndex, EAllowShrinking::No);
 		}
+
+		// we only care if the definition being removed is not last. If it's last we can just remove it
+		// since it has no bearing on the other entries
+		const uint32 LastIndex(DefinitionReferences.Num() - 1);
+		if (bPrevDefinitionStillUsed == false && PrevDefinitionIndex != LastIndex)
+		{
+			for (FSmartObjectCollectionEntry& Entry : CollectionEntries)
+			{
+				if (Entry.GetDefinitionIndex() == LastIndex)
+				{
+					Entry.SetDefinitionIndex(PrevDefinitionIndex);
+				}
+			}
+		}
+		DefinitionReferences.RemoveAtSwap(PrevDefinitionIndex, EAllowShrinking::No);
 	}
 
 	return true;
+}
+
+void FSmartObjectContainer::ConvertDeprecatedDefinitionsToReferences()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	if (Definitions_DEPRECATED.Num())
+	{
+		DefinitionReferences.Reserve(Definitions_DEPRECATED.Num());
+
+		for (const TObjectPtr<const USmartObjectDefinition>& Definition : Definitions_DEPRECATED)
+		{
+			if (Definition)
+			{
+				DefinitionReferences.Add(FSmartObjectDefinitionReference(Definition));
+			}
+			else
+			{
+				const int32 DefinitionIndex = Definitions_DEPRECATED.IndexOfByKey(Definition);
+				UE_VLOG_UELOG(Owner, LogSmartObject, Warning
+					, TEXT("Null definition found at index (%d) in collection '%s'. Entries referring to that index will be removed and collection needs to be rebuilt and saved.")
+					, DefinitionIndex
+					, *GetPathNameSafe(Owner));
+
+				CollectionEntries.SetNum(
+					Algo::StableRemoveIf(CollectionEntries,
+					[DefinitionIndex](const FSmartObjectCollectionEntry& Entry)
+						{
+							return Entry.GetDefinitionIndex() == DefinitionIndex;
+						}
+					)
+				);
+			}
+		}
+
+		Definitions_DEPRECATED.Empty();
+		DefinitionReferences.Shrink();
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -352,30 +417,32 @@ USmartObjectComponent* FSmartObjectContainer::GetSmartObjectComponent(const FSma
 
 const USmartObjectDefinition* FSmartObjectContainer::GetDefinitionForEntry(const FSmartObjectCollectionEntry& Entry) const
 {
-	const bool bIsValidIndex = Definitions.IsValidIndex(Entry.GetDefinitionIndex());
+	const bool bIsValidIndex = DefinitionReferences.IsValidIndex(Entry.GetDefinitionIndex());
 	if (!bIsValidIndex)
 	{
 		UE_VLOG_UELOG(Owner, LogSmartObject, Error, TEXT("Using invalid index (%d) to retrieve definition from collection '%s'"), Entry.GetDefinitionIndex(), *GetPathNameSafe(Owner));
 		return nullptr;
 	}
 
-	const USmartObjectDefinition* Definition = Definitions[Entry.GetDefinitionIndex()];
+	const USmartObjectDefinition* Definition = DefinitionReferences[Entry.GetDefinitionIndex()].GetAssetVariation();
 	ensureMsgf(Definition != nullptr, TEXT("Collection is expected to contain only valid definition entries"));
 	return Definition;
 }
 
 void FSmartObjectContainer::ValidateDefinitions()
 {
-	for (const USmartObjectDefinition* Definition : Definitions)
+	for (const FSmartObjectDefinitionReference& DefinitionReference : DefinitionReferences)
 	{
-		UE_CVLOG_UELOG(Definition == nullptr, Owner, LogSmartObject, Warning
-			, TEXT("Null definition found at index (%d) in collection '%s'. Collection needs to be rebuilt and saved.")
-			, Definitions.IndexOfByKey(Definition)
-			, *GetPathNameSafe(Owner));
-
-		if (Definition != nullptr)
+		if (DefinitionReference.IsValid())
 		{
-			Definition->Validate();
+			DefinitionReference.GetSmartObjectDefinition()->Validate();
+		}
+		else
+		{
+			UE_VLOG_UELOG(Owner, LogSmartObject, Warning
+				, TEXT("Null definition found at index (%d) in collection '%s'. Collection needs to be rebuilt and saved.")
+				, DefinitionReferences.IndexOfByKey(DefinitionReference)
+				, *GetPathNameSafe(Owner));
 		}
 	}
 }
@@ -441,6 +508,8 @@ void ASmartObjectPersistentCollection::PostLoad()
 	{
 		OnSmartObjectChangedDelegateHandle = USmartObjectComponent::GetOnSmartObjectChanged().AddUObject(this, &ASmartObjectPersistentCollection::OnSmartObjectComponentChanged);
 	}
+
+	SmartObjectContainer.ConvertDeprecatedDefinitionsToReferences();
 #endif // WITH_EDITORONLY_DATA
 }
 
@@ -618,12 +687,8 @@ void ASmartObjectPersistentCollection::AppendToCollection(const TConstArrayView<
 			{
 				Component->InvalidateRegisteredHandle();
 
-				const USmartObjectDefinition* Definition = Component->GetDefinition();
-				check(Definition);
-
 				const FSmartObjectHandle Handle = FSmartObjectHandleFactory::CreateHandleForComponent(*World, *Component);
-
-				const FSmartObjectCollectionEntry* Entry = SmartObjectContainer.AddSmartObjectInternal(Handle, *Definition, *Component);
+				const FSmartObjectCollectionEntry* Entry = SmartObjectContainer.AddSmartObjectInternal(Handle, *Component);
 				check(Entry);
 				Component->SetRegisteredHandle(Entry->GetHandle(), ESmartObjectRegistrationType::BindToExistingInstance);
 			}
@@ -650,7 +715,7 @@ void ASmartObjectPersistentCollection::AppendToCollection(const TConstArrayView<
 
 	SmartObjectContainer.CollectionEntries.Shrink();
 	SmartObjectContainer.RegisteredIdToObjectMap.Shrink();
-	SmartObjectContainer.Definitions.Shrink();
+	SmartObjectContainer.DefinitionReferences.Shrink();
 }
 
 void ASmartObjectPersistentCollection::ResetCollection(const int32 ExpectedNumElements)
@@ -667,7 +732,7 @@ void ASmartObjectPersistentCollection::ResetCollection(const int32 ExpectedNumEl
 	}
 	SmartObjectContainer.CollectionEntries.Reset(ExpectedNumElements);
 	SmartObjectContainer.RegisteredIdToObjectMap.Empty(ExpectedNumElements);
-	SmartObjectContainer.Definitions.Reset();
+	SmartObjectContainer.DefinitionReferences.Reset();
 }
 
 void ASmartObjectPersistentCollection::OnSmartObjectComponentChanged(const USmartObjectComponent& Instance)

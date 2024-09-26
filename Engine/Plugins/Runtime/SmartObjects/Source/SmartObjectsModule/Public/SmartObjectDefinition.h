@@ -609,8 +609,14 @@ public:
 	 * Returns a variation of this asset with specified parameters applied.
 	 * The variations are cached, and if a variation with same parameters is already in use, the existing asset is returned.
 	 * @return Pointer to an asset variation.
-	*/
+	 */
 	USmartObjectDefinition* GetAssetVariation(const FInstancedPropertyBag& Parameters);
+
+	/**
+	 * Calculates hash of the parameters.
+	 * @return hash calculated for the provided bag of parameters.
+	 */
+	static uint64 GetVariationParametersHash(const FInstancedPropertyBag& Parameters);
 
 	static bool ArePropertiesCompatible(const FProperty* SourceProperty, const FProperty* TargetProperty);
 

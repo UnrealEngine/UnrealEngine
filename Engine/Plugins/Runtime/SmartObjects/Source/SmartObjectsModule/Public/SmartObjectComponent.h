@@ -124,6 +124,12 @@ public:
 	static FOnSmartObjectChanged& GetOnSmartObjectChanged() { return OnSmartObjectChanged; }
 #endif // WITH_EDITORONLY_DATA
 
+
+	const FSmartObjectDefinitionReference& GetDefinitionReference() const
+	{
+		return DefinitionRef;
+	}
+
 #if WITH_EDITOR
 	FSmartObjectDefinitionReference& GetMutableDefinitionReference()
 	{

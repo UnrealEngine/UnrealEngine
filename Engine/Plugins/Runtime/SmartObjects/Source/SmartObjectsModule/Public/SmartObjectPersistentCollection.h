@@ -13,6 +13,7 @@ class USmartObjectDefinition;
 class USmartObjectComponent;
 class USmartObjectContainerRenderingComponent;
 struct FSmartObjectContainer;
+struct FSmartObjectDefinitionReference;
 class USmartObjectSubsystem;
 class ASmartObjectPersistentCollection;
 
@@ -33,11 +34,6 @@ struct SMARTOBJECTSMODULE_API FSmartObjectCollectionEntry
 	FBox GetWorldBounds() const { return Bounds.MoveTo(Transform.GetLocation()); }
 	uint32 GetDefinitionIndex() const { return DefinitionIdx; }
 	const FGameplayTagContainer& GetTags() const { return Tags; }
-
-#if WITH_EDITORONLY_DATA
-	/** Created new FSmartObjectHandle based on entry's contents. Required due to changes in how the handle is calculated. */
-	void RecreateHandle(const UWorld& World);
-#endif // WITH_EDITORONLY_DATA
 
 	friend FString LexToString(const FSmartObjectCollectionEntry& CollectionEntry)
 	{
@@ -78,12 +74,16 @@ struct SMARTOBJECTSMODULE_API FSmartObjectContainer
 {
 	GENERATED_BODY()
 
-	explicit FSmartObjectContainer(UObject* InOwner = nullptr) : Owner(InOwner) {}
+	explicit FSmartObjectContainer(UObject* InOwner = nullptr);
+	~FSmartObjectContainer();
+
+	FSmartObjectContainer& operator=(const FSmartObjectContainer& Other);
+	FSmartObjectContainer& operator=(FSmartObjectContainer&& Other);
 
 	/**
 	 * Creates a new entry for a given component.
 	 * @param SOComponent SmartObject Component for which a new entry must be created
-	 * @param bAlreadyInCollection Output parameter to indicate if an existing entry was returned instead of a newly created one.
+	 * @param bOutAlreadyInCollection Output parameter to indicate if an existing entry was returned instead of a newly created one.
 	 * @return Pointer to the created or existing entry. An unset value indicates a registration error.
 	 */
 	FSmartObjectCollectionEntry* AddSmartObject(USmartObjectComponent& SOComponent, bool& bOutAlreadyInCollection);
@@ -95,6 +95,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectContainer
 	 * @return whether this container instance contains SOComponent
 	 */
 	bool UpdateSmartObject(const USmartObjectComponent& SOComponent);
+
 #endif // WITH_EDITORONLY_DATA
 
 	USmartObjectComponent* GetSmartObjectComponent(const FSmartObjectHandle SmartObjectHandle) const;
@@ -120,7 +121,12 @@ protected:
 	friend ASmartObjectPersistentCollection;
 
 	// assumes SOComponent to not be part of the collection yet
-	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectDefinition& Definition, const USmartObjectComponent& SOComponent);
+	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectComponent& SOComponent);
+	UE_DEPRECATED(5.6, "Use the overload with the definition in the parameter list.");
+	FSmartObjectCollectionEntry* AddSmartObjectInternal(const FSmartObjectHandle Handle, const USmartObjectDefinition&, const USmartObjectComponent& SOComponent)
+	{
+		return AddSmartObjectInternal(Handle, SOComponent);
+	}
 
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
 	FBox Bounds = FBox(ForceInitToZero);
@@ -132,7 +138,7 @@ protected:
 	TMap<FSmartObjectHandle, FSoftObjectPath> RegisteredIdToObjectMap;
 
 	UPROPERTY(VisibleAnywhere, Category = SmartObject)
-	TArray<TObjectPtr<const USmartObjectDefinition>> Definitions;
+	TArray<FSmartObjectDefinitionReference> DefinitionReferences;
 
 	// used for reporting and debugging
 	UPROPERTY()
@@ -140,6 +146,12 @@ protected:
 
 #if WITH_EDITORONLY_DATA
 	FString GetFullName() const { return Owner ? Owner->GetFullName() : TEXT("None"); }
+
+	void ConvertDeprecatedDefinitionsToReferences();
+
+	UE_DEPRECATED(5.6, "Use DefinitionReferences instead.")
+	UPROPERTY()
+	TArray<TObjectPtr<const USmartObjectDefinition>> Definitions_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA
 };
 

@@ -15,6 +15,12 @@ struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionReference
 {
 	GENERATED_BODY()
 
+	FSmartObjectDefinitionReference() = default;
+	explicit FSmartObjectDefinitionReference(const USmartObjectDefinition* Definition)
+		: SmartObjectDefinition(Definition)
+	{
+	}
+
 	bool operator==(const FSmartObjectDefinitionReference& RHS) const
 	{
 		return SmartObjectDefinition == RHS.SmartObjectDefinition
@@ -32,7 +38,13 @@ struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionReference
 	{
 		return SmartObjectDefinition != nullptr;
 	}
-	
+
+	/**
+	 * Returns a variation of the USmartObjectDefinition based on the parameters defined in the reference.
+	 * @return Pointer to an asset variation.
+	 */
+	USmartObjectDefinition* GetAssetVariation() const;
+
 	/** Sets the SmartObject Definition asset and synchronize parameters. */
 	void SetSmartObjectDefinition(USmartObjectDefinition* NewSmartObjectDefinition)
 	{
@@ -47,9 +59,10 @@ struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionReference
 	}
 
 	/** @return pointer to the referenced SmartObject Definition asset. */
+	UE_DEPRECATED(5.6, "Mutable version of the definition should not accessible and will be removed. Use GetSmartObjectDefinition instead.")
 	USmartObjectDefinition* GetMutableSmartObjectDefinition()
 	{
-		return SmartObjectDefinition;
+		return const_cast<USmartObjectDefinition*>(SmartObjectDefinition.Get());
 	}
 
 	/** @return reference to the parameters for the referenced SmartObject Definition asset. */
@@ -91,14 +104,17 @@ struct SMARTOBJECTSMODULE_API FSmartObjectDefinitionReference
 
 	bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
+	/** @return a valid hash based on the associated asset path and overriden parameters if the asset is valid; 0 otherwise */
+	friend uint32 GetTypeHash(const FSmartObjectDefinitionReference& DefinitionReference);
+
 protected:
 	UPROPERTY(EditAnywhere, Category = "")
-	TObjectPtr<USmartObjectDefinition> SmartObjectDefinition = nullptr;
+	TObjectPtr<const USmartObjectDefinition> SmartObjectDefinition = nullptr;
 
 	UPROPERTY(EditAnywhere, Category = "", meta = (FixedLayout))
 	FInstancedPropertyBag Parameters;
 
-	/** Array of overridden properties. Non-overridden properties will inherit the values from the SmartObjectDefintion default parameters. */
+	/** Array of overridden properties. Non-overridden properties will inherit the values from the SmartObjectDefinition default parameters. */
 	UPROPERTY(EditAnywhere, Category = "")
 	TArray<FGuid> PropertyOverrides;
 
