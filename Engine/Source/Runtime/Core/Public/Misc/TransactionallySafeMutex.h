@@ -132,6 +132,11 @@ struct FTransactionallySafeMutexDefinition final
 		}
 	}
 
+	bool IsLocked() const
+	{
+		return State->TransactionalLockCount != 0;
+	}
+
 private:
 	UE_NONCOPYABLE(FTransactionallySafeMutexDefinition)
 

@@ -3,6 +3,9 @@
 
 #include "Async/Mutex.h"
 #include "Containers/ChunkedArray.h"
+#include "HAL/ThreadSafeCounter.h"
+#include "Misc/TransactionallySafeCounter.h"
+#include "Misc/TransactionallySafeMutex.h"
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
 #include "MassProcessingTypes.h"
@@ -217,17 +220,17 @@ namespace UE::Mass
 		bool AddPage();
 
 		// Number of allocated Entities
-		std::atomic<uint64> EntityCount = 0;
+		TTransactionallySafeCounter<FThreadSafeCounter> EntityCount = 0;
 		uint32 MaximumEntityCountShift = 0;
 		uint32 MaxEntitiesPerPage = 0;
 		uint32 PageCount = 0;
 		// ALWAYS acquire FreeListMutex before this one
-		UE::FMutex PageAllocateMutex;
+		FTransactionallySafeMutex PageAllocateMutex;
 		// Pointer to array of pages
 		FEntityData** EntityPages = nullptr;
 	
 		TArray<int32> EntityFreeIndexList;
-		UE::FMutex FreeListMutex;
+		FTransactionallySafeMutex FreeListMutex;
 	};
 	
 } // namespace UE::Mass
