@@ -455,6 +455,12 @@ void FAnalyticsProviderET::FlushEvents()
 
 void FAnalyticsProviderET::FlushEventsOnce()
 {
+	// FlushEventsOnce cannot be rolled back, so it must not occur inside an AutoRTFM transaction.
+	if (!ensure(!AutoRTFM::IsClosed()))
+	{
+		return;
+	}
+
 	// Make sure we don't try to flush too many times. When we are not caching events it's possible this can be called when there are no events in the array.
 	if (!EventCache.CanFlush())
 	{
