@@ -325,11 +325,6 @@ namespace Chaos
 
 			auto TestTriangle = [&](int32 FaceIndex, const VectorRegister4Float& A, const VectorRegister4Float& B, const VectorRegister4Float& C) -> bool
 			{
-				if(OutTime == 0)
-				{
-					return false;
-				}
-
 				//Convert into local space of A to get better precision
 				FTriangleRegister Triangle(VectorZero(), VectorSubtract(B, A), VectorSubtract(C, A));
 
@@ -373,6 +368,8 @@ namespace Chaos
 							OutTime = Time;
 							OutFaceIndex = FaceIndex;
 
+							// If there's an initial overlap, we can't terminate right away as the first hit might not be the "best" (min distance). 
+							// We have to process all initial overlaps no matter what, however we can still update CurrentLength to not process non-initial overlaps.
 							if(Time <= 0) //initial overlap or MTD, so stop
 							{
 								// This is incorrect. To prevent objects pushing through the surface of the heightfield
@@ -390,8 +387,14 @@ namespace Chaos
 								OutNormal.Y = OutFloat[1];
 								OutNormal.Z = OutFloat[2];
 
-								CurrentLength = 0;
-								return false;
+								// In an ideal world, we'd update CurrentLength to 0 so as to prevent getting any non-zero TOI intersections,
+								// however GJKRaycast does not allow a ray length of 0. We could switch to GJKPenetration, 
+								// however there is currently no SIMD implementation. To work around this, we can set CurrentLength to a small number instead.
+								// Doing this will always produce the correct result (in the edge case we get a TOI between 0 and espilon, we'll still pick the smallest TOI).
+								// This might be slightly slower in this edge case as GJK might've been able to terminate earlier.
+								// #TODO Replace this pathway with a call to GJKPenetration when a SIMD version is created.
+								CurrentLength = UE_KINDA_SMALL_NUMBER;
+								return true;
 							}
 
 							CurrentLength = Time;
@@ -415,8 +418,8 @@ namespace Chaos
 					TestTriangle(Payload * 2 + 1, Points[0], Points[3], Points[2]);
 				}
 			}
-
-			return OutTime > 0;
+			// There is no way to early terminate, even if there is an initial overlap since another cell might have a "better" initial overlap.
+			return true;
 		}
 
 		FReal OutTime;

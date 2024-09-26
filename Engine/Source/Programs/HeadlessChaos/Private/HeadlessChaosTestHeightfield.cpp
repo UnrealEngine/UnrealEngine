@@ -1288,6 +1288,54 @@ namespace ChaosTest {
 		SUCCEED();
 	}
 
+	struct SimpleSweepFixture : public testing::Test
+	{
+		void ConstructFlatHeightFieldAndTestSweep(const FVec3& SweepStart, const FVec3& SweepDirection,
+			const bool bExpectedResult, const FReal ExpectedTOI, const FVec3& ExpectedPosition, const FVec3& ExpectedNormal, const int32 ExpectedFaceId)
+		{
+			TArray<FReal> Heights;
+			Heights.AddZeroed(Rows * Columns);
+			FHeightField Heightfield(MoveTemp(Heights), TArray<uint8>(), Rows, Columns, Scale);
+			const FAABB3 Bounds = Heightfield.BoundingBox();	//Current API forces us to do this to cache the bounds
+
+			const TSphere<FReal, 3> Sphere(FVec3::ZeroVector, SphereRadius);
+			const FRigidTransform3 StartTM(SweepStart, TRotation<FReal, 3>::Identity);
+			
+			FReal ResultTOI;
+			FVec3 ResultPosition, ResultNormal, ResultFaceNormal;
+			int32 ResultFaceId;
+			bool bResult = Heightfield.SweepGeom(Sphere, StartTM, SweepDirection, SweepLength, ResultTOI, ResultPosition, ResultNormal, ResultFaceId, ResultFaceNormal, 0.0, true);
+
+			EXPECT_EQ(bResult, bExpectedResult);
+			EXPECT_VECTOR_NEAR(ResultPosition, ExpectedPosition, 0.01);
+			EXPECT_VECTOR_NEAR(ResultNormal, ExpectedNormal, 0.01);
+			EXPECT_EQ(ResultFaceId, ExpectedFaceId);
+			EXPECT_NEAR(ResultTOI, ExpectedTOI, 0.01);
+		}
+
+		int32 Rows = 3;
+		int32 Columns = 3;
+		FVec3 Scale = FVec3(100, 100, 100);
+		FReal SphereRadius = 25.0;
+		FReal SweepLength = 100;
+	};
+
+	// These tests check that when a sweep has multiple initial overlaps, the "best" result is returned instead of the first.
+	TEST_F(SimpleSweepFixture, FlatHeightField_TestInitialOverlapSweeps)
+	{
+		// Test border of two triangles within the same cell
+		ConstructFlatHeightFieldAndTestSweep(FVec3(60, 50, 10), -FVec3::ZAxisVector, true, -15, FVec3(60, 50, 0), FVec3(0, 0, 1), 0);
+		ConstructFlatHeightFieldAndTestSweep(FVec3(50, 60, 10), -FVec3::ZAxisVector, true, -15, FVec3(50, 60, 0), FVec3(0, 0, 1), 1);
+
+		// Test borders between the 4 cells
+		ConstructFlatHeightFieldAndTestSweep(FVec3(90, 90, 10), -FVec3::ZAxisVector, true, -15, FVec3(90, 90, 0), FVec3(0, 0, 1), 0);
+		ConstructFlatHeightFieldAndTestSweep(FVec3(110, 90, 10), -FVec3::ZAxisVector, true, -15, FVec3(110, 90, 0), FVec3(0, 0, 1), 3);
+		ConstructFlatHeightFieldAndTestSweep(FVec3(90, 110, 10), -FVec3::ZAxisVector, true, -15, FVec3(90, 110, 0), FVec3(0, 0, 1), 4);
+		ConstructFlatHeightFieldAndTestSweep(FVec3(110, 110, 10), -FVec3::ZAxisVector, true, -15, FVec3(110, 110, 0), FVec3(0, 0, 1), 6);
+
+		// Is it worth doing test with mixed TOI / non-zero height?
+	}
+
 	// A flat heightfield and a sphere swept downwards using the CCD API.
 	// Check that the IgnoreThreshold is being used to ignore sweeps that have a penetration depth
 	// less that that threshold at T=1.
