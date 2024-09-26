@@ -3,7 +3,9 @@
 #include "Catch2Includes.h"
 #include <AutoRTFM/AutoRTFM.h>
 
+#include <atomic>
 #include <map>
+#include <thread>
 #include <vector>
 
 TEST_CASE("OpenAPI.StartAbortAndStartAgain")
@@ -896,4 +898,33 @@ TEST_CASE("OpenAPI.DeferredStartTransactionOverflow")
 			}
 		}
 	});
+}
+
+TEST_CASE("OpenAPI.CheckRaceAgainstOtherThread")
+{
+	bool bHit = false;
+	std::atomic_uint Handshake = 0;
+	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		{
+			AutoRTFM::Open([&]
+				{
+					std::thread([&]
+						{
+							// This should be a no-op in the spawnee thread.
+							AutoRTFM::RecordOpenWrite(&bHit);
+							bHit = true;
+
+							// Unblock the main thread.
+							Handshake += 1;
+						}).detach();
+
+					// Wait for the spawnee.
+					while (1 != Handshake) {}
+				});
+
+			AutoRTFM::AbortTransaction();
+		});
+
+	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	REQUIRE(bHit);
 }

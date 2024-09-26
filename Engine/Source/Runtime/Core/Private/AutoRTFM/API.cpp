@@ -583,7 +583,11 @@ extern "C" void autortfm_record_open_write(void* Ptr, size_t Size)
 	{
 		return RTFM_autortfm_record_open_write(Ptr, Size);
 	}
-	if (FTransaction* CurrentTransaction = FContext::Get()->GetCurrentTransaction())
+	else if (!FContext::IsTransactional())	
+	{
+		return;
+	}
+	else if (FTransaction* CurrentTransaction = FContext::Get()->GetCurrentTransaction())
 	{
 		CurrentTransaction->RecordWrite(Ptr, Size);
 	}
@@ -597,11 +601,18 @@ extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_register_open_function(void* Ori
 
 extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr)
 {
-	if (FTransaction* CurrentTransaction = FContext::Get()->GetCurrentTransaction())
+	if (!FContext::IsTransactional())
+	{
+		return false;
+	}
+	else if (FTransaction* CurrentTransaction = FContext::Get()->GetCurrentTransaction())
 	{
 		return CurrentTransaction->IsOnStack(Ptr);
 	}
-	return false;
+	else
+	{
+		return false;
+	}
 }
 
 void ForTheRuntime::OnCommitInternal(TFunction<void()> && Work)
