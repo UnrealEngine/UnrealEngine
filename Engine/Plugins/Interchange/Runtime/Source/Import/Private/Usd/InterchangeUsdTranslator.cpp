@@ -47,6 +47,12 @@
 #include "StaticMeshAttributes.h"
 #include "UDIMUtilities.h"
 
+#include "UObject/GCObjectScopeGuard.h"
+
+#include "MaterialX/MaterialXUtils/MaterialXManager.h"
+#include "MaterialX/MaterialXUtils/MaterialXBase.h"
+#include "MaterialXFormat/XmlIo.h"
+
 #if USE_USD_SDK
 #include "USDIncludesStart.h"
 #include "pxr/usd/usdGeom/tokens.h"
@@ -141,6 +147,19 @@ namespace UE::InterchangeUsdTranslator::Private
 		);
 
 		void AddMeshNode(const UE::FUsdPrim& Prim, UInterchangeBaseNodeContainer& NodeContainer, const FTraversalInfo& Info);
+
+		/**
+		 * Search for a MaterialX file embedded in the file, in case there's none, create a ShaderGraph using MaterialX
+		 */
+		bool AddMaterialXShaderGraph(
+			const UE::FUsdPrim& Prim,
+			UInterchangeUsdTranslatorSettings* TranslatorSettings,
+			UInterchangeBaseNodeContainer& NodeContainer);
+
+		/**
+		 * Set the material slot dependencies on the meshes, if bIterateShaderGraphs is true, it will iterate over the shader graphs to rename them according to the MaterialPrimName
+		 */
+		void SetMaterialSlotDependencies(const FString& MaterialPrimName, const FString& MaterialUid, UInterchangeBaseNodeContainer& NodeContainer, bool bIterateShaderGraphs = false);
 
 	public:
 		// We have to keep a stage reference so that we can parse the payloads after Translate() complete.
@@ -704,6 +723,113 @@ namespace UE::InterchangeUsdTranslator::Private
 		const FString* ParameterName = nullptr;
 	};
 
+
+	void UInterchangeUSDTranslatorImpl::SetMaterialSlotDependencies(const FString& MaterialPrimName, const FString& MaterialUid, UInterchangeBaseNodeContainer& NodeContainer, bool bIterateShaderGraphs)
+	{
+		if(bIterateShaderGraphs)
+		{
+			// The material from the MaterialXTranslator doesn't have the same UID, both the PrimPath have the same name but not the same path
+			// We need to retrieve that name (which is the Material name) in the translator, then we can map it to the right mesh
+			NodeContainer.BreakableIterateNodesOfType<UInterchangeShaderGraphNode>(
+				[this, &MaterialPrimName, &MaterialUid](const FString&, UInterchangeShaderGraphNode* ShaderGraphNode)
+				{
+					FString UID = ShaderGraphNode->GetUniqueID();
+					if(FPaths::GetBaseFilename(UID) == MaterialPrimName)
+					{
+						MaterialUidToActualNodeUid.Add(MaterialUid, UID);
+						return true;
+					}
+					else
+					{
+						return false;
+					}
+				}
+			);
+		}
+
+		// Now we need to check if we have to set the slot of the mesh nodes here
+		if(TArray<FMaterialSlotMesh>* SlotMeshes = PrimPathToSlotMeshNodes.Find(MaterialUid))
+		{
+			if(FString* NewMaterialUID = MaterialUidToActualNodeUid.Find(MaterialUid))
+			{
+				for(const FMaterialSlotMesh& MaterialSlotMesh : *SlotMeshes)
+				{
+					if(!MaterialSlotMesh.MeshNode->GetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID))
+					{
+						MaterialSlotMesh.MeshNode->SetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID);
+					}
+				}
+			}
+		}
+	};
+
+	bool UInterchangeUSDTranslatorImpl::AddMaterialXShaderGraph(
+		const UE::FUsdPrim& Prim,
+		UInterchangeUsdTranslatorSettings* TranslatorSettings,
+		UInterchangeBaseNodeContainer& NodeContainer
+	)
+	{
+		FString PrimPath = Prim.GetPrimPath().GetString();
+		FString MaterialUid = MaterialPrefix + PrimPath;
+		FString MaterialPrimName(Prim.GetName().ToString());
+
+		FName RenderContext = TranslatorSettings ? TranslatorSettings->RenderContext : UnrealIdentifiers::UniversalRenderContext;
+
+		// Check for any references of MaterialX
+#if WITH_EDITOR
+		if(RenderContext == UnrealIdentifiers::MaterialXRenderContext)
+		{
+			TArray<FString> FilePaths = UsdUtils::GetMaterialXFilePaths(Prim);
+			for(const FString& File : FilePaths)
+			{
+				// the file has already been handled no need to do a Translate again
+				if(!Translators.Find(File))
+				{
+					UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
+					UInterchangeSourceData* SourceData = UInterchangeManager::CreateSourceData(File);
+
+					UInterchangeTranslatorBase* Translator = InterchangeManager.GetTranslatorForSourceData(SourceData);
+					// check on the Translator, it might return nullptr in case of reimport
+					if(Translator)
+					{
+						Translator->Translate(NodeContainer);
+						Translators.Add(File, Translator);
+					}
+				}
+			}
+
+			if(!FilePaths.IsEmpty())
+			{
+				return true;
+			}
+
+			bool bHasShaderGraph = false;			
+			if(MaterialX::DocumentPtr Document = UsdToUnreal::CreateSurfaceMaterial(Prim, TranslatorSettings ? *RenderContext.ToString() : nullptr))
+			{
+				if(MaterialX::NodePtr SurfaceMaterial = Document->getNode(TCHAR_TO_ANSI(*Prim.GetName().ToString())))
+				{
+					try
+					{
+						TSharedPtr<FMaterialXBase> ShaderTranslator = FMaterialXManager::GetInstance().GetShaderTranslator(SurfaceMaterial->getCategory().c_str(), NodeContainer);
+						bHasShaderGraph = ShaderTranslator.IsValid();
+						if(bHasShaderGraph)
+						{
+							ShaderTranslator->Translate(SurfaceMaterial);
+						}
+					}
+					catch(std::exception& Exception)
+					{
+						UE_LOG(LogUsd, Error, TEXT("%s"), ANSI_TO_TCHAR(Exception.what()));
+					}
+				}
+
+				return bHasShaderGraph;
+			}
+		}
+#endif // WITH_EDITOR
+		return false;
+	}
+
 	void UInterchangeUSDTranslatorImpl::AddMaterialNode(
 		const UE::FUsdPrim& Prim,
 		UInterchangeUsdTranslatorSettings* TranslatorSettings,
@@ -720,75 +846,14 @@ namespace UE::InterchangeUsdTranslator::Private
 			return;
 		}
 
-		auto SetMaterialSlotDependencies = [this, &MaterialUid]()
+		// we only create material instances if we didn't find any MaterialX instances (including a shader graph)
+		if(AddMaterialXShaderGraph(Prim, TranslatorSettings, NodeContainer))
 		{
-			// Now we need to check if we have to set the slot of the mesh nodes here
-			if (TArray<FMaterialSlotMesh>* SlotMeshes = PrimPathToSlotMeshNodes.Find(MaterialUid))
-			{
-				if (FString* NewMaterialUID = MaterialUidToActualNodeUid.Find(MaterialUid))
-				{
-					for (const FMaterialSlotMesh& MaterialSlotMesh : *SlotMeshes)
-					{
-						if (!MaterialSlotMesh.MeshNode->GetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID))
-						{
-							MaterialSlotMesh.MeshNode->SetSlotMaterialDependencyUid(MaterialSlotMesh.MaterialSlotName, *NewMaterialUID);
-						}
-					}
-				}
-			}
-		};
+			SetMaterialSlotDependencies(MaterialPrimName, MaterialUid, NodeContainer, true);
+			return;
+		}
 
 		FName RenderContext = TranslatorSettings ? TranslatorSettings->RenderContext : UnrealIdentifiers::UniversalRenderContext;
-
-		// Check for any references of MaterialX
-#if WITH_EDITOR
-		if (RenderContext == UnrealIdentifiers::MaterialXRenderContext)
-		{
-			TArray<FString> FilePaths = UsdUtils::GetMaterialXFilePaths(Prim);
-			for (const FString& File : FilePaths)
-			{
-				// the file has already been handled no need to do a Translate again
-				if (!Translators.Find(File))
-				{
-					UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
-					UInterchangeSourceData* SourceData = UInterchangeManager::CreateSourceData(File);
-
-					UInterchangeTranslatorBase* Translator = InterchangeManager.GetTranslatorForSourceData(SourceData);
-					// check on the Translator, it might return nullptr in case of reimport
-					if (Translator)
-					{
-						Translator->Translate(NodeContainer);
-						Translators.Add(File, Translator);
-					}
-				}
-
-				// The material from the MaterialXTranslator doesn't have the same UID, both the PrimPath have the same name but not the same path
-				// We need to retrieve that name (which is the Material name) in the translator, then we can map it to the right mesh
-				NodeContainer.BreakableIterateNodesOfType<UInterchangeShaderGraphNode>(
-					[this, &MaterialPrimName, &MaterialUid](const FString&, UInterchangeShaderGraphNode* ShaderGraphNode)
-					{
-						FString ShaderGraphUid = ShaderGraphNode->GetUniqueID();
-						if (FPaths::GetBaseFilename(ShaderGraphUid) == MaterialPrimName)
-						{
-							MaterialUidToActualNodeUid.Add(MaterialUid, ShaderGraphUid);
-							return true;
-						}
-						else
-						{
-							return false;
-						}
-					}
-				);
-			}
-
-			SetMaterialSlotDependencies();
-
-			if (!FilePaths.IsEmpty())
-			{
-				return;
-			}
-		}
-#endif	  // WITH_EDITOR
 
 		if (RenderContext == UnrealIdentifiers::UnrealRenderContext)
 		{
@@ -810,7 +875,7 @@ namespace UE::InterchangeUsdTranslator::Private
 
 		// Set the material instance node to the correct mesh nodes
 		MaterialUidToActualNodeUid.Add(MaterialUid, MaterialUid);
-		SetMaterialSlotDependencies();
+		SetMaterialSlotDependencies(MaterialPrimName, MaterialUid, NodeContainer);
 
 		UsdToUnreal::FUsdPreviewSurfaceMaterialData MaterialData;
 		const bool bSuccess = UsdToUnreal::ConvertMaterial(Prim, MaterialData, *RenderContext.ToString());
@@ -2578,6 +2643,49 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 	return Result;
 }
 
+TOptional<UE::Interchange::FImportImage> GetMaterialXTexturePayloadData(const FString& PayloadKey, TOptional<FString>& AlternateTexturePath, const UInterchangeTranslatorBase* Translator)
+{
+	FString Filename = PayloadKey;
+	TextureCompressionSettings CompressionSettings = TextureCompressionSettings::TC_Default;
+
+#if WITH_EDITOR
+	if(int32 IndexTextureCompression; PayloadKey.FindChar(FMaterialXManager::TexturePayloadSeparator, IndexTextureCompression))
+	{
+		Filename = PayloadKey.Mid(0, IndexTextureCompression);
+		CompressionSettings = TextureCompressionSettings(FCString::Atoi(*PayloadKey.Mid(IndexTextureCompression + 1)));
+	}
+#endif
+	UInterchangeSourceData* PayloadSourceData = UInterchangeManager::GetInterchangeManager().CreateSourceData(Filename);
+	FGCObjectScopeGuard ScopedSourceData(PayloadSourceData);
+
+	if(!PayloadSourceData)
+	{
+		return TOptional<UE::Interchange::FImportImage>();
+	}
+
+	UInterchangeTranslatorBase* SourceTranslator = UInterchangeManager::GetInterchangeManager().GetTranslatorForSourceData(PayloadSourceData);
+	FGCObjectScopeGuard ScopedSourceTranslator(SourceTranslator);
+	const IInterchangeTexturePayloadInterface* TextureTranslator = Cast<IInterchangeTexturePayloadInterface>(SourceTranslator);
+
+	if(!ensure(TextureTranslator))
+	{
+		return TOptional<UE::Interchange::FImportImage>();
+	}
+
+	SourceTranslator->SetResultsContainer(Translator->Results);
+
+	AlternateTexturePath = Filename;
+
+	TOptional<UE::Interchange::FImportImage> TexturePayloadData = TextureTranslator->GetTexturePayloadData(PayloadKey, AlternateTexturePath);
+
+	if(TexturePayloadData.IsSet())
+	{
+		TexturePayloadData.GetValue().CompressionSettings = CompressionSettings;
+	}
+
+	return TexturePayloadData;
+}
+
 TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePayloadData(
 	const FString& PayloadKey,
 	TOptional<FString>& AlternateTexturePath
@@ -2596,7 +2704,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 		// Defer back to another translator to actually parse the texture raw data
 		UE::Interchange::Private::FScopedTranslator ScopedTranslator(FilePath, Results);
 		const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
-		if (ensure(TextureTranslator))
+		if (TextureTranslator)
 		{
 			AlternateTexturePath = FilePath;
 
@@ -2617,6 +2725,7 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 	// We did not find a suitable Payload in USD Translator, let's find one in one of the Translators (MaterialX for the moment)
 	// The best way would be to have a direct association between the payload and the right Translator, but we don't have a suitable way of knowing
 	// which Payload belongs to which Translator So let's just loop over them all
+	bool bTranslatorPayload = false;
 	for (const TPair<FString, UInterchangeTranslatorBase*>& Pair : Impl->Translators)
 	{
 		if (IInterchangeTexturePayloadInterface* TexturePayloadInterface = Cast<IInterchangeTexturePayloadInterface>(Pair.Value))
@@ -2624,9 +2733,16 @@ TOptional<UE::Interchange::FImportImage> UInterchangeUSDTranslator::GetTexturePa
 			TexturePayloadData = TexturePayloadInterface->GetTexturePayloadData(PayloadKey, AlternateTexturePath);
 			if (TexturePayloadData)
 			{
+				bTranslatorPayload = true;
 				break;
 			}
 		}
+	}
+
+	//if we couldn't find a texture in either the USD Translator nor the Translators, then it's most likely coming from reading an mtlx in memory, copying the behavior from InterchangeMaterialXTranslator
+	if(!bTranslatorPayload)
+	{
+		TexturePayloadData = GetMaterialXTexturePayloadData(PayloadKey, AlternateTexturePath, this);
 	}
 
 	return TexturePayloadData;

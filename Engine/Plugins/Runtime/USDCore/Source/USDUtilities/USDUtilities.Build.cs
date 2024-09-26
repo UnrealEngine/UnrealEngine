@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"Boost",
 					"Core",
 					"CoreUObject",
+					"MaterialX",
 					"UnrealUSDWrapper",
 					"USDClasses", // So that consumers can also include IUsdClassesModule for the new definition of FDisplayColorMaterial
 				}
