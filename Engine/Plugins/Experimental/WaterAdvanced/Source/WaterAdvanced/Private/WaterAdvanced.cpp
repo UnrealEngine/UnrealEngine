@@ -3,6 +3,7 @@
 #include "WaterAdvanced.h"
 #include "ShallowWaterRiverDetails.h"
 #include "ShallowWaterRiverActor.h"
+#include "Interfaces/IPluginManager.h"
 
 #if WITH_EDITOR
 #include "PropertyCustomizationHelpers.h"
@@ -20,6 +21,8 @@ void FWaterAdvancedModule::StartupModule()
 		UShallowWaterRiverComponent::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FShallowWaterRiverDetails::MakeInstance));
 #endif
+	FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("WaterAdvanced"))->GetBaseDir(), TEXT("Shaders"));
+	AddShaderSourceDirectoryMapping(TEXT("/Plugin/Experimental/WaterAdvanced"), PluginShaderDir);
 }
 
 void FWaterAdvancedModule::ShutdownModule()
