@@ -30,6 +30,11 @@
 			"Name": "RigMapper",
 			"Type": "Runtime",
 			"LoadingPhase": "PreDefault"
+		},
+		{
+			"Name" : "RigMapperDeveloper",
+			"Type" : "UncookedOnly",
+			"LoadingPhase" : "PreDefault"
 		}
 	]
 }
