@@ -477,6 +477,11 @@ void BuildLightTilesCS(
 StructuredBuffer<uint> LightTileAllocatorPerLight;
 RWStructuredBuffer<uint> RWLightTileOffsetsPerLight;
 
+#ifdef ComputeLightTileOffsetsPerLightCS
+
+StructuredBuffer<int> StandaloneLightIndices;
+uint NumStandaloneLights;
+
 /**
  * Prefix sum for card tile array compaction
  */
@@ -488,9 +493,15 @@ void ComputeLightTileOffsetsPerLightCS(uint3 DispatchThreadId : SV_DispatchThrea
 		uint TileOffset = 0;
 
 		for (uint ViewIndex = 0; ViewIndex < NumViews; ViewIndex++)
-		{			
+		{
+		#if USE_STANDALONE_LIGHT_INDICES
+			for (uint BufferIndex = 0; BufferIndex < NumStandaloneLights; ++BufferIndex)
+			{
+				uint LightIndex = uint(StandaloneLightIndices[BufferIndex]);
+		#else
 			for (uint LightIndex = 0; LightIndex < NumLights; ++LightIndex)
 			{
+		#endif
 				uint Index = NUM_BATCHABLE_LIGHT_TYPES + LightIndex;
 				RWLightTileOffsetsPerLight[Index * NumViews + ViewIndex] = TileOffset;
 				TileOffset += LightTileAllocatorPerLight[Index * NumViews + ViewIndex];
@@ -507,6 +518,8 @@ void ComputeLightTileOffsetsPerLightCS(uint3 DispatchThreadId : SV_DispatchThrea
 		}
 	}
 }
+
+#endif
 
 RWStructuredBuffer<uint2> RWCompactedLightTiles;
 RWStructuredBuffer<uint2> RWLightTilesPerCardTile;

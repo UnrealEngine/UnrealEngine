@@ -458,9 +458,14 @@ class FComputeLightTileOffsetsPerLightCS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<uint>, RWLightTileOffsetsPerLight)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, LightTileAllocatorPerLight)
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<int>, StandaloneLightIndices)
 		SHADER_PARAMETER(uint32, NumLights)
 		SHADER_PARAMETER(uint32, NumViews)
+		SHADER_PARAMETER(uint32, NumStandaloneLights)
 	END_SHADER_PARAMETER_STRUCT()
+
+	class FUseStandaloneLightIndices : SHADER_PERMUTATION_BOOL("USE_STANDALONE_LIGHT_INDICES");
+	using FPermutationDomain = TShaderPermutationDomain<FUseStandaloneLightIndices>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1644,6 +1649,7 @@ static void CullDirectLightingTiles(
 	const FLumenCardUpdateContext& CardUpdateContext,
 	TRDGUniformBufferRef<FLumenCardScene> LumenCardSceneUniformBuffer,
 	TConstArrayView<FLumenGatheredLight> GatheredLights,
+	TConstArrayView<int32> StandaloneLightIndices,
 	const LumenSceneDirectLighting::FLightDataParameters& LumenLightData,
 	FLightTileCullContext& CullContext,
 	FLumenCardTileUpdateContext& CardTileUpdateContext,
@@ -1754,13 +1760,24 @@ static void CullDirectLightingTiles(
 
 	// Compute prefix sum for card tile array
 	{
+		const bool bUseStandaloneLightIndices = LumenSceneDirectLighting::UseLightTilesPerLightType();
+
 		FComputeLightTileOffsetsPerLightCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComputeLightTileOffsetsPerLightCS::FParameters>();
 		PassParameters->RWLightTileOffsetsPerLight = GraphBuilder.CreateUAV(LightTileOffsetsPerLight);
 		PassParameters->LightTileAllocatorPerLight = GraphBuilder.CreateSRV(LightTileAllocatorPerLight);
 		PassParameters->NumLights = GatheredLights.Num();
 		PassParameters->NumViews = NumViewOrigins;
+		if (bUseStandaloneLightIndices)
+		{
+			FRDGBufferRef StandaloneLightIndicesBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("Lumen.DirectLighting.StandaloneLightIndices"), StandaloneLightIndices, ERDGInitialDataFlags::NoCopy);
+			PassParameters->StandaloneLightIndices = GraphBuilder.CreateSRV(StandaloneLightIndicesBuffer);
+			PassParameters->NumStandaloneLights = (uint32)StandaloneLightIndices.Num();
+		}
 
-		auto ComputeShader = GlobalShaderMap->GetShader<FComputeLightTileOffsetsPerLightCS>();
+		FComputeLightTileOffsetsPerLightCS::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FComputeLightTileOffsetsPerLightCS::FUseStandaloneLightIndices>(bUseStandaloneLightIndices);
+
+		auto ComputeShader = GlobalShaderMap->GetShader<FComputeLightTileOffsetsPerLightCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -2242,7 +2259,7 @@ void FDeferredShadingSceneRenderer::RenderDirectLightingForLumenScene(
 
 		FLightTileCullContext CullContext;
 		FLumenCardTileUpdateContext CardTileUpdateContext;
-		CullDirectLightingTiles(GraphBuilder, Views, FrameTemporaries, CardUpdateContext, LumenCardSceneUniformBuffer, GatheredLights, LumenLightData, CullContext, CardTileUpdateContext, ComputePassFlags);
+		CullDirectLightingTiles(GraphBuilder, Views, FrameTemporaries, CardUpdateContext, LumenCardSceneUniformBuffer, GatheredLights, LightingTaskData->StandaloneLightIndices, LumenLightData, CullContext, CardTileUpdateContext, ComputePassFlags);
 
 		// 8 bits per shadow mask texel. But if colored light function atlas is used, then 16bits per shadow mask texel.
 		const uint32 ShadowMaskTilesSizeFactor = GetLightFunctionAtlasFormat() > 0 ? 2 : 1;
