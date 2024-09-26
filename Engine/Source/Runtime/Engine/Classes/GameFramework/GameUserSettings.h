@@ -281,10 +281,21 @@ public:
 	UFUNCTION(BlueprintCallable, Category=Settings)
 	ENGINE_API virtual void ResetToCurrentSettings();
 
+	/** Sets the window position in save slot index 0. */
 	ENGINE_API virtual void SetWindowPosition(int32 WindowPosX, int32 WindowPosY);
 
+	/** Sets the window position in the given index, which must be less than GetMaxNumWindowPositionSaveSlots(). */
+	ENGINE_API virtual void SetWindowPosition(int32 WindowPosX, int32 WindowPosY, int32 SaveSlotIndex);
+
+	/** Returns the window position in save slot index 0. */
 	ENGINE_API virtual FIntPoint GetWindowPosition();
+
+	/** Returns the window position in the given index, or the default if the index is invalid. */
+	ENGINE_API virtual FIntPoint GetWindowPosition(int32 SaveSlotIndex);
 	
+	/** Reloads the WindowPositions array from config files. Use before SaveConfig to avoid clobbering other processes' window positions. */
+	ENGINE_API void ReloadWindowPositions();
+
 	UFUNCTION(BlueprintCallable, Category=Settings)
 	ENGINE_API virtual void SetToDefaults();
 
@@ -382,12 +393,18 @@ protected:
 	uint32 LastUserConfirmedResolutionSizeY;
 
 	/** Window PosX */
+	UE_DEPRECATED(5.6, "Use the WindowPositions array instead.")
 	UPROPERTY(config)
-	int32 WindowPosX;
+	int32 WindowPosX_DEPRECATED;
 
 	/** Window PosY */
+	UE_DEPRECATED(5.6, "Use the WindowPositions array instead.")
 	UPROPERTY(config)
-	int32 WindowPosY;
+	int32 WindowPosY_DEPRECATED;
+
+	/** Saved window positions. Multiple instances running simultaneously can use different ones. */
+	UPROPERTY(config)
+	TArray<FIntPoint> WindowPositions;
 
 	/**
 	 * Game window fullscreen mode
@@ -511,7 +528,10 @@ public:
 	{
 		OnGameUserSettingsUINeedsUpdate.Broadcast();
 	}
-    
+
+	/** Returns the maximum supported number save slots for window positions. */
+	int32 GetMaxNumWindowPositionSaveSlots() const;
+
     /**
      * We call this to refresh the config file from a listening Cloud subsystem, before we open it.
      */

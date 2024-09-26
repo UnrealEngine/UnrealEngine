@@ -265,7 +265,21 @@ void UGameEngine::CreateGameViewport( UGameViewportClient* GameViewportClient )
 	int32 SaveWinPos;
 	if (FParse::Value(FCommandLine::Get(), TEXT("SAVEWINPOS="), SaveWinPos) && SaveWinPos > 0 )
 	{
-		Window->SetOnWindowMoved( FOnWindowMoved::CreateUObject( this, &UGameEngine::OnGameWindowMoved ) );
+		// Convert to 0-based slot index
+		const int32 SaveWinPosIndex = SaveWinPos - 1;
+		const int32 MaxSlots = GetGameUserSettings()->GetMaxNumWindowPositionSaveSlots();
+
+		if (SaveWinPosIndex < MaxSlots)
+		{
+			Window->SetOnWindowMoved(FOnWindowMoved::CreateWeakLambda(this, [SaveWinPosIndex, this](const TSharedRef<SWindow>& WindowBeingMoved)
+				{
+					this->OnGameWindowMoved_SavePosition(WindowBeingMoved, SaveWinPosIndex);
+				}));
+		}
+		else
+		{
+			UE_LOG(LogEngine, Warning, TEXT("SaveWinPos index %d exceeds the maximum of %d. See cvar GameUserSettings.WindowPositionsMaxSize. Window position won't be saved."), SaveWinPosIndex, MaxSlots - 1);
+		}
 	}
 
 	SceneViewport = MakeShareable( GameViewportClient->CreateGameViewport(GameViewportWidgetRef) );
@@ -562,10 +576,38 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 		FString ScriptEngineCategory = TEXT("/Script/Engine.Engine");
 		FString GameUserSettingsCategory = TEXT("/Script/Engine.GameUserSettings");
 		GConfig->GetString(*ScriptEngineCategory, TEXT("GameUserSettingsClassName"), GameUserSettingsCategory, GEngineIni);
+
+		// Backwards compatibility for the move from a single saved window position to an array to handle multiple instances.
+		// Old behavior: If SaveWinPos > 0 and WindowPosX and WindowPosY config values exist, use those values for the window position.
+		// New behavior: If SaveWinPos > 0, use this value as a slot number to save multiple positions in the WindowPositions array.
+		// For compatibility, if WindowPosX and WindowPosY exist in the config, use the old behavior.
+		// Upon re-saving the config, those values will be moved into the new WindowPositions array.
 		if (GConfig->GetInt(*GameUserSettingsCategory, TEXT("WindowPosX"), WinX, GGameUserSettingsIni) &&
 			GConfig->GetInt(*GameUserSettingsCategory, TEXT("WindowPosY"), WinY, GGameUserSettingsIni))
 		{
 			AutoCenterType = EAutoCenter::None;
+		}
+		else
+		{
+			TArray<FString> PositionStrings;
+			GConfig->GetArray(*GameUserSettingsCategory, TEXT("WindowPositions"), PositionStrings, GGameUserSettingsIni);
+
+			// SaveWinPos is 1-based, the WindowPositions array is 0-based.
+			int32 Index = SaveWinPos - 1;
+			if (PositionStrings.IsValidIndex(Index))
+			{
+				FIntPoint Position;
+				if (Position.InitFromString(PositionStrings[Index]))
+				{
+					WinX = Position.X;
+					WinY = Position.Y;
+					AutoCenterType = EAutoCenter::None;
+				}
+				else
+				{
+					UE_LOG(LogEngine, Warning, TEXT("Saved position for SaveWinPos=%d invalid, ignoring."), SaveWinPos);
+				}
+			}
 		}
 	}
 
@@ -717,11 +759,22 @@ void UGameEngine::OnGameWindowClosed( const TSharedRef<SWindow>& WindowBeingClos
 	SceneViewport.Reset();
 }
 
-void UGameEngine::OnGameWindowMoved( const TSharedRef<SWindow>& WindowBeingMoved )
+void UGameEngine::OnGameWindowMoved_SavePosition(const TSharedRef<SWindow>& WindowBeingMoved, int32 SaveWinPosIndex)
 {
 	const FSlateRect WindowRect = WindowBeingMoved->GetRectInScreen();
-	GetGameUserSettings()->SetWindowPosition(WindowRect.Left, WindowRect.Top);
+
+	// Reload config in case another running instance has modified it since the last load.
+	// Prevents this instance from clobbering other SaveWinPos slots.
+	GetGameUserSettings()->ReloadWindowPositions();
+
+	// The -SaveWinPos=X command-line option is 1-based, but the GameUserSettings array is 0-based.
+	GetGameUserSettings()->SetWindowPosition(WindowRect.Left, WindowRect.Top, SaveWinPosIndex);
 	GetGameUserSettings()->SaveConfig();
+}
+
+void UGameEngine::OnGameWindowMoved(const TSharedRef<SWindow>& WindowBeingMoved)
+{
+	OnGameWindowMoved_SavePosition(WindowBeingMoved, 0);
 }
 
 void UGameEngine::RedrawViewports( bool bShouldPresent /*= true*/ )

@@ -110,6 +110,7 @@ public:
 	/**
 	 * Called when the game window is moved
 	 */
+	UE_DEPRECATED(5.6, "Replaced by private OnGameWindowMoved_SavePosition function.")
 	ENGINE_API void OnGameWindowMoved( const TSharedRef<SWindow>& WindowBeingMoved );
 
 	/**
@@ -186,6 +187,11 @@ private:
 
 	ENGINE_API virtual void HandleNetworkFailure_NotifyGameInstance(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType) override;
 	ENGINE_API virtual void HandleTravelFailure_NotifyGameInstance(UWorld* World, ETravelFailure::Type FailureType) override;
+
+	/**
+	 * Called when the game window is moved
+	 */
+	void OnGameWindowMoved_SavePosition(const TSharedRef<SWindow>& WindowBeingMoved, int32 SaveWinPosIndex);
 
 	/** Last time the logs have been flushed. */
 	double LastTimeLogsFlushed;

@@ -28,6 +28,11 @@
 
 extern EWindowMode::Type GetWindowModeType(EWindowMode::Type WindowMode);
 
+static TAutoConsoleVariable<int32> CVar_GameUserSettings_WindowPositionsMaxSize(
+	TEXT("GameUserSettings.WindowPositionsMaxSize"),
+	32,
+	TEXT("Maximum number of saved window positions for the -SaveWinPos command-line option."));
+
 enum EGameUserSettingsVersion
 {
 	/** Version for user game settings. All settings will be wiped if the serialized version differs. */
@@ -220,8 +225,11 @@ void UGameUserSettings::SetToDefaults()
 {
 	ResolutionSizeX = LastUserConfirmedResolutionSizeX = GetDefaultResolution().X;
 	ResolutionSizeY = LastUserConfirmedResolutionSizeY = GetDefaultResolution().Y;
-	WindowPosX = GetDefaultWindowPosition().X;
-	WindowPosY = GetDefaultWindowPosition().Y;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	WindowPosX_DEPRECATED = GetDefaultWindowPosition().X;
+	WindowPosY_DEPRECATED = GetDefaultWindowPosition().Y;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	WindowPositions.Reset();
 	FullscreenMode = GetDefaultWindowMode();
 	FrameRateLimit = 0.0f;
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -551,6 +559,23 @@ void UGameUserSettings::LoadSettings(bool bForceReload/*=false*/)
 
 	// Update r.FullScreenMode CVar
 	SetPreferredFullscreenMode(PreferredFullscreenMode);
+
+	// Window position backwards compatability
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const FIntPoint OldWindowPosition(WindowPosX_DEPRECATED, WindowPosY_DEPRECATED);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (OldWindowPosition != GetDefaultWindowPosition())
+	{
+		if (WindowPositions.IsEmpty())
+		{
+			WindowPositions.SetNum(1);
+		}
+		WindowPositions[0] = OldWindowPosition;
+
+		// Write out the non-deprecated value
+		SaveConfig(CPF_Config, *GGameUserSettingsIni);
+	}
 }
 
 void UGameUserSettings::RequestResolutionChange(int32 InResolutionX, int32 InResolutionY, EWindowMode::Type InWindowMode, bool bInDoOverrides /* = true */)
@@ -574,6 +599,8 @@ void UGameUserSettings::SaveSettings()
 
 	// Save the Scalability state to the same ini file as it was loaded from in FEngineLoop::Preinit
 	Scalability::SaveState(GIsEditor ? GEditorSettingsIni : GGameUserSettingsIni);
+
+	ReloadWindowPositions();
 	SaveConfig(CPF_Config, *GGameUserSettingsIni);
     
     if (OnUpdateCloudDataFromGameUserSettings.IsBound())
@@ -764,15 +791,58 @@ void UGameUserSettings::ResetToCurrentSettings()
 	}
 }
 
+void UGameUserSettings::SetWindowPosition(int32 WinX, int32 WinY, int32 SaveSlotIndex)
+{
+	if (SaveSlotIndex >= 0 && SaveSlotIndex < CVar_GameUserSettings_WindowPositionsMaxSize.GetValueOnAnyThread())
+	{
+		const int32 NumToAdd = FMath::Max(0, SaveSlotIndex - WindowPositions.Num() + 1);
+		for (int32 i = 0; i < NumToAdd; ++i)
+		{
+			WindowPositions.Add(GetDefaultWindowPosition());
+		}
+		WindowPositions[SaveSlotIndex].X = WinX;
+		WindowPositions[SaveSlotIndex].Y = WinY;
+	}
+	else
+	{
+		UE_LOG(LogEngine, Warning, TEXT("UGameUserSettings::SetWindowPosition attempted to save window position in invalid slot %d. Maximum slot index is %d."),
+			SaveSlotIndex, CVar_GameUserSettings_WindowPositionsMaxSize.GetValueOnAnyThread() - 1);
+	}
+}
+
 void UGameUserSettings::SetWindowPosition(int32 WinX, int32 WinY)
 {
-	WindowPosX = WinX;
-	WindowPosY = WinY;
+	SetWindowPosition(WinX, WinY, 0);
+}
+
+FIntPoint UGameUserSettings::GetWindowPosition(int32 SaveSlotIndex)
+{
+	if (WindowPositions.IsValidIndex(SaveSlotIndex))
+	{
+		return FIntPoint(WindowPositions[SaveSlotIndex].X, WindowPositions[SaveSlotIndex].Y);
+	}
+
+	return GetDefaultWindowPosition();
 }
 
 FIntPoint UGameUserSettings::GetWindowPosition()
 {
-	return FIntPoint(WindowPosX, WindowPosY);
+	return GetWindowPosition(0);
+}
+
+void UGameUserSettings::ReloadWindowPositions()
+{
+	FProperty* WindowPositionsProperty = GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UGameUserSettings, WindowPositions));
+	if (WindowPositionsProperty != nullptr)
+	{
+		LoadConfigIni(true);
+		ReloadConfig(GetClass(), *GGameUserSettingsIni, UE::LCPF_None, WindowPositionsProperty);
+	}
+}
+
+int32 UGameUserSettings::GetMaxNumWindowPositionSaveSlots() const
+{
+	return CVar_GameUserSettings_WindowPositionsMaxSize.GetValueOnAnyThread();
 }
 
 void UGameUserSettings::SetBenchmarkFallbackValues()
