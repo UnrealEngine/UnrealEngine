@@ -21,7 +21,6 @@ public class RigMapperDeveloper : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"ControlRig",
-				"ControlRigDeveloper",
 				"AnimationCore",
 				"Json",
 				"RigMapper"

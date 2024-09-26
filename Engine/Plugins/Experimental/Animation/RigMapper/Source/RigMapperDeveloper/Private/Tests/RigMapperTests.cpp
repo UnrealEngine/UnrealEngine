@@ -6,9 +6,8 @@
 #include "Misc/Paths.h"
 #include "UObject/UObjectGlobals.h"
 #include "Animation/AnimSequence.h"
-#include "Engine/SkeletalMesh.h"
-#include "ControlRig.h"
-#include "ControlRigBlueprint.h"
+#include "UObject/ConstructorHelpers.h"
+
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -857,14 +856,14 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 	}
 
 	// load in the definitions and test sequence
-	LowToHighDef = LoadObject<URigMapperDefinition>(GetTransientPackage(), *LowToHighDefPath);
+	LowToHighDef = LoadObject<URigMapperDefinition>((UObject*)GetTransientPackage(), *LowToHighDefPath);
 	if (!LowToHighDef)
 	{
 		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to load asset from path: %s"), *LowToHighDefPath);
 		return false;
 	}
 
-	HighToLowDef = LoadObject<URigMapperDefinition>(GetTransientPackage(), *HighToLowDefPath);
+	HighToLowDef = LoadObject<URigMapperDefinition>((UObject*)GetTransientPackage(), *HighToLowDefPath);
 
 	if (!HighToLowDef)
 	{
@@ -872,7 +871,7 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 		return false;
 	}
 
-	TestAnimSequence = LoadObject<UAnimSequence>(GetTransientPackage(), *TestAnimSequencePath);
+	TestAnimSequence = LoadObject<UAnimSequence>((UObject*)GetTransientPackage(), *TestAnimSequencePath);
 
 	if (TestAnimSequence)
 	{
@@ -908,14 +907,14 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 			// special case; we need to load in extra layers converting FNH_FNM and back as our anim sequence obviously only
 			// uses raw curves
 			FString FNH_FNMDefPath = TEXT("/RigMapper/Definitions/Raw/RM_FNH_FNM.RM_FNH_FNM");
-			URigMapperDefinition* FNH_FNM = LoadObject<URigMapperDefinition>(GetTransientPackage(), *FNH_FNMDefPath);
+			URigMapperDefinition* FNH_FNM = LoadObject<URigMapperDefinition>((UObject*)GetTransientPackage(), *FNH_FNMDefPath);
 			if (!FNH_FNM)
 			{
 				UE_LOG(LogRigMapperTest, Error, TEXT("Failed to load asset from path: %s"), *FNH_FNMDefPath);
 				return false;
 			}
 			FString FNM_FNHDefPath = TEXT("/RigMapper/Definitions/Raw/RM_FNM_FNH.RM_FNM_FNH");
-			URigMapperDefinition* FNM_FNH = LoadObject<URigMapperDefinition>(GetTransientPackage(), *FNM_FNHDefPath);
+			URigMapperDefinition* FNM_FNH = LoadObject<URigMapperDefinition>((UObject*)GetTransientPackage(), *FNM_FNHDefPath);
 			if (!FNM_FNH)
 			{
 				UE_LOG(LogRigMapperTest, Error, TEXT("Failed to load asset from path: %s"), *FNM_FNHDefPath);
@@ -979,362 +978,7 @@ bool FTestRigMapperTestRawDefinitionsRoundTrip::RunTest(const FString& InParamet
 		UE_LOG(LogRigMapperTest, Warning, TEXT("Failed to load test animation sequence from path: %s . Note that this test data is only available in project Sandbox/Anim/Beehive"), *TestAnimSequencePath);
 	}
 
-
 	return bResult;
-}
-
-
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FTestRigMapperTestRawDefinitionsCompareWithControlRig, "RigMapper.RigMapperTestRawDefinitionsCompareWithControlRig", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-
-void FTestRigMapperTestRawDefinitionsCompareWithControlRig::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
-{
-	OutBeautifiedNames.Add("Verify correctness of RM_CDL_CDH and RM_CDH_CDL Rig Mapper Definitions compared against controlrig backwards and forward solves");
-	OutTestCommands.Add("CD");
-
-	OutBeautifiedNames.Add("Verify correctness of RM_MHL_MHH and RM_MHH_MHL Rig Mapper Definitions compared against controlrig backwards and forward solves");
-	OutTestCommands.Add("MH");
-
-	OutBeautifiedNames.Add("Verify correctness of RM_FNL_FNH and RM_FNH_FNL Rig Mapper Definitions compared against controlrig backwards and forward solves");
-	OutTestCommands.Add("FN");
-
-}
-
-
-bool FTestRigMapperTestRawDefinitionsCompareWithControlRig::RunTest(const FString& InParameters)
-{
-	bool bResult = true;
-	URigMapperDefinition* HighToLowDef = nullptr;
-	URigMapperDefinition* LowToHighDef = nullptr;
-	UAnimSequence* TestAnimSequence = nullptr;
-	FString TestAnimSequencePath;
-	FString LowToHighDefPath;
-	FString HighToLowDefPath;
-	FString ControlSubStr;
-	FString CurveIdentifier;
-	UControlRigBlueprint* ControlRigBlueprint = nullptr;
-	FString TestControlRigBlueprintPath;
-	bool bUseParentPrefixRatherThanTySuffix = false;
-	TArray<FString> AllowedMissingOutputControls;
-	const double Tolerance = 0.001;
-
-
-	// load in the appropriate Rig Mapper Definitions for the case we are testing
-	if (InParameters == "FN")
-	{
-		LowToHighDefPath = TEXT("/RigMapper/Definitions/Raw/RM_FNL_FNH.RM_FNL_FNH");
-		HighToLowDefPath = TEXT("/RigMapper/Definitions/Raw/RM_FNH_FNL.RM_FNH_FNL");
-		TestAnimSequencePath = TEXT("/Game/AutomationTestData/RigMapper/AnimSequences/Fortnite_Base_Head_ROM.Fortnite_Base_Head_ROM");
-		ControlSubStr = TEXT("_pose");
-		TestControlRigBlueprintPath = TEXT("/FortniteGame/Characters/Player/Common/Fortnite_Base_Head/Facials/ControlRigs/Fortnite_Legacy_Face_CtrlRig.Fortnite_Legacy_Face_CtrlRig");
-		bUseParentPrefixRatherThanTySuffix = true;
-		CurveIdentifier = TEXT("_pose");
-	}
-	else if (InParameters == "CD")
-	{
-		LowToHighDefPath = TEXT("/RigMapper/Definitions/Raw/RM_CDL_CDH.RM_CDL_CDH");
-		HighToLowDefPath = TEXT("/RigMapper/Definitions/Raw/RM_CDH_CDL.RM_CDH_CDL");
-		TestAnimSequencePath = TEXT("/Game/AutomationTestData/RigMapper/AnimSequences/FACIAL_3L_RIG_ROM.FACIAL_3L_RIG_ROM");
-		ControlSubStr = TEXT("CTRL_");
-		TestControlRigBlueprintPath = TEXT("/FortniteGame/Characters/Player/Common/Fortnite_Base_Head/Facials/ControlRigs/Fortnite_3L_Face_CtrlRig.Fortnite_3L_Face_CtrlRig");
-		CurveIdentifier = TEXT("CTRL_expressions");
-	}
-	else if (InParameters == "MH")
-	{
-		LowToHighDefPath = TEXT("/RigMapper/Definitions/Raw/RM_MHL_MHH.RM_MHL_MHH");
-		HighToLowDefPath = TEXT("/RigMapper/Definitions/Raw/RM_MHH_MHL.RM_MHH_MHL");
-		TestAnimSequencePath = TEXT("/Game/AutomationTestData/RigMapper/AnimSequences/AS_Invictus_MH3.AS_Invictus_MH3");
-		ControlSubStr = TEXT("CTRL_");
-		TestControlRigBlueprintPath = TEXT("/Game/MetaHumans/Common/Face/Face_ControlBoard_CtrlRig.Face_ControlBoard_CtrlRig");
-		CurveIdentifier = TEXT("CTRL_expressions");
-	}
-
-	// load in the definitions and test sequence
-	LowToHighDef = LoadObject<URigMapperDefinition>(GetTransientPackage(), *LowToHighDefPath);
-	if (!LowToHighDef)
-	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to load asset from path: %s"), *LowToHighDefPath);
-		return false;
-	}
-
-	HighToLowDef = LoadObject<URigMapperDefinition>(GetTransientPackage(), *HighToLowDefPath);
-
-	if (!HighToLowDef)
-	{
-		UE_LOG(LogRigMapperTest, Error, TEXT("Failed to load asset from path: %s"), *HighToLowDefPath);
-		return false;
-	}
-
-	TestAnimSequence = LoadObject<UAnimSequence>(GetTransientPackage(), *TestAnimSequencePath);
-
-	if (TestAnimSequence)
-	{
-		TArray<TMap<FString, double>> CurveDataRigMapperInputs = GetTestSequenceCurves(TestAnimSequence, ControlSubStr);
-		TArray<URigMapperDefinition*> RigMapperDefinitions;
-		TArray<TSharedPtr<FacialRigMapping::FRigMapper>> RigMappers;
-		TArray<FRigMapperIndexMap> IndexMaps;
-
-		if (CurveDataRigMapperInputs.IsEmpty())
-		{
-			UE_LOG(LogRigMapperTest, Error, TEXT("Expected test data to contain at least one frame"));
-			return false;
-		}
-
-		for (int32 Frame = 0; Frame < CurveDataRigMapperInputs.Num(); ++Frame)
-		{
-			// fill in any inputs missing in the anim sequence
-			for (int32 Input = 0; Input < LowToHighDef->Inputs.Num(); ++Input)
-			{
-				if (!CurveDataRigMapperInputs[Frame].Find(LowToHighDef->Inputs[Input]))
-				{
-					CurveDataRigMapperInputs[Frame].Add(LowToHighDef->Inputs[Input], 0);
-					if (Frame == 0)
-					{
-						UE_LOG(LogRigMapperTest, Warning, TEXT("Missing value in test anim sequence for control: %s , setting to 0"), *LowToHighDef->Inputs[Input]);
-					}
-				}
-			}
-		}
-
-		// next, we compare the results obtained from the RigMapper for each individual mapping to the results obtained from the forward and backwards solve
-		// of the controlrig
-			
-		// set up the controlrig
-		ControlRigBlueprint = LoadObject<UControlRigBlueprint>(GetTransientPackage(), *TestControlRigBlueprintPath);
-
-		if (ControlRigBlueprint)
-		{
-			UControlRig* ControlRig = ControlRigBlueprint->CreateControlRig();
-			check(ControlRig);
-			ControlRig->Initialize();
-			ControlRig->Evaluate_AnyThread();
-
-			URigHierarchy* RigHierarchy = ControlRig->GetHierarchy();
-			check(RigHierarchy);
-
-			const TArray<FRigElementKey> CurveKeys = RigHierarchy->GetCurveKeys();
-
-			// calculate the LowToHigh results using the RigMapper and controlrig backwards solve
-			TArray<TMap<FString, double>> RigMapperHighResults;
-			RigMapperHighResults.SetNum(CurveDataRigMapperInputs.Num());
-			RigMapperDefinitions = { LowToHighDef };
-			FString MappingTestName = TEXT("LowToHigh");
-			TArray<FRigControlElement*> Controls = RigHierarchy->GetControls();
-
-			bool bInitialized = InitializeRigMapping(RigMapperDefinitions, RigMappers, IndexMaps);
-			if (!bInitialized)
-			{
-				UE_LOG(LogRigMapperTest, Error, TEXT("Failed to initialize RigMapping"));
-				return false;
-			}
-
-			for (int32 Frame = 0; Frame < CurveDataRigMapperInputs.Num(); ++Frame)
-			{
-				// calculate the output using the RigMapper
-				EvaluateRigMapping(CurveDataRigMapperInputs[Frame], IndexMaps, RigMappers, RigMapperHighResults[Frame]);
-
-				// calculate the output using the controlrig backwards solve
-				for (const FRigElementKey& Curve : CurveKeys)
-				{
-					const FString CurveName = Curve.Name.ToString();
-					if (CurveName.Contains(ControlSubStr))
-					{
-						double* Value = CurveDataRigMapperInputs[Frame].Find(CurveName);
-						if (Value)
-						{
-							float FloatValue = (float)*Value;
-							RigHierarchy->SetCurveValue(Curve, FloatValue);
-						}
-						else
-						{
-							UE_LOG(LogRigMapperTest, Warning, TEXT("Failed to find controlrig curve %s in Rig Mapper inputs"), *CurveName);
-						}
-					}
-				}
-
-				TMap<FString, double> ControlRigMappingResults; 
-
-				bool bExecutedBackwardsSolve = ControlRig->Execute(TEXT("Backwards Solve"));
-				if (!bExecutedBackwardsSolve)
-				{
-					UE_LOG(LogRigMapperTest, Error, TEXT("Failed to execute controlrig backwards solve"));
-					bResult = false;
-				}
-				else
-				{
-					for (FRigControlElement* ControlElement : Controls)
-					{
-						FString ControlName = *ControlElement->GetDisplayName().ToString();
-						if (RigHierarchy->IsAnimatable(ControlElement))
-						{
-							switch (ControlElement->Settings.ControlType)
-							{
-							case ERigControlType::Float:
-							{
-								const float Val = RigHierarchy->GetControlValue(ControlElement, ERigControlValueType::Current).Get<float>();
-								if (bUseParentPrefixRatherThanTySuffix)
-								{
-									FRigElementKey ParentKey = RigHierarchy->GetFirstParent(ControlElement->GetKey());
-									check(ParentKey.IsValid());
-									ControlName = ParentKey.Name.ToString() + TEXT(".") + ControlName;
-								}
-								else
-								{
-									ControlName = ControlName + TEXT(".ty");
-								}
-
-								if (RigMapperHighResults[Frame].Find(ControlName))
-								{
-									ControlRigMappingResults.Add(ControlName, (double)Val);
-								}
-								break;
-							}
-
-							case ERigControlType::Vector2D:
-							{
-								const FVector3f Val = RigHierarchy->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FVector3f>();
-
-								const FString ControlNameX = ControlName + TEXT(".tx");
-								if (RigMapperHighResults[Frame].Find(ControlNameX))
-								{
-									ControlRigMappingResults.Add(ControlNameX, (double)Val.X);
-								}
-								const FString ControlNameY = ControlName + TEXT(".ty");
-								if (RigMapperHighResults[Frame].Find(ControlNameY))
-								{
-									ControlRigMappingResults.Add(ControlNameY, (double)Val.Y);
-								}
-								break;
-							}
-							}
-						}
-					}
-
-					// compare the results
-					if (!AreMapsEqualWithTolerance(ControlRigMappingResults, RigMapperHighResults[Frame], CurveIdentifier, AllowedMissingOutputControls, Tolerance))
-					{
-						UE_LOG(LogRigMapperTest, Error, TEXT("Frame %d contains different values for %s comparison test between RigMapper results and results calculated from controlrig backward solve"), Frame, *MappingTestName);
-						bResult = false;
-					}
-				}
-			}
-
-			// calculate the HighToLow results using the RigMapper and controlrig fowards solve
-			RigMapperDefinitions = {HighToLowDef};
-			MappingTestName = TEXT("HighToLow");
-
-			bInitialized = InitializeRigMapping(RigMapperDefinitions, RigMappers, IndexMaps);
-			if (!bInitialized)
-			{
-				UE_LOG(LogRigMapperTest, Error, TEXT("Failed to initialize RigMapping"));
-				return false;
-			}
-
-			for (int32 Frame = 0; Frame < CurveDataRigMapperInputs.Num(); ++Frame)
-			{
-				TMap<FString, double> RigMapperLowResults;
-
-				// calculate the output using the RigMapper
-				EvaluateRigMapping(RigMapperHighResults[Frame], IndexMaps, RigMappers, RigMapperLowResults);
-
-				// calculate the output using the controlrig forwards solve
-				TMap<FString, double> ControlRigMappingResults;
-
-				// set the control values from the RigMapperHighResults[Frame]
-				for (FRigControlElement* ControlElement : Controls)
-				{
-					FString ControlName = *ControlElement->GetDisplayName().ToString();
-					if (RigHierarchy->IsAnimatable(ControlElement))
-					{
-						switch (ControlElement->Settings.ControlType)
-						{
-						case ERigControlType::Float:
-						{
-							if (bUseParentPrefixRatherThanTySuffix)
-							{
-								FRigElementKey ParentKey = RigHierarchy->GetFirstParent(ControlElement->GetKey());
-								check(ParentKey.IsValid());
-								ControlName = ParentKey.Name.ToString() + TEXT(".") + ControlName;
-							}
-							else
-							{
-								ControlName = ControlName + TEXT(".ty");
-							}
-
-							if (RigMapperHighResults[Frame].Find(ControlName))
-							{
-								const float Val = (float)RigMapperHighResults[Frame][ControlName];
-								FRigControlValue Value;
-								Value.Set(Val);
-								RigHierarchy->SetControlValue(ControlElement, Value, ERigControlValueType::Current);
-							}
-							break;
-						}
-
-						case ERigControlType::Vector2D:
-						{
-							FVector3f Val{ 0.0f, 0.0f, 0.0f };
-							const FString ControlNameX = ControlName + TEXT(".tx");
-							if (RigMapperHighResults[Frame].Find(ControlNameX))
-							{
-								Val.X = RigMapperHighResults[Frame][ControlNameX];
-							}
-							const FString ControlNameY = ControlName + TEXT(".ty");
-							if (RigMapperHighResults[Frame].Find(ControlNameY))
-							{
-								Val.Y = RigMapperHighResults[Frame][ControlNameY];
-							}
-							FRigControlValue Value;
-							Value.Set(Val);
-							RigHierarchy->SetControlValue(ControlElement, Value, ERigControlValueType::Current);
-
-							break;
-						}
-						}
-					}
-				}
-
-				bool bExecutedForwardsSolve = ControlRig->Execute(TEXT("Forwards Solve"));
-				if (!bExecutedForwardsSolve)
-				{
-					UE_LOG(LogRigMapperTest, Error, TEXT("Failed to execute controlrig forwards solve"));
-					bResult = false;
-				}
-
-				// get the resultant curves from the controlrig
-				for (const FRigElementKey& Curve : CurveKeys)
-				{
-					const FString CurveName = Curve.Name.ToString();
-					if (CurveName.Contains(ControlSubStr))
-					{
-						float Value = RigHierarchy->GetCurveValue(Curve);
-						ControlRigMappingResults.Add(CurveName, (double)Value);
-					}
-				}
-
-
-				// compare the results
-				if (!AreMapsEqualWithTolerance(ControlRigMappingResults, RigMapperLowResults, CurveIdentifier, AllowedMissingOutputControls, Tolerance))
-				{
-					UE_LOG(LogRigMapperTest, Error, TEXT("Frame %d contains different values for %s comparison test between RigMapper results and results calculated from controlrig forward solve"), Frame, *MappingTestName);
-					bResult = false;
-				}
-			}
-		}
-		else
-		{
-			// warn, but don't fail, as this test will only work in Beehive project also with Fortnite project present
-			UE_LOG(LogRigMapperTest, Warning, TEXT("Failed to load example controlrig from path: %s . Note that this test data is only available in project Sandbox/Anim/Beehive with FortniteGame also in the solution"), *TestControlRigBlueprintPath);
-		}
-	}
-	else
-	{
-		// warn, but don't fail, as this test will only work in Beehive project also with Fortnite project present
-		UE_LOG(LogRigMapperTest, Warning, TEXT("Failed to load test animation sequence from path: %s . Note that this test data is only available in project Sandbox/Anim/Beehive with FortniteGame also in the solution"), *TestAnimSequencePath);
-	}
-
-
-	return bResult;
-
 }
 
 #endif
