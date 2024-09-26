@@ -19,27 +19,27 @@ public:
 	/**
 	 * Queries whether or not this codec factory can create a decoder or encoder of the specified format.
 	 * The codec format string is the "codecs" part (RFC 6381) of a MIME type like "video/mp4" (RFC 6838).
-	 * 
+	 *
 	 * For example (back quote characters `` are for clarity only, they do not appear in actual strings):
 	 *   `avc1.4d002a`  if the full MIME type were `video/mp4; codecs="avc1.4d002a"`
 	 *   `mp4a.40.2`    if the full MIME type were `audio/mp4; codecs="mp4a.40.2"`
-	 * 
+	 *
 	 * Note that only a single format must be specified. Should there be several codecs specified in a
 	 * MIME type they must be separated and each format queried for individually.
-	 * 
+	 *
 	 * Format profiles may be omitted if they are not known. Asking for an `avc1` decoder might result
 	 * in a supported decoder, but there is no guarantee that it is capable of decoding every profile.
-	 * 
+	 *
 	 * Format names are case sensitive. Profile case depends on the format.
-	 * 
+	 *
 	 * Additional options may be provided to specify the format more closely, which may help selecting
 	 * the best suited implementation. See below.
-	 * 
+	 *
 	 * Returns 0 if not supported.
 	 * If supported the return value indicates a priority value. If multiple factories are registered
 	 * that claim support for the format the one with the highest priority is chosen.
 	 */
-	virtual int32 SupportsFormat(const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const = 0;
+	virtual int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const = 0;
 
 
 	/**
@@ -72,7 +72,7 @@ public:
 
 		"csd" (ByteArray)
 			- AAC audio: codec specific data
-		
+
 		"dcr" (ByteArray)
 			- AAC audio: decoder configuration record
 
@@ -81,11 +81,11 @@ public:
 
 		"$enda_box" (ByteArray)
 		    - The raw contents of the mp4 'enda' box if it exists without the first 8 bytes (size and atom)
-		
+
 		"$FormatSpecificFlags" (int64)
 			- The "FormatSpecificFlags" from a version 2 AudioSampleEntry
 
-	
+
 	Video decoder:
 
 		"width" (uint32)
@@ -93,7 +93,7 @@ public:
 
 		"height" (uint32)
 			Height in pixels of the decoded image (active pixels after cropping). May be 0 if unknown.
-		
+
 		"bps" (int64)
 			Bits per second of the video stream. May be <=0 if unknown.
 

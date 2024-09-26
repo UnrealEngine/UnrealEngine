@@ -310,7 +310,7 @@ public:
 		OutCodecFactories.Add(AsShared());
 	}
 
-	int32 SupportsFormat(const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
+	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
 	{
 		if (bInEncoder)
 		{
@@ -836,7 +836,7 @@ FVideoDecoderVPxElectra::EConvertResult FVideoDecoderVPxElectra::ConvertDecoderO
 	TSharedPtr<FVideoDecoderOutputVPxElectra, ESPMode::ThreadSafe> NewOutput = MakeShared<FVideoDecoderOutputVPxElectra>();
 	NewOutput->PTS = In->AccessUnit.PTS;
 	NewOutput->UserValue = In->AccessUnit.UserValue;
-	
+
 	NewOutput->Width = InDecodedImage->d_w;
 	NewOutput->Height = InDecodedImage->d_h;
 	NewOutput->NumBits = InDecodedImage->bit_depth;

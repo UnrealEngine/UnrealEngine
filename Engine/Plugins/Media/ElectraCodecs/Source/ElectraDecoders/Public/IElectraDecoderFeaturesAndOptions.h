@@ -158,3 +158,27 @@ namespace IElectraDecoderOption
 	 */
 	const TCHAR* const DecoderConfigurationRecord = TEXT("dcr");
 }
+
+
+
+/**
+ * This namespace contains constant names describe an decoder format.
+ */
+namespace IElectraDecoderFormatInfo
+{
+	/**
+	 * FVariant(bool) : true - The format uses only keyframes.
+	 *
+	 * Indicates that this format encodes every frame as a keyframe and no delta frames.
+	 * This is used with video decoders only. Audio is assumed to be keyframe-only.
+	 * The absence of this on a video decoder or a value of 'false' implies that delta frames are used.
+	 */
+	const TCHAR* const IsEveryFrameKeyframe = TEXT("is_only_keyframes");
+
+	/**
+	 * FVariant(String)
+	 *
+	 * A human readable string of the format to be decoded.
+	 */
+	const TCHAR* const HumanReadableFormatName = TEXT("human_readable_format_name");
+}

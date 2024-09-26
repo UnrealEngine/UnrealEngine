@@ -258,11 +258,6 @@ public:
 	{ }
 
 private:
-	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
-	{
-		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
-	}
-
 	bool PostError(int32 ApiReturnValue, FString Message, int32 Code);
 
 	int32 DisplayWidth = 0;
@@ -315,6 +310,11 @@ private:
 class FAvidDNxHDVideoDecoderElectraFactory : public IElectraCodecFactory, public IElectraCodecModularFeature, public TSharedFromThis<FAvidDNxHDVideoDecoderElectraFactory, ESPMode::ThreadSafe>
 {
 public:
+	static constexpr uint32 Make4CC(const uint8 A, const uint8 B, const uint8 C, const uint8 D)
+	{
+		return (static_cast<uint32>(A) << 24) | (static_cast<uint32>(B) << 16) | (static_cast<uint32>(C) << 8) | static_cast<uint32>(D);
+	}
+
 	virtual ~FAvidDNxHDVideoDecoderElectraFactory()
 	{ }
 
@@ -323,9 +323,26 @@ public:
 		OutCodecFactories.Add(AsShared());
 	}
 
-	int32 SupportsFormat(const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
+	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
 	{
-		return bInEncoder || !Permitted4CCs.Contains(InCodecFormat) ? 0 : 1;
+		if (bInEncoder || !Permitted4CCs.Contains(InCodecFormat))
+		{
+			return 0;
+		}
+		switch((uint32)ElectraDecodersUtil::GetVariantValueSafeU64(InOptions, TEXT("codec_4cc"), 0))
+		{
+			case Make4CC('A','V','d','h'):
+			{
+				OutFormatInfo.Emplace(IElectraDecoderFormatInfo::HumanReadableFormatName, FVariant(FString(TEXT("Avid DNxHD"))));
+				break;
+			}
+			default:
+			{
+				break;
+			}
+		}
+		OutFormatInfo.Emplace(IElectraDecoderFormatInfo::IsEveryFrameKeyframe, FVariant(true));
+		return 1;
 	}
 
 	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override

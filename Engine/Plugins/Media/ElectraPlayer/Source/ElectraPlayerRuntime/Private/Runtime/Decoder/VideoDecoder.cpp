@@ -292,7 +292,8 @@ TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FVideoDecoderImpl::GetDeco
 	OutAddtlCfg.Add(TEXT("codec_name"), FVariant(OutFormat));
 	OutAddtlCfg.Add(TEXT("codec_4cc"), FVariant((uint32) InCodecInfo.GetCodec4CC()));
 	InCodecInfo.GetExtras().ConvertTo(OutAddtlCfg, TEXT("$"));
-	return FactoryModule->GetBestFactoryForFormat(OutFormat, false, OutAddtlCfg);
+	TMap<FString, FVariant> FormatInfo;
+	return FactoryModule->GetBestFactoryForFormat(FormatInfo, OutFormat, false, OutAddtlCfg);
 }
 
 

@@ -14,7 +14,7 @@ public:
 	virtual ~FAACAudioDecoderFactoryWindows()
 	{}
 
-	int32 SupportsFormat(const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
+	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
 	{
 		// Encoder? Not supported here!
 		if (bInEncoder)
@@ -60,7 +60,7 @@ public:
 
 		return 1;
 	}
-	
+
 	void GetConfigurationOptions(TMap<FString, FVariant>& OutOptions) const override
 	{
 		IElectraAudioDecoderAAC_DX::GetConfigurationOptions(OutOptions);
@@ -68,7 +68,6 @@ public:
 
 	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate) override
 	{
-		check(SupportsFormat(InCodecFormat, false, InOptions));
 		return IElectraAudioDecoderAAC_DX::Create(InOptions, InResourceDelegate);
 	}
 

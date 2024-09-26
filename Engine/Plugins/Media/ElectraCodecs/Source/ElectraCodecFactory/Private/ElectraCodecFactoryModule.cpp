@@ -68,13 +68,13 @@ public:
 	{
 		IModularFeatures::Get().UnregisterModularFeature(GetModularFeatureName(), &StandardDecoders);
 	}
-	
+
 	bool SupportsDynamicReloading() override
 	{
 		return false;
 	}
 
-	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetBestFactoryForFormat(const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) override;
+	TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> GetBestFactoryForFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) override;
 
 private:
 	FElectraCodecRegistry StandardDecoders;
@@ -83,7 +83,7 @@ private:
 IMPLEMENT_MODULE(FElectraCodecFactoryModule, ElectraCodecFactory);
 
 
-TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FElectraCodecFactoryModule::GetBestFactoryForFormat(const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions)
+TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FElectraCodecFactoryModule::GetBestFactoryForFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions)
 {
 	IModularFeatures::FScopedLockModularFeatureList ScopedLockModularFeatureList;
 	// Get the list of registered factories
@@ -97,11 +97,13 @@ TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FElectraCodecFactoryModule
 		for(int32 j=0; j<FormatFactories.Num(); ++j)
 		{
 			TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> FormatFactory = FormatFactories[j].Pin();
-			int32 SupportedPriority = FormatFactory.IsValid() ? FormatFactory->SupportsFormat(InCodecFormat, bInEncoder, InOptions) : 0;
+			TMap<FString, FVariant> FormatInfo;
+			int32 SupportedPriority = FormatFactory.IsValid() ? FormatFactory->SupportsFormat(FormatInfo, InCodecFormat, bInEncoder, InOptions) : 0;
 			if (SupportedPriority > BestPriority)
 			{
 				BestPriority = SupportedPriority;
 				BestFactory = FormatFactory;
+				OutFormatInfo = MoveTemp(FormatInfo);
 			}
 		}
 	}

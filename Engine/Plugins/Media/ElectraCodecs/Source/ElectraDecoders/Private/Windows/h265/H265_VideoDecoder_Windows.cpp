@@ -33,7 +33,7 @@ public:
 	virtual ~FH265VideoDecoderFactoryWindows()
 	{}
 
-	int32 SupportsFormat(const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
+	int32 SupportsFormat(TMap<FString, FVariant>& OutFormatInfo, const FString& InCodecFormat, bool bInEncoder, const TMap<FString, FVariant>& InOptions) const override
 	{
 		// Encoder? Not supported here!
 		if (bInEncoder)
@@ -104,7 +104,6 @@ public:
 
 	TSharedPtr<IElectraDecoder, ESPMode::ThreadSafe> CreateDecoderForFormat(const FString& InCodecFormat, const TMap<FString, FVariant>& InOptions, TSharedPtr<IElectraDecoderResourceDelegate, ESPMode::ThreadSafe> InResourceDelegate) override
 	{
-		check(SupportsFormat(InCodecFormat, false, InOptions));
 		return IElectraVideoDecoderH265_DX::Create(InOptions, InResourceDelegate);
 	}
 
@@ -149,7 +148,7 @@ namespace IElectraVideoDecoderH265_DX_Platform
 		{ return Ctx.DxDeviceContext.GetReference(); }
 		virtual bool IsSoftware() const override
 		{ return bIsSW; }
-		
+
 		void Close()
 		{
 			MFT.SafeRelease();
