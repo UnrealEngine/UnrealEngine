@@ -3,6 +3,7 @@
 #include "Module/ModuleTickFunction.h"
 
 #include "AnimNextDebugDraw.h"
+#include "AnimNextStats.h"
 #include "RigVMRuntimeDataRegistry.h"
 #include "Algo/TopologicalSort.h"
 #include "Module/AnimNextModule.h"
@@ -11,6 +12,9 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleEvents.h"
 #include "TraitCore/TraitEventList.h"
+
+DEFINE_STAT(STAT_AnimNext_Module_EventTick);
+DEFINE_STAT(STAT_AnimNext_Module_EndTick);
 
 namespace UE::AnimNext
 {
@@ -22,6 +26,8 @@ void FModuleEndTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, E
 
 void FModuleEndTickFunction::Run()
 {
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Module_EndTick);
+
 	// Decrement the remaining lifetime of the input events we processed and queue up any remaining events
 	DecrementLifetimeAndPurgeExpired(ModuleInstance->InputEventList, ModuleInstance->OutputEventList);
 
@@ -134,6 +140,8 @@ void FModuleEventTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType,
 
 void FModuleEventTickFunction::Run(float InDeltaTime)
 {
+	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Module_EventTick);
+
 	while (!PreExecuteTasks.IsEmpty())
 	{
 		TOptional<TUniqueFunction<void(const FModuleTaskContext&)>> Function = PreExecuteTasks.Dequeue();
