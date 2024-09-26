@@ -2512,7 +2512,6 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 	LumenSceneData.HeightfieldIndicesToUpdateInBuffer.Empty(LumenSlack);
 	LumenSceneData.PrimitivesToUpdateMeshCards.Empty(LumenSlack);
 	LumenSceneData.PrimitiveGroupIndicesToUpdateInBuffer.Empty(LumenSlack);
-	
 }
 
 void FLumenViewOrigin::Init(const FViewInfo& View)
@@ -2521,6 +2520,7 @@ void FLumenViewOrigin::Init(const FViewInfo& View)
 
 	LumenSceneViewOrigin = Lumen::GetLumenSceneViewOrigin(View, Lumen::GetNumGlobalDFClipmaps(View) - 1);
 	WorldCameraOrigin = FVector4f((FVector3f)View.ViewMatrices.GetViewOrigin(), 0.0f); // LUMEN_LWC_TODO
+	ViewToClip = FMatrix44f(View.ViewMatrices.GetViewProjectionMatrix());
 	PreViewTranslationDF = FDFVector3{ View.ViewMatrices.GetPreViewTranslation() };
 	FrustumTranslatedWorldToClip = FMatrix44f(View.ViewMatrices.GetTranslatedViewProjectionMatrix());
 	OrthoMaxDimension = View.ViewMatrices.GetOrthoDimensions().GetMax();			// Returns zero if not orthographic

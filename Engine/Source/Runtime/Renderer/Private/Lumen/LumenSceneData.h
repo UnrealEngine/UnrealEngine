@@ -595,6 +595,7 @@ struct FLumenViewOrigin
 	// Matrix used for frustum clipping tests in Lumen.  For typical views, this is set to WorldToClip, while cube captures
 	// have an omnidirectional projection, and use a trivial matrix that will pass any point as in-frustum.
 	FMatrix44f FrustumTranslatedWorldToClip;
+	FMatrix44f ViewToClip;
 
 	float OrthoMaxDimension;				// If orthographic projection, max dimension, otherwise zero
 	float LastEyeAdaptationExposure;		// Shared origin views share exposure

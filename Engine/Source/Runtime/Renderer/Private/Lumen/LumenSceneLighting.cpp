@@ -28,6 +28,14 @@ FAutoConsoleVariableRef CVarLumenSceneLightingFeedback(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarLumenSceneLightingMaxDistanceFromFrustumToPrioritize(
+	TEXT("r.LumenScene.Lighting.MaxDistanceFromFrustumToPrioritize"),
+	500.0f,
+	TEXT("Max distance from view frustum to card page extents to prioritize this card updates.\n")
+	TEXT("-1 to disable this feature."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 int32 GLumenDirectLightingUpdateFactor = 32;
 FAutoConsoleVariableRef CVarLumenSceneDirectLightingUpdateFactor(
 	TEXT("r.LumenScene.DirectLighting.UpdateFactor"),
@@ -323,6 +331,15 @@ class FClearCardUpdateContextCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FClearCardUpdateContextCS, "/Engine/Private/Lumen/LumenSceneLighting.usf", "ClearCardUpdateContextCS", SF_Compute);
 
+BEGIN_SHADER_PARAMETER_STRUCT(FLumenSurfaceCacheUpdateParameters, )
+	SHADER_PARAMETER(float, MaxDistanceFromFrustumToPrioritize)
+	SHADER_PARAMETER(uint32, NumCameraOrigins)
+	SHADER_PARAMETER_ARRAY(FVector4f, WorldCameraOrigins, [LUMEN_MAX_VIEWS])
+	SHADER_PARAMETER_ARRAY(FVector4f, CameraFrustumPlanes, [LUMEN_MAX_VIEWS * LUMEN_MAX_CAMERA_PLANES])
+	SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationHigh, [LUMEN_MAX_VIEWS])
+	SHADER_PARAMETER_ARRAY(FVector4f, PreViewTranslationLow, [LUMEN_MAX_VIEWS])
+END_SHADER_PARAMETER_STRUCT()
+
 class FBuildPageUpdatePriorityHistogramCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FBuildPageUpdatePriorityHistogramCS);
@@ -333,12 +350,11 @@ class FBuildPageUpdatePriorityHistogramCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FLumenCardScene, LumenCardScene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardPageLastUsedBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardPageHighResLastUsedBuffer)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenSurfaceCacheUpdateParameters, SurfaceCacheUpdateParameters)
 		SHADER_PARAMETER(uint32, SurfaceCacheUpdateFrameIndex)
 		SHADER_PARAMETER(uint32, FreezeUpdateFrame)
 		SHADER_PARAMETER(uint32, CardPageNum)
 		SHADER_PARAMETER(float, FirstClipmapWorldExtentRcp)
-		SHADER_PARAMETER(uint32, NumCameraOrigins)
-		SHADER_PARAMETER_ARRAY(FVector4f, WorldCameraOrigins, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER(float, DirectLightingUpdateFactor)
 		SHADER_PARAMETER(float, IndirectLightingUpdateFactor)
 	END_SHADER_PARAMETER_STRUCT()
@@ -414,12 +430,11 @@ class FBuildCardsUpdateListCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, RWLumenCardPageDataBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardPageLastUsedBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, CardPageHighResLastUsedBuffer)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenSurfaceCacheUpdateParameters, SurfaceCacheUpdateParameters)
 		SHADER_PARAMETER(uint32, SurfaceCacheUpdateFrameIndex)
 		SHADER_PARAMETER(uint32, FreezeUpdateFrame)
 		SHADER_PARAMETER(uint32, CardPageNum)
 		SHADER_PARAMETER(float, FirstClipmapWorldExtentRcp)
-		SHADER_PARAMETER(uint32, NumCameraOrigins)
-		SHADER_PARAMETER_ARRAY(FVector4f, WorldCameraOrigins, [LUMEN_MAX_VIEWS])
 		SHADER_PARAMETER(uint32, MaxDirectLightingTilesToUpdate)
 		SHADER_PARAMETER(uint32, MaxIndirectLightingTilesToUpdate)
 		SHADER_PARAMETER(float, DirectLightingUpdateFactor)
@@ -606,7 +621,36 @@ void Lumen::BuildCardUpdateContext(
 			GroupSize);
 	}
 
-	int32 NumViewOrigins = FrameTemporaries.ViewOrigins.Num();
+	FLumenSurfaceCacheUpdateParameters SurfaceCacheUpdateParameters;
+	{
+		const int32 NumViewOrigins = FrameTemporaries.ViewOrigins.Num();
+		check(NumViewOrigins <= SurfaceCacheUpdateParameters.WorldCameraOrigins.Num());
+
+		SurfaceCacheUpdateParameters.NumCameraOrigins = NumViewOrigins;
+		SurfaceCacheUpdateParameters.MaxDistanceFromFrustumToPrioritize = CVarLumenSceneLightingMaxDistanceFromFrustumToPrioritize.GetValueOnRenderThread();
+
+		for (int32 OriginIndex = 0; OriginIndex < NumViewOrigins; ++OriginIndex)
+		{
+			FLumenViewOrigin const& LumenViewOrigin = FrameTemporaries.ViewOrigins[OriginIndex];
+
+			SurfaceCacheUpdateParameters.WorldCameraOrigins[OriginIndex] = LumenViewOrigin.WorldCameraOrigin;
+			SurfaceCacheUpdateParameters.PreViewTranslationHigh[OriginIndex] = LumenViewOrigin.PreViewTranslationDF.High;
+			SurfaceCacheUpdateParameters.PreViewTranslationLow[OriginIndex] = LumenViewOrigin.PreViewTranslationDF.Low;
+
+			FPlane4f FrustumPlanes[LUMEN_MAX_CAMERA_PLANES];
+			LumenViewOrigin.ViewToClip.GetFrustumNearPlane(FrustumPlanes[0]);
+			LumenViewOrigin.ViewToClip.GetFrustumLeftPlane(FrustumPlanes[1]);
+			LumenViewOrigin.ViewToClip.GetFrustumRightPlane(FrustumPlanes[2]);
+			LumenViewOrigin.ViewToClip.GetFrustumTopPlane(FrustumPlanes[3]);
+			LumenViewOrigin.ViewToClip.GetFrustumBottomPlane(FrustumPlanes[4]);
+			static_assert(LUMEN_MAX_CAMERA_PLANES == 5, "Update code above for the new number of frustum planes");
+
+			for (uint32 PlaneIndex = 0; PlaneIndex < LUMEN_MAX_CAMERA_PLANES; ++PlaneIndex)
+			{
+				SurfaceCacheUpdateParameters.CameraFrustumPlanes[PlaneIndex] = FVector4f(FrustumPlanes[PlaneIndex]);
+			}
+		}
+	}
 
 	// Prepare update priority histogram
 	{
@@ -616,17 +660,10 @@ void Lumen::BuildCardUpdateContext(
 		PassParameters->CardPageLastUsedBuffer = CardPageLastUsedBufferSRV;
 		PassParameters->CardPageHighResLastUsedBuffer = CardPageHighResLastUsedBufferSRV;
 		PassParameters->CardPageNum = NumCardPages;
+		PassParameters->SurfaceCacheUpdateParameters = SurfaceCacheUpdateParameters;
 		PassParameters->SurfaceCacheUpdateFrameIndex = UpdateFrameIndex;
 		PassParameters->FreezeUpdateFrame = FreezeUpdateFrame;
 		PassParameters->FirstClipmapWorldExtentRcp = FirstClipmapWorldExtentRcp;
-		PassParameters->NumCameraOrigins = NumViewOrigins;
-		check(NumViewOrigins <= PassParameters->WorldCameraOrigins.Num());
-
-		for (int32 OriginIndex = 0; OriginIndex < NumViewOrigins; ++OriginIndex)
-		{
-			PassParameters->WorldCameraOrigins[OriginIndex] = FrameTemporaries.ViewOrigins[OriginIndex].WorldCameraOrigin;
-		}
-
 		PassParameters->DirectLightingUpdateFactor = DirectLightingCardUpdateContext.UpdateFactor;
 		PassParameters->IndirectLightingUpdateFactor = IndirectLightingCardUpdateContext.UpdateFactor;
 
@@ -679,19 +716,12 @@ void Lumen::BuildCardUpdateContext(
 		PassParameters->RWLumenCardPageDataBuffer = FrameTemporaries.CardPageBufferUAV;
 		PassParameters->CardPageLastUsedBuffer = CardPageLastUsedBufferSRV;
 		PassParameters->CardPageHighResLastUsedBuffer = CardPageHighResLastUsedBufferSRV;
+		PassParameters->SurfaceCacheUpdateParameters = SurfaceCacheUpdateParameters;
 		PassParameters->CardPageNum = NumCardPages;
 		PassParameters->SurfaceCacheUpdateFrameIndex = UpdateFrameIndex;
 		PassParameters->FreezeUpdateFrame = FreezeUpdateFrame;
 		PassParameters->FirstClipmapWorldExtentRcp = FirstClipmapWorldExtentRcp;
-		PassParameters->NumCameraOrigins = NumViewOrigins;
 		PassParameters->IndirectLightingHistoryValid = bIndirectLightingHistoryValid ? 1 : 0;
-		check(NumViewOrigins <= PassParameters->WorldCameraOrigins.Num());
-
-		for (int32 OriginIndex = 0; OriginIndex < NumViewOrigins; ++OriginIndex)
-		{
-			PassParameters->WorldCameraOrigins[OriginIndex] = FrameTemporaries.ViewOrigins[OriginIndex].WorldCameraOrigin;
-		}
-
 		PassParameters->MaxDirectLightingTilesToUpdate = DirectLightingCardUpdateContext.MaxUpdateTiles;
 		PassParameters->MaxIndirectLightingTilesToUpdate = IndirectLightingCardUpdateContext.MaxUpdateTiles;
 		PassParameters->DirectLightingUpdateFactor = DirectLightingCardUpdateContext.UpdateFactor;

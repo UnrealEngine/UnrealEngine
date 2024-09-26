@@ -405,7 +405,7 @@ void BuildLightTilesCS(
 			{
 				if (DoesLightInfluenceSphereAffectCardPageUVRange(LoadLumenLightInfluenceSphere(LightIndex), CardPage, Card, UVMin, UVMax, CardTileDepthRange))
 				{
-					const FDFVector3 PreViewTranslation =  GetPreViewTranslation(ViewIndex);
+					const FDFVector3 PreViewTranslation = GetPreViewTranslation(ViewIndex);
 					FLumenLight LumenLight = LoadLumenLight(LightIndex, DFHackToFloat(PreViewTranslation), ViewExposure[ViewIndex]);
 
 					float3 CardPageWorldCenter = 0.0f; // LWC_TODO:

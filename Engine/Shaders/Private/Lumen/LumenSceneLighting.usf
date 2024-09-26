@@ -37,6 +37,7 @@ StructuredBuffer<uint> MaxUpdateBucket;
 RWStructuredBuffer<uint> RWCardPageTileAllocator;
 StructuredBuffer<uint> CardPageTileAllocator;
 
+float MaxDistanceFromFrustumToPrioritize;
 uint FreezeUpdateFrame;
 uint CardPageNum;
 uint MaxDirectLightingTilesToUpdate;
@@ -45,6 +46,7 @@ float FirstClipmapWorldExtentRcp;
 uint IndirectLightingHistoryValid;
 uint NumCameraOrigins;
 float4 WorldCameraOrigins[LUMEN_MAX_VIEWS];
+float4 CameraFrustumPlanes[LUMEN_MAX_VIEWS * LUMEN_MAX_CAMERA_PLANES];
 
 float DirectLightingUpdateFactor;
 float IndirectLightingUpdateFactor;
@@ -102,16 +104,14 @@ uint GetNumCardPageTiles(FLumenCardPageData CardPage)
 
 uint GetPriorityBucketIndex(FLumenCardData Card, FLumenCardPageData CardPage, uint CardPageIndex, uint CardUpdateContext)
 {
-	const float MaxUpdateFrequency = 7.0f;
-
 	uint LastLightingUpdateFrameIndex = GetLastLightingUpdateFrameIndex(CardPage, CardUpdateContext);
 	const float UpdateFactor = GetUpdateFactor(CardUpdateContext);
 
-	// [1;N]
+	// FramesSinceLastUpdated >= 1
 	uint FramesSinceLastUpdated = SurfaceCacheUpdateFrameIndex - LastLightingUpdateFrameIndex;
 
-	// [0;MaxUpdateFrequency]
-	float Frequency = 0.0f;
+	bool bNearAnyFrustum = false;
+	float UpdateSpeed = 1.0f;
 	{
 		float DistanceFromViewer = 100000000.0f;
 
@@ -122,11 +122,33 @@ uint GetPriorityBucketIndex(FLumenCardData Card, FLumenCardPageData CardPage, ui
 			float3 CardPageLocalExtent;
 			GetCardPageLocalBBox(CardPage, Card, CardPageLocalCenter, CardPageLocalExtent);
 			DistanceFromViewer = min(DistanceFromViewer, sqrt(ComputeSquaredDistanceFromBoxToPoint(CardPageLocalCenter, CardPageLocalExtent, CardSpaceViewPosition)));
+
+			// Check whether it's near frustum
+			float3 CardPageWorldCenter = mul(Card.WorldToLocalRotation, CardPageLocalCenter) + DFFastToTranslatedWorld(Card.Origin, GetPreViewTranslation(ViewIndex));
+			float3 CardPageWorldExtent = mul(abs(Card.WorldToLocalRotation), CardPageLocalExtent);
+
+			if (MaxDistanceFromFrustumToPrioritize >= 0.0f)
+			{
+				bool bNearFrustum = true;
+				for (uint PlaneIndex = 0; PlaneIndex < LUMEN_MAX_CAMERA_PLANES; ++PlaneIndex)
+				{
+					float DistanceFromPageCenterToPlane = dot(CameraFrustumPlanes[LUMEN_MAX_CAMERA_PLANES * ViewIndex + PlaneIndex], float4(CardPageWorldCenter, 1.0f));
+					float Radius = dot(CardPageWorldExtent, abs(CameraFrustumPlanes[LUMEN_MAX_CAMERA_PLANES * ViewIndex + PlaneIndex].xyz));
+					bNearFrustum = bNearFrustum && (DistanceFromPageCenterToPlane <= Radius + MaxDistanceFromFrustumToPrioritize);
+				}
+
+				if (bNearFrustum)
+				{	
+					bNearAnyFrustum = true;
+				}
+			}
 		}
-		Frequency = MaxUpdateFrequency - clamp(DistanceFromViewer * FirstClipmapWorldExtentRcp, 0.0f, MaxUpdateFrequency);
+
+		UpdateSpeed = 1.0f / (1.0f + max(DistanceFromViewer * FirstClipmapWorldExtentRcp, 0.0f));
 	}
 
-	// Drive frequency based on the feedback
+	// Update speed based on the feedback
+	bool bActiveHighResPage = false;
 	#if SURFACE_CACHE_FEEDBACK
 	{
 		const uint LastUsedFrameIndex = CardPageLastUsedBuffer[CardPageIndex];
@@ -135,29 +157,31 @@ uint GetPriorityBucketIndex(FLumenCardData Card, FLumenCardPageData CardPage, ui
 
 		FramesSinceLastUpdated = LastUsedCombinedFrameIndex > LastLightingUpdateFrameIndex ? LastUsedCombinedFrameIndex - LastLightingUpdateFrameIndex : 1;
 
-		Frequency *= 0.5f;
-		if (SurfaceCacheUpdateFrameIndex >= LastUsedHighResFrameIndex + 1)
+		if (LastUsedHighResFrameIndex >= LastLightingUpdateFrameIndex)
 		{
-			Frequency += 0.5f * MaxUpdateFrequency * saturate((SurfaceCacheUpdateFrameIndex - (LastUsedHighResFrameIndex + 1)) / 2.0f);
+			bActiveHighResPage = true;
 		}
 	}
 	#endif
 
-	uint BucketIndex = 0;
+	// Boost update speed based on the visibility and feedback
+	if (bActiveHighResPage)
+	{
+		UpdateSpeed *= 4.0f;
+	}
+	else if (bNearAnyFrustum)
+	{
+		UpdateSpeed *= 2.0f;
+	}
+
 	if (LastLightingUpdateFrameIndex == 0)
 	{
-		// Special case where page wasn't ever updated, just place into first 8 most important buckets based on the frequency
-		BucketIndex = clamp(MaxUpdateFrequency - Frequency, 0.0f, MaxUpdateFrequency);
-	}
-	else
-	{
-		// [0;N]
-		float UpdateImportance = FramesSinceLastUpdated * (Frequency + 1.0f);
-
-		// Offset from [1;N] and invert in order to place most important pages in bucket 0
-		BucketIndex = PRIORITY_HISTOGRAM_SIZE - 1 - clamp(log2(UpdateImportance / (MaxUpdateFrequency + 1.0f)), 0, PRIORITY_HISTOGRAM_SIZE - 1);
+		// Page wasn't ever updated
+		FramesSinceLastUpdated = 2048;
 	}
 
+	// Map desired page update speed to buckets and place most important pages in bucket 0
+	uint BucketIndex = PRIORITY_HISTOGRAM_SIZE - 1 - clamp(log2(max(4.0f * FramesSinceLastUpdated * UpdateSpeed, 1.0f)), 0, PRIORITY_HISTOGRAM_SIZE - 1);
 	return BucketIndex;
 }
 
