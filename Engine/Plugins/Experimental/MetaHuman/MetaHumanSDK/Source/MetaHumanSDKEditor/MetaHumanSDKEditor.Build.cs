@@ -52,6 +52,7 @@ public class MetaHumanSDKEditor : ModuleRules
 				"RigVMDeveloper",
 				"ControlRig",
 				"ControlRigDeveloper",
+				"MetaHumanSDKRuntime",
 			}
 			);
 		

@@ -58,6 +58,9 @@
 // MetaHumanProjectUtilites
 #include "MetaHumanProjectUtilities.h"
 
+// MetaHumanSDKRuntime
+#include "MetaHumanComponentUE.h"
+
 // Operator needed to use FIniStringValue in UTEST macros. There is no default equality operator for this type
 static bool operator== (const FIniStringValue& Value1, const FIniStringValue& Value2)
 {
@@ -699,6 +702,28 @@ namespace TestUtils
 		return PostProcessAnimBPSettings[InPartName][InQuality];
 	}
 
+	struct FMetaHumanComponentPropertyNames
+	{
+		static constexpr FStringView BodyComponentName = TEXTVIEW("BodyComponentName");
+		static constexpr FStringView BodyType = TEXTVIEW("BodyType");
+		static constexpr FStringView EnableBodyCorrectives = TEXTVIEW("bEnableBodyCorrectives");
+		static constexpr FStringView FaceComponentName = TEXTVIEW("FaceComponentName");
+		static constexpr FStringView RigLogicThreshold = TEXTVIEW("RigLogicLODThreshold");
+		static constexpr FStringView EnableNeckCorrectives = TEXTVIEW("bEnableNeckCorrectives");
+		static constexpr FStringView NeckCorrectivesLODThreshold = TEXTVIEW("NeckCorrectivesLODThreshold");
+		static constexpr FStringView EnableNeckProcControlRig = TEXTVIEW("bEnableNeckProcControlRig");
+		static constexpr FStringView NeckProcControlRigLODThreshold = TEXTVIEW("NeckProcControlRigLODThreshold");
+		static constexpr FStringView PostProcessAnimBP = TEXTVIEW("PostProcessAnimBP");
+		static constexpr FStringView Torso = TEXTVIEW("Torso");
+		static constexpr FStringView Legs = TEXTVIEW("Legs");
+		static constexpr FStringView Feet = TEXTVIEW("Feet");
+		static constexpr FStringView ControlRigClass = TEXTVIEW("ControlRigClass");
+		static constexpr FStringView ControlRigLODThreshold = TEXTVIEW("ControlRigLODThreshold");
+		static constexpr FStringView PhysicsAsset = TEXTVIEW("PhysicsAsset");
+		static constexpr FStringView RigidBodyLODThreshold = TEXTVIEW("RigidBodyLODThreshold");
+		static constexpr FStringView ComponentName = TEXTVIEW("ComponentName");
+	};
+
 	static bool GetBodyTypeNameFromMeshName(const FString& InBodyMeshName, FString& OutBodyTypeName)
 	{
 		static FRegexPattern Pattern{ TEXT("^(m|f)_(med|tal|srt)_(nrw|ovw|unw)") };
@@ -717,36 +742,31 @@ namespace TestUtils
 		return false;
 	}
 
-	static FStringView GetBodyTypeNameFromIndex(int32 BodyTypeIndex)
+	static FName GetBodyTypeNameFromIndex(int32 BodyTypeIndex)
 	{
-		static const TStaticArray<FStringView, 18> BodyTypeStrings =
-		{
-			TEXTVIEW("f_med_nrw"),
-			TEXTVIEW("f_med_ovw"),
-			TEXTVIEW("f_med_unw"),
-			TEXTVIEW("f_srt_nrw"),
-			TEXTVIEW("f_srt_ovw"),
-			TEXTVIEW("f_srt_unw"),
-			TEXTVIEW("f_tal_nrw"),
-			TEXTVIEW("f_tal_ovw"),
-			TEXTVIEW("f_tal_unw"),
-			TEXTVIEW("m_med_nrw"),
-			TEXTVIEW("m_med_ovw"),
-			TEXTVIEW("m_med_unw"),
-			TEXTVIEW("m_srt_nrw"),
-			TEXTVIEW("m_srt_ovw"),
-			TEXTVIEW("m_srt_unw"),
-			TEXTVIEW("m_tal_nrw"),
-			TEXTVIEW("m_tal_ovw"),
-			TEXTVIEW("m_tal_unw"),
-		};
+		return StaticEnum<EMetaHumanBodyType>()->GetNameByIndex(BodyTypeIndex);
+	}
 
-		return BodyTypeStrings[BodyTypeIndex];
+	static EMetaHumanBodyType GetBodyTypeFromMeshName(const FString& InBodyMeshName)
+	{
+		EMetaHumanBodyType BodyType = EMetaHumanBodyType::Count;
+
+		FString BodyTypeName;
+		if (GetBodyTypeNameFromMeshName(InBodyMeshName, BodyTypeName))
+		{
+			const int64 BodyTypeIndex = StaticEnum<EMetaHumanBodyType>()->GetValueByName(FName{ BodyTypeName });
+			if (BodyTypeIndex != INDEX_NONE)
+			{
+				BodyType = static_cast<EMetaHumanBodyType>(BodyTypeIndex);
+			}
+		}
+
+		return BodyType;
 	}
 
 	static EGender GetGenderFromIndex(int32 BodyTypeIndex)
 	{
-		FStringView BodyTypeName = GetBodyTypeNameFromIndex(BodyTypeIndex);
+		const FString BodyTypeName = GetBodyTypeNameFromIndex(BodyTypeIndex).ToString();
 		if (BodyTypeName[0] == TEXT('m'))
 		{
 			return EGender::Male;
@@ -864,6 +884,7 @@ namespace TestUtils
 			TEXTVIEW("MetaHuman.Torso"),
 			TEXTVIEW("MetaHuman.Legs"),
 			TEXTVIEW("MetaHuman.Feet"),
+			TEXTVIEW("MetaHuman.Component"),
 			TEXTVIEW("MetaHuman.Grooms.Hair"),
 			TEXTVIEW("MetaHuman.Grooms.Beard"),
 			TEXTVIEW("MetaHuman.Grooms.Mustache"),
@@ -882,6 +903,7 @@ namespace TestUtils
 		{
 			TEXT("MHAssetVersion.Metadata"),
 			TEXT("CommonDependencies"),
+			TEXT("ExportManifest"),
 		};
 		Algo::Transform(GetBaseTestNames(), TestNames, [InMetaHumanName](FStringView BaseTestName)
 		{
@@ -911,6 +933,9 @@ bool FValidateMetaHumanCommand::Update()
 	#define TEST_EQUAL(What, Actual, Expected) \
 		if (!Test->TestEqual(What, Actual, Expected)) { return true; }
 
+	#define TEST_NOT_EQUAL(What, Actual, NotExpected) \
+		if (!Test->TestNotEqual(What, Actual, NotExpected)) { return true; }
+
 	#define TEST_GREATER(What, Actual, Expected) \
 		if (!Test->TestGreaterThan(What, Actual, Expected)) { return true; }
 
@@ -934,6 +959,7 @@ bool FValidateMetaHumanCommand::Update()
 
 	FString ExportQuality;
 
+	if (Params.StartsWith("ExportManifest"))
 	{
 		// The Manifest file test is always executed because parameters read from the Manifest file are used in subsequent tests
 
@@ -1115,6 +1141,15 @@ bool FValidateMetaHumanCommand::Update()
 		TEST_TRUE(GetTestName(TEXT("MetaHuman blueprint contains MHExportQuality Metadata")), MetadataMap->Contains(ExportQualityTagName));
 
 		const FString& ExportQualityMetadataTag = (*MetadataMap)[ExportQualityTagName];
+
+		if (ExportQuality.IsEmpty())
+		{
+			// If the ExportQuality string is empty at this point it means there is no export manifest
+			// and the MetaHuman was not exported with the quality suffix in its name, so assume the
+			// Metadata tag is correct and use it for the rest of the test
+			ExportQuality = ExportQualityMetadataTag;
+		}
+
 		TEST_EQUAL(GetTestName(TEXT("MetaHuman Export Quality")), ExportQuality, ExportQualityMetadataTag);
 
 		AActor* MetaHumanActor = World->SpawnActor<AActor>(MetaHumanBlueprint->GeneratedClass, FTransform::Identity);
@@ -1145,6 +1180,9 @@ bool FValidateMetaHumanCommand::Update()
 
 		// Get the Body component here to test if the other components have it set as the leader pose component
 		USkeletalMeshComponent* BodyComponent = TestUtils::GetComponentByName<USkeletalMeshComponent>(MetaHumanActor, TEXT("Body"));
+		USkeletalMeshComponent* TorsoComponent = TestUtils::GetComponentByName<USkeletalMeshComponent>(MetaHumanActor, TEXT("Torso"));
+		USkeletalMeshComponent* LegsComponent = TestUtils::GetComponentByName<USkeletalMeshComponent>(MetaHumanActor, TEXT("Legs"));
+		USkeletalMeshComponent* FeetComponent = TestUtils::GetComponentByName<USkeletalMeshComponent>(MetaHumanActor, TEXT("Feet"));
 
 		if (BaseTestName == TEXT("MetaHuman.Body"))
 		{
@@ -1546,7 +1584,7 @@ bool FValidateMetaHumanCommand::Update()
 				UPoseAsset* NeckCorrectivePoseAsset = nullptr;
 				TEST_TRUE(GetTestName(TEXT("Neck Corrective Pose Asset Property")), TestUtils::GetPropertyValue(FacePostProcessAnimInstance, TEXT("Neck Corrective Pose Asset"), NeckCorrectivePoseAsset));
 				TEST_NOT_NULL(GetTestName(TEXT("Neck Corrective Pose Asset")), NeckCorrectivePoseAsset);
-				TEST_EQUAL(GetTestName(TEXT("Neck Corrective Pose Asset Name")), NeckCorrectivePoseAsset->GetName(), FString::Format(TEXT("neckCorr_{0}_RBFSolver_pose"), { TestUtils::GetBodyTypeNameFromIndex(BodyTypeIndex) }));
+				TEST_EQUAL(GetTestName(TEXT("Neck Corrective Pose Asset Name")), NeckCorrectivePoseAsset->GetName(), FString::Format(TEXT("neckCorr_{0}_RBFSolver_pose"), { TestUtils::GetBodyTypeNameFromIndex(BodyTypeIndex).ToString() }));
 			}
 
 			for (int32 LODInfoIndex = 0; LODInfoIndex < FaceSkelMesh->GetLODNum(); ++LODInfoIndex)
@@ -1903,7 +1941,6 @@ bool FValidateMetaHumanCommand::Update()
 
 		if (BaseTestName == TEXT("MetaHuman.Torso"))
 		{
-			USkeletalMeshComponent* TorsoComponent = TestUtils::GetComponentByName<USkeletalMeshComponent>(MetaHumanActor, TEXT("Torso"));
 			TEST_NOT_NULL(GetTestName(TEXT("Torso Component")), TorsoComponent);
 			TEST_EQUAL(GetTestName(TEXT("Torso Component Only Tick when Rendered")), TorsoComponent->VisibilityBasedAnimTickOption, EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered);
 			TEST_EQUAL(GetTestName(TEXT("Torso Component is a child of Body")), TorsoComponent->GetAttachParent()->GetName(), TEXT("Body"));
@@ -1947,7 +1984,6 @@ bool FValidateMetaHumanCommand::Update()
 
 		if (BaseTestName == TEXT("MetaHuman.Legs"))
 		{
-			USkeletalMeshComponent* LegsComponent = TestUtils::GetComponentByName<USkeletalMeshComponent>(MetaHumanActor, TEXT("Legs"));
 			TEST_NOT_NULL(GetTestName(TEXT("Legs Component")), LegsComponent);
 			TEST_EQUAL(GetTestName(TEXT("Legs Only Tick when Rendered")), LegsComponent->VisibilityBasedAnimTickOption, EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered);
 			TEST_EQUAL(GetTestName(TEXT("Legs are child of Body")), LegsComponent->GetAttachParent()->GetName(), TEXT("Body"));
@@ -2001,7 +2037,6 @@ bool FValidateMetaHumanCommand::Update()
 
 		if (BaseTestName == TEXT("MetaHuman.Feet"))
 		{
-			USkeletalMeshComponent* FeetComponent = TestUtils::GetComponentByName<USkeletalMeshComponent>(MetaHumanActor, TEXT("Feet"));
 			TEST_NOT_NULL(GetTestName(TEXT("Feet Component is valid")), FeetComponent);
 			TEST_EQUAL(GetTestName(TEXT("Feet Only Tick when Rendered")), FeetComponent->VisibilityBasedAnimTickOption, EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered);
 			TEST_EQUAL(GetTestName(TEXT("Feet is a child of Body")), FeetComponent->GetAttachParent()->GetName(), TEXT("Body"));
@@ -2175,6 +2210,94 @@ bool FValidateMetaHumanCommand::Update()
 				TEST_EQUAL(GetTestName(TEXT("LOD Sync Option")), CompSync.SyncOption, SyncOption);
 			}
 		}
+
+		if (BaseTestName == TEXT("MetaHuman.Component"))
+		{
+			UMetaHumanComponentUE* MetaHumanComponent = MetaHumanActor->FindComponentByClass<UMetaHumanComponentUE>();
+			TEST_NOT_NULL(GetTestName(TEXT("Is valid")), MetaHumanComponent);
+
+			// Utility lambda to get the test name for the MetaHuman Component Property being tested
+			auto GetComponentPropertyTestName = [GetTestName](FStringView PropertyName, FStringView TestName = TEXTVIEW(""))
+			{
+				return GetTestName(FString::Format(TEXT("MetaHuman Component {0} {1}"), { PropertyName, TestName }));
+			};
+
+			auto TestComponentProperty = [GetComponentPropertyTestName, MetaHumanComponent, Test]<typename PropertyType>(FStringView PropertyName, const PropertyType & ExpectedValue)
+			{
+				PropertyType PropertyValue;
+				TEST_TRUE(GetComponentPropertyTestName(PropertyName, TEXTVIEW("Property")),
+						  TestUtils::GetPropertyValue(MetaHumanComponent, PropertyName, PropertyValue));
+				TEST_EQUAL(GetComponentPropertyTestName(PropertyName), PropertyValue, ExpectedValue);
+				return true;
+			};
+
+			// Utility lambda to test if the values in FMetaHumanCustomizableBodyPart matches expectations
+			auto TestComponentBodyPartProperty = [GetComponentPropertyTestName, MetaHumanComponent, Test](FStringView PropertyName, USkeletalMeshComponent* SkelMeshComp, const TestUtils::FClothingPostProcessAnimBPSettings& ExpectedSettings)
+			{
+				FMetaHumanCustomizableBodyPart BodyPartProperty;
+				TEST_TRUE(GetComponentPropertyTestName(PropertyName, TEXTVIEW("Property")), TestUtils::GetPropertyValue(MetaHumanComponent, PropertyName, BodyPartProperty));
+
+				TEST_EQUAL(GetComponentPropertyTestName(PropertyName, TEXTVIEW("Component Name")), BodyPartProperty.ComponentName, FString{ PropertyName });
+				TEST_EQUAL(GetComponentPropertyTestName(PropertyName, TEXTVIEW("ControlRigLODThreshold")), BodyPartProperty.ControlRigLODThreshold, ExpectedSettings.ControlRigLODThreshold);
+				TEST_EQUAL(GetComponentPropertyTestName(PropertyName, TEXTVIEW("RigidBodyLODThreshold")), BodyPartProperty.RigidBodyLODThreshold, ExpectedSettings.RigidBodyLODThreshold);
+
+				// Sanity check on the SkelMeshComponent and the SkeletalMesh
+				TEST_NOT_NULL(GetComponentPropertyTestName(PropertyName, TEXTVIEW("Skel Mesh Component is valid")), SkelMeshComp);
+
+				// The Body Part Skeletal Meshes are optional, so only test assets if the mesh is set
+				if (USkeletalMesh* SkelMesh = SkelMeshComp->GetSkeletalMeshAsset())
+				{
+					if (TSubclassOf<UAnimInstance> PostProcessAnimBPClass = SkelMesh->GetPostProcessAnimBlueprint())
+					{
+						UAnimInstance* PostProcessAnimInstance = PostProcessAnimBPClass->GetDefaultObject<UAnimInstance>();
+						TEST_NOT_NULL(GetComponentPropertyTestName(PropertyName, TEXTVIEW("Post Process AnimBP")), PostProcessAnimInstance);
+
+						UPhysicsAsset* OverridePhysicsAsset = nullptr;
+						TEST_TRUE(GetComponentPropertyTestName(PropertyName, TEXTVIEW("Override Physics Asset Property")), TestUtils::GetPropertyValue(PostProcessAnimInstance, TestUtils::FClothingPostProcessAnimBPSettings::OverridePhysicsAssetPropertyName, OverridePhysicsAsset));
+
+						TSubclassOf<UControlRig> ControlRigClass = nullptr;
+						TEST_TRUE(GetComponentPropertyTestName(PropertyName, TEXT("Control Rig Property")), TestUtils::GetPropertyValue(PostProcessAnimInstance, TestUtils::FClothingPostProcessAnimBPSettings::ControlRigClassPropertyName, ControlRigClass));
+
+						TEST_EQUAL(GetComponentPropertyTestName(PropertyName, TEXTVIEW("PhsyicsAsset")), BodyPartProperty.PhysicsAsset.Get(), OverridePhysicsAsset);
+						TEST_EQUAL(GetComponentPropertyTestName(PropertyName, TEXTVIEW("ControlRigClass")), BodyPartProperty.ControlRigClass, ControlRigClass);
+					}
+				}
+				else
+				{
+					TEST_NULL(GetComponentPropertyTestName(PropertyName, TEXTVIEW("ControlRigClass")), BodyPartProperty.ControlRigClass);
+					TEST_NULL(GetComponentPropertyTestName(PropertyName, TEXTVIEW("PhysicsAsset")), BodyPartProperty.PhysicsAsset);
+				}
+
+				return true;
+			};
+
+			USkeletalMesh* BodySkeletalMesh = BodyComponent->GetSkeletalMeshAsset();
+			TEST_NOT_NULL(GetTestName(TEXT("Body Skeletal Mesh is valid")), BodySkeletalMesh);
+
+			TSoftClassPtr<UAnimInstance> BodyPartsPostProcessAnimBP;
+			TEST_TRUE(GetComponentPropertyTestName(TEXTVIEW("PostProcessAnimBP")), TestUtils::GetPropertyValue(MetaHumanComponent, TestUtils::FMetaHumanComponentPropertyNames::PostProcessAnimBP, BodyPartsPostProcessAnimBP));
+			TEST_EQUAL(GetComponentPropertyTestName(TEXTVIEW("PostProcessAnimBP"), TEXTVIEW("Has Correct Name")), BodyPartsPostProcessAnimBP.GetAssetName(), FString{ TEXT("ABP_Clothing_PostProcess_C") });
+
+			const TestUtils::FFacePostProcessAnimBPSettings& FacePostProcessAnimBPSettings = TestUtils::GetFacePostProcessAnimBPSettings(ExportQuality);
+			const TestUtils::FBodyPostProcessAnimBPSettings& BodyPostProcessAnimBPSettings = TestUtils::GetBodyPostProcessAnimBPSettings(ExportQuality);
+
+			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::BodyType, TestUtils::GetBodyTypeFromMeshName(BodySkeletalMesh->GetName()));
+			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::EnableBodyCorrectives, BodyPostProcessAnimBPSettings.bEnableBodyCorrectives);
+			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::FaceComponentName, FString{ TEXT("Face") });
+			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::RigLogicThreshold, FacePostProcessAnimBPSettings.RigLogicLODTheshold);
+			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::EnableNeckCorrectives, FacePostProcessAnimBPSettings.bEnableNeckCorrectives);
+			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::NeckCorrectivesLODThreshold, FacePostProcessAnimBPSettings.NeckCorrectivesLODThreshold);
+			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::EnableNeckProcControlRig, FacePostProcessAnimBPSettings.bEnableNeckProceduralControlRig);
+			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::NeckProcControlRigLODThreshold, FacePostProcessAnimBPSettings.NeckProceduralControlRigLODThreshold);
+
+			const TestUtils::FClothingPostProcessAnimBPSettings TorsoPostProcessAnimBPSettings = TestUtils::GetClothingPostProcessAnimBPSettings(TestUtils::FMetaHumanComponentPropertyNames::Torso, ExportQuality);
+			const TestUtils::FClothingPostProcessAnimBPSettings LegsPostProcessAnimBPSettings = TestUtils::GetClothingPostProcessAnimBPSettings(TestUtils::FMetaHumanComponentPropertyNames::Legs, ExportQuality);
+			const TestUtils::FClothingPostProcessAnimBPSettings FeetPostProcessAnimBPSettings = TestUtils::GetClothingPostProcessAnimBPSettings(TestUtils::FMetaHumanComponentPropertyNames::Feet, ExportQuality);
+
+			TestComponentBodyPartProperty(TestUtils::FMetaHumanComponentPropertyNames::Torso, TorsoComponent, TorsoPostProcessAnimBPSettings);
+			TestComponentBodyPartProperty(TestUtils::FMetaHumanComponentPropertyNames::Legs, LegsComponent, LegsPostProcessAnimBPSettings);
+			TestComponentBodyPartProperty(TestUtils::FMetaHumanComponentPropertyNames::Feet, FeetComponent, FeetPostProcessAnimBPSettings);
+		}
 	}
 
 	return true;
@@ -2191,7 +2314,7 @@ namespace TestUtils
 	}
 }
 
-IMPLEMENT_COMPLEX_AUTOMATION_TEST(FMetaHumanProjectUtilsExporterTest, "MetaHuman.Exporter", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
+IMPLEMENT_COMPLEX_AUTOMATION_TEST(FMetaHumanProjectUtilsExporterTest, "MetaHuman.Validation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
 void FMetaHumanProjectUtilsExporterTest::GetTests(TArray<FString>& OutBeautifiedNames, TArray<FString>& OutTestCommands) const
 {
 	const TArray<FInstalledMetaHuman> InstalledMetaHumans = FMetaHumanProjectUtilities::GetInstalledMetaHumans();

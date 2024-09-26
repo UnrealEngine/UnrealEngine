@@ -7,7 +7,7 @@
 
 
 UCLASS(Blueprintable, ClassGroup = "Animation", HideCategories = (Navigation, Variable, Sockets, Tags, Activation, Cooking, Events, ComponentTick, ComponentReplication, AssetUserData, Replication), meta = (BlueprintSpawnableComponent, DisplayName = "MetaHuman Component"))
-class UMetaHumanComponentUE
+class METAHUMANSDKRUNTIME_API UMetaHumanComponentUE
 	: public UMetaHumanComponentBase
 {
 	GENERATED_BODY()
