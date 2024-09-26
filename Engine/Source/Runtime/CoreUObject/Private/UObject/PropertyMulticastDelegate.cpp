@@ -610,12 +610,14 @@ void FMulticastSparseDelegateProperty::SerializeItemInternal(FArchive& Ar, void*
 			}
 			else
 			{
-				Ar << EmptyDelegate;
+				FMulticastScriptDelegate DummyDelegate;
+				Ar << DummyDelegate;
 			}
 		}
 		else
 		{
-			Ar << EmptyDelegate;
+			FMulticastScriptDelegate DummyDelegate;
+			Ar << DummyDelegate;
 		}
 	}
 }
