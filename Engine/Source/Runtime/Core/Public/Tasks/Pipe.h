@@ -134,6 +134,7 @@ namespace UE::Tasks
 		// pipe builds a chain (a linked list) of tasks and so needs to store only the last one. the last task is null if the pipe is not blocked
 		std::atomic<Private::FTaskBase*> LastTask{ nullptr };
 		std::atomic<uint64> TaskCount { 0 };
+		std::atomic<bool> Executing{ false }; // Used for memory ordering between pipe tasks.
 		UE::FEventCount EmptyEvent;
 	public:
 		FORCENOINLINE const TCHAR* GetDebugName() const
