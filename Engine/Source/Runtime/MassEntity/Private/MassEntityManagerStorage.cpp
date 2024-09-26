@@ -422,7 +422,7 @@ namespace UE::Mass
 		EntityData.bIsAllocated = 1;
 		int32 SerialNumber = EntityData.GetSerialNumber();
 
-		EntityCount.Increment();
+		EntityCount.fetch_add(1llu);
 	
 		FMassEntityHandle Handle;
 		Handle.SerialNumber = SerialNumber;
@@ -471,7 +471,7 @@ namespace UE::Mass
 			CountLeft -= CountToProcess;
 		}
 
-		EntityCount.Add(CountAdded);
+		EntityCount.fetch_add(CountAdded);
 
 		return CountAdded;
 	}
@@ -526,7 +526,7 @@ namespace UE::Mass
 		// Free any remaining handles
 		FreeRunOfHandles();
 
-		EntityCount.Subtract(DeallocateCount);
+		EntityCount.fetch_sub(DeallocateCount);
 	
 		return DeallocateCount;
 	}
@@ -558,7 +558,7 @@ namespace UE::Mass
 			}
 		}
 
-		EntityCount.Subtract(Handles.Num());
+		EntityCount.fetch_sub(Handles.Num());
 	
 		return Handles.Num();
 	}
