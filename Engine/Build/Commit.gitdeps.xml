@@ -96877,6 +96877,7 @@
     <File Name="Engine/Plugins/PCG/Content/Icons/PCG_128.svg" Hash="5720f2efb41501b9cb1053882d3f3f2a18f48941" />
     <File Name="Engine/Plugins/PCG/Content/Icons/PCG_16.svg" Hash="3ecf5f018d8d411cec76ffc5ef22b156610c8b75" />
     <File Name="Engine/Plugins/PCG/Content/Icons/PCG_64.svg" Hash="f5d80d148ca647a4746e200e29b4dd9f7a9df882" />
+    <File Name="Engine/Plugins/PCG/Content/Images/TextEditorBorder.png" Hash="2a97fe5596d84df9f48a039549dce3af6baa8193" />
     <File Name="Engine/Plugins/PCG/Content/Python/test_pcg_manage_asset.py" Hash="61964d0c9ea3baa59c28e15c84d0b7466ac051c0" />
     <File Name="Engine/Plugins/PCG/Content/SampleContent/FlatnessDetection/FlatnessDetection.uasset" Hash="a190d4ec6608c6b85b713beac48f6e1c82db7435" />
     <File Name="Engine/Plugins/PCG/Content/SampleContent/FlatnessDetection/FlatnessDetectionLevel.umap" Hash="708a002e7cb9261ceae238b9fd10eed558c81e73" />
