@@ -83,7 +83,7 @@ struct FBytecodePrinter
 
 		// Print the procedure definition.
 		String += FString::Printf(
-			TEXT("%s = procedure(0x%" PRIxPTR "):\n"),
+			TEXT("%s = procedure(%p):\n"),
 			*CellFormatter.ToString(Context, Procedure),
 			&Procedure);
 

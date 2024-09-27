@@ -435,7 +435,7 @@ class FInterpreter
 	FString TracePrefix(VProcedure* Procedure, VRestValue* CurrentEffectToken, FOp* PC, bool bLenient)
 	{
 		FString String;
-		String += FString::Printf(TEXT("0x%" PRIxPTR), Procedure);
+		String += FString::Printf(TEXT("%p"), Procedure);
 		String += FString::Printf(TEXT("#%u|"), Procedure->BytecodeOffset(*PC));
 		if (CurrentEffectToken)
 		{
