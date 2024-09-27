@@ -115,7 +115,10 @@ namespace UnrealBuildTool
 				for (int idx = _workers.Count - 1; idx >= 0; idx--)
 				{
 					await _workers[idx].BackgroundTask!;
-					_workers.RemoveAt(idx);
+					lock (_workers)
+					{
+						_workers.RemoveAt(idx);
+					}
 				}
 			}
 
@@ -200,7 +203,9 @@ namespace UnrealBuildTool
 				{
 					await worker.BackgroundTask;
 					lock (_workers)
+					{
 						_workers.RemoveAt(idx--);
+					}
 				}
 			}
 		}
@@ -334,7 +339,9 @@ namespace UnrealBuildTool
 				};
 				worker.BackgroundTask = RunWorkerAsync(worker, lease, locator, exeName, workerLogger, hordeConfig, _cancellationTokenSource.Token);
 				lock (_workers)
+				{
 					_workers.Add(worker);
+				}
 				UpdateHordeStatus(null);
 				lease = null; // Will be disposed by RunWorkerAsync
 
@@ -770,8 +777,6 @@ namespace UnrealBuildTool
 				{
 					return;
 				}
-
-				//hordeSession.RemoveCompleteWorkersAsync();
 
 				if (queue.IsDone || _cancellationSource!.IsCancellationRequested)
 				{
