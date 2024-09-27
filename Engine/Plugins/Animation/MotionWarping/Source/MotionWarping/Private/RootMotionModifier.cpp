@@ -352,7 +352,9 @@ void URootMotionModifier_Warp::Update(const FMotionWarpingUpdateContext& Context
 			// Update Target Transform based on the offset between the root and the warp point in the animation
 			TargetTransform = CachedOffsetFromWarpPoint.GetValue() * WarpPointTransformGame;
 		}
-
+		
+		CachedTargetTransform *= RootMotionRemainingAfterNotify.Inverse();
+		
 		if (!CachedTargetTransform.Equals(TargetTransform))
 		{
 			CachedTargetTransform = TargetTransform;
@@ -371,6 +373,16 @@ void URootMotionModifier_Warp::OnTargetTransformChanged()
 		const FQuat CurrentRotation = WarpingAdapter->GetActor()->GetActorQuat();
 		const FVector CurrentLocation = WarpingAdapter->GetVisualRootLocation();
 		StartTransform = FTransform(CurrentRotation, CurrentLocation);
+	}
+}
+
+void URootMotionModifier_Warp::OnStateChanged(ERootMotionModifierState LastState)
+{
+	Super::OnStateChanged(LastState);
+
+	if (bSubtractRemainingRootMotion)
+	{
+		RootMotionRemainingAfterNotify = UMotionWarpingUtilities::ExtractRootMotionFromAnimation(Animation.Get(), EndTime, Animation.Get()->GetPlayLength());
 	}
 }
 
@@ -408,7 +420,7 @@ FQuat URootMotionModifier_Warp::WarpRotation(const FTransform& RootMotionDelta, 
 	if (const UMotionWarpingBaseAdapter* WarpingAdapter = GetOwnerAdapter())
 	{
 		CurrentRotation = WarpingAdapter->GetActor()->GetActorQuat() * WarpingAdapter->GetBaseVisualRotationOffset();
-		TargetRotation = CurrentRotation.Inverse() * (GetTargetRotation() * WarpingAdapter->GetBaseVisualRotationOffset());
+		TargetRotation = CurrentRotation.Inverse() * (GetTargetRotation() * WarpingAdapter->GetBaseVisualRotationOffset() * RootMotionRemainingAfterNotify.GetRotation().Inverse());
 	}
 	else
 	{
