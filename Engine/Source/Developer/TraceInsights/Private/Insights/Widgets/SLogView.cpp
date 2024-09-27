@@ -653,6 +653,7 @@ void SLogView::Construct(const FArguments& InArgs)
 				[
 					SAssignNew(ListView, SListView<TSharedPtr<FLogMessage>>)
 					.ExternalScrollbar(ExternalScrollbar)
+					.FixedLineScrollOffset(0.0)
 					.SelectionMode(ESelectionMode::Single)
 					.OnMouseButtonClick(this, &SLogView::OnMouseButtonClick)
 					.OnSelectionChanged(this, &SLogView::OnSelectionChanged)
