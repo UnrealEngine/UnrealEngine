@@ -205,13 +205,13 @@ void UAnimNextEdGraphNode::BuildExposeVariablesContextMenu(UToolMenu* SubMenu)
 		FRigVMTrait_AnimNextPublicVariables DefaultTrait;
 		FRigVMTrait_AnimNextPublicVariables NewTrait;
 		UAnimNextDataInterface* Asset = CastChecked<UAnimNextDataInterface>(InAssetData.GetAsset());
-		NewTrait.Asset = Asset;
+		NewTrait.InternalAsset = Asset;
 		const FInstancedPropertyBag& PublicVariableDefaults = Asset->GetPublicVariableDefaults();
 		TConstArrayView<FPropertyBagPropertyDesc> Descs = PublicVariableDefaults.GetPropertyBagStruct()->GetPropertyDescs();
-		NewTrait.VariableNames.Reserve(Descs.Num());
+		NewTrait.InternalVariableNames.Reserve(Descs.Num());
 		for(const FPropertyBagPropertyDesc& Desc : Descs)
 		{
-			NewTrait.VariableNames.Add(Desc.Name);
+			NewTrait.InternalVariableNames.Add(Desc.Name);
 		}
 		FRigVMTrait_AnimNextPublicVariables::StaticStruct()->ExportText(DefaultValue, &NewTrait, &DefaultTrait, nullptr, PPF_SerializedAsImportText, nullptr);
 

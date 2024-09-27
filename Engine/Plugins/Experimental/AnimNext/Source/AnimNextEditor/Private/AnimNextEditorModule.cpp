@@ -48,6 +48,7 @@
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "Common/AnimNextAssetItemDetails.h"
 #include "DataInterface/AnimNextDataInterface.h"
+#include "Graph/RigVMTrait_AnimNextPublicVariablesEditor.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Variables/SVariablesView.h"
 #include "Variables/VariableOverrideCommands.h"
@@ -61,6 +62,7 @@ namespace UE::AnimNext::Editor
 
 void FAnimNextEditorModule::StartupModule()
 {
+	FPublicVariablesImpl::Register();
 	FVariableOverrideCommands::Register();
 
 	// Register settings for user editing

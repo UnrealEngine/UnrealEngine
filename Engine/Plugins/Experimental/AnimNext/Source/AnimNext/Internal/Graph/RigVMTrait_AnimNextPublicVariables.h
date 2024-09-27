@@ -8,6 +8,7 @@
 
 class UAnimNextRigVMAsset;
 class FRigVMTraitScope;
+class UAnimNextDataInterface;
 
 // Represents public variables of an asset via a trait 
 USTRUCT(BlueprintType)
@@ -17,17 +18,22 @@ struct ANIMNEXT_API FRigVMTrait_AnimNextPublicVariables : public FRigVMTrait
 
 	// The data interface that any programmatic pins will be derived from
 	UPROPERTY(meta = (Hidden))
-	TObjectPtr<UAnimNextDataInterface> Asset = nullptr;
+	TObjectPtr<UAnimNextDataInterface> InternalAsset = nullptr;
 
 	// Variable names that are exposed
 	UPROPERTY(meta = (Hidden))
-	TArray<FName> VariableNames;
+	TArray<FName> InternalVariableNames;
 
 	// FRigVMTrait interface
 #if WITH_EDITOR
 	virtual FString GetDisplayName() const override;
 	virtual void GetProgrammaticPins(URigVMController* InController, int32 InParentPinIndex, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray) const override;
 	virtual bool ShouldCreatePinForProperty(const FProperty* InProperty) const override;
+
+	// Editor-implemented function ptrs
+	static FString (*GetDisplayNameFunc)(const FRigVMTrait_AnimNextPublicVariables& InTrait);
+	static void (*GetProgrammaticPinsFunc)(const FRigVMTrait_AnimNextPublicVariables& InTrait, URigVMController* InController, int32 InParentPinIndex, const FString& InDefaultValue, FRigVMPinInfoArray& OutPinArray);
+	static bool (*ShouldCreatePinForPropertyFunc)(const FRigVMTrait_AnimNextPublicVariables& InTrait, const FProperty* InProperty);
 #endif
 };
 
