@@ -34,10 +34,10 @@ namespace uba
 		UBA_TRACE_TYPE(ProcessAdded) \
 		UBA_TRACE_TYPE(ProcessExited) \
 		UBA_TRACE_TYPE(ProcessReturned) \
-		UBA_TRACE_TYPE(FileBeginFetch) \
-		UBA_TRACE_TYPE(FileEndFetch) \
-		UBA_TRACE_TYPE(FileBeginStore) \
-		UBA_TRACE_TYPE(FileEndStore) \
+		UBA_TRACE_TYPE(FileFetchBegin) \
+		UBA_TRACE_TYPE(FileFetchEnd) \
+		UBA_TRACE_TYPE(FileStoreBegin) \
+		UBA_TRACE_TYPE(FileStoreEnd) \
 		UBA_TRACE_TYPE(Summary) \
 		UBA_TRACE_TYPE(BeginWork) \
 		UBA_TRACE_TYPE(EndWork) \
@@ -57,6 +57,7 @@ namespace uba
 		UBA_TRACE_TYPE(CacheEndWrite) \
 		UBA_TRACE_TYPE(ProgressUpdate) \
 		UBA_TRACE_TYPE(RemoteExecutionDisabled) \
+		UBA_TRACE_TYPE(FileFetchSize) \
 
 	enum TraceType : u8
 	{
@@ -68,7 +69,7 @@ namespace uba
 	using Color = u32;
 	inline Color toColor(u8 r, u8 g, u8 b) { return (r << 16) + (g << 8) + b; }
 
-	static constexpr u32 TraceVersion = 35;
+	static constexpr u32 TraceVersion = 36;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
 	class Trace : public WorkTracker
@@ -91,11 +92,13 @@ namespace uba
 		void ProcessReturned(u32 processId, const StringView& reason);
 		void ProxyCreated(u32 clientId, const tchar* proxyName);
 		void ProxyUsed(u32 clientId, const tchar* proxyName);
-		void FileBeginFetch(u32 clientId, const CasKey& key, u64 size, const tchar* hint, bool detailed);
-		void FileEndFetch(u32 clientId, const CasKey& key);
-		void FileBeginStore(u32 clientId, const CasKey& key, u64 size, const tchar* hint, bool detailed);
-		void FileEndStore(u32 clientId, const CasKey& key);
-		void BeginWork(u32 workIndex, const tchar* desc);
+		void FileFetchLight(u32 clientId, const CasKey& key, u64 fileSize);
+		void FileFetchBegin(u32 clientId, const CasKey& key, const StringView& hint);
+		void FileFetchSize(u32 clientId, const CasKey& key, u64 size);
+		void FileFetchEnd(u32 clientId, const CasKey& key);
+		void FileStoreBegin(u32 clientId, const CasKey& key, u64 size, const StringView& hint, bool detailed);
+		void FileStoreEnd(u32 clientId, const CasKey& key);
+		void BeginWork(u32 workIndex, const StringView& desc);
 		void EndWork(u32 workIndex);
 		void ProgressUpdate(u32 processesTotal, u32 processesDone, u32 errorCount);
 		void StatusUpdate(u32 statusRow, u32 statusColumn, const tchar* statusText, LogEntryType statusType, const tchar* statusLink);
@@ -108,14 +111,14 @@ namespace uba
 
 		bool StopWrite(const tchar* writeFileName);
 
-		virtual u32 TrackWorkStart(const tchar* desc) final override;
+		virtual u32 TrackWorkStart(const StringView& desc) final override;
 		virtual void TrackWorkEnd(u32 id) final override;
 
 	private:
 		struct WriterScope;
 		void FreeMemory();
 		bool EnsureMemory(u64 size);
-		u32 AddString(const tchar* string);
+		u32 AddString(const StringView& string);
 
 		LoggerWithWriter m_logger;
 		TString m_namedTrace;

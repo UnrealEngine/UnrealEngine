@@ -97,6 +97,7 @@ namespace uba
 		u32 GetDirectoryTableSize();
 		u32 GetFileMappingSize();
 		u32 GetMemoryMapAlignment(const StringView& fileName) const;
+		u32 GetMemoryMapAlignment(const StringView& fileName, bool runningRemote) const;
 
 		SessionStats& Stats();
 

@@ -576,7 +576,7 @@ namespace uba
 				server.m_additionalWork.pop_front();
 				lock.Leave();
 
-				u32 workId = server.TrackWorkStart(work.desc.c_str());
+				u32 workId = server.TrackWorkStart(work.desc);
 
 				work.func();
 
@@ -600,11 +600,11 @@ namespace uba
 
 	const tchar* g_typeStr[] = { TC("0"), TC("1"), TC("2"), TC("3"), TC("4"), TC("5"), TC("6"), TC("7"), TC("8"), TC("9"), TC("10"), TC("11"), TC("12") };
 
-	static const tchar* GetMessageTypeToName(u8 type)
+	static StringView GetMessageTypeToName(u8 type)
 	{
 		if (type <= 12)
-			return g_typeStr[type];
-		return TC("NUMBER HIGHER THAN 12");
+			return ToView(g_typeStr[type]);
+		return ToView(TC("NUMBER HIGHER THAN 12"));
 	}
 
 	NetworkServer::NetworkServer(bool& outCtorSuccess, const NetworkServerCreateInfo& info, const tchar* name)
@@ -980,7 +980,7 @@ namespace uba
 		m_additionalWork.pop_front();
 		lock.Leave();
 
-		TrackWorkScope tws(*this, work.desc.c_str());
+		TrackWorkScope tws(*this, work.desc);
 
 		work.func();
 

@@ -598,6 +598,8 @@ namespace uba
 			}
 			else if (out.version >= 30)
 			{
+				if (out.version >= 36)
+					sessionStats.Read(reader, out.version);
 				storageStats.Read(reader, out.version);
 				kernelStats.Read(reader, out.version);
 			}
@@ -727,11 +729,14 @@ namespace uba
 			process.bitmapDirty = true;
 			break;
 		}
-		case TraceType_FileBeginFetch:
+		case TraceType_FileFetchBegin:
 		{
 			Guid clientUid = ReadClientId(out, reader);
 			CasKey key = reader.ReadCasKey();
-			u64 size = reader.Read7BitEncoded();
+			u64 size = 0;
+			if (out.version < 36)
+				size = reader.Read7BitEncoded();
+
 			StringBuffer<> temp;
 			const tchar* hint;
 			if (out.version < 14)
@@ -754,8 +759,8 @@ namespace uba
 
 			if (auto session = GetSession(out, clientUid))
 			{
+				session->fetchedFilesActive.try_emplace(key, u32(session->fetchedFiles.size()));
 				session->fetchedFiles.push_back({ key, size, hint, time, ~u64(0) });
-				session->fetchedFilesBytes += size;
 			}
 			break;
 		}
@@ -812,7 +817,23 @@ namespace uba
 				session->proxyName = proxyName.data;
 			break;
 		}
-		case TraceType_FileEndFetch:
+		case TraceType_FileFetchSize:
+		{
+			Guid clientUid = ReadClientId(out, reader);
+			CasKey key = reader.ReadCasKey();
+			u64 fileSize = reader.Read7BitEncoded();
+			if (auto session = GetSession(out, clientUid))
+			{
+				auto findIt = session->fetchedFilesActive.find(key);
+				if (findIt != session->fetchedFilesActive.end())
+				{
+					auto& file = session->fetchedFiles[findIt->second];
+					file.size = fileSize;
+				}
+			}
+			break;
+		}
+		case TraceType_FileFetchEnd:
 		{
 			Guid clientUid = ReadClientId(out, reader);
 			CasKey key = reader.ReadCasKey();
@@ -829,17 +850,19 @@ namespace uba
 
 			if (auto session = GetSession(out, clientUid))
 			{
-				for (auto rit = session->fetchedFiles.rbegin(), rend = session->fetchedFiles.rend(); rit != rend; ++rit)
+				auto findIt = session->fetchedFilesActive.find(key);
+				if (findIt != session->fetchedFilesActive.end())
 				{
-					if (rit->key != key)
-						continue;
-					rit->stop = time;
+					auto& file = session->fetchedFiles[findIt->second];
+					file.stop = time;
+					session->fetchedFilesBytes += file.size;
+					session->fetchedFilesActive.erase(findIt);
 					break;
 				}
 			}
 			break;
 		}
-		case TraceType_FileBeginStore:
+		case TraceType_FileStoreBegin:
 		{
 			Guid clientUid = ReadClientId(out, reader);
 			CasKey key = reader.ReadCasKey();
@@ -881,7 +904,7 @@ namespace uba
 			}
 			break;
 		}
-		case TraceType_FileEndStore:
+		case TraceType_FileStoreEnd:
 		{
 			Guid clientUid = ReadClientId(out, reader);
 			CasKey key = reader.ReadCasKey();
@@ -1015,6 +1038,8 @@ namespace uba
 		case TraceType_RemoteExecutionDisabled:
 		{
 			out.remoteExecutionDisabled = true;
+			if (!out.sessions.empty())
+				out.sessions[0].notification = TC("(Remote execution disabled)");
 			break;
 		}
 		case TraceType_String:

@@ -87,7 +87,7 @@ namespace uba
 		u32 m_sessionId = 0;
 		TString m_executingHost;
 
-		struct KnownInput { CasKey key; u32 mappingAlignment = 0; };
+		struct KnownInput { CasKey key; u32 mappingAlignment = 0; bool allowProxy = true; };
 		KnownInput* m_knownInputs = nullptr;
 		u32 m_knownInputsCount = 0;
 	};
@@ -118,11 +118,11 @@ namespace uba
 			{
 				switch (type)
 				{
-					#define UBA_SESSION_MESSAGE(x) case SessionMessageType_##x: return TC("")#x;
+					#define UBA_SESSION_MESSAGE(x) case SessionMessageType_##x: return AsView(TC("")#x);
 					UBA_SESSION_MESSAGES
 					#undef UBA_SESSION_MESSAGE
 				default:
-					return TC("Unknown");
+					return ToView(TC("Unknown"));
 				}
 			}
 		);
@@ -274,7 +274,11 @@ namespace uba
 		ValidateStartInfo(startInfo);
 		u32 processId = CreateProcessId();
 		RemoteProcess* remoteProcess = new RemoteProcess(this, startInfo, processId, weight);
-		
+
+		auto rules = GetRules(remoteProcess->m_startInfo);
+
+		remoteProcess->m_startInfo.rules = rules;
+
 		if (knownInputsCount)
 		{
 			auto keys = remoteProcess->m_knownInputs = new RemoteProcess::KnownInput[knownInputsCount];
@@ -295,7 +299,8 @@ namespace uba
 
 				auto& ki = keys[keysIndex++];
 				ki.key = casKey;
-				ki.mappingAlignment = GetMemoryMapAlignment(fileName);
+				ki.mappingAlignment = GetMemoryMapAlignment(fileName, true);
+				ki.allowProxy = rules->AllowStorageProxy(fileName);
 
 
 				// Update name to hash table
@@ -315,8 +320,6 @@ namespace uba
 			}
 			remoteProcess->m_knownInputsCount = keysIndex;
 		}
-
-		remoteProcess->m_startInfo.rules = GetRules(remoteProcess->m_startInfo);
 
 		ProcessHandle h(remoteProcess); // Keep ref count up even if process is removed by callbacks etc.
 
@@ -516,7 +519,7 @@ namespace uba
 			it = m_activeRemoteProcesses.erase(it);
 			remoteProcess->m_executingHost.clear();
 
-			m_trace.ProcessReturned(remoteProcess->m_processId, ToView(TC("Disconnected")));
+			m_trace.ProcessReturned(remoteProcess->m_processId, AsView(TC("Disconnected")));
 
 			ProcessHandle h = ProcessRemoved(remoteProcess->m_processId);
 			if (!h.m_process)
@@ -530,6 +533,7 @@ namespace uba
 			if (m_remoteProcessReturnedEvent)
 				m_remoteProcessReturnedEvent(*remoteProcess);
 		}
+
 		m_returnedRemoteProcessCount += returnCount;
 
 		u32 sessionId = 0;
@@ -540,6 +544,10 @@ namespace uba
 			auto& s = *sptr;
 			if (s.id != clientId)
 				continue;
+
+			if (!returnCount && !s.hasNotification && !m_remoteExecutionEnabled)
+				m_trace.SessionNotification(sessionId, TC("Done"));
+
 			m_trace.SessionDisconnect(sessionId);
 
 			sessionName.Append(s.name);
@@ -1172,6 +1180,7 @@ namespace uba
 				break;
 			writer.WriteCasKey(kv->key);
 			writer.WriteU32(kv->mappingAlignment);
+			writer.WriteBool(kv->allowProxy);
 		}
 		return true;
 	}
@@ -1355,6 +1364,14 @@ namespace uba
 	bool SessionServer::HandleNotification(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
 	{
 		u32 sessionId = reader.ReadU32();
+
+		u32 sessionIndex = sessionId - 1;
+		{
+			ScopedCriticalSection lock(m_remoteProcessAndSessionLock);
+			if (sessionIndex < m_clientSessions.size())
+				m_clientSessions[sessionIndex]->hasNotification = true;
+		}
+
 		StringBuffer<1024> str;
 		reader.ReadString(str);
 		m_trace.SessionNotification(sessionId, str.data);

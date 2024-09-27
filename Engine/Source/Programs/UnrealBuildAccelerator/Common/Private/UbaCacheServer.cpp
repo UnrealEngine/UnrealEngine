@@ -169,15 +169,15 @@ namespace uba
 		}* m_maintenanceContext = nullptr;
 	};
 
-	const tchar* ToString(CacheMessageType type)
+	StringView ToString(CacheMessageType type)
 	{
 		switch (type)
 		{
-			#define UBA_CACHE_MESSAGE(x) case CacheMessageType_##x: return TC("")#x;
+			#define UBA_CACHE_MESSAGE(x) case CacheMessageType_##x: return AsView(TC("")#x);
 			UBA_CACHE_MESSAGES
 			#undef UBA_CACHE_MESSAGE
 		default:
-			return TC("Unknown"); // Should never happen
+			return AsView(TC("Unknown")); // Should never happen
 		}
 	}
 

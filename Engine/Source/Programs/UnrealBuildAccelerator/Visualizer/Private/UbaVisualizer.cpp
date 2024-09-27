@@ -70,6 +70,8 @@ namespace uba
 		#define UBA_VISUALIZER_FLAG(name, defaultValue, desc) config.GetValueAsBool(name, TC(#name));
 		UBA_VISUALIZER_FLAGS2
 		#undef UBA_VISUALIZER_FLAG
+
+		fontSize = Min(fontSize, 30u);
 		return true;
 	}
 
@@ -943,7 +945,7 @@ namespace uba
 
 		if (m_config.showProgress && m_traceView.progressProcessesTotal)
 		{
-			drawIndentedText(ToView(L"Progress"), LogEntryType_Info, 1, false);
+			drawIndentedText(AsView(L"Progress"), LogEntryType_Info, 1, false);
 
 			float progress = float(m_traceView.progressProcessesDone) / float(m_traceView.progressProcessesTotal);
 			u32 width = m_activeFont.height * 18;
@@ -1836,7 +1838,7 @@ namespace uba
 
 					if (reader.GetLeft())
 					{
-						if (process.isRemote)
+						if (process.isRemote || m_traceView.version >= 36)
 							sessionStats.Read(reader, m_traceView.version);
 						storageStats.Read(reader, m_traceView.version);
 						kernelStats.Read(reader, m_traceView.version);
@@ -2147,7 +2149,7 @@ namespace uba
 
 		u64 writeFilesTime = process.writeFilesTime;
 
-		if (!done || process.exitCode != 0 || !m_config.ShowReadWriteColors || (TimeToMs(writeFilesTime, m_traceView.frequency) < 300 && TimeToMs(process.createFilesTime, m_traceView.frequency) < 300))
+		if (!done || process.exitCode != 0 || !m_config.ShowReadWriteColors)
 		{
 			if (writingBitmap)
 				rect.right = 256;
@@ -2164,7 +2166,6 @@ namespace uba
 		double recvPart = (double(ConvertTime(m_traceView, process.createFilesTime)) / duration);
 		if (int headSize = int(recvPart * width))
 		{
-			UBA_ASSERT(headSize > 0);
 			main.left += headSize;
 			RECT r2 = rect;
 			r2.right = r2.left + headSize;
@@ -2176,7 +2177,6 @@ namespace uba
 		double sendPart = (double(ConvertTime(m_traceView, writeFilesTime)) / duration);
 		if (int tailSize = int(sendPart * width))
 		{
-			UBA_ASSERT(tailSize > 0);
 			main.right -= tailSize;
 			RECT r2 = rect;
 			r2.left = r2.right - tailSize;
@@ -2361,11 +2361,11 @@ namespace uba
 
 			int fileWidth = 700;
 
-			auto drawFiles = [&](const wchar_t* fileType, Vector<TraceView::FileTransfer>& files, u64 bytes, u32& maxVisibleFiles)
+			auto drawFiles = [&](const wchar_t* fileType, Vector<TraceView::FileTransfer>& files, u64 count, u64 bytes, u32& maxVisibleFiles)
 				{
 					textRect.left = posX;
 					textRect.right = posX + fileWidth;
-					drawText(L"%ls Files: %u (%s)", fileType, u32(files.size()), BytesToText(bytes));
+					drawText(L"%ls Files: %u (%s)", fileType, u32(count), BytesToText(bytes));
 					u32 fileCount = 0;
 					for (auto rit = files.rbegin(), rend = files.rend(); rit != rend; ++rit)
 					{
@@ -2375,7 +2375,14 @@ namespace uba
 						u64 time = 0;
 						if (file.start < playTime)
 							time = playTime - file.start;
-						drawText(L"%s - %s, (%ls)", file.hint.c_str(), BytesToText(file.size).str, TimeToText(time, true).str);
+
+						if ((((u8*)&file.key)[19] & 4) != 0)
+							drawText(L"%s (proxy) %s", file.hint.c_str(), TimeToText(time, true).str);
+						else if (file.size == 0)
+							drawText(L"%s (calc) %s", file.hint.c_str(), TimeToText(time, true).str);
+						else
+							drawText(L"%s (%s) %s", file.hint.c_str(), BytesToText(file.size).str, TimeToText(time, true).str);
+
 						if (fileCount++ > 5)
 							break;
 					}
@@ -2383,13 +2390,18 @@ namespace uba
 					maxVisibleFiles = Max(maxVisibleFiles, fileCount);
 				};
 
+			Vector<TraceView::FileTransfer> fetchedFiles;
+			for (auto& kv : session.fetchedFilesActive)
+				fetchedFiles.push_back(session.fetchedFiles[kv.second]);
+			std::sort(fetchedFiles.begin(), fetchedFiles.end(), [](const TraceView::FileTransfer& a, const TraceView::FileTransfer& b) { return a.start > b.start; });
+
 			posY = startPosY;
 			posX += 150;
-			drawFiles(L"Fetched", session.fetchedFiles, session.fetchedFilesBytes, session.maxVisibleFiles);
+			drawFiles(L"Fetched", fetchedFiles, session.fetchedFiles.size(), session.fetchedFilesBytes, session.maxVisibleFiles);
 			int posY2 = posY;
 			posY = startPosY;
 			posX += fileWidth;
-			drawFiles(L"Stored", session.storedFiles, session.storedFilesBytes, session.maxVisibleFiles);
+			drawFiles(L"Stored", session.storedFiles, session.storedFiles.size(), session.storedFilesBytes, session.maxVisibleFiles);
 			posY = Max(posY, Max(posY1, posY2));
 		}
 		else
@@ -2814,7 +2826,7 @@ namespace uba
 			processStats.Read(reader, m_traceView.version);
 			if (reader.GetLeft())
 			{
-				if (process.isRemote)
+				if (process.isRemote || m_traceView.version >= 36)
 					sessionStats.Read(reader, m_traceView.version);
 				storageStats.Read(reader, m_traceView.version);
 				kernelStats.Read(reader, m_traceView.version);

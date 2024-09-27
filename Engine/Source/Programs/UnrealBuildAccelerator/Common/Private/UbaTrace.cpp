@@ -129,7 +129,7 @@ namespace uba
 		return true;
 	}
 
-	u32 Trace::TrackWorkStart(const tchar* desc)
+	u32 Trace::TrackWorkStart(const StringView& desc)
 	{
 		u32 workId = m_workCounter++;
 		BeginWork(workId, desc);
@@ -176,15 +176,13 @@ namespace uba
 	}
 
 
-	u32 Trace::AddString(const tchar* string)
+	u32 Trace::AddString(const StringView& string)
 	{
 		if (!m_memoryBegin)
 			return 0;
 
-		u64 stringLen = TStrlen(string);
-
 		SCOPED_WRITE_LOCK(m_stringsLock, lock);
-		auto insres = m_strings.try_emplace(ToStringKeyNoCheck(string, stringLen));
+		auto insres = m_strings.try_emplace(ToStringKeyNoCheck(string.data, string.count));
 		if (insres.second)
 		{
 			insres.first->second = u32(m_strings.size() - 1);
@@ -192,7 +190,7 @@ namespace uba
 			if (!writer.IsValid())
 				return 0;
 			writer.WriteByte(TraceType_String);
-			writer.WriteString(string, stringLen);
+			writer.WriteString(string);
 		}
 		return insres.first->second;
 	}
@@ -308,38 +306,43 @@ namespace uba
 		writer.WriteString(proxyName);
 	}
 
-	void Trace::FileBeginFetch(u32 clientId, const CasKey& key, u64 size, const tchar* hint, bool detailed)
+	void Trace::FileFetchLight(u32 clientId, const CasKey& key, u64 fileSize)
 	{
-		if (detailed)
-		{
-			u32 stringIndex = AddString(hint);
-			BEGIN_TRACE_ENTRY(FileBeginFetch);
-			writer.Write7BitEncoded(clientId);
-			writer.WriteCasKey(key);
-			writer.Write7BitEncoded(size);
-			writer.Write7BitEncoded(stringIndex);
-		}
-		else
-		{
 			BEGIN_TRACE_ENTRY(FileFetchLight);
 			writer.Write7BitEncoded(clientId);
-			writer.Write7BitEncoded(size);
-		}
+			writer.Write7BitEncoded(fileSize);
 	}
 
-	void Trace::FileEndFetch(u32 clientId, const CasKey& key)
+	void Trace::FileFetchBegin(u32 clientId, const CasKey& key, const StringView& hint)
 	{
-		BEGIN_TRACE_ENTRY(FileEndFetch);
+		u32 stringIndex = AddString(hint);
+		BEGIN_TRACE_ENTRY(FileFetchBegin);
+		writer.Write7BitEncoded(clientId);
+		writer.WriteCasKey(key);
+		writer.Write7BitEncoded(stringIndex);
+	}
+
+	void Trace::FileFetchSize(u32 clientId, const CasKey& key, u64 fileSize)
+	{
+		BEGIN_TRACE_ENTRY(FileFetchSize);
+		writer.Write7BitEncoded(clientId);
+		writer.WriteCasKey(key);
+		writer.Write7BitEncoded(fileSize);
+	}
+
+	void Trace::FileFetchEnd(u32 clientId, const CasKey& key)
+	{
+		BEGIN_TRACE_ENTRY(FileFetchEnd);
 		writer.Write7BitEncoded(clientId);
 		writer.WriteCasKey(key);
 	}
 
-	void Trace::FileBeginStore(u32 clientId, const CasKey& key, u64 size, const tchar* hint, bool detailed)
+	void Trace::FileStoreBegin(u32 clientId, const CasKey& key, u64 size, const StringView& hint, bool detailed)
 	{
 		if (detailed)
 		{
 			u32 stringIndex = AddString(hint);
-			BEGIN_TRACE_ENTRY(FileBeginStore);
+			BEGIN_TRACE_ENTRY(FileStoreBegin);
 			writer.Write7BitEncoded(clientId);
 			writer.WriteCasKey(key);
 			writer.Write7BitEncoded(size);
@@ -353,14 +356,14 @@ namespace uba
 		}
 	}
 
-	void Trace::FileEndStore(u32 clientId, const CasKey& key)
+	void Trace::FileStoreEnd(u32 clientId, const CasKey& key)
 	{
-		BEGIN_TRACE_ENTRY(FileEndStore);
+		BEGIN_TRACE_ENTRY(FileStoreEnd);
 		writer.Write7BitEncoded(clientId);
 		writer.WriteCasKey(key);
 	}
 
-	void Trace::BeginWork(u32 workIndex, const tchar* desc)
+	void Trace::BeginWork(u32 workIndex, const StringView& desc)
 	{
 		u32 stringIndex = AddString(desc);
 		BEGIN_TRACE_ENTRY(BeginWork);

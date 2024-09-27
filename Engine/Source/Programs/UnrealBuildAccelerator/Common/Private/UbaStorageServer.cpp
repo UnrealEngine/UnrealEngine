@@ -175,7 +175,7 @@ namespace uba
 					store.casEntry->verified = false;
 					store.casEntry->beingWritten = false;
 					if (m_traceStore)
-						m_trace->FileEndStore(clientId, store.casEntry->key);
+						m_trace->FileStoreEnd(clientId, store.casEntry->key);
 				}
 
 				if (auto fa = store.fileAccessor)
@@ -205,7 +205,7 @@ namespace uba
 				fetch.Release(*this, TC("OnDisconnected"));
 
 				if (m_traceFetch)
-					m_trace->FileEndFetch(clientId, AsCompressed(fetch.casKey, m_storeCompressed));
+					m_trace->FileFetchEnd(clientId, AsCompressed(fetch.casKey, m_storeCompressed));
 
 				it = m_activeFetches.erase(it);
 			}
@@ -362,7 +362,9 @@ namespace uba
 						}
 					});
 
-				if (reader.ReadBool()) // Wants proxy
+				u8 recvFlags = reader.ReadByte();
+				bool wantsProxy = (recvFlags & 1) != 0;
+				if (wantsProxy) // Wants proxy
 				{
 					todoRemoveMe = 1;
 					SCOPED_READ_LOCK(m_connectionInfoLock, lock);
@@ -439,6 +441,12 @@ namespace uba
 				reader.ReadString(hint);
 
 				casKey = AsCompressed(casKey, m_storeCompressed);
+
+				bool detailedTrace = m_traceFetch;
+				if (detailedTrace)
+					m_trace->FileFetchBegin(connectionInfo.GetId(), casKey, hint);
+				auto traceFetchGuard = MakeGuard([&](){ if (detailedTrace) m_trace->FileFetchEnd(connectionInfo.GetId(), casKey); });
+
 
 				CasEntry* casEntry = nullptr;
 				bool has = HasCasFile(casKey, &casEntry); // HasCasFile also writes deferred cas entries if in queue
@@ -566,10 +574,10 @@ namespace uba
 
 				todoRemoveMe = 6;
 
-				if (m_trace)
-					m_trace->FileBeginFetch(connectionInfo.GetId(), casKey, fileSize, hint.data, m_traceFetch);
-
-				auto cg = MakeGuard([&](){ if (m_traceFetch) m_trace->FileEndFetch(connectionInfo.GetId(), casKey); });
+				if (detailedTrace)
+					m_trace->FileFetchSize(connectionInfo.GetId(), casKey, fileSize);
+				else if (m_trace)
+					m_trace->FileFetchLight(connectionInfo.GetId(), casKey, fileSize);
 
 				u64 left = fileSize;
 
@@ -629,6 +637,8 @@ namespace uba
 
 				left -= toWrite;
 
+				traceFetchGuard.Cancel();
+
 				if (!left)
 				{
 					*fetchId = u16(~0);
@@ -640,7 +650,6 @@ namespace uba
 				todoRemoveMe = 9;
 
 				mvg.Cancel();
-				cg.Cancel();
 				rfg.Cancel();
 
 				*fetchId = PopId();
@@ -713,7 +722,7 @@ namespace uba
 			{
 				CasKey key = reader.ReadCasKey();
 				if (m_traceFetch)
-					m_trace->FileEndFetch(connectionInfo.GetId(), AsCompressed(key, m_storeCompressed));
+					m_trace->FileFetchEnd(connectionInfo.GetId(), AsCompressed(key, m_storeCompressed));
 				return true;
 			}
 
@@ -861,7 +870,7 @@ namespace uba
 				firstStore->recvCasTime = GetTime() - start;
 
 				if (m_trace)
-					m_trace->FileBeginStore(connectionInfo.GetId(), casKey, fileSize, hint.data, m_traceStore);
+					m_trace->FileStoreBegin(connectionInfo.GetId(), casKey, fileSize, hint, m_traceStore);
 
 				[[fallthrough]];
 			}
@@ -981,10 +990,25 @@ namespace uba
 			{
 				CasKey key = reader.ReadCasKey();
 				if (m_traceStore)
-					m_trace->FileEndStore(connectionInfo.GetId(), key);
+					m_trace->FileStoreEnd(connectionInfo.GetId(), key);
 				return true;
 			}
-
+			case StorageMessageType_ProxyFetchBegin:
+			{
+				CasKey casKey = reader.ReadCasKey();
+				StringBuffer<> hint;
+				reader.ReadString(hint);
+				if (m_trace)
+					m_trace->FileFetchBegin(connectionInfo.GetId(), casKey, hint);
+				return true;
+			}
+			case StorageMessageType_ProxyFetchEnd:
+			{
+				CasKey casKey = reader.ReadCasKey();
+				if (m_trace)
+					m_trace->FileFetchEnd(connectionInfo.GetId(), casKey);
+				return true;
+			}
 		}
 		UBA_ASSERT(false);
 		return false;

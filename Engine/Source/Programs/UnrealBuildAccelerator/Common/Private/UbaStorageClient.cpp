@@ -9,8 +9,21 @@
 #include "UbaNetworkBackendTcp.h"
 #include "UbaStorageUtils.h"
 
+#define UBA_REPORT_PROXYFETCH 0
+
 namespace uba
 {
+	inline CasKey AsProxyCasKey(const CasKey& key)
+	{
+		CasKey newKey = key;
+		#ifndef __clang_analyzer__
+		u8 flagField = ((u8*)&key)[19];
+		((u8*)&newKey)[19] = (flagField | u8(4));
+		#endif
+		return newKey;
+	}
+
+
 	void StorageClientCreateInfo::Apply(Config& config)
 	{
 		StorageCreateInfo::Apply(config);
@@ -243,6 +256,10 @@ namespace uba
 		u64 actualSize = 0;
 		u64 sizeOnDisk = 0;
 
+		#if UBA_REPORT_PROXYFETCH
+		bool proxyFetchSent = false;
+		#endif
+
 		while (true)
 		{
 			u8* readBuffer = nullptr;
@@ -304,9 +321,22 @@ namespace uba
 				});
 
 			{
+				#if UBA_REPORT_PROXYFETCH
+				if (proxy && !proxyFetchSent)
+				{
+					proxyFetchSent = true;
+					StackBinaryWriter<1024> writer;
+					NetworkMessage msg(m_client, ServiceId, StorageMessageType_ProxyFetchBegin, writer);
+					writer.WriteCasKey(AsProxyCasKey(casKey));
+					writer.WriteString(hint);
+					StackBinaryReader<32> reader;
+					msg.Send(reader); // Need to use reader just to make sure this reaches server before the ProxyFetchEnd
+				}
+				#endif
+
 				StackBinaryWriter<1024> writer;
 				NetworkMessage msg(*client, ServiceId, StorageMessageType_FetchBegin, writer);
-				writer.WriteBool(wantsProxy);
+				writer.WriteByte(wantsProxy ? 1 : 0);
 				writer.WriteCasKey(casKey);
 				writer.WriteString(hint);
 				BinaryReader reader(slot, 0, SendMaxSize);
@@ -659,6 +689,17 @@ namespace uba
 				if (!msg.Send() && !proxy)
 					return false;
 			}
+
+			#if UBA_REPORT_PROXYFETCH
+			if (proxyFetchSent)
+			{
+				StackBinaryWriter<1024> writer;
+				NetworkMessage msg(m_client, ServiceId, StorageMessageType_ProxyFetchEnd, writer);
+				writer.WriteCasKey(AsProxyCasKey(casKey));
+				msg.Send();
+			}
+			#endif
+
 
 			if (!mappingBuffer)
 				if (!destinationFile.Close())

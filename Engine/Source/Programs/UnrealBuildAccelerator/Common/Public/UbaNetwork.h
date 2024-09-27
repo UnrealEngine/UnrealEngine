@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UbaDefaultConstants.h"
+#include "UbaStringBuffer.h"
 
 namespace uba
 {
@@ -15,7 +16,7 @@ namespace uba
 	
 	static constexpr u32 SystemNetworkVersion = 1339;
 	static constexpr u32 StorageNetworkVersion = 4;
-	static constexpr u32 SessionNetworkVersion = 34;
+	static constexpr u32 SessionNetworkVersion = 35;
 	static constexpr u32 CacheNetworkVersion = 5;
 
 	// Messages used over network between client/server (system, storage and session)
@@ -35,6 +36,8 @@ namespace uba
 		UBA_STORAGE_MESSAGE(StoreSegment) \
 		UBA_STORAGE_MESSAGE(StoreEnd) \
 		UBA_STORAGE_MESSAGE(Connect) \
+		UBA_STORAGE_MESSAGE(ProxyFetchBegin) \
+		UBA_STORAGE_MESSAGE(ProxyFetchEnd) \
 
 	enum StorageMessageType : u8
 	{
@@ -43,15 +46,15 @@ namespace uba
 		#undef UBA_STORAGE_MESSAGE
 	};
 
-	inline const tchar* ToString(StorageMessageType type)
+	inline StringView ToString(StorageMessageType type)
 	{
 		switch (type)
 		{
-			#define UBA_STORAGE_MESSAGE(x) case StorageMessageType_##x: return TC("")#x;
+			#define UBA_STORAGE_MESSAGE(x) case StorageMessageType_##x: return AsView(TC("")#x);
 			UBA_STORAGE_MESSAGES
 			#undef UBA_STORAGE_MESSAGE
 		default:
-			return TC("Unknown"); // Should never happen
+			return ToView(TC("Unknown")); // Should never happen
 		}
 	}
 

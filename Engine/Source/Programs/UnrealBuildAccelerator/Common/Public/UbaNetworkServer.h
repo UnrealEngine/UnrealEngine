@@ -61,7 +61,7 @@ namespace uba
 
 		void PrintSummary(Logger& logger);
 
-		using TypeToNameFunction = const tchar*(u8 type);
+		using TypeToNameFunction = StringView(u8 type);
 		using WorkerFunction = Function<bool(const ConnectionInfo& connectionInfo, MessageInfo& messageInfo, BinaryReader& reader, BinaryWriter& writer)>;
 		void RegisterService(u8 serviceId, const WorkerFunction& function, TypeToNameFunction* typeToNameFunc = nullptr);
 		void UnregisterService(u8 serviceId);

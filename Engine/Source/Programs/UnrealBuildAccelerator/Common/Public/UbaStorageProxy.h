@@ -23,6 +23,8 @@ namespace uba
 		~StorageProxy();
 		void PrintSummary();
 
+		u32 GetActiveFetchCount();
+
 	protected:
 		u16 PopId();
 		void PushId(u16 id);

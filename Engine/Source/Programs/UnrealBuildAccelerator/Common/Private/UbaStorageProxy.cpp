@@ -88,6 +88,12 @@ namespace uba
 		logger.Info(TC(""));
 	}
 
+	u32 StorageProxy::GetActiveFetchCount()
+	{
+		SCOPED_READ_LOCK(m_activeFetchesLock, lock);
+		return u32(m_activeFetches.size());
+	}
+
 	u16 StorageProxy::PopId()
 	{
 		if (m_availableIds.empty())
@@ -132,7 +138,8 @@ namespace uba
 
 		case StorageMessageType_FetchBegin:
 			{
-				reader.ReadBool(); // Wants proxy
+				u8 recvFlags = reader.ReadByte(); // Wants proxy
+				UBA_ASSERT((recvFlags & 2) == 0);(void)recvFlags;
 
 				CasKey casKey = reader.ReadCasKey();
 				StringBuffer<> hint;
@@ -185,10 +192,10 @@ namespace uba
 
 					if (!file.memory)
 					{
-						file.trackId = m_client.TrackWorkStart(StringBuffer<512>().AppendFileName(hint.data).data);
+						file.trackId = m_client.TrackWorkStart(StringBuffer<512>().AppendFileName(hint.data));
 
 						NetworkMessage msg(m_client, ServiceId, StorageMessageType_FetchBegin, writer2);
-						writer2.WriteBool(false); // Wants proxy
+						writer2.WriteByte(2); // Does not want proxy but informs it is proxy
 						writer2.WriteCasKey(casKey);
 						writer2.WriteString(hint);
 						writer2.WriteBytes(reader.GetPositionData(), reader.GetLeft());

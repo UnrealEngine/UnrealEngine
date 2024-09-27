@@ -106,12 +106,7 @@ namespace uba
 	{
 		m_terminationTime = GetTime() + MsToTime(delayMs);
 		m_terminationReason = reason;
-
-		StackBinaryWriter<1024> writer;
-		NetworkMessage msg(m_client, ServiceId, SessionMessageType_Notification, writer);
-		writer.WriteU32(m_sessionId);
-		writer.WriteString(reason);
-		msg.Send();
+		SendNotification(ToView(reason));
 	}
 
 	void SessionClient::SetMaxProcessCount(u32 count)
@@ -1270,18 +1265,22 @@ namespace uba
 
 	bool SessionClient::SendProcessAvailable(Vector<InternalProcessStartInfo>& out, float availableWeight)
 	{
-		StackBinaryWriter<32> writer;
-		NetworkMessage msg(m_client, ServiceId, SessionMessageType_ProcessAvailable, writer);
-		writer.WriteU32(m_sessionId);
-		writer.WriteU32(*(u32*)&availableWeight);
-
 		StackBinaryReader<SendMaxSize> reader;
-		if (!msg.Send(reader, m_stats.procAvailableMsg))
+
 		{
-			if (m_loop)
-				m_logger.Error(TC("Failed to send ProcessAvailable message"));
-			return false;
+			StackBinaryWriter<32> writer;
+			NetworkMessage msg(m_client, ServiceId, SessionMessageType_ProcessAvailable, writer);
+			writer.WriteU32(m_sessionId);
+			writer.WriteU32(*(u32*)&availableWeight);
+
+			if (!msg.Send(reader, m_stats.procAvailableMsg))
+			{
+				if (m_loop)
+					m_logger.Error(TC("Failed to send ProcessAvailable message"));
+				return false;
+			}
 		}
+
 		while (true)
 		{
 			u32 processId = reader.ReadU32();
@@ -1312,14 +1311,14 @@ namespace uba
 			{
 				CasKey knownInputKey = reader.ReadCasKey();
 				u32 mappingAlignment = reader.ReadU32();
+				bool allowProxy = reader.ReadBool();
 				bool storeUncompressed = !m_allowMemoryMaps || mappingAlignment == 0;
 				if (storeUncompressed)
 					knownInputKey = AsCompressed(knownInputKey, false);
 
-				m_client.AddWork([knownInputKey, this]()
+				m_client.AddWork([knownInputKey, allowProxy, this]()
 					{
 						Storage::RetrieveResult result;
-						bool allowProxy = true;
 						bool res = m_storage.RetrieveCasFile(result, knownInputKey, TC("KnownInput"), nullptr, 1, allowProxy);
 						(void)res;
 					}, 1, TC("KnownInput"));
@@ -1465,6 +1464,15 @@ namespace uba
 			abort();
 	}
 
+	void SessionClient::SendNotification(const StringView& text)
+	{
+		StackBinaryWriter<1024> writer;
+		NetworkMessage msg(m_client, ServiceId, SessionMessageType_Notification, writer);
+		writer.WriteU32(m_sessionId);
+		writer.WriteString(text);
+		msg.Send();
+	}
+
 	void SessionClient::SendSummary(const Function<void(Logger&)>& extraInfo)
 	{
 		StackBinaryWriter<SendMaxSize> writer;
@@ -1584,6 +1592,8 @@ namespace uba
 				if (idleTime > m_maxIdleSeconds)
 				{
 					m_logger.Info(TC("Session has been idle longer than max idle time (%u seconds). Disconnecting (Did %u process requests during idle)"), m_maxIdleSeconds, processRequestCount);
+					SendNotification(AsView(TC("Idle time timeout")));
+
 					m_waitToSendEvent.Set();
 					m_remoteExecutionEnabled = false;
 				}

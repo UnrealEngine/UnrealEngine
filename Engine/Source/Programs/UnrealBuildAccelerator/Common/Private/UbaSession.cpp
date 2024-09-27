@@ -1508,6 +1508,7 @@ namespace uba
 		{
 			StackBinaryWriter<1024> writer;
 			process.m_processStats.Write(writer);
+			process.m_sessionStats.Write(writer);
 			process.m_storageStats.Write(writer);
 			process.m_kernelStats.Write(writer);
 			u32 exitCode = process.GetExitCode();
@@ -1710,11 +1711,16 @@ namespace uba
 
 	u32 Session::GetMemoryMapAlignment(const StringView& fileName) const
 	{
+		return GetMemoryMapAlignment(fileName, m_runningRemote);
+	}
+
+	u32 Session::GetMemoryMapAlignment(const StringView& fileName, bool runningRemote) const
+	{
 		// It is not necessarily better to make mem maps of everything.. only things that are read more than once in the build.
 		// Reason is because there is additional overhead to use memory mappings.
 		// Upside is that all things that are memory mapped can be stored compressed in cas storage so it saves space.
 
-		if (fileName.EndsWith(TC(".pch")))
+		if (runningRemote && fileName.EndsWith(TC(".pch")))
 			return 64 * 1024; // pch needs 64k alignment
 		if (fileName.EndsWith(TC(".h")) || fileName.EndsWith(TC(".inl")) || fileName.EndsWith(TC(".gch")))
 			return 4 * 1024; // clang seems to need 4k alignment? Is it a coincidence it works or what is happening inside the code? (msvc works with alignment 1byte here)

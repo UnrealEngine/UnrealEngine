@@ -1242,10 +1242,21 @@ namespace uba
 
 				networkBackend->StopListen();
 				storageClient->StopProxy();
+				sessionClient->Stop();
+
 				auto proxyServer = proxy.server.load();
 				if (proxyServer)
+				{
+					// Let's give the active fetches some time (60 seconds)
+					u32 waitCount = 60*10;
+					while (proxy.storage->GetActiveFetchCount())
+					{
+						Sleep(100);
+						if (!waitCount--)
+							break;
+					}
 					proxyServer->DisconnectClients();
-				sessionClient->Stop();
+				}
 				sessionClient->SendSummary([&](Logger& logger) { if (proxyServer) proxyServer->PrintSummary(logger); });
 				client->Disconnect();
 

@@ -7,7 +7,7 @@
 
 namespace uba
 {
-	u32 WorkManager::TrackWorkStart(const tchar* desc)
+	u32 WorkManager::TrackWorkStart(const StringView& desc)
 	{
 		if (auto t = m_workTracker.load())
 			return t->TrackWorkStart(desc);
@@ -60,7 +60,7 @@ namespace uba
 						manager.m_work.pop_front();
 						lock.Leave();
 
-						TrackWorkScope tws(manager, work.desc.c_str());
+						TrackWorkScope tws(manager, work.desc);
 						work.func();
 					}
 
@@ -162,7 +162,7 @@ namespace uba
 			m_work.pop_front();
 			lock.Leave();
 
-			TrackWorkScope tws(*this, work.desc.c_str());
+			TrackWorkScope tws(*this, work.desc);
 			work.func();
 		}
 	}

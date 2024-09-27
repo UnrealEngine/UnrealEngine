@@ -95,6 +95,7 @@ namespace uba
 		StringView(const tchar* d, u32 c) : data(d), count(c) {}
 		StringView(const StringBufferBase& sb) : data(sb.data), count(sb.count) {}
 		StringView(const TString& str) : data(str.data()), count(u32(str.size())) {}
+
 		bool IsEmpty() const { return count == 0; }
 		bool StartsWith(const tchar* str, bool ignoreCase = true) const { return uba::StartsWith(data, str, ignoreCase); }
 		bool EndsWith(const tchar* value, bool ignoreCase = true) const { return uba::EndsWith(data, count, value, ignoreCase); }
@@ -106,6 +107,9 @@ namespace uba
 	};
 
 	StringView ToView(const tchar* s);
+
+	template<typename T, size_t size>
+	StringView AsView(T (&buffer)[size]) { return StringView(buffer, size-1); }
 
 	struct LastErrorToText : StringBuffer<256>
 	{

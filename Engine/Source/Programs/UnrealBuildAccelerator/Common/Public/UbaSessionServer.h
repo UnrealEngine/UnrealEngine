@@ -147,6 +147,7 @@ namespace uba
 			bool enabled = true;
 			bool dedicated = false;
 			bool abort = false;
+			bool hasNotification = false;
 		};
 		Vector<ClientSession*> m_clientSessions;
 

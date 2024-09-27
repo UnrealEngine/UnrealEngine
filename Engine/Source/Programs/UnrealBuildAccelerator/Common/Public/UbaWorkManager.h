@@ -7,10 +7,12 @@
 
 namespace uba
 {
+	struct StringView;
+
 	class WorkTracker
 	{
 	public:
-		virtual u32 TrackWorkStart(const tchar* desc) { return 0; }
+		virtual u32 TrackWorkStart(const StringView& desc) { return 0; }
 		virtual void TrackWorkEnd(u32 id) {}
 	};
 
@@ -21,7 +23,7 @@ namespace uba
 		virtual u32 GetWorkerCount() = 0;
 		virtual void DoWork(u32 count = 1) = 0;
 
-		u32 TrackWorkStart(const tchar* desc);
+		u32 TrackWorkStart(const StringView& desc);
 		void TrackWorkEnd(u32 id);
 
 		void SetWorkTracker(WorkTracker* workTracker) { m_workTracker = workTracker; }
@@ -64,7 +66,7 @@ namespace uba
 
 	struct TrackWorkScope
 	{
-		TrackWorkScope(WorkManager& wm, const tchar* desc) : workManager(wm), workIndex(wm.TrackWorkStart(desc)) {}
+		TrackWorkScope(WorkManager& wm, const StringView& desc) : workManager(wm), workIndex(wm.TrackWorkStart(desc)) {}
 		~TrackWorkScope() { workManager.TrackWorkEnd(workIndex); }
 		WorkManager& workManager;
 		u32 workIndex;

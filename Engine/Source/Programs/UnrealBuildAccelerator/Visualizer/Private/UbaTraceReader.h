@@ -88,6 +88,7 @@ namespace uba
 			Vector<Processor> processors;
 			Vector<SessionUpdate> updates;
 			Vector<TString> summary;
+			UnorderedMap<CasKey, u32> fetchedFilesActive;
 			Vector<FileTransfer> fetchedFiles;
 			Vector<FileTransfer> storedFiles;
 			TString notification;
