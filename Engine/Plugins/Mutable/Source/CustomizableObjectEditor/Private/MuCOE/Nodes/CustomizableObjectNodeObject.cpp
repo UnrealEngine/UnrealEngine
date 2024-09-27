@@ -392,9 +392,11 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 						FName ComponentName;
 						bool bFirst = true;
 
-						if (UEdGraphPin* ConnectedPin = FollowInputPin(*NodeMaterialVariation->DefaultPin()))
+						TArray<UEdGraphPin*> ConnectedDefaultPins = FollowInputPinArray(*NodeMaterialVariation->DefaultPin(), nullptr);
+						if (ConnectedDefaultPins.Num() > 0)
 						{
-							if (UCustomizableObjectNodeMaterialBase* FirstNodeMaterialBase = Cast<UCustomizableObjectNodeMaterialBase>(ConnectedPin->GetOwningNode()))
+							UEdGraphPin* FirstDefaultPin = ConnectedDefaultPins[0];
+							if (UCustomizableObjectNodeMaterialBase* FirstNodeMaterialBase = Cast<UCustomizableObjectNodeMaterialBase>(FirstDefaultPin->GetOwningNode()))
 							{
 								if (UCustomizableObjectNodeMaterial* FirstNodeMaterial = FirstNodeMaterialBase->GetMaterialNode())
 								{
@@ -409,8 +411,10 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 							UEdGraphPin* VariationPin = NodeMaterialVariation->VariationPin(ElementIndex);
 							if (VariationPin)
 							{
-								if (UEdGraphPin* ConnectedPin = FollowInputPin(*VariationPin))
+								TArray<UEdGraphPin*> ConnectedPins = FollowInputPinArray(*VariationPin, nullptr);
+								if (ConnectedPins.Num() > 0)
 								{
+									UEdGraphPin* ConnectedPin = ConnectedPins[0];
 									if (UCustomizableObjectNodeMaterialBase* FirstNodeMaterialBase = Cast<UCustomizableObjectNodeMaterialBase>(ConnectedPin->GetOwningNode()))
 									{
 										if (UCustomizableObjectNodeMaterial* FirstNodeMaterial = FirstNodeMaterialBase->GetMaterialNode())

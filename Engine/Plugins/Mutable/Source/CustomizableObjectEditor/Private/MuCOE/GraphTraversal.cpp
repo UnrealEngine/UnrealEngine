@@ -119,7 +119,7 @@ TArray<UEdGraphPin*> FollowInputPinArray(const UEdGraphPin& Pin, bool* bOutCycle
 UEdGraphPin* FollowInputPin(const UEdGraphPin& Pin, bool* CycleDetected)
 {
 	TArray<UEdGraphPin*> Result = FollowInputPinArray(Pin, CycleDetected);
-	check(Result.Num() <= 1); // Use FollowPinImmersive if the pin can have more than one input.
+	check(Result.Num() <= 1); // Use FollowInputPinArray if the pin can have more than one input.
 
 	if (!Result.IsEmpty())
 	{
@@ -142,7 +142,7 @@ TArray<UEdGraphPin*> FollowOutputPinArray(const UEdGraphPin& Pin, bool* bOutCycl
 UEdGraphPin* FollowOutputPin(const UEdGraphPin& Pin, bool* CycleDetected)
 {
 	TArray<UEdGraphPin*> Result = FollowOutputPinArray(Pin, CycleDetected);
-	check(Result.Num() <= 1); // Use FollowPinImmersive if the pin can have more than one input.
+	check(Result.Num() <= 1); // Use FollowInputPinArray if the pin can have more than one input.
 
 	if (!Result.IsEmpty())
 	{
