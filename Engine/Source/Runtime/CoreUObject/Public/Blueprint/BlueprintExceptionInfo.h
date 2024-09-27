@@ -17,6 +17,7 @@ namespace EBlueprintExceptionType
 		NonFatalError,
 		FatalError,
 		AbortExecution,
+		UserRaisedError,
 	};
 }
 

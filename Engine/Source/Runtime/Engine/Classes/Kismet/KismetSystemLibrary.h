@@ -110,6 +110,15 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 		StackTraceImpl(Stack);
 	}
 
+	/**
+	 * Raises an error in the form of a Blueprint exception.
+	 * Logs the error to the Output and Message Log with information pertaining to where the error was raised.
+	 *
+	 * @param ErrorMessage		The error message to display
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Utilities|Debugging", meta=(Keywords = "raise error", DevelopmentOnly))
+	static void RaiseScriptError(const FString& ErrorMessage = FString(TEXT("An error occurred")));
+
 	// Return true if the object is usable : non-null and not pending kill
 	UFUNCTION(BlueprintPure, Category = "Utilities")
 	static ENGINE_API bool IsValid(const UObject* Object);

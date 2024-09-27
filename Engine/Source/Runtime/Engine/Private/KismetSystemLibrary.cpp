@@ -123,6 +123,22 @@ void UKismetSystemLibrary::StackTraceImpl(const FFrame& StackFrame)
 	UE_LOG(LogBlueprintUserMessages, Log, TEXT("\n%s"), *Trace);
 }
 
+void UKismetSystemLibrary::RaiseScriptError(const FString& ErrorMessage)
+{
+#if !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
+	FFrame* TopFrame = FFrame::GetThreadLocalTopStackFrame();
+	if (TopFrame)
+	{
+	#if WITH_EDITOR
+		const FBlueprintExceptionInfo ExceptionInfo(EBlueprintExceptionType::UserRaisedError, FText::FromString(ErrorMessage));
+		FBlueprintCoreDelegates::ThrowScriptException(TopFrame->Object, *TopFrame, ExceptionInfo);
+	#else
+		UE_LOG(LogBlueprintUserMessages, Error, TEXT("%s:\n%s"), *ErrorMessage, *TopFrame->GetStackTrace());
+	#endif	// WITH_EDITOR
+	}
+#endif	// !(UE_BUILD_TEST || UE_BUILD_SHIPPING)
+}
+
 FString UKismetSystemLibrary::GetObjectName(const UObject* Object)
 {
 	return GetNameSafe(Object);

@@ -306,6 +306,7 @@ void FKismetDebugUtilities::OnScriptException(const UObject* ActiveObject, const
 		case EBlueprintExceptionType::WireTracepoint:
 			break;
 		case EBlueprintExceptionType::AccessViolation:
+		case EBlueprintExceptionType::UserRaisedError:
 			if ( GIsEditor && GIsPlayInEditorWorld )
 			{
 				// declared as its own variable since it's flushed (logs pushed to std output) on destruction
