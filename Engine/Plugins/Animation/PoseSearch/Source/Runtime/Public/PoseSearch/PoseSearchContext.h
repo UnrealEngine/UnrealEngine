@@ -53,9 +53,12 @@ ENUM_CLASS_FLAGS(EPoseCandidateFlags);
 #if ENABLE_DRAW_DEBUG
 struct POSESEARCH_API FDebugDrawParams
 {
+	UE_DEPRECATED(5.6, "Use other FDebugDrawParams signatures instead")
 	FDebugDrawParams(TArrayView<FAnimInstanceProxy*> InAnimInstanceProxies, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
+	UE_DEPRECATED(5.6, "Use other FDebugDrawParams signatures instead")
 	FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMeshes, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
-
+	FDebugDrawParams(TConstArrayView<const UObject*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
+	
 	const FSearchIndex* GetSearchIndex() const;
 	const UPoseSearchSchema* GetSchema() const;
 
@@ -75,8 +78,7 @@ struct POSESEARCH_API FDebugDrawParams
 private:
 	bool CanDraw() const;
 
-	const TArrayView<FAnimInstanceProxy*> AnimInstanceProxies;
-	const TArrayView<const USkinnedMeshComponent*> Meshes;
+	const TConstArrayView<const UObject*> AnimContexts;
 	const TConstArrayView<const IPoseHistory*> PoseHistories;
 
 	// NoTe: mapping Role to the index of the associated asset that this FDebugDrawParams is drawing.
@@ -126,7 +128,7 @@ struct POSESEARCH_API FSearchContext
 	FSearchContext& operator=(const FSearchContext& Other) = delete;
 	FSearchContext& operator=(FSearchContext&& Other) = delete;
 
-	void AddRole(const FRole& Role, const UAnimInstance* AnimInstance, const IPoseHistory* PoseHistory);
+	void AddRole(const FRole& Role, const UObject* AnimContext, const IPoseHistory* PoseHistory);
 
 	// Returns the curve value of name CurveName at an offset time of SampleTimeOffset.
 	// If the curve is not found, assume value of 0, which is consistent with curve behavior in the animation update.
@@ -170,8 +172,22 @@ struct POSESEARCH_API FSearchContext
 	const IPoseHistory* GetPoseHistory(const FRole& Role) const { return PoseHistories[RoleToIndex[Role]]; }
 
 	float GetDesiredPermutationTimeOffset() const { return DesiredPermutationTimeOffset; }
-	const UAnimInstance* GetAnimInstance(const FRole& Role) const { return AnimInstances[RoleToIndex[Role]]; }
-	const TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>>& GetAnimInstances() const { return AnimInstances; }
+	
+	UE_DEPRECATED(5.6, "Use GetAnimContext instead")
+	const UAnimInstance* GetAnimInstance(const FRole& Role) const { return Cast<UAnimInstance>(AnimContexts[RoleToIndex[Role]]); }
+	const UObject* GetAnimContext(const FRole& Role) const { return AnimContexts[RoleToIndex[Role]]; }
+
+	UE_DEPRECATED(5.6, "Use GetAnimContexts instead")
+	const TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> GetAnimInstances() const 
+	{
+		TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
+		for (const UObject* AnimContext : AnimContexts)
+		{
+			AnimInstances.Add(Cast<UAnimInstance>(AnimContext));
+		}
+		return AnimInstances;
+	}
+	TConstArrayView<const UObject*> GetAnimContexts() const { return AnimContexts; }
 
 	const FRoleToIndex& GetRoleToIndex() const { return RoleToIndex; }
 
@@ -201,7 +217,7 @@ private:
 	FQuat GetSampleRotationInternal(float SampleTime, float OriginTime, int8 SchemaSampleBoneIdx, int8 SchemaOriginBoneIdx, const FRole& SampleRole, const FRole& OriginRole, const FQuat* SampleBoneRotationWorldOverride = nullptr);
 	FTransform GetWorldRootBoneTransformAtTime(float SampleTime, const FRole& SampleRole) const;
 	
-	TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
+	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
 	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
 	FRoleToIndex RoleToIndex;
 	

@@ -25,6 +25,7 @@ struct POSESEARCH_API FTraceMessage
 {
 	uint64 Cycle = 0;
 
+	// @todo: rename it to AnimContextId
 	uint64 AnimInstanceId = 0;
 
 	// motion matching Search Id associated with this message

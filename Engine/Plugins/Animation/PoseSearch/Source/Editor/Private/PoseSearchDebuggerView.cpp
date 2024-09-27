@@ -225,13 +225,14 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 	if (const FTraceMotionMatchingStateMessage* State = Model->GetMotionMatchingState())
 	{
 		FRoleToIndex RoleToIndex;
-		TArray<const USkinnedMeshComponent*> Meshes;
+		TArray<const UObject*> AnimContexts;
 		TArray<const IPoseHistory*> PoseHistories;
+		UWorld* World = nullptr;
 
 		const int32 NumRoles = State->Roles.Num();
 
 		RoleToIndex.Reserve(NumRoles);
-		Meshes.SetNum(NumRoles);
+		AnimContexts.SetNum(NumRoles);
 		PoseHistories.SetNum(NumRoles);
 
 		for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
@@ -247,8 +248,9 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 					{
 						if (UPoseSearchMeshComponent* PoseSearchMeshComponent = Cast<UPoseSearchMeshComponent>(ActorComponent))
 						{
+							World = PoseSearchMeshComponent->GetWorld();
 							RoleToIndex.Add(Role) = RoleIndex;
-							Meshes[RoleIndex] = PoseSearchMeshComponent;
+							AnimContexts[RoleIndex] = PoseSearchMeshComponent;
 							PoseHistories[RoleIndex] = &State->PoseHistories[RoleIndex];
 							break;
 						}
@@ -272,7 +274,6 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 		{
 			for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 			{
-				UWorld* World = Meshes[RoleIndex]->GetWorld();
 				const FPoseSearchQueryTrajectory& Trajectory = State->PoseHistories[RoleIndex].Trajectory;
 				
 				if (bDrawTrajectory)
@@ -300,7 +301,7 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 						EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(CurrentDatabase, ERequestAsyncBuildFlag::ContinueRequest) &&
 						DbEntry.QueryVector.Num() == Database->Schema->SchemaCardinality)
 					{
-						FDebugDrawParams DrawParams(Meshes, PoseHistories, RoleToIndex, CurrentDatabase, EDebugDrawFlags::DrawQuery);
+						FDebugDrawParams DrawParams(AnimContexts, PoseHistories, RoleToIndex, CurrentDatabase, EDebugDrawFlags::DrawQuery);
 						DrawParams.DrawFeatureVector(DbEntry.QueryVector);
 						break;
 					}
@@ -322,7 +323,7 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 			const UPoseSearchDatabase* RowDatabase = Row->SharedData->SourceDatabase.Get();
 			if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(RowDatabase, ERequestAsyncBuildFlag::ContinueRequest))
 			{
-				FDebugDrawParams DrawParams(Meshes, PoseHistories, RoleToIndex, RowDatabase);
+				FDebugDrawParams DrawParams(AnimContexts, PoseHistories, RoleToIndex, RowDatabase);
 				DrawParams.DrawFeatureVector(Row->PoseIdx);
 			}
 		}
@@ -339,7 +340,7 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 			if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, ERequestAsyncBuildFlag::ContinueRequest))
 			{
 				// Use the motion-matching state's pose idx, as the active row may be update-throttled at this point
-				FDebugDrawParams DrawParams(Meshes, PoseHistories, RoleToIndex, Database);
+				FDebugDrawParams DrawParams(AnimContexts, PoseHistories, RoleToIndex, Database);
 				DrawParams.DrawFeatureVector(ActiveRows[0]->PoseIdx);
 			}
 		}
@@ -356,7 +357,7 @@ void SDebuggerView::Tick(const FGeometry& AllottedGeometry, const double InCurre
 			const UPoseSearchDatabase* Database = ContinuingRows[0]->SharedData->SourceDatabase.Get();
 			if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(Database, ERequestAsyncBuildFlag::ContinueRequest))
 			{
-				FDebugDrawParams DrawParams(Meshes, PoseHistories, RoleToIndex, Database);
+				FDebugDrawParams DrawParams(AnimContexts, PoseHistories, RoleToIndex, Database);
 				DrawParams.DrawFeatureVector(ContinuingRows[0]->PoseIdx);
 			}
 		}

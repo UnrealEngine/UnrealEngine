@@ -93,13 +93,18 @@ namespace UE::AnimNext
 			}
 		}
 
-		TArray<UAnimInstance*> AnimInstances; AnimInstances.Add(nullptr);
+		const UObject* AnimContext = nullptr;
+		if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
+		{
+			AnimContext = ModuleInstance->Object;
+		}
+
+		const TArrayView<const UObject*> AnimContexts = MakeArrayView(&AnimContext, 1);
 		const TArrayView<const FRole> Roles = MakeArrayView(&DefaultRole, 1);
 		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories = MakeArrayView(&PoseHistory, 1);
 		const FPoseSearchFutureProperties FutureProperties;
 
-		const FSearchResult SearchResult = UPoseSearchLibrary::MotionMatch(AnimInstances, Roles, PoseHistories,  AssetsToSearch, ContinuingProperties, FutureProperties);
-
+		const FSearchResult SearchResult = UPoseSearchLibrary::MotionMatch(AnimContexts, Roles, PoseHistories,  AssetsToSearch, ContinuingProperties, FutureProperties);
 		if (!SearchResult.bIsContinuingPoseSearch)
 		{
 			if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())

@@ -145,6 +145,7 @@ private:
 	/** Contains the switcher, the entire debugger view */
 	TSharedPtr<SVerticalBox> DebuggerView;
 
+	// @todo: rename it to AnimContextId
 	/** AnimInstance this view was created for */
 	uint64 AnimInstanceId = 0;
 

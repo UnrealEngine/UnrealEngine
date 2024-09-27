@@ -208,7 +208,7 @@ bool FDatabasePreviewActor::DrawPreviewActors(TConstArrayView<FDatabasePreviewAc
 	int32 CommonIndexAssetIndex = INDEX_NONE;
 #endif // DO_CHECK
 
-	TArray<const USkinnedMeshComponent*, TInlineAllocator<PreallocatedRolesNum>> Meshes;
+	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum>> AnimContexts;
 	FRoleToIndex RoleToIndex;
 	TArray<FArchivedPoseHistory, TInlineAllocator<PreallocatedRolesNum>> ArchivedPoseHistories;
 	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum>> PoseHistories;
@@ -217,7 +217,7 @@ bool FDatabasePreviewActor::DrawPreviewActors(TConstArrayView<FDatabasePreviewAc
 	if (NumPreviewActors > PreallocatedRolesNum)
 	{
 		// reserve the needed amount of memory for containers
-		Meshes.Reserve(NumPreviewActors);
+		AnimContexts.Reserve(NumPreviewActors);
 		RoleToIndex.Reserve(NumPreviewActors);
 		ArchivedPoseHistories.Reserve(NumPreviewActors);
 		PoseHistories.Reserve(NumPreviewActors);
@@ -274,8 +274,8 @@ bool FDatabasePreviewActor::DrawPreviewActors(TConstArrayView<FDatabasePreviewAc
 		}
 #endif // DO_CHECK
 
-		RoleToIndex.Add(PreviewActor.ActorRole) = Meshes.Num();
-		Meshes.Add(Mesh);
+		RoleToIndex.Add(PreviewActor.ActorRole) = AnimContexts.Num();
+		AnimContexts.Add(Mesh);
 
 		FArchivedPoseHistory& ArchivedPoseHistory = ArchivedPoseHistories.AddDefaulted_GetRef();
 		ArchivedPoseHistory.Trajectory = PreviewActor.Trajectory;
@@ -303,7 +303,7 @@ bool FDatabasePreviewActor::DrawPreviewActors(TConstArrayView<FDatabasePreviewAc
 		PoseHistories.Add(&ArchivedPoseHistory);
 	}
 
-	UE::PoseSearch::FDebugDrawParams DrawParams(Meshes, PoseHistories, RoleToIndex, PoseSearchDatabase);
+	UE::PoseSearch::FDebugDrawParams DrawParams(AnimContexts, PoseHistories, RoleToIndex, PoseSearchDatabase);
 	DrawParams.DrawFeatureVector(CommonCurrentPoseIndex);
 
 	if (!QueryVector.IsEmpty())

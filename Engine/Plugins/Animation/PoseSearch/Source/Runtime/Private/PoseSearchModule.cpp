@@ -63,10 +63,8 @@ public:
 			PoseHistory = &PoseHistoryProvider->GetPoseHistory();
 		}
 
-		UAnimInstance* AnimInstance = Cast<UAnimInstance>(GraphContext.AnimInstanceProxy->GetAnimInstanceObject());
-		check(AnimInstance);
-		
-		const UE::PoseSearch::FSearchResult SearchResult = UPoseSearchLibrary::MotionMatch(MakeArrayView(&AnimInstance, 1),
+		const UObject* AnimContext = GraphContext.AnimInstanceProxy->GetAnimInstanceObject();
+		const UE::PoseSearch::FSearchResult SearchResult = UPoseSearchLibrary::MotionMatch(MakeArrayView(&AnimContext, 1),
 			MakeArrayView(&DefaultRole, 1), MakeArrayView(&PoseHistory, 1), AssetsToSearch, ContinuingProperties, Future);
 
 		UE::Anim::IPoseSearchProvider::FSearchResult ProviderResult;

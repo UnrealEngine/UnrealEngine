@@ -15,7 +15,7 @@ struct FInteractionIsland;
 // Experimental, this feature might be removed without warning, not for production use
 struct FInteractionSearchContext
 {
-	// @todo: since AnimInstances, HistoryCollectors, Roles, and BroadPhaseRadiuses have the same cardinality,
+	// @todo: since AnimContexts, HistoryCollectors, Roles, and BroadPhaseRadiuses have the same cardinality,
 	// add an array of structs instead of many arrays
 	TArray<TWeakObjectPtr<UAnimInstance>> AnimInstances;
 	// @todo: perhaps use the animnode of the pose history collector instead

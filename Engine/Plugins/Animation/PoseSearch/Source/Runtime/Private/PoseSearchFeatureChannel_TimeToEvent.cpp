@@ -30,13 +30,20 @@ void UPoseSearchFeatureChannel_TimeToEvent::BuildQuery(UE::PoseSearch::FSearchCo
 		return;
 	}
 
-	if (SearchContext.GetAnimInstances().IsEmpty())
+	if (SearchContext.GetAnimContexts().IsEmpty())
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchFeatureChannel_Position::BuildQuery - no provided anim instance!"));
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchFeatureChannel_Position::BuildQuery - no provided anim contexts!"));
 	}
 	
-	const float TimeToEvent = BP_GetTimeToEvent(SearchContext.GetAnimInstances()[0]);
-	FFeatureVectorHelper::EncodeFloat(SearchContext.EditFeatureVector(), ChannelDataOffset, TimeToEvent);
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(SearchContext.GetAnimContexts()[0]))
+	{
+		const float TimeToEvent = BP_GetTimeToEvent(AnimInstance);
+		FFeatureVectorHelper::EncodeFloat(SearchContext.EditFeatureVector(), ChannelDataOffset, TimeToEvent);
+	}
+	else
+	{
+		UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchFeatureChannel_TimeToEvent::BuildQuery - UPoseSearchFeatureChannel_TimeToEvent is designed to work only as BluePrint overridden class. The query TimeToEvent value will be defaulted to 0"));
+	}
 }
 
 #if WITH_EDITOR

@@ -227,119 +227,132 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TArr
 	check(FullAlignedActorRootBoneTransforms.Num() == GetNumRoles());
 
 	const int32 ItemsNum = Items.Num();
-	if (ItemsNum == 0)
-	{
-		return;
-	}
-
-	TArray<FTransform, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> AssetRootBoneTransforms;
-	AssetRootBoneTransforms.SetNum(ItemsNum);
-
-	// ItemIndex is the RoleIndex and Role = Item.Role
-	for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
-	{
-		const FPoseSearchInteractionAssetItem& Item = Items[ItemIndex];
-
-		// sampling the AnimationAsset to extract the current time transform and the initial (time of 0) transform
-		const UE::PoseSearch::FAnimationAssetSampler Sampler(Item.Animation, Item.Origin);
-		AssetRootBoneTransforms[ItemIndex] = Sampler.ExtractRootTransform(Time);
-
-#if DO_CHECK
-		// array containing the bone index of the root bone (0)
-		TArray<uint16, TInlineAllocator<1>> BoneIndices;
-		BoneIndices.SetNumZeroed(1);
-
-		// extracting the pose, containing only the root bone from the Sampler 
-		FMemMark Mark(FMemStack::Get());
-		FCompactPose Pose;
-		FBoneContainer BoneContainer;
-		BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Items[ItemIndex].Animation->GetSkeleton());
-		Pose.SetBoneContainer(&BoneContainer);
-		Sampler.ExtractPose(Time, Pose);
-
-		// making sure the animation root bone transform is Identity, so we can confuse the root with the root BONE transform and preserve performances!
-		const FTransform& RootBoneTransform = Pose.GetBones()[0];
-		check(RootBoneTransform.Equals(FTransform::Identity));
-#endif // DO_CHECK
-	}
-
-	TArray<int32, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> SortedByWarpingWeightRotationItemIndex;
-	TArray<float, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> NormalizedWarpingWeightTranslation;
-	SortedByWarpingWeightRotationItemIndex.SetNum(ItemsNum);
-	NormalizedWarpingWeightTranslation.SetNum(ItemsNum);
-
-	float WarpingWeightTranslationSum = 0.f;
-	float WarpingWeightRotationSum = 0.f;
-	for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
-	{
-		SortedByWarpingWeightRotationItemIndex[ItemIndex] = ItemIndex;
-		WarpingWeightTranslationSum += Items[ItemIndex].WarpingWeightTranslation;
-		WarpingWeightRotationSum += Items[ItemIndex].WarpingWeightRotation;
-	}
-
-	const float NormalizedHomogeneousWeight = 1.f / ItemsNum;
-	if (WarpingWeightTranslationSum > UE_KINDA_SMALL_NUMBER)
+	if (ItemsNum < 2)
 	{
 		for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
 		{
-			NormalizedWarpingWeightTranslation[ItemIndex] = Items[ItemIndex].WarpingWeightTranslation / WarpingWeightTranslationSum;
+			FullAlignedActorRootBoneTransforms[ItemIndex] = ActorRootBoneTransforms[ItemIndex];
 		}
 	}
 	else
 	{
+		TArray<FTransform, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> AssetRootBoneTransforms;
+		AssetRootBoneTransforms.SetNum(ItemsNum);
+
+		// ItemIndex is the RoleIndex and Role = Item.Role
 		for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
 		{
-			NormalizedWarpingWeightTranslation[ItemIndex] = NormalizedHomogeneousWeight;
-		}
-	}
-
-	if (WarpingWeightRotationSum > UE_KINDA_SMALL_NUMBER)
-	{
-		SortedByWarpingWeightRotationItemIndex.Sort([this](const int32 A, const int32 B)
-			{
-				return Items[A].WarpingWeightRotation < Items[B].WarpingWeightRotation;
-			});
-	}
-
-	const FQuat AssetReferenceOrientation = FindReferenceOrientation(AssetRootBoneTransforms, SortedByWarpingWeightRotationItemIndex);
-	const FQuat ActorsReferenceOrientation = FindReferenceOrientation(ActorRootBoneTransforms, SortedByWarpingWeightRotationItemIndex);
-	
-	FQuat WeightedActorsReferenceOrientation = ActorsReferenceOrientation;
-	if (WarpingWeightRotationSum > UE_KINDA_SMALL_NUMBER)
-	{
-		// ItemIndex are in order of WarpingWeightRotation. the last one is the one with the highest most WarpingWeightRotation, the most "important"
-		for (int32 ItemIndex : SortedByWarpingWeightRotationItemIndex)
-		{
 			const FPoseSearchInteractionAssetItem& Item = Items[ItemIndex];
-			const float NormalizedWarpingWeightRotation = Item.WarpingWeightRotation / WarpingWeightRotationSum;
-			if (NormalizedWarpingWeightRotation > NormalizedHomogeneousWeight)
+
+			// sampling the AnimationAsset to extract the current time transform and the initial (time of 0) transform
+			const UE::PoseSearch::FAnimationAssetSampler Sampler(Item.Animation, Item.Origin);
+			AssetRootBoneTransforms[ItemIndex] = Sampler.ExtractRootTransform(Time);
+
+#if ENABLE_ANIM_DEBUG && WITH_EDITOR
+			if (Items[ItemIndex].Animation)
 			{
-				// NormalizedHomogeneousWeight is one only if ItemsNum is one, 
-				// BUT NormalizedWarpingWeightRotation > NormalizedHomogeneousWeight should always be false
-				check(!FMath::IsNearlyEqual(NormalizedHomogeneousWeight, 1.f));
+				// array containing the bone index of the root bone (0)
+				TArray<uint16, TInlineAllocator<1>> BoneIndices;
+				BoneIndices.SetNumZeroed(1);
 
-				// how much this item wants to reorient the ReferenceOrientation from the homogeneous "fair" value
-				const float SlerpParam = (NormalizedWarpingWeightRotation - NormalizedHomogeneousWeight) / (1.f - NormalizedHomogeneousWeight);
+				// extracting the pose, containing only the root bone from the Sampler 
+				FMemMark Mark(FMemStack::Get());
+				FCompactPose Pose;
+				FBoneContainer BoneContainer;
+				BoneContainer.InitializeTo(BoneIndices, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *Items[ItemIndex].Animation->GetSkeleton());
+				Pose.SetBoneContainer(&BoneContainer);
+				Sampler.ExtractPose(Time, Pose);
 
-				// calculating the reference orientation relative to the character
-				// AssetReferenceOrientation in actor world orientation
-				const FQuat ActorAssetReferenceOrientation = ActorRootBoneTransforms[ItemIndex].GetRotation() * (AssetRootBoneTransforms[ItemIndex].GetRotation().Inverse() * AssetReferenceOrientation);
+				// making sure the animation root bone transform is Identity, so we can confuse the root with the root BONE transform and preserve performances!
+				const FTransform& RootBoneTransform = Pose.GetBones()[0];
+				if (!RootBoneTransform.Equals(FTransform::Identity))
+				{
+					const FVector Pos = RootBoneTransform.GetLocation();
+					const FRotator Rot(RootBoneTransform.GetRotation());
+					UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionAsset::CalculateWarpTransforms unsupported non identity root bone in %s at time %f Pos(%f, %f, %f), Rot(%f, %f, %f)"), *Items[ItemIndex].Animation->GetName(), Time, Pos.X, Pos.Y, Pos.Z, Rot.Pitch, Rot.Yaw, Rot.Roll);
+				}
+			}
+#endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
+		}
 
-				WeightedActorsReferenceOrientation = FQuat::Slerp(WeightedActorsReferenceOrientation, ActorAssetReferenceOrientation, SlerpParam);
+		TArray<int32, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> SortedByWarpingWeightRotationItemIndex;
+		TArray<float, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> NormalizedWarpingWeightTranslation;
+		SortedByWarpingWeightRotationItemIndex.SetNum(ItemsNum);
+		NormalizedWarpingWeightTranslation.SetNum(ItemsNum);
+
+		float WarpingWeightTranslationSum = 0.f;
+		float WarpingWeightRotationSum = 0.f;
+		for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+		{
+			SortedByWarpingWeightRotationItemIndex[ItemIndex] = ItemIndex;
+			WarpingWeightTranslationSum += Items[ItemIndex].WarpingWeightTranslation;
+			WarpingWeightRotationSum += Items[ItemIndex].WarpingWeightRotation;
+		}
+
+		const float NormalizedHomogeneousWeight = 1.f / ItemsNum;
+		if (WarpingWeightTranslationSum > UE_KINDA_SMALL_NUMBER)
+		{
+			for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+			{
+				NormalizedWarpingWeightTranslation[ItemIndex] = Items[ItemIndex].WarpingWeightTranslation / WarpingWeightTranslationSum;
 			}
 		}
-	}
+		else
+		{
+			for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+			{
+				NormalizedWarpingWeightTranslation[ItemIndex] = NormalizedHomogeneousWeight;
+			}
+		}
 
-	const FVector AssetReferencePosition = FindReferencePosition(AssetRootBoneTransforms, NormalizedWarpingWeightTranslation);
-	const FVector ActorsReferencePosition = FindReferencePosition(ActorRootBoneTransforms, NormalizedWarpingWeightTranslation);
+		if (WarpingWeightRotationSum > UE_KINDA_SMALL_NUMBER)
+		{
+			SortedByWarpingWeightRotationItemIndex.Sort([this](const int32 A, const int32 B)
+				{
+					return Items[A].WarpingWeightRotation < Items[B].WarpingWeightRotation;
+				});
+		}
 
-	// aligning all the actors to ActorsReferencePosition, WeightedActorsReferenceOrientation
-	const FTransform AssetReferenceTransform(AssetReferenceOrientation, AssetReferencePosition);
-	const FTransform ActorsReferenceTransform(WeightedActorsReferenceOrientation, ActorsReferencePosition);
-	const FTransform AssetReferenceInverseTransform = AssetReferenceTransform.Inverse();
-	
-	for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
-	{
-		FullAlignedActorRootBoneTransforms[ItemIndex] = (AssetRootBoneTransforms[ItemIndex] * AssetReferenceInverseTransform) * ActorsReferenceTransform;
+		const FQuat AssetReferenceOrientation = FindReferenceOrientation(AssetRootBoneTransforms, SortedByWarpingWeightRotationItemIndex);
+		const FQuat ActorsReferenceOrientation = FindReferenceOrientation(ActorRootBoneTransforms, SortedByWarpingWeightRotationItemIndex);
+
+		FQuat WeightedActorsReferenceOrientation = ActorsReferenceOrientation;
+		if (WarpingWeightRotationSum > UE_KINDA_SMALL_NUMBER)
+		{
+			// ItemIndex are in order of WarpingWeightRotation. the last one is the one with the highest most WarpingWeightRotation, the most "important"
+			for (int32 ItemIndex : SortedByWarpingWeightRotationItemIndex)
+			{
+				const FPoseSearchInteractionAssetItem& Item = Items[ItemIndex];
+				const float NormalizedWarpingWeightRotation = Item.WarpingWeightRotation / WarpingWeightRotationSum;
+				if (NormalizedWarpingWeightRotation > NormalizedHomogeneousWeight)
+				{
+					// NormalizedHomogeneousWeight is one only if ItemsNum is one, 
+					// BUT NormalizedWarpingWeightRotation > NormalizedHomogeneousWeight should always be false
+					check(!FMath::IsNearlyEqual(NormalizedHomogeneousWeight, 1.f));
+
+					// how much this item wants to reorient the ReferenceOrientation from the homogeneous "fair" value
+					const float SlerpParam = (NormalizedWarpingWeightRotation - NormalizedHomogeneousWeight) / (1.f - NormalizedHomogeneousWeight);
+
+					// calculating the reference orientation relative to the character
+					// AssetReferenceOrientation in actor world orientation
+					const FQuat ActorAssetReferenceOrientation = ActorRootBoneTransforms[ItemIndex].GetRotation() * (AssetRootBoneTransforms[ItemIndex].GetRotation().Inverse() * AssetReferenceOrientation);
+
+					WeightedActorsReferenceOrientation = FQuat::Slerp(WeightedActorsReferenceOrientation, ActorAssetReferenceOrientation, SlerpParam);
+				}
+			}
+		}
+
+		const FVector AssetReferencePosition = FindReferencePosition(AssetRootBoneTransforms, NormalizedWarpingWeightTranslation);
+		const FVector ActorsReferencePosition = FindReferencePosition(ActorRootBoneTransforms, NormalizedWarpingWeightTranslation);
+
+		// aligning all the actors to ActorsReferencePosition, WeightedActorsReferenceOrientation
+		const FTransform AssetReferenceTransform(AssetReferenceOrientation, AssetReferencePosition);
+		const FTransform ActorsReferenceTransform(WeightedActorsReferenceOrientation, ActorsReferencePosition);
+		const FTransform AssetReferenceInverseTransform = AssetReferenceTransform.Inverse();
+
+		for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+		{
+			FullAlignedActorRootBoneTransforms[ItemIndex] = (AssetRootBoneTransforms[ItemIndex] * AssetReferenceInverseTransform) * ActorsReferenceTransform;
+		}
 	}
 }

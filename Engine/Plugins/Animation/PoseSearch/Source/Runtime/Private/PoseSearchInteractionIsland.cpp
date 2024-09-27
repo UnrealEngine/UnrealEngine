@@ -458,7 +458,7 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimInstance, const FPoseSe
 	{
 		FMemMark Mark(FMemStack::Get());
 
-		TArray<UAnimInstance*, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
+		TArray<const UObject*, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
 		TArray<const UE::PoseSearch::IPoseHistory*, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
 		TArray<UE::PoseSearch::FSearchResult, TMemStackAllocator<>> PoseSearchResults;
 
@@ -481,7 +481,8 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimInstance, const FPoseSe
 				return false;
 			}
 
-			AnimInstances.Reset();
+			AnimContexts.Reset();
+			AnimContexts.Reserve(SearchContext.AnimInstances.Num());
 			for (const TWeakObjectPtr<UAnimInstance>& AnimInstancePtr : SearchContext.AnimInstances)
 			{
 				UAnimInstance* SearchContextAnimInstance = AnimInstancePtr.Get();
@@ -491,7 +492,7 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimInstance, const FPoseSe
 					return false;
 				}
 
-				AnimInstances.Add(SearchContextAnimInstance);
+				AnimContexts.Add(SearchContextAnimInstance);
 			}
 
 			PoseHistories.Reset();
@@ -536,7 +537,7 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimInstance, const FPoseSe
 			//}
 
 			// @todo: we could perform multiple UPoseSearchLibrary::MotionMatch in parallel!
-			const UE::PoseSearch::FSearchResult PoseSearchResult = UPoseSearchLibrary::MotionMatch(AnimInstances, SearchContext.Roles,
+			const UE::PoseSearch::FSearchResult PoseSearchResult = UPoseSearchLibrary::MotionMatch(AnimContexts, SearchContext.Roles,
 				PoseHistories, AssetsToSearch, ContinuingPropertiesToUse, PoseSearchFutureProperties);
 
 			if (PoseSearchResult.PoseCost.GetTotalCost() < SearchContext.MaxCost)

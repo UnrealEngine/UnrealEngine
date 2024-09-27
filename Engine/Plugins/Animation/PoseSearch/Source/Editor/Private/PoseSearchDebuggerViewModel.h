@@ -61,6 +61,7 @@ private:
 	/** Pointer to the active rewind debugger in the scene */
 	TAttribute<const IRewindDebugger*> RewindDebugger;
 
+	// @todo: rename it to AnimContextId
 	/** Anim Instance associated with this debugger instance */
 	uint64 AnimInstanceId = 0;
 

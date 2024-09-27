@@ -3,6 +3,7 @@
 #include "PoseSearch/PoseSearchContext.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "AnimationRuntime.h"
+#include "Engine/SkeletalMesh.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchHistory.h"
 #include "PoseSearch/PoseSearchSchema.h"
@@ -15,35 +16,82 @@ namespace UE::PoseSearch
 {
 	
 #if ENABLE_DRAW_DEBUG
+
+class UAnimInstanceProxyProvider : public UAnimInstance
+{
+public:
+	static FAnimInstanceProxy* GetAnimInstanceProxy(const UAnimInstance* AnimInstance)
+	{
+		if (AnimInstance)
+		{
+			// const cast is ok, since UAnimInstance::AnimInstanceProxy is mutable
+			return &static_cast<UAnimInstanceProxyProvider*>(const_cast<UAnimInstance*>(AnimInstance))->GetProxyOnAnyThread<FAnimInstanceProxy>();
+		}
+		return nullptr;
+	}
+};
+
+static FAnimInstanceProxy* GetAnimInstanceProxy(TConstArrayView<const UObject*> AnimContexts)
+{
+	if (!AnimContexts.IsEmpty())
+	{
+		return UAnimInstanceProxyProvider::GetAnimInstanceProxy(Cast<UAnimInstance>(AnimContexts[0]));
+	}
+	return nullptr;
+}
+
+static const USkinnedMeshComponent* GetMesh(TConstArrayView<const UObject*> AnimContexts, int32 RoleIndex = 0)
+{
+	if (AnimContexts.IsValidIndex(RoleIndex))
+	{
+		return Cast<USkinnedMeshComponent>(AnimContexts[RoleIndex]);
+	}
+	return nullptr;
+}
+
+static const UWorld* GetWorld(TConstArrayView<const UObject*> AnimContexts)
+{
+	if (const USkinnedMeshComponent* SkinnedMeshComponent = GetMesh(AnimContexts))
+	{
+		return SkinnedMeshComponent->GetWorld();
+	}
+	return nullptr;
+}
+
 //////////////////////////////////////////////////////////////////////////
 // FDebugDrawParams
 FDebugDrawParams::FDebugDrawParams(TArrayView<FAnimInstanceProxy*> InAnimInstanceProxies, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags)
-: AnimInstanceProxies(InAnimInstanceProxies)
-, Meshes()
+: AnimContexts()
 , PoseHistories(InPoseHistories)
 , RoleToIndex(InRoleToIndex)
 , Database(InDatabase)
 , Flags(InFlags)
 {
-	check(RoleToIndex.Num() == InAnimInstanceProxies.Num() && RoleToIndex.Num() == PoseHistories.Num());
-	check(IsValid(RoleToIndex));
 }
 
 FDebugDrawParams::FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMeshes, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags)
-: AnimInstanceProxies()
-, Meshes(InMeshes)
+: AnimContexts()
 , PoseHistories(InPoseHistories)
 , RoleToIndex(InRoleToIndex)
 , Database(InDatabase)
 , Flags(InFlags)
 {
-	check(RoleToIndex.Num() == Meshes.Num() && RoleToIndex.Num() == PoseHistories.Num());
+}
+
+FDebugDrawParams::FDebugDrawParams(TConstArrayView<const UObject*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags)
+: AnimContexts(InAnimContexts)
+, PoseHistories(InPoseHistories)
+, RoleToIndex(InRoleToIndex)
+, Database(InDatabase)
+, Flags(InFlags)
+{
+	check(RoleToIndex.Num() == PoseHistories.Num());
 	check(IsValid(RoleToIndex));
 }
 
 bool FDebugDrawParams::CanDraw() const
 {
-	return (!AnimInstanceProxies.IsEmpty() || !Meshes.IsEmpty()) && !RoleToIndex.IsEmpty() && Database && Database->Schema;
+	return !AnimContexts.IsEmpty() && !RoleToIndex.IsEmpty() && Database && Database->Schema;
 }
 
 const FSearchIndex* FDebugDrawParams::GetSearchIndex() const
@@ -126,9 +174,12 @@ FVector FDebugDrawParams::ExtractPosition(TConstArrayView<float> PoseVector, flo
 				}
 			}
 
-			if (SchemaBoneIdx > RootSchemaBoneIdx && !Meshes.IsEmpty())
+			if (SchemaBoneIdx > RootSchemaBoneIdx)
 			{
-				return Meshes[*RoleIndex]->GetSocketTransform(Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneName).GetTranslation();
+				if (const USkinnedMeshComponent* Mesh = GetMesh(AnimContexts, *RoleIndex))
+				{
+					return Mesh->GetSocketTransform(Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneName).GetTranslation();
+				}
 			}
 		}
 	}
@@ -262,9 +313,12 @@ FQuat FDebugDrawParams::ExtractRotation(TConstArrayView<float> PoseVector, float
 				}
 			}
 
-			if (SchemaBoneIdx > RootSchemaBoneIdx && !Meshes.IsEmpty())
+			if (SchemaBoneIdx > RootSchemaBoneIdx)
 			{
-				return Meshes[*RoleIndex]->GetSocketTransform(Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneName).GetRotation();
+				if (const USkinnedMeshComponent* Mesh = GetMesh(AnimContexts, *RoleIndex))
+				{
+					return Mesh->GetSocketTransform(Schema->GetBoneReferences(Role)[SchemaBoneIdx].BoneName).GetRotation();
+				}
 			}
 		}
 	}
@@ -286,15 +340,14 @@ void FDebugDrawParams::DrawLine(const FVector& LineStart, const FVector& LineEnd
 {
 	if (Color.A > 0)
 	{
-		if (!AnimInstanceProxies.IsEmpty())
+		if (FAnimInstanceProxy* AnimInstanceProxy = GetAnimInstanceProxy(AnimContexts))
 		{
-			// any AnimInstanceProxy is fine to draw
-			AnimInstanceProxies[0]->AnimDrawDebugLine(LineStart, LineEnd, Color, false, 0.f, Thickness, SDPG_Foreground);
+			AnimInstanceProxy->AnimDrawDebugLine(LineStart, LineEnd, Color, false, 0.f, Thickness, SDPG_Foreground);
 		}
-		else if (!Meshes.IsEmpty())
+		else if (const UWorld* World = GetWorld(AnimContexts))
 		{
 			// any Mesh is fine to draw
-			DrawDebugLine(Meshes[0]->GetWorld(), LineStart, LineEnd, Color, false, 0.f, SDPG_Foreground, Thickness);
+			DrawDebugLine(World, LineStart, LineEnd, Color, false, 0.f, SDPG_Foreground, Thickness);
 		}
 	}
 }
@@ -303,15 +356,14 @@ void FDebugDrawParams::DrawPoint(const FVector& Position, const FColor& Color, f
 {
 	if (Color.A > 0)
 	{
-		if (!AnimInstanceProxies.IsEmpty())
+		if (FAnimInstanceProxy* AnimInstanceProxy = GetAnimInstanceProxy(AnimContexts))
 		{
-			// any AnimInstanceProxy is fine to draw
-			AnimInstanceProxies[0]->AnimDrawDebugPoint(Position, Thickness, Color, false, 0.f, SDPG_Foreground);
+			AnimInstanceProxy->AnimDrawDebugPoint(Position, Thickness, Color, false, 0.f, SDPG_Foreground);
 		}
-		else if (!Meshes.IsEmpty())
+		else if (const UWorld* World = GetWorld(AnimContexts))
 		{
 			// any Mesh is fine to draw
-			DrawDebugPoint(Meshes[0]->GetWorld(), Position, Thickness, Color, false, 0.f, SDPG_Foreground);
+			DrawDebugPoint(World, Position, Thickness, Color, false, 0.f, SDPG_Foreground);
 		}
 	}
 }
@@ -320,15 +372,14 @@ void FDebugDrawParams::DrawCircle(const FMatrix& TransformMatrix, float Radius, 
 {
 	if (Color.A > 0)
 	{
-		if (!AnimInstanceProxies.IsEmpty())
+		if (FAnimInstanceProxy* AnimInstanceProxy = GetAnimInstanceProxy(AnimContexts))
 		{
-			// any AnimInstanceProxy is fine to draw
-			AnimInstanceProxies[0]->AnimDrawDebugCircle(TransformMatrix.GetOrigin(), Radius, Segments, Color, TransformMatrix.GetScaledAxis(EAxis::X), false, 0.f, SDPG_Foreground, Thickness);
+			AnimInstanceProxy->AnimDrawDebugCircle(TransformMatrix.GetOrigin(), Radius, Segments, Color, TransformMatrix.GetScaledAxis(EAxis::X), false, 0.f, SDPG_Foreground, Thickness);
 		}
-		else if (!Meshes.IsEmpty())
+		else if (const UWorld* World = GetWorld(AnimContexts))
 		{
 			// any Mesh is fine to draw
-			DrawDebugCircle(Meshes[0]->GetWorld(), TransformMatrix, Radius, Segments, Color, false, 0.f, SDPG_Foreground, Thickness);
+			DrawDebugCircle(World, TransformMatrix, Radius, Segments, Color, false, 0.f, SDPG_Foreground, Thickness);
 		}
 	}
 }
@@ -444,7 +495,7 @@ FCachedQuery::FCachedQuery(const UPoseSearchSchema* InSchema)
 // FSearchContext
 FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
 	const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, bool bInUseCachedChannelData)
-: AnimInstances()
+: AnimContexts()
 , PoseHistories()
 , RoleToIndex()
 , AssetsToConsider()
@@ -461,11 +512,11 @@ FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPose
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 }
 
-void FSearchContext::AddRole(const FRole& Role, const UAnimInstance* AnimInstance, const IPoseHistory* PoseHistory)
+void FSearchContext::AddRole(const FRole& Role, const UObject* AnimContext, const IPoseHistory* PoseHistory)
 {
-	check(RoleToIndex.Num() == AnimInstances.Num() && RoleToIndex.Num() == PoseHistories.Num());
+	check(RoleToIndex.Num() == AnimContexts.Num() && RoleToIndex.Num() == PoseHistories.Num());
 
-	AnimInstances.Add(AnimInstance);
+	AnimContexts.Add(AnimContext);
 	PoseHistories.Add(PoseHistory);
 	RoleToIndex.Add(Role) = RoleToIndex.Num();
 
@@ -585,12 +636,30 @@ FTransform FSearchContext::GetWorldRootBoneTransformAtTime(float SampleTime, con
 		}
 	}
 
-	const UAnimInstance* AnimInstance = GetAnimInstance(SampleRole);
-	if (AnimInstance && AnimInstance->CurrentSkeleton)
+	const UObject* AnimContext = GetAnimContext(SampleRole);
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 	{
-		const FTransform& RootBoneTransform = AnimInstance->CurrentSkeleton->GetReferenceSkeleton().GetRefBonePose()[RootSchemaBoneIdx];
-		const FTransform& ComponentToWorldTransform = AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
-		return RootBoneTransform * ComponentToWorldTransform;
+		if (AnimInstance && AnimInstance->CurrentSkeleton)
+		{
+			const FTransform& RootBoneTransform = AnimInstance->CurrentSkeleton->GetReferenceSkeleton().GetRefBonePose()[RootSchemaBoneIdx];
+			const FTransform& ComponentToWorldTransform = AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
+			return RootBoneTransform * ComponentToWorldTransform;
+		}
+	}
+	else if (const UActorComponent* ActorComponent = Cast<UActorComponent>(AnimContext))
+	{
+		const AActor* Actor = ActorComponent->GetOwner();
+		check(Actor);
+		// @todo: this code depends on how AnimNext gather its context object, and will likely change in the future
+		if (const USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+		{
+			if (const USkeletalMesh* SkeletalMesh = SkeletalMeshComponent->GetSkeletalMeshAsset())
+			{
+				const FTransform& RootBoneTransform = SkeletalMesh->GetSkeleton()->GetReferenceSkeleton().GetRefBonePose()[RootSchemaBoneIdx];
+				const FTransform& ComponentToWorldTransform = SkeletalMeshComponent->GetComponentTransform();
+				return RootBoneTransform * ComponentToWorldTransform;
+			}
+		}
 	}
 
 	return FTransform::Identity;

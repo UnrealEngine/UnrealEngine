@@ -35,8 +35,16 @@ void UPoseSearchFeatureChannel_Curve::BuildQuery(UE::PoseSearch::FSearchContext&
 	float CurveValue = 0.0f;
 	if (bUseBlueprintQueryOverride)
 	{
-		CurveValue = BP_GetCurveValue(SearchContext.GetAnimInstance(SampleRole));
-		FFeatureVectorHelper::EncodeFloat(SearchContext.EditFeatureVector(), ChannelDataOffset, CurveValue);
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(SearchContext.GetAnimContext(SampleRole)))
+		{
+			CurveValue = BP_GetCurveValue(AnimInstance);
+			FFeatureVectorHelper::EncodeFloat(SearchContext.EditFeatureVector(), ChannelDataOffset, CurveValue);
+		}
+		else
+		{
+			// @todo: support non UAnimInstance anim contexts for AnimNext
+			UE_LOG(LogPoseSearch, Warning, TEXT("UPoseSearchFeatureChannel_Curve::BuildQuery - unsupported null UAnimInstance: WIP support for AnimNext!"));
+		}
 		return;
 	}
 	

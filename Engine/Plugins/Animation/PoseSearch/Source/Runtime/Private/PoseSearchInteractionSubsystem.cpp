@@ -421,7 +421,7 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 	// FScopeLock Lock(&AvailabilityRequestsMapMutex); is not necessary since UPoseSearchInteractionSubsystem gets ticked outside the parallel animation jobs
 	FMemMark Mark(FMemStack::Get());
 	
-	// processing the AvailabilityRequestsMap to fill up a map of Databases pointing to an array of all the AnimInstances with related roles
+	// processing the AvailabilityRequestsMap to fill up a map of Databases pointing to an array of all the AnimContexts with related roles
 	FDatabaseToRoledAnimInstances DatabaseToRoledAnimInstances;
 	ProcessAvailabilityRequestsMap(AvailabilityRequestsMap, GetWorld(), DatabaseToRoledAnimInstances);
 

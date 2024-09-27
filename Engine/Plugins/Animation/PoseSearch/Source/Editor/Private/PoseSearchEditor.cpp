@@ -40,6 +40,8 @@ private:
 	
 	/** Creates the track for the Rewind Debugger */
 	TSharedPtr<FDebuggerTrackCreator> DebuggerTrackCreator;
+	TSharedPtr<FAnimNextDebuggerTrackCreator> AnimNextDebuggerTrackCreator;
+
 	/** Enables dedicated PoseSearch trace module */
 	TSharedPtr<FTraceModule> TraceModule;
 	
@@ -65,8 +67,10 @@ void FEditorModule::StartupModule()
 		FDebugger::Initialize();
 		TraceModule = MakeShared<FTraceModule>();
 		DebuggerTrackCreator = MakeShared<FDebuggerTrackCreator>();
-
+		AnimNextDebuggerTrackCreator = MakeShared<FAnimNextDebuggerTrackCreator>();
+		
 		IModularFeatures::Get().RegisterModularFeature(FDebuggerTrackCreator::ModularFeatureName, DebuggerTrackCreator.Get());
+		IModularFeatures::Get().RegisterModularFeature(FDebuggerTrackCreator::ModularFeatureName, AnimNextDebuggerTrackCreator.Get());
 		IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, TraceModule.Get());
 		
 		// Register Ed Modes used by PoseSearchDatabase and PoseSearchInteractionAsset

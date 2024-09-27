@@ -120,4 +120,10 @@ private:
 	virtual int32 GetSortOrderPriorityInternal() const override { return 10; };
 };
 
+class FAnimNextDebuggerTrackCreator : public FDebuggerTrackCreator
+{
+private:
+	virtual FName GetTargetTypeNameInternal() const override { return "AnimNextComponent"; }
+};
+
 } // namespace UE::PoseSearch
