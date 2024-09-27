@@ -179,21 +179,25 @@ void FDatasmithSceneGraphBuilder::FillAnchorActor(const TSharedRef<IDatasmithAct
 
 	FActorData Data(TEXT(""));
 
-	const FCadId RootId = 1;
 	FActorData ParentData(ActorElement->GetName());
-	CADLibrary::FArchiveReference& Reference = SceneGraph->GetReference(RootId);
+
+	CADLibrary::FArchiveReference* Reference = SceneGraph->GetRootReference();
+	if (!ensureMsgf(Reference, TEXT("FDatasmithSceneGraphBuilder::FillAnchorActor expected root Reference in the Scene Graph")))
+	{
+		return;
+	}
 
 	CADLibrary::FArchiveInstance EmptyInstance;
 	FString ActorUUID;
 	FString ActorLabel;
-	DatasmithSceneGraphBuilderImpl::GetNodeUuidAndLabel(EmptyInstance, Reference, ParentData.Uuid, ActorUUID, ActorLabel);
+	DatasmithSceneGraphBuilderImpl::GetNodeUuidAndLabel(EmptyInstance, *Reference, ParentData.Uuid, ActorUUID, ActorLabel);
 
-	AddMetaData(ActorElement, EmptyInstance, Reference);
+	AddMetaData(ActorElement, EmptyInstance, *Reference);
 
 	FActorData ComponentData(*ActorUUID, ParentData);
 	//DatasmithSceneGraphBuilderImpl::GetMainMaterial(Reference.MetaData, ComponentData, bMaterialPropagationIsTopDown);
 
-	AddChildren(ActorElement, Reference, ComponentData);
+	AddChildren(ActorElement, *Reference, ComponentData);
 
 	ActorElement->SetLabel(*ActorLabel);
 }
@@ -224,11 +228,13 @@ FDatasmithSceneBaseGraphBuilder::FDatasmithSceneBaseGraphBuilder(CADLibrary::FAr
 
 bool FDatasmithSceneBaseGraphBuilder::Build()
 {
-	const FCadId RootId = 1;
-
 	FActorData Data(TEXT(""));
-	CADLibrary::FArchiveReference& Reference = SceneGraph->GetReference(RootId);
-	TSharedPtr<IDatasmithActorElement> RootActor = BuildReference(Reference, Data);
+	CADLibrary::FArchiveReference* Reference = SceneGraph->GetRootReference();
+	if (!ensureMsgf(Reference, TEXT("FDatasmithSceneBaseGraphBuilder::Build: expected root Reference in the Scene Graph")))
+	{
+		return false;
+	}
+	TSharedPtr<IDatasmithActorElement> RootActor = BuildReference(*Reference, Data);
 	DatasmithScene->AddActor(RootActor);
 
 	// Set ProductName, ProductVersion in DatasmithScene for Analytics purpose
@@ -236,7 +242,7 @@ bool FDatasmithSceneBaseGraphBuilder::Build()
 	DatasmithScene->SetVendor(TEXT("Techsoft"));
 
 	FString ProductVersion;
-	if (Reference.MetaData.RemoveAndCopyValue(TEXT("TechsoftVersion"), ProductVersion))
+	if (Reference->MetaData.RemoveAndCopyValue(TEXT("TechsoftVersion"), ProductVersion))
 	{
 		DatasmithScene->SetProductVersion(*ProductVersion);
 	}
@@ -363,9 +369,8 @@ TSharedPtr<IDatasmithActorElement>  FDatasmithSceneBaseGraphBuilder::BuildInstan
 				{
 					AncestorSceneGraphHash.Add(InstanceSceneGraphHash);
 
-					FCadId RootId = 1;
-					Reference = &(SceneGraph->GetReference(RootId));
-					if (Reference)
+					Reference = SceneGraph->GetRootReference();
+					if (ensureMsgf(Reference, TEXT("FDatasmithSceneBaseGraphBuilder::BuildInstance expected root Reference in the Scene Graph of an external reference")))
 					{
 						Reference->SetGraphicProperties(UnloadedReference);
 					}

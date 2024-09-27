@@ -448,7 +448,6 @@ ECADParsingResult FTechSoftFileParser::Process()
 
 	ProcessReport.ImportTime += FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartTraversTime);
 
-
 	if (Result == ECADParsingResult::ProcessOk)
 	{
 		GenerateBodyMeshes();
@@ -460,8 +459,11 @@ ECADParsingResult FTechSoftFileParser::Process()
 		FString TechSoftVersion = TechSoftInterface::GetTechSoftVersion();
 		if (!TechSoftVersion.IsEmpty())
 		{
-			FArchiveReference& RootReference = SceneGraph.GetReference(1);
-			RootReference.MetaData.Add(TEXT("TechsoftVersion"), TechSoftVersion);
+			FArchiveReference* RootReference = SceneGraph.GetRootReference();
+			if (ensureMsgf(RootReference, TEXT("FTechSoftFileParser expected root Reference in the Scene Graph")))
+			{
+				RootReference->MetaData.Add(TEXT("TechsoftVersion"), TechSoftVersion);
+			}
 		}
 	}
 
@@ -839,7 +841,11 @@ void FTechSoftFileParser::TraverseReference(const A3DAsmProductOccurrence* A3DRe
 
 	if (Reference.bIsRemoved || !Reference.bShow)
 	{
-		SceneGraph.RemoveLastReference();
+		if (Reference.bIsRemoved)
+		{
+			// Keep node in the SceneGraph if occurrence is not removed but just not visible
+			SceneGraph.RemoveLastReference();
+		}
 		return;
 	}
 

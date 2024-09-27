@@ -265,6 +265,12 @@ public:
 	FArchiveReference& AddReference(FArchiveUnloadedReference&);
 	FArchiveReference& AddReference(FArchiveInstance& Parent);
 	FArchiveReference& GetReference(const FCadId CadId);
+	FArchiveReference* GetRootReference()
+	{
+		constexpr FCadId RootId = 1;
+		return CADIdToIndex.IsValidIndex(RootId) ? &GetReference(RootId) : nullptr;
+	}
+
 	void RemoveLastReference();
 	bool IsAReference(FCadId CadId) const;
 
