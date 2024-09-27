@@ -158,6 +158,7 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 		// RigVM setup
 		AnimNextContext.SetDeltaTime(InDeltaTime);
+		AnimNextContext.SetOwningObject(ModuleInstance->Object);
 
 #if UE_ENABLE_DEBUG_DRAWING
 		AnimNextContext.SetDrawInterface(&ModuleInstance->GetDebugDrawInterface());

@@ -281,7 +281,7 @@ struct FRigVMExecuteContext
 		, DrawInterfacePtr(nullptr)
 		, DrawContainerPtr(nullptr)
 		, ToWorldSpaceTransform(FTransform::Identity)
-		, OwningComponent(nullptr)
+		, OwningObject(nullptr)
 		, OwningActor(nullptr)
 		, World(nullptr)
 		, Traits()
@@ -345,17 +345,22 @@ struct FRigVMExecuteContext
 	/** The current transform going from rig (global) space to world space */
 	const FTransform& GetToWorldSpaceTransform() const { return ToWorldSpaceTransform; };
 
+	/** The current object this VM is owned by */
+	const UObject* GetOwningObject() const { return OwningObject; }
+
 	/** The current component this VM is owned by */
-	const USceneComponent* GetOwningComponent() const { return OwningComponent; }
-	
+	const USceneComponent* GetOwningComponent() const { return Cast<USceneComponent>(OwningObject); }
+
 	/** The current component this VM is owned by */
-	USceneComponent* GetMutableOwningComponent() const { return const_cast<USceneComponent*>(OwningComponent); }
+	USceneComponent* GetMutableOwningComponent() const { return const_cast<USceneComponent*>(Cast<USceneComponent>(OwningObject)); }
 
 	/** The current actor this VM is owned by */
 	const AActor* GetOwningActor() const { return OwningActor; }
 
 	/** The world this VM is running in */
 	const UWorld* GetWorld() const { return World; }
+
+	RIGVM_API void SetOwningObject(const UObject* InOwningObject);
 
 	RIGVM_API void SetOwningComponent(const USceneComponent* InOwningComponent);
 
@@ -514,8 +519,8 @@ protected:
 	/** The current transform going from rig (global) space to world space */
 	FTransform ToWorldSpaceTransform;
 
-	/** The current component this VM is owned by */
-	const USceneComponent* OwningComponent;
+	/** The current object (usually a component) this VM is owned by */
+	const UObject* OwningObject;
 
 	/** The current actor this VM is owned by */
 	const AActor* OwningActor;

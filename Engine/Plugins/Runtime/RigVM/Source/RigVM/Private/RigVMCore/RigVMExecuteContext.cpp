@@ -10,17 +10,37 @@ TAutoConsoleVariable<bool> CVarRigVMReportAllMessages(
 	false,
 	TEXT("Report all log messages, even when no logging procedure has been setup."));
 
+void FRigVMExecuteContext::SetOwningObject(const UObject* InOwningObject)
+{
+	OwningObject = InOwningObject;
+	OwningActor = nullptr;
+	World = nullptr;
+	ToWorldSpaceTransform = FTransform::Identity;
+
+	if(InOwningObject)
+	{
+		if(const UActorComponent* ActorComponent = Cast<UActorComponent>(InOwningObject))
+		{
+			SetOwningActor(ActorComponent->GetOwner());
+		}
+		else
+		{
+			SetWorld(OwningObject->GetWorld());
+		}
+	}
+}
+
 void FRigVMExecuteContext::SetOwningComponent(const USceneComponent* InOwningComponent)
 {
-	OwningComponent = InOwningComponent;
+	OwningObject = InOwningComponent;
 	OwningActor = nullptr;
 	World = nullptr;
 	ToWorldSpaceTransform = FTransform::Identity;
 	
-	if(OwningComponent)
+	if(InOwningComponent)
 	{
-		ToWorldSpaceTransform = OwningComponent->GetComponentToWorld();
-		SetOwningActor(OwningComponent->GetOwner());
+		ToWorldSpaceTransform = InOwningComponent->GetComponentToWorld();
+		SetOwningActor(InOwningComponent->GetOwner());
 	}
 }
 
