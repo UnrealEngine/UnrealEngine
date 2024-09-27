@@ -75,6 +75,24 @@ namespace UE
 
 				return Aggregate;
 			}
+
+			/// <summary>
+			/// Check the specific callback, return true if it passed or is missing.
+			/// </summary>
+			/// <returns></returns>
+			public bool HasValidated(string ToFound)
+			{
+				return !ToValidate.ContainsKey(ToFound);
+			}
+
+			/// <summary>
+			/// Provides all callbacks
+			/// </summary>
+			/// <returns></returns>
+			public Dictionary<string, Func<bool>> GetValidations()
+			{
+				return ToValidate;
+			}
 		}
 
 		public CookOnTheFly(Gauntlet.UnrealTestContext InContext)
