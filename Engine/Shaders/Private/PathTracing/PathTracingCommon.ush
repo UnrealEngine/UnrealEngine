@@ -30,6 +30,8 @@
 #define PATH_TRACING_PAYLOAD_INPUT_FLAG_RAY_TYPE_INDIRECT_DIFFUSE      2
 #define PATH_TRACING_PAYLOAD_INPUT_FLAG_RAY_TYPE_INDIRECT_SPECULAR     3
 #define PATH_TRACING_PAYLOAD_INPUT_FLAG_RAY_TYPE_INDIRECT_VOLUME       4
+#define PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH               (1 << 4) // Indicates the payload contains a scene depth value (exclusive with dbuffer usage)
+#define PATH_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT            (1 << 5) // Indicates this ray should not process any translucent geometry (so we can skip them in our opaque traces)
 
 #define PATH_TRACING_PAYLOAD_NORMAL_BITS  32
 
@@ -367,6 +369,17 @@ struct FPackedPathTracingPayload : FMinimalPayload
 	float GetStochasticSlabRand()
 	{
 		return asfloat(PackedData[14]);
+	}
+
+	float GetSceneDepth()
+	{
+		// NOTE: This is aliased with GetDBufferA, but this is ok as the two features may not be used together
+		return asfloat(PackedData[8]);
+	}
+
+	void SetSceneDepth(float SceneZ)
+	{
+		PackedData[8] = asuint(SceneZ);
 	}
 
 	// Volumetric callable shaders

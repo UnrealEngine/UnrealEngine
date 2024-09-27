@@ -422,7 +422,7 @@ void EvaluateDecals(FPathState PathState, float HitT, inout FDecalShaderPayload 
 		DecalRay.TMin = 0.0f;
 		DecalRay.TMax = HitT + MeshDecalBias;
 
-		const uint InstanceInclusionMask = PathState.GetFirstScatterType() == PATHTRACER_SCATTER_CAMERA ? PATHTRACER_MASK_CAMERA : PATHTRACER_MASK_INDIRECT;
+		const uint InstanceInclusionMask = PathState.GetFirstScatterType() == PATHTRACER_SCATTER_CAMERA ? (PATHTRACER_MASK_CAMERA | PATHTRACER_MASK_CAMERA_TRANSLUCENT) : (PATHTRACER_MASK_INDIRECT | PATHTRACER_MASK_INDIRECT_TRANSLUCENT);
 		const uint MissShaderIndex = 0; // TODO
 
 		for (;;)
@@ -484,6 +484,97 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	FRISContext HitSample = InitRISContext(RISRandSample.x);
 	FRISContext VolSample = InitRISContext(RISRandSample.y);
 
+
+#if PATH_TRACER_TRACE_OPAQUE_FIRST
+	FPackedPathTracingPayload OpaquePayload = InitPathTracingPayload(PathState.GetFirstScatterType(), ApproximateCaustics ? PathState.GetPathRoughness() : 0.0);
+	OpaquePayload.SetDBufferA(float4(0, 0, 0, 1));
+	OpaquePayload.SetDBufferB(float4(0, 0, 0, 1));
+	OpaquePayload.SetDBufferC(float4(0, 0, 0, 1));
+	OpaquePayload.SetStochasticSlabRand(RISRandSample.z);
+	OpaquePayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT);
+#if PATH_TRACER_USE_SER 
+	{
+		NvHitObject Hit;
+		NvTraceRayHitObject(
+			TLAS,
+			RayFlags,
+			InstanceInclusionMask,
+			RAY_TRACING_SHADER_SLOT_MATERIAL,
+			RAY_TRACING_NUM_SHADER_SLOTS,
+			MissShaderIndex,
+			PathState.Ray.GetNativeDesc(),
+			OpaquePayload,
+			Hit);
+		if (!bIsCameraRay)
+		{
+			NvReorderThread(Hit);
+		}
+		NvInvokeHitObject(TLAS, Hit, OpaquePayload);
+	}
+#else
+	// Trace the ray
+	TraceRay(
+		TLAS,
+		RayFlags,
+		InstanceInclusionMask,
+		RAY_TRACING_SHADER_SLOT_MATERIAL,
+		RAY_TRACING_NUM_SHADER_SLOTS,
+		MissShaderIndex,
+		PathState.Ray.GetNativeDesc(),
+		OpaquePayload);
+#endif
+	if (OpaquePayload.IsDecalReceiver() && PathState.GetPathRoughness() < max(MeshDecalRoughnessCutoff, DecalRoughnessCutoff))
+	{
+		FDecalShaderPayload DecalPayload = InitDecalShaderPayload(PathState.Ray.Origin + OpaquePayload.HitT * PathState.Ray.Direction);
+		EvaluateDecals(PathState, OpaquePayload.HitT, DecalPayload);
+#if USE_DBUFFER
+		if (OpaquePayload.UsesDBufferLookup() && HasDecalData(DecalPayload))
+		{
+			if (EnableDBuffer)
+			{
+				// Retrace ray with DBuffer data
+				OpaquePayload = InitPathTracingPayload(PathState.GetFirstScatterType(), ApproximateCaustics ? PathState.GetPathRoughness() : 0.0);
+
+				OpaquePayload.SetDBufferA(DecalPayload.GetBaseColor());
+				OpaquePayload.SetDBufferB(DecalPayload.GetWorldNormal());
+				OpaquePayload.SetDBufferC(DecalPayload.GetMetallicSpecularRoughness());
+				OpaquePayload.SetStochasticSlabRand(RISRandSample.z); // Must use same random value to get a consistent result to the first call
+				OpaquePayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT);
+				TraceRay(
+					TLAS,
+					RayFlags,
+					InstanceInclusionMask,
+					RAY_TRACING_SHADER_SLOT_MATERIAL,
+					RAY_TRACING_NUM_SHADER_SLOTS,
+					MissShaderIndex,
+					PathState.Ray.GetNativeDesc(),
+					OpaquePayload);
+			}
+			else
+			{
+				// The user asked for a dbuffer lookup, but we have disabled the double-trace.
+				// Set all the decal response flags so we at least pickup some kind of response
+				// even if it won't be exactly what the user had in mind.
+				OpaquePayload.SetFlag(PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_COLOR | PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_NORMAL | PATH_TRACING_PAYLOAD_OUTPUT_FLAG_DECAL_RESPONSE_ROUGHNESS);
+			}
+		}
+#endif
+		// Now that we know the real decal data, apply it
+		ApplyDecal(DecalPayload, OpaquePayload, PathState.Ray.Direction, PathState.GetPathRoughness());
+	}
+
+	InstanceInclusionMask = bUseCameraRayType ? PATHTRACER_MASK_CAMERA_TRANSLUCENT : PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
+
+	if (OpaquePayload.IsHit())
+	{
+		PathState.Ray.TMax = asfloat(asuint(OpaquePayload.HitT) - 1);
+	}
+	
+
+	float3 PayloadThroughput = PathState.PathThroughput;
+	FPackedPathTracingPayload Payload;
+#else // PATH_TRACER_TRACE_OPAQUE_FIRST
+	InstanceInclusionMask |= bUseCameraRayType ? PATHTRACER_MASK_CAMERA_TRANSLUCENT : PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
 	float3 PayloadThroughput = PathState.PathThroughput;
 	FPackedPathTracingPayload Payload;
 	if (bLastBounce && !PathState.ShouldAccumulateEmissive())
@@ -492,6 +583,8 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		PathState.PathThroughput = 0;
 		return Payload;
 	}
+#endif
+
 	for (;;)
 	{
 		FPackedPathTracingPayload PackedPayload = InitPathTracingPayload(PathState.GetFirstScatterType(), ApproximateCaustics ? PathState.GetPathRoughness() : 0.0);
@@ -499,6 +592,16 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		PackedPayload.SetDBufferB(float4(0, 0, 0, 1));
 		PackedPayload.SetDBufferC(float4(0, 0, 0, 1));
 		PackedPayload.SetStochasticSlabRand(RISRandSample.z);
+#if PATH_TRACER_TRACE_OPAQUE_FIRST
+		if (OpaquePayload.IsHit())
+		{
+			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
+			const float3 TranslatedWorldPos = PathState.Ray.Origin + OpaquePayload.HitT * PathState.Ray.Direction;
+			PackedPayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH);
+			PackedPayload.SetSceneDepth(dot(TranslatedWorldPos, ViewZ));
+		}
+#endif
+
 #if PATH_TRACER_USE_SER 
 		{
 			NvHitObject Hit;
@@ -529,6 +632,14 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			MissShaderIndex,
 			PathState.Ray.GetNativeDesc(),
 			PackedPayload);
+#endif
+
+#if PATH_TRACER_TRACE_OPAQUE_FIRST
+		if (PackedPayload.IsMiss())
+		{
+			// If we miss the translucent geometry, the next hit is the opaque one
+			PackedPayload = OpaquePayload;
+		}
 #endif
 		FVolumeIntersectionList VolumeIsectList = VolumeIntersect(PathState.Ray.Origin, PathState.Ray.Direction, PathState.Ray.TMin, PathState.Ray.TMax, PathState.GetPathRoughness(), VolumeFlags);
 		if (VolumeIsectList.HitBlocker() && (PackedPayload.IsMiss() || VolumeIsectList.BlockerHitT < PackedPayload.HitT))
@@ -731,6 +842,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			break;
 		}
 
+#if PATH_TRACER_TRACE_OPAQUE_FIRST == 0
 		if (PackedPayload.IsDecalReceiver() && PathState.GetPathRoughness() < max(MeshDecalRoughnessCutoff, DecalRoughnessCutoff))
 		{
 			FDecalShaderPayload DecalPayload = InitDecalShaderPayload(PathState.Ray.Origin + PackedPayload.HitT * PathState.Ray.Direction);
@@ -769,7 +881,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			// Now that we know the real decal data, apply it
 			ApplyDecal(DecalPayload, PackedPayload, PathState.Ray.Direction, PathState.GetPathRoughness());
 		}
-
+#endif
 		{
 			// account for Beer's law through the currently active medium
 			// TODO: merge this with the volume raymarching?
@@ -1908,5 +2020,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	}
 
 	// continue the path only if the relevant indirect contribution is enabled
-	return PathState.UpdateScatterType(MaterialSample.ScatterType);
+	bool bKeepGoing = PathState.UpdateScatterType(MaterialSample.ScatterType);
+	// also check for last bounce if emissive contributions are not needed
+	return bKeepGoing && (Bounce + 1 < MaxBounces || PathState.ShouldAccumulateEmissive());
 }

@@ -49,10 +49,16 @@ float4 CalcFullSceneColor(float2 ScreenUV)
 #endif
 }
 
+#ifdef PATH_TRACING
+static float PathTracerSceneDepth = 0.0;
+#endif
+
 /** Fetches device depth and converts to linear. */
 float CalcSceneDepth(float2 ScreenUV)
 {
-#if SCENE_TEXTURES_DISABLED
+#if PATH_TRACING
+	return PathTracerSceneDepth;
+#elif SCENE_TEXTURES_DISABLED
 	return SCENE_TEXTURES_DISABLED_SCENE_DEPTH_VALUE;
 #else
 	return ConvertFromDeviceZ(Texture2DSampleLevel(SceneTexturesStruct.SceneDepthTexture, SceneTexturesStruct_SceneDepthTextureSampler, ScreenUV, 0).r);

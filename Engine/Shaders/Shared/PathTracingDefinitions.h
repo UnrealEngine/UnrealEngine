@@ -28,8 +28,8 @@
 #define PATHTRACER_MASK_HAIR_SHADOW							0x08			// Whether hair is visible for shadow rays
 #define PATHTRACER_MASK_INDIRECT							0x10			// opaque and alpha tested meshes and particles as a whole (indirect ray) excluding hairs
 #define PATHTRACER_MASK_HAIR_INDIRECT						0x20			// For indirect ray tracing against hair
-#define PATHTRACER_MASK_EMPTY_SLOT1							0x40			
-#define PATHTRACER_MASK_EMPTY_SLOT2							0x80			
+#define PATHTRACER_MASK_CAMERA_TRANSLUCENT					0x40			
+#define PATHTRACER_MASK_INDIRECT_TRANSLUCENT				0x80			
 
 #define PATHTRACER_MASK_IGNORE								0x00			// used when mapping general tracing mask to path tracing mask
 #define PATHTRACER_MASK_UNUSED	(PATHTRACER_MASK_EMPTY_SLOT1|PATHTRACER_MASK_EMPTY_SLOT2)	

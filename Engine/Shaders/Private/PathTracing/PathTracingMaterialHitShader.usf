@@ -175,11 +175,15 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 
 
 	CurrentPayloadInputFlags = PackedPayload.GetFlags();
+	PathTracerSceneDepth = (CurrentPayloadInputFlags & PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH) ? PackedPayload.GetSceneDepth() : SCENE_TEXTURES_DISABLED_SCENE_DEPTH_VALUE;
 
 #if USE_DBUFFER && MATERIAL_USES_DECAL_LOOKUP
-	CurrentPayloadDBufferA = PackedPayload.GetDBufferA();
-	CurrentPayloadDBufferB = PackedPayload.GetDBufferB();
-	CurrentPayloadDBufferC = PackedPayload.GetDBufferC();
+	if ((CurrentPayloadInputFlags & PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH) == 0)
+	{
+		CurrentPayloadDBufferA = PackedPayload.GetDBufferA();
+		CurrentPayloadDBufferB = PackedPayload.GetDBufferB();
+		CurrentPayloadDBufferC = PackedPayload.GetDBufferC();
+	}
 #endif
 
 #if VF_SUPPORTS_RAYTRACING_PREPARE_MATERIAL_PIXEL_PARAMETERS
@@ -1207,6 +1211,10 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 #if MATERIALBLENDING_MODULATE || (MATERIALBLENDING_MASKED && MATERIAL_DITHER_OPACITY_MASK) || MATERIALBLENDING_ALPHACOMPOSITE || MATERIALBLENDING_TRANSLUCENT
 	if (!PackedPayload.IsVisibilityRay())
 	{
+		if (PackedPayload.GetFlags() & PATH_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT)
+		{
+			IgnoreHit();
+		}
 		// not a shadow ray -- don't need to run the AHS logic
 		return;
 	}
@@ -1224,6 +1232,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 	const float4 SvPosition = TranslatedWorldPositionToSvPosition(TranslatedWorldPosition);
 
 	CurrentPayloadInputFlags = PackedPayload.GetFlags();
+	PathTracerSceneDepth = (CurrentPayloadInputFlags & PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH) ? PackedPayload.GetSceneDepth() : SCENE_TEXTURES_DISABLED_SCENE_DEPTH_VALUE;
 
 #if VF_SUPPORTS_RAYTRACING_PREPARE_MATERIAL_PIXEL_PARAMETERS
 	// this is a newer codepath that is both more flexible and allows for more direct calculation compared to the other codepath

@@ -61,7 +61,7 @@ uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType, ERayTr
 			Mask = PATHTRACER_MASK_CAMERA | PATHTRACER_MASK_INDIRECT;
 			break;
 		case ERayTracingInstanceMaskType::Translucent:
-			Mask = PATHTRACER_MASK_CAMERA | PATHTRACER_MASK_INDIRECT;
+			Mask = PATHTRACER_MASK_CAMERA_TRANSLUCENT | PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
 			break;
 		case ERayTracingInstanceMaskType::OpaqueShadow:
 			Mask = PATHTRACER_MASK_SHADOW;
@@ -79,10 +79,10 @@ uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType, ERayTr
 			Mask = PATHTRACER_MASK_HAIR_CAMERA | PATHTRACER_MASK_HAIR_INDIRECT;
 			break;
 		case ERayTracingInstanceMaskType::VisibleInPrimaryRay:
-			Mask = PATHTRACER_MASK_CAMERA | PATHTRACER_MASK_HAIR_CAMERA;
+			Mask = PATHTRACER_MASK_CAMERA | PATHTRACER_MASK_HAIR_CAMERA | PATHTRACER_MASK_CAMERA_TRANSLUCENT;
 			break;
 		case ERayTracingInstanceMaskType::VisibleInIndirectRay:
-			Mask = PATHTRACER_MASK_INDIRECT | PATHTRACER_MASK_HAIR_INDIRECT;
+			Mask = PATHTRACER_MASK_INDIRECT | PATHTRACER_MASK_HAIR_INDIRECT | PATHTRACER_MASK_INDIRECT_TRANSLUCENT;
 			break;
 		default:
 			checkNoEntry();
@@ -93,11 +93,11 @@ uint8 ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType MaskType, ERayTr
 	return Mask;
 }
 
-uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bCastShadow, ERayTracingViewMaskMode MaskMode)
+uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bbIsDitherMasked, bool bCastShadow, ERayTracingViewMaskMode MaskMode)
 {
 	uint8 InstanceMask = 0;
 
-	if (IsOpaqueOrMaskedBlendMode(BlendMode))
+	if (IsOpaqueOrMaskedBlendMode(BlendMode) && !bbIsDitherMasked)
 	{
 		InstanceMask |= ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::Opaque, MaskMode);
 		InstanceMask |= bCastShadow ? ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::OpaqueShadow, MaskMode) : 0;
@@ -154,7 +154,7 @@ FRayTracingMaskAndFlags BuildRayTracingInstanceMaskAndFlags(TArrayView<const FMe
 			const EBlendMode BlendMode = Material.GetBlendMode();
 			const bool bSegmentCastsShadow = MeshBatch.CastRayTracedShadow && Material.CastsRayTracedShadows() && BlendMode != BLEND_Additive;
 
-			Result.Mask |= BlendModeToRayTracingInstanceMask(BlendMode, bSegmentCastsShadow, MaskMode);
+			Result.Mask |= BlendModeToRayTracingInstanceMask(BlendMode, Material.IsDitherMasked(), bSegmentCastsShadow, MaskMode);
 			bAllSegmentsOpaque &= BlendMode == BLEND_Opaque;
 			bAllSegmentsTranslucent &= BlendMode == BLEND_Translucent;
 			bAnySegmentsCastShadow |= bSegmentCastsShadow;
@@ -253,7 +253,7 @@ void SetupRayTracingMeshCommandMaskAndStatus(FRayTracingMeshCommand& MeshCommand
 	MeshCommand.bIsTranslucent = MaterialResource.GetBlendMode() == EBlendMode::BLEND_Translucent;
 	MeshCommand.bReverseCulling = MeshBatch.ReverseCulling;
 
-	MeshCommand.InstanceMask = BlendModeToRayTracingInstanceMask(MaterialResource.GetBlendMode(), MeshCommand.bCastRayTracedShadows, MaskMode);
+	MeshCommand.InstanceMask = BlendModeToRayTracingInstanceMask(MaterialResource.GetBlendMode(), MaterialResource.IsDitherMasked(), MeshCommand.bCastRayTracedShadows, MaskMode);
 
 	if (!PrimitiveSceneProxy)
 	{

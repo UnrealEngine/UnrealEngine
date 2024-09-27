@@ -62,8 +62,15 @@ TAutoConsoleVariable<int32> CVarPathTracingDebugVisualizeLightSamples(
 
 TAutoConsoleVariable<int32> CVarPathTracingCompactionDepth(
 	TEXT("r.PathTracing.CompactionDepth"),
-	4,
-	TEXT("Enables path compaction to improve GPU occupancy for the path tracer. The value sets the bounce up to which compaction will happen, beyond that point the path tracer will handle bounces within the dispatch."),
+	-1,
+	TEXT("Enables path compaction to improve GPU occupancy for the path tracer. The value sets the bounce up to which compaction will happen, beyond that point the path tracer will handle bounces within the dispatch. (default: -1, all bounces)"),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<bool> CVarPathTracingTraceOpaqueFirst(
+	TEXT("r.PathTracing.TraceOpaqueFirst"),
+	true,
+	TEXT("Trace opaque geometry before translucent geometry. This allows the path tracer to setup a correct depth for DepthFade based effects (default: 0)"),
 	ECVF_RenderThreadSafe
 );
 
@@ -1109,7 +1116,8 @@ class FPathTracingRG : public FGlobalShader
 	class FCloudShader : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_CLOUD_SHADER");
 	class FSubstrateComplexSpecialMaterial : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SUBSTRATE_SPECIAL_COMPLEX_MATERIAL");
 	class FUseSER : SHADER_PERMUTATION_BOOL("PATH_TRACER_USE_SER");
-	using FPermutationDomain = TShaderPermutationDomain<FCompactionType, FAdaptiveSampling, FCloudShader, FSubstrateComplexSpecialMaterial, FUseSER>;
+	class FTraceOpaqueFirst : SHADER_PERMUTATION_BOOL("PATH_TRACER_TRACE_OPAQUE_FIRST");
+	using FPermutationDomain = TShaderPermutationDomain<FCompactionType, FAdaptiveSampling, FCloudShader, FSubstrateComplexSpecialMaterial, FUseSER, FTraceOpaqueFirst>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
@@ -1164,6 +1172,7 @@ class FPathTracingRG : public FGlobalShader
 		OutEnvironment.SetDefine(TEXT("USE_RECT_LIGHT_TEXTURES"), 1);
 		OutEnvironment.SetDefine(TEXT("DEBUG_ENABLE"), CVarPathTracingDebug.GetValueOnAnyThread() > 0 ? 1u : 0u);
 		OutEnvironment.CompilerFlags.Add(CFLAG_WarningsAsErrors);
+		OutEnvironment.CompilerFlags.Add(CFLAG_HLSL2021);
 	}
 
 	static ERayTracingPayloadType GetRayTracingPayloadType(const int32 PermutationId)
@@ -2938,6 +2947,7 @@ static FPathTracingRG::FPermutationDomain GetPathTracingRGPermutation(const FSce
 	const bool bUseCloudShader = bUseExperimental && ShouldCompileRayTracingCallableShadersForProject(Scene.GetShaderPlatform()) && !CVarPathTracingCloudMapEnabled.GetValueOnRenderThread();
 	const bool bHasComplexSpecialRenderPath = Substrate::IsSubstrateEnabled() && Scene.SubstrateSceneData.bUsesComplexSpecialRenderPath;
 	const bool bUseSER = GRHIGlobals.SupportsShaderExecutionReordering && CVarPathTracingShaderExecutionReordering.GetValueOnRenderThread();
+	const bool bUseTraceOpaqueFirst = CVarPathTracingTraceOpaqueFirst.GetValueOnRenderThread();
 
 	FPathTracingRG::FPermutationDomain Out;
 	Out.Set<FPathTracingRG::FCompactionType>(bUseCompaction);
@@ -2945,6 +2955,7 @@ static FPathTracingRG::FPermutationDomain GetPathTracingRGPermutation(const FSce
 	Out.Set<FPathTracingRG::FCloudShader>(bUseCloudShader);
 	Out.Set<FPathTracingRG::FSubstrateComplexSpecialMaterial>(bHasComplexSpecialRenderPath);
 	Out.Set<FPathTracingRG::FUseSER>(bUseSER);
+	Out.Set<FPathTracingRG::FTraceOpaqueFirst>(bUseTraceOpaqueFirst);
 	return Out;
 }
 
@@ -2960,12 +2971,15 @@ void FDeferredShadingSceneRenderer::PreparePathTracing(const FSceneViewFamily& V
 		}
 		else
 		{
+			const int CompactionDepth = CVarPathTracingCompactionDepth.GetValueOnRenderThread();
 			// Declare all RayGen shaders that require material closest hit shaders to be bound
+			if (CompactionDepth >= 0)
 			{
 				FPathTracingRG::FPermutationDomain PermutationVector = GetPathTracingRGPermutation(Scene, false);
 				auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingRG>(PermutationVector);
 				OutRayGenShaders.Add(RayGenShader.GetRayTracingShader());
 			}
+			if (CompactionDepth != 0)
 			{
 				FPathTracingRG::FPermutationDomain PermutationVector = GetPathTracingRGPermutation(Scene, true);
 				auto RayGenShader = GetGlobalShaderMap(ViewFamily.GetShaderPlatform())->GetShader<FPathTracingRG>(PermutationVector);
@@ -3000,12 +3014,6 @@ void PreparePathTracingRTPSO()
 
 				FPathTracingRG::FPermutationDomain PermutationVector(PermutationId);
 
-				if (PermutationVector.Get<FPathTracingRG::FCompactionType>())
-				{
-					// skip over these so we don't double count them
-					continue;
-				}
-
 				if (PermutationVector.Get<FPathTracingRG::FUseSER>() && !GRHIGlobals.SupportsShaderExecutionReordering)
 				{
 					// we can safely skip these if the current machine does not support SER
@@ -3014,12 +3022,8 @@ void PreparePathTracingRTPSO()
 					continue;
 				}
 				
-				FPathTracingRG::FPermutationDomain PermutationVectorCompaction(PermutationId);
-				PermutationVectorCompaction.Set<FPathTracingRG::FCompactionType>(true);
-
 				FRHIRayTracingShader* RayGenShaderTable[] = {
 					ShaderMap->GetShader<FPathTracingRG>(PermutationVector).GetRayTracingShader(),
-					ShaderMap->GetShader<FPathTracingRG>(PermutationVectorCompaction).GetRayTracingShader(),
 					ShaderMap->GetShader<FPathTracingInitExtinctionCoefficientRG>().GetRayTracingShader(),
 				};
 				FRHIRayTracingShader* MissShaderTable[] = {
