@@ -12,34 +12,51 @@
 #include "GroomBindingAsset.h"
 
 class ITargetPlatform;
+class UGroomBindingAsset;
 
 struct HAIRSTRANDSCORE_API FGroomBindingBuilder
 {
 	struct FInput
 	{
+		FInput() = default;
+		FInput(UGroomBindingAsset* BindingAsset, const ITargetPlatform* TargetPlatform, int32 InSourceMeshLOD, int32 InTargetMeshMinLOD);
+
 		EGroomBindingMeshType BindingType = EGroomBindingMeshType::SkeletalMesh;
 		int32 NumInterpolationPoints = 0;
 		int32 MatchingSection = 0;
+
+		// These must be initialized to valid LODs.
+		// 
+		// When binding to a geometry cache, they must be set to 0.
+		int32 SourceMeshLOD = INDEX_NONE;
+		int32 TargetMeshMinLOD = INDEX_NONE;
+
 		bool bHasValidTarget = false;
 		UGroomAsset* GroomAsset = nullptr;
 		USkeletalMesh* SourceSkeletalMesh = nullptr;
 		USkeletalMesh* TargetSkeletalMesh = nullptr;
-		UGeometryCache* SourceGeometryCache;
-		UGeometryCache* TargetGeometryCache;
+		UGeometryCache* SourceGeometryCache = nullptr;
+		UGeometryCache* TargetGeometryCache = nullptr;
 	};
 
 	static FString GetVersion();
 
 	// Build binding asset data
 	UE_DEPRECATED(5.4, "Please do not access this funciton; but rather call BindingAsset->CacheDerivedDatas()")
-	static bool BuildBinding(class UGroomBindingAsset* BindingAsset, bool bInitResource);
+	static bool BuildBinding(UGroomBindingAsset* BindingAsset, bool bInitResource);
 
 	// Build binding asset data
 	UE_DEPRECATED(5.4, "Please do not access this funciton; but rather call BindingAsset->CacheDerivedDatas()")
-	static bool BuildBinding(class UGroomBindingAsset* BindingAsset, uint32 InGroupIndex);
+	static bool BuildBinding(UGroomBindingAsset* BindingAsset, uint32 InGroupIndex);
 
 	// Build binding asset data
-	static bool BuildBinding(const FInput& In, uint32 InGroupIndex, const ITargetPlatform* TargetPlatform, UGroomBindingAsset::FHairGroupPlatformData& Out);
+	//
+	// The caller must ensure that the referenced mesh LODs stay loaded until this function returns.
+	static bool BuildBinding(
+		const FInput& In,
+		uint32 InGroupIndex,
+		const ITargetPlatform* TargetPlatform,
+		UGroomBindingAsset::FHairGroupPlatformData& Out);
 
 	// Extract root data from bulk data
 	static void GetRootData(FHairStrandsRootData& Out, const FHairStrandsRootBulkData& In);

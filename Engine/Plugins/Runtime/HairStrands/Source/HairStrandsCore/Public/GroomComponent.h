@@ -174,18 +174,17 @@ public:
 	void ValidateMaterials(bool bMapCheck) const;
 	void Invalidate();
 	void InvalidateAndRecreate();
+
+	virtual void PreFeatureLevelChange(ERHIFeatureLevel::Type PendingFeatureLevel) override;
+	void HandlePlatformPreviewChanged(ERHIFeatureLevel::Type InFeatureLevel);
+	void HandleFeatureLevelChanged(ERHIFeatureLevel::Type InFeatureLevel);
+#endif
+
 	void PostCompilation();
 	
 	//~ Begin IInterface_AsyncCompilation Interface.
 	virtual bool IsCompiling() const override;
 	//~ End IInterface_AsyncCompilation Interface.
-#endif
-
-#if WITH_EDITOR
-	virtual void PreFeatureLevelChange(ERHIFeatureLevel::Type PendingFeatureLevel) override;
-	void HandlePlatformPreviewChanged(ERHIFeatureLevel::Type InFeatureLevel);
-	void HandleFeatureLevelChanged(ERHIFeatureLevel::Type InFeatureLevel);
-#endif
 
 	/* Accessor function for changing Groom asset from blueprint/sequencer */
 	UFUNCTION(BlueprintCallable, Category = "Groom")

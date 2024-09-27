@@ -9,8 +9,6 @@
 #include "IAssetCompilingManager.h"
 #include "AsyncCompilationHelpers.h"
 
-#if WITH_EDITOR
-
 class UGroomBindingAsset;
 class UPrimitiveComponent;
 class FQueuedThreadPool;
@@ -104,5 +102,3 @@ private:
 	void OnPostReachabilityAnalysis();
 	FDelegateHandle PostReachabilityAnalysisHandle;
 };
-
-#endif // #if WITH_EDITOR

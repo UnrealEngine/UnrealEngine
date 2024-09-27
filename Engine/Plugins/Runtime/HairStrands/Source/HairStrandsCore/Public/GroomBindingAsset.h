@@ -8,6 +8,7 @@
 #include "HairDescription.h"
 #include "HairStrandsDatas.h"
 #include "RenderResource.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
 #include "GroomResources.h"
 #include "HairStrandsInterface.h"
 #include "Async/AsyncWork.h"
@@ -58,14 +59,18 @@ enum class EGroomBindingAsyncProperties : uint64
 	GroomBindingType = 1 << 0,
 	Groom = 1 << 1,
 	SourceSkeletalMesh = 1 << 2,
-	TargetSkeletalMesh = 1 << 3,
-	SourceGeometryCache = 1 << 4,
-	TargetGeometryCache = 1 << 5,
-	NumInterpolationPoints = 1 << 6,
-	MatchingSection = 1 << 7,
-	GroupInfos = 1 << 8,
-	HairGroupResources = 1 << 9,
-	HairGroupPlatformData = 1 << 10,
+	SourceMeshRequestedLOD = 1 << 3,
+	SourceMeshUsedLOD = 1 << 4,
+	TargetSkeletalMesh = 1 << 5,
+	TargetMeshRequestedMinLOD = 1 << 6,
+	TargetMeshUsedMinLOD = 1 << 7,
+	SourceGeometryCache = 1 << 8,
+	TargetGeometryCache = 1 << 9,
+	NumInterpolationPoints = 1 << 10,
+	MatchingSection = 1 << 11,
+	GroupInfos = 1 << 12,
+	HairGroupResources = 1 << 13,
+	HairGroupPlatformData = 1 << 14,
 	All = MAX_uint64
 };
 
@@ -95,6 +100,16 @@ private:
 	static thread_local const UGroomBindingAsset* Asset;
 };
 
+UENUM()
+enum class EGroomBindingAssetBuildResult : uint8
+{
+	Succeeded,
+	Failed
+};
+
+DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnGroomBindingAssetBuildComplete, UGroomBindingAsset*, GroomBinding, EGroomBindingAssetBuildResult, Result);
+DECLARE_DELEGATE_TwoParams(FOnGroomBindingAssetBuildCompleteNative, UGroomBindingAsset*, EGroomBindingAssetBuildResult);
+
 struct FGroomBindingBuildContext
 {
 	FGroomBindingBuildContext() = default;
@@ -105,6 +120,15 @@ struct FGroomBindingBuildContext
 	FGroomBindingBuildContext(FGroomBindingBuildContext&&) = default;
 	FGroomBindingBuildContext& operator=(FGroomBindingBuildContext&&) = default;
 
+	// All mesh LODs needed to build the binding are referenced here to prevent them from being
+	// streamed out during the build.
+	TArray<TRefCountPtr<FSkeletalMeshLODRenderData>> MeshLODReferences;
+
+	FOnGroomBindingAssetBuildComplete DynamicCompletionDelegate;
+	FOnGroomBindingAssetBuildCompleteNative NativeCompletionDelegate;
+
+	int32 SourceMeshLOD = INDEX_NONE;
+	int32 TargetMeshMinLOD = INDEX_NONE;
 	bool bReloadResource = false;
 };
 
@@ -195,6 +219,26 @@ public:
 	UFUNCTION(BlueprintSetter) void SetSourceSkeletalMesh(USkeletalMesh* InSkeletalMesh);
 
 private:
+	UE_DEPRECATED(5.5, "Please do not access this member directly; use UGroomBindingAsset::GetSourceMeshRequestedLOD() or UGroomBindingAsset::SetSourceMeshRequestedLOD().")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetSourceMeshRequestedLOD, BlueprintSetter = SetSourceMeshRequestedLOD, Category = "BuildSettings")
+	int32 SourceMeshRequestedLOD;
+
+public:
+	static FName GetSourceMeshRequestedLODMemberName();
+	UFUNCTION(BlueprintGetter) int32 GetSourceMeshRequestedLOD() const;
+	UFUNCTION(BlueprintSetter) void SetSourceMeshRequestedLOD(int32 InSourceMeshRequestedLOD);
+
+private:
+	UE_DEPRECATED(5.5, "Please do not access this member directly; use UGroomBindingAsset::GetSourceMeshUsedLOD().")
+	UPROPERTY(VisibleAnywhere, BlueprintGetter = GetSourceMeshUsedLOD, Category = "BuildSettings")
+	int32 SourceMeshUsedLOD = INDEX_NONE;
+
+	UFUNCTION(BlueprintSetter) void SetSourceMeshUsedLOD(int32 InSourceMeshUsedLOD);
+public:
+	static FName GetSourceMeshUsedLODMemberName();
+	UFUNCTION(BlueprintGetter) int32 GetSourceMeshUsedLOD() const;
+
+private:
 	/** Skeletal mesh on which the groom is attached to. */
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomBindingAsset::GetTargetSkeletalMesh() or UGroomBindingAsset::SetTargetSkeletalMesh().")
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetTargetSkeletalMesh, BlueprintSetter = SetTargetSkeletalMesh, Category = "BuildSettings")
@@ -204,6 +248,26 @@ public:
 	static FName GetTargetSkeletalMeshMemberName();
 	UFUNCTION(BlueprintGetter) USkeletalMesh* GetTargetSkeletalMesh() const;
 	UFUNCTION(BlueprintSetter) void SetTargetSkeletalMesh(USkeletalMesh* InSkeletalMesh);
+	
+private:
+	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomBindingAsset::GetTargetMeshRequestedMinLOD() or UGroomBindingAsset::SetTargetMeshRequestedMinLOD().")
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetTargetMeshRequestedMinLOD, BlueprintSetter = SetTargetMeshRequestedMinLOD, Category = "BuildSettings")
+	int32 TargetMeshRequestedMinLOD;
+
+public:
+	static FName GetTargetMeshRequestedMinLODMemberName();
+	UFUNCTION(BlueprintGetter) int32 GetTargetMeshRequestedMinLOD() const;
+	UFUNCTION(BlueprintSetter) void SetTargetMeshRequestedMinLOD(int32 InTargetMeshRequestedMinLOD);
+
+private:
+	UE_DEPRECATED(5.5, "Please do not access this member directly; use UGroomBindingAsset::GetTargetMeshUsedMinLOD().")
+	UPROPERTY(VisibleAnywhere, BlueprintGetter = GetTargetMeshUsedMinLOD, Category = "BuildSettings")
+	int32 TargetMeshUsedMinLOD = INDEX_NONE;
+
+	UFUNCTION(BlueprintSetter) void SetTargetMeshUsedMinLOD(int32 InTargetMeshUsedMinLOD);
+public:
+	static FName GetTargetMeshUsedMinLODMemberName();
+	UFUNCTION(BlueprintGetter) int32 GetTargetMeshUsedMinLOD() const;
 
 private:
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomBindingAsset::GetSourceGeometryCache() or UGroomBindingAsset::SetSourceGeometryCache().")
@@ -283,6 +347,9 @@ public:
 		TArray<FHairStrandsRootBulkData>		 SimRootBulkDatas;
 		TArray<FHairStrandsRootBulkData>		 RenRootBulkDatas;
 		TArray<TArray<FHairStrandsRootBulkData>> CardsRootBulkDatas;
+
+		// The minimum mesh LOD that this binding data can support
+		int32 TargetMeshMinLOD = -1;
 	};
 
 private:
@@ -361,7 +428,6 @@ public:
 	/** Return true if the binding asset is valid, i.e., correctly built and loaded. */
 	bool IsValid() const { return bIsValid;  }
 
-#if WITH_EDITOR
 private:
 	/** Used as a bit-field indicating which properties are read by async compilation. */
 	std::atomic<uint64> AccessedProperties;
@@ -390,6 +456,8 @@ private:
 
 	void ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Context);
 	void FinishCacheDerivedDatas(FGroomBindingBuildContext& Context);
+	int32 GetClampedSourceMeshLOD(const ITargetPlatform* TargetPlatform) const;
+	int32 GetClampedTargetMeshMinLOD(const ITargetPlatform* TargetPlatform) const;
 
 public:
 	/** IInterface_AsyncCompilation begin*/
@@ -398,7 +466,7 @@ public:
 		return AsyncTask != nullptr || AccessedProperties.load(std::memory_order_relaxed) != 0;
 	}
 	/** IInterface_AsyncCompilation end*/
-
+#if WITH_EDITOR
 	FOnGroomBindingAssetChanged OnGroomBindingAssetChanged;
 
 	void RecreateResources();
@@ -409,7 +477,6 @@ private:
 	void WaitUntilAsyncPropertyReleased(EGroomBindingAsyncProperties AsyncProperties, EGroomBindingAsyncPropertyLockType LockType) const;
 	void AcquireAsyncProperty(uint64 AsyncProperties = MAX_uint64, EGroomBindingAsyncPropertyLockType LockType = EGroomBindingAsyncPropertyLockType::ReadWrite)
 	{
-#if WITH_EDITOR
 		if ((LockType & EGroomBindingAsyncPropertyLockType::ReadOnly) == EGroomBindingAsyncPropertyLockType::ReadOnly)
 		{
 			AccessedProperties |= AsyncProperties;
@@ -419,12 +486,10 @@ private:
 		{
 			ModifiedProperties |= AsyncProperties;
 		}
-#endif
 	}
 
 	void ReleaseAsyncProperty(uint64 AsyncProperties = MAX_uint64, EGroomBindingAsyncPropertyLockType LockType = EGroomBindingAsyncPropertyLockType::ReadWrite)
 	{
-#if WITH_EDITOR
 		if ((LockType & EGroomBindingAsyncPropertyLockType::ReadOnly) == EGroomBindingAsyncPropertyLockType::ReadOnly)
 		{
 			AccessedProperties &= ~AsyncProperties;
@@ -434,19 +499,37 @@ private:
 		{
 			ModifiedProperties &= ~AsyncProperties;
 		}
-#endif
 	}
 
 	static void FlushRenderingCommandIfUsed(const UGroomBindingAsset* In);
 public:
-#if WITH_EDITORONLY_DATA
-	/** Build/rebuild a binding asset */
-	void Build();
+	/**
+	 * Build/rebuild a binding asset.
+	 * 
+	 * Avoid calling Build again while a build is already in progress on this asset, as this will
+	 * cause the Game Thread to block until the earlier build is finished.
+	 * 
+	 * Similarly, the Game Thread will block for a short time if a Groom Component is already using 
+	 * this binding asset, so if performance is critical avoid calling Build on bindings that are 
+	 * in use.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Groom")
+	void Build(FOnGroomBindingAssetBuildComplete CompletionDelegate);
+	void Build(const FOnGroomBindingAssetBuildCompleteNative& CompletionDelegate = FOnGroomBindingAssetBuildCompleteNative());
+	void Build(const FOnGroomBindingAssetBuildComplete& DynamicCompletionDelegate, const FOnGroomBindingAssetBuildCompleteNative& NativeCompletionDelegate);
 
-	void CacheDerivedDatas();
+	// Internal use only
+	void BeginCacheDerivedDatas(
+		const FOnGroomBindingAssetBuildComplete& DynamicCompletionDelegate = FOnGroomBindingAssetBuildComplete(),
+		const FOnGroomBindingAssetBuildCompleteNative& NativeCompletionDelegate = FOnGroomBindingAssetBuildCompleteNative());
 
 	bool HasAnyDependenciesCompiling() const;
 
+private:
+	bool TryInitializeContextForMeshes(FGroomBindingBuildContext& OutContext) const;
+
+public:
+#if WITH_EDITORONLY_DATA
 	virtual void BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform);
 	virtual void ClearAllCachedCookedPlatformData();
 	TArray<FHairGroupPlatformData>* GetCachedCookedPlatformData(const ITargetPlatform* TargetPlatform);
@@ -459,7 +542,7 @@ public:
 		TArray<FString> GroupDerivedDataKeys;
 		TArray<FHairGroupPlatformData> GroupPlatformDatas;
 	};
-private:
+
 	TArray<FCachedCookedPlatformData*> CachedCookedPlatformDatas;
 
 	void RegisterGroomDelegates();

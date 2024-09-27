@@ -1571,8 +1571,6 @@ void UGroomComponent::SwitchSimulationLOD(const int32 PreviousLOD, const int32 C
 	}
 }
 
-#if WITH_EDITOR
-
 bool UGroomComponent::IsCompiling() const
 {
 	return BindingAsset && BindingAsset->IsCompiling();
@@ -1580,16 +1578,15 @@ bool UGroomComponent::IsCompiling() const
 
 void UGroomComponent::PostCompilation()
 {
+#if WITH_EDITOR
 	if (GroomAssetBeingLoaded && GroomAssetBeingLoaded->IsValid())
 	{
 		// Re-set the assets on the component now that they are loaded
 		SetGroomAsset(GroomAssetBeingLoaded, BindingAssetBeingLoaded);
 	}
-
+#endif
 	InitIfDependenciesReady();
 }
-
-#endif // WITH_EDITOR
 
 void UGroomComponent::SetGroomAsset(UGroomAsset* Asset)
 {
@@ -1977,13 +1974,11 @@ FPrimitiveSceneProxy* UGroomComponent::CreateSceneProxy()
 		return nullptr;
 	}
 
-#if WITH_EDITOR
 	// This will be recreated when the binding asset compilation finishes
 	if (BindingAsset && BindingAsset->IsCompiling())
 	{
 		return nullptr;
 	}
-#endif
 
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
@@ -2863,6 +2858,16 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 			HairGroupInstance->HairGroupPublicData->SetLODGeometryTypes(LODGeometryTypes);
 			HairGroupInstance->HairGroupPublicData->bAutoLOD = GroomAsset->GetLODMode() == EGroomLODMode::Auto;
 			HairGroupInstance->HairGroupPublicData->AutoLODBias = GroomAsset->GetAutoLODBias();
+
+			HairGroupInstance->HairGroupPublicData->BindingMinMeshLOD = INDEX_NONE;
+			if (LocalBindingAsset)
+			{
+				const TArray<UGroomBindingAsset::FHairGroupPlatformData>& BindingPlatformData = LocalBindingAsset->GetHairGroupsPlatformData();
+				if (BindingPlatformData.IsValidIndex(GroupIt))
+				{
+					HairGroupInstance->HairGroupPublicData->BindingMinMeshLOD = BindingPlatformData[GroupIt].TargetMeshMinLOD;
+				}
+			}
 		}
 
 		FHairResourceName ResourceName(GetFName(), GroupIt);

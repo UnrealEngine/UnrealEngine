@@ -26,23 +26,10 @@ private:
 	FTextFormat AssetNameFormat;
 };
 
-#if WITH_EDITOR
-
 class FQueuedThreadPoolWrapper;
 
 namespace AsyncCompilationHelpers
 {
-	class FAsyncCompilationStandardCVars
-	{
-	public:
-		TAutoConsoleVariable<int32> AsyncCompilation;
-		TAutoConsoleVariable<int32> AsyncCompilationMaxConcurrency;
-		FAutoConsoleCommand         AsyncCompilationFinishAll;
-		TAutoConsoleVariable<int32> AsyncCompilationResume;
-
-		ENGINE_API FAsyncCompilationStandardCVars(const TCHAR* AssetType, const TCHAR* AssetTypePluralLowerCase, const FConsoleCommandDelegate& FinishAllCommand);
-	};
-
 	class ICompilable
 	{
 	public:
@@ -88,10 +75,25 @@ namespace AsyncCompilationHelpers
 	ENGINE_API void FinishCompilation(
 		TFunctionRef<ICompilable& (int32 Index)> Getter,
 		int32 Num,
+#if WITH_EDITOR
 		const FText& AssetType,
 		const FLogCategoryBase& LogCategory,
+#endif
 		TFunctionRef<void(ICompilable*)> PostCompileSingle
 	);
+
+#if WITH_EDITOR
+
+	class FAsyncCompilationStandardCVars
+	{
+	public:
+		TAutoConsoleVariable<int32> AsyncCompilation;
+		TAutoConsoleVariable<int32> AsyncCompilationMaxConcurrency;
+		FAutoConsoleCommand         AsyncCompilationFinishAll;
+		TAutoConsoleVariable<int32> AsyncCompilationResume;
+
+		ENGINE_API FAsyncCompilationStandardCVars(const TCHAR* AssetType, const TCHAR* AssetTypePluralLowerCase, const FConsoleCommandDelegate& FinishAllCommand);
+	};
 
 	ENGINE_API void EnsureInitializedCVars(
 		const TCHAR* InName,
@@ -108,6 +110,6 @@ namespace AsyncCompilationHelpers
 
 	ENGINE_API void SaveStallStack(uint64 Cycles);
 	ENGINE_API void DumpStallStacks();
-}
 
-#endif // #if WITH_EDITOR
+#endif // WITH_EDITOR
+}

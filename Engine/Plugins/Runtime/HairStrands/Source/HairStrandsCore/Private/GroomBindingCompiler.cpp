@@ -2,12 +2,9 @@
 
 #include "GroomBindingCompiler.h"
 
-#if WITH_EDITOR
-
 #include "AssetCompilingManager.h"
 #include "GroomBindingAsset.h"
 #include "ObjectCacheContext.h"
-#include "Settings/EditorExperimentalSettings.h"
 #include "GroomComponent.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "EngineModule.h"
@@ -17,15 +14,18 @@
 #include "Containers/Set.h"
 #include "SkeletalMeshCompiler.h"
 #include "Misc/IQueuedWork.h"
-#include "LevelEditor.h"
-#include "SLevelViewport.h"
 #include "Components/PrimitiveComponent.h"
 #include "ContentStreaming.h"
 #include "EngineUtils.h"
 #include "ProfilingDebugging/CountersTrace.h"
 
+#if WITH_EDITOR
+#include "Settings/EditorExperimentalSettings.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "GroomBindingCompiler"
 
+#if WITH_EDITOR
 static AsyncCompilationHelpers::FAsyncCompilationStandardCVars CVarAsyncGroomBindingAssetStandard(
 	TEXT("GroomBinding"),
 	TEXT("groom bindings"),
@@ -35,6 +35,7 @@ static AsyncCompilationHelpers::FAsyncCompilationStandardCVars CVarAsyncGroomBin
 			FGroomBindingCompilingManager::Get().FinishAllCompilation();
 		}
 	));
+#endif
 
 namespace GroomBindingAssetCompilingManagerImpl
 {
@@ -45,12 +46,13 @@ namespace GroomBindingAssetCompilingManagerImpl
 		if (!bIsInitialized)
 		{
 			bIsInitialized = true;
-			
+#if WITH_EDITOR
 			AsyncCompilationHelpers::EnsureInitializedCVars(
 				TEXT("groombinding"),
 				CVarAsyncGroomBindingAssetStandard.AsyncCompilation,
 				CVarAsyncGroomBindingAssetStandard.AsyncCompilationMaxConcurrency,
 				GET_MEMBER_NAME_CHECKED(UEditorExperimentalSettings, bEnableAsyncGroomBindingCompilation));
+#endif
 		}
 	}
 }
@@ -155,11 +157,15 @@ TArrayView<FName> FGroomBindingCompilingManager::GetDependentTypeNames() const
 {
 	// GroomBindings may have dependencies to SkeletalMesh so we prefer processing them before we get called
 	// so a single FinishAllCompilation is able to finish everything in a single pass.
+#if WITH_EDITOR
 	static FName DependentTypeNames[] = 
 	{
 		FSkinnedAssetCompilingManager::GetStaticAssetTypeName(),
 	};
 	return TArrayView<FName>(DependentTypeNames);
+#else
+	return TArrayView<FName>();
+#endif
 }
 
 int32 FGroomBindingCompilingManager::GetNumRemainingAssets() const
@@ -182,12 +188,14 @@ FQueuedThreadPool* FGroomBindingCompilingManager::GetThreadPool() const
 		// GroomBinding assets will be scheduled on the asset thread pool, where concurrency limits might by dynamically adjusted depending on memory constraints.
 		GGroomBindingAssetThreadPool = new FQueuedThreadPoolDynamicWrapper(FAssetCompilingManager::Get().GetThreadPool(), -1, PriorityMapper);
 
+#if WITH_EDITOR
 		AsyncCompilationHelpers::BindThreadPoolToCVar(
 			GGroomBindingAssetThreadPool,
 			CVarAsyncGroomBindingAssetStandard.AsyncCompilation,
 			CVarAsyncGroomBindingAssetStandard.AsyncCompilationResume,
 			CVarAsyncGroomBindingAssetStandard.AsyncCompilationMaxConcurrency
 		);
+#endif
 	}
 
 	return GGroomBindingAssetThreadPool;
@@ -230,7 +238,11 @@ bool FGroomBindingCompilingManager::IsAsyncCompilationEnabled() const
 		return false;
 	}
 
+#if WITH_EDITOR
 	return CVarAsyncGroomBindingAssetStandard.AsyncCompilation.GetValueOnAnyThread() != 0;
+#else
+	return true;
+#endif
 }
 
 TRACE_DECLARE_INT_COUNTER(QueuedGroomBindingAssetCompilation, TEXT("AsyncCompilation/QueuedGroomBinding"));
@@ -290,6 +302,7 @@ void FGroomBindingCompilingManager::PostCompilation(UGroomBindingAsset* GroomBin
 			}
 		}
 
+#if WITH_EDITOR
 		// Calling this delegate during app exit might be quite dangerous and lead to crash
 		// if the content browser wants to refresh a thumbnail it might try to load a package
 		// which will then fail due to various reasons related to the editor shutting down.
@@ -301,6 +314,7 @@ void FGroomBindingCompilingManager::PostCompilation(UGroomBindingAsset* GroomBin
 			FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(GroomBindingAsset, EmptyPropertyChangedEvent);
 		}
+#endif
 	}
 }
 
@@ -372,7 +386,9 @@ void FGroomBindingCompilingManager::FinishCompilation(TArrayView<UGroomBindingAs
 		}
 	}
 
+#if WITH_EDITOR
 	FSkinnedAssetCompilingManager::Get().FinishCompilation(Dependencies.Array());
+#endif
 	
 	// Now that dependencies have finished, we can launch the compilations for the groom bindings.
 	SchedulePendingCompilations();
@@ -413,8 +429,10 @@ void FGroomBindingCompilingManager::FinishCompilation(TArrayView<UGroomBindingAs
 		AsyncCompilationHelpers::FinishCompilation(
 			[&CompilableGroomBindingAsset](int32 Index) -> AsyncCompilationHelpers::ICompilable& { return CompilableGroomBindingAsset[Index]; },
 			CompilableGroomBindingAsset.Num(),
+#if WITH_EDITOR
 			LOCTEXT("GroomBindings", "Groom Bindings"),
 			LogHairStrands,
+#endif
 			[this](AsyncCompilationHelpers::ICompilable* Object)
 			{
 				UGroomBindingAsset* GroomBindingAsset = static_cast<FCompilableGroomBindingAsset*>(Object)->GroomBindingAsset.Get();
@@ -446,7 +464,7 @@ void FGroomBindingCompilingManager::SchedulePendingCompilations()
 	// Call CacheDerivedDatas again so it's scheduled for real this time.
 	for (UGroomBindingAsset* GroomBindingAsset : ReadyToSchedule)
 	{
-		GroomBindingAsset->CacheDerivedDatas();
+		GroomBindingAsset->BeginCacheDerivedDatas();
 	}
 }
 
@@ -561,7 +579,5 @@ void FGroomBindingCompilingManager::ProcessAsyncTasks(bool bLimitExecutionTime)
 
 	UpdateCompilationNotification();
 }
-
-#endif // #if WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

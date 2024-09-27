@@ -474,7 +474,23 @@ struct FHairStrandsRestRootResource
 	const FHairStrandsLODRestRootResource* GetLOD(int32 InMeshLODIndex) const { check(LODs.IsValidIndex(InMeshLODIndex)); return LODs[InMeshLODIndex]; }
 
 	uint32 GetLODCount() const { return LODs.Num(); }
-	uint32 GetRootCount()const { return LODs.Num() > 0 && LODs[0] != nullptr? LODs[0]->GetRootCount() : 0u; }
+	uint32 GetRootCount() const
+	{ 
+		// Find the first valid root count and return that
+		for (const FHairStrandsLODRestRootResource* LOD : LODs)
+		{
+			if (LOD)
+			{
+				const uint32 RootCount = LOD->GetRootCount();
+				if (RootCount > 0)
+				{
+					return RootCount;
+				}
+			}
+		}
+
+		return 0u;
+	}
 
 	/* Return the memory size for GPU resources */
 	uint32 GetResourcesSize() const 

@@ -17,5 +17,8 @@ struct FHairRootGroupData
 	// (Skel.) Mesh Positions for each LODs
 	TArray<TArray<FVector3f>> 			MeshPositions;
 	TArray<TArray<FVector3f>> 			MeshPositions_Transferred;
+
+	// The index of the best LOD on the target mesh that is supported by this data
+	int32 TargetMeshMinLOD = INDEX_NONE;
 };
 bool BuildHairRootGroupData(const FGroomBindingBuilder::FInput& In, uint32 InGroupIndex, const ITargetPlatform* TargetPlatform, FHairRootGroupData& OutData);

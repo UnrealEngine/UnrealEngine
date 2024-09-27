@@ -25,9 +25,7 @@ void FHairStrandsCore::StartupModule()
 {
 	RegisterBookmarkFunction(ProcessHairStrandsBookmark);
 
-#if WITH_EDITOR
 	FAssetCompilingManager::Get().RegisterManager(&FGroomBindingCompilingManager::Get());
-#endif
 
 	// Maps virtual shader source directory /Plugin/FX/Niagara to the plugin's actual Shaders directory.
 	FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("HairStrands"))->GetBaseDir(), TEXT("Shaders"));
@@ -37,9 +35,7 @@ void FHairStrandsCore::StartupModule()
 
 void FHairStrandsCore::ShutdownModule()
 {
-#if WITH_EDITOR
 	FAssetCompilingManager::Get().UnregisterManager(&FGroomBindingCompilingManager::Get());
-#endif
 
 	SetGroomEnabled(false);
 }

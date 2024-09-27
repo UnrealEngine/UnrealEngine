@@ -630,6 +630,8 @@ void FGroomRBFDeformer::GetRBFDeformedGroomAsset(const UGroomAsset* InGroomAsset
 			Input.BindingType = EGroomBindingMeshType::SkeletalMesh;
 			Input.NumInterpolationPoints = BindingAsset->GetNumInterpolationPoints();
 			Input.MatchingSection = BindingAsset->GetMatchingSection();
+			Input.SourceMeshLOD = 0;
+			Input.TargetMeshMinLOD = 0;
 			Input.bHasValidTarget = BindingAsset->HasValidTarget();
 			Input.GroomAsset = BindingAsset->GetGroom();
 			Input.SourceSkeletalMesh = BindingAsset->GetSourceSkeletalMesh();

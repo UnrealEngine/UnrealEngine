@@ -47,7 +47,7 @@ void ExecuteRebuildBindingAsset(const FToolMenuContext& InContext)
 						BindingAsset->GetSourceGeometryCache()->ConditionalPostLoad();
 					}
 				}
-				BindingAsset->CacheDerivedDatas();
+				BindingAsset->BeginCacheDerivedDatas();
 				BindingAsset->GetOutermost()->MarkPackageDirty();
 			}
 		}

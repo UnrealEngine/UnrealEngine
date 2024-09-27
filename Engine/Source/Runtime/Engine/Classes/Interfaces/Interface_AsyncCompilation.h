@@ -24,6 +24,9 @@ class IInterface_AsyncCompilation
 #if WITH_EDITOR
 	/**	Returns whether or not the asset is currently being compiled */
 	virtual bool IsCompiling() const = 0;
+#else
+	/**	Returns whether or not the asset is currently being compiled */
+	virtual bool IsCompiling() const { return false; }
 #endif
 };
 

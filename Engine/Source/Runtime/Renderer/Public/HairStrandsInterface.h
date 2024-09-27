@@ -387,6 +387,9 @@ public:
 
 	TArray<EHairBindingType> BindingTypes;
 
+	// The minimum mesh LOD that this data can support
+	int32 BindingMinMeshLOD = -1;
+
 	// Data change every frame by the groom proxy based on views data
 	float MeshLODIndex = -1;
 	float LODIndex = -1;		// Current LOD used for all views

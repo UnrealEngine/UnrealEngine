@@ -9,6 +9,8 @@
 #include "GroomBindingCompiler.h"
 #include "GroomBindingBuilder.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "Logging/StructuredLog.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/AnimObjectVersion.h"
@@ -110,6 +112,8 @@ static void InternalSerializePlatformData(FArchive& Ar, UObject* Owner, UGroomBi
 
 	// Cards
 	InternalSerializeCards(Ar, Owner, GroupData.CardsRootBulkDatas);
+
+	Ar << GroupData.TargetMeshMinLOD;
 }
 
 static void InternalSerializePlatformDatas(FArchive& Ar, UObject* Owner, TArray<UGroomBindingAsset::FHairGroupPlatformData>& GroupDatas, uint32 Flags)
@@ -154,12 +158,10 @@ bool FGroomBindingAsyncBuildScope::ShouldWaitOnLockedProperties(const UGroomBind
 -----------------------------------------------------------------------------*/
 void FGroomBindingAsyncBuildWorker::DoWork()
 {
-#if WITH_EDITOR
 	if (BuildContext.IsSet())
 	{
 		GroomBinding->ExecuteCacheDerivedDatas(*BuildContext);
 	}
-#endif
 }
 
 void UGroomBindingAsset::WaitUntilAsyncPropertyReleased(EGroomBindingAsyncProperties AsyncProperties, EGroomBindingAsyncPropertyLockType LockType) const
@@ -487,14 +489,18 @@ void UGroomBindingAsset::Reset()
 	bIsValid = false;
 }
 
-#if WITH_EDITORONLY_DATA
 bool UGroomBindingAsset::HasAnyDependenciesCompiling() const
 {
-	return 
+#if WITH_EDITORONLY_DATA
+	return
 		(GetTargetSkeletalMesh() && GetTargetSkeletalMesh()->IsCompiling()) ||
 		(GetSourceSkeletalMesh() && GetSourceSkeletalMesh()->IsCompiling());
+#else
+	return false;
+#endif
 }
 
+#if WITH_EDITORONLY_DATA
 void UGroomBindingAsset::InvalidateBinding(class USkeletalMesh*)
 {
 	InvalidateBinding();
@@ -508,7 +514,7 @@ void UGroomBindingAsset::InvalidateBinding()
 		return;
 	}
 
-	CacheDerivedDatas();
+	BeginCacheDerivedDatas();
 }
 
 #endif
@@ -885,22 +891,39 @@ bool UGroomBindingAsset::HasValidTarget() const
 		   (GetGroomBindingType() == EGroomBindingMeshType::GeometryCache && GetTargetGeometryCache());
 }
 
-#if WITH_EDITOR
+void UGroomBindingAsset::Build(FOnGroomBindingAssetBuildComplete CompletionDelegate)
+{
+	Build(CompletionDelegate, FOnGroomBindingAssetBuildCompleteNative());
+}
 
-void UGroomBindingAsset::Build()
+void UGroomBindingAsset::Build(const FOnGroomBindingAssetBuildCompleteNative& CompletionDelegate)
+{
+	Build(FOnGroomBindingAssetBuildComplete(), CompletionDelegate);
+}
+
+void UGroomBindingAsset::Build(const FOnGroomBindingAssetBuildComplete& DynamicCompletionDelegate, const FOnGroomBindingAssetBuildCompleteNative& NativeCompletionDelegate)
 {
 	if (GetGroom() && HasValidTarget())
 	{
+#if WITH_EDITOR
 		OnGroomBindingAssetChanged.Broadcast();
+#endif
 		Reset();
-		CacheDerivedDatas();
+		BeginCacheDerivedDatas(DynamicCompletionDelegate, NativeCompletionDelegate);
+	}
+	else
+	{
+		DynamicCompletionDelegate.ExecuteIfBound(this, EGroomBindingAssetBuildResult::Failed);
+		NativeCompletionDelegate.ExecuteIfBound(this, EGroomBindingAssetBuildResult::Failed);
 	}
 }
 
+
+#if WITH_EDITOR
 void UGroomBindingAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-	CacheDerivedDatas();
+	BeginCacheDerivedDatas();
 	OnGroomBindingAssetChanged.Broadcast();
 }
 #endif // WITH_EDITOR
@@ -949,17 +972,28 @@ namespace GroomBindingDerivedDataCacheUtils
 	}
 }
 
-static FString BuildDerivedDataKeySuffix(const UGroomBindingAsset& BindingAsset, const ITargetPlatform* TargetPlatform)
+static FString BuildDerivedDataKeySuffix(const UGroomBindingAsset& BindingAsset, const ITargetPlatform* TargetPlatform, int32 SourceMeshLOD, int32 TargetMeshMinLOD)
 {
 	FString BindingType;
 	FString SourceKey;
 	FString TargetKey;
+	FString SourceLODKey;
+	FString TargetLODKey;
 
 	if (BindingAsset.GetGroomBindingType() == EGroomBindingMeshType::SkeletalMesh)
 	{
 		// Binding type is implicitly SkeletalMesh so keep BindingType empty to prevent triggering rebuild of old binding for nothing
-		SourceKey = BindingAsset.GetSourceSkeletalMesh() ? BindingAsset.GetSourceSkeletalMesh()->BuildDerivedDataKey(TargetPlatform) : FString();
-		TargetKey = BindingAsset.GetTargetSkeletalMesh() ? BindingAsset.GetTargetSkeletalMesh()->BuildDerivedDataKey(TargetPlatform) : FString();
+		if (USkeletalMesh* SourceMesh = BindingAsset.GetSourceSkeletalMesh())
+		{
+			SourceKey = SourceMesh->BuildDerivedDataKey(TargetPlatform);
+			SourceLODKey = FString::FromInt(SourceMeshLOD);
+		}
+
+		if (USkeletalMesh* TargetMesh = BindingAsset.GetTargetSkeletalMesh())
+		{
+			TargetKey = TargetMesh->BuildDerivedDataKey(TargetPlatform);
+			TargetLODKey = FString::FromInt(TargetMeshMinLOD);
+		}
 	}
 	else
 	{
@@ -973,18 +1007,12 @@ static FString BuildDerivedDataKeySuffix(const UGroomBindingAsset& BindingAsset,
 	FString PointKey  = FString::FromInt(BindingAsset.GetNumInterpolationPoints());
 	FString SectionKey = FString::FromInt(BindingAsset.GetMatchingSection());
 
-	uint32 KeyLength  = BindingType.Len() + SourceKey.Len() + TargetKey.Len() + GroomKey.Len() + PointKey.Len() + SectionKey.Len();
+	uint32 KeyLength  = BindingType.Len() + SourceKey.Len() + TargetKey.Len() + GroomKey.Len() + PointKey.Len() + SectionKey.Len() + SourceLODKey.Len() + TargetLODKey.Len();
 
 	FString KeySuffix;
 	KeySuffix.Reserve(KeyLength);
-	KeySuffix = BindingType + SourceKey + TargetKey + GroomKey + PointKey + SectionKey;
+	KeySuffix = BindingType + SourceKey + TargetKey + GroomKey + PointKey + SectionKey + SourceLODKey + TargetLODKey;
 	return KeySuffix;
-}
-
-static FString BuildDerivedDataKeyGroup(const UGroomBindingAsset& BindingAsset, const ITargetPlatform* TargetPlatform, uint32 InGroupIndex)
-{
-	const FString DeriveDataKeySuffix = BuildDerivedDataKeySuffix(BindingAsset, TargetPlatform);
-	return GroomBindingDerivedDataCacheUtils::BuildGroomBindingDerivedDataKey(DeriveDataKeySuffix + FString(TEXT("_Group")) + FString::FromInt(InGroupIndex));
 }
 
 static FString BuildDerivedDataKeyGroup(const FString& InDeriveDataKeySuffix , uint32 InGroupIndex)
@@ -992,13 +1020,28 @@ static FString BuildDerivedDataKeyGroup(const FString& InDeriveDataKeySuffix , u
 	return GroomBindingDerivedDataCacheUtils::BuildGroomBindingDerivedDataKey(InDeriveDataKeySuffix + FString(TEXT("_Group")) + FString::FromInt(InGroupIndex));
 }
 
-static TArray<FString> GetGroupDerivedDataKeys(const UGroomBindingAsset* In, const ITargetPlatform* TargetPlatform);
-static void CacheDerivedDatas(UGroomBindingAsset* In, const uint32 InGroupIndex, const FString& DerivedDataKey, bool& bOutValid, const ITargetPlatform* TargetPlatform, UGroomBindingAsset::FHairGroupPlatformData& OutPlatformData);
+static TArray<FString> GetGroupDerivedDataKeys(const UGroomBindingAsset* In, const ITargetPlatform* TargetPlatform, int32 SourceMeshLOD, int32 TargetMeshMinLOD);
+static void CacheDerivedDatas(
+	UGroomBindingAsset* In,
+	const uint32 InGroupIndex,
+	const FString& DerivedDataKey,
+	bool& bOutValid,
+	const ITargetPlatform* TargetPlatform,
+	const int32 SourceMeshLOD,
+	const int32 TargetMeshMinLOD,
+	UGroomBindingAsset::FHairGroupPlatformData& OutPlatformData);
 
-void UGroomBindingAsset::CacheDerivedDatas()
+#endif // WITH_EDITORONLY_DATA
+
+
+void UGroomBindingAsset::BeginCacheDerivedDatas(
+	const FOnGroomBindingAssetBuildComplete& DynamicCompletionDelegate,
+	const FOnGroomBindingAssetBuildCompleteNative& NativeCompletionDelegate)
 {
 	if (!GetGroom() || !GetGroom()->IsValid())
 	{
+		DynamicCompletionDelegate.ExecuteIfBound(this, EGroomBindingAssetBuildResult::Failed);
+		NativeCompletionDelegate.ExecuteIfBound(this, EGroomBindingAssetBuildResult::Failed);
 		return;
 	}
 
@@ -1013,13 +1056,11 @@ void UGroomBindingAsset::CacheDerivedDatas()
 		return;
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(UGroomBindingAsset::CacheDerivedDatas);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UGroomBindingAsset::BeginCacheDerivedDatas);
 
 	// Flush the rendering commands generated by the detachments.
 	FlushRenderingCommandIfUsed(this);
 
-	FGroomBindingBuildContext Context;
-#if WITH_EDITOR
 	// Acquire everything in readonly so that any thread trying to write a property locked for read-only will wait until the build is finished
 	AcquireAsyncProperty(MAX_uint64, EGroomBindingAsyncPropertyLockType::ReadOnly);
 
@@ -1028,15 +1069,34 @@ void UGroomBindingAsset::CacheDerivedDatas()
 	AcquireAsyncProperty((uint64)EGroomBindingAsyncProperties::HairGroupResources, EGroomBindingAsyncPropertyLockType::WriteOnly);
 	AcquireAsyncProperty((uint64)EGroomBindingAsyncProperties::HairGroupPlatformData, EGroomBindingAsyncPropertyLockType::WriteOnly);
 	AcquireAsyncProperty((uint64)EGroomBindingAsyncProperties::GroupInfos, EGroomBindingAsyncPropertyLockType::WriteOnly);
+	AcquireAsyncProperty((uint64)EGroomBindingAsyncProperties::SourceMeshUsedLOD, EGroomBindingAsyncPropertyLockType::WriteOnly);
+	AcquireAsyncProperty((uint64)EGroomBindingAsyncProperties::TargetMeshUsedMinLOD, EGroomBindingAsyncPropertyLockType::WriteOnly);
+
+	FGroomBindingBuildContext Context;
+	if (!TryInitializeContextForMeshes(Context))
+	{
+		DynamicCompletionDelegate.ExecuteIfBound(this, EGroomBindingAssetBuildResult::Failed);
+		NativeCompletionDelegate.ExecuteIfBound(this, EGroomBindingAssetBuildResult::Failed);
+		return;
+	}
+
+	Context.DynamicCompletionDelegate = DynamicCompletionDelegate;
+	Context.NativeCompletionDelegate = NativeCompletionDelegate;
 
 	// Dependency management should have been taken care of already. Just making sure.
 	check(GetTargetSkeletalMesh() == nullptr || GetTargetSkeletalMesh()->IsCompiling() == false);
 	check(GetSourceSkeletalMesh() == nullptr || GetSourceSkeletalMesh()->IsCompiling() == false);
 
-	// Do synchronous build until GeometryCache is thread-safe
-	const bool bIsAsyncBuildSupported = GetTargetGeometryCache() == nullptr && GetSourceGeometryCache() == nullptr;
+	const IConsoleVariable* CVarStreaming = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HairStrands.Streaming"));
+	const bool bIsStrandStreamingEnabled = CVarStreaming && CVarStreaming->GetBool();
 
-	// Inline reduction is not thread-safe, prevent async build until this is fixed.
+	const bool bIsAsyncBuildSupported = 
+		// Do synchronous build until GeometryCache is thread-safe
+		GetTargetGeometryCache() == nullptr
+		&& GetSourceGeometryCache() == nullptr
+		// Strand streaming not supported for async build yet
+		&& !bIsStrandStreamingEnabled;
+
 	if (bIsAsyncBuildSupported && FGroomBindingCompilingManager::Get().IsAsyncCompilationAllowed(this))
 	{
 		FQueuedThreadPool* ThreadPool = FGroomBindingCompilingManager::Get().GetThreadPool();
@@ -1047,11 +1107,114 @@ void UGroomBindingAsset::CacheDerivedDatas()
 		FGroomBindingCompilingManager::Get().AddGroomBindings({ this });
 	}
 	else
-#endif
 	{
 		ExecuteCacheDerivedDatas(Context);
 		FinishCacheDerivedDatas(Context);
 	}
+}
+
+bool UGroomBindingAsset::TryInitializeContextForMeshes(FGroomBindingBuildContext& OutContext) const
+{
+	ITargetPlatform* RunningPlatform = nullptr;
+#if WITH_EDITOR
+	RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	check(RunningPlatform);
+#endif
+
+	if (GetGroomBindingType() == EGroomBindingMeshType::SkeletalMesh)
+	{
+		if (USkeletalMesh* SourceMesh = GetSourceSkeletalMesh())
+		{
+			OutContext.SourceMeshLOD = GetClampedSourceMeshLOD(RunningPlatform);
+
+			// Clamp SourceMeshLOD to the next best LOD that's currently loaded.
+			const FStreamableRenderResourceState& SRRState = SourceMesh->GetStreamableResourceState();
+			if (SRRState.IsValid())
+			{
+				const int32 NumValidLODs = FMath::Min(SRRState.NumRequestedLODs, SRRState.NumResidentLODs);
+				const int32 CurrentFirstLOD = SRRState.LODCountToAssetFirstLODIdx(NumValidLODs);
+				OutContext.SourceMeshLOD = FMath::Max(CurrentFirstLOD, OutContext.SourceMeshLOD);
+			}
+
+			if (FSkeletalMeshRenderData* RenderData = SourceMesh->GetResourceForRendering())
+			{
+				TRefCountPtr<FSkeletalMeshLODRenderData> LODReference;
+
+				if (RenderData->LODRenderData.IsValidIndex(OutContext.SourceMeshLOD))
+				{
+					LODReference = &RenderData->LODRenderData[OutContext.SourceMeshLOD];
+				}
+
+				if (!ensureMsgf(LODReference.IsValid(),
+					TEXT("Missing render data for mesh %s LOD %i, which is claimed to be valid by FStreamableRenderResourceState. Can't build groom binding %s."),
+					*SourceMesh->GetPathName(), OutContext.SourceMeshLOD, *GetPathName()))
+				{
+					return false;
+				}
+
+				OutContext.MeshLODReferences.Add(MoveTemp(LODReference));
+			}
+			else
+			{
+				UE_LOGFMT(LogHairStrands, Error, "Source mesh {0} has no render data. Can't build groom binding {1}.", SourceMesh->GetPathName(), GetPathName());
+				return false;
+			}
+		}
+
+		if (USkeletalMesh* TargetMesh = GetTargetSkeletalMesh())
+		{
+			OutContext.TargetMeshMinLOD = GetClampedTargetMeshMinLOD(RunningPlatform);
+
+			const FStreamableRenderResourceState& SRRState = TargetMesh->GetStreamableResourceState();
+			if (SRRState.IsValid())
+			{
+				const int32 NumValidLODs = FMath::Min(SRRState.NumRequestedLODs, SRRState.NumResidentLODs);
+				const int32 CurrentFirstLOD = SRRState.LODCountToAssetFirstLODIdx(NumValidLODs);
+				OutContext.TargetMeshMinLOD = FMath::Max(CurrentFirstLOD, OutContext.TargetMeshMinLOD);
+			}
+
+			if (FSkeletalMeshRenderData* RenderData = TargetMesh->GetResourceForRendering())
+			{
+				if (RenderData->LODRenderData.IsValidIndex(OutContext.TargetMeshMinLOD))
+				{
+					for (int32 TargetMeshLODIndex = OutContext.TargetMeshMinLOD; TargetMeshLODIndex >= 0; TargetMeshLODIndex--)
+					{
+						TRefCountPtr<FSkeletalMeshLODRenderData> LODReference = &RenderData->LODRenderData[TargetMeshLODIndex];
+
+						if (!ensureMsgf(LODReference.IsValid(),
+							TEXT("Missing render data for mesh %s LOD %i, which is claimed to be valid by FStreamableRenderResourceState. Can't build groom binding %s."),
+							*TargetMesh->GetPathName(), TargetMeshLODIndex, *GetPathName()))
+						{
+							return false;
+						}
+
+						OutContext.MeshLODReferences.Add(MoveTemp(LODReference));
+					}
+				}
+				else
+				{
+					ensureMsgf(false,
+						TEXT("Missing render data for mesh %s LOD %i, which is claimed to be valid by FStreamableRenderResourceState. Can't build groom binding %s."),
+						*TargetMesh->GetPathName(), OutContext.TargetMeshMinLOD, *GetPathName());
+
+					return false;
+				}
+			}
+			else
+			{
+				UE_LOGFMT(LogHairStrands, Error, "Target mesh {0} has no render data. Can't build groom binding {1}.", TargetMesh->GetPathName(), GetPathName());
+				return false;
+			}
+		}
+	}
+	else
+	{
+		// Geometry caches are treated as having a single LOD
+		OutContext.SourceMeshLOD = 0;
+		OutContext.TargetMeshMinLOD = 0;
+	}
+
+	return true;
 }
 
 void UGroomBindingAsset::ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Context)
@@ -1063,18 +1226,22 @@ void UGroomBindingAsset::ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Con
 	// 1. Set group count to the groom target
 	const uint32 GroupCount = GetGroom()->GetNumHairGroups();
 	GetHairGroupsPlatformData().SetNum(GroupCount);
-	CachedDerivedDataKey.SetNum(GroupCount);
 	GetGroupInfos().SetNum(GroupCount);
-
-	// 2.1 Prepare main cache key
-	// Cache derived data for the running platform.
-	ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+	ITargetPlatform* RunningPlatform = nullptr;
+#if WITH_EDITOR
+	RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
 	check(RunningPlatform);
-	const FString KeySuffix = BuildDerivedDataKeySuffix(*this, RunningPlatform);
+	CachedDerivedDataKey.SetNum(GroupCount);
 
-	// 2.2 Build the key for each group and check if any group needs to be rebuilt
-	const TArray<FString> GroupDerivedDataKeys = GetGroupDerivedDataKeys(this, RunningPlatform);
+
+	// 2. Build the key for each group and check if any group needs to be rebuilt
+	const TArray<FString> GroupDerivedDataKeys = GetGroupDerivedDataKeys(this, RunningPlatform, Context.SourceMeshLOD, Context.TargetMeshMinLOD);
 	const bool bAnyGroupNeedRebuild = GroupDerivedDataKeys != CachedDerivedDataKey;
+#else
+	// Note that in the non-editor path, we don't detect if the build is redundant and it's up to
+	// the user to avoid calling Build unnecessarily.
+	const bool bAnyGroupNeedRebuild = true;
+#endif
 
 	// 3. Build or retrieve from cache, binding data for each group
 	bIsValid = true;
@@ -1086,19 +1253,34 @@ void UGroomBindingAsset::ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Con
 			// 1. Build data
 			bool bGroupValid = true;
 			bool bGroupReloadResource = false;
+#if WITH_EDITOR
 			if (GroupDerivedDataKeys[GroupIndex] != CachedDerivedDataKey[GroupIndex])
 			{
-				::CacheDerivedDatas(this, GroupIndex, GroupDerivedDataKeys[GroupIndex], bGroupValid, RunningPlatform, GetHairGroupsPlatformData()[GroupIndex]);
-	
-				if (bGroupValid)
-				{
-					bGroupReloadResource = true;
-					CachedDerivedDataKey[GroupIndex] = GroupDerivedDataKeys[GroupIndex] ;
-				}
-				else
-				{
-					UE_LOG(LogHairStrands, Error, TEXT("[Groom] The binding asset (%s) couldn't be built. This binding asset won't be used."), *GetName());
-				}
+				// Fetch the built data from the DDC or build it
+
+				const FString Key = GroupDerivedDataKeys[GroupIndex];
+				CacheDerivedDatas(this, GroupIndex, Key, bGroupValid, RunningPlatform, Context.SourceMeshLOD, Context.TargetMeshMinLOD, GetHairGroupsPlatformData()[GroupIndex]);
+			}
+#else
+			// Build the data directly, as there is no DDC
+			const FGroomBindingBuilder::FInput BuilderInput(this, RunningPlatform, Context.SourceMeshLOD, Context.TargetMeshMinLOD);
+			bGroupValid = FGroomBindingBuilder::BuildBinding(
+				BuilderInput,
+				GroupIndex,
+				RunningPlatform,
+				GetHairGroupsPlatformData()[GroupIndex]);
+#endif
+
+			if (bGroupValid)
+			{
+				bGroupReloadResource = true;
+#if WITH_EDITOR
+				CachedDerivedDataKey[GroupIndex] = GroupDerivedDataKeys[GroupIndex];
+#endif
+			}
+			else
+			{
+				UE_LOGFMT(LogHairStrands, Error, "[Groom] The binding asset ({0}) couldn't be built. This binding asset won't be used.", GetName());
 			}
 	
 			// 2. Release existing resources data
@@ -1135,7 +1317,16 @@ void UGroomBindingAsset::ExecuteCacheDerivedDatas(FGroomBindingBuildContext& Con
 	}
 }
 
-static void CacheDerivedDatas(UGroomBindingAsset* In, const uint32 InGroupIndex, const FString& DerivedDataKey, bool& bOutValid, const ITargetPlatform* TargetPlatform, UGroomBindingAsset::FHairGroupPlatformData& OutPlatformData)
+#if WITH_EDITORONLY_DATA
+static void CacheDerivedDatas(
+	UGroomBindingAsset* In,
+	const uint32 InGroupIndex,
+	const FString& DerivedDataKey,
+	bool& bOutValid,
+	const ITargetPlatform* TargetPlatform,
+	const int32 SourceMeshLOD,
+	const int32 TargetMeshMinLOD,
+	UGroomBindingAsset::FHairGroupPlatformData& OutPlatformData)
 {
 	{
 		bOutValid = false;
@@ -1186,22 +1377,13 @@ static void CacheDerivedDatas(UGroomBindingAsset* In, const uint32 InGroupIndex,
 
 			bOutValid = true;
 		}
+
 		if (!bHasDataInCache)
 		{
 			UE_CLOG(IsHairStrandsDDCLogEnable(), LogHairStrands, Log, TEXT("[GroomBinding/DDC] Not found (GroomBinding:%s TargetPlatform:%s Async:%s)."), *In->GetName(), *TargetPlatform->PlatformName(), IsInGameThread() ? TEXT("No") : TEXT("Yes"));
 
 			// Build groom binding data
-			FGroomBindingBuilder::FInput BuilderInput;
-			BuilderInput.BindingType = In->GetGroomBindingType();
-			BuilderInput.NumInterpolationPoints = In->GetNumInterpolationPoints();
-			BuilderInput.MatchingSection = In->GetMatchingSection();
-			BuilderInput.bHasValidTarget = In->HasValidTarget();
-			BuilderInput.GroomAsset = In->GetGroom();
-			BuilderInput.SourceSkeletalMesh = In->GetSourceSkeletalMesh();
-			BuilderInput.TargetSkeletalMesh = In->GetTargetSkeletalMesh();
-			BuilderInput.SourceGeometryCache = In->GetSourceGeometryCache();
-			BuilderInput.TargetGeometryCache = In->GetTargetGeometryCache();
-
+			FGroomBindingBuilder::FInput BuilderInput(In, TargetPlatform, SourceMeshLOD, TargetMeshMinLOD);
 			bOutValid = FGroomBindingBuilder::BuildBinding(BuilderInput, InGroupIndex, TargetPlatform, OutPlatformData);
 
 			if (bOutValid)
@@ -1233,6 +1415,7 @@ static void CacheDerivedDatas(UGroomBindingAsset* In, const uint32 InGroupIndex,
 		}
 	}
 }
+#endif // WITH_EDITORONLY_DATA
 
 void UGroomBindingAsset::FinishCacheDerivedDatas(FGroomBindingBuildContext& Context)
 {
@@ -1240,15 +1423,31 @@ void UGroomBindingAsset::FinishCacheDerivedDatas(FGroomBindingBuildContext& Cont
 
 	ReleaseAsyncProperty();
 
+	EGroomBindingAssetBuildResult Result;
 	if (!IsTemplate() && Context.bReloadResource && IsValid())
 	{
+		Result = EGroomBindingAssetBuildResult::Succeeded;
+
 		InitResource();
+
+		SetSourceMeshUsedLOD(Context.SourceMeshLOD);
+		SetTargetMeshUsedMinLOD(Context.TargetMeshMinLOD);
+	}
+	else
+	{
+		Result = EGroomBindingAssetBuildResult::Failed;
+
+		SetSourceMeshUsedLOD(INDEX_NONE);
+		SetTargetMeshUsedMinLOD(INDEX_NONE);
 	}
 
 	for (TObjectIterator<UGroomComponent> HairStrandsComponentIt; HairStrandsComponentIt; ++HairStrandsComponentIt)
 	{
-		if (HairStrandsComponentIt->BindingAsset == this ||
-			HairStrandsComponentIt->BindingAssetBeingLoaded == this) // A GroomAsset was set on the component while it was still loading
+		if (HairStrandsComponentIt->BindingAsset == this 
+#if WITH_EDITOR
+			|| HairStrandsComponentIt->BindingAssetBeingLoaded == this // A GroomAsset was set on the component while it was still loading
+#endif
+			) 
 		{
 			HairStrandsComponentIt->PostCompilation();
 
@@ -1258,14 +1457,74 @@ void UGroomBindingAsset::FinishCacheDerivedDatas(FGroomBindingBuildContext& Cont
 			}
 		}
 	}
+
+	Context.DynamicCompletionDelegate.ExecuteIfBound(this, Result);
+	Context.NativeCompletionDelegate.ExecuteIfBound(this, Result);
 }
 
-static TArray<FString> GetGroupDerivedDataKeys(const UGroomBindingAsset* In, const ITargetPlatform* TargetPlatform)
+int32 UGroomBindingAsset::GetClampedSourceMeshLOD(const ITargetPlatform* TargetPlatform) const
+{
+	const USkeletalMesh* SourceMesh = GetSourceSkeletalMesh();
+	if (GetGroomBindingType() != EGroomBindingMeshType::SkeletalMesh 
+		|| !SourceMesh)
+	{
+		return INDEX_NONE;
+	}
+
+	// BestAvailableLOD is the best (i.e. lowest index) LOD that can ever be used by this mesh.
+	// E.g. in a cooked build, this is the best LOD that was cooked.
+	// 
+	// SourceMeshLOD is clamped to it here, so that if the mesh has a per-platform min LOD,
+	// the caller of UGroomBindingAsset::Build doesn't need to take that into account. They can
+	// simply request source mesh LOD 0 and if min LOD on the mesh is 3, for example, it will
+	// silently build the groom binding using LOD 3 as the source.
+#if WITH_EDITOR
+	check(TargetPlatform);
+	const int32 BestAvailableLOD = SourceMesh->GetPlatformMinLODIdx(TargetPlatform);
+#else
+	const bool bForceLowestLODIdx = true;
+	const int32 BestAvailableLOD = SourceMesh->GetMinLodIdx(bForceLowestLODIdx);
+#endif
+
+	return FMath::Max(GetSourceMeshRequestedLOD(), BestAvailableLOD);
+}
+
+int32 UGroomBindingAsset::GetClampedTargetMeshMinLOD(const ITargetPlatform* TargetPlatform) const
+{
+	const USkeletalMesh* TargetMesh = GetTargetSkeletalMesh();
+	if (GetGroomBindingType() != EGroomBindingMeshType::SkeletalMesh
+		|| !TargetMesh)
+	{
+		return INDEX_NONE;
+	}
+
+	// BestAvailableLOD is the best (i.e. lowest index) LOD that can ever be used by this mesh.
+	// E.g. in a cooked build, this is the best LOD that was cooked.
+	// 
+	// TargetMeshMinLOD is clamped to it here, so that if the mesh has a per-platform min LOD,
+	// the caller of UGroomBindingAsset::Build doesn't need to take that into account. They can
+	// simply request target mesh LOD 0 and if min LOD on the mesh is 3, for example, it will build 
+	// the groom binding for LOD 3 onwards. LODs 0-2 would never be rendered anyway, so this is
+	// transparent to the caller.
+#if WITH_EDITOR
+	check(TargetPlatform);
+	const int32 BestAvailableLOD = TargetMesh->GetPlatformMinLODIdx(TargetPlatform);
+#else
+	const bool bForceLowestLODIdx = true;
+	const int32 BestAvailableLOD = TargetMesh->GetMinLodIdx(bForceLowestLODIdx);
+#endif
+
+	return FMath::Max(GetTargetMeshRequestedMinLOD(), BestAvailableLOD);
+}
+
+#if WITH_EDITORONLY_DATA
+
+static TArray<FString> GetGroupDerivedDataKeys(const UGroomBindingAsset* In, const ITargetPlatform* TargetPlatform, int32 SourceMeshLOD, int32 TargetMeshMinLOD)
 {
 	check(In);
 	check(TargetPlatform);
 
-	const FString KeySuffix = BuildDerivedDataKeySuffix(*In, TargetPlatform);
+	const FString KeySuffix = BuildDerivedDataKeySuffix(*In, TargetPlatform, SourceMeshLOD, TargetMeshMinLOD);
 	const uint32 GroupCount = In->GetGroupInfos().Num();
 
 	TArray<FString> Out;
@@ -1300,7 +1559,9 @@ void UGroomBindingAsset::BeginCacheForCookedPlatformData(const ITargetPlatform* 
 	Super::BeginCacheForCookedPlatformData(TargetPlatform);
 
 	// 1. Build the key for each group
-	const TArray<FString> GroupDerivedDataKeys = GetGroupDerivedDataKeys(this, TargetPlatform);
+	const int32 SourceMeshLOD = GetClampedSourceMeshLOD(TargetPlatform);
+	const int32 TargetMeshMinLOD = GetClampedTargetMeshMinLOD(TargetPlatform);
+	const TArray<FString> GroupDerivedDataKeys = GetGroupDerivedDataKeys(this, TargetPlatform, SourceMeshLOD, TargetMeshMinLOD);
 
 	// 2. Find existing cached cooked data
 	UGroomBindingAsset::FCachedCookedPlatformData* TargetPlatformData = FindCachedCookedPlatformData(GroupDerivedDataKeys, CachedCookedPlatformDatas);
@@ -1316,7 +1577,16 @@ void UGroomBindingAsset::BeginCacheForCookedPlatformData(const ITargetPlatform* 
 		for (uint32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
 		{
 			bool bGroupValid = true;
-			::CacheDerivedDatas(this, GroupIndex, TargetPlatformData->GroupDerivedDataKeys[GroupIndex], bGroupValid, TargetPlatform, TargetPlatformData->GroupPlatformDatas[GroupIndex]);
+			CacheDerivedDatas(
+				this, 
+				GroupIndex, 
+				TargetPlatformData->GroupDerivedDataKeys[GroupIndex], 
+				bGroupValid, 
+				TargetPlatform, 
+				SourceMeshLOD, 
+				TargetMeshMinLOD, 
+				TargetPlatformData->GroupPlatformDatas[GroupIndex]);
+
 			if (!bGroupValid)
 			{
 				UE_LOG(LogHairStrands, Error, TEXT("[Groom] The binding asset (%s) couldn't be built. This binding asset won't be used."), *GetName());
@@ -1344,7 +1614,9 @@ void UGroomBindingAsset::BeginCacheForCookedPlatformData(const ITargetPlatform* 
 TArray<UGroomBindingAsset::FHairGroupPlatformData>* UGroomBindingAsset::GetCachedCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
 	// 1. Build the key for each group
-	const TArray<FString> GroupDerivedDataKeys = GetGroupDerivedDataKeys(this, TargetPlatform);
+	const int32 SourceMeshLOD = GetClampedSourceMeshLOD(TargetPlatform);
+	const int32 TargetMeshMinLOD = GetClampedTargetMeshMinLOD(TargetPlatform);
+	const TArray<FString> GroupDerivedDataKeys = GetGroupDerivedDataKeys(this, TargetPlatform, SourceMeshLOD, TargetMeshMinLOD);
 
 	// 2. Find existing cached cooked data
 	if (UGroomBindingAsset::FCachedCookedPlatformData* CachedCookedPlatformData = FindCachedCookedPlatformData(GroupDerivedDataKeys, CachedCookedPlatformDatas))
@@ -1442,6 +1714,10 @@ DEFINE_GROOMBINDING_MEMBER_NAME(SourceSkeletalMesh);
 DEFINE_GROOMBINDING_MEMBER_NAME(TargetSkeletalMesh);
 DEFINE_GROOMBINDING_MEMBER_GETTER(USkeletalMesh, *, SourceSkeletalMesh, , );
 DEFINE_GROOMBINDING_MEMBER_GETTER(USkeletalMesh, *, TargetSkeletalMesh, , );
+DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , SourceMeshRequestedLOD, , );
+DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , SourceMeshUsedLOD, , );
+DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , TargetMeshRequestedMinLOD, , );
+DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , TargetMeshUsedMinLOD, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(UGeometryCache, *, SourceGeometryCache, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(UGeometryCache, *, TargetGeometryCache, , );
 DEFINE_GROOMBINDING_MEMBER_ACCESSOR(int32, , NumInterpolationPoints, , );

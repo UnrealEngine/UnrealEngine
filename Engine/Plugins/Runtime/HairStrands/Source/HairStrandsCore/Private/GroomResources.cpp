@@ -1724,10 +1724,14 @@ FHairStrandsLODDeformedRootResource::FHairStrandsLODDeformedRootResource(FHairSt
 ,	CurveType(InCurveType)
 {
 	check(InRestResources);
-	check(InRestResources->IsDataValid(InMeshLODIndex));
-	FHairStrandsLODRestRootResource* LODData = InRestResources->GetLOD(InMeshLODIndex);
-	RootCount = LODData->BulkData.Header.RootCount;
-	SampleCount = LODData->BulkData.Header.SampleCount;
+
+	if (InRestResources->IsDataValid(InMeshLODIndex))
+	{
+		FHairStrandsLODRestRootResource* LODData = InRestResources->GetLOD(InMeshLODIndex);
+		RootCount = LODData->BulkData.Header.RootCount;
+		SampleCount = LODData->BulkData.Header.SampleCount;
+	}
+
 	Status = EStatus::Invalid;
 }
 

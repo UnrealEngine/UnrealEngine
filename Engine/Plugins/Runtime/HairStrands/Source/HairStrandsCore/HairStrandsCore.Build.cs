@@ -23,7 +23,8 @@ namespace UnrealBuildTool.Rules
 					"VectorVM",
 					"RHI",
 					"TraceLog",
-					"StaticMeshDescription"
+					"StaticMeshDescription",
+					"Eigen",
 				});
 
 			PublicDependencyModuleNames.AddRange(
@@ -43,7 +44,6 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
-						"Eigen",
 						"DerivedDataCache",
 					});
 

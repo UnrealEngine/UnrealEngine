@@ -2644,7 +2644,8 @@ static bool SelectValidLOD(
 		}
 	}
 
-	if (!bIsVisible)
+	const bool bDoesBindingSupportMeshLOD = MeshLODIndex >= Instance->HairGroupPublicData->BindingMinMeshLOD;
+	if (!bIsVisible || !bDoesBindingSupportMeshLOD)
 	{
 		GeometryType = EHairGeometryType::NoneGeometry;
 	}
@@ -2778,7 +2779,7 @@ static bool SelectValidLOD(
 	// (which would required extra data loading) change the geometry to be invalid, so that it don't get processed this frame.
 	const bool bIsLODValid = PrevHairLODIndex >= 0;
 	const bool bHasMeshLODChanged = PrevMeshLODIndex != MeshLODIndex && (Instance->Guides.bHasGlobalInterpolation || Instance->BindingType == EHairBindingType::Skinning);
-	if (!bIsLODDataReady && (!bIsLODValid || bHasMeshLODChanged))
+	if (!bIsLODDataReady && (!bIsLODValid || bHasMeshLODChanged || !bDoesBindingSupportMeshLOD))
 	{
 		return false;
 	}

@@ -3,22 +3,21 @@
 #include "AsyncCompilationHelpers.h"
 #include "UObject/UnrealType.h"
 
-#if WITH_EDITOR
-
 #include "AssetCompilingManager.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Misc/QueuedThreadPool.h"
 #include "ObjectCacheContext.h"
 #include "Misc/CommandLine.h"
-#include "Settings/EditorExperimentalSettings.h"
 #include "Misc/QueuedThreadPoolWrapper.h"
 #include "HAL/PlatformStackWalk.h"
 #include "ShaderCompiler.h"
 #include "ProfilingDebugging/StallDetector.h"
 #include "UObject/UObjectThreadContext.h"
 
-#endif // #if WITH_EDITOR
+#if WITH_EDITOR
+#include "Settings/EditorExperimentalSettings.h"
+#endif
 
 DEFINE_LOG_CATEGORY(LogAsyncCompilation);
 
@@ -84,13 +83,17 @@ static FAutoConsoleCommand CVarAsyncAssetDumpStallStacks(
 	})
 );
 
+#endif // WITH_EDITOR
+
 namespace AsyncCompilationHelpers
 {
 	void FinishCompilation(
 		TFunctionRef<ICompilable& (int32 Index)> Getter,
 		int32 Num,
+#if WITH_EDITOR
 		const FText& AssetType,
 		const FLogCategoryBase& LogCategory,
+#endif
 		TFunctionRef<void(ICompilable*)> PostCompileSingle
 	)
 	{
@@ -104,6 +107,7 @@ namespace AsyncCompilationHelpers
 		FObjectCacheContextScope ObjectCacheScope;
 
 		uint64 StartTime = FPlatformTime::Cycles64();
+#if WITH_EDITOR
 		TOptional<FScopedSlowTask> SlowTask;
 
 		// Do not create a progress during PostLoad or garbage collect as ticking slate might
@@ -117,6 +121,17 @@ namespace AsyncCompilationHelpers
 			SlowTask->MakeDialogDelayed(1.0f, false /*bShowCancelButton*/, false /*bAllowInPIE*/);
 		}
 
+		auto FormatProgress =
+			[&AssetType](int32 Done, int32 Total, FName ObjectName)
+			{
+				FFormatNamedArguments Args;
+				Args.Add(TEXT("AssetType"), AssetType.ToLower());
+				Args.Add(TEXT("Done"), Done);
+				Args.Add(TEXT("Total"), Total);
+				Args.Add(TEXT("ObjectName"), FText::FromName(ObjectName));
+				return FText::Format(LOCTEXT("WaitingOnFinishCompilationWithCount", "Waiting for {AssetType} to be ready {Done}/{Total} ({ObjectName}) ..."), Args);
+			};
+#endif // WITH_EDITOR
 		// Reschedule everything to be executed at blocking priority, it bypasses the pause mechanism to ensure forward progress since we're waiting.
 		// Important to keep using the asset compiling manager's thread pool to benefit from it's memory management and avoid OOM.
 		FQueuedThreadPool* AssetThreadPool = FAssetCompilingManager::Get().GetThreadPool();
@@ -124,17 +139,6 @@ namespace AsyncCompilationHelpers
 		{
 			Getter(Index).Reschedule(AssetThreadPool, EQueuedWorkPriority::Blocking);
 		}
-
-		auto FormatProgress =
-			[&AssetType](int32 Done, int32 Total, FName ObjectName)
-		{
-			FFormatNamedArguments Args;
-			Args.Add(TEXT("AssetType"), AssetType.ToLower());
-			Args.Add(TEXT("Done"), Done);
-			Args.Add(TEXT("Total"), Total);
-			Args.Add(TEXT("ObjectName"), FText::FromName(ObjectName));
-			return FText::Format(LOCTEXT("WaitingOnFinishCompilationWithCount", "Waiting for {AssetType} to be ready {Done}/{Total} ({ObjectName}) ..."), Args);
-		};
 
 		const double MaxProcessingTimeSeconds = 0.016f;
 		double StartTimeSeconds = FPlatformTime::Seconds();
@@ -164,12 +168,13 @@ namespace AsyncCompilationHelpers
 						PostCompileSingle(&Job);
 						NumDone++;
 
+#if WITH_EDITOR
 						if (SlowTask.IsSet())
 						{
 							FText Progress = FormatProgress(NumDone, Num, Job.GetName());
 							SlowTask->EnterProgressFrame(1.0f, Progress);
 						}
-
+#endif // WITH_EDITOR
 						continue;
 					}
 				}
@@ -190,6 +195,7 @@ namespace AsyncCompilationHelpers
 			float ElapsedTimeSeconds = float(FPlatformTime::Seconds() - StartTimeSeconds);
 			if (!IncompleteJob.WaitCompletionWithTimeout(MaxProcessingTimeSeconds - ElapsedTimeSeconds))
 			{
+#if WITH_EDITOR
 				// Progress the slow task so the editor may remain responsive
 				if (SlowTask.IsSet())
 				{
@@ -214,14 +220,17 @@ namespace AsyncCompilationHelpers
 					const bool bBlockOnGlobalShaderCompletion = false;
 					GShaderCompilingManager->ProcessAsyncResults(bLimitExecutionTime, bBlockOnGlobalShaderCompletion);
 				}
-
+#endif // WITH_EDITOR
 				StartTimeSeconds = FPlatformTime::Seconds();
 			}
 		}
 
+#if WITH_EDITOR
 		SaveStallStack(FPlatformTime::Cycles64() - StartTime);
+#endif
 	}
 
+#if WITH_EDITOR
 	void EnsureInitializedCVars(
 		const TCHAR* InName,
 		TAutoConsoleVariable<int32>& InCVarAsyncCompilation,
@@ -446,8 +455,7 @@ namespace AsyncCompilationHelpers
 			UE_LOG(LogAsyncCompilation, Display, TEXT("Async Compilation Stall Stack: (Total Count: %llu, Total Time: %s)"), TotalCount, *FPlatformTime::PrettyTime(FPlatformTime::ToSeconds64(TotalCycles)));
 		}
 	}
+#endif // WITH_EDITOR
 }
-
-#endif // #if WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE
