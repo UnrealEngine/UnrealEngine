@@ -216,6 +216,11 @@ void FFrameTrackDrawHelper::DrawCached(const FFrameTrackSeries& Series) const
 			}
 		}
 
+		if (ValueY > BaselineY + ViewHeight)
+		{
+			ValueY = BaselineY + ViewHeight;
+		}
+
 		const float H = ValueY - BaselineY;
 		const float Y = ViewHeight - H;
 
