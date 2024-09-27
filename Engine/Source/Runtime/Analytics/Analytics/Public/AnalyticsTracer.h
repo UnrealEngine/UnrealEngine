@@ -26,6 +26,7 @@ public:
 	virtual const TArray<FAnalyticsEventAttribute>& GetAttributes() const override;
 	virtual void SetStackDepth(uint32 Depth) override;
 	virtual uint32 GetStackDepth() const override;
+	virtual double GetElapsedTime() override;
 	virtual double GetDuration() const override;
 	virtual bool GetIsActive() const override;
 	virtual FGuid GetId() const override;

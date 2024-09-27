@@ -54,6 +54,9 @@ public:
 	/** Get the span duration in seconds */
 	virtual double GetDuration() const = 0;
 
+	/** Get the elapsed time for the span in seconds */
+	virtual double GetElapsedTime() = 0;
+
 	// Is the span active?
 	virtual bool GetIsActive() const = 0;
 

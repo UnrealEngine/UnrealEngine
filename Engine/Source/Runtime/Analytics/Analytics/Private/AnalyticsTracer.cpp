@@ -42,6 +42,11 @@ void FAnalyticsSpan::SetStackDepth(uint32 Depth)
 	StackDepth = Depth;
 }
 
+double FAnalyticsSpan::GetElapsedTime()
+{
+	return (FDateTime::UtcNow() - StartTime).GetTotalSeconds();
+}
+
 double FAnalyticsSpan::GetDuration() const 
 {
 	return Duration;

@@ -396,18 +396,18 @@ void FEditorTelemetry::HeartbeatCallback()
 		{
 			// No longer hitching and we have started a hitch span
 			TArray<FAnalyticsEventAttribute> Attributes;
+			const double ElapsedTime = HitchingSpan->GetElapsedTime();
 			Attributes.Emplace(FAnalyticsEventAttribute(TEXT("Hitch_Count"), HitchCount));
-			Attributes.Emplace(FAnalyticsEventAttribute(TEXT("Hitch_HitchesPerSecond"), (float)HitchCount / HitchingSpan->GetDuration()));
+			Attributes.Emplace(FAnalyticsEventAttribute(TEXT("Hitch_HitchesPerSecond"), ElapsedTime>0? (float)HitchCount / ElapsedTime : 0.0));
 			Attributes.Emplace(FAnalyticsEventAttribute(TEXT("Hitch_AverageFPS"), HitchAvergageFPS));
+			Attributes.Emplace(TEXT("MapName"), EditorMapName);
+			Attributes.Emplace(TEXT("PIE_MapName"), PIEMapName);
 
 			// End the hitch Span
 			FStudioTelemetry::Get().EndSpan(HitchingSpan, Attributes);
 
 			// Record the hitch event
 			FStudioTelemetry::Get().RecordEvent(TEXT("Core.Hitch"), Attributes);
-
-			Attributes.Emplace(TEXT("MapName"), EditorMapName);
-			Attributes.Emplace(TEXT("PIE_MapName"), PIEMapName);
 
 			// Record core systems events for the hitch
 			RecordEvent_CoreSystems(TEXT("Hitch"));
