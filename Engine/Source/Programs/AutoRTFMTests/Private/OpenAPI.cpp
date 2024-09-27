@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
+#include "Utils.h"
 #include <AutoRTFM/AutoRTFM.h>
 
 #include <atomic>
@@ -685,6 +686,9 @@ TEST_CASE("OpenAPI.WriteTrivialStructure2")
 
 TEST_CASE("OpenAPI.Footgun1")
 {
+	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
 	int valueA = 0;
 	int valueB = 0;
 
@@ -712,10 +716,16 @@ TEST_CASE("OpenAPI.Footgun1")
 	// We rollback the transaction to the value we had when we first recorded the address
 	REQUIRE(valueA == 10);
 	REQUIRE(valueB == 0);
+
+	REQUIRE_THAT(WarningContext.GetWarnings(),
+		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
 }
 
 TEST_CASE("OpenAPI.Footgun2")
 {
+	AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+	AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
 	int valueB = 0;
 	int valueC = 0;
 	AutoRTFM::Transact([&]()
@@ -744,6 +754,9 @@ TEST_CASE("OpenAPI.Footgun2")
 	// We rollback the transaction to the value we had when we first recorded the address
 	REQUIRE(valueB == 0);
 	REQUIRE(valueC == 10);
+
+	REQUIRE_THAT(WarningContext.GetWarnings(),
+		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
 }
 
 #if 0

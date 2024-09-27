@@ -64,6 +64,7 @@
 #define UE_AUTORTFM_MOVE std::move
 #define PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 #define PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
+#define LIKELY(EXPR) __builtin_expect(!!(EXPR), 1)
 #else
 #include <HAL/Platform.h>
 #include <HAL/PlatformMemory.h>
@@ -130,6 +131,25 @@ typedef enum
 	autortfm_status_committing,
 	autortfm_status_aborted_by_cascade
 } autortfm_status;
+
+// An enumerator of transactional memory validation levels.
+// Memory validation is used to detect modification by open-code to memory that was written by a
+// transaction. In this situation, aborting the transaction can corrupt memory as the undo will
+// overwrite the writes made in the open-code.
+typedef enum
+{
+	// Use the default memory validation level.
+	autortfm_memory_validation_level_default,
+
+	// Disable memory validation.
+	autortfm_memory_validation_level_disabled,
+
+	// Enable memory validation. Memory validation failures are treated as warnings.
+	autortfm_memory_validation_level_warning,
+
+	// Enable memory validation. Memory validation are treated as fatal.
+	autortfm_memory_validation_level_enabled,
+} autortfm_memory_validation_level;
 
 #if UE_AUTORTFM_ENABLED
 // Note: There is no implementation of this function.
@@ -250,6 +270,12 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_abort_if_closed(void) { }
 UE_AUTORTFM_API void autortfm_open(void (*work)(void* arg), void* arg);
 #else
 static UE_AUTORTFM_FORCEINLINE void autortfm_open(void (*work)(void* arg), void* arg) { work(arg); }
+#endif
+
+#if UE_AUTORTFM_ENABLED
+UE_AUTORTFM_API void autortfm_open_explicit_validation(autortfm_memory_validation_level, void (*work)(void* arg), void* arg);
+#else
+static UE_AUTORTFM_FORCEINLINE void autortfm_open_explicit_validation(autortfm_memory_validation_level, void (*work)(void* arg), void* arg) { work(arg); }
 #endif
 
 #if UE_AUTORTFM_ENABLED
@@ -433,6 +459,25 @@ enum class EContextStatus : uint8_t
 	// An AbortedByCascade status means that a call to CascadingAbortTransaction occurred and
 	// we are currently aborting because of it.
 	AbortedByCascade = autortfm_status_aborted_by_cascade
+};
+
+// An enumerator of transactional memory validation levels.
+// Memory validation is used to detect modification by open-code to memory that was written by a
+// transaction. In this situation, aborting the transaction can corrupt memory as the undo will
+// overwrite the writes made in the open-code.
+enum class EMemoryValidationLevel : uint8_t
+{
+	// The default memory validation level.
+	Default = autortfm_memory_validation_level_default,
+
+	// Disable memory validation.
+	Disabled = autortfm_memory_validation_level_disabled,
+
+	// Enable memory validation. Memory validation failures are treated as warnings.
+	EnabledAsWarning = autortfm_memory_validation_level_warning,
+
+	// Enable memory validation. Memory validation are treated as fatal.
+	Enabled = autortfm_memory_validation_level_enabled,
 };
 
 #if UE_AUTORTFM
@@ -674,7 +719,12 @@ static constexpr bool IsSafeToReturnFromOpen = HasAssignFromOpenToClosedTrait<T>
 // a transaction or not. Returns the value returned by Functor.
 // TReturn must be void or a type that can be safely copied from the open to a closed transaction.
 // TAssignFromOpenToClosed must have a specialization for the type that is being returned.
-template<typename TFunctor, typename TReturn = decltype(std::declval<TFunctor>()())>
+template
+<
+	EMemoryValidationLevel VALIDATION_LEVEL = EMemoryValidationLevel::Default,
+	typename TFunctor = void,
+	typename TReturn = decltype(std::declval<TFunctor>()())
+> 
 static UE_AUTORTFM_FORCEINLINE TReturn Open(const TFunctor& Functor)
 {
 	static_assert(IsSafeToReturnFromOpen<TReturn>,
@@ -697,7 +747,18 @@ static UE_AUTORTFM_FORCEINLINE TReturn Open(const TFunctor& Functor)
 					UE_AUTORTFM_CALLSITE_FORCEINLINE Fn();
 				}
 			};
-			autortfm_open(&FCallHelper::Call, const_cast<void*>(static_cast<const void*>(&Functor)));
+
+			if constexpr (VALIDATION_LEVEL == EMemoryValidationLevel::Default)
+			{
+				autortfm_open(&FCallHelper::Call, const_cast<void*>(static_cast<const void*>(&Functor)));
+			}
+			else
+			{
+				autortfm_open_explicit_validation(
+					static_cast<autortfm_memory_validation_level>(VALIDATION_LEVEL),
+					&FCallHelper::Call,
+					const_cast<void*>(static_cast<const void*>(&Functor)));
+			}
 		}
 		else
 		{
@@ -713,7 +774,17 @@ static UE_AUTORTFM_FORCEINLINE TReturn Open(const TFunctor& Functor)
 				TReturn ReturnValue{};
 			};
 			FCallHelper Helper{Functor};
-			autortfm_open(&FCallHelper::Call, reinterpret_cast<void*>(&Helper));
+			if constexpr (VALIDATION_LEVEL == EMemoryValidationLevel::Default)
+			{
+				autortfm_open(&FCallHelper::Call, reinterpret_cast<void*>(&Helper));
+			}
+			else
+			{
+				autortfm_open_explicit_validation(
+					static_cast<autortfm_memory_validation_level>(VALIDATION_LEVEL),
+					&FCallHelper::Call,
+					reinterpret_cast<void*>(&Helper));
+			}
 			return Helper.ReturnValue;
 		}
 	}
@@ -914,6 +985,12 @@ namespace ForTheRuntime
 	// Returns true if we should also retry nested transactions.
 	UE_AUTORTFM_API bool ShouldRetryNestedTransactionsToo();
 
+	// Returns the memory validation level currently enabled.
+	UE_AUTORTFM_API EMemoryValidationLevel GetMemoryValidationLevel();
+
+	// Sets the memory validation level. See IsWriteValidationEnabled().
+	UE_AUTORTFM_API void SetMemoryValidationLevel(EMemoryValidationLevel Level);
+
 	// Manually create a new transaction from open code and push it as a transaction nest.
 	// Can only be called within an already active parent transaction (EG. this cannot start
 	// a transaction nest itself).
@@ -1031,6 +1108,14 @@ namespace AutoRTFM::Private
 			AutoRTFM::Open(UE_AUTORTFM_MOVE(F));
 		}
 	};
+	struct FOpenNoMemoryValidationHelper
+	{
+		template<typename FunctorType>
+		void operator+(FunctorType F)
+		{
+			AutoRTFM::Open<EMemoryValidationLevel::Disabled>(UE_AUTORTFM_MOVE(F));
+		}
+	};
 	struct FOnAbortHelper
 	{
 		template<typename FunctorType>
@@ -1066,6 +1151,7 @@ namespace AutoRTFM::Private
 #endif
 
 #define UE_AUTORTFM_OPEN_IMPL          ::AutoRTFM::Private::FOpenHelper{} + [&]()
+#define UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL ::AutoRTFM::Private::FOpenNoMemoryValidationHelper{} + [&]()
 #define UE_AUTORTFM_ONABORT_IMPL(...)  ::AutoRTFM::Private::FOnAbortHelper{} + [__VA_ARGS__]()
 #define UE_AUTORTFM_ONCOMMIT_IMPL(...) ::AutoRTFM::Private::FOnCommitHelper{} + [__VA_ARGS__]()
 #define UE_AUTORTFM_TRANSACT_IMPL      ::AutoRTFM::Private::FTransactHelper{} + [&]()
@@ -1073,6 +1159,7 @@ namespace AutoRTFM::Private
 
 // Do nothing, these should be followed by blocks that should be either executed or not executed
 #define UE_AUTORTFM_OPEN_IMPL
+#define UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL
 #define UE_AUTORTFM_ONABORT_IMPL(...) while (false)
 #define UE_AUTORTFM_ONCOMMIT_IMPL(...)
 #define UE_AUTORTFM_TRANSACT_IMPL
@@ -1082,6 +1169,8 @@ namespace AutoRTFM::Private
 // Calls should be written like this: UE_AUTORTFM_OPEN { ... code ... };
 #define UE_AUTORTFM_OPEN  UE_AUTORTFM_OPEN_IMPL
 #define UE_AUTORTFM_OPEN2 UE_AUTORTFM_OPEN_IMPL
+
+#define UE_AUTORTFM_OPEN_NO_VALIDATION UE_AUTORTFM_OPEN_NO_VALIDATION_IMPL
 
 // Runs a block of code if a transaction aborts.
 // In non-transactional code paths the block of code will not be executed at all.

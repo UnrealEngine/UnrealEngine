@@ -2,14 +2,18 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 #include "Context.h"
+
+#include "AutoRTFM/AutoRTFMMetrics.h"
 #include "CallNestInlines.h"
 #include "ContextInlines.h"
 #include "FunctionMap.h"
 #include "GlobalData.h"
+#include "Misc/AssertionMacros.h"
 #include "ScopedGuard.h"
+#include "StackRange.h"
 #include "Stats.h"
+#include "Transaction.h"
 #include "TransactionInlines.h"
-#include "AutoRTFM/AutoRTFMMetrics.h"
 
 #include "Templates/UniquePtr.h"
 #include "Containers/StringConv.h"
@@ -74,7 +78,7 @@ void FContext::MaterializeDeferredTransactions()
 bool FContext::StartTransaction()
 {
 	NumDeferredTransactions += 1;
-	ensureMsgf(RawCurrentTransaction(), TEXT("FContext::StartTransaction() can only be called within a scoped transaction"));
+	ensureMsgf(CurrentTransaction, TEXT("FContext::StartTransaction() can only be called within a scoped transaction"));
 	ASSERT(Status == EContextStatus::OnTrack);
 
 	GAutoRTFMMetrics.NumTransactionsStarted++;
@@ -85,13 +89,15 @@ bool FContext::StartTransaction()
 void FContext::StartNonDeferredTransaction()
 {
 	ASSERT(GetNumDeferredTransactions() == 0);
-	ensureMsgf(RawCurrentTransaction(), TEXT("FContext::StartNonDeferredTransaction() can only be called within a scoped transaction"));
-	FTransaction* NewTransaction = new FTransaction(this);
-	NewTransaction->SetStackRange(RawCurrentTransaction()->GetStackRange());
+	ensureMsgf(CurrentTransaction, TEXT("FContext::StartNonDeferredTransaction() can only be called within a scoped transaction"));
+
+	FTransaction* NewTransaction = PushTransaction(
+		/* Closed */ false,
+		/* bIsScoped */ false,
+		/* StackRange */ CurrentTransaction->GetStackRange());
 
 	// This form of transaction is always ultimately within a scoped Transact 
 	ASSERT(Status == EContextStatus::OnTrack);
-	PushTransaction(NewTransaction);
 
 	GAutoRTFMMetrics.NumTransactionsStarted++;
 }
@@ -112,11 +118,11 @@ ETransactionResult FContext::CommitTransaction()
 	else
 	{
 		// Scoped transactions commit on return, so committing explicitly isn't allowed
-		ASSERT(RawCurrentTransaction()->IsScopedTransaction() == false);
+		ASSERT(CurrentTransaction->IsScopedTransaction() == false);
 
-		if (RawCurrentTransaction()->IsNested())
+		if (CurrentTransaction->IsNested())
 		{
-			Result = ResolveNestedTransaction(RawCurrentTransaction());
+			Result = ResolveNestedTransaction(CurrentTransaction);
 		}
 		else
 		{
@@ -124,7 +130,7 @@ ETransactionResult FContext::CommitTransaction()
 			DumpState();
 			UE_LOG(LogAutoRTFM, Verbose, TEXT("Committing..."));
 
-			if (AttemptToCommitTransaction(RawCurrentTransaction()))
+			if (AttemptToCommitTransaction(CurrentTransaction))
 			{
 				Result = ETransactionResult::Committed;
 			}
@@ -164,15 +170,15 @@ ETransactionResult FContext::AbortTransaction(bool bIsClosed, bool bIsCascading)
 	}
 	else
 	{
-		ASSERT(nullptr != RawCurrentTransaction());
+		ASSERT(nullptr != CurrentTransaction);
 
 		// Sort out how aborts work
-		RawCurrentTransaction()->AbortWithoutThrowing();
+		CurrentTransaction->AbortWithoutThrowing();
 
 		// Non-scoped transactions are ended immediately, but scoped need to get to the end scope before being popped
-		if (!RawCurrentTransaction()->IsScopedTransaction())
+		if (!CurrentTransaction->IsScopedTransaction())
 		{
-			Result = ResolveNestedTransaction(RawCurrentTransaction());
+			Result = ResolveNestedTransaction(CurrentTransaction);
 			PopTransaction();
 		}
 	}
@@ -202,11 +208,21 @@ bool FContext::IsAborting() const
 EContextStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void* Arg)
 {
 	TScopedGuard<void*> ClosedStackAddressGuard(ClosedStackAddress, &ClosedStackAddressGuard);
+
+	FTransaction* const Transaction = GetCurrentTransaction();
+	ASSERT(Transaction != nullptr);
+	FTransaction::EState PreviousState = Transaction->SetState(FTransaction::EState::ClosedActive);
+
 	PushCallNest(new FCallNest(this));
 
 	CurrentNest->Try([&]() { ClosedFunction(Arg); });
 
 	PopCallNest();
+
+	if (Transaction == CurrentTransaction && !Transaction->IsDone())  // Transaction may have been aborted.
+	{
+		Transaction->SetState(PreviousState);
+	}
 
 	return GetStatus();
 }
@@ -229,29 +245,43 @@ void FContext::PopCallNest()
 	delete OldCallNest;
 }
 
-void FContext::PushTransaction(FTransaction* NewTransaction)
+FTransaction* FContext::PushTransaction(bool bClosed, bool bIsScoped, FStackRange StackRange)
 {
 	ASSERT(!GetNumDeferredTransactions());
-	ASSERT(NewTransaction != nullptr);
-	ASSERT(!NewTransaction->IsDone());
-	ASSERT(NewTransaction->GetParent() == nullptr);
 
-	ASSERT(RawCurrentTransaction() == nullptr || !RawCurrentTransaction()->IsDone());
-	
-	NewTransaction->SetParent(RawCurrentTransaction());
+	if (CurrentTransaction != nullptr)
+	{
+		ASSERT(CurrentTransaction->IsActive());
+		CurrentTransaction->SetInactive();
+	}
+
+	FTransaction* NewTransaction = new FTransaction(this);
+	NewTransaction->Initialize(
+		/* State */ bClosed ? FTransaction::EState::ClosedActive : FTransaction::EState::OpenActive,
+		/* Parent */ CurrentTransaction, 
+		/* bIsScoped */ bIsScoped, 
+		/* StackRange */ StackRange);
+
 	CurrentTransaction = NewTransaction;
 
 	// Collect stats that we've got a new transaction.
 	Stats.Collect<EStatsKind::Transaction>();
+
+	return NewTransaction;
 }
 
 void FContext::PopTransaction()
 {
 	ASSERT(!GetNumDeferredTransactions());
-	ASSERT(RawCurrentTransaction() != nullptr);
-	ASSERT(RawCurrentTransaction()->IsDone());
-	FTransaction* OldTransaction = RawCurrentTransaction();
-	CurrentTransaction = RawCurrentTransaction()->GetParent();
+	ASSERT(CurrentTransaction != nullptr);
+	ASSERT(CurrentTransaction->IsDone());
+	FTransaction* OldTransaction = CurrentTransaction;
+	CurrentTransaction = CurrentTransaction->GetParent();
+	if (CurrentTransaction != nullptr)
+	{
+		ASSERT(CurrentTransaction->IsInactive());
+		CurrentTransaction->SetActive();
+	}
 	delete OldTransaction;
 }
 
@@ -274,11 +304,6 @@ void FContext::ClearTransactionStatus()
 
 ETransactionResult FContext::ResolveNestedTransaction(FTransaction* NewTransaction)
 {
-	// We just use this bit to help assertions for now (though we could use it more strongly). Because of how we use this right now,
-	// it's OK that it's set before we commit but after we abort.
-	ASSERT(!NewTransaction->IsDone());
-	NewTransaction->SetIsDone();
-
 	if (Status == EContextStatus::OnTrack)
 	{
 		bool bCommitResult = AttemptToCommitTransaction(NewTransaction);
@@ -286,6 +311,8 @@ ETransactionResult FContext::ResolveNestedTransaction(FTransaction* NewTransacti
 		ASSERT(Status == EContextStatus::OnTrack);
 		return ETransactionResult::Committed;
 	}
+
+	ASSERT(NewTransaction->IsDone());
 
 	switch (Status)
 	{
@@ -334,17 +361,13 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 	MaterializeDeferredTransactions();
 	ASSERT(!GetNumDeferredTransactions());
     
-	FTransaction* NewTransaction = new FTransaction(this);
 	FCallNest* NewNest = new FCallNest(this);
 
-	// Transact requires a return from the lambda to commit the results
-	NewTransaction->SetIsScopedTransaction();
-
-	void* TransactStackStart = &NewTransaction;
+	void* TransactStackStart = &NewNest;
 
 	ETransactionResult Result = ETransactionResult::Committed; // Initialize to something to make the compiler happy.
 
-    if (!RawCurrentTransaction())
+    if (!CurrentTransaction)
     {
         ASSERT(Status == EContextStatus::Idle);
 
@@ -370,9 +393,12 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 		ASSERT(Stack.High > Stack.Low);
 
 		ASSERT(Stack.Contains(TransactStackStart));
-		NewTransaction->SetStackRange({Stack.Low, &TransactStackStart});
 
-		PushTransaction(NewTransaction);
+		FTransaction* NewTransaction = PushTransaction(
+			/* Closed */ true,
+			/* bIsScoped */ true,
+			/* StackRange */ {Stack.Low, &TransactStackStart});
+
 		PushCallNest(NewNest);
 
 		bool bTriedToRunOnce = false;
@@ -380,9 +406,9 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
         for (;;)
         {
             Status = EContextStatus::OnTrack;
-            ASSERT(RawCurrentTransaction()->IsFresh());
+            ASSERT(CurrentTransaction->IsFresh());
 			CurrentNest->Try([&] () { InstrumentedFunction(Arg); });
-			ASSERT(RawCurrentTransaction() == NewTransaction); // The transaction lambda should have unwound any nested transactions.
+			ASSERT(CurrentTransaction == NewTransaction); // The transaction lambda should have unwound any nested transactions.
             ASSERT(Status != EContextStatus::Idle);
 
             if (Status == EContextStatus::OnTrack)
@@ -395,15 +421,16 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 				{
 					// We skip trying to commit this time, and instead re-run the transaction.
 					Status = EContextStatus::AbortedByFailedLockAcquisition;
-					RawCurrentTransaction()->AbortWithoutThrowing();
+					CurrentTransaction->AbortWithoutThrowing();
 					ClearTransactionStatus();
 
 					// We've tried to run at least once if we get here!
+					CurrentTransaction->Reset();
 					bTriedToRunOnce = true;
 					continue;
 				}
 
-				if (AttemptToCommitTransaction(RawCurrentTransaction()))
+				if (AttemptToCommitTransaction(CurrentTransaction))
 				{
 					Result = ETransactionResult::Committed;
 					break;
@@ -436,14 +463,14 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
             ASSERT(Status == EContextStatus::AbortedByFailedLockAcquisition);
         }
 
-		NewTransaction->SetIsDone();
+		NewTransaction->SetState(FTransaction::EState::Done);
 
 		PopCallNest();
 		PopTransaction();
 		ClearTransactionStatus();
 
 		ASSERT(CurrentNest == nullptr);
-		ASSERT(RawCurrentTransaction() == nullptr);
+		ASSERT(CurrentTransaction == nullptr);
 
         Reset();
 	}
@@ -455,9 +482,12 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 		ASSERT(CurrentThreadId == FPlatformTLS::GetCurrentThreadId());
 
 		ASSERT(Stack.Contains(TransactStackStart));
-		NewTransaction->SetStackRange({Stack.Low, &TransactStackStart});
 
-		PushTransaction(NewTransaction);
+		FTransaction* NewTransaction = PushTransaction(
+			/* Closed */ true,
+			/* bIsScoped */ true,
+			/* StackRange */ {Stack.Low, &TransactStackStart});
+
 		PushCallNest(NewNest);
 
 		bool bTriedToRunOnce = false;
@@ -465,7 +495,7 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 		for (;;)
 		{
 			CurrentNest->Try([&]() { InstrumentedFunction(Arg); });
-			ASSERT(RawCurrentTransaction() == NewTransaction);
+			ASSERT(CurrentTransaction == NewTransaction);
 
 			if (Status == EContextStatus::OnTrack)
 			{
@@ -477,8 +507,8 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 					ClearTransactionStatus();
 
 					// We've tried to run at least once if we get here!
+					CurrentTransaction->Reset();
 					bTriedToRunOnce = true;
-
 					continue;
 				}
 			}
@@ -491,7 +521,7 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 		PopTransaction();
 
 		ASSERT(CurrentNest != nullptr);
-		ASSERT(RawCurrentTransaction() != nullptr);
+		ASSERT(CurrentTransaction != nullptr);
 
 		// Cascading aborts should cause all transactions to abort!
 		switch (Result)
@@ -499,7 +529,7 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 		default:
 			break;
 		case ETransactionResult::AbortedByCascade:
-			RawCurrentTransaction()->AbortAndThrow();
+			CurrentTransaction->AbortAndThrow();
 			break;
 		}
 
