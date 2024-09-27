@@ -317,9 +317,6 @@ private:
 
 	/** 32bit or 16bit? */
 	bool b32Bit;
-
-	/** Set when cooking for Android if the 16-bit index data potentially needs to be converted to 32-bit on load to work around bugs on certain devices. Only when FPlatformMisc::Expand16BitIndicesTo32BitOnLoad equals true*/
-	bool bShouldExpandTo32Bit;
 };
 
 /**
