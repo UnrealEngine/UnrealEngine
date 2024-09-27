@@ -1141,6 +1141,7 @@ bool URigMapperLinkedDefinitions::AreLinkedDefinitionsValid() const
 				if (!SourceDefinitions[DefinitionIndex]->Inputs.Contains(Output.Key))
 				{
 					UE_LOG(LogRigMapperDefinition, Warning, TEXT("Could not find matching input in definition %d for output %s in definition %d"), DefinitionIndex, *Output.Key, DefinitionIndex - 1)
+					bOk = false;
 				}
 			}
 		}
