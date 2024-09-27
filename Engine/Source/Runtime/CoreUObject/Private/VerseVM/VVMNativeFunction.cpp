@@ -16,7 +16,14 @@ TGlobalTrivialEmergentTypePtr<&VNativeFunction::StaticCppClassInfo> VNativeFunct
 template <typename TVisitor>
 void VNativeFunction::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.Visit(Self, TEXT("Self"));
+	if constexpr (TVisitor::bIsAbstractVisitor)
+	{
+		Visitor.VisitObject(TEXT(""), "native", [] {});
+	}
+	else
+	{
+		Visitor.Visit(Self, TEXT("Self"));
+	}
 }
 
 void VNativeFunction::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeThunkPtr)

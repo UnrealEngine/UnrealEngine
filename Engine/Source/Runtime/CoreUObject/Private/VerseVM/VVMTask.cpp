@@ -237,20 +237,23 @@ bool VTask::CancelChildren(FRunningContext Context)
 template <typename TVisitor>
 void VTask::VisitReferencesImpl(TVisitor& Visitor)
 {
-	TIntrusiveTree<VTask>::VisitReferencesImpl(Visitor);
+	if constexpr (!TVisitor::bIsAbstractVisitor)
+	{
+		TIntrusiveTree<VTask>::VisitReferencesImpl(Visitor);
 
-	Visitor.Visit(ResumeFrame, TEXT("ResumeFrame"));
-	ResumeSlot.Visit(Visitor);
+		Visitor.Visit(ResumeFrame, TEXT("ResumeFrame"));
+		ResumeSlot.Visit(Visitor);
 
-	Visitor.Visit(YieldFrame, TEXT("YieldFrame"));
-	Visitor.Visit(YieldTask, TEXT("YieldTask"));
+		Visitor.Visit(YieldFrame, TEXT("YieldFrame"));
+		Visitor.Visit(YieldTask, TEXT("YieldTask"));
 
-	Visitor.Visit(Result, TEXT("Result"));
-	Visitor.Visit(LastAwait, TEXT("LastAwait"));
-	Visitor.Visit(LastCancel, TEXT("LastCancel"));
+		Visitor.Visit(Result, TEXT("Result"));
+		Visitor.Visit(LastAwait, TEXT("LastAwait"));
+		Visitor.Visit(LastCancel, TEXT("LastCancel"));
 
-	Visitor.Visit(PrevTask, TEXT("PrevTask"));
-	Visitor.Visit(NextTask, TEXT("NextTask"));
+		Visitor.Visit(PrevTask, TEXT("PrevTask"));
+		Visitor.Visit(NextTask, TEXT("NextTask"));
+	}
 }
 
 DEFINE_DERIVED_VCPPCLASSINFO(VSemaphore);
