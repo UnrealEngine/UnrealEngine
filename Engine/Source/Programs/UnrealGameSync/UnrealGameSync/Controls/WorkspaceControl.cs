@@ -907,7 +907,7 @@ namespace UnrealGameSync
 				}
 			}
 
-			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
+			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _workspaceSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
 
 			WorkspaceUpdateContext context = new WorkspaceUpdateContext(changeNumber, options, GetEditorBuildConfig(), combinedSyncFilter, _projectSettings.BuildSteps, null);
 			if (options.HasFlag(WorkspaceUpdateOptions.SyncArchives))
@@ -1710,6 +1710,11 @@ namespace UnrealGameSync
 		Dictionary<Guid, WorkspaceSyncCategory> GetSyncCategories()
 		{
 			return ConfigUtils.GetSyncCategories(_perforceMonitor.LatestProjectConfigFile);
+		}
+
+		IDictionary<string, Preset> GetPresets()
+		{
+			return ConfigUtils.GetPresets(_perforceMonitor.LatestProjectConfigFile);
 		}
 
 		static List<string> GetProjectRoots(string inUProjectDirsPath)
@@ -5751,7 +5756,7 @@ namespace UnrealGameSync
 				extraSafeToDeleteExtensions = "";
 			}
 
-			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
+			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _workspaceSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
 			List<string> syncPaths = WorkspaceUpdate.GetSyncPaths(_workspace.Project, _workspaceSettings.Filter.AllProjects ?? _settings.Global.Filter.AllProjects ?? false, combinedSyncFilter);
 
 			bool performedClean = CleanWorkspaceWindow.DoClean(ParentForm!, _perforceSettings, BranchDirectoryName, _workspace.Project.ClientRootPath, syncPaths, extraSafeToDeleteFolders.Split('\n'), extraSafeToDeleteExtensions.Split('\n'), _serviceProvider.GetRequiredService<ILogger<CleanWorkspaceWindow>>());
@@ -6062,13 +6067,72 @@ namespace UnrealGameSync
 
 		private void OptionsContextMenu_SyncFilter_Click(object sender, EventArgs e)
 		{
-			using SyncFilter filter = new SyncFilter(GetSyncCategories(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
+			using SyncFilter filter = new SyncFilter(GetSyncCategories(), _workspaceSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
 			if (filter.ShowDialog() == DialogResult.OK)
 			{
 				_settings.Global.Filter = filter.GlobalFilter;
 				_settings.Save(_logger);
 
 				_workspaceSettings.Filter = filter.WorkspaceFilter;
+				_workspaceSettings.Save(_logger);
+			}
+		}
+
+		private void OptionsContextMenu_Presets_Click(object sender, EventArgs e)
+		{
+			void UpdateFilter(FilterSettings filter, Preset role)
+			{
+				foreach (KeyValuePair<Guid, RoleCategory> category in role.Categories)
+				{
+					bool include = category.Value.Enabled;
+					Guid guid = category.Value.Id;
+
+					if (include)
+					{
+						if (!filter.IncludeCategories.Contains(guid))
+						{
+							filter.IncludeCategories.Add(guid);
+						}
+
+						if (filter.ExcludeCategories.Contains(guid))
+						{
+							filter.ExcludeCategories.Remove(guid);
+						}
+					}
+					else
+					{
+						if (!filter.ExcludeCategories.Contains(guid))
+						{
+							filter.ExcludeCategories.Add(guid);
+						}
+
+						if (filter.IncludeCategories.Contains(guid))
+						{
+							filter.IncludeCategories.Remove(guid);
+						}
+					}
+				}
+			}
+
+			using PresetsWindow presetWindow = new PresetsWindow(
+				GetSyncCategories(),
+				_workspaceSettings.Preset,
+				GetPresets(),
+				(Preset role) =>
+				{
+					UpdateFilter(_settings.Global.Filter, role);
+					_settings.Save(_logger);
+				},
+				(Preset role) =>
+				{
+					UpdateFilter(_workspaceSettings.Filter, role);
+					_workspaceSettings.Save(_logger);
+				});
+
+			presetWindow.FormBorderStyle = FormBorderStyle.FixedDialog;
+			if (presetWindow.ShowDialog() == DialogResult.OK)
+			{
+				_workspaceSettings.Preset = presetWindow.PresetName;
 				_workspaceSettings.Save(_logger);
 			}
 		}

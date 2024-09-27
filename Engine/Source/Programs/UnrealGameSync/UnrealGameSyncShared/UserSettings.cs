@@ -385,6 +385,9 @@ namespace UnrealGameSync
 		// The currently selected project, relative to the root directory
 		public string ProjectPath { get; set; } = String.Empty;
 
+		// The currently selected preset
+		public string Preset { get; set; } = String.Empty;
+		
 		// Workspace specific SyncFilters
 		public FilterSettings Filter { get; set; } = new FilterSettings();
 

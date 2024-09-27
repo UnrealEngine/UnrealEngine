@@ -31,6 +31,7 @@ namespace UnrealGameSync
 			this.OptionsContextMenu_AlwaysClobberFiles = new System.Windows.Forms.ToolStripMenuItem();
 			this.OptionsContextMenu_AlwaysDeleteFiles = new System.Windows.Forms.ToolStripMenuItem();
 			this.OptionsContextMenu_SyncFilter = new System.Windows.Forms.ToolStripMenuItem();
+			this.OptionsContextMenu_Role = new System.Windows.Forms.ToolStripMenuItem();
 			this.toolStripSeparator3 = new System.Windows.Forms.ToolStripSeparator();
 			this.OptionsContextMenu_EditorBuildConfiguration = new System.Windows.Forms.ToolStripMenuItem();
 			this.OptionsContextMenu_BuildConfig_Debug = new System.Windows.Forms.ToolStripMenuItem();
@@ -188,6 +189,7 @@ namespace UnrealGameSync
 			this.OptionsContextMenu_AlwaysClobberFiles,
 			this.OptionsContextMenu_AlwaysDeleteFiles,
 			this.OptionsContextMenu_SyncFilter,
+			this.OptionsContextMenu_Role,
 			this.toolStripSeparator3,
 			this.OptionsContextMenu_EditorBuildConfiguration,
 			this.OptionsContextMenu_CustomizeBuildSteps,
@@ -282,6 +284,15 @@ namespace UnrealGameSync
 			this.OptionsContextMenu_SyncFilter.Size = new System.Drawing.Size(261, 22);
 			this.OptionsContextMenu_SyncFilter.Text = "Sync Filter...";
 			this.OptionsContextMenu_SyncFilter.Click += new System.EventHandler(this.OptionsContextMenu_SyncFilter_Click);
+
+			// 
+			// OptionsContextMenu_Role
+			//
+			this.OptionsContextMenu_Role.Name = "OptionsContextMenu_Role";
+			this.OptionsContextMenu_Role.Size = new System.Drawing.Size(261, 22);
+			this.OptionsContextMenu_Role.Text = "Presets...";
+			this.OptionsContextMenu_Role.Click += new System.EventHandler(this.OptionsContextMenu_Presets_Click);
+
 			// 
 			// toolStripSeparator3
 			// 
@@ -1408,6 +1419,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ToolStripSeparator toolStripSeparator6;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_Diagnostics;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_SyncFilter;
+		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_Role;
 		private System.Windows.Forms.ToolStripMenuItem BuildListContextMenu_SyncOnlyThisChange;
 		private System.Windows.Forms.ContextMenuStrip SyncContextMenu;
 		private System.Windows.Forms.ToolStripSeparator toolStripSeparator8;
