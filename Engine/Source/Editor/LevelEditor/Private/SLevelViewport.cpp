@@ -4772,7 +4772,7 @@ void SLevelViewport::OnSimulateSessionFinished()
 
 EVisibility SLevelViewport::GetLockedIconVisibility() const
 {
-	return IsAnyActorLocked() ? EVisibility::Visible : EVisibility::Collapsed;
+	return IsAnyActorLocked() && UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 FText SLevelViewport::GetLockedIconToolTip() const
