@@ -904,6 +904,11 @@ void SMaterialEditor3DPreviewViewport::OnAssetViewerSettingsChanged(const FName&
 			EditorViewportClient->SetRealtime(true);
 		}
 	}
+	else if (InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, ProfileName))
+	{
+		// If the profile changes, refresh the viewport for it to take effect
+		RefreshViewport();
+	}
 }
 
 TSharedRef<class SEditorViewport> SMaterialEditor3DPreviewViewport::GetViewportWidget()
