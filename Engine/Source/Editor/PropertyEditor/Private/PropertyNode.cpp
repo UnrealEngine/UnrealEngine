@@ -280,10 +280,13 @@ void FPropertyNode::InitNode(const FPropertyNodeInitParams& InitParams)
 
 		// We are advanced if our parent is advanced or our property is marked as advanced
 		SetNodeFlags(EPropertyNodeFlags::IsAdvanced, ParentNode->HasNodeFlags(EPropertyNodeFlags::IsAdvanced) || bAdvanced );
+
+		SetNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects, ParentNode->HasNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects));
 	}
 	else
 	{
 		SetNodeFlags(EPropertyNodeFlags::ShowCategories, InitParams.bCreateCategoryNodes );
+		SetNodeFlags(EPropertyNodeFlags::ShowCategories, InitParams.bResolveInstanceDataObjects );
 	}
 
 	SetNodeFlags(EPropertyNodeFlags::ShouldShowHiddenProperties, InitParams.bForceHiddenPropertyVisibility);
@@ -833,10 +836,13 @@ EPropertyDataValidationResult FPropertyNode::EnsureDataIsValid()
 				if (ObjectProperty && !bIgnoreAllMismatch)
 				{
 					UObject* Obj = ObjectProperty->GetObjectPropertyValue(Addr);
-					UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
-					if (UObject* Found = Repository.FindInstanceDataObject(Obj))
+					if (HasNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects))
 					{
-						Obj = Found;
+						UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
+						if (UObject* Found = Repository.FindInstanceDataObject(Obj))
+						{
+							Obj = Found;
+						}
 					}
 					if (IsValid(Obj))
 					{

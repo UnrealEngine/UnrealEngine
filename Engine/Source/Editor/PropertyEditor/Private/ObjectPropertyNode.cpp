@@ -55,10 +55,13 @@ const UPackage* FObjectPropertyNode::GetUPackage(int32 InIndex) const
 // Adds a new object to the list.
 void FObjectPropertyNode::AddObject( UObject* InObject )
 {
-	UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
-	if (UObject* Found = Repository.FindInstanceDataObject(InObject))
+	if (HasNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects))
 	{
-		InObject = Found;
+		UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
+		if (UObject* Found = Repository.FindInstanceDataObject(InObject))
+		{
+			InObject = Found;
+		}
 	}
 	Objects.Add( InObject );
 }
@@ -83,10 +86,13 @@ void FObjectPropertyNode::RemoveObject( UObject* InObject )
 	}
 	else
 	{
-		UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
-		if (UObject* Found = Repository.FindInstanceDataObject(InObject))
+		if (HasNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects))
 		{
-			RemoveObject(Found);
+			UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
+			if (UObject* Found = Repository.FindInstanceDataObject(InObject))
+			{
+				RemoveObject(Found);
+			}
 		}
 	}
 }
@@ -464,8 +470,31 @@ uint8* FObjectPropertyNode::GetValueBaseAddress(uint8* StartAddress, bool bIsSpa
 
 void FObjectPropertyNode::InitBeforeNodeFlags()
 {
+	// Note: InitBeforeNodeFlags is called _after_ initializing many node flags in FPropertyNode::InitNode
 	StoredProperty = Property;
 	Property = NULL;
+	
+	if (HasNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects))
+	{
+		// Replace any objects that have been set with their IDO counterparts if they exist
+		for (int32 Index = 0, End = Objects.Num(); Index < End; ++Index)
+		{
+			TWeakObjectPtr<UObject> Object = Objects[Index];
+			TStrongObjectPtr<UObject> Pinned = Object.Pin();
+			if (Pinned)
+			{
+				if (HasNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects))
+				{
+					UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
+				
+					if (UObject* Found = Repository.FindInstanceDataObject(Pinned.Get()))
+					{
+						Objects[Index] = Found;
+					}					
+				}
+			}
+		}
+	}
 
 	Finalize();
 }
@@ -592,6 +621,7 @@ void FObjectPropertyNode::InternalInitChildNodes( FName SinglePropertyName )
 
 	const bool bShouldShowHiddenProperties = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowHiddenProperties);
 	const bool bShouldShowDisableEditOnInstance = !!HasNodeFlags(EPropertyNodeFlags::ShouldShowDisableEditOnInstance);
+	const bool bResolveInstanceDataObjects = !!HasNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects);
 
 	if (UClass* ResolvedBaseClass = BaseClass.Get())
 	{

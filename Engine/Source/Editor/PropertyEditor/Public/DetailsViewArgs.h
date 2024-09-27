@@ -122,6 +122,9 @@ struct FDetailsViewArgs
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FShouldForceHideProperty, const TSharedRef<FPropertyNode>&);
 	FShouldForceHideProperty ShouldForceHideProperty;
 
+	/** Resolve any UObject* to their IDO counterparts if they exist */
+	TOptional<bool> bResolveInstanceDataObjects;
+
 public:
 
 	FDetailsViewArgs()

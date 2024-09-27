@@ -77,6 +77,8 @@ namespace EPropertyNodeFlags
 
 	inline const Type	ShouldShowInViewport			= 1 << 25;	/** true if the property should be shown in the viewport context menu */
 
+	inline const Type   ResolveInstanceDataObjects      = 1 << 26;  /** Object properties will resolve to the instance data objects if they exist */
+
 	inline const Type 	NoFlags							= 0;
 
 };
@@ -239,6 +241,9 @@ struct FPropertyNodeInitParams
 	bool bCreateCategoryNodes;
 	/** Whether or not to create nodes for properties marked CPF_DisableEditOnInstance */
 	bool bCreateDisableEditOnInstanceNodes;
+	/** Resolve Objects to their IDOs */
+	bool bResolveInstanceDataObjects;
+	
 	/** Whether or not this property is sparse data */
 	EIsSparseDataProperty IsSparseProperty;
 
@@ -251,6 +256,7 @@ struct FPropertyNodeInitParams
 		, bForceHiddenPropertyVisibility( false )
 		, bCreateCategoryNodes( true )
 		, bCreateDisableEditOnInstanceNodes( true )
+		, bResolveInstanceDataObjects(false)
 		, IsSparseProperty( EIsSparseDataProperty::Inherit )
 	{}
 };

@@ -38,6 +38,16 @@ static TAutoConsoleVariable<bool> CVarDetailsPanelEnableCardLayout(
 	TEXT("Specifies whether the card layout is in effect for the Details View."),
 	ECVF_Default);
 
+namespace UE::PropertyEditor
+{
+	bool GPanelResolveInstanceDataObjectsDefault = false;
+	static FAutoConsoleVariableRef CVarDetailsPanelResolveInstanceDataObjectsDefault(
+	TEXT("DetailsPanel.ResolveInstanceDataObjects.Default"),
+		GPanelResolveInstanceDataObjectsDefault,
+		TEXT("Default value for the ResolveInstanceDataObjects DetailsView init parameter if not specified.  Will only apply to newly created details panels"),
+		ECVF_Default);
+}
+
 SDetailsView::~SDetailsView()
 {
 	const FRootPropertyNodeList& RootNodes = GetRootNodes();
@@ -1031,6 +1041,7 @@ void SDetailsView::PostSetObject(const TArray<FDetailsViewObjectRoot>& Roots)
 		FPropertySettings::Get().ShowHiddenProperties() || 
 		bShowHiddenPropertiesWhilePlaying ||
 		DetailsViewArgs.bForceHiddenPropertyVisibility;
+	InitParams.bResolveInstanceDataObjects = DetailsViewArgs.bResolveInstanceDataObjects.Get(UE::PropertyEditor::GPanelResolveInstanceDataObjectsDefault);
 
 	switch ( DetailsViewArgs.DefaultsOnlyVisibility )
 	{
