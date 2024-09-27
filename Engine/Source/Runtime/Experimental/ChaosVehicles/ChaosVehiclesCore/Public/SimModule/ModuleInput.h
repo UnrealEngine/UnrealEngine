@@ -175,7 +175,7 @@ public:
 
 	FModuleInputValue ReturnQuantized() const
 	{
-		FModuleInputValue OutValue = Value;
+		FModuleInputValue OutValue = FModuleInputValue(ValueType, Value);
 
 		switch (ValueType)
 		{
