@@ -3,6 +3,7 @@
 
 
 #include "AudioDefines.h"
+#include "AudioPropertiesSheetAssetBase.h"
 #include "CoreMinimal.h"
 #include "Sound/SoundTimecodeOffset.h"
 #include "SoundConcurrency.h"
@@ -74,7 +75,7 @@ enum class EVirtualizationMode : uint8
  * The base class for a playable sound object
  */
 UCLASS(config=Engine, hidecategories=Object, abstract, editinlinenew, BlueprintType, MinimalAPI)
-class USoundBase : public UObject, public IInterface_AssetUserData
+class USoundBase : public UObject, public IAudioPropertiesSheetAssetUserInterface, public IInterface_AssetUserData
 {
 	GENERATED_UCLASS_BODY()
 
@@ -206,14 +207,31 @@ public:
 	/** Array of user data stored with the asset */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = Advanced)
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
+
 #if WITH_EDITORONLY_DATA	
 	UPROPERTY(EditAnywhere, Category = AudioProperties)
 	TObjectPtr<UAudioPropertiesSheetAssetBase> AudioPropertiesSheet;
 
+	// //~ Begin IAudioPropertiesSheetAssetUserInterface
+    ENGINE_API virtual void AllowPropertyParsing(const FProperty& TargetProperty) override;
+    ENGINE_API virtual void IgnorePropertyParsing(const FProperty& PropertyToIgnore) override;
+    ENGINE_API virtual bool ShouldParseProperty(const FProperty& TargetProperty) const override;
+	//~ End IAudioPropertiesSheetAssetUserInterface
+#endif
+
 private:
 	UPROPERTY()
 	FSoundTimecodeOffset TimecodeOffset;
-#endif //WITH_EDITORONLY_DATA
+
+	//Property Sheets support
+	void InjectPropertySheet();
+	void BindToPropertySheetChanges();
+	void UnbindFromPropertySheetChanges();
+
+#if WITH_EDITORONLY_DATA
+    UPROPERTY()
+    TArray<FName> LocalAudioProperties;
+#endif
 
 public:
 	//~ Begin UObject Interface.
@@ -226,6 +244,7 @@ public:
 
 #if WITH_EDITOR
 	ENGINE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+	ENGINE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 #endif
 
 	//~ End UObject interface.
@@ -350,7 +369,6 @@ public:
 	ENGINE_API void SetTimecodeOffset(const FSoundTimecodeOffset& InTimecodeOffset);
 	ENGINE_API TOptional<FSoundTimecodeOffset> GetTimecodeOffset() const;
 
-	void InjectPropertySheet();
 #endif //WITH_EDITORONLY_DATA
 
 protected:

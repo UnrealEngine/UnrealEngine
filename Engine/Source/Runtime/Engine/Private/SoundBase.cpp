@@ -2,9 +2,9 @@
 #include "Sound/SoundBase.h"
 
 #include "AudioDevice.h"
-#include "AudioPropertiesSheetAssetBase.h"
 #include "Engine/AssetUserData.h"
 #include "IAudioParameterTransmitter.h"
+#include "UObject/UObjectGlobals.h"
 #include "Sound/SoundSubmix.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundBase)
@@ -201,14 +201,30 @@ void USoundBase::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyCh
 		const FName& Name = PropertyThatChanged->GetFName();
 		if (Name == AudioPropertiesSheetFName)
 		{
+			BindToPropertySheetChanges();
 			InjectPropertySheet();
 		}
 	}
 }
+
+void USoundBase::PreEditChange(FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (!PropertyAboutToChange)
+	{
+		return;
+	}
+
+	if (PropertyAboutToChange->GetName() == GET_MEMBER_NAME_CHECKED(USoundBase, AudioPropertiesSheet) && AudioPropertiesSheet)
+	{
+		UnbindFromPropertySheetChanges();
+	}
+}
+
 #endif
 
 #if WITH_EDITORONLY_DATA
-
 
 void USoundBase::PostLoad()
 {
@@ -230,6 +246,22 @@ void USoundBase::PostLoad()
 		ConcurrencyOverrides.bLimitToOwner = false;
 		ConcurrencyOverrides.MaxCount = FMath::Max(MaxConcurrentPlayCount_DEPRECATED, 1);
 		ConcurrencyOverrides.ResolutionRule = MaxConcurrentResolutionRule_DEPRECATED;
+	}
+
+	if (AudioPropertiesSheet && AudioPropertiesSheet->HasAnyFlags(RF_WasLoaded))
+	{
+		BindToPropertySheetChanges();
+	}
+	else
+	{
+		FCoreUObjectDelegates::OnAssetLoaded.AddWeakLambda(this, [this](UObject* LoadedObject)
+			{
+				if (LoadedObject == AudioPropertiesSheet)
+				{
+					BindToPropertySheetChanges();
+					FCoreUObjectDelegates::OnAssetLoaded.RemoveAll(this);
+				}
+			});
 	}
 }
 #endif // WITH_EDITORONLY_DATA
@@ -349,11 +381,42 @@ TOptional<FSoundTimecodeOffset> USoundBase::GetTimecodeOffset() const
 	return TimecodeOffset;
 }
 
+void USoundBase::AllowPropertyParsing(const FProperty& TargetProperty)
+{
+	LocalAudioProperties.RemoveSwap(TargetProperty.GetFName());
+}
+
+void USoundBase::IgnorePropertyParsing(const FProperty& PropertyToIgnore)
+{
+	LocalAudioProperties.AddUnique(PropertyToIgnore.GetFName());
+}
+
+bool USoundBase::ShouldParseProperty(const FProperty& TargetProperty) const
+{
+	return !LocalAudioProperties.Contains(TargetProperty.GetFName());
+}
+
 void USoundBase::InjectPropertySheet()
 {
 	if (AudioPropertiesSheet)
 	{
 		AudioPropertiesSheet->CopyToObjectProperties(this);
+	}
+}
+
+void USoundBase::BindToPropertySheetChanges()
+{
+	if (AudioPropertiesSheet)
+	{
+		AudioPropertiesSheet->BindPropertiesCopyToSheetChanges(this);
+	}
+}
+
+void USoundBase::UnbindFromPropertySheetChanges()
+{
+	if (AudioPropertiesSheet)
+	{
+		AudioPropertiesSheet->UnbindCopyFromPropertySheetChanges(this);
 	}
 }
 
