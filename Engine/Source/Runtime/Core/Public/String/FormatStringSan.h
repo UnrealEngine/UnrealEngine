@@ -3,6 +3,7 @@
 
 #include <type_traits>
 #include "CoreTypes.h"
+#include "Templates/Requires.h"
 
 #define UE_CHECK_FORMAT_STRING(Fmt, ...) do {														\
 		typedef ::UE::Core::Private::FormatStringSan::TCheckFormatString<decltype(::UE::Core::Private::FormatStringSan::GetFmtArgTypes(__VA_ARGS__))> UE_FMT_STR_Checker; \
@@ -22,7 +23,6 @@
 	#define UE_VALIDATE_FORMAT_STRING(Format, ...)
 #endif
 
-// Forward declaration
 template <typename T> class TEnumAsByte;
 
 /// implementation
@@ -71,11 +71,11 @@ namespace UE::Core::Private
 
 		struct FResult
 		{
-			int Status;
-			int ArgPos;
+			int Status{};
+			int ArgPos{};
 		};
 
-		template <int N>
+		template <int>
 		struct TPresentErr;
 		template <>
 		struct TPresentErr<StatusOk>
@@ -83,45 +83,26 @@ namespace UE::Core::Private
 			template <int> struct TValue {};
 		};
 
-#define FMT_STR_ERR(N, Description)									\
-		template <>																			\
-		struct TPresentErr<N>														\
-		{																								\
-			template <typename T>													\
-			struct TErrMsg																\
-			{																							\
-				static_assert(bFmtStrErr<T>, Description);	\
-			};																						\
-			template <int ArgN>														\
-			using TValue = TErrMsg<TAtArgPos<ArgN>>;				\
+#define UE_FORMAT_STRING_ERROR_BEGIN
+#define UE_FORMAT_STRING_ERROR_END
+#define UE_FORMAT_STRING_ERROR_CASE(N, Description)									\
+		template <>																											\
+		struct TPresentErr<N>																						\
+		{																																\
+			template <typename T>																					\
+			struct TErrMsg																								\
+			{																															\
+				static_assert(bFmtStrErr<T>, Description);									\
+			};																														\
+			template <int ArgN>																						\
+			using TValue = TErrMsg<TAtArgPos<ArgN>>;											\
 		}
 
-		FMT_STR_ERR(StatusSNeedsTCHARPtrArg, "'%s' expects `TCHAR*`; use '%hs' for `const char*`.");
-		FMT_STR_ERR(StatusHSNeedsCharPtrArg, "'%hs' expects `char*`; use '%s' for `const TCHAR*`, `TEXT(...)`, etc.");
-		FMT_STR_ERR(StatusIncompleteFormatSpecifierOrUnescapedPercent, "incomplete '%' escape sequence. (to print a percent sign, write '%%'.)");
-		FMT_STR_ERR(StatusCNeedsTCHARArg, "'%c' expects `TCHAR`. (construct a `TCHAR` from a `char` like this: 'TCHAR(my_char)'.)");
-		FMT_STR_ERR(StatusPNeedsPointerArg, "'%p' expects a pointer.");
-		FMT_STR_ERR(StatusFNeedsFloatOrDoubleArg, "'%f' expects `float` or `double`.");
-		FMT_STR_ERR(StatusCapitalSNeedsCharPtr, "'%S' expects 'char*' (or a `UTF8CHAR*` if enabled).");
-		FMT_STR_ERR(StatusCapitalSNeedsTCHARPtr, "'%S' expects 'TCHAR*'.");
-		FMT_STR_ERR(StatusInvalidFormatSpec, "unsupported '%' format specifier. (to print a percent sign, write '%%'.)");
-		FMT_STR_ERR(StatusNotEnoughArguments, "not enough arguments provided to format string.");
-		FMT_STR_ERR(StatusDNeedsIntegerArg, "'%d' expects integral arg (eg. `char`, `int`, `long`, etc.)");
-		FMT_STR_ERR(StatusZNeedsIntegerArg, "'%z' expects integral arg (eg. `char`, `int`, `long`, etc.)");
-		FMT_STR_ERR(StatusZNeedsIntegerSpec, "'%z' must have a suffix (eg. '%zd', '%zu', etc.)");
-		FMT_STR_ERR(StatusLNeedsIntegerArg, "'%l[ ]' expects integral arg (eg. `char`, `int`, `long`, etc.)");
-		FMT_STR_ERR(StatusHNeedsIntegerArg, "'%h[ ]' expects integral arg (eg. `char`, `int`, `long`, etc.)");
-		FMT_STR_ERR(StatusHHNeedsIntegerSpec, "'%hh[ ]' expects integral suffix (eg. '%hhd', '%hhu', etc.)");
-		FMT_STR_ERR(StatusHHNeedsIntegerArg, "'%hh[ ]' expects integral arg (eg. `char`, `int`, `long`, etc.)");
-		FMT_STR_ERR(StatusLLNeedsIntegerSpec, "'%ll[ ]' expects integral suffix (eg. '%hhd', '%hhu', etc.)");
-		FMT_STR_ERR(StatusLLNeedsIntegerArg, "'%ll[ ]' expects integral arg (eg. `char`, `int`, `long`, etc.)");
-		FMT_STR_ERR(StatusI64BadSpec, "'%I' must appear as '%I64' with an integral suffix (eg. '%I64d', '%I64u', etc.)");
-		FMT_STR_ERR(StatusI64NeedsIntegerArg, "'%I64[ ]' expects integral arg (eg. `char`, `int`, `long`, etc.)");
-		FMT_STR_ERR(StatusDynamicLengthSpecNeedsIntegerArg, "dynamic field width specifier '*' expects integral arg (eg. `char`, `int`, `long`, etc.)");
-		FMT_STR_ERR(StatusUTF8NeedsStringCastAndS, "Pass UTF8 strings to WriteToString and use %s.");
-		FMT_STR_ERR(StatusUTF8NeedsStringCast, "'%s' expects `TCHAR*`; pass UTF8 strings to WriteToString first.");
+#include "FormatStringSanErrors.h"
 
-#undef FMT_STR_ERR
+#undef UE_FORMAT_STRING_ERROR_BEGIN
+#undef UE_FORMAT_STRING_ERROR_END
+#undef UE_FORMAT_STRING_ERROR_CASE
 
 		template <typename T, typename V>
 		inline constexpr bool bIsPointerTo =
@@ -138,7 +119,7 @@ namespace UE::Core::Private
 		struct TIsEnumAsByte { static constexpr bool IsEnumAsByte = false; };
 		template <typename T>
 		struct TIsEnumAsByte<TEnumAsByte<T>> { static constexpr bool IsEnumAsByte = true; };
-		
+
 
 		template <typename T>
 		inline constexpr bool bIsIntegralEnum = std::is_enum_v<T> || TIsEnumAsByte<T>::IsEnumAsByte;
@@ -299,7 +280,7 @@ namespace UE::Core::Private
 						return TCheckFormatString<TFmtArgTypes<Args...>>::Check(false, CurArgPos + 1, P + 1);
 					}
 				case TEXT('c'):
-					if constexpr (!std::is_same_v<Arg, TCHAR>)
+					if constexpr (!(std::is_integral_v<Arg> && sizeof(Arg) <= sizeof(void*)))
 					{
 						return {StatusCNeedsTCHARArg, CurArgPos};
 					}
@@ -500,5 +481,66 @@ namespace UE::Core::Private
 				return {StatusOk, 0};
 			}
 		};
-	}
+
+
+		template <typename... ArgTypes>
+		struct TCheckedFormatStringPrivate
+		{
+			struct FInner
+			{
+				const void* FormatString;
+
+				template <typename T>
+				static inline constexpr bool TIsCharLike_V = std::is_convertible_v<T, const TCHAR*> || std::is_convertible_v<T, const ANSICHAR*>;
+
+#if defined(__cpp_consteval)
+				template <typename FmtType UE_REQUIRES(TIsCharLike_V<FmtType>)>
+				consteval FInner(FmtType Fmt) : FormatString{Fmt}
+				{
+					if constexpr (std::is_convertible_v<FmtType, const TCHAR*>)
+					{
+						typedef TCheckFormatString<TFmtArgTypes<ArgTypes...>> Checker;
+						FResult Result = Checker::Check(false, 0, Fmt);
+
+#define UE_FORMAT_STRING_ERROR_BEGIN									\
+						switch (Result.Status)										\
+						{																					\
+							case EFormatStringSanStatus::StatusOk:	\
+								break;
+#define UE_FORMAT_STRING_ERROR_END }
+#define UE_FORMAT_STRING_ERROR_CASE(Status, Msg)	\
+						case EFormatStringSanStatus::Status:	\
+							PRINTF_FORMAT_STRING_ERROR(Msg);		\
+							break
+#include "String/FormatStringSanErrors.h"
+#undef UE_FORMAT_STRING_ERROR_BEGIN
+#undef UE_FORMAT_STRING_ERROR_END
+#undef UE_FORMAT_STRING_ERROR_CASE
+					}
+					else
+					{
+						// not supported yet
+					}
+				}
+#else
+				template <typename FmtType UE_REQUIRES(TIsCharLike_V<FmtType>)>
+				FInner(FmtType Fmt) : FormatString{Fmt}
+				{
+				}
+#endif
+
+				void PRINTF_FORMAT_STRING_ERROR(const char*)
+				{
+					// this non-consteval function exists to trigger a compiler error when called from a
+					// consteval function
+				}
+			};
+		};
+	} // namespace FormatStringSan
+} // namespace UE::Core::Private
+
+namespace UE::Core
+{
+	template <typename... ArgTypes>
+	using TCheckedFormatString = typename ::UE::Core::Private::FormatStringSan::TCheckedFormatStringPrivate<ArgTypes...>::FInner;
 }

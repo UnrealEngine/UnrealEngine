@@ -1562,6 +1562,9 @@ public:
 	/** Removes spaces from the string.  I.E. "Spaces Are Cool" --> "SpacesAreCool". */
 	CORE_API void RemoveSpacesInline();
 
+
+#if UE_VALIDATE_FORMAT_STRINGS
+
 	/**
 	 * Constructs a string similarly to how classic sprintf works.
 	 *
@@ -1570,6 +1573,14 @@ public:
 	 *
 	 * @returns A string that was constructed using format and additional parameters.
 	 */
+	template <typename... Types>
+	[[nodiscard]] static UE_STRING_CLASS Printf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
+	{
+		return PrintfImpl((const ElementType*)Fmt.FormatString, Args...);
+	}
+
+#else
+
 	template <typename FmtType, typename... Types>
 	[[nodiscard]] static UE_STRING_CLASS Printf(const FmtType& Fmt, Types... Args)
 	{
@@ -1578,6 +1589,8 @@ public:
 
 		return PrintfImpl((const ElementType*)Fmt, Args...);
 	}
+
+#endif // UE_VALIDATE_FORMAT_STRINGS
 
 	/**
 	 * Just like Printf, but appends the formatted text to the existing string instead.

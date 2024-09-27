@@ -132,8 +132,8 @@ public:
 
 	void Report(EMessageSeverity::Type InSeverity, const FString& InMessage) const;
 
-	template <typename FmtType, typename... Types>
-	void Reportf(EMessageSeverity::Type InSeverity, const FmtType& Fmt, Types... Args) const
+	template <typename... Types>
+	void Reportf(EMessageSeverity::Type InSeverity, ::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
 	{
 		Report(InSeverity, FString::Printf(Fmt, Args...));
 	}

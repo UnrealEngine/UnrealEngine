@@ -130,8 +130,11 @@ public:
 		return MoveTemp(Lhs.String) + Rhs;
 	}
 
-	template <typename FmtType, typename... Types>
-	[[nodiscard]] FORCEINLINE static FNativeString Printf(const FmtType& Fmt, Types... Args) { return FUtf8String::Printf(Fmt, Args...); }
+	template <typename... Types>
+	[[nodiscard]] FORCEINLINE static FNativeString Printf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
+	{
+		return FUtf8String::Printf(Fmt, Args...);
+	}
 
 	friend FORCEINLINE FArchive& operator<<(FArchive& Ar, FNativeString& S) { return Ar << S.String; }
 };

@@ -28,10 +28,10 @@ struct FOptimusAction
 		Title = InTitle;
 	}
 
-	template <typename FmtType, typename... ArgTypes>
-	void SetTitlef(const FmtType& Fmt, ArgTypes&& ...Args)
+	template <typename... ArgTypes>
+	void SetTitlef(::UE::Core::TCheckedFormatString<ArgTypes...> Fmt, ArgTypes... Args)
 	{
-		Title = FString::Printf(Fmt, Forward<ArgTypes>(Args)...);
+		Title = FString::Printf(Fmt, Args...);
 	}
 
 protected:
@@ -78,9 +78,9 @@ struct FOptimusCompoundAction :
 	FOptimusCompoundAction(FOptimusCompoundAction&&) = default;
 	FOptimusCompoundAction& operator=(FOptimusCompoundAction&&) = default;
 
-	template <typename FmtType, typename... ArgTypes>
-	FOptimusCompoundAction(FmtType&& Fmt, ArgTypes&& ...Args) :
-		FOptimusAction(FString::Printf(Forward<FmtType>(Fmt), Forward<ArgTypes>(Args)...))
+	template <typename... ArgTypes>
+	FOptimusCompoundAction(::UE::Core::TCheckedFormatString<ArgTypes...> Fmt, ArgTypes ...Args) :
+		FOptimusAction(FString::Printf(Fmt, Args...))
 	{ }
 
 	/// Add a sub-action from a heap-constructed action. This takes ownership of the pointer.

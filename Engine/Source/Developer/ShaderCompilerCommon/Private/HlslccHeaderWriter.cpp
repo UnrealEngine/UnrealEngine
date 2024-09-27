@@ -12,8 +12,8 @@ THIRD_PARTY_INCLUDES_END
 namespace CrossCompiler
 {
 
-	template <typename FmtType, typename... Types>
-	static void MetaDataPrintf(FString& MetaData, const FmtType& Fmt, Types... Args)
+	template <typename... Types>
+	static void MetaDataPrintf(FString& MetaData, ::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
 	{
 		if (!MetaData.IsEmpty())
 		{

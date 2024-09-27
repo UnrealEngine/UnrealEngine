@@ -1193,38 +1193,38 @@ public:
 	void ReportPinTypeChange(URigVMPin* InPin, const FString& InNewCPPType);
 	void SendUserFacingNotification(const FString& InMessage, float InDuration = 0.f, const UObject* InSubject = nullptr, const FName& InBrushName = TEXT("MessageLog.Warning")) const;
 
-	template <typename FmtType, typename... Types>
-	void ReportInfof(const FmtType& Fmt, Types... Args) const
+	template <typename... Types>
+	void ReportInfof(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
 	{
 		ReportInfo(FString::Printf(Fmt, Args...));
 	}
 
-	template <typename FmtType, typename... Types>
-	void ReportWarningf(const FmtType& Fmt, Types... Args) const
+	template <typename... Types>
+	void ReportWarningf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
 	{
 		ReportWarning(FString::Printf(Fmt, Args...));
 	}
 
-	template <typename FmtType, typename... Types>
-	void ReportErrorf(const FmtType& Fmt, Types... Args) const
+	template <typename... Types>
+	void ReportErrorf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
 	{
 		ReportError(FString::Printf(Fmt, Args...));
 	}
 
-	template <typename FmtType, typename... Types>
-	void ReportAndNotifyInfof(const FmtType& Fmt, Types... Args) const
+	template <typename... Types>
+	void ReportAndNotifyInfof(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
 	{
 		ReportAndNotifyInfo(FString::Printf(Fmt, Args...));
 	}
 
-	template <typename FmtType, typename... Types>
-	void ReportAndNotifyWarningf(const FmtType& Fmt, Types... Args) const
+	template <typename... Types>
+	void ReportAndNotifyWarningf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
 	{
 		ReportAndNotifyWarning(FString::Printf(Fmt, Args...));
 	}
 
-	template <typename FmtType, typename... Types>
-	void ReportAndNotifyErrorf(const FmtType& Fmt, Types... Args) const
+	template <typename... Types>
+	void ReportAndNotifyErrorf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
 	{
 		ReportAndNotifyError(FString::Printf(Fmt, Args...));
 	}

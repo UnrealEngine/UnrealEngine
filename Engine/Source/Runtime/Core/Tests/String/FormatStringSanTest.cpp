@@ -16,7 +16,7 @@ TEST_CASE_NAMED(FFormatStringValidatorTest, "System::Core::String::FormatStringS
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(FormatStringSan::StatusSNeedsTCHARPtrArg, TEXT("Test %s"), "wrong"));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(FormatStringSan::StatusHSNeedsCharPtrArg, TEXT("Test %hs"), TEXT("wrong")));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(FormatStringSan::StatusIncompleteFormatSpecifierOrUnescapedPercent, TEXT("Hello %")));
-		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(FormatStringSan::StatusCNeedsTCHARArg, TEXT("Hello %c"), char(42)));
+		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(FormatStringSan::StatusCNeedsTCHARArg, TEXT("Hello %c"), 42.2));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(FormatStringSan::StatusPNeedsPointerArg, TEXT("Hello %p"), 42));
 		STATIC_CHECK(UE_CHECK_FORMAT_STRING_ERR(FormatStringSan::StatusFNeedsFloatOrDoubleArg, TEXT("Hello %f"), 42));
 		STATIC_CHECK(std::is_same_v<TCHAR, WIDECHAR> == UE_CHECK_FORMAT_STRING_ERR(FormatStringSan::StatusCapitalSNeedsCharPtr, TEXT("Hello %S"), TEXT("wrong")));

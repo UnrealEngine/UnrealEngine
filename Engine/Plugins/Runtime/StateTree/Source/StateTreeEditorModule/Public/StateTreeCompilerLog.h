@@ -75,15 +75,18 @@ struct STATETREEEDITORMODULE_API FStateTreeCompilerLog
 	}
 
 	/** Formatted version of the Report(). */
-	template <typename FmtType, typename... Types>
-	void Reportf(EMessageSeverity::Type InSeverity, const FStateTreeBindableStructDesc& InItem, const FmtType& Fmt, Types... Args)
+	template <typename... Types>
+	void Reportf(EMessageSeverity::Type InSeverity,
+						 const FStateTreeBindableStructDesc& InItem,
+						 ::UE::Core::TCheckedFormatString<Types...> Fmt,
+						 Types... Args)
 	{
 		Report(InSeverity, InItem, FString::Printf(Fmt, Args...));
 	}
 
 	/** Formatted version of the Report(), omits Item for convenience. */
-	template <typename FmtType, typename... Types>
-	void Reportf(EMessageSeverity::Type InSeverity, const FmtType& Fmt, Types... Args)
+	template <typename... Types>
+	void Reportf(EMessageSeverity::Type InSeverity, ::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
 	{
 		Report(InSeverity, FStateTreeBindableStructDesc(), FString::Printf(Fmt, Args...));
 	}

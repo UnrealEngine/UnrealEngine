@@ -313,8 +313,8 @@ struct FRigVMExecuteContext
 		}
 	}
 
-	template <typename FmtType, typename... Types>
-	void Logf(const FRigVMLogSettings& InLogSettings, const FmtType& Fmt, Types... Args) const
+	template <typename... Types>
+	void Logf(const FRigVMLogSettings& InLogSettings, ::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
 	{
 		Log(InLogSettings, FString::Printf(Fmt, Args...));
 	}
@@ -734,8 +734,7 @@ struct RIGVM_API FRigVMExtendedExecuteContext
 
 		if(InOutIndex < 0 || InOutIndex >= InArraySize)
 		{
-			static const TCHAR OutOfBoundsFormat[] = TEXT("Array Index (%d) out of bounds (count %d).");
-			GetPublicData<>().Logf(EMessageSeverity::Error, OutOfBoundsFormat, InOriginalIndex, InArraySize);
+			GetPublicData<>().Logf(EMessageSeverity::Error, TEXT("Array Index (%d) out of bounds (count %d)."), InOriginalIndex, InArraySize);
 			return false;
 		}
 		return true;
@@ -745,8 +744,10 @@ struct RIGVM_API FRigVMExtendedExecuteContext
 	{
 		if(InSize < 0 || InSize > GetPublicData<>().RuntimeSettings.MaximumArraySize)
 		{
-			static const TCHAR OutOfBoundsFormat[] = TEXT("Array Size (%d) larger than allowed maximum (%d).\nCheck VMRuntimeSettings in class settings.");
-			GetPublicData<>().Logf(EMessageSeverity::Error, OutOfBoundsFormat, InSize, GetPublicData<>().RuntimeSettings.MaximumArraySize);
+			GetPublicData<>().Logf(EMessageSeverity::Error,
+														 TEXT("Array Size (%d) larger than allowed maximum (%d).\nCheck VMRuntimeSettings in class settings."),
+														 InSize,
+														 GetPublicData<>().RuntimeSettings.MaximumArraySize);
 			return false;
 		}
 		return true;
