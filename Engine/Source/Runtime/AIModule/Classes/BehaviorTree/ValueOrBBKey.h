@@ -181,6 +181,8 @@ struct FValueOrBBKey_Class : public FValueOrBlackboardKeyBase
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator UClass*() const { return DefaultValue; }
 
+	AIMODULE_API void SetBaseClass(UClass* NewBaseClass);
+
 protected:
 	UPROPERTY(EditAnywhere, Category = "Value")
 	TObjectPtr<UClass> DefaultValue = nullptr;
@@ -223,6 +225,8 @@ struct FValueOrBBKey_Enum : public FValueOrBlackboardKeyBase
 
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator uint8() const { return DefaultValue; }
+
+	AIMODULE_API void SetEnumType(UEnum* NewEnumType);
 
 protected:
 	UPROPERTY(EditAnywhere, Category = "Value")
@@ -382,6 +386,8 @@ struct FValueOrBBKey_Object : public FValueOrBlackboardKeyBase
 	UE_DEPRECATED_FORGAME(5.5, "Implicit conversion will be removed next version. Call GetValue instead")
 	operator UObject*() const { return DefaultValue; }
 
+	AIMODULE_API void SetBaseClass(UClass* NewBaseClass);
+
 protected:
 	UPROPERTY(EditAnywhere, Category = "Value")
 	TObjectPtr<UObject> DefaultValue = nullptr;
@@ -478,6 +484,8 @@ public:
 	AIMODULE_API FConstStructView GetValue(const UBehaviorTreeComponent* BehaviorComp) const;
 	AIMODULE_API FConstStructView GetValue(const UBlackboardComponent& Blackboard) const;
 	AIMODULE_API FConstStructView GetValue(const UBlackboardComponent* Blackboard) const;
+
+	AIMODULE_API void SetStructType(UScriptStruct* NewStructType);
 
 protected:
 	friend class FValueOrBBKeyDetails_Struct;

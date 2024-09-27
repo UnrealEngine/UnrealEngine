@@ -525,6 +525,54 @@ bool FValueOrBBKey_Vector::SerializeFromMismatchedTag(const FPropertyTag& Tag, F
 	return false;
 }
 
+void FValueOrBBKey_Class::SetBaseClass(UClass* NewBaseClass)
+{
+	if (NewBaseClass != BaseClass)
+	{
+		if (!BaseClass || !BaseClass->IsChildOf(NewBaseClass))
+		{
+			Key = NAME_None;
+			DefaultValue = nullptr;
+		}
+		BaseClass = NewBaseClass;
+	}
+}
+
+void FValueOrBBKey_Enum::SetEnumType(UEnum* NewEnumType)
+{
+	if (EnumType != NewEnumType)
+	{
+		Key = NAME_None;
+		EnumType = NewEnumType;
+		if (EnumType)
+		{
+			DefaultValue = static_cast<uint8>(EnumType->GetValueByIndex(0));
+		}
+	}
+}
+
+void FValueOrBBKey_Object::SetBaseClass(UClass* NewBaseClass)
+{
+	if (NewBaseClass != BaseClass)
+	{
+		if (!BaseClass || !BaseClass->IsChildOf(NewBaseClass))
+		{
+			Key = NAME_None;
+			DefaultValue = nullptr;
+		}
+		BaseClass = NewBaseClass;
+	}
+}
+
+void FValueOrBBKey_Struct::SetStructType(UScriptStruct* NewStructType)
+{
+	if (NewStructType != DefaultValue.GetScriptStruct())
+	{
+		DefaultValue.InitializeAs(NewStructType, nullptr);
+		Key = NAME_None;
+	}
+}
+
 #if WITH_EDITOR
 bool FValueOrBBKey_Bool::IsCompatibleType(const UBlackboardKeyType* KeyType) const
 {
