@@ -322,6 +322,7 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 			}
 			else
 			{
+				// no hosts were found
 				OutHost.Reset();
 				OutHost.Append(InHostCandidates[0]);
 				OutLatency = 0.0;
