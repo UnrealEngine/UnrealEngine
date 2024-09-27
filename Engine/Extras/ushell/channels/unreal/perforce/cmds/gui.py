@@ -10,15 +10,19 @@ from pathlib import Path
 def _check_for_existing_nt(client):
     client = client.encode()
 
-    wmic = ("wmic.exe", "process", "get", "name,commandline")
+    wmic = ("tasklist.exe", "/v", "/nh", "/fo:csv", "/fi", "imagename eq p4v.exe")
     proc = subprocess.Popen(wmic, stdout=subprocess.PIPE)
     for line in iter(proc.stdout.readline, b""):
         if b"p4v.exe" in line and client in line:
-            return True
+            ret = True
+            break
+    else:
+        ret = False
     proc.stdout.close()
     proc.wait()
+    return ret
 
-_check_for_existing = _check_for_existing_nt if os.name == "nt" else lambda x: ""
+_check_for_existing = _check_for_existing_nt if os.name == "nt" else lambda x: False
 
 
 

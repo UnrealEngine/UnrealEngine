@@ -1,6 +1,7 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
 import os
+import unreal
 import unrealcmd
 
 #-------------------------------------------------------------------------------
@@ -64,8 +65,9 @@ class Uat(unrealcmd.MultiPlatformCmd):
         if project := ue_context.get_project():
             if args[0] and not self.args.unprojected:
                 args = (*args, "-project=" + str(project.get_path()))
-            if not self.args.allscripts:
-                args = (*args, "-ScriptsForProject=" + project.get_name())
+            if ue_context.get_type() != unreal.ContextType.FOREIGN:
+                if not self.args.allscripts:
+                    args = (*args, "-ScriptsForProject=" + project.get_name())
 
         exec_context = self.get_exec_context()
         cmd = exec_context.create_runnable(cmd, *args, *self.args.uatargs)
