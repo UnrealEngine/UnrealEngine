@@ -161,17 +161,6 @@ private:
 	ERootMotionModifierState State = ERootMotionModifierState::Waiting;
 };
 
-UENUM(BlueprintType)
-enum class EWarpTargetLocationOffsetDirection : uint8
-{
-	/* Location Offset's X is target component's forward vector. */
-	TargetsForwardVector,
-	/* Location Offset's X is vector from owner to target. */
-	VectorFromTargetToOwner,
-	/* Location Offset's X is world space X. */
-	WorldSpace
-};
-
 // URootMotionModifier_Warp
 ///////////////////////////////////////////////////////////////
 
@@ -205,10 +194,6 @@ struct MOTIONWARPING_API FMotionWarpingTarget
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
 	bool bFollowComponent;
 
-	/** Direction of offset context vector */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
-	EWarpTargetLocationOffsetDirection LocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector;
-
 	/** Optional static location offset. Only relevant when the warp target is created from a component */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
 	FVector LocationOffset = FVector::ZeroVector;
@@ -217,29 +202,15 @@ struct MOTIONWARPING_API FMotionWarpingTarget
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
 	FRotator RotationOffset = FRotator::ZeroRotator;
 
-	/** Optional Actor that uses this warping target. Used for offset calculation of target transform is provided via component  */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Defaults")
-	TWeakObjectPtr<const AActor> AvatarActor;
-
-	bool bCacheForwardOffset = false;
-	FVector CachedForwardOffset = FVector::ZeroVector;
-	FVector CachedRightOffset = FVector::ZeroVector;
-	FVector CachedUpOffset = FVector::ZeroVector;
-
 	FMotionWarpingTarget()
 		: Name(NAME_None), Location(FVector::ZeroVector), Rotation(FRotator::ZeroRotator), Component(nullptr), BoneName(NAME_None), bFollowComponent(false) {}
 
 	FMotionWarpingTarget(const FName& InName, const FTransform& InTransform)
 		: Name(InName), Location(InTransform.GetLocation()), Rotation(InTransform.Rotator()), Component(nullptr), BoneName(NAME_None), bFollowComponent(false) {}
 
-	FMotionWarpingTarget(const FName& InName, const USceneComponent* InComp, FName InBoneName, bool bInbFollowComponent, EWarpTargetLocationOffsetDirection InLocationOffsetDirection = EWarpTargetLocationOffsetDirection::TargetsForwardVector, const AActor* InAvatarActor = nullptr, const FVector& InLocOffset = FVector::ZeroVector, const FRotator& InRotOffset = FRotator::ZeroRotator);
-	
-	// @TODO: Deprecate this.
 	FMotionWarpingTarget(const FName& InName, const USceneComponent* InComp, FName InBoneName, bool bInbFollowComponent, const FVector& InLocOffset = FVector::ZeroVector, const FRotator& InRotOffset = FRotator::ZeroRotator);
 
 	FTransform GetTargetTrasform() const;
-	void CacheOffset(const FTransform& InTransform);
-	void RecalculateOffset(FTransform& InTransform) const;
 
 	FORCEINLINE FVector GetLocation() const { return GetTargetTrasform().GetLocation(); }
 	FORCEINLINE FQuat GetRotation() const { return GetTargetTrasform().GetRotation(); }
@@ -248,13 +219,13 @@ struct MOTIONWARPING_API FMotionWarpingTarget
 	FORCEINLINE bool operator==(const FMotionWarpingTarget& Other) const
 	{
 		return Other.Name == Name && Other.Location.Equals(Location) && Other.Rotation.Equals(Rotation) && Other.Component == Component && Other.BoneName == BoneName && Other.bFollowComponent == bFollowComponent && 
-			Other.LocationOffsetDirection == LocationOffsetDirection && Other.LocationOffset.Equals(LocationOffset) && Other.RotationOffset.Equals(RotationOffset) && Other.AvatarActor.Get() == AvatarActor.Get();
+			Other.LocationOffset.Equals(LocationOffset) && Other.RotationOffset.Equals(RotationOffset);
 	}
 
 	FORCEINLINE bool operator!=(const FMotionWarpingTarget& Other) const
 	{
 		return Other.Name != Name || !Other.Location.Equals(Location) || !Other.Rotation.Equals(Rotation) || Other.Component != Component || Other.BoneName != BoneName || Other.bFollowComponent != bFollowComponent || 
-			Other.LocationOffsetDirection != LocationOffsetDirection || !Other.LocationOffset.Equals(LocationOffset) || !Other.RotationOffset.Equals(RotationOffset) || Other.AvatarActor.Get() != AvatarActor.Get();
+			!Other.LocationOffset.Equals(LocationOffset) || !Other.RotationOffset.Equals(RotationOffset);
 	}
 
 	static FTransform GetTargetTransformFromComponent(const USceneComponent* Comp, const FName& BoneName);
