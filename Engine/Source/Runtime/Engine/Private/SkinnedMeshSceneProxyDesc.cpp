@@ -46,7 +46,7 @@ void FSkinnedMeshSceneProxyDesc::InitializeFrom(const USkinnedMeshComponent* InC
 #if WITH_EDITORONLY_DATA
 	bClothPainting = InComponent->IsA<UDebugSkelMeshComponent>();
 #endif
-	MaterialRelevance = InComponent->GetMaterialRelevance(ERHIFeatureLevel::SM6);
+	MaterialRelevance = InComponent->GetMaterialRelevance(InComponent->GetScene()->GetFeatureLevel());
 	StreamingDistanceMultiplier = InComponent->StreamingDistanceMultiplier;
 	CapsuleIndirectShadowMinVisibility = InComponent->CapsuleIndirectShadowMinVisibility;
 	OverlayMaterialMaxDrawDistance = InComponent->OverlayMaterialMaxDrawDistance;
