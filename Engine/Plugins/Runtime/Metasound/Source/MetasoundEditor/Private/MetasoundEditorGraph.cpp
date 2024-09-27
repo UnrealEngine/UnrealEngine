@@ -2261,46 +2261,65 @@ UMetasoundEditorGraphMember* UMetasoundEditorGraph::FindMember(FGuid InMemberID)
 
 UMetasoundEditorGraphMember* UMetasoundEditorGraph::FindAdjacentMember(const UMetasoundEditorGraphMember& InMember)
 {
-	int32 IndexInArray = Inputs.IndexOfByPredicate([&](const TObjectPtr<UMetasoundEditorGraphInput>& InputMember)
+	auto CheckPredicate = [&InMember](const TObjectPtr<UMetasoundEditorGraphMember>& InGraphMember)
 	{
-		return &InMember == ToRawPtr(InputMember);
-	});
+		return &InMember == ToRawPtr(InGraphMember);
+	};
+
+	// Input
+	int32 IndexInArray = Inputs.IndexOfByPredicate(CheckPredicate);
 
 	if (INDEX_NONE != IndexInArray)
 	{
-		if (IndexInArray < (Inputs.Num() - 1))
+		if (TObjectPtr<UMetasoundEditorGraphInput> Input = FindAdjacentMemberFromSorted<UMetasoundEditorGraphInput>(Inputs, CheckPredicate))
 		{
-			return Inputs[IndexInArray + 1];
+			return Input;
 		}
-		else if (IndexInArray > 0)
+		else if (Outputs.Num() > 0)
 		{
-			return Inputs[IndexInArray - 1];
+			return Outputs[0];
 		}
-		else
+		else if (Variables.Num() > 0)
 		{
-			if (Outputs.Num() > 0)
-			{
-				return Outputs[0];
-			}
+			return Variables[0];
 		}
 
 		return nullptr;
 	}
 
-	IndexInArray = Outputs.IndexOfByPredicate([&](const TObjectPtr<UMetasoundEditorGraphOutput>& OutputMember)
-	{
-		return &InMember == ToRawPtr(OutputMember);
-	});
+	// Output
+	IndexInArray = Outputs.IndexOfByPredicate(CheckPredicate);
 
 	if (INDEX_NONE != IndexInArray)
 	{
-		if (IndexInArray < (Outputs.Num() - 1))
+		if (TObjectPtr<UMetasoundEditorGraphOutput> Output = FindAdjacentMemberFromSorted<UMetasoundEditorGraphOutput>(Outputs, CheckPredicate))
 		{
-			return Outputs[IndexInArray + 1];
+			return Output;
 		}
-		else if (IndexInArray > 0)
+		else if (Inputs.Num() > 0)
 		{
-			return Outputs[IndexInArray - 1];
+			return Inputs.Last();
+		}
+		else if (Variables.Num() > 0)
+		{
+			return Variables[0];
+		}
+
+		return nullptr;
+	}
+
+	// Variable
+	IndexInArray = Variables.IndexOfByPredicate(CheckPredicate);
+
+	if (INDEX_NONE != IndexInArray)
+	{
+		if (TObjectPtr<UMetasoundEditorGraphVariable> Variable = FindAdjacentMemberFromSorted<UMetasoundEditorGraphVariable>(Variables, CheckPredicate))
+		{
+			return Variable;
+		}
+		else if (Outputs.Num() > 0)
+		{
+			return Outputs.Last();
 		}
 		else if (Inputs.Num() > 0)
 		{

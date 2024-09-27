@@ -592,6 +592,39 @@ public:
 	UMetasoundEditorGraphMember* FindMember(FGuid InMemberID) const;
 	UMetasoundEditorGraphMember* FindAdjacentMember(const UMetasoundEditorGraphMember& InMember);
 
+private:
+	/**
+	* Sorts the incoming members by their MemberName and returns next element after sorting. Will not affect the order of the original list.
+	* @param InMembers - Members to sort
+	* @param InPredicate - Member to search for
+	* @return the adjacent member from the sorted members
+	*/
+	template<typename T>
+	TObjectPtr<T> FindAdjacentMemberFromSorted(const TArray<TObjectPtr<T>>& InMembers, TFunction<bool(const TObjectPtr<UMetasoundEditorGraphMember>&)> InPredicate)
+	{
+		auto SortMembers = [](const UMetasoundEditorGraphMember& InFirstMember, const UMetasoundEditorGraphMember& InSecondMember)
+			{
+				return InFirstMember.GetMemberName().ToString() < InSecondMember.GetMemberName().ToString();
+			};
+
+		TArray<TObjectPtr<T>> MembersCopy = InMembers;
+		MembersCopy.Sort(SortMembers);
+
+		int32 IndexInArray = MembersCopy.IndexOfByPredicate(InPredicate);
+
+		if (IndexInArray < (InMembers.Num() - 1))
+		{
+			return MembersCopy[IndexInArray + 1];
+		}
+		else if (IndexInArray > 0)
+		{
+			return MembersCopy[IndexInArray - 1];
+		}
+
+		return nullptr;
+	}
+
+public:
 	UE_DEPRECATED(5.5, "Use the associated Frontend builder and synchronize the graph remove a given member.")
 	bool RemoveMember(UMetasoundEditorGraphMember& InGraphMember) { return false; }
 
