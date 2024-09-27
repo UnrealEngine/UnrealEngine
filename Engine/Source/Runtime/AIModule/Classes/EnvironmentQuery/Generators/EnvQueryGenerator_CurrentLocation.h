@@ -2,15 +2,17 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+	#include "CoreMinimal.h"
+#endif
 #include "UObject/ObjectMacros.h"
 #include "Templates/SubclassOf.h"
 #include "EnvironmentQuery/EnvQueryContext.h"
-#include "EnvironmentQuery/EnvQueryGenerator.h"
+#include "EnvironmentQuery/Generators/EnvQueryGenerator_ProjectedPoints.h"
 #include "EnvQueryGenerator_CurrentLocation.generated.h"
 
 UCLASS(meta = (DisplayName = "Current Location"), MinimalAPI)
-class UEnvQueryGenerator_CurrentLocation : public UEnvQueryGenerator
+class UEnvQueryGenerator_CurrentLocation : public UEnvQueryGenerator_ProjectedPoints
 {
 	GENERATED_BODY()
 
