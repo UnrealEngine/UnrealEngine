@@ -255,6 +255,9 @@ struct FAssetPickerConfig
 	/** If set, view settings will be saved and loaded for the asset view using this name in ini files */
 	FString SaveSettingsName;
 
+	/** If set, will use this name for filter bar saving purposes instead of the SaveSettingsName. */
+	TOptional<FString> FilterBarSaveSettingsNameOverride;
+	
 	/** If true, the search box will gain focus when the asset picker is created */
 	bool bFocusSearchBoxWhenOpened;
 

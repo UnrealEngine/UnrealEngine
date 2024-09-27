@@ -206,6 +206,9 @@ private:
 	/** If set, view settings will be saved and loaded for the asset view using this name in ini files */
 	FString SaveSettingsName;
 
+	/** If set, uses this name for the filter bar identifier instead of the SaveSettingsName */
+	TOptional<FString> FilterBarSaveSettingsNameOverride;
+
 	/** Wether to allow renaming of items */
 	bool bAllowRename;
 };
