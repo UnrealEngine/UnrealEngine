@@ -5,7 +5,6 @@
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CommandLine.h"
-#include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "ShaderCompilerCore.h"
@@ -884,6 +883,8 @@ protected:
 			}
 		}
 #endif
+
+		FConfigCacheIni::PreInitializePlatformPlugins();
 
 		// find a set of valid target platform names (the platform DataDrivenPlatformInfo.ini file was found indicates support for the platform 
 		// exists on disk, so the TP is expected to work)

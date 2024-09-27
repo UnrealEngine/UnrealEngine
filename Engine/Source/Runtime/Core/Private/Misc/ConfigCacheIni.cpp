@@ -29,6 +29,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "Async/Async.h"
+#include "Async/ParallelFor.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Logging/MessageLog.h"
 #include "Misc/TransactionallySafeRWLock.h"
@@ -6422,6 +6423,45 @@ void FConfigCacheIni::AsyncInitializeConfigForPlatforms()
 #endif
 #endif
 
+void FConfigCacheIni::PreInitializePlatformPlugins()
+{
+#if ALLOW_OTHER_PLATFORM_CONFIG
+#if WITH_EDITOR
+
+	const TMap<FName, FDataDrivenPlatformInfo>& AllPlatformInfos = FDataDrivenPlatformInfoRegistry::GetAllPlatformInfos();
+
+	TArray<FName> PlatformNames;
+	TArray<FDataDrivenPlatformInfo> PlatformInfos;
+	AllPlatformInfos.GetKeys(PlatformNames);
+
+	ParallelFor(PlatformNames.Num(), [PlatformNames, AllPlatformInfos](int32 Index)
+	{
+		FName PlatformName = PlatformNames[Index];
+
+		// if we have the editor and we are using -game
+		// only need to instantiate the current platform 
+		if (IsRunningGame())
+		{
+			if (PlatformName != FPlatformProperties::IniPlatformName())
+			{
+				return;
+			}
+		}
+
+		const FDataDrivenPlatformInfo* Info = AllPlatformInfos.Find(PlatformName);
+
+		if (Info->bEnabledForUse)
+		{
+			// Calling ForPlatform will invoke AddPluginToBranches on any pending 
+			// plugins found for this platform's config. We do this beforehand on
+			// worker threads to speed up platform initialization.
+			FConfigCacheIni::ForPlatform(PlatformName);
+		}
+	}, /*bForceSingleThread*/ false);
+
+#endif
+#endif
+}
 
 FConfigCacheIni* FConfigCacheIni::ForPlatform(FName PlatformName)
 {
@@ -6448,29 +6488,39 @@ FConfigCacheIni* FConfigCacheIni::ForPlatform(FName PlatformName)
 	}
 #endif
 
-	// protect against other threads clearing the array, or two threads trying to read in a missing platform at the same time
-	FScopeLock Lock(&ConfigForPlatformLock);
-	FConfigCacheIni* PlatformConfig = ConfigForPlatform.FindRef(PlatformName);
+	FConfigCacheIni* PlatformConfig = nullptr;
+	TArray<FName> PendingModificationPlugins;
 
-	// read any missing platform configs now, on demand (this will happen when WITH_EDITOR is 0)
-	if (PlatformConfig == nullptr)
 	{
-		double Start = FPlatformTime::Seconds();
-		
-		PlatformConfig = ConfigForPlatform.Add(PlatformName, new FConfigCacheIni(EConfigCacheType::Temporary, PlatformName, true /* bInGloballyRegistered */));
-		FConfigContext Context = FConfigContext::ReadIntoConfigSystem(PlatformConfig, PlatformName.ToString());
-		InitializeKnownConfigFiles(Context);
+		// protect against other threads clearing the array, or two threads trying to read in a missing platform at the same time
+		FScopeLock Lock(&ConfigForPlatformLock);
 
-		UE_LOG(LogConfig, Display, TEXT("Read in platform %s ini files took %.2f seconds"), *PlatformName.ToString(), FPlatformTime::Seconds() - Start);
+		PlatformConfig = ConfigForPlatform.FindRef(PlatformName);
+
+		// read any missing platform configs now, on demand (this will happen when WITH_EDITOR is 0)
+		if (PlatformConfig == nullptr)
+		{
+			double Start = FPlatformTime::Seconds();
+
+			PlatformConfig = ConfigForPlatform.Add(PlatformName, new FConfigCacheIni(EConfigCacheType::Temporary, PlatformName, true /* bInGloballyRegistered */));
+			FConfigContext Context = FConfigContext::ReadIntoConfigSystem(PlatformConfig, PlatformName.ToString());
+			InitializeKnownConfigFiles(Context);
+
+			UE_LOG(LogConfig, Display, TEXT("Read in platform %s ini files took %.2f seconds"), *PlatformName.ToString(), FPlatformTime::Seconds() - Start);
+		}
+
+		PendingModificationPlugins = MoveTemp(PlatformConfig->PendingModificationPlugins);
+		PlatformConfig->PendingModificationPlugins.Empty();
 	}
 
-	for (FName PluginName : PlatformConfig->PendingModificationPlugins)
 	{
-		// delayed plugin injection
-		PlatformConfig->AddPluginToBranches(PluginName, nullptr);
+		for (FName PluginName : PendingModificationPlugins)
+		{
+			// delayed plugin injection
+			PlatformConfig->AddPluginToBranches(PluginName, nullptr);
+		}
 	}
-	PlatformConfig->PendingModificationPlugins.Empty();
-	
+
 	return PlatformConfig;
 
 #else

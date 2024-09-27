@@ -1885,6 +1885,12 @@ public:
 	static CORE_API void AddPluginToAllBranches(FName PluginName, FConfigModificationTracker* ModificationTracker=nullptr);
 	static CORE_API void RemoveTagFromAllBranches(FName Tag, FConfigModificationTracker* ModificationTracker=nullptr);
 
+	/**
+	* Initializes configs and plugins for every supported platform on worker threads. This function can be
+	* called prior to normal platform initialization to speed up the full initialization process.
+	*/
+	static CORE_API void PreInitializePlatformPlugins();
+
 private:
 #if WITH_EDITOR
 	/** We only auto-initialize other platform configs in the editor to not slow down programs like ShaderCOmpileWorker */
