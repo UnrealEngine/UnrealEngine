@@ -104,9 +104,9 @@ FAutoConsoleVariableRef CVarVisualizeLumenSceneHiResSurface(
 
 static TAutoConsoleVariable<int32> CVarVisualizeLumenSceneSurfaceCacheFeedback(
 	TEXT("r.Lumen.Visualize.SurfaceCacheFeedback"),
-	1,
+	0,
 	TEXT("Whether visualization should write surface cache feedback requests into the feedback buffer."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
+	ECVF_RenderThreadSafe
 );
 
 int32 GVisualizeLumenSceneTraceRadianceCache = 0;

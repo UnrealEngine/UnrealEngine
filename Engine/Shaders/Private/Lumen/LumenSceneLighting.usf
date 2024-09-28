@@ -110,9 +110,9 @@ uint GetPriorityBucketIndex(FLumenCardData Card, FLumenCardPageData CardPage, ui
 	// FramesSinceLastUpdated >= 1
 	uint FramesSinceLastUpdated = SurfaceCacheUpdateFrameIndex - LastLightingUpdateFrameIndex;
 
-	bool bNearAnyFrustum = false;
 	float UpdateSpeed = 1.0f;
 	{
+		bool bNearAnyFrustum = false;
 		float DistanceFromViewer = 100000000.0f;
 
 		for (uint ViewIndex = 0; ViewIndex < NumCameraOrigins; ViewIndex++)
@@ -145,34 +145,26 @@ uint GetPriorityBucketIndex(FLumenCardData Card, FLumenCardPageData CardPage, ui
 		}
 
 		UpdateSpeed = 1.0f / (1.0f + max(DistanceFromViewer * FirstClipmapWorldExtentRcp, 0.0f));
+
+		// Speedup updates for card pages near frustum
+		if (bNearAnyFrustum)
+		{
+			UpdateSpeed *= 2.0f;
+		}
 	}
 
 	// Update speed based on the feedback
-	bool bActiveHighResPage = false;
 	#if SURFACE_CACHE_FEEDBACK
 	{
-		const uint LastUsedFrameIndex = CardPageLastUsedBuffer[CardPageIndex];
 		const uint LastUsedHighResFrameIndex = CardPageHighResLastUsedBuffer[CardPageIndex];
-		const uint LastUsedCombinedFrameIndex = max(LastUsedFrameIndex, LastUsedHighResFrameIndex);
 
-		FramesSinceLastUpdated = LastUsedCombinedFrameIndex > LastLightingUpdateFrameIndex ? LastUsedCombinedFrameIndex - LastLightingUpdateFrameIndex : 1;
-
-		if (LastUsedHighResFrameIndex >= LastLightingUpdateFrameIndex)
+		// Override update rate for cards used recently
+		if (LastUsedHighResFrameIndex + 2 >= SurfaceCacheUpdateFrameIndex && LastUsedHighResFrameIndex <= SurfaceCacheUpdateFrameIndex)
 		{
-			bActiveHighResPage = true;
+			UpdateSpeed = 2.0f;
 		}
 	}
 	#endif
-
-	// Boost update speed based on the visibility and feedback
-	if (bActiveHighResPage)
-	{
-		UpdateSpeed *= 4.0f;
-	}
-	else if (bNearAnyFrustum)
-	{
-		UpdateSpeed *= 2.0f;
-	}
 
 	if (LastLightingUpdateFrameIndex == 0)
 	{
