@@ -114,6 +114,9 @@ public:
 
 	FLayerDragDropOp(TSharedPtr<IDraggableItem> InOwningStack)
 	{
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+		MouseCursor = EMouseCursor::GrabHandClosed;
+#endif
 		OwningStack = InOwningStack;
 		DecoratorWidget = SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("Graph.ConnectorFeedback.Border"))

@@ -272,6 +272,9 @@ public:
 	// the payloads are NOT cleared and still hold on their value
 	// return the array of Id of the removed nodes
 	TArray<FNodeId> RemoveNode(FNodeId RemovedNodeId);
+	
+	// Move node from one position to another
+	void MoveNode(FNodeId InNodeId, FNodeId DstParentId, int32 InSiblingIndex);
 
 	// Traverser Utility
 	using FNodeVisitor = void (*)(FNodeId InNodeId, int32 InDepth, int32 InSiblingNum, const FPayload& InPayload);
@@ -627,7 +630,7 @@ struct FMaterialLayersFunctions : public FMaterialLayersFunctionsRuntimeData
 	ENGINE_API bool	 CanRemoveLayerNode(FLayerNodeId InNodeId) const;
 	ENGINE_API void	 RemoveLayerNodeAt(FLayerNodeId InNodeId);
 
-	ENGINE_API void MoveLayerNode(FLayerNodeId InNodeId, FLayerNodeId DstParentId, int32 InSiblingIndex = -1);
+	ENGINE_API void MoveLayerNode(FLayerNodeId InNodeId, FLayerNodeId DstParentId, int32 InSiblingIndex, bool bShouldDuplicate);
 
 #endif // WITH_EDITOR
 

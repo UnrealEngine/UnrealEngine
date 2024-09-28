@@ -60,16 +60,6 @@
 
 #define LOCTEXT_NAMESPACE "MaterialSubstrateTree"
 
-
-FString CreateNodeKeyForBackgroundParameter(const FString& InNodeKeyBase)
-{
-	return FString(InNodeKeyBase + TEXT("_BackgroundParameter"));
-}
-bool IsNodeKeyForBackgroundParameter(const FString InNodeKey)
-{
-	return (InNodeKey.Find(TEXT("_BackgroundParameter")) >= 0);
-}
-
 /// ===========================================================================================================
 /// SMaterialSubstrateItem Methods
 /// ===========================================================================================================
@@ -210,10 +200,38 @@ TOptional<EItemDropZone> SMaterialSubstrateTreeItem::CanAcceptDrop(const FDragDr
 {
 	TSharedPtr<FLayerDragDropOp> LayerDragDropOperation = DragDropEvent.GetOperationAs<FLayerDragDropOp>();
 	TSharedPtr<FAssetDragDropOp> AssetDragDropOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
-	if (LayerDragDropOperation.IsValid())
+
+	
+	// Drop above or below could CREATE a new layer node:
+	int32 TargetNodeId = StackParameterData->ParameterInfo.Index;
+	int32 ParentNodeId = Tree->FunctionInstance->GetNodeParent(TargetNodeId);
+	auto ChildrenNodeId = Tree->FunctionInstance->GetNodeChildren(ParentNodeId);
+	int32 SiblingIdx = -1;
+	bool FoundTarget = ChildrenNodeId.Find(TargetNodeId, SiblingIdx);
+	const int LastSiblingIdx = ChildrenNodeId.Num() - 1;
+	
+	if (LayerDragDropOperation.IsValid() && LayerDragDropOperation->OwningStack.IsValid())
 	{
-		// PREVENT LAYER DRAG FOR NOW
-		//return DropZone;
+		TSharedPtr<SMaterialSubstrateTreeItem> LayerBeingDraggedPtr = StaticCastWeakPtr<SMaterialSubstrateTreeItem>(LayerDragDropOperation->OwningStack).Pin();
+		int32 SourceNodeId = LayerBeingDraggedPtr->StackParameterData->ParameterInfo.Index;
+		
+		int32 SourceDepth = Tree->FunctionInstance->GetNodeDepth(SourceNodeId);
+		int32 DestDepth = Tree->FunctionInstance->GetNodeDepth(TargetNodeId);
+		
+		// Allow layers at same depth to be moved
+		if (SourceDepth == DestDepth)
+		{
+			// Allow dropping above items or below last item (sibling index 0)
+			if (DropZone == EItemDropZone::AboveItem || ((SiblingIdx == 0) && DropZone == EItemDropZone::BelowItem))
+			{
+				return DropZone;
+			}
+		}
+		// else if a Mat Attribute layer is dragged and dropped Onto a Mat Eval layer, we allow it
+		else if (SourceDepth > DestDepth && DropZone == EItemDropZone::OntoItem)
+		{
+			return DropZone;
+		}
 	}
 	else if (AssetDragDropOperation.IsValid())
 	{
@@ -232,13 +250,6 @@ TOptional<EItemDropZone> SMaterialSubstrateTreeItem::CanAcceptDrop(const FDragDr
 				HasBlendFuncAsset = true;
 			}
 		}
-
-		// Drop above or below could CREATE a new layer node:
-		int32 TargetNodeId = StackParameterData->ParameterInfo.Index;
-		int32 ParentNodeId = Tree->FunctionInstance->GetNodeParent(TargetNodeId);
-		auto ChildrenNodeId = Tree->FunctionInstance->GetNodeChildren(ParentNodeId);
-		int32 SiblingIdx = -1;
-		bool FoundTarget = ChildrenNodeId.Find(TargetNodeId, SiblingIdx);
 
 		switch (DropZone)
 		{
@@ -281,11 +292,76 @@ FReply SMaterialSubstrateTreeItem::OnLayerDrop(const FDragDropEvent& DragDropEve
 	FScopedTransaction Transaction(NSLOCTEXT("UnrealEd", "MoveLayer", "Move Layer"));
 	Tree->FunctionInstanceHandle->NotifyPreChange();
 	bIsHoveredDragTarget = false;
-	TSharedPtr<FLayerDragDropOp> ArrayDropOp = DragDropEvent.GetOperationAs< FLayerDragDropOp >();
+	TSharedPtr<FLayerDragDropOp> LayerDragDropOp = DragDropEvent.GetOperationAs< FLayerDragDropOp >();
 	TSharedPtr<SMaterialSubstrateTreeItem> LayerPtr = nullptr;
-	if (ArrayDropOp.IsValid() && ArrayDropOp->OwningStack.IsValid())
+	if (LayerDragDropOp.IsValid() && LayerDragDropOp->OwningStack.IsValid())
 	{
-		LayerPtr = StaticCastWeakPtr<SMaterialSubstrateTreeItem>(ArrayDropOp->OwningStack).Pin();
+		LayerPtr = StaticCastWeakPtr<SMaterialSubstrateTreeItem>(LayerDragDropOp->OwningStack).Pin();
+		if (LayerPtr.IsValid())
+		{
+			LayerPtr->bIsBeingDragged = false;
+			TSharedPtr<FSortedParamData> SourcePropertyData = LayerPtr->StackParameterData;
+			TSharedPtr<FSortedParamData> DestPropertyData = StackParameterData;
+			if (SourcePropertyData.IsValid() && DestPropertyData.IsValid())
+			{
+				int32 SourceNodeId = SourcePropertyData->ParameterInfo.Index;
+				int32 DestNodeId = DestPropertyData->ParameterInfo.Index;
+				
+				bool bShouldDuplicate = (DragDropEvent.GetModifierKeys().IsShiftDown() || DragDropEvent.GetModifierKeys().IsControlDown());
+				
+				if (SourceNodeId != DestNodeId || bShouldDuplicate)
+				{
+					int32 SourceParent = Tree->FunctionInstance->GetNodeParent(SourceNodeId);
+					int32 DestParent = Tree->FunctionInstance->GetNodeParent(DestNodeId);
+
+					int32 DestSiblingIdx = -1;
+					int32 SrcSiblingIdx = -1;
+					auto ChildrenNodeId = Tree->FunctionInstance->GetNodeChildren(DestParent);
+
+					ChildrenNodeId.Find(DestNodeId, DestSiblingIdx);
+					ChildrenNodeId.Find(SourceNodeId, SrcSiblingIdx);
+
+					//  Adjust the sibling index if the node is being moved within the same parent
+					if (DropZone == EItemDropZone::BelowItem)
+					{
+						// only allowed to go below first index (or lowest in UI view)
+						DestSiblingIdx = 0;
+					}
+					else if (DropZone == EItemDropZone::AboveItem)
+					{
+						if (SourceParent == DestParent)
+						{
+							// If the original index was before the target index, adjust the target index
+							if (DestSiblingIdx < SrcSiblingIdx || bShouldDuplicate)
+							{
+								++DestSiblingIdx;
+							}
+						}
+						else
+						// if coming from a different parent (moving attribute from one Mat Eval to another)
+						{
+							++DestSiblingIdx;
+						}
+					}
+					else if (DropZone == EItemDropZone::OntoItem)
+					{
+						int32 SourceDepth = Tree->FunctionInstance->GetNodeDepth(SourceNodeId);
+						int32 DestDepth = Tree->FunctionInstance->GetNodeDepth(DestNodeId);
+						check (SourceDepth > DestDepth)
+
+						// if a material attr layer is dropped on to a mat eval layer, we add it to the end (top) of it's children
+						DestSiblingIdx = ChildrenNodeId.Num() - 1;
+						DestParent = DestNodeId;
+					}
+					
+					Tree->FunctionInstance->MoveLayerNode(SourceNodeId, DestParent, DestSiblingIdx, bShouldDuplicate);
+					Tree->FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+					Tree->CreateGroupsWidget();
+					Tree->RequestTreeRefresh();
+				}
+			}
+			return FReply::Handled();
+		}
 	}
 	else
 	{
@@ -375,64 +451,9 @@ FReply SMaterialSubstrateTreeItem::OnLayerDrop(const FDragDropEvent& DragDropEve
 			{
 				return FReply::Handled();
 			}
-			
-		}
-		return FReply::Unhandled();
-	}
-	
-	if (!LayerPtr.IsValid())
-	{
-		return FReply::Unhandled();
-	}
-	
-	LayerPtr->bIsBeingDragged = false;
-	TSharedPtr<FSortedParamData> SwappingPropertyData = LayerPtr->StackParameterData;
-	TSharedPtr<FSortedParamData> SwappablePropertyData = StackParameterData;
-	if (SwappingPropertyData.IsValid() && SwappablePropertyData.IsValid())
-	{
-		if (SwappingPropertyData != SwappablePropertyData)
-		{
-			int32 OriginalIndex = SwappingPropertyData->ParameterInfo.Index;
-			if (SwappingPropertyData->ParameterInfo.Association == EMaterialParameterAssociation::BlendParameter)
-			{
-				OriginalIndex++;
-			}
-
-			int32 NewIndex = SwappablePropertyData->ParameterInfo.Index;
-			if (SwappablePropertyData->ParameterInfo.Association == EMaterialParameterAssociation::BlendParameter)
-			{
-				NewIndex++;
-			}
-
-			if (OriginalIndex != NewIndex)
-			{
-				if (Tree->MaterialEditorInstance->GetMaterialInterface()->IsA<UMaterialInstanceConstant>())
-				{
-					UMaterialInstanceConstant* MaterialConstant = Cast<UMaterialInstanceConstant>(Tree->MaterialEditorInstance->GetMaterialInterface());
-					MaterialConstant->SwapLayerParameterIndices(OriginalIndex, NewIndex);	
-				}
-				
-
-				// Need to save the moving and target expansion states before swapping
-				const bool bOriginalSwappableExpansion = IsItemExpanded();
-				const bool bOriginalSwappingExpansion = LayerPtr->IsItemExpanded();
-
-				TArray<void*> StructPtrs;
-				Tree->FunctionInstanceHandle->AccessRawData(StructPtrs);
-				FMaterialLayersFunctions* MaterialLayersFunctions = static_cast<FMaterialLayersFunctions*>(StructPtrs[0]);
-				MaterialLayersFunctions->MoveBlendedLayer(OriginalIndex, NewIndex);
-
-				Tree->OnExpansionChanged(SwappablePropertyData, bOriginalSwappingExpansion);
-				Tree->OnExpansionChanged(SwappingPropertyData, bOriginalSwappableExpansion);
-				Tree->FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-				Tree->CreateGroupsWidget();
-				Tree->RequestTreeRefresh();
-				Tree->SetParentsExpansionState();
-			}
 		}
 	}
-
-	return FReply::Handled();
+	return FReply::Unhandled();
 }
 
 
@@ -507,9 +528,7 @@ void SMaterialSubstrateTreeItem::Construct(const FArguments& InArgs, const TShar
 		
 	EHorizontalAlignment ValueAlignment = HAlign_Left;
 
-	bool bIsBackgroundItem = IsNodeKeyForBackgroundParameter(StackParameterData->NodeKey);
-	bool bCanReorderLayer = !(bIsBackgroundItem || StackParameterData->ParameterInfo.Index == 0);
-	bool bCanAppendSubLayer = Tree->FunctionInstance->CanAppendLayerNode(StackParameterData->ParameterInfo.Index) && !bIsBackgroundItem;
+	bool bCanAppendSubLayer = Tree->FunctionInstance->CanAppendLayerNode(StackParameterData->ParameterInfo.Index);
 		
 // STACK --------------------------------------------------
 	if (StackParameterData->StackDataType == EStackDataType::Stack)
@@ -701,17 +720,16 @@ void SMaterialSubstrateTreeItem::Construct(const FArguments& InArgs, const TShar
 					
 					];
 		}
-		if (bCanReorderLayer)
-		{
-			MainStack->AddSlot()
-				.HAlign(HAlign_Center)
-				.VAlign(VAlign_Center)
-				.Padding(2.5f, 0)
-				.AutoWidth()
-				[
-					FMaterialPropertyHelpers::MakeStackReorderHandle(SharedThis(this))
-				];
-		}
+		
+		MainStack->AddSlot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.Padding(2.5f, 0)
+			.AutoWidth()
+			[
+				FMaterialPropertyHelpers::MakeStackReorderHandle(SharedThis(this))
+			];
+		
 
 		if (bCanAppendSubLayer)
 		{

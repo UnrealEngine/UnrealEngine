@@ -18681,6 +18681,91 @@ FLayerNodeIdArray FMaterialLayersFunctionsTree::RemoveNode(FNodeId RemovedNodeId
 	return RemovedIds;
 }
 
+void FMaterialLayersFunctionsTree::MoveNode(FNodeId InNodeId, FNodeId DstParentId, int32 InSiblingIndex)
+{
+	if (InNodeId == InvalidId || InNodeId == DstParentId)
+    {
+        return;
+    }
+
+    FNode* NodeToMove = GetNode(InNodeId);
+    FNodeId OldParentId = NodeToMove->Parent;
+
+    FNode* OldParentNode = GetNode(OldParentId);
+	FNodeId PrevSiblingId = GetSiblingHeadId(InNodeId);
+	
+	// If this node is the head child, update the parent's ChildrenHead
+    if (PrevSiblingId == InNodeId)
+    {
+        // 1. Detach the node from its old parent
+    	if (OldParentNode)
+        {
+            OldParentNode->ChildrenHead = NodeToMove->NextSibling;
+        }
+        else
+        {
+            Root = NodeToMove->NextSibling;
+        }
+    }
+    else
+    // Otherwise, find the previous sibling and update its NextSibling
+	 {
+        while (PrevSiblingId != InvalidId && GetNode(PrevSiblingId)->NextSibling != InNodeId)
+        {
+            PrevSiblingId = GetNode(PrevSiblingId)->NextSibling;
+        }
+
+        if (PrevSiblingId != InvalidId)
+        {
+            // Previous sibling found, update its NextSibling to skip the node being moved
+            GetNode(PrevSiblingId)->NextSibling = NodeToMove->NextSibling;
+        }
+    }
+
+    // 2. Update the node's parent to the new parent
+    NodeToMove->Parent = DstParentId;
+	NodeToMove->NextSibling = InvalidId; // Reset the NextSibling for now
+	
+	FNode* NewParentNode = GetNode(DstParentId);
+	FNodeId SiblingHead = NewParentNode ? NewParentNode->ChildrenHead : Root;
+	
+	// 3. Insert the node at the given sibling index
+	if (InSiblingIndex <= 0 || SiblingHead == InvalidId)
+	{
+		// Insert as the first child if the index is 0 or if there are no children
+		NodeToMove->NextSibling = SiblingHead;
+		if (NewParentNode)
+		{
+			NewParentNode->ChildrenHead = InNodeId;
+		}
+		else
+		{
+			// this is the first depth level with no parent, we set the root in this case
+			Root = InNodeId;
+		}
+	}
+	else
+	{
+		// Insert after the specified sibling index
+		PrevSiblingId = SiblingHead;
+		int32 CurrentIndex = 0;
+
+		// Traverse to find the sibling at InSiblingIndex - 1 (previous sibling)
+		while (PrevSiblingId != InvalidId && CurrentIndex < InSiblingIndex - 1)
+		{
+			PrevSiblingId = GetNode(PrevSiblingId)->NextSibling;
+			++CurrentIndex;
+		}
+
+		// Insert the node after the previous sibling
+		if (PrevSiblingId != InvalidId)
+		{
+			NodeToMove->NextSibling = GetNode(PrevSiblingId)->NextSibling;
+			GetNode(PrevSiblingId)->NextSibling = InNodeId;
+		}
+	}
+}
+
 FString FMaterialLayersFunctionsTree::Log(FString InTab) const
 {
 	FString NewLine = TEXT("\r\n");
@@ -19688,9 +19773,22 @@ void FMaterialLayersFunctions::RemoveLayerNodeAt(FLayerNodeId InNodeId)
 	
 
 
-void FMaterialLayersFunctions::MoveLayerNode(FLayerNodeId InNodeId, FLayerNodeId DstParentId, int32 InSiblingIndex)
+void FMaterialLayersFunctions::MoveLayerNode(FLayerNodeId InNodeId, FLayerNodeId DstParentId, int32 InSiblingIndex, bool bShouldDuplicate)
 {
-
+	if (bShouldDuplicate)
+	{
+		// create new layer function and blend function copies
+		FLayerNodeId NewNode = AppendLayerNode(DstParentId, InSiblingIndex);
+		FLayerNodePayload SourcePayload = GetNodePayload(InNodeId);
+		FLayerNodePayload DestPayload = GetNodePayload(NewNode);
+		Layers[DestPayload.Layer] = DuplicateObject<UMaterialFunctionInterface>(Layers[SourcePayload.Layer], nullptr);
+		Blends[DestPayload.Blend] = DuplicateObject<UMaterialFunctionInterface>(Blends[SourcePayload.Blend], nullptr);
+		EditorOnly.LayerNames[DestPayload.Layer] = EditorOnly.LayerNames[SourcePayload.Layer];
+	}
+	else
+	{
+		Tree.MoveNode(InNodeId, DstParentId, InSiblingIndex);
+	}
 }
 
 #endif // WITH_EDITOR

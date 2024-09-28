@@ -1914,17 +1914,11 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 				[
 					SNew(SComboButton)
 						.ContentPadding(0.f)
-						.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
-						.HasDownArrow(false)
+						.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("StatusBar.StatusBarEllipsisComboButton"))
+						.HasDownArrow(true)
 						.MenuContent()
 						[
 							DetailViewOptions.MakeWidget()
-						]
-						.ButtonContent()
-						[
-							SNew(SImage)
-							.ColorAndOpacity(FSlateColor::UseForeground())
-							.Image(FAppStyle::GetBrush( "PropertyEditor.VerticalDottedLine"))
 						]
 				];
 			
