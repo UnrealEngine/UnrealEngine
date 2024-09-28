@@ -118,7 +118,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForStruct(UScriptStruct* InStruc
 	};
 
 	// duplicate all properties from the struct to the wrapper object
-	FField** LinkToProperty = &WrapperClass->ChildProperties;
+	FField::FLinkedListBuilder PropertyListBuilder(&WrapperClass->ChildProperties);
 
 	for (TFieldIterator<FProperty> PropertyIt(InStruct); PropertyIt; ++PropertyIt)
 	{
@@ -145,8 +145,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForStruct(UScriptStruct* InStruc
 			}
 		}
 
-		*LinkToProperty = NewProperty;
-		LinkToProperty = &(*LinkToProperty)->Next;
+		PropertyListBuilder.Append(*NewProperty);
 	}
 
 	// Update the class
@@ -428,7 +427,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 	WrapperClass->SetMetaData(TEXT("DisplayName"), TEXT("RigVM Node"));
 
 	// create properties - one for each pin to inspect
-	FField** LinkToProperty = &WrapperClass->ChildProperties;
+	FField::FLinkedListBuilder PropertyListBuilder(&WrapperClass->ChildProperties);
 
 	for(URigVMPin* Pin : PinsToInspect)
 	{
@@ -532,8 +531,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 
 		Property->SetMetaData(TEXT("Category"), TEXT("Nodes"));
 
-		*LinkToProperty = Property;
-		LinkToProperty = &(*LinkToProperty)->Next;
+		PropertyListBuilder.Append(*Property);
 	}
 
 	// Update the class

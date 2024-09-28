@@ -1,0 +1,129 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+#include "Misc/AssertionMacros.h"
+
+template<typename InElementType, InElementType* InElementType::* NextLink>
+struct TLinkedListBuilderNextLinkCustom
+{
+	using ElementType = InElementType;
+
+	FORCEINLINE static ElementType** GetNextPtr(ElementType& Element)
+	{
+		return &(Element.*NextLink);
+	}
+};
+
+template<typename InElementType>
+struct TLinkedListBuilderNextLinkDefault
+{
+	using ElementType = InElementType;
+
+	FORCEINLINE static ElementType** GetNextPtr(ElementType& Element)
+	{
+		return &(Element.Next);
+	}
+};
+
+/**
+ * Single linked list builder
+ */
+template<typename InElementType, typename InLinkAccessor = TLinkedListBuilderNextLinkDefault<InElementType>>
+struct TLinkedListBuilder
+{
+public:
+	using ElementType = InElementType;
+	using LinkAccessor = InLinkAccessor;
+
+	UE_NONCOPYABLE(TLinkedListBuilder);
+
+	explicit TLinkedListBuilder(ElementType** ListStartPtr) :
+		StartPtr(ListStartPtr),
+		EndPtr(ListStartPtr)
+	{
+		check(ListStartPtr);
+	}
+
+	// Move builder back to start and prepare for overwriting
+	// It only changes state of builder, use NullTerminate() to mark list as empty!
+	FORCEINLINE void Restart()
+	{
+		EndPtr = StartPtr;
+	}
+
+	// Append element and mark it as last
+	FORCEINLINE void Append(ElementType& Element)
+	{
+		*EndPtr = &Element;
+		EndPtr = LinkAccessor::GetNextPtr(Element);
+		GetNextRef(Element) = nullptr;
+	}
+
+	FORCEINLINE void Remove(ElementType& Element)
+	{
+		ElementType** PrevIt = StartPtr;
+		for (ElementType* It = *StartPtr; It; It = GetNext(*It))
+		{
+			if (It == &Element)
+			{
+				ElementType*& ElementNextRef = GetNextRef(Element);
+				*PrevIt = ElementNextRef;
+				ElementNextRef = nullptr;
+				break;
+			}
+
+			PrevIt = &It;
+		}
+	}
+
+	// Mark end of the list
+	FORCEINLINE void NullTerminate()
+	{
+		*EndPtr = nullptr;
+	}
+
+	FORCEINLINE void MoveToEnd()
+	{
+		for (ElementType* It = *StartPtr; It; It = GetNext(*It))
+		{
+			EndPtr = LinkAccessor::GetNextPtr(*It);
+		}
+	}
+
+	FORCEINLINE bool MoveToNext()
+	{
+		if (*EndPtr)
+		{
+			EndPtr = LinkAccessor::GetNextPtr(**EndPtr);
+			return true;
+		}
+
+		return false;
+	}
+
+	FORCEINLINE ElementType* GetNext(ElementType& Element) const
+	{
+		return GetNextRef(Element);
+	}
+
+	FORCEINLINE ElementType* GetListStart() const
+	{
+		return *StartPtr;
+	}
+
+	FORCEINLINE ElementType* GetListEnd() const
+	{
+		return *EndPtr;
+	}
+
+private:
+	FORCEINLINE ElementType*& GetNextRef(ElementType& Element) const
+	{
+		return *LinkAccessor::GetNextPtr(Element);
+	}
+
+	ElementType** StartPtr;
+	ElementType** EndPtr;
+};

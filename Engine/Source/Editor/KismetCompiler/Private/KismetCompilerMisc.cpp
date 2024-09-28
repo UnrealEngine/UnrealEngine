@@ -2478,7 +2478,6 @@ FKismetFunctionContext::FKismetFunctionContext(FCompilerResultsLog& InMessageLog
 	, EntryPoint(nullptr)
 	, Function(nullptr)
 	, NewClass(InNewClass)
-	, LastFunctionPropertyStorageLocation(nullptr)
 	, MessageLog(InMessageLog)
 	, Schema(InSchema)
 	, bIsUbergraph(false)

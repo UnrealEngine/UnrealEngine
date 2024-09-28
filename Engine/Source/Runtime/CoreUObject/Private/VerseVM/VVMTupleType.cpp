@@ -81,12 +81,11 @@ UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Sc
 #endif
 
 	// Generate properties
-	FField** PrevProperty = &UeStruct->ChildProperties;
+	FField::FLinkedListBuilder PropertyListBuilder(&UeStruct->ChildProperties);
 	for (uint32 Index = 0; Index < NumElements; ++Index)
 	{
 		FProperty* FieldProperty = Environment->CreateProperty(Context, Scope, UeStruct, FUtf8String::Printf("Elem%d", Index), GetElementTypes()[Index].Get(), true);
-		*PrevProperty = FieldProperty;
-		PrevProperty = &FieldProperty->Next;
+		PropertyListBuilder.Append(*FieldProperty);
 	}
 
 	// Finalize struct

@@ -347,6 +347,8 @@ class UField : public UObject
 	 */
 	COREUOBJECT_API virtual void SetAssociatedFField(FField* InField);
 #endif // WITH_EDITORONLY_DATA
+
+	using FLinkedListBuilder = TLinkedListBuilder<UField>;
 };
 
 #if USTRUCT_FAST_ISCHILDOF_IMPL == USTRUCT_ISCHILDOF_STRUCTARRAY

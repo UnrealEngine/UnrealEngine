@@ -1410,7 +1410,7 @@ void FKismetCompilerContext::CreateClassVariablesFromBlueprint()
 	}
 }
 
-void FKismetCompilerContext::CreatePropertiesFromList(UStruct* Scope, FField**& PropertyStorageLocation, TIndirectArray<FBPTerminal>& Terms, EPropertyFlags PropertyFlags, bool bPropertiesAreLocal, bool bPropertiesAreParameters)
+void FKismetCompilerContext::CreatePropertiesFromList(UStruct* Scope, FField::FLinkedListBuilder& PropertyListBuilder, TIndirectArray<FBPTerminal>& Terms, EPropertyFlags PropertyFlags, bool bPropertiesAreLocal, bool bPropertiesAreParameters)
 {
 	for (FBPTerminal& Term : Terms)
 	{
@@ -1498,8 +1498,7 @@ void FKismetCompilerContext::CreatePropertiesFromList(UStruct* Scope, FField**& 
 			}
 			
 			// Link this object to the tail of the list (so properties remain in the desired order)
-			*PropertyStorageLocation = NewProperty;
-			PropertyStorageLocation = &(NewProperty->Next);
+			PropertyListBuilder.Append(*NewProperty);
 
 			Term.AssociatedVarProperty = NewProperty;
 			Term.SetVarTypeLocal(bPropertiesAreLocal);
@@ -1557,86 +1556,81 @@ void FKismetCompilerContext::CreatePropertiesFromList(UStruct* Scope, FField**& 
 	}
 }
 
-template <typename TFieldType>
-static void SwapElementsInSingleLinkedList(TFieldType* & PtrToFirstElement, TFieldType* & PtrToSecondElement)
-{
-	check(PtrToFirstElement && PtrToSecondElement);
-	TFieldType* TempSecond = PtrToSecondElement;
-	TFieldType* TempSecondNext = PtrToSecondElement->Next;
-
-	if (PtrToFirstElement->Next == PtrToSecondElement)
-	{
-		PtrToSecondElement->Next = PtrToFirstElement;
-	}
-	else
-	{
-		PtrToSecondElement->Next = PtrToFirstElement->Next;
-		PtrToSecondElement = PtrToFirstElement;
-	}
-
-	PtrToFirstElement->Next = TempSecondNext;
-	PtrToFirstElement = TempSecond;
-}
-
-void FKismetCompilerContext::CreateParametersForFunction(FKismetFunctionContext& Context, UFunction* ParameterSignature, FField**& FunctionPropertyStorageLocation)
+void FKismetCompilerContext::CreateParametersForFunction(FKismetFunctionContext& Context, UFunction* ParameterSignature, FField::FLinkedListBuilder& PropertyListBuilder)
 {
 	const bool bArePropertiesLocal = true;
-	CreatePropertiesFromList(Context.Function, FunctionPropertyStorageLocation, Context.Parameters, CPF_Parm|CPF_BlueprintVisible | CPF_BlueprintReadOnly, bArePropertiesLocal, /*bPropertiesAreParameters=*/ true);
-	CreatePropertiesFromList(Context.Function, FunctionPropertyStorageLocation, Context.Results, CPF_Parm | CPF_OutParm, bArePropertiesLocal, /*bPropertiesAreParameters=*/ true);
+	CreatePropertiesFromList(Context.Function, PropertyListBuilder, Context.Parameters, CPF_Parm | CPF_BlueprintVisible | CPF_BlueprintReadOnly, bArePropertiesLocal, /*bPropertiesAreParameters=*/ true);
+	CreatePropertiesFromList(Context.Function, PropertyListBuilder, Context.Results, CPF_Parm | CPF_OutParm, bArePropertiesLocal, /*bPropertiesAreParameters=*/ true);
 
 	//MAKE SURE THE PARAMETERS ORDER MATCHES THE OVERRIDEN FUNCTION
 	if (ParameterSignature)
 	{
-		FField** CurrentFieldStorageLocation = &Context.Function->ChildProperties;
-		for (TFieldIterator<FProperty> SignatureIt(ParameterSignature); SignatureIt && ((SignatureIt->PropertyFlags & CPF_Parm) != 0); ++SignatureIt)
+		// copy all fields before reordering them
+		TArray<FField*> SortedFields;
+		for (FField* FieldIt = PropertyListBuilder.GetListStart(); FieldIt; FieldIt = PropertyListBuilder.GetNext(*FieldIt))
+		{
+			SortedFields.Add(FieldIt);
+		}
+
+		// sort to match signature using property names
+		int32 SortFieldIdx = 0;
+		for (TFieldIterator<FProperty> SignatureIt(ParameterSignature); SignatureIt && ((SignatureIt->PropertyFlags & CPF_Parm) != 0); ++SignatureIt, ++SortFieldIdx)
 		{
 			const FName WantedName = SignatureIt->GetFName();
-			if (!*CurrentFieldStorageLocation || (WantedName != (*CurrentFieldStorageLocation)->GetFName()))
-			{
-				//Find Field with the proper name
-				FField** FoundFieldStorageLocation = *CurrentFieldStorageLocation ? &((*CurrentFieldStorageLocation)->Next) : nullptr;
-				while (FoundFieldStorageLocation && *FoundFieldStorageLocation && (WantedName != (*FoundFieldStorageLocation)->GetFName()))
-				{
-					FoundFieldStorageLocation = &((*FoundFieldStorageLocation)->Next);
-				}
+			bool bFoundMatch = false;
 
-				if (FoundFieldStorageLocation && *FoundFieldStorageLocation)
+			if (SortFieldIdx < SortedFields.Num())
+			{
+				FField* SortFieldIt = SortedFields[SortFieldIdx];
+				if (SortFieldIt->GetFName() != WantedName)
 				{
-					// swap the found field and OverridenIt
-					SwapElementsInSingleLinkedList(*CurrentFieldStorageLocation, *FoundFieldStorageLocation); //FoundFieldStorageLocation points now a random element 
+					for (int32 MatchIdx = SortFieldIdx + 1; MatchIdx < SortedFields.Num(); MatchIdx++)
+					{
+						if (SortedFields[MatchIdx]->GetFName() == WantedName)
+						{
+							SortedFields.Swap(MatchIdx, SortFieldIdx);
+							bFoundMatch = true;
+							break;
+						}
+					}
 				}
 				else
 				{
-					MessageLog.Error(
-						*FText::Format(
-							LOCTEXT("WrongParameterOrder_ErrorFmt", "Cannot order parameters {0} in function {1}."),
-							FText::FromName(WantedName),
-							FText::FromString(Context.Function->GetName())
-						).ToString()
-					);
-					break;
+					bFoundMatch = true;
 				}
 			}
 
-			// Ensure that the 'CPF_UObjectWrapper' flag is propagated through to new parameters, so that wrapper types like 'TSubclassOf' can be preserved if the compiled UFunction is ever nativized.
-			if (SignatureIt->HasAllPropertyFlags(CPF_UObjectWrapper))
+			if (bFoundMatch)
 			{
-				CastFieldChecked<FProperty>(*CurrentFieldStorageLocation)->SetPropertyFlags(CPF_UObjectWrapper);
+				// Ensure that the 'CPF_UObjectWrapper' flag is propagated through to new parameters, so that wrapper types like 'TSubclassOf' can be preserved if the compiled UFunction is ever nativized.
+				if (SignatureIt->HasAllPropertyFlags(CPF_UObjectWrapper))
+				{
+					CastFieldChecked<FProperty>(SortedFields[SortFieldIdx])->SetPropertyFlags(CPF_UObjectWrapper);
+				}
 			}
-
-			CurrentFieldStorageLocation = &((*CurrentFieldStorageLocation)->Next);
+			else
+			{
+				MessageLog.Error(
+					*FText::Format(
+						LOCTEXT("WrongParameterOrder_ErrorFmt", "Cannot order parameters {0} in function {1}."),
+						FText::FromName(WantedName),
+						FText::FromString(Context.Function->GetName())
+					).ToString()
+				);
+				break;
+			}
 		}
-		FunctionPropertyStorageLocation = CurrentFieldStorageLocation;
 
-		// There is no guarantee that CurrentFieldStorageLocation points the last parameter's next. We need to ensure that.
-		while (*FunctionPropertyStorageLocation)
+		// rebuild list with new order
+		PropertyListBuilder.Restart();
+		for (int32 Idx = 0; Idx < SortedFields.Num(); Idx++)
 		{
-			FunctionPropertyStorageLocation = &((*FunctionPropertyStorageLocation)->Next);
+			PropertyListBuilder.Append(*SortedFields[Idx]);
 		}
 	}
 }
 
-void FKismetCompilerContext::CreateLocalVariablesForFunction(FKismetFunctionContext& Context, FField**& FunctionPropertyStorageLocation)
+void FKismetCompilerContext::CreateLocalVariablesForFunction(FKismetFunctionContext& Context, FField::FLinkedListBuilder& PropertyListBuilder)
 {
 	ensure(Context.IsEventGraph() || !Context.EventGraphLocals.Num());
 	ensure(!Context.IsEventGraph() || !Context.Locals.Num() || !UsePersistentUberGraphFrame());
@@ -1646,11 +1640,11 @@ void FKismetCompilerContext::CreateLocalVariablesForFunction(FKismetFunctionCont
 	{
 		const bool bArePropertiesLocal = true;
 
-		CreatePropertiesFromList(Context.Function, FunctionPropertyStorageLocation, Context.Locals, CPF_None, bArePropertiesLocal, /*bPropertiesAreParameters=*/ true);
+		CreatePropertiesFromList(Context.Function, PropertyListBuilder, Context.Locals, CPF_None, bArePropertiesLocal, /*bPropertiesAreParameters=*/ true);
 
 		if (bPersistentUberGraphFrame)
 		{
-			CreatePropertiesFromList(Context.Function, FunctionPropertyStorageLocation, Context.EventGraphLocals, CPF_None, bArePropertiesLocal, true);
+			CreatePropertiesFromList(Context.Function, PropertyListBuilder, Context.EventGraphLocals, CPF_None, bArePropertiesLocal, true);
 		}
 
 		// Create debug data for variable reads/writes
@@ -1691,37 +1685,36 @@ void FKismetCompilerContext::CreateLocalVariablesForFunction(FKismetFunctionCont
 	// Class
 	{
 		int32 PropertySafetyCounter = 100000;
-		FField** ClassPropertyStorageLocation = &(NewClass->ChildProperties);
-		while (*ClassPropertyStorageLocation != NULL)
+		FField::FLinkedListBuilder ClassPropertyListBuilder(&NewClass->ChildProperties);
+
+		while (ClassPropertyListBuilder.MoveToNext())
 		{
 			if (--PropertySafetyCounter == 0)
 			{
 				checkf(false, TEXT("Property chain is corrupted;  The most likely causes are multiple properties with the same name.") );
 			}
-
-			ClassPropertyStorageLocation = &((*ClassPropertyStorageLocation)->Next);
 		}
 
 		const bool bArePropertiesLocal = false;
 		const EPropertyFlags UbergraphHiddenVarFlags = CPF_Transient | CPF_DuplicateTransient;
 		if (!bPersistentUberGraphFrame)
 		{
-			CreatePropertiesFromList(NewClass, ClassPropertyStorageLocation, Context.EventGraphLocals, UbergraphHiddenVarFlags, bArePropertiesLocal);
+			CreatePropertiesFromList(NewClass, ClassPropertyListBuilder, Context.EventGraphLocals, UbergraphHiddenVarFlags, bArePropertiesLocal);
 		}
 
 		// Handle level actor references
 		const EPropertyFlags LevelActorReferenceVarFlags = CPF_None/*CPF_Edit*/;
-		CreatePropertiesFromList(NewClass, ClassPropertyStorageLocation, Context.LevelActorReferences, LevelActorReferenceVarFlags, false);
+		CreatePropertiesFromList(NewClass, ClassPropertyListBuilder, Context.LevelActorReferences, LevelActorReferenceVarFlags, false);
 	}
 }
 
-void FKismetCompilerContext::CreateUserDefinedLocalVariablesForFunction(FKismetFunctionContext& Context, FField**& FunctionPropertyStorageLocation)
+void FKismetCompilerContext::CreateUserDefinedLocalVariablesForFunction(FKismetFunctionContext& Context, FField::FLinkedListBuilder& PropertyListBuilder)
 {
 	// Create local variables from the Context entry point
 	for (int32 i = 0; i < Context.EntryPoint->LocalVariables.Num(); ++i)
 	{
 		FBPVariableDescription& Variable = Context.EntryPoint->LocalVariables[Context.EntryPoint->LocalVariables.Num() - (i + 1)];
-		FProperty* NewProperty = CreateUserDefinedLocalVariableForFunction(Variable, Context.Function, NewClass, FunctionPropertyStorageLocation, Schema, MessageLog);
+		FProperty* NewProperty = CreateUserDefinedLocalVariableForFunction(Variable, Context.Function, NewClass, PropertyListBuilder, Schema, MessageLog);
 
 		if (NewProperty != NULL)
 		{
@@ -1733,15 +1726,14 @@ void FKismetCompilerContext::CreateUserDefinedLocalVariablesForFunction(FKismetF
 	}
 }
 
-FProperty* FKismetCompilerContext::CreateUserDefinedLocalVariableForFunction(const FBPVariableDescription& Variable, UFunction* Function, UBlueprintGeneratedClass* OwningClass, FField**& FunctionPropertyStorageLocation, const UEdGraphSchema_K2* Schema, FCompilerResultsLog& MessageLog)
+FProperty* FKismetCompilerContext::CreateUserDefinedLocalVariableForFunction(const FBPVariableDescription& Variable, UFunction* Function, UBlueprintGeneratedClass* OwningClass, FField::FLinkedListBuilder& PropertyListBuilder, const UEdGraphSchema_K2* Schema, FCompilerResultsLog& MessageLog)
 {
 	FProperty* NewProperty = FKismetCompilerUtilities::CreatePropertyOnScope(Function, Variable.VarName, Variable.VarType, OwningClass, CPF_None, Schema, MessageLog);
 	
 	if(NewProperty)
 	{
 		// Link this object to the tail of the list (so properties remain in the desired order)
-		*FunctionPropertyStorageLocation = NewProperty;
-		FunctionPropertyStorageLocation = &(NewProperty->Next);
+		PropertyListBuilder.Append(*NewProperty);
 		
 		NewProperty->SetPropertyFlags((EPropertyFlags)Variable.PropertyFlags);
 		NewProperty->SetMetaData(TEXT("FriendlyName"), *Variable.FriendlyName);
@@ -2472,14 +2464,14 @@ void FKismetCompilerContext::PrecompileFunction(FKismetFunctionContext& Context,
 			}
 		}
 
-		FField** FunctionPropertyStorageLocation = &(Context.Function->ChildProperties);
+		FField::FLinkedListBuilder FunctionPropertyListBuilder(&(Context.Function->ChildProperties));
 
 		// Create input/output parameter variables, this must occur before registering nets so that the properties are in place
-		CreateParametersForFunction(Context, ParentFunction ? ParentFunction : OverridenFunction, FunctionPropertyStorageLocation);
+		CreateParametersForFunction(Context, ParentFunction ? ParentFunction : OverridenFunction, FunctionPropertyListBuilder);
 
 		if(bImmediatelyGenerateLocals)
 		{
-			CreateLocalsAndRegisterNets(Context, FunctionPropertyStorageLocation);
+			CreateLocalsAndRegisterNets(Context, FunctionPropertyListBuilder);
 		}
 		else
 		{
@@ -2504,7 +2496,6 @@ void FKismetCompilerContext::PrecompileFunction(FKismetFunctionContext& Context,
 			MessageLog.Warning(*LOCTEXT("WrongAccessSpecifier_Error", "Wrong access specifier @@").ToString(), Context.EntryPoint);
 		}
 
-		Context.LastFunctionPropertyStorageLocation = FunctionPropertyStorageLocation;
 		Context.Function->FunctionFlags |= (EFunctionFlags)Context.GetNetFlags();
 		
 		// Parameter list needs to be linked before signatures are compared. 
@@ -3912,12 +3903,12 @@ void FKismetCompilerContext::DetermineNodeExecLinks(UEdGraphNode* SourceNode, TM
 	}
 }
 
-void FKismetCompilerContext::CreateLocalsAndRegisterNets(FKismetFunctionContext& Context, FField**& FunctionPropertyStorageLocation)
+void FKismetCompilerContext::CreateLocalsAndRegisterNets(FKismetFunctionContext& Context, FField::FLinkedListBuilder& PropertyListBuilder)
 {
 	BP_SCOPED_COMPILER_EVENT_STAT(EKismetCompilerStats_CreateLocalsAndRegisterNets);
 
 	// Create any user defined variables, this must occur before registering nets so that the properties are in place
-	CreateUserDefinedLocalVariablesForFunction(Context, FunctionPropertyStorageLocation);
+	CreateUserDefinedLocalVariablesForFunction(Context, PropertyListBuilder);
 
 	check(Context.IsValid());
 	//@TODO: Prune pure functions that don't have any consumers
@@ -3954,7 +3945,7 @@ void FKismetCompilerContext::CreateLocalsAndRegisterNets(FKismetFunctionContext&
 	CastingUtils::RegisterImplicitCasts(Context);
 
 	// Create net variable declarations
-	CreateLocalVariablesForFunction(Context, FunctionPropertyStorageLocation);
+	CreateLocalVariablesForFunction(Context, PropertyListBuilder);
 }
 
 void FKismetCompilerContext::VerifyValidOverrideEvent(const UEdGraph* Graph)
@@ -4984,7 +4975,10 @@ void FKismetCompilerContext::CompileFunctions(EInternalCompilerFlags InternalFla
 			if (FunctionList[i].IsValid())
 			{
 				FKismetFunctionContext& Context = FunctionList[i];
-				CreateLocalsAndRegisterNets(Context, Context.LastFunctionPropertyStorageLocation);
+				FField::FLinkedListBuilder PropertyListBuilder(&(Context.Function->ChildProperties));
+				PropertyListBuilder.MoveToEnd();
+
+				CreateLocalsAndRegisterNets(Context, PropertyListBuilder);
 			}
 		}
 	}

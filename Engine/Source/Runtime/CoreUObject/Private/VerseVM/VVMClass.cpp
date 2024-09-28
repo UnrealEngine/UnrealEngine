@@ -496,7 +496,6 @@ void VClass::CreateShapeForUStruct(Verse::FAllocationContext Context, TFunction<
 		}
 	}
 
-	FField** PrevProperty = &UeClassOrStruct->ChildProperties;
 	VShape::FieldsMap Fields;
 	for (uint32 Index = 0; Index < Constructor->NumEntries; ++Index)
 	{
@@ -693,8 +692,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 	AttributeElements.Emplace(0, FAttributeElement(UeClassOrStruct));
 
 	// Populate shape and class members
-	FField** PrevProperty = &UeClassOrStruct->ChildProperties;
-	CreateShapeForUStruct(Context, [this, Environment, &Context, UeClassOrStruct, &PrevProperty, &AttributeElements](VConstructor::VEntry& Entry, int32 Index) {
+	CreateShapeForUStruct(Context, [this, Environment, &Context, UeClassOrStruct, &AttributeElements](VConstructor::VEntry& Entry, int32 Index) {
 		// Create the property
 		bool bHasAttributes = AttributeIndices && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
 		FProperty* FieldProperty = Environment->CreateProperty(Context, GetScope(), UeClassOrStruct, Entry.Name.Get()->AsStringView(), Entry.Type.Get(), Entry.bNative || bHasAttributes);
@@ -709,8 +707,10 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		AttributeElements.Emplace(1 + Index, FAttributeElement(FieldProperty));
 
 		// Link the newly created property to the property list
-		*PrevProperty = FieldProperty;
-		PrevProperty = &FieldProperty->Next;
+		FField::FLinkedListBuilder PropertyListBuilder(&UeClassOrStruct->ChildProperties);
+		PropertyListBuilder.MoveToEnd();
+		PropertyListBuilder.Append(*FieldProperty);
+
 		return FieldProperty;
 	});
 

@@ -7,6 +7,7 @@ Field.h: Declares FField property system fundamentals
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/LinkedListBuilder.h"
 #include "Containers/Map.h"
 #include "Containers/StringFwd.h"
 #include "Containers/UnrealString.h"
@@ -952,6 +953,8 @@ public:
 
 	/** Generates a name for a Field of a given type. Each generated name is unique in the current runtime */
 	static COREUOBJECT_API FName GenerateFFieldName(FFieldVariant InOwner, FFieldClass* InClass);
+
+	using FLinkedListBuilder = TLinkedListBuilder<FField>;
 };
 
 // Support for casting between different FFIeld types

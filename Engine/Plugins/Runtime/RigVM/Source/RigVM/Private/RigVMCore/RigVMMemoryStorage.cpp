@@ -563,10 +563,10 @@ URigVMMemoryStorageGeneratorClass* URigVMMemoryStorageGeneratorClass::CreateStor
 	Class->MemoryType = InMemoryType;
 
 	// Generate properties by iterating
-	FField** LinkToProperty = &Class->ChildProperties;
+	FField::FLinkedListBuilder PropertyListBuilder(&Class->ChildProperties);
 	for(const FRigVMPropertyDescription& PropertyDescription : InProperties)
 	{
-		FProperty* CachedProperty = AddProperty(Class, PropertyDescription, LinkToProperty);
+		FProperty* CachedProperty = AddProperty(Class, PropertyDescription, PropertyListBuilder);
 		check(CachedProperty);
 	}
 
@@ -674,21 +674,14 @@ FRigVMMemoryStatistics URigVMMemoryStorageGeneratorClass::GetStatistics() const
 	return Statistics;
 }
 
-FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGeneratorClass* InClass, const FRigVMPropertyDescription& InProperty, FField** LinkToProperty)
+FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGeneratorClass* InClass, const FRigVMPropertyDescription& InProperty, FField::FLinkedListBuilder& PropertyListBuilder)
 {
 	UClass *SuperClass = URigVMMemoryStorage::StaticClass();
 	
 	check(InClass);
 	check(InClass->GetSuperClass() == SuperClass);
 
-	if(LinkToProperty == nullptr)
-	{
-		LinkToProperty = &InClass->ChildProperties;
-	}
-	while (*LinkToProperty != nullptr)
-	{
-		LinkToProperty = &(*LinkToProperty)->Next;
-	}
+	PropertyListBuilder.MoveToEnd();
 
 	FProperty* Result = nullptr;
 	if(InProperty.Property)
@@ -698,7 +691,7 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 		check(NewProperty);
 
 		Result = NewProperty;
-		*LinkToProperty = NewProperty;
+		PropertyListBuilder.Append(*Result);
 	}
 	else
 	{
@@ -861,7 +854,7 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 
 		// store the property in the cached list
 		InClass->LinkedProperties.Add(Result);
-		(*LinkToProperty) = Result;
+		PropertyListBuilder.Append(*Result);
 	}
 
 	return Result;

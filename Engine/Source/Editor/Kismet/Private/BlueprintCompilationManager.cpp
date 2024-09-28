@@ -2968,8 +2968,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 	// This is a version of PrecompileFunction that does not require 'terms' and graph cloning:
 	const auto MakeFunction = [Ret, ParentClass, Schema, BP, &MessageLog, &OutSkeletonFixupData]
 		(	FName FunctionNameFName, 
-			UField**& InCurrentFieldStorageLocation, 
-			FField**& InCurrentParamStorageLocation, 
+			UField::FLinkedListBuilder& UFieldListBuilder,
 			EFunctionFlags InFunctionFlags, 
 			const TArray<UK2Node_FunctionResult*>& ReturnNodes, 
 			const TArray<UEdGraphPin*>& InputPins,
@@ -2987,8 +2986,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 					
 		Ret->AddFunctionToFunctionMap(NewFunction, NewFunction->GetFName());
 
-		*InCurrentFieldStorageLocation = NewFunction;
-		InCurrentFieldStorageLocation = &NewFunction->Next;
+		UFieldListBuilder.Append(*NewFunction);
 
 		if(bIsStaticFunction)
 		{
@@ -3029,7 +3027,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 			}
 		}
 		
-		InCurrentParamStorageLocation = &NewFunction->ChildProperties;
+		FField::FLinkedListBuilder PropertyListBuilder(&NewFunction->ChildProperties);
 
 		// params:
 		if(ParentFn || SignatureOverride)
@@ -3042,8 +3040,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 				check(ClonedParam);
 				ClonedParam->PropertyFlags |= CPF_BlueprintVisible|CPF_BlueprintReadOnly;
 				ClonedParam->Next = nullptr;
-				*InCurrentParamStorageLocation = ClonedParam;
-				InCurrentParamStorageLocation = &ClonedParam->Next;
+				PropertyListBuilder.Append(*ClonedParam);
 			}
 			UMetaData::CopyMetadata(SignatureFn, NewFunction);
 		}
@@ -3112,8 +3109,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 							} );
 						}
 
-						*InCurrentParamStorageLocation = Param;
-						InCurrentParamStorageLocation = &Param->Next;
+						PropertyListBuilder.Append(*Param);
 					}
 				}
 			}
@@ -3143,8 +3139,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 										Param->PropertyFlags |= CPF_ReturnParm;
 									}
 									Param->PropertyFlags |= CPF_Parm|CPF_OutParm;
-									*InCurrentParamStorageLocation = Param;
-									InCurrentParamStorageLocation = &Param->Next;
+									PropertyListBuilder.Append(*Param);
 								}
 							}
 						}
@@ -3163,7 +3158,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 
 
 	// helpers:
-	const auto AddFunctionForGraphs = [Schema, &MessageLog, ParentClass, Ret, BP, MakeFunction, &CompilerContext](const TCHAR* FunctionNamePostfix, const TArray<UEdGraph*>& Graphs, UField**& InCurrentFieldStorageLocation, bool bIsStaticFunction, bool bAreDelegateGraphs)
+	const auto AddFunctionForGraphs = [Schema, &MessageLog, ParentClass, Ret, BP, MakeFunction, &CompilerContext](const TCHAR* FunctionNamePostfix, const TArray<UEdGraph*>& Graphs, UField::FLinkedListBuilder& UFieldListBuilder, bool bIsStaticFunction, bool bAreDelegateGraphs)
 	{
 		for( const UEdGraph* Graph : Graphs )
 		{
@@ -3176,11 +3171,9 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 				UK2Node_FunctionEntry* EntryNode = EntryNodes[0];
 				FName NewFunctionName = (EntryNode->CustomGeneratedFunctionName != NAME_None) ? EntryNode->CustomGeneratedFunctionName : Graph->GetFName();
 
-				FField** CurrentParamStorageLocation = nullptr;
 				UFunction* NewFunction = MakeFunction(
 					FName(*(NewFunctionName.ToString() + FunctionNamePostfix)), 
-					InCurrentFieldStorageLocation, 
-					CurrentParamStorageLocation, 
+					UFieldListBuilder, 
 					(EFunctionFlags)(EntryNode->GetFunctionFlags() & ~FUNC_Native),
 					ReturnNodes, 
 					EntryNode->Pins,
@@ -3191,6 +3184,9 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 
 				if(NewFunction)
 				{
+					FField::FLinkedListBuilder PropertyListBuilder(&NewFunction->ChildProperties);
+					PropertyListBuilder.MoveToEnd();
+
 					if(bAreDelegateGraphs)
 					{
 						NewFunction->FunctionFlags |= FUNC_Delegate;
@@ -3199,7 +3195,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 					// locals:
 					for( const FBPVariableDescription& BPVD : EntryNode->LocalVariables )
 					{
-						if(FProperty* LocalVariable = FKismetCompilerContext::CreateUserDefinedLocalVariableForFunction(BPVD, NewFunction, Ret, CurrentParamStorageLocation, Schema, MessageLog) )
+						if(FProperty* LocalVariable = FKismetCompilerContext::CreateUserDefinedLocalVariableForFunction(BPVD, NewFunction, Ret, PropertyListBuilder, Schema, MessageLog) )
 						{
 							LocalVariable->SetFlags(RF_Transient);
 						}
@@ -3216,8 +3212,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 							{
 								Param->SetFlags(RF_Transient);
 								Param->PropertyFlags |= CPF_Parm;
-								*CurrentParamStorageLocation = Param;
-								CurrentParamStorageLocation = &Param->Next;
+								PropertyListBuilder.Append(*Param);
 							}
 						}
 						
@@ -3249,17 +3244,14 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 
 
 	auto RetChildrenScope = MutableView(Ret->Children);
-	UField** CurrentFieldStorageLocation = ToRawPtr(RetChildrenScope);
+	UField::FLinkedListBuilder UFieldListBuilder(ToRawPtr(RetChildrenScope));
 	
 	// Helper function for making UFunctions generated for 'event' nodes, e.g. custom event and timelines
-	const auto MakeEventFunction = [&CurrentFieldStorageLocation, MakeFunction, Schema]( FName InName, EFunctionFlags ExtraFnFlags, const TArray<UEdGraphPin*>& InputPins, const TArray< TSharedPtr<FUserPinInfo> >& UserPins, UFunction* InSourceFN, bool bInCallInEditor, bool bIsDeprecated, const FString& DeprecationMessage, FKismetUserDeclaredFunctionMetadata* UserDefinedMetaData = nullptr)
+	const auto MakeEventFunction = [&UFieldListBuilder, MakeFunction, Schema]( FName InName, EFunctionFlags ExtraFnFlags, const TArray<UEdGraphPin*>& InputPins, const TArray< TSharedPtr<FUserPinInfo> >& UserPins, UFunction* InSourceFN, bool bInCallInEditor, bool bIsDeprecated, const FString& DeprecationMessage, FKismetUserDeclaredFunctionMetadata* UserDefinedMetaData = nullptr)
 	{
-		FField** CurrentParamStorageLocation = nullptr;
-
 		UFunction* NewFunction = MakeFunction(
 			InName, 
-			CurrentFieldStorageLocation, 
-			CurrentParamStorageLocation, 
+			UFieldListBuilder, 
 			ExtraFnFlags|FUNC_BlueprintCallable|FUNC_BlueprintEvent,
 			TArray<UK2Node_FunctionResult*>(), 
 			InputPins,
@@ -3296,7 +3288,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 		}
 	};
 
-	const auto CreateDelegateProxyFunctions = [Ret, &CompilerContext](UField**& InCurrentFieldStorageLocation)
+	const auto CreateDelegateProxyFunctions = [Ret, &CompilerContext](UField::FLinkedListBuilder& UFieldListBuilder)
 	{
 		for (const auto& DelegateInfo : CompilerContext.ConvertibleDelegates)
 		{
@@ -3313,8 +3305,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 
 			NewFunction->FunctionFlags &= ~(FUNC_Delegate | FUNC_MulticastDelegate);
 
-			*InCurrentFieldStorageLocation = NewFunction;
-			InCurrentFieldStorageLocation = &NewFunction->Next;
+			UFieldListBuilder.Append(*NewFunction);
 		}
 	};
 
@@ -3329,7 +3320,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 	}
 
 	// link in delegate signatures, variables will reference these 
-	AddFunctionForGraphs(HEADER_GENERATED_DELEGATE_SIGNATURE_SUFFIX, BP->DelegateSignatureGraphs, CurrentFieldStorageLocation, false, true);
+	AddFunctionForGraphs(HEADER_GENERATED_DELEGATE_SIGNATURE_SUFFIX, BP->DelegateSignatureGraphs, UFieldListBuilder, false, true);
 
 	// handle event entry ponts (mostly custom events) - this replaces
 	// the skeleton compile pass CreateFunctionStubForEvent call:
@@ -3408,17 +3399,14 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 		CompilerContext.NewClass = OriginalNewClass;
 	}
 
-	UField* Iter = Ret->Children;
-	while(Iter)
-	{
-		CurrentFieldStorageLocation = &Iter->Next;
-		Iter = Iter->Next;
-	}
+	// keeping for compat, is this still needed?
+	UFieldListBuilder.Restart();
+	UFieldListBuilder.MoveToEnd();
 	
-	CreateDelegateProxyFunctions(CurrentFieldStorageLocation);
+	CreateDelegateProxyFunctions(UFieldListBuilder);
 
-	AddFunctionForGraphs(TEXT(""), BP->FunctionGraphs, CurrentFieldStorageLocation, BPTYPE_FunctionLibrary == BP->BlueprintType, false);
-	AddFunctionForGraphs(TEXT(""), CompilerContext.GeneratedFunctionGraphs, CurrentFieldStorageLocation, BPTYPE_FunctionLibrary == BP->BlueprintType, false);
+	AddFunctionForGraphs(TEXT(""), BP->FunctionGraphs, UFieldListBuilder, BPTYPE_FunctionLibrary == BP->BlueprintType, false);
+	AddFunctionForGraphs(TEXT(""), CompilerContext.GeneratedFunctionGraphs, UFieldListBuilder, BPTYPE_FunctionLibrary == BP->BlueprintType, false);
 
 	// Add interface functions, often these are added by normal detection of implemented functions, but they won't be
 	// if the interface is added but the function is not implemented:
@@ -3437,19 +3425,16 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 				}
 			}
 
-			AddFunctionForGraphs(TEXT(""), BPID.Graphs, CurrentFieldStorageLocation, BPTYPE_FunctionLibrary == BP->BlueprintType, false);
+			AddFunctionForGraphs(TEXT(""), BPID.Graphs, UFieldListBuilder, BPTYPE_FunctionLibrary == BP->BlueprintType, false);
 
 			for (TFieldIterator<UFunction> FunctionIt(InterfaceClass, EFieldIteratorFlags::ExcludeSuper); FunctionIt; ++FunctionIt)
 			{
 				UFunction* Fn = *FunctionIt;
 			
-				FField** CurrentParamStorageLocation = nullptr;
-
 				// Note that MakeFunction will early out if the function was created above:
 				MakeFunction(
 					Fn->GetFName(), 
-					CurrentFieldStorageLocation, 
-					CurrentParamStorageLocation, 
+					UFieldListBuilder, 
 					Fn->FunctionFlags & ~FUNC_Native, 
 					TArray<UK2Node_FunctionResult*>(), 
 					TArray<UEdGraphPin*>(),

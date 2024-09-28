@@ -49,7 +49,6 @@ public:
 
 	UFunction* Function;
 	UBlueprintGeneratedClass* NewClass;
-	FField** LastFunctionPropertyStorageLocation;
 
 	// Linear execution schedule
 	TArray<UEdGraphNode*> LinearExecutionList;
