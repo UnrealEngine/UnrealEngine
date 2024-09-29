@@ -1115,6 +1115,8 @@ protected:
 	virtual int32 StaticComponentMask(int32 Vector, FName ParameterName, bool bDefaultR, bool bDefaultG, bool bDefaultB, bool bDefaultA) override;
 	virtual const FMaterialLayersFunctions* GetMaterialLayers() override;
 
+	virtual void FeedbackMaterialLayersInstancedGraphFromCompilation(const FMaterialLayersFunctions* InLayers) override;
+
 	virtual bool GetStaticBoolValue(int32 BoolIndex, bool& bSucceeded) override;
 
 	virtual int32 StaticTerrainLayerWeight(FName ParameterName, int32 Default, bool bTextureArray = false) override;

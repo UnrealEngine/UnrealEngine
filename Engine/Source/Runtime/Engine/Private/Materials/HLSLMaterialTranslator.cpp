@@ -8778,6 +8778,17 @@ const FMaterialLayersFunctions* FHLSLMaterialTranslator::GetMaterialLayers()
 	return StaticParameters.bHasMaterialLayers ? &CachedMaterialLayers : nullptr;
 }
 
+void FHLSLMaterialTranslator::FeedbackMaterialLayersInstancedGraphFromCompilation(const FMaterialLayersFunctions* InLayers)
+{
+	if (InLayers && StaticParameters.bHasMaterialLayers)
+	{
+		if (Material)
+		{
+			Material->FeedbackMaterialLayersInstancedGraphFromCompilation(InLayers);
+		}
+	}
+}
+
 bool FHLSLMaterialTranslator::GetStaticBoolValue(int32 BoolIndex, bool& bSucceeded)
 {
 	bSucceeded = true;

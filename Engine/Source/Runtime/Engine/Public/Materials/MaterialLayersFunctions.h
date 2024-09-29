@@ -13,6 +13,7 @@
 class FArchive;
 class FShaderKeyGenerator;
 struct FMaterialLayersFunctions;
+class UMaterialExpressionMaterialFunctionCall;
 
 UENUM()
 enum class EMaterialLayerLinkState : uint8
@@ -343,6 +344,24 @@ struct TStructOpsTypeTraits<FMaterialLayersFunctionsTree>
 	};
 };
 
+USTRUCT() 
+struct FMaterialLayersFunctionsRuntimeGraphCache
+{
+	GENERATED_BODY()
+
+
+	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> LayerCallers;
+	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> BlendCallers;
+
+#if WITH_EDITOR
+	FMaterialExpressionCollection								ExpressionCollection;
+
+	TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>> NodeMaterialGraphExpressions;
+	TArray<TObjectPtr<UMaterial>>								NodePreviewMaterials;
+#endif
+};
+
+
 USTRUCT()
 struct FMaterialLayersFunctionsRuntimeData
 {
@@ -358,12 +377,17 @@ struct FMaterialLayersFunctionsRuntimeData
 	UPROPERTY()
 	FMaterialLayersFunctionsTree Tree;
 
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+	mutable TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> RuntimeGraphCache;
+#endif
+
 	FMaterialLayersFunctionsRuntimeData() = default;
 	FMaterialLayersFunctionsRuntimeData(const FMaterialLayersFunctionsRuntimeData& Rhs)
 		: Layers(Rhs.Layers)
 		, Blends(Rhs.Blends)
 #if ENABLE_MATERIAL_LAYER_PROTOTYPE
 		, Tree(Rhs.Tree)
+		, RuntimeGraphCache(Rhs.RuntimeGraphCache)
 #endif
 	{}
 
@@ -375,6 +399,7 @@ struct FMaterialLayersFunctionsRuntimeData
 		Blends = Rhs.Blends;
 #if ENABLE_MATERIAL_LAYER_PROTOTYPE
 		Tree = Rhs.Tree;
+		RuntimeGraphCache = Rhs.RuntimeGraphCache;
 #endif
 		return *this;
 	}
@@ -389,6 +414,7 @@ struct FMaterialLayersFunctionsRuntimeData
 		Blends.Empty();
 #if ENABLE_MATERIAL_LAYER_PROTOTYPE
 		Tree.Empty();
+		RuntimeGraphCache.Reset();
 #endif
 	}
 
@@ -631,6 +657,10 @@ struct FMaterialLayersFunctions : public FMaterialLayersFunctionsRuntimeData
 	ENGINE_API void	 RemoveLayerNodeAt(FLayerNodeId InNodeId);
 
 	ENGINE_API void MoveLayerNode(FLayerNodeId InNodeId, FLayerNodeId DstParentId, int32 InSiblingIndex, bool bShouldDuplicate);
+
+	// Cached preview material can be generated directly from the embedded runtime graph cache struct
+	// Return such a material for the specific node if available, nullptr otherwise
+	ENGINE_API UMaterial* GetRuntimeNodePreviewMaterial(FLayerNodeId InNodeId) const;
 
 #endif // WITH_EDITOR
 

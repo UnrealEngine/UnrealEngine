@@ -8495,15 +8495,21 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 	const TArray<UMaterialFunctionInterface*>& Blends = GetBlends();
 	const TArray<bool>& LayerStates = GetLayerStates();
 
+	if (!LayersTree->RuntimeGraphCache)
+	{
+		LayersTree->RuntimeGraphCache = MakeShareable(new FMaterialLayersFunctionsRuntimeGraphCache());
+	}
+	TSharedPtr< FMaterialLayersFunctionsRuntimeGraphCache> LayersTreeCache = LayersTree->RuntimeGraphCache;
+
 	// Pre-populate callers, we maintain these transient objects to avoid
 	// heavy UObject recreation as the graphs are frequently rebuilt
-	while (LayerCallers.Num() < Layers.Num())
+	while (LayersTreeCache->LayerCallers.Num() < Layers.Num())
 	{
-		LayerCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
+		LayersTreeCache->LayerCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
 	}
-	while (BlendCallers.Num() < Blends.Num())
+	while (LayersTreeCache->BlendCallers.Num() < Blends.Num())
 	{
-		BlendCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
+		LayersTreeCache->BlendCallers.Add(NewObject<UMaterialExpressionMaterialFunctionCall>(GetTransientPackage()));
 	}
 
 	// Reset graph connectivity
@@ -8518,25 +8524,26 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 		{
 			if (Layers[LayerIndex] && LayerStates[LayerIndex])
 			{
-				LayerCallers[LayerIndex]->MaterialFunction = Layers[LayerIndex];
-				LayerCallers[LayerIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::LayerParameter;
-				LayerCallers[LayerIndex]->FunctionParameterInfo.Index = LayerIndex;
+				LayersTreeCache->LayerCallers[LayerIndex]->MaterialFunction = Layers[LayerIndex];
+				LayersTreeCache->LayerCallers[LayerIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::LayerParameter;
+				LayersTreeCache->LayerCallers[LayerIndex]->FunctionParameterInfo.Index = LayerIndex;
 
-				Layers[LayerIndex]->GetInputsAndOutputs(LayerCallers[LayerIndex]->FunctionInputs, LayerCallers[LayerIndex]->FunctionOutputs);
-				for (FFunctionExpressionOutput& FunctionOutput : LayerCallers[LayerIndex]->FunctionOutputs)
+				Layers[LayerIndex]->GetInputsAndOutputs(LayersTreeCache->LayerCallers[LayerIndex]->FunctionInputs, LayersTreeCache->LayerCallers[LayerIndex]->FunctionOutputs);
+				
+				for (FFunctionExpressionOutput& FunctionOutput : LayersTreeCache->LayerCallers[LayerIndex]->FunctionOutputs)
 				{
-					LayerCallers[LayerIndex]->Outputs.Add(FunctionOutput.Output);
+					LayersTreeCache->LayerCallers[LayerIndex]->Outputs.Add(FunctionOutput.Output);
 				}
 
 				// Recursively run through internal functions to allow connection of inputs/outputs
-				LayerCallers[LayerIndex]->UpdateFromFunctionResource();
+				LayersTreeCache->LayerCallers[LayerIndex]->UpdateFromFunctionResource();
 
 				++NumActiveLayerCallers;
 			}
 			else
 			{
 				// Empty entries for opaque layers
-				LayerCallers[LayerIndex]->MaterialFunction = nullptr;
+				LayersTreeCache->LayerCallers[LayerIndex]->MaterialFunction = nullptr;
 			}
 		}
 
@@ -8544,43 +8551,50 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 		{
 			if (Blends[BlendIndex])
 			{
-				BlendCallers[BlendIndex]->MaterialFunction = Blends[BlendIndex];
-				BlendCallers[BlendIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::BlendParameter;
-				BlendCallers[BlendIndex]->FunctionParameterInfo.Index = BlendIndex;
+				LayersTreeCache->BlendCallers[BlendIndex]->MaterialFunction = Blends[BlendIndex];
+				LayersTreeCache->BlendCallers[BlendIndex]->FunctionParameterInfo.Association = EMaterialParameterAssociation::BlendParameter;
+				LayersTreeCache->BlendCallers[BlendIndex]->FunctionParameterInfo.Index = BlendIndex;
 
-				Blends[BlendIndex]->GetInputsAndOutputs(BlendCallers[BlendIndex]->FunctionInputs, BlendCallers[BlendIndex]->FunctionOutputs);
-				for (FFunctionExpressionOutput& FunctionOutput : BlendCallers[BlendIndex]->FunctionOutputs)
+				Blends[BlendIndex]->GetInputsAndOutputs(LayersTreeCache->BlendCallers[BlendIndex]->FunctionInputs, LayersTreeCache->BlendCallers[BlendIndex]->FunctionOutputs);
+				for (FFunctionExpressionOutput& FunctionOutput : LayersTreeCache->BlendCallers[BlendIndex]->FunctionOutputs)
 				{
-					BlendCallers[BlendIndex]->Outputs.Add(FunctionOutput.Output);
+					LayersTreeCache->BlendCallers[BlendIndex]->Outputs.Add(FunctionOutput.Output);
 				}
 
 				// Recursively run through internal functions to allow connection of inputs/ouputs
-				BlendCallers[BlendIndex]->UpdateFromFunctionResource();
+				LayersTreeCache->BlendCallers[BlendIndex]->UpdateFromFunctionResource();
 
 				++NumActiveBlendCallers;
 			}
 			else
 			{
 				// Empty entries for opaque layers
-				BlendCallers[BlendIndex]->MaterialFunction = nullptr;
+				LayersTreeCache->BlendCallers[BlendIndex]->MaterialFunction = nullptr;
 			}
 		}
 
 		// Empty out unused callers
-		for (int32 CallerIndex = Layers.Num(); CallerIndex < LayerCallers.Num(); ++CallerIndex)
+		for (int32 CallerIndex = Layers.Num(); CallerIndex < LayersTreeCache->LayerCallers.Num(); ++CallerIndex)
 		{
-			LayerCallers[CallerIndex]->MaterialFunction = nullptr;
+			LayersTreeCache->LayerCallers[CallerIndex]->MaterialFunction = nullptr;
 		}
 
-		for (int32 CallerIndex = Blends.Num(); CallerIndex < BlendCallers.Num(); ++CallerIndex)
+		for (int32 CallerIndex = Blends.Num(); CallerIndex < LayersTreeCache->BlendCallers.Num(); ++CallerIndex)
 		{
-			BlendCallers[CallerIndex]->MaterialFunction = nullptr;
+			LayersTreeCache->BlendCallers[CallerIndex]->MaterialFunction = nullptr;
 		}
+
+
+		LayersTreeCache->NodeMaterialGraphExpressions.Empty(LayersTree->Tree.Nodes.Num());
+		LayersTreeCache->NodeMaterialGraphExpressions.InsertZeroed(0, LayersTree->Tree.Nodes.Num());
+		LayersTreeCache->NodePreviewMaterials.Empty(LayersTree->Tree.Nodes.Num());
+		LayersTreeCache->NodePreviewMaterials.InsertZeroed(0, LayersTree->Tree.Nodes.Num());
 
 		struct TreeGraphBuilder
 		{
 			UMaterialExpressionMaterialAttributeLayers* This = nullptr;
 			const FMaterialLayersFunctions* Tree = nullptr;
+			TSharedPtr< FMaterialLayersFunctionsRuntimeGraphCache> TreeCache;
 
 			UMaterialExpressionMaterialFunctionCall* AssembleBranchGraph(int32 InSourceId)
 			{
@@ -8590,8 +8604,10 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 				if (InSourceId != -1)
 				{
 					int32 BackgroundLayerFuncIdx = Tree->GetLayerFuncIndex(InSourceId);
-					PreviousLayerInput = (This->LayerCallers.IsValidIndex(BackgroundLayerFuncIdx) ? This->LayerCallers[BackgroundLayerFuncIdx] : nullptr);
+					PreviousLayerInput = (TreeCache->LayerCallers.IsValidIndex(BackgroundLayerFuncIdx) ? TreeCache->LayerCallers[BackgroundLayerFuncIdx] : nullptr);
 					PreviousLayerInput = (PreviousLayerInput && PreviousLayerInput->MaterialFunction ? PreviousLayerInput : nullptr);
+					if (PreviousLayerInput)
+						TreeCache->ExpressionCollection.AddExpression(PreviousLayerInput);
 				}
 
 				// For child of this node, try to assemble the blend/layer tree 
@@ -8601,13 +8617,17 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 					// Assemble the branch of layer / blend under this sub node by calling recursively  into that sub node
 					UMaterialExpressionMaterialFunctionCall* CurrentLayerInput = AssembleBranchGraph(NodeId);
 
+
 					// Fetch the blend function of the node
 					int32 BlendFuncIdx = Tree->GetBlendFuncIndex(NodeId);
-					UMaterialExpressionMaterialFunctionCall* CurrentBlendCaller = (This->BlendCallers.IsValidIndex(BlendFuncIdx) ? This->BlendCallers[BlendFuncIdx] : nullptr);
+					UMaterialExpressionMaterialFunctionCall* CurrentBlendCaller = (TreeCache->BlendCallers.IsValidIndex(BlendFuncIdx) ? TreeCache->BlendCallers[BlendFuncIdx] : nullptr);
 					CurrentBlendCaller = (CurrentBlendCaller && CurrentBlendCaller->MaterialFunction ? CurrentBlendCaller : nullptr);
 
 					if (CurrentBlendCaller) // Blend is the new current layer if valid and connect the previous layer and current layer is valid
 					{
+						if (PreviousLayerInput)
+							TreeCache->ExpressionCollection.AddExpression(CurrentBlendCaller);
+
 						if (PreviousLayerInput)
 							CurrentBlendCaller->FunctionInputs[0].Input.Connect(0, PreviousLayerInput);
 						if (CurrentLayerInput)
@@ -8622,9 +8642,14 @@ void UMaterialExpressionMaterialAttributeLayers::RebuildLayerGraph(bool bReportE
 					//else this node's layer and and blend functions aren't valid, ignore and move on to the next sub node
 				}
 
+				if (InSourceId != -1)
+				{
+					TreeCache->NodeMaterialGraphExpressions[InSourceId] = (PreviousLayerInput);
+				}
+
 				return PreviousLayerInput;
 			}
-		} BuildTreeGraph = { this, LayersTree };
+		} BuildTreeGraph = { this, LayersTree, LayersTreeCache };
 
 		OutputCaller = BuildTreeGraph.AssembleBranchGraph(-1);
 
@@ -9058,6 +9083,7 @@ FSubstrateOperator* UMaterialExpressionMaterialAttributeLayers::SubstrateGenerat
 		if (OutputCaller)
 		{
 			OutOperator = OutputCaller->SubstrateGenerateMaterialTopologyTree(Compiler, Parent, 0);
+			Compiler->FeedbackMaterialLayersInstancedGraphFromCompilation(OverrideLayers);
 		}
 		
 		if (!OutOperator)
@@ -19789,6 +19815,43 @@ void FMaterialLayersFunctions::MoveLayerNode(FLayerNodeId InNodeId, FLayerNodeId
 	{
 		Tree.MoveNode(InNodeId, DstParentId, InSiblingIndex);
 	}
+}
+
+UMaterial* FMaterialLayersFunctions::GetRuntimeNodePreviewMaterial(FLayerNodeId InNodeId) const
+{
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+	if (RuntimeGraphCache)
+	{
+		if (Tree.IsValidId(InNodeId))
+		{
+			if (!RuntimeGraphCache->NodePreviewMaterials[InNodeId])
+			{
+				if (RuntimeGraphCache->NodeMaterialGraphExpressions[InNodeId])
+				{
+					UMaterialExpressionMaterialFunctionCall* NodeCall = RuntimeGraphCache->NodeMaterialGraphExpressions[InNodeId];
+
+					UMaterial* PreviewMaterial = NewObject<UMaterial>(NodeCall, NAME_None, RF_Transient | RF_Public);
+					PreviewMaterial->bIsPreviewMaterial = true;
+
+					//Update cached expression data to ensure function calls are populated for resolving the preview
+					PreviewMaterial->AssignExpressionCollection(RuntimeGraphCache->ExpressionCollection);
+					PreviewMaterial->UpdateCachedExpressionData();
+
+					NodeCall->ConnectToPreviewMaterial(PreviewMaterial, 0);
+
+					//Compile the material.
+					PreviewMaterial->PreEditChange(nullptr);
+					PreviewMaterial->PostEditChange();
+
+					RuntimeGraphCache->NodePreviewMaterials[InNodeId] = PreviewMaterial;
+				}
+			}
+
+			return RuntimeGraphCache->NodePreviewMaterials[InNodeId];	
+		}
+	}
+#endif
+	return nullptr;
 }
 
 #endif // WITH_EDITOR

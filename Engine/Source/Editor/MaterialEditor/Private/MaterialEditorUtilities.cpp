@@ -584,7 +584,15 @@ void FMaterialEditorUtilities::GetVisibleMaterialParametersFromExpression(
 			LayersExpression->OverrideLayerGraph(&LayersValue);
 			if (LayersExpression->bIsLayerGraphBuilt)
 			{
-				for (auto& Layer : LayersExpression->LayerCallers)
+				TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>>& LayerCallers = LayersExpression->LayerCallers;
+				TArray<TObjectPtr<UMaterialExpressionMaterialFunctionCall>>& BlendCallers = LayersExpression->BlendCallers;
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+				TSharedPtr< FMaterialLayersFunctionsRuntimeGraphCache > LayerRuntimeTree = LayersValue.RuntimeGraphCache;
+				LayerCallers = LayerRuntimeTree->LayerCallers;
+				BlendCallers = LayerRuntimeTree->BlendCallers;
+#endif
+
+				for (auto& Layer : LayerCallers)
 				{
 					// Possible that Layer->FunctionOutputs will be empty if this is a newly create layer
 					if (Layer && Layer->MaterialFunction && Layer->FunctionOutputs.IsValidIndex(MaterialExpressionKey.OutputIndex))
@@ -598,7 +606,7 @@ void FMaterialEditorUtilities::GetVisibleMaterialParametersFromExpression(
 					}
 				}
 
-				for (auto& Blend : LayersExpression->BlendCallers)
+				for (auto& Blend : BlendCallers)
 				{
 					if (Blend && Blend->MaterialFunction && Blend->FunctionOutputs.IsValidIndex(MaterialExpressionKey.OutputIndex))
 					{

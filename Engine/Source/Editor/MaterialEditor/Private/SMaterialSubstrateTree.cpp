@@ -38,6 +38,7 @@
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Materials/MaterialFunctionInstance.h"
+#include "Materials/MaterialFunction.h"
 #include "Materials/MaterialExpressionTextureSampleParameter.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -1246,6 +1247,33 @@ void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsConte
 					MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->SetParentEditorOnly(EditedMaterial);
 				}
 			}
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+			else 
+			{
+				UMaterialInterface* MaterialInterface = MaterialEditorInstance->GetMaterialInterface();
+				const FMaterialResource* MaterialResource = MaterialInterface->GetMaterialResource(ERHIFeatureLevel::SM6);
+				const FMaterialLayersFunctions* LayersFunctions = MaterialResource->GetMaterialLayers();
+				TSharedPtr<FMaterialLayersFunctionsRuntimeGraphCache> LayerTreeCache = LayersFunctions->RuntimeGraphCache;
+				if (LayerTreeCache)
+				{
+					UMaterialExpressionMaterialFunctionCall* Call = LayerTreeCache->NodeMaterialGraphExpressions[Payload.Layer];
+					if (Call->MaterialFunction)
+					{
+						if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] == nullptr)
+						{
+							MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] = (NewObject<UMaterialInstanceConstant>(MaterialEditorInstance, NAME_None));
+						}
+
+						UMaterial* PreviewMaterial = LayersFunctions->GetRuntimeNodePreviewMaterial(Payload.Layer);
+
+						if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] && MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->Parent != PreviewMaterial)
+						{
+							MaterialEditorInstance->StoredLayerPreviews[Payload.Layer]->SetParentEditorOnly(PreviewMaterial);
+						}
+					}
+				}
+			}
+#endif
 		}
 
 		StackProperty->Children.Add(ChildProperty);

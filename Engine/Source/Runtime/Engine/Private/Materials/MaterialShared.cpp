@@ -1678,6 +1678,19 @@ TConstArrayView<TObjectPtr<UTextureCollection>> FMaterialResource::GetReferenced
 	return UMaterial::GetDefaultMaterial(MD_Surface)->GetReferencedTextureCollections();
 }
 
+void FMaterialResource::FeedbackMaterialLayersInstancedGraphFromCompilation(const FMaterialLayersFunctions* InLayers)
+{
+	if (InLayers)
+	{
+		MaterialLayersFunctions = *(InLayers);
+	}
+}
+
+const FMaterialLayersFunctions* FMaterialResource::GetMaterialLayers() const
+{
+	return &MaterialLayersFunctions;
+}
+
 void FMaterialResource::AddReferencedObjects(FReferenceCollector& Collector)
 {
 	FMaterial::AddReferencedObjects(Collector);

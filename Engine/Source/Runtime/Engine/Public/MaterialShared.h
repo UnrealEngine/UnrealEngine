@@ -2612,6 +2612,9 @@ public:
 	void SetODSCMetaData(uint8 InODSCMetaData) const { ODSCMetaData.store(InODSCMetaData, std::memory_order_relaxed); };
 #endif
 
+	ENGINE_API virtual void FeedbackMaterialLayersInstancedGraphFromCompilation(const FMaterialLayersFunctions* InLayers) {}
+	ENGINE_API virtual const FMaterialLayersFunctions* GetMaterialLayers() const { return nullptr; }
+
 protected:
 	// shared code needed for GetUniformScalarParameterExpressions, GetUniformVectorParameterExpressions, GetUniformCubeTextureExpressions..
 	// @return can be 0
@@ -3070,9 +3073,13 @@ public:
 	inline void SetMaterial(UMaterial* InMaterial) { Material = InMaterial; }
 	inline void SetMaterialInstance(UMaterialInstance* InMaterialInstance) { MaterialInstance = InMaterialInstance; }
 
+	ENGINE_API virtual void FeedbackMaterialLayersInstancedGraphFromCompilation(const FMaterialLayersFunctions* InLayers) override;
+	ENGINE_API virtual const FMaterialLayersFunctions* GetMaterialLayers() const override;
 protected:
 	TObjectPtr<UMaterial> Material;
 	TObjectPtr<UMaterialInstance> MaterialInstance;
+
+	FMaterialLayersFunctions MaterialLayersFunctions;
 
 	/** Entry point for compiling a specific material property.  This must call SetMaterialProperty. */
 	ENGINE_API virtual int32 CompilePropertyAndSetMaterialProperty(EMaterialProperty Property, class FMaterialCompiler* Compiler, EShaderFrequency OverrideShaderFrequency, bool bUsePreviousFrameTime) const override;
