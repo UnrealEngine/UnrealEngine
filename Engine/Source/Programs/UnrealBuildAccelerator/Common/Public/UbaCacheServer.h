@@ -52,6 +52,8 @@ namespace uba
 		bool Load();
 		bool Save();
 
+		void SetForceFullMaintenance();
+
 		bool RunMaintenance(bool force, const Function<bool()>& shouldExit);
 
 		bool ShouldShutdown();

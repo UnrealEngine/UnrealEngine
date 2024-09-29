@@ -541,6 +541,11 @@ namespace uba
 		return success;
 	}
 
+	void CacheServer::SetForceFullMaintenance()
+	{
+		m_forceAllSteps = true;
+	}
+
 	bool CacheServer::RunMaintenance(bool force, const Function<bool()>& shouldExit)
 	{
 		if (m_addsSinceMaintenance == 0 && !force && !m_bucketIsOverflowing)

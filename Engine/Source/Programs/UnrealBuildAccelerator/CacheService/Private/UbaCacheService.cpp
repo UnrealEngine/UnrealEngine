@@ -49,6 +49,7 @@ namespace uba
 		logger.Info(TC("  -capacity=<gigaby>      Capacity of local store. Defaults to %u gigabytes"), DefaultCapacityGb);
 		logger.Info(TC("  -expiration=<seconds>   Time until unused cache entries get deleted. Defaults to %s (%u seconds)"), TimeToText(MsToTime(DefaultExpiration*1000)).str, DefaultExpiration);
 		logger.Info(TC("  -http=<port>            If set, a http server will be started and listen on <port>"));
+		logger.Info(TC("  -fullmaintenance        Force a full maintenance"));
 		logger.Info(TC(""));
 		return -1;
 	}
@@ -120,6 +121,7 @@ namespace uba
 		u16 httpPort = 0;
 		bool quiet = false;
 		bool storeCompressed = true;
+		bool fullMaintenance = false;
 		u32 expirationTimeSeconds = DefaultExpiration;
 
 		for (int i=1; i!=argc; ++i)
@@ -173,6 +175,10 @@ namespace uba
 			{
 				if (!value.Parse(httpPort))
 					httpPort = 80;
+			}
+			else if (name.Equals(TC("-fullmaintenance")))
+			{
+				fullMaintenance = true;
 			}
 			else if (name.Equals(TC("-?")))
 			{
@@ -255,6 +261,9 @@ namespace uba
 
 		if (!cacheServer.Load())
 			return -1;
+
+		if (fullMaintenance)
+			cacheServer.SetForceFullMaintenance();
 
 		if (!cacheServer.RunMaintenance(true, ShouldExit))
 			return -1;
