@@ -336,32 +336,23 @@ namespace uba
 			if (newCount <= CasKeyArrayMaxSize)
 			{
 				u32 capacity = NextPow2(index);
+				u32 newCapacity = NextPow2(newCount);
 
-				if (newCount <= capacity)
+				if (capacity == newCapacity)
 				{
 					value.array[index].stringOffset = u32(stringOffset);
 					value.count = newCount;
 					return &value.array[index].casKeyOffset;
 				}
-				u32 newCapacity = NextPow2(newCount);
+
 				auto newArray = new StringAndKey[newCapacity];
 				memcpy(newArray, value.array, index*sizeof(StringAndKey));
-
-				#if PLATFORM_WINDOWS
-				#pragma warning(push)
-				#pragma warning(disable:6385) // analyzer claims that newArray can have buffer overrun.. but can't see how that can happen
-				#pragma warning(disable:6386) // analyzer claims that newArray can have buffer overrun.. but can't see how that can happen
-				#endif
 
 				newArray[index].stringOffset = u32(stringOffset);
 				delete[] value.array;
 				value.array = newArray;
 				value.count = newCount;
 				return &newArray[index].casKeyOffset;
-
-				#if PLATFORM_WINDOWS
-				#pragma warning(pop)
-				#endif
 			}
 
 			auto& lookup = *new UnorderedMap<u32, u32>();

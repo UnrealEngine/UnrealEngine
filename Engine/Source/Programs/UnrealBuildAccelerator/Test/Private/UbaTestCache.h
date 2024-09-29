@@ -255,12 +255,12 @@ namespace uba
 		if (table2.AddNoLock(CasKeyZero, 2) != offset2)
 			return false;
 
-		CompactCasKeyTable table3(table.GetKeyCount());
-		table3.AddNoLock(CasKeyZero, 0);
-		table3.AddNoLock(CasKeyZero, 1);
-		table3.AddNoLock(CasKeyZero, 2);
-		table3.AddNoLock(CasKeyZero, 3);
-		table3.AddNoLock(CasKeyZero, 4);
+		for (u32 i=0;i!=32;++i)
+		{
+			CompactCasKeyTable table3(table.GetKeyCount());
+			for (u32 j=0;j!=i;++j)
+				table3.AddNoLock(CasKeyZero, j);
+		}
 		return true;
 	}
 

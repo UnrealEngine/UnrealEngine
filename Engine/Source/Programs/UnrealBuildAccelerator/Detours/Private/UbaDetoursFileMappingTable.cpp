@@ -309,7 +309,7 @@ namespace uba
 			{
 				reader.ReadString(tempBuf.Clear());
 				#if UBA_DEBUG
-				DEBUG_LOG_DETOURED(L"Rpc_GetFullFileName", L"%s -> %s", path, tempBuf.data);
+				DEBUG_LOG_DETOURED(TC("Rpc_GetFullFileName"), TC("%s -> %s"), path, tempBuf.data);
 				#endif
 			}
 			else
@@ -317,13 +317,13 @@ namespace uba
 				#if UBA_DEBUG
 				StringBuffer<> virtualName;
 				reader.ReadString(virtualName);
-				DEBUG_LOG_DETOURED(L"Rpc_GetFullFileName", L"%s -> %s (%s)", path, tempBuf.data, virtualName.data);
+				DEBUG_LOG_DETOURED(TC("Rpc_GetFullFileName"), TC("%s -> %s (%s)"), path, tempBuf.data, virtualName.data);
 				#else
 				reader.SkipString();
 				#endif
 			}
 			mappedFileTableSize = reader.ReadU32();
-			DEBUG_LOG_PIPE(L"GetFileName", L"(%ls)", tempBuf);
+			DEBUG_LOG_PIPE(TC("GetFileName"), TC("(%ls)"), tempBuf);
 		}
 
 		g_mappedFileTable.Parse(mappedFileTableSize);
