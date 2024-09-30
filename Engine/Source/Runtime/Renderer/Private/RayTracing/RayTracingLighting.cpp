@@ -69,7 +69,7 @@ class FRayTracingBuildLightGridCS : public FGlobalShader
 		SHADER_PARAMETER(unsigned, LightGridResolution)
 		SHADER_PARAMETER(unsigned, LightGridMaxCount)
 		SHADER_PARAMETER(int, LightGridAxis)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWLightGrid)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWLightGrid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLightGridData)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -163,30 +163,12 @@ static void PrepareLightGrid(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shader
 		LightGridParameters->SceneLightsTranslatedBoundMax = FVector3f::Max(LightGridParameters->SceneLightsTranslatedBoundMax, Hi);
 	}
 
-	const uint32 Resolution = FMath::RoundUpToPowerOfTwo(CVarRayTracingLightGridResolution.GetValueOnRenderThread());
+	const uint32 Resolution = FMath::Clamp(CVarRayTracingLightGridResolution.GetValueOnRenderThread(), 1, 2048);
 	const uint32 MaxCount = FMath::Clamp(CVarRayTracingLightGridMaxCount.GetValueOnRenderThread(), 1, NumFiniteLights);
 	LightGridParameters->LightGridResolution = Resolution;
 	LightGridParameters->LightGridMaxCount = MaxCount;
 
 	LightGridParameters->LightGridAxis = CVarRayTracingLightGridAxis.GetValueOnRenderThread();
-	if (LightGridParameters->LightGridAxis < 0 || LightGridParameters->LightGridAxis > 2)
-	{
-		// pick the shortest axis if user did not explicitly pick an axis
-		FVector3f Diag = LightGridParameters->SceneLightsTranslatedBoundMax - LightGridParameters->SceneLightsTranslatedBoundMin;
-		if (Diag.X < Diag.Y && Diag.X < Diag.Z)
-		{
-			LightGridParameters->LightGridAxis = 0;
-		}
-		else if (Diag.Y < Diag.Z)
-		{
-			LightGridParameters->LightGridAxis = 1;
-		}
-		else
-		{
-			LightGridParameters->LightGridAxis = 2;
-		}
-	}
-
 
 	// The light grid stores indexes in the range [0,NumLights-1]
 	EPixelFormat LightGridDataFormat = PF_R32_UINT;
@@ -212,16 +194,15 @@ static void PrepareLightGrid(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shader
 		TextureDataFormat = PF_R16_UINT;
 	}
 
-
-	FRDGTextureDesc LightGridDesc = FRDGTextureDesc::Create2D(
+	FRDGTextureDesc LightGridDesc = FRDGTextureDesc::Create2DArray(
 		FIntPoint(Resolution, Resolution),
 		TextureDataFormat,
 		FClearValueBinding::None,
-		TexCreate_ShaderResource | TexCreate_UAV);
+		TexCreate_ShaderResource | TexCreate_UAV, 3);
 
 	// Run the build compute shader
 	FRDGTexture* LightGridTexture = GraphBuilder.CreateTexture(LightGridDesc, TEXT("RayTracing.LightGrid"), ERDGTextureFlags::None);
-	FRDGBuffer* LightGridData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(LightGridDataNumBytes, MaxCount * Resolution * Resolution), TEXT("RayTracing.LightGridData"));
+	FRDGBuffer* LightGridData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(LightGridDataNumBytes, 3 * MaxCount * Resolution * Resolution), TEXT("RayTracing.LightGridData"));
 
 
 	FRayTracingBuildLightGridCS::FParameters* BuilderParams = GraphBuilder.AllocParameters<FRayTracingBuildLightGridCS::FParameters>();
@@ -242,7 +223,7 @@ static void PrepareLightGrid(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shader
 		RDG_EVENT_NAME("Light Grid Create (%u lights)", NumFiniteLights),
 		ComputeShader,
 		BuilderParams,
-		FComputeShaderUtils::GetGroupCount(FIntPoint(Resolution, Resolution), FComputeShaderUtils::kGolden2DGroupSize));
+		FComputeShaderUtils::GetGroupCount(FIntVector(Resolution, Resolution, 3), FIntVector(FComputeShaderUtils::kGolden2DGroupSize, FComputeShaderUtils::kGolden2DGroupSize, 1)));
 
 	// hookup to the actual rendering pass
 	LightGridParameters->LightGrid = LightGridTexture;

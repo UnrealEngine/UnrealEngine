@@ -27,15 +27,29 @@ FDecalLoopCount DecalGridLookup(float3 TranslatedWorldPos)
 	{
 		float3 P = TranslatedWorldPos - RayTracingDecals.TranslatedBoundMin;
 		float3 D = RayTracingDecals.TranslatedBoundMax - RayTracingDecals.TranslatedBoundMin;
-		int2 UV = 0;
-		switch (RayTracingDecals.GridAxis)
+
+		int2 UVx = int2(floor(RayTracingDecals.GridResolution * P.yz / D.yz));
+		int2 UVy = int2(floor(RayTracingDecals.GridResolution * P.xz / D.xz));
+		int2 UVz = int2(floor(RayTracingDecals.GridResolution * P.xy / D.xy));
+
+		uint DecalNx = RayTracingDecals.Grid.Load(int4(UVx, 0, 0));
+		uint DecalNy = RayTracingDecals.Grid.Load(int4(UVy, 1, 0));
+		uint DecalNz = RayTracingDecals.Grid.Load(int4(UVz, 2, 0));
+		uint DecalN = DecalNx;
+		uint DecalOffset = RayTracingDecals.GridMaxCount * (0 + 3 * (UVx.x + UVx.y * RayTracingDecals.GridResolution));
+		if ((RayTracingDecals.GridAxis > 2 && DecalNy < DecalN) || RayTracingDecals.GridAxis == 1)
 		{
-		case 0: UV = int2(floor(RayTracingDecals.GridResolution * P.yz / D.yz)); break;
-		case 1: UV = int2(floor(RayTracingDecals.GridResolution * P.xz / D.xz)); break;
-		case 2: UV = int2(floor(RayTracingDecals.GridResolution * P.xy / D.xy)); break;
+			DecalN = DecalNy;
+			DecalOffset = RayTracingDecals.GridMaxCount * (1 + 3 * (UVy.x + UVy.y * RayTracingDecals.GridResolution));
 		}
-		Result.DecalGridOffset = RayTracingDecals.GridMaxCount * (UV.x + UV.y * RayTracingDecals.GridResolution);
-		Result.NumDecals += RayTracingDecals.Grid.Load(int3(UV, 0));
+		if ((RayTracingDecals.GridAxis > 2 && DecalNz < DecalN) || RayTracingDecals.GridAxis == 2)
+		{
+			DecalN = DecalNz;
+			DecalOffset = RayTracingDecals.GridMaxCount * (2 + 3 * (UVz.x + UVz.y * RayTracingDecals.GridResolution));
+		}
+
+		Result.DecalGridOffset = DecalOffset;
+		Result.NumDecals += DecalN;
 	}
 	return Result;
 }
@@ -59,6 +73,15 @@ float3 DecalGridVisualize(FDecalLoopCount LoopCount, int VisualizeMode)
 			}
 			return IntToColor(H);
 		}
+		case 3:
+		{
+			// color by chosen axis
+			int Axis = (LoopCount.DecalGridOffset / RayTracingDecals.GridMaxCount) % 3;
+			if (Axis == 0) return float3(0.9, 0.2, 0.2);
+			if (Axis == 1) return float3(0.2, 0.9, 0.2);
+			if (Axis == 2) return float3(0.2, 0.2, 0.9);
+			return float3(0.8, 0.2, 0.8); // error
+		}
 		default:
 		{
 			// default mode - color by decal count
@@ -69,7 +92,7 @@ float3 DecalGridVisualize(FDecalLoopCount LoopCount, int VisualizeMode)
 			}
 			float Max = RayTracingDecals.GridMaxCount;
 			float t = saturate(float(N) / Max);
-			return t * saturate(2.0 - abs(float3(4, 2, 0) - 4.0 * t));
+			return BlueGreenRedColorMap(t);
 		}
 		}
 	}

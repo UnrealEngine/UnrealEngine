@@ -6,6 +6,8 @@
 
 #pragma once
 
+#include "../Visualization.ush"
+
 // *************** LIGHT CULLING *********************************
 // Use a 2D grid built along the longest axes of the bounding boxes of all finite light sources.
 
@@ -27,15 +29,26 @@ struct FCulledLightList
 		{
 			float3 P = TranslatedWorldPos - SceneMin;
 			float3 D = SceneMax - SceneMin;
-			int2 UV = 0;
-			switch (RaytracingLightGridData.LightGridAxis)
+			int2 UVx = int2(floor(RaytracingLightGridData.LightGridResolution * P.yz / D.yz));
+			int2 UVy = int2(floor(RaytracingLightGridData.LightGridResolution * P.xz / D.xz));
+			int2 UVz = int2(floor(RaytracingLightGridData.LightGridResolution * P.xy / D.xy));
+
+			uint LightGridNx = RaytracingLightGridData.LightGrid.Load(int4(UVx, 0, 0));
+			uint LightGridNy = RaytracingLightGridData.LightGrid.Load(int4(UVy, 1, 0));
+			uint LightGridNz = RaytracingLightGridData.LightGrid.Load(int4(UVz, 2, 0));
+			uint LightGridN = LightGridNx;
+			uint LightGridOffset = RaytracingLightGridData.LightGridMaxCount * (0 + 3 * (UVx.x + UVx.y * RaytracingLightGridData.LightGridResolution));
+			if ((RaytracingLightGridData.LightGridAxis < 0 && LightGridNy < LightGridN) || RaytracingLightGridData.LightGridAxis == 1)
 			{
-				case 0: UV = int2(floor(RaytracingLightGridData.LightGridResolution * P.yz / D.yz)); break;
-				case 1: UV = int2(floor(RaytracingLightGridData.LightGridResolution * P.xz / D.xz)); break;
-				case 2: UV = int2(floor(RaytracingLightGridData.LightGridResolution * P.xy / D.xy)); break;
+				LightGridN = LightGridNy;
+				LightGridOffset = RaytracingLightGridData.LightGridMaxCount * (1 + 3 * (UVy.x + UVy.y * RaytracingLightGridData.LightGridResolution));
 			}
-			uint LightGridN = RaytracingLightGridData.LightGrid.Load(int3(UV, 0));
-			Result.LightGridOffset = RaytracingLightGridData.LightGridMaxCount * (UV.x + UV.y * RaytracingLightGridData.LightGridResolution);
+			if ((RaytracingLightGridData.LightGridAxis < 0 && LightGridNz < LightGridN) || RaytracingLightGridData.LightGridAxis == 2)
+			{
+				LightGridN = LightGridNz;
+				LightGridOffset = RaytracingLightGridData.LightGridMaxCount * (2 + 3 * (UVz.x + UVz.y * RaytracingLightGridData.LightGridResolution));
+			}
+			Result.LightGridOffset = LightGridOffset;
 			Result.NumLights += LightGridN;
 		}
 		return Result;
@@ -88,7 +101,7 @@ struct FCulledLightList
 							H ^= H >> 17;
 						}
 					}
-					return 0.5 + 0.3 * cos(2 * PI * ((H & 0xFFFFFF) * 5.96046447754e-08 + float3(0.0, 0.333, 0.6666)));
+					return HUEtoRGB((H & 0xFFFFFF) * 5.96046447754e-08);
 				}
 				default: 
 				{
@@ -100,7 +113,7 @@ struct FCulledLightList
 					}
 					float Max = RaytracingLightGridData.LightGridMaxCount;
 					float t = saturate(float(N) / Max);
-					return t * saturate(2.0 - abs(float3(4, 2, 0) - 4.0 * t));
+					return BlueGreenRedColorMap(t);
 				}
 			}
 		}

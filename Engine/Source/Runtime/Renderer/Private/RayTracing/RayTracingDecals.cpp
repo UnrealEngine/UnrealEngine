@@ -141,7 +141,7 @@ class FRayTracingBuildDecalGridCS : public FGlobalShader
 		SHADER_PARAMETER(unsigned, DecalGridMaxCount)
 		SHADER_PARAMETER(int, DecalGridAxis)
 
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWDecalGrid)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWDecalGrid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWDecalGridData)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -399,35 +399,17 @@ void BuildDecalGrid(FRDGBuilder& GraphBuilder, uint32 NumDecals, FRDGBufferSRVRe
 	// if we have some decals -- build a decal grid
 	if (NumDecals > 0)
 	{
-		const uint32 Resolution = FMath::RoundUpToPowerOfTwo(CVarDecalGridResolution.GetValueOnRenderThread());
+		const uint32 Resolution = FMath::Clamp(CVarDecalGridResolution.GetValueOnRenderThread(), 1, 2048);
 		const uint32 MaxCount = FMath::Clamp(CVarDecalGridMaxCount.GetValueOnRenderThread(), 1, FMath::Min((int32)NumDecals, RAY_TRACING_DECAL_COUNT_MAXIMUM));
 		OutParameters.GridResolution = Resolution;
 		OutParameters.GridMaxCount = MaxCount;
 		OutParameters.GridAxis = CVarDecalGridAxis.GetValueOnRenderThread();
-
-		if (OutParameters.GridAxis < 0 || OutParameters.GridAxis > 2)
-		{
-			// pick the shortest axis if user did not explicitly pick an axis
-			FVector3f Diag = OutParameters.TranslatedBoundMax - OutParameters.TranslatedBoundMin;
-			if (Diag.X < Diag.Y && Diag.X < Diag.Z)
-			{
-				OutParameters.GridAxis = 0;
-			}
-			else if (Diag.Y < Diag.Z)
-			{
-				OutParameters.GridAxis = 1;
-			}
-			else
-			{
-				OutParameters.GridAxis = 2;
-			}
-		}
-
-		FRDGTextureDesc DecalGridDesc = FRDGTextureDesc::Create2D(
+		
+		FRDGTextureDesc DecalGridDesc = FRDGTextureDesc::Create2DArray(
 			FIntPoint(Resolution, Resolution),
 			PF_R32_UINT,
 			FClearValueBinding::None,
-			TexCreate_ShaderResource | TexCreate_UAV);
+			TexCreate_ShaderResource | TexCreate_UAV, 3);
 		FRDGTexture* DecalGridTexture = GraphBuilder.CreateTexture(DecalGridDesc, TEXT("PathTracer.DecalGrid"), ERDGTextureFlags::None);
 
 		EPixelFormat DecalGridDataFormat = PF_R32_UINT;
@@ -442,7 +424,7 @@ void BuildDecalGrid(FRDGBuilder& GraphBuilder, uint32 NumDecals, FRDGBufferSRVRe
 			DecalGridDataFormat = PF_R16_UINT;
 			DecalGridDataNumBytes = sizeof(uint16);
 		}
-		FRDGBufferDesc DecalGridDataDesc = FRDGBufferDesc::CreateBufferDesc(DecalGridDataNumBytes, MaxCount * Resolution * Resolution);
+		FRDGBufferDesc DecalGridDataDesc = FRDGBufferDesc::CreateBufferDesc(DecalGridDataNumBytes, 3 * MaxCount * Resolution * Resolution);
 		FRDGBuffer* DecalGridData = GraphBuilder.CreateBuffer(DecalGridDataDesc, TEXT("PathTracer.DecalGridData"));
 
 		auto* PassParameters = GraphBuilder.AllocParameters<FRayTracingBuildDecalGridCS::FParameters>();
@@ -463,7 +445,7 @@ void BuildDecalGrid(FRDGBuilder& GraphBuilder, uint32 NumDecals, FRDGBufferSRVRe
 			RDG_EVENT_NAME("Decal Grid Create (%u decals)", NumDecals),
 			ComputeShader,
 			PassParameters,
-			FComputeShaderUtils::GetGroupCount(FIntPoint(Resolution, Resolution), FComputeShaderUtils::kGolden2DGroupSize));
+			FComputeShaderUtils::GetGroupCount(FIntVector(Resolution, Resolution, 3), FIntVector(FComputeShaderUtils::kGolden2DGroupSize, FComputeShaderUtils::kGolden2DGroupSize, 1)));
 
 		// hookup to the actual rendering pass
 		OutParameters.Grid = DecalGridTexture;

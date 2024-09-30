@@ -70,7 +70,7 @@ TAutoConsoleVariable<int32> CVarPathTracingCompactionDepth(
 TAutoConsoleVariable<bool> CVarPathTracingTraceOpaqueFirst(
 	TEXT("r.PathTracing.TraceOpaqueFirst"),
 	true,
-	TEXT("Trace opaque geometry before translucent geometry. This allows the path tracer to setup a correct depth for DepthFade based effects (default: 0)"),
+	TEXT("Trace opaque geometry before translucent geometry. This allows the path tracer to setup a correct depth for DepthFade based effects (default: 1)"),
 	ECVF_RenderThreadSafe
 );
 
@@ -420,10 +420,10 @@ TAutoConsoleVariable<float> CVarPathTracingMeshDecalBias(
 
 TAutoConsoleVariable<bool> CVarPathTracingLightFunctionColor(
 	TEXT("r.PathTracing.LightFunctionColor"),
-	false,
-	TEXT("Enables light functions to be colored instead of greyscale (default = false)\n")
-	TEXT("0: off (default)\n")
-	TEXT("1: on (light function material output is used directly instead of converting to greyscale)\n"),
+	true,
+	TEXT("Enables colored light function output (default = true)\n")
+	TEXT("0: off (light function material output is converted to grayscale)\n")
+	TEXT("1: on (light function material output is used directly)\n"),
 	ECVF_RenderThreadSafe
 );
 
@@ -986,7 +986,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingLightGrid, RENDERER_API)
 	SHADER_PARAMETER(uint32, SceneInfiniteLightCount)
 	SHADER_PARAMETER(FVector3f, SceneLightsTranslatedBoundMin)
 	SHADER_PARAMETER(FVector3f, SceneLightsTranslatedBoundMax)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, LightGrid)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, LightGrid)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, LightGridData)
 	SHADER_PARAMETER(unsigned, LightGridResolution)
 	SHADER_PARAMETER(unsigned, LightGridMaxCount)
@@ -1016,7 +1016,7 @@ class FPathTracingBuildLightGridCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPathTracingLight>, SceneLights)
 		SHADER_PARAMETER(uint32, SceneLightCount)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FPathTracingLightGrid, LightGridParameters)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWLightGrid)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWLightGrid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLightGridData)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -2558,7 +2558,7 @@ RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::
 			LightGridParameters->SceneLightsTranslatedBoundMax = FVector3f::Max(LightGridParameters->SceneLightsTranslatedBoundMax, Hi);
 		}
 
-		const uint32 Resolution = FMath::RoundUpToPowerOfTwo(CVarPathTracingLightGridResolution.GetValueOnRenderThread());
+		const uint32 Resolution = FMath::Clamp(CVarPathTracingLightGridResolution.GetValueOnRenderThread(), 1, 2048);
 		const uint32 MaxCount = FMath::Clamp(
 			CVarPathTracingLightGridMaxCount.GetValueOnRenderThread(),
 			1,
@@ -2568,30 +2568,13 @@ RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::
 		LightGridParameters->LightGridMaxCount = MaxCount;
 
 		LightGridParameters->LightGridAxis = CVarPathTracingLightGridAxis.GetValueOnRenderThread();
-		if (LightGridParameters->LightGridAxis < 0 || LightGridParameters->LightGridAxis > 2)
-		{
-			// pick the shortest axis if user did not explicitly pick an axis
-			FVector3f Diag = LightGridParameters->SceneLightsTranslatedBoundMax - LightGridParameters->SceneLightsTranslatedBoundMin;
-			if (Diag.X < Diag.Y && Diag.X < Diag.Z)
-			{
-				LightGridParameters->LightGridAxis = 0;
-			}
-			else if (Diag.Y < Diag.Z)
-			{
-				LightGridParameters->LightGridAxis = 1;
-			}
-			else
-			{
-				LightGridParameters->LightGridAxis = 2;
-			}
-		}
 		FPathTracingBuildLightGridCS::FParameters* LightGridPassParameters = GraphBuilder.AllocParameters< FPathTracingBuildLightGridCS::FParameters>();
 
-		FRDGTextureDesc LightGridDesc = FRDGTextureDesc::Create2D(
+		FRDGTextureDesc LightGridDesc = FRDGTextureDesc::Create2DArray(
 			FIntPoint(Resolution, Resolution),
 			PF_R32_UINT,
 			FClearValueBinding::None,
-			TexCreate_ShaderResource | TexCreate_UAV);
+			TexCreate_ShaderResource | TexCreate_UAV, 3);
 
 		// jhoerner TODO 9/30/2022: Hack to work around MGPU resource transition architectural bug in RDG.  Mask PathTracer.LightGrid texture
 		// to only be present on current GPU.  The bug is that RDG batches transitions, but the execution of batched transitions uses the
@@ -2616,7 +2599,7 @@ RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::
 			LightGridDataFormat = PF_R16_UINT;
 			LightGridDataNumBytes = sizeof(uint16);
 		}
-		FRDGBufferDesc LightGridDataDesc = FRDGBufferDesc::CreateBufferDesc(LightGridDataNumBytes, MaxCount * Resolution * Resolution);
+		FRDGBufferDesc LightGridDataDesc = FRDGBufferDesc::CreateBufferDesc(LightGridDataNumBytes, 3 * MaxCount * Resolution * Resolution);
 		FRDGBuffer* LightGridData = GraphBuilder.CreateBuffer(LightGridDataDesc, TEXT("PathTracer.LightGridData"));
 		LightGridPassParameters->RWLightGridData = GraphBuilder.CreateUAV(LightGridData, LightGridDataFormat);
 		LightGridPassParameters->LightGridParameters = *LightGridParameters;
@@ -2629,7 +2612,7 @@ RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::
 			RDG_EVENT_NAME("Light Grid Create (%u lights)", NumFiniteLights),
 			ComputeShader,
 			LightGridPassParameters,
-			FComputeShaderUtils::GetGroupCount(FIntPoint(Resolution, Resolution), FComputeShaderUtils::kGolden2DGroupSize));
+			FComputeShaderUtils::GetGroupCount(FIntVector(Resolution, Resolution, 3), FIntVector(FComputeShaderUtils::kGolden2DGroupSize, FComputeShaderUtils::kGolden2DGroupSize, 1)));
 
 		// hookup to the actual rendering pass
 		LightGridParameters->LightGrid = LightGridTexture;

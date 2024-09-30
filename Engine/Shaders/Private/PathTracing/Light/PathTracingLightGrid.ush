@@ -12,21 +12,12 @@
 uint SceneInfiniteLightCount;
 float3 SceneLightsTranslatedBoundMin;
 float3 SceneLightsTranslatedBoundMax;
-Texture2D<uint> LightGrid;
+Texture2DArray<uint> LightGrid;
 Buffer<uint> LightGridData;
 uint LightGridResolution;
 uint LightGridMaxCount;
 int LightGridAxis;
 #endif
-
-
-// TODO: unify with similar function in other visualizations
-float3 HashToColor(uint H)
-{
-	return 0.5 + 0.3 * cos(2 * PI * ((H & 0xFFFFFF) * 5.96046447754e-08 + float3(0.0, 0.333, 0.6666)));
-}
-
-
 
 struct FLightLoopCount {
 	uint NumLights;
@@ -49,15 +40,27 @@ FLightLoopCount LightGridLookup(float3 TranslatedWorldPos)
 	{
 		float3 P = TranslatedWorldPos - SceneLightsTranslatedBoundMin;
 		float3 D = SceneLightsTranslatedBoundMax - SceneLightsTranslatedBoundMin;
-		int2 UV = 0;
-		switch (LightGridAxis)
+		int2 UVx = int2(floor(LightGridResolution * P.yz / D.yz));
+		int2 UVy = int2(floor(LightGridResolution * P.xz / D.xz));
+		int2 UVz = int2(floor(LightGridResolution * P.xy / D.xy));
+
+		uint LightGridNx = LightGrid.Load(int4(UVx, 0, 0));
+		uint LightGridNy = LightGrid.Load(int4(UVy, 1, 0));
+		uint LightGridNz = LightGrid.Load(int4(UVz, 2, 0));
+		uint LightGridN = LightGridNx;
+		uint LightGridOffset = LightGridMaxCount * (0 + 3 * (UVx.x + UVx.y * LightGridResolution));
+		if ((LightGridAxis < 0 && (LightGridNy & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK) < (LightGridN & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK)) || LightGridAxis == 1)
 		{
-			case 0: UV = int2(floor(LightGridResolution * P.yz / D.yz)); break;
-			case 1: UV = int2(floor(LightGridResolution * P.xz / D.xz)); break;
-			case 2: UV = int2(floor(LightGridResolution * P.xy / D.xy)); break;
+			LightGridN = LightGridNy;
+			LightGridOffset = LightGridMaxCount * (1 + 3 * (UVy.x + UVy.y * LightGridResolution));
 		}
-		uint LightGridN = LightGrid.Load(int3(UV, 0));
-		Result.LightGridOffset = LightGridMaxCount * (UV.x + UV.y * LightGridResolution);
+		if ((LightGridAxis < 0 && (LightGridNz & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK) < (LightGridN & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK)) || LightGridAxis == 2)
+		{
+			LightGridN = LightGridNz;
+			LightGridOffset = LightGridMaxCount * (2 + 3 * (UVz.x + UVz.y * LightGridResolution));
+		}
+
+		Result.LightGridOffset = LightGridOffset;
 		Result.NumLights += LightGridN & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK;
 		if ((LightGridN & PATHTRACER_LIGHT_GRID_SINGULAR_MASK) == 0)
 		{
@@ -85,7 +88,7 @@ float3 LightGridVisualize(FLightLoopCount LoopCount, int VisualizeMode)
 				{
 					H = StrongIntegerHash(H + LightGridData[LoopCount.LightGridOffset + Index]);
 				}
-				return HashToColor(H);
+				return HUEtoRGB((H & 0xFFFFFF) * 5.96046447754e-08);
 			}
 			case 3:
 			{
@@ -103,6 +106,15 @@ float3 LightGridVisualize(FLightLoopCount LoopCount, int VisualizeMode)
 					return float3(0.2, 1, 0.2); // green - only point lights
 				}
 			}
+			case 4:
+			{
+				// color by chosen axis
+				int Axis = (LoopCount.LightGridOffset / LightGridMaxCount) % 3;
+				if (Axis == 0) return float3(0.9, 0.2, 0.2);
+				if (Axis == 1) return float3(0.2, 0.9, 0.2);
+				if (Axis == 2) return float3(0.2, 0.2, 0.9);
+				return float3(0.8, 0.2, 0.8);
+			}
 			default: 
 			{
 				// default mode - color by light count
@@ -113,7 +125,7 @@ float3 LightGridVisualize(FLightLoopCount LoopCount, int VisualizeMode)
 				}
 				float Max = LightGridMaxCount;
 				float t = saturate(float(N) / Max);
-				return t * saturate(2.0 - abs(float3(4, 2, 0) - 4.0 * t));
+				return BlueGreenRedColorMap(t);
 			}
 		}
 	}

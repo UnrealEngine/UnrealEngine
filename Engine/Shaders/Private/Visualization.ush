@@ -48,3 +48,8 @@ float3 GreenToRedTurbo(float s)
 {
 	return ColorMapTurbo(lerp(0.5f, 1.0f, saturate(s)));
 }
+
+float3 BlueGreenRedColorMap(float t)
+{
+	return (0.75f * t + 0.25f) * saturate(2.0 - abs(float3(4, 2, 0) - 4.0 * t));
+}

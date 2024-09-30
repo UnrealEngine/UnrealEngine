@@ -12,7 +12,7 @@
 uint SceneInfiniteLightCount;
 float3 SceneLightsTranslatedBoundMin;
 float3 SceneLightsTranslatedBoundMax;
-RWTexture2D<uint> RWLightGrid;
+RWTexture2DArray<uint> RWLightGrid;
 RWBuffer<uint> RWLightGridData;
 uint LightGridResolution;
 uint LightGridMaxCount;
@@ -20,19 +20,25 @@ int LightGridAxis;
 
 
 [numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, 1)]
-void PathTracingBuildLightGridCS(uint2 DispatchThreadId : SV_DispatchThreadID)
+void PathTracingBuildLightGridCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 {
-	if (any(DispatchThreadId >= LightGridResolution))
+	if (any(DispatchThreadId.xy >= LightGridResolution) || DispatchThreadId.z >= 3)
 	{
 		return;
 	}
 	// figure out dimension of the 3d grid and the current ID to be filled
 	uint3 VoxelId = 0, VoxelRes = 1;
-	switch (LightGridAxis)
+	int Axis = DispatchThreadId.z;
+	if (LightGridAxis != Axis && LightGridAxis >= 0 && LightGridAxis < 3)
 	{
-		case 0: VoxelId.yz = DispatchThreadId; VoxelRes.yz = LightGridResolution; break;
-		case 1: VoxelId.xz = DispatchThreadId; VoxelRes.xz = LightGridResolution; break;
-		case 2: VoxelId.xy = DispatchThreadId; VoxelRes.xy = LightGridResolution; break;
+		RWLightGrid[DispatchThreadId] = 0;
+		return;
+	}
+	switch (Axis)
+	{
+		case 0: VoxelId.yz = DispatchThreadId.xy; VoxelRes.yz = LightGridResolution; break;
+		case 1: VoxelId.xz = DispatchThreadId.xy; VoxelRes.xz = LightGridResolution; break;
+		case 2: VoxelId.xy = DispatchThreadId.xy; VoxelRes.xy = LightGridResolution; break;
 	}
 	// get bounding box of current voxel
 	float3 Lo = lerp(SceneLightsTranslatedBoundMin, SceneLightsTranslatedBoundMax, float3(VoxelId + 0) / float3(VoxelRes));
@@ -40,7 +46,7 @@ void PathTracingBuildLightGridCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 
 	uint NumVisible = 0;
 	uint MaxVisible = min(LightGridMaxCount, RAY_TRACING_LIGHT_COUNT_MAXIMUM - SceneInfiniteLightCount);
-	uint Offset = LightGridMaxCount * (DispatchThreadId.x + LightGridResolution * DispatchThreadId.y);
+	uint Offset = LightGridMaxCount * (Axis + 3 * (DispatchThreadId.x + LightGridResolution * DispatchThreadId.y));
 	bool AllSingular = true;
 	for (uint LightIndex = SceneInfiniteLightCount; LightIndex < SceneLightCount; LightIndex++)
 	{
