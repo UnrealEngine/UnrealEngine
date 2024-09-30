@@ -200,7 +200,7 @@ private:
 		UpdateSettings();
 	}
 
-	void UpdateSettings(bool bForce = false)
+	virtual void UpdateSettings(bool bForce = false) override
 	{
 		if ( ( AnyActiveSettingsEditor() || bForce ) && bAreSettingsStale )
 		{

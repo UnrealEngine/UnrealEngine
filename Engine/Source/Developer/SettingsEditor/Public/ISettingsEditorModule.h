@@ -58,6 +58,13 @@ public:
 	 */
 	virtual void SetShouldRegisterSettingCallback(FShouldRegisterSettingsDelegate InShouldRegisterSettingDelegate) = 0;
 
+	/**
+	 * Registers any pending auto-discovered settings.
+	 *
+	 * @param bForce Forces the registration of settings even if there is no active settings editor.
+	 */
+	virtual void UpdateSettings(bool bForce = false) = 0;
+
 public:
 
 	/** Virtual destructor. */
