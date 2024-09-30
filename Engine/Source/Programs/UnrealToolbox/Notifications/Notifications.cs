@@ -18,7 +18,7 @@ namespace UnrealToolbox
 	/// <summary>
 	/// Toolbox notification manager interface
 	/// </summary>
-	public interface IToolboxNotificationManager 
+	public interface IToolboxNotificationManager
 	{
 		/// <summary>
 		/// Show a notification
@@ -86,9 +86,9 @@ namespace UnrealToolbox
 		public void ShowNotification(string title, string body, bool force = false)
 		{
 			// spawn 
-			if (!force && _lastNotificationTime != null && !String.IsNullOrEmpty(_lastBody) && !String.IsNullOrEmpty(_lastTitle)) 
+			if (!force && _lastNotificationTime != null && !String.IsNullOrEmpty(_lastBody) && !String.IsNullOrEmpty(_lastTitle))
 			{
-				TimeSpan deltaTime = DateTime.Now - _lastNotificationTime.Value; 
+				TimeSpan deltaTime = DateTime.Now - _lastNotificationTime.Value;
 
 				// don't show a new notification if already displayed one in last minute
 				if (deltaTime.TotalSeconds < 60)
