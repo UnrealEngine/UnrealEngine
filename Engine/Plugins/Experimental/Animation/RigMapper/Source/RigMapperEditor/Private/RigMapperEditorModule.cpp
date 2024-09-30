@@ -25,6 +25,7 @@
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
+#include "ScopedTransaction.h"
 
 const FName FRigMapperEditorModule::AppIdentifier("RigMapperEditorApp");
 
@@ -281,8 +282,11 @@ void FRigMapperEditorModule::LoadFromJson(const FToolMenuContext& ToolMenuContex
 
 	if (!Definitions.IsEmpty() && GetUserPickedPath(JsonFile.FilePath))
 	{
+		FScopedTransaction Transaction(LOCTEXT("LoadFromJson", "Load RigMapper Definitions from Json file"));
+
 		for (URigMapperDefinition* Definition : Definitions)
 		{
+			Definition->Modify();
 			if (!Definition->LoadFromJsonFile(JsonFile))
 			{
 				FMessageLog MessageLog(MessageLogIdentifier);
@@ -292,6 +296,8 @@ void FRigMapperEditorModule::LoadFromJson(const FToolMenuContext& ToolMenuContex
 	
 				MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_ImportFailed", "Failed to load definition \"{ObjectName}\" from Json. See output log for more details"), Arguments));
 				MessageLog.Open(EMessageSeverity::Error);
+				Transaction.Cancel();
+				break;
 			}
 			else
 			{

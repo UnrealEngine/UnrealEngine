@@ -6,6 +6,7 @@
 #include "RigMapperDefinition.h"
 
 #include "Toolkits/AssetEditorToolkit.h"
+#include "EditorUndoClient.h"
 
 enum class ERigMapperNodeType : uint8;
 class SRigMapperDefinitionStructureView;
@@ -14,7 +15,8 @@ class SRigMapperDefinitionGraphEditor;
 /**
  * The toolkit for the URigMapperDefinition asset editor
  */
-class RIGMAPPEREDITOR_API FRigMapperDefinitionEditorToolkit : public FAssetEditorToolkit
+class RIGMAPPEREDITOR_API FRigMapperDefinitionEditorToolkit : public FAssetEditorToolkit, 
+	public FSelfRegisteringEditorUndoClient
 {
 public:
 	void Initialize(URigMapperDefinition* InDefinition, EToolkitMode::Type InMode, TSharedPtr<IToolkitHost> InToolkitHost);
