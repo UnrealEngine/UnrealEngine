@@ -1351,12 +1351,17 @@ struct FTriangleMeshSweepVisitor
 				OutFaceIndex = TriIdx;
 				VectorStoreFloat3(TriNormal, &OutFaceNormal);
 
-				if(Time <= 0)	//MTD or initial overlap
+				// We have an initial overlap (MTD of 0 counts). We cannot terminate early as there might be a "better" hit (one with a more negative Time).
+				if(Time <= 0)
 				{
-					CurDataLength = 0.0f;
-
-					//initial overlap, no one will beat this
-					return false;
+					// In an ideal world, we'd update CurrentLength to 0 so as to prevent getting any non-zero TOI intersections,
+					// however GJKRaycast does not allow a ray length of 0. We could switch to GJKPenetration, 
+					// however there is currently no SIMD implementation. To work around this, we can set CurrentLength to a small number instead.
+					// Doing this will always produce the correct result (in the edge case we get a TOI between 0 and espilon, we'll still pick the smallest TOI).
+					// This might be slightly slower in this edge case as GJK might've been able to terminate earlier.
+					// #TODO Replace this pathway with a call to GJKPenetration when a SIMD version is created.
+					CurDataLength = UE_KINDA_SMALL_NUMBER;
+					return true;
 				}
 
 				CurDataLength = static_cast<FRealSingle>(OutTime);
