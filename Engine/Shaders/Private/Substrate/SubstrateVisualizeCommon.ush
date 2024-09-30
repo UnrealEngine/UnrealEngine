@@ -190,7 +190,7 @@ void SubstratePrintBSDF(
 			}
 			Newline(Context, RectMax);
 
-			const uint BasisType  = SubstrateGetSharedLocalBasisType(Header.SharedLocalBasesTypes_PackedHeader, BSDF_GETSHAREDLOCALBASISID(BSDF));
+			const uint BasisType  = SubstrateGetSharedLocalBasisType(HEADER_GETSHAREDLOCALBASESTYPE(Header.PackedHeader), BSDF_GETSHAREDLOCALBASISID(BSDF));
 
 			Print(Context, TEXT(" "), FontSilver);
 			Print(Context, BSDF_GETSHAREDLOCALBASISID(BSDF), FontBSDF, 2, 1);	Print(Context, TEXT("       "), FontSilver);
@@ -528,7 +528,7 @@ void SubstratePrintMaterialProperties_Internal(
 		if (bIsSingleMaterial)
 		{
 		#if SUBSTRATE_DEFERRED_SHADING
-			uint OptimisedLegacyMode = (Header.SharedLocalBasesTypes_PackedHeader >> (HEADER_SINGLEENCODING_BIT_COUNT)) & HEADER_SINGLE_OPTLEGACYMODE_BIT_MASK;
+			uint OptimisedLegacyMode = (Header.PackedHeader >> (HEADER_SINGLEENCODING_BIT_COUNT)) & HEADER_SINGLE_OPTLEGACYMODE_BIT_MASK;
 			if (OptimisedLegacyMode ==SINGLE_OPTLEGACYMODE_CLEARCOAT)
 			{
 				Print(Context, TEXT(" - Legacy Clear-Coat"), FontLightRed);
@@ -553,7 +553,7 @@ void SubstratePrintMaterialProperties_Internal(
 		}
 		Newline(Context, RectMax);
 
-		Print(Context, TEXT(" AO    IndIrr TopRoughness PreShadow ZeroShadow ContacShadow Ind.Occluder HasSSS"), FontHeaderStateName);
+		Print(Context, TEXT(" AO    IndIrr TopRoughness PreShadow ZeroShadow ContacShadow Ind.Occluder HasSSS BasisCnt"), FontHeaderStateName);
 		Newline(Context, RectMax);
 
 		Print(Context, TEXT(" "));
@@ -564,7 +564,8 @@ void SubstratePrintMaterialProperties_Internal(
 		PrintBool(Context, Header.HasZeroPrecShadowMask());												Print(Context, TEXT("       "));
 		PrintBool(Context, Header.DoesCastContactShadow());												Print(Context, TEXT("         "));
 		PrintBool(Context, Header.HasDynamicIndirectShadowCasterRepresentation());						Print(Context, TEXT("         "));
-		PrintBool(Context, Header.HasSubsurface());
+		PrintBool(Context, Header.HasSubsurface());														Print(Context, TEXT("          "));
+		Print(Context, Header.GetLocalBasesCount());
 		Newline(Context, RectMax);
 		Newline(Context);
 		
