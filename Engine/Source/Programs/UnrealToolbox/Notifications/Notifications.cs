@@ -57,8 +57,8 @@ namespace UnrealToolbox
 			{
 				// WindowsApplicationContext.FromCurrentProcess() has side effects of creating start menu items, and changing the app user model id to the executing assembly, which can be dotnet.exe
 				// WindowsApplicationContext context = WindowsApplicationContext.FromCurrentProcess();
-				WindowsApplicationContext? context = Activator.CreateInstance(type: typeof(WindowsApplicationContext), bindingAttr: BindingFlags.Instance | BindingFlags.NonPublic, binder: null, args: new object[] { "UnrealToolbox", "UnrealToolbox" },culture: null) as WindowsApplicationContext;
-				SetCurrentProcessExplicitAppUserModelID("UnrealToolbox");
+				WindowsApplicationContext? context = Activator.CreateInstance(type: typeof(WindowsApplicationContext), bindingAttr: BindingFlags.Instance | BindingFlags.NonPublic, binder: null, args: new object[] { "Unreal Toolbox", "Unreal Toolbox" },culture: null) as WindowsApplicationContext;
+				SetCurrentProcessExplicitAppUserModelID("Unreal Toolbox");
 
 				_platformManager = new WindowsNotificationManager(context);
 			}
