@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SimModule/ModuleInput.h"
+#include "Net/Core/NetBitArray.h"
 
 TArray<struct FModuleInputSetup>* FScopedModuleInputInitializer::InitSetupData = nullptr;
 
@@ -217,25 +218,52 @@ void FModuleInputContainer::ZeroValues()
 
 void FModuleInputContainer::Serialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
+	using namespace UE::Net;
+
 	bOutSuccess = true;
 
 	uint32 Number = InputValues.Num();
-	Ar << Number;
+	Ar.SerializeIntPacked(Number);
+
+	// Array of bits to mark which inputs to serialize or not
+	FNetBitArray InputsBitArray(Number);
+
 	if (Ar.IsLoading())
 	{
+		Ar.SerializeBits(InputsBitArray.GetData(), Number);
+
 		InputValues.Reset(Number);
 		for (uint32 I = 0; I < Number; I++)
 		{
 			FModuleInputValue Value;
-			Value.Serialize(Ar, Map, bOutSuccess);
+
+			const bool bHasNonZeroValue = InputsBitArray.IsBitSet(I);
+			if (bHasNonZeroValue)
+			{
+				Value.Serialize(Ar, Map, bOutSuccess);
+			}
 			InputValues.EmplaceAt(I, Value);
 		}
 	}
 	else
 	{
+		// Only mark inputs for serialization if they have a non-zero value
 		for (uint32 I = 0; I < Number; I++)
 		{
-			InputValues[I].Serialize(Ar, Map, bOutSuccess);
+			if (InputValues[I].IsNonZero())
+			{
+				InputsBitArray.SetBit(I);
+			}
+		}
+		Ar.SerializeBits(InputsBitArray.GetData(), Number);
+
+		for (uint32 I = 0; I < Number; I++)
+		{
+			const bool bHasNonZeroValue = InputsBitArray.IsBitSet(I);
+			if (bHasNonZeroValue)
+			{
+				InputValues[I].Serialize(Ar, Map, bOutSuccess);
+			}
 		}
 	}
 

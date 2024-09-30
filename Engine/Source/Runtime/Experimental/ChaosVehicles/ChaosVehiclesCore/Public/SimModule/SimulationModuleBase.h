@@ -472,7 +472,7 @@ namespace Chaos
 	/**
 	* Interface base class for all module network serialization
 	*/
-	struct CHAOSVEHICLESCORE_API FModuleNetData :public FSimulationModuleTypeContainer, public TSimulationModuleTypeableBase<FModuleNetData>
+	struct CHAOSVEHICLESCORE_API FModuleNetData : public FSimulationModuleTypeContainer, public TSimulationModuleTypeableBase<FModuleNetData>
 	{
 		DEFINE_CHAOSSIMTYPENAME(FModuleNetData);
 		FModuleNetData(int InSimArrayIndex, const FString& InDebugString = FString())
@@ -488,6 +488,15 @@ namespace Chaos
 		virtual void FillNetState(const ISimulationModuleBase* SimModule) = 0;
 		virtual void FillSimState(ISimulationModuleBase* SimModule) = 0;
 		virtual void Lerp(const float LerpFactor, const FModuleNetData& Max, const FModuleNetData& MaxValue) = 0;
+		
+		/** Return true if the current state of this module is the default state,
+		* If the state is default it will not be sent over the network, instead ApplyDefaultState() will be called on the receiving end to apply the default state for this module.
+		* Important: Be sure to also implement ApplyDefaultState() function to ensure that the data gets set to their desired values when not serialized.
+		* Example: bools that are false or true by default and floats that are 0.0f doesn't need to be networked */
+		virtual bool IsDefaultState() { return false; }
+		
+		/** Set the states data to default values, called during deserialization if IsDefaultState() was true during serialization */
+		virtual void ApplyDefaultState() { }
 
 		int SimArrayIndex = -1;
 

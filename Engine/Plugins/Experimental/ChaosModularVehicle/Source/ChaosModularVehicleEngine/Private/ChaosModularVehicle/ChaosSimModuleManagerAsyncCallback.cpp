@@ -9,6 +9,7 @@
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 #include "SimModule/ModuleFactoryRegister.h"
+#include "Net/Core/NetBitArray.h"
 
 FSimModuleDebugParams GSimModuleDebugParams;
 
@@ -305,48 +306,90 @@ void FNetworkModularVehicleInputs::MergeData(const FNetworkPhysicsData& FromData
 
 bool FNetworkModularVehicleStates::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
+	using namespace UE::Net;
+
 	FNetworkPhysicsData::SerializeFrames(Ar);
 
-	int32 NumNetModules = ModuleData.Num();
-	Ar << NumNetModules;
-	if(Ar.IsLoading() && NumNetModules != ModuleData.Num())
+	uint32 NumNetModules = ModuleData.Num();
+	Ar.SerializeIntPacked(NumNetModules);
+
+	// Array of bits to mark which modules to serialize or not
+	FNetBitArray ModulesBitArray(NumNetModules);
+
+	if (Ar.IsLoading() && NumNetModules != ModuleData.Num())
 	{
 		ModuleData.Reserve(NumNetModules);
 	}
-	for (int I = 0; I < NumNetModules; I++)
+
+	if (Ar.IsLoading())
 	{
-		if (Ar.IsLoading())
+		Ar.SerializeBits(ModulesBitArray.GetData(), NumNetModules);
+
+		for (uint32 I = 0; I < NumNetModules; I++)
 		{
 			if (NumNetModules > 0)
 			{
 				uint32 ModuleTypeHash = 0;
-				int32 SimArrayIndex = 0;
-				Ar << ModuleTypeHash;
-				Ar << SimArrayIndex;
+				uint32 SimArrayIndexUnsigned = 0;
 
-				if (I >= ModuleData.Num())
+				Ar << ModuleTypeHash;
+				Ar.SerializeIntPacked(SimArrayIndexUnsigned);
+
+				const int32 SimArrayIndex = static_cast<int32>(SimArrayIndexUnsigned) - 1; // Convert back to signed and adjust
+
+				if (I >= static_cast<uint32>(ModuleData.Num()))
 				{
 					if (TSharedPtr<Chaos::FModuleNetData> Data = Chaos::FModuleFactoryRegister::Get().GenerateNetData(ModuleTypeHash, SimArrayIndex))
 					{
 						ModuleData.Emplace(Data);
 					}
 				}
-				if(I <= ModuleData.Num() && ModuleData[I].IsValid())
+
+				if (I <= static_cast<uint32>(ModuleData.Num()) && ModuleData[I].IsValid())
 				{
 					check(ModuleTypeHash == Chaos::FModuleFactoryRegister::GetModuleHash(ModuleData[I]->GetSimType()));
-					ModuleData[I]->Serialize(Ar);
+
+					const bool bHasSerializedData = ModulesBitArray.IsBitSet(I);
+					if (bHasSerializedData)
+					{
+						ModuleData[I]->Serialize(Ar);
+					}
+					else
+					{
+						ModuleData[I]->ApplyDefaultState();
+					}
 				}
 			}
 		}
-		else
+	}
+	else
+	{
+		// Only mark modules for serialization if they are not in their default state
+		for (uint32 I = 0; I < NumNetModules; I++)
 		{
-			int ModuleTypeHash = Chaos::FModuleFactoryRegister::GetModuleHash(ModuleData[I]->GetSimType());
-			
-			Ar << ModuleTypeHash;
-			Ar << ModuleData[I]->SimArrayIndex;
-			ModuleData[I]->Serialize(Ar);
+			if (ModuleData[I]->IsDefaultState() == false)
+			{
+				ModulesBitArray.SetBit(I);
+			}
 		}
+		Ar.SerializeBits(ModulesBitArray.GetData(), NumNetModules);
 
+		for (uint32 I = 0; I < NumNetModules; I++)
+		{
+			uint32 ModuleTypeHash = Chaos::FModuleFactoryRegister::GetModuleHash(ModuleData[I]->GetSimType());
+
+			check(ModuleData[I]->SimArrayIndex + 1 >= 0);
+			uint32 SimArrayIndexUnsigned = static_cast<uint32>(ModuleData[I]->SimArrayIndex + 1); // Convert to unsigned and align default -1 to 0. Done to be able to use SerializeIntPacked() for network optimization. 
+
+			Ar << ModuleTypeHash;
+			Ar.SerializeIntPacked(SimArrayIndexUnsigned);
+
+			const bool bShouldSerializeData = ModulesBitArray.IsBitSet(I);
+			if (bShouldSerializeData)
+			{
+				ModuleData[I]->Serialize(Ar);
+			}
+		}
 	}
 
 	return true;
