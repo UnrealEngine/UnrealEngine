@@ -760,7 +760,8 @@ UEdGraphNode* FPCGEditorGraphSchemaAction_NewNamedRerouteDeclaration::PerformAct
 		NewNode->AutowireNewNode(FromPin);
 	}
 
-	NewNode->SetNodeName(FromNode, FromPin ? FromPin->PinName : NAME_None);
+	const FString NewName = NewNode->GenerateNodeName(FromNode, FromPin ? FromPin->PinName : NAME_None);
+	NewNode->OnRenameNode(NewName);
 
 	return NewNode;
 }

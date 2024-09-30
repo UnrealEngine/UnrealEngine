@@ -24,4 +24,7 @@ public:
 	virtual void AllocateDefaultPins() override;
 	virtual void OnRenameNode(const FString& NewName) override;
 	// ~End UEdGraphNode interface
+
+	virtual bool CanRenameNode(const FString& NewName) const;
+	virtual void CommitNodeRename(const FString& NewName);
 };

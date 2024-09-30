@@ -173,41 +173,38 @@ void UPCGEditorGraphNodeNamedRerouteDeclaration::ReconstructNodeOnChange()
 	});
 }
 
-void UPCGEditorGraphNodeNamedRerouteDeclaration::SetNodeName(const UPCGNode* FromNode, FName FromPinName)
+FString UPCGEditorGraphNodeNamedRerouteDeclaration::GenerateNodeName(const UPCGNode* FromNode, FName FromPinName)
 {
-	FString NewName;
-
 	if (FromNode)
 	{
-		NewName = FromNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() + " " + FromPinName.ToString();
+		return FromNode->GetNodeTitle(EPCGNodeTitleType::ListView).ToString() + " " + FromPinName.ToString();
 	}
 	else if (FromPinName != NAME_None)
 	{
-		NewName = FromPinName.ToString();
+		return FromPinName.ToString();
 	}
 	else
 	{
-		NewName = TEXT("Reroute");
+		return TEXT("Reroute");
 	}
-
-	bCanRenameNode = true;
-	OnRenameNode(GetCollisionFreeNodeName(NewName));
-	bCanRenameNode = false;
 }
 
 void UPCGEditorGraphNodeNamedRerouteDeclaration::OnRenameNode(const FString& NewName)
 {
-	Super::OnRenameNode(NewName);
-
-	// Propagate the name change to downstream usage nodes
-	ApplyToUsageNodes([&NewName](UPCGEditorGraphNodeNamedRerouteUsage* RerouteNode)
+	const FString ModifiedName = GetCollisionFreeNodeName(NewName);
+	if (CanRenameNode(ModifiedName))
 	{
-		RerouteNode->bCanRenameNode = true;
-		RerouteNode->OnRenameNode(NewName);
-		RerouteNode->bCanRenameNode = false;
-	});
+		CommitNodeRename(ModifiedName);
+		// Propagate the name change to downstream usage nodes
+		ApplyToUsageNodes([&ModifiedName](UPCGEditorGraphNodeNamedRerouteUsage* RerouteNode)
+		{
+			RerouteNode->bCanRenameNode = true;
+			RerouteNode->OnRenameNode(ModifiedName);
+			RerouteNode->bCanRenameNode = false;
+		});
 
-	ReconstructNodeOnChange();
+		ReconstructNodeOnChange();
+	}
 }
 
 void UPCGEditorGraphNodeNamedRerouteDeclaration::OnColorPicked(FLinearColor NewColor)
@@ -232,7 +229,7 @@ void UPCGEditorGraphNodeNamedRerouteDeclaration::FixNodeNameCollision()
 	const FString BaseName = GetNodeTitle(ENodeTitleType::ListView).ToString();
 
 	bCanRenameNode = true;
-	OnRenameNode(GetCollisionFreeNodeName(BaseName));
+	OnRenameNode(BaseName);
 	bCanRenameNode = false;
 }
 

@@ -60,7 +60,7 @@ public:
 	virtual void OnRenameNode(const FString& NewName) override;
 	virtual void PostPaste() override;
 
-	void SetNodeName(const UPCGNode* FromNode, FName FromPinName);
+	FString GenerateNodeName(const UPCGNode* FromNode, FName FromPinName);
 	void FixNodeNameCollision();
 	FString GetCollisionFreeNodeName(const FString& BaseName) const;
 

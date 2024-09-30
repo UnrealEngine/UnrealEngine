@@ -64,22 +64,35 @@ void UPCGEditorGraphNode::AllocateDefaultPins()
 
 void UPCGEditorGraphNode::OnRenameNode(const FString& NewName)
 {
+	if (CanRenameNode(NewName))
+	{
+		CommitNodeRename(NewName);
+	}
+}
+
+bool UPCGEditorGraphNode::CanRenameNode(const FString& NewName) const
+{
 	if (!GetCanRenameNode())
 	{
-		return;
+		return false;
 	}
 
-	if(NewName.Len() >= NAME_SIZE)
+	if (NewName.Len() >= NAME_SIZE)
 	{
 		UE_LOG(LogPCGEditor, Error, TEXT("New name for PCG node is too long."));
-		return;
+		return false;
 	}
 
 	if (!PCGNode)
 	{
-		return;
+		return false;
 	}
 
+	return true;
+}
+
+void UPCGEditorGraphNode::CommitNodeRename(const FString& NewName)
+{
 	if (PCGNode->GetAuthoredTitleLine().ToString() != NewName)
 	{
 		Modify();

@@ -1641,11 +1641,13 @@ void FPCGEditor::OnConvertRerouteToNamedReroute()
 		TArray<UPCGEdge*> RerouteInputEdges = Reroute->GetInputPin(PCGPinConstants::DefaultInputLabel)->Edges;
 		ensure(RerouteInputEdges.Num() <= 1);
 
-		if(RerouteInputEdges.Num() >= 1)
+		if (RerouteInputEdges.Num() >= 1)
 		{
 			UPCGEdge* InputEdge = RerouteInputEdges[0];
 			PCGGraph->AddEdge(InputEdge->InputPin->Node, InputEdge->InputPin->Properties.Label, Declaration, PCGPinConstants::DefaultInputLabel);
-			CastChecked<UPCGEditorGraphNodeNamedRerouteDeclaration>(GetEditorNode(Declaration))->SetNodeName(InputEdge->InputPin->Node, InputEdge->InputPin->Properties.Label);
+			UPCGEditorGraphNodeNamedRerouteDeclaration* DeclarationNode = CastChecked<UPCGEditorGraphNodeNamedRerouteDeclaration>(GetEditorNode(Declaration));
+			const FString NodeName = DeclarationNode->GenerateNodeName(InputEdge->InputPin->Node, InputEdge->InputPin->Properties.Label);
+			DeclarationNode->OnRenameNode(NodeName);
 		}
 
 		// Add invisible edge between declaration and usage
