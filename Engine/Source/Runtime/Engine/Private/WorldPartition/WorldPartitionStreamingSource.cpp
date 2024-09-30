@@ -32,7 +32,7 @@ FString FStreamingSourceShape::ToString() const
 		StringBuilder += TEXT("UsesGridLoadingRange ");
 		if (!FMath::IsNearlyEqual(LoadingRangeScale, 1.f))
 		{
-			StringBuilder.Appendf(TEXT("Scale: 3.2f"), LoadingRangeScale);
+			StringBuilder.Appendf(TEXT("Scale: %3.2f"), LoadingRangeScale);
 		}
 	}
 	else
