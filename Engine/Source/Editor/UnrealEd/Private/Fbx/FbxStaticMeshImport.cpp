@@ -943,11 +943,12 @@ bool UnFbx::FFbxImporter::BuildStaticMeshFromGeometry(FbxNode* Node, UStaticMesh
 
 							FbxColor VertexColor = LayerElementVertexColor->GetDirectArray().GetAt(VectorColorIndex);
 
+							// Clamp manually to avoid wrapping around because of truncation for values outside of the 0.0 to 1.0 range
 							FColor VertexInstanceColor(
-								uint8(255.f*VertexColor.mRed),
-								uint8(255.f*VertexColor.mGreen),
-								uint8(255.f*VertexColor.mBlue),
-								uint8(255.f*VertexColor.mAlpha)
+								uint8(255.f * FMath::Clamp(VertexColor.mRed, 0.0, 1.0)),
+								uint8(255.f * FMath::Clamp(VertexColor.mGreen, 0.0, 1.0)),
+								uint8(255.f * FMath::Clamp(VertexColor.mBlue, 0.0, 1.0)),
+								uint8(255.f * FMath::Clamp(VertexColor.mAlpha, 0.0, 1.0))
 							);
 							VertexInstanceColors[AddedVertexInstanceId] = FVector4f(FLinearColor(VertexInstanceColor));
 						}
