@@ -507,7 +507,7 @@ void APCGPartitionActor::AddGraphInstance(UPCGComponent* OriginalComponent)
 	Modify(!OriginalComponent->IsInPreviewMode());
 
 	// Create a new local component
-	LocalComponent = NewObject<UPCGComponent>(this, NAME_None, OriginalComponent->IsInPreviewMode() ? RF_Transient : RF_NoFlags);
+	LocalComponent = NewObject<UPCGComponent>(this, NAME_None, OriginalComponent->IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
 	LocalComponent->MarkAsLocalComponent();
 	LocalComponent->SetGenerationGridSize(PCGGridSize);
 
