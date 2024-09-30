@@ -20,6 +20,7 @@
 #include "Iris/ReplicationSystem/ReplicationBridge.h"
 #include "Iris/ReplicationSystem/ReplicationOperationsInternal.h"
 #include "Iris/ReplicationSystem/ReplicationReader.h"
+#include "Iris/ReplicationSystem/ReplicationSystemDelegates.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
 #include "Iris/ReplicationSystem/ReplicationSystemTypes.h"
 #include "Iris/ReplicationSystem/ReplicationTypes.h"
@@ -59,6 +60,7 @@ public:
 	UReplicationSystem* ReplicationSystem;
 	FNetTokenStore* NetTokenStore;
 	FReplicationSystemInternal ReplicationSystemInternal;
+	FReplicationSystemDelegates Delegates;
 	uint64 IrisDebugHelperDummy = 0U;
 	FNetObjectGroupHandle NotReplicatedNetObjectGroupHandle;
 	FNetObjectGroupHandle NetGroupOwnerNetObjectGroupHandle;
@@ -572,6 +574,20 @@ public:
 		LLM_SCOPE_BYTAG(IrisConnection);
 
 		FReplicationConnections& Connections = ReplicationSystemInternal.GetConnections();
+		// Invalid or out of bounds ID?
+		if (ConnectionId == UE::Net::InvalidConnectionId || ConnectionId >= Connections.GetMaxConnectionCount())
+		{
+			UE_LOG(LogIris, Error, TEXT("UReplicationSystem::AddConnection called with a bad connection Id: %u. Max connection count: %u."), ConnectionId, Connections.GetMaxConnectionCount());
+			return;
+		}
+
+		// Already registered?
+		if (Connections.IsValidConnection(ConnectionId))
+		{
+			UE_LOG(LogIris, Error, TEXT("UReplicationSystem::AddConnection called with already added connection Id: %u."), ConnectionId);
+			return;
+		}
+
 		{
 			Connections.AddConnection(ConnectionId);
 
@@ -621,10 +637,19 @@ public:
 			FDeltaCompressionBaselineManager& DC = ReplicationSystemInternal.GetDeltaCompressionBaselineManager();
 			DC.AddConnection(ConnectionId);
 		}
+
+		FConnectionHandle ConnectionHandle(ConnectionId);
+		Delegates.ConnectionAddedDelegate.Broadcast(ConnectionHandle);
 	}
 
 	void RemoveConnection(uint32 ConnectionId)
 	{
+		FReplicationConnections& Connections = ReplicationSystemInternal.GetConnections();
+		if (!Connections.IsValidConnection(ConnectionId))
+		{
+			UE_LOG(LogIris, Error, TEXT("UReplicationSystem::RemoveConnection called for connection ID that isn't added: %u."), ConnectionId);
+		}
+
 		{
 			FDeltaCompressionBaselineManager& DC = ReplicationSystemInternal.GetDeltaCompressionBaselineManager();
 			DC.RemoveConnection(ConnectionId);
@@ -646,9 +671,11 @@ public:
 		}
 
 		{
-			FReplicationConnections& Connections = ReplicationSystemInternal.GetConnections();
 			Connections.RemoveConnection(ConnectionId);
 		}
+
+		FConnectionHandle ConnectionHandle(ConnectionId);
+		Delegates.ConnectionRemovedDelegate.Broadcast(ConnectionHandle);
 	}
 
 	void UpdateUnresolvableReferenceTracking()
@@ -1811,6 +1838,10 @@ void UReplicationSystem::CollectNetMetrics(UE::Net::FNetMetrics& OutNetMetrics) 
 	Impl->CollectNetMetrics(OutNetMetrics);
 }
 
+UE::Net::FReplicationSystemDelegates& UReplicationSystem::GetDelegates()
+{
+	return Impl->Delegates;
+}
 
 #pragma region ReplicationSystemFactory
 

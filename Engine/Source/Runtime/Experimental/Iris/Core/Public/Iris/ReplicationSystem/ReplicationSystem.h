@@ -32,6 +32,7 @@ namespace UE::Net
 	class FNetCullDistanceOverrides;
 	class FNetObjectAttachment;	
 	class FNetObjectReference;
+	class FReplicationSystemDelegates;
 	class FReplicationSystemFactory;
 	class FNetTokenStore;
 	class FStringTokenStore;
@@ -693,6 +694,8 @@ public:
 
 	/** Collect relevant metrics that could be sent to analytics */
 	IRISCORE_API void CollectNetMetrics(UE::Net::FNetMetrics& OutNetMetrics) const;
+
+	IRISCORE_API UE::Net::FReplicationSystemDelegates& GetDelegates();
 
 public:
 	// For internal use and not exported.
