@@ -36,8 +36,17 @@ void FAIDataProviderValue::BindData(const UObject* Owner, int32 RequestId) const
 {
 	if (DataBinding && ensure(Owner))
 	{
+		CachedProperty = nullptr;
 		DataBinding->BindData(*Owner, RequestId);
-		CachedProperty = DataBinding->GetClass()->FindPropertyByName(DataField);
+		if (!DataField.IsNone())
+		{
+			FProperty* Prop = DataBinding->GetClass()->FindPropertyByName(DataField);
+			if (ensureAlwaysMsgf(Prop != nullptr && IsMatchingType(Prop)
+				, TEXT("We expect UEnvQueryNode::PostEditChangeProperty to prevent copying an incompatible provider value on top of an existing one.")))
+			{
+				CachedProperty = Prop;
+			}
+		}
 	}
 }
 

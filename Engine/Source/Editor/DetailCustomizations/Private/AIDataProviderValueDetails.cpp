@@ -114,9 +114,23 @@ void FAIDataProviderValueDetails::OnBindingChanged()
 
 		FName NameValue;
 		DataFieldProperty->GetValue(NameValue);
+
+		// If current field name is not in the list of matching names then default on the first match
 		if (MatchingProperties.Num() && !MatchingProperties.Contains(NameValue))
 		{
+			ensureAlwaysMsgf(false, TEXT("We expect UEnvQueryNode::PostEditChangeProperty to prevent "
+				"copying an incompatible provider value on top of an existing one before calling NotifyAssetUpdate and refreshing the details."));
 			OnDataFieldNameChange(0);
+		}
+
+		// If current field name is set but there are no matching names then reset the binding to the default since it's invalid.
+		// This could happen when copy /pasting FAIDataProviderValue based properties of different types.
+		else if (MatchingProperties.IsEmpty() && !NameValue.IsNone())
+		{
+			ensureAlwaysMsgf(false, TEXT("We expect UEnvQueryNode::PostEditChangeProperty to prevent "
+				"copying an incompatible provider value on top of an existing one before calling NotifyAssetUpdate and refreshing the details."));
+			DataBindingProperty->ResetToDefault();
+			DefaultValueProperty->ResetToDefault();
 		}
 	}
 }
