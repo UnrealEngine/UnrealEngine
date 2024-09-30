@@ -286,7 +286,7 @@ void FPropertyNode::InitNode(const FPropertyNodeInitParams& InitParams)
 	else
 	{
 		SetNodeFlags(EPropertyNodeFlags::ShowCategories, InitParams.bCreateCategoryNodes );
-		SetNodeFlags(EPropertyNodeFlags::ShowCategories, InitParams.bResolveInstanceDataObjects );
+		SetNodeFlags(EPropertyNodeFlags::ResolveInstanceDataObjects, InitParams.bResolveInstanceDataObjects );
 	}
 
 	SetNodeFlags(EPropertyNodeFlags::ShouldShowHiddenProperties, InitParams.bForceHiddenPropertyVisibility);
