@@ -146,7 +146,8 @@ FText URigVMUnitNode::GetToolTipTextForPin(const URigVMPin* InPin) const
 
 			if (PartIndex == Parts.Num() - 1)
 			{
-				return Property->GetToolTipText();
+				const FText ToolTipBody = Property->GetToolTipText();
+				return GetTypedToolTipText(InPin, ToolTipBody);
 			}
 
 			if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))

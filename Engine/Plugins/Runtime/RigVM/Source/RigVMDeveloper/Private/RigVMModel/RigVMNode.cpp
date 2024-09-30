@@ -613,7 +613,8 @@ FText URigVMNode::GetToolTipText() const
 
 FText URigVMNode::GetToolTipTextForPin(const URigVMPin* InPin) const
 {
-	return FText::FromName(InPin->GetFName());
+	const FText NodePinToolTipText = FText::FromName(InPin->GetFName());
+	return GetTypedToolTipText(InPin, NodePinToolTipText);
 }
 
 FString URigVMNode::GetOriginalDefaultValueForRootPin(const URigVMPin* InRootPin) const
@@ -997,6 +998,36 @@ FString URigVMNode::GetCategoryForPin(const FString& InPinPath) const
 int32 URigVMNode::GetIndexInCategoryForPin(const FString& InPinPath) const
 {
 	return INDEX_NONE;
+}
+
+FText URigVMNode::GetTypedToolTipText(const URigVMPin* InPin, const FText& ToolTipBody) const
+{
+	FText PinTypeText = FText::GetEmpty();
+
+	if (UObject* PinTypeObject = InPin->GetCPPTypeObject())
+	{
+		if (const UField* Field = Cast<const UField>(PinTypeObject))
+		{
+			PinTypeText = Field->GetDisplayNameText();
+		}
+		else
+		{
+			PinTypeText = FText::FromName(PinTypeObject->GetFName());
+		}
+	}
+	else
+	{
+		PinTypeText = FText::FromString(InPin->GetCPPType());
+	}
+
+	if (!ToolTipBody.IsEmptyOrWhitespace())
+	{
+		return FText::Format(INVTEXT("{0}\n{1}"), ToolTipBody, PinTypeText);
+	}
+	else
+	{
+		return PinTypeText;
+	}
 }
 
 URigVMLibraryNode* URigVMNode::FindFunctionForNode() const  

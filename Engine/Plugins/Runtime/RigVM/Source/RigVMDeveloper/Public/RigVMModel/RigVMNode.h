@@ -390,6 +390,8 @@ public:
 	// returns the index of a pin within a category
 	virtual int32 GetIndexInCategoryForPin(const FString& InPinPath) const;
 
+	virtual FText GetTypedToolTipText(const URigVMPin* InPin, const FText& ToolTipBody) const;
+
 private:
 
 	static const inline TCHAR* NodeColorName = TEXT("NodeColor");
