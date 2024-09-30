@@ -463,6 +463,9 @@ void FCurveEditor::BindCommands()
 	CommandList->MapAction(FCurveEditorCommands::Get().SelectNone, FExecuteAction::CreateSP(this, &FCurveEditor::SelectNone));
 	CommandList->MapAction(FCurveEditorCommands::Get().InvertSelection, FExecuteAction::CreateSP(this, &FCurveEditor::InvertSelection));
 
+	CommandList->MapAction(FCurveEditorCommands::Get().MatchLastTangentToFirst, FExecuteAction::CreateSP(this, &FCurveEditor::MatchLastTangentToFirst,true));
+	CommandList->MapAction(FCurveEditorCommands::Get().MatchFirstTangentToLast, FExecuteAction::CreateSP(this, &FCurveEditor::MatchLastTangentToFirst,false));
+
 	{
 		FExecuteAction   ToggleInputSnapping     = FExecuteAction::CreateSP(this,   &FCurveEditor::ToggleInputSnapping);
 		FIsActionChecked IsInputSnappingEnabled  = FIsActionChecked::CreateSP(this, &FCurveEditor::IsInputSnappingEnabled);
@@ -1509,6 +1512,51 @@ public:
 	TArray<UCurveEditorCopyBuffer*> NewCopyBuffers;
 };
 
+void FCurveEditor::MatchLastTangentToFirst(bool bMatchLastToFirst)
+{
+	FScopedTransaction Transaction(LOCTEXT("MatchTangents", "Match Tangents"));
+	bool bFoundAnyTangents = false;
+
+	TArray<FKeyHandle> KeyHandles;
+	KeyHandles.SetNum(2);
+	TArray<FKeyAttributes> KeyAttributes;
+	KeyAttributes.SetNum(2);
+	TArray<FKeyHandle> AllKeyHandles;
+
+	for (const TTuple<FCurveModelID, TUniquePtr<FCurveModel>>& Pair : CurveData)
+	{
+		FCurveModel* CurveModel = Pair.Value.Get();
+
+		if (CurveModel)
+		{
+			// Get all of the key handles from this curve.
+			CurveModel->GetKeys(TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), TNumericLimits<double>::Lowest(), TNumericLimits<double>::Max(), AllKeyHandles);
+			//need 2
+			if (AllKeyHandles.Num() < 2)
+			{
+				continue;
+			}
+			bFoundAnyTangents = true;
+			KeyHandles[0] = AllKeyHandles[0];
+			KeyHandles[1] = AllKeyHandles[AllKeyHandles.Num() - 1];
+			
+			CurveModel->GetKeyAttributes(KeyHandles, KeyAttributes);
+			if (bMatchLastToFirst)
+			{
+				KeyAttributes[1] = KeyAttributes[0];
+			}
+			else
+			{
+				KeyAttributes[0] = KeyAttributes[1];
+			}
+			CurveModel->SetKeyAttributes(KeyHandles, KeyAttributes);
+		}
+	}
+	if (!bFoundAnyTangents)
+	{
+		Transaction.Cancel();
+	}
+}
 
 bool FCurveEditor::CanPaste(const FString& TextToImport) const
 {

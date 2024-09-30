@@ -539,6 +539,11 @@ public:
 	 */
 	void StraightenSelection();
 
+	/** 
+	* Sets the last keys tangents to match the first, if bFirstToLast is false do the opposite
+	*/
+	void MatchLastTangentToFirst(bool bLastToFirst = true);
+
 	/**
 	 * Set random curve colors
 	 */

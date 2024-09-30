@@ -51,6 +51,9 @@ public:
 	TSharedPtr<FUICommandInfo> FlattenTangents;
 	TSharedPtr<FUICommandInfo> StraightenTangents;
 
+	TSharedPtr< FUICommandInfo > MatchLastTangentToFirst;
+	TSharedPtr< FUICommandInfo > MatchFirstTangentToLast;
+	
 	TSharedPtr<FUICommandInfo> BakeCurve;
 	TSharedPtr<FUICommandInfo> ReduceCurve;
 
