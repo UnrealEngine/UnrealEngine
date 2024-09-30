@@ -446,10 +446,7 @@ private:
 	// Callback for persisting the Asset Editor's layout.
 	void HandleTabManagerPersistLayout( const TSharedRef<FTabManager::FLayout>& LayoutToSave )
 	{
-		if (FGlobalTabmanager::Get()->CanSavePersistentLayouts())
-		{
-			FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, LayoutToSave);
-		}
+		FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, LayoutToSave);
 	}
 
 	/** Initialize the base level customizations for read only mode and register the profile */

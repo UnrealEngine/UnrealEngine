@@ -30,10 +30,8 @@ void FApplicationMode::DeactivateMode(TSharedPtr<FTabManager> InTabManager)
 {
 	// Save the layout to INI
 	check(InTabManager.IsValid());
-	if (FGlobalTabmanager::Get()->CanSavePersistentLayouts())
-	{
-		FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, InTabManager->PersistLayout());
-	}
+	FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, InTabManager->PersistLayout());
+
 	// Unregister the tabs
 	/*
 	for (int32 Index = 0; Index < AllowableTabs.Num(); ++Index)

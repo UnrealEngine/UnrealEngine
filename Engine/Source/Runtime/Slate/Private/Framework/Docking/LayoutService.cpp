@@ -214,13 +214,16 @@ static bool LoadLayoutFromJson(const FString& InConfigFileName, const FString& I
 
 void FLayoutSaveRestore::SaveToConfig( const FString& InConfigFileName, const TSharedRef<FTabManager::FLayout>& InLayoutToSave )
 {
-	// Only save to config if it's not the FTabManager::FLayout::NullLayout
-	if (InLayoutToSave->GetLayoutName() != FTabManager::FLayout::NullLayout->GetLayoutName())
+	if (FGlobalTabmanager::Get()->CanSavePersistentLayouts())
 	{
-		const FString LayoutAsString = PrepareLayoutStringForIni(InLayoutToSave->ToString());
-		GConfig->SetString(GetEditorLayoutsSectionName(), *InLayoutToSave->GetLayoutName().ToString(), *LayoutAsString, InConfigFileName);
+		// Only save to config if it's not the FTabManager::FLayout::NullLayout
+		if (InLayoutToSave->GetLayoutName() != FTabManager::FLayout::NullLayout->GetLayoutName())
+		{
+			const FString LayoutAsString = PrepareLayoutStringForIni(InLayoutToSave->ToString());
+			GConfig->SetString(GetEditorLayoutsSectionName(), *InLayoutToSave->GetLayoutName().ToString(), *LayoutAsString, InConfigFileName);
 
-		SaveLayoutToJson(InConfigFileName, InLayoutToSave);
+			SaveLayoutToJson(InConfigFileName, InLayoutToSave);
+		}
 	}
 }
 

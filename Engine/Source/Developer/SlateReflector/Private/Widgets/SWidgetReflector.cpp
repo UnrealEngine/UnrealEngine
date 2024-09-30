@@ -1065,10 +1065,7 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetList(const FSpawnTabArgs& Args
 void SWidgetReflector::HandleTabManagerPersistLayout(const TSharedRef<FTabManager::FLayout>& LayoutToSave)
 {
 #if WITH_EDITOR
-	if (FGlobalTabmanager::Get()->CanSavePersistentLayouts())
-	{
-		FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, LayoutToSave);
-	}
+	FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, LayoutToSave);
 #endif //WITH_EDITOR
 }
 

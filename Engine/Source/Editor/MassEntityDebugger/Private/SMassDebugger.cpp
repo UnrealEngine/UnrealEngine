@@ -139,13 +139,10 @@ void SMassDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 		FTabManager::FOnPersistLayout::CreateStatic(
 			[](const TSharedRef<FTabManager::FLayout>& InLayout)
 			{
-				if (FGlobalTabmanager::Get()->CanSavePersistentLayouts())
+				if (InLayout->GetPrimaryArea().Pin().IsValid())
 				{
-					if (InLayout->GetPrimaryArea().Pin().IsValid())
-					{
-						FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, InLayout);
-					}
-				}				
+					FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, InLayout);
+				}
 			}
 		)
 	);

@@ -432,10 +432,7 @@ private:
 	// Callback for persisting the Level Editor's layout.
 	void HandleTabManagerPersistLayout( const TSharedRef<FTabManager::FLayout>& LayoutToSave )
 	{
-		if (FGlobalTabmanager::Get()->CanSavePersistentLayouts())
-		{
-			FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, LayoutToSave);
-		}
+		FLayoutSaveRestore::SaveToConfig(GEditorLayoutIni, LayoutToSave);
 	}
 
 	/** Spawn the main level editor tab */
