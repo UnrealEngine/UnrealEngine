@@ -169,6 +169,8 @@ class UBTNode : public UObject, public IGameplayTaskOwnerInterface
 
 	/** Called after creating new node in behavior tree editor, use for versioning */
 	virtual void OnNodeCreated() {}
+
+	AIMODULE_API void PreSave(FObjectPreSaveContext SaveContext) override;
 #endif
 
 	/** Gets called only for instanced nodes(bCreateNodeInstance == true). In practive overridden by BP-implemented BT nodes */

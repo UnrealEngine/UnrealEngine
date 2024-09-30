@@ -673,6 +673,55 @@ void FBlackboardKeySelector::AddStructFilter(UObject* Owner, FName PropertyName,
 	AllowedTypes.Add(FilterOb);
 }
 
+#if WITH_EDITOR
+void FBlackboardKeySelector::PreSave(const UObject* Outer, const UBlackboardData& Blackboard, FName PropertyName)
+{
+	if(!SelectedKeyName.IsNone())
+	{
+		const TCHAR* ResetValueMessage = bNoneIsAllowedValue ? TEXT("Resetting selected key to none.") : TEXT("Setting the key to first matching key.");
+		const FBlackboard::FKey Id = Blackboard.GetKeyID(SelectedKeyName);
+		if (Id != FBlackboard::InvalidKey)
+		{
+			if (const FBlackboardEntry* BlackboardEntry = Blackboard.GetKey(Id))
+			{
+				if(AllowedTypes.Num() > 0)
+				{
+					for (UBlackboardKeyType* AllowedType : AllowedTypes)
+					{
+						if (BlackboardEntry->KeyType->IsAllowedByFilter(AllowedType))
+						{
+							return;
+						}
+					}
+				}
+				else
+				{
+					return;
+				}
+				UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s is bound to key %s in blackboard %s but the key type isn't allowed. %s"), *PropertyName.ToString(), *GetNameSafe(Outer), *SelectedKeyName.ToString(), *Blackboard.GetFullName(), ResetValueMessage);
+			}
+			else
+			{
+				UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s is bound to key %s in blackboard %s but the key doesn't exist. %s"), *PropertyName.ToString(), *GetNameSafe(Outer), *SelectedKeyName.ToString(), *Blackboard.GetFullName(), ResetValueMessage);
+			}
+		}
+		else
+		{
+			UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s is bound to key %s in blackboard %s but the key doesn't exist. %s"), *PropertyName.ToString(), *GetNameSafe(Outer), *SelectedKeyName.ToString(), *Blackboard.GetFullName(), ResetValueMessage);
+		}
+
+		if (bNoneIsAllowedValue)
+		{
+			InitSelection(Blackboard);
+		}
+		else
+		{
+			SelectedKeyName = NAME_None;
+		}
+	}
+}
+#endif // WITH_EDITOR
+
 //----------------------------------------------------------------------//
 // UBehaviorTreeTypes
 //----------------------------------------------------------------------//

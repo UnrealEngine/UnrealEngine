@@ -13,6 +13,8 @@
 #include "BehaviorTree/Blackboard/BlackboardKeyType_String.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Struct.h"
 #include "BehaviorTree/Blackboard/BlackboardKeyType_Vector.h"
+#include "BehaviorTree/BlackboardData.h"
+#include "BehaviorTree/BTNode.h" // For LogBehaviorTree
 
 namespace FBlackboard
 {
@@ -574,6 +576,37 @@ void FValueOrBBKey_Struct::SetStructType(UScriptStruct* NewStructType)
 }
 
 #if WITH_EDITOR
+void FValueOrBlackboardKeyBase::PreSave(const UObject* Outer, const UBlackboardData& Blackboard, FName PropertyName)
+{
+	if (!Key.IsNone())
+	{
+		const FBlackboard::FKey Id = Blackboard.GetKeyID(Key);
+		if (Id != FBlackboard::InvalidKey)
+		{
+			if (const FBlackboardEntry* BlackboardEntry = Blackboard.GetKey(Id))
+			{
+				if (IsCompatibleType(BlackboardEntry->KeyType))
+				{
+					return;
+				}
+				else
+				{
+					UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s is bound to key %s but the type doesn't match in blackboard %s. Resetting the key to none."), *PropertyName.ToString(), *GetNameSafe(Outer), *Key.ToString(), *Blackboard.GetFullName());
+				}
+			}
+			else
+			{
+				UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s is bound to key %s but the key doesn't exist in blackboard %s. Resetting the key to none."), *PropertyName.ToString(), *GetNameSafe(Outer), *Key.ToString(), *Blackboard.GetFullName());
+			}
+		}
+		else
+		{
+			UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s is bound to key %s but the key doesn't exist in blackboard %s. Resetting the key to none."), *PropertyName.ToString(), *GetNameSafe(Outer), *Key.ToString(), *Blackboard.GetFullName());
+		}
+		Key = NAME_None;
+	}
+}
+
 bool FValueOrBBKey_Bool::IsCompatibleType(const UBlackboardKeyType* KeyType) const
 {
 	return KeyType && KeyType->GetClass() == UBlackboardKeyType_Bool::StaticClass();

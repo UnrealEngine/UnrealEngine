@@ -89,6 +89,7 @@ struct FValueOrBlackboardKeyBase
 	AIMODULE_API virtual ~FValueOrBlackboardKeyBase() = default;
 	AIMODULE_API virtual bool IsCompatibleType(const UBlackboardKeyType* KeyType) const { return false; };
 	AIMODULE_API virtual FString ToString() const { return FString(); }
+	AIMODULE_API void PreSave(const UObject* Outer, const UBlackboardData& Blackboard, FName PropertyName);
 #endif // WITH_EDITOR
 
 	const FName& GetKey() const { return Key; }
