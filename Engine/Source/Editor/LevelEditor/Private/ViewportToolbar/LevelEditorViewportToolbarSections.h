@@ -48,5 +48,7 @@ void GenerateViewportLayoutsMenu(UToolMenu* InMenu);
 TSharedRef<SWidget> BuildVolumeControlCustomWidget();
 FToolMenuEntry CreateLevelEditorViewportToolbarSettingsSubmenu();
 
+FToolMenuEntry CreateLevelEditorViewportToolbarViewportSizingSubmenu();
+
 void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName);
 } // namespace UE::LevelEditor

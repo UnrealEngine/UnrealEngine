@@ -459,6 +459,8 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 		Set("Icons.Heart", new IMAGE_BRUSH_SVG("Starship/Common/Heart", Icon16x16));
 		Set("Icons.RecentAssets", new IMAGE_BRUSH_SVG("Starship/Common/RecentAssets", Icon16x16));
 		Set("Icons.Scalability", new IMAGE_BRUSH_SVG("Starship/Common/Scalability_16", Icon20x20));
+		Set("Icons.EllipsisVerticalNarrow",
+			new CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2D(6, 24)));
 
 		Set("Icons.Toolbar.Play", new IMAGE_BRUSH_SVG("Starship/Common/play", Icon20x20));
 		Set("Icons.Toolbar.Pause", new IMAGE_BRUSH_SVG("Starship/MainToolbar/pause", Icon20x20));
@@ -2508,6 +2510,55 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				NewViewportToolbarTopLevelRaisedStyle.SetButtonStyle(ButtonStyleRaised).SetComboButtonPadding(FMargin(2.0f, 0));
 
 				Set("ViewportToolbar.Raised", NewViewportToolbarTopLevelRaisedStyle);
+			}
+		}
+
+		// Special style for the "Viewport Sizing" submenu, with rounded corners on the left.
+		{
+			const FButtonStyle ViewportSizingButtonStyle =
+				FButtonStyle(ButtonStyle)
+					.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(4.0f, 0.0f, 0.0f, 4.0f)))
+					.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(4.0f, 0.0f, 0.0f, 4.0f)))
+					.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(4.0f, 0.0f, 0.0f, 4.0f)))
+					.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(4.0f, 0.0f, 0.0f, 4.0f)))
+					.SetNormalPadding(FMargin(0, 0, 2.f, 0))
+					.SetPressedPadding(FMargin(0, 0, 2.f, 0));
+
+			FToolBarStyle ViewportSizingStyle = ToolBarStyle;
+
+			FComboButtonStyle ViewportSizingComboButtonStyle =
+				FComboButtonStyle(FStarshipCoreStyle::GetCoreStyle().GetWidgetStyle<FComboButtonStyle>("ComboButton"))
+					.SetDownArrowPadding(FMargin(1.f, 0.f, 2.f, 0.f))
+					.SetDownArrowImage(CORE_IMAGE_BRUSH_SVG("Starship/Common/ellipsis-vertical-narrow", FVector2D(6, 20)));
+			ViewportSizingComboButtonStyle.ButtonStyle = ViewportSizingButtonStyle;
+
+			ViewportSizingStyle.SetButtonStyle(ViewportSizingButtonStyle);
+			ViewportSizingStyle.SetComboButtonStyle(ViewportSizingComboButtonStyle);
+			ViewportSizingStyle.SetSeparatorPadding(FMargin(0.f, 0.f, 0.f, 0.f));
+
+			Set("ViewportToolbarViewportSizingSubmenu", ViewportSizingStyle);
+
+			// A raised button keeps the gray background here, with rounded corners on the right.
+			{
+				FButtonStyle ButtonStyleRaised = ButtonStyle;
+				{
+					FLinearColor BackgroundColorRaised = FStyleColors::Dropdown.GetSpecifiedColor();
+					BackgroundColorRaised.A = .90f;
+					const FSlateRoundedBoxBrush BackgroundBrushRaised(BackgroundColorRaised, 5.f, BackgroundColorRaised, 1.0);
+
+					ButtonStyleRaised.SetNormal(BackgroundBrushRaised)
+						.SetNormalForeground(FStyleColors::Foreground)
+						.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(0, 4.0f, 4.0f, 0)))
+						.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(0, 4.0f, 4.0f, 0)))
+						.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(0, 4.0f, 4.0f, 0)))
+						.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, FVector4(0, 4.0f, 4.0f, 0)));
+				}
+				FToolBarStyle ViewportSizingRaisedStyle = ToolBarStyle;
+				{
+					ViewportSizingRaisedStyle.SetButtonStyle(ButtonStyleRaised).SetComboButtonPadding(FMargin(2.0f, 0));
+
+					Set("ViewportToolbarViewportSizingSubmenu.Raised", ViewportSizingRaisedStyle);
+				}
 			}
 		}
 	}

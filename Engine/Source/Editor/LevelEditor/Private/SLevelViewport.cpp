@@ -2084,6 +2084,13 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 					SettingsSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 					RightSection.AddEntry(SettingsSubmenu);
 				}
+
+				// Add the "..." submenu.
+				{
+					FToolMenuEntry ViewportSizingSubmenu = UE::LevelEditor::CreateLevelEditorViewportToolbarViewportSizingSubmenu();
+					ViewportSizingSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+					RightSection.AddEntry(ViewportSizingSubmenu);
+				}
 			}
 		}
 	}

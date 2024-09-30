@@ -1877,37 +1877,6 @@ FToolMenuEntry CreateLevelEditorViewportToolbarSettingsSubmenu()
 			[](UToolMenu* Submenu) -> void
 			{
 				{
-					FToolMenuSection& ViewportControlsSection = Submenu->FindOrAddSection(
-						"ViewportControls", LOCTEXT("ViewportControlsSectionLabel", "Viewport Controls")
-					);
-
-					ViewportControlsSection.AddSubMenu(
-						"ViewportLayouts",
-						LOCTEXT("ViewportLayoutsLabel", "Layouts"),
-						LOCTEXT("ViewportLayoutsTooltip", "Configure the layouts of the viewport windows"),
-						FNewToolMenuDelegate::CreateLambda(
-							[](UToolMenu* InMenu)
-							{
-								ULevelViewportContext* const LevelViewportContext =
-									InMenu->FindContext<ULevelViewportContext>();
-								if (!LevelViewportContext)
-								{
-									return;
-								}
-
-								if (const TSharedPtr<::SLevelViewport> LevelViewport =
-										LevelViewportContext->LevelViewport.Pin())
-								{
-									GenerateViewportLayoutsMenu(InMenu);
-								}
-							}
-						),
-						false,
-						FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Layout")
-					);
-				}
-
-				{
 					FToolMenuSection& SettingsSection =
 						Submenu->FindOrAddSection("Settings", LOCTEXT("SettingsSectionLabel", "Settings"));
 
@@ -1915,11 +1884,49 @@ FToolMenuEntry CreateLevelEditorViewportToolbarSettingsSubmenu()
 						"Volume", BuildVolumeControlCustomWidget(), LOCTEXT("VolumeControlLabel", "Volume")
 					));
 
-					SettingsSection.AddSeparator("ViewportSizeSeparator");
+					SettingsSection.AddSeparator("AdvancedSeparator");
 
-					SettingsSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleImmersive);
+					{
+						const FLevelViewportCommands& LevelViewportActions = FLevelViewportCommands::Get();
+						SettingsSection.AddMenuEntry(LevelViewportActions.AdvancedSettings);
+					}
+				}
+			}
+		)
+	);
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings");
+	Entry.ToolBarData.LabelOverride = FText();
+	return Entry;
+}
 
-					SettingsSection.AddDynamicEntry(
+FToolMenuEntry CreateLevelEditorViewportToolbarViewportSizingSubmenu()
+{
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+		"ViewportSizing",
+		LOCTEXT("ViewportSizingLabel", "..."),
+		LOCTEXT("ViewportSizingTooltip", "Viewport-sizing settings"),
+		FNewToolMenuDelegate::CreateLambda(
+			[](UToolMenu* Submenu) -> void
+			{
+				ULevelViewportContext* const LevelViewportContext = Submenu->FindContext<ULevelViewportContext>();
+				if (!LevelViewportContext)
+				{
+					return;
+				}
+
+				if (const TSharedPtr<::SLevelViewport> LevelViewport = LevelViewportContext->LevelViewport.Pin())
+				{
+					GenerateViewportLayoutsMenu(Submenu);
+				}
+
+				{
+					FToolMenuSection& MaximizeSection = Submenu->FindOrAddSection("MaximizeSection");
+
+					MaximizeSection.AddSeparator("MaximizeSeparator");
+
+					MaximizeSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleImmersive);
+
+					MaximizeSection.AddDynamicEntry(
 						"MaximizeRestoreDynamicEntry",
 						FNewToolMenuSectionDelegate::CreateLambda(
 							[](FToolMenuSection& InnerSection) -> void
@@ -2012,36 +2019,21 @@ FToolMenuEntry CreateLevelEditorViewportToolbarSettingsSubmenu()
 									}
 								);
 
-								// Only top-level flag the button if it is actually clickable.
-								const TAttribute<bool> TopLevel = TAttribute<bool>::CreateLambda(
-									[WeakLevelViewport = LevelViewportContext->LevelViewport]() -> bool
-									{
-										if (const TSharedPtr<::SLevelViewport> LevelViewport = WeakLevelViewport.Pin())
-										{
-											return LevelViewport->CanMaximize();
-										}
-
-										return false;
-									}
-								);
-								InnerSection.AddMenuEntry("MaximizeRestore", Label, Tooltip, Icon, Action)
-									.SetShowInToolbarTopLevel(TopLevel);
+								FToolMenuEntry& MaximizeRestoreEntry =
+									InnerSection.AddMenuEntry("MaximizeRestore", Label, Tooltip, Icon, Action);
+								MaximizeRestoreEntry.SetShowInToolbarTopLevel(true);
+								MaximizeRestoreEntry.StyleNameOverride = FName("ViewportToolbarViewportSizingSubmenu");
 							}
 						)
 					);
-
-					SettingsSection.AddSeparator("AdvancedSeparator");
-
-					{
-						const FLevelViewportCommands& LevelViewportActions = FLevelViewportCommands::Get();
-						SettingsSection.AddMenuEntry(LevelViewportActions.AdvancedSettings);
-					}
 				}
 			}
 		)
 	);
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings");
+
 	Entry.ToolBarData.LabelOverride = FText();
+	Entry.StyleNameOverride = FName("ViewportToolbarViewportSizingSubmenu");
+
 	return Entry;
 }
 
