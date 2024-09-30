@@ -109,19 +109,6 @@ namespace HordeServer.Jobs
 					{
 						response.Retry = await _conformTaskSource.GetWorkspacesAsync(agent, response.PendingWorkspaces, context.CancellationToken);
 						response.RemoveUntrackedFiles = request.RemoveUntrackedFiles || agent.RequestFullConform;
-
-						if (response.Retry)
-						{
-							_logger.LogInformation("Retrying conform for {AgentId} ({BoolA},{BoolB},{BoolC})", agent.Id, conformWorkspaces.SetEquals(newWorkspaces), agent.RequestFullConform, request.RemoveUntrackedFiles);
-							foreach (AgentWorkspaceInfo workspace in conformWorkspaces)
-							{
-								AgentWorkspaceInfo? prevWorkspace = newWorkspaces.FirstOrDefault(x => x.Identifier == workspace.Identifier);
-								if (prevWorkspace != null)
-								{
-									_logger.LogInformation("{AgentId} {Identifier}: {OldWorkspace} -> {NewWorkspace} ({Equal})", agent.Id, workspace.Identifier, JsonSerializer.Serialize(workspace), JsonSerializer.Serialize(prevWorkspace), workspace.Equals(prevWorkspace));
-								}
-							}
-						}
 					}
 					return response;
 				}
