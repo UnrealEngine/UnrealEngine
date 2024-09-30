@@ -1738,9 +1738,17 @@ void UDynamicMeshComponent::FinishPhysicsAsyncCook(bool bSuccess, UBodySetup* Fi
 	if (AsyncBodySetupQueue.Find(FinishedBodySetup, FoundIdx))
 	{
 		// Note: currently no-cook-needed is reported identically to cook failed.
-		// Checking AggGeom.GetElemCount() here is a hack to distinguish the no-cook-needed case
+		// Checking AggGeom.ConvexElems & ContainsPhysicsTriMeshData here is a hack to distinguish the no-cook-needed case
+		// These checks mirror those from UBodySetup::GetCookInfo.
 		// TODO: remove this hack to distinguish the no-cook-needed case when/if that is no longer identical to the cook failed case
-		if (bSuccess || FinishedBodySetup->AggGeom.GetElementCount() > 0)
+		const ECollisionTraceFlag BodyCollisionType = FinishedBodySetup->GetCollisionTraceFlag();
+		const bool bEmptySimpleCollision = FinishedBodySetup->AggGeom.ConvexElems.Num() == 0;
+		const bool bEmptyComplexCollision = !ContainsPhysicsTriMeshData(false);
+		const bool bNoCookNeeded =
+			(BodyCollisionType == CTF_UseSimpleAsComplex && bEmptySimpleCollision) ||
+			(BodyCollisionType == CTF_UseComplexAsSimple && bEmptyComplexCollision) ||
+			(BodyCollisionType == CTF_UseSimpleAndComplex && bEmptySimpleCollision && bEmptyComplexCollision);
+		if (bSuccess || bNoCookNeeded)
 		{
 			// The new body was found in the array meaning it's newer, so use it
 			MeshBodySetup = FinishedBodySetup;
