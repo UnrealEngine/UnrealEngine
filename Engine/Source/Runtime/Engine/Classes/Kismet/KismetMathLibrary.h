@@ -954,9 +954,8 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	static ENGINE_API bool Equal_IntPointIntPoint(FIntPoint A, FIntPoint B);
 
 	/** Returns true if IntPoint A is NOT equal to IntPoint B (A != B) */
-	UFUNCTION(BlueprintPure, meta = (DisplayName = "Not Equal (IntPoint)", CompactNodeTitle = "!=", ScriptMethod = "NotEqual", ScriptOperator = "==", Keywords = "== not equal"), Category = "Math|IntPoint")
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Not Equal (IntPoint)", CompactNodeTitle = "!=", ScriptMethod = "NotEqual", ScriptOperator = "!=", Keywords = "!= not equal"), Category = "Math|IntPoint")
 	static ENGINE_API bool NotEqual_IntPointIntPoint(FIntPoint A, FIntPoint B);
-	
 
 	//
 	// Vector2D constants - exposed for scripting
