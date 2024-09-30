@@ -96,7 +96,8 @@ void FAlphaBlendPropertyCustomization::CustomizeChildren(TSharedRef<IPropertyHan
 		.NameContent()
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString("Mode"))
+			.Text(StructPropertyHandle->GetPropertyDisplayName())
+			.ToolTipText(StructPropertyHandle->GetToolTipText())
 			.Font(IDetailLayoutBuilder::GetDetailFont())
 		]
 		.ValueContent()
