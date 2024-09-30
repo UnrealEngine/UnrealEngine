@@ -19,7 +19,7 @@ FUbaHordeComputeTransport::FUbaHordeComputeTransport(const FHordeRemoteMachineIn
 
 	if (!Socket->Connect(*Address))
 	{
-		UE_LOG(LogUbaHorde, Warning, TEXT("Failed to connect to Horde Agent"));
+		UE_LOG(LogUbaHorde, Warning, TEXT("Failed to connect to Horde Agent [%s:%d]"), *MachineInfo.Ip, (int32)MachineInfo.Port);
 
 		SocketSubsystem->DestroySocket(Socket);
 
