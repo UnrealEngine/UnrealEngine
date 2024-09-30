@@ -216,6 +216,12 @@ namespace UnrealGameSync
 				string projectPath = newSelectedClientFileName.Substring(branchClientPath.Length);
 				UserWorkspaceSettings userWorkspaceSettings = userSettings.FindOrAddWorkspaceSettings(branchDirectoryName, perforceSettings.ServerAndPort, perforceSettings.UserName, perforceSettings.ClientName!, branchPath, projectPath, logger);
 
+				// make sure that the default value is in the list
+				if (userSettings.SyncPrecompiledEditor && !userWorkspaceSettings.Archives.Any(a => a.Type.Equals("Editor")))
+				{
+					userWorkspaceSettings.Archives.Add(new ArchiveSettings(true, "Editor", Array.Empty<string>()));
+				}
+
 				// Now compute the updated project info
 				ProjectInfo projectInfo = await ProjectInfo.CreateAsync(perforceClient, userWorkspaceSettings, cancellationToken);
 
