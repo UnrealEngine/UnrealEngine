@@ -772,7 +772,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 							}
 
 							// if this is not the last bounce, consider the possibility of scattering to give us medium hits
-							if (!bLastBounce)
+							if (!bLastBounce && PathState.ShouldAccumulateVolume())
 							{
 								float3 SigmaS = min(Result.SigmaSRayleigh + Result.SigmaSHG + Result.SigmaSDualHG, SigmaT);
 								// accumulate a signal for the denoiser
@@ -1597,6 +1597,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 {
 	// This array will hold a CDF for light picking
 	float LightPickingCdf[RAY_TRACING_LIGHT_COUNT_MAXIMUM];
+	int LightPickingIds[RAY_TRACING_LIGHT_COUNT_MAXIMUM];
 
 #if 0
 	// visualize the shadow ray handling directly
@@ -1620,18 +1621,36 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 		const float VTMin = VolumeSegment.Interval.VolumeTMin;
 		const float VTMax = VolumeSegment.Interval.VolumeTMax;
 
-		const int NumLights = min(SceneLightCount, RAY_TRACING_LIGHT_COUNT_MAXIMUM); // make sure we don't overflow the cdf (TODO: relax this limit)
 		float LightPickingCdfSum = 0.0;
-		for (int LightId = 0; LightId < NumLights; LightId++)
+		int NumLights = 0;
+		for (int LightId = SceneInfiniteLightCount; LightId < SceneLightCount; LightId++)
 		{
 			FVolumeLightSampleSetup LightSetup = PrepareLightVolumeSample(LightId, Ro, Rd, VTMin, VTMax);
 			if (LightSetup.IsValid())
 			{
 				float LightProb = LightSetup.LightImportance * GetVolumetricScatteringIntensity(LightId);
-				LightPickingCdfSum += LightProb;
+				if (LightProb > 0)
+				{
+					LightPickingCdfSum += LightProb;
+					LightPickingCdf[NumLights] = LightPickingCdfSum;
+					LightPickingIds[NumLights] = LightId;
+					NumLights++;
+					if (NumLights == RAY_TRACING_LIGHT_COUNT_MAXIMUM)
+					{
+						// reached max
+						break;
+					}
+				}
 			}
-			LightPickingCdf[LightId] = LightPickingCdfSum;
 		}
+
+		#if 0
+		// TODO: turn this into a debug mode
+		float NumLightsMax = min3(256.0f, SceneLightCount - SceneInfiniteLightCount, RAY_TRACING_LIGHT_COUNT_MAXIMUM);
+		PathState.Radiance = NumLights > 0 ? BlueGreenRedColorMap(saturate(float(NumLights) / NumLightsMax)) : 0.18;
+		PathState.Radiance *= PackedPayload.IsHit() ? abs(dot(PackedPayload.UnpackWorldNormal(), PathState.Ray.Direction)) : 1.0;
+		return false;
+		#endif
 
 		if (LightPickingCdfSum > 0.0)
 		{
@@ -1640,6 +1659,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 			int LightSampleLightId = 0;
 			float LightPickPdf = 0.0;
 			SelectLight(RandSample.x * LightPickingCdfSum, NumLights, LightPickingCdf, LightSampleLightId, LightPickPdf);
+			LightSampleLightId = LightPickingIds[LightSampleLightId]; // map back to original LightId
 			LightPickPdf /= LightPickingCdfSum;
 
 			// picked a light! now use the equi-angular sampler to pick a position along the ray and store it for later

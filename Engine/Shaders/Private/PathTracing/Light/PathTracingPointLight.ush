@@ -255,7 +255,13 @@ FVolumeLightSampleSetup PointLight_PrepareLightVolumeSample(
 		}
 		float3 C = GetColor(LightId);
 		float LightImportance = max3(C.x, C.y, C.z);
-		return CreateEquiAngularSampler(LightImportance, Center, RayOrigin, RayDirection, TMin, TMax);
+		if ((SceneLights[LightId].Flags & PATHTRACER_FLAG_NON_INVERSE_SQUARE_FALLOFF_MASK) == 0)
+		{
+			// inverse square falloff requires equi-angular sampling
+			return CreateEquiAngularSampler(LightImportance, Center, RayOrigin, RayDirection, TMin, TMax);
+		}
+		// otherwise, default to uniform sampling
+		return CreateUniformSampler(LightImportance, TMin, TMax);
 	}
 	return NullVolumeLightSetup();
 }

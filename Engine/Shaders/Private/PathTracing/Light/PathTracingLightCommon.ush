@@ -99,7 +99,7 @@ FVolumeLightSampleSetup CreateEquiAngularSampler(float LightImportance, float3 C
 	Result.ThetaMin = atan((TMin - Result.T0) * RcpHeight);
 	Result.ThetaMax = atan((TMax - Result.T0) * RcpHeight);
 	Result.K = (Result.ThetaMax - Result.ThetaMin) * Result.Height;
-	Result.LightImportance = LightImportance * RcpHeight;
+	Result.LightImportance = LightImportance *  (Result.ThetaMax - Result.ThetaMin) * RcpHeight;
 	return Result;
 }
 
