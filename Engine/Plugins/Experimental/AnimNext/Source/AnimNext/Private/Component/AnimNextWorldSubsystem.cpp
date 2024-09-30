@@ -47,6 +47,22 @@ UAnimNextWorldSubsystem::~UAnimNextWorldSubsystem()
 	}
 }
 
+UAnimNextWorldSubsystem* UAnimNextWorldSubsystem::Get(UObject* InObject)
+{
+	if(InObject == nullptr)
+	{
+		return nullptr;
+	}
+
+	UWorld* World = InObject->GetWorld();
+	if(World == nullptr)
+	{
+		return nullptr;
+	}
+
+	return World->GetSubsystem<UAnimNextWorldSubsystem>();
+}
+
 void UAnimNextWorldSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);
@@ -241,3 +257,14 @@ void UAnimNextWorldSubsystem::OnModuleCompiled(UAnimNextModule* InModule)
 }
 
 #endif
+
+void UAnimNextWorldSubsystem::DisableInitializeEvent(UE::AnimNext::FModuleHandle InHandle)
+{
+	using namespace UE::AnimNext;
+	check(IsInGameThread());
+	if (IsValidHandle(InHandle))
+	{
+		FAnimNextModuleInstance& Instance = Instances.Get(InHandle);
+		Instance.DisableInitializeEvent();
+	}
+}

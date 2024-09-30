@@ -124,6 +124,12 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	ANIMNEXT_API void ShowDebugDrawing(bool bInShowDebugDrawing);
 #endif
 
+	// Called to disable the initialize event for this module on the game thread when it has executed for the first time
+	void DisableInitializeEvent();
+
+	// Run a simple task on the GT via FFunctionGraphTask::CreateAndDispatchWhenReady
+	static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
+
 	// Object this entry is bound to
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> Object = nullptr;
@@ -158,6 +164,9 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 
 	// Components of this module
 	UE::AnimNext::ModuleInstanceComponentMapType Components; 
+
+	// Initialize event index (INDEX_NONE if no initialize event is found)
+	int32 InitializeEventIndex = INDEX_NONE;
 
 	enum class ERunState : uint8
 	{

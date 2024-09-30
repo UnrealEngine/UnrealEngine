@@ -411,3 +411,26 @@ void FAnimNextModuleInstance::ShowDebugDrawing(bool bInShowDebugDrawing)
 	DebugDraw->SetEnabled(bInShowDebugDrawing);
 }
 #endif
+
+void FAnimNextModuleInstance::DisableInitializeEvent()
+{
+	if(InitializeEventIndex != INDEX_NONE)
+	{
+		check(IsInGameThread());
+		check(TickFunctions.IsValidIndex(InitializeEventIndex));
+		check(TickFunctions[InitializeEventIndex].EventName == FRigUnit_AnimNextInitializeEvent::EventName);
+		TickFunctions[InitializeEventIndex].SetTickFunctionEnable(false);
+	}
+}
+
+void FAnimNextModuleInstance::RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction)
+{
+	if(IsInGameThread())
+	{
+		InFunction();
+	}
+	else
+	{
+		FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(InFunction), TStatId(), nullptr, ENamedThreads::GameThread);
+	}
+}

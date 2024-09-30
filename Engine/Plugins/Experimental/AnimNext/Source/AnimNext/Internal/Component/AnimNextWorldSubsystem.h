@@ -12,6 +12,12 @@
 #include "AnimNextWorldSubsystem.generated.h"
 
 class UAnimNextComponent;
+struct FRigUnit_AnimNextInitializeEvent;
+
+namespace UE::AnimNext
+{
+	struct FModuleEndTickFunction;
+}
 
 namespace UE::AnimNext
 {
@@ -68,6 +74,9 @@ public:
 	UAnimNextWorldSubsystem();
 	virtual ~UAnimNextWorldSubsystem() override;
 
+	// Get the subsystem for the specified object's world
+	static UAnimNextWorldSubsystem* Get(UObject* InObject);
+	
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 private:
@@ -107,7 +116,13 @@ protected:
 	// @param	InLocation			Where to run the task, before or after
 	void QueueTaskHandle(UE::AnimNext::FModuleHandle InHandle, FName InModuleEventName, TUniqueFunction<void(const UE::AnimNext::FModuleTaskContext&)>&& InTaskFunction, UE::AnimNext::ETaskRunLocation InLocation = UE::AnimNext::ETaskRunLocation::Before);
 
+	// Disables the initialize event for a module one it has run once
+	void DisableInitializeEvent(UE::AnimNext::FModuleHandle InHandle);
+	
 protected:
+	friend struct FRigUnit_AnimNextInitializeEvent;
+	friend struct UE::AnimNext::FModuleEndTickFunction;
+
 	// Currently running instances, pooled
 	UE::AnimNext::TPool<FAnimNextModuleInstance> Instances;
 

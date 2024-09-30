@@ -6,6 +6,7 @@
 #include "AnimNextStats.h"
 #include "RigVMRuntimeDataRegistry.h"
 #include "Algo/TopologicalSort.h"
+#include "Component/AnimNextWorldSubsystem.h"
 #include "Module/AnimNextModule.h"
 #include "Module/ModuleTaskContext.h"
 #include "Module/ProxyVariablesContext.h"
@@ -60,27 +61,6 @@ void FModuleEndTickFunction::Run()
 		// Reset our list of output events, we don't retain any
 		ModuleInstance->OutputEventList.Reset();
 	}
-	
-	auto RunTaskOnGameThread = [](TUniqueFunction<void(void)>&& InFunction)
-	{
-		if(IsInGameThread())
-		{
-			InFunction();
-		}
-		else
-		{
-			FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(InFunction), TStatId(), nullptr, ENamedThreads::GameThread);
-		}
-	};
-
-	auto DisableInitializeEvent = [this]()
-	{
-		if(ModuleInstance->TickFunctions.Num() > 0 && ModuleInstance->TickFunctions[0].EventName == FRigUnit_AnimNextInitializeEvent::EventName)
-		{
-			// Disable the initialize event as we have already run it
-			ModuleInstance->TickFunctions[0].SetTickFunctionEnable(false);
-		}
-	};
 
 	if(ModuleInstance->RunState == FAnimNextModuleInstance::ERunState::PendingInitialUpdate)
 	{
@@ -88,30 +68,21 @@ void FModuleEndTickFunction::Run()
 #if WITH_EDITOR
 			|| (ModuleInstance->InitMethod == EAnimNextModuleInitMethod::InitializeAndPauseInEditor && ModuleInstance->bIsEditor)
 #endif
-			)
+		)
 		{
-			// Queue task to disable our tick functions now we have performed our initial update
-			RunTaskOnGameThread([this, &DisableInitializeEvent]()
+			// Queue task to disable ourselves
+			FAnimNextModuleInstance::RunTaskOnGameThread([ModuleHandle = ModuleInstance->Handle, WeakObject = TWeakObjectPtr<UObject>(ModuleInstance->Object)]()
 			{
 				check(IsInGameThread());
-				DisableInitializeEvent();
-				ModuleInstance->Enable(false);
+				UAnimNextWorldSubsystem* WorldSubsystem = UAnimNextWorldSubsystem::Get(WeakObject.Get());
+				WorldSubsystem->EnableHandle(ModuleHandle, false);
 			});
 		}
-	}
-	else if(ModuleInstance->RunState != FAnimNextModuleInstance::ERunState::Running)
-	{
-		RunTaskOnGameThread([this, &DisableInitializeEvent]()
-		{
-			check(IsInGameThread());
-			DisableInitializeEvent();
-			ModuleInstance->TransitionToRunState(FAnimNextModuleInstance::ERunState::Running);
-		});
 	}
 
 	if (!MainThreadActionEventList.IsEmpty())
 	{
-		RunTaskOnGameThread([MainThreadActionEventList = MoveTemp(MainThreadActionEventList)]()
+		FAnimNextModuleInstance::RunTaskOnGameThread([MainThreadActionEventList = MoveTemp(MainThreadActionEventList)]()
 			{
 				check(IsInGameThread());
 				for (const FAnimNextTraitEventPtr& Event : MainThreadActionEventList)

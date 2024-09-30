@@ -2,6 +2,8 @@
 
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 
+#include "Component/AnimNextWorldSubsystem.h"
+#include "Engine/World.h"
 #include "Module/AnimNextModuleInstance.h"
 
 FRigUnit_AnimNextExecuteBindings_Execute()
@@ -26,12 +28,22 @@ UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings::GetB
 
 FRigUnit_AnimNextInitializeEvent_Execute()
 {
+	FAnimNextModuleInstance& ModuleInstance = ExecuteContext.GetContextData<FAnimNextModuleContextData>().GetModuleInstance();
+
+	// Queue a GT task to disable ourselves (we can only enable/disable tick functions on the GT)
+	FAnimNextModuleInstance::RunTaskOnGameThread([ModuleHandle = ModuleInstance.Handle, WeakObject = TWeakObjectPtr<UObject>(ModuleInstance.Object)]()
+	{
+		UAnimNextWorldSubsystem* WorldSubsystem = UAnimNextWorldSubsystem::Get(WeakObject.Get());
+		WorldSubsystem->DisableInitializeEvent(ModuleHandle);
+	});
 }
 
 UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextInitializeEvent::GetBindingFunction() const
 {
 	return [](const UE::AnimNext::FTickFunctionBindingContext& InContext, FTickFunction& InTickFunction)
 	{
+		InContext.ModuleInstance.InitializeEventIndex = InContext.EventIndex;
+
 		InTickFunction.TickGroup = ETickingGroup::TG_PrePhysics;
 
 		// Add prerequisite on this for all subsequent tick functions (assumes tick functions are sorted by phase)
