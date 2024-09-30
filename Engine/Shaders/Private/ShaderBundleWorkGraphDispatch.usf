@@ -10,7 +10,7 @@ struct FEntryNodeRecord
 {
 	uint DispatchGridSize : SV_DispatchGrid;
 	uint RecordCount;
-	uint2 PlatformData;
+	uint3 PlatformData;
 };
 
 /* Entry node which reads required group count and launches the shading nodes. */
@@ -41,7 +41,14 @@ void WorkGraphMainCS(
 	if (bValidItem)
 	{
 		const uint ArgOffset  = ArgBaseOffset + DispatchIndex * ArgStride;
+
+#if ENABLE_BINDLESS_RESOURCES && PLATFORM_SUPPORTS_BINDLESS
+		const uint RecordArgBufferHandle = InputRecord.Get().PlatformData.z;
+		ByteAddressBuffer BindlessRecordArgBuffer = GetResourceFromHeap(ByteAddressBuffer, RecordArgBufferHandle);
+		DispatchGridSize = BindlessRecordArgBuffer.Load(ArgOffset);
+#else
 		DispatchGridSize = RecordArgBuffer.Load(ArgOffset);
+#endif
 	}
 
 	const bool bValidDispatch = DispatchGridSize > 0;

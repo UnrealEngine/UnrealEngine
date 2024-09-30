@@ -49,7 +49,7 @@ class FDispatchShaderBundleWorkGraph : public FGlobalShader
 	FDispatchShaderBundleWorkGraph(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
 		: FGlobalShader(Initializer)
 	{
-		RecordArgBufferParam.Bind(Initializer.ParameterMap, TEXT("RecordArgBuffer"), SPF_Mandatory);
+		RecordArgBufferParam.Bind(Initializer.ParameterMap, TEXT("RecordArgBuffer"), SPF_Optional);
 	}
 
 	static const uint32 ThreadGroupSizeX = 64;
@@ -66,7 +66,7 @@ class FDispatchShaderBundleWorkGraph : public FGlobalShader
 	{
 		uint32 DispatchGridSize;
 		uint32 RecordCount;
-		FUintPoint PlatformData;
+		FUintVector PlatformData;
 	};
-	RENDERCORE_API static FEntryNodeRecord MakeInputRecord(uint32 RecordCount, uint32 ArgOffset, uint32 ArgStride);
+	RENDERCORE_API static FEntryNodeRecord MakeInputRecord(uint32 RecordCount, uint32 ArgOffset, uint32 ArgStride, uint32 ArgsBindlessHandle);
 };
