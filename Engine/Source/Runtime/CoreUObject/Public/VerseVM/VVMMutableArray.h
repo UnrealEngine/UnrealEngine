@@ -33,7 +33,7 @@ public:
 	{
 		static_assert(std::is_base_of_v<VArrayBase, VArray>);
 		static_assert(sizeof(VArray) == sizeof(VArrayBase));
-		SetEmergentType(Context, VEmergentTypeCreator::GetOrCreate(Context, VTypeCreator::GetOrCreate<VTypeArray>(Context, Num()), &VArray::StaticCppClassInfo));
+		SetEmergentType(Context, &VArray::GlobalTrivialEmergentType.Get(Context));
 	}
 
 	static VMutableArray& New(FAllocationContext Context, uint32 NumValues, uint32 InitialCapacity, EArrayType ArrayType)

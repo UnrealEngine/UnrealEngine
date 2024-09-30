@@ -55,6 +55,7 @@ private:
 struct VArray : VArrayBase
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VArrayBase);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	static VArray& Concat(FRunningContext Context, VArrayBase& Lhs, VArrayBase& Rhs);
 
@@ -85,14 +86,14 @@ struct VArray : VArrayBase
 private:
 	friend struct VMutableArray;
 	VArray(FAllocationContext Context, uint32 InNumValues, EArrayType ArrayType)
-		: VArrayBase(Context, InNumValues, ArrayType, VEmergentTypeCreator::GetOrCreate(Context, VTypeCreator::GetOrCreate<VTypeArray>(Context, InNumValues), &StaticCppClassInfo)) {}
+		: VArrayBase(Context, InNumValues, ArrayType, &GlobalTrivialEmergentType.Get(Context)) {}
 
 	VArray(FAllocationContext Context, std::initializer_list<VValue> InitList)
-		: VArrayBase(Context, InitList, VEmergentTypeCreator::GetOrCreate(Context, VTypeCreator::GetOrCreate<VTypeArray>(Context, static_cast<uint32>(InitList.size())), &StaticCppClassInfo)) {}
+		: VArrayBase(Context, InitList, &GlobalTrivialEmergentType.Get(Context)) {}
 
 	template <typename InitIndexFunc, typename = std::enable_if_t<std::is_same_v<VValue, std::invoke_result_t<InitIndexFunc, uint32>>>>
 	VArray(FAllocationContext Context, uint32 InNumValues, InitIndexFunc&& InitFunc)
-		: VArrayBase(Context, InNumValues, InitFunc, VEmergentTypeCreator::GetOrCreate(Context, VTypeCreator::GetOrCreate<VTypeArray>(Context, InNumValues), &StaticCppClassInfo)) {}
+		: VArrayBase(Context, InNumValues, InitFunc, &GlobalTrivialEmergentType.Get(Context)) {}
 
 protected:
 	VArray(FAllocationContext Context, FUtf8StringView String, VEmergentType* Type)

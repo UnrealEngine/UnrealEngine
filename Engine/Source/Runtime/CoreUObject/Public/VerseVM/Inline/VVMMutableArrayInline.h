@@ -45,7 +45,7 @@ inline void VMutableArray::AddValue(FAllocationContext Context, VValue Value)
 	// The above store needs to happen before the GC sees an updated NumValues.
 	StoreStoreFence();
 	++Buffer.Get().GetHeader()->NumValues;
-	if (IsString())
+	if (::Verse::IsNullTerminatedString(GetArrayType()))
 	{
 		SetNullTerminator();
 	}
@@ -69,7 +69,7 @@ inline void VMutableArray::Append(FAllocationContext Context, VArrayBase& Array)
 	FMemory::Memcpy(GetData<T>() + Num(), Array.GetData<T>(), Array.ByteLength());
 	// We don't need to barrier here because the GC doesn't mark primitive arrays.
 	Buffer.Get().GetHeader()->NumValues = NewNumValues;
-	if (IsString())
+	if (::Verse::IsNullTerminatedString(GetArrayType()))
 	{
 		SetNullTerminator();
 	}

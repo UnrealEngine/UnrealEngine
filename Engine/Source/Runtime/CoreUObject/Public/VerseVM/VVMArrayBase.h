@@ -27,7 +27,7 @@ enum class EArrayType : uint8
 	Char32
 };
 
-inline bool IsString(EArrayType Type)
+inline bool IsNullTerminatedString(EArrayType Type)
 {
 	return Type == EArrayType::Char8;
 }
@@ -72,13 +72,13 @@ struct VBuffer : TAux<void>
 		V_DIE_UNLESS(Capacity >= NumValues);
 
 		// If we are UTF8, add +1 to capacity and set a null-terminator
-		uint32 AllocationCapacity = Capacity + (IsString(Type) ? 1 : 0);
+		uint32 AllocationCapacity = Capacity + (IsNullTerminatedString(Type) ? 1 : 0);
 		V_DIE_UNLESS(AllocationCapacity > 0);
 
 		Ptr = Context.AllocateAuxCell(sizeof(Header) + ByteLength(Type) * AllocationCapacity);
 		new (GetHeader()) Header{NumValues, Capacity, Type};
 
-		if (IsString(Type))
+		if (IsNullTerminatedString(Type))
 		{
 			SetNullTerminator();
 		}
@@ -356,8 +356,9 @@ public:
 					return false;
 				}
 			}
+			return true;
 		}
-		return ::Verse::IsString(GetArrayType());
+		return ::Verse::IsNullTerminatedString(GetArrayType());
 	}
 
 	FString AsString() const
@@ -375,7 +376,7 @@ public:
 			}
 			return String;
 		}
-		if (::Verse::IsString(GetArrayType()))
+		if (::Verse::IsNullTerminatedString(GetArrayType()))
 		{
 			return FString(GetData<UTF8CHAR>());
 		}
@@ -385,7 +386,7 @@ public:
 
 	FUtf8StringView AsStringView() const
 	{
-		if (::Verse::IsString(GetArrayType()))
+		if (::Verse::IsNullTerminatedString(GetArrayType()))
 		{
 			return FUtf8StringView(GetData<UTF8CHAR>(), Num());
 		}
@@ -407,7 +408,7 @@ public:
 			}
 			return true;
 		}
-		else if (::Verse::IsString(GetArrayType()))
+		else if (::Verse::IsNullTerminatedString(GetArrayType()))
 		{
 			return AsStringView().Equals(String);
 		}

@@ -16,6 +16,7 @@ TGlobalTrivialEmergentTypePtr<&VTypeArray::StaticCppClassInfo> VTypeArray::Globa
 
 DEFINE_DERIVED_VCPPCLASSINFO(VArray);
 DEFINE_TRIVIAL_VISIT_REFERENCES(VArray);
+TGlobalTrivialEmergentTypePtr<&VArray::StaticCppClassInfo> VArray::GlobalTrivialEmergentType;
 
 VArray& VArray::Concat(FRunningContext Context, VArrayBase& Lhs, VArrayBase& Rhs)
 {
