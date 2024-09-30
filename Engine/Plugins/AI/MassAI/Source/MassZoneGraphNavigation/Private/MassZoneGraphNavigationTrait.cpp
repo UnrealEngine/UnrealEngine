@@ -22,6 +22,7 @@ void UMassZoneGraphNavigationTrait::BuildTemplate(FMassEntityTemplateBuildContex
 	BuildContext.AddFragment<FMassZoneGraphPathRequestFragment>();
 	BuildContext.AddFragment<FMassZoneGraphShortPathFragment>();
 	BuildContext.AddFragment<FMassZoneGraphCachedLaneFragment>();
+	BuildContext.AddFragment<FMassLaneCacheBoundaryFragment>();
 
 	const FConstSharedStruct ZGMovementParamsFragment = EntityManager.GetOrCreateConstSharedFragment(NavigationParameters);
 	BuildContext.AddConstSharedFragment(ZGMovementParamsFragment);
