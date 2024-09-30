@@ -14,6 +14,7 @@
 #include "LandscapeProxy.h"
 #include "LandscapeEdMode.h"
 #include "Landscape.h"
+#include "LandscapeUtils.h"
 #include "LandscapeEditorCommands.h"
 #include "Classes/ActorFactoryLandscape.h"
 #include "LandscapeFileFormatPng.h"
@@ -143,7 +144,7 @@ public:
 			FUIAction ActionBuildNanite(FExecuteAction::CreateStatic(&UE::Landscape::BuildNanite), FCanExecuteAction());
 			Section.AddMenuEntry(NAME_None, LOCTEXT("BuildNaniteOnly", "Build Nanite Only"), LOCTEXT("BuildLandscapeNanite", "Build Nanite representation"), TAttribute<FSlateIcon>(), ActionBuildNanite, EUserInterfaceActionType::Button);
 
-			FUIAction ActionSaveModifiedLandscapes(FExecuteAction::CreateStatic(&SaveModifiedLandscapes), FCanExecuteAction::CreateStatic(&HasModifiedLandscapes));
+			FUIAction ActionSaveModifiedLandscapes(FExecuteAction::CreateStatic(&UE::Landscape::SaveModifiedLandscapes), FCanExecuteAction::CreateStatic(&UE::Landscape::HasModifiedLandscapes));
 			Section.AddMenuEntry(NAME_None,
 				LOCTEXT("SaveModifiedLandscapes", "Save Modified Landscapes"), LOCTEXT("SaveModifiedLandscapesToolTip", "Save landscapes that were modified outside of the editor mode"),
 				TAttribute<FSlateIcon>(), ActionSaveModifiedLandscapes, EUserInterfaceActionType::Button);
@@ -229,30 +230,6 @@ public:
 			false, 
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.Visualizers")
 		);
-	}
-
-	static bool HasModifiedLandscapes()
-	{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-			{
-				return  LandscapeSubsystem->HasModifiedLandscapes();
-			}
-		}
-
-		return false;
-	}
-
-	static void SaveModifiedLandscapes()
-	{
-		if (UWorld* World = GEditor->GetEditorWorldContext().World())
-		{
-			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
-			{
-				LandscapeSubsystem->SaveModifiedLandscapes();
-			}
-		}
 	}
 
 	static void ChangeLandscapeViewMode(ELandscapeViewMode::Type ViewMode)

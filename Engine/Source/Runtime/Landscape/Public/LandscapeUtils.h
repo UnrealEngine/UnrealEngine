@@ -113,6 +113,13 @@ struct FLayerInfoFinder
 	TArray<FAssetData> LayerInfoAssets;
 };
 
-#endif //!WITH_EDITOR
+
+/** Returns true if there are some landscapes in the editor world that have been automatically modified and are in need of being saved (see LandscapeDirtyingMode) */
+LANDSCAPE_API bool HasModifiedLandscapes();
+
+/** Dirties and saves the landscapes in the editor world that have been automatically modified and are in need of being saved (see LandscapeDirtyingMode) */
+LANDSCAPE_API void SaveModifiedLandscapes();
+
+#endif // WITH_EDITOR
 
 } // end namespace UE::Landscape

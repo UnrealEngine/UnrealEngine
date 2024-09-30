@@ -7,18 +7,23 @@
 #include "LandscapeLayerInfoObject.h"
 #include "LandscapeProxy.h"
 #include "LandscapeEditTypes.h"
+#include "LandscapeSubsystem.h"
 #include "Algo/Transform.h"
 
 #if WITH_EDITOR
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Editor/EditorEngine.h"
 #include "EditorDirectories.h"
 #include "Engine/Texture2D.h"
 #include "LandscapeComponent.h"
 #include "ObjectTools.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#endif
+#endif // WITH_EDITOR
 
+#if WITH_EDITOR
 // Channel remapping
 extern const size_t ChannelOffsets[4];
+extern UNREALED_API UEditorEngine* GEditor;
+#endif // WITH_EDITOR
 
 namespace UE::Landscape
 {
@@ -284,6 +289,36 @@ ULandscapeLayerInfoObject* FLayerInfoFinder::Find(const FName& LayerName) const
 	}
 	return nullptr;
 }
-#endif //!WITH_EDITOR
+
+bool HasModifiedLandscapes()
+{
+	if (GEditor)
+	{
+		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			{
+				return LandscapeSubsystem->HasModifiedLandscapes();
+			}
+		}
+	}
+
+	return false;
+}
+
+void SaveModifiedLandscapes()
+{
+	if (GEditor)
+	{
+		if (UWorld* World = GEditor->GetEditorWorldContext().World())
+		{
+			if (ULandscapeSubsystem* LandscapeSubsystem = World->GetSubsystem<ULandscapeSubsystem>())
+			{
+				LandscapeSubsystem->SaveModifiedLandscapes();
+			}
+		}
+	}
+}
+#endif // WITH_EDITOR
 
 } // end namespace UE::Landscape
