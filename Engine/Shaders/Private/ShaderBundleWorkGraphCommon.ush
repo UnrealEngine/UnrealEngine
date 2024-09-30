@@ -2,6 +2,8 @@
 
 #include "Common.ush"
 
+#pragma message("UESHADERMETADATA_VERSION 7EDFC9CF-F736-47E6-84FE-D3B245272961")
+
 /** Record passed to shader bundle work graph nodes .*/
 struct FShaderBundleNodeRecord
 {

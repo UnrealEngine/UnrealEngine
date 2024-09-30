@@ -985,7 +985,7 @@ bool CompileAndProcessD3DShaderDXC(
 
 		bool bHasNoDerivativeOps = false;
 
-		if (Input.Target.GetFrequency() == SF_Compute && Input.Environment.CompilerFlags.Contains(CFLAG_CheckForDerivativeOps))
+		if ((Input.Target.GetFrequency() == SF_Compute || Input.Target.GetFrequency() == SF_WorkGraphComputeNode) && Input.Environment.CompilerFlags.Contains(CFLAG_CheckForDerivativeOps))
 		{
 			TRefCountPtr<IDxcContainerReflection> ContainerRefl;
 			VERIFYHRESULT(DxcDllHelper.CreateInstance2(GetDxcMalloc(), CLSID_DxcContainerReflection, ContainerRefl.GetInitReference()));
