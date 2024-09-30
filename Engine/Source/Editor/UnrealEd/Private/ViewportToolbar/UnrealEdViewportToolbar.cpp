@@ -2525,7 +2525,7 @@ void PopulateCameraMenu(UToolMenu* InMenu)
 	}
 
 	FToolMenuSection& PerspectiveCameraSection =
-		InMenu->FindOrAddSection("LevelViewportCameraType_Perspective");
+		InMenu->FindOrAddSection("LevelViewportCameraType_Perspective", LOCTEXT("PerspectiveLabel", "Perspective"));
 	PerspectiveCameraSection.AddMenuEntry(FEditorViewportCommands::Get().Perspective);
 
 	FToolMenuSection& OrthographicCameraSection =
@@ -2562,16 +2562,16 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 
 				FToolMenuInsert InsertPosition("LevelViewportCameraType_Ortho", EToolMenuInsertType::After);
 
-				FToolMenuSection& UnnamedSection = InDynamicMenu->FindOrAddSection(NAME_None, FText(), InsertPosition);
-				UnnamedSection.AddSeparator("CameraSubmenuSeparator");
+				FToolMenuSection& PostOrthoSection = InDynamicMenu->FindOrAddSection("CameraSubmenuPostOrtho", FText(), InsertPosition);
+				PostOrthoSection.AddSeparator("CameraSubmenuSeparator");
 
-				UnnamedSection.AddEntry(FToolMenuEntry::InitWidget(
+				PostOrthoSection.AddEntry(FToolMenuEntry::InitWidget(
 					"CameraFOV",
 					UE::UnrealEd::CreateFOVMenuWidget(EditorViewport.ToSharedRef()),
 					LOCTEXT("CameraSubmenu_FieldOfViewLabel", "Field of View")
 				));
 
-				UnnamedSection.AddEntry(FToolMenuEntry::InitWidget(
+				PostOrthoSection.AddEntry(FToolMenuEntry::InitWidget(
 					"CameraFarViewPlane",
 					UE::UnrealEd::CreateFarViewPlaneMenuWidget(EditorViewport.ToSharedRef()),
 					LOCTEXT("CameraSubmenu_FarViewPlaneLabel", "Far View Plane")
