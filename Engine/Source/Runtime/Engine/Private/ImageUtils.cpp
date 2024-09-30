@@ -923,6 +923,10 @@ UTexture * FImageUtils::CreateTexture(ETextureClass TextureClass, const FImageVi
 
 	if ( DoPostEditChange )
 	{
+		// note: Tex->CompressionSettings , SRGB, etc. have not been set yet
+		//	calling PostEditChange usually doesn't make sense
+		//	you should first set those things up, then call PostEditChange yourself outside
+ 
 		Tex->PostEditChange();
 	}
 
