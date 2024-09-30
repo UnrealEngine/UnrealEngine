@@ -236,7 +236,7 @@
 		<Do If="'$($(ProjectName)__GauntletTest)'=='EditorTests'">
 			<Property Name="TestFilter" Value="Project.Iteration.PIE"/>
 			<Property Name="TestFilterArgs" Value="-runtest=$(TestFilter)"/>
-			<Property Name="CombinedEditorArgs" Value="$(EditorArgs) $(TestFilterArgs) $(AssetRegistryCacheRootFolderArg) $(ArgIterationsPIE) $(EditorTelemetryArgs) $(DumpShaderTimingStatsArgs)"/>
+			<Property Name="CombinedEditorArgs" Value="$(EditorArgs) $(TestFilterArgs) $(AssetRegistryCacheRootFolderArg) $(ArgIterationsPIE) $(EditorTelemetryArgs) $(DumpShaderTimingStatsArgs) -NoUbaController"/>
 		</Do>
 		<Do If="'$($(ProjectName)__GauntletTest)'!='EditorTests'">
 			<Property Name="CombinedEditorArgs" Value="$(EditorArgs) $(AssetRegistryCacheRootFolderArg) $(EditorTelemetryArgs)"/>
