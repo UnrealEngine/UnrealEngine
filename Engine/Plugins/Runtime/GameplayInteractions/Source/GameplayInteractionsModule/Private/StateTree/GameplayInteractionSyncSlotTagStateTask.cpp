@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameplayInteractionSyncSlotTagStateTask.h"
 #include "StateTreeExecutionContext.h"
@@ -67,17 +67,21 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagStateTask::EnterState(FStateT
 	FStateTreeEventQueue& EventQueue = Context.GetMutableEventQueue();
 	
 	// Check initial state
-	const FSmartObjectSlotView SlotView = SmartObjectSubsystem.GetSlotView(InstanceData.TargetSlot);
-	if (!SlotView.IsValid())
+	bool bHasTagToMonitor = false;
+	const bool bValidSlotView = SmartObjectSubsystem.ReadSlotData(InstanceData.TargetSlot
+		, [this, &InstanceData, &bHasTagToMonitor](const FConstSmartObjectSlotView& SlotView)
+		{
+			InstanceData.bBreakSignalled = false;
+			bHasTagToMonitor = SlotView.GetTags().HasTag(TagToMonitor);
+		});
+
+	if (!bValidSlotView)
 	{
 		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSyncSlotTagStateTask] Expected valid slot view."));
 		return EStateTreeRunStatus::Failed;
 	}
 
-	InstanceData.bBreakSignalled = false;
-
-	// Check initial state.
-	if (!SlotView.GetTags().HasTag(TagToMonitor))
+	if (!bHasTagToMonitor)
 	{
 		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagStateTask] Sync state (initial): [%s] -> Event %s"), *TagToMonitor.ToString(), *BreakEventTag.ToString());
 

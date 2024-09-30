@@ -44,53 +44,56 @@ bool FGameplayInteractionFindSlotTask::UpdateResult(const FStateTreeExecutionCon
 		// Acquire the target slot based on a link
 		InstanceData.ResultSlot = FSmartObjectSlotHandle();
 		
-		const FSmartObjectSlotView SlotView = SmartObjectSubsystem.GetSlotView(InstanceData.ReferenceSlot);
-		const FSmartObjectSlotDefinition& SlotDefinition = SlotView.GetDefinition();
-
-		for (const FSmartObjectDefinitionDataProxy& DataProxy : SlotDefinition.DefinitionData)
+		SmartObjectSubsystem.ReadSlotData(InstanceData.ReferenceSlot, [this, &SmartObjectSubsystem, &InstanceData](const FConstSmartObjectSlotView& SlotView)
 		{
-			if (const FSmartObjectSlotLinkAnnotation* Link = DataProxy.Data.GetPtr<FSmartObjectSlotLinkAnnotation>())
+			const FSmartObjectSlotDefinition& SlotDefinition = SlotView.GetDefinition();
+
+			for (const FSmartObjectDefinitionDataProxy& DataProxy : SlotDefinition.DefinitionData)
 			{
-				if (Link->Tag.MatchesTag(FindByTag))
+				if (const FSmartObjectSlotLinkAnnotation* Link = DataProxy.Data.GetPtr<FSmartObjectSlotLinkAnnotation>())
+				{
+					if (Link->Tag.MatchesTag(FindByTag))
+					{
+						TArray<FSmartObjectSlotHandle> Slots;
+						SmartObjectSubsystem.GetAllSlots(SlotView.GetOwnerRuntimeObject(), Slots);
+
+						const int32 SlotIndex = Link->LinkedSlot.GetIndex();
+						if (Slots.IsValidIndex(SlotIndex))
+						{
+							InstanceData.ResultSlot = Slots[SlotIndex];
+							break;
+						}
+					}
+				}
+			}
+		});
+	}
+	else if (ReferenceType == EGameplayInteractionSlotReferenceType::ByActivityTag)
+	{
+		// Acquire the target slot based on activity tags
+		InstanceData.ResultSlot = FSmartObjectSlotHandle();
+
+		SmartObjectSubsystem.ReadSlotData(InstanceData.ReferenceSlot, [this, &SmartObjectSubsystem, &InstanceData](const FConstSmartObjectSlotView& SlotView)
+		{
+			const USmartObjectDefinition& Definition = SlotView.GetSmartObjectDefinition();
+
+			int32 SlotIndex = 0;
+			for (const FSmartObjectSlotDefinition& SlotDefinition : Definition.GetSlots())
+			{
+				if (SlotDefinition.ActivityTags.HasTag(FindByTag))
 				{
 					TArray<FSmartObjectSlotHandle> Slots;
 					SmartObjectSubsystem.GetAllSlots(SlotView.GetOwnerRuntimeObject(), Slots);
 
-					const int32 SlotIndex = Link->LinkedSlot.GetIndex();
 					if (Slots.IsValidIndex(SlotIndex))
 					{
 						InstanceData.ResultSlot = Slots[SlotIndex];
 						break;
 					}
 				}
+				SlotIndex++;
 			}
-		}
-		
-	}
-	else if (ReferenceType == EGameplayInteractionSlotReferenceType::ByActivityTag)
-	{
-		// Acquire the target slot based on activity tags
-		InstanceData.ResultSlot = FSmartObjectSlotHandle();
-		
-		const FSmartObjectSlotView SlotView = SmartObjectSubsystem.GetSlotView(InstanceData.ReferenceSlot);
-		const USmartObjectDefinition& Definition = SlotView.GetSmartObjectDefinition();
-		
-		int32 SlotIndex = 0;
-		for (const FSmartObjectSlotDefinition& SlotDefinition : Definition.GetSlots())
-		{
-			if (SlotDefinition.ActivityTags.HasTag(FindByTag))
-			{
-				TArray<FSmartObjectSlotHandle> Slots;
-				SmartObjectSubsystem.GetAllSlots(SlotView.GetOwnerRuntimeObject(), Slots);
-
-				if (Slots.IsValidIndex(SlotIndex))
-				{
-					InstanceData.ResultSlot = Slots[SlotIndex];
-					break;
-				}
-			}
-			SlotIndex++;
-		}
+		});
 	}
 
 	return InstanceData.ResultSlot.IsValid();

@@ -269,14 +269,13 @@ enum class ESmartObjectCollectionRegistrationResult : uint8
  *		(i.e., CreateSmartObject, RegisterCollection, UnregisterCollection, DestroySmartObject, etc.)
  *	- queries: to prevent locking for a long time it is still required to send queries from a single thread
  *		(e.g., async request pattern like MassSmartObject)
- *	- using a slot view returned by GetSlotView
  *
  * Safe operation on a smart object instance or slot from an object or slot handle:
  *	- query and set Enable state 
  *	- query and set Transform/Location
  *	- query and set Tags 
  *	- update slot state (e.g., MarkSlotAsClaimed, MarkSlotAsReleased, etc.)
- *	- use a slot view using ExecuteOnSlotView
+ *	- use a slot view using ReadSlotData/MutateSlotData
  */
 UCLASS(config = SmartObjects, defaultconfig, Transient)
 class SMARTOBJECTSMODULE_API USmartObjectSubsystem : public UWorldSubsystem
@@ -740,27 +739,30 @@ public:
 	 */
 	void AddSlotData(const FSmartObjectClaimHandle& ClaimHandle, FConstStructView InData);
 
-	/**
-	 * Creates and returns a view to the data associated to a slot handle.
- 	 * @param SlotHandle Handle to a smart object slot.
-	 * @return A view on the slot associated to SlotHandle. Caller should use IsValid() on the view
-	 * before using it since the provided handle might no longer refer to a slot registered in the simulation.
-	 * @note It is not safe to manipulate the view returned by this method in a multithreaded scenario
-	 * and ExecuteOnSlotView should be used instead.
-	 * @see ExecuteOnSlotView
-	 */
+	UE_DEPRECATED(5.6, "Use ReadSlotData or MutateSlotData instead.")
 	FSmartObjectSlotView GetSlotView(const FSmartObjectSlotHandle SlotHandle) const;
 
 	/**
-	 * Executes the provided function if a valid view can be created for the provided slot handle.
+	 * Executes the provided function if a valid const view can be created for the provided slot handle.
 	 * In a multithreaded scenario, the method will prevent the slot from being modified
-	 * during the execution of the function and should be used instead of GetSlotView.
+	 * during the execution of the function.
 	 * @param SlotHandle Handle to a smart object slot.
 	 * @param Function Function to execute if a valid view can be created
-	 * @return Whether the function was called.
-	 * @see GetSlotView
+	 * @return Whether the slot was found, was valid, and the function was called
+	 * @see MutateSlotData
 	 */
-	bool ExecuteOnSlotView(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(FSmartObjectSlotView)> Function) const;
+	bool ReadSlotData(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(FConstSmartObjectSlotView)> Function) const;
+
+	/**
+	 * Executes the provided function if a valid mutable view can be created for the provided slot handle.
+	 * In a multithreaded scenario, the method will prevent the slot from being modified
+	 * during the execution of the function.
+	 * @param SlotHandle Handle to a smart object slot.
+	 * @param Function Function to execute if a valid view can be created
+	 * @return Whether the slot was found, was valid, and the function was called
+	 * @see ReadSlotData
+	 */
+	bool MutateSlotData(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(const FSmartObjectSlotView&)> Function) const;
 
 	/**
 	 * Returns the position (in world space) of the slot associated to the given claim handle.
@@ -1048,7 +1050,7 @@ protected:
 	 * @param SlotHandle Handle to a smart object slot.
 	 * @param Function Function to execute if a valid view can be created.
 	 * @param CallingFunctionName String describing the context in which the method is called (e.g. caller function name).
-	 * @return true if a valid runtime instance and slot were found and the function executed, false otherwise
+	 * @return Whether the runtime instance and slot were found, were valid, and the function was called
 	 */
 	bool ExecuteOnValidatedRuntimeAndSlot(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(const FSmartObjectRuntime&, const FSmartObjectRuntimeSlot&)> Function, const ANSICHAR* CallingFunctionName) const;
 
@@ -1071,7 +1073,7 @@ protected:
 	 * @param SlotHandle Handle to a smart object slot.
 	 * @param Function Function to execute if a valid view can be created.
 	 * @param CallingFunctionName String describing the context in which the method is called (e.g. caller function name).
-	 * @return true if a valid runtime instance and slot were found and the function executed, false otherwise
+	 * @return Whether the runtime instance and slot were found, were valid, and the function was called
 	 */
 	bool ExecuteOnValidatedMutableRuntimeAndSlot(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(FSmartObjectRuntime&, FSmartObjectRuntimeSlot&)> Function, const ANSICHAR* CallingFunctionName) const;
 
@@ -1094,7 +1096,7 @@ protected:
 	 * @param SlotHandle Handle to a smart object slot.
 	 * @param Function Function to execute if a valid view can be created.
 	 * @param CallingFunctionName String describing the context in which the method is called (e.g. caller function name).
-	 * @return true if a valid runtime instance was found and the function executed, false otherwise
+	 * @return Whether the runtime instance was found, was valid, and the function was called
 	 */
 	bool ExecuteOnValidatedRuntime(const FSmartObjectHandle SlotHandle, TFunctionRef<void(const FSmartObjectRuntime&)> Function, const ANSICHAR* CallingFunctionName) const;
 
@@ -1117,7 +1119,7 @@ protected:
 	 * @param SlotHandle Handle to a smart object slot.
 	 * @param Function Function to execute if a valid view can be created.
 	 * @param CallingFunctionName String describing the context in which the method is called (e.g. caller function name).
-	 * @return true if a valid runtime instance was found and the function executed, false otherwise
+	 * @return Whether the runtime instance was found, was valid, and the function was called
 	 */
 	bool ExecuteOnValidatedMutableRuntime(const FSmartObjectHandle SlotHandle, TFunctionRef<void(FSmartObjectRuntime&)> Function, const ANSICHAR* CallingFunctionName) const;
 

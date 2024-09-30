@@ -61,10 +61,9 @@ bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObject
 	// Set slot user actor
 	USmartObjectSubsystem* SmartObjectSubsystem = USmartObjectSubsystem::GetCurrent(ContextActor->GetWorld());
 	check(SmartObjectSubsystem);
-	FSmartObjectSlotView SlotView = SmartObjectSubsystem->GetSlotView(ClaimedHandle.SlotHandle);
-	if (SlotView.IsValid())
+	SmartObjectSubsystem->MutateSlotData(ClaimedHandle.SlotHandle, [this, SmartObjectSubsystem](const FSmartObjectSlotView& SlotView)
 	{
-		if (FGameplayInteractionSlotUserData* UserData = SlotView.GetStateDataPtr<FGameplayInteractionSlotUserData>())
+		if (FGameplayInteractionSlotUserData* UserData = SlotView.GetMutableStateDataPtr<FGameplayInteractionSlotUserData>())
 		{
 			UserData->UserActor = ContextActor;
 		}
@@ -72,7 +71,7 @@ bool FGameplayInteractionContext::Activate(const UGameplayInteractionSmartObject
 		{
 			SmartObjectSubsystem->AddSlotData(ClaimedHandle, FConstStructView::Make(FGameplayInteractionSlotUserData(ContextActor)));
 		}
-	}
+	});
 
 	// Start State Tree
 	StateTreeContext.Start(&StateTreeReference.GetParameters());
@@ -136,14 +135,13 @@ void FGameplayInteractionContext::Deactivate()
 	// Remove user
 	const USmartObjectSubsystem* SmartObjectSubsystem = USmartObjectSubsystem::GetCurrent(ContextActor->GetWorld());
 	check(SmartObjectSubsystem);
-	FSmartObjectSlotView SlotView = SmartObjectSubsystem->GetSlotView(ClaimedHandle.SlotHandle);
-	if (SlotView.IsValid())
+	SmartObjectSubsystem->MutateSlotData(ClaimedHandle.SlotHandle, [](const FSmartObjectSlotView& SlotView)
 	{
-		if (FGameplayInteractionSlotUserData* UserData = SlotView.GetStateDataPtr<FGameplayInteractionSlotUserData>())
+		if (FGameplayInteractionSlotUserData* UserData = SlotView.GetMutableStateDataPtr<FGameplayInteractionSlotUserData>())
 		{
 			UserData->UserActor = nullptr;
 		}
-	}
+	});
 }
 
 void FGameplayInteractionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin)

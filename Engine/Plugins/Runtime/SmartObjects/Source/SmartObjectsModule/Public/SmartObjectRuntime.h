@@ -13,10 +13,6 @@ namespace UE::SmartObject
 uint16 GetMaskForEnabledReasonTag(const FGameplayTag Tag);
 }
 
-/** Delegate fired when a given tag is added or removed. Tags on smart object are not using reference counting so count will be 0 or 1 */
-UE_DEPRECATED(5.2, "Tag changes are now broadcasted using FOnSmartObjectEvent.")
-DECLARE_DELEGATE_TwoParams(FOnSmartObjectTagChanged, const FGameplayTag, int32);
-
 /**
  * Enumeration to represent the runtime state of a slot
  */
@@ -159,12 +155,6 @@ public:
 	/** @return Current claim state of the slot. */
 	ESmartObjectSlotState GetState() const { return State; }
 
-	UE_DEPRECATED(5.4, "Use CanBeClaimed() with priority instead.")
-	bool CanBeClaimed() const
-	{
-		return CanBeClaimed(ESmartObjectClaimPriority::Normal);
-	}
-
 	/**
 	 * Sets the slot claimed.
 	 * @param ClaimPriority Claim priority, a slot claimed at lower priority can be claimed by higher priority (unless already in use).
@@ -199,12 +189,6 @@ protected:
 	/** Struct could have been nested inside the subsystem but not possible with USTRUCT */
 	friend class USmartObjectSubsystem;
 	friend struct FSmartObjectRuntime;
-
-	UE_DEPRECATED(5.4, "Use Claim() with priority instead.")
-	bool Claim(const FSmartObjectUserHandle& InUser)
-	{
-		return Claim(InUser, ESmartObjectClaimPriority::Normal);
-	}
 
 	bool Claim(const FSmartObjectUserHandle& InUser, ESmartObjectClaimPriority ClaimPriority);
 	bool Release(const FSmartObjectClaimHandle& ClaimHandle, const bool bAborted);
@@ -259,8 +243,6 @@ protected:
 	uint8 bObjectEnabled : 1;
 };
 
-using FSmartObjectSlotClaimState UE_DEPRECATED(5.2, "Deprecated struct. Please use FSmartObjectRuntimeSlot instead.") = FSmartObjectRuntimeSlot;
-
 /**
  * Struct to store and manage state of a runtime instance associated to a given smart object definition
  */
@@ -280,12 +262,6 @@ public:
 	
 	/** Returns all tags assigned to the smart object instance */
 	const FGameplayTagContainer& GetTags() const { return Tags; }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	/** Returns delegate that is invoked whenever a tag is added or removed */
-	UE_DEPRECATED(5.2, "Tag changes are now broadcasted using FOnSmartObjectEvent. Please use GetEventDelegate().")
-	FOnSmartObjectTagChanged& GetTagChangedDelegate() { return OnTagChangedDelegate; }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** @return reference to the Smart Object event delegate. */
 	const FOnSmartObjectEvent& GetEventDelegate() const { return OnEvent; }
@@ -348,12 +324,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return Slots;
 	}
 
-	UE_DEPRECATED(5.3, "You can access the slots directly via GetSlots().")
-	FSmartObjectSlotHandle GetSlotHandle(const int32 Index) const
-	{
-		return {};
-	}
-
 	/** Indicates if preconditions were successfully initialized. */
 	bool ArePreconditionsInitialized() const
 	{
@@ -414,11 +384,6 @@ private:
 	UPROPERTY(Transient, VisibleAnywhere, Category=SmartObjects)
 	FGameplayTagContainer Tags;
 
-	/** Delegate fired whenever a new tag is added or an existing one gets removed */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FOnSmartObjectTagChanged OnTagChangedDelegate;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	/** Delegate that is fired when the Smart Object changes. */
 	FOnSmartObjectEvent OnEvent;
 
@@ -446,33 +411,39 @@ public:
 };
 
 USTRUCT()
-struct SMARTOBJECTSMODULE_API FSmartObjectSlotView
+struct SMARTOBJECTSMODULE_API FConstSmartObjectSlotView
 {
 	GENERATED_BODY()
 
 public:
-	FSmartObjectSlotView() = default;
+	FConstSmartObjectSlotView() = default;
 
-	bool IsValid() const { return SlotHandle.IsValid() && Runtime && Slot; }
+	bool IsValid() const
+	{
+		return SlotHandle.IsValid() && Runtime && Slot;
+	}
 
-	FSmartObjectSlotHandle GetSlotHandle() const { return SlotHandle; }
+	FSmartObjectSlotHandle GetSlotHandle() const
+	{
+		return SlotHandle;
+	}
 
 	/**
 	 * Returns a reference to the slot state data of the specified type.
 	 * Method will fail a check if the slot doesn't have the given type.
 	 */
 	template<typename T>
-	T& GetStateData() const
+	const T& GetStateData() const
 	{
 		static_assert(TIsDerivedFrom<T, FSmartObjectSlotStateData>::IsDerived,
 			"Given struct doesn't represent a valid runtime data type. Make sure to inherit from FSmartObjectSlotStateData or one of its child-types.");
 
 		checkf(Slot, TEXT("StateData can only be accessed through a valid SlotView"));
 
-		T* Item = nullptr;
-		for (FStructView Data : Slot->GetMutableStateData())
+		const T* Item = nullptr;
+		for (FConstStructView Data : Slot->GetStateData())
 		{
-			Item = Data.template GetPtr<T>();
+			Item = Data.template GetPtr<const T>();
 			if (Item != nullptr)
 			{
 				break;
@@ -487,16 +458,16 @@ public:
 	 * Method will return null if the slot doesn't have the given type.
 	 */
 	template<typename T>
-	T* GetStateDataPtr() const
+	const T* GetStateDataPtr() const
 	{
 		static_assert(TIsDerivedFrom<T, FSmartObjectSlotStateData>::IsDerived,
-					"Given struct doesn't represent a valid runtime data type. Make sure to inherit from FSmartObjectSlotStateData or one of its child-types.");
+			"Given struct doesn't represent a valid runtime data type. Make sure to inherit from FSmartObjectSlotStateData or one of its child-types.");
 
 		checkf(Slot, TEXT("StateData can only be accessed through a valid SlotView"));
 
-		for (FStructView Data : Slot->GetMutableStateData())
+		for (FConstStructView Data : Slot->GetStateData())
 		{
-			if (T* Item = Data.template GetPtr<T>())
+			if (const T* Item = Data.template GetPtr<const T>())
 			{
 				return Item;
 			}
@@ -565,12 +536,6 @@ public:
 		return Slot->GetState();
 	}
 
-	UE_DEPRECATED(5.4, "Use CanBeClaimed() with priority instead.")
-	bool CanBeClaimed() const
-	{
-		return CanBeClaimed(ESmartObjectClaimPriority::Normal);
-	}
-
 	/** @return true of the slot can be claimed. */
 	bool CanBeClaimed(ESmartObjectClaimPriority ClaimPriority) const
 	{
@@ -598,16 +563,71 @@ public:
 		return SlotHandle.GetSmartObjectHandle();
 	}
 
-private:
+protected:
 	friend class USmartObjectSubsystem;
 
-	FSmartObjectSlotView(const FSmartObjectSlotHandle InSlotHandle, FSmartObjectRuntime& InRuntime, FSmartObjectRuntimeSlot& InSlot) 
+	FConstSmartObjectSlotView(const FSmartObjectSlotHandle InSlotHandle, const FSmartObjectRuntime& InRuntime, const FSmartObjectRuntimeSlot& InSlot)
 		: SlotHandle(InSlotHandle)
 		, Runtime(&InRuntime)
 		, Slot(&InSlot)
 	{}
 
 	FSmartObjectSlotHandle SlotHandle;
-	FSmartObjectRuntime* Runtime;
-	FSmartObjectRuntimeSlot* Slot;
+	const FSmartObjectRuntime* Runtime;
+	const FSmartObjectRuntimeSlot* Slot;
+};
+
+USTRUCT()
+struct SMARTOBJECTSMODULE_API FSmartObjectSlotView : public FConstSmartObjectSlotView
+{
+	GENERATED_BODY()
+
+	using FConstSmartObjectSlotView::FConstSmartObjectSlotView;
+
+	/**
+	 * Returns a reference to the mutable slot state data of the specified type.
+	 * Method will fail a check if the slot doesn't have the given type.
+	 */
+	template<typename T>
+	T& GetMutableStateData() const
+	{
+		static_assert(TIsDerivedFrom<T, FSmartObjectSlotStateData>::IsDerived,
+			"Given struct doesn't represent a valid runtime data type. Make sure to inherit from FSmartObjectSlotStateData or one of its child-types.");
+
+		checkf(Slot, TEXT("StateData can only be accessed through a valid SlotView"));
+
+		T* Item = nullptr;
+		for (FStructView Data : const_cast<FSmartObjectRuntimeSlot*>(Slot)->GetMutableStateData())
+		{
+			Item = Data.template GetPtr<T>();
+			if (Item != nullptr)
+			{
+				break;
+			}
+		}
+		check(Item);
+		return *Item;
+	}
+
+	/**
+	 * Returns a pointer to the mutable slot state data of the specified type.
+	 * Method will return null if the slot doesn't have the given type.
+	 */
+	template<typename T>
+	T* GetMutableStateDataPtr() const
+	{
+		static_assert(TIsDerivedFrom<T, FSmartObjectSlotStateData>::IsDerived,
+			"Given struct doesn't represent a valid runtime data type. Make sure to inherit from FSmartObjectSlotStateData or one of its child-types.");
+
+		checkf(Slot, TEXT("StateData can only be accessed through a valid SlotView"));
+
+		for (FStructView Data : const_cast<FSmartObjectRuntimeSlot*>(Slot)->GetMutableStateData())
+		{
+			if (T* Item = Data.template GetPtr<T>())
+			{
+				return Item;
+			}
+		}
+		return nullptr;
+	}
 };

@@ -19,23 +19,22 @@ namespace UE::GameplayInteraction
 
 const FGameplayTagContainer* GetSlotTags(const USmartObjectSubsystem& SmartObjectSubsystem, const FSmartObjectSlotHandle Slot, const EGameplayInteractionMatchSlotTagSource Source)
 {
-	const FSmartObjectSlotView SlotView = SmartObjectSubsystem.GetSlotView(Slot);
-	if (!SlotView.IsValid())
-	{
-		return nullptr;
-	}
+	const FGameplayTagContainer* TagContainer = nullptr;
 
-	if (Source == EGameplayInteractionMatchSlotTagSource::RuntimeTags)
+	SmartObjectSubsystem.ReadSlotData(Slot, [Source, &TagContainer](FConstSmartObjectSlotView SlotView)
 	{
-		return &SlotView.GetTags();
-	}
-	else if (Source == EGameplayInteractionMatchSlotTagSource::ActivityTags)
-	{
-		const FSmartObjectSlotDefinition& SlotDefinition = SlotView.GetDefinition();
-		return &SlotDefinition.ActivityTags;
-	}
+		if (Source == EGameplayInteractionMatchSlotTagSource::RuntimeTags)
+		{
+			TagContainer = &SlotView.GetTags();
+		}
+		else if (Source == EGameplayInteractionMatchSlotTagSource::ActivityTags)
+		{
+			const FSmartObjectSlotDefinition& SlotDefinition = SlotView.GetDefinition();
+			TagContainer = &SlotDefinition.ActivityTags;
+		}
+	});
 
-	return nullptr;
+	return TagContainer;
 }
 
 

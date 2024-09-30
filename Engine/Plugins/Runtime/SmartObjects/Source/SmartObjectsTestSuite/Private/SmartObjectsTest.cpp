@@ -402,14 +402,20 @@ struct FSlotCustomData : FSmartObjectTestBase
 		AITEST_TRUE("Result.SmartObjectHandle.IsValid()", FindResult.SmartObjectHandle.IsValid());
 		AITEST_TRUE("Result.SlotHandle.IsValid()", FindResult.SlotHandle.IsValid());
 
-		const FSmartObjectSlotView SlotView = Subsystem->GetSlotView(FindResult.SlotHandle);
-		AITEST_TRUE("SlotView.IsValid()", SlotView.IsValid());
-		AITEST_TRUE("SlotView.SlotHandle.IsValid()", SlotView.GetSlotHandle().IsValid());
+		FSmartObjectSlotHandle SlotHandleInView;
+		const FSmartObjectSlotTestDefinitionData* DefinitionData = nullptr;
+		const FSmartObjectSlotTestRuntimeData* RuntimeData = nullptr;
 
-		const FSmartObjectSlotTestDefinitionData* DefinitionData = SlotView.GetDefinitionDataPtr<FSmartObjectSlotTestDefinitionData>();
+		const bool bSlotViewValid = Subsystem->ReadSlotData(FindResult.SlotHandle
+		, [&SlotHandleInView, &DefinitionData, &RuntimeData](FConstSmartObjectSlotView SlotView)
+		{
+			SlotHandleInView = SlotView.GetSlotHandle();
+			DefinitionData = SlotView.GetDefinitionDataPtr<FSmartObjectSlotTestDefinitionData>();
+			RuntimeData = SlotView.GetStateDataPtr<FSmartObjectSlotTestRuntimeData>();
+		});
+		AITEST_TRUE("SlotView.IsValid()", bSlotViewValid);
+		AITEST_TRUE("SlotView.SlotHandle.IsValid()", SlotHandleInView.IsValid());
 		AITEST_NOT_NULL("Data definition pointer (for cooldown)", DefinitionData);
-
-		const FSmartObjectSlotTestRuntimeData* RuntimeData = SlotView.GetStateDataPtr<FSmartObjectSlotTestRuntimeData>();
 		AITEST_NULL("Runtime data pointer", RuntimeData);
 
 		// Claim
@@ -423,10 +429,20 @@ struct FSlotCustomData : FSmartObjectTestBase
 		Subsystem->AddSlotData(ClaimHandle, FConstStructView::Make(NewRuntimeData));
 
 		// Fetch a fresh slot view
-		const FSmartObjectSlotView SlotViewAfter = Subsystem->GetSlotView(ClaimHandle.SlotHandle);
-		const FSmartObjectSlotTestRuntimeData* RuntimeDataAfter = SlotViewAfter.GetStateDataPtr<FSmartObjectSlotTestRuntimeData>();
-		AITEST_NOT_NULL("Runtime data pointer", RuntimeDataAfter);
-		AITEST_EQUAL("Runtime data float from SlotView", RuntimeDataAfter->SomePerInstanceSharedFloat, SomeFloatConstant);
+		bool bDataFound = false;
+		FSmartObjectSlotTestRuntimeData OutRuntimeDataAfter;
+		Subsystem->ReadSlotData(ClaimHandle.SlotHandle
+		, [&OutRuntimeDataAfter, &bDataFound](const FConstSmartObjectSlotView SlotView)
+		{
+			if (const FSmartObjectSlotTestRuntimeData* Data = SlotView.GetStateDataPtr<FSmartObjectSlotTestRuntimeData>())
+			{
+				OutRuntimeDataAfter = *Data;
+				bDataFound = true;
+			}
+		});
+
+		AITEST_TRUE("Runtime data found", bDataFound);
+		AITEST_EQUAL("Runtime data float from SlotView", OutRuntimeDataAfter.SomePerInstanceSharedFloat, SomeFloatConstant);
 
 		return true;
 	}

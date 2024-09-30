@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameplayInteractionGetSlotActorTask.h"
 #include "StateTreeExecutionContext.h"
@@ -38,14 +38,13 @@ EStateTreeRunStatus FGameplayInteractionGetSlotActorTask::EnterState(FStateTreeE
 
 	InstanceData.ResultActor = nullptr;
 	
-	const FSmartObjectSlotView SlotView = SmartObjectSubsystem.GetSlotView(InstanceData.TargetSlot);
-	if (SlotView.IsValid())
+	SmartObjectSubsystem.ReadSlotData(InstanceData.TargetSlot, [&InstanceData](const FConstSmartObjectSlotView& SlotView)
 	{
 		if (const FGameplayInteractionSlotUserData* UserData = SlotView.GetStateDataPtr<FGameplayInteractionSlotUserData>())
 		{
 			InstanceData.ResultActor = UserData->UserActor.Get();
 		}
-	}
+	});
 	
 	if (bFailIfNotFound && !IsValid(InstanceData.ResultActor))
 	{

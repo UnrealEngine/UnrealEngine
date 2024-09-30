@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameplayInteractionSyncSlotTagTransition.h"
 #include "StateTreeExecutionContext.h"
@@ -70,20 +70,32 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagTransitionTask::EnterState(FS
 		return EStateTreeRunStatus::Failed;
 	}
 
-	FStateTreeEventQueue& EventQueue = Context.GetMutableEventQueue();
+	bool bHasTransitionToTag = false;
+	bool bHasTransitionFromTag = false;
+	const bool bValidSlowView = SmartObjectSubsystem.ReadSlotData(InstanceData.TargetSlot
+		, [this, &bHasTransitionToTag, &bHasTransitionFromTag](const FConstSmartObjectSlotView& SlotView)
+		{
+			if (SlotView.GetTags().HasTag(TransitionToTag))
+			{
+				bHasTransitionToTag = true;
+			}
+			else if (SlotView.GetTags().HasTag(TransitionFromTag))
+			{
+				bHasTransitionFromTag = true;
+			}
+		});
 
-	// Check initial state
-	const FSmartObjectSlotView SlotView = SmartObjectSubsystem.GetSlotView(InstanceData.TargetSlot);
-	if (!SlotView.IsValid())
+	if (!bValidSlowView)
 	{
 		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, Error, TEXT("[GameplayInteractionSyncSlotTagTransitionTask] Expected valid slot view."));
 		return EStateTreeRunStatus::Failed;
 	}
 
-	InstanceData.State = EGameplayInteractionSyncSlotTransitionState::WaitingForFromTag;
+	FStateTreeEventQueue& EventQueue = Context.GetMutableEventQueue();
 
-	// Check initial state.
-	if (SlotView.GetTags().HasTag(TransitionToTag))
+	// Check initial state
+	InstanceData.State = EGameplayInteractionSyncSlotTransitionState::WaitingForFromTag;
+	if (bHasTransitionToTag)
 	{
 		// Signal the other slot to change.
 		EventQueue.SendEvent(Context.GetOwner(), TransitionEventTag);
@@ -92,7 +104,7 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagTransitionTask::EnterState(FS
 		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagTransitionTask] Sync transition (initial): (%s) WaitingForToTag match [%s] -> Event %s"),
 			*LexToString(InstanceData.TargetSlot), *TransitionToTag.ToString(), *TransitionEventTag.ToString());
 	}
-	else if (SlotView.GetTags().HasTag(TransitionFromTag))
+	else if (bHasTransitionFromTag)
 	{
 		// Signal the other slot to change.
 		SmartObjectSubsystem.SendSlotEvent(InstanceData.TargetSlot, TransitionEventTag);

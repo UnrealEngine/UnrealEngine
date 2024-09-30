@@ -37,11 +37,6 @@
 #include "SmartObjectCollection.h"
 #endif // WITH_EDITORONLY_DATA
 
-// Temporarily disabling detectors while addressing project issues
-//#define UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR()	UE_MT_SCOPED_READ_ACCESS(RuntimeInstanceListAccessDetector)
-//#define UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR()	UE_MT_SCOPED_WRITE_ACCESS(RuntimeInstanceListAccessDetector)
-//#define UE_MT_SCOPED_INSTANCE_READ_ACCESS_DETECTOR()		UE_MT_SCOPED_READ_ACCESS(SingleRuntimeInstanceAccessDetector)
-//#define UE_MT_SCOPED_INSTANCE_WRITE_ACCESS_DETECTOR()		UE_MT_SCOPED_WRITE_ACCESS(SingleRuntimeInstanceAccessDetector)
 #define UE_MT_SCOPED_INSTANCES_LIST_READ_ACCESS_DETECTOR()
 #define UE_MT_SCOPED_INSTANCES_LIST_WRITE_ACCESS_DETECTOR()
 #define UE_MT_SCOPED_INSTANCE_READ_ACCESS_DETECTOR()
@@ -1302,7 +1297,7 @@ FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObj
 
 				ensureMsgf(Slot.Release(ExistingClaim, /*bAborted*/ true), TEXT("Expecting the release to always succeed, since the slot can be claimed based on earlier check."));
 
-				UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Released using handle '%s' due to claim override"), *LexToString(ExistingClaim));
+				UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Released using handle '%s' due to claim override"), *LexToString(ExistingClaim));
 				UE_VLOG_LOCATION(this, LogSmartObject, Display, GetSlotLocation(ExistingClaim).GetValue(), 50, FColor::White, TEXT("Released (Override)"));
 				OnSlotChangedInternal(SmartObjectRuntime, Slot, ExistingClaim.SlotHandle, ESmartObjectChangeReason::OnReleased, Payload);
 
@@ -1313,7 +1308,7 @@ FSmartObjectClaimHandle USmartObjectSubsystem::MarkSlotAsClaimed(const FSmartObj
 			const bool bClaimed = Slot.Claim(User, ClaimPriority);
 
 			const FSmartObjectClaimHandle ClaimHandle(SlotHandle.GetSmartObjectHandle(), SlotHandle, User);
-			UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Claim %s for handle '%s'. Slot State is '%s'"),
+			UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Claim %s for handle '%s'. Slot State is '%s'"),
 				bClaimed ? TEXT("SUCCEEDED") : TEXT("FAILED"),
 				*LexToString(ClaimHandle),
 				*UEnum::GetValueAsString(Slot.GetState()));
@@ -1458,7 +1453,7 @@ const USmartObjectBehaviorDefinition* USmartObjectSubsystem::MarkSlotAsOccupiedI
 		return nullptr;
 	}
 
-	UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Start using handle '%s'"), *LexToString(ClaimHandle));
+	UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Start using handle '%s'"), *LexToString(ClaimHandle));
 	UE_VLOG_LOCATION(this, LogSmartObject, Display, GetSlotLocation(ClaimHandle).GetValue(), 50, FColor::Green, TEXT("Use"));
 
 	FSmartObjectRuntimeSlot& Slot = SmartObjectRuntime.Slots[ClaimHandle.SlotHandle.GetSlotIndex()];
@@ -1487,7 +1482,7 @@ bool USmartObjectSubsystem::MarkSlotAsFree(const FSmartObjectClaimHandle& ClaimH
 			bOutReleased = Slot.Release(ClaimHandle, /*bAborted*/ false);
 			if (bOutReleased)
 			{
-				UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Released using handle '%s'"), *LexToString(ClaimHandle));
+				UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Released using handle '%s'"), *LexToString(ClaimHandle));
 				UE_VLOG_LOCATION(this, LogSmartObject, Display, GetSlotLocation(ClaimHandle).GetValue(), 50, FColor::White, TEXT("Released"));
 				OnSlotChangedInternal(SmartObjectRuntime, Slot, ClaimHandle.SlotHandle, ESmartObjectChangeReason::OnReleased, Payload);
 			}
@@ -1960,13 +1955,38 @@ FSmartObjectSlotView USmartObjectSubsystem::GetSlotView(const FSmartObjectSlotHa
 	return OutSlotView;
 }
 
-bool USmartObjectSubsystem::ExecuteOnSlotView(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(FSmartObjectSlotView)> Function) const
+bool USmartObjectSubsystem::ReadSlotData(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(FConstSmartObjectSlotView)> Function) const
 {
-	return ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
-		[Function, &SlotHandle](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
+	bool bExecuted = false;
+	ExecuteOnValidatedRuntimeAndSlot(SlotHandle,
+		[Function, &SlotHandle, &bExecuted](const FSmartObjectRuntime& SmartObjectRuntime, const FSmartObjectRuntimeSlot& Slot)
 		{
-			Function(FSmartObjectSlotView(SlotHandle, SmartObjectRuntime, Slot));
+			FConstSmartObjectSlotView ConstSlotView(SlotHandle, SmartObjectRuntime, Slot);
+			if (ConstSlotView.IsValid())
+			{
+				Function(ConstSlotView);
+				bExecuted = true;
+			}
 		}, __FUNCTION__);
+
+	return bExecuted;
+}
+
+bool USmartObjectSubsystem::MutateSlotData(const FSmartObjectSlotHandle SlotHandle, TFunctionRef<void(const FSmartObjectSlotView&)> Function) const
+{
+	bool bExecuted = false;
+	ExecuteOnValidatedMutableRuntimeAndSlot(SlotHandle,
+		[Function, &SlotHandle, &bExecuted](FSmartObjectRuntime& SmartObjectRuntime, FSmartObjectRuntimeSlot& Slot)
+		{
+			FSmartObjectSlotView SlotView(SlotHandle, SmartObjectRuntime, Slot);
+			if (SlotView.IsValid())
+			{
+				Function(SlotView);
+				bExecuted = true;
+			}
+		}, __FUNCTION__);
+
+	return bExecuted;
 }
 
 void USmartObjectSubsystem::FindSlots(const FSmartObjectHandle Handle, const FSmartObjectRequestFilter& Filter, TArray<FSmartObjectSlotHandle>& OutSlots, const FConstStructView UserData) const
@@ -2887,7 +2907,7 @@ void USmartObjectSubsystem::InitializeRuntime()
 {
 	if (UE::SmartObject::bDisableRuntime)
 	{
-		UE_VLOG_UELOG(this, LogSmartObject, Verbose, TEXT("Runtime explicitly disabled by CVar. Initialization skipped in %hs."), __FUNCTION__);
+		UE_VLOG_UELOG(this, LogSmartObject, Log, TEXT("Runtime explicitly disabled by CVar. Initialization skipped in %hs."), __FUNCTION__);
 		return;
 	}
 
