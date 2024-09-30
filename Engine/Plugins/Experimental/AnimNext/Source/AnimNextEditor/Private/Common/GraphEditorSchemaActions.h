@@ -90,9 +90,16 @@ struct FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
 {
 	GENERATED_BODY()
 
+	enum class EVariableAccessorChoice
+	{
+		Set,
+		Get,
+		Deferred
+	};
+
 	FAnimNextSchemaAction_Variable() = default;
 
-	FAnimNextSchemaAction_Variable(const FRigVMExternalVariable& InExternalVariable, bool bInIsGetter = true);
+	FAnimNextSchemaAction_Variable(const FRigVMExternalVariable& InExternalVariable, const EVariableAccessorChoice InVariableAccessorChoice);
 
 	// FEdGraphSchemaAction Interface
 	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode = true) override;
@@ -110,7 +117,7 @@ struct FAnimNextSchemaAction_Variable : public FAnimNextSchemaAction
 
 private:
 	FRigVMExternalVariable ExternalVariable;
-	bool bIsGetter = false;
+	EVariableAccessorChoice VariableAccessorChoice = EVariableAccessorChoice::Set;
 	FLinearColor VariableColor;
 };
 

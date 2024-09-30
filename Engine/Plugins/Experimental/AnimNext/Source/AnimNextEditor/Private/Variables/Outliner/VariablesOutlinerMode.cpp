@@ -363,7 +363,7 @@ TSharedPtr<FDragDropOperation> FVariablesOutlinerMode::CreateDragDropOperation(c
 		if(ExternalVariable.Name == VariableName)
 		{
 			const bool bIsGetter = !(MouseEvent.IsShiftDown() || MouseEvent.IsAltDown());
-			TSharedPtr<FAnimNextSchemaAction_Variable> Action = MakeShared<FAnimNextSchemaAction_Variable>(ExternalVariable, bIsGetter);
+			TSharedPtr<FAnimNextSchemaAction_Variable> Action = MakeShared<FAnimNextSchemaAction_Variable>(ExternalVariable, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Deferred);
 			return FVariableDragDropOp::New(Action);
 		}
 	}

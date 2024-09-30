@@ -151,8 +151,8 @@ void SActionMenu::CollectAllAnimNextGraphActions(FGraphContextMenuBuilder& MenuB
 	TArray<FRigVMExternalVariable> ExternalVariables = RigVMHost->GetVM()->GetExternalVariables(RigVMHost->GetRigVMExtendedExecuteContext());
 	for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
 	{
-		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(ExternalVariable, true));
-		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(ExternalVariable, false));
+		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(ExternalVariable, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
+		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(ExternalVariable, FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
 	}
 
 	MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddComment>());
