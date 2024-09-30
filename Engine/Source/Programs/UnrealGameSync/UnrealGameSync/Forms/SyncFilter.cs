@@ -230,8 +230,10 @@ namespace UnrealGameSync
 			{
 				filter = new string[] { "All files will be synced." };
 			}
-
+			
+#pragma warning disable CA2000 // Dispose objects before losing scope
 			CombinedViewsWindow combinedViewsWindow = new CombinedViewsWindow(filter);
+#pragma warning restore CA2000
 
 			combinedViewsWindow.FormBorderStyle = FormBorderStyle.FixedDialog;
 			combinedViewsWindow.ShowDialog();

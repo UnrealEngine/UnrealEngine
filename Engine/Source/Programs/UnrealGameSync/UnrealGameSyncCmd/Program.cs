@@ -1281,7 +1281,6 @@ namespace UnrealGameSyncCmd
 					}
 				}
 
-
 				string[] filter = ReadSyncFilter(workspaceSettings, context.UserSettings, projectConfig);
 
 				logger.LogInformation("");

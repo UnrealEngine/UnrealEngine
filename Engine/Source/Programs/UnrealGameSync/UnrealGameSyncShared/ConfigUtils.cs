@@ -549,7 +549,6 @@ namespace UnrealGameSync
 			return uniqueIdToCategory;
 		}
 
-
 		public static IDictionary<string, Preset> GetPresets(ConfigFile? projectConfigFile)
 		{
 			Dictionary<string, Preset> roles = new(StringComparer.OrdinalIgnoreCase);
@@ -589,7 +588,10 @@ namespace UnrealGameSync
 						.ToArray();
 
 					// all categories shall be completely defined
-					if (values.Length != 2) continue;
+					if (values.Length != 2)
+					{
+						continue;
+					}
 
 					RoleCategory category = new();
 					if (Guid.TryParse(values[0], out Guid guid))
