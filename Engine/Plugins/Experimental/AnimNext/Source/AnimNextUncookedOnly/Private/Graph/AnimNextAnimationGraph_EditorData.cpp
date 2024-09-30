@@ -684,7 +684,6 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextAnimationGraph_E
 	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
 	{
 		UAnimNextAnimationGraphEntry::StaticClass(),
-		UAnimNextEventGraphEntry::StaticClass(),	// TODO: remove when assets are reworked post-refactor
 		UAnimNextVariableEntry::StaticClass(),
 		UAnimNextDataInterfaceEntry::StaticClass(),
 	};

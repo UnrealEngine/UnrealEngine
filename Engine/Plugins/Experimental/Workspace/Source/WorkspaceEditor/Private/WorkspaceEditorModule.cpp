@@ -268,7 +268,7 @@ const FObjectDocumentArgs* FWorkspaceEditorModule::FindObjectDocumentType(const 
 	while(FoundArgs && FoundArgs->OnRedirectWorkspaceContext.IsBound())
 	{
 		InObject = FoundArgs->OnRedirectWorkspaceContext.Execute(const_cast<UObject*>(InObject));
-		FoundArgs = ObjectDocumentArgs.Find(InObject->GetClass()->GetClassPathName());
+		FoundArgs = InObject ? ObjectDocumentArgs.Find(InObject->GetClass()->GetClassPathName()) : nullptr;
 	}
 
 	return FoundArgs;

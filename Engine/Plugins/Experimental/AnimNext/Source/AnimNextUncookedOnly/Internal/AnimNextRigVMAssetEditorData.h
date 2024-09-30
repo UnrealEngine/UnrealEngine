@@ -310,6 +310,19 @@ protected:
 		}
 	}
 
+	// Find the first entry of the specified type
+	template<typename EntryType>
+	EntryType* FindFirstEntryOfType() const
+	{
+		EntryType* FirstEntry = nullptr;
+		ForEachEntryOfType<EntryType>([&FirstEntry](EntryType* InEntry)
+		{
+			FirstEntry = InEntry;
+			return false;
+		});
+		return FirstEntry;
+	}
+
 	// Returns all nodes in all graphs of the specified class
 	template<class T>
 	void GetAllNodesOfClass(TArray<T*>& OutNodes) const

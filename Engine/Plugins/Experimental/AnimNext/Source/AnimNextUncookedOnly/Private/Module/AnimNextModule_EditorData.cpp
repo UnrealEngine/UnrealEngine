@@ -168,7 +168,6 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextModule_EditorDat
 {
 	static const TSubclassOf<UAnimNextRigVMAssetEntry> Classes[] =
 	{
-		UAnimNextAnimationGraphEntry::StaticClass(),	// TEMP: Remove this once we have ported all old data
 		UAnimNextEventGraphEntry::StaticClass(),
 		UAnimNextVariableEntry::StaticClass(),
 		UAnimNextDataInterfaceEntry::StaticClass(),

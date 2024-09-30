@@ -20,6 +20,11 @@ namespace UE::AnimNext::Tests
 	class FVariables;
 }
 
+namespace UE::AnimNext::Editor
+{
+	class FAnimNextEditorModule;
+}
+
 UCLASS(MinimalAPI, Category = "Event Graphs", DisplayName = "Event Graph")
 class UAnimNextEventGraphEntry : public UAnimNextRigVMAssetEntry, public IAnimNextRigVMGraphInterface
 {
@@ -30,6 +35,7 @@ class UAnimNextEventGraphEntry : public UAnimNextRigVMAssetEntry, public IAnimNe
 	friend class UE::AnimNext::Tests::FEditor_Variables;
 	friend class UE::AnimNext::Tests::FEditor_Graphs;
 	friend class UE::AnimNext::Tests::FVariables;
+	friend class UE::AnimNext::Editor::FAnimNextEditorModule;
 
 	// UAnimNextRigVMAssetEntry interface
 	virtual FName GetEntryName() const override { return GraphName; }
