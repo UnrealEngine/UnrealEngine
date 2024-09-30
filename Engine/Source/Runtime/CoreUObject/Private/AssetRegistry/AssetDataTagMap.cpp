@@ -969,11 +969,14 @@ namespace FixedTagPrivate
 
 	void FStore::Release() const
 	{
-		if (RefCount.Decrement() == 0)
+		UE_AUTORTFM_ONCOMMIT(this)
 		{
-			delete this;
-		}
-	} 
+			if (RefCount.Decrement() == 0)
+			{
+				delete this;
+			}
+		};
+	}
 
 	FStore::~FStore()
 	{
