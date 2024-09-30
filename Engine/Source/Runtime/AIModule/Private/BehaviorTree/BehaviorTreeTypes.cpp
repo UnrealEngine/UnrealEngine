@@ -698,16 +698,16 @@ void FBlackboardKeySelector::PreSave(const UObject* Outer, const UBlackboardData
 				{
 					return;
 				}
-				UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s is bound to key %s in blackboard %s but the key type isn't allowed. %s"), *PropertyName.ToString(), *GetNameSafe(Outer), *SelectedKeyName.ToString(), *Blackboard.GetFullName(), ResetValueMessage);
+				UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s in bt %s is bound to key %s in blackboard %s but the key type isn't allowed. %s"), *PropertyName.ToString(), *GetNameSafe(Outer), Outer ? *GetNameSafe(Outer->GetTypedOuter<UBehaviorTree>()) : TEXT("None"), *SelectedKeyName.ToString(), *Blackboard.GetFullName(), ResetValueMessage);
 			}
 			else
 			{
-				UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s is bound to key %s in blackboard %s but the key doesn't exist. %s"), *PropertyName.ToString(), *GetNameSafe(Outer), *SelectedKeyName.ToString(), *Blackboard.GetFullName(), ResetValueMessage);
+				UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s in bt %s is bound to key %s in blackboard %s but the key doesn't exist. %s"), *PropertyName.ToString(), *GetNameSafe(Outer), Outer ? *GetNameSafe(Outer->GetTypedOuter<UBehaviorTree>()) : TEXT("None"), *SelectedKeyName.ToString(), *Blackboard.GetFullName(), ResetValueMessage);
 			}
 		}
 		else
 		{
-			UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s is bound to key %s in blackboard %s but the key doesn't exist. %s"), *PropertyName.ToString(), *GetNameSafe(Outer), *SelectedKeyName.ToString(), *Blackboard.GetFullName(), ResetValueMessage);
+			UE_LOG(LogBehaviorTree, Warning, TEXT("%s in node %s in bt %s is bound to key %s in blackboard %s but the key doesn't exist. %s"), *PropertyName.ToString(), *GetNameSafe(Outer), Outer ? *GetNameSafe(Outer->GetTypedOuter<UBehaviorTree>()) : TEXT("None"), *SelectedKeyName.ToString(), *Blackboard.GetFullName(), ResetValueMessage);
 		}
 
 		if (bNoneIsAllowedValue)
