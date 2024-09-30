@@ -429,6 +429,23 @@ bool UMaterialInterface::GetStaticComponentMaskParameterValue(const FHashedMater
 }
 #endif // WITH_EDITORONLY_DATA
 
+bool UMaterialInterface::IsUsingWorldPositionOffset_Concurrent(ERHIFeatureLevel::Type InFeatureLevel) const
+{
+	if (const UMaterial* Material = GetMaterial_Concurrent())
+	{
+		const FMaterialResource* MaterialResource = GetMaterialResource(InFeatureLevel);
+		if (!MaterialResource || !MaterialResource->GetMaterial())
+		{
+			MaterialResource = Material->GetMaterialResource(InFeatureLevel);
+		}
+		if (MaterialResource)
+		{
+			return MaterialResource->MaterialUsesWorldPositionOffset_GameThread();
+		}
+	}
+	return false;
+}
+
 FMaterialRelevance UMaterialInterface::GetRelevance_Internal(const UMaterial* Material, ERHIFeatureLevel::Type InFeatureLevel) const
 {
 	if (!Material)

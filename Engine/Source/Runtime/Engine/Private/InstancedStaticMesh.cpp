@@ -1371,10 +1371,7 @@ void FInstancedStaticMeshSceneProxy::SetupProxy(const FInstancedStaticMeshSceneP
 			{
 				Section.Material = UMaterial::GetDefaultMaterial(MD_Surface);
 			}
-
-			bAnySegmentUsesWorldPositionOffset |= Section.Material->GetRelevance_Concurrent(GMaxRHIFeatureLevel).bUsesWorldPositionOffset;
-
-			const FMaterialCachedExpressionData& CachedMaterialData = Section.Material->GetCachedExpressionData();
+			bAnySegmentUsesWorldPositionOffset |= Section.Material->IsUsingWorldPositionOffset_Concurrent(GMaxRHIFeatureLevel);
 		}
 	}
 

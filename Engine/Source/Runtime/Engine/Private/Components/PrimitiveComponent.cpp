@@ -4760,13 +4760,10 @@ void UPrimitiveComponent::SetupPrecachePSOParams(FPSOPrecacheParams& Params)
 	GetUsedMaterials(UsedMaterials);
 	for (const UMaterialInterface* MaterialInterface : UsedMaterials)
 	{
-		if (MaterialInterface)
+		if (MaterialInterface && MaterialInterface->IsUsingWorldPositionOffset_Concurrent(GMaxRHIFeatureLevel))
 		{
-			if (MaterialInterface->GetRelevance_Concurrent(GMaxRHIFeatureLevel).bUsesWorldPositionOffset)
-			{
-				Params.bAnyMaterialHasWorldPositionOffset = true;
-				break;
-			}
+			Params.bAnyMaterialHasWorldPositionOffset = true;
+			break;
 		}
 	}
 }

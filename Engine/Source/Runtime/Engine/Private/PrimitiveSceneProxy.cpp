@@ -651,13 +651,10 @@ FPrimitiveSceneProxy::FPrimitiveSceneProxy(const FPrimitiveSceneProxyDesc& InPro
 		InProxyDesc.GetUsedMaterials(UsedMaterials);
 		for (const UMaterialInterface* MaterialInterface : UsedMaterials)
 		{
-			if (MaterialInterface)
+			if (MaterialInterface && MaterialInterface->IsUsingWorldPositionOffset_Concurrent(FeatureLevel))
 			{
-				if (MaterialInterface->GetRelevance_Concurrent(FeatureLevel).bUsesWorldPositionOffset)
-				{
-					bAnyMaterialHasWorldPositionOffset = true;
-					break;
-				}
+				bAnyMaterialHasWorldPositionOffset = true;
+				break;
 			}
 		}
 
