@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EditorSubsystem.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 
 #include "TedsSettingsEditorSubsystem.generated.h"
 
@@ -21,6 +22,9 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE(FOnEnabledChanged)
 	FOnEnabledChanged& OnEnabledChanged();
+
+	// Finds an existing row (may be active or inactive) or adds a new inactive settings section row if no existing row is found.
+	UE::Editor::DataStorage::RowHandle FindOrAddSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName);
 
 protected: // USubsystem
 

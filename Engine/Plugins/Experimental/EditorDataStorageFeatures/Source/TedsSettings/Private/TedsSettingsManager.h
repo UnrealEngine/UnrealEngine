@@ -21,6 +21,8 @@ public:
 	void Initialize();
 	void Shutdown();
 
+	UE::Editor::DataStorage::RowHandle FindOrAddSettingsSection(const FName& ContainerName, const FName& CategoryName, const FName& SectionName);
+
 private:
 
 	void RegisterTables(IEditorDataStorageProvider& DataStorage);
@@ -28,16 +30,21 @@ private:
 	void RegisterQueries(IEditorDataStorageProvider& DataStorage);
 	void UnregisterQueries(IEditorDataStorageProvider& DataStorage);
 
-	void RegisterSettings();
-	void UnregisterSettings();
+	void RegisterActiveSettings();
+	void UnregisterActiveSettings();
+	void UnregisterInactiveSettings();
 
 	void RegisterSettingsContainer(const FName& ContainerName);
 
 	void UpdateSettingsCategory(TSharedPtr<ISettingsCategory> SettingsCategory, UE::Editor::DataStorage::RowHandle ContainerRow, const bool bQueryExistingRows = true);
 
+	void AddColumns(IEditorDataStorageProvider& DataStorage, UE::Editor::DataStorage::RowHandle Row, const TArray<void*>& Columns, const TArray<const UScriptStruct*>& ColumnTypes);
+
 	bool bIsInitialized;
-	UE::Editor::DataStorage::QueryHandle SelectAllSettingsQuery;
+	UE::Editor::DataStorage::QueryHandle SelectAllActiveSettingsQuery;
+	UE::Editor::DataStorage::QueryHandle SelectAllInactiveSettingsQuery;
 	UE::Editor::DataStorage::TableHandle SettingsContainerTable;
 	UE::Editor::DataStorage::TableHandle SettingsCategoryTable;
+	UE::Editor::DataStorage::TableHandle SettingsInactiveSectionTable;
 
 };

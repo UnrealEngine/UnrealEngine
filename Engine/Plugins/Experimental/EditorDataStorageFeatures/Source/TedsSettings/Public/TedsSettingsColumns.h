@@ -48,3 +48,9 @@ struct FSettingsSectionTag final : public FEditorDataStorageTag
 {
 	GENERATED_BODY()
 };
+
+USTRUCT(meta = (DisplayName = "Inactive Settings Section"))
+struct FSettingsInactiveSectionTag final : public FEditorDataStorageTag
+{
+	GENERATED_BODY()
+};
