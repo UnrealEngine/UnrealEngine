@@ -132,12 +132,51 @@ static FString BuildCompactTaskDescription(const TArray<FShaderCommonCompileJobP
 	return Description;
 }
 
+static bool IsCharValidForFilename(TCHAR Ch)
+{
+	const TCHAR* ValidSpecialChars = TEXT("_-+()[]");
+	return TChar<TCHAR>::IsAlnum(Ch) || FCString::Strchr(ValidSpecialChars, Ch) != nullptr;
+}
+
+static void ConvertDebugNameToFilename(TStringBuilder<1024>& StringBuilder, const FString& Name)
+{
+	for (TCHAR Ch : Name)
+	{
+		StringBuilder << (IsCharValidForFilename(Ch) ? Ch : TEXT('-'));
+	}
+}
+
+static void BuildDescriptiveTaskFilename(TStringBuilder<1024>& StringBuilder, const FShaderCompileJob& SingleJob)
+{
+	ConvertDebugNameToFilename(StringBuilder, SingleJob.Input.DebugGroupName);
+}
+
 void FShaderCompileDistributedThreadRunnable_Interface::DispatchShaderCompileJobsBatch(TArray<FShaderCommonCompileJobPtr>& JobsToSerialize)
 {
-	const FString BaseFilePath = CachedController.CreateUniqueFilePath();
+	// Generate unique filename for shader compiler I/O files
+	FString BaseFilePath = CachedController.CreateUniqueFilePath();
+
+	TStringBuilder<1024> BaseFilePathBuilder;
+	if (JobsToSerialize.Num() == 1)
+	{
+		// Decorate filename with single job description
+		if (const FShaderCompileJob* FirstSingleJob = JobsToSerialize[0]->GetSingleShaderJob())
+		{
+			BaseFilePathBuilder << TEXT(".");
+			BuildDescriptiveTaskFilename(BaseFilePathBuilder, *FirstSingleJob);
+		}
+	}
+	else
+	{
+		// Decorate filename with number of jobs
+		BaseFilePathBuilder << TEXT(".j-") << JobsToSerialize.Num();
+	}
+	BaseFilePath += BaseFilePathBuilder.ToView();
+
 	FString InputFilePath = BaseFilePath + TEXT(".in");
 	FString OutputFilePath = BaseFilePath + TEXT(".out");
 
+	// Set up remote task
 	const FString WorkingDirectory = FPaths::GetPath(InputFilePath);
 
 	// Serialize the jobs to the input file
