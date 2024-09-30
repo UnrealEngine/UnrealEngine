@@ -670,7 +670,7 @@ void AInstancedActorsManager::SetGridGuid(const FGuid& InGuid)
 	ManagerGridGuid = InGuid;
 }
 
-UInstancedActorsData* AInstancedActorsManager::CreateNextInstanceActorData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& InstanceTags)
+UInstancedActorsData* AInstancedActorsManager::CreateNextInstanceActorData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags)
 {
 	check(InstancedActorsDataClass);
 
@@ -679,7 +679,7 @@ UInstancedActorsData* AInstancedActorsManager::CreateNextInstanceActorData(TSubc
 	// @todo it's conceivable the NextInstanceDataID will overflow. We need to use some handle system in place instead. 
 	NewInstanceData->ID = NextInstanceDataID++;
 	NewInstanceData->ActorClass = ActorClass;
-	NewInstanceData->Tags = InstanceTags;
+	NewInstanceData->AdditionalTags = AdditionalInstanceTags;
 	check(Algo::NoneOf(PerActorClassInstanceData, [NewInstanceData](UInstancedActorsData* InstanceData)
 		{
 			return InstanceData->ID == NewInstanceData->ID;
@@ -688,13 +688,13 @@ UInstancedActorsData* AInstancedActorsManager::CreateNextInstanceActorData(TSubc
 	return NewInstanceData;
 }
 
-UInstancedActorsData& AInstancedActorsManager::GetOrCreateActorInstanceData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& InstanceTags)
+UInstancedActorsData& AInstancedActorsManager::GetOrCreateActorInstanceData(TSubclassOf<AActor> ActorClass, const FInstancedActorsTagSet& AdditionalInstanceTags)
 {
 	checkf(HasActorBegunPlay() == false, TEXT("AInstancedActorsManager doesn't yet support runtime addition of instances"));
 
-	TObjectPtr<UInstancedActorsData>* InstanceData = PerActorClassInstanceData.FindByPredicate([ActorClass, InstanceTags](TObjectPtr<UInstancedActorsData> InstanceData)
+	TObjectPtr<UInstancedActorsData>* InstanceData = PerActorClassInstanceData.FindByPredicate([ActorClass, AdditionalInstanceTags](TObjectPtr<UInstancedActorsData> InstanceData)
 		{ 
-			return InstanceData->ActorClass == ActorClass && InstanceData->Tags == InstanceTags; 
+			return InstanceData->ActorClass == ActorClass && InstanceData->AdditionalTags == AdditionalInstanceTags; 
 		});
 
 	if (InstanceData != nullptr)
@@ -703,7 +703,7 @@ UInstancedActorsData& AInstancedActorsManager::GetOrCreateActorInstanceData(TSub
 		return **InstanceData;
 	}
 
-	UInstancedActorsData* NewInstanceData = CreateNextInstanceActorData(ActorClass, InstanceTags);
+	UInstancedActorsData* NewInstanceData = CreateNextInstanceActorData(ActorClass, AdditionalInstanceTags);
 	PerActorClassInstanceData.Add(NewInstanceData);
 
 	// Get or create exemplar actor to derive entities from
@@ -760,9 +760,9 @@ void AInstancedActorsManager::PreRegisterAllComponents()
 	}
 }
 
-FInstancedActorsInstanceHandle AInstancedActorsManager::AddActorInstance(TSubclassOf<AActor> ActorClass, FTransform InstanceTransform, bool bWorldSpace, const FInstancedActorsTagSet& InstanceTags)
+FInstancedActorsInstanceHandle AInstancedActorsManager::AddActorInstance(TSubclassOf<AActor> ActorClass, FTransform InstanceTransform, bool bWorldSpace, const FInstancedActorsTagSet& AdditionalInstanceTags)
 {
-	UInstancedActorsData& InstanceData = GetOrCreateActorInstanceData(ActorClass, InstanceTags);
+	UInstancedActorsData& InstanceData = GetOrCreateActorInstanceData(ActorClass, AdditionalInstanceTags);
 	return InstanceData.AddInstance(InstanceTransform, bWorldSpace);
 }
 

@@ -100,7 +100,7 @@ public:
 
 			if (!InstanceTagsQuery.IsEmpty())
 			{
-				return InstancedActorData.Tags.GetTags().MatchesQuery(InstanceTagsQuery);
+				return InstancedActorData.GetCombinedTags().MatchesQuery(InstanceTagsQuery);
 			}
 			
 			return true;

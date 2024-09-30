@@ -23,7 +23,7 @@ void UInstancedActorsModifierBase::ModifyAllInstances(AInstancedActorsManager& M
 	IterationContext,
 	/*Predicate*/InstanceTagsQuery.IsEmpty() ? TOptional<AInstancedActorsManager::FInstancedActorDataPredicateFunc>() : TOptional<AInstancedActorsManager::FInstancedActorDataPredicateFunc>([this](const UInstancedActorsData& InstancedActorData)
 	{
-		return InstancedActorData.Tags.GetTags().MatchesQuery(InstanceTagsQuery);
+		return InstancedActorData.GetCombinedTags().MatchesQuery(InstanceTagsQuery);
 	}));
 }
 
@@ -53,7 +53,7 @@ void URemoveInstancedActorsModifier::ModifyAllInstances(AInstancedActorsManager&
 		{
 			check(IsValid(InstanceData));
 
-			if (InstanceData->Tags.GetTags().MatchesQuery(InstanceTagsQuery))
+			if (InstanceData->GetCombinedTags().MatchesQuery(InstanceTagsQuery))
 			{
 				IterationContext.RemoveAllInstancesDeferred(*InstanceData);
 			}

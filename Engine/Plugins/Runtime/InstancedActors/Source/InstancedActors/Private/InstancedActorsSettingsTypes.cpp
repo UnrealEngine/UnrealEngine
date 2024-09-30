@@ -100,7 +100,16 @@ static inline void DisplaySettings(FStringBuilderBase & SettingsString, const TA
 			SettingsString << FString::SanitizeFloat((float)SettingsValue[ui]) << TEXT(" ");
 		}
 	}
+}
 
+static inline void DisplaySettings(FStringBuilderBase & SettingsString, const FGameplayTagContainer& GameplayTags, bool bOverridesOnly, bool bOverride_Settings, const TCHAR* SettingsName)
+{
+	if (!bOverridesOnly || bOverride_Settings)
+	{
+		SettingsString << SettingsName << TEXT(": ");
+
+		SettingsString << GameplayTags.ToStringSimple();
+	}
 }
 
 void FInstancedActorsSettings::OverrideIfDefault(FConstStructView InOverrideSettings, const FName& OverrideSettingsName)
@@ -125,6 +134,7 @@ void FInstancedActorsSettings::OverrideIfDefault(FConstStructView InOverrideSett
 	IASETTINGS_OVERRIDE_IF_DEFAULT(bCanBeDamaged);
 	IASETTINGS_OVERRIDE_IF_DEFAULT(bIgnoreModifierVolumes);
 	IASETTINGS_OVERRIDE_IF_DEFAULT(bControlPhysicsState);
+	IASETTINGS_OVERRIDE_IF_DEFAULT(GameplayTags);
 	
 	AppliedSettingsOverrides.Add(OverrideSettingsName);
 }
@@ -150,6 +160,7 @@ FString FInstancedActorsSettings::DebugToString(bool bOverridesOnly) const
 	IASETTINGS_SETTING_TO_STRING(bCanBeDamaged);
 	IASETTINGS_SETTING_TO_STRING(bIgnoreModifierVolumes);
 	IASETTINGS_SETTING_TO_STRING(bControlPhysicsState);
+	DisplaySettings(SettingsString, GameplayTags, bOverridesOnly, bOverride_GameplayTags, TEXT("GameplayTags"));
 
 	DisplaySettings(SettingsString, LODDistanceScales, bOverridesOnly, bOverride_LODDistanceScales, TEXT("LODDistanceScales"));
 

@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "StructUtils/StructView.h"
 #include "StructUtils/InstancedStruct.h"
+#include "GameplayTagContainer.h"
 #include "InstancedActorsSettingsTypes.generated.h"
 
 
@@ -125,6 +126,9 @@ struct INSTANCEDACTORS_API FInstancedActorsSettings : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Meta=(InlineEditConditionToggle), Category=InstancedActors)
 	uint8 bOverride_bControlPhysicsState : 1 = false;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Meta=(InlineEditConditionToggle), Category=InstancedActors)
+	uint8 bOverride_GameplayTags : 1 = false;
+
 	// Settings 
 
 	/** Optional shadow casting override applied to instance ISMC's if set (shadow casting settings from ActorClass will be used for ISMC's if unset) */
@@ -212,6 +216,10 @@ struct INSTANCEDACTORS_API FInstancedActorsSettings : public FTableRowBase
 	/** Completely disable modifier volumes for this type of instance. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Meta = (EditCondition = "bOverride_bIgnoreModifierVolumes"), Category=InstancedActors)
 	bool bIgnoreModifierVolumes = false;
+	
+	/** Gameplay Tags that can be used in Modifier queries */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Meta = (EditCondition = "bOverride_GameplayTags"), Category=InstancedActors)
+	FGameplayTagContainer GameplayTags;
 
 	// Note: Don't forget to implement overriding for new settings in ApplyOverrides and Stringification in ToString
 	UPROPERTY(VisibleAnywhere, Category = InstancedActors)

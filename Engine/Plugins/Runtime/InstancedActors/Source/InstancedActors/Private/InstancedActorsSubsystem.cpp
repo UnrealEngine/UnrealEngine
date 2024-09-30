@@ -388,12 +388,12 @@ void UInstancedActorsSubsystem::RemoveModifierVolume(const FInstancedActorsModif
 }
 
 #if WITH_EDITOR
-FInstancedActorsInstanceHandle UInstancedActorsSubsystem::InstanceActor(TSubclassOf<AActor> ActorClass, FTransform InstanceTransform, ULevel* Level, const FGameplayTagContainer& InstanceTags)
+FInstancedActorsInstanceHandle UInstancedActorsSubsystem::InstanceActor(TSubclassOf<AActor> ActorClass, FTransform InstanceTransform, ULevel* Level, const FGameplayTagContainer& AdditionalInstanceTags)
 {
-	return InstanceActor(ActorClass, InstanceTransform, Level, InstanceTags, InstancedActorsManagerClass);
+	return InstanceActor(ActorClass, InstanceTransform, Level, AdditionalInstanceTags, InstancedActorsManagerClass);
 }
 
-FInstancedActorsInstanceHandle UInstancedActorsSubsystem::InstanceActor(TSubclassOf<AActor> ActorClass, FTransform InstanceTransform, ULevel* Level, const FGameplayTagContainer& InstanceTags, TSubclassOf<AInstancedActorsManager> ManagerClass)
+FInstancedActorsInstanceHandle UInstancedActorsSubsystem::InstanceActor(TSubclassOf<AActor> ActorClass, FTransform InstanceTransform, ULevel* Level, const FGameplayTagContainer& AdditionalInstanceTags, TSubclassOf<AInstancedActorsManager> ManagerClass)
 {
 	if (!ensureMsgf(Level, TEXT("Expecting a valid Level. Received nullptr.")))
 	{
@@ -434,7 +434,7 @@ FInstancedActorsInstanceHandle UInstancedActorsSubsystem::InstanceActor(TSubclas
 					MessageLog.AddMessage(
 						FTokenizedMessage::Create(EMessageSeverity::Warning)
 							->AddToken(FUObjectToken::Create(ActorClass))
-							->AddToken(FTextToken::Create(NSLOCTEXT("InstancedActorss", "CantInstanceClassWarning", "doesn't have a matching class or super class entry in the ActorClassSettingsRegistry.")))
+							->AddToken(FTextToken::Create(NSLOCTEXT("InstancedActors", "CantInstanceClassWarning", "doesn't have a matching class or super class entry in the ActorClassSettingsRegistry.")))
 					);
 
 					MessageLog.Open(EMessageSeverity::Warning);
@@ -449,7 +449,7 @@ FInstancedActorsInstanceHandle UInstancedActorsSubsystem::InstanceActor(TSubclas
 					MessageLog.AddMessage(
 						FTokenizedMessage::Create(EMessageSeverity::Error)
 						->AddToken(FUObjectToken::Create(ActorClass))
-						->AddToken(FTextToken::Create(NSLOCTEXT("InstancedActorss", "CantInstanceClassError", "doesn't have a matching class or super class entry in the ActorClassSettingsRegistry, skipping instance of 'unknown' type.")))
+						->AddToken(FTextToken::Create(NSLOCTEXT("InstancedActors", "CantInstanceClassError", "doesn't have a matching class or super class entry in the ActorClassSettingsRegistry, skipping instance of 'unknown' type.")))
 					);
 
 					if (InstancedActorsCVars::EditorEnforceActorClassSettingsPresence >= 3)
@@ -514,7 +514,7 @@ FInstancedActorsInstanceHandle UInstancedActorsSubsystem::InstanceActor(TSubclas
 			AInstancedActorsManager* Manager = CastChecked<AInstancedActorsManager>(PartitionActor);
 	
 			// Add instance to manager
-			return Manager->AddActorInstance(ActorClass, InstanceTransform, /*bWorldSpace*/true, InstanceTags);
+			return Manager->AddActorInstance(ActorClass, InstanceTransform, /*bWorldSpace*/true, AdditionalInstanceTags);
 		}
 	}
 

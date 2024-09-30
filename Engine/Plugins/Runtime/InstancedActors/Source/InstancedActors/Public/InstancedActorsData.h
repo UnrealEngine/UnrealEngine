@@ -96,9 +96,10 @@ public:
 	UPROPERTY(VisibleAnywhere, Category=InstancedActors)
 	TSubclassOf<AActor> ActorClass;
 
-	// Delimiting tag set to group sets of instances
-	UPROPERTY(VisibleAnywhere, Category=InstancedActors)
-	FInstancedActorsTagSet Tags;
+	const FInstancedActorsTagSet& GetAdditionalTags() const
+	{
+		return AdditionalTags;
+	}
 
 	template<typename T>
 	const std::remove_const_t<T>* GetSettingsPtr() const
@@ -118,6 +119,10 @@ public:
 	}
 
 protected:
+	// Delimiting tag set to group sets of instances
+	UPROPERTY(VisibleAnywhere, Category=InstancedActors)
+	FInstancedActorsTagSet AdditionalTags;
+	
 	// Compiled settings for these instances, compiled and cached in BeginPlay.
 	// Note: Can also be refreshed on demand in PIE, using IA.RefreshSettings CVar
 	FConstSharedStruct SharedSettings;
@@ -395,6 +400,8 @@ public:
 
 	int32 GetEntityIndexFromCollisionIndex(const UInstancedStaticMeshComponent& ISMComponent, const int32 CollisionIndex) const;
 
+	const FGameplayTagContainer& GetCombinedTags() const { return CombinedTags; }
+	
 protected:
 	FMassEntityHandle GetEntityHandleForIndex(const int32 Index) const
 	{
@@ -489,6 +496,10 @@ private:
 
 	UPROPERTY(Transient)
 	FMassEntityConfig EntityConfig;
+
+	// Result of combining AdditionalTags with class-based FInstancedActorsSettings::GameplayTags
+	UPROPERTY(Transient)
+	FGameplayTagContainer CombinedTags;
 
 	TSharedPtr<UE::InstancedActors::FExemplarActorData> ExemplarActorData;
 };

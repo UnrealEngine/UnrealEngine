@@ -240,6 +240,18 @@ void UInstancedActorsData::Initialize()
 			}
 		}
 	}
+	
+	CombinedTags = AdditionalTags.GetTags();
+
+	// Allow settings to combine its tags with AdditionalTags
+	// @todo: resolve ambiguity with how the "overrides" should work with GameplayTags. The override flag is used both to solve inheritance-based
+	// priority overriding of values, and to denote that a logical override will apply to IAD behavior. However, the end-result use case of
+	// GameplayTags for IADs is to merge the settings-based tags with those that may have been baked into the IAD (i.e., AdditionalTags).
+	// We may need to add a "merge" functionality to settings that would work for GameplayTags
+	if (Settings && Settings->bOverride_GameplayTags)
+	{
+		CombinedTags.AppendTags(Settings->GameplayTags);
+	}
 
 	// Get or create exemplar actor to derive entities from
 	check(!ExemplarActorData.IsValid());
