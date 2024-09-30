@@ -1389,6 +1389,7 @@ TSharedRef<SWidget> FAudioTrackEditor::BuildAudioSubMenu(FOnAssetSelected OnAsse
 		AssetPickerConfig.OnAssetEnterPressed = OnAssetEnterPressed;
 		AssetPickerConfig.bAllowNullSelection = false;
 		AssetPickerConfig.bAddFilterUI = true;
+		AssetPickerConfig.bShowTypeInColumnView = false;
 		AssetPickerConfig.InitialAssetViewType = EAssetViewType::List;
 		for (FTopLevelAssetPath ClassName : DerivedClassNames)
 		{

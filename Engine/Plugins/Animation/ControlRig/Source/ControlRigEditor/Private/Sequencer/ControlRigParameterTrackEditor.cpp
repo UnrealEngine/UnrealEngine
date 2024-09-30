@@ -1619,6 +1619,7 @@ void FControlRigParameterTrackEditor::HandleAddTrackSubMenu(FMenuBuilder& MenuBu
 		{
 			AssetPickerConfig.SelectionMode = ESelectionMode::Single;
 			AssetPickerConfig.bAddFilterUI = true;
+			AssetPickerConfig.bShowTypeInColumnView = false;
 			AssetPickerConfig.bFocusSearchBoxWhenOpened = true;
 			AssetPickerConfig.bForceShowPluginContent = true;
 			AssetPickerConfig.OnAssetSelected = FOnAssetSelected::CreateRaw(this, &FControlRigParameterTrackEditor::AddControlRig, BoundObject, ObjectBindings[0]);
