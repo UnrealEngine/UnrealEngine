@@ -5,19 +5,8 @@
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 
-template<typename InElementType, InElementType* InElementType::* NextLink>
-struct TLinkedListBuilderNextLinkCustom
-{
-	using ElementType = InElementType;
-
-	FORCEINLINE static ElementType** GetNextPtr(ElementType& Element)
-	{
-		return &(Element.*NextLink);
-	}
-};
-
 template<typename InElementType>
-struct TLinkedListBuilderNextLinkDefault
+struct TLinkedListBuilderNextLink
 {
 	using ElementType = InElementType;
 
@@ -27,10 +16,21 @@ struct TLinkedListBuilderNextLinkDefault
 	}
 };
 
+template<typename InElementType, InElementType* InElementType::* NextLink>
+struct TLinkedListBuilderNextLinkMemberVar
+{
+	using ElementType = InElementType;
+
+	FORCEINLINE static ElementType** GetNextPtr(ElementType& Element)
+	{
+		return &(Element.*NextLink);
+	}
+};
+
 /**
  * Single linked list builder
  */
-template<typename InElementType, typename InLinkAccessor = TLinkedListBuilderNextLinkDefault<InElementType>>
+template<typename InElementType, typename InLinkAccessor = TLinkedListBuilderNextLink<InElementType>>
 struct TLinkedListBuilder
 {
 public:
