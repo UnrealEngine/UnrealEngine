@@ -648,6 +648,13 @@ void ULevel::Serialize( FArchive& Ar )
 
 			if (Actor->HasAnyFlags(RF_Transient))
 			{
+#if WITH_EDITOR
+				// When duplicating transient actors for PIE, allow 
+				if (ensure(!Actor->IsPackageExternal()) && Actor->HasAnyFlags(RF_NonPIEDuplicateTransient) && (Ar.GetPortFlags() & PPF_DuplicateForPIE))
+				{
+					return !bIsPartitioned;
+				}
+#endif
 				return false;
 			}
 
@@ -670,6 +677,11 @@ void ULevel::Serialize( FArchive& Ar )
 				{
 					return Actor->IsForceExternalActorLevelReferenceForPIE();
 				}
+			}
+
+			if ((Ar.GetPortFlags() & PPF_DuplicateForPIE) && Actor->bIgnoreInPIE)
+			{
+				return false;
 			}
 #endif
 			return true;

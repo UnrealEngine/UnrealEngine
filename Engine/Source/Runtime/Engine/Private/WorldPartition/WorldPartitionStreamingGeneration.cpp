@@ -778,6 +778,11 @@ class FWorldPartitionStreamingGenerator
 			{
 				if (OutActor)
 				{
+					if (bIsPIE && Actor->bIgnoreInPIE)
+					{
+						return false;
+					}
+
 					*OutActor = Actor;
 				}
 			}
@@ -834,7 +839,7 @@ class FWorldPartitionStreamingGenerator
 					}
 
 					// Dirty actors
-					if (bShouldHandleUnsavedActors && (bIsTempContainerPackage || Actor->GetPackage()->IsDirty()))
+					if (bShouldHandleUnsavedActors && (bIsTempContainerPackage || (Actor->GetPackage()->IsDirty() || Actor->HasAllFlags(RF_Transient | RF_NonPIEDuplicateTransient))))
 					{
 						// Dirty, unsaved actor for PIE
 						TUniquePtr<FStreamingGenerationUnsavedDirtyActorDescInstance>& UnsavedDirtyRef = OutUnsavedDirtyInstances.Add_GetRef(FStreamingGenerationUnsavedDirtyActorDescInstance::Create(Actor, InActorDescCollection));
@@ -880,7 +885,7 @@ class FWorldPartitionStreamingGenerator
 				// Here, FindHandlingContainer is used to make sure that the actor is handled by the collection
 				// The main reason is that UWorldPartition::CheckForErrors currently builds a collection per ActorDescContainer of the WorldPartition.
 				// This is probably a limitation introduced by ContentBundles. 
-				if (IsValid(Actor) && Actor->IsPackageExternal() && Actor->IsMainPackageActor()
+				if (IsValid(Actor) && ((Actor->IsPackageExternal() && Actor->IsMainPackageActor()) || Actor->HasAllFlags(RF_Transient | RF_NonPIEDuplicateTransient))
 					&& InActorDescCollection.FindHandlingContainerInstance(Actor)
 					&& !InActorDescCollection.GetActorDescInstance(Actor->GetActorGuid()))
 				{
@@ -888,7 +893,7 @@ class FWorldPartitionStreamingGenerator
 					if (ShouldRegisterActorDesc(UnsavedViewPtr.Get()))
 					{
 						FStreamingGenerationActorDescView ModifiedActorDescView(OutActorDescViewMap, UnsavedViewPtr.Get(), true);
-						OutUnsavedDirtyInstances.Add(MoveTemp(UnsavedViewPtr));						
+						OutUnsavedDirtyInstances.Add(MoveTemp(UnsavedViewPtr));
 						RegisterActorDescView(MoveTemp(ModifiedActorDescView));
 					}
 				}

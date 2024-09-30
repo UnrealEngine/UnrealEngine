@@ -329,6 +329,11 @@ private:
 public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = LevelInstance, meta = (Tooltip = "If checked, this Actor will only get loaded in a main world (persistent level), it will not be loaded through Level Instances."))
 	uint8 bIsMainWorldOnly : 1;
+
+	/** Experimental: this will force this actor to be ignored in PIE, will not work if the actor has references to other actors without the flag set, use with care. */
+	UPROPERTY(Transient)
+	uint8 bIgnoreInPIE : 1;
+
 private:
 #endif
 

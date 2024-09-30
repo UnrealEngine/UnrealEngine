@@ -352,8 +352,16 @@ bool UActorDescContainer::IsActorDescHandled(const AActor* InActor, bool bInUseL
 	{
 		const FName LoadedPackageName = InActor->GetPackage()->GetLoadedPath().GetPackageFName();
 		const FString ActorPackageName = bInUseLoadedPath && !LoadedPackageName.IsNone() ? LoadedPackageName.ToString() : InActor->GetPackage()->GetName();
-		const FString ExternalActorPath = GetExternalActorPath() / TEXT("");
-		return ActorPackageName.StartsWith(ExternalActorPath);
+
+		if (InActor->GetExternalPackage())
+		{
+			const FString ExternalActorPath = GetExternalActorPath() / TEXT("");
+			return ActorPackageName.StartsWith(ExternalActorPath);
+		}
+		else if (InActor->HasAllFlags(RF_Transient))
+		{
+			return ActorPackageName == LoadedPackageName.ToString();
+		}
 	}
 	return false;
 }
