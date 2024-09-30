@@ -40,7 +40,7 @@ static TAutoConsoleVariable<bool> CVarDetailsPanelEnableCardLayout(
 
 namespace UE::PropertyEditor
 {
-	bool GPanelResolveInstanceDataObjectsDefault = true;
+	bool GPanelResolveInstanceDataObjectsDefault = false;
 	static FAutoConsoleVariableRef CVarDetailsPanelResolveInstanceDataObjectsDefault(
 	TEXT("DetailsPanel.ResolveInstanceDataObjects.Default"),
 		GPanelResolveInstanceDataObjectsDefault,
