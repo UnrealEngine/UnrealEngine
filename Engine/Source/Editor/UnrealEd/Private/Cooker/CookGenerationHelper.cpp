@@ -142,7 +142,8 @@ void FGenerationHelper::Uninitialize()
 	// Demote stalled packages; we will be garbage collecting so they no longer need to be preserved.
 	// And we need to demote them so that they drop their references to the generation helper and allow it to be
 	// deleted if no longer referenced
-	DemoteStalledPackages(OwnerInfo.PackageData->GetPackageDatas().GetCookOnTheFlyServer());
+	DemoteStalledPackages(OwnerInfo.PackageData->GetPackageDatas().GetCookOnTheFlyServer(),
+		false /* bFromAllSavesCompleted */);
 
 	NotifyCompletion(ICookPackageSplitter::ETeardown::Complete);
 	check(!CookPackageSplitterInstance);
@@ -217,25 +218,69 @@ void FGenerationHelper::OnAllSavesCompleted(UCookOnTheFlyServer& COTFS)
 	ClearKeepForAllSavedOrGC();
 
 	// Demote stalled packages; we will no longer need to come back to them
-	DemoteStalledPackages(COTFS);
+	DemoteStalledPackages(COTFS, true /* bFromAllSavesCompleted */);
 }
 
-void FGenerationHelper::DemoteStalledPackages(UCookOnTheFlyServer& COTFS)
+void FGenerationHelper::DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool bFromAllSavesCompleted)
 {
 	// For any packages that we stalled because they were retracted and assigned to another worker,
 	// demote them now. But don't demote non-stalled packages, because doing so could demote the final
 	// package that we just saved locally and still needs to finish its work in PumpSaves.
-	auto ConditionalDemote = [&COTFS](FCookGenerationInfo& Info)
+	auto ConditionalDemote = [&COTFS, &bFromAllSavesCompleted](FCookGenerationInfo& Info)
 		{
 			if (Info.PackageData->IsStalled())
 			{
-				COTFS.DemoteToIdle(*Info.PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::RetractedByCookDirector);
+				FGenerationHelper::ValidateSaveStalledState(COTFS, *Info.PackageData, TEXT("DemoteStalledPackages"));
+				if (Info.PackageData->GetState() == EPackageState::SaveStalledAssignedToWorker)
+				{
+					// If called from OnAllSavesCompleted on the CookDirector, then we should have no stalled packages;
+					// they all should have been unstalled and demoted when saved. If we do have any, then log an error
+					// and demote them to idle.
+					if (bFromAllSavesCompleted)
+					{
+						UE_LOG(LogCook, Error,
+							TEXT("Package %s is still stalled on the CookDirector during FGenerationHelper::OnAllSavesCompleted. ")
+							TEXT("This is unexpected; all stalled packages on a GenerationHelper should have completed saving and therefore unstalled before OnAllSavesCompleted is called."),
+							*Info.PackageData->GetPackageName().ToString());
+
+						COTFS.DemoteToIdle(*Info.PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::RetractedByCookDirector);
+					}
+					else
+					{
+						// Otherwise, when called on the CookDirector, demote them out of save but keep them in the assigned to worker state.
+						Info.PackageData->SendToState(EPackageState::AssignedToWorker, ESendFlags::QueueAddAndRemove, EStateChangeReason::GarbageCollected);
+					}
+				}
+				else
+				{
+					// Demoting stalled packages on a Client just returns them to Idle.
+					COTFS.DemoteToIdle(*Info.PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::RetractedByCookDirector);
+				}
 			}
 		};
 	ConditionalDemote(OwnerInfo);
 	for (FCookGenerationInfo& Info : PackagesToGenerate)
 	{
 		ConditionalDemote(Info);
+	}
+}
+
+void FGenerationHelper::ValidateSaveStalledState(UCookOnTheFlyServer& COTFS, FPackageData& PackageData, const TCHAR* Caller)
+{
+	if (!PackageData.IsStalled())
+	{
+		return;
+	}
+	EPackageState ExpectedState = COTFS.CookDirector.IsValid() ? EPackageState::SaveStalledAssignedToWorker : EPackageState::SaveStalledRetracted;
+	if (PackageData.GetState() != ExpectedState)
+	{
+		const TCHAR* Which = COTFS.CookDirector.IsValid() ? TEXT("the CookDirector") : TEXT("a CookWorker");
+		UE_LOG(LogCook, Error,
+			TEXT("In %s, package %s is stalled on %s, but is in state %s. We expect stalled packages on %s to be in state %s."),
+			Caller,
+			*PackageData.GetPackageName().ToString(), Which, LexToString(PackageData.GetState()),
+			Which, LexToString(ExpectedState));
+		PackageData.SendToState(ExpectedState, ESendFlags::QueueNone, EStateChangeReason::Retraction);
 	}
 }
 

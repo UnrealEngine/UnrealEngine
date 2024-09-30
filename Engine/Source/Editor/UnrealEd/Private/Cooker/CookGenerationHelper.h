@@ -415,6 +415,8 @@ public:
 		bool& bOutNeedWaitForIsLoaded);
 	/** Helper function for Initialize and for TryCreateValidGenerationHelper. */
 	static UPackage* FindOrLoadPackage(UCookOnTheFlyServer& COTFS, FPackageData& OwnerPackageData);
+	/** If PackageData is in a stalled state, verify that its state is valid for CookDirector or CookWorker. */
+	static void ValidateSaveStalledState(UCookOnTheFlyServer& COTFS, FPackageData& PackageData, const TCHAR* Caller);
 
 	/** Initialize settings from commandline and config files. */
 	static void SetBeginCookConfigSettings();
@@ -440,7 +442,7 @@ private:
 	void Uninitialize();
 	void ModifyNumSaved(int32 Delta);
 	void VerifyGeneratorPackageGarbageCollected(FCookGCDiagnosticContext& Context);
-	void DemoteStalledPackages(UCookOnTheFlyServer& COTFS);
+	void DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool bFromAllSavesCompleted);
 
 private:
 	// When adding a new variable, add it to Uninitialize as well

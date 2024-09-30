@@ -5612,6 +5612,8 @@ void UCookOnTheFlyServer::PostGarbageCollect()
 	}
 	for (FPackageData* PackageData : Demotes)
 	{
+		FGenerationHelper::ValidateSaveStalledState(*this, *PackageData, TEXT("PostGarbageCollect"));
+
 		switch (PackageData->GetState())
 		{
 		case EPackageState::SaveActive:

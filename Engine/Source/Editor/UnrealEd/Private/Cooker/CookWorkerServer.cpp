@@ -1001,6 +1001,16 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 			}
 			COTFS.PromoteToSaveComplete(*PackageData, ESendFlags::QueueAddAndRemove);
 		}
+		else if (Result.GetSuppressCookReason() == ESuppressCookReason::RetractedByCookDirector)
+		{
+			UE_LOG(LogCook, Error,
+				TEXT("Package %s was retracted by CookWorker %d, but it still sent a RecordResults message for the package which is supposed to be omitted for RetractedByCookDirector suppressions."),
+				*PackageData->GetPackageName().ToString(), ProfileId);
+			if (PackageData->GetWorkerAssignment() == GetWorkerId())
+			{
+				PackageData->SendToState(EPackageState::Request, ESendFlags::QueueAddAndRemove, EStateChangeReason::Retraction);
+			}
+		}
 		else
 		{
 			COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove, Result.GetSuppressCookReason());
