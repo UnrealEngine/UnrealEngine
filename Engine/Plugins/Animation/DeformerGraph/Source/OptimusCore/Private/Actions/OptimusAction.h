@@ -29,7 +29,7 @@ struct FOptimusAction
 	}
 
 	template <typename... ArgTypes>
-	void SetTitlef(::UE::Core::TCheckedFormatString<ArgTypes...> Fmt, ArgTypes... Args)
+	void SetTitlef(::UE::Core::TCheckedFormatString<FString::FmtCharType, ArgTypes...> Fmt, ArgTypes... Args)
 	{
 		Title = FString::Printf(Fmt, Args...);
 	}
@@ -79,7 +79,7 @@ struct FOptimusCompoundAction :
 	FOptimusCompoundAction& operator=(FOptimusCompoundAction&&) = default;
 
 	template <typename... ArgTypes>
-	FOptimusCompoundAction(::UE::Core::TCheckedFormatString<ArgTypes...> Fmt, ArgTypes ...Args) :
+	FOptimusCompoundAction(::UE::Core::TCheckedFormatString<FString::FmtCharType, ArgTypes...> Fmt, ArgTypes ...Args) :
 		FOptimusAction(FString::Printf(Fmt, Args...))
 	{ }
 

@@ -748,7 +748,7 @@ struct FSCWOutputFileContext
 	}
 
 	template <typename... Types>
-	void ModalErrorOrLog(::UE::Core::TCheckedFormatString<Types...> Format, Types... Args)
+	void ModalErrorOrLog(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Format, Types... Args)
 	{
 		FString Text = FString::Printf(Format, Args...);
 		Text = FString::Printf(TEXT("File path: \"%s\"\n%s\nForgot to build ShaderCompileWorker or delete invalidated DerivedDataCache?"), *OutputFile.GetArchiveName(), *Text);

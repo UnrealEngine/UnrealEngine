@@ -131,7 +131,7 @@ public:
 	}
 
 	template <typename... Types>
-	[[nodiscard]] FORCEINLINE static FNativeString Printf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
+	[[nodiscard]] FORCEINLINE static FNativeString Printf(UE::Core::TCheckedFormatString<FUtf8String::FmtCharType, Types...> Fmt, Types... Args)
 	{
 		return FUtf8String::Printf(Fmt, Args...);
 	}

@@ -84,19 +84,19 @@ public:
 	void ReportError(const FString& InMessage) const;
 
 	template <typename... Types>
-		void ReportInfof(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+		void ReportInfof(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportInfo(FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-		void ReportWarningf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+		void ReportWarningf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportWarning(FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-		void ReportErrorf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+		void ReportErrorf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportError(FString::Printf(Fmt, Args...));
 	}
@@ -107,7 +107,10 @@ public:
 	}
 
 	template <typename... Types>
-		void Reportf(EMessageSeverity::Type InSeverity, UObject* InSubject, ::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+		void Reportf(EMessageSeverity::Type InSeverity,
+								 UObject* InSubject,
+								 UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt,
+								 Types... Args) const
 	{
 		Report(InSeverity, InSubject, FString::Printf(Fmt, Args...));
 	}
@@ -225,19 +228,19 @@ public:
 	void ReportError(const FString& InMessage) const;
 
 	template <typename... Types>
-	void ReportInfof(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportInfof(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportInfo(FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-	void ReportWarningf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportWarningf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportWarning(FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-	void ReportErrorf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportErrorf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportError(FString::Printf(Fmt, Args...));
 	}
@@ -384,19 +387,19 @@ private:
 	void ReportError(const FRigVMCompileSettings& InSettings, const FString& InMessage);
 
 	template <typename... Types>
-	void ReportInfof(const FRigVMCompileSettings& InSettings, ::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
+	void ReportInfof(const FRigVMCompileSettings& InSettings, UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
 	{
 		ReportInfo(InSettings, FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-	void ReportWarningf(const FRigVMCompileSettings& InSettings, ::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
+	void ReportWarningf(const FRigVMCompileSettings& InSettings, UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
 	{
 		ReportWarning(InSettings, FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-	void ReportErrorf(const FRigVMCompileSettings& InSettings, ::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
+	void ReportErrorf(const FRigVMCompileSettings& InSettings, UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
 	{
 		ReportError(InSettings, FString::Printf(Fmt, Args...));
 	}

@@ -1574,7 +1574,7 @@ public:
 	 * @returns A string that was constructed using format and additional parameters.
 	 */
 	template <typename... Types>
-	[[nodiscard]] static UE_STRING_CLASS Printf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
+	[[nodiscard]] static UE_STRING_CLASS Printf(::UE::Core::TCheckedFormatString<FmtCharType, Types...> Fmt, Types... Args)
 	{
 		return PrintfImpl((const ElementType*)Fmt.FormatString, Args...);
 	}

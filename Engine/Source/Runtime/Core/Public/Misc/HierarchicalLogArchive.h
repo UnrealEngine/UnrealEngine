@@ -34,13 +34,13 @@ public:
 	}
 
 	template <typename... Types>
-	void Printf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
+	void Printf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
 	{
 		WriteLine(FString::Printf(Fmt, Args...), false);
 	}
 
 	template <typename... Types>
-	[[nodiscard]] FIndentScope PrintfIndent(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
+	[[nodiscard]] FIndentScope PrintfIndent(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
 	{
 		WriteLine(FString::Printf(Fmt, Args...), true);
 		return FIndentScope(this);

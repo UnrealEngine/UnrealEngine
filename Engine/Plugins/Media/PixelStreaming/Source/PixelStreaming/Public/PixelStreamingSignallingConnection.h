@@ -74,7 +74,7 @@ private:
 	void StopReconnectTimer();
 
 	template <typename... T>
-	void PlayerError(FPixelStreamingPlayerId PlayerId, ::UE::Core::TCheckedFormatString<T...> Msg, T... args)
+	void PlayerError(FPixelStreamingPlayerId PlayerId, UE::Core::TCheckedFormatString<FString::FmtCharType, T...> Msg, T... args)
 	{
 		const FString FormattedMsg = FString::Printf(Msg, args...);
 		PlayerError(PlayerId, FormattedMsg);

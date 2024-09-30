@@ -25,7 +25,7 @@ class FLiveLinkLog
 public:
 	/** Write an error in to the LiveLink log. */
 	template<typename... ArgsType>
-	static void Error(::UE::Core::TCheckedFormatString<ArgsType...> Format, ArgsType... Args)
+	static void Error(UE::Core::TCheckedFormatString<FString::FmtCharType, ArgsType...> Format, ArgsType... Args)
 	{
 		Log_Internal(EMessageSeverity::Error, NAME_None, FLiveLinkSubjectKey(), Format, Args...);
 	}
@@ -37,7 +37,7 @@ public:
 	template<typename... ArgsType>
 	static void ErrorOnce(FName MessageID,
 												const FLiveLinkSubjectKey& SubjectKey,
-												::UE::Core::TCheckedFormatString<ArgsType...> Format,
+												UE::Core::TCheckedFormatString<FString::FmtCharType, ArgsType...> Format,
 												ArgsType... Args)
 	{
 		Log_Internal(EMessageSeverity::Error, MessageID, SubjectKey, Format, Args...);
@@ -45,7 +45,7 @@ public:
 	
 	/** Write an warning in to the LiveLink log. */
 	template<typename... ArgsType>
-	static void Warning(::UE::Core::TCheckedFormatString<ArgsType...> Format, ArgsType... Args)
+	static void Warning(UE::Core::TCheckedFormatString<FString::FmtCharType, ArgsType...> Format, ArgsType... Args)
 	{
 		Log_Internal(EMessageSeverity::Warning, NAME_None, FLiveLinkSubjectKey(), Format, Args...);
 	}
@@ -57,7 +57,7 @@ public:
 	template<typename... ArgsType>
 	static void WarningOnce(FName MessageID,
 													const FLiveLinkSubjectKey& SubjectKey,
-													::UE::Core::TCheckedFormatString<ArgsType...> Format,
+													UE::Core::TCheckedFormatString<FString::FmtCharType, ArgsType...> Format,
 													ArgsType... Args)
 	{
 		Log_Internal(EMessageSeverity::Warning, MessageID, SubjectKey, Format, Args...);
@@ -65,7 +65,7 @@ public:
 	
 	/** Write an info in to the LiveLink log. */
 	template<typename... ArgsType>
-	static void Info(::UE::Core::TCheckedFormatString<ArgsType...> Format, ArgsType... Args)
+	static void Info(UE::Core::TCheckedFormatString<FString::FmtCharType, ArgsType...> Format, ArgsType... Args)
 	{
 		Log_Internal(EMessageSeverity::Info, NAME_None, FLiveLinkSubjectKey(), Format, Args...);
 	}
@@ -77,7 +77,7 @@ public:
 	template<typename... ArgsType>
 	static void InfoOnce(FName MessageID,
 											 const FLiveLinkSubjectKey& SubjectKey,
-											 ::UE::Core::TCheckedFormatString<ArgsType...> Format,
+											 UE::Core::TCheckedFormatString<FString::FmtCharType, ArgsType...> Format,
 											 ArgsType... Args)
 	{
 		Log_Internal(EMessageSeverity::Info, MessageID, SubjectKey, Format, Args...);
@@ -89,7 +89,7 @@ public:
 	 */
 	template<typename... ArgsType>
 	static TSharedPtr<FTokenizedMessage> TokenizedMessage(EMessageSeverity::Type Severity,
-																												::UE::Core::TCheckedFormatString<ArgsType...> Format,
+																												UE::Core::TCheckedFormatString<FString::FmtCharType, ArgsType...> Format,
 																												ArgsType... Args)
 	{
 		return CreateTokenizedMessage_Internal(Severity, NAME_None, FLiveLinkSubjectKey(), Format, Args...);
@@ -104,7 +104,7 @@ public:
 	static TSharedPtr<FTokenizedMessage> TokenizedMessageOnce(EMessageSeverity::Type Severity,
 																														FName MessageID,
 																														const FLiveLinkSubjectKey& SubjectKey,
-																														::UE::Core::TCheckedFormatString<ArgsType...> Format,
+																														UE::Core::TCheckedFormatString<FString::FmtCharType, ArgsType...> Format,
 																														ArgsType... Args)
 	{
 		return CreateTokenizedMessage_Internal(Severity, MessageID, SubjectKey, Format, Args...);
@@ -130,7 +130,7 @@ private:
 	static void Log_Internal(EMessageSeverity::Type Severity,
 													 FName MessageID,
 													 const FLiveLinkSubjectKey& SubjectKey,
-													 ::UE::Core::TCheckedFormatString<ArgsType...> Format,
+													 UE::Core::TCheckedFormatString<FString::FmtCharType, ArgsType...> Format,
 													 ArgsType... Args)
 	{
 #if ENABLE_LIVELINK_LOGGING
@@ -145,7 +145,7 @@ private:
 	static TSharedPtr<FTokenizedMessage> CreateTokenizedMessage_Internal(EMessageSeverity::Type Severity,
 																																			 FName MessageID,
 																																			 const FLiveLinkSubjectKey& SubjectKey,
-																																			 ::UE::Core::TCheckedFormatString<ArgsType...> Format,
+																																			 UE::Core::TCheckedFormatString<FString::FmtCharType, ArgsType...> Format,
 																																			 ArgsType... Args)
 	{
 #if ENABLE_LIVELINK_LOGGING

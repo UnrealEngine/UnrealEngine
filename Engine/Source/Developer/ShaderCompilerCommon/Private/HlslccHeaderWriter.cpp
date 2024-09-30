@@ -13,7 +13,7 @@ namespace CrossCompiler
 {
 
 	template <typename... Types>
-	static void MetaDataPrintf(FString& MetaData, ::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args)
+	static void MetaDataPrintf(FString& MetaData, UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args)
 	{
 		if (!MetaData.IsEmpty())
 		{

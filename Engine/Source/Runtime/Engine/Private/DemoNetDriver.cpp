@@ -306,7 +306,7 @@ struct FDemoBudgetLogHelper
 	}
 
 	template<typename... T>
-	void MarkFrameOverBudget(EBudgetCategory Category, ::UE::Core::TCheckedFormatString<T...> Format, T... Args)
+	void MarkFrameOverBudget(EBudgetCategory Category, ::UE::Core::TCheckedFormatString<FString::FmtCharType, T...> Format, T... Args)
 	{
 		if (!UE_LOG_ACTIVE(LogDemo, Log))
 		{

@@ -1194,37 +1194,37 @@ public:
 	void SendUserFacingNotification(const FString& InMessage, float InDuration = 0.f, const UObject* InSubject = nullptr, const FName& InBrushName = TEXT("MessageLog.Warning")) const;
 
 	template <typename... Types>
-	void ReportInfof(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportInfof(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportInfo(FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-	void ReportWarningf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportWarningf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportWarning(FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-	void ReportErrorf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportErrorf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportError(FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-	void ReportAndNotifyInfof(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportAndNotifyInfof(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportAndNotifyInfo(FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-	void ReportAndNotifyWarningf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportAndNotifyWarningf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportAndNotifyWarning(FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-	void ReportAndNotifyErrorf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportAndNotifyErrorf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportAndNotifyError(FString::Printf(Fmt, Args...));
 	}

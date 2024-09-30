@@ -660,19 +660,19 @@ public:
 	void ReportAndNotifyError(const FString& InMessage) const;
 
 	template <typename... Types>
-	void ReportWarningf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportWarningf(::UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportWarning(FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-	void ReportErrorf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportErrorf(::UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportError(FString::Printf(Fmt, Args...));
 	}
 
 	template <typename... Types>
-	void ReportAndNotifyErrorf(::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void ReportAndNotifyErrorf(::UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		ReportAndNotifyError(FString::Printf(Fmt, Args...));
 	}

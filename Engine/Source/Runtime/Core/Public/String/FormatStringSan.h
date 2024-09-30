@@ -4,6 +4,7 @@
 #include <type_traits>
 #include "CoreTypes.h"
 #include "Templates/Requires.h"
+#include "Templates/Identity.h"
 
 #define UE_CHECK_FORMAT_STRING(Fmt, ...) do {														\
 		typedef ::UE::Core::Private::FormatStringSan::TCheckFormatString<decltype(::UE::Core::Private::FormatStringSan::GetFmtArgTypes(__VA_ARGS__))> UE_FMT_STR_Checker; \
@@ -482,65 +483,61 @@ namespace UE::Core::Private
 			}
 		};
 
-
-		template <typename... ArgTypes>
+		template <typename CharType, typename... ArgTypes>
 		struct TCheckedFormatStringPrivate
 		{
-			struct FInner
-			{
-				const void* FormatString;
-
-				template <typename T>
-				static inline constexpr bool TIsCharLike_V = std::is_convertible_v<T, const TCHAR*> || std::is_convertible_v<T, const ANSICHAR*>;
+			const CharType* FormatString;
 
 #if defined(__cpp_consteval)
-				template <typename FmtType UE_REQUIRES(TIsCharLike_V<FmtType>)>
-				consteval FInner(FmtType Fmt) : FormatString{Fmt}
+			template <int32 N>
+			consteval TCheckedFormatStringPrivate(const CharType (&Fmt)[N]) : FormatString{Fmt}
+			{
+				if constexpr (std::is_convertible_v<const CharType*, const TCHAR*>)
 				{
-					if constexpr (std::is_convertible_v<FmtType, const TCHAR*>)
-					{
-						typedef TCheckFormatString<TFmtArgTypes<ArgTypes...>> Checker;
-						FResult Result = Checker::Check(false, 0, Fmt);
+					typedef TCheckFormatString<TFmtArgTypes<ArgTypes...>> Checker;
+					FResult Result = Checker::Check(false, 0, Fmt);
 
-#define UE_FORMAT_STRING_ERROR_BEGIN									\
-						switch (Result.Status)										\
-						{																					\
-							case EFormatStringSanStatus::StatusOk:	\
-								break;
+#define UE_FORMAT_STRING_ERROR_BEGIN								\
+					switch (Result.Status)										\
+					{																					\
+						case EFormatStringSanStatus::StatusOk:	\
+							break;
 #define UE_FORMAT_STRING_ERROR_END }
 #define UE_FORMAT_STRING_ERROR_CASE(Status, Msg)	\
-						case EFormatStringSanStatus::Status:	\
-							PRINTF_FORMAT_STRING_ERROR(Msg);		\
-							break
+					case EFormatStringSanStatus::Status:		\
+						PRINTF_FORMAT_STRING_ERROR(Msg);			\
+						break
 #include "String/FormatStringSanErrors.h"
 #undef UE_FORMAT_STRING_ERROR_BEGIN
 #undef UE_FORMAT_STRING_ERROR_END
 #undef UE_FORMAT_STRING_ERROR_CASE
-					}
-					else
-					{
-						// not supported yet
-					}
 				}
-#else
-				template <typename FmtType UE_REQUIRES(TIsCharLike_V<FmtType>)>
-				FInner(FmtType Fmt) : FormatString{Fmt}
+				else
 				{
+					// not supported yet
 				}
-#endif
+			}
 
-				void PRINTF_FORMAT_STRING_ERROR(const char*)
-				{
-					// this non-consteval function exists to trigger a compiler error when called from a
-					// consteval function
-				}
-			};
+			void PRINTF_FORMAT_STRING_ERROR(const char*)
+			{
+				// this non-consteval function exists to trigger a compiler error when called from a
+				// consteval function
+			}
+
+#else
+
+			template <int32 N>
+			TCheckedFormatStringPrivate(const CharType(&Fmt)[N]) : FormatString{Fmt}
+			{
+			}
+
+#endif // defined(__cpp_consteval)
 		};
 	} // namespace FormatStringSan
 } // namespace UE::Core::Private
 
 namespace UE::Core
 {
-	template <typename... ArgTypes>
-	using TCheckedFormatString = typename ::UE::Core::Private::FormatStringSan::TCheckedFormatStringPrivate<ArgTypes...>::FInner;
+	template <typename FmtType, typename... ArgTypes>
+	using TCheckedFormatString = ::UE::Core::Private::FormatStringSan::TCheckedFormatStringPrivate<FmtType, TIdentity_T<ArgTypes>...>;
 }

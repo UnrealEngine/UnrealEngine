@@ -314,7 +314,7 @@ struct FRigVMExecuteContext
 	}
 
 	template <typename... Types>
-	void Logf(const FRigVMLogSettings& InLogSettings, ::UE::Core::TCheckedFormatString<Types...> Fmt, Types... Args) const
+	void Logf(const FRigVMLogSettings& InLogSettings, ::UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Fmt, Types... Args) const
 	{
 		Log(InLogSettings, FString::Printf(Fmt, Args...));
 	}

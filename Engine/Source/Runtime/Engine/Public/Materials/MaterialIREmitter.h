@@ -139,7 +139,7 @@ public:
 	bool IsInvalid() const { return bHasExprBuildError; }
 
 	template <typename... TArgs>
-	void Errorf(::UE::Core::TCheckedFormatString<TArgs...> Format, TArgs... Args)
+	void Errorf(UE::Core::TCheckedFormatString<FString::FmtCharType, TArgs...> Format, TArgs... Args)
 	{
 		Error(FString::Printf(Format, Args...));
 	}
