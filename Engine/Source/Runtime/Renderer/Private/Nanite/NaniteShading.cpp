@@ -171,13 +171,7 @@ inline bool UsingHighPrecisionGBuffer()
 bool CanUseShaderBundleWorkGraph(EShaderPlatform Platform)
 {
 	static bool bNaniteBundleSupportWorkGraphs = NaniteWorkGraphMaterialsSupported();
-#if !PLATFORM_CPU_ARM_FAMILY && (PLATFORM_WINDOWS)
-	// Restrict work graph runtime to AMD for the short term
-	const bool bValidDevice = IsRHIDeviceAMD();
-#else
-	const bool bValidDevice = true;
-#endif
-	return bValidDevice && bNaniteBundleSupportWorkGraphs && !!GRHISupportsShaderBundleWorkGraphDispatch && RHISupportsWorkGraphs(Platform);
+	return bNaniteBundleSupportWorkGraphs && !!GRHISupportsShaderBundleWorkGraphDispatch && RHISupportsWorkGraphs(Platform);
 }
 
 static bool UseWorkGraphForShadingBundles(EShaderPlatform Platform)
