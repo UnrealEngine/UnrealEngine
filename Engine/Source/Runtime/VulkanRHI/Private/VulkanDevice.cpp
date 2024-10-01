@@ -476,33 +476,85 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	SetupDrawMarkers();
 }
 
+#if VULKAN_HAS_DEBUGGING_ENABLED
+TAutoConsoleVariable<int32> CVarVulkanDebugMarkers(
+	TEXT("r.Vulkan.DebugMarkers"),
+	4,
+	TEXT("0 to disable all debug markers\n")
+	TEXT("1 to enable debug names for resources\n")
+	TEXT("2 to enable debug labels for commands\n")
+	TEXT("3 to enable debug resource names command labels\n")
+	TEXT("4 to automatically enable markers depending on tool detection (default)\n"),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+#endif // VULKAN_HAS_DEBUGGING_ENABLED
+
 void FVulkanDevice::SetupDrawMarkers()
 {
 #if VULKAN_ENABLE_DRAW_MARKERS
+	bool bTraceToolFound = GRenderDocFound;
 	if (RHI->SupportsDebugUtilsExt())
 	{
-		// HOTFIX for UE-218250: Disable vulkan draw markers to get around crash/performance issues
-		if (FParse::Param(FCommandLine::Get(), TEXT("forcevulkanddrawmarkers")))
+		bool bUseLabel = false;
+		bool bUseName = false;
+
+		if (OptionalDeviceExtensions.HasEXTToolingInfo)
+		{
+			uint32_t ToolCount = 0;
+			VulkanRHI::vkGetPhysicalDeviceToolPropertiesEXT(Gpu, &ToolCount, nullptr);
+			TArray<VkPhysicalDeviceToolPropertiesEXT> ToolProperties;
+			ToolProperties.AddZeroed(ToolCount);
+			VulkanRHI::vkGetPhysicalDeviceToolPropertiesEXT(Gpu, &ToolCount, ToolProperties.GetData());
+			for (VkPhysicalDeviceToolPropertiesEXT const& Tool : ToolProperties)
+			{
+				if (Tool.purposes & VK_TOOL_PURPOSE_DEBUG_MARKERS_BIT_EXT)
+				{
+					bUseName = true;
+					if (Tool.purposes & VK_TOOL_PURPOSE_TRACING_BIT_EXT)
+					{
+						bUseLabel = true;
+					}
+				}
+				if (Tool.purposes & VK_TOOL_PURPOSE_TRACING_BIT_EXT)
+				{
+					bTraceToolFound = true;
+				}
+				UE_LOG(LogVulkanRHI, Display, TEXT("Tool \"%s\" version %s PurposeFlags=0x%x"), ANSI_TO_TCHAR(Tool.name), ANSI_TO_TCHAR(Tool.version), Tool.purposes);
+			}
+		}
+
+		const int VulkanDebugMarkers = FParse::Param(FCommandLine::Get(), TEXT("forcevulkandrawmarkers")) ? 3 : CVarVulkanDebugMarkers.GetValueOnRenderThread();
+		if (VulkanDebugMarkers != 4)
+		{
+			bUseLabel = VulkanDebugMarkers & 2;
+			bUseName = VulkanDebugMarkers & 1;
+		}
+
+		if (bUseLabel)
 		{
 			DebugMarkers.CmdBeginDebugLabel = (PFN_vkCmdBeginDebugUtilsLabelEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(RHI->GetInstance(), "vkCmdBeginDebugUtilsLabelEXT");
 			DebugMarkers.CmdEndDebugLabel = (PFN_vkCmdEndDebugUtilsLabelEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(RHI->GetInstance(), "vkCmdEndDebugUtilsLabelEXT");
+		}
+		if (bUseName)
+		{
 			DebugMarkers.SetDebugName = (PFN_vkSetDebugUtilsObjectNameEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(RHI->GetInstance(), "vkSetDebugUtilsObjectNameEXT");
 		}
 
-		if (DebugMarkers.CmdBeginDebugLabel && DebugMarkers.CmdEndDebugLabel && DebugMarkers.SetDebugName)
-		{
-			bDebugMarkersFound = true;
-		}
+		UE_LOG(LogVulkanRHI, Display, TEXT("Vulkan debug markers support: resource names %s, begin/end labels %s."), bUseName ? TEXT("enabled") : TEXT("disabled"), bUseLabel ? TEXT("enabled") : TEXT("disabled"));
 	}
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
-	if (bDebugMarkersFound && GRenderDocFound)
+	if (DebugMarkers.CmdBeginDebugLabel && DebugMarkers.CmdEndDebugLabel && bTraceToolFound)
 	{
 		// We're running under RenderDoc or other trace tool, so enable capturing mode
 		FDynamicRHI::EnableIdealGPUCaptureOptions(true);
 	}
-#endif
-#endif
+	else if(bTraceToolFound)
+	{
+		UE_LOG(LogVulkanRHI, Warning, TEXT("Vulkan API trace tool detected but not running in ideal GPU capture mode."));
+	}
+#endif // VULKAN_HAS_DEBUGGING_ENABLED
+#endif // VULKAN_ENABLE_DRAW_MARKERS
 
 #if VULKAN_ENABLE_DUMP_LAYER
 	FDynamicRHI::EnableIdealGPUCaptureOptions(true);

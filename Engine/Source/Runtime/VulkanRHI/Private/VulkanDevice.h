@@ -23,9 +23,7 @@ class FVulkanOcclusionQueryPool;
 class FVulkanRenderPassManager;
 class FVulkanRayTracingCompactionRequestHandler;
 
-// HOTFIX for UE-218250: Disable vulkan debug names to get around crash/performance issues
-#define VULKAN_USE_DEBUG_NAMES 0
-
+#define VULKAN_USE_DEBUG_NAMES 1
 #if VULKAN_USE_DEBUG_NAMES
 #define VULKAN_SET_DEBUG_NAME(Device, Type, Handle, Format, ...) (Device).VulkanSetObjectName(Type, (uint64)Handle, *FString::Printf(Format, __VA_ARGS__))
 #else
@@ -58,6 +56,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTDeviceFault : 1;
 			uint64 HasEXTLoadStoreOpNone : 1;
 			uint64 HasEXTMeshShader : 1;
+			uint64 HasEXTToolingInfo : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;
@@ -621,7 +620,6 @@ private:
 	TArray<FVulkanCommandListContext*> CommandContexts;
 
 	FVulkanDynamicRHI* RHI = nullptr;
-	bool bDebugMarkersFound = false;
 	
 	static TArray<const ANSICHAR*> SetupDeviceLayers(VkPhysicalDevice Gpu, FVulkanDeviceExtensionArray& UEExtensions);
 
