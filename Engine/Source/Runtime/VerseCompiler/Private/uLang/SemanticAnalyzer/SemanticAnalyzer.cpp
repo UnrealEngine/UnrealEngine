@@ -7788,15 +7788,16 @@ private:
             }
         }
 
-        CEnumeration* Sentinel{};
-        if (CModule* VerseDotOrg = _Program->FindFirstDefinitionOfKind<CModule>(_Program->GetSymbols()->AddChecked("Verse.org")))
+        CEnumeration* Sentinel = _Program->FindDefinitionByVersePath<CEnumeration>("/Verse.org/Verse/accessor");
+        if (!ULANG_ENSURE(Sentinel))
         {
-            if (CModule* Verse = VerseDotOrg->FindFirstDefinitionOfKind<CModule>(_Program->GetSymbols()->AddChecked("Verse")))
-            {
-                Sentinel = Verse->FindFirstDefinitionOfKind<CEnumeration>(_Program->GetSymbols()->AddChecked("accessor"));
-            }
+            AppendGlitch(*DataDefAst,
+                         EDiagnostic::ErrSemantic_Internal,
+                         CUTF8String("Unable to find `accessor` at: /Verse.org/Verse/accessor. "
+                                     "This can happen when the Verse standard library doesn't load properly. "
+                                     "Does your project have any stale temporary files?"));
+            return {};
         }
-        ULANG_ASSERT(Sentinel);
 
         struct FAccessorErrorKey {
             int RequiredPos;
