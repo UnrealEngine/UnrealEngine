@@ -37,10 +37,10 @@ struct FWorldPartitionPerWorldSettings
 	TArray<FName> LoadedEditorLocationVolumes;
 
 	UPROPERTY()
-	TArray<FName> NotLoadedDataLayers;
+	TArray<TSoftObjectPtr<const UDataLayerAsset>> NotLoadedDataLayers;
 
 	UPROPERTY()
-	TArray<FName> LoadedDataLayers;
+	TArray<TSoftObjectPtr<const UDataLayerAsset>> LoadedDataLayers;
 #endif
 };
 
@@ -125,10 +125,13 @@ public:
 		SaveConfig();
 	}
 
-	ENGINE_API TArray<FName> GetWorldDataLayersNotLoadedInEditor(UWorld* InWorld) const;
-	ENGINE_API TArray<FName> GetWorldDataLayersLoadedInEditor(UWorld* InWorld) const;
-	
-	ENGINE_API void SetWorldDataLayersNonDefaultEditorLoadStates(UWorld* InWorld, const TArray<FName>& InDataLayersLoadedInEditor, const TArray<FName>& InDataLayersNotLoadedInEditor);
+	ENGINE_API TArray<const UDataLayerInstance*> GetWorldDataLayersNotLoadedInEditor(UWorld* InWorld) const;
+	ENGINE_API TArray<const UDataLayerInstance*> GetWorldDataLayersLoadedInEditor(UWorld* InWorld) const;
+
+	ENGINE_API TArray<UDataLayerInstance*> GetWorldDataLayersNotLoadedInEditor(UWorld* InWorld);
+	ENGINE_API TArray<UDataLayerInstance*> GetWorldDataLayersLoadedInEditor(UWorld* InWorld);
+
+	ENGINE_API void SetWorldDataLayersNonDefaultEditorLoadStates(UWorld* InWorld, const TArray<const UDataLayerInstance*>& InDataLayersLoadedInEditor, const TArray<const UDataLayerInstance*>& InDataLayersNotLoadedInEditor);
 		
 private:
 	const FWorldPartitionPerWorldSettings* GetWorldPartitionPerWorldSettings(UWorld* InWorld) const;

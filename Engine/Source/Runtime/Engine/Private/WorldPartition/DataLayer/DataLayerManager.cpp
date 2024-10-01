@@ -699,21 +699,21 @@ TSubclassOf<UDataLayerInstanceWithAsset> UDataLayerManager::GetDataLayerInstance
 
 void UDataLayerManager::UpdateDataLayerEditorPerProjectUserSettings() const
 {
-	TArray<FName> DataLayersNotLoadedInEditor;
-	TArray<FName> DataLayersLoadedInEditor;
+	TArray<const UDataLayerInstance*> DataLayersNotLoadedInEditor;
+	TArray<const UDataLayerInstance*> DataLayersLoadedInEditor;
 
 	GetUserLoadedInEditorStates(DataLayersLoadedInEditor, DataLayersNotLoadedInEditor);
 
 	GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->SetWorldDataLayersNonDefaultEditorLoadStates(GetWorld(), DataLayersLoadedInEditor, DataLayersNotLoadedInEditor);
 }
 
-void UDataLayerManager::GetUserLoadedInEditorStates(TArray<FName>& OutDataLayersLoadedInEditor, TArray<FName>& OutDataLayersNotLoadedInEditor) const
+void UDataLayerManager::GetUserLoadedInEditorStates(TArray<const UDataLayerInstance*>& OutDataLayersLoadedInEditor, TArray<const UDataLayerInstance*>& OutDataLayersNotLoadedInEditor) const
 {
 	OutDataLayersLoadedInEditor.Empty();
 	OutDataLayersNotLoadedInEditor.Empty();
 
-	const TArray<FName>& SettingsDataLayersNotLoadedInEditor = GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayersNotLoadedInEditor(GetWorld());
-	const TArray<FName>& SettingsDataLayersLoadedInEditor = GetMutableDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayersLoadedInEditor(GetWorld());
+	const TArray<const UDataLayerInstance*>& SettingsDataLayersNotLoadedInEditor = GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayersNotLoadedInEditor(GetWorld());
+	const TArray<const UDataLayerInstance*>& SettingsDataLayersLoadedInEditor = GetDefault<UWorldPartitionEditorPerProjectUserSettings>()->GetWorldDataLayersLoadedInEditor(GetWorld());
 
 	ForEachDataLayerInstance([&OutDataLayersLoadedInEditor, &OutDataLayersNotLoadedInEditor, &SettingsDataLayersNotLoadedInEditor, &SettingsDataLayersLoadedInEditor](UDataLayerInstance* DataLayerInstance)
 	{
@@ -721,24 +721,24 @@ void UDataLayerManager::GetUserLoadedInEditorStates(TArray<FName>& OutDataLayers
 		{
 			if (!DataLayerInstance->IsLoadedInEditor() && DataLayerInstance->IsInitiallyLoadedInEditor())
 			{
-				OutDataLayersNotLoadedInEditor.Add(DataLayerInstance->GetDataLayerFName());
+				OutDataLayersNotLoadedInEditor.Add(DataLayerInstance);
 			}
 			else if (DataLayerInstance->IsLoadedInEditor() && !DataLayerInstance->IsInitiallyLoadedInEditor())
 			{
-				OutDataLayersLoadedInEditor.Add(DataLayerInstance->GetDataLayerFName());
+				OutDataLayersLoadedInEditor.Add(DataLayerInstance);
 			}
 
 			DataLayerInstance->ClearLoadedInEditorChangedByUserOperation();
 		}
 		else
 		{
-			if (SettingsDataLayersNotLoadedInEditor.Contains(DataLayerInstance->GetDataLayerFName()))
+			if (SettingsDataLayersNotLoadedInEditor.Contains(DataLayerInstance))
 			{
-				OutDataLayersNotLoadedInEditor.Add(DataLayerInstance->GetDataLayerFName());
+				OutDataLayersNotLoadedInEditor.Add(DataLayerInstance);
 			}
-			else if (SettingsDataLayersLoadedInEditor.Contains(DataLayerInstance->GetDataLayerFName()))
+			else if (SettingsDataLayersLoadedInEditor.Contains(DataLayerInstance))
 			{
-				OutDataLayersLoadedInEditor.Add(DataLayerInstance->GetDataLayerFName());
+				OutDataLayersLoadedInEditor.Add(DataLayerInstance);
 			}
 		}
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/WorldPartitionEditorPerProjectUserSettings.h"
+#include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "Misc/PackageName.h"
@@ -11,14 +12,17 @@
 
 #if WITH_EDITOR
 
-void UWorldPartitionEditorPerProjectUserSettings::SetWorldDataLayersNonDefaultEditorLoadStates(UWorld* InWorld, const TArray<FName>& InDataLayersLoadedInEditor, const TArray<FName>& InDataLayersNotLoadedInEditor)
+void UWorldPartitionEditorPerProjectUserSettings::SetWorldDataLayersNonDefaultEditorLoadStates(UWorld* InWorld, const TArray<const UDataLayerInstance*>& InDataLayersLoadedInEditor, const TArray<const UDataLayerInstance*>& InDataLayersNotLoadedInEditor)
 {
 	if (ShouldSaveSettings(InWorld))
 	{
 		FWorldPartitionPerWorldSettings& PerWorldSettings = PerWorldEditorSettings.FindOrAdd(TSoftObjectPtr<UWorld>(InWorld));
-		PerWorldSettings.NotLoadedDataLayers = InDataLayersNotLoadedInEditor;
-		PerWorldSettings.LoadedDataLayers = InDataLayersLoadedInEditor;
-		
+		PerWorldSettings.LoadedDataLayers.Reset(InDataLayersLoadedInEditor.Num());
+		PerWorldSettings.NotLoadedDataLayers.Reset(InDataLayersNotLoadedInEditor.Num());
+		auto IsValidDataLayerInstance = [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance && DataLayerInstance->GetAsset(); };
+		auto GetDataLayerInstanceAsset = [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetAsset(); };
+		Algo::TransformIf(InDataLayersLoadedInEditor, PerWorldSettings.LoadedDataLayers, IsValidDataLayerInstance, GetDataLayerInstanceAsset);
+		Algo::TransformIf(InDataLayersNotLoadedInEditor, PerWorldSettings.NotLoadedDataLayers, IsValidDataLayerInstance, GetDataLayerInstanceAsset);
 		SaveConfig();
 	}
 }
@@ -65,24 +69,70 @@ TArray<FName> UWorldPartitionEditorPerProjectUserSettings::GetEditorLoadedLocati
 	return TArray<FName>();
 }
 
-TArray<FName> UWorldPartitionEditorPerProjectUserSettings::GetWorldDataLayersNotLoadedInEditor(UWorld* InWorld) const
+TArray<const UDataLayerInstance*> UWorldPartitionEditorPerProjectUserSettings::GetWorldDataLayersNotLoadedInEditor(UWorld* InWorld) const
 {
-	if (const FWorldPartitionPerWorldSettings* PerWorldSettings = GetWorldPartitionPerWorldSettings(InWorld))
+	TArray<const UDataLayerInstance*> NotLoadedDataLayers;
+
+	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(InWorld))
 	{
-		return PerWorldSettings->NotLoadedDataLayers;
+		if (const FWorldPartitionPerWorldSettings* PerWorldSettings = GetWorldPartitionPerWorldSettings(InWorld))
+		{
+			for (const TSoftObjectPtr<const UDataLayerAsset>& DataLayerAsset : PerWorldSettings->NotLoadedDataLayers)
+			{
+				if (DataLayerAsset != nullptr)
+				{
+					const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstance(DataLayerAsset.Get());
+					if (DataLayerInstance != nullptr)
+					{
+						NotLoadedDataLayers.Emplace(DataLayerInstance);
+					}
+				}
+			}
+		}
 	}
 
-	return TArray<FName>();
+	return NotLoadedDataLayers;
 }
 
-TArray<FName> UWorldPartitionEditorPerProjectUserSettings::GetWorldDataLayersLoadedInEditor(UWorld* InWorld) const
+TArray<UDataLayerInstance*> UWorldPartitionEditorPerProjectUserSettings::GetWorldDataLayersNotLoadedInEditor(UWorld* InWorld)
 {
-	if (const FWorldPartitionPerWorldSettings* PerWorldSettings = GetWorldPartitionPerWorldSettings(InWorld))
+	TArray<const UDataLayerInstance*> NotLoadedDataLayers = AsConst(*this).GetWorldDataLayersNotLoadedInEditor(InWorld);
+	TArray<UDataLayerInstance*> NotLoadedDataLayersMutable;
+	Algo::Transform(NotLoadedDataLayers, NotLoadedDataLayersMutable, [](const UDataLayerInstance* DataLayerInstance) { return const_cast<UDataLayerInstance*>(DataLayerInstance); });
+	return NotLoadedDataLayersMutable;
+}
+
+TArray<const UDataLayerInstance*> UWorldPartitionEditorPerProjectUserSettings::GetWorldDataLayersLoadedInEditor(UWorld* InWorld) const
+{
+	TArray<const UDataLayerInstance*> LoadedDataLayers;
+
+	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(InWorld))
 	{
-		return PerWorldSettings->LoadedDataLayers;
+		if (const FWorldPartitionPerWorldSettings* PerWorldSettings = GetWorldPartitionPerWorldSettings(InWorld))
+		{
+			for (const TSoftObjectPtr<const UDataLayerAsset>& DataLayerAsset : PerWorldSettings->LoadedDataLayers)
+			{
+				if (DataLayerAsset != nullptr)
+				{
+					const UDataLayerInstance* DataLayerInstance = DataLayerManager->GetDataLayerInstance(DataLayerAsset.Get());
+					if (DataLayerInstance != nullptr)
+					{
+						LoadedDataLayers.Emplace(DataLayerInstance);
+					}
+				}
+			}
+		}
 	}
-	
-	return TArray<FName>();
+
+	return LoadedDataLayers;
+}
+
+TArray<UDataLayerInstance*> UWorldPartitionEditorPerProjectUserSettings::GetWorldDataLayersLoadedInEditor(UWorld* InWorld)
+{
+	TArray<const UDataLayerInstance*> LoadedDataLayers = AsConst(*this).GetWorldDataLayersLoadedInEditor(InWorld);
+	TArray<UDataLayerInstance*> LoadedDataLayersMutable;
+	Algo::Transform(LoadedDataLayers, LoadedDataLayersMutable, [](const UDataLayerInstance* DataLayerInstance) { return const_cast<UDataLayerInstance*>(DataLayerInstance); });
+	return LoadedDataLayersMutable;
 }
 
 const FWorldPartitionPerWorldSettings* UWorldPartitionEditorPerProjectUserSettings::GetWorldPartitionPerWorldSettings(UWorld* InWorld) const

@@ -215,7 +215,7 @@ private:
 
 	//~ Begin User settings
 	ENGINE_API void UpdateDataLayerEditorPerProjectUserSettings() const;
-	ENGINE_API void GetUserLoadedInEditorStates(TArray<FName>& OutDataLayersLoadedInEditor, TArray<FName>& OutDataLayersNotLoadedInEditor) const;
+	ENGINE_API void GetUserLoadedInEditorStates(TArray<const UDataLayerInstance*>& OutDataLayersLoadedInEditor, TArray<const UDataLayerInstance*>& OutDataLayersNotLoadedInEditor) const;
 	//~ End User settings
 
 	/** Used by Editor Context */
