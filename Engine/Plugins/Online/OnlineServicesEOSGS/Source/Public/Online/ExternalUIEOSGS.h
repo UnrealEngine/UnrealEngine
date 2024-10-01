@@ -51,7 +51,7 @@ protected:
 	TOnlineAsyncOpHandle<FExternalUIProcessDisplaySettingsUpdatedImp> ProcessDisplaySettingsUpdatedImplOp(FExternalUIProcessDisplaySettingsUpdatedImp::Params&& Params);
 
 	EOS_HUI UIInterfaceHandle = nullptr;
-	EOSEventRegistrationPtr OnDisplaySettingsUpdated;
+	FEOSEventRegistrationPtr OnDisplaySettingsUpdated;
 };
 
 namespace Meta {

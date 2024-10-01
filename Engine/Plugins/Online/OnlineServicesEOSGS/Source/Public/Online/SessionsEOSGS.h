@@ -282,9 +282,9 @@ private:
 protected:
 	EOS_HSessions SessionsHandle = nullptr;
 
-	EOSEventRegistrationPtr OnSessionInviteReceivedEventRegistration;
-	EOSEventRegistrationPtr OnSessionInviteAcceptedEventRegistration;
-	EOSEventRegistrationPtr OnJoinSessionAcceptedEventRegistration;
+	FEOSEventRegistrationPtr OnSessionInviteReceivedEventRegistration;
+	FEOSEventRegistrationPtr OnSessionInviteAcceptedEventRegistration;
+	FEOSEventRegistrationPtr OnJoinSessionAcceptedEventRegistration;
 
 	TMap<FAccountId, TSharedRef<FSessionSearchHandleEOSGS>> CurrentSessionSearchHandleEOSGSUserMap;
 };

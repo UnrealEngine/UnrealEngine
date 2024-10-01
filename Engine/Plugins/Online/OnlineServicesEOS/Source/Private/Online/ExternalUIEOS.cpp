@@ -21,7 +21,7 @@ void FExternalUIEOS::Initialize()
 {
 	Super::Initialize();
 
-	UIHandle = EOS_Platform_GetUIInterface(*static_cast<FOnlineServicesEOS&>(GetServices()).GetEOSPlatformHandle());
+	UIHandle = EOS_Platform_GetUIInterface(*GetServices<FOnlineServicesEOS>().GetEOSPlatformHandle());
 	check(UIHandle != nullptr);
 }
 
@@ -29,11 +29,6 @@ void FExternalUIEOS::UpdateConfig()
 {
 	Super::UpdateConfig();
 	LoadConfig(Config);
-}
-
-void FExternalUIEOS::PreShutdown()
-{
-	Super::PreShutdown();
 }
 
 TOnlineAsyncOpHandle<FExternalUIShowLoginUI> FExternalUIEOS::ShowLoginUI(FExternalUIShowLoginUI::Params&& Params)

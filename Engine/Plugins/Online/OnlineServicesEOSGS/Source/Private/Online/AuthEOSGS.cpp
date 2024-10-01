@@ -446,10 +446,10 @@ void FAuthEOSGS::Initialize()
 {
 	Super::Initialize();
 
-	AuthHandle = EOS_Platform_GetAuthInterface(*static_cast<FOnlineServicesEOSGS&>(GetServices()).GetEOSPlatformHandle());
+	AuthHandle = EOS_Platform_GetAuthInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
 	check(AuthHandle != nullptr);
 
-	ConnectHandle = EOS_Platform_GetConnectInterface(*static_cast<FOnlineServicesEOSGS&>(GetServices()).GetEOSPlatformHandle());
+	ConnectHandle = EOS_Platform_GetConnectInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
 	check(ConnectHandle != nullptr);
 
 	RegisterHandlers();

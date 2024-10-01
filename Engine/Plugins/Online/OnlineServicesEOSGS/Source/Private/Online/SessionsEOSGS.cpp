@@ -144,7 +144,7 @@ void FSessionsEOSGS::Initialize()
 {
 	Super::Initialize();
 
-	SessionsHandle = EOS_Platform_GetSessionsInterface(*static_cast<FOnlineServicesEOSGS&>(GetServices()).GetEOSPlatformHandle());
+	SessionsHandle = EOS_Platform_GetSessionsInterface(*GetServices<FOnlineServicesEOSGS>().GetEOSPlatformHandle());
 	check(SessionsHandle);
 
 	RegisterEventHandlers();

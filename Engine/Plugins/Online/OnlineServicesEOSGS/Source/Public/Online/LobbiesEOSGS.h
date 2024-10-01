@@ -187,6 +187,8 @@ struct FLobbiesProcessLobbyNotificationImpl
 class FLobbiesEOSGS : public FLobbiesCommon
 {
 public:
+	using Super = FLobbiesCommon;
+
 	FLobbiesEOSGS(FOnlineServicesEOSGS& InServices);
 
 	virtual void Initialize() override;
@@ -239,12 +241,12 @@ protected:
 	TFuture<TDefaultErrorResult<FLobbiesModifyLobbyDataImpl>> ModifyLobbyDataImpl(FLobbiesModifyLobbyDataImpl::Params&& Params);
 	TOnlineAsyncOpHandle<FLobbiesProcessLobbyNotificationImpl> ProcessLobbyNotificationImplOp(FLobbiesProcessLobbyNotificationImpl::Params&& Params);
 
-	EOSEventRegistrationPtr OnLobbyUpdatedEOSEventRegistration;
-	EOSEventRegistrationPtr OnLobbyMemberUpdatedEOSEventRegistration;
-	EOSEventRegistrationPtr OnLobbyMemberStatusReceivedEOSEventRegistration;
-	EOSEventRegistrationPtr OnLobbyInviteReceivedEOSEventRegistration;
-	EOSEventRegistrationPtr OnLobbyInviteAcceptedEOSEventRegistration;
-	EOSEventRegistrationPtr OnJoinLobbyAcceptedEOSEventRegistration;
+	FEOSEventRegistrationPtr OnLobbyUpdatedEOSEventRegistration;
+	FEOSEventRegistrationPtr OnLobbyMemberUpdatedEOSEventRegistration;
+	FEOSEventRegistrationPtr OnLobbyMemberStatusReceivedEOSEventRegistration;
+	FEOSEventRegistrationPtr OnLobbyInviteReceivedEOSEventRegistration;
+	FEOSEventRegistrationPtr OnLobbyInviteAcceptedEOSEventRegistration;
+	FEOSEventRegistrationPtr OnJoinLobbyAcceptedEOSEventRegistration;
 
 	TSharedPtr<FLobbyPrerequisitesEOS> LobbyPrerequisites;
 	TSharedPtr<FLobbyDataRegistryEOS> LobbyDataRegistry;

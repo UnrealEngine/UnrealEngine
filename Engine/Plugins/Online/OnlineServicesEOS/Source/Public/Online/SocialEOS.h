@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Online/OnlineServicesEOSGSTypes.h"
 #include "Online/SocialCommon.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
@@ -18,6 +19,8 @@ class FOnlineServicesEOS;
 class FSocialEOS : public FSocialCommon
 {
 public:
+	using Super = FSocialCommon;
+
 	FSocialEOS(FOnlineServicesEOS& InServices);
 
 	virtual void Initialize() override;
@@ -31,13 +34,13 @@ public:
 	virtual TOnlineAsyncOpHandle<FBlockUser> BlockUser(FBlockUser::Params&& Params) override;
 
 protected:
-	void OnEOSFriendsUpdate(FAccountId LocalAccountId, FAccountId FriendAccountId, EOS_EFriendsStatus PreviousStatus, EOS_EFriendsStatus CurrentStatus);
+	void HandleFriendsUpdate(const EOS_Friends_OnFriendsUpdateInfo* Data);
 
 	TMap<FAccountId, TMap<FAccountId, TSharedRef<FFriend>>> FriendsLists;
 	EOS_HFriends FriendsHandle = nullptr;
 	EOS_HUI UIHandle = nullptr;
 
-	EOS_NotificationId NotifyFriendsUpdateNotificationId = 0;
+	FEOSEventRegistrationPtr OnFriendsUpdate;
 };
 
 /* UE::Online */ }

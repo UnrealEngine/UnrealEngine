@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "EOSSharedTypes.h"
+#include "Online/OnlineServicesEOSGSTypes.h"
 #include "Online/PresenceCommon.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
@@ -18,6 +18,8 @@ class FOnlineServicesEOS;
 class FPresenceEOS : public FPresenceCommon
 {
 public:
+	using Super = FPresenceCommon;
+
 	FPresenceEOS(FOnlineServicesEOS& InServices);
 
 	virtual void Initialize() override;
@@ -36,18 +38,17 @@ protected:
 	/** Performs queued presence updates after a user's login completes */
 	void HandleAuthLoginStatusChanged(const FAuthLoginStatusChanged& EventParameters);
 
-protected:
-	EOS_HPresence PresenceHandle = nullptr;
+	void HandlePresenceChanged(const EOS_Presence_PresenceChangedCallbackInfo* Data);
 
-	using FOnPresenceChangedCallback = TEOSGlobalCallback<EOS_Presence_OnPresenceChangedCallback, EOS_Presence_PresenceChangedCallbackInfo, IPresence>;
-	TUniquePtr<FOnPresenceChangedCallback> OnPresenceChangedCallback = nullptr;
-	EOS_NotificationId OnPresenceChangedNotificationId = EOS_INVALID_NOTIFICATIONID;
+	EOS_HPresence PresenceHandle = nullptr;
 
 	/** Login status changed event handle */
 	FOnlineEventDelegateHandle LoginStatusChangedHandle;
 
 	TMap<EOS_EpicAccountId, TArray<EOS_EpicAccountId>> PendingPresenceUpdates;
 	TMap<FAccountId, TMap<FAccountId, TSharedRef<FUserPresence>>> PresenceLists;
+	
+	FEOSEventRegistrationPtr OnPresenceChanged;
 };
 
 /* UE::Online */ }

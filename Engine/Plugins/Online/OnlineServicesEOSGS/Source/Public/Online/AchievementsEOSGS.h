@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Online/AchievementsCommon.h"
+#include "Online/OnlineServicesEOSGSTypes.h"
 
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
 #include EOS_PLATFORM_BASE_FILE_NAME
@@ -35,13 +36,14 @@ public:
 	virtual TOnlineAsyncOpHandle<FUnlockAchievements> UnlockAchievements(FUnlockAchievements::Params&& Params) override;
 
 protected:
+	void HandleAchievementsUnlocked(const EOS_Achievements_OnAchievementsUnlockedCallbackV2Info* Data);
+
 	EOS_HAchievements AchievementsHandle = nullptr;
 
 	using FAchievementDefinitionMap = TMap<FString, FAchievementDefinition>;
-
 	TOptional<FAchievementDefinitionMap> AchievementDefinitions;
 
-	EOS_NotificationId NotifyAchievementsUnlockedNotificationId = EOS_INVALID_NOTIFICATIONID;
+	FEOSEventRegistrationPtr OnAchievementsUnlocked;
 };
 
 /* UE::Online */ }

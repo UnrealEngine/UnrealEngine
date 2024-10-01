@@ -14,7 +14,7 @@ void FCommerceEOS::PostInitialize()
 {	
 	Super::PostInitialize();
 
-	EcomHandle = EOS_Platform_GetEcomInterface(*static_cast<FOnlineServicesEOS&>(GetServices()).GetEOSPlatformHandle());
+	EcomHandle = EOS_Platform_GetEcomInterface(*GetServices<FOnlineServicesEOS>().GetEOSPlatformHandle());
 	check(EcomHandle);
 }
 

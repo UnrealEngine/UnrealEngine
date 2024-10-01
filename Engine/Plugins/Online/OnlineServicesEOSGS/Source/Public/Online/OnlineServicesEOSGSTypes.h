@@ -117,12 +117,15 @@ decltype(auto) EOS_Async(TEOSFn EOSFn, TEOSHandle EOSHandle, const TEOSParameter
 	}));
 }
 
-class EOSEventRegistration
+class FEOSEventRegistration
 {
 public:
-	virtual ~EOSEventRegistration() = default;
+	virtual ~FEOSEventRegistration() = default;
 };
-typedef TUniquePtr<EOSEventRegistration> EOSEventRegistrationPtr;
+typedef TUniquePtr<FEOSEventRegistration> FEOSEventRegistrationPtr;
+
+using EOSEventRegistration UE_DEPRECATED(5.6, "EOSEventRegistration renamed to FEOSEventRegistration") = FEOSEventRegistration;
+using EOSEventRegistrationPtr UE_DEPRECATED(5.6, "EOSEventRegistrationPtr renamed to FEOSEventRegistrationPtr") = FEOSEventRegistrationPtr;
 
 /** 
 * EOS event registration utility for binding an EOS notifier registration to a RAII object which handles
@@ -143,7 +146,7 @@ template <
 	typename EOSNotfyRegisterFunction,
 	typename EOSNotfyUnregisterFunction,
 	typename ComponentHandlerFunction>
-EOSEventRegistrationPtr EOS_RegisterComponentEventHandler(
+FEOSEventRegistrationPtr EOS_RegisterComponentEventHandler(
 	ComponentHandlerClass* HandlerClass,
 	EOSHandle ClientHandle,
 	int32_t ApiVersion,
@@ -182,17 +185,17 @@ template <
 	typename EOSNotfyRegisterFunction,
 	typename EOSNotfyUnregisterFunction,
 	typename ComponentHandlerFunction>
-class EOSEventRegistrationImpl : public EOSEventRegistration
+class FEOSEventRegistrationImpl : public FEOSEventRegistration
 {
 public:
-	typedef EOSEventRegistrationImpl<
+	typedef FEOSEventRegistrationImpl<
 		ComponentHandlerClass,
 		EOSHandle,
 		EOSNotfyRegisterFunction,
 		EOSNotfyUnregisterFunction,
 		ComponentHandlerFunction> ThisClass;
 
-	EOSEventRegistrationImpl(
+	FEOSEventRegistrationImpl(
 		ComponentHandlerClass* HandlerClass,
 		EOSHandle ClientHandle,
 		int32_t ApiVersion,
@@ -215,15 +218,15 @@ public:
 		}));
 	}
 
-	virtual ~EOSEventRegistrationImpl()
+	virtual ~FEOSEventRegistrationImpl()
 	{
 		NotfyUnregisterFunction(ClientHandle, NotificationId);
 	}
 
 private:
-	EOSEventRegistrationImpl() = delete;
-	EOSEventRegistrationImpl(const EOSEventRegistrationImpl&) = delete;
-	EOSEventRegistrationImpl& operator=(const EOSEventRegistrationImpl&) = delete;
+	FEOSEventRegistrationImpl() = delete;
+	FEOSEventRegistrationImpl(const FEOSEventRegistrationImpl&) = delete;
+	FEOSEventRegistrationImpl& operator=(const FEOSEventRegistrationImpl&) = delete;
 
 	typedef typename TEOSNotifyRegisterTraits<EOSNotfyRegisterFunction>::NotificationIdType NotificationIdType;
 
@@ -242,7 +245,7 @@ template <
 	typename EOSNotfyRegisterFunction,
 	typename EOSNotfyUnregisterFunction,
 	typename ComponentHandlerFunction>
-EOSEventRegistrationPtr EOS_RegisterComponentEventHandler(
+FEOSEventRegistrationPtr EOS_RegisterComponentEventHandler(
 	ComponentHandlerClass* HandlerClass,
 	EOSHandle ClientHandle,
 	int32_t ApiVersion,
@@ -251,7 +254,7 @@ EOSEventRegistrationPtr EOS_RegisterComponentEventHandler(
 	ComponentHandlerFunction HandlerFunction)
 {
 	return MakeUnique<
-		Private::EOSEventRegistrationImpl<
+		Private::FEOSEventRegistrationImpl<
 			ComponentHandlerClass,
 			EOSHandle,
 			EOSNotfyRegisterFunction,

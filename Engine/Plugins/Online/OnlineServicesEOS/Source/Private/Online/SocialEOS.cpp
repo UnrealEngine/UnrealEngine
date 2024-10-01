@@ -35,39 +35,26 @@ void FSocialEOS::Initialize()
 {
 	FSocialCommon::Initialize();
 
-	FriendsHandle = EOS_Platform_GetFriendsInterface(*static_cast<FOnlineServicesEOS&>(GetServices()).GetEOSPlatformHandle());
+	FriendsHandle = EOS_Platform_GetFriendsInterface(*GetServices<FOnlineServicesEOS>().GetEOSPlatformHandle());
 	check(FriendsHandle != nullptr);
 
-	UIHandle = EOS_Platform_GetUIInterface(*static_cast<FOnlineServicesEOS&>(GetServices()).GetEOSPlatformHandle());
+	UIHandle = EOS_Platform_GetUIInterface(*GetServices<FOnlineServicesEOS>().GetEOSPlatformHandle());
 
-	// Register for friend updates
-	EOS_Friends_AddNotifyFriendsUpdateOptions Options = { };
-	Options.ApiVersion = 1;
+	OnFriendsUpdate = EOS_RegisterComponentEventHandler(
+		this,
+		FriendsHandle,
+		1,
+		&EOS_Friends_AddNotifyFriendsUpdate,
+		&EOS_Friends_RemoveNotifyFriendsUpdate,
+		&FSocialEOS::HandleFriendsUpdate);
 	UE_EOS_CHECK_API_MISMATCH(EOS_FRIENDS_ADDNOTIFYFRIENDSUPDATE_API_LATEST, 1);
-	NotifyFriendsUpdateNotificationId = EOS_Friends_AddNotifyFriendsUpdate(FriendsHandle, &Options, this, [](const EOS_Friends_OnFriendsUpdateInfo* Data)
-	{
-		FSocialEOS* This = reinterpret_cast<FSocialEOS*>(Data->ClientData);
-
-		// Note this local user may not exist if login has not been called... (more accurately if login has occured outside of this plugin)
-		const FAccountId LocalAccountId = FindAccountId(Data->LocalUserId);
-		if (LocalAccountId.IsValid())
-		{
-			This->Services.Get<FAuthEOS>()->ResolveAccountId(LocalAccountId, Data->TargetUserId)
-			.Next([This, LocalAccountId, PreviousStatus = Data->PreviousStatus, CurrentStatus = Data->CurrentStatus](const FAccountId& FriendAccountId)
-			{
-				This->OnEOSFriendsUpdate(LocalAccountId, FriendAccountId, PreviousStatus, CurrentStatus);
-			});
-		}
-		else
-		{
-			UE_LOG(LogOnlineServices, Log, TEXT("EOS_Friends_OnFriendsUpdateInfo LocalUserId=%s not found."), *LexToString(Data->LocalUserId));
-		}
-	});
 }
 
 void FSocialEOS::PreShutdown()
 {
-	EOS_Friends_RemoveNotifyFriendsUpdate(FriendsHandle, NotifyFriendsUpdateNotificationId);
+	Super::PreShutdown();
+
+	OnFriendsUpdate = nullptr;
 }
 
 TOnlineAsyncOpHandle<FQueryFriends> FSocialEOS::QueryFriends(FQueryFriends::Params&& InParams)
@@ -407,34 +394,46 @@ TOnlineAsyncOpHandle<FBlockUser> FSocialEOS::BlockUser(FBlockUser::Params&& Para
 	return Op->GetHandle();
 }
 
-void FSocialEOS::OnEOSFriendsUpdate(FAccountId LocalAccountId, FAccountId FriendAccountId, EOS_EFriendsStatus PreviousStatus, EOS_EFriendsStatus CurrentStatus)
-{
-	const EOS_EpicAccountId LocalUserEasId = GetEpicAccountIdChecked(LocalAccountId);
-
-	TMap<FAccountId, TSharedRef<FFriend>>& FriendsList = FriendsLists.FindOrAdd(LocalAccountId);
-
-	if (CurrentStatus == EOS_EFriendsStatus::EOS_FS_NotFriends)
+void FSocialEOS::HandleFriendsUpdate(const EOS_Friends_OnFriendsUpdateInfo* Data)
+{		
+	// Note this local user may not exist if login has not been called... (more accurately if login has occured outside of this plugin)
+	const FAccountId LocalAccountId = FindAccountId(Data->LocalUserId);
+	if (!LocalAccountId.IsValid())
 	{
-		FriendsList.Remove(FriendAccountId);
+		UE_LOG(LogOnlineServices, Log, TEXT("%hs LocalUserId=%s not found."), __FUNCTION__, *LexToString(Data->LocalUserId));
+		return;
 	}
-	else
+
+	Services.Get<FAuthEOS>()->ResolveAccountId(LocalAccountId, Data->TargetUserId)
+	.Next([this, LocalAccountId, PreviousStatus = Data->PreviousStatus, CurrentStatus = Data->CurrentStatus](const FAccountId& FriendAccountId)
 	{
-		// Add/update friend with appropriate status
-		if (TSharedRef<FFriend>* ExistingFriend = FriendsList.Find(FriendAccountId))
+		const EOS_EpicAccountId LocalUserEasId = GetEpicAccountIdChecked(LocalAccountId);
+
+		TMap<FAccountId, TSharedRef<FFriend>>& FriendsList = FriendsLists.FindOrAdd(LocalAccountId);
+
+		if (CurrentStatus == EOS_EFriendsStatus::EOS_FS_NotFriends)
 		{
-			(*ExistingFriend)->Relationship = EOSEFriendStatusToERelationship(CurrentStatus);
+			FriendsList.Remove(FriendAccountId);
 		}
 		else
 		{
-			// Create new entry
-			TSharedRef<FFriend> Friend = MakeShared<FFriend>();
-			Friend->FriendId = FriendAccountId;
-			Friend->Relationship = EOSEFriendStatusToERelationship(CurrentStatus);
-			FriendsList.Emplace(FriendAccountId, MoveTemp(Friend));
+			// Add/update friend with appropriate status
+			if (TSharedRef<FFriend>* ExistingFriend = FriendsList.Find(FriendAccountId))
+			{
+				(*ExistingFriend)->Relationship = EOSEFriendStatusToERelationship(CurrentStatus);
+			}
+			else
+			{
+				// Create new entry
+				TSharedRef<FFriend> Friend = MakeShared<FFriend>();
+				Friend->FriendId = FriendAccountId;
+				Friend->Relationship = EOSEFriendStatusToERelationship(CurrentStatus);
+				FriendsList.Emplace(FriendAccountId, MoveTemp(Friend));
+			}
 		}
-	}
 
-	BroadcastRelationshipUpdated(LocalAccountId, FriendAccountId, EOSEFriendStatusToERelationship(PreviousStatus), EOSEFriendStatusToERelationship(CurrentStatus));
+		BroadcastRelationshipUpdated(LocalAccountId, FriendAccountId, EOSEFriendStatusToERelationship(PreviousStatus), EOSEFriendStatusToERelationship(CurrentStatus));
+	});
 }
 
 /* UE::Online */ }

@@ -271,9 +271,9 @@ protected:
 
 	EOS_HAuth AuthHandle = nullptr;
 	EOS_HConnect ConnectHandle = nullptr;
-	EOSEventRegistrationPtr OnConnectLoginStatusChangedEOSEventRegistration;
-	EOSEventRegistrationPtr OnConnectAuthNotifyExpirationEOSEventRegistration;
-	EOSEventRegistrationPtr OnAuthLoginStatusChangedEOSEventRegistration;
+	FEOSEventRegistrationPtr OnConnectLoginStatusChangedEOSEventRegistration;
+	FEOSEventRegistrationPtr OnConnectAuthNotifyExpirationEOSEventRegistration;
+	FEOSEventRegistrationPtr OnAuthLoginStatusChangedEOSEventRegistration;
 	FAccountInfoRegistryEOS AccountInfoRegistryEOS;
 	TLocalUserArray<FUserScopedData> UserScopedData;
 };
