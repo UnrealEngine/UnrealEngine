@@ -1848,21 +1848,6 @@ namespace EpicGames.UHT.Utils
 			}
 		}
 
-		private UhtHeaderFileParser? ParseHeaderFile(UhtHeaderFile headerFile)
-		{
-			UhtHeaderFileParser? parser = null;
-			try
-			{
-				headerFile.Read();
-				parser = UhtHeaderFileParser.Parse(headerFile);
-			}
-			catch (Exception e)
-			{
-				HandleException(headerFile.MessageSource, e);
-			}
-			return parser;
-		}
-
 		#region Run steps
 		private void StepReadManifestFile(string manifestFilePath)
 		{

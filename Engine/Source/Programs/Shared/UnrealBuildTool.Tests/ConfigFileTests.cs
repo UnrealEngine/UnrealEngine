@@ -22,14 +22,14 @@ namespace UnrealBuildToolTests
 		{
 			internal string? TemporaryFile { get; private set; }
 
-			internal TestConfigFile(string FileName, string Contents)
+			internal TestConfigFile(string fileName, string contents)
 			{
 				try
 				{
-					TemporaryFile = Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString() + "_" + FileName);
+					TemporaryFile = Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString() + "_" + fileName);
 					using (StreamWriter writer = new StreamWriter(TemporaryFile))
 					{
-						writer.Write(Contents);
+						writer.Write(contents);
 					}
 				}
 				catch (Exception)
@@ -56,27 +56,27 @@ namespace UnrealBuildToolTests
 			const string TestValueKey = "Name";
 			const string TestValue = "\"https://www.unrealengine.com/\"";
 
-			string TestContents = String.Format("[{0}]\r\n{1}={2}", TestSection, TestValueKey, TestValue);
+			string testContents = String.Format("[{0}]\r\n{1}={2}", TestSection, TestValueKey, TestValue);
 
-			using (TestConfigFile TemporaryConfigFile = new TestConfigFile(TEST_FILE_NAME, TestContents))
+			using (TestConfigFile temporaryConfigFile = new TestConfigFile(TEST_FILE_NAME, testContents))
 			{
-				string? TestFilePath = TemporaryConfigFile.TemporaryFile;
+				string? testFilePath = temporaryConfigFile.TemporaryFile;
 
-				Assert.IsFalse(String.IsNullOrEmpty(TestFilePath), "Unable to generate a test file.");
+				Assert.IsFalse(String.IsNullOrEmpty(testFilePath), "Unable to generate a test file.");
 
-				ConfigFile ConfigFile;
-				FileReference ConfigFileLocation = new FileReference(TestFilePath);
+				ConfigFile configFile;
+				FileReference configFileLocation = new FileReference(testFilePath);
 
-				Assert.IsTrue(FileReference.Exists(ConfigFileLocation), "Unable to acquire a test file.");
+				Assert.IsTrue(FileReference.Exists(configFileLocation), "Unable to acquire a test file.");
 				
-				ConfigFile = new ConfigFile(ConfigFileLocation);
+				configFile = new ConfigFile(configFileLocation);
 
-				FileReference.MakeWriteable(ConfigFileLocation);
-				ConfigFile.Write(ConfigFileLocation);
+				FileReference.MakeWriteable(configFileLocation);
+				configFile.Write(configFileLocation);
 
-				Assert.IsNotNull(TemporaryConfigFile.TemporaryFile);
-				string FileContents = File.ReadAllText(TemporaryConfigFile.TemporaryFile);
-				Assert.AreEqual(TestContents.Trim(), FileContents.Trim(), "The file contents after writing do not match the expected contents.");
+				Assert.IsNotNull(temporaryConfigFile.TemporaryFile);
+				string fileContents = File.ReadAllText(temporaryConfigFile.TemporaryFile);
+				Assert.AreEqual(testContents.Trim(), fileContents.Trim(), "The file contents after writing do not match the expected contents.");
 			}
 		}
 	}

@@ -279,7 +279,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		// Find the UFUNCTION associated with this event so that we can check
 		// if there is a BP implementation of it
-		protected static StringBuilder AppendFindUFunction(StringBuilder builder, UhtClass classObj, UhtFunction function, int tabs, string endl)
+		protected static StringBuilder AppendFindUFunction(StringBuilder builder, UhtClass classObj, UhtFunction function, int tabs, string endl = "\r\n")
 		{
 			builder
 				.AppendTabs(tabs)
@@ -288,7 +288,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				.Append(classObj.SourceName)
 				.Append('_')
 				.Append(function.EngineName)
-				.Append(");\r\n");
+				.Append(");")
+				.Append(endl);
 
 			return builder;
 		}

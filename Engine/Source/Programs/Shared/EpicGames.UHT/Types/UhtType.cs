@@ -1108,7 +1108,6 @@ namespace EpicGames.UHT.Types
 			}
 		}
 
-
 		/// <summary>
 		/// Resolve all the super and base structures and classes
 		/// </summary>

@@ -172,7 +172,6 @@ namespace EpicGames.UBA
 				line = Marshal.PtrToStringAuto(CacheResult_GetLogLine(result, (uint)logLines.Count));
 			}
 
-
 			return new FetchFromCacheResult(true, logLines);
 		}
 

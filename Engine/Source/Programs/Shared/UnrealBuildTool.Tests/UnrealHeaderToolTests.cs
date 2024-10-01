@@ -15,19 +15,19 @@ namespace UnrealBuildToolTests
 		[Ignore]
 		public void Run()
 		{
-			string[] Arguments = System.Array.Empty<string>();
-			CommandLineArguments CommandLineArguments = new CommandLineArguments(Arguments);
-			UhtGlobalOptions Options = new UhtGlobalOptions(CommandLineArguments);
+			string[] arguments = System.Array.Empty<string>();
+			CommandLineArguments commandLineArguments = new CommandLineArguments(arguments);
+			UhtGlobalOptions options = new UhtGlobalOptions(commandLineArguments);
 
 			// Initialize the attributes
-			UhtTables Tables = new UhtTables();
+			UhtTables tables = new UhtTables();
 
 			// Initialize the configuration
-			IUhtConfig Config = new UhtConfigImpl(CommandLineArguments);
+			IUhtConfig config = new UhtConfigImpl(commandLineArguments);
 
 			// Run the tests
 			using ILoggerFactory factory = LoggerFactory.Create(x => x.AddEpicDefault());
-			Assert.IsTrue(UhtTestHarness.RunTests(Tables, Config, Options, factory.CreateLogger<UhtTestHarness>()));
+			Assert.IsTrue(UhtTestHarness.RunTests(tables, config, options, factory.CreateLogger<UhtTestHarness>()));
 		}
 	}
 }
