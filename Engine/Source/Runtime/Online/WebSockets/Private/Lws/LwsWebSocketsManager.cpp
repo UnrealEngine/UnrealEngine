@@ -15,6 +15,7 @@
 #include "HAL/PlatformTime.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/Fork.h"
@@ -57,7 +58,13 @@ FLwsWebSocketsManager::FLwsWebSocketsManager()
 	GConfig->GetDouble(TEXT("WebSockets.LibWebSockets"), TEXT("ThreadMinimumSleepTimeInSeconds"), ThreadMinimumSleepTimeInSeconds, GEngineIni);
 
 	GConfig->GetBool(TEXT("LwsWebSocket"), TEXT("bDisableDomainAllowlist"), bDisableDomainAllowlist, GEngineIni);
+
 	GConfig->GetBool(TEXT("LwsWebSocket"), TEXT("bDisableCertValidation"), bDisableCertValidation, GEngineIni);
+	
+#if !UE_BUILD_SHIPPING
+	// Allow -lws-insecure= to override ini flags
+	FParse::Bool(FCommandLine::Get(), TEXT("lws-insecure="), bDisableCertValidation);
+#endif
 }
 
 FLwsWebSocketsManager& FLwsWebSocketsManager::Get()

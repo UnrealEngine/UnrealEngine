@@ -732,12 +732,18 @@ void FLwsWebSocket::ConnectInternal(struct lws_context &LwsContext)
 	// Use SSL and require a valid cerver cert
 	if (FCStringAnsi::Stricmp(UrlProtocol, "wss") == 0)
 	{
-		SslConnection = 1;
+		SslConnection = 1; // LCCSCF_USE_SSL
+
+		// Use ssl, and allow self-signed certs with bDisableCertValidation.
+		if (FLwsWebSocketsManager::Get().bDisableCertValidation)
+		{
+			SslConnection = 3; // LCCSCF_USE_SSL | LCCSCF_ALLOW_SELFSIGNED;
+		}
 	}
 	// Use SSL, and allow self-signed certs
 	else if (FCStringAnsi::Stricmp(UrlProtocol, "wss+insecure") == 0)
 	{
-		SslConnection = 2;
+		SslConnection = 3; // LCCSCF_USE_SSL | LCCSCF_ALLOW_SELFSIGNED;
 	}
 	// No encryption
 	else if (FCStringAnsi::Stricmp(UrlProtocol, "ws") == 0)
