@@ -21,6 +21,7 @@
 #include "Misc/Char.h"
 #include "Misc/FeedbackContext.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Optional.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeLock.h"
 #include "PackageResultsMessage.h"
@@ -927,8 +928,63 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 			continue;
 		}
 		bRetiredAnyPackages = true;
-		PackageData->SetWorkerAssignment(FWorkerId::Invalid(), ESendFlags::QueueNone);
 
+		// MPCOOKTODO: Refactor FSaveCookedPackageContext::FinishPlatform and ::FinishPackage so we can call them from
+		// here to reduce duplication
+		if (Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed)
+		{
+			int32 NumPlatforms = OrderedSessionPlatforms.Num();
+			if (Result.GetPlatforms().Num() != NumPlatforms)
+			{
+				UE_LOG(LogCook, Error,
+					TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s with an invalid number of platform results: expected %d, actual %d. Ignoring it."),
+					ProfileId, *Result.GetPackageName().ToString(), NumPlatforms, Result.GetPlatforms().Num());
+			}
+			else
+			{
+				HandleReceivedPackagePlatformMessages(*PackageData, nullptr, Result.ReleaseMessages());
+				for (int32 PlatformIndex = 0; PlatformIndex < NumPlatforms; ++PlatformIndex)
+				{
+					ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformIndex];
+					FPackageRemoteResult::FPlatformResult& PlatformResult = Result.GetPlatforms()[PlatformIndex];
+					FPackagePlatformData& ExistingData = PackageData->FindOrAddPlatformData(TargetPlatform);
+					if (!ExistingData.NeedsCooking(TargetPlatform))
+					{
+						if (PlatformResult.GetCookResults() != ECookResult::Invalid)
+						{
+							UE_LOG(LogCook, Display,
+								TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s, platform %s, but that platform has already been cooked. Ignoring the results for that platform."),
+								ProfileId, *Result.GetPackageName().ToString(), *TargetPlatform->PlatformName());
+						}
+					}
+					else
+					{
+						if (PlatformResult.GetCookResults() != ECookResult::Invalid)
+						{
+							PackageData->SetPlatformCooked(TargetPlatform, PlatformResult.GetCookResults());
+						}
+						HandleReceivedPackagePlatformMessages(*PackageData, TargetPlatform,
+							PlatformResult.ReleaseMessages());
+					}
+				}
+				COTFS.RecordExternalActorDependencies(Result.GetExternalActorDependencies());
+				if (Result.IsReferencedOnlyByEditorOnlyData())
+				{
+					COTFS.PackageTracker->UncookedEditorOnlyPackages.AddUnique(Result.GetPackageName());
+				}
+			}
+		}
+
+		// For generator and generated packages, after we handle all of their messages above, execute their state
+		// changes in the required order:
+		// *) Defer the GenerationHelper's events so that we don't yet complete it if this was the last save.
+		// *) Mark saved on the generator, so that the generator has full context for the save.
+		// *) Transition the PackageData state to complete. The code to automatically mark generated as saved with the
+		//    generator will be skipped since we already did it in the step above.
+		// *) Unfreeze the GenerationHelper's events and call OnAllSavesCompleted if necessary.
+		TOptional<FGenerationHelper::FScopeDeferEvents> DeferGenerationHelperEvents;
+
+		// If generated or generator, defer events and mark saved
 		if (PackageData->IsGenerated())
 		{
 			TRefCountPtr<FGenerationHelper> ParentGenerationHelper = PackageData->GetOrFindParentGenerationHelper();
@@ -940,6 +996,7 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 			}
 			else
 			{
+				DeferGenerationHelperEvents.Emplace(ParentGenerationHelper);
 				ParentGenerationHelper->MarkPackageSavedRemotely(COTFS, *PackageData, GetWorkerId());
 				EStateChangeReason StateChangeReason =
 					Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed
@@ -951,54 +1008,15 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData->GetGenerationHelper();
 		if (GenerationHelper)
 		{
+			DeferGenerationHelperEvents.Emplace(GenerationHelper);
 			GenerationHelper->MarkPackageSavedRemotely(COTFS, *PackageData, GetWorkerId());
 			GenerationHelper.SafeRelease();
 		}
 
-		// MPCOOKTODO: Refactor FSaveCookedPackageContext::FinishPlatform and ::FinishPackage so we can call them from
-		// here to reduce duplication
+		// For all packages, transition them to idle
+		PackageData->SetWorkerAssignment(FWorkerId::Invalid(), ESendFlags::QueueNone);
 		if (Result.GetSuppressCookReason() == ESuppressCookReason::NotSuppressed)
 		{
-			int32 NumPlatforms = OrderedSessionPlatforms.Num();
-			if (Result.GetPlatforms().Num() != NumPlatforms)
-			{
-				UE_LOG(LogCook, Warning,
-					TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s with an invalid number of platform results: expected %d, actual %d. Ignoring it."),
-					ProfileId, *Result.GetPackageName().ToString(), NumPlatforms, Result.GetPlatforms().Num());
-				continue;
-			}
-
-			HandleReceivedPackagePlatformMessages(*PackageData, nullptr, Result.ReleaseMessages());
-			for (int32 PlatformIndex = 0; PlatformIndex < NumPlatforms; ++PlatformIndex)
-			{
-				ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformIndex];
-				FPackageRemoteResult::FPlatformResult& PlatformResult = Result.GetPlatforms()[PlatformIndex];
-				FPackagePlatformData& ExistingData = PackageData->FindOrAddPlatformData(TargetPlatform);
-				if (!ExistingData.NeedsCooking(TargetPlatform))
-				{
-					if (PlatformResult.GetCookResults() != ECookResult::Invalid)
-					{
-						UE_LOG(LogCook, Display,
-							TEXT("CookWorkerServer %d received FPackageResultsMessage for package %s, platform %s, but that platform has already been cooked. Ignoring the results for that platform."),
-							ProfileId, *Result.GetPackageName().ToString(), *TargetPlatform->PlatformName());
-					}
-					continue;
-				}
-				else
-				{
-					if (PlatformResult.GetCookResults() != ECookResult::Invalid)
-					{
-						PackageData->SetPlatformCooked(TargetPlatform, PlatformResult.GetCookResults());
-					}
-					HandleReceivedPackagePlatformMessages(*PackageData, TargetPlatform,
-						PlatformResult.ReleaseMessages());
-				}
-			}
-			COTFS.RecordExternalActorDependencies(Result.GetExternalActorDependencies());
-			if (Result.IsReferencedOnlyByEditorOnlyData())
-			{
-				COTFS.PackageTracker->UncookedEditorOnlyPackages.AddUnique(Result.GetPackageName());
-			}
 			COTFS.PromoteToSaveComplete(*PackageData, ESendFlags::QueueAddAndRemove);
 		}
 		else if (Result.GetSuppressCookReason() == ESuppressCookReason::RetractedByCookDirector)
@@ -1015,7 +1033,11 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 		{
 			COTFS.DemoteToIdle(*PackageData, ESendFlags::QueueAddAndRemove, Result.GetSuppressCookReason());
 		}
+
+		// For generated packages, undefer events and process AllSavesCompleted if necessary.
+		DeferGenerationHelperEvents.Reset();
 	}
+
 	Director.ResetFinalIdleHeartbeatFence();
 	if (bRetiredAnyPackages)
 	{

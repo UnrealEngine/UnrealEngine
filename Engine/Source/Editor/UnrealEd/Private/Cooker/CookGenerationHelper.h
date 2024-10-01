@@ -388,6 +388,16 @@ public:
 	 * Used to manage KeepForGCOrAllSaved lifetime. Does not call Initialize.
 	 */
 	void MarkPackageSavedRemotely(UCookOnTheFlyServer& COTFS, FPackageData& PackageData, FWorkerId SourceWorkerId);
+	/** Scope object that blocks calls to OnAllSavesCompleted. Checks and calls it if necessary when destructed. */
+	struct FScopeDeferEvents
+	{
+	public:
+		FScopeDeferEvents(const TRefCountPtr<FGenerationHelper>& InGenerationHelper);
+		~FScopeDeferEvents();
+	private:
+		TRefCountPtr<FGenerationHelper> GenerationHelper;
+		bool bOldDeferEvents = false;
+	};
 	/**
 	 * Called on the director when the generator or one of the generated packages was found to be iteratively skipped
 	 * and marked already cooked in an incremental cook. Does not call Initialize.
@@ -478,6 +488,7 @@ private:
 	bool bKeepForCompletedAllSavesMessage = false;
 	bool bNeedConfirmGeneratorPackageDestroyed = false;
 	bool bHasFinishedQueueGeneratedPackages = false;
+	bool bDeferEvents = false;
 
 	friend FCookGenerationInfo;
 };

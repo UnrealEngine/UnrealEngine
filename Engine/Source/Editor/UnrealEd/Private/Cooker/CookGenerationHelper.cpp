@@ -185,6 +185,11 @@ void FGenerationHelper::Uninitialize()
 void FGenerationHelper::ModifyNumSaved(int32 Delta)
 {
 	NumSaved += Delta;
+	if (bDeferEvents)
+	{
+		return;
+	}
+
 	int32 NumAllSaved = PackagesToGenerate.Num() + 1;
 	check(0 <= NumSaved && NumSaved <= NumAllSaved);
 	if (NumSaved == NumAllSaved)
@@ -210,6 +215,23 @@ void FGenerationHelper::ModifyNumSaved(int32 Delta)
 	}
 }
 
+FGenerationHelper::FScopeDeferEvents::FScopeDeferEvents(const TRefCountPtr<FGenerationHelper>& InGenerationHelper)
+	: GenerationHelper(InGenerationHelper)
+{
+	check(GenerationHelper);
+	bOldDeferEvents = GenerationHelper->bDeferEvents;
+	GenerationHelper->bDeferEvents = true;
+}
+
+FGenerationHelper::FScopeDeferEvents::~FScopeDeferEvents()
+{
+	GenerationHelper->bDeferEvents = bOldDeferEvents;
+	if (!bOldDeferEvents)
+	{
+		GenerationHelper->ModifyNumSaved(0);
+	}
+}
+
 void FGenerationHelper::OnAllSavesCompleted(UCookOnTheFlyServer& COTFS)
 {
 	// Caller is responsible for holding a reference that keeps *this from destructing if it clears
@@ -226,7 +248,7 @@ void FGenerationHelper::DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool b
 	// For any packages that we stalled because they were retracted and assigned to another worker,
 	// demote them now. But don't demote non-stalled packages, because doing so could demote the final
 	// package that we just saved locally and still needs to finish its work in PumpSaves.
-	auto ConditionalDemote = [&COTFS, &bFromAllSavesCompleted](FCookGenerationInfo& Info)
+	auto ConditionalDemote = [&COTFS, &bFromAllSavesCompleted, this](FCookGenerationInfo& Info)
 		{
 			if (Info.PackageData->IsStalled())
 			{
@@ -240,8 +262,11 @@ void FGenerationHelper::DemoteStalledPackages(UCookOnTheFlyServer& COTFS, bool b
 					{
 						UE_LOG(LogCook, Error,
 							TEXT("Package %s is still stalled on the CookDirector during FGenerationHelper::OnAllSavesCompleted. ")
-							TEXT("This is unexpected; all stalled packages on a GenerationHelper should have completed saving and therefore unstalled before OnAllSavesCompleted is called."),
-							*Info.PackageData->GetPackageName().ToString());
+							TEXT("This is unexpected; all stalled packages on a GenerationHelper should have completed saving and therefore unstalled before OnAllSavesCompleted is called.")
+							TEXT("\n\tNumAllSaved == %d. NumSaved == %d. Info.HasSaved == %s."),
+							*Info.PackageData->GetPackageName().ToString(), PackagesToGenerate.Num() + 1, NumSaved,
+							Info.HasSaved() ? TEXT("true") : TEXT("false"));
+						FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 
 						COTFS.DemoteToIdle(*Info.PackageData, ESendFlags::QueueAddAndRemove, ESuppressCookReason::RetractedByCookDirector);
 					}
