@@ -19,73 +19,35 @@ rem ## Change the CWD to /Engine/Source.
 pushd "%~dp0..\..\Source"
 if not exist ..\Build\BatchFiles\BuildUBT.bat goto Error_BatchFileInWrongLocation
 
-rem Check to see if the files in the UnrealBuildTool or Shared project directory have changed.
-rem find ".cs" files to only lines that match those names - excludes lines that will change for uninteresting reasons, like free space
-md ..\Intermediate\Build >nul 2>nul
-
-dir /s ^
- Programs\Shared\EpicGames.Build ^
- Programs\Shared\EpicGames.Core ^
- Programs\Shared\EpicGames.Horde ^
- Programs\Shared\EpicGames.IoHash ^
- Programs\Shared\EpicGames.MsBuild ^
- Programs\Shared\EpicGames.OIDC ^
- Programs\Shared\EpicGames.Serialization ^
- Programs\Shared\EpicGames.UBA ^
- Programs\Shared\EpicGames.UHT ^
- Programs\UnrealBuildTool ^
- 2>nul ^
- | %FIND% /c:"\.cs$" /c:"\.csproj$" > ..\Intermediate\Build\UnrealBuildToolFiles.txt
-
-dir /s ^
- ..\Binaries\Win64\UnrealBuildAccelerator ^
- 2>nul ^
- | %FIND% /c:"\.dll$" /c:"\.exe$" >> ..\Intermediate\Build\UnrealBuildToolFiles.txt
-
-if not exist ..\Platforms goto NoPlatforms
-for /d %%D in (..\Platforms\*) do (
-	dir /s ^
-	 %%D\Source\Programs\Shared ^
-	 %%D\Source\Programs\UnrealBuildTool ^
-	 2>nul ^
-	 | %FIND% /c:"\.cs$" /c:"\.csproj$" >> ..\Intermediate\Build\UnrealBuildToolFiles.txt
-)
-:NoPlatforms
-
-if not exist ..\Restricted goto NoRestricted
-for /d %%D in (..\Restricted\*) do (
-	dir /s ^
-	 %%D\Source\Programs\Shared ^
-	 %%D\Source\Programs\UnrealBuildTool ^
-	 2>nul ^
-	 | %FIND% /c:"\.cs$" /c:"\.csproj$" >> ..\Intermediate\Build\UnrealBuildToolFiles.txt
-)
-:NoRestricted
-
-rem note: no /s
-dir ^
- Programs\Shared\MetaData.cs ^
- 2>nul ^
- | %FIND% "\.cs$" >>..\Intermediate\Build\UnrealBuildToolFiles.txt
-
-set MSBUILD_LOGLEVEL=%1
-if not defined %MSBUILD_LOGLEVEL set MSBUILD_LOGLEVEL=quiet
-
-set ARGUMENT=%2
-if not defined %ARGUMENT goto Check_UpToDate
-if /I "%ARGUMENT%" == "FORCE" goto Build_UnrealBuildTool
-
-:Check_UpToDate
-if not exist ..\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll goto Build_UnrealBuildTool
-set RUNUBT_EXITCODE=0
-rem per https://ss64.com/nt/fc.html using redirection syntax rather than errorlevel, based on observed inconsistent results from this function
-fc ..\Intermediate\Build\UnrealBuildToolFiles.txt ..\Intermediate\Build\UnrealBuildToolPrevFiles.txt >nul 2>&1 && goto Exit
-
-:Build_UnrealBuildTool
 rem ## Verify that dotnet is present
 call "%~dp0GetDotnetPath.bat"
 if errorlevel 1 goto Error_NoDotnetSDK
 
+rem ## Properties
+set DEPENDS_FILE=..\Intermediate\Build\UnrealBuildTool.dep.csv 
+set TEMP_DEPENDS_FILE="%TEMP%\UnrealBuildToolFiles-%random%.dep.csv"
+
+rem ## Command line arguments
+set MSBUILD_LOGLEVEL=%1
+if not defined %MSBUILD_LOGLEVEL set MSBUILD_LOGLEVEL=quiet
+
+rem Force build by deleting dependency file
+if /I "%2" == "FORCE" del %DEPENDS_FILE% >nul 2>&1
+
+rem Check to see if the files in the UnrealBuildTool solution have changed
+dotnet msbuild Programs\UnrealBuildTool\UnrealBuildTool.sln -t:ProjectDependencies -p:Configuration=Development -p:DependsPath=%TEMP_DEPENDS_FILE% -p:DependsOverwrite=false -m:1 -noLogo -v:%MSBUILD_LOGLEVEL%
+if errorlevel 1 goto Error_UBTDependsFailed
+
+:Check_UpToDate
+if not exist ..\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll goto Build_UnrealBuildTool
+rem per https://ss64.com/nt/fc.html using redirection syntax rather than errorlevel, based on observed inconsistent results from this function
+fc %TEMP_DEPENDS_FILE% %DEPENDS_FILE% >nul 2>&1 && (
+	del %TEMP_DEPENDS_FILE% >nul 2>&1
+	set RUNUBT_EXITCODE=0
+	goto Exit
+)
+
+:Build_UnrealBuildTool
 echo Building UnrealBuildTool...
 dotnet build Programs\UnrealBuildTool\UnrealBuildTool.csproj -c Development -v %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UBTCompileFailed
@@ -95,7 +57,7 @@ dotnet publish Programs\UnrealBuildTool\UnrealBuildTool.csproj -c Development --
 if errorlevel 1 goto Error_UBTCompileFailed
 
 rem record input files - regardless of how we got here, these are now our point of reference
-copy /y ..\Intermediate\Build\UnrealBuildToolFiles.txt ..\Intermediate\Build\UnrealBuildToolPrevFiles.txt >nul
+move /y %TEMP_DEPENDS_FILE% %DEPENDS_FILE% >nul
 
 goto Exit
 
@@ -110,6 +72,13 @@ goto Exit
 :Error_NoDotnetSDK
 echo.
 echo RunUBT ERROR: Unable to find a install of Dotnet SDK.  Please make sure you have it installed and that `dotnet` is a globally available command.
+echo.
+set RUNUBT_EXITCODE=1
+goto Exit
+
+:Error_UBTDependsFailed
+echo.
+echo RunUBT ERROR: UnrealBuildTool failed to check dependencies.
 echo.
 set RUNUBT_EXITCODE=1
 goto Exit
