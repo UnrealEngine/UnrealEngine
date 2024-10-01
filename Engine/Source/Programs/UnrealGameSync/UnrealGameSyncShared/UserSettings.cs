@@ -685,7 +685,7 @@ namespace UnrealGameSync
 			OpenSolutionAfterSync = (_configFile.GetValue("General.OpenSolutionAfterSync", "0") != "0");
 			ShowLogWindow = (_configFile.GetValue("General.ShowLogWindow", false));
 
-			SyncPrecompiledEditor = (_configFile.GetValue("General.SyncPrecompiledEditor", "0") != "0");
+			SyncPrecompiledEditor = _configFile.GetValue("General.SyncPrecompiledEditor", "1") == "1";
 
 			string? autoResolveConflicts = _configFile.GetValue("General.AutoResolveConflicts", "");
 			if (!String.IsNullOrEmpty(autoResolveConflicts))

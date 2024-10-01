@@ -217,9 +217,9 @@ namespace UnrealGameSync
 				UserWorkspaceSettings userWorkspaceSettings = userSettings.FindOrAddWorkspaceSettings(branchDirectoryName, perforceSettings.ServerAndPort, perforceSettings.UserName, perforceSettings.ClientName!, branchPath, projectPath, logger);
 
 				// make sure that the default value is in the list
-				if (userSettings.SyncPrecompiledEditor && !userWorkspaceSettings.Archives.Any(a => a.Type.Equals("Editor")))
+				if (!userWorkspaceSettings.Archives.Any(a => a.Type.Equals("Editor")))
 				{
-					userWorkspaceSettings.Archives.Add(new ArchiveSettings(true, "Editor", Array.Empty<string>()));
+					userWorkspaceSettings.Archives.Add(new ArchiveSettings(userSettings.SyncPrecompiledEditor, "Editor", Array.Empty<string>()));
 				}
 
 				// Now compute the updated project info
