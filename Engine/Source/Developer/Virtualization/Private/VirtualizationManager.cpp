@@ -2065,13 +2065,21 @@ FVirtualizationManager::ErrorHandlingResult FVirtualizationManager::OnPayloadPul
 		return ErrorHandlingResult::AcceptFailedPayloads;
 	}
 
+	// Note that when handling failed pull errors there are several code paths that allow the process or the user to retry to the failed
+	// pull operation in case it was caused by a temporary infrastructure issue. So until we are certain that no more retrying will be
+	// attempted we must log everything as a 'warning' rather than an 'error' as many CIS systems will treat even single logged error as
+	// a reason to consider a job failed.
+
 	for (const FIoHash& FailedPayload : Requests.GetFailedPayloads())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Failed to pull payload '%s'"), *LexToString(FailedPayload));
+		UE_LOG(LogVirtualization, Warning, TEXT("Failed to pull payload '%s'"), *LexToString(FailedPayload));
 	}
 
 	static FCriticalSection CriticalSection;
 
+	// Only allow a single thread to make an active error report. The most likely cause of an error is an infrastructure outage which would
+	// cause all threads making requests to fail at the same time as we don't want to spam the user with dialogs. If they (or the unattended
+	// process) requests a retry then we should apply that to all threads currently encountering issues at the same time.
 	if (CriticalSection.TryLock())
 	{
 		const FText Title(LOCTEXT("VAPullTitle", "Failed to pull virtualized data!"));
@@ -2117,7 +2125,7 @@ FVirtualizationManager::ErrorHandlingResult FVirtualizationManager::OnPayloadPul
 			{
 				// Only log as a warning while we are retrying so that if we do recover out logging will
 				// not cause the running process to be considered a failure due to an error.
-				UE_LOG(LogVirtualization, Warning, TEXT("Failed to pull payload(s) on attempt (%d/%d)"), UnattendedFailureMsgCount.load(), UnattendedRetryCount);
+				UE_LOG(LogVirtualization, Warning, TEXT("Failed to pull from any backend on attempt (%d/%d)"), UnattendedFailureMsgCount.load(), UnattendedRetryCount);
 
 				Result = EAppReturnType::Yes; // Attempt to retry the failed pull
 
