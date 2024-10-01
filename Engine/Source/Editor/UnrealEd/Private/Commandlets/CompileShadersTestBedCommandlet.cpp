@@ -162,9 +162,9 @@ int32 UCompileShadersTestBedCommandlet::Main(const FString& Params)
 			{
 				const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(DesiredShaderFormats[FormatIndex]);
 				CompileGlobalShaderMap(ShaderPlatform, Platform, false);
+				GShaderCompilingManager->ProcessAsyncResults(bLimitExecutationTime, true /* bBlockOnGlobalShaderCompilation */);
+				check(GGlobalShaderMap[ShaderPlatform]->IsComplete(Platform));
 			}
-
-			GShaderCompilingManager->ProcessAsyncResults(bLimitExecutationTime, true /* bBlockOnGlobalShaderCompilation */);
 		}
 
 		TSet<UMaterialInterface*> MaterialsToCompile;

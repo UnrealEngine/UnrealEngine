@@ -719,6 +719,11 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 				const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(DesiredShaderFormats[FormatIndex]);
 				// Kick off global shader compiles for each target platform. Note that shader platform alone is not sufficient to distinguish between WindowsEditor and WindowsClient, which after UE 4.25 have different DDC
 				CompileGlobalShaderMap(ShaderPlatform, Platforms[Index], false);
+				// Block to wait for global shaders for this platform to complete before submitting new jobs.
+				// Only a single platform/target's global shader jobs can be in progress at the same time (otherwise these conflict with each other)
+				// so block after each call to CompileGlobalShaderMap.
+				GShaderCompilingManager->ProcessAsyncResults(false, true);
+				check(GGlobalShaderMap[ShaderPlatform]->IsComplete(Platforms[Index]));
 			}
 		}
 
