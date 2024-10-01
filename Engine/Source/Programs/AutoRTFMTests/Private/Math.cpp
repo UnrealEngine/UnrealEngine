@@ -270,12 +270,21 @@ TEST_CASE("Math.modf")
 			return std::make_pair(A, B); 
 		});
 	}
-	SECTION("double")
+	SECTION("long double")
 	{
 		Check([]
 		{
 			long double A = 0;
 			long double B = modf(4.2, &A);
+			return std::make_pair(A, B); 
+		});
+	}
+	SECTION("double")
+	{
+		Check([]
+		{
+			double A = 0;
+			double B = modf(4.2, &A);
 			return std::make_pair(A, B); 
 		});
 	}

@@ -377,6 +377,7 @@ UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float, float), fmod);
 UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double, long double), fmod);
 UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(float (float, float*), modf);
 UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(long double (long double, long double*), modf);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(double (double, double*), modf);
 #endif
 
 // Self register Math functions
