@@ -196,14 +196,9 @@ namespace UnrealGameSync
 
 	public class ArchiveSettings
 	{
-		public bool Enabled { get; set; } = false;
-		public string Type { get; set; } = String.Empty;
-		public List<string> Order { get; set; } = new List<string>();
-
-		public ArchiveSettings()
-		{
-
-		}
+		public bool Enabled { get; set; }
+		public string Type { get; set; }
+		public List<string> Order { get; init; }
 
 		public ArchiveSettings(bool enabled, string type, IEnumerable<string> order)
 		{
@@ -396,9 +391,6 @@ namespace UnrealGameSync
 		// Workspace specific SyncFilters
 		public FilterSettings Filter { get; set; } = new FilterSettings();
 
-		// Precompiled binaries
-		public List<ArchiveSettings> Archives { get; set; } = new List<ArchiveSettings>();
-
 		[JsonIgnore]
 		public FileReference ConfigFile => GetConfigFile(RootDir);
 
@@ -563,7 +555,9 @@ namespace UnrealGameSync
 		public BuildConfig CompiledEditorBuildConfig { get; set; } // NB: This assumes not using precompiled editor. See CurrentBuildConfig.
 		public TabLabels TabLabels { get; set; }
 		public long NextLauncherVersionCheck { get; set; }
-		public bool SyncPrecompiledEditor { get; set; }
+
+		// Precompiled binaries
+		public List<ArchiveSettings> Archives { get; init; } = new List<ArchiveSettings>();
 
 		// OIDC Settings
 		public Dictionary<string, string> ProviderToRefreshTokens { get; init; } = new Dictionary<string, string>();
@@ -682,10 +676,9 @@ namespace UnrealGameSync
 			Version = (UserSettingsVersion)_configFile.GetValue("General.Version", (int)UserSettingsVersion.Initial);
 			BuildAfterSync = (_configFile.GetValue("General.BuildAfterSync", "1") != "0");
 			RunAfterSync = (_configFile.GetValue("General.RunAfterSync", "1") != "0");
+			bool syncPrecompiledEditor = (_configFile.GetValue("General.SyncPrecompiledEditor", "0") != "0");
 			OpenSolutionAfterSync = (_configFile.GetValue("General.OpenSolutionAfterSync", "0") != "0");
 			ShowLogWindow = (_configFile.GetValue("General.ShowLogWindow", false));
-
-			SyncPrecompiledEditor = (_configFile.GetValue("General.SyncPrecompiledEditor", "0") != "0");
 
 			string? autoResolveConflicts = _configFile.GetValue("General.AutoResolveConflicts", "");
 			if (!String.IsNullOrEmpty(autoResolveConflicts))
@@ -781,6 +774,22 @@ namespace UnrealGameSync
 				}
 			}
 			EditorArgumentsPrompt = _configFile.GetValue("General.EditorArgumentsPrompt", false);
+
+			// Precompiled binaries
+			string[] archiveValues = _configFile.GetValues("PrecompiledBinaries.Archives", Array.Empty<string>());
+			foreach (string archiveValue in archiveValues)
+			{
+				ArchiveSettings? settings;
+				if (ArchiveSettings.TryParseConfigEntry(archiveValue, out settings))
+				{
+					Archives.Add(settings);
+				}
+			}
+
+			if (syncPrecompiledEditor)
+			{
+				Archives.Add(new ArchiveSettings(true, "Editor", Array.Empty<string>()));
+			}
 
 			// OIDC Settings
 			string[] tokens = _configFile.GetValues("OIDCProviders.Tokens", Array.Empty<string>());
@@ -1091,6 +1100,10 @@ namespace UnrealGameSync
 			scheduleSection.SetValue("Time", ScheduleTime.ToString());
 			scheduleSection.SetValue("AnyOpenProject", ScheduleAnyOpenProject);
 			scheduleSection.SetValues("Projects", ScheduleProjects.Select(x => x.ToConfigEntry()).ToArray());
+
+			// Precompiled binaries
+			ConfigSection archivesSection = _configFile.FindOrAddSection("PrecompiledBinaries");
+			archivesSection.SetValues("Archives", Archives.Select(x => x.ToConfigEntry()).ToArray());
 
 			// OIDC Settings
 			ConfigSection oidcSection = _configFile.FindOrAddSection("OIDCProviders");

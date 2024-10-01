@@ -4885,7 +4885,7 @@ namespace UnrealGameSync
 			Dictionary<string, KeyValuePair<IArchiveChannel, int>> archiveTypeToSelection = new Dictionary<string, KeyValuePair<IArchiveChannel, int>>();
 			foreach (IArchiveChannel archive in archives)
 			{
-				ArchiveSettings? archiveSettings = _workspaceSettings.Archives.FirstOrDefault(x => x.Type == archive.Type);
+				ArchiveSettings? archiveSettings = _settings.Archives.FirstOrDefault(x => x.Type == archive.Type);
 				if (archiveSettings != null && archiveSettings.Enabled)
 				{
 					int preference = archiveSettings.Order.IndexOf(archive.Name);
@@ -4906,22 +4906,22 @@ namespace UnrealGameSync
 
 		private void ClearSelectedArchives()
 		{
-			foreach (ArchiveSettings archiveSettings in _workspaceSettings.Archives)
+			foreach (ArchiveSettings archiveSettings in _settings.Archives)
 			{
 				archiveSettings.Enabled = false;
 			}
-			_workspaceSettings.Save(_logger);
+			_settings.Save(_logger);
 
 			UpdateSelectedArchives();
 		}
 
 		private void SetSelectedArchive(IArchiveChannel archive, bool selected)
 		{
-			ArchiveSettings? archiveSettings = _workspaceSettings.Archives.FirstOrDefault(x => x.Type == archive.Type);
+			ArchiveSettings? archiveSettings = _settings.Archives.FirstOrDefault(x => x.Type == archive.Type);
 			if (archiveSettings == null)
 			{
 				archiveSettings = new ArchiveSettings(selected, archive.Type, new string[] { archive.Name });
-				_workspaceSettings.Archives.Add(archiveSettings);
+				_settings.Archives.Add(archiveSettings);
 			}
 			else if (selected)
 			{
@@ -4933,7 +4933,7 @@ namespace UnrealGameSync
 			{
 				archiveSettings.Enabled = false;
 			}
-			_workspaceSettings.Save(_logger);
+			_settings.Save(_logger);
 
 			UpdateSelectedArchives();
 		}
@@ -6174,7 +6174,7 @@ namespace UnrealGameSync
 			}
 		}
 
-		private bool ShouldSyncPrecompiledEditor => _workspaceSettings.Archives.Any(x => x.Enabled && x.Type == IArchiveChannel.EditorArchiveType) && GetArchiveChannels().Any(x => x.Type == "Editor");
+		private bool ShouldSyncPrecompiledEditor => _settings.Archives.Any(x => x.Enabled && x.Type == IArchiveChannel.EditorArchiveType) && GetArchiveChannels().Any(x => x.Type == "Editor");
 
 		public BuildConfig GetEditorBuildConfig()
 		{
