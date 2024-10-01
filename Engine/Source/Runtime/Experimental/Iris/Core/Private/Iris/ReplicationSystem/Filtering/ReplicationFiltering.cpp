@@ -208,7 +208,7 @@ void FReplicationFiltering::Init(FReplicationFilteringInitParams& Params)
 	// Group filtering
 	{
 		const uint32 InMaxGroupCount = Params.MaxGroupCount;
-		check(InMaxGroupCount < std::numeric_limits<FNetObjectGroupHandle::FGroupIndexType>::max());
+		check(InMaxGroupCount <= std::numeric_limits<FNetObjectGroupHandle::FGroupIndexType>::max());
 		MaxGroupCount = InMaxGroupCount;
 		GroupInfos.SetNumZeroed(InMaxGroupCount);
 		ExclusionFilterGroups.Init(InMaxGroupCount);
