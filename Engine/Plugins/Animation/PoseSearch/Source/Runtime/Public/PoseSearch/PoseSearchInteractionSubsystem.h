@@ -27,7 +27,7 @@ struct FInteractionAvailabilityEx : public FPoseSearchInteractionAvailability
 	}
 
 	FString GetPoseHistoryName() const;
-	const FAnimNode_PoseSearchHistoryCollector_Base* GetHistoryCollector(const UAnimInstance* AnimInstance) const;
+	const FAnimNode_PoseSearchHistoryCollector_Base* GetHistoryCollector(const UObject* AnimContext) const;
 
 private:
 	FName PoseHistoryName;
@@ -85,7 +85,7 @@ class POSESEARCH_API UPoseSearchInteractionSubsystem : public UTickableWorldSubs
 	GENERATED_BODY()
 
 public:
-	static UPoseSearchInteractionSubsystem* GetSubsystem_AnyThread(UObject* AnimInstance);
+	static UPoseSearchInteractionSubsystem* GetSubsystem_AnyThread(const UObject* AnimInstance);
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
@@ -95,10 +95,10 @@ public:
 	
 	virtual TStatId GetStatId() const override;
 
-	// publishing FPoseSearchInteractionAvailability(s) for the requesting character (AnimInstance) and getting the FPoseSearchInteractionBlueprintResult from the PREVIOUS Tick update
+	// publishing FPoseSearchInteractionAvailability(s) for the requesting character (via AnimContext as UAnimInstance or UAnimNextComponent) and getting the FPoseSearchInteractionBlueprintResult from the PREVIOUS Tick update
 	// containing the animation to play at what time, and the assigned role to partecipate in the selected interaction
 	// Either a PoseHistoryName or a HistoryCollector are required to perform the associated motion matching searches
-	void Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, UObject* AnimInstance, 
+	void Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, UObject* AnimContext, 
 		const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result,
 		FName PoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, bool bValidateResultAgainstAvailabilities);
 private:
@@ -111,7 +111,7 @@ private:
 	bool ValidateAllIslands() const;
 
 	void PopulateContinuingProperties(UE::PoseSearch::FInteractionSearchContext& SearchContext, float DeltaSeconds) const;
-	UE::PoseSearch::FInteractionIsland* FindIsland(UObject* InAnimInstance);
+	UE::PoseSearch::FInteractionIsland* FindIsland(const UObject* AnimContext);
 	
 	void DebugDraw() const;
 

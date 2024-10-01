@@ -18,22 +18,29 @@ namespace UE::PoseSearch
 		return PoseHistoryName.ToString();
 	}
 	
-	const FAnimNode_PoseSearchHistoryCollector_Base* FInteractionAvailabilityEx::GetHistoryCollector(const UAnimInstance* AnimInstance) const
+	const FAnimNode_PoseSearchHistoryCollector_Base* FInteractionAvailabilityEx::GetHistoryCollector(const UObject* AnimContext) const
 	{
 		if (HistoryCollector)
 		{
 			return HistoryCollector;
 		}
-		return UPoseSearchLibrary::FindPoseHistoryNode(PoseHistoryName, AnimInstance);
+		
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+		{
+			return UPoseSearchLibrary::FindPoseHistoryNode(PoseHistoryName, AnimInstance);
+		}
+
+		unimplemented();
+		return nullptr;
 	}
 
 	struct FInteractionSearchContextGroup
 	{
 		bool Contains(const FInteractionSearchContext& SearchContext) const
 		{
-			for (const TWeakObjectPtr<UAnimInstance>& AnimInstance : SearchContext.AnimInstances)
+			for (const TWeakObjectPtr<const UObject>& AnimContext : SearchContext.AnimContexts)
 			{
-				if (AnimInstances.Find(AnimInstance.Get()))
+				if (AnimContexts.Find(AnimContext.Get()))
 				{
 					return true;
 				}
@@ -43,11 +50,11 @@ namespace UE::PoseSearch
 
 		void Add(const FInteractionSearchContext& SearchContext, int32 SearchContextIndex)
 		{
-			for (const TWeakObjectPtr<UAnimInstance>& AnimInstance : SearchContext.AnimInstances)
+			for (const TWeakObjectPtr<const UObject>& AnimContext : SearchContext.AnimContexts)
 			{
-				if (AnimInstance.Get())
+				if (AnimContext.Get())
 				{
-					AnimInstances.Add(AnimInstance.Get());
+					AnimContexts.Add(AnimContext.Get());
 				}
 			}
 
@@ -56,10 +63,10 @@ namespace UE::PoseSearch
 
 		void Merge(const FInteractionSearchContextGroup& SearchContextGroup)
 		{
-			for (const UAnimInstance* AnimInstance : SearchContextGroup.AnimInstances)
+			for (const UObject* AnimContext : SearchContextGroup.AnimContexts)
 			{
-				check(AnimInstance);
-				AnimInstances.Add(AnimInstance);
+				check(AnimContext);
+				AnimContexts.Add(AnimContext);
 			}
 
 			for (int32 SearchContextsIndex : SearchContextGroup.SearchContextsIndices)
@@ -68,13 +75,13 @@ namespace UE::PoseSearch
 			}
 		}
 
-		TSet<const UAnimInstance*, DefaultKeyFuncs<const UAnimInstance*>, TInlineSetAllocator<UE::PoseSearch::PreallocatedRolesNum>> AnimInstances;
+		TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<UE::PoseSearch::PreallocatedRolesNum>> AnimContexts;
 		TArray<int32, TInlineAllocator<PreallocatedSearchesNum>> SearchContextsIndices;
 	};
 
-	struct FRoledAnimInstance
+	struct FRoledAnimContext
 	{
-		UAnimInstance* AnimInstance = nullptr;
+		const UObject* AnimContext = nullptr;
 		UE::PoseSearch::FRole Role = UE::PoseSearch::DefaultRole;
 		const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = nullptr;
 		float BroadPhaseRadius = 0.f;
@@ -82,84 +89,84 @@ namespace UE::PoseSearch
 	};
 
 	// @todo: inherit from a TSet if it gets too slow 
-	// sorted array of FRoledAnimInstance(s). Sorted by UAnimInstance to prevent "alternating" tuples between different frames like
-	// ([AnimInstanceA, RoleA], [AnimInstanceB, RoleB]) vs ([AnimInstanceB, RoleB], [AnimInstanceA, RoleA]) 
+	// sorted array of FRoledAnimContext(s). Sorted by UAnimContext to prevent "alternating" tuples between different frames like
+	// ([AnimContextA, RoleA], [AnimContextB, RoleB]) vs ([AnimContextB, RoleB], [AnimContextA, RoleA]) 
 	// that ultimately represent the same search, but endign up with different SearchIDs
-	struct FRoledAnimInstances
+	struct FRoledAnimContexts
 	{
-		void AddRoledAnimInstace(UAnimInstance* AnimInstance, UE::PoseSearch::FRole Role, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, float BroadPhaseRadius, float MaxCost)
+		void AddRoledAnimContext(const UObject* AnimContext, UE::PoseSearch::FRole Role, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, float BroadPhaseRadius, float MaxCost)
 		{
-			check(AnimInstance && HistoryCollector);
+			check(AnimContext && HistoryCollector);
 
-			for (FRoledAnimInstance& RoledAnimInstance : RoledAnimInstances)
+			for (FRoledAnimContext& RoledAnimContext : RoledAnimContexts)
 			{
-				if (RoledAnimInstance.AnimInstance == AnimInstance && RoledAnimInstance.HistoryCollector == HistoryCollector && RoledAnimInstance.Role == Role)
+				if (RoledAnimContext.AnimContext == AnimContext && RoledAnimContext.HistoryCollector == HistoryCollector && RoledAnimContext.Role == Role)
 				{
-					// we already found the FRoledAnimInstances. Updating the BroadPhaseRadius and MaxCost accordingly
-					RoledAnimInstance.BroadPhaseRadius = FMath::Max(RoledAnimInstance.BroadPhaseRadius, BroadPhaseRadius);
+					// we already found the FRoledAnimContexts. Updating the BroadPhaseRadius and MaxCost accordingly
+					RoledAnimContext.BroadPhaseRadius = FMath::Max(RoledAnimContext.BroadPhaseRadius, BroadPhaseRadius);
 					
 					// MaxCost is valid only if greater than zero
 					if (MaxCost > 0.f)
 					{
-						RoledAnimInstance.MaxCost = FMath::Min(RoledAnimInstance.MaxCost, MaxCost);
+						RoledAnimContext.MaxCost = FMath::Min(RoledAnimContext.MaxCost, MaxCost);
 					}
 					return;
 				}
 			}
 
-			// we couldn't find the FRoledAnimInstances. Let's add a new one
-			FRoledAnimInstance& NewRoledAnimInstance = RoledAnimInstances.AddDefaulted_GetRef();
-			NewRoledAnimInstance.AnimInstance = AnimInstance;
-			NewRoledAnimInstance.HistoryCollector = HistoryCollector;
-			NewRoledAnimInstance.Role = Role;
-			NewRoledAnimInstance.BroadPhaseRadius = BroadPhaseRadius;
+			// we couldn't find the FRoledAnimContexts. Let's add a new one
+			FRoledAnimContext& NewRoledAnimContext = RoledAnimContexts.AddDefaulted_GetRef();
+			NewRoledAnimContext.AnimContext = AnimContext;
+			NewRoledAnimContext.HistoryCollector = HistoryCollector;
+			NewRoledAnimContext.Role = Role;
+			NewRoledAnimContext.BroadPhaseRadius = BroadPhaseRadius;
 			if (MaxCost > 0.f)
 			{
-				NewRoledAnimInstance.MaxCost = MaxCost;
+				NewRoledAnimContext.MaxCost = MaxCost;
 			}
 
-			// @todo: use a better datastructure to keep things FRoledAnimInstance(s) sorted? Or use insertion sort?
-			RoledAnimInstances.Sort([](const FRoledAnimInstance& A, const FRoledAnimInstance& B)
+			// @todo: use a better datastructure to keep things FRoledAnimContext(s) sorted? Or use insertion sort?
+			RoledAnimContexts.Sort([](const FRoledAnimContext& A, const FRoledAnimContext& B)
 			{
-				// we're sorting by AnimInstance address in memory, since searches neeed to be consistent 
+				// we're sorting by AnimContext address in memory, since searches neeed to be consistent 
 				// between frames on the same machine, not between replicated machines
-				return B.AnimInstance < A.AnimInstance;
+				return B.AnimContext < A.AnimContext;
 			});
 		}
 
-		TArrayView<const FRoledAnimInstance> GetDataView() const
+		TArrayView<const FRoledAnimContext> GetDataView() const
 		{
-			return MakeArrayView(RoledAnimInstances.GetData(), RoledAnimInstances.Num());
+			return MakeArrayView(RoledAnimContexts.GetData(), RoledAnimContexts.Num());
 		}
 
 	private:
-		TArray<FRoledAnimInstance, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum, TMemStackAllocator<>>> RoledAnimInstances;
+		TArray<FRoledAnimContext, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum, TMemStackAllocator<>>> RoledAnimContexts;
 	};
 
-	typedef TMap<const UPoseSearchDatabase*, FRoledAnimInstances, TInlineSetAllocator<PreallocatedSearchesNum, UE::PoseSearch::TMemStackSetAllocator<>>> FDatabaseToRoledAnimInstances;
-	typedef TPair<const UPoseSearchDatabase*, FRoledAnimInstances> FDatabaseToRoledAnimInstancesPair;
+	typedef TMap<const UPoseSearchDatabase*, FRoledAnimContexts, TInlineSetAllocator<PreallocatedSearchesNum, UE::PoseSearch::TMemStackSetAllocator<>>> FDatabaseToRoledAnimContexts;
+	typedef TPair<const UPoseSearchDatabase*, FRoledAnimContexts> FDatabaseToRoledAnimContextsPair;
 
-	static void ProcessAvailabilityRequestsMap(const FAvailabilityRequestsMap& AvailabilityRequestsMap, UWorld* SubsystemWorld, FDatabaseToRoledAnimInstances& DatabaseToRoledAnimInstances)
+	static void ProcessAvailabilityRequestsMap(const FAvailabilityRequestsMap& AvailabilityRequestsMap, UWorld* SubsystemWorld, FDatabaseToRoledAnimContexts& DatabaseToRoledAnimContexts)
 	{
 		for (FAvailabilityRequestsMap::TConstIterator Iter = AvailabilityRequestsMap.CreateConstIterator(); Iter; ++Iter)
 		{
 			// making sure the weak pointer is still valid
-			UAnimInstance* AnimInstance = Cast<UAnimInstance>(Iter->Key.Get());
-			if (!AnimInstance)
+			UObject* AnimContext = Iter->Key.Get();
+			if (!AnimContext)
 			{
-				UE_LOG(LogPoseSearch, Log, TEXT("ProcessAvailabilityRequestsMap null anim instance. The associated character got removed from the world"));
+				UE_LOG(LogPoseSearch, Log, TEXT("ProcessAvailabilityRequestsMap null anim context. The associated character got removed from the world"));
 				continue;
 			}
 
-			if (!AnimInstance->GetWorld())
+			if (!AnimContext->GetWorld())
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("ProcessAvailabilityRequestsMap AnimInstance %s is not in a world!"), *AnimInstance->GetName());
+				UE_LOG(LogPoseSearch, Error, TEXT("ProcessAvailabilityRequestsMap AnimContext %s is not in a world!"), *AnimContext->GetName());
 				continue;
 			}
 
-			if (SubsystemWorld != AnimInstance->GetWorld())
+			if (SubsystemWorld != AnimContext->GetWorld())
 			{
-				UE_LOG(LogPoseSearch, Error, TEXT("ProcessAvailabilityRequestsMap AnimInstance %s is from World %s, and supposed to be in World @s!"), *AnimInstance->GetName(), *AnimInstance->GetWorld()->GetName(), *SubsystemWorld->GetName());
+				UE_LOG(LogPoseSearch, Error, TEXT("ProcessAvailabilityRequestsMap AnimContext %s is from World %s, and supposed to be in World @s!"), *AnimContext->GetName(), *AnimContext->GetWorld()->GetName(), *SubsystemWorld->GetName());
 				continue;
 			}
 
@@ -177,20 +184,20 @@ namespace UE::PoseSearch
 					continue;
 				}
 
-				const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = AvailabilityRequest.GetHistoryCollector(AnimInstance);
+				const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = AvailabilityRequest.GetHistoryCollector(AnimContext);
 				if (!HistoryCollector)
 				{
-					UE_LOG(LogPoseSearch, Error, TEXT("ProcessAvailabilityRequestsMap couldn't find PoseHistory %s for AnimInstance %s"), *AvailabilityRequest.GetPoseHistoryName(), *AnimInstance->GetName());
+					UE_LOG(LogPoseSearch, Error, TEXT("ProcessAvailabilityRequestsMap couldn't find PoseHistory %s for AnimContext %s"), *AvailabilityRequest.GetPoseHistoryName(), *AnimContext->GetName());
 					continue;
 				}
 
-				FRoledAnimInstances& RoledAnimInstances = DatabaseToRoledAnimInstances.FindOrAdd(AvailabilityRequest.Database);
+				FRoledAnimContexts& RoledAnimContexts = DatabaseToRoledAnimContexts.FindOrAdd(AvailabilityRequest.Database);
 				if (AvailabilityRequest.RolesFilter.IsEmpty())
 				{
 					// adding ALL the possible roles from the database:
 					for (const FPoseSearchRoledSkeleton& RoledSkeleton : AvailabilityRequest.Database->Schema->GetRoledSkeletons())
 					{
-						RoledAnimInstances.AddRoledAnimInstace(AnimInstance, RoledSkeleton.Role, HistoryCollector, AvailabilityRequest.BroadPhaseRadius, AvailabilityRequest.MaxCost);
+						RoledAnimContexts.AddRoledAnimContext(AnimContext, RoledSkeleton.Role, HistoryCollector, AvailabilityRequest.BroadPhaseRadius, AvailabilityRequest.MaxCost);
 					}
 				}
 				else
@@ -199,7 +206,7 @@ namespace UE::PoseSearch
 					{
 						if (AvailabilityRequest.Database->Schema->GetRoledSkeleton(Role))
 						{
-							RoledAnimInstances.AddRoledAnimInstace(AnimInstance, Role, HistoryCollector, AvailabilityRequest.BroadPhaseRadius, AvailabilityRequest.MaxCost);
+							RoledAnimContexts.AddRoledAnimContext(AnimContext, Role, HistoryCollector, AvailabilityRequest.BroadPhaseRadius, AvailabilityRequest.MaxCost);
 						}
 						else
 						{
@@ -288,24 +295,24 @@ bool UPoseSearchInteractionSubsystem::ValidateAllIslands() const
 #if DO_CHECK
 	using namespace UE::PoseSearch;
 
-	TSet<TWeakObjectPtr<UCharacterMovementComponent>> CharacterMovementComponents;
-	TSet<TWeakObjectPtr<USkeletalMeshComponent>> SkeletalMeshComponents;
+	TSet<TWeakObjectPtr<UActorComponent>> PreTickComponents;
+	TSet<TWeakObjectPtr<UActorComponent>> PostTickComponents;
 
 	bool bAlreadyInSet = false;
 	for (const FInteractionIsland* Island : Islands)
 	{
-		for (const TWeakObjectPtr<UCharacterMovementComponent>& CharacterMovementComponent : Island->GetCharacterMovementComponents())
+		for (const TWeakObjectPtr<UActorComponent>& PreTickComponent : Island->GetPreTickComponents())
 		{
-			CharacterMovementComponents.Add(CharacterMovementComponent, &bAlreadyInSet);
+			PreTickComponents.Add(PreTickComponent, &bAlreadyInSet);
 			if (bAlreadyInSet)
 			{
 				return false;
 			}
 		}
 
-		for (const TWeakObjectPtr<USkeletalMeshComponent>& SkeletalMeshComponent : Island->GetSkeletalMeshComponents())
+		for (const TWeakObjectPtr<UActorComponent>& PostTickComponent : Island->GetPostTickComponents())
 		{
-			SkeletalMeshComponents.Add(SkeletalMeshComponent, &bAlreadyInSet);
+			PostTickComponents.Add(PostTickComponent, &bAlreadyInSet);
 			if (bAlreadyInSet)
 			{
 				return false;
@@ -344,23 +351,23 @@ void UPoseSearchInteractionSubsystem::PopulateContinuingProperties(UE::PoseSearc
 	}
 }
 
-UE::PoseSearch::FInteractionIsland* UPoseSearchInteractionSubsystem::FindIsland(UObject* InAnimInstance)
+UE::PoseSearch::FInteractionIsland* UPoseSearchInteractionSubsystem::FindIsland(const UObject* AnimContext)
 {
 	using namespace UE::PoseSearch;
 
-	if (InAnimInstance)
+	if (AnimContext)
 	{
-		if (UAnimInstance* AnimInstance = Cast<UAnimInstance>(InAnimInstance))
+		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
 		{
 			if (AActor* Actor = AnimInstance->GetOwningActor())
 			{
-				if (USkeletalMeshComponent* SkeletalMeshComponent = Actor->GetComponentByClass<USkeletalMeshComponent>())
+				if (UActorComponent* PostTickComponent = FInteractionIsland::FindPostTickComponent(Actor))
 				{
 					for (FInteractionIsland* Island : Islands)
 					{
-						for (const TWeakObjectPtr<USkeletalMeshComponent>& IslandSkeletalMeshComponent : Island->GetSkeletalMeshComponents())
+						for (const TWeakObjectPtr<UActorComponent>& IslandPostTickComponent : Island->GetPostTickComponents())
 						{
-							if (IslandSkeletalMeshComponent.Get() == SkeletalMeshComponent)
+							if (IslandPostTickComponent.Get() == PostTickComponent)
 							{
 								return Island;
 							}
@@ -369,15 +376,19 @@ UE::PoseSearch::FInteractionIsland* UPoseSearchInteractionSubsystem::FindIsland(
 				}
 			}
 		}
+		else
+		{
+			unimplemented();
+		}
 	}
 	return nullptr;
 }
 
-UPoseSearchInteractionSubsystem* UPoseSearchInteractionSubsystem::GetSubsystem_AnyThread(UObject* AnimInstance)
+UPoseSearchInteractionSubsystem* UPoseSearchInteractionSubsystem::GetSubsystem_AnyThread(const UObject* AnimContext)
 {
-	if (AnimInstance)
+	if (AnimContext)
 	{
-		if (UWorld* World = AnimInstance->GetWorld())
+		if (UWorld* World = AnimContext->GetWorld())
 		{
 			FScopeLock Lock(&RetrieveSubsystemMutex);
 
@@ -403,6 +414,17 @@ void UPoseSearchInteractionSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
+static FVector GetContextLocation(const UObject* AnimContext)
+{
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+	{
+		return AnimInstance->GetOwningActor()->GetActorLocation();
+	}
+
+	unimplemented();
+	return FVector::ZeroVector;
+}
+
 void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 {
 	using namespace UE::PoseSearch;
@@ -422,8 +444,8 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 	FMemMark Mark(FMemStack::Get());
 	
 	// processing the AvailabilityRequestsMap to fill up a map of Databases pointing to an array of all the AnimContexts with related roles
-	FDatabaseToRoledAnimInstances DatabaseToRoledAnimInstances;
-	ProcessAvailabilityRequestsMap(AvailabilityRequestsMap, GetWorld(), DatabaseToRoledAnimInstances);
+	FDatabaseToRoledAnimContexts DatabaseToRoledAnimContexts;
+	ProcessAvailabilityRequestsMap(AvailabilityRequestsMap, GetWorld(), DatabaseToRoledAnimContexts);
 
 	// for each database now we try to create all the possible permutations of the roled anim instances
 	// for example, given a database set up with assets for 2 characters interactions with roles RoleA and RoleB
@@ -444,37 +466,37 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 	//
 	// CharB/RoleA - CharB/RoleB -> invalid because of same CharB
 
-	TSet<const UAnimInstance*, DefaultKeyFuncs<const UAnimInstance*>, TInlineSetAllocator<UE::PoseSearch::PreallocatedRolesNum>> AnimInstances;
+	TSet<const UObject*, DefaultKeyFuncs<const UObject*>, TInlineSetAllocator<UE::PoseSearch::PreallocatedRolesNum>> AnimContexts;
 	TSet<UE::PoseSearch::FRole, DefaultKeyFuncs<UE::PoseSearch::FRole>, TInlineSetAllocator<UE::PoseSearch::PreallocatedRolesNum>> CoveredRoles;
 	TArray<FInteractionSearchContext, TInlineAllocator<PreallocatedSearchesNum, TMemStackAllocator<>>> SearchContexts;
-	for (const FDatabaseToRoledAnimInstancesPair& DatabaseToRoledAnimInstancesPair : DatabaseToRoledAnimInstances)
+	for (const FDatabaseToRoledAnimContextsPair& DatabaseToRoledAnimContextsPair : DatabaseToRoledAnimContexts)
 	{
-		const UPoseSearchDatabase* Database = DatabaseToRoledAnimInstancesPair.Key;
+		const UPoseSearchDatabase* Database = DatabaseToRoledAnimContextsPair.Key;
 		const TArray<FPoseSearchRoledSkeleton>& RoledSkeletons = Database->Schema->GetRoledSkeletons();
 		const int32 CombinationCardinality = RoledSkeletons.Num();
 		
 		// @todo: naive implementation: optimize this code!
-		GeneratePermutations(DatabaseToRoledAnimInstancesPair.Value.GetDataView(), CombinationCardinality, 
-			[&AnimInstances, &CoveredRoles, Database, &RoledSkeletons, &SearchContexts](const TArrayView<const FRoledAnimInstance> RoledAnimInstances, const TArrayView<int32> Combination)
+		GeneratePermutations(DatabaseToRoledAnimContextsPair.Value.GetDataView(), CombinationCardinality, 
+			[&AnimContexts, &CoveredRoles, Database, &RoledSkeletons, &SearchContexts](const TArrayView<const FRoledAnimContext> RoledAnimContexts, const TArrayView<int32> Combination)
 			{
 				// checking if this combination is valid for the Database:
-				AnimInstances.Reset();
+				AnimContexts.Reset();
 				CoveredRoles.Reset();
 
 				for (int32 CombinationIndex = 0; CombinationIndex < Combination.Num(); ++CombinationIndex)
 				{
-					const FRoledAnimInstance& RoledAnimInstance = RoledAnimInstances[Combination[CombinationIndex]];
+					const FRoledAnimContext& RoledAnimContext = RoledAnimContexts[Combination[CombinationIndex]];
 
 					bool bIsAlreadyInSet = false;
-					AnimInstances.Add(RoledAnimInstance.AnimInstance, &bIsAlreadyInSet);
+					AnimContexts.Add(RoledAnimContext.AnimContext, &bIsAlreadyInSet);
 
-					// is there any duplicated AnimInstance?
+					// is there any duplicated AnimContext?
 					if (bIsAlreadyInSet)
 					{
 						return false;
 					}
 
-					CoveredRoles.Add(RoledAnimInstance.Role);
+					CoveredRoles.Add(RoledAnimContext.Role);
 				}
 
 				// does it cover all the roles?
@@ -490,18 +512,18 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 				// checking if all the actors are within BroadPhaseRadius to each other
 				for (int32 CombinationIndexA = 0; CombinationIndexA < Combination.Num(); ++CombinationIndexA)
 				{
-					const FRoledAnimInstance& RoledAnimInstanceA = RoledAnimInstances[Combination[CombinationIndexA]];
-					const FVector ActorLocationA = RoledAnimInstanceA.AnimInstance->GetOwningActor()->GetActorLocation();
+					const FRoledAnimContext& RoledAnimContextA = RoledAnimContexts[Combination[CombinationIndexA]];
+					const FVector ActorLocationA = GetContextLocation(RoledAnimContextA.AnimContext);
 
 					for (int32 CombinationIndexB = 0; CombinationIndexB < Combination.Num(); ++CombinationIndexB)
 					{
 						if (CombinationIndexA != CombinationIndexB)
 						{
-							const FRoledAnimInstance& RoledAnimInstanceB = RoledAnimInstances[Combination[CombinationIndexB]];
-							const FVector ActorLocationB = RoledAnimInstanceB.AnimInstance->GetOwningActor()->GetActorLocation();
+							const FRoledAnimContext& RoledAnimContextB = RoledAnimContexts[Combination[CombinationIndexB]];
+							const FVector ActorLocationB = GetContextLocation(RoledAnimContextB.AnimContext);
 
 							const FVector DeltaLocation = ActorLocationA - ActorLocationB;
-							if (DeltaLocation.Length() > RoledAnimInstanceA.BroadPhaseRadius)
+							if (DeltaLocation.Length() > RoledAnimContextA.BroadPhaseRadius)
 							{
 								return false;
 							}
@@ -511,7 +533,7 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 
 				FInteractionSearchContext& SearchContext = SearchContexts.AddDefaulted_GetRef();
 				SearchContext.Database = Database;
-				SearchContext.AnimInstances.Reserve(Combination.Num());
+				SearchContext.AnimContexts.Reserve(Combination.Num());
 				SearchContext.HistoryCollectors.Reserve(Combination.Num());
 				SearchContext.Roles.Reserve(Combination.Num());
 				
@@ -521,16 +543,16 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 
 				for (int32 CombinationIndex = 0; CombinationIndex < Combination.Num(); ++CombinationIndex)
 				{
-					const FRoledAnimInstance& RoledAnimInstance = RoledAnimInstances[Combination[CombinationIndex]];
-					SearchContext.AnimInstances.Add(RoledAnimInstance.AnimInstance);
-					SearchContext.HistoryCollectors.Add(RoledAnimInstance.HistoryCollector);
-					SearchContext.Roles.Add(RoledAnimInstance.Role);
+					const FRoledAnimContext& RoledAnimContext = RoledAnimContexts[Combination[CombinationIndex]];
+					SearchContext.AnimContexts.Add(RoledAnimContext.AnimContext);
+					SearchContext.HistoryCollectors.Add(RoledAnimContext.HistoryCollector);
+					SearchContext.Roles.Add(RoledAnimContext.Role);
 #if ENABLE_DRAW_DEBUG
-					SearchContext.BroadPhaseRadiuses.Add(RoledAnimInstance.BroadPhaseRadius);
+					SearchContext.BroadPhaseRadiuses.Add(RoledAnimContext.BroadPhaseRadius);
 #endif //ENABLE_DRAW_DEBUG
 
-					// search is valid only if cost result is lower than any AvailabilityRequest.MaxCost (copied in RoledAnimInstance.MaxCost)
-					SearchContext.MaxCost = FMath::Min(SearchContext.MaxCost, RoledAnimInstance.MaxCost);
+					// search is valid only if cost result is lower than any AvailabilityRequest.MaxCost (copied in RoledAnimContext.MaxCost)
+					SearchContext.MaxCost = FMath::Min(SearchContext.MaxCost, RoledAnimContext.MaxCost);
 				}
 
 				return true;
@@ -587,9 +609,9 @@ void UPoseSearchInteractionSubsystem::Tick(float DeltaSeconds)
 	{
 		UE::PoseSearch::FInteractionIsland& Island = GetAvailableIsland();
 
-		for (const UAnimInstance* AnimInstance : SearchContextGroup.AnimInstances)
+		for (const UObject* AnimContext : SearchContextGroup.AnimContexts)
 		{
-			Island.InjectToActor(AnimInstance->GetOwningActor());
+			Island.InjectToActor(AnimContext);
 		}
 
 		for (int32 SearchContextsIndex : SearchContextGroup.SearchContextsIndices)
@@ -608,7 +630,7 @@ TStatId UPoseSearchInteractionSubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UPoseSearchInteractionSubsystem, STATGROUP_Tickables);
 }
 
-void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, UObject* AnimInstance, 
+void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, UObject* AnimContext, 
 	const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result,
 	FName PoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, bool bValidateResultAgainstAvailabilities)
 {
@@ -616,13 +638,13 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 
 	Result = FPoseSearchInteractionBlueprintResult();
 
-	if (AnimInstance)
+	if (AnimContext)
 	{
-		// if we find AnimInstance in an island, we perform ALL the Island motion matching searches.
+		// if we find AnimContext in an island, we perform ALL the Island motion matching searches.
 		// thread safety is ensured by the lock on Island->SearchResultsMutex in DoSearch_AnyThread
-		if (FInteractionIsland* Island = FindIsland(AnimInstance))
+		if (FInteractionIsland* Island = FindIsland(AnimContext))
 		{
-			Island->DoSearch_AnyThread(AnimInstance, ContinuingProperties, Result);
+			Island->DoSearch_AnyThread(AnimContext, ContinuingProperties, Result);
 
 			if (bValidateResultAgainstAvailabilities && Result.SelectedAnimation)
 			{
@@ -650,7 +672,7 @@ void UPoseSearchInteractionSubsystem::Query_AnyThread(const TArrayView<const FPo
 		{
 			FScopeLock Lock(&AvailabilityRequestsMapMutex);
 
-			TArray<FInteractionAvailabilityEx>& AvailabilityRequests = AvailabilityRequestsMap.FindOrAdd(AnimInstance);
+			TArray<FInteractionAvailabilityEx>& AvailabilityRequests = AvailabilityRequestsMap.FindOrAdd(AnimContext);
 			for (const FPoseSearchInteractionAvailability& Availability : Availabilities)
 			{
 				if (Availability.Database)
@@ -688,9 +710,9 @@ void UPoseSearchInteractionSubsystem::DebugDraw() const
 	for (FAvailabilityRequestsMap::TConstIterator Iter = AvailabilityRequestsMap.CreateConstIterator(); Iter; ++Iter)
 	{
 		// making sure the weak pointer is still valid
-		if (UAnimInstance* AnimInstance = Cast<UAnimInstance>(Iter->Key.Get()))
+		if (UObject* AnimContext = Iter->Key.Get())
 		{
-			// looking for valid results for this AnimInstance
+			// looking for valid results for this AnimContext
 			const UPoseSearchDatabase* ResultDatabase = nullptr;
 			UE::PoseSearch::FRole ResultRole;
 			for (const FInteractionIsland* Island : Islands)
@@ -700,9 +722,9 @@ void UPoseSearchInteractionSubsystem::DebugDraw() const
 					for (const FInteractionSearchResult& SearchResult : Island->GetSearchResults())
 					{
 						const FInteractionSearchContext& SearchContext = Island->GetSearchContexts()[SearchResult.SearchIndex];
-						for (int32 AnimInstanceIndex = 0; AnimInstanceIndex < SearchContext.AnimInstances.Num(); ++AnimInstanceIndex)
+						for (int32 AnimInstanceIndex = 0; AnimInstanceIndex < SearchContext.AnimContexts.Num(); ++AnimInstanceIndex)
 						{
-							if (SearchContext.AnimInstances[AnimInstanceIndex].Get() == AnimInstance)
+							if (SearchContext.AnimContexts[AnimInstanceIndex].Get() == AnimContext)
 							{
 								ResultDatabase = SearchResult.Database.Get();
 								check(ResultDatabase);
@@ -786,8 +808,8 @@ void UPoseSearchInteractionSubsystem::DebugDraw() const
 			
 			// @todo: waiting for visual logger fix to display strings :/
 			const FVector StringOffset(0.f, 0.f, 0.001f);
-			const FVector ActorLocation = AnimInstance->GetOwningActor()->GetActorLocation();
-			UE_VLOG_SEGMENT(AnimInstance, "PoseSearchInteraction", Display, ActorLocation, ActorLocation + StringOffset, FColor::Transparent, TEXT("%s"), StringBuilder.ToString());
+			const FVector ActorLocation = GetContextLocation(AnimContext);
+			UE_VLOG_SEGMENT(AnimContext, "PoseSearchInteraction", Display, ActorLocation, ActorLocation + StringOffset, FColor::Transparent, TEXT("%s"), StringBuilder.ToString());
 		}
 	}
 #endif // ENABLE_VISUAL_LOG

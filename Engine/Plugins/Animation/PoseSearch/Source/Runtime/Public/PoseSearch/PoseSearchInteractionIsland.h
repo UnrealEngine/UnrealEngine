@@ -17,7 +17,7 @@ struct FInteractionSearchContext
 {
 	// @todo: since AnimContexts, HistoryCollectors, Roles, and BroadPhaseRadiuses have the same cardinality,
 	// add an array of structs instead of many arrays
-	TArray<TWeakObjectPtr<UAnimInstance>> AnimInstances;
+	TArray<TWeakObjectPtr<const UObject>> AnimContexts;
 	// @todo: perhaps use the animnode of the pose history collector instead
 	TArray<const FAnimNode_PoseSearchHistoryCollector_Base*> HistoryCollectors;
 	TArray<UE::PoseSearch::FRole> Roles;
@@ -45,7 +45,8 @@ struct FInteractionSearchResult : public FSearchResult
 };
 
 // Experimental, this feature might be removed without warning, not for production use
-// FInteractionIsland contains ticks functions injected between the interacting actors UCharacterMovementComponent and USkeletalMeshComponent
+// FInteractionIsland contains ticks functions injected between the interacting actors PreTickComponent (UCharacterMovementComponent, or UCharacterMoverComponent)
+// and PostTickComponent (USkeletalMeshComponent, or WIP UAnimNextComponent)
 // to create a execution threading fence to be able to perform motion matching searches between the involved characters in a thread safe manner.
 // Look at UPoseSearchInteractionSubsystem "Execution model and threading details" for additional information
 struct FInteractionIsland
@@ -55,16 +56,19 @@ struct FInteractionIsland
 	FInteractionIsland(ULevel* Level);
 	~FInteractionIsland();
 
-	bool DoSearch_AnyThread(UObject* AnimInstance, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result);
+	bool DoSearch_AnyThread(UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result);
 
-	const TArray<TWeakObjectPtr<UCharacterMovementComponent>>& GetCharacterMovementComponents() const { return CharacterMovementComponents; }
-	const TArray<TWeakObjectPtr<USkeletalMeshComponent>>& GetSkeletalMeshComponents() const { return SkeletalMeshComponents; }
+	const TArray<TWeakObjectPtr<UActorComponent>>& GetPreTickComponents() const { return PreTickComponents; }
+	const TArray<TWeakObjectPtr<UActorComponent>>& GetPostTickComponents() const { return PostTickComponents; }
 	const TArray<FInteractionSearchContext>& GetSearchContexts() const { return SearchContexts; }
 	const TArray<FInteractionSearchResult>& GetSearchResults() const { return SearchResults; }
 
 	bool IsUninjected() const;
-	void InjectToActor(AActor* Actor);
+	void InjectToActor(const UObject* AnimContext);
 	void Uninject();
+
+	static UActorComponent* FindPreTickComponent(const AActor* Actor);
+	static UActorComponent* FindPostTickComponent(const AActor* Actor);
 
 	const FInteractionSearchResult* FindSearchResult(const FInteractionSearchContext& SearchContext) const;
 	void AddSearchContext(const FInteractionSearchContext& SearchContext);
@@ -72,7 +76,7 @@ struct FInteractionIsland
 	void DebugDraw(const FColor& Color = FColor::Red) const;
 
 private:
-	bool GetResult_AnyThread(UObject* AnimInstance, FPoseSearchInteractionBlueprintResult& Result);
+	bool GetResult_AnyThread(UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result);
 
 	struct FPreTickFunction : public FTickFunction
 	{
@@ -89,8 +93,8 @@ private:
 	};
 	FPostTickFunction PostTickFunction;
 
-	TArray<TWeakObjectPtr<UCharacterMovementComponent>> CharacterMovementComponents;
-	TArray<TWeakObjectPtr<USkeletalMeshComponent>> SkeletalMeshComponents;
+	TArray<TWeakObjectPtr<UActorComponent>> PreTickComponents;
+	TArray<TWeakObjectPtr<UActorComponent>> PostTickComponents;
 	
 	// there's one FSearchContext for each search we need to perform (including all the possible roles permutations). Added by UPoseSearchInteractionSubsystem::Tick
 	TArray<FInteractionSearchContext> SearchContexts;
