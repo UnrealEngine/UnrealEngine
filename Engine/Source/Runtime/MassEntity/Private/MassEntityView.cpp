@@ -7,8 +7,9 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassEntityView)
 
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassEntityView
+//-----------------------------------------------------------------------------
 FMassEntityView::FMassEntityView(const FMassArchetypeHandle& ArchetypeHandle, FMassEntityHandle InEntity)
 {
 	Entity = InEntity;

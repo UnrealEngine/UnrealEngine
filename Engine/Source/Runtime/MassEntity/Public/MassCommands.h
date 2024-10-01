@@ -171,9 +171,9 @@ protected:
 	TArray<FMassEntityHandle> TargetEntities;
 };
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // Entity destruction
-
+//-----------------------------------------------------------------------------
 struct FMassCommandDestroyEntities : public FMassBatchedEntityCommand
 {
 	using Super = FMassBatchedEntityCommand;
@@ -194,9 +194,9 @@ protected:
 	}
 };
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // Simple fragment composition change
-
+//-----------------------------------------------------------------------------
 template<EMassCommandCheckTime CheckTime, typename... TTypes>
 struct FMassCommandAddFragmentsInternal : public FMassBatchedEntityCommand
 {
@@ -243,9 +243,9 @@ protected:
 template<typename... TTypes>
 using FMassCommandRemoveFragments = FMassCommandRemoveFragmentsInternal<EMassCommandCheckTime::CompileTimeCheck, TTypes...>;
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // Simple tag composition change
-
+//-----------------------------------------------------------------------------
 struct FMassCommandChangeTags : public FMassBatchedEntityCommand
 {
 	using Super = FMassBatchedEntityCommand;
@@ -332,9 +332,9 @@ struct FMassCommandSwapTagsInternal : public FMassCommandChangeTags
 template<typename TOld, typename TNew>
 using FMassCommandSwapTags = FMassCommandSwapTagsInternal<EMassCommandCheckTime::CompileTimeCheck, TOld, TNew>;
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // Struct Instances adding and setting
-
+//-----------------------------------------------------------------------------
 template<typename... TOthers>
 struct FMassCommandAddFragmentInstances : public FMassBatchedEntityCommand
 {
@@ -523,9 +523,9 @@ protected:
 	TMap<uint32, FPerSharedFragmentsHashData> Data;
 };
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // Commands that really can't know the types at compile time
-
+//-----------------------------------------------------------------------------
 template<EMassCommandOperationType OpType>
 struct FMassDeferredCommand : public FMassBatchedCommand
 {

@@ -4,9 +4,9 @@
 #include "MassArchetypeData.h"
 
 
-//////////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassExecutionContext
-
+//-----------------------------------------------------------------------------
 FMassExecutionContext::FMassExecutionContext(FMassEntityManager& InEntityManager, const float InDeltaTimeSeconds, const bool bInFlushDeferredCommands)
 	: SubsystemAccess(InEntityManager.GetWorld())
 	, DeltaTimeSeconds(InDeltaTimeSeconds)

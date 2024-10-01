@@ -12,8 +12,9 @@
 
 //@TODO: Can add a ReadyToHarvest tag Fragment on when things are ready to harvest, to stop them ticking and signal that we need to create an icon
 
-//////////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // UFarmProcessorBase
+//-----------------------------------------------------------------------------
 UFarmProcessorBase::UFarmProcessorBase()
 	: EntityQuery(*this)
 {
@@ -21,9 +22,9 @@ UFarmProcessorBase::UFarmProcessorBase()
 	bAutoRegisterWithProcessingPhases = false;
 }
 
-//////////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // UFarmWaterProcessor
-
+//-----------------------------------------------------------------------------
 void UFarmWaterProcessor::ConfigureQueries()
 {
 	EntityQuery.AddRequirement<FFarmWaterFragment>(EMassFragmentAccess::ReadWrite);
@@ -44,9 +45,9 @@ void UFarmWaterProcessor::Execute(FMassEntityManager& EntityManager, FMassExecut
 	});
 }
 
-//////////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // UFarmHarvestTimerSystem_Flowers
-
+//-----------------------------------------------------------------------------
 void UFarmHarvestTimerSystem_Flowers::ConfigureQueries()
 {
 	EntityQuery.AddRequirement<FHarvestTimerFragment>(EMassFragmentAccess::ReadWrite);
@@ -80,9 +81,9 @@ void UFarmHarvestTimerSystem_Flowers::Execute(FMassEntityManager& EntityManager,
 	});
 }
 
-//////////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // UFarmHarvestTimerSystem_Crops
-
+//-----------------------------------------------------------------------------
 void UFarmHarvestTimerSystem_Crops::ConfigureQueries()
 {
 	EntityQuery.AddRequirement<FHarvestTimerFragment>(EMassFragmentAccess::ReadWrite);
@@ -109,9 +110,9 @@ void UFarmHarvestTimerSystem_Crops::Execute(FMassEntityManager & EntityManager, 
 	});
 }
 
-//////////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // UFarmHarvestTimerExpired
-
+//-----------------------------------------------------------------------------
 void UFarmHarvestTimerExpired::ConfigureQueries()
 {
 	EntityQuery.AddRequirement<FHarvestTimerFragment>(EMassFragmentAccess::ReadOnly);
@@ -137,9 +138,9 @@ void UFarmHarvestTimerExpired::Execute(FMassEntityManager& EntityManager, FMassE
 	});
 }
 
-//////////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // UFarmHarvestTimerSetIcon
-
+//-----------------------------------------------------------------------------
 void UFarmHarvestTimerSetIcon::ConfigureQueries()
 {
 	EntityQuery.AddRequirement<FFarmGridCellData>(EMassFragmentAccess::ReadOnly);
@@ -178,9 +179,9 @@ void UFarmHarvestTimerSetIcon::Execute(FMassEntityManager& EntityManager, FMassE
 	});
 }
 
-//////////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // ALWFragmentTestFarmPlot
-
+//-----------------------------------------------------------------------------
 AMassEntityTestFarmPlot::AMassEntityTestFarmPlot()
 	: SharedEntityManager(MakeShareable(new FMassEntityManager(this)))
 {

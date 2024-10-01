@@ -58,13 +58,14 @@ void GetCommandStatNames(FMassBatchedCommand& Command, FString*& OutName, FAnsiS
 #endif
 } // UE::Mass::Command
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassBatchedCommand
+//-----------------------------------------------------------------------------
 std::atomic<uint32> FMassBatchedCommand::CommandsCounter;
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassCommandBuffer
-
+//-----------------------------------------------------------------------------
 FMassCommandBuffer::FMassCommandBuffer()
 	: OwnerThreadId(FPlatformTLS::GetCurrentThreadId())
 {	

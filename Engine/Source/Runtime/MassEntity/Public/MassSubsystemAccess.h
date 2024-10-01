@@ -23,9 +23,9 @@ struct MASSENTITY_API FMassSubsystemAccess
 {
 	explicit FMassSubsystemAccess(UWorld* InWorld = nullptr);
 
-	//////////////////////////////////////////////////////////////////////////
+	//-----------------------------------------------------------------------------
 	// Statically-typed subsystems
-
+	//-----------------------------------------------------------------------------
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T* GetMutableSubsystem()
 	{
@@ -65,9 +65,9 @@ struct MASSENTITY_API FMassSubsystemAccess
 		return *InstancePtr;
 	}
 
-	//////////////////////////////////////////////////////////////////////////
+	//-----------------------------------------------------------------------------
 	// UClass-provided subsystems
-
+	//-----------------------------------------------------------------------------
 	template<typename T, typename = typename TEnableIf<TIsDerivedFrom<T, USubsystem>::IsDerived>::Type>
 	T* GetMutableSubsystem(const TSubclassOf<USubsystem> SubsystemClass)
 	{
@@ -107,9 +107,9 @@ struct MASSENTITY_API FMassSubsystemAccess
 		return *InstancePtr;
 	}
 
-	//////////////////////////////////////////////////////////////////////////
+	//-----------------------------------------------------------------------------
 	// remaining API
-
+	//-----------------------------------------------------------------------------
 	bool CacheSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
 	void SetSubsystemRequirements(const FMassSubsystemRequirements& SubsystemRequirements);
 

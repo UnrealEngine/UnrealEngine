@@ -397,8 +397,9 @@ protected:
 	}
 
 public:
-	//////////////////////////////////////////////////////////////////////////
+	//-----------------------------------------------------------------------------
 	// DEPRECATED functions
+	//-----------------------------------------------------------------------------
 
 	template<typename T>
 	UE_DEPRECATED(5.2, "The Get*Subsystem(World) functions have been deprecated. Use the world-less flavor.")

@@ -29,9 +29,9 @@ namespace UE::Mass
 	}
 }
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassArchetypeData
-
+//-----------------------------------------------------------------------------
 FMassArchetypeData::FMassArchetypeData(const FMassArchetypeCreationParams& CreationParams)
 	: NumEntitiesPerChunk(UE::Mass::Private::UninitializedInt32)
 	, EntityListOffsetWithinChunk(UE::Mass::Private::UninitializedInt32)
@@ -1019,9 +1019,9 @@ void FMassArchetypeData::REMOVEME_GetArrayViewForFragmentInChunk(int32 ChunkInde
 	OutNumEntities = Chunk.GetNumInstances();
 }
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassArchetypeData batched api
-
+//-----------------------------------------------------------------------------
 void FMassArchetypeData::BatchAddEntities(TConstArrayView<FMassEntityHandle> Entities, const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TArray<FMassArchetypeEntityCollection::FArchetypeEntityRange>& OutNewRanges)
 {
 	SCOPE_CYCLE_COUNTER(STAT_Mass_ArchetypeBatchAdd);

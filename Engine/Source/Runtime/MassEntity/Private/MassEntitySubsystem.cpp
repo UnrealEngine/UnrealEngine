@@ -35,9 +35,10 @@ namespace UE::Mass::Private
 		};
 	}
 }
-//////////////////////////////////////////////////////////////////////
-// UMassEntitySubsystem
 
+//-----------------------------------------------------------------------------
+// UMassEntitySubsystem
+//-----------------------------------------------------------------------------
 UMassEntitySubsystem::UMassEntitySubsystem()
 	: EntityManager(MakeShareable(new FMassEntityManager(this)))
 {
@@ -90,9 +91,9 @@ void UMassEntitySubsystem::Deinitialize()
 }
 
 #if WITH_MASSENTITY_DEBUG
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // Debug commands
-
+//-----------------------------------------------------------------------------
 FAutoConsoleCommandWithWorldArgsAndOutputDevice GPrintArchetypesCmd(
 	TEXT("EntityManager.PrintArchetypes"),
 	TEXT("Prints information about all archetypes in the current world"),

@@ -99,9 +99,9 @@ namespace UE::Mass
 	};
 
 	
-	//////////////////////////////////////////////////////////////////////
+	//-----------------------------------------------------------------------------
 	// FSingleThreadedEntityStorage
-
+	//-----------------------------------------------------------------------------
 	/**
 	 * This storage backend should be used when the user of MassEntityManager can guarantee
 	 * that all entity management will be done on a single thread.
@@ -147,9 +147,9 @@ namespace UE::Mass
 		TArray<int32> EntityFreeIndexList;
 	};
 
-	//////////////////////////////////////////////////////////////////////
+	//-----------------------------------------------------------------------------
 	// FConcurrentEntityStorage
-
+	//-----------------------------------------------------------------------------
 	/**
 	 * This storage backend allows for entities to be concurrently reserved.  Reserved entities can also
 	 * be concurrently freed.

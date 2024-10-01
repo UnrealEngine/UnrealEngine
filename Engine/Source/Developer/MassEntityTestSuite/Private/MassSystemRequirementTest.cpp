@@ -11,9 +11,9 @@
 
 UE_DISABLE_OPTIMIZATION_SHIP
 
-
-//////////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // Tests
+//----------------------------------------------------------------------------- 
 namespace FMassSystemRequirementTest
 {
 
@@ -40,9 +40,10 @@ struct FSystemRequirementTestBase : FEntityTestBase
 	}
 };	
 
-//////////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // The main point of this specific test is to verify that we're getting the same answers from both
 // FMassEntityQuery and FMassSubsystemAccess.
+//----------------------------------------------------------------------------- 
 struct FGenericSubsystemAccessAPI : FSystemRequirementTestBase
 {
 	virtual bool InstantTest() override

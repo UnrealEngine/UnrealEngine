@@ -6,7 +6,7 @@
 #include "MassCommonFragments.h"
 #include "MassTranslators_BehaviorTree.generated.h"
 
-//////////////////////////////////////////////////////////////////////////
+
 class UBehaviorTreeComponent;
 
 USTRUCT()

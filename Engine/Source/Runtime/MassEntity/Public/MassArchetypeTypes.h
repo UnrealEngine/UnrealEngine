@@ -22,10 +22,9 @@ struct FMassArchetypeHelper;
 typedef TFunction< void(FMassExecutionContext& /*ExecutionContext*/) > FMassExecuteFunction;
 typedef TFunction< bool(const FMassExecutionContext& /*ExecutionContext*/) > FMassChunkConditionFunction;
 
-
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassArchetypeHandle
-
+//-----------------------------------------------------------------------------
 // An opaque handle to an archetype
 struct FMassArchetypeHandle final
 {
@@ -46,10 +45,9 @@ private:
 	friend FMassEntityManager;
 };
 
-
-//////////////////////////////////////////////////////////////////////
-// FMassArchetypeEntityCollection 
-
+//-----------------------------------------------------------------------------
+// FMassArchetypeEntityCollection
+//-----------------------------------------------------------------------------
 /** A struct that converts an arbitrary array of entities of given Archetype into a sequence of continuous
  *  entity chunks. The goal is to have the user create an instance of this struct once and run through a bunch of
  *  systems. The runtime code usually uses FMassArchetypeChunkIterator to iterate on the chunk collection.
@@ -156,9 +154,9 @@ private:
 	FMassGenericPayloadViewSlice PayloadSlice;
 };
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassArchetypeChunkIterator
-
+//-----------------------------------------------------------------------------
 /**
  *  The type used to iterate over given archetype's chunks, be it full, continuous chunks or sparse subchunks. It hides
  *  this details from the rest of the system.
@@ -179,9 +177,9 @@ public:
 	const FMassArchetypeEntityCollection::FArchetypeEntityRange& operator*() const { check(bool(*this)); return EntityRanges[CurrentChunkIndex]; }
 };
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassRawEntityInChunkData
-
+//-----------------------------------------------------------------------------
 struct FMassRawEntityInChunkData 
 {
 	FMassRawEntityInChunkData() = default;
@@ -195,9 +193,9 @@ struct FMassRawEntityInChunkData
 	int32 IndexWithinChunk = INDEX_NONE;
 };
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassQueryRequirementIndicesMapping
-
+//-----------------------------------------------------------------------------
 using FMassFragmentIndicesMapping = TArray<int32, TInlineAllocator<16>>;
 
 struct FMassQueryRequirementIndicesMapping

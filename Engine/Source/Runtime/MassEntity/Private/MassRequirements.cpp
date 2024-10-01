@@ -51,9 +51,9 @@ namespace UE::Mass::Private
 	}
 }
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassSubsystemRequirements
-
+//-----------------------------------------------------------------------------
 void FMassSubsystemRequirements::ExportRequirements(FMassExecutionRequirements& OutRequirements) const
 {
 	OutRequirements.RequiredSubsystems.Read += RequiredConstSubsystems;
@@ -67,9 +67,9 @@ void FMassSubsystemRequirements::Reset()
 	bRequiresGameThreadExecution = false;
 }
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // FMassFragmentRequirements
-
+//-----------------------------------------------------------------------------
 FMassFragmentRequirements::FMassFragmentRequirements(std::initializer_list<UScriptStruct*> InitList)
 {
 	for (const UScriptStruct* FragmentType : InitList)

@@ -64,9 +64,9 @@ struct FMassEditorTickFunction : FTickableEditorObject
 
 } // namespace UE::Mass
 
-//////////////////////////////////////////////////////////////////////
+//-----------------------------------------------------------------------------
 // UMassEntityEditorSubsystem
-
+//-----------------------------------------------------------------------------
 UMassEntityEditorSubsystem::UMassEntityEditorSubsystem()
 	: EntityManager(MakeShareable(new FMassEntityManager(this)))
 	// we explicitly configure FMassProcessingPhaseManager to be in Editor mode since in this context we will not
