@@ -28,7 +28,7 @@
 
 #define DEBUG_USING_CONSOLE	0
 
-static double LastCompileTime = 0.0;
+static double GLastCompileTime = 0.0;
 static int32 GNumProcessedJobs = 0;
 
 enum class EXGEMode
@@ -45,7 +45,7 @@ inline bool IsUsingXGE()
 	return GXGEMode != EXGEMode::None;
 }
 
-static FSCWErrorCode::ECode GFailedErrorCode = FSCWErrorCode::Success;
+static FShaderCompileWorkerDiagnostics GWorkerDiagnostics;
 
 static void OnXGEJobCompleted(const TCHAR* WorkingDirectory)
 {
@@ -89,7 +89,7 @@ inline bool IsUsingUBA()
 
 static inline void ExitWithoutCrash(FSCWErrorCode::ECode ErrorCode, const FString& Message)
 {
-	GFailedErrorCode = ErrorCode;
+	GWorkerDiagnostics.ErrorCode = ErrorCode;
 	FCString::Snprintf(GErrorExceptionDescription, sizeof(GErrorExceptionDescription), TEXT("%s"), *Message);
 	UE_LOG(LogShaders, Fatal, TEXT("%s"), *Message);
 }
@@ -147,7 +147,7 @@ static const TCHAR* GetLocalHostname(int32* OutHostnameLength = nullptr)
 	return *Hostname;
 }
 
-static int64 WriteOutputFileHeader(FArchive& OutputFile, int32 ErrorCode, int32 CallstackLength, const TCHAR* Callstack,
+static int64 WriteOutputFileHeader(FArchive& OutputFile, int32 CallstackLength, const TCHAR* Callstack,
 	int32 ExceptionInfoLength, const TCHAR* ExceptionInfo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(WriteOutputFileHeader);
@@ -161,7 +161,7 @@ static int64 WriteOutputFileHeader(FArchive& OutputFile, int32 ErrorCode, int32 
 	FileSizePosition = OutputFile.Tell();
 	OutputFile << FileSize;
 
-	OutputFile << ErrorCode;
+	OutputFile << GWorkerDiagnostics;
 
 	OutputFile << GNumProcessedJobs;
 
@@ -174,7 +174,7 @@ static int64 WriteOutputFileHeader(FArchive& OutputFile, int32 ErrorCode, int32 
 	const TCHAR* Hostname = GetLocalHostname(&HostnameLength);
 	OutputFile << HostnameLength;
 
-	if (ErrorCode != FSCWErrorCode::Success)
+	if (GWorkerDiagnostics.ErrorCode != FSCWErrorCode::Success)
 	{
 		if (CallstackLength > 0)
 		{
@@ -192,7 +192,7 @@ static int64 WriteOutputFileHeader(FArchive& OutputFile, int32 ErrorCode, int32 
 		}
 
 		// Store available and used physical memory of host machine on OOM error
-		if (ErrorCode == FSCWErrorCode::OutOfMemory)
+		if (GWorkerDiagnostics.ErrorCode == FSCWErrorCode::OutOfMemory)
 		{
 			FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 
@@ -279,11 +279,17 @@ public:
 					break;
 				}
 
+				// Record time since SCW entered the entry point
+				const double BatchProcessStartTime = FPlatformTime::Seconds();
+				GWorkerDiagnostics.BatchPreparationTime = BatchProcessStartTime - (NumberProcessed > 0 ? GLastCompileTime : GWorkerDiagnostics.EntryPointTimestamp);
+				GWorkerDiagnostics.BatchIndex = NumberProcessed;
+
 				UE_LOG(LogShaders, Log, TEXT("Processing shader"));
 
 				ProcessInputFromArchive(InputFilePtr, SingleJobs, PipelineJobs, PipelineJobNames);
 
-				LastCompileTime = FPlatformTime::Seconds();
+				GLastCompileTime = FPlatformTime::Seconds();
+				GWorkerDiagnostics.BatchProcessTime = GLastCompileTime - BatchProcessStartTime;
 
 				// Close the input file.
 				delete InputFilePtr;
@@ -800,9 +806,17 @@ private:
 		TRACE_CPUPROFILER_EVENT_SCOPE(WriteToOutputArchive);
 
 		FArchive& OutputFile = *OutputFilePtr;
-		const int64 FileSizePosition = FSCWErrorCode::IsSet()
-			? WriteOutputFileHeader(OutputFile, FSCWErrorCode::Get(), 0, nullptr, FSCWErrorCode::GetInfo().Len(), *FSCWErrorCode::GetInfo())
-			: WriteOutputFileHeader(OutputFile, FSCWErrorCode::Success, 0, nullptr, 0, nullptr);
+		int64 FileSizePosition = 0;
+		if (FSCWErrorCode::IsSet())
+		{
+			GWorkerDiagnostics.ErrorCode = FSCWErrorCode::Get();
+			FileSizePosition = WriteOutputFileHeader(OutputFile, 0, nullptr, FSCWErrorCode::GetInfo().Len(), *FSCWErrorCode::GetInfo());
+		}
+		else
+		{
+			GWorkerDiagnostics.ErrorCode = FSCWErrorCode::Success;
+			FileSizePosition = WriteOutputFileHeader(OutputFile, 0, nullptr, 0, nullptr);
+		}
 
 		{
 			int32 SingleJobHeader = ShaderCompileWorkerSingleJobHeader;
@@ -865,9 +879,9 @@ private:
 		}
 
 		const double CurrentTime = FPlatformTime::Seconds();
-		if (CurrentTime - LastCompileTime > TimeToLive)
+		if (CurrentTime - GLastCompileTime > TimeToLive)
 		{
-			UE_LOG(LogShaders, Log, TEXT("No jobs found for %f seconds, exiting"), (float)(CurrentTime - LastCompileTime));
+			UE_LOG(LogShaders, Log, TEXT("No jobs found for %f seconds, exiting"), (float)(CurrentTime - GLastCompileTime));
 			FPlatformMisc::RequestExit(false);
 		}
 #else
@@ -906,9 +920,9 @@ private:
 
 			const double CurrentTime = FPlatformTime::Seconds();
 			// If we have been idle for 20 seconds then exit
-			if (CurrentTime - LastCompileTime > TimeToLive)
+			if (CurrentTime - GLastCompileTime > TimeToLive)
 			{
-				UE_LOG(LogShaders, Log, TEXT("No jobs found for %f seconds, exiting"), (float)(CurrentTime - LastCompileTime));
+				UE_LOG(LogShaders, Log, TEXT("No jobs found for %f seconds, exiting"), (float)(CurrentTime - GLastCompileTime));
 				FPlatformMisc::RequestExit(false);
 			}
 		}
@@ -1191,7 +1205,7 @@ static int32 GuardedMain(int32 argc, TCHAR* argv[], FString& CrashOutputFile, bo
 		}
 	}
 
-	LastCompileTime = FPlatformTime::Seconds();
+	GLastCompileTime = FPlatformTime::Seconds();
 
 	if (bDirectMode)
 	{
@@ -1259,22 +1273,21 @@ static int32 GuardedMainWrapper(int32 ArgC, TCHAR* ArgV[], FString& CrashOutputF
 
 			FArchive& OutputFile = *IFileManager::Get().CreateFileWriter(*CrashOutputFile, FILEWRITE_EvenIfReadOnly);
 
-			if (GFailedErrorCode == FSCWErrorCode::Success)
+			if (GWorkerDiagnostics.ErrorCode == FSCWErrorCode::Success)
 			{
 				if (FSCWErrorCode::IsSet())
 				{
 					// Use the value set inside the shader format
-					GFailedErrorCode = FSCWErrorCode::Get();
+					GWorkerDiagnostics.ErrorCode = FSCWErrorCode::Get();
 				}
 				else
 				{
 					// Something else failed before we could set the error code, so mark it as a General Crash
-					GFailedErrorCode = FSCWErrorCode::GeneralCrash;
+					GWorkerDiagnostics.ErrorCode = FSCWErrorCode::GeneralCrash;
 				}
 			}
 
-			int64 FileSizePosition = WriteOutputFileHeader(OutputFile, GFailedErrorCode, ExceptionCallStack.Len(), *ExceptionCallStack,
-				ExceptionMsg.Len(), *ExceptionMsg);
+			int64 FileSizePosition = WriteOutputFileHeader(OutputFile, ExceptionCallStack.Len(), *ExceptionCallStack, ExceptionMsg.Len(), *ExceptionMsg);
 
 			int32 NumBatches = 0;
 			OutputFile << NumBatches;
@@ -1292,7 +1305,7 @@ static int32 GuardedMainWrapper(int32 ArgC, TCHAR* ArgV[], FString& CrashOutputF
 			}
 			else if (GetUbaModule())
 			{
-				ReturnCode = GFailedErrorCode;
+				ReturnCode = GWorkerDiagnostics.ErrorCode;
 			}
 		}
 	}
@@ -1317,6 +1330,9 @@ IMPLEMENT_APPLICATION(ShaderCompileWorker, "ShaderCompileWorker")
 
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
+	// Record timestamp when entry point is entered
+	GWorkerDiagnostics.EntryPointTimestamp = FPlatformTime::Seconds();
+
 	// Redirect for special XGE utilities...
 	extern bool XGEMain(int ArgC, TCHAR* ArgV[], int32& ReturnCode);
 	{

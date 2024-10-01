@@ -30,7 +30,7 @@ typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStrin
 // this is for the protocol, not the data, bump if FShaderCompilerInput/FShaderPreprocessOutput serialization, SerializeWorkerInput or ProcessInputFromArchive changes.
 inline const int32 ShaderCompileWorkerInputVersion = 29;
 // this is for the protocol, not the data, bump if FShaderCompilerOutput or WriteToOutputArchive changes.
-inline const int32 ShaderCompileWorkerOutputVersion = 25;
+inline const int32 ShaderCompileWorkerOutputVersion = 26;
 // this is for the protocol, not the data.
 inline const int32 ShaderCompileWorkerSingleJobHeader = 'S';
 // this is for the protocol, not the data.
@@ -714,6 +714,31 @@ struct FSCWErrorCode
 
 	/** Returns true if the SCW global error code has been set. Equivalent to 'Get() != NotSet'. */
 	static RENDERCORE_API bool IsSet();
+};
+
+/** Serializable structure of diagnostic output from a SCW process. Include error code and timing statistics for the duration of a job batch. */
+struct FShaderCompileWorkerDiagnostics
+{
+	/** Error code return from a ShaderCompileWorker process that terminated abnormally (not for shader syntax/semantic errors). See FSCWErrorCode::ECode for valid values. */
+	int32 ErrorCode = 0;
+
+	/** Timestamp when the ShaderCompileWorker entered the main entry point. */
+	double EntryPointTimestamp = 0.0;
+
+	/** Time in seconds before this batch was being processed. This either starts from when the process launched or since the last batch was finished. */
+	double BatchPreparationTime = 0.0;
+
+	/** Time in seconds it took the ShaderCompileWorker to process the entire job batch. */
+	double BatchProcessTime = 0.0;
+
+	/** Index of the batch that was processed by the same worker process. Helps diagnose how many batches a worker has processed. */
+	int32 BatchIndex = 0;
+
+	friend FArchive& operator<<(FArchive& Ar, FShaderCompileWorkerDiagnostics& Output)
+	{
+		Ar << Output.ErrorCode << Output.EntryPointTimestamp << Output.BatchPreparationTime << Output.BatchProcessTime << Output.BatchIndex;
+		return Ar;
+	}
 };
 
 #if PLATFORM_WINDOWS

@@ -42,6 +42,8 @@ static FAutoConsoleVariableRef CVarShaderCompilerMemoryLimit(
 	TEXT("By default 0, effectively disabling the limitation. If this is non-zero, it must be greater than or equal to 1024 since shader compilation must be granted at least 1024 MiB of memory in total."),
 	ECVF_ReadOnly);
 
+extern bool GShaderCompilerDumpWorkerDiagnostics;
+
 // Configuration to retry shader compile through workers after a worker has been abandoned
 static constexpr int32 GSingleThreadedRunsDisabled = -2;
 static constexpr int32 GSingleThreadedRunsIncreaseFactor = 8;
@@ -73,8 +75,11 @@ static void ApplyWorkerProcessMemoryLimits(const FProcHandle& Process)
 /** Information tracked for each shader compile worker process instance. */
 struct FShaderCompileWorkerInfo
 {
-	/** Process handle of the worker app once launched.  Invalid handle means no process. */
+	/** Process handle of the worker app once launched. Invalid handle means no process. */
 	FProcHandle WorkerProcess;
+
+	/** Process ID of the worker app once launched. Zero means no process. */
+	uint32 WorkerProcessId;
 
 	/** Tracks whether tasks have been issued to the worker. */
 	bool bIssuedTasksToWorker;	
@@ -97,13 +102,18 @@ struct FShaderCompileWorkerInfo
 	/** Jobs that this worker is responsible for compiling. */
 	TArray<FShaderCommonCompileJobPtr> QueuedJobs;
 
+	/** Current batch ID to uniquely identify each batch for diagnostics output. */
+	uint64 QueuedBatchId;
+
 	FShaderCompileWorkerInfo() :
+		WorkerProcessId(0),
 		bIssuedTasksToWorker(false),
 		bLaunchedWorker(false),
 		bComplete(false),
 		bAvailable(true),
 		StartTime(0.0),
-		FinishTime(0.0)
+		FinishTime(0.0),
+		QueuedBatchId(0)
 	{
 	}
 
@@ -264,6 +274,8 @@ uint32 FShaderCompileThreadRunnableBase::Run()
 	return 0;
 }
 
+static std::atomic_uint64_t GLocalShaderCompileBatchCounter = 0;
+
 int32 FShaderCompileThreadRunnable::PullTasksFromQueue()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompileThreadRunnable::PullTasksFromQueue);
@@ -275,6 +287,7 @@ int32 FShaderCompileThreadRunnable::PullTasksFromQueue()
 			WorkerInfo.bIssuedTasksToWorker = false;
 			WorkerInfo.bLaunchedWorker = false;
 			WorkerInfo.StartTime = FPlatformTime::Seconds();
+			WorkerInfo.QueuedBatchId = ++GLocalShaderCompileBatchCounter;
 
 			if (WorkerInfo.FinishTime > 0.0)
 			{
@@ -651,7 +664,7 @@ bool FShaderCompileThreadRunnable::LaunchWorkersIfNeeded()
 				const FString WorkingDirectory = GetWorkingDirectoryForWorker(WorkerIndex, bRelativePath);
 
 				// Store the handle with this thread so that we will know not to launch it again
-				CurrentWorkerInfo.WorkerProcess = Manager->LaunchWorker(WorkingDirectory, Manager->ProcessId, WorkerIndex, GWorkerInputFilename, GWorkerOutputFilename);
+				CurrentWorkerInfo.WorkerProcess = Manager->LaunchWorker(WorkingDirectory, Manager->ProcessId, WorkerIndex, GWorkerInputFilename, GWorkerOutputFilename, &CurrentWorkerInfo.WorkerProcessId);
 				CurrentWorkerInfo.bLaunchedWorker = true;
 
 				// Assign process to job object to monitor the total memory consumption of all SCW processes. Ignore if we only estimate the memory due to partial support in POSIX/Wine.
@@ -718,7 +731,15 @@ int32 FShaderCompileThreadRunnable::ReadAvailableResults()
 				if (TUniquePtr<FArchive> OutputFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*OutputFileNameAndPath, FILEREAD_Silent)))
 				{
 					check(!CurrentWorkerInfo.bComplete);
-					FShaderCompileUtilities::DoReadTaskResults(CurrentWorkerInfo.QueuedJobs, *OutputFile);
+					FShaderCompileWorkerDiagnostics WorkerDiagnostics;
+
+					FShaderCompileUtilities::DoReadTaskResults(CurrentWorkerInfo.QueuedJobs, *OutputFile, GShaderCompilerDumpWorkerDiagnostics ? &WorkerDiagnostics : nullptr);
+
+					if (GShaderCompilerDumpWorkerDiagnostics)
+					{
+						FString BatchLabel = FString::Printf(TEXT("Local-%d"), CurrentWorkerInfo.QueuedBatchId);
+						GShaderCompilerStats->RegisterWorkerDiagnostics(WorkerDiagnostics, MoveTemp(BatchLabel), CurrentWorkerInfo.QueuedJobs.Num(), CurrentWorkerInfo.WorkerProcessId);
+					}
 
 					// Close the output file.
 					OutputFile.Reset();

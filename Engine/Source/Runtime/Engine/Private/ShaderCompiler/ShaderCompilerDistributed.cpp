@@ -43,6 +43,8 @@ namespace DistributedShaderCompilerVariables
 
 }
 
+extern bool GShaderCompilerDumpWorkerDiagnostics;
+
 bool FShaderCompileDistributedThreadRunnable_Interface::IsSupported()
 {
 	//TODO Handle Generic response
@@ -442,9 +444,17 @@ int32 FShaderCompileDistributedThreadRunnable_Interface::CompilingLoop()
 				if (TUniquePtr<FArchive> OutputFileAr = TUniquePtr<FArchive>(IFileManager::Get().CreateFileReader(*Task->OutputFilePath, FILEREAD_Silent)))
 				{
 					bOutputFileReadFailed = false;
-					if (FShaderCompileUtilities::DoReadTaskResults(Task->ShaderJobs, *OutputFileAr) == FSCWErrorCode::Success)
+					FShaderCompileWorkerDiagnostics WorkerDiagnostics;
+					if (FShaderCompileUtilities::DoReadTaskResults(Task->ShaderJobs, *OutputFileAr, GShaderCompilerDumpWorkerDiagnostics ? &WorkerDiagnostics : nullptr) == FSCWErrorCode::Success)
 					{
 						bCompileJobsSucceeded = true;
+
+						if (GShaderCompilerDumpWorkerDiagnostics)
+						{
+							FString BatchLabel = FPaths::GetCleanFilename(Task->InputFilePath);
+							constexpr uint32 UnavailableWorkerId = 0;
+							GShaderCompilerStats->RegisterWorkerDiagnostics(WorkerDiagnostics, MoveTemp(BatchLabel), Task->ShaderJobs.Num(), UnavailableWorkerId);
+						}
 					}
 				}
 			}

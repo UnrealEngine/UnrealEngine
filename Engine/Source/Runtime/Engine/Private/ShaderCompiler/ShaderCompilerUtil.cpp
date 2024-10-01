@@ -766,7 +766,7 @@ struct FSCWOutputFileContext
 
 // Process results from Worker Process.
 // Returns false if reading the tasks failed but we were able to recover from handing a crash report. In this case, all jobs must be submitted/processed again.
-FSCWErrorCode::ECode FShaderCompileUtilities::DoReadTaskResults(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& OutputFile)
+FSCWErrorCode::ECode FShaderCompileUtilities::DoReadTaskResults(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& OutputFile, FShaderCompileWorkerDiagnostics* OutWorkerDiagnostics)
 {
 	FSCWOutputFileContext OutputFileContext(OutputFile);
 
@@ -791,8 +791,13 @@ FSCWErrorCode::ECode FShaderCompileUtilities::DoReadTaskResults(const TArray<FSh
 		ShaderCompileWorkerError::HandleOutputFileCorrupted(*OutputFile.GetArchiveName(), OutputFileContext.FileSize, OutputFile.TotalSize());
 	}
 
-	int32 ErrorCode = 0;
-	OutputFile << ErrorCode;
+	FShaderCompileWorkerDiagnostics WorkerDiagnostics;
+	OutputFile << WorkerDiagnostics;
+
+	if (OutWorkerDiagnostics)
+	{
+		*OutWorkerDiagnostics = WorkerDiagnostics;
+	}
 
 	int32 NumProcessedJobs = 0;
 	OutputFile << NumProcessedJobs;
@@ -806,13 +811,13 @@ FSCWErrorCode::ECode FShaderCompileUtilities::DoReadTaskResults(const TArray<FSh
 	int32 HostnameLength = 0;
 	OutputFile << HostnameLength;
 
-	if (ErrorCode != FSCWErrorCode::Success)
+	if (WorkerDiagnostics.ErrorCode != FSCWErrorCode::Success)
 	{
 		// If worker crashed in a way we were able to recover from, return and expect the compile jobs to be reissued already
-		if (HandleWorkerCrash(QueuedJobs, OutputFile, OutputVersion, OutputFileContext.FileSize, (FSCWErrorCode::ECode)ErrorCode, NumProcessedJobs, CallstackLength, ExceptionInfoLength, HostnameLength))
+		if (HandleWorkerCrash(QueuedJobs, OutputFile, OutputVersion, OutputFileContext.FileSize, (FSCWErrorCode::ECode)WorkerDiagnostics.ErrorCode, NumProcessedJobs, CallstackLength, ExceptionInfoLength, HostnameLength))
 		{
 			FSCWErrorCode::Reset();
-			return (FSCWErrorCode::ECode)ErrorCode;
+			return (FSCWErrorCode::ECode)WorkerDiagnostics.ErrorCode;
 		}
 	}
 

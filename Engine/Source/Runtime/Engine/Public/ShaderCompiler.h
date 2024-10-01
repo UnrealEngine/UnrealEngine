@@ -310,7 +310,7 @@ class FShaderCompileUtilities
 {
 public:
 	static bool DoWriteTasks(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& TransferFile, IDistributedBuildController* BuildDistributionController = nullptr, bool bUseRelativePaths = false, bool bCompressTaskFile = false);
-	static FSCWErrorCode::ECode DoReadTaskResults(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& OutputFile);
+	static FSCWErrorCode::ECode DoReadTaskResults(const TArray<FShaderCommonCompileJobPtr>& QueuedJobs, FArchive& OutputFile, FShaderCompileWorkerDiagnostics* OutWorkerDiagnostics = nullptr);
 
 	/** Execute the specified (single or pipeline) shader compile job. */
 	static void ExecuteShaderCompileJob(FShaderCommonCompileJob& Job);
@@ -762,6 +762,14 @@ public:
 		Distributed
 	};
 
+	struct FWorkerDiagnosticsInfo
+	{
+		FShaderCompileWorkerDiagnostics WorkerDiagnosticsOutput;
+		FString BatchLabel;
+		int32 BatchSize = 0;
+		uint32 WorkerId = 0; // Worker process ID or 0 if it came from a distributed job
+	};
+
 	/** Informs statistics about a time a local ShaderCompileWorker spent idle. */
 	void RegisterLocalWorkerIdleTime(double IdleTime);
 
@@ -780,6 +788,9 @@ public:
 	/** Informs about current distributed build statistics. */
 	void RegisterDistributedBuildStats(const FDistributedBuildStats& InStats);
 
+	/** Informs statistics about a new worker diagnostics for a finished job batch. */
+	void RegisterWorkerDiagnostics(const FShaderCompileWorkerDiagnostics& InDiagnostics, FString&& InBatchLabel, int32 InBatchSize, uint32 InWorkerId);
+
 	ENGINE_API void GatherAnalytics(const FString& BaseName, TArray<FAnalyticsEventAttribute>& Attributes);
 
 private:
@@ -795,6 +806,9 @@ private:
 
 	/** Map of shader names to their compilation timings */
 	TMap<FString, FShaderTimings> ShaderTimings;
+
+	/** Array of diagnostics information per batch. */
+	TArray<FWorkerDiagnosticsInfo> WorkerDiagnostics;
 
 	bool bMultiProcessAggregated = false;
 };
@@ -935,7 +949,7 @@ private:
 	void CalculateNumberOfCompilingThreads(int32 NumberOfCores, int32 NumberOfCoresIncludingHyperthreads);
 
 	/** Launches the worker, returns the launched process handle. */
-	FProcHandle LaunchWorker(const FString& WorkingDirectory, uint32 ProcessId, uint32 ThreadId, const FString& WorkerInputFile, const FString& WorkerOutputFile);
+	FProcHandle LaunchWorker(const FString& WorkingDirectory, uint32 InParentProcessId, uint32 ThreadId, const FString& WorkerInputFile, const FString& WorkerOutputFile, uint32* OutWorkerProcessId = nullptr);
 
 	/** Blocks on completion of the given shader maps. */
 	void BlockOnShaderMapCompletion(const TArray<int32>& ShaderMapIdsToFinishCompiling, TMap<int32, FShaderMapFinalizeResults>& CompiledShaderMaps);
