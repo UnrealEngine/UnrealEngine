@@ -235,4 +235,8 @@ private:
 
 	static FEOSSettings AutoGetSettings();
 	static const FEOSSettings& ManualGetSettings();
+
+	friend class FOnlineSubsystemEOSModule;
+	static void ModuleInit();
+	static void ModuleShutdown();
 };

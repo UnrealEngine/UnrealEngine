@@ -101,6 +101,7 @@ void FOnlineSubsystemEOSModule::StartupModule()
 #if WITH_EOS_SDK
 	// Have to call this as early as possible in order to hook the rendering device
 	FOnlineSubsystemEOS::ModuleInit();
+	UEOSSettings::ModuleInit();
 #endif
 
 #if WITH_EDITOR
@@ -141,6 +142,7 @@ void FOnlineSubsystemEOSModule::ShutdownModule()
 
 #if WITH_EOS_SDK
 	FOnlineSubsystemEOS::ModuleShutdown();
+	UEOSSettings::ModuleShutdown();
 #endif
 
 	FOnlineSubsystemModule& OSS = FModuleManager::GetModuleChecked<FOnlineSubsystemModule>("OnlineSubsystem");
