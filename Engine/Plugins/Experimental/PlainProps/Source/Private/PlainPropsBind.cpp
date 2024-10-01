@@ -357,7 +357,7 @@ static void TranslateScopeIds(TArrayView<FNestedScopeId> Out, FIdIndexerBase& In
 		check(Scope.Outer.IsFlat() || Scope.Outer.AsNested().Idx < OutIdx);
 		FScopeId Outer = Scope.Outer.IsFlat() ? FScopeId(Translate(Scope.Outer.AsFlat(), ToNames)) : FScopeId(Out[Scope.Outer.AsNested().Idx]);
 		FFlatScopeId Inner = Translate(Scope.Inner, ToNames);
-		Out[OutIdx++] = Indexer.NestScope(Outer, Inner).AsNested();
+		Out[OutIdx++] = Indexer.NestFlatScope(Outer, Inner).AsNested();
 	}
 }
 

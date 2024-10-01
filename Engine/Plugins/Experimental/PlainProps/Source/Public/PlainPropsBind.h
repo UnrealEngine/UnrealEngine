@@ -882,6 +882,8 @@ FStructSchemaId BindCustomStructOnce()
 	return Instance.BindId;
 }
 
+inline constexpr FMemberBindType DefaultStructBindType = FMemberBindType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0});
+
 template<class Struct, class CustomBinding, class Runtime>
 FMemberBindType BindMemberStruct(FOptionalSchemaId& OutSchema)
 {
@@ -895,14 +897,14 @@ FMemberBindType BindMemberStruct(FOptionalSchemaId& OutSchema)
 		OutSchema = FOptionalSchemaId(BindCustomStructOnce<Struct, CustomBinding, Runtime>());
 	}
 
-	return FMemberBindType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0});
+	return DefaultStructBindType;
 }
 
 template<typename Struct, class Ids>
 FMemberBindType BindInnermostType(FOptionalSchemaId& OutSchema)
 {
 	OutSchema = FOptionalSchemaId(GetStructBindId<Ids, Struct>());
-	return FMemberBindType(FStructType{EMemberKind::Struct, /* IsDynamic */ 0, /* IsSuper */ 0});
+	return DefaultStructBindType;
 }
 
 template<Arithmetic Type, class Ids>

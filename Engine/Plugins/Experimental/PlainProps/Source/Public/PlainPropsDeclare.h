@@ -32,7 +32,7 @@ struct FEnumDeclaration
 	}
 };
 
-enum class EMemberPresence { RequireAll, AllowSparse };
+enum class EMemberPresence : uint8 { RequireAll, AllowSparse };
 
 struct FStructDeclaration
 {
@@ -41,13 +41,17 @@ struct FStructDeclaration
 	FTypeId					Type;			// Could be removed, might allow declaration dedup among templated types
 	FOptionalStructSchemaId	Super;
 	EMemberPresence			Occupancy;
+	bool					bNamedMembers;
 	uint16					NumMembers;
-	FMemberId				MemberOrder[0];
+	FMemberId				MemberOrder[0]; // Only if bNamedMembers
 
 	TConstArrayView<FMemberId> GetMemberOrder() const
 	{
+		check(bNamedMembers);
 		return MakeArrayView(MemberOrder, NumMembers);
 	}
+
+	inline static constexpr uint16 MaxMembers = 0xFFFF;
 };
 
 // Enum values are stored as integers. Aliased enum values are illegal, including composite flags.
@@ -63,6 +67,7 @@ public:
 	PLAINPROPS_API void								DeclareEnum(FEnumSchemaId DeclId, FTypeId Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy);
 	// Declare struct with ref count 1 or increment it and check that previous declaration matches
 	PLAINPROPS_API void								DeclareStruct(FStructSchemaId DeclId, FTypeId Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super = {});
+	PLAINPROPS_API void								DeclareNumeralStruct(FStructSchemaId DeclId, FTypeId Type, uint16 NumMembers, EMemberPresence Occupancy);
 	
 	void											DropEnum(FEnumSchemaId DeclId)			{ Check(DeclId); DeclaredEnums[DeclId.Idx].Reset(); }
 	void											DropStructRef(FStructSchemaId DeclId);

@@ -122,7 +122,7 @@ FParametricTypeView FParametricTypeIndexer::Resolve(FParametricTypeId Id) const
 
 //////////////////////////////////////////////////////////////////////////
 
-FScopeId FIdIndexerBase::NestScope(FScopeId Outer, FFlatScopeId Inner)
+FScopeId FIdIndexerBase::NestFlatScope(FScopeId Outer, FFlatScopeId Inner)
 {
 	check(Outer);
 	return FScopeId(NestedScopes.Index(Outer, Inner));
@@ -133,7 +133,7 @@ FScopeId FIdIndexerBase::NestReversedScopes(TConstArrayView<FFlatScopeId> Inners
 	FScopeId Out = NoId;
 	for (FFlatScopeId Inner : ReverseIterate(Inners))
 	{
-		Out = Out ? NestScope(Out, Inner) : FScopeId(Inner);
+		Out = Out ? NestFlatScope(Out, Inner) : FScopeId(Inner);
 	}
 
 	return Out;

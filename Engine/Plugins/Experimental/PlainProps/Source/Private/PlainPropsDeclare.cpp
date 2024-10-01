@@ -97,31 +97,43 @@ void CopyItems(T* It, TConstArrayView<T> Items)
 	}
 }
 
-void FDeclarations::DeclareStruct(FStructSchemaId DeclId, FTypeId Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super)
+static void Declare(TArray<TUniquePtr<FStructDeclaration>>& Out, FStructSchemaId DeclId, FTypeId Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super, uint16 NumMembers)
 {
-	if (static_cast<int32>(DeclId.Idx) >= DeclaredStructs.Num())
+	if (static_cast<int32>(DeclId.Idx) >= Out.Num())
 	{
-		DeclaredStructs.SetNum(DeclId.Idx + 1);
+		Out.SetNum(DeclId.Idx + 1);
 	}
 
-	TUniquePtr<FStructDeclaration>& Ptr = DeclaredStructs[DeclId.Idx];
+	TUniquePtr<FStructDeclaration>& Ptr = Out[DeclId.Idx];
 	if (Ptr)
 	{
 		check(DeclId == Ptr->Id);
 		check(Type == Ptr->Type);
 		check(Super == Ptr->Super);
 		check(Occupancy == Ptr->Occupancy);
+		check(NumMembers == Ptr->NumMembers);
 		check(Algo::Compare(MemberOrder, Ptr->GetMemberOrder()));
 
 		Ptr->RefCount++;
 	}
 	else
 	{
-		FStructDeclaration Header{1, DeclId, Type, Super, Occupancy, IntCastChecked<uint16>(MemberOrder.Num())};
+		FStructDeclaration Header{1, DeclId, Type, Super, Occupancy, !MemberOrder.IsEmpty(), NumMembers};
 		void* Data = FMemory::Malloc(sizeof(FStructDeclaration) + MemberOrder.Num() * MemberOrder.GetTypeSize());
 		Ptr.Reset(new (Data) FStructDeclaration(Header));
 		CopyItems(Ptr->MemberOrder, MemberOrder);
 	}
+}
+
+
+void FDeclarations::DeclareStruct(FStructSchemaId DeclId, FTypeId Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super)
+{
+	Declare(/* out */ DeclaredStructs, DeclId, Type, MemberOrder, Occupancy, Super, IntCastChecked<uint16>(MemberOrder.Num()));
+}
+
+void FDeclarations::DeclareNumeralStruct(FStructSchemaId DeclId, FTypeId Type, uint16 NumMembers, EMemberPresence Occupancy)
+{
+	Declare(/* out */ DeclaredStructs, DeclId, Type, {}, Occupancy, NoId, NumMembers);
 }
 
 void FDeclarations::DeclareEnum(FEnumSchemaId Id, FTypeId Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
