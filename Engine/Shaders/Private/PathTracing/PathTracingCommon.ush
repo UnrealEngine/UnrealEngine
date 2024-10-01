@@ -684,6 +684,7 @@ struct FPathTracingPayload : FMinimalPayload
 		return ShadingModelID == SHADINGMODELID_TWOSIDED_FOLIAGE ||
 			   ShadingModelID == SHADINGMODELID_HAIR ||
 			   ShadingModelID == SHADINGMODELID_MEDIUM ||
+			   ShadingModelID == SHADINGMODELID_UNLIT || // Volumetric Directional/Non-Directional
 			   IsMaterialSolidGlass() ||
 			   IsMaterialThinGlass();
 	}

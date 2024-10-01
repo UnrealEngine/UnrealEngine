@@ -32,18 +32,10 @@ PathTracingMaterialSampling.usf: Material sampling functions
 
 float3 EstimateMaterialAlbedo(FPathTracingPayload Payload)
 {
-
-	if (Payload.ShadingModelID == SHADINGMODELID_UNLIT)
-	{
-		// this object does not scatter light
-		return 0;
-	}
 	// TODO: make this more accurate by estimating the directional albedo?
 	float3 Albedo = 0;
 	switch (Payload.ShadingModelID)
 	{
-		case SHADINGMODELID_UNLIT:
-			return 0;
 #if SIMPLIFIED_MATERIAL_SHADER
 		case SHADINGMODELID_TWOSIDED_FOLIAGE:
 			Albedo = Payload.BaseColor + Payload.SubsurfaceColor;
@@ -133,10 +125,6 @@ void AccumulateAlbedoNormal(inout FPathTracingPayload Payload, float3 PathThroug
 	if (PathRoughness >= MaxRoughness)
 	{
 		// no point tracking past a certain roughness
-		return;
-	}
-	if (Payload.ShadingModelID == SHADINGMODELID_UNLIT)
-	{
 		return;
 	}
 	// figure out how much the current path should contribute to the denoiser aovs
@@ -400,6 +388,14 @@ void AdjustPayloadAfterUnpack(inout FPathTracingPayload HitPayload, bool bApplyO
 #else
 	switch (HitPayload.ShadingModelID)
 	{
+		case SHADINGMODELID_UNLIT:
+		{
+			if (bApplyOverrides)
+			{
+				HitPayload.BaseColor  = HitPayload.BaseColor * View.DiffuseOverrideParameter.w + View.DiffuseOverrideParameter.xyz;
+			}
+			break;
+		}
 		case SHADINGMODELID_SUBSURFACE:
 		case SHADINGMODELID_PREINTEGRATED_SKIN:
 		{
@@ -582,8 +578,7 @@ FMaterialSample SampleMaterial(
 	switch (Payload.ShadingModelID)
 	{
 		case SHADINGMODELID_UNLIT:
-			// Nothing to do, material does not scatter light
-			return NullMaterialSample();
+			return Volumetric_SampleMaterial(V_World, Payload, RandSample);
 #if PATHTRACING_SUBSTRATE_PAYLOAD
 		case SHADINGMODELID_SUBSTRATE:
 			if (Payload.HasRefraction())
@@ -641,7 +636,7 @@ FMaterialEval EvalMaterial(
 	switch (Payload.ShadingModelID)
 	{
 		case SHADINGMODELID_UNLIT:
-			break;
+			return Volumetric_EvalMaterial(V_World, L_World, Payload, DiffuseSpecularScale);
 #if PATHTRACING_SUBSTRATE_PAYLOAD
 		case SHADINGMODELID_SUBSTRATE:
 			if (Payload.HasRefraction())
