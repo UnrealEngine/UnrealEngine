@@ -104078,6 +104078,24 @@
     <File Name="Engine/Source/Programs/Shared/EpicGames.Serialization.Tests/CompactBinaryObjects/compact_binary" Hash="846fd812f611c66d6837803b9c421d7a15aed004" />
     <File Name="Engine/Source/Programs/Shared/EpicGames.Tracing.Tests/UnrealInsights/example_trace.decomp.utrace" Hash="a24dba1ce9db7a1109c1869a8d10d35b466c4398" />
     <File Name="Engine/Source/Programs/Shared/EpicGames.UBA/Library.props" Hash="e826b249c721dfc3567fe3d910d23cf8d2f4f4a3" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/ErrorTests/1_parse_phase_fatal_errors.uhttest" Hash="5cd5ffa006ee1956f515c3dd855ce2c4255b6de5" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/ErrorTests/1_parse_phase_non_fatal_errors.uhttest" Hash="449ba3c6da47ec94725337f43758703fbaa67149" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/ErrorTests/2_symbols_phase_non_fatal_errors.uhttest" Hash="34e6d3849f6541837bd41e8809d78af410b84525" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/ErrorTests/3_invalid_check_phase_non_fatal_errors.uhttest" Hash="5728951ef0a1a2175c26da2fd85058797f5df7b6" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/ErrorTests/4_resolve_base_phase_non_fatal_errors.uhttest" Hash="64531bd91f57c2cc40e1333ee60cc740069125d6" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/ErrorTests/5_resolve_property_phase_fatal_errors.uhttest" Hash="65e65c974e35ded1cb73e88c1c98eb06b19b9566" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/ErrorTests/5_resolve_property_phase_non_fatal_errors.uhttest" Hash="a77030fad9acaca93351ae005c3e9e669165100f" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/ErrorTests/6_resolve_final_phase_non_fatal_errors.uhttest" Hash="7321503516300aed6c9d90ae06a120de95e1311e" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/ErrorTests/7_validate_phase_non_fatal_errors.uhttest" Hash="34585bab1f7fcf6698f151c520f3b126443283ee" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/HarnessTests/blank_header_name.uhttest" Hash="cfd6bedfb4e04a1afb8d8ffdf114e151b1e9f086" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/HarnessTests/blank_manifest_name.uhttest" Hash="b9ed5d65fb3c74ae4e606bf3c0e7bcb6fcd1bd1a" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/HarnessTests/duplicate_header_file_name.uhttest" Hash="cad85b9ca492a65898a5b5cad378134187e5df0b" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/HarnessTests/invalid_manifest.uhttest" Hash="d584262f147adc48f3cc7aa7c6e310b95fec83bf" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/HarnessTests/missing_header_file.uhttest" Hash="fd39ca22d4141593821d5aacc4b3cfc26dd27f8a" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/HarnessTests/missing_manifest.uhttest" Hash="7e5d809668af9e4a4877636622115d919b5ea7db" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/HarnessTests/multiple_consoles.uhttest" Hash="5831d0174bc51684662ea025f3dda446a2cb2f14" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/HarnessTests/multiple_manifests.uhttest" Hash="0a3968bcf156b8c5f14af48a825d1fae184dcc8c" />
+    <File Name="Engine/Source/Programs/Shared/UnrealBuildTool.Tests/UHT/SuccessTests/output.uhttest" Hash="690be95086ebcb24dd57056cdbf3e2f5b4031fc8" />
     <File Name="Engine/Source/Programs/Shared/UnrealEngine.csproj.props" Hash="9a58b09be60c6c6596780d1d723797272007b359" />
     <File Name="Engine/Source/Programs/SwitchboardListener/SblCore/NvmlWrapper/Lib/Linux/libNvmlWrapper.a" Hash="989219da185151be2340e1cfbbb490428c7835d7" />
     <File Name="Engine/Source/Programs/SwitchboardListener/SblCore/NvmlWrapper/Lib/Windows/NvmlWrapper.lib" Hash="3d2a95ede9ce2de977c8465962daf2be1078f4b1" />
@@ -104121,24 +104139,6 @@
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/UbaExampleConfig.toml" Hash="2c75ec892a7796173d001b0ce1f95195d5cf6efe" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/Visualizer/Resources/Windows/UbaVisualizer.ico" Hash="4bc9051c732a3e0a6a6e3543f78976e0fc06f254" />
     <File Name="Engine/Source/Programs/UnrealBuildAccelerator/cpp.hint" Hash="8e881d3b2d282a15255f61856f835e169cb7de6e" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/ErrorTests/1_parse_phase_fatal_errors.uhttest" Hash="5cd5ffa006ee1956f515c3dd855ce2c4255b6de5" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/ErrorTests/1_parse_phase_non_fatal_errors.uhttest" Hash="449ba3c6da47ec94725337f43758703fbaa67149" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/ErrorTests/2_symbols_phase_non_fatal_errors.uhttest" Hash="34e6d3849f6541837bd41e8809d78af410b84525" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/ErrorTests/3_invalid_check_phase_non_fatal_errors.uhttest" Hash="5728951ef0a1a2175c26da2fd85058797f5df7b6" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/ErrorTests/4_resolve_base_phase_non_fatal_errors.uhttest" Hash="64531bd91f57c2cc40e1333ee60cc740069125d6" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/ErrorTests/5_resolve_property_phase_fatal_errors.uhttest" Hash="65e65c974e35ded1cb73e88c1c98eb06b19b9566" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/ErrorTests/5_resolve_property_phase_non_fatal_errors.uhttest" Hash="a77030fad9acaca93351ae005c3e9e669165100f" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/ErrorTests/6_resolve_final_phase_non_fatal_errors.uhttest" Hash="7321503516300aed6c9d90ae06a120de95e1311e" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/ErrorTests/7_validate_phase_non_fatal_errors.uhttest" Hash="34585bab1f7fcf6698f151c520f3b126443283ee" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/HarnessTests/blank_header_name.uhttest" Hash="cfd6bedfb4e04a1afb8d8ffdf114e151b1e9f086" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/HarnessTests/blank_manifest_name.uhttest" Hash="b9ed5d65fb3c74ae4e606bf3c0e7bcb6fcd1bd1a" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/HarnessTests/duplicate_header_file_name.uhttest" Hash="cad85b9ca492a65898a5b5cad378134187e5df0b" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/HarnessTests/invalid_manifest.uhttest" Hash="d584262f147adc48f3cc7aa7c6e310b95fec83bf" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/HarnessTests/missing_header_file.uhttest" Hash="fd39ca22d4141593821d5aacc4b3cfc26dd27f8a" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/HarnessTests/missing_manifest.uhttest" Hash="7e5d809668af9e4a4877636622115d919b5ea7db" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/HarnessTests/multiple_consoles.uhttest" Hash="5831d0174bc51684662ea025f3dda446a2cb2f14" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/HarnessTests/multiple_manifests.uhttest" Hash="0a3968bcf156b8c5f14af48a825d1fae184dcc8c" />
-    <File Name="Engine/Source/Programs/UnrealBuildTool.Tests/UHT/SuccessTests/output.uhttest" Hash="690be95086ebcb24dd57056cdbf3e2f5b4031fc8" />
     <File Name="Engine/Source/Programs/UnrealBuildTool/.ubtignore" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Source/Programs/UnrealCloudDDC/Benchmarks/benchmark-suite/vegeta_12.8.4_linux_386.tar" Hash="70956949fbbd3ed42039aad85952ccb009ae0ebb" />
     <File Name="Engine/Source/Programs/UnrealCloudDDC/Composes/nginx.conf" Hash="6ca5cfd8e390eef69b5282d25e55f28434934cf1" />
