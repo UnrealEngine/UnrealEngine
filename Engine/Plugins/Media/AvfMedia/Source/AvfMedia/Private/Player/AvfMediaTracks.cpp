@@ -359,7 +359,7 @@ void FAvfMediaTracks::AppendStats(FString &OutStats) const
 			const FTrack& Track = VideoTracks[TrackIndex];
 
 			OutStats += FString::Printf(TEXT("    %s\n"), *GetTrackDisplayName(EMediaTrackType::Video, TrackIndex).ToString());
-			OutStats += FString::Printf(TEXT("        BitRate: %i\n"), [Track.AssetTrack estimatedDataRate]);
+			OutStats += FString::Printf(TEXT("        BitRate: %i\n"), int([Track.AssetTrack estimatedDataRate]));
 		}
 	}
 }
