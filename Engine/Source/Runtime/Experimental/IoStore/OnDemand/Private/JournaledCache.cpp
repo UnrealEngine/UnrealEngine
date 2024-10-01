@@ -2235,9 +2235,10 @@ void FJournaledCache::Materialize(
 
 	FServiceThread& ServiceThread = FServiceThread::Get();
 
-	uint32 ReadId = ServiceThread.ClaimReadId();
+	uint32 ReadId;
 	{
 		FScopeLock _(&Lock);
+		ReadId = ServiceThread.ClaimReadId();
 		PendingMaterializes.Add(ReadId, { MoveTemp(DoneEvent), &Status });
 	}
 
