@@ -256,8 +256,8 @@ namespace UnrealGameSync
 		bool _updateBuildMetadataPosted;
 		bool _updateReviewsPosted;
 
-		private readonly bool _showReviewerColumn = true;
-		private readonly bool _showPreflightColumn = true;
+		private bool _showReviewerColumn = true;
+		private bool _showPreflightColumn = true;
 
 		private ISet<string> _reviewTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 		private ISet<string> _preflightTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -297,6 +297,9 @@ namespace UnrealGameSync
 			_projectSettings = settings.FindOrAddProjectSettings(openProjectInfo.ProjectInfo, openProjectInfo.WorkspaceSettings, _logger);
 			_hordeClient = serviceProvider.GetService<IHordeClient>();
 
+			_reviewTags.Clear();
+			_preflightTags.Clear();
+
 			ConfigFile projectConfigFile = openProjectInfo.LatestProjectConfigFile;
 			if (projectConfigFile != null)
 			{
@@ -323,26 +326,6 @@ namespace UnrealGameSync
 					}
 				}
 			}
-
-			_showPreflightColumn = _preflightTags.Any() &&_hordeClient != null;
-			
-
-			if (_showPreflightColumn)
-			{
-				BuildListContextMenu_OpenPreflight.Enabled = true;
-			}
-			else
-			{
-				BuildList.Columns.Remove(PreflightColumn);
-				BuildListContextMenu_OpenPreflight.Enabled = false;
-			}
-
-			_showReviewerColumn = _reviewTags.Any();
-			if (!_showReviewerColumn)
-			{
-				BuildList.Columns.Remove(ReviewerColumn);
-			}
-
 
 			DesiredTaskbarState = Tuple.Create(TaskbarState.NoProgress, 0.0f);
 
@@ -551,6 +534,25 @@ namespace UnrealGameSync
 				foreach (ColumnHeader customColumn in _customColumns)
 				{
 					BuildList.Columns.Remove(customColumn);
+				}
+
+				// check the reviewer and preflight columns
+				_showPreflightColumn = _preflightTags.Any() && _hordeClient != null;
+
+				if (_showPreflightColumn)
+				{
+					BuildListContextMenu_OpenPreflight.Enabled = true;
+				}
+				else
+				{
+					BuildList.Columns.Remove(PreflightColumn);
+					BuildListContextMenu_OpenPreflight.Enabled = false;
+				}
+
+				_showReviewerColumn = _reviewTags.Any();
+				if (!_showReviewerColumn)
+				{
+					BuildList.Columns.Remove(ReviewerColumn);
 				}
 
 				Dictionary<string, ColumnHeader> nameToColumn = new Dictionary<string, ColumnHeader>();
