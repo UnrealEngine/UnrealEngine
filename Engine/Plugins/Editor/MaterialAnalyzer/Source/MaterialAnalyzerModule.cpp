@@ -8,8 +8,6 @@
 
 #define LOCTEXT_NAMESPACE "MaterialAnalyzer"
 
-DEFINE_LOG_CATEGORY(MaterialAnalyzer);
-
 static const FName MaterialAnalyzerName("MaterialAnalyzer");
 
 class FMaterialAnalyzerModule : public IModuleInterface
@@ -28,8 +26,6 @@ public:
 	}
 
 	TSharedRef<SDockTab> SpawnMaterialAnalyzerTab(const FSpawnTabArgs& SpawnTabArgs);
-
-protected:
 };
 
 void FMaterialAnalyzerModule::StartupModule()
