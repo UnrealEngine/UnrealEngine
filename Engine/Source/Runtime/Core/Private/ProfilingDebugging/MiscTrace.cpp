@@ -9,7 +9,7 @@
 #include "HAL/PlatformTime.h"
 
 UE_TRACE_CHANNEL(FrameChannel)
-UE_TRACE_CHANNEL(BookmarkChannel)
+UE_TRACE_CHANNEL_DEFINE(BookmarkChannel)
 UE_TRACE_CHANNEL(RegionChannel)
 UE_TRACE_CHANNEL(ScreenshotChannel)
 
