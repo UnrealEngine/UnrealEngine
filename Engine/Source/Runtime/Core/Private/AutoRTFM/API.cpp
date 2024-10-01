@@ -33,6 +33,8 @@ namespace
 
 	int GMemoryValidationLevel = static_cast<int>(GDefaultMemoryValidationLevel);
 
+	bool GAutoRTFMAssertOnError = false;
+
 	void UpdateAutoRTFMRetryTransactionsData()
 	{
 		switch (GAutoRTFMRetryTransactions)
@@ -82,6 +84,13 @@ static FAutoConsoleVariableRef CVarAutoRTFMMemoryValidationLevel(
 	GMemoryValidationLevel,
 	TEXT("Detects potential memory corruption due to writes made both by a transaction and open-code"),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable*) { UpdateAutoRTFMMemoryValidationLevelData(); }),
+	ECVF_Default
+);
+
+static FAutoConsoleVariableRef CVarAutoRTFMAssertOnError(
+	TEXT("AutoRTFMAssertOnError"),
+	GAutoRTFMAssertOnError,
+	TEXT("If true when we hit an AutoRTFM issue assert over ensuring"),
 	ECVF_Default
 );
 
@@ -159,6 +168,15 @@ namespace AutoRTFM
 		{
 #if UE_AUTORTFM
 			return GAutoRTFMEnsureOnAbortByLanguage;
+#else
+			return false;
+#endif
+		}
+
+		bool IsAutoRTFMAssertOnError()
+		{
+#if UE_AUTORTFM
+			return GAutoRTFMAssertOnError;
 #else
 			return false;
 #endif
@@ -332,7 +350,14 @@ AUTORTFM_CORE_API autortfm_status RTFM_autortfm_close(void (*UninstrumentedWork)
 	}
 	else
 	{
-		ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
+		if (ForTheRuntime::IsAutoRTFMAssertOnError())
+		{
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
+		}
+		else
+		{
+			ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
+		}
 		Context->AbortByLanguageAndThrow();
 	}
 
@@ -658,7 +683,14 @@ extern "C" autortfm_status autortfm_close(void (*UninstrumentedWork)(void*), voi
 		}
 		else
 		{
-			ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
+			if (ForTheRuntime::IsAutoRTFMAssertOnError())
+			{
+				UE_LOG(LogAutoRTFM, Fatal, TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
+			}
+			else
+			{
+				ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Could not find function %p '%s' where '%s'."), UninstrumentedWork, *GetFunctionDescription(UninstrumentedWork), ANSI_TO_TCHAR("autortfm_close"));
+			}
 	        Context->AbortByLanguageAndThrow();
 		}
 	}

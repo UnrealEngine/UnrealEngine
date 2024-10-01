@@ -973,6 +973,9 @@ namespace ForTheRuntime
 	// Returns whether the runtime will trigger an ensure on an abort-by-language, or not.
 	UE_AUTORTFM_API bool IsEnsureOnAbortByLanguageEnabled();
 
+	// Returns whether we want to assert or ensure on a Language Error
+	UE_AUTORTFM_API bool IsAutoRTFMAssertOnError();
+
 	// Set whether we should retry transactions.
 	UE_AUTORTFM_API void SetRetryTransaction(EAutoRTFMRetryTransactionState State);
 

@@ -144,11 +144,25 @@ extern "C" UE_AUTORTFM_API void autortfm_llvm_fail(const char* Message)
 {
     if (Message)
     {
-		ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Transaction failing because of language issue '%s'."), ANSI_TO_TCHAR(Message));
+		if (ForTheRuntime::IsAutoRTFMAssertOnError())
+		{
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of language issue '%s'."), ANSI_TO_TCHAR(Message));
+		}
+		else
+		{
+			ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Transaction failing because of language issue '%s'."), ANSI_TO_TCHAR(Message));
+		}
     }
     else
     {
-		ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Transaction failing because of language issue."));
+		if (ForTheRuntime::IsAutoRTFMAssertOnError())
+		{
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of language issue."));
+		}
+		else
+		{
+			ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Transaction failing because of language issue."));
+		}
 	}
 
 	FContext* Context = FContext::Get();
@@ -157,7 +171,14 @@ extern "C" UE_AUTORTFM_API void autortfm_llvm_fail(const char* Message)
 
 extern "C" UE_AUTORTFM_API void autortfm_llvm_missing_function()
 {
-	ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Transaction failing because of missing function."));
+	if (ForTheRuntime::IsAutoRTFMAssertOnError())
+	{
+		UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of missing function."));
+	}
+	else
+	{
+		ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Transaction failing because of missing function."));
+	}
 
 	FContext* Context = FContext::Get();
     Context->AbortByLanguageAndThrow();
