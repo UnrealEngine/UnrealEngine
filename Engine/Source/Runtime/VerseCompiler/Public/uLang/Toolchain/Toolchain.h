@@ -15,6 +15,7 @@
 #include "uLang/Semantics/SemanticProgram.h"
 #include "uLang/Syntax/VstNode.h" // for Vst::Node
 #include "uLang/SourceProject/SourceProject.h"
+#include "uLang/SourceProject/VerseVersion.h"
 #include "uLang/VerseLocalizationGen.h"
 
 namespace uLang
@@ -159,7 +160,11 @@ namespace uLang
          * 3. Post Vst filters
          * 4. Post parse injections (from both toolchain and build context)
          */
-        ECompilerResult ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst, const CUTF8StringView& TextSnippet, const SBuildContext& BuildContext);
+        ECompilerResult ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst,
+                                     const CUTF8StringView& TextSnippet,
+                                     const SBuildContext& BuildContext,
+                                     const uint32_t VerseVersion = Verse::Version::Default,
+                                     const uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest);
 
         /**
          * Run SemanticAnalyzeVst and AssembleProgram on an Vst.

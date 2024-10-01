@@ -2110,6 +2110,11 @@ namespace Verse
             return MinDistance.Node;
         }
 
+        const CAtom* Node::AsAtomNullable() const
+        {
+            return NodeInfos[static_cast<uint8_t>(GetElementType())].bIsCAtom ? static_cast<const CAtom*>(this) : nullptr;
+        }        
+
         const char* CommentTypeToString(Comment::EType Type)
         {
             switch (Type)

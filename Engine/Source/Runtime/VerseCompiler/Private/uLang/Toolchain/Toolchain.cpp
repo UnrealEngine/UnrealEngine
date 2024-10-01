@@ -223,7 +223,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
         VstProject->AppendChild(VstPackage);
 
         // Lambda for processing a single snippet
-        auto ProcessSnippet = [this, &BuildContext, &BuildResults, &SnippetDiagnostics](const TSRef<ISourceSnippet>& SourceSnippet, const TSRef<Verse::Vst::Node>& ParentVstNode)
+        auto ProcessSnippet = [this, &BuildContext, &BuildResults, &SnippetDiagnostics](const TSRef<ISourceSnippet>& SourceSnippet, const TSRef<Verse::Vst::Node>& ParentVstNode, const uint32_t VerseVersion, const uint32_t UploadedAtFNVersion)
         {
             // Do we have a ready-made Vst snippet?
             const uLang::CUTF8String SourceSnippetPath = SourceSnippet->GetPath();
@@ -250,7 +250,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
                     VstSnippet.Emplace(Snippet);
                     SourceSnippet->SetVst(Snippet);
                     ParentVstNode->AppendChild(*VstSnippet);
-                    SnippetBuildResults._CompilerResult = ParseSnippet(*VstSnippet, *Text, BuildContext);
+                    SnippetBuildResults._CompilerResult = ParseSnippet(*VstSnippet, *Text, BuildContext, VerseVersion, UploadedAtFNVersion);
 
                     BuildResults |= SnippetBuildResults;
 
@@ -274,7 +274,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
         if (VstPackage->_Role == ExternalPackageRole && Package._Package->_Digest.IsSet())
         {
             // Just parse the digest of this package
-            ProcessSnippet(Package._Package->_Digest->_Snippet, VstPackage);
+            ProcessSnippet(Package._Package->_Digest->_Snippet, VstPackage, Package._Package->_Digest->_EffectiveVerseVersion, VstPackage->_UploadedAtFNVersion);
 
             // Use the digest's version instead of the source version.
             // This can differ when the digest comes from e.g. cooked content that wasn't created from the local source files.
@@ -286,7 +286,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
             const bool bSortSubmodules = VerseFN::UploadedAtFNVersion::SortSourceSubmodulesLexicographically(VstPackage->_UploadedAtFNVersion);
 
             // Parse the full source of this package
-            auto ProcessModule = [&ProcessSnippet, bSortFiles, bSortSubmodules](const CSourceModule& SourceModule, const TSRef<Verse::Vst::Node>& VstModule, auto& ProcessModule) -> void
+            auto ProcessModule = [&ProcessSnippet, bSortFiles, bSortSubmodules, &VstPackage](const CSourceModule& SourceModule, const TSRef<Verse::Vst::Node>& VstModule, auto& ProcessModule) -> void
             {
                 // Ensure a consistent order for files within the module, which are not added in any particular order.
                 // This makes the few remaining order-dependent behaviors in the compiler deterministic.
@@ -301,7 +301,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
                 // Process source snippets
                 for (const TSRef<ISourceSnippet>& SourceSnippet : SortedSnippets)
                 {
-                    ProcessSnippet(SourceSnippet, VstModule);
+                    ProcessSnippet(SourceSnippet, VstModule, VstPackage->_VerseVersion.Get(Verse::Version::Default), VstPackage->_UploadedAtFNVersion);
                 }
 
                 TSRefArray<CSourceModule> SortedSubmodules = SourceModule._Submodules;
@@ -342,7 +342,11 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
     return BuildResults;
 }
 
-ECompilerResult CToolchain::ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst, const CUTF8StringView& TextSnippet, const SBuildContext& BuildContext)
+ECompilerResult CToolchain::ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>& OutVst,
+                                         const CUTF8StringView& TextSnippet,
+                                         const SBuildContext& BuildContext,
+                                         const uint32_t VerseVersion,
+                                         const uint32_t UploadedAtFNVersion)
 {
     using namespace Private_ToolchainImpl;
     CFloatStateSaveRestore FloatStateScopeGuard;
@@ -350,7 +354,7 @@ ECompilerResult CToolchain::ParseSnippet(const uLang::TSRef<Verse::Vst::Snippet>
 
     if (!IsAbortedCompile(Result))
     {
-        (*_Params.Parser)->ProcessSnippet(OutVst, TextSnippet, BuildContext);
+        (*_Params.Parser)->ProcessSnippet(OutVst, TextSnippet, BuildContext, VerseVersion, UploadedAtFNVersion);
         Result |= ECompilerResult::Compile_RanSyntaxPass;
 
         if (!BuildContext._Diagnostics->HasErrors())

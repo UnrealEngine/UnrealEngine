@@ -72,6 +72,7 @@ ULANG_FORCEINLINE SLocus NullWhence()
 
 namespace Vst
 {
+    class CAtom;
     struct Clause;
     struct Snippet;
     struct Identifier;
@@ -90,14 +91,14 @@ namespace Vst
         Nowhere
     };
 
-#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior) NodeName,
+#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior, IsCAtom) NodeName,
     enum class NodeType : uint8_t
     {
         VERSE_ENUM_VSTNODES(VISIT_VSTNODE)
     };
 #undef VISIT_VSTNODE
 
-#define VISIT_VSTNODE(NodeName, RequiredChildren, Precedence, SupportsManyChildren, ChildDeletionBehavior) {#NodeName, RequiredChildren, Precedence, ESupportsManyChildren::SupportsManyChildren, EChildDeletionBehavior::ChildDeletionBehavior},
+#define VISIT_VSTNODE(NodeName, RequiredChildren, Precedence, SupportsManyChildren, ChildDeletionBehavior, IsCAtom) {#NodeName, RequiredChildren, Precedence, ESupportsManyChildren::SupportsManyChildren, EChildDeletionBehavior::ChildDeletionBehavior, IsCAtom},
     constexpr struct NodeInfo
     {
         const char* FormalName;
@@ -105,6 +106,7 @@ namespace Vst
         int32_t Precedence;
         ESupportsManyChildren SupportsManyChildren;
         EChildDeletionBehavior ChildDeletionBehavior;
+        bool bIsCAtom;
     } NodeInfos[] = {
         VERSE_ENUM_VSTNODES(VISIT_VSTNODE)};
 #undef VISIT_VSTNODE
@@ -366,6 +368,9 @@ namespace Vst
         }
 
         bool IsElementType(NodeType InType) const { return InType == _Type; }
+
+        const CAtom* AsAtomNullable() const;
+
         bool IsChildElementType(int32_t idx, NodeType InType) const { return _Children.Num() > idx && _Children[idx]->IsElementType(InType); }
 
         bool IsError() const { return GetElementType() == NodeType::ParseError; }
@@ -1768,9 +1773,9 @@ namespace Vst
         const Vst::NodeType node_type = node->GetElementType();
         switch (node_type)
         {
-#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior) \
-    case Vst::NodeType::NodeName:                                                                          \
-        return visit_policy.visit(node->As<Vst::NodeName>());                                              \
+#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior, IsCAtom) \
+    case Vst::NodeType::NodeName:                                                                                   \
+        return visit_policy.visit(node->As<Vst::NodeName>());                                                       \
         break;
             VERSE_ENUM_VSTNODES(VISIT_VSTNODE)
 #undef VISIT_VSTNODE
@@ -1781,7 +1786,7 @@ namespace Vst
     }
 
     // Verify all Vst::Node::StaticType are valid
-#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior) static_assert(NodeName::StaticType == NodeType::NodeName, #NodeName "::StaticType must be Vst::NodeType::" #NodeName);
+#define VISIT_VSTNODE(NodeName, RequiredChildren, SupportsManyChildren, Precedence, ChildDeletionBehavior, IsCAtom) static_assert(NodeName::StaticType == NodeType::NodeName, #NodeName "::StaticType must be Vst::NodeType::" #NodeName);
     VERSE_ENUM_VSTNODES(VISIT_VSTNODE)
 #undef VISIT_VSTNODE
 
