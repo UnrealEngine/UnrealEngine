@@ -9,13 +9,6 @@
 class FColorVertexBuffer;
 class FMeshMapBuildData;
 
-struct FPreCulledStaticMeshSection
-{
-	/** Range of vertices and indices used when rendering this section. */
-	uint32 FirstIndex;
-	uint32 NumTriangles;
-};
-
 USTRUCT()
 struct FStaticMeshComponentLODInfo
 {
@@ -42,11 +35,6 @@ struct FStaticMeshComponentLODInfo
 
 	/** Vertex colors to use for this mesh LOD */
 	FColorVertexBuffer* OverrideVertexColors;
-
-	/** Information for each section about what range of PreCulledIndexBuffer to use.  If no preculled index data is available, PreCulledSections will be empty. */
-	TArray<FPreCulledStaticMeshSection> PreCulledSections;
-
-	FRawStaticIndexBuffer PreCulledIndexBuffer;
 
 	/** 
 	 * Owner of this FStaticMeshComponentLODInfo 

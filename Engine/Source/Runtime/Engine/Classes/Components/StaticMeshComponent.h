@@ -739,9 +739,6 @@ public:
 	ENGINE_API void RemoveInstanceVertexColors();
 #endif
 
-	UE_DEPRECATED(4.27, "This function is no longer used")
-	ENGINE_API void UpdatePreCulledData(int32 LODIndex, const TArray<uint32>& PreCulledData, const TArray<int32>& NumTrianglesPerSection);
-
 #if WITH_EDITORONLY_DATA
 	/**
 	*	Sets the value of the SectionIndexPreview flag and reattaches the component as necessary.

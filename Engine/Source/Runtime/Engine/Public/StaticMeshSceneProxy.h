@@ -179,35 +179,21 @@ protected:
 		/** Information about an element of a LOD. */
 		struct FSectionInfo
 		{
-			/** Default constructor. */
-			FSectionInfo()
-				: Material(nullptr)
-			#if WITH_EDITOR
-				, bSelected(false)
-				, HitProxy(nullptr)
-			#endif
-				, FirstPreCulledIndex(0)
-				, NumPreCulledTriangles(-1)
-			{}
-
 			/** The material with which to render this section. */
-			UMaterialInterface* Material;
+			UMaterialInterface* Material = nullptr;
 
 		#if WITH_EDITOR
 			/** True if this section should be rendered as selected (editor only). */
-			bool bSelected;
+			bool bSelected = false;
 
 			/** The editor needs to be able to individual sub-mesh hit detection, so we store a hit proxy on each mesh. */
-			HHitProxy* HitProxy;
+			HHitProxy* HitProxy = nullptr;
 		#endif
 
 		#if WITH_EDITORONLY_DATA
 			// The material index from the component. Used by the texture streaming accuracy viewmodes.
-			int32 MaterialIndex;
+			int32 MaterialIndex = 0;
 		#endif
-
-			int32 FirstPreCulledIndex;
-			int32 NumPreCulledTriangles;
 		};
 
 		/** Per-section information. */
@@ -217,8 +203,6 @@ protected:
 		FColorVertexBuffer* OverrideColorVertexBuffer;
 
 		TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters> OverrideColorVFUniformBuffer;
-
-		const FRawStaticIndexBuffer* PreCulledIndexBuffer;
 
 		/** Initialization constructor. */
 		FLODInfo(const FStaticMeshSceneProxyDesc& InProxyDesc, const FStaticMeshVertexFactoriesArray& InLODVertexFactories, int32 InLODIndex, int32 InClampedMinLOD, bool bLODsShareStaticLighting);

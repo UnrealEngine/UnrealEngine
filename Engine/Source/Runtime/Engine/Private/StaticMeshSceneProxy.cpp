@@ -76,15 +76,6 @@ static FAutoConsoleCommand GToggleShadowIndexBuffersCmd(
 	FConsoleCommandDelegate::CreateStatic(ToggleShadowIndexBuffers)
 	);
 
-static bool GUsePreCulledIndexBuffer = true;
-
-void TogglePreCulledIndexBuffers( UWorld* InWorld )
-{
-	FGlobalComponentRecreateRenderStateContext Context;
-	FlushRenderingCommands();
-	GUsePreCulledIndexBuffer = !GUsePreCulledIndexBuffer;
-}
-
 static bool GStaticMeshComponentBoostPSOPrecachePri = false;
 static FAutoConsoleVariableRef CVarStaticMeshComponentBoostPSOPrecachePri(
 	TEXT("r.PSOPrecache.StaticMeshComponentPSOPrecachePriority"),
@@ -95,10 +86,6 @@ static FAutoConsoleVariableRef CVarStaticMeshComponentBoostPSOPrecachePri(
 	ECVF_Default
 );
 
-FAutoConsoleCommandWithWorld GToggleUsePreCulledIndexBuffersCmd(
-	TEXT("r.TogglePreCulledIndexBuffers"),
-	TEXT("Toggles use of preculled index buffers from the command 'PreCullIndexBuffers'"),
-	FConsoleCommandWithWorldDelegate::CreateStatic(TogglePreCulledIndexBuffers));
 
 static FAutoConsoleCommand GToggleReversedIndexBuffersCmd(
 	TEXT("ToggleReversedIndexBuffers"),
@@ -1009,7 +996,7 @@ uint32 FStaticMeshSceneProxy::SetMeshElementGeometrySource(
 	int32 SectionIndex,
 	bool bWireframe,
 	bool bUseReversedIndices,
-	bool bAllowPreCulledIndices,
+	bool bAllowPreCulledIndices, // unused
 	const FVertexFactory* VertexFactory,
 	FMeshBatch& OutMeshBatch) const
 {
@@ -1027,9 +1014,6 @@ uint32 FStaticMeshSceneProxy::SetMeshElementGeometrySource(
 	FMeshBatchElement& OutMeshBatchElement = OutMeshBatch.Elements[0];
 	uint32 NumPrimitives = 0;
 
-	const bool bHasPreculledTriangles = LODInfo.Sections[SectionIndex].NumPreCulledTriangles >= 0;
-	const bool bUsePreculledIndices = bAllowPreCulledIndices && GUsePreCulledIndexBuffer && bHasPreculledTriangles;
-
 	if (bWireframe)
 	{
 		if (LODModel.AdditionalIndexBuffers && LODModel.AdditionalIndexBuffers->WireframeIndexBuffer.IsInitialized())
@@ -1043,18 +1027,9 @@ uint32 FStaticMeshSceneProxy::SetMeshElementGeometrySource(
 		{
 			OutMeshBatch.Type = PT_TriangleList;
 
-			if (bUsePreculledIndices)
-			{
-				OutMeshBatchElement.IndexBuffer = LODInfo.PreCulledIndexBuffer;
-				OutMeshBatchElement.FirstIndex = 0;
-				NumPrimitives = LODInfo.PreCulledIndexBuffer->GetNumIndices() / 3;
-			}
-			else
-			{
-				OutMeshBatchElement.FirstIndex = 0;
-				OutMeshBatchElement.IndexBuffer = &LODModel.IndexBuffer;
-				NumPrimitives = LODModel.IndexBuffer.GetNumIndices() / 3;
-			}
+			OutMeshBatchElement.FirstIndex = 0;
+			OutMeshBatchElement.IndexBuffer = &LODModel.IndexBuffer;
+			NumPrimitives = LODModel.IndexBuffer.GetNumIndices() / 3;
 
 			OutMeshBatch.bWireframe = true;
 			OutMeshBatch.bDisableBackfaceCulling = true;
@@ -1064,18 +1039,9 @@ uint32 FStaticMeshSceneProxy::SetMeshElementGeometrySource(
 	{
 		OutMeshBatch.Type = PT_TriangleList;
 
-		if (bUsePreculledIndices)
-		{
-			OutMeshBatchElement.IndexBuffer = LODInfo.PreCulledIndexBuffer;
-			OutMeshBatchElement.FirstIndex = SectionInfo.FirstPreCulledIndex;
-			NumPrimitives = SectionInfo.NumPreCulledTriangles;
-		}
-		else
-		{
-			OutMeshBatchElement.IndexBuffer = bUseReversedIndices ? &LODModel.AdditionalIndexBuffers->ReversedIndexBuffer : &LODModel.IndexBuffer;
-			OutMeshBatchElement.FirstIndex = Section.FirstIndex;
-			NumPrimitives = Section.NumTriangles;
-		}
+		OutMeshBatchElement.IndexBuffer = bUseReversedIndices ? &LODModel.AdditionalIndexBuffers->ReversedIndexBuffer : &LODModel.IndexBuffer;
+		OutMeshBatchElement.FirstIndex = Section.FirstIndex;
+		NumPrimitives = Section.NumTriangles;
 	}
 
 	OutMeshBatchElement.NumPrimitives = NumPrimitives;
@@ -2175,7 +2141,6 @@ bool FStaticMeshSceneProxy::HasDynamicIndirectShadowCasterRepresentation() const
 FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InProxyDesc, const FStaticMeshVertexFactoriesArray& InLODVertexFactories, int32 LODIndex, int32 InClampedMinLOD, bool bLODsShareStaticLighting)
 	: FLightCacheInterface()
 	, OverrideColorVertexBuffer(nullptr)
-	, PreCulledIndexBuffer(nullptr)
 	, bUsesMeshModifyingMaterials(false)
 {
 	const auto FeatureLevel =  InProxyDesc.GetWorld()->GetFeatureLevel();
@@ -2233,8 +2198,6 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 			}
 		}
 		
-		PreCulledIndexBuffer = &ComponentLODInfo.PreCulledIndexBuffer;
-
 		// Initialize this LOD's overridden vertex colors, if it has any
 		if( ComponentLODInfo.OverrideVertexColors )
 		{
@@ -2338,17 +2301,6 @@ FStaticMeshSceneProxy::FLODInfo::FLODInfo(const FStaticMeshSceneProxyDesc& InPro
 			}
 		}
 #endif
-
-		if (LODIndex < InProxyDesc.LODData.Num())
-		{
-			const FStaticMeshComponentLODInfo& ComponentLODInfo = InProxyDesc.LODData[LODIndex];
-
-			if (SectionIndex < ComponentLODInfo.PreCulledSections.Num())
-			{
-				SectionInfo.FirstPreCulledIndex = ComponentLODInfo.PreCulledSections[SectionIndex].FirstIndex;
-				SectionInfo.NumPreCulledTriangles = ComponentLODInfo.PreCulledSections[SectionIndex].NumTriangles;
-			}
-		}
 
 		// Store the element info.
 		Sections.Add(SectionInfo);
