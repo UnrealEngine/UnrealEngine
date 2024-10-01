@@ -117,7 +117,17 @@ FName FContentBrowserItemData::GetInvariantPath() const
 	{
 		return Internal;
 	}
-	return VirtualPath; // None or a useful path
+	else if (!VirtualPath.IsNone())
+	{
+		if (UContentBrowserDataSource* DataSource = OwnerDataSource.Get())
+		{
+			FName ConvertedPath;
+			DataSource->TryConvertVirtualPath(VirtualPath, ConvertedPath);
+			return ConvertedPath;
+		}
+	}
+
+	return VirtualPath;
 }
 
 FName FContentBrowserItemData::GetInternalPath() const

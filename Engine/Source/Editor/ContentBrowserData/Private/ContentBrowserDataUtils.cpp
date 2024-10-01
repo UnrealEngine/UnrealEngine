@@ -4,6 +4,9 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "Containers/StringView.h"
+#include "ContentBrowserDataSubsystem.h"
+#include "Editor.h"
+#include "IContentBrowserDataModule.h"
 #include "Interfaces/IPluginManager.h"
 #include "Internationalization/Internationalization.h"
 #include "Math/UnrealMathSSE.h"
@@ -201,6 +204,11 @@ bool ContentBrowserDataUtils::PathPassesAttributeFilter(const FStringView InPath
 
 FText ContentBrowserDataUtils::GetFolderItemDisplayNameOverride(const FName InFolderPath, const FString& InFolderItemName, const bool bIsClassesFolder, const bool bIsCookedPath)
 {
+	if (InFolderItemName.IsEmpty())
+	{
+		return FText::GetEmpty();
+	}
+
 	FText FolderDisplayNameOverride;
 
 	if (!bIsClassesFolder)
@@ -239,39 +247,68 @@ FText ContentBrowserDataUtils::GetFolderItemDisplayNameOverride(const FName InFo
 					TopLevelFolderName.RightChopInline(ClassesPrefix.Len());
 				}
 			}
-
-			TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TopLevelFolderName);
-
-			FString OverrideName;
-			if (GetDefault<UContentBrowserSettings>()->bDisplayFriendlyNameForPluginFolders && Plugin && Plugin->GetFriendlyName().Len() > 0)
+			
+			// If we're using the Verse path of the plugin in the content browser, don't modify it's folder name
+			const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TopLevelFolderName);
+			if (Plugin)
 			{
-				OverrideName = Plugin->GetFriendlyName();
-			}
-			if (OverrideName.IsEmpty())
-			{
-				OverrideName = TopLevelFolderName;
-			}
-
-			if (bIsClassesFolder)
-			{
-				FolderDisplayNameOverride = FText::Format(LOCTEXT("ClassFolderDisplayNameFmt", "{0} C++ Classes"), FText::AsCultureInvariant(OverrideName));
-			}
-			else
-			{
-				bool bDisplayContentFolderSuffix = GetDefault<UContentBrowserSettings>()->bDisplayContentFolderSuffix;
-				if (bDisplayContentFolderSuffix && Plugin && Plugin->GetDescriptor().Modules.Num() == 0 && bIsCookedPath)
+				UContentBrowserDataSubsystem* ContentBrowser = IContentBrowserDataModule::Get().GetSubsystem();
+				if (ContentBrowser && ContentBrowser->UsePluginVersePath(Plugin.ToSharedRef()))
 				{
-					// Exclude the content suffix for plugins that only contain cooked content and have no C++ modules
-					bDisplayContentFolderSuffix = false;
+				#if 0
+					// @fixme The semantically correct thing to do would be this:
+					FolderDisplayNameOverride = FText::FromString(FPaths::GetPathLeaf(Plugin->GetVersePath()));
+				#else
+					// However we have an issue with multi-plugin projects to solve first
+					// The root module/plugin uses the project Verse path
+					// Non-root modules are "faking" their Verse path this way: /owner@domain.com/project/module
+					// It's semantically invalid in Verse because that module isn't actually a sub-module of the root module
+					// This creates problems in the content browser: the root plugin being an actual folder, the virtual path 
+					// of other plugins cannot be start with it (i.e. we can't mix real folder hierarchies with virtual path hierarchies)
+					// Another reason to fix this is to support "namespaces" in a project Verse paths such as: 
+					// /owner@domain/purely/organizational/structure/project
+					const FStringView VersePath = Plugin->GetVersePath();
+					const int32 VersePathDomainLen = FPathViews::GetMountPointNameFromPath(VersePath, /*bOutHadClassesPrefix=*/nullptr, /*bInWithoutSlashes=*/false).Len() + 1;
+					FString VersePathRemainder(VersePath.RightChop(VersePathDomainLen));
+					VersePathRemainder.ReplaceInline(TEXT("/"), TEXT(" / "));
+					FolderDisplayNameOverride = FText::FromString(MoveTemp(VersePathRemainder));
+				#endif
+				}
+			}
+
+			if (FolderDisplayNameOverride.IsEmpty())
+			{
+				FString OverrideName;
+				if (GetDefault<UContentBrowserSettings>()->bDisplayFriendlyNameForPluginFolders && Plugin && Plugin->GetFriendlyName().Len() > 0)
+				{
+					OverrideName = Plugin->GetFriendlyName();
+				}
+				if (OverrideName.IsEmpty())
+				{
+					OverrideName = TopLevelFolderName;
 				}
 
-				if (bDisplayContentFolderSuffix)
+				if (bIsClassesFolder)
 				{
-					FolderDisplayNameOverride = FText::Format(LOCTEXT("ContentFolderDisplayNameFmt", "{0} Content"), FText::AsCultureInvariant(OverrideName));
+					FolderDisplayNameOverride = FText::Format(LOCTEXT("ClassFolderDisplayNameFmt", "{0} C++ Classes"), FText::AsCultureInvariant(OverrideName));
 				}
 				else
 				{
-					FolderDisplayNameOverride = FText::AsCultureInvariant(OverrideName);
+					bool bDisplayContentFolderSuffix = GetDefault<UContentBrowserSettings>()->bDisplayContentFolderSuffix;
+					if (bDisplayContentFolderSuffix && Plugin && Plugin->GetDescriptor().Modules.Num() == 0 && bIsCookedPath)
+					{
+						// Exclude the content suffix for plugins that only contain cooked content and have no C++ modules
+						bDisplayContentFolderSuffix = false;
+					}
+
+					if (bDisplayContentFolderSuffix)
+					{
+						FolderDisplayNameOverride = FText::Format(LOCTEXT("ContentFolderDisplayNameFmt", "{0} Content"), FText::AsCultureInvariant(OverrideName));
+					}
+					else
+					{
+						FolderDisplayNameOverride = FText::AsCultureInvariant(OverrideName);
+					}
 				}
 			}
 		}

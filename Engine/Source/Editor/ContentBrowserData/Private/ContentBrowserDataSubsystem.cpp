@@ -24,6 +24,7 @@
 #include "Settings/ContentBrowserSettings.h"
 #include "Stats/Stats.h"
 #include "Stats/Stats2.h"
+#include "String/RemoveFrom.h"
 #include "Templates/Function.h"
 #include "Templates/Less.h"
 #include "Templates/SharedPointer.h"
@@ -933,6 +934,53 @@ void UContentBrowserDataSubsystem::ConvertInternalPathToVirtual(const FStringVie
 		}
 	}
 
+	TOptional<FStringView> MountPointOptional;
+	auto GetMountPoint = [&MountPointOptional, InPath]()
+	{
+		if (!MountPointOptional.IsSet())
+		{
+			MountPointOptional = FPathViews::GetMountPointNameFromPath(InPath);
+		}
+		return MountPointOptional.GetValue();
+	};
+
+	TOptional<TSharedPtr<IPlugin>> PluginOptional;
+	auto GetPlugin = [&PluginOptional, GetMountPoint]()
+	{
+		if (!PluginOptional.IsSet())
+		{
+			PluginOptional = IPluginManager::Get().FindPlugin(GetMountPoint());
+		}
+		return PluginOptional.GetValue();
+	};
+
+	if (UsePluginVersePathDelegate.IsBound())
+	{
+		if (const TSharedPtr<IPlugin> Plugin = GetPlugin())
+		{
+			if (UsePluginVersePath(Plugin.ToSharedRef()))
+			{
+			#if 0
+				// @fixme The semantically correct thing to do would be this:
+				OutPath.Append(FPathViews::GetPath(UE::String::RemoveFromEnd(FStringView(Plugin->GetVersePath()), TEXTVIEW("/"))));
+			#else
+				// However we have an issue with multi-plugin projects to solve first
+				// The root module/plugin uses the project Verse path
+				// Non-root modules are "faking" their Verse path this way: /owner@domain.com/project/module
+				// It's semantically invalid in Verse because that module isn't actually a sub-module of the root module
+				// This creates problems in the content browser: the root plugin being an actual folder, the virtual path 
+				// of other plugins cannot be start with it (i.e. we can't mix real folder hierarchies with virtual path hierarchies)
+				// Another reason to fix this is to support "namespaces" in a project Verse paths such as: 
+				// /owner@domain/purely/organizational/structure/project
+				OutPath.AppendChar(TCHAR('/'));
+				OutPath.Append(FPathViews::GetMountPointNameFromPath(FStringView(Plugin->GetVersePath())));
+			#endif
+				OutPath.Append(InPath.GetData(), InPath.Len());
+				return;
+			}
+		}
+	}
+
 	if (GetDefault<UContentBrowserSettings>()->bOrganizeFolders && InPath.Len() > 1)
 	{
 		if (GenerateVirtualPathPrefixDelegate.IsBound())
@@ -941,9 +989,7 @@ void UContentBrowserDataSubsystem::ConvertInternalPathToVirtual(const FStringVie
 		}
 		else
 		{
-			const FStringView MountPointStringView = FPathViews::GetMountPointNameFromPath(InPath);
-
-			if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(MountPointStringView))
+			if (TSharedPtr<IPlugin> Plugin = GetPlugin())
 			{
 				if (Plugin->GetLoadedFrom() == EPluginLoadedFrom::Engine)
 				{
@@ -974,7 +1020,7 @@ void UContentBrowserDataSubsystem::ConvertInternalPathToVirtual(const FStringVie
 					}
 				}
 			}
-			else if (MountPointStringView.Equals(TEXT("Engine")))
+			else if (GetMountPoint().Equals(TEXT("Engine")))
 			{
 				OutPath.Append(TEXT("/EngineData"));
 			}
@@ -1028,6 +1074,27 @@ void UContentBrowserDataSubsystem::SetGenerateVirtualPathPrefixDelegate(const FC
 FContentBrowserGenerateVirtualPathDelegate& UContentBrowserDataSubsystem::OnGenerateVirtualPathPrefix()
 {
 	return GenerateVirtualPathPrefixDelegate;
+}
+
+bool UContentBrowserDataSubsystem::UsePluginVersePath(const TSharedRef<IPlugin>& Plugin)
+{
+	if (UsePluginVersePathDelegate.IsBound() && !Plugin->GetVersePath().IsEmpty())
+	{
+		return UsePluginVersePathDelegate.Execute(Plugin);
+	}
+	return false;
+}
+
+void UContentBrowserDataSubsystem::SetUsePluginVersePathDelegate(FContentBrowserUsePluginVersePathDelegate InDelegate)
+{
+	UsePluginVersePathDelegate = MoveTemp(InDelegate);
+	SetVirtualPathTreeNeedsRebuild();
+	RefreshVirtualPathTreeIfNeeded();
+}
+
+FContentBrowserUsePluginVersePathDelegate& UContentBrowserDataSubsystem::GetUsePluginVersePathDelegate()
+{
+	return UsePluginVersePathDelegate;
 }
 
 const FString& UContentBrowserDataSubsystem::GetAllFolderPrefix() const

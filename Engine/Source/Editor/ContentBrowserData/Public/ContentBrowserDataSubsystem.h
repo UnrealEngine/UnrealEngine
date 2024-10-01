@@ -31,6 +31,7 @@
 
 class FSubsystemCollectionBase;
 class FText;
+class IPlugin;
 class UContentBrowserDataSource;
 class UObject;
 struct FAssetData;
@@ -76,6 +77,9 @@ DECLARE_MULTICAST_DELEGATE(FOnContentBrowserItemDataDiscoveryComplete);
 
 /** Called when generating a virtual path, allows customization of how a virtual path is generated. */
 DECLARE_DELEGATE_TwoParams(FContentBrowserGenerateVirtualPathDelegate, const FStringView, FStringBuilderBase&);
+
+/** Called to check whether the plugin VersePath should be its path in the content browser, if it has one */
+DECLARE_DELEGATE_RetVal_OneParam(bool, FContentBrowserUsePluginVersePathDelegate, const TSharedRef<IPlugin>&);
 
 /** Internal - Filter data used to inject dummy items for the path down to the mount root of each data source */
 USTRUCT()
@@ -368,6 +372,21 @@ public:
 	FContentBrowserGenerateVirtualPathDelegate& OnGenerateVirtualPathPrefix();
 
 	/**
+	 * Return whether the plugin VersePath should be its path in the content browser, if it has one
+	 */
+	bool UsePluginVersePath(const TSharedRef<IPlugin>& Plugin);
+
+	/**
+	 * Set delegate to check whether the plugin VersePath should be its path in the content browser, if it has one
+	 */
+	void SetUsePluginVersePathDelegate(FContentBrowserUsePluginVersePathDelegate InDelegate);
+
+	/**
+	 * Delegate to check whether the plugin VersePath should be its path in the content browser, if it has one
+	 */
+	FContentBrowserUsePluginVersePathDelegate& GetUsePluginVersePathDelegate();
+
+	/**
 	 * Prefix to use when generating virtual paths and "Show All Folder" option is enabled
 	 */
 	const FString& GetAllFolderPrefix() const;
@@ -528,6 +547,11 @@ private:
 	 * Generates an optional virtual path prefix for a given internal path
 	 */
 	FContentBrowserGenerateVirtualPathDelegate GenerateVirtualPathPrefixDelegate;
+
+	/**
+	 * Delegate to check whether the plugin VersePath should be its path in the content browser, if it has one
+	 */
+	FContentBrowserUsePluginVersePathDelegate UsePluginVersePathDelegate;
 
 	/**
 	 * Optional array of invariant paths to use when sorting
