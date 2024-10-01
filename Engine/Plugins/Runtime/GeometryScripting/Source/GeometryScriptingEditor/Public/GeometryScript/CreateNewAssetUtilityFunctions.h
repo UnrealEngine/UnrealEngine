@@ -131,7 +131,24 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ExpandEnumAsExecs = "Outcome"))
+	/**
+	 * Create a new Volume from a Dynamic Mesh, in the same world as the calling blueprint.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ExpandEnumAsExecs = "Outcome", DisplayName = "Create New Volume From Mesh", WorldContext = "WorldContextObject"))
+	static UPARAM(DisplayName = "Volume Actor") AVolume*
+	CreateNewVolumeFromMesh_WorldContext(
+		UObject* WorldContextObject,
+		UDynamicMesh* FromDynamicMesh,
+		FTransform ActorTransform,
+		FString BaseActorName,
+		FGeometryScriptCreateNewVolumeFromMeshOptions Options,
+		EGeometryScriptOutcomePins& Outcome,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Create a new Volume from a Dynamic Mesh, in the specified world.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|AssetManagement", meta = (ExpandEnumAsExecs = "Outcome", DisplayName = "Create New Volume From Mesh In Target World"))
 	static UPARAM(DisplayName = "Volume Actor") AVolume* 
 	CreateNewVolumeFromMesh(
 		UDynamicMesh* FromDynamicMesh, 

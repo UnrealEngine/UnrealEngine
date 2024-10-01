@@ -8,6 +8,7 @@
 #include "DynamicMesh/MeshBones.h"
 #include "UDynamicMesh.h"
 
+#include "Engine/Engine.h" // for GEngine
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -163,7 +164,26 @@ AVolume* UGeometryScriptLibrary_CreateNewAssetFunctions::CreateNewVolumeFromMesh
 }
 
 
-
+AVolume* UGeometryScriptLibrary_CreateNewAssetFunctions::CreateNewVolumeFromMesh_WorldContext(
+	UObject* WorldContextObject,
+	UDynamicMesh* FromDynamicMesh,
+	FTransform ActorTransform,
+	FString BaseActorName,
+	FGeometryScriptCreateNewVolumeFromMeshOptions Options,
+	EGeometryScriptOutcomePins& Outcome,
+	UGeometryScriptDebug* Debug)
+{
+	if (!GEngine)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("CreateNewVolumeFromMesh_NoEngine", "CreateNewVolumeFromMesh: Engine is not available. Cannot get world context object"));
+		return nullptr;
+	}
+	if (UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull))
+	{
+		return CreateNewVolumeFromMesh(FromDynamicMesh, World, ActorTransform, BaseActorName, Options, Outcome, Debug);
+	}
+	return nullptr;
+}
 
 
 
