@@ -9,9 +9,3 @@ TSubclassOf<UStateTreeSchema> UStateTreeAIComponent::GetSchema() const
 {
 	return UStateTreeAIComponentSchema::StaticClass();
 }
-
-bool UStateTreeAIComponent::SetContextRequirements(FStateTreeExecutionContext& Context, bool bLogErrors /*= false*/)
-{
-	Context.SetCollectExternalDataCallback(FOnCollectStateTreeExternalData::CreateUObject(this, &UStateTreeAIComponent::CollectExternalData));
-	return UStateTreeAIComponentSchema::SetContextRequirements(*this, Context, bLogErrors);
-}

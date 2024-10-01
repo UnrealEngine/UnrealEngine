@@ -9,6 +9,11 @@
 #include "StateTreeExecutionContext.h"
 #include "Tasks/StateTreeAITask.h"
 
+namespace UE::GameplayStateTree::Private
+{
+	static FLazyName Name_AIController = "AIController";
+}
+
 UStateTreeAIComponentSchema::UStateTreeAIComponentSchema(const FObjectInitializer& ObjectInitializer /*= FObjectInitializer::Get()*/)
 	: AIControllerClass(AAIController::StaticClass())
 {
@@ -16,7 +21,7 @@ UStateTreeAIComponentSchema::UStateTreeAIComponentSchema(const FObjectInitialize
 	// Make the Actor a pawn by default so it binds to the controlled pawn instead of the AIController.
 	ContextActorClass = APawn::StaticClass();
 	ContextDataDescs[0].Struct = ContextActorClass.Get();
-	ContextDataDescs.Emplace(TEXT("AIController"), AIControllerClass.Get(), FGuid(0xEDB3CD97, 0x95F94E0A, 0xBD15207B, 0x98645CDC));
+	ContextDataDescs.Emplace(UE::GameplayStateTree::Private::Name_AIController, AIControllerClass.Get(), FGuid(0xEDB3CD97, 0x95F94E0A, 0xBD15207B, 0x98645CDC));
 }
 
 void UStateTreeAIComponentSchema::PostLoad()
@@ -32,17 +37,12 @@ bool UStateTreeAIComponentSchema::IsStructAllowed(const UScriptStruct* InScriptS
 		|| InScriptStruct->IsChildOf(FStateTreeAIConditionBase::StaticStruct());
 }
 
-bool UStateTreeAIComponentSchema::SetContextRequirements(UBrainComponent& BrainComponent, FStateTreeExecutionContext& Context, bool bLogErrors /*= false*/)
+void UStateTreeAIComponentSchema::SetContextData(FContextDataSetter& ContextDataSetter, bool bLogErrors) const
 {
-	if (!Context.IsValid())
-	{
-		return false;
-	}
+	const FName AIControllerName = UE::GameplayStateTree::Private::Name_AIController;
+	ContextDataSetter.SetContextDataByName(AIControllerName, FStateTreeDataView(ContextDataSetter.GetComponent()->GetAIOwner()));
 
-	const FName AIControllerName(TEXT("AIController"));
-	Context.SetContextDataByName(AIControllerName, FStateTreeDataView(BrainComponent.GetAIOwner()));
-
-	return Super::SetContextRequirements(BrainComponent, Context, bLogErrors);
+	Super::SetContextData(ContextDataSetter, bLogErrors);
 }
 
 #if WITH_EDITOR

@@ -23,7 +23,7 @@ public:
 
 	virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override;
 
-	static bool SetContextRequirements(UBrainComponent& BrainComponent, FStateTreeExecutionContext& Context, bool bLogErrors = false);
+	virtual void SetContextData(FContextDataSetter& ContextDataSetter, bool bLogErrors) const override;
 
 #if WITH_EDITOR
 	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;

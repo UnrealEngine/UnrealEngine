@@ -32,8 +32,30 @@ protected:
 	virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override;
 	virtual bool IsClassAllowed(const UClass* InScriptStruct) const override;
 	virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override;
-	
+
+	/** Helper class to set the context data on the ExecutionContext */
+	struct FContextDataSetter
+	{
+	public:
+		FContextDataSetter(gsl::not_null<const UBrainComponent*> BrainComponent, FStateTreeExecutionContext& Context);
+
+		gsl::not_null<const UBrainComponent*> GetComponent() const
+		{
+			return BrainComponent;
+		}
+		gsl::not_null<const UStateTree*> GetStateTree() const;
+		gsl::not_null<const UStateTreeComponentSchema*> GetSchema() const;
+
+		bool SetContextDataByName(FName Name, FStateTreeDataView DataView);
+
+	private:
+		gsl::not_null<const UBrainComponent*> BrainComponent;
+		FStateTreeExecutionContext& ExecutionContext;
+	};
+	virtual void SetContextData(FContextDataSetter& ContextDataSetter, bool bLogErrors) const;
+
 	virtual TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const override;
+
 
 	virtual void PostLoad() override;
 
@@ -48,9 +70,11 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Defaults", NoClear)
 	TSubclassOf<AActor> ContextActorClass;
 	
+#if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.4, "ContextActorDataDesc is being replaced with ContextDataDescs. Call GetContextActorDataDesc to access the equivalent.")
 	UPROPERTY()
-	FStateTreeExternalDataDesc ContextActorDataDesc;
+	FStateTreeExternalDataDesc ContextActorDataDesc_DEPRECATED;
+#endif
 
 	UPROPERTY()
 	TArray<FStateTreeExternalDataDesc> ContextDataDescs;

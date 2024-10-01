@@ -15,9 +15,14 @@
 #include "VisualLogger/VisualLogger.h"
 #include "StateTreePropertyFunctionBase.h"
 
+namespace UE::GameplayStateTree::Private
+{
+	static FLazyName Name_Actor = "Actor";
+}
+
 UStateTreeComponentSchema::UStateTreeComponentSchema()
 	: ContextActorClass(AActor::StaticClass())
-	, ContextDataDescs({{ FName("Actor"), AActor::StaticClass(), FGuid(0x1D971B00, 0x28884FDE, 0xB5436802, 0x36984FD5) }})
+	, ContextDataDescs({{ UE::GameplayStateTree::Private::Name_Actor, AActor::StaticClass(), FGuid(0x1D971B00, 0x28884FDE, 0xB5436802, 0x36984FD5) }})
 {
 }
 
@@ -50,7 +55,7 @@ TConstArrayView<FStateTreeExternalDataDesc> UStateTreeComponentSchema::GetContex
 void UStateTreeComponentSchema::PostLoad()
 {
 	Super::PostLoad();
-	GetContextActorDataDesc().Struct = ContextActorClass.Get();
+	GetContextActorDataDesc().Struct = ContextActorClass.Get() ? ContextActorClass.Get() : AActor::StaticClass();
 }
 
 #if WITH_EDITOR
@@ -65,26 +70,41 @@ void UStateTreeComponentSchema::PostEditChangeChainProperty(FPropertyChangedChai
 		if (Property->GetOwnerClass() == UStateTreeComponentSchema::StaticClass()
 			&& Property->GetFName() == GET_MEMBER_NAME_CHECKED(UStateTreeComponentSchema, ContextActorClass))
 		{
-			GetContextActorDataDesc().Struct = ContextActorClass.Get();
+			GetContextActorDataDesc().Struct = ContextActorClass.Get() ? ContextActorClass.Get() : AActor::StaticClass();
 		}
 	}
 }
 #endif
 
-bool UStateTreeComponentSchema::SetContextRequirements(UBrainComponent& BrainComponent, FStateTreeExecutionContext& Context, bool bLogErrors /*= false*/)
-{
-	if (!Context.IsValid())
-	{
-		return false;
-	}
+UStateTreeComponentSchema::FContextDataSetter::FContextDataSetter(gsl::not_null<const UBrainComponent*> InBrainComponent, FStateTreeExecutionContext& InContext)
+	: BrainComponent(InBrainComponent)
+	, ExecutionContext(InContext)
+{}
 
+bool UStateTreeComponentSchema::FContextDataSetter::SetContextDataByName(FName Name, FStateTreeDataView DataView)
+{
+	return ExecutionContext.IsValid() ? ExecutionContext.SetContextDataByName(Name, DataView) : false;
+}
+
+gsl::not_null<const UStateTree*> UStateTreeComponentSchema::FContextDataSetter::GetStateTree() const
+{
+	return ExecutionContext.GetStateTree();
+}
+
+gsl::not_null<const UStateTreeComponentSchema*> UStateTreeComponentSchema::FContextDataSetter::GetSchema() const
+{
+	return Cast<UStateTreeComponentSchema>(ExecutionContext.GetStateTree()->GetSchema());
+}
+
+void UStateTreeComponentSchema::SetContextData(FContextDataSetter& ContextDataSetter, bool bLogErrors) const
+{
 	// Make sure the actor matches one required.
 	AActor* ContextActor = nullptr;
-	const UStateTreeComponentSchema* Schema = Cast<UStateTreeComponentSchema>(Context.GetStateTree()->GetSchema());
+	const UStateTreeComponentSchema* Schema = ContextDataSetter.GetSchema();
 	if (Schema)
 	{
-		AAIController* AIOwner = BrainComponent.GetAIOwner();
-		if (AAIController* OwnerController = (AIOwner != nullptr) ? AIOwner : Cast<AAIController>(BrainComponent.GetOwner()))
+		AAIController* AIOwner = ContextDataSetter.GetComponent()->GetAIOwner();
+		if (AAIController* OwnerController = (AIOwner != nullptr) ? AIOwner : Cast<AAIController>(ContextDataSetter.GetComponent()->GetOwner()))
 		{
 			if (OwnerController && OwnerController->IsA(Schema->GetContextActorClass()))
 			{
@@ -93,7 +113,7 @@ bool UStateTreeComponentSchema::SetContextRequirements(UBrainComponent& BrainCom
 		}
 		if (ContextActor == nullptr)
 		{
-			if (AActor* OwnerActor = (AIOwner != nullptr) ? AIOwner->GetPawn() : BrainComponent.GetOwner())
+			if (AActor* OwnerActor = (AIOwner != nullptr) ? AIOwner->GetPawn() : ContextDataSetter.GetComponent()->GetOwner())
 			{
 				if (OwnerActor && OwnerActor->IsA(Schema->GetContextActorClass()))
 				{
@@ -103,16 +123,27 @@ bool UStateTreeComponentSchema::SetContextRequirements(UBrainComponent& BrainCom
 		}
 		if (ContextActor == nullptr && bLogErrors)
 		{
-			UE_VLOG(BrainComponent.GetOwner(), LogStateTree, Error, TEXT("%s: Could not find context actor of type %s. StateTree will not update."), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Schema->GetContextActorClass()));
+			UE_VLOG(ContextDataSetter.GetComponent()->GetOwner(), LogStateTree, Error, TEXT("%s: Could not find context actor of type %s. StateTree will not update."), ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Schema->GetContextActorClass()));
 		}
 	}
 	else if (bLogErrors)
 	{
-		UE_VLOG(BrainComponent.GetOwner(), LogStateTree, Error, TEXT("%s: Expected StateTree asset to contain StateTreeComponentSchema. StateTree will not update."), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_VLOG(ContextDataSetter.GetComponent()->GetOwner(), LogStateTree, Error, TEXT("%s: Expected StateTree asset to contain StateTreeComponentSchema. StateTree will not update."), ANSI_TO_TCHAR(__FUNCTION__));
 	}
 
-	const FName ActorName(TEXT("Actor"));
-	Context.SetContextDataByName(ActorName, FStateTreeDataView(ContextActor));
+	const FName ActorName = UE::GameplayStateTree::Private::Name_Actor;
+	ContextDataSetter.SetContextDataByName(ActorName, FStateTreeDataView(ContextActor));
+}
+
+bool UStateTreeComponentSchema::SetContextRequirements(UBrainComponent& BrainComponent, FStateTreeExecutionContext& Context, bool bLogErrors /*= false*/)
+{
+	if (!Context.IsValid())
+	{
+		return false;
+	}
+
+	FContextDataSetter ContextDataSetter = { gsl::make_not_null(&BrainComponent), Context };
+	ContextDataSetter.GetSchema()->SetContextData(ContextDataSetter, bLogErrors);
 
 	bool bResult = Context.AreContextDataViewsValid();
 	if (!bResult && bLogErrors)
