@@ -40,8 +40,8 @@ struct FHLSLPrinter
 	bool bFirstListItem = false;
 	int32 Tabs = 0;
 
-	template <int N, typename... Types>
-	void Appendf(const TCHAR (&Format)[N], Types... Args)
+	template <typename... Types>
+	void Appendf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Format, Types... Args)
 	{
 		Buffer.Appendf(Format, Args...);
 	}

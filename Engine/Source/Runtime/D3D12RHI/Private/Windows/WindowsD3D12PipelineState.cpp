@@ -614,7 +614,7 @@ static void DumpShaderAsm(FString& String, const D3D12_SHADER_BYTECODE& Shader)
 			ID3DBlob* blob = nullptr;
 			if (SUCCEEDED(D3DDisasmFunc(Shader.pShaderBytecode, Shader.BytecodeLength, 0, "", &blob)))
 			{
-				String.Appendf(TEXT("%S\n"), blob->GetBufferPointer());
+				String.Appendf(TEXT("%.*hs\n"), blob->GetBufferSize(), static_cast<const char*>(blob->GetBufferPointer()));
 				blob->Release();
 			}
 		}
