@@ -132,6 +132,21 @@ struct FTransactionallySafeMutexDefinition final
 		}
 	}
 
+	/** 
+	 * This method may give surprising results and should be used with caution!
+	 * 
+	 * - You cannot safely use this function to determine whether Lock() will block. 
+	 *   You may be in race with another thread which is also trying to lock the mutex.
+	 * 
+	 * - If a Mutex is locked by the AutoRTFM thread, it will not fully release the mutex 
+	 *   until the transaction fully succeeds or rolls back. Because of this, IsLocked may 
+	 *   return true even after the mutex has been fully unlocked.
+	 */
+	bool IsLocked() const
+	{
+		return State->Mutex.IsLocked();
+	}
+
 private:
 	UE_NONCOPYABLE(FTransactionallySafeMutexDefinition)
 

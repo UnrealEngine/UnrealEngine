@@ -1500,6 +1500,17 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
 	}
 
+	SECTION("IsLocked Outside Transaction")
+	{
+		FTransactionallySafeMutex Mutex;
+
+		REQUIRE(!Mutex.IsLocked());
+		Mutex.Lock();
+		REQUIRE(Mutex.IsLocked());
+		Mutex.Unlock();
+		REQUIRE(!Mutex.IsLocked());
+	}
+
 	SECTION("Inside Transaction")
 	{
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
@@ -1518,6 +1529,27 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 			});
 
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("IsLocked Inside Transaction")
+	{
+		FTransactionallySafeMutex Mutex;
+		bool BeforeLock, DuringLock, AfterLock;
+
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				BeforeLock = Mutex.IsLocked();
+				Mutex.Lock();
+				DuringLock = Mutex.IsLocked();
+				Mutex.Unlock();
+				AfterLock = Mutex.IsLocked();
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+		REQUIRE(!BeforeLock);
+		REQUIRE(DuringLock);
+		REQUIRE(AfterLock);  // A TransactionallySafeMutex remains locked until the transaction ends.
+		REQUIRE(!Mutex.IsLocked());
 	}
 
 	SECTION("Inside Transaction Used In Nested Transaction")
