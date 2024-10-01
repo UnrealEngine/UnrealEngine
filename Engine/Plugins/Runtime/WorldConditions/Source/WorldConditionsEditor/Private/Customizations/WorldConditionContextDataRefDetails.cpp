@@ -54,27 +54,45 @@ void FWorldConditionContextDataRefDetails::CacheContextData()
 	static const FName BaseStructMetaName(TEXT("BaseStruct")); // TODO: move these names into one central place.
 	static const FName BaseClassMetaName(TEXT("BaseClass")); // TODO: move these names into one central place.
 
-	const FString BaseStructName = StructProperty->GetMetaData(BaseStructMetaName);
-	const FString BaseClassName = StructProperty->GetMetaData(BaseClassMetaName);
+	const FString BaseStructsName = StructProperty->GetMetaData(BaseStructMetaName);
+	const FString BaseClassesName = StructProperty->GetMetaData(BaseClassMetaName);
+
+	TArray<FString> ParsedStructsNames;
+	TArray<FString> ParsedClassesNames;
 	
-	if (!BaseStructName.IsEmpty())
+	if (!BaseStructsName.IsEmpty())
 	{
-		BaseStruct = UClass::TryFindTypeSlow<UScriptStruct>(BaseStructName);
+		BaseStructsName.ParseIntoArray(ParsedStructsNames, TEXT(","), true);
 	}
 
-	if (BaseStruct == nullptr)
+	if (!BaseClassesName.IsEmpty())
 	{
-		if (!BaseClassName.IsEmpty())
+		BaseClassesName.ParseIntoArray(ParsedClassesNames, TEXT(","), true);
+	}
+
+	for (FString& StructNameString : ParsedStructsNames)
+	{
+		StructNameString.TrimStartAndEndInline();
+		if (UStruct* StructType = UClass::TryFindTypeSlow<UScriptStruct>(StructNameString))
 		{
-			BaseStruct = UClass::TryFindTypeSlow<UClass>(BaseClassName);
+			BaseStructs.Emplace(StructType);
 		}
 	}
 
-	if (!BaseStruct)
+	for (FString& ClassNameString : ParsedClassesNames)
+	{
+		ClassNameString.TrimStartAndEndInline();
+		if (UStruct* StructType = UClass::TryFindTypeSlow<UClass>(ClassNameString))
+		{
+			BaseStructs.Emplace(StructType);
+		}
+	}
+
+	if (BaseStructs.IsEmpty())
 	{
 		check(StructProperty.IsValid() && StructProperty->IsValidHandle())
-		UE_LOG(LogWorldCondition, Error, TEXT("%s: Could not find BaseStruct '%s' nor BaseClass '%s' based on the property metadata, expecting full struct name."),
-			*FString(StructProperty->GetPropertyPath()), *BaseStructName, *BaseClassName);
+		UE_LOG(LogWorldCondition, Error, TEXT("%s: Could not find BaseStructs '%s' nor BaseClasses '%s' based on the property metadata, expecting full struct name separated by commas if multiple."),
+			*FString(StructProperty->GetPropertyPath()), *BaseStructsName, *BaseClassesName);
 	}
 
 	// Find schema from outer FWorldConditionQueryDefinition.
@@ -108,14 +126,17 @@ void FWorldConditionContextDataRefDetails::CacheContextData()
 		CurrentProperty = CurrentProperty->GetParentHandle();
 	}
 
-	if (Schema && BaseStruct)
+	if (Schema && !BaseStructs.IsEmpty())
 	{
 		CachedContextData.Reset();
 		for (const FWorldConditionContextDataDesc& Desc : Schema->GetContextDataDescs())
 		{
-			if (Desc.Struct->IsChildOf(BaseStruct))
+			for (const UStruct* BaseStruct : BaseStructs)
 			{
-				CachedContextData.Add(Desc.Name);
+				if (Desc.Struct->IsChildOf(BaseStruct))
+				{
+					CachedContextData.AddUnique(Desc.Name);
+				}
 			}
 		}
 	}
@@ -151,7 +172,7 @@ FText FWorldConditionContextDataRefDetails::GetCurrentDesc() const
 	
 	if (const FWorldConditionContextDataRef* DataRef = GetCommonContextDataRef())
 	{
-		if (const FWorldConditionContextDataDesc* Desc = Schema->GetContextDataDescByName(DataRef->Name, BaseStruct))
+		if (const FWorldConditionContextDataDesc* Desc = Schema->GetContextDataDescByName(DataRef->Name, BaseStructs))
 		{
 			return FText::FromName(Desc->Name);
 		}

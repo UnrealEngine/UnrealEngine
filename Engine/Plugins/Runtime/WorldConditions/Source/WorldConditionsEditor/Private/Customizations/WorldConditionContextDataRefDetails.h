@@ -35,7 +35,7 @@ private:
 	TArray<FName> CachedContextData;
 
 	const UWorldConditionSchema* Schema = nullptr;
-	const UStruct* BaseStruct = nullptr;
+	TArray<const UStruct*> BaseStructs;
 	
 	IPropertyUtilities* PropUtils = nullptr;
 	TSharedPtr<IPropertyHandle> StructProperty;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldConditionSchema.h"
+#include "Algo/AnyOf.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldConditionSchema)
 
@@ -41,6 +42,17 @@ int32 UWorldConditionSchema::GetContextDataIndexByName(const FName DataName, con
 	return ContextDataDescs.IndexOfByPredicate([DataName, Struct](const FWorldConditionContextDataDesc& Desc)
 	{
 		return Desc.Name == DataName && Desc.Struct->IsChildOf(Struct);
+	});
+}
+
+const FWorldConditionContextDataDesc* UWorldConditionSchema::GetContextDataDescByName(const FName DataName, const TArray<const UStruct*>& Structs) const
+{
+	return ContextDataDescs.FindByPredicate([DataName, &Structs](const FWorldConditionContextDataDesc& Desc)
+	{
+		return Desc.Name == DataName && Algo::AnyOf(Structs, [&Desc] (const UStruct* Struct)
+			{
+				return Desc.Struct->IsChildOf(Struct);
+			});
 	});
 }
 

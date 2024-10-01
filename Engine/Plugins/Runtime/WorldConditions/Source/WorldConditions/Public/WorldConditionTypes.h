@@ -241,8 +241,36 @@ struct FWorldConditionDataView
 	{
 		// If Memory is set, expect Struct too. Otherwise, let nulls pass through.
 		check(!Memory || (Memory && Struct));
-		check(!Struct || Struct->IsChildOf(T::StaticStruct()));
+		check(!Struct || Struct->IsChildOf(TBaseStructure<T>::Get()));
 		return ((T*)Memory);
+	}
+
+	/** @return Pointer to object stored in the view if the type matches correctly, else returns nullptr. */
+	template <typename T>
+	typename TEnableIf<TIsDerivedFrom<T, UObject>::IsDerived, T*>::Type TryGetPtr() const
+	{
+		// If Memory is set, expect Struct too. Otherwise, let nulls pass through.
+		check(!Memory || (Memory && Struct));
+		if (Struct && Struct->IsChildOf(T::StaticClass()))
+		{
+			return ((T*)Memory);
+		}
+
+		return nullptr;
+	}
+
+	/** @return Pointer to struct stored in the view if the type matches correctly, else returns nullptr. */
+	template <typename T>
+	typename TEnableIf<!TIsDerivedFrom<T, UObject>::IsDerived, T*>::Type TryGetPtr() const
+	{
+		// If Memory is set, expect Struct too. Otherwise, let nulls pass through.
+		check(!Memory || (Memory && Struct));
+		if (Struct && Struct->IsChildOf(TBaseStructure<T>::Get()))
+		{
+			return ((T*)Memory);
+		}
+
+		return nullptr;
 	}
 
 	/** @return Struct describing the data type. */
