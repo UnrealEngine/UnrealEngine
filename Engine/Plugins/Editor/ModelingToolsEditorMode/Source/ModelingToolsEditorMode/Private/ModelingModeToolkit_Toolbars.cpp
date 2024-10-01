@@ -139,14 +139,14 @@ void MakeSubMenu_SelectionSupport(FModelingToolsEditorModeToolkit* Toolkit, FMen
 	const FUIAction EnableSelectionsToggle(
 		FExecuteAction::CreateLambda([Toolkit, Settings]
 		{
-			Settings->bEnablePersistentSelections = ! Settings->bEnablePersistentSelections;
+			Settings->SetMeshSelectionsEnabled(!Settings->GetMeshSelectionsEnabled());
 			Settings->SaveConfig();
 			Toolkit->NotifySelectionSystemEnabledStateModified();
 		}),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateLambda([Settings]()
 		{
-			return Settings->bEnablePersistentSelections;
+			return Settings->GetMeshSelectionsEnabled();
 		}));
 	MenuBuilder.AddMenuEntry(LOCTEXT("MeshElementSelectionToggle", "Mesh Element Selection"), 
 		LOCTEXT("MeshElementSelectionToggle_Tooltip", "Enable support for in-viewport Mesh Element Selection in Modeling Mode"),

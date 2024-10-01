@@ -285,7 +285,7 @@ void UModelingToolsEditorMode::Enter()
 
 	const UModelingToolsEditorModeSettings* ModelingModeSettings = GetDefault<UModelingToolsEditorModeSettings>();
 	const UModelingToolsModeCustomizationSettings* ModelingEditorSettings = GetDefault<UModelingToolsModeCustomizationSettings>();
-	bSelectionSystemEnabled = ModelingModeSettings->bEnablePersistentSelections;
+	bSelectionSystemEnabled = ModelingModeSettings->GetMeshSelectionsEnabled();
 
 	// Register builders for tool targets that the mode uses.
 	GetInteractiveToolsContext()->TargetManager->AddTargetFactory(NewObject<UStaticMeshComponentToolTargetFactory>(GetToolManager()));
@@ -1332,7 +1332,7 @@ bool UModelingToolsEditorMode::GetMeshElementSelectionSystemEnabled() const
 void UModelingToolsEditorMode::NotifySelectionSystemEnabledStateModified()
 {
 	UModelingToolsEditorModeSettings* Settings = GetMutableDefault<UModelingToolsEditorModeSettings>();
-	bool bNewState = Settings->bEnablePersistentSelections;
+	bool bNewState = Settings->GetMeshSelectionsEnabled();
 	if (bNewState != bSelectionSystemEnabled)
 	{
 		if (bNewState == true)

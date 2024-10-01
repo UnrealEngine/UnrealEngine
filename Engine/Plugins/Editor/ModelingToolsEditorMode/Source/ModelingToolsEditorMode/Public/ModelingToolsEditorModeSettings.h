@@ -146,20 +146,24 @@ public:
 	// Selection
 	//
 
-	// old preference for mesh selection system that will be disabled in 5.3
-	UPROPERTY(config, EditAnywhere, Category = "Modeling Mode|Selection", meta = (DisplayName="Enable Mesh Selection UI"))
-	bool bEnablePersistentSelections = false;
-
-	// new default-enabled preference for the mesh selection system that we will switch to in 5.3
-	/** Enable/Disable new Mesh Selection System (Experimental). */
+	//~old preference for mesh selection system, to be disabled when we switch to default-enabled mesh element selection
 	//UPROPERTY(config, EditAnywhere, Category = "Modeling Mode|Selection", meta = (DisplayName="Enable Mesh Selection UI"))
 	UPROPERTY()
+	bool bEnablePersistentSelections = false;
+
+	//~new default-enabled preference for the mesh selection system
+	/** Enable/Disable the Mesh Selection System. */
+	UPROPERTY(config, EditAnywhere, Category = "Modeling Mode|Selection", meta = (DisplayName="Enable Mesh Selection UI"))
 	bool bEnableMeshSelections = true;
 
 	virtual bool GetMeshSelectionsEnabled() const
 	{
-		return bEnablePersistentSelections;
-		//return bEnableMeshSelections;
+		return bEnableMeshSelections;
+	}
+	
+	virtual void SetMeshSelectionsEnabled(bool bEnabled)
+	{
+		bEnableMeshSelections = bEnabled;
 	}
 
 
