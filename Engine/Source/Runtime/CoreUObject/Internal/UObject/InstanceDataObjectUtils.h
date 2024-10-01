@@ -24,13 +24,16 @@ namespace UE
 bool IsInstanceDataObjectSupportEnabled();
 /** Query if InstanceDataObject support is enabled for a specific object. */
 bool IsInstanceDataObjectSupportEnabled(const UObject* Object);
+/** Query if uninitialized alert UI is enabled **/
+UE_API bool IsUninitializedAlertUIEnabled();
+
 bool StructContainsLooseProperties(const UStruct* Struct);
 
 /** Query if placeholder support is enabled for a specific import class type. */
 bool CanCreatePropertyBagPlaceholderTypeForImportClass(const UClass* ImportType);
 
 /** Helper to check if a class is an IDO class. */
-bool IsClassOfInstanceDataObjectClass(UStruct* Class);
+UE_API bool IsClassOfInstanceDataObjectClass(const UStruct* Class);
 
 /** Generate a UClass that contains the union of the properties of PropertyTree and OwnerClass. */
 UClass* CreateInstanceDataObjectClass(const FPropertyPathNameTree* PropertyTree, const FUnknownEnumNames* EnumNames, UClass* OwnerClass, UObject* Outer);

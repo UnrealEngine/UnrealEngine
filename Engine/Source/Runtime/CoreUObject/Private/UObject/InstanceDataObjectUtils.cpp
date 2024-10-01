@@ -151,6 +151,13 @@ namespace UE
 		TEXT("Comma separated list of property types that will be excluded from loose properties in IDOs.")
 	);
 
+	bool bEnableUninitializedUI = false;
+	FAutoConsoleVariableRef EnableUninitializedUI(
+		TEXT("IDO.EnableUninitializedAlertUI"),
+		bEnableUninitializedUI,
+		TEXT("Enables alert information for uninitalized properties. Requires IDO.Enable=true")
+	);
+
 	static TSet<FString> GetExcludedLoosePropertyTypes()
 	{
 		TArray<FString> Result;
@@ -161,6 +168,11 @@ namespace UE
 	bool IsInstanceDataObjectSupportEnabled()
 	{
 		return bEnableIDOSupport;
+	}
+
+	bool IsUninitializedAlertUIEnabled()
+	{
+		return bEnableIDOSupport && bEnableUninitializedUI;
 	}
 
 	bool IsInstanceDataObjectSupportEnabled(const UObject* InObject)
@@ -220,7 +232,7 @@ namespace UE
 		return ImportClass && ImportClass->GetFName() == NAME_VerseClass;
 	}
 
-	bool IsClassOfInstanceDataObjectClass(UStruct* Class)
+	bool IsClassOfInstanceDataObjectClass(const UStruct* Class)
 	{
 		return Class->IsA(UInstanceDataObjectClass::StaticClass()) || Class->IsA(UInstanceDataObjectStruct::StaticClass());
 	}
