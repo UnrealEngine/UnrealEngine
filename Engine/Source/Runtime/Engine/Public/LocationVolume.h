@@ -13,7 +13,7 @@ class FLoaderAdapterActor;
 /**
  * A volume representing a location in the world. Used for World Partition loading regions.
  */
-UCLASS(BlueprintType, Blueprintable, MinimalAPI)
+UCLASS(BlueprintType, Blueprintable, HideCategories=(Mobility, HLOD, Collision, Navigation, BrushSettings, Tags, Cooking, Replication, Networking, Actor, Mobile, RayTracing, AssetUserData, LevelInstance, DataLayers), MinimalAPI)
 class ALocationVolume : public AVolume, public IWorldPartitionActorLoaderInterface
 {
 	GENERATED_UCLASS_BODY()
