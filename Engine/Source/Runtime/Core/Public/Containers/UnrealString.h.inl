@@ -1574,9 +1574,20 @@ public:
 	 * @returns A string that was constructed using format and additional parameters.
 	 */
 	template <typename... Types>
-	[[nodiscard]] static UE_STRING_CLASS Printf(::UE::Core::TCheckedFormatString<FmtCharType, Types...> Fmt, Types... Args)
+	[[nodiscard]] static UE_STRING_CLASS Printf(UE::Core::TCheckedFormatString<FmtCharType, Types...> Fmt, Types... Args)
 	{
 		return PrintfImpl((const ElementType*)Fmt.FormatString, Args...);
+	}
+
+	/**
+	 * Just like Printf, but appends the formatted text to the existing string instead.
+	 * @return a reference to the modified string, so that it can be chained
+	 */
+	template <typename... Types>
+	UE_STRING_CLASS& Appendf(UE::Core::TCheckedFormatString<FmtCharType, Types...> Fmt, Types... Args)
+	{
+		AppendfImpl(*this, (const ElementType*)Fmt.FormatString, Args...);
+		return *this;
 	}
 
 #else
@@ -1590,12 +1601,6 @@ public:
 		return PrintfImpl((const ElementType*)Fmt, Args...);
 	}
 
-#endif // UE_VALIDATE_FORMAT_STRINGS
-
-	/**
-	 * Just like Printf, but appends the formatted text to the existing string instead.
-	 * @return a reference to the modified string, so that it can be chained
-	 */
 	template <typename FmtType, typename... Types>
 	UE_STRING_CLASS& Appendf(const FmtType& Fmt, Types... Args)
 	{
@@ -1605,6 +1610,8 @@ public:
 		AppendfImpl(*this, (const ElementType*)Fmt, Args...);
 		return *this;
 	}
+
+#endif // UE_VALIDATE_FORMAT_STRINGS
 
 private:
 	static CORE_API UE_STRING_CLASS VARARGS PrintfImpl(const ElementType* Fmt, ...);
