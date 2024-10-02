@@ -20,7 +20,7 @@
 #include "RenderCore.h"
 #include "MeshDrawCommandStats.h"
 #include "UnrealEngine.h"
-#include "RHIBreadCrumbs.h"
+#include "RHIBreadcrumbs.h"
 #include "Materials/MaterialRenderProxy.h"
 
 static TAutoConsoleVariable<int32> CVarCullInstances(
