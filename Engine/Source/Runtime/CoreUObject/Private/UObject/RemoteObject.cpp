@@ -102,9 +102,10 @@ public:
 			Stub = new FRemoteObjectStub(Object);
 		}
 		Stub->RemoteServerId = DestinationServerId;
-		FUObjectItem * ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
+		FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 		checkf(ObjectItem, TEXT("Attempting to get a serial number for an object that does not exist in the global UObject array (it's possible GUObjectArray is not initialized yet, ObjectIndex=%d)"), GUObjectArray.ObjectToIndex(Object));
 		Stub->SerialNumber = ObjectItem->SerialNumber;
+		Stub->Name = Object->GetFName();
 
 		return Stub;
 	}

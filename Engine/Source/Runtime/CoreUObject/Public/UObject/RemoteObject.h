@@ -24,6 +24,7 @@ namespace UE::RemoteObject::Handle
 	{
 		FRemoteObjectId Id;
 		FRemoteObjectId OuterId;
+		FName Name;
 
 		/** SerialNumber this object had on this server */
 		int32 SerialNumber = 0;
