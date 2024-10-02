@@ -45,6 +45,7 @@ public:
 		[
 			SNew(STextBlock)
 			.Text(FText::FromString(Item->Label))
+			.TextStyle(FAppStyle::Get(), Item->bIsActive ? "NormalText" : "NormalText.Subdued")
 		];
 	}
 

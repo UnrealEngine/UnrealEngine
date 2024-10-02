@@ -205,24 +205,32 @@ void UMassProcessor::PostInitProperties()
 
 void UMassProcessor::CallExecute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*StatId);
-	LLM_SCOPE_BYNAME(TEXT("Mass/ExecuteProcessor"));
-	// Not using a more specific scope by default (i.e. LLM_SCOPE_BYNAME(*StatId)) since LLM is more strict regarding the provided string (no spaces or '_')
+	if (LIKELY(ensureMsgf(IsActive(), TEXT("Trying to CallExecute for an inactive processor %s"), *GetProcessorName())))
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*StatId);
+		LLM_SCOPE_BYNAME(TEXT("Mass/ExecuteProcessor"));
+		// Not using a more specific scope by default (i.e. LLM_SCOPE_BYNAME(*StatId)) since LLM is more strict regarding the provided string (no spaces or '_')
 
 #if WITH_MASSENTITY_DEBUG
-	Context.DebugSetExecutionDesc(FString::Printf(TEXT("%s (%s)"), *GetProcessorName(), EntityManager.GetWorld() ? *ToString(EntityManager.GetWorld()->GetNetMode()) : TEXT("No World")));
+		Context.DebugSetExecutionDesc(FString::Printf(TEXT("%s (%s)"), *GetProcessorName(), EntityManager.GetWorld() ? *ToString(EntityManager.GetWorld()->GetNetMode()) : TEXT("No World")));
 #endif
-	// CacheSubsystemRequirements will return true only if all requirements declared with ProcessorRequirements are met
-	// meaning if it fails there's no point in calling Execute.
-	// Note that we're not testing individual queries in OwnedQueries - processors can function just fine with some 
-	// of their queries not having anything to do.
-	if (Context.CacheSubsystemRequirements(ProcessorRequirements))
-	{
-		Execute(EntityManager, Context);
-	}
-	else
-	{
-		PROCESSOR_LOG(VeryVerbose, TEXT("%s Skipping Execute due to subsystem requirements not being met"), *GetProcessorName());
+		// CacheSubsystemRequirements will return true only if all requirements declared with ProcessorRequirements are met
+		// meaning if it fails there's no point in calling Execute.
+		// Note that we're not testing individual queries in OwnedQueries - processors can function just fine with some 
+		// of their queries not having anything to do.
+		if (Context.CacheSubsystemRequirements(ProcessorRequirements))
+		{
+			Execute(EntityManager, Context);
+		}
+		else
+		{
+			PROCESSOR_LOG(VeryVerbose, TEXT("%s Skipping Execute due to subsystem requirements not being met"), *GetProcessorName());
+		}
+
+		if (ActivationState == EActivationState::OneShot)
+		{
+			MakeInactive();
+		}
 	}
 }
 
@@ -272,14 +280,17 @@ void UMassProcessor::RegisterQuery(FMassEntityQuery& Query)
 FGraphEventRef UMassProcessor::DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& Prerequisites)
 {
 	FGraphEventRef ReturnVal;
-	if (bRequiresGameThreadExecution)
+	if (LIKELY(ensureMsgf(IsActive(), TEXT("Trying to dispatch processor task for inactive processor %s"), *GetProcessorName())))
 	{
-		ReturnVal = TGraphTask<FMassProcessorsTask_GameThread>::CreateTask(&Prerequisites).ConstructAndDispatchWhenReady(EntityManager, ExecutionContext, *this);
+		if (bRequiresGameThreadExecution)
+		{
+			ReturnVal = TGraphTask<FMassProcessorsTask_GameThread>::CreateTask(&Prerequisites).ConstructAndDispatchWhenReady(EntityManager, ExecutionContext, *this);
+		}
+		else
+		{
+			ReturnVal = TGraphTask<FMassProcessorTask>::CreateTask(&Prerequisites).ConstructAndDispatchWhenReady(EntityManager, ExecutionContext, *this);
+		}
 	}
-	else
-	{
-		ReturnVal = TGraphTask<FMassProcessorTask>::CreateTask(&Prerequisites).ConstructAndDispatchWhenReady(EntityManager, ExecutionContext, *this);
-	}	
 	return ReturnVal;
 }
 
@@ -321,20 +332,52 @@ void UMassCompositeProcessor::ConfigureQueries()
 FGraphEventRef UMassCompositeProcessor::DispatchProcessorTasks(const TSharedPtr<FMassEntityManager>& EntityManager, FMassExecutionContext& ExecutionContext, const FGraphEventArray& InPrerequisites)
 {
 	FGraphEventArray Events;
-	Events.Reserve(FlatProcessingGraph.Num());
-		
-	for (FDependencyNode& ProcessingNode : FlatProcessingGraph)
-	{
-		FGraphEventArray Prerequisites;
-		for (const int32 DependencyIndex : ProcessingNode.Dependencies)
-		{
-			Prerequisites.Add(Events[DependencyIndex]);
-		}
+	Events.AddDefaulted(FlatProcessingGraph.Num());
 
-		// we don't expect any group nodes at this point. If we get any there's a bug in dependencies solving
-		if (ensure(ProcessingNode.Processor))
+	FGraphEventArray Prerequisites;
+	// we'll fill this one with dependencies of disabled processors. We initialize it lazily
+	TArray<FGraphEventArray> AdditionalEvents;
+		
+	for (int32 NodeIndex = 0; NodeIndex < FlatProcessingGraph.Num(); ++NodeIndex)
+	{
+		FDependencyNode& ProcessingNode = FlatProcessingGraph[NodeIndex];
+
+		if (ensureMsgf(ProcessingNode.Processor, TEXT("We don't expect any group nodes at this point. If we get any there's a bug in dependencies solving.")))
 		{
-			Events.Add(ProcessingNode.Processor->DispatchProcessorTasks(EntityManager, ExecutionContext, Prerequisites));
+			Prerequisites.Reset(ProcessingNode.Dependencies.Num());
+			for (const int32 DependencyIndex : ProcessingNode.Dependencies)
+			{
+				checkSlow(DependencyIndex < NodeIndex);
+				Prerequisites.Add(Events[DependencyIndex]);
+			}
+			// this means there are some inactive processors so we need to consider additional dependencies
+			if (AdditionalEvents.Num())
+			{
+				for (const int32 DependencyIndex : ProcessingNode.Dependencies)
+				{
+					Prerequisites.Append(AdditionalEvents[DependencyIndex]);
+				}
+			}
+
+			if (ProcessingNode.Processor->IsActive())
+			{
+				Events[NodeIndex] = ProcessingNode.Processor->DispatchProcessorTasks(EntityManager, ExecutionContext, Prerequisites);
+			}
+			else
+			{
+				if (AdditionalEvents.Num() == 0)
+				{
+					// lazy initialization
+					AdditionalEvents.AddDefaulted(FlatProcessingGraph.Num());
+				}
+				// if the processor is not going to run at all we store its Prerequisites so that
+				// processors waiting for this given processor to finish will keep their place
+				// in the overall processing graph
+				// NOTE: this is safer than just ignoring the dependencies since even though this
+				// processor is not running, the subsequent processors might unknowingly rely on
+				// implicit dependencies that the current processor was ensuring. 
+				AdditionalEvents[NodeIndex].Append(MoveTemp(Prerequisites));
+			}
 		}
 	}
 
@@ -352,8 +395,17 @@ FGraphEventRef UMassCompositeProcessor::DispatchProcessorTasks(const TSharedPtr<
 			}
 
 			check(ProcessingNode.Processor);
-			PROCESSOR_TASK_LOG(TEXT("Task %u %s%s%s"), Events[i]->GetTraceId(), *ProcessingNode.Processor->GetProcessorName()
-				, DependenciesDesc.Len() > 0 ? TEXT(" depends on ") : TEXT(""), *DependenciesDesc);
+			if (Events[i].IsValid())
+			{
+				PROCESSOR_TASK_LOG(TEXT("Task %u %s%s%s"), Events[i]->GetTraceId(), *ProcessingNode.Processor->GetProcessorName()
+				   , DependenciesDesc.Len() > 0 ? TEXT(" depends on ") : TEXT(""), *DependenciesDesc);
+			}
+			else
+			{
+				ensureMsgf(ProcessingNode.Processor->IsActive() == false, TEXT("This path is expected to trigger only for inactive processors"))
+				PROCESSOR_TASK_LOG(TEXT("Task [INACTIVE] %s%s%s"), *ProcessingNode.Processor->GetProcessorName()
+				   , DependenciesDesc.Len() > 0 ? TEXT(" depends on ") : TEXT(""), *DependenciesDesc);
+			}
 		}
 	}
 #endif // WITH_MASSENTITY_DEBUG
@@ -368,8 +420,10 @@ void UMassCompositeProcessor::Execute(FMassEntityManager& EntityManager, FMassEx
 {
 	for (UMassProcessor* Proc : ChildPipeline.GetMutableProcessors())
 	{
-		check(Proc);
-		Proc->CallExecute(EntityManager, Context);
+		if (LIKELY(ensure(Proc) && Proc->IsActive()))
+		{
+			Proc->CallExecute(EntityManager, Context);
+		}
 	}
 }
 

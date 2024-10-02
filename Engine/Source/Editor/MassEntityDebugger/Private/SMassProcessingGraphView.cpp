@@ -69,17 +69,15 @@ public:
 								switch (Item->Node.GraphNodeSelection)
 								{
 									case EMassDebuggerProcessingGraphNodeSelection::None:
-										return FLinearColor::White;
-										break;
+										return Item->Node.ProcessorData->bIsActive
+											? FLinearColor::White
+											: FLinearColor::Gray;
 									case EMassDebuggerProcessingGraphNodeSelection::WaitFor:
 										return FMath::Lerp(Foreground, FLinearColor::Green, 0.75f);
-										break;
 									case EMassDebuggerProcessingGraphNodeSelection::Block:
 										return FMath::Lerp(Foreground, FLinearColor::Red, 0.75f);
-										break;
 									default:
 										return FLinearColor::White;
-										break;
 								}
 							})
 					]

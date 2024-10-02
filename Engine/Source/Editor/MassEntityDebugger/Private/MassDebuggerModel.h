@@ -104,14 +104,15 @@ private:
 public:
 	FString Name;
 	FString Label;
-	uint32 ProcessorHash = 0; 
+	uint32 ProcessorHash = 0;
+	bool bIsActive = true;
+	EMassDebuggerProcessorSelection Selection = EMassDebuggerProcessorSelection::None;
 	TSharedPtr<FMassDebuggerQueryData> ProcessorRequirements;
 	TArray<TSharedPtr<FMassDebuggerQueryData>> Queries;
 	TArray<TSharedPtr<FMassDebuggerArchetypeData>> ValidArchetypes;
 #if WITH_MASSENTITY_DEBUG
 	FString Description;
 #endif // WITH_MASSENTITY_DEBUG	
-	EMassDebuggerProcessorSelection Selection = EMassDebuggerProcessorSelection::None;
 };
 
 struct FMassDebuggerProcessingGraphNode

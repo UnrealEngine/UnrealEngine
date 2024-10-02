@@ -197,6 +197,11 @@ void FMassDebuggerProcessorData::SetProcessor(const UMassProcessor& InProcessor)
 	UE::Mass::Debugger::Private::MakeDisplayName(Name, Label);
 
 	ProcessorHash = UE::Mass::Debugger::Private::CalcProcessorHash(InProcessor);
+	bIsActive = InProcessor.IsActive();
+	if (bIsActive == false)
+	{
+		Label.InsertAt(0, TEXT("[INACTIVE] "));
+	}
 
 #if WITH_MASSENTITY_DEBUG
 	FStringOutputDevice DescriptionDevice;

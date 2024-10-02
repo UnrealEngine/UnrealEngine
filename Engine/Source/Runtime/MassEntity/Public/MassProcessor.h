@@ -38,12 +38,21 @@ struct FMassProcessorExecutionOrder
 	TArray<FName> ExecuteAfter;
 };
 
+UENUM()
+enum class EActivationState : uint8
+	{
+		Inactive,
+		Active,
+		OneShot,	// one-shot processor will auto-disable itself after the next CallExecute call
+	};
 
 UCLASS(abstract, EditInlineNew, CollapseCategories, config = Mass, defaultconfig, ConfigDoNotCheckDefaults)
 class MASSENTITY_API UMassProcessor : public UObject
 {
 	GENERATED_BODY()
+
 public:
+
 	UMassProcessor();
 	explicit UMassProcessor(const FObjectInitializer& ObjectInitializer);
 
@@ -97,6 +106,23 @@ public:
 	void MarkAsDynamic();
 	bool IsDynamic() const;
 
+	/**
+	 * Marks processor as "Active" (@see ActivationState for details). If called during Mass processing the
+	 * call will take effect next phase.
+	 */
+	void MakeActive();
+	/**
+	 * Marks processor as "One Shot" (@see ActivationState for details). If called during Mass processing
+	 * the call will take effect next phase. The processor will auto-disable after execution.
+	 */
+	void MakeOneShot();
+	/**
+	 * Deactivate the processor, it will no longer execute its `Execute` function.
+	 */
+	void MakeInactive();
+
+	bool IsActive() const;
+
 	bool ShouldAutoAddToGlobalList() const;
 #if WITH_EDITOR
 	bool ShouldShowUpInSettings() const;
@@ -143,6 +169,16 @@ protected:
 	 *  instances of a given class in a single FMassRuntimePipeline and during dependency solving. */
 	uint8 bAllowMultipleInstances : 1 = false;
 
+	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
+	uint8 bRequiresGameThreadExecution : 1 = false;
+
+#if WITH_EDITORONLY_DATA
+	/** Used to permanently remove a given processor class from PipeSetting's listing. Used primarily for test-time 
+	 *  processor classes, but can also be used by project-specific code to prune the processor list. */
+	UPROPERTY(config)
+	uint8 bCanShowUpInSettings : 1 = true;
+#endif // WITH_EDITORONLY_DATA
+
 private:
 	/**
 	 * Gets set to true when an instance of the processor gets added to the phase processing as a "dynamic processor".
@@ -158,16 +194,19 @@ private:
 	/** Used to track whether Initialized has been called. */
 	uint8 bInitialized : 1 = false;
 
-protected:
+	/**
+	 * Processors can be activated/deactivated at runtime. Deactivating a running processor will not disrupt the processing
+	 * graph since the disabled processor's dependencies will get passed down to the subsequent processors depending on this one.
+	 * Deactivating processor's CDO will result in every instance starting off as disabled. Those will still be considered
+	 * while building the processor dependency graph and one included in the processing graph will function just as the
+	 * processor instances disabled at runtime (i.e. won't run, but pass down their dependencies).
+	 * A special type of activation is "One Shot" mode - it works just like "Active" state, but it will auto-disable itself
+	 * upon completion of the next CallExecute call.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category = Processor, config)
-	uint8 bRequiresGameThreadExecution : 1 = false;
+	EActivationState ActivationState = EActivationState::Active;
 
-#if WITH_EDITORONLY_DATA
-	/** Used to permanently remove a given processor class from PipeSetting's listing. Used primarily for test-time 
-	 *  processor classes, but can also be used by project-specific code to prune the processor list. */
-	UPROPERTY(config)
-	uint8 bCanShowUpInSettings : 1 = true;
-#endif // WITH_EDITORONLY_DATA
+protected:
 
 	friend UMassCompositeProcessor;
 	friend FMassDebugger;
@@ -341,6 +380,26 @@ inline void UMassProcessor::MarkAsDynamic()
 inline bool UMassProcessor::IsDynamic() const
 {
 	return bIsDynamic != 0;
+}
+
+inline void UMassProcessor::MakeActive()
+{
+	ActivationState = EActivationState::Active;
+}
+
+inline void UMassProcessor::MakeOneShot()
+{
+	ActivationState = EActivationState::OneShot;
+}
+
+inline void UMassProcessor::MakeInactive()
+{
+	ActivationState = EActivationState::Inactive;
+}
+
+inline bool UMassProcessor::IsActive() const
+{
+	return ActivationState != EActivationState::Inactive;
 }
 
 inline bool UMassProcessor::ShouldAutoAddToGlobalList() const

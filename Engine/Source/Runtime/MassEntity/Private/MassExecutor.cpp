@@ -14,7 +14,10 @@ FORCEINLINE void ExecuteProcessors(FMassEntityManager& EntityManager, TArrayView
 {
 	for (UMassProcessor* Proc : Processors)
 	{
-		Proc->CallExecute(EntityManager, ExecutionContext);
+		if (LIKELY(Proc->IsActive()))
+		{
+			Proc->CallExecute(EntityManager, ExecutionContext);
+		}
 	}
 }
 
