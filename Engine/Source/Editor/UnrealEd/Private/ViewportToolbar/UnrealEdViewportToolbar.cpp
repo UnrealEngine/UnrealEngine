@@ -3131,26 +3131,11 @@ FToolMenuEntry CreateToggleRealtimeEntry()
 					}
 				}
 
-				const TAttribute<FSlateIcon> Icon = TAttribute<FSlateIcon>::CreateLambda(
-					[EditorViewportWeak]() -> FSlateIcon
-					{
-						bool bIsViewportRealtime = true;
-						if (const TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
-						{
-							bIsViewportRealtime = EditorViewport->IsRealtime();
-						}
-
-						return bIsViewportRealtime
-								 ? FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.ToggleRealTime")
-								 : FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.ToggleRealTimeWarning");
-					}
-				);
-
 				FToolMenuEntry ToggleRealtime = FToolMenuEntry::InitMenuEntry(
 					"ToggleRealtime",
 					LOCTEXT("ToggleRealtimeLabel", "Realtime Viewport"),
 					Tooltip,
-					Icon,
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.ToggleRealTime"),
 					RealtimeToggleAction,
 					EUserInterfaceActionType::ToggleButton
 				);
@@ -3170,6 +3155,14 @@ FToolMenuEntry CreateToggleRealtimeEntry()
 							return false;
 						}
 					));
+				}
+
+				if (const TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
+				{
+					if (!EditorViewport->IsRealtime())
+					{
+						ToggleRealtime.StyleNameOverride = "ViewportToolbarWarning";
+					}
 				}
 
 				InnerSection.AddEntry(ToggleRealtime);
