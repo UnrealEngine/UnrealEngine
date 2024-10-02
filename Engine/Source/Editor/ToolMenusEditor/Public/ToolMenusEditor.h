@@ -60,6 +60,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = Misc)
 	ECustomizedToolMenuVisibility Visibility;
 
+	UPROPERTY(VisibleAnywhere, Category = Misc)
+	FString OwnerName;
+
+	UPROPERTY(VisibleAnywhere, Category = Misc)
+	FString ScriptObject;
+
+	UPROPERTY(VisibleAnywhere, Category = Misc)
+	FString ScriptObjectClass;
+
 	UPROPERTY()
 	TObjectPtr<UToolMenu> Menu;
 };

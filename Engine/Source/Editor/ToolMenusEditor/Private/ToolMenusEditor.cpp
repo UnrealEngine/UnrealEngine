@@ -59,6 +59,39 @@ void UToolMenuEditorDialogEntry::Init(UToolMenu* InMenu, const FName InName)
 	Type = ESelectedEditMenuEntryType::Entry;
 	Menu = InMenu;
 
+	OwnerName = TEXT("");
+	ScriptObject = TEXT("");
+	ScriptObjectClass = TEXT("");
+
+	if (Menu)
+	{
+		for (const FToolMenuSection& Section : Menu->Sections)
+		{
+			if (const FToolMenuEntry* FoundEntry = Section.FindEntry(Name))
+			{
+				if (FoundEntry->Owner.IsSet())
+				{
+					if (!FoundEntry->Owner.TryGetName().IsNone())
+					{
+						OwnerName = FoundEntry->Owner.TryGetName().ToString();
+					}
+					else
+					{
+						OwnerName = TEXT("<Pointer>");
+					}
+				}
+
+				if (UToolMenuEntryScript* EntryScriptObject = FoundEntry->ScriptObject)
+				{
+					ScriptObject = EntryScriptObject->GetFullName();
+					ScriptObjectClass = EntryScriptObject->GetClass()->GetFullName();
+				}
+
+				break;
+			}
+		}
+	}
+
 	LoadState();
 }
 
