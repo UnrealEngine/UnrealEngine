@@ -7,6 +7,8 @@
 #include <vector>
 #include <cstring>
 #include <cmath>
+#include <cstdio>
+#include <stdio.h>
 #include "Logging/LogMacros.h"
 
 #if PLATFORM_CPU_X86_FAMILY
@@ -341,6 +343,18 @@ TEST_CASE("Tests.RetryNonNested")
 	});
 
 	REQUIRE(2 == Count);
+}
+
+TEST_CASE("Tests.fflush")
+{
+	auto Result = AutoRTFM::Transact([&]()
+	{
+		// There isn't a simple way to verify that fflush has actually done anything,
+		// but we want to at least verify that it can be called safely.
+		fflush(stdout);
+		std::fflush(stdout);
+	});
+	REQUIRE(Result == AutoRTFM::ETransactionResult::Committed);
 }
 
 #if PLATFORM_CPU_X86_FAMILY

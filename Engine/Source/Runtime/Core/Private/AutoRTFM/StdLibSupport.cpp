@@ -518,17 +518,10 @@ int RTFM_wprintf(const wchar_t* Format, ...)
 }
 UE_AUTORTFM_REGISTER_OPEN_FUNCTION(wprintf);
 
-int RTFM_putchar(int Char)
-{
-    return putchar(Char);
-}
-UE_AUTORTFM_REGISTER_OPEN_FUNCTION(putchar);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(putchar);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(puts);
 
-int RTFM_puts(const char* Str)
-{
-    return puts(Str);
-}
-UE_AUTORTFM_REGISTER_OPEN_FUNCTION(puts);
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(fflush);
 
 #if PLATFORM_WINDOWS
 
