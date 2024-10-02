@@ -85,3 +85,9 @@ TEXTURE_FROM_COLLECTION_T(TextureCubeArray)
 TEXTURE_FROM_COLLECTION_T(Texture3D)
 
 #endif
+
+#if defined(INCLUDE_PLATFORM_BINDLESS_RESOURCES_USH)
+	#include "/Platform/Public/PlatformBindlessResources.ush"
+#elif SM6_PROFILE
+	#include "Platform/D3D/PlatformBindlessResources.ush"
+#endif
