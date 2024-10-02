@@ -102,13 +102,21 @@ int32 GuardedMain( const TCHAR* CmdLine )
 #if !(UE_BUILD_SHIPPING)
 
 	// If "-waitforattach" or "-WaitForDebugger" was specified, halt startup and wait for a debugger to attach before continuing
-	if (FParse::Param(CmdLine, TEXT("waitforattach")) || FParse::Param(CmdLine, TEXT("WaitForDebugger")))
+
+	const bool bWaitForDebuggerAndBreak = FParse::Param(CmdLine, TEXT("waitforattach")) || FParse::Param(CmdLine, TEXT("WaitForDebugger")); 
+	const bool bWaitForDebugger = bWaitForDebuggerAndBreak || FParse::Param(CmdLine, TEXT("WaitForAttachNoBreak")) || FParse::Param(CmdLine, TEXT("WaitForDebuggerNoBreak"));
+	
+	if (bWaitForDebugger)
 	{
 		while (!FPlatformMisc::IsDebuggerPresent())
 		{
 			FPlatformProcess::Sleep(0.1f);
 		}
-		UE_DEBUG_BREAK();
+
+		if (bWaitForDebuggerAndBreak)
+		{
+			UE_DEBUG_BREAK();
+		}
 	}
 
 #endif
