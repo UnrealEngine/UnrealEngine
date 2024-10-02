@@ -837,10 +837,11 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	{
 		// encode the directionality using the specular field
 #if TRANSLUCENCY_LIGHTING_VOLUMETRIC_PERVERTEX_DIRECTIONAL || TRANSLUCENCY_LIGHTING_VOLUMETRIC_DIRECTIONAL
-		Payload.Specular = GetMaterialTranslucencyDirectionalLightingIntensity();
+		Payload.Anisotropy = GetMaterialTranslucencyDirectionalLightingIntensity();
 #else
-		Payload.Specular = 0;
+		Payload.Anisotropy = 0;
 #endif
+		Payload.Specular = 0;
 		Payload.Metallic = 0;
 		Payload.Roughness = 1;
 	}

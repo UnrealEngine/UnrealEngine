@@ -118,7 +118,7 @@ FMaterialSample Volumetric_SampleMaterial(
 	float3 RandSample)
 {
 
-	const float Directionality = Payload.Specular;
+	const float Directionality = Payload.Anisotropy;
 	// phase function = (1 + Directionality * CosTheta) / 4Pi
 	// The expression below gives exact importance sampling
 	const float CosTheta = Directionality > 0 ? (-1.0 + sqrt(Pow2(1 - Directionality) + 4.0 * Directionality * RandSample.x)) * rcp(Directionality) : -1.0 + 2.0 * RandSample.x;
@@ -141,7 +141,7 @@ FMaterialEval Volumetric_EvalMaterial(
 	float2 DiffuseSpecularScale
 )
 {
-	const float Directionality = Payload.Specular;
+	const float Directionality = Payload.Anisotropy;
 	const float3 Color = Payload.GetBaseColor() * Payload.BSDFOpacity;
 	const float CosTheta = dot(L_World, Payload.WorldNormal);
 	const float Inv4PI = 0.25 / PI;
