@@ -469,7 +469,7 @@ namespace UE::AssetTools::Private
 	 * CVar to specify if we should use Header patching in advanced copy.
 	 * Default is false.
 	 */
-	bool bEnableHeaderPatching = true;
+	bool bEnableHeaderPatching = false;
 	FAutoConsoleVariableRef CVarEnableHeaderPatching(
 		TEXT("AssetTools.UseHeaderPatchingAdvancedCopy"),
 		bEnableHeaderPatching,
