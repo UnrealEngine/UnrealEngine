@@ -6,7 +6,8 @@
 
 class SEditableTextBox;
 namespace ETextCommit { enum Type : int; }
-template <typename OptionType> class SComboBox;
+class SCheckBox;
+class SSearchableComboBox;
 class SNotificationItem;
 
 /** Widget allowing the user to create new gameplay tags */
@@ -34,6 +35,7 @@ public:
 		SLATE_ARGUMENT(FString, NewTagName) // String that will initially populate the New Tag Name field
 		SLATE_ARGUMENT(FMargin, Padding) // Padding around the widget
 		SLATE_ARGUMENT(FMargin, AddButtonPadding) // padding around the Add button
+		SLATE_ARGUMENT(bool, RestrictedTags)// If we are dealing with restricted tags or regular gameplay tags
 	SLATE_END_ARGS();
 
 	GAMEPLAYTAGSEDITOR_API virtual ~SAddNewGameplayTagWidget() override;
@@ -65,6 +67,9 @@ private:
 	/** Selects tag file location. Uses the default if the location is not specified */
 	void SelectTagSource(const FName& InSource = FName());
 
+	/** Gets selected tag source as name */
+	FName GetSelectedTagSource() const;
+
 	/** Creates a list of all INIs that gameplay tags can be added to */
 	void PopulateTagSources();
 
@@ -74,14 +79,16 @@ private:
 	/** Callback for when the Add New Tag button is pressed */
 	FReply OnAddNewTagButtonPressed();
 
-	/** Return true of the tag data is valid and can be added. */
-	bool IsTagDataValid();
-	
 	/** Creates a new gameplay tag and adds it to the INI files based on the widget's stored parameters */
 	void CreateNewGameplayTag();
 
+	/** Handle validation and creation of restricted tags */
+	void ValidateNewRestrictedTag();
+	void CreateNewRestrictedGameplayTag();
+	void CancelNewTag();
+
 	/** Populates the widget's combo box with all potential places where a gameplay tag can be stored */
-	TSharedRef<SWidget> OnGenerateTagSourcesComboBox(TSharedPtr<FName> InItem);
+	TSharedRef<SWidget> OnGenerateTagSourcesComboBox(TSharedPtr<FString> InItem);
 
 	/** Creates the text displayed by the combo box when an option is selected */
 	FText CreateTagSourcesComboBoxContent() const;
@@ -96,7 +103,7 @@ private:
 private:
 
 	/** All potential INI files where a gameplay tag can be stored */
-	TArray<TSharedPtr<FName> > TagSources;
+	TArray<TSharedPtr<FString> > TagSources;
 
 	/** The name of the next gameplay tag to create */
 	TSharedPtr<SEditableTextBox> TagNameTextBox;
@@ -105,7 +112,8 @@ private:
 	TSharedPtr<SEditableTextBox> TagCommentTextBox;
 
 	/** The INI file where the next gameplay tag will be created */
-	TSharedPtr<SComboBox<TSharedPtr<FName>>> TagSourcesComboBox;
+	TSharedPtr<SSearchableComboBox> TagSourcesComboBox;
+
 
 	/** Callback for when a new gameplay tag has been added to the INI files */
 	FOnGameplayTagAdded OnGameplayTagAdded;
@@ -118,6 +126,9 @@ private:
 
 	/** Tracks if this widget should get keyboard focus */
 	bool bShouldGetKeyboardFocus = false;
+
+	/** If true, this widget is displaying restricted tags; if false this widget displays regular gameplay tags. */
+	bool bRestrictedTags = false;
 
 	/** Cached from NewTagName argument. */
 	FString DefaultNewName;

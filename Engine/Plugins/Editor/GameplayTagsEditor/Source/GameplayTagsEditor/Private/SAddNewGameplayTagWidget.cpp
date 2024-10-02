@@ -8,7 +8,7 @@
 #include "Misc/Paths.h"
 #include "Widgets/Input/SButton.h"
 #include "Misc/MessageDialog.h"
-#include "Widgets/Input/SComboBox.h"
+#include "SSearchableComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -35,6 +35,7 @@ void SAddNewGameplayTagWidget::Construct(const FArguments& InArgs)
 
 	bAddingNewTag = false;
 	bShouldGetKeyboardFocus = false;
+	bRestrictedTags = InArgs._RestrictedTags;
 
 	OnGameplayTagAdded = InArgs._OnGameplayTagAdded;
 	IsValidTag = InArgs._IsValidTag;
@@ -113,7 +114,7 @@ void SAddNewGameplayTagWidget::Construct(const FArguments& InArgs)
 				.FillWidth(1.0f)
 				.VAlign(VAlign_Center)
 				[
-					SAssignNew(TagSourcesComboBox, SComboBox<TSharedPtr<FName> >)
+					SAssignNew(TagSourcesComboBox, SSearchableComboBox)
 					.OptionsSource(&TagSources)
 					.OnGenerateWidget(this, &SAddNewGameplayTagWidget::OnGenerateTagSourcesComboBox)
 					.ToolTipText(this, &SAddNewGameplayTagWidget::CreateTagSourcesComboBoxToolTip)
@@ -166,8 +167,7 @@ EVisibility SAddNewGameplayTagWidget::OnGetTagSourceFavoritesVisibility() const
 
 FReply SAddNewGameplayTagWidget::OnToggleTagSourceFavoriteClicked()
 {
-	const bool bHasSelectedItem = TagSourcesComboBox.IsValid() && TagSourcesComboBox->GetSelectedItem().IsValid();
-	const FName ActiveTagSource = bHasSelectedItem ? *TagSourcesComboBox->GetSelectedItem().Get() : FName();
+	const FName ActiveTagSource = GetSelectedTagSource();
 	const bool bWasFavorite = FGameplayTagSource::GetFavoriteName() == ActiveTagSource;
 
 	FGameplayTagSource::SetFavoriteName(bWasFavorite ? NAME_None : ActiveTagSource);
@@ -177,8 +177,7 @@ FReply SAddNewGameplayTagWidget::OnToggleTagSourceFavoriteClicked()
 
 const FSlateBrush* SAddNewGameplayTagWidget::OnGetTagSourceFavoriteImage() const
 {
-	const bool bHasSelectedItem = TagSourcesComboBox.IsValid() && TagSourcesComboBox->GetSelectedItem().IsValid();
-	const FName ActiveTagSource = bHasSelectedItem ? *TagSourcesComboBox->GetSelectedItem().Get() : FName();
+	const FName ActiveTagSource = GetSelectedTagSource();
 	const bool bIsFavoriteTagSource = FGameplayTagSource::GetFavoriteName() == ActiveTagSource;
 
 	return FAppStyle::GetBrush(bIsFavoriteTagSource ? TEXT("Icons.Star") : TEXT("PropertyWindow.Favorites_Disabled"));
@@ -199,29 +198,51 @@ void SAddNewGameplayTagWidget::PopulateTagSources()
 	const UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
 	TagSources.Empty();
 
-	const FName DefaultSource = FGameplayTagSource::GetDefaultName();
-
-	// Always ensure that the default source is first
-	TagSources.Add( MakeShareable( new FName( DefaultSource ) ) );
-
 	TArray<const FGameplayTagSource*> Sources;
-	Manager.FindTagSourcesWithType(EGameplayTagSourceType::TagList, Sources);
 
-	Algo::SortBy(Sources, &FGameplayTagSource::SourceName, FNameLexicalLess());
-
-	for (const FGameplayTagSource* Source : Sources)
+	if (bRestrictedTags)
 	{
-		if (Source != nullptr && Source->SourceName != DefaultSource)
+		Manager.GetRestrictedTagSources(Sources);
+
+		// Add the placeholder source if no other sources exist
+		if (Sources.Num() == 0)
 		{
-			TagSources.Add(MakeShareable(new FName(Source->SourceName)));
+			TagSources.Add(MakeShareable(new FString()));
+		}
+
+		for (const FGameplayTagSource* Source : Sources)
+		{
+			if (Source != nullptr && !Source->SourceName.IsNone())
+			{
+				TagSources.Add(MakeShareable(new FString(Source->SourceName.ToString())));
+			}
 		}
 	}
-
-	//Set selection to the latest added source
-	if (TagSourcesComboBox != nullptr)
+	else
 	{
-		TagSourcesComboBox->SetSelectedItem(TagSources.Last());
-	}	
+		const FName DefaultSource = FGameplayTagSource::GetDefaultName();
+
+		// Always ensure that the default source is first
+		TagSources.Add( MakeShareable( new FString( DefaultSource.ToString() ) ) );
+
+		Manager.FindTagSourcesWithType(EGameplayTagSourceType::TagList, Sources);
+
+		Algo::SortBy(Sources, &FGameplayTagSource::SourceName, FNameLexicalLess());
+
+		for (const FGameplayTagSource* Source : Sources)
+		{
+			if (Source != nullptr && Source->SourceName != DefaultSource)
+			{
+				TagSources.Add(MakeShareable(new FString(Source->SourceName.ToString())));
+			}
+		}
+
+		//Set selection to the latest added source
+		if (TagSourcesComboBox != nullptr)
+		{
+			TagSourcesComboBox->SetSelectedItem(TagSources.Last());
+		}
+	}
 }
 
 void SAddNewGameplayTagWidget::Reset(EResetType ResetType)
@@ -248,9 +269,9 @@ void SAddNewGameplayTagWidget::SelectTagSource(const FName& InSource)
 	{
 		for (int32 Index = 0; Index < TagSources.Num(); ++Index)
 		{
-			TSharedPtr<FName> Source = TagSources[Index];
+			TSharedPtr<FString> Source = TagSources[Index];
 
-			if (Source.IsValid() && *Source.Get() == InSource)
+			if (Source.IsValid() && *Source.Get() == InSource.ToString())
 			{
 				SourceIndex = Index;
 				break;
@@ -262,6 +283,19 @@ void SAddNewGameplayTagWidget::SelectTagSource(const FName& InSource)
 	{
 		TagSourcesComboBox->SetSelectedItem(TagSources[SourceIndex]);
 	}
+}
+
+FName SAddNewGameplayTagWidget::GetSelectedTagSource() const
+{
+	const bool bHasSelectedItem = TagSourcesComboBox.IsValid() && TagSourcesComboBox->GetSelectedItem().IsValid();
+
+	if (bHasSelectedItem)
+	{
+		// Convert to FName which the rest of the API expects
+		return FName(**TagSourcesComboBox->GetSelectedItem().Get());
+	}
+
+	return NAME_None;
 }
 
 void SAddNewGameplayTagWidget::OnCommitNewTagName(const FText& InText, ETextCommit::Type InCommitType)
@@ -298,6 +332,12 @@ void SAddNewGameplayTagWidget::AddDuplicate(const FString& InParentTagName, cons
 
 void SAddNewGameplayTagWidget::CreateNewGameplayTag()
 {
+	if (bRestrictedTags)
+	{
+		ValidateNewRestrictedTag();
+		return;
+	}
+
 	if (NotificationItem.IsValid())
 	{
 		NotificationItem->SetVisibility(EVisibility::Collapsed);
@@ -325,7 +365,7 @@ void SAddNewGameplayTagWidget::CreateNewGameplayTag()
 	const FText TagNameAsText = TagNameTextBox->GetText();
 	FString TagName = TagNameAsText.ToString();
 	const FString TagComment = TagCommentTextBox->GetText().ToString();
-	const FName TagSource = *TagSourcesComboBox->GetSelectedItem().Get();
+	const FName TagSource = GetSelectedTagSource();
 
 	if (TagName.IsEmpty())
 	{
@@ -364,27 +404,144 @@ void SAddNewGameplayTagWidget::CreateNewGameplayTag()
 	Reset(EResetType::DoNotResetSource);
 }
 
-TSharedRef<SWidget> SAddNewGameplayTagWidget::OnGenerateTagSourcesComboBox(TSharedPtr<FName> InItem)
+
+void SAddNewGameplayTagWidget::ValidateNewRestrictedTag()
+{
+	UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
+
+	FString TagName = TagNameTextBox->GetText().ToString();
+	FString TagComment = TagCommentTextBox->GetText().ToString();
+	const FName TagSource = GetSelectedTagSource();
+
+	if (TagSource == NAME_None)
+	{
+		FNotificationInfo Info(LOCTEXT("NoRestrictedSource", "You must specify a source file for restricted gameplay tags."));
+		Info.ExpireDuration = 10.f;
+		Info.bUseSuccessFailIcons = true;
+		Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Error"));
+
+		NotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
+
+		return;
+	}
+
+	TArray<FString> TagSourceOwners;
+	Manager.GetOwnersForTagSource(TagSource.ToString(), TagSourceOwners);
+
+	bool bHasOwner = false;
+	for (const FString& Owner : TagSourceOwners)
+	{
+		if (!Owner.IsEmpty())
+		{
+			bHasOwner = true;
+			break;
+		}
+	}
+
+	if (bHasOwner)
+	{
+		// check if we're one of the owners; if we are then we don't need to pop up the permission dialog
+		bool bRequiresPermission = true;
+		const FString& UserName = FPlatformProcess::UserName();
+		for (const FString& Owner : TagSourceOwners)
+		{
+			if (Owner.Equals(UserName))
+			{
+				CreateNewRestrictedGameplayTag();
+				bRequiresPermission = false;
+			}
+		}
+
+		if (bRequiresPermission)
+		{
+			FString StringToDisplay = TEXT("Do you have permission from ");
+			StringToDisplay.Append(TagSourceOwners[0]);
+			for (int Idx = 1; Idx < TagSourceOwners.Num(); ++Idx)
+			{
+				StringToDisplay.Append(TEXT(" or "));
+				StringToDisplay.Append(TagSourceOwners[Idx]);
+			}
+			StringToDisplay.Append(TEXT(" to modify "));
+			StringToDisplay.Append(TagSource.ToString());
+			StringToDisplay.Append(TEXT("?"));
+
+			FNotificationInfo Info(FText::FromString(StringToDisplay));
+			Info.ExpireDuration = 10.f;
+			Info.ButtonDetails.Add(FNotificationButtonInfo(LOCTEXT("RestrictedTagPopupButtonAccept", "Yes"), FText(), FSimpleDelegate::CreateSP(this, &SAddNewGameplayTagWidget::CreateNewRestrictedGameplayTag), SNotificationItem::CS_None));
+			Info.ButtonDetails.Add(FNotificationButtonInfo(LOCTEXT("RestrictedTagPopupButtonReject", "No"), FText(), FSimpleDelegate::CreateSP(this, &SAddNewGameplayTagWidget::CancelNewTag), SNotificationItem::CS_None));
+
+			NotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
+		}
+	}
+	else
+	{
+		CreateNewRestrictedGameplayTag();
+	}
+}
+
+void SAddNewGameplayTagWidget::CreateNewRestrictedGameplayTag()
+{
+	if (NotificationItem.IsValid())
+	{
+		NotificationItem->SetVisibility(EVisibility::Collapsed);
+	}
+
+	const UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
+
+	// Only support adding tags via ini file
+	if (Manager.ShouldImportTagsFromINI() == false)
+	{
+		return;
+	}
+
+	const FString TagName = TagNameTextBox->GetText().ToString();
+	const FString TagComment = TagCommentTextBox->GetText().ToString();
+	const bool bAllowNonRestrictedChildren = true; // can be changed later
+	const FName TagSource = GetSelectedTagSource();
+
+	if (TagName.IsEmpty())
+	{
+		return;
+	}
+
+	// set bIsAddingNewTag, this guards against the window closing when it loses focus due to source control checking out a file
+	TGuardValue<bool>	Guard(bAddingNewTag, true);
+
+	IGameplayTagsEditorModule::Get().AddNewGameplayTagToINI(TagName, TagComment, TagSource, true, bAllowNonRestrictedChildren);
+
+	OnGameplayTagAdded.ExecuteIfBound(TagName, TagComment, TagSource);
+
+	Reset(EResetType::DoNotResetSource);
+}
+
+void SAddNewGameplayTagWidget::CancelNewTag()
+{
+	if (NotificationItem.IsValid())
+	{
+		NotificationItem->SetVisibility(EVisibility::Collapsed);
+	}
+}
+
+TSharedRef<SWidget> SAddNewGameplayTagWidget::OnGenerateTagSourcesComboBox(TSharedPtr<FString> InItem)
 {
 	return SNew(STextBlock)
-		.Text(FText::FromName(*InItem.Get()));
+		.Text(FText::AsCultureInvariant(*InItem.Get()));
 }
 
 FText SAddNewGameplayTagWidget::CreateTagSourcesComboBoxContent() const
 {
 	const bool bHasSelectedItem = TagSourcesComboBox.IsValid() && TagSourcesComboBox->GetSelectedItem().IsValid();
 
-	return bHasSelectedItem ? FText::FromName(*TagSourcesComboBox->GetSelectedItem().Get()) : LOCTEXT("NewTagLocationNotSelected", "Not selected");
+	return bHasSelectedItem ? FText::AsCultureInvariant(*TagSourcesComboBox->GetSelectedItem().Get()) : LOCTEXT("NewTagLocationNotSelected", "Not selected");
 }
 
 FText SAddNewGameplayTagWidget::CreateTagSourcesComboBoxToolTip() const
 {
-	const bool bHasSelectedItem = TagSourcesComboBox.IsValid() && TagSourcesComboBox->GetSelectedItem().IsValid();
-
-	if (bHasSelectedItem)
+	const FName ActiveTagSource = GetSelectedTagSource();
+	if (!ActiveTagSource.IsNone())
 	{
 		UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
-		const FGameplayTagSource* Source = Manager.FindTagSource(*TagSourcesComboBox->GetSelectedItem().Get());
+		const FGameplayTagSource* Source = Manager.FindTagSource(ActiveTagSource);
 		if (Source)
 		{
 			FString FilePath = Source->GetConfigFileName();

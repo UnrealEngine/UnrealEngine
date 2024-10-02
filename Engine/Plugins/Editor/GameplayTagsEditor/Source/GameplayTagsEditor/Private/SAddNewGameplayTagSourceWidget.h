@@ -5,7 +5,7 @@
 #include "Widgets/SCompoundWidget.h"
 
 class SEditableTextBox;
-template <typename OptionType> class SComboBox;
+class SSearchableComboBox;
 
 /** Widget allowing the user to create new gameplay tags */
 class SAddNewGameplayTagSourceWidget : public SCompoundWidget
@@ -60,7 +60,7 @@ private:
 	TArray<TSharedPtr<FString> > TagRoots;
 
 	/** The directory where the next tag source will be created */
-	TSharedPtr<SComboBox<TSharedPtr<FString> > > TagRootsComboBox;
+	TSharedPtr<SSearchableComboBox> TagRootsComboBox;
 
 	/** Tracks if this widget should get keyboard focus */
 	bool bShouldGetKeyboardFocus;

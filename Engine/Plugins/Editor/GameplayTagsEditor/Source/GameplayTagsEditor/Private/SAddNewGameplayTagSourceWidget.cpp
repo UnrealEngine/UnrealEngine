@@ -7,7 +7,7 @@
 #include "GameplayTagsManager.h"
 #include "Widgets/Input/SButton.h"
 #include "Misc/Paths.h"
-#include "Widgets/Input/SComboBox.h"
+#include "SSearchableComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SGridPanel.h"
 
@@ -78,7 +78,7 @@ void SAddNewGameplayTagSourceWidget::Construct(const FArguments& InArgs)
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Fill)
 			[
-				SAssignNew(TagRootsComboBox, SComboBox<TSharedPtr<FString> >)
+				SAssignNew(TagRootsComboBox, SSearchableComboBox)
 				.OptionsSource(&TagRoots)
 				.OnGenerateWidget(this, &SAddNewGameplayTagSourceWidget::OnGenerateTagRootsComboBox)
 				.Content()

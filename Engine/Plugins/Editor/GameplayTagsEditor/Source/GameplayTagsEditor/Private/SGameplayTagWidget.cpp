@@ -19,7 +19,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "SAddNewGameplayTagWidget.h"
 #include "SAddNewGameplayTagSourceWidget.h"
-#include "SAddNewRestrictedGameplayTagWidget.h"
 #include "SRenameGameplayTagDialog.h"
 #include "Editor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -182,20 +181,7 @@ void SGameplayTagWidget::Construct(const FArguments& InArgs, const TArray<FEdita
 				]
 			]
 
-
-			// Expandable UI for adding restricted tags
-			+SVerticalBox::Slot()
-			.AutoHeight()
-			.VAlign(VAlign_Top)
-			.Padding(16.0f, 0.0f)
-			[
-				SAssignNew(AddNewRestrictedTagWidget, SAddNewRestrictedGameplayTagWidget)
-				.Visibility(this, &SGameplayTagWidget::DetermineAddNewRestrictedTagWidgetVisibility)
-				.OnRestrictedGameplayTagAdded(this, &SGameplayTagWidget::OnGameplayTagAdded)
-				.NewRestrictedTagName(InArgs._NewTagName)
-			]
-
-			// Expandable UI for adding non-restricted tags
+			// Expandable UI for adding tags
 			+SVerticalBox::Slot()
 			.AutoHeight()
 			.VAlign(VAlign_Top)
@@ -205,6 +191,7 @@ void SGameplayTagWidget::Construct(const FArguments& InArgs, const TArray<FEdita
 				.Visibility(this, &SGameplayTagWidget::DetermineAddNewTagWidgetVisibility)
 				.OnGameplayTagAdded(this, &SGameplayTagWidget::OnGameplayTagAdded)
 				.NewTagName(InArgs._NewTagName)
+				.RestrictedTags(bRestrictedTags)
 			]
 
 			// Expandable UI controls
@@ -893,15 +880,10 @@ FReply SGameplayTagWidget::OnAddSubtagClicked(TSharedPtr<FGameplayTagNode> InTag
 
 		Manager.GetTagEditorData(InTagNode->GetCompleteTagName(), TagComment, TagSource, bTagIsExplicit, bTagIsRestricted, bTagAllowsNonRestrictedChildren);
 
-		if (!bRestrictedTags && AddNewTagWidget.IsValid())
+		if (AddNewTagWidget.IsValid())
 		{
 			bAddTagSectionExpanded = true; 
 			AddNewTagWidget->AddSubtagFromParent(TagName, TagSource);
-		}
-		else if (bRestrictedTags && AddNewRestrictedTagWidget.IsValid())
-		{
-			bAddTagSectionExpanded = true;
-			AddNewRestrictedTagWidget->AddSubtagFromParent(TagName, TagSource, bTagAllowsNonRestrictedChildren);
 		}
 	}
 	return FReply::Handled();
@@ -1287,19 +1269,6 @@ EVisibility SGameplayTagWidget::DetermineAddNewTagWidgetVisibility() const
 	UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
 
 	if ( !Manager.ShouldImportTagsFromINI() || !bAddTagSectionExpanded || bRestrictedTags || bForceHideAddNewTag )
-	{
-		// If we can't support adding tags from INI files, we should never see this widget
-		return EVisibility::Collapsed;
-	}
-
-	return EVisibility::Visible;
-}
-
-EVisibility SGameplayTagWidget::DetermineAddNewRestrictedTagWidgetVisibility() const
-{
-	UGameplayTagsManager& Manager = UGameplayTagsManager::Get();
-
-	if (!Manager.ShouldImportTagsFromINI() || !bAddTagSectionExpanded || !bRestrictedTags || bForceHideAddNewTag )
 	{
 		// If we can't support adding tags from INI files, we should never see this widget
 		return EVisibility::Collapsed;

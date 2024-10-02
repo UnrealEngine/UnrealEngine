@@ -204,9 +204,6 @@ private:
 	/** The widget that controls how new gameplay tags are added to the config files */
 	TSharedPtr<class SAddNewGameplayTagWidget> AddNewTagWidget;
 
-	/** The widget that controls how new restricted gameplay tags are added to the config files */
-	TSharedPtr<class SAddNewRestrictedGameplayTagWidget> AddNewRestrictedTagWidget;
-
 	/** The widget that controls how new gameplay tag source files are added */
 	TSharedPtr<class SAddNewGameplayTagSourceWidget> AddNewTagSourceWidget;
 
@@ -353,9 +350,6 @@ private:
 
 	/** Helper function to determine the visibility of the Add New Tag widget */
 	EVisibility DetermineAddNewTagWidgetVisibility() const;
-
-	/** Helper function to determine the visibility of the Add New Tag widget */
-	EVisibility DetermineAddNewRestrictedTagWidgetVisibility() const;
 
 	/** Helper function to determine the visibility of the Add New Tag Source widget */
 	EVisibility DetermineAddNewSourceWidgetVisibility() const;

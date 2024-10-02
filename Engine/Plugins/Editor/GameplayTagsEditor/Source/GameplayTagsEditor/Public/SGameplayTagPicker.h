@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -317,13 +317,8 @@ private:
 	/** Callback for when a new tag is added */
 	void OnGameplayTagAdded(const FString& TagName, const FString& TagComment, const FName& TagSource);
 
-	/** Opens add tag modal dialog. */
-	void OpenAddTagDialog(const EGameplayTagAdd Mode, TSharedPtr<FGameplayTagNode> InTagNode = TSharedPtr<FGameplayTagNode>());
-
 	/** Initializes the inline add tag widget and makes in visible. */
 	void ShowInlineAddTagWidget(const EGameplayTagAdd Mode, TSharedPtr<FGameplayTagNode> InTagNode = TSharedPtr<FGameplayTagNode>());
-
-	FReply OnAddRootTagClicked();
 
 	FText GetHighlightText() const;
 	
