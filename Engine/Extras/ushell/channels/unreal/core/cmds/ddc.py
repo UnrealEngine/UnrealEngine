@@ -36,8 +36,12 @@ class Auth(unrealcmd.Cmd):
         if sys.platform == "darwin": bin_type = "osx-x64"
         elif sys.platform == "linux": bin_type = "linux-x64"
 
+        bin_ext = ".exe"
+        if sys.platform == "darwin": bin_ext = ""
+        elif sys.platform == "linux": bin_ext = ""
+
         bin_path = engine.get_dir()
-        bin_path /= f"Binaries/DotNET/OidcToken/{bin_type}/OidcToken.exe"
+        bin_path /= f"Binaries/DotNET/OidcToken/{bin_type}/OidcToken{bin_ext}"
         if not bin_path.is_file():
             raise FileNotFoundError(f"Unable to find '{bin_path}'")
 

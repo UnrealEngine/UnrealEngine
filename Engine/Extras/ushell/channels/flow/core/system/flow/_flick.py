@@ -171,7 +171,7 @@ class Cmd(object):
             if opt.needs_param():
                 value = opt.get_value()
                 if value is None:
-                    opt_name += " " + opt.get_type().__name__.upper()
+                    opt_name += "=" + opt.get_type().__name__.upper()
                 else:
                     opt_name += f"[={opt.get_type().__name__.upper()}]"
             opts.append(("--" + opt_name, opt.get_desc()))
@@ -180,17 +180,17 @@ class Cmd(object):
         # Output
         col_a = 0 if not args else max(len(x[0]) for x in args)
         col_o = max(len(x[0]) for x in opts)
-        col_0 = max(col_a, col_o)
+        col_0 = max(col_a, col_o) + 6
 
         import textwrap
-        width = max(40, 80 - col_0 - 4) # 3 = leader + separator = 2 + 2
+        width = max(40, 80 - col_0) # n = leader + dots = 2 + 4
         def print_param(name, desc):
-            print("  %-*s  " % (col_0, name), end="")
+            print(" ", name, "." * (col_0 - 4 - len(name)), end=" ")
             leader = ""
-            wrapper = textwrap.TextWrapper(width=width, subsequent_indent="  ")
+            wrapper = textwrap.TextWrapper(width=width)
             for line in wrapper.wrap(desc):
                 print(leader, line, sep="")
-                leader = leader or (" " * (col_0 + 4))
+                leader = leader or (" " * col_0)
 
         if args:
             print("\nARGS:")
