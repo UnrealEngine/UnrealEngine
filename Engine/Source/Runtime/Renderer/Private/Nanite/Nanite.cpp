@@ -315,9 +315,6 @@ void ListStatFilters(FSceneRenderer* SceneRenderer)
 		// Virtual shadow maps
 		if (bListShadows)
 		{
-			const auto& VirtualShadowMaps = SceneRenderer->SortedShadowsForShadowDepthPass.VirtualShadowMapShadows;
-			const auto& VirtualShadowClipmaps = SceneRenderer->SortedShadowsForShadowDepthPass.VirtualShadowMapClipmaps;
-
 			if (SceneRenderer->VirtualShadowMapArray.GetNumShadowMaps() > 0)
 			{
 				UE_LOG(LogNanite, Warning, TEXT("VirtualShadowMaps"));
