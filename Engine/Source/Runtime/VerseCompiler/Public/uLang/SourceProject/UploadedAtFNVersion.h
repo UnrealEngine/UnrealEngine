@@ -31,5 +31,6 @@ namespace VerseFN
         inline bool EnforceSnippetNameValidity(const uint32_t CurrentVersion)              { return CurrentVersion >= 3200; }
         inline bool EnableCastableSubtype(const uint32_t CurrentVersion)                   { return CurrentVersion >= 3200; }
         inline bool EnforceCorrectQualifiedNames(const uint32_t CurrentVersion)            { return CurrentVersion >= 3300; }
+        inline bool RelaxInstancedReferenceSemantics(const uint32_t CurrentVersion)        { return CurrentVersion >= 3300; }
     }
 }

@@ -15,6 +15,7 @@ namespace uLang
 {
 class CTypeBase;
 class CScope;
+struct SBuildParams;
 } // namespace uLang
 
 namespace Verse
@@ -44,13 +45,13 @@ public:
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// Collect property information during code generation.
-	virtual VPropertyType* CollectPropertyInfo(FAllocationContext Context, CSymbolToResult* Environment, VPackage* Scope, const uLang::CTypeBase* Type) = 0;
+	virtual VPropertyType* CollectPropertyInfo(FAllocationContext Context, const uLang::SBuildParams& BuildParams, CSymbolToResult* Environment, VPackage* Scope, const uLang::CTypeBase* Type) = 0;
 
 	// Create a property
 	virtual FProperty* CreateProperty(FAllocationContext Context, VPackage* Scope, UStruct* Struct, FUtf8StringView PropertyName, const VPropertyType* Type, bool bIsNative) = 0;
 
 	// Validate property information during code generation
-	virtual bool ValidateProperty(FAllocationContext Context, Verse::CSymbolToResult* Environment, const FName& Name, const VPropertyType* Type, const FProperty* ExistingProperty, bool bIsNative) = 0;
+	virtual bool ValidateProperty(FAllocationContext Context, const uLang::SBuildParams& BuildParams, Verse::CSymbolToResult* Environment, const FName& Name, const VPropertyType* Type, const FProperty* ExistingProperty, bool bIsNative) = 0;
 
 	// Bind a native module, class, or struct.
 	virtual void TryBindNativeAsset(FAllocationContext Context, const FTopLevelAssetPath& Path) = 0;

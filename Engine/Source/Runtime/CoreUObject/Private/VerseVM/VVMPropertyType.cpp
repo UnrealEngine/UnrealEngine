@@ -81,5 +81,9 @@ void VInterfacePropertyType::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(InterfaceValue, TEXT("InterfaceValue"));
 }
 
+DEFINE_DERIVED_VCPPCLASSINFO(VRestValuePropertyType)
+TGlobalTrivialEmergentTypePtr<&VRestValuePropertyType::StaticCppClassInfo> VRestValuePropertyType::GlobalTrivialEmergentType;
+DEFINE_TRIVIAL_VISIT_REFERENCES(VRestValuePropertyType)
+
 } // namespace Verse
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

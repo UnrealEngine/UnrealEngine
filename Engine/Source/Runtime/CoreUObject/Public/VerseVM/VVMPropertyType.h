@@ -144,19 +144,21 @@ struct VTypePropertyType final : VPropertyType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VPropertyType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VTypePropertyType& New(FAllocationContext Context, bool bIsAbstract, VUniqueString& PackageName, VUniqueString& ClassName)
+	static VTypePropertyType& New(FAllocationContext Context, bool bIsAbstract, bool bIsInstanced, VUniqueString& PackageName, VUniqueString& ClassName)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VTypePropertyType))) VTypePropertyType(Context, bIsAbstract, PackageName, ClassName);
+		return *new (Context.AllocateFastCell(sizeof(VTypePropertyType))) VTypePropertyType(Context, bIsAbstract, bIsInstanced, PackageName, ClassName);
 	}
 
 	bool bIsAbstract;
+	bool bIsInstanced;
 	TWriteBarrier<VUniqueString> PackageName;
 	TWriteBarrier<VUniqueString> ClassName;
 
 protected:
-	VTypePropertyType(FAllocationContext Context, bool bInIsAbstract, VUniqueString& InPackageName, VUniqueString& InClassName)
+	VTypePropertyType(FAllocationContext Context, bool bInIsAbstract, bool bInIsInstanced, VUniqueString& InPackageName, VUniqueString& InClassName)
 		: VPropertyType(Context, EPropertyType::Type, &GlobalTrivialEmergentType.Get(Context))
 		, bIsAbstract(bInIsAbstract)
+		, bIsInstanced(bInIsInstanced)
 		, PackageName(Context, InPackageName)
 		, ClassName(Context, InClassName)
 	{
@@ -168,18 +170,20 @@ struct VClassPropertyType final : VPropertyType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VPropertyType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VClassPropertyType& New(FAllocationContext Context, bool bIsStruct, VValue ClassValue)
+	static VClassPropertyType& New(FAllocationContext Context, bool bIsStruct, bool bIsInstanced, VValue ClassValue)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VClassPropertyType))) VClassPropertyType(Context, bIsStruct, ClassValue);
+		return *new (Context.AllocateFastCell(sizeof(VClassPropertyType))) VClassPropertyType(Context, bIsStruct, bIsInstanced, ClassValue);
 	}
 
 	bool bIsStruct;
+	bool bIsInstanced;
 	TWriteBarrier<VValue> ClassValue;
 
 protected:
-	VClassPropertyType(FAllocationContext Context, bool bInIsStruct, VValue InClassValue)
+	VClassPropertyType(FAllocationContext Context, bool bInIsStruct, bool bInIsInstanced, VValue InClassValue)
 		: VPropertyType(Context, EPropertyType::Class, &GlobalTrivialEmergentType.Get(Context))
 		, bIsStruct(bInIsStruct)
+		, bIsInstanced(bInIsInstanced)
 		, ClassValue(Context, InClassValue)
 	{
 	}
@@ -272,17 +276,39 @@ struct VInterfacePropertyType final : VPropertyType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VPropertyType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VInterfacePropertyType& New(FAllocationContext Context, VValue InterfaceValue)
+	static VInterfacePropertyType& New(FAllocationContext Context, bool bIsInstanced, VValue InterfaceValue)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VInterfacePropertyType))) VInterfacePropertyType(Context, InterfaceValue);
+		return *new (Context.AllocateFastCell(sizeof(VInterfacePropertyType))) VInterfacePropertyType(Context, bIsInstanced, InterfaceValue);
 	}
 
+	bool bIsInstanced;
 	TWriteBarrier<VValue> InterfaceValue;
 
 protected:
-	VInterfacePropertyType(FAllocationContext Context, VValue InInterfaceValue)
+	VInterfacePropertyType(FAllocationContext Context, bool bInIsInstanced, VValue InInterfaceValue)
 		: VPropertyType(Context, EPropertyType::Class, &GlobalTrivialEmergentType.Get(Context))
+		, bIsInstanced(bInIsInstanced)
 		, InterfaceValue(Context, InInterfaceValue)
+	{
+	}
+};
+
+struct VRestValuePropertyType final : VPropertyType
+{
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VPropertyType);
+	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	static VRestValuePropertyType& New(FAllocationContext Context, EPropertyType PropertyType, bool bIsInstanced)
+	{
+		return *new (Context.AllocateFastCell(sizeof(VRestValuePropertyType))) VRestValuePropertyType(Context, PropertyType, bIsInstanced);
+	}
+
+	bool bIsInstanced;
+
+protected:
+	VRestValuePropertyType(FAllocationContext Context, EPropertyType PropertyType, bool bInIsInstanced)
+		: VPropertyType(Context, PropertyType, &GlobalTrivialEmergentType.Get(Context))
+		, bIsInstanced(bInIsInstanced)
 	{
 	}
 };
