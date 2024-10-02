@@ -251,6 +251,11 @@ void FWorldPartitionLoadingContext::FDeferred::UnregisterActor(FWorldPartitionAc
 
 		bNeedsClearTransactions |= Actor->GetTypedOuter<UWorld>()->HasAnyFlags(RF_Transactional);
 	}
+	else
+	{
+		check(InActorDescInstance->bIsRegisteringOrUnregistering);
+		InActorDescInstance->bIsRegisteringOrUnregistering = false;
+	}
 }
 
 /**
