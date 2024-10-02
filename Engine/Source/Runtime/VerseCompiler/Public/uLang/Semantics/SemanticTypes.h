@@ -727,7 +727,7 @@ public:
             GetValueType()->AsCodeRecursive(ETypeSyntaxPrecedence::Call, VisitedFlowTypes, bLinkable).AsCString());
     }
 
-    virtual bool CanBeCustomAccessorDataType() const override { return false; }
+    virtual bool CanBeCustomAccessorDataType() const override { return _ValueType->CanBeCustomAccessorDataType(); }
 
     struct SKey
     {

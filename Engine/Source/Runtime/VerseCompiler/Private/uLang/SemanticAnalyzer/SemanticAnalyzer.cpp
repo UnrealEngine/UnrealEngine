@@ -7757,6 +7757,10 @@ private:
                 {
                     MakeNode(Node, NewDepth, _Program->_intType, Array->GetElementType());
                 }
+                else if (const auto* Map = Node->OutputType->GetNormalType().AsNullable<CMapType>())
+                {
+                    MakeNode(Node, NewDepth, Map->GetKeyType(), Map->GetValueType());
+                }
                 else if (const auto* Class = Node->OutputType->GetNormalType().AsNullable<CClass>();
                          Class && Class->IsStruct())
                 {
