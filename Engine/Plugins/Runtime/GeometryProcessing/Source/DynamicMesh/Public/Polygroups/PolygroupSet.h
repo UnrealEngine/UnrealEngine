@@ -42,7 +42,7 @@ struct DYNAMICMESH_API FPolygroupLayer
 	}
 
 	/** @return true if the specified layer (default or extended) exist and is initialized on the given Mesh */
-	bool CheckExists(const FDynamicMesh3* Mesh);
+	bool CheckExists(const FDynamicMesh3* Mesh) const;
 };
 
 

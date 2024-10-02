@@ -6,7 +6,7 @@
 using namespace UE::Geometry;
 
 
-bool FPolygroupLayer::CheckExists(const FDynamicMesh3* Mesh)
+bool FPolygroupLayer::CheckExists(const FDynamicMesh3* Mesh) const
 {
 	if (Mesh)
 	{
