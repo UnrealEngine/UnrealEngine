@@ -3,6 +3,8 @@
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/FeedbackContextAnsi.h"
 
+#pragma once
+
 namespace UE { class FLogRecord; }
 
 namespace UE
