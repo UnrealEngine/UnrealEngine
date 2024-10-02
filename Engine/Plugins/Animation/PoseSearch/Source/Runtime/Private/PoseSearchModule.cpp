@@ -74,7 +74,7 @@ public:
 			if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 			{
 				ProviderResult.SelectedAsset = DatabaseAnimationAssetBase->GetAnimationAsset();
-				ProviderResult.Dissimilarity = SearchResult.PoseCost.GetTotalCost();
+				ProviderResult.Dissimilarity = SearchResult.PoseCost;
 				ProviderResult.TimeOffsetSeconds = SearchResult.AssetTime;
 				ProviderResult.bIsFromContinuingPlaying = SearchResult.bIsContinuingPoseSearch;
 				ProviderResult.bMirrored = SearchIndexAsset->IsMirrored();

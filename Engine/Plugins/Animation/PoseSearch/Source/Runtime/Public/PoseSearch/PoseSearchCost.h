@@ -21,9 +21,10 @@ public:
 	static bool IsCostValid(const float Cost) { return Cost != MAX_flt; }
 
 	bool IsValid() const { return IsCostValid(TotalCost); }
+	
+	UE_DEPRECATED(5.6, "Use operator float() instead.")
 	float GetTotalCost() const { return TotalCost; }
-	bool operator<(const FPoseSearchCost& Other) const { return TotalCost < Other.TotalCost; }
-	bool operator==(const FPoseSearchCost& Other) const { return TotalCost == Other.TotalCost; }
+	operator float() const { return TotalCost; }
 
 protected:
 	UPROPERTY()

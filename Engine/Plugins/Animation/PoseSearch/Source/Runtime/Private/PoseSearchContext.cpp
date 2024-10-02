@@ -531,13 +531,17 @@ void FSearchContext::UpdateCurrentResultPoseVector()
 		if (SearchIndex.IsValuesEmpty())
 		{
 			const int32 NumDimensions = CurrentResult.Database->Schema->SchemaCardinality;
-			CurrentResultPoseVectorData.AddUninitialized(NumDimensions);
+			CurrentResultPoseVectorData.SetNumUninitialized(NumDimensions, EAllowShrinking::No);
 			CurrentResultPoseVector = SearchIndex.GetReconstructedPoseValues(CurrentResult.PoseIdx, MakeArrayView(CurrentResultPoseVectorData).Slice(NumDimensions, NumDimensions));
 		}
 		else
 		{
 			CurrentResultPoseVector = SearchIndex.GetPoseValues(CurrentResult.PoseIdx);
 		}
+	}
+	else
+	{
+		CurrentResultPoseVector = TStackAlignedArray<float>();
 	}
 }
 
@@ -839,9 +843,9 @@ void FSearchContext::ResetCurrentBestCost()
 
 void FSearchContext::UpdateCurrentBestCost(const FPoseSearchCost& PoseSearchCost)
 {
-	if (PoseSearchCost.GetTotalCost() < CurrentBestTotalCost)
+	if (PoseSearchCost < CurrentBestTotalCost)
 	{
-		CurrentBestTotalCost = PoseSearchCost.GetTotalCost();
+		CurrentBestTotalCost = PoseSearchCost;
 	};
 }
 

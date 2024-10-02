@@ -603,7 +603,7 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimContext, const FPoseSea
 			const UE::PoseSearch::FSearchResult PoseSearchResult = UPoseSearchLibrary::MotionMatch(AnimContexts, SearchContext.Roles,
 				PoseHistories, AssetsToSearch, ContinuingPropertiesToUse, PoseSearchFutureProperties);
 
-			if (PoseSearchResult.PoseCost.GetTotalCost() < SearchContext.MaxCost)
+			if (PoseSearchResult.PoseCost < SearchContext.MaxCost)
 			{
 				PoseSearchResults[SearchIndex] = PoseSearchResult;
 			}
@@ -674,7 +674,7 @@ bool FInteractionIsland::GetResult_AnyThread(UObject* AnimContext, FPoseSearchIn
 				Result.bIsMirrored = SearchIndexAsset->IsMirrored();
 				Result.BlendParameters = SearchIndexAsset->GetBlendParameters();
 				Result.SelectedDatabase = Database;
-				Result.SearchCost = SearchResult.PoseCost.GetTotalCost();
+				Result.SearchCost = SearchResult.PoseCost;
 				Result.Role = Role;
 
 				if (SearchResult.FullAlignedActorRootBoneTransforms.IsValidIndex(AnimContextIndex))

@@ -40,16 +40,17 @@ namespace UE::PoseSearch
 	// referencing multiple databases will default to a slower TMemStackAllocator (that hides heap allocations)
 	enum { MAX_STACK_ALLOCATED_ANIMATIONS = 16 };
 	enum { MAX_STACK_ALLOCATED_SETS = 2 };
-	typedef	TArray<const UObject*, TInlineAllocator<MAX_STACK_ALLOCATED_ANIMATIONS, TMemStackAllocator<>>> TAssetsToSearch;
-	// an empty TAssetsToSearch associated to Database means we need to search ALL the assets
-	typedef TMap<const UPoseSearchDatabase*, TAssetsToSearch, TInlineSetAllocator<MAX_STACK_ALLOCATED_SETS, TMemStackSetAllocator<>>> TAssetsToSearchPerDatabaseMap;
-	typedef TPair<const UPoseSearchDatabase*, TAssetsToSearch> TAssetsToSearchPerDatabasePair;
+	typedef	TArray<const UObject*, TInlineAllocator<MAX_STACK_ALLOCATED_ANIMATIONS, TMemStackAllocator<>>> FAssetsToSearch;
+	// an empty FAssetsToSearch associated to Database means we need to search ALL the assets
+	typedef TMap<const UPoseSearchDatabase*, FAssetsToSearch, TInlineSetAllocator<MAX_STACK_ALLOCATED_SETS, TMemStackSetAllocator<>>> FAssetsToSearchPerDatabaseMap;
+	typedef TPair<const UPoseSearchDatabase*, FAssetsToSearch> TAssetsToSearchPerDatabasePair;
+	typedef TMap<const UPoseSearchDatabase*, FSearchResult, TInlineSetAllocator<MAX_STACK_ALLOCATED_SETS, TMemStackSetAllocator<>>> FReconstructedPreviousSearchBestResultMap;
 
 	// this function adds AssetToSearch to the search of Database
 	// returns bAsyncBuildIndexInProgress
-	static bool AddToSearchForDatabase(TAssetsToSearchPerDatabaseMap& AssetsToSearchPerDatabaseMap, const UObject* AssetToSearch, const UPoseSearchDatabase* Database, bool bContainsIsMandatory)
+	static bool AddToSearchForDatabase(FAssetsToSearchPerDatabaseMap& AssetsToSearchPerDatabaseMap, const UObject* AssetToSearch, const UPoseSearchDatabase* Database, bool bContainsIsMandatory)
 	{
-		TAssetsToSearch* AssetsToSearch = AssetsToSearchPerDatabaseMap.Find(Database);
+		FAssetsToSearch* AssetsToSearch = AssetsToSearchPerDatabaseMap.Find(Database);
 
 #if WITH_EDITOR
 		// no need to check if Database is indexing if found into AssetsToSearchPerDatabaseMap, since it already passed RequestAsyncBuildIndex successfully in a previous AddToSearchForDatabase call
@@ -74,7 +75,7 @@ namespace UE::PoseSearch
 
 		if (AssetsToSearch)
 		{
-			// an empty TAssetsToSearch associated to Database means we need to search ALL the assets, so we don't need to add this AssetToSearch
+			// an empty FAssetsToSearch associated to Database means we need to search ALL the assets, so we don't need to add this AssetToSearch
 			if (!AssetsToSearch->IsEmpty())
 			{
 				AssetsToSearch->AddUnique(AssetToSearch);
@@ -93,7 +94,7 @@ namespace UE::PoseSearch
 	// if AssetToSearch is a database search it ALL,
 	// if it's a sequence containing UAnimNotifyState_PoseSearchBranchIn, we add to the search of the dabase UAnimNotifyState_PoseSearchBranchIn::Database the asset AssetToSearch
 	// returns bAsyncBuildIndexInProgress
-	static bool AddToSearch(TAssetsToSearchPerDatabaseMap& AssetsToSearchPerDatabaseMap, const UObject* AssetToSearch)
+	static bool AddToSearch(FAssetsToSearchPerDatabaseMap& AssetsToSearchPerDatabaseMap, const UObject* AssetToSearch)
 	{
 		bool bAsyncBuildIndexInProgress = false;
 		if (const UAnimSequenceBase* SequenceBase = Cast<const UAnimSequenceBase>(AssetToSearch))
@@ -119,9 +120,9 @@ namespace UE::PoseSearch
 		else if (const UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(AssetToSearch))
 		{
 			// we already added Database to AssetsToSearchPerDatabaseMap, so it already successfully passed RequestAsyncBuildIndex
-			if (TAssetsToSearch* AssetsToSearch = AssetsToSearchPerDatabaseMap.Find(Database))
+			if (FAssetsToSearch* AssetsToSearch = AssetsToSearchPerDatabaseMap.Find(Database))
 			{
-				// an empty TAssetsToSearch associated to Database means we need to search ALL the assets
+				// an empty FAssetsToSearch associated to Database means we need to search ALL the assets
 				AssetsToSearch->Reset();
 			}
 			else
@@ -133,7 +134,7 @@ namespace UE::PoseSearch
 			else
 #endif // WITH_EDITOR
 			{
-				// an empty TAssetsToSearch associated to Database means we need to search ALL the assets
+				// an empty FAssetsToSearch associated to Database means we need to search ALL the assets
 				AssetsToSearchPerDatabaseMap.Add(Database);
 			}
 		}
@@ -141,7 +142,50 @@ namespace UE::PoseSearch
 		return bAsyncBuildIndexInProgress;
 	}
 
-	static bool IsForceInterrupt(EPoseSearchInterruptMode InterruptMode, const UPoseSearchDatabase* CurrentResultDatabase, const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases)
+	static void PopulateContinuingPoseSearches(const UObject* PlayingAnimationAsset, const TArrayView<const UObject*> AssetsToSearch, FSearchContext& SearchContext, FAssetsToSearchPerDatabaseMap& ContinuingPoseAssetsToSearchPerDatabaseMap)
+	{
+		// checking if PlayingAnimationAsset has an associated database
+		if (AddToSearch(ContinuingPoseAssetsToSearchPerDatabaseMap, PlayingAnimationAsset))
+		{
+#if WITH_EDITOR
+			SearchContext.SetAsyncBuildIndexInProgress();
+#endif // WITH_EDITOR
+		}
+		
+		// checking if any of the AssetsToSearch (databse) contains PlayingAnimationAsset
+		for (const UObject* AssetToSearch : AssetsToSearch)
+		{
+			if (const UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(AssetToSearch))
+			{
+				// since it cannot be a database we can directly add it to ContinuingPoseAssetsToSearchPerDatabaseMap
+				if (AddToSearchForDatabase(ContinuingPoseAssetsToSearchPerDatabaseMap, PlayingAnimationAsset, Database, false))
+				{
+#if WITH_EDITOR
+					SearchContext.SetAsyncBuildIndexInProgress();
+#endif // WITH_EDITOR
+				}
+			}
+		}
+	}
+	
+	static void PopulateSearches(const TArrayView<const UObject*> AssetsToSearch, FSearchContext& SearchContext, FAssetsToSearchPerDatabaseMap& AssetsToSearchPerDatabaseMap)
+	{
+		if (!AssetsToSearch.IsEmpty())
+		{
+			for (const UObject* AssetToSearch : AssetsToSearch)
+			{
+				if (AddToSearch(AssetsToSearchPerDatabaseMap, AssetToSearch))
+				{
+#if WITH_EDITOR
+					SearchContext.SetAsyncBuildIndexInProgress();
+#endif // WITH_EDITOR
+				}
+			}
+		}
+	}
+
+	template <typename DatabasesContainer>
+	static bool IsForceInterrupt(EPoseSearchInterruptMode InterruptMode, const UPoseSearchDatabase* CurrentResultDatabase, const DatabasesContainer& Databases)
 	{
 		switch (InterruptMode)
 		{
@@ -162,7 +206,8 @@ namespace UE::PoseSearch
 		}
 	}
 
-	static bool IsInvalidatingContinuingPose(EPoseSearchInterruptMode InterruptMode, const UPoseSearchDatabase* CurrentResultDatabase, const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases)
+	template <typename DatabasesContainer>
+	static bool IsInvalidatingContinuingPose(EPoseSearchInterruptMode InterruptMode, const UPoseSearchDatabase* CurrentResultDatabase, const DatabasesContainer& Databases)
 	{
 		switch (InterruptMode)
 		{
@@ -465,9 +510,9 @@ void UPoseSearchLibrary::TraceMotionMatching(UE::PoseSearch::FSearchContext& Sea
 	TraceState.DeltaTime = DeltaTime;
 
 	TraceState.RecordingTime = RecordingTime;
-	TraceState.SearchBestCost = CurrentResult.PoseCost.GetTotalCost();
+	TraceState.SearchBestCost = CurrentResult.PoseCost;
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
-	TraceState.SearchBruteForceCost = CurrentResult.BruteForcePoseCost.GetTotalCost();
+	TraceState.SearchBruteForceCost = CurrentResult.BruteForcePoseCost;
 	TraceState.SearchBestPosePos = CurrentResult.BestPosePos;
 #else // WITH_EDITOR && ENABLE_ANIM_DEBUG
 	TraceState.SearchBruteForceCost = 0.f;
@@ -743,7 +788,9 @@ void UPoseSearchLibrary::MotionMatch(
 	Roles.Add(UE::PoseSearch::DefaultRole);
 
 	TArray<const UObject*>& AssetsToSearchConst = reinterpret_cast<TArray<const UObject*>&>(AssetsToSearch);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(AnimInstances, Roles, AssetsToSearchConst, PoseHistoryName, ContinuingProperties, Future, Result);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UPoseSearchLibrary::MotionMatch(
@@ -822,7 +869,7 @@ void UPoseSearchLibrary::MotionMatch(
 			Result.bIsMirrored = SearchIndexAsset->IsMirrored();
 			Result.BlendParameters = SearchIndexAsset->GetBlendParameters();
 			Result.SelectedDatabase = Database;
-			Result.SearchCost = SearchResult.PoseCost.GetTotalCost();
+			Result.SearchCost = SearchResult.PoseCost;
 			
 			// figuring out the WantedPlayRate
 			Result.WantedPlayRate = 1.f;
@@ -930,6 +977,7 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 		}		
 	}
 
+	FReconstructedPreviousSearchBestResultMap ReconstructedPreviousSearchBestResultMap;
 	FSearchResult ReconstructedPreviousSearchResult;
 	FSearchContext SearchContext(FutureIntervalTime, nullptr, ReconstructedPreviousSearchResult);
 
@@ -937,8 +985,6 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 	{
 		SearchContext.AddRole(Roles[RoleIndex], AnimContexts[RoleIndex], InternalPoseHistories[RoleIndex]);
 	}
-
-	TAssetsToSearchPerDatabaseMap AssetsToSearchPerDatabaseMap;
 	
 	bool bAsyncBuildIndexInProgress = false;
 
@@ -949,34 +995,25 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 		DeltaSeconds = AnimInstance->GetDeltaSeconds();
 	}
 
-	if (const UObject* PlayingAnimationAsset = ContinuingProperties.PlayingAsset.Get())
-	{
-		// checking if PlayingAnimationAsset has an associated database
-		if (AddToSearch(AssetsToSearchPerDatabaseMap, PlayingAnimationAsset))
-		{
-			bAsyncBuildIndexInProgress = true;
-		}
-		
-		// checking if any of the AssetsToSearch (databse) contains PlayingAnimationAsset
-		for (const UObject* AssetToSearch : AssetsToSearch)
-		{
-			if (const UPoseSearchDatabase* Database = Cast<UPoseSearchDatabase>(AssetToSearch))
-			{
-				// since it cannot be a database we can directly add it to AssetsToSearchPerDatabaseMap
-				if (AddToSearchForDatabase(AssetsToSearchPerDatabaseMap, PlayingAnimationAsset, Database, false))
-				{
-					bAsyncBuildIndexInProgress = true;
-				}
-			}
-		}
+	// collecting all the databases searches in AssetsToSearchPerDatabaseMap
+	// and all the continuing pose searches in ContinuingPoseAssetsToSearchPerDatabaseMap
+	FAssetsToSearchPerDatabaseMap AssetsToSearchPerDatabaseMap;
+	FAssetsToSearchPerDatabaseMap ContinuingPoseAssetsToSearchPerDatabaseMap;
+	PopulateSearches(AssetsToSearch, SearchContext, AssetsToSearchPerDatabaseMap);
+	PopulateContinuingPoseSearches(ContinuingProperties.PlayingAsset.Get(), AssetsToSearch, SearchContext, ContinuingPoseAssetsToSearchPerDatabaseMap);
 
-		for (const TAssetsToSearchPerDatabasePair& AssetsToSearchPerDatabasePair : AssetsToSearchPerDatabaseMap)
+	for (const TAssetsToSearchPerDatabasePair& AssetsToSearchPerDatabasePair : ContinuingPoseAssetsToSearchPerDatabaseMap)
+	{
+		const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
+		check(Database);
+
+		const bool bInvalidatingContinuingPose = IsInvalidatingContinuingPose(ContinuingProperties.InterruptMode, Database, AssetsToSearchPerDatabaseMap);
+		if (!bInvalidatingContinuingPose)
 		{
-			const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
-			check(Database);
+			const bool bForceInterrupt = IsForceInterrupt(ContinuingProperties.InterruptMode, Database, AssetsToSearchPerDatabaseMap);
 
 			const FSearchIndex& SearchIndex = Database->GetSearchIndex();
-			for (int32 AssetIndex : Database->GetAssetIndexesForSourceAsset(PlayingAnimationAsset))
+			for (int32 AssetIndex : Database->GetAssetIndexesForSourceAsset(ContinuingProperties.PlayingAsset.Get()))
 			{
 				const FSearchIndexAsset& SearchIndexAsset = SearchIndex.Assets[AssetIndex];
 
@@ -1011,13 +1048,14 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 					ReconstructedPreviousSearchResult.AssetTime = ContinuingProperties.PlayingAssetAccumulatedTime;
 				}
 
-				if (bCanAdvance)
-				{
-					ReconstructedPreviousSearchResult.Database = Database;
-					ReconstructedPreviousSearchResult.PoseIdx = Database->GetPoseIndexFromTime(ContinuingProperties.PlayingAssetAccumulatedTime, SearchIndexAsset);
-					SearchContext.UpdateCurrentResultPoseVector();
+				ReconstructedPreviousSearchResult.Database = Database;
+				ReconstructedPreviousSearchResult.PoseIdx = Database->GetPoseIndexFromTime(ContinuingProperties.PlayingAssetAccumulatedTime, SearchIndexAsset);
 
-					const FSearchResult NewSearchResult = Database->SearchContinuingPose(SearchContext);
+				FSearchResult NewSearchResult;
+				if (bCanAdvance && !bForceInterrupt)
+				{
+					SearchContext.UpdateCurrentResultPoseVector();
+					NewSearchResult = Database->SearchContinuingPose(SearchContext);
 
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 					const FPoseSearchCost BestBruteForcePoseCost = NewSearchResult.BruteForcePoseCost < SearchResult.BruteForcePoseCost ? NewSearchResult.BruteForcePoseCost : SearchResult.BruteForcePoseCost;
@@ -1028,59 +1066,88 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 						SearchResult = NewSearchResult;
 						SearchContext.UpdateCurrentBestCost(SearchResult.PoseCost);
 					}
-								
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 					SearchResult.BruteForcePoseCost = BestBruteForcePoseCost;
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 				}
+
+				// keeping track of the best ReconstructedPreviousSearchResult, as best continuing pose search result for the full Database search happening after
+				if (FSearchResult* FoundReconstructedPreviousSearchBestResult = ReconstructedPreviousSearchBestResultMap.Find(Database))
+				{
+					if (NewSearchResult.PoseCost == FoundReconstructedPreviousSearchBestResult->PoseCost)
+					{
+						check(NewSearchResult.PoseIdx != FoundReconstructedPreviousSearchBestResult->PoseIdx);
+						if (NewSearchResult.PoseIdx < FoundReconstructedPreviousSearchBestResult->PoseIdx)
+						{
+							// choosing to update with the lowest PoseIdx to avoid indeterminism 
+							// since ReconstructedPreviousSearchBestResultMap is an unsorted Map
+							*FoundReconstructedPreviousSearchBestResult = ReconstructedPreviousSearchResult;
+							FoundReconstructedPreviousSearchBestResult->PoseCost = NewSearchResult.PoseCost;
+						}
+					}
+					else if (NewSearchResult.PoseCost < FoundReconstructedPreviousSearchBestResult->PoseCost)
+					{
+						*FoundReconstructedPreviousSearchBestResult = ReconstructedPreviousSearchResult;
+						FoundReconstructedPreviousSearchBestResult->PoseCost = NewSearchResult.PoseCost;
+					}
+				}
+				else
+				{
+					FSearchResult& NewReconstructedPreviousSearchBestResult = ReconstructedPreviousSearchBestResultMap.Add(Database);
+					NewReconstructedPreviousSearchBestResult = ReconstructedPreviousSearchResult;
+					NewReconstructedPreviousSearchBestResult.PoseCost = NewSearchResult.PoseCost;
+				}
+
+				if (bForceInterrupt)
+				{
+					// no point to continue if it's bForceInterrupt: no continuing pose searches will be performed 
+					// so all the ReconstructedPreviousSearchResult will lead to the same pose with invalid PoseCost
+					// so any of the pair AssetTime / PoseIdx will be the same
+					break;
+				}
 			}
 		}
-
-		AssetsToSearchPerDatabaseMap.Reset();
 	}
 
-	// collecting all the other databases searches
-	if (!AssetsToSearch.IsEmpty())
+	// performing all the other databases searches
+	for (const TAssetsToSearchPerDatabasePair& AssetsToSearchPerDatabasePair : AssetsToSearchPerDatabaseMap)
 	{
-		for (const UObject* AssetToSearch : AssetsToSearch)
+		const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
+		check(Database);
+
+		// setting up the best continuing pose environment from the continuing pose searches we already performed
+		if (FSearchResult* ReconstructedPreviousSearchBestResult = ReconstructedPreviousSearchBestResultMap.Find(Database))
 		{
-			if (AddToSearch(AssetsToSearchPerDatabaseMap, AssetToSearch))
-			{
-				bAsyncBuildIndexInProgress = true;
-			}
+			ReconstructedPreviousSearchResult = *ReconstructedPreviousSearchBestResult;
+		}
+		else
+		{
+			ReconstructedPreviousSearchResult.Reset();
 		}
 
-		for (const TAssetsToSearchPerDatabasePair& AssetsToSearchPerDatabasePair : AssetsToSearchPerDatabaseMap)
-		{
-			const UPoseSearchDatabase* Database = AssetsToSearchPerDatabasePair.Key;
-			check(Database);
+		SearchContext.SetAssetsToConsider(AssetsToSearchPerDatabasePair.Value);
 
-			SearchContext.SetAssetsToConsider(AssetsToSearchPerDatabasePair.Value);
-
-			const FSearchResult NewSearchResult = Database->Search(SearchContext);
+		// in case we haven't searched the continuing pose for this Database, we haven't created and cached the query yet,
+		// but if we didn't invalidated the continuing pose (when IsInvalidatingContinuingPose is true), we still can reuse
+		// the updated ReconstructedPreviousSearchResult data, and by calling UpdateCurrentResultPoseVector we set the 
+		// SearchContext to be able to create a query for Database using the continuing pose data.
+		SearchContext.UpdateCurrentResultPoseVector();
+		const FSearchResult NewSearchResult = Database->Search(SearchContext);
 
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
-			const FPoseSearchCost BestBruteForcePoseCost = NewSearchResult.BruteForcePoseCost < SearchResult.BruteForcePoseCost ? NewSearchResult.BruteForcePoseCost : SearchResult.BruteForcePoseCost;
+		const FPoseSearchCost BestBruteForcePoseCost = NewSearchResult.BruteForcePoseCost < SearchResult.BruteForcePoseCost ? NewSearchResult.BruteForcePoseCost : SearchResult.BruteForcePoseCost;
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
 
-			if (NewSearchResult.PoseCost < SearchResult.PoseCost)
-			{
-				SearchResult = NewSearchResult;
-				SearchContext.UpdateCurrentBestCost(SearchResult.PoseCost);
-			}
+		if (NewSearchResult.PoseCost < SearchResult.PoseCost)
+		{
+			SearchResult = NewSearchResult;
+			SearchContext.UpdateCurrentBestCost(SearchResult.PoseCost);
+		}
 
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
-			SearchResult.BruteForcePoseCost = BestBruteForcePoseCost;
+		SearchResult.BruteForcePoseCost = BestBruteForcePoseCost;
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG && UE_POSE_SEARCH_TRACE_ENABLED
-		}
 	}
-
-#if WITH_EDITOR
-	if (bAsyncBuildIndexInProgress)
-	{
-		SearchContext.SetAsyncBuildIndexInProgress();
-	}
-#endif // WITH_EDITOR
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	if (SearchResult.IsValid())
@@ -1194,7 +1261,9 @@ void UPoseSearchLibrary::MotionMatch(
 	FPoseSearchBlueprintResult& Result,
 	const int32 DebugSessionUniqueIdentifier)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatch(AnimInstances, Roles, AssetsToSearch, PoseHistoryName, ContinuingProperties, Future, Result);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(

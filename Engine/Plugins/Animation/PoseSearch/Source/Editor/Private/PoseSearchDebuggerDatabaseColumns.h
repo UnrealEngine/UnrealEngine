@@ -391,7 +391,7 @@ struct FCost : ITextColumn
 	{
 		if (Row->PoseCost.IsValid())
 		{
-			return FText::AsNumber(Row->PoseCost.GetTotalCost());
+			return FText::AsNumber(Row->PoseCost);
 		}
 		else
 		{

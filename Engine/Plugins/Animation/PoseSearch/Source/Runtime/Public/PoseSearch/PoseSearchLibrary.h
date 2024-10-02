@@ -124,6 +124,9 @@ public:
 	// Currently playing animation accumulated time
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
 	float PlayingAssetAccumulatedTime = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
+	EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
 };
 
 UCLASS()
@@ -228,6 +231,7 @@ public:
 		const FPoseSearchFutureProperties Future,
 		FPoseSearchBlueprintResult& Result);
 
+	UE_DEPRECATED(5.6, "Use other MotionMatch signatures instead")
 	static void MotionMatch(
 		const TArrayView<UAnimInstance*> AnimInstances,
 		const TArrayView<const UE::PoseSearch::FRole> Roles,

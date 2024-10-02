@@ -188,9 +188,9 @@ static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database,
 
 			// @todo: perhaps reuse this code to recalculate Row->PoseCost instead of using Cost
 			//const FPoseSearchCost RecalculatedCost = SearchIndex.ComparePoses(DbPoseIdx, 0.f, PoseValues, QueryVector);
-			//if (Cost.GetTotalCost() != RecalculatedCost.GetTotalCost())
+			//if (Cost != RecalculatedCost)
 			//{
-			//	UE_LOG(LogPoseSearchEditor, Error, TEXT("RecalculatedCost (%f) differs from Cost (%f) for Pose '%d'"), RecalculatedCost.GetTotalCost(), Cost.GetTotalCost(), DbPoseIdx);
+			//	UE_LOG(LogPoseSearchEditor, Error, TEXT("RecalculatedCost (%f) differs from Cost (%f) for Pose '%d'"), RecalculatedCost, Cost, DbPoseIdx);
 			//}
 		}
 		// is PoseValues padded at 16 bytes (and 16 bytes aligned by construction)?
@@ -333,7 +333,7 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 		{
 			if (EnumHasAnyFlags(UnfilteredRow->PoseCandidateFlags, EPoseCandidateFlags::AnyValidMask))
 			{
-				const float Cost = UnfilteredRow->PoseCost.GetTotalCost();
+				const float Cost = UnfilteredRow->PoseCost;
 				MinCost = FMath::Min(MinCost, Cost);
 				MaxCost = FMath::Max(MaxCost, Cost);
 
@@ -368,7 +368,7 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 		{
 			if (EnumHasAnyFlags(UnfilteredRow->PoseCandidateFlags, EPoseCandidateFlags::AnyValidMask))
 			{
-				const float CostBlend = (UnfilteredRow->PoseCost.GetTotalCost() - MinCost) / DeltaCost;
+				const float CostBlend = (UnfilteredRow->PoseCost - MinCost) / DeltaCost;
 				UnfilteredRow->CostColor = BestScoreRowColor + (WorstScoreRowColor - BestScoreRowColor) * CostBlend;
 
 				const float PCACostBlend = (UnfilteredRow->PosePCACost - MinPCACost) / DeltaPCACost;
@@ -645,7 +645,7 @@ void SDebuggerDatabaseView::PopulateViewRows()
 
 				if (RowDataA.DbAssetIdx == RowDataB.DbAssetIdx)
 				{
-					return RowDataA.PoseCost.GetTotalCost() < RowDataB.PoseCost.GetTotalCost();
+					return RowDataA.PoseCost < RowDataB.PoseCost;
 				}
 				return RowDataA.DbAssetIdx < RowDataB.DbAssetIdx;
 			});
