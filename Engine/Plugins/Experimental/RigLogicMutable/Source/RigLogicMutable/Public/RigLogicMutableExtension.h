@@ -40,9 +40,9 @@ public:
 
 	const UDNAAsset* GetDNAAsset() const { return DNAAsset; }
 
-	/** The index of the mesh component this DNA will be attached to */
+	/** The name of the mesh component this DNA will be attached to */
 	UPROPERTY()
-	int32 ComponentIndex = 0;
+	FName ComponentName;
 
 private:
 	/** Points to a DNA Asset that is owned by this struct */
@@ -72,7 +72,7 @@ public:
 	virtual TArray<FObjectNodeInputPin> GetAdditionalObjectNodePins() const override;
 	virtual void OnSkeletalMeshCreated(
 		const TArray<FInputPinDataContainer>& InputPinData,
-		int32 ComponentIndex,
+		FName ComponentName,
 		USkeletalMesh* SkeletalMesh) const override;
 
 	/**

@@ -99,13 +99,16 @@ public:
 	 * @param InputPinData - The data for only the input pins *registered by this extension*. This
 	 * helps to enforce separation between the extensions, so that they don't depend on each other.
 	 * 
-	 * @param ObjectComponentIndex - The component index of the Skeletal Mesh, for the case where the pin
+	 * @param ComponentName - The component name of the Skeletal Mesh, for the case where the pin
 	 * data is associated with a particular component.
 	 * 
 	 * @param SkeletalMesh - The Skeletal Mesh that was created.
 	 */
-	virtual void OnSkeletalMeshCreated(const TArray<FInputPinDataContainer>& InputPinData, int32 ObjectComponentIndex, USkeletalMesh* SkeletalMesh) const {}
+	virtual void OnSkeletalMeshCreated(const TArray<FInputPinDataContainer>& InputPinData, FName ComponentName, USkeletalMesh* SkeletalMesh) const {}
 	
+	UE_DEPRECATED(5.6, "This overload of OnSkeletalMeshCreated is deprecated and will be removed. Use ComponentName instead.")
+	virtual void OnSkeletalMeshCreated(const TArray<FInputPinDataContainer>& InputPinData, int32 ObjectComponentIndex, USkeletalMesh* SkeletalMesh) const {}
+
 	/**
 	 * Note that the data registered here is completely independent of any Extension Data used in
 	 * the Customizable Object graph. Even though Extension Data and this Extension Instance Data

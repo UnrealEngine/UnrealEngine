@@ -61,29 +61,48 @@ mu::Ptr<mu::NodeExtensionData> UCustomizableObjectNodeDNAConstant::GenerateMutab
 	
 	// Create node and extension data container
 	mu::Ptr<mu::NodeExtensionDataConstant> Result = new mu::NodeExtensionDataConstant();
+
+	FDNAPinData PinData;
+	PinData.ComponentName = ComponentName;
 	
-	// DNA is usually quite large, so set it up as a streaming constant to allow it to be loaded 
-	// on demand.
+	// DNA is usually quite large, so ideally it would be made a streaming constant to allow it to 
+	// be loaded on demand.
 	//
-	// If needed we could expose an editable UPROPERTY to give the user the option of making this
-	// an always-loaded constant.
-	UCustomizableObjectResourceDataContainer* Container = nullptr;
-	Result->SetValue(CompilerInterface.MakeStreamedExtensionData(Container));
+	// However, streaming constants don't support subobjects properly at the moment, so we use an
+	// always-loaded constant instead.
+	const bool bShouldStreamDNA = false;
 
-	// Populate instanced struct
-	if (Container)
+	if (bShouldStreamDNA)
 	{
-		FDNAPinData PinData;
+		UCustomizableObjectResourceDataContainer* Container = nullptr;
+		Result->SetValue(CompilerInterface.MakeStreamedExtensionData(Container));
 
+		// Populate instanced struct
+		if (Container)
+		{
+			if (SkeletalMesh)
+			{
+				// Note that this may be nullptr if the mesh doesn't have a DNA asset
+				PinData.CopyFromDNAAsset(Cast<UDNAAsset>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass())), Container);
+			}
+
+			Container->Data.Data.InitializeAs<FDNAPinData>(MoveTemp(PinData));
+		}
+	}
+	else
+	{
 		if (SkeletalMesh)
 		{
+			UObject* OuterForOwnedObjects = const_cast<UObject*>(CompilerInterface.GetOuterForAlwaysLoadedObjects());
+
 			// Note that this may be nullptr if the mesh doesn't have a DNA asset
-			PinData.CopyFromDNAAsset(Cast<UDNAAsset>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass())), Container);
+			PinData.CopyFromDNAAsset(Cast<UDNAAsset>(SkeletalMesh->GetAssetUserDataOfClass(UDNAAsset::StaticClass())), OuterForOwnedObjects);
 		}
 
-		PinData.ComponentIndex = ComponentIndex;
+		FInstancedStruct Struct;
+		Struct.InitializeAs<FDNAPinData>(MoveTemp(PinData));
 
-		Container->Data.Data.InitializeAs<FDNAPinData>(MoveTemp(PinData));
+		Result->SetValue(CompilerInterface.MakeAlwaysLoadedExtensionData(MoveTemp(Struct)));
 	}
 
 	return Result;

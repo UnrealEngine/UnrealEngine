@@ -31,8 +31,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
 	TObjectPtr<USkeletalMesh> SkeletalMesh;
 
-	/** The index of the mesh component in the Customizable Object that this DNA will go to */
+	/** The name of the mesh component in the Customizable Object that this DNA will go to */
 	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	int32 ComponentIndex;
+	FName ComponentName;
 };
 

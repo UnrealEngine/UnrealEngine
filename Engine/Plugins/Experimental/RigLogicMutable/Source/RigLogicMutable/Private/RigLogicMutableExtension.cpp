@@ -21,7 +21,7 @@ FDNAPinData::FDNAPinData(FDNAPinData&& Source)
 
 FDNAPinData& FDNAPinData::operator=(FDNAPinData&& Source)
 {
-	ComponentIndex = Source.ComponentIndex;
+	ComponentName = Source.ComponentName;
 
 	DNAAsset = Source.DNAAsset;
 	Source.DNAAsset = nullptr;
@@ -68,7 +68,7 @@ TArray<FObjectNodeInputPin> URigLogicMutableExtension::GetAdditionalObjectNodePi
 
 void URigLogicMutableExtension::OnSkeletalMeshCreated(
 	const TArray<FInputPinDataContainer>& InputPinData,
-	int32 ComponentIndex,
+	FName ComponentName,
 	USkeletalMesh* SkeletalMesh) const
 {
 	// Find the DNA produced by the Customizable Object, if any, and assign it to the Skeletal Mesh
@@ -79,7 +79,7 @@ void URigLogicMutableExtension::OnSkeletalMeshCreated(
 		{
 			const FDNAPinData* Data = Container.Data.GetPtr<FDNAPinData>();
 			if (Data
-				&& Data->ComponentIndex == ComponentIndex
+				&& Data->ComponentName == ComponentName
 				&& Data->GetDNAAsset() != nullptr)
 			{
 				UDNAAsset* NewDNA = CopyDNAAsset(Data->GetDNAAsset(), SkeletalMesh);
