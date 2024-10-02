@@ -788,6 +788,31 @@ FToolMenuEntry CreateViewportToolbarTransformsSection()
 						"GizmoScale", GizmoScaleWidget, LOCTEXT("GizmoScaleLabel", "Gizmo Scale")
 					));
 				}
+
+				{
+					FToolMenuSection& SelectionSection =
+						Submenu->FindOrAddSection("Selection", LOCTEXT("SelectionLabel", "Selection"));
+
+					SelectionSection.AddMenuEntry(
+						FLevelEditorCommands::Get().AllowTranslucentSelection,
+						LOCTEXT("SelectionAllowTranslucentSelectionLabel", "Translucent Objects")
+					);
+
+					SelectionSection.AddMenuEntry(
+						FLevelEditorCommands::Get().AllowGroupSelection,
+						LOCTEXT("SelectionAllowGroupSelectionLabel", "Select Groups")
+					);
+
+					SelectionSection.AddMenuEntry(
+						FLevelEditorCommands::Get().StrictBoxSelect,
+						LOCTEXT("SelectionStrictBoxSelectLabel", "Strict Marquee Selection")
+					);
+
+					SelectionSection.AddMenuEntry(
+						FLevelEditorCommands::Get().TransparentBoxSelect,
+						LOCTEXT("SelectionTransparentBoxSelectLabel", "Marquee Select Occluded")
+					);
+				}
 			}
 		)
 	);
@@ -1074,31 +1099,6 @@ FToolMenuEntry CreateViewportToolbarSelectSection()
 						),
 						false,
 						FSlateIconFinder::FindIcon("ShowFlagsMenu.StaticMeshes")
-					);
-				}
-
-				{
-					FToolMenuSection& OptionsSection =
-						Submenu->FindOrAddSection("Options", LOCTEXT("OptionsLabel", "Options"));
-
-					OptionsSection.AddMenuEntry(
-						FLevelEditorCommands::Get().AllowTranslucentSelection,
-						LOCTEXT("OptionsAllowTranslucentSelectionLabel", "Translucent Objects")
-					);
-
-					OptionsSection.AddMenuEntry(
-						FLevelEditorCommands::Get().AllowGroupSelection,
-						LOCTEXT("OptionsAllowGroupSelectionLabel", "Select Groups")
-					);
-
-					OptionsSection.AddMenuEntry(
-						FLevelEditorCommands::Get().StrictBoxSelect,
-						LOCTEXT("OptionsStrictBoxSelectLabel", "Strict Marquee Selection")
-					);
-
-					OptionsSection.AddMenuEntry(
-						FLevelEditorCommands::Get().TransparentBoxSelect,
-						LOCTEXT("OptionsTransparentBoxSelectLabel", "Marquee Select Occluded")
 					);
 				}
 			}

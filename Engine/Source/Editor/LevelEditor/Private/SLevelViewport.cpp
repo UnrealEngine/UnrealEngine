@@ -1966,13 +1966,6 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 					LeftSection.AddEntry(TransformsSubmenu);
 				}
 
-				// Add the "Selection" sub menu.
-				{
-					FToolMenuEntry SelectionSubmenu = UE::UnrealEd::CreateViewportToolbarSelectSection();
-					SelectionSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-					LeftSection.AddEntry(SelectionSubmenu);
-				}
-
 				// Add the "Snapping" sub menu.
 				{
 					FToolMenuEntry SnappingSubmenu = UE::UnrealEd::CreateViewportToolbarSnappingSubmenu();
