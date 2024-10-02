@@ -144,8 +144,8 @@ bool FEditor_Graphs::RunTest(const FString& InParameters)
 	
 	FTestSettings TestSettings[] =
 	{
-		{ UAnimNextAnimationGraphFactory::StaticClass(), UAnimNextAnimationGraph::StaticClass(), true, false, true, true },
-		{ UAnimNextModuleFactory::StaticClass(), UAnimNextModule::StaticClass(), true, true, true, false },
+		{ UAnimNextAnimationGraphFactory::StaticClass(), UAnimNextAnimationGraph::StaticClass(), false, false, true, true },
+		{ UAnimNextModuleFactory::StaticClass(), UAnimNextModule::StaticClass(), true, true, false, false },
 	};
 
 	for(const FTestSettings& TestSetting : TestSettings)
