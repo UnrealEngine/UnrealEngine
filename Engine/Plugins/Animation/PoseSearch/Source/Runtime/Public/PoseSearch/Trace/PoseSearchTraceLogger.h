@@ -11,8 +11,6 @@ UE_TRACE_CHANNEL_EXTERN(PoseSearchChannel, POSESEARCH_API);
 namespace UE::PoseSearch
 {
 
-bool IsTracing(const FAnimationBaseContext& InContext);
-
 struct POSESEARCH_API FTraceLogger
 {
 	/** Used for reading trace data */

@@ -183,10 +183,16 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		#endif // ENABLE_ANIM_DEBUG
 	);
 
+	const bool bJumpToPose = MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	MotionMatchingState.bJumpedToPose = bJumpToPose;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	UE::Anim::FNodeFunctionCaller::CallFunction(GetOnUpdateMotionMatchingStateFunction(), Context, *this);
 
 	// If a new pose is requested, blend into the new asset via BlendStackNode
-	if (MotionMatchingState.bJumpedToPose)
+	if (bJumpToPose)
 	{
 		const FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset();
 		const UPoseSearchDatabase* CurrentResultDatabase = MotionMatchingState.CurrentSearchResult.Database.Get();
@@ -240,7 +246,7 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 		}
 	}
 
-	const bool bDidBlendToRequestAnInertialBlend = MotionMatchingState.bJumpedToPose && bUseInertialBlend;
+	const bool bDidBlendToRequestAnInertialBlend = bJumpToPose && bUseInertialBlend;
 	UE::Anim::TOptionalScopedGraphMessage<UE::Anim::FAnimInertializationSyncScope> InertializationSync(bDidBlendToRequestAnInertialBlend, Context);
 	
 	FAnimNode_BlendStack_Standalone::UpdatePlayRate(MotionMatchingState.WantedPlayRate * PlayRateMultiplier);

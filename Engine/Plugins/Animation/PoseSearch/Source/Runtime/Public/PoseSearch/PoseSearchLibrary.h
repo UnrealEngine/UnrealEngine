@@ -55,6 +55,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void AdjustAssetTime(float AssetTime);
 
 	// Internally stores the 'jump' to a new pose/sequence index and asset time for evaluation
+	UE_DEPRECATED(5.6, "Set the CurrentSearchResult directly if needed, since bJumpedToPose has already been deprecated")
 	void JumpToPose(const FAnimationUpdateContext& Context, const UE::PoseSearch::FSearchResult& Result, int32 MaxActiveBlends, float BlendTime);
 
 	void UpdateWantedPlayRate(const UE::PoseSearch::FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier);
@@ -70,6 +71,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	float WantedPlayRate = 1.f;
 
 	// true if a new animation has been selected
+	UE_DEPRECATED(5.6, "Derive this value via 'CurrentSearchResult.IsValid() && !CurrentSearchResult.bIsContinuingPoseSearch' if needed")
 	bool bJumpedToPose = false;
 
 	UE::PoseSearch::FPoseIndicesHistory PoseIndicesHistory;
@@ -138,10 +140,22 @@ class POSESEARCH_API UPoseSearchLibrary : public UBlueprintFunctionLibrary
 
 	static void TraceMotionMatching(
 		UE::PoseSearch::FSearchContext& SearchContext,
+		const UE::PoseSearch::FSearchResult& SearchResult,
+		float ElapsedPoseSearchTime,
+		float DeltaTime,
+		bool bSearch,
+		float WantedPlayRate);
+
+	UE_DEPRECATED(5.6, "Use TraceMotionMatching with different signature instead.")
+	static void TraceMotionMatching(
+		UE::PoseSearch::FSearchContext& SearchContext,
 		FMotionMatchingState& CurrentState,
 		float DeltaTime,
 		bool bSearch,
-		float RecordingTime);
+		float RecordingTime)
+	{
+		TraceMotionMatching(SearchContext, CurrentState.CurrentSearchResult, CurrentState.ElapsedPoseSearchTime, DeltaTime, bSearch, CurrentState.WantedPlayRate);
+	}
 	
 	UE_DEPRECATED(5.5, "Use TraceMotionMatching with different signature instead.")
 	static void TraceMotionMatching(
@@ -153,10 +167,7 @@ class POSESEARCH_API UPoseSearchLibrary : public UBlueprintFunctionLibrary
 		bool bSearch,
 		float RecordingTime)
 	{
-		FMotionMatchingState MotionMatchingState;
-		MotionMatchingState.CurrentSearchResult = CurrentResult;
-		MotionMatchingState.ElapsedPoseSearchTime = ElapsedPoseSearchTime;
-		TraceMotionMatching(SearchContext, MotionMatchingState, DeltaTime, bSearch, RecordingTime);
+		TraceMotionMatching(SearchContext, CurrentResult, ElapsedPoseSearchTime, DeltaTime, bSearch, 1.f);
 	}
 
 	UE_DEPRECATED(5.4, "Use TraceMotionMatching instead")
@@ -170,10 +181,7 @@ class POSESEARCH_API UPoseSearchLibrary : public UBlueprintFunctionLibrary
 		bool bSearch,
 		float RecordingTime)
 	{
-		FMotionMatchingState MotionMatchingState;
-		MotionMatchingState.CurrentSearchResult = CurrentResult;
-		MotionMatchingState.ElapsedPoseSearchTime = ElapsedPoseSearchTime;
-		TraceMotionMatching(SearchContext, MotionMatchingState, DeltaTime, bSearch, RecordingTime);
+		TraceMotionMatching(SearchContext, CurrentResult, ElapsedPoseSearchTime, DeltaTime, bSearch, 1.f);
 	}
 	
 #endif // UE_POSE_SEARCH_TRACE_ENABLED

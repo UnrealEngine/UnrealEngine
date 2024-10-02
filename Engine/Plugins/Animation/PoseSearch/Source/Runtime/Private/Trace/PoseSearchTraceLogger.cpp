@@ -21,27 +21,6 @@ namespace UE::PoseSearch
 const FName FTraceLogger::Name("PoseSearch");
 const FName FTraceMotionMatchingStateMessage::Name("MotionMatchingState");
 
-bool IsTracing(const FAnimationBaseContext& InContext)
-{
-#if UE_POSE_SEARCH_TRACE_ENABLED
-	const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(PoseSearchChannel);
-	if (!bChannelEnabled)
-	{
-		return false;
-	}
-
-	if (InContext.GetCurrentNodeId() == INDEX_NONE)
-	{
-		return false;
-	}
-
-	check(InContext.AnimInstanceProxy);
-	return !CANNOT_TRACE_OBJECT(InContext.AnimInstanceProxy->GetSkelMeshComponent());
-#else // UE_POSE_SEARCH_TRACE_ENABLED
-	return false;
-#endif // UE_POSE_SEARCH_TRACE_ENABLED
-}
-
 FArchive& operator<<(FArchive& Ar, FTraceMessage& State)
 {
 	Ar << State.Cycle;
