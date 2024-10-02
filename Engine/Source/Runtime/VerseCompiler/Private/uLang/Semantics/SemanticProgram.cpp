@@ -242,26 +242,7 @@ void CSemanticProgram::Initialize(TSPtr<CSymbolTable> Symbols)
     ULANG_ASSERTF(_EpicInternalModulePrefixes.IsEmpty(), "`CSemanticProgram` should not be initialized multiple times");
     _EpicInternalModulePrefixes.Add("/Verse.org/");
     _EpicInternalModulePrefixes.Add("/UnrealEngine.com/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/AI/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Abilities/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Animation/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Assets/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/AutomatedTests/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Building/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Characters/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Devices/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Game/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/GameScript/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/FortPlayerUtilities/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/FN1Native/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Playspaces/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Prototypes/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Teams/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/TestDevices/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Vehicles/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/UI/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/Itemization/");
-    _EpicInternalModulePrefixes.Add("/Fortnite.com/VerseInternalTesting/");
+    _EpicInternalModulePrefixes.Add("/Fortnite.com/");
 }
 
 const CFunction* CSemanticProgram::GetTaskFunction() const
