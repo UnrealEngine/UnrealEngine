@@ -11,6 +11,9 @@
 
 TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 {
+    AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
+    AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
+
 	int valueB = 0;
 	int valueC = 0;
 	AutoRTFM::Transact([&]()
@@ -37,6 +40,9 @@ TEST_CASE("OpenAPI.StartAbortAndStartAgain")
 	// We rollback the transaction to the value we had when we first recorded the address
 	REQUIRE(valueB == 20);
 	REQUIRE(valueC == 0);
+
+	REQUIRE_THAT(WarningContext.GetWarnings(),
+		Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
 }
 
 TEST_CASE("OpenAPI.CommitScopedFromOpen_Illegal", "[.]")
@@ -891,6 +897,8 @@ TEST_CASE("OpenAPI.TransOpenTransCloseAbortAbort")
 
 TEST_CASE("OpenAPI.DeferredStartTransactionOverflow")
 {
+    AUTORTFM_SCOPED_DISABLE_MEMORY_VALIDATION(); // Avoid stack overflow in hashing.
+
 	AutoRTFM::TransactThenOpen([&]
 	{
 		uint64 NestingCount = static_cast<uint64>(std::numeric_limits<uint16>::max()) + 42;

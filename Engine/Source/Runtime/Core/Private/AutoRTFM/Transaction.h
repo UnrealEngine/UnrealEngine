@@ -65,7 +65,7 @@ public:
     // The transaction must we in a Done state.
     ~FTransaction();
 
-    void Initialize(EState State, FTransaction* Parent, bool bIsScoped, FStackRange StackRange);
+    void Initialize(FTransaction* Parent, bool bIsScoped, FStackRange StackRange);
 
     // Clears the tracked transaction state and resets back to the default Uninitialized state.
     void Reset();
@@ -111,13 +111,17 @@ public:
     void DidAllocate(void* LogicalAddress, size_t Size);
     void DidFree(void* LogicalAddress);
 
-    // Changes the state of the transaction to NewState and returns the previous state.
-    EState SetState(EState NewState);
+    void SetOpenActive(EMemoryValidationLevel MemoryValidationLevel);
+    void SetClosedActive();
+    void SetOpenInactive();
+    void SetClosedInactive();
     void SetActive();
     void SetInactive();
+    void SetDone();
 
-    // Only takes effect at the next state transition to OpenActive.
-    void SetMemoryValidationLevel(EMemoryValidationLevel Level);
+    // A debug helper that will break to the debugger if the memory validation
+    // hash no longer matches. Useful for isolating where the open write happened.
+    void DebugBreakIfMemoryValidationFails();
 
     // State querying
     EState State() const { return CurrentState; }
@@ -131,6 +135,8 @@ public:
     bool IsActive() const { return IsOpenActive() || IsClosedActive(); }
     bool IsInactive() const { return IsOpenInactive() || IsClosedInactive(); }
     bool IsDone() const { return CurrentState == EState::Done; }
+
+    EMemoryValidationLevel MemoryValidationLevel() const { return CurrentMemoryValidationLevel; }
 
     // The stack range represents all stack memory inside the transaction scope
     inline FStackRange GetStackRange() const { return StackRange; }
@@ -164,6 +170,9 @@ private:
 
     bool ShouldRecordWrite(void* LogicalAddress) const;
 
+    template<EState NewState>
+    void SetState();
+
     FContext* Context{nullptr};
 
     // Are we nested? Then this is the parent.
@@ -181,7 +190,6 @@ private:
     TWriteHash RecordedWriteHash = 0;
     size_t NumWriteLogsHashed = 0;
     EMemoryValidationLevel CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
-    EMemoryValidationLevel PendingMemoryValidationLevel = EMemoryValidationLevel::Disabled;
     EState CurrentState{EState::Uninitialized};
     FStackRange StackRange;
     bool bIsStackScoped = false;

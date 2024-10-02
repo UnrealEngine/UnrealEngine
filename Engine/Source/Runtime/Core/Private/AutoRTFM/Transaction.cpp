@@ -30,12 +30,10 @@ FTransaction::~FTransaction()
 	ASSERT(IsDone());
 }
 
-void FTransaction::Initialize(EState State, FTransaction* Parent_, bool bIsStackScoped_, FStackRange StackRange_)
+void FTransaction::Initialize(FTransaction* Parent_, bool bIsStackScoped_, FStackRange StackRange_)
 {
 	ASSERT(CurrentState == EState::Uninitialized);
-	ASSERT(State == EState::ClosedActive || State == EState::OpenActive);
 
-	CurrentState = State;
 	Parent = Parent_;
 	bIsStackScoped = bIsStackScoped_;
 	StackRange = StackRange_;
@@ -52,11 +50,18 @@ void FTransaction::Initialize(EState State, FTransaction* Parent_, bool bIsStack
 
 void FTransaction::Reset()
 {
-	// Complete the transaction, which will reset all members.
-	SetState(EState::Done);
+	ASSERT(IsDone());
+
+	CommitTasks.Reset();
+	AbortTasks.Reset();
+	HitSet.Reset();
+	NewMemoryTracker.Reset();
+	WriteLog.Reset();
+	WriteLogBumpAllocator.Reset();
+	CurrentMemoryValidationLevel = EMemoryValidationLevel::Disabled;
 
 	// Reset to the initial state.
-	CurrentState = EState::ClosedActive;
+	CurrentState = EState::Uninitialized;
 
 	ASSERT(IsFresh());
 }
@@ -80,9 +85,10 @@ void FTransaction::AbortWithoutThrowing()
     Stats.Collect<EStatsKind::Abort>();
     CollectStats();
 
-	// Ensure that we're closed before applying the undo, as this will ensure the open-memory
-	// validation is performed before the memory is reset.
-	SetState(EState::ClosedActive);
+	// Ensure that we enter the done state before applying the commit, as this
+	// will ensure the open-memory validation is performed before the write log
+	// is cleared.
+	SetDone();
 
     // Call the destructors of all the OnCommit functors before undoing the transactional memory and
     // calling the OnAbort callbacks. This is important as the callback functions may have captured
@@ -108,9 +114,6 @@ void FTransaction::AbortWithoutThrowing()
     {
 		ASSERT(Context->IsAborting());
     }
-
-	// Transaction is now done.
-	SetState(EState::Done);
 }
 
 void FTransaction::AbortAndThrow()
@@ -127,9 +130,10 @@ bool FTransaction::AttemptToCommit()
     Stats.Collect<EStatsKind::Commit>();
     CollectStats();
 
-	// Ensure that we're closed before applying the commit, as this will ensure the open-memory
-	// validation is performed before the write log is cleared.
-	SetState(EState::ClosedActive);
+	// Ensure that we enter the done state before applying the commit, as this
+	// will ensure the open-memory validation is performed before the write log
+	// is cleared.
+	SetDone();
 
     bool bResult;
     if (IsNested())
@@ -142,15 +146,13 @@ bool FTransaction::AttemptToCommit()
         bResult = AttemptToCommitOuterNest();
     }
 
-	SetState(EState::Done);
-
     return bResult;
 }
 
 void FTransaction::Undo()
 {
 	UE_LOG(LogAutoRTFM, Verbose, TEXT("Undoing a transaction..."));
-	ASSERT(IsClosed());
+	ASSERT(IsDone());
 
 	int VerboseCounter = 0;
 	int Num = WriteLog.Num();
@@ -249,18 +251,85 @@ bool FTransaction::AttemptToCommitOuterNest()
     return true;
 }
 
-FTransaction::EState FTransaction::SetState(EState NewState)
+void FTransaction::SetOpenActive(EMemoryValidationLevel NewMemoryValidationLevel)
 {
-	if (NewState == State())
+	CurrentMemoryValidationLevel = NewMemoryValidationLevel;
+	if (CurrentMemoryValidationLevel == EMemoryValidationLevel::Disabled)
 	{
-		return NewState;
+		// TODO: Validate if open -> open with different validation levels.
+		RecordedWriteHash = 0;
+		NumWriteLogsHashed = 0;
 	}
+	SetState<EState::OpenActive>();
+}
 
-	// Once Done, the transaction cannot change state without a call to Reset().
-	ASSERT(!IsDone());
+void FTransaction::SetClosedActive()
+{
+	SetState<EState::ClosedActive>();
+}
+
+void FTransaction::SetOpenInactive()
+{
+	SetState<EState::OpenInactive>();
+}
+
+void FTransaction::SetClosedInactive()
+{
+	SetState<EState::ClosedInactive>();
+}
+
+void FTransaction::SetActive()
+{
+	switch (CurrentState)
+	{
+		case EState::OpenActive:
+		case EState::ClosedActive:
+			break;
+		case EState::OpenInactive:
+			SetState<EState::OpenActive>();
+			break;
+		case EState::ClosedInactive:
+			SetState<EState::ClosedActive>();
+			break;
+		default:
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
+	}
+}
+
+void FTransaction::SetInactive()
+{
+	switch (CurrentState)
+	{
+		case EState::OpenInactive:
+		case EState::ClosedInactive:
+			break;
+		case EState::OpenActive:
+			SetState<EState::OpenInactive>();
+			break;
+		case EState::ClosedActive:
+			SetState<EState::ClosedInactive>();
+			break;
+		default:
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
+	}
+}
+
+void FTransaction::SetDone()
+{
+	SetState<EState::Done>();
+}
+
+template<FTransaction::EState NewState>
+void FTransaction::SetState()
+{
+	ASSERT(NewState != CurrentState);
 
 	switch (CurrentState)
 	{
+		case EState::Uninitialized:
+			ASSERT(NewState == EState::OpenActive || NewState == EState::ClosedActive);
+			break;
+
 		// OpenActive -> OpenInactive, ClosedActive or Done
 		case EState::OpenActive:
 			ASSERT(NewState == EState::OpenInactive || NewState == EState::ClosedActive || NewState == EState::Done);
@@ -269,6 +338,10 @@ FTransaction::EState FTransaction::SetState(EState NewState)
 				ValidateWriteHash();
 				RecordedWriteHash = 0;
 				NumWriteLogsHashed = 0;
+			}
+			else
+			{
+				ASSERT(RecordedWriteHash == 0 && NumWriteLogsHashed == 0);
 			}
 			break;
 
@@ -287,80 +360,38 @@ FTransaction::EState FTransaction::SetState(EState NewState)
 			ASSERT(NewState == EState::ClosedActive);
 			break;
 
-		default:
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
-			break;
-	}
-
-	switch (NewState) {
-		// OpenInactive, ClosedActive or Done -> OpenActive
-		case EState::OpenActive:
-			CurrentMemoryValidationLevel = PendingMemoryValidationLevel;
-			if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
-			{
-				ASSERT(RecordedWriteHash == 0);
-				RecordWriteHash();
-			}
-			break;
-
-		// OpenActive, ClosedActive -> Done
 		case EState::Done:
-			ASSERT(IsActive());
-			CommitTasks.Reset();
-			AbortTasks.Reset();
-			HitSet.Reset();
-			NewMemoryTracker.Reset();
-			WriteLog.Reset();
-			WriteLogBumpAllocator.Reset();
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Once Done, the transaction cannot change state without a call to Reset()"));
 			break;
 
 		default:
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
 			break;
 	}
 
-	EState OldState = CurrentState;
+	// OpenInactive, ClosedActive or Done -> OpenActive
+	if (NewState == EState::OpenActive) {
+		if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
+		{
+			ASSERT(RecordedWriteHash == 0 && NumWriteLogsHashed == 0);
+			RecordWriteHash();
+		}
+	}
+
 	CurrentState = NewState;
-	return OldState;
 }
 
-void FTransaction::SetMemoryValidationLevel(EMemoryValidationLevel Level)
+void FTransaction::DebugBreakIfMemoryValidationFails()
 {
-	PendingMemoryValidationLevel = Level;
-}
-
-void FTransaction::SetActive()
-{
-	switch (CurrentState)
+	if (CurrentMemoryValidationLevel != EMemoryValidationLevel::Disabled)
 	{
-		case EState::OpenActive:
-		case EState::ClosedActive:
-			break;
-		case EState::OpenInactive:
-			SetState(EState::OpenActive);
-			break;
-		case EState::ClosedInactive:
-			SetState(EState::ClosedActive);
-			break;
-		default:
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
-	}
-}
-
-void FTransaction::SetInactive()
-{
-	switch (CurrentState)
-	{
-		case EState::OpenInactive:
-		case EState::ClosedInactive:
-			break;
-		case EState::OpenActive:
-			SetState(EState::OpenInactive);
-			break;
-		case EState::ClosedActive:
-			SetState(EState::ClosedInactive);
-			break;
-		default:
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Invalid state"));
+		TWriteHash OldHash = RecordedWriteHash;
+		TWriteHash NewHash = CalculateNestedWriteHash(NumWriteLogsHashed);
+		if (OldHash != NewHash)
+		{
+			UE_LOG(LogAutoRTFM, Warning, TEXT("DebugBreakIfInvalidMemoryHash() detected a change in hash"));
+			PLATFORM_BREAK();
+		}
 	}
 }
 
@@ -374,21 +405,20 @@ void FTransaction::ValidateWriteHash() const
 {
 	TWriteHash OldHash = RecordedWriteHash;
 	TWriteHash NewHash = CalculateNestedWriteHash(NumWriteLogsHashed);
-	if (LIKELY(OldHash == NewHash))
-	{
-		return;
-	}
 
 	static constexpr TCHAR Message[] =
 		TEXT("Memory modified in a transaction was also modified in an call to AutoRTFM::Open(). ")
 		TEXT("This may lead to memory corruption if the transaction is aborted.");
 	if (CurrentMemoryValidationLevel == EMemoryValidationLevel::EnabledAsWarning)
 	{
-		UE_LOG(LogAutoRTFM, Warning, Message);
+		if (UNLIKELY(OldHash != NewHash))
+		{
+			UE_LOG(LogAutoRTFM, Warning, Message);
+		}
 	}
 	else
 	{
-		UE_LOG(LogAutoRTFM, Error, Message);
+		ensureMsgf(OldHash == NewHash, Message);
 	}
 }
 

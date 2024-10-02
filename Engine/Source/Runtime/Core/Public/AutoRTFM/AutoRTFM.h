@@ -994,6 +994,12 @@ namespace ForTheRuntime
 	// Sets the memory validation level. See IsWriteValidationEnabled().
 	UE_AUTORTFM_API void SetMemoryValidationLevel(EMemoryValidationLevel Level);
 
+	// A debug helper that will break to the debugger if the hash of the memory
+	// write locations no longer matches the hash recorded when the transaction
+	// was opened. Useful for isolating where the open write happened.
+	// Requires the memory validation to be enabled to be called.
+	UE_AUTORTFM_API void DebugBreakIfMemoryValidationFails();
+
 	// Manually create a new transaction from open code and push it as a transaction nest.
 	// Can only be called within an already active parent transaction (EG. this cannot start
 	// a transaction nest itself).

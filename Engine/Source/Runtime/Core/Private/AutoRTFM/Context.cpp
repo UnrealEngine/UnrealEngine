@@ -71,22 +71,27 @@ void FContext::MaterializeDeferredTransactions()
 	NumDeferredTransactions = 0;
 	for (uint64 I = 0; I < NumToAllocate; ++I)
 	{
-		StartNonDeferredTransaction();
+		StartNonDeferredTransaction(EMemoryValidationLevel::Disabled);
 	}
 }
 
-bool FContext::StartTransaction()
+void FContext::StartTransaction(EMemoryValidationLevel MemoryValidationLevel)
 {
+	if (MemoryValidationLevel != EMemoryValidationLevel::Disabled)
+	{
+		MaterializeDeferredTransactions();
+		StartNonDeferredTransaction(MemoryValidationLevel);
+		return;
+	}
+
 	NumDeferredTransactions += 1;
 	ensureMsgf(CurrentTransaction, TEXT("FContext::StartTransaction() can only be called within a scoped transaction"));
 	ASSERT(Status == EContextStatus::OnTrack);
 
 	GAutoRTFMMetrics.NumTransactionsStarted++;
-
-	return true;
 }
 
-void FContext::StartNonDeferredTransaction()
+void FContext::StartNonDeferredTransaction(EMemoryValidationLevel MemoryValidationLevel)
 {
 	ASSERT(GetNumDeferredTransactions() == 0);
 	ensureMsgf(CurrentTransaction, TEXT("FContext::StartNonDeferredTransaction() can only be called within a scoped transaction"));
@@ -94,7 +99,8 @@ void FContext::StartNonDeferredTransaction()
 	FTransaction* NewTransaction = PushTransaction(
 		/* Closed */ false,
 		/* bIsScoped */ false,
-		/* StackRange */ CurrentTransaction->GetStackRange());
+		/* StackRange */ CurrentTransaction->GetStackRange(),
+		/* MemoryValidationLevel */ MemoryValidationLevel);
 
 	// This form of transaction is always ultimately within a scoped Transact 
 	ASSERT(Status == EContextStatus::OnTrack);
@@ -211,7 +217,9 @@ EContextStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void*
 
 	FTransaction* const Transaction = GetCurrentTransaction();
 	ASSERT(Transaction != nullptr);
-	FTransaction::EState PreviousState = Transaction->SetState(FTransaction::EState::ClosedActive);
+	ASSERT(FTransaction::EState::OpenActive == Transaction->State());
+	EMemoryValidationLevel PreviousValidationLevel = Transaction->MemoryValidationLevel();
+	Transaction->SetClosedActive();
 
 	PushCallNest(new FCallNest(this));
 
@@ -219,9 +227,9 @@ EContextStatus FContext::CallClosedNest(void (*ClosedFunction)(void* Arg), void*
 
 	PopCallNest();
 
-	if (Transaction == CurrentTransaction && !Transaction->IsDone())  // Transaction may have been aborted.
+	if (Transaction == CurrentTransaction && Transaction->IsClosedActive())  // Transaction may have been aborted.
 	{
-		Transaction->SetState(PreviousState);
+		Transaction->SetOpenActive(PreviousValidationLevel);
 	}
 
 	return GetStatus();
@@ -245,7 +253,11 @@ void FContext::PopCallNest()
 	delete OldCallNest;
 }
 
-FTransaction* FContext::PushTransaction(bool bClosed, bool bIsScoped, FStackRange StackRange)
+FTransaction* FContext::PushTransaction(
+	bool bClosed,
+	bool bIsScoped,
+	FStackRange StackRange,
+	EMemoryValidationLevel MemoryValidationLevel)
 {
 	ASSERT(!GetNumDeferredTransactions());
 
@@ -257,10 +269,18 @@ FTransaction* FContext::PushTransaction(bool bClosed, bool bIsScoped, FStackRang
 
 	FTransaction* NewTransaction = new FTransaction(this);
 	NewTransaction->Initialize(
-		/* State */ bClosed ? FTransaction::EState::ClosedActive : FTransaction::EState::OpenActive,
 		/* Parent */ CurrentTransaction, 
 		/* bIsScoped */ bIsScoped, 
 		/* StackRange */ StackRange);
+
+	if (bClosed)
+	{
+		NewTransaction->SetClosedActive();
+	}
+	else
+	{
+		NewTransaction->SetOpenActive(MemoryValidationLevel);
+	}
 
 	CurrentTransaction = NewTransaction;
 
@@ -397,7 +417,8 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 		FTransaction* NewTransaction = PushTransaction(
 			/* Closed */ true,
 			/* bIsScoped */ true,
-			/* StackRange */ {Stack.Low, &TransactStackStart});
+			/* StackRange */ {Stack.Low, &TransactStackStart},
+			/* MemoryValidationLevel */ EMemoryValidationLevel::Disabled);
 
 		PushCallNest(NewNest);
 
@@ -411,8 +432,9 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 			ASSERT(CurrentTransaction == NewTransaction); // The transaction lambda should have unwound any nested transactions.
             ASSERT(Status != EContextStatus::Idle);
 
-            if (Status == EContextStatus::OnTrack)
-            {
+			switch (Status)
+			{
+			case EContextStatus::OnTrack:
 				UE_LOG(LogAutoRTFM, Verbose, TEXT("About to commit; my state is:"));
 				DumpState();
 				UE_LOG(LogAutoRTFM, Verbose, TEXT("Committing..."));
@@ -426,6 +448,7 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 
 					// We've tried to run at least once if we get here!
 					CurrentTransaction->Reset();
+					CurrentTransaction->SetClosedActive();
 					bTriedToRunOnce = true;
 					continue;
 				}
@@ -438,32 +461,36 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 
 				UE_LOG(LogAutoRTFM, Verbose, TEXT("Commit failed!"));
 
-                ASSERT(Status != EContextStatus::OnTrack);
-                ASSERT(Status != EContextStatus::Idle);
-            }
+				ASSERT(Status != EContextStatus::OnTrack);
+				ASSERT(Status != EContextStatus::Idle);
+				break;
 
-            if (Status == EContextStatus::AbortedByRequest)
-            {
-                Result = ETransactionResult::AbortedByRequest;
-                break;
-            }
+			case EContextStatus::AbortedByRequest:
+				Result = ETransactionResult::AbortedByRequest;
+				break;
 
-            if (Status == EContextStatus::AbortedByLanguage)
-            {
-                Result = ETransactionResult::AbortedByLanguage;
-                break;
-            }
+			case EContextStatus::AbortedByLanguage:
+				Result = ETransactionResult::AbortedByLanguage;
+				break;
 
-            if (Status == EContextStatus::AbortedByCascade)
-            {
-                Result = ETransactionResult::AbortedByCascade;
-                break;
-            }
+			case EContextStatus::AbortedByCascade:
+				Result = ETransactionResult::AbortedByCascade;
+				break;
 
-            ASSERT(Status == EContextStatus::AbortedByFailedLockAcquisition);
-        }
+			case EContextStatus::AbortedByFailedLockAcquisition:
+				continue; // Retry the transaction
 
-		NewTransaction->SetState(FTransaction::EState::Done);
+			default:
+				Unreachable();
+			}
+
+			break;
+		}
+
+		if (!NewTransaction->IsDone())
+		{
+			NewTransaction->SetDone();
+		}
 
 		PopCallNest();
 		PopTransaction();
@@ -486,7 +513,8 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 		FTransaction* NewTransaction = PushTransaction(
 			/* Closed */ true,
 			/* bIsScoped */ true,
-			/* StackRange */ {Stack.Low, &TransactStackStart});
+			/* StackRange */ {Stack.Low, &TransactStackStart},
+			/* MemoryValidationLevel */ EMemoryValidationLevel::Disabled);
 
 		PushCallNest(NewNest);
 
@@ -508,6 +536,7 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 
 					// We've tried to run at least once if we get here!
 					CurrentTransaction->Reset();
+					CurrentTransaction->SetClosedActive();
 					bTriedToRunOnce = true;
 					continue;
 				}

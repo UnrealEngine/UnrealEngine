@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM/Context.h"
 #include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
@@ -247,6 +248,19 @@ namespace AutoRTFM
 #endif
 		}
 
+		UE_AUTORTFM_ALWAYS_OPEN void DebugBreakIfMemoryValidationFails()
+		{
+#if UE_AUTORTFM
+			// Check memory validation is enabled, otherwise we won't have a
+			// hash to compare against.
+			ASSERT(GetMemoryValidationLevel() == EMemoryValidationLevel::Enabled ||
+				GetMemoryValidationLevel() == EMemoryValidationLevel::EnabledAsWarning);
+			if (FTransaction* Transaction = AutoRTFM::FContext::Get()->GetMaterializedTransaction()) {
+				Transaction->DebugBreakIfMemoryValidationFails();
+			}
+#endif
+		}
+
 	}
 }
 
@@ -368,8 +382,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_open()
 {
 	if (FTransaction* Transaction = FContext::Get()->GetCurrentTransaction())
 	{
-		Transaction->SetMemoryValidationLevel(static_cast<AutoRTFM::EMemoryValidationLevel>(GMemoryValidationLevel));
-		Transaction->SetState(FTransaction::EState::OpenActive);
+		Transaction->SetOpenActive(ForTheRuntime::GetMemoryValidationLevel());
 	}
 }
 
@@ -377,9 +390,9 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open()
 {
 	if (FTransaction* Transaction = FContext::Get()->GetCurrentTransaction())
 	{
-		if (!Transaction->IsDone())  // Transaction may have been aborted.
+		if (Transaction->IsOpenActive())  // Transaction may have been aborted.
 		{
-			Transaction->SetState(FTransaction::EState::ClosedActive);
+			Transaction->SetClosedActive();
 		}
 	}
 }
@@ -391,18 +404,17 @@ AUTORTFM_CORE_API void RTFM_autortfm_open(autortfm_memory_validation_level Valid
 	{
 		AutoRTFM::EMemoryValidationLevel Level 
 			= ValidationLevel == autortfm_memory_validation_level_default 
-			? static_cast<AutoRTFM::EMemoryValidationLevel>(GMemoryValidationLevel)
+			? ForTheRuntime::GetMemoryValidationLevel()
 			: static_cast<AutoRTFM::EMemoryValidationLevel>(ValidationLevel);
-		Transaction->SetMemoryValidationLevel(Level);
-		Transaction->SetState(FTransaction::EState::OpenActive);
+		Transaction->SetOpenActive(Level);
 	}
 
 	Work(Arg);
 
 	FContext* Context = FContext::Get();
-	if (Transaction == Context->GetCurrentTransaction() && !Transaction->IsDone())  // Transaction may have been aborted.
+	if (Transaction == Context->GetCurrentTransaction() && Transaction->IsOpenActive())  // Transaction may have been aborted.
 	{
-		Transaction->SetState(FTransaction::EState::ClosedActive);
+		Transaction->SetClosedActive();
 	}
 
 	if (Context->IsAborting())
@@ -576,7 +588,8 @@ extern "C" bool autortfm_start_transaction()
 	}
 
 	UE_CLOG(!FContext::IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_start_transaction` was called from outside a transact."));
-	return FContext::Get()->StartTransaction();
+	FContext::Get()->StartTransaction(ForTheRuntime::GetMemoryValidationLevel());
+	return true;
 }
 
 extern "C" autortfm_result autortfm_commit_transaction()

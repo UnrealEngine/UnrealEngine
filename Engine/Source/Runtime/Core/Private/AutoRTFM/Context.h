@@ -30,7 +30,7 @@ public:
 	void AbortByRequestWithoutThrowing();
 
 	// Open API - no throw
-	bool StartTransaction();
+	void StartTransaction(EMemoryValidationLevel MemoryValidationLevel);
 
 	ETransactionResult CommitTransaction();
 	ETransactionResult AbortTransaction(bool bIsClosed, bool bIsCascading);
@@ -64,6 +64,10 @@ public:
 		}
 		return CurrentTransaction;
 	}
+	inline FTransaction* GetMaterializedTransaction()
+	{
+		return CurrentTransaction;
+	}
 	inline FTransaction* GetCurrentTransactionAssumingNoMaterialization()
 	{
 		ASSERT(!MustMaterializeDeferredTransactions());
@@ -91,12 +95,12 @@ private:
     FContext(const FContext&) = delete;
 
 	void MaterializeDeferredTransactions();
-	void StartNonDeferredTransaction();
+	void StartNonDeferredTransaction(EMemoryValidationLevel MemoryValidationLevel);
 
 	void PushCallNest(FCallNest* NewCallNest);
 	void PopCallNest();
 
-	FTransaction* PushTransaction(bool bClosed, bool bIsScoped, FStackRange StackRange);
+	FTransaction* PushTransaction(bool bClosed, bool bIsScoped, FStackRange, EMemoryValidationLevel);
 	void PopTransaction();
 
 	ETransactionResult ResolveNestedTransaction(FTransaction* NewTransaction);
