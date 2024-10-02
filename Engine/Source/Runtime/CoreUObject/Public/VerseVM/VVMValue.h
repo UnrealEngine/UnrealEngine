@@ -316,7 +316,7 @@ public:
 
 	// Non-number related constants
 	static constexpr uint64 NumLowerEncodingBits = 4;
-	static constexpr uint64 NonCellTagMask = NumberTagMask | 0xfull; // Used for Cell, Placeholder, Root, UObject
+	static constexpr uint64 NonCellTagMask = NumberTagMask | 0xfull; // Used for Placeholder, Root, UObject
 	static constexpr uint64 PlaceholderTag = 0x1ull;
 	static constexpr uint64 RootTag = 0x2ull;
 	static constexpr uint64 UObjectTag = 0x3ull;

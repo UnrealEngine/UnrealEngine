@@ -220,7 +220,22 @@ protected:
 
 	static EArrayType DetermineCombinedType(EArrayType A, EArrayType B)
 	{
-		return A == B ? A : EArrayType::VValue;
+		if (B == EArrayType::None)
+		{
+			return A;
+		}
+		else if (A == EArrayType::None)
+		{
+			return B;
+		}
+		else if (A == B)
+		{
+			return A;
+		}
+		else
+		{
+			return EArrayType::VValue;
+		}
 	}
 
 	VArrayBase(FAllocationContext Context, uint32 NumValues, uint32 Capacity, EArrayType ArrayType, VEmergentType* Type)
@@ -363,7 +378,7 @@ public:
 
 	FString AsString() const
 	{
-		if (GetArrayType() == EArrayType::VValue)
+		if (GetArrayType() == EArrayType::None || GetArrayType() == EArrayType::VValue)
 		{
 			FString String = FString::ConstructWithSlack(UTF8TEXT(""), Num());
 			for (uint32 Index = 0, End = Num(); Index < End; ++Index)
@@ -386,6 +401,10 @@ public:
 
 	FUtf8StringView AsStringView() const
 	{
+		if (GetArrayType() == EArrayType::None)
+		{
+			return FUtf8StringView();
+		}
 		if (::Verse::IsNullTerminatedString(GetArrayType()))
 		{
 			return FUtf8StringView(GetData<UTF8CHAR>(), Num());
