@@ -1,0 +1,78 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Expressions/Arrays/TG_Expression_ArrayOps.h"
+
+#include "TG_Graph.h"
+#include "2D/TextureHelper.h"
+#include "Model/StaticImageResource.h"
+
+/////////////////////////////////////////////////////////////
+/// Array concatenation
+/////////////////////////////////////////////////////////////
+void UTG_Expression_ArrayConcat::Evaluate(FTG_EvaluationContext* InContext)
+{
+	Super::Evaluate(InContext);
+
+	Output.SetNum(Input1.Num() + Input2.Num());
+
+	for (int i = 0; i < Input1.Num(); i++)
+		Output.Set(i, Input1.GetArray()[i]);
+
+	for (int i = 0; i < Input2.Num(); i++)
+		Output.Set(i + Input1.Num(), Input2.GetArray()[i]);
+}
+
+/////////////////////////////////////////////////////////////
+/// Array slicing/splicing
+/////////////////////////////////////////////////////////////
+void UTG_Expression_ArraySplit::Evaluate(FTG_EvaluationContext* InContext)
+{
+	Super::Evaluate(InContext);
+
+	if (Input.GetArray().IsEmpty())
+	{
+		Sliced.SetNum(1);
+		Spliced.SetNum(1);
+		Sliced.Set(0, FTG_Texture::GetBlack());
+		Spliced.Set(0, FTG_Texture::GetBlack());
+		return;
+	}
+
+	if (EndIndex < 0 || EndIndex < StartIndex)
+		EndIndex = Input.Num();
+	if (StartIndex < 0)
+		StartIndex = 0;
+
+	check(StartIndex <= EndIndex);
+
+	int32 InputCount = Input.Num();
+	int32 SlicedCount = EndIndex - StartIndex;
+	int32 SplicedCount = StartIndex + (InputCount - EndIndex);
+
+	if (SlicedCount > 0)
+	{
+		Sliced.SetNum(SlicedCount);
+		for (int i = 0; i < SlicedCount; i++)
+			Sliced.Set(i, Input.GetArray()[StartIndex + i]);
+	}
+	else
+	{
+		Sliced.SetNum(1);
+		Sliced.Set(0, FTG_Texture::GetBlack());
+	}
+
+	if (SplicedCount > 0)
+	{
+		Spliced.SetNum(SplicedCount);
+
+		for (int i = 0; i < StartIndex; i++)
+			Spliced.Set(i, Input.GetArray()[i]);
+		for (int i = EndIndex; i < Input.Num(); i++)
+			Spliced.Set(StartIndex + i, Input.GetArray()[i]);
+	}
+	else
+	{
+		Spliced.SetNum(1);
+		Spliced.Set(0, FTG_Texture::GetBlack());
+	}
+}

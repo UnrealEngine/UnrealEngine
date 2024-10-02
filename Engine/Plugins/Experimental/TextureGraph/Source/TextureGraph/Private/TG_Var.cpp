@@ -227,8 +227,7 @@ void Generic_Struct_Serializer(FTG_Var::VarPropertySerialInfo& Info)
 	{
 		if (!Info.Var->IsEmpty() && Info.Var->IsValid())
 		{
-			if (!Info.Var->IsArray())
-				*PropertyValue = Info.Var->GetAs<T_ValueType>();
+			*PropertyValue = Info.Var->GetAs<T_ValueType>();
 		}
 		else
 		{
