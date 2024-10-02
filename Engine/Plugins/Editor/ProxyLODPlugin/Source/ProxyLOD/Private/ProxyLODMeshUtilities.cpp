@@ -1076,7 +1076,7 @@ int ProxyLOD::VerifyAdjacency(const uint32* EdgeAdjacentFaceArray, const uint32 
 			const uint32 AdjAdjFaces[3] = { EdgeAdjacentFaceArray[AdjFaceIdx], EdgeAdjacentFaceArray[AdjFaceIdx + 1], EdgeAdjacentFaceArray[AdjFaceIdx + 2] };
 
 			// one of these should be 'f' itself.
-			bValid = bValid && AdjAdjFaces[0] == f || AdjAdjFaces[1] == f || AdjAdjFaces[2] == f;
+			bValid = bValid && (AdjAdjFaces[0] == f || AdjAdjFaces[1] == f || AdjAdjFaces[2] == f);
 
 			if (!bValid)
 			{

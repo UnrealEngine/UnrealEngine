@@ -872,7 +872,7 @@ FD3D12BucketAllocator::FD3D12BucketAllocator(FD3D12Device* ParentDevice,
 	const FD3D12ResourceInitConfig& InInitConfig,
 	const FString& Name,
 	uint64 InBlockRetentionFrameCount) :
-	FD3D12ResourceAllocator(ParentDevice, VisibleNodes, InitConfig, Name, 32 * 1024 * 1024),
+	FD3D12ResourceAllocator(ParentDevice, VisibleNodes, InInitConfig, Name, 32 * 1024 * 1024),
 	BlockRetentionFrameCount(InBlockRetentionFrameCount)
 {}
 
