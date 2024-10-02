@@ -246,10 +246,6 @@ FCoreUObjectDelegates::FShouldCookPackageForPlatform FCoreUObjectDelegates::Shou
 FCoreUObjectDelegates::FPackageCreatedForLoad FCoreUObjectDelegates::PackageCreatedForLoad;
 FCoreUObjectDelegates::FGetPrimaryAssetIdForObject FCoreUObjectDelegates::GetPrimaryAssetIdForObject;
 
-TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)> FCoreUObjectDelegates::RequestRemoteObjectDelegate;
-TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId ServerId, FRemoteObjectData& ObjectData)> FCoreUObjectDelegates::RemoteObjectTransferDelegate;
-TDelegate<void()> FCoreUObjectDelegates::FlushRemoteObjectRequestsDelegate;
-
 /** Check whether we should report progress or not */
 bool ShouldReportProgress()
 {

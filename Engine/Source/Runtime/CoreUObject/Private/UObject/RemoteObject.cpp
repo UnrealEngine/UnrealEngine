@@ -15,6 +15,8 @@
 #include "Misc/CoreDelegates.h"
 #include <atomic>
 
+DEFINE_LOG_CATEGORY(LogRemoteObject);
+
 namespace UE::RemoteObject::Private
 {
 
@@ -124,13 +126,13 @@ void InitRemoteObjects()
 	checkf(ServerIdNumber != 0, TEXT("Remote Server Id=%u is not valid"), ServerIdNumber);
 	RemoteServerId = FRemoteServerId(ServerIdNumber);
 
-	if (!FCoreUObjectDelegates::RemoteObjectTransferDelegate.IsBound())
+	if (!UE::RemoteObject::Transfer::RemoteObjectTransferDelegate.IsBound())
 	{
-		FCoreUObjectDelegates::RemoteObjectTransferDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::SaveObjectToDisk);
+		UE::RemoteObject::Transfer::RemoteObjectTransferDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::SaveObjectToDisk);
 	}
-	if (!FCoreUObjectDelegates::RequestRemoteObjectDelegate.IsBound())
+	if (!UE::RemoteObject::Transfer::RequestRemoteObjectDelegate.IsBound())
 	{
-		FCoreUObjectDelegates::RequestRemoteObjectDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk);
+		UE::RemoteObject::Transfer::RequestRemoteObjectDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk);
 	}
 
 	FCoreDelegates::OnEndFrame.AddStatic(&TickRemoteObjectRequests);

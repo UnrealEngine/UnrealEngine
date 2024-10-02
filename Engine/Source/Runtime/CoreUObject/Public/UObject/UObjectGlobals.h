@@ -3312,15 +3312,6 @@ struct FCoreUObjectDelegates
 	/** Called during cooking to see if a specific package should be cooked for a given target platform */
 	DECLARE_DELEGATE_RetVal_TwoParams(bool, FShouldCookPackageForPlatform, const UPackage*, const ITargetPlatform*);
 	static COREUOBJECT_API FShouldCookPackageForPlatform ShouldCookPackageForPlatform;
-
-	/** Delegate that transfers object data to another server */
-	static COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DestinationServerId*/, FRemoteObjectData& /*ObjectData*/)> RemoteObjectTransferDelegate;
-
-	/** Delegate that requests remote object data from CurrentOwnerServerId to be transferred to DestinationServerId */
-	static COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*CurrentOwnerServerId*/, FRemoteServerId /*DestinationServerId*/)> RequestRemoteObjectDelegate;
-
-	/** Delegate that flushes remote object requests */
-	static COREUOBJECT_API TDelegate<void()> FlushRemoteObjectRequestsDelegate;
 };
 
 /** Allows release builds to override not verifying GC assumptions. Useful for profiling as it's hitchy. */

@@ -9,12 +9,17 @@
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "UObject/RemoteObject.h"
+#include "UObject/RemoteObjectPrivate.h"
 #include "UObject/ObjectHandlePrivate.h"
 #include "HAL/CriticalSection.h"
 
 
 namespace UE::RemoteObject::Transfer
 {
+
+TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)> RequestRemoteObjectDelegate;
+TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteObjectData& ObjectData)> RemoteObjectTransferDelegate;
+TDelegate<void()> FlushRemoteObjectRequestsDelegate;
 
 /**
  * Remote object transfer queue. 
@@ -72,7 +77,7 @@ class FRemoteObjectTransferQueue
 		virtual void Process() override
 		{
 			// Request an object from remote server
-			FCoreUObjectDelegates::RequestRemoteObjectDelegate.Execute(ObjectId, /*CurrentOwner*/ ServerId, GetGlobalServerId());
+			RequestRemoteObjectDelegate.Execute(ObjectId, /*CurrentOwner*/ ServerId, GetGlobalServerId());
 		}
 	};
 
@@ -91,7 +96,7 @@ class FRemoteObjectTransferQueue
 		virtual void Process() override
 		{
 			// Request an object from remote server to be sent to another remote server
-			FCoreUObjectDelegates::RequestRemoteObjectDelegate.Execute(ObjectId, /*CurrentOwner*/ ServerId, DestinationServerId);
+			RequestRemoteObjectDelegate.Execute(ObjectId, /*CurrentOwner*/ ServerId, DestinationServerId);
 			State = ERequestState::Complete;
 		}
 	};
@@ -111,7 +116,7 @@ class FRemoteObjectTransferQueue
 		virtual void Process() override
 		{
 			// Send the associated object data to a remote server
-			FCoreUObjectDelegates::RemoteObjectTransferDelegate.Execute(ObjectId, ServerId, *ObjectData);
+			RemoteObjectTransferDelegate.Execute(ObjectId, ServerId, *ObjectData);
 			State = ERequestState::Complete;
 		}
 	};
@@ -323,7 +328,7 @@ public:
 		FRemoteObjectDataFuture RequestFuture = FindReceiveRequest(ObjectId);
 		while (RequestFuture.IsValid() && !RequestFuture.IsReady())
 		{
-			FCoreUObjectDelegates::FlushRemoteObjectRequestsDelegate.ExecuteIfBound();
+			FlushRemoteObjectRequestsDelegate.ExecuteIfBound();
 			Tick();
 			FPlatformProcess::Sleep(0.0f);
 		}

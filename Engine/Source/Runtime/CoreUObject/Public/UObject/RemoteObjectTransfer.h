@@ -63,5 +63,14 @@ namespace UE::RemoteObject::Transfer
 #endif
 	}
 
+	/** Delegate that transfers object data to another server */
+	extern COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DestinationServerId*/, FRemoteObjectData& /*ObjectData*/)> RemoteObjectTransferDelegate;
+
+	/** Delegate that requests remote object data from CurrentOwnerServerId to be transferred to DestinationServerId */
+	extern COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*CurrentOwnerServerId*/, FRemoteServerId /*DestinationServerId*/)> RequestRemoteObjectDelegate;
+
+	/** Delegate that flushes remote object requests */
+	extern COREUOBJECT_API TDelegate<void()> FlushRemoteObjectRequestsDelegate;
+
 } // namespace UE::RemoveObject::Transfer
 

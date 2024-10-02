@@ -8,6 +8,8 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 
+DECLARE_LOG_CATEGORY_EXTERN(LogRemoteObject, Display, All);
+
 namespace UE::RemoteObject::Private
 {
 	/**
