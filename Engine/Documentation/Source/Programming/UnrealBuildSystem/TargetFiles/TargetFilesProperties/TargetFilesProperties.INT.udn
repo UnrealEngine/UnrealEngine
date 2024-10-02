@@ -174,6 +174,8 @@ $ bForceNoAutoRTFMCompiler (Boolean): Whether to use force AutoRTFM Clang compil
 
 $ bUseAutoRTFMVerifier (Boolean): Whether to enable emitting AutoRTFM verification metadata
 
+$ bAutoRTFMVerify (Boolean): Whether to run LLVM verification after the AutoRTFM compiler pass. This is used by our compiler folks to ensure the pass works with the various code-paths UBT can take us down.
+
 $ bCompileChaos (Boolean): Whether to compile the Chaos physics plugin.
 
 $ bUseChaos (Boolean): Whether to use the Chaos physics interface. This overrides the physx flags to disable APEX and NvCloth
