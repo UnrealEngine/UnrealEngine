@@ -287,6 +287,10 @@ public:
 	template<typename T, typename V>
 	static void ForAllExclusiveBits(const FNetBitArray& A, const FNetBitArray& B, T&& FunctorA, V&& FunctorB);
 
+	/** Compare two BitArrays bit by bit. Where they differ and Predicate(BitIndex) returns true FunctorA(BitIndex) is invoked for bits set only in array A and FunctorB(BitIndex) is invoked for bits set only in array B. */
+	template<typename T, typename V, typename Predicate>
+	static void ForAllExclusiveBitsByPredicate(const FNetBitArray& A, const FNetBitArray& B, T&& FunctorA, V&& FunctorB, Predicate&& Pred);
+
 	/**
 	 * DO NOT USE DIRECTLY
 	 * Range-based for loop support iterating over set bits and returning the index to the set bit.
@@ -500,6 +504,10 @@ public:
 	/** Compare two BitArrays bit by bit and invoke FunctorA(BitIndex) for bits set only in array A and invoke FunctorB(BitIndex) for bits set only in array B. */
 	template <typename T, typename V>
 	static void ForAllExclusiveBits(const FNetBitArrayView& A, const FNetBitArrayView& B, T&& FunctorA, V&& FunctorB);
+
+	/** Compare two BitArrays bit by bit. Where they differ and Predicate(BitIndex) returns true FunctorA(BitIndex) is invoked for bits set only in array A and FunctorB(BitIndex) is invoked for bits set only in array B. */
+	template<typename T, typename V, typename Predicate>
+	static void ForAllExclusiveBitsByPredicate(const FNetBitArrayView& A, const FNetBitArrayView& B, T&& FunctorA, V&& FunctorB, Predicate&& Pred);
 
 	static constexpr inline uint32 CalculateRequiredWordCount(uint32 BitCount);
 
@@ -865,7 +873,7 @@ private:
 		}
 	}
 
-	template<typename T, typename V> static void ForAllExclusiveBits(const StorageWordType* StorageA, const StorageWordType* StorageB, const uint32 WordCount, const uint32 BitCount, T&& FunctorA, V&& FunctorB)
+	template<typename T, typename V, typename Predicate> static void ForAllExclusiveBitsByPredicate(const StorageWordType* StorageA, const StorageWordType* StorageB, const uint32 WordCount, const uint32 BitCount, T&& FunctorA, V&& FunctorB, Predicate&& Pred)
 	{
 		const StorageWordType LastWordMask = ~StorageWordType(0) >> (uint32(-int32(BitCount)) & (WordBitCount - 1));
 		const uint32 LastWordIt = WordCount - 1;
@@ -882,13 +890,16 @@ private:
 			{
 				if (CurrentWordXOR & 0x1)
 				{
-					if (CurrentWordA & 0x1)
+					if (Pred(LocalBitIndex))
 					{
-						FunctorA(LocalBitIndex);
-					}
-					else
-					{
-						FunctorB(LocalBitIndex);
+						if (CurrentWordA & 0x1)
+						{
+							FunctorA(LocalBitIndex);
+						}
+						else
+						{
+							FunctorB(LocalBitIndex);
+						}
 					}
 				}
 
@@ -898,6 +909,16 @@ private:
 				++LocalBitIndex;
 			}
 		}
+	}
+
+	template<typename T, typename V> static void ForAllExclusiveBits(const StorageWordType* StorageA, const StorageWordType* StorageB, const uint32 WordCount, const uint32 BitCount, T&& FunctorA, V&& FunctorB)
+	{
+		constexpr auto AlwaysProcessPredicate = [](uint32 Index)
+			{ 
+				return true; 
+			};
+		
+		return ForAllExclusiveBitsByPredicate(StorageA, StorageB, WordCount, BitCount, FunctorA, FunctorB, AlwaysProcessPredicate);
 	}
 
 };
@@ -1188,6 +1209,12 @@ template <typename T, typename V> inline void FNetBitArray::ForAllExclusiveBits(
 	FNetBitArrayHelper::ForAllExclusiveBits(A.Storage.GetData(), B.Storage.GetData(), A.Storage.Num(), A.BitCount, FunctorA, FunctorB);
 }
 
+template <typename T, typename V, typename Predicate> inline void FNetBitArray::ForAllExclusiveBitsByPredicate(const FNetBitArray& A, const FNetBitArray& B, T&& FunctorA, V&& FunctorB, Predicate&& Pred)
+{
+	UE_NETBITARRAY_CHECK(A.GetNumBits() == B.GetNumBits());
+	FNetBitArrayHelper::ForAllExclusiveBitsByPredicate(A.Storage.GetData(), B.Storage.GetData(), A.Storage.Num(), A.BitCount, FunctorA, FunctorB, Pred);
+}
+
 inline void FNetBitArray::ClearPaddingBits()
 {
 	if (BitCount > 0)
@@ -1429,6 +1456,13 @@ void FNetBitArrayView::ForAllExclusiveBits(const FNetBitArrayView& A, const FNet
 {
 	UE_NETBITARRAY_CHECK(A.GetNumBits() == B.GetNumBits());
 	FNetBitArrayHelper::ForAllExclusiveBits(A.Storage, B.Storage, A.WordCount, A.BitCount, FunctorA, FunctorB);
+}
+
+template <typename T, typename V, typename Predicate>
+void FNetBitArrayView::ForAllExclusiveBitsByPredicate(const FNetBitArrayView& A, const FNetBitArrayView& B, T&& FunctorA, V&& FunctorB, Predicate&& Pred)
+{
+	UE_NETBITARRAY_CHECK(A.GetNumBits() == B.GetNumBits());
+	FNetBitArrayHelper::ForAllExclusiveBitsByPredicate(A.Storage, B.Storage, A.WordCount, A.BitCount, FunctorA, FunctorB, Pred);
 }
 
 inline Private::FNetBitArrayRangedForConstIterator FNetBitArrayView::begin() const
