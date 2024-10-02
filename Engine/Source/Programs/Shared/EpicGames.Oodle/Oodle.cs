@@ -147,15 +147,8 @@ namespace EpicGames.Compression
 	/// <summary>
 	/// Base class for oodle exceptions
 	/// </summary>
-	public sealed class OodleException : Exception
+	public sealed class OodleException(string message) : Exception(message)
 	{
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		public OodleException(string message)
-			: base(message)
-		{
-		}
 	}
 
 	/// <summary>
