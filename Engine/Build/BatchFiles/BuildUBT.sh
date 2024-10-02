@@ -38,6 +38,7 @@ DEPENDS_FILE=../Intermediate/Build/UnrealBuildTool.dep.csv
 TEMP_DEPENDS_FILE=$(mktemp)
 
 dotnet msbuild Programs/UnrealBuildTool/UnrealBuildTool.sln -t:ProjectDependencies -p:Configuration=Development -p:DependsPath="$TEMP_DEPENDS_FILE" -p:DependsOverwrite=false -m:1 -noLogo -v:"$MSBuild_Verbosity"
+sort -u -o "$TEMP_DEPENDS_FILE" "$TEMP_DEPENDS_FILE"
 
 PERFORM_REBUILD=0
 if [ "$2" == "FORCE" ]; then
