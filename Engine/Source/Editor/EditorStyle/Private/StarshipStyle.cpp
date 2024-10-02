@@ -2484,7 +2484,7 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 		{
 			FSlateBrush SeparatorBrush;
 			SeparatorBrush.DrawAs = ESlateBrushDrawType::Box;
-			SeparatorBrush.TintColor = FStyleColors::Dropdown;
+			SeparatorBrush.TintColor = FStyleColors::Foreground;
 
 			ToolBarStyle.SetIconSize(Icon16x16)
 				.SetButtonStyle(ButtonStyle)
