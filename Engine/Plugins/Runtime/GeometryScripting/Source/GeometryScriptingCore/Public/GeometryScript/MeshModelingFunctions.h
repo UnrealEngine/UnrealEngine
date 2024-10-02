@@ -425,7 +425,7 @@ public:
 	/**
 	 * Apply a Mesh Bevel operation to all PolyGroup Edges.
      */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, DisplayName = "ApplyMeshPolyGroupBevel"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Modeling", meta=(ScriptMethod, DisplayName = "Apply Mesh PolyGroup Bevel"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyMeshPolygroupBevel(
 		UDynamicMesh* TargetMesh,

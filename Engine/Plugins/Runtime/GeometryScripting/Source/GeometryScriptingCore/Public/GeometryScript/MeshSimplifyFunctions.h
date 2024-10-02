@@ -100,7 +100,7 @@ public:
 	* Simplifies the mesh down to the PolyGroup Topology. For example, the high-level faces of the mesh PolyGroups. 
 	* Another example would be on a default Box-Sphere where simplifying to PolyGroup topology produces a box.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Simplification", meta=(ScriptMethod, DisplayName = "ApplySimplifyToPolyGroupTopology"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Simplification", meta=(ScriptMethod, DisplayName = "Apply Simplify To PolyGroup Topology"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplySimplifyToPolygroupTopology(  
 		UDynamicMesh* TargetMesh, 

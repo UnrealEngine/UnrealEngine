@@ -19,14 +19,14 @@ public:
 	/**
 	* Enables the standard PolyGroup Layer on the Target Mesh.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "EnablePolyGroups"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Enable PolyGroups"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	EnablePolygroups( UDynamicMesh* TargetMesh, UGeometryScriptDebug* Debug = nullptr );
 
 	/**
 	* Sets the number of extended PolyGroup Layers on a Mesh.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "SetNumExtendedPolyGroupLayers"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Set Num Extended PolyGroup Layers"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetNumExtendedPolygroupLayers( 
 		UDynamicMesh* TargetMesh, 
@@ -37,7 +37,7 @@ public:
 	* Resets the triangle PolyGroup assignments within a PolyGroup Layer to the given Clear Value (or 0 if no Clear Value is specified).
 	* Note, this will have no effect if PolyGroups have not been enabled on the mesh, or if the requested Group Layer does not exist. 
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "ClearPolyGroups"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Clear PolyGroups"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ClearPolygroups( 
 		UDynamicMesh* TargetMesh, 
@@ -49,7 +49,7 @@ public:
 	* Copies the triangle PolyGroup assignments from one layer on the Target Mesh to another.
 	* Note, this will have no effect if PolyGroups have not been enabled on the mesh, or if one of the requested Group Layers does not exist.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "CopyPolyGroupsLayer"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Copy PolyGroups Layer"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	CopyPolygroupsLayer( 
 		UDynamicMesh* TargetMesh, 
@@ -63,7 +63,7 @@ public:
 	* @param GroupLayer indicates PolyGroup Layer that will be populated with unique values for each UV island.
 	* @param UVLayer specifies the UV Layer used to construct the PolyGroups.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "ConvertUVIslandsToPolyGroups"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Convert UV Islands To PolyGroups"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ConvertUVIslandsToPolygroups( 
 		UDynamicMesh* TargetMesh, 
@@ -75,7 +75,7 @@ public:
 	* Creates and assigns a new PolyGroup for each disconnected component of a Mesh. Regions of a mesh are disconnected they do not have a triangle in common.
 	* Note, this will have no effect if the Group Layer does not exist.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "ConvertComponentsToPolyGroups"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Convert Components To PolyGroups"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ConvertComponentsToPolygroups( 
 		UDynamicMesh* TargetMesh, 
@@ -89,7 +89,7 @@ public:
 	* @param CreaseAngle measured in degrees and used when comparing adjacent faces.
 	* @param MinGroupSize the minimum number of triangles in each PolyGroup.
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "ComputePolyGroupsFromAngleThreshold"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Compute PolyGroups From Angle Threshold"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputePolygroupsFromAngleThreshold( 
 		UDynamicMesh* TargetMesh, 
@@ -101,7 +101,7 @@ public:
 	/**
 	* Sets PolyGroups by identifying adjacent triangles that form reasonable quads. Note any triangles that do not neatly pair to form quads will receive their own PolyGroup.  
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "ComputePolyGroupsFromPolygonDetection"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Compute PolyGroups From Polygon Detection"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ComputePolygroupsFromPolygonDetection( 
 		UDynamicMesh* TargetMesh, 
@@ -120,7 +120,7 @@ public:
 	* @param TriangleID identifies a triangle in the Target Mesh.
 	* @param bIsValidTriangle will be populated on return with false if either the Group Layer or the Triangle does not exist.
 	*/
-	UFUNCTION(BlueprintPure, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "GetTrianglePolyGroupID"))
+	UFUNCTION(BlueprintPure, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Get Triangle PolyGroup ID"))
 	static UPARAM(DisplayName = "PolyGroup ID") int32
 	GetTrianglePolygroupID( 
 		UDynamicMesh* TargetMesh, 
@@ -134,7 +134,7 @@ public:
 	 * @param PolyGroup ID identifies the triangles in the Target Mesh to delete.
 	 * @param NumDeleted on return will contain the number of triangles deleted from the Target Mesh.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "DeleteTrianglesInPolyGroup"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Delete Triangles In PolyGroup"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	DeleteTrianglesInPolygroup( 
 		UDynamicMesh* TargetMesh, 
@@ -148,7 +148,7 @@ public:
 	* Create list of per-triangle PolyGroup IDs for the PolyGroup in the Mesh
 	* @warning if the mesh is not Triangle-Compact (eg GetHasTriangleIDGaps == false) then the returned list will also have the same gaps
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "GetAllTrianglePolyGroupIDs"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Get All Triangle PolyGroup IDs"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetAllTrianglePolygroupIDs( 
 		UDynamicMesh* TargetMesh, 
@@ -158,7 +158,7 @@ public:
 	/**
 	* Create list of all unique PolyGroup IDs that exist in the PolyGroup Layer in the Mesh
 	*/
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "GetPolyGroupIDsInMesh"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Get PolyGroup IDs In Mesh"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetPolygroupIDsInMesh( 
 		UDynamicMesh* TargetMesh, 
@@ -168,7 +168,7 @@ public:
 	/**
 	 * Create list of all triangles with the given PolyGroup ID in the given GroupLayer (not necessarily a single connected-component)
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "GetTrianglesInPolyGroup"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Get Triangles In PolyGroup"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	GetTrianglesInPolygroup( 
 		UDynamicMesh* TargetMesh, 
@@ -184,7 +184,7 @@ public:
 	 * @param SetPolygroupIDOut the PolyGroupID that was set on the triangles is returned here (whether explicit or auto-generated)
 	 * @param bDeferChangeNotifications if true, the UDynamicMesh does not emit a change event/signal for this modification
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "SetPolyGroupForMeshSelection"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Set PolyGroup For Mesh Selection"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	SetPolygroupForMeshSelection( 
 		UDynamicMesh* TargetMesh, 

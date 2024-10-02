@@ -14,7 +14,7 @@ class GEOMETRYSCRIPTINGEDITOR_API UGeometryScriptLibrary_OpenSubdivFunctions : p
 public:
 
 
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|OpenSubdiv", meta=(ScriptMethod, DisplayName = "ApplyPolyGroupCatmullClarkSubD"))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|OpenSubdiv", meta=(ScriptMethod, DisplayName = "Apply PolyGroup Catmull Clark SubD"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyPolygroupCatmullClarkSubD(
 		UDynamicMesh* FromDynamicMesh, 
@@ -23,7 +23,7 @@ public:
 		UGeometryScriptDebug* Debug = nullptr);
 
 
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|OpenSubdiv", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|OpenSubdiv", meta=(ScriptMethod, DisplayName = "Apply Triangle Loop SubD"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyTriangleLoopSubD(
 		UDynamicMesh* FromDynamicMesh, 

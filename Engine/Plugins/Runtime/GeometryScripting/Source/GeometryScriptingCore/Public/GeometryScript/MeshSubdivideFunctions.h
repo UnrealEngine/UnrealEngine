@@ -58,7 +58,7 @@ public:
 	/**
 	 * Apply PN Tessellation to the Target Mesh as controlled by the Tessellation Level and the Options.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Subdivide", meta=(ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Subdivide", meta=(ScriptMethod, DisplayName = "Apply PN Tessellation"))
 	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
 	ApplyPNTessellation(
 		UDynamicMesh* TargetMesh,
