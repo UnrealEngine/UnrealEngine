@@ -1775,12 +1775,12 @@ UE_NET_TEST_FIXTURE(FNetBitArrayViewFixture, TestForAllExclusiveBitsByPredicate)
 
 		for (const uint32 BitIndex : ACollector.Invoked)
 		{
-			UE_NET_ASSERT_EQ(BitIndex & 1U, 1U);
+			UE_NET_ASSERT_EQ((BitIndex & 1U), 1U);
 		}
 
 		for (const uint32 BitIndex : BCollector.Invoked)
 		{
-			UE_NET_ASSERT_EQ(BitIndex & 1U, 1U);
+			UE_NET_ASSERT_EQ((BitIndex & 1U), 1U);
 		}
 	}
 
@@ -1810,12 +1810,12 @@ UE_NET_TEST_FIXTURE(FNetBitArrayViewFixture, TestForAllExclusiveBitsByPredicate)
 
 		for (const uint32 BitIndex : ACollector.Invoked)
 		{
-			UE_NET_ASSERT_EQ(BitIndex & 1U, 0U);
+			UE_NET_ASSERT_EQ((BitIndex & 1U), 0U);
 		}
 
 		for (const uint32 BitIndex : BCollector.Invoked)
 		{
-			UE_NET_ASSERT_EQ(BitIndex & 1U, 0U);
+			UE_NET_ASSERT_EQ((BitIndex & 1U), 0U);
 		}
 	}
 }
