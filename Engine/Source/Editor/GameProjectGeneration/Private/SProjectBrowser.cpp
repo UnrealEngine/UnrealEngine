@@ -1339,7 +1339,7 @@ void SProjectBrowser::SortProjectTiles(EProjectSortOption NewSortOption)
 		break;
 	case EProjectSortOption::LastAccessTime:
 	default:
-		ProjectItemsSource.StableSort([](auto& A, auto& B) { return A->LastAccessTime < B->LastAccessTime; });
+		ProjectItemsSource.StableSort([](auto& A, auto& B) { return A->LastAccessTime > B->LastAccessTime; });
 		break;
 	}
 
