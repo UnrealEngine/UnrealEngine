@@ -68,9 +68,8 @@ private:
 
 	FCustomSceneProxyDesc SceneProxyDesc;
 	FPrimitiveSceneDesc SceneDesc;
-	FPrimitiveSceneInfoData SceneInfoData;
-	FAnimNextDebugSceneProxy* SceneProxy;
-	FCustomPrimitiveData CustomPrimitiveData;
+	FPrimitiveSceneInfoData* SceneInfoData = nullptr;
+	FAnimNextDebugSceneProxy* SceneProxy = nullptr;
 
 	FSceneInterface* Scene = nullptr;
 
