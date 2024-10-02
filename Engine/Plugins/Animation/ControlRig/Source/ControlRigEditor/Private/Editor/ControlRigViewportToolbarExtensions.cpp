@@ -20,7 +20,7 @@ const FName ControlRigOwnerName = "ControlRigViewportToolbar";
 
 } // namespace UE::ControlRig::Private
 
-void UE::ControlRig::PopulateControlRigViewportToolbarTransformsSubmenu(const FName InMenuName)
+void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FName InMenuName)
 {
 	FToolMenuOwnerScoped ScopeOwner(UE::ControlRig::Private::ControlRigOwnerName);
 
@@ -103,46 +103,43 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformsSubmenu(const FN
 			GizmoSection.AddEntry(Entry);
 		}
 	}
-}
 
-void UE::ControlRig::PopulateControlRigViewportToolbarSelectionSubmenu(const FName InMenuName)
-{
-	FToolMenuOwnerScoped ScopeOwner(UE::ControlRig::Private::ControlRigOwnerName);
-
-	UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu(InMenuName);
-	FToolMenuSection& OptionsSection = Menu->FindOrAddSection("Options");
-	UControlRigEditModeSettings* const Settings = GetMutableDefault<UControlRigEditModeSettings>();
-
-	// Add "Restore Coordinate Space on Switch" checkbox.
 	{
-		FUIAction Action;
+		FToolMenuSection& SelectionSection = Menu->FindOrAddSection("Selection");
 
-		Action.ExecuteAction = FExecuteAction::CreateLambda(
-			[Settings]() -> void
-			{
-				Settings->bOnlySelectRigControls = !Settings->bOnlySelectRigControls;
-				Settings->PostEditChange();
-			}
-		);
-		Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
-			[Settings]() -> ECheckBoxState
-			{
-				return Settings->bOnlySelectRigControls ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-			}
-		);
+		UControlRigEditModeSettings* const Settings = GetMutableDefault<UControlRigEditModeSettings>();
 
-		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
-			"OnlySelectRigControls",
-			LOCTEXT("OnlySelectRigControlsLabel", "Select Only Control Rig Controls"),
-			LOCTEXT("OnlySelectRigControlsTooltip", "Whether or not only Rig Controls can be selected."),
-			FSlateIcon(),
-			Action,
-			EUserInterfaceActionType::ToggleButton
-		);
-		// We want to appear late in the section.
-		Entry.InsertPosition.Position = EToolMenuInsertType::Last;
-		Entry.SetShowInToolbarTopLevel(true);
-		OptionsSection.AddEntry(Entry);
+		// Add "Restore Coordinate Space on Switch" checkbox.
+		{
+			FUIAction Action;
+
+			Action.ExecuteAction = FExecuteAction::CreateLambda(
+				[Settings]() -> void
+				{
+					Settings->bOnlySelectRigControls = !Settings->bOnlySelectRigControls;
+					Settings->PostEditChange();
+				}
+			);
+			Action.GetActionCheckState = FGetActionCheckState::CreateLambda(
+				[Settings]() -> ECheckBoxState
+				{
+					return Settings->bOnlySelectRigControls ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				}
+			);
+
+			FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+				"OnlySelectRigControls",
+				LOCTEXT("OnlySelectRigControlsLabel", "Select Only Control Rig Controls"),
+				LOCTEXT("OnlySelectRigControlsTooltip", "Whether or not only Rig Controls can be selected."),
+				FSlateIcon(),
+				Action,
+				EUserInterfaceActionType::ToggleButton
+			);
+			// We want to appear late in the section.
+			Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+			Entry.SetShowInToolbarTopLevel(true);
+			SelectionSection.AddEntry(Entry);
+		}
 	}
 }
 

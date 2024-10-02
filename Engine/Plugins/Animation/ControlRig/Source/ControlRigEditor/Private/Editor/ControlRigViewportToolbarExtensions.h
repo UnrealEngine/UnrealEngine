@@ -10,8 +10,7 @@ class FUICommandList;
 namespace UE::ControlRig
 {
 
-void PopulateControlRigViewportToolbarTransformsSubmenu(const FName InMenuName);
-void PopulateControlRigViewportToolbarSelectionSubmenu(const FName InMenuName);
+void PopulateControlRigViewportToolbarTransformSubmenu(const FName InMenuName);
 void PopulateControlRigViewportToolbarShowSubmenu(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList);
 
 void RemoveControlRigViewportToolbarExtensions();
