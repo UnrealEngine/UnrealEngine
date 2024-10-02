@@ -41,9 +41,11 @@ namespace UE::MIR
 /* Types*/
 struct FType;
 struct FPrimitiveType;
+struct FObjectType;
 
 using FTypePtr = const FType*;
 using FPrimitiveTypePtr = const FPrimitiveType*;
+using FObjectTypePtr = const FObjectType*;
 
 /* IR */
 struct FValue;
@@ -57,9 +59,14 @@ enum class EExternalInput;
 class FEmitter;
 struct FBlock;
 
+namespace Internal
+{
+	uint32 HashBytes(const char* Ptr, uint32 Size);
+}
+
 }
 
 #define UE_MIR_UNREACHABLE() { check(!"Unreachable"); UE_ASSUME(false); }
-#define UE_MIR_TODO() checkNoEntry()
+#define UE_MIR_TODO() UE_MIR_UNREACHABLE()
 
 #endif // #if WITH_EDITOR

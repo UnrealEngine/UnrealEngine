@@ -91,6 +91,34 @@ EMaterialTextureParameterType TextureMaterialValueTypeToParameterType(EMaterialV
 	}
 }
 
+uint32 HashBytes(const char* Ptr, uint32 Size)
+{
+	uint32 Hash = 0;
+
+	const uint32* UPtr = (const uint32*)Ptr;
+	uint32 i = 0; 
+	for (uint32 SizeIn32Bits = Size / 4; i < SizeIn32Bits; ++i)
+	{
+		Hash = HashCombineFast(Hash, UPtr[i]);
+	}
+
+	uint32 Modulo = Size % 4;
+	if (Modulo == 1)
+	{
+		Hash = HashCombineFast(Hash, UPtr[i] & 0xff000000);
+	}
+	else if (Modulo == 2)
+	{
+		Hash = HashCombineFast(Hash, UPtr[i] & 0xffff0000);
+	}
+	else if (Modulo == 3)
+	{
+		Hash = HashCombineFast(Hash, UPtr[i] & 0xffffff00);
+	}
+
+	return Hash;
+}
+
 } // namespace UE::MIR::Internal
 
 #endif

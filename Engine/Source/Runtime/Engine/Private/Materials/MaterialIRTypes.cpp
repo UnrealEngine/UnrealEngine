@@ -80,6 +80,23 @@ FTypePtr FType::FromMaterialValueType(EMaterialValueType Type)
 	}
 }
 
+FTypePtr FType::FromMaterialParameterType(EMaterialParameterType Type)
+{
+	switch (Type)
+	{
+		case EMaterialParameterType::Scalar: return FPrimitiveType::GetFloat1();
+		case EMaterialParameterType::Vector: return FPrimitiveType::GetFloat4();
+		case EMaterialParameterType::DoubleVector: UE_MIR_TODO();
+		case EMaterialParameterType::Texture: return FObjectType::GetTexture2D();
+		case EMaterialParameterType::TextureCollection: UE_MIR_TODO();
+		case EMaterialParameterType::Font: UE_MIR_TODO();
+		case EMaterialParameterType::RuntimeVirtualTexture: UE_MIR_TODO();
+		case EMaterialParameterType::SparseVolumeTexture: UE_MIR_TODO();
+		case EMaterialParameterType::StaticSwitch: return FPrimitiveType::GetBool1();
+		default: UE_MIR_UNREACHABLE();
+	}
+}
+
 FTypePtr FType::GetVoid()
 {
 	static FType Type{ TK_Void };
@@ -129,6 +146,10 @@ UE::Shader::EValueType FType::ToValueType() const
 			default: UE_MIR_UNREACHABLE();
 		}
 	}
+	else if (FObjectTypePtr ObjectType = AsObject())
+	{
+		return EValueType::Object;
+	}
 	
 	UE_MIR_UNREACHABLE();
 }
@@ -141,6 +162,11 @@ bool FType::IsBoolScalar() const
 FPrimitiveTypePtr FType::AsPrimitive() const
 {
 	return Kind == TK_Primitive ? static_cast<FPrimitiveTypePtr>(this) : nullptr; 
+}
+
+FObjectTypePtr FType::AsObject() const
+{
+	return Kind == TK_Object ? static_cast<FObjectTypePtr>(this) : nullptr; 
 }
 
 FPrimitiveTypePtr FType::AsScalar() const
@@ -287,9 +313,9 @@ FPrimitiveTypePtr FPrimitiveType::ToScalar() const
 	return FPrimitiveType::GetScalar(ScalarKind);
 }
 
-FTypePtr FTextureType::Get()
+FTypePtr FObjectType::GetTexture2D()
 {
-	static FTextureType Instance { TK_Texture };
+	static FObjectType Instance { TK_Object };
 	return &Instance;
 }
 

@@ -15,7 +15,7 @@ const TCHAR* ValueKindToString(EValueKind Kind)
 	{
 		case VK_Constant: return TEXT("Constant");
 		case VK_ExternalInput: return TEXT("ExternalInput");
-		case VK_MaterialParameter: return TEXT("MaterialParameter");
+		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_Dimensional: return TEXT("Dimensional");
 		case VK_SetMaterialOutput: return TEXT("SetMaterialOutput");
 		case VK_BinaryOperator: return TEXT("BinaryOperator");
@@ -33,7 +33,7 @@ uint32 FValue::GetSizeInBytes() const
 	{
 		case VK_Constant: return sizeof(FConstant);
 		case VK_ExternalInput: return sizeof(FExternalInput);
-		case VK_MaterialParameter: return sizeof(FMaterialParameter);
+		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
 		case VK_BinaryOperator: return sizeof(FBinaryOperator);
 		case VK_Dimensional: return sizeof(FDimensional) + sizeof(FValue*) * static_cast<const FDimensional*>(this)->GetComponents().Num();
@@ -57,18 +57,9 @@ const FInstruction* FValue::AsInstruction() const
 
 bool FValue::Equals(const FValue* Other) const
 {
-	// Trivial case, pointers match.
 	if (this == Other)
 	{
 		return true;
-	}
-
-	// Todo: we are guaranteeing that the IR values are unique. Are we sure we need this?
-
-	// If kinds are different the two values are surely different.
-	if (Kind != Other->Kind)
-	{
-		return false;
 	}
 
 	// Get the size of this value in bytes. It should match that of Other, since the value kinds are the same.
@@ -200,18 +191,14 @@ bool FValue::IsNearlyOne() const
 	return false;
 }
 
-UTexture* FValue::GetTexture()
+TOptional<TPair<UTexture*, EMaterialSamplerType>> FValue::GetTexture()
 {
-	if (auto Parameter = As<FMaterialParameter>())
+	using FPair = TPair<UTexture*, EMaterialSamplerType>;
+	if (auto TextureObject = As<MIR::FTextureObject>())
 	{
-		UObject* TextureObject = Parameter->Metadata.Value.AsTextureObject();
-		if (TextureObject)
-		{
-			return static_cast<UTexture*>(TextureObject);
-		}
+		return FPair{ TextureObject->Texture, TextureObject->SamplerType };
 	}
-
-	return nullptr;
+	return {};
 }
 
 bool FConstant::IsBool() const
@@ -233,14 +220,14 @@ const TCHAR* ExternalInputToString(EExternalInput Input)
 {
 	switch (Input)
 	{
-		case EExternalInput::TexCoord0: return TEXT("TexCoord0");
-		case EExternalInput::TexCoord1: return TEXT("TexCoord1");
-		case EExternalInput::TexCoord2: return TEXT("TexCoord2");
-		case EExternalInput::TexCoord3: return TEXT("TexCoord3");
-		case EExternalInput::TexCoord4: return TEXT("TexCoord4");
-		case EExternalInput::TexCoord5: return TEXT("TexCoord5");
-		case EExternalInput::TexCoord6: return TEXT("TexCoord6");
-		case EExternalInput::TexCoord7: return TEXT("TexCoord7");
+		case EExternalInput::TexCoord0:     return TEXT("TexCoord0");
+		case EExternalInput::TexCoord1:     return TEXT("TexCoord1");
+		case EExternalInput::TexCoord2:     return TEXT("TexCoord2");
+		case EExternalInput::TexCoord3:     return TEXT("TexCoord3");
+		case EExternalInput::TexCoord4:     return TEXT("TexCoord4");
+		case EExternalInput::TexCoord5:     return TEXT("TexCoord5");
+		case EExternalInput::TexCoord6:     return TEXT("TexCoord6");
+		case EExternalInput::TexCoord7:     return TEXT("TexCoord7");
 		case EExternalInput::TexCoord0_Ddx: return TEXT("TexCoord0_Ddx");
 		case EExternalInput::TexCoord1_Ddx: return TEXT("TexCoord1_Ddx");
 		case EExternalInput::TexCoord2_Ddx: return TEXT("TexCoord2_Ddx");

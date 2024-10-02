@@ -36,6 +36,9 @@ void SetInputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput
 //
 void SetOutputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionOutput* Output, FValue* Value);
 
+//
+uint32 HashBytes(const char* Ptr, uint32 Size);
+
 } // namespace UE::MIR::Internal
 
 #endif // #if WITH_EDITOR

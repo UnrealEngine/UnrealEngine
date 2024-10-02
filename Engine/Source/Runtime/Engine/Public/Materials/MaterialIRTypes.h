@@ -4,6 +4,7 @@
 #include "Materials/MaterialIRCommon.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialValueType.h"
+#include "MaterialTypes.h"
 
 #if WITH_EDITOR
 
@@ -14,7 +15,7 @@ enum ETypeKind
 {
 	TK_Void,
 	TK_Primitive,
-	TK_Texture,
+	TK_Object,
 };
 
 const TCHAR* TypeKindToString(ETypeKind Kind);
@@ -30,6 +31,9 @@ struct FType
 	// Returns the type matching specified EMaterialValueType.
 	static FTypePtr FromMaterialValueType(EMaterialValueType Type);
 
+	// Returns the type matching specified EMaterialParameterType.
+	static FTypePtr FromMaterialParameterType(EMaterialParameterType Type);
+
 	// Returns the `void` type.
 	static FTypePtr GetVoid();
 
@@ -38,6 +42,9 @@ struct FType
 
 	// Returns this type upcast this type to ArithmeticType if it is one. Otherwise it returns nullptr.
 	FPrimitiveTypePtr AsPrimitive() const;
+
+	//
+	FObjectTypePtr AsObject() const;
 
 	// Returns this type upcast this type to ArithmeticType if it's a scalar. Otherwise it returns nullptr.
 	FPrimitiveTypePtr AsScalar() const;
@@ -90,9 +97,9 @@ struct FPrimitiveType : FType
 	FPrimitiveTypePtr ToScalar() const;
 };
 
-struct FTextureType : FType
+struct FObjectType : FType
 {
-	static FTypePtr Get();
+	static FTypePtr GetTexture2D();
 };
 
 } // namespace UE::MIR

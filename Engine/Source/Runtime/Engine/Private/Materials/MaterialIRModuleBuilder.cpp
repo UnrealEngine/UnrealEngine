@@ -161,17 +161,16 @@ struct FMaterialIRModuleBuilderImpl
 		// Flow the value into this expression's inputs from their connected outputs.
 		for (FExpressionInputIterator It{ Emitter->Expression}; It; ++It)
 		{
-			FExpressionOutput* ConnectedOutput = It->GetConnectedOutput();
-			if (!ConnectedOutput)
-			{
-				break;
-			}
-
 			// Fetch the value flowing through connected output.
-			if (MIR::FValue** ValuePtr = CurrContext.OutputValues.Find(ConnectedOutput))
+			FExpressionOutput* ConnectedOutput = It->GetConnectedOutput();
+			if (ConnectedOutput)
 			{
-				// ...and flow it into this input.
-				CurrContext.InputValues.Add(It.Input, *ValuePtr);
+				MIR::FValue** ValuePtr = CurrContext.OutputValues.Find(ConnectedOutput);
+				if (ValuePtr)
+				{
+					// ...and flow it into this input.
+					CurrContext.InputValues.Add(It.Input, *ValuePtr);
+				}
 			}
 		}
 
@@ -203,7 +202,7 @@ struct FMaterialIRModuleBuilderImpl
 		for (int i = 0; i < Call->FunctionInputs.Num(); ++i)
 		{
 			FFunctionExpressionInput& FunctionInput = Call->FunctionInputs[i];
-			MIR::FValue* Value = Emitter->Get(Call->GetInput(i));
+			MIR::FValue* Value = Emitter->Input(Call->GetInput(i));
 			if (Value)
 			{
 				MIR::FTypePtr Type = MIR::FType::FromMaterialValueType((EMaterialValueType)FunctionInput.ExpressionInput->GetInputType(0));
@@ -260,7 +259,7 @@ struct FMaterialIRModuleBuilderImpl
 			FFunctionExpressionOutput& FunctionOutput = Call->FunctionOutputs[i];
 
 			// Get the value flowing into the function output inside the function in the current context.
-			MIR::FValue* Value = Emitter->Get(FunctionOutput.ExpressionOutput->GetInput(0));
+			MIR::FValue* Value = Emitter->Input(FunctionOutput.ExpressionOutput->GetInput(0));
 
 			// Get the function output type.
 			MIR::FTypePtr OutputType = MIR::FType::FromMaterialValueType((EMaterialValueType)FunctionOutput.ExpressionOutput->GetOutputType(0));
@@ -366,7 +365,7 @@ struct FMaterialIRModuleBuilderImpl
 		}
 	}
 
-	void Step_PopulateBlocks()
+	void Step_LinkInstructions()
 	{
 		// This function walks the instruction graph and puts each instruction into the inner most possible block.
 		InstructionStack.Empty(InstructionStack.Max());
@@ -504,7 +503,7 @@ bool FMaterialIRModuleBuilder::Build(FMaterialIRModule* TargetModule)
 
 	Impl.Step_FlowValuesIntoMaterialOutputs();
 	Impl.Step_AnalyzeIRGraph();
-	Impl.Step_PopulateBlocks();
+	Impl.Step_LinkInstructions();
 	Impl.Step_Finalize();
 
 	UE::MIR::DebugDumpIRUseGraph(*TargetModule);

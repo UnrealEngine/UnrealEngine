@@ -14,7 +14,7 @@ enum EValueKind
 
 	VK_Constant,
 	VK_ExternalInput,
-	VK_MaterialParameter,
+	VK_TextureObject,
 
 	/* Instructions */
 
@@ -38,8 +38,8 @@ const TCHAR* ValueKindToString(EValueKind Kind);
 enum EValueFlags
 {
 	VF_None = 0,
-	VF_ValueAnalyzed = 1,
-	VF_InstructionAnalyzed = 2,
+	VF_ValueAnalyzed = 1,       // todo
+	VF_InstructionAnalyzed = 2, // todo
 };
 
 //
@@ -98,7 +98,7 @@ struct FValue
 	bool IsNearlyOne() const;
 	
 	// Returns this value's textures if it has one (nullptr otherwise).
-	UTexture* GetTexture();
+	TOptional<TPair<UTexture*, EMaterialSamplerType>> GetTexture();
 
 	// Tries to cast this value to specified type T and returns the casted pointer, if possible (nullptr otherwise).
 	template <typename T>
@@ -187,28 +187,41 @@ enum class EExternalInput
 	Count,
 };
 
+//
 static constexpr int TexCoordMaxNum = 8;
 
+//
 const TCHAR* ExternalInputToString(EExternalInput Input);
+
+//
 MIR::EExternalInput TexCoordIndexToExternalInput(int TexCoordIndex);
 FTypePtr GetExternalInputType(EExternalInput Id);
+
+//
 bool IsExternalInputTexCoord(EExternalInput Id);
+
+//
 bool IsExternalInputTexCoordDdx(EExternalInput Id);
+
+//
 bool IsExternalInputTexCoordDdy(EExternalInput Id);
 
+//
 struct FExternalInput : TValue<VK_ExternalInput>
 {
 	EExternalInput Id;
 };
 
-struct FMaterialParameter : TValue<VK_MaterialParameter>
-{	
-	FMaterialParameterInfo Info;
-	FMaterialParameterMetadata Metadata;
+//
+struct FTextureObject : TValue<VK_TextureObject>
+{
+	UTexture* Texture;
+	EMaterialSamplerType SamplerType;
 };
 
 /* Instructions */
 
+//
 struct FBlock
 {
 	FBlock* Parent{};
@@ -218,6 +231,7 @@ struct FBlock
 	FBlock* FindCommonParentWith(MIR::FBlock* Other);
 };
 
+//
 struct FInstruction : FValue
 {
 	FInstruction* Next{};
@@ -234,6 +248,7 @@ struct TInstruction : FInstruction
 	static constexpr EValueKind TypeKind = TTypeKind;
 };
 
+//
 struct FDimensional : TInstruction<VK_Dimensional>
 {
 	static constexpr int MaxNumComponents = 16;
@@ -254,6 +269,7 @@ struct TDimensional : FDimensional
 	FValue* Components[TDimension];
 };
 
+//
 struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput>
 {
 	EMaterialProperty Property;
@@ -279,10 +295,16 @@ enum EBinaryOperator
 	BO_NotEquals,
 };
 
+//
 bool IsArithmeticOperator(EBinaryOperator Op);
+
+//
 bool IsComparisonOperator(EBinaryOperator Op);
+
+//
 const TCHAR* BinaryOperatorToString(EBinaryOperator Op);
 
+//
 struct FBinaryOperator : TInstruction<VK_BinaryOperator>
 {
 	EBinaryOperator Operator = BO_Invalid;
@@ -290,6 +312,7 @@ struct FBinaryOperator : TInstruction<VK_BinaryOperator>
 	FValue* RhsArg{};
 };
 
+//
 struct FBranch : TInstruction<VK_Branch>
 {
 	FValue* ConditionArg{};
@@ -299,17 +322,20 @@ struct FBranch : TInstruction<VK_Branch>
 	FBlock FalseBlock{};
 };
 
+//
 struct FSubscript : TInstruction<VK_Subscript>
 {
 	FValue* Arg;
 	int Index;
 };
 
+//
 struct FCast : TInstruction<VK_Cast>
 {
 	FValue* Arg{};
 };
 
+//
 struct FTextureSample : TInstruction<VK_TextureSample>
 {
 	FValue* TexCoordArg;
@@ -324,8 +350,6 @@ struct FTextureSample : TInstruction<VK_TextureSample>
 	/* Analysis Values */
 	int TextureParameterIndex;
 };
-
-UTexture* GetTextureFromValue(FValue* TextureValue);
 
 } // namespace UE::MIR
 #endif

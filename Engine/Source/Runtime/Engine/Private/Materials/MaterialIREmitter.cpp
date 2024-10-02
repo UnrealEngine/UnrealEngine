@@ -4,9 +4,12 @@
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRModuleBuilder.h"
 #include "Materials/MaterialIRInternal.h"
+#include "Materials/MaterialIRInternal.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialShared.h"
 #include "MaterialExpressionIO.h"
+#include "Engine/Texture.h"
+#include "Engine/Texture2D.h"
 
 #if WITH_EDITOR
 
@@ -66,16 +69,8 @@ struct FEmitter::FPrivate
 	// Looks for an existing value in the module that matches `Prototype` and returns it if found.
 	static FValue* FindValue(FEmitter* Emitter, const FValue* Prototype)
 	{
-		/* todo: improve this with hashmap */
-		for (FValue* CurrValue : Emitter->Module->Values)
-		{
-			if (CurrValue->Equals(Prototype))
-			{
-				return CurrValue;
-			}
-		}
-
-		return nullptr;
+		FValue** Value = Emitter->ValueSet.Find(Prototype);
+		return Value ? *Value : nullptr;
 	}
 
 	// Allocates a block of memory using the emitter's allocator.
@@ -90,6 +85,7 @@ struct FEmitter::FPrivate
 	static void PushNewValue(FEmitter* Emitter, FValue* Value)
 	{
 		Emitter->Module->Values.Add(Value);
+		Emitter->ValueSet.Add(Value);
 	}
 };
 
@@ -154,11 +150,11 @@ static FValue* EmitPrototype(FEmitter* Emitter, const TValueType& Prototype)
 }
 
 // Finds the expression input index. Although the implementation has O(n) complexity, it is only used for error reporting.
-static int SlowFindExpressionInputIndex(UMaterialExpression* Expression, const FExpressionInput* Input)
+static int SlowFindExpressionInputIndex(UMaterialExpression* Expression, const FExpressionInput* InInput)
 {
 	for (FExpressionInputIterator It{ Expression }; It; ++It)
 	{
-		if (It.Input == Input)
+		if (It.Input == InInput)
 		{
 			return It.Index;
 		}
@@ -168,9 +164,9 @@ static int SlowFindExpressionInputIndex(UMaterialExpression* Expression, const F
 }
 
 // Finds the expression input name. Although the implementation has O(n) complexity, it is only used for error reporting.
-static FName SlowFindInputName(UMaterialExpression* Expression, const FExpressionInput* Input)
+static FName SlowFindInputName(UMaterialExpression* Expression, const FExpressionInput* InInput)
 {
-	int InputIndex = SlowFindExpressionInputIndex(Expression, Input);
+	int InputIndex = SlowFindExpressionInputIndex(Expression, InInput);
 	return Expression->GetInputName(InputIndex);
 }
 
@@ -183,61 +179,83 @@ FEmitter::FEmitter(FMaterialIRModuleBuilderImpl* InBuilder, UMaterial* InMateria
 	Module = InModule;
 }
 
-FValue*  FEmitter::TryGet(const FExpressionInput* Input)
+FEmitter& FEmitter::DefaultToFloatZero(const FExpressionInput* InInput)
 {
-	FValue* Value = MIR::Internal::GetInputValue(Builder, Input);
+	return DefaultToFloat(InInput, 0.0f);
+}
+
+FEmitter& FEmitter::DefaultToBool(const FExpressionInput* InInput, bool Value)
+{
+	if (!InInput->IsConnected())
+	{
+		Internal::SetInputValue(Builder, InInput, EmitConstantBool1(Value));
+	}
+
+	return *this;
+}
+
+FEmitter& FEmitter::DefaultToFloat(const FExpressionInput* InInput, TFloat Value)
+{
+	if (!InInput->IsConnected())
+	{
+		Internal::SetInputValue(Builder, InInput, EmitConstantFloat1(Value));
+	}
+
+	return *this;
+}
+
+FValue*  FEmitter::TryInput(const FExpressionInput* InInput)
+{
+	FValue* Value = MIR::Internal::GetInputValue(Builder, InInput);
 	return Value ? Value : nullptr;
 }
 
-FValue* FEmitter::Get(const FExpressionInput* Input)
+FValue* FEmitter::Input(const FExpressionInput* InInput)
 {
-	FValue* Value = TryGet(Input);
+	FValue* Value = TryInput(InInput);
 	if (!Value)
 	{
-		Errorf(TEXT("Input '%s' has no input value."), *SlowFindInputName(Expression, Input).ToString());
+		Errorf(TEXT("Input '%s' has no input value."), *SlowFindInputName(Expression, InInput).ToString());
 		return nullptr;
 	}
 	return Value;
 }
-	
-FEmitter& FEmitter::Put(int OutputIndex, FValue* Value)
-{
-	Put(Expression->GetOutput(OutputIndex), Value);
-	return *this;
-}
 
-FEmitter& FEmitter::Put(const FExpressionOutput* Output, FValue* Value)
+bool FEmitter::InputConstantBool(const FExpressionInput* InInput)
 {
-	check(Output);
-	MIR::Internal::SetOutputValue(Builder, Output, Value);
-	return *this;
-}
-
-FEmitter& FEmitter::DefaultToFloatZero(const FExpressionInput* Input)
-{
-	return DefaultTo(Input, 0.0f);
-}
-
-FEmitter& FEmitter::DefaultTo(const FExpressionInput* Input, TFloat Float)
-{
-	if (!Input->IsConnected())
+	FValue* Value = InputBoolScalar(InInput);
+	if (!Value)
 	{
-		Internal::SetInputValue(Builder, Input, EmitConstantFloat1(Float));
+		return false;
 	}
 
-	return *this;
+	auto Constant = Value->As<FConstant>();
+	if (!Constant)
+	{
+		Errorf(TEXT("Expected constant bool value through '%s' input."), *SlowFindInputName(Expression, InInput).ToString());
+		return false;
+	}
+
+	return Constant->Boolean;
 }
 
-FValue* FEmitter::GetFloat(const FExpressionInput* Input)
+FValue* FEmitter::InputBoolScalar(const FExpressionInput* InInput)
 {
-	FValue* Value = Get(Input);
-	CheckInputIsScalar(Input, Value, SK_Float);
+	FValue* Value = Input(InInput);
+	CheckInputIsScalar(InInput, Value, SK_Bool);
 	return Value;
 }
 
-FValue* FEmitter::GetScalar(const FExpressionInput* Input)
+FValue* FEmitter::InputFloat1(const FExpressionInput* InInput)
 {
-	FValue* Value = GetPrimitive(Input);
+	FValue* Value = Input(InInput);
+	CheckInputIsScalar(InInput, Value, SK_Float);
+	return Value;
+}
+
+FValue* FEmitter::InputScalar(const FExpressionInput* InInput)
+{
+	FValue* Value = InputPrimitive(InInput);
 	if (!Value)
 	{
 		return nullptr;
@@ -247,59 +265,104 @@ FValue* FEmitter::GetScalar(const FExpressionInput* Input)
 	return EmitConstruct(ScalarType, Value);
 }
 
-FValue* FEmitter::GetPrimitive(const FExpressionInput* Input)
+FValue* FEmitter::InputPrimitive(const FExpressionInput* InInput)
 {
-	FValue* Value = Get(Input);
-	CheckInputTypeIs(Input, Value, TK_Primitive);
+	FValue* Value = Input(InInput);
+	CheckInputTypeIs(InInput, Value, TK_Primitive);
 	return Value;
 }
 
-FValue* FEmitter::GetOfType(const FExpressionInput* Input, ETypeKind Kind)
+FValue* FEmitter::InputOfType(const FExpressionInput* InInput, ETypeKind Kind)
 {
-	FValue* Value = Get(Input);
+	FValue* Value = Input(InInput);
 	if (!Value)
 	{
 		return nullptr;
 	}
 
-	CheckInputTypeIs(Input, Value, Kind);
+	CheckInputTypeIs(InInput, Value, Kind);
 	return Value;
+}
+
+FEmitter& FEmitter::Output(int OutputIndex, FValue* Value)
+{
+	Output(Expression->GetOutput(OutputIndex), Value);
+	return *this;
+}
+
+FEmitter& FEmitter::Output(const FExpressionOutput* Output, FValue* Value)
+{
+	MIR::Internal::SetOutputValue(Builder, Output, Value);
+	return *this;
+}
+
+bool FEmitter::ToConstantBool(MIR::FValue* Value)
+{
+	if (!CheckValueIsScalar(Value, SK_Bool))
+	{
+		return false;
+	}
+
+	if (MIR::FConstant* Constant = Value->As<MIR::FConstant>())
+	{
+		return Constant->Boolean;
+	}
+
+	Errorf(TEXT("Value is not a constant bool."));
+	return false;
+}
+
+void FEmitter::CheckInputIsScalar(const FExpressionInput* InInput, FValue* InputValue)
+{
+	FPrimitiveTypePtr PrimitiveType = InputValue->Type->AsPrimitive();
+	if (!PrimitiveType || !PrimitiveType->IsScalar())
+	{
+		Errorf(TEXT("Input '%s' expected to be a scalar. It is %s instead."), *SlowFindInputName(Expression, InInput).ToString(), InputValue->Type->GetSpelling().GetData());
+	}
+}
+
+void FEmitter::CheckInputIsScalar(const FExpressionInput* InInput, FValue* InputValue, EScalarKind Kind)
+{
+	FPrimitiveTypePtr PrimitiveType = InputValue->Type->AsPrimitive();
+	if (!PrimitiveType || !PrimitiveType->IsScalar() || PrimitiveType->ScalarKind != Kind)
+	{
+		Errorf(TEXT("Input '%s' expected to be a %s scalar. It is %s instead."), *SlowFindInputName(Expression, InInput).ToString(), ScalarKindToString(Kind), InputValue->Type->GetSpelling().GetData());
+	}
+}
+
+void FEmitter::CheckInputTypeIs(const FExpressionInput* InInput, FValue* InputValue, ETypeKind Kind)
+{
+	if (InputValue && InputValue->Type->Kind != Kind)
+	{
+		Errorf(TEXT("Input '%s' expected to be have type %s. It is %s instead."), *SlowFindInputName(Expression, InInput).ToString(), TypeKindToString(Kind), InputValue->Type->GetSpelling().GetData());
+	}
+}
+
+bool FEmitter::CheckValueIsScalar(const FValue* Value, EScalarKind Kind)
+{
+	if (!CheckValueValid(Value))
+	{
+		return false;
+	}
+
+	FPrimitiveTypePtr PrimitiveType = Value->Type->AsPrimitive();
+	if (!PrimitiveType || !PrimitiveType->IsScalar() || PrimitiveType->ScalarKind != Kind)
+	{
+		Errorf(TEXT("Value expected to be a %s scalar. It is %s instead."), ScalarKindToString(Kind), Value->Type->GetSpelling().GetData());
+		return false;
+	}
+
+	return true;
 }
 
 bool FEmitter::CheckValueValid(const FValue* Value)
 {
-	if (!Value)
+	if (!Value) 
 	{
 		Error(TEXT("Unspecified value"));
 		return false;
 	}
 	return true;
-}
-
-void FEmitter::CheckInputIsScalar(const FExpressionInput* Input, FValue* InputValue)
-{
-	FPrimitiveTypePtr PrimitiveType = InputValue->Type->AsPrimitive();
-	if (!PrimitiveType || !PrimitiveType->IsScalar())
-	{
-		Errorf(TEXT("Input '%s' expected to be a scalar. It is %s instead."), *SlowFindInputName(Expression, Input).ToString(), InputValue->Type->GetSpelling().GetData());
-	}
-}
-
-void FEmitter::CheckInputIsScalar(const FExpressionInput* Input, FValue* InputValue, EScalarKind Kind)
-{
-	FPrimitiveTypePtr PrimitiveType = InputValue->Type->AsPrimitive();
-	if (!PrimitiveType || !PrimitiveType->IsScalar() || PrimitiveType->ScalarKind != Kind)
-	{
-		Errorf(TEXT("Input '%s' expected to be a %s scalar. It is %s instead."), *SlowFindInputName(Expression, Input).ToString(), ScalarKindToString(Kind), InputValue->Type->GetSpelling().GetData());
-	}
-}
-
-void FEmitter::CheckInputTypeIs(const FExpressionInput* Input, FValue* InputValue, ETypeKind Kind)
-{
-	if (InputValue && InputValue->Type->Kind != Kind)
-	{
-		Errorf(TEXT("Input '%s' expected to be have type %s. It is %s instead."), *SlowFindInputName(Expression, Input).ToString(), TypeKindToString(Kind), InputValue->Type->GetSpelling().GetData());
-	}
 }
 
 FValue* FEmitter::EmitConstantFromShaderValue(const UE::Shader::FValue& InValue)
@@ -521,12 +584,6 @@ FValue* FEmitter::EmitSwizzle(FValue* Value, FSwizzleMask Mask)
 		}
 	}
 
-	// If only one component is requested, we can use EmitSubscript() to return the single component.
-	if (Mask.NumComponents == 1)
-	{
-		return EmitSubscript(Value, (int)Mask.Components[0]);
-	}
-
 	// If the requested number of components is the same as Value and the order in which the components
 	// are specified in the mask is sequential (e.g. x, y, z) then this is a no op, simply return Value as is.
 	if (Mask.NumComponents == PrimitiveType->GetNumComponents())
@@ -547,6 +604,12 @@ FValue* FEmitter::EmitSwizzle(FValue* Value, FSwizzleMask Mask)
 		}
 	}
 	
+	// If only one component is requested, we can use EmitSubscript() to return the single component.
+	if (Mask.NumComponents == 1)
+	{
+		return EmitSubscript(Value, (int)Mask.Components[0]);
+	}
+
 	// Make the result vector type.
 	FPrimitiveTypePtr ResultType = FPrimitiveType::GetVector(PrimitiveType->ScalarKind, Mask.NumComponents);
 	FDimensional* Result = NewDimensionalValue(this, ResultType);
@@ -559,15 +622,28 @@ FValue* FEmitter::EmitSwizzle(FValue* Value, FSwizzleMask Mask)
 	return Result;
 }
 
+FValue* FEmitter::EmitTextureObject(UTexture* Texture, EMaterialSamplerType SamplerType)
+{
+	if (Texture->GetMaterialType() != MCT_Texture2D)
+	{
+		Error(TEXT("Only Textures 2D are supported for now."));
+		return nullptr;
+	}
+
+	FTextureObject Proto = MakePrototype<FTextureObject>(FObjectType::GetTexture2D());
+	Proto.Texture = Texture;
+	Proto.SamplerType = SamplerType;
+	return EmitPrototype(this, Proto);
+}
+
 FValue* FEmitter::GetParameter(FName Name, const FMaterialParameterMetadata& Metadata)
 {
-	FMaterialParameterInfo Info{ MoveTemp(Name), EMaterialParameterAssociation::GlobalParameter, INDEX_NONE };
-	
-	MIR::FMaterialParameter Proto = MakePrototype<MIR::FMaterialParameter>(MIR::FTextureType::Get());
-	Proto.Info = Info;
-	Proto.Metadata = Metadata;
+	UE_MIR_UNREACHABLE();
+}
 
-	return EmitPrototype(this, Proto);
+FValue* FEmitter::GetCustomPrimitiveData(uint32 PrimitiveDataIndex)
+{
+	UE_MIR_TODO();
 }
 
 FSetMaterialOutput* FEmitter::EmitSetMaterialOutput(EMaterialProperty InProperty, FValue* InArgValue)
@@ -851,6 +927,14 @@ FValue* FEmitter::EmitBranch(FValue* Condition, FValue* True, FValue* False)
 		return ConstCondition->Boolean ? True : False;
 	}
 
+	return EmitBranchForced(Condition, True, False);
+}
+
+FValue* FEmitter::EmitBranchForced(FValue* Condition, FValue* True, FValue* False)
+{
+	// Condition must be of type bool
+	check(Condition->Type->IsBoolScalar());
+
 	// If the condition is not static, the types of the true and false operands must match.
 	// The resulting type will be that of the branch instruction created.
 	check(True->Type == False->Type);
@@ -1102,6 +1186,16 @@ void FEmitter::Initialize()
 
 	Temp.Boolean = false;
 	ConstantFalse = EmitPrototype(this, Temp);
+}
+
+bool FEmitter::FValueKeyFuncs::Matches(KeyInitType A, KeyInitType B)
+{
+	return A->Equals(B);
+}
+
+uint32 FEmitter::FValueKeyFuncs::GetKeyHash(KeyInitType Key)
+{
+	return Internal::HashBytes((char*)Key, Key->GetSizeInBytes());
 }
 
 } // namespace UE::MIR

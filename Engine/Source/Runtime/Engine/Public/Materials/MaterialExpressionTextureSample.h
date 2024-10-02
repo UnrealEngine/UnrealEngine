@@ -88,6 +88,7 @@ public:
 
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
+	ENGINE_API virtual void Build(UE::MIR::FEmitter& Emitter) override;
 	ENGINE_API virtual TArrayView<FExpressionInput*> GetInputsView() override;
 	ENGINE_API virtual FExpressionInput* GetInput(int32 InputIndex) override;
 	ENGINE_API virtual FName GetInputName(int32 InputIndex) const override;
@@ -99,7 +100,6 @@ public:
 	ENGINE_API virtual uint32 GetInputType(int32 InputIndex) override;
 	virtual bool CanIgnoreOutputIndex() { return true; }
 	ENGINE_API virtual bool GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const override;
-	ENGINE_API virtual void Build(UE::MIR::FEmitter& Emitter) override;
 	#endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 

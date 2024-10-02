@@ -40,12 +40,6 @@ struct FHLSLPrinter
 	bool bFirstListItem = false;
 	int32 Tabs = 0;
 
-	template <typename... Types>
-	void Appendf(UE::Core::TCheckedFormatString<FString::FmtCharType, Types...> Format, Types... Args)
-	{
-		Buffer.Appendf(Format, Args...);
-	}
-
 	FHLSLPrinter& operator<<(const TCHAR* Text)
 	{
 		Buffer.Append(Text);
@@ -308,7 +302,6 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			case MIR::VK_Constant: LowerConstant(static_cast<const MIR::FConstant*>(InValue)); break;
 			case MIR::VK_ExternalInput: LowerExternalInput(static_cast<const MIR::FExternalInput*>(InValue)); break;
-			case MIR::VK_MaterialParameter: LowerMaterialParameter(static_cast<const MIR::FMaterialParameter*>(InValue)); break;
 			default: UE_MIR_UNREACHABLE();
 		}
 
@@ -353,17 +346,17 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		if (MIR::IsExternalInputTexCoord(ExternalInput->Id))
 		{
 			int Index = ExternalInputIndex - (int)MIR::EExternalInput::TexCoord0;
-			Printer.Appendf(TEXT("Parameters.TexCoords[%d]"), Index);
+			Printer.Buffer.Appendf(TEXT("Parameters.TexCoords[%d]"), Index);
 		}
 		else if (MIR::IsExternalInputTexCoordDdx(ExternalInput->Id))
 		{
 			int Index = ExternalInputIndex - (int)MIR::EExternalInput::TexCoord0_Ddx;
-			Printer.Appendf(TEXT("Parameters.TexCoords_DDX[%d]"), Index);
+			Printer.Buffer.Appendf(TEXT("Parameters.TexCoords_DDX[%d]"), Index);
 		}
 		else if (MIR::IsExternalInputTexCoordDdy(ExternalInput->Id))
 		{
 			int Index = ExternalInputIndex - (int)MIR::EExternalInput::TexCoord0_Ddy;
-			Printer.Appendf(TEXT("Parameters.TexCoords_DDY[%d]"), Index);
+			Printer.Buffer.Appendf(TEXT("Parameters.TexCoords_DDY[%d]"), Index);
 		}
 		else
 		{
@@ -371,11 +364,6 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		}
 	}
 
-	void LowerMaterialParameter(const MIR::FMaterialParameter* Parameter)
-	{
-		UE_MIR_UNREACHABLE();
-	}
-	
 	void LowerDimensional(const MIR::FDimensional* Dimensional) 
 	{
 		MIR::FPrimitiveTypePtr ArithmeticType = Dimensional->Type->AsPrimitive();
