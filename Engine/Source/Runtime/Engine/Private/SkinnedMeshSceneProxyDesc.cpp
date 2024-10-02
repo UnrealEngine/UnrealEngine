@@ -24,12 +24,12 @@ extern ENGINE_API int32 GEnableGPUSkinCache;
 
 FSkinnedMeshSceneProxyDesc::FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component)
 { 
-	InitializeFrom(Component);
+	InitializeFromSkinnedMeshComponent(Component);
 }
 
-void FSkinnedMeshSceneProxyDesc::InitializeFrom(const USkinnedMeshComponent* InComponent)
+void FSkinnedMeshSceneProxyDesc::InitializeFromSkinnedMeshComponent(const USkinnedMeshComponent* InComponent)
 {
-	FPrimitiveSceneProxyDesc::InitializeFrom(InComponent);
+	InitializeFromPrimitiveComponent(InComponent);
 	bForceWireframe = InComponent->bForceWireframe;
 	bCanHighlightSelectedSections = InComponent->bCanHighlightSelectedSections;
 	bRenderStatic = InComponent->bRenderStatic;

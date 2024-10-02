@@ -11,9 +11,13 @@ struct FInstancedStaticMeshSceneProxyDesc : public FStaticMeshSceneProxyDesc
 {		
 	FInstancedStaticMeshSceneProxyDesc() = default;
 	ENGINE_API FInstancedStaticMeshSceneProxyDesc(const UInstancedStaticMeshComponent*);
-	ENGINE_API void InitializeFrom(const UInstancedStaticMeshComponent*);
 
-	TSharedPtr<FISMCInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy;
+	ENGINE_API void InitializeFromInstancedStaticMeshComponent(const UInstancedStaticMeshComponent*);
+
+	UE_DEPRECATED(5.5, "Use InitializeFromInstancedStaticMeshComponent instead.")
+	ENGINE_API void InitializeFrom(const UInstancedStaticMeshComponent* InComponent) { InitializeFromInstancedStaticMeshComponent(InComponent); }
+
+	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy;
 #if WITH_EDITOR
 	bool bHasSelectedInstances = false;
 #endif

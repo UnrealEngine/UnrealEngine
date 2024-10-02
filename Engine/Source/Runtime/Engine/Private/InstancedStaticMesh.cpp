@@ -1296,12 +1296,12 @@ FInstancedStaticMeshVFLooseUniformShaderParametersRef FInstancedStaticMeshSceneP
 FInstancedStaticMeshSceneProxyDesc::FInstancedStaticMeshSceneProxyDesc(const UInstancedStaticMeshComponent* InComponent)
 	: FInstancedStaticMeshSceneProxyDesc()
 {
-	InitializeFrom(InComponent);
+	InitializeFromInstancedStaticMeshComponent(InComponent);
 }
 
-void FInstancedStaticMeshSceneProxyDesc::InitializeFrom(const UInstancedStaticMeshComponent* InComponent)
+void FInstancedStaticMeshSceneProxyDesc::InitializeFromInstancedStaticMeshComponent(const UInstancedStaticMeshComponent* InComponent)
 {
-	FStaticMeshSceneProxyDesc::InitializeFrom(InComponent);
+	InitializeFromStaticMeshComponent(InComponent);
 
 	InstanceDataSceneProxy = InComponent->GetInstanceDataSceneProxy();
 	check(InstanceDataSceneProxy)

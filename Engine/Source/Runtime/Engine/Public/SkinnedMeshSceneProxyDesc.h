@@ -24,7 +24,7 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	FSkinnedMeshSceneProxyDesc() = default;
 	ENGINE_API FSkinnedMeshSceneProxyDesc(const USkinnedMeshComponent* Component);
-	ENGINE_API void InitializeFrom(const USkinnedMeshComponent*);
+	ENGINE_API void InitializeFromSkinnedMeshComponent(const USkinnedMeshComponent*);
 	ENGINE_API USkinnedAsset* GetSkinnedAsset() const;
 	ENGINE_API UPhysicsAsset* GetPhysicsAsset() const;
 	ENGINE_API bool ShouldDrawDebugSkeleton() const;
@@ -53,6 +53,8 @@ struct FSkinnedMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 
 	ENGINE_API UMeshDeformerInstance* GetMeshDeformerInstanceForLOD(int32 LODIndex) const;
 
+	UE_DEPRECATED(5.5, "Use InitializeFromSkinnedMeshComponent instead.")
+	ENGINE_API void InitializeFrom(const USkinnedMeshComponent* InComponent) { InitializeFromSkinnedMeshComponent(InComponent); }
 
 	TOptional<FLinearColor> DebugDrawColor;
 	FMaterialRelevance MaterialRelevance{};
