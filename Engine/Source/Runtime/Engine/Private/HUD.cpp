@@ -1092,9 +1092,12 @@ void AHUD::GetActorsInSelectionRectangle(TSubclassOf<class AActor> ClassFilter, 
 		if (ActorBox2D.bIsValid)
 		{
 			//Selection Box must fully enclose the Projected Actor Bounds
-			if (bActorMustBeFullyEnclosed && SelectionRectangle.IsInside(ActorBox2D))
+			if (bActorMustBeFullyEnclosed)
 			{
-				OutActors.Add(EachActor);
+				if (SelectionRectangle.IsInside(ActorBox2D))
+				{
+					OutActors.Add(EachActor);
+				}
 			}
 			//Partial Intersection with Projected Actor Bounds
 			else if (SelectionRectangle.Intersect(ActorBox2D))
