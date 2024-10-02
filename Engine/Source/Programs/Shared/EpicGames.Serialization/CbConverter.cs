@@ -12,22 +12,14 @@ namespace EpicGames.Serialization
 	/// <summary>
 	/// Attribute declaring the converter to use for a type
 	/// </summary>
+	/// <param name="converterType"></param>
 	[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Property)]
-	public sealed class CbConverterAttribute : Attribute
+	public sealed class CbConverterAttribute(Type converterType) : Attribute
 	{
 		/// <summary>
 		/// The converter type
 		/// </summary>
-		public Type ConverterType { get; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="converterType"></param>
-		public CbConverterAttribute(Type converterType)
-		{
-			ConverterType = converterType;
-		}
+		public Type ConverterType { get; } = converterType;
 	}
 
 	/// <summary>
@@ -144,13 +136,13 @@ namespace EpicGames.Serialization
 			}
 		}
 
-		static readonly Dictionary<PropertyInfo, ICbConverterMethods> s_propertyToMethods = new Dictionary<PropertyInfo, ICbConverterMethods>();
-		static readonly Dictionary<Type, ICbConverterMethods> s_typeToMethods = new Dictionary<Type, ICbConverterMethods>();
+		static readonly Dictionary<PropertyInfo, ICbConverterMethods> s_propertyToMethods = [];
+		static readonly Dictionary<Type, ICbConverterMethods> s_typeToMethods = [];
 
 		static ICbConverterMethods CreateWrapper(Type type, CbConverter converter)
 		{
 			Type converterMethodsType = typeof(CbConverterMethodsWrapper<,>).MakeGenericType(converter.GetType(), type);
-			return (ICbConverterMethods)Activator.CreateInstance(converterMethodsType, new object[] { converter })!;
+			return (ICbConverterMethods)Activator.CreateInstance(converterMethodsType, [converter])!;
 		}
 
 		/// <summary>
@@ -214,7 +206,7 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Cache of property to converter
 		/// </summary>
-		static readonly Dictionary<PropertyInfo, CbConverter> s_propertyToConverter = new Dictionary<PropertyInfo, CbConverter>();
+		static readonly Dictionary<PropertyInfo, CbConverter> s_propertyToConverter = [];
 
 		/// <summary>
 		/// Cache of type to converter
@@ -242,8 +234,8 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// List of converter factories. Must be 
 		/// </summary>
-		public static List<CbConverterFactory> ConverterFactories { get; } = new List<CbConverterFactory>
-		{
+		public static List<CbConverterFactory> ConverterFactories { get; } =
+		[
 			new CbClassConverterFactory(),
 			new CbStringConverterFactory(),
 			new CbEnumConverterFactory(),
@@ -251,7 +243,7 @@ namespace EpicGames.Serialization
 			new CbArrayConverterFactory(),
 			new CbDictionaryConverterFactory(),
 			new CbNullableConverterFactory(),
-		};
+		];
 
 		/// <summary>
 		/// Class used to cache values returned by CreateConverterInfo without having to do a dictionary lookup.
@@ -277,20 +269,16 @@ namespace EpicGames.Serialization
 			/// <summary>
 			/// Wrapper class to convert an untyped converter into a typed one
 			/// </summary>
-			class CbConverterWrapper : CbConverter<T>
+			class CbConverterWrapper(CbConverter inner) : CbConverter<T>
 			{
-				readonly CbConverter _inner;
-
-				public CbConverterWrapper(CbConverter inner) => _inner = inner;
+				/// <inheritdoc/>
+				public override T Read(CbField field) => (T)inner.ReadObject(field)!;
 
 				/// <inheritdoc/>
-				public override T Read(CbField field) => (T)_inner.ReadObject(field)!;
+				public override void Write(CbWriter writer, T value) => inner.WriteObject(writer, value);
 
 				/// <inheritdoc/>
-				public override void Write(CbWriter writer, T value) => _inner.WriteObject(writer, value);
-
-				/// <inheritdoc/>
-				public override void WriteNamed(CbWriter writer, CbFieldName name, T value) => _inner.WriteNamedObject(writer, name, value);
+				public override void WriteNamed(CbWriter writer, CbFieldName name, T value) => inner.WriteNamedObject(writer, name, value);
 			}
 		}
 

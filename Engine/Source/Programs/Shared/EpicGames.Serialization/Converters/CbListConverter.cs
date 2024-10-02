@@ -21,7 +21,7 @@ namespace EpicGames.Serialization.Converters
 			}
 			else
 			{
-				List<T> list = new List<T>();
+				List<T> list = [];
 				foreach (CbField elementField in field)
 				{
 					list.Add(CbSerializer.Deserialize<T>(elementField));
@@ -75,7 +75,7 @@ namespace EpicGames.Serialization.Converters
 		/// <inheritdoc/>
 		public override List<Utf8String> Read(CbField field)
 		{
-			List<Utf8String> list = new List<Utf8String>();
+			List<Utf8String> list = [];
 			foreach (CbField elementField in field)
 			{
 				list.Add(elementField.AsUtf8String());

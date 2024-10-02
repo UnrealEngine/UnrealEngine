@@ -19,12 +19,12 @@ namespace EpicGames.Serialization.Converters
 				return null!;
 			}
 
-			List<T> list = new List<T>();
+			List<T> list = [];
 			foreach (CbField elementField in field)
 			{
 				list.Add(CbSerializer.Deserialize<T>(elementField));
 			}
-			return list.ToArray();
+			return [.. list];
 		}
 
 		/// <inheritdoc/>

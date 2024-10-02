@@ -18,7 +18,7 @@ namespace EpicGames.Serialization.Converters
 				return null!;
 			}
 
-			Dictionary<TKey, TValue> dictionary = new Dictionary<TKey, TValue>();
+			Dictionary<TKey, TValue> dictionary = [];
 			foreach (CbField element in field)
 			{
 				IEnumerator<CbField> enumerator = element.AsArray().GetEnumerator();

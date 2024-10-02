@@ -191,10 +191,11 @@ namespace EpicGames.Serialization
 	/// <summary>
 	/// A binary attachment, referenced by <see cref="IoHash"/>
 	/// </summary>
+	/// <param name="hash">Hash of the referenced object</param>
 	[DebuggerDisplay("{Hash}")]
 	[JsonConverter(typeof(CbBinaryAttachmentJsonConverter))]
 	[TypeConverter(typeof(CbBinaryAttachmentTypeConverter))]
-	public readonly struct CbBinaryAttachment : IEquatable<CbBinaryAttachment>
+	public readonly struct CbBinaryAttachment(IoHash hash) : IEquatable<CbBinaryAttachment>
 	{
 		/// <summary>
 		/// Attachment with a hash of zero
@@ -204,16 +205,7 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Hash of the referenced object
 		/// </summary>
-		public IoHash Hash { get; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="hash">Hash of the referenced object</param>
-		public CbBinaryAttachment(IoHash hash)
-		{
-			Hash = hash;
-		}
+		public IoHash Hash { get; } = hash;
 
 		/// <inheritdoc/>
 		public override string ToString() => Hash.ToString();
@@ -273,10 +265,11 @@ namespace EpicGames.Serialization
 	/// <summary>
 	/// An object attachment, referenced by <see cref="IoHash"/>
 	/// </summary>
+	/// <param name="hash">Hash of the referenced object</param>
 	[DebuggerDisplay("{Hash}")]
 	[JsonConverter(typeof(CbObjectAttachmentJsonConverter))]
 	[TypeConverter(typeof(CbObjectAttachmentTypeConverter))]
-	public readonly struct CbObjectAttachment : IEquatable<CbObjectAttachment>
+	public readonly struct CbObjectAttachment(IoHash hash) : IEquatable<CbObjectAttachment>
 	{
 		/// <summary>
 		/// Attachment with a hash of zero
@@ -286,16 +279,7 @@ namespace EpicGames.Serialization
 		/// <summary>
 		/// Hash of the referenced object
 		/// </summary>
-		public IoHash Hash { get; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="hash">Hash of the referenced object</param>
-		public CbObjectAttachment(IoHash hash)
-		{
-			Hash = hash;
-		}
+		public IoHash Hash { get; } = hash;
 
 		/// <inheritdoc/>
 		public override string ToString() => Hash.ToString();
@@ -915,7 +899,7 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public byte[] AsBinaryArray()
 		{
-			return AsBinaryArray(Array.Empty<byte>());
+			return AsBinaryArray([]);
 		}
 
 		/// <summary>
@@ -1520,8 +1504,7 @@ namespace EpicGames.Serialization
 		/// <param name="hasher"></param>
 		void AppendHash(Blake3.Hasher hasher)
 		{
-			Span<byte> data = stackalloc byte[1];
-			data[0] = (byte)CbFieldUtils.GetSerializedType(TypeWithFlags);
+			Span<byte> data = [(byte)CbFieldUtils.GetSerializedType(TypeWithFlags)];
 			hasher.Update(data);
 
 			hasher.Update(GetViewNoType().Span);
@@ -1910,34 +1893,16 @@ namespace EpicGames.Serialization
 	/// <summary>
 	/// Enumerator for contents of a field
 	/// </summary>
-	public sealed class CbFieldEnumerator : IEnumerator<CbField>
+	/// <param name="data"></param>
+	/// <param name="uniformType"></param>
+	public sealed class CbFieldEnumerator(ReadOnlyMemory<byte> data, CbFieldType uniformType) : IEnumerator<CbField>
 	{
-		/// <summary>
-		/// The underlying buffer
-		/// </summary>
-		readonly ReadOnlyMemory<byte> _data;
-
-		/// <summary>
-		/// Type for all fields
-		/// </summary>
-		CbFieldType UniformType { get; }
 
 		/// <inheritdoc/>
 		public CbField Current { get; private set; } = null!;
 
 		/// <inheritdoc/>
 		object? IEnumerator.Current => Current;
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="data"></param>
-		/// <param name="uniformType"></param>
-		public CbFieldEnumerator(ReadOnlyMemory<byte> data, CbFieldType uniformType)
-		{
-			_data = data;
-			UniformType = uniformType;
-		}
 
 		/// <inheritdoc/>
 		public void Dispose()
@@ -1953,9 +1918,9 @@ namespace EpicGames.Serialization
 		/// <inheritdoc/>
 		public bool MoveNext()
 		{
-			if (_data.Length > 0)
+			if (data.Length > 0)
 			{
-				Current = new CbField(_data, UniformType);
+				Current = new CbField(data, uniformType);
 				return true;
 			}
 			else
@@ -1971,7 +1936,7 @@ namespace EpicGames.Serialization
 		/// <returns></returns>
 		public CbFieldEnumerator Clone()
 		{
-			return new CbFieldEnumerator(_data, UniformType);
+			return new CbFieldEnumerator(data, uniformType);
 		}
 	}
 
@@ -2172,14 +2137,10 @@ namespace EpicGames.Serialization
 	/// <summary>
 	/// Simplified view of <see cref="CbArray"/> for display in the debugger
 	/// </summary>
-	class CbArrayDebugView
+	class CbArrayDebugView(CbArray array)
 	{
-		readonly CbArray _array;
-
-		public CbArrayDebugView(CbArray array) => _array = array;
-
 		[DebuggerBrowsable(DebuggerBrowsableState.RootHidden)]
-		public object?[] Value => _array.Select(x => x.Value).ToArray();
+		public object?[] Value => array.Select(x => x.Value).ToArray();
 	}
 
 	/// <summary>
@@ -2286,7 +2247,7 @@ namespace EpicGames.Serialization
 		/// </summary>
 		public void AppendHash(Blake3.Hasher hasher)
 		{
-			byte[] serializedType = new byte[] { (byte)_innerField.GetType() };
+			byte[] serializedType = [(byte)_innerField.GetType()];
 			hasher.Update(serializedType);
 			hasher.Update(_innerField.Payload.Span);
 		}
@@ -2365,7 +2326,7 @@ namespace EpicGames.Serialization
 	/// <summary>
 	/// Simplified view of <see cref="CbObject"/> for display in the debugger
 	/// </summary>
-	class CbObjectDebugView
+	class CbObjectDebugView(CbObject obj)
 	{
 		[DebuggerDisplay("{Name}: {Value}")]
 		public class Property
@@ -2374,12 +2335,8 @@ namespace EpicGames.Serialization
 			public object? Value { get; set; }
 		}
 
-		readonly CbObject _object;
-
-		public CbObjectDebugView(CbObject obj) => _object = obj;
-
 		[DebuggerBrowsable(DebuggerBrowsableState.RootHidden)]
-		public Property[] Properties => _object.Select(x => new Property { Name = x.Name.ToString(), Value = x.Value }).ToArray();
+		public Property[] Properties => obj.Select(x => new Property { Name = x.Name.ToString(), Value = x.Value }).ToArray();
 	}
 
 	/// <summary>
@@ -2507,7 +2464,7 @@ namespace EpicGames.Serialization
 		/// <param name="hasher"></param>
 		public void AppendHash(Blake3.Hasher hasher)
 		{
-			byte[] temp = new byte[] { (byte)_innerField.GetType() };
+			byte[] temp = [(byte)_innerField.GetType()];
 			hasher.Update(temp);
 			hasher.Update(_innerField.Payload.Span);
 		}

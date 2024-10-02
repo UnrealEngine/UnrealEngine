@@ -38,7 +38,7 @@ namespace EpicGames.Serialization.Converters
 		public DynamicMethod ReadConcreteMethod { get; }
 		public DynamicMethod WriteConcreteContentsMethod { get; }
 
-		static readonly Dictionary<Type, CbClassConverterMethods> s_typeToMethods = new Dictionary<Type, CbClassConverterMethods>();
+		static readonly Dictionary<Type, CbClassConverterMethods> s_typeToMethods = [];
 
 		public static CbClassConverterMethods Create(Type classType)
 		{
@@ -57,16 +57,16 @@ namespace EpicGames.Serialization.Converters
 			ClassType = classType;
 			IsPolymorphic = (classType.GetCustomAttribute<CbPolymorphicAttribute>(true) != null);
 
-			ReadConcreteMethod = new DynamicMethod($"ReadConcrete_{classType.Name}", classType, new Type[] { typeof(CbField) });
-			WriteConcreteContentsMethod = new DynamicMethod($"WriteConcreteContents_{classType.Name}", null, new Type[] { typeof(CbWriter), classType });
+			ReadConcreteMethod = new DynamicMethod($"ReadConcrete_{classType.Name}", classType, [typeof(CbField)]);
+			WriteConcreteContentsMethod = new DynamicMethod($"WriteConcreteContents_{classType.Name}", null, [typeof(CbWriter), classType]);
 
-			WriteMethod = new DynamicMethod($"Write_{classType.Name}", null, new Type[] { typeof(CbWriter), classType });
-			WriteNamedMethod = new DynamicMethod($"WriteNamed_{classType.Name}", null, new Type[] { typeof(CbWriter), typeof(CbFieldName), classType });
+			WriteMethod = new DynamicMethod($"Write_{classType.Name}", null, [typeof(CbWriter), classType]);
+			WriteNamedMethod = new DynamicMethod($"WriteNamed_{classType.Name}", null, [typeof(CbWriter), typeof(CbFieldName), classType]);
 
 			if (IsPolymorphic)
 			{
-				ReadMethod = new DynamicMethod($"Read_{classType.Name}", classType, new Type[] { typeof(CbField) });
-				WriteContentsMethod = new DynamicMethod($"WriteContents_{classType.Name}", null, new Type[] { typeof(CbWriter), classType });
+				ReadMethod = new DynamicMethod($"Read_{classType.Name}", classType, [typeof(CbField)]);
+				WriteContentsMethod = new DynamicMethod($"WriteContents_{classType.Name}", null, [typeof(CbWriter), classType]);
 			}
 			else
 			{
@@ -114,7 +114,7 @@ namespace EpicGames.Serialization.Converters
 
 		static void PopulateDispatchType(Type classType, Type dispatchType)
 		{
-			Dictionary<Utf8String, Type> discriminatorToKnownType = new Dictionary<Utf8String, Type>();
+			Dictionary<Utf8String, Type> discriminatorToKnownType = [];
 
 			Type[] knownTypes = classType.Assembly.GetTypes();
 			foreach (Type knownType in knownTypes)
@@ -141,7 +141,7 @@ namespace EpicGames.Serialization.Converters
 				CbClassConverterMethods methods = Create(knownType);
 
 				{
-					DynamicMethod dynamicMethod = new DynamicMethod("_", typeof(object), new Type[] { typeof(CbField) });
+					DynamicMethod dynamicMethod = new DynamicMethod("_", typeof(object), [typeof(CbField)]);
 					ILGenerator generator = dynamicMethod.GetILGenerator();
 					generator.Emit(OpCodes.Ldarg_0);
 					generator.Emit(OpCodes.Call, methods.ReadConcreteMethod);
@@ -151,7 +151,7 @@ namespace EpicGames.Serialization.Converters
 				}
 
 				{
-					DynamicMethod dynamicMethod = new DynamicMethod("_", null, new Type[] { typeof(CbWriter), typeof(object) });
+					DynamicMethod dynamicMethod = new DynamicMethod("_", null, [typeof(CbWriter), typeof(object)]);
 					ILGenerator generator = dynamicMethod.GetILGenerator();
 					generator.Emit(OpCodes.Ldarg_0);
 					generator.Emit(OpCodes.Ldarg_1);
@@ -276,8 +276,8 @@ namespace EpicGames.Serialization.Converters
 
 		class CbPolymorphicDispatch<T>
 		{
-			public static Dictionary<Utf8String, Func<CbField, object>> NameToReadFunc = new Dictionary<Utf8String, Func<CbField, object>>();
-			public static Dictionary<Type, Action<CbWriter, object>> TypeToWriteContentsFunc = new Dictionary<Type, Action<CbWriter, object>>();
+			public static Dictionary<Utf8String, Func<CbField, object>> NameToReadFunc = [];
+			public static Dictionary<Type, Action<CbWriter, object>> TypeToWriteContentsFunc = [];
 
 			public static object Read(CbField field)
 			{
@@ -460,7 +460,7 @@ namespace EpicGames.Serialization.Converters
 
 		static (Utf8String, PropertyInfo)[] GetProperties(Type type)
 		{
-			List<(Utf8String, PropertyInfo)> propertyList = new List<(Utf8String, PropertyInfo)>();
+			List<(Utf8String, PropertyInfo)> propertyList = [];
 			foreach (PropertyInfo property in type.GetProperties(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
 			{
 				CbIgnoreAttribute? ignoreAttribute = property.GetCustomAttribute<CbIgnoreAttribute>();
@@ -478,7 +478,7 @@ namespace EpicGames.Serialization.Converters
 			{
 				throw new CbEmptyClassException(type);
 			}
-			return propertyList.ToArray();
+			return [.. propertyList];
 		}
 
 		static FieldInfo GetFieldInfo<T>(Expression<Func<T>> expr)

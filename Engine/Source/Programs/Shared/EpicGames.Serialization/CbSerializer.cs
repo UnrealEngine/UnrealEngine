@@ -60,19 +60,14 @@ namespace EpicGames.Serialization
 	/// <summary>
 	/// Sets the name used for discriminating between derived classes during serialization
 	/// </summary>
+	/// <param name="name">Name used to identify this class</param>
 	[AttributeUsage(AttributeTargets.Class)]
-	public sealed class CbDiscriminatorAttribute : Attribute
+	public sealed class CbDiscriminatorAttribute(string name) : Attribute
 	{
 		/// <summary>
 		/// Name used to identify this class
 		/// </summary>
-		public string Name { get; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="name">Name used to identify this class</param>
-		public CbDiscriminatorAttribute(string name) => Name = name;
+		public string Name { get; } = name;
 	}
 
 	/// <summary>
@@ -94,21 +89,15 @@ namespace EpicGames.Serialization
 	/// <summary>
 	/// Exception indicating that a class does not have any fields to serialize
 	/// </summary>
-	public sealed class CbEmptyClassException : CbException
+	/// <remarks>
+	/// Constructor
+	/// </remarks>
+	public sealed class CbEmptyClassException(Type classType) : CbException($"{classType.Name} does not have any fields marked with a [CbField] attribute. If this is intended, explicitly mark the class with a [CbObject] attribute.")
 	{
 		/// <summary>
 		/// Type with missing field annotations
 		/// </summary>
-		public Type ClassType { get; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		public CbEmptyClassException(Type classType)
-			: base($"{classType.Name} does not have any fields marked with a [CbField] attribute. If this is intended, explicitly mark the class with a [CbObject] attribute.")
-		{
-			ClassType = classType;
-		}
+		public Type ClassType { get; } = classType;
 	}
 
 	/// <summary>

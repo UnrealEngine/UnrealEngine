@@ -17,15 +17,15 @@ namespace EpicGames.Serialization.Converters
 		{
 			Type type = typeof(T);
 
-			ReadMethod = new DynamicMethod($"Read_{type.Name}", type, new Type[] { typeof(CbField) });
+			ReadMethod = new DynamicMethod($"Read_{type.Name}", type, [typeof(CbField)]);
 			CreateEnumReader(ReadMethod.GetILGenerator());
 			_readFunc = (Func<CbField, T>)ReadMethod.CreateDelegate(typeof(Func<CbField, T>));
 
-			WriteMethod = new DynamicMethod($"Write_{type.Name}", null, new Type[] { typeof(CbWriter), type });
+			WriteMethod = new DynamicMethod($"Write_{type.Name}", null, [typeof(CbWriter), type]);
 			CreateEnumWriter(WriteMethod.GetILGenerator());
 			_writeFunc = (Action<CbWriter, T>)WriteMethod.CreateDelegate(typeof(Action<CbWriter, T>));
 
-			WriteNamedMethod = new DynamicMethod($"WriteNamed_{type.Name}", null, new Type[] { typeof(CbWriter), typeof(CbFieldName), type });
+			WriteNamedMethod = new DynamicMethod($"WriteNamed_{type.Name}", null, [typeof(CbWriter), typeof(CbFieldName), type]);
 			CreateNamedEnumWriter(WriteNamedMethod.GetILGenerator());
 			_writeNamedFunc = (Action<CbWriter, CbFieldName, T>)WriteNamedMethod.CreateDelegate(typeof(Action<CbWriter, CbFieldName, T>));
 		}

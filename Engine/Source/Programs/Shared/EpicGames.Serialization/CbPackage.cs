@@ -171,7 +171,7 @@ namespace EpicGames.Serialization
 		private readonly CbPackageHeader _header;
 #pragma warning restore IDE0052 // Remove unread private members
 		private readonly Stream _attachmentsStream;
-		private readonly List<CbPackageAttachmentEntry> _attachmentEntries = new List<CbPackageAttachmentEntry>();
+		private readonly List<CbPackageAttachmentEntry> _attachmentEntries = [];
 
 		private CbPackageReader(CbPackageHeader header, CbObject rootObject, IoHash rootHash, List<CbPackageAttachmentEntry> attachmentEntries, Stream attachmentsStream)
 		{
@@ -210,7 +210,7 @@ namespace EpicGames.Serialization
 		{
 			CbPackageHeader header = await CbPackageHeader.ReadAsync(s);
 
-			List<CbPackageAttachmentEntry> entries = new List<CbPackageAttachmentEntry>();
+			List<CbPackageAttachmentEntry> entries = [];
 			// we expect a extra entry for the root object
 			uint attachmentsCount = header.AttachmentCount + 1;
 
@@ -287,7 +287,7 @@ namespace EpicGames.Serialization
 	/// </summary>
 	public sealed class CbPackageBuilder : IDisposable
 	{
-		private readonly List<(CbPackageAttachmentEntry, Stream)> _streamAttachments = new List<(CbPackageAttachmentEntry, Stream)>();
+		private readonly List<(CbPackageAttachmentEntry, Stream)> _streamAttachments = [];
 
 		/// <summary>
 		/// Constructor for the package builder

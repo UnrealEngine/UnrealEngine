@@ -569,7 +569,7 @@ namespace EpicGames.Serialization
 		/// <returns>Sequence of segments</returns>
 		public List<ReadOnlyMemory<byte>> GetSegments()
 		{
-			List<ReadOnlyMemory<byte>> segments = new List<ReadOnlyMemory<byte>>();
+			List<ReadOnlyMemory<byte>> segments = [];
 			GetSegments(_rootScope, segments);
 			return segments;
 		}
@@ -592,17 +592,10 @@ namespace EpicGames.Serialization
 		/// <returns>New stream for the contents of this object</returns>
 		public Stream AsStream() => new ReadStream(GetSegments().GetEnumerator(), GetSize());
 
-		class ReadStream : Stream
+		class ReadStream(IEnumerator<ReadOnlyMemory<byte>> segments, long length) : Stream
 		{
-			readonly IEnumerator<ReadOnlyMemory<byte>> _segments;
 			ReadOnlyMemory<byte> _segment;
 			long _positionInternal;
-
-			public ReadStream(IEnumerator<ReadOnlyMemory<byte>> segments, long length)
-			{
-				_segments = segments;
-				Length = length;
-			}
 
 			/// <inheritdoc/>
 			public override bool CanRead => true;
@@ -614,7 +607,7 @@ namespace EpicGames.Serialization
 			public override bool CanWrite => false;
 
 			/// <inheritdoc/>
-			public override long Length { get; }
+			public override long Length { get; } = length;
 
 			/// <inheritdoc/>
 			public override long Position
@@ -634,11 +627,11 @@ namespace EpicGames.Serialization
 				{
 					while (_segment.Length == 0)
 					{
-						if (!_segments.MoveNext())
+						if (!segments.MoveNext())
 						{
 							return readLength;
 						}
-						_segment = _segments.Current;
+						_segment = segments.Current;
 					}
 
 					int copyLength = Math.Min(_segment.Length, buffer.Length);
@@ -676,8 +669,8 @@ namespace EpicGames.Serialization
 		/// </summary>
 		public const int DefaultChunkSize = 1024;
 
-		readonly List<byte[]> _chunks = new List<byte[]>();
-		readonly List<byte[]> _freeChunks = new List<byte[]>();
+		readonly List<byte[]> _chunks = [];
+		readonly List<byte[]> _freeChunks = [];
 
 		/// <summary>
 		/// Constructor

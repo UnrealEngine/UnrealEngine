@@ -6,28 +6,16 @@ using System.Reflection;
 
 namespace EpicGames.Serialization.Converters
 {
-	class CbPrimitiveConverter<T> : CbConverter<T>, ICbConverterMethods
+	class CbPrimitiveConverter<T>(Expression<Func<CbField, T>> read, Expression<Action<CbWriter, T>> write, Expression<Action<CbWriter, CbFieldName, T>> writeNamed) : CbConverter<T>, ICbConverterMethods
 	{
-		public MethodInfo ReadMethod { get; }
-		public Func<CbField, T> ReadFunc { get; }
+		public MethodInfo ReadMethod { get; } = ((MethodCallExpression)read.Body).Method;
+		public Func<CbField, T> ReadFunc { get; } = read.Compile();
 
-		public MethodInfo WriteMethod { get; }
-		public Action<CbWriter, T> WriteFunc { get; }
+		public MethodInfo WriteMethod { get; } = ((MethodCallExpression)write.Body).Method;
+		public Action<CbWriter, T> WriteFunc { get; } = write.Compile();
 
-		public MethodInfo WriteNamedMethod { get; }
-		public Action<CbWriter, CbFieldName, T> WriteNamedFunc { get; }
-
-		public CbPrimitiveConverter(Expression<Func<CbField, T>> read, Expression<Action<CbWriter, T>> write, Expression<Action<CbWriter, CbFieldName, T>> writeNamed)
-		{
-			ReadMethod = ((MethodCallExpression)read.Body).Method;
-			ReadFunc = read.Compile();
-
-			WriteMethod = ((MethodCallExpression)write.Body).Method;
-			WriteFunc = write.Compile();
-
-			WriteNamedMethod = ((MethodCallExpression)writeNamed.Body).Method;
-			WriteNamedFunc = writeNamed.Compile();
-		}
+		public MethodInfo WriteNamedMethod { get; } = ((MethodCallExpression)writeNamed.Body).Method;
+		public Action<CbWriter, CbFieldName, T> WriteNamedFunc { get; } = writeNamed.Compile();
 
 		public override T Read(CbField field) => ReadFunc(field);
 

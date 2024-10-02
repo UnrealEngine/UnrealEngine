@@ -5,28 +5,21 @@ using System.ComponentModel;
 
 namespace EpicGames.Serialization.Converters
 {
-	class CbStringConverter<T> : CbConverter<T>
+	class CbStringConverter<T>(TypeConverter typeConverter) : CbConverter<T>
 	{
-		readonly TypeConverter _typeConverter;
-
-		public CbStringConverter(TypeConverter typeConverter)
-		{
-			_typeConverter = typeConverter;
-		}
-
 		public override T Read(CbField field)
 		{
-			return (T)_typeConverter.ConvertFromInvariantString(field.AsString())!;
+			return (T)typeConverter.ConvertFromInvariantString(field.AsString())!;
 		}
 
 		public override void WriteNamed(CbWriter writer, CbFieldName name, T value)
 		{
-			writer.WriteString(name, _typeConverter.ConvertToInvariantString(value));
+			writer.WriteString(name, typeConverter.ConvertToInvariantString(value));
 		}
 
 		public override void Write(CbWriter writer, T value)
 		{
-			writer.WriteStringValue(_typeConverter.ConvertToInvariantString(value)!);
+			writer.WriteStringValue(typeConverter.ConvertToInvariantString(value)!);
 		}
 	}
 
