@@ -70,12 +70,6 @@ static FAutoConsoleVariable CVarMaxAsyncNaniteProxiesPerSecond(
 	6.0f,
 	TEXT("Number of Async nanite proxies to dispatch per second"));
 
-static bool GUpdateProxyActorRenderMethodOnTickAtRuntime = false;
-static FAutoConsoleVariableRef CVarUpdateProxyActorRenderMethodUpdateOnTickAtRuntime(
-	TEXT("landscape.UpdateProxyActorRenderMethodOnTickAtRuntime"),
-	GUpdateProxyActorRenderMethodOnTickAtRuntime,
-	TEXT("Update landscape proxy's rendering method (nanite enabled) when ticked. Always enabled in editor."));
-
 extern int32 GGrassMapUseRuntimeGeneration;
 
 DECLARE_CYCLE_STAT(TEXT("LandscapeSubsystem Tick"), STAT_LandscapeSubsystemTick, STATGROUP_Landscape);
@@ -686,13 +680,6 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 		{
 			int32 InOutNumComponentsCreated = 0;
 			Proxy->UpdateGrass(*Cameras, InOutNumComponentsCreated);
-		}
-
-#if !WITH_EDITOR
-		if (GUpdateProxyActorRenderMethodOnTickAtRuntime)
-#endif // WITH_EDITOR
-		{
-			Proxy->UpdateRenderingMethod();
 		}
 	}
 

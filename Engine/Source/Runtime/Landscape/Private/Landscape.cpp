@@ -232,10 +232,8 @@ static FAutoConsoleVariableRef CVarLandscapeHeightmapCompressionMode(
 
 #endif // WITH_EDITOR
 
-int32 GRenderNaniteLandscape = 1;
-FAutoConsoleVariableRef CVarRenderNaniteLandscape(
-	TEXT("landscape.RenderNanite"),
-	GRenderNaniteLandscape,
+TAutoConsoleVariable<int32> CVarRenderNaniteLandscape(
+	TEXT("landscape.RenderNanite"), 1,
 	TEXT("Render Landscape using Nanite."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -6862,7 +6860,7 @@ void ALandscapeProxy::UpdateRenderingMethod()
 	}
 
 	bool bNaniteActive = false;
-	if ((GRenderNaniteLandscape != 0) && HasNaniteComponents())
+	if ((CVarRenderNaniteLandscape.GetValueOnGameThread() != 0) && HasNaniteComponents())
 	{
 		bNaniteActive = UseNanite(GShaderPlatformForFeatureLevel[GEngine->GetDefaultWorldFeatureLevel()]);
 #if WITH_EDITOR

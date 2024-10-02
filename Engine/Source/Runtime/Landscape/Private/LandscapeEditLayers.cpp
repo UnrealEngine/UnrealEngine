@@ -8751,13 +8751,22 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 	}
 	}
 
-	// Trim the components that don't need weightmaps anymore (e.g. all edit layers are made invisible : there were some components LandscapeComponentsWeightmapsToResolve but there aren't anymore now):
-	InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve.RemoveAll([&LayerAllocsPerComponent](ULandscapeComponent* Component)
-	{
-		TArray<ULandscapeLayerInfoObject*>* ComponentLayerAlloc = LayerAllocsPerComponent.Find(Component);
-		check(ComponentLayerAlloc != nullptr);
-		return ComponentLayerAlloc->IsEmpty();
-	});
+	// Trim the components that don't need weightmaps anymore (e.g. all edit layers are made invisible : there were some
+	// components in LandscapeComponentsWeightmapsToResolve but there aren't anymore now).
+	// Remember which components are removed.  These might need InvalidateGeneratedComponentData to fix up nanite dependencies.
+	TArray<ULandscapeComponent*> ComponentsWithNoAllocs;
+	InUpdateLayersContentContext.LandscapeComponentsWeightmapsToResolve.RemoveAllSwap([&LayerAllocsPerComponent, &ComponentsWithNoAllocs](ULandscapeComponent* Component) -> bool
+		{
+			TArray<ULandscapeLayerInfoObject*>* ComponentLayerAlloc = LayerAllocsPerComponent.Find(Component);
+			check(ComponentLayerAlloc != nullptr);
+			bool bNoAllocs = ComponentLayerAlloc->IsEmpty();
+			if (bNoAllocs)
+			{
+				ComponentsWithNoAllocs.Add(Component);
+			}
+			return bNoAllocs;
+		},
+		EAllowShrinking::No);
 
 	// Determine if the Final layer need to add/remove some alloc
 	for (auto& ItPair : LayerAllocsPerComponent)
@@ -8856,6 +8865,7 @@ void ALandscape::ReallocateLayersWeightmaps(FUpdateLayersContentContext& InUpdat
 		return true;
 	});
 
+	InvalidateGeneratedComponentData(ComponentsWithNoAllocs, false);
 	ValidateProxyLayersWeightmapUsage();
 
 	InUpdateLayersContentContext.Refresh(FUpdateLayersContentContext::ERefreshFlags::RefreshWeightmapInfos | FUpdateLayersContentContext::ERefreshFlags::RefreshMapHelper);
