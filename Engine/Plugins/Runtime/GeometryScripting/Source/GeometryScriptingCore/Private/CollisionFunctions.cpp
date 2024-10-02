@@ -261,6 +261,51 @@ static UE::Geometry::FNegativeSpaceSampleSettings::ESampleMethod ConvertNegative
 	return UE::Geometry::FNegativeSpaceSampleSettings::ESampleMethod::Uniform;
 }
 
+static void ApplyNegativeSpaceToleranceDirectionalScales(UE::Geometry::FNegativeSpaceSampleSettings& NegativeSpaceSettings, const TArray<FNegativeSpaceDirectionalToleranceScale>& ToleranceDirectionalScales)
+{
+	if (ToleranceDirectionalScales.IsEmpty())
+	{
+		return;
+	}
+
+	// Copy the input scalars to transform them for use by the custom scale function
+	TArray<FNegativeSpaceDirectionalToleranceScale> TransformedScalars = ToleranceDirectionalScales;
+	double MinScale = 1.0;
+
+	for (FNegativeSpaceDirectionalToleranceScale& Scalar : TransformedScalars)
+	{
+		Scalar.Direction.Normalize();
+		Scalar.AngleRange = FMath::Max(FMathd::ZeroTolerance, FMath::Cos(FMathd::DegToRad * Scalar.AngleRange)); // transform to dot product threshold
+		Scalar.ScaleFactor = FMath::Clamp(Scalar.ScaleFactor, .1, 1.0); // clamp to supported range
+		MinScale = FMath::Min(Scalar.ScaleFactor, MinScale);
+	}
+	TransformedScalars.Sort([](const FNegativeSpaceDirectionalToleranceScale& A, const FNegativeSpaceDirectionalToleranceScale& B)
+		{
+			return A.ScaleFactor < B.ScaleFactor;
+		});
+	if (MinScale < 1.0)
+	{
+		NegativeSpaceSettings.MinCustomMarginScale = MinScale;
+		NegativeSpaceSettings.CustomRadiusMarginScale =
+			[Scalars = MoveTemp(TransformedScalars)](const FDynamicMesh3& Mesh, int32 NearTID, FVector3d Pos)
+			{
+				FDistPoint3Triangle3d Query = TMeshQueries<FDynamicMesh3>::TriangleDistance(Mesh, NearTID, Pos);
+				FVector3d ToSurfaceDir = Query.ClosestTrianglePoint - Pos;
+				if (ToSurfaceDir.Normalize())
+				{
+					for (const FNegativeSpaceDirectionalToleranceScale& Scalar : Scalars)
+					{
+						if (Scalar.Direction.Dot(ToSurfaceDir) > Scalar.AngleRange)
+						{
+							return Scalar.ScaleFactor;
+						}
+					}
+				}
+				return 1.0;
+			};
+	}
+}
+
 // local helper to convert negative space settings from the blueprint-accessible struct to the geometrycore equivalent
 static FNegativeSpaceSampleSettings ConvertNegativeSpaceOptions(const FComputeNegativeSpaceOptions& NegativeSpaceOptions)
 {
@@ -273,6 +318,7 @@ static FNegativeSpaceSampleSettings ConvertNegativeSpaceOptions(const FComputeNe
 	NegativeSpaceSettings.bRequireSearchSampleCoverage = NegativeSpaceOptions.bRequireSearchSampleCoverage;
 	NegativeSpaceSettings.bOnlyConnectedToHull = NegativeSpaceOptions.bOnlyConnectedToHull;
 	NegativeSpaceSettings.MaxVoxelsPerDim = NegativeSpaceOptions.MaxVoxelsPerDim;
+	ApplyNegativeSpaceToleranceDirectionalScales(NegativeSpaceSettings, NegativeSpaceOptions.ToleranceDirectionalScales);
 	NegativeSpaceSettings.Sanitize();
 	return NegativeSpaceSettings;
 }
@@ -1451,6 +1497,7 @@ FGeometryScriptSimpleCollision UGeometryScriptLibrary_CollisionFunctions::Comput
 		NegativeSpaceSettings.ReduceRadiusMargin = NegativeSpaceOptions.Tolerance;
 		NegativeSpaceSettings.MinRadius = NegativeSpaceOptions.MinRadius;
 		NegativeSpaceSettings.MinSpacing = 0;
+		UELocal::ApplyNegativeSpaceToleranceDirectionalScales(NegativeSpaceSettings, NegativeSpaceOptions.ToleranceDirectionalScales);
 
 		if (!NegativeSpaceOptions.UnreachablePlanes.IsEmpty())
 		{
@@ -1476,7 +1523,7 @@ FGeometryScriptSimpleCollision UGeometryScriptLibrary_CollisionFunctions::Comput
 		constexpr int32 MaxAllowedSplits = 1000000; // more parts than any expected / reasonable decomposition
 		for (int32 Split = 0; ; Split++)
 		{
-			int32 NumSplit = ConvexDecomposition.SplitWorst(false, -1, true, NegativeSpaceSettings.ReduceRadiusMargin * .5);
+			int32 NumSplit = ConvexDecomposition.SplitWorst(false, -1, true, NegativeSpaceSettings.ReduceRadiusMargin * NegativeSpaceSettings.MinCustomMarginScale * .5);
 
 			if (NumSplit == 0)
 			{

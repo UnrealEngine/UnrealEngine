@@ -300,7 +300,7 @@ bool FSphereCovering::AddNegativeSpace(const TFastWindingTree<FDynamicMesh3>& Sp
 		FAxisAlignedBox3d HullBox = HullAABB.GetBoundingBox();
 		HullBox.Expand(SampleSettings.VoxelExpandBoundsFactor * SampleSettings.GetAppliedScaleFactor());
 		FMarchingCubes MarchingCubes;
-		const double TargetCubeSize = SampleSettings.ReduceRadiusMargin * SampleSettings.MarchingCubesGridScale;
+		const double TargetCubeSize = SampleSettings.ReduceRadiusMargin * SampleSettings.MarchingCubesGridScale * SampleSettings.MinCustomMarginScale;
 		MarchingCubes.CubeSize = FMath::Clamp(TargetCubeSize, HullBox.MaxDim() / (double)SampleSettings.MaxVoxelsPerDim, HullBox.MinDim() * .5);
 		MarchingCubes.Bounds = HullBox;
 		MarchingCubes.RootMode = ERootfindingModes::Bisection;
@@ -346,7 +346,20 @@ bool FSphereCovering::AddNegativeSpace(const TFastWindingTree<FDynamicMesh3>& Sp
 				int32 NearTri = Spatial.GetTree()->FindNearestTriangle(Pt, NearDistSq, SampleSettings.ReduceRadiusMargin + SampleSettings.MinRadius);
 				if (NearTri != INDEX_NONE) // If we're closer than MinRadius + ReduceRadiusMargin to the surface, we can't place a MinRadius sphere here
 				{
-					return -1.0;
+					// re-test the distance w/ scaled margin, if applicable
+					if (SampleSettings.CustomRadiusMarginScale && SampleSettings.MinCustomMarginScale < 1.0)
+					{
+						double MarginScale = FMath::Clamp(SampleSettings.CustomRadiusMarginScale(*Spatial.GetTree()->GetMesh(), NearTri, Pt), SampleSettings.MinCustomMarginScale, 1.0);
+						double ScaledRadiusWithMargin = SampleSettings.MinRadius + SampleSettings.ReduceRadiusMargin * MarginScale;
+						if (NearDistSq < ScaledRadiusWithMargin * ScaledRadiusWithMargin)
+						{
+							return -1.0;
+						}
+					}
+					else
+					{
+						return -1.0;
+					}
 				}
 				if (!SampleSettings.bOnlyConnectedToHull && Spatial.FastWindingNumber(Pt) * WindingSign > .5) // If we're not requiring 'only connected to hull', then remove the internal spaces
 				{
@@ -385,7 +398,7 @@ bool FSphereCovering::AddNegativeSpace(const TFastWindingTree<FDynamicMesh3>& Sp
 		if (SampleSettings.bOnlyConnectedToHull)
 		{
 			TArray<FVector> Seeds;
-			double MinSeedSpacing = FMath::Max(MarchingCubes.CubeSize, SampleSettings.ReduceRadiusMargin);
+			double MinSeedSpacing = FMath::Max(MarchingCubes.CubeSize, SampleSettings.ReduceRadiusMargin * SampleSettings.MinCustomMarginScale);
 			double AddPtLenSq = 4 * MinSeedSpacing * MinSeedSpacing;
 			double SubDivLenSq = 16 * MinSeedSpacing * MinSeedSpacing;
 
@@ -463,7 +476,14 @@ bool FSphereCovering::AddNegativeSpace(const TFastWindingTree<FDynamicMesh3>& Sp
 
 			double NearDistSq;
 			int NearTID = Spatial.GetTree()->FindNearestTriangle(Pos, NearDistSq);
-			double R = FMath::Sqrt(NearDistSq) - SampleSettings.ReduceRadiusMargin;
+			double NearDist = FMath::Sqrt(NearDistSq);
+			double UseRadiusMargin = SampleSettings.ReduceRadiusMargin;
+			if (SampleSettings.CustomRadiusMarginScale && SampleSettings.MinCustomMarginScale < 1.0)
+			{
+				double MarginScale = FMath::Clamp(SampleSettings.CustomRadiusMarginScale(*Mesh, NearTID, Pos), SampleSettings.MinCustomMarginScale, 1.0);
+				UseRadiusMargin = SampleSettings.ReduceRadiusMargin * MarginScale;
+			}
+			double R = NearDist - UseRadiusMargin;
 
 			// Walk away from the closest point until we're far enough away to create a sample
 			// (give up if we haven't found a valid sample after a few steps, or if we stepped inside the shape)
@@ -485,7 +505,7 @@ bool FSphereCovering::AddNegativeSpace(const TFastWindingTree<FDynamicMesh3>& Sp
 					if (Spatial.FastWindingNumber(Pos) * WindingSign <= .5)
 					{
 						NearTID = Spatial.GetTree()->FindNearestTriangle(Pos, NearDistSq);
-						R = FMath::Sqrt(NearDistSq) - SampleSettings.ReduceRadiusMargin;
+						R = FMath::Sqrt(NearDistSq) - UseRadiusMargin;
 						if (R >= SampleSettings.MinRadius)
 						{
 							break;

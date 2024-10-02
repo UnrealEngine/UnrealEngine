@@ -110,6 +110,15 @@ struct FNegativeSpaceSampleSettings
 	// Note: Assumed to be in world space
 	TFunction<double(FVector Pos)> OptionalObstacleSDF;
 
+	// Optional function to define a bias (scalar multiplier) for the ReduceRadiusMargin value, to support scaling the tolerance based on location or direction to surfaces.
+	// The custom method takes the reference mesh, nearest triangle ID on that mesh, and the query position,
+	// and returns a scale factor between 0 and 1 to apply to the ReduceRadiusMargin
+	TFunction<double(const FDynamicMesh3& Mesh, int32 NearTID, FVector3d QueryPos)> CustomRadiusMarginScale;
+
+	// Margin scales should be between this value and 1.0. When the MinCustomMarginScale is 1.0, no custom scaling is applied.
+	// Should be greater than 0. Note that the sampling will be more expensive to compute for smaller minimum scale values.
+	double MinCustomMarginScale = 1.0;
+
 	// @return the scale factor that has been applied by Rescale()
 	double GetAppliedScaleFactor() const
 	{
@@ -140,6 +149,7 @@ struct FNegativeSpaceSampleSettings
 		ReduceRadiusMargin = FMath::Max(0.0, ReduceRadiusMargin);
 		MinRadius = FMath::Max(0.0, MinRadius);
 		MaxVoxelsPerDim = FMath::Clamp(MaxVoxelsPerDim, 4, 4096);
+		MinCustomMarginScale = FMath::Clamp(MinCustomMarginScale, .1, 1.0);
 	}
 
 	// helper to evaluate OptionalObstacleSDF for local positions

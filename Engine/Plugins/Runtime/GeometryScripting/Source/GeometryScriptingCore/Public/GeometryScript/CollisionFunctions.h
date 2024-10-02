@@ -128,12 +128,31 @@ enum class ENegativeSpaceSampleMethod : uint8
 	NavigableVoxelSearch
 };
 
+// Defines direction-specific custom scaling to apply to the FComputeNegativeSpaceOptions::NegativeSpaceTolerance value, based on the direction to the surface
+// For example, this can be used to more closely fit collision shapes on ground surfaces
+USTRUCT(BlueprintType)
+struct GEOMETRYSCRIPTINGCORE_API FNegativeSpaceDirectionalToleranceScale
+{
+	GENERATED_BODY()
+
+	// Direction to apply custom tolerance scale
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FVector Direction = FVector(0,0,-1);
+
+	// Angle range around direction within which the scale will be applied, in degrees
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = 0, ClampMax = 180, Units = deg))
+	double AngleRange = 45.0;
+
+	// Scale factor to apply to tolerance. Should be in the (0, 1] range
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (ClampMin = .1, ClampMax = 1, UIMin = .25))
+	double ScaleFactor = 1.0;
+};
+
 // Options controlling how to sample the negative space of shapes, e.g. to define a region that must be avoided when merging collision shapes
 USTRUCT(BlueprintType)
 struct GEOMETRYSCRIPTINGCORE_API FComputeNegativeSpaceOptions
 {
 	GENERATED_BODY()
-public:
 
 	/** Method to use to find and sample negative space */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NegativeSpace)
@@ -162,6 +181,10 @@ public:
 	/** Amount of space to leave between convex hulls and protected negative space */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NegativeSpace, meta = (ClampMin = .01, UIMin = .1, Units = cm))
 	double NegativeSpaceTolerance = 2.0;
+
+	/** Optionally scale the negative space tolerances in custom directions */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NegativeSpace, AdvancedDisplay)
+	TArray<FNegativeSpaceDirectionalToleranceScale> ToleranceDirectionalScales;
 
 	/** Spheres smaller than this are not included in the negative space */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NegativeSpace, meta = (ClampMin = 0, Units = cm))
@@ -199,6 +222,10 @@ public:
 	/// Use this for example to specify a ground plane, if a mesh will always be placed on ground and need not be navigable from below.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	TArray<FPlane> UnreachablePlanes;
+
+	/** Optionally scale the tolerance in custom directions */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NegativeSpace, AdvancedDisplay)
+	TArray<FNegativeSpaceDirectionalToleranceScale> ToleranceDirectionalScales;
 };
 
 
