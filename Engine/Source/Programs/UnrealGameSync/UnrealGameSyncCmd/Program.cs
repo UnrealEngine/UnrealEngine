@@ -1183,6 +1183,10 @@ namespace UnrealGameSyncCmd
 			[CommandLine("-GpfOnlyCurrent", Value = "false")]
 			public bool? AllProjectsInSln { get; set; } = null;
 
+			[CommandLine("-GpfEnginePrograms", Value = "true")]
+			[CommandLine("-GpfNoEnginePrograms", Value = "false")]
+			public bool? EngineProgramsInSln { get; set; } = null;
+
 			[CommandLine("-Global")]
 			public bool Global { get; set; }
 		}
@@ -1332,6 +1336,7 @@ namespace UnrealGameSyncCmd
 
 				settings.AllProjects = commandOptions.AllProjects ?? settings.AllProjects;
 				settings.AllProjectsInSln = commandOptions.AllProjectsInSln ?? settings.AllProjectsInSln;
+				settings.EngineProgramsInSln = commandOptions.EngineProgramsInSln ?? settings.EngineProgramsInSln;
 			}
 
 			static Guid GetCategoryId(string text, IEnumerable<WorkspaceSyncCategory> syncCategories)

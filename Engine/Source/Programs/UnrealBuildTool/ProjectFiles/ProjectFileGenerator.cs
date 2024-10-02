@@ -1545,9 +1545,12 @@ namespace UnrealBuildTool
 								bGatherThirdPartySource = true;
 								break;
 
+							case "-PROGRAMS":
+								bIncludeEnginePrograms = true;
+								break;
+
 							case "-NOPROGRAMS":
 								bIncludeEnginePrograms = false;
-								bIncludeDotNetPrograms = false;
 								break;
 
 							case "-GAME":

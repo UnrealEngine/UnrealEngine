@@ -40,6 +40,7 @@ namespace UnrealGameSync
 		RemoveFilteredFiles = 0x4000,
 		Clobber = 0x8000,
 		Refilter = 0x10000,
+		IncludeEngineProgramsInSolution = 0x20000,
 	}
 
 	public enum WorkspaceUpdateResult
@@ -132,6 +133,10 @@ namespace UnrealGameSync
 			if (workspaceSettings.Filter.AllProjectsInSln ?? globalSettings.Filter.AllProjectsInSln ?? false)
 			{
 				options |= WorkspaceUpdateOptions.IncludeAllProjectsInSolution;
+			}
+			if (workspaceSettings.Filter.EngineProgramsInSln ?? globalSettings.Filter.EngineProgramsInSln ?? false)
+			{
+				options |= WorkspaceUpdateOptions.IncludeEngineProgramsInSolution;
 			}
 			return options;
 		}
@@ -1257,12 +1262,20 @@ namespace UnrealGameSync
 
 					StringBuilder commandLine = new StringBuilder();
 					commandLine.AppendFormat("\"{0}\"", FileReference.Combine(project.LocalRootPath, $"GenerateProjectFiles.{ShellScriptExt}"));
-					if ((Context.Options & WorkspaceUpdateOptions.IncludeAllProjectsInSolution) == 0)
+					if (!Context.Options.HasFlag(WorkspaceUpdateOptions.IncludeAllProjectsInSolution))
 					{
 						if (project.LocalFileName.HasExtension(".uproject"))
 						{
 							commandLine.AppendFormat(" -Project=\"{0}\" -Game", project.LocalFileName);
 						}
+					}
+					if (Context.Options.HasFlag(WorkspaceUpdateOptions.IncludeEngineProgramsInSolution))
+					{
+						commandLine.Append(" -Programs");
+					}
+					else
+					{
+						commandLine.Append(" -NoPrograms");
 					}
 					commandLine.Append(" -progress");
 					logger.LogInformation("Generating project files...");
