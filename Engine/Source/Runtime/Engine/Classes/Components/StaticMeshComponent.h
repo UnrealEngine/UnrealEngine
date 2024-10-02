@@ -189,6 +189,9 @@ protected:
 	/** Whether mesh painting is supported. This is can be set by derived component types that don't support mesh painting. */
 	uint8 bSupportMeshPainting : 1;
 
+	/** Whether PrecachedPSOs was called. */
+	uint8 bPrecachedPSOs : 1;
+
 public:
 
 #if WITH_EDITORONLY_DATA
@@ -553,6 +556,7 @@ protected:
 	ENGINE_API virtual bool AllowsAsyncPhysicsStateCreationAndDestruction() const override;
 
 public:
+	ENGINE_API virtual void PrecachePSOs() override;
 	ENGINE_API virtual void InvalidateLightingCacheDetailed(bool bInvalidateBuildEnqueuedLighting, bool bTranslationOnly) override;
 	ENGINE_API virtual UObject const* AdditionalStatObject() const override;
 #if WITH_EDITOR

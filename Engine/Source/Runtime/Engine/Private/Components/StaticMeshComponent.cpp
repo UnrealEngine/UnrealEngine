@@ -197,6 +197,7 @@ UStaticMeshComponent::UStaticMeshComponent(const FObjectInitializer& ObjectIniti
 	WireframeColorOverride = FColor(255, 255, 255, 255);
 
 	MinLOD = 0;
+	bPrecachedPSOs = false;
 	bOverrideLightMapRes = false;
 	OverriddenLightMapRes = 64;
 	SubDivisionStepSize = 32;
@@ -855,13 +856,34 @@ void UStaticMeshComponent::OnRegister()
 
 	Super::OnRegister();
 
-	// World transform might have changes causing negative determinant which changes the culling mode
-	PrecachePSOs();
+#if UE_WITH_PSO_PRECACHING
+	if (FApp::CanEverRender() && IsComponentPSOPrecachingEnabled())
+	{
+		bool bCanSkipPrecachePSOs = false;
+		if (bPrecachedPSOs && GetWorld() && GetWorld()->IsGameWorld())
+		{
+			// World transform might have changes causing negative determinant which changes the culling mode
+			const bool bIsLocalToWorldDeterminantNegative = GetRenderMatrix().Determinant() < 0;
+			bCanSkipPrecachePSOs = !bIsLocalToWorldDeterminantNegative;
+		}
+		if (!bCanSkipPrecachePSOs)
+		{
+			PrecachePSOs();
+		}
+	}
+#endif
 }
 
 void UStaticMeshComponent::OnUnregister()
 {
 	Super::OnUnregister();
+	bPrecachedPSOs = false;
+}
+
+void UStaticMeshComponent::PrecachePSOs()
+{
+	Super::PrecachePSOs();
+	bPrecachedPSOs = true;
 }
 
 void UStaticMeshComponent::BeginPlay()
