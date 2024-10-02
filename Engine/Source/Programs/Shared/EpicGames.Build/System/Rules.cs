@@ -42,15 +42,15 @@ namespace UnrealBuildBase
 		/// </summary>
 		class RulesFileCache
 		{
-			public List<FileReference> ModuleRules = new List<FileReference>();
-			public List<FileReference> TargetRules = new List<FileReference>();
-			public List<FileReference> AutomationModules = new List<FileReference>();
-			public List<FileReference> UbtPlugins = new List<FileReference>();
+			public List<FileReference> ModuleRules = [];
+			public List<FileReference> TargetRules = [];
+			public List<FileReference> AutomationModules = [];
+			public List<FileReference> UbtPlugins = [];
 		}
 
 		/// Map of root folders to a cached list of all UBT-related source files in that folder or any of its sub-folders.
 		/// We cache these file names so we can avoid searching for them later on.
-		static Dictionary<DirectoryReference, RulesFileCache> RootFolderToRulesFileCache = new Dictionary<DirectoryReference, RulesFileCache>();
+		static Dictionary<DirectoryReference, RulesFileCache> RootFolderToRulesFileCache = [];
 
 		/// <summary>
 		/// 
@@ -64,7 +64,7 @@ namespace UnrealBuildBase
 		/// <returns></returns>
 		public static List<FileReference> FindAllRulesSourceFiles(RulesFileType RulesFileType, List<DirectoryReference>? GameFolders, List<FileReference>? ForeignPlugins, List<DirectoryReference>? AdditionalSearchPaths, bool bIncludeEngine = true, bool bIncludeTempTargets = true)
 		{
-			List<DirectoryReference> Folders = new List<DirectoryReference>();
+			List<DirectoryReference> Folders = [];
 
 			// Add all engine source (including third party source)
 			if (bIncludeEngine)
@@ -75,7 +75,7 @@ namespace UnrealBuildBase
 			// @todo plugin: Disallow modules from including plugin modules as dependency modules? (except when the module is part of that plugin)
 
 			// Get all the root folders for plugins
-			List<DirectoryReference> RootFolders = new List<DirectoryReference>();
+			List<DirectoryReference> RootFolders = [];
 			if (bIncludeEngine)
 			{
 				RootFolders.AddRange(Unreal.GetExtensionDirs(Unreal.EngineDirectory));
@@ -205,7 +205,7 @@ namespace UnrealBuildBase
 		/// <returns>List of rules files of the given type</returns>
 		public static IReadOnlyList<FileReference> FindAllRulesFiles(DirectoryReference Directory, RulesFileType Type)
 		{
-			return FindAllRulesFiles(new List<DirectoryReference> { Directory }, Type);
+			return FindAllRulesFiles([Directory], Type);
 		}
 
 		/// <summary>
@@ -217,7 +217,7 @@ namespace UnrealBuildBase
 		public static List<FileReference> FindAllRulesFiles(IEnumerable<DirectoryReference> Directories, RulesFileType Type)
 		{
 			List<(DirectoryReference, RulesFileCache)> Caches = PrefetchRulesFilesInternal(Directories);
-			List<FileReference> Files = new List<FileReference>();			
+			List<FileReference> Files = [];			
 			foreach ((DirectoryReference Directory, RulesFileCache Cache) in Caches)
 			{
 				// Get the list of files of the type we're looking for

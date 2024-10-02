@@ -52,7 +52,7 @@ namespace UnrealBuildBase
 				{
 					if(CachedBaseDirectories == null)
 					{
-						HashSet<DirectoryReference> BaseDirs = new HashSet<DirectoryReference>();
+						HashSet<DirectoryReference> BaseDirs = [];
 						foreach (FileReference RootFile in DirectoryLookupCache.EnumerateFiles(Unreal.RootDirectory))
 						{
 							if(RootFile.HasExtension(".uprojectdirs"))
@@ -60,7 +60,7 @@ namespace UnrealBuildBase
 								foreach(string Line in File.ReadAllLines(RootFile.FullName))
 								{
 									string TrimLine = Line.Trim();
-									if(!TrimLine.StartsWith(";"))
+									if(!TrimLine.StartsWith(';'))
 									{
 										DirectoryReference BaseProjectDir = DirectoryReference.Combine(Unreal.RootDirectory, TrimLine);
 										if(BaseProjectDir.IsUnderDirectory(Unreal.RootDirectory))
@@ -94,7 +94,7 @@ namespace UnrealBuildBase
 				{
 					if(CachedProjectFiles == null)
 					{
-						HashSet<FileReference> ProjectFiles = new HashSet<FileReference>();
+						HashSet<FileReference> ProjectFiles = [];
 						foreach(DirectoryReference BaseDirectory in EnumerateBaseDirectories(Logger))
 						{
 							if(DirectoryLookupCache.DirectoryExists(BaseDirectory))
@@ -103,7 +103,7 @@ namespace UnrealBuildBase
 								{
 									// Ignore system directories (specifically for Mac, since temporary folders are created here)
 									string DirectoryName = SubDirectory.GetDirectoryName();
-									if (DirectoryName.StartsWith(".", StringComparison.Ordinal))
+									if (DirectoryName.StartsWith('.'))
 									{
 										continue;
 									}

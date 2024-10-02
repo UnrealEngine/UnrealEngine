@@ -371,7 +371,7 @@ namespace UnrealBuildBase
 		/// </summary>
 		public static void WriteDebugFileWithAllEnumeratedFiles(string OutFile)
 		{
-			SortedSet<string> AllFiles = new SortedSet<string>();
+			SortedSet<string> AllFiles = [];
 			foreach (DirectoryItem Item in DirectoryItem.LocationToItem.Values)
 			{
 				if (Item.Files != null)

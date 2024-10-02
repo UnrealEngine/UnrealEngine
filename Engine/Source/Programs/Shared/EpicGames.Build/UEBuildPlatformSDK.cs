@@ -11,7 +11,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
 using EpicGames.Core;
-using System.Runtime.InteropServices;
 
 namespace EpicGames.Core
 {
@@ -132,7 +131,7 @@ namespace EpicGames.Core
 
 
 		public UEBuildPlatformSDK PlatformSDK;
-		public List<SDKDescriptor> Sdks = new List<SDKDescriptor>();
+		public List<SDKDescriptor> Sdks = [];
 		public List<SDKDescriptor> FullSdks => Sdks.Where(x => String.Compare(x.Name, "AutoSdk", true) != 0).ToList();
 		public SDKDescriptor? AutoSdk => Sdks.FirstOrDefault(x => String.Compare(x.Name, "AutoSdk", true) == 0);
 
@@ -337,12 +336,12 @@ namespace EpicGames.Core
 				if (ParentManualSDKVersions == "__None")
 				{
 					// empty it out
-					CachedManualSDKVersions = new Dictionary<string, string>();
+					CachedManualSDKVersions = [];
 				}
 				else
 				{
 					Logger.LogInformation("Processing parent manual sdk: {SDKVersion}", ParentManualSDKVersions);
-					CachedManualSDKVersions = JsonSerializer.Deserialize<Dictionary<string, string>>(ParentManualSDKVersions) ?? new Dictionary<string, string>();
+					CachedManualSDKVersions = JsonSerializer.Deserialize<Dictionary<string, string>>(ParentManualSDKVersions) ?? [];
 				}
 			}
 			else
@@ -357,7 +356,7 @@ namespace EpicGames.Core
 					}
 				}
 
-				CachedManualSDKVersions = new Dictionary<string, string>();
+				CachedManualSDKVersions = [];
 
 				// if there was no parent, get the SDK version before we run AutoSDK to get the manual version
 				SDKCollection InstalledVersions = GetInstalledSDKVersions();
@@ -395,8 +394,7 @@ namespace EpicGames.Core
 			{
 				if (!TempSDKRegistry.TryGetValue(PlatformName, out SDK))
 				{
-					object[] parameter = new object[1];
-					parameter[0] = Log.Logger;
+					object[] parameter = [Log.Logger];
 					SDK = (UEBuildPlatformSDK)Activator.CreateInstance(typeof(T), parameter)!;
 					// by setting this to false, we don't require any of the RequiredVersions to exist, but if they do, they will be read
 					// this is useful on other platforms that 
@@ -412,7 +410,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Gets the set of all known SDKs
 		/// </summary>
-		public static UEBuildPlatformSDK[] AllPlatformSDKObjects => SDKRegistry.Values.ToArray();
+		public static UEBuildPlatformSDK[] AllPlatformSDKObjects => [.. SDKRegistry.Values];
 
 		// True if at least one platform has had its version changed from the standard SDK version, which means it may not be compatible with other projects
 		public static bool bHasAnySDKOverride = false;
@@ -421,7 +419,7 @@ namespace EpicGames.Core
 		public bool bHasSDKOverride = false;
 
 		// Contains a list of projects that had per-project SDK overrides, used for validating conflicting SDKs
-		public List<FileReference> ProjectsThatOverrodeSDK = new();
+		public List<FileReference> ProjectsThatOverrodeSDK = [];
 
 		// String name of the platform (will match an UnrealTargetPlatform)
 		public string? PlatformName;
@@ -659,7 +657,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public virtual string[] GetAllInstalledSDKVersions()
 		{
-			return new string[] { };
+			return [];
 		}
 		
 		/// <summary>
@@ -685,7 +683,7 @@ namespace EpicGames.Core
 			GetValidVersionRange(out string? MinVersion, out string? MaxVersion);
 			if (TryConvertVersionToInt(MinVersion, out ulong MinVersionInt, null) && TryConvertVersionToInt(MaxVersion, out ulong MaxVersionInt, null))
 			{
-				List<Tuple<ulong,ulong>> BannedSdkVersionRanges = new();
+				List<Tuple<ulong,ulong>> BannedSdkVersionRanges = [];
 				foreach (string SdkVersionPair in GetStringArrayFromConfig("BannedSdkVersions"))
 				{
 					string[] Versions = SdkVersionPair.Split("-");
@@ -937,7 +935,7 @@ namespace EpicGames.Core
 
 		#region Per-project SDK support
 
-		private static List<FileReference> ProjectsToCheckForSDKOverrides = new();
+		private static List<FileReference> ProjectsToCheckForSDKOverrides = [];
 		public static void InitializePerProjectSDKVersions(IEnumerable<FileReference> ProjectsToCheckForOverrides)
 		{
 			ProjectsToCheckForSDKOverrides = ProjectsToCheckForOverrides.ToList();
@@ -1035,12 +1033,12 @@ namespace EpicGames.Core
 		#region Private/Protected general functionality
 
 		// this is the SDK version that was set before activating AutoSDK, since AutoSDK may remove ability to retrieve the Manual SDK version
-		protected Dictionary<string, string> CachedManualSDKVersions = new Dictionary<string, string>();
-		private static Dictionary<string, UEBuildPlatformSDK> SDKRegistry = new Dictionary<string, UEBuildPlatformSDK>();
+		protected Dictionary<string, string> CachedManualSDKVersions = [];
+		private static Dictionary<string, UEBuildPlatformSDK> SDKRegistry = [];
 
 		// this map holds on to some temporary SDK objects that are generally used once and don't want to stick around, but they could be used multiple times, 
 		// like in MicrosoftPlatofrmSDK.Version.cs, if one of the versions is needed, C# will go construct every version, needing the SDK multiple times
-		private static Dictionary<string, UEBuildPlatformSDK> TempSDKRegistry = new Dictionary<string, UEBuildPlatformSDK>();
+		private static Dictionary<string, UEBuildPlatformSDK> TempSDKRegistry = [];
 
 		private SDKDescriptor? GetSDKVersionForHint(SDKCollection Collection, string? Hint)
 		{
@@ -1149,24 +1147,23 @@ namespace EpicGames.Core
 			}
 		}
 
+		static Lazy<JsonSerializerOptions>ProcessJsonFileOptions = new(() => new() {
+			AllowTrailingCommas = true,
+			ReadCommentHandling = JsonCommentHandling.Skip,
+		});
 		private void ProcessJsonFile(FileReference SDKConfigFile, Dictionary<string, string> VersionMap, Dictionary<string, string[]> VersionArrayMap)
 		{
 			string Contents = FileReference.ReadAllText(SDKConfigFile);
 
 			// load the json into a dictionary
-			JsonSerializerOptions Options = new()
-			{
-				AllowTrailingCommas = true,
-				ReadCommentHandling = JsonCommentHandling.Skip,
-			};
-			Dictionary<string, JsonElement>? LoadedDictionary = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Contents, Options);
+			Dictionary<string, JsonElement>? LoadedDictionary = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(Contents, ProcessJsonFileOptions.Value);
 			if (LoadedDictionary == null)
 			{
 				throw new Exception($"Failed to parse SDK version file '{SDKConfigFile}'");
 			}
 
 			// look for special key to chain to other - after processing everything else (we only add from the "parent" settings not already in the map)
-			List<string> Parents = new();
+			List<string> Parents = [];
 			foreach (string Key in LoadedDictionary.Keys)
 			{
 				JsonElement Obj = LoadedDictionary[Key];
@@ -1180,10 +1177,7 @@ namespace EpicGames.Core
 						Parents.Add(StringValue);
 					}
 					// add this key if it's not already in the (case-insensitive) dictionary 
-					else if (!VersionMap.ContainsKey(Key))
-					{
-						VersionMap.Add(Key, StringValue);
-					}
+					VersionMap.TryAdd(Key, StringValue);
 				}
 				else if (ArrayValue != null)
 				{
@@ -1293,7 +1287,7 @@ namespace EpicGames.Core
 		public VersionNumberRange[] GetVersionNumberRangeArrayFromConfig(string VersionName)
 		{
 			string[]? VersionRanges;
-			List<VersionNumberRange> Ranges = new();
+			List<VersionNumberRange> Ranges = [];
 			if (ConfigSDKVersionArrays.TryGetValue(GetHostSpecificVersionName(VersionName), out VersionRanges) || ConfigSDKVersionArrays.TryGetValue(VersionName, out VersionRanges))
 			{
 				foreach (string VersionRange in VersionRanges)
@@ -1306,7 +1300,7 @@ namespace EpicGames.Core
 				}
 			}
 
-			return Ranges.ToArray();
+			return [.. Ranges];
 		}
 
 		public string[] GetStringArrayFromConfig(string Name)
@@ -1317,7 +1311,7 @@ namespace EpicGames.Core
 				return Results;
 			}
 
-			return Array.Empty<string>();
+			return [];
 		}
 
 		#endregion
@@ -1662,7 +1656,7 @@ namespace EpicGames.Core
 			}
 
 			// write all environment modifications
-			if ( (EnvVarValues != null && EnvVarValues.Any()) || (PathRemoves != null && PathRemoves.Any()) || (PathAdds != null && PathAdds.Any()) )
+			if ( (EnvVarValues != null && EnvVarValues.Count > 0) || (PathRemoves != null && PathRemoves.Count > 0) || (PathAdds != null && PathAdds.Count > 0) )
 			{
 				string ManualSDKEnvironmentVarsPath = Path.Combine(Unreal.EngineDirectory.ToString(), "Intermediate", ManualSDKEnvironmentVarsFile);
 
@@ -1773,19 +1767,19 @@ namespace EpicGames.Core
 			}
 		}
 
-		static private string[] AutoSDKLevels = new string[]
-		{
+		static private string[] AutoSDKLevels =
+		[
 			"NONE",
 			"BUILD",
 			"PACKAGE",
 			"RUN",
 			"FULL",
-		};
+		];
 
 		private bool IsSDKLevelAtLeast(string Value, string ComparedTo)
 		{
-			int ValueIndex = AutoSDKLevels.FindIndex(x => x == Value.ToUpper());
-			int ComparedIndex = AutoSDKLevels.FindIndex(x => x == ComparedTo.ToUpper());
+			int ValueIndex = AutoSDKLevels.FindIndex(x => x.Equals(Value, StringComparison.OrdinalIgnoreCase));
+			int ComparedIndex = AutoSDKLevels.FindIndex(x => x.Equals(ComparedTo, StringComparison.OrdinalIgnoreCase));
 			if (ValueIndex < 0 || ComparedIndex < 0)
 			{
 				throw new Exception($"Passed in a bad value to IsSDKLevelAtLeast: {Value}, {ComparedTo}");
@@ -1799,7 +1793,7 @@ namespace EpicGames.Core
 			string PlatformName = Path.GetFileName(PlatformSDKRoot).ToUpper();
 
 			// parse the envvar
-			Dictionary<string, string> PlatformSpecificLevels = new Dictionary<string, string>();
+			Dictionary<string, string> PlatformSpecificLevels = [];
 			string? DetailedSettings = Environment.GetEnvironmentVariable("UE_AUTOSDK_SPECIFIC_LEVELS"); // "Android=PACKAGE;GDk=RuN;PS5=BUILD";
 			if (!String.IsNullOrEmpty(DetailedSettings) && DetailedSettings.Contains(PlatformName, StringComparison.InvariantCultureIgnoreCase))
 			{
@@ -1815,9 +1809,9 @@ namespace EpicGames.Core
 			}
 
 			string FinalAutoSDKLevel = "FULL";
-			if (PlatformSpecificLevels.ContainsKey(PlatformName))
+			if (PlatformSpecificLevels.TryGetValue(PlatformName, out string? value))
 			{
-				FinalAutoSDKLevel = PlatformSpecificLevels[PlatformName];
+				FinalAutoSDKLevel = value;
 			}
 			else
 			{
@@ -1927,11 +1921,11 @@ namespace EpicGames.Core
 			{
 				using (StreamReader Reader = new StreamReader(EnvVarFile))
 				{
-					List<string> PathAdds = new List<string>();
-					List<string> PathRemoves = new List<string>();
+					List<string> PathAdds = [];
+					List<string> PathRemoves = [];
 
-					List<string> EnvVarNames = new List<string>();
-					List<string> EnvVarValues = new List<string>();
+					List<string> EnvVarNames = [];
+					List<string> EnvVarValues = [];
 
 					bool bNeedsToWriteAutoSetupEnvVar = true;
 					String PlatformSetupEnvVar = GetPlatformAutoSDKSetupEnvVar();
@@ -1986,7 +1980,7 @@ namespace EpicGames.Core
 					// actually perform the PATH stripping / adding.
 					String? OrigPathVar = Environment.GetEnvironmentVariable("PATH");
 					String PathDelimiter = RuntimePlatform.IsWindows ? ";" : ":";
-					String[] PathVars = { };
+					String[] PathVars = [];
 					if (!String.IsNullOrEmpty(OrigPathVar))
 					{
 						PathVars = OrigPathVar.Split(PathDelimiter.ToCharArray());
@@ -1996,8 +1990,7 @@ namespace EpicGames.Core
 						Logger.LogDebug("Path environment variable is null during AutoSDK");
 					}
 
-					List<String> ModifiedPathVars = new List<string>();
-					ModifiedPathVars.AddRange(PathVars);
+					List<String> ModifiedPathVars = [.. PathVars];
 
 					// perform removes first, in case they overlap with any adds.
 					foreach (String PathRemove in PathRemoves)

@@ -13,7 +13,7 @@ namespace UnrealBuildBase
 	{
 		public string CommandName;
 
-		public List<string> Arguments = new List<string>();
+		public List<string> Arguments = [];
 
 		public CommandInfo(string CommandNameIn)
 		{
@@ -129,6 +129,6 @@ namespace UnrealBuildBase
 			return IgnoredGlobalParameters.Contains(Parameter);
 		}
 
-		public List<CommandInfo> CommandsToExecute = new List<CommandInfo>();
+		public List<CommandInfo> CommandsToExecute = [];
 	}
 }

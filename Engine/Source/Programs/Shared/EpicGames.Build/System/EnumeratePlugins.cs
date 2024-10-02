@@ -21,7 +21,7 @@ namespace UnrealBuildBase
 		/// Cache of all UBT plugins that have been built.  When generating projects, there is a good chance that a UBT project
 		/// might need to be rebuilt.
 		/// </summary>
-		static Dictionary<FileReference, FileReference> UbtPluginFileCache = new Dictionary<FileReference, FileReference>();
+		static Dictionary<FileReference, FileReference> UbtPluginFileCache = [];
 
 		/// <summary>
 		/// Invalidate cached plugin data so that we can pickup new things
@@ -40,8 +40,7 @@ namespace UnrealBuildBase
 		/// <returns>List of project files</returns>
 		public static IEnumerable<FileReference> EnumeratePlugins(FileReference? ProjectFile)
 		{
-			List<DirectoryReference> BaseDirs = new List<DirectoryReference>();
-			BaseDirs.AddRange(Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Plugins"));
+			List<DirectoryReference> BaseDirs = [.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Plugins")];
 			if(ProjectFile != null)
 			{
 				BaseDirs.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Plugins"));
@@ -58,7 +57,7 @@ namespace UnrealBuildBase
 		{
 			return PluginFileCache.GetOrAdd(ParentDirectory, _ =>
 			{
-				List<FileReference> FileNames = new List<FileReference>();
+				List<FileReference> FileNames = [];
 
 				DirectoryItem ParentDirectoryItem = DirectoryItem.GetItemByDirectoryReference(ParentDirectory);
 				if (ParentDirectoryItem.Exists)
@@ -70,7 +69,7 @@ namespace UnrealBuildBase
 				}
 
 				// Sort the filenames to ensure that the plugin order is deterministic; otherwise response files will change with each build.
-				FileNames = FileNames.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase).ToList();
+				FileNames = [.. FileNames.OrderBy(x => x.FullName, StringComparer.OrdinalIgnoreCase)];
 				return FileNames;
 			});
 		}
@@ -116,10 +115,12 @@ namespace UnrealBuildBase
 		/// <returns>The collection of UBT project files</returns>
 		public static List<FileReference> EnumerateUbtPlugins(FileReference? ProjectFile)
 		{
-			List<DirectoryReference> PluginDirectories = new List<DirectoryReference>();
-			PluginDirectories.AddRange(Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Build"));
-			PluginDirectories.AddRange(Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source"));
-			PluginDirectories.AddRange(Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Plugins"));
+			List<DirectoryReference> PluginDirectories =
+			[
+				.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Build"),
+				.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Source"),
+				.. Unreal.GetExtensionDirs(Unreal.EngineDirectory, "Plugins"),
+			];
 			if (ProjectFile != null)
 			{
 				PluginDirectories.AddRange(Unreal.GetExtensionDirs(ProjectFile.Directory, "Build"));
@@ -168,7 +169,7 @@ namespace UnrealBuildBase
 				}
 			}
 
-			Plugins = Built.Where(P => UbtPluginFileCache.ContainsKey(P)).Select(P => (P, UbtPluginFileCache[P])).OrderBy(X => X.P.FullName).ToArray();
+			Plugins = [.. Built.Where(P => UbtPluginFileCache.ContainsKey(P)).Select(P => (P, UbtPluginFileCache[P])).OrderBy(X => X.P.FullName)];
 			return bBuildSuccess;
 		}
 
@@ -184,7 +185,7 @@ namespace UnrealBuildBase
 		{
 			// Collect the work to be done
 			IEnumerable<FileReference>? ToBuild = null;
-			List<DirectoryReference> BaseDirectories = new();
+			List<DirectoryReference> BaseDirectories = [];
 			CompileScriptModule.BuildFlags BuildFlags = CompileScriptModule.BuildFlags.UseBuildRecords;
 			switch (PluginSet)
 			{

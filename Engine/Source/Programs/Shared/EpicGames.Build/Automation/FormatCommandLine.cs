@@ -49,7 +49,7 @@ namespace UnrealBuildBase
 
 			// If it does have a space, and it's formatted as an option (ie. -Something=), try to insert quotes after the equals character
 			int EqualsIdx = Argument.IndexOf('=');
-			if(Argument.StartsWith("-") && EqualsIdx != -1 && EqualsIdx < SpaceIdx)
+			if(Argument.StartsWith('-') && EqualsIdx != -1 && EqualsIdx < SpaceIdx)
 			{
 				return String.Format("{0}=\"{1}\"", Argument.Substring(0, EqualsIdx), Argument.Substring(EqualsIdx + 1));
 			}

@@ -12,9 +12,13 @@ using Microsoft.Win32;
 
 namespace UnrealBuildBase
 {
-	static public class ApplePlatformSDK
+	static public partial class ApplePlatformSDK
 	{
 		public static readonly string? InstalledSDKVersion = GetInstalledSDKVersion();
+
+		// 8 bits per component, with high getting extra from high 32
+		[GeneratedRegex(@"^(\d+).(\d+)(.(\d+))?(.(\d+))?(.(\d+))?$")]
+		private static partial Regex VersionToIntRegex();
 
 		public static bool TryConvertVersionToInt(string? StringValue, out ulong OutValue)
 		{
@@ -25,8 +29,7 @@ namespace UnrealBuildBase
 				return false;
 			}
 
-			// 8 bits per component, with high getting extra from high 32
-			Match Result = Regex.Match(StringValue, @"^(\d+).(\d+)(.(\d+))?(.(\d+))?(.(\d+))?$");
+			Match Result = VersionToIntRegex().Match(StringValue);
 			if (Result.Success)
 			{
 				OutValue = UInt64.Parse(Result.Groups[1].Value) << 24 | UInt64.Parse(Result.Groups[2].Value) << 16;

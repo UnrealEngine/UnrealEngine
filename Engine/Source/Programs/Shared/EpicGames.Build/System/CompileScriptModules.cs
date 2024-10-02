@@ -55,7 +55,7 @@ namespace UnrealBuildBase
 		class Hook : CsProjBuildHook
 		{
 			private ILogger Logger;
-			private Dictionary<string, DateTime> WriteTimes = new Dictionary<string, DateTime>();
+			private Dictionary<string, DateTime> WriteTimes = [];
 			private string BuildRecordDirectory;
 
 			public Hook(ILogger InLogger, Rules.RulesFileType InRulesFileType)
@@ -99,7 +99,7 @@ namespace UnrealBuildBase
 				CompileScriptModule.ValidateBuildRecordRecursively(BuildRecords, ProjectPath, this, Logger);
 			}
 
-			private static readonly char[] s_wildcardCharacters = { '*', '?' };
+			private static readonly char[] s_wildcardCharacters = ['*', '?'];
 			public bool HasWildcards(string FileSpec)
 			{
 				// Perf Note: Doing a [Last]IndexOfAny(...) is much faster than compiling a
@@ -159,17 +159,19 @@ namespace UnrealBuildBase
 			List<DirectoryReference> GameBuildDirectories = GetAdditionalBuildDirectories(GameDirectories);
 
 			// List of directories used to locate Intermediate/ScriptModules dirs for writing build records
-			List<DirectoryReference> BaseDirectories = new List<DirectoryReference>(1 + GameDirectories.Count + AdditionalDirectories.Count);
-			BaseDirectories.Add(Unreal.EngineDirectory);
-			BaseDirectories.AddRange(GameDirectories);
-			BaseDirectories.AddRange(AdditionalDirectories);
+			List<DirectoryReference> BaseDirectories =
+			[
+				Unreal.EngineDirectory,
+				.. GameDirectories,
+				.. AdditionalDirectories,
+			];
 			BaseDirectories = BaseDirectories.Distinct().ToList();
 
 			HashSet<FileReference> FoundProjects = new HashSet<FileReference>(
 				Rules.FindAllRulesSourceFiles(RulesFileType,
 				// Project scripts require source engine builds
-				GameFolders: Unreal.IsEngineInstalled() ? GameDirectories : new List<DirectoryReference>(), 
-				ForeignPlugins: null, AdditionalSearchPaths: AdditionalDirectories.Concat(GameBuildDirectories).ToList()));
+				GameFolders: Unreal.IsEngineInstalled() ? GameDirectories : [], 
+				ForeignPlugins: null, AdditionalSearchPaths: [.. AdditionalDirectories, .. GameBuildDirectories]));
 
 			BuildFlags BuildFlags = BuildFlags.None;
 			if (bForceCompile)
@@ -399,7 +401,7 @@ namespace UnrealBuildBase
 			bool bForceCompile, out bool bBuildSuccess, CsProjBuildHook Hook, IEnumerable<DirectoryReference> BaseDirectories,
 			IEnumerable<string>? DefineConstants, Action<int> OnBuildingProjects, ILogger Logger)
 		{
-			return CsProjBuilder.Build(FoundProjects, bForceCompile, out bBuildSuccess, Hook, BaseDirectories, DefineConstants ?? (Enumerable.Empty<string>()), OnBuildingProjects, Logger);
+			return CsProjBuilder.Build(FoundProjects, bForceCompile, out bBuildSuccess, Hook, BaseDirectories, DefineConstants ?? ([]), OnBuildingProjects, Logger);
 		}
 
 		/// <summary>
@@ -411,7 +413,7 @@ namespace UnrealBuildBase
 		/// <returns></returns>
 		static Dictionary<FileReference, CsProjBuildRecordEntry> LoadExistingBuildRecords(CsProjBuildHook Hook, IEnumerable<DirectoryReference> BaseDirectories, ILogger Logger)
         {
-			Dictionary<FileReference, CsProjBuildRecordEntry> LoadedBuildRecords = new Dictionary<FileReference, CsProjBuildRecordEntry>();
+			Dictionary<FileReference, CsProjBuildRecordEntry> LoadedBuildRecords = [];
 
 			foreach (DirectoryReference Directory in BaseDirectories)
 			{
@@ -463,28 +465,28 @@ namespace UnrealBuildBase
 			
 			// Files are grouped by ItemType (e.g. Compile, EmbeddedResource) to ensure that Exclude and
 			// Remove act as expected.
-			Dictionary<string, HashSet<string>> Files = new Dictionary<string, HashSet<string>>();
+			Dictionary<string, HashSet<string>> Files = [];
 			foreach (CsProjBuildRecord.Glob Glob in Globs)
 			{
 				HashSet<string>? TypedFiles;
 				if (!Files.TryGetValue(Glob.ItemType!, out TypedFiles))
 				{
-					TypedFiles = new HashSet<string>();
+					TypedFiles = [];
 					Files.Add(Glob.ItemType!, TypedFiles);
 				}
 
 				Matcher matcher = new Matcher();
-				if (Glob.Include?.Any() == true)
+				if (Glob.Include?.Count > 0)
 				{
 					matcher.AddIncludePatterns(Glob.Include);
 				}
-				if (Glob.Exclude?.Any() == true)
+				if (Glob.Exclude?.Count > 0)
 				{
 					matcher.AddExcludePatterns(Glob.Exclude);
 				}
 				TypedFiles.UnionWith(matcher.GetResultsInFullPath(ProjectDirectory.FullName).Select(x => Path.GetRelativePath(ProjectDirectory.FullName, x)));
 
-				if (Glob.Remove?.Any() == true)
+				if (Glob.Remove?.Count > 0)
 				{
 					// Matcher.Match() doesn't handle inconsistent path separators correctly - which is why globs
 					// are normalized when they are added to CsProjBuildRecord
@@ -675,7 +677,7 @@ namespace UnrealBuildBase
 
 		static List<DirectoryReference> GetGameDirectories(string? ScriptsForProjectFileName, ILogger Logger)
         {
-			List<DirectoryReference> GameDirectories = new List<DirectoryReference>();
+			List<DirectoryReference> GameDirectories = [];
 
 			if (String.IsNullOrEmpty(ScriptsForProjectFileName))
 			{
@@ -691,7 +693,7 @@ namespace UnrealBuildBase
         }
 
 		static List<DirectoryReference> GetAdditionalDirectories(List<string>? AdditionalScriptsFolders) =>
-			AdditionalScriptsFolders == null ? new List<DirectoryReference>() :
+			AdditionalScriptsFolders == null ? [] :
 				AdditionalScriptsFolders.Select(x => DirectoryReference.FindCorrectCase(new DirectoryReference(x))).ToList();
 
 		static List<DirectoryReference> GetAdditionalBuildDirectories(List<DirectoryReference> GameDirectories) =>
