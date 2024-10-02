@@ -264,11 +264,6 @@ namespace UE::PoseSearch
 
 void FMotionMatchingState::Reset(const FTransform& ComponentTransform)
 {
-	CurrentSearchResult.Reset();
-	// Set the elapsed time to INFINITY to trigger a search right away
-	ElapsedPoseSearchTime = std::numeric_limits<float>::infinity();
-	WantedPlayRate = 1.f;
-	
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	bJumpedToPose = false;
 	ComponentDeltaYaw = 0.f;
@@ -276,22 +271,21 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	AnimationDeltaYaw = 0.f;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	Reset();
+}
+
+void FMotionMatchingState::Reset()
+{
+	CurrentSearchResult.Reset();
+	// Set the elapsed time to INFINITY to trigger a search right away
+	ElapsedPoseSearchTime = std::numeric_limits<float>::infinity();
+	WantedPlayRate = 1.f;
 	PoseIndicesHistory.Reset();
 }
 
 void FMotionMatchingState::AdjustAssetTime(float AssetTime)
 {
 	CurrentSearchResult.Update(AssetTime);
-}
-
-void FMotionMatchingState::JumpToPose(const FAnimationUpdateContext& Context, const UE::PoseSearch::FSearchResult& Result, int32 MaxActiveBlends, float BlendTime)
-{
-	// Remember which pose and sequence we're playing from the database
-	CurrentSearchResult = Result;
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bJumpedToPose = true;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FVector FMotionMatchingState::GetEstimatedFutureRootMotionVelocity() const
@@ -569,11 +563,7 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	bool bDebugDrawQuery,
 	bool bDebugDrawCurResult)
 {
-	QUICK_SCOPE_CYCLE_COUNTER(STAT_PoseSearch_Update);
-
 	using namespace UE::PoseSearch;
-
-	check(Context.AnimInstanceProxy);
 
 	if (Databases.IsEmpty())
 	{
@@ -582,17 +572,45 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 			LOCTEXT("NoDatabases", "No database assets provided for motion matching."));
 		return;
 	}
-	
-	const float DeltaTime = Context.GetDeltaTime();
+
 	const IPoseHistory* PoseHistory = nullptr;
-	if (FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
+	if (const FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
 	{
 		PoseHistory = &PoseHistoryProvider->GetPoseHistory();
 	}
 
+	check(Context.AnimInstanceProxy);
+	UpdateMotionMatchingState(Context.AnimInstanceProxy->GetAnimInstanceObject(), PoseHistory, Databases, Context.GetDeltaTime(),
+		PoseJumpThresholdTime, PoseReselectHistory, bShouldSearch ? SearchThrottleTime : UE_BIG_NUMBER, PlayRate, InOutMotionMatchingState,
+		InterruptMode, bShouldUseCachedChannelData, bDebugDrawQuery, bDebugDrawCurResult);
+}
+
+void UPoseSearchLibrary::UpdateMotionMatchingState(
+	const UObject* AnimContext,
+	const UE::PoseSearch::IPoseHistory* PoseHistory,
+	const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases,
+	float DeltaTime,
+	const FFloatInterval& PoseJumpThresholdTime,
+	float PoseReselectHistory,
+	float SearchThrottleTime,
+	const FFloatInterval& PlayRate,
+	FMotionMatchingState& InOutMotionMatchingState,
+	EPoseSearchInterruptMode InterruptMode,
+	bool bShouldUseCachedChannelData,
+	bool bDebugDrawQuery,
+	bool bDebugDrawCurResult)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_PoseSearch_Update);
+
+	using namespace UE::PoseSearch;
+
+	if (Databases.IsEmpty())
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("No database assets provided for motion matching"));
+		return;
+	}
+
 	FMemMark Mark(FMemStack::Get());
-	const UAnimInstance* AnimInstance = Cast<const UAnimInstance>(Context.AnimInstanceProxy->GetAnimInstanceObject());
-	check(AnimInstance);
 
 	const UPoseSearchDatabase* CurrentResultDatabase = InOutMotionMatchingState.CurrentSearchResult.Database.Get();
 	if (IsInvalidatingContinuingPose(InterruptMode, CurrentResultDatabase, Databases))
@@ -601,12 +619,12 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 	}
 
 	FSearchContext SearchContext(0.f, &InOutMotionMatchingState.PoseIndicesHistory, InOutMotionMatchingState.CurrentSearchResult, PoseJumpThresholdTime);
-	SearchContext.AddRole(DefaultRole, AnimInstance, PoseHistory);
+	SearchContext.AddRole(DefaultRole, AnimContext, PoseHistory);
 
 	const bool bCanAdvance = InOutMotionMatchingState.CurrentSearchResult.CanAdvance(DeltaTime);
 
 	// If we can't advance or enough time has elapsed since the last pose jump then search
-	const bool bSearch = !bCanAdvance || (bShouldSearch && (InOutMotionMatchingState.ElapsedPoseSearchTime >= SearchThrottleTime));
+	const bool bSearch = !bCanAdvance || (InOutMotionMatchingState.ElapsedPoseSearchTime >= SearchThrottleTime);
 	if (bSearch)
 	{
 		InOutMotionMatchingState.ElapsedPoseSearchTime = 0.f;

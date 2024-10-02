@@ -38,7 +38,9 @@ void FAnimNode_MotionMatching::Initialize_AnyThread(const FAnimationInitializeCo
 	GetEvaluateGraphExposedInputs().Execute(Context);
 
 	FAnimNode_BlendStack_Standalone::Initialize_AnyThread(Context);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	MotionMatchingState.Reset(Context.AnimInstanceProxy->GetComponentTransform());
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FAnimNode_MotionMatching::Evaluate_AnyThread(FPoseContext& Output)
@@ -96,6 +98,8 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 
 	using namespace UE::PoseSearch;
 
+	check(Context.AnimInstanceProxy);
+
 	GetEvaluateGraphExposedInputs().Execute(Context);
 
 	bool bNeedsReset =
@@ -118,7 +122,9 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	// If we just became relevant and haven't been initialized yet, then reset motion matching state, otherwise update the asset time using the player node.
 	if (bNeedsReset)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		MotionMatchingState.Reset(Context.AnimInstanceProxy->GetComponentTransform());
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FAnimNode_BlendStack_Standalone::Reset();
 	}
 	else
@@ -163,25 +169,40 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 	}
 #endif // ENABLE_ANIM_DEBUG
 
-	// Execute core motion matching algorithm
-	UPoseSearchLibrary::UpdateMotionMatchingState(
-		Context,
-		DatabasesToSearch,
-		BlendTime,
-		MaxActiveBlends,
-		PoseJumpThresholdTime,
-		PoseReselectHistory,
-		SearchThrottleTime,
-		PlayRate,
-		MotionMatchingState,
-		NextUpdateInterruptMode,
-		bShouldSearch,
-		bShouldUseCachedChannelData
-		#if ENABLE_ANIM_DEBUG
-		, CVarAnimNodeMotionMatchingDrawQuery.GetValueOnAnyThread()
-		, CVarAnimNodeMotionMatchingDrawCurResult.GetValueOnAnyThread()
-		#endif // ENABLE_ANIM_DEBUG
-	);
+	if (DatabasesToSearch.IsEmpty())
+	{
+		Context.LogMessage(
+			EMessageSeverity::Error,
+			LOCTEXT("NoDatabases", "No database assets provided for motion matching."));
+	}
+	else
+	{
+		const float DeltaTime = Context.GetDeltaTime();
+
+		const IPoseHistory* PoseHistory = nullptr;
+		if (const FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
+		{
+			PoseHistory = &PoseHistoryProvider->GetPoseHistory();
+		}
+
+		UPoseSearchLibrary::UpdateMotionMatchingState(
+			Context.AnimInstanceProxy->GetAnimInstanceObject(),
+			PoseHistory,
+			DatabasesToSearch,
+			Context.GetDeltaTime(),
+			PoseJumpThresholdTime,
+			PoseReselectHistory,
+			bShouldSearch ? SearchThrottleTime : UE_BIG_NUMBER,
+			PlayRate,
+			MotionMatchingState,
+			NextUpdateInterruptMode,
+			bShouldUseCachedChannelData
+#if ENABLE_ANIM_DEBUG
+			, CVarAnimNodeMotionMatchingDrawQuery.GetValueOnAnyThread()
+			, CVarAnimNodeMotionMatchingDrawCurResult.GetValueOnAnyThread()
+#endif // ENABLE_ANIM_DEBUG
+		);
+	}
 
 	const bool bJumpToPose = MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
 

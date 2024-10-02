@@ -23,6 +23,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	FName EntryPoint;
 
 	// @todo: support array of databases
+	// @todo: perhaps support databases AND choosers to be able to access chooser metadata =);>
 	// database to search from
 	UPROPERTY(EditAnywhere, Category = "Default")
 	TObjectPtr<const UObject> Database;
@@ -30,12 +31,50 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FAlphaBlendArgs BlendArguments;
 
+	// Don't jump to poses of the same segment that are within the interval this many seconds away from the continuing pose.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
+	FFloatInterval PoseJumpThresholdTime = FFloatInterval(0.f, 0.f);
+
+	// Prevent re-selection of poses that have been selected previously within this much time (in seconds) in the past. This is across all animation segments that have been selected within this time range.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault, ClampMin = "0"))
+	float PoseReselectHistory = 0.3f;
+	
+	// If set to false, the motion matching node will perform a search only if the continuing pose is invalid. This is useful if you want to stagger searches of different nodes for performance reasons
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
+	bool bShouldSearch = true;
+
+	// Minimum amount of time to wait between searching for a new pose segment. It allows users to define how often the system searches, default for locomotion is searching every update, but you may only want to search once for other situations, like jump.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault, ClampMin="0"))
+	float SearchThrottleTime = 0.f;
+
+	// Effective range of play rate that can be applied to the animations to account for discrepancies in estimated velocity between the movement model and the animation.
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault, ClampMin = "0.2", ClampMax = "3.0", UIMin = "0.2", UIMax = "3.0"))
+	FFloatInterval PlayRate = FFloatInterval(1.f, 1.f);
+
+	// If set to true, the search of multiple databases with different schemas will try to share pose features data calculated during query build
+	// the idea is to be able to share as much as possible the continuing pose features vector across different schemas (and potentially improve performances)
+	// defaulted to false to preserve behavior backward compatibility
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
+	bool bShouldUseCachedChannelData = false;
+
+	// @todo: should this be in FMotionMatchingState?
+	UPROPERTY(EditAnywhere, Category = Settings, meta = (PinHiddenByDefault))
+	// Applied EPoseSearchInterruptMode on the next update that controls the continuing pose search eveluation. This is set back to EPoseSearchInterruptMode::DoNotInterrupt after each update.
+	EPoseSearchInterruptMode NextUpdateInterruptMode = EPoseSearchInterruptMode::DoNotInterrupt;
+
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(AnimationGraph) \
 		GeneratorMacro(EntryPoint) \
 		GeneratorMacro(Database) \
 		GeneratorMacro(BlendArguments) \
+		GeneratorMacro(PoseJumpThresholdTime) \
+		GeneratorMacro(PoseReselectHistory) \
+		GeneratorMacro(bShouldSearch) \
+		GeneratorMacro(SearchThrottleTime) \
+		GeneratorMacro(PlayRate) \
+		GeneratorMacro(bShouldUseCachedChannelData) \
+		GeneratorMacro(NextUpdateInterruptMode) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FMotionMatchingTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
@@ -52,6 +91,7 @@ struct FMotionMatchingTrait : FAdditiveTrait, IUpdate
 		
 	struct FInstanceData : FTrait::FInstanceData
 	{
+		FMotionMatchingState MotionMatchingState;
 	};
 
 	// IUpdate impl

@@ -47,16 +47,16 @@ struct FMotionMatchingState
 {
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Reset the state to a default state using the current Database
+	UE_DEPRECATED(5.6, "Use other Reset signatures instead")
 	void Reset(const FTransform& ComponentTransform);
+
+	// Reset the state to a default state using the current Database
+	POSESEARCH_API void Reset();
 
 	// Attempts to set the internal state to match the provided asset time including updating the internal DbPoseIdx. 
 	// If the provided asset time is out of bounds for the currently playing asset then this function will reset the 
 	// state back to the default state.
-	void AdjustAssetTime(float AssetTime);
-
-	// Internally stores the 'jump' to a new pose/sequence index and asset time for evaluation
-	UE_DEPRECATED(5.6, "Set the CurrentSearchResult directly if needed, since bJumpedToPose has already been deprecated")
-	void JumpToPose(const FAnimationUpdateContext& Context, const UE::PoseSearch::FSearchResult& Result, int32 MaxActiveBlends, float BlendTime);
+	POSESEARCH_API void AdjustAssetTime(float AssetTime);
 
 	void UpdateWantedPlayRate(const UE::PoseSearch::FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier);
 
@@ -190,20 +190,36 @@ public:
 	/**
 	* Implementation of the core motion matching algorithm
 	*
-	* @param Context						Input animation update context providing access to the proxy and delta time
+	* @param AnimContext					Input animation context, either UAnimInstance or UAnimNextComponent
+	* @param PoseHistory					Input IPoseHistory, used to gather historical information about trajectory and bone transforms
 	* @param Databases						Input array of databases to search
-	* @param BlendTime						Input time in seconds to blend out to the new pose. Uses either inertial blending, requiring an Inertialization node after this node, or the internal blend stack, if MaxActiveBlends is greater than zero.
-	* @param MaxActiveBlends				Input number of max active animation segments being blended together in the blend stack. If MaxActiveBlends is zero then the blend stack is disabled.
+	* @param DeltaTime						Input DeltaTime
 	* @param PoseJumpThresholdTime			Input don't jump to poses of the same segment that are within the interval this many seconds away from the continuing pose.
 	* @param PoseReselectHistory			Input prevent re-selection of poses that have been selected previously within this much time (in seconds) in the past. This is across all animation segments that have been selected within this time range.
 	* @param SearchThrottleTime				Input minimum amount of time to wait between searching for a new pose segment. It allows users to define how often the system searches, default for locomotion is searching every update, but you may only want to search once for other situations, like jump.
 	* @param PlayRate						Input effective range of play rate that can be applied to the animations to account for discrepancies in estimated velocity between the movement modeland the animation.
 	* @param InOutMotionMatchingState		Input/Output encapsulated motion matching algorithm and state
 	* @param InterruptMode					Input continuing pose search interrupt mode
-	* @param bShouldSearch					Input if false search will happen only if there's no valid continuing pose
+	* @param bShouldUseCachedChannelData	Input if true, motion matching will try to reuse the continuing pose channels features across multiple schemas without querying the pose history
 	* @param bDebugDrawQuery				Input draw the composed query if valid
 	* @param bDebugDrawCurResult			Input draw the current result if valid
 	*/
+	static void UpdateMotionMatchingState(
+		const UObject* AnimContext,
+		const UE::PoseSearch::IPoseHistory* PoseHistory,
+		const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases,
+		float DeltaTime,
+		const FFloatInterval& PoseJumpThresholdTime,
+		float PoseReselectHistory,
+		float SearchThrottleTime,
+		const FFloatInterval& PlayRate,
+		FMotionMatchingState& InOutMotionMatchingState,
+		EPoseSearchInterruptMode InterruptMode,
+		bool bShouldUseCachedChannelData,
+		bool bDebugDrawQuery = false,
+		bool bDebugDrawCurResult = false);
+
+	UE_DEPRECATED(5.6, "Use other UpdateMotionMatchingState signatures instead")
 	static void UpdateMotionMatchingState(
 		const FAnimationUpdateContext& Context,
 		const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases,

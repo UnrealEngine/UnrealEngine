@@ -6,6 +6,7 @@
 #include "IPoseHistory.h"
 #include "PlayAnim/PlayAnimRequest.h"
 #include "PoseSearch/PoseSearchDatabase.h"
+#include "PoseSearch/PoseSearchDerivedData.h"
 #include "TraitInterfaces/IBlendStack.h"
 
 namespace UE::AnimNext
@@ -28,88 +29,133 @@ namespace UE::AnimNext
 		TTraitBinding<IBlendStack> BlendStackBinding;
 		if (!Binding.GetStackInterface(BlendStackBinding))
 		{
-			// @todo: LOG badness
+			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing IBlendStack"));
 			return;
 		}
 
 		TTraitBinding<IPoseHistory> PoseHistoryTrait;
 		if (!Binding.GetStackInterface(PoseHistoryTrait))
 		{
-			// @todo: LOG badness
+			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing IPoseHistory"));
+			return;
+		}
+
+		TTraitBinding<ITimeline> TimelineTrait;
+		if (!Binding.GetStackInterface(TimelineTrait))
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing ITimeline"));
 			return;
 		}
 
 		const UE::PoseSearch::IPoseHistory* PoseHistory = PoseHistoryTrait.GetPoseHistory(Context);
 		if (!PoseHistory)
 		{
-			// @todo: LOG badness
+			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, missing IPoseHistory"));
 			return;
 		}
 
 		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 		check(SharedData);
 
-		//FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		//check(InstanceData);
+		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		check(InstanceData);
+		FMotionMatchingState& MotionMatchingState = InstanceData->MotionMatchingState;
 
-		TArray<const UObject*> AssetsToSearch;
-		if (const UObject* DataBaseToSearch = SharedData->GetDatabase(Binding))
+		bool bNeedsReset = false;
+#if WITH_EDITOR
+		if (EAsyncBuildIndexResult::Success != FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(MotionMatchingState.CurrentSearchResult.Database.Get(), ERequestAsyncBuildFlag::ContinueRequest))
 		{
-			AssetsToSearch.Add(DataBaseToSearch);
+			bNeedsReset = true;
+		}
+		// in case this node is not updated, and MotionMatchingState.CurrentSearchResult.Database gets modified, we could end up with CurrentSearchResult being out of synch with the updated database, so we need to reset the state
+		else if (MotionMatchingState.CurrentSearchResult.IsValid() && MotionMatchingState.CurrentSearchResult.PoseIdx >= MotionMatchingState.CurrentSearchResult.Database->GetSearchIndex().GetNumPoses())
+		{
+			bNeedsReset = true;
+		}
+	#endif // WITH_EDITOR
+
+		// If we just became relevant and haven't been initialized yet, then reset motion matching state, otherwise update the asset time using the player node.
+		if (bNeedsReset)
+		{
+			MotionMatchingState.Reset();
+			
+			// @todo: implement me!
+			//BlendStackBinding.ResetBlendStack();
+		}
+		else
+		{
+			// We adjust the motion matching state asset time to the current player node's asset time. This is done 
+			// because the player node may have ticked more or less time than we expected due to variable dt or the 
+			// dynamic playback rate adjustment and as such the motion matching state does not update by itself
+			const FTimelineProgress TimelineProgress = TimelineTrait.GetProgress(Context);
+			MotionMatchingState.AdjustAssetTime(TimelineProgress.GetPosition());
 		}
 
-		if (AssetsToSearch.IsEmpty())
+		TArray<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch;
+		if (const UPoseSearchDatabase* DataBase = Cast<UPoseSearchDatabase>(SharedData->GetDatabase(Binding)))
 		{
-			// @todo: LOG badness
-			return;
+			DatabasesToSearch.Add(DataBase);
 		}
 
-		IBlendStack::FGraphRequestPtr ActiveGraphRequest;
-		BlendStackBinding.GetActiveGraph(Context, ActiveGraphRequest);
-
-		FPoseSearchContinuingProperties ContinuingProperties;
-		if (ActiveGraphRequest)
+		if (DatabasesToSearch.IsEmpty())
 		{
-			check(ActiveGraphRequest->AnimationGraph);
+			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, No database assets provided for motion matching."));
+		}
+		else
+		{
+			// code snippet on how to retrieve the currently playing animation from the blendstack via FAnimNextPlayAnimPayload
+			
+			//IBlendStack::FGraphRequestPtr ActiveGraphRequest;
+			//BlendStackBinding.GetActiveGraph(Context, ActiveGraphRequest);
 
-			for (const FInstancedStruct& Payload : ActiveGraphRequest->Payloads)
+			//FPoseSearchContinuingProperties ContinuingProperties;
+			//if (ActiveGraphRequest)
+			//{
+			//	check(ActiveGraphRequest->AnimationGraph);
+
+			//	for (const FInstancedStruct& Payload : ActiveGraphRequest->Payloads)
+			//	{
+			//		if (const FAnimNextPlayAnimPayload* PlayAnimPayload = Payload.GetPtr<FAnimNextPlayAnimPayload>())
+			//		{
+			//			ContinuingProperties.PlayingAsset = PlayAnimPayload->AnimationObject;
+			//			break;
+			//		}
+			//	}
+			//}
+
+			const float DeltaTime = TraitState.GetDeltaTime();
+			const UObject* AnimContext = nullptr;
+			if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 			{
-				if (const FAnimNextPlayAnimPayload* PlayAnimPayload = Payload.GetPtr<FAnimNextPlayAnimPayload>())
-				{
-					ContinuingProperties.PlayingAsset = PlayAnimPayload->AnimationObject;
-
-					// it'd be nice to be able to have the value from the boud payload instead of having to ask to the ITimeline
-					// ContinuingProperties.PlayingAssetAccumulatedTime = PlayAnimPayload->StartPosition;
-					
-					TTraitBinding<ITimeline> TimelineTrait;
-					if (Binding.GetStackInterface(TimelineTrait))
-					{
-						const FTimelineProgress TimelineProgress = TimelineTrait.GetProgress(Context);
-						ContinuingProperties.PlayingAssetAccumulatedTime = TimelineProgress.GetPosition();
-					}
-
-					break;
-				}
+				AnimContext = ModuleInstance->Object;
 			}
+
+			UPoseSearchLibrary::UpdateMotionMatchingState(
+				AnimContext,
+				PoseHistory,
+				DatabasesToSearch,
+				DeltaTime,
+				SharedData->GetPoseJumpThresholdTime(Binding),
+				SharedData->GetPoseReselectHistory(Binding),
+				SharedData->GetbShouldSearch(Binding) ? SharedData->GetSearchThrottleTime(Binding) : UE_BIG_NUMBER,
+				SharedData->GetPlayRate(Binding),
+				MotionMatchingState,
+				SharedData->GetNextUpdateInterruptMode(Binding),
+				SharedData->GetbShouldUseCachedChannelData(Binding)
+				// @todo: add debug drawing suport
+//#if ENABLE_ANIM_DEBUG
+//				, CVarAnimNodeMotionMatchingDrawQuery.GetValueOnAnyThread()
+//				, CVarAnimNodeMotionMatchingDrawCurResult.GetValueOnAnyThread()
+//#endif // ENABLE_ANIM_DEBUG
+			);
 		}
 
-		const UObject* AnimContext = nullptr;
-		if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
+		const bool bJumpToPose = MotionMatchingState.CurrentSearchResult.IsValid() && !MotionMatchingState.CurrentSearchResult.bIsContinuingPoseSearch;
+		if (bJumpToPose)
 		{
-			AnimContext = ModuleInstance->Object;
-		}
-
-		const TArrayView<const UObject*> AnimContexts = MakeArrayView(&AnimContext, 1);
-		const TArrayView<const FRole> Roles = MakeArrayView(&DefaultRole, 1);
-		const TArrayView<const UE::PoseSearch::IPoseHistory*> PoseHistories = MakeArrayView(&PoseHistory, 1);
-		const FPoseSearchFutureProperties FutureProperties;
-
-		const FSearchResult SearchResult = UPoseSearchLibrary::MotionMatch(AnimContexts, Roles, PoseHistories,  AssetsToSearch, ContinuingProperties, FutureProperties);
-		if (!SearchResult.bIsContinuingPoseSearch)
-		{
-			if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = SearchResult.GetSearchIndexAsset())
+			if (const UE::PoseSearch::FSearchIndexAsset* SearchIndexAsset = MotionMatchingState.CurrentSearchResult.GetSearchIndexAsset())
 			{
-				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = SearchResult.Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
+				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = MotionMatchingState.CurrentSearchResult.Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 				{
 					if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(DatabaseAnimationAssetBase->GetAnimationAsset()))
 					{
@@ -122,7 +168,7 @@ namespace UE::AnimNext
 						FAnimNextPlayAnimPayload& NewPlayAnimPayload = NewPayload.GetMutable<FAnimNextPlayAnimPayload>();
 						NewPlayAnimPayload.AnimationObject = AnimSequence;
 						NewPlayAnimPayload.PlayRate = 1.f;
-						NewPlayAnimPayload.StartPosition = SearchResult.AssetTime;
+						NewPlayAnimPayload.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
 						NewPlayAnimPayload.IsLooping = SearchIndexAsset->IsLooping();
 
 						BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));

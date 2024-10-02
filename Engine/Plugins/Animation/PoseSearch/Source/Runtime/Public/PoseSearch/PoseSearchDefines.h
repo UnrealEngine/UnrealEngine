@@ -19,7 +19,7 @@ constexpr EParallelForFlags ParallelForFlags = EParallelForFlags::ForceSingleThr
 constexpr EParallelForFlags ParallelForFlags = EParallelForFlags::None;
 #endif // UE_POSE_SEARCH_FORCE_SINGLE_THREAD
 
-DECLARE_LOG_CATEGORY_EXTERN(LogPoseSearch, Log, All);
+POSESEARCH_API DECLARE_LOG_CATEGORY_EXTERN(LogPoseSearch, Log, All);
 
 namespace UE::PoseSearch
 {
