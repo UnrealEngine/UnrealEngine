@@ -107,81 +107,6 @@ void CreateChildProcessFilePath(const FGuid& Id, FStringView Extension, FStringB
 	CreateChildProcessFilePath(WriteToString<40>(Id), Extension, OutPath);
 }
 
-
-/**
- * This class can be used to prevent log messages from other systems being logged with the Display verbosity.
- * In practical terms this means as long as the class is alive, only LogVirtualizationTool messages will
- * be logged to the display meaning the user will have less information to deal with.
- */
-class FOverrideOutputDevice final : public FFeedbackContextAnsi
-{
-public:
-	FOverrideOutputDevice()
-	{
-		OriginalLog = GWarn;
-		GWarn = this;
-	}
-
-	virtual ~FOverrideOutputDevice()
-	{
-		GWarn = OriginalLog;
-	}
-
-	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
-	{
-		Serialize(V, Verbosity, Category, -1.0);
-	}
-
-	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category, double Time) override
-	{
-#if !NO_LOGGING
-		if (ShouldFilterMessage(Verbosity, Category))
-		{
-			Verbosity = ELogVerbosity::Log;
-		}
-#endif // !NO_LOGGING
-
-		FFeedbackContextAnsi::Serialize(V, Verbosity, Category, Time);
-	}
-
-	virtual void SerializeRecord(const UE::FLogRecord& Record) override
-	{
-#if !NO_LOGGING
-		if (ShouldFilterMessage(Record.GetVerbosity(), Record.GetCategory()))
-		{
-			UE::FLogRecord LocalRecord = Record;
-			LocalRecord.SetVerbosity(ELogVerbosity::Log);
-			return FFeedbackContextAnsi::SerializeRecord(LocalRecord);
-		}
-#endif // !NO_LOGGING
-
-		FFeedbackContextAnsi::SerializeRecord(Record);
-	}
-
-private:
-
-	bool ShouldFilterMessage(ELogVerbosity::Type Verbosity, const FName& Category)
-	{
-#if !NO_LOGGING
-		// We only want 'LogVirtualizationTool' messages in display
-		if (Verbosity == ELogVerbosity::Display && Category != LogVirtualizationTool.GetCategoryName())
-		{
-			return true;
-		}
-
-		// Suppress errors from our reporting systems
-		if (Verbosity == ELogVerbosity::Error && Category == LogOutputDevice.GetCategoryName())
-		{
-			return true;
-		}
-#endif //  !NO_LOGGING
-
-		return false;
-	}
-
-	FFeedbackContext* OriginalLog;
-};
-
 } // namespace
 
 namespace UE::Virtualization
@@ -447,13 +372,7 @@ EInitResult FUnrealVirtualizationToolApp::TryParseGlobalOptions(const TCHAR* Cmd
 
 	if (FParse::Param(CmdLine, TEXT("MinimalLogging")))
 	{
-		OutputDeviceOverride = MakeUnique<FOverrideOutputDevice>();
-
-		AddGlobalOption(TEXT("-MinimalLogging"));	
-	}
-	else
-	{
-		OutputDeviceOverride.Reset();
+		AddGlobalOption(TEXT("-MinimalLogging"));
 	}
 
 	// Now add commandline switches used in UnrealVirtualizationToolMain (probably should be doing this setup work there)

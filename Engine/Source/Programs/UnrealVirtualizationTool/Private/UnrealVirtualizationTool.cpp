@@ -7,9 +7,45 @@
 #include "RequiredProgramMainCPPInclude.h"
 #include "UnrealVirtualizationToolApp.h"
 
+#include "OverrideOutputDevice.h"
+
 IMPLEMENT_APPLICATION(UnrealVirtualizationTool, "UnrealVirtualizationTool");
 
 DEFINE_LOG_CATEGORY(LogVirtualizationTool);
+
+/**
+ * Used to search the raw command line to see if it contains a specific switch.
+ * This is the same as calling FParse::Param(FCommandLine::Get(), Switch) except
+ * it will work before FCommandLine has initialized.
+ * 
+ * Note that like the example code above we expect the caller to omit the '-'
+ * character from the switch being searched for.
+ * For example if the user is searching for '-Example' we would expect them to
+ * call this function with TEXT("Example").
+ * 
+ * @param Switch The command line switch to search for
+ * @param ArgC The number of args provided
+ * @param ArgV An array of args provided
+ * 
+ * @return True if the requested switch was found, otherwise false.
+ */
+static bool DoesSwitchExist(FStringView Switch, int32 ArgC, TCHAR* ArgV[])
+{
+	// Skip the first arg as it will just be the path of the exe ( see BuildFromArgVImpl)
+	for (int32 Index = 1; Index < ArgC; ++Index)
+	{
+		// Skip the first character of each arg as each switch should start with '-'
+		FStringView Arg(ArgV[Index]);
+		Arg.RightChopInline(1);
+
+		if (Switch == Arg)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
 
 int32 UnrealVirtualizationToolMain(int32 ArgC, TCHAR* ArgV[])
 {
@@ -19,6 +55,12 @@ int32 UnrealVirtualizationToolMain(int32 ArgC, TCHAR* ArgV[])
 
 	// Allows this program to accept a project argument on the commandline and use project-specific config
 	UE::ProjectUtilities::ParseProjectDirFromCommandline(ArgC, ArgV);
+
+	TUniquePtr<UE::FOverrideOutputDevice> OutputDeviceOverride;
+	if (DoesSwitchExist(TEXTVIEW("MinimalLogging"), ArgC, ArgV))
+	{
+		OutputDeviceOverride = MakeUnique<UE::FOverrideOutputDevice>();
+	}
 
 	GEngineLoop.PreInit(ArgC, ArgV);
 	check(GConfig && GConfig->IsReadyForUse());
