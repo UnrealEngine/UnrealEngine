@@ -515,21 +515,6 @@ void FVirtualTextureConversionWorker::FilterList(int32 SizeThreshold)
 	FindAllTexturesAndMaterials(Materials, Functions, Textures);
 }
 
-static void MarkTextureExpressionModified(UMaterialExpressionTextureBase* Expression)
-{
-	FPropertyChangedEvent SamplerTypeChangeEvent(UMaterialExpressionTextureBase::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMaterialExpressionTextureBase, SamplerType)));
-	FPropertyChangedEvent TextureChangeEvent(UMaterialExpressionTextureBase::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMaterialExpressionTextureBase, Texture)));
-
-	Expression->Modify();
-
-	// Nofity that we changed SamplerType
-	Expression->PostEditChangeProperty(SamplerTypeChangeEvent);
-
-	// Also notify that we changed Texture (technically didn't modify this property)
-	// This way code in FMaterialExpressionTextureBaseDetails will see the event, and refresh the list of valid sampler types for the updated texture
-	Expression->PostEditChangeProperty(TextureChangeEvent);
-}
-
 void FVirtualTextureConversionWorker::DoConvert()
 {
 	const bool bVirtualTextureEnable = !bConvertBackward;
@@ -594,10 +579,9 @@ void FVirtualTextureConversionWorker::DoConvert()
 
 				if (TextureToUpdate->VirtualTextureStreaming != bVirtualTextureEnable)
 				{
-					FPropertyChangedEvent PropertyChangeEvent(UTexture::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UTexture, VirtualTextureStreaming)));
-					TextureToUpdate->Modify();
+					TextureToUpdate->PreEditChange(nullptr);
 					TextureToUpdate->VirtualTextureStreaming = bVirtualTextureEnable;
-					TextureToUpdate->PostEditChangeProperty(PropertyChangeEvent);
+					TextureToUpdate->PostEditChange();
 				}
 			}
 		}
@@ -605,10 +589,12 @@ void FVirtualTextureConversionWorker::DoConvert()
 
 	SlowTask.EnterProgressFrame();
 	{
-		FScopedSlowTask MaterialTask(static_cast<float>(Materials.Num() + Functions.Num()), LOCTEXT("ConvertToVT_Progress_MaterialTask", "Updating materials..."));
-		FMaterialUpdateContext UpdateContext;
+		FScopedSlowTask MaterialTask(static_cast<float>((Materials.Num() + Functions.Num()) * 2), LOCTEXT("ConvertToVT_Progress_MaterialTask", "Updating materials..."));
 
-		TMap<UMaterialFunctionInterface*, TArray<UMaterial*>> FunctionToMaterialMap;
+		TArray<UMaterial*> ModifiedMaterials;
+		ModifiedMaterials.Reserve(Materials.Num());
+		TArray<UMaterialFunctionInterface*> ModifiedMaterialFunctions;
+		ModifiedMaterialFunctions.Reserve(Functions.Num());
 
 		for (UMaterial *Mat : Materials)
 		{
@@ -650,30 +636,25 @@ void FVirtualTextureConversionWorker::DoConvert()
 						}
 						if (TextureCopy != nullptr || OldType != TexExpr->SamplerType)
 						{
-							MarkTextureExpressionModified(TexExpr);
+							TexExpr->Modify();
 							MatModified = true;
 						}
 					}
 				}
 			}
 
-			TArray<UMaterialFunctionInterface *>MaterialFunctions;
-			Mat->GetDependentFunctions(MaterialFunctions);
-			for (auto Function : MaterialFunctions)
-			{
-				FunctionToMaterialMap.FindOrAdd(Function).AddUnique(Mat);
-			}
-
 			if (MatModified)
 			{
 				UE_LOG(LogVirtualTextureConversion, Display, TEXT("Material %s added to update list."), *Mat->GetName());
-				UMaterialEditingLibrary::RecompileMaterial(Mat);
+				ModifiedMaterials.Add(Mat);
 			}
 			else
 			{
 				UE_LOG(LogVirtualTextureConversion, Display, TEXT("Material %s was not modified, skipping."), *Mat->GetName());
 			}
 		}
+
+		UMaterialEditingLibrary::RecompileMaterials(ModifiedMaterials, UMaterialEditingLibrary::FOnItemComplete::CreateLambda([&MaterialTask]() { MaterialTask.EnterProgressFrame(); }));
 
 		for (UMaterialFunctionInterface *Func : Functions)
 		{
@@ -715,7 +696,7 @@ void FVirtualTextureConversionWorker::DoConvert()
 						}
 						if (TextureCopy != nullptr || TexExpr->SamplerType != OldType)
 						{
-							MarkTextureExpressionModified(TexExpr);
+							TexExpr->Modify();
 							FuncModified = true;
 						}
 					}
@@ -724,14 +705,16 @@ void FVirtualTextureConversionWorker::DoConvert()
 
 			if (FuncModified)
 			{
-				UMaterialEditingLibrary::UpdateMaterialFunction(Func, nullptr);
 				UE_LOG(LogVirtualTextureConversion, Display, TEXT("Function %s added to update list."), *Func->GetName());
+				ModifiedMaterialFunctions.Add(Func);
 			}
 			else
 			{
 				UE_LOG(LogVirtualTextureConversion, Display, TEXT("Function %s was not modified, skipping."), *Func->GetName());
 			}
 		}
+
+		UMaterialEditingLibrary::UpdateMaterialFunctions(ModifiedMaterialFunctions, UMaterialEditingLibrary::FOnItemComplete::CreateLambda([&MaterialTask]() { MaterialTask.EnterProgressFrame(); }));
 
 		// update the world's viewports
 		UE_LOG(LogVirtualTextureConversion, Display, TEXT("Broadcasting to editor."));

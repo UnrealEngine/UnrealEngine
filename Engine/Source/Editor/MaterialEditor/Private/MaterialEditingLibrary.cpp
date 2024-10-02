@@ -680,45 +680,89 @@ bool UMaterialEditingLibrary::ConnectMaterialExpressions(UMaterialExpression* Fr
 	return bResult;
 }
 
+
+void UMaterialEditingLibrary::RecompileMaterialInternal(FMaterialUpdateContext& UpdateContext, UMaterial* Material)
+{
+	UpdateContext.AddMaterial(Material);
+
+	// Propagate the change to this material
+	Material->PreEditChange(nullptr);
+	Material->PostEditChange();
+
+	Material->MarkPackageDirty();
+
+	// Force particle components to update their view relevance.
+	for (TObjectIterator<UParticleSystemComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	{
+		It->bIsViewRelevanceDirty = true;
+	}
+
+	// Update parameter names on any child material instances
+	for (TObjectIterator<UMaterialInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+	{
+		if (It->Parent == Material)
+		{
+			It->UpdateParameterNames();
+		}
+	}
+
+	UMaterialEditingLibrary::RebuildMaterialInstanceEditors(Material);
+}
+
 void UMaterialEditingLibrary::RecompileMaterial(UMaterial* Material)
 {
-	if (ensureAsRuntimeWarning(Material != nullptr))
+	if (!ensureAsRuntimeWarning(Material != nullptr))
 	{
+		return;
+	}
+
+	{
+		// Create a material update context so we can safely update materials using this function.
+		FMaterialUpdateContext UpdateContext;
+
+		RecompileMaterialInternal(UpdateContext, Material);
+	}
+
+	// Update the world's viewports
+	FEditorDelegates::RefreshEditor.Broadcast();
+	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+
+	// Update streaming data
+	FMaterialEditorUtilities::BuildTextureStreamingData(Material);
+}
+
+void UMaterialEditingLibrary::RecompileMaterials(TArray<UMaterial*>& Materials, const FOnItemComplete& OnItemComplete)
+{
+	if (Materials.Num() == 0)
+	{
+		return;
+	}
+
+	{
+		// Create a material update context so we can safely update materials using this function.
+		FMaterialUpdateContext UpdateContext;
+
+		for (UMaterial* Material : Materials)
 		{
-			FMaterialUpdateContext UpdateContext;
-
-			UpdateContext.AddMaterial(Material);
-
-			// Propagate the change to this material
-			Material->PreEditChange(nullptr);
-			Material->PostEditChange();
-
-			Material->MarkPackageDirty();
-
-			// update the world's viewports
-			FEditorDelegates::RefreshEditor.Broadcast();
-			FEditorSupportDelegates::RedrawAllViewports.Broadcast();
-
-			// Force particle components to update their view relevance.
-			for (TObjectIterator<UParticleSystemComponent> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
+			if (ensureAsRuntimeWarning(Material != nullptr))
 			{
-				It->bIsViewRelevanceDirty = true;
+				RecompileMaterialInternal(UpdateContext, Material);
+				OnItemComplete.Execute();
 			}
-
-			// Update parameter names on any child material instances
-			for (TObjectIterator<UMaterialInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-			{
-				if (It->Parent == Material)
-				{
-					It->UpdateParameterNames();
-				}
-			}
-
-			// Leaving this scope will update all dependent material instances.
 		}
+	}
 
-		UMaterialEditingLibrary::RebuildMaterialInstanceEditors(Material);
-		FMaterialEditorUtilities::BuildTextureStreamingData(Material);
+	// Update the world's viewports
+	FEditorDelegates::RefreshEditor.Broadcast();
+	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+
+	// Update streaming data
+	for (UMaterial* Material : Materials)
+	{
+		if (Material != nullptr)
+		{
+			FMaterialEditorUtilities::BuildTextureStreamingData(Material);
+		}
 	}
 }
 
@@ -970,60 +1014,91 @@ void UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(UMaterialFuncti
 	}
 }
 
-
-void UMaterialEditingLibrary::UpdateMaterialFunction(UMaterialFunctionInterface* MaterialFunction, UMaterial* PreviewMaterial)
+void UMaterialEditingLibrary::UpdateMaterialFunctionInternal(FMaterialUpdateContext& UpdateContext, UMaterialFunctionInterface* MaterialFunction, UMaterial* PreviewMaterial)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMaterialEditingLibrary::UpdateMaterialFunction)
 
-	if (MaterialFunction)
+	// mark the function as changed
+	MaterialFunction->ForceRecompileForRendering(UpdateContext, PreviewMaterial);
+	MaterialFunction->MarkPackageDirty();
+
 	{
-		// Create a material update context so we can safely update materials using this function.
+		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateAllMaterialInstances)
+
+		// Go through all function instances in memory and recompile them if they are children
+		for (TObjectIterator<UMaterialFunctionInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
 		{
-			FMaterialUpdateContext UpdateContext;
+			UMaterialFunctionInstance* FunctionInstance = *It;
 
-			// mark the function as changed
-			MaterialFunction->ForceRecompileForRendering(UpdateContext, PreviewMaterial);
-			MaterialFunction->MarkPackageDirty();
-
+			TArray<UMaterialFunctionInterface*> Functions;
+			FunctionInstance->GetDependentFunctions(Functions);
+			if (Functions.Contains(MaterialFunction))
 			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(UpdateAllMaterialInstances)
+				FunctionInstance->UpdateParameterSet();
+				FunctionInstance->ForceRecompileForRendering(UpdateContext, PreviewMaterial);
 
-				// Go through all function instances in memory and recompile them if they are children
-				for (TObjectIterator<UMaterialFunctionInstance> It(/*AdditionalExclusionFlags = */RF_ClassDefaultObject, /*bIncludeDerivedClasses = */true, /*InInternalExclusionFlags = */EInternalObjectFlags::Garbage); It; ++It)
-				{
-					UMaterialFunctionInstance* FunctionInstance = *It;
-
-					TArray<UMaterialFunctionInterface*> Functions;
-					FunctionInstance->GetDependentFunctions(Functions);
-					if (Functions.Contains(MaterialFunction))
-					{
-						FunctionInstance->UpdateParameterSet();
-						FunctionInstance->ForceRecompileForRendering(UpdateContext, PreviewMaterial);
-
-						// ForceRecompileForRendering will update StateId, so need to mark the package as dirty
-						FunctionInstance->MarkPackageDirty();
-					}
-				}
-			}
-
-			// Notify material editor for any materials that we are updating
-			for (UMaterialInterface* CurrentMaterial : UpdateContext.GetUpdatedMaterials())
-			{
-				if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(CurrentMaterial))
-				{
-					MaterialEditor->NotifyExternalMaterialChange();
-				}
+				// ForceRecompileForRendering will update StateId, so need to mark the package as dirty
+				FunctionInstance->MarkPackageDirty();
 			}
 		}
-
-		// update the world's viewports	
-		UMaterialFunction* BaseFunction = MaterialFunction->GetBaseFunction();
-
-		UMaterialEditingLibrary::RebuildMaterialInstanceEditors(BaseFunction);
-		FEditorDelegates::RefreshEditor.Broadcast();
-		FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 	}
 
+	// Notify material editor for any materials that we are updating
+	for (UMaterialInterface* CurrentMaterial : UpdateContext.GetUpdatedMaterials())
+	{
+		if (IMaterialEditor* MaterialEditor = MaterialEditingLibraryImpl::FindMaterialEditorForAsset(CurrentMaterial))
+		{
+			MaterialEditor->NotifyExternalMaterialChange();
+		}
+	}
+
+	UMaterialFunction* BaseFunction = MaterialFunction->GetBaseFunction();
+	UMaterialEditingLibrary::RebuildMaterialInstanceEditors(BaseFunction);
+}
+
+void UMaterialEditingLibrary::UpdateMaterialFunction(UMaterialFunctionInterface* MaterialFunction, UMaterial* PreviewMaterial)
+{
+	if (MaterialFunction == nullptr)
+	{
+		return;
+	}
+	
+	{
+		// Create a material update context so we can safely update materials using this function.
+		FMaterialUpdateContext UpdateContext;
+	
+		UpdateMaterialFunctionInternal(UpdateContext, MaterialFunction, PreviewMaterial);
+	}
+
+	// Update the world's viewports	
+	FEditorDelegates::RefreshEditor.Broadcast();
+	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+}
+
+void UMaterialEditingLibrary::UpdateMaterialFunctions(TArray<UMaterialFunctionInterface*>& MaterialFunctions, const FOnItemComplete& OnItemComplete)
+{
+	if (MaterialFunctions.Num() == 0)
+	{
+		return;
+	}
+
+	{
+		// Create a material update context so we can safely update materials using this function.
+		FMaterialUpdateContext UpdateContext;
+
+		for (UMaterialFunctionInterface* MaterialFunction : MaterialFunctions)
+		{
+			if (MaterialFunction != nullptr)
+			{
+				UpdateMaterialFunctionInternal(UpdateContext, MaterialFunction, nullptr);
+				OnItemComplete.Execute();
+			}
+		}
+	}
+
+	// Update the world's viewports	
+	FEditorDelegates::RefreshEditor.Broadcast();
+	FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 }
 
 void UMaterialEditingLibrary::LayoutMaterialFunctionExpressions(UMaterialFunction* MaterialFunction)
