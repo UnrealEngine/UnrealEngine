@@ -193,6 +193,7 @@ private:
     EState CurrentState{EState::Uninitialized};
     FStackRange StackRange;
     bool bIsStackScoped = false;
+    bool bIsInDidAllocate = false;
 };
 
 } // namespace AutoRTFM
