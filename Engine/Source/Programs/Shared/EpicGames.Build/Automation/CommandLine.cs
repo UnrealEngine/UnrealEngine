@@ -9,16 +9,11 @@ namespace UnrealBuildBase
 	/// <summary>
 	/// Command to execute info.
 	/// </summary>
-	public class CommandInfo
+	public class CommandInfo(string CommandNameIn)
 	{
-		public string CommandName;
+		public string CommandName = CommandNameIn;
 
 		public List<string> Arguments = [];
-
-		public CommandInfo(string CommandNameIn)
-		{
-			CommandName = CommandNameIn;
-		}
 
 		public override string ToString()
 		{
@@ -37,7 +32,7 @@ namespace UnrealBuildBase
 		}
 	}
 
-	public partial class ParsedCommandLine
+	public partial class ParsedCommandLine(Dictionary<string, string> GlobalParameters, HashSet<string> IgnoredGlobalParameters)
 	{
 		/// <summary>
 		/// Argument name and description for known arguments
@@ -46,19 +41,13 @@ namespace UnrealBuildBase
 		{
 			get;
 			private set;
-		}
+		} = new Dictionary<string, string>(GlobalParameters, StringComparer.InvariantCultureIgnoreCase);
 
 		public HashSet<string> IgnoredGlobalParameters
 		{
 			get;
 			private set;
-		}
-
-		public ParsedCommandLine(Dictionary<string, string> GlobalParameters, HashSet<string> IgnoredGlobalParameters)
-		{
-			this.GlobalParameters = new Dictionary<string, string>(GlobalParameters, StringComparer.InvariantCultureIgnoreCase);
-			this.IgnoredGlobalParameters = new HashSet<string>(IgnoredGlobalParameters, StringComparer.InvariantCultureIgnoreCase);
-		}
+		} = new HashSet<string>(IgnoredGlobalParameters, StringComparer.InvariantCultureIgnoreCase);
 
 		HashSet<string> GlobalParameterValues = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
 		

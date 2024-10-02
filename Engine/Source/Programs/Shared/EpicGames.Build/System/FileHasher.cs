@@ -14,23 +14,20 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildBase
 {
-	public class FileHasher
+	/// <summary>
+	/// FileHasher constructor
+	/// </summary>
+	/// <param name="logger">Optional logger</param>
+	public class FileHasher(ILogger? logger = null)
 	{
-		private readonly struct CachedDigest
+		private readonly struct CachedDigest(FileItem item, IoHash digest)
 		{
 			[JsonPropertyName("l")]
-			public long Length { get; init; }
+			public long Length { get; init; } = item.Length;
 			[JsonPropertyName("w")]
-			public long LastWriteTimeUtc { get; init; }
+			public long LastWriteTimeUtc { get; init; } = item.LastWriteTimeUtc.Ticks;
 			[JsonPropertyName("d")]
-			public IoHash Digest { get; init; }
-
-			public CachedDigest(FileItem item, IoHash digest)
-			{
-				Length = item.Length;
-				LastWriteTimeUtc = item.LastWriteTimeUtc.Ticks;
-				Digest = digest;
-			}
+			public IoHash Digest { get; init; } = digest;
 
 			/// <summary>
 			/// Check if a digest is up to date for a FileItem
@@ -40,19 +37,8 @@ namespace UnrealBuildBase
 			public bool UpToDate(FileItem item) => item.Exists && Length == item.Length && LastWriteTimeUtc == item.LastWriteTimeUtc.Ticks;
 		}
 
-		// Dictionary containg cached digests, to prevent rehashing data if the file is unchanged
+		// Dictionary containing cached digests, to prevent rehashing data if the file is unchanged
 		ConcurrentDictionary<string, CachedDigest> CachedDigests = new();
-
-		ILogger? Logger;
-
-		/// <summary>
-		/// FileHasher constructor
-		/// </summary>
-		/// <param name="logger">Optional logger</param>
-		public FileHasher(ILogger? logger = null)
-		{
-			Logger = logger;
-		}
 
 		/// <summary>
 		/// Saves cached digests to disk.
@@ -62,7 +48,7 @@ namespace UnrealBuildBase
 		{
 			using FileStream stream = FileReference.Open(location, FileMode.Create);
 			await JsonSerializer.SerializeAsync(stream, new SortedDictionary<string, CachedDigest>(CachedDigests));
-			Logger?.LogDebug("Saved {Entries} cached digest entries", CachedDigests.Count);
+			logger?.LogDebug("Saved {Entries} cached digest entries", CachedDigests.Count);
 		}
 
 		/// <summary>
@@ -81,7 +67,7 @@ namespace UnrealBuildBase
 			if (loadedDigests != null)
 			{
 				CachedDigests = loadedDigests;
-				Logger?.LogDebug("Loaded {Entries} cached digest entries", CachedDigests.Count);
+				logger?.LogDebug("Loaded {Entries} cached digest entries", CachedDigests.Count);
 			}
 		}
 
@@ -93,7 +79,7 @@ namespace UnrealBuildBase
 			int count = CachedDigests.Count;
 			IEnumerable<KeyValuePair<string, CachedDigest>> valid = CachedDigests.Where((x) => x.Value.UpToDate(FileItem.GetItemByFileReference(FileReference.FromString(x.Key))));
 			CachedDigests = new(valid);
-			Logger?.LogDebug("Purged {Entries} stale cached digest entries", count - CachedDigests.Count);
+			logger?.LogDebug("Purged {Entries} stale cached digest entries", count - CachedDigests.Count);
 		}
 
 		/// <summary>
@@ -119,7 +105,7 @@ namespace UnrealBuildBase
 				return IoHash.Zero;
 			}
 
-			CachedDigest digest = await ComputeDigest(item, Logger, cancellationToken);
+			CachedDigest digest = await ComputeDigest(item, logger, cancellationToken);
 			return CachedDigests.AddOrUpdate(item.FullName, digest, (key, oldValue) => digest).Digest;
 		}
 

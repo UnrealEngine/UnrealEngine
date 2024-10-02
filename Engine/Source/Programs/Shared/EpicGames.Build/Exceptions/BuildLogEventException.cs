@@ -9,12 +9,14 @@ namespace UnrealBuildBase
 	/// <summary>
 	/// Implementation of <see cref="UnrealBuildTool.BuildException"/> that captures a full structured logging event.
 	/// </summary>
-	public class BuildLogEventException : UnrealBuildTool.BuildException
+	/// <param name="InnerException">The inner exception</param>
+	/// <param name="Event">Event to construct from</param>
+	public class BuildLogEventException(Exception? InnerException, LogEvent Event) : UnrealBuildTool.BuildException(InnerException, Event.ToString())
 	{
 		/// <summary>
 		/// The event object
 		/// </summary>
-		public LogEvent Event { get; }
+		public LogEvent Event { get; } = Event;
 
 		/// <summary>
 		/// Constructor
@@ -23,17 +25,6 @@ namespace UnrealBuildBase
 		public BuildLogEventException(LogEvent Event)
 			: this(null, Event)
 		{
-		}
-
-		/// <summary>
-		/// Constructor which wraps another exception
-		/// </summary>
-		/// <param name="InnerException">The inner exception</param>
-		/// <param name="Event">Event to construct from</param>
-		public BuildLogEventException(Exception? InnerException, LogEvent Event)
-			: base(InnerException, Event.ToString())
-		{
-			this.Event = Event;
 		}
 
 		/// <inheritdoc/>

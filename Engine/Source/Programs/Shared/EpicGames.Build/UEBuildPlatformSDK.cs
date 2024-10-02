@@ -120,7 +120,7 @@ namespace EpicGames.Core
 			return $"{Descriptor}{DisplayName}={Min}" + (CurrentDescriptor != null ? $", Current{CurrentDescriptor}{DisplayName}={Current ?? ""}" : "");
 		}
 	}
-	public class SDKCollection
+	public class SDKCollection(UEBuildPlatformSDK InPlatformSDK)
 	{
 		public virtual string DefaultName => "Sdk";
 		public virtual bool IsValid(string Version, SDKDescriptor Info)
@@ -128,18 +128,10 @@ namespace EpicGames.Core
 			return PlatformSDK.IsVersionValid(Version, Info);
 		}
 
-
-
-		public UEBuildPlatformSDK PlatformSDK;
+		public UEBuildPlatformSDK PlatformSDK = InPlatformSDK;
 		public List<SDKDescriptor> Sdks = [];
 		public List<SDKDescriptor> FullSdks => Sdks.Where(x => String.Compare(x.Name, "AutoSdk", true) != 0).ToList();
 		public SDKDescriptor? AutoSdk => Sdks.FirstOrDefault(x => String.Compare(x.Name, "AutoSdk", true) == 0);
-
-
-		public SDKCollection(UEBuildPlatformSDK PlatformSDK)
-		{
-			this.PlatformSDK = PlatformSDK;
-		}
 
 		public SDKCollection(SDKCollection Other, UEBuildPlatformSDK PlatformSDK)
 			: this(PlatformSDK)
@@ -284,16 +276,11 @@ namespace EpicGames.Core
 	/// <summary>
 	/// SDK for a platform
 	/// </summary>
-	abstract public class UEBuildPlatformSDK
+	abstract public class UEBuildPlatformSDK(ILogger InLogger)
 	{
 		// Public SDK handling, not specific to AutoSDK
 
-		protected readonly ILogger Logger;
-
-		public UEBuildPlatformSDK(ILogger InLogger)
-		{
-			Logger = InLogger;
-		}
+		protected readonly ILogger Logger = InLogger;
 
 		#region Global SDK Registration
 
