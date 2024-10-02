@@ -582,7 +582,9 @@ struct FMaterialShader
 
 	bool EvaluatePixel( FBarycentrics Barycentrics, float4 SvPosition, bool bBackFace, inout FVisBufferPixel Pixel )
 	{
-	#if NANITE_PIXEL_PROGRAMMABLE
+		bool bValid = true;
+
+#if NANITE_PIXEL_PROGRAMMABLE
 		FVertexFactoryInterpolantsVSToPS Interpolants = (FVertexFactoryInterpolantsVSToPS)0;
 	
 		FMaterialPixelParameters MaterialParameters = FetchNaniteMaterialPixelParameters( PrimitiveData, InstanceData, InstanceDynamicData, NaniteView, TransformedTri, Cluster, Barycentrics, Interpolants, SvPosition );
@@ -593,16 +595,16 @@ struct FMaterialShader
 
 		// NOTE: Disable PDO in shadow passes (it does undesirable things and has always been disabled in these passes in Unreal)
 		// PDO with tessellation would screw up barycentrics.
-		#if WANT_PIXEL_DEPTH_OFFSET && DEPTH_ONLY == 0 && !NANITE_TESSELLATION
+	#if WANT_PIXEL_DEPTH_OFFSET && DEPTH_ONLY == 0 && !NANITE_TESSELLATION
 		ApplyPixelDepthOffsetToMaterialParameters(MaterialParameters, PixelMaterialInputs, Pixel.Depth);
-		#endif
-
-		#if MATERIALBLENDING_MASKED
-		return GetMaterialMask(PixelMaterialInputs) >= 0.0;
-		#endif
 	#endif
+
+	#if MATERIALBLENDING_MASKED
+		bValid = GetMaterialMask(PixelMaterialInputs) >= 0.0;
+	#endif
+#endif
 		
-		return true;
+		return bValid;
 	}
 };
 
