@@ -11,7 +11,15 @@ class FAsioSocket
 	, public FAsioWriteable
 {
 public:
-							FAsioSocket(asio::ip::tcp::socket& InSocket);
+
+	struct FKeepAliveConfig
+	{
+		bool Enabled = false;
+		uint32 TimeoutSec = 0;
+		uint32 IntervalSec = 0;
+	};
+
+							FAsioSocket(asio::ip::tcp::socket& InSocket, FKeepAliveConfig& KeepAlive = FKeepAliveConfig{});
 	virtual					~FAsioSocket();
 	asio::io_context&		GetIoContext();
 	virtual bool			IsOpen() const override;

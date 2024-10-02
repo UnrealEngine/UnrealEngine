@@ -5,10 +5,9 @@
 #include "AsioSocket.h"
 #include "Recorder.h"
 #include "Store.h"
+#include "Logging.h"
 
-#if TS_USING(TS_PLATFORM_WINDOWS)
-#	include <Mstcpip.h>
-#endif
+
 
 ////////////////////////////////////////////////////////////////////////////////
 class FRecorderRelay
@@ -63,48 +62,16 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////
 FRecorderRelay::FRecorderRelay(asio::ip::tcp::socket& Socket, FStore& InStore)
-: Input(Socket)
-, Store(InStore)
-{
-	Buffer[0] = new uint8[BufferSize];
-	Buffer[1] = new uint8[BufferSize];
-
-#if TS_USING(TS_PLATFORM_WINDOWS)
 	// Trace data is a stream and communication is one way. It is implemented
 	// this way to share code between sending trace data over the wire and writing
 	// it to a file. Because there's no ping/pong we can end up with a half-open
 	// TCP connection if the other end doesn't close its socket. So we'll enable
 	// keep-alive on the socket and set a short timeout (default is 2hrs).
-	tcp_keepalive KeepAlive =
-	{
-		1,		// on
-		15000,	// timeout_ms
-		2000,	// interval_ms
-	};
-
-	DWORD BytesReturned;
-	WSAIoctl(
-		Socket.native_handle(),
-		SIO_KEEPALIVE_VALS,
-		&KeepAlive, sizeof(KeepAlive),
-		nullptr, 0,
-		&BytesReturned,
-		nullptr,
-		nullptr
-	);
-#elif TS_USING(TS_PLATFORM_MAC)
-    int Enabled = 1, Secs = 3;
-    
-    setsockopt(Socket.native_handle(), SOL_SOCKET,  SO_KEEPALIVE, &Enabled, sizeof(Enabled));
-    setsockopt(Socket.native_handle(), IPPROTO_TCP, TCP_KEEPALIVE, &Secs, sizeof(Secs));
-#elif TS_USING(TS_PLATFORM_LINUX)
-    int Enabled = 1, KeepCnt = 5, KeepIdle = 3, KeepIntvl = 1;
-
-    setsockopt(Socket.native_handle(), SOL_SOCKET,  SO_KEEPALIVE, &Enabled, sizeof Enabled);
-    setsockopt(Socket.native_handle(), IPPROTO_TCP, TCP_KEEPCNT, &KeepCnt, sizeof(int));
-    setsockopt(Socket.native_handle(), IPPROTO_TCP, TCP_KEEPIDLE, &KeepIdle, sizeof(int));
-    setsockopt(Socket.native_handle(), IPPROTO_TCP, TCP_KEEPINTVL, &KeepIntvl, sizeof(int));
-#endif
+	: Input(Socket, FAsioSocket::FKeepAliveConfig {true, 15, 2})
+	, Store(InStore)
+{
+	Buffer[0] = new uint8[BufferSize];
+	Buffer[1] = new uint8[BufferSize];
 
 	// Kick things off by reading the magic four bytes at the start of the stream
 	// along with an additional two bytes that are likely the metadata size.

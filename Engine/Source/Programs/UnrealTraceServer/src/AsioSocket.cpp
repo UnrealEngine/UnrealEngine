@@ -3,11 +3,72 @@
 #include "Pch.h"
 #include "AsioSocket.h"
 #include "Foundation.h"
+#include "Logging.h"
+
+#if TS_USING(TS_PLATFORM_WINDOWS)
+#	include <Mstcpip.h>
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////
-FAsioSocket::FAsioSocket(asio::ip::tcp::socket& InSocket)
+FAsioSocket::FAsioSocket(asio::ip::tcp::socket& InSocket, FKeepAliveConfig& Config)
 : Socket(MoveTemp(InSocket))
 {
+	if (Config.Enabled)
+	{
+		int Error(0), ErrorCode(0);
+
+#if TS_USING(TS_PLATFORM_WINDOWS)
+		tcp_keepalive KeepAlive =
+		{
+			Config.Enabled,		// on
+			Config.TimeoutSec * 1000,	// timeout_ms
+			Config.IntervalSec * 1000,	// interval_ms
+		};
+
+		DWORD BytesReturned;
+		Error = WSAIoctl(
+			Socket.native_handle(),
+			SIO_KEEPALIVE_VALS,
+			&KeepAlive, sizeof(KeepAlive),
+			nullptr, 0,
+			&BytesReturned,
+			nullptr,
+			nullptr
+		);
+		if (Error)
+		{
+			ErrorCode = WSAGetLastError();
+		}
+
+#elif TS_USING(TS_PLATFORM_MAC)
+		int Enabled = Config.Enabled, Secs = Config.TimeoutSec;
+
+		Error |= setsockopt(Socket.native_handle(), SOL_SOCKET, SO_KEEPALIVE, &Enabled, sizeof(Enabled));
+		Error |= setsockopt(Socket.native_handle(), IPPROTO_TCP, TCP_KEEPALIVE, &Secs, sizeof(Secs));
+
+		if (Result)
+		{
+			ErrorCode = errno;
+		}
+#elif TS_USING(TS_PLATFORM_LINUX)
+		int Enabled = Config.Enabled, KeepCnt = 5, KeepIdle = Config.TimeoutSec, KeepIntvl = Config.IntervalSec;
+
+		Error |= setsockopt(Socket.native_handle(), SOL_SOCKET, SO_KEEPALIVE, &Enabled, sizeof Enabled);
+		Error |= setsockopt(Socket.native_handle(), IPPROTO_TCP, TCP_KEEPCNT, &KeepCnt, sizeof(int));
+		Error |= setsockopt(Socket.native_handle(), IPPROTO_TCP, TCP_KEEPIDLE, &KeepIdle, sizeof(int));
+		Error |= setsockopt(Socket.native_handle(), IPPROTO_TCP, TCP_KEEPINTVL, &KeepIntvl, sizeof(int));
+
+		if (Error)
+		{
+			ErrorCode = errno;
+		}
+#endif
+
+		if (Error)
+		{
+			TS_LOG("Failed to set keep alive for recording socket. Error: %d", ErrorCode);
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -2,6 +2,7 @@
 
 #include "Pch.h"
 #include "AsioIoable.h"
+#include "Logging.h"
 
 ////////////////////////////////////////////////////////////////////////////////
 bool FAsioIoable::SetSink(FAsioIoSink* Ptr, uint32 Id)
@@ -24,10 +25,20 @@ void FAsioIoable::OnIoComplete(const asio::error_code& ErrorCode, int32 Size)
 		return;
 	}
 
-#if TS_USING(TS_BUILD_DEBUG) && 0
-	std::string ErrorMessage;
+#if TS_USING(TS_BUILD_DEBUG) && 1
+	if (ErrorCode && ErrorCode != asio::error::eof)
 	{
-		ErrorMessage = ErrorCode.message();
+		switch (ErrorCode.value())
+		{
+		case asio::error::eof: 
+			break;
+		case asio::error::connection_aborted:
+		case asio::error::connection_reset:
+			TS_LOG("Connection closed (object %p)", this);
+			break;
+		default:
+			TS_LOG("IO error (object %p): (Code %u) %s", this, ErrorCode, ErrorCode.message().c_str());
+		}
 	}
 #endif
 
