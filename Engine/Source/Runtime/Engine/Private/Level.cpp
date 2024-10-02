@@ -650,7 +650,7 @@ void ULevel::Serialize( FArchive& Ar )
 			{
 #if WITH_EDITOR
 				// When duplicating transient actors for PIE, allow 
-				if (ensure(!Actor->IsPackageExternal()) && Actor->HasAnyFlags(RF_NonPIEDuplicateTransient) && (Ar.GetPortFlags() & PPF_DuplicateForPIE))
+				if (!Actor->IsPackageExternal() && Actor->HasAnyFlags(RF_NonPIEDuplicateTransient) && (Ar.GetPortFlags() & PPF_DuplicateForPIE))
 				{
 					return !bIsPartitioned;
 				}

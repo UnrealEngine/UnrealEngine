@@ -1038,8 +1038,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, AdvancedDisplay, Category = DataLayers)
 	TArray<FActorDataLayer> DataLayers;
 
-	// There is currently an issue where if we allow property override of DataLayerAssets and it contains Private datalayers
-	// then it will always serialize a diff since those are outered to the instanced level and will get remapped differently between the Override instance and Archetype instance we are comparing against
+	/** DataLayers assets the actor belongs to.*/
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = DataLayers, meta=(DisableLevelInstancePropertyOverride))
 	TArray<TSoftObjectPtr<UDataLayerAsset>> DataLayerAssets;
 
@@ -2568,7 +2567,7 @@ public:
 
 	void SetForceExternalActorLevelReferenceForPIE(bool bValue)
 	{
-		if (ensure(IsPackageExternal()))
+		if (IsPackageExternal())
 		{
 			bForceExternalActorLevelReferenceForPIE = bValue;
 		}
