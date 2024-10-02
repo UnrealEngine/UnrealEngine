@@ -90,7 +90,7 @@ EBTNodeResult::Type UBTTask_FindAndUseGameplayBehaviorSmartObject::ExecuteTask(U
 					UseClaimedSmartObject(OwnerComp, ClaimHandle, *MyMemory);
 
 					NodeResult = EBTNodeResult::InProgress;
-					UE_VLOG_UELOG(MyController, LogSmartObject, Verbose, TEXT("%s claimed smart object: %s"), *GetNodeName(), *LexToString(ClaimHandle));
+					UE_VLOG_UELOG(MyController, LogSmartObject, Log, TEXT("%s claimed smart object: %s"), *GetNodeName(), *LexToString(ClaimHandle));
 					break;
 				}
 			}
@@ -236,7 +236,7 @@ void UBTTask_FindAndUseGameplayBehaviorSmartObject::OnQueryFinished(TSharedPtr<F
 					UseClaimedSmartObject(*BTComponent, ClaimHandle, *MyMemory);
 					bSmartObjectClaimed = true;
 
-					UE_VLOG_UELOG(BTComponent, LogSmartObject, Verbose, TEXT("%s claimed EQS-found smart object: %s"), *GetNodeName(), *LexToString(ClaimHandle));
+					UE_VLOG_UELOG(BTComponent, LogSmartObject, Log, TEXT("%s claimed EQS-found smart object: %s"), *GetNodeName(), *LexToString(ClaimHandle));
 					break;
 				}
 			}
