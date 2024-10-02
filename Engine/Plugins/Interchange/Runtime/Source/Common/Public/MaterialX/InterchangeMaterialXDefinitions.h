@@ -464,6 +464,7 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* IsVisited = "UE:IsVisited";
 		static constexpr const char* NewName = "UE:NewName";
 		static constexpr const char* ParentName = "UE:ParentName";
+		static constexpr const char* UniqueName = "UE:UniqueName";
 	}
 
 	namespace Category
