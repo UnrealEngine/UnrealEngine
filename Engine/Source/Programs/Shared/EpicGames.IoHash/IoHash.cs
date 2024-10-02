@@ -19,7 +19,7 @@ namespace EpicGames.Core
 	/// </summary>
 	[JsonConverter(typeof(IoHashJsonConverter))]
 	[TypeConverter(typeof(IoHashTypeConverter))]
-	public readonly struct IoHash : IEquatable<IoHash>, IComparable<IoHash>
+	public readonly struct IoHash(ulong a, ulong b, uint c) : IEquatable<IoHash>, IComparable<IoHash>
 	{
 		/// <summary>
 		/// Length of an IoHash
@@ -36,9 +36,9 @@ namespace EpicGames.Core
 		/// </summary>
 		const int MultiThreadedSize = 1_000_000;
 
-		readonly ulong _a;
-		readonly ulong _b;
-		readonly uint _c;
+		readonly ulong _a = a;
+		readonly ulong _b = b;
+		readonly uint _c = c;
 
 		/// <summary>
 		/// Hash consisting of zeroes
@@ -52,16 +52,6 @@ namespace EpicGames.Core
 		public IoHash(ReadOnlySpan<byte> span)
 			: this(BinaryPrimitives.ReadUInt64BigEndian(span), BinaryPrimitives.ReadUInt64BigEndian(span.Slice(8)), BinaryPrimitives.ReadUInt32BigEndian(span.Slice(16)))
 		{
-		}
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		public IoHash(ulong a, ulong b, uint c)
-		{
-			_a = a;
-			_b = b;
-			_c = c;
 		}
 
 		/// <summary>
