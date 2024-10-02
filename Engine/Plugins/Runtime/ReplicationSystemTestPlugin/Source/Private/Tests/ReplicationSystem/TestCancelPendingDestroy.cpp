@@ -3,7 +3,7 @@
 #include "ReplicationSystemServerClientTestFixture.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/Filtering/NetObjectFilter.h"
-
+#include "Tests/EnsureScope.h"
 
 namespace UE::Net::Private
 {
@@ -1019,6 +1019,52 @@ UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelRootObjectDestro
 
 	// Verify that the subobject was destroyed on the client
 	UE_NET_ASSERT_EQ(Client->GetReplicationBridge()->GetReplicatedObject(ServerSubObject->NetRefHandle), nullptr);
+}
+
+UE_NET_TEST_FIXTURE(FTestCancelPendingDestroyFixture, TestCancelPendingDestroyDuringWaitOnDestroyConfirmationDoesNotTriggerEnsure)
+{
+	// Add a client
+	FReplicationSystemTestClient* Client = CreateClient();
+
+	// Spawn temp object on server to reserver low internal index
+	UTestReplicatedIrisObject* ServerTempObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
+	
+	// Spawn object on server
+	UTestReplicatedIrisObject* ServerObject = Server->CreateObject(UTestReplicatedIrisObject::FComponents());
+	
+	// Destroy temp object and perfom an update tick to allow the internal index to be reused
+	{
+		Server->DestroyObject(ServerTempObject);
+		ServerTempObject = nullptr;
+		Server->UpdateAndSend({});
+	}
+
+	// Write and send packet
+	Server->UpdateAndSend({Client});
+
+	// Filter out object and write packet to cause object to end up in WaitOnDestroyConfirmation
+	FNetObjectGroupHandle ExclusionGroupHandle = Server->GetReplicationSystem()->CreateGroup(NAME_None);
+	Server->ReplicationSystem->AddToGroup(ExclusionGroupHandle, ServerObject->NetRefHandle);
+	Server->ReplicationSystem->AddExclusionFilterGroup(ExclusionGroupHandle);
+	Server->ReplicationSystem->SetGroupFilterStatus(ExclusionGroupHandle, Client->ConnectionIdOnServer, ENetFilterStatus::Disallow);
+
+	Server->PreSendUpdate();
+	Server->SendUpdate(Client->ConnectionIdOnServer);
+	Server->PostSendUpdate();
+
+	// Create subobject on server
+	UTestReplicatedIrisObject* ServerSubObject = Server->CreateSubObject(ServerObject->NetRefHandle, UTestReplicatedIrisObject::FComponents());
+
+	// Allow replication again to have the object end up in CancelPendingDestroy. Assert that no ensure was triggered.
+	{
+		FEnsureScope EnsureScope;
+
+		Server->ReplicationSystem->SetGroupFilterStatus(ExclusionGroupHandle, Client->ConnectionIdOnServer, ENetFilterStatus::Allow);
+		Server->PreSendUpdate();
+		Server->PostSendUpdate();
+
+		UE_NET_ASSERT_EQ(EnsureScope.GetCount(), 0);
+	}
 }
 
 // See TestObjectSplitting.cpp for cancel pending destroy on huge object

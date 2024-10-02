@@ -515,7 +515,7 @@ void FReplicationWriter::StartReplication(uint32 InternalIndex)
 		if (ensure(RootObjectInternalIndex != FNetRefHandleManager::InvalidInternalIndex))
 		{
 			FReplicationInfo& OwnerInfo = ReplicatedObjects[RootObjectInternalIndex];
-			if (OwnerInfo.GetState() != EReplicatedObjectState::Invalid && ensureMsgf(OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy, TEXT("Unsupported state %s"), LexToString(OwnerInfo.GetState())))
+			if (ensureMsgf(OwnerInfo.GetState() != EReplicatedObjectState::Invalid && OwnerInfo.GetState() < EReplicatedObjectState::PendingDestroy, TEXT("Unsupported state %s"), LexToString(OwnerInfo.GetState())))
 			{
 				ObjectsWithDirtyChanges.SetBit(RootObjectInternalIndex);
 				OwnerInfo.HasDirtySubObjects = 1U;
@@ -846,7 +846,22 @@ void FReplicationWriter::UpdateScope(const FNetBitArrayView& UpdatedScope)
 	};
 
 	FNetBitArrayView CurrentScope = MakeNetBitArrayView(ObjectsInScope);
-	FNetBitArrayView::ForAllExclusiveBits(UpdatedScope, CurrentScope, NewObjectFunctor, DestroyedObjectFunctor);
+	const FNetBitArrayView SubObjects = NetRefHandleManager->GetSubObjectInternalIndicesView();
+
+	// Process root objects first
+	FNetBitArrayView::ForAllExclusiveBitsByPredicate(UpdatedScope, CurrentScope, NewObjectFunctor, DestroyedObjectFunctor, [SubObjects](uint32 InternalIndex)
+		{
+			return !SubObjects.GetBit(InternalIndex);
+		}
+	);
+
+	// Process subobjects second
+	FNetBitArrayView::ForAllExclusiveBitsByPredicate(UpdatedScope, CurrentScope, NewObjectFunctor, DestroyedObjectFunctor, [SubObjects](uint32 InternalIndex)
+		{
+			return SubObjects.GetBit(InternalIndex);
+		}
+	);
+
 	CurrentScope.Copy(UpdatedScope);
 
 	// No objects marked for destroy can be in scope
