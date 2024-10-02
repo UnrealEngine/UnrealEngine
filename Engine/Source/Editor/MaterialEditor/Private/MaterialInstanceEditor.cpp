@@ -1106,11 +1106,15 @@ TSharedRef<SDockTab> FMaterialInstanceEditor::SpawnTab_LayerProperties(const FSp
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
 		.Label(LOCTEXT("MaterialLayerPropertiesTitle", "Layer Parameters"))
 		[
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
+			MaterialLayersFunctionsInstance.ToSharedRef()
+#else
 			SNew(SBorder)
 			.Padding(4)
 		[
 			MaterialLayersFunctionsInstance.ToSharedRef()
 		]
+#endif
 		];
 
 	AddToSpawnedToolPanels(Args.GetTabId().TabType, SpawnedTab);

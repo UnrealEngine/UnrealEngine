@@ -199,67 +199,85 @@ TSharedRef<FSlateStyleSet> FSubstrateMaterialEditorStyle::Create()
 void FSubstrateMaterialEditorStyle::SetupLayerViewStyles(const TSharedRef<FSlateStyleSet>& Style)
 {
 	Style->Set("LayerView.Background", new FSlateRoundedBoxBrush(
-		FStyleColors::Recessed/*FLinearColor(0, 0, 0, 0.25f)*/, 6.0f,
-		/*FStyleColors::Header.GetSpecifiedColor()*/FStyleColors::Recessed, 0.0f));
-
-	Style->Set("LayerView.Details.Background", new FSlateRoundedBoxBrush(
-		/*FStyleColors::Recessed.GetSpecifiedColor()*/FLinearColor(FColor::FromHex(TEXT("#575757"))), 6.0f,
-		FStyleColors::Header.GetSpecifiedColor()/*FLinearColor(1, 1, 1, 0.2f)*/, 20.0f));
+		FStyleColors::Recessed, 6.0f, FStyleColors::Recessed, 0.0f));
 
 	Style->Set("LayerView", FTableViewStyle()
 		.SetBackgroundBrush(*Style->GetBrush("LayerView.Background"))
 	);
-	
-	const float LayerViewItemCornerRadius = 10.0f;
-	const float LayerViewItemBorderWidth = 1.0f;
 
-	const FLinearColor LayerViewItemFillColor = FLinearColor(FColor::FromHex(TEXT("#383838")));//FLinearColor::Transparent;
+	constexpr float LayerViewItemCornerRadius = 10.0f;
+	constexpr float LayerViewItemBorderWidth = 1.0f;
+
+	const FLinearColor LayerViewItem1FillColor = FStyleColors::Dropdown.GetSpecifiedColor();
+	const FLinearColor LayerViewItem2FillColor = FStyleColors::DropdownOutline.GetSpecifiedColor();
 	constexpr FLinearColor LayerViewItemBorderColor = FLinearColor(0, 0, 0, 1.f);
 
-	const FLinearColor LayerItemHoverFillColor = FStyleColors::Recessed.GetSpecifiedColor();
+	const FLinearColor LayerItemHoverFillColor = FStyleColors::Hover.GetSpecifiedColor();
 	constexpr FLinearColor LayerItemHoverBorderColor = FLinearColor(1, 1, 1, 0.2f);
 
-	const FLinearColor LayerItemSelectFillColor = FStyleColors::Header.GetSpecifiedColor();
 	const FLinearColor LayerItemSelectBorderColor = ReplaceColorAlpha(FStyleColors::Select.GetSpecifiedColor(), 0.9f);
 
-	Style->Set("LayerView.Row.Item", new FSlateRoundedBoxBrush(
-		LayerViewItemFillColor, LayerViewItemCornerRadius,
-		LayerViewItemBorderColor, LayerViewItemBorderWidth));
-
+	Style->Set("LayerView.Row1.Item", new FSlateRoundedBoxBrush(
+		LayerViewItem1FillColor, LayerViewItemCornerRadius));
+	Style->Set("LayerView.Row2.Item", new FSlateRoundedBoxBrush(
+				LayerViewItem2FillColor, LayerViewItemCornerRadius,
+				LayerViewItemBorderColor, LayerViewItemBorderWidth));
 	Style->Set("LayerView.Row.Hovered", new FSlateRoundedBoxBrush(
 		LayerItemHoverFillColor, LayerViewItemCornerRadius,
 		LayerItemHoverBorderColor, LayerViewItemBorderWidth));
+	Style->Set("LayerView.Row1.ActiveBrush", new FSlateRoundedBoxBrush(
+		LayerViewItem1FillColor, LayerViewItemCornerRadius,
+		LayerItemSelectBorderColor, LayerViewItemBorderWidth));
+	Style->Set("LayerView.Row1.ActiveHoveredBrush", new FSlateRoundedBoxBrush(
+		LayerViewItem1FillColor, LayerViewItemCornerRadius,
+		LayerItemSelectBorderColor, LayerViewItemBorderWidth));
+	Style->Set("LayerView.Row1.InactiveBrush", new FSlateRoundedBoxBrush(
+		LayerViewItem1FillColor, LayerViewItemCornerRadius));
+	Style->Set("LayerView.Row1.InactiveHoveredBrush", new FSlateRoundedBoxBrush(
+		LayerViewItem1FillColor, LayerViewItemCornerRadius));
 
-	Style->Set("LayerView.Row.Selected", new FSlateRoundedBoxBrush(
-		LayerItemSelectFillColor, LayerViewItemCornerRadius,
+	Style->Set("LayerView.Row2.ActiveBrush", new FSlateRoundedBoxBrush(
+		LayerViewItem2FillColor, LayerViewItemCornerRadius,
 		LayerItemSelectBorderColor, LayerViewItemBorderWidth));
-
-	Style->Set("LayerView.Row.ActiveBrush", new FSlateRoundedBoxBrush(
-		LayerItemSelectFillColor, LayerViewItemCornerRadius,
+	Style->Set("LayerView.Row2.ActiveHoveredBrush", new FSlateRoundedBoxBrush(
+		LayerViewItem2FillColor, LayerViewItemCornerRadius,
 		LayerItemSelectBorderColor, LayerViewItemBorderWidth));
-	Style->Set("LayerView.Row.ActiveHoveredBrush", new FSlateRoundedBoxBrush(
-		LayerItemSelectFillColor, LayerViewItemCornerRadius,
+	Style->Set("LayerView.Row2.InactiveBrush", new FSlateRoundedBoxBrush(
+		LayerViewItem2FillColor, LayerViewItemCornerRadius,
 		LayerItemSelectBorderColor, LayerViewItemBorderWidth));
-	Style->Set("LayerView.Row.InactiveBrush", new FSlateRoundedBoxBrush(
-		LayerItemSelectFillColor, LayerViewItemCornerRadius,
-		LayerItemSelectBorderColor, LayerViewItemBorderWidth));
-	Style->Set("LayerView.Row.InactiveHoveredBrush", new FSlateRoundedBoxBrush(
-		LayerItemSelectFillColor, LayerViewItemCornerRadius,
+	Style->Set("LayerView.Row2.InactiveHoveredBrush", new FSlateRoundedBoxBrush(
+		LayerViewItem2FillColor, LayerViewItemCornerRadius,
 		LayerItemSelectBorderColor, LayerViewItemBorderWidth));
 
 	const float DropZoneMargin = 0.25f; 
-	Style->Set("LayerView.Row", FTableRowStyle()
+	Style->Set("LayerView.Row1", FTableRowStyle()
 		.SetTextColor(FStyleColors::Foreground)
 		.SetSelectedTextColor(FStyleColors::ForegroundHover)
-		.SetEvenRowBackgroundBrush(*Style->GetBrush(TEXT("LayerView.Row.Item")))
+		.SetEvenRowBackgroundBrush(*Style->GetBrush(TEXT("LayerView.Row1.Item")))
 		.SetEvenRowBackgroundHoveredBrush(*Style->GetBrush(TEXT("LayerView.Row.Hovered")))
-		.SetOddRowBackgroundBrush(*Style->GetBrush(TEXT("LayerView.Row.Item")))
+		.SetOddRowBackgroundBrush(*Style->GetBrush(TEXT("LayerView.Row1.Item")))
 		.SetOddRowBackgroundHoveredBrush(*Style->GetBrush(TEXT("LayerView.Row.Hovered")))
-		.SetSelectorFocusedBrush(*Style->GetBrush(TEXT("LayerView.Row.Item")))
-		.SetActiveBrush(*Style->GetBrush(TEXT("LayerView.Row.ActiveBrush")))
-		.SetActiveHoveredBrush(*Style->GetBrush(TEXT("LayerView.Row.ActiveHoveredBrush")))
-		.SetInactiveBrush(*Style->GetBrush(TEXT("LayerView.Row.InactiveBrush")))
-		.SetInactiveHoveredBrush(*Style->GetBrush(TEXT("LayerView.Row.InactiveHoveredBrush")))
+		.SetSelectorFocusedBrush(*Style->GetBrush(TEXT("LayerView.Row1.ActiveBrush")))
+		.SetActiveBrush(*Style->GetBrush(TEXT("LayerView.Row1.ActiveBrush")))
+		.SetActiveHoveredBrush(*Style->GetBrush(TEXT("LayerView.Row1.ActiveHoveredBrush")))
+		.SetInactiveBrush(*Style->GetBrush(TEXT("LayerView.Row1.InactiveBrush")))
+		.SetInactiveHoveredBrush(*Style->GetBrush(TEXT("LayerView.Row1.InactiveHoveredBrush")))
+		.SetDropIndicator_Onto(BOX_BRUSH("Common/DropZoneIndicator_Onto", FMargin(4.0f / 16.0f), Style->GetColor(TEXT("Color.Select.Hover"))))
+		.SetDropIndicator_Above(BORDER_BRUSH("Common/LayersDropZoneDashed_Above", FMargin(DropZoneMargin, DropZoneMargin, 0.f, 0.f), Style->GetColor(TEXT("Color.Select.Hover"))))
+		.SetDropIndicator_Below(BORDER_BRUSH("Common/LayersDropZoneDashed_Below", FMargin(DropZoneMargin, 0, 0, DropZoneMargin), Style->GetColor(TEXT("Color.Select.Hover"))))
+	);
+	Style->Set("LayerView.Row2", FTableRowStyle()
+		.SetTextColor(FStyleColors::Foreground)
+		.SetSelectedTextColor(FStyleColors::ForegroundHover)
+		.SetEvenRowBackgroundBrush(*Style->GetBrush(TEXT("LayerView.Row2.Item")))
+		.SetEvenRowBackgroundHoveredBrush(*Style->GetBrush(TEXT("LayerView.Row.Hovered")))
+		.SetOddRowBackgroundBrush(*Style->GetBrush(TEXT("LayerView.Row2.Item")))
+		.SetOddRowBackgroundHoveredBrush(*Style->GetBrush(TEXT("LayerView.Row.Hovered")))
+		.SetSelectorFocusedBrush(*Style->GetBrush(TEXT("LayerView.Row2.ActiveBrush")))
+		.SetActiveBrush(*Style->GetBrush(TEXT("LayerView.Row2.ActiveBrush")))
+		.SetActiveHoveredBrush(*Style->GetBrush(TEXT("LayerView.Row2.ActiveHoveredBrush")))
+		.SetInactiveBrush(*Style->GetBrush(TEXT("LayerView.Row2.InactiveBrush")))
+		.SetInactiveHoveredBrush(*Style->GetBrush(TEXT("LayerView.Row2.InactiveHoveredBrush")))
 		.SetDropIndicator_Onto(BOX_BRUSH("Common/DropZoneIndicator_Onto", FMargin(4.0f / 16.0f), Style->GetColor(TEXT("Color.Select.Hover"))))
 		.SetDropIndicator_Above(BORDER_BRUSH("Common/LayersDropZoneDashed_Above", FMargin(DropZoneMargin, DropZoneMargin, 0.f, 0.f), Style->GetColor(TEXT("Color.Select.Hover"))))
 		.SetDropIndicator_Below(BORDER_BRUSH("Common/LayersDropZoneDashed_Below", FMargin(DropZoneMargin, 0, 0, DropZoneMargin), Style->GetColor(TEXT("Color.Select.Hover"))))
@@ -269,6 +287,8 @@ void FSubstrateMaterialEditorStyle::SetupLayerViewStyles(const TSharedRef<FSlate
 	Style->Set("LayerView.RemoveIcon", new IMAGE_BRUSH("Icons/EditorIcons/LayerRemove", Icon16x16));
 
 	Style->Set("LayerView.Row.Handle", new IMAGE_BRUSH_SVG("Icons/DragHandle", Icon16x16));
+
+	Style->Set("LayerView.Row.OuterRoundBrush", new FSlateRoundedBoxBrush(FStyleColors::Recessed, 15.0f, FStyleColors::Recessed, 1.0f));
 }
 
 void FSubstrateMaterialEditorStyle::SetupTextStyles(const TSharedRef<FSlateStyleSet>& Style)
@@ -314,8 +334,6 @@ void FSubstrateMaterialEditorStyle::SetupTextStyles(const TSharedRef<FSlateStyle
 	Style->Set("LayerView.Row.HandleFont", RegularTextStyle);
 
 	FTextBlockStyle LayerViewItemTextStyle(NormalTextStyle);
-	LayerViewItemTextStyle.SetShadowOffset(FVector2D(1.0f, 1.0f));
-	LayerViewItemTextStyle.SetColorAndOpacity(LayerViewItemTextShadowColor);
 
 	Style->Set("LayerView.Row.HeaderText",
 		FTextBlockStyle(LayerViewItemTextStyle)

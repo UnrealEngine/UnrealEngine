@@ -1789,7 +1789,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 	FOnClicked	OnSiblingButtonClicked = FOnClicked::CreateStatic(&FMaterialPropertyHelpers::OnClickedSaveNewMaterialInstance, MaterialEditorInstance->GetParentMaterialInterface(), ImplicitConv<UObject*>(MaterialEditorInstance));
 
 #if ENABLE_MATERIAL_LAYER_PROTOTYPE
-	const float ThumbnailSize = 64.0f;
+	const float ThumbnailSize = 48.0f;
 	TSharedPtr<SBox> ThumbnailBox;
 	UObject* ThumbnailObject = MaterialEditorInstance->GetMaterialInterface().Get();
 	const TSharedPtr<FAssetThumbnail> AssetThumbnail = MakeShareable(new FAssetThumbnail(ThumbnailObject, ThumbnailSize, ThumbnailSize, NestedTree->GetTreeThumbnailPool()));
@@ -1833,7 +1833,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
 					.AutoWidth()
-					.Padding(5.0f)
+					.Padding(8.0f, 0.0f)
 					[
 						SNew(SVerticalBox)
 						+ SVerticalBox::Slot()
@@ -1845,6 +1845,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 						]
 
 						+ SVerticalBox::Slot()
+						.Padding(0, 4)
 						.AutoHeight()
 						[
 							SNew(STextBlock)
@@ -1866,7 +1867,7 @@ void SMaterialLayersFunctionsInstanceWrapper::Refresh()
 #endif
 				]
 				+ SVerticalBox::Slot()
-				.Padding(FMargin(0.0f))
+				.Padding(FMargin(2.0f))
 				[
 					NestedTree.ToSharedRef()
 				]
