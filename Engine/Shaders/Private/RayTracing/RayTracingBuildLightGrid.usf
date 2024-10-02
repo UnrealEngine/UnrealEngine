@@ -43,7 +43,7 @@ void RayTracingBuildLightGridCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 
 	uint NumVisible = 0;
 	uint MaxVisible = LightGridMaxCount;
-	uint Offset = LightGridMaxCount * (DispatchThreadId.x + LightGridResolution * DispatchThreadId.y);
+	uint Offset = LightGridMaxCount * (Axis + 3 * (DispatchThreadId.x + LightGridResolution * DispatchThreadId.y));
 	for (uint LightIndex = SceneInfiniteLightCount; LightIndex < SceneLightCount; LightIndex++)
 	{
 		uint LightType = SceneLights[LightIndex].Type;
