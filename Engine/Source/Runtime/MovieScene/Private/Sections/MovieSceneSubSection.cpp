@@ -467,6 +467,11 @@ FMovieSceneTimeWarpVariant* UMovieSceneSubSection::GetTimeWarp()
 	return &Parameters.TimeScale;
 }
 
+UObject* UMovieSceneSubSection::GetSourceObject() const
+{
+	return GetSequence();
+}
+
 #if WITH_EDITOR
 void UMovieSceneSubSection::PreEditChange(FProperty* PropertyAboutToChange)
 {

@@ -55,6 +55,11 @@ void UMovieSceneGeometryCollectionSection::MigrateFrameTimes(FFrameRate SourceRa
 	}
 }
 
+UObject* UMovieSceneGeometryCollectionSection::GetSourceObject() const
+{
+	return Params.GeometryCollectionCache.ResolveObject();
+}
+
 FFrameNumber GetStartOffsetAtTrimTime(FQualifiedFrameTime TrimTime, const FMovieSceneGeometryCollectionParams& Params, FFrameNumber StartFrame, FFrameRate FrameRate)
 {
 	float AnimPlayRate = FMath::IsNearlyZero(Params.PlayRate) ? 1.0f : Params.PlayRate;

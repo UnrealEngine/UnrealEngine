@@ -11,6 +11,11 @@ UMovieSceneCameraShakeSourceShakeSection::UMovieSceneCameraShakeSourceShakeSecti
 	EvalOptions.EnableAndSetCompletionMode(EMovieSceneCompletionMode::ProjectDefault);
 }
 
+UObject* UMovieSceneCameraShakeSourceShakeSection::GetSourceObject() const
+{
+	return ShakeData.ShakeClass;
+}
+
 void UMovieSceneCameraShakeSourceShakeSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity)
 {
 	using namespace UE::MovieScene;

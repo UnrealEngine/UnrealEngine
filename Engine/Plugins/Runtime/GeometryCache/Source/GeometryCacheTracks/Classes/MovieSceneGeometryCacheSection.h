@@ -76,6 +76,7 @@ protected:
 	virtual void GetSnapTimes(TArray<FFrameNumber>& OutSnapTimes, bool bGetSectionBorders) const override;
 	virtual TOptional<FFrameTime> GetOffsetTime() const override;
 	virtual void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate) override;
+	virtual UObject* GetSourceObject() const override;
 
 	/** ~UObject interface */
 	virtual void PostLoad() override;

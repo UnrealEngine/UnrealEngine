@@ -46,6 +46,11 @@ void UMovieSceneCameraShakeSection::PostLoad()
 	Super::PostLoad();
 }
 
+UObject* UMovieSceneCameraShakeSection::GetSourceObject() const
+{
+	return ShakeData.ShakeClass;
+}
+
 void UMovieSceneCameraShakeSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity)
 {
 	using namespace UE::MovieScene;
@@ -67,4 +72,3 @@ void UMovieSceneCameraShakeSection::ImportEntityImpl(UMovieSceneEntitySystemLink
 		.Add(TrackComponents->CameraShake, ComponentData)
 	);
 }
-

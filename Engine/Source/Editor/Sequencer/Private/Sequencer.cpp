@@ -5750,6 +5750,28 @@ void FSequencer::FindInContentBrowser()
 	}
 }
 
+void FSequencer::BrowseToObject()
+{
+	using namespace UE::Sequencer;
+
+	TArray<UObject*> ObjectsToFocus;
+
+	for (TViewModelPtr<FSectionModel> SectionModel : ViewModel->GetSelection()->TrackArea.Filter<FSectionModel>())
+	{
+		if (UMovieSceneSection* Section = SectionModel->GetSection())
+		{	
+			if (UObject* ObjectToFocus = Section->GetSourceObject())
+			{
+				ObjectsToFocus.Add(ObjectToFocus);
+			}
+		}
+	}
+
+	if (ObjectsToFocus.Num() > 0)
+	{
+		GEditor->SyncBrowserToObjects(ObjectsToFocus);
+	}
+}
 
 UObject* FSequencer::GetCurrentAsset() const
 {
@@ -10973,6 +10995,20 @@ void FSequencer::BindCommands()
 		return false;
 	};
 
+	auto CanBrowseToObject = [this] {
+		for (TViewModelPtr<FSectionModel> SectionModel : ViewModel->GetSelection()->TrackArea.Filter<FSectionModel>())
+		{
+			if (UMovieSceneSection* Section = SectionModel->GetSection())
+			{
+				if (UObject* ObjectToFocus = Section->GetSourceObject())
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	};
+
 	SequencerCommandBindings->MapAction(
 		FSequencerCommands::Get().ConvertToPossessable,
 		FExecuteAction::CreateSP(this, &FSequencer::ConvertSelectedNodesToPossessables),
@@ -11096,6 +11132,11 @@ void FSequencer::BindCommands()
 	SequencerCommandBindings->MapAction(
 		Commands.FindInContentBrowser,
 		FExecuteAction::CreateSP( this, &FSequencer::FindInContentBrowser ) );
+
+	SequencerCommandBindings->MapAction(
+		Commands.BrowseToObject,
+		FExecuteAction::CreateSP( this, &FSequencer::BrowseToObject),
+		FCanExecuteAction::CreateLambda(CanBrowseToObject));
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleLayerBars,

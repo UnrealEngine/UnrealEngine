@@ -486,6 +486,11 @@ FMovieSceneTimeWarpVariant* UMovieSceneSkeletalAnimationSection::GetTimeWarp()
 	return &Params.PlayRate;
 }
 
+UObject* UMovieSceneSkeletalAnimationSection::GetSourceObject() const
+{
+	return Params.Animation;
+}
+
 void UMovieSceneSkeletalAnimationSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& InParams, FImportedEntity* OutImportedEntity)
 {
 	using namespace UE::MovieScene;

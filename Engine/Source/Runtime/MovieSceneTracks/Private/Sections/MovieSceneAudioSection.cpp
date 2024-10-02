@@ -149,6 +149,11 @@ EMovieSceneChannelProxyType  UMovieSceneAudioSection::CacheChannelProxy()
 	return EMovieSceneChannelProxyType::Dynamic;
 }
 
+UObject* UMovieSceneAudioSection::GetSourceObject() const
+{
+	return GetSound();
+}
+
 void UMovieSceneAudioSection::SetupSoundInputParameters(USoundBase* InSoundBase)
 {
 	// Populate with defaults.

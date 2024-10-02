@@ -675,6 +675,8 @@ public:
 	**/
 	MOVIESCENE_API virtual UObject* GetImplicitObjectOwner();
 
+	/** Get the object associated with this section */
+	MOVIESCENE_API virtual UObject* GetSourceObject() const { return nullptr; }
 
 #if WITH_EDITOR
 	MOVIESCENE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

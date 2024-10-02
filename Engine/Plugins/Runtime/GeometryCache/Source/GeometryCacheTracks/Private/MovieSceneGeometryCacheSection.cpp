@@ -64,6 +64,11 @@ void UMovieSceneGeometryCacheSection::MigrateFrameTimes(FFrameRate SourceRate, F
 	}
 }
 
+UObject* UMovieSceneGeometryCacheSection::GetSourceObject() const
+{
+	return Params.GeometryCacheAsset;
+}
+
 void UMovieSceneGeometryCacheSection::PostLoad()
 {
 	Super::PostLoad();

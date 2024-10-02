@@ -23,6 +23,8 @@ class UMovieSceneCameraShakeSourceShakeSection
 public:
 	UMovieSceneCameraShakeSourceShakeSection(const FObjectInitializer& ObjectInitializer);
 
+	virtual UObject* GetSourceObject() const override;
+
 	/** IMovieSceneEntityProvider interface */
 	void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
 	

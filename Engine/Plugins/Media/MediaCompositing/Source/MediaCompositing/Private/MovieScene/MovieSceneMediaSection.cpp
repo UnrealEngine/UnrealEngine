@@ -122,6 +122,11 @@ void UMovieSceneMediaSection::GetReferencedBindings(TArray<FGuid>& OutBindings)
 	OutBindings.Add(MediaSourceProxyBindingID.GetGuid());
 }
 
+UObject* UMovieSceneMediaSection::GetSourceObject() const
+{
+	return GetMediaSource();
+}
+
 UMediaSource* UMovieSceneMediaSection::GetMediaSource() const
 {
 	return MediaSource.Get();

@@ -58,6 +58,7 @@ public:
 	UMovieSceneCameraShakeSection(const FObjectInitializer& ObjectInitializer);
 
 	virtual void PostLoad() override;
+	virtual UObject* GetSourceObject() const override;
 
 	/** IMovieSceneEntityProvider interface */
 	void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;

@@ -229,6 +229,7 @@ public:
 	MOVIESCENE_API virtual void GetSnapTimes(TArray<FFrameNumber>& OutSnapTimes, bool bGetSectionBorders) const override;
 	MOVIESCENE_API virtual void MigrateFrameTimes(FFrameRate SourceRate, FFrameRate DestinationRate) override;
 	MOVIESCENE_API virtual FMovieSceneTimeWarpVariant* GetTimeWarp() override;
+	MOVIESCENE_API virtual UObject* GetSourceObject() const override;
 
 protected:
 

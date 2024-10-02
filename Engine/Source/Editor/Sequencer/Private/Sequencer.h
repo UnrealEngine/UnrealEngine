@@ -993,6 +993,9 @@ protected:
 	/** Find the viewed sequence asset in the content browser. */
 	void FindInContentBrowser();
 
+	/** Browse to the selected section's object. */
+	void BrowseToObject();
+
 	/** Get the asset we're currently editing, if applicable. */
 	UObject* GetCurrentAsset() const;
 

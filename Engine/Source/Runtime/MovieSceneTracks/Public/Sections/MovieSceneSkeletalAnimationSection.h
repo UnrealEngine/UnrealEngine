@@ -124,6 +124,7 @@ public:
 	virtual void SetStartFrame(TRangeBound<FFrameNumber> NewStartFrame) override;
 	virtual void SetEndFrame(TRangeBound<FFrameNumber> NewEndFrame)override;
 	virtual FMovieSceneTimeWarpVariant* GetTimeWarp() override;
+	virtual UObject* GetSourceObject() const override;
 
 	MOVIESCENETRACKS_API void DeleteChannels(TArrayView<const FName> ChannelNames);
 

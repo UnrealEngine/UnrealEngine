@@ -379,6 +379,9 @@ public:
 	/** Finds the viewed sequence asset in the content browser. */
 	TSharedPtr< FUICommandInfo > FindInContentBrowser;
 
+	/** Browse to the selected objects. */
+	TSharedPtr< FUICommandInfo > BrowseToObject;
+
 	/** Toggles whether to show layer bars to edit keyframes in bulk. */
 	TSharedPtr< FUICommandInfo > ToggleLayerBars;
 
