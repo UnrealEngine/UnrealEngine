@@ -48,7 +48,7 @@ void ALandmassActor::OnConstruction(const FTransform& Transform)
 	Super::OnConstruction(Transform);
 	UpdateBrushExtents();
 	FindOrSpawnManager();
-	MeshExtentsQuad->SetVisibility(false);
+	MeshExtentsQuad->SetVisibility(bWasSelected);
 	if (BrushManager != nullptr)
 	{
 		if (AffectsHeightmap || AffectsWeightmaps || AffectsVisibility)
