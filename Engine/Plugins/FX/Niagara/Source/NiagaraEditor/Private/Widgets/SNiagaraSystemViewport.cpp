@@ -1235,7 +1235,7 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 				UE::NiagaraSystemEditor::Private::ExtendCameraSubmenu(SubmenuName);
 
 				FToolMenuEntry CameraSubmenu = UE::UnrealEd::CreateViewportToolbarCameraSubmenu();
-				CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+				CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				RightSection.AddEntry(CameraSubmenu);
 
 				// TODO: add navigation options --> Orbit Mode toggle
@@ -1257,26 +1257,29 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 				}
 
 				FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu();
-				ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+				ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				RightSection.AddEntry(ViewModesSubmenu);
-
-				FToolMenuEntry PerformanceAndScalabilitySubmenu = UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu();
-				PerformanceAndScalabilitySubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(PerformanceAndScalabilitySubmenu);
 			}
 
 			// Add the Show submenu.
 			{
 				FToolMenuEntry ShowSubmenu = UE::NiagaraSystemEditor::CreateShowSubmenu();
-				ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+				ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				RightSection.AddEntry(ShowSubmenu);
 			}
 
 			// Add the Performance and Scalability submenu.
 			{
 				FToolMenuEntry PerformanceAndScalabilitySubmenu = UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu();
-				PerformanceAndScalabilitySubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+				PerformanceAndScalabilitySubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				RightSection.AddEntry(PerformanceAndScalabilitySubmenu);
+			}
+
+			// Add the Settings submenu.
+			{
+				FToolMenuEntry SettingsSubmenu = UE::NiagaraSystemEditor::CreateSettingsSubmenu();
+				SettingsSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+				RightSection.AddEntry(SettingsSubmenu);
 			}
 
 			// Add the "Preview Profile" sub menu.
@@ -1286,13 +1289,6 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 					UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu(PreviewProfileController);
 				PreviewProfileSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				RightSection.AddEntry(PreviewProfileSubmenu);
-			}
-
-			// Add the Settings submenu.
-			{
-				FToolMenuEntry SettingsSubmenu = UE::NiagaraSystemEditor::CreateSettingsSubmenu();
-				SettingsSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-				RightSection.AddEntry(SettingsSubmenu);
 			}
 		}
 	}

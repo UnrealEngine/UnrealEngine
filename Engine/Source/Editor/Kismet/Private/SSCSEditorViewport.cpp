@@ -523,7 +523,8 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 						}
 					)
 				);
-
+				ShowSubmenu.ToolBarData.LabelOverride = FText();
+				ShowSubmenu.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
 				ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				RightSection.AddEntry(ShowSubmenu);
 			}
@@ -533,7 +534,7 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 				FToolMenuEntry PerfSubmenu = FToolMenuEntry::InitSubMenu(
 					"PerformanceAndScalability",
 					LOCTEXT("PerformanceAndScalabilityLabel", "Performance and Scalability"),
-					LOCTEXT("PerformanceAndScalabilityTooltip", "Performance and Scalability tooltip"),
+					LOCTEXT("PerformanceAndScalabilityTooltip", "Performance and Scalability tools tied to this viewport"),
 					FNewToolMenuDelegate::CreateLambda(
 						[](UToolMenu* Submenu) -> void
 						{
@@ -542,7 +543,8 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 						}
 					)
 				);
-
+				PerfSubmenu.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability");
+				PerfSubmenu.ToolBarData.LabelOverride = FText();
 				PerfSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				RightSection.AddEntry(PerfSubmenu);
 			}

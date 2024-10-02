@@ -3002,7 +3002,7 @@ bool ShouldShowViewportRealtimeWarning(const FEditorViewportClient& ViewportClie
 
 FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 {
-	return FToolMenuEntry::InitSubMenu(
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"PerformanceAndScalability",
 		LOCTEXT("PerformanceAndScalabilitySubmenuLabel", "Performance and Scalability"),
 		LOCTEXT("PerformanceAndScalabilitySubmenuTooltip", "Performance and scalability tools tied to this viewport."),
@@ -3022,6 +3022,10 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 			}
 		)
 	);
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Scalability");
+	Entry.ToolBarData.LabelOverride = FText();
+
+	return Entry;
 }
 
 FToolMenuEntry CreateDefaultShowSubmenu()

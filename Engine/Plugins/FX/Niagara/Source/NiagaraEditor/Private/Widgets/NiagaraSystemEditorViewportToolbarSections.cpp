@@ -15,7 +15,7 @@
 
 FToolMenuEntry UE::NiagaraSystemEditor::CreateShowSubmenu()
 {
-	return FToolMenuEntry::InitSubMenu(
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Show",
 		LOCTEXT("ShowSubmenuLabel", "Show"),
 		LOCTEXT("ShowSubmenuTooltip", "Show options"),
@@ -26,6 +26,10 @@ FToolMenuEntry UE::NiagaraSystemEditor::CreateShowSubmenu()
 			}
 		)
 	);
+	Entry.ToolBarData.LabelOverride = FText();
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Level.VisibleHighlightIcon16x");
+
+	return Entry;
 }
 
 void UE::NiagaraSystemEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewportStatsToggle)
@@ -74,7 +78,7 @@ void UE::NiagaraSystemEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowVie
 
 FToolMenuEntry UE::NiagaraSystemEditor::CreateSettingsSubmenu()
 {
-	return FToolMenuEntry::InitSubMenu(
+	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
 		"Settings",
 		LOCTEXT("SettingsSubmenuLabel", "Settings"),
 		LOCTEXT("SettingsSubmenuTooltip", "Settings options"),
@@ -85,6 +89,10 @@ FToolMenuEntry UE::NiagaraSystemEditor::CreateSettingsSubmenu()
 			}
 		)
 	);
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings");
+	Entry.ToolBarData.LabelOverride = FText();
+	
+	return Entry;
 }
 
 TSharedRef<SWidget> UE::NiagaraSystemEditor::CreateMotionMenuWidget(const TSharedRef<SNiagaraSystemViewport>& InNiagaraSystemEditorViewport

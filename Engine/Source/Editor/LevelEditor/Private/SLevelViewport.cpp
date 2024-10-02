@@ -1981,6 +1981,37 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				FToolMenuSection& RightSection = ViewportToolbarMenu->FindOrAddSection("Right");
 				RightSection.Alignment = EToolMenuSectionAlign::Last;
 
+				// Add the "Camera" submenu.
+				{
+
+					const FName GrandParentSubmenuName = "UnrealEd.ViewportToolbar.Camera";
+					const FName ParentSubmenuName = "LevelEditor.ViewportToolbar.Camera";
+					const FName SubmenuName = "LevelEditor.ViewportToolbar.CameraOptions";
+
+					// Create our grandparent menu.
+					if (!UToolMenus::Get()->IsMenuRegistered(GrandParentSubmenuName))
+					{
+						UToolMenus::Get()->RegisterMenu(GrandParentSubmenuName);
+					}
+
+					// Create our parent menu.
+					if (!UToolMenus::Get()->IsMenuRegistered(ParentSubmenuName))
+					{
+						UToolMenus::Get()->RegisterMenu(ParentSubmenuName, GrandParentSubmenuName);
+					}
+
+					// Create our menu.
+					UToolMenus::Get()->RegisterMenu(SubmenuName, ParentSubmenuName);
+
+					// Extending using both Level Editor specific and UnrealEd generic entries
+					UE::LevelEditor::ExtendCameraSubmenu(SubmenuName);
+					UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
+
+					FToolMenuEntry CameraSubmenu = UE::LevelEditor::CreateLevelViewportToolbarCameraSubmenu();
+					CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
+					RightSection.AddEntry(CameraSubmenu);
+				}
+
 				// Add the "View Modes" sub menu.
 				{
 					// Stay backward-compatible with the old viewport toolbar.
@@ -2013,37 +2044,6 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 					FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu();
 					ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 					RightSection.AddEntry(ViewModesSubmenu);
-				}
-
-				// Add the "Camera" submenu.
-				{
-
-					const FName GrandParentSubmenuName = "UnrealEd.ViewportToolbar.Camera";
-					const FName ParentSubmenuName = "LevelEditor.ViewportToolbar.Camera";
-					const FName SubmenuName = "LevelEditor.ViewportToolbar.CameraOptions";
-
-					// Create our grandparent menu.
-					if (!UToolMenus::Get()->IsMenuRegistered(GrandParentSubmenuName))
-					{
-						UToolMenus::Get()->RegisterMenu(GrandParentSubmenuName);
-					}
-
-					// Create our parent menu.
-					if (!UToolMenus::Get()->IsMenuRegistered(ParentSubmenuName))
-					{
-						UToolMenus::Get()->RegisterMenu(ParentSubmenuName, GrandParentSubmenuName);
-					}
-
-					// Create our menu.
-					UToolMenus::Get()->RegisterMenu(SubmenuName, ParentSubmenuName);
-
-					// Extending using both Level Editor specific and UnrealEd generic entries
-					UE::LevelEditor::ExtendCameraSubmenu(SubmenuName);
-					UE::UnrealEd::ExtendCameraSubmenu(SubmenuName);
-
-					FToolMenuEntry CameraSubmenu = UE::LevelEditor::CreateLevelViewportToolbarCameraSubmenu();
-					CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
-					RightSection.AddEntry(CameraSubmenu);
 				}
 
 				// Add the "Show" submenu.

@@ -993,21 +993,21 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 					UE::UnrealEd::ExtendCameraSubmenu("MaterialEditor.ViewportToolbar.CameraOptions");
 
 					FToolMenuEntry CameraSubmenu = UE::UnrealEd::CreateViewportToolbarCameraSubmenu();
-					CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+					CameraSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 					RightSection.AddEntry(CameraSubmenu);
 				}
 
 				// Add the View Modes submenu.
 				{
 					FToolMenuEntry ViewModesSubmenu = UE::UnrealEd::CreateViewportToolbarViewModesSubmenu();
-					ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+					ViewModesSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 					RightSection.AddEntry(ViewModesSubmenu);
 				}
 
 				// Add the Show submenu.
 				{
 					FToolMenuEntry ShowSubmenu = UE::MaterialEditor::CreateShowSubmenu();
-					ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+					ShowSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 					RightSection.AddEntry(ShowSubmenu);
 				}
 
@@ -1015,7 +1015,7 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 				{
 					FToolMenuEntry PerformanceAndScalabilitySubmenu =
 						UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu();
-					PerformanceAndScalabilitySubmenu.InsertPosition.Position = EToolMenuInsertType::First;
+					PerformanceAndScalabilitySubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 					RightSection.AddEntry(PerformanceAndScalabilitySubmenu);
 				}
 
