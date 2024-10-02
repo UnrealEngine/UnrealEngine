@@ -63,9 +63,6 @@ class UObjectBase
 		);
 protected:
 	UObjectBase() :
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		RemoteId(this), // FRemoteObjectId is a literal type and can't have a NoInit constructor so copy the id from whatever is already set in (this) memory
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 		ClassPrivate(NoInit),
 		NamePrivate(NoInit),  // screwy, but the name was already set and we don't want to set it again
 		OuterPrivate(NoInit)
@@ -125,7 +122,11 @@ protected:
 	 *
 	 * @param UClassStaticClass Now that it is known, fill in UClass::StaticClass() as the class
 	 */
-	COREUOBJECT_API virtual void DeferredRegister(UClass *UClassStaticClass,const TCHAR* PackageName,const TCHAR* Name);
+	COREUOBJECT_API virtual void DeferredRegister(UClass* UClassStaticClass, const TCHAR* PackageName, const TCHAR* Name
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		, FRemoteObjectId InRemoteId
+#endif
+	);
 
 private:
 	/**
@@ -136,13 +137,17 @@ private:
 	 * @param InInternalIndex already allocated internal index to use, negative value means allocate a new index
 	 * @param InSerialNumber already allocated serial number to re-use
 	 */
-	COREUOBJECT_API void AddObject(FName Name, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex = -1, int32 InSerialNumber = 0);
+	COREUOBJECT_API void AddObject(FName Name, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex = -1, int32 InSerialNumber = 0, FRemoteObjectId InRemoteId = FRemoteObjectId());
 
 	/**
 	 * Checks to see if the object appears to be valid when being destroyed
 	 * @return true if this appears to be a valid object
 	 */
 	COREUOBJECT_API bool IsValidLowLevelForDestruction() const;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FRemoteObjectId GetPendingRegistrantRemoteId() const;
+#endif
 
 public:
 	/**
@@ -326,11 +331,6 @@ private:
 
 	/** Index into GObjectArray...very private. */
 	int32							InternalIndex;
-
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	/** Unique Id associated with this object */
-	FRemoteObjectId					RemoteId;
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	/** Class the object belongs to. */
 	ObjectPtr_Private::TNonAccessTrackedObjectPtr<UClass>							ClassPrivate;

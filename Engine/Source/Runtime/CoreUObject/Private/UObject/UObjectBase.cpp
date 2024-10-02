@@ -61,11 +61,21 @@ struct FPendingRegistrantInfo
 	const TCHAR*	Name;
 	const TCHAR*	PackageName;
 	class UClass*  (*StaticClassFn)();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	const FRemoteObjectId RemoteId;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
-	FPendingRegistrantInfo(class UClass* (*InStaticClassFn)(), const TCHAR* InName, const TCHAR* InPackageName)
+	FPendingRegistrantInfo(class UClass* (*InStaticClassFn)(), const TCHAR* InName, const TCHAR* InPackageName
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		, const FRemoteObjectId InRemoteId
+#endif
+		)
 		: Name(InName)
 		, PackageName(InPackageName)
 		, StaticClassFn(InStaticClassFn)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		, RemoteId(InRemoteId)
+#endif
 	{}
 	static TMap<UObjectBase*, FPendingRegistrantInfo>& GetMap()
 	{
@@ -106,9 +116,6 @@ static TMap<FName, TArray<FPendingRegistrant*>>& GetPerModuleBootstrapMap()
 UObjectBase::UObjectBase( EObjectFlags InFlags )
 :	ObjectFlags			(InFlags)
 ,	InternalIndex		(INDEX_NONE)
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-,	RemoteId(FRemoteObjectId::Generate())
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 ,	ClassPrivate		(nullptr)
 ,	OuterPrivate		(nullptr)
 {
@@ -135,15 +142,12 @@ UObjectBase::UObjectBase(UClass* InClass,
 	FRemoteObjectId InRemoteId)
 :	ObjectFlags			(InFlags)
 ,	InternalIndex		(INDEX_NONE)
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-,	RemoteId			(InRemoteId.IsValid() ? InRemoteId : FRemoteObjectId::Generate())
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 ,	ClassPrivate		(InClass)
 ,	OuterPrivate		(InOuter)
 {
 	check(ClassPrivate);
 	// Add to global table.
-	AddObject(InName, InInternalFlags, InInternalIndex, InSerialNumber);
+	AddObject(InName, InInternalFlags, InInternalIndex, InSerialNumber, InRemoteId);
 	
 #if CSV_PROFILER_STATS && CSV_TRACK_UOBJECT_COUNT
 	UObjectStats::IncrementUObjectCount();
@@ -178,7 +182,11 @@ UObjectBase::~UObjectBase()
  *
  * @param UClassStaticClass Now that it is known, fill in ClassPrivate.  This is usually UClass::StaticClass.
  */
-void UObjectBase::DeferredRegister(UClass *UClassStaticClass,const TCHAR* PackageName,const TCHAR* InName)
+void UObjectBase::DeferredRegister(UClass *UClassStaticClass, const TCHAR* PackageName, const TCHAR* InName
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	, FRemoteObjectId RemoteId
+#endif
+)
 {
 	check(UObjectInitialized());
 	// Set object properties.
@@ -192,10 +200,21 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass,const TCHAR* Packag
 	ClassPrivate = UClassStaticClass;
 
 	// Add to the global object table.
-	AddObject(FName(InName), EInternalObjectFlags::None);
+	AddObject(FName(InName), EInternalObjectFlags::None
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		, /*IndernalIndex = */ -1, /*SerialNumber = */ 0, RemoteId
+#endif
+	);
+
 	// At this point all compiled-in objects should have already been fully constructed so it's safe to remove the NotFullyConstructed flag
 	// which was set in FUObjectArray::AllocateUObjectIndex (called from AddObject)
-	GUObjectArray.IndexToObject(InternalIndex)->ClearFlags(EInternalObjectFlags::PendingConstruction);
+	FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(InternalIndex);
+	ObjectItem->ClearFlags(EInternalObjectFlags::PendingConstruction);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	checkf(ObjectItem->GetRemoteId().IsValid() && (!RemoteId.IsValid() || RemoteId == ObjectItem->GetRemoteId()), TEXT("Native object %s %s has an unexpected RemoteId:%s (expected:%s)"),
+		*GetClass()->GetName(), *GetFName().ToString(), *ObjectItem->GetRemoteId().ToString(), *RemoteId.ToString());
+#endif
 
 	// Make sure that objects disregarded for GC are part of root set.
 	check(!GUObjectArray.IsDisregardForGC(this) || GUObjectArray.IndexToObject(InternalIndex)->IsRootSet());
@@ -208,7 +227,7 @@ void UObjectBase::DeferredRegister(UClass *UClassStaticClass,const TCHAR* Packag
  *
  * @param Name name to assign to this uobject
  */
-void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex, int32 InSerialNumber)
+void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlags, int32 InInternalIndex, int32 InSerialNumber, FRemoteObjectId InRemoteId)
 {
 	NamePrivate = InName;
 	EInternalObjectFlags InternalFlagsToSet = InSetInternalFlags;
@@ -226,7 +245,7 @@ void UObjectBase::AddObject(FName InName, EInternalObjectFlags InSetInternalFlag
 		InternalFlagsToSet |= EInternalObjectFlags::Native;
 		ObjectFlags &= ~RF_MarkAsNative;
 	}
-	GUObjectArray.AllocateUObjectIndex(this, InternalFlagsToSet, InInternalIndex, InSerialNumber);
+	GUObjectArray.AllocateUObjectIndex(this, InternalFlagsToSet, InInternalIndex, InSerialNumber, InRemoteId);
 	check(InName != NAME_None && InternalIndex >= 0);
 	HashObject(this);
 	check(IsValidLowLevel());
@@ -486,7 +505,11 @@ void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* Packag
 	TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
 
 	FPendingRegistrant* PendingRegistration = new FPendingRegistrant(this);
-	PendingRegistrants.Add(this, FPendingRegistrantInfo(StaticClassFn, InName, PackageName));
+	PendingRegistrants.Add(this, FPendingRegistrantInfo(StaticClassFn, InName, PackageName
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		, FRemoteObjectId::Generate()
+#endif
+	));
 
 #if USE_PER_MODULE_UOBJECT_BOOTSTRAP
 	if (FName(PackageName) != FName("/Script/CoreUObject"))
@@ -511,6 +534,14 @@ void UObjectBase::Register(class UClass* (*StaticClassFn)(), const TCHAR* Packag
 	}
 }
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+FRemoteObjectId UObjectBase::GetPendingRegistrantRemoteId() const
+{
+	TMap<UObjectBase*, FPendingRegistrantInfo>& PendingRegistrants = FPendingRegistrantInfo::GetMap();
+	FPendingRegistrantInfo& Info = PendingRegistrants.FindChecked(this);
+	return Info.RemoteId;
+}
+#endif
 
 /**
  * Dequeues registrants from the list of pending registrations into an array.
@@ -574,8 +605,15 @@ void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
 #endif
 		const TCHAR* Name = Info->Name;
 		UClass* StaticClass = Info->StaticClassFn();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		FRemoteObjectId RemoteId = Info->RemoteId;
+#endif
 		PendingRegistrants.Remove(Object);  // delete this first so that it doesn't try to do it twice
-		Object->DeferredRegister(StaticClass, PackageName, Name);
+		Object->DeferredRegister(StaticClass, PackageName, Name
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			, RemoteId
+#endif
+		);
 	}
 }
 

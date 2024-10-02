@@ -69,7 +69,11 @@ private:
 
 	union
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		FRemoteObjectId Value;
+#else
 		FObjectKey Value;
+#endif
 		FInternalValue InternalValue;
 	};
 };
@@ -90,17 +94,29 @@ inline FNetHandle::FNetHandle(FNetHandle&& Other)
 }
 
 inline FNetHandle::FNetHandle(FObjectKey ObjectKey)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+: Value(ObjectKey.GetRemoteId())
+#else
 : Value(ObjectKey)
+#endif
 {
 }
 
 inline FNetHandle::FNetHandle(FInternalValue InInternalValue)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+: Value(BitCast<FRemoteObjectId>(InInternalValue))
+#else
 : Value(BitCast<FObjectKey>(InInternalValue))
+#endif
 {
 }
 
 inline FNetHandle::FNetHandle(uint64 InInternalValue)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+: Value(BitCast<FRemoteObjectId>(InInternalValue))
+#else
 : Value(BitCast<FObjectKey>(InInternalValue))
+#endif
 {
 }
 
@@ -128,12 +144,20 @@ inline uint32 FNetHandle::GetId() const
 
 inline bool FNetHandle::IsValid() const
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	return Value != FRemoteObjectId();
+#else
 	return Value != FObjectKey();
+#endif
 }
 
 inline bool FNetHandle::IsCompleteHandle() const
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	return Value != FRemoteObjectId();
+#else
 	return Value != FObjectKey();
+#endif
 }
 
 inline bool FNetHandle::operator==(FNetHandle Other) const

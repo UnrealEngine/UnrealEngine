@@ -35,6 +35,9 @@ public:
 			FWeakObjectPtr Weak(Object);
 			ObjectIndex = Weak.ObjectIndex;
 			ObjectSerialNumber = Weak.ObjectSerialNumber;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			RemoteId = Weak.ObjectRemoteId;
+#endif
 		}
 	}
 	template <
@@ -49,43 +52,71 @@ public:
 	/** Compare this key with another */
 	FORCEINLINE bool operator==(const FObjectKey& Other) const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return RemoteId == Other.RemoteId;
+#else
 		return ObjectIndex == Other.ObjectIndex && ObjectSerialNumber == Other.ObjectSerialNumber;
+#endif
 	}
 
 	/** Compare this key with another */
 	FORCEINLINE bool operator!=(const FObjectKey& Other) const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return RemoteId != Other.RemoteId;
+#else
 		return ObjectIndex != Other.ObjectIndex || ObjectSerialNumber != Other.ObjectSerialNumber;
+#endif
 	}
 
 	/** Compare this key with another */
 	FORCEINLINE bool operator<(const FObjectKey& Other) const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return RemoteId < Other.RemoteId;
+#else
 		return ObjectIndex < Other.ObjectIndex || (ObjectIndex == Other.ObjectIndex && ObjectSerialNumber < Other.ObjectSerialNumber);
+#endif
 	}
 
 	/** Compare this key with another */
 	FORCEINLINE bool operator<=(const FObjectKey& Other) const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return RemoteId <= Other.RemoteId;
+#else
 		return ObjectIndex <= Other.ObjectIndex || (ObjectIndex == Other.ObjectIndex && ObjectSerialNumber <= Other.ObjectSerialNumber);
+#endif
 	}
 
 	/** Compare this key with another */
 	FORCEINLINE bool operator>(const FObjectKey& Other) const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return RemoteId > Other.RemoteId;
+#else
 		return ObjectIndex > Other.ObjectIndex || (ObjectIndex == Other.ObjectIndex && ObjectSerialNumber > Other.ObjectSerialNumber);
+#endif
 	}
 
 	/** Compare this key with another */
 	FORCEINLINE bool operator>=(const FObjectKey& Other) const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return RemoteId >= Other.RemoteId;
+#else
 		return ObjectIndex > Other.ObjectIndex || (ObjectIndex == Other.ObjectIndex && ObjectSerialNumber >= Other.ObjectSerialNumber);
+#endif
 	}
 
 	FORCEINLINE friend FArchive& operator<<(FArchive& Ar, FObjectKey& Key)
 	{
 		check(!Ar.IsPersistent());
-		return Ar << Key.ObjectIndex << Key.ObjectSerialNumber;
+		return Ar << Key.ObjectIndex << Key.ObjectSerialNumber
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			<< Key.RemoteId
+#endif
+			;
 	}
 
 	/**
@@ -97,7 +128,9 @@ public:
 		FWeakObjectPtr WeakPtr;
 		WeakPtr.ObjectIndex = ObjectIndex;
 		WeakPtr.ObjectSerialNumber = ObjectSerialNumber;
-
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		WeakPtr.ObjectRemoteId = RemoteId;
+#endif
 		return WeakPtr.Get();
 	}
 
@@ -110,7 +143,9 @@ public:
 		FWeakObjectPtr WeakPtr;
 		WeakPtr.ObjectIndex = ObjectIndex;
 		WeakPtr.ObjectSerialNumber = ObjectSerialNumber;
-
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		WeakPtr.ObjectRemoteId = RemoteId;
+#endif
 		constexpr bool bEvenIfGarbage = true;
 		return WeakPtr.Get(bEvenIfGarbage);
 	}
@@ -130,26 +165,46 @@ public:
 		FWeakObjectPtr WeakPtr;
 		WeakPtr.ObjectIndex = ObjectIndex;
 		WeakPtr.ObjectSerialNumber = ObjectSerialNumber;
-
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		WeakPtr.ObjectRemoteId = RemoteId;
+#endif
 		return WeakPtr.GetEvenIfUnreachable();
 	}
 
 	/** Hash function */
 	[[nodiscard]] friend uint32 GetTypeHash(const FObjectKey& Key)
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return GetTypeHash(Key.RemoteId);
+#else
 		return HashCombine(Key.ObjectIndex, Key.ObjectSerialNumber);
+#endif
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** Get globally unique id of the object */
+	FRemoteObjectId GetRemoteId() const
+	{
+		return RemoteId;
+	}
+#endif
+
 private:
+#if !UE_WITH_REMOTE_OBJECT_HANDLE
 	FObjectKey(int32 Index, int32 Serial)
 		: ObjectIndex(Index)
 		, ObjectSerialNumber(Serial)
-	{ }
+	{
+	}
 
 	friend FObjectKey UE::CoreUObject::Private::MakeObjectKey(int32 ObjectIndex, int32 ObjectSerialNumber);
+#endif
 
 	int32		ObjectIndex;
 	int32		ObjectSerialNumber;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FRemoteObjectId RemoteId;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 };
 
 /** TObjectKey is a strongly typed, immutable, copyable key which can be used to uniquely identify an object for the lifetime of the application */

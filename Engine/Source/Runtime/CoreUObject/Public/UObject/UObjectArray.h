@@ -60,6 +60,11 @@ public:
 	// RefCount associated with the object preventing its destruction.
 	int32 RefCount;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	// Globally unqiue id of this object
+	FRemoteObjectId RemoteId;
+#endif
+
 #if STATS || ENABLE_STATNAMEDEVENTS_UOBJECT
 	/** Stat id of this object, 0 if nobody asked for it yet */
 	mutable TStatId StatID;
@@ -124,6 +129,13 @@ public:
 	{
 		return SerialNumber;
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FORCEINLINE FRemoteObjectId GetRemoteId() const
+	{
+		return RemoteId;
+	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	FORCEINLINE void SetFlags(EInternalObjectFlags FlagsToSet)
 	{
@@ -791,7 +803,7 @@ public:
 class FUObjectArray
 {
 	friend class UObject;
-	friend COREUOBJECT_API UObject* StaticAllocateObject(const UClass*, UObject*, FName, EObjectFlags, EInternalObjectFlags, bool, bool*, UPackage*, FRemoteObjectId);
+	friend COREUOBJECT_API UObject* StaticAllocateObject(const UClass*, UObject*, FName, EObjectFlags, EInternalObjectFlags, bool, bool*, UPackage*, int32, FRemoteObjectId);
 
 private:
 	/**
@@ -912,7 +924,7 @@ public:
 	 * @param	AlreadyAllocatedIndex already allocated internal index to use, negative value means allocate a new index
 	 * @param	SerialNumber serial number to use
 	 */
-	COREUOBJECT_API void AllocateUObjectIndex(class UObjectBase* Object, EInternalObjectFlags InitialFlags, int32 AlreadyAllocatedIndex = -1, int32 SerialNumber = 0);
+	COREUOBJECT_API void AllocateUObjectIndex(class UObjectBase* Object, EInternalObjectFlags InitialFlags, int32 AlreadyAllocatedIndex = -1, int32 SerialNumber = 0, FRemoteObjectId RemoteId = FRemoteObjectId());
 
 	/**
 	 * Returns a UObject index top to the global uobject array
@@ -1156,6 +1168,21 @@ public:
 		checkSlow(ObjectItem);
 		return ObjectItem->GetSerialNumber();
 	}
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+
+	/**
+	* Given a UObject index return the remote id.
+	* @param Index - UObject Index
+	* @return - the remote id for this UObject
+	*/
+	FORCEINLINE FRemoteObjectId GetRemoteId(int32 Index)
+	{
+		FUObjectItem* ObjectItem = IndexToObject(Index);
+		checkSlow(ObjectItem);
+		return ObjectItem->GetRemoteId();
+	}
+#endif
 
 	/** Locks the internal object array mutex */
 	void LockInternalArray() const

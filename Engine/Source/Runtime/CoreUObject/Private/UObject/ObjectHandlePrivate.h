@@ -2,6 +2,7 @@
 
 #pragma once
 #include "UObject/Object.h"
+#include "UObject/UObjectArray.h"
 
 namespace UE::CoreUObject::Private
 {
@@ -28,7 +29,14 @@ namespace UE::CoreUObject::Private
 		FORCEINLINE static FRemoteObjectId GetRemoteId(const UObjectBase* Object)
 		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-			return Object->RemoteId;
+			if (UNLIKELY(Object->InternalIndex < 0))
+			{
+				return Object->GetPendingRegistrantRemoteId();
+			}
+			else
+			{
+				return GUObjectArray.GetRemoteId(Object->InternalIndex);
+			}
 #else
 			return FRemoteObjectId();
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE

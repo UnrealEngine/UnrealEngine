@@ -8,6 +8,50 @@ struct FRemoteObjectStub;
 
 namespace UE::RemoteObject::Serialization
 {
+	/**
+	* Basic information needed to construct deserialized remote object (this information does not get serialized in UObject::Serialize())
+	*/
+	struct FRemoteObjectHeader
+	{
+		FName Name;
+		FRemoteObjectId RemoteId;
+		TObjectPtr<UClass> Class;
+		TObjectPtr<UObject> Outer;
+		TObjectPtr<UObject> Archetype;
+
+		/** Transient (SerialNumber is local-only but it's stored here for convenience when deserializing object data) */
+		int32 SerialNumber = 0;
+	};
+
+	/**
+	* Basic information needed to construct remote (sub)object
+	*/
+	struct FRemoteObjectConstructionParams
+	{
+		FName Name;
+		FRemoteObjectId OuterId;
+		FRemoteObjectId RemoteId;
+		int32 SerialNumber = 0;
+	};
+
+	/**
+	* Stores basic information for constructing remote (sub)objects.
+	* Prevents unnecessary calls to FRemoteObjectId::Generate() when constructing default subobjects (or in general objects constructed in remote objects' constructors)
+	* Sets the SerialNumber during subobject construction so that any weak pointers also constructed in constructors that may point to a subobject, has the correct SerialNumber
+	*/
+	class FRemoteObjectConstructionOverrides
+	{
+		TArray<FRemoteObjectConstructionParams> Overrides;
+
+	public:
+
+		explicit FRemoteObjectConstructionOverrides(const TArray<FRemoteObjectHeader>& InObjectHeaders);
+
+		/**
+		* Finds object construction overrides for an object that will be constricted with the specified Name and Outer
+		*/
+		const FRemoteObjectConstructionParams* Find(FName InName, UObject* InOuter) const;
+	};
 
 	FRemoteObjectData* SerializeObjectData(UObject* Object, TSet<UObject*>& OutObjects);
 	void DeserializeObjectData(FRemoteObjectData& ObjectData, UObject* DestinationOuter, TArray<UObject*>& OutReceivedObjects);

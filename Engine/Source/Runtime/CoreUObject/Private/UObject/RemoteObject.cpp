@@ -67,8 +67,11 @@ public:
 		using namespace UE::RemoteObject::Handle;
 
 		FScopeLock MapLock(&ObjectMapCritical);
-		FRemoteObjectStub* ExistingStub = RemoteObjects.FindChecked(Id);
-		return ExistingStub;
+		if (FRemoteObjectStub** ExistingStub = RemoteObjects.Find(Id))
+		{
+			return *ExistingStub;
+		}
+		return nullptr;
 	}
 
 	UE::RemoteObject::Handle::FRemoteObjectStub* FindOrAddRemoteObjectStub(FRemoteObjectId Id)
@@ -76,14 +79,14 @@ public:
 		using namespace UE::RemoteObject::Handle;
 
 		FScopeLock MapLock(&ObjectMapCritical);
-		FRemoteObjectStub*& ExistingStub = RemoteObjects.FindOrAdd(Id);
-		if (!ExistingStub)
+		FRemoteObjectStub*& Stub = RemoteObjects.FindOrAdd(Id);
+		if (!Stub)
 		{
-			ExistingStub = new FRemoteObjectStub();
-			ExistingStub->Id = Id;
-			ExistingStub->RemoteServerId = Id.GetServerId();
-		}
-		return ExistingStub;
+			Stub = new FRemoteObjectStub();
+			Stub->Id = Id;
+			Stub->RemoteServerId = Id.GetServerId();
+		}		
+		return Stub;
 	}
 
 	UE::RemoteObject::Handle::FRemoteObjectStub* FindOrAddRemoteObjectStub(UObject* Object, FRemoteServerId DestinationServerId)
@@ -91,13 +94,17 @@ public:
 		using namespace UE::RemoteObject::Handle;
 
 		FScopeLock MapLock(&ObjectMapCritical);
-		FRemoteObjectStub*& ExistingStub = RemoteObjects.FindOrAdd(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object));
-		if (!ExistingStub)
+		FRemoteObjectStub*& Stub = RemoteObjects.FindOrAdd(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object));
+		if (!Stub)
 		{
-			ExistingStub = new FRemoteObjectStub(Object);
+			Stub = new FRemoteObjectStub(Object);
 		}
-		ExistingStub->RemoteServerId = DestinationServerId;
-		return ExistingStub;
+		Stub->RemoteServerId = DestinationServerId;
+		FUObjectItem * ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
+		checkf(ObjectItem, TEXT("Attempting to get a serial number for an object that does not exist in the global UObject array (it's possible GUObjectArray is not initialized yet, ObjectIndex=%d)"), GUObjectArray.ObjectToIndex(Object));
+		Stub->SerialNumber = ObjectItem->SerialNumber;
+
+		return Stub;
 	}
 };
 FRemoteObjectMaps* ObjectMaps = nullptr;
@@ -224,11 +231,12 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub)
 	return Object;
 }
 
-COREUOBJECT_API UObject* ResolveObject(UObject* Object)
+UObject* ResolveObject(UObject* Object)
 {
 	using namespace UE::RemoteObject::Private;
 
 	FRemoteObjectStub* Stub = ObjectMaps->FindRemoteObjectStub(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object));
+	checkf(Stub, TEXT("Failed to find remote object stub for %s"), *GetPathNameSafe(Object));
 	return ResolveObject(Stub);
 }
 
@@ -241,7 +249,11 @@ namespace UE::CoreUObject::Private
 	{
 		using namespace UE::RemoteObject::Private;
 		UnmapObject((UObject*)Object);
-		Object->RemoteId = Id;
+		FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
+		// ObjectItem may not exist when the UObject system hasn't been initialized yet but theoretically this function should only get called when
+		// something attempts to re-construct a default subobject that already exists so ObjectItem should always be valid
+		checkf(ObjectItem, TEXT("Attempting to change remote ID for an object that does not exist in the global UObject array (it's possible GUObjectArray is not initialized yet, ObjectIndex=%d)"), GUObjectArray.ObjectToIndex(Object));
+		ObjectItem->RemoteId = Id;
 		MapObject((UObject*)Object);
 	}
 
@@ -251,6 +263,7 @@ namespace UE::CoreUObject::Private
 		using namespace UE::RemoteObject::Private;		
 
 		FRemoteObjectStub* Stub = ObjectMaps->FindRemoteObjectStub(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object));
+		checkf(Stub, TEXT("Failed to find remote object stub for %s"), *GetPathNameSafe(Object));
 		return FRemoteObjectHandlePrivate(Stub);
 	}
 

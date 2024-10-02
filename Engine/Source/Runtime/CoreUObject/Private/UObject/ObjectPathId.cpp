@@ -40,10 +40,12 @@ assert_equality<sizeof(TArray<FMinimalName, TInlineAllocator<3>>), 0> B;
 
 namespace UE::CoreUObject::Private
 {
+#if !UE_WITH_REMOTE_OBJECT_HANDLE
 	FObjectKey MakeObjectKey(int32 ObjectIndex, int32 ObjectSerialNumber)
 	{
 		return FObjectKey(ObjectIndex, ObjectSerialNumber);
 	}
+#endif
 
 	FStoredObjectPath::FStoredObjectPath(TConstArrayView<FMinimalName> InNames)
 	{
@@ -376,8 +378,14 @@ namespace UE::CoreUObject::Private
 
 		int32 ObjectIndex = Index;
 		int32 ObjectSerial = Number & ~WeakObjectMask;
+#if !UE_WITH_REMOTE_OBJECT_HANDLE
 		FObjectKey Key = UE::CoreUObject::Private::MakeObjectKey(ObjectIndex, ObjectSerial);
+
 		return Key.ResolveObjectPtr();
+#else
+		checkf(false, TEXT("FObjectPathId::GetWeakObjPtr() can't be used with remote object handles"));
+		return FWeakObjectPtr();
+#endif
 	}
 
 	const FStoredObjectPath& FObjectPathId::GetStoredPath() const

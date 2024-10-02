@@ -244,6 +244,10 @@ namespace UE
 
 } // namespace UE
 
+namespace UE::RemoteObject::Serialization
+{
+	class FRemoteObjectConstructionOverrides;
+} // namespace UE::RemoteObject::Serialization
 
 /** Parses a bit mask of property flags into an array of string literals that match the flags */
 COREUOBJECT_API TArray<const TCHAR*> ParsePropertyFlags(EPropertyFlags Flags);
@@ -1172,7 +1176,7 @@ bool StaticAllocateObjectErrorTests( const UClass* Class, UObject* InOuter, FNam
  * @param RemoteId		Globally unique id for this object
  * @return	a pointer to a fully initialized object of the specified class.
  */
-COREUOBJECT_API UObject* StaticAllocateObject(const UClass* Class, UObject* InOuter, FName Name, EObjectFlags SetFlags, EInternalObjectFlags InternalSetFlags = EInternalObjectFlags::None, bool bCanReuseSubobjects = false, bool* bOutReusedSubobject = nullptr, UPackage* ExternalPackage = nullptr, FRemoteObjectId RemoteId = FRemoteObjectId());
+COREUOBJECT_API UObject* StaticAllocateObject(const UClass* Class, UObject* InOuter, FName Name, EObjectFlags SetFlags, EInternalObjectFlags InternalSetFlags = EInternalObjectFlags::None, bool bCanReuseSubobjects = false, bool* bOutReusedSubobject = nullptr, UPackage* ExternalPackage = nullptr, int32 SerialNumber = 0, FRemoteObjectId RemoteId = FRemoteObjectId());
 
 /** FObjectInitializer options */
 enum class EObjectInitializerOptions
@@ -1215,7 +1219,7 @@ public:
 	}
 
 	/** Special constructor for static construct object internal that passes along the params block directly */
-	COREUOBJECT_API FObjectInitializer(UObject* InObj, const FStaticConstructObjectParameters& StaticConstructParams);
+	COREUOBJECT_API FObjectInitializer(UObject* InObj, const FStaticConstructObjectParameters& StaticConstructParams, UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* RemoteObjectOverides = nullptr);
 
 private:
 	/** Helper for the common behaviors in the constructors */
@@ -1642,6 +1646,17 @@ private:
 	/** List of FGCObjects created during UObject construction */
 	TArray<FGCObject*> CreatedGCObjects;
 #endif // WITH_EDITORONLY_DATA
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** Existing remote id for the object */
+	UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* RemoteSubObjectOverrides = nullptr;
+
+public:
+	UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* GetRemoteSubObjectOverrides() const
+	{
+		return RemoteSubObjectOverrides;
+	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 };
 
 /**
@@ -1686,8 +1701,16 @@ struct FStaticConstructObjectParameters
 	/** Callback for custom code to initialize properties before PostInitProperties runs */
 	TFunction<void()> PropertyInitCallback;
 
+	/** Existing serial number for the object */
+	int32 SerialNumber = 0;
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 	/** Existing remote id for the object */
 	FRemoteObjectId RemoteId;
+
+	UE::RemoteObject::Serialization::FRemoteObjectConstructionOverrides* RemoteSubObjectOverrides = nullptr;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
 private:
 	FObjectInitializer::FOverrides* SubobjectOverrides = nullptr;
 
@@ -1773,7 +1796,7 @@ COREUOBJECT_API void CheckIsClassChildOf_Internal(const UClass* Parent, const UC
  */
 template< class T >
 FUNCTION_NON_NULL_RETURN_START
-	T* NewObject(UObject* Outer, const UClass* Class, FName Name = NAME_None, EObjectFlags Flags = RF_NoFlags, UObject* Template = nullptr, bool bCopyTransientsFromClassDefaults = false, FObjectInstancingGraph* InInstanceGraph = nullptr, UPackage* ExternalPackage = nullptr, FRemoteObjectId RemoteId = FRemoteObjectId())
+	T* NewObject(UObject* Outer, const UClass* Class, FName Name = NAME_None, EObjectFlags Flags = RF_NoFlags, UObject* Template = nullptr, bool bCopyTransientsFromClassDefaults = false, FObjectInstancingGraph* InInstanceGraph = nullptr, UPackage* ExternalPackage = nullptr)
 FUNCTION_NON_NULL_RETURN_END
 {
 	if (Name == NAME_None)
@@ -1794,7 +1817,6 @@ FUNCTION_NON_NULL_RETURN_END
 	Params.bCopyTransientsFromClassDefaults = bCopyTransientsFromClassDefaults;
 	Params.InstanceGraph = InInstanceGraph;
 	Params.ExternalPackage = ExternalPackage;
-	Params.RemoteId = RemoteId;
 
 	T* Result = static_cast<T*>(StaticConstructObject_Internal(Params));
 	return Result;

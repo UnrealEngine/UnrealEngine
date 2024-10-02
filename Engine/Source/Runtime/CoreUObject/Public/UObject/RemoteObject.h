@@ -24,6 +24,10 @@ namespace UE::RemoteObject::Handle
 	{
 		FRemoteObjectId Id;
 		FRemoteObjectId OuterId;
+
+		/** SerialNumber this object had on this server */
+		int32 SerialNumber = 0;
+
 		/** Server id that currently owns the object */
 		FRemoteServerId RemoteServerId;
 

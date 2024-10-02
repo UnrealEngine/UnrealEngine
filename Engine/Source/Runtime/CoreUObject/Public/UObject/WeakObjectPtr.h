@@ -13,7 +13,8 @@
 #include "UObject/UObjectArray.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/WeakObjectPtrFwd.h"
-
+#include "UObject/ObjectHandleDefines.h"
+#include "UObject/RemoteObjectTypes.h"
 #include <type_traits>
 
 class FArchive;
@@ -100,6 +101,9 @@ public:
 
 		ObjectIndex = InvalidWeakObjectIndex;
 		ObjectSerialNumber = 0;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		ObjectRemoteId = FRemoteObjectId();
+#endif
 	}
 
 	/**  
@@ -123,7 +127,11 @@ public:
 	FORCEINLINE bool operator==(const FWeakObjectPtr& Other) const
 	{
 		return 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			ObjectRemoteId == Other.ObjectRemoteId ||
+#else
 			(ObjectIndex == Other.ObjectIndex && ObjectSerialNumber == Other.ObjectSerialNumber) ||
+#endif
 			(!IsValid() && !Other.IsValid());
 	}
 
@@ -135,7 +143,11 @@ public:
 	FORCEINLINE bool operator!=(const FWeakObjectPtr& Other) const
 	{
 		return 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			ObjectRemoteId != Other.ObjectRemoteId &&
+#else
 			(ObjectIndex != Other.ObjectIndex || ObjectSerialNumber != Other.ObjectSerialNumber) &&
+#endif
 			(IsValid() || Other.IsValid());
 	}
 #endif
@@ -146,7 +158,11 @@ public:
 	 */
 	FORCEINLINE bool HasSameIndexAndSerialNumber(const FWeakObjectPtr& Other) const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return ObjectRemoteId == Other.ObjectRemoteId;
+#else
 		return ObjectIndex == Other.ObjectIndex && ObjectSerialNumber == Other.ObjectSerialNumber;
+#endif
 	}
 
 	/**  
@@ -226,18 +242,25 @@ public:
 	FORCEINLINE bool IsExplicitlyNull() const
 	{
 		using namespace UE::Core::Private;
-
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return !ObjectRemoteId.IsValid();
+#else
 #if UE_WEAKOBJECTPTR_ZEROINIT_FIX
 		return ObjectIndex == InvalidWeakObjectIndex && ObjectSerialNumber == 0;
 #else
 		return ObjectIndex == InvalidWeakObjectIndex;
 #endif
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 
 	/** Hash function. */
 	FORCEINLINE uint32 GetTypeHash() const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return ::GetTypeHash(ObjectRemoteId);
+#else
 		return uint32(ObjectIndex ^ ObjectSerialNumber);
+#endif
 	}
 
 	/**
@@ -264,30 +287,78 @@ private:
 private:
 	friend struct FObjectKey;
 	
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	COREUOBJECT_API FUObjectItem* TryResolveRemoteObject() const;
+#endif
+
 	/**  
 	 * internal function to test for serial number matches
 	 * @return true if the serial number in this matches the central table
 	 */
 	FORCEINLINE_DEBUGGABLE bool SerialNumbersMatch() const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		checkSlow(ObjectIndex >= 0); // otherwise this is a corrupted weak pointer
+		FRemoteObjectId ActualId = GUObjectArray.GetRemoteId(ObjectIndex);
+		return ActualId == ObjectRemoteId;
+#else
 		checkSlow(ObjectSerialNumber > FUObjectArray::START_SERIAL_NUMBER && ObjectIndex >= 0); // otherwise this is a corrupted weak pointer
 		int32 ActualSerialNumber = GUObjectArray.GetSerialNumber(ObjectIndex);
 		checkSlow(!ActualSerialNumber || ActualSerialNumber >= ObjectSerialNumber); // serial numbers should never shrink
 		return ActualSerialNumber == ObjectSerialNumber;
+#endif
 	}
 
 	FORCEINLINE_DEBUGGABLE bool SerialNumbersMatch(FUObjectItem* ObjectItem) const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		checkSlow(ObjectIndex >= 0); // otherwise this is a corrupted weak pointer
+		FRemoteObjectId ActualId = ObjectItem->GetRemoteId();
+		return ActualId == ObjectRemoteId;
+#else
 		checkSlow(ObjectSerialNumber > FUObjectArray::START_SERIAL_NUMBER && ObjectIndex >= 0); // otherwise this is a corrupted weak pointer
 		const int32 ActualSerialNumber = ObjectItem->GetSerialNumber();
 		checkSlow(!ActualSerialNumber || ActualSerialNumber >= ObjectSerialNumber); // serial numbers should never shrink
 		return ActualSerialNumber == ObjectSerialNumber;
+#endif
 	}
 
 	FORCEINLINE FUObjectItem* Internal_GetObjectItem() const
 	{
 		using namespace UE::Core::Private;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (IsExplicitlyNull())
+		{
+			return nullptr;
+		}
+		if (ObjectIndex < 0)
+		{
+			return nullptr;
+		}
+
+		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
+		bool bResolved = false;
+		if (!ObjectItem)
+		{
+			ObjectItem = TryResolveRemoteObject();
+			if (!ObjectItem)
+			{
+				return nullptr;
+			}
+			bResolved = true;
+		}
+		// TryResolveRemoteObject already validated the serial number
+		if (!bResolved && !SerialNumbersMatch(ObjectItem))
+		{
+			ObjectItem = TryResolveRemoteObject();
+			if (!ObjectItem)
+			{
+				return nullptr;
+			}
+		}
+		return ObjectItem;
+#else
 		if (ObjectSerialNumber == 0)
 		{
 #if UE_WEAKOBJECTPTR_ZEROINIT_FIX
@@ -313,6 +384,7 @@ private:
 			return nullptr;
 		}
 		return ObjectItem;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 
 	/** Private (inlined) version for internal use only. */
@@ -344,7 +416,11 @@ private:
 #else
 	int32		ObjectIndex;
 	int32		ObjectSerialNumber;
-#endif
+#endif // UE_WEAKOBJECTPTR_ZEROINIT_FIX
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FRemoteObjectId ObjectRemoteId;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
 };
 
 /** Hash function. */

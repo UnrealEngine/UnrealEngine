@@ -319,26 +319,31 @@ inline bool operator!=(UE::CoreUObject::Private::FRemoteObjectHandlePrivate LHS,
 	return !(LHS == RHS);
 }
 
-/**
-* GetTypeHash for FRemoteObjectHandlePrivate is guaranteed to return the same value whether a non-null handle is resolved or not (GetTypeHash of FRemoteObjectId)
-*/
-inline uint32 GetTypeHash(UE::CoreUObject::Private::FRemoteObjectHandlePrivate Handle)
+inline FRemoteObjectId GetRemoteObjectId(UE::CoreUObject::Private::FRemoteObjectHandlePrivate Handle)
 {
 	using namespace UE::CoreUObject::Private;
 	using namespace UE::RemoteObject::Handle;
 
 	if (Handle.PointerOrHandle == 0)
 	{
-		return 0;
+		return FRemoteObjectId();
 	}
 
 	if (IsObjectHandleResolved(Handle))
 	{
 		const UObject* Obj = ReadObjectHandlePointerNoCheck(Handle);
-		return GetTypeHash(FRemoteObjectId((const UObjectBase*)Obj));
+		return FRemoteObjectId((const UObjectBase*)Obj);
 	}
 	const FRemoteObjectStub* Stub = Handle.ToStub();
-	return GetTypeHash(Stub->Id);
+	return Stub->Id;
+}
+
+/**
+* GetTypeHash for FRemoteObjectHandlePrivate is guaranteed to return the same value whether a non-null handle is resolved or not (GetTypeHash of FRemoteObjectId)
+*/
+inline uint32 GetTypeHash(UE::CoreUObject::Private::FRemoteObjectHandlePrivate Handle)
+{
+	return GetTypeHash(GetRemoteObjectId(Handle));
 }
 #endif
 

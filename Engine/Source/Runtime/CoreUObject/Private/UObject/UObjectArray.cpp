@@ -226,7 +226,7 @@ void FUObjectArray::DisableDisregardForGC()
 	}
 }
 
-void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFlags InitialFlags, int32 AlreadyAllocatedIndex, int32 SerialNumber)
+void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFlags InitialFlags, int32 AlreadyAllocatedIndex, int32 SerialNumber, FRemoteObjectId RemoteId)
 {
 	LLM_SCOPE(ELLMTag::UObject);
 	// Clear asset scopes
@@ -236,6 +236,13 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 
 	int32 Index = INDEX_NONE;
 	check(Object->InternalIndex == INDEX_NONE);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (!RemoteId.IsValid())
+	{
+		RemoteId = FRemoteObjectId::Generate();
+	}
+#endif
 
 	LockInternalArray();
 
@@ -289,6 +296,9 @@ void FUObjectArray::AllocateUObjectIndex(UObjectBase* Object, EInternalObjectFla
 	ObjectItem->RefCount = 0;
 	ObjectItem->ClusterRootIndex = 0;
 	ObjectItem->SerialNumber = SerialNumber;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ObjectItem->RemoteId = RemoteId;
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	Object->InternalIndex = Index;
 
 	// This needs to happen after the InternalIndex is set because setting root flags may result in the object being added to UE::GC::Priate::GRoots array 
@@ -317,6 +327,9 @@ void FUObjectArray::ResetSerialNumber(UObjectBase* Object)
 	FUObjectItem* ObjectItem = IndexToObject(Index);
 	checkSlow(ObjectItem);
 	ObjectItem->SerialNumber = 0;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ObjectItem->RemoteId = FRemoteObjectId();
+#endif
 }
 
 /**
@@ -354,8 +367,6 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 
 #if UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 	UE::CoreUObject::Private::FreeObjectHandle(Object);
-#elif UE_WITH_REMOTE_OBJECT_HANDLE
-	UE::RemoteObject::Private::UnmapObject((UObject*)Object);
 #endif
 
 
@@ -377,6 +388,9 @@ void FUObjectArray::FreeUObjectIndex(UObjectBase* Object)
 	ObjectItem->RefCount = 0;
 	ObjectItem->ClusterRootIndex = 0;
 	ObjectItem->SerialNumber = 0;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	ObjectItem->RemoteId = FRemoteObjectId();
+#endif
 	Object->InternalIndex = INDEX_NONE;
 
 	// You cannot safely recycle indicies in the non-GC range

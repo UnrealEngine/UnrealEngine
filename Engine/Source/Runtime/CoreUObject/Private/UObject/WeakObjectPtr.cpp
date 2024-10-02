@@ -8,6 +8,8 @@
 #include "UObject/GarbageCollection.h"
 #include "UObject/Object.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/RemoteObject.h"
+#include "UObject/RemoteObjectPrivate.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWeakObjectPtr, Log, All);
 
@@ -30,6 +32,10 @@ void FWeakObjectPtr::operator=(const class UObject *Object)
 	{
 		ObjectIndex = GUObjectArray.ObjectToIndex((UObjectBase*)Object);
 		ObjectSerialNumber = GUObjectArray.AllocateSerialNumber(ObjectIndex);
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		ObjectRemoteId = GUObjectArray.GetRemoteId(ObjectIndex);
+#endif
+
 		checkSlow(SerialNumbersMatch());
 	}
 	else
@@ -58,6 +64,12 @@ bool FWeakObjectPtr::IsStale(bool bIncludingGarbage, bool bThreadsafeTest) const
 {
 	using namespace UE::Core::Private;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	if (IsExplicitlyNull())
+	{
+		return false;
+	}
+#else
 	if (ObjectSerialNumber == 0)
 	{
 #if UE_WEAKOBJECTPTR_ZEROINIT_FIX
@@ -67,6 +79,7 @@ bool FWeakObjectPtr::IsStale(bool bIncludingGarbage, bool bThreadsafeTest) const
 #endif
 		return false;
 	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	if (ObjectIndex < 0)
 	{
@@ -79,6 +92,16 @@ bool FWeakObjectPtr::IsStale(bool bIncludingGarbage, bool bThreadsafeTest) const
 	}
 	if (!SerialNumbersMatch(ObjectItem))
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (bThreadsafeTest)
+		{
+			return true;
+		}
+		if (UE::RemoteObject::Private::FindRemoteObjectStub(ObjectRemoteId))
+		{
+			return false;
+		}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 		return true;
 	}
 	if (bThreadsafeTest)
@@ -144,3 +167,35 @@ void FWeakObjectPtr::Serialize(FArchive& Ar)
 {
 	FArchiveUObject::SerializeWeakObjectPtr(Ar, *this);
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
+{
+	using namespace UE::RemoteObject::Handle;
+	using namespace UE::RemoteObject::Private;
+
+	if (FRemoteObjectStub* Stub = FindRemoteObjectStub(ObjectRemoteId))
+	{
+		if (UObject* ResolvedObject = ResolveObject(Stub))
+		{
+			int32 NewIndex = GUObjectArray.ObjectToIndex(ResolvedObject);
+			FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(NewIndex);
+			checkf(ObjectItem->GetRemoteId() == ObjectRemoteId, TEXT("Remote object %s has a different id (%s) than the weak object pointer that resolved it (%s)"),
+				*ResolvedObject->GetPathName(), *ObjectItem->GetRemoteId().ToString(), *ObjectRemoteId.ToString());
+			checkf(ObjectItem->GetSerialNumber() == ObjectSerialNumber, TEXT("Resolved remote object %s has a different serial number (%d) than the weak object pointer that resolved it (%d)"),
+				*ResolvedObject->GetPathName(), ObjectItem->GetSerialNumber(), ObjectSerialNumber);
+			if (ObjectIndex != NewIndex)
+			{
+				// Currently we can't just rely on object id to resolve weak object pointers and we don't want to heep hitting the resolve path
+				// if a remote object is resolved and exists on this server so (sadly) we need to update the index, yuck.
+				// In general ObjectIndex would not be required at all if all objects were hashed with RemoteId in UObjectHash.cpp but currently we don't.
+				// ObjectIndex also serves as an optimization because it's faster than hash table lookup.
+				// With RemoteId neither ObjectIndex nor SerialNumber is used for FWeakObjectPtr comparisons/hash value calculation
+				FPlatformAtomics::AtomicStore(&const_cast<FWeakObjectPtr*>(this)->ObjectIndex, NewIndex);
+			}
+			return ObjectItem;
+		}
+	}
+	return nullptr;
+}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE

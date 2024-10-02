@@ -52,8 +52,8 @@ private:
 	{
 		struct
 		{
-			uint64 ServerId : 10;
 			uint64 SerialNumber : 54;
+			uint64 ServerId : 10;
 		};
 		uint64 Id = 0;
 	};
@@ -68,8 +68,8 @@ public:
 	}
 
 	FRemoteObjectId(FRemoteServerId InServerId, uint64 InSerialNumber)
-		: ServerId(InServerId.Id)
-		, SerialNumber(InSerialNumber)
+		: SerialNumber(InSerialNumber)
+		, ServerId(InServerId.Id)
 	{
 	}
 
@@ -90,15 +90,19 @@ public:
 	}
 	FORCEINLINE bool operator<(const FRemoteObjectId& Other) const
 	{
-		if (ServerId < Other.ServerId)
-		{
-			return true;
-		}
-		else if (ServerId == Other.ServerId)
-		{
-			return SerialNumber < Other.SerialNumber;
-		}
-		return false;
+		return Id < Other.Id;
+	}
+	FORCEINLINE bool operator<=(const FRemoteObjectId& Other) const
+	{
+		return Id <= Other.Id;
+	}
+	FORCEINLINE bool operator>(const FRemoteObjectId& Other) const
+	{
+		return Id > Other.Id;
+	}
+	FORCEINLINE bool operator>=(const FRemoteObjectId& Other) const
+	{
+		return Id >= Other.Id;
 	}
 	FORCEINLINE bool IsValid() const
 	{

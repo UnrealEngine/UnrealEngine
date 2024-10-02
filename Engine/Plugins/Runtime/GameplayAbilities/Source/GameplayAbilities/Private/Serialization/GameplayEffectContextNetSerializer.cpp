@@ -47,7 +47,11 @@ struct FGameplayEffectContextNetSerializer
 
 	struct FQuantizedType
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		alignas(16) uint8 EffectContext[176];
+#else
 		alignas(16) uint8 EffectContext[128];
+#endif
 		// 320 should be large enough and makes struct a multiple of 16 bytes
 		alignas(16) uint8 HitResult[320];
 		uint32 ReplicationFlags;
@@ -517,7 +521,11 @@ void FGameplayEffectContextNetSerializer::FNetSerializerRegistryDelegates::OnPos
 	// Setup serializer for most members. The HitResult requires special care and is handled later.
 	{
 		const UStruct* GEStruct = FGameplayEffectContextAccessorForNetSerializer::StaticStruct();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (GEStruct->GetStructureSize() != 176 || GEStruct->GetMinAlignment() != 8)
+#else
 		if (GEStruct->GetStructureSize() != 128 || GEStruct->GetMinAlignment() != 8)
+#endif
 		{
 			LowLevelFatalError(TEXT("%s Size: %d Alignment: %d"), TEXT("FGameplayEffectContext layout has changed. Need to update FGameplayEffectContextNetSerializer."), GEStruct->GetStructureSize(), GEStruct->GetMinAlignment());
 		}

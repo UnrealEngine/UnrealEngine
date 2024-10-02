@@ -50,6 +50,20 @@ void SaveObjectToDisk(FRemoteObjectId ObjectId, FRemoteServerId ServerId, FRemot
 namespace UE::RemoteObject::Serialization
 {
 
+const FRemoteObjectConstructionParams* FRemoteObjectConstructionOverrides::Find(FName InName, UObject* InOuter) const
+{
+	const FRemoteObjectId OuterId(InOuter);
+	// At the moment the number of serialized objects is usually pretty low (< 10) so no need for hash table lookups
+	for (const FRemoteObjectConstructionParams& RemoteObjectParams : Overrides)
+	{
+		if (RemoteObjectParams.Name == InName && RemoteObjectParams.OuterId == OuterId)
+		{
+			return &RemoteObjectParams;
+		}
+	}
+	return nullptr;
+}
+
 enum class ERemoteReferenceType : uint8
 {
 	None = 0,
@@ -123,6 +137,21 @@ public:
 		SetPortFlags(PPF_IncludeTransient);
 	}
 
+	int32 AddNameToNameMap(const FName& Name)
+	{
+		int32 NameIndex = -1;
+		if (int32* ExistingNameIndex = NameMap.Find(Name))
+		{
+			NameIndex = *ExistingNameIndex;
+		}
+		else
+		{
+			NameIndex = Names.Add(Name);
+			NameMap.Add(Name, NameIndex);
+		}
+		return NameIndex;
+	}
+
 	virtual FArchive& operator<<(UObject*& Obj) override
 	{
 		ERemoteReferenceType RefType = WriteObjectReference(Obj);
@@ -147,16 +176,7 @@ public:
 
 	virtual FArchive& operator<<(FName& Name) override
 	{
-		int32 NameIndex = -1;
-		if (int32* ExistingNameIndex = NameMap.Find(Name))
-		{
-			NameIndex = *ExistingNameIndex;
-		}
-		else
-		{
-			NameIndex = Names.Add(Name);
-			NameMap.Add(Name, NameIndex);
-		}
+		int32 NameIndex = AddNameToNameMap(Name);
 		*this << NameIndex;
 		return *this;
 	}
@@ -171,24 +191,32 @@ public:
 	virtual FArchive& operator<<(FWeakObjectPtr& Value) override { return FArchiveUObject::SerializeWeakObjectPtr(*this, Value); }
 };
 
-void SerializeRemoteObject(UObject* Object, FArchive& Ar)
+FArchive& operator<<(FArchive& Ar, FRemoteObjectHeader& Header)
+{
+	Ar << Header.Name;
+	Ar << Header.RemoteId;
+	Ar << Header.Class;
+	Ar << Header.Outer;
+	Ar << Header.Archetype;
+	return Ar;
+}
+
+void SerializeRemoteObject(UObject* Object, FArchive& Ar, FRemoteObjectHeader& OutHeader)
 {
 	using namespace UE::RemoteObject;
 	using namespace UE::RemoteObject::Private;
 	using namespace UE::CoreUObject::Private;
 
-	FName Name = Object->GetFName();
-	FRemoteObjectId Id = FObjectHandleUtils::GetRemoteId(Object);
-	UClass* Class = Object->GetClass();
+	OutHeader.Name = Object->GetFName();
+	OutHeader.RemoteId = FObjectHandleUtils::GetRemoteId(Object);
+	OutHeader.Class = Object->GetClass();
 	UObject* Outer = FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(Object);
+	OutHeader.Outer = Outer;
+	OutHeader.Archetype = Object->GetArchetype();
 
-	MapObject(Class);
+	MapObject(OutHeader.Class.Get());
 	MapObject(Outer);
-
-	Ar << Name;
-	Ar << Id;
-	Ar << Class;
-	Ar << Outer;
+	MapObject(OutHeader.Archetype.Get());
 
 	Object->Serialize(Ar);
 }
@@ -196,13 +224,6 @@ void SerializeRemoteObject(UObject* Object, FArchive& Ar)
 class FArchiveRemoteObjectReader : public FMemoryReader
 {
 	TArray<FName>& Names;
-	TMap<FRemoteObjectId, TArray<FObjectPtr*>> IdToPtrMap;
-
-	void StoreUnresolvedHandle(FRemoteObjectId Id, FObjectPtr* Ptr)
-	{
-		TArray<FObjectPtr*>& HandleList = IdToPtrMap.FindOrAdd(Id);
-		HandleList.Add(Ptr);
-	}
 
 	ERemoteReferenceType ReadObjectReference(FObjectPtr& Value)
 	{
@@ -236,10 +257,6 @@ class FArchiveRemoteObjectReader : public FMemoryReader
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 				FObjectHandle Handle = FObjectHandle::FromIdNoResolve(ObjId);
 				Value = FObjectPtr(Handle);
-				if (!Value.IsResolved())
-				{
-					StoreUnresolvedHandle(ObjId, &Value);
-				}
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 			}
 		}
@@ -286,48 +303,102 @@ public:
 	virtual FArchive& operator<<(FSoftObjectPtr& Value) override { return FArchiveUObject::SerializeSoftObjectPtr(*this, Value); }
 	virtual FArchive& operator<<(FSoftObjectPath& Value) override { return FArchiveUObject::SerializeSoftObjectPath(*this, Value); }
 	virtual FArchive& operator<<(FWeakObjectPtr& Value) override { return FArchiveUObject::SerializeWeakObjectPtr(*this, Value); }
+};
 
-	/**
-	* Fixup (resolve) all deserialized FObjectPtrs
-	*/
-	void ResolveObjectPtrs(const TArray<UObject*>& SerializedObjects)
+/**
+* Archive that replaces unresolved FObjectPtrs (TObjectPtrs<>) with actual pointers to deserialized objects
+*/
+class FArchiveRemoteReferencePatcher : public FArchiveUObject
+{
+	TMap<FRemoteObjectId, UObject*> IdToObjectMap;
+
+	void InitObjectMap(const TArray<UObject*>& DeserializedObjects)
 	{
-		for (UObject* Obj : SerializedObjects)
+		for (UObject* Obj : DeserializedObjects)
 		{
-			if (TArray<FObjectPtr*>* UnresolvedPtrs = IdToPtrMap.Find(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Obj)))
-			{
-				for (FObjectPtr* Ptr : *UnresolvedPtrs)
-				{
-					*Ptr = FObjectPtr(Obj);
-				}
-			}
+			IdToObjectMap.Add(FRemoteObjectId(Obj), Obj);
 		}
+	}
+
+	void PatchObjectReference(FObjectPtr& Value)
+	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		using namespace UE::RemoteObject::Handle;
+		const FRemoteObjectStub* Stub = Value.GetHandleRef().ToStub();
+		if (UObject** ResolvedObject = IdToObjectMap.Find(Stub->Id))
+		{
+			Value = FObjectPtr(*ResolvedObject);
+		}
+#endif
+	}
+
+public:
+
+	FArchiveRemoteReferencePatcher(const TArray<UObject*>& DeserializedObjects)
+	{
+		ArIsObjectReferenceCollector = true;
+		SetIsPersistent(false);
+		InitObjectMap(DeserializedObjects);
+	}
+
+	virtual FArchive& operator<<(FObjectPtr& Value) override
+	{
+		if (!Value.IsResolved())
+		{
+			PatchObjectReference(Value);
+		}
+		return *this;
 	}
 };
 
-UObject* DeserializeRemoteObject(FArchive& Ar, UObject* DestinationOuter)
+FRemoteObjectConstructionOverrides::FRemoteObjectConstructionOverrides(const TArray<FRemoteObjectHeader>& InObjectHeaders)
 {
-	using namespace UE::RemoteObject;
+	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
 
-	FName Name;
-	FRemoteObjectId Id;
-	FObjectPtr ClassPtr;
-	FObjectPtr OuterPtr;
+	Overrides.Reserve(InObjectHeaders.Num());
+	for (const FRemoteObjectHeader& Header : InObjectHeaders)
+	{
+		FRemoteObjectConstructionParams& Params = Overrides.Emplace_GetRef();
+		Params.Name = Header.Name;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		Params.OuterId = GetRemoteObjectId(Header.Outer.GetHandle());
+#endif
+		Params.RemoteId = Header.RemoteId;
+		Params.SerialNumber = Header.SerialNumber;
+	}
+}
 
-	Ar << Name;
-	Ar << Id;
-	Ar << ClassPtr;
-	Ar << OuterPtr;
+UObject* ConstructeRemoteObject(UObject* DestinationOuter, const FRemoteObjectHeader& Header, FRemoteObjectConstructionOverrides* ConstructionOverrides)
+{
+	using namespace UE::RemoteObject::Handle;
+	using namespace UE::RemoteObject::Private;
 
-	UClass* Class = CastChecked<UClass>(ClassPtr.Get());
-	UObject* Outer = OuterPtr.Get();
+	UClass* Class = CastChecked<UClass>(Header.Class.Get());
+	UObject* Outer = Header.Outer.Get();	
+	
+	// The object may already exist in memory (it could be a default subobject of an object we've just created)
+	UObject* Object = StaticFindObjectFast(Class, Outer, Header.Name);
 
-	UObject* Object = NewObject<UObject>(Outer, Class, Name, RF_NoFlags, nullptr, false, nullptr, nullptr, Id);
+	// If not or the object is marked as remote (which means we brought it back before it was GC'd) (re)construct it
+	if (!Object || IsRemote(Object))
+	{
+		FStaticConstructObjectParameters Params(Class);
+		Params.Outer = Outer;
+		Params.Name = Header.Name;
+		Params.SerialNumber = Header.SerialNumber;
+		Params.Template = Header.Archetype.Get();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		Params.RemoteId = Header.RemoteId;
+		Params.RemoteSubObjectOverrides = ConstructionOverrides;
+#endif
+
+		// Using StaticConstructObject_Internal to pass the extra parameters (RemoteId and SubobjectOverrides) which are not exposed to normal APIs
+		Object = StaticConstructObject_Internal(Params);
+		checkf(FRemoteObjectId(Object) == Header.RemoteId, TEXT("Created an object with a different ID:%s than requested:%s"), *FRemoteObjectId(Object).ToString(), *Header.RemoteId.ToString());
+	}
 	MapObject(Object);
 	MarkAsLocal(Object);
-
-	Object->Serialize(Ar);
 
 	return Object;
 }
@@ -357,11 +428,12 @@ void DeserializeNames(FArchive& Ar, TArray<FName>& OutNames)
 
 FRemoteObjectData* SerializeObjectData(UObject* Object, TSet<UObject*>& OutObjects)
 {
-	using namespace UE::RemoteObject;
+	using namespace UE::RemoteObject::Handle;
 
 	FRemoteObjectData* ObjectData = new FRemoteObjectData();
 	TArray<UObject*> ObjectsToSerialize;
 	TArray<FName> Names;
+	TArray<FRemoteObjectHeader> ObjectHeaders;
 	TMap<FName, int32> NameMap;
 	int32 Version = 0;
 	int64 HeaderOffset = 0;
@@ -380,7 +452,9 @@ FRemoteObjectData* SerializeObjectData(UObject* Object, TSet<UObject*>& OutObjec
 			if (!OutObjects.Contains(ObjectToSerialize))
 			{
 				OutObjects.Add(ObjectToSerialize);
-				SerializeRemoteObject(ObjectToSerialize, Ar);
+				FRemoteObjectHeader& Header = ObjectHeaders.Emplace_GetRef();
+				SerializeRemoteObject(ObjectToSerialize, Ar, Header);
+				Ar.AddNameToNameMap(Header.Name);
 			}
 		}
 
@@ -389,9 +463,8 @@ FRemoteObjectData* SerializeObjectData(UObject* Object, TSet<UObject*>& OutObjec
 		Ar << HeaderOffset;
 		Ar.Seek(HeaderOffset);
 
-		int32 NumObjects = OutObjects.Num();
-		Ar << NumObjects;
 		SerializeNames(Ar, Names);
+		Ar << ObjectHeaders;
 	}
 
 	return ObjectData;
@@ -399,9 +472,12 @@ FRemoteObjectData* SerializeObjectData(UObject* Object, TSet<UObject*>& OutObjec
 
 void DeserializeObjectData(FRemoteObjectData& ObjectData, UObject* DestinationOuter, TArray<UObject*>& OutObjects)
 {
+	using namespace UE::RemoteObject::Handle;
+	using namespace UE::RemoteObject::Private;
+
 	int32 Version = 0;
 	int64 HeaderOffset = 0;
-	int32 NumObjects = 0;
+	TArray<FRemoteObjectHeader> ObjectHeaders;
 	TArray<FName> Names;
 
 	FArchiveRemoteObjectReader Ar(ObjectData, Names);
@@ -412,17 +488,44 @@ void DeserializeObjectData(FRemoteObjectData& ObjectData, UObject* DestinationOu
 	const int64 ObjectDataOffset = Ar.Tell();
 	Ar.Seek(HeaderOffset);
 
-	Ar << NumObjects;
 	DeserializeNames(Ar, Names);
+	Ar << ObjectHeaders;	
 
-	Ar.Seek(ObjectDataOffset);
+	Ar.Seek(ObjectDataOffset);	
 
-	for (int32 ObjectIndex = 0; ObjectIndex < NumObjects; ++ObjectIndex)
+	if (ObjectHeaders.Num())
 	{
-		OutObjects.Add(DeserializeRemoteObject(Ar, ObjectIndex == 0 ? DestinationOuter : nullptr));
-	}
+		// Try to find any existing WeakObject serial numbers for the objects that are about to be constructed
+		for (FRemoteObjectHeader& ObjectHeader : ObjectHeaders)
+		{
+			if (FRemoteObjectStub* Stub = FindRemoteObjectStub(ObjectHeader.RemoteId))
+			{
+				ObjectHeader.SerialNumber = Stub->SerialNumber;
+			}
+		}
 
-	Ar.ResolveObjectPtrs(OutObjects);
+		// Construct all objects first
+		FRemoteObjectConstructionOverrides ConstructionOverrides(ObjectHeaders);
+		OutObjects.Reserve(ObjectHeaders.Num());
+		for (int32 ObjectIndex = 0; ObjectIndex < ObjectHeaders.Num(); ++ObjectIndex)
+		{
+			// Only pass the destination outer to the first object, which is always the root object of the entire hierarchy that was serialized
+			OutObjects.Add(ConstructeRemoteObject(ObjectIndex == 0 ? DestinationOuter : nullptr, ObjectHeaders[ObjectIndex], &ConstructionOverrides));
+		}
+
+		// Deserialize all objects
+		for (UObject* Object : OutObjects)
+		{
+			Object->Serialize(Ar);
+		}
+
+		// Patch any unresolved remote references
+		FArchiveRemoteReferencePatcher PatchAr(OutObjects);
+		for (UObject* Object : OutObjects)
+		{
+			Object->Serialize(PatchAr);
+		}
+	}
 }
 
-} // namespace UE::RemoveObject::Serialization
+} // namespace UE::RemoteObject::Serialization

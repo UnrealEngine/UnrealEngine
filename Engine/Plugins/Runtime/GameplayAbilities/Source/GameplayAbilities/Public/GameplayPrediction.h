@@ -387,7 +387,14 @@ struct GAMEPLAYABILITIES_API FPredictionKey
 		return ((InKey.Current << 1) | (InKey.bIsServerInitiated & 1));
 	}
 
-	uint64 GetPredictiveConnectionKey() const { return BitCast<uint64>(PredictiveConnectionObjectKey); }
+	uint64 GetPredictiveConnectionKey() const 
+	{ 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return BitCast<uint64>(PredictiveConnectionObjectKey.GetRemoteId());
+#else
+		return BitCast<uint64>(PredictiveConnectionObjectKey);
+#endif
+	}
 
 private:
 	friend UE::Net::FPredictionKeyNetSerializer;

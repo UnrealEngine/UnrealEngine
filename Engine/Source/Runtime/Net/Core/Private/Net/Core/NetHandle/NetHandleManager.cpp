@@ -31,8 +31,12 @@ FNetHandle FNetHandleManager::GetNetHandle(const UObject* Object)
 	if (KeyIt)
 	{
 		FNetHandle Handle = KeyIt.Value();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (Handle.Value == FRemoteObjectId(Object))
+#else
 		UObject* ResolvedObject = Handle.Value.ResolveObjectPtrEvenIfUnreachable();
 		if (ResolvedObject == Object)
+#endif
 		{
 			return Handle;
 		}
@@ -59,8 +63,12 @@ FNetHandle FNetHandleManager::GetOrCreateNetHandle(const UObject* Object)
 	if (KeyIt)
 	{
 		FNetHandle Handle = KeyIt.Value();
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (Handle.Value == FRemoteObjectId(Object))
+#else
 		UObject* ResolvedObject = Handle.Value.ResolveObjectPtrEvenIfUnreachable();
 		if (Object == ResolvedObject)
+#endif
 		{
 			return Handle;
 		}
