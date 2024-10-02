@@ -146,7 +146,7 @@ TEST_CASE("UObject.MarkAsReachable")
 	SetReachabilityAnalysisTimeLimit(Original);
 }
 
-TEST_CASE("UObject.TestAddAnnotation")
+TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 {
 	struct FTestAnnotation
 	{
@@ -161,51 +161,95 @@ TEST_CASE("UObject.TestAddAnnotation")
 		{
 			return TestAnnotationNumber == 32;
 		}
+
+		bool operator==(const FTestAnnotation& Other) const
+		{
+			return Other.TestAnnotationNumber == TestAnnotationNumber;
+		}
 	};
 
-	FUObjectAnnotationSparse<FTestAnnotation, true> GTestAnnotation;
+	FUObjectAnnotationSparse<FTestAnnotation, true> AnnotationMap;
+	
+	UMyAutoRTFMTestObject* Key = NewObject<UMyAutoRTFMTestObject>();
 
-	SECTION("Create")
+	FTestAnnotation ValueA;
+	ValueA.TestAnnotationNumber = 10;
+	
+	FTestAnnotation ValueB;
+	ValueB.TestAnnotationNumber = 20;
+
+	SECTION("Add")
 	{
-		UMyAutoRTFMTestObject* Outer = NewObject<UMyAutoRTFMTestObject>();
-		UMyAutoRTFMTestObject* Object = nullptr;
+		SECTION("Commit")
+		{
+			FTestAnnotation PreGet;
+			FTestAnnotation PostGet;
 
-		AutoRTFM::Commit([&]
+			AutoRTFM::Transact([&]
 			{
-				Object = NewObject<UMyAutoRTFMTestObject>(Outer);
-
-				FTestAnnotation Temp;
-				Temp.TestAnnotationNumber = 70;
-
-				GTestAnnotation.AddAnnotation(Object, Temp);
+				FTestAnnotation Pre = AnnotationMap.GetAnnotation(Key);
+				AnnotationMap.AddAnnotation(Key, ValueA);
+				FTestAnnotation Post = AnnotationMap.GetAnnotation(Key);
+				AutoRTFM::Open([&]
+				{
+					PreGet = Pre;
+					PostGet = Post;
+				});
 			});
 
-		REQUIRE(nullptr != Object);
-		REQUIRE(42 == Object->Value);
-		REQUIRE(Object->IsInOuter(Outer));
-		REQUIRE(55 == Outer->Value);
-		REQUIRE(70 == GTestAnnotation.GetAnnotation(Object).TestAnnotationNumber);
+			REQUIRE(ValueA == AnnotationMap.GetAnnotation(Key));
+			REQUIRE(FTestAnnotation() == PreGet);
+			REQUIRE(ValueA == PostGet);
+		}
+
+		SECTION("Abort")
+		{
+			AutoRTFM::Transact([&]
+			{
+				AnnotationMap.AddAnnotation(Key, ValueA);
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(FTestAnnotation() == AnnotationMap.GetAnnotation(Key));
+		}
 	}
 
-	SECTION("Abort")
+	SECTION("Replace")
 	{
-		UMyAutoRTFMTestObject* Outer = NewObject<UMyAutoRTFMTestObject>();
-		UMyAutoRTFMTestObject* Object = nullptr;
+		AnnotationMap.AddAnnotation(Key, ValueB);
 
-		Object = NewObject<UMyAutoRTFMTestObject>(Outer);
+		SECTION("Commit")
+		{
+			FTestAnnotation PreGet;
+			FTestAnnotation PostGet;
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
+			AutoRTFM::Transact([&]
 			{
+				FTestAnnotation Pre = AnnotationMap.GetAnnotation(Key);
+				AnnotationMap.AddAnnotation(Key, ValueA);
+				FTestAnnotation Post = AnnotationMap.GetAnnotation(Key);
+				AutoRTFM::Open([&]
+				{
+					PreGet = Pre;
+					PostGet = Post;
+				});
+			});
 
-				FTestAnnotation Temp;
-				Temp.TestAnnotationNumber = 70;
+			REQUIRE(ValueA == AnnotationMap.GetAnnotation(Key));
+			REQUIRE(ValueB == PreGet);
+			REQUIRE(ValueA == PostGet);
+		}
 
-				GTestAnnotation.AddAnnotation(Object, Temp);
-
+		SECTION("Abort")
+		{
+			AutoRTFM::Transact([&]
+			{
+				AnnotationMap.AddAnnotation(Key, ValueA);
 				AutoRTFM::AbortTransaction();
-			}));
+			});
 
-		REQUIRE(32 == GTestAnnotation.GetAnnotation(Object).TestAnnotationNumber);
+			REQUIRE(ValueB == AnnotationMap.GetAnnotation(Key));
+		}
 	}
 }
 
