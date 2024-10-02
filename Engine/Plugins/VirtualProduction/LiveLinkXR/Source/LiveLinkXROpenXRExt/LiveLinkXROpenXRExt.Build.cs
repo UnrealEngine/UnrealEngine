@@ -9,13 +9,6 @@ public class LiveLinkXROpenXRExt : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		var EngineDir = Path.GetFullPath(Target.RelativeEnginePath);
-		PrivateIncludePaths.AddRange(
-            new string[] {
-                EngineDir + "/Plugins/Runtime/OpenXR/Source/OpenXRHMD/Private",
-            }
-		);
-
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
