@@ -16,6 +16,22 @@ template<> inline void AppendString(FString& Out, const FName& Name) { Name.Appe
 namespace PlainProps::UE
 {
 
+struct FCommonUObjectIds
+{
+	explicit FCommonUObjectIds(TIdIndexer<FName>& Names);
+
+	FScopeId			CoreUObject;
+	FStructSchemaId		Name;
+	FStructSchemaId		Text;
+	FStructSchemaId		FieldPath;
+	FStructSchemaId		SoftObjectPath;
+	FStructSchemaId		ObjectPtr;
+	FStructSchemaId		WeakObjectPtr;
+	FStructSchemaId		LazyObjectPtr;
+	FStructSchemaId		SoftObjectPtr;
+	FStructSchemaId		ScriptInterface;
+};
+
 struct FGlobals
 {
 	FGlobals();
@@ -25,6 +41,7 @@ struct FGlobals
 	FSchemaBindings		Schemas;
 	FCustomBindings		Customs;
 	FCustomBindings		DeltaCustoms;
+	FCommonUObjectIds	CommonIds;
 };
 PLAINPROPSUOBJECT_API extern FGlobals GUE;
 
