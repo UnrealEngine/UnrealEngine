@@ -1670,7 +1670,7 @@ class FInterpreter
 		VUniqueStringSet& ArchetypeFields = *Op.Fields.Get();
 
 		// UObject/VNativeStruct or VObject?
-		bool bNative = Class.IsNative();
+		bool bNative = Class.IsOrInheritsNative();
 		if (!bNative && !Class.IsStruct())
 		{
 			const float UObjectProbability = CVarUObjectProbability.GetValueOnAnyThread();

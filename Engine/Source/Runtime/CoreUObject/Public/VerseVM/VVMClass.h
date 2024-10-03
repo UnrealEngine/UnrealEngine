@@ -130,6 +130,7 @@ struct VClass : VNamedType
 	EKind GetKind() const { return Kind; }
 	bool IsStruct() const { return GetKind() == EKind::Struct; }
 	bool IsNativeStruct() const { return IsNative() && IsStruct(); }
+	bool IsOrInheritsNative() const { return IsNative() || bInheritsNative; }
 
 	// Fetches the class name from the full class name
 	COREUOBJECT_API FUtf8StringView ExtractClassName() const;
@@ -180,6 +181,8 @@ public:
 private:
 	COREUOBJECT_API VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, VArray* InName, VArray* InUEMangledName, bool bInNative, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor);
 
+	static bool InheritsNative(const TArray<VClass*>& Inherited);
+
 	/// Append to `Entries` those elements of `Base` which are not already overridden, indicated by `Fields`.
 	COREUOBJECT_API static void Extend(TSet<VUniqueString*>& Fields, TArray<VConstructor::VEntry>& Entries, const VConstructor& Base);
 
@@ -197,6 +200,8 @@ private:
 	void ValidateShape();
 
 	EKind Kind;
+
+	bool bInheritsNative;
 
 	// Super classes and interfaces. The single superclass is always first.
 	uint32 NumInherited;

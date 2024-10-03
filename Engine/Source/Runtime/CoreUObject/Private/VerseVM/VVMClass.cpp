@@ -173,6 +173,7 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, VArray* InName, VArray* InUEMangledName, bool bInNative, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor)
 	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InScope, InAttributeIndices, InAttributes, InImportStruct, InName, InUEMangledName, bInNative)
 	, Kind(InKind)
+	, bInheritsNative(InheritsNative(InInherited))
 	, NumInherited(InInherited.Num())
 {
 	// NOTE: (yiliang.siew) If a class has no base class, we still want to set the scope accordingly for lambda captures,
@@ -259,6 +260,11 @@ VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttribut
 	}
 }
 
+bool VClass::InheritsNative(const TArray<VClass*>& Inherited)
+{
+	return Inherited.ContainsByPredicate([](VClass* Class) { return Class->IsOrInheritsNative(); });
+}
+
 void VClass::Extend(TSet<VUniqueString*>& Fields, TArray<VConstructor::VEntry>& Entries, const VConstructor& Base)
 {
 	for (uint32 Index = 0; Index < Base.NumEntries; ++Index)
@@ -279,7 +285,7 @@ void VClass::Extend(TSet<VUniqueString*>& Fields, TArray<VConstructor::VEntry>& 
 
 VValueObject& VClass::NewVObject(FAllocationContext Context, VUniqueStringSet& ArchetypeFields, const TArray<VValue>& ArchetypeValues, TArray<VFunction*>& OutInitializers)
 {
-	V_DIE_IF(IsNative());
+	V_DIE_IF(IsOrInheritsNative());
 
 	// Combine the class and archetype to determine which fields will live in the object.
 	VEmergentType& NewEmergentType = GetOrCreateEmergentTypeForArchetype(Context, ArchetypeFields, &VValueObject::StaticCppClassInfo);
