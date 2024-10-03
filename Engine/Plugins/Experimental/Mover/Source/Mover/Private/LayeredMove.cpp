@@ -477,3 +477,10 @@ void FLayeredMoveGroup::ResetResidualVelocity()
 	ResidualClamping = -1.f;
 }
 
+void FLayeredMoveGroup::Reset()
+{
+	ResetResidualVelocity();
+	QueuedLayeredMoves.Empty();
+	ActiveLayeredMoves.Empty();
+}
+

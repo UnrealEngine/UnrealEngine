@@ -215,6 +215,9 @@ struct MOVER_API FLayeredMoveGroup
 	// Resets residual velocity related settings
 	void ResetResidualVelocity();
 
+	// Resets residual velocity and clears active and queued moves
+	void Reset();
+
 protected:
 	// Clears out any finished or invalid active moves and adds any queued moves to the active moves
 	void FlushMoveArrays(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, float CurrentSimTimeMs);

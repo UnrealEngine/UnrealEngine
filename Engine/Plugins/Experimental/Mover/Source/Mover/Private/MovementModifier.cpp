@@ -400,4 +400,9 @@ struct FMovementModifierDeleter
 	}
 }
 
+void FMovementModifierGroup::Reset()
+{
+	QueuedModifiers.Empty();
+	ActiveModifiers.Empty();
+}
 

@@ -216,6 +216,9 @@ struct MOVER_API FMovementModifierGroup
 	
 	/** Const access to queued moves */
 	TArray<TSharedPtr<FMovementModifierBase>>::TConstIterator GetQueuedModifiersIterator() const;
+
+	// Clears active and queued modifiers
+	void Reset();
 	
 protected:
 	/** Movement modifiers that are currently active in this group */

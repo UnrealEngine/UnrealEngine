@@ -163,6 +163,16 @@ public:
 		SyncStateCollection.Interpolate(From->SyncStateCollection, To->SyncStateCollection, Pct);
 	}
 
+	// Resets the sync state to its default configuration and removes any
+	// active or queued layered modes and modifiers
+	void Reset()
+	{
+		MovementMode = NAME_None;
+		SyncStateCollection.Empty();
+		SyncStateCollection.FindOrAddDataByType<FMoverDefaultSyncState>();
+		LayeredMoves.Reset();
+		MovementModifiers.Reset();
+	}
 };
 
 // Auxiliary state that is input into the simulation (changes rarely)
