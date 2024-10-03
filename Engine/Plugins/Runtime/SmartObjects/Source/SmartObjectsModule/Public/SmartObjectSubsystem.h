@@ -186,6 +186,10 @@ struct SMARTOBJECTSMODULE_API FSmartObjectSlotEntranceLocationRequest
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SmartObject")
 	bool bUseSlotLocationAsFallback = false;
 
+	/** If true, the result rotation will only contain rotation around the UP axis (i.e., Yaw only; Pitch and Roll set to 0). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SmartObject")
+	bool bUseUpAxisLockedRotation = false;
+
 	UE_DEPRECATED(5.4, "Use UserCapsuleParams instead.")
 	TOptional<FSmartObjectUserCapsuleParams> UserCapsule;
 };

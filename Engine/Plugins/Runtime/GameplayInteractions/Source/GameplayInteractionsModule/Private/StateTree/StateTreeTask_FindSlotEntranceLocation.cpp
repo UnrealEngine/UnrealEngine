@@ -52,6 +52,9 @@ bool FStateTreeTask_FindSlotEntranceLocation::UpdateResult(const FStateTreeExecu
 	Request.bCheckEntranceLocationOverlap = bCheckEntranceLocationOverlap;
 	Request.bCheckSlotLocationOverlap = bCheckSlotLocationOverlap;
 	Request.bCheckTransitionTrajectory = bCheckTransitionTrajectory;
+	Request.bUseUpAxisLockedRotation = bUseUpAxisLockedRotation;
+	Request.bUseSlotLocationAsFallback = bUseSlotLocationAsFallbackCandidate;
+
 	Request.LocationType = LocationType;
 	Request.SearchLocation = InstanceData.UserActor->GetActorLocation();
 

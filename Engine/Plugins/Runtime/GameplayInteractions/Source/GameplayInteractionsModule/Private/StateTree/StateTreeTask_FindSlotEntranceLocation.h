@@ -87,6 +87,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Default")
 	bool bCheckSlotLocationOverlap = true;
 
+	/** If true, the result rotation will only contain rotation around the UP axis (i.e., Yaw only; Pitch and Roll set to 0). */
+	UPROPERTY(EditAnywhere, Category="Default")
+	bool bUseUpAxisLockedRotation = true;
+
 	/** If true, include slot location as candidate if no entry annotation is present. */
 	UPROPERTY(EditAnywhere, Category="Default")
 	bool bUseSlotLocationAsFallbackCandidate = false;
