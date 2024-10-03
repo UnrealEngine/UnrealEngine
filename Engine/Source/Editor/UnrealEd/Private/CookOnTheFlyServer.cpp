@@ -10536,26 +10536,32 @@ void UCookOnTheFlyServer::WriteReferencedSet(const ITargetPlatform* InTargetPlat
 	const FString MetadataFilename = ConvertToFullSandboxPath(*MetadataPlatformAgnosticFilename, true)
 		.Replace(TEXT("[Platform]"), *InTargetPlatform->PlatformName());
 
-	CookedPackageNames.Sort([](FName A, FName B)
-		{
-			return A.LexicalLess(B);
-		});
+	CookedPackageNames.Sort(FNameLexicalLess());
 
-	FString CombinedString;
-	if (CookedPackageNames.Num() > 0)
+	TStringBuilder<256> OplogKeyStr;
+	auto NormalizeOplogKey = [&OplogKeyStr](FName PackageName)
+		{
+			OplogKeyStr.Reset();
+			OplogKeyStr << PackageName;
+			for (TCHAR& C : MakeArrayView(OplogKeyStr))
+			{
+				C = FChar::ToLower(C);
+			}
+			return OplogKeyStr.ToView();
+		};
+	constexpr FStringView VersionStr(TEXTVIEW("# Version 1"));
+	int32 CombinedLength = VersionStr.Len() + CookedPackageNames.Num() * UE_ARRAY_COUNT(LINE_TERMINATOR);
+	for (FName PackageName : CookedPackageNames)
 	{
-		int32 CombinedLength = (CookedPackageNames.Num() - 1) * UE_ARRAY_COUNT(LINE_TERMINATOR);
-		for (FName PackageName : CookedPackageNames)
-		{
-			CombinedLength += PackageName.GetStringLength();
-		}
-		CombinedString.Reserve(CombinedLength);
-		CombinedString += WriteToString<256>(CookedPackageNames[0]);
-		for (FName PackageName : TArrayView<FName>(CookedPackageNames).RightChop(1))
-		{
-			CombinedString += LINE_TERMINATOR;
-			CombinedString += WriteToString<256>(PackageName);
-		}
+		CombinedLength += PackageName.GetStringLength();
+	}
+	FString CombinedString;
+	CombinedString.Reserve(CombinedLength);
+	CombinedString += VersionStr;
+	for (FName PackageName : CookedPackageNames)
+	{
+		CombinedString += LINE_TERMINATOR;
+		CombinedString += NormalizeOplogKey(PackageName);
 	}
 	FFileHelper::SaveStringToFile(CombinedString, *MetadataFilename);
 }
