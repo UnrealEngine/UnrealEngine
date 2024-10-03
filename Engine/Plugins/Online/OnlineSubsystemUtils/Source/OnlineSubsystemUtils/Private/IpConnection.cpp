@@ -95,15 +95,10 @@ namespace UE::Net::Private
 
 UIpConnection::UIpConnection(const FObjectInitializer& ObjectInitializer) :
 	Super(ObjectInitializer),
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Socket(nullptr),
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	SocketErrorDisconnectDelay(5.f),
 	SocketError_SendDelayStartTime(0.f),
 	SocketError_RecvDelayStartTime(0.f),
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Resolver(MakePimpl<UE::Net::Private::FNetConnectionAddressResolution>(Socket))
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	Resolver(MakePimpl<UE::Net::Private::FNetConnectionAddressResolution>())
 {
 	// Auto add address resolution disable flags if the cvar is set.
 	if (!!CVarNetIpConnectionDisableResolution.GetValueOnAnyThread())
@@ -122,9 +117,7 @@ void UIpConnection::InitBase(UNetDriver* InDriver, class FSocket* InSocket, cons
 
 	if (!Resolver->IsAddressResolutionEnabled())
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Socket = InSocket;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		SocketPrivate = InSocket->AsShared();
 	}
 
 	if (CVarNetEnableCongestionControl.GetValueOnAnyThread() > 0)
@@ -244,10 +237,6 @@ void UIpConnection::Tick(float DeltaSeconds)
 		SetConnectionState(USOCK_Closed);
 		Close(ENetCloseResult::AddressResolutionFailed);
 	}
-	else if (CheckResult == ECheckAddressResolutionResult::FindSocketError)
-	{
-		CleanupDeprecatedSocket();
-	}
 
 	// Deferred cleanup of old sockets also waits until packets are received on the new socket (which happens after restart handshake process),
 	// in order to avoid getting kicked by the server, due to closing the old socket too early and triggering ICMP unreachable errors
@@ -314,7 +303,6 @@ void UIpConnection::CleanUp()
 	WaitForSendTasks();
 
 	// Sockets must be cleaned up after send tasks complete, as they can still be in use
-	CleanupDeprecatedSocket();
 	Resolver->CleanupResolutionSockets();
 
 	DeferredCleanupReadyCount = 0;
@@ -330,7 +318,6 @@ void UIpConnection::SetSocket_Local(const TSharedPtr<FSocket>& InSocket)
 	if (ResolutionSocket.IsValid() && InSocket != ResolutionSocket)
 	{
 		SafeDeferredSocketCleanup(ResolutionSocket);
-		CleanupDeprecatedSocket();
 		Resolver->CleanupResolutionSockets();
 	}
 
@@ -339,21 +326,7 @@ void UIpConnection::SetSocket_Local(const TSharedPtr<FSocket>& InSocket)
 		SafeDeferredSocketCleanup(SocketPrivate);
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Socket = InSocket.Get();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	SocketPrivate = InSocket;
-}
-
-void UIpConnection::CleanupDeprecatedSocket()
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (Socket != nullptr && Resolver->IsAddressResolutionEnabled())
-	{
-		Socket = nullptr;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 // This needs to be removed when the main multithreading changes are added (or implemented in line with them)

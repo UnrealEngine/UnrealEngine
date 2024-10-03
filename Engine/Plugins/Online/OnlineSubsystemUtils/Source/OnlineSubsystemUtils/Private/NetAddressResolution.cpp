@@ -180,12 +180,6 @@ FNetConnectionAddressResolution* FNetDriverAddressResolution::GetConnectionResol
  * FNetConnectionAddressResolution
  */
 
-FNetConnectionAddressResolution::FNetConnectionAddressResolution(const FSocket* const & InDeprecatedSocket)
-	: DeprecatedSocket(InDeprecatedSocket)
-	, ResolutionState(EAddressResolutionState::None)
-{
-}
-
 bool FNetConnectionAddressResolution::InitLocalConnection(ISocketSubsystem* SocketSubsystem, FSocket* InSocket, const FURL& InURL)
 {
 	bool bValidInit = true;
@@ -368,15 +362,6 @@ void FNetConnectionAddressResolution::CleanupResolutionSockets(ECleanupResolutio
 	{
 		if (EnumHasAnyFlags(CleanupFlags, ECleanupResolutionSocketsFlags::CleanAll))
 		{
-			// Remove when UIpConnection.Socket is deprecated
-#if !UE_BUILD_SHIPPING && !PLATFORM_ANDROID
-			if ( (!GIsBuildMachine) && (!IsRunningCommandlet()) ) // make sure we don't hit the ensure while on the Android testing... 
-			{
-				ensureMsgf(DeprecatedSocket == nullptr,
-					TEXT("All codepaths passing 'CleanAll', must call 'UIpConnection::CleanupDeprecatedSocket' first."));
-			}
-#endif
-
 			ResolutionSocket.Reset();
 		}
 	

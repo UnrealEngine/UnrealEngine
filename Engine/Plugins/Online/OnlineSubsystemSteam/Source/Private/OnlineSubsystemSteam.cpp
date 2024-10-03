@@ -35,12 +35,7 @@
  * if your game is launched outside of Steam.
  */
 #ifndef UE_PROJECT_STEAMSHIPPINGID
-#ifdef UE4_PROJECT_STEAMSHIPPINGID
-UE_DEPRECATED(5.0, "UE4_PROJECT_STEAMSHIPPINGID has been renamed to UE_PROJECT_STEAMSHIPPINGID.")
-#define UE_PROJECT_STEAMSHIPPINGID UE4_PROJECT_STEAMSHIPPINGID
-#else
 #define UE_PROJECT_STEAMSHIPPINGID 0
-#endif
 #endif
 
 namespace FNetworkProtocolTypes

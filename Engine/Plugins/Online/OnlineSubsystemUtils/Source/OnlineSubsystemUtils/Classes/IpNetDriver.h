@@ -135,15 +135,6 @@ public:
 	*
 	* @param NewSocket	The socket pointer to set this NetDriver's socket to
 	*/
-	UE_DEPRECATED(5.1, "Use the version of SetSocketAndLocalAddress which takes a TSharedPtr")
-	void SetSocketAndLocalAddress(FSocket* NewSocket);
-
-	/**
-	* Set the current NetDriver's Socket/LocalAddr to the given socket (typically after Net Address Resolution).
-	* This will automatically pass the socket back through all NetConnection's, and trigger safe/deferred cleanup of the old socket.
-	*
-	* @param NewSocket	The socket pointer to set this NetDriver's socket to
-	*/
 	void SetSocketAndLocalAddress(const TSharedPtr<FSocket>& SharedSocket);
 
 	/**

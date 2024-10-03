@@ -724,11 +724,6 @@ private:
 		Connection->HandleSocketRecvError(Driver, ErrorString);
 	}
 
-	static void CleanupDeprecatedSocket(UIpConnection* Connection)
-	{
-		Connection->CleanupDeprecatedSocket();
-	}
-
 	static void SetSocket_Local(UIpConnection* Connection, const TSharedPtr<FSocket>& InSocket)
 	{
 		Connection->SetSocket_Local(InSocket);
@@ -863,11 +858,6 @@ FUniqueSocket UIpNetDriver::CreateAndBindSocket(TSharedRef<FInternetAddr> BindAd
 	}
 
 	return NewSocket;
-}
-
-void UIpNetDriver::SetSocketAndLocalAddress(FSocket* NewSocket)
-{
-	SetSocketAndLocalAddress(TSharedPtr<FSocket>(NewSocket, FSocketDeleter(GetSocketSubsystem())));
 }
 
 void UIpNetDriver::SetSocketAndLocalAddress(const TSharedPtr<FSocket>& SharedSocket)
@@ -1607,7 +1597,6 @@ void UIpNetDriver::LowLevelDestroy()
 
 		if (ConnResolver != nullptr && ConnResolver->IsAddressResolutionEnabled())
 		{
-			FIpConnectionHelper::CleanupDeprecatedSocket(IpServerConnection);
 			ConnResolver->CleanupResolutionSockets();
 		}
 

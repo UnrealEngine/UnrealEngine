@@ -15,7 +15,7 @@ class FInternetAddr;
 /**
  * This is our abstract base class that hides the platform specific socket implementation
  */
-class FSocket
+class FSocket : public TSharedFromThis<FSocket, ESPMode::ThreadSafe>
 {
 protected:
 

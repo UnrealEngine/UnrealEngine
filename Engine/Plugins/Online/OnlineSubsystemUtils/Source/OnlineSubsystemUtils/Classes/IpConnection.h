@@ -20,20 +20,6 @@ namespace UE::Net::Private
 	class FNetConnectionAddressResolution;
 }
 
-
-/** A state system of the address resolution functionality. */
-enum class UE_DEPRECATED(5.1, "EAddressResolutionState has been moved to a private namespace.") EAddressResolutionState : uint8
-{
-	None = 0,
-	Disabled,
-	WaitingForResolves,
-	Connecting,
-	TryNextAddress,
-	Connected,
-	Done,	
-	Error
-};
-
 UCLASS(transient, config=Engine)
 class ONLINESUBSYSTEMUTILS_API UIpConnection : public UNetConnection
 {
@@ -41,12 +27,6 @@ class ONLINESUBSYSTEMUTILS_API UIpConnection : public UNetConnection
 
 	friend FIpConnectionHelper;
 	friend UE::Net::Private::FNetDriverAddressResolution;
-
-public:
-	/** This is a non-owning pointer to a socket owned elsewhere, IpConnection will not destroy the socket through this pointer. */
-	UE_DEPRECATED(5.1, "Socket access is now controlled through GetSocket")
-	FSocket*				Socket;
-
 
 public:
 	//~ Begin NetConnection Interface
@@ -75,13 +55,6 @@ public:
 	 */
 	FSocket* GetSocket() const
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (Socket != SocketPrivate.Get())
-		{
-			return Socket;
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 		return SocketPrivate.Get();
 	}
 
@@ -147,9 +120,6 @@ private:
 
 	/** Sets the local socket pointer, and safely cleans up any references to old sockets */
 	void SetSocket_Local(const TSharedPtr<FSocket>& InSocket);
-
-	/** Cleanup for the deprecated 'Socket' value */
-	void CleanupDeprecatedSocket();
 
 	/** Safe/non-blocking cleanup of a shared socket, which may be in use by async sends, or may be at risk of triggering ICMP unreachable errors */
 	void SafeDeferredSocketCleanup(const TSharedPtr<FSocket>& InSocket);

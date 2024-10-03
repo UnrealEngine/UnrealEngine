@@ -173,13 +173,6 @@ class FNetConnectionAddressResolution
 
 public:
 	/**
-	 * Base constructor
-	 *
-	 * @param InDeprecatedSocket	Read-only reference to deprecated UIpConnection.Socket variable, for verification checks
-	 */
-	FNetConnectionAddressResolution(const FSocket* const & InDeprecatedSocket);
-
-	/**
 	 * Checks to see if the owner NetConnection class can use address resolution
 	 *
 	 * @return if address resolution is allowed to continue processing.
@@ -321,9 +314,6 @@ private:
 
 
 private:
-	/** Temporary read-only reference to the deprecated UIpConnection.Socket value, for verification checks */
-	const FSocket* const& DeprecatedSocket;
-
 	/** An array of sockets tied to every binding address. */
 	TArray<TSharedPtr<FSocket>> BindSockets;
 
@@ -343,6 +333,6 @@ private:
 	 *  The connection's current status of where it is in the resolution state machine.
 	 *  If a platform should not use resolution, call DisableAddressResolution() in your constructor
 	 */
-	EAddressResolutionState ResolutionState;
+	EAddressResolutionState ResolutionState = EAddressResolutionState::None;
 };
 }
