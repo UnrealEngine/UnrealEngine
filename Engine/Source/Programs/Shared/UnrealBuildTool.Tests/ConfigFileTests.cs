@@ -4,13 +4,9 @@ using System;
 using System.IO;
 using EpicGames.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using UnrealBuildTool;
 
-#nullable enable
-
-namespace UnrealBuildToolTests
+namespace UnrealBuildTool.Tests
 {
-
 	[TestClass]
 	public class ConfigFileTests
 	{

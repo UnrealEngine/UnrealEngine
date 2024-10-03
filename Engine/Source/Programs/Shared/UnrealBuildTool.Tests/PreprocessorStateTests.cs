@@ -4,9 +4,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using UnrealBuildTool;
 
-namespace UnrealBuildToolTests
+namespace UnrealBuildTool.Tests
 {
 	[TestClass]
 	public class PreprocessorStateTests
@@ -16,7 +15,7 @@ namespace UnrealBuildToolTests
 		{
 			PreprocessorState baseState = new PreprocessorState();
 			baseState.DefineMacro(ParseMacro("FOO", null, "123"));
-			baseState.DefineMacro(ParseMacro("BAR", new List<string> { "Arg1", "Arg2" }, "Arg1 + Arg2"));
+			baseState.DefineMacro(ParseMacro("BAR", ["Arg1", "Arg2"], "Arg1 + Arg2"));
 			Assert.AreEqual("m BAR(Arg1, Arg2)=Arg1 + Arg2\nm FOO=123\n", FormatState(baseState));
 
 			// Modify the state and revert it
@@ -126,7 +125,7 @@ namespace UnrealBuildToolTests
 
 		static PreprocessorMacro ParseMacro(string name, List<string>? parameters, string value)
 		{
-			List<Token> tokens = new List<Token>();
+			List<Token> tokens = [];
 
 			using TokenReader reader = new TokenReader(value);
 			while (reader.MoveNext())

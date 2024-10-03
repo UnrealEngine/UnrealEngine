@@ -25,7 +25,7 @@ namespace EpicGames.Serialization.Tests
 			public int A { get; set; }
 			public string B { get; set; } = String.Empty;
 			public IoHash C { get; set; }
-			public List<TestObject> Children { get; set; } = new List<TestObject>();
+			public List<TestObject> Children { get; set; } = [];
 
 			[CbField("D")]
 			public string PropertyWithCustomName { get; set; } = "hello";
@@ -147,10 +147,10 @@ namespace EpicGames.Serialization.Tests
 		class ObjectWithReadOnlyCollection
 		{
 			[CbField("s")]
-			public List<string> Strings { get; } = new List<string>();
+			public List<string> Strings { get; } = [];
 
 			[CbField("i")]
-			public List<int> Integers { get; } = new List<int>();
+			public List<int> Integers { get; } = [];
 
 			[CbField("d")]
 			public Dictionary<string, int> Dictionary { get; } = new Dictionary<string, int>(StringComparer.Ordinal);

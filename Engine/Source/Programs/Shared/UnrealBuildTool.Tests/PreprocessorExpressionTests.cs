@@ -2,9 +2,8 @@
 
 using System.Collections.Generic;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using UnrealBuildTool;
 
-namespace UnrealBuildToolTests
+namespace UnrealBuildTool.Tests
 {
 	[TestClass]
 	public class PreprocessorExpressionTests
@@ -126,7 +125,7 @@ namespace UnrealBuildToolTests
 		{
 			using TokenReader reader = new TokenReader(expression);
 
-			List<Token> tokens = new List<Token>();
+			List<Token> tokens = [];
 			while (reader.MoveNext())
 			{
 				tokens.Add(reader.Current);

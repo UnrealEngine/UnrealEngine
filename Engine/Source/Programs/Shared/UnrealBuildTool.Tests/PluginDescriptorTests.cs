@@ -8,9 +8,8 @@ using System.Linq;
 using System.Text;
 using EpicGames.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using UnrealBuildTool;
 
-namespace UnrealBuildToolTests
+namespace UnrealBuildTool.Tests
 {
 	[TestClass]
 	public class PluginDescriptorTests

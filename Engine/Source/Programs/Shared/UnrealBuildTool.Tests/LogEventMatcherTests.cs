@@ -8,7 +8,7 @@ using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace UnrealBuildToolTests
+namespace UnrealBuildTool.Tests
 {
 	[TestClass]
 	public class LogEventMatcherTests
@@ -30,7 +30,7 @@ namespace UnrealBuildToolTests
 				_logLineIndex = 0;
 			}
 
-			public List<LogEvent> _events = new List<LogEvent>();
+			public List<LogEvent> _events = [];
 
 			public IDisposable BeginScope<TState>(TState state) => new Scope();
 
@@ -41,7 +41,7 @@ namespace UnrealBuildToolTests
 				LogEvent logEvent = LogEvent.Read(JsonLogEvent.FromLoggerState(logLevel, eventId, state, exception, formatter).Data.Span);
 				if (logEvent.Level != LogLevel.Information || logEvent.Id != default || logEvent.Properties != null)
 				{
-					KeyValuePair<string, object?>[] items = new[] { new KeyValuePair<string, object?>(LogLine, _logLineIndex) };
+					KeyValuePair<string, object?>[] items = [new KeyValuePair<string, object?>(LogLine, _logLineIndex)];
 					logEvent.Properties = (logEvent.Properties == null) ? items : Enumerable.Concat(logEvent.Properties, items);
 					_events.Add(logEvent);
 				}
@@ -56,7 +56,7 @@ namespace UnrealBuildToolTests
 			// Visual C++ error
 			{
 				string[] lines =
-				{
+				[
 					@"  C:\Horde/Fortnite Game/Source/FortniteGame/Private/FortVehicleManager.cpp(78): error C2664: 'FDelegateHandle TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject&lt;AFortVehicleManager,&gt;(const UserClass *,void (__cdecl AFortVehicleManager::* )(FChaosScene *) const)': cannot convert argument 2 from 'void (__cdecl AFortVehicleManager::* )(FPhysScene *)' to 'void (__cdecl AFortVehicleManager::* )(FChaosScene *)'",
 					@"          with",
 					@"          [",
@@ -66,7 +66,7 @@ namespace UnrealBuildToolTests
 					@"  C:\Horde\Sync\Engine\Source\Runtime\Core\Public\Delegates/DelegateSignatureImpl.inl(871): note: see declaration of 'TBaseMulticastDelegate&lt;void,FChaosScene *&gt;::AddUObject'",
 					@"",
 					@"Error executing d:\build\AutoSDK\Sync\HostWin64\Win64\VS2019\14.29.30145\bin\HostX64\x64\cl.exe (tool returned code: 2)",
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				CheckEventGroup(logEvents, 0, 7, LogLevel.Error, KnownLogEvents.Compiler);
@@ -96,11 +96,11 @@ namespace UnrealBuildToolTests
 			// Visual C++ error
 			{
 				string[] lines =
-				{
+				[
 					@"D:/build/U5M+Inc/Sync/Engine/Source/ThirdParty/nanoflann/1.4.2/include\nanoflann/nanoflann.hpp(129,9): error: cannot use 'throw' with exceptions disabled",
 					@"        throw std::logic_error(""Try to change the size of a std::array."");",
 					@"        ^",
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				CheckEventGroup(logEvents, 0, 3, LogLevel.Error, KnownLogEvents.Compiler);
@@ -113,11 +113,11 @@ namespace UnrealBuildToolTests
 			// Generic Microsoft errors which can be parsed by visual studio
 			{
 				string[] lines =
-				{
+				[
 					@" C:\Horde\Foo\Bar.txt(20): warning TL2012: Some error message",
 					@" C:\Horde\Foo\Bar.txt(20, 30) : warning TL2034: Some error message",
 					@" CSC : error CS2012: Cannot open 'D:\Build\++UE4\Sync\Engine\Source\Programs\Enterprise\Datasmith\DatasmithRevitExporter\Resources\obj\Release\DatasmithRevitResources.dll' for writing -- 'The process cannot access the file 'D:\Build\++UE4\Sync\Engine\Source\Programs\Enterprise\Datasmith\DatasmithRevitExporter\Resources\obj\Release\DatasmithRevitResources.dll' because it is being used by another process.' [D:\Build\++UE4\Sync\Engine\Source\Programs\Enterprise\Datasmith\DatasmithRevitExporter\Resources\DatasmithRevitResources.csproj]"
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				Assert.AreEqual(3, logEvents.Count);
@@ -154,13 +154,13 @@ namespace UnrealBuildToolTests
 			// Visual C++ error
 			{
 				string[] lines =
-				{
+				[
 					@"C:\Horde\Engine\Plugins\Experimental\VirtualCamera\Source\VirtualCamera\Private\VCamBlueprintFunctionLibrary.cpp(249): error C2220: the following warning is treated as an error",
 					@"C:\Horde\Engine\Plugins\Experimental\VirtualCamera\Source\VirtualCamera\Private\VCamBlueprintFunctionLibrary.cpp(249): warning C4996: 'UEditorLevelLibrary::PilotLevelActor': The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.",
 					@"..\Plugins\Editor\EditorScriptingUtilities\Source\EditorScriptingUtilities\Public\EditorLevelLibrary.h(122): note: see declaration of 'UEditorLevelLibrary::PilotLevelActor'",
 					@"C:\Horde\Engine\Plugins\Experimental\VirtualCamera\Source\VirtualCamera\Private\VCamBlueprintFunctionLibrary.cpp(314): warning C4996: 'UEditorLevelLibrary::EditorSetGameView': The Editor Scripting Utilities Plugin is deprecated - Use the function in Level Editor Subsystem Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.",
 					@"..\Plugins\Editor\EditorScriptingUtilities\Source\EditorScriptingUtilities\Public\EditorLevelLibrary.h(190): note: see declaration of 'UEditorLevelLibrary::EditorSetGameView'"
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				Assert.AreEqual(5, logEvents.Count);
@@ -187,14 +187,14 @@ namespace UnrealBuildToolTests
 		public void ClangEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"  In file included from D:\\build\\++Fortnite+Dev+Build+AWS+Incremental\\Sync\\FortniteGame\\Intermediate\\Build\\PS5\\FortniteClient\\Development\\FortInstallBundleManager\\Module.FortInstallBundleManager.cpp:3:",
 				@"  In file included from D:\\build\\++Fortnite+Dev+Build+AWS+Incremental\\Sync\\FortniteGame\\Intermediate\\Build\\PS5\\FortniteClient\\Development\\FortInstallBundleManager\\Module.FortInstallBundleManager.cpp:3:",
 				@"  D:/build/++Fortnite+Dev+Build+AWS+Incremental/Sync/FortniteGame/Plugins/Runtime/FortInstallBundleManager/Source/Private/FortInstallBundleManagerUtil.cpp(38,11): fatal error: 'PlatformInstallBundleSource.h' file not found",
 				@"          #include ""PlatformInstallBundleSource.h""",
 				@"                   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
 				@"  1 error generated."
-			};
+			];
 
 			List<LogEvent> events = Parse(String.Join("\n", lines));
 			CheckEventGroup(events, 0, 5, LogLevel.Error, KnownLogEvents.Compiler);
@@ -205,7 +205,7 @@ namespace UnrealBuildToolTests
 		{
 			// Linux Clang error
 			string[] lines =
-			{
+			[
 				@"[1/7] Compile NaniteMeshLodGroupUpdateCommandlet.cpp",
 				@"[2/7] Compile NaniteMeshLodGroupUpdateCommandlet.cpp",
 				@"/mnt/horde/U5+RES+Inc+Min/Sync/Samples/Showcases/CitySample/Source/CitySampleEditor/Commandlets/NaniteMeshLodGroupUpdateCommandlet.cpp:33:9: error: 'ClassNames' is deprecated: Class names are now represented by path names. Please use ClassPaths. Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile. [-Werror,-Wdeprecated-declarations]",
@@ -218,7 +218,7 @@ namespace UnrealBuildToolTests
 				@"#define UE_DEPRECATED(Version, Message) [[deprecated(Message "" Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile."")]]",
 				@"                                          ^",
 				@"1 error generated.",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 1, 10, LogLevel.Error, KnownLogEvents.Compiler);
@@ -239,7 +239,7 @@ namespace UnrealBuildToolTests
 		public void ClangEventMatcher3()
 		{
 			string[] lines =
-			{
+			[
 				@"In file included from ../Intermediate/Build/Windows/UnrealGame/Development/Launch/Module.Launch.cpp:2:",
 				@"Engine/Platforms/Windows/Source/Runtime/Launch/Private/LaunchWindows.cpp(95,15): error: member access into incomplete type 'FConfigCacheIni'",
 				@"                        if (GConfig->GetBool(TEXT(""/Script/WindowsRuntimeSettings.WindowsRuntimeSettings""), TEXT(""bRouteGameUserSettingsToSaveGame""), bUseSaveForGameUserSettings, GEngineIni) && bUseSaveForGameUserSettings)",
@@ -247,7 +247,7 @@ namespace UnrealBuildToolTests
 				@"Engine/Source/Runtime/Core/Public/CoreGlobals.h(16,7): note: forward declaration of 'FConfigCacheIni'",
 				@"class FConfigCacheIni;",
 				@"      ^",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 0, 7, LogLevel.Error, KnownLogEvents.Compiler);
@@ -265,7 +265,7 @@ namespace UnrealBuildToolTests
 		public void ClangEventMatcher4()
 		{
 			string[] lines =
-			{
+			[
 				@"In file included from D:/build/++UE5/Sync/Engine/Intermediate/Build/Android/UnrealGame/Inc/NavigationSystem/UHT/AbstractNavData.gen.cpp:8:",
 				@"Engine/Source/Runtime/NavigationSystem/Public/AbstractNavData.h(45,2): error: allocating an object of abstract class type 'AAbstractNavData'",
 				@"        GENERATED_BODY()",
@@ -292,7 +292,7 @@ namespace UnrealBuildToolTests
 				@"        virtual bool FindOverlappingEdges(const FNavLocation& StartLocation, TConstArrayView<FVector> ConvexPolygon, TArray<FVector>& OutEdges, FSharedConstNavQueryFilter Filter = NULL, const UObject* Querier = NULL) const PURE_VIRTUAL(ANavigationData::FindOverlappingEdges, return false;);",
 				@"                     ^",
 				@"1 error generated."
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 0, 25, LogLevel.Error, KnownLogEvents.Compiler);
@@ -332,7 +332,7 @@ namespace UnrealBuildToolTests
 		public void ClangEventMatcher5()
 		{
 			string[] lines =
-			{
+			[
 				@"Module.StateTreeModule.cpp (0:25.07 at +6:14)",
 				@"In file included from ..\Plugins\Runtime\StateTree\Intermediate\Build\Win64\UnrealEditor\Debug\StateTreeModule\Module.StateTreeModule.cpp:10:",
 				@"In file included from .\../Plugins/Runtime/StateTree/Source/StateTreeModule/Private/StateTree.cpp:8:",
@@ -340,7 +340,7 @@ namespace UnrealBuildToolTests
 				@"#pragma message (__FILE__""(6): warning: #include AssetRegistry/AssetData.h instead of AssetData.h"")",
 				@"        ^",
 				@"1 warning generated."
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 1, 5, LogLevel.Warning, KnownLogEvents.Compiler);
@@ -354,7 +354,7 @@ namespace UnrealBuildToolTests
 		public void ClangEventMatcher6()
 		{
 			string[] lines =
-			{
+			[
 				@"[19884/26184] Compile KismetCastingUtils.cpp",
 				@"In file included from Editor/KismetCompiler/Private/KismetCastingUtils.cpp:3:",
 				@"/Users/build/Build/++UE5/Sync/Engine/Source/Editor/KismetCompiler/Public/KismetCastingUtils.h:33:3: error: unknown type name 'UEdGraphNode'; did you mean 'UEdGraphPin'?",
@@ -384,7 +384,7 @@ namespace UnrealBuildToolTests
 				@"        FBlueprintCompiledStatement& CastStatement = Context.AppendStatementForNode(CastParams.TargetNode);",
 				@"                                     ^               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
 				@"5 errors generated."
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents.Slice(0, 9), 0, 9, LogLevel.Error, KnownLogEvents.Compiler);
@@ -402,10 +402,10 @@ namespace UnrealBuildToolTests
 		public void ClangEventMatcher7()
 		{
 			string[] lines =
-			{
+			[
 				@"In file included from ../Plugins/FX/Niagara/Intermediate/Build/Linux/B4D820EA/UnrealEditor/Development/NiagaraEditor/Module.NiagaraEditor.1_of_12.cpp:25:",
 				@"Engine/Plugins/FX/Niagara/Source/NiagaraEditor/Private/Customizations/NiagaraTypeCustomizations.cpp:31:10: fatal error: 'Framework/Multibox/MultiBoxBuilder.h' file not found"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 0, 2, LogLevel.Error, KnownLogEvents.Compiler);
@@ -419,7 +419,7 @@ namespace UnrealBuildToolTests
 		public void ClangEventMatcher8()
 		{
 			string[] lines =
-			{
+			[
 				@"[332/1772] Analyze graph_viewer.cc",
 
 				// group 1
@@ -534,7 +534,7 @@ namespace UnrealBuildToolTests
 				@"    nodes_in_topological_order_with_priority_.reserve(filter_info->nodes.size());",
 				@"    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
 				@"4 warnings generated"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents.Slice(0, 8), 1, 8, LogLevel.Warning, KnownLogEvents.Compiler);
@@ -547,13 +547,13 @@ namespace UnrealBuildToolTests
 		public void ClangEventMatcher9()
 		{
 			string[] lines =
-			{
+			[
 				@"[421/1292] Compile Module.ApplicationCore.cpp",
 				@"In file included from Engine/Intermediate/Build/IOS/UnrealGame/Development/ApplicationCore/Module.ApplicationCore.cpp:14:",
 				@"Engine/Source/Runtime/ApplicationCore/Private/IOS/Accessibility/IOSAccessibilityCache.cpp:119:26: error: implicit conversion loses floating-point precision: 'CGFloat' (aka 'double') to 'const float' [-Werror,-Wimplicit-float-conversion]",
 				@"                                        const float Scale = [IOSAppDelegate GetDelegate].IOSView.contentScaleFactor;",
 				@"                                                    ~~~~~   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 0, 5, LogLevel.Error, KnownLogEvents.Compiler);
@@ -563,7 +563,7 @@ namespace UnrealBuildToolTests
 		public void IOSCompileErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"  [76/9807] Compile MemoryChunkStoreStatistics.cpp",
 				@"  /Users/build/Build/++UE4/Sync/Engine/Plugins/Runtime/AR/AzureSpatialAnchorsForARKit/Source/AzureSpatialAnchorsForARKit/Private/AzureSpatialAnchorsForARKit.cpp:7:48: error: unknown type name 'AzureSpatialAnchorsForARKit'; did you mean 'FAzureSpatialAnchorsForARKit'?",
 				@"  IMPLEMENT_MODULE(FAzureSpatialAnchorsForARKit, AzureSpatialAnchorsForARKit)",
@@ -572,7 +572,7 @@ namespace UnrealBuildToolTests
 				@"  /Users/build/Build/++UE4/Sync/Engine/Plugins/Runtime/AR/AzureSpatialAnchorsForARKit/Source/AzureSpatialAnchorsForARKit/Public/AzureSpatialAnchorsForARKit.h:10:7: note: 'FAzureSpatialAnchorsForARKit' declared here",
 				@"  class FAzureSpatialAnchorsForARKit : public FAzureSpatialAnchorsBase, public IModuleInterface",
 				@"        ^"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 0, 8, LogLevel.Error, KnownLogEvents.Compiler);
@@ -603,14 +603,14 @@ namespace UnrealBuildToolTests
 			{
 
 				string[] lines =
-				{
+				[
 					@"tool 19.50.0.12 (rel,tool,19.500 @527452 x64) D:\Workspaces\AutoSDK\HostWin64\9.508.001\9.500\host_tools\bin\tool.exe",
 					@"Link : error: L0039: reference to undefined symbol `UProjectPlayControllerComponent::HandleMoveToolSpawnedActor(ATestGameCreativeMoveTool*, AActor*, bool)' in file ""D:\Workspaces\TestGame\TestGame\Intermediate\Build\Win64\TestGame\Development\ProjectPlayGameRuntime\Module.ProjectPlayGameRuntime.gen.cpp.o""\",
 					@"Link : error: L0039: reference to undefined symbol `UProjectPlayControllerComponent::HandleWeaponEquipped(ATestGameWeapon*, ATestGameWeapon*)' in file ""D:\Workspaces\TestGame\TestGame\Intermediate\Build\Win64\TestGameClient\Development\ProjectPlayGameRuntime\Module.ProjectPlayGameRuntime.gen.cpp.o""\",
 					@"Module.ProjectPlayGameRuntime.gen.cpp : error: L0039: reference to undefined symbol `UProjectPlayControllerComponent::HandleMoveToolSpawnedActor(ATestGameMoveTool*, AActor*, bool)' in file ""D:\Workspaces\TestGame\TestGame\Intermediate\Build\Win64\TestGameClient\Development\ProjectPlayGameRuntime\Module.ProjectPlayGameRuntime.gen.cpp.o""\",
 					@"Module.ProjectPlayGameRuntime.gen.cpp : error: L0039: reference to undefined symbol `UProjectPlayControllerComponent::HandleWeaponEquipped(ATestGameWeapon*, ATestGameWeapon*)' in file ""D:\Workspaces\TestGame\TestGame\Intermediate\Build\Win64\TestGame\Development\ProjectPlayGameRuntime\Module.ProjectPlayGameRuntime.gen.cpp.o""\",
 					@"orbis-clang: error: linker command failed with exit code 1 (use -v to see invocation)"
-				};
+				];
 
 				List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 				Assert.AreEqual(5, logEvents.Count);
@@ -628,11 +628,11 @@ namespace UnrealBuildToolTests
 		public void LinkerFatalEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"  webrtc.lib(celt.obj) : error LNK2005: tf_select_table already defined in celt.lib(celt.obj)",
 				@"     Creating library D:\Build\++UE4\Sync\Engine\Binaries\Win64\UE4Game.lib and object D:\Build\++UE4\Sync\Engine\Binaries\Win64\UE4Game.exp",
 				@"  Engine\Binaries\Win64\UE4Game.exe: fatal error LNK1169: one or more multiply defined symbols found"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			Assert.AreEqual(2, logEvents.Count);
@@ -647,13 +647,13 @@ namespace UnrealBuildToolTests
 		public void LinkEventMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"  Undefined symbols for architecture x86_64:",
 				@"    ""FUdpPingWorker::SendDataSize"", referenced from:",
 				@"        FUdpPingWorker::SendPing(FSocket&, unsigned char*, unsigned int, FInternetAddr const&, UDPPing::FUdpPingPacket&, double&) in Module.Icmp.cpp.o",
 				@"  ld: symbol(s) not found for architecture x86_64",
 				@"  clang: error: linker command failed with exit code 1 (use -v to see invocation)",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 0, 5, LogLevel.Error, KnownLogEvents.Linker_UndefinedSymbol);
@@ -663,10 +663,10 @@ namespace UnrealBuildToolTests
 		public void LinkEventMatcher2()
 		{
 			string[] lines =
-			{
+			[
 				@"  ld.lld.exe: error: undefined symbol: Foo::Bar() const",
 				@"  ld.lld.exe: error: undefined symbol: Foo::Bar2() const",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			Assert.AreEqual(2, logEvents.Count);
@@ -683,12 +683,12 @@ namespace UnrealBuildToolTests
 		public void LinkEventMatcher3()
 		{
 			string[] lines =
-			{
+			[
 				@"  prospero-lld: error: undefined symbol: USkeleton::GetBlendProfile(FName const&)",
 				@"  >>> referenced by Module.Frosty.cpp",
 				@"  >>>               D:\\build\\UE5M+Inc\\Sync\\Collaboration\\Frosty\\Frosty\\Intermediate\\Build\\PS5\\Frosty\\Development\\Frosty\\Module.Frosty.cpp.o:(UFrostyAnimInstance::GetBlendProfile(FName const&))",
 				@"  prospero-clang: error: linker command failed with exit code 1 (use -v to see invocation)"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 0, 4, LogLevel.Error, KnownLogEvents.Linker_UndefinedSymbol);
@@ -701,11 +701,11 @@ namespace UnrealBuildToolTests
 		public void LinkEventMatcher4()
 		{
 			string[] lines =
-			{
+			[
 				@"Engine/Source/Module.DataInterface.cpp : error: L0019: symbol `IMPLEMENT_MODULE_DataInterface' multiply defined",
 				@"Engine/Source/Module.DataInterface.cpp : error:  ...first in ""D:\build\U5M+Inc\Sync\EngineTest\Intermediate\Build\PS4\EngineTest\Development\DataInterfaceGraph\Module.DataInterfaceGraph.cpp.o""",
 				@"Engine/Source/Module.DataInterface.cpp : error:  ...now in ""D:\build\U5M+Inc\Sync\EngineTest\Intermediate\Build\PS4\EngineTest\Development\DataInterface\Module.DataInterface.cpp.o"".",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 0, 3, LogLevel.Error, KnownLogEvents.Linker_DuplicateSymbol);
@@ -718,10 +718,10 @@ namespace UnrealBuildToolTests
 		public void MacLinkErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"   Undefined symbols for architecture arm64:",
 				@"     ""Foo::Bar() const"", referenced from:"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 0, 2, LogLevel.Error, KnownLogEvents.Linker_UndefinedSymbol);
@@ -735,7 +735,7 @@ namespace UnrealBuildToolTests
 		public void MacLinkEventMatcher2()
 		{
 			string[] lines =
-			{
+			[
 				@"  Undefined symbols for architecture x86_64:",
 				@"    ""_OBJC_CLASS_$_NSAppleScript"", referenced from:",
 				@"        objc-class-ref in libsupp.a(macutil.o)",
@@ -746,7 +746,7 @@ namespace UnrealBuildToolTests
 				@"    ""_CGSessionCopyCurrentDictionary"", referenced from:",
 				@"        _WindowServicesAvailable in libsupp.a(macutil.o)",
 				@"  ld: symbol(s) not found for architecture x86_64"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents, 0, 10, LogLevel.Error, KnownLogEvents.Linker_UndefinedSymbol);
@@ -756,12 +756,12 @@ namespace UnrealBuildToolTests
 		public void LinuxLinkErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"  ld.lld: error: unable to find library -lstdc++",
 				@"  clang++: error: linker command failed with exit code 1 (use -v to see invocation)",
 				@"  ld.lld: error: unable to find library -lstdc++",
 				@"  clang++: error: linker command failed with exit code 1 (use -v to see invocation)"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(4, logEvents.Count);
@@ -774,9 +774,9 @@ namespace UnrealBuildToolTests
 		public void AndroidLinkErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"   Foo.o:(.data.rel.ro + 0x5d88): undefined reference to `Foo::Bar()'"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 0, 1, LogLevel.Error, KnownLogEvents.Linker_UndefinedSymbol);
@@ -789,7 +789,7 @@ namespace UnrealBuildToolTests
 		public void AndroidLinkWarningMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"  ld.lld: warning: found local symbol '__bss_start__' in global part of symbol table in file D:/Build/++UE4/Sync/Engine/Plugins/Runtime/GooglePAD/Source/ThirdParty/play-core-native-sdk/libs/arm64-v8a/ndk21.3.6528147/c++_shared\libplaycore.so",
 				@"  ld.lld: warning: found local symbol '_bss_end__' in global part of symbol table in file D:/Build/++UE4/Sync/Engine/Plugins/Runtime/GooglePAD/Source/ThirdParty/play-core-native-sdk/libs/arm64-v8a/ndk21.3.6528147/c++_shared\libplaycore.so",
 				@"  ld.lld: warning: found local symbol '_edata' in global part of symbol table in file D:/Build/++UE4/Sync/Engine/Plugins/Runtime/GooglePAD/Source/ThirdParty/play-core-native-sdk/libs/arm64-v8a/ndk21.3.6528147/c++_shared\libplaycore.so",
@@ -797,7 +797,7 @@ namespace UnrealBuildToolTests
 				@"  ld.lld: warning: found local symbol '_end' in global part of symbol table in file D:/Build/++UE4/Sync/Engine/Plugins/Runtime/GooglePAD/Source/ThirdParty/play-core-native-sdk/libs/arm64-v8a/ndk21.3.6528147/c++_shared\libplaycore.so",
 				@"  ld.lld: warning: found local symbol '__end__' in global part of symbol table in file D:/Build/++UE4/Sync/Engine/Plugins/Runtime/GooglePAD/Source/ThirdParty/play-core-native-sdk/libs/arm64-v8a/ndk21.3.6528147/c++_shared\libplaycore.so",
 				@"  ld.lld: warning: found local symbol '__bss_start' in global part of symbol table in file D:/Build/++UE4/Sync/Engine/Plugins/Runtime/GooglePAD/Source/ThirdParty/play-core-native-sdk/libs/arm64-v8a/ndk21.3.6528147/c++_shared\libplaycore.so",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 0, 7, LogLevel.Warning, KnownLogEvents.Linker);
@@ -807,9 +807,9 @@ namespace UnrealBuildToolTests
 		public void LldLinkErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"   ld.lld.exe: error: undefined symbol: Foo::Bar() const",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 0, 1, LogLevel.Error, KnownLogEvents.Linker_UndefinedSymbol);
@@ -822,9 +822,9 @@ namespace UnrealBuildToolTests
 		public void GnuLinkErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"   Link: error: L0039: reference to undefined symbol `Foo::Bar() const' in file",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 0, 1, LogLevel.Error, KnownLogEvents.Linker_UndefinedSymbol);
@@ -837,9 +837,9 @@ namespace UnrealBuildToolTests
 		public void MicrosoftLinkErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"   Foo.cpp.obj : error LNK2001: unresolved external symbol ""private: virtual void __cdecl Foo::Bar(class UStruct const *,void const *,struct FAssetBundleData &,class FName,class TSet<void const *,struct DefaultKeyFuncs<void const *,0>,class FDefaultSetAllocator> &)const "" (?InitializeAssetBundlesFromMetadata_Recursive@UAssetManager@@EEBAXPEBVUStruct@@PEBXAEAUFAssetBundleData@@VFName@@AEAV?$TSet@PEBXU?$DefaultKeyFuncs@PEBX$0A@@@VFDefaultSetAllocator@@@@@Z)"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			CheckEventGroup(logEvents, 0, 1, LogLevel.Error, KnownLogEvents.Linker_UndefinedSymbol);
@@ -852,10 +852,10 @@ namespace UnrealBuildToolTests
 		public void IOSIgnoredLinkEvents()
 		{
 			string[] lines =
-			{
+			[
 				@"ld: warning: Linker asked to preserve internal global: 'inflateEnd'",
 				@"ld: warning: Linker asked to preserve internal global: 'inflateReset'",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			CheckEventGroup(logEvents.Slice(0, 1), 0, 1, LogLevel.Information, KnownLogEvents.Linker);
@@ -866,7 +866,7 @@ namespace UnrealBuildToolTests
 		public void XoreaxErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"--------------------Build System Warning---------------------------------------",
 				@"Failed to connect to Coordinator:",
 				@"    All builds will run in standalone mode.",
@@ -876,7 +876,7 @@ namespace UnrealBuildToolTests
 				@"-------------------------------------------------------------------------------",
 				@"    LogXGEController: Warning: XGE's background service (BuildService.exe) is not running - service is likely disabled on this machine.",
 				@"BUILD FAILED: Command failed (Result:1): C:\Program Files (x86)\IncrediBuild\xgConsole.exe ""d:\build\Sync\Engine\Programs\AutomationTool\Saved\Logs\UAT_XGE.xml"" /Rebuild /NoLogo /ShowAgent /ShowTime"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(8, logEvents.Count);
@@ -890,7 +890,7 @@ namespace UnrealBuildToolTests
 		public void XoreaxErrorMatcher2()
 		{
 			string[] lines =
-			{
+			[
 				@"--------------------Build Cache summary----------------------------------------",
 				@"Build Tasks: 8042",
 				@"Build Cache Efficiency: 0% (0 tasks)",
@@ -902,7 +902,7 @@ namespace UnrealBuildToolTests
 				@"   - Build Cache performance hit",
 				@"",
 				@"Took 2515.0181741s to run xgConsole.exe, ExitCode=0",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(3, logEvents.Count);
@@ -914,7 +914,7 @@ namespace UnrealBuildToolTests
 		public void XoreaxErrorMatcher3()
 		{
 			string[] lines =
-			{
+			[
 				@"Module.ExternalSource.cpp (Agent '10-99-199-46 (Core #3)', 0:16.43 at +23:42)",
 				@"Default.rc2 (0:00.29 at +23:59)",
 				@"--------------------Build System Error-----------------------------------------",
@@ -927,7 +927,7 @@ namespace UnrealBuildToolTests
 				@"--------------------Build Cache summary----------------------------------------",
 				@"Build Tasks: 15751",
 				@"Build Cache Efficiency: 0% (0 tasks)"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(6, logEvents.Count);
@@ -938,7 +938,7 @@ namespace UnrealBuildToolTests
 		public void XoreaxErrorMatcher4()
 		{
 			string[] lines =
-			{
+			[
 				@"--------------------Build Cache summary----------------------------------------",
 				@"Build Tasks: 2007",
 				@"Build Cache Efficiency: 0% (0 tasks)",
@@ -949,7 +949,7 @@ namespace UnrealBuildToolTests
 				@"1 build system warning(s):",
 				@"   - Build Cache performance hit",
 				@"Took 413.95489860000004s to run xgConsole.exe, ExitCode=0"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(4, logEvents.Count);
@@ -962,12 +962,12 @@ namespace UnrealBuildToolTests
 		public void UhtErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"Parsing headers for UnrealEditor",
 				@"  Running UnrealHeaderTool UnrealEditor ""/mnt/horde/FN+NC+PF/Sync/Engine/Intermediate/Build/Linux/B4D820EA/UnrealEditor/Development/UnrealEditor.uhtmanifest"" -LogCmds=""loginit warning, logexit warning, logdatabase error"" -Unattended -WarningsAsErrors -abslog=""/mnt/horde/FN+NC+PF/Sync/Engine/Programs/AutomationTool/Saved/Logs/UHT-UnrealEditor-Linux-Development.txt""",
 				@"LogStreaming: Display: NotifyRegistrationEvent: Replay 112 entries",
 				@"/mnt/horde/FN+NC+PF/Sync/Engine/Plugins/Experimental/DataInterfaceGraph/Source/DataInterfaceGraphUncookedOnly/Internal/DataInterfaceGraph_EditorData.h(91): Error: Do not specify struct property containing editor only properties inside an optional class.",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(1, logEvents.Count);
@@ -982,13 +982,13 @@ namespace UnrealBuildToolTests
 		public void UhtErrorMatcher2()
 		{
 			string[] lines =
-			{
+			[
 				@"Parsing headers for UnrealEditor",
 				@"  Running Internal UnrealHeaderTool UnrealEditor /Users/build/Build/U5M+Inc/Sync/Engine/Intermediate/Build/Mac/x86_64/UnrealEditor/Debug/UnrealEditor.uhtmanifest -WarningsAsErrors",
 				@"/Users/build/Build/U5M+Inc/Sync/Engine/Restricted/NotForLicensees/Plugins/Compositor/Source/Compositor/Public/Assets/Composite.h(88): Error: Native pointer usage in member declaration detected [[[UComposite*]]].  This is disallowed for the target/module, consider TObjectPtr as an alternative.",
 				@"/Users/build/Build/U5M+Inc/Sync/Engine/Restricted/NotForLicensees/Plugins/Compositor/Source/Compositor/Public/Components/CompositeCaptureComponent2D.h(53): Error: Native pointer usage in member declaration detected [[[APlayerCameraManager*]]].  This is disallowed for the target/module, consider TObjectPtr as an alternative.",
 				@"/Users/build/Build/U5M+Inc/Sync/Engine/Restricted/NotForLicensees/Plugins/Compositor/Source/Compositor/Public/Assets/Composite.h(92): Error: Native pointer usage in member declaration detected [[[UComposite*]]].  This is disallowed for the target/module, consider TObjectPtr as an alternative.",
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(3, logEvents.Count);
@@ -1005,9 +1005,9 @@ namespace UnrealBuildToolTests
 		public void VerseErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"C:/Horde/TestGame/Plugins/TestPlugin/Test.verse(9,9, 9,43): Verse compiler error V3587: Something went wrong"
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(lines);
 			Assert.AreEqual(1, logEvents.Count);
@@ -1022,9 +1022,9 @@ namespace UnrealBuildToolTests
 		public void VerseInEngineErrorMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"LogSolarisIde: Error: C:/Horde/Foo/Plugins/VerseAI/CompanionAI/Source/CompanionAI/Verse/CompanionAI.verse(651,46, 651,64): Script error 3506: Unknown identifier `sphere_draw_params`."
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			Assert.AreEqual(1, logEvents.Count);
@@ -1043,9 +1043,9 @@ namespace UnrealBuildToolTests
 		public void VerseInEngineWarningMatcher()
 		{
 			string[] lines =
-			{
+			[
 				@"LogSolarisIde: Warning: C:/Horde/Plugins/PlayerProfileManager.verse(78,31, 84,14): Script Warning 2011: This expression can fail, but the meaning of failure in the right operand of 'set ... = ...' will change in a future version of Verse."
-			};
+			];
 
 			List<LogEvent> logEvents = Parse(String.Join("\n", lines));
 			Assert.AreEqual(1, logEvents.Count);
@@ -1075,7 +1075,7 @@ namespace UnrealBuildToolTests
 
 			using (LogEventParser parser = new LogEventParser(logger))
 			{
-				parser.AddMatchersFromAssembly(typeof(UnrealBuildTool.UnrealBuildTool).Assembly);
+				parser.AddMatchersFromAssembly(typeof(UnrealBuildTool).Assembly);
 
 				logger.Reset();
 

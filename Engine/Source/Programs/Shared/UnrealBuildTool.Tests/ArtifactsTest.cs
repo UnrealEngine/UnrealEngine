@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using UnrealBuildTool.Artifacts;
 
-namespace UnrealBuildToolTests
+namespace UnrealBuildTool.Tests
 {
 
 	[TestClass]
@@ -37,8 +37,8 @@ namespace UnrealBuildToolTests
 			return new ArtifactAction(
 				IoHash.Compute(new Utf8String("SampleKey")),
 				IoHash.Compute(new Utf8String("SampleBundleKey")),
-				new ArtifactFile[] { MakeInput1(), MakeInput2() },
-				new ArtifactFile[] { MakeOutput1() }
+				[MakeInput1(), MakeInput2()],
+				[MakeOutput1()]
 			);
 		}
 
@@ -47,8 +47,8 @@ namespace UnrealBuildToolTests
 			return new ArtifactAction(
 				IoHash.Compute(new Utf8String("SampleKey")),
 				IoHash.Compute(new Utf8String("SampleBundleKeyV2")),
-				new ArtifactFile[] { MakeInput1(), MakeInput2() },
-				new ArtifactFile[] { MakeOutput1() }
+				[MakeInput1(), MakeInput2()],
+				[MakeOutput1()]
 			);
 		}
 
@@ -63,15 +63,15 @@ namespace UnrealBuildToolTests
 			Assert.AreEqual(ArtifactCacheState.Available, cache.State);
 
 			ArtifactAction bundle1 = MakeBundle1();
-			await cache.SaveArtifactActionsAsync(new ArtifactAction[] { bundle1 }, cancellationToken);
+			await cache.SaveArtifactActionsAsync([bundle1], cancellationToken);
 
-			ArtifactAction[] readBack1 = await cache.QueryArtifactActionsAsync(new IoHash[] { bundle1.Key }, cancellationToken);
+			ArtifactAction[] readBack1 = await cache.QueryArtifactActionsAsync([bundle1.Key], cancellationToken);
 			Assert.AreEqual(1, readBack1.Length);
 
 			ArtifactAction bundle2 = MakeBundle2();
-			await cache.SaveArtifactActionsAsync(new ArtifactAction[] { bundle2 }, cancellationToken);
+			await cache.SaveArtifactActionsAsync([bundle2], cancellationToken);
 
-			ArtifactAction[] readBack2 = await cache.QueryArtifactActionsAsync(new IoHash[] { bundle1.Key }, cancellationToken);
+			ArtifactAction[] readBack2 = await cache.QueryArtifactActionsAsync([bundle1.Key], cancellationToken);
 			Assert.AreEqual(2, readBack2.Length);
 
 			//await cache.FlushChangesAsync(cancellationToken);

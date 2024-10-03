@@ -142,7 +142,7 @@ namespace EpicGames.Serialization.Tests
 		[TestMethod]
 		public void RawData()
 		{
-			byte[] test = { 1, 2, 3, 4 };
+			byte[] test = [1, 2, 3, 4];
 
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
@@ -191,10 +191,10 @@ namespace EpicGames.Serialization.Tests
 		class TestObj
 		{
 			[CbField("obj")]
-			public List<CbObjectAttachment> ObjectAttachments { get; set; } = new List<CbObjectAttachment>();
+			public List<CbObjectAttachment> ObjectAttachments { get; set; } = [];
 
 			[CbField("bin")]
-			public List<CbBinaryAttachment> BinaryAttachments { get; set; } = new List<CbBinaryAttachment>();
+			public List<CbBinaryAttachment> BinaryAttachments { get; set; } = [];
 		}
 
 		[TestMethod]

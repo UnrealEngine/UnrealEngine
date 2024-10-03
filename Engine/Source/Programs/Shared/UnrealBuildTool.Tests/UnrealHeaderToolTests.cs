@@ -3,10 +3,10 @@
 using EpicGames.Core;
 using EpicGames.UHT.Utils;
 using Microsoft.Extensions.Logging;
-using UnrealBuildTool.Modes;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
+using UnrealBuildTool.Modes;
 
-namespace UnrealBuildToolTests
+namespace UnrealBuildTool.Tests
 {
 	[TestClass]
 	public class UnrealHeaderToolTests
@@ -15,8 +15,7 @@ namespace UnrealBuildToolTests
 		[Ignore]
 		public void Run()
 		{
-			string[] arguments = System.Array.Empty<string>();
-			CommandLineArguments commandLineArguments = new CommandLineArguments(arguments);
+			CommandLineArguments commandLineArguments = new CommandLineArguments([]);
 			UhtGlobalOptions options = new UhtGlobalOptions(commandLineArguments);
 
 			// Initialize the attributes

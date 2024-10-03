@@ -5,9 +5,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using UnrealBuildTool;
 
-namespace UnrealBuildToolTests
+namespace UnrealBuildTool.Tests
 {
 	[TestClass]
 	public class TokenReaderTests
@@ -134,7 +133,7 @@ namespace UnrealBuildToolTests
 
 		public static void RunLexerTest(string inputText, string expectedOutputText)
 		{
-			List<Token> tokens = new List<Token>();
+			List<Token> tokens = [];
 
 			using TokenReader reader = new TokenReader(inputText);
 			while (reader.MoveNext())

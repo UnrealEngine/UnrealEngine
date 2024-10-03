@@ -5,9 +5,8 @@ using System.IO;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using UnrealBuildBase;
-using UnrealBuildTool;
 
-namespace UnrealBuildToolTests
+namespace UnrealBuildTool.Tests
 {
 	[TestClass]
 	public class PreprocessorTests
@@ -234,7 +233,7 @@ namespace UnrealBuildToolTests
 			try
 			{
 				PreprocessorFileContext context = new(file, null);
-				List<Token> outputTokens = new List<Token>();
+				List<Token> outputTokens = [];
 				for (int markupIdx = 0; markupIdx < file.Markup.Length; markupIdx++)
 				{
 					SourceFileMarkup markup = file.Markup[markupIdx];
@@ -250,7 +249,7 @@ namespace UnrealBuildToolTests
 								sourceText.AppendLine(lines[lineIndex]);
 							}
 
-							List<Token> tokens = new List<Token>();
+							List<Token> tokens = [];
 
 							using TokenReader reader = new TokenReader(sourceText.ToString());
 							while (reader.MoveNext())
@@ -263,7 +262,7 @@ namespace UnrealBuildToolTests
 					}
 					else
 					{
-						instance.ParseMarkup(markup.Type, markup.Tokens ?? new(), context);
+						instance.ParseMarkup(markup.Type, markup.Tokens ?? [], context);
 					}
 				}
 				result = Token.Format(outputTokens);

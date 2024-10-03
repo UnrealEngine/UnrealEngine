@@ -7,9 +7,8 @@ using EpicGames.Core;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using OpenTracing.Util;
 using UnrealBuildBase;
-using UnrealBuildTool;
 
-namespace UnrealBuildToolTests
+namespace UnrealBuildTool.Tests
 {
 	/// <summary>
 	/// Tests for reading source file markup
@@ -20,10 +19,12 @@ namespace UnrealBuildToolTests
 		[TestMethod]
 		public void Run()
 		{
-			List<DirectoryReference> baseDirectories = new List<DirectoryReference>();
-			baseDirectories.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime"));
-			baseDirectories.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Developer"));
-			baseDirectories.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Editor"));
+			List<DirectoryReference> baseDirectories =
+			[
+				DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime"),
+				DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Developer"),
+				DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Editor"),
+			];
 
 			foreach (FileReference pluginFile in PluginsBase.EnumeratePlugins((FileReference?)null))
 			{
@@ -34,7 +35,7 @@ namespace UnrealBuildToolTests
 				}
 			}
 
-			ConcurrentBag<SourceFile> sourceFiles = new ConcurrentBag<SourceFile>();
+			ConcurrentBag<SourceFile> sourceFiles = [];
 			using (GlobalTracer.Instance.BuildSpan("Scanning source files").StartActive())
 			{
 				using (ThreadPoolWorkQueue queue = new ThreadPoolWorkQueue())
@@ -57,7 +58,7 @@ namespace UnrealBuildToolTests
 				}
 			}
 
-			List<SourceFile>? readSourceFiles = new List<SourceFile>();
+			List<SourceFile>? readSourceFiles = [];
 			using (GlobalTracer.Instance.BuildSpan("Reading source file data").StartActive())
 			{
 				using (BinaryArchiveReader reader = new BinaryArchiveReader(tempDataFile))
