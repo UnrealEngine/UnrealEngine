@@ -13,6 +13,7 @@
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 #include "PBDRigidsSolver.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "PhysicsMover/Modes/PhysicsDrivenFallingMode.h"
 #include "PhysicsMover/Modes/PhysicsDrivenWalkingMode.h"
 #include "PhysicsMover/PhysicsMovementUtils.h"
@@ -410,6 +411,8 @@ void UMoverNetworkPhysicsLiaisonComponent::OnComponentPhysicsStateChanged(UPrimi
 		{
 			MoverComp->ModeFSM->SetModeImmediately(MoverComp->StartingMovementMode);
 		}
+
+		InitializeCachedSyncState();
 	}
 }
 
@@ -417,25 +420,32 @@ void UMoverNetworkPhysicsLiaisonComponent::InitializeComponent()
 {
 	Super::InitializeComponent();
 
-	if (ensureAlwaysMsgf(MoverComp, TEXT("UMoverNetworkPhysicsLiaisonComponent on actor %s failed to find associated Mover component. This actor's movement will not be simulated. Verify its setup."), *GetNameSafe(GetOwner())))
+	UWorld* World = GetWorld();
+	if (World && World->IsGameWorld())
 	{
-		MoverComp->InitMoverSimulation();
-		MoverComp->ModeFSM->SetModeImmediately(MoverComp->StartingMovementMode);
-	}
-
-	if (Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled())
-	{
-		NetworkPhysicsComponent = NewObject<UNetworkPhysicsComponent>(GetOwner(), TEXT("PhysMover_NetworkPhysicsComponent"));
-		if (NetworkPhysicsComponent)
+		if (ensureAlwaysMsgf(MoverComp, TEXT("UMoverNetworkPhysicsLiaisonComponent on actor %s failed to find associated Mover component. This actor's movement will not be simulated. Verify its setup."), *GetNameSafe(GetOwner())))
 		{
-			NetworkPhysicsComponent->SetNetAddressable(); // Make DSO components net addressable
-			NetworkPhysicsComponent->SetIsReplicated(true);
-			NetworkPhysicsComponent->RegisterComponent();
-			NetworkPhysicsComponent->InitializeComponent();
-			NetworkPhysicsComponent->Activate(true);
+			MoverComp->InitMoverSimulation();
+			MoverComp->ModeFSM->SetModeImmediately(MoverComp->StartingMovementMode);
+		}
 
-			// Register network data for recording and rewind/resim
-			NetworkPhysicsComponent->CreateDataHistory<FNetworkPhysicsMoverTraits>(this);
+		if (Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled())
+		{
+			NetworkPhysicsComponent = NewObject<UNetworkPhysicsComponent>(GetOwner(), TEXT("PhysMover_NetworkPhysicsComponent"));
+			if (NetworkPhysicsComponent)
+			{
+				NetworkPhysicsComponent->SetNetAddressable(); // Make DSO components net addressable
+				NetworkPhysicsComponent->SetIsReplicated(true);
+				NetworkPhysicsComponent->RegisterComponent();
+				if (!NetworkPhysicsComponent->HasBeenInitialized())
+				{
+					NetworkPhysicsComponent->InitializeComponent();
+				}
+				NetworkPhysicsComponent->Activate(true);
+
+				// Register network data for recording and rewind/resim
+				NetworkPhysicsComponent->CreateDataHistory<FNetworkPhysicsMoverTraits>(this);
+			}
 		}
 	}
 }
@@ -523,13 +533,16 @@ void UMoverNetworkPhysicsLiaisonComponent::BeginPlay()
 	Super::BeginPlay();
 
 	// Register with the physics mover manager
-	if (UWorld* World = GetWorld())
+	UWorld* World = GetWorld();
+	if (World && World->IsGameWorld())
 	{
 		if (UPhysicsMoverManager* Manager = World->GetSubsystem<UPhysicsMoverManager>())
 		{
 			Manager->RegisterPhysicsMoverComponent(this);
 		}
 	}
+
+	InitializeCachedSyncState();
 }
 
 void UMoverNetworkPhysicsLiaisonComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -662,7 +675,39 @@ FMoverTimeStep UMoverNetworkPhysicsLiaisonComponent::GetCurrentMoverTimeStep(flo
 	return TimeStep;
 }
 
-void UMoverNetworkPhysicsLiaisonComponent::ProduceInput_External(float DeltaSeconds, OUT FPhysicsMoverAsyncInput& Input)
+void UMoverNetworkPhysicsLiaisonComponent::InitializeCachedSyncState()
+{
+	SyncStateRecord.Clear();
+
+	if (const UMoverComponent* MoverComponentPtr = MoverComp.Get())
+	{
+		FMoverSyncState SyncState;
+		SyncState.MovementMode = MoverComponentPtr->StartingMovementMode;
+
+		double SimTime = 0.0;
+		if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
+		{
+			SimTime = Solver->GetPhysicsResultsTime_External();
+		}
+
+		SyncStateRecord.Add(SimTime, SyncState);
+	}
+}
+
+Chaos::FPhysicsSolver* UMoverNetworkPhysicsLiaisonComponent::GetPhysicsSolver() const
+{
+	if (const UWorld* World = GetWorld())
+	{
+		if (const FPhysScene* Scene = World->GetPhysicsScene())
+		{
+			return Scene->GetSolver();
+		}
+	}
+
+	return nullptr;
+}
+
+void UMoverNetworkPhysicsLiaisonComponent::ProduceInput_External(int32 PhysicsStep, int32 NumSteps, OUT FPhysicsMoverAsyncInput& Input)
 {
 	Chaos::EnsureIsInGameThreadContext();
 
@@ -686,45 +731,38 @@ void UMoverNetworkPhysicsLiaisonComponent::ProduceInput_External(float DeltaSeco
 			NetworkPhysicsComponent->SetIsRelayingLocalInputs(true);
 		}
 
-		if (bProduceInput)
+		float DeltaSeconds = 0.0f;
+		if (const UWorld* World = GetWorld())
 		{
-			if (!bCachedInputIsValid)
+			if (bUsingAsyncPhysics)
 			{
-				const int DeltaTimeMS = FMath::RoundToInt(DeltaSeconds * 1000.0f);
-				MoverComp->ProduceInput(DeltaTimeMS, &Input.InputCmd);
-
-				// We only want to consume one input per physics frame
-				// so if there is already a valid cached input we use that.
-				// Input is set invalid when the async output is consumed
-				bCachedInputIsValid = MoverComp->CachedLastProducedInputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>() != nullptr;
+				if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
+				{
+					if (Solver->IsUsingAsyncResults())
+					{
+						DeltaSeconds = Solver->GetAsyncDeltaTime();
+					}
+				}
 			}
 			else
 			{
-				Input.InputCmd = MoverComp->CachedLastProducedInputCmd;
+				DeltaSeconds = World->GetDeltaSeconds();
 			}
 		}
 
+		if (bProduceInput)
+		{
+			const int DeltaTimeMS = FMath::RoundToInt(DeltaSeconds * 1000.0f);
+			MoverComp->ProduceInput(DeltaTimeMS, &Input.InputCmd);
+		}
+
 		Input.SyncState.SyncStateCollection.Empty();
-		if (MoverComp->bHasValidCachedState)
-		{
-			Input.SyncState = MoverComp->CachedLastSyncState;
-		}
-		else
-		{
-			Input.SyncState.MovementMode = MoverComp->StartingMovementMode;
-		}
+		Input.SyncState = SyncStateRecord.GetLatest();
 
 		const FMoverTimeStep MoverTimeStep = bUsingAsyncPhysics ? GetCurrentAsyncMoverTimeStep_External() : GetCurrentMoverTimeStep(DeltaSeconds);
 		MoverComp->CachedLastSimTickTimeStep = MoverTimeStep;
 
-		if (bCachedInputIsValid)
-		{
-			MoverComp->OnPreSimulationTick.Broadcast(MoverTimeStep, Input.InputCmd);
-		}
-		else
-		{
-			MoverComp->OnPreSimulationTick.Broadcast(MoverTimeStep, NetInputCmd);
-		}
+		MoverComp->OnPreSimulationTick.Broadcast(MoverTimeStep, Input.InputCmd);
 
 		// This is required so that the physics thread can have a copy of the data to access
 		NetInputCmd = Input.InputCmd;
@@ -736,81 +774,76 @@ void UMoverNetworkPhysicsLiaisonComponent::ConsumeOutput_External(const FPhysics
 {
 	Chaos::EnsureIsInGameThreadContext();
 
-	if (Output.bIsValid && MoverComp)
+	if (Output.bIsValid)
 	{
-		const float DeltaSeconds = MoverComp->CachedLastSimTickTimeStep.StepMs * 0.001f;
-		const FMoverTimeStep MoverTimeStep = bUsingAsyncPhysics ? GetCurrentAsyncMoverTimeStep_External() : GetCurrentMoverTimeStep(DeltaSeconds);
+		SyncStateRecord.Add(OutputTimeInSeconds, Output.SyncState);
+	}
+}
 
-		if (bUsingAsyncPhysics)
+void UMoverNetworkPhysicsLiaisonComponent::PostPhysicsUpdate_External()
+{
+	Chaos::EnsureIsInGameThreadContext();
+
+	// Write the interpolated result to the mover component
+	if (UMoverComponent* MoverComponentPtr = MoverComp.Get())
+	{
+		if (const Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 		{
-			if (bCachedLastPhysicsSyncStateIsValid)
+			const float DeltaSeconds = MoverComp->CachedLastSimTickTimeStep.StepMs * 0.001f;
+			const FMoverTimeStep MoverTimeStep = bUsingAsyncPhysics ? GetCurrentAsyncMoverTimeStep_External() : GetCurrentMoverTimeStep(DeltaSeconds);
+
+			FMoverSyncState OutputSyncState;
+			if (bUsingAsyncPhysics)
 			{
-				const double PhysicsResultsTime = GetWorld()->GetPhysicsScene()->GetSolver()->GetPhysicsResultsTime_External();
+				const float ResultsTime = Solver->GetPhysicsResultsTime_External();
+				SyncStateRecord.GetInterpolated(ResultsTime, OutputSyncState);
+			}
+			else
+			{
+				OutputSyncState = SyncStateRecord.GetLatest();
+			}
 
-				if (PhysicsResultsTime < OutputTimeInSeconds)
+			FMoverDefaultSyncState& DefaultSyncState = OutputSyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
+
+			// The physics mover does not set the sync state transform, it uses the physics transform,
+			// so get the world transform from the physics particle.
+			if (IPhysicsComponent* PhysComp = Cast<IPhysicsComponent>(MoverComponentPtr->GetUpdatedComponent()))
+			{
+				Chaos::FPhysicsObject* PhysicsObject = PhysComp->GetPhysicsObjectByName(NAME_None);
+				Chaos::FReadPhysicsObjectInterface_External Interface = FPhysicsObjectExternalInterface::GetRead_AssumesLocked();
+				if (Chaos::FPBDRigidParticle* Particle = Interface.GetRigidParticle(PhysicsObject))
 				{
-
-					// Output is in the future. Interpolate from the cached previous state to the next state
-					const float Denom = (OutputTimeInSeconds - CachedLastPhysicsSyncStateOutputTime);
-					if (Denom > 0)
-					{
-						const float Alpha = FMath::Clamp((PhysicsResultsTime - CachedLastPhysicsSyncStateOutputTime) / Denom, 0.0f, 1.0f);
-						FMoverSyncState InterpolatedSyncState;
-						InterpolatedSyncState.Interpolate(&CachedLastPhysicsSyncState, &Output.SyncState, Alpha);
-
-						// The physics mover does not set the sync state transform, it uses the physics transform,
-						// so get the world transform from the physics particle.
-						if (const Chaos::FSingleParticlePhysicsProxy* CharacterProxy = Constraint->GetCharacterParticleProxy())
-						{
-							const Chaos::FRigidBodyHandle_External& Body = CharacterProxy->GetGameThreadAPI();
-							if (FMoverDefaultSyncState* SyncState = InterpolatedSyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
-							{
-								SyncState->SetTransforms_WorldSpace(Body.X(), FRotator(Body.R()), Body.V());
-							}
-						}
-
-						// If landed, broadcast OnLanded
-						// TODO: Generalize handling of events generated on physics thread
-						if (MoverComp->HasValidCachedState())
-						{
-							if ((MoverComp->GetSyncState().MovementMode == DefaultModeNames::Falling) && (InterpolatedSyncState.MovementMode == DefaultModeNames::Walking))
-							{
-								if (UFallingMode* FallingMode = MoverComp->FindMode_Mutable<UFallingMode>())
-								{
-									FHitResult HitResult;
-									MoverComp->TryGetFloorCheckHitResult(HitResult);
-									FallingMode->OnLanded.Broadcast(InterpolatedSyncState.MovementMode, HitResult);
-								}
-							}
-						}
-
-						// TODO: Consider moving to a util function
-						MoverComp->CachedLastSyncState = InterpolatedSyncState;
-						MoverComp->CachedLastSimTickTimeStep = MoverTimeStep;
-						MoverComp->bHasValidCachedState = true;
-					}
-
-					// Call on the last output for the frame
-					UpdateConstraintSettings();
-					MoverComp->OnPostSimulationTick.Broadcast(MoverTimeStep);
-					bCachedInputIsValid = false;
+					DefaultSyncState.SetTransforms_WorldSpace(Particle->X(), FRotator(Particle->R()), Particle->V(), DefaultSyncState.GetMovementBase(), DefaultSyncState.GetMovementBaseBoneName());
 				}
 			}
 
-			CachedLastPhysicsSyncState = Output.SyncState;
-			CachedLastPhysicsSyncStateOutputTime = OutputTimeInSeconds;
-			bCachedLastPhysicsSyncStateIsValid = true;
-		}
-		else
-		{
-			MoverComp->CachedLastSyncState = Output.SyncState;
-			MoverComp->CachedLastSimTickTimeStep = MoverTimeStep;
-			MoverComp->bHasValidCachedState = true;
+			const FName CachedMovementMode = MoverComponentPtr->GetMovementModeName();
 
-			// Call on the last output for the frame
-			UpdateConstraintSettings();
-			MoverComp->OnPostSimulationTick.Broadcast(MoverTimeStep);
-			bCachedInputIsValid = false;
+			const bool bIsCachedModeFalling = MoverComponentPtr->HasGameplayTag(Mover_IsFalling, true);
+
+			MoverComponentPtr->CachedLastSyncState = OutputSyncState;
+			MoverComponentPtr->CachedLastSimTickTimeStep = MoverTimeStep;
+			MoverComponentPtr->bHasValidCachedState = true;
+
+			const FName NextMode = MoverComponentPtr->GetMovementModeName();
+			if (CachedMovementMode != NextMode)
+			{
+				UpdateConstraintSettings();
+				MoverComponentPtr->OnMovementModeChanged.Broadcast(CachedMovementMode, NextMode);
+
+				if (bIsCachedModeFalling && MoverComponentPtr->HasGameplayTag(Mover_IsOnGround, true))
+				{
+					if (UFallingMode* FallingMode = MoverComponentPtr->FindMode_Mutable<UFallingMode>())
+					{
+						FHitResult HitResult;
+						MoverComponentPtr->TryGetFloorCheckHitResult(HitResult);
+
+						FallingMode->OnLanded.Broadcast(OutputSyncState.MovementMode, HitResult);
+					}
+				}
+			}
+
+			MoverComponentPtr->OnPostSimulationTick.Broadcast(MoverTimeStep);
 		}
 	}
 }
@@ -1026,6 +1059,10 @@ void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysics
 	// Update the constraint data based on the floor result
 	if (Output.FloorResult.bBlockingHit)
 	{
+		// Note: We want to record the movement base but we don't record the transform
+		// so don't use this to get a relative transform for the sync state
+		OutputSyncState.SetMovementBase(Output.FloorResult.HitResult.GetComponent());
+
 		// Set the ground particle on the constraint
 		Chaos::FGeometryParticleHandle* GroundParticle = nullptr;
 
@@ -1065,6 +1102,8 @@ void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysics
 	}
 	else
 	{
+		OutputSyncState.SetMovementBase(nullptr);
+
 		ConstraintHandle->SetData({
 			Chaos::FVec3::ZAxisVector,
 			Chaos::FVec3::ZeroVector,
@@ -1089,17 +1128,11 @@ void UMoverNetworkPhysicsLiaisonComponent::TeleportParticle(Chaos::FGeometryPart
 		return;
 	}
 
-	if (UWorld* World = GetWorld())
+	if (Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
 	{
-		if (FPhysScene* Scene = World->GetPhysicsScene())
+		if (Solver->GetEvolution())
 		{
-			if (Chaos::FPhysicsSolver* Solver = Scene->GetSolver())
-			{
-				if (Solver->GetEvolution())
-				{
-					Solver->GetEvolution()->SetParticleTransform(Particle, Position, Rotation, true);
-				}
-			}
+			Solver->GetEvolution()->SetParticleTransform(Particle, Position, Rotation, true);
 		}
 	}
 }

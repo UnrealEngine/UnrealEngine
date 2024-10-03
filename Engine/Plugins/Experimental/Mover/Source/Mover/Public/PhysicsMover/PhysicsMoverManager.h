@@ -8,6 +8,7 @@
 
 //////////////////////////////////////////////////////////////////////////
 
+class FChaosScene;
 class UMoverNetworkPhysicsLiaisonComponent;
 
 UCLASS()
@@ -20,13 +21,15 @@ public:
 	virtual void Deinitialize() override;
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
 
-	void PrePhysicsUpdate(FPhysScene* PhysScene, float DeltaTime);
+	void InjectInputs_External(int32 PhysicsStep, int32 NumSteps);
+	void OnPostPhysicsTick(FChaosScene* Scene);
 
 	void RegisterPhysicsMoverComponent(TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> InPhysicsMoverComp);
 	void UnregisterPhysicsMoverComponent(TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> InPhysicsMoverComp);
 
 private:
 	TArray<TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent>> PhysicsMoverComponents;
-	FDelegateHandle PhysScenePreTickCallbackHandle;
+	FDelegateHandle InjectInputsExternalCallbackHandle;
+	FDelegateHandle PhysScenePostTickCallbackHandle;
 	class FPhysicsMoverManagerAsyncCallback* AsyncCallback = nullptr;
 };

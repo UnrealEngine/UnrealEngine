@@ -95,6 +95,64 @@ struct MOVER_API FNetworkPhysicsMoverTraits
 };
 
 //////////////////////////////////////////////////////////////////////////
+// FSyncStateRecord
+
+class FSyncStateRecord
+{
+public:
+	struct FData
+	{
+		FMoverSyncState SyncState;
+		double SimTime;
+	};
+
+	void Add(double InSimTime, const FMoverSyncState& InSyncState)
+	{
+		CurrentIndex = (CurrentIndex + 1) % 2;
+		Data[CurrentIndex].SimTime = InSimTime;
+		Data[CurrentIndex].SyncState = InSyncState;
+	}
+
+	const FMoverSyncState& GetLatest() const
+	{
+		return Data[CurrentIndex].SyncState;
+	}
+
+	void GetInterpolated(double SimTime, FMoverSyncState& OutSyncState) const
+	{
+		const uint8 PrevIndex = (CurrentIndex + 1) % 2;
+		const double PrevTime = Data[PrevIndex].SimTime;
+		const double CurrTime = Data[CurrentIndex].SimTime;
+
+		if (FMath::IsNearlyEqual(PrevTime, CurrTime) || (SimTime >= CurrTime))
+		{
+			OutSyncState = Data[CurrentIndex].SyncState;
+		}
+		else if (SimTime <= PrevTime)
+		{
+			OutSyncState = Data[PrevIndex].SyncState;
+		}
+		else
+		{
+			const float Alpha = FMath::Clamp((SimTime - PrevTime) / (CurrTime - PrevTime), 0.0f, 1.0f);
+			OutSyncState.Interpolate(&Data[PrevIndex].SyncState, &Data[CurrentIndex].SyncState, Alpha);
+		}
+	}
+
+	void Clear()
+	{
+		CurrentIndex = 1;
+		Data[0].SyncState.Reset();
+		Data[0].SyncState.SyncStateCollection.Empty();
+		Data[1].SyncState.Reset();
+		Data[1].SyncState.SyncStateCollection.Empty();
+	}
+
+	FData Data[2];
+	uint8 CurrentIndex = 1;
+};
+
+//////////////////////////////////////////////////////////////////////////
 // UMoverNetworkPhysicsLiaisonComponent
 
 /**
@@ -139,10 +197,11 @@ public:
 	// Used by the manager to uniquely identify the component
 	Chaos::FUniqueIdx GetUniqueIdx() const;
 
-	void ProduceInput_External(float DeltaSeconds, OUT FPhysicsMoverAsyncInput& Input);
+	void ProduceInput_External(int32 PhysicsStep, int32 NumSteps, OUT FPhysicsMoverAsyncInput& Input);
 	void ConsumeOutput_External(const FPhysicsMoverAsyncOutput& Output, const double OutputTimeInSeconds);
+	void PostPhysicsUpdate_External();
 
-	void ProcessInputs_Internal(int32 PhysicsStep, float DeltaTime, const FPhysicsMoverAsyncInput& Input) const;
+	void ProcessInputs_Internal(int32 PhysicsStep, float DeltaTimeInSeconds, const FPhysicsMoverAsyncInput& Input) const;
 	void OnPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& SimOutput) const;
 	void OnContactModification_Internal(const FPhysicsMoverAsyncInput& Input, Chaos::FCollisionContactModifier& Modifier) const;
 
@@ -170,6 +229,10 @@ protected:
 	// Time step on the game thread when using non-async physics
 	FMoverTimeStep GetCurrentMoverTimeStep(float DeltaSeconds) const;
 
+	void InitializeCachedSyncState();
+
+	Chaos::FPhysicsSolver* GetPhysicsSolver() const;
+
 	// These are written to by the network input and state data
 	FMoverInputCmdContext NetInputCmd;
 	FMoverSyncState NetSyncState;
@@ -180,15 +243,10 @@ protected:
 
 	TObjectPtr<UNetworkPhysicsComponent> NetworkPhysicsComponent;
 
-	// The cached physics state is the latest output from the physics thread
-	// This can be different from the cached sync state on the mover component
-	// which is interpolated to match the interpolated physics particle
-	// Note: Time is physics solver time
-	FMoverSyncState CachedLastPhysicsSyncState;
-	double CachedLastPhysicsSyncStateOutputTime;
-	bool bCachedLastPhysicsSyncStateIsValid = false;
-
-	bool bCachedInputIsValid = false;
+	// This stores the previous two outputs from the physics thread
+	// which can be interpolated to get the sync state at a time
+	// that matches the interpolated physics particle.
+	FSyncStateRecord SyncStateRecord;
 
 	bool bUsingAsyncPhysics = false;
 };

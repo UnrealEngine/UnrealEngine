@@ -19,8 +19,17 @@ void UPhysicsMoverManager::OnWorldBeginPlay(UWorld& InWorld)
 
 	if (FPhysScene* PhysScene = InWorld.GetPhysicsScene())
 	{
-		PhysScenePreTickCallbackHandle = PhysScene->OnPhysScenePreTick.AddUObject(this, &ThisClass::PrePhysicsUpdate);
-		AsyncCallback = PhysScene->GetSolver()->CreateAndRegisterSimCallbackObject_External<FPhysicsMoverManagerAsyncCallback>();
+		PhysScenePostTickCallbackHandle = PhysScene->OnPhysScenePostTick.AddUObject(this, &UPhysicsMoverManager::OnPostPhysicsTick);
+
+		if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
+		{
+			AsyncCallback = Solver->CreateAndRegisterSimCallbackObject_External<FPhysicsMoverManagerAsyncCallback>();
+
+			if (FNetworkPhysicsCallback* SolverCallback = static_cast<FNetworkPhysicsCallback*>(Solver->GetRewindCallback()))
+			{
+				InjectInputsExternalCallbackHandle = SolverCallback->InjectInputsExternal.AddUObject(this, &UPhysicsMoverManager::InjectInputs_External);
+			}
+		}
 	}
 }
 
@@ -30,15 +39,30 @@ void UPhysicsMoverManager::Deinitialize()
 	{
 		if (FPhysScene* PhysScene = World->GetPhysicsScene())
 		{
-			PhysScene->OnPhysScenePreTick.Remove(PhysScenePreTickCallbackHandle);
-			if (AsyncCallback)
+			if (Chaos::FPhysicsSolver* Solver = PhysScene->GetSolver())
 			{
-				PhysScene->GetSolver()->UnregisterAndFreeSimCallbackObject_External(AsyncCallback);
-			}
+				if (InjectInputsExternalCallbackHandle.IsValid())
+				{
+					if (FNetworkPhysicsCallback* SolverCallback = static_cast<FNetworkPhysicsCallback*>(Solver->GetRewindCallback()))
+					{
+						SolverCallback->InjectInputsExternal.Remove(InjectInputsExternalCallbackHandle);
+					}
+				}
 
-			PhysicsMoverComponents.Empty();
+				if (PhysScenePostTickCallbackHandle.IsValid())
+				{
+					PhysScene->OnPhysScenePostTick.Remove(PhysScenePostTickCallbackHandle);
+				}
+
+				if (AsyncCallback)
+				{
+					Solver->UnregisterAndFreeSimCallbackObject_External(AsyncCallback);
+				}
+			}
 		}
 	}
+
+	PhysicsMoverComponents.Empty();
 
 	Super::Deinitialize();
 }
@@ -62,13 +86,28 @@ void UPhysicsMoverManager::UnregisterPhysicsMoverComponent(TWeakObjectPtr<UMover
 
 //////////////////////////////////////////////////////////////////////////
 
-void UPhysicsMoverManager::PrePhysicsUpdate(FPhysScene* PhysScene, float DeltaTime)
+void UPhysicsMoverManager::InjectInputs_External(int32 PhysicsStep, int32 NumSteps)
 {
 	// Clear invalid data before we attempt to use it.
 	PhysicsMoverComponents.RemoveAllSwap([](const TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> MoverComp) {
 		return (MoverComp.IsValid() == false) || (MoverComp->GetUniqueIdx().IsValid() == false);
 		});
 
+
+	FPhysicsMoverManagerAsyncInput* ManagerAsyncInput = AsyncCallback->GetProducerInputData_External();
+	ManagerAsyncInput->Reset();
+	ManagerAsyncInput->AsyncInput.Reserve(PhysicsMoverComponents.Num());
+
+	for (TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> PhysicsMoverComp : PhysicsMoverComponents)
+	{
+		TUniquePtr<FPhysicsMoverAsyncInput> InputData = MakeUnique<FPhysicsMoverAsyncInput>();
+		PhysicsMoverComp->ProduceInput_External(PhysicsStep, NumSteps, *InputData);
+		ManagerAsyncInput->AsyncInput.Add(MoveTemp(InputData));
+	}
+}
+
+void UPhysicsMoverManager::OnPostPhysicsTick(FChaosScene*)
+{
 	while (Chaos::TSimCallbackOutputHandle<FPhysicsMoverManagerAsyncOutput> ManagerAsyncOutput = AsyncCallback->PopFutureOutputData_External())
 	{
 		const double OutputTime = ManagerAsyncOutput->InternalTime;
@@ -85,17 +124,8 @@ void UPhysicsMoverManager::PrePhysicsUpdate(FPhysScene* PhysScene, float DeltaTi
 		}
 	}
 
-	FPhysicsMoverManagerAsyncInput* ManagerAsyncInput = AsyncCallback->GetProducerInputData_External();
-	ManagerAsyncInput->Reset();
-	ManagerAsyncInput->AsyncInput.Reserve(PhysicsMoverComponents.Num());
-
-	if (PhysScene && PhysScene->GetOwningWorld())
+	for (TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> PhysicsMoverComp : PhysicsMoverComponents)
 	{
-		for (TWeakObjectPtr<UMoverNetworkPhysicsLiaisonComponent> PhysicsMoverComp : PhysicsMoverComponents)
-		{
-			TUniquePtr<FPhysicsMoverAsyncInput> InputData = MakeUnique<FPhysicsMoverAsyncInput>();
-			PhysicsMoverComp->ProduceInput_External(DeltaTime, *InputData);
-			ManagerAsyncInput->AsyncInput.Add(MoveTemp(InputData));
-		}
+		PhysicsMoverComp->PostPhysicsUpdate_External();
 	}
 }
