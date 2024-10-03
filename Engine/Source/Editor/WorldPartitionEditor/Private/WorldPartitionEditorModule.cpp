@@ -65,6 +65,9 @@
 #include "UObject/UObjectBase.h"
 #include "WorldPartition/ContentBundle/ContentBundleEditor.h"
 
+#include "EditorState/EditorStateSubsystem.h"
+#include "WorldPartition/WorldPartitionEditorState.h"
+
 IMPLEMENT_MODULE( FWorldPartitionEditorModule, WorldPartitionEditor );
 
 #define LOCTEXT_NAMESPACE "WorldPartition"
@@ -251,7 +254,15 @@ void FWorldPartitionEditorModule::StartupModule()
 				LevelEditorModule.AddCustomClassFilterToOutliner(ClassFilterData);
 			}
 		}
-	});
+
+		UEditorStateSubsystem::RegisterEditorStateType<UWorldPartitionEditorState>();
+
+		EditorCloseHandle = GEditor->OnEditorClose().AddLambda([this]()
+		{
+			UEditorStateSubsystem::UnregisterEditorStateType<UWorldPartitionEditorState>();
+			GEditor->OnEditorClose().Remove(EditorCloseHandle);
+		});
+	});		
 
 	IAssetReferenceFilter::OnIsCrossPluginReferenceAllowed().BindRaw(this, &FWorldPartitionEditorModule::OnIsCrossPluginReferenceAllowed);
 }

@@ -1,0 +1,73 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "UObject/Interface.h"
+#include "UObject/ObjectSaveContext.h"
+#include "EditorState/EditorStateCollection.h"
+#include "WorldBookmark.generated.h"
+
+/**
+ * World Bookmarks are assets that stores the state of the editor world.
+ */
+UCLASS(MinimalAPI, Config = UserWorldBookmarks, PerObjectConfig)
+class UWorldBookmark : public UObject
+{
+	GENERATED_UCLASS_BODY()
+
+	/** Load the bookmark data, restoring the editor state (loaded world, camera location, etc) to what is defined by the bookmark. */
+	void Load();
+
+	/** Update the bookmark so that it reflects the current state of the editor. */
+	void Update();
+
+	/** Return true if this bookmark was flagged as being a favorite bookmark of the user. */
+	bool GetIsUserFavorite() const;
+
+	/** Mark this bookmark as being a favorite bookmark of the user. */
+	void SetIsUserFavorite(bool bIsUserFavorite);
+
+	/** Retrieve the last time that bookmark was loaded, in UTC. */
+	FDateTime GetUserLastLoadedTimeStampUTC() const;
+
+	/** Store the last time that bookmark was loaded, in UTC. */
+	void SetUserLastLoadedTimeStampUTC(const FDateTime& InLastLoadedTimeStampUTC);
+
+private:
+	friend class FWorldBookmarkDetailsCustomization;
+
+	//~ Begin UObject Interface
+	virtual void PostLoad() override;
+	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
+	virtual void PostInitProperties() override;
+	virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	virtual void OverridePerObjectConfigSection(FString& SectionName) override;
+	//~ End UObject Interface
+		
+private:
+	// State of the editor.
+	UPROPERTY()
+	FEditorStateCollection EditorState;
+
+	// BookmarkGuid is our key to fetch the user settings for this bookmark in the Bookmarks.ini config file.
+	// It will remain unique even if redirectors are created for the world or the bookmark itself.
+	UPROPERTY(DuplicateTransient)
+	FGuid BookmarkGuid;
+
+	// BEGIN - User settings saved to the config
+	
+	// Last loaded time (UTC)
+	UPROPERTY(Config, Transient)
+	FDateTime LastLoadedTimeStampUTC;
+
+	// User favorite
+	UPROPERTY(Config, Transient)
+	bool bFavorite;
+
+	// Unused - The sole purpose of this property is to help users who would want to investigate/make changes to the ini themselves, as GUIDs are pretty opaque.
+	UPROPERTY(Config, Transient)
+	FString BookmarkAssetPath;
+
+	// END - User settings saved to the config
+};

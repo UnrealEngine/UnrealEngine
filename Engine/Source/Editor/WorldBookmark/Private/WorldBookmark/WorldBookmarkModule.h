@@ -1,0 +1,33 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Modules/ModuleInterface.h"
+#include "Templates/SharedPointer.h"
+
+class FSpawnTabArgs;
+class FTabManager;
+class SDockTab;
+class SWidget;
+
+/**
+ * Module dedicated to the World Bookmark feature
+ */
+class FWorldBookmarkModule : public IModuleInterface
+{
+public:
+	/**
+	 * Called right after the module DLL has been loaded and the module object has been created
+	 */
+	virtual void StartupModule();
+
+	/**
+	 * Called before the module is unloaded, right before the module object is destroyed.
+	 */
+	virtual void ShutdownModule();
+
+private:
+	void RegisterWorldBookmarkBrowserTab(TSharedPtr<FTabManager> InTabManager);
+	TSharedRef<SDockTab> SpawnWorldBookmarkBrowserTab(const FSpawnTabArgs& Args);
+	TSharedRef<SWidget> CreateWorldBookmarkBrowser();
+};

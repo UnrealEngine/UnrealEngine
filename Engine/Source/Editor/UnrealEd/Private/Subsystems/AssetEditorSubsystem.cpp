@@ -515,12 +515,12 @@ bool UAssetEditorSubsystem::OpenEditorForAsset(UObject* Asset, const EToolkitMod
 	//    editor and summon it in the new level editor, or to just foreground the old level editor (current behavior)
 
 	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
-
-	const bool bBringToFrontIfOpen = true;
+	TWeakPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(Asset->GetClass());
 
 	AssetEditorRequestOpenEvent.Broadcast(Asset);
 
-	if (FindEditorForAsset(Asset, bBringToFrontIfOpen) != nullptr)
+	const bool bBringToFrontIfOpen = true;
+	if ((AssetTypeActions.IsValid() && AssetTypeActions.Pin()->ShouldFindEditorForAsset()) && FindEditorForAsset(Asset, bBringToFrontIfOpen) != nullptr)
 	{
 		// This asset is already open in an editor! (the call to FindEditorForAsset above will bring it to the front)
 		return true;
@@ -540,8 +540,6 @@ bool UAssetEditorSubsystem::OpenEditorForAsset(UObject* Asset, const EToolkitMod
 
 	// We store the open method for this asset, so that FAssetEditorToolkit can query us for this information during init
 	AssetOpenMethodCache.Add(AssetPath, AssetOpenMethod);
-
-	TWeakPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(Asset->GetClass());
 
 	EToolkitMode::Type ActualToolkitMode = ToolkitMode;
 	if (AssetTypeActions.IsValid())

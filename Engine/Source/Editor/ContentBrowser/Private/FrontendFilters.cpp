@@ -7,6 +7,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetToolsModule.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "CollectionManagerModule.h"
@@ -103,6 +104,22 @@ namespace FrontendFilterHelper
 				}
 			}
 		}
+	}
+
+	static const FName NAME_BookmarkWorld(TEXT("WorldName"));
+	bool GetWorldBookmark(const IAssetRegistry* AssetRegistry, const FAssetData& InAssetData, FAssetData& OutValue)
+	{
+		// This would soon to be replace by World Asset concept.
+		FString WorldAssetName;
+		if (InAssetData.GetTagValue(NAME_BookmarkWorld, WorldAssetName))
+		{
+			FSoftObjectPath WorldAsset = FSoftObjectPath(WorldAssetName);
+			UAssetRegistryHelpers::FixupRedirectedAssetPath(WorldAsset);
+			OutValue = AssetRegistry->GetAssetByObjectPath(WorldAsset);
+			return true;
+		}
+
+		return false;
 	}
 }
 
@@ -1297,6 +1314,15 @@ bool FFrontendFilter_InUseByLoadedLevels::PassesFilter(FAssetFilterType InItem) 
 	FAssetData ItemAssetData;
 	if (InItem.Legacy_TryGetAssetData(ItemAssetData))
 	{
+		FString WorldAssetName;
+		if (GWorld && ItemAssetData.GetTagValue(FrontendFilterHelper::NAME_BookmarkWorld, WorldAssetName))
+		{
+			FSoftObjectPath WorldAsset = FSoftObjectPath(WorldAssetName);
+			UAssetRegistryHelpers::FixupRedirectedAssetPath(WorldAsset);
+			FSoftObjectPath CurrentWorld = FSoftObjectPath(GWorld);
+			return (CurrentWorld == WorldAsset);
+		}
+
 		if (UObject* Asset = ItemAssetData.FastGetAsset(false))
 		{
 			const bool bUnreferenced = !Asset->HasAnyMarks(OBJECTMARK_TagExp);
@@ -1360,6 +1386,12 @@ bool FFrontendFilter_UsedInAnyLevel::PassesFilter(FAssetFilterType InItem) const
 	FAssetData ItemAssetData;
 	if (InItem.Legacy_TryGetAssetData(ItemAssetData))
 	{
+		FAssetData WorldInBookmark;
+		if (FrontendFilterHelper::GetWorldBookmark(AssetRegistry, ItemAssetData, WorldInBookmark))
+		{
+			return WorldInBookmark.IsValid();
+		}
+
 		return LevelsDependencies.Contains(ItemAssetData.PackageName);
 	}
 	return false;
@@ -1398,6 +1430,12 @@ bool FFrontendFilter_NotUsedInAnyLevel::PassesFilter(FAssetFilterType InItem) co
 	FAssetData ItemAssetData;
 	if (InItem.Legacy_TryGetAssetData(ItemAssetData))
 	{
+		FAssetData WorldInBookmark;
+		if (FrontendFilterHelper::GetWorldBookmark(AssetRegistry, ItemAssetData, WorldInBookmark))
+		{
+			return !WorldInBookmark.IsValid();
+		}
+
 		return !LevelsDependencies.Contains(ItemAssetData.PackageName);
 	}
 	return false;

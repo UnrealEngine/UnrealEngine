@@ -2,12 +2,14 @@
 
 #include "DataLayer/DataLayerEditorSubsystem.h"
 #include "DataLayer/DataLayerAction.h"
+#include "DataLayer/DataLayerEditorState.h"
 #include "Containers/EnumAsByte.h"
 #include "Containers/StringConv.h"
 #include "Containers/UnrealString.h"
 #include "CoreGlobals.h"
 #include "Editor.h"
 #include "Editor/EditorEngine.h"
+#include "EditorState/EditorStateSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/Level.h"
@@ -363,6 +365,9 @@ void UDataLayerEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	// Register actor descriptor loading filter
 	IWorldPartitionActorLoaderInterface::RegisterActorDescFilter(MakeShareable<IWorldPartitionActorLoaderInterface::FActorDescFilter>(new FDataLayerActorDescFilter(this)));
+
+	Collection.InitializeDependency<UEditorStateSubsystem>();
+	UEditorStateSubsystem::RegisterEditorStateType<UDataLayerEditorState>();
 }
 
 void UDataLayerEditorSubsystem::Deinitialize()
@@ -381,6 +386,8 @@ void UDataLayerEditorSubsystem::Deinitialize()
 	FActorPrimitiveColorHandler::Get().UnregisterPrimitiveColorHandler(NAME_CurrentDataLayerColor);
 	FActorPrimitiveColorHandler::Get().UnregisterPrimitiveColorHandler(NAME_ExternalDataLayerColor);
 #endif
+
+	UEditorStateSubsystem::UnregisterEditorStateType<UDataLayerEditorState>();
 }
 
 const UExternalDataLayerInstance* UDataLayerEditorSubsystem::GetActorSpawningExternalDataLayerInstance(AActor* InActor) const

@@ -1,0 +1,32 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using UnrealBuildTool;
+
+public class WorldBookmark : ModuleRules
+{
+	public WorldBookmark(ReadOnlyTargetRules Target) : base(Target)
+	{
+		PrivateDependencyModuleNames.AddRange(
+			new string[] {
+				"AssetDefinition",
+				"AssetRegistry",
+				"ContentBrowser",
+				"ContentBrowserData",
+				"Core",
+				"CoreUObject",
+				"EditorSubsystem",
+				"Engine",
+				"InputCore",
+				"PropertyEditor",
+				"SceneOutliner",
+				"SourceControl",
+				"Slate",
+				"SlateCore",				
+				"ToolMenus",
+				"ToolWidgets",
+				"UnrealEd",
+				"WorkspaceMenuStructure"
+			}
+		);
+	}
+}

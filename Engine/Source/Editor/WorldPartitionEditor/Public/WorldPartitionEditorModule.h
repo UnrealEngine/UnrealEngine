@@ -167,6 +167,7 @@ private:
 	bool OnIsCrossPluginReferenceAllowed(const FAssetData& ReferencingAssetData, const FAssetData& ReferencedAssetData);
 
 	FDelegateHandle EditorInitializedHandle;
+	FDelegateHandle EditorCloseHandle;
 	FDelegateHandle LevelEditorExtenderDelegateHandle;
 
 	TWeakPtr<SDockTab> WorldPartitionTab;

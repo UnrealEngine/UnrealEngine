@@ -31,6 +31,11 @@ public:
 		return Object->GetName();
 	}
 
+	virtual bool ShouldFindEditorForAsset() const override
+	{
+		return true;
+	}
+
 	virtual void OpenAssetEditor( const TArray<UObject*>& InObjects, TSharedPtr<class IToolkitHost> EditWithinLevelEditor = TSharedPtr<IToolkitHost>() ) override
 	{
 		FSimpleAssetEditor::CreateEditor(EToolkitMode::Standalone, EditWithinLevelEditor, InObjects);

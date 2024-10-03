@@ -487,6 +487,11 @@ public:
 		return TArray<FAssetData>(ActivateArgs.Assets);
 	}
 	
+	virtual bool ShouldFindEditorForAsset() const
+	{ 
+		return true;
+	}
+
 	/** Get open support for the method.  Includes required information before we call OpenAsset. */
 	virtual FAssetOpenSupport GetAssetOpenSupport(const FAssetOpenSupportArgs& OpenSupportArgs) const
 	{
@@ -516,7 +521,7 @@ public:
 	{
 		return FAssetSupportResponse::Supported();
 	}
-
+	
 	
 	// Importing
 	virtual bool CanImport() const { return false; }

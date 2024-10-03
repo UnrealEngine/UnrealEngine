@@ -1497,6 +1497,7 @@ void UEditorEngine::LoadDefaultEditorModules()
 			TEXT("TraceInsights"),
 			TEXT("StaticMeshEditor"),
 			TEXT("EditorFramework"),
+			TEXT("WorldBookmark"),
 			TEXT("WorldPartitionEditor"),
 			TEXT("EditorConfig"),
 			TEXT("DerivedDataEditor"),

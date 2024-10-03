@@ -155,7 +155,8 @@ public:
 	virtual bool CanLocalize() const override { return AssetDefinitionPtr.Get()->CanLocalize(FAssetData()).IsSupported(); }
 	virtual bool IsImportedAsset() const override { return AssetDefinitionPtr.Get()->CanImport(); }
 	virtual bool CanMerge() const override { return AssetDefinitionPtr.Get()->CanMerge(); }
-	
+	virtual bool ShouldFindEditorForAsset() const override { return AssetDefinitionPtr.Get()->ShouldFindEditorForAsset(); }
+
 	virtual bool CanRename(const FAssetData& InAsset, FText* OutErrorMsg) const override
     {
 		FAssetSupportResponse Response = AssetDefinitionPtr.Get()->CanRename(InAsset);

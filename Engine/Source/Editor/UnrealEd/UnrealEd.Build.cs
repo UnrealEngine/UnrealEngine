@@ -235,6 +235,7 @@ public class UnrealEd : ModuleRules
 				"ClothPainter",
 				"Media",
 				"VirtualTexturingEditor",
+				"WorldBookmark",
 				"WorldPartitionEditor",
 				"CSVtoSVG",
 				"SourceControlWindowExtender",

@@ -7,6 +7,8 @@
 #include "ScopedTransaction.h"
 #include "UnrealEdGlobals.h"
 #include "Editor.h"
+#include "EditorState/EditorStateSubsystem.h"
+#include "EditorState/ActorEditorContextEditorState.h"
 
 #define LOCTEXT_NAMESPACE "ActorEditorContext"
 
@@ -26,6 +28,9 @@ void UActorEditorContextSubsystem::Initialize(FSubsystemCollectionBase& Collecti
 		GUnrealEd->OnPasteActorsBegin().AddUObject(this, &UActorEditorContextSubsystem::OnPasteActorsBegin);
 		GUnrealEd->OnPasteActorsEnd().AddUObject(this, &UActorEditorContextSubsystem::OnPasteActorsEnd);
 	}
+
+	Collection.InitializeDependency<UEditorStateSubsystem>();
+	UEditorStateSubsystem::RegisterEditorStateType<UActorEditorContextEditorState>();
 }
 
 void UActorEditorContextSubsystem::Deinitialize()
@@ -37,6 +42,8 @@ void UActorEditorContextSubsystem::Deinitialize()
 		GUnrealEd->OnPasteActorsBegin().RemoveAll(this);
 		GUnrealEd->OnPasteActorsEnd().RemoveAll(this);
 	}
+
+	UEditorStateSubsystem::UnregisterEditorStateType<UActorEditorContextEditorState>();
 
 	Super::Deinitialize();
 }

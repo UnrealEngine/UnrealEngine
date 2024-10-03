@@ -40,7 +40,7 @@ public:
 private:
 
 	UNREALED_API UWorld* GetWorld() const;
-	UNREALED_API void OnActorEditorContextClientChanged(IActorEditorContextClient* Client);
+	UNREALED_API void OnActorEditorContextClientChanged(IActorEditorContextClient* Client);	
 	UNREALED_API void ApplyContext(AActor* InActor);
 
 	void OnPasteActorsBegin();
@@ -50,4 +50,6 @@ private:
 	TArray<IActorEditorContextClient*> Clients;
 	TArray<TArray<IActorEditorContextClient*>> PushedContextsStack;
 	bool bIsApplyEnabled = true;
+
+	friend class UActorEditorContextEditorState;
 };
