@@ -3,6 +3,7 @@
 #include "Tasks/AnimNextStateTreeGraphInstanceTask.h"
 #include "StateTreeLinker.h"
 #include "StateTreeExecutionContext.h"
+#include "DataInterface/DataInterfaceStructAdapter.h"
 
 FAnimNextStateTreeGraphInstanceTask::FAnimNextStateTreeGraphInstanceTask()
 {
@@ -18,7 +19,11 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::EnterState(FStateTreeEx
 {
 	FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-	if (ExecContext.PushAnimationGraphOntoBlendStack(InstanceData.AnimationGraph.Get(), InstanceData.BlendOptions))
+
+	FInstancedStruct Payload;
+	Payload.InitializeAs(Context.GetMutableInstanceData()->GetMutableStorage().GetMutableGlobalParameters().GetScriptStruct(), Context.GetMutableInstanceData()->GetMutableStorage().GetMutableGlobalParameters().GetMemory());
+
+	if(ExecContext.PushAnimationGraphOntoBlendStack(InstanceData.AnimationGraph.Get(), InstanceData.BlendOptions, MakeConstArrayView({Payload})))
 	{
 		return EStateTreeRunStatus::Running;	
 	}

@@ -15,6 +15,7 @@
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/Trait.h"
 #include "AnimStateTreeTrait.h"
+#include "Entries/AnimNextDataInterfaceEntry.h"
 #include "Traits/BlendStackTrait.h"
 
 TSubclassOf<UAssetUserData> UAnimNextStateTree_EditorData::GetAssetUserDataClass() const
@@ -41,6 +42,7 @@ TConstArrayView<TSubclassOf<UAnimNextRigVMAssetEntry>> UAnimNextStateTree_Editor
 {
 		UAnimNextVariableEntry::StaticClass(),
 		UAnimNextAnimationGraphEntry::StaticClass(),
+		UAnimNextDataInterfaceEntry::StaticClass(),
 	};
 
 	return Classes;

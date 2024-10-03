@@ -60,10 +60,10 @@ namespace UE::AnimNext
 				const int32 NumVariables = StateTreeParameters.GetNumPropertiesInBag();
 				for(int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)
 				{
-					if (ExtendedExecuteContext.ExternalVariableRuntimeData.IsValidIndex(VariableIndex))
+					if (ExtendedExecuteContext.ExternalVariableRuntimeData.IsValidIndex(VariableIndex) && MutableVariables.GetMemory())
 					{
 						const FPropertyBagPropertyDesc& Desc = StateTreeParameters.GetPropertyBagStruct()->GetPropertyDescs()[VariableIndex];
-						void* TargetAddress = MutableVariables.GetMemory() + Desc.CachedProperty->GetOffset_ForInternal();
+						void* TargetAddress = Desc.CachedProperty->ContainerPtrToValuePtr<void*>(MutableVariables.GetMemory());
 						void const* SourceAddress = ExtendedExecuteContext.ExternalVariableRuntimeData[VariableIndex].Memory;
 
 						Desc.CachedProperty->CopyCompleteValue(TargetAddress, SourceAddress);
@@ -105,7 +105,7 @@ namespace UE::AnimNext
 			
 			FStateTreeExecutionContext StateTreeExecutionContext(*Owner, *InstanceData->StateTree, InstanceData->InstanceData);
 			FAnimNextGraphInstance* OwnerGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-			if(OwnerGraphInstance && InstanceData->StateTree->GetDefaultParameters().Identical(&OwnerGraphInstance->GetVariables(), 0))
+			if(OwnerGraphInstance && InstanceData->StateTree->GetDefaultParameters().GetPropertyBagStruct() == OwnerGraphInstance->GetVariables().GetPropertyBagStruct())
 			{
 				FAnimNextStateTreeTraitContext TraitContext(Context, Binding.GetStack());
 				StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FAnimNextStateTreeTraitContext::StaticStruct(), reinterpret_cast<uint8*>(&TraitContext)));
@@ -119,12 +119,11 @@ namespace UE::AnimNext
 				const int32 NumVariables = StateTreeParameters.GetNumPropertiesInBag();
 				for(int32 VariableIndex = 0; VariableIndex < NumVariables; ++VariableIndex)
 				{
-					if (ExtendedExecuteContext.ExternalVariableRuntimeData.IsValidIndex(VariableIndex))
+					if (ExtendedExecuteContext.ExternalVariableRuntimeData.IsValidIndex(VariableIndex) && MutableVariables.GetMemory())
 					{
 						const FPropertyBagPropertyDesc& Desc = StateTreeParameters.GetPropertyBagStruct()->GetPropertyDescs()[VariableIndex];
-						void* TargetAddress = MutableVariables.GetMemory() + Desc.CachedProperty->GetOffset_ForInternal();
+						void* TargetAddress = Desc.CachedProperty->ContainerPtrToValuePtr<void*>(MutableVariables.GetMemory());
 						void const* SourceAddress = ExtendedExecuteContext.ExternalVariableRuntimeData[VariableIndex].Memory;
-
 						Desc.CachedProperty->CopyCompleteValue(TargetAddress, SourceAddress);
 					}
 				}

@@ -2,12 +2,13 @@
 
 #include "AnimNextStateTreeContext.h"
 
+#include "DataInterface/DataInterfaceStructAdapter.h"
 #include "TraitCore/TraitStackBinding.h"
 #include "TraitInterfaces/IBlendStack.h"
 #include "TraitInterfaces/ISmoothBlend.h"
 #include "TraitInterfaces/ITimeline.h"
 
-bool FAnimNextStateTreeTraitContext::PushAnimationGraphOntoBlendStack(TNonNullPtr<UAnimNextAnimationGraph> InAnimationGraph, const FAlphaBlendArgs& InBlendArguments) const
+bool FAnimNextStateTreeTraitContext::PushAnimationGraphOntoBlendStack(TNonNullPtr<UAnimNextAnimationGraph> InAnimationGraph, const FAlphaBlendArgs& InBlendArguments, TArrayView<const FInstancedStruct> PayloadStructs) const
 {		
 	if (Binding && Context)
 	{
@@ -25,6 +26,8 @@ bool FAnimNextStateTreeTraitContext::PushAnimationGraphOntoBlendStack(TNonNullPt
 			UE::AnimNext::IBlendStack::FGraphRequest NewGraphRequest;
 			NewGraphRequest.BlendArgs = InBlendArguments;
 			NewGraphRequest.AnimationGraph = InAnimationGraph.Get();
+			NewGraphRequest.Payloads.Append(PayloadStructs);
+			
 			BlendStackBinding.PushGraph(*Context, MoveTemp(NewGraphRequest));
 
 			return true;

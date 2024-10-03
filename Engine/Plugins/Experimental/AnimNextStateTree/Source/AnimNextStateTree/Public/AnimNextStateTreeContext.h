@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "Graph/AnimNextGraphInstancePtr.h"
+#include "StructUtils/InstancedStruct.h"
+
 #include "AnimNextStateTreeContext.generated.h"
 
 namespace UE::AnimNext
@@ -23,7 +26,7 @@ struct FAnimNextStateTreeTraitContext
 	
 	FAnimNextStateTreeTraitContext() {}
 
-	bool PushAnimationGraphOntoBlendStack(TNonNullPtr<UAnimNextAnimationGraph> InAnimationGraph, const FAlphaBlendArgs& InBlendArguments) const;
+	bool PushAnimationGraphOntoBlendStack(TNonNullPtr<UAnimNextAnimationGraph> InAnimationGraph, const FAlphaBlendArgs& InBlendArguments, const TArrayView<const FInstancedStruct> PayloadStructs) const;
 	float QueryPlaybackRatio(TNonNullPtr<UAnimNextAnimationGraph> InAnimationGraph) const;
 protected:
 	FAnimNextStateTreeTraitContext(UE::AnimNext::FExecutionContext& InContext, const UE::AnimNext::FTraitStackBinding* InBinding) : Context(&InContext), Binding(InBinding) {}

@@ -343,19 +343,19 @@ TSharedPtr<FDragDropOperation> FVariablesOutlinerMode::CreateDragDropOperation(c
 	{
 		return nullptr;
 	}
-
+	
 	UAnimNextVariableEntry* Entry = Cast<UAnimNextVariableEntry>(VariableItem->WeakEntry.Get());
 	if(Entry == nullptr)
 	{
 		return nullptr;
 	}
 
-	URigVMHost* RigVMHost = Entry->GetTypedOuter<URigVMHost>();
+	URigVMHost* RigVMHost = VariableItem->WeakDataInterfaceEntry.IsValid() ? VariableItem->WeakDataInterfaceEntry.Get()->GetTypedOuter<URigVMHost>() : Entry->GetTypedOuter<URigVMHost>();
 	if(RigVMHost == nullptr)
 	{
 		return nullptr;
 	}
-
+	 
 	FName VariableName = Entry->GetVariableName();
 	TArray<FRigVMExternalVariable> ExternalVariables = RigVMHost->GetVM()->GetExternalVariables(RigVMHost->GetRigVMExtendedExecuteContext());
 	for (const FRigVMExternalVariable& ExternalVariable : ExternalVariables)
