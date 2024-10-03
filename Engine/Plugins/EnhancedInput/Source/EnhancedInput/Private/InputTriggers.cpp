@@ -46,6 +46,18 @@ namespace UE::Input
 		Result.RemoveFromEnd(TEXT("|"));
 		return Result;
 	}
+
+	static FString LexToString(const ETriggerState State)
+	{
+		switch (State)
+		{
+		case ETriggerState::Triggered: return TEXT("Triggered");
+		case ETriggerState::Ongoing: return TEXT("Ongoing");
+		case ETriggerState::None: return TEXT("None");
+		}
+
+		return TEXT("Invalid");
+	}
 }
 
 
@@ -209,6 +221,81 @@ ETriggerState UInputTriggerTap::UpdateState_Implementation(const UEnhancedPlayer
 	}
 
 	return State;
+}
+
+ETriggerState UInputTriggerRepeatedTap::UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime)
+{	
+	const float LastHeldDuration = HeldDuration;
+
+	// Updates the held duration.
+	// This will return "none" if the key is not currently actuated, and "ongoing" if the key is currently being held down.
+	ETriggerState State = Super::UpdateState_Implementation(PlayerInput, ModifiedValue, DeltaTime);
+	
+	const bool bHasSingleTap = 
+		IsActuated(LastValue) &&						// If the key was actuated last frame...
+		State == ETriggerState::None &&					// and it now is not...
+		LastHeldDuration < TapReleaseTimeThreshold;		// and the amount of time that they key was held down before it was released is within our "single tap" time threshold...	
+	
+	const double CurrentTime = FPlatformTime::Seconds();
+
+	// Is the amount of time which has passed within the acceptable time frame to be considered a "repeat" tap? 
+	const bool bIsWithinValidRepeatTimeRange = CurrentTime <= RepeatTime;
+
+	// If we have any previous taps that we are keeping track of, then consider our state to be ongoing 
+	// This will stop our state from swapping back to "None" upon the release of the previous tap, and then immediately going
+	// back to "ongoing" 
+	// Note: It is a known issue that this is currently not supported by Enhanced Input because, even if this trigger returns "Ongoing",
+	// if the bound FKey has a value of zero, it will still be treated as the "None" later on during processing. 
+	State = (NumberOfTapsSinceLastTrigger > 0 || (bHasSingleTap && IsActuated(LastValue))) ? ETriggerState::Ongoing : State;
+
+	// If too much time has passed to be within a valid repeat range, and we have had previous taps,
+	// then we need to cancel this trigger.
+	if (!bIsWithinValidRepeatTimeRange && NumberOfTapsSinceLastTrigger > 0)
+	{
+		State = ETriggerState::None;
+	}
+	// If the key is currently being held down for longer then is allowed for a single "tap", then we also need to cancel.
+	else if (HeldDuration >= TapReleaseTimeThreshold)
+	{
+		State = ETriggerState::None;
+	}
+	// Otherwise, if we have detected a single tap and are within the allowed time range for repeating a tap, increment
+	// our tap count and see if we should trigger.
+	else if (bHasSingleTap && bIsWithinValidRepeatTimeRange)
+	{
+		++NumberOfTapsSinceLastTrigger;
+		const bool bHasReachedRepeatThreshold = NumberOfTapsSinceLastTrigger >= (NumberOfTapsWhichTriggerRepeat - 1);
+
+		if (bHasReachedRepeatThreshold)
+		{
+			State = ETriggerState::Triggered;
+		}
+		else
+		{
+			State = ETriggerState::Ongoing;
+		}
+	}
+
+	// Keep track of the next time range which is acceptable for another repeat
+	if (bHasSingleTap)
+	{
+		RepeatTime = CurrentTime + RepeatDelay;
+	}
+
+	// If the trigger has been cancelled somehow, reset the number of taps we have
+	if (State == ETriggerState::None || State == ETriggerState::Triggered)
+	{
+		NumberOfTapsSinceLastTrigger = 0;
+	}
+	
+	UE_LOG(LogEnhancedInput, Verbose, TEXT("Repeated Tap InputState:  %d / %d taps :: %s"), NumberOfTapsSinceLastTrigger, NumberOfTapsWhichTriggerRepeat, *UE::Input::LexToString(State));
+	
+	return State;
+}
+
+FString UInputTriggerRepeatedTap::GetDebugState() const
+{
+	return FString::Printf(TEXT("Repeated Taps:%d/%d"), NumberOfTapsSinceLastTrigger, NumberOfTapsWhichTriggerRepeat);
 }
 
 ETriggerState UInputTriggerPulse::UpdateState_Implementation(const UEnhancedPlayerInput* PlayerInput, FInputActionValue ModifiedValue, float DeltaTime)
