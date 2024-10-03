@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/ScopedGuard.h"
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "HAL/MallocLeakDetection.h"
+#include "UObject/UObjectThreadContext.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "Catch2Includes.h"
@@ -344,4 +346,194 @@ TEST_CASE("UObject.AtomicallyClearFlags")
 
 	REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
 	REQUIRE(Object->HasAnyFlags(OldFlags) & !Object->HasAllFlags(FlagsToClear));
+}
+
+// Tests that constructing a UObject in both the open and closed doesn't result
+// in a corrupt FUObjectThreadContext. See SOL-7131.
+TEST_CASE("UObject.FUObjectThreadContext")
+{
+	AutoRTFM::TScopedGuard<UMyAutoRTFMTestObject::FConstructorCallback*> CallbackScope(UMyAutoRTFMTestObject::ConstructorCallback, nullptr);
+
+	struct Fns
+	{
+		static void CreateObjectWithCtor(UMyAutoRTFMTestObject::FConstructorCallback* Ctor)
+		{
+			AutoRTFM::Open([&] { UMyAutoRTFMTestObject::ConstructorCallback = Ctor; });
+			NewObject<UMyAutoRTFMTestObject>();
+		}
+		
+		static void CtorCreateInnerClosed(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
+		{
+			AutoRTFM::Close([&]
+			{
+				REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
+				CreateObjectWithCtor(nullptr);
+				REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
+			});
+		}
+		
+		static void CtorCreateInnerTransact(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
+		{
+			AutoRTFM::Transact([&]
+			{
+				REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
+				CreateObjectWithCtor(nullptr);
+				REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
+			});
+		}
+
+		static void CtorAbort(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
+		{
+			REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
+			AutoRTFM::Close([&]
+			{
+				AutoRTFM::AbortTransaction();
+				FAIL(/* unreachable */);
+			});
+		}
+	};
+
+	SECTION("Transact(UObjectCtor(Abort))")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				REQUIRE(AutoRTFM::IsClosed());
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+				
+				Fns::CreateObjectWithCtor(Fns::CtorAbort);
+				FAIL(/* unreachable */);
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+	}
+
+	SECTION("Transact(UObjectCtor(), Abort)")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				REQUIRE(AutoRTFM::IsClosed());
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+				
+				NewObject<UMyAutoRTFMTestObject>();
+
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+
+				AutoRTFM::AbortTransaction();
+				FAIL(/* unreachable */);
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+	}
+
+	SECTION("Transact(Open(UObjectCtor(Abort)), UObjectCtor(Abort))")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				REQUIRE(AutoRTFM::IsClosed());
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+				
+				AutoRTFM::Open([&]
+				{
+					AutoRTFM::AbortTransaction();
+				});
+
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+
+				Fns::CreateObjectWithCtor(Fns::CtorAbort);
+				FAIL(/* unreachable */);
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+	}
+
+	SECTION("Transact(Open(UObjectCtor(Transact(UObjectCtor))), UObjectCtor(Abort))")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				REQUIRE(AutoRTFM::IsClosed());
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+				
+				AutoRTFM::Open([&]
+				{
+					Fns::CreateObjectWithCtor(Fns::CtorCreateInnerTransact);
+				});
+
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+
+				Fns::CreateObjectWithCtor(Fns::CtorAbort);
+				FAIL(/* unreachable */);
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+	}
+
+	SECTION("Transact(Open(UObjectCtor(Transact(UObjectCtor))), Abort)")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				REQUIRE(AutoRTFM::IsClosed());
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+				
+				AutoRTFM::Open([&]
+				{
+					Fns::CreateObjectWithCtor(Fns::CtorCreateInnerTransact);
+				});
+
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+
+				AutoRTFM::AbortTransaction();
+				FAIL(/* unreachable */);
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+	}
+
+	SECTION("Transact(Open(UObjectCtor(Close(UObjectCtor))), UObjectCtor(Abort))")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				REQUIRE(AutoRTFM::IsClosed());
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+				
+				AutoRTFM::Open([&]
+				{
+					Fns::CreateObjectWithCtor(Fns::CtorCreateInnerClosed);
+				});
+
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+
+				Fns::CreateObjectWithCtor(Fns::CtorAbort);
+				FAIL(/* unreachable */);
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+	}
+	
+	SECTION("Transact(Open(UObjectCtor(Close(UObjectCtor))), Abort)")
+	{
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				REQUIRE(AutoRTFM::IsClosed());
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+				
+				AutoRTFM::Open([&]
+				{
+					Fns::CreateObjectWithCtor(Fns::CtorCreateInnerClosed);
+				});
+
+				REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+
+				AutoRTFM::AbortTransaction();
+				FAIL(/* unreachable */);
+			});
+
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		REQUIRE(0 == FUObjectThreadContext::Get().IsInConstructor);
+	}
 }

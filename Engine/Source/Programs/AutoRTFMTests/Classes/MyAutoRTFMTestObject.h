@@ -9,17 +9,11 @@ class UMyAutoRTFMTestObject : public UObject
 	GENERATED_BODY()
 
 public:
-	UMyAutoRTFMTestObject(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get()) : Value(42)
-	{
-		UObject* const Obj = ObjectInitializer.GetObj();
-		UObject* const Outer = Obj->GetOuter();
+	using FConstructorCallback = void(const FObjectInitializer&, UMyAutoRTFMTestObject&);
 
-		if (Outer->IsA<UMyAutoRTFMTestObject>())
-		{
-			UMyAutoRTFMTestObject* const OuterAsType = static_cast<UMyAutoRTFMTestObject*>(Outer);
-			OuterAsType->Value += 13;
-		}
-	}
+	UMyAutoRTFMTestObject(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	int Value;
+
+	static FConstructorCallback* ConstructorCallback;
 };

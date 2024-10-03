@@ -3699,7 +3699,19 @@ void UObject::PostReinitProperties()
 void UObject::PostInitProperties()
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	FUObjectThreadContext::Get().PostInitPropertiesCheck.Push(this);
+	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
+	// Always write to FUObjectThreadContext from the open, as writing to a 
+	// memory location in both the open and closed within the same transaction
+	// can lead to state corruption.
+	UE_AUTORTFM_OPEN
+	{
+		ThreadContext.PostInitPropertiesCheck.Push(this);
+	};
+	AutoRTFM::PushOnAbortHandler(&ThreadContext.PostInitPropertiesCheck, [this]
+	{ 
+		UObject* Popped = FUObjectThreadContext::Get().PostInitPropertiesCheck.Pop(EAllowShrinking::No);
+		check(this == Popped);
+	});
 #endif
 
 	GetClass()->CreatePersistentUberGraphFrame(this, true);
@@ -3791,11 +3803,30 @@ FObjectInitializer::FObjectInitializer(UObject* InObj, UObject* InObjectArchetyp
 void FObjectInitializer::Construct_Internal()
 {
 	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
-	// Mark we're in the constructor now.
-	ThreadContext.IsInConstructor++;
-	LastConstructedObject = ThreadContext.ConstructedObject;
-	ThreadContext.ConstructedObject = Obj;
-	ThreadContext.PushInitializer(this);
+	// Always write to FUObjectThreadContext from the open, as writing to a 
+	// memory location in both the open and closed within the same transaction
+	// can lead to state corruption.
+	UE_AUTORTFM_OPEN
+	{
+		// Mark we're in the constructor now.
+		ThreadContext.IsInConstructor++;
+		LastConstructedObject = ThreadContext.ConstructedObject;
+		ThreadContext.ConstructedObject = Obj;
+		ThreadContext.PushInitializer(this);
+	};
+	AutoRTFM::PushOnAbortHandler(&ThreadContext.IsInConstructor, [this]
+	{ 
+		FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
+		ThreadContext.IsInConstructor--;
+		check(ThreadContext.IsInConstructor >= 0);
+		ThreadContext.ConstructedObject = LastConstructedObject;
+	});
+	AutoRTFM::PushOnAbortHandler(this, [this]
+	{ 
+		FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
+		check(ThreadContext.TopInitializer() == this);
+		ThreadContext.PopInitializer();
+	});
 
 	if (Obj && GetAllowNativeComponentClassOverrides())
 	{
@@ -3852,10 +3883,17 @@ FObjectInitializer::~FObjectInitializer()
 	if (!bIsDeferredInitializer)
 	{
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
-		// Let the FObjectFinders know we left the constructor.
-		ThreadContext.IsInConstructor--;
-		check(ThreadContext.IsInConstructor >= 0);
-		ThreadContext.ConstructedObject = LastConstructedObject;
+		// Always write to FUObjectThreadContext from the open, as writing to a 
+		// memory location in both the open and closed within the same transaction
+		// can lead to state corruption.
+		AutoRTFM::PopOnAbortHandler(&ThreadContext.IsInConstructor);
+		UE_AUTORTFM_OPEN
+		{
+			// Let the FObjectFinders know we left the constructor.
+			ThreadContext.IsInConstructor--;
+			check(ThreadContext.IsInConstructor >= 0);
+			ThreadContext.ConstructedObject = LastConstructedObject;
+		};
 
 		check(Obj != nullptr);
 
@@ -3920,9 +3958,15 @@ FObjectInitializer::~FObjectInitializer()
 	if (!bIsDeferredInitializer)
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING		
 	{
-
-		check(ThreadContext.TopInitializer() == this);
-		ThreadContext.PopInitializer();
+		// Always write to FUObjectThreadContext from the open, as writing to a 
+		// memory location in both the open and closed within the same transaction
+		// can lead to state corruption.
+		AutoRTFM::PopOnAbortHandler(this);
+		UE_AUTORTFM_OPEN
+		{
+			check(ThreadContext.TopInitializer() == this);
+			ThreadContext.PopInitializer();
+		};
 	}
 }
 
@@ -4092,10 +4136,18 @@ void FObjectInitializer::PostConstructInit()
 	Class->PostInitInstance(Obj, InstanceGraph);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (!FUObjectThreadContext::Get().PostInitPropertiesCheck.Num() || (FUObjectThreadContext::Get().PostInitPropertiesCheck.Pop(EAllowShrinking::No) != Obj))
+	FUObjectThreadContext& ThreadContext = FUObjectThreadContext::Get();
+	// Always write to FUObjectThreadContext from the open, as writing to a 
+	// memory location in both the open and closed within the same transaction
+	// can lead to state corruption.
+	AutoRTFM::PopOnAbortHandler(&ThreadContext.PostInitPropertiesCheck);
+	UE_AUTORTFM_OPEN
 	{
-		UE_LOG(LogUObjectGlobals, Fatal, TEXT("%s failed to route PostInitProperties. Call Super::PostInitProperties() in %s::PostInitProperties()."), *Obj->GetClass()->GetName(), *Obj->GetClass()->GetName());
-	}
+		if (!ThreadContext.PostInitPropertiesCheck.Num() || (ThreadContext.PostInitPropertiesCheck.Pop(EAllowShrinking::No) != Obj))
+		{
+			UE_LOG(LogUObjectGlobals, Fatal, TEXT("%s failed to route PostInitProperties. Call Super::PostInitProperties() in %s::PostInitProperties()."), *Obj->GetClass()->GetName(), *Obj->GetClass()->GetName());
+		}
+	};
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 #if !USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
