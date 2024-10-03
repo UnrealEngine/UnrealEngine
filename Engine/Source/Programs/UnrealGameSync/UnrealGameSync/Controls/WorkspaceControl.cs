@@ -5624,26 +5624,17 @@ namespace UnrealGameSync
 			WorkspaceUpdateOptions options = WorkspaceUpdateContext.GetOptionsFromConfig(_settings.Global, _workspaceSettings);
 			FileReference? solutionFileName = null;
 
-			// Default to opening the sln in the project if not including all projects in solution
-			if (!options.HasFlag(WorkspaceUpdateOptions.IncludeAllProjectsInSolution) && SelectedFileName.HasExtension(".uproject"))
-			{
-				solutionFileName = SelectedFileName.ChangeExtension(".sln");
-			}
-
 			// Check PrimaryProjectPath.txt
-			if (solutionFileName == null || !FileReference.Exists(solutionFileName))
+			FileReference primaryProjectPathFileName = FileReference.Combine(BranchDirectoryName, "Engine", "Intermediate", "ProjectFiles", "PrimaryProjectPath.txt");
+			if (FileReference.Exists(primaryProjectPathFileName))
 			{
-				FileReference primaryProjectPathFileName = FileReference.Combine(BranchDirectoryName, "Engine", "Intermediate", "ProjectFiles", "PrimaryProjectPath.txt");
-				if (FileReference.Exists(primaryProjectPathFileName))
+				try
 				{
-					try
-					{
-						solutionFileName = new FileReference(FileReference.ReadAllText(primaryProjectPathFileName).Trim() + ".sln");
-					}
-					catch (Exception ex)
-					{
-						_logger.LogError(ex, "Unable to read '{File}'", primaryProjectPathFileName);
-					}
+					solutionFileName = new FileReference(FileReference.ReadAllText(primaryProjectPathFileName).Trim() + ".sln");
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Unable to read '{File}'", primaryProjectPathFileName);
 				}
 			}
 
@@ -5667,6 +5658,15 @@ namespace UnrealGameSync
 					{
 						_logger.LogError(ex, "Unable to read '{File}'", primaryProjectNameFileName);
 					}
+				}
+			}
+
+			// Fallback to opening the sln in the project if not including all projects in solution
+			if (solutionFileName == null || !FileReference.Exists(solutionFileName))
+			{
+				if (!options.HasFlag(WorkspaceUpdateOptions.IncludeAllProjectsInSolution) && SelectedFileName.HasExtension(".uproject"))
+				{
+					solutionFileName = SelectedFileName.ChangeExtension(".sln");
 				}
 			}
 
