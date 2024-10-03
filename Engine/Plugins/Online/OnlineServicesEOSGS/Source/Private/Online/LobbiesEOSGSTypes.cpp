@@ -300,7 +300,7 @@ bool FLobbyDetailsEOS::IsBucketCompatible() const
 	return LobbyDetailsInfo->GetBucketId() == Prerequisites->BucketId;
 }
 
-TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> FLobbyDetailsEOS::GetLobbySnapshot() const
+TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> FLobbyDetailsEOS::GetLobbySnapshot(bool bCopyMemberData) const
 {
 	TSharedPtr<FAuthEOSGS> AuthInterface = Prerequisites->AuthInterface.Pin();
 	if (!AuthInterface)
@@ -310,31 +310,34 @@ TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> FLobbyDetailsEOS::Ge
 		return MakeFulfilledPromise<TDefaultErrorResultInternal<FLobbyServiceSnapshot>>(Errors::MissingInterface()).GetFuture();
 	}
 
-	EOS_LobbyDetails_GetMemberCountOptions GetMemberCountOptions = {};
-	GetMemberCountOptions.ApiVersion = 1;
-	UE_EOS_CHECK_API_MISMATCH(EOS_LOBBYDETAILS_GETMEMBERCOUNT_API_LATEST, 1);
-
-	const uint32_t MemberCount = EOS_LobbyDetails_GetMemberCount(LobbyDetailsHandle, &GetMemberCountOptions);
-
 	TSharedRef<TArray<EOS_ProductUserId>> MemberProductUserIds = MakeShared<TArray<EOS_ProductUserId>>();
-	MemberProductUserIds->Reserve(MemberCount);
 
-	for (uint32_t MemberIndex = 0; MemberIndex < MemberCount; ++MemberIndex)
+	if(bCopyMemberData)
 	{
-		EOS_LobbyDetails_GetMemberByIndexOptions GetMemberByIndexOptions = {};
-		GetMemberByIndexOptions.ApiVersion = 1;
-		UE_EOS_CHECK_API_MISMATCH(EOS_LOBBYDETAILS_GETMEMBERBYINDEX_API_LATEST, 1);
-		GetMemberByIndexOptions.MemberIndex = MemberIndex;
+		EOS_LobbyDetails_GetMemberCountOptions GetMemberCountOptions = {};
+		GetMemberCountOptions.ApiVersion = 1;
+		UE_EOS_CHECK_API_MISMATCH(EOS_LOBBYDETAILS_GETMEMBERCOUNT_API_LATEST, 1);
 
-		// This method will return null if the querying user is not part of the lobby, in which case we can stop iterating
-		EOS_ProductUserId MemberId = EOS_LobbyDetails_GetMemberByIndex(LobbyDetailsHandle, &GetMemberByIndexOptions);
-		if (MemberId != nullptr)
+		const uint32_t MemberCount = EOS_LobbyDetails_GetMemberCount(LobbyDetailsHandle, &GetMemberCountOptions);
+		MemberProductUserIds->Reserve(MemberCount);
+
+		for (uint32_t MemberIndex = 0; MemberIndex < MemberCount; ++MemberIndex)
 		{
-			MemberProductUserIds->Emplace(MemberId);
-		}
-		else
-		{
-			break;
+			EOS_LobbyDetails_GetMemberByIndexOptions GetMemberByIndexOptions = {};
+			GetMemberByIndexOptions.ApiVersion = 1;
+			UE_EOS_CHECK_API_MISMATCH(EOS_LOBBYDETAILS_GETMEMBERBYINDEX_API_LATEST, 1);
+			GetMemberByIndexOptions.MemberIndex = MemberIndex;
+
+			// This method will return null if the querying user is not part of the lobby, in which case we can stop iterating
+			EOS_ProductUserId MemberId = EOS_LobbyDetails_GetMemberByIndex(LobbyDetailsHandle, &GetMemberByIndexOptions);
+			if (MemberId != nullptr)
+			{
+				MemberProductUserIds->Emplace(MemberId);
+			}
+			else
+			{
+				break;
+			}
 		}
 	}
 
@@ -729,7 +732,7 @@ TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEOS>>> FLobbyDataEOS::C
 	TPromise<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEOS>>> Promise;
 	TFuture<TDefaultErrorResultInternal<TSharedRef<FLobbyDataEOS>>> Future = Promise.GetFuture();
 	
-	LobbyDetails->GetLobbySnapshot()
+	LobbyDetails->GetLobbySnapshot(false)
 	.Next(
 	[
 		Promise = MoveTemp(Promise),

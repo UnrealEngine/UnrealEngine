@@ -265,7 +265,7 @@ public:
 	 * Retrieve a lobby data snapshot from the EOS lobby details object.
 	 * The lobby schema will be used to translate attribute data before returning.
 	 */
-	TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> GetLobbySnapshot() const;
+	TFuture<TDefaultErrorResultInternal<FLobbyServiceSnapshot>> GetLobbySnapshot(bool bCopyMemberData) const;
 
 	/**
 	 * Retrieve lobby member data snapshot from the EOS lobby details object.
