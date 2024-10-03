@@ -26,7 +26,7 @@ public class AppContainerTests
 	private const string Description = "Created by Unreal Engine tests";
 
 	private static int s_idCounter = 1000;
-	private static readonly HashSet<string> s_allocatedNames = new();
+	private static readonly HashSet<string> s_allocatedNames = [];
 	private readonly DirectoryInfo _tempDir;
 	private readonly FileInfo _tempFile;
 

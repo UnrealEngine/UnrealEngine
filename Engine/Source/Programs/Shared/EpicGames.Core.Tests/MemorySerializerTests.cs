@@ -73,8 +73,8 @@ namespace EpicGames.Core.Tests
 			byte[] data;
 			{
 				ByteArrayBuilder writer = new ByteArrayBuilder();
-				writer.WriteVariableLengthBytes(new byte[] { 1, 2, 3 });
-				writer.WriteVariableLengthBytes(new byte[] { 4, 5, 6 });
+				writer.WriteVariableLengthBytes([1, 2, 3]);
+				writer.WriteVariableLengthBytes([4, 5, 6]);
 				data = writer.ToByteArray();
 			}
 			{

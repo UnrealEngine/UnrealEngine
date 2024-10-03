@@ -13,25 +13,18 @@ namespace EpicGames.Core.Tests
 	{
 		class TestAllocator : IMemoryAllocator<byte>
 		{
-			class Allocation : IMemoryOwner<byte>
+			class Allocation(MemoryWriterTests.TestAllocator allocator, Memory<byte> memory) : IMemoryOwner<byte>
 			{
-				TestAllocator? _allocator;
-				readonly Memory<byte> _memory;
+				TestAllocator? _allocator = allocator;
 
-				public Allocation(TestAllocator allocator, Memory<byte> memory)
-				{
-					_allocator = allocator;
-					_memory = memory;
-				}
-
-				public Memory<byte> Memory => _memory;
+				public Memory<byte> Memory => memory;
 
 				public void Dispose()
 				{
 					if (_allocator != null)
 					{
 						Interlocked.Decrement(ref _allocator._allocatedCount);
-						Interlocked.Add(ref _allocator._allocatedSize, -_memory.Length);
+						Interlocked.Add(ref _allocator._allocatedSize, -memory.Length);
 						_allocator = null;
 					}
 				}

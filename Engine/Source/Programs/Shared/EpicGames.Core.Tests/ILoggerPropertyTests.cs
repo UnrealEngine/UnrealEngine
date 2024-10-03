@@ -7,15 +7,10 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace EpicGames.Core.Tests;
 
-public sealed class StubLogScope : IDisposable
+public sealed class StubLogScope(object? state) : IDisposable
 {
-	public object? State { get;}
+	public object? State { get; } = state;
 	public bool IsDisposed { get; private set; }
-
-	public StubLogScope(object? state)
-	{
-		State = state;
-	}
 
 	public void Dispose()
 	{
@@ -25,8 +20,8 @@ public sealed class StubLogScope : IDisposable
 
 public class SpyLogger : ILogger
 {
-	public List<object?> ReceivedLogStates { get; } = new();
-	public List<StubLogScope> ScopesStarted { get; } = new();
+	public List<object?> ReceivedLogStates { get; } = [];
+	public List<StubLogScope> ScopesStarted { get; } = [];
 	
 	public void Log<TState>(LogLevel logLevel, EventId eventId, TState? state, Exception? exception, Func<TState, Exception?, string> formatter)
 	{
@@ -46,18 +41,11 @@ public class SpyLogger : ILogger
 	}
 }
 
-public sealed class FakeLoggerProvider : ILoggerProvider
+public sealed class FakeLoggerProvider(ILogger logger) : ILoggerProvider
 {
-	private readonly ILogger _logger;
-
-	public FakeLoggerProvider(ILogger logger)
-	{
-		_logger = logger;
-	}
-
 	public ILogger CreateLogger(string categoryName)
 	{
-		return _logger;
+		return logger;
 	}
 	
 	public void Dispose()

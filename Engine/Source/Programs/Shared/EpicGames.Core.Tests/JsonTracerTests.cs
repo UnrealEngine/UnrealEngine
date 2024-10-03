@@ -66,7 +66,7 @@ namespace EpicGames.Core.Tests
 			{
 				JsonElement root = document.RootElement;
 				JsonElement spansElement = root.GetProperty("Spans");
-				List<JsonElement> spansList = spansElement.EnumerateArray().ToList();
+				List<JsonElement> spansList = [.. spansElement.EnumerateArray()];
 				Console.WriteLine(spansList[0]);
 				Assert.AreEqual("bogusOp1", spansList[0].GetProperty("Name").GetString());
 				Assert.IsNotNull(spansList[0].GetProperty("StartTime").GetDateTime());

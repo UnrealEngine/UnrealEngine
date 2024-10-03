@@ -35,7 +35,7 @@ namespace EpicGames.Core.Tests
 		public void RoundTripTests()
 		{
 			DateTime time = new DateTime(2024, 1, 1);
-			LogEvent ev = new LogEvent(time, LogLevel.Information, default, "hello", null, new KeyValuePair<string, object?>[] { KeyValuePair.Create<string, object?>("foo", new LogValue(new Utf8String("type"), "text")) }, null);
+			LogEvent ev = new LogEvent(time, LogLevel.Information, default, "hello", null, [KeyValuePair.Create<string, object?>("foo", new LogValue(new Utf8String("type"), "text"))], null);
 
 			JsonLogEvent jev = JsonLogEvent.Parse(ev.ToJsonBytes());
 			string jevs = jev.ToString();
