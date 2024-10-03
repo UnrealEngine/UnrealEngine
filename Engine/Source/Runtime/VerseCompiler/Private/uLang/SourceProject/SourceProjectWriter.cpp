@@ -2,6 +2,7 @@
 
 #include "uLang/SourceProject/SourceProjectWriter.h"
 #include "uLang/SourceProject/PackageRole.h"
+#include "uLang/SourceProject/SourceFileProject.h"
 #include "uLang/SourceProject/SourceProjectUtils.h"
 #include "uLang/Common/Text/FilePathUtils.h"
 #include "uLang/JSON/JSON.h"
@@ -210,6 +211,21 @@ bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUT
                 if (!WriteModule(*Submodule, NewModuleDir, WriteModule))
                 {
                     return false;
+                }
+            }
+
+            // If we have a name override, we need to create a vmodule file in the directory so that 
+            // subdirectories will also be renamed as they normally do.
+            CUTF8StringView NameOverride = Module.GetNameFromFile();
+            if (NameOverride.IsFilled() && CSourceFileProject::IsValidModuleName(NameOverride))
+            {
+                CUTF8String ModuleFile = FilePathUtils::CombinePaths(NewModuleDir, Module.GetName()) + ModuleExt;
+                if (!_FileSystem->FileWrite(ModuleFile.AsCString(), "", 0))
+                {
+                    _Diagnostics->AppendGlitch({
+                        EDiagnostic::ErrSystem_CannotWriteText,
+                        CUTF8String("Unable to write module file `%s`.", *ModuleFile)
+                        });
                 }
             }
 
