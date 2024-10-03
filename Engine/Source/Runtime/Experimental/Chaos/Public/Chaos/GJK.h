@@ -1645,11 +1645,12 @@ namespace Chaos
 					X = VectorMultiplyAdd(Lambda, RayDir, StartPoint);
 					Normal = V;
 
-					//Update simplex from (OldX - P) to (X - P)
-					T XMinusOldX = VectorSubtract(X, OldX);
-					Simplex[0] = VectorAdd(Simplex[0], XMinusOldX);
-					Simplex[1] = VectorAdd(Simplex[1], XMinusOldX);
-					Simplex[2] = VectorAdd(Simplex[2], XMinusOldX);
+					//Update simplex with the new X
+					// As and Bs should have been correcly updated by enabling the flag CalculatExtraInformation
+					// inside VectorSimplexFindClosestToOrigin
+					Simplex[0] = VectorSubtract(X, VectorSubtract(As[0], Bs[0]));
+					Simplex[1] = VectorSubtract(X, VectorSubtract(As[1], Bs[1]));
+					Simplex[2] = VectorSubtract(X, VectorSubtract(As[2], Bs[2]));
 					Simplex[NumVerts++] = VectorSubtract(X, P);
 
 					GJKPreDist2 = LimitMax; //translated origin so restart gjk search
