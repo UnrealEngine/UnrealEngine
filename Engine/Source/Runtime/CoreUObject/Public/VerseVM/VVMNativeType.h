@@ -76,7 +76,6 @@ protected:
 #endif
 };
 
-
 // Opaque wrapper around VM-specific type representation
 class FNativeType : public FNativeTypeBase
 {
