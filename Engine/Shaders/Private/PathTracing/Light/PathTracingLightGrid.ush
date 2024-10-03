@@ -8,6 +8,9 @@
 
 
 #if USE_PATH_TRACING_LIGHT_GRID
+
+#include "../../Visualization.ush"
+
 // extra shader parameters that must be defined when using the light grid
 uint SceneInfiniteLightCount;
 float3 SceneLightsTranslatedBoundMin;
