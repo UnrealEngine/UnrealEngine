@@ -2,7 +2,6 @@
 
 #include "USDShadeConversion.h"
 
-#include "MaterialXFormat/Util.h"
 
 #if USE_USD_SDK
 
@@ -65,12 +64,16 @@
 
 #include "USDIncludesEnd.h"
 
+#if WITH_EDITOR && PLATFORM_WINDOWS
+#include "MaterialXFormat/Util.h"
+
+namespace mx = MaterialX;
+#endif
+
 // Required for packaging
 class UTextureFactory;
 
 #define LOCTEXT_NAMESPACE "USDShadeConversion"
-
-namespace mx = MaterialX;
 
 namespace UE::UsdShadeConversion::Private
 {
@@ -2142,6 +2145,7 @@ bool UsdToUnreal::FTextureParameterValue::GetSRGBValue() const
 	return bSRGB.Get(bFallbackSRGB);
 }
 
+#if WITH_EDITOR && PLATFORM_WINDOWS
 namespace UE::UsdShadeConversion::Private
 {
 	std::unordered_set<std::string> MaterialXTypes
@@ -2457,6 +2461,7 @@ mx::DocumentPtr UsdToUnreal::CreateSurfaceMaterial(const pxr::UsdPrim& UsdShadeM
 
 	return Document;
 }
+#endif // WITH_EDITOR && PLATFORM_WINDOWS
 
 bool UsdToUnreal::ConvertMaterial(
 	const pxr::UsdPrim& UsdShadeMaterialPrim,

@@ -17,7 +17,6 @@ namespace UnrealBuildTool.Rules
 					"Boost",
 					"Core",
 					"CoreUObject",
-					"MaterialX",
 					"UnrealUSDWrapper",
 					"USDClasses", // So that consumers can also include IUsdClassesModule for the new definition of FDisplayColorMaterial
 				}
@@ -64,6 +63,16 @@ namespace UnrealBuildTool.Rules
 			}
 
 			PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
+
+			if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
+				PublicDependencyModuleNames.AddRange(
+					new string[]
+					{
+						"MaterialX"
+					}
+				);
+			}
 		}
 	}
 }

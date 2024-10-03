@@ -20,7 +20,9 @@
 #include "pxr/usd/usdShade/tokens.h"
 #include "USDIncludesEnd.h"
 
+#if WITH_EDITOR && PLATFORM_WINDOWS
 #include "MaterialXCore/Document.h"
+#endif
 
 PXR_NAMESPACE_OPEN_SCOPE
 	class UsdAttribute;
@@ -138,8 +140,9 @@ namespace UsdToUnreal
 	 * @param UsdShadeMaterialPrim - The prim used to generate the shader graph, should be a valid pxr::UsdShadeMaterial
 	 * @param RenderContext - Which render context output to read from the UsdShadeMaterial
 	 */
+#if WITH_EDITOR && PLATFORM_WINDOWS
 	USDUTILITIES_API MaterialX::DocumentPtr CreateSurfaceMaterial(const pxr::UsdPrim& UsdShadeMaterialPrim, const TCHAR* RenderContext);
-
+#endif
 	/**
 	 * Attemps to assign the values of the surface shader inputs to the MaterialInstance parameters by matching the inputs display names to the
 	 * parameters names.

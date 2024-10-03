@@ -803,6 +803,8 @@ namespace UE::InterchangeUsdTranslator::Private
 				return true;
 			}
 
+			// Only enable the shader graph on Windows for the time being as it crashes on Linux cause of a probable double free
+#if PLATFORM_WINDOWS
 			bool bHasShaderGraph = false;			
 			if(MaterialX::DocumentPtr Document = UsdToUnreal::CreateSurfaceMaterial(Prim, TranslatorSettings ? *RenderContext.ToString() : nullptr))
 			{
@@ -825,6 +827,7 @@ namespace UE::InterchangeUsdTranslator::Private
 
 				return bHasShaderGraph;
 			}
+#endif // PLATFORM_WINDOWS
 		}
 #endif // WITH_EDITOR
 		return false;
