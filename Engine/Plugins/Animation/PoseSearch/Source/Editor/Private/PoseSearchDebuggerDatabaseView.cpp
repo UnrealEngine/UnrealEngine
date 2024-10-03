@@ -173,12 +173,13 @@ static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database,
 		Row->bMirrored = SearchIndexAsset->IsMirrored();
 
 		Row->CostVector.SetNum(Database->Schema->SchemaCardinality);
-		const TArray<float> PoseValues = SearchIndex.GetPoseValuesSafe(DbPoseIdx);
+		TArray<float> BufferUsedForReconstruction;
+		const TConstArrayView<float> PoseValues = SearchIndex.GetPoseValuesSafe(DbPoseIdx, BufferUsedForReconstruction);
 
 		// in case we modify the schema while PIE is paused and displaying the Pose Search Editor, we could end up with a stale State with a SharedData->QueryVector saved with the previous schema
 		// so the cardinality of SharedData->QueryVector and PoseValues don't match. In that case we just use PoseValues as query to have all costs set to zero
 		const bool bIsQueryVectorValid = SharedData->QueryVector.Num() == PoseValues.Num();
-		TConstArrayView<float> QueryVector = bIsQueryVectorValid ? TConstArrayView<float>(SharedData->QueryVector) : TConstArrayView<float>(PoseValues);
+		const TConstArrayView<float> QueryVector = bIsQueryVectorValid ? TConstArrayView<float>(SharedData->QueryVector) : TConstArrayView<float>(PoseValues);
 
 		CompareFeatureVectors(PoseValues, QueryVector, SearchIndex.WeightsSqrt, Row->CostVector);
 

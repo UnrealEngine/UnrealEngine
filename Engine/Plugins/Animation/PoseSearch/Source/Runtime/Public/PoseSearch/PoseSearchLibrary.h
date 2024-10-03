@@ -207,7 +207,7 @@ public:
 	static void UpdateMotionMatchingState(
 		const UObject* AnimContext,
 		const UE::PoseSearch::IPoseHistory* PoseHistory,
-		const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases,
+		const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases,
 		float DeltaTime,
 		const FFloatInterval& PoseJumpThresholdTime,
 		float PoseReselectHistory,

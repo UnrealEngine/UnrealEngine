@@ -687,6 +687,23 @@ TArray<float> FSearchIndex::GetPoseValuesSafe(int32 PoseIdx) const
 	return PoseValues;
 }
 
+TConstArrayView<float> FSearchIndex::GetPoseValuesSafe(int32 PoseIdx, TArray<float>& BufferUsedForReconstruction) const
+{
+	if (PoseIdx < 0 || PoseIdx >= GetNumPoses())
+	{
+		return TConstArrayView<float>();
+	}
+
+	if (IsValuesEmpty())
+	{
+		const int32 NumDimensions = GetNumDimensions();
+		BufferUsedForReconstruction.Reset(NumDimensions);
+		return GetReconstructedPoseValues(PoseIdx, BufferUsedForReconstruction);
+	}
+		
+	return GetPoseValues(PoseIdx);
+}
+
 TConstArrayView<float> FSearchIndex::GetPCAPoseValues(int32 PCAValuesVectorIdx) const
 {
 	if (PCAValues.IsEmpty())

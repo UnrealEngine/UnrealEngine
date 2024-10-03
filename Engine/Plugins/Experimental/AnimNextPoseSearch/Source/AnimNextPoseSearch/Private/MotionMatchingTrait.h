@@ -22,11 +22,8 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = "Default", meta=(CustomWidget = "ParamName", AllowedParamType = "FAnimNextEntryPoint"))
 	FName EntryPoint;
 
-	// @todo: support array of databases
-	// @todo: perhaps support databases AND choosers to be able to access chooser metadata =);>
-	// database to search from
 	UPROPERTY(EditAnywhere, Category = "Default")
-	TObjectPtr<const UObject> Database;
+	TArray<TObjectPtr<const UPoseSearchDatabase>> Databases;
 
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FAlphaBlendArgs BlendArguments;
@@ -66,7 +63,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(AnimationGraph) \
 		GeneratorMacro(EntryPoint) \
-		GeneratorMacro(Database) \
+		GeneratorMacro(Databases) \
 		GeneratorMacro(BlendArguments) \
 		GeneratorMacro(PoseJumpThresholdTime) \
 		GeneratorMacro(PoseReselectHistory) \

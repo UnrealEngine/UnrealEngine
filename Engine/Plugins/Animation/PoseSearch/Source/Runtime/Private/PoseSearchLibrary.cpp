@@ -228,7 +228,7 @@ namespace UE::PoseSearch
 		}
 	}
 
-	static bool ShouldUseCachedChannelData(const UPoseSearchDatabase* CurrentResultDatabase, const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases)
+	static bool ShouldUseCachedChannelData(const UPoseSearchDatabase* CurrentResultDatabase, const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases)
 	{
 		const UPoseSearchSchema* OneOfTheSchemas = nullptr;
 		if (CurrentResultDatabase)
@@ -588,7 +588,7 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 void UPoseSearchLibrary::UpdateMotionMatchingState(
 	const UObject* AnimContext,
 	const UE::PoseSearch::IPoseHistory* PoseHistory,
-	const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases,
+	const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases,
 	float DeltaTime,
 	const FFloatInterval& PoseJumpThresholdTime,
 	float PoseReselectHistory,

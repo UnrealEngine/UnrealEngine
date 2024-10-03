@@ -353,6 +353,7 @@ public:
 							const UPoseSearchDatabase* PoseSearchDatabase = ViewModel->GetPoseSearchDatabase();
 							if (EAsyncBuildIndexResult::Success == FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(PoseSearchDatabase, ERequestAsyncBuildFlag::ContinueRequest))
 							{
+								TArray<float> BufferUsedForReconstruction;
 								for (const TArray<FDatabasePreviewActor>& PreviewActorGroup : ViewModel->GetPreviewActors())
 								{
 									for (const FDatabasePreviewActor& PreviewActor : PreviewActorGroup)
@@ -360,7 +361,8 @@ public:
 										if (*GetNameSafe(PreviewActor.GetActor()) == ColumnName)
 										{
 											const int32 PoseIdx = PreviewActor.GetCurrentPoseIndex();
-											const TArray<float> PoseValues = PoseSearchDatabase->GetSearchIndex().GetPoseValuesSafe(PoseIdx);
+
+											const TConstArrayView<float> PoseValues = PoseSearchDatabase->GetSearchIndex().GetPoseValuesSafe(PoseIdx, BufferUsedForReconstruction);
 
 											if (Cardinality > 1)
 											{

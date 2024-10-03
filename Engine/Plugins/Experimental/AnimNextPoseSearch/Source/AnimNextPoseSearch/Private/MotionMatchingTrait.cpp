@@ -91,12 +91,7 @@ namespace UE::AnimNext
 			MotionMatchingState.AdjustAssetTime(TimelineProgress.GetPosition());
 		}
 
-		TArray<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch;
-		if (const UPoseSearchDatabase* DataBase = Cast<UPoseSearchDatabase>(SharedData->GetDatabase(Binding)))
-		{
-			DatabasesToSearch.Add(DataBase);
-		}
-
+		const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch = SharedData->GetDatabases(Binding);
 		if (DatabasesToSearch.IsEmpty())
 		{
 			UE_LOG(LogPoseSearch, Error, TEXT("FMotionMatchingTrait::PreUpdate, No database assets provided for motion matching."));

@@ -477,7 +477,8 @@ void FDebugDrawParams::DrawFeatureVector(int32 PoseIdx)
 {
 	if (CanDraw())
 	{
-		DrawFeatureVector(GetSearchIndex()->GetPoseValuesSafe(PoseIdx));
+		TArray<float> BufferUsedForReconstruction;
+		DrawFeatureVector(GetSearchIndex()->GetPoseValuesSafe(PoseIdx, BufferUsedForReconstruction));
 	}
 }
 #endif // ENABLE_DRAW_DEBUG
