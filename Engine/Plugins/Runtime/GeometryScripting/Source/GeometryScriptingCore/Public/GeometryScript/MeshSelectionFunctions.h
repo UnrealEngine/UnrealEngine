@@ -275,6 +275,16 @@ public:
 	);
 
 	/**
+	 * Create a new Selection, for the TargetMesh, of all edges seams in the mesh normal topology -- i.e., where normals can be different across the edge
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta = (ScriptMethod))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	SelectMeshSplitNormalEdges(
+		UDynamicMesh* TargetMesh,
+		FGeometryScriptMeshSelection& Selection
+	);
+
+	/**
 	 * Create a new Selection, for the TargetMesh, of all mesh boundary edges
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta = (ScriptMethod))
@@ -294,6 +304,34 @@ public:
 		UDynamicMesh* TargetMesh,
 		const FGeometryScriptMeshSelection& Selection,
 		FGeometryScriptMeshSelection& BoundarySelection,
+		bool bExcludeMeshBoundaryEdges = false
+	);
+
+	
+	/**
+	 * Create a new Mesh Selection of UV seam edges for the TargetMesh
+	 * @param UVChannel Seams will be found with respect to this UV Channel
+	 * @param bHaveValidUVs If false, the requested UV Channel was not present on the TargetMesh
+	 * @param bExcludeMeshBoundaryEdges If true, do not include mesh boundary edges in the selection; otherwise, they will be included.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta = (ScriptMethod, DisplayName = "Select Mesh UV Seam Edges"))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	SelectMeshUVSeamEdges(
+		UDynamicMesh* TargetMesh, FGeometryScriptMeshSelection& Selection,
+		UPARAM(DisplayName = "UV Channel") int32 UVChannel, bool& bHaveValidUVs,
+		bool bExcludeMeshBoundaryEdges = false
+	);
+	
+	/**
+	 * Create a new Mesh Selection of PolyGroup boundary edges for the TargetMesh
+	 * @param GroupLayer PolyGroup layer to reference
+	 * @param bExcludeMeshBoundaryEdges If true, do not include mesh boundary edges in the selection; otherwise, they will be included.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSelection", meta = (ScriptMethod, DisplayName = "Select Mesh PolyGroup Boundary Edges"))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh*
+	SelectMeshPolyGroupBoundaryEdges(
+		UDynamicMesh* TargetMesh, FGeometryScriptMeshSelection& Selection,
+		FGeometryScriptGroupLayer GroupLayer,
 		bool bExcludeMeshBoundaryEdges = false
 	);
 
