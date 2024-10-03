@@ -267,12 +267,12 @@ void FPageAllocator::FreeSmall(void *Mem)
 
 uint64 FPageAllocator::BytesUsed()
 {
-	return uint64(TheAllocator.GetNumUsed().GetValue()) * PageSize;
+	return uint64(TheAllocator.GetNumUsed()) * PageSize;
 }
 
 uint64 FPageAllocator::BytesFree()
 {
-	return uint64(TheAllocator.GetNumFree().GetValue()) * PageSize;
+	return uint64(TheAllocator.GetNumFree()) * PageSize;
 }
 
 #endif

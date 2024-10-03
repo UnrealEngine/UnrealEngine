@@ -412,6 +412,8 @@ namespace UE::Mass
 			}
 
 			EntityIndex = EntityFreeIndexList.Pop(EAllowShrinking::No);
+
+			++EntityCount;
 		}
 
 		FEntityData& EntityData = LookupEntity(EntityIndex);
@@ -422,8 +424,6 @@ namespace UE::Mass
 		EntityData.bIsAllocated = 1;
 		int32 SerialNumber = EntityData.GetSerialNumber();
 
-		EntityCount.Increment();
-	
 		FMassEntityHandle Handle;
 		Handle.SerialNumber = SerialNumber;
 		Handle.Index = EntityIndex;
@@ -468,10 +468,9 @@ namespace UE::Mass
 			}
 			
 			CountAdded += CountToProcess;
+			EntityCount += CountToProcess;
 			CountLeft -= CountToProcess;
 		}
-
-		EntityCount.Add(CountAdded);
 
 		return CountAdded;
 	}
@@ -526,7 +525,10 @@ namespace UE::Mass
 		// Free any remaining handles
 		FreeRunOfHandles();
 
-		EntityCount.Subtract(DeallocateCount);
+		{
+			UE::TUniqueLock FreeListLock(FreeListMutex);
+			EntityCount -= DeallocateCount;
+		}
 	
 		return DeallocateCount;
 	}
@@ -556,10 +558,10 @@ namespace UE::Mass
 			{
 				EntityFreeIndexList.Add(Handle.Index);
 			}
+
+			EntityCount -= Handles.Num();
 		}
 
-		EntityCount.Subtract(Handles.Num());
-	
 		return Handles.Num();
 	}
 

@@ -7,7 +7,6 @@
 #include "Misc/AssertionMacros.h"
 #include "HAL/UnrealMemory.h"
 #include "Misc/NoopCounter.h"
-#include "Misc/TransactionallySafeCounter.h"
 #include "Containers/LockFreeList.h"
 
 /**
@@ -198,12 +197,17 @@ template<int32 SIZE, int TPaddingForCacheContention, typename TTrackingCounter =
 class TLockFreeFixedSizeAllocator
 {
 public:
+	TLockFreeFixedSizeAllocator()
+	{
+		checkf(AutoRTFM::IsClosed() || !AutoRTFM::IsOnCurrentTransactionStack(this), TEXT("Not allowed to construct a stack local within a transaction."));
+	}
+
 	/** Destructor, returns all memory via FMemory::Free **/
 	~TLockFreeFixedSizeAllocator()
 	{
-		UE_AUTORTFM_OPEN
+		UE_AUTORTFM_ONCOMMIT(this)
 		{
-			check(!NumUsed.GetValue());
+			check(GetNumUsed() == 0);
 			Trim();
 		};
 	}
@@ -216,25 +220,32 @@ public:
 	 */
 	void* Allocate()
 	{
-		NumUsed.Increment();
+		void* Memory = nullptr;
 
-		// When we are in an AutoRTFM transaction, it is simpler and faster to allocate a new block instead
-		// of reusing an existing one, since we don't need to track changes on newly allocated memory.
-		// If the transaction is aborted, AutoRTFM should clean it up for us automatically.
-		if (AutoRTFM::IsClosed())
+		// We need the allocation to happen (so we get a valid `Memory`)
+		// pointer to use in the transaction. So we do the actual meat
+		// of the allocation in the open.
+		UE_AUTORTFM_OPEN
 		{
-			return FMemory::Malloc(SIZE);
-		}
-		// Outside of a transaction, we prefer to reuse blocks from the FreeList.
-		void* Memory = FreeList.Pop();
-		if (Memory)
+			NumUsed.Increment();
+			Memory = FreeList.Pop();
+			if (Memory)
+			{
+				NumFree.Decrement();
+			}
+			else
+			{
+				Memory = FMemory::Malloc(SIZE);
+			}
+		};
+
+		// But if we abort the transaction, we need to return the memory
+		// region to the allocator (otherwise we'll leak).
+		UE_AUTORTFM_ONABORT(this, Memory)
 		{
-			NumFree.Decrement();
-		}
-		else
-		{
-			Memory = FMemory::Malloc(SIZE);
-		}
+			this->Free(Memory);
+		};
+		
 		return Memory;
 	}
 
@@ -246,21 +257,15 @@ public:
 	 */
 	void Free(void* Item)
 	{
-		NumUsed.Decrement();
-
-		if (AutoRTFM::IsClosed())
+		// We defer actually returning `Item` until on-commit time.
+		// If we didn't do this an aborting transaction would not
+		// be able to be undone.
+		UE_AUTORTFM_ONCOMMIT(this, Item)
 		{
-			// When we are in an AutoRTFM transaction, it is simpler to free blocks directly.
-			// Frees are deferred until the transaction is complete, and we don't need to
-			// worry about leaks occurring if transactions are aborted at inopportune times.
-			FMemory::Free(Item);
-		}
-		else
-		{
-			// Outside of a transaction, we push blocks onto the FreeList for reuse.
+			NumUsed.Decrement();
 			FreeList.Push(Item);
 			NumFree.Increment();
-		}
+		};
 	}
 
 	/**
@@ -268,7 +273,10 @@ public:
 	*/
 	void Trim()
 	{
-		UE_AUTORTFM_OPEN
+		// Similar to `Free`, we need to only do the destructive
+		// trim operation at commit time - otherwise we'll wouldn't
+		// be able to undo it.
+		UE_AUTORTFM_ONCOMMIT(this)
 		{
 			while (void* Mem = FreeList.Pop())
 			{
@@ -284,9 +292,9 @@ public:
 	 * @return Number of used memory blocks.
 	 * @see GetNumFree
 	 */
-	const TTrackingCounter& GetNumUsed() const
+	typename TTrackingCounter::IntegerType GetNumUsed() const
 	{
-		return NumUsed.GetCounter();
+		return AutoRTFM::Open([&] { return NumUsed.GetValue(); });
 	}
 
 	/**
@@ -295,18 +303,19 @@ public:
 	 * @return Number of unused memory blocks.
 	 * @see GetNumUsed
 	 */
-	const TTrackingCounter& GetNumFree() const
+	typename TTrackingCounter::IntegerType GetNumFree() const
 	{
-		return NumFree;
+		return AutoRTFM::Open([&] { return NumFree.GetValue(); });
 	}
 
 private:
+	UE_NONCOPYABLE(TLockFreeFixedSizeAllocator)
 
 	/** Lock free list of free memory blocks. */
 	TLockFreePointerListUnordered<void, TPaddingForCacheContention> FreeList;
 
 	/** Total number of blocks outstanding and not in the free list. */
-	TTransactionallySafeCounter<TTrackingCounter> NumUsed;
+	TTrackingCounter NumUsed;
 
 	/** Total number of blocks in the free list. */
 	TTrackingCounter NumFree;

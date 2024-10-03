@@ -3,8 +3,6 @@
 
 #include "Async/Mutex.h"
 #include "Containers/ChunkedArray.h"
-#include "HAL/ThreadSafeCounter.h"
-#include "Misc/TransactionallySafeCounter.h"
 #include "Misc/TransactionallySafeMutex.h"
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
@@ -219,8 +217,8 @@ namespace UE::Mass
 		// @return whether the operation was successful. Will return false when OOM
 		bool AddPage();
 
-		// Number of allocated Entities
-		TTransactionallySafeCounter<FThreadSafeCounter> EntityCount = 0;
+		// Number of allocated Entities (only used for viewing in the debugger).
+		uint32 EntityCount = 0;
 		uint32 MaximumEntityCountShift = 0;
 		uint32 MaxEntitiesPerPage = 0;
 		uint32 PageCount = 0;

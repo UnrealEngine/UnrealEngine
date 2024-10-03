@@ -176,6 +176,7 @@ static void PreventLoadingOfEditorOnlyData()
 			FCoreRedirectObjectName(NAME_None, NAME_None, PackageName),
 			InvalidName);
 	}
+	FCoreRedirects::Initialize();
 	FCoreRedirects::AddRedirectList(NewRedirects, TEXT("AutoRTFMEngineTests.PreventLoadingOfEditorOnlyData"));
 	FCoreRedirects::AddKnownMissing(ECoreRedirectFlags::Type_Package, InvalidName);
 }

@@ -837,7 +837,13 @@ template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnAbort(TFunctor
 		ForTheRuntime::OnAbortInternal(std::forward<TFunctor>(Work));
 	}
 }
+#else
+// Have some work happen when this transaction aborts. If this is called
+// outside a transaction or from an open nest then the work is ignored.
+template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnAbort(TFunctor&&) {}
+#endif
 
+#if UE_AUTORTFM
 // Register a handler for transaction abort. Takes a key parameter so that
 // the handler can be unregistered (see PopOnAbortHandler). This is useful
 // for scoped mutations that need an abort handler present unless execution
@@ -849,7 +855,15 @@ template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHandl
 		ForTheRuntime::PushOnAbortHandlerInternal(Key, std::forward<TFunctor>(Work));
 	}
 }
+#else
+// Register a handler for transaction abort. Takes a key parameter so that
+// the handler can be unregistered (see PopOnAbortHandler). This is useful
+// for scoped mutations that need an abort handler present unless execution
+// reaches the end of the relevant scope.
+template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHandler(const void* Key, TFunctor&&) {}
+#endif
 
+#if UE_AUTORTFM
 // Unregister the most recently pushed handler (via PushOnAbortHandler) for the given key.
 static UE_AUTORTFM_FORCEINLINE void PopOnAbortHandler(const void* Key)
 {
@@ -858,7 +872,12 @@ static UE_AUTORTFM_FORCEINLINE void PopOnAbortHandler(const void* Key)
 		ForTheRuntime::PopOnAbortHandlerInternal(Key);
 	}
 }
+#else
+// Unregister the most recently pushed handler (via PushOnAbortHandler) for the given key.
+static UE_AUTORTFM_FORCEINLINE void PopOnAbortHandler(const void* Key) {}
+#endif
 
+#if UE_AUTORTFM
 // Unregister all pushed handlers (via PushOnAbortHandler) for the given key.
 static UE_AUTORTFM_FORCEINLINE void PopAllOnAbortHandlers(const void* Key)
 {
@@ -868,20 +887,6 @@ static UE_AUTORTFM_FORCEINLINE void PopAllOnAbortHandlers(const void* Key)
 	}
 }
 #else
-// Have some work happen when this transaction aborts. If this is called
-// outside a transaction or from an open nest then the work is ignored.
-template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void OnAbort(TFunctor&&) {}
-
-// Register a handler for transaction abort. Takes a key parameter so that
-// the handler can be unregistered (see PopOnAbortHandler). This is useful
-// for scoped mutations that need an abort handler present unless execution
-// reaches the end of the relevant scope.
-template<typename TFunctor> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHandler(const void* Key, TFunctor&&) {}
-
-// Unregister the most recently pushed handler (via PushOnAbortHandler) for the given key.
-static UE_AUTORTFM_FORCEINLINE void PopOnAbortHandler(const void* Key) {}
-
-
 // Unregister all pushed handlers (via PushOnAbortHandler) for the given key.
 static UE_AUTORTFM_FORCEINLINE void PopAllOnAbortHandlers(const void* Key) {}
 #endif

@@ -86,9 +86,7 @@ namespace FixedTagPrivate
 
 		explicit FStore(uint32 InIndex) : Index(InIndex)
 		{
-			// `IsClosed` will fold away at compile time to true|false meaning this check will only impact
-			// transactionally compiled code!
-			check(AutoRTFM::IsClosed() || !AutoRTFM::IsOnCurrentTransactionStack(this));
+			checkf(AutoRTFM::IsClosed() || !AutoRTFM::IsOnCurrentTransactionStack(this), TEXT("Not allowed to construct a stack local within a transaction."));
 		}
 
 		~FStore();
