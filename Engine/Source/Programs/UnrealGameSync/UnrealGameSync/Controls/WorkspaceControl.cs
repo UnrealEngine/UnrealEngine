@@ -5065,13 +5065,18 @@ namespace UnrealGameSync
 		private void BuildList_FontChanged(object? sender, EventArgs e)
 		{
 			_buildFont?.Dispose();
-			_buildFont = BuildList.Font;
+			_buildFont = new Font(BuildList.Font!, FontStyle.Regular);
 
 			_selectedBuildFont?.Dispose();
 			_selectedBuildFont = new Font(_buildFont!, FontStyle.Bold);
 
 			_badgeFont?.Dispose();
 			_badgeFont = new Font(_buildFont!.FontFamily, _buildFont.SizeInPoints - 2, FontStyle.Bold);
+		}
+
+		private void WorkspaceControl_DpiChangedAfterParent(object sender, System.EventArgs e)
+		{
+			UpdateBuildMetadataCallback();
 		}
 
 		public void ExecCommand(string description, string statusText, string fileName, string arguments, string workingDir, bool useLogWindow)

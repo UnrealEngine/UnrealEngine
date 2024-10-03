@@ -1343,6 +1343,7 @@ namespace UnrealGameSync
 			this.Size = new System.Drawing.Size(1363, 752);
 			this.Load += new System.EventHandler(this.MainWindow_Load);
 			this.VisibleChanged += new System.EventHandler(this.WorkspaceControl_VisibleChanged);
+			this.DpiChangedAfterParent += WorkspaceControl_DpiChangedAfterParent;
 			this.OptionsContextMenu.ResumeLayout(false);
 			this.BuildListContextMenu.ResumeLayout(false);
 			this.flowLayoutPanel1.ResumeLayout(false);
