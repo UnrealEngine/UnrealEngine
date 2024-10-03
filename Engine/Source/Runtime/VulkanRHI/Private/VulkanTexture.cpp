@@ -24,6 +24,7 @@ static FAutoConsoleVariableRef CVarVulkanSubmitOnTextureUnlock(
 	ECVF_Default
 );
 
+// This is a workaround for issues with AFBC on Mali GPUs before the G710
 int32 GVulkanDepthStencilForceStorageBit = 0;
 static FAutoConsoleVariableRef CVarVulkanDepthStencilForceStorageBit(
 	TEXT("r.Vulkan.DepthStencilForceStorageBit"),
@@ -473,7 +474,7 @@ void FVulkanTexture::GenerateImageCreateInfo(
 		ImageCreateInfo.usage &= ~VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 	}
 
-	if (EnumHasAnyFlags(UEFlags, TexCreate_DepthStencilTargetable) && GVulkanDepthStencilForceStorageBit)
+	if (GVulkanDepthStencilForceStorageBit && EnumHasAnyFlags(UEFlags, TexCreate_DepthStencilTargetable) && (TextureFormat != VK_FORMAT_D16_UNORM && TextureFormat != VK_FORMAT_D32_SFLOAT))
 	{
 		ImageCreateInfo.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
 	}
