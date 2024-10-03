@@ -478,7 +478,7 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, F
 		if (Device->GetOptionalExtensions().HasRayTracingPipeline)
 		{
 			BufferUsageFlags |= VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR;
-			BlockAlignment = FMath::Max<uint32>(Device->GetOptionalExtensionProperties().RayTracingPipelineProps.shaderGroupHandleAlignment, BlockAlignment);
+			BlockAlignment = FMath::Max<uint32>(Device->GetOptionalExtensionProperties().RayTracingPipelineProps.shaderGroupBaseAlignment, BlockAlignment);
 		}
 		TempBlockAllocator = new VulkanRHI::FTempBlockAllocator(InDevice, GVulkanTempBlockSize, BlockAlignment, BufferUsageFlags);
 	}
