@@ -32,7 +32,9 @@ namespace UnrealBuildTool.Rules
 					"InterchangeImport",
 					"InterchangeNodes",
 					"InterchangePipelines",
+					"LevelEditor",
 					"MessageLog",
+					"Slate",
 					"SlateCore",
 					"InputCore", // Translator settings customizations
 					"Slate", // Translator settings customizations

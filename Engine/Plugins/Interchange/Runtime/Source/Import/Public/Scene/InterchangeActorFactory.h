@@ -26,6 +26,9 @@ public:
 
 	virtual UClass* GetFactoryClass() const override;
 
+protected:
+	virtual void ExecuteResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject) override;
+
 private:
 	virtual UObject* ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams) override;
 
@@ -45,6 +48,13 @@ protected:
 	 * This method is expected to return the UOBject to apply the factory node's custom attributes to.
 	 */
 	virtual UObject* ProcessActor(AActor& SpawnedActor, const UInterchangeActorFactoryNode& FactoryNode, const UInterchangeBaseNodeContainer& NodeContainer, const FImportSceneObjectsParams& Params);
+
+
+	/**
+	 * Method used to apply all the custom attributes to the Actor or its sub components.
+	 * Base class method will simply use ActorHelper to apply all the custom attributes to the object.
+	 */
+	virtual void ApplyAllCustomAttributesToObject(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams, AActor& SpawnedActor, UObject* ObjectToUpdate);
 
 	template <typename T>
 	void LogMessage(const FImportSceneObjectsParams& Params, const FText& Message, const FString& ActorLabel)

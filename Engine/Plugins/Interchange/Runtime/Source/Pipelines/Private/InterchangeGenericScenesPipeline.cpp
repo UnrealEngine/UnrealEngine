@@ -2,22 +2,23 @@
 
 #include "InterchangeGenericScenesPipeline.h"
 
-#include "Nodes/InterchangeUserDefinedAttribute.h"
 #include "InterchangeActorFactoryNode.h"
 #include "InterchangeAssetImportData.h"
-#include "InterchangeCameraNode.h"
+#include "InterchangeAssetUserData.h"
 #include "InterchangeCameraFactoryNode.h"
+#include "InterchangeCameraNode.h"
 #include "InterchangeCommonPipelineDataFactoryNode.h"
-#include "InterchangeLevelInstanceActorFactoryNode.h"
-#include "InterchangeLightNode.h"
-#include "InterchangeLightFactoryNode.h"
-#include "InterchangeMeshActorFactoryNode.h"
-#include "InterchangeMeshNode.h"
 #include "InterchangeDecalActorFactoryNode.h"
 #include "InterchangeDecalNode.h"
 #include "InterchangeEditorUtilitiesBase.h"
+#include "InterchangeImportReset.h"
 #include "InterchangeLevelFactoryNode.h"
+#include "InterchangeLevelInstanceActorFactoryNode.h"
+#include "InterchangeLightFactoryNode.h"
+#include "InterchangeLightNode.h"
 #include "InterchangeManager.h"
+#include "InterchangeMeshActorFactoryNode.h"
+#include "InterchangeMeshNode.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangePipelineMeshesUtilities.h"
 #include "InterchangeSceneImportAsset.h"
@@ -28,6 +29,7 @@
 #include "InterchangeSkeletalMeshLodDataNode.h"
 #include "InterchangeSkeletonFactoryNode.h"
 #include "InterchangeVariantSetNode.h"
+#include "Nodes/InterchangeUserDefinedAttribute.h"
 
 
 #include "Animation/SkeletalMeshActor.h"
@@ -39,9 +41,10 @@
 #include "Engine/SpotLight.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
-#include "WorldPartition/WorldPartition.h"
+#include "GameFramework/WorldSettings.h"
 #include "LevelInstance/LevelInstanceActor.h"
 #include "Misc/PackageName.h"
+#include "WorldPartition/WorldPartition.h"
 
 #if WITH_EDITOR
 #include "ObjectTools.h"
@@ -1049,9 +1052,65 @@ void UInterchangeGenericLevelPipeline::ExecutePostImportPipeline(const UIntercha
 
 	if (UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(CreatedAsset))
 	{
+		const FSoftObjectPath SceneImportAssetPath(SceneImportAsset);
+
+		auto AddAssetUserDataToObjects = [&]()
+		{
+			if (SceneHierarchyType == EInterchangeSceneHierarchyType::CreateLevelActors)
+			{
+				InBaseNodeContainer->IterateNodesOfType<UInterchangeActorFactoryNode>(
+					[&SceneImportAssetPath](const FString& NodeUid, UInterchangeActorFactoryNode* FactoryNode)
+					{
+						FSoftObjectPath ObjectPath;
+						if (FactoryNode->GetCustomReferenceObject(ObjectPath))
+						{
+							if (AActor* ReferencedObject = Cast<AActor>(ObjectPath.TryLoad()))
+							{
+								if (UWorld* World = ReferencedObject->GetWorld())
+								{
+									if (USceneComponent* RootComponent = ReferencedObject->GetRootComponent())
+									{
+										UInterchangeAssetUserData* AssetUserData = NewObject<UInterchangeAssetUserData>(ReferencedObject);
+										AssetUserData->MetaData.Add(UE::Interchange::InterchangeReset::Constants::SceneImportAssetPathKey, SceneImportAssetPath.ToString());
+										RootComponent->AddAssetUserData(AssetUserData);
+									}
+								}
+							}
+						}
+					}
+				);
+			}
+			else if (SceneHierarchyType == EInterchangeSceneHierarchyType::CreateLevelInstanceActor)
+			{
+				InBaseNodeContainer->IterateNodesOfType<UInterchangeLevelFactoryNode>(
+					[&SceneImportAssetPath](const FString& NodeUid, UInterchangeLevelFactoryNode* FactoryNode)
+					{
+						bool bWasLevelCreatedForImport = false;
+						if (FactoryNode->GetCustomShouldCreateLevel(bWasLevelCreatedForImport) && bWasLevelCreatedForImport)
+						{
+							FSoftObjectPath ObjectPath;
+							if (FactoryNode->GetCustomReferenceObject(ObjectPath))
+							{
+								if (UWorld* World = Cast<UWorld>(ObjectPath.TryLoad()))
+								{
+									if (AWorldSettings* WorldSettings = World->GetWorldSettings())
+									{
+										UInterchangeLevelAssetUserData* AssetUserData = NewObject<UInterchangeLevelAssetUserData>(World);
+										AssetUserData->SceneImportPaths.Add(SceneImportAssetPath);
+										WorldSettings->AddAssetUserData(AssetUserData);
+									}
+								}
+							}
+						}
+					}
+				);
+			}
+		};
+
 		if (!bIsReimportContext || !(bDeleteMissingActors || bDeleteMissingAssets))
 		{
 			SceneImportAsset->UpdateSceneObjects();
+			AddAssetUserDataToObjects();
 			return;
 		}
 
@@ -1059,6 +1118,7 @@ void UInterchangeGenericLevelPipeline::ExecutePostImportPipeline(const UIntercha
 		if (!ensure(FactoryNode))
 		{
 			SceneImportAsset->UpdateSceneObjects();
+			AddAssetUserDataToObjects();
 			return;
 		}
 
@@ -1067,6 +1127,7 @@ void UInterchangeGenericLevelPipeline::ExecutePostImportPipeline(const UIntercha
 		SceneImportAsset->GetSceneSoftObjectPaths(PrevSoftObjectPaths);
 
 		SceneImportAsset->UpdateSceneObjects();
+		AddAssetUserDataToObjects();
 
 		// Nothing to take care of
 		if (PrevSoftObjectPaths.IsEmpty())

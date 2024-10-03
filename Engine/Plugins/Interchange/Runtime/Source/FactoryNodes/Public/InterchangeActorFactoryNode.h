@@ -80,6 +80,8 @@ public:
 	/** Remove Tag that this Actor is supposed to have. */
 	bool RemoveTag(const FString& Tag);
 
+
+	virtual void OnRestoreAllCustomAttributeDelegates() override;
 private:
 
 	bool ApplyCustomGlobalTransformToAsset(UObject* Asset) const;

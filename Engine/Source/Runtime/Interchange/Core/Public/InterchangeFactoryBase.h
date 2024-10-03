@@ -221,7 +221,7 @@ public:
 		 * If not null, the factory must perform a reimport of the scene node.
 		 */
 		UObject* ReimportObject = nullptr;
-	
+
 		/**
 		 * Factory base node associated with the reimported scene node.
 		 */
@@ -266,7 +266,6 @@ public:
 		UInterchangeTranslatorBase* Translator;
 		
 		bool bIsReimport  = false;
-;
 	};
 
 	/*
@@ -277,7 +276,7 @@ public:
 	{
 		check(IsInGameThread());
 	}
-	
+
 	/*
 	 * Build the asset if it can be built.
 	 * 
@@ -286,7 +285,7 @@ public:
 	 * @note - This function is called when starting the pre-completion task.
 	 * @note - The default implementation for asset that do not have any build step is to call PostEditChange and set OutPostEditchangeCalled to true.
 	 */
-	virtual void BuildObject_GameThread(const FSetupObjectParams& Arguments, bool &OutPostEditchangeCalled)
+	virtual void BuildObject_GameThread(const FSetupObjectParams& Arguments, bool& OutPostEditchangeCalled)
 	{
 		check(IsInGameThread());
 #if WITH_EDITOR
@@ -370,16 +369,50 @@ public:
 		check(Results != nullptr);
 		Results->Add(Item);
 	}
-	
+
 
 	void SetResultsContainer(UInterchangeResultsContainer* InResults)
 	{
 		Results = InResults;
 	}
 
+	/**
+	 * Called before resetting object properties. 
+	 * Restores all the tracked custom attribute delegates.
+	 */
+	void PreResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject)
+	{
+		// Restore delegates and force make the re-import strategy to apply pipeline properties.
+		FactoryNode->RestoreAllCustomAttributeDelegates();
+		
+		ExecutePreResetObjectProperties(BaseNodeContainer, FactoryNode, ImportedObject);
+	}
 
-	UPROPERTY()
-	TObjectPtr<UInterchangeResultsContainer> Results;
+	/**
+	 * Re-apply all the custom attributes that were set on the Factory Node to the Object.
+	 * Useful when resetting the object to its original imported state, unless the factory node's attributes have been changed.
+	 */
+	void ResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject)
+	{
+		// Force use of ApplyPipelineProperties Reimport Strategy to apply attributes through the attribute delegates.
+		EReimportStrategyFlags CachedReimportStrategyFlags = FactoryNode->GetReimportStrategyFlags();
+		FactoryNode->SetReimportStrategyFlags(EReimportStrategyFlags::ApplyPipelineProperties);
+		
+		ExecuteResetObjectProperties(BaseNodeContainer, FactoryNode, ImportedObject);
+		
+		// Restore Previous State
+		FactoryNode->SetReimportStrategyFlags(CachedReimportStrategyFlags);
+	}
+
+	/**
+	 * Called after resetting object properties. 
+	 * Useful for doing any cleanup required.
+	 */
+	void PostResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject)
+	{
+		ExecutePostResetObjectProperties(BaseNodeContainer, FactoryNode, ImportedObject);		
+		FactoryNode->RemoveAllCustomAttributeDelegates();
+	}
 
 	/**
 	* Acquires the Object to be re-imported.
@@ -391,4 +424,33 @@ public:
 	{
 		return ReimportObject;
 	}
+
+protected:
+
+	/**
+	 * Override this method in the child classes, to support custom behavior for PreResetObjectProperties
+	 */
+	virtual void ExecutePreResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject)
+	{
+	}
+
+	/**
+	 * Override this method in the child classes if the Custom Attributes are not directly applied to the imported object
+	 * E.g. Actor Factories need root component/other components in the hierarchy. Actor Factory overrides this method for custom behavior
+	 */
+	virtual void ExecuteResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject)
+	{
+		FactoryNode->ApplyAllCustomAttributeToObject(ImportedObject);
+	}
+
+	/**
+	 * Override this method in the child classes, to support custom behavior for PostResetObjectProperties
+	 */
+	virtual void ExecutePostResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject)
+	{
+	}
+
+public:
+	UPROPERTY()
+	TObjectPtr<UInterchangeResultsContainer> Results;
 };

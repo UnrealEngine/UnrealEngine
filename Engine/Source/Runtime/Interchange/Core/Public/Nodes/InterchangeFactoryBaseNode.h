@@ -38,6 +38,7 @@ struct FFrame;
 		if(bAddApplyDelegate)																														\
 		{																																			\
 			FName AttributeNameImpl = TEXT(""#AttributeName);																						\
+			AttributesAppliedThroughDelegates.AddItem(Macro_Custom##AttributeName##Key.Key);														\
 			AddApplyAndFillDelegates<AttributeType>(Macro_Custom##AttributeName##Key.Key, AssetType::StaticClass(), AttributeNameImpl);				\
 		}																																			\
 		return true;																																\
@@ -60,6 +61,7 @@ struct FFrame;
 		if(bAddApplyDelegate)																														\
 		{																																			\
 			check(NodeClassName::StaticClass()->IsChildOf<UInterchangeFactoryBaseNode>());															\
+			AttributesAppliedThroughDelegates.AddItem(Macro_Custom##AttributeName##Key.Key);														\
 			UClass* AssetClass = AssetType::StaticClass();																							\
 			TArray<UE::Interchange::FApplyAttributeToAsset>& Delegates = ApplyCustomAttributeDelegates.FindOrAdd(AssetClass);						\
 			Delegates.Add(UE::Interchange::FApplyAttributeToAsset::CreateUObject(this, &NodeClassName::ApplyCustom##AttributeName##ToAsset));		\
@@ -81,6 +83,7 @@ struct FFrame;
 		if(bAddApplyDelegate)																														\
 		{																																			\
 			check(NodeClassName::StaticClass()->IsChildOf<UInterchangeFactoryBaseNode>());															\
+			AttributesAppliedThroughDelegates.AddItem(Macro_Custom##AttributeName##Key.Key);														\
 			TArray<UE::Interchange::FApplyAttributeToAsset>& Delegates = ApplyCustomAttributeDelegates.FindOrAdd(GetObjectClass());					\
 			Delegates.Add(UE::Interchange::FApplyAttributeToAsset::CreateUObject(this, &NodeClassName::ApplyCustom##AttributeName##ToAsset));		\
 			TArray<UE::Interchange::FFillAttributeToAsset>& FillDelegates = FillCustomAttributeDelegates.FindOrAdd(GetObjectClass());				\
@@ -124,6 +127,17 @@ struct FFrame;
 	}																																			\
 }
 
+#define REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(AttributeName, AttributeType)																	\
+if(AttributesAppliedThroughDelegatesKeySet.Contains(Macro_Custom##AttributeName##Key.Key))														\
+{																																				\
+	AttributeType ValueData;																													\
+	if(GetCustom##AttributeName(ValueData))																										\
+	{																																			\
+		constexpr const bool bAddApplyDelegate = true;																							\
+		SetCustom##AttributeName(ValueData, bAddApplyDelegate);																					\
+	}																																			\
+}																																				\
+
 namespace UE::Interchange
 {
 
@@ -133,6 +147,7 @@ namespace UE::Interchange
 	struct FFactoryBaseNodeStaticData : public FBaseNodeStaticData
 	{
 		static INTERCHANGECORE_API const FString& FactoryDependenciesBaseKey();
+		static INTERCHANGECORE_API const FString& AttributesAppliedThroughDelegatesBaseKey();
 		static INTERCHANGECORE_API const FAttributeKey& ReimportStrategyFlagsKey();
 		static INTERCHANGECORE_API const FAttributeKey& SkipNodeImportKey();
 		static INTERCHANGECORE_API const FAttributeKey& ForceNodeReimportKey();
@@ -329,10 +344,20 @@ public:
 	INTERCHANGECORE_API void FillAllCustomAttributeFromObject(UObject* Object) const;
 
 	/**
+	 * Adds apply and fill delegates for attributes again that were using custom delegates.
+	 */
+	INTERCHANGECORE_API void RestoreAllCustomAttributeDelegates();
+
+	/**
 	 * Removes all custom attribute delegates registered for the provided class.
 	 * @param Class				The class used to pick which delegates to remove.
 	 */
 	INTERCHANGECORE_API void RemoveCustomAttributesForClass(UClass* Class);
+
+	/**
+	 * Removes all custom attribute delegates that are currently added.
+	 */
+	INTERCHANGECORE_API void RemoveAllCustomAttributeDelegates();
 
 	/**
 	 * Copies all the custom attributes from SourceNode to this node, and
@@ -373,6 +398,12 @@ public:
 
 protected:
 	/**
+	 * Adds apply and fill delegates for attributes again that were using custom delegates.
+	 */
+	INTERCHANGECORE_API virtual void OnRestoreAllCustomAttributeDelegates();
+
+protected:
+	/**
 	 * Those dependencies are used by the Interchange parsing task to make sure the assets are created in the correct order.
 	 * Examples: The Mesh factory node will have dependencies on the material factory node, and the Material factory node will have dependencies on the texture factory node.
 	 */
@@ -382,6 +413,11 @@ protected:
 	TMap<UClass*, TArray<UE::Interchange::FApplyAttributeToAsset>> ApplyCustomAttributeDelegates;
 
 	TMap<UClass*, TArray<UE::Interchange::FFillAttributeToAsset>> FillCustomAttributeDelegates;
+
+	UE::Interchange::TArrayAttributeHelper<FString> AttributesAppliedThroughDelegates;
+
+	UPROPERTY(Transient)
+	TSet<FString> AttributesAppliedThroughDelegatesKeySet;
 
 private:
 

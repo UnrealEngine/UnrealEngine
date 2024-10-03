@@ -9,6 +9,7 @@
 
 #include "GameFramework/Actor.h"
 #include "Components/SceneComponent.h"
+#include "Components/ActorComponent.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Engine/World.h"
@@ -21,67 +22,69 @@ extern UNREALED_API UEditorEngine* GEditor;
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeActorFactory)
 
-namespace UE::InterchangeActorFactory::Private
-{
-	// For the camera actor types we get two components each: The root component is a default scene component, and the actual camera
-	// component is a child of the scene component. We want to place all scene component stuff (mostly transform) on the root
-	// component, and all the camera stuff on the camera component. This agrees with how the actor/root component is bound on
-	// LevelSequences, and is likely what users expect because when you place a camera actor on the level and move it around, you always
-	// affect the root component transform
-
-	template <class T>
-	void ApplyAllCameraCustomAttributes(
-		const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams,
-		T* CameraFactoryNode,
-		USceneComponent* RootSceneComponent,
-		USceneComponent* ChildCameraComponent
-	)
-	{
-		using namespace UE::Interchange;
-
-		if (!RootSceneComponent || !ChildCameraComponent)
-		{
-			return;
-		}
-
-		UInterchangeBaseNodeContainer* const NodeContainer = const_cast<UInterchangeBaseNodeContainer* const>(CreateSceneObjectsParams.NodeContainer);
-
-		// Create a temp factory node so we don't modify our existing nodes with our changes
-		T* FactoryNodeCopy = NewObject<T>(NodeContainer, NAME_None);
-		FactoryNodeCopy->InitializeNode(
-			CameraFactoryNode->GetUniqueID(),
-			CameraFactoryNode->GetDisplayLabel(),
-			CameraFactoryNode->GetNodeContainerType()
-		);
-
-		NodeContainer->ReplaceNode(CameraFactoryNode->GetUniqueID(), FactoryNodeCopy);
-		{
-			UInterchangeFactoryBase::FImportSceneObjectsParams ParamsCopy{CreateSceneObjectsParams};
-			ParamsCopy.FactoryNode = FactoryNodeCopy;
-
-			// Apply exclusively camera stuff to the CineCameraComponent
-			FactoryNodeCopy->CopyWithObject(CameraFactoryNode, ChildCameraComponent);
-			FactoryNodeCopy->RemoveCustomAttributesForClass(USceneComponent::StaticClass());
-			ActorHelper::ApplyAllCustomAttributes(ParamsCopy, *ChildCameraComponent);
-
-			// Apply exclusively scene component stuff to the root SceneComponent
-			FactoryNodeCopy->CopyWithObject(CameraFactoryNode, RootSceneComponent);
-			FactoryNodeCopy->RemoveCustomAttributesForClass(UCineCameraComponent::StaticClass());
-			ActorHelper::ApplyAllCustomAttributes(ParamsCopy, *RootSceneComponent);
-		}
-		NodeContainer->ReplaceNode(FactoryNodeCopy->GetUniqueID(), CameraFactoryNode);
-	}
-}
-
 UClass* UInterchangeActorFactory::GetFactoryClass() const
 {
 	return AActor::StaticClass();
 }
 
+void UInterchangeActorFactory::ExecuteResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject)
+{
+	using namespace UE::Interchange;
+
+	FImportSceneObjectsParams TempSceneObjectParmeters;
+	TempSceneObjectParmeters.FactoryNode = FactoryNode;
+	TempSceneObjectParmeters.NodeContainer = BaseNodeContainer;
+	TempSceneObjectParmeters.ReimportObject = ImportedObject;
+	
+	if (AActor* ImportedActor = ActorHelper::SpawnFactoryActor(TempSceneObjectParmeters))
+	{
+		if (UInterchangeActorFactoryNode* ActorFactoryNode = Cast<UInterchangeActorFactoryNode>(FactoryNode))
+		{
+			if (UObject* ObjectToUpdate = ProcessActor(*ImportedActor, *ActorFactoryNode, *BaseNodeContainer, TempSceneObjectParmeters))
+			{
+				if (USceneComponent* RootComponent = ImportedActor->GetRootComponent())
+				{
+					UActorComponent* ActorComponent = Cast<UActorComponent>(ObjectToUpdate);
+					if (ActorComponent)
+					{
+#if WITH_EDITOR
+						ActorComponent->PreEditChange(nullptr);
+#endif
+						ActorComponent->UnregisterComponent();
+					}
+
+					// Cache mobility value to allow application of transform
+					EComponentMobility::Type CachedMobility = RootComponent->Mobility;
+					RootComponent->SetMobility(EComponentMobility::Type::Movable);
+					
+					ApplyAllCustomAttributesToObject(TempSceneObjectParmeters, *ImportedActor, ObjectToUpdate);
+
+					// Restore mobility value
+					if (CachedMobility != EComponentMobility::Type::Movable)
+					{
+						RootComponent->SetMobility(CachedMobility);
+					}
+					
+					if (ActorComponent)
+					{
+						ActorComponent->RegisterComponent();
+#if WITH_EDITOR
+						ActorComponent->PostEditChange();
+#endif
+					}
+					
+					return;
+				}
+			}
+		}
+	}
+
+	Super::ExecuteResetObjectProperties(BaseNodeContainer, FactoryNode, ImportedObject);	
+}
+
 UObject* UInterchangeActorFactory::ImportSceneObject_GameThread(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams)
 {
 	using namespace UE::Interchange;
-	using namespace UE::InterchangeActorFactory::Private;
 
 	UInterchangeActorFactoryNode* FactoryNode = Cast<UInterchangeActorFactoryNode>(CreateSceneObjectsParams.FactoryNode);
 	if (!ensure(FactoryNode) || !CreateSceneObjectsParams.NodeContainer)
@@ -101,21 +104,7 @@ UObject* UInterchangeActorFactory::ImportSceneObject_GameThread(const UInterchan
 				EComponentMobility::Type CachedMobility = RootComponent->Mobility;
 				RootComponent->SetMobility(EComponentMobility::Type::Movable);
 
-				// Apply factory node to object(s)
-				if (FactoryNode->IsA<UInterchangePhysicalCameraFactoryNode>())
-				{
-					UCineCameraComponent* CameraComponent = Cast<UCineCameraComponent>(ObjectToUpdate);
-					ApplyAllCameraCustomAttributes(CreateSceneObjectsParams, Cast<UInterchangePhysicalCameraFactoryNode>(FactoryNode), RootComponent, CameraComponent);
-				}
-				else if (FactoryNode->IsA<UInterchangeStandardCameraFactoryNode>())
-				{
-					UCameraComponent* CameraComponent = Cast<UCameraComponent>(ObjectToUpdate);
-					ApplyAllCameraCustomAttributes(CreateSceneObjectsParams, Cast<UInterchangeStandardCameraFactoryNode>(FactoryNode), RootComponent, CameraComponent);
-				}
-				else
-				{
-					ActorHelper::ApplyAllCustomAttributes(CreateSceneObjectsParams, *ObjectToUpdate);
-				}
+				ApplyAllCustomAttributesToObject(CreateSceneObjectsParams, *SpawnedActor, ObjectToUpdate);
 
 				// Restore mobility value
 				if (CachedMobility != EComponentMobility::Type::Movable)
@@ -133,7 +122,7 @@ UObject* UInterchangeActorFactory::ImportSceneObject_GameThread(const UInterchan
 	return SpawnedActor;
 }
 
-UObject* UInterchangeActorFactory::ProcessActor(AActor& SpawnedActor, const UInterchangeActorFactoryNode& /*FactoryNode*/, const UInterchangeBaseNodeContainer& /*NodeContainer*/, const FImportSceneObjectsParams& Params)
+UObject* UInterchangeActorFactory::ProcessActor(AActor& SpawnedActor, const UInterchangeActorFactoryNode& /*FactoryNode*/, const UInterchangeBaseNodeContainer& /*NodeContainer*/, const FImportSceneObjectsParams& /*Params*/)
 {
 	return SpawnedActor.GetRootComponent();
 }
@@ -228,3 +217,9 @@ void UInterchangeActorFactory::AddUniqueLayersToWorld(UWorld* World, const TSet<
 	}
 }
 #endif
+
+void UInterchangeActorFactory::ApplyAllCustomAttributesToObject(const UInterchangeFactoryBase::FImportSceneObjectsParams& CreateSceneObjectsParams, AActor& SpawnedActor, UObject* ObjectToUpdate)
+{
+	using namespace UE::Interchange;
+	ActorHelper::ApplyAllCustomAttributes(CreateSceneObjectsParams, *ObjectToUpdate);
+}

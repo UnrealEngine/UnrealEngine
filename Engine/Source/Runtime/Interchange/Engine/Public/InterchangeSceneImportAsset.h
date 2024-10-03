@@ -72,8 +72,12 @@ public:
 	 * @param SubPathString: Optional subobject name
 	 */
 	INTERCHANGEENGINE_API const UInterchangeFactoryBaseNode* GetFactoryNode(const FString& PackageName, const FString& AssetName, const FString& SubPathString = FString()) const;
+	
+	INTERCHANGEENGINE_API const UInterchangeFactoryBaseNode* GetFactoryNode(const FSoftObjectPath& ObjectPath) const;
 
 	INTERCHANGEENGINE_API void GetSceneSoftObjectPaths(TArray<FSoftObjectPath>& SoftObjectPaths);
+
+	INTERCHANGEENGINE_API bool ContainsObject(const FSoftObjectPath& SoftObjectPath) const;
 
 private:
 

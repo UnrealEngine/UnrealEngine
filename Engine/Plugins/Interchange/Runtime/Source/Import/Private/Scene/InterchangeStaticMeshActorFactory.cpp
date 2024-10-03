@@ -127,4 +127,23 @@ UObject* UInterchangeStaticMeshActorFactory::ProcessActor(AActor& SpawnedActor, 
 	}
 
 	return nullptr;
-};
+}
+
+void UInterchangeStaticMeshActorFactory::ExecuteResetObjectProperties(const UInterchangeBaseNodeContainer* BaseNodeContainer, UInterchangeFactoryBaseNode* FactoryNode, UObject* ImportedObject)
+{
+	Super::ExecuteResetObjectProperties(BaseNodeContainer, FactoryNode, ImportedObject);
+	if (AActor* SpawnedActor = Cast<AActor>(ImportedObject))
+	{
+		if (UInterchangeMeshActorFactoryNode* MeshActorFactoryNode = Cast<UInterchangeMeshActorFactoryNode>(FactoryNode))
+		{
+			if (UMeshComponent* MeshComponent = Cast<UMeshComponent>(SpawnedActor->GetRootComponent()))
+			{
+				using namespace UE::Interchange;
+				
+				MeshComponent->EmptyOverrideMaterials();
+				ActorHelper::ApplySlotMaterialDependencies(*BaseNodeContainer, *MeshActorFactoryNode, *MeshComponent);
+			}
+		}
+	}
+}
+

@@ -8,6 +8,7 @@
 #include "InterchangeFbxAssetImportDataConverter.h"
 #include "InterchangeManager.h"
 #include "InterchangeUsdTranslatorSettingsCustomization.h"
+#include "InterchangeResetContextMenuExtender.h"
 #include "MessageLogModule.h"
 #include "Misc/App.h"
 #include "Misc/CoreDelegates.h"
@@ -150,6 +151,8 @@ void FInterchangeEditorModule::StartupModule()
 	{
 		FCoreDelegates::OnPostEngineInit.AddLambda(RegisterItems);
 	}
+
+	FInterchangeResetContextMenuExtender::SetupLevelEditorContextMenuExtender();
 }
 
 void FInterchangeEditorModule::ShutdownModule()
@@ -159,6 +162,7 @@ void FInterchangeEditorModule::ShutdownModule()
 	{
 		PropertyModule->UnregisterCustomClassLayout(TEXT("InterchangeUsdTranslatorSettings"));
 	}
+	FInterchangeResetContextMenuExtender::RemoveLevelEditorContextMenuExtender();
 }
 
 IMPLEMENT_MODULE(FInterchangeEditorModule, InterchangeEditor)

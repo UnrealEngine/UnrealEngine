@@ -21,6 +21,12 @@ namespace UE
 			return BaseNodeFactoryDependencies_BaseKey;
 		}
 
+		const FString& FFactoryBaseNodeStaticData::AttributesAppliedThroughDelegatesBaseKey()
+		{
+			static FString AttributesAppliedThroughDelegates_BaseKey = TEXT("__AttributeAppliedThroughDelegate__");
+			return AttributesAppliedThroughDelegates_BaseKey;
+		}
+
 		const FAttributeKey& FFactoryBaseNodeStaticData::ReimportStrategyFlagsKey()
 		{
 			static FAttributeKey AttributeKey(TEXT("__Reimport_Strategy_Flags_Key__"));
@@ -46,6 +52,7 @@ namespace UE
 UInterchangeFactoryBaseNode::UInterchangeFactoryBaseNode()
 {
 	FactoryDependencies.Initialize(Attributes, UE::Interchange::FFactoryBaseNodeStaticData::FactoryDependenciesBaseKey());
+	AttributesAppliedThroughDelegates.Initialize(Attributes, UE::Interchange::FFactoryBaseNodeStaticData::AttributesAppliedThroughDelegatesBaseKey());
 
 	RegisterAttribute<uint8>(UE::Interchange::FFactoryBaseNodeStaticData::ReimportStrategyFlagsKey(), static_cast<uint8>(EReimportStrategyFlags::ApplyNoProperties));
 }
@@ -299,10 +306,28 @@ void UInterchangeFactoryBaseNode::FillAllCustomAttributeFromObject(UObject* Obje
 	}
 }
 
+void UInterchangeFactoryBaseNode::RestoreAllCustomAttributeDelegates()
+{
+	TArray<FString> AttributeKeys;
+	AttributesAppliedThroughDelegates.GetItems(AttributeKeys);
+	for (const FString& Key : AttributeKeys)
+	{
+		AttributesAppliedThroughDelegatesKeySet.Add(Key);
+	}
+	
+	OnRestoreAllCustomAttributeDelegates();
+}
+
 void UInterchangeFactoryBaseNode::RemoveCustomAttributesForClass(UClass* Class)
 {
 	ApplyCustomAttributeDelegates.Remove(Class);
 	FillCustomAttributeDelegates.Remove(Class);
+}
+
+void UInterchangeFactoryBaseNode::RemoveAllCustomAttributeDelegates()
+{
+	ApplyCustomAttributeDelegates.Empty();
+	FillCustomAttributeDelegates.Empty();
 }
 
 UInterchangeFactoryBaseNode* UInterchangeFactoryBaseNode::DuplicateWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object)
@@ -351,4 +376,9 @@ bool UInterchangeFactoryBaseNode::UnsetForceNodeReimport()
 		return !Handle.IsValid();
 	}
 	return false;
+}
+
+void UInterchangeFactoryBaseNode::OnRestoreAllCustomAttributeDelegates()
+{
+	// Should be filled with appropriate attributes in the child classes.
 }

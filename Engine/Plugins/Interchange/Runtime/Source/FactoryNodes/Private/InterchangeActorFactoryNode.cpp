@@ -153,3 +153,10 @@ bool UInterchangeActorFactoryNode::RemoveTag(const FString& Tag)
 {
 	return Tags.RemoveItem(Tag);
 }
+
+void UInterchangeActorFactoryNode::OnRestoreAllCustomAttributeDelegates()
+{
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(GlobalTransform, FTransform)
+	REFILL_CUSTOM_ATTRIBUTE_APPLY_DELEGATE(LocalTransform, FTransform)
+}
+
