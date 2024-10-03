@@ -7,6 +7,7 @@
 #include "DrawDebugHelpers.h"
 #include "PoseSearch/PoseSearchDefines.h"
 #include "Math/Axis.h"
+#include "VisualLogger/VisualLogger.h"
 
 FPoseSearchQueryTrajectorySample FPoseSearchQueryTrajectorySample::Lerp(const FPoseSearchQueryTrajectorySample& Other, float Alpha) const
 {
@@ -150,6 +151,51 @@ void FPoseSearchQueryTrajectory::DebugDrawTrajectory(FAnimInstanceProxy& AnimIns
 			AnimInstanceProxy.AnimDrawDebugLine(Pos, NextPos, FColor::Black, false, -1.f, DebugThickness, SDPG_Foreground);
 		}
 	}
+}
+
+void FPoseSearchQueryTrajectory::DebugDrawTrajectory(const UObject* Owner, const FLogCategoryBase& Category, ELogVerbosity::Type Verbosity, const float DebugThickness, float HeightOffset) const
+{
+#if ENABLE_VISUAL_LOG
+
+	UWorld* World = nullptr;
+	FVisualLogEntry* CurrentEntry = nullptr;
+	if (FVisualLogger::CheckVisualLogInputInternal(Owner, Category.GetCategoryName(), Verbosity, &World, &CurrentEntry) == false)
+	{
+		return;
+	}
+
+	const FVector OffsetVector = FVector::UpVector * HeightOffset;
+
+	const int32 LastIndex = Samples.Num() - 1;
+	if (LastIndex >= 0)
+	{
+		for (int32 Index = 0; ; ++Index)
+		{
+			const FVector Pos = Samples[Index].Position + OffsetVector;
+
+			CurrentEntry->AddSphere(Pos, 1, Category.GetCategoryName(), Verbosity, FColor::Black, TEXT(""), true);
+
+			const FRotationMatrix R(FRotator(Samples[Index].Facing));
+			const FVector X = R.GetScaledAxis(EAxis::X);
+			const FVector Y = R.GetScaledAxis(EAxis::Y);
+
+			const float Scale = 12.f;
+
+			const bool IsPast = Samples[Index].AccumulatedSeconds <= 0.f;
+
+			CurrentEntry->AddSegment(Pos, Pos + X * Scale, Category.GetCategoryName(), Verbosity, IsPast ? FColor::Red : FColor::Blue, TEXT(""), DebugThickness);
+			CurrentEntry->AddSegment(Pos, Pos + Y * Scale, Category.GetCategoryName(), Verbosity, IsPast ? FColor::Orange : FColor::Turquoise, TEXT(""), DebugThickness);
+
+			if (Index == LastIndex)
+			{
+				break;
+			}
+
+			const FVector NextPos = Samples[Index + 1].Position + OffsetVector;
+			CurrentEntry->AddSegment(Pos, NextPos, Category.GetCategoryName(), Verbosity, FColor::Black, TEXT(""), DebugThickness);
+		}
+	}
+#endif // ENABLE_VISUAL_LOG
 }
 
 #endif // ENABLE_ANIM_DEBUG
