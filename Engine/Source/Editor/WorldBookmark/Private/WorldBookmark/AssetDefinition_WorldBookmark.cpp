@@ -116,6 +116,4 @@ namespace MenuExtension_Bookmark
 	});
 }
 
-
-
-
+#undef LOCTEXT_NAMESPACE
