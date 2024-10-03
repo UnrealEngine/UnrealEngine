@@ -1186,7 +1186,7 @@ bool FStateTreeCompiler::CreateStateConsiderations()
 	return bSucceeded;
 }
 
-bool FStateTreeCompiler::CreateBindingsForNodes(TConstArrayView<FStateTreeEditorNode> EditorNodes, FStateTreeIndex16 NodesBegin, TArrayView<FInstancedStruct> Instances)
+bool FStateTreeCompiler::CreateBindingsForNodes(TConstArrayView<FStateTreeEditorNode> EditorNodes, FStateTreeIndex16 NodesBegin, TArray<FInstancedStruct>& Instances)
 {
 	check(NodesBegin.IsValid());
 
