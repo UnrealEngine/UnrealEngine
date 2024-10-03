@@ -733,6 +733,11 @@ void UClusterUnionComponent::OnCreatePhysicsState()
 	if (FPhysScene_Chaos* Scene = GetChaosScene())
 	{
 		Scene->AddObject(this, PhysicsProxy);
+
+		if (BodyInstance.bNotifyRigidBodyCollision)
+		{
+			Scene->RegisterForCollisionEvents(this);
+		}
 	}
 	
 	if (bUseClusterUnionAccelerationStructure)
