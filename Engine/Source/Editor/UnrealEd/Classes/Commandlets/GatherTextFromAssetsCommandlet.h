@@ -57,6 +57,7 @@ private:
 	void ApplyFirstPassFilter(const FARFilter& InFilter, TArray<FAssetData>& InOutAssetDataArray) const;
 	bool BuildFirstPassFilter(FARFilter& InOutFilter) const;
 	bool BuildCollectionFilter(FARFilter& InOutFilter) const;
+	bool BuildPackagePathsFilter(FARFilter& InOutFilter) const;
 	bool BuildExcludeDerivedClassesFilter(FARFilter& InOutFilter) const;
 	bool PerformExcludeExactClassesFilter(TArray<FAssetData>& InOutAssetDataArray) const;
 	bool BuildExcludeExactClassesFilter(FARFilter& InOutFilter) const;

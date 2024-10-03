@@ -525,6 +525,12 @@ bool UGatherTextFromAssetsCommandlet::BuildFirstPassFilter(FARFilter& InOutFilte
 		return false;
 	}
 
+	// Filter object paths to those in IncludePathFilters, if possible
+	if (!BuildPackagePathsFilter(InOutFilter))
+	{
+		return false;
+	}
+
 	// Filter out any objects of the specified classes and their children at this point.
 	if (bShouldExcludeDerivedClasses)
 	{
@@ -533,6 +539,7 @@ bool UGatherTextFromAssetsCommandlet::BuildFirstPassFilter(FARFilter& InOutFilte
 			return false;
 		}
 	}
+
 	return true;
 }
 
@@ -552,6 +559,43 @@ bool UGatherTextFromAssetsCommandlet::BuildCollectionFilter(FARFilter& InOutFilt
 	}
 
 	return !bHasFailedToGetACollection;
+}
+
+/** Builds a filter to include assets based on the current IncludePathFilters, if those filters can be represented as an asset registry filter */
+bool UGatherTextFromAssetsCommandlet::BuildPackagePathsFilter(FARFilter& InOutFilter) const
+{
+	TArray<FName> IncludePackagePaths;
+
+	for (const FString& IncludePath : IncludePathFilters)
+	{
+		FString AbsoluteIncludePath = FPaths::ConvertRelativePathToFull(IncludePath);
+		if (FFuzzyPathMatcher::CalculatePolicyForPath(AbsoluteIncludePath) != FFuzzyPathMatcher::EPathTestPolicy::StartsWith)
+		{
+			// Not valid to use as an asset registry filter, but not an error
+			UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Skipping first pass PackagePaths filter due to complex IncludePathFilters: %s"), *IncludePath);
+			return true;
+		}
+
+		FNameBuilder IncludePackagePath;
+		AbsoluteIncludePath.LeftChopInline(1);
+		if (!FPackageName::TryConvertFilenameToLongPackageName(AbsoluteIncludePath, IncludePackagePath))
+		{
+			// Check if we're just missing the Content folder (eg, "Plugins/Foo" rather than "Plugins/Foo/Content")
+			AbsoluteIncludePath /= TEXT("Content");
+			if (!FPackageName::TryConvertFilenameToLongPackageName(AbsoluteIncludePath, IncludePackagePath))
+			{
+				// Not valid to use as an asset registry filter, but not an error
+				UE_LOG(LogGatherTextFromAssetsCommandlet, Display, TEXT("Skipping first pass PackagePaths filter due to non-content IncludePathFilters: %s"), *IncludePath);
+				return true;
+			}
+		}
+
+		IncludePackagePaths.Add(FName(IncludePackagePath));
+	}
+
+	InOutFilter.bRecursivePaths = true;
+	InOutFilter.PackagePaths.Append(MoveTemp(IncludePackagePaths));
+	return true;
 }
 
 /** Builds a filter to remove classes and derived classes of ExactClassFilter.*/
@@ -912,7 +956,13 @@ bool UGatherTextFromAssetsCommandlet::ParseCommandLineHelper(const FString& InCo
 		return false;
 	}
 
-	FGatherTextDelegates::GetAdditionalGatherPaths.Broadcast(GatherManifestHelper->GetTargetName(), IncludePathFilters, ExcludePathFilters);
+	{
+		FGatherTextContext Context;
+		Context.CommandletClass = GetClass()->GetClassPathName();
+		Context.PreferredPathType = FGatherTextContext::EPreferredPathType::Content;
+
+		FGatherTextDelegates::GetAdditionalGatherPathsForContext.Broadcast(GatherManifestHelper->GetTargetName(), Context, IncludePathFilters, ExcludePathFilters);
+	}
 
 	// Get destination path
 	if (!GetPathFromConfig(*SectionName, TEXT("DestinationPath"), DestinationPath, GatherTextConfigPath))

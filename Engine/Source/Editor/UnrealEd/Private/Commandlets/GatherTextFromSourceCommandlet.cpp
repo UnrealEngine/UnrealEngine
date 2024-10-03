@@ -316,7 +316,11 @@ void UGatherTextFromSourceCommandlet::GetFilesToProcess(const TArray<FString>& S
 
 	if (bAdditionalGatherPaths)
 	{
-		FGatherTextDelegates::GetAdditionalGatherPaths.Broadcast(GatherManifestHelper->GetTargetName(), IncludePathFilters, ExcludePathFilters);
+		FGatherTextContext Context;
+		Context.CommandletClass = GetClass()->GetClassPathName();
+		Context.PreferredPathType = FGatherTextContext::EPreferredPathType::Root;
+
+		FGatherTextDelegates::GetAdditionalGatherPathsForContext.Broadcast(GatherManifestHelper->GetTargetName(), Context, IncludePathFilters, ExcludePathFilters);
 	}
 
 	// Search in the root folder for each of the wildcard filters specified and build a list of files

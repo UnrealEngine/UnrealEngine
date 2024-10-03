@@ -19,6 +19,7 @@
 DEFINE_LOG_CATEGORY_STATIC(LogGatherTextCommandletBase, Log, All);
 
 FGatherTextDelegates::FGetAdditionalGatherPaths FGatherTextDelegates::GetAdditionalGatherPaths;
+FGatherTextDelegates::FGetAdditionalGatherPathsForContext FGatherTextDelegates::GetAdditionalGatherPathsForContext;
 
 //////////////////////////////////////////////////////////////////////////
 //UGatherTextCommandletBase
@@ -34,6 +35,15 @@ UGatherTextCommandletBase::UGatherTextCommandletBase(const FObjectInitializer& O
 	: Super(ObjectInitializer)
 {
 	ShowErrorCount = false;
+
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		// Wrapper to call the older GetAdditionalGatherPaths callback
+		FGatherTextDelegates::GetAdditionalGatherPathsForContext.AddStatic([](const FString& InLocalizationTargetName, const FGatherTextContext& InContext, TArray<FString>& InOutIncludePathFilters, TArray<FString>& InOutExcludePathFilters)
+		{
+			FGatherTextDelegates::GetAdditionalGatherPaths.Broadcast(InLocalizationTargetName, InOutIncludePathFilters, InOutExcludePathFilters);
+		});
+	}
 }
 
 void UGatherTextCommandletBase::Initialize( const TSharedRef< FLocTextHelper >& InGatherManifestHelper, const TSharedPtr< FLocalizationSCC >& InSourceControlInfo )
@@ -180,18 +190,8 @@ const FString& UGatherTextCommandletBase::GetProjectBasePath()
 FFuzzyPathMatcher::FFuzzyPath::FFuzzyPath(FString InPathFilter, const EPathType InPathType)
 	: PathFilter(MoveTemp(InPathFilter))
 	, PathType(InPathType)
-	, PathTestPolicy(EPathTestPolicy::MatchesWildcard)
+	, PathTestPolicy(FFuzzyPathMatcher::CalculatePolicyForPath(PathFilter))
 {
-	const int32 PathLastIndex = PathFilter.Len() - 1;
-	bool bEndsWithWildcard = PathFilter[PathLastIndex] == TEXT('*');
-	// If we know we end with a * but searching from the front, the index of the first * is not the end of the string, there's more than 1 *
-	int32 FirstAsteriskIndex = INDEX_NONE;
-	PathFilter.FindChar(TEXT('*'), FirstAsteriskIndex);
-	bool bOnlyContainsOneWildcard = FirstAsteriskIndex == PathLastIndex;
-	if (bEndsWithWildcard && bOnlyContainsOneWildcard)
-	{
-		PathTestPolicy = EPathTestPolicy::StartsWith;
-	}
 }
 
 FFuzzyPathMatcher::FFuzzyPathMatcher(const TArray<FString>& InIncludePathFilters, const TArray<FString>& InExcludePathFilters)
@@ -274,4 +274,17 @@ FFuzzyPathMatcher::EPathMatch FFuzzyPathMatcher::TestPath(const FString& InPathT
 	}
 
 	return EPathMatch::NoMatch;
+}
+
+FFuzzyPathMatcher::EPathTestPolicy FFuzzyPathMatcher::CalculatePolicyForPath(const FString& InPath)
+{
+	// We can perform a StartsWith policy if there's a single * at the end of the string
+	// FindChar looks from the start of the string, so if we find the match at the last character then we know there's a single *
+	int32 FirstAsteriskIndex = INDEX_NONE;
+	InPath.FindChar(TEXT('*'), FirstAsteriskIndex);
+
+	bool bHasSingleWildcardAtEnd = FirstAsteriskIndex == InPath.Len() - 1;
+	return bHasSingleWildcardAtEnd
+		? EPathTestPolicy::StartsWith
+		: EPathTestPolicy::MatchesWildcard;
 }
