@@ -1736,7 +1736,7 @@ bool UControlPointMeshComponent::IsRelevantForSplinePartitioning() const
 
 bool UControlPointMeshComponent::IsEditorOnly() const
 {
-	if (!IsRelevantForSplinePartitioning())
+	if (Super::IsEditorOnly())
 	{
 		return true;
 	}
@@ -1745,7 +1745,8 @@ bool UControlPointMeshComponent::IsEditorOnly() const
 	ALandscapeSplineActor* SplineActor = Cast<ALandscapeSplineActor>(GetOwner());
 	if (SplineActor && SplineActor->HasGeneratedLandscapeSplineMeshesActors())
 	{
-		return true;
+		// Treat as editor only if the component was included in the spline partitioning
+		return IsRelevantForSplinePartitioning();
 	}
 
 	return false;
