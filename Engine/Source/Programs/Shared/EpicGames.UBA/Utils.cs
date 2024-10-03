@@ -25,7 +25,7 @@ namespace EpicGames.UBA
 		/// </summary>
 		/// <returns>enumerable of disallowed paths</returns>
 		public static IEnumerable<string> DisallowedPaths() => s_disallowedPaths;
-		static readonly SortedSet<string> s_disallowedPaths = new();
+		static readonly SortedSet<string> s_disallowedPaths = [];
 
 		/// <summary>
 		/// Registers a path that is not allowed to be transferred over the network for UBA remote agents.

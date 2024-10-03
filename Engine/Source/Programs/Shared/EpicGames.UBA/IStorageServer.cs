@@ -1,46 +1,37 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.UBA.Impl;
+
 namespace EpicGames.UBA
 {
 	/// <summary>
 	/// Information needed to create a storage server
 	/// </summary>
-	public readonly struct StorageServerCreateInfo
+	/// <param name="rootDirectory">The root directory for the storage</param>
+	/// <param name="capacityBytes">The capacity of the storage in bytes</param>
+	/// <param name="storeCompressed">If the storage should be stored as compressed</param>
+	/// <param name="zone">The geographical zone this machine belongs to. Can be empty</param>
+	public readonly struct StorageServerCreateInfo(string rootDirectory, ulong capacityBytes, bool storeCompressed, string zone)
 	{
 		/// <summary>
 		/// The root directory for the storage
 		/// </summary>
-		public string RootDirectory { get; init; }
+		public string RootDirectory { get; } = rootDirectory;
 
 		/// <summary>
 		/// The capacity of the storage in bytes
 		/// </summary>
-		public ulong CapacityBytes { get; init; }
+		public ulong CapacityBytes { get; } = capacityBytes;
 
 		/// <summary>
 		/// If the storage should be stored as compressed
 		/// </summary>
-		public bool StoreCompressed { get; init; }
+		public bool StoreCompressed { get; } = storeCompressed;
 
 		/// <summary>
 		/// The geographical zone this machine belongs to. Can be empty
 		/// </summary>
-		public string Zone { get; init; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="rootDirectory">The root directory for the storage</param>
-		/// <param name="capacityBytes">The capacity of the storage in bytes</param>
-		/// <param name="storeCompressed">If the storage should be stored as compressed</param>
-		/// <param name="zone">The geographical zone this machine belongs to. Can be empty</param>
-		public StorageServerCreateInfo(string rootDirectory, ulong capacityBytes, bool storeCompressed, string zone)
-		{
-			RootDirectory = rootDirectory;
-			CapacityBytes = capacityBytes;
-			StoreCompressed = storeCompressed;
-			Zone = zone;
-		}
+		public string Zone { get; } = zone;
 	}
 
 	/// <summary>
@@ -49,7 +40,7 @@ namespace EpicGames.UBA
 	public interface IStorageServer : IBaseInterface
 	{
 		/// <summary>
-		/// Save tge content addressabale storage table
+		/// Save tge content addressable storage table
 		/// </summary>
 		public abstract void SaveCasTable();
 

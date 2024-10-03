@@ -38,11 +38,11 @@ namespace EpicGames.UBA
 			_running = 1;
 			_logQueueLock = new object();
 			_processLogQueue = new EventWaitHandle(false, EventResetMode.AutoReset);
-			_logQueue = new List<Action>();
+			_logQueue = [];
 			_token = new CancellationToken();
 			_logTask = Task.Factory.StartNew(() =>
 			{
-				List<Action> logQueue2 = new();
+				List<Action> logQueue2 = [];
 				while (Interlocked.Read(ref _running) == 1)
 				{
 					_processLogQueue.WaitOne();

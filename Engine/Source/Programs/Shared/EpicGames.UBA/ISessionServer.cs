@@ -1,90 +1,74 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using EpicGames.UBA.Impl;
 
 namespace EpicGames.UBA
 {
 	/// <summary>
 	/// Information needed to create a session server
 	/// </summary>
-	public readonly struct SessionServerCreateInfo
+	/// <param name="rootDirectory">Root directory to store content addressable data</param>
+	/// <param name="traceOutputFile">Path to a trace file that records the build</param>
+	/// <param name="disableCustomAllocator">If the custom allocator should be disabled</param>
+	/// <param name="launchVisualizer">If the visualizer should be launched</param>
+	/// <param name="resetCas">If the content addressable storage should be reset</param>
+	/// <param name="writeToDisk">If intermediate/output files should be written to disk</param>
+	/// <param name="detailedTrace">More detailed trace information</param>
+	/// <param name="allowWaitOnMem">Wait for memory before starting new processes</param>
+	/// <param name="allowKillOnMem">Kill processes when close to run out of memory</param>
+	/// <param name="storeObjFilesCompressed">Store .obj files compressed on disk</param>
+	public readonly struct SessionServerCreateInfo(string rootDirectory, string traceOutputFile, bool disableCustomAllocator, bool launchVisualizer, bool resetCas, bool writeToDisk, bool detailedTrace, bool allowWaitOnMem, bool allowKillOnMem, bool storeObjFilesCompressed)
 	{
 		/// <summary>
 		/// Root directory to store content addressable data
 		/// </summary>
-		public string RootDirectory { get; init; }
+		public string RootDirectory { get; } = rootDirectory;
 
 		/// <summary>
 		/// Path to a trace file that records the build
 		/// </summary>
-		public string TraceOutputFile { get; init; }
+		public string TraceOutputFile { get; } = traceOutputFile;
 
 		/// <summary>
 		/// If the custom allocator should be disabled
 		/// </summary>
-		public bool DisableCustomAllocator { get; init; }
+		public bool DisableCustomAllocator { get; } = disableCustomAllocator;
 
 		/// <summary>
 		/// If the visualizer should be launched
 		/// </summary>
-		public bool LaunchVisualizer { get; init; }
+		public bool LaunchVisualizer { get; } = launchVisualizer;
 
 		/// <summary>
 		/// If the content addressable storage should be reset
 		/// </summary>
-		public bool ResetCas { get; init; }
+		public bool ResetCas { get; } = resetCas;
 
 		/// <summary>
 		/// If intermediate/output files should be written to disk
 		/// </summary>
-		public bool WriteToDisk { get; init; }
+		public bool WriteToDisk { get; } = writeToDisk;
 
 		/// <summary>
 		/// More detailed trace information
 		/// </summary>
-		public bool DetailedTrace { get; init; }
+		public bool DetailedTrace { get; } = detailedTrace;
 
 		/// <summary>
 		/// Wait for memory before starting new processes
 		/// </summary>
-		public bool AllowWaitOnMem { get; init; }
+		public bool AllowWaitOnMem { get; } = allowWaitOnMem;
 
 		/// <summary>
 		/// Kill processes when close to run out of memory
 		/// </summary>
-		public bool AllowKillOnMem { get; init; }
+		public bool AllowKillOnMem { get; } = allowKillOnMem;
 
 		/// <summary>
 		/// Store .obj files compressed on disk
 		/// </summary>
-		public bool StoreObjFilesCompressed { get; init; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="rootDirectory">Root directory to store content addressable data</param>
-		/// <param name="traceOutputFile">Path to a trace file that records the build</param>
-		/// <param name="disableCustomAllocator">If the custom allocator should be disabled</param>
-		/// <param name="launchVisualizer">If the visualizer should be launched</param>
-		/// <param name="resetCas">If the content addressable storage should be reset</param>
-		/// <param name="writeToDisk">If intermediate/output files should be written to disk</param>
-		/// <param name="detailedTrace">More detailed trace information</param>
-		/// <param name="allowWaitOnMem">Wait for memory before starting new processes</param>
-		/// <param name="allowKillOnMem">Kill processes when close to run out of memory</param>
-		/// <param name="storeObjFilesCompressed">Store .obj files compressed on disk</param>
-		public SessionServerCreateInfo(string rootDirectory, string traceOutputFile, bool disableCustomAllocator, bool launchVisualizer, bool resetCas, bool writeToDisk, bool detailedTrace, bool allowWaitOnMem, bool allowKillOnMem, bool storeObjFilesCompressed)
-		{
-			RootDirectory = rootDirectory;
-			TraceOutputFile = traceOutputFile;
-			DisableCustomAllocator = disableCustomAllocator;
-			LaunchVisualizer = launchVisualizer;
-			ResetCas = resetCas;
-			WriteToDisk = writeToDisk;
-			DetailedTrace = detailedTrace;
-			AllowWaitOnMem = allowWaitOnMem;
-			AllowKillOnMem = allowKillOnMem;
-			StoreObjFilesCompressed = storeObjFilesCompressed;
-		}
+		public bool StoreObjFilesCompressed { get; } = storeObjFilesCompressed;
 	}
 
 	/// <summary>
@@ -116,21 +100,14 @@ namespace EpicGames.UBA
 	/// <summary>
 	/// Event args for remote process returned event
 	/// </summary>
-	public class RemoteProcessReturnedEventArgs : EventArgs
+	/// <param name="process">The process being returned</param>
+	public class RemoteProcessReturnedEventArgs(IProcess process) : EventArgs
 	{
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="process">The process being returned</param>
-		public RemoteProcessReturnedEventArgs(IProcess process)
-		{
-			Process = process;
-		}
 
 		/// <summary>
 		/// The remote process that was returned
 		/// </summary>
-		public IProcess Process { get; init; }
+		public IProcess Process { get; } = process;
 	}
 
 	/// <summary>

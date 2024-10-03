@@ -2,7 +2,7 @@
 
 using System.Runtime.InteropServices;
 
-namespace EpicGames.UBA
+namespace EpicGames.UBA.Impl
 {
 	internal class ConfigImpl : IConfig
 	{

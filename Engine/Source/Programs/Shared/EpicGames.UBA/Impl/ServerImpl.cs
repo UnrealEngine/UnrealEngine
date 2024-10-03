@@ -3,32 +3,32 @@
 using System;
 using System.Runtime.InteropServices;
 
-namespace EpicGames.UBA
+namespace EpicGames.UBA.Impl
 {
 	internal class ServerImpl : IServer
 	{
-		IntPtr _handle = IntPtr.Zero;
+		nint _handle = IntPtr.Zero;
 		readonly ILogger _logger;
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern IntPtr NetworkServer_Create(IntPtr logger, int workerCount, int sendSize, int receiveTimeoutSeconds, bool useQuic);
+		static extern nint NetworkServer_Create(nint logger, int workerCount, int sendSize, int receiveTimeoutSeconds, bool useQuic);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void NetworkServer_Destroy(IntPtr server);
+		static extern void NetworkServer_Destroy(nint server);
 
 		// Server Imports
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern bool NetworkServer_StartListen(IntPtr server, int port, string ip, string crypto);
+		static extern bool NetworkServer_StartListen(nint server, int port, string ip, string crypto);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern bool NetworkServer_AddClient(IntPtr server, string ip, int port, string crypto);
+		static extern bool NetworkServer_AddClient(nint server, string ip, int port, string crypto);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern bool NetworkServer_AddNamedConnection(IntPtr server, string name);
+		static extern bool NetworkServer_AddNamedConnection(nint server, string name);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern bool NetworkServer_Stop(IntPtr server);
+		static extern bool NetworkServer_Stop(nint server);
 
 		const int DEFAULT_PORT = 1345;
 		#endregion
@@ -65,7 +65,7 @@ namespace EpicGames.UBA
 
 		#region IServer
 		/// <inheritdoc/>
-		public IntPtr GetHandle() => _handle;
+		public nint GetHandle() => _handle;
 
 		/// <inheritdoc/>
 		public bool StartServer(string ip = "", int port = -1, string crypto = "") => NetworkServer_StartListen(_handle, port > 0 ? port : DEFAULT_PORT, ip, crypto);

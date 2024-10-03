@@ -4,25 +4,25 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
-namespace EpicGames.UBA
+namespace EpicGames.UBA.Impl
 {
 	internal class RootPathsImpl : IRootPaths
 	{
-		IntPtr _handle = IntPtr.Zero;
+		nint _handle = IntPtr.Zero;
 		readonly ILogger _logger;
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern IntPtr RootPaths_Create(IntPtr logWriter);
+		static extern nint RootPaths_Create(nint logWriter);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void RootPaths_Destroy(IntPtr rootPaths);
+		static extern void RootPaths_Destroy(nint rootPaths);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern bool RootPaths_RegisterRoot(IntPtr rootPaths, string root, bool includeInKey, byte id);
+		static extern bool RootPaths_RegisterRoot(nint rootPaths, string root, bool includeInKey, byte id);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern bool RootPaths_RegisterSystemRoots(IntPtr rootPaths, byte id);
+		static extern bool RootPaths_RegisterSystemRoots(nint rootPaths, byte id);
 		#endregion
 
 		#region IDisposable
@@ -64,49 +64,49 @@ namespace EpicGames.UBA
 			return RootPaths_RegisterSystemRoots(_handle, startId);
 		}
 
-		public IntPtr GetHandle() => _handle;
+		public nint GetHandle() => _handle;
 	}
 
 	internal class CacheClientImpl : ICacheClient
 	{
-		IntPtr _handle = IntPtr.Zero;
+		nint _handle = IntPtr.Zero;
 		readonly ISessionServer _sessionServer;
 
-		public delegate void ExitCallback(IntPtr userData, IntPtr handle);
+		public delegate void ExitCallback(nint userData, nint handle);
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern IntPtr ProcessStartInfo_Create(string application, string arguments, string workingDir, string description, uint priorityClass, ulong outputStatsThresholdMs, bool trackInputs, string logFile, ExitCallback? exit);
+		static extern nint ProcessStartInfo_Create(string application, string arguments, string workingDir, string description, uint priorityClass, ulong outputStatsThresholdMs, bool trackInputs, string logFile, ExitCallback? exit);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void ProcessStartInfo_Destroy(IntPtr server);
+		static extern void ProcessStartInfo_Destroy(nint server);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern IntPtr CacheClient_Create(IntPtr session, bool reportMissReason, string crypto);
+		static extern nint CacheClient_Create(nint session, bool reportMissReason, string crypto);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern bool CacheClient_Connect(IntPtr cacheClient, string host, int port);
+		static extern bool CacheClient_Connect(nint cacheClient, string host, int port);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern bool CacheClient_WriteToCache(IntPtr cacheClient, IntPtr rootPaths, uint bucket, IntPtr info, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize);
+		static extern bool CacheClient_WriteToCache(nint cacheClient, nint rootPaths, uint bucket, nint info, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern IntPtr CacheClient_FetchFromCache2(IntPtr cacheClient, IntPtr rootPaths, uint bucket, IntPtr info);
+		static extern nint CacheClient_FetchFromCache2(nint cacheClient, nint rootPaths, uint bucket, nint info);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern IntPtr CacheResult_GetLogLine(IntPtr result, uint index);
+		static extern nint CacheResult_GetLogLine(nint result, uint index);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern uint CacheResult_GetLogLineType(IntPtr result, uint index);
+		static extern uint CacheResult_GetLogLineType(nint result, uint index);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void CacheResult_Delete(IntPtr result);
+		static extern void CacheResult_Delete(nint result);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void CacheClient_RequestServerShutdown(IntPtr cacheClient, string reason);
+		static extern void CacheClient_RequestServerShutdown(nint cacheClient, string reason);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void CacheClient_Destroy(IntPtr cacheClient);
+		static extern void CacheClient_Destroy(nint cacheClient);
 		#endregion
 
 		#region IDisposable
@@ -150,22 +150,22 @@ namespace EpicGames.UBA
 
 		public FetchFromCacheResult FetchFromCache(IRootPaths rootPaths, uint bucket, ProcessStartInfo info)
 		{
-			IntPtr si = ProcessStartInfo_Create(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.OutputStatsThresholdMs, info.TrackInputs, info.LogFile ?? String.Empty, null);
-			IntPtr result = CacheClient_FetchFromCache2(_handle, rootPaths.GetHandle(), bucket, si);
+			nint si = ProcessStartInfo_Create(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.OutputStatsThresholdMs, info.TrackInputs, info.LogFile ?? String.Empty, null);
+			nint result = CacheClient_FetchFromCache2(_handle, rootPaths.GetHandle(), bucket, si);
 			ProcessStartInfo_Destroy(si);
 
 			if (result == IntPtr.Zero)
 			{
-				return new FetchFromCacheResult(false, new List<string>());
+				return new FetchFromCacheResult(false, []);
 			}
 
 			string? line = Marshal.PtrToStringAuto(CacheResult_GetLogLine(result, 0));
 			if (line == null)
 			{
-				return new FetchFromCacheResult(true, new List<string>());
+				return new FetchFromCacheResult(true, []);
 			}
 
-			List<string> logLines = new();
+			List<string> logLines = [];
 			while (line != null)
 			{
 				logLines.Add(line);
@@ -180,6 +180,6 @@ namespace EpicGames.UBA
 			CacheClient_RequestServerShutdown(_handle, reason);
 		}
 
-		public IntPtr GetHandle() => _handle;
+		public nint GetHandle() => _handle;
 	}
 }

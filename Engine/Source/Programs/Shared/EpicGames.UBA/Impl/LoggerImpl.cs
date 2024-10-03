@@ -4,15 +4,15 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Runtime.InteropServices;
 
-namespace EpicGames.UBA
+namespace EpicGames.UBA.Impl
 {
 	internal class LoggerImpl : ILogger
 	{
 		delegate void BeginScopeCallback();
 		delegate void EndScopeCallback();
-		delegate void LogCallback(LogEntryType type, IntPtr str, uint len);
+		delegate void LogCallback(LogEntryType type, nint str, uint len);
 
-		IntPtr _handle = IntPtr.Zero;
+		nint _handle = IntPtr.Zero;
 		readonly Microsoft.Extensions.Logging.ILogger _logger;
 		readonly BeginScopeCallback _beginScopeCallbackDelegate;
 		readonly EndScopeCallback _endScopeCallbackDelegate;
@@ -20,13 +20,13 @@ namespace EpicGames.UBA
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern IntPtr GetDefaultLogWriter();
+		static extern nint GetDefaultLogWriter();
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern IntPtr CreateCallbackLogWriter(BeginScopeCallback begin, EndScopeCallback end, LogCallback log);
+		static extern nint CreateCallbackLogWriter(BeginScopeCallback begin, EndScopeCallback end, LogCallback log);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void DestroyCallbackLogWriter(IntPtr logger);
+		static extern void DestroyCallbackLogWriter(nint logger);
 		#endregion
 
 		public LoggerImpl(Microsoft.Extensions.Logging.ILogger logger)
@@ -63,7 +63,7 @@ namespace EpicGames.UBA
 
 		#region ILogger
 
-		public IntPtr GetHandle() => _handle;
+		public nint GetHandle() => _handle;
 
 		public void BeginScope()
 		{
@@ -86,6 +86,6 @@ namespace EpicGames.UBA
 		}
 		#endregion
 
-		void Log(LogEntryType type, IntPtr ptr, uint len) => Log(type, Marshal.PtrToStringAuto(ptr, (int)len) ?? String.Empty);
+		void Log(LogEntryType type, nint ptr, uint len) => Log(type, Marshal.PtrToStringAuto(ptr, (int)len) ?? String.Empty);
 	}
 }

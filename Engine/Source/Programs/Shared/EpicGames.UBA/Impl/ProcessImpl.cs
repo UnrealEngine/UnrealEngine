@@ -5,21 +5,21 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-namespace EpicGames.UBA
+namespace EpicGames.UBA.Impl
 {
 	internal class ProcessStartInfoImpl : IProcessStartInfo
 	{
-		IntPtr _handle = IntPtr.Zero;
-		public delegate void ExitCallback(IntPtr userData, IntPtr handle);
+		nint _handle = IntPtr.Zero;
+		public delegate void ExitCallback(nint userData, nint handle);
 		public event ExitCallback? ExitCallbackDelegate;
 		public ProcessImpl? Process { get; set; }
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern IntPtr ProcessStartInfo_Create(string application, string arguments, string workingDir, string description, uint priorityClass, ulong outputStatsThresholdMs, bool trackInputs, string logFile, ExitCallback? exit);
+		static extern nint ProcessStartInfo_Create(string application, string arguments, string workingDir, string description, uint priorityClass, ulong outputStatsThresholdMs, bool trackInputs, string logFile, ExitCallback? exit);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void ProcessStartInfo_Destroy(IntPtr server);
+		static extern void ProcessStartInfo_Destroy(nint server);
 		#endregion
 
 		public ProcessStartInfoImpl(ProcessStartInfo info, bool needCallback)
@@ -29,10 +29,10 @@ namespace EpicGames.UBA
 				ExitCallbackDelegate = RaiseExited;
 			}
 
-			_handle = ProcessStartInfo_Create(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.OutputStatsThresholdMs, info.TrackInputs, info.LogFile?? String.Empty, ExitCallbackDelegate);
+			_handle = ProcessStartInfo_Create(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.OutputStatsThresholdMs, info.TrackInputs, info.LogFile ?? String.Empty, ExitCallbackDelegate);
 		}
 
-		void RaiseExited(IntPtr userData, IntPtr handle)
+		void RaiseExited(nint userData, nint handle)
 		{
 			while (Process == null)
 			{
@@ -66,43 +66,43 @@ namespace EpicGames.UBA
 		#endregion
 
 		#region IProcessStartInfo
-		public IntPtr GetHandle() => _handle;
+		public nint GetHandle() => _handle;
 		#endregion
 	}
 
 	internal class ProcessImpl : IProcess
 	{
-		IntPtr _handle = IntPtr.Zero;
+		nint _handle = IntPtr.Zero;
 		[System.Diagnostics.CodeAnalysis.SuppressMessage("CodeQuality", "IDE0052:Remove unread private members", Justification = "maintain unmanaged reference")]
 		readonly IProcessStartInfo _processStartInfo;
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern uint ProcessHandle_GetExitCode(IntPtr process);
+		static extern uint ProcessHandle_GetExitCode(nint process);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern IntPtr ProcessHandle_GetExecutingHost(IntPtr process);
+		static extern nint ProcessHandle_GetExecutingHost(nint process);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern IntPtr ProcessHandle_GetLogLine(IntPtr process, uint index);
+		static extern nint ProcessHandle_GetLogLine(nint process, uint index);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern ulong ProcessHandle_GetTotalProcessorTime(IntPtr process);
+		static extern ulong ProcessHandle_GetTotalProcessorTime(nint process);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern ulong ProcessHandle_GetTotalWallTime(IntPtr process);
+		static extern ulong ProcessHandle_GetTotalWallTime(nint process);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern ulong ProcessHandle_GetHash(IntPtr process);
+		static extern ulong ProcessHandle_GetHash(nint process);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void ProcessHandle_Cancel(IntPtr process, bool terminate);
+		static extern void ProcessHandle_Cancel(nint process, bool terminate);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void DestroyProcessHandle(IntPtr process);
+		static extern void DestroyProcessHandle(nint process);
 		#endregion
 
-		public ProcessImpl(IntPtr handle, IProcessStartInfo info, IProcess.ExitedEventHandler? exitedEventHandler, object? userData)
+		public ProcessImpl(nint handle, IProcessStartInfo info, IProcess.ExitedEventHandler? exitedEventHandler, object? userData)
 		{
 			_handle = handle;
 			_processStartInfo = info;
@@ -138,7 +138,7 @@ namespace EpicGames.UBA
 		#endregion
 
 		#region IServer
-		public IntPtr GetHandle() => _handle;
+		public nint GetHandle() => _handle;
 		public event IProcess.ExitedEventHandler? Exited;
 
 		public int ExitCode => (int)ProcessHandle_GetExitCode(_handle);
@@ -149,7 +149,7 @@ namespace EpicGames.UBA
 		{
 			get
 			{
-				List<string> logLines = new();
+				List<string> logLines = [];
 				string? line = Marshal.PtrToStringAuto(ProcessHandle_GetLogLine(_handle, 0));
 				while (line != null)
 				{
@@ -166,7 +166,7 @@ namespace EpicGames.UBA
 
 		public ulong Hash => ProcessHandle_GetHash(_handle);
 
-		public object? UserData { get; init; }
+		public object? UserData { get; }
 
 		public void Cancel(bool terminate) => ProcessHandle_Cancel(_handle, terminate);
 		#endregion
