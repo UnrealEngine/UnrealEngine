@@ -259,8 +259,8 @@ namespace UnrealGameSync
 		private bool _showReviewerColumn = true;
 		private bool _showPreflightColumn = true;
 
-		private ISet<string> _reviewTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-		private ISet<string> _preflightTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		private readonly ISet<string> _reviewTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		private readonly ISet<string> _preflightTags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 		WorkspaceUpdateCallback? _updateCallback;
 
@@ -1485,15 +1485,14 @@ namespace UnrealGameSync
 
 							if (String.IsNullOrWhiteSpace(columns[ReviewerColumn.Index]))
 							{
-								columns[ReviewerColumn.Index] = line.Replace($"{reviewTag} ", String.Empty);
+								columns[ReviewerColumn.Index] = line.Replace($"{reviewTag} ", String.Empty, StringComparison.InvariantCulture);
 							}
 							else
 							{
-								columns[ReviewerColumn.Index] += ", " + line.Replace($"{reviewTag} ", String.Empty);
+								columns[ReviewerColumn.Index] += ", " + line.Replace($"{reviewTag} ", String.Empty, StringComparison.InvariantCulture);
 							}
 						}
 					}
-
 
 					if (_showPreflightColumn)
 					{
@@ -5292,7 +5291,6 @@ namespace UnrealGameSync
 				}
 			}
 		}
-
 
 		private void BuildListContextMenu_AddStar_Click(object sender, EventArgs e)
 		{
