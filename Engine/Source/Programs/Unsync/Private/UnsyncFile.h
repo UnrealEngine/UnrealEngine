@@ -516,6 +516,7 @@ std::filesystem::directory_iterator DirectoryScan(const FPath& Path);
 
 uint64 ToWindowsFileTime(const std::filesystem::file_time_type& T);
 std::filesystem::file_time_type FromWindowsFileTime(uint64 Ticks);
+std::chrono::system_clock::time_point SystemTimeFromFileTime(std::filesystem::file_time_type FileTime);
 
 struct FSyncFilter;
 FFileAttributeCache CreateFileAttributeCache(const FPath& Root, const FSyncFilter* SyncFilter = nullptr);
@@ -528,5 +529,8 @@ FPath MakeExtendedAbsolutePath(const FPath& InAbsolutePath);
 // Removes `\\?\` or `\\?\UNC\` prefix from a given path.
 // Returns original path on non-Windows.
 FPath RemoveExtendedPathPrefix(const FPath& InPath);
+
+using FPathFilterCallback = std::function<bool(const FPath& Path)>;
+void DeleteOldFilesInDirectory(const FPath& Path, uint32 MaxFilesToKeep, bool bAllowInDryRun = false, const FPathFilterCallback& Filter = {});
 
 }  // namespace unsync

@@ -1712,4 +1712,77 @@ TestPathUtil()
 #endif // UNSYNC_PLATFORM_WINDOWS
 }
 
+void
+DeleteOldFilesInDirectory(const FPath& Path, uint32 MaxFilesToKeep, bool bAllowInDryRun, const FPathFilterCallback& Filter)
+{
+	struct FEntry
+	{
+		FPath  Path;
+		uint64 Mtime;
+	};
+
+	std::vector<FEntry> Entries;
+
+	FPath ExtendedPath = MakeExtendedAbsolutePath(Path);
+	for (const std::filesystem::directory_entry& It : std::filesystem::directory_iterator(ExtendedPath))
+	{
+		if (Filter && !Filter(It.path()))
+		{
+			continue;
+		}
+
+		if (It.is_regular_file())
+		{
+			FEntry Entry;
+			Entry.Mtime = ToWindowsFileTime(It.last_write_time());
+			Entry.Path	= It.path();
+			Entries.push_back(Entry);
+		}
+	}
+
+	// reverse sort
+	std::sort(Entries.begin(), Entries.end(), [](const FEntry& A, const FEntry& B) { return A.Mtime > B.Mtime; });
+
+	while (Entries.size() > MaxFilesToKeep)
+	{
+		const FEntry& Oldest = Entries.back();
+
+		std::wstring PathStr = RemoveExtendedPathPrefix(Oldest.Path).wstring();
+
+		if (GDryRun && !bAllowInDryRun)
+		{
+			UNSYNC_VERBOSE(L"Deleting '%ls'(skipped due to dry run mode)", PathStr.c_str());
+		}
+		else
+		{
+			UNSYNC_VERBOSE(L"Deleting '%ls'", PathStr.c_str());
+			std::error_code ErrorCode = {};
+			FileRemove(Oldest.Path, ErrorCode);
+		}
+
+		Entries.pop_back();
+	}
+}
+
+std::chrono::system_clock::time_point
+SystemTimeFromFileTime(std::filesystem::file_time_type FileTime)
+{
+#if 0 // TODO: use clock_cast() when it's supported in all target compilers
+
+	return std::chrono::clock_cast<std::chrono::system_clock>(FileTime);
+
+#else
+
+#if UNSYNC_PLATFORM_WINDOWS
+	std::chrono::seconds Offset(SECONDS_BETWEEN_WINDOWS_AND_UNIX);
+#else // UNSYNC_PLATFORM_WINDOWS
+	std::chrono::seconds Offset(0);
+#endif // UNSYNC_PLATFORM_WINDOWS
+
+	std::chrono::duration SinceEpoch = FileTime.time_since_epoch() - Offset;
+	return std::chrono::system_clock::time_point(std::chrono::duration_cast<std::chrono::system_clock::duration>(SinceEpoch));
+
+#endif // 0
+}
+
 }  // namespace unsync
