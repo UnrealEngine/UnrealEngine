@@ -6,7 +6,7 @@
 
 #if WITH_EDITOR
 
-#include "MaterialXCore/Node.h"
+#include "MaterialXCore/Document.h"
 #include "Misc/TVariant.h"
 #include "MaterialX/InterchangeMaterialXDefinitions.h"
 
