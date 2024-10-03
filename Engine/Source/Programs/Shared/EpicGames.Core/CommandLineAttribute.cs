@@ -52,7 +52,7 @@ namespace EpicGames.Core
 
 			if(prefix != null)
 			{
-				if(!prefix.StartsWith("-", StringComparison.Ordinal))
+				if(!prefix.StartsWith('-'))
 				{
 					throw new Exception("Command-line arguments must begin with a '-' character");
 				}

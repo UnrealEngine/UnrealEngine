@@ -117,7 +117,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static void PrintTable(List<KeyValuePair<string, string>> items, int indent, int minFirstColumnWidth)
 		{
-			List<string> lines = new List<string>();
+			List<string> lines = [];
 			FormatTable(items, indent, minFirstColumnWidth, WindowWidth - 1, lines);
 
 			foreach (string line in lines)
@@ -136,7 +136,7 @@ namespace EpicGames.Core
 		/// <param name="logger"></param>
 		public static void PrintTable(List<KeyValuePair<string, string>> items, int indent, int minFirstColumnWidth, int maxWidth, ILogger logger)
 		{
-			List<string> lines = new List<string>();
+			List<string> lines = [];
 			FormatTable(items, indent, minFirstColumnWidth, maxWidth, lines);
 
 			foreach (string line in lines)

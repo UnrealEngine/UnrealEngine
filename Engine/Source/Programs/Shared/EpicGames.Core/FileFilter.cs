@@ -44,7 +44,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Terminating nodes for each rule added to the filter
 		/// </summary>
-		readonly List<FileFilterNode> _rules = new List<FileFilterNode>();
+		readonly List<FileFilterNode> _rules = [];
 
 		/// <summary>
 		/// Default constructor
@@ -90,7 +90,7 @@ namespace EpicGames.Core
 		/// <param name="rule">Pattern to match. See CreateRegex() for details.</param>
 		public void AddRule(string rule)
 		{
-			if (rule.StartsWith("-", StringComparison.Ordinal))
+			if (rule.StartsWith('-'))
 			{
 				Exclude(rule.Substring(1).TrimStart());
 			}
@@ -108,7 +108,7 @@ namespace EpicGames.Core
 		public void AddRule(string rule, params string[] allowTags)
 		{
 			string cleanRule = rule.Trim();
-			if(cleanRule.StartsWith("{", StringComparison.Ordinal))
+			if(cleanRule.StartsWith('{'))
 			{
 				// Find the end of the condition
 				int conditionEnd = cleanRule.IndexOf('}', StringComparison.Ordinal);
@@ -206,9 +206,9 @@ namespace EpicGames.Core
 			foreach(string line in File.ReadAllLines(fileName.FullName))
 			{
 				string trimLine = line.Trim();
-				if(!trimLine.StartsWith(";", StringComparison.Ordinal) && trimLine.Length > 0)
+				if(!trimLine.StartsWith(';') && trimLine.Length > 0)
 				{
-					if(trimLine.StartsWith("[", StringComparison.Ordinal))
+					if(trimLine.StartsWith('['))
 					{
 						bInSection = (trimLine == "[" + sectionName + "]");
 					}
@@ -291,7 +291,7 @@ namespace EpicGames.Core
 
 			// Remove the slash from the start of the pattern. Any exclude pattern that doesn't contain a directory separator is assumed to apply to any directory (eg. *.cpp), otherwise it's 
 			// taken relative to the root.
-			if (normalizedPattern.StartsWith("/", StringComparison.Ordinal))
+			if (normalizedPattern.StartsWith('/'))
 			{
 				normalizedPattern = normalizedPattern.Substring(1);
 			}
@@ -301,7 +301,7 @@ namespace EpicGames.Core
 			}
 
 			// All directories indicate a wildcard match
-			if (normalizedPattern.EndsWith("/", StringComparison.Ordinal))
+			if (normalizedPattern.EndsWith('/'))
 			{
 				normalizedPattern += "...";
 			}
@@ -382,7 +382,7 @@ namespace EpicGames.Core
 		{
 			string[] tokens = NormalizePath(folderName).Trim('/').Split('/');
 
-			FileFilterNode matchingNode = FindMatchingNode(_rootNode, tokens.Union(new string[]{ "" }).ToArray(), 0, _defaultNode);
+			FileFilterNode matchingNode = FindMatchingNode(_rootNode, tokens.Union([""]).ToArray(), 0, _defaultNode);
 
 			return matchingNode.Type == FileFilterType.Include || HighestPossibleIncludeMatch(_rootNode, tokens, 0, matchingNode.RuleNumber) > matchingNode.RuleNumber;
 		}
@@ -416,7 +416,7 @@ namespace EpicGames.Core
 		/// <returns>List of files that pass the filter</returns>
 		public List<FileReference> ApplyToDirectory(DirectoryReference directoryName, bool bIgnoreSymlinks)
 		{
-			List<FileReference> matchingFileNames = new List<FileReference>();
+			List<FileReference> matchingFileNames = [];
 			if (DirectoryReference.Exists(directoryName))
 			{
 				FindMatchesFromDirectory(new DirectoryInfo(directoryName.FullName), "", bIgnoreSymlinks, matchingFileNames);
@@ -433,7 +433,7 @@ namespace EpicGames.Core
 		/// <returns>List of files that pass the filter</returns>
 		public List<FileReference> ApplyToDirectory(DirectoryReference directoryName, string prefixPath, bool bIgnoreSymlinks)
 		{
-			List<FileReference> matchingFileNames = new List<FileReference>();
+			List<FileReference> matchingFileNames = [];
 			if (DirectoryReference.Exists(directoryName))
 			{
 				FindMatchesFromDirectory(new DirectoryInfo(directoryName.FullName), NormalizePath(prefixPath).TrimEnd('/') + "/", bIgnoreSymlinks, matchingFileNames);

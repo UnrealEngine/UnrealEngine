@@ -543,7 +543,7 @@ namespace EpicGames.Core
 			{
 				dirName = RawPathPrefix + dirName;
 			}
-			if (!dirName.EndsWith("\\", StringComparison.Ordinal))
+			if (!dirName.EndsWith('\\'))
 			{
 				dirName += "\\";
 			}
@@ -767,7 +767,7 @@ namespace EpicGames.Core
 					throw new Win32Exception(result, "Unable to open restart manager session");
 				}
 
-				result = RmRegisterResources(sessionHandle, 1, new string[] { fileName }, 0, null, 0, null);
+				result = RmRegisterResources(sessionHandle, 1, [fileName], 0, null, 0, null);
 				if (result != 0)
 				{
 					throw new Win32Exception(result, "Unable to register resource with restart manager");
@@ -783,7 +783,7 @@ namespace EpicGames.Core
 					throw new Win32Exception(result, "Unable to query processes with file handle open");
 				}
 
-				List<FileLockInfoWin32> fileLocks = new List<FileLockInfoWin32>();
+				List<FileLockInfoWin32> fileLocks = [];
 				for (int idx = 0; idx < nProcInfo; idx++)
 				{
 					RM_PROCESS_INFO processInfo = processInfoArray[idx];

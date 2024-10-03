@@ -56,7 +56,7 @@ namespace EpicGames.Core
 			/// <summary>
 			/// Reference counts for each type (max of 2)
 			/// </summary>
-			public Dictionary<JsonSchemaType, int> TypeRefCount { get; } = new Dictionary<JsonSchemaType, int>();
+			public Dictionary<JsonSchemaType, int> TypeRefCount { get; } = [];
 
 			/// <inheritdoc/>
 			public void WriteBoolean(string name, bool value) { }
@@ -205,8 +205,8 @@ namespace EpicGames.Core
 			refCollector.WriteType(RootType);
 
 			// Assign names to each type definition
-			HashSet<string> definitionNames = new HashSet<string>();
-			Dictionary<JsonSchemaType, string> typeToDefinition = new Dictionary<JsonSchemaType, string>();
+			HashSet<string> definitionNames = [];
+			Dictionary<JsonSchemaType, string> typeToDefinition = [];
 			foreach ((JsonSchemaType type, int refCount) in refCollector.TypeRefCount)
 			{
 				if (refCount > 1)

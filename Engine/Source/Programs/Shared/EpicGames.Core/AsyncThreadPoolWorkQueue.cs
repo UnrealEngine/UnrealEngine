@@ -81,7 +81,7 @@ public sealed class AsyncThreadPoolWorkQueue : IDisposable
 			return;
 		}
 		
-		List<Task> tasks = new();
+		List<Task> tasks = [];
 		for (int i = 0; i < _numWorkers; i++)
 		{
 			tasks.Add(Task.Run(() => WorkerAsync(cancellationToken), cancellationToken));

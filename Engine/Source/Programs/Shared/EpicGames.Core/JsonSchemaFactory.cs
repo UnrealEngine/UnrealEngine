@@ -20,7 +20,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Cache of known types
 		/// </summary>
-		public Dictionary<Type, JsonSchemaType> TypeCache { get; } = new Dictionary<Type, JsonSchemaType>();
+		public Dictionary<Type, JsonSchemaType> TypeCache { get; } = [];
 
 		/// <summary>
 		/// Constructor
@@ -194,7 +194,7 @@ namespace EpicGames.Core
 				if (attribute != null)
 				{
 					JsonSchemaObject knownObject = new JsonSchemaObject();
-					knownObject.Properties.Add(new JsonSchemaProperty("type", "Type discriminator", new JsonSchemaEnum(new[] { attribute.Name }, new[] { "Identifier for the derived type" })));
+					knownObject.Properties.Add(new JsonSchemaProperty("type", "Type discriminator", new JsonSchemaEnum([attribute.Name], ["Identifier for the derived type"])));
 					SetObjectProperties(knownObject, knownType);
 					obj.Types.Add(knownObject);
 				}

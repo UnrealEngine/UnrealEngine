@@ -280,7 +280,7 @@ namespace EpicGames.Core
 		/// <param name="readItem">Delegate to write an individual item</param>
 		public static List<T> ReadList<T>(this IMemoryReader reader, Func<T> readItem)
 		{
-			List<T> list = new List<T>();
+			List<T> list = [];
 			ReadList(reader, list, readItem);
 			return list;
 		}
@@ -347,7 +347,7 @@ namespace EpicGames.Core
 		{
 			if (length == 0)
 			{
-				return Array.Empty<T>();
+				return [];
 			}
 
 			T[] array = new T[length];
@@ -368,7 +368,7 @@ namespace EpicGames.Core
 		{
 			if (length == 0)
 			{
-				return Array.Empty<T>();
+				return [];
 			}
 
 			T[] array = new T[length];

@@ -28,7 +28,7 @@ namespace EpicGames.Core
 			List<string>? messages = ex.Data[ContextEntryName] as List<string>;
 			if (messages == null)
 			{
-				messages = new List<string>();
+				messages = [];
 				ex.Data[ContextEntryName] = messages;
 			}
 			messages.Add(message);
@@ -101,7 +101,7 @@ namespace EpicGames.Core
 		/// <returns>String containing the exception information. May be multiple lines.</returns>
 		public static string FormatExceptionDetails(Exception ex)
 		{
-			List<Exception> exceptionStack = new List<Exception>();
+			List<Exception> exceptionStack = [];
 			for (Exception? currentEx = ex; currentEx != null; currentEx = currentEx.InnerException)
 			{
 				exceptionStack.Add(currentEx);

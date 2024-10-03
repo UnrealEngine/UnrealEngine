@@ -19,28 +19,25 @@ namespace EpicGames.Core
 		/// </summary>
 		public static Guid ReadGuidUnrealOrder(ReadOnlySpan<byte> span)
 		{
-			Span<byte> buffer = stackalloc byte[16];
-
-			buffer[0x0] = span[0x0];
-			buffer[0x1] = span[0x1];
-			buffer[0x2] = span[0x2];
-			buffer[0x3] = span[0x3];
-
-			buffer[0x4] = span[0x6];
-			buffer[0x5] = span[0x7];
-			buffer[0x6] = span[0x4];
-			buffer[0x7] = span[0x5];
-
-			buffer[0x8] = span[0xb];
-			buffer[0x9] = span[0xa];
-			buffer[0xa] = span[0x9];
-			buffer[0xb] = span[0x8];
-
-			buffer[0xc] = span[0xf];
-			buffer[0xd] = span[0xe];
-			buffer[0xe] = span[0xd];
-			buffer[0xf] = span[0xc];
-
+			Span<byte> buffer =
+			[
+				span[0x0],
+				span[0x1],
+				span[0x2],
+				span[0x3],
+				span[0x6],
+				span[0x7],
+				span[0x4],
+				span[0x5],
+				span[0xb],
+				span[0xa],
+				span[0x9],
+				span[0x8],
+				span[0xf],
+				span[0xe],
+				span[0xd],
+				span[0xc],
+			];
 			return new Guid(buffer);
 		}
 

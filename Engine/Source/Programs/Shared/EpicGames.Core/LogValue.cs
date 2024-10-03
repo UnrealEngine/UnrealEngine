@@ -133,7 +133,7 @@ namespace EpicGames.Core
 				if (propertyInfo.GetCustomAttribute<JsonIgnoreAttribute>() == null)
 				{
 					string name = propertyInfo.GetCustomAttribute<JsonPropertyNameAttribute>()?.Name ?? propertyInfo.Name;
-					properties ??= new Dictionary<Utf8String, object?>();
+					properties ??= [];
 					properties[new Utf8String(name)] = propertyInfo.GetValue(obj)!;
 				}
 			}

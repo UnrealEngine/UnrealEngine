@@ -65,7 +65,7 @@ namespace EpicGames.Core
 		{
 			if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			{
-				Dictionary<string, string?> data = new Dictionary<string, string?>();
+				Dictionary<string, string?> data = [];
 				GetValues(_baseKey, _keyPath, _baseConfigName, _filter, data);
 				Data = data;
 			}

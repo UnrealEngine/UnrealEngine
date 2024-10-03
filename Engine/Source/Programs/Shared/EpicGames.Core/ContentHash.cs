@@ -34,7 +34,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Retrieves an empty content hash
 		/// </summary>
-		public static ContentHash Empty { get; } = new ContentHash(Array.Empty<byte>());
+		public static ContentHash Empty { get; } = new ContentHash([]);
 
 		/// <summary>
 		/// The bytes compromising this hash

@@ -32,7 +32,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// List of previously serialized objects
 		/// </summary>
-		readonly List<object?> _objects = new List<object?>();
+		readonly List<object?> _objects = [];
 
 		/// <summary>
 		/// Constructor
@@ -356,7 +356,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				HashSet<T> result = new HashSet<T>();
+				HashSet<T> result = [];
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readElement());
@@ -405,7 +405,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				SortedSet<T> result = new SortedSet<T>();
+				SortedSet<T> result = [];
 				for (int idx = 0; idx < count; idx++)
 				{
 					result.Add(readElement());

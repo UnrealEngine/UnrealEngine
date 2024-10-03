@@ -204,14 +204,14 @@ namespace EpicGames.Core
 			switch (obj)
 			{
 				case OrderedDictionary objDictionary:
-					SystemJsonObject dictionaryJson= new SystemJsonObject();
+					SystemJsonObject dictionaryJson= [];
 					foreach (object? key in objDictionary.Keys)
 					{
 						dictionaryJson.Add((string) key, ToJsonNode(objDictionary[key]));
 					}
 					return dictionaryJson;
 				case Array objArray:
-					SystemJsonArray tempJsonArray = new SystemJsonArray();
+					SystemJsonArray tempJsonArray = [];
 					foreach (object? element in objArray)
 					{
 						tempJsonArray.Add(ToJsonNode(element));
@@ -229,7 +229,7 @@ namespace EpicGames.Core
 		/// <returns> Returns the System.Text.Json.Nodes.JsonObject representation of this object.</returns>
 		public SystemJsonObject ToSystemJsonObject()
 		{
-			SystemJsonObject returnObject = new SystemJsonObject();
+			SystemJsonObject returnObject = [];
 			foreach (DictionaryEntry entry in _rawOrderedObject )
 			{
 				returnObject.Add((string) entry.Key, ToJsonNode(entry.Value));
@@ -812,7 +812,7 @@ namespace EpicGames.Core
 				_rawOrderedObject[fieldName] = null;
 				return;
 			}
-			List<OrderedDictionary?> objList = new List<OrderedDictionary?>();
+			List<OrderedDictionary?> objList = [];
 			foreach (JsonObject? obj in value)
 			{
 				objList.Add(obj?._rawOrderedObject.CreateDeepCopy());

@@ -807,7 +807,7 @@ namespace EpicGames.Core
 				=> _outer._scopes.Remove(this);
 		}
 
-		readonly List<Scope> _scopes = new List<Scope>();
+		readonly List<Scope> _scopes = [];
 
 		/// <summary>
 		/// Tests whether the collection is empty
@@ -849,7 +849,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// List of captured events
 		/// </summary>
-		public List<LogEvent> Events { get; } = new List<LogEvent>();
+		public List<LogEvent> Events { get; } = [];
 
 		/// <summary>
 		/// Renders the captured events as a single string
@@ -1061,7 +1061,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Output streams for structured log data
 		/// </summary>
-		private IReadOnlyList<FileStream> _jsonStreams = Array.Empty<FileStream>();
+		private IReadOnlyList<FileStream> _jsonStreams = [];
 
 		/// <summary>
 		/// Constructor
@@ -1111,7 +1111,7 @@ namespace EpicGames.Core
 		/// </summary>
 		async Task WriteFilesAsync()
 		{
-			byte[] newline = new byte[] { (byte)'\n' };
+			byte[] newline = [(byte)'\n'];
 			while (await _eventChannel.Reader.WaitToReadAsync())
 			{
 				IReadOnlyList<FileStream> streams = _jsonStreams;

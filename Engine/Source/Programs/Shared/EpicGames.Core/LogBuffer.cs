@@ -24,7 +24,7 @@ namespace EpicGames.Core
 		{
 			_lineNumber = 1;
 			_history = new string?[historySize];
-			_nextLines = new List<string?>();
+			_nextLines = [];
 		}
 
 		/// <summary>

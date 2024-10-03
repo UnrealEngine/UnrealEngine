@@ -105,12 +105,12 @@ namespace EpicGames.Core
 			StartTimestamp = startTimestamp;
 			
 			_tags = initialTags == null
-				? new Dictionary<string, object>()
+				? []
 				: new Dictionary<string, object>(initialTags);
 
 			_references = references == null
-				? new List<Reference>()
-				: references.ToList();
+				? []
+				: [.. references];
 			
 			JsonTracerSpanContext? parentContext = FindPreferredParentRef(_references);
 			if (parentContext == null)
@@ -271,8 +271,8 @@ namespace EpicGames.Core
 		private readonly JsonTracer _tracer;
 		private readonly string _operationName;
 		private DateTimeOffset _startTimestamp = DateTimeOffset.MinValue;
-		private readonly List<JsonTracerSpan.Reference> _references = new List<JsonTracerSpan.Reference>();
-		private readonly Dictionary<string, object> _tags = new Dictionary<string, object>();
+		private readonly List<JsonTracerSpan.Reference> _references = [];
+		private readonly Dictionary<string, object> _tags = [];
 		private bool _ignoreActiveSpan;
 		
 		public JsonTracerSpanBuilder(JsonTracer tracer, string operationName)
@@ -405,7 +405,7 @@ namespace EpicGames.Core
 		public ISpan? ActiveSpan => ScopeManager.Active?.Span;
 
 		private readonly object _lock = new object();
-		private readonly List<JsonTracerSpan> _finishedSpans = new List<JsonTracerSpan>();
+		private readonly List<JsonTracerSpan> _finishedSpans = [];
 		private readonly DirectoryReference? _telemetryDir;
 		
 		public JsonTracer(DirectoryReference? telemetryDir = null)

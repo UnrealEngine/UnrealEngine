@@ -98,8 +98,8 @@ namespace EpicGames.Core
 
 		class MergedPropertyList : IEnumerable<KeyValuePair<string, object?>>
 		{
-			readonly HashSet<string> _names = new HashSet<string>();
-			readonly List<KeyValuePair<string, object?>> _properties = new List<KeyValuePair<string, object?>>();
+			readonly HashSet<string> _names = [];
+			readonly List<KeyValuePair<string, object?>> _properties = [];
 
 			public void AddRange(IEnumerable<KeyValuePair<string, object?>> properties)
 			{
@@ -153,7 +153,7 @@ namespace EpicGames.Core
 		/// <param name="name">Name of the property to add</param>
 		/// <param name="value">Value for the property</param>
 		public void AddProperty(string name, object? value)
-			=> AddProperties(new[] { KeyValuePair.Create(name, value) });
+			=> AddProperties([KeyValuePair.Create(name, value)]);
 
 		/// <summary>
 		/// Add new properties to this event
@@ -320,7 +320,7 @@ namespace EpicGames.Core
 
 		static Dictionary<string, object?> ReadProperties(ref Utf8JsonReader reader)
 		{
-			Dictionary<string, object?> properties = new Dictionary<string, object?>();
+			Dictionary<string, object?> properties = [];
 
 			ReadOnlySpan<byte> propertyName;
 			for (; JsonExtensions.TryReadNextPropertyName(ref reader, out propertyName); reader.Skip())
@@ -370,7 +370,7 @@ namespace EpicGames.Core
 
 		static object ReadArrayPropertyValue(ref Utf8JsonReader reader)
 		{
-			List<object?> result = new List<object?>();
+			List<object?> result = [];
 			while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
 			{
 				result.Add(ReadPropertyValue(ref reader));
@@ -381,7 +381,7 @@ namespace EpicGames.Core
 		static object ReadObjectPropertyValue(ref Utf8JsonReader reader)
 		{
 			// Read all the properties
-			Dictionary<Utf8String, object?>? properties = new Dictionary<Utf8String, object?>();
+			Dictionary<Utf8String, object?>? properties = [];
 			for (; JsonExtensions.TryReadNextPropertyName(ref reader, out ReadOnlySpan<byte> propertyName); reader.Skip())
 			{
 				properties.Add(new Utf8String(propertyName.ToArray()), ReadPropertyValue(ref reader));
@@ -444,7 +444,7 @@ namespace EpicGames.Core
 				{
 					if (!name.Equals(MessageTemplate.FormatPropertyName, StringComparison.Ordinal))
 					{
-						if (name.StartsWith("@", StringComparison.Ordinal))
+						if (name.StartsWith('@'))
 						{
 							writer.WritePropertyName(name[1..]);
 							JsonSerializer.Serialize(writer, value, value?.GetType() ?? typeof(object), s_jsonSerializerOptions);
@@ -516,7 +516,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public static LogEvent Create(LogLevel level, EventId eventId, Exception? exception, string format, params object[] args)
 		{
-			Dictionary<string, object?> properties = new Dictionary<string, object?>();
+			Dictionary<string, object?> properties = [];
 			MessageTemplate.ParsePropertyValues(format, args, properties);
 
 			string message = MessageTemplate.Render(format, properties!);
@@ -636,7 +636,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Multiple inner exceptions, in the case of an <see cref="AggregateException"/>
 		/// </summary>
-		public List<LogException> InnerExceptions { get; } = new List<LogException>();
+		public List<LogException> InnerExceptions { get; } = [];
 
 		/// <summary>
 		/// Constructor
@@ -702,7 +702,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public IReadOnlyList<LogEvent> LogEvents => _logEvents;
 
-		private readonly List<LogEvent> _logEvents = new List<LogEvent>();
+		private readonly List<LogEvent> _logEvents = [];
 		private readonly int[] _includeEventIds;
 		private readonly Action<LogEvent>? _eventCallback;
 

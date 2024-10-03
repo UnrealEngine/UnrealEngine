@@ -67,13 +67,9 @@ namespace EpicGames.Core
 		public static Sha1Hash Compute(ReadOnlySpan<byte> data)
 		{
 			byte[] output = new byte[20];
-			using (SHA1 sha1 = SHA1.Create())
+			if (!SHA1.TryHashData(data, output, out int bytesWritten) || bytesWritten != NumBytes)
 			{
-				int bytesWritten;
-				if (!sha1.TryComputeHash(data, output, out bytesWritten) || bytesWritten != NumBytes)
-				{
-					throw new Exception($"Unable to hash data");
-				}
+				throw new Exception("Unable to hash data");
 			}
 			return new Sha1Hash(output);
 		}

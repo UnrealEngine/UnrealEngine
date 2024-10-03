@@ -129,12 +129,12 @@ namespace EpicGames.Core
 		/// <summary>
 		/// List of positional arguments
 		/// </summary>
-		readonly List<int> _positionalArgumentIndices = new List<int>();
+		readonly List<int> _positionalArgumentIndices = [];
 
 		/// <summary>
 		/// Array of characters that separate argument names from values
 		/// </summary>
-		static readonly char[] s_valueSeparators = { '=', ':' };
+		static readonly char[] s_valueSeparators = ['=', ':'];
 
 		/// <summary>
 		/// Constructor
@@ -170,7 +170,7 @@ namespace EpicGames.Core
 					}
 					break;
 				}
-				else if (arguments[idx].StartsWith("-", StringComparison.Ordinal))
+				else if (arguments[idx].StartsWith('-'))
 				{
 					// Option argument
 					int separatorIdx = arguments[idx].IndexOfAny(s_valueSeparators);
@@ -703,7 +703,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				if (valueType != typeof(bool) && attribute.Value == null && !prefix.EndsWith("=", StringComparison.Ordinal) && !prefix.EndsWith(":", StringComparison.Ordinal))
+				if (valueType != typeof(bool) && attribute.Value == null && !prefix.EndsWith('=') && !prefix.EndsWith(':'))
 				{
 					prefix += "=";
 				}
@@ -727,7 +727,7 @@ namespace EpicGames.Core
 		/// <param name="logger">Sink for error/warning messages</param>
 		public void ApplyTo(object targetObject, ILogger logger)
 		{
-			List<string> missingArguments = new List<string>();
+			List<string> missingArguments = [];
 
 			// Build a mapping from name to field and attribute for this object
 			List<ArgumentTarget> targets = GetArgumentTargetsForType(targetObject.GetType());
@@ -837,7 +837,7 @@ namespace EpicGames.Core
 
 		static List<ArgumentTarget> GetArgumentTargetsForType(Type? targetType)
 		{
-			List<ArgumentTarget> targets = new List<ArgumentTarget>();
+			List<ArgumentTarget> targets = [];
 			while (targetType != null && targetType != typeof(object))
 			{
 				foreach (FieldInfo fieldInfo in targetType.GetFields(BindingFlags.Instance | BindingFlags.GetField | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
@@ -868,7 +868,7 @@ namespace EpicGames.Core
 		/// <returns>List of parameters</returns>
 		public static List<KeyValuePair<string, string>> GetParameters(Type type)
 		{
-			List<KeyValuePair<string, string>> parameters = new List<KeyValuePair<string, string>>();
+			List<KeyValuePair<string, string>> parameters = [];
 
 			List<ArgumentTarget> targets = GetArgumentTargetsForType(type);
 			foreach (ArgumentTarget target in targets)
@@ -900,7 +900,7 @@ namespace EpicGames.Core
 				foreach (CommandLineAttribute attribute in target.Attributes)
 				{
 					string prefix = GetArgumentPrefix(target, attribute);
-					if(prefix.EndsWith("=", StringComparison.Ordinal))
+					if(prefix.EndsWith('='))
 					{
 						prefix += "...";
 					}
@@ -979,7 +979,7 @@ namespace EpicGames.Core
 		{
 			StringBuilder argument = new StringBuilder();
 
-			List<string> arguments = new List<string>();
+			List<string> arguments = [];
 			// First do a pass leaving all quotes in the arguments, they will be removed later
 			for(int idx = 0; idx < commandLine.Length; idx++)
 			{
@@ -1012,7 +1012,7 @@ namespace EpicGames.Core
 				}
 				arguments[idx] = arg.Replace("\"", "", StringComparison.OrdinalIgnoreCase);
 			}
-			return arguments.ToArray();
+			return [.. arguments];
 		}
 
 		/// <summary>
@@ -1041,7 +1041,7 @@ namespace EpicGames.Core
 		/// <returns>New argument list</returns>
 		public CommandLineArguments Remove(string prefix, out List<string> values)
 		{
-			values = new List<string>();
+			values = [];
 
 			// Split the arguments into the values array and an array of new arguments
 			int[] newArgumentIndex = new int[_arguments.Length];
@@ -1062,7 +1062,7 @@ namespace EpicGames.Core
 			}
 
 			// Create the new argument list, and mark the same arguments as used
-			CommandLineArguments newArguments = new CommandLineArguments(newArgumentList.ToArray());
+			CommandLineArguments newArguments = new CommandLineArguments([.. newArgumentList]);
 			for(int idx = 0; idx < _arguments.Length; idx++)
 			{
 				if(HasBeenUsed(idx) && newArgumentIndex[idx] != -1)
@@ -1087,7 +1087,7 @@ namespace EpicGames.Core
 		public void CheckAllArgumentsUsed(ILogger logger)
 		{
 			// Find all the unused arguments
-			List<string> remainingArguments = new List<string>();
+			List<string> remainingArguments = [];
 			for(int idx = 0; idx < _arguments.Length; idx++)
 			{
 				if(!_usedArguments[idx])
@@ -1218,7 +1218,7 @@ namespace EpicGames.Core
 			else
 			{
 				// Call the 'Add' method on the collection
-				collectionType.InvokeMember("Add", BindingFlags.InvokeMethod, null, target.GetValue(targetObject), new object[] { value });
+				collectionType.InvokeMember("Add", BindingFlags.InvokeMethod, null, target.GetValue(targetObject), [value]);
 				return true;
 			}
 		}

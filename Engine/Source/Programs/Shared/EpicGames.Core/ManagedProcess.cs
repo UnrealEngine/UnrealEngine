@@ -485,7 +485,7 @@ namespace EpicGames.Core
 		/// </summary>
 		ManagedProcessGroup? _accountingProcessGroup;
 
-		byte[] _buffer = Array.Empty<byte>();
+		byte[] _buffer = [];
 		int _bufferPos = 0;
 		int _bufferLen = 0;
 		bool _bCarriageReturn = false;
@@ -637,7 +637,7 @@ namespace EpicGames.Core
 				if (environment != null)
 				{
 					// The native format for the environment block is a sequence of null terminated strings with a final null terminator.
-					List<byte> environmentBytes = new List<byte>();
+					List<byte> environmentBytes = [];
 					foreach (KeyValuePair<string, string> pair in environment)
 					{
 						environmentBytes.AddRange(Console.OutputEncoding.GetBytes(pair.Key));
@@ -735,7 +735,7 @@ namespace EpicGames.Core
 							}
 
 							// Under heavy load (ie. spawning large number of processes, typically Clang) we see CreateProcess very occasionally failing with ERROR_ACCESS_DENIED.
-							int[] retryDelay = { 100, 200, 1000, 5000 };
+							int[] retryDelay = [100, 200, 1000, 5000];
 							for(int attemptIdx = 0; ; attemptIdx++)
 							{
 								if (CreateProcess(null, new StringBuilder("\"" + fileName + "\" " + commandLine), IntPtr.Zero, IntPtr.Zero, true, flags, environmentBlock, workingDirectory, startupInfoEx, processInfo) != 0)
@@ -1182,7 +1182,7 @@ namespace EpicGames.Core
 		{
 			// Manually read all the output lines from the stream. Using ReadToEndAsync() or ReadAsync() on the StreamReader is abysmally slow, especially
 			// for high-volume processes. Manually picking out the lines via a buffered ReadAsync() call was found to be 6x faster on 'p4 -ztag have' calls.
-			List<string> outputLines = new List<string>();
+			List<string> outputLines = [];
 			byte[] buffer = new byte[32 * 1024];
 			byte lastCharacter = 0;
 			int numBytesInBuffer = 0;
@@ -1411,7 +1411,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public static Dictionary<string, string> GetCurrentEnvVars()
 		{
-			Dictionary<string, string> newEnvironment = new Dictionary<string, string>();
+			Dictionary<string, string> newEnvironment = [];
 			foreach (object? envVar in Environment.GetEnvironmentVariables())
 			{
 				System.Collections.DictionaryEntry entry = (System.Collections.DictionaryEntry)envVar!;

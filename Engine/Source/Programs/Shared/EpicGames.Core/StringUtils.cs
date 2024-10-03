@@ -26,7 +26,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Array mapping human readable size of bytes, 1024^x. long max is within the range of Exabytes.
 		/// </summary>
-		static readonly string[] s_byteSizes = { "B", "KB", "MB", "GB", "TB", "PB", "EB" };
+		static readonly string[] s_byteSizes = ["B", "KB", "MB", "GB", "TB", "PB", "EB"];
 
 		/// <summary>
 		/// Static constructor. Initializes the HexDigits array.

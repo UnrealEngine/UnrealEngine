@@ -124,7 +124,7 @@ namespace EpicGames.Core.Telemetry
 		public List<object> Events
 		{
 			get;
-		} = new List<object>();
+		} = [];
 	}
 
 	/// <summary>
@@ -138,7 +138,7 @@ namespace EpicGames.Core.Telemetry
 		public List<string> EventsSerialized
 		{
 			get;
-		} = new List<string>();
+		} = [];
 
 	}
 
@@ -458,7 +458,7 @@ namespace EpicGames.Core.Telemetry
 		/// <param name="outPostsList"></param>
 		private void CreateBatchedSerializedDataRouterPosts(DataRouterPost inPost, string postURI, out List<SerializedDataRouterPost> outPostsList)
 		{
-			outPostsList = new List<SerializedDataRouterPost>();
+			outPostsList = [];
 
 			SerializedDataRouterPost currentBatch = new SerializedDataRouterPost();
 
@@ -555,7 +555,7 @@ namespace EpicGames.Core.Telemetry
 				}
 			};
 
-			List<Task<HttpResponseMessage>> postRequests = new List<Task<HttpResponseMessage>>();
+			List<Task<HttpResponseMessage>> postRequests = [];
 			foreach (KeyValuePair<string, DataRouterPost> postData in posts)
 			{
 				// Break our post into multiple if the DataRouterPost serialized would go over our max event size

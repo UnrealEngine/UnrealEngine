@@ -25,7 +25,7 @@ namespace EpicGames.Core
 
 				if (value > prevLength)
 				{
-					_writer.WrittenSpan.Slice(prevLength).Fill(0);
+					_writer.WrittenSpan.Slice(prevLength).Clear();
 				}
 			}
 		}
@@ -86,13 +86,11 @@ namespace EpicGames.Core
 		{
 			if (ch < 127)
 			{
-				_writer.WriteUInt8((byte)ch);
+				Append((byte)ch);
 			}
 			else
 			{
-				Span<char> buffer = stackalloc char[1];
-				buffer[0] = ch;
-				Append(buffer);
+				Append([ch]);
 			}
 		}
 

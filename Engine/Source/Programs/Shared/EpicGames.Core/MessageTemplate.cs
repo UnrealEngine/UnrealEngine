@@ -204,7 +204,7 @@ namespace EpicGames.Core
 						{
 							break;
 						}
-						names ??= new List<(int, int)>();
+						names ??= [];
 
 						names.Add((startIdx, idx - startIdx));
 					}

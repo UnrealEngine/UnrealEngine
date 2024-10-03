@@ -168,12 +168,12 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Values for the enum
 		/// </summary>
-		public List<string> Values { get; } = new List<string>();
+		public List<string> Values { get; } = [];
 
 		/// <summary>
 		/// Descriptions for each enum value
 		/// </summary>
-		public List<string> Descriptions { get; } = new List<string>();
+		public List<string> Descriptions { get; } = [];
 
 		/// <summary>
 		/// Constructor
@@ -283,7 +283,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Properties to allow in this object
 		/// </summary>
-		public List<JsonSchemaProperty> Properties { get; } = new List<JsonSchemaProperty>();
+		public List<JsonSchemaProperty> Properties { get; } = [];
 
 		/// <summary>
 		/// Type for additional properties
@@ -325,7 +325,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// List of valid types
 		/// </summary>
-		public List<JsonSchemaType> Types { get; } = new List<JsonSchemaType>();
+		public List<JsonSchemaType> Types { get; } = [];
 
 		/// <inheritdoc/>
 		public override void Write(IJsonSchemaWriter writer)

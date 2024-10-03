@@ -39,7 +39,7 @@ namespace EpicGames.Core
 			}
 		}
 
-		readonly List<ReadOnlyMemory<T>> _segments = new List<ReadOnlyMemory<T>>();
+		readonly List<ReadOnlyMemory<T>> _segments = [];
 
 		/// <summary>
 		/// Current length of the sequence

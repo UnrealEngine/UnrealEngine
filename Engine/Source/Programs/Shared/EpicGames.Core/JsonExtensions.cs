@@ -32,7 +32,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				propertyName = ReadOnlySpan<byte>.Empty;
+				propertyName = [];
 				return false;
 			}
 		}

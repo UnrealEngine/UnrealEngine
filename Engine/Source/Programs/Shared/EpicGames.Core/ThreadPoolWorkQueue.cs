@@ -32,7 +32,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Exceptions which occurred while executing tasks
 		/// </summary>
-		readonly ConcurrentBag<Exception> _exceptions = new();
+		readonly ConcurrentBag<Exception> _exceptions = [];
 
 		/// <summary>
 		/// Default constructor

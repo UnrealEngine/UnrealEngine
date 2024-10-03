@@ -80,7 +80,7 @@ namespace EpicGames.Core
 		public FilePattern(FileReference file)
 		{
 			BaseDirectory = file.Directory;
-			Tokens = new[] { file.GetFileName() };
+			Tokens = [file.GetFileName()];
 		}
 
 		/// <summary>
@@ -145,7 +145,7 @@ namespace EpicGames.Core
 			}
 
 			// Parse the tokens
-			List<string> tokens = new List<string>();
+			List<string> tokens = [];
 			int lastIdx = baseDirectoryLen;
 			for(int idx = baseDirectoryLen; idx < text.Length; idx++)
 			{
@@ -351,7 +351,7 @@ namespace EpicGames.Core
 			}
 
 			// Handle the case where source and target pattern are both individual files
-			Dictionary<FileReference, FileReference> targetFileToSourceFile = new Dictionary<FileReference, FileReference>();
+			Dictionary<FileReference, FileReference> targetFileToSourceFile = [];
 			if(sourcePattern.ContainsWildcards() || targetPattern.ContainsWildcards())
 			{
 				// Check the two patterns are compatible
@@ -435,7 +435,7 @@ namespace EpicGames.Core
 		/// <returns>List of valid files</returns>
 		public static List<FileReference> CheckInputFiles(IEnumerable<FileReference> inputFiles, DirectoryReference baseDirectory)
 		{
-			List<FileReference> files = new List<FileReference>();
+			List<FileReference> files = [];
 			foreach(FileReference inputFile in inputFiles)
 			{
 				if(!inputFile.IsUnderDirectory(baseDirectory))

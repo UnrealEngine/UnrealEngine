@@ -56,10 +56,7 @@ namespace EpicGames.Core
 					// Waiting for multiple handles is only supported on Windows
 					if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 					{
-						WaitHandle[] handles = new WaitHandle[2];
-						handles[0] = _disposing;
-						handles[1] = mutex;
-
+						WaitHandle[] handles = [_disposing, mutex];
 						if (WaitHandle.WaitAny(handles) == 0)
 						{
 							return;

@@ -120,7 +120,7 @@ namespace EpicGames.Core
 			if (idx == -1 || idx + 1 == fmt.Length)
 			{
 				writer.Write(fmt);
-				return ReadOnlySpan<char>.Empty;
+				return [];
 			}
 			if (fmt[idx + 1] == '{')
 			{
@@ -135,11 +135,11 @@ namespace EpicGames.Core
 			if (endIdx == -1)
 			{
 				writer.Write(fmt);
-				return ReadOnlySpan<char>.Empty;
+				return [];
 			}
 
 			ReadOnlySpan<char> name = fmt.Slice(1, endIdx - 1);
-			ReadOnlySpan<char> spec = ReadOnlySpan<char>.Empty;
+			ReadOnlySpan<char> spec = [];
 
 			int specIdx = name.IndexOfAny(':', ',');
 			if (specIdx != -1)

@@ -85,7 +85,7 @@ namespace EpicGames.Core
 		[SupportedOSPlatform("windows")]
 		static bool TerminateProcessesWin32(Predicate<FileReference> predicate, ILogger logger, CancellationToken cancellationToken)
 		{
-			Dictionary<int, int> processToCount = new Dictionary<int, int>();
+			Dictionary<int, int> processToCount = [];
 			for(; ;)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
@@ -110,7 +110,7 @@ namespace EpicGames.Core
 				}
 
 				// Find the processes to terminate
-				List<SafeProcessHandle> waitHandles = new List<SafeProcessHandle>();
+				List<SafeProcessHandle> waitHandles = [];
 				try
 				{
 					// Open each process in turn
@@ -180,7 +180,7 @@ namespace EpicGames.Core
 		static bool TerminateProcessesGenericPlatform(Predicate<FileReference> predicate, ILogger logger, CancellationToken cancellationToken)
 		{
 			bool result = true;
-			Dictionary<(int, DateTime), int> processToCount = new Dictionary<(int, DateTime), int>();
+			Dictionary<(int, DateTime), int> processToCount = [];
 			for (; ; )
 			{
 				cancellationToken.ThrowIfCancellationRequested();

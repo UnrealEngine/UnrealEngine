@@ -110,11 +110,11 @@ namespace EpicGames.Core
 			public string BaseDirectory { get; set; } = string.Empty;
 			public string IncludeBase { get; set; } = string.Empty; // The include path which all UHT-generated includes should be relative to
 			public string OutputDirectory { get; set; } = string.Empty;
-			public List<string> ClassesHeaders { get; set; } = new List<string>();
-			public List<string> PublicHeaders { get; set; } = new List<string>();
-			public List<string> InternalHeaders { get; set; } = new List<string>();
-			public List<string> PrivateHeaders { get; set; } = new List<string>();
-			public List<string> PublicDefines { get; set; } = new List<string>();
+			public List<string> ClassesHeaders { get; set; } = [];
+			public List<string> PublicHeaders { get; set; } = [];
+			public List<string> InternalHeaders { get; set; } = [];
+			public List<string> PrivateHeaders { get; set; } = [];
+			public List<string> PublicDefines { get; set; } = [];
 			public string? GeneratedCPPFilenameBase { get; set; } = null;
 			public bool SaveExportedHeaders { get; set; } = false;
 			[JsonConverter(typeof(JsonStringEnumConverter))]
@@ -189,12 +189,12 @@ namespace EpicGames.Core
 		/// <summary>
 		/// List of modules
 		/// </summary>
-		public List<Module> Modules { get; set; } = new List<Module>();
+		public List<Module> Modules { get; set; } = [];
 
 		/// <summary>
 		/// List of active UHT plugins.  Only used by the C# version of UHT.  This
 		/// list contains plugins from only modules listed above.
 		/// </summary>
-		public List<string> UhtPlugins { get; set; } = new List<string>();
+		public List<string> UhtPlugins { get; set; } = [];
 	}
 }

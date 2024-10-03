@@ -34,22 +34,22 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Mapping of referenced assemblies to their 'CopyLocal' (aka 'Private') setting.
 		/// </summary>
-		public Dictionary<FileReference, bool> References { get; } = new Dictionary<FileReference, bool>();
+		public Dictionary<FileReference, bool> References { get; } = [];
 
 		/// <summary>
 		/// Mapping of referenced projects to their 'CopyLocal' (aka 'Private') setting.
 		/// </summary>
-		public Dictionary<FileReference, bool> ProjectReferences { get; } = new Dictionary<FileReference, bool>();
+		public Dictionary<FileReference, bool> ProjectReferences { get; } = [];
 
 		/// <summary>
 		/// List of compile references in the project.
 		/// </summary>
-		public List<FileReference> CompileReferences { get; } = new List<FileReference>();
+		public List<FileReference> CompileReferences { get; } = [];
 
 		/// <summary>
 		/// Mapping of content IF they are flagged Always or Newer
 		/// </summary>
-		public Dictionary<FileReference, bool> ContentReferences { get; } = new Dictionary<FileReference, bool>();
+		public Dictionary<FileReference, bool> ContentReferences { get; } = [];
 
 		/// <summary>
 		/// Path to the CSProject file
@@ -118,7 +118,7 @@ namespace EpicGames.Core
 			}
 			else if (IsNetCoreProject())
 			{
-				string configuration = Properties.ContainsKey("Configuration") ? Properties["Configuration"] : "Development";
+				string configuration = Properties.TryGetValue("Configuration", out string? value) ? value : "Development";
 				return DirectoryReference.Combine(baseDirectory, "bin", configuration, Properties["TargetFramework"]);
 			}
 			else
@@ -644,10 +644,10 @@ namespace EpicGames.Core
 					// if we searched all directories regardless of depth, the rest of the components other than the last (file) are irrelevant
 					if (option == SearchOption.AllDirectories)
 					{
-						remainingComponents = new[] { remainingComponents.Last() };
+						remainingComponents = [remainingComponents.Last()];
 
 						// ** includes files in the current directory too
-						directories = directories.Concat(new[] { existingPath });
+						directories = directories.Concat([existingPath]);
 					}
 
 					foreach (DirectoryReference dir in directories)
@@ -689,13 +689,13 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		static IEnumerable<FileReference> FindMatchingFiles(FileReference inPath)
 		{
-			List<FileReference> foundFiles = new List<FileReference>();		
+			List<FileReference> foundFiles = [];		
 
 			// split off the drive root
 			string driveRoot = Path.GetPathRoot(inPath.FullName)!;
 
 			// break the rest of the path into components
-			string[] pathComponents = inPath.FullName.Substring(driveRoot.Length).Split(new char[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar });
+			string[] pathComponents = inPath.FullName.Substring(driveRoot.Length).Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
 
 			// Process all the components recursively
 			ProcessPathComponents(new DirectoryReference(driveRoot), pathComponents, foundFiles);
@@ -998,7 +998,7 @@ namespace EpicGames.Core
 					tokenIdx += 3;
 
 					// Parse any arguments
-					List<object> arguments = new List<object>();
+					List<object> arguments = [];
 					if(tokens[tokenIdx] != ")")
 					{
 						arguments.Add(ParseArgument(tokens[tokenIdx]));
@@ -1022,7 +1022,7 @@ namespace EpicGames.Core
 					// Execute the method
 					try
 					{
-						value = typeof(string).InvokeMember(methodName, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.InvokeMethod, Type.DefaultBinder, value, arguments.ToArray())!.ToString()!;
+						value = typeof(string).InvokeMember(methodName, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.InvokeMethod, Type.DefaultBinder, value, [.. arguments])!.ToString()!;
 					}
 					catch(Exception ex)
 					{
@@ -1081,7 +1081,7 @@ namespace EpicGames.Core
 		/// <returns>Array of the parsed tokens</returns>
 		static string[] Tokenize(string condition)
 		{
-			List<string> tokens = new List<string>();
+			List<string> tokens = [];
 			for (int idx = 0; idx < condition.Length; )
 			{
 				if(Char.IsWhiteSpace(condition[idx]))
@@ -1207,7 +1207,7 @@ namespace EpicGames.Core
 					tokens.Add(token);
 				}
 			}
-			return tokens.ToArray();
+			return [.. tokens];
 		}
 
 		/// <summary>

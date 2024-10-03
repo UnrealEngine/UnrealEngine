@@ -92,7 +92,7 @@ namespace EpicGames.Core
 		/// <param name="description">Short description for display in the help text</param>
 		public CommandAttribute(string name, string description)
 		{
-			Names = new string[] { name };
+			Names = [name];
 			Description = description;
 		}
 
@@ -104,7 +104,7 @@ namespace EpicGames.Core
 		/// <param name="description">Short description for display in the help text</param>
 		public CommandAttribute(string category, string name, string description)
 		{
-			Names = new string[] { category, name };
+			Names = [category, name];
 			Description = description;
 		}
 	}
@@ -166,7 +166,7 @@ namespace EpicGames.Core
 		/// <param name="assembly"></param>
 		public static void AddCommandsFromAssembly(this IServiceCollection services, Assembly assembly)
 		{
-			List<(CommandAttribute, Type)> commands = new List<(CommandAttribute, Type)>();
+			List<(CommandAttribute, Type)> commands = [];
 			foreach (Type type in assembly.GetTypes())
 			{
 				if (typeof(ICommand).IsAssignableFrom(type) && !type.IsAbstract)
@@ -305,7 +305,7 @@ namespace EpicGames.Core
 		/// <param name="attributes">List of command attributes</param>
 		static void PrintCommands(IEnumerable<ICommandFactory> attributes)
 		{
-			List<KeyValuePair<string, string>> commands = new List<KeyValuePair<string, string>>();
+			List<KeyValuePair<string, string>> commands = [];
 			foreach (ICommandFactory attribute in attributes)
 			{
 				if (attribute.Advertise)
@@ -313,7 +313,7 @@ namespace EpicGames.Core
 					commands.Add(new KeyValuePair<string, string>(String.Join(" ", attribute.Names), attribute.Description));
 				}
 			}
-			HelpUtils.PrintTable(commands.OrderBy(x => x.Key).ToList(), 4, 20);
+			HelpUtils.PrintTable([.. commands.OrderBy(x => x.Key)], 4, 20);
 		}
 	}
 }

@@ -63,17 +63,17 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Paths to referenced projects and the target build time in that project
 		/// </summary>
-		public List<CsProjBuildRecordRef> ProjectReferencesAndTimes { get; set; } = new List<CsProjBuildRecordRef>();
+		public List<CsProjBuildRecordRef> ProjectReferencesAndTimes { get; set; } = [];
 
 		/// <summary>
 		/// file dependencies from non-glob sources
 		/// </summary>
-		public HashSet<string> Dependencies { get; set; } = new HashSet<string>();
+		public HashSet<string> Dependencies { get; set; } = [];
 
 		/// <summary>
 		/// file dependencies from globs
 		/// </summary>
-		public HashSet<string> GlobbedDependencies { get; set; } = new HashSet<string>();
+		public HashSet<string> GlobbedDependencies { get; set; } = [];
 
 		/// <summary>
 		/// A glob pattern
@@ -104,7 +104,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// List of globs
 		/// </summary>
-		public List<Glob> Globs { get; set; } = new List<Glob>();
+		public List<Glob> Globs { get; set; } = [];
 	}
 
 	/// <summary>

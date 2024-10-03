@@ -114,10 +114,7 @@ namespace EpicGames.Core
 		/// <inheritdoc/>
 		public IRefCountedHandle<T> AddRef()
 		{
-			if (_refCountedDisposer == null)
-			{
-				throw new ObjectDisposedException(typeof(RefCountedHandle<T>).Name);
-			}
+			ObjectDisposedException.ThrowIf(_refCountedDisposer == null, typeof(RefCountedHandle<T>).Name);
 
 			_refCountedDisposer.AddRef();
 			return new RefCountedHandle<T>(Target, _refCountedDisposer);

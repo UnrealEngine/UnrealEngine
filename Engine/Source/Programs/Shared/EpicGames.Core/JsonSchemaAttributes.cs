@@ -55,7 +55,7 @@ namespace EpicGames.Core
 #pragma warning disable CA1019 // Define accessors for attribute arguments
 		public JsonSchemaCatalogAttribute(string name, string description, string? fileMatch)
 #pragma warning restore CA1019 // Define accessors for attribute arguments
-			: this(name, description, (fileMatch == null) ? (string[]?)null : new[] { fileMatch })
+			: this(name, description, (fileMatch == null) ? (string[]?)null : [fileMatch])
 		{
 		}
 

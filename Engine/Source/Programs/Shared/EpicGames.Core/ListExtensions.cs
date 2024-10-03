@@ -143,11 +143,7 @@ namespace EpicGames.Core
 		/// <returns>Converted list</returns>
 		public static List<TOutput> ConvertAll<TInput, TOutput>(this List<TInput> input) where TInput : TOutput
 		{
-			List<TOutput> output = new List<TOutput>(input.Count);
-			foreach (TInput inputItem in input)
-			{
-				output.Add(inputItem);
-			}
+			List<TOutput> output = [.. input];
 			return output;
 		}
 

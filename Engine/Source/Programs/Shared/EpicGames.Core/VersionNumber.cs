@@ -16,7 +16,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Set of delimiters for version numbers
 		/// </summary>
-		static readonly char[] s_delimiters = { '.', ',' };
+		static readonly char[] s_delimiters = ['.', ','];
 
 		/// <summary>
 		/// The individual version components
@@ -191,12 +191,12 @@ namespace EpicGames.Core
 		/// <returns>A version number object</returns>
 		public static VersionNumber Parse(string text)
 		{
-			List<int> components = new List<int>();
+			List<int> components = [];
 			foreach (string textElement in text.Split(s_delimiters))
 			{
 				components.Add(Int32.Parse(textElement));
 			}
-			return new VersionNumber(components.ToArray());
+			return new VersionNumber([.. components]);
 		}
 
 		/// <summary>
@@ -207,7 +207,7 @@ namespace EpicGames.Core
 		/// <returns>A version number object</returns>
 		public static bool TryParse(string text, [NotNullWhen(true)] out VersionNumber? outNumber)
 		{
-			List<int> components = new List<int>();
+			List<int> components = [];
 			foreach (string textElement in text.Split(s_delimiters))
 			{
 				int component;
@@ -219,7 +219,7 @@ namespace EpicGames.Core
 				components.Add(component);
 			}
 
-			outNumber = new VersionNumber(components.ToArray());
+			outNumber = new VersionNumber([.. components]);
 			return true;
 		}
 

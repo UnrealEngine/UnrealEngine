@@ -1293,7 +1293,7 @@ namespace EpicGames.Core
 	{
 		private static readonly Lazy<List<string>> BitNames = new Lazy<List<string>>(() =>
 		{
-			List<string> Out = new List<string>();
+			List<string> Out = [];
 			FieldInfo[] Fields = typeof(EPropertyFlags).GetFields();
 			for (int Bit = 0; Bit < 64; ++Bit)
 			{
@@ -1343,7 +1343,7 @@ namespace EpicGames.Core
 		{
 			List<string> LocalBitNames = BitNames.Value;
 			ulong IntFlags = (ulong)InFlags;
-			List<string> Out = new List<string>();
+			List<string> Out = [];
 			for (int Bit = 0; Bit < 64; ++Bit)
 			{
 				ulong Mask = (ulong)1 << Bit;

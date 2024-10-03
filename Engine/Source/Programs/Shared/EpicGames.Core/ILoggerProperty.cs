@@ -26,7 +26,7 @@ namespace EpicGames.Core
 			/// <param name="logger">Logger to wrap</param>
 			public LogScopedPropertyBuilder(ILogger logger)
 			{
-				_properties = new Dictionary<string, object>();
+				_properties = [];
 				_logger = logger;
 			}
 

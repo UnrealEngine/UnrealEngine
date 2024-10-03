@@ -24,7 +24,7 @@ namespace EpicGames.Core
 		public static LogValue ScreenshotTest => new LogValue(LogValueType.ScreenshotTest, "");
 #pragma warning restore CS1591
 
-		static readonly char[] s_pathChars = { '/', '\\' };
+		static readonly char[] s_pathChars = ['/', '\\'];
 
 		static string RemoveRelativeDirs(string path)
 		{
@@ -69,7 +69,7 @@ namespace EpicGames.Core
 					try
 					{
 						string combinedPath = RemoveRelativeDirs(Path.Combine(baseDir, file));
-						properties = new Dictionary<Utf8String, object?>();
+						properties = [];
 						properties[LogEventPropertyName.File] = combinedPath;
 					}
 					catch
@@ -105,7 +105,7 @@ namespace EpicGames.Core
 			identifier = Regex.Replace(identifier, "^.* ", "");
 
 			// Add it to the list
-			Dictionary<Utf8String, object?> properties = new Dictionary<Utf8String, object?>();
+			Dictionary<Utf8String, object?> properties = [];
 			properties[LogEventPropertyName.Identifier] = identifier;
 			builder.Annotate(group, new LogValue(LogValueType.Symbol, "", properties));
 		}

@@ -17,7 +17,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// An empty fileset
 		/// </summary>
-		public static FileSet Empty { get; } = new FileSetFromFiles(Enumerable.Empty<(string, FileReference)>());
+		public static FileSet Empty { get; } = new FileSetFromFiles([]);
 		
 		/// <summary>
 		/// Path of this tree
@@ -53,7 +53,7 @@ namespace EpicGames.Core
 		/// <returns>Tree containing the given files</returns>
 		public static FileSet FromFile(DirectoryReference directory, string file)
 		{
-			return FromFiles(new[] { (File: file, FileReference.Combine(directory, file)) });
+			return FromFiles([(file, FileReference.Combine(directory, file))]);
 		}
 
 		/// <summary>
@@ -74,7 +74,7 @@ namespace EpicGames.Core
 		/// <returns>Tree containing the given files</returns>
 		public static FileSet FromFile(DirectoryReference directory, FileReference file)
 		{
-			return FromFiles(directory, new[] { file });
+			return FromFiles(directory, [file]);
 		}
 
 		/// <summary>
@@ -221,7 +221,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		public Dictionary<FileReference, FileReference> Flatten(DirectoryReference outputDir)
 		{
-			Dictionary<FileReference, FileReference> targetToSourceFile = new Dictionary<FileReference, FileReference>();
+			Dictionary<FileReference, FileReference> targetToSourceFile = [];
 			foreach ((string path, FileReference sourceFile) in Flatten())
 			{
 				FileReference targetFile = FileReference.Combine(outputDir, path);
@@ -242,8 +242,8 @@ namespace EpicGames.Core
 	/// </summary>
 	class FileSetFromFiles : FileSet
 	{
-		readonly Dictionary<string, FileReference> _files = new Dictionary<string, FileReference>();
-		readonly Dictionary<string, FileSetFromFiles> _subTrees = new Dictionary<string, FileSetFromFiles>();
+		readonly Dictionary<string, FileReference> _files = [];
+		readonly Dictionary<string, FileSetFromFiles> _subTrees = [];
 
 		/// <summary>
 		/// Private constructor

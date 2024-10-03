@@ -22,8 +22,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Tests whether the pipeline has failed
 		/// </summary>
-		public bool IsFaulted
-			=> _exceptionDispatchInfo != null;
+		public bool IsFaulted => _exceptionDispatchInfo != null;
 
 		/// <summary>
 		/// Constructor
@@ -31,7 +30,7 @@ namespace EpicGames.Core
 		/// <param name="cancellationToken">Cancellation token for the pipeline</param>
 		public AsyncPipeline(CancellationToken cancellationToken)
 		{
-			_tasks = new List<Task>();
+			_tasks = [];
 			_cancellationToken = cancellationToken;
 			_cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		}
@@ -109,10 +108,7 @@ namespace EpicGames.Core
 
 			_cancellationToken.ThrowIfCancellationRequested();
 
-			if (_exceptionDispatchInfo != null)
-			{
-				_exceptionDispatchInfo.Throw();
-			}
+			_exceptionDispatchInfo?.Throw();
 		}
 	}
 

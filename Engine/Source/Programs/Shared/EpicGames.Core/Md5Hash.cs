@@ -64,9 +64,9 @@ namespace EpicGames.Core
 		public static Md5Hash Compute(ReadOnlySpan<byte> data)
 		{
 			byte[] output = new byte[NumBytes];
-			using (MD5 hasher = MD5.Create())
+			if (!MD5.TryHashData(data, output, out int bytesWritten) || bytesWritten != NumBytes)
 			{
-				hasher.TryComputeHash(data, output, out _);
+				throw new Exception("Unable to hash data");
 			}
 			return new Md5Hash(output);
 		}

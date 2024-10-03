@@ -54,7 +54,7 @@ namespace EpicGames.Core
 			public string? Service { get; }
 			public DateTimeOffset StartTime { get; }
 			public DateTimeOffset? FinishTime { get; private set; }
-			public Dictionary<string, string> Metadata { get; } = new Dictionary<string, string>();
+			public Dictionary<string, string> Metadata { get; } = [];
 
 			public TraceSpanImpl(string name, string? resource, string? service)
 			{
@@ -86,7 +86,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// The current scope provider
 		/// </summary>
-		readonly List<TraceSpanImpl> _spans = new List<TraceSpanImpl>();
+		readonly List<TraceSpanImpl> _spans = [];
 
 		/// <summary>
 		/// Constructor
@@ -198,7 +198,7 @@ namespace EpicGames.Core
 		/// <returns></returns>
 		static List<ITraceSink> GetDefaultSinks()
 		{
-			List<ITraceSink> sinks = new List<ITraceSink>();
+			List<ITraceSink> sinks = [];
 
 			string? telemetryDir = Environment.GetEnvironmentVariable("UE_TELEMETRY_DIR");
 			if (telemetryDir != null)
@@ -234,7 +234,7 @@ namespace EpicGames.Core
 		{
 			if (s_sinks.Count == 0)
 			{
-				return new CombinedTraceSpan(Array.Empty<ITraceSpan>());
+				return new CombinedTraceSpan([]);
 			}
 			else if (s_sinks.Count == 1)
 			{
@@ -242,7 +242,7 @@ namespace EpicGames.Core
 			}
 			else
 			{
-				return new CombinedTraceSpan(s_sinks.ConvertAll(x => x.Create(operation, resource, service)).ToArray());
+				return new CombinedTraceSpan([.. s_sinks.ConvertAll(x => x.Create(operation, resource, service))]);
 			}
 		}
 

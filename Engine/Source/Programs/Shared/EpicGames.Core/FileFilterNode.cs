@@ -33,7 +33,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Child branches of this node, distinct by the the pattern for each.
 		/// </summary>
-		public List<FileFilterNode> Branches { get; set; } = new List<FileFilterNode>();
+		public List<FileFilterNode> Branches { get; set; } = [];
 
 		/// <summary>
 		/// If a path matches the sequence of nodes ending in this node, the number of the rule which added it. -1 if this was not the last node in a rule.
@@ -61,7 +61,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public bool IsMatch(string token)
 		{
-			if(Pattern.EndsWith(".", StringComparison.Ordinal))
+			if(Pattern.EndsWith('.'))
 			{
 				return !token.Contains('.', StringComparison.Ordinal) && IsMatch(token, 0, Pattern.Substring(0, Pattern.Length - 1), 0);
 			}

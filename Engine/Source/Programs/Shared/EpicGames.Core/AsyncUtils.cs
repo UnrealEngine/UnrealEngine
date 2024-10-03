@@ -101,7 +101,7 @@ namespace EpicGames.Core
 		/// <param name="tasks">List of tasks to remove tasks from</param>
 		public static void RemoveCompleteTasks(this List<Task> tasks)
 		{
-			List<Exception> exceptions = new List<Exception>();
+			List<Exception> exceptions = [];
 
 			int outIdx = 0;
 			for (int idx = 0; idx < tasks.Count; idx++)
@@ -138,7 +138,7 @@ namespace EpicGames.Core
 		/// <returns>Return values from the completed tasks</returns>
 		public static List<T> RemoveCompleteTasks<T>(this List<Task<T>> tasks)
 		{
-			List<T> results = new List<T>();
+			List<T> results = [];
 
 			int outIdx = 0;
 			for (int idx = 0; idx < tasks.Count; idx++)

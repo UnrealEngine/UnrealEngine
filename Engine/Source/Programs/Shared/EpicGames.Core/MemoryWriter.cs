@@ -302,7 +302,7 @@ namespace EpicGames.Core
 			public ReadOnlyMemory<byte> WrittenMemory => Data.Slice(0, Length);
 		}
 
-		readonly List<Chunk> _chunks = new List<Chunk>();
+		readonly List<Chunk> _chunks = [];
 		readonly int _chunkSize;
 		Chunk _currentChunk;
 

@@ -145,7 +145,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Current list of indents
 		/// </summary>
-		readonly List<Scope> _scopes = new List<Scope>();
+		readonly List<Scope> _scopes = [];
 
 		/// <summary>
 		/// The inner logger

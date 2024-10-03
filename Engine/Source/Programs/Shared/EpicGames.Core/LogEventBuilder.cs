@@ -87,7 +87,7 @@ namespace EpicGames.Core
 		public LogEventLine(string text)
 		{
 			Text = text;
-			Spans = new Dictionary<string, LogEventSpan>();
+			Spans = [];
 		}
 
 		/// <summary>
@@ -283,7 +283,7 @@ namespace EpicGames.Core
 			_properties ??= new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 			_properties.Add(name, span);
 
-			_spans ??= new List<LogSpan>();
+			_spans ??= [];
 			for(int insertIdx = _spans.Count; ;insertIdx--)
 			{
 				if (insertIdx == 0 || _spans[insertIdx - 1]._offset < offset)
@@ -386,7 +386,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public void MoveNext()
 		{
-			_lines ??= new List<LogLine>();
+			_lines ??= [];
 			_lines.Add(CreateLine());
 
 			_spans = null;
@@ -441,7 +441,7 @@ namespace EpicGames.Core
 			Dictionary<string, object?>? properties = null;
 			if (line._properties != null)
 			{
-				properties = new Dictionary<string, object?>();
+				properties = [];
 				foreach ((string name, object value) in line._properties)
 				{
 					object newValue;
