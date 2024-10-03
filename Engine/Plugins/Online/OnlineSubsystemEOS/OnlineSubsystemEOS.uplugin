@@ -9,7 +9,7 @@
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://dev.epicgames.com/services",
 	"EnabledByDefault": false,
-	"IsBetaVersion" : true,
+	"IsBetaVersion" : false,
 
 	"Modules": [
 		{
