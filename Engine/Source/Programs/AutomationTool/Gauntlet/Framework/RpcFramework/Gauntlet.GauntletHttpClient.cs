@@ -7,6 +7,14 @@ namespace Gauntlet
 {
 	public class GauntletHttpClient : HttpClient
 	{
+		public GauntletHttpClient() : this(new HttpClientHandler())
+		{
+		}
+
+		public GauntletHttpClient(HttpMessageHandler Handler) : base(Handler, true)
+		{
+		}
+		
 		public async Task<HttpResponseMessage> GetRequestAsync(string Route)
 		{
 			LogOutgoingRequestURI(Route);
