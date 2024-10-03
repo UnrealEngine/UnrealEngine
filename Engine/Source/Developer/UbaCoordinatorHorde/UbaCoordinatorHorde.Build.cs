@@ -22,6 +22,10 @@ public class UbaCoordinatorHorde : ModuleRules
 			"Sockets",
 		});
 
+		PrivateIncludePathModuleNames.AddRange(new string[] {
+			"HTTPServer",
+		});
+
 		string UbaSourcePath = Path.Combine(EngineDirectory, "Source", "Programs", "UnrealBuildAccelerator");
 		PublicIncludePaths.Add(Path.Combine(UbaSourcePath, "Core", "Public"));
 		PublicIncludePaths.Add(Path.Combine(UbaSourcePath, "Common", "Public"));

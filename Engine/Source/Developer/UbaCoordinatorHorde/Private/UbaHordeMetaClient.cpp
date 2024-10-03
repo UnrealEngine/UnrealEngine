@@ -6,6 +6,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
+#include "HttpServerConstants.h"
 
 DEFINE_LOG_CATEGORY(LogUbaHorde);
 
@@ -63,16 +64,19 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 
 			if (!bConnectedSuccessfully || !HttpResponse.IsValid())
 			{
-				UE_LOG(LogUbaHorde, Verbose, TEXT("No response from Horde"));
+				UE_LOG(LogUbaHorde, Display, TEXT("No response from Horde"));
 				Promise->SetValue(MakeTuple(HttpResponse, Info));
 				return;
 			}
 
-			FString ResponseStr = HttpResponse->GetContentAsString();
+			const EHttpServerResponseCodes ResponseCode = (EHttpServerResponseCodes)HttpResponse->GetResponseCode();
+			const FString ResponseStr = HttpResponse->GetContentAsString();
 
-			if (HttpResponse->GetResponseCode() == 503) // HTTP 503 Service Unavailable
+			if (ResponseCode == EHttpServerResponseCodes::ServiceUnavail ||
+				ResponseCode == EHttpServerResponseCodes::TooManyRequests)
 			{
-				UE_LOG(LogUbaHorde, Verbose, TEXT("No resources available in Horde (%s)"), *ResponseStr);
+				// Service Unavailable
+				UE_LOG(LogUbaHorde, Display, TEXT("Horde agent request returned with HTTP/%d: %s"), ResponseCode, *ResponseStr);
 				Promise->SetValue(MakeTuple(HttpResponse, Info));
 				return;
 			}
