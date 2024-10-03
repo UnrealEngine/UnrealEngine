@@ -96,7 +96,8 @@ public:
 
 	void MarkRendered(int32 FrameIndex) { Current.RenderedFrameNumber = FrameIndex; }
 	int32 GetLastScheduledFrameNumber() const { return Prev.ScheduledFrameNumber; }
-	void UpdateClipmap(const FVector& LightDirection, int FirstLevelx);
+	void UpdateClipmap(const FVector& LightDirection, int FirstLevelx, bool bForceInvalidate);
+
 	/**
 	 * Returns true if the cache entry is valid (has previous state).
 	 */
@@ -212,13 +213,14 @@ struct FVirtualShadowMapCacheKey
 {
 	uint32 ViewUniqueID;
 	uint32 LightSceneId;
+	uint32 ShadowTypeId;
 
-	inline bool operator==(const FVirtualShadowMapCacheKey& Other) const { return ViewUniqueID == Other.ViewUniqueID && Other.LightSceneId == LightSceneId; }
+	inline bool operator==(const FVirtualShadowMapCacheKey& Other) const { return ViewUniqueID == Other.ViewUniqueID && Other.LightSceneId == LightSceneId && Other.ShadowTypeId == ShadowTypeId; }
 };
 
 inline uint32 GetTypeHash(FVirtualShadowMapCacheKey Key)
 {
-	return GetTypeHash(Key.LightSceneId) ^ GetTypeHash(Key.ViewUniqueID);
+	return HashCombineFast(GetTypeHash(Key.LightSceneId), HashCombineFast(GetTypeHash(Key.ViewUniqueID), GetTypeHash(Key.ShadowTypeId)));
 }
 
 class FVirtualShadowMapArrayCacheManager : public ISceneExtension
@@ -273,8 +275,9 @@ public:
 
 	/**
 	 * Finds an existing cache entry and moves to the active set or creates a fresh one.
+	 * TypeIdTag is an arbitrary type ID to make it possible to have more than one shadow map for the same light & view, it is up to the user to make sure there are no collisions.
 	 */
-	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FindCreateLightCacheEntry(int32 LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps);
+	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FindCreateLightCacheEntry(int32 LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag = 0u);
 
 	bool IsCacheEnabled();
 	bool IsCacheDataAvailable();
@@ -339,7 +342,7 @@ public:
 	/**
 	 * Handle light removal, need to clear out cache entries as the ID may be reused after this.
 	 */
-	void OnLightRemoved(int32 LightId);
+	void ProcessRemovedLights(const TBitArray<>& RemovedLightMask);
 
 	uint64 GetGPUSizeBytes(bool bLogSizes) const;
 

@@ -280,11 +280,11 @@ void GeneratePageFlagsFromPixels(
 		bIsValid = SubstratePixelHeader.IsSubstrateMaterial();
 		bBackfaceCull = bBackfaceCull && !SubstratePixelHeader.HasSubsurface();
 	#else // !SUBSTRATE_ENABLED
-		FGBufferData GBuffer = GetGBufferDataUint(PixelPos, true);
-		WorldNormal = GBuffer.WorldNormal;
+		FGBufferData GBufferData = GetGBufferDataUint(PixelPos, true);
+		WorldNormal = GBufferData.WorldNormal;
 		// Excluding unlit to avoid including processing sky dome
-		bIsValid = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
-		bBackfaceCull = bBackfaceCull && !IsSubsurfaceModel(GBuffer.ShadingModelID);
+		bIsValid = GBufferData.ShadingModelID != SHADINGMODELID_UNLIT;
+		bBackfaceCull = bBackfaceCull && !IsSubsurfaceModel(GBufferData.ShadingModelID);
 	#endif // SUBSTRATE_ENABLED
 
 	#if PERMUTATION_WATER_DEPTH
@@ -401,16 +401,16 @@ void GeneratePageFlagsFromPixels(
 			int VirtualShadowMapId = DirectionalLightIds[Index];
 			FVirtualShadowMapProjectionShaderData ProjectionData = GetVirtualShadowMapProjectionData(VirtualShadowMapId);
 
-			bool bBackfaceCulledGBuffer = false;
+			bool bMarkPrimary = true;
 			#if PERMUTATION_INPUT_TYPE != INPUT_TYPE_HAIRSTRANDS
 			// Backface test if requested
 			if (bBackfaceCull && IsBackfaceToDirectionalLight(WorldNormal, ProjectionData.LightDirection, ProjectionData.LightSourceRadius))
 			{
-				bBackfaceCulledGBuffer = true;
+				bMarkPrimary = false;
 			}
 			#endif
 
-			if (!bBackfaceCulledGBuffer)
+			if (bMarkPrimary)
 			{
 				MarkPageClipmap(ProjectionData, bUsePageDilation, PageDilationOffset, Primary.TranslatedWorldPosition);
 			}
@@ -670,8 +670,6 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 #endif 
 
 uint bMarkCoarsePagesLocal;
-int ClipmapFirstLevel;
-uint ClipmapIndexMask;
 uint bIncludeNonNaniteGeometry;
 
 [numthreads(VSM_DEFAULT_CS_GROUP_X, 1, 1)]
@@ -710,8 +708,7 @@ void MarkCoarsePages(uint DispatchThreadId : SV_DispatchThreadID)
 		// We could of course mark a broader set of pages in the coarses clipmap level, but the effective radius
 		// even from just marking a single one is usually already large enough for the systems that need this
 		// data (volumetric fog, translucent light volume).
-		uint ClipmapIndex = uint(ProjectionData.ClipmapLevel - ClipmapFirstLevel);
-		if (((ClipmapIndexMask >> ClipmapIndex) & 1) != 0)
+		if (ProjectionData.bIsCoarseClipLevel)
 		{
 			// TODO: Optimize this... can be boiled down to be just in terms of the snap offsets
 			float3 OriginTranslatedWorld = ProjectionData.ClipmapWorldOriginOffset;

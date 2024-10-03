@@ -3,6 +3,7 @@
 #include "ShadowScene.h"
 #include "ScenePrivate.h"
 #include "Algo/ForEach.h"
+#include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #include "DynamicPrimitiveDrawing.h"
@@ -47,12 +48,23 @@ void FShadowScene::PostLightsUpdate(FRDGBuilder& GraphBuilder, const FLightScene
 		SceneChangeUpdateTask.Wait();
 		SceneChangeUpdateTask = GraphBuilder.AddSetupTask([this, LightSceneChangeSet]
 		{
+			// Collect a bit mask of all removed lights so we can prune the cache entries in one sweep
+			TBitArray<> RemovedLightMask;
+			RemovedLightMask.SetNum(Lights.GetMaxIndex(), false);
+
 			// Oust all removed Ids.
 			for (int32 Id : LightSceneChangeSet.RemovedLightIds)
 			{
 				check(Lights.IsValidIndex(Id));
 				ActiveLights[Id] = false;
 				Lights.RemoveAt(Id);
+				RemovedLightMask[Id] = true;
+			}
+
+			// scan the 
+			if (auto CacheManager = Scene.GetVirtualShadowMapCache())
+			{
+				CacheManager->ProcessRemovedLights(RemovedLightMask);
 			}
 	
 			// Track active lights (those that are or were moving, and thus need updating)

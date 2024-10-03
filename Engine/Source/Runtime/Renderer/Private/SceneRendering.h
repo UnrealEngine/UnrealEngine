@@ -169,9 +169,6 @@ class FVisibleLightViewInfo
 {
 public:
 
-	/** The dynamic primitives which are both visible and affected by this light. */
-	TArray<FPrimitiveSceneInfo*,SceneRenderingAllocator> VisibleDynamicLitPrimitives;
-	
 	/** Whether each shadow in the corresponding FVisibleLightInfo::AllProjectedShadows array is visible. */
 	FSceneBitArray ProjectedShadowVisibilityMap;
 

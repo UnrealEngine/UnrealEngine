@@ -3920,12 +3920,6 @@ void FScene::RemoveLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 	// Remove the light from the lights list.
 	Lights.RemoveAt(LightSceneInfo->Id);
 
-	// TODO: move this work to FShadowScene & batch the light removals
-	if (auto CacheManager = GetVirtualShadowMapCache())
-	{
-		CacheManager->OnLightRemoved(LightSceneInfo->Id);
-	}
-
 	if (!LightSceneInfo->Proxy->HasStaticShadowing()
 		&& LightSceneInfo->Proxy->CastsDynamicShadow()
 		&& LightSceneInfo->GetDynamicShadowMapChannel() == -1)

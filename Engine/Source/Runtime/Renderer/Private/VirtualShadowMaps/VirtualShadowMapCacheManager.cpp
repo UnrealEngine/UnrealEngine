@@ -74,13 +74,6 @@ FAutoConsoleVariableRef CVarCacheDebugSkipRevealedPrimitivesInvalidate(
 	TEXT("Debug skip invalidation of revealed Non-Nanite primitives, i.e. they go from being culled on the CPU to unculled."),
 	ECVF_RenderThreadSafe);
 
-int32 GForceInvalidateDirectionalVSM = 0;
-static FAutoConsoleVariableRef  CVarForceInvalidateDirectionalVSM(
-	TEXT("r.Shadow.Virtual.Cache.ForceInvalidateDirectional"),
-	GForceInvalidateDirectionalVSM,
-	TEXT("Forces the clipmap to always invalidate, useful to emulate a moving sun to avoid misrepresenting cache performance."),
-	ECVF_RenderThreadSafe);
-
 // NOTE: At this point it should be fairly safe and minimal performance impact to have this
 // "functionally unlimited", but we'll leave the default somewhat lower as a small mitigation
 // for unforeseen issues.
@@ -295,12 +288,12 @@ void FVirtualShadowMapCacheEntry::SetHZBViewParams(Nanite::FPackedViewParams& Ou
 	OutParams.Flags |= NANITE_VIEW_FLAG_HZBTEST;
 }
 
-void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(const FVector& LightDirection, int FirstLevel)
+void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(const FVector& LightDirection, int FirstLevel, bool bForceInvalidate)
 {
 	Prev.RenderedFrameNumber = FMath::Max(Prev.RenderedFrameNumber, Current.RenderedFrameNumber);
 	Current.RenderedFrameNumber = -1;
 
-	if (GForceInvalidateDirectionalVSM != 0 ||
+	if (bForceInvalidate ||
 		LightDirection != ClipmapCacheKey.LightDirection ||
 		FirstLevel != ClipmapCacheKey.FirstLevel)
 	{
@@ -309,7 +302,7 @@ void FVirtualShadowMapPerLightCacheEntry::UpdateClipmap(const FVector& LightDire
 	ClipmapCacheKey.LightDirection = LightDirection;
 	ClipmapCacheKey.FirstLevel = FirstLevel;
 
-	bool bNewIsUncached = GForceInvalidateDirectionalVSM != 0 || Prev.RenderedFrameNumber < 0;
+	bool bNewIsUncached = bForceInvalidate || Prev.RenderedFrameNumber < 0;
 
 	// On transition between uncached <-> cached we must invalidate since the static pages may not be initialized
 	if (bNewIsUncached != bIsUncached)
@@ -1018,11 +1011,11 @@ FRDGBufferRef FVirtualShadowMapArrayCacheManager::UploadCachePrimitiveAsDynamic(
 }
 
 TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FVirtualShadowMapArrayCacheManager::FindCreateLightCacheEntry(
-	int32 LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps)
+	int32 LightSceneId, uint32 ViewUniqueID, uint32 NumShadowMaps, uint32 TypeIdTag)
 {
-	const FVirtualShadowMapCacheKey CacheKey = { ViewUniqueID, LightSceneId };
+	const FVirtualShadowMapCacheKey CacheKey = { ViewUniqueID, LightSceneId, TypeIdTag };
 
-	TSharedPtr<FVirtualShadowMapPerLightCacheEntry> *LightEntryKey = CacheEntries.Find(CacheKey);
+	TSharedPtr<FVirtualShadowMapPerLightCacheEntry>* LightEntryKey = CacheEntries.Find(CacheKey);
 
 	if (LightEntryKey)
 	{
@@ -1567,10 +1560,16 @@ void FVirtualShadowMapArrayCacheManager::ProcessInvalidations(FRDGBuilder& Graph
 	}
 }
 
-void FVirtualShadowMapArrayCacheManager::OnLightRemoved(int32 LightId)
+void FVirtualShadowMapArrayCacheManager::ProcessRemovedLights(const TBitArray<>& RemovedLightMask)
 {
-	const FVirtualShadowMapCacheKey CacheKey = { /* TODO: this is broken for directional lights! ViewUniqueID */0, LightId };
-	CacheEntries.Remove(CacheKey);
+	for (auto It = CacheEntries.CreateIterator(); It; ++It)
+	{
+		int32 LightSceneId = It->Key.LightSceneId;
+		if (RemovedLightMask.IsValidIndex(LightSceneId) && RemovedLightMask[LightSceneId])
+		{
+			It.RemoveCurrent();
+		}
+	}
 }
 
 FVirtualShadowMapArrayCacheManager::FInvalidationPassCommon FVirtualShadowMapArrayCacheManager::GetUniformParametersForInvalidation(

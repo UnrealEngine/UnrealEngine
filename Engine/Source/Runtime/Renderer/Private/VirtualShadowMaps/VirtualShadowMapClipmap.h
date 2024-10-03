@@ -19,6 +19,18 @@ class FVirtualShadowMapArray;
 class FVirtualShadowMapArrayCacheManager;
 class FVirtualShadowMapPerLightCacheEntry;
 
+struct FVirtualShadowMapClipmapConfig
+{
+	static FVirtualShadowMapClipmapConfig GetGlobal();
+
+	int32 FirstLevel = 8;
+	int32 LastLevel = 18;
+	int32 FirstCoarseLevel = -1;
+	int32 LastCoarseLevel = -1;
+	uint32 ShadowTypeId = 0u;
+	bool bForceInvalidate = false;
+};
+
 class FVirtualShadowMapClipmap : FRefCountedObject
 {
 public:	
@@ -28,7 +40,8 @@ public:
 		const FViewMatrices& CameraViewMatrices,
 		FIntPoint CameraViewRectSize,
 		const FViewInfo* InDependentView,
-		float LightMobilityFactor
+		float LightMobilityFactor,
+		const FVirtualShadowMapClipmapConfig& Config = FVirtualShadowMapClipmapConfig::GetGlobal()
 	);
 
 	FViewMatrices GetViewMatrices(int32 ClipmapIndex) const;
@@ -84,11 +97,6 @@ public:
 
 	const FViewInfo* GetDependentView() const { return DependentView; }
 
-	static int32 GetFirstLevel();
-	// Returns a mask with one bit per level of which coarse pages to mark (based on cvars)
-	// Bits relative to FirstLevel (i.e. in terms of ClipmapIndex, not ClipmapLevel)	
-	static uint32 GetCoarsePageClipmapIndexMask();
-
 	/**
 	 * Called when a primitive passes CPU-culling, note that this applies to non-nanite primitives only. Not thread safe in general.
 	 */ 
@@ -104,6 +112,8 @@ public:
 private:
 	FVirtualShadowMapProjectionShaderData ComputeProjectionShaderData(int32 ClipmapIndex) const;
 	void ComputeBoundingVolumes(const FVector CameraOrigin);
+
+	FVirtualShadowMapClipmapConfig Config;
 
 	const FLightSceneInfo& LightSceneInfo;
 

@@ -19,7 +19,12 @@ VirtualShadowMapClipmap.cpp
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 
-extern int32 GForceInvalidateDirectionalVSM;
+
+static TAutoConsoleVariable<int32>  CVarForceInvalidateDirectionalVSM(
+	TEXT("r.Shadow.Virtual.Cache.ForceInvalidateDirectional"),
+	0,
+	TEXT("Forces the clipmap to always invalidate, useful to emulate a moving sun to avoid misrepresenting cache performance."),
+	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<float> CVarVirtualShadowMapResolutionLodBiasDirectional(
 	TEXT( "r.Shadow.Virtual.ResolutionLodBiasDirectional" ),
@@ -131,14 +136,29 @@ static float GetLevelRadius(int32 Level)
 	return FMath::Pow(2.0f, static_cast<float>(Level + 1));
 }
 
+FVirtualShadowMapClipmapConfig FVirtualShadowMapClipmapConfig::GetGlobal()
+{
+	return FVirtualShadowMapClipmapConfig 
+	{ 
+		.FirstLevel = CVarVirtualShadowMapClipmapFirstLevel.GetValueOnRenderThread(),
+		.LastLevel = CVarVirtualShadowMapClipmapLastLevel.GetValueOnRenderThread(),
+		.FirstCoarseLevel = CVarVirtualShadowMapClipmapFirstCoarseLevel.GetValueOnRenderThread(),
+		.LastCoarseLevel = CVarVirtualShadowMapClipmapLastCoarseLevel.GetValueOnRenderThread(),
+		.bForceInvalidate = CVarForceInvalidateDirectionalVSM.GetValueOnRenderThread() != 0
+	};
+}
+
+
 FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 	FVirtualShadowMapArray& VirtualShadowMapArray,
 	const FLightSceneInfo& InLightSceneInfo,
 	const FViewMatrices& CameraViewMatrices,
 	FIntPoint CameraViewRectSize,
 	const FViewInfo* InDependentView,
-	float LightMobilityFactor)
-	: LightSceneInfo(InLightSceneInfo),
+	float LightMobilityFactor,
+	const FVirtualShadowMapClipmapConfig& InConfig)
+	: Config(InConfig),
+	  LightSceneInfo(InLightSceneInfo),
 	  DependentView(InDependentView)
 {
 	FVirtualShadowMapArrayCacheManager* VirtualShadowMapArrayCacheManager = VirtualShadowMapArray.CacheManager;
@@ -227,8 +247,8 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 		WorldOrigin += CameraToViewTarget;
 	}
 
-	FirstLevel = GetFirstLevel();
-	int32 LastLevel = CVarVirtualShadowMapClipmapLastLevel.GetValueOnRenderThread();	
+	FirstLevel = Config.FirstLevel;
+	int32 LastLevel = Config.LastLevel;	
 	if (bIsOrthographicCamera && CVarOrthoVSMEstimateClipmapLevels.GetValueOnRenderThread())
 	{
 		/**
@@ -261,8 +281,8 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 	// TODO: We need a light/cache entry for every light/VSM now, but scene captures may not have persistent view state for indexing
 	// This is likely to all change as we refactor the multiple cache managers stuff anyways; for now this is hopefully safe since they do have separate copies
 	const uint32 UniqueViewKey = InDependentView->ViewState ? InDependentView->ViewState->GetViewKey() : 0U;
-	PerLightCacheEntry = VirtualShadowMapArrayCacheManager->FindCreateLightCacheEntry(LightSceneInfo.Id, UniqueViewKey, LevelCount);
-	PerLightCacheEntry->UpdateClipmap(LightDirection, FirstLevel);
+	PerLightCacheEntry = VirtualShadowMapArrayCacheManager->FindCreateLightCacheEntry(LightSceneInfo.Id, UniqueViewKey, LevelCount, Config.ShadowTypeId);
+	PerLightCacheEntry->UpdateClipmap(LightDirection, FirstLevel, Config.bForceInvalidate);
 
 	const int RadiusLn = GetLevelRadius(LastLevel);
 	const int RadiiPerLevel = 4;
@@ -453,40 +473,18 @@ FVirtualShadowMapProjectionShaderData FVirtualShadowMapClipmap::ComputeProjectio
 	Data.ClipmapLevelWPODistanceDisableThresholdSquared = static_cast<float>(Level.WPODistanceDisableThresholdSquared);
 	Data.LightSourceRadius = GetLightSceneInfo().Proxy->GetSourceRadius();
 	Data.Flags = PerLightCacheEntry->IsUncached() ? VSM_PROJ_FLAG_UNCACHED : 0U;
+
+	if ((Data.ClipmapLevel >= Config.FirstCoarseLevel && Data.ClipmapLevel <= Config.LastCoarseLevel)
+		// Always mark coarse pages in the last level for clouds/skyatmosphere
+		|| 	Data.ClipmapLevelCountRemaining == 1)
+	{
+		Data.Flags |= VSM_PROJ_FLAG_IS_COARSE_CLIP_LEVEL;
+	}
+
+
 	Data.TexelDitherScale = GetLightSceneInfo().Proxy->GetVSMTexelDitherScale();
 	return Data;
 }
-
-int32 FVirtualShadowMapClipmap::GetFirstLevel()
-{
-	return CVarVirtualShadowMapClipmapFirstLevel.GetValueOnRenderThread();
-}
-
-uint32 FVirtualShadowMapClipmap::GetCoarsePageClipmapIndexMask()
-{
-	uint32 BitMask = 0;
-
-	const int FirstLevel = GetFirstLevel();
-	const int LastLevel  = FMath::Max(FirstLevel, CVarVirtualShadowMapClipmapLastLevel.GetValueOnRenderThread());	
-	int FirstCoarseIndex = CVarVirtualShadowMapClipmapFirstCoarseLevel.GetValueOnRenderThread() - FirstLevel;
-	int LastCoarseIndex  = CVarVirtualShadowMapClipmapLastCoarseLevel.GetValueOnRenderThread() - FirstLevel;	
-
-	ensureMsgf((LastLevel - FirstLevel) < 32, TEXT("Too many clipmap levels for coarse page bitmask."));
-
-	FirstCoarseIndex = FMath::Max(0, FirstCoarseIndex);
-	if (LastCoarseIndex >= FirstCoarseIndex)
-	{
-		uint32 BitCount = static_cast<uint32>(LastCoarseIndex - FirstCoarseIndex + 1);
-		uint32 BitRange = (1 << BitCount) - 1;
-		BitMask = BitMask | (BitRange << FirstCoarseIndex);
-	}
-
-	// Always mark coarse pages in the last level for clouds/skyatmosphere
-	BitMask = BitMask | (1 << (LastLevel - FirstLevel));
-
-	return BitMask;
-}
-
 
 static inline void LazyInitAndSetBitArray(TBitArray<>& BitArray, int32 Index, bool Value, int32 MaxNum)
 {
