@@ -741,7 +741,11 @@ int GetPathTracingDebugVisualizationMode() {
 		PathTracingDebugModes.Emplace(FName(TEXT("WorldTangent"))		, PATH_TRACER_DEBUG_VIZ_WORLD_TANGENT 			);
 		PathTracingDebugModes.Emplace(FName(TEXT("Anisotropy"))	    	, PATH_TRACER_DEBUG_VIZ_ANISOTROPY 				);
 		PathTracingDebugModes.Emplace(FName(TEXT("LightGridCount"))	   	, PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT		);
+		PathTracingDebugModes.Emplace(FName(TEXT("LightGridAxis"))	   	, PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS			);
 		PathTracingDebugModes.Emplace(FName(TEXT("DecalGridCount"))	   	, PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT		);
+		PathTracingDebugModes.Emplace(FName(TEXT("DecalGridAxis"))	   	, PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS			);
+		PathTracingDebugModes.Emplace(FName(TEXT("VolumeLightCount"))	, PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT		);
+		
 	}
 	FString DebugMode = CVarPathTracingDebugVisualize.GetValueOnRenderThread();
 	if (!DebugMode.IsEmpty())

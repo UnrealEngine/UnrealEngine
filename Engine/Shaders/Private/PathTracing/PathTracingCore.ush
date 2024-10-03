@@ -1644,14 +1644,6 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 			}
 		}
 
-		#if 0
-		// TODO: turn this into a debug mode
-		float NumLightsMax = min3(256.0f, SceneLightCount - SceneInfiniteLightCount, RAY_TRACING_LIGHT_COUNT_MAXIMUM);
-		PathState.Radiance = NumLights > 0 ? BlueGreenRedColorMap(saturate(float(NumLights) / NumLightsMax)) : 0.18;
-		PathState.Radiance *= PackedPayload.IsHit() ? abs(dot(PackedPayload.UnpackWorldNormal(), PathState.Ray.Direction)) : 1.0;
-		return false;
-		#endif
-
 		if (LightPickingCdfSum > 0.0)
 		{
 			// at least one light is overlapping with our ray, so we have a chance to sample it
