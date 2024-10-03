@@ -1356,9 +1356,12 @@ void UNiagaraMeshRendererProperties::CheckMaterialUsage()
 {
 	for (const auto& MeshProperties : Meshes)
 	{
-		if (MeshProperties.Mesh && MeshProperties.Mesh->GetRenderData())
+		const FStaticMeshRenderData* MeshRenderData = MeshProperties.Mesh ? MeshProperties.Mesh->GetRenderData() : nullptr;
+
+		constexpr int32 LodIndexForCheck = 0;
+		if (MeshRenderData && MeshRenderData->LODResources.IsValidIndex(LodIndexForCheck))
 		{
-			const FStaticMeshLODResources& LODModel = MeshProperties.Mesh->GetRenderData()->LODResources[0];
+			const FStaticMeshLODResources& LODModel = MeshRenderData->LODResources[LodIndexForCheck];
 			for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++)
 			{
 				const FStaticMeshSection& Section = LODModel.Sections[SectionIndex];
