@@ -5041,7 +5041,7 @@ namespace VulkanRHI
 	uint8* FTempBlockAllocator::Alloc(uint32 InSize, uint32 InAlignment, FVulkanCmdBuffer* CmdBuffer, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
-		checkfSlow(BlockAlignment < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
+		checkfSlow(AlignedSize < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
 
 		FInternalAlloc Alloc = InternalAlloc(InSize, CmdBuffer);
 
@@ -5057,6 +5057,19 @@ namespace VulkanRHI
 			OutDescriptorAddressInfo->range = InSize;
 		}
 
+		return Alloc.Block->MappedPointer + Alloc.Offset;
+	}
+
+	uint8* FTempBlockAllocator::Alloc(uint32 InSize, FVulkanCmdBuffer* CmdBuffer, VkStridedDeviceAddressRegionKHR* OutStridedDeviceAddressRegion)
+	{
+		const uint32 AlignedSize = Align(InSize, BlockAlignment);
+		checkfSlow(AlignedSize < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
+		checkSlow(OutStridedDeviceAddressRegion);
+
+		FInternalAlloc Alloc = InternalAlloc(InSize, CmdBuffer);
+		OutStridedDeviceAddressRegion->deviceAddress = Alloc.Block->BufferAddress + Alloc.Offset;
+		OutStridedDeviceAddressRegion->size = InSize;
+		OutStridedDeviceAddressRegion->stride = OutStridedDeviceAddressRegion->size;
 		return Alloc.Block->MappedPointer + Alloc.Offset;
 	}
 

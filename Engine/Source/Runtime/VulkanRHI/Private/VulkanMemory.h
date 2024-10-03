@@ -1145,6 +1145,7 @@ namespace VulkanRHI
 
 		uint8* Alloc(uint32 InSize, FVulkanCmdBuffer* CmdBuffer, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset);
 		uint8* Alloc(uint32 InSize, uint32 InAlignment, FVulkanCmdBuffer* CmdBuffer, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo = nullptr);
+		uint8* Alloc(uint32 InSize, FVulkanCmdBuffer* CmdBuffer, VkStridedDeviceAddressRegionKHR* OutStridedDeviceAddressRegion);
 
 		void UpdateBlocks();
 

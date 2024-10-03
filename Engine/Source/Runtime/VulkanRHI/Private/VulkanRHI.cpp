@@ -470,11 +470,16 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, F
 
 	// Currently used for UB and copies
 	{
-		const uint32 BlockAlignment = FMath::Max<uint32>(Device->GetLimits().minUniformBufferOffsetAlignment, 16u);
-		const VkBufferUsageFlags BufferUsageFlags = 
+		uint32 BlockAlignment = FMath::Max<uint32>(Device->GetLimits().minUniformBufferOffsetAlignment, 16u);
+		VkBufferUsageFlags BufferUsageFlags =
 			(Device->GetOptionalExtensions().HasBufferDeviceAddress ? VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT : 0) |
 			VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
 			VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+		if (Device->GetOptionalExtensions().HasRayTracingPipeline)
+		{
+			BufferUsageFlags |= VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR;
+			BlockAlignment = FMath::Max<uint32>(Device->GetOptionalExtensionProperties().RayTracingPipelineProps.shaderGroupHandleAlignment, BlockAlignment);
+		}
 		TempBlockAllocator = new VulkanRHI::FTempBlockAllocator(InDevice, GVulkanTempBlockSize, BlockAlignment, BufferUsageFlags);
 	}
 

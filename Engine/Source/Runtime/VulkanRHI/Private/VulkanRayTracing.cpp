@@ -879,25 +879,14 @@ FVulkanRayTracingShaderTable::FVulkanRayTracingShaderTable(FRHICommandListBase& 
 
 			if (Alloc.HandleCount > 0)
 			{
-				if (InUseLocalRecord)
-				{
-					Alloc.Region.stride = (Alloc.HandleCount > 1) ? (uint32)GVulkanRayTracingMaxShaderGroupStride : 0;
-					Alloc.Region.size = Alloc.HandleCount * (uint32)GVulkanRayTracingMaxShaderGroupStride;
-
-				}
-				else
-				{
-					checkSlow(InHandleCount == 1);
-					Alloc.Region.stride = HandleSizeAligned;
-					Alloc.Region.size = HandleSizeAligned;
-				}
+				Alloc.Region.stride = (Alloc.HandleCount > 1) ? (uint32)GVulkanRayTracingMaxShaderGroupStride : 0;
+				Alloc.Region.size = Alloc.HandleCount * (uint32)GVulkanRayTracingMaxShaderGroupStride;
 
 				// Host buffer
 				Alloc.HostBuffer.SetNumUninitialized(Alloc.Region.size);
 			}
 		};
 
-		InitAlloc(Raygen, 1, false);
 		InitAlloc(Miss, Initializer.NumMissShaderSlots, true);
 		InitAlloc(Callable, Initializer.NumCallableShaderSlots, true);
 
@@ -925,7 +914,6 @@ FVulkanRayTracingShaderTable::~FVulkanRayTracingShaderTable()
 
 void FVulkanRayTracingShaderTable::ReleaseLocalBuffers()
 {
-	ReleaseLocalBuffer(Device, Raygen);
 	ReleaseLocalBuffer(Device, Miss);
 	ReleaseLocalBuffer(Device, HitGroup);
 	ReleaseLocalBuffer(Device, Callable);
@@ -951,10 +939,13 @@ FVulkanRayTracingShaderTable::FVulkanShaderTableAllocation& FVulkanRayTracingSha
 {
 	switch (Frequency)
 	{
-	case SF_RayGen:       return Raygen;
 	case SF_RayMiss:      return Miss;
 	case SF_RayHitGroup:  return HitGroup;
 	case SF_RayCallable:  return Callable;
+
+	case SF_RayGen:
+		checkf(false, TEXT("RayGen have not ShaderTable allocation."));
+		break;
 
 	default:
 		checkf(false, TEXT("Only usable with RayTracing shaders."));
@@ -980,11 +971,16 @@ void FVulkanRayTracingShaderTable::SetSlot(EShaderFrequency Frequency, uint32 Ds
 	Alloc.bIsDirty = true;
 }
 
-void FVulkanRayTracingShaderTable::CommitRayGenShader(FVulkanCommandListContext& Context, EShaderFrequency ShaderFrequency, uint32 SrcHandleIndex, TConstArrayView<uint8> SrcHandleData)
+VkStridedDeviceAddressRegionKHR FVulkanRayTracingShaderTable::CommitRayGenShader(FVulkanCommandListContext& Context, uint32 SrcHandleIndex, TConstArrayView<uint8> SrcHandleData)
 {
-	UE::TScopeLock Lock(RaygenMutex);
-	SetSlot(ShaderFrequency, 0, SrcHandleIndex, SrcHandleData);
+	VkStridedDeviceAddressRegionKHR RayGenRegion;
+	uint8* pMappedMemory = Context.GetTempBlockAllocator().Alloc(HandleSize, Context.GetCommandBufferManager()->GetActiveCmdBuffer(), &RayGenRegion);
+
+	FMemory::Memcpy(pMappedMemory, &SrcHandleData[SrcHandleIndex * HandleSize], HandleSize);
+
 	Commit(Context);
+
+	return RayGenRegion;
 }
 
 void FVulkanRayTracingShaderTable::SetLocalShaderParameters(EShaderFrequency Frequency, uint32 RecordIndex, uint32 OffsetWithinRecord, const void* InData, uint32 InDataSize)
@@ -1084,7 +1080,6 @@ void FVulkanRayTracingShaderTable::Commit(FVulkanCommandListContext& Context)
 		}
 	};
 
-	CommitBuffer(Raygen);
 	CommitBuffer(Miss);
 	CommitBuffer(HitGroup);
 	CommitBuffer(Callable);
@@ -2160,13 +2155,14 @@ void FVulkanCommandListContext::RHIRayTraceDispatch(
 	FVulkanCmdBuffer* const CmdBuffer = GetCommandBufferManager()->GetActiveCmdBuffer();
 	VulkanRHI::vkCmdBindPipeline(CmdBuffer->GetHandle(), VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, Pipeline->GetPipeline());
 
-	ShaderTable->CommitRayGenShader(*this, InRayGenShader->GetFrequency(), Pipeline->GetShaderIndex(RayGenShader), Pipeline->GetShaderHandles(SF_RayGen));
+	checkSlow(InRayGenShader->GetFrequency() == SF_RayGen);
+	const VkStridedDeviceAddressRegionKHR RayGenRegion = ShaderTable->CommitRayGenShader(*this, Pipeline->GetShaderIndex(RayGenShader), Pipeline->GetShaderHandles(SF_RayGen));
 
 	FVulkanPipelineBarrier PostDispatch = SetRayGenResources(Device, CmdBuffer, InGlobalResourceBindings, ShaderTable);
 
 	VulkanRHI::vkCmdTraceRaysKHR(
 		CmdBuffer->GetHandle(),
-		ShaderTable->GetRegion(SF_RayGen),
+		&RayGenRegion,
 		ShaderTable->GetRegion(SF_RayMiss),
 		ShaderTable->GetRegion(SF_RayHitGroup),
 		ShaderTable->GetRegion(SF_RayCallable),
@@ -2196,7 +2192,8 @@ void FVulkanCommandListContext::RHIRayTraceDispatchIndirect(
 	FVulkanCmdBuffer* const CmdBuffer = GetCommandBufferManager()->GetActiveCmdBuffer();
 	VulkanRHI::vkCmdBindPipeline(CmdBuffer->GetHandle(), VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, Pipeline->GetPipeline());
 
-	ShaderTable->CommitRayGenShader(*this, InRayGenShader->GetFrequency(), Pipeline->GetShaderIndex(RayGenShader), Pipeline->GetShaderHandles(SF_RayGen));
+	checkSlow(InRayGenShader->GetFrequency() == SF_RayGen);
+	const VkStridedDeviceAddressRegionKHR RayGenRegion = ShaderTable->CommitRayGenShader(*this, Pipeline->GetShaderIndex(RayGenShader), Pipeline->GetShaderHandles(SF_RayGen));
 
 	FVulkanPipelineBarrier PostDispatch = SetRayGenResources(Device, CmdBuffer, InGlobalResourceBindings, ShaderTable);
 
@@ -2205,7 +2202,7 @@ void FVulkanCommandListContext::RHIRayTraceDispatchIndirect(
 
 	VulkanRHI::vkCmdTraceRaysIndirectKHR(
 		CmdBuffer->GetHandle(),
-		ShaderTable->GetRegion(SF_RayGen),
+		&RayGenRegion,
 		ShaderTable->GetRegion(SF_RayMiss),
 		ShaderTable->GetRegion(SF_RayHitGroup),
 		ShaderTable->GetRegion(SF_RayCallable),
