@@ -106,6 +106,7 @@ public:
 	virtual bool CreateDirectory(const TCHAR* Directory) override;
 	virtual bool DeleteDirectory(const TCHAR* Directory) override;
 	virtual FString ConvertToAbsolutePathForExternalAppForRead(const TCHAR* Filename) override;
+	virtual FString ConvertToAbsolutePathForExternalAppForWrite(const TCHAR* Filename) override;
 	virtual bool SendMessageToServer(const TCHAR* Message, IPlatformFile::IFileServerMessageHandler* Handler) override;
 
 	FStringView GetHostAddr() const override;

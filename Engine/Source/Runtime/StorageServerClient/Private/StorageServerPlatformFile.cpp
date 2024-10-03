@@ -1280,6 +1280,16 @@ FString FStorageServerPlatformFile::ConvertToAbsolutePathForExternalAppForRead(c
 	return IStorageServerPlatformFile::ConvertToAbsolutePathForExternalAppForRead(Filename);
 }
 
+FString FStorageServerPlatformFile::ConvertToAbsolutePathForExternalAppForWrite(const TCHAR* Filename)
+{
+	if (LowerLevel)
+	{
+		return LowerLevel->ConvertToAbsolutePathForExternalAppForWrite(Filename);
+	}
+
+	return IStorageServerPlatformFile::ConvertToAbsolutePathForExternalAppForWrite(Filename);
+}
+
 bool FStorageServerPlatformFile::IsNonServerFilenameAllowed(FStringView InFilename)
 {
 	bool bAllowed = true;
