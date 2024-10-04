@@ -25,58 +25,6 @@
 
 #define NANITE_DISPLACED_MESH_ID_VERSION 1
 
-TSet<FString> DisplacedMeshes;
-
-class FMemoryCounterArchive final : public FArchive
-{
-public:
-	FMemoryCounterArchive()
-		: Size(0)
-	{
-		SetIsSaving(true);
-		SetIsPersistent(true);
-		ArIsCountingMemory = true;
-	}
-
-	virtual void Serialize(void*, int64 Length) override { Size += Length; }
-	virtual int64 TotalSize() override { return Size; }
-
-private:
-	int64 Size;
-};
-
-static FAutoConsoleCommand CVarGetNumberOfDisplacedMeshes(
-	TEXT("Debug.Feral.DisplacedMeshesCount"),
-	TEXT("Compute stats for napkin math.")
-	TEXT("Usage: TODO"),
-	FConsoleCommandDelegate::CreateLambda([]()
-	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Num of meshes: %i"), DisplacedMeshes.Num());
-
-		int64 SizeInByte = 0;
-
-		for (const FString& MeshPath : DisplacedMeshes)
-		{
-			if (UNaniteDisplacedMesh* NaniteDisplacedMesh = FindObject<UNaniteDisplacedMesh>(FTopLevelAssetPath(MeshPath)))
-			{
-				FMemoryCounterArchive Archive;
-				if (Nanite::FResources* RenderingResource = NaniteDisplacedMesh->GetNaniteData())
-				{
-					RenderingResource->Serialize(Archive, NaniteDisplacedMesh, /*bCooked*/ true);
-					const FStaticMeshSectionArray& Sections = NaniteDisplacedMesh->GetMeshSections();
-					//Archive << const_cast<FStaticMeshSectionArray&>(Sections);
-				}
-
-				SizeInByte += Archive.TotalSize();
-			}
-		}
-
-		UE_LOG(LogConsoleResponse, Display, TEXT("Size Of Meshes In Bytes: %i"), SizeInByte);
-	})
-);
-
-
-
 namespace UE::NaniteDisplacedMesh::Private::Factory
 {
 	bool CanLinkAgainstTransientAsset(ELinkDisplacedMeshAssetSetting LinkSetting)
@@ -274,8 +222,6 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 		TempNaniteDisplacedMesh->bIsEditable = false;
 		TempNaniteDisplacedMesh->Parameters = MoveTemp(CleanedParamerters);
 		TempNaniteDisplacedMesh->PostEditChange();
-
-		DisplacedMeshes.Add(TempNaniteDisplacedMesh->GetPathName());
 
 		if (bOutCreatedNewMesh)
 		{
