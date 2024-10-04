@@ -192,38 +192,34 @@ void AddDownsampleComputePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 	return AddDownsampleComputePass(GraphBuilder, View, FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, Input), Output, Quality, PassFlags);
 }
 
-void FSceneDownsampleChain::Init(
+void FTextureDownsampleChain::Init(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FEyeAdaptationParameters& EyeAdaptationParameters,
-	FScreenPassTextureSlice HalfResolutionSceneColor,
+	FScreenPassTextureSlice InputTexture,
 	EDownsampleQuality DownsampleQuality,
-	bool bLogLumaInAlpha)
+	uint32 StageCount,
+	bool bLogLumaInAlpha,
+	const TCHAR* TextureName,
+	uint32 InputResolutionExponent)
 {
-	check(HalfResolutionSceneColor.IsValid());
+	check(InputTexture.IsValid());
 
-	RDG_EVENT_SCOPE(GraphBuilder, "SceneDownsample");
+	RDG_EVENT_SCOPE(GraphBuilder, "TextureDownsampleChain");
 
-	static const TCHAR* PassNames[StageCount] =
-	{
-		nullptr,
-		TEXT("Scene(1/4)"),
-		TEXT("Scene(1/8)"),
-		TEXT("Scene(1/16)"),
-		TEXT("Scene(1/32)"),
-		TEXT("Scene(1/64)")
-	};
-	static_assert(UE_ARRAY_COUNT(PassNames) == StageCount, "PassNames size must equal StageCount");
+	Textures.SetNum(StageCount);
 
 	// The first stage is the input.
-	Textures[0] = HalfResolutionSceneColor;
+	Textures[0] = InputTexture;
 
 	for (uint32 StageIndex = 1; StageIndex < StageCount; StageIndex++)
 	{
 		const uint32 PreviousStageIndex = StageIndex - 1;
 
+		FString PassName = FString::Printf(TEXT("%s(1/%u)"), TextureName ? TextureName : InputTexture.TextureSRV->Desc.Texture->Name, 1 << (StageIndex + InputResolutionExponent));
+
 		FDownsamplePassInputs PassInputs;
-		PassInputs.Name = PassNames[StageIndex];
+		PassInputs.Name = *PassName;
 		PassInputs.SceneColor = Textures[PreviousStageIndex];
 		PassInputs.Quality = DownsampleQuality;
 

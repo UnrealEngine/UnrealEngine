@@ -4,8 +4,6 @@
 
 #include "ScreenPass.h"
 
-class FSceneDownsampleChain;
-
 enum class ELensFlareQuality : uint32
 {
 	Disabled,

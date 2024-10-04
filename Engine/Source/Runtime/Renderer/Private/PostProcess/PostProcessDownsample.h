@@ -56,21 +56,21 @@ void AddDownsampleComputePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, 
 void AddDownsampleComputePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTextureSlice Input, FScreenPassTexture Output, EDownsampleQuality Quality, ERDGPassFlags PassFlags);
 
 
-class FSceneDownsampleChain
+class FTextureDownsampleChain
 {
 public:
-	// The number of total stages in the chain. 1/64 reduction.
-	static const uint32 StageCount = 6;
-
-	FSceneDownsampleChain() = default;
+	FTextureDownsampleChain() = default;
 
 	void Init(
 		FRDGBuilder& GraphBuilder,
 		const FViewInfo& View,
 		const FEyeAdaptationParameters& EyeAdaptationParameters,
-		FScreenPassTextureSlice HalfResolutionSceneColor,
+		FScreenPassTextureSlice InputTexture,
 		EDownsampleQuality DownsampleQuality,
-		bool bLogLumaInAlpha);
+		uint32 StageCount,
+		bool bLogLumaInAlpha,
+		const TCHAR* TextureName = nullptr,
+		uint32 InputResolutionExponent = 0);
 
 	bool IsInitialized() const
 	{
@@ -89,10 +89,15 @@ public:
 
 	FScreenPassTextureSlice GetLastTexture() const
 	{
-		return Textures[StageCount - 1];
+		return Textures.Last();
+	}
+
+	uint32 GetStageCount() const
+	{
+		return Textures.Num();
 	}
 
 private:
-	TStaticArray<FScreenPassTextureSlice, StageCount> Textures;
+	TArray<FScreenPassTextureSlice> Textures;
 	bool bInitialized = false;
 };

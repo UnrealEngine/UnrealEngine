@@ -19,6 +19,12 @@ static TAutoConsoleVariable<float> CVarExposureFusionTargetLuminance(
 	TEXT("Target Luminance used to determine the weight of each exposure."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarExposureFusionNumLevels(
+	TEXT("r.LocalExposure.ExposureFusion.NumLevels"),
+	16,
+	TEXT("Number of levels in the Laplacian pyramid used to blend the different exposures."),
+	ECVF_RenderThreadSafe);
+
 namespace
 {
 
@@ -411,27 +417,32 @@ FScreenPassTexture AddLocalExposureFusionPass(
 
 	const bool bLogLumaInAlpha = false;
 
-	FSceneDownsampleChain LumChain;
+	const uint32 MaxMips = FMath::Log2(float(FMath::Min(LumTexture.Texture->Desc.Extent.X, LumTexture.Texture->Desc.Extent.Y))) + 1;
+	const uint32 NumMips = FMath::Clamp((uint32)CVarExposureFusionNumLevels.GetValueOnRenderThread(), 1, MaxMips);
+
+	FTextureDownsampleChain LumChain;
 	LumChain.Init(
 		GraphBuilder, View,
 		EyeAdaptationParameters,
 		FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, LumTexture),
 		EDownsampleQuality::High,
+		NumMips,
 		bLogLumaInAlpha);
 
-	FSceneDownsampleChain WeightChain;
+	FTextureDownsampleChain WeightChain;
 	WeightChain.Init(
 		GraphBuilder, View,
 		EyeAdaptationParameters,
 		FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, WeightTexture),
 		EDownsampleQuality::High,
+		NumMips,
 		bLogLumaInAlpha);
 
 	FScreenPassTexture Output;
 
 	FScreenPassTextureSlice CoarserMip;
 
-	for(int32 Index = FSceneDownsampleChain::StageCount - 1; Index >= 0; --Index)
+	for(int32 Index = NumMips - 1; Index >= 0; --Index)
 	{
 		FScreenPassTextureSlice CurrentLum = LumChain.GetTexture(Index);
 		FScreenPassTextureSlice CurrentWeight = WeightChain.GetTexture(Index);

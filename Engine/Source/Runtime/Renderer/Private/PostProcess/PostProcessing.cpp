@@ -1130,7 +1130,7 @@ void AddPostProcessingPasses(
 				LastEyeAdaptationBuffer);
 		}
 
-		FSceneDownsampleChain SceneDownsampleChain;
+		FTextureDownsampleChain SceneDownsampleChain;
 		if (bProduceSceneColorChain)
 		{
 			const bool bLogLumaInAlpha = bBasicEyeAdaptationEnabled;
@@ -1139,7 +1139,10 @@ void AddPostProcessingPasses(
 				EyeAdaptationParameters,
 				bProcessEighthResolution ? EighthResSceneColor : (bProcessQuarterResolution ? QuarterResSceneColor : HalfResSceneColor),
 				DownsampleChainQuality,
-				bLogLumaInAlpha);
+				6,
+				bLogLumaInAlpha,
+				TEXT("Scene"),
+				bProcessEighthResolution ? 3 : (bProcessQuarterResolution ? 2 : 1));
 		}
 
 		if (bLocalExposureBlurredLum)
@@ -1187,9 +1190,9 @@ void AddPostProcessingPasses(
 		FRDGBufferRef SceneColorApplyParameters = nullptr;
 		if (bBloomEnabled)
 		{
-			const FSceneDownsampleChain* LensFlareSceneDownsampleChain;
+			const FTextureDownsampleChain* LensFlareSceneDownsampleChain;
 
-			FSceneDownsampleChain BloomDownsampleChain;
+			FTextureDownsampleChain BloomDownsampleChain;
 
 			if (bFFTBloomEnabled)
 			{
@@ -1263,7 +1266,7 @@ void AddPostProcessingPasses(
 					}
 
 					const bool bLogLumaInAlpha = false;
-					BloomDownsampleChain.Init(GraphBuilder, View, EyeAdaptationParameters, DownsampleInput, DownsampleChainQuality, bLogLumaInAlpha);
+					BloomDownsampleChain.Init(GraphBuilder, View, EyeAdaptationParameters, DownsampleInput, DownsampleChainQuality, (uint32)EBloomQuality::MAX, bLogLumaInAlpha, nullptr, bProcessEighthResolution ? 3 : (bProcessQuarterResolution ? 2 : 1));
 
 					LensFlareSceneDownsampleChain = &BloomDownsampleChain;
 				}

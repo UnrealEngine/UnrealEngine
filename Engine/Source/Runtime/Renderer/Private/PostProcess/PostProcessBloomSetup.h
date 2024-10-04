@@ -4,7 +4,7 @@
 
 #include "ScreenPass.h"
 
-class FSceneDownsampleChain;
+class FTextureDownsampleChain;
 class FEyeAdaptationParameters;
 class FLocalExposureParameters;
 
@@ -21,7 +21,7 @@ enum class EBloomQuality : uint32
 
 EBloomQuality GetBloomQuality();
 
-FScreenPassTexture AddGaussianBloomPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSceneDownsampleChain* SceneDownsampleChain);
+FScreenPassTexture AddGaussianBloomPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTextureDownsampleChain* SceneDownsampleChain);
 
 struct FBloomSetupInputs
 {

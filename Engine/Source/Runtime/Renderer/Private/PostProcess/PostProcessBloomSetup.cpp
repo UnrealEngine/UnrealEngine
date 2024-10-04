@@ -194,13 +194,9 @@ EBloomQuality GetBloomQuality()
 		static_cast<int32>(EBloomQuality::MAX) - 1));
 }
 
-static_assert(
-	static_cast<uint32>(EBloomQuality::MAX) == FSceneDownsampleChain::StageCount,
-	"The total number of stages in the scene downsample chain and the number of bloom quality levels must match.");
-
-FScreenPassTexture AddGaussianBloomPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FSceneDownsampleChain* SceneDownsampleChain)
+FScreenPassTexture AddGaussianBloomPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FTextureDownsampleChain* SceneDownsampleChain)
 {
-	check(SceneDownsampleChain);
+	checkf(SceneDownsampleChain && SceneDownsampleChain->GetStageCount() == static_cast<uint32>(EBloomQuality::MAX), TEXT("The total number of stages in the scene downsample chain and the number of bloom quality levels must match."));
 	check(!IsFFTBloomEnabled(View));
 
 	const FFinalPostProcessSettings& Settings = View.FinalPostProcessSettings;
