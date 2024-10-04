@@ -11,6 +11,7 @@
 #include "OnlineTitleFileEOS.h"
 #include "OnlineUserCloudEOS.h"
 #include "OnlineStoreEOS.h"
+#include "OnlinePlayerSanctionEOS.h"
 #include "EOSSettings.h"
 #include "EOSShared.h"
 #include "EOSVoiceChat.h"
@@ -356,6 +357,12 @@ bool FOnlineSubsystemEOS::Init()
 		UE_LOG_ONLINE(Error, TEXT("FOnlineSubsystemEOS: failed to init EOS platform, couldn't get ecom handle"));
 		return false;
 	}
+	PlayerSanctionHandle = EOS_Platform_GetSanctionsInterface(*EOSPlatformHandle);
+	if (PlayerSanctionHandle == nullptr)
+	{
+		UE_LOG_ONLINE(Error, TEXT("FOnlineSubsystemEOS: failed to init EOS platform, couldn't get player sanction handle"));
+		return false;
+	}
 
 	// We set the product id
 	FEOSArtifactSettings ArtifactSettings;
@@ -408,14 +415,15 @@ bool FOnlineSubsystemEOS::Init()
 		UE_LOG_ONLINE(Warning, TEXT("[FOnlineSubsystemEOS::Init] Unable to initialize Socket Subsystem. Error=[%s]"), *ErrorMessage);
 	}
 
-	UserManager = MakeShareable(new FUserManagerEOS(this));
+	UserManager = MakeShared<FUserManagerEOS>(this);
 	UserManager->Init();
-	SessionInterfacePtr = MakeShareable(new FOnlineSessionEOS(this));
+	SessionInterfacePtr = MakeShared<FOnlineSessionEOS>(this);
 	SessionInterfacePtr->Init();
-	StatsInterfacePtr = MakeShareable(new FOnlineStatsEOS(this));
-	LeaderboardsInterfacePtr = MakeShareable(new FOnlineLeaderboardsEOS(this));
-	AchievementsInterfacePtr = MakeShareable(new FOnlineAchievementsEOS(this));
-	StoreInterfacePtr = MakeShareable(new FOnlineStoreEOS(this));
+	StatsInterfacePtr = MakeShared<FOnlineStatsEOS>(this);
+	LeaderboardsInterfacePtr = MakeShared<FOnlineLeaderboardsEOS>(this);
+	AchievementsInterfacePtr = MakeShared<FOnlineAchievementsEOS>(this);
+	StoreInterfacePtr = MakeShared<FOnlineStoreEOS>(this);
+	PlayerSanctionEOSPtr = MakeShared<FOnlinePlayerSanctionEOS>(this);
 
 	// We initialized ok so we can tick
 	StartTicker();
@@ -673,6 +681,11 @@ IOnlinePresencePtr FOnlineSubsystemEOS::GetPresenceInterface() const
 IOnlineStatsPtr FOnlineSubsystemEOS::GetStatsInterface() const
 {
 	return StatsInterfacePtr;
+}
+
+IOnlinePlayerSanctionEOSPtr FOnlineSubsystemEOS::GetPlayerSanctionEOSInterface() const
+{
+	return PlayerSanctionEOSPtr;
 }
 
 IVoiceChatUser* FOnlineSubsystemEOS::GetVoiceChatUserInterface(const FUniqueNetId& LocalUserId)

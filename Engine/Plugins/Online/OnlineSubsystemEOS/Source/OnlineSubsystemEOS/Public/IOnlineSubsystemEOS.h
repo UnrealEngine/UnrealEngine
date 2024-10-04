@@ -7,6 +7,7 @@
 class FUniqueNetId;
 class IVoiceChatUser;
 using IEOSPlatformHandlePtr = TSharedPtr<class IEOSPlatformHandle, ESPMode::ThreadSafe>;
+using IOnlinePlayerSanctionEOSPtr = TSharedPtr<class IOnlinePlayerSanctionEOS, ESPMode::ThreadSafe>;
 
 /**
  *	OnlineSubsystemEOS - Implementation of the online subsystem for EOS services
@@ -20,4 +21,5 @@ public:
 
 	virtual IVoiceChatUser* GetVoiceChatUserInterface(const FUniqueNetId& LocalUserId) = 0;
 	virtual IEOSPlatformHandlePtr GetEOSPlatformHandle() const = 0;
+	virtual IOnlinePlayerSanctionEOSPtr GetPlayerSanctionEOSInterface() const = 0;
 };

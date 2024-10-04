@@ -47,6 +47,9 @@ typedef TSharedPtr<class FOnlineTitleFileEOS, ESPMode::ThreadSafe> FOnlineTitleF
 class FOnlineUserCloudEOS;
 typedef TSharedPtr<class FOnlineUserCloudEOS, ESPMode::ThreadSafe> FOnlineUserCloudEOSPtr;
 
+class FOnlinePlayerSanctionEOS;
+typedef TSharedPtr<class FOnlinePlayerSanctionEOS, ESPMode::ThreadSafe> FOnlinePlayerSanctionEOSPtr;
+
 typedef TSharedPtr<FPlatformEOSHelpers, ESPMode::ThreadSafe> FPlatformEOSHelpersPtr;
 
 /**
@@ -86,6 +89,7 @@ public:
 	virtual IOnlinePresencePtr GetPresenceInterface() const override;
 	virtual FText GetOnlineServiceName() const override;
 	virtual IOnlineStatsPtr GetStatsInterface() const override;
+	virtual IOnlinePlayerSanctionEOSPtr GetPlayerSanctionEOSInterface() const override;
 	virtual bool Exec(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override;
 	virtual void ReloadConfigs(const TSet<FString>& ConfigSections) override;
 
@@ -131,6 +135,7 @@ public:
 	EOS_HEcom EcomHandle;
 	EOS_HTitleStorage TitleStorageHandle;
 	EOS_HPlayerDataStorage PlayerDataStorageHandle;
+	EOS_HSanctions PlayerSanctionHandle;
 
 	/** Manager that handles all user interfaces */
 	FUserManagerEOSPtr UserManager;
@@ -147,6 +152,8 @@ public:
 	FOnlineTitleFileEOSPtr TitleFileInterfacePtr;
 	/** User Cloud interface pointer */
 	FOnlineUserCloudEOSPtr UserCloudInterfacePtr;
+	/** Player sanction interface pointer */
+	FOnlinePlayerSanctionEOSPtr PlayerSanctionEOSPtr;
 
 	TSharedPtr<FSocketSubsystemEOS, ESPMode::ThreadSafe> SocketSubsystem;
 
