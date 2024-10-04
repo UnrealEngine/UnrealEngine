@@ -297,7 +297,8 @@ namespace UnrealGameSync
 				}
 				else
 				{
-					workspace.SyncChange(changelist, true, result => StartExecCommandAfterSync(workspace, result, command));
+					// I believe we want to bypass the known CL here
+					workspace.SyncChange(changelist, true, result => StartExecCommandAfterSync(workspace, result, command), true);
 				}
 			}
 		}
