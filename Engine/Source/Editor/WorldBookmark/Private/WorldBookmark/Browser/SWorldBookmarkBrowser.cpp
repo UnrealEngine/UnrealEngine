@@ -25,14 +25,14 @@ namespace WorldBookmarkBrowserColumn
 	namespace Favorite
 	{
 		FName Id = TEXT("Favorite");
-		FText DisplayText = LOCTEXT("Favorite_Text", "");
+		FText DisplayText = FText::GetEmpty();
 		FText ToolTipText = LOCTEXT("Favorite_Tooltip", "Favorite");
 	};
 
 	namespace RecentlyUsed
 	{
 		FName Id = TEXT("RecentlyUsed");
-		FText DisplayText = LOCTEXT("RecentlyUsed_Text", "");
+		FText DisplayText = FText::GetEmpty();
 		FText ToolTipText = LOCTEXT("RecentlyUsed_Tooltip", "Recently Used");
 	};
 
