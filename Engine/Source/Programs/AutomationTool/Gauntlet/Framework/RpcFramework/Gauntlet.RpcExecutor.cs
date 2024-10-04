@@ -268,7 +268,9 @@ namespace Gauntlet
 						}
 						else
 						{
-							throw new(Error.Message);
+							Log.SuspendECErrorParsing();
+							Log.Warning("Call to {CallPath} failed. Error: {ErrorMessage}", CallPath.Path, Error.Message);
+							Log.ResumeECErrorParsing();
 						}
 					}
 					return;
@@ -300,7 +302,9 @@ namespace Gauntlet
 				}
 				else
 				{
-					throw new(Error.Message);
+					Log.SuspendECErrorParsing();
+					Log.Warning("Call to {CallPath} failed. Error: {ErrorMessage}", CallPath.Path, Error.Message);
+					Log.ResumeECErrorParsing();
 				}
 			}
 		}
