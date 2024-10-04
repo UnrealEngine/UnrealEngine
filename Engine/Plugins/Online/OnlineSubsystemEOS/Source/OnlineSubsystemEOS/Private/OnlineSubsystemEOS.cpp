@@ -12,6 +12,7 @@
 #include "OnlineUserCloudEOS.h"
 #include "OnlineStoreEOS.h"
 #include "OnlinePlayerSanctionEOS.h"
+#include "OnlinePlayerReportEOS.h"
 #include "EOSSettings.h"
 #include "EOSShared.h"
 #include "EOSVoiceChat.h"
@@ -363,6 +364,12 @@ bool FOnlineSubsystemEOS::Init()
 		UE_LOG_ONLINE(Error, TEXT("FOnlineSubsystemEOS: failed to init EOS platform, couldn't get player sanction handle"));
 		return false;
 	}
+	PlayerReportHandle = EOS_Platform_GetReportsInterface(*EOSPlatformHandle);
+	if (PlayerReportHandle == nullptr)
+	{
+		UE_LOG_ONLINE(Error, TEXT("FOnlineSubsystemEOS: failed to init EOS platform, couldn't get player report handle"));
+		return false;
+	}
 
 	// We set the product id
 	FEOSArtifactSettings ArtifactSettings;
@@ -424,6 +431,7 @@ bool FOnlineSubsystemEOS::Init()
 	AchievementsInterfacePtr = MakeShared<FOnlineAchievementsEOS>(this);
 	StoreInterfacePtr = MakeShared<FOnlineStoreEOS>(this);
 	PlayerSanctionEOSPtr = MakeShared<FOnlinePlayerSanctionEOS>(this);
+	PlayerReportInterfacePtr = MakeShared<FOnlinePlayerReportEOS>(this);
 
 	// We initialized ok so we can tick
 	StartTicker();
@@ -686,6 +694,11 @@ IOnlineStatsPtr FOnlineSubsystemEOS::GetStatsInterface() const
 IOnlinePlayerSanctionEOSPtr FOnlineSubsystemEOS::GetPlayerSanctionEOSInterface() const
 {
 	return PlayerSanctionEOSPtr;
+}
+
+IOnlinePlayerReportEOSPtr FOnlineSubsystemEOS::GetPlayerReportEOSInterface() const
+{
+	return PlayerReportInterfacePtr;
 }
 
 IVoiceChatUser* FOnlineSubsystemEOS::GetVoiceChatUserInterface(const FUniqueNetId& LocalUserId)
