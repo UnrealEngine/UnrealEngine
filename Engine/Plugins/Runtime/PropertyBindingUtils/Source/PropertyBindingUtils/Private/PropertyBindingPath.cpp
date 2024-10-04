@@ -2,7 +2,6 @@
 #include "PropertyBindingPath.h"
 #include "UObject/EnumProperty.h"
 #include "Misc/EnumerateRange.h"
-#include "StructUtils/InstancedStructContainer.h"
 #include "StructUtils/PropertyBag.h"
 
 #if WITH_EDITOR
@@ -378,57 +377,28 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 			{
 				if (bWithValue)
 				{
-					// For StructInstance types:
-					// The property path is pointing into the instanced struct, it must be present.
-					// @TODO:	We could potentially check the BaseStruct metadata in editor (for similar behavior as objects)
-					//			Omitting for now to have matching functionality in editor and runtime.
-					auto SetStructInstanceIndirection = [this, &CurrentAddress, &CurrentStruct, &Indirection, &OutError, &OutIndirections]
-						(const UScriptStruct* ScriptStruct, const uint8* StructMemory, const int32 SegmentIndex)
-						{
-							if (ScriptStruct == nullptr || StructMemory == nullptr)
-							{
-								if (OutError)
-								{
-									*OutError = FString::Printf(TEXT("Expecting valid instanced struct value at path '%s'."),
-										*ToString(SegmentIndex, TEXT("<"), TEXT(">")));
-								}
-								OutIndirections.Reset();
-								return false;
-							}
-
-							CurrentAddress = StructMemory;
-							CurrentStruct = ScriptStruct;
-							Indirection.InstanceStruct = CurrentStruct;
-							Indirection.AccessType = EPropertyBindingAccessType::StructInstance;
-							return true;
-						};
-
 					if (StructProperty->Struct == TBaseStructure<FInstancedStruct>::Get())
 					{
+						// The property path is pointing into the instanced struct, it must be present.
+						// @TODO:	We could potentially check the BaseStruct metadata in editor (for similar behavior as objects)
+						//			Omitting for now to have matching functionality in editor and runtime.
 						const FInstancedStruct& InstancedStruct = *reinterpret_cast<const FInstancedStruct*>((uint8*)CurrentAddress + Offset);
-						if (!SetStructInstanceIndirection(InstancedStruct.GetScriptStruct(), InstancedStruct.GetMemory(), Segment.GetIndex()))
+						if (!InstancedStruct.IsValid())
 						{
+							if (OutError)
+							{
+								*OutError = FString::Printf(TEXT("Expecting valid instanced struct value at path '%s'."),
+									*ToString(Segment.GetIndex(), TEXT("<"), TEXT(">")));
+							}
+							OutIndirections.Reset();
 							return false;
 						}
-					}
-					else if (StructProperty->Struct == TBaseStructure<FSharedStruct>::Get())
-					{
-						const FSharedStruct& SharedStruct = *reinterpret_cast<const FSharedStruct*>((uint8*)CurrentAddress + Offset);
-						if (!SetStructInstanceIndirection(SharedStruct.GetScriptStruct(), SharedStruct.GetMemory(), Segment.GetIndex()))
-						{
-							return false;
-						}
-					}
-					else if (StructProperty->Struct == TBaseStructure<FInstancedStructContainer>::Get())
-					{
-						const FInstancedStructContainer& InstancedStructContainer = *reinterpret_cast<const FInstancedStructContainer*>((uint8*)CurrentAddress + Offset);
-						check(InstancedStructContainer.Num() > ArrayIndex);
+						const UScriptStruct* ValueInstanceStructType = InstancedStruct.GetScriptStruct();
 
-						const FConstStructView StructView = InstancedStructContainer[ArrayIndex];
-						if (!SetStructInstanceIndirection(StructView.GetScriptStruct(), StructView.GetMemory(), Segment.GetIndex()))
-						{
-							return false;
-						}
+						CurrentAddress = InstancedStruct.GetMemory();
+						CurrentStruct = ValueInstanceStructType;
+						Indirection.InstanceStruct = CurrentStruct;
+						Indirection.AccessType = EPropertyBindingAccessType::StructInstance; 
 					}
 					else
 					{

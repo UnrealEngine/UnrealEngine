@@ -426,10 +426,6 @@ void FSmartObjectComponentInstanceData::ApplyToComponent(UActorComponent* Compon
 	if (CacheApplyPhase == ECacheApplyPhase::PostUserConstructionScript)
 	{
 		USmartObjectComponent* SmartObjectComponent = CastChecked<USmartObjectComponent>(Component);
-
-		// Clear cache to make sure we get an updated variation in case BP modified some parameters.
-		SmartObjectComponent->CachedDefinitionAssetVariation = nullptr;
-
 		// We only need to force a register if DefinitionAsset is currently null and a valid one was backed up.
 		// Reason is that our registration to the Subsystem depends on a valid definition so it can be skipped.
 		if (SmartObjectComponent->DefinitionRef != SmartObjectDefinitionRef

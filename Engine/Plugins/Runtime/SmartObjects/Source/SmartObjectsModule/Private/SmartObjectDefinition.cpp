@@ -682,19 +682,8 @@ void USmartObjectDefinition::ApplyParameters()
 			UE_LOG(LogSmartObject, Error, TEXT("%hs %s: Could not find data view for property copy target %s."), __FUNCTION__, *GetFullNameSafe(this), *Binding.TargetPath.ToString());
 			continue;
 		}
-
-		FPropertyBindingPath RedirectedPath(Binding.GetTargetPath());
-		const bool bIsARetargetedPathToConditions = FWorldConditionQueryDefinition::TryRetargetingPathToConditions(RedirectedPath);
-
-#if WITH_EDITOR
-		// Use also original path in Editor since both are valid
-		if (bIsARetargetedPathToConditions)
-		{
-			CopyProperty(SourceDataView, Binding.SourcePath, TargetDataView, Binding.TargetPath);
-		}
-#endif
-
-		CopyProperty(SourceDataView, Binding.SourcePath, TargetDataView, RedirectedPath);
+		
+		CopyProperty(SourceDataView, Binding.SourcePath, TargetDataView, Binding.TargetPath);
 	}
 }
 
