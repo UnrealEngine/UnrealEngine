@@ -858,11 +858,18 @@ TSharedPtr<SWidget> SUsdStageTreeView::ConstructPrimContextMenu()
 
 		PrimOptions.AddMenuEntry(
 			LOCTEXT("ClearReferences", "Clear References"),
-			LOCTEXT("ClearReferences_ToolTip", "Clears the references for this prim"),
+			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda(
+				[this]()
+				{
+					return DoesPrimHaveReferenceSpecOnLocalLayerStack()
+							   ? LOCTEXT("ClearReferences_ToolTip", "Clears the references for this prim")
+							   : LOCTEXT("ClearReferencesNoSpec_ToolTip", "The prim doesn't have any reference spec on the current edit target");
+				}
+			)),
 			FSlateIcon(),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &SUsdStageTreeView::OnClearReferences),
-				FCanExecuteAction::CreateSP(this, &SUsdStageTreeView::DoesPrimExistOnEditTarget)
+				FCanExecuteAction::CreateSP(this, &SUsdStageTreeView::DoesPrimHaveReferenceSpecOnLocalLayerStack)
 			),
 			NAME_None,
 			EUserInterfaceActionType::Button
@@ -887,11 +894,18 @@ TSharedPtr<SWidget> SUsdStageTreeView::ConstructPrimContextMenu()
 
 		PrimOptions.AddMenuEntry(
 			LOCTEXT("ClearPayloads", "Clear Payloads"),
-			LOCTEXT("ClearPayloads_ToolTip", "Clears the payloads for this prim"),
+			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda(
+				[this]()
+				{
+					return DoesPrimHavePayloadSpecOnLocalLayerStack()
+							   ? LOCTEXT("ClearPayloads_ToolTip", "Clears the payloads for this prim")
+							   : LOCTEXT("ClearPayloadsNoSpec_ToolTip", "The prim doesn't have any payload spec on the current edit target");
+				}
+			)),
 			FSlateIcon(),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &SUsdStageTreeView::OnClearPayloads),
-				FCanExecuteAction::CreateSP(this, &SUsdStageTreeView::DoesPrimExistOnEditTarget)
+				FCanExecuteAction::CreateSP(this, &SUsdStageTreeView::DoesPrimHavePayloadSpecOnLocalLayerStack)
 			),
 			NAME_None,
 			EUserInterfaceActionType::Button
@@ -1469,11 +1483,35 @@ bool SUsdStageTreeView::DoesPrimExistOnEditTarget() const
 
 bool SUsdStageTreeView::DoesPrimHaveSpecOnLocalLayerStack() const
 {
-	TArray<FUsdPrimViewModelRef> MySelectedItems = GetSelectedItems();
-
-	for (FUsdPrimViewModelRef SelectedItem : MySelectedItems)
+	for (FUsdPrimViewModelRef SelectedItem : GetSelectedItems())
 	{
 		if (SelectedItem->HasSpecsOnLocalLayer())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool SUsdStageTreeView::DoesPrimHaveReferenceSpecOnLocalLayerStack() const
+{
+	for (FUsdPrimViewModelRef SelectedItem : GetSelectedItems())
+	{
+		if (SelectedItem->HasReferencesOnLocalLayer())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool SUsdStageTreeView::DoesPrimHavePayloadSpecOnLocalLayerStack() const
+{
+	for (FUsdPrimViewModelRef SelectedItem : GetSelectedItems())
+	{
+		if (SelectedItem->HasPayloadsOnLocalLayer())
 		{
 			return true;
 		}

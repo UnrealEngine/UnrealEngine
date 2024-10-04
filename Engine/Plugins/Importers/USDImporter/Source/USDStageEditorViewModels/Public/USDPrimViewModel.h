@@ -74,6 +74,8 @@ public:
 
 	// Returns true if this prim has at least one spec on the stage's local layer stack
 	bool HasSpecsOnLocalLayer() const;
+	bool HasReferencesOnLocalLayer() const;
+	bool HasPayloadsOnLocalLayer() const;
 
 	void DefinePrim(const TCHAR* PrimName);
 

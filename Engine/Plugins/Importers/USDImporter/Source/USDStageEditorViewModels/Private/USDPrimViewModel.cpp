@@ -339,6 +339,61 @@ bool FUsdPrimViewModel::HasSpecsOnLocalLayer() const
 	return false;
 }
 
+bool FUsdPrimViewModel::HasReferencesOnLocalLayer() const
+{
+#if USE_USD_SDK
+	FScopedUsdAllocs UsdAllocs;
+
+	pxr::UsdPrim PxrUsdPrim{UsdPrim};
+	if (PxrUsdPrim)
+	{
+		if (pxr::UsdStageRefPtr PrimUsdStage = PxrUsdPrim.GetStage())
+		{
+			for (const pxr::SdfPrimSpecHandle& Spec : PxrUsdPrim.GetPrimStack())
+			{
+				if (Spec && Spec->HasReferences())
+				{
+					pxr::SdfLayerHandle SpecLayer = Spec->GetLayer();
+					if (PrimUsdStage->GetEditTarget().GetLayer() == SpecLayer && PrimUsdStage->HasLocalLayer(SpecLayer))
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+#endif	  // #if USE_USD_SDK
+
+	return false;
+}
+bool FUsdPrimViewModel::HasPayloadsOnLocalLayer() const
+{
+#if USE_USD_SDK
+	FScopedUsdAllocs UsdAllocs;
+
+	pxr::UsdPrim PxrUsdPrim{UsdPrim};
+	if (PxrUsdPrim)
+	{
+		if (pxr::UsdStageRefPtr PrimUsdStage = PxrUsdPrim.GetStage())
+		{
+			for (const pxr::SdfPrimSpecHandle& Spec : PxrUsdPrim.GetPrimStack())
+			{
+				if (Spec && Spec->HasPayloads())
+				{
+					pxr::SdfLayerHandle SpecLayer = Spec->GetLayer();
+					if (PrimUsdStage->GetEditTarget().GetLayer() == SpecLayer && PrimUsdStage->HasLocalLayer(SpecLayer))
+					{
+						return true;
+					}
+				}
+			}
+		}
+	}
+#endif	  // #if USE_USD_SDK
+
+	return false;
+}
+
 void FUsdPrimViewModel::DefinePrim(const TCHAR* PrimName)
 {
 #if USE_USD_SDK

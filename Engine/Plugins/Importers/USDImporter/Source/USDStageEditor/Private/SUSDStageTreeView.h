@@ -98,6 +98,8 @@ private:
 	bool DoesPrimExistOnStage() const;
 	bool DoesPrimExistOnEditTarget() const;
 	bool DoesPrimHaveSpecOnLocalLayerStack() const;
+	bool DoesPrimHaveReferenceSpecOnLocalLayerStack() const;
+	bool DoesPrimHavePayloadSpecOnLocalLayerStack() const;
 	bool DoSelectedPrimsHaveCollapsingPreference(UsdUtils::ECollapsingPreference Preference) const;
 
 	void RequestExpansionStateRestore();
