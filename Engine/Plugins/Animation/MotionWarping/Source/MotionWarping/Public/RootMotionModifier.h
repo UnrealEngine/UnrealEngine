@@ -226,6 +226,9 @@ struct MOTIONWARPING_API FMotionWarpingTarget
 	FVector CachedRightOffset = FVector::ZeroVector;
 	FVector CachedUpOffset = FVector::ZeroVector;
 
+	bool bWarpingPaused = false;
+	bool bRootMotionPaused = false;
+
 	FMotionWarpingTarget()
 		: Name(NAME_None), Location(FVector::ZeroVector), Rotation(FRotator::ZeroRotator), Component(nullptr), BoneName(NAME_None), bFollowComponent(false) {}
 
@@ -400,6 +403,9 @@ protected:
 
 	/** Cached of the offset from the warp target. Used to calculate the final target transform when a warp target is defined in the animation */
 	TOptional<FTransform> CachedOffsetFromWarpPoint;
+
+	bool bWarpingPaused = false;
+	bool bRootMotionPaused = false;
 };
 
 // URootMotionModifier_SimpleWarp. 

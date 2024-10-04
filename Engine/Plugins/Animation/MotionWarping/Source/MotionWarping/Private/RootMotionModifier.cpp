@@ -324,6 +324,9 @@ void URootMotionModifier_Warp::Update(const FMotionWarpingUpdateContext& Context
 			return;
 		}
 
+		bRootMotionPaused = WarpTargetPtr->bRootMotionPaused;
+		bWarpingPaused = WarpTargetPtr->bWarpingPaused;
+		
 		// Get the warp point sent by the game
 		FTransform WarpPointTransformGame = WarpTargetPtr->GetTargetTrasform();
 
@@ -414,6 +417,16 @@ FQuat URootMotionModifier_Warp::GetTargetRotation() const
 
 FQuat URootMotionModifier_Warp::WarpRotation(const FTransform& RootMotionDelta, const FTransform& RootMotionTotal, float DeltaSeconds)
 {
+	if (bRootMotionPaused)
+	{
+		return FQuat::Identity;
+	}
+
+	if (bWarpingPaused)
+	{
+		return RootMotionDelta.GetRotation();
+	}
+	
 	FQuat CurrentRotation;
 	FQuat TargetRotation;
 

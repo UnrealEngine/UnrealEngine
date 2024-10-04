@@ -158,6 +158,12 @@ FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InR
 
 	if (bWarpTranslation)
 	{
+		if (bRootMotionPaused)
+		{
+			 FinalRootMotion.SetTranslation(FVector::ZeroVector);
+		}
+		else if (!bWarpingPaused)
+		{
 		const FVector CurrentLocation       = OwnerAdapter->GetVisualRootLocation();
 		const FQuat CurrentRotation         = OwnerAdapter->GetActor()->GetActorQuat();
 		FVector MeshTranslationOffset       = OwnerAdapter->GetBaseVisualTranslationOffset();
@@ -210,6 +216,7 @@ FTransform URootMotionModifier_SkewWarp::ProcessRootMotion(const FTransform& InR
 				FinalRootMotion.SetTranslation(FinalDeltaTranslation + ExtraRootMotion.GetLocation());
 			}
 		}
+	}
 	}
 
 	if(bWarpRotation)

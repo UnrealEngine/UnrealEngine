@@ -6,6 +6,8 @@
 #include "RootMotionModifier.h"
 #include "MotionWarpingComponent.generated.h"
 
+class UMotionWarpingSwitchOffCondition;
+struct FSwitchOffConditionData;
 template <class T> class TAutoConsoleVariable;
 
 class ACharacter;
@@ -26,6 +28,7 @@ struct MOTIONWARPING_API FMotionWarpingCVars
 	static TAutoConsoleVariable<int32> CVarMotionWarpingDebug;
 	static TAutoConsoleVariable<float> CVarMotionWarpingDrawDebugDuration;
 	static TAutoConsoleVariable<int32> CVarWarpedTargetDebug;
+	static TAutoConsoleVariable<int32> CVarWarpedSwitchOffConditionDebug;
 };
 #endif
 
@@ -206,6 +209,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Motion Warping")
 	int32 RemoveWarpTargets(const TArray<FName>& WarpTargetNames);
 
+	UFUNCTION(BlueprintCallable, Category="Motion Warping")
+	void AddSwitchOffCondition(FName WarpTargetName, UMotionWarpingSwitchOffCondition* Condition);
+	
+	void RemoveSwitchOffConditions(FName WarpTargetName);
+	
+	FSwitchOffConditionData* FindSwitchOffConditionData(FName WarpTargetName);
+
 protected:
 
 	/** Adapter that connects motion warping to an owner */
@@ -218,11 +228,16 @@ protected:
 
 	UPROPERTY(Transient, Replicated)
 	TArray<FMotionWarpingTarget> WarpTargets;
+		
+	UPROPERTY(Transient)
+    TArray<FSwitchOffConditionData> SwitchOffConditions;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	TOptional<FVector> OriginalRootMotionAccum;
 	TOptional<FVector> WarpedRootMotionAccum;
 #endif
+
+	void UpdateSwitchOffConditions();
 
 	void UpdateWithContext(const FMotionWarpingUpdateContext& Context, float DeltaSeconds);
 

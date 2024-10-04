@@ -14,6 +14,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "AnimNotifyState_MotionWarping.h"
 #include "MotionWarpingCharacterAdapter.h"
+#include "MotionWarpingSwitchOffCondition.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
 
@@ -26,6 +27,7 @@ TAutoConsoleVariable<int32> FMotionWarpingCVars::CVarMotionWarpingDisable(TEXT("
 TAutoConsoleVariable<int32> FMotionWarpingCVars::CVarMotionWarpingDebug(TEXT("a.MotionWarping.Debug"), 0, TEXT("0: Disable, 1: Only Log, 2: Only DrawDebug, 3: Log and DrawDebug"), ECVF_Cheat);
 TAutoConsoleVariable<float> FMotionWarpingCVars::CVarMotionWarpingDrawDebugDuration(TEXT("a.MotionWarping.DrawDebugLifeTime"), 1.f, TEXT("Time in seconds each draw debug persists.\nRequires 'a.MotionWarping.Debug 2'"), ECVF_Cheat);
 TAutoConsoleVariable<int32> FMotionWarpingCVars::CVarWarpedTargetDebug(TEXT("a.MotionWarping.Debug.Target"), false, TEXT("Shows warp target debug. 0 - disabled, 1 - enabled for selected actor, 2 - enabled for all actors"), ECVF_Cheat);
+TAutoConsoleVariable<int32> FMotionWarpingCVars::CVarWarpedSwitchOffConditionDebug(TEXT("a.MotionWarping.Debug.SwitchOffCondition"), false, TEXT("Shows switch off condition debug. 0 - disabled, 1 - enabled for selected actor, 2 - enabled for all actors"), ECVF_Cheat);
 #endif
 
 // UMotionWarpingUtilities
@@ -335,8 +337,85 @@ void UMotionWarpingComponent::DisableAllRootMotionModifiers()
 	}
 }
 
+void UMotionWarpingComponent::UpdateSwitchOffConditions()
+{
+	for (int32 i = WarpTargets.Num() - 1; i >= 0; --i)
+	{
+		FSwitchOffConditionData* SwitchOffConditionData = FindSwitchOffConditionData(WarpTargets[i].Name);
+		if (!SwitchOffConditionData)
+		{
+			continue;
+		}
+
+		TArray<TObjectPtr<UMotionWarpingSwitchOffCondition>>* Conditions = &SwitchOffConditionData->SwitchOffConditions;
+		if (!Conditions)
+		{
+			continue;
+		}
+
+		bool bClearCondition = false;
+		bool bPauseWarping = false;
+		bool bPauseRootMotion = false;
+
+		for (const UMotionWarpingSwitchOffCondition* Condition : *Conditions)
+		{
+			if (!IsValid(Condition) || !Condition->IsConditionValid())
+			{
+				continue;
+			}
+			if (Condition->Check())
+			{
+				switch (Condition->GetEffect())
+				{
+				case ESwitchOffConditionEffect::CancelFollow:
+					if (WarpTargets[i].bFollowComponent)
+					{
+						WarpTargets[i].bFollowComponent = false;
+
+						if (const USceneComponent* Component = WarpTargets[i].Component.Get())
+						{
+							WarpTargets[i].Location = Component->GetComponentLocation();
+							WarpTargets[i].Rotation = Component->GetComponentRotation();
+						}
+						else
+						{
+							UE_LOG(LogMotionWarping, Warning, TEXT("Switch off condition on warp target %s failed. Trying to cancel follow component, but component isn't valid."), *WarpTargets[i].Name.ToString());
+						}
+					}
+					break;
+				case ESwitchOffConditionEffect::CancelWarping:
+					bClearCondition = true;
+					break;
+				case ESwitchOffConditionEffect::PauseWarping:
+					bPauseWarping = true;
+					break;
+				case ESwitchOffConditionEffect::PauseRootMotion:
+					bPauseRootMotion = true;
+					break;
+				default:
+					checkNoEntry();
+				}
+			}
+		}
+
+		//remove finished and invalid conditions
+		if (bClearCondition)
+		{
+			RemoveSwitchOffConditions(WarpTargets[i].Name);
+			WarpTargets.RemoveAtSwap(i);
+		}
+		else
+		{
+			WarpTargets[i].bWarpingPaused = bPauseWarping;
+			WarpTargets[i].bRootMotionPaused = bPauseRootMotion;
+		}
+	}
+}
+
 void UMotionWarpingComponent::UpdateWithContext(const FMotionWarpingUpdateContext& Context, float DeltaSeconds)
 {
+	UpdateSwitchOffConditions();
+
 	if (Context.Animation.IsValid())
 	{
 		const UAnimSequenceBase* Animation = Context.Animation.Get();
@@ -499,6 +578,10 @@ FTransform UMotionWarpingComponent::ProcessRootMotionPreConvertToWorld(const FTr
 		DrawDebugPoint(GetWorld(), ActorFeetLocation, PointSize, FColor::Blue, false, DrawDebugDuration, 0);
 	}
 
+	const int32 DebugValSwitchOffCondition = FMotionWarpingCVars::CVarWarpedSwitchOffConditionDebug->GetInt();
+
+	const bool bDebugSwitchOffCondition = (DebugValSwitchOffCondition == 1 && GetOwner()->IsSelected()) || DebugValSwitchOffCondition == 2;
+
 	const int32 DebugValTarget = FMotionWarpingCVars::CVarWarpedTargetDebug->GetInt();
 	const bool bDebugTarget = (DebugValTarget == 1 && GetOwner()->IsSelected()) || DebugValTarget == 2;
 
@@ -543,6 +626,29 @@ FTransform UMotionWarpingComponent::ProcessRootMotionPreConvertToWorld(const FTr
 			TextLocation.Z += VerticalTextOffset;
 		}
 
+		if (bDebugSwitchOffCondition)
+		{
+			if (FSwitchOffConditionData* ConditionData = FindSwitchOffConditionData(WarpingTarget.Name))
+			{
+				DrawDebugString(GetWorld(), TextLocation, TEXT("Switch off conditions:"), nullptr, FColor::White, 0.f, true);
+				TextLocation.Z += VerticalTextOffset;
+
+				for (const UMotionWarpingSwitchOffCondition* Condition : ConditionData->SwitchOffConditions)
+				{
+					const bool bConditionTrue = Condition->Check();
+					FColor SwitchOffConditionTextColor = bConditionTrue ? FColor::Red : FColor::Yellow;
+					DrawDebugString(GetWorld(),
+						TextLocation,
+						FString::Printf(TEXT("%s - %s"), *Condition->ExtraDebugInfo(), bConditionTrue ? TEXT("TRUE") : TEXT("FALSE")),
+						nullptr,
+						SwitchOffConditionTextColor,
+						0.f,
+						true);
+					TextLocation.Z += VerticalTextOffset;
+				}
+			}
+		}
+
 		TextLocation.Z += VerticalTextOffset;
 	}
 #endif
@@ -572,7 +678,12 @@ void UMotionWarpingComponent::AddOrUpdateWarpTarget(const FMotionWarpingTarget& 
 		// if we did not find the target, add it
 		if (!FindAndUpdateWarpTarget(WarpTarget))
 		{
-			WarpTargets.Add(WarpTarget);
+			int32 Idx = WarpTargets.Add(WarpTarget);
+
+			if (FSwitchOffConditionData* SwitchOffConditionData = FindSwitchOffConditionData(WarpTarget.Name))
+			{
+				SwitchOffConditionData->SetMotionWarpingTarget(&WarpTargets[Idx]);
+			}
 		}
 
 		MARK_PROPERTY_DIRTY_FROM_NAME(UMotionWarpingComponent, WarpTargets, this);
@@ -588,12 +699,18 @@ int32 UMotionWarpingComponent::RemoveWarpTarget(FName WarpTargetName)
 		MARK_PROPERTY_DIRTY_FROM_NAME(UMotionWarpingComponent, WarpTargets, this);
 	}
 
+	RemoveSwitchOffConditions(WarpTargetName);
+
 	return NumRemoved;
 }
 
 int32 UMotionWarpingComponent::RemoveWarpTargets(const TArray<FName>& WarpTargetNames)
 {
-	const int32 NumRemoved = WarpTargets.RemoveAll([&WarpTargetNames](const FMotionWarpingTarget& WarpTarget) { return WarpTargetNames.Contains(WarpTarget.Name); });
+	int32 NumRemoved = 0;
+	for (const FName& WarpTargetName : WarpTargetNames)
+	{
+		NumRemoved += RemoveWarpTarget(WarpTargetName);		
+	}
 
 	if (NumRemoved > 0)
 	{
@@ -603,10 +720,60 @@ int32 UMotionWarpingComponent::RemoveWarpTargets(const TArray<FName>& WarpTarget
 	return NumRemoved;
 }
 
+void UMotionWarpingComponent::AddSwitchOffCondition(FName WarpTargetName, UMotionWarpingSwitchOffCondition* Condition)
+{
+	if (IsValid(Condition))
+	{
+		if (const FMotionWarpingTarget* MotionWarpingTarget = FindWarpTarget(WarpTargetName))
+		{
+			Condition->SetMotionWarpingTarget(MotionWarpingTarget);
+		}
+		
+		if (FSwitchOffConditionData* SwitchOffConditionData = FindSwitchOffConditionData(WarpTargetName))
+		{
+			SwitchOffConditionData->SwitchOffConditions.Add(Condition);
+		}
+		else
+		{
+			SwitchOffConditions.Add(FSwitchOffConditionData(WarpTargetName, Condition));
+		}
+	}
+	else
+	{
+		UE_LOG(LogMotionWarping, Error, TEXT("Trying to add invalid switch off condition"))
+	}
+}
+
+void UMotionWarpingComponent::RemoveSwitchOffConditions(FName WarpTargetName)
+{
+	const int32 Index = SwitchOffConditions.IndexOfByPredicate([WarpTargetName](FSwitchOffConditionData Condition)
+	{
+		return Condition.WarpTargetName == WarpTargetName;
+	});
+
+	if (Index != INDEX_NONE)
+	{
+		SwitchOffConditions.RemoveAtSwap(Index);
+	}	
+}
+
+FSwitchOffConditionData* UMotionWarpingComponent::FindSwitchOffConditionData(FName WarpTargetName)
+{
+	return SwitchOffConditions.FindByPredicate([WarpTargetName](FSwitchOffConditionData Condition)
+	{
+		return Condition.WarpTargetName == WarpTargetName;
+	});
+}
+
 int32 UMotionWarpingComponent::RemoveAllWarpTargets()
 {
 	const int32 NumRemoved = WarpTargets.Num();
 
+	for (const FMotionWarpingTarget& Target : WarpTargets)
+	{
+		RemoveSwitchOffConditions(Target.Name);
+	}
+	
 	WarpTargets.Reset();
 
 	if (NumRemoved > 0)
