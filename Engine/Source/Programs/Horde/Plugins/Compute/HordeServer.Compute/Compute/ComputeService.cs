@@ -48,7 +48,16 @@ namespace HordeServer.Compute
 		{
 		}
 	}
-
+	
+	/// <summary>
+	/// Exception when no compute resources available
+	/// </summary>
+	public class NoComputeResourcesException(string? message, Exception? innerException = null) : ComputeServiceException(message, innerException)
+	{
+		internal const string AllResourcesInUse = "Matching resources available but all are in use";
+		internal const string NoMatchingResources = "No matching resources available (in use or not)";
+	}
+	
 	/// <summary>
 	/// Outcome for a compute allocation request
 	/// </summary>
@@ -350,7 +359,7 @@ namespace HordeServer.Compute
 		/// <param name="arp">Allocation parameters</param>
 		/// <param name="cancellationToken">Cancellation token</param>
 		/// <returns>A compute resource if successful</returns>
-		public async Task<ComputeResource?> TryAllocateResourceAsync(AllocateResourceParams arp, CancellationToken cancellationToken)
+		public async Task<ComputeResource> TryAllocateResourceAsync(AllocateResourceParams arp, CancellationToken cancellationToken)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ComputeService)}.{nameof(TryAllocateResourceAsync)}");
 			span.SetAttribute("clusterId", arp.ClusterId.ToString());
@@ -397,11 +406,16 @@ namespace HordeServer.Compute
 			try
 			{
 				PoolId? poolId = arp.Requirements.Pool != null ? new PoolId(arp.Requirements.Pool) : null;
+				int numMatchingAgents = 0;
 				await foreach (IAgent agent in _agentCollection.FindAsync(poolId, consistentRead: false, cancellationToken: cancellationToken))
 				{
 					Dictionary<string, int> assignedResources = new Dictionary<string, int>();
 
 					bool isMemberOfCluster = clusterConfig.Condition == null || agent.SatisfiesCondition(clusterConfig.Condition);
+					if (isMemberOfCluster)
+					{
+						numMatchingAgents++;
+					}
 					bool match = isMemberOfCluster && agent.MeetsRequirements(arp.Requirements, assignedResources, conditions);
 					if (match)
 					{
@@ -456,7 +470,12 @@ namespace HordeServer.Compute
 				}
 
 				await LogRequestAsync(AllocationOutcome.Denied, arp.RequestId, arp.Requirements, arp.ParentLeaseId, span, cancellationToken);
-				return null;
+				
+				if (numMatchingAgents == 0)
+				{
+					throw new NoComputeResourcesException(NoComputeResourcesException.NoMatchingResources);
+				}
+				throw new NoComputeResourcesException(NoComputeResourcesException.AllResourcesInUse);
 			}
 			catch (AgentRelayException are)
 			{
