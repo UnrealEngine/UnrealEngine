@@ -33,6 +33,7 @@ struct SAccessibilityScope
     const CTypeBase* _SuperType{ nullptr };
 
     bool IsUniversal() const       { return _Kind == SAccessibilityScope::EKind::Universal; }
+    bool IsEpicInternal() const { return _Kind == SAccessibilityScope::EKind::EpicInternal; }
 
     bool IsVisibleInDigest(SDigestScope DigestScope) const
     {

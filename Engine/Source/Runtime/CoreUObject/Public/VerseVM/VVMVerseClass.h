@@ -24,6 +24,7 @@ enum EVerseClassFlags
 	VCLASS_Module = 0x00000008u,                // This class represents a Verse module
 	VCLASS_UHTNative = 0x00000010u,             // This class was created by UHT
 	VCLASS_Tuple = 0x00000020u,                 // This class represents a tuple
+	VCLASS_EpicInternal = 0x00000040u,          // This class is epic_internal
 
 	// @TODO: this should be a per-function flag; a class flag is not granular enough
 	VCLASS_Err_Inoperable = 0x40000000u, // One or more of the class's functions contain mis-linked (malformed) bytecode
@@ -251,6 +252,7 @@ public:
 	COREUOBJECT_API bool IsUniversallyAccessible() const { return (SolClassFlags & VCLASS_UniversallyAccessible) != VCLASS_None; }
 	COREUOBJECT_API bool IsVerseModule() const { return (SolClassFlags & VCLASS_Module) != VCLASS_None; }
 	COREUOBJECT_API bool IsConcrete() const { return (SolClassFlags & VCLASS_Concrete) != VCLASS_None; }
+	COREUOBJECT_API bool IsEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternal) != VCLASS_None; }
 
 	COREUOBJECT_API const FVerseClassVarAccessors* FindAccessors(FName VarName) const
 	{
