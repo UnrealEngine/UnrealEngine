@@ -767,13 +767,13 @@ static void FinalizeErrors(const FPerforceSourceControlProvider& SCCProvider, co
 	OutConnectionErrors.AdditionalErrors.Add(FText::Join(LOCTEXT("P4_Delim", ", "), Components));
 }
 
-FPerforceConnection::FPerforceConnection(const FPerforceConnectionInfo& InConnectionInfo, FPerforceSourceControlProvider& InSCCProvider)
+FPerforceConnection::FPerforceConnection(const FPerforceConnectionInfo& InConnectionInfo, FPerforceSourceControlProvider& InSCCProvider, FSourceControlResultInfo* OutResultInfo)
 	: bEstablishedConnection(false)
 	, bIsUnicode(false)
 	, LatestCommunicateTime(0.0)
 	, SCCProvider(InSCCProvider)
 {
-	EstablishConnection(InConnectionInfo);
+	EstablishConnection(InConnectionInfo, OutResultInfo);
 }
 
 FPerforceConnection::~FPerforceConnection()
@@ -787,7 +787,7 @@ bool FPerforceConnection::AutoDetectWorkspace(const FPerforceConnectionInfo& InC
 
 	OutErrorMessages.Reset();
 
-	FPerforceConnection Connection(InConnectionInfo, SCCProvider);
+	FPerforceConnection Connection(InConnectionInfo, SCCProvider, nullptr);
 	TArray<FString> ClientSpecList;
 	FSourceControlResultInfo ResultInfo;
 
@@ -1327,7 +1327,7 @@ bool FPerforceConnection::CreateWorkspace(FStringView WorkspaceSpec, FOnIsCancel
 	return !OutResultInfo.HasErrors();
 }
 
-void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InConnectionInfo)
+void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InConnectionInfo, FSourceControlResultInfo* OutResultInfo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPerforceConnection::EstablishConnection);
 
@@ -1369,20 +1369,28 @@ void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InC
 		StrBuf ErrorMessage;
 		P4Error.Fmt(&ErrorMessage);
 
-		UE_LOG(LogSourceControl, Error, TEXT("P4ERROR: Invalid connection to server."));
-		UE_LOG(LogSourceControl, Error, TEXT("%s"), ANSI_TO_TCHAR(ErrorMessage.Text()));
+		if (OutResultInfo != nullptr)
+		{
+			OutResultInfo->ErrorMessages.Add(FText::FromString(TEXT("P4ERROR: Invalid connection to server.")));
+			OutResultInfo->ErrorMessages.Add(FText::FromString(ANSI_TO_TCHAR(ErrorMessage.Text())));
+		}
+		else
+		{
+			UE_LOG(LogSourceControl, Error, TEXT("P4ERROR: Invalid connection to server."));
+			UE_LOG(LogSourceControl, Error, TEXT("%s"), ANSI_TO_TCHAR(ErrorMessage.Text()));
+		}
 	}
 	else
 	{
 		TArray<FString> Params;
-		FSourceControlResultInfo ResultInfo;
+		FSourceControlResultInfo DummyResultInfo;
 		FP4RecordSet Records;
 		bool bConnectionDropped = false;
 		const ERunCommandFlags RunFlags = ERunCommandFlags::DisableCommandLogging;
 
 		UE_LOG(LogSourceControl, Verbose, TEXT(" ... checking unicode status" ));
 
-		if (RunCommand(TEXT("info"), Params, Records, nullptr, ResultInfo, FOnIsCancelled(), bConnectionDropped, RunFlags))
+		if (RunCommand(TEXT("info"), Params, Records, nullptr, DummyResultInfo, FOnIsCancelled(), bConnectionDropped, RunFlags))
 		{
 			// Get character encoding
 			bIsUnicode = Records[0].Find(TEXT("unicode")) != nullptr;
@@ -1415,7 +1423,7 @@ void FPerforceConnection::EstablishConnection(const FPerforceConnectionInfo& InC
 			// Gather the client root
 			UE_LOG(LogSourceControl, Verbose, TEXT(" ... getting info" ));
 			bConnectionDropped = false;
-			if (RunCommand(TEXT("info"), Params, Records, nullptr, ResultInfo, FOnIsCancelled(), bConnectionDropped, RunFlags))
+			if (RunCommand(TEXT("info"), Params, Records, nullptr, DummyResultInfo, FOnIsCancelled(), bConnectionDropped, RunFlags))
 			{
 				UE_LOG(LogSourceControl, Verbose, TEXT(" ... getting clientroot" ));
 				ClientRoot = Records[0](TEXT("clientRoot"));
@@ -1452,7 +1460,9 @@ FScopedPerforceConnection::FScopedPerforceConnection( FPerforceSourceControlComm
 	: Connection(nullptr)
 	, Concurrency(InCommand.Concurrency)
 {
-	Initialize(InCommand.ConnectionInfo, InCommand.Worker->GetSCCProvider());
+	FSourceControlResultInfo* ResultInfo = InCommand.Operation->ShouldLogErrors() ? nullptr : &InCommand.ResultInfo;
+
+	Initialize(InCommand.ConnectionInfo, InCommand.Worker->GetSCCProvider(), ResultInfo);
 	if (IsValid())
 	{
 		InCommand.MarkConnectionAsSuccessful();
@@ -1463,16 +1473,16 @@ FScopedPerforceConnection::FScopedPerforceConnection(EConcurrency::Type InConcur
 	: Connection(nullptr)
 	, Concurrency(InConcurrency)
 {
-	Initialize(SCCProvider.AccessSettings().GetConnectionInfo(), SCCProvider);
+	Initialize(SCCProvider.AccessSettings().GetConnectionInfo(), SCCProvider, nullptr);
 }
 
-void FScopedPerforceConnection::Initialize( const FPerforceConnectionInfo& InConnectionInfo, FPerforceSourceControlProvider& SCCProvider)
+void FScopedPerforceConnection::Initialize( const FPerforceConnectionInfo& InConnectionInfo, FPerforceSourceControlProvider& SCCProvider, FSourceControlResultInfo* OutResultInfo)
 {
 	if(Concurrency == EConcurrency::Synchronous)
 	{
 		// Synchronous commands reuse the same persistent connection to reduce
 		// the number of expensive connection attempts.
-		if (SCCProvider.EstablishPersistentConnection() )
+		if (SCCProvider.EstablishPersistentConnection(OutResultInfo) )
 		{
 			Connection = SCCProvider.GetPersistentConnection();
 		}
@@ -1481,7 +1491,7 @@ void FScopedPerforceConnection::Initialize( const FPerforceConnectionInfo& InCon
 	{
 		// Async commands form a new connection for each attempt because
 		// using the persistent connection is not threadsafe
-		FPerforceConnection* NewConnection = new FPerforceConnection(InConnectionInfo, SCCProvider);
+		FPerforceConnection* NewConnection = new FPerforceConnection(InConnectionInfo, SCCProvider, OutResultInfo);
 		if ( NewConnection->IsValidConnection() )
 		{
 			Connection = NewConnection;

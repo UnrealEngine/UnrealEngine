@@ -67,7 +67,8 @@ class FPerforceConnection
 {
 public:
 	//This constructor is strictly for internal questions to perforce (get client spec list, etc)
-	FPerforceConnection(const FPerforceConnectionInfo& InConnectionInfo, FPerforceSourceControlProvider& InSCCProvider);
+	// When OutResultInfo is set, errors encountered will be added to it and when not set (nullptr) errors will be logged immediately
+	FPerforceConnection(const FPerforceConnectionInfo& InConnectionInfo, FPerforceSourceControlProvider& InSCCProvider, FSourceControlResultInfo* OutResultInfo);
 	/** API Specific close of source control project*/
 	~FPerforceConnection();
 
@@ -155,8 +156,10 @@ public:
 	/**
 	 * Make a valid connection if possible
 	 * @param InConnectionInfo		Connection credentials
+	 * @param OutResultInfo Optional structure to store errors encountered while establishing the connection.
+	 *                      When set to nullptr, errors will be immediately logged.
 	 */
-	void EstablishConnection(const FPerforceConnectionInfo& InConnectionInfo);
+	void EstablishConnection(const FPerforceConnectionInfo& InConnectionInfo, FSourceControlResultInfo* OutResultInfo);
 
 	/** 
 	 * Return the user of the connection
@@ -227,7 +230,7 @@ public:
 
 private:
 	/** Set up the connection */
-	void Initialize( const FPerforceConnectionInfo& InConnectionInfo, FPerforceSourceControlProvider& SCCProvider);
+	void Initialize(const FPerforceConnectionInfo& InConnectionInfo, FPerforceSourceControlProvider& SCCProvider, FSourceControlResultInfo* OutResultInfo);
 
 private:
 	/** The perforce connection we are using */

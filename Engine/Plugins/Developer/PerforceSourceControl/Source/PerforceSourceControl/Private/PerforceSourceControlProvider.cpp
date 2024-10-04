@@ -216,21 +216,21 @@ bool FPerforceSourceControlProvider::IsAvailable() const
 	return bServerAvailable && !IsLoginError();
 }
 
-bool FPerforceSourceControlProvider::EstablishPersistentConnection()
+bool FPerforceSourceControlProvider::EstablishPersistentConnection(FSourceControlResultInfo* OutResultInfo)
 {
 	FPerforceConnectionInfo ConnectionInfo = AccessSettings().GetConnectionInfo();
 
 	bool bIsValidConnection = false;
 	if (!PersistentConnection)
 	{
-		PersistentConnection = MakeUnique<FPerforceConnection>(ConnectionInfo, *this);
+		PersistentConnection = MakeUnique<FPerforceConnection>(ConnectionInfo, *this, OutResultInfo);
 	}
 
 	bIsValidConnection = PersistentConnection->IsValidConnection();
 	if (!bIsValidConnection)
 	{
 		PersistentConnection.Reset();
-		PersistentConnection = MakeUnique<FPerforceConnection>(ConnectionInfo, *this);
+		PersistentConnection = MakeUnique<FPerforceConnection>(ConnectionInfo, *this, OutResultInfo);
 		bIsValidConnection = PersistentConnection->IsValidConnection();
 	}
 
@@ -621,9 +621,12 @@ void FPerforceSourceControlProvider::OutputCommandMessages(const FPerforceSource
 	{
 		FMessageLog SourceControlLog("SourceControl");
 
-		for (int32 ErrorIndex = 0; ErrorIndex < InCommand.ResultInfo.ErrorMessages.Num(); ++ErrorIndex)
+		if (!InCommand.Operation->ShouldLogErrors())
 		{
-			SourceControlLog.Error(FText::Format(LOCTEXT("OutputCommandMessagesFormatError", "CommandMessage Command: {0}, Error: {1}"), FText::FromName(InCommand.Operation->GetName()), InCommand.ResultInfo.ErrorMessages[ErrorIndex]));
+			for (int32 ErrorIndex = 0; ErrorIndex < InCommand.ResultInfo.ErrorMessages.Num(); ++ErrorIndex)
+			{
+				SourceControlLog.Error(FText::Format(LOCTEXT("OutputCommandMessagesFormatError", "CommandMessage Command: {0}, Error: {1}"), FText::FromName(InCommand.Operation->GetName()), InCommand.ResultInfo.ErrorMessages[ErrorIndex]));
+			}
 		}
 
 		for (int32 InfoIndex = 0; InfoIndex < InCommand.ResultInfo.InfoMessages.Num(); ++InfoIndex)
@@ -633,9 +636,12 @@ void FPerforceSourceControlProvider::OutputCommandMessages(const FPerforceSource
 	}
 	else // On background threads we must log directly as FMessageLog internals cannot be assumed to be thread safe
 	{
-		for (const FText& Error : InCommand.ResultInfo.ErrorMessages)
+		if (!InCommand.Operation->ShouldLogErrors())
 		{
-			UE_LOG(LogSourceControl, Error, TEXT("Command: %s, Error: %s"), *InCommand.Operation->GetName().ToString(), *Error.ToString());
+			for (const FText& Error : InCommand.ResultInfo.ErrorMessages)
+			{
+				UE_LOG(LogSourceControl, Error, TEXT("Command: %s, Error: %s"), *InCommand.Operation->GetName().ToString(), *Error.ToString());
+			}
 		}
 
 		for (const FText& Info : InCommand.ResultInfo.InfoMessages)
