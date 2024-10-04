@@ -1431,7 +1431,7 @@ FString FMaterialXSurfaceShaderAbstract::GetAttributeParentName(MaterialX::NodeP
 	return ParentName.IsEmpty() ? Node->getName().c_str() : ParentName;
 }
 
-namespace UE::MaterialX::Private
+namespace
 {
 	void GetUniqueName(mx::ElementPtr Element, TStringBuilder<256>& Buffer)
 	{
@@ -1459,7 +1459,7 @@ FString FMaterialXSurfaceShaderAbstract::GetUniqueName(MaterialX::ElementPtr Ele
 	else
 	{
 		TStringBuilder<256> Buffer;
-		UE::MaterialX::Private::GetUniqueName(Element, Buffer);
+		::GetUniqueName(Element, Buffer);
 		return FString{ Buffer.ToString() }.TrimChar(TEXT('_')); // remove any trailing '_'
 	}
 }
