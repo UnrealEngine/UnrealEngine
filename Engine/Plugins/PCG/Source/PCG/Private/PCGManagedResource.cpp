@@ -109,6 +109,7 @@ bool UPCGManagedActors::Release(bool bHardRelease, TSet<TSoftObjectPtr<AActor>>&
 				Actor->SetIsTemporarilyHiddenInEditor(true);
 				Actor->SetHidden(true);
 				Actor->SetActorEnableCollision(false);
+				Actor->bIgnoreInPIE = true;
 			}
 		}
 	}
