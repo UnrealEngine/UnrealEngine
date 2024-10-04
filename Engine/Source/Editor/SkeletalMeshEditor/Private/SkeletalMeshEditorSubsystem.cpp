@@ -4,6 +4,7 @@
 #include "Subsystems/UnrealEditorSubsystem.h"
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Editor.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/EngineTypes.h"
@@ -680,6 +681,47 @@ int32 USkeletalMeshEditorSubsystem::ImportLOD(USkeletalMesh* BaseMesh, const int
 	GEditor->GetEditorSubsystem<UImportSubsystem>()->BroadcastAssetPostLODImport(BaseMesh, LODIndex);
 
 	return LODIndex;
+}
+
+bool USkeletalMeshEditorSubsystem::RemoveLODs(USkeletalMesh* BaseMesh, const TArray<int32> ToRemoveLODs)
+{
+	FSkeletalMeshUpdateContext UpdateContext;
+	UpdateContext.SkeletalMesh = BaseMesh;
+	int32 OriginalLODNumber = BaseMesh->GetLODNum();
+
+	// Close the mesh editor to be sure the editor is showing the correct data after the LODs are removed.
+	bool bMeshIsEdited = false;
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	if (AssetEditorSubsystem->FindEditorForAsset(BaseMesh, false))
+	{
+		AssetEditorSubsystem->CloseAllEditorsForAsset(BaseMesh);
+		bMeshIsEdited = true;
+	}
+
+	// Now iterate over all skeletal mesh components to add them to the UpdateContext
+	for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
+	{
+		USkeletalMeshComponent* SkelComp = *It;
+		if (SkelComp->GetSkeletalMeshAsset() == BaseMesh)
+		{
+			UpdateContext.AssociatedComponents.Add(SkelComp);
+		}
+	}
+
+	FLODUtilities::RemoveLODs(UpdateContext, ToRemoveLODs);
+
+	if (bMeshIsEdited)
+	{
+		AssetEditorSubsystem->OpenEditorForAsset(BaseMesh);
+	}
+
+	int32 FinalLODNumber = BaseMesh->GetLODNum();
+	return (OriginalLODNumber - FinalLODNumber == ToRemoveLODs.Num());
+}
+
+bool USkeletalMeshEditorSubsystem::StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold)
+{
+	return FLODUtilities::StripLODGeometry(SkeletalMesh, LODIndex, TextureMask, Threshold);
 }
 
 bool USkeletalMeshEditorSubsystem::ReimportAllCustomLODs(USkeletalMesh* SkeletalMesh)

@@ -110,6 +110,7 @@ public:
 	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
 	static void SetLodBuildSettings(USkeletalMesh* SkeletalMesh, const int32 LodIndex, const FSkeletalMeshBuildSettings& BuildOptions);
+	
 	/** Remove all the specified LODs. This function will remove all the valid LODs in the list.
 	 * Valid LOD is any LOD greater then 0 that exist in the skeletalmesh. We cannot remove the base LOD 0.
 	 *
@@ -118,7 +119,8 @@ public:
 	 * @return true if the successfully remove all the LODs. False otherwise, but evedn if it return false it
 	 * will have removed all valid LODs.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (ScriptMethod))
+	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
 	static bool RemoveLODs(USkeletalMesh* SkeletalMesh, TArray<int32> ToRemoveLODs);
 
 	/**
@@ -130,7 +132,8 @@ public:
 	 * @Param TextureMask: The texture containing the stripping mask. non black pixel strip triangle, black pixel keep them.
 	 * @Param Threshold: The threshold we want when comparing the texture value with zero.
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (ScriptMethod))
+	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
 	static bool StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold);
 
 	/**
@@ -138,7 +141,8 @@ public:
 	 *
 	 * @Param SkeletalMesh: The SkeletalMesh we want to create the PhysicsAsset for
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh")
+	UE_DEPRECATED(5.0, "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Utilities")
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | SkeletalMesh", meta = (DeprecatedFunction, DeprecationMessage = "The Editor Scripting Utilities Plugin is deprecated - Use the function in Skeletal Mesh Editor Subsystem"))
 	static UPhysicsAsset* CreatePhysicsAsset(USkeletalMesh* SkeletalMesh);
 };
 

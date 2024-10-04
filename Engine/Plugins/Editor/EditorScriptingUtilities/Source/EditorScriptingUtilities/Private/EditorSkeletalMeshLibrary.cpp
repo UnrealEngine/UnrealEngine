@@ -71,43 +71,16 @@ void UDEPRECATED_EditorSkeletalMeshLibrary::SetLodBuildSettings(USkeletalMesh* S
 
 bool UDEPRECATED_EditorSkeletalMeshLibrary::RemoveLODs(USkeletalMesh* SkeletalMesh, TArray<int32> ToRemoveLODs)
 {
-	FSkeletalMeshUpdateContext UpdateContext;
-	UpdateContext.SkeletalMesh = SkeletalMesh;
-	int32 OriginalLODNumber = SkeletalMesh->GetLODNum();
+	USkeletalMeshEditorSubsystem* SkeletalMeshEditorSubsystem = GEditor->GetEditorSubsystem<USkeletalMeshEditorSubsystem>();
 
-	// Close the mesh editor to be sure the editor is showing the correct data after the LODs are removed.
-	bool bMeshIsEdited = false;
-	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-	if (AssetEditorSubsystem->FindEditorForAsset(SkeletalMesh, false))
-	{
-		AssetEditorSubsystem->CloseAllEditorsForAsset(SkeletalMesh);
-		bMeshIsEdited = true;
-	}
-
-	// Now iterate over all skeletal mesh components to add them to the UpdateContext
-	for (TObjectIterator<USkeletalMeshComponent> It; It; ++It)
-	{
-		USkeletalMeshComponent* SkelComp = *It;
-		if (SkelComp->GetSkeletalMeshAsset() == SkeletalMesh)
-		{
-			UpdateContext.AssociatedComponents.Add(SkelComp);
-		}
-	}
-
-	FLODUtilities::RemoveLODs(UpdateContext, ToRemoveLODs);
-
-	if (bMeshIsEdited)
-	{
-		AssetEditorSubsystem->OpenEditorForAsset(SkeletalMesh);
-	}
-
-	int32 FinalLODNumber = SkeletalMesh->GetLODNum();
-	return (OriginalLODNumber-FinalLODNumber == ToRemoveLODs.Num());
+	return SkeletalMeshEditorSubsystem ? SkeletalMeshEditorSubsystem->RemoveLODs(SkeletalMesh, ToRemoveLODs) : false;
 }
 
 bool UDEPRECATED_EditorSkeletalMeshLibrary::StripLODGeometry(USkeletalMesh* SkeletalMesh, const int32 LODIndex, UTexture2D* TextureMask, const float Threshold)
 {
-	return FLODUtilities::StripLODGeometry(SkeletalMesh, LODIndex, TextureMask, Threshold);
+	USkeletalMeshEditorSubsystem* SkeletalMeshEditorSubsystem = GEditor->GetEditorSubsystem<USkeletalMeshEditorSubsystem>();
+
+	return SkeletalMeshEditorSubsystem ? SkeletalMeshEditorSubsystem->StripLODGeometry(SkeletalMesh, LODIndex, TextureMask, Threshold) : false;
 }
 
 UPhysicsAsset* UDEPRECATED_EditorSkeletalMeshLibrary::CreatePhysicsAsset(USkeletalMesh* SkeletalMesh)
