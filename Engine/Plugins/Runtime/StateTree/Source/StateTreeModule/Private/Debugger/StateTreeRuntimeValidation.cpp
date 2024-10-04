@@ -50,7 +50,7 @@ FRuntimeValidationInstanceData::~FRuntimeValidationInstanceData()
 		{
 			if (EnumHasAllFlags(Pair.State, EState::BetweenEnterExitState))
 			{
-				ensureAlwaysMsgf(false, TEXT("Tree exited. Missing ExitState on %s."), *Pair.Id.ToString());
+				ensureAlwaysMsgf(false, TEXT("Tree exited. Missing ExitState on %s."), *Private::NodeToString(StateTree.Get(), Pair.Id));
 				Private::RuntimeValidationEnterExitState = false;
 			}
 		}
