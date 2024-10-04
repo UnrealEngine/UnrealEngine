@@ -329,8 +329,11 @@ public:
 
 	USDSTAGE_API void SetUsdStage(const UE::FUsdStage& NewStage);
 
-	// Enters isolated mode by creating a new USD Stage using the provided layer as its root
-	USDSTAGE_API void IsolateLayer(const UE::FSdfLayer& Layer);
+	/**
+	 * Enters isolated mode by creating a new USD Stage using the provided layer as its root.
+	 * @param bLoadUsdStage - Whether to load assets, actors and components from the isolated stage
+	 */
+	USDSTAGE_API void IsolateLayer(const UE::FSdfLayer& Layer, bool bLoadUsdStage = true);
 
 	UE_DEPRECATED(5.5, "This function has been renamed into 'RegenerateLevelSequence', which better describes what it does")
 	USDSTAGE_API void ReloadAnimations();

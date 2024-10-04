@@ -65,6 +65,7 @@ namespace UsdUtils
 	struct FTransactorRecordedEdits
 	{
 		FString EditTargetIdentifier;
+		FString IsolatedLayerIdentifier;
 		TArray<FTransactorRecordedEdit> Edits;	  // Kept in the order of recording
 	};
 
@@ -131,6 +132,7 @@ FArchive& operator<<(FArchive& Ar, UsdUtils::FTransactorRecordedEdit& Edit)
 FArchive& operator<<(FArchive& Ar, UsdUtils::FTransactorRecordedEdits& Edits)
 {
 	Ar << Edits.EditTargetIdentifier;
+	Ar << Edits.IsolatedLayerIdentifier;
 	Ar << Edits.Edits;
 	return Ar;
 }
@@ -703,8 +705,9 @@ namespace UsdUtils
 	}
 
 	/** Applies the field value pairs to all prims on the stage, and returns a list of prim paths for modified prims */
-	TSet<FString> ApplyFieldMapToStage(const FTransactorEditStorage& EditStorage, EApplicationDirection Direction, UE::FUsdStage& Stage, double Time)
+	TSet<FString> ApplyFieldMapToStage(const FTransactorEditStorage& EditStorage, EApplicationDirection Direction, AUsdStageActor* StageActor)
 	{
+		UE::FUsdStage& Stage = StageActor->GetOrOpenUsdStage();
 		if (!Stage)
 		{
 			return {};
@@ -734,6 +737,19 @@ namespace UsdUtils
 		for (int32 EditIndex = Start; EditIndex != End; EditIndex += Incr)
 		{
 			const FTransactorRecordedEdits& Edits = EditStorage[EditIndex];
+
+			// Isolate the correct layer (empty string here means to stop isolating / don't isolate anything)
+			const FString CurrentIsolatedLayer = StageActor->GetIsolatedRootLayer();
+			if (CurrentIsolatedLayer != Edits.IsolatedLayerIdentifier)
+			{
+				UE::FSdfLayer LayerToIsolate = Edits.IsolatedLayerIdentifier.IsEmpty() ? UE::FSdfLayer{}
+																					   : UE::FSdfLayer::FindOrOpen(*Edits.IsolatedLayerIdentifier);
+
+				// Don't load here, as we'll get our assets, actors and components back from the UE transaction being
+				// undone/redone already
+				const bool bLoadUsdStage = false;
+				StageActor->IsolateLayer(LayerToIsolate, bLoadUsdStage);
+			}
 
 			if (Edits.EditTargetIdentifier != LastEditTargetIdentifier)
 			{
@@ -985,13 +1001,10 @@ namespace UsdUtils
 			// transaction buffer.
 			FScopedBlockNotices BlockNotices(StageActor->GetUsdListener());
 
-			UE::FUsdStage& Stage = StageActor->GetOrOpenUsdStage();
-
 			TSet<FString> PrimsChanged = UsdUtils::ApplyFieldMapToStage(	//
 				Values,
 				UsdUtils::EApplicationDirection::Reverse,
-				Stage,
-				StageActor->GetTime()
+				StageActor
 			);
 
 			// Partial rebuild of the info cache after we have undone the USD stage changes for this transaction
@@ -1049,14 +1062,13 @@ namespace UsdUtils
 				PrimsChanged = UsdUtils::ApplyFieldMapToStage(
 					ReceivedValuesBeforeUndo.GetValue(),
 					UsdUtils::EApplicationDirection::Reverse,
-					Stage,
-					StageActor->GetTime()
+					StageActor
 				);
 			}
 			else
 			{
 				// Just a common Redo operation or any other type of ConcertSync transaction, so just apply the new values
-				PrimsChanged = UsdUtils::ApplyFieldMapToStage(Values, UsdUtils::EApplicationDirection::Forward, Stage, StageActor->GetTime());
+				PrimsChanged = UsdUtils::ApplyFieldMapToStage(Values, UsdUtils::EApplicationDirection::Forward, StageActor);
 
 				// Partial rebuild of the info cache after we have redone the USD stage changes for this transaction
 				StageActor->RebuildInfoCacheFromStoredChanges();
@@ -1204,6 +1216,7 @@ void UUsdTransactor::Update(const UsdUtils::FObjectChangesByPath& NewInfoChanges
 
 	UsdUtils::FTransactorRecordedEdits NewEdits;
 	NewEdits.EditTargetIdentifier = EditTarget.GetIdentifier();
+	NewEdits.IsolatedLayerIdentifier = StageActorPtr->GetIsolatedRootLayer();
 
 	UsdUtils::ConvertFieldValueMap(NewInfoChanges, Stage, NewEdits);
 	UsdUtils::ConvertFieldValueMap(NewResyncChanges, Stage, NewEdits);

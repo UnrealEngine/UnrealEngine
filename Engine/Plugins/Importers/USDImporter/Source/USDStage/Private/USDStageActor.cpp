@@ -1178,7 +1178,7 @@ FString AUsdStageActor::GetIsolatedRootLayer() const
 	return IsolatedStage ? IsolatedStage.GetRootLayer().GetIdentifier() : FString{};
 }
 
-void AUsdStageActor::IsolateLayer(const UE::FSdfLayer& Layer)
+void AUsdStageActor::IsolateLayer(const UE::FSdfLayer& Layer, bool bLoadUsdStage)
 {
 	if (IsolatedStage && IsolatedStage.GetRootLayer() == Layer)
 	{
@@ -1198,18 +1198,17 @@ void AUsdStageActor::IsolateLayer(const UE::FSdfLayer& Layer)
 
 	OnPreStageChanged.Broadcast();
 
+	UE::FUsdStage NewIsolatedStage;
+	UE::FUsdStage StageToListenTo;
+
 	// Stop isolating
 	if (!Layer || Layer == UsdStage.GetRootLayer())
 	{
-		IsolatedStage = UE::FUsdStage{};
+		NewIsolatedStage = UE::FUsdStage{};
 
-		UsdListener.Register(UsdStage);
-
-		LoadUsdStage();
-		return;
+		StageToListenTo = UsdStage;
 	}
-
-	if (UsdStage)
+	else if (UsdStage)
 	{
 		// We should only be allowed to isolate a layer belonging to UsdStage's local layer stack, but checking for that
 		// is not trivial given that layers can be muted.
@@ -1248,18 +1247,45 @@ void AUsdStageActor::IsolateLayer(const UE::FSdfLayer& Layer)
 		// We really want our own stage for this and not something from the stage cache.
 		// Plus, this means its easier to cleanup: Just drop our IsolatedStage
 		const bool bUseStageCache = false;
-		IsolatedStage = UnrealUSDWrapper::OpenStage(Layer, {}, EUsdInitialLoadSet::LoadAll, bUseStageCache);
-		IsolatedStage.SetEditTarget(IsolatedStage.GetRootLayer());
-		IsolatedStage.SetInterpolationType(InterpolationType);
+		NewIsolatedStage = UnrealUSDWrapper::OpenStage(Layer, {}, EUsdInitialLoadSet::LoadAll, bUseStageCache);
+		NewIsolatedStage.SetEditTarget(NewIsolatedStage.GetRootLayer());
+		NewIsolatedStage.SetInterpolationType(InterpolationType);
 
-		UsdListener.Register(IsolatedStage);
-
-		LoadUsdStage();
-
-		// Fire this so that the USD Stage Editor knows to refresh.
-		// Plus we kind of changed the active stage too
-		OnStageChanged.Broadcast();
+		StageToListenTo = NewIsolatedStage;
 	}
+
+	// For now we're kind of using a small hack where we record our isolated layer before and after we change it.
+	// When undo/redoing through the accumulated edits for this transaction, the transactor will play them out in the
+	// correct direction (forwards when redoing, backwards when undoing), and switch the isolated layer when needed and
+	// do nothing when the isolated layer is already correct, so we lose nothing by calling this twice per transaction
+	// and get the benefit of the change application "direction" code automatically working.
+	//
+	// Later on we should hopefully get a command pattern undo/redo system, and we can get something cleaner than this
+	auto RecordIsolatedLayer = [this]()
+	{
+		if (Transactor)
+		{
+			const static UsdUtils::FObjectChangesByPath Empty;
+			Transactor->Update(Empty, Empty);
+		}
+	};
+
+	RecordIsolatedLayer();
+	{
+		IsolatedStage = NewIsolatedStage;
+	}
+	RecordIsolatedLayer();
+
+	UsdListener.Register(StageToListenTo);
+
+	if (bLoadUsdStage)
+	{
+		LoadUsdStage();
+	}
+
+	// Fire this so that the USD Stage Editor knows to refresh.
+	// Plus we kind of changed the active stage too
+	OnStageChanged.Broadcast();
 }
 
 void AUsdStageActor::OnUsdObjectsChanged(const UsdUtils::FObjectChangesByPath& InfoChanges, const UsdUtils::FObjectChangesByPath& ResyncChanges)

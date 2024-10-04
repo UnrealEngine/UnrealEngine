@@ -1426,6 +1426,8 @@ void SUsdLayersTreeView::OnIsolateSelectedLayer()
 		return;
 	}
 
+	FScopedTransaction Transaction(LOCTEXT("IsolateTransaction", "Changed layer isolation"));
+
 	for (FUsdLayerViewModelRef SelectedItem : MySelectedItems)
 	{
 		UE::FSdfLayer Layer = SelectedItem->GetLayer();

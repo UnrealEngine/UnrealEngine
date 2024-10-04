@@ -2744,6 +2744,8 @@ void SUsdStage::FileClose()
 
 void SUsdStage::OnLayerIsolated(const UE::FSdfLayer& IsolatedLayer)
 {
+	FScopedTransaction Transaction(LOCTEXT("StopIsolatingButtonTransaction", "Changed layer isolation"));
+
 	if (AUsdStageActor* StageActor = ViewModel.UsdStageActor.Get())
 	{
 		StageActor->IsolateLayer(IsolatedLayer);
