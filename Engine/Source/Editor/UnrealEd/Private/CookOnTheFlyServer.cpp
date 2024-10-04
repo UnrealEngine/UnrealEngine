@@ -10563,7 +10563,8 @@ void UCookOnTheFlyServer::WriteReferencedSet(const ITargetPlatform* InTargetPlat
 		CombinedString += LINE_TERMINATOR;
 		CombinedString += NormalizeOplogKey(PackageName);
 	}
-	FFileHelper::SaveStringToFile(CombinedString, *MetadataFilename);
+	FFileHelper::SaveStringToFile(CombinedString, *MetadataFilename,
+		FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 }
 
 void UCookOnTheFlyServer::CookByTheBookFinished()
