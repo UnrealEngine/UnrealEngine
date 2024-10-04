@@ -2,11 +2,19 @@
 
 #pragma once
 
-#ifdef _MSC_VER
-__int64
+enum
+{
+	CE_RESULT_ok,
+	CE_RESULT_syntax_error,
+	CE_RESULT_division_by_zero,
+	CE_RESULT_overflow,
+};
+
+#ifdef __cplusplus
+#define CONDEXPR_DEF extern "C"
 #else
-long long
+#define CONDEXPR_DEF extern
 #endif
-evaluate_integer_constant_expression(char* p, int* syntax_error);
-extern int evaluate_integer_constant_expression_as_condition(char* p, int* syntax_error);
-extern void test_integer_constant_expression(void);
+
+CONDEXPR_DEF int evaluate_integer_constant_expression(char* p, int* error);
+CONDEXPR_DEF int evaluate_integer_constant_expression_as_condition(char* p, int* error);

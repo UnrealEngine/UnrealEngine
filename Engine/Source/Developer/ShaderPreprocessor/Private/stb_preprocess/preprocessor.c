@@ -4328,20 +4328,36 @@ static void process_directive(parse_state* cs, conditional_state* cons)
 		case HASH_if:
 		{
 			ifdef_info ifinfo;
-			int result, syntax_error;
+			int result, result_code;
 
 			ifinfo.line = cs->src_line_number;
 			ifinfo.type = HASH_if;
 
 			p = preprocessor_skip_whitespace_simple(p);
-			result = evaluate_if(cs, p, &syntax_error);
+			result = evaluate_if(cs, p, &result_code);
 
-			if (syntax_error)
+			if (result_code != CE_RESULT_ok)
 			{
-				if (do_error(cs, "Syntax error in conditional expression of '#if'"))
-					return;
-				else
-					result = 0;
+				char* err_msg;
+				int ce_result;
+				switch (result_code)
+				{
+				case CE_RESULT_division_by_zero:
+					err_msg = "Division by zero occurred when evaluating conditional expression";
+					ce_result = PP_RESULT_conditional_expression_division_by_zero;
+					break;
+				case CE_RESULT_overflow:
+					err_msg = "Overflow occurred when evaluating conditional expression";
+					ce_result = PP_RESULT_conditional_expression_overflow;
+					break;
+				case CE_RESULT_syntax_error:
+					err_msg = "Syntax error occurred when evaluating conditional expression";
+					ce_result = PP_RESULT_syntax_error_conditional_expression;
+					break;
+				}
+				
+				do_error_explicit(cs, ce_result, cs->src_line_number, err_msg);
+				return;
 			}
 
 			arrpush(c->ifdef_stack, ifinfo);
@@ -5212,7 +5228,6 @@ void init_preprocessor(
 
 	init_preprocessor_scanner();
 	init_char_type();
-	// test_integer_constant_expression();
 
 	init_directive("define", HASH_define);
 	init_directive("else", HASH_else);
