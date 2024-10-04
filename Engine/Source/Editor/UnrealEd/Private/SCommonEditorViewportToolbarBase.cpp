@@ -313,11 +313,11 @@ void SCommonEditorViewportToolbarBase::Construct(const FArguments& InArgs, TShar
 			// Button to show scalability warnings
 			SNew(SEditorViewportToolbarMenu)
 			.ParentToolBar(SharedThis(this))
-			.Label(this, &SCommonEditorViewportToolbarBase::GetScalabilityWarningLabel)
+			.Label_Static(&UE::UnrealEd::GetScalabilityWarningLabel)
 			.MenuStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("EditorViewportToolBar.WarningButton"))
 			.OnGetMenuContent(this, &SCommonEditorViewportToolbarBase::GetScalabilityWarningMenuContent)
 			.Visibility(this, &SCommonEditorViewportToolbarBase::GetScalabilityWarningVisibility)
-			.ToolTipText(LOCTEXT("ScalabilityWarning_ToolTip", "Non-default scalability settings could be affecting what is shown in this viewport.\nFor example you may experience lower visual quality, reduced particle counts, and other artifacts that don't match what the scene would look like when running outside of the editor. Click to make changes."))
+			.ToolTipText_Static(&UE::UnrealEd::GetScalabilityWarningTooltip)
 		];
 
 	// Add optional toolbar slots to be added by child classes inherited from this common viewport toolbar
@@ -626,8 +626,7 @@ FText SCommonEditorViewportToolbarBase::GetScalabilityWarningLabel() const
 
 EVisibility SCommonEditorViewportToolbarBase::GetScalabilityWarningVisibility() const
 {
-	//This method returns magic numbers. 3 means epic
-	return GetDefault<UEditorPerformanceSettings>()->bEnableScalabilityWarningIndicator && GetShowScalabilityMenu() && Scalability::GetQualityLevels().GetMinQualityLevel() != 3 ? EVisibility::Visible : EVisibility::Collapsed;
+	return UE::UnrealEd::IsScalabilityWarningVisible() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 TSharedRef<SWidget> SCommonEditorViewportToolbarBase::GetScalabilityWarningMenuContent() const

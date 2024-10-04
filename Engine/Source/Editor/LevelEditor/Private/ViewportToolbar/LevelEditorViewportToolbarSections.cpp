@@ -16,9 +16,7 @@
 #include "LevelEditor.h"
 #include "LevelEditorActions.h"
 #include "LevelViewportActions.h"
-#include "SCommonEditorViewportToolbarBase.h"
 #include "SLevelViewport.h"
-#include "SScalabilitySettings.h"
 #include "Selection.h"
 #include "SortHelper.h"
 #include "Stats/StatsData.h"
@@ -421,7 +419,6 @@ FSlateIcon GetCameraSubmenuIconFromLevelViewport(const TWeakPtr<::SLevelViewport
 
 	return FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.CameraComponent");
 }
-
 } // namespace UE::LevelEditor::Private
 
 namespace UE::LevelEditor
@@ -1657,20 +1654,7 @@ FToolMenuEntry CreateViewportToolbarPerformanceAndScalabilitySubmenu()
 
 					PerformanceAndScalabilitySection.AddSeparator("PerformanceAndScalabilitySettings");
 
-					PerformanceAndScalabilitySection.AddSubMenu(
-						"Scalability",
-						LOCTEXT("ScalabilitySubMenu", "Viewport Scalability"),
-						LOCTEXT("ScalabilitySubMenu_ToolTip", "Open the viewport scalability settings"),
-						FNewToolMenuDelegate::CreateLambda(
-							[](UToolMenu* InMenu) -> void
-							{
-								FToolMenuSection& Section = InMenu->FindOrAddSection(NAME_None);
-								Section.AddEntry(FToolMenuEntry::InitWidget(
-									"ScalabilitySettings", SNew(SScalabilitySettings), FText(), true
-								));
-							}
-						)
-					);
+					PerformanceAndScalabilitySection.AddEntry(UE::UnrealEd::CreateScalabilitySubmenu());
 
 					PerformanceAndScalabilitySection.AddEntry(CreateMaterialQualityLevelSubmenu());
 

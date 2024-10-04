@@ -155,6 +155,15 @@ UNREALED_API bool ShouldShowViewportRealtimeWarning(const FEditorViewportClient&
 
 UNREALED_API FToolMenuEntry CreatePerformanceAndScalabilitySubmenu();
 
+UE_DEPRECATED_FORGAME(5.6, "Do not use. Will be made private.")
+UNREALED_API bool IsScalabilityWarningVisible();
+
+UE_DEPRECATED_FORGAME(5.6, "Do not use. Will be made private.")
+UNREALED_API FText GetScalabilityWarningLabel();
+
+UE_DEPRECATED_FORGAME(5.6, "Do not use. Will be made private.")
+UNREALED_API FText GetScalabilityWarningTooltip();
+
 /**
  * Creates a Show submenu with commonly used show flags
  */
@@ -173,6 +182,8 @@ UNREALED_API FOnViewportClientCamSpeedScalarChanged& OnViewportClientCamSpeedSca
 UNREALED_API void CreateCameraSpeedMenu(UToolMenu* InMenu);
 
 UNREALED_API void ConstructScreenPercentageMenu(UToolMenu* InMenu);
+
+UNREALED_API FToolMenuEntry CreateScalabilitySubmenu();
 
 // Camera Menu Widgets
 TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& InViewport);

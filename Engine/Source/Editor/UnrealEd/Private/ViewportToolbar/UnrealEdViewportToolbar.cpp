@@ -15,6 +15,7 @@
 #include "LevelEditorActions.h"
 #include "RayTracingDebugVisualizationMenuCommands.h"
 #include "SEditorViewport.h"
+#include "SScalabilitySettings.h"
 #include "ShowFlagMenuCommands.h"
 #include "Settings/EditorProjectSettings.h"
 #include "Settings/LevelEditorViewportSettings.h"
@@ -2995,6 +2996,52 @@ void ConstructScreenPercentageMenu(UToolMenu* InMenu)
 	}
 }
 
+FToolMenuEntry CreateScalabilitySubmenu()
+{
+	return FToolMenuEntry::InitDynamicEntry(
+		"Scalability",
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InnerSection) -> void
+			{
+				FToolMenuEntry& ScalabilitySubmenu = InnerSection.AddSubMenu(
+					"Scalability",
+					LOCTEXT("ScalabilitySubMenu", "Viewport Scalability"),
+					TAttribute<FText>::CreateLambda([]()
+					{
+						if (UE::UnrealEd::IsScalabilityWarningVisible())
+						{
+							return UE::UnrealEd::GetScalabilityWarningTooltip();
+						}
+
+						return LOCTEXT("ScalabilitySubMenu", "Viewport Scalability");
+					}),
+					FNewToolMenuDelegate::CreateLambda(
+						[](UToolMenu* InMenu) -> void
+						{
+							FToolMenuSection& Section = InMenu->FindOrAddSection(NAME_None);
+							Section.AddEntry(FToolMenuEntry::InitWidget(
+								"ScalabilitySettings", SNew(SScalabilitySettings), FText(), true
+							));
+						}
+					),
+					FToolUIAction(),
+					EUserInterfaceActionType::Button,
+					false,
+					 FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ViewportScalability")
+				);
+
+				ScalabilitySubmenu.SetShowInToolbarTopLevel(TAttribute<bool>::Create(&UE::UnrealEd::IsScalabilityWarningVisible
+				));
+
+				if (UE::UnrealEd::IsScalabilityWarningVisible())
+				{
+					ScalabilitySubmenu.StyleNameOverride = "ViewportToolbarWarning";
+				}
+			}
+		)
+	);
+}
+
 bool ShouldShowViewportRealtimeWarning(const FEditorViewportClient& ViewportClient)
 {
 	return !ViewportClient.IsRealtime() && !ViewportClient.IsRealtimeOverrideSet() && ViewportClient.IsPerspective();
@@ -3026,6 +3073,37 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 	Entry.ToolBarData.LabelOverride = FText();
 
 	return Entry;
+}
+
+bool IsScalabilityWarningVisible()
+{
+	// This method returns magic numbers. 3 means epic
+	return GetDefault<UEditorPerformanceSettings>()->bEnableScalabilityWarningIndicator
+		&& Scalability::GetQualityLevels().GetMinQualityLevel() != 3;
+}
+
+FText GetScalabilityWarningLabel()
+{
+	if (UE::UnrealEd::IsScalabilityWarningVisible())
+	{
+		const int32 QualityLevel = Scalability::GetQualityLevels().GetMinQualityLevel();
+		if (QualityLevel >= 0)
+		{
+			return FText::Format(
+				LOCTEXT("ScalabilityWarning", "Scalability: {0}"),
+				Scalability::GetScalabilityNameFromQualityLevel(QualityLevel)
+			);
+		}
+	}
+
+	return FText();
+}
+
+FText GetScalabilityWarningTooltip()
+{
+	return LOCTEXT(
+		"ScalabilityWarning_ToolTip", "Non-default scalability settings could be affecting what is shown in this viewport.\nFor example you may experience lower visual quality, reduced particle counts, and other artifacts that don't match what the scene would look like when running outside of the editor. Click to make changes."
+	);
 }
 
 FToolMenuEntry CreateDefaultShowSubmenu()
