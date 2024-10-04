@@ -52,7 +52,7 @@ template <typename OptionalType> struct TOptional;
 			- please note: TMap does not currently support rich syntax so nested objects/arrays/etc may not parse properly
 
 	Full command examples:
-		OnlineServices Index=0 Auth Login Null username s:pwd []
+		OnlineServices Index=0 Auth Login Null username s:pwd s:token []
 		OnlineServices Index=0 Presence UpdatePresence 0 {0 Unknown Unknown Unknown Test1 Test2 {a=b}}
 		OnlineServices Index=0 Presence QueryPresence 0 0 true
 */
