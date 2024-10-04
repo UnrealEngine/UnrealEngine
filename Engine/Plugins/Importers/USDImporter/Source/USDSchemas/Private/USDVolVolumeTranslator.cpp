@@ -1393,9 +1393,6 @@ void FUsdVolVolumeTranslator::UpdateComponents(USceneComponent* SceneComponent)
 							}
 
 							// Now TargetIndex should be pointing at the index of the desired frame within the SVT
-
-							const bool bPlaying = false;
-							VolumeComponent->SetPlaying(bPlaying);
 							VolumeComponent->SetFrame(static_cast<float>(TargetIndex));
 						}
 					}
