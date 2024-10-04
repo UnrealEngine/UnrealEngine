@@ -36,7 +36,6 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/SecureHash.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
-#include "Misc/TransactionallySafeScopeLock.h"
 #include "RSA.h"
 #include "Serialization/Archive.h"
 #include "Serialization/MemoryImage.h"
@@ -1992,7 +1991,7 @@ class FPakPlatformFile : public IPlatformFile
 	 */
 	FORCEINLINE void GetMountedPaks(TArray<FPakListEntry>& Paks)
 	{
-		FTransactionallySafeScopeLock ScopedLock(&PakListCritical);
+		UE::TScopeLock ScopedLock(PakListCritical);
 		Paks.Append(PakFiles);
 	}
 
@@ -2122,7 +2121,7 @@ public:
 	*/
 	FORCEINLINE void GetMountedPakFilenames(TArray<FString>& PakFilenames)
 	{
-		FTransactionallySafeScopeLock ScopedLock(&PakListCritical);
+		UE::TScopeLock ScopedLock(PakListCritical);
 		PakFilenames.Empty(PakFiles.Num());
 		for (FPakListEntry& Entry : PakFiles)
 		{
@@ -2135,7 +2134,7 @@ public:
 	*/
 	FORCEINLINE void GetMountedPakFilenames(TSet<FString>& PakFilenames)
 	{
-		FTransactionallySafeScopeLock ScopedLock(&PakListCritical);
+		UE::TScopeLock ScopedLock(PakListCritical);
 		PakFilenames.Empty(PakFiles.Num());
 		for (FPakListEntry& Entry : PakFiles)
 		{
