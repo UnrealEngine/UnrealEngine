@@ -1536,7 +1536,8 @@ bool UsdUtils::SetCollapsingPreference(const pxr::UsdPrim& Prim, UsdUtils::EColl
 
 	FScopedUsdAllocs UsdAllocs;
 
-	pxr::SdfChangeBlock ChangeBlock;
+	// Note: Don't use an pxr::SdfChangeBlock here, as USD needs to emit separate notices for the schema addition and attribute
+	// addition, otherwise it will emit an ObjectsChanged notice that *only* contains the schema application details
 
 	const bool bAppliedSchema = UsdUtils::ApplySchema(Prim, UnrealIdentifiers::UnrealCollapsingAPI);
 	if (!bAppliedSchema)

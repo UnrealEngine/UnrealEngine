@@ -552,6 +552,13 @@ namespace UsdUtils
 			Time.IsSet() ? *LexToString(Time.GetValue()) : TEXT("<unset>")
 		);
 
+		// If we just want to remove the property don't really bother doing anything else
+		if (bRemoveProperty)
+		{
+			Prim.RemoveProperty(*PropertyName);
+			return true;
+		}
+
 		if (PropertyName == TEXT("kind"))
 		{
 #if USE_USD_SDK
@@ -578,10 +585,6 @@ namespace UsdUtils
 		{
 			if (WrapperValue.IsEmpty())
 			{
-				if (bRemoveProperty)
-				{
-					Prim.RemoveProperty(*PropertyName);
-				}
 				if (Time.IsSet() && Attribute)
 				{
 					Attribute.ClearAtTime(Time.GetValue());
@@ -601,21 +604,14 @@ namespace UsdUtils
 		{
 			if (WrapperValue.IsEmpty())
 			{
-				if (bRemoveProperty)
+				if (Attribute)
 				{
-					Prim.RemoveProperty(*PropertyName);
+					Attribute.Clear();
 				}
-				else
+				else if (Relationship)
 				{
-					if (Attribute)
-					{
-						Attribute.Clear();
-					}
-					else if (Relationship)
-					{
-						bool bRemoveSpec = false;
-						Relationship.ClearTargets(bRemoveSpec);
-					}
+					bool bRemoveSpec = false;
+					Relationship.ClearTargets(bRemoveSpec);
 				}
 			}
 			else
