@@ -18,6 +18,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "ProfilingDebugging/PlatformEvents.h"
 #include "ProfilingDebugging/TraceScreenshot.h"
@@ -62,22 +63,6 @@ const TCHAR* SInsightsStatusBarWidget::OpenLiveSessionOnTraceStartSettingName = 
 const TCHAR* SInsightsStatusBarWidget::OpenInsightsAfterTraceSettingName = TEXT("OpenInsightsAfterTrace");
 const TCHAR* SInsightsStatusBarWidget::TraceRegionSettingName = TEXT("InsightsToolbarTraceRegion");
 const TCHAR* SInsightsStatusBarWidget::ShowInExplorerAfterTraceSettingName = TEXT("ShowInExplorerAfterTrace");
-
-class FOpenLiveSessionTask
-{
-public:
-	FOpenLiveSessionTask()
-	{}
-
-	FORCEINLINE TStatId GetStatId() const { RETURN_QUICK_DECLARE_CYCLE_STAT(FOpenLiveSessionTask, STATGROUP_TaskGraphTasks); }
-	ENamedThreads::Type GetDesiredThread() { return ENamedThreads::Type::GameThread; }
-	static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
-
-	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
-	{
-		FUnrealInsightsLauncher::Get()->TryOpenTraceFromDestination(FTraceAuxiliary::GetTraceDestinationString());
-	}
-};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FInsightsStatusBarWidgetCommands
@@ -130,9 +115,24 @@ void RegisterInsightsStatusWidgetWithToolMenu()
 
 void SInsightsStatusBarWidget::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SInsightsStatusBarWidget::Tick);
+
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
 	bShouldUpdateChannels = true;
+
+	if (bShouldTryOpenLiveSession)
+	{
+		constexpr double Delay = 1.0f;
+		OpenLiveSessionScheduledTime = InCurrentTime + Delay;
+		bShouldTryOpenLiveSession = false;
+	}
+
+	if (OpenLiveSessionScheduledTime > 0.0f && OpenLiveSessionScheduledTime <= InCurrentTime)
+	{
+		OpenLiveSessionScheduledTime = 0.0f;
+		FUnrealInsightsLauncher::Get()->TryOpenTraceFromDestination(FTraceAuxiliary::GetTraceDestinationString());
+	}
 }
 
 void SInsightsStatusBarWidget::Construct(const FArguments& InArgs)
@@ -871,7 +871,7 @@ void SInsightsStatusBarWidget::OnTraceStarted(FTraceAuxiliary::EConnectionType I
 {
 	if (InTraceType == FTraceAuxiliary::EConnectionType::Network && GetBooleanSettingValue(OpenLiveSessionOnTraceStartSettingName))
 	{
-		TGraphTask<FOpenLiveSessionTask>::CreateTask().ConstructAndDispatchWhenReady();
+		bShouldTryOpenLiveSession = true;
 	}
 }
 

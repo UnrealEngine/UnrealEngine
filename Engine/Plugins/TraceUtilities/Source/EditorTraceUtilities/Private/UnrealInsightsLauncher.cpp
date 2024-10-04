@@ -10,6 +10,7 @@
 #include "Logging/MessageLog.h"
 #include "MessageLogModule.h"
 #include "ToolMenus.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/TraceAuxiliary.h"
 #include "Trace/StoreClient.h"
 
@@ -220,12 +221,19 @@ void FUnrealInsightsLauncher::LogMessageOnGameThread(const FText& Message)
 
 bool FUnrealInsightsLauncher::TryOpenTraceFromDestination(const FString& Destination)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(TryOpenTraceFromDestination);
+
 	if (Destination.IsEmpty())
 		return false;
 	
-	if (FPaths::FileExists(Destination) && FPaths::GetExtension(Destination).Equals(TEXT("utrace")))
+	if (FPaths::GetExtension(Destination).Equals(TEXT("utrace")))
 	{
-		return OpenTraceFile(Destination);
+		if (FPaths::FileExists(Destination))
+		{
+			return OpenTraceFile(Destination);
+		}
+		
+		return false;
 	}
 
 	// assume it's a ip address of the target server for now so we don't introduce dependencies on the socket system
@@ -267,6 +275,8 @@ bool FUnrealInsightsLauncher::OpenRemoteTrace(const FString& TraceHostAddress, c
 
 bool FUnrealInsightsLauncher::OpenActiveTraceFromStore(const FString& TraceHostAddress)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(OpenActiveTraceFromStore);
+
 	UE::Trace::FStoreClient* StoreClient = UE::Trace::FStoreClient::Connect(*TraceHostAddress);
 
 	if (!StoreClient)
@@ -317,9 +327,12 @@ bool FUnrealInsightsLauncher::OpenActiveTraceFromStore(const FString& TraceHostA
 
 	uint32 TraceId = SessionInfo->GetTraceId();
 
-	if (!OpenRemoteTrace(TraceHostAddress, (uint16)StoreClient->GetStorePort(), TraceId))
+	if (TraceId == 0 || !OpenRemoteTrace(TraceHostAddress, (uint16)StoreClient->GetStorePort(), TraceId))
 	{
-		//Failed to open Trace File %s
+		const FText MessageBoxTextFmt = LOCTEXT("StoreClientFailedToOpenRemote_TextFmt",
+			"Failed to open remote session from address {0} with TraceId: {1}");
+		const FText MessageBoxText = FText::Format(MessageBoxTextFmt, FText::FromString(TraceHostAddress), FText::AsNumber(TraceId));
+		LogMessage(MessageBoxText);
 		return false;
 	}
 

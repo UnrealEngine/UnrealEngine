@@ -174,5 +174,8 @@ private:
 	FName LogListingName;
 
 	uint64 RegionId = 0;
+
+	bool bShouldTryOpenLiveSession = false;
+	double OpenLiveSessionScheduledTime = 0.0f;
 };
 }
