@@ -110,6 +110,19 @@ class GEOMETRYSCRIPTINGCORE_API UGeometryScriptLibrary_MeshSamplingFunctions : p
 public:
 
 	/**
+	 * Compute a 'uniform random' (not 'uniform spacing') point sampling over the mesh surface
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|MeshSampling", meta = (ScriptMethod))
+	static UPARAM(DisplayName = "Target Mesh") const UDynamicMesh*
+	ComputeUniformRandomPointSampling(
+		const UDynamicMesh* TargetMesh,
+		int32 NumSamples,
+		TArray<FTransform>& Samples,
+		FGeometryScriptIndexList& TriangleIDs,
+		int RandomSeed = 0,
+		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
 	 * Compute a set of sample points lying on the surface of TargetMesh based on the provided sampling Options.
 	 * Samples are approximately uniformly distributed, and non-overlapping relative to the provided Options.SamplingRadius,
 	 * ie the distance between any pair of samples if >= 2*SamplingRadius.

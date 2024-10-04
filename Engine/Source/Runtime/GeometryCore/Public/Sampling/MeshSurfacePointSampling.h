@@ -16,10 +16,138 @@ namespace Geometry
 
 class FDynamicMesh3;
 
+// class for efficiently drawing weighted samples (when you need to draw more than a very small amount of them)
+// note this is a more flexible version of the algorithm in Engine/WeightedRandomSampler.h, 
+// with support for cases where some IDs cannot be sampled (e.g. when sampling triangles of non-compact meshes)
+template<typename RealType>
+class TWeightedSamplingAliasTable
+{
+public:
+	/**
+	 * Initialize sampling table
+	 * 
+	 * @param Weights The relative frequency that the element should be sampled -- e.g., for uniform mesh sampling, these may be triangle areas.
+	 * @param SumOfValidWeights Sum of all valid weights. Must not include negative (invalid) weights.
+	 * @param bAllowInvalidWeights If true, then negative weights can be used to indicate invalid IDs, which must never be sampled. Otherwise, all weights should be non-negative.
+	 * @return true if successfully created a valid sampling table, false otherwise (e.g., if there were no valid weights)
+	 */
+	GEOMETRYCORE_API bool Init(TConstArrayView<RealType> Weights, RealType SumOfValidWeights, bool bAllowInvalidWeights);
+
+	TWeightedSamplingAliasTable() = default;
+	TWeightedSamplingAliasTable(TConstArrayView<RealType> Weights, RealType SumOfValidWeights, bool bAllowInvalidWeights)
+	{
+		Init(Weights, SumOfValidWeights, bAllowInvalidWeights);
+	}
+	TWeightedSamplingAliasTable(TConstArrayView<RealType> Weights)
+	{
+		bool bHasInvalidWeight = false;
+		RealType WtSum = (RealType)0;
+		for (RealType Wt : Weights)
+		{
+			if (Wt < 0)
+			{
+				bHasInvalidWeight = true;
+				continue;
+			}
+			WtSum += Wt;
+		}
+		Init(Weights, WtSum, bHasInvalidWeight);
+	}
+	
+	inline int32 Num() const
+	{
+		return Probability.Num();
+	}
+
+	inline bool IsValid() const
+	{
+		return !Probability.IsEmpty();
+	}
+	
+	// UniformRandom1, UniformRandom2 must be in the [0,1) range
+	inline int32 Sample(RealType UniformRandom1, RealType UniformRandom2) const
+	{
+		checkSlow(IsValid() && UniformRandom1 < (RealType)1);
+		int32 Idx = FMath::TruncToInt32(UniformRandom1 * (RealType)Probability.Num());
+		return UniformRandom2 < Probability[Idx] ? Idx : Alias[Idx];
+	}
+
+private:
+	// Table of probability that you should keep a given index chosen by unweighted random sampling (can be MaxReal if should always pick the index)
+	TArray<RealType> Probability;
+	// Table indicating the alternative index you should choose, if you don't keep the initial index
+	TArray<int32> Alias;
+};
+
+// Class to help draw uniform-random surface samples from a (possibly non-compact) triangle mesh. 
+// TMeshType must implement: IsTriangle, MaxTriangleID, and GetTriVertices. RealType must be float or double.
+template<typename TMeshType, typename RealType>
+class TMeshUniformSurfaceSampling
+{
+public:
+	
+	TMeshUniformSurfaceSampling() = default;
+	TMeshUniformSurfaceSampling(const TMeshType& Mesh)
+	{
+		Init(Mesh);
+	}
+	
+	// @return true on successful initialization
+	bool Init(const TMeshType& Mesh)
+	{
+		const int32 MaxTID = Mesh.MaxTriangleID();
+		TArray<RealType> Wts;
+		RealType WtSum = (RealType)0;
+		bool bHasInvalidWeights = false;
+		for (int32 TID = 0; TID < MaxTID; ++TID)
+		{
+			if (Mesh.IsTriangle(TID))
+			{
+				TVector<RealType> A, B, C;
+				Mesh.GetTriVertices(TID, A, B, C);
+				RealType Area = (RealType)VectorUtil::Area(A, B, C);
+				WtSum += Area;
+				Wts.Add(Area);
+			}
+			else
+			{
+				bHasInvalidWeights = true;
+				Wts.Add(-1);
+			}
+		}
+		return AliasTable.Init(Wts, WtSum, bHasInvalidWeights);
+	}
+
+	// @return true if we can generate samples (e.g., if the class has been initialized with a non-empty mesh)
+	bool IsValid() const
+	{
+		return AliasTable.IsValid();
+	}
+
+	/**
+	 * Sample a random triangle, with probability proportional to relative triangle area.
+	 * Note: Use VectorUtil::UniformSampleTrianglePoint to generate a uniform random point on a given triangle,
+	 * or VectorUtil::UniformSampleTriangleBarycentricCoords for a uniform random barycentric coordinate
+	 *
+	 * Parameters UniformRandom1, UniformRandom2 must be in the [0,1) range.
+	 */
+	int32 DrawTriangleIDSample(RealType UniformRandom1, RealType UniformRandom2) const
+	{
+		return AliasTable.Sample(UniformRandom1, UniformRandom2);
+	}
+	
+private:
+	TWeightedSamplingAliasTable<RealType> AliasTable;
+};
+
+using FMeshUniformSurfaceSampling = TMeshUniformSurfaceSampling<FDynamicMesh3, double>;
+using FWeightedSamplingAliasTabled = TWeightedSamplingAliasTable<double>;
+using FWeightedSamplingAliasTablef = TWeightedSamplingAliasTable<float>;
+
 
 /**
  * FMeshSurfacePointSampling computes oriented point samples on the surface of
- * a Mesh using various sampling strategies.
+ * a Mesh using various sampling strategies, with controls over sample spacing.
  */
 class FMeshSurfacePointSampling
 {

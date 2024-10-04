@@ -7,6 +7,8 @@
 #include "Scene/SceneCapturePhotoSet.h"
 #include "GameFramework/Actor.h"
 #include "Async/ParallelFor.h"
+#include "TriangleTypes.h"
+#include "VectorUtil.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MeshSamplingFunctions)
 
@@ -14,6 +16,53 @@ using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "UGeometryScriptLibrary_MeshSamplingFunctions"
 
+
+const UDynamicMesh* UGeometryScriptLibrary_MeshSamplingFunctions::ComputeUniformRandomPointSampling(
+	const UDynamicMesh* TargetMesh,
+	int32 NumSamples,
+	TArray<FTransform>& Samples,
+	FGeometryScriptIndexList& TriangleIDs,
+	int RandomSeed,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeUniformRandomPointSampling", "ComputePointSampling: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	TargetMesh->ProcessMesh([Debug, NumSamples, RandomSeed, &Samples, &TriangleIDs](const FDynamicMesh3& ReadMesh)
+	{
+		if (ReadMesh.TriangleCount() == 0)
+		{
+			return;
+		}
+		FMeshUniformSurfaceSampling MeshUniformSampling(ReadMesh);
+		if (!MeshUniformSampling.IsValid())
+		{
+			// cannot sample mesh (e.g., if there are no triangles)
+			UE::Geometry::AppendWarning(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ComputeUniformRandomPointSampling", "ComputeUniformRandomPointSampling: TargetMesh does not have triangles to sample."));
+			return;
+		}
+		FRandomStream RandomStream(RandomSeed);
+		FTriangle3d Tri;
+		TriangleIDs.Reset(EGeometryScriptIndexType::Triangle);
+		TArray<int>& IndexList = *TriangleIDs.List;
+		for (int32 SampleIdx = 0; SampleIdx < NumSamples; ++SampleIdx)
+		{
+			int32 TID = MeshUniformSampling.DrawTriangleIDSample(RandomStream.GetFraction(), RandomStream.GetFraction());
+			if (!ensure(ReadMesh.IsTriangle(TID))) // guard against sampling invalid IDs (should never happen)
+			{
+				continue;
+			}
+			ReadMesh.GetTriVertices(TID, Tri.V[0], Tri.V[1], Tri.V[2]);
+			Samples.Add(FFrame3d(VectorUtil::UniformSampleTrianglePoint<double>(RandomStream.GetFraction(), RandomStream.GetFraction(), Tri.V[0], Tri.V[1], Tri.V[2]), Tri.Normal()).ToFTransform());
+			IndexList.Add(TID);
+		}
+	});
+
+	return TargetMesh;
+}
 
 UDynamicMesh* UGeometryScriptLibrary_MeshSamplingFunctions::ComputePointSampling(
 	UDynamicMesh* TargetMesh,

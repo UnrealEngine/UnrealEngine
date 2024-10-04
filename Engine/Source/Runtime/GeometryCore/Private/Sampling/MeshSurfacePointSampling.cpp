@@ -730,3 +730,150 @@ void FMeshSurfacePointSampling::ComputePoissonSampling(const FDynamicMesh3& Mesh
 
 	Result.SetSuccess(true, Progress);
 }
+
+
+template<class RealType>
+bool TWeightedSamplingAliasTable<RealType>::Init(TConstArrayView<RealType> Weights, RealType SumOfValidWeights, bool bAllowInvalidWeights)
+{
+	Probability.Reset();
+	Alias.Reset();
+
+	const int32 NumWeights = Weights.Num();
+
+	// handle the all-zero weight case specially
+	if (SumOfValidWeights <= (RealType)0)
+	{
+		// in the edge case where we have no positive weights, and some invalid weights, generate valid weights to uniform-sample the zero weight triangles
+		if (bAllowInvalidWeights)
+		{
+			// Make a new weight table where the zero weights are given uniform positive weight,
+			// and the invalid weights remain negative
+			TArray<RealType> UniformWeights;
+			UniformWeights.SetNumUninitialized(NumWeights);
+			RealType NewWeightSum = 0;
+			bool bHaveInvalidWeights = false;
+			for (int32 Idx = 0; Idx < NumWeights; ++Idx)
+			{
+				if (Weights[Idx] < 0)
+				{
+					bHaveInvalidWeights = true;
+					UniformWeights[Idx] = -1;
+				}
+				else
+				{
+					NewWeightSum += 1;
+					UniformWeights[Idx] = 1;
+				}
+			}
+			// If there were invalid weights, use our new uniform weights to build the sampling table
+			// (otherwise, just fall through to the no-invalid-weight uniform case, where we don't need the alias table)
+			if (bHaveInvalidWeights)
+			{
+				if (NewWeightSum == (RealType)0)
+				{
+					// no valid indices to sample, cannot build table
+					return false;
+				}
+				return Init(UniformWeights, SumOfValidWeights, true);
+			}
+		}
+		
+		// in the case of zero weight sum with no invalid weights, we can use a uniform probability table with no aliases
+		Probability.Init(TMathUtilConstants<RealType>::MaxReal, NumWeights);
+		// Leave alias empty, since it will never be picked
+		return IsValid();
+	}
+
+	Probability.SetNumUninitialized(NumWeights);
+
+	TArray<int32> Small, Large;
+	Small.Reserve(NumWeights);
+	Large.Reserve(NumWeights);
+
+	// Transform weights to initial scaled probabilities, and initialize small, large index arrays
+	RealType WeightToProb = (RealType)NumWeights / SumOfValidWeights;
+	int32 KnownValidWeightIdx = INDEX_NONE;
+	for (int32 Idx = NumWeights - 1; Idx >= 0; --Idx)
+	{
+		Probability[Idx] = Weights[Idx] * WeightToProb;
+		if (bAllowInvalidWeights)
+		{
+			if (Probability[Idx] < 0)
+			{
+				Probability[Idx] = 0;
+			}
+			else
+			{
+				KnownValidWeightIdx = Idx;
+			}
+		}
+		else
+		{
+			// Weights must be non-negative if we are not allowing invalid weights
+			checkSlow(Probability[Idx] >= (RealType)0);
+		}
+		if (Probability[Idx] < 1)
+		{
+			Small.Add(Idx);
+		}
+		else
+		{
+			Large.Add(Idx);
+		}
+	}
+	if (bAllowInvalidWeights && KnownValidWeightIdx == INDEX_NONE)
+	{
+		// No valid weights, clear the table and return failure
+		Probability.Empty();
+		return false;
+	}
+	
+	// Build aliases
+	Alias.SetNumUninitialized(NumWeights);
+	while (!Small.IsEmpty() && !Large.IsEmpty())
+	{
+		int32 SmallIdx = Small.Pop(EAllowShrinking::No);
+		int32 LargeIdx = Large.Pop(EAllowShrinking::No);
+		Alias[SmallIdx] = LargeIdx;
+		Probability[LargeIdx] = (Probability[LargeIdx] + Probability[SmallIdx]) - (RealType)1;
+		if (Probability[LargeIdx] < (RealType)1)
+		{
+			Small.Add(LargeIdx);
+		}
+		else
+		{
+			Large.Add(LargeIdx);
+		}
+	}
+
+	// Remaining unmatched large or small indices are assigned probability 1, don't need aliases
+	for (int32 Idx : Large)
+	{
+		Probability[Idx] = TMathUtilConstants<RealType>::MaxReal;
+		// Alias irrelevant
+	}
+	for (int32 Idx : Small)
+	{
+		// Theoretically possible due to numerical error to still have an invalid entry in the small list ...
+		// In this unlikely event, just redirect to a known valid alias
+		if (bAllowInvalidWeights && Weights[Idx] < 0)
+		{
+			Probability[Idx] = 0;
+			Alias[Idx] = KnownValidWeightIdx;
+		}
+		else
+		{
+			Probability[Idx] = TMathUtilConstants<RealType>::MaxReal;
+			// Alias irrelevant
+		}
+	}
+
+	return IsValid();
+}
+
+namespace UE::Geometry
+{
+	template class TWeightedSamplingAliasTable<float>;
+	template class TWeightedSamplingAliasTable<double>;
+}
+
