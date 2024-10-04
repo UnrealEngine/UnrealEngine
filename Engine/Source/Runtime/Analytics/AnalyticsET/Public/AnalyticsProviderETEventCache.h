@@ -12,7 +12,6 @@
 #include "Misc/ScopeLock.h"
 #include "Templates/Function.h"
 #include "Templates/UnrealTemplate.h"
-#include "Misc/TransactionallySafeScopeLock.h"
 
 /**
  * Mixin class for Epic Telemetry implementors.
@@ -104,11 +103,11 @@ public:
 	class Lock
 	{
 	public:
-		explicit Lock(FAnalyticsProviderETEventCache& EventCache)
-			:ScopedLock(&EventCache.CachedEventsCS)
-		{}
+		UE_NODISCARD_CTOR explicit Lock(FAnalyticsProviderETEventCache& EventCache)
+			: ScopedLock(EventCache.CachedEventsCS) {}
+
 	private:
-		FTransactionallySafeScopeLock ScopedLock;
+		UE::TScopeLock<FTransactionallySafeCriticalSection> ScopedLock;
 	};
 
 	static ANALYTICSET_API void OnStartupModule();
