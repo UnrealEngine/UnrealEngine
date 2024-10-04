@@ -937,6 +937,15 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 	UCustomizableObjectInstance* CustomizableObjectInstance = Context->Instance.Get();
 	check(CustomizableObjectInstance);
 
+	for (const TTuple<FName, TObjectPtr<USkeletalMesh>>& Pair : CustomizableObjectInstance->GetPrivate()->SkeletalMeshes)
+	{
+		FPreSetSkeletalMeshParams Params;
+		Params.SkeletalMesh = Pair.Value;
+		
+		CustomizableObjectInstance->PreSetSkeletalMeshDelegate.Broadcast(Params);
+		CustomizableObjectInstance->PreSetSkeletalMeshNativeDelegate.Broadcast(Params);
+	}
+	
 	UCustomizableInstancePrivate* CustomizableObjectInstancePrivateData = CustomizableObjectInstance->GetPrivate();
 	check(CustomizableObjectInstancePrivateData != nullptr);
 	for (TObjectIterator<UCustomizableObjectInstanceUsage> It; It; ++It)
