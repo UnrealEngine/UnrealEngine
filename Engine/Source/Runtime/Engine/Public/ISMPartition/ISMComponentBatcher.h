@@ -73,7 +73,7 @@ public:
 		return Hash;
 	}
 
-private:
+protected:
 	void ENGINE_API AddInternal(const UActorComponent* InComponent, TOptional<TFunctionRef<FTransform(const FTransform&)>> InTransformFunc);
 	void ENGINE_API ComputeHash() const;
 
