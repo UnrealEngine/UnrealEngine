@@ -551,7 +551,15 @@ bool FSourceControlBackend::PullData(TArrayView<FPullRequest> Requests, EPullFla
 
 	bool bConnectionFailed = false;
 
-	while (Retries < RetryCount)
+	// Note that 'RetryCount' is badly named, it's actually the number of attempts we can make, not 1 attempt + retries
+
+	if (RetryCount <= 0)
+	{
+		UE_LOG(LogVirtualization, Warning, TEXT("[%s] Retry count is set to 0, no attempts can be made!"), *GetDebugName());
+		return false;
+	}
+
+	while (true)
 	{
 		// Only warn if the backend is configured to retry
 		if (Retries != 0)
@@ -560,17 +568,17 @@ bool FSourceControlBackend::PullData(TArrayView<FPullRequest> Requests, EPullFla
 			FPlatformProcess::SleepNoStats(static_cast<float>(RetryWaitTimeMS) * 0.001f);
 		}
 
+		TSharedRef<FDownloadFile> DownloadCommand = ISourceControlOperation::Create<FDownloadFile>(FDownloadFile::EVerbosity::None);
+
 #if IS_SOURCE_CONTROL_THREAD_SAFE
-		TSharedRef<FDownloadFile, ESPMode::ThreadSafe> DownloadCommand = ISourceControlOperation::Create<FDownloadFile>(FDownloadFile::EVerbosity::None);
 		const bool bOperationSuccess = SCCProvider->Execute(DownloadCommand, DepotPaths, EConcurrency::Synchronous) == ECommandResult::Succeeded;
 #else
-		TSharedRef<FDownloadFile> DownloadCommand = ISourceControlOperation::Create<FDownloadFile>(FDownloadFile::EVerbosity::None);
 		const bool bOperationSuccess = SCCProvider->TryToDownloadFileFromBackgroundThread(DownloadCommand, DepotPaths);
 #endif
 
 		// Check and assign what payloads we did find, even if the download command failed we might have been able to download some
 		// files and since we found them we might as well return them.
-		for(int32 Index = 0; Index < Requests.Num(); ++Index)
+		for (int32 Index = 0; Index < Requests.Num(); ++Index)
 		{
 			// The payload was created by FCompressedBuffer::Compress so we can return it as a FCompressedBuffer.
 			FSharedBuffer Buffer = DownloadCommand->GetFileData(DepotPaths[Index]);
@@ -592,21 +600,35 @@ bool FSourceControlBackend::PullData(TArrayView<FPullRequest> Requests, EPullFla
 			return false;
 		}
 
-		bConnectionFailed = DownloadCommand->GetResultInfo().DidConnectionFail();
+		if (++Retries >= RetryCount)
+		{
+			UE_LOG(LogVirtualization, Warning, TEXT("[%s] Failed to pull payloads! Attempt (%d/%d)"), *GetDebugName(), Retries, RetryCount);
+			
+			FTextBuilder ErrorBuilder;
+			if (DownloadCommand->GetResultInfo().DidConnectionFail())
+			{
+				TMap<ISourceControlProvider::EStatus, FString> SCPStatus = SCCProvider->GetStatus();
 
-		Retries++;
+				FText ErrorMsg = FText::Format(LOCTEXT("VA_SCP", "Failed to connect to perforce server '{0}' with username '{1}'"),
+					FText::FromString(SCPStatus[ISourceControlProvider::EStatus::Port]),
+					FText::FromString(SCPStatus[ISourceControlProvider::EStatus::User]));
+
+				ErrorBuilder.AppendLine(ErrorMsg);
+			}
+
+			for (const FText& ErrorMsg : DownloadCommand->GetResultInfo().ErrorMessages)
+			{
+				ErrorBuilder.AppendLine(ErrorMsg);
+			}
+
+			if (!ErrorBuilder.IsEmpty())
+			{
+				OutErrors = ErrorBuilder.ToText();
+			}
+
+			return false;
+		}
 	}
-
-	if (bConnectionFailed)
-	{
-		TMap<ISourceControlProvider::EStatus, FString> SCPStatus = SCCProvider->GetStatus();
-		
-		OutErrors = FText::Format(LOCTEXT("VA_SCP", "Failed to connect to perforce server '{0}' with username '{1}'"),
-			FText::FromString(SCPStatus[ISourceControlProvider::EStatus::Port]), 
-			FText::FromString(SCPStatus[ISourceControlProvider::EStatus::User]));
-	}
-
-	return false;
 }
 
 bool FSourceControlBackend::DoesPayloadExist(const FIoHash& Id)
