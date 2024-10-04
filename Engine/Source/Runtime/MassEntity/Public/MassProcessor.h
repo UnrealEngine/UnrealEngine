@@ -40,11 +40,11 @@ struct FMassProcessorExecutionOrder
 
 UENUM()
 enum class EActivationState : uint8
-	{
-		Inactive,
-		Active,
-		OneShot,	// one-shot processor will auto-disable itself after the next CallExecute call
-	};
+{
+	Inactive,
+	Active,
+	OneShot,	// one-shot processor will auto-disable itself after the next CallExecute call
+};
 
 UCLASS(abstract, EditInlineNew, CollapseCategories, config = Mass, defaultconfig, ConfigDoNotCheckDefaults)
 class MASSENTITY_API UMassProcessor : public UObject
