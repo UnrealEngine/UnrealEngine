@@ -353,6 +353,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config", meta = (EditCondition = "bWarpRotation"))
 	EMotionWarpRotationMethod RotationMethod = EMotionWarpRotationMethod::Slerp;
 
+	/** Should root motion after this notify state be subtracted from warp target transform. 
+	This means actor will arrive at warp target transform when the animation finishes, not when the notify ends */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Config")
+	bool bSubtractRemainingRootMotion = false;
+
 	/**
 	 * Allow to modify how fast the rotation is warped.
 	 * e.g if the window duration is 2sec and this is 0.5, the target rotation will be reached in 1sec instead of 2sec
@@ -373,6 +378,8 @@ public:
 	/** Event called during update if the target transform changes while the warping is active */
 	virtual void OnTargetTransformChanged();
 
+	virtual void OnStateChanged(ERootMotionModifierState LastState) override;
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	void PrintLog(const FString& Name, const FTransform& OriginalRootMotion, const FTransform& WarpedRootMotion) const;
 #endif
@@ -387,6 +394,9 @@ protected:
 
 	UPROPERTY()
 	FTransform CachedTargetTransform = FTransform::Identity;
+
+	UPROPERTY()
+	FTransform RootMotionRemainingAfterNotify = FTransform::Identity;
 
 	/** Cached of the offset from the warp target. Used to calculate the final target transform when a warp target is defined in the animation */
 	TOptional<FTransform> CachedOffsetFromWarpPoint;
