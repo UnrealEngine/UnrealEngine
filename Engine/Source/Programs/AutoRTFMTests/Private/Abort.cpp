@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
-#include <AutoRTFM/AutoRTFM.h>
+#include <AutoRTFM/AutoRTFMTesting.h>
 #include <map>
 #include <vector>
 
@@ -732,4 +732,74 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == TransactionResult);
 	REQUIRE(AutoRTFM::EContextStatus::OnTrack == CloseStatus);
 	REQUIRE("Success" == TestResult);
+}
+
+TEST_CASE("Abort.PushOnAbortOrdering")
+{
+	SECTION("InParent")
+	{
+		unsigned Orderer = 0;
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::OnAbort([&] { REQUIRE(6 == Orderer++); });
+			AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(5 == Orderer++); });
+			AutoRTFM::OnAbort([&] { REQUIRE(4 == Orderer++); });
+			AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(false); });
+			AutoRTFM::OnAbort([&] { REQUIRE(3 == Orderer++); });
+			AutoRTFM::PopOnAbortHandler(&Orderer);
+			AutoRTFM::OnAbort([&] { REQUIRE(2 == Orderer++); });
+			AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(1 == Orderer++); });
+			AutoRTFM::OnAbort([&] { REQUIRE(0 == Orderer++); });
+			AutoRTFM::AbortTransaction();
+		});
+	}
+
+	SECTION("InChild")
+	{
+		// The inner transaction cannot fail in this example so lets skip the test if we are testing that.
+		if (AutoRTFM::ForTheRuntime::ShouldRetryNestedTransactionsToo())
+		{
+			return;
+		}
+
+		unsigned Orderer = 0;
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::OnAbort([&] { REQUIRE(20 == Orderer++); });
+			AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(19 == Orderer++); });
+			AutoRTFM::OnAbort([&] { REQUIRE(18 == Orderer++); });
+			AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(false); });
+			AutoRTFM::OnAbort([&] { REQUIRE(17 == Orderer++); });
+			AutoRTFM::PopOnAbortHandler(&Orderer);
+			AutoRTFM::OnAbort([&] { REQUIRE(16 == Orderer++); });
+			AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(15 == Orderer++); });
+			AutoRTFM::OnAbort([&] { REQUIRE(14 == Orderer++); });
+
+			// This commits which will add the on abort handlers to the parent scope.
+			AutoRTFM::Commit([&]
+			{
+				AutoRTFM::OnAbort([&] { REQUIRE(13 == Orderer++); });
+				AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(12 == Orderer++); });
+				AutoRTFM::OnAbort([&] { REQUIRE(11 == Orderer++); });
+				AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(false); });
+				AutoRTFM::OnAbort([&] { REQUIRE(10 == Orderer++); });
+				AutoRTFM::PopOnAbortHandler(&Orderer);
+				AutoRTFM::OnAbort([&] { REQUIRE(9 == Orderer++); });
+				AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(8 == Orderer++); });
+				AutoRTFM::OnAbort([&] { REQUIRE(7 == Orderer++); });
+			});
+
+			AutoRTFM::OnAbort([&] { REQUIRE(6 == Orderer++); });
+			AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(5 == Orderer++); });
+			AutoRTFM::OnAbort([&] { REQUIRE(4 == Orderer++); });
+			AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(false); });
+			AutoRTFM::OnAbort([&] { REQUIRE(3 == Orderer++); });
+			AutoRTFM::PopOnAbortHandler(&Orderer);
+			AutoRTFM::OnAbort([&] { REQUIRE(2 == Orderer++); });
+			AutoRTFM::PushOnAbortHandler(&Orderer, [&] { REQUIRE(1 == Orderer++); });
+			AutoRTFM::OnAbort([&] { REQUIRE(0 == Orderer++); });
+
+			AutoRTFM::AbortTransaction();
+		});
+	}
 }

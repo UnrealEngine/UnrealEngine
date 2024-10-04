@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Containers/Array.h"
+#include "Containers/BitArray.h"
+#include "Containers/Map.h"
 #include "Templates/Function.h"
 #include "Utils.h"
 
@@ -25,103 +27,196 @@ struct TTaskArrayKeyValuePair
 	InValType Val;
 
 	TTaskArrayKeyValuePair() = default;
-	TTaskArrayKeyValuePair(const InKeyType& Key, const InValType& Val) : Key(Key), Val(Val){}
-	TTaskArrayKeyValuePair(InKeyType&& Key, InValType&& Val) : Key(MoveTemp(Key)), Val(MoveTemp(Val)){}
+	TTaskArrayKeyValuePair(const InKeyType& Key, const InValType& Val) : Key(Key), Val(Val) {}
+	TTaskArrayKeyValuePair(InKeyType&& Key, InValType&& Val) : Key(MoveTemp(Key)), Val(MoveTemp(Val)) {}
 };
 
 template<typename InElementType>
-class TTaskArray
+class TTaskArray final
 {
 	using SKey = const void*;
-	using SKeyValuePair = TTaskArrayKeyValuePair<SKey, InElementType>;
-	using FInternalArray = TArray<SKeyValuePair>;
-public:
 
+	using KeyedElementType = TBitArray<>;
+
+	using PairType = TTaskArrayKeyValuePair<SKey*, InElementType*>;
+
+	struct FInternalArray final
+	{
+		using IsKeyedArrayType = TBitArray<>;
+		using KeyArrayType = TArray<SKey>;
+		using ElementArrayType = TArray<InElementType>;
+		using SizeType = typename ElementArrayType::SizeType;
+
+		// This iterator is just a zip of the two data structures that make up the array.
+		template<typename IsKeyedIterType, typename KeyIterType, typename ElementIterType> struct TIterator final
+		{
+			explicit TIterator(IsKeyedIterType IsKeyedIter, KeyIterType KeyIter, ElementIterType ElementIter) :
+				IsKeyedIter(IsKeyedIter), KeyIter(KeyIter), ElementIter(ElementIter) {}
+
+			PairType operator*() const
+			{
+				if (*IsKeyedIter)
+				{
+					return PairType(&*KeyIter, &*ElementIter);
+				}
+				else
+				{
+					return PairType(nullptr, &*ElementIter);
+				}
+			}
+
+			TIterator& operator++()
+			{
+				// We only bump the key iterator if we are currently on a keyed iterator!
+				if (*IsKeyedIter)
+				{
+					++KeyIter;
+				}
+				++IsKeyedIter;
+				++ElementIter;
+				return *this;
+			}
+
+			bool operator!=(const TIterator& Other) const
+			{
+				return (Other.IsKeyedIter != IsKeyedIter) || (Other.KeyIter != KeyIter) || (Other.ElementIter != ElementIter);
+			}
+
+		private:
+			IsKeyedIterType IsKeyedIter;
+			KeyIterType KeyIter;
+			ElementIterType ElementIter;
+		};
+
+		IsKeyedArrayType IsKeyed;
+		KeyArrayType Keys;
+		ElementArrayType Elements;
+		
+		void AddKeyed(const SKey Key, const InElementType& Element)
+		{
+			IsKeyed.Add(true);
+			Keys.Add(Key);
+			Elements.Add(Element);
+		}
+
+		void AddKeyed(const SKey Key, InElementType&& Element)
+		{
+			IsKeyed.Add(true);
+			Keys.Add(Key);
+			Elements.Add(MoveTemp(Element));
+		}
+
+		void AddElement(const InElementType& Element)
+		{
+			IsKeyed.Add(false);
+			Elements.Add(Element);
+		}
+
+		void AddElement(InElementType&& Element)
+		{
+			IsKeyed.Add(false);
+			Elements.Add(MoveTemp(Element));
+		}
+
+		bool IsEmpty() const
+		{
+			const bool bResult = Elements.IsEmpty();
+			ASSERT(bResult == IsKeyed.IsEmpty());
+			return bResult;
+		}
+
+		SizeType Num() const
+		{
+			const SizeType Num = Elements.Num();
+			ASSERT(Num == IsKeyed.Num());
+			return Num;
+		}
+
+		void Empty()
+		{
+			IsKeyed.Empty();
+			Keys.Empty();
+			Elements.Empty();
+		}
+
+		using FIterator = TIterator<IsKeyedArrayType::FIterator, typename KeyArrayType::RangedForIteratorType, typename ElementArrayType::RangedForIteratorType>;
+		using FConstIterator = TIterator<IsKeyedArrayType::FConstIterator, typename KeyArrayType::RangedForConstIteratorType, typename ElementArrayType::RangedForConstIteratorType>;
+		using FReverseIterator = TIterator<IsKeyedArrayType::FReverseIterator, typename KeyArrayType::RangedForReverseIteratorType, typename ElementArrayType::RangedForReverseIteratorType>;
+		using FConstReverseIterator = TIterator<IsKeyedArrayType::FConstReverseIterator, typename KeyArrayType::RangedForConstReverseIteratorType, typename ElementArrayType::RangedForConstReverseIteratorType>;
+		
+		FIterator begin() { return TIterator(IsKeyed.begin(), Keys.begin(), Elements.begin()); }
+		FIterator end() { return TIterator(IsKeyed.end(), Keys.end(), Elements.end()); }
+
+		FConstIterator begin() const { return TIterator(IsKeyed.begin(), Keys.begin(), Elements.begin()); }
+		FConstIterator end() const { return TIterator(IsKeyed.end(), Keys.end(), Elements.end()); }
+
+		FReverseIterator rbegin() { return TIterator(IsKeyed.rbegin(), Keys.rbegin(), Elements.rbegin()); }
+		FReverseIterator rend() { return TIterator(IsKeyed.rend(), Keys.rend(), Elements.rend()); }
+
+		FConstReverseIterator rbegin() const { return TIterator(IsKeyed.rbegin(), Keys.rbegin(), Elements.rbegin()); }
+		FConstReverseIterator rend() const { return TIterator(IsKeyed.rend(), Keys.rend(), Elements.rend()); }
+	};
+
+public:
 	TTaskArray() = default;
-	TTaskArray(const TTaskArray&) = delete;
-	void operator=(const TTaskArray&) = delete;
 
     bool IsEmpty() const { return Latest.IsEmpty() && Stash.IsEmpty(); }
 
     void Add(InElementType&& Value)
     {
-		Latest.Push(TTaskArrayKeyValuePair(SKey{}, MoveTemp(Value)));
+		Latest.AddElement(MoveTemp(Value));
     }
 
 	void Add(const InElementType& Value)
 	{
-		Latest.Push(TTaskArrayKeyValuePair(SKey{}, Value));
+		Latest.AddElement(Value);
 	}
 
 	void AddKeyed(SKey Key, InElementType&& Value)
     {
 		ASSERT(Key != SKey{});
-		Latest.Push(TTaskArrayKeyValuePair(Key, MoveTemp(Value)));
+		Latest.AddKeyed(MoveTemp(Key), MoveTemp(Value));
+		KeyedElements.FindOrAdd(Key).Add(false);
     }
 
 	void AddKeyed(SKey Key, const InElementType& Value)
     {
 		ASSERT(Key != SKey{});
-		Latest.Push(TTaskArrayKeyValuePair(Key, Value));
+		Latest.AddKeyed(MoveTemp(Key), Value);
+		KeyedElements.FindOrAdd(Key).Add(false);
     }
 
 	bool DeleteKey(SKey Key)
 	{
 		ASSERT(Key != SKey{});
 
-		auto EraseLastAddedKeyFromArray = [Key](FInternalArray& Array) -> bool
+		KeyedElementType* const KeyedElement = KeyedElements.Find(Key);
+
+		if (UNLIKELY(nullptr == KeyedElement))
 		{
-			typename FInternalArray::SizeType LastIdx = Array.FindLastByPredicate([Key](const SKeyValuePair& Pair)
-			{
-				return Pair.Key == Key;
-			});
-
-			if (LastIdx == INDEX_NONE)
-			{
-				return false;
-			}
-
-			// We found our key to erase! Nuke it.
-			Array.RemoveAt(LastIdx);
-			return true;
-		};
-
-		if (EraseLastAddedKeyFromArray(Latest))
-		{
-			return true;
+			return false;
 		}
 
-		for (FInternalArray& StashedVectorBox : TBackwards(Stash))
-		{
-			if (EraseLastAddedKeyFromArray(StashedVectorBox))
-			{
-				return true;
-			}
-		}
-
-		return false;
+		return INDEX_NONE != KeyedElement->FindAndSetLastZeroBit();
 	}
 
 	bool DeleteAllMatchingKeys(SKey Key)
 	{
 		ASSERT(Key != SKey{});
 
-		auto EraseKeyFromArray = [Key](FInternalArray& Array) -> size_t
-		{
-			return Array.RemoveAll([Key](const SKeyValuePair& Pair)
-			{
-				return Pair.Key == Key;
-			});
-		};
+		KeyedElementType* const KeyedElement = KeyedElements.Find(Key);
 
-		size_t NumErased = EraseKeyFromArray(Latest);
-
-		for (FInternalArray& StashedVectorBox : Stash)
+		if (UNLIKELY(nullptr == KeyedElement))
 		{
-			NumErased += EraseKeyFromArray(StashedVectorBox);
+			return false;
 		}
 
-		return NumErased > 0;
+		for (FBitReference Bit : *KeyedElement)
+		{
+			Bit = true;
+		}
+
+		return !KeyedElement->IsEmpty();
 	}
 
     void AddAll(TTaskArray&& Other)
@@ -132,7 +227,6 @@ public:
         {
             Stash.Push(MoveTemp(StashedVectorBox));
         }
-
         Other.Stash.Empty();
 
         if (!Other.Latest.IsEmpty())
@@ -140,110 +234,58 @@ public:
             Stash.Push(MoveTemp(Other.Latest));
 			Other.Latest = FInternalArray{};
         }
+
+		for (auto& Pair : Other.KeyedElements)
+		{
+			KeyedElementType& KeyedElement = KeyedElements.FindOrAdd(Pair.Key);
+			
+			for (FBitReference Bit : Pair.Value)
+			{
+				KeyedElement.Add(Bit);
+			}
+		}
+		Other.KeyedElements.Empty();
     }
 
-    template<typename TFunc>
-    bool ForEachForward(const TFunc& Func) const
+    template<typename FunctorType>
+    void ForEachForward(const FunctorType& Func)
     {
         for (FInternalArray& StashedVectorBox : Stash)
         {
-            for (const SKeyValuePair& EntryKVP : StashedVectorBox)
+            for (PairType Pair : StashedVectorBox)
             {
-                if (!Func(EntryKVP.Val))
-                {
-                    return false;
-                }
+				ForwardProcessEntry(Pair, Func);
             }
         }
 
-        for (const SKeyValuePair& EntryKVP : Latest)
+        for (PairType Pair : Latest)
         {
-            if (!Func(EntryKVP.Val))
-            {
-                return false;
-            }
+			ForwardProcessEntry(Pair, Func);
         }
-        return true;
     }
 
-    template<typename TFunc>
-    bool ForEachForward(const TFunc& Func)
+    template<typename FunctorType>
+    void ForEachBackward(const FunctorType& Func)
     {
-        for (FInternalArray& StashedVectorBox : Stash)
-        {
-            for (SKeyValuePair& EntryKVP : StashedVectorBox)
-            {
-                if (!Func(EntryKVP.Val))
-                {
-                    return false;
-                }
-            }
-        }
-
-        for (SKeyValuePair& EntryKVP : Latest)
-        {
-            if (!Func(EntryKVP.Val))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    template<typename TFunc>
-    bool ForEachBackward(const TFunc& Func) const
-    {
-		for (const SKeyValuePair& EntryKVP : TBackwards(Latest))
+		for (PairType Pair : TBackwards(Latest))
 		{
-			if (!Func(EntryKVP.Val))
-			{
-				return false;
-			}
-		}
-
-		for (const FInternalArray& StashedVectorBox : TBackwards(Stash))
-		{
-			for (const SKeyValuePair& EntryKVP : TBackwards(StashedVectorBox))
-			{
-				if (!Func(EntryKVP.Val))
-				{
-					return false;
-				}
-			}
-		}
-
-        return true;
-    }
-
-	template<typename TFunc>
-	bool ForEachBackward(const TFunc& Func)
-	{
-		for (SKeyValuePair& EntryKVP : TBackwards(Latest))
-		{
-			if (!Func(EntryKVP.Val))
-			{
-				return false;
-			}
+			BackwardProcessEntry(Pair, Func);
 		}
 
 		for (FInternalArray& StashedVectorBox : TBackwards(Stash))
 		{
-			for (SKeyValuePair& EntryKVP : TBackwards(StashedVectorBox))
+			for (PairType Pair : TBackwards(StashedVectorBox))
 			{
-				if (!Func(EntryKVP.Val))
-				{
-					return false;
-				}
+				BackwardProcessEntry(Pair, Func);
 			}
 		}
-
-		return true;
-	}
+    }
 
     void Reset()
     {
         Latest.Empty();
         Stash.Empty();
+		KeyedElements.Empty();
     }
 
     size_t Num() const
@@ -260,6 +302,8 @@ public:
     }
 
 private:
+	UE_NONCOPYABLE(TTaskArray)
+
     // We don't want to do this too often; currently we just do it where it's asymptitically relevant like AddAll. This doesn't
     // logically change the TaskArray but it changes its internal representation. Hence the use of `mutable` and hence why this
     // method is `const`.
@@ -271,9 +315,55 @@ private:
 			Latest = FInternalArray{};
 		}
     }
+
+	template<typename FunctorType>
+	void ForwardProcessEntry(PairType Pair, const FunctorType& Func)
+	{
+		if (Pair.Key)
+		{
+			KeyedElementType* const KeyedElement = KeyedElements.Find(*Pair.Key);
+
+			// We don't support keyed elements in the forward iterator (yet?).
+			ASSERT(!KeyedElement);
+		}
+
+		Func(*Pair.Val);
+	}
+
+	template<typename FunctorType>
+	void BackwardProcessEntry(PairType Pair, const FunctorType& Func)
+	{
+		if (Pair.Key)
+		{
+			KeyedElementType* const KeyedElement = KeyedElements.Find(*Pair.Key);
+
+			const int32 Num = KeyedElement->Num();
+
+			if (0 < Num)
+			{
+				const bool bLast = (*KeyedElement)[Num - 1];
+				KeyedElement->RemoveAt(Num - 1);
+
+				if (bLast)
+				{
+					static TFunction<void()> EmptyFunctor = [] {};
+
+					// We have a deferred signal to pop this element, so do it now.
+					*Pair.Key = SKey{};
+					Pair.Val->Reset();
+					*Pair.Val = EmptyFunctor;
+					return;
+				}
+			}
+		}
+
+		ASSERT(Pair.Val);
+		Func(*Pair.Val);
+	}
     
     mutable FInternalArray Latest;
     mutable TArray<FInternalArray> Stash;
+	mutable TMap<SKey, KeyedElementType> KeyedElements;
 };
 
 } // namespace AutoRTFM

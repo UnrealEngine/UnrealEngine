@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
-#include <AutoRTFM/AutoRTFM.h>
+#include <AutoRTFM/AutoRTFMTesting.h>
 #include <vector>
 #include <unordered_set>
 
@@ -334,5 +334,162 @@ TEST_CASE("Graph")
 		ResetXorshift();
 		FGraph<unsigned> Graph;
 		AutoRTFM::Commit([&]() { Graph = BuildGraph(); WalkGraph(Graph); });
+	};
+}
+
+TEST_CASE("Benchmarks.PopOnAbort")
+{
+	constexpr unsigned Count = 16 * 128;
+
+	BENCHMARK("PopOnAbortSingleKey")
+	{
+		bool bHit = false;
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnAbortHandler(&bHit, [&] { bHit = true; });
+				AutoRTFM::PopOnAbortHandler(&bHit);
+			}
+
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(!bHit);
+	};
+
+	BENCHMARK("PopOnAbortMultiKey")
+	{
+		bool bHits[Count] = { false };
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnAbortHandler(&bHits[Index], [&bHits, Index] { bHits[Index] = true; });
+				AutoRTFM::PopOnAbortHandler(&bHits[Index]);
+			}
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		for (unsigned int Index = 0; Index < Count; Index++)
+		{
+			REQUIRE(!bHits[Index]);
+		}
+	};
+
+	BENCHMARK("PopOnAbortShortSingleKey")
+	{
+		bool bHit = false;
+		unsigned AbortCounter = 0;
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::OnAbort([&] { AbortCounter++; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnAbortHandler(&bHit, [&] { bHit = true; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PopOnAbortHandler(&bHit);
+			}
+
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(!bHit);
+		REQUIRE(Count == AbortCounter);
+	};
+
+	BENCHMARK("PopOnAbortLongSingleKey")
+	{
+		bool bHit = false;
+		unsigned AbortCounter = 0;
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnAbortHandler(&bHit, [&] { bHit = true; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::OnAbort([&] { AbortCounter++; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PopOnAbortHandler(&bHit);
+			}
+
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(!bHit);
+		REQUIRE(Count == AbortCounter);
+	};
+
+	BENCHMARK("PopOnAbortShortMultiKey")
+	{
+		bool bHits[Count] = { false };
+		unsigned AbortCounter = 0;
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::OnAbort([&] { AbortCounter++; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnAbortHandler(&bHits[Index], [&bHits, Index] { bHits[Index] = true; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PopOnAbortHandler(&bHits[Index]);
+			}
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		for (unsigned int Index = 0; Index < Count; Index++)
+		{
+			REQUIRE(!bHits[Index]);
+		}
+		REQUIRE(Count == AbortCounter);
+	};
+
+	BENCHMARK("PopOnAbortLongMultiKey")
+	{
+		bool bHits[Count] = { false };
+		unsigned AbortCounter = 0;
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnAbortHandler(&bHits[Index], [&bHits, Index] { bHits[Index] = true; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::OnAbort([&] { AbortCounter++; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PopOnAbortHandler(&bHits[Index]);
+			}
+
+			AutoRTFM::AbortTransaction();
+		});
+
+		for (unsigned int Index = 0; Index < Count; Index++)
+		{
+			REQUIRE(!bHits[Index]);
+		}
+		REQUIRE(Count == AbortCounter);
 	};
 }

@@ -1511,6 +1511,61 @@ public:
 		int32 Index;
 	};
 
+	/** Reverse iterator. */
+	class FReverseIterator : public FRelativeBitReference
+	{
+	public:
+		FORCEINLINE explicit FReverseIterator(TBitArray<Allocator>& InArray UE_LIFETIMEBOUND)
+			: FRelativeBitReference(InArray.Num() - 1)
+			, Array(InArray)
+			, Index(InArray.Num() - 1)
+		{
+		}
+
+		FORCEINLINE explicit FReverseIterator(TBitArray<Allocator>& InArray UE_LIFETIMEBOUND, int32 StartIndex)
+			: FRelativeBitReference(-1)
+			, Array(InArray)
+			, Index(-1)
+		{
+		}
+
+		FORCEINLINE FReverseIterator& operator++()
+		{
+			--Index;
+			this->Mask >>= 1;
+			if (!this->Mask)
+			{
+				// Advance to the next uint32.
+				this->Mask = (1 << (NumBitsPerDWORD - 1));
+				--this->WordIndex;
+			}
+			return *this;
+		}
+
+		FORCEINLINE FBitReference operator*() const
+		{
+			return GetValue();
+		}
+
+		/** conversion to "bool" returning true if the iterator is valid. */
+		FORCEINLINE explicit operator bool() const
+		{
+			return Index >= 0;
+		}
+
+		/** inverse of the "bool" operator */
+		FORCEINLINE bool operator !() const
+		{
+			return !(bool)*this;
+		}
+
+		FORCEINLINE FBitReference GetValue() const { return FBitReference(Array.GetData()[this->WordIndex], this->Mask); }
+		FORCEINLINE int32 GetIndex() const { return Index; }
+	private:
+		TBitArray<Allocator>& Array;
+		int32 Index;
+	};
+
 	/** Const BitArray iterator. */
 	class FConstIterator : public FRelativeBitReference
 	{
@@ -1567,6 +1622,12 @@ public:
 			,	Index(InArray.Num() - 1)
 		{
 		}
+		FORCEINLINE explicit FConstReverseIterator(const TBitArray<Allocator>& InArray UE_LIFETIMEBOUND, int32 StartIndex)
+			: FRelativeBitReference(-1)
+			, Array(InArray)
+			, Index(-1)
+		{
+		}
 		FORCEINLINE FConstReverseIterator& operator++()
 		{
 			--Index;
@@ -1578,6 +1639,11 @@ public:
 				--this->WordIndex;
 			}
 			return *this;
+		}
+
+		FORCEINLINE FConstBitReference operator*() const
+		{
+			return GetValue();
 		}
 
 		/** conversion to "bool" returning true if the iterator is valid. */
@@ -1734,6 +1800,11 @@ public:
 	FORCEINLINE FConstIterator	begin() const	{ return FConstIterator(*this); }
 	FORCEINLINE FIterator		end()			{ return FIterator(*this, NumBits); }
 	FORCEINLINE FConstIterator	end() const		{ return FConstIterator(*this, NumBits); }
+
+	FORCEINLINE FReverseIterator		rbegin() { return FReverseIterator(*this); }
+	FORCEINLINE FConstReverseIterator	rbegin() const { return FConstReverseIterator(*this); }
+	FORCEINLINE FReverseIterator		rend() { return FReverseIterator(*this, 0); }
+	FORCEINLINE FConstReverseIterator	rend() const { return FConstReverseIterator(*this, 0); }
 
 private:
 	AllocatorType AllocatorInstance;

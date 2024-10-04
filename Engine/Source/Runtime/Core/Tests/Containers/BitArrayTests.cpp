@@ -1574,6 +1574,34 @@ TEST_CASE_NAMED(FBitArrayTestFor, "System::Core::Containers::BitArray::For", "[A
 	}
 }
 
+TEST_CASE_NAMED(FBitArrayTestReverseFor, "System::Core::Containers::BitArray::ReverseFor", "[ApplicationContextMask][EngineFilter]")
+{
+	class FBackwards final
+	{
+		TBitArray<>& Obj;
+	public:
+		FBackwards(TBitArray<>& Obj) : Obj(Obj) {}
+		auto begin() { return Obj.rbegin(); }
+		auto end() { return Obj.rend(); }
+	};
+
+	std::initializer_list<bool> Expected = { true, false, true, true, false, false };
+
+	TBitArray<> Bits;
+	for (bool bBit : Expected)
+	{
+		Bits.Add(bBit);
+	}
+
+	unsigned Index = 0;
+
+	for (bool bActual : FBackwards(Bits))
+	{
+		const bool bExpected = Expected.begin()[Expected.size() - 1 - Index++];
+		CHECK(bActual == bExpected);
+	}
+}
+
 TEST_CASE_NAMED(FBitArrayInvariantsTest, "System::Core::Containers::BitArray::Invariants", "[ApplicationContextMask][SmokeFilter]")
 {
 	using namespace UE::BitArrayTest;

@@ -96,14 +96,13 @@ void FTransaction::AbortWithoutThrowing()
     CommitTasks.Reset();
 
     Undo();
-	AbortTasks.ForEachBackward([&](TFunction<void()>& Task) -> bool 
+	AbortTasks.ForEachBackward([&](TFunction<void()>& Task)
     { 
         // Call and then reset each of the tasks in reverse order.
         // This ensures that the task and its destructor are called in reverse chronological order,
         // which is important if the function has captures with non-trivial destructors.
         Task();
         Task.Reset();
-        return true; 
     });
 
     if (IsNested())
@@ -241,11 +240,10 @@ bool FTransaction::AttemptToCommitOuterNest()
 
     AbortTasks.Reset();
 
-    CommitTasks.ForEachForward([] (TFunction<void()>& Task) -> bool
+    CommitTasks.ForEachForward([] (TFunction<void()>& Task)
     { 
         Task(); 
         Task.Reset();
-        return true; 
     });
 
     return true;
