@@ -128,7 +128,14 @@ void FJointConstraintPhysicsProxy::InitializeOnPhysicsThread(FPBDRigidsSolver* I
 
 					FixConnectorTransformsForRoot(OriginalParticleHandles_PT, RootHandles, ConnectorTransforms);
 
-					Constraint_PT = JointConstraints.AddConstraint(RootHandles, ConnectorTransforms);
+					if (JointSettings->bUseLinearSolver)
+					{
+						Constraint_PT = JointConstraints.LinearConstraints.AddConstraint(RootHandles, ConnectorTransforms);
+					}
+					else
+					{
+						Constraint_PT = JointConstraints.NonLinearConstraints.AddConstraint(RootHandles, ConnectorTransforms);
+					}
 
 					RootHandles[0]->AddConstraintHandle(Constraint_PT);
 					RootHandles[1]->AddConstraintHandle(Constraint_PT);
@@ -175,7 +182,14 @@ void FJointConstraintPhysicsProxy::DestroyOnPhysicsThread(FPBDRigidsSolver* InSo
 		}
 
 		FPBDRigidsSolver::FJointConstraints& JointConstraints = InSolver->GetJointConstraints();
-		JointConstraints.RemoveConstraint(Constraint_PT->GetConstraintIndex());
+		if (Settings.bUseLinearSolver)
+		{
+			JointConstraints.LinearConstraints.RemoveConstraint(Constraint_PT->GetConstraintIndex());
+		}
+		else
+		{
+			JointConstraints.NonLinearConstraints.RemoveConstraint(Constraint_PT->GetConstraintIndex());
+		}
 		Constraint_PT = nullptr;
 		OriginalParticleHandles_PT = { nullptr, nullptr };
 	}

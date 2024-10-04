@@ -113,7 +113,7 @@ namespace Chaos
 		typedef FPBDRigidDynamicSpringConstraints FRigidDynamicSpringConstraints;
 		typedef FPBDPositionConstraints FPositionConstraints;
 
-		using FJointConstraints = FPBDJointConstraints;
+		using FJointConstraints = FPBDJointCombinedConstraints;
 		//
 		// Execution API
 		//

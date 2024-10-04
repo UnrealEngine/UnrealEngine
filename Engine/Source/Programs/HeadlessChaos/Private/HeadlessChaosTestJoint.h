@@ -33,7 +33,21 @@ namespace ChaosTest
 
 		FPBDJointConstraintHandle* AddJoint(const TVec2<TGeometryParticleHandle<FReal, 3>*>& InConstrainedParticleIndices, const int32 JointIndex)
 		{
-			FPBDJointConstraintHandle* Joint = Evolution.GetJointConstraints().AddConstraint(InConstrainedParticleIndices, FRigidTransform3(JointPositions[JointIndex], FRotation3::FromIdentity()));
+			
+			FPBDJointConstraintHandle* Joint = nullptr;
+				
+			//Unless someone sets the joint to use nonlinear solver beforehand, otherwise it will default to linear solver. 
+			if (JointIndex < JointSettings.Num())
+			{
+				if (!JointSettings[JointIndex].bUseLinearSolver)
+				{
+					Joint = Evolution.GetJointConstraints().NonLinearConstraints.AddConstraint(InConstrainedParticleIndices, FRigidTransform3(JointPositions[JointIndex], FRotation3::FromIdentity()));
+				}
+			}
+			if (!Joint)
+			{
+				Joint = Evolution.GetJointConstraints().LinearConstraints.AddConstraint(InConstrainedParticleIndices, FRigidTransform3(JointPositions[JointIndex], FRotation3::FromIdentity()));
+			}
 
 			// @todo(chaos): this indicates we need to change the AddConstraint API (since ConnectorTransforms were added to Settings). 
 			// Calling AddConstraint followed by SetSettings will overwrite the ConnectorTransforms
@@ -49,7 +63,15 @@ namespace ChaosTest
 
 		FPBDJointConstraintHandle* GetJoint(const int32 JointIndex)
 		{
-			return Evolution.GetJointConstraints().GetConstConstraintHandles()[JointIndex];
+			if (JointIndex < JointSettings.Num())
+			{
+				if (!JointSettings[JointIndex].bUseLinearSolver)
+				{
+					return Evolution.GetJointConstraints().NonLinearConstraints.GetConstConstraintHandles()[JointIndex];
+				}
+			}
+
+			return Evolution.GetJointConstraints().LinearConstraints.GetConstConstraintHandles()[JointIndex];
 		}
 
 		void Create()

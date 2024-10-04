@@ -25,7 +25,7 @@ namespace ChaosTest {
 
 			FJointChainTest<TEvolution> Test(NumSolverIterations, Gravity);
 			Test.InitChain(NumBodies, FVec3(0, 0, -1));
-			Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Test.Evolution.GetJointConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 			Test.Create();
 
 			// Run the sim
@@ -35,7 +35,7 @@ namespace ChaosTest {
 				Test.Evolution.EndFrame(Dt);
 			}
 
-			for (int32 JointIndex = 0; JointIndex < Test.Evolution.GetJointConstraints().NumConstraints(); ++JointIndex)
+			for (int32 JointIndex = 0; JointIndex < Test.Evolution.GetJointConstraints().LinearConstraints.NumConstraints(); ++JointIndex)
 			{
 				FReal ChildMass = 0.0f;
 				for (int32 ChildBodyIndex = JointIndex + 1; ChildBodyIndex < Test.ParticleMasses.Num(); ++ChildBodyIndex)
@@ -44,7 +44,7 @@ namespace ChaosTest {
 				}
 
 				FVec3 ExpectedLinearImpulse = FVec3(0.0f, 0.0f, -ChildMass * Gravity * Dt);
-				FVec3 LinearImpulse = Test.Evolution.GetJointConstraints().GetConstraintLinearImpulse(JointIndex);
+				FVec3 LinearImpulse = Test.Evolution.GetJointConstraints().LinearConstraints.GetConstraintLinearImpulse(JointIndex);
 				EXPECT_NEAR(LinearImpulse.X, ExpectedLinearImpulse.X, ExpectedLinearImpulse.Size() / 100.0f);
 				EXPECT_NEAR(LinearImpulse.Y, ExpectedLinearImpulse.Y, ExpectedLinearImpulse.Size() / 100.0f);
 				EXPECT_NEAR(LinearImpulse.Z, ExpectedLinearImpulse.Z, ExpectedLinearImpulse.Size() / 100.0f);
@@ -73,7 +73,7 @@ namespace ChaosTest {
 
 			FJointChainTest<TEvolution> Test(NumSolverIterations, Gravity);
 			Test.InitChain(NumBodies, FVec3(1, 0, 0));
-			Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Test.Evolution.GetJointConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
 			// Set all joints to fixed angular
 			for (int32 JointIndex = 0; JointIndex < Test.JointSettings.Num(); ++JointIndex)
@@ -105,13 +105,13 @@ namespace ChaosTest {
 				}
 
 				FVec3 ExpectedLinearImpulse = FVec3(0.0f, 0.0f, -ChildMass * Gravity * Dt);
-				FVec3 LinearImpulse = Test.Evolution.GetJointConstraints().GetConstraintLinearImpulse(JointIndex);
+				FVec3 LinearImpulse = Test.Evolution.GetJointConstraints().LinearConstraints.GetConstraintLinearImpulse(JointIndex);
 				EXPECT_NEAR(LinearImpulse.X, ExpectedLinearImpulse.X, ExpectedLinearImpulse.Size() / 100.0f);
 				EXPECT_NEAR(LinearImpulse.Y, ExpectedLinearImpulse.Y, ExpectedLinearImpulse.Size() / 100.0f);
 				EXPECT_NEAR(LinearImpulse.Z, ExpectedLinearImpulse.Z, ExpectedLinearImpulse.Size() / 100.0f);
 
 				FVec3 ExpectedAngularImpulse = FVec3(0.0f, ChildMoment * Gravity * Dt, 0.0f);
-				FVec3 AngularImpulse = Test.Evolution.GetJointConstraints().GetConstraintAngularImpulse(JointIndex);
+				FVec3 AngularImpulse = Test.Evolution.GetJointConstraints().LinearConstraints.GetConstraintAngularImpulse(JointIndex);
 				EXPECT_NEAR(AngularImpulse.X, ExpectedAngularImpulse.X, ExpectedAngularImpulse.Size() / 100.0f);
 				EXPECT_NEAR(AngularImpulse.Y, ExpectedAngularImpulse.Y, ExpectedAngularImpulse.Size() / 100.0f);
 				EXPECT_NEAR(AngularImpulse.Z, ExpectedAngularImpulse.Z, ExpectedAngularImpulse.Size() / 100.0f);
@@ -142,7 +142,7 @@ namespace ChaosTest {
 
 			FJointChainTest<TEvolution> Test(NumSolverIterations, Gravity);
 			Test.InitChain(NumBodies, FVec3(1, 0, 0));
-			Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Test.Evolution.GetJointConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
 			// Set all joints to fixed angular and disable projection
 			for (int32 JointIndex = 0; JointIndex < Test.JointSettings.Num(); ++JointIndex)
@@ -171,7 +171,7 @@ namespace ChaosTest {
 				}
 
 				FVec3 ExpectedAngularImpulse = Torque * Dt;
-				FVec3 AngularImpulse = Test.Evolution.GetJointConstraints().GetConstraintAngularImpulse(JointIndex);
+				FVec3 AngularImpulse = Test.Evolution.GetJointConstraints().LinearConstraints.GetConstraintAngularImpulse(JointIndex);
 				EXPECT_NEAR(AngularImpulse.X, ExpectedAngularImpulse.X, ExpectedAngularImpulse.Size() / 100.0f);
 				EXPECT_NEAR(AngularImpulse.Y, ExpectedAngularImpulse.Y, ExpectedAngularImpulse.Size() / 100.0f);
 				EXPECT_NEAR(AngularImpulse.Z, ExpectedAngularImpulse.Z, ExpectedAngularImpulse.Size() / 100.0f);
@@ -203,7 +203,7 @@ namespace ChaosTest {
 
 			FJointChainTest<FPBDRigidsEvolutionGBF> Test(NumSolverIterations, Gravity);
 			Test.InitChain(NumBodies, FVec3(0, 0, -1));
-			Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Test.Evolution.GetJointConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
 			// Disable all limits
 			Test.JointSettings[0].LinearMotionTypes = { EJointMotionType::Free, EJointMotionType::Free, EJointMotionType::Free };
@@ -241,7 +241,7 @@ namespace ChaosTest {
 			}
 
 			// Check the joint forces agree
-			const FReal ForceZ = -Test.Evolution.GetJointConstraints().GetConstraintLinearImpulse(0).Z / Dt;
+			const FReal ForceZ = -Test.Evolution.GetJointConstraints().LinearConstraints.GetConstraintLinearImpulse(0).Z / Dt;
 			EXPECT_NEAR(ForceZ, ExpectedForceZ, 0.01);
 		}
 	}
@@ -265,9 +265,9 @@ namespace ChaosTest {
 
 			FJointChainTest<FPBDRigidsEvolutionGBF> Test(NumSolverIterations, Gravity);
 			Test.InitChain(NumBodies, FVec3(0, 0, -1));
-			Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Test.Evolution.GetJointConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
-			if (!Test.Evolution.GetJointConstraints().GetSettings().bUsePositionBasedDrives)
+			if (!Test.Evolution.GetJointConstraints().LinearConstraints.GetSettings().bUsePositionBasedDrives)
 			{
 				Test.Evolution.SetNumVelocityIterations(NumSolverIterations);
 			}
@@ -308,7 +308,7 @@ namespace ChaosTest {
 			}
 
 			// Check the joint forces agree
-			const FReal ForceZ = -Test.Evolution.GetJointConstraints().GetConstraintLinearImpulse(0).Z / Dt;
+			const FReal ForceZ = -Test.Evolution.GetJointConstraints().LinearConstraints.GetConstraintLinearImpulse(0).Z / Dt;
 			EXPECT_NEAR(ForceZ, ExpectedForceZ, 1);
 		}
 	}
@@ -329,9 +329,9 @@ namespace ChaosTest {
 
 			FJointChainTest<FPBDRigidsEvolutionGBF> Test(NumSolverIterations, Gravity);
 			Test.InitChain(NumBodies, FVec3(0, 0, -1));
-			Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Test.Evolution.GetJointConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
-			if (!Test.Evolution.GetJointConstraints().GetSettings().bUsePositionBasedDrives)
+			if (!Test.Evolution.GetJointConstraints().LinearConstraints.GetSettings().bUsePositionBasedDrives)
 			{
 				Test.Evolution.SetNumVelocityIterations(NumSolverIterations);
 			}
@@ -371,7 +371,7 @@ namespace ChaosTest {
 			}
 
 			// Check the joint forces agree
-			const FReal TorqueZ = -Test.Evolution.GetJointConstraints().GetConstraintAngularImpulse(0).Z / Dt;
+			const FReal TorqueZ = -Test.Evolution.GetJointConstraints().LinearConstraints.GetConstraintAngularImpulse(0).Z / Dt;
 			EXPECT_NEAR(TorqueZ, ExpectedTorqueZ, 0.1);
 		}
 	}
@@ -393,9 +393,9 @@ namespace ChaosTest {
 
 			FJointChainTest<FPBDRigidsEvolutionGBF> Test(NumSolverIterations, Gravity);
 			Test.InitChain(NumBodies, FVec3(0, 0, -1));
-			Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Test.Evolution.GetJointConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
-			if (!Test.Evolution.GetJointConstraints().GetSettings().bUsePositionBasedDrives)
+			if (!Test.Evolution.GetJointConstraints().LinearConstraints.GetSettings().bUsePositionBasedDrives)
 			{
 				Test.Evolution.SetNumVelocityIterations(NumSolverIterations);
 			}
@@ -449,9 +449,9 @@ namespace ChaosTest {
 
 			FJointChainTest<FPBDRigidsEvolutionGBF> Test(NumSolverIterations, Gravity);
 			Test.InitChain(NumBodies, FVec3(0, 0, -1));
-			Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Test.Evolution.GetJointConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
-			if (!Test.Evolution.GetJointConstraints().GetSettings().bUsePositionBasedDrives)
+			if (!Test.Evolution.GetJointConstraints().LinearConstraints.GetSettings().bUsePositionBasedDrives)
 			{
 				Test.Evolution.SetNumVelocityIterations(NumSolverIterations);
 			}
@@ -480,7 +480,7 @@ namespace ChaosTest {
 				Test.Evolution.AdvanceOneTimeStep(Dt);
 				Test.Evolution.EndFrame(Dt);
 
-				const FReal ForceZ = -Test.Evolution.GetJointConstraints().GetConstraintLinearImpulse(0).Z / Dt;
+				const FReal ForceZ = -Test.Evolution.GetJointConstraints().LinearConstraints.GetConstraintLinearImpulse(0).Z / Dt;
 				EXPECT_LT(ForceZ, Test.JointSettings[0].LinearDriveMaxForce.Z + 0.1);
 			}
 		}
@@ -505,9 +505,9 @@ namespace ChaosTest {
 
 			FJointChainTest<FPBDRigidsEvolutionGBF> Test(NumSolverIterations, Gravity);
 			Test.InitChain(NumBodies, FVec3(0, 0, -1));
-			Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Test.Evolution.GetJointConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
-			if (!Test.Evolution.GetJointConstraints().GetSettings().bUsePositionBasedDrives)
+			if (!Test.Evolution.GetJointConstraints().LinearConstraints.GetSettings().bUsePositionBasedDrives)
 			{
 				Test.Evolution.SetNumVelocityIterations(NumSolverIterations);
 			}
@@ -564,9 +564,9 @@ namespace ChaosTest {
 
 			FJointChainTest<FPBDRigidsEvolutionGBF> Test(NumSolverIterations, Gravity);
 			Test.InitChain(NumBodies, FVec3(0, 0, -1));
-			Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Test.Evolution.GetJointConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
-			if (!Test.Evolution.GetJointConstraints().GetSettings().bUsePositionBasedDrives)
+			if (!Test.Evolution.GetJointConstraints().LinearConstraints.GetSettings().bUsePositionBasedDrives)
 			{
 				Test.Evolution.SetNumVelocityIterations(NumSolverIterations);
 			}
@@ -596,7 +596,7 @@ namespace ChaosTest {
 				Test.Evolution.AdvanceOneTimeStep(Dt);
 				Test.Evolution.EndFrame(Dt);
 
-				const FReal ForceZ = -Test.Evolution.GetJointConstraints().GetConstraintLinearImpulse(0).Z / Dt;
+				const FReal ForceZ = -Test.Evolution.GetJointConstraints().LinearConstraints.GetConstraintLinearImpulse(0).Z / Dt;
 				EXPECT_LT(ForceZ, Test.JointSettings[0].LinearDriveMaxForce.Z * Test.ParticleMasses[1] + 0.1);
 			}
 		}

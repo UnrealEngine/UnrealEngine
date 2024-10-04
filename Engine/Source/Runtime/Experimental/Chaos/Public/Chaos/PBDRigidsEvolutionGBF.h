@@ -54,7 +54,7 @@ namespace Chaos
 		using FCollisionConstraints = FPBDCollisionConstraints;
 		using FCollisionDetector = FSpatialAccelerationCollisionDetector;
 		using FExternalForces = FPerParticleExternalForces;
-		using FJointConstraints = FPBDJointConstraints;
+		using FJointConstraints = FPBDJointCombinedConstraints;
 
 		// Default settings for FChaosSolverConfiguration
 		static constexpr int32 DefaultNumPositionIterations = 8;
@@ -290,7 +290,7 @@ namespace Chaos
 
 		FRigidClustering Clustering;
 
-		FPBDJointConstraints JointConstraints;
+		FPBDJointCombinedConstraints JointConstraints;
 		FPBDSuspensionConstraints SuspensionConstraints;
 		FCharacterGroundConstraintContainer CharacterGroundConstraints;
 
