@@ -512,6 +512,22 @@ UBlueprint* UBlueprintEditorLibrary::GetBlueprintAsset(UObject* Object)
 	return Cast<UBlueprint>(Object);
 }
 
+UBlueprint* UBlueprintEditorLibrary::GetBlueprintForClass(UClass* Class, bool& bDoesClassHaveBlueprint)
+{
+	bDoesClassHaveBlueprint = false;
+	if(!Class)
+	{
+		return nullptr;
+	}
+
+	if(UBlueprint* Result = Cast<UBlueprint>(Class->ClassGeneratedBy))
+	{
+		bDoesClassHaveBlueprint = true;
+		return Result;
+	}
+	return nullptr;
+}
+
 void UBlueprintEditorLibrary::RefreshOpenEditorsForBlueprint(const UBlueprint* BP)
 {
 	// Get any open blueprint editors for this asset and refresh them if they match the given blueprint

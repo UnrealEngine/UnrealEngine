@@ -137,6 +137,19 @@ public:
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools", meta = (Keywords = "cast"))
 	static UBlueprint* GetBlueprintAsset(UObject* Object);
+	
+	/**
+	 * Looks up the UBlueprint that generated the provided class, if any. Provides a 'true' exec pin
+	 * to execute if there is a valid blueprint associated with the Class.
+	 * 
+	 * @param Class						The class to look up the blueprint for
+	 * @param bDoesClassHaveBlueprint	Whether the provided class had a blueprint
+	 * 
+	 * @return							The blueprint that generated the class, nullptr if the UClass
+										is native or otherwise cooked
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Upgrade Tools", meta = (ExpandBoolAsExecs = "bDoesClassHaveBlueprint"))
+	static UBlueprint* GetBlueprintForClass(UClass* Class, bool& bDoesClassHaveBlueprint);
 
 	/** Attempt to refresh any open blueprint editors for the given asset */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
