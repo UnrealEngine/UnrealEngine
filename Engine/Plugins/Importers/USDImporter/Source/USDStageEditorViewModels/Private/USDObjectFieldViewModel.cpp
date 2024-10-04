@@ -4,6 +4,7 @@
 
 #include "UnrealUSDWrapper.h"
 #include "USDAttributeUtils.h"
+#include "USDConversionUtils.h"
 #include "USDErrorUtils.h"
 #include "USDMemory.h"
 #include "USDTypesConversion.h"
@@ -195,7 +196,7 @@ void FUsdObjectFieldsViewModel::SetFieldValue(const FString& FieldName, const Us
 
 			// To set stage metadata the edit target must be the root or session layer
 			pxr::UsdStageRefPtr Stage{UsdStage};
-			pxr::UsdEditContext(Stage, Stage->GetRootLayer());
+			pxr::UsdEditContext EditContext{Stage, Stage->GetRootLayer()};
 			bSuccess = UsdStage.SetMetadata(*FieldName, VtValue);
 		}
 		else if (UE::FUsdPrim UsdPrim = UsdStage.GetPrimAtPath(UE::FSdfPath(*ObjectPath)))
@@ -213,7 +214,15 @@ void FUsdObjectFieldsViewModel::SetFieldValue(const FString& FieldName, const Us
 			// Single value, single component of FString
 			if (FieldName == TEXT("kind") && InValue.Entries.Num() == 1 && InValue.Entries[0].Num() == 1 && InValue.Entries[0][0].IsType<FString>())
 			{
-				bSuccess = IUsdPrim::SetKind(UsdPrim, UnrealToUsd::ConvertToken(*(InValue.Entries[0][0].Get<FString>())).Get());
+				FString Kind = InValue.Entries[0][0].Get<FString>();
+				if (Kind.IsEmpty())
+				{
+					bSuccess = IUsdPrim::ClearKind(UsdPrim);
+				}
+				else
+				{
+					bSuccess = IUsdPrim::SetKind(UsdPrim, UnrealToUsd::ConvertToken(*Kind).Get());
+				}
 			}
 			else if (UE::FUsdAttribute Attribute = UsdPrim.GetAttribute(*FieldName))
 			{
@@ -421,6 +430,17 @@ void FUsdObjectFieldsViewModel::Refresh(const UE::FUsdStageWeak& InUsdStage, con
 				bPrimReadOnly
 			);
 			CreateField(EObjectFieldType::Metadata, TEXT("path"), ObjectPath, UsdUtils::EUsdBasicDataTypes::String, Role, bPrimReadOnly);
+
+			// If the prim doesn't have any "kind" authored show a combobox anyway so that we can use this to author new kinds
+			if (!UsdUtils::HasAuthoredKind(UsdPrim))
+			{
+				CreateField(
+					EObjectFieldType::Metadata,
+					TEXT("kind"),
+					UsdToUnreal::ConvertToken(IUsdPrim::GetKind(UsdPrim)),
+					UsdUtils::EUsdBasicDataTypes::Token
+				);
+			}
 
 			FScopedUsdAllocs UsdAllocs;
 

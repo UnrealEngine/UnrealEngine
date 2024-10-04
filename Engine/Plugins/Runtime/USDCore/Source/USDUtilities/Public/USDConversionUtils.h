@@ -286,6 +286,9 @@ namespace UsdUtils
 		bool bInIgnoreVisibility = false
 	);
 
+	/** Returns true if this prim has any authored opinion for prim kind */
+	USDUTILITIES_API bool HasAuthoredKind(const pxr::UsdPrim& Prim);
+
 	/** Returns whether Prim belongs to any of the default kinds, or a kind derived from them. The result can be a union of different kinds. */
 	USDUTILITIES_API EUsdDefaultKind GetDefaultKind(const pxr::UsdPrim& Prim);
 

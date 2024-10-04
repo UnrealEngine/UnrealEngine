@@ -1400,6 +1400,15 @@ bool UsdUtils::GetAnimatedBoundsTimeSamples(
 	return bHasAnimatedBounds;
 }
 
+bool UsdUtils::HasAuthoredKind(const pxr::UsdPrim& Prim)
+{
+	FScopedUsdAllocs Allocs;
+
+	pxr::UsdModelAPI Model{Prim};
+	pxr::TfToken KindToken;
+	return Model && Model.GetKind(&KindToken);
+}
+
 EUsdDefaultKind UsdUtils::GetDefaultKind(const pxr::UsdPrim& Prim)
 {
 	FScopedUsdAllocs Allocs;
