@@ -36,7 +36,7 @@ public:
 	}
 
 private:
-	virtual void Tick( float DeltaTime );
+	virtual void Tick( float DeltaTime ) override;
 	virtual ETickableTickType GetTickableTickType() const override 
 	{ 
 		return ETickableTickType::Always; 
