@@ -44,7 +44,7 @@ struct FRenderablePoint
  * The points are drawn as two triangles (ie a square) orthogonal to the view direction. 
  * The actual point size is calculated in the shader, and so a custom material must be used.
  */
-UCLASS()
+UCLASS(meta = (BlueprintSpawnableComponent))
 class MODELINGCOMPONENTS_API UPointSetComponent : public UMeshComponent
 {
 	GENERATED_BODY()
@@ -53,9 +53,11 @@ public:
 	UPointSetComponent();
 
 	/** Specify material which handles points */
+	UFUNCTION(BlueprintCallable, Category = "Point Set")
 	void SetPointMaterial(UMaterialInterface* InPointMaterial);
 
 	/** Clear all primitives */
+	UFUNCTION(BlueprintCallable, Category = "Point Set")
 	void Clear();
 
 	/** Reserve enough memory for up to the given ID */
@@ -70,6 +72,18 @@ public:
 		// This is just a convenience function to avoid client code having to know about FRenderablePoint.
 		return AddPoint(FRenderablePoint(InPosition, InColor, InSize, InDepthBias));
 	}
+
+	/** 
+	 * Add points to be rendered using the component. 
+	 * @return Number of added points
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Point Set")
+	int32 AddPoints(
+		const TArray<FVector>& Positions,
+		const FColor& InColor,
+		const float InSize,
+		const float InDepthBias = 0.0f
+	);
 
 	/** Insert a point with the given ID into the set. */
 	void InsertPoint(const int32 ID, const FRenderablePoint& OverlayPoint);
