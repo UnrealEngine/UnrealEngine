@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
                     "CoreUObject",
                     "Json",
                     "JsonUtilities",
+					"SourceControl",
 					"AutomationTest"
 				}
 			);
