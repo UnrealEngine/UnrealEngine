@@ -245,7 +245,8 @@ export class AutoBranchUpdater implements Bot {
 			await this.p4.sync(workspace, depotpath, {opts:['-k']})
 			await this.p4.edit(workspace, cl, depotpath, ['-k'])
 		}
-		await new Promise((done, _) => fs.copyFile(realFilepath, mirrorFilepath, done))
+		await fs.mkdirSync(path.dirname(mirrorFilepath), { recursive: true })
+		await fs.copyFileSync(realFilepath, mirrorFilepath)
 		if (fstat.length == 0) {
 			await this.p4.add(workspace, cl, depotpath)
 		}
