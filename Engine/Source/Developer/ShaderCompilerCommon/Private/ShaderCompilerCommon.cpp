@@ -2138,6 +2138,20 @@ namespace UE::ShaderCompilerCommon
 		}
 	}
 
+
+	void FBaseShaderFormat::OutputDebugDataMinimal(const FShaderCompilerInput& Input) const
+	{
+		const FStringView FailedSourceStr = TEXTVIEW(R"(
+// Preprocessing failed for shader; defines used can be seen above.
+// DirectCompile cmdline as given at the bottom of the file can be used to inspect the contents of the compilation environment.)");
+
+		FDebugShaderDataOptions Options;
+		Options.bSourceOnly = true;
+		// Invoking this with bSourceOnly=true will dump only a .usf file; given that we don't have preprocessed source
+		// we use the FailedSourceStr to indicate what value such a file can provide.
+		DumpDebugShaderData(Input, FailedSourceStr, Options, nullptr);
+	}
+
 	void DumpExtendedDebugShaderData(
 		const FShaderCompilerInput& Input,
 		const FShaderPreprocessOutput& PreprocessOutput,

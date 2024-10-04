@@ -4090,20 +4090,26 @@ void FShaderCompileJob::OnComplete()
 	// note that depending on shaderformat implementation this may not necessarily be _all_ debug artifacts, since some require
 	// running compilation to generate (these will always be output by the compile step, and always only be generated for the single
 	// job which executed compilation)
-	if (Input.DumpDebugInfoEnabled()
-		&& PreprocessOutput.bSucceeded // skip outputting debug data if preprocessing failed, nothing useful we can do here
-		// if we only want debug info for jobs which actually compiled, check the CompileTime
-		// (jobs deserialized from the cache/wait list/ddc will have a compiletime of 0.0)
-		&& (CVarDumpDebugInfoForCacheHits.GetValueOnAnyThread() || Output.CompileTime > 0.0f))
+	if (Input.DumpDebugInfoEnabled())
 	{
 		const IShaderFormat* ShaderFormat = GetTargetPlatformManagerRef().FindShaderFormat(Input.ShaderFormat);
-		if (SecondaryPreprocessOutput.IsValid() && SecondaryOutput.IsValid())
+		if (!PreprocessOutput.bSucceeded)
 		{
-			ShaderFormat->OutputDebugData(Input, PreprocessOutput, *SecondaryPreprocessOutput, Output, *SecondaryOutput);
+			// output minimal debug info for preprocessing failures
+			ShaderFormat->OutputDebugDataMinimal(Input);
 		}
-		else
+		else if (CVarDumpDebugInfoForCacheHits.GetValueOnAnyThread() || Output.CompileTime > 0.0f)
+			// if we only want debug info for jobs which actually compiled, check the CompileTime
+			// (jobs deserialized from the cache/wait list/ddc will have a compiletime of 0.0)
 		{
-			ShaderFormat->OutputDebugData(Input, PreprocessOutput, Output);
+			if (SecondaryPreprocessOutput.IsValid() && SecondaryOutput.IsValid())
+			{
+				ShaderFormat->OutputDebugData(Input, PreprocessOutput, *SecondaryPreprocessOutput, Output, *SecondaryOutput);
+			}
+			else
+			{
+				ShaderFormat->OutputDebugData(Input, PreprocessOutput, Output);
+			}
 		}
 	}
 }

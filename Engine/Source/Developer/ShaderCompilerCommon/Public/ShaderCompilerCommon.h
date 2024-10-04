@@ -170,6 +170,8 @@ namespace UE::ShaderCompilerCommon
 			const FShaderCompilerInput& Input,
 			const FShaderPreprocessOutput& PreprocessOutput,
 			const FShaderCompilerOutput& Output) const override;
+
+		virtual SHADERCOMPILERCOMMON_API void OutputDebugDataMinimal(const FShaderCompilerInput& Input) const override;
 	};
 }
 

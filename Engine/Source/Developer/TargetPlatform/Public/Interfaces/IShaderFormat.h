@@ -210,6 +210,9 @@ public:
 		const FShaderCompilerOutput& Output,
 		const FShaderCompilerOutput& SecondaryOutput) const {};
 
+	/* Implement to output a minimal set of debug info based solely on the compile input. This is invoked when preprocessing fails. */
+	virtual void OutputDebugDataMinimal(const FShaderCompilerInput& Input) const {};
+
 public:
 	/** Virtual destructor. */
 	virtual ~IShaderFormat() { }
