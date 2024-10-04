@@ -56,7 +56,7 @@ void UMassEntitySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	Super::Initialize(Collection);
 
 	FMassEntityManagerStorageInitParams InitializationParams;
-	
+#if WITH_MASS_CONCURRENT_RESERVE
 	if (UE::Mass::Private::bEnableMassConcurrentReserveRuntime)
 	{
 		InitializationParams.Emplace<FMassEntityManager_InitParams_Concurrent>(
@@ -67,6 +67,7 @@ void UMassEntitySubsystem::Initialize(FSubsystemCollectionBase& Collection)
 			});
 	}
 	else
+#endif // WITH_MASS_CONCURRENT_RESERVE
 	{
 		InitializationParams.Emplace<FMassEntityManager_InitParams_SingleThreaded>();
 	}

@@ -32,7 +32,23 @@ namespace UE::Mass::Private
 	struct FEntityStorageInitializer;
 }
 
-#define MASS_CONCURRENT_RESERVE 1
+// use REQUESTED_MASS_CONCURRENT_RESERVE=0 in your project's Build.cs file to disable concurrent storage
+// NOTE that it will always be enabled in WITH_EDITOR since editor code requires it. 
+// @see WITH_MASS_CONCURRENT_RESERVE
+#ifndef REQUESTED_MASS_CONCURRENT_RESERVE
+#define REQUESTED_MASS_CONCURRENT_RESERVE 1
+#endif
+
+#define WITH_MASS_CONCURRENT_RESERVE (REQUESTED_MASS_CONCURRENT_RESERVE || WITH_EDITOR)
+
+namespace UE::Mass
+{
+#if WITH_MASS_CONCURRENT_RESERVE
+	using FStorageType = IEntityStorageInterface;
+#else
+	using FStorageType = FSingleThreadedEntityStorage;
+#endif //WITH_MASS_CONCURRENT_RESERVE
+}
 
 /** 
  * The type responsible for hosting Entities managing Archetypes.
@@ -975,9 +991,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FMassRequirementAccessDetector& GetRequirementAccessDetector();
 
 	// For use by the friend MassDebugger
-	UE::Mass::IEntityStorageInterface& DebugGetEntityStorageInterface();
+	UE::Mass::FStorageType& DebugGetEntityStorageInterface();
 	// For use by the friend MassDebugger
-	const UE::Mass::IEntityStorageInterface& DebugGetEntityStorageInterface() const;
+	const UE::Mass::FStorageType& DebugGetEntityStorageInterface() const;
 #endif // WITH_MASSENTITY_DEBUG
 
 protected:
@@ -1024,14 +1040,35 @@ private:
 
 	TSharedRef<FEntityCreationContext> InternalBatchCreateReservedEntities(const FMassArchetypeHandle& ArchetypeHandle,
 		const FMassArchetypeSharedFragmentValues& SharedFragmentValues, TConstArrayView<FMassEntityHandle> ReservedEntities);
-	
-#if MASS_CONCURRENT_RESERVE
-	UE::Mass::IEntityStorageInterface& GetEntityStorageInterface();
-	const UE::Mass::IEntityStorageInterface& GetEntityStorageInterface() const;
-#else
-	UE::Mass::FSingleThreadedEntityStorage& GetEntityStorageInterface();
-	const UE::Mass::FSingleThreadedEntityStorage& GetEntityStorageInterface() const;
+
+	UE::Mass::FStorageType& GetEntityStorageInterface() const
+	{
+#if WITH_MASS_CONCURRENT_RESERVE
+		using namespace UE::Mass;
+		struct StorageSelector
+		{
+			UE::Mass::IEntityStorageInterface* operator()(FEmptyVariantState&) const
+			{
+				checkf(false, TEXT("Attempt to use EntityStorageInterface without initialization"));
+				return nullptr;
+			}
+			UE::Mass::IEntityStorageInterface* operator()(FSingleThreadedEntityStorage& Storage) const
+			{
+				return &Storage;
+			}
+			UE::Mass::IEntityStorageInterface* operator()(FConcurrentEntityStorage& Storage) const
+			{
+				return &Storage;
+			}
+		};
+
+		UE::Mass::IEntityStorageInterface* Interface = Visit(StorageSelector{}, EntityStorage);
+
+		return *Interface;
+#else	
+		return EntityStorage.Get<UE::Mass::FSingleThreadedEntityStorage>();
 #endif
+	}
 
 	/**
 	 * If ActiveCreationContext is not valid the function creates a new shared FEntityCreationContext instance and returns that.
@@ -1085,7 +1122,7 @@ private:
 		FEmptyVariantState,
 		UE::Mass::FSingleThreadedEntityStorage,
 		UE::Mass::FConcurrentEntityStorage>;
-	FEntityStorageContainerType EntityStorage;
+	mutable FEntityStorageContainerType EntityStorage;
 
 	/** Never access directly, use GetOrMakeCreationContext instead. */
 	TWeakPtr<FEntityCreationContext> ActiveCreationContext;

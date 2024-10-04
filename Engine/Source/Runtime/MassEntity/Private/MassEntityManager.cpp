@@ -141,85 +141,6 @@ void FMassEntityManager::FEntityCreationContext::ForceUpdateCurrentThreadID()
 //-----------------------------------------------------------------------------
 // FMassEntityManager
 //-----------------------------------------------------------------------------
-#if MASS_CONCURRENT_RESERVE
-UE::Mass::IEntityStorageInterface& FMassEntityManager::GetEntityStorageInterface()
-{
-	using namespace UE::Mass;
-	struct StorageSelector
-	{
-		UE::Mass::IEntityStorageInterface* operator()(FEmptyVariantState&) const
-		{
-			checkf(false, TEXT("Attempt to use EntityStorageInterface without initialization"));
-			return nullptr;
-		}
-		UE::Mass::IEntityStorageInterface* operator()(FSingleThreadedEntityStorage& Storage) const
-		{
-			return &Storage;
-		}
-		UE::Mass::IEntityStorageInterface* operator()(FConcurrentEntityStorage& Storage) const
-		{
-			return &Storage;
-		}
-	};
-
-	UE::Mass::IEntityStorageInterface* Interface = Visit(StorageSelector{}, EntityStorage);
-
-	return *Interface;
-}
-
-const UE::Mass::IEntityStorageInterface& FMassEntityManager::GetEntityStorageInterface() const
-{
-	using namespace UE::Mass;
-	struct StorageSelector
-	{
-		const UE::Mass::IEntityStorageInterface* operator()(const FEmptyVariantState&) const
-		{
-			checkf(false, TEXT("Attempt to use EntityStorageInterface without initialization"));
-			return nullptr;
-		}
-		const UE::Mass::IEntityStorageInterface* operator()(const FSingleThreadedEntityStorage& Storage) const
-		{
-			return &Storage;
-		}
-		const UE::Mass::IEntityStorageInterface* operator()(const FConcurrentEntityStorage& Storage) const
-		{
-			return &Storage;
-		}
-	};
-
-	const UE::Mass::IEntityStorageInterface* Interface = Visit(StorageSelector{}, EntityStorage);
-
-	return *Interface;
-}
-#else
-UE::Mass::FSingleThreadedEntityStorage& FMassEntityManager::GetEntityStorageInterface()
-{
-	// Get will assert if not initialized
-	return EntityStorage.Get<UE::Mass::FSingleThreadedEntityStorage>();
-}
-
-const UE::Mass::FSingleThreadedEntityStorage& FMassEntityManager::GetEntityStorageInterface() const
-{
-	// Get will assert if not initialized
-	return EntityStorage.Get<UE::Mass::FSingleThreadedEntityStorage>();
-}
-#endif
-
-#if WITH_MASSENTITY_DEBUG
-UE::Mass::IEntityStorageInterface& FMassEntityManager::DebugGetEntityStorageInterface()
-{
-	return GetEntityStorageInterface();
-}
-
-const UE::Mass::IEntityStorageInterface& FMassEntityManager::DebugGetEntityStorageInterface() const
-{
-	return GetEntityStorageInterface();
-}
-#endif
-
-//-----------------------------------------------------------------------------
-// FMassEntityManager
-//-----------------------------------------------------------------------------
 FMassEntityManager::FMassEntityManager(UObject* InOwner)
 	: ObserverManager(*this)
 	, Owner(InOwner)
@@ -294,7 +215,7 @@ namespace UE::Mass::Private
 		}
 		void operator()(const FMassEntityManager_InitParams_Concurrent& Params)
 		{
-#if MASS_CONCURRENT_RESERVE
+#if WITH_MASS_CONCURRENT_RESERVE
 			EntityStorage->Emplace<UE::Mass::FConcurrentEntityStorage>();
 			EntityStorage->Get<UE::Mass::FConcurrentEntityStorage>().Initialize(Params);
 #else
@@ -2077,8 +1998,16 @@ FMassRequirementAccessDetector& FMassEntityManager::GetRequirementAccessDetector
 	return RequirementAccessDetector;
 }
 
-#endif // WITH_MASSENTITY_DEBUG
+UE::Mass::FStorageType& FMassEntityManager::DebugGetEntityStorageInterface()
+{
+	return GetEntityStorageInterface();
+}
 
+const UE::Mass::FStorageType& FMassEntityManager::DebugGetEntityStorageInterface() const
+{
+	return GetEntityStorageInterface();
+}
+#endif // WITH_MASSENTITY_DEBUG
 
 //-----------------------------------------------------------------------------
 // DEPRECATED
