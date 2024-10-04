@@ -322,7 +322,10 @@ void FDaySequenceActorPreview::OnBeginPIE(bool /*bSimulate*/)
 
 void FDaySequenceActorPreview::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
 {
-	EnablePreview(false);
+	if (World && World->WorldType == EWorldType::Editor)
+	{
+		EnablePreview(false);
+	}
 }
 
 void FDaySequenceActorPreview::UpdateLevelEditorViewports()
