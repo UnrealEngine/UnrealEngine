@@ -400,6 +400,7 @@ TSharedRef<SWidget> STraceStoreWindow::ConstructFiltersToolbar()
 	RightSideToolbarBuilder.EndSection();
 
 	return SNew(SHorizontalBox)
+		.Visibility(this, &STraceStoreWindow::VisibleIfConnected)
 
 		+ SHorizontalBox::Slot()
 		.HAlign(HAlign_Fill)
@@ -427,6 +428,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SWidget> STraceStoreWindow::ConstructSessionsPanel()
 {
 	TSharedRef<SWidget> Widget = SAssignNew(TraceListView, SListView<TSharedPtr<FTraceViewModel>>)
+		.Visibility(this, &STraceStoreWindow::HiddenIfNotConnected)
 		.IsFocusable(true)
 		.SelectionMode(ESelectionMode::Multi)
 		.OnSelectionChanged(this, &STraceStoreWindow::TraceList_OnSelectionChanged)
@@ -663,6 +665,25 @@ TSharedRef<SWidget> STraceStoreWindow::ConstructTraceStoreDirectoryPanel()
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
+		.Padding(0.0f, 8.0f)
+		.HAlign(HAlign_Fill)
+		[
+			SNew(SHorizontalBox)
+			.Visibility(this, &STraceStoreWindow::VisibleIfNotConnected)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 0.0f, 0.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text_Raw(this, &STraceStoreWindow::GetConnectionStatusTooltip)
+				.ColorAndOpacity(EStyleColor::Error)
+			]
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
 		.Padding(0.0f, 0.0f)
 		.HAlign(HAlign_Fill)
 		[
@@ -720,6 +741,7 @@ TSharedRef<SWidget> STraceStoreWindow::ConstructTraceStoreDirectoryPanel()
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
+				.Visibility(this, &STraceStoreWindow::VisibleIfConnected)
 				.Text(LOCTEXT("TraceStoreDirText", "Directory:"))
 			]
 
@@ -729,6 +751,7 @@ TSharedRef<SWidget> STraceStoreWindow::ConstructTraceStoreDirectoryPanel()
 			.VAlign(VAlign_Center)
 			[
 				SAssignNew(StoreDirTextBox, SEditableTextBox)
+				.Visibility(this, &STraceStoreWindow::VisibleIfConnected)
 				.IsReadOnly(true)
 				.BackgroundColor(FSlateColor(EStyleColor::Background))
 				.Text(this, &STraceStoreWindow::GetTraceStoreDirectory)
@@ -740,6 +763,7 @@ TSharedRef<SWidget> STraceStoreWindow::ConstructTraceStoreDirectoryPanel()
 			.VAlign(VAlign_Center)
 			[
 				SNew(SButton)
+				.Visibility(this, &STraceStoreWindow::VisibleIfConnected)
 				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("SimpleButton"))
 				.ToolTipText(LOCTEXT("ExploreTraceStoreDirButtonToolTip", "Explores the Trace Store Directory."))
 				.OnClicked(this, &STraceStoreWindow::ExploreTraceStoreDirectory_OnClicked)
@@ -765,8 +789,23 @@ TSharedRef<SWidget> STraceStoreWindow::ConstructTraceStoreDirectoryPanel()
 
 			+ SScrollBox::Slot()
 			[
-
 				SNew(SVerticalBox)
+				.Visibility(this, &STraceStoreWindow::VisibleIfNotConnected)
+
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0.0f, 4.0f)
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("NotConnected", "Not connected to a Trace Server!"))
+					.ColorAndOpacity(EStyleColor::Warning)
+				]
+			]
+
+			+ SScrollBox::Slot()
+			[
+				SNew(SVerticalBox)
+				.Visibility(this, &STraceStoreWindow::VisibleIfConnected)
 
 				+ SVerticalBox::Slot()
 				.AutoHeight()
@@ -986,6 +1025,36 @@ const FSlateBrush* STraceStoreWindow::GetConnectionStatusIcon() const
 	return (Status == FStoreBrowser::EConnectionStatus::Connected) ?
 		FInsightsFrontendStyle::Get().GetBrush("Icons.Online") :
 		FInsightsFrontendStyle::Get().GetBrush("Icons.Offline");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility STraceStoreWindow::VisibleIfNotConnected() const
+{
+	const FStoreBrowser::EConnectionStatus Status = StoreBrowser->GetConnectionStatus();
+	return (Status == FStoreBrowser::EConnectionStatus::Connected) ?
+		EVisibility::Collapsed :
+		EVisibility::Visible;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility STraceStoreWindow::VisibleIfConnected() const
+{
+	const FStoreBrowser::EConnectionStatus Status = StoreBrowser->GetConnectionStatus();
+	return (Status == FStoreBrowser::EConnectionStatus::Connected) ?
+		EVisibility::Visible :
+		EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility STraceStoreWindow::HiddenIfNotConnected() const
+{
+	const FStoreBrowser::EConnectionStatus Status = StoreBrowser->GetConnectionStatus();
+	return (Status == FStoreBrowser::EConnectionStatus::Connected) ?
+		EVisibility::Visible :
+		EVisibility::Hidden;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

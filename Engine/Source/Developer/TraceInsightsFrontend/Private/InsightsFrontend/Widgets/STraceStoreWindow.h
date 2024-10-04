@@ -122,6 +122,9 @@ private:
 	TSharedRef<SWidget> ConstructLoadPanel();
 	FText GetConnectionStatusTooltip() const;
 	const FSlateBrush* GetConnectionStatusIcon() const;
+	EVisibility VisibleIfConnected() const;
+	EVisibility VisibleIfNotConnected() const;
+	EVisibility HiddenIfNotConnected() const;
 	TSharedRef<SWidget> ConstructTraceStoreDirectoryPanel();
 	TSharedRef<SWidget> ConstructAutoStartPanel();
 
