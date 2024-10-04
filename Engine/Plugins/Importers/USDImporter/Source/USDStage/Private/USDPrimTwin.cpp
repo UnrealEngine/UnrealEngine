@@ -5,6 +5,7 @@
 #include "USDMemory.h"
 #include "USDStageActor.h"
 
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/World.h"
 
 UUsdPrimTwin& UUsdPrimTwin::AddChild(const FString& InPrimPath)
@@ -103,6 +104,22 @@ void UUsdPrimTwin::Clear()
 		for (USceneComponent* AttachChild : SceneComponent->GetAttachChildren())
 		{
 			AttachChild->Modify();
+		}
+
+		// When we translate point instancers we secretly add more HISM components for each prototype.
+		// If we're destroying the scene component for the PointInstancer, we should destroy the HISMs too.
+		if (SceneComponent->ComponentTags.Contains(UnrealIdentifiers::PointInstancerTag))
+		{
+			// Copy the array here as DestroyComponent will change the container directly
+			TArray<TObjectPtr<USceneComponent>> AttachChildren = SceneComponent->GetAttachChildren();
+			for (USceneComponent* AttachChild : AttachChildren)
+			{
+				if (UInstancedStaticMeshComponent* ISM = Cast<UInstancedStaticMeshComponent>(AttachChild))
+				{
+					ISM->Modify();
+					ISM->DestroyComponent();
+				}
+			}
 		}
 
 		SceneComponent->Modify();

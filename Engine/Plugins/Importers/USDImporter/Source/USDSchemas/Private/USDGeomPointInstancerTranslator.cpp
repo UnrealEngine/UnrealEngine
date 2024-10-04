@@ -92,11 +92,13 @@ namespace UsdGeomPointInstancerTranslatorImpl
 FUsdGeomPointInstancerCreateAssetsTaskChain::FUsdGeomPointInstancerCreateAssetsTaskChain(
 	const TSharedRef<FUsdSchemaTranslationContext>& InContext,
 	const UE::FSdfPath& InPrimPath,
-	bool bInIgnoreTopLevelTransformAndVisibility,
+	bool bInIgnoreTopLevelTransform,
+	bool bInIgnoreTopLevelVisibility,
 	const TOptional<UE::FSdfPath>& InAlternativePrimToLinkAssetsTo
 )
 	: FBuildStaticMeshTaskChain(InContext, InPrimPath, InAlternativePrimToLinkAssetsTo)
-	, bIgnoreTopLevelTransformAndVisibility(bInIgnoreTopLevelTransformAndVisibility)
+	, bIgnoreTopLevelTransform(bInIgnoreTopLevelTransform)
+	, bIgnoreTopLevelVisibility(bInIgnoreTopLevelVisibility)
 {
 	SetupTasks();
 }
@@ -135,7 +137,14 @@ void FUsdGeomPointInstancerCreateAssetsTaskChain::SetupTasks()
 		   Options.bMergeIdenticalMaterialSlots = Context->bMergeIdenticalMaterialSlots;
 		   Options.SubdivisionLevel = Context->SubdivisionLevel;
 
-		   UsdToUnreal::ConvertGeomMeshHierarchy(GetPrim(), AddedMeshDescription, AssignmentInfo, Options, bIgnoreTopLevelTransformAndVisibility);
+		   UsdToUnreal::ConvertGeomMeshSubtree(
+			   GetPrim(),
+			   AddedMeshDescription,
+			   AssignmentInfo,
+			   Options,
+			   bIgnoreTopLevelTransform,
+			   bIgnoreTopLevelVisibility
+		   );
 
 		   return !AddedMeshDescription.IsEmpty();
 	   });
@@ -172,8 +181,12 @@ void FUsdGeomPointInstancerTranslator::CreateAssets()
 		// Don't bake our actual point instancer's transform or visibility into the mesh as its nice to have these on the static mesh component
 		// instead
 		const bool bIgnoreTopLevelTransformAndVisibility = true;
-		Context->TranslatorTasks.Add(MakeShared<FUsdGeomPointInstancerCreateAssetsTaskChain>(Context, PrimPath, bIgnoreTopLevelTransformAndVisibility)
-		);
+		Context->TranslatorTasks.Add(MakeShared<FUsdGeomPointInstancerCreateAssetsTaskChain>(
+			Context,
+			PrimPath,
+			bIgnoreTopLevelTransformAndVisibility,
+			bIgnoreTopLevelTransformAndVisibility
+		));
 	}
 	// Otherwise we're just going to spawn HISM components instead
 	else
@@ -247,11 +260,18 @@ void FUsdGeomPointInstancerTranslator::CreateAssets()
 			}
 			else
 			{
-				// Fully bake the prototype top level transform and visibility into its own static mesh
-				const bool bIgnoreTopLevelTransformAndVisibility = false;
-				Context->TranslatorTasks.Add(
-					MakeShared<FUsdGeomPointInstancerCreateAssetsTaskChain>(Context, UEPrototypePath, bIgnoreTopLevelTransformAndVisibility, PrimPath)
-				);
+				// Bake the prototype transform into the mesh as it must always be applied before the instancing transform, and if we
+				// put it on the HISM component instead it would have been applied *after* the instancing transform
+				const bool bIgnoreTopLevelTransform = false;
+				// Don't bake the visibility into the mesh as we can control it by toggling HiddenInGame on the HISM component directly
+				const bool bIgnoreTopLevelVisibility = true;
+				Context->TranslatorTasks.Add(MakeShared<FUsdGeomPointInstancerCreateAssetsTaskChain>(
+					Context,
+					UEPrototypePath,
+					bIgnoreTopLevelTransform,
+					bIgnoreTopLevelVisibility,
+					PrimPath
+				));
 			}
 		}
 	}
@@ -278,6 +298,7 @@ USceneComponent* FUsdGeomPointInstancerTranslator::CreateComponents()
 	{
 		bCreateChildHISMs = true;
 		MainSceneComponent = CreateComponentsEx({USceneComponent::StaticClass()}, {});
+		MainSceneComponent->ComponentTags.AddUnique(UnrealIdentifiers::PointInstancerTag);
 	}
 	else
 	{
@@ -385,6 +406,9 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 	{
 		return;
 	}
+
+	// Do this first as we can use it's resulting HiddenInGame value to propagate visibility to the HISM components
+	Super::UpdateComponents(PointInstancerRootComponent);
 
 	// We always spawn exactly an USceneComponent for the "parent" component of the point instancer, so early out if
 	// we dont' have one. This can happen now if we have an alternative draw mode for this point instancer, at which
@@ -548,6 +572,24 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 					Context->bShareAssetsForIdenticalPrims
 				);
 			}
+
+			// Handle visibility for the HISM component
+			//
+			// We will in general no longer put the visibility of the prototype itself baked into the mesh, so we
+			// must add it to the HISM component. These HISM components sort of correspond to both the PointInstancer prim
+			// and a particular prototype at the same time (kinda), so here we'll hide the HISM if either the PointInstancer or the
+			// prototype are hidden, as if they were parent/child prims
+			bool bIsVisible = !PointInstancerRootComponent->bHiddenInGame;
+			if (pxr::UsdGeomImageable PrototypeImageable = pxr::UsdGeomImageable{PrototypeUsdPrim.Get()})
+			{
+				pxr::TfToken Visibility;
+				pxr::UsdAttribute VisibilityAttr = PrototypeImageable.GetVisibilityAttr();
+				if (VisibilityAttr && VisibilityAttr.Get(&Visibility, Context->Time) && Visibility == pxr::UsdGeomTokens->invisible)
+				{
+					bIsVisible = false;
+				}
+			}
+			HISMComponent->SetHiddenInGame(!bIsVisible);
 		}
 
 		// Wait on and assign results of the point instancer.
@@ -557,8 +599,6 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 			UsdGeomPointInstancerTranslatorImpl::ApplyPointInstanceTransforms(Result.Key, Result.Value);
 		}
 	}
-
-	Super::UpdateComponents(PointInstancerRootComponent);
 }
 
 bool FUsdGeomPointInstancerTranslator::CollapsesChildren(ECollapsingType CollapsingType) const

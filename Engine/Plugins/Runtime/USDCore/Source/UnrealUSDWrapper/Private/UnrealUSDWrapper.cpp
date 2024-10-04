@@ -489,6 +489,8 @@ const FName UnrealIdentifiers::MdlRenderContext = TEXT("mdl");
 
 const FString UnrealIdentifiers::UniversalRenderContextDisplayString = TEXT("universal");
 
+const FName UnrealIdentifiers::PointInstancerTag = TEXT("PointInstancer");
+
 FUsdDelegates::FUsdImportDelegate FUsdDelegates::OnPreUsdImport;
 FUsdDelegates::FUsdImportDelegate FUsdDelegates::OnPostUsdImport;
 

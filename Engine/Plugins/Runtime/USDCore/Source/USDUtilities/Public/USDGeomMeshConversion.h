@@ -155,8 +155,19 @@ namespace UsdToUnreal
 	 * @param OutMaterialAssignments - Input/Output parameter that will be filled with the material data extracted from
 									   UsdSchema. Each item of the array matches the mesh description of same index
 	 * @param CommonOptions - Shared options used for the conversion
+	 * @param bSkipRootPrimTransform - Whether to bake in the transform of SubtreeRootPrim into the mesh
+	 * @param bSkipRootPrimVisiblity - Whether to bake in the visibility of SubtreeRootPrim into the mesh
 	 * @return Whether the conversion was successful or not.
 	 */
+	USDUTILITIES_API bool ConvertGeomMeshSubtree(
+		const pxr::UsdPrim& SubtreeRootPrim,
+		FMeshDescription& InOutMeshDescription,
+		UsdUtils::FUsdPrimMaterialAssignmentInfo& InOutMaterialAssignments,
+		const FUsdMeshConversionOptions& CommonOptions = FUsdMeshConversionOptions::DefaultOptions,
+		bool bSkipRootPrimTransform = false,
+		bool bSkipRootPrimVisiblity = false
+	);
+	UE_DEPRECATED(5.6, "Use ConvertGeomMeshSubtree instead.")
 	USDUTILITIES_API bool ConvertGeomMeshHierarchy(
 		const pxr::UsdPrim& Prim,
 		FMeshDescription& InOutMeshDescription,
@@ -273,7 +284,11 @@ namespace UnrealToUsd
 	 * Creates a baker responsible for baking the skinned mesh of a skeletal mesh component to a Mesh prim,
 	 * returning true if a EBakingType::Skeletal baker was created
 	 */
-	USDUTILITIES_API bool CreateSkeletalAnimationToMeshBaker(UE::FUsdPrim& MeshPrim, USkeletalMeshComponent& Component, struct FComponentBaker& OutBaker);
+	USDUTILITIES_API bool CreateSkeletalAnimationToMeshBaker(
+		UE::FUsdPrim& MeshPrim,
+		USkeletalMeshComponent& Component,
+		struct FComponentBaker& OutBaker
+	);
 }
 #endif	  // USE_USD_SDK
 

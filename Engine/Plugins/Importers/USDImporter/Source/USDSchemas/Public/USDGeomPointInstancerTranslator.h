@@ -15,7 +15,8 @@ public:
 	explicit FUsdGeomPointInstancerCreateAssetsTaskChain(
 		const TSharedRef<FUsdSchemaTranslationContext>& InContext,
 		const UE::FSdfPath& InPrimPath,
-		bool bIgnoreTopLevelTransformAndVisibility,
+		bool bIgnoreTopLevelTransform,
+		bool bIgnoreTopLevelVisibility,
 		const TOptional<UE::FSdfPath>& AlternativePrimToLinkAssetsTo = {}
 	);
 
@@ -23,7 +24,8 @@ protected:
 	virtual void SetupTasks() override;
 
 private:
-	bool bIgnoreTopLevelTransformAndVisibility = false;
+	bool bIgnoreTopLevelTransform = false;
+	bool bIgnoreTopLevelVisibility = false;
 };
 
 class USDSCHEMAS_API FUsdGeomPointInstancerTranslator : public FUsdGeomXformableTranslator

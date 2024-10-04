@@ -902,7 +902,8 @@ namespace UE::UsdGeomMeshConversion::Private
 		FMeshDescription& OutMeshDescription,
 		UsdUtils::FUsdPrimMaterialAssignmentInfo& OutMaterialAssignments,
 		UsdToUnreal::FUsdMeshConversionOptions& Options,
-		bool bIsFirstPrim,
+		bool bSkipTransform,
+		bool bSkipVisibility,
 		bool bIsInsideSkelRoot
 	)
 	{
@@ -912,9 +913,7 @@ namespace UE::UsdGeomMeshConversion::Private
 			return true;
 		}
 
-		FTransform ChildTransform = Options.AdditionalTransform;
-
-		if (!bIsFirstPrim)
+		if (!bSkipVisibility)
 		{
 			// Ignore invisible child meshes.
 			//
@@ -946,7 +945,11 @@ namespace UE::UsdGeomMeshConversion::Private
 					}
 				}
 			}
+		}
 
+		FTransform ChildTransform = Options.AdditionalTransform;
+		if (!bSkipTransform)
+		{
 			if (pxr::UsdGeomXformable Xformable = pxr::UsdGeomXformable(Prim))
 			{
 				FTransform LocalChildTransform;
@@ -997,14 +1000,15 @@ namespace UE::UsdGeomMeshConversion::Private
 					break;
 				}
 
-				const bool bChildIsFirstPrim = false;
+				const bool bSkipTransformOrVisibility = false;
 
 				bSuccess &= RecursivelyCollapseChildMeshes(
 					ChildPrim,
 					OutMeshDescription,
 					OutMaterialAssignments,
 					Options,
-					bChildIsFirstPrim,
+					bSkipTransformOrVisibility,
+					bSkipTransformOrVisibility,
 					bIsInsideSkelRoot || ChildPrim.IsA<pxr::UsdSkelRoot>()
 				);
 			}
@@ -2789,11 +2793,12 @@ bool UsdToUnreal::ConvertPointInstancerToMesh(
 			}
 
 			const bool bSkipRootPrimTransformAndVisibility = false;
-			ConvertGeomMeshHierarchy(
+			ConvertGeomMeshSubtree(
 				PrototypeUsdPrim,
 				PrototypeMeshDescriptions[PrototypeIndex],
 				PrototypeMaterialAssignments[PrototypeIndex],
 				OptionsCopy,
+				bSkipRootPrimTransformAndVisibility,
 				bSkipRootPrimTransformAndVisibility
 			);
 		}
@@ -2918,15 +2923,36 @@ bool UsdToUnreal::ConvertPointInstancerToMesh(
 	return true;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UsdToUnreal::ConvertGeomMeshHierarchy(
+	const pxr::UsdPrim& Prim,
+	FMeshDescription& InOutMeshDescription,
+	UsdUtils::FUsdPrimMaterialAssignmentInfo& InOutMaterialAssignments,
+	const FUsdMeshConversionOptions& CommonOptions,
+	bool bSkipRootPrimTransformAndVisibility
+)
+{
+	return ConvertGeomMeshSubtree(
+		Prim,
+		InOutMeshDescription,
+		InOutMaterialAssignments,
+		CommonOptions,
+		bSkipRootPrimTransformAndVisibility,
+		bSkipRootPrimTransformAndVisibility
+	);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool UsdToUnreal::ConvertGeomMeshSubtree(
 	const pxr::UsdPrim& Prim,
 	FMeshDescription& OutMeshDescription,
 	UsdUtils::FUsdPrimMaterialAssignmentInfo& OutMaterialAssignments,
 	const FUsdMeshConversionOptions& Options,
-	bool bSkipRootPrimTransformAndVisibility
+	bool bSkipRootPrimTransform,
+	bool bSkipRootPrimVisibility
 )
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UsdToUnreal::ConvertGeomMeshHierarchy);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UsdToUnreal::ConvertGeomMeshSubtree);
 
 	if (!Prim)
 	{
@@ -2947,7 +2973,7 @@ bool UsdToUnreal::ConvertGeomMeshHierarchy(
 	// Prepass to figure out the best primvars to use for the entire collapsed mesh UV sets
 	if (OutMaterialAssignments.PrimvarToUVIndex.Num() == 0)
 	{
-		OutMaterialAssignments.PrimvarToUVIndex = UsdGeomMeshImpl::CollectSubtreePrimvars(Prim, Options, bSkipRootPrimTransformAndVisibility);
+		OutMaterialAssignments.PrimvarToUVIndex = UsdGeomMeshImpl::CollectSubtreePrimvars(Prim, Options, bSkipRootPrimVisibility);
 	}
 
 	const bool bIsInSkelRoot = static_cast<bool>(UsdUtils::GetClosestParentSkelRoot(Prim));
@@ -2956,7 +2982,8 @@ bool UsdToUnreal::ConvertGeomMeshHierarchy(
 		OutMeshDescription,
 		OutMaterialAssignments,
 		OptionsCopy,
-		bSkipRootPrimTransformAndVisibility,
+		bSkipRootPrimTransform,
+		bSkipRootPrimVisibility,
 		bIsInSkelRoot
 	);
 }

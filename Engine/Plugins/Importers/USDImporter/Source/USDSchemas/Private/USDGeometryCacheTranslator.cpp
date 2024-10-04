@@ -857,8 +857,16 @@ void FGeometryCacheCreateAssetsTaskChain::SetupTasks()
 
 		   // The collapsed mesh description here will be used to cache the GeometryCache asset, but not to fill it since its content will be
 		   // unflattened Bake the prim's transform into the mesh data
-		   const bool bSkipRootPrimTransformAndVis = false;
-		   UsdToUnreal::ConvertGeomMeshHierarchy(GetPrim(), AddedMeshDescription, AssignmentInfo, Options, bSkipRootPrimTransformAndVis);
+		   bool bSkipRootPrimTransform = false;
+		   bool bSkipRootPrimVisiblity = false;
+		   UsdToUnreal::ConvertGeomMeshSubtree(
+			   GetPrim(),
+			   AddedMeshDescription,
+			   AssignmentInfo,
+			   Options,
+			   bSkipRootPrimTransform,
+			   bSkipRootPrimVisiblity
+		   );
 
 		   // If we have at least one valid LOD, we should proceed to the next step
 		   for (const FMeshDescription& MeshDescription : LODIndexToMeshDescription)

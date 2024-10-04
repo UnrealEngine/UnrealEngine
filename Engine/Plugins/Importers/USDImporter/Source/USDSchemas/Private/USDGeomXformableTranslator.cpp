@@ -252,7 +252,8 @@ void FUsdGeomXformableCreateAssetsTaskChain::SetupTasks()
 		   }
 
 		   // We're going to put Prim's transform and visibility on the component, so we don't need to bake it into the combined mesh
-		   const bool bSkipRootPrimTransformAndVis = true;
+		   const bool bSkipRootPrimTransform = true;
+		   const bool bSkipRootPrimVisibility = true;
 
 		   UsdToUnreal::FUsdMeshConversionOptions Options;
 		   Options.TimeCode = Context->Time;
@@ -262,7 +263,14 @@ void FUsdGeomXformableCreateAssetsTaskChain::SetupTasks()
 		   Options.bMergeIdenticalMaterialSlots = Context->bMergeIdenticalMaterialSlots;
 		   Options.SubdivisionLevel = Context->SubdivisionLevel;
 
-		   UsdToUnreal::ConvertGeomMeshHierarchy(GetPrim(), AddedMeshDescription, AssignmentInfo, Options, bSkipRootPrimTransformAndVis);
+		   UsdToUnreal::ConvertGeomMeshSubtree(
+			   GetPrim(),
+			   AddedMeshDescription,
+			   AssignmentInfo,
+			   Options,
+			   bSkipRootPrimTransform,
+			   bSkipRootPrimVisibility
+		   );
 
 		   return !AddedMeshDescription.IsEmpty();
 	   });
