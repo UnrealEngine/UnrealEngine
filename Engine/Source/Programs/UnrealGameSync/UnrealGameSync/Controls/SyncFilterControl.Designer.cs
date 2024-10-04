@@ -41,7 +41,7 @@ namespace UnrealGameSync.Controls
 			tableLayoutPanel3 = new System.Windows.Forms.TableLayoutPanel();
 			SyncAllProjects = new System.Windows.Forms.CheckBox();
 			IncludeAllProjectsInSolution = new System.Windows.Forms.CheckBox();
-			IncludeEngineProgramsInSolution = new System.Windows.Forms.CheckBox();
+			GenerateUprojectSpecificSolution = new System.Windows.Forms.CheckBox();
 			ViewGroupBox.SuspendLayout();
 			tableLayoutPanel2.SuspendLayout();
 			CategoriesGroupBox.SuspendLayout();
@@ -208,7 +208,7 @@ namespace UnrealGameSync.Controls
 			tableLayoutPanel3.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
 			tableLayoutPanel3.Controls.Add(SyncAllProjects, 0, 0);
 			tableLayoutPanel3.Controls.Add(IncludeAllProjectsInSolution, 0, 1);
-			tableLayoutPanel3.Controls.Add(IncludeEngineProgramsInSolution, 1, 1);
+			tableLayoutPanel3.Controls.Add(GenerateUprojectSpecificSolution, 1, 1);
 			tableLayoutPanel3.Dock = System.Windows.Forms.DockStyle.Fill;
 			tableLayoutPanel3.Location = new System.Drawing.Point(16, 23);
 			tableLayoutPanel3.Name = "tableLayoutPanel3";
@@ -240,16 +240,16 @@ namespace UnrealGameSync.Controls
 			IncludeAllProjectsInSolution.Text = "Include all synced projects in solution";
 			IncludeAllProjectsInSolution.UseVisualStyleBackColor = true;
 			// 
-			// IncludeEngineProgramsInSolution
+			// GenerateUprojectSpecificSolution
 			// 
-			IncludeEngineProgramsInSolution.Anchor = System.Windows.Forms.AnchorStyles.Left;
-			IncludeEngineProgramsInSolution.AutoSize = true;
-			IncludeEngineProgramsInSolution.Location = new System.Drawing.Point(491, 26);
-			IncludeEngineProgramsInSolution.Name = "IncludeEngineProgramsInSolution";
-			IncludeEngineProgramsInSolution.Size = new System.Drawing.Size(214, 17);
-			IncludeEngineProgramsInSolution.TabIndex = 8;
-			IncludeEngineProgramsInSolution.Text = "Include engine programs in solution";
-			IncludeEngineProgramsInSolution.UseVisualStyleBackColor = true;
+			GenerateUprojectSpecificSolution.Anchor = System.Windows.Forms.AnchorStyles.Left;
+			GenerateUprojectSpecificSolution.AutoSize = true;
+			GenerateUprojectSpecificSolution.Location = new System.Drawing.Point(491, 26);
+			GenerateUprojectSpecificSolution.Name = "GenerateUprojectSpecificSolution";
+			GenerateUprojectSpecificSolution.Size = new System.Drawing.Size(214, 17);
+			GenerateUprojectSpecificSolution.TabIndex = 8;
+			GenerateUprojectSpecificSolution.Text = "Generate minimal .uproject specific solution";
+			GenerateUprojectSpecificSolution.UseVisualStyleBackColor = true;
 			// 
 			// SyncFilterControl
 			// 
@@ -293,7 +293,7 @@ namespace UnrealGameSync.Controls
 		private System.Windows.Forms.GroupBox groupBox1;
 		public System.Windows.Forms.CheckBox SyncAllProjects;
 		public System.Windows.Forms.CheckBox IncludeAllProjectsInSolution;
-		public System.Windows.Forms.CheckBox IncludeEngineProgramsInSolution;
+		public System.Windows.Forms.CheckBox GenerateUprojectSpecificSolution;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel3;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel2;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel4;

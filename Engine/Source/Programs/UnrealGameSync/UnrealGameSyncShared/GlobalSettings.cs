@@ -15,7 +15,7 @@ namespace UnrealGameSync
 		public List<string> View { get; init; } = new List<string>();
 		public bool? AllProjects { get; set; }
 		public bool? AllProjectsInSln { get; set; }
-		public bool? EngineProgramsInSln { get; set; }
+		public bool? UprojectSpecificSln { get; set; }
 
 		public void Reset()
 		{
@@ -24,7 +24,7 @@ namespace UnrealGameSync
 			View.Clear();
 			AllProjects = null;
 			AllProjectsInSln = null;
-			EngineProgramsInSln = null;
+			UprojectSpecificSln = null;
 		}
 
 		public void SetCategories(Dictionary<Guid, bool> categories)

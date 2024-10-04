@@ -661,7 +661,7 @@ namespace UnrealGameSync
 				coreSettingsData.Filter.SetCategories(GetCategorySettings(configFile.FindSection("General"), "SyncIncludedCategories", "SyncExcludedCategories"));
 				coreSettingsData.Filter.AllProjects = configFile.GetValue("General.SyncAllProjects", false);
 				coreSettingsData.Filter.AllProjectsInSln = configFile.GetValue("General.IncludeAllProjectsInSolution", false);
-				coreSettingsData.Filter.EngineProgramsInSln = configFile.GetValue("General.IncludeEngineProgramsInSolution", false);
+				coreSettingsData.Filter.UprojectSpecificSln = configFile.GetValue("General.UprojectSpecificSolution", false);
 			}
 
 			return new UserSettings(fileName, configFile, coreFileName, coreSettingsData);
@@ -1033,8 +1033,8 @@ namespace UnrealGameSync
 				int includeAllProjectsInSolution = workspaceSection.GetValue("IncludeAllProjectsInSolution", -1);
 				currentWorkspace.Filter.AllProjectsInSln = (includeAllProjectsInSolution == 0) ? (bool?)false : (includeAllProjectsInSolution == 1) ? (bool?)true : (bool?)null;
 
-				int includeEngineProgramsInSolution = workspaceSection.GetValue("IncludeEngineProgramsInSolution", -1);
-				currentWorkspace.Filter.EngineProgramsInSln = (includeEngineProgramsInSolution == 0) ? (bool?)false : (includeEngineProgramsInSolution == 1) ? (bool?)true : (bool?)null;
+				int uprojectSpecificSolution = workspaceSection.GetValue("UprojectSpecificSolution", -1);
+				currentWorkspace.Filter.UprojectSpecificSln = (uprojectSpecificSolution == 0) ? (bool?)false : (uprojectSpecificSolution == 1) ? (bool?)true : (bool?)null;
 			}
 		}
 

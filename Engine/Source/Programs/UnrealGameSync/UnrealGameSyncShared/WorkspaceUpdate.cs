@@ -40,7 +40,7 @@ namespace UnrealGameSync
 		RemoveFilteredFiles = 0x4000,
 		Clobber = 0x8000,
 		Refilter = 0x10000,
-		IncludeEngineProgramsInSolution = 0x20000,
+		UprojectSpecificSolution = 0x20000,
 	}
 
 	public enum WorkspaceUpdateResult
@@ -134,9 +134,9 @@ namespace UnrealGameSync
 			{
 				options |= WorkspaceUpdateOptions.IncludeAllProjectsInSolution;
 			}
-			if (workspaceSettings.Filter.EngineProgramsInSln ?? globalSettings.Filter.EngineProgramsInSln ?? false)
+			if (workspaceSettings.Filter.UprojectSpecificSln ?? globalSettings.Filter.UprojectSpecificSln ?? false)
 			{
-				options |= WorkspaceUpdateOptions.IncludeEngineProgramsInSolution;
+				options |= WorkspaceUpdateOptions.UprojectSpecificSolution;
 			}
 			return options;
 		}
@@ -1268,20 +1268,12 @@ namespace UnrealGameSync
 						{
 							commandLine.AppendFormat(" -Project=\"{0}\"", project.LocalFileName);
 
-							// Game specific solutions are only valid if a Source folder exists
-							if (DirectoryReference.Exists(DirectoryReference.Combine(project.LocalFileName.Directory, "Source")))
+							// Uproject specific solutions are only valid if a Source folder exists
+							if (Context.Options.HasFlag(WorkspaceUpdateOptions.UprojectSpecificSolution) && DirectoryReference.Exists(DirectoryReference.Combine(project.LocalFileName.Directory, "Source")))
 							{
 								commandLine.Append(" -Game");
 							}
 						}
-					}
-					if (Context.Options.HasFlag(WorkspaceUpdateOptions.IncludeEngineProgramsInSolution))
-					{
-						commandLine.Append(" -Programs");
-					}
-					else
-					{
-						commandLine.Append(" -NoPrograms");
 					}
 					commandLine.Append(" -progress");
 					logger.LogInformation("Generating project files...");
