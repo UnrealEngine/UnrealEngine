@@ -47,12 +47,16 @@ FMovieSceneEvaluationRange::FMovieSceneEvaluationRange(TRange<FFrameTime> InRang
 {
 }
 
-FMovieSceneEvaluationRange::FMovieSceneEvaluationRange(FFrameTime InCurrentTime, FFrameTime InPreviousTime, FFrameRate InFrameRate, bool bInclusivePreviousTime)
+FMovieSceneEvaluationRange::FMovieSceneEvaluationRange(FFrameTime InCurrentTime, FFrameTime InPreviousTime, FFrameRate InFrameRate, bool bInclusivePreviousTime, EPlayDirection PreferredDirection)
 	: EvaluationRange(CalculateEvaluationRange(InCurrentTime, InPreviousTime, bInclusivePreviousTime))
 	, CurrentFrameRate(InFrameRate)
-	, Direction((InCurrentTime - InPreviousTime >= FFrameTime()) ? EPlayDirection::Forwards : EPlayDirection::Backwards)
 	, TimeOverride(TNumericLimits<int32>::Lowest())
 {
+	const FFrameTime ZeroTime;
+	const FFrameTime RangeLength = (InCurrentTime - InPreviousTime);
+	Direction = (RangeLength > ZeroTime) ? EPlayDirection::Forwards :
+		((RangeLength < ZeroTime) ? EPlayDirection::Backwards :
+		 PreferredDirection);
 }
 
 void FMovieSceneEvaluationRange::ResetRange(const TRange<FFrameTime>& NewRange)
@@ -219,7 +223,7 @@ FMovieSceneEvaluationRange FMovieScenePlaybackPosition::GetCurrentPositionAsRang
 	return FMovieSceneEvaluationRange(OutputPosition, OutputRate);
 }
 
-FMovieSceneEvaluationRange FMovieScenePlaybackPosition::JumpTo(FFrameTime InputPosition)
+FMovieSceneEvaluationRange FMovieScenePlaybackPosition::JumpTo(FFrameTime InputPosition, EPlayDirection PreferredDirection)
 {
 	CheckInvariants();
 
@@ -237,11 +241,11 @@ FMovieSceneEvaluationRange FMovieScenePlaybackPosition::JumpTo(FFrameTime InputP
 	// Convert to output time-base
 	FFrameTime OutputPosition = ConvertFrameTime(InputPosition, InputRate, OutputRate);
 
-	LastRange = FMovieSceneEvaluationRange(TRange<FFrameTime>(OutputPosition), OutputRate, EPlayDirection::Forwards);
+	LastRange = FMovieSceneEvaluationRange(TRange<FFrameTime>(OutputPosition), OutputRate, PreferredDirection);
 	return LastRange.GetValue();
 }
 
-FMovieSceneEvaluationRange FMovieScenePlaybackPosition::PlayTo(FFrameTime InputPosition)
+FMovieSceneEvaluationRange FMovieScenePlaybackPosition::PlayTo(FFrameTime InputPosition, EPlayDirection PreferredDirection)
 {
 	CheckInvariants();
 
@@ -256,7 +260,7 @@ FMovieSceneEvaluationRange FMovieScenePlaybackPosition::PlayTo(FFrameTime InputP
 	FFrameTime OutputEvalPositionFrom = ConvertFrameTime(InputEvalPositionFrom, InputRate, OutputRate);
 	FFrameTime OutputEvalPositionTo   = ConvertFrameTime(InputPosition, InputRate, OutputRate);
 
-	LastRange = FMovieSceneEvaluationRange(OutputEvalPositionTo, OutputEvalPositionFrom, OutputRate, !PreviousPlayEvalPosition.IsSet());
+	LastRange = FMovieSceneEvaluationRange(OutputEvalPositionTo, OutputEvalPositionFrom, OutputRate, !PreviousPlayEvalPosition.IsSet(), PreferredDirection);
 
 	// Assign the cached input values
 	CurrentPosition          = InputPosition;

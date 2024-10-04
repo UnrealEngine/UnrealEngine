@@ -44,7 +44,7 @@ struct FMovieSceneEvaluationRange
 	/**
 	 * Construct this range from 2 times, and whether the range should include the previous time or not
 	 */
-	MOVIESCENE_API FMovieSceneEvaluationRange(FFrameTime InCurrentTime, FFrameTime InPreviousTime, FFrameRate InFrameRate, bool bInclusivePreviousTime = false);
+	MOVIESCENE_API FMovieSceneEvaluationRange(FFrameTime InCurrentTime, FFrameTime InPreviousTime, FFrameRate InFrameRate, bool bInclusivePreviousTime = false, EPlayDirection PreferredDirection = EPlayDirection::Forwards);
 
 	/**
 	 * Convert a frame time range to a frame number range comprising all the frame numbers traversed in the range
@@ -547,7 +547,7 @@ public:
 	 * @param NewPosition         The new frame time to set, in InputRate space
 	 * @return A range encompassing only the specified time, in OutputRate space.
 	 */
-	MOVIESCENE_API FMovieSceneEvaluationRange JumpTo(FFrameTime NewPosition);
+	MOVIESCENE_API FMovieSceneEvaluationRange JumpTo(FFrameTime NewPosition, EPlayDirection PreferredDirection = EPlayDirection::Forwards);
 
 	/**
 	 * Play from the previously evaluated play time, to the specified time
@@ -555,7 +555,7 @@ public:
 	 * @param NewPosition         The new frame time to set, in InputRate space
 	 * @return An evaluation range from the previously evaluated time to the specified time, in OutputRate space.
 	 */
-	MOVIESCENE_API FMovieSceneEvaluationRange PlayTo(FFrameTime NewPosition);
+	MOVIESCENE_API FMovieSceneEvaluationRange PlayTo(FFrameTime NewPosition, EPlayDirection PreferredDirection = EPlayDirection::Forwards);
 
 	/**
 	 * Get a range that encompasses the last evaluated range in OutputRate space.

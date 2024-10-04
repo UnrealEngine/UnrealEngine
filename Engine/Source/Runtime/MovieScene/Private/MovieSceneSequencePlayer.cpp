@@ -373,7 +373,8 @@ void UMovieSceneSequencePlayer::PlayInternal()
 
 		if (!PlayPosition.GetLastPlayEvalPostition().IsSet() || PlayPosition.GetLastPlayEvalPostition() != PlayPosition.GetCurrentPosition())
 		{
-			UpdateMovieSceneInstance(PlayPosition.PlayTo(PlayPosition.GetCurrentPosition()), EMovieScenePlayerStatus::Playing);
+			EPlayDirection PreferredDirection = bReversePlayback ? EPlayDirection::Backwards : EPlayDirection::Forwards;
+			UpdateMovieSceneInstance(PlayPosition.PlayTo(PlayPosition.GetCurrentPosition(), PreferredDirection), EMovieScenePlayerStatus::Playing);
 		}
 
 		RunLatentActions();
@@ -1164,14 +1165,15 @@ EMovieScenePlayerStatus::Type UpdateMethodToStatus(EUpdatePositionMethod Method)
 	}
 }
 
-FMovieSceneEvaluationRange UpdatePlayPosition(FMovieScenePlaybackPosition& InOutPlayPosition, FFrameTime NewTime, EUpdatePositionMethod Method)
+FMovieSceneEvaluationRange UpdatePlayPosition(FMovieScenePlaybackPosition& InOutPlayPosition, FFrameTime NewTime, EUpdatePositionMethod Method, bool bPreferReversePlayback)
 {
+	EPlayDirection PreferredDirection = bPreferReversePlayback ? EPlayDirection::Backwards : EPlayDirection::Forwards;
 	if (Method == EUpdatePositionMethod::Play)
 	{
-		return InOutPlayPosition.PlayTo(NewTime);
+		return InOutPlayPosition.PlayTo(NewTime, PreferredDirection);
 	}
 
-	return InOutPlayPosition.JumpTo(NewTime);
+	return InOutPlayPosition.JumpTo(NewTime, PreferredDirection);
 }
 
 void UMovieSceneSequencePlayer::UpdateTimeCursorPosition_Internal(FFrameTime NewPosition, EUpdatePositionMethod Method, bool bHasJumpedOverride)
@@ -1294,7 +1296,7 @@ void UMovieSceneSequencePlayer::UpdateTimeCursorPosition_Internal(FFrameTime New
 			// Clamp the position to the duration
 			NewPosition = FMath::Clamp(NewPosition, FFrameTime(StartTime), GetLastValidTime());
 
-			FMovieSceneEvaluationRange Range = UpdatePlayPosition(PlayPosition, NewPosition, Method);
+			FMovieSceneEvaluationRange Range = UpdatePlayPosition(PlayPosition, NewPosition, Method, bReversePlayback);
 			UpdateMovieSceneInstance(Range, StatusOverride);
 
 			// We have authority to finish playback if:
@@ -1334,7 +1336,7 @@ void UMovieSceneSequencePlayer::UpdateTimeCursorPosition_Internal(FFrameTime New
 		// If the desired evaluation will take us past where we want to go we need to use a clipped range provided by the PauseRange, otherwise use the normal one.
 		FMovieSceneEvaluationRange Range = PauseRange.IsSet() 
 			? FMovieSceneEvaluationRange(PauseRange.GetValue(), PlayPosition.GetOutputRate(), bReversePlayback ? EPlayDirection::Backwards : EPlayDirection::Forwards)
-			: UpdatePlayPosition(PlayPosition, NewPosition, Method);
+			: UpdatePlayPosition(PlayPosition, NewPosition, Method, bReversePlayback);
 
 		UMovieSceneSequence* MovieSceneSequence = RootTemplateInstance.GetSequence(MovieSceneSequenceID::Root);
 		const bool bIsSequenceBlocking = MovieSceneSequence ? EnumHasAnyFlags(MovieSceneSequence->GetFlags(), EMovieSceneSequenceFlags::BlockingEvaluation) : false;
@@ -1991,7 +1993,7 @@ void UMovieSceneSequencePlayer::PostNetReceive()
 			else if (Status == EMovieScenePlayerStatus::Stopped)
 			{
 				// Both client and server are stopped so just update our (client) position to match the server's.
-				UpdatePlayPosition(PlayPosition, NetSyncProps.LastKnownPosition, EUpdatePositionMethod::Jump);
+				UpdatePlayPosition(PlayPosition, NetSyncProps.LastKnownPosition, EUpdatePositionMethod::Jump, bReversePlayback);
 				TimeController->Reset(GetCurrentTime());
 			}
 
