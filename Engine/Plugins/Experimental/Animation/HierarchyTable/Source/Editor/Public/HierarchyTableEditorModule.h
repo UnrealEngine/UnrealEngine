@@ -13,12 +13,20 @@ public:
 	
 	virtual void ShutdownModule() override;
 
-	void HIERARCHYTABLEEDITOR_API RegisterTableType(const UScriptStruct* HierarchyTableType, const UHierarchyTableTypeHandler_Base* Handler);
+	HIERARCHYTABLEEDITOR_API void RegisterTableType(const UScriptStruct* TableType, const UHierarchyTable_TableTypeHandler* Handler);
 
-	void HIERARCHYTABLEEDITOR_API UnregisterTableType(const UScriptStruct* HierarchyTableType);
+	HIERARCHYTABLEEDITOR_API void UnregisterTableType(const UScriptStruct* TableType);
 
-	const UHierarchyTableTypeHandler_Base* FindHandler(const UScriptStruct* HierarchyTableType) const;
+	HIERARCHYTABLEEDITOR_API const UHierarchyTable_TableTypeHandler*  FindTableHandler(const UScriptStruct* TableType) const;
+
+	HIERARCHYTABLEEDITOR_API void RegisterElementType(const UScriptStruct* ElementType, const UHierarchyTable_ElementTypeHandler* Handler);
+
+	HIERARCHYTABLEEDITOR_API void UnregisterElementType(const UScriptStruct* ElementType);
+
+	HIERARCHYTABLEEDITOR_API const UHierarchyTable_ElementTypeHandler* FindElementHandler(const UScriptStruct* ElementType) const;
 
 private:
-	TMap<const UScriptStruct*, const UHierarchyTableTypeHandler_Base*> Handlers;
+	TMap<const UScriptStruct*, const UHierarchyTable_TableTypeHandler*> TableHandlers;
+
+	TMap<const UScriptStruct*, const UHierarchyTable_ElementTypeHandler*> ElementHandlers;
 };

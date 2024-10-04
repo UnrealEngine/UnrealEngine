@@ -59,7 +59,7 @@ bool FTypedElementWidgetConstructor_Override::FinalizeWidget(
 	UHierarchyTable* HierarchyTable = OverrideColumn->OwnerTable;
 	const int32 EntryIndex = OverrideColumn->OwnerEntryIndex;
 
-	const bool bHasParent = HierarchyTable->TableData[EntryIndex].HasParent();
+	const bool bHasParent = HierarchyTable->GetTableEntry(EntryIndex)->HasParent();
 
 	TSharedRef<SWidget> NewWidget = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
@@ -72,7 +72,7 @@ bool FTypedElementWidgetConstructor_Override::FinalizeWidget(
 				{
 					const FScopedTransaction Transaction(LOCTEXT("ToggleOverride", "Toggle Override"));
 					HierarchyTable->Modify();
-					HierarchyTable->TableData[EntryIndex].ToggleOverridden();
+					HierarchyTable->GetMutableTableEntry(EntryIndex)->ToggleOverridden();
 					return FReply::Handled();
 				})
 			.ContentPadding(0.0f)
@@ -80,10 +80,10 @@ bool FTypedElementWidgetConstructor_Override::FinalizeWidget(
 					SNew(SImage)
 					.Image_Lambda([HierarchyTable, EntryIndex]()
 						{
-							const FHierarchyTableEntryData& EntryData = HierarchyTable->TableData[EntryIndex];
-							const bool bHasOverriddenChildren = EntryData.HasOverriddenChildren();
+							const FHierarchyTableEntryData* const EntryData = HierarchyTable->GetTableEntry(EntryIndex);
+							const bool bHasOverriddenChildren = EntryData->HasOverriddenChildren();
 
-							if (EntryData.IsOverridden())
+							if (EntryData->IsOverridden())
 							{
 								if (bHasOverriddenChildren)
 								{

@@ -18,7 +18,8 @@ public class HierarchyTableBuiltinEditor : ModuleRules
 			"HierarchyTableRuntime",
 			"HierarchyTableEditor",
 			"HierarchyTableBuiltinRuntime",
-			"TypedElementFramework" // TODO: Remove
+			"TypedElementFramework", // TODO: Remove
+			"ToolMenus"
 		);
 	}
 }

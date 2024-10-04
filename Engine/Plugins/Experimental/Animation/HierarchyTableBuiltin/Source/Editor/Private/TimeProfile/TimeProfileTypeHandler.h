@@ -7,7 +7,7 @@
 #include "TimeProfileTypeHandler.generated.h"
 
 UCLASS()
-class UHierarchyTableTypeHandler_Time final : public UHierarchyTableTypeHandler_Base
+class UHierarchyTable_ElementTypeHandler_Time final : public UHierarchyTable_ElementTypeHandler
 {
 	GENERATED_BODY()
 

@@ -7,11 +7,11 @@
 #include "HierarchyTableTypeMask.generated.h"
 
 USTRUCT()
-struct FHierarchyTableType_Mask final : public FHierarchyTableType
+struct FHierarchyTable_ElementType_Mask final : public FHierarchyTable_ElementType
 {
 	GENERATED_BODY()
 
-	FHierarchyTableType_Mask()
+	FHierarchyTable_ElementType_Mask()
 		: Value(0.0f)
 	{
 	}

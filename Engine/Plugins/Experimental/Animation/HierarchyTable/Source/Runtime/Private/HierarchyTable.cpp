@@ -5,26 +5,7 @@
 #include "ReferenceSkeleton.h"
 
 UHierarchyTable::UHierarchyTable()
-{}
-
-void UHierarchyTable::InitializeTable(FInstancedStruct DefaultEntry)
 {
-	check(Skeleton);
-	check(TableData.Num() == 0);
-
-	FReferenceSkeleton RefSkeleton = Skeleton->GetReferenceSkeleton();
-
-	for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetNum(); ++BoneIndex)
-	{
-		FHierarchyTableEntryData EntryData;
-		EntryData.Parent = RefSkeleton.GetParentIndex(BoneIndex);
-		EntryData.Identifier = RefSkeleton.GetBoneName(BoneIndex);
-		EntryData.EntryType = EHierarchyTableEntryType::Bone;
-		EntryData.Payload = BoneIndex == 0 ? DefaultEntry : TOptional<FInstancedStruct>();
-		EntryData.OwnerTable = this;
-
-		TableData.Add(EntryData);
-	}
 }
 
 bool FHierarchyTableEntryData::HasOverriddenChildren() const
@@ -68,17 +49,17 @@ const FInstancedStruct* FHierarchyTableEntryData::GetActualValue() const
 	return IsOverridden() ? Payload.GetPtrOrNull() : GetFromClosestAncestor();
 }
 
-const FHierarchyTableEntryData* FHierarchyTableEntryData::GetClosestAncestor()
+const FHierarchyTableEntryData* FHierarchyTableEntryData::GetClosestAncestor() const
 {
-	return IsOverridden() ? this : OwnerTable->TableData[Parent].GetClosestAncestor();
+	return IsOverridden() ? this : OwnerTable->GetTableEntry(Parent)->GetClosestAncestor();
 }
 
 const FInstancedStruct* FHierarchyTableEntryData::GetFromClosestAncestor() const
 {
 	check(Parent != INDEX_NONE);
 
-	const FHierarchyTableEntryData& ParentEntry = OwnerTable->TableData[Parent];
-	return ParentEntry.GetActualValue();
+	const FHierarchyTableEntryData* const ParentEntry = OwnerTable->GetTableEntry(Parent);
+	return ParentEntry->GetActualValue();
 }
 
 TArray<const FHierarchyTableEntryData*> UHierarchyTable::GetChildren(const FHierarchyTableEntryData& Parent) const
@@ -114,10 +95,41 @@ bool UHierarchyTable::HasIdentifier(const FName Identifier) const
 		});
 }
 
-FHierarchyTableEntryData* UHierarchyTable::FindEntry(const FName EntryIdentifier, const EHierarchyTableEntryType EntryType)
+int32 UHierarchyTable::AddEntry(const FHierarchyTableEntryData& Entry)
 {
-	return TableData.FindByPredicate([EntryIdentifier, EntryType](const FHierarchyTableEntryData& Entry)
-		{
-			return Entry.Identifier == EntryIdentifier && Entry.EntryType == EntryType;
-		});
+	const int32 EntryIndex = TableData.Add(Entry);
+#if WITH_EDITOR
+	OnEntryAdded.Broadcast(EntryIndex);
+#endif //WITH_EDITOR
+	return EntryIndex;
+}
+
+#if WITH_EDITOR
+FDelegateHandle UHierarchyTable::RegisterOnEntryAdded(const FOnEntryAdded::FDelegate& Delegate)
+{
+	return OnEntryAdded.Add(Delegate);
+}
+
+bool UHierarchyTable::UnregisterOnEntryAdded(const FDelegateHandle& Handle)
+{
+	return OnEntryAdded.Remove(Handle);
+}
+
+const FHierarchyTableEntryData* const UHierarchyTable::GetTableEntry(const int32 EntryIndex) const
+{
+	if (TableData.IsValidIndex(EntryIndex))
+	{
+		return &TableData[EntryIndex];
+	}
+	return nullptr;
+}
+#endif //WITH_EDITOR
+
+FHierarchyTableEntryData* const UHierarchyTable::GetMutableTableEntry(const int32 EntryIndex)
+{
+	if (TableData.IsValidIndex(EntryIndex))
+	{
+		return &TableData[EntryIndex];
+	}
+	return nullptr;
 }

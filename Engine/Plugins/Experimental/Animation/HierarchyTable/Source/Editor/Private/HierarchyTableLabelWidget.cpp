@@ -5,12 +5,13 @@
 #include "HierarchyTable/Columns/OverrideColumn.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
-#include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 #include "HierarchyTable.h"
+#include "HierarchyTableEditorModule.h"
+#include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "HierarchyTableLabelWidget"
 
@@ -41,60 +42,22 @@ TSharedPtr<SWidget> FHierarchyTableLabelWidgetConstructor::CreateWidget(
 	const UE::Editor::DataStorage::FMetaDataView& Arguments)
 {
 	using namespace UE::Editor::DataStorage;
-	if(DataStorage->IsRowAvailable(TargetRow))
+
+	if (DataStorage->IsRowAvailable(TargetRow))
 	{
-		FAttributeBinder Binder(TargetRow, DataStorage);
-
 		FTypedElementOverrideColumn* OverrideColumn = DataStorage->GetColumn<FTypedElementOverrideColumn>(TargetRow);
-		const FHierarchyTableEntryData& EntryData = OverrideColumn->OwnerTable->TableData[OverrideColumn->OwnerEntryIndex];
 
-		const FSlateBrush* LabelIcon = nullptr;
-		FSlateColor LabelIconColor = FSlateColor::UseForeground();
+		FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
+		const UHierarchyTable_TableTypeHandler* TableHandler = HierarchyTableModule.FindTableHandler(OverrideColumn->OwnerTable->TableMetadata.GetScriptStruct());
+		check(TableHandler);
 
-		switch (EntryData.EntryType)
-		{
-			case EHierarchyTableEntryType::Bone:
-				LabelIcon = FAppStyle::GetBrush("SkeletonTree.Bone");
-				break;
-			case EHierarchyTableEntryType::Curve:
-				LabelIcon = FAppStyle::GetBrush("AnimGraph.Attribute.Curves.Icon");
-				LabelIconColor = FAppStyle::GetSlateColor("AnimGraph.Attribute.Curves.Color");
-				break;
-			case EHierarchyTableEntryType::Attribute:
-				LabelIcon = FAppStyle::GetBrush("AnimGraph.Attribute.Attributes.Icon");
-				LabelIconColor = FAppStyle::GetSlateColor("AnimGraph.Attribute.Attributes.Color");
-				break;
-		}
-
-		return SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-				.AutoWidth()
-			[
-				SNew(SImage)
-					.Image(LabelIcon)
-					.ColorAndOpacity(LabelIconColor)
-			]
-			+SHorizontalBox::Slot()
-				.AutoWidth()
-			[
-				SNew(SSpacer)
-					.Size(FVector2D(5.0f, 0.0f))
-			]
-			+SHorizontalBox::Slot()
-				.FillWidth(1.0f)
-			[
-				SNew(STextBlock)
-					.Text(Binder.BindText(&FTypedElementLabelColumn::Label))
-					.ToolTipText(Binder.BindText(&FTypedElementLabelColumn::Label))
-			];
+		return TableHandler->CreateLabelWidget(OverrideColumn->OwnerTable, OverrideColumn->OwnerEntryIndex);
 	}
 	else
 	{
 		return SNew(STextBlock)
 			.Text(LOCTEXT("MissingRowReferenceColumn", "Unable to retrieve row reference."));
 	}
-	
-	
 }
 
 #undef LOCTEXT_NAMESPACE

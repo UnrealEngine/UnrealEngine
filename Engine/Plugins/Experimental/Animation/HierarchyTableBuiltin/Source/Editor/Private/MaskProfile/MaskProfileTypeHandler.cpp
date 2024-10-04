@@ -4,17 +4,17 @@
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "MaskProfile/MaskProfileProxyColumn.h"
 
-FInstancedStruct UHierarchyTableTypeHandler_Mask::GetDefaultEntry() const
+FInstancedStruct UHierarchyTable_ElementTypeHandler_Mask::GetDefaultEntry() const
 {
 	FInstancedStruct NewEntry;
-	NewEntry.InitializeAs(FHierarchyTableType_Mask::StaticStruct());
-	FHierarchyTableType_Mask& NewEntryRef = NewEntry.GetMutable<FHierarchyTableType_Mask>();
+	NewEntry.InitializeAs(FHierarchyTable_ElementType_Mask::StaticStruct());
+	FHierarchyTable_ElementType_Mask& NewEntryRef = NewEntry.GetMutable<FHierarchyTable_ElementType_Mask>();
 	NewEntryRef.Value = 1.0f;
 
 	return NewEntry;
 }
 
-TArray<UScriptStruct*> UHierarchyTableTypeHandler_Mask::GetColumns() const
+TArray<UScriptStruct*> UHierarchyTable_ElementTypeHandler_Mask::GetColumns() const
 {
 	return { FHierarchyTableMaskColumn_Value::StaticStruct() };
 }

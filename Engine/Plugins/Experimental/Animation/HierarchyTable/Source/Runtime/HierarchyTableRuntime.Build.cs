@@ -11,8 +11,7 @@ public class HierarchyTableRuntime : ModuleRules
 			{
 				"Core",
 				"CoreUObject",
-				"Engine",
-				"AnimationCore"
+				"Engine"
 			}
 		);
 

@@ -42,10 +42,10 @@ FString UAnimGraphNode_BlendProfileLayeredBlend::GetNodeCategory() const
 
 void UAnimGraphNode_BlendProfileLayeredBlend::PreloadRequiredAssets()
 {
-	TObjectPtr<UHierarchyTable> BlendMask = Node.BlendMask;
-	if (BlendMask)
+	TObjectPtr<UHierarchyTable> MaskTable = Node.MaskTable;
+	if (MaskTable)
 	{
-		PreloadObject(BlendMask);
+		PreloadObject(MaskTable);
 	}
 
 	Super::PreloadRequiredAssets();
@@ -57,16 +57,16 @@ void UAnimGraphNode_BlendProfileLayeredBlend::ValidateAnimNodeDuringCompilation(
 
 	bool bCompilationError = false;
 
-	const TObjectPtr<UHierarchyTable> BlendMask = Node.BlendMask;
+	const TObjectPtr<UHierarchyTable> MaskTable = Node.MaskTable;
 
-	if (BlendMask == nullptr)
+	if (MaskTable == nullptr)
 	{
-		MessageLog.Error(*LOCTEXT("InvalidMask", "@@ has a null blend profile.").ToString(), this, BlendMask);
+		MessageLog.Error(*LOCTEXT("InvalidMask", "@@ has a null mask table.").ToString(), this, MaskTable);
 		bCompilationError = true;
 	}
-	else if (BlendMask->TableType != FHierarchyTableType_Mask::StaticStruct())
+	else if (MaskTable->ElementType != FHierarchyTable_ElementType_Mask::StaticStruct())
 	{
-		MessageLog.Error(*LOCTEXT("InvalidMaskType", "@@ has a null blend profile that is not a mask type.").ToString(), this, BlendMask);
+		MessageLog.Error(*LOCTEXT("InvalidMaskType", "@@ has a null mask table that is not a mask type.").ToString(), this, MaskTable);
 		bCompilationError = true;
 	}
 

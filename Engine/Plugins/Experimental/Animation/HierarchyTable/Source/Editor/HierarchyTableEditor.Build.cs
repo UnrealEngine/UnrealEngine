@@ -8,7 +8,6 @@ public class HierarchyTableEditor : ModuleRules
 	public HierarchyTableEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PrivateDependencyModuleNames.AddAll(
-			"AnimGraph",
 			"AssetDefinition",
 			"Core",
 			"CoreUObject",
@@ -22,7 +21,6 @@ public class HierarchyTableEditor : ModuleRules
 			"TypedElementFramework",
 			"SceneOutliner",
 			"ToolMenus",
-			"Persona",
 			"TedsTableViewer"
 		);
 	}

@@ -6,8 +6,9 @@
 #include "HierarchyTable.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Elements/Common/TypedElementHandles.h"
+#include "IHierarchyTableEditor.h"
 
-class FHierarchyTableEditorToolkit : public FAssetEditorToolkit
+class FHierarchyTableEditorToolkit : public FAssetEditorToolkit, public IHierarchyTableEditor
 {
 public:
 	void InitEditor(const TArray<UObject*>& InObjects);
@@ -23,8 +24,12 @@ public:
 
 	void ExtendToolbar();
 
+	// Begin IHierarchyTableEditor
+	virtual int32 GetSelectedEntryIndex() const;
+	// End IHierarchyTableEditor
+
 private:
-	void AddEntry(const FName Identifier, const EHierarchyTableEntryType EntryType);
+	void HandleOnEntryAdded(const int32 EntryIndex);
 
 	TSharedRef<SWidget> CreateTedsOutliner();
 
@@ -35,4 +40,6 @@ private:
 	UE::Editor::DataStorage::QueryHandle InitialColumnQuery;
 
 	TSharedPtr<class ISceneOutliner> TedsOutlinerPtr;
+
+	FDelegateHandle OnEntryAddedHandle;
 };

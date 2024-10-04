@@ -11,6 +11,7 @@
 #include "Animation/AttributeTypes.h"
 #include "Animation/IAttributeBlendOperator.h"
 #include "Hash/CityHash.h"
+#include "SkeletonHierarchyTableType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_BlendProfileLayeredBlend)
 
@@ -52,11 +53,11 @@ void FAnimNode_BlendProfileLayeredBlend::UpdateCachedBoneData(const FBoneContain
 		CachedCurveMaskWeights.Empty();
 		//CachedAttributeMaskWeights.Empty();
 
-		for (const FHierarchyTableEntryData& Entry : BlendMask->TableData)
+		for (const FHierarchyTableEntryData& Entry : MaskTable->GetTableData())
 		{
-			if (Entry.EntryType == EHierarchyTableEntryType::Curve)
+			if (Entry.TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>().EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Curve)
 			{
-				const float EntryWeight = Entry.GetValue<FHierarchyTableType_Mask>()->Value;
+				const float EntryWeight = Entry.GetValue<FHierarchyTable_ElementType_Mask>()->Value;
 				CachedCurveMaskWeights.Add<UE::Anim::FCurveElement>({ Entry.Identifier, EntryWeight });
 			}
 			/*
@@ -307,17 +308,20 @@ void FAnimNode_BlendProfileLayeredBlend::CreateMaskWeights(const USkeleton* Skel
 	PerBoneBlendWeights.Reset(NumBones);
 	PerBoneBlendWeights.AddZeroed(NumBones);
 
-	check(BlendMask->Skeleton == Skeleton && BlendMask->TableType == FHierarchyTableType_Mask::StaticStruct());
+	check(MaskTable->TableMetadata.GetScriptStruct() == FHierarchyTable_TableType_Skeleton::StaticStruct());
+	check(MaskTable->ElementType == FHierarchyTable_ElementType_Mask::StaticStruct());
 
-	for (int32 EntryIndex = 0; EntryIndex < BlendMask->TableData.Num(); ++EntryIndex)
+	const FHierarchyTable_TableType_Skeleton& SkeletonMetadata = MaskTable->TableMetadata.Get<FHierarchyTable_TableType_Skeleton>();
+
+	for (int32 EntryIndex = 0; EntryIndex < MaskTable->GetTableData().Num(); ++EntryIndex)
 	{
-		const FHierarchyTableEntryData& EntryData = BlendMask->TableData[EntryIndex];
-		if (EntryData.EntryType != EHierarchyTableEntryType::Bone)
+		const FHierarchyTableEntryData* const EntryData = MaskTable->GetTableEntry(EntryIndex);
+		if (EntryData->TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>().EntryType != ESkeletonHierarchyTable_TablePayloadEntryType::Bone)
 		{
 			break;
 		}
 
-		const FHierarchyTableType_Mask* MaskValue = EntryData.GetValue<FHierarchyTableType_Mask>();
+		const FHierarchyTable_ElementType_Mask* MaskValue = EntryData->GetValue<FHierarchyTable_ElementType_Mask>();
 		check(MaskValue);
 			
 		PerBoneBlendWeights[EntryIndex] = MaskValue->Value;

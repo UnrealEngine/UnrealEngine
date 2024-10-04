@@ -7,7 +7,7 @@
 #include "MaskProfileTypeHandler.generated.h"
 
 UCLASS()
-class UHierarchyTableTypeHandler_Mask final : public UHierarchyTableTypeHandler_Base
+class UHierarchyTable_ElementTypeHandler_Mask final : public UHierarchyTable_ElementTypeHandler
 {
 	GENERATED_BODY()
 

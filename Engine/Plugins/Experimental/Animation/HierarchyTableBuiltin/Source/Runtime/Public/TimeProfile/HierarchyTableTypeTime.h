@@ -7,11 +7,11 @@
 #include "HierarchyTableTypeTime.generated.h"
 
 USTRUCT()
-struct FHierarchyTableType_Time final : public FHierarchyTableType
+struct FHierarchyTable_ElementType_Time final : public FHierarchyTable_ElementType
 {
 	GENERATED_BODY()
 
-	FHierarchyTableType_Time()
+	FHierarchyTable_ElementType_Time()
 		: StartTime(0.0f)
 		, EndTime(0.0f)
 		, TimeFactor(0.0f)

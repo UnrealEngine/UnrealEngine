@@ -26,10 +26,10 @@ public:
 	FPoseLink BlendPose;
 
 	/**
-	 * The blend mask to use to control layering of the pose, curves, and attributes
+	 * The mask hierarchy table to use to control layering of the pose, curves, and attributes
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Config)
-	TObjectPtr<UHierarchyTable> BlendMask;
+	TObjectPtr<UHierarchyTable> MaskTable;
 
 protected:
 	// Per-bone weights for the skeleton. Serialized as these are only relative to the skeleton, but can potentially

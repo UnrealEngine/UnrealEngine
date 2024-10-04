@@ -7,12 +7,16 @@
 #include "MaskProfile/MaskProfileTypeHandler.h"
 #include "Modules/ModuleManager.h"
 #include "HierarchyTableEditorModule.h"
+#include "SkeletonHierarchyTableType.h"
+#include "SkeletonHierarchyTableTypeHandler.h"
 
 void FHierarchyTableBuiltinEditorModule::StartupModule()
 {
 	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::LoadModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-	HierarchyTableModule.RegisterTableType(FHierarchyTableType_Mask::StaticStruct(), GetDefault<UHierarchyTableTypeHandler_Mask>());
-	HierarchyTableModule.RegisterTableType(FHierarchyTableType_Time::StaticStruct(), GetDefault<UHierarchyTableTypeHandler_Time>());
+	HierarchyTableModule.RegisterElementType(FHierarchyTable_ElementType_Mask::StaticStruct(), GetDefault<UHierarchyTable_ElementTypeHandler_Mask>());
+	HierarchyTableModule.RegisterElementType(FHierarchyTable_ElementType_Time::StaticStruct(), GetDefault<UHierarchyTable_ElementTypeHandler_Time>());
+
+	HierarchyTableModule.RegisterTableType(FHierarchyTable_TableType_Skeleton::StaticStruct(), GetDefault<UHierarchyTable_TableTypeHandler_Skeleton>());
 }
 
 void FHierarchyTableBuiltinEditorModule::ShutdownModule()
@@ -20,8 +24,10 @@ void FHierarchyTableBuiltinEditorModule::ShutdownModule()
 	if (FModuleManager::Get().IsModuleLoaded("HierarchyTableEditor"))
 	{
 		FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-		HierarchyTableModule.UnregisterTableType(FHierarchyTableType_Mask::StaticStruct());
-		HierarchyTableModule.UnregisterTableType(FHierarchyTableType_Time::StaticStruct());
+		HierarchyTableModule.UnregisterElementType(FHierarchyTable_ElementType_Mask::StaticStruct());
+		HierarchyTableModule.UnregisterElementType(FHierarchyTable_ElementType_Time::StaticStruct());
+
+		HierarchyTableModule.UnregisterTableType(FHierarchyTable_TableType_Skeleton::StaticStruct());
 	}
 }
 

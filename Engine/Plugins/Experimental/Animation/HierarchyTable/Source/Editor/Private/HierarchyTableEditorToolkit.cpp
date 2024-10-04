@@ -96,6 +96,8 @@ void FHierarchyTableEditorToolkit::OnClose()
 	{
 		DSI->RemoveRow(Row.Value);
 	}
+	
+	HierarchyTable->UnregisterOnEntryAdded(OnEntryAddedHandle);
 }
 
 void FHierarchyTableEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -116,14 +118,14 @@ TSharedRef<SWidget> FHierarchyTableEditorToolkit::CreateTedsOutliner()
 			.Text(INVTEXT("You need to enable the Typed Element Data Storage plugin to see the table viewer!"));
 	}
 
-	if (!ensure(HierarchyTable->TableType))
+	if (!ensure(HierarchyTable->ElementType))
 	{
 		return SNullWidget::NullWidget;
 	}
 
 	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-	const UHierarchyTableTypeHandler_Base* Handler = HierarchyTableModule.FindHandler(HierarchyTable->TableType);
-	if (!ensureMsgf(Handler, TEXT("Could not find handler for %s, have you forgotten to register it?"), *HierarchyTable->TableType->GetName()))
+	const UHierarchyTable_ElementTypeHandler* Handler = HierarchyTableModule.FindElementHandler(HierarchyTable->ElementType);
+	if (!ensureMsgf(Handler, TEXT("Could not find handler for %s, have you forgotten to register it?"), *HierarchyTable->ElementType->GetName()))
 	{
 		return SNullWidget::NullWidget;
 	}
@@ -164,9 +166,9 @@ TSharedRef<SWidget> FHierarchyTableEditorToolkit::CreateTedsOutliner()
 	
 	TArray<UScriptStruct*> BaseHierarchyTableTypeColumns = Handler->GetColumns();
 
-	for (int32 EntryIndex = 0; EntryIndex < HierarchyTable->TableData.Num(); ++EntryIndex)
+	for (int32 EntryIndex = 0; EntryIndex < HierarchyTable->GetTableData().Num(); ++EntryIndex)
 	{
-		FHierarchyTableEntryData* Entry = &HierarchyTable->TableData[EntryIndex];
+		const FHierarchyTableEntryData* const Entry = HierarchyTable->GetTableEntry(EntryIndex);
 
 		RowHandle Row = DSI->AddRow(Table);
 
@@ -194,140 +196,34 @@ TSharedRef<SWidget> FHierarchyTableEditorToolkit::CreateTedsOutliner()
 	TSharedRef<ISceneOutliner> TedsOutliner = TedsOutlinerModule.CreateTedsOutliner(InitOptions, Params, InitialColumnQuery);
 	TedsOutlinerPtr = TedsOutliner;
 
+	OnEntryAddedHandle = HierarchyTable->RegisterOnEntryAdded(UHierarchyTable::FOnEntryAdded::FDelegate::CreateRaw(this, &FHierarchyTableEditorToolkit::HandleOnEntryAdded));
+
 	return TedsOutliner;
 }
 
 void FHierarchyTableEditorToolkit::ExtendToolbar()
 {
+	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
+	const UHierarchyTable_TableTypeHandler* Handler = HierarchyTableModule.FindTableHandler(HierarchyTable->TableMetadata.GetScriptStruct());
+	if (!ensure(Handler))
+	{
+		return;
+	}
+
 	FToolMenuOwnerScoped OwnerScoped(this);
 
 	FName ParentName;
 	static const FName MenuName = GetToolMenuToolbarName(ParentName);
 
 	UToolMenu* ToolMenu = UToolMenus::Get()->ExtendMenu(MenuName);
-	const FToolMenuInsert SectionInsertLocation("Asset", EToolMenuInsertType::After);
-	{
-		FToolMenuSection& HierarchyTableSection = ToolMenu->AddSection("HierarchyTable", LOCTEXT("HierarchyTable_ToolbarLabel", "HierarchyTable"), SectionInsertLocation);
-
-		HierarchyTableSection.AddEntry(FToolMenuEntry::InitComboButton(
-			"AddCurve",
-			FUIAction(),
-			FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InSubMenu)
-				{
-					FToolUIAction Action;
-				    Action.ExecuteAction = FToolMenuExecuteAction::CreateLambda([this](const FToolMenuContext& Context)
-				    {
-						TSharedRef<STextEntryPopup> TextEntry = SNew(STextEntryPopup)
-							.Label(LOCTEXT("NewCurveEntryLabal", "Curve Name"))
-							.OnTextCommitted_Lambda([this](const FText& CommittedText, ETextCommit::Type CommitInfo)
-								{
-									AddEntry(FName(CommittedText.ToString()), EHierarchyTableEntryType::Curve);
-									FSlateApplication::Get().DismissAllMenus();
-								});
-
-						FSlateApplication& SlateApp = FSlateApplication::Get();
-						SlateApp.PushMenu(
-							SlateApp.GetInteractiveTopLevelWindows()[0],
-							FWidgetPath(),
-							TextEntry,
-							SlateApp.GetCursorPos(),
-							FPopupTransitionEffect::TypeInPopup);
-				    });
-
-				    FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
-					    FName("AddNewCurve"),
-					    LOCTEXT("AddNewCurve_Label", "Add New Curve"),
-					    LOCTEXT("AddNewCurve_Tooltip", "Add a new curve value"),
-					    FSlateIcon(),
-					    FToolUIActionChoice(Action),
-						EUserInterfaceActionType::Button);
-				
-				    InSubMenu->AddMenuEntry("AddNewCurve", Entry);
-
-					FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
-
-					InSubMenu->AddMenuEntry("ExistingCurveMenu", FToolMenuEntry::InitWidget(
-						"ExistingCurveMenu",
-						SNew(SVerticalBox)
-						+SVerticalBox::Slot()
-						.AutoHeight()
-						[
-							PersonaModule.CreateCurvePicker(HierarchyTable->Skeleton,
-								FOnCurvePicked::CreateLambda([this](const FName& InName)
-									{
-										AddEntry(InName, EHierarchyTableEntryType::Curve);
-										FSlateApplication::Get().DismissAllMenus();
-									}))
-						],
-						FText(),
-						true,
-						false,
-						true
-					));
-				}),
-			LOCTEXT("AddCurve_Label", "Add Curve"),
-			LOCTEXT("AddCurve_ToolTip", "Add a new curve to the hierarchy"),
-			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Plus")
-		));
-
-		HierarchyTableSection.AddEntry(FToolMenuEntry::InitComboButton(
-			"AddAttribute",
-			FUIAction(),
-			FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InSubMenu)
-				{
-					FToolUIAction Action;
-				    Action.ExecuteAction = FToolMenuExecuteAction::CreateLambda([this](const FToolMenuContext& Context)
-				    {
-						TSharedRef<STextEntryPopup> TextEntry = SNew(STextEntryPopup)
-							.Label(LOCTEXT("NewAttributeEntryLabal", "Attribute Name"))
-							.OnTextCommitted_Lambda([this](const FText& CommittedText, ETextCommit::Type CommitInfo)
-								{
-									AddEntry(FName(CommittedText.ToString()), EHierarchyTableEntryType::Attribute);
-									FSlateApplication::Get().DismissAllMenus();
-								});
-
-						FSlateApplication& SlateApp = FSlateApplication::Get();
-						SlateApp.PushMenu(
-							SlateApp.GetInteractiveTopLevelWindows()[0],
-							FWidgetPath(),
-							TextEntry,
-							SlateApp.GetCursorPos(),
-							FPopupTransitionEffect::TypeInPopup);
-				    });
-
-				    FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
-					    FName("AddNewAttribute"),
-					    LOCTEXT("AddNewAttribute_Label", "Add New Attribute"),
-					    LOCTEXT("AddNewAttribute_Tooltip", "Add a new attribute value"),
-					    FSlateIcon(),
-					    FToolUIActionChoice(Action),
-						EUserInterfaceActionType::Button);
-				
-				    InSubMenu->AddMenuEntry("AddNewAttribute", Entry);
-				}),
-			LOCTEXT("AddAttribute_Label", "Add Attribute"),
-			LOCTEXT("AddAttribute_ToolTip", "Add a new attribute to the hierarchy"),
-			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Plus")
-		));
-	}
+	Handler->ExtendToolbar(ToolMenu, HierarchyTable, this);
 }
 
-void FHierarchyTableEditorToolkit::AddEntry(const FName Identifier, const EHierarchyTableEntryType EntryType)
+int32 FHierarchyTableEditorToolkit::GetSelectedEntryIndex() const
 {
-	check(EntryType != EHierarchyTableEntryType::Bone);
-
-	if (HierarchyTable->HasIdentifier(Identifier))
-	{
-		// Avoid adding duplicate entries
-		return;
-	}
-
 	using namespace UE::Editor::DataStorage;
 	IEditorDataStorageProvider* DSI = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-	static TableHandle Table = DSI->FindTable(FName("Editor_HierarchyTableTable"));
-
-	int32 ParentIndex = 0; // root of hierarchy
-
+	
 	TArray<FSceneOutlinerTreeItemPtr> Selection = TedsOutlinerPtr->GetTree().GetSelectedItems();
 	if (Selection.Num() > 0)
 	{
@@ -335,21 +231,28 @@ void FHierarchyTableEditorToolkit::AddEntry(const FName Identifier, const EHiera
 		const UE::Editor::DataStorage::RowHandle ParentRowHandle = TedsItem->GetRowHandle();
 
 		const FTypedElementOverrideColumn* OverrideColumn = DSI->GetColumn<FTypedElementOverrideColumn>(ParentRowHandle);
-		ParentIndex = OverrideColumn->OwnerEntryIndex;
+		return OverrideColumn->OwnerEntryIndex;
 	}
 
-	FHierarchyTableEntryData EntryData;
+	return INDEX_NONE;
+}
+
+void FHierarchyTableEditorToolkit::HandleOnEntryAdded(const int32 EntryIndex)
+{
+	const FHierarchyTableEntryData* const EntryData = HierarchyTable->GetTableEntry(EntryIndex);
+
+	using namespace UE::Editor::DataStorage;
+	IEditorDataStorageProvider* DSI = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
+	static TableHandle Table = DSI->FindTable(FName("Editor_HierarchyTableTable"));
+
+	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
+	const UHierarchyTable_ElementTypeHandler* ElementHandler = HierarchyTableModule.FindElementHandler(HierarchyTable->ElementType);
+	if (!ensure(ElementHandler))
 	{
-		EntryData.Identifier = Identifier;
-		EntryData.EntryType = EntryType;
-		EntryData.OwnerTable = HierarchyTable;
-		EntryData.Parent = ParentIndex;
-		EntryData.Payload = TOptional<FInstancedStruct>();
+		return;
 	}
-	const int32 EntryIndex = HierarchyTable->TableData.Add(EntryData);
-
+	
 	const RowHandle Row = DSI->AddRow(Table);
-
 	{
 		FTypedElementOverrideColumn OverrideEntry;
 		OverrideEntry.OwnerEntryIndex = EntryIndex;
@@ -359,18 +262,15 @@ void FHierarchyTableEditorToolkit::AddEntry(const FName Identifier, const EHiera
 
 	// Ideally would read the label directly from the HT entry struct instead of storing it itself
 	// but this is a built-in TEDS column type that is used the the tabel viewer widget.
-	DSI->AddColumn<FTypedElementLabelColumn>(Row, { .Label = EntryData.Identifier.ToString() });
+	DSI->AddColumn<FTypedElementLabelColumn>(Row, { .Label = EntryData->Identifier.ToString() });
 
-	const RowHandle* ParentRow = EntryIndexToHandleMap.Find(EntryData.Parent);
+	const RowHandle* ParentRow = EntryIndexToHandleMap.Find(EntryData->Parent);
 	if (ParentRow)
 	{
 		DSI->AddColumn<FTableRowParentColumn>(Row, { .Parent = *ParentRow });
 	}
 
-	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-	const UHierarchyTableTypeHandler_Base* Handler = HierarchyTableModule.FindHandler(HierarchyTable->TableType);
-
-	for (const UScriptStruct* Column : Handler->GetColumns())
+	for (const UScriptStruct* Column : ElementHandler->GetColumns())
 	{
 		DSI->AddColumn(Row, Column);
 	}

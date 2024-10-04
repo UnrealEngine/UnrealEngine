@@ -3,26 +3,17 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/NoExportTypes.h"
 #include "HierarchyTableType.h"
-#include "Templates/SubclassOf.h"
-#include "Templates/SharedPointer.h"
 #include "StructUtils/InstancedStruct.h"
 
 #include "HierarchyTable.generated.h"
 
 class USkeleton;
-
-UENUM()
-enum class EHierarchyTableEntryType : uint8
-{
-	Bone,
-	Curve,
-	Attribute
-};
-
 class UHierarchyTable;
 
+/**
+ * The data associated with each item in a hierarchy table.
+ */
 USTRUCT()
 struct HIERARCHYTABLERUNTIME_API FHierarchyTableEntryData
 {
@@ -30,27 +21,35 @@ struct HIERARCHYTABLERUNTIME_API FHierarchyTableEntryData
 
 public:
 	FHierarchyTableEntryData()
-		: EntryType(EHierarchyTableEntryType::Bone)
-		, Parent(INDEX_NONE)
+		: Parent(INDEX_NONE)
 	{
 	}
 
 	friend UHierarchyTable;
 
+	// The hierarchy table that this entry resides in.
 	UPROPERTY()
 	TObjectPtr<UHierarchyTable> OwnerTable;
 
+	/**
+	 * The actual user set data this element stores, matches the owner table's element type.
+	 * If unset, will inherit from the parent.
+	 * Is always set for entries with no parent.
+	 */
 	UPROPERTY()
-	EHierarchyTableEntryType EntryType;
+	TOptional<FInstancedStruct> Payload;
 
+	// This entry's display name and unique identifier.
 	UPROPERTY()
 	FName Identifier;
 
+	// The index of this entry's parent, is INDEX_NONE in the case of a root element.
 	UPROPERTY()
 	int32 Parent;
 
+	// A second data payload specific to the table's type and is read-only metadata.
 	UPROPERTY()
-	TOptional<FInstancedStruct> Payload;
+	FInstancedStruct TablePayload;
 
 public:
 	bool HasParent() const { return Parent != INDEX_NONE; }
@@ -74,7 +73,7 @@ public:
 		return Payload.GetValue().GetMutablePtr<T>();
 	}
 
-	const FHierarchyTableEntryData* GetClosestAncestor();
+	const FHierarchyTableEntryData* GetClosestAncestor() const;
 
 private:
 	// TODO: This needs to be cached in some way as it potentially goes up the entire hierarchy until it finds an ancestor with an overridden value
@@ -87,6 +86,9 @@ private:
 	bool IsOverriddenOrHasOverriddenChildren(const bool bIncludeSelf) const;
 };
 
+/**
+ * A general-purpose container asset for storing typed hierarchical data.
+ */
 UCLASS()
 class HIERARCHYTABLERUNTIME_API UHierarchyTable : public UObject
 {
@@ -95,20 +97,48 @@ class HIERARCHYTABLERUNTIME_API UHierarchyTable : public UObject
 public:
 	UHierarchyTable();
 
-	UPROPERTY(VisibleAnywhere, Category=Default)
-	TObjectPtr<USkeleton> Skeleton;
-
+	// The table metadata stores any data dependent on the table type needed to create and maintain the hierarchy.
 	UPROPERTY(VisibleAnywhere, Category = Default)
-	TObjectPtr<const UScriptStruct> TableType;
+	FInstancedStruct TableMetadata;
 
+	// The element type is the type that each element is mapped into.
+	UPROPERTY(VisibleAnywhere, Category = Default)
+	TObjectPtr<const UScriptStruct> ElementType;
+
+private:
+	// The actual table data
 	UPROPERTY()
 	TArray<FHierarchyTableEntryData> TableData;
 
-	void InitializeTable(FInstancedStruct DefaultEntry);
+public:
+	const TArray<FHierarchyTableEntryData>& GetTableData() const { return TableData; }
+
+	const FHierarchyTableEntryData* const GetTableEntry(const int32 EntryIndex) const;
+
+	FHierarchyTableEntryData* const GetMutableTableEntry(const int32 EntryIndex);
+
+	int32 AddEntry(const FHierarchyTableEntryData& Entry);
 
 	TArray<const FHierarchyTableEntryData*> GetChildren(const FHierarchyTableEntryData& Parent) const;
 
 	bool HasIdentifier(const FName Identifier) const;
 
-	FHierarchyTableEntryData* FindEntry(const FName EntryIdentifier, const EHierarchyTableEntryType EntryType);
+	template <typename T>
+	FHierarchyTableEntryData* FindEntry(const FName EntryIdentifier)
+	{
+		return TableData.FindByPredicate([EntryIdentifier](const FHierarchyTableEntryData& Entry)
+		{
+			return Entry.Identifier == EntryIdentifier;
+		});
+	}
+
+#if WITH_EDITOR
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnEntryAdded, int32);
+private:
+	FOnEntryAdded OnEntryAdded;
+
+public:
+	FDelegateHandle RegisterOnEntryAdded(const FOnEntryAdded::FDelegate& Delegate);
+	bool UnregisterOnEntryAdded(const FDelegateHandle& Handle);
+#endif
 };

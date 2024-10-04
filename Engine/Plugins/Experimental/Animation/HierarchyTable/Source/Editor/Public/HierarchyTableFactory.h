@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Factories/Factory.h"
 #include "HierarchyTableType.h"
+#include "StructUtils/InstancedStruct.h"
 
 #include "HierarchyTableFactory.generated.h"
 
@@ -15,11 +16,6 @@ class UHierarchyTableFactory : public UFactory
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
-	TWeakObjectPtr<class USkeleton>	Skeleton;
-
-	const UScriptStruct* TableType;
-
 public:
 	UHierarchyTableFactory();
 
@@ -28,7 +24,11 @@ public:
 	virtual bool ConfigureProperties() override;
 
 private:
-	void OnSkeletonSelected(const FAssetData& SelectedAsset);
+	bool ConfigureTableType();
 
-	TSharedPtr<class SWindow> PickerWindow;
+	bool ConfigureElementType();
+
+	FInstancedStruct TableMetadata;
+
+	const UScriptStruct* ElementType;
 };

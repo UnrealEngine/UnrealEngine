@@ -8,51 +8,51 @@
 TSharedRef<SWidget> FHierarchyTableTimeWidgetConstructor_StartTime::CreateInternalWidget(UHierarchyTable* HierarchyTable, int32 EntryIndex)
 {
 	return SNew(SSpinBox<float>)
-		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->TableData[EntryIndex].IsOverridden(); })
+		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->GetTableEntry(EntryIndex)->IsOverridden(); })
 		.MinDesiredWidth(100.0f)
 		.MinValue(0.0f)
 		.MaxValue(1.0f)
 		.Value_Lambda([HierarchyTable, EntryIndex]()
 			{
-				return HierarchyTable->TableData[EntryIndex].GetValue<FHierarchyTableType_Time>()->StartTime;
+				return HierarchyTable->GetTableEntry(EntryIndex)->GetValue<FHierarchyTable_ElementType_Time>()->StartTime;
 			})
 		.OnValueChanged_Lambda([HierarchyTable, EntryIndex](float NewValue)
 			{
-				HierarchyTable->TableData[EntryIndex].GetMutableValue<FHierarchyTableType_Time>()->StartTime = NewValue;
+				HierarchyTable->GetMutableTableEntry(EntryIndex)->GetMutableValue<FHierarchyTable_ElementType_Time>()->StartTime = NewValue;
 			});
 }
 
 TSharedRef<SWidget> FHierarchyTableTimeWidgetConstructor_EndTime::CreateInternalWidget(UHierarchyTable* HierarchyTable, int32 EntryIndex)
 {
 	return SNew(SSpinBox<float>)
-		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->TableData[EntryIndex].IsOverridden(); })
+		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->GetTableEntry(EntryIndex)->IsOverridden(); })
 		.MinDesiredWidth(100.0f)
 		.MinValue(0.0f)
 		.MaxValue(1.0f)
 		.Value_Lambda([HierarchyTable, EntryIndex]()
 			{
-				return HierarchyTable->TableData[EntryIndex].GetValue<FHierarchyTableType_Time>()->EndTime;
+				return HierarchyTable->GetTableEntry(EntryIndex)->GetValue<FHierarchyTable_ElementType_Time>()->EndTime;
 			})
 		.OnValueChanged_Lambda([HierarchyTable, EntryIndex](float NewValue)
 			{
-				HierarchyTable->TableData[EntryIndex].GetMutableValue<FHierarchyTableType_Time>()->EndTime = NewValue;
+				HierarchyTable->GetMutableTableEntry(EntryIndex)->GetMutableValue<FHierarchyTable_ElementType_Time>()->EndTime = NewValue;
 			});
 }
 
 TSharedRef<SWidget> FHierarchyTableTimeWidgetConstructor_TimeFactor::CreateInternalWidget(UHierarchyTable* HierarchyTable, int32 EntryIndex)
 {
 	return SNew(SSpinBox<float>)
-		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->TableData[EntryIndex].IsOverridden(); })
+		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->GetTableEntry(EntryIndex)->IsOverridden(); })
 		.MinDesiredWidth(100.0f)
 		.MinValue(0.0f)
 		.MaxValue(1.0f)
 		.Value_Lambda([HierarchyTable, EntryIndex]()
 			{
-				return HierarchyTable->TableData[EntryIndex].GetValue<FHierarchyTableType_Time>()->TimeFactor;
+				return HierarchyTable->GetTableEntry(EntryIndex)->GetValue<FHierarchyTable_ElementType_Time>()->TimeFactor;
 			})
 		.OnValueChanged_Lambda([HierarchyTable, EntryIndex](float NewValue)
 			{
-				HierarchyTable->TableData[EntryIndex].GetMutableValue<FHierarchyTableType_Time>()->TimeFactor = NewValue;
+				HierarchyTable->GetMutableTableEntry(EntryIndex)->GetMutableValue<FHierarchyTable_ElementType_Time>()->TimeFactor = NewValue;
 			});
 }
 
