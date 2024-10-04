@@ -99,7 +99,7 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassArchetypeData& BaseArc
 
 	// note that we're calling this function rarely, so we can be a little bit inefficient here.
 	CompositionDescriptor = MoveTemp(NewComposition);
-	if (CompositionDescriptor.Fragments != NewComposition.Fragments)
+	if (CompositionDescriptor.Fragments != BaseArchetype.GetCompositionDescriptor().Fragments)
 	{
 		ConfigureFragments();
 	}
