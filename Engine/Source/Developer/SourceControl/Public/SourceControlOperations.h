@@ -1167,7 +1167,12 @@ public:
 	 */
 	FDownloadFile(EVerbosity InVerbosity)
 		: Verbosity(InVerbosity)
-	{}
+	{
+		if (InVerbosity == EVerbosity::None)
+		{
+			SetEnableErrorLogging(false);
+		}
+	}
 
 	// ISourceControlOperation interface
 	virtual FName GetName() const override
@@ -1210,7 +1215,7 @@ public:
 	/** Return true if the command should log its operations, otherwise false */
 	bool ShouldLogToStdOutput() const
 	{
-		return Verbosity == EVerbosity::Full;
+		return !EnumHasAllFlags(Flags, EFlags::DisableErrorLogging);
 	}
 
 	/** 

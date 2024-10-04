@@ -45,8 +45,7 @@ bool FUpdateStatus::IsDirectoryPath(const FString& Path) const
 }
 
 FDownloadFile::FDownloadFile(FStringView InTargetDirectory, EVerbosity InVerbosity)
-	: Verbosity(InVerbosity)
-	, TargetDirectory(InTargetDirectory)
+	: TargetDirectory(InTargetDirectory)
 {
 	FPaths::NormalizeDirectoryName(TargetDirectory);
 

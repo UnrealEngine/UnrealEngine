@@ -8,6 +8,18 @@
 class FSourceControlOperationBase : public ISourceControlOperation
 {
 public:
+	enum class EFlags
+	{
+		/* No specialization applied */
+		None = 0,
+		/* When set the operation should not log any error but should continue to store them in the ResultInfo member */
+		DisableErrorLogging = 1 << 0
+	};
+	FRIEND_ENUM_CLASS_FLAGS(EFlags)
+
+	FSourceControlOperationBase() = default;
+	virtual ~FSourceControlOperationBase() = default;
+
 	/** Retrieve any info or error messages that may have accumulated during the operation. */
 	virtual const FSourceControlResultInfo& GetResultInfo() const override
 	{
@@ -41,5 +53,27 @@ public:
 		ResultInfo.Append(InResultInfo);
 	}
 
+	void SetEnableErrorLogging(bool bEnabled)
+	{
+		if (bEnabled)
+		{
+			EnumRemoveFlags(Flags, EFlags::DisableErrorLogging);
+		}
+		else
+		{
+			EnumAddFlags(Flags, EFlags::DisableErrorLogging);
+		}
+	}
+
+	virtual bool ShouldLogErrors() const override
+	{
+		return !EnumHasAllFlags(Flags, EFlags::DisableErrorLogging);
+	}
+
 	FSourceControlResultInfo ResultInfo;
+
+protected:
+	EFlags Flags = EFlags::None;
 };
+
+ENUM_CLASS_FLAGS(FSourceControlOperationBase::EFlags);
