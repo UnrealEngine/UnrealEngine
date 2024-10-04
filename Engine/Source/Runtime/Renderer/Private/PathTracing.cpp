@@ -317,6 +317,14 @@ TAutoConsoleVariable<int32> CVarPathTracingCloudMapDepth(
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<float> CVarPathTracingFogDensityClamp(
+	TEXT("r.PathTracing.FogDensityClamp"),
+	8.0f,
+	TEXT("Limit the density growth in exponential heightfog (default = 8)\n")
+	TEXT("Instead of allowing the exponential density to increase to infinity vertically, clamp it to some multiplier of the overall density."),
+	ECVF_RenderThreadSafe
+);
+
 TAutoConsoleVariable<int32> CVarPathTracingFrameIndependentTemporalSeed(
 	TEXT("r.PathTracing.FrameIndependentTemporalSeed"),
 	1,
@@ -1037,6 +1045,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingFogParameters, )
 	SHADER_PARAMETER(float, FogMinZ)
 	SHADER_PARAMETER(float, FogMaxZ)
 	SHADER_PARAMETER(float, FogRadius)
+	SHADER_PARAMETER(float, FogFalloffClamp)
 END_SHADER_PARAMETER_STRUCT()
 
 static FPathTracingFogParameters PrepareFogParameters(const FViewInfo& View, const FExponentialHeightFogSceneInfo& FogInfo)
@@ -1046,12 +1055,16 @@ static FPathTracingFogParameters PrepareFogParameters(const FViewInfo& View, con
 
 	const FVector PreViewTranslation = View.ViewMatrices.GetPreViewTranslation();
 
-	Parameters.FogDensity.X = FogInfo.FogData[0].Density * FogInfo.VolumetricFogExtinctionScale;
-	Parameters.FogDensity.Y = FogInfo.FogData[1].Density * FogInfo.VolumetricFogExtinctionScale;
+	// See VolumetricFog.usf - the factor of .5 is needed for a better match to HeightFog behavior
+	const float MatchHeightFogFactor = .5f;
+	Parameters.FogDensity.X = MatchHeightFogFactor * FogInfo.FogData[0].Density * FogInfo.VolumetricFogExtinctionScale;
+	Parameters.FogDensity.Y = MatchHeightFogFactor * FogInfo.FogData[1].Density * FogInfo.VolumetricFogExtinctionScale;
 	Parameters.FogHeight.X = FogInfo.FogData[0].Height + PreViewTranslation.Z;
 	Parameters.FogHeight.Y = FogInfo.FogData[1].Height + PreViewTranslation.Z;
-	Parameters.FogFalloff.X = FMath::Max(FogInfo.FogData[0].HeightFalloff, 0.001f);
-	Parameters.FogFalloff.Y = FMath::Max(FogInfo.FogData[1].HeightFalloff, 0.001f);
+	// Clamp to UI limit to avoid division by 0 in the transmittance calculations
+	// Note that we have to adjust by factor of 1000.0 that is applied in FExponentialHeightFogSceneInfo()
+	Parameters.FogFalloff.X = FMath::Max(FogInfo.FogData[0].HeightFalloff, 0.001f / 1000.0f);
+	Parameters.FogFalloff.Y = FMath::Max(FogInfo.FogData[1].HeightFalloff, 0.001f / 1000.0f);
 	Parameters.FogAlbedo = FogInfo.VolumetricFogAlbedo;
 	Parameters.FogPhaseG = FogInfo.VolumetricFogScatteringDistribution;
 
@@ -1072,6 +1085,7 @@ static FPathTracingFogParameters PrepareFogParameters(const FViewInfo& View, con
 	Parameters.FogMinZ = FMath::Min(ZMin0, ZMin1);
 	Parameters.FogMaxZ = FMath::Max(ZMax0, ZMax1);
 	Parameters.FogRadius = Radius;
+	Parameters.FogFalloffClamp = -FMath::Log2(FMath::Clamp(CVarPathTracingFogDensityClamp.GetValueOnRenderThread(), 1.0f, 256.0f));
 	return Parameters;
 }
 
