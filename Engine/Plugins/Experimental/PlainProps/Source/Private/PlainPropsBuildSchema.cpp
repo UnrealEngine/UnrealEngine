@@ -3,34 +3,20 @@
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
+#include "PlainPropsPrint.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Containers/Map.h"
+#include "Containers/StringConv.h"
 
 namespace PlainProps
 {
-
-static const TCHAR* ToString(FLeafType Leaf)
-{
-	const TCHAR* Leaves[8][4] = {
-		{TEXT("bool"),		TEXT("ERR_b16"),	TEXT("ERR_b32"),	TEXT("ERR_b64")},
-		{TEXT("int8"),		TEXT("int16"),		TEXT("int32"),		TEXT("int64")},
-		{TEXT("uint8"),		TEXT("uint16"),		TEXT("uint32"),		TEXT("uint64")},
-		{TEXT("ERR_fp8"),	TEXT("ERR_fp16"),	TEXT("float"),		TEXT("double")},
-		{TEXT("hex8"),		TEXT("hex16"),		TEXT("hex32"),		TEXT("hex64")},
-		{TEXT("enum8"),		TEXT("enum16"),		TEXT("enum32"),		TEXT("enum64")},
-		{TEXT("utf8"),		TEXT("utf16"),		TEXT("utf32"),		TEXT("ERR_utf64")},
-		{TEXT("ERR_oob"),	TEXT("ERR_oob"),	TEXT("ERR_oob"),	TEXT("ERR_oob")}};
-
-	return Leaves[(uint8)Leaf.Type][(uint8)Leaf.Width];
-}
-
 
 static FString PrintMemberSchema(FMemberType Type, FOptionalSchemaId InnerSchema, TConstArrayView<FMemberType> InnerRangeTypes)
 {
 	switch (Type.GetKind())
 	{
-	case EMemberKind::Leaf:		return ToString(Type.AsLeaf());
+	case EMemberKind::Leaf:		return StringCast<TCHAR>(ToString(Type.AsLeaf()).GetData()).Get();
 	case EMemberKind::Struct:	return FString::Printf(TEXT("Struct [%d]%s%s"), InnerSchema.Get().Idx, Type.AsStruct().IsSuper ? TEXT(" (super)") : TEXT(""), Type.AsStruct().IsDynamic ? TEXT(" (dynamic)") : TEXT(""));
 	case EMemberKind::Range:	return TEXT("Range of ") + PrintMemberSchema(InnerRangeTypes[0], InnerSchema, InnerRangeTypes.RightChop(1));
 	}
