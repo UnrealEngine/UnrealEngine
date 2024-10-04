@@ -1801,12 +1801,6 @@ void AUsdStageActor::HandleAccumulatedNotices()
 			const UE::FSdfPath& PrimPath = PrimChangedInfo.Key;
 			const bool bIsResync = PrimChangedInfo.Value == EPrimUpdateType::Resync;
 
-			// If it's a new prim, we may not have old info about it
-			if (!UsdInfoCache->GetInner().ContainsInfoAboutPrim(PrimPath))
-			{
-				continue;
-			}
-
 			UE_LOG(LogUsd, Verbose, TEXT("Cleaning up assets for prim path '%s'"), *PrimPath.GetString());
 
 			const bool bForEntireSubtree = bIsResync;
@@ -1825,12 +1819,6 @@ void AUsdStageActor::HandleAccumulatedNotices()
 
 			const UE::FSdfPath PrimPath = PrimChangedInfo.Key;
 			const bool bIsResync = PrimChangedInfo.Value == EPrimUpdateType::Resync;
-
-			// If it's a new prim, we may not have old info about it
-			if (!UsdInfoCache->GetInner().ContainsInfoAboutPrim(PrimPath))
-			{
-				continue;
-			}
 
 			UE_LOG(LogUsd, Verbose, TEXT("Cleaning up actors and components for prim path '%s'"), *PrimPath.GetString());
 
