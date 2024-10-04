@@ -54,6 +54,7 @@ struct FMetalShaderBytecodeJob
 	FString MathMode;
 	FString Standard;
 	FString IncludeDir;
+	FString ModuleCacheDirectory;
 	uint32 SourceCRCLen;
 	uint32 SourceCRC;
 	bool bRetainObjectFile;

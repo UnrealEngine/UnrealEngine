@@ -764,7 +764,13 @@ void BuildMetalShaderOutput(
 			Job.bOptimizeForSize = ShaderInput.Environment.GetCompileArgument(TEXT("METAL_OPTIMIZE_FOR_SIZE"), false);
 			Job.bCompileAsPCH = false;
 			Job.ReturnCode = 0;
-
+			
+			// Module cache path to ensure that we don't have clashes across multiple instances.
+			FString InputHashString;
+			BytesToHex(ShaderInput.Hash.GetBytes(), 8, InputHashString);
+			const FString& ModulesCachePath = TempDir / TEXT("ModuleCache") / InputHashString;
+			Job.ModuleCacheDirectory = ModulesCachePath;
+			
 			bSucceeded = FMetalCompilerToolchain::Get()->CompileMetalShader(Job, Bytecode);
 			if (bSucceeded)
 			{
