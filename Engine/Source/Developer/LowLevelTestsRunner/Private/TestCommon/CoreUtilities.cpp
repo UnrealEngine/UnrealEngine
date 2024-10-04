@@ -89,6 +89,7 @@ void CleanupAllThreadPools()
 
 void InitAllThreadPools(bool MultiThreaded)
 {
+	FTaskTagScope Scope(ETaskTag::EGameThread);
 	InitIOThreadPool(MultiThreaded);
 	InitThreadPool(MultiThreaded);
 	InitBackgroundPriorityThreadPool(MultiThreaded);
