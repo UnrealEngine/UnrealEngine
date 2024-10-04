@@ -107,6 +107,7 @@ public:
 	void GenerateTrajectory(const UAnimInstance* InAnimInstance);
 
 protected:
+	// returns an array of skeleton bone indexes (encoded as FBoneIndexType)
 	TArray<FBoneIndexType> GetRequiredBones(const FAnimInstanceProxy* AnimInstanceProxy) const;
 
 	UE::PoseSearch::FPoseHistory PoseHistory;

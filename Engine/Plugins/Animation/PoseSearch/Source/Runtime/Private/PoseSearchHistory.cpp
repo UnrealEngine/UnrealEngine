@@ -74,7 +74,7 @@ FORCEINLINE auto LowerBound(IteratorType First, IteratorType Last, const ValueTy
 
 static FBoneIndexType GetRemappedBoneIndexType(FBoneIndexType BoneIndexType, const USkeleton* BoneIndexSkeleton, const USkeleton* LastUpdateSkeleton)
 {
-	// remapping BoneIndexType in case the skeleton used to store history (LastUpdateSkeleton) is different from BoneIndexSkeleton
+	// remapping the skeleton bone index (encoded as BoneIndexType) in case the skeleton we used to store the history (LastUpdateSkeleton) is different from BoneIndexSkeleton
 	if (LastUpdateSkeleton != nullptr && LastUpdateSkeleton != BoneIndexSkeleton)
 	{
 		const FSkeletonRemapping& SkeletonRemapping = UE::Anim::FSkeletonRemappingRegistry::Get().GetRemapping(BoneIndexSkeleton, LastUpdateSkeleton);
@@ -276,26 +276,54 @@ static void CopyEntries(const TRingBuffer<FPoseHistoryEntry>& From, TRingBuffer<
 }
 
 //////////////////////////////////////////////////////////////////////////
+// FComponentSpacePoseProvider
+FComponentSpacePoseProvider::FComponentSpacePoseProvider(FCSPose<FCompactPose>& InComponentSpacePose)
+	: ComponentSpacePose(InComponentSpacePose)
+{
+	check(GetSkeletonAsset());
+}
+
+FTransform FComponentSpacePoseProvider::CalculateComponentSpaceTransform(const FSkeletonPoseBoneIndex SkeletonBoneIdx)
+{
+	const FBoneContainer& BoneContainer = ComponentSpacePose.GetPose().GetBoneContainer();
+	const FCompactPoseBoneIndex CompactBoneIdx = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(SkeletonBoneIdx);
+	if (CompactBoneIdx.IsValid())
+	{
+		return ComponentSpacePose.GetComponentSpaceTransform(CompactBoneIdx);
+	}
+	
+	// NoTe: this chunk of code is very unlikely to be called, but in case:
+	// @todo: cache any transform outside the domain of ComponentSpacePose if needed
+	// @todo: use the skeletal mesh reference pose instead of the one from the skeleton if needed
+	const USkeleton* Skeleton = BoneContainer.GetSkeletonAsset();
+	const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
+	const int32 ParentIndex = ReferenceSkeleton.GetParentIndex(SkeletonBoneIdx.GetInt());
+	check(ParentIndex >= 0);
+
+	const TArray<FTransform>& RefBonePose = Skeleton->GetReferenceSkeleton().GetRefBonePose();
+	return RefBonePose[SkeletonBoneIdx.GetInt()] * CalculateComponentSpaceTransform(FSkeletonPoseBoneIndex(ParentIndex));
+}
+
+const USkeleton* FComponentSpacePoseProvider::GetSkeletonAsset() const
+{
+	return ComponentSpacePose.GetPose().GetBoneContainer().GetSkeletonAsset();
+}
+
+//////////////////////////////////////////////////////////////////////////
 // FPoseHistoryEntry
-void FPoseHistoryEntry::Update(float Time, FCSPose<FCompactPose>& ComponentSpacePose, const FBoneToTransformMap& BoneToTransformMap, bool bStoreScales, const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves)
+void FPoseHistoryEntry::Update(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBoneToTransformMap& BoneToTransformMap, bool bStoreScales, const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves)
 {
 	AccumulatedSeconds = Time;
 
-	const FBoneContainer& BoneContainer = ComponentSpacePose.GetPose().GetBoneContainer();
-	const USkeleton* SkeletonAsset = BoneContainer.GetSkeletonAsset();
-	check(SkeletonAsset);
-	const FReferenceSkeleton& RefSkeleton = SkeletonAsset->GetReferenceSkeleton();
-	const TArray<FTransform>& RefBonePose = RefSkeleton.GetRefBonePose();
-	const int32 NumSkeletonBones = RefSkeleton.GetNum();
-
+	const USkeleton* Skeleton = ComponentSpacePoseProvider.GetSkeletonAsset();
+	const int32 NumSkeletonBones = Skeleton->GetReferenceSkeleton().GetNum();
 	if (BoneToTransformMap.IsEmpty())
 	{
 		// no mapping: we add all the transforms
 		SetNum(NumSkeletonBones, bStoreScales);
 		for (FSkeletonPoseBoneIndex SkeletonBoneIdx(0); SkeletonBoneIdx != NumSkeletonBones; ++SkeletonBoneIdx)
 		{
-			const FCompactPoseBoneIndex CompactBoneIdx = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(SkeletonBoneIdx);
-			SetComponentSpaceTransform(SkeletonBoneIdx.GetInt(), (CompactBoneIdx.IsValid() ? ComponentSpacePose.GetComponentSpaceTransform(CompactBoneIdx) : RefBonePose[SkeletonBoneIdx.GetInt()]));
+			SetComponentSpaceTransform(SkeletonBoneIdx.GetInt(), ComponentSpacePoseProvider.CalculateComponentSpaceTransform(SkeletonBoneIdx));
 		}
 	}
 	else
@@ -304,8 +332,7 @@ void FPoseHistoryEntry::Update(float Time, FCSPose<FCompactPose>& ComponentSpace
 		for (const FBoneToTransformPair& BoneToTransformPair : BoneToTransformMap)
 		{
 			const FSkeletonPoseBoneIndex SkeletonBoneIdx(BoneToTransformPair.Key);
-			const FCompactPoseBoneIndex CompactBoneIdx = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(SkeletonBoneIdx);
-			SetComponentSpaceTransform(BoneToTransformPair.Value, (CompactBoneIdx.IsValid() ? ComponentSpacePose.GetComponentSpaceTransform(CompactBoneIdx) : RefBonePose[SkeletonBoneIdx.GetInt()]));
+			SetComponentSpaceTransform(BoneToTransformPair.Value, ComponentSpacePoseProvider.CalculateComponentSpaceTransform(SkeletonBoneIdx));
 		}
 	}
 
@@ -391,15 +418,18 @@ void IPoseHistory::DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color
 	if (Color.A > 0 && BoneContainer.IsValid())
 	{
 		const USkeleton* Skeleton = BoneContainer.GetSkeletonAsset();
+		check(Skeleton);
+
 		FTransform OutBoneTransform;
 
 		const FBoneToTransformMap& BoneToTransformMap = GetBoneToTransformMap();
 		if (BoneToTransformMap.IsEmpty())
 		{
-			for (FSkeletonPoseBoneIndex SkeletonBoneIdx(0); SkeletonBoneIdx != BoneContainer.GetNumBones(); ++SkeletonBoneIdx)
+			const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+			const int32 NumSkeletonBones = RefSkeleton.GetNum();
+			for (FSkeletonPoseBoneIndex SkeletonBoneIdx(0); SkeletonBoneIdx != NumSkeletonBones; ++SkeletonBoneIdx)
 			{
-				const FCompactPoseBoneIndex CompactBoneIdx = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(SkeletonBoneIdx);
-				if (GetTransformAtTime(Time, OutBoneTransform, Skeleton, CompactBoneIdx.GetInt(), WorldSpaceIndexType, bExtrapolate))
+				if (GetTransformAtTime(Time, OutBoneTransform, Skeleton, SkeletonBoneIdx.GetInt(), WorldSpaceIndexType, bExtrapolate))
 				{
 					AnimInstanceProxy.AnimDrawDebugPoint(OutBoneTransform.GetTranslation(), PointSize, Color, false, 0.f, ESceneDepthPriorityGroup::SDPG_Foreground);
 				}
@@ -410,8 +440,7 @@ void IPoseHistory::DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color
 			for (const FBoneToTransformPair& BoneToTransformPair : BoneToTransformMap)
 			{
 				const FSkeletonPoseBoneIndex SkeletonBoneIdx(BoneToTransformPair.Key);
-				const FCompactPoseBoneIndex CompactBoneIdx = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(SkeletonBoneIdx);
-				if (GetTransformAtTime(Time, OutBoneTransform, Skeleton, CompactBoneIdx.GetInt(), WorldSpaceIndexType, bExtrapolate))
+				if (GetTransformAtTime(Time, OutBoneTransform, Skeleton, SkeletonBoneIdx.GetInt(), WorldSpaceIndexType, bExtrapolate))
 				{
 					AnimInstanceProxy.AnimDrawDebugPoint(OutBoneTransform.GetTranslation(), PointSize, Color, false, 0.f, ESceneDepthPriorityGroup::SDPG_Foreground);
 				}
@@ -446,6 +475,7 @@ void FArchivedPoseHistory::InitFrom(const IPoseHistory* PoseHistory)
 	}
 }
 
+// in here FBoneIndexType BoneIndexType is a skeleton bone index, and it's used to dereference a BoneToTransformMap (skeleton bone index -> pose history bone index)
 bool FArchivedPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton, FBoneIndexType BoneIndexType, FBoneIndexType ReferenceBoneIndexType, bool bExtrapolate) const
 {
 	static_assert(RootBoneIndexType == 0 && ComponentSpaceIndexType == FBoneIndexType(-1) && WorldSpaceIndexType == FBoneIndexType(-2)); // some assumptions
@@ -825,23 +855,22 @@ void FPoseHistory::SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory,
 	}
 }
 
-void FPoseHistory::EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCompactPose>& ComponentSpacePose, bool bStoreScales, float RootBoneRecoveryTime,
-	float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio, bool bNeedsReset, bool bCacheBones,
-	const TArray<FBoneIndexType>& RequiredBones, const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves)
+void FPoseHistory::EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentSpacePoseProvider& ComponentSpacePoseProvider, bool bStoreScales,
+	float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
+	bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones,
+	const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves)
 {
 	CheckThreadSafetyWrite(WritePoseDataThreadSafeCounter);
 	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
 
 	check(MaxNumPoses >= 2);
 
-	const USkeleton* Skeleton = ComponentSpacePose.GetPose().GetBoneContainer().GetSkeletonAsset();
-	check(Skeleton);
-
+	const USkeleton* Skeleton = ComponentSpacePoseProvider.GetSkeletonAsset();
 	const FPoseData& ReadPoseData = GetReadPoseData();
 	FPoseData& WritePoseData = EditWritePoseData();
 
 	WritePoseData.LastUpdateSkeleton = ReadPoseData.LastUpdateSkeleton;
-	
+
 	if (bCacheBones)
 	{
 		WritePoseData.BoneToTransformMap.Reset();
@@ -917,7 +946,7 @@ void FPoseHistory::EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCo
 
 	// Regardless of the retention policy, we always update the most recent Entry
 	FPoseHistoryEntry& MostRecentEntry = WritePoseData.Entries.Last();
-	MostRecentEntry.Update(0.f, ComponentSpacePose, WritePoseData.BoneToTransformMap, bStoreScales, Curves, WritePoseData.CollectedCurves);
+	MostRecentEntry.Update(0.f, ComponentSpacePoseProvider, WritePoseData.BoneToTransformMap, bStoreScales, Curves, WritePoseData.CollectedCurves);
 
 	if (RootBoneRecoveryTime > 0.f && !Trajectory.Samples.IsEmpty())
 	{
@@ -945,12 +974,12 @@ void FPoseHistory::EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCo
 
 void FPoseHistory::EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCompactPose>& ComponentSpacePose, bool bStoreScales,
 	float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
-	bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones)
+	bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones,
+	const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves)
 {
-	FBlendedCurve Curves;
-	EvaluateComponentSpace_AnyThread(DeltaTime, ComponentSpacePose, bStoreScales,
-		RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio, RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones, 
-		RequiredBones, Curves, TConstArrayView<FName>());
+	FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
+	EvaluateComponentSpace_AnyThread(DeltaTime, ComponentSpacePoseProvider, bStoreScales, RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio,
+		RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones, RequiredBones, Curves, CollectedCurves);
 }
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
@@ -1072,19 +1101,19 @@ void FMemStackPoseHistory::AddFutureRootBone(float Time, const FTransform& Futur
 	FutureEntry.AccumulatedSeconds = Time;
 }
 
-void FMemStackPoseHistory::AddFuturePose(float Time, FCSPose<FCompactPose>& ComponentSpacePose)
-{
-	FBlendedCurve Curves;
-	AddFuturePose(Time, ComponentSpacePose, Curves);
-}
-
-void FMemStackPoseHistory::AddFuturePose(float Time, FCSPose<FCompactPose>& ComponentSpacePose, const FBlendedCurve& Curves)
+void FMemStackPoseHistory::AddFuturePose(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBlendedCurve& Curves)
 {
 	// we don't allow to add "past" or "present" poses to FutureEntries
 	check(Time > 0.f);
 	check(PoseHistory);	
 	const int32 LowerBoundIdx = Algo::LowerBound(FutureEntries, Time, [](const FPoseHistoryEntry& Entry, float Value) { return Value > Entry.AccumulatedSeconds; });
-	FutureEntries.InsertDefaulted_GetRef(LowerBoundIdx).Update(Time, ComponentSpacePose, GetBoneToTransformMap(), true, Curves, MakeConstArrayView(GetCollectedCurves()));
+	FutureEntries.InsertDefaulted_GetRef(LowerBoundIdx).Update(Time, ComponentSpacePoseProvider, GetBoneToTransformMap(), true, Curves, MakeConstArrayView(GetCollectedCurves()));
+}
+
+void FMemStackPoseHistory::AddFuturePose(float Time, FCSPose<FCompactPose>& ComponentSpacePose, const FBlendedCurve& Curves)
+{
+	FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
+	AddFuturePose(Time, ComponentSpacePoseProvider, Curves);
 }
 
 int32 FMemStackPoseHistory::GetNumEntries() const

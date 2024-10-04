@@ -984,7 +984,8 @@ UE::PoseSearch::FSearchResult UPoseSearchLibrary::MotionMatch(
 
 					Sampler.ExtractPose(FuturePoseExtractionTime, Pose, Curves);
 					ComponentSpacePose.InitPose(Pose);
-					MemStackPoseHistories[RoleIndex].AddFuturePose(FuturePoseAnimationTime, ComponentSpacePose);
+					FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
+					MemStackPoseHistories[RoleIndex].AddFuturePose(FuturePoseAnimationTime, ComponentSpacePoseProvider);
 				}
 
 				InternalPoseHistories[RoleIndex] = MemStackPoseHistories[RoleIndex].GetThisOrPoseHistory();

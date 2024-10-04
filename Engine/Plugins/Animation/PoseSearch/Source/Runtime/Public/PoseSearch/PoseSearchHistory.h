@@ -27,6 +27,24 @@ typedef uint16 FComponentSpaceTransformIndex;
 typedef TPair<FBoneIndexType, FComponentSpaceTransformIndex> FBoneToTransformPair;
 typedef TMap<FBoneIndexType, FComponentSpaceTransformIndex> FBoneToTransformMap;
 
+struct POSESEARCH_API IComponentSpacePoseProvider
+{
+	virtual ~IComponentSpacePoseProvider() {}
+	virtual FTransform CalculateComponentSpaceTransform(const FSkeletonPoseBoneIndex SkeletonBoneIdx) = 0;
+	virtual const USkeleton* GetSkeletonAsset() const = 0;
+};
+
+struct FComponentSpacePoseProvider : public IComponentSpacePoseProvider
+{
+	POSESEARCH_API FComponentSpacePoseProvider(FCSPose<FCompactPose>& InComponentSpacePose);
+
+	virtual FTransform CalculateComponentSpaceTransform(const FSkeletonPoseBoneIndex SkeletonBoneIdx) override;
+	virtual const USkeleton* GetSkeletonAsset() const override;
+
+private:
+	FCSPose<FCompactPose>& ComponentSpacePose;
+};
+
 struct FPoseHistoryEntry
 {
 	// collected bones transforms in component space
@@ -36,7 +54,7 @@ struct FPoseHistoryEntry
 	TArray<float> CurveValues;
 	float AccumulatedSeconds = 0.f;
 
-	void Update(float Time, FCSPose<FCompactPose>& ComponentSpacePose, const FBoneToTransformMap& BoneToTransformMap, bool bStoreScales, const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves);
+	void Update(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBoneToTransformMap& BoneToTransformMap, bool bStoreScales, const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves);
 
 	POSESEARCH_API void SetNum(int32 Num, bool bStoreScales);
 	int32 Num() const;
@@ -49,10 +67,9 @@ FArchive& operator<<(FArchive& Ar, FPoseHistoryEntry& Entry);
 
 struct POSESEARCH_API IPoseHistory
 {
-public:
 	virtual ~IPoseHistory() {}
 	
-	// returns the BoneIndexType transform relative to ReferenceBoneIndexType: 
+	// returns transform of the the skeleton bone index BoneIndexType (encoded as FBoneIndexType) relative to the transform of ReferenceBoneIndexType:
 	// if ReferenceBoneIndexType is 0 (RootBoneIndexType), OutBoneTransform is in root bone space
 	// if ReferenceBoneIndexType is FBoneIndexType(-1) (ComponentSpaceIndexType), OutBoneTransform is in component space
 	// if ReferenceBoneIndexType is FBoneIndexType(-2) (WorldSpaceIndexType), OutBoneTransform is in world space
@@ -118,13 +135,17 @@ struct POSESEARCH_API FPoseHistory : public IPoseHistory
 	void PreUpdate();
 
 	void Initialize_AnyThread(int32 InNumPoses, float InSamplingInterval);
-	void EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCompactPose>& ComponentSpacePose, bool bStoreScales,
+	void EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentSpacePoseProvider& ComponentSpacePoseProvider, bool bStoreScales,
 		float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
-		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones);
-	void EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCompactPose>& ComponentSpacePose, bool bStoreScales,
-		float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
-		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones, const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves);
+		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones, 
+		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& CollectedCurves = TConstArrayView<FName>());
 
+	UE_DEPRECATED(5.6, "Use other EvaluateComponentSpace_AnyThread signatures instead")
+	void EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCompactPose>& ComponentSpacePose, bool bStoreScales,
+		float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
+		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones,
+		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& CollectedCurves = TConstArrayView<FName>());
+		
 	// IPoseHistory interface
 	virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
 	virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
@@ -164,7 +185,8 @@ private:
 		// skeleton from the last Update, to keep tracking skeleton changes, and support compatible skeletons
 		TWeakObjectPtr<const USkeleton> LastUpdateSkeleton;
 
-		// map of FBoneIndexType(s) to collect. If Empty all the bones get collected
+		// Map from skeleton bone indexes (encoded as FBoneIndexType) to internal pose history transform index (FComponentSpaceTransformIndex).
+		// If Empty all the bones get collected
 		FBoneToTransformMap BoneToTransformMap;
 		
 		// list of curves that we want to collect into our history.
@@ -218,8 +240,9 @@ struct POSESEARCH_API FMemStackPoseHistory : public IPoseHistory
 	// End of IPoseHistory interface
 
 	void AddFutureRootBone(float Time, const FTransform& FutureRootBoneTransform, bool bStoreScales);
-	void AddFuturePose(float Time, FCSPose<FCompactPose>& ComponentSpacePose);
-	void AddFuturePose(float Time, FCSPose<FCompactPose>& ComponentSpacePose, const FBlendedCurve& Curves);
+	void AddFuturePose(float Time, IComponentSpacePoseProvider& ComponentSpacePoseProvider, const FBlendedCurve& Curves = FBlendedCurve());
+	UE_DEPRECATED(5.6, "Use other AddFuturePose signatures instead")
+	void AddFuturePose(float Time, FCSPose<FCompactPose>& ComponentSpacePose, const FBlendedCurve& Curves = FBlendedCurve());
 
 	const IPoseHistory* GetThisOrPoseHistory() const { return FutureEntries.IsEmpty() ? PoseHistory : this; }
 

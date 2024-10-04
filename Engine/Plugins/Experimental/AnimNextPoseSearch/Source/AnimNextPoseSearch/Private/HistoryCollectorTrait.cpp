@@ -2,6 +2,7 @@
 
 #include "HistoryCollectorTrait.h"
 #include "Animation/AnimNodeBase.h"
+#include "Animation/Skeleton.h"
 #include "AnimationRuntime.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "GenerationTools.h"
@@ -57,6 +58,73 @@ namespace UE::AnimNext
 			}
 		}
 	}
+
+	// @todo: revisit this code once a FCSPose<FLODPoseStack> is implemented!
+	struct FComponentSpacePoseProvider : public UE::PoseSearch::IComponentSpacePoseProvider
+	{
+		FComponentSpacePoseProvider(const FLODPoseStack& InPose)
+			: Pose(InPose)
+		{
+			const USkeleton* Skeleton = GetSkeletonInternal();
+			const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
+			const int32 NumBones = ReferenceSkeleton.GetNum();
+			ComponentSpaceFlags.SetNumZeroed(NumBones);
+			ComponentSpaceTransforms.SetNum(NumBones);
+		}
+
+		virtual FTransform CalculateComponentSpaceTransform(const FSkeletonPoseBoneIndex SkeletonBoneIdx) override
+		{
+			FTransform& ComponentSpaceTransform = ComponentSpaceTransforms[SkeletonBoneIdx.GetInt()];
+			uint8& ComponentSpaceFlag = ComponentSpaceFlags[SkeletonBoneIdx.GetInt()];
+
+			if (ComponentSpaceFlag)
+			{
+				return ComponentSpaceTransform;
+			}
+
+			const USkeleton* Skeleton = GetSkeletonInternal();
+			const FReferenceSkeleton& ReferenceSkeleton = Skeleton->GetReferenceSkeleton();
+
+			const TArrayView<const FBoneIndexType> SkeletonBoneIndexToLODBoneIndexMap = Pose.GetSkeletonBoneIndexToLODBoneIndexMap();
+			const FBoneIndexType LODBoneIndex = SkeletonBoneIndexToLODBoneIndexMap[SkeletonBoneIdx.GetInt()];
+			
+			if (LODBoneIndex != FBoneIndexType(INDEX_NONE))
+			{
+				ComponentSpaceTransform = Pose.LocalTransformsView[LODBoneIndex];
+			}
+			else
+			{
+				// @todo: use the skeletal mesh reference pose instead of the skeleton one to account for retargeting
+				ComponentSpaceTransform = ReferenceSkeleton.GetRefBonePose()[SkeletonBoneIdx.GetInt()];
+			}
+			
+			const int32 ParentIndex = ReferenceSkeleton.GetParentIndex(SkeletonBoneIdx.GetInt());
+			if (ParentIndex >= 0)
+			{
+				ComponentSpaceTransform *= CalculateComponentSpaceTransform(FSkeletonPoseBoneIndex(ParentIndex));
+			}
+
+			ComponentSpaceFlag = 1;
+			return ComponentSpaceTransform;
+		}
+
+		virtual const USkeleton* GetSkeletonAsset() const override
+		{
+			return GetSkeletonInternal();
+		}
+
+	private:
+		const USkeleton* GetSkeletonInternal() const
+		{
+			const USkeleton* Skeleton = Pose.RefPose->Skeleton.Get();
+			check(Skeleton);
+			return Skeleton;
+		}
+
+		const FLODPoseStack& Pose;
+		TArray<uint8, TInlineAllocator<256 , TMemStackAllocator<>>> ComponentSpaceFlags;
+		TArray<FTransform, TInlineAllocator<256 , TMemStackAllocator<>>> ComponentSpaceTransforms;
+	};
 }
 
 void FAnimNextHistoryCollectorTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
@@ -67,51 +135,47 @@ void FAnimNextHistoryCollectorTask::Execute(UE::AnimNext::FEvaluationVM& VM) con
 	{
 		if (const TUniquePtr<FKeyframeState>* Keyframe = VM.PeekValue<TUniquePtr<FKeyframeState>>(KEYFRAME_STACK_NAME, 0))
 		{
-			FLODPoseStack& Pose = (*Keyframe)->Pose;
-			const USkeleton* Skeleton = Pose.RefPose->Skeleton.Get();
-			check(Skeleton);
-
 			bool bNeedsReset = false;
-			bool bCacheBones = true;
+			bool bCacheBones = false;
+
+			FMemMark Mark(FMemStack::Get());
+
+			const FLODPoseStack& Pose = (*Keyframe)->Pose;
+			TArray<FBoneIndexType> BoneIndicesWithParents;
 
 			if (SharedData->PoseCount != PoseHistory->GetMaxNumPoses() || SharedData->SamplingInterval != PoseHistory->GetSamplingInterval())
 			{
+				bCacheBones = true;
 				PoseHistory->Initialize_AnyThread(SharedData->PoseCount, SharedData->SamplingInterval);
 			}
 
-			FMemMark Mark(FMemStack::Get());
-			TArray<uint16> BoneIndicesWithParents;
-			BoneIndicesWithParents.Add(UE::PoseSearch::RootBoneIndexType);
-
-			for (const FBoneReference& CollectedBone : SharedData->CollectedBones)
+			if (bCacheBones)
 			{
-				if (CollectedBone.BoneName != NAME_None)
+				const USkeleton* Skeleton = Pose.RefPose->Skeleton.Get();
+				check(Skeleton);
+
+				BoneIndicesWithParents.Add(UE::PoseSearch::RootBoneIndexType);
+
+				for (const FBoneReference& CollectedBone : SharedData->CollectedBones)
 				{
-					FBoneReference TempCollectedBone = CollectedBone;
-					TempCollectedBone.Initialize(Skeleton);
-					if (TempCollectedBone.HasValidSetup())
+					if (CollectedBone.BoneName != NAME_None)
 					{
-						BoneIndicesWithParents.AddUnique(TempCollectedBone.BoneIndex);
+						FBoneReference TempCollectedBone = CollectedBone;
+						TempCollectedBone.Initialize(Skeleton);
+						if (TempCollectedBone.HasValidSetup())
+						{
+							BoneIndicesWithParents.AddUnique(TempCollectedBone.BoneIndex);
+						}
 					}
 				}
+
+				// Build separate index array with parent indices guaranteed to be present. Sort for EnsureParentsPresent.
+				BoneIndicesWithParents.Sort();
+				FAnimationRuntime::EnsureParentsPresent(BoneIndicesWithParents, Skeleton->GetReferenceSkeleton());
 			}
 
-			// Build separate index array with parent indices guaranteed to be present. Sort for EnsureParentsPresent.
-			BoneIndicesWithParents.Sort();
-			FAnimationRuntime::EnsureParentsPresent(BoneIndicesWithParents, Skeleton->GetReferenceSkeleton());
-			
-			FBoneContainer BoneContainer;
-			BoneContainer.InitializeTo(BoneIndicesWithParents, UE::Anim::FCurveFilterSettings(UE::Anim::ECurveFilterMode::DisallowAll), *const_cast<USkeleton*>(Skeleton));
-
-			FCompactPose LocalSpacePose;
-			LocalSpacePose.SetBoneContainer(&BoneContainer);
-
-			RemapPoseInternal(Pose, LocalSpacePose);
-
-			FCSPose<FCompactPose> ComponentSpacePose;
-			ComponentSpacePose.InitPose(LocalSpacePose);
-
-			PoseHistory->EvaluateComponentSpace_AnyThread(DeltaTime, ComponentSpacePose, bStoreScales,
+			FComponentSpacePoseProvider ComponentSpacePoseProvider(Pose);
+			PoseHistory->EvaluateComponentSpace_AnyThread(DeltaTime, ComponentSpacePoseProvider, bStoreScales,
 				SharedData->RootBoneRecoveryTime, SharedData->RootBoneTranslationRecoveryRatio, SharedData->RootBoneRotationRecoveryRatio,
 				bNeedsReset, bCacheBones, BoneIndicesWithParents);
 		}
