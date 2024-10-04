@@ -16,12 +16,66 @@
 #include "IAssetTools.h"
 #include "UObject/LinkerLoad.h"
 
+#include "Rendering/NaniteResources.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NaniteDisplacedMeshFactory)
 
 #define LOCTEXT_NAMESPACE "NaniteDisplacedMeshEditor"
 
 
 #define NANITE_DISPLACED_MESH_ID_VERSION 1
+
+TSet<FString> DisplacedMeshes;
+
+class FMemoryCounterArchive final : public FArchive
+{
+public:
+	FMemoryCounterArchive()
+		: Size(0)
+	{
+		SetIsSaving(true);
+		SetIsPersistent(true);
+		ArIsCountingMemory = true;
+	}
+
+	virtual void Serialize(void*, int64 Length) override { Size += Length; }
+	virtual int64 TotalSize() override { return Size; }
+
+private:
+	int64 Size;
+};
+
+static FAutoConsoleCommand CVarGetNumberOfDisplacedMeshes(
+	TEXT("Debug.Feral.DisplacedMeshesCount"),
+	TEXT("Compute stats for napkin math.")
+	TEXT("Usage: TODO"),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		UE_LOG(LogConsoleResponse, Display, TEXT("Num of meshes: %i"), DisplacedMeshes.Num());
+
+		int64 SizeInByte = 0;
+
+		for (const FString& MeshPath : DisplacedMeshes)
+		{
+			if (UNaniteDisplacedMesh* NaniteDisplacedMesh = FindObject<UNaniteDisplacedMesh>(FTopLevelAssetPath(MeshPath)))
+			{
+				FMemoryCounterArchive Archive;
+				if (Nanite::FResources* RenderingResource = NaniteDisplacedMesh->GetNaniteData())
+				{
+					RenderingResource->Serialize(Archive, NaniteDisplacedMesh, /*bCooked*/ true);
+					const FStaticMeshSectionArray& Sections = NaniteDisplacedMesh->GetMeshSections();
+					//Archive << const_cast<FStaticMeshSectionArray&>(Sections);
+				}
+
+				SizeInByte += Archive.TotalSize();
+			}
+		}
+
+		UE_LOG(LogConsoleResponse, Display, TEXT("Size Of Meshes In Bytes: %i"), SizeInByte);
+	})
+);
+
+
 
 namespace UE::NaniteDisplacedMesh::Private::Factory
 {
@@ -72,7 +126,10 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 		*bOutCreatedNewMesh = false;
 	}
 
-	if (!InParameters.IsDisplacementRequired())
+	FNaniteDisplacedMeshParams CleanedParamerters = InParameters;
+	CleanedParamerters.ClearInvalidAssetsForDisplacement();
+
+	if (!CleanedParamerters.IsDisplacementRequired())
 	{
 		return nullptr;
 	}
@@ -80,7 +137,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 	FNaniteDisplacedMeshEditorModule& NaniteDisplacedMeshEditorModule = FNaniteDisplacedMeshEditorModule::GetModule();
 	if (NaniteDisplacedMeshEditorModule.OnLinkDisplacedMeshOverride.IsBound())
 	{
-		return NaniteDisplacedMeshEditorModule.OnLinkDisplacedMeshOverride.Execute(InParameters, DisplacedMeshFolder, LinkDisplacedMeshAssetSetting);
+		return NaniteDisplacedMeshEditorModule.OnLinkDisplacedMeshOverride.Execute(CleanedParamerters, DisplacedMeshFolder, LinkDisplacedMeshAssetSetting);
 	}
 
 	using namespace UE::NaniteDisplacedMesh;
@@ -97,7 +154,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 			// Persistent asset
 			if (bCanLinkAgainstPresistentAsset)
 			{
-				if (ExistingDisplacedMesh->Parameters == InParameters)
+				if (ExistingDisplacedMesh->Parameters == CleanedParamerters)
 				{
 					return ExistingDisplacedMesh;
 				}
@@ -108,7 +165,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 			// Transient asset
 			if (bCanLinkAgainstTransientAsset)
 			{
-				if (ExistingDisplacedMesh->Parameters == InParameters)
+				if (ExistingDisplacedMesh->Parameters == CleanedParamerters)
 				{
 					return ExistingDisplacedMesh;
 				}
@@ -118,7 +175,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 
 	// Either the displaced mesh asset is stale (wrong permutation), or it is null.
 	// In either case, find or create the correct displaced mesh asset permutation.
-	FString DisplacedMeshName = GenerateLinkedDisplacedMeshAssetName(InParameters);
+	FString DisplacedMeshName = GenerateLinkedDisplacedMeshAssetName(CleanedParamerters);
 
 	// Generate unique asset path
 	FString DisplacedAssetPath = FPaths::Combine(DisplacedMeshFolder, DisplacedMeshName);
@@ -142,7 +199,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 
 			// The asset path may match, but someone could have (incorrectly) directly modified the parameters
 			// on the displaced mesh asset.
-			if (LoadedDisplacedMesh->Parameters == InParameters)
+			if (LoadedDisplacedMesh->Parameters == CleanedParamerters)
 			{
 				return LoadedDisplacedMesh;
 			}
@@ -159,10 +216,10 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 				);
 
 				// If this check assert we will need to update how we generate the id because we have a hash collision.
-				check(LoadedDisplacedMeshId != GetAggregatedIdString(InParameters));
+				check(LoadedDisplacedMeshId != GetAggregatedIdString(CleanedParamerters));
 
 				LoadedDisplacedMesh->PreEditChange(nullptr);
-				LoadedDisplacedMesh->Parameters = InParameters;
+				LoadedDisplacedMesh->Parameters = MoveTemp(CleanedParamerters);
 				LoadedDisplacedMesh->bIsEditable = false;
 				LoadedDisplacedMesh->PostEditChange();
 
@@ -215,8 +272,10 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 		// We want the garbage collector to be able to clean the temp assets when they are no longer referred
 		TempNaniteDisplacedMesh->ClearFlags(RF_Standalone);
 		TempNaniteDisplacedMesh->bIsEditable = false;
-		TempNaniteDisplacedMesh->Parameters = InParameters;
+		TempNaniteDisplacedMesh->Parameters = MoveTemp(CleanedParamerters);
 		TempNaniteDisplacedMesh->PostEditChange();
+
+		DisplacedMeshes.Add(TempNaniteDisplacedMesh->GetPathName());
 
 		if (bOutCreatedNewMesh)
 		{
@@ -235,7 +294,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 		if (UObject* Asset = AssetTools.CreateAsset(DisplacedMeshName, DisplacedMeshFolder, UNaniteDisplacedMesh::StaticClass(), DisplacedMeshFactory.Get()))
 		{
 			UNaniteDisplacedMesh* NewDisplacedMesh = CastChecked<UNaniteDisplacedMesh>(Asset);
-			NewDisplacedMesh->Parameters = InParameters;
+			NewDisplacedMesh->Parameters = MoveTemp(CleanedParamerters);
 
 			if (UEditorLoadingAndSavingUtils::SavePackages({ NewDisplacedMesh->GetPackage() }, /*bOnlyDirty=*/ false))
 			{

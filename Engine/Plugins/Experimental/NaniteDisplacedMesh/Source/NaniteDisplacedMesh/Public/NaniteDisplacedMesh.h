@@ -97,8 +97,13 @@ struct NANITEDISPLACEDMESH_API FNaniteDisplacedMeshParams
 		return !(*this == Other);
 	}
 
+	void ClearInvalidAssetsForDisplacement();
+
 	// Does the settings would result in the creation of some rendering data
 	bool IsDisplacementRequired() const;
+
+	static bool CanUseAssetForDisplacement(const UObject* InAsset);
+
 #endif // WITH_EDITORONLY_DATA
 };
 

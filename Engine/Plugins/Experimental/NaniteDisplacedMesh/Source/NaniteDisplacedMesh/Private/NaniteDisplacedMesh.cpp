@@ -13,10 +13,12 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NaniteDisplacedMesh)
 
 #if WITH_EDITOR
+#include "AssetToolsModule.h"
 #include "DerivedDataCache.h"
 #include "DerivedDataRequestOwner.h"
 #include "Experimental/Misc/ExecutionResource.h"
 #include "MeshDescriptionHelper.h"
+#include "Misc/NamePermissionList.h"
 #include "NaniteBuilder.h"
 #include "NaniteDisplacedMeshAlgo.h"
 #include "NaniteDisplacedMeshCompiler.h"
@@ -30,6 +32,20 @@
 
 
 #if WITH_EDITOR
+
+namespace UE::NaniteDisplacedMesh::Private
+{
+	static int32 EnforcePermissionListSetting = 3;
+	TAutoConsoleVariable<int32> CVarEnforcePermissionListRules(
+		TEXT("NaniteDisplacedMeshes.PermissionListSettings"),
+		EnforcePermissionListSetting,
+		TEXT("Enables the enforcing of the permission list for the displaced meshes.\n")
+		TEXT(" 0: Do not enforce the permission settings\n")
+		TEXT(" 1: Restrict to visible folders only\n")
+		TEXT(" 2: Restrict to writable folders only\n")
+		TEXT(" 3: Restrict to writable and visible folders. (Default)")
+	);
+}
 
 class FNaniteDisplacedMeshAsyncBuildWorker : public FNonAbandonableTask
 {
@@ -549,16 +565,81 @@ void FNaniteBuildAsyncCacheTask::Reschedule(FQueuedThreadPool* InThreadPool, EQu
 	}
 }
 
+void FNaniteDisplacedMeshParams::ClearInvalidAssetsForDisplacement()
+{
+
+	for (FNaniteDisplacedMeshDisplacementMap& DisplacementMap : DisplacementMaps)
+	{
+		if (!CanUseAssetForDisplacement(DisplacementMap.Texture))
+		{
+			DisplacementMap.Texture = nullptr;
+		}
+	}
+
+	if (!CanUseAssetForDisplacement(BaseMesh))
+	{
+		BaseMesh= nullptr;
+	}
+}
+
 bool FNaniteDisplacedMeshParams::IsDisplacementRequired() const
 {
 	// We always need a valid base mesh for displacement, and non-zero magnitude on at least one displacement map
 	bool bApplyDisplacement = false;
-	for (auto& DisplacementMap : DisplacementMaps)
+	for (const FNaniteDisplacedMeshDisplacementMap& DisplacementMap : DisplacementMaps)
 	{
-		bApplyDisplacement = bApplyDisplacement || (DisplacementMap.Magnitude > 0.0f && IsValid(DisplacementMap.Texture));
+		bApplyDisplacement = bApplyDisplacement || (DisplacementMap.Magnitude > 0.0f && CanUseAssetForDisplacement(DisplacementMap.Texture));
 	}
 
-	if (!IsValid(BaseMesh) || !bApplyDisplacement || RelativeError <= 0.0f)
+	if (!CanUseAssetForDisplacement(BaseMesh) || !bApplyDisplacement || RelativeError <= 0.0f)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool FNaniteDisplacedMeshParams::CanUseAssetForDisplacement(const UObject* InAsset)
+{
+	if (!IsValid(InAsset))
+	{
+		return false;
+	}
+
+	if (UPackage* AssetPackage = InAsset->GetPackage())
+	{
+		if (AssetPackage->HasAnyPackageFlags(PKG_Cooked))
+		{
+			return false;
+		}
+
+		// Use the permission system to check if the 
+		FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+		const TSharedRef<FPathPermissionList>& FolderPermissionList = AssetToolsModule.Get().GetFolderPermissionList();
+		const TSharedRef<FPathPermissionList>& WritableFolderPermissionList = AssetToolsModule.Get().GetWritableFolderPermissionList();
+		const int32 PermissionSettingValue = UE::NaniteDisplacedMesh::Private::CVarEnforcePermissionListRules.GetValueOnGameThread();
+
+		const FName PackageName = AssetPackage->GetFName();
+
+		if (FolderPermissionList->HasFiltering())
+		{
+			const bool bShouldFilter = PermissionSettingValue == 1 || PermissionSettingValue == 3;
+			if (bShouldFilter && !FolderPermissionList->PassesStartsWithFilter(PackageName))
+			{
+				return false;
+			}
+		}
+
+		if (WritableFolderPermissionList->HasFiltering())
+		{
+			const bool bShouldFilter = PermissionSettingValue == 2 || PermissionSettingValue == 3;
+			if (bShouldFilter && !WritableFolderPermissionList->PassesStartsWithFilter(PackageName))
+			{
+				return false;
+			}
+		}
+	}
+	else
 	{
 		return false;
 	}
@@ -607,6 +688,10 @@ void UNaniteDisplacedMesh::Serialize(FArchive& Ar)
 
 void UNaniteDisplacedMesh::PostLoad()
 {
+	#if WITH_EDITOR
+		Parameters.ClearInvalidAssetsForDisplacement();
+	#endif 
+
 	InitNaniteResources(Data.ResourcesPtr);
 
 	if (FApp::CanEverRender())
@@ -704,6 +789,8 @@ bool UNaniteDisplacedMesh::HasValidNaniteData() const
 
 void UNaniteDisplacedMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	Parameters.ClearInvalidAssetsForDisplacement();
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	OnDependenciesChanged.Broadcast(this);
@@ -795,7 +882,7 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 
 	const FStaticMeshLODSettings& PlatformLODSettings = TargetPlatform->GetStaticMeshLODSettings();
 
-	if (IsValid(Parameters.BaseMesh))
+	if (FNaniteDisplacedMeshParams::CanUseAssetForDisplacement(Parameters.BaseMesh))
 	{
 		const FStaticMeshLODGroup& LODGroup = PlatformLODSettings.GetLODGroup(Parameters.BaseMesh->LODGroup);
 		FString StaticMeshKey = UE::Private::StaticMesh::BuildStaticMeshDerivedDataKey(TargetPlatform, Parameters.BaseMesh, LODGroup);
@@ -806,7 +893,7 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 
 	for( auto& DisplacementMap : Parameters.DisplacementMaps )
 	{
-		if (IsValid(DisplacementMap.Texture))
+		if (FNaniteDisplacedMeshParams::CanUseAssetForDisplacement(DisplacementMap.Texture))
 		{
 			FGuid TextureId = DisplacementMap.Texture->Source.GetId();
 			Writer << TextureId;
