@@ -2580,8 +2580,7 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		}
 		if (ChaosSolverDrawJoints == 1)
 		{
-			DebugDraw::DrawJointConstraints(FRigidTransform3(), MEvolution->GetJointConstraints().LinearConstraints, 1.0f, ChaosSolverDrawJointFeatures, &ChaosSolverDebugDebugDrawSettings);
-			DebugDraw::DrawJointConstraints(FRigidTransform3(), MEvolution->GetJointConstraints().NonLinearConstraints, 1.0f, ChaosSolverDrawJointFeatures, &ChaosSolverDebugDebugDrawSettings);
+			DebugDraw::DrawJointConstraints(FRigidTransform3(), MEvolution->GetJointConstraints(), 1.0f, ChaosSolverDrawJointFeatures, &ChaosSolverDebugDebugDrawSettings);
 		}
 		if (ChaosSolverDrawCharacterGroundConstraints == 1)
 		{
@@ -2818,7 +2817,7 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		CollisionDetectorSettings.bAllowMACD = bChaosUseMACD;
 		MEvolution->GetCollisionConstraints().SetDetectorSettings(CollisionDetectorSettings);
 
-		FPBDJointSolverSettings JointsSettings = MEvolution->GetJointConstraints().LinearConstraints.GetSettings();
+		FPBDJointSolverSettings JointsSettings = MEvolution->GetJointConstraints().GetSettings();
 		JointsSettings.MinSolverStiffness = ChaosSolverJointMinSolverStiffness;
 		JointsSettings.MaxSolverStiffness = ChaosSolverJointMaxSolverStiffness;
 		JointsSettings.NumIterationsAtMaxSolverStiffness = ChaosSolverJointNumIterationsAtMaxSolverStiffness;
@@ -2831,8 +2830,7 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		JointsSettings.NumShockPropagationIterations = ChaosSolverJointNumShockProagationIterations;
 		JointsSettings.ShockPropagationOverride = ChaosSolverJointShockPropagation;
 		JointsSettings.bSortEnabled = false;
-		MEvolution->GetJointConstraints().LinearConstraints.SetSettings(JointsSettings);
-		MEvolution->GetJointConstraints().NonLinearConstraints.SetSettings(JointsSettings);
+		MEvolution->GetJointConstraints().SetSettings(JointsSettings);
 
 		// Apply CVAR overrides if set
 		{

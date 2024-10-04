@@ -16,8 +16,7 @@ namespace Chaos
 {
 	namespace Private
 	{
-		template <typename JointSolverType>
-		class TPBDJointContainerSolver;
+		class FPBDJointContainerSolver;
 	}
 
 	/**
@@ -116,8 +115,6 @@ namespace Chaos
 		UE_DEPRECATED(5.2, "No longer used")
 		CHAOS_API int32 GetConstraintColor() const;
 
-		CHAOS_API void SetConstraintContainer(FPBDConstraintContainer* NewConstraintContainer) { ConstraintContainer = NewConstraintContainer;  }
-
 	protected:
 		using Base::ConstraintIndex;
 		using Base::ConcreteContainer;
@@ -172,7 +169,7 @@ namespace Chaos
 		CHAOS_API virtual ~FPBDJointConstraints();
 
 		/**
-		 * Get the solver settings (used by TPBDJointContainerSolver)
+		 * Get the solver settings (used by FPBDJointContainerSolver)
 		*/
 		CHAOS_API const FPBDJointSolverSettings& GetSettings() const;
 
@@ -396,44 +393,38 @@ namespace Chaos
 		CHAOS_API int32 GetConstraintLevel(int32 ConstraintIndex) const;
 		CHAOS_API int32 GetConstraintColor(int32 ConstraintIndex) const;
 
-		// @todo(chaos): functionality no longer supported here (see TPBDJointContainerSolver)
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		// @todo(chaos): functionality no longer supported here (see FPBDJointContainerSolver)
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void AddBodies(FSolverBodyContainer& SolverBodyContainer) {}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void GatherInput(const FReal Dt){}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void ScatterOutput(const FReal Dt){}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void ApplyPositionConstraints(const FReal Dt, const int32 It, const int32 NumIts) {}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void ApplyVelocityConstraints(const FReal Dt, const int32 It, const int32 NumIts) {}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void ApplyProjectionConstraints(const FReal Dt, const int32 It, const int32 NumIts) {}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void AddBodies(const TArrayView<int32>& ConstraintIndices, FSolverBodyContainer& SolverBodyContainer) {}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void GatherInput(const TArrayView<int32>& ConstraintIndices, const FReal Dt) {}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void ScatterOutput(const TArrayView<int32>& ConstraintIndices, const FReal Dt) {}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void ApplyPositionConstraints(const TArrayView<int32>& ConstraintIndices, const FReal Dt, const int32 It, const int32 NumIts) {}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void ApplyVelocityConstraints(const TArrayView<int32>& ConstraintIndices, const FReal Dt, const int32 It, const int32 NumIts) {}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void ApplyProjectionConstraints(const TArrayView<int32>& ConstraintIndices, const FReal Dt, const int32 It, const int32 NumIts) {}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void GatherInput(const int32 ConstraintIndex, const FReal Dt) {}
-		UE_DEPRECATED(5.2, "Joint Solver API moved to TPBDJointContainerSolver")
+		UE_DEPRECATED(5.2, "Joint Solver API moved to FPBDJointContainerSolver")
 		void ScatterOutput(const int32 ConstraintIndex, const FReal Dt) {}
-
-		CHAOS_API bool GetUseLinearSolver() { return bUseLinearSolver; }
-
-		CHAOS_API void SetUseLinearSolver(const bool bUseLinearSolverIn) { bUseLinearSolver = bUseLinearSolverIn; }
 
 	private:
 		friend class FPBDJointConstraintHandle;
-
-		friend struct FPBDJointCombinedConstraints;
 
 		CHAOS_API void GetConstrainedParticleIndices(const int32 ConstraintIndex, int32& Index0, int32& Index1) const;
 		CHAOS_API void CalculateConstraintSpace(int32 ConstraintIndex, FVec3& OutX0, FMatrix33& OutR0, FVec3& OutX1, FMatrix33& OutR1) const;
@@ -459,23 +450,6 @@ namespace Chaos
 		bool bJointsDirty;
 
 		FJointBreakCallback BreakCallback;
-
-		bool bUseLinearSolver;
-
 	};
-
-	struct FPBDJointCombinedConstraints
-	{
-		CHAOS_API FPBDJointCombinedConstraints();
-		void ConvertLinearConstraintToNonLinear(const int32 LinearConstraintIndex);
-		void ConvertNonLinearConstraintToLinear(const int32 NonLinearConstraintIndex);
-		CHAOS_API void MergeLinearConstraintsIntoNonLinearConstraints();
-		CHAOS_API void MergeNonLinearConstraintsIntoLinearConstraints();
-		int32 NumConstraints() { return LinearConstraints.NumConstraints() + NonLinearConstraints.NumConstraints(); }
-
-		FPBDJointConstraints LinearConstraints;
-		FPBDJointConstraints NonLinearConstraints;
-	};
-	
 
 }

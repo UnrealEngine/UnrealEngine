@@ -9,7 +9,6 @@
 
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodyInstance.h"
-#include "PhysicsEngine/ConstraintInstance.h"
 
 #include "Chaos/Collision/BasicCollisionDetector.h"
 #include "Chaos/DebugDrawQueue.h"
@@ -304,8 +303,7 @@ namespace ImmediatePhysics_Chaos
 			Particles.GetParticleHandles().AddArray(&ParticlePrevRs);
 
 			Evolution.AddConstraintContainer(Collisions, ChaosImmediate_Collision_Priority);
-			Evolution.AddConstraintContainer(Joints.LinearConstraints, 0);
-			Evolution.AddConstraintContainer(Joints.NonLinearConstraints, 0);
+			Evolution.AddConstraintContainer(Joints, 0);
 		}
 
 		~FImplementation()
@@ -323,7 +321,7 @@ namespace ImmediatePhysics_Chaos
 
 		FSimpleParticleUniqueIndices UniqueIndices;
 		Chaos::FPBDRigidsSOAs Particles;
-		Chaos::FPBDJointCombinedConstraints Joints;
+		Chaos::FPBDJointConstraints Joints;
 		Chaos::FPBDCollisionConstraints Collisions;
 		Chaos::FBasicBroadPhase BroadPhase;
 		Chaos::FBasicCollisionDetector CollisionDetector;
@@ -541,34 +539,16 @@ namespace ImmediatePhysics_Chaos
 
 	FJointHandle* FSimulation::CreateJoint(FConstraintInstance* ConstraintInstance, FActorHandle* Body1, FActorHandle* Body2)
 	{
-		if (ConstraintInstance->ProfileInstance.bUseLinearJointSolver) 
-		{
-			FJointHandle* JointHandle = new FJointHandle(&(Implementation->Joints.LinearConstraints), ConstraintInstance, Body1, Body2);
-			Implementation->JointHandles.Add(JointHandle);
-			return JointHandle;
-		}
-		else
-		{
-			FJointHandle* JointHandle = new FJointHandle(&(Implementation->Joints.NonLinearConstraints), ConstraintInstance, Body1, Body2);
-			Implementation->JointHandles.Add(JointHandle);
-			return JointHandle;
-		}
+		FJointHandle* JointHandle = new FJointHandle(&Implementation->Joints, ConstraintInstance, Body1, Body2);
+		Implementation->JointHandles.Add(JointHandle);
+		return JointHandle;
 	}
 
 	FJointHandle* FSimulation::CreateJoint(const Chaos::FPBDJointSettings& ConstraintSettings, FActorHandle* const Body1, FActorHandle* const Body2)
 	{
-		if (ConstraintSettings.bUseLinearSolver)
-		{
-			FJointHandle* JointHandle = new FJointHandle(&(Implementation->Joints.LinearConstraints), ConstraintSettings, Body1, Body2);
-			Implementation->JointHandles.Add(JointHandle);
-			return JointHandle;
-		}
-		else
-		{
-			FJointHandle* JointHandle = new FJointHandle(&(Implementation->Joints.NonLinearConstraints), ConstraintSettings, Body1, Body2);
-			Implementation->JointHandles.Add(JointHandle);
-			return JointHandle;
-		}
+		FJointHandle* JointHandle = new FJointHandle(&Implementation->Joints, ConstraintSettings, Body1, Body2);
+		Implementation->JointHandles.Add(JointHandle);
+		return JointHandle;
 	}
 
 	void FSimulation::DestroyJoint(FJointHandle* JointHandle)
@@ -838,21 +818,11 @@ namespace ImmediatePhysics_Chaos
 
 		if (UseLinearJointSolver >= 0)
 		{
-			if (UseLinearJointSolver != 0)
+			for (int32 ConstraintIndex = 0; ConstraintIndex < Implementation->Joints.GetNumConstraints(); ConstraintIndex++)
 			{
-				if (Implementation->Joints.NonLinearConstraints.NumConstraints() > 0)
-				{
-					Implementation->Joints.MergeNonLinearConstraintsIntoLinearConstraints();
-				}
+				Implementation->Joints.SetUseLinearSolver(ConstraintIndex, UseLinearJointSolver != 0);
 			}
-			else
-			{
-				if (Implementation->Joints.LinearConstraints.NumConstraints() > 0)
-				{
-					Implementation->Joints.MergeLinearConstraintsIntoNonLinearConstraints();
-				}
-			}
-			Implementation->Joints.LinearConstraints.SetUseSimd(bChaosImmediate_UseSimdForLinearSolver); 
+			Implementation->Joints.SetUseSimd(bChaosImmediate_UseSimdForLinearSolver); // RBAN solver can use safely the SIMD version
 		}
 
 		if (bUseManifoilds >= 0)
@@ -917,7 +887,7 @@ namespace ImmediatePhysics_Chaos
 				ChaosImmediate_Evolution_ProjectionIterations,
 				ChaosImmediate_Collision_UseManifolds);
 
-			FPBDJointSolverSettings JointsSettings = Implementation->Joints.LinearConstraints.GetSettings();
+			FPBDJointSolverSettings JointsSettings = Implementation->Joints.GetSettings();
 			JointsSettings.SwingTwistAngleTolerance = ChaosImmediate_Joint_SwingTwistAngleTolerance;
 			JointsSettings.PositionTolerance = ChaosImmediate_Joint_PositionTolerance;
 			JointsSettings.AngleTolerance = ChaosImmediate_Joint_AngleTolerance;
@@ -945,8 +915,7 @@ namespace ImmediatePhysics_Chaos
 			JointsSettings.AngularDriveDampingOverride = ChaosImmediate_Joint_AngularDriveDamping;
 			JointsSettings.NumShockPropagationIterations = ChaosImmediate_Joint_NumShockPropagationIterations;
 			JointsSettings.bSortEnabled = true;
-			Implementation->Joints.LinearConstraints.SetSettings(JointsSettings);
-			Implementation->Joints.NonLinearConstraints.SetSettings(JointsSettings);
+			Implementation->Joints.SetSettings(JointsSettings);
 
 			Implementation->Collisions.SetPositionFrictionIterations(ChaosImmediate_Collision_NumPositionFrictionIterations);
 			Implementation->Collisions.SetVelocityFrictionIterations(ChaosImmediate_Collision_NumVelocityFrictionIterations);
@@ -1176,8 +1145,7 @@ namespace ImmediatePhysics_Chaos
 			}
 			if (bChaosImmediate_DebugDrawJoints)
 			{
-				DebugDraw::DrawJointConstraints(Implementation->SimulationSpace.Transform, Implementation->Joints.LinearConstraints, 1.0f, ChaosImmediate_DebugDrawJointFeatures, &ChaosImmPhysDebugDebugDrawSettings);
-				DebugDraw::DrawJointConstraints(Implementation->SimulationSpace.Transform, Implementation->Joints.NonLinearConstraints, 1.0f, ChaosImmediate_DebugDrawJointFeatures, &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawJointConstraints(Implementation->SimulationSpace.Transform, Implementation->Joints, 1.0f, ChaosImmediate_DebugDrawJointFeatures, &ChaosImmPhysDebugDebugDrawSettings);
 			}
 		}
 #endif

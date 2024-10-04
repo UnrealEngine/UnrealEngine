@@ -17,7 +17,6 @@ namespace Chaos
 	class FKinematicTarget;
 	class FPBDJointConstraintHandle;
 	class FPBDJointConstraints;
-	struct FPBDJointCombinedConstraints;
 	class FPerShapeData;
 	template<class T> class TArrayCollectionArray;
 	struct FKinematicGeometryParticleParameters;

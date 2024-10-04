@@ -565,26 +565,12 @@ namespace Chaos
 
 	TUniquePtr<FConstraintContainerSolver> FPBDJointConstraints::CreateSceneSolver(const int32 Priority)
 	{
-		if (bUseLinearSolver)
-		{
-			return MakeUnique<Private::TPBDJointContainerSolver<Chaos::FPBDJointCachedSolver>>(*this, Priority);
-		}
-		else
-		{
-			return MakeUnique<Private::TPBDJointContainerSolver<Chaos::FPBDJointSolver>>(*this, Priority);
-		}
+		return MakeUnique<Private::FPBDJointContainerSolver>(*this, Priority);
 	}
 
 	TUniquePtr<FConstraintContainerSolver> FPBDJointConstraints::CreateGroupSolver(const int32 Priority)
 	{
-		if (bUseLinearSolver)
-		{
-			return MakeUnique<Private::TPBDJointContainerSolver<Chaos::FPBDJointCachedSolver>>(*this, Priority);
-		}
-		else
-		{
-			return MakeUnique<Private::TPBDJointContainerSolver<Chaos::FPBDJointSolver>>(*this, Priority);
-		}
+		return MakeUnique<Private::FPBDJointContainerSolver>(*this, Priority);
 	}
 	
 	const FPBDJointSolverSettings& FPBDJointConstraints::GetSettings() const
@@ -723,7 +709,7 @@ namespace Chaos
 	{
 		// Sort constraints so that constraints with lower level (closer to a kinematic joint) are first
 		// @todo(chaos): this is only needed for RBAN and should be moved to an RBAN specific solver
-		// (so we should split TPBDJointContainerSolver into Scene and Group versions)
+		// (so we should split FPBDJointContainerSolver into Scene and Group versions)
 		SCOPE_CYCLE_COUNTER(STAT_Joints_Sort);
 
 		TArray<int32> SortedIndices;
@@ -1348,79 +1334,6 @@ namespace Chaos
 			ConstraintStates[ConstraintIndex].Color = Graph.GetVertexColor(VertexIndex);
 		}
 	}
-
-	FPBDJointCombinedConstraints::FPBDJointCombinedConstraints()
-	{
-		LinearConstraints.SetUseLinearSolver(true);
-		NonLinearConstraints.SetUseLinearSolver(false);
-	}
-
-	//This function moves one constraint info from linear constraint into nonlinear constraints
-	void FPBDJointCombinedConstraints::ConvertLinearConstraintToNonLinear(const int32 LinearConstraintIndex)
-	{
-		if (!ensureMsgf(LinearConstraintIndex > INDEX_NONE && LinearConstraintIndex < LinearConstraints.NumConstraints(), TEXT("Linear constraint accessed is out of bounds!")))
-		{
-			return;
-		}
-		NonLinearConstraints.bJointsDirty = true;
-
-		int NonLinearConstraintsNum = NonLinearConstraints.Handles.Num();
-		NonLinearConstraints.Handles.Add(MoveTemp(LinearConstraints.Handles[LinearConstraintIndex]));
-		NonLinearConstraints.ConstraintParticles.Add(MoveTemp(LinearConstraints.ConstraintParticles[LinearConstraintIndex]));
-		NonLinearConstraints.ConstraintStates.Add(MoveTemp(LinearConstraints.ConstraintStates[LinearConstraintIndex]));
-		NonLinearConstraints.ConstraintSettings.Add(MoveTemp(LinearConstraints.ConstraintSettings[LinearConstraintIndex]));
-		NonLinearConstraints.ConstraintSettings[NonLinearConstraintsNum].bUseLinearSolver = false;
-		NonLinearConstraints.Handles[NonLinearConstraintsNum]->SetConstraintIndex(NonLinearConstraintsNum);
-		NonLinearConstraints.Handles[NonLinearConstraintsNum]->SetConstraintContainer(&NonLinearConstraints);
-
-		LinearConstraints.Handles.RemoveAtSwap(LinearConstraintIndex);
-		LinearConstraints.ConstraintParticles.RemoveAtSwap(LinearConstraintIndex);
-		LinearConstraints.ConstraintStates.RemoveAtSwap(LinearConstraintIndex);
-		LinearConstraints.ConstraintSettings.RemoveAtSwap(LinearConstraintIndex);
-		LinearConstraints.bJointsDirty = true;
-	}
-
-	//This function moves one constraint info from nonlinear constraint into linear constraints
-	void FPBDJointCombinedConstraints::ConvertNonLinearConstraintToLinear(const int32 NonLinearConstraintIndex)
-	{
-		if (!ensureMsgf(NonLinearConstraintIndex > INDEX_NONE && NonLinearConstraintIndex < NonLinearConstraints.NumConstraints(), TEXT("NonLinear constraint accessed is out of bounds!")))
-		{
-			return; 
-		}
-
-		LinearConstraints.bJointsDirty = true;
-		int LinearConstraintsNum = LinearConstraints.Handles.Num();
-		LinearConstraints.Handles.Add(MoveTemp(NonLinearConstraints.Handles[NonLinearConstraintIndex]));
-		LinearConstraints.ConstraintParticles.Add(MoveTemp(NonLinearConstraints.ConstraintParticles[NonLinearConstraintIndex]));
-		LinearConstraints.ConstraintStates.Add(MoveTemp(NonLinearConstraints.ConstraintStates[NonLinearConstraintIndex]));
-		LinearConstraints.ConstraintSettings.Add(MoveTemp(NonLinearConstraints.ConstraintSettings[NonLinearConstraintIndex]));
-		LinearConstraints.ConstraintSettings[LinearConstraintsNum].bUseLinearSolver = true;
-		LinearConstraints.Handles[LinearConstraintsNum]->SetConstraintIndex(LinearConstraintsNum);
-		LinearConstraints.Handles[LinearConstraintsNum]->SetConstraintContainer(&LinearConstraints);
-
-		NonLinearConstraints.Handles.RemoveAtSwap(NonLinearConstraintIndex);
-		NonLinearConstraints.ConstraintParticles.RemoveAtSwap(NonLinearConstraintIndex);
-		NonLinearConstraints.ConstraintStates.RemoveAtSwap(NonLinearConstraintIndex);
-		NonLinearConstraints.ConstraintSettings.RemoveAtSwap(NonLinearConstraintIndex);
-		NonLinearConstraints.bJointsDirty = true;
-	}
-
-	void FPBDJointCombinedConstraints::MergeLinearConstraintsIntoNonLinearConstraints()
-	{
-		while (LinearConstraints.NumConstraints() > 0)
-		{
-			ConvertLinearConstraintToNonLinear(0);
-		}
-	}
-
-	void FPBDJointCombinedConstraints::MergeNonLinearConstraintsIntoLinearConstraints()
-	{
-		while (NonLinearConstraints.NumConstraints() > 0)
-		{
-			ConvertNonLinearConstraintToLinear(0);
-		}
-	}
-
 
 }
 
