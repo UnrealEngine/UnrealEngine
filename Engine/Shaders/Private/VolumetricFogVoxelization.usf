@@ -331,7 +331,6 @@ void VoxelizePS(
 	float Extinction = SampleExtinctionCoefficients(PixelMaterialInputs);
 
 	float3 Scattering = Albedo * Extinction;
-	float Absorption = max(Extinction - Luminance(Scattering), 0.0f);
 
 	float FadeStart = .6f;
 	float SliceFadeAlpha = 1 - saturate((SvPosition.w / VolumetricFog.MaxDistance - FadeStart) / (1 - FadeStart));
@@ -342,6 +341,6 @@ void VoxelizePS(
 	// Would be faster to branch around the whole material evaluation, but that would cause divergent flow control for gradient operations
 	Scale *= ComputeVolumeShapeMasking(MaterialParameters.WorldPosition_CamRelative, MaterialParameters.PrimitiveId, Interpolants.FactoryInterpolants);
 
-	OutVBufferA = float4(Scattering * Scale, Absorption * Scale);
+	OutVBufferA = float4(Scattering * Scale, Extinction * Scale);
 	OutVBufferB = float4(EmissiveColor * Scale, 0);
 }
