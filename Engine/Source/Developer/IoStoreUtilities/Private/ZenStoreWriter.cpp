@@ -1376,19 +1376,14 @@ void FZenStoreWriter::CreateProjectMetaData(FCbPackage& Pkg, FCbWriter& PackageO
 {
 	// File Manifest
 	{
-		// Only append new file entries to the Oplog
-		
-		int32 NumEntries = ZenFileSystemManifest->NumEntries();
-		const int32 NumNewEntries = ZenFileSystemManifest->Generate();
-
-		if (NumNewEntries > 0)
+		ZenFileSystemManifest->Generate();
+		if (ZenFileSystemManifest->NumEntries() > 0)
 		{
 			TArrayView<FZenFileSystemManifest::FManifestEntry const> Entries = ZenFileSystemManifest->ManifestEntries();
-			TArrayView<FZenFileSystemManifest::FManifestEntry const> NewEntries = Entries.Slice(NumEntries, NumNewEntries);
 			
 			PackageObj.BeginArray("files");
 
-			for (const FZenFileSystemManifest::FManifestEntry& NewEntry : NewEntries)
+			for (const FZenFileSystemManifest::FManifestEntry& NewEntry : Entries)
 			{
 				FCbObjectId FileOid = ToObjectId(NewEntry.FileChunkId);
 
