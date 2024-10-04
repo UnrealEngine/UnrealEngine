@@ -579,15 +579,14 @@ public:
 	~FMetalGPUFence()
 	{}
 
-	virtual void Clear() override final;
+	void Clear() override;
+	bool Poll() const override;
+	void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
 
-	void WriteInternal(FMetalCommandBuffer* CmdBuffer);
-
-	virtual bool Poll() const override final;
-	
-	void WaitCPU() const;
+	void Write_TopOfPipe(FRHICommandListBase& RHICmdList);
 
 private:
+	FGraphEventRef Event;
     TSharedPtr<FMetalCommandBufferFence, ESPMode::ThreadSafe> Fence = nullptr;
 };
 

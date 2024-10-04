@@ -686,7 +686,7 @@ public:
 	/** Renders the current batch and resets the batch state. */
 	void SubmitOcclusionDraws(FRHICommandList& RHICmdList, FViewInfo& View);
 
-	void ReadbackResults(FRHICommandList& RHICmdList);
+	void ReadbackResults(FRHICommandListImmediate& RHICmdList);
 	void AdvanceFrame(uint32 OcclusionFrameCounter);
 
 	inline FRDGBuffer* GetGPUFeedbackBuffer() const

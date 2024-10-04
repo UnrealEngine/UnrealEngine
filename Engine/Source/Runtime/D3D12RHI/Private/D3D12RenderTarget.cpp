@@ -830,7 +830,7 @@ void FD3D12DynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFenc
 
 	if (FenceRHI && !FenceRHI->Poll())
 	{
-		ResourceCast(FenceRHI)->WaitCPU();
+		ResourceCast(FenceRHI)->Wait(FRHICommandListImmediate::Get(), FRHIGPUMask::FromIndex(GPUIndex));
 	}
 
 	void* pData;

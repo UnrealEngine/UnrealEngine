@@ -40,6 +40,14 @@ public:
 		return !Fence || Fence->Poll(GPUMask);
 	}
 
+	void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
+	{
+		if (Fence)
+		{
+			Fence->Wait(RHICmdList, GPUMask);
+		}
+	}
+
 	/**
 	 * Copy the current state of the resource to the readback data.
 	 * @param RHICmdList The command list to enqueue the copy request on.

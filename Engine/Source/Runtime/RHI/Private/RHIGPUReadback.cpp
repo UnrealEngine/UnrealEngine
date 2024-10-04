@@ -9,36 +9,6 @@
 #include "RHITransition.h"
 
 ///////////////////////////////////////////////////////////////////////////////
-//////////////////////     FGenericRHIGPUFence    /////////////////////////////
-///////////////////////////////////////////////////////////////////////////////
-
-FGenericRHIGPUFence::FGenericRHIGPUFence(FName InName)
-	: FRHIGPUFence(InName)
-	, InsertedFrameNumber(MAX_uint32)
-{}
-
-void FGenericRHIGPUFence::Clear()
-{
-	InsertedFrameNumber = MAX_uint32;
-}
-
-void FGenericRHIGPUFence::WriteInternal()
-{
-	// GPU generally overlaps the game
-	InsertedFrameNumber = GFrameNumberRenderThread + 1;
-}
-
-bool FGenericRHIGPUFence::Poll() const
-{
-	const uint32 CurrentFrameNumber = GFrameNumberRenderThread;
-	if (CurrentFrameNumber > InsertedFrameNumber)
-	{
-		return true;
-	}
-	return false;
-}
-
-///////////////////////////////////////////////////////////////////////////////
 ////////////////////     FGenericRHIStagingBuffer    //////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
 

@@ -347,8 +347,6 @@ bool FOpenGLRenderQuery_RHI::GetResult(bool bWait, uint64& OutResult)
 	return true;
 }
 
-void OpenGL_PollAllFences();
-
 void FOpenGLRenderQuery::PollQueryResults()
 {
 	if (ActiveQueries.First)
@@ -361,11 +359,6 @@ void FOpenGLRenderQuery::PollQueryResults()
 				break;
 		}
 		while (ActiveQueries.First);
-	}
-	EOpenGLCurrentContext Context = FOpenGLDynamicRHI::GetCurrentContext();
-	if (Context == CONTEXT_Rendering)
-	{
- 		OpenGL_PollAllFences();
 	}
 }
 
@@ -759,134 +752,122 @@ bool FOpenGLDisjointTimeStampQuery::GetResult(uint64* OutResult)
 
 #endif // (RHI_NEW_GPU_PROFILER == 0)
 
-// Fence implementation
-struct FOpenGLGPUFenceProxy
-{
-	FOpenGLGPUFenceProxy()
-		: Fence(0)
-		, bIsSignaled(false)
-	{
-	}
-
-	~FOpenGLGPUFenceProxy()
-	{
-		AllOpenGLGPUFences.RemoveSwap(this);
-
-		if (Fence != 0)
-		{
-			FOpenGL::DeleteSync(Fence);
-		}
-	}
-
-	void Write()
-	{
-		if (Fence != 0)
-		{
-			FOpenGL::DeleteSync(Fence);
-		}
-		else
-		{
-			AllOpenGLGPUFences.Add(this);
-		}
-
-		Fence = FOpenGL::FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-		bIsSignaled = false;
-	}
-	
-	void Poll()
-	{
-		if (Fence != 0 && !bIsSignaled)
-		{
-			FOpenGLBase::EFenceResult Result = (FOpenGL::ClientWaitSync(Fence, 0, 0));
-			bIsSignaled = (Result == FOpenGLBase::FR_AlreadySignaled || Result == FOpenGLBase::FR_ConditionSatisfied);
-		}
-	}
-
-	UGLsync Fence;
-	bool bIsSignaled;
-
-	//
-	static TArray<FOpenGLGPUFenceProxy*> AllOpenGLGPUFences;
-	
-	static void PollAllFences()
-	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FOpenGLGPUFence_PollAllFences);
-
-		for (int32 FenceIdx = 0; FenceIdx < AllOpenGLGPUFences.Num(); ++FenceIdx)
-		{
-			AllOpenGLGPUFences[FenceIdx]->Poll();
-		}
-	}
-};
-
-TArray<FOpenGLGPUFenceProxy*> FOpenGLGPUFenceProxy::AllOpenGLGPUFences;
-
-void OpenGL_PollAllFences()
-{
-	VERIFY_GL_SCOPE();
-	FOpenGLGPUFenceProxy::PollAllFences();
-}
-
-FGPUFenceRHIRef FOpenGLDynamicRHI::RHICreateGPUFence(const FName &Name)
-{
-	return new FOpenGLGPUFence(Name);
-}
+TQueue<FOpenGLGPUFence::FGLSync, EQueueMode::SingleThreaded> FOpenGLGPUFence::ActiveSyncs;
 
 FOpenGLGPUFence::FOpenGLGPUFence(FName InName)
 	: FRHIGPUFence(InName)
 {
-	Proxy = new FOpenGLGPUFenceProxy();
-}
-
-FOpenGLGPUFence::~FOpenGLGPUFence()
-{
-	VERIFY_GL_SCOPE();
-	delete Proxy;
 }
 
 void FOpenGLGPUFence::Clear()
 {
-	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-	RHICmdList.EnqueueLambda([Proxy = Proxy](FRHICommandListImmediate&)
-	{
-		VERIFY_GL_SCOPE();
-		delete Proxy;
-	});
-
-	Proxy = new FOpenGLGPUFenceProxy();
+	Event = nullptr;
 }
 
 bool FOpenGLGPUFence::Poll() const
 {
-	if (Proxy->bIsSignaled)
-	{
-		return true;
-	}
-
-	if (!(IsInRenderingThread() || IsInRHIThread()))
-	{
-		ENQUEUE_RENDER_COMMAND(FOpenGLGPUFence_Poll)(
-		[this](FRHICommandListImmediate& RHICmdList)
-		{
-			Poll();
-		});
-	}
-	else
-	{
-		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-		RHICmdList.EnqueueLambda([Proxy = Proxy](FRHICommandListImmediate&)
-		{
-			VERIFY_GL_SCOPE();
-			check(Proxy != nullptr);
-			Proxy->Poll();
-		});
-	}
-
-	return Proxy->bIsSignaled;
+	return !Event || Event->IsComplete();
 }
 
-void FOpenGLGPUFence::WriteInternal()
+void FOpenGLGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
 {
+	if (Event && !Event->IsComplete())
+	{
+		//
+		// The fence might get signalled by an earlier RHI command polling them, but we can't be sure that will happen.
+		// The GPU might finish work after the RHI thread has gone idle, and then we'll never see the fence complete.
+		//
+		// Enqueue a command here that will block and wait for the fence if it still hasn't signalled by the time
+		// the RHI thread is done with all prior commands.
+		//
+		RHICmdList.EnqueueLambda([Event = Event](FRHICommandListImmediate&)
+		{
+			if (!Event->IsComplete())
+			{
+				PollFencesUntil(Event);
+			}
+		});
+		RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+
+		Event->Wait();
+	}
+}
+
+void FOpenGLGPUFence::PollFencesUntil(FGraphEvent* Target)
+{
+	if (FOpenGLDynamicRHI::GetCurrentContext() != CONTEXT_Rendering && !Target)
+	{
+		// Don't poll fences if this thread doesn't own the GL context.
+		return;
+	}
+
 	VERIFY_GL_SCOPE();
-	Proxy->Write();
+
+	while (FGLSync* Sync = ActiveSyncs.Peek())
+	{
+		bool const bTarget = Sync->Event == Target;
+
+		// Wait forever if this fence is the one we're looking for specifically, otherwise just poll.
+		uint64 const Timeout = bTarget ? 0xffffffff'ffffffff : 0;
+
+		switch (FOpenGL::ClientWaitSync(Sync->GLSync, 0, Timeout))
+		{
+		case FOpenGL::FR_AlreadySignaled:
+		case FOpenGL::FR_ConditionSatisfied:
+			break; // Fence completed
+
+		case FOpenGL::FR_TimeoutExpired:
+			return; // Fence is not done
+
+		default:
+			checkNoEntry();
+			[[fallthrough]];
+		case FOpenGL::FR_WaitFailed:
+			// Some error state
+			UE_LOG(LogOpenGL, Fatal, TEXT("Waiting on FGLSync fence 0x%p failed."), Sync);
+			return;
+		}
+
+		// The fence has completed. Signal the graph event and remove the node.
+		Sync->Event->DispatchSubsequents();
+		FOpenGL::DeleteSync(Sync->GLSync);
+
+		ActiveSyncs.Pop();
+
+		if (bTarget)
+		{
+			// We found the fence we wanted. Stop polling.
+			return;
+		}
+	}
+
+	checkf(!Target, TEXT("Attempt to poll for a specific fence, but it was not found in the queue."));
+}
+
+void FOpenGLGPUFence::WriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList)
+{
+	Event = FGraphEvent::CreateGraphEvent();
+
+	RHICmdList.EnqueueLambda([Event = Event](FRHICommandListBase&) mutable
+	{
+		VERIFY_GL_SCOPE();
+
+		UGLsync Fence = FOpenGL::FenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+		ActiveSyncs.Enqueue(FGLSync(MoveTemp(Event), Fence));
+	});
+}
+
+void FOpenGLDynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList, FRHIGPUFence* FenceRHI)
+{
+	ResourceCast(FenceRHI)->WriteGPUFence_TopOfPipe(RHICmdList);
+}
+
+void FOpenGLDynamicRHI::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
+{
+	checkNoEntry(); // Should never be called
+}
+
+FGPUFenceRHIRef FOpenGLDynamicRHI::RHICreateGPUFence(const FName& Name)
+{
+	return new FOpenGLGPUFence(Name);
 }

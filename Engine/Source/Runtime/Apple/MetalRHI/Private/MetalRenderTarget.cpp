@@ -287,7 +287,7 @@ void FMetalDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFenc
 	
 	if (FenceRHI && !FenceRHI->Poll())
 	{
-		ResourceCast(FenceRHI)->WaitCPU();
+		ResourceCast(FenceRHI)->Wait(RHICmdList, FRHIGPUMask::FromIndex(GPUIndex));
 	}
 	
 	FMetalSurface* Surface = GetMetalSurfaceFromRHITexture(TextureRHI);

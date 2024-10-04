@@ -179,6 +179,7 @@ public:
 	virtual void RHIReleaseTransition(FRHITransition* Transition) final override;
 
 	virtual FGPUFenceRHIRef RHICreateGPUFence(const FName &Name) final override;
+	virtual void RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList, FRHIGPUFence* FenceRHI) final override;
 
 	virtual FStagingBufferRHIRef RHICreateStagingBuffer() final override;
 	virtual void* RHILockStagingBuffer(FRHIStagingBuffer* StagingBuffer, FRHIGPUFence* Fence, uint32 Offset, uint32 SizeRHI) final override;

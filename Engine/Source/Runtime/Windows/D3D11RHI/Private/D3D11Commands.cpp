@@ -1434,8 +1434,9 @@ void FD3D11DynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPi
 
 void FD3D11DynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 {
-	// Attempt to readback completed queries
+	// Attempt to readback completed queries and fences
 	PollQueryResults();
+	FD3D11GPUFence::PollFences();
 
 #if RHI_NEW_GPU_PROFILER && WITH_RHI_BREADCRUMBS
 	for (IRHIPlatformCommandList* CmdList : Args.CommandLists)
@@ -1666,15 +1667,6 @@ void FD3D11DynamicRHI::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRHIS
 	}
 }
 
-void FD3D11DynamicRHI::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
-{
-	// @todo-staging Implement real fences for D3D11
-	// D3D11 only has the generic fence for now.
-	FGenericRHIGPUFence* Fence = ResourceCast(FenceRHI);
-	check(Fence);
-	Fence->WriteInternal();
-}
-
 void* FD3D11DynamicRHI::RHILockStagingBuffer(FRHIStagingBuffer* StagingBufferRHI, FRHIGPUFence* Fence, uint32 Offset, uint32 SizeRHI)
 {
 	check(StagingBufferRHI);
@@ -1686,4 +1678,127 @@ void FD3D11DynamicRHI::RHIUnlockStagingBuffer(FRHIStagingBuffer* StagingBufferRH
 {
 	FD3D11StagingBuffer* StagingBuffer = ResourceCast(StagingBufferRHI);
 	StagingBuffer->Unlock();
+}
+
+
+TQueue<FD3D11GPUFence::FD3D11Sync, EQueueMode::SingleThreaded> FD3D11GPUFence::ActiveSyncs;
+
+FD3D11GPUFence::FD3D11GPUFence(FName InName)
+	: FRHIGPUFence(InName)
+{
+}
+
+void FD3D11GPUFence::Clear()
+{
+	Event = nullptr;
+}
+
+bool FD3D11GPUFence::Poll() const
+{
+	return !Event || Event->IsComplete();
+}
+
+void FD3D11GPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
+{
+	if (Event && !Event->IsComplete())
+	{
+		//
+		// The fence might get signalled by an earlier RHI command polling them, but we can't be sure that will happen.
+		// The GPU might finish work after the RHI thread has gone idle, and then we'll never see the fence complete.
+		//
+		// Enqueue a command here that will block and wait for the fence if it still hasn't signalled by the time
+		// the RHI thread is done with all prior commands.
+		//
+		RHICmdList.EnqueueLambda([Event = Event](FRHICommandListImmediate&)
+		{
+			if (!Event->IsComplete())
+			{
+				PollFencesUntil(Event);
+			}
+		});
+		RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+
+		Event->Wait();
+	}
+}
+
+void FD3D11GPUFence::PollFencesUntil(FGraphEvent* Target)
+{
+	FD3D11DynamicRHI& RHI = FD3D11DynamicRHI::Get();
+
+	while (FD3D11Sync* Sync = ActiveSyncs.Peek())
+	{
+		bool const bTarget = Sync->Event == Target;
+
+		// Wait forever if this fence is the one we're looking for specifically, otherwise just poll.
+		UINT const Flags = bTarget ? 0 : D3D11_ASYNC_GETDATA_DONOTFLUSH;
+
+	Retry:
+		BOOL Value = 0;
+		HRESULT Result = RHI.GetDeviceContext()->GetData(Sync->Query, &Value, sizeof(Value), Flags);
+
+		if (Result == S_FALSE || (Result == S_OK && !Value))
+		{
+			// Fence is not done
+			if (bTarget)
+			{
+				// We're waiting for a specific fence. Spin until it passes.
+				goto Retry;
+			}
+			else
+			{
+				return;
+			}
+		}
+
+		VERIFYD3D11RESULT(Result);
+
+		// The fence has completed. Signal the graph event and remove the node.
+		Sync->Event->DispatchSubsequents();
+		ActiveSyncs.Pop();
+
+		if (bTarget)
+		{
+			// We found the fence we wanted. Stop polling.
+			return;
+		}
+	}
+
+	checkf(!Target, TEXT("Attempt to poll for a specific fence, but it was not found in the queue."));
+}
+
+void FD3D11GPUFence::WriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList)
+{
+	Event = FGraphEvent::CreateGraphEvent();
+
+	RHICmdList.EnqueueLambda([Event = Event](FRHICommandListBase&) mutable
+	{
+		FD3D11DynamicRHI& RHI = FD3D11DynamicRHI::Get();
+
+		// Insert an event query on the device context
+		D3D11_QUERY_DESC Desc {};
+		Desc.Query = D3D11_QUERY_EVENT;
+
+		TRefCountPtr<ID3D11Query> Query;
+		VERIFYD3D11RESULT(RHI.GetDevice()->CreateQuery(&Desc, Query.GetInitReference()));
+		RHI.GetDeviceContext()->End(Query);
+
+		// Store the query in the list of queries to poll
+		ActiveSyncs.Enqueue(FD3D11Sync(MoveTemp(Event), MoveTemp(Query)));
+	});
+}
+
+void FD3D11DynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList, FRHIGPUFence* FenceRHI)
+{
+	ResourceCast(FenceRHI)->WriteGPUFence_TopOfPipe(RHICmdList);
+}
+
+void FD3D11DynamicRHI::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
+{
+	checkNoEntry(); // Should never be called
+}
+
+FGPUFenceRHIRef FD3D11DynamicRHI::RHICreateGPUFence(const FName& Name)
+{
+	return new FD3D11GPUFence(Name);
 }

@@ -1236,7 +1236,7 @@ private:
 	FVulkanDevice* Device;
 };
 
-class FVulkanGPUFence : public FRHIGPUFence
+class FVulkanGPUFence final : public FRHIGPUFence
 {
 public:
 	FVulkanGPUFence(FName InName)
@@ -1244,10 +1244,9 @@ public:
 	{
 	}
 
-	virtual void Clear() final override;
-	virtual bool Poll() const final override;
-
-	FVulkanCmdBuffer* GetCmdBuffer() const { return CmdBuffer; }
+	virtual void Clear() override;
+	virtual bool Poll() const override;
+	virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
 
 protected:
 	FVulkanCmdBuffer*	CmdBuffer = nullptr;

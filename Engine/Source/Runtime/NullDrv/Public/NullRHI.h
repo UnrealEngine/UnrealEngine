@@ -279,6 +279,31 @@ public:
 	}
 
 
+	virtual FGPUFenceRHIRef RHICreateGPUFence(const FName& Name)
+	{
+		class FNullGPUFence final : public FRHIGPUFence
+		{
+		public:
+			FNullGPUFence(const FName& Name)
+				: FRHIGPUFence(Name)
+			{}
+
+			virtual void Clear() override
+			{
+			}
+
+			virtual bool Poll() const override
+			{
+				return true;
+			}
+
+			virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override
+			{
+			}
+		};
+		return new FNullGPUFence(Name);
+	}
+
 	virtual void RHIMapStagingSurface(FRHITexture* Texture, FRHIGPUFence* Fence, void*& OutData, int32& OutWidth, int32& OutHeight, uint32 GPUIndex) final override
 	{
 

@@ -787,12 +787,6 @@ void FMetalCommandBufferFence::Signal(const MTL::CommandBuffer* CommandBuffer)
     Condition->Trigger();
 }
 
-void FMetalGPUFence::WriteInternal(FMetalCommandBuffer* CommandBuffer)
-{
-	Fence = CommandBuffer->GetCompletionFence();
-	check(Fence);
-}
-
 void FMetalRHICommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRHIStagingBuffer* DestinationStagingBufferRHI, uint32 Offset, uint32 NumBytes)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
@@ -820,42 +814,75 @@ void FMetalRHICommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI
     CopyFromBufferToBuffer(SourceBuffer->GetCurrentBuffer(), Offset, ReadbackBuffer, 0, NumBytes);
 }
 
+void FMetalGPUFence::Clear()
+{
+	Event = nullptr;
+}
+
+bool FMetalGPUFence::Poll() const
+{
+	if (!Event || !Event->IsComplete())
+		return false;
+
+	return Fence->Wait(0);
+}
+
+void FMetalGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
+{
+	if (!Event)
+		return;
+
+	// The event is signalled when the RHI thread has updated the Fence field.
+	bool bDispatched = false;
+	if (!Event->IsComplete())
+	{
+		RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+		bDispatched = true;
+
+		Event->Wait();
+	}
+
+	// Now that we have the correct Fence, wait on it.
+	if (!Fence->Wait(0))
+	{
+		if (!bDispatched)
+		{
+			RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+		}
+
+		Fence->Wait(MAX_uint32);
+	}
+}
+
+void FMetalGPUFence::Write_TopOfPipe(FRHICommandListBase& RHICmdList)
+{
+	Event = FGraphEvent::CreateGraphEvent();
+
+	RHICmdList.EnqueueLambda([this, Event = Event](FRHICommandListBase& ExecutingCmdList)
+	{
+		MTL_SCOPED_AUTORELEASE_POOL;
+
+		FMetalRHICommandContext& Context = FMetalRHICommandContext::Get(ExecutingCmdList);
+
+		Fence = Context.GetCurrentCommandBuffer()->GetCompletionFence();
+		check(Fence);
+
+		Event->DispatchSubsequents();
+	});
+}
+
+void FMetalDynamicRHI::RHIWriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList, FRHIGPUFence* FenceRHI)
+{
+	ResourceCast(FenceRHI)->Write_TopOfPipe(RHICmdList);
+}
+
 void FMetalRHICommandContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 {
-    MTL_SCOPED_AUTORELEASE_POOL;
-    
-    check(FenceRHI);
-    FMetalGPUFence* Fence = ResourceCast(FenceRHI);
-    Fence->WriteInternal(CurrentEncoder.GetCommandBuffer());
+	checkNoEntry(); // Should never be called
 }
 
 FGPUFenceRHIRef FMetalDynamicRHI::RHICreateGPUFence(const FName &Name)
 {
     MTL_SCOPED_AUTORELEASE_POOL;
 	return new FMetalGPUFence(Name);
-}
-
-void FMetalGPUFence::Clear()
-{
-    Fence = nullptr;
-}
-
-bool FMetalGPUFence::Poll() const
-{
-	if (Fence)
-	{
-		return Fence->Wait(0);
-	}
-	else
-	{
-		return false;
-	}
-}
-
-void FMetalGPUFence::WaitCPU() const
-{
-	if (Fence)
-	{
-		Fence->Wait(MAX_uint32);
-	}
 }

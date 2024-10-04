@@ -42,13 +42,13 @@ bool FD3D12GPUFence::Poll(FRHIGPUMask GPUMask) const
 	return bHasAnySyncPoint;
 }
 
-void FD3D12GPUFence::WaitCPU()
+void FD3D12GPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const
 {
-	for (FD3D12SyncPointRef& SyncPoint : SyncPoints)
+	for (uint32 Index : GPUMask)
 	{
-		if (SyncPoint && !SyncPoint->IsComplete())
+		if (SyncPoints[Index] && !SyncPoints[Index]->IsComplete())
 		{
-			SyncPoint->Wait();
+			SyncPoints[Index]->Wait();
 		}
 	}
 }

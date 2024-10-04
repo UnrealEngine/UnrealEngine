@@ -1381,16 +1381,40 @@ private:
 
 class FOpenGLGPUFence final : public FRHIGPUFence
 {
+private:
+	struct FGLSync
+	{
+		// The graph event to trigger when the sync is resolved.
+		FGraphEventRef Event;
+
+		// The GL API sync object to poll / wait on.
+		UGLsync GLSync;
+
+		FGLSync() = default;
+		FGLSync(FGraphEventRef Event, UGLsync GLSync)
+			: Event(MoveTemp(Event))
+			, GLSync(GLSync)
+		{}
+	};
+	
+	static TQueue<FGLSync, EQueueMode::SingleThreaded> ActiveSyncs;
+	static void PollFencesUntil(FGraphEvent* Target);
+
+	FGraphEventRef Event;
+
 public:
 	FOpenGLGPUFence(FName InName);
-	~FOpenGLGPUFence() override;
 
 	void Clear() override;
 	bool Poll() const override;
-	
-	void WriteInternal();
-private:
-	struct FOpenGLGPUFenceProxy* Proxy;
+	void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
+
+	void WriteGPUFence_TopOfPipe(FRHICommandListBase& RHICmdList);
+
+	static void PollFences()
+	{
+		PollFencesUntil(nullptr);
+	}
 };
 
 class FOpenGLStagingBuffer final : public FRHIStagingBuffer

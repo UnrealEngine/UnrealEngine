@@ -1694,7 +1694,7 @@ void FOcclusionFeedback::AdvanceFrame(uint32 InOcclusionFrameCounter)
 	OcclusionBuffer.OcclusionFrameCounter = InOcclusionFrameCounter;
 }
 
-void FOcclusionFeedback::ReadbackResults(FRHICommandList& RHICmdList)
+void FOcclusionFeedback::ReadbackResults(FRHICommandListImmediate& RHICmdList)
 {
 	constexpr uint32 NumBuffers = UE_ARRAY_COUNT(OcclusionBuffers);
 	TArray<uint32, TInlineAllocator<NumBuffers>> ReadyBuffers;
@@ -1735,34 +1735,12 @@ void FOcclusionFeedback::ReadbackResults(FRHICommandList& RHICmdList)
 		if (TailOcclusionBuffer.BatchedPrimitives.Num() > 0 
 			&& ResultsOcclusionFrameCounter < TailOcclusionBuffer.OcclusionFrameCounter)
 		{
-			// We'll do manual wait
-			double StartTime = FPlatformTime::Seconds();
+			// Wait for the results
 			FRenderThreadIdleScope IdleScope(ERenderThreadIdleTypes::WaitingForGPUQuery);
-			ENamedThreads::Type RenderThread_Local = ENamedThreads::GetRenderThread_Local();
+			TailOcclusionBuffer.ReadbackBuffer->Wait(RHICmdList, FRHIGPUMask::All());
+			bReady = true;
 
-			while (!bReady)
-			{
-				FPlatformProcess::SleepNoStats(0);
-				// pump RHIThread to make sure these queries have actually been submitted to the GPU.
-				if (IsInActualRenderingThread())
-				{
-					FTaskGraphInterface::Get().ProcessThreadUntilIdle(RenderThread_Local);
-				}
-				const double TimeoutValue = 0.5;
-				// look for gpu stuck/crashed
-				if ((FPlatformTime::Seconds() - StartTime) > TimeoutValue)
-				{
-					UE_LOG(LogRHI, Log, TEXT("Timed out while waiting for GPU to catch up on occlusion readback. (%.1f s)"), TimeoutValue);
-					break;
-				}
-
-				bReady = TailOcclusionBuffer.ReadbackBuffer->IsReady();
-			}
-
-			if (bReady)
-			{
-				ReadyBuffers.Add(TailBufferIndex);
-			}
+			ReadyBuffers.Add(TailBufferIndex);
 		}
 	}
 

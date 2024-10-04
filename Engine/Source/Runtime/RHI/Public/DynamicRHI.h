@@ -225,10 +225,7 @@ public:
 		return nullptr;
 	}
 
-	virtual FGPUFenceRHIRef RHICreateGPUFence(const FName &Name)
-	{
-		return new FGenericRHIGPUFence(Name);
-	}
+	virtual FGPUFenceRHIRef RHICreateGPUFence(const FName &Name) = 0;
 
 	//
 	// Called by the thread recording an RHI command list (via RHICmdList.WriteGPUFence()).

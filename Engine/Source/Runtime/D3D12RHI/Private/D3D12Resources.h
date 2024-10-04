@@ -1102,8 +1102,7 @@ public:
 	virtual void Clear() override;
 	virtual bool Poll() const override;
 	virtual bool Poll(FRHIGPUMask GPUMask) const override;
-
-	void WaitCPU();
+	virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
 
 	TArray<FD3D12SyncPointRef, TInlineAllocator<MAX_NUM_GPUS>> SyncPoints;
 };

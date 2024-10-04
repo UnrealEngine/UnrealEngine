@@ -2930,8 +2930,9 @@ void FOpenGLDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIP
 
 void FOpenGLDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 {
-	// Periodically poll for completed queries
+	// Periodically poll for completed queries and fences
 	FOpenGLRenderQuery::PollQueryResults();
+	FOpenGLGPUFence::PollFences();
 }
 
 void FOpenGLDynamicRHI::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRHIStagingBuffer* DestinationStagingBufferRHI, uint32 InOffset, uint32 InNumBytes)
@@ -2969,13 +2970,6 @@ void FOpenGLDynamicRHI::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRHI
 	FOpenGL::CopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, InOffset, 0, InNumBytes);
 	glBindBuffer(GL_COPY_READ_BUFFER, 0);
 	glBindBuffer(GL_COPY_WRITE_BUFFER, 0);
-}
-
-void FOpenGLDynamicRHI::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
-{
-	check(FenceRHI);
-	FOpenGLGPUFence* CopyFence = ResourceCast(FenceRHI);
-	CopyFence->WriteInternal();
 }
 
 void FOpenGLDynamicRHI::RHIPostExternalCommandsReset()

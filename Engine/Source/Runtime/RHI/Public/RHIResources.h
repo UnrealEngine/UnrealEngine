@@ -2089,55 +2089,61 @@ public:
 	uint64 CPUMicroseconds[MAX_NUM_GPUS] = {};
 };
 
-/*
-* Generic GPU fence class.
-* Granularity differs depending on backing RHI - ie it may only represent command buffer granularity.
-* RHI specific fences derive from this to implement real GPU->CPU fencing.
-* The default implementation always returns false for Poll until the next frame from the frame the fence was inserted
-* because not all APIs have a GPU/CPU sync object, we need to fake it.
-*/
 class FRHIGPUFence : public FRHIResource
 {
 public:
-	FRHIGPUFence(FName InName) : FRHIResource(RRT_GPUFence), FenceName(InName) {}
-	virtual ~FRHIGPUFence() {}
+	FRHIGPUFence(FName InName)
+		: FRHIResource(RRT_GPUFence)
+		, FenceName(InName)
+	{}
 
 	virtual void Clear() = 0;
 
 	/**
 	 * Poll the fence to see if the GPU has signaled it.
 	 * @returns True if and only if the GPU fence has been inserted and the GPU has signaled the fence.
+	 * 
+	 * CAUTION: Do not call poll in a loop to block until completion. Some platform RHIs will not signal
+	 *          fences unless the RHI thread continues to make progress and submit GPU work.
+	 *
+	 *          To block for completion, call Wait(), which can only be done from the render thread.
+	 *
+	 *          Use Poll() only to check a fence. If it returns false, continue to do useful work and recheck
+	 *          later, ideally on the following frame.
 	 */
 	virtual bool Poll() const = 0;
 
 	/**
 	 * Poll on a subset of the GPUs that this fence supports.
+	 * 
+	 * CAUTION: Do not call poll in a loop to block until completion. Some platform RHIs will not signal
+	 *          fences unless the RHI thread continues to make progress and submit GPU work.
+	 *
+	 *          To block for completion, call Wait(), which can only be done from the render thread.
+	 *
+	 *          Use Poll() only to check a fence. If it returns false, continue to do useful work and recheck
+	 *          later, ideally on the following frame.
 	 */
-	virtual bool Poll(FRHIGPUMask GPUMask) const { return Poll(); }
+	virtual bool Poll(FRHIGPUMask GPUMask) const
+	{
+		checkf(GPUMask == FRHIGPUMask::GPU0(), TEXT("The current platform RHI does not implement MGPU support for RHI GPU fences."));
+		return Poll();
+	}
+
+	/**
+	 * Blocks the caller until the fence has passed on the GPU. Can only be called from the render thread.
+	 *
+	 * CAUTION: Use of this function may cause a hitch if the fence is not yet signalled and we have to wait for
+	 *          the GPU to catch up. Rendering code should be written to avoid immediately waiting on GPU fences.
+	 */
+	virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const = 0;
 
 	const FName& GetFName() const { return FenceName; }
 
 	FThreadSafeCounter NumPendingWriteCommands;
 
 protected:
-	FName FenceName;
-};
-
-// Generic implementation of FRHIGPUFence
-class FGenericRHIGPUFence : public FRHIGPUFence
-{
-public:
-	RHI_API FGenericRHIGPUFence(FName InName);
-
-	RHI_API virtual void Clear() final override;
-
-	/** @discussion RHI implementations must be thread-safe and must correctly handle being called before RHIInsertFence if an RHI thread is active. */
-	RHI_API virtual bool Poll() const final override;
-
-	RHI_API void WriteInternal();
-
-private:
-	uint32 InsertedFrameNumber;
+	const FName FenceName;
 };
 
 class FRHIRenderQuery : public FRHIResource

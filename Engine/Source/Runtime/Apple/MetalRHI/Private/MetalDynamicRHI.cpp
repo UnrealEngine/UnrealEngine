@@ -126,7 +126,7 @@ void* FMetalDynamicRHI::RHILockStagingBuffer(FRHIStagingBuffer* StagingBuffer, F
 		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 		RHICmdList.SubmitAndBlockUntilGPUIdle();
 		
-		ResourceCast(Fence)->WaitCPU();
+		ResourceCast(Fence)->Wait(RHICmdList, FRHIGPUMask::All());
 	}
 	
 	FMetalRHIStagingBuffer* Buffer = ResourceCast(StagingBuffer);
