@@ -1032,8 +1032,6 @@ ECookOptimizationFlags UMovieSceneSection::GetCookOptimizationFlags() const
 
 void UMovieSceneSection::RemoveForCook()
 {
-	Modify();
-
 	for (const FMovieSceneChannelEntry& Entry : GetChannelProxy().GetAllEntries())
 	{
 		for (FMovieSceneChannel* Channel : Entry.GetChannels())

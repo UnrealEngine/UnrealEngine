@@ -336,8 +336,6 @@ ECookOptimizationFlags UMovieSceneTrack::GetCookOptimizationFlags() const
 
 void UMovieSceneTrack::RemoveForCook()
 {
-	Modify();
-
 	for (UMovieSceneSection* Section : GetAllSections())
 	{
 		if (Section)

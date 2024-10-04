@@ -213,12 +213,16 @@ void UMovieSceneSequence::Serialize(FArchive& Ar)
 
 void UMovieSceneSequence::OptimizeForCook()
 {
+	// Suppress any change to signature GUIDs, because that could cause cooking indeterminism.
+	UE::MovieScene::FScopedSignedObjectModifySuppress SignatureChangeSupression(true);
+
 	UMovieScene* MovieScene = GetMovieScene();
 	if (!MovieScene)
 	{
 		return;
 	}
 
+	// Go through the root tracks.
 	for (int32 TrackIndex = 0; TrackIndex < MovieScene->GetTracks().Num(); )
 	{
 		UMovieSceneTrack* Track = MovieScene->GetTracks()[TrackIndex];
@@ -232,7 +236,10 @@ void UMovieSceneSequence::OptimizeForCook()
 		++TrackIndex;
 	}
 
-	// Go through the tracks again and look at sections
+	// Go through the root tracks again and look at sections.
+	// If a section points to a sub-sequence, also optimize that sub-sequence. We might end up optimizing
+	// some of these sub-sequences multiple times, if they're used in more than one place, but any 
+	// subsequent times should not do anything.
 	for (int32 TrackIndex = 0; TrackIndex < MovieScene->GetTracks().Num(); ++TrackIndex)
 	{
 		UMovieSceneTrack* Track =  MovieScene->GetTracks()[TrackIndex];
@@ -248,16 +255,24 @@ void UMovieSceneSequence::OptimizeForCook()
 					UE_LOG(LogMovieScene, Display, TEXT("Removing muted section: %s from: %s"), *Section->GetPathName(), *Track->GetDisplayName().ToString());
 					continue;
 				}
+				if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
+				{
+					if (UMovieSceneSequence* SubSequence = SubSection->GetSequence())
+					{
+						SubSequence->OptimizeForCook();
+					}
+				}
 				++SectionIndex;
 			}
 		}
 	}
 
+	// Go through object bindings.
 	for (int32 ObjectBindingIndex = 0; ObjectBindingIndex < MovieScene->GetBindings().Num(); )
 	{
 		bool bRemoveObject = false;
 
-		// First, look to remove the object
+		// First, see if we need to remove the object.
 		for (int32 TrackIndex = 0; TrackIndex < MovieScene->GetBindings()[ObjectBindingIndex].GetTracks().Num(); ++TrackIndex)
 		{
 			UMovieSceneTrack* Track = MovieScene->GetBindings()[ObjectBindingIndex].GetTracks()[TrackIndex];
@@ -268,7 +283,7 @@ void UMovieSceneSequence::OptimizeForCook()
 			}
 		}
 
-		// Look to remove tracks
+		// Then, remove any appropriate tracks, or all tracks if we decided to remove the object altogether.
 		for (int32 TrackIndex = 0; TrackIndex < MovieScene->GetBindings()[ObjectBindingIndex].GetTracks().Num(); )
 		{
 			UMovieSceneTrack* Track = MovieScene->GetBindings()[ObjectBindingIndex].GetTracks()[TrackIndex];
@@ -282,7 +297,8 @@ void UMovieSceneSequence::OptimizeForCook()
 			++TrackIndex;
 		}
 
-		// Go through the tracks again and look at sections
+		// Go through the tracks again and look at sections.
+		// Once again, we recurse into sub-sequences if needed (see previous comment).
 		for (int32 TrackIndex = 0; TrackIndex < MovieScene->GetBindings()[ObjectBindingIndex].GetTracks().Num(); ++TrackIndex)
 		{
 			UMovieSceneTrack* Track = MovieScene->GetBindings()[ObjectBindingIndex].GetTracks()[TrackIndex];
@@ -297,6 +313,13 @@ void UMovieSceneSequence::OptimizeForCook()
 						Track->RemoveSection(*Section);
 						UE_LOG(LogMovieScene, Display, TEXT("Removing muted section: %s from: %s"), *Section->GetPathName(), *Track->GetDisplayName().ToString());
 						continue;
+					}
+					if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
+					{
+						if (UMovieSceneSequence* SubSequence = SubSection->GetSequence())
+						{
+							SubSequence->OptimizeForCook();
+						}
 					}
 					++SectionIndex;
 				}

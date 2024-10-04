@@ -53,6 +53,14 @@ private:
 	bool bForceFlush;
 };
 
+struct FScopedSignedObjectModifySuppress
+{
+	MOVIESCENE_API FScopedSignedObjectModifySuppress(bool bInWarnModifyCompiledData = false);
+	MOVIESCENE_API ~FScopedSignedObjectModifySuppress();
+
+private:
+	bool bWarnModifyCompiledData;
+};
 
 } // namespace MovieScene
 } // namespace UE

@@ -17,6 +17,8 @@ namespace MovieScene
 static TSet<TWeakPtr<IDeferredSignedObjectFlushSignal>> GDeferredSignedObjectFlushSignals;
 static TWeakPtr<IDeferredSignedObjectChangeHandler> GDeferredSignedObjectChangeHandler;
 static uint32 GScopedSignedObjectDeferCount = 0;
+static uint32 GScopedSignedObjectSuppressCount = 0;
+static uint32 GScopedSignedObjectWarnModifyCompiledData = 0;
 
 void SignalScopedSignedObjectModifyFlush()
 {
@@ -50,6 +52,29 @@ FScopedSignedObjectModifyDefer::~FScopedSignedObjectModifyDefer()
 			GDeferredSignedObjectChangeHandler.Pin()->Flush();
 		}
 		SignalScopedSignedObjectModifyFlush();
+	}
+}
+
+FScopedSignedObjectModifySuppress::FScopedSignedObjectModifySuppress(bool bInWarnModifyCompiledData)
+	: bWarnModifyCompiledData(bInWarnModifyCompiledData)
+{
+	++GScopedSignedObjectSuppressCount;
+
+	if (bWarnModifyCompiledData)
+	{
+		++GScopedSignedObjectWarnModifyCompiledData;
+	}
+}
+
+FScopedSignedObjectModifySuppress::~FScopedSignedObjectModifySuppress()
+{
+	--GScopedSignedObjectSuppressCount;
+	check(GScopedSignedObjectSuppressCount >= 0);
+
+	if (bWarnModifyCompiledData)
+	{
+		--GScopedSignedObjectWarnModifyCompiledData;
+		check(GScopedSignedObjectWarnModifyCompiledData >= 0);
 	}
 }
 
@@ -117,7 +142,7 @@ void UMovieSceneSignedObject::MarkAsChanged()
 {
 	using namespace UE::MovieScene;
 
-	if (IsRunningCookCommandlet())
+	if (GScopedSignedObjectWarnModifyCompiledData > 0)
 	{
 		// During cooking, we don't want to regenerate new GUIDs, since they would be different
 		// every time and trigger non-detrministic cooking errors. We therefore bail out early
@@ -139,6 +164,11 @@ void UMovieSceneSignedObject::MarkAsChanged()
 						 "Current object: %s ; Current sequence: %s"),
 					*GetPathName(), *OuterSequence->GetPathName());
 		}
+	}
+
+	// Completely skip signature changes and notifications if we are suppressing things.
+	if (GScopedSignedObjectSuppressCount > 0)
+	{
 		return;
 	}
 
