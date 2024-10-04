@@ -26,9 +26,6 @@ enum
 	PP_RESULT_malformed_pragma_message,
 	PP_RESULT_malformed_line_filename,
 	PP_RESULT_invalid_line_linenumber,
-	PP_RESULT_syntax_error_conditional_expression,
-	PP_RESULT_conditional_expression_overflow,
-	PP_RESULT_conditional_expression_division_by_zero,
 
 	PP_RESULT_count
 };

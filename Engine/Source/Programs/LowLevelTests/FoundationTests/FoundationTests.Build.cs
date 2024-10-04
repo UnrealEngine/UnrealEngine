@@ -55,8 +55,7 @@ public class FoundationTests : TestModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-					"DesktopPlatform",
-					"ShaderPreprocessor"
+					"DesktopPlatform"
 				});
 		}
 	}
