@@ -61,6 +61,13 @@ public:
 		GetNextRef(Element) = nullptr;
 	}
 
+	FORCEINLINE void AppendNoTerminate(ElementType& Element)
+	{
+		*EndPtr = &Element;
+		EndPtr = LinkAccessor::GetNextPtr(Element);
+	}
+
+
 	FORCEINLINE void Remove(ElementType& Element)
 	{
 		ElementType** PrevIt = StartPtr;
