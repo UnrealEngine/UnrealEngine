@@ -250,7 +250,11 @@ bool AFunctionalTest::RunTest(const TArray<FString>& Params)
 {
 	SCOPE_CYCLE_COUNTER(STAT_FunctionalTest_RunTest);
 	UWorld* World = GetWorld();
+	#if WITH_EDITOR
+	ensure(World->HasBegunPlay() || (World->WorldType == EWorldType::Editor && IsEditorOnlyObject(this)));
+	#else
 	ensure(World->HasBegunPlay());
+	#endif
 	
 	FFunctionalTestBase* FunctionalTest = static_cast<FFunctionalTestBase*>(FAutomationTestFramework::Get().GetCurrentTest());
 
