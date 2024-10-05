@@ -233,7 +233,7 @@ namespace DataProviderListView
 			 }},
 			{StageName,
 			 {
-				 LOCTEXT("HeaderName_StageName", "Stage Name"), IsSortable, IsNotVisible,
+				 LOCTEXT("HeaderName_StageName", "Stage Name"), IsSortable, IsVisible,
 				 [](SDataProviderTableRow* Provider) -> TSharedRef<SWidget>
 				 {
 					 return SNew(SHorizontalBox)
