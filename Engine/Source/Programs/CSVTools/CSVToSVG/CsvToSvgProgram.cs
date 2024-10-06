@@ -442,15 +442,26 @@ namespace CSVTools
         {
             int numRowsToSkip = GetIntArg("skipRows",0);
 
+			// If we have derived stat expressions then load all stats
+			bool bHasDerivedStatExpression = false;
+			foreach (string stat in statNames)
+			{
+				if ( CsvStats.IsDerivedStatExpression(stat) )
+				{
+					bHasDerivedStatExpression = true; 
+					break;
+				}
+			}
+
 			// Read the file from the cache if we have one
 			CsvStats csvStats = null;
 			if (csvCache != null)
 			{
-				csvStats = csvCache.ReadCSVFile(csvFilename, statNames, numRowsToSkip);
+				csvStats = csvCache.ReadCSVFile(csvFilename, bHasDerivedStatExpression ? null : statNames, numRowsToSkip);
 			}
 			else
 			{
-				csvStats = CsvStats.ReadCSVFile(csvFilename, statNames, numRowsToSkip);
+				csvStats = CsvStats.ReadCSVFile(csvFilename, bHasDerivedStatExpression ? null : statNames, numRowsToSkip);
 			}
             return csvStats;
         }

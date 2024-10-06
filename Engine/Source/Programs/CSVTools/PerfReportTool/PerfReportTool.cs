@@ -1027,6 +1027,17 @@ namespace PerfReportTool
 				perfLog.LogTiming("    ReadCsvStats");
 			}
 
+			// Compute derived CSV stats
+			foreach (DerivedCsvStatDefinition derivedStat in reportXML.derivedCsvStatDefinitions.Values)
+			{
+				csvStats.AddDerivedStatFromExpression(derivedStat.getExpressionStr());
+			}
+			if (perfLog != null)
+			{
+				perfLog.LogTiming("    Compute Derived CSV stats");
+			}
+
+
 			if (bStripStatsByEvents)
 			{
 				CsvStats strippedCsvStats = StripCsvStatsByEvents(csvStatsUnstripped, out numFramesStripped);
@@ -1146,6 +1157,28 @@ namespace PerfReportTool
 					{
 						throw new Exception("Graph " + graph.title + " has no <statString> element");
 					}
+
+					// Replace any referenced derived stats with the full expression so that CSVToSVG can expand them
+					// TODO: Technically this should only be necessary if CSVToSVG is running as a separate process
+					if (reportXML.derivedCsvStatDefinitions.Count > 0)
+					{
+						string[] stats = graph.settings.statString.value.ToLowerInvariant().Split(',');
+						bool bHasDerivedStats = false;
+						for (int i = 0; i < stats.Length; i++)
+						{
+							DerivedCsvStatDefinition derivedStatDefinition = reportXML.GetDerivedCsvStatDefinition(stats[i].Trim());
+							if (derivedStatDefinition != null)
+							{
+								stats[i] = derivedStatDefinition.getExpressionStr();
+								bHasDerivedStats = true;
+							}
+						}
+						if (bHasDerivedStats) 
+						{
+							graph.settings.statString.value = String.Join(',', stats);
+						}
+					}
+
 
 					bool bShowGraph = graph.ShouldShow(csvFile.finalCsv ?? csvFile.dummyCsvStats);
 					if (bShowGraph)
@@ -1946,6 +1979,8 @@ namespace PerfReportTool
 			AddConditionalArg("endEvent", graphSettings.endEvent.isSet, graphSettings.endEvent.value);
 			AddConditionalArg("endEventOffset", graphSettings.endEventOffset.isSet, graphSettings.endEventOffset.value);
 
+			List<string> statList = CsvStats.SplitStringListWithBracketGroups(graphSettings.statString.value,',');
+
 			string argString = string.Empty;
 			if (argFormat == CsvToSvgArgFormat.Url)
 			{
@@ -1959,7 +1994,8 @@ namespace PerfReportTool
 				}
 				// Exclude csvs from the args as that is a separate argument that the caller must setup.
 				// Any multi-value args need to be delimited with a semi-colon.
-				args["stats"] = FormatStringList(graphSettings.statString.value, ",");
+				// Derived csv stat definitions can include equals, so encode it
+				args["stats"] = String.Join(";", statList).Replace("=", "%3D"); 
 				AddConditionalArg("showevents", showEvents.Length > 0, FormatStringList(showEvents, " "));
 				AddConditionalArg("highlightEventRegions", highlightEventRegions.Length > 0, FormatStringList(highlightEventRegions, ","));
 
@@ -1977,8 +2013,7 @@ namespace PerfReportTool
 				AddConditionalArg("showevents", showEvents.Length > 0, showEvents);
 				AddConditionalArg("highlightEventRegions", highlightEventRegions.Length > 0, highlightEventRegions);
 
-				string[] statStringTokens = graphSettings.statString.value.Split(',');
-				IEnumerable<string> quoteWrappedStatStrings = statStringTokens.Select(token => '"' + token + '"');
+				IEnumerable<string> quoteWrappedStatStrings = statList.Select(token => '"' + token + '"');
 				args["stats"] = String.Join(" ", quoteWrappedStatStrings);
 
 				List<string> argList = args.Select(a =>
@@ -1998,7 +2033,7 @@ namespace PerfReportTool
 			graphParams.title = graph.title;
 
 			GraphSettings graphSettings = graph.settings;
-			graphParams.statNames.AddRange(graphSettings.statString.value.Split(','));
+			graphParams.statNames.AddRange(CsvStats.SplitStringListWithBracketGroups(graphSettings.statString.value,','));
 			graphParams.lineThickness = (float)(graphSettings.thickness.value * thicknessMultiplier);
 			graphParams.smooth = graphSettings.smooth.value && !GetBoolArg("nosmooth");
 			if (graphParams.smooth)
@@ -2161,8 +2196,15 @@ namespace PerfReportTool
 			string csvToolPath = Path.Combine(GetBaseDirectory(), "CSVToSVG.exe");
 			string binary = csvToolPath;
 
+			if (Host == HostPlatform.Windows)
+			{
+				if (!File.Exists(binary) && binary.ToLower().Contains("\\perfreporttool\\"))
+				{
+					binary = binary.Replace("\\perfreporttool\\", "\\CsvToSVG\\", StringComparison.InvariantCultureIgnoreCase);
+				}
+			}
 			// run mono on non-Windows hosts
-			if (Host != HostPlatform.Windows)
+			else
 			{
 				// note, on Mac mono will not be on path
 				binary = Host == HostPlatform.Linux ? "mono" : "/Library/Frameworks/Mono.framework/Versions/Current/Commands/mono";

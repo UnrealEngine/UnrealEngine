@@ -6,13 +6,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
-using System.Drawing;
 using System.IO;
 using System.Globalization;
-using System.Diagnostics;
 using System.Collections;
 using System.IO.Compression;
 using System.Security.Cryptography;
+using System.Data;
+using System.Linq.Expressions;
 
 namespace CSVStats
 {
@@ -501,6 +501,256 @@ namespace CSVStats
 			}
 			return null;
 		}
+
+		private string ExpandCustomFunctions(string expression)
+		{
+			char[] operators = { '+', '-', '*', '/' };
+
+			string[] customFunctionNames = { "add" };
+			foreach (string funcName in customFunctionNames)
+			{
+				int startIdx = expression.IndexOf(funcName+"(");
+				if (startIdx == -1)
+				{
+					continue;
+				}
+				if (startIdx > 0 && !operators.Contains(expression[startIdx - 1]))
+				{
+					continue;
+				}
+				// FIXME: This will fail with nested brackets
+				int endIdx = expression.IndexOf(')', startIdx+1);
+				if (endIdx == -1)
+				{
+					continue;
+				}
+				string inner = expression[(startIdx+funcName.Length+1)..(endIdx)];
+				string[] innerParams = inner.Split(',');
+				if (funcName=="add")
+				{
+					// add(a,b,c) expands to (a+b+c). This is useful with wildcard expansion, since wildcards expand to comma separated list
+					string replaceStr = "(" + String.Join("+", innerParams) + ")";
+					expression = expression[..startIdx]+replaceStr+expression[(endIdx+1)..];
+				}
+				// Other functions can go here
+			}
+			return expression;
+		}
+
+		public StatSamples MakeDerivedStatFromExpression(string expression)
+		{
+			if (expression == "")
+			{
+				return null;
+			}
+
+			// Remove whitespace
+			expression = expression.Replace(" ", "");
+
+			// Remove outer brackets if they exist
+			if (expression[0] == '(' && expression[^1]==')' )
+			{
+				expression = expression[1..^1];
+			}
+
+			// If we have an equals, to the left of it is the stat name
+			int equalsIndex = expression.IndexOf('=');
+			string statName;
+			if (equalsIndex != -1)
+			{
+				statName = expression[..equalsIndex];
+				expression = expression[(equalsIndex + 1)..];
+			}
+			else
+			{
+				statName = expression.Replace("'", " ");
+			}
+
+			// Check for collisions
+			if (GetStat(statName) != null) 
+			{
+				Console.WriteLine("Derived expression stat name already exists: " + statName + ". Ignoring.");
+				return null;
+			}
+
+			expression = expression.ToLower();
+
+			Dictionary<string, StatSamples> referencedStats = new Dictionary<string, StatSamples>();
+
+			// Find stats in single quotes and generate sanitized names for them (ie replace / with _SLASH_)
+			if (expression.Contains('\''))
+			{
+				string newExpression = "";
+				bool bInQuotes = false;
+				string token = "";
+				for (int i=0; i<expression.Length; i++) 
+				{
+					char c = expression[i];
+					if (c == '\'') 
+					{
+						bInQuotes = !bInQuotes;
+						if ( bInQuotes )
+						{
+							token = "";
+						}
+						else
+						{
+							if (token.Length>0)
+							{
+								// Find the matching stat. If a wildcard is specified, multiple stats may be returned
+								List<StatSamples> matchingStats = GetStatsMatchingString(token);
+								if (matchingStats.Count == 0)
+								{
+									Console.WriteLine("Warning: stat not found: " + token);
+									return null;
+								}
+								bool bFirst = true;
+								foreach (StatSamples stat in matchingStats)
+								{
+									string sanitizedStatName = stat.Name.ToLower().Replace("/", "_SLASH_");
+									if (!bFirst)
+									{
+										newExpression += ',';
+									}
+									newExpression += sanitizedStatName;
+									referencedStats[sanitizedStatName] = stat;
+									bFirst = false;
+								}
+							}
+						}
+					}
+					else
+					{
+						if (bInQuotes)
+						{
+							token += c;
+						}
+						else
+						{
+							newExpression += c;
+						}
+					}
+				}
+				expression = newExpression;
+			}
+
+			// Handle special functions we might want to expand
+			expression = ExpandCustomFunctions(expression);
+
+			// Find any other refererenced stats
+			char[] delimiters = { '+', '-', '*', '(', ')', '/' };
+			string[] tokens = expression.Split(delimiters);
+			foreach (string token in tokens)
+			{
+				if (token == "")
+				{
+					continue;
+				}
+				if (!referencedStats.ContainsKey(token))
+				{
+					StatSamples stat = GetStat(token);
+					if (stat != null)
+					{
+						referencedStats.Add(token, stat);
+					}
+				}
+			}
+
+			// Construct the datatable with any referenced stats
+			DataTable dataTable = new DataTable();
+			foreach (KeyValuePair<string, StatSamples> entry in referencedStats)
+			{
+				dataTable.Columns.Add(entry.Key, typeof(float));
+			}
+			StatSamples[] statsList = referencedStats.Values.ToArray();
+			for (int i=0; i<SampleCount; i++)
+			{
+				DataRow row = dataTable.NewRow();
+				for (int j=0; j<statsList.Length; j++)
+				{
+					row[j] = statsList[j].samples[i];
+				}
+				dataTable.Rows.Add(row);
+			}
+
+			// Add the result column
+			int resultColumnIndex = dataTable.Columns.Count;
+			DataColumn resultColumn = new DataColumn("__RESULT__", typeof(float));
+
+			try
+			{
+				resultColumn.Expression = expression;
+				dataTable.Columns.Add(resultColumn);
+			}
+			catch (Exception ex) 
+			{ 
+				Console.WriteLine("Error: derived stat expression \""+expression+"\"could not be computed."+ex.ToString());
+				return null;
+			}
+			dataTable.AcceptChanges();
+			
+			// Write out the derived stat
+			StatSamples statSamples = new StatSamples(statName);
+			foreach (DataRow row in dataTable.Rows)
+			{
+				statSamples.samples.Add((float)row[resultColumnIndex]);
+			}
+			statSamples.ComputeAverageAndTotal();
+
+			return statSamples;
+		}
+
+		public StatSamples AddDerivedStatFromExpression(string expression)
+		{
+			StatSamples derivedStat = MakeDerivedStatFromExpression(expression);
+			if (derivedStat != null)
+			{
+				AddStat(derivedStat);
+			}
+			return derivedStat;
+		}
+
+		// Splits a list of strings but preserves tokens inside brackets
+		public static List<string> SplitStringListWithBracketGroups(string listStr, char separator)
+		{
+			if (!listStr.Contains('('))
+			{
+				// If there are no brackets, we can just split
+				return listStr.Split(separator).Select(token => token.Trim()).ToList();
+			}
+			int bracketDepth = 0;
+			string token = "";
+			List<string> listOut = new List<string>();
+			for (int i=0; i<listStr.Length; i++) 
+			{ 
+				char c = listStr[i];
+				if (c == '(')
+				{
+					bracketDepth++;
+				}
+				else if (c == ')')
+				{
+					bracketDepth--;
+					bracketDepth = Math.Max(0, bracketDepth);
+				}
+				if (bracketDepth==0 && c==separator)
+				{
+					listOut.Add(token.Trim());
+					token = "";
+				}
+				else
+				{
+					token += c;
+				}
+			}
+			if (token != "")
+			{
+				listOut.Add(token.Trim());
+			}
+			return listOut;
+		}
+
+
 		public void AddStat(StatSamples stat)
 		{
 			Stats.Add(stat.Name.ToLower(), stat);
@@ -1682,8 +1932,13 @@ namespace CSVStats
 			return expressionTree.Evaluate(metadata);
 		}
 
+		public static bool IsDerivedStatExpression(string stat)
+		{
+			return stat.StartsWith('(') && stat.EndsWith(')') || stat.Contains('=');
+		}
 
-		public static CsvStats ReadCSVFile(string csvFilename, string[] statNames, int numRowsToSkip = 0, bool bGenerateCsvIdIfMissing=false, CsvFileInfo FileInfoOut=null, bool bJustHeader=false)
+
+		public static CsvStats ReadCSVFile(string csvFilename, string[] statNames=null, int numRowsToSkip = 0, bool bGenerateCsvIdIfMissing=false, CsvFileInfo FileInfoOut=null, bool bJustHeader=false)
         {
 			CsvStats statsOut;
 			if (csvFilename.EndsWith(".csv.bin"))
@@ -1777,7 +2032,7 @@ namespace CSVStats
             return false;
         }
 
-        public static CsvStats ReadCSVFromLines(string[] linesArray, string[] statNames, int numRowsToSkip = 0, bool skipReadingData=false, CsvFileInfo fileInfo=null)
+        public static CsvStats ReadCSVFromLines(string[] linesArray, string[] statNames=null, int numRowsToSkip = 0, bool skipReadingData=false, CsvFileInfo fileInfo=null)
         {
             List<string> lines = linesArray.ToList();
 

@@ -309,7 +309,7 @@ namespace CSVStats
 			{
 				listStr = listStr.ToLower();
 			}
-			return listStr.Split(separator).ToList();
+			return CsvStats.SplitStringListWithBracketGroups(listStr, separator);
 		}
 
 		protected void WriteLine(String message, params object[] args)

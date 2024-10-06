@@ -61,6 +61,21 @@ namespace PerfReportTool
 		public bool bHasVariables;
 	};
 
+	class DerivedCsvStatDefinition
+	{
+		public DerivedCsvStatDefinition(XElement element, XmlVariableMappings vars)
+		{
+			name = element.GetSafeAttribute<string>(vars, "name");
+			expression = element.GetSafeAttribute<string>(vars, "expression");
+		}
+		public string getExpressionStr()
+		{
+			return name + "=" + expression;
+		}
+		public string name;
+		string expression;
+	}
+
 	class DerivedMetadataMappings
 	{
 		public DerivedMetadataMappings()
@@ -292,6 +307,19 @@ namespace PerfReportTool
 					derivedMetadataMappings.entries.Add(new DerivedMetadataEntry(mapping));
 				}
 			}
+
+			// Read the derived CSV stat definitions mappings
+			derivedCsvStatDefinitions = new Dictionary<string, DerivedCsvStatDefinition>();
+			XElement derivedCsvStatsElement = rootElement.Element("derivedCsvStats");
+			if (derivedCsvStatsElement != null)
+			{
+				foreach (XElement el in derivedCsvStatsElement.Elements("derivedCsvStat"))
+				{
+					DerivedCsvStatDefinition derivedCsvStatDefinition = new DerivedCsvStatDefinition(el, staticVariableMappings);
+					derivedCsvStatDefinitions[derivedCsvStatDefinition.name.ToLowerInvariant()] = derivedCsvStatDefinition;
+				}
+			}
+
 
 			// Read events to strip
 			XElement eventsToStripEl = rootElement.Element("csvEventsToStrip");
@@ -610,6 +638,15 @@ namespace PerfReportTool
 			return "";
 		}
 
+		public DerivedCsvStatDefinition GetDerivedCsvStatDefinition(string name)
+		{
+			if (derivedCsvStatDefinitions.TryGetValue(name, out DerivedCsvStatDefinition def))
+			{
+				return def;
+			}
+			return null; 
+		}
+
 		Dictionary<string, SummaryTableInfo> summaryTables;
 
 		XElement reportTypesElement;
@@ -629,6 +666,7 @@ namespace PerfReportTool
 		List<CsvEventStripInfo> csvEventsToStrip;
 		string reportTypeXmlFilename;
 		public DerivedMetadataMappings derivedMetadataMappings;
+		public Dictionary<string, DerivedCsvStatDefinition> derivedCsvStatDefinitions;
 	}
 
 	class XmlVariableMappings

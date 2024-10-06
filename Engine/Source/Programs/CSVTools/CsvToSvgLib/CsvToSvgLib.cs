@@ -15,7 +15,7 @@ namespace CSVTools
 
 	public class CsvToSvgLibVersion
 	{
-		private static string VersionString = "3.64";
+		private static string VersionString = "3.65";
 
 		public static string Get() { return VersionString; }
 	};
@@ -2708,6 +2708,20 @@ namespace CSVTools
 		CsvStats ProcessCsvStats(CsvStats csvStatsIn, GraphParams graphParams, out FrameRange frameRange)
 		{
 			CsvStats csvStats = new CsvStats(csvStatsIn, graphParams.statNames.ToArray());
+
+			// Compute any derived stats
+			foreach (string statStr in graphParams.statNames)
+			{
+				if (CsvStats.IsDerivedStatExpression(statStr))
+				{
+					StatSamples derivedStat = csvStatsIn.MakeDerivedStatFromExpression(statStr);
+					if (derivedStat != null)
+					{
+						csvStats.AddStat(derivedStat);
+					}
+				}
+			}
+
 			if (graphParams.discardLastFrame)
 			{
 				foreach (StatSamples stat in csvStats.Stats.Values.ToArray())
