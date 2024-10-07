@@ -295,7 +295,7 @@ private:
 
 public:
 	/** Schema describing which inputs, evaluators, and tasks a StateTree can contain */	
-	UPROPERTY(EditDefaultsOnly, Instanced, Category = Common, Instanced)
+	UPROPERTY(EditDefaultsOnly, Instanced, Category = Common)
 	TObjectPtr<UStateTreeSchema> Schema = nullptr;
 
 	/** Public parameters that could be used for bindings within the Tree. */
