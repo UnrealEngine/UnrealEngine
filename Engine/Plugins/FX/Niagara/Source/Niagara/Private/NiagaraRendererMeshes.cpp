@@ -1168,7 +1168,8 @@ void FNiagaraRendererMeshes::SetupElementForGPUScene(
 		// Force it to preserve instance order if we are sorted so that GPU Scene's instance culling doesn't scramble them
 		OutMeshBatchElement.bPreserveInstanceOrder = ParticleMeshRenderData.bNeedsSort;
 
-		GPUSceneRes.DynamicPrimitiveData.DataWriterGPU = FGPUSceneWriteDelegate::CreateLambda(				
+		GPUSceneRes.DynamicPrimitiveData.DataWriterGPU = FGPUSceneWriteDelegate::CreateLambda(		
+			ParticleMeshRenderData.Collector,
 			[&GPUSceneRes,ResouceName=SceneProxy.GetResourceName()](FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params)
 			{
 			#if !UE_BUILD_SHIPPING
@@ -1179,7 +1180,9 @@ void FNiagaraRendererMeshes::SetupElementForGPUScene(
 				}
 			#endif
 
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				GPUSceneRes.GPUWriteParams.GPUSceneWriterParameters	= Params.GPUWriteParams;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				GPUSceneRes.GPUWriteParams.View						= Params.View->ViewUniformBuffer; // NOTE: Set here, not outside lambda
 				GPUSceneRes.GPUWriteParams.Scene					= GetSceneUniformBufferRef(GraphBuilder, *Params.View);
 				GPUSceneRes.GPUWriteParams.PrimitiveId 				= Params.PersistentPrimitiveId;

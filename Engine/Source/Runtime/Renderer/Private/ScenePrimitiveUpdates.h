@@ -3,6 +3,7 @@
 
 #include "SceneUpdateCommandQueue.h"
 #include "PrimitiveSceneInfo.h"
+#include "GPUSceneWriter.h"
 
 /**
  * Definitions of primitive scene update commands.

@@ -15,31 +15,27 @@
 
 #include "../SceneData.ush"
 
-uint GPUSceneInstanceSceneDataSOAStride;
-uint GPUSceneNumAllocatedInstances;
-uint GPUSceneNumAllocatedPrimitives;
-
 void StoreInstanceSceneDataElement(uint InstanceId, uint ElementIndex, float4 DataElement)
 {
-	checkSlow(InstanceId < GPUSceneNumAllocatedInstances);
-	GPUSceneInstanceSceneDataRW[ElementIndex * GPUSceneInstanceSceneDataSOAStride + InstanceId] = DataElement;
+	checkSlow(InstanceId < GPUSceneWriter.GPUSceneNumAllocatedInstances);
+	GPUSceneWriter.GPUSceneInstanceSceneDataRW[ElementIndex * GPUSceneWriter.GPUSceneInstanceSceneDataSOAStride + InstanceId] = DataElement;
 }
 
 void StoreInstanceSceneDataElementX(uint InstanceId, uint ElementIndex, float Data)
 {
 	// NOTE: Structured buffers allow for DWORD granularity storage, so you don't have to write the whole float4
-	checkSlow(InstanceId < GPUSceneNumAllocatedInstances);
-	GPUSceneInstanceSceneDataRW[ElementIndex * GPUSceneInstanceSceneDataSOAStride + InstanceId].x = Data;
+	checkSlow(InstanceId < GPUSceneWriter.GPUSceneNumAllocatedInstances);
+	GPUSceneWriter.GPUSceneInstanceSceneDataRW[ElementIndex * GPUSceneWriter.GPUSceneInstanceSceneDataSOAStride + InstanceId].x = Data;
 }
 
 void StoreInstancePayloadDataElement(uint PayloadDataOffset, uint ElementIndex, float4 DataElement)
 {
-	GPUSceneInstancePayloadDataRW[PayloadDataOffset + ElementIndex] = DataElement;
+	GPUSceneWriter.GPUSceneInstancePayloadDataRW[PayloadDataOffset + ElementIndex] = DataElement;
 }
 
 void StoreInstancePayloadDataElementZW(uint PayloadDataOffset, uint ElementIndex, float2 DataElement)
 {
-	GPUSceneInstancePayloadDataRW[PayloadDataOffset + ElementIndex].zw = DataElement;
+	GPUSceneWriter.GPUSceneInstancePayloadDataRW[PayloadDataOffset + ElementIndex].zw = DataElement;
 }
 
 /**
@@ -47,7 +43,7 @@ void StoreInstancePayloadDataElementZW(uint PayloadDataOffset, uint ElementIndex
  */
 void LoadInstancePrimitiveIdAndFlags(uint InstanceId, inout uint OutPrimitiveId, inout uint OutInstanceFlags)
 {
-	LoadInstancePrimitiveIdAndFlags(InstanceId, GPUSceneInstanceSceneDataSOAStride, OutPrimitiveId, OutInstanceFlags);
+	LoadInstancePrimitiveIdAndFlags(InstanceId, GPUSceneWriter.GPUSceneInstanceSceneDataSOAStride, OutPrimitiveId, OutInstanceFlags);
 }
 
 void WriteInstancePrimitiveIdAndFlags(uint InstanceId, uint PrimitiveId, uint InstanceFlags)
@@ -172,8 +168,8 @@ void InitializeInstanceSceneDataLS(
  FInstancePayloadDataOffsets GetInstancePayloadDataOffsets(uint InstanceId)
 {
 	uint PrimitiveId, InstanceFlags, InstanceRelativeId, CustomDataCount;
-	LoadInstancePrimitiveIdAndFlags(InstanceId, GPUSceneInstanceSceneDataSOAStride, PrimitiveId, InstanceFlags);
-	LoadInstanceRelativeIdAndCustomDataCount(InstanceId, GPUSceneInstanceSceneDataSOAStride, InstanceRelativeId, CustomDataCount);
+	LoadInstancePrimitiveIdAndFlags(InstanceId, GPUSceneWriter.GPUSceneInstanceSceneDataSOAStride, PrimitiveId, InstanceFlags);
+	LoadInstanceRelativeIdAndCustomDataCount(InstanceId, GPUSceneWriter.GPUSceneInstanceSceneDataSOAStride, InstanceRelativeId, CustomDataCount);
 	return GetInstancePayloadDataOffsets(PrimitiveId, InstanceFlags, InstanceRelativeId);
 }
 

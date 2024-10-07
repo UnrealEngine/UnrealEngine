@@ -28,6 +28,8 @@ class FScenePreUpdateChangeSet;
 class FScenePostUpdateChangeSet;
 class FPrimitiveSceneProxy;
 struct FLightSceneChangeSet;
+class FGPUSceneWriterParameters;
+
 namespace UE::Renderer::Private
 {
 	class IShadowInvalidatingInstances;
@@ -257,11 +259,6 @@ public:
 		return PrimitiveDirtyState[PersistentPrimitiveIndex.Index]; 
 	}
 
-	/**
-	 * Fills in the FGPUSceneWriterParameters to use for read/write access to the GPU Scene.
-	 */
-	void GetWriteParameters(FRDGBuilder& GraphBuilder, FGPUSceneWriterParameters& GPUSceneWriterParametersOut);
-
 	uint32 GetSceneFrameNumber() const { return SceneFrameNumber; }
 
 	int32 GetNumInstances() const { return InstanceSceneDataAllocator.GetMaxSize(); }
@@ -341,6 +338,11 @@ public:
 	SIZE_T GetAllocatedSize() const;
 
 private:
+	/**
+	 * Fills in the FGPUSceneWriterParameters to use for read/write access to the GPU Scene.
+	 */
+	TRDGUniformBufferRef<FGPUSceneWriterUniformParameters> GetWriteParameters(FRDGBuilder& GraphBuilder, FGPUSceneWriterParameters* LegacyParameters = nullptr);
+
 	static constexpr int32 InitialBufferSize = 256;
 
 	TRefCountPtr<FRDGPooledBuffer> LightDataBuffer;
@@ -386,7 +388,7 @@ private:
 
 	struct FDeferredGPUWrite
 	{
-		FGPUSceneWriteDelegate DataWriterGPU;
+		FGPUSceneWriteDelegateRef DataWriterGPU;
 		int32 ViewId = INDEX_NONE;
 		uint32 PrimitiveId = INDEX_NONE;
 		uint32 InstanceSceneDataOffset = INDEX_NONE;

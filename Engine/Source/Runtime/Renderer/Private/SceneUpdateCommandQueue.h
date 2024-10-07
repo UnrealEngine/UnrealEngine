@@ -200,14 +200,14 @@ public:
 		if (PrevPayloadOffset != INDEX_NONE)
 		{
 			check(Payloads->CommandSlots[PrevPayloadOffset] == CommandSlot);
-			Payloads->PayloadData[PrevPayloadOffset] = Payload;
+			Payloads->PayloadData[PrevPayloadOffset] = MoveTemp(Payload);
 		}
 		else // New payload for this command
 		{
 			int32 PayloadOffset = Payloads->CommandSlots.Num();
 			Commands[CommandSlot].template SetOrAddPayloadOffset<PayloadType>(PayloadOffset, Payload.GetDirtyFlags());
 			Payloads->CommandSlots.Emplace(CommandSlot);
-			Payloads->PayloadData.Emplace(Payload);
+			Payloads->PayloadData.Emplace(MoveTemp(Payload));
 		}
 	}
 

@@ -269,7 +269,9 @@ void FPCGInstanceDataProviderProxy::PostGraphDispatch(FRDGBuilder& GraphBuilder)
 				Parameters->InInstanceCustomFloatData = InstanceCustomFloatDataSRV;
 				Parameters->InWriteCounters = WriteCountersSRV;
 				Parameters->InPrimitiveId = Params.PersistentPrimitiveId;
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				Parameters->GPUSceneWriterParameters = Params.GPUWriteParams;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Parameters->InCustomDataCount = Params.NumCustomDataFloats;
 				Parameters->InPayloadDataFlags = Params.PackedInstanceSceneDataFlags;
 			

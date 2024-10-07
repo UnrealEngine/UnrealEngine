@@ -30,6 +30,7 @@
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "InstanceDataSceneProxy.h"
 #include "SceneRendererInterface.h"
+#include "GPUSceneWriter.h"
 
 // Useful for debugging
 #define FORCEINLINE_GPUSCENE FORCEINLINE
@@ -57,6 +58,18 @@ static void ConstructDefault(FGPUSceneResourceParameters& GPUScene, FRDGBuilder&
 	GPUScene.NumScenePrimitives = 0;
 }
 IMPLEMENT_SCENE_UB_STRUCT(FGPUSceneResourceParameters, GPUScene, ConstructDefault);
+
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSceneWriterUniformParameters, RENDERER_API)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, GPUSceneInstanceSceneDataRW)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, GPUSceneInstancePayloadDataRW)
+	SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<float4>, GPUScenePrimitiveSceneDataRW)
+	SHADER_PARAMETER(uint32, GPUSceneInstanceSceneDataSOAStride)
+	SHADER_PARAMETER(uint32, GPUSceneFrameNumber)
+	SHADER_PARAMETER(uint32, GPUSceneNumAllocatedInstances)
+	SHADER_PARAMETER(uint32, GPUSceneNumAllocatedPrimitives)	
+END_GLOBAL_SHADER_PARAMETER_STRUCT()
+
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FGPUSceneWriterUniformParameters, "GPUSceneWriter");
 
 static TAutoConsoleVariable<int32> CVarGPUSceneUploadEveryFrame(
 	TEXT("r.GPUScene.UploadEveryFrame"),
@@ -884,7 +897,9 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& S
 		RDG_EVENT_SCOPE(GraphBuilder, "UpdateGPUScene UpdateInstancesFromCompute");
 
 		FGPUSceneWriteDelegateParams Params;
-		GetWriteParameters(GraphBuilder, Params.GPUWriteParams);
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		Params.GPUSceneWriterUB = GetWriteParameters(GraphBuilder, &Params.GPUWriteParams);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		for (const auto& Command : UpdatesFromCompute)
 		{
@@ -1676,7 +1691,9 @@ void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& Gra
 			FGPUSceneWriteDelegateParams Params;
 			Params.View = &View;
 			Params.GPUWritePass = EGPUSceneGPUWritePass::None;
-			GetWriteParameters(GraphBuilder, Params.GPUWriteParams);
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			Params.GPUSceneWriterUB = GetWriteParameters(GraphBuilder, &Params.GPUWriteParams);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			for (uint32 PrimitiveIndex : ImmediateWrites)
 			{
@@ -1686,7 +1703,7 @@ void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& Gra
 				Params.NumCustomDataFloats = PrimData.SourceData.NumInstanceCustomDataFloats;
 				Params.PackedInstanceSceneDataFlags = PrimData.SourceData.PayloadDataFlags;
 
-				PrimData.SourceData.DataWriterGPU.Execute(GraphBuilder, Params);
+				PrimData.SourceData.DataWriterGPU->Execute(GraphBuilder, Params);
 			}
 		}
 	}
@@ -2085,7 +2102,9 @@ bool FGPUScene::ExecuteDeferredGPUWritePass(FRDGBuilder& GraphBuilder, TArray<FV
 
 	FGPUSceneWriteDelegateParams Params;
 	Params.GPUWritePass = GPUWritePass;
-	GetWriteParameters(GraphBuilder, Params.GPUWriteParams);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	Params.GPUSceneWriterUB = GetWriteParameters(GraphBuilder, &Params.GPUWriteParams);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (const FDeferredGPUWrite& DeferredWrite : DeferredGPUWritePassDelegates[PassIndex])
 	{
@@ -2098,7 +2117,7 @@ bool FGPUScene::ExecuteDeferredGPUWritePass(FRDGBuilder& GraphBuilder, TArray<FV
 		Params.NumCustomDataFloats = DeferredWrite.NumCustomDataFloats;
 		Params.PackedInstanceSceneDataFlags = DeferredWrite.PackedInstanceSceneDataFlags;
 
-		DeferredWrite.DataWriterGPU.Execute(GraphBuilder, Params);
+		DeferredWrite.DataWriterGPU->Execute(GraphBuilder, Params);
 	}
 
 	DeferredGPUWritePassDelegates[PassIndex].Reset();
@@ -2194,10 +2213,7 @@ FGPUScenePrimitiveCollector::FUploadData* FGPUSceneDynamicContext::AllocateDynam
 	return UploadData;
 }
 
-/**
- * Fills in the FGPUSceneWriterParameters to use for read/write access to the GPU Scene.
- */
-void FGPUScene::GetWriteParameters(FRDGBuilder& GraphBuilder, FGPUSceneWriterParameters& GPUSceneWriterParametersOut)
+TRDGUniformBufferRef<FGPUSceneWriterUniformParameters> FGPUScene::GetWriteParameters(FRDGBuilder& GraphBuilder, FGPUSceneWriterParameters* LegacyParameters)
 {
 	FRegisteredBuffers BufferState = CachedRegisteredBuffers;
 	// If we're not in a begin/end block we need to register the buffers here and now.
@@ -2205,13 +2221,28 @@ void FGPUScene::GetWriteParameters(FRDGBuilder& GraphBuilder, FGPUSceneWriterPar
 	{
 		BufferState = RegisterBuffers(GraphBuilder);
 	}
-	GPUSceneWriterParametersOut.GPUSceneFrameNumber = SceneFrameNumber;
-	GPUSceneWriterParametersOut.GPUSceneInstanceSceneDataSOAStride = InstanceSceneDataSOAStride;
-	GPUSceneWriterParametersOut.GPUSceneNumAllocatedInstances = InstanceSceneDataAllocator.GetMaxSize();
-	GPUSceneWriterParametersOut.GPUSceneNumAllocatedPrimitives = DynamicPrimitivesOffset;
-	GPUSceneWriterParametersOut.GPUSceneInstanceSceneDataRW = GraphBuilder.CreateUAV(BufferState.InstanceSceneDataBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	GPUSceneWriterParametersOut.GPUSceneInstancePayloadDataRW = GraphBuilder.CreateUAV(BufferState.InstancePayloadDataBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	GPUSceneWriterParametersOut.GPUScenePrimitiveSceneDataRW = GraphBuilder.CreateUAV(BufferState.PrimitiveBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	FGPUSceneWriterUniformParameters* UBParams = GraphBuilder.AllocParameters<FGPUSceneWriterUniformParameters>();
+	UBParams->GPUSceneFrameNumber = SceneFrameNumber;
+	UBParams->GPUSceneInstanceSceneDataSOAStride = InstanceSceneDataSOAStride;
+	UBParams->GPUSceneNumAllocatedInstances = InstanceSceneDataAllocator.GetMaxSize();
+	UBParams->GPUSceneNumAllocatedPrimitives = DynamicPrimitivesOffset;
+	UBParams->GPUSceneInstanceSceneDataRW = GraphBuilder.CreateUAV(BufferState.InstanceSceneDataBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	UBParams->GPUSceneInstancePayloadDataRW = GraphBuilder.CreateUAV(BufferState.InstancePayloadDataBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	UBParams->GPUScenePrimitiveSceneDataRW = GraphBuilder.CreateUAV(BufferState.PrimitiveBuffer, ERDGUnorderedAccessViewFlags::SkipBarrier);
+	TRDGUniformBufferRef<FGPUSceneWriterUniformParameters> Result = GraphBuilder.CreateUniformBuffer(UBParams);
+
+	if (LegacyParameters != nullptr)
+	{
+		LegacyParameters->GPUSceneFrameNumber = UBParams->GPUSceneFrameNumber;
+		LegacyParameters->GPUSceneInstanceSceneDataSOAStride = UBParams->GPUSceneInstanceSceneDataSOAStride;
+		LegacyParameters->GPUSceneNumAllocatedInstances = UBParams->GPUSceneNumAllocatedInstances;
+		LegacyParameters->GPUSceneNumAllocatedPrimitives = UBParams->GPUSceneNumAllocatedPrimitives;
+		LegacyParameters->GPUSceneInstanceSceneDataRW = UBParams->GPUSceneInstanceSceneDataRW;
+		LegacyParameters->GPUSceneInstancePayloadDataRW = UBParams->GPUSceneInstancePayloadDataRW;
+		LegacyParameters->GPUScenePrimitiveSceneDataRW = UBParams->GPUScenePrimitiveSceneDataRW;
+		LegacyParameters->GPUSceneWriterUB = Result;
+	}
+	return Result;
 }
 
 class FGPUSceneSetInstancePrimitiveIdCS : public FGlobalShader
@@ -2221,7 +2252,7 @@ class FGPUSceneSetInstancePrimitiveIdCS : public FGlobalShader
 public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUScene::FInstanceGPULoadBalancer::FShaderParameters, BatcherParameters)
-		SHADER_PARAMETER_STRUCT_INCLUDE(FGPUSceneWriterParameters, GPUSceneWriterParameters)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FGPUSceneWriterUniformParameters, GPUSceneWriterUB)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static constexpr int32 NumThreadsPerGroup = FGPUScene::FInstanceGPULoadBalancer::ThreadGroupSize;
@@ -2250,9 +2281,7 @@ void FGPUScene::AddUpdatePrimitiveIdsPass(FRDGBuilder& GraphBuilder, FInstanceGP
 		FGPUSceneSetInstancePrimitiveIdCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FGPUSceneSetInstancePrimitiveIdCS::FParameters>();
 
 		IdOnlyUpdateItems.Upload(GraphBuilder).GetShaderParameters(GraphBuilder, PassParameters->BatcherParameters);
-
-		GetWriteParameters(GraphBuilder, PassParameters->GPUSceneWriterParameters);
-
+		PassParameters->GPUSceneWriterUB = GetWriteParameters(GraphBuilder);
 		auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FGPUSceneSetInstancePrimitiveIdCS>();
 
 		FComputeShaderUtils::AddPass(
@@ -2428,3 +2457,22 @@ void FGPUScene::AddClearInstancesPass(FRDGBuilder& GraphBuilder, FInstanceCullin
 	AddUpdatePrimitiveIdsPass(GraphBuilder, ClearIdData);
 	InstanceRangesToClear.Empty();
 }
+
+FGPUSceneWriteDelegate::FGPUSceneWriteDelegate(FGPUSceneWriteDelegateImpl&& GPUSceneWriteDelegateImpl)
+	: Delegate(MoveTemp(GPUSceneWriteDelegateImpl))
+{
+}
+
+void FGPUSceneWriteDelegate::Execute(FRDGBuilder& GraphBuilder, const FGPUSceneWriteDelegateParams& Params) const
+{
+	check(Delegate.IsBound());
+	Delegate.Execute(GraphBuilder, Params);
+}
+
+FGPUSceneWriteDelegateRef FGPUSceneWriteDelegate::CreateInternal(FMeshElementCollector* MeshElementCollector, FGPUSceneWriteDelegateImpl&& DelegateImpl)
+{
+	FGPUSceneWriteDelegateRef Result;
+	Result.GPUSceneWriteDelegate = &MeshElementCollector->AllocateOneFrameResource<FGPUSceneWriteDelegate>(MoveTemp(DelegateImpl));
+	return Result;
+}
+

@@ -309,8 +309,6 @@ FInstanceSceneData WaveReadLaneAt(FInstanceSceneData In, uint SrcIndex)
 // no access to global buffers
 #elif USE_GLOBAL_GPU_SCENE_DATA
 StructuredBuffer<float4> GPUScenePrimitiveSceneData;
-#elif USE_GLOBAL_GPU_SCENE_DATA_RW
-RWStructuredBuffer<float4> GPUScenePrimitiveSceneDataRW;
 #endif
 
 float4 LoadPrimitivePrimitiveSceneDataElement(uint PrimitiveIndex, uint ItemIndex)
@@ -323,8 +321,8 @@ float4 LoadPrimitivePrimitiveSceneDataElement(uint PrimitiveIndex, uint ItemInde
 	checkStructuredBufferAccessSlow(GPUScenePrimitiveSceneData, TargetIdx);
 	return GPUScenePrimitiveSceneData[TargetIdx];
 #elif USE_GLOBAL_GPU_SCENE_DATA_RW
-	checkStructuredBufferAccessSlow(GPUScenePrimitiveSceneDataRW, TargetIdx);
-	return GPUScenePrimitiveSceneDataRW[TargetIdx];
+	checkStructuredBufferAccessSlow(GPUSceneWriter.GPUScenePrimitiveSceneDataRW, TargetIdx);
+	return GPUSceneWriter.GPUScenePrimitiveSceneDataRW[TargetIdx];
 #else
 	checkStructuredBufferAccessSlow(Scene.GPUScene.GPUScenePrimitiveSceneData, TargetIdx);
 	return Scene.GPUScene.GPUScenePrimitiveSceneData[TargetIdx];
@@ -559,16 +557,14 @@ struct FInstancePayloadDataOffsets
 StructuredBuffer<float4> GPUSceneInstanceSceneData;
 StructuredBuffer<float4> GPUSceneInstancePayloadData;
 uint GPUSceneFrameNumber;
-#elif USE_GLOBAL_GPU_SCENE_DATA_RW
-RWStructuredBuffer<float4> GPUSceneInstanceSceneDataRW;
-RWStructuredBuffer<float4> GPUSceneInstancePayloadDataRW;
-uint GPUSceneFrameNumber;
 #endif
 
 uint GetGPUSceneFrameNumber()
 {
-#if USE_GLOBAL_GPU_SCENE_DATA || USE_GLOBAL_GPU_SCENE_DATA_RW
+#if USE_GLOBAL_GPU_SCENE_DATA
 	return GPUSceneFrameNumber;
+#elif USE_GLOBAL_GPU_SCENE_DATA_RW
+	return GPUSceneWriter.GPUSceneFrameNumber;
 #else
 	return Scene.GPUScene.GPUSceneFrameNumber;
 #endif
@@ -581,7 +577,7 @@ float4 LoadInstanceSceneDataElement(uint Index)
 #elif USE_GLOBAL_GPU_SCENE_DATA
 	return GPUSceneInstanceSceneData[Index];
 #elif USE_GLOBAL_GPU_SCENE_DATA_RW
-	return GPUSceneInstanceSceneDataRW[Index];
+	return GPUSceneWriter.GPUSceneInstanceSceneDataRW[Index];
 #else
 	return Scene.GPUScene.GPUSceneInstanceSceneData[Index];
 #endif
@@ -594,7 +590,7 @@ float4 LoadInstancePayloadDataElement(uint Index)
 #elif USE_GLOBAL_GPU_SCENE_DATA
 	return GPUSceneInstancePayloadData[Index];
 #elif USE_GLOBAL_GPU_SCENE_DATA_RW
-	return GPUSceneInstancePayloadDataRW[Index];
+	return GPUSceneWriter.GPUSceneInstancePayloadDataRW[Index];
 #else
 	return Scene.GPUScene.GPUSceneInstancePayloadData[Index];
 #endif
