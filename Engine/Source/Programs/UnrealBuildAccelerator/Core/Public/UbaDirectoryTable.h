@@ -254,7 +254,8 @@ namespace uba
 			const tchar* prevSlash = TStrchr(path+3, PathSeparator);
 			if (!prevSlash)
 			{
-				UBA_ASSERTF(false, TC("GetFinalPath got path \"%s\" which has no backslash"), path);
+				// return root directory as-is
+				out.Append(path);
 				return;
 			}
 			out.Append(path, u64(prevSlash - path));
