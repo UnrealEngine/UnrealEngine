@@ -1,16 +1,16 @@
 @echo off
 setlocal
 
-set OPENUSD_VERSION=24.05
+set OPENUSD_VERSION=24.08
 
 rem This path may be adjusted to point to wherever the OpenUSD source is
 rem located. It is typically obtained by either downloading a zip/tarball of
 rem the source code, or more commonly by cloning the GitHub repository, e.g.
 rem for the current engine OpenUSD version:
-rem     git clone --branch v24.05 https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
+rem     git clone --branch v24.08 https://github.com/PixarAnimationStudios/OpenUSD.git OpenUSD_src
 rem Then from inside the cloned OpenUSD_src directory, apply all patches sitting
 rem next to this build script:
-rem     git apply <build script dir>/OpenUSD_v2405_*.patch
+rem     git apply <build script dir>/OpenUSD_v2408_*.patch
 rem Note also that this path may be emitted as part of OpenUSD error messages,
 rem so it is suggested that it not reveal any sensitive information.
 set OPENUSD_SOURCE_LOCATION=C:\OpenUSD_src
@@ -140,6 +140,7 @@ del "%INSTALL_PLUGIN_USD_LOCATION%\plugInfo.json"
 
 echo Moving OpenUSD plugin resource directories to UsdResources plugins directory
 move "%INSTALL_PLUGIN_USD_LOCATION%\hdStorm" "%INSTALL_RESOURCES_PLUGINS_LOCATION%"
+move "%INSTALL_PLUGIN_USD_LOCATION%\hioAvif" "%INSTALL_RESOURCES_PLUGINS_LOCATION%"
 move "%INSTALL_PLUGIN_USD_LOCATION%\sdrGlslfx" "%INSTALL_RESOURCES_PLUGINS_LOCATION%"
 move "%INSTALL_PLUGIN_USD_LOCATION%\usdAbc" "%INSTALL_RESOURCES_PLUGINS_LOCATION%"
 move "%INSTALL_PLUGIN_USD_LOCATION%\usdShaders" "%INSTALL_RESOURCES_PLUGINS_LOCATION%"
