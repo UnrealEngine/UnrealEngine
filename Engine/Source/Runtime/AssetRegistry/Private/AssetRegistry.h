@@ -202,6 +202,7 @@ public:
 	virtual FFileLoadProgressUpdatedEvent& OnFileLoadProgressUpdated() override;
 
 	virtual bool IsLoadingAssets() const override;
+	virtual bool IsGathering() const override;
 	virtual bool ShouldUpdateDiskCacheAfterLoad() const override
 	{
 #if WITH_EDITORONLY_DATA

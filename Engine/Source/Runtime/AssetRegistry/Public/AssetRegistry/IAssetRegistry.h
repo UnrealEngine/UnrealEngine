@@ -856,9 +856,17 @@ public:
 	DECLARE_TS_MULTICAST_DELEGATE_OneParam( FFileLoadProgressUpdatedEvent, const FFileLoadProgressUpdateData& /*ProgressUpdateData*/ );
 	virtual FFileLoadProgressUpdatedEvent& OnFileLoadProgressUpdated() = 0;
 
-	/** Returns true if the asset registry is currently loading files and does not yet know about all assets */
+	/** Returns true if the asset registry is currently loading files and does not yet know about all assets.
+	* This is a legacy function that only returns true when the asset registry is performing its initial search for assets.
+	* Prefer using IsGathering() to know if the asset registry is currently loading files.
+	*/
 	UFUNCTION(BlueprintCallable, Category = "AssetRegistry")
 	virtual bool IsLoadingAssets() const = 0;
+	/** Returns true if the asset registry is currently loading files and does not yet know about all assets.
+	* IsGathering() can be used to indicate if the asset registry is scanning during the initial search as well as any
+	* subsequent search the registry may perform (e.g. when a new mount point is added)
+	*/
+	virtual bool IsGathering() const = 0;
 
 	/** If true, the AssetRegistry updates its on-disk information for an Asset whenever that Asset loads. */
 	virtual bool ShouldUpdateDiskCacheAfterLoad() const = 0;

@@ -608,6 +608,7 @@ public:
 	void WaitForIdle(double EndTimeSeconds);
 	bool IsIdle() const;
 	void OnInitialSearchCompleted();
+	void OnAdditionalMountSearchCompleted();
 
 	/** Optionally set some scan properties for the given paths and then wait for their scans to finish. */
 	void SetPropertiesAndWait(TArrayView<FPathExistence> QueryPaths, bool bAddToAllowList, bool bForceRescan,

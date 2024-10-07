@@ -997,6 +997,7 @@ void FAssetRegistryImpl::Initialize(Impl::FInitializeContext& Context)
 
 	bInitialSearchStarted = false;
 	bInitialSearchCompleted.store(true, std::memory_order_relaxed);
+	bAdditionalMountSearchInProgress.store(false, std::memory_order_relaxed);
 #if WITH_EDITOR
 	SetGameThreadTakeOverGatherEachTick(false);
 #endif
@@ -1971,12 +1972,19 @@ void FAssetRegistryImpl::SearchAllAssets(Impl::FEventContext& EventContext,
 	{
 		return;
 	}
+
 	if (!bInitialSearchStarted)
 	{
 		InitialSearchStartTime = FPlatformTime::Seconds();
 		bInitialSearchStarted = true;
 		bInitialSearchCompleted.store(false, std::memory_order_relaxed);
-		UpdateMaxSecondsPerFrame();
+		UpdateMaxSecondsPerFrame(); // MaxSecondsPerFrame only depends on initial search
+	}
+	else if (!IsGathering())
+	{
+		AdditionalMountSearchStartTime = FPlatformTime::Seconds();
+		bAdditionalMountSearchInProgress.store(true, std::memory_order_relaxed);
+		GlobalGatherer->SetIsAdditionalMountSearchInProgress(true);
 	}
 
 	FAssetDataGatherer& Gatherer = *GlobalGatherer;
@@ -2043,7 +2051,7 @@ void UAssetRegistryImpl::WaitForCompletion()
 	}
 
 #if WITH_EDITOR
-	if (bInitialSearchStarted && !bInitialSearchCompleted)
+	if (IsGathering())
 	{
 		// If we do need to wait, then tick the DirectoryWatcher so we have the most up to date information.
 		// This is also important because we ignore rescan events from the directory watcher if they are sent
@@ -2186,7 +2194,7 @@ void UAssetRegistryImpl::WaitForPackage(const FString& PackageName)
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
-		if (GuardedData.IsLoadingAssets())
+		if (GuardedData.IsGathering())
 		{
 			FString LocalPath;
 			if (FPackageName::TryConvertLongPackageNameToFilename(PackageName, LocalPath))
@@ -2830,12 +2838,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 UE::AssetRegistry::EExists UAssetRegistryImpl::TryGetAssetByObjectPath(const FSoftObjectPath& ObjectPath, FAssetData& OutAssetData) const
 {
 	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
-	bool bAssetRegistryReady = GuardedData.IsInitialSearchStarted() && GuardedData.IsInitialSearchCompleted();
+	const bool bAssetRegistryHasFullKnowledge = GuardedData.IsSearchAllAssets() && !GuardedData.IsGathering();
 	const FAssetRegistryState& State = GuardedData.GetState();
 	const FAssetData* FoundData = State.GetAssetByObjectPath(ObjectPath);
 	if (!FoundData)
 	{
-		if (!bAssetRegistryReady)
+		if (!bAssetRegistryHasFullKnowledge)
 		{
 			return UE::AssetRegistry::EExists::Unknown;
 		}
@@ -2854,16 +2862,24 @@ UE::AssetRegistry::EExists UAssetRegistryImpl::TryGetAssetPackageData(const FNam
 UE::AssetRegistry::EExists UAssetRegistryImpl::TryGetAssetPackageData(const FName PackageName, FAssetPackageData& OutAssetPackageData, FName& OutCorrectCasePackageName) const
 {
 	UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
-	bool bAssetRegistryReady = GuardedData.IsInitialSearchStarted() && GuardedData.IsInitialSearchCompleted();
+	const bool bLocalIsGathering = GuardedData.IsGathering();
+	const bool bAssetRegistryHasFullKnowledge = GuardedData.IsSearchAllAssets() && !bLocalIsGathering;
 	const FAssetRegistryState& State = GuardedData.GetState();
 	const FAssetPackageData* FoundData = State.GetAssetPackageData(PackageName, OutCorrectCasePackageName);
 	if (!FoundData)
 	{
-		if (!bAssetRegistryReady)
+		if (!bAssetRegistryHasFullKnowledge)
 		{
 			return UE::AssetRegistry::EExists::Unknown;
 		}
 		return UE::AssetRegistry::EExists::DoesNotExist;
+	}
+	// Currently when we cook we mark FAssetPackageData as being from the IoDispatcher however that isn't true until the content
+	// is staged. The correct location will be determined once the registry scan is completed, but until then we should ignore any 
+	// IoDispatcher located results since they might be stale and about to be overwritten by filesystem data found during scanning.
+	else if (bLocalIsGathering && FoundData->GetPackageLocation() == FPackageName::EPackageLocationFilter::IoDispatcher)
+	{
+		return UE::AssetRegistry::EExists::Unknown;
 	}
 	OutAssetPackageData = *FoundData;
 	return UE::AssetRegistry::EExists::Exists;
@@ -3314,7 +3330,7 @@ FSoftObjectPath UAssetRegistryImpl::GetRedirectedObjectPath(const FSoftObjectPat
 	// In that case, we can skip further scanning while looking for a redirected path
 	{
 		UE::AssetRegistry::FInterfaceReadScopeLock InterfaceScopeLock(InterfaceLock);
-		if (GuardedData.IsSearchAllAssets() && GuardedData.IsInitialSearchCompleted())
+		if (GuardedData.IsSearchAllAssets() && !GuardedData.IsGathering())
 		{
 			return GuardedData.GetRedirectedObjectPath(ObjectPath, nullptr, nullptr, /*bNeedsScanning*/ false);
 		}
@@ -4181,6 +4197,7 @@ void UAssetRegistryImpl::ScanPathsSynchronousInternal(const TArray<FString>& InD
 
 	bool bInitialSearchStarted;
 	bool bInitialSearchCompleted;
+	bool bAdditionalMountSearchInProgress;
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
@@ -4188,6 +4205,7 @@ void UAssetRegistryImpl::ScanPathsSynchronousInternal(const TArray<FString>& InD
 
 		bInitialSearchStarted = GuardedData.IsInitialSearchStarted();
 		bInitialSearchCompleted = GuardedData.IsInitialSearchCompleted();
+		bAdditionalMountSearchInProgress = GuardedData.IsAdditionalMountSearchInProgress();
 		// make sure any outstanding async preload is complete
 		GuardedData.ConditionalLoadPremadeAssetRegistry(*this, EventContext, InterfaceScopeLock);
 		GuardedData.ScanPathsSynchronous(Context);
@@ -4227,6 +4245,7 @@ void UAssetRegistryImpl::ScanPathsSynchronousInternal(const TArray<FString>& InD
 	Telemetry.Duration = Duration;
 	Telemetry.bInitialSearchStarted = bInitialSearchStarted;
 	Telemetry.bInitialSearchCompleted = bInitialSearchCompleted;
+	Telemetry.bAdditionalMountSearchInProgress = bAdditionalMountSearchInProgress;
 	FTelemetryRouter::Get().ProvideTelemetry(Telemetry);
 	UE_LOG(LogAssetRegistry, Verbose, TEXT("ScanPathsSynchronous completed scanning %s to find %d assets in %0.4f seconds"), *PathsString,
 		Context.NumFoundAssets, Duration);
@@ -4303,7 +4322,6 @@ void UAssetRegistryImpl::AssetDeleted(UObject* DeletedAsset)
 	{
 		UPackage* DeletedObjectPackage = DeletedAsset->GetOutermost();
 		bool bIsEmptyPackage = DeletedObjectPackage != nullptr && UPackage::IsEmptyPackage(DeletedObjectPackage, DeletedAsset);
-		bool bInitialSearchCompleted = false;
 
 		bool bShouldSkipAsset;
 		{
@@ -4324,13 +4342,11 @@ void UAssetRegistryImpl::AssetDeleted(UObject* DeletedAsset)
 					MetaData->ClearFlags(RF_Standalone);
 				}
 			}
-			bInitialSearchCompleted = GuardedData.IsInitialSearchCompleted();
 			bShouldSkipAsset = GuardedData.ShouldSkipAsset(DeletedAsset);
 		}
 
 #if WITH_EDITOR
-		if (bInitialSearchCompleted && FAssetData::IsRedirector(DeletedAsset))
-
+		if (!IsGathering() && FAssetData::IsRedirector(DeletedAsset))
 		{
 			// Need to remove from GRedirectCollector
 			GRedirectCollector.RemoveAssetPathRedirection(FSoftObjectPath::ConstructFromObject(DeletedAsset));
@@ -4564,12 +4580,22 @@ bool UAssetRegistryImpl::IsLoadingAssets() const
 	return GuardedData.IsLoadingAssets();
 }
 
+bool UAssetRegistryImpl::IsGathering() const
+{
+	return GuardedData.IsGathering();
+}
+
 namespace UE::AssetRegistry
 {
 
 bool FAssetRegistryImpl::IsLoadingAssets() const
 {
 	return !IsInitialSearchCompleted();
+}
+
+bool FAssetRegistryImpl::IsGathering() const
+{
+	return !IsInitialSearchCompleted() || IsAdditionalMountSearchInProgress();
 }
 
 }
@@ -4810,7 +4836,9 @@ void FAssetRegistryImpl::UpdateMaxSecondsPerFrame()
 	GConfig->GetBool(TEXT("AssetRegistry"), TEXT("GatherOnGameThreadOnly"), bGatherOnGameThreadOnly, GEngineIni);
 	bool bLocalGameThreadTakeOverGatherEachTick = false;
 
-	if (bInitialSearchStarted && !bInitialSearchCompleted)
+	// Skip this block even if we're still gathering as part of AdditionalMountSearch; 
+	// this block applies only during initial search
+	if (bInitialSearchStarted && !IsInitialSearchCompleted())
 	{
 		bool bBlockingInitialLoad;
 		GConfig->GetBool(TEXT("AssetRegistry"), TEXT("BlockingInitialLoad"), bBlockingInitialLoad, GEditorPerProjectIni);
@@ -4837,7 +4865,7 @@ void FAssetRegistryImpl::UpdateMaxSecondsPerFrame()
 
 Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickContext)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("FAssetRegistryImpl::TickGatherer", !IsInitialSearchCompleted());
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("FAssetRegistryImpl::TickGatherer", IsGathering());
 
 	using namespace UE::AssetRegistry::Impl;
 	FEventContext& EventContext = TickContext.EventContext;
@@ -5243,6 +5271,15 @@ Impl::EGatherStatus FAssetRegistryImpl::TickGatherer(Impl::FTickContext& TickCon
 				OnInitialSearchCompleted(EventContext);
 			}
 		}
+		else if (IsAdditionalMountSearchInProgress())
+		{
+			bool bCanCompleteAdditionalMountSearch = bLocalIsInGameThread && TickContext.bHandleCompletion;
+			if (bCanCompleteAdditionalMountSearch)
+			{
+				RecordTimer(); // OnAdditionalMountSearchComplete reads data set by RecordTimer
+				OnAdditionalMountSearchCompleted(EventContext);
+			}
+		}
 	}
 
 	UpdateStatus();
@@ -5283,6 +5320,24 @@ void FAssetRegistryImpl::OnInitialSearchCompleted(Impl::FEventContext& EventCont
 	
 	bInitialSearchCompleted.store(true, std::memory_order_relaxed);
 	UpdateMaxSecondsPerFrame();
+}
+
+void FAssetRegistryImpl::OnAdditionalMountSearchCompleted(Impl::FEventContext& EventContext)
+{
+#if WITH_EDITOR
+	// update redirectors
+	UpdateRedirectCollector();
+#endif
+
+	// Handle any deferred loading operations
+	SetPerformanceMode(Impl::EPerformanceMode::MostlyStatic);
+
+	LogSearchDiagnostics(AdditionalMountSearchStartTime);
+	TRACE_END_REGION(TEXT("Asset Registry Scan")); // Matching TRACE_BEGIN_REGION in OnContentPathMounted
+
+	GlobalGatherer->OnAdditionalMountSearchCompleted();
+
+	bAdditionalMountSearchInProgress.store(false, std::memory_order_relaxed);
 }
 
 void FAssetRegistryImpl::LogSearchDiagnostics(double StartTime)
@@ -7326,11 +7381,13 @@ void UAssetRegistryImpl::OnDirectoryChanged(const TArray<FFileChangeData>& FileC
 	UE::AssetRegistry::Impl::FEventContext EventContext;
 	bool bInitialSearchStarted;
 	bool bInitialSearchCompleted;
+	bool bAdditionalMountSearchInProgress;
 	{
 		LLM_SCOPE(ELLMTag::AssetRegistry);
 		UE::AssetRegistry::FInterfaceWriteScopeLock InterfaceScopeLock(InterfaceLock);
 		bInitialSearchStarted = GuardedData.IsInitialSearchStarted();
 		bInitialSearchCompleted = GuardedData.IsInitialSearchCompleted();
+		bAdditionalMountSearchInProgress = GuardedData.IsAdditionalMountSearchInProgress();
 		UE::AssetRegistry::Impl::FClassInheritanceContext InheritanceContext;
 		UE::AssetRegistry::Impl::FClassInheritanceBuffer InheritanceBuffer;
 		GetInheritanceContextWithRequiredLock(InterfaceScopeLock, InheritanceContext, InheritanceBuffer);
@@ -7343,6 +7400,7 @@ void UAssetRegistryImpl::OnDirectoryChanged(const TArray<FFileChangeData>& FileC
 		FPlatformTime::Seconds() - StartTime,
 		bInitialSearchStarted,
 		bInitialSearchCompleted,
+		bAdditionalMountSearchInProgress,
 	});
 }
 
@@ -7359,7 +7417,7 @@ void FAssetRegistryImpl::OnDirectoryChanged(Impl::FEventContext& EventContext,
 	{
 		if (FileChangesProcessed[FileIdx].Action == FFileChangeData::FCA_RescanRequired)
 		{
-			if (bInitialSearchStarted && !IsInitialSearchCompleted())
+			if (bInitialSearchStarted && !IsInitialSearchCompleted()) // Initial search only
 			{
 				// Ignore rescan request during initial scan as it is probably caused by the scan itself
 				UE_LOG(LogAssetRegistry, Log, TEXT("FAssetRegistry ignoring rescan request for %s during startup"), *FileChangesProcessed[FileIdx].Filename);
@@ -8066,6 +8124,14 @@ void FAssetRegistryImpl::OnContentPathMounted(Impl::FEventContext& EventContext,
 		}
 		else
 		{
+			if (!IsGathering())
+			{
+				TRACE_BEGIN_REGION(TEXT("Asset Registry Scan")); // Matching TRACE_END_REGION in OnAdditionalMountSearchCompleted
+				AdditionalMountSearchStartTime = FPlatformTime::Seconds();
+				bAdditionalMountSearchInProgress.store(true, std::memory_order_relaxed);
+				GlobalGatherer->SetIsAdditionalMountSearchInProgress(true);
+			}
+
 			GlobalGatherer->AddMountPoint(FileSystemPath, InAssetPath);
 			GlobalGatherer->SetIsOnAllowList(FileSystemPath, true);
 		}

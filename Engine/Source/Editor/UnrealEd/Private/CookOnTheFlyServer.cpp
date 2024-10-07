@@ -10788,16 +10788,24 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(GeneratorPreSave);
 
-			// Add the package hashes to the relevant AssetPackageDatas.
-			// PackageHashes are gated by requiring UPackage::WaitForAsyncFileWrites(), which is called above.
+			// Make changes to all AssetPackageDatas to record data from the cook
+			// PackageHashes are guaranteed finished by UPackage::WaitForAsyncFileWrites(), which is called above.
 			TMap<FName, TRefCountPtr<FPackageHashes>>& AllPackageHashes = SaveContext.PackageWriter->GetPackageHashes();
 			for (TPair<FName, TRefCountPtr<FPackageHashes>>& HashSet : AllPackageHashes)
 			{
 				FAssetPackageData* AssetPackageData = Generator.GetAssetPackageData(HashSet.Key);
-				TRefCountPtr<FPackageHashes>& PackageHashes = HashSet.Value;
 
+				// Add the package hashes to the relevant AssetPackageDatas.
+				TRefCountPtr<FPackageHashes>& PackageHashes = HashSet.Value;
 				AssetPackageData->CookedHash = PackageHashes->PackageHash;
 				Move(AssetPackageData->ChunkHashes, PackageHashes->ChunkHashes);
+
+				// Mark that the Assets in the cooked files are from the IoDispatcher.
+				// This assumes that all cooked files are loaded by the IoDispatcher, which is the case for the primary 
+				// supported workflow, but it is possible that a developer could choose to stage to loose files, in which case
+				// IoDispatcher would be incorrect.
+				// TODO: Modify the package location in the cooked asset registry when staging to loose files.
+				AssetPackageData->SetPackageLocation(FPackageName::EPackageLocationFilter::IoDispatcher);
 			}
 
 			Generator.PreSave(CookedPackageNames);

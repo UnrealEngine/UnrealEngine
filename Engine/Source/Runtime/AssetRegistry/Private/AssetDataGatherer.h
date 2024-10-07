@@ -83,6 +83,7 @@ public:
 	virtual ~FAssetDataGatherer();
 
 	void OnInitialSearchCompleted();
+	void OnAdditionalMountSearchCompleted();
 
 	// Controlling Async behavior
 
@@ -249,6 +250,11 @@ public:
 
 	void SetGatherOnGameThreadOnly(bool bValue);
 	bool IsGatherOnGameThreadOnly() const;
+
+	/*
+	* Mark that the gatherer is in the process of handling an additional search.
+	*/
+	void SetIsAdditionalMountSearchInProgress(bool bIsInProgress);
 
 private:
 	enum class ETickResult
@@ -475,6 +481,8 @@ private:
 	bool bFinishedInitialDiscovery;
 	/** True if OnInitialSearchCompleted has been called. */
 	std::atomic<bool> bIsInitialSearchCompleted;
+	/** True if we have begun discovering files after the initial search. */
+	std::atomic<bool> bIsAdditionalMountSearchInProgress;
 	std::atomic<bool> bGatherOnGameThreadOnly;
 
 	// Variable section for variables that are read/writable only within TickLock.
@@ -526,4 +534,9 @@ inline void FAssetDataGatherer::SetGatherOnGameThreadOnly(bool bValue)
 inline bool FAssetDataGatherer::IsGatherOnGameThreadOnly() const
 {
 	return bGatherOnGameThreadOnly.load(std::memory_order_relaxed);
+}
+
+inline void FAssetDataGatherer::SetIsAdditionalMountSearchInProgress(bool bIsInProgress)
+{
+	bIsAdditionalMountSearchInProgress.store(bIsInProgress, std::memory_order_relaxed);
 }

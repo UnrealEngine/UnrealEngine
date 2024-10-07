@@ -442,17 +442,24 @@ void FAssetRegistryState::InitializeFromExisting(const FAssetDataMap& AssetDataM
 			if (Pair.Value)
 			{
 				// Only add if also in asset data map, or script package
+				FAssetPackageData* NewData = nullptr;
 				if (bIsScriptPackage)
 				{
 					ScriptPackages.Add(Pair.Key);
-
-					FAssetPackageData* NewData = CreateOrGetAssetPackageData(Pair.Key);
-					*NewData = *Pair.Value;
+					NewData = CreateOrGetAssetPackageData(Pair.Key);
 				}
 				else if (CachedAssetsByPackageName.Find(Pair.Key))
 				{
-					FAssetPackageData* NewData = CreateOrGetAssetPackageData(Pair.Key);
+					NewData = CreateOrGetAssetPackageData(Pair.Key);
+				}
+
+				if (NewData)
+				{
+					// Add the new location to any existing location as it's possible we 
+					// have the same content available from more than one location.
+					FPackageName::EPackageLocationFilter OriginalLocation = NewData->GetPackageLocation();
 					*NewData = *Pair.Value;
+					NewData->SetPackageLocation(FPackageName::EPackageLocationFilter(uint8(NewData->GetPackageLocation()) | uint8(OriginalLocation)));
 				}
 			}
 		}
