@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SmartObjectSubsystem.h"
+#include "Containers/StridedView.h"
 #include "Math/ColorList.h"
 #include "SmartObjectComponent.h"
 #include "SmartObjectUserComponent.h"

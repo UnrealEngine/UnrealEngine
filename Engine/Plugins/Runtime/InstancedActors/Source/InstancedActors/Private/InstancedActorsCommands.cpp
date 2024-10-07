@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InstancedActorsCommands.h"
+#include "InstancedActorsDebug.h"
 #include "MassEntityTypes.h"
 #include "MassLODFragments.h"
 #include "MassDistanceLODProcessor.h"
