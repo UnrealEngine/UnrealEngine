@@ -15,7 +15,7 @@ namespace CSVTools
 
 	public class CsvToSvgLibVersion
 	{
-		private static string VersionString = "3.65";
+		private static string VersionString = "3.66";
 
 		public static string Get() { return VersionString; }
 	};
@@ -646,11 +646,20 @@ namespace CSVTools
 			// Get the title
 			if (graphTitle.Length == 0 && statNames.Count == 1 && csvStatsList.Count > 0 && !statNames[0].Contains("*"))
 			{
+				// Use the stat name if we can find it, otherwise just take the param as-is
 				StatSamples stat = csvStatsList[0].GetStat(statNames[0]);
 				if (stat == null)
 				{
-					Console.Out.WriteLine("Warning: Could not find stat {0}", statNames[0]);
-					graphTitle = string.Format("UnknownStat {0}", statNames[0]);
+					int idx = statNames[0].IndexOf('=');
+					if (idx > 0)
+					{
+						// If this is a stat expression and we've defined the name via the = operator then use that
+						graphTitle = statNames[0][..idx].Replace("(","").Replace(")","");
+					}
+					else
+					{
+						graphTitle = statNames[0];
+					}					
 				}
 				else
 				{

@@ -234,7 +234,14 @@ namespace CSVTools
 					{
 						svgFilename += "_";
 					}
-					svgFilename += graphParams.statNames[0].Replace('*', 'X').Replace('/', '_');
+					string statName = graphParams.statNames[0];
+					// If this is a stat expression and we've defined the name via the = operator then use that
+					int idx = statName.IndexOf('=');
+					if (idx > 0)
+					{
+						statName = statName[..idx];
+					}
+					svgFilename += statName.Replace('*', 'X').Replace('/', '_').Replace("(", "").Replace(")", "");
 				}
 				svgFilename += ".svg";
 			}
