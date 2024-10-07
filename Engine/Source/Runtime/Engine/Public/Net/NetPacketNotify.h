@@ -225,7 +225,7 @@ void FNetPacketNotify::ProcessReceivedAcks(const FNotificationHeader& Notificati
 
 		// Make sure that we only look at the sequence history bit included in the notification data as the sequence history might have been reset, 
 		// in which case we might not receive the max size history even though the ack-count is bigger than the history
-		const SequenceNumberT::DifferenceT HistoryBits = NotificationData.HistoryWordCount * SequenceHistoryT::BitsPerWord;
+		const SequenceNumberT::DifferenceT HistoryBits = static_cast<SequenceNumberT::DifferenceT>(NotificationData.HistoryWordCount * SequenceHistoryT::BitsPerWord);
 
 		// Warn if the received sequence number is greater than our history buffer, since if that is the case we have to treat the data as lost
 		// Note: This should normally not be a problem since we try to flush the sequence history before allowing an overshoot of the sequence history window on the sending side.

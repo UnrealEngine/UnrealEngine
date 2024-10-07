@@ -180,6 +180,8 @@ namespace
 		enum { AckSeqShift			= HistoryWordCountBits };
 		enum { SeqShift				= AckSeqShift + FNetPacketNotify::SequenceNumberBits };
 		
+		static_assert(FNetPacketNotify::SequenceHistoryT::WordCount <= (1 << HistoryWordCountBits), "Sequence history word count (minus one) must fit within HistoryWordCountBits. Check FNetPacketNotify::MaxSequenceHistoryLength.");
+
 		static uint32 Pack(SequenceNumberT Seq, SequenceNumberT AckedSeq, SIZE_T HistoryWordCount)
 		{
 			uint32 Packed = 0u;

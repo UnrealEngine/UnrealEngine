@@ -6,6 +6,8 @@
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Net/Util/SequenceHistory.h"
 #include "Net/Util/SequenceNumber.h"
+#include "Serialization/BitWriter.h"
+#include "Serialization/BitReader.h"
 
 namespace UE::Net
 {
@@ -125,6 +127,8 @@ struct FNetPacketNotifyTestUtil : public FNetworkAutomationTestSuiteFixture
 		TArray<FNetPacketNotify::SequenceNumberT> AcceptedInPackets;
 		TArray<FNetPacketNotify::SequenceNumberT> AcknowledgedPackets;
 
+		FBitWriter Writer{FNetPacketNotify::MaxSequenceHistoryLength, true};
+
 		FTestNode(FNetPacketNotify::SequenceNumberT FirstSequence = 0)
 		{
 			PacketNotify.Init(FNetPacketNotify::SequenceNumberT(FirstSequence.Get() - 1), FirstSequence);
@@ -135,27 +139,22 @@ struct FNetPacketNotifyTestUtil : public FNetworkAutomationTestSuiteFixture
 			PacketNotify.Init(InSequnce, OutSequnce);
 		}
 
-		FNetPacketNotify::FNotificationHeader Send()
+		const FBitWriter& Send()
 		{
 			const SIZE_T CurrentHistoryWordCount = FMath::Clamp<SIZE_T>((PacketNotify.GetCurrentSequenceHistoryLength() + FNetPacketNotify::SequenceHistoryT::BitsPerWord - 1u) / FNetPacketNotify::SequenceHistoryT::BitsPerWord, 1u, FNetPacketNotify::SequenceHistoryT::WordCount);
-					
-			FNetPacketNotify::FNotificationHeader Data;
-			Data.Seq = PacketNotify.OutSeq;
-			Data.AckedSeq = PacketNotify.InAckSeq;
-			Data.HistoryWordCount = CurrentHistoryWordCount;
-			Data.History = PacketNotify.InSeqHistory;
 
-			PacketNotify.WrittenHistoryWordCount = CurrentHistoryWordCount;
-			PacketNotify.WrittenInAckSeq = Data.AckedSeq;
+			FNetPacketNotify::FNotificationHeader Data;
+
+			Writer.Reset();
+			PacketNotify.WriteHeader(Writer);
+
 			PacketNotify.CommitAndIncrementOutSeq();
 
-			return Data;
+			return Writer;
 		}
 
-		void Receive(const FNetPacketNotify::FNotificationHeader Data)
+		void Receive(const FBitWriter& IncomingData)
 		{
-			SIZE_T NotificationCount = 0;
-
 			auto HandleAck = [&](FNetPacketNotify::SequenceNumberT Seq, bool bDelivered)
 			{
 				if (bDelivered)
@@ -164,7 +163,12 @@ struct FNetPacketNotifyTestUtil : public FNetworkAutomationTestSuiteFixture
 				}
 			};
 
-			const uint32 SequenceDelta = PacketNotify.Update(Data, HandleAck);
+			FBitReader Reader(IncomingData.GetData(), IncomingData.GetNumBits());
+
+			FNetPacketNotify::FNotificationHeader Header;
+			PacketNotify.ReadHeader(Header, Reader);
+
+			const uint32 SequenceDelta = PacketNotify.Update(Header, HandleAck);
 			if (SequenceDelta > 0U && !PacketNotify.IsWaitingForSequenceHistoryFlush())
 			{
 				PacketNotify.AckSeq(PacketNotify.GetInSeq());
