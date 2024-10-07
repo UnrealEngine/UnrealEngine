@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "HierarchyTableTypeHandler.h"
 #include "HierarchyTable.h"
 #include "Widgets/Images/SImage.h"
