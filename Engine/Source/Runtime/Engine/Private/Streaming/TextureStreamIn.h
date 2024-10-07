@@ -41,7 +41,13 @@ public:
 	// Route FTextureMipDataProvider::PollMips()
 	void PollMipData(const FContext& Context);
 
-	// Route FTextureMipAllocator::FinalizeMips()
+	// Route FTextureMipAllocator::UploadMips()
+	void UploadNewMips(const FContext& Context);
+
+	// Route FTextureMipDataProvider::PostprocessGPUMipData
+	void PostprocessGPUMipData(const FContext& Context);
+
+	// Update the texture resource with the new RHI texture. Update is completed after this step and can not be canceled afterward.
 	void FinalizeNewMips(const FContext& Context);
 
 	// Route FTextureMipDataProvider::CleanUp()
@@ -69,6 +75,8 @@ protected:
 	bool DoAllocateNewMips(const FContext& Context);
 	void DoGetMipData(const FContext& Context);
 	bool DoPollMipData(const FContext& Context);
+	bool DoUploadNewMips(const FContext& Context);
+	bool DoPostprocessGPUMipData(const FContext& Context);
 	bool DoFinalizeNewMips(const FContext& Context);
 	void DoCleanUpMipDataProviders(const FContext& Context);
 
@@ -83,7 +91,12 @@ private:
 	class FAbortPollMipsTask : public FNonAbandonableTask
 	{
 	public:
-		FAbortPollMipsTask(FTextureStreamIn* InPendingUpdate) : PendingUpdate(InPendingUpdate) {}
+		FAbortPollMipsTask(FTextureStreamIn* InPendingUpdate, bool bInIsPollingMipData, bool bInIsPostprocessingGPUMipData) 
+			: PendingUpdate(InPendingUpdate)
+			, bIsPollingMipData(bInIsPollingMipData)
+			, bIsPostprocessingGPUMipData(bInIsPostprocessingGPUMipData)
+		{
+		}
 		void DoWork();
 		FORCEINLINE TStatId GetStatId() const
 		{
@@ -91,9 +104,12 @@ private:
 		}
 	protected:
 		TRefCountPtr<FTextureStreamIn> PendingUpdate;
+		bool bIsPollingMipData;
+		bool bIsPostprocessingGPUMipData;
 	};
 
 	bool bIsPollingMipData = false; // Used to prevent indirecting any pointer in the abort task.
+	bool bIsPostprocessingGPUMipData = false; // Used to prevent indirecting any pointer in the abort task.
 	typedef FAutoDeleteAsyncTask<FAbortPollMipsTask> FAsyncAbortPollMipsTask;
 	friend class FAbortPollMipsTask;
 

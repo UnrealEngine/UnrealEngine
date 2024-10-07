@@ -24,6 +24,9 @@ public:
 	
 	// Route FTextureMipAllocator::AllocateMips()
 	void AllocateNewMips(const FContext& Context);
+
+	// Route FTextureMipAllocator::UploadMips()
+	void UploadNewMips(const FContext& Context);
 	
 	// Route FTextureMipAllocator::FinalizeMips()
 	void FinalizeNewMips(const FContext& Context);
@@ -39,6 +42,7 @@ protected:
 
 	// The actual implementation of the update steps which redirect to FTextureMipAllocator and FTextureMipDataProvider.
 	bool DoAllocateNewMips(const FContext& Context);
+	bool DoUploadNewMips(const FContext& Context);
 	bool DoFinalizeNewMips(const FContext& Context);
 
 	EThreadType GetMipAllocatorThread(FTextureMipAllocator::ETickState TickState) const;

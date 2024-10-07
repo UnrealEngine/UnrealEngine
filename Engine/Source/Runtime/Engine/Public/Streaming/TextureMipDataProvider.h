@@ -10,7 +10,7 @@ TextureMipDataProvider.h: Base class for providing the mip data used by FTexture
 #include "HAL/ThreadSafeCounter.h"
 #include "PixelFormat.h"
 #include "RHIDefinitions.h"
-#include "RHIDefinitions.h"
+#include "RHIFwd.h"
 #include "Streaming/StreamableRenderResourceState.h"
 
 class UTexture;
@@ -94,10 +94,11 @@ public:
 
 	enum class ETickState : uint32
 	{
-		Init,			// Call Init(), which must initialize the mip data provider so that it can efficently provide the mips in GetMips.
-		GetMips,		// Call GetMips(), which must fill mip data from highest to lowest (all mips might not be available thought).
-		PollMips,		// Call PollMips(), which stalls the mip update until the mip have been set.
-		CleanUp,		// Call CleanUp(), which must release all temporary resource created in the update process.
+		Init,					// Call Init(), which must initialize the mip data provider so that it can efficiently provide the mips in GetMips.
+		GetMips,				// Call GetMips(), which must fill mip data from highest to lowest (all mips might not be available thought).
+		PollMips,				// Call PollMips(), which stalls the mip update until the mip have been set.
+		PostprocessGPUMipData,	// Call PostprocessGPUMipData(), which allows for mip updates after the texture has been uploaded to the GPU
+		CleanUp,				// Call CleanUp(), which must release all temporary resource created in the update process.
 		Done
 	};
 
@@ -149,13 +150,29 @@ public:
 	*/
 	virtual bool PollMips(const FTextureUpdateSyncOptions& SyncOptions) = 0;
 
+	/*
+	* Once the texture has been uploaded to the GPU, the mip provider has the opportunity to perform any modifications necessary
+	* before the texture is finalized and applied to the texture resource
+	*/
+	virtual bool PostprocessGPUMipData(const FTextureUpdateContext& Context, const FTextureRHIRef& NewTextureRHI, const FTextureUpdateSyncOptions& SyncOptions) { return true; }
+
 	/**
 	* Abort anything that could be stalling the update in PollMips(). Called from an async task.
 	* Expected behavior is to cancel any pending IO operations. 
-	* Called when the FTextureStreamIn update is cancelled and the current step is to be waiting on upon PollMips().
+	* Called when the FTextureStreamIn update is canceled and the current step is to be waiting on upon PollMips().
 	* This is because Cancel() can only be executed when any pending operations are completed (see FTextureUpdateSyncOptions).
+	* Will be used if executing PollMips
 	*/
 	virtual void AbortPollMips() {}
+
+	/**
+	* Abort anything that could be stalling the update in PostprocessGPUMipData(). Called from an async task.
+	* Expected behavior is to cancel any pending IO operations.
+	* Called when the FTextureStreamIn update is canceled and the current step is to be waiting on upon AbortPostprocessGPUMipData().
+	* This is because Cancel() can only be executed when any pending operations are completed (see FTextureUpdateSyncOptions).
+	* Will be used if executing PostprocessGPUMipData
+	*/
+	virtual void AbortPostprocessGPUMipData() {}
 
 	/**
 	* Release any temporary data and objects that where used for the update. Final step executed after the texture has been updated correctly.

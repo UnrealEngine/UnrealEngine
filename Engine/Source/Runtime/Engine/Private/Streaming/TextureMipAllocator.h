@@ -7,6 +7,7 @@ TextureMipAllocator.h: Base class for implementing a mip allocation strategy use
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RHIFwd.h"
 #include "Streaming/TextureMipDataProvider.h"
 
 /**
@@ -21,7 +22,7 @@ public:
 	enum class ETickState : uint32
 	{
 		AllocateMips,	// Call AllocateMips(), which must provide destination memory for the mips to be written to.
-		FinalizeMips,	// Call FinalizeMips(), which must release temporary buffers and update the texture asset with the new mips.
+		UploadMips,		// Call UploadMips(), which must release temporary buffers and update/upload the texture to the gpu.
 		Done			// Nothing to do.
 	};
 
@@ -34,8 +35,9 @@ public:
 
 	// Constructor, defining the first tick step and thread.
 	FTextureMipAllocator(UTexture* Texture, ETickState InTickState, ETickThread InTickThread);
-
-	virtual ~FTextureMipAllocator() {}
+	FTextureMipAllocator(const FTextureMipAllocator&);
+	FTextureMipAllocator(FTextureMipAllocator&&);
+	virtual ~FTextureMipAllocator();
 
 	// Get the next tick state and thread for the mip allocator. Used by FTextureStreamIn to schedule correctly the update between FTextureMipAllocator and FTextureMipDataProvider.
 	FORCEINLINE ETickState GetNextTickState() const { return NextTickState; }
@@ -54,28 +56,46 @@ public:
 	virtual bool AllocateMips(const FTextureUpdateContext& Context, FTextureMipInfoArray& OutMipInfos, const FTextureUpdateSyncOptions& SyncOptions) = 0;
 	
 	/**
-	* Upload the mip data to the new mips and update the texture asset. Update is completed after this step and can not be cancelled afterward..
+	* Upload the new mip data to the GPU.  The
 	*
 	* @param Context - An update context constant throughout the FTextureStreamIn update. Gives things like which texture asset is updated and what mips are streamed in.
 	* @param SyncOptions - Different sync options to control when the next tick of FTextureStreamIn can be scheduled.
 	*
 	* Return true unless the texture update needs to be aborted because of invalid data or setup.
 	*/
-	virtual bool FinalizeMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions) = 0;
+	virtual bool UploadMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions) = 0;
 
 	/**
-	* Cancel the progression and release any temporary resources. 
+	* Update the texture resource with the new RHI texture. Update is completed after this step and can not be canceled afterward..
+	*
+	* @param Context - An update context constant throughout the FTextureStreamIn update. Gives things like which texture asset is updated and what mips are streamed in.
+	* @param SyncOptions - Different sync options to control when the next tick of FTextureStreamIn can be scheduled.
+	*
+	* Return true unless the texture update needs to be aborted because of invalid data or setup.
+	*/
+	bool FinalizeMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions);
+
+	// Wrapper around virtual Cancel.
+	void ExecuteCancel(const FTextureUpdateSyncOptions& SyncOptions);
+
+	// Wrapper around virtual GetCancelThread.
+	ETickThread ExecuteGetCancelThread() const;
+
+	const FTextureRHIRef& GetIntermediateTextureRHI() const { return IntermediateTextureRHI; }
+
+protected:
+
+	/**
+	* Cancel the progression and release any temporary resources.
 	* Called within the FTextureStreamIn update when the stream in request is aborted or cannot complete correctly
 	* The Cancel() function is called on the thread returned by GetCancelThread().
 	*
 	* @param SyncOptions - Different sync options to control when the next tick of FTextureStreamIn can be scheduled.
 	*/
 	virtual void Cancel(const FTextureUpdateSyncOptions& SyncOptions) = 0;
-	
-	// Returns on which thread Cancel() must be called in the texture update (from FTextureStreamIn) to release ressources safely and correctly. ETickThread::None when ready to delete this.
-	virtual ETickThread GetCancelThread() const = 0;
 
-protected:
+	// Returns on which thread Cancel() must be called in the texture update (from FTextureStreamIn) to release resources safely and correctly. ETickThread::None when ready to delete this.
+	virtual ETickThread GetCancelThread() const = 0;
 
 	// Helper to set the next tick state and thread. Validates that the progression is coherent.
 	FORCEINLINE void AdvanceTo(ETickState InState, ETickThread InThread)
@@ -95,7 +115,10 @@ protected:
 	const int32 CurrentFirstLODIdx = INDEX_NONE;
 	// The requested first LOD resource index. With domain = [0, ResourceState.NumLODs[. NOT THE ASSET LOD INDEX!
 	const int32 PendingFirstLODIdx = INDEX_NONE;
-	
+
+	/**  The intermediate texture async created in the update process. */
+	FTextureRHIRef IntermediateTextureRHI;
+
 private:
 
 	// The next tick function that should be called.

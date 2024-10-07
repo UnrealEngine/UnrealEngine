@@ -82,7 +82,7 @@ FRenderAssetUpdate::EThreadType FTextureStreamOut::GetCancelThread() const
 	// Cancel the mip allocator.
 	if (MipAllocator)
 	{
-		switch (MipAllocator->GetCancelThread())
+		switch (MipAllocator->ExecuteGetCancelThread())
 		{
 		case FTextureMipAllocator::ETickThread::Async:
 			return TT_Async;
@@ -106,9 +106,15 @@ bool FTextureStreamOut::DoAllocateNewMips(const FContext& Context)
 	return MipAllocator->AllocateMips(Context, MipInfos, SyncOptions);
 }
 
-bool FTextureStreamOut::DoFinalizeNewMips(const FContext& Context)
+bool FTextureStreamOut::DoUploadNewMips(const FContext& Context)
 {
 	check(MipAllocator && IsSameThread(MipAllocator->GetNextTickThread(), Context.CurrentThread));
+	return MipAllocator->UploadMips(Context, SyncOptions);
+}
+
+bool FTextureStreamOut::DoFinalizeNewMips(const FContext& Context)
+{
+	check(MipAllocator && IsSameThread(FTextureMipAllocator::ETickThread::Render, Context.CurrentThread));
 	return MipAllocator->FinalizeMips(Context, SyncOptions);
 }
 
@@ -118,7 +124,7 @@ bool FTextureStreamOut::DoFinalizeNewMips(const FContext& Context)
 
 void FTextureStreamOut::AllocateNewMips(const FContext& Context)
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTextureStreamOut::AllocateNewMips"), STAT_TextureStreamIn_AllocateNewMips, STATGROUP_StreamingDetails);
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTextureStreamOut::AllocateNewMips"), STAT_TextureStreamOut_AllocateNewMips, STATGROUP_StreamingDetails);
 
 	// Execute
 	if (!DoAllocateNewMips(Context))
@@ -134,15 +140,15 @@ void FTextureStreamOut::AllocateNewMips(const FContext& Context)
 	}
 	else if (!IsCancelled())
 	{
-		NextThread = GetMipAllocatorThread(FTextureMipAllocator::ETickState::FinalizeMips);
+		NextThread = GetMipAllocatorThread(FTextureMipAllocator::ETickState::UploadMips);
 		// All mips must be handled before moving to next stage.
 		if (NextThread != TT_None)
 		{
-			PushTask(Context, NextThread, SRA_UPDATE_CALLBACK(FinalizeNewMips), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
+			PushTask(Context, NextThread, SRA_UPDATE_CALLBACK(UploadNewMips), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
 		}
 		else // Otherwise nothing to execute but schedule next phase (edge case).
 		{
-			FinalizeNewMips(Context);
+			PushTask(Context, EThreadType::TT_Render, SRA_UPDATE_CALLBACK(FinalizeNewMips), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
 		}
 	}
 	else
@@ -151,9 +157,38 @@ void FTextureStreamOut::AllocateNewMips(const FContext& Context)
 	}
 }
 
+void FTextureStreamOut::UploadNewMips(const FContext& Context)
+{
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTextureStreamOut::UploadNewMips"), STAT_TextureStreamOut_UploadNewMips, STATGROUP_StreamingDetails);
+
+	// Execute
+	if (!DoUploadNewMips(Context))
+	{
+		MarkAsCancelled();
+	}
+
+	// Schedule the next update step.
+	EThreadType NextThread = GetMipAllocatorThread(FTextureMipAllocator::ETickState::UploadMips);
+	if (NextThread != TT_None) // Loop on this state.
+	{
+		PushTask(Context, NextThread, SRA_UPDATE_CALLBACK(UploadNewMips), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
+	}
+	else
+	{
+		if (!IsCancelled())
+		{
+			PushTask(Context, EThreadType::TT_Render, SRA_UPDATE_CALLBACK(FinalizeNewMips), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
+		}
+		else
+		{
+			PushTask(Context, TT_None, nullptr, GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
+		}
+	}
+}
+
 void FTextureStreamOut::FinalizeNewMips(const FContext& Context)
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTextureStreamOut::FinalizeNewMips"), STAT_TextureStreamIn_FinalizeNewMips, STATGROUP_StreamingDetails);
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTextureStreamOut::FinalizeNewMips"), STAT_TextureStreamOut_FinalizeNewMips, STATGROUP_StreamingDetails);
 
 	// Execute
 	if (DoFinalizeNewMips(Context))
@@ -165,33 +200,24 @@ void FTextureStreamOut::FinalizeNewMips(const FContext& Context)
 		MarkAsCancelled();
 	}
 
-	// Schedule the next update step.
-	EThreadType NextThread = GetMipAllocatorThread(FTextureMipAllocator::ETickState::FinalizeMips);
-	if (NextThread != TT_None) // Loop on this state.
-	{
-		PushTask(Context, NextThread, SRA_UPDATE_CALLBACK(FinalizeNewMips), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
-	}
-	else
-	{
-		// Release the mip allocator.
-		MipAllocator.Reset();
-	}
+	/// Release the mip allocator.
+	MipAllocator.Reset();
 }
 
 void FTextureStreamOut::Cancel(const FContext& Context)
 {
-	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTextureStreamOut::Cancel"), STAT_TextureStreamIn_Cancel, STATGROUP_StreamingDetails);
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTextureStreamOut::Cancel"), STAT_TextureStreamOut_Cancel, STATGROUP_StreamingDetails);
 
 	EThreadType NextThread = TT_None;
 
 	// Then cancel the mip allocator.
 	if (MipAllocator)
 	{
-		if (IsSameThread(MipAllocator->GetCancelThread(), Context.CurrentThread))
+		if (IsSameThread(MipAllocator->ExecuteGetCancelThread(), Context.CurrentThread))
 		{
-			MipAllocator->Cancel(SyncOptions);
+			MipAllocator->ExecuteCancel(SyncOptions);
 		}
-		switch (MipAllocator->GetCancelThread())
+		switch (MipAllocator->ExecuteGetCancelThread())
 		{
 		case FTextureMipAllocator::ETickThread::Async:
 			NextThread = TT_Async;

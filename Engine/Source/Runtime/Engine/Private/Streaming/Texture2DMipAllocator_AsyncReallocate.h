@@ -29,7 +29,7 @@ public:
 	// ********************************************************
 
 	bool AllocateMips(const FTextureUpdateContext& Context, FTextureMipInfoArray& OutMipInfos, const FTextureUpdateSyncOptions& SyncOptions) final override;
-	bool FinalizeMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions) final override;
+	bool UploadMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions) final override;
 	void Cancel(const FTextureUpdateSyncOptions& SyncOptions) final override;
 	ETickThread GetCancelThread() const final override;
 
@@ -38,8 +38,6 @@ protected:
 	// Unlock the mips referenced in LockedMipIndices.
 	void UnlockNewMips();
 
-	// The intermediate texture created with RHIAsyncReallocateTexture2D.
-	FTextureRHIRef IntermediateTextureRHI;
 	// The list of mips that are currently locked.
 	TArray<int32, TInlineAllocator<MAX_TEXTURE_MIP_COUNT>> LockedMipIndices;
 };

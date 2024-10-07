@@ -68,11 +68,11 @@ bool FVolumeTextureMipAllocator_Reallocate::AllocateMips(const FTextureUpdateCon
 		}
 	}
 
-	AdvanceTo(ETickState::FinalizeMips, ETickThread::Render);
+	AdvanceTo(ETickState::UploadMips, ETickThread::Render);
 	return true;
 }
 
-bool FVolumeTextureMipAllocator_Reallocate::FinalizeMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions)
+bool FVolumeTextureMipAllocator_Reallocate::UploadMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions)
 {
 	EPixelFormat PixelFormat = Context.Resource->GetPixelFormat();
 
@@ -134,20 +134,12 @@ bool FVolumeTextureMipAllocator_Reallocate::FinalizeMips(const FTextureUpdateCon
 	}
 	StreamedInMipData.Discard();
 
-	// Use the new texture resource for the texture asset, must run on the renderthread.
-	Context.Resource->FinalizeStreaming(IntermediateTextureRHI);
-	// No need for the intermediate texture anymore.
-	IntermediateTextureRHI.SafeRelease();
-
-	// Update is complete, nothing more to do.
 	AdvanceTo(ETickState::Done, ETickThread::None);
 	return true;
 }
 
 void FVolumeTextureMipAllocator_Reallocate::Cancel(const FTextureUpdateSyncOptions& SyncOptions)
 {
-	// Release the intermediate texture. If not null, this will be on the renderthread.
-	IntermediateTextureRHI.SafeRelease();
 	// Release the temporary mip data. Can be run on either renderthread or async threads.
 	StreamedInMipData.Discard();
 }
@@ -155,12 +147,7 @@ void FVolumeTextureMipAllocator_Reallocate::Cancel(const FTextureUpdateSyncOptio
 FTextureMipAllocator::ETickThread FVolumeTextureMipAllocator_Reallocate::GetCancelThread() const
 {
 	// If there is an  intermediate texture, it is safer to released on the renderthread.
-	if (IntermediateTextureRHI)
-	{
-		return ETickThread::Render;
-	}
-	// Otherwise, if there are only temporary mip data, they can be freed on any threads.
-	else if (StreamedInMipData.GetResourceBulkData())
+	if (StreamedInMipData.GetResourceBulkData())
 	{
 		return ETickThread::Async;
 	}

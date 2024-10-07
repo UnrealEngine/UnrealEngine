@@ -86,12 +86,12 @@ bool FTexture2DMipAllocator_AsyncReallocate::AllocateMips(
 		}
 
 		// New mips are ready to be unlocked by the FTextureMipDataProvider implementation.
-		AdvanceTo(ETickState::FinalizeMips, ETickThread::Render);
+		AdvanceTo(ETickState::UploadMips, ETickThread::Render);
 		return true;
 	}
 }
 
-bool FTexture2DMipAllocator_AsyncReallocate::FinalizeMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions)
+bool FTexture2DMipAllocator_AsyncReallocate::UploadMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions)
 {
 	if (!IntermediateTextureRHI)
 	{
@@ -100,12 +100,7 @@ bool FTexture2DMipAllocator_AsyncReallocate::FinalizeMips(const FTextureUpdateCo
 
 	// Unlock the mips so that the texture can be updated.
 	UnlockNewMips();
-	// Use the new texture resource for the texture asset, must run on the renderthread.
-	Context.Resource->FinalizeStreaming(IntermediateTextureRHI);
-	// No need for the intermediate texture anymore.
-	IntermediateTextureRHI.SafeRelease();
 
-	// Update complete, nothing more to do.
 	AdvanceTo(ETickState::Done, ETickThread::None);
 	return true;
 }
@@ -114,22 +109,12 @@ void FTexture2DMipAllocator_AsyncReallocate::Cancel(const FTextureUpdateSyncOpti
 {
 	// Unlock any locked mips.
 	UnlockNewMips();
-	// Release the intermediate texture.
-	IntermediateTextureRHI.SafeRelease();
 }
 
 FTextureMipAllocator::ETickThread FTexture2DMipAllocator_AsyncReallocate::GetCancelThread() const
 {
-	// If there is an intermediate texture and possibly locked mips. Unlock them and release it on the renderthread.
-	if (IntermediateTextureRHI)
-	{
-		return ETickThread::Render;
-	}
 	// Nothing to do.
-	else
-	{
-		return ETickThread::None;
-	}
+	return ETickThread::None;
 }
 
 // ****************************

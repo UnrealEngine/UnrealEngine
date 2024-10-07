@@ -57,8 +57,8 @@ bool FTexture2DMipAllocator_AsyncCreate::AllocateMips(
 		FinalSizeY = OutMipInfos[PendingFirstLODIdx].SizeY;
 		FinalFormat = OutMipInfos[PendingFirstLODIdx].Format;
 
-		// Once the FTextureMipDataProvider has set the mip data, FinalizeMips can then create the texture in it's step (1).
-		AdvanceTo(ETickState::FinalizeMips, ETickThread::Async);
+		// Once the FTextureMipDataProvider has set the mip data, UploadMips can then create the texture.
+		AdvanceTo(ETickState::UploadMips, ETickThread::Async);
 		return true;
 	}
 	else // No new mips? something is wrong.
@@ -70,7 +70,7 @@ bool FTexture2DMipAllocator_AsyncCreate::AllocateMips(
 // This gets called 2 times :
 // - Async : create the texture with the mips data
 // - Render : swap the results
-bool FTexture2DMipAllocator_AsyncCreate::FinalizeMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions)
+bool FTexture2DMipAllocator_AsyncCreate::UploadMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions)
 {
 	FRHITexture* Texture2DRHI = Context.Resource ? Context.Resource->GetTexture2DRHI() : nullptr;
 	if (!Texture2DRHI)
@@ -111,7 +111,7 @@ bool FTexture2DMipAllocator_AsyncCreate::FinalizeMips(const FTextureUpdateContex
 		ReleaseAllocatedMipData();
 
 		// Go to next step, on the renderthread.
-		AdvanceTo(ETickState::FinalizeMips, ETickThread::Render);
+		AdvanceTo(ETickState::UploadMips, ETickThread::Render);
 	}
 	// Step (2) : Copy the non initialized mips on the using RHICopySharedMips, must run on the renderthread.
 	else
@@ -121,12 +121,7 @@ bool FTexture2DMipAllocator_AsyncCreate::FinalizeMips(const FTextureUpdateContex
 			FRHICommandListExecutor::GetImmediateCommandList(),
 			Texture2DRHI,
 			IntermediateTextureRHI);
-		// Use the new texture resource for the texture asset, must run on the renderthread.
-		Context.Resource->FinalizeStreaming(IntermediateTextureRHI);
-		// No need for the intermediate texture anymore.
-		IntermediateTextureRHI.SafeRelease();
-
-		// Update complete, nothing more to do.
+		// Go to next step, on the renderthread.
 		AdvanceTo(ETickState::Done, ETickThread::None);
 	}
 	return true;
@@ -134,21 +129,14 @@ bool FTexture2DMipAllocator_AsyncCreate::FinalizeMips(const FTextureUpdateContex
 
 void FTexture2DMipAllocator_AsyncCreate::Cancel(const FTextureUpdateSyncOptions& SyncOptions)
 {
-	// Release the intermediate texture. If not null, this will be on the renderthread.
-	IntermediateTextureRHI.SafeRelease();
 	// Release the temporary mip data. Can be run on either renderthread or async threads.
 	ReleaseAllocatedMipData();
 }
 
 FTextureMipAllocator::ETickThread FTexture2DMipAllocator_AsyncCreate::GetCancelThread() const
 {
-	// If there is an  intermediate texture, it is safer to released on the renderthread.
-	if (IntermediateTextureRHI)
-	{
-		return ETickThread::Render;
-	}
-	// Otherwise, if there are only temporary mip data, they can be freed on any threads.
-	else if (FinalMipData.Num())
+	// If there are only temporary mip data, they can be freed on any threads.
+	if (FinalMipData.Num())
 	{
 		return ETickThread::Async;
 	}

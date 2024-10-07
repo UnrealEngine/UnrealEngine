@@ -35,15 +35,11 @@ public:
 	// ********************************************************
 
 	bool AllocateMips(const FTextureUpdateContext& Context, FTextureMipInfoArray& OutMipInfos, const FTextureUpdateSyncOptions& SyncOptions) final override;
-	bool FinalizeMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions) final override;
+	bool UploadMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions) final override;
 	void Cancel(const FTextureUpdateSyncOptions& SyncOptions) final override;
 	ETickThread GetCancelThread() const final override;
 
 protected:
-
-	// The intermediate texture async created in the update process.
-	FTextureRHIRef IntermediateTextureRHI;
-
 	// The temporary main memory allocations holding the mip data
 	FVolumeTextureBulkData StreamedInMipData;
 };

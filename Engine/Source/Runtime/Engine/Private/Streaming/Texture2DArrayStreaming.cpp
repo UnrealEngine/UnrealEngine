@@ -53,11 +53,11 @@ bool FTexture2DArrayMipAllocator_Reallocate::AllocateMips(const FTextureUpdateCo
 		StreamedSliceSize[MipIdx] = MipInfo.DataSize / MipInfo.ArraySize;
 	}
 
-	AdvanceTo(ETickState::FinalizeMips, ETickThread::Render);
+	AdvanceTo(ETickState::UploadMips, ETickThread::Render);
 	return true;
 }
 
-bool FTexture2DArrayMipAllocator_Reallocate::FinalizeMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions)
+bool FTexture2DArrayMipAllocator_Reallocate::UploadMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions)
 {
 	const uint32 NumSlices = Context.Resource->GetSizeZ();
 
@@ -113,20 +113,12 @@ bool FTexture2DArrayMipAllocator_Reallocate::FinalizeMips(const FTextureUpdateCo
 	StreamedMipData.Empty();
 	StreamedSliceSize.Empty();
 
-	// Use the new texture resource for the texture asset, must run on the renderthread.
-	Context.Resource->FinalizeStreaming(IntermediateTextureRHI);
-	// No need for the intermediate texture anymore.
-	IntermediateTextureRHI.SafeRelease();
-
-	// Update is complete, nothing more to do.
 	AdvanceTo(ETickState::Done, ETickThread::None);
 	return true;
 }
 
 void FTexture2DArrayMipAllocator_Reallocate::Cancel(const FTextureUpdateSyncOptions& SyncOptions)
 {
-	// Release the intermediate texture. If not null, this will be on the renderthread.
-	IntermediateTextureRHI.SafeRelease();
 	// Release the temporary mip data. Can be run on either renderthread or async threads.
 	StreamedMipData.Empty();
 	StreamedSliceSize.Empty();
@@ -134,13 +126,8 @@ void FTexture2DArrayMipAllocator_Reallocate::Cancel(const FTextureUpdateSyncOpti
 
 FTextureMipAllocator::ETickThread FTexture2DArrayMipAllocator_Reallocate::GetCancelThread() const
 {
-	// If there is an  intermediate texture, it is safer to released on the renderthread.
-	if (IntermediateTextureRHI)
-	{
-		return ETickThread::Render;
-	}
-	// Otherwise, if there are only temporary mip data, they can be freed on any threads.
-	else if (StreamedMipData.Num())
+	// If there are only temporary mip data, they can be freed on any threads.
+	if (StreamedMipData.Num())
 	{
 		return ETickThread::Async;
 	}

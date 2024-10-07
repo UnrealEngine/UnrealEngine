@@ -145,7 +145,7 @@ FRenderAssetUpdate::EThreadType FTextureStreamIn::GetCancelThread() const
 	// If the mip data provider is fully cancelled, then cancel the mip allocator.
 	if (MipAllocator)
 	{
-		switch (MipAllocator->GetCancelThread())
+		switch (MipAllocator->ExecuteGetCancelThread())
 		{
 		case FTextureMipAllocator::ETickThread::Async:
 			return TT_Async;
@@ -212,9 +212,32 @@ bool FTextureStreamIn::DoPollMipData(const FContext& Context)
 	return true;
 }
 
-bool FTextureStreamIn::DoFinalizeNewMips(const FContext& Context)
+bool FTextureStreamIn::DoUploadNewMips(const FContext& Context)
 {
 	check(MipAllocator && IsSameThread(MipAllocator->GetNextTickThread(), Context.CurrentThread));
+	return MipAllocator->UploadMips(Context, SyncOptions);
+}
+
+bool FTextureStreamIn::DoPostprocessGPUMipData(const FContext& Context)
+{
+	for (TUniquePtr<FTextureMipDataProvider>& MipDataProvider : MipDataProviders)
+	{
+		check(MipDataProvider);
+		if (MipDataProvider->GetNextTickState() == FTextureMipDataProvider::ETickState::PostprocessGPUMipData
+			&& IsSameThread(MipDataProvider->GetNextTickThread(), Context.CurrentThread))
+		{
+			if (!MipDataProvider->PostprocessGPUMipData(Context, MipAllocator->GetIntermediateTextureRHI(), SyncOptions))
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+bool FTextureStreamIn::DoFinalizeNewMips(const FContext& Context)
+{
+	check(MipAllocator && IsSameThread(FTextureMipAllocator::ETickThread::Render, Context.CurrentThread));
 	return MipAllocator->FinalizeMips(Context, SyncOptions);
 }
 
@@ -364,24 +387,93 @@ void FTextureStreamIn::PollMipData(const FContext& Context)
 	else
 	{
 		bIsPollingMipData = false;
-
-		if (!IsCancelled())
+		bool bCancelled = IsCancelled();
+		if (!bCancelled)
 		{
-			NextThread = GetMipAllocatorThread(FTextureMipAllocator::ETickState::FinalizeMips);
+			NextThread = GetMipAllocatorThread(FTextureMipAllocator::ETickState::UploadMips);
 			// All mips must be handled before moving to next stage.
 			if (NextThread != TT_None)
 			{
-				PushTask(Context, NextThread, SRA_UPDATE_CALLBACK(FinalizeNewMips), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
+				PushTask(Context, NextThread, SRA_UPDATE_CALLBACK(UploadNewMips), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
 			}
-			else // Otherwise nothing to execute but schedule next phase (edge case).
+			else // Allocator does not specificy an UploadMips thread. This is a required operation before finalizing the texture.
 			{
-				FinalizeNewMips(Context);
+				MarkAsCancelled();
+				bCancelled = true;
 			}
 		}
-		else
+
+		if(bCancelled)
 		{
 			PushTask(Context, TT_None, nullptr, GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
 		}
+	}
+}
+
+void FTextureStreamIn::UploadNewMips(const FContext& Context)
+{
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTextureStreamIn::UploadNewMips"), STAT_TextureStreamIn_UploadNewMips, STATGROUP_StreamingDetails);
+
+	// Execute
+	if (!DoUploadNewMips(Context))
+	{
+		MarkAsCancelled();
+	}
+
+	// Schedule the next update step.
+	EThreadType NextThread = GetMipAllocatorThread(FTextureMipAllocator::ETickState::UploadMips);
+
+	if (NextThread != TT_None) // Loop on this state.
+	{
+		PushTask(Context, NextThread, SRA_UPDATE_CALLBACK(UploadNewMips), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
+	}
+	else if (!IsCancelled())
+	{
+		
+		NextThread = GetMipDataProviderThread(FTextureMipDataProvider::ETickState::PostprocessGPUMipData);
+		// All mips must be handled before moving to next stage.
+		if (NextThread != TT_None)
+		{
+			bIsPostprocessingGPUMipData = true;
+			PushTask(Context, NextThread, SRA_UPDATE_CALLBACK(PostprocessGPUMipData), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
+		}
+		else // Otherwise nothing to execute but schedule next phase (edge case).
+		{
+			PostprocessGPUMipData(Context);
+		}
+	}
+	else
+	{
+		PushTask(Context, TT_None, nullptr, GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
+	}
+}
+
+void FTextureStreamIn::PostprocessGPUMipData(const FContext& Context)
+{
+	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTextureStreamIn::PostprocessGPUMipData"), STAT_TextureStreamIn_PostprocessGPUMipData, STATGROUP_StreamingDetails);
+
+	// Execute
+	if (!DoPostprocessGPUMipData(Context))
+	{
+		MarkAsCancelled();
+	}
+
+	// Schedule the next update step.
+	EThreadType NextThread = GetMipDataProviderThread(FTextureMipDataProvider::ETickState::PostprocessGPUMipData);
+
+	if (NextThread != TT_None) // Loop on this state.
+	{
+		PushTask(Context, NextThread, SRA_UPDATE_CALLBACK(PostprocessGPUMipData), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
+	}
+	else if (!IsCancelled())
+	{
+		bIsPostprocessingGPUMipData = false;
+		// The finalize task should always fire on the render thread
+		PushTask(Context, EThreadType::TT_Render, SRA_UPDATE_CALLBACK(FinalizeNewMips), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
+	}
+	else
+	{
+		PushTask(Context, TT_None, nullptr, GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
 	}
 }
 
@@ -396,13 +488,7 @@ void FTextureStreamIn::FinalizeNewMips(const FContext& Context)
 	}
 
 	// Schedule the next update step.
-	EThreadType NextThread = GetMipAllocatorThread(FTextureMipAllocator::ETickState::FinalizeMips);
-
-	if (NextThread != TT_None) // Loop on this state.
-	{
-		PushTask(Context, NextThread, SRA_UPDATE_CALLBACK(FinalizeNewMips), GetCancelThread(), SRA_UPDATE_CALLBACK(Cancel));
-	}
-	else if (!IsCancelled())
+	if (!IsCancelled())
 	{
 		// Finalize new mips completed successfully.
 		MarkAsSuccessfullyFinished();
@@ -411,7 +497,7 @@ void FTextureStreamIn::FinalizeNewMips(const FContext& Context)
 		MipAllocator.Reset();
 		MipInfos.Empty();
 
-		NextThread = GetMipDataProviderThread(FTextureMipDataProvider::ETickState::CleanUp);
+		EThreadType NextThread = GetMipDataProviderThread(FTextureMipDataProvider::ETickState::CleanUp);
 		// All mips must be handled before moving to next stage.
 		if (NextThread != TT_None)
 		{
@@ -424,7 +510,7 @@ void FTextureStreamIn::FinalizeNewMips(const FContext& Context)
 	}
 	else
 	{
-		// Mark as successfully finished even if cancelled to keep the CachedSRRState in sync with the RHI texture.
+		// Mark as successfully finished even if canceled to keep the CachedSRRState in sync with the RHI texture.
 		if (MipAllocator->GetNextTickState() == FTextureMipAllocator::ETickState::Done)
 		{
 			MarkAsSuccessfullyFinished();
@@ -488,11 +574,11 @@ void FTextureStreamIn::Cancel(const FContext& Context)
 	// Then cancel the mip allocator.
 	if (MipAllocator)
 	{
-		if (IsSameThread(MipAllocator->GetCancelThread(), Context.CurrentThread))
+		if (IsSameThread(MipAllocator->ExecuteGetCancelThread(), Context.CurrentThread))
 		{
-			MipAllocator->Cancel(SyncOptions);
+			MipAllocator->ExecuteCancel(SyncOptions);
 		}
-		switch (MipAllocator->GetCancelThread())
+		switch (MipAllocator->ExecuteGetCancelThread())
 		{
 		case FTextureMipAllocator::ETickThread::Async:
 			NextThread = TT_Async;
@@ -515,11 +601,11 @@ void FTextureStreamIn::Abort()
 {
 	MarkAsCancelled();
 
-	if (bIsPollingMipData)
+	if (bIsPollingMipData || bIsPostprocessingGPUMipData)
 	{
 		// Prevent the update from being considered done before this is finished.
-		// By checking that it was not already cancelled, we make sure this doesn't get called twice.
-		(new FAsyncAbortPollMipsTask(this))->StartBackgroundTask();
+		// By checking that it was not already canceled, we make sure this doesn't get called twice.
+		(new FAsyncAbortPollMipsTask(this, bIsPollingMipData, bIsPostprocessingGPUMipData))->StartBackgroundTask();
 	}
 }
 
@@ -533,7 +619,14 @@ void FTextureStreamIn::FAbortPollMipsTask::DoWork()
 	for (TUniquePtr<FTextureMipDataProvider>& MipDataProvider : PendingUpdate->MipDataProviders)
 	{
 		check(MipDataProvider);
-		MipDataProvider->AbortPollMips();
+		if(bIsPollingMipData)
+		{
+			MipDataProvider->AbortPollMips();
+		}
+		else if (bIsPostprocessingGPUMipData)
+		{
+			MipDataProvider->AbortPostprocessGPUMipData();
+		}
 	}
 	PendingUpdate->DoUnlock(PreviousTaskState);
 }
