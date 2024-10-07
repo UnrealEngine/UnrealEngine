@@ -2319,7 +2319,7 @@ FMatrix UInstancedStaticMeshComponent::GetRenderMatrix() const
 
 void UInstancedStaticMeshComponent::CreateHitProxyData(TArray<TRefCountPtr<HHitProxy>>& HitProxies)
 {
-	if (GIsEditor && bHasPerInstanceHitProxies)
+	if (GIsEditor && bHasPerInstanceHitProxies && (CreationMethod == EComponentCreationMethod::Instance))
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_UInstancedStaticMeshComponent_CreateHitProxyData);
 		
