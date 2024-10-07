@@ -4,6 +4,7 @@
 
 #include "AudioVectorscopePanelStyle.h"
 #include "AudioWidgetsEnums.h"
+#include "AudioWidgetsStyle.h"
 #include "Brushes/SlateColorBrush.h"
 #include "IFixedSampledSequenceViewReceiver.h"
 #include "SampledSequenceDrawingUtils.h"
@@ -24,7 +25,7 @@ public:
 		: _HideGrid(false)
 		, _ValueGridMaxDivisionParameter(2)
 		, _PanelLayoutType(EAudioPanelLayoutType::Basic)
-		, _PanelStyle(&FAudioVectorscopePanelStyle::GetDefault())
+		, _PanelStyle(&FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioVectorscopePanelStyle>("AudioVectorscope.PanelStyle"))
 	{}
 		
 		SLATE_DEFAULT_SLOT(FArguments, InArgs)

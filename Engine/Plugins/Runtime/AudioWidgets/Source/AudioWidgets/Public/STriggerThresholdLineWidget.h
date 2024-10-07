@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AudioWidgetsStyle.h"
 #include "Rendering/DrawElements.h"
 #include "SampledSequenceDrawingUtils.h"
 #include "Styling/ISlateStyle.h"
@@ -16,7 +17,7 @@ class AUDIOWIDGETS_API STriggerThresholdLineWidget : public SLeafWidget
 public:
     SLATE_BEGIN_ARGS(STriggerThresholdLineWidget)
         : _TriggerThreshold(0.0f)
-		, _Style(&FTriggerThresholdLineStyle::GetDefault())
+		, _Style(&FAudioWidgetsStyle::Get().GetWidgetStyle<FTriggerThresholdLineStyle>("TriggerThresholdLine.Style"))
     {}
     
 		SLATE_ARGUMENT(float, TriggerThreshold)

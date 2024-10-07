@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AudioWidgetsStyle.h"
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateWidgetStyleAsset.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -47,7 +48,7 @@ public:
 		, _MeterPeakColor(FLinearColor::Blue)
 		, _MeterScaleColor(FLinearColor::White)
 		, _MeterScaleLabelColor(FLinearColor::Gray)
-		, _Style(&FAudioMeterStyle::GetDefault())
+		, _Style(&FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioMeterStyle>("AudioMeter.Style"))
 	{
 	}
 

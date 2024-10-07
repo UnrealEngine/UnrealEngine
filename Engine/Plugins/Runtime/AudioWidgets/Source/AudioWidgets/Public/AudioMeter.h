@@ -35,6 +35,9 @@ struct AUDIOWIDGETS_API FAudioMeterDefaultColorStyle : public FSlateWidgetStyle
 	GENERATED_USTRUCT_BODY()
 
 public:
+	static const FName TypeName;
+	virtual const FName GetTypeName() const override { return TypeName; };
+
 	static const FAudioMeterDefaultColorStyle& GetDefault();
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Style")

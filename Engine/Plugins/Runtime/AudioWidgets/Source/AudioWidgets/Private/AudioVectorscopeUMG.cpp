@@ -13,7 +13,7 @@
 
 UAudioVectorscope::UAudioVectorscope(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, VectorscopeStyle(FAudioVectorscopePanelStyle::GetDefault())
+	, VectorscopeStyle(FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioVectorscopePanelStyle>("AudioVectorscope.PanelStyle"))
 {
 #if WITH_EDITORONLY_DATA
 	AccessibleBehavior       = ESlateAccessibleBehavior::NotAccessible;

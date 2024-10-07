@@ -56,7 +56,7 @@ public:
 		, _ValueGridMaxDivisionParameter(2)
 		, _SequenceRulerDisplayUnit(EXAxisLabelsUnit::Samples)
 		, _PanelLayoutType(EAudioPanelLayoutType::Basic)
-		, _PanelStyle(&FAudioOscilloscopePanelStyle::GetDefault())
+		, _PanelStyle(&FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioOscilloscopePanelStyle>("AudioOscilloscope.PanelStyle"))
 	{}
 		
 		SLATE_DEFAULT_SLOT(FArguments, InArgs)

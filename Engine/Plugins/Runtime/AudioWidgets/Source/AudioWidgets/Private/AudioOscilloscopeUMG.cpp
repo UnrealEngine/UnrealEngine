@@ -13,7 +13,7 @@
 
 UAudioOscilloscope::UAudioOscilloscope(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-	, OscilloscopeStyle(FAudioOscilloscopePanelStyle::GetDefault())
+	, OscilloscopeStyle(FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioOscilloscopePanelStyle>("AudioOscilloscope.PanelStyle"))
 {
 #if WITH_EDITORONLY_DATA
 	AccessibleBehavior       = ESlateAccessibleBehavior::NotAccessible;

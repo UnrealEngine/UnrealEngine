@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AudioSpectrumPlotStyle.h"
+#include "AudioWidgetsStyle.h"
 #include "Framework/MultiBox/MultiBoxExtender.h"
 #include "Framework/SlateDelegates.h"
 #include "Styling/ISlateStyle.h"
@@ -130,7 +131,7 @@ class AUDIOWIDGETS_API SAudioSpectrumPlot : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SAudioSpectrumPlot)
-		: _Style(&FAudioSpectrumPlotStyle::GetDefault())
+		: _Style(&FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioSpectrumPlotStyle>("AudioSpectrumPlot.Style"))
 		, _ViewMinFrequency(20.0f)
 		, _ViewMaxFrequency(20000.0f)
 		, _ViewMinSoundLevel(-60.0f)

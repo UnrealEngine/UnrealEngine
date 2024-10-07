@@ -32,7 +32,7 @@ UAudioMeter::UAudioMeter(const FObjectInitializer& ObjectInitializer)
 	DefaultInfo.PeakValue = -3.0f;
 	MeterChannelInfo.Add(DefaultInfo);
 
-	WidgetStyle = FAudioMeterStyle::GetDefault();
+	WidgetStyle = FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioMeterStyle>("AudioMeter.Style");
 
 #if WITH_EDITORONLY_DATA
 	AccessibleBehavior = ESlateAccessibleBehavior::NotAccessible;
@@ -160,6 +160,8 @@ const FText UAudioMeter::GetPaletteCategory()
 }
 #endif
 
+const FName FAudioMeterDefaultColorStyle::TypeName(TEXT("FAudioMeterDefaultColorStyle"));
+
 const FAudioMeterDefaultColorStyle& FAudioMeterDefaultColorStyle::GetDefault()
 {
 	static FAudioMeterDefaultColorStyle Style;
@@ -175,7 +177,7 @@ namespace AudioWidgets
 
 	FAudioMeter::FAudioMeter(const int32 InNumChannels, const Audio::FDeviceId InAudioDeviceId, const TObjectPtr<UAudioBus> InExternalAudioBus, const FAudioMeterDefaultColorStyle* AudioMeterWidgetStyle)
 	{
-		const FAudioMeterDefaultColorStyle* WidgetStyle = AudioMeterWidgetStyle ? AudioMeterWidgetStyle : &FAudioMeterDefaultColorStyle::GetDefault();
+		const FAudioMeterDefaultColorStyle* WidgetStyle = AudioMeterWidgetStyle ? AudioMeterWidgetStyle : &FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioMeterDefaultColorStyle>("AudioMeter.DefaultColorStyle");
 		Widget = SNew(SAudioMeter)
 			.Orientation(EOrientation::Orient_Vertical)
 			.BackgroundColor(FLinearColor::Transparent)

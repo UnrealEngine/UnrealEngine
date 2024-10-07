@@ -1,6 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AudioWidgetsStyle.h"
+
+#include "AudioMeter.h"
+#include "AudioOscilloscopePanelStyle.h"
+#include "AudioSpectrumPlotStyle.h"
+#include "AudioVectorscopePanelStyle.h"
 #include "AudioWidgetsSlateTypes.h"
 #include "AudioMaterialSlate/AudioMaterialSlateTypes.h"
 #include "Brushes/SlateBoxBrush.h"
@@ -153,6 +158,17 @@ FAudioWidgetsStyle::FAudioWidgetsStyle()
 	*/
 	Set("AudioMaterialSlider.Style", FAudioMaterialSliderStyle()
 		.SetTextBoxStyle(FAudioTextBoxStyle::GetDefault()));
+
+	/**
+	**Analyzer widget styles
+	*/
+	Set("AudioMeter.DefaultColorStyle", FAudioMeterDefaultColorStyle());
+	Set("AudioMeter.Style", FAudioMeterStyle());
+	Set("AudioOscilloscope.PanelStyle", FAudioOscilloscopePanelStyle());
+	Set("AudioSpectrumPlot.Style", FAudioSpectrumPlotStyle());
+	Set("AudioVectorscope.PanelStyle", FAudioVectorscopePanelStyle());
+	Set("SampledSequenceVectorViewer.Style", FSampledSequenceVectorViewerStyle());
+	Set("TriggerThresholdLine.Style", FTriggerThresholdLineStyle());
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
