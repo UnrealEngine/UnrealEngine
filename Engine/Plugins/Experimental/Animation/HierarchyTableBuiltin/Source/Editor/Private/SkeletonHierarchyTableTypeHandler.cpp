@@ -24,11 +24,6 @@
 
 #define LOCTEXT_NAMESPACE "UHierarchyTable_TableTypeHandler_Skeleton"
 
-TSharedPtr<FHierarchyTable_TableType> UHierarchyTable_TableTypeHandler_Skeleton::CreateTableType() const
-{
-	return MakeShared<FHierarchyTable_TableType_Skeleton>();
-}
-
 void UHierarchyTable_TableTypeHandler_Skeleton::InitialiseTable(const FInstancedStruct& TableType, TObjectPtr<UHierarchyTable> HierarchyTable) const
 {
 	const FHierarchyTable_TableType_Skeleton& SkeletonTableType = TableType.Get<FHierarchyTable_TableType_Skeleton>();

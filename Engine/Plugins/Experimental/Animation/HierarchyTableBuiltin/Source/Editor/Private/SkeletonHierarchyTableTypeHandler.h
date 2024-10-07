@@ -12,8 +12,6 @@ class UHierarchyTable_TableTypeHandler_Skeleton final : public UHierarchyTable_T
 	GENERATED_BODY()
 
 public:
-	virtual TSharedPtr<FHierarchyTable_TableType> CreateTableType() const;
-
 	virtual void InitialiseTable(const FInstancedStruct& TableType, TObjectPtr<UHierarchyTable> HierarchyTable) const;
 
 	virtual bool FactoryConfigureProperties(FInstancedStruct& TableType) const override;

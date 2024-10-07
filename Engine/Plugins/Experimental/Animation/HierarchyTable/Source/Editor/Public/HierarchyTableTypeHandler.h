@@ -19,13 +19,9 @@ class HIERARCHYTABLEEDITOR_API UHierarchyTable_TableTypeHandler : public UObject
 	GENERATED_BODY()
 
 public:
-	virtual TSharedPtr<FHierarchyTable_TableType> CreateTableType() const { return nullptr; }
-
 	virtual void InitialiseTable(const FInstancedStruct& TableType, TObjectPtr<UHierarchyTable> HierarchyTable) const {}
 
 	virtual bool FactoryConfigureProperties(FInstancedStruct& TableType) const { return false; }
-
-	//virtual int32 AddEntry(TObjectPtr<UHierarchyTable> HierarchyTable, const int32 ParentIndex) const { return false; }
 
 	virtual void ExtendToolbar(UToolMenu* ToolMenu, UHierarchyTable* HierarchyTable, const IHierarchyTableEditor* Editor) const {}
 
