@@ -699,22 +699,28 @@ FGuid UWorldPartitionRuntimeHashSet::RegisterWorldAssetStreaming(const UWorldPar
 	}
 
 	FName RuntimePartitionName;
-	const URuntimePartition* RuntimePartition = ResolveRuntimePartition(InParams.TargetGrid);
+	const URuntimePartition* RuntimePartition = ResolveRuntimePartition(InParams.WorldAssetDesc.TargetGrid);
 	if (!RuntimePartition)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Unable to resolve TargetGrid '%s'."), *InParams.TargetGrid.ToString());
+		UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Unable to resolve TargetGrid '%s'."), *InParams.WorldAssetDesc.TargetGrid.ToString());
 		return FGuid();
 	}
 
-	FName HLODRuntimePartitionName;
-	const URuntimePartition* HLODRuntimePartition = nullptr;
-	if (!InParams.WorldAssetHLOD.IsNull() && !InParams.TargetGridHLOD.IsNone())
+	TArray<TPair<const URuntimePartition*, const TSoftObjectPtr<UWorld>>> HLODRuntimePartitions;
+	for (const UWorldPartition::FRegisterWorldAssetStreamingParams::FWorldAssetDesc& HLODWorldAssetDesc : InParams.HLODWorldAssetDescs)
 	{
-		HLODRuntimePartition = ResolveRuntimePartition(InParams.TargetGridHLOD);
-		if (!HLODRuntimePartition)
+		if (!HLODWorldAssetDesc.WorldAsset.IsNull() && !HLODWorldAssetDesc.TargetGrid.IsNone())
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Unable to resolve TargetGridHLOD '%s'."), *InParams.TargetGridHLOD.ToString());
-			return FGuid();
+			const URuntimePartition* HLODRuntimePartition = ResolveRuntimePartition(HLODWorldAssetDesc.TargetGrid);
+			if (!HLODRuntimePartition)
+			{
+				UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Unable to resolve TargetGridHLOD '%s'."), *HLODWorldAssetDesc.TargetGrid.ToString());
+				return FGuid();
+			}
+			else
+			{
+				HLODRuntimePartitions.Add({ HLODRuntimePartition, HLODWorldAssetDesc.WorldAsset });
+			}
 		}
 	}
 
@@ -727,15 +733,10 @@ FGuid UWorldPartitionRuntimeHashSet::RegisterWorldAssetStreaming(const UWorldPar
 
 	FGuid SourceCellGuid;
 		
-	// 2 passes : 1st for target grid, 2nd for HLOD target grid
-	for (const bool bIsHLODPass : { false, true })
+	auto CreateStreamingCell = [&InParams, &SourceCellGuid, StreamingObject, this](const URuntimePartition* TargetPartition, const TSoftObjectPtr<UWorld>& WorldAsset, bool bIsHLODPass) -> bool
 	{
-		const URuntimePartition* TargetPartition = bIsHLODPass ? HLODRuntimePartition : RuntimePartition;
-		if (!TargetPartition)
-		{
-			continue;
-		}
-
+		check(TargetPartition);
+		
 		bool bClientOnlyVisible = TargetPartition->bClientOnlyVisible;
 		bool bBlockOnSlowStreaming = TargetPartition->bBlockOnSlowStreaming;
 
@@ -756,7 +757,6 @@ FGuid UWorldPartitionRuntimeHashSet::RegisterWorldAssetStreaming(const UWorldPar
 		}
 
 		const FString CellName = FString::Printf(TEXT("InjectedCell_%s"), *CellGuid.ToString());
-		const TSoftObjectPtr<UWorld>& WorldAsset = bIsHLODPass ? InParams.WorldAssetHLOD : InParams.WorldAsset;
 
 		if (UWorldPartitionRuntimeLevelStreamingCell* RuntimeCell = Cast<UWorldPartitionRuntimeLevelStreamingCell>(
 			CreateRuntimeCell(UWorldPartitionRuntimeLevelStreamingCell::StaticClass(), UWorldPartitionRuntimeCellDataHashSet::StaticClass(), CellName, InParams.CellInstanceSuffix, StreamingObject)))
@@ -789,12 +789,26 @@ FGuid UWorldPartitionRuntimeHashSet::RegisterWorldAssetStreaming(const UWorldPar
 			else
 			{
 				UE_LOG(LogWorldPartition, Error, TEXT("Error creating streaming cell %s for world asset %s at %s"), *RuntimeCell->GetName(), *WorldAsset.ToString(), *InParams.Transform.ToString());
-				return FGuid();
+				return false;
 			}
 		}		
 		else
 		{
 			UE_LOG(LogWorldPartition, Error, TEXT("Error creating streaming cell %s for world asset %s at %s"), *CellName, *WorldAsset.ToString(), *InParams.Transform.ToString());
+			return false;
+		}
+
+		return true;
+	};
+
+	if (CreateStreamingCell(RuntimePartition, InParams.WorldAssetDesc.WorldAsset, false /* bIsHLODPass */) == false)
+	{
+		return FGuid();
+	}
+	for (const TPair<const URuntimePartition*, const TSoftObjectPtr<UWorld>>& HLODRuntimePartition : HLODRuntimePartitions)
+	{
+		if (CreateStreamingCell(HLODRuntimePartition.Key, HLODRuntimePartition.Value, true /* bIsHLODPass */) == false)
+		{
 			return FGuid();
 		}
 	}

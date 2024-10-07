@@ -772,14 +772,17 @@ public:
 	 */
 	struct FRegisterWorldAssetStreamingParams
 	{
+		struct FWorldAssetDesc
+		{
+			TSoftObjectPtr<UWorld> WorldAsset;
+			FName TargetGrid;
+		};
+
 		FRegisterWorldAssetStreamingParams() 
 		{}
 
-		TSoftObjectPtr<UWorld> WorldAsset;
-		FName TargetGrid;
-
-		TSoftObjectPtr<UWorld> WorldAssetHLOD;
-		FName TargetGridHLOD;
+		FWorldAssetDesc WorldAssetDesc;
+		TArray<FWorldAssetDesc> HLODWorldAssetDescs;
 
 		FGuid Guid;
 		FTransform Transform;
@@ -790,13 +793,12 @@ public:
 
 		bool IsValid() const
 		{
-			return !WorldAsset.IsNull() && !TargetGrid.IsNone() && Guid.IsValid() && Bounds.IsValid;
+			return !WorldAssetDesc.WorldAsset.IsNull() && !WorldAssetDesc.TargetGrid.IsNone() && Guid.IsValid() && Bounds.IsValid;
 		}
 
-		FRegisterWorldAssetStreamingParams& SetWorldAsset(const TSoftObjectPtr<UWorld>& InWorldAsset) { WorldAsset = InWorldAsset; return *this; }
-		FRegisterWorldAssetStreamingParams& SetTargetGrid(const FName& InTargetGrid) { TargetGrid = InTargetGrid; return *this; }
-		FRegisterWorldAssetStreamingParams& SetWorldAssetHLOD(const TSoftObjectPtr<UWorld>& InWorldAssetHLOD) { WorldAssetHLOD = InWorldAssetHLOD; return *this; }
-		FRegisterWorldAssetStreamingParams& SetTargetGridHLOD(const FName& InTargetGridHLOD) { TargetGridHLOD = InTargetGridHLOD; return *this; }
+		FRegisterWorldAssetStreamingParams& SetWorldAsset(const TSoftObjectPtr<UWorld>& InWorldAsset, const FName& InTargetGrid) { WorldAssetDesc.WorldAsset = InWorldAsset; WorldAssetDesc.TargetGrid = InTargetGrid; return *this; }
+		FRegisterWorldAssetStreamingParams& AddHLODWorldAsset(const TSoftObjectPtr<UWorld>& InHLODWorldAsset, const FName& InHLODTargetGrid) { HLODWorldAssetDescs.Add({ InHLODWorldAsset, InHLODTargetGrid }); return *this; }
+		FRegisterWorldAssetStreamingParams& RemoveAllHLODWorldAssets() { HLODWorldAssetDescs.Reset(); return *this; }
 		FRegisterWorldAssetStreamingParams& SetGuid(const FGuid InGuid) { Guid = InGuid; return *this; }
 		FRegisterWorldAssetStreamingParams& SetTransform(const FTransform InTransform) { Transform = InTransform; return *this; }
 		FRegisterWorldAssetStreamingParams& SetBounds(const FBox& InBounds) { Bounds = InBounds; return *this; }

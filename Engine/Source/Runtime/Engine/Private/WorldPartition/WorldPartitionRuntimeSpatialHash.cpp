@@ -1970,20 +1970,27 @@ FGuid UWorldPartitionRuntimeSpatialHash::RegisterWorldAssetStreaming(const UWorl
 		return FGuid();
 	}
 
-	const FSpatialHashStreamingGrid* TargetGrid = GetStreamingGridByName(InParams.TargetGrid);
+	const FSpatialHashStreamingGrid* TargetGrid = GetStreamingGridByName(InParams.WorldAssetDesc.TargetGrid);
 	if (!TargetGrid)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Unable to resolve TargetGrid '%s'."), *InParams.TargetGrid.ToString());
+		UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Unable to resolve TargetGrid '%s'."), *InParams.WorldAssetDesc.TargetGrid.ToString());
 		return FGuid();
 	}
 
-	const FSpatialHashStreamingGrid* HLODTargetGrid = nullptr;
-	if (!InParams.WorldAssetHLOD.IsNull() && !InParams.TargetGridHLOD.IsNone())
+	TArray<TPair<const FSpatialHashStreamingGrid*, const TSoftObjectPtr<UWorld>>> HLODTargetGrids;
+	for (const UWorldPartition::FRegisterWorldAssetStreamingParams::FWorldAssetDesc& HLODWorldAssetDesc : InParams.HLODWorldAssetDescs)
 	{
-		HLODTargetGrid = GetStreamingGridByName(InParams.TargetGridHLOD);
-		if (!HLODTargetGrid)
+		if (!HLODWorldAssetDesc.WorldAsset.IsNull() && !HLODWorldAssetDesc.TargetGrid.IsNone())
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Unable to resolve TargetGridHLOD '%s'."), *InParams.TargetGridHLOD.ToString());
+			const FSpatialHashStreamingGrid* HLODTargetGrid = GetStreamingGridByName(HLODWorldAssetDesc.TargetGrid);
+			if (!HLODTargetGrid)
+			{
+				UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Unable to resolve TargetGridHLOD '%s'."), *HLODWorldAssetDesc.TargetGrid.ToString());
+			}
+			else
+			{
+				HLODTargetGrids.Add({ HLODTargetGrid, HLODWorldAssetDesc.WorldAsset });
+			}
 		}
 	}
 
@@ -1996,14 +2003,9 @@ FGuid UWorldPartitionRuntimeSpatialHash::RegisterWorldAssetStreaming(const UWorl
 
 	FGuid SourceCellGuid;
 		
-	// 2 passes : 1st for target grid, 2nd for HLOD target grid
-	for (const bool bIsHLODPass : { false, true })
+	auto CreateStreamingCell = [&InParams, &SourceCellGuid, StreamingObject, this](const FSpatialHashStreamingGrid* SourceGrid, const TSoftObjectPtr<UWorld>& WorldAsset, bool bIsHLODPass) -> bool
 	{
-		const FSpatialHashStreamingGrid* SourceGrid = bIsHLODPass ? HLODTargetGrid : TargetGrid;
-		if (!SourceGrid)
-		{
-			continue;
-		}
+		check(SourceGrid);
 
 		FSquare2DGridHelper CurrentGridHelper(SourceGrid->WorldBounds, SourceGrid->Origin, SourceGrid->CellSize, SourceGrid->Settings.bUseAlignedGridLevels);
 		FSpatialHashStreamingGrid& CurrentGrid = StreamingObject->StreamingGrids.AddDefaulted_GetRef();
@@ -2017,11 +2019,6 @@ FGuid UWorldPartitionRuntimeSpatialHash::RegisterWorldAssetStreaming(const UWorl
 		CurrentGrid.DebugColor = FColor::MakeRandomColor();
 		CurrentGrid.bClientOnlyVisible = SourceGrid->bClientOnlyVisible;
 		CurrentGrid.GridLevels.SetNum(CurrentGridHelper.Levels.Num());
-
-		if (bIsHLODPass && InParams.WorldAssetHLOD.IsNull())
-		{
-			continue;
-		}
 
 		FSquare2DGridHelper::FGridLevel::FGridCell* GridCell = nullptr;
 		if (InParams.bBoundsPlacement)
@@ -2062,7 +2059,7 @@ FGuid UWorldPartitionRuntimeSpatialHash::RegisterWorldAssetStreaming(const UWorl
 		}
 
 		// Create Cell
-		FName TargetGridName = (bIsHLODPass ? InParams.TargetGridHLOD : InParams.TargetGrid);
+		FName TargetGridName = SourceGrid->GridName;
 		FGuid InstanceGuid = InParams.Guid;
 		FArchiveMD5 ArMD5;
 		ArMD5 << TargetGridName << InstanceGuid;
@@ -2074,7 +2071,6 @@ FGuid UWorldPartitionRuntimeSpatialHash::RegisterWorldAssetStreaming(const UWorl
 		}
 
 		const FString CellName = FString::Printf(TEXT("InjectedCell_%s"), *CellGuid.ToString());
-		const TSoftObjectPtr<UWorld>& WorldAsset = bIsHLODPass ? InParams.WorldAssetHLOD : InParams.WorldAsset;
 
 		if (UWorldPartitionRuntimeLevelStreamingCell* StreamingCell = Cast<UWorldPartitionRuntimeLevelStreamingCell>(
 			CreateRuntimeCell(UWorldPartitionRuntimeLevelStreamingCell::StaticClass(), UWorldPartitionRuntimeCellDataSpatialHash::StaticClass(), CellName, InParams.CellInstanceSuffix, StreamingObject)))
@@ -2119,12 +2115,26 @@ FGuid UWorldPartitionRuntimeSpatialHash::RegisterWorldAssetStreaming(const UWorl
 			else
 			{
 				UE_LOG(LogWorldPartition, Error, TEXT("Error creating streaming cell %s for world asset %s at %s"), *StreamingCell->GetName(), *WorldAsset.ToString(), *InParams.Transform.ToString());
-				return FGuid();
+				return false;
 			}
 		}
 		else
 		{
 			UE_LOG(LogWorldPartition, Error, TEXT("Error creating streaming cell %s for world asset %s at %s"), *CellName, *WorldAsset.ToString(), *InParams.Transform.ToString());
+			return false;
+		}
+
+		return true;
+	};
+
+	if (CreateStreamingCell(TargetGrid, InParams.WorldAssetDesc.WorldAsset, false /* bisHLODPass */) == false)
+	{
+		return FGuid();
+	}
+	for (const TPair<const FSpatialHashStreamingGrid*, const TSoftObjectPtr<UWorld>>& HLODTargetGrid : HLODTargetGrids)
+	{
+		if (CreateStreamingCell(HLODTargetGrid.Key, HLODTargetGrid.Value, true /* bIsHLODPass */) == false)
+		{
 			return FGuid();
 		}
 	}
