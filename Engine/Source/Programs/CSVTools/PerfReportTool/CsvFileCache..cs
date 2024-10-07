@@ -27,7 +27,7 @@ namespace PerfReportTool
 			BinaryCsv,
 			SummaryTableCachePrc
 		};
-		public CachedCsvFile(string inFilename, bool useCacheFiles, DerivedMetadataMappings derivedMetadataMappings)
+		public CachedCsvFile(string inFilename, bool useCacheFiles, DerivedMetadataMappings inDerivedMetadataMappings, DerivedCsvStatDefinition[] inDerivedCsvStatDefinitions)
 		{
 			if (inFilename.ToLower().EndsWith(".csv"))
 			{
@@ -110,19 +110,34 @@ namespace PerfReportTool
 			}
 			filename = inFilename;
 
-			// Setup initial metadata variable mappings and derived metadata (which can read from the initial variableMappings). 
+			// Setup initial metadata variable mappings derived metadata (which can read from the initial variableMappings). 
 			// Note: we skip for PRCs (dummyCsvStats==null), since these already have mappings cached
 			if (dummyCsvStats != null)
 			{
 				xmlVariableMappings = new XmlVariableMappings();
 
-				// Note: We could apply the global variable set here, but that is slow and leads to complexity and correctness issues
+				// Note: We could apply the global variable set here, but that is slow and leads to complexity and correctness issues due to dependency order
 				if (dummyCsvStats.metaData != null)
 				{
 					metadata = dummyCsvStats.metaData;
 					xmlVariableMappings.SetMetadataVariables(metadata);
-					derivedMetadataMappings.ApplyMapping(metadata, xmlVariableMappings);
+					inDerivedMetadataMappings.ApplyMapping(metadata, xmlVariableMappings);
 				}
+
+				// Add the derived csv stats to dummyStats
+				derivedCsvStatDefinitions = inDerivedCsvStatDefinitions;
+				foreach (DerivedCsvStatDefinition derivedCsvStatDefinition in derivedCsvStatDefinitions)
+				{
+					dummyCsvStats.AddStat(new StatSamples(derivedCsvStatDefinition.name, 0, true));
+				}
+			}
+		}
+
+		private void AddDerivedMetadataToCsv(CsvStats csvStats)
+		{
+			foreach (DerivedCsvStatDefinition derivedStat in derivedCsvStatDefinitions)
+			{
+				finalCsv.AddDerivedStatFromExpression(derivedStat.getExpressionStr());
 			}
 		}
 
@@ -131,12 +146,12 @@ namespace PerfReportTool
 			if (fileType == FileType.BinaryCsv)
 			{
 				finalCsv = CsvStats.ReadBinFile(filename);
+				AddDerivedMetadataToCsv(finalCsv);
 				// If we already have metadata then use it. This avoids the need to remap it multiple times
 				if (metadata != null)
 				{
 					finalCsv.metaData = metadata;
 				}
-
 			}
 			else
 			{
@@ -155,19 +170,20 @@ namespace PerfReportTool
 			}
 			if (fileType == FileType.TextCsv)
 			{
+				// TODO: Investigate moving this to the PrepareCsvData function so it can be done in parallel like with binary CSVs
+				// Not sure why it's not like that currently - maybe mem usage was the issue, or it was faster for some reason
 				finalCsv = CsvStats.ReadCSVFromLines(textCsvLines, null);
+				AddDerivedMetadataToCsv(finalCsv);
 
 				// If we already have metadata then use it. This avoids the need to remap it multiple times
 				if ( metadata != null )
 				{
 					finalCsv.metaData = metadata;
 				}
-
 				return finalCsv;
 			}
 			return null;
 		}
-
 
 		public bool DoesMetadataMatchQuery(QueryExpression metadataQuery)
 		{
@@ -226,6 +242,7 @@ namespace PerfReportTool
 		public SummaryTableRowData cachedSummaryTableRowData;
 		public ReportTypeInfo reportTypeInfo;
 		public XmlVariableMappings xmlVariableMappings;
+		public DerivedCsvStatDefinition[] derivedCsvStatDefinitions;
 		FileType fileType;
 	};
 
@@ -269,6 +286,7 @@ namespace PerfReportTool
 			bRemoveDuplicates = inRemoveDuplicates;
 			bRequireMetadata = inRequireMetadata;
 			bListFilesMode = inListFilesMode;
+			derivedCsvStatDefinitions = reportXml.derivedCsvStatDefinitions.Values.ToArray();
 
 			csvIdToFilename = new Dictionary<string, string>();
 			outCsvQueue = new BlockingCollection<CsvFileInfo>(lookaheadCount);
@@ -301,7 +319,7 @@ namespace PerfReportTool
 			if (precacheThreads == null)
 			{
 				CsvFileInfo fileInfo = csvFileInfos[readIndex];
-				file = new CachedCsvFile(fileInfo.filename, useCacheFiles, derivedMetadataMappings);
+				file = new CachedCsvFile(fileInfo.filename, useCacheFiles, derivedMetadataMappings, derivedCsvStatDefinitions);
 				if (!file.DoesMetadataMatchQuery(metadataQuery)) // TODO do we need to check this here and in the thread?
 				{
 					return null;
@@ -348,7 +366,7 @@ namespace PerfReportTool
 				CsvFileInfo fileInfo = csvFileInfos[threadWriteIndex];
 
 				// Process the file
-				CachedCsvFile file = new CachedCsvFile(fileInfo.filename, useCacheFiles, derivedMetadataMappings);
+				CachedCsvFile file = new CachedCsvFile(fileInfo.filename, useCacheFiles, derivedMetadataMappings, derivedCsvStatDefinitions);
 
 				bool bProcessThisFile = true;
 				if (bRequireMetadata && file.metadata == null)
@@ -462,6 +480,7 @@ namespace PerfReportTool
 		ReportXML reportXml;
 		ReportTypeParams reportTypeParams;
 		DerivedMetadataMappings derivedMetadataMappings;
+		DerivedCsvStatDefinition[] derivedCsvStatDefinitions;
 
 		Dictionary<string, string> csvIdToFilename;
 		public int duplicateCount = 0;

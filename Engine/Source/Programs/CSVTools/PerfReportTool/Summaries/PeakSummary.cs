@@ -41,18 +41,18 @@ namespace PerfSummaries
 			}
 			public bool StatMatchesSection(CsvStats csvStats, string statName)
 			{
-				if (statNameFilterDict == null)
+				if (statNameFilterSet == null)
 				{
-					statNameFilterDict = csvStats.GetStatNamesMatchingStringList_Dict(statNamesFilter);
+					statNameFilterSet = csvStats.GetStatNamesMatchingStringList_Set(statNamesFilter);
 				}
-				return statNameFilterDict.ContainsKey(statName);
+				return statNameFilterSet.Contains(statName);
 			}
 			public void AddStat(PeakStatInfo statInfo)
 			{
 				stats.Add(statInfo);
 			}
 			string[] statNamesFilter;
-			Dictionary<string, bool> statNameFilterDict;
+			HashSet<string> statNameFilterSet;
 
 			public List<PeakStatInfo> stats = new List<PeakStatInfo>();
 			public string title;

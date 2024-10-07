@@ -286,7 +286,7 @@ namespace CSVStats
             colour = source.colour;
             LegendName = source.LegendName;
         }
-        public StatSamples(string name, int sampleListLength=0)
+        public StatSamples(string name, int sampleListLength=0, bool bInIsDerived = false)
         {
             Name = name;
             LegendName = name;
@@ -301,7 +301,8 @@ namespace CSVStats
             average = 0.0f;
             total = 0.0f;
             colour = new Colour(0, 0.0f);
-        }
+			bIsDerived = bInIsDerived;
+		}
 
         public float GetRatioOfFramesInBudget(float budget)
         {
@@ -447,6 +448,7 @@ namespace CSVStats
         public float average;
         public double total;
         public Colour colour;
+		public bool bIsDerived;
     };
 
 
@@ -578,6 +580,7 @@ namespace CSVStats
 			Dictionary<string, StatSamples> referencedStats = new Dictionary<string, StatSamples>();
 
 			// Find stats in single quotes and generate sanitized names for them (ie replace / with _SLASH_)
+			// This works for individual stats or for multiple stats separated by commas
 			if (expression.Contains('\''))
 			{
 				string newExpression = "";
@@ -598,7 +601,7 @@ namespace CSVStats
 							if (token.Length>0)
 							{
 								// Find the matching stat. If a wildcard is specified, multiple stats may be returned
-								List<StatSamples> matchingStats = GetStatsMatchingString(token);
+								List<StatSamples> matchingStats = GetStatsMatchingStringList(token.Split(','));
 								if (matchingStats.Count == 0)
 								{
 									Console.WriteLine("Warning: stat not found: " + token);
@@ -673,27 +676,27 @@ namespace CSVStats
 				dataTable.Rows.Add(row);
 			}
 
-			// Add the result column
+			// Add the result column using the expression to compute
 			int resultColumnIndex = dataTable.Columns.Count;
 			DataColumn resultColumn = new DataColumn("__RESULT__", typeof(float));
-
 			try
 			{
 				resultColumn.Expression = expression;
 				dataTable.Columns.Add(resultColumn);
+				dataTable.AcceptChanges();
 			}
 			catch (Exception ex) 
 			{ 
 				Console.WriteLine("Error: derived stat expression \""+expression+"\"could not be computed."+ex.ToString());
 				return null;
 			}
-			dataTable.AcceptChanges();
-			
+
 			// Write out the derived stat
-			StatSamples statSamples = new StatSamples(statName);
-			foreach (DataRow row in dataTable.Rows)
+			StatSamples statSamples = new StatSamples(statName, dataTable.Rows.Count, true);
+			for (int i=0; i<dataTable.Rows.Count; i++)
 			{
-				statSamples.samples.Add((float)row[resultColumnIndex]);
+				DataRow row = dataTable.Rows[i];
+				statSamples.samples[i] = (float)row[resultColumnIndex];
 			}
 			statSamples.ComputeAverageAndTotal();
 
@@ -713,27 +716,39 @@ namespace CSVStats
 		// Splits a list of strings but preserves tokens inside brackets
 		public static List<string> SplitStringListWithBracketGroups(string listStr, char separator)
 		{
-			if (!listStr.Contains('('))
+			if (!listStr.Contains('(') && !listStr.Contains('\''))
 			{
-				// If there are no brackets, we can just split
+				// If there are no brackets or quotes, we can just split
 				return listStr.Split(separator).Select(token => token.Trim()).ToList();
 			}
 			int bracketDepth = 0;
+			bool bInQuotes = false;
 			string token = "";
 			List<string> listOut = new List<string>();
 			for (int i=0; i<listStr.Length; i++) 
 			{ 
 				char c = listStr[i];
-				if (c == '(')
+
+				// If we're not in brackets then match quotes
+				if (bracketDepth == 0 && c == '\'')
 				{
-					bracketDepth++;
+					bInQuotes = !bInQuotes;
 				}
-				else if (c == ')')
+				// If we're not in quotes then match brackets
+				if (!bInQuotes)
 				{
-					bracketDepth--;
-					bracketDepth = Math.Max(0, bracketDepth);
+					if (c == '(')
+					{
+						bracketDepth++;
+					}
+					else if (c == ')')
+					{
+						bracketDepth--;
+						bracketDepth = Math.Max(0, bracketDepth);
+					}
 				}
-				if (bracketDepth==0 && c==separator)
+
+				if (!bInQuotes && bracketDepth==0 && c==separator)
 				{
 					listOut.Add(token.Trim());
 					token = "";
@@ -993,27 +1008,41 @@ namespace CSVStats
 			return results;
 		}
 
-
-		public Dictionary<string, bool> GetStatNamesMatchingStringList_Dict(string[] statNames)
+		public HashSet<StatSamples> GetStatsMatchingStringList_Set(string[] statNames)
 		{
-			Dictionary<string, bool> uniqueStatsDict = new Dictionary<string, bool>();
+			HashSet<StatSamples> uniqueStats = new HashSet<StatSamples>();
 			foreach (string statStr in statNames)
 			{
 				List<StatSamples> statsMatching = GetStatsMatchingString(statStr);
 				foreach (StatSamples stat in statsMatching)
 				{
-					if (!uniqueStatsDict.ContainsKey(stat.Name))
+					if (!uniqueStats.Contains(stat))
 					{
-						uniqueStatsDict.Add(stat.Name, true);
+						uniqueStats.Add(stat);
 					}
 				}
 			}
-			return uniqueStatsDict;
+			return uniqueStats;
+		}
+		public List<StatSamples> GetStatsMatchingStringList(string[] statNames)
+		{
+			return GetStatsMatchingStringList_Set(statNames).ToList();
+		}
+
+		public HashSet<string> GetStatNamesMatchingStringList_Set(string[] statNames)
+		{
+			HashSet<StatSamples> uniqueStats = GetStatsMatchingStringList_Set(statNames);
+			HashSet<string> statNamesOut = new HashSet<string>();
+			foreach (StatSamples stat in uniqueStats)
+			{
+				statNamesOut.Add(stat.Name);
+			}
+			return statNamesOut;
 		}
 
 		public List<string> GetStatNamesMatchingStringList(string[] statNames)
 		{
-			return GetStatNamesMatchingStringList_Dict(statNames).Keys.ToList();
+			return GetStatNamesMatchingStringList_Set(statNames).ToList();
 		}
 
 		public List<StatSamples> GetStatsMatchingString(string statString)
@@ -1249,10 +1278,10 @@ namespace CSVStats
 			}
 
 			// Get the list of all stats
-			Dictionary<string, bool> statNamesToReadDict = null;
+			HashSet<string> statNamesToReadSet = null;
 			if (statNamesToRead != null)
 			{
-				statNamesToReadDict = csvStatsOut.GetStatNamesMatchingStringList_Dict(statNamesToRead);
+				statNamesToReadSet = csvStatsOut.GetStatNamesMatchingStringList_Set(statNamesToRead);
 			}
 
 			// Fill in the file info
@@ -1282,7 +1311,7 @@ namespace CSVStats
 				double statTotal = fileReader.ReadDouble();
 
 				int statSizeBytes = fileReader.ReadInt32();
-				bool readThisStat = statNamesToReadDict == null || statNamesToReadDict.ContainsKey(statName);
+				bool readThisStat = statNamesToReadSet == null || statNamesToReadSet.Contains(statName);
 				if (readThisStat == false)
 				{
 					// If we're skipping this stat then just read the bytes and remove it from the stat list

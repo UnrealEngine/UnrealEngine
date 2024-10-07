@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.240.1";
+        private static string VersionString = "4.241.0";
 
         public static string Get() { return VersionString; }
     };
@@ -1026,18 +1026,6 @@ namespace PerfReportTool
 			{
 				perfLog.LogTiming("    ReadCsvStats");
 			}
-
-			// Compute derived CSV stats
-			foreach (DerivedCsvStatDefinition derivedStat in reportXML.derivedCsvStatDefinitions.Values)
-			{
-				csvStats.AddDerivedStatFromExpression(derivedStat.getExpressionStr());
-			}
-			if (perfLog != null)
-			{
-				perfLog.LogTiming("    Compute Derived CSV stats");
-			}
-
-
 			if (bStripStatsByEvents)
 			{
 				CsvStats strippedCsvStats = StripCsvStatsByEvents(csvStatsUnstripped, out numFramesStripped);
@@ -1086,6 +1074,31 @@ namespace PerfReportTool
 			}
 		}
 
+		string ExpandGraphStatListDerivedStats(string originalGraphStatNamesStr, CsvStats csvStats)
+		{
+			string[] statNames = originalGraphStatNamesStr.ToLowerInvariant().Split(',');
+			List<string> newStatNames = new List<string>();
+			bool bHasDerivedStats = false;
+			for (int i = 0; i < statNames.Length; i++)
+			{
+				List<StatSamples> matchingStats = csvStats.GetStatsMatchingString(statNames[i]);
+				foreach (StatSamples stat in matchingStats)
+				{
+					DerivedCsvStatDefinition derivedStatDefinition = stat.bIsDerived ? reportXML.GetDerivedCsvStatDefinition(stat.Name) : null;
+					if (derivedStatDefinition != null)
+					{
+						newStatNames.Add(derivedStatDefinition.getExpressionStr());
+						bHasDerivedStats = true;
+					}
+					else
+					{
+						newStatNames.Add(stat.Name);
+					}
+				}
+			}
+			return bHasDerivedStats ? String.Join(',', newStatNames) : originalGraphStatNamesStr;
+		}
+
 		void GenerateReport(CachedCsvFile csvFile, string outputDir, bool bBulkMode, SummaryTableRowData rowData, bool bBatchedGraphs, bool writeDetailedReport, bool bReadCsvStats, ReportTypeInfo reportTypeInfo, string csvDir)
 		{
 			PerfLog perfLog = new PerfLog(GetBoolArg("perfLog"));
@@ -1128,6 +1141,7 @@ namespace PerfReportTool
 
 			bool bCsvToSvgProcesses = GetBoolArg("csvToSvgProcesses");
 			bool bCsvToSvgMultiThreaded = !GetBoolArg("csvToSvgSequential");
+			bool useEmbeddedGraphUrl = GetBoolArg("useEmbeddedGraphUrl");
 
 			int minWorker, minIOC;
 			// Get the current settings.
@@ -1140,15 +1154,14 @@ namespace PerfReportTool
 			string responseFilename = null;
 			List<Process> csvToSvgProcesses = new List<Process>();
 			List<Task> csvToSvgTasks = new List<Task>();
+
 			if (writeDetailedReport)
 			{
 				GraphGenerator graphGenerator = null;
-				if (!bCsvToSvgProcesses)
+				if (!bCsvToSvgProcesses && !useEmbeddedGraphUrl)
 				{
 					graphGenerator = new GraphGenerator(csvFile.GetFinalCsv(), csvFile.filename);
 				}
-
-				bool useEmbeddedGraphUrl = GetBoolArg("useEmbeddedGraphUrl");
 
 				// Generate all the graphs asyncronously
 				foreach (ReportGraph graph in reportTypeInfo.graphs)
@@ -1158,31 +1171,16 @@ namespace PerfReportTool
 						throw new Exception("Graph " + graph.title + " has no <statString> element");
 					}
 
-					// Replace any referenced derived stats with the full expression so that CSVToSVG can expand them
-					// TODO: Technically this should only be necessary if CSVToSVG is running as a separate process
-					if (reportXML.derivedCsvStatDefinitions.Count > 0)
-					{
-						string[] stats = graph.settings.statString.value.ToLowerInvariant().Split(',');
-						bool bHasDerivedStats = false;
-						for (int i = 0; i < stats.Length; i++)
-						{
-							DerivedCsvStatDefinition derivedStatDefinition = reportXML.GetDerivedCsvStatDefinition(stats[i].Trim());
-							if (derivedStatDefinition != null)
-							{
-								stats[i] = derivedStatDefinition.getExpressionStr();
-								bHasDerivedStats = true;
-							}
-						}
-						if (bHasDerivedStats) 
-						{
-							graph.settings.statString.value = String.Join(',', stats);
-						}
-					}
-
-
 					bool bShowGraph = graph.ShouldShow(csvFile.finalCsv ?? csvFile.dummyCsvStats);
 					if (bShowGraph)
 					{
+						// If we're not generating graphs in this process then expand any referenced derived stats with the full expression so that CsvToSvg can compute them itself
+						// (We've already computed them in this tool, but CsvToSvg only has the original Csv file)
+						if (graphGenerator == null && reportXML.derivedCsvStatDefinitions.Count > 0)
+						{
+							graph.settings.statString.value = ExpandGraphStatListDerivedStats(graph.settings.statString.value, csvFile.finalCsv ?? csvFile.dummyCsvStats);
+						}
+
 						if (useEmbeddedGraphUrl)
 						{
 							csvSvgInfoList.Add(CsvSvgInfo.CreateEmbeddedUrlGraphInfo(graph));
