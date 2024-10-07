@@ -157,6 +157,7 @@
 #include "Widgets/Text/STextBlock.h"
 #if UE_CONTENTBROWSER_NEW_STYLE
 #include "SActionButton.h"
+#include "Widgets/Colors/SColorBlock.h"
 #endif
 
 class FTreeItem;
@@ -169,8 +170,8 @@ const FString SContentBrowser::SettingsIniSection = TEXT("ContentBrowser");
 
 namespace ContentBrowserSourcesWidgetSwitcherIndex
 {
-	static const int32 PathView = 0;
-	static const int32 CollectionsView = 1;
+	static constexpr int32 PathView = 0;
+	static constexpr int32 CollectionsView = 1;
 }
 
 namespace ContentBrowser
@@ -490,6 +491,13 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 	// Note, for backwards compatibility ShowBottomToolbar controls the visibility of view options so we respect that here
 	if (bShowBottomToolbar)
 	{
+#if UE_CONTENTBROWSER_NEW_STYLE
+		ViewOptions =
+			SNew(SActionButton)
+			.ActionButtonType(EActionButtonType::Simple)
+			.OnGetMenuContent(AssetViewPtr.ToSharedRef(), &SAssetView::GetViewButtonContent)
+			.Icon(FAppStyle::Get().GetBrush("Icons.Settings"));
+#else
 		ViewOptions =
 			SNew(SComboButton)
 			.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
@@ -507,7 +515,7 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 					.ColorAndOpacity(FSlateColor::UseForeground())
 					.Image(FAppStyle::Get().GetBrush("Icons.Settings"))
 				]
-#if !UE_CONTENTBROWSER_NEW_STYLE
+
 				+ SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
 				.Padding(4.0, 0.0f)
@@ -516,15 +524,15 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 					.Text(LOCTEXT("Settings", "Settings"))
 					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
-#endif
 			];
+#endif
 	}
 
 #if UE_CONTENTBROWSER_NEW_STYLE
-	constexpr float PanelInsetPadding = 4.0f;
+	constexpr float ToolBarVerticalPadding = 4.0f; // ToolBar total height should be 36.0f
+	constexpr float PanelInsetPadding = 2.0f;
 
-	ChildSlot
-	[
+	const TSharedRef<SWidget> PanelContentWidget =
 		SNew(SVerticalBox)
 
 		+ SVerticalBox::Slot()
@@ -534,223 +542,199 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 			.Thickness(2.0f)
 		]
 
-		// Assets/tree
+		// Source / Tree + Assets
 		+ SVerticalBox::Slot()
 		.FillHeight(1.0f)
 		.Padding(0.0f)
 		[
-			// The tree/assets splitter
-			SAssignNew(PathAssetSplitterPtr, SSplitter)
-			.PhysicalSplitterHandleSize(2.0f)
+			SNew(SHorizontalBox)
 
-			// Sources View
-			+ SSplitter::Slot()
-			.Resizable(true)
-			.SizeRule(SSplitter::SizeToContent)
-			.OnSlotResized(this, &SContentBrowser::OnPathViewBoxColumnResized)
+			// Tree + Assets + Navigation Bar
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.Padding(FMargin(PanelInsetPadding, 0.0f, 0.0f, 0.0f))
 			[
-				SNew(SBox)
-				.Padding(FMargin(PanelInsetPadding, 0.0f, PanelInsetPadding, PanelInsetPadding))
-				.Visibility(this, &SContentBrowser::GetSourcesViewVisibility)
-				.WidthOverride(this, &SContentBrowser::GetPathViewBoxWidthOverride)
-				[
-					SNew(SBorder)
-					.Padding(FMargin(0))
-					.BorderImage(FAppStyle::GetBrush("Brushes.Recessed"))
-					[
-						// Note: If adding more widgets here, fix ContentBrowserSourcesWidgetSwitcherIndex and the code that uses it!
-						SAssignNew(SourcesWidgetSwitcher, SWidgetSwitcher)
+				SNew(SVerticalBox)
 
-						// Paths View
-						+SWidgetSwitcher::Slot()
-						[
-							SAssignNew(PathFavoriteSplitterPtr, SSplitter)
-							.Clipping(EWidgetClipping::ClipToBounds)
-							.PhysicalSplitterHandleSize(2.0f)
-							.HitDetectionSplitterHandleSize(8.0f)
-							.Orientation(EOrientation::Orient_Vertical)
-							.MinimumSlotHeight(26.0f)
-							.Visibility( this, &SContentBrowser::GetSourcesViewVisibility )
-							+SSplitter::Slot()
-							.SizeRule(TAttribute<SSplitter::ESizeRule>(this, &SContentBrowser::GetFavoritesAreaSizeRule))
-							.MinSize(TAttribute<float>(this, &SContentBrowser::GetFavoritesAreaMinSize))
-							.Value(0.2f)
-							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-								.Padding(0.0f, 2.0f, 0.0f, 0.0f)
-								[
-									CreateFavoritesView(Config)
-								]
-							]
-
-							+SSplitter::Slot()
-							.SizeRule(TAttribute<SSplitter::ESizeRule>(this, &SContentBrowser::GetPathAreaSizeRule))
-							.MinSize(29.0f)
-							.Value(0.8f)
-							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-								.Padding(0.0f, 2.0f, 0.0f, 0.0f)
-								[
-									CreatePathView(Config)
-								]
-							]
-
-							+SSplitter::Slot()
-							.SizeRule(TAttribute<SSplitter::ESizeRule>(this, &SContentBrowser::GetCollectionsAreaSizeRule))
-							.MinSize(TAttribute<float>(this, &SContentBrowser::GetCollectionsAreaMinSize))
-							.Value(0.4f)
-							[
-								SNew(SBorder)
-								.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
-								.Padding(0.0f, 2.0f, 0.0f, 0.0f)
-								[
-									CreateDockedCollectionsView(Config)
-								]
-							]
-						]
-
-						// Collections View
-						+SWidgetSwitcher::Slot()
-						[
-							SNew(SBox)
-							.Padding(FMargin(0.0f, PanelInsetPadding, 0.0f, 0.0f))
-							[
-								CollectionViewPtr.ToSharedRef()
-							]
-						]
-					]
-				]
-			]
-
-			// Asset View
-			+ SSplitter::Slot()
-			.Value(0.75f)
-			[
-				SNew(SBox)
+				// Assets/tree
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
 				.Padding(FMargin(0.0f, 0.0f, 0.0f, PanelInsetPadding))
 				[
-					SNew(SVerticalBox)
+					// The tree/assets splitter
+					SAssignNew(PathAssetSplitterPtr, SSplitter)
+					.PhysicalSplitterHandleSize(2.0f)
 
-					+ SVerticalBox::Slot()
-					.AutoHeight()
+					// Sources View
+					+ SSplitter::Slot()
+					.Resizable(true)
+					.SizeRule(SSplitter::SizeToContent)
+					.OnSlotResized(this, &SContentBrowser::OnPathViewBoxColumnResized)
 					[
-						SNew(SBorder)
-						.Padding(FMargin(3))
-						.BorderImage(bIsDrawer ? FStyleDefaults::GetNoBrush() : FAppStyle::Get().GetBrush("Brushes.Panel"))
+						SNew(SBox)
+						.Padding(0.0f)
+						.Visibility(this, &SContentBrowser::GetSourcesViewVisibility)
+						.WidthOverride(this, &SContentBrowser::GetPathViewBoxWidthOverride)
 						[
-							SNew(SHorizontalBox)
-
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.HAlign(HAlign_Left)
-							.Padding(5, 0, 0, 0)
+							SNew(SBorder)
+							.Padding(FMargin(0))
+							.BorderImage(FAppStyle::GetBrush("Brushes.Recessed"))
 							[
-								CreateToolBar(Config)
-							]
+								// Note: If adding more widgets here, fix ContentBrowserSourcesWidgetSwitcherIndex and the code that uses it!
+								SAssignNew(SourcesWidgetSwitcher, SWidgetSwitcher)
 
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.HAlign(HAlign_Right)
-							.VAlign(VAlign_Center)
-							[
-								CreateLockButton(Config)
-							]
+								// Paths View
+								+ SWidgetSwitcher::Slot()
+								[
+									SAssignNew(PathFavoriteSplitterPtr, SSplitter)
+									.Clipping(EWidgetClipping::ClipToBounds)
+									.PhysicalSplitterHandleSize(2.0f)
+									.HitDetectionSplitterHandleSize(8.0f)
+									.Orientation(EOrientation::Orient_Vertical)
+									.MinimumSlotHeight(26.0f)
+									.Visibility(this, &SContentBrowser::GetSourcesViewVisibility)
+									+ SSplitter::Slot()
+									.SizeRule(TAttribute<SSplitter::ESizeRule>(this, &SContentBrowser::GetFavoritesAreaSizeRule))
+									.MinSize(TAttribute<float>(this, &SContentBrowser::GetFavoritesAreaMinSize))
+									.Value(0.2f)
+									[
+										SNew(SBorder)
+										.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
+										.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+										[
+											CreateFavoritesView(Config)
+										]
+									]
 
-							+ SHorizontalBox::Slot()
-							.AutoWidth()
-							.HAlign(HAlign_Right)
-							.VAlign(VAlign_Center)
-							[
-								CreateDrawerDockButton(Config)
-							]
+									+ SSplitter::Slot()
+									.SizeRule(TAttribute<SSplitter::ESizeRule>(this, &SContentBrowser::GetPathAreaSizeRule))
+									.MinSize(29.0f)
+									.Value(0.8f)
+									[
+										SNew(SBorder)
+										.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
+										.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+										[
+											CreatePathView(Config)
+										]
+									]
 
-							+ SHorizontalBox::Slot()
-							.Padding(5.0f, 0.0f, 0.0f, 0.0f)
-							.HAlign(HAlign_Right)
-							.VAlign(VAlign_Center)
-							[
-								ViewOptions
+									+ SSplitter::Slot()
+									.SizeRule(TAttribute<SSplitter::ESizeRule>(this, &SContentBrowser::GetCollectionsAreaSizeRule))
+									.MinSize(TAttribute<float>(this, &SContentBrowser::GetCollectionsAreaMinSize))
+									.Value(0.4f)
+									[
+										SNew(SBorder)
+										.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
+										.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+										[
+											CreateDockedCollectionsView(Config)
+										]
+									]
+								]
+
+								// Collections View
+								+ SWidgetSwitcher::Slot()
+								[
+									SNew(SBox)
+									.Padding(FMargin(0.0f, PanelInsetPadding, 0.0f, 0.0f))
+									[
+										CollectionViewPtr.ToSharedRef()
+									]
+								]
 							]
 						]
 					]
 
-					+ SVerticalBox::Slot()
+					// Asset View
+					+ SSplitter::Slot()
+					.Value(0.75f)
 					[
-						CreateAssetView(Config)
+						SNew(SBox)
+						.Padding(0.0f)
+						[
+							SNew(SVerticalBox)
+
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							[
+								SNew(SBorder)
+								.Padding(FMargin(3, ToolBarVerticalPadding))
+								.BorderImage(bIsDrawer ? FStyleDefaults::GetNoBrush() : FAppStyle::Get().GetBrush("Brushes.Panel"))
+								[
+									SNew(SHorizontalBox)
+
+									+ SHorizontalBox::Slot()
+									.FillWidth(1.0f)
+									.HAlign(HAlign_Fill)
+									.VAlign(VAlign_Center)
+									.Padding(5, 0, 0, 0)
+									[
+										CreateToolBar(Config)
+									]
+
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.HAlign(HAlign_Right)
+									.VAlign(VAlign_Center)
+									[
+										CreateDrawerDockButton(Config)
+									]
+
+									+ SHorizontalBox::Slot()
+									.AutoWidth()
+									.HAlign(HAlign_Right)
+									.VAlign(VAlign_Center)
+									.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+									[
+										ViewOptions
+									]
+								]
+							]
+
+							+ SVerticalBox::Slot()
+							[
+								CreateAssetView(Config)
+							]
+
+							// Navigation Bar
+							+ SVerticalBox::Slot()
+							.AutoHeight()
+							.HAlign(HAlign_Fill)
+							.Padding(FMargin(0, PanelInsetPadding, 0, 0))
+							[
+								SNew(SBorder)
+								.Padding(FMargin(3))
+								.BorderImage(bIsDrawer ? FStyleDefaults::GetNoBrush() : FAppStyle::Get().GetBrush("Brushes.Panel"))
+								[
+									CreateNavigationBar(Config)
+								]
+							]
+						]
 					]
 				]
 			]
+		];
+
+	ChildSlot
+	[
+		SNew(SOverlay)
+
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		.Padding(0)
+		[
+			SNew(SColorBlock)
+			.Color(FStyleColors::Background.GetSpecifiedColor()) // Always apply the Background color, rather than relying that set by the Tab which is context sensitive
 		]
 
-		// Navigation Bar
-		+ SVerticalBox::Slot()
-		.AutoHeight()
+		+ SOverlay::Slot()
+		.HAlign(HAlign_Fill)
+		.VAlign(VAlign_Fill)
+		.Padding(0)
 		[
-			SNew(SBorder)
-			.Padding(FMargin(3))
-			.BorderImage(bIsDrawer ? FStyleDefaults::GetNoBrush() : FAppStyle::Get().GetBrush("Brushes.Panel"))
-			[
-				SNew(SHorizontalBox)
-
-				// History Back Button
-				+SHorizontalBox::Slot()
-				.Padding(10, 0, 0, 0)
-				.AutoWidth()
-				[
-					SNew(SButton)
-					.VAlign(EVerticalAlignment::VAlign_Center)
-					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-					.ToolTipText( this, &SContentBrowser::GetHistoryBackTooltip )
-					.ContentPadding( FMargin(1, 0) )
-					.OnClicked(this, &SContentBrowser::BackClicked)
-					.IsEnabled(this, &SContentBrowser::IsBackEnabled)
-					.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserHistoryBack")))
-					[
-						SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("Icons.CircleArrowLeft"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-				]
-
-				// History Forward Button
-				+ SHorizontalBox::Slot()
-				.Padding(2, 0, 0, 0)
-				.AutoWidth()
-				[
-					SNew(SButton)
-					.VAlign(EVerticalAlignment::VAlign_Center)
-					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-					.ToolTipText( this, &SContentBrowser::GetHistoryForwardTooltip )
-					.ContentPadding( FMargin(1, 0) )
-					.OnClicked(this, &SContentBrowser::ForwardClicked)
-					.IsEnabled(this, &SContentBrowser::IsForwardEnabled)
-					.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserHistoryForward")))
-					[
-						SNew(SImage)
-						.Image(FAppStyle::Get().GetBrush("Icons.CircleArrowRight"))
-						.ColorAndOpacity(FSlateColor::UseForeground())
-					]
-				]
-
-				// Path
-				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Fill)
-				.FillWidth(1.0f)
-				.Padding(2, 0, 0, 0)
-				[
-					SAssignNew(NavigationBar, SNavigationBar)
-					.OnPathClicked(this, &SContentBrowser::OnPathClicked)
-					.GetPathMenuContent(this, &SContentBrowser::OnGetCrumbDelimiterContent)
-					.GetComboOptions(this, &SContentBrowser::GetRecentPaths)
-					.OnNavigateToPath(this, &SContentBrowser::OnNavigateToPath)
-					.OnCompletePrefix(this, &SContentBrowser::OnCompletePathPrefix)
-					.OnCanEditPathAsText(this, &SContentBrowser::OnCanEditPathAsText)
-					.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserPath")))
-				]
-			]
+			PanelContentWidget
 		]
 	];
 #else
@@ -1205,17 +1189,33 @@ void SContentBrowser::HandleAssetViewSearchOptionsChanged()
 
 TSharedRef<SWidget> SContentBrowser::CreateToolBar(const FContentBrowserConfig* Config)
 {
-	RegisterContentBrowserToolBar();
-
 	FToolMenuContext MenuContext;
 
 	UContentBrowserToolbarMenuContext* CommonContextObject = NewObject<UContentBrowserToolbarMenuContext>();
 	CommonContextObject->ContentBrowser = SharedThis(this);
+	CommonContextObject->AssetView = AssetViewPtr;
+	CommonContextObject->ContentBrowserConfig = Config;
 
 	MenuContext.AddObject(CommonContextObject);
 
 	return UToolMenus::Get()->GenerateWidget("ContentBrowser.ToolBar", MenuContext);
 }
+
+#if UE_CONTENTBROWSER_NEW_STYLE
+TSharedRef<SWidget> SContentBrowser::CreateNavigationBar(const FContentBrowserConfig* Config)
+{
+	FToolMenuContext MenuContext;
+
+	UContentBrowserToolbarMenuContext* CommonContextObject = NewObject<UContentBrowserToolbarMenuContext>();
+	CommonContextObject->ContentBrowser = SharedThis(this);
+	CommonContextObject->AssetView = AssetViewPtr;
+	CommonContextObject->ContentBrowserConfig = Config;
+
+	MenuContext.AddObject(CommonContextObject);
+
+	return UToolMenus::Get()->GenerateWidget("ContentBrowser.NavigationBar", MenuContext);
+}
+#endif
 
 TSharedRef<SWidget> SContentBrowser::CreateLockButton(const FContentBrowserConfig* Config)
 {
@@ -1241,12 +1241,96 @@ TSharedRef<SWidget> SContentBrowser::CreateLockButton(const FContentBrowserConfi
 void SContentBrowser::OnFilterBarLayoutChanging(EFilterBarLayout NewLayout)
 {
 #if UE_CONTENTBROWSER_NEW_STYLE
-	const FOptionalSize SearchBoxDesiredWidth;
-	constexpr float SearchBoxMaxWidth = 640.0f;
+	if (NewLayout == EFilterBarLayout::Horizontal)
+	{
+		AssetViewBorder->SetContent(
+
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.Padding(0.0f)
+			.AutoHeight()
+			[
+				FilterListPtr.ToSharedRef()
+			]
+
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			.Padding(0, 0)
+			[
+				AssetViewPtr.ToSharedRef()
+			]
+		);
+	}
+	else
+	{
+		AssetViewBorder->SetContent(
+
+			SNew(SSplitter)
+			.PhysicalSplitterHandleSize(2.0f)
+
+			/* Filters in an SScrollBox */
+			+ SSplitter::Slot()
+			.MinSize(95.f)
+			.Resizable(true)
+			.SizeRule(SSplitter::SizeToContent)
+			.OnSlotResized(this, &SContentBrowser::OnFilterBoxColumnResized)
+			[
+				SNew(SBox)
+				.WidthOverride(this, &SContentBrowser::GetFilterViewBoxWidthOverride)
+				// Don't take up space when there are no filters
+				.Visibility_Lambda([this]
+				{
+					return FilterListPtr->HasAnyFilters() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				[
+					SNew(SVerticalBox)
+
+					// Header
+					+ SVerticalBox::Slot()
+					.Padding(0.0f, 2.0f)
+					.AutoHeight()
+					[
+
+						SNew(SBorder)
+						.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
+						.Padding(FMargin(8.0f, 6.0f))
+						.Content()
+						[
+							SNew(STextBlock)
+							.Text(LOCTEXT("FilterListVerticalHeader", "Filters"))
+							.TextStyle(FAppStyle::Get(), "ButtonText")
+							.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+						]
+					]
+
+					// Filter List
+					+ SVerticalBox::Slot()
+					.Padding(0.0f)
+					.FillHeight(1.0f)
+					[
+						FilterListPtr.ToSharedRef()
+					]
+				]
+			]
+
+			+ SSplitter::Slot()
+			.Value(0.88f)
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.FillHeight(1.0f)
+				.Padding(0, 0)
+				[
+					AssetViewPtr.ToSharedRef()
+				]
+			]
+		);
+	}
 #else
 	const FOptionalSize SearchBoxDesiredWidth = 500.0f;
 	constexpr float SearchBoxMaxWidth = 0.0f;
-#endif
 
 	if (NewLayout == EFilterBarLayout::Horizontal)
 	{
@@ -1296,7 +1380,6 @@ void SContentBrowser::OnFilterBarLayoutChanging(EFilterBarLayout NewLayout)
 			[
 				AssetViewPtr.ToSharedRef()
 			]
-
 		);
 	}
 	else
@@ -1391,6 +1474,7 @@ void SContentBrowser::OnFilterBarLayoutChanging(EFilterBarLayout NewLayout)
 			]
 		);
 	}
+#endif
 }
 
 TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig* Config)
@@ -1437,12 +1521,28 @@ TSharedRef<SWidget> SContentBrowser::CreateAssetView(const FContentBrowserConfig
 				   .Visibility((Config != nullptr ? Config->bCanShowAssetSearch : true) ? EVisibility::Visible : EVisibility::Collapsed)
 				   .AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSearchAssets")));
 
-	/* Create the Border that the Asset View will live in, the actual layout is populated in OnFilterBarLayoutChanging, 
+	NavigationBar = SNew(SNavigationBar)
+					.OnPathClicked(this, &SContentBrowser::OnPathClicked)
+					.GetPathMenuContent(this, &SContentBrowser::OnGetCrumbDelimiterContent)
+					.GetComboOptions(this, &SContentBrowser::GetRecentPaths)
+					.OnNavigateToPath(this, &SContentBrowser::OnNavigateToPath)
+					.OnCompletePrefix(this, &SContentBrowser::OnCompletePathPrefix)
+					.OnCanEditPathAsText(this, &SContentBrowser::OnCanEditPathAsText)
+					.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserPath")));
+
+	/* Create the Border that the Asset View will live in, the actual layout is populated in OnFilterBarLayoutChanging,
 	 * which is called initially called through SAssetFilterBar::LoadSettings through SContentBrowser::LoadSettings()
 	 */
+
+#if UE_CONTENTBROWSER_NEW_STYLE
+	static const FMargin AssetViewPadding(2.0f, 0.0f, 2.0f, 0.0f);
+#else
+	static const FMargin AssetViewPadding(2.0f, 2.0f, 2.0f, 0.0f);
+#endif
+
 	AssetViewBorder = SNew(SBorder)
 			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
-			.Padding(FMargin(2.0f, 2.0f, 2.0f, 0.0f));
+			.Padding(AssetViewPadding);
 
 	return AssetViewBorder.ToSharedRef();
 }
@@ -1733,7 +1833,9 @@ void SContentBrowser::ExtendViewOptionsMenu(const FContentBrowserConfig* Config)
 		return;
 	}
 
-	Menu->AddDynamicSection("ContentBrowserViewOptionsSection", FNewToolMenuDelegate::CreateLambda([bShowLockButton, bShowSourcesView](UToolMenu* InMenu)
+	Menu->AddDynamicSection("ContentBrowserViewOptionsSection",
+		FNewToolMenuDelegate::CreateLambda(
+			[bShowLockButton, bShowSourcesView](UToolMenu* InMenu)
 		{
 			if (UContentBrowserAssetViewContextMenuContext* Context = InMenu->FindContext<UContentBrowserAssetViewContextMenuContext>())
 			{
@@ -1741,6 +1843,18 @@ void SContentBrowser::ExtendViewOptionsMenu(const FContentBrowserConfig* Config)
 				{
 					if (bShowLockButton)
 					{
+#if UE_CONTENTBROWSER_NEW_STYLE
+						FToolMenuSection& Section = InMenu->FindOrAddSection("Manage");
+						Section.AddMenuEntry(
+							"ToggleLock",
+							TAttribute<FText>(ContentBrowser.ToSharedRef(), &SContentBrowser::GetLockMenuText),
+							LOCTEXT("LockToggleTooltip", "Toggle lock. If locked, this browser will ignore Find in Content Browser requests."),
+							TAttribute<FSlateIcon>(ContentBrowser.ToSharedRef(), &SContentBrowser::GetLockIcon),
+							FUIAction(
+								FExecuteAction::CreateLambda([ContentBrowser = Context->OwningContentBrowser]() { ContentBrowser.Pin()->ToggleLockClicked(); })
+							)
+						);
+#else
 						FToolMenuSection& Section = InMenu->AddSection("Locking", LOCTEXT("LockingMenuHeader", "Locking"), FToolMenuInsert("AssetViewType", EToolMenuInsertType::After));
 						Section.AddMenuEntry(
 							"ToggleLock",
@@ -1751,8 +1865,9 @@ void SContentBrowser::ExtendViewOptionsMenu(const FContentBrowserConfig* Config)
 								FExecuteAction::CreateLambda([ContentBrowser = Context->OwningContentBrowser]() { ContentBrowser.Pin()->ToggleLockClicked(); })
 							)
 						);
+#endif
 					}
-
+#if !UE_CONTENTBROWSER_NEW_STYLE
 					if (bShowSourcesView)
 					{
 						FToolMenuSection& Section = InMenu->FindOrAddSection("View");
@@ -1768,111 +1883,11 @@ void SContentBrowser::ExtendViewOptionsMenu(const FContentBrowserConfig* Config)
 							EUserInterfaceActionType::ToggleButton
 						);
 					}
+#endif
 				}
 			}
 		}
 	));
-}
-
-void SContentBrowser::RegisterContentBrowserToolBar()
-{
-	static const FName ToolBarName("ContentBrowser.ToolBar");
-	UToolMenus* ToolMenus = UToolMenus::Get();
-	if (ToolMenus->IsMenuRegistered(ToolBarName))
-	{
-		return;
-	}
-
-	UToolMenu* ToolBar = UToolMenus::Get()->RegisterMenu(ToolBarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
-	ToolBar->StyleName = "ContentBrowser.ToolBar";
-
-	{
-		FToolMenuSection& Section = ToolBar->AddSection("New");
-
-		Section.AddDynamicEntry("New", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
-		{
-			UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>();
-			TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
-		
-			TSharedRef<SPositiveActionButton> NewButton =
-				SNew(SPositiveActionButton)
-				.OnGetMenuContent_Lambda([Context] { return Context->ContentBrowser.Pin()->MakeAddNewContextMenu(EContentBrowserDataMenuContext_AddNewMenuDomain::Toolbar, Context); })
-				.ToolTipText(ContentBrowser, &SContentBrowser::GetAddNewToolTipText)
-				.IsEnabled(ContentBrowser, &SContentBrowser::IsAddNewEnabled)
-				.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserNewAsset")))
-				.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-				.Text(LOCTEXT("AddAssetButton", "Add"));
-		
-			InSection.AddEntry(
-				FToolMenuEntry::InitWidget(
-					"NewButton",
-					NewButton,
-					FText::GetEmpty(),
-					true,
-					false
-				));
-		}));
-	}
-
-	{
-		FToolMenuSection& Section = ToolBar->AddSection("Save");
-		Section.AddDynamicEntry("Save", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
-		{
-			UContentBrowserToolbarMenuContext* Context = InSection.FindContext<UContentBrowserToolbarMenuContext>();
-			TSharedRef<SContentBrowser> ContentBrowser = Context->ContentBrowser.Pin().ToSharedRef();
-
-#if UE_CONTENTBROWSER_NEW_STYLE
-				TSharedRef<SWidget> SaveButton =
-					SNew(SActionButton)
-					.ToolTipText(LOCTEXT("SaveDirtyPackagesTooltip", "Save all modified assets."))
-					.OnClicked(ContentBrowser, &SContentBrowser::OnSaveClicked)
-					.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSaveDirtyPackages")))
-					.Icon(FAppStyle::Get().GetBrush("MainFrame.SaveAll"))
-					.Text(LOCTEXT("SaveAll", "Save All"));
-#else
-				TSharedRef<SWidget> SaveButton =
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-					.ToolTipText(LOCTEXT("SaveDirtyPackagesTooltip", "Save all modified assets."))
-					.ContentPadding(2.f)
-					.OnClicked(ContentBrowser, &SContentBrowser::OnSaveClicked)
-					.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ContentBrowserSaveDirtyPackages")))
-					[
-						SNew(SHorizontalBox)
-						// Save All Icon
-						+ SHorizontalBox::Slot()
-						.AutoWidth()
-						.HAlign(HAlign_Center)
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-							.Image(FAppStyle::Get().GetBrush("MainFrame.SaveAll"))
-							.ColorAndOpacity(FSlateColor::UseForeground())
-						]
-
-						// Save All Text
-						+ SHorizontalBox::Slot()
-						.Padding(FMargin(3, 0, 0, 0))
-						.VAlign(VAlign_Center)
-						.AutoWidth()
-						[
-							SNew(STextBlock)
-							.TextStyle(FAppStyle::Get(), "NormalText")
-							.Text(LOCTEXT("SaveAll", "Save All"))
-						]
-					];
-#endif
-
-			InSection.AddEntry(
-				FToolMenuEntry::InitWidget(
-					"SaveButton",
-					SaveButton,
-					FText::GetEmpty(),
-					true,
-					false
-				));
-		}));
-	}
 }
 
 SSplitter::ESizeRule SContentBrowser::GetFavoritesAreaSizeRule() const
@@ -3161,33 +3176,6 @@ FString SContentBrowser::GetCurrentPath(const EContentBrowserPathType PathType) 
 
 void SContentBrowser::AppendNewMenuContextObjects(const EContentBrowserDataMenuContext_AddNewMenuDomain InDomain, const TArray<FName>& InSelectedPaths, FToolMenuContext& InOutMenuContext, UContentBrowserToolbarMenuContext* CommonContext, bool bCanBeModified)
 {
-	if (!UToolMenus::Get()->IsMenuRegistered("ContentBrowser.AddNewContextMenu"))
-	{
-		UToolMenu* Menu = UToolMenus::Get()->RegisterMenu("ContentBrowser.AddNewContextMenu");
-		Menu->AddDynamicSection("DynamicSection_Common", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
-		{
-			TSharedPtr<SContentBrowser> ContentBrowser;
-			const UContentBrowserMenuContext* MenuContext = InMenu->FindContext<UContentBrowserMenuContext>();
-			if (MenuContext)
-			{
-				ContentBrowser = MenuContext->ContentBrowser.Pin();
-			}
-			else
-			{
-				const UContentBrowserToolbarMenuContext* ToolbarContext  = InMenu->FindContext<UContentBrowserToolbarMenuContext>();
-				if (ToolbarContext)
-				{
-					ContentBrowser = ToolbarContext->ContentBrowser.Pin();
-				}
-			}
-
-			if (ContentBrowser)
-			{
-				ContentBrowser->PopulateAddNewContextMenu(InMenu);
-			}
-		}));
-	}
-
 	if(!CommonContext)
 	{
 		UContentBrowserMenuContext* CommonContextObject = NewObject<UContentBrowserMenuContext>();
@@ -4615,20 +4603,6 @@ TSharedPtr<SWidget> SContentBrowser::GetItemContextMenu(TArrayView<const FConten
 
 		// Ensure the path context menu has the up-to-date list of paths being worked on
 		PathContextMenu->SetSelectedFolders(SelectedFolders);
-
-		if (!UToolMenus::Get()->IsMenuRegistered("ContentBrowser.FolderContextMenu"))
-		{
-			UToolMenu* Menu = UToolMenus::Get()->RegisterMenu("ContentBrowser.FolderContextMenu");
-			Menu->bCloseSelfOnly = true;
-			Menu->AddDynamicSection("Section", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
-			{
-				UContentBrowserFolderContext* Context = InMenu->FindContext<UContentBrowserFolderContext>();
-				if (Context && Context->ContentBrowser.IsValid())
-				{
-					Context->ContentBrowser.Pin()->PopulateFolderContextMenu(InMenu);
-				}
-			}));
-		}
 
 		TArray<FString> SelectedPackagePaths;
 		bool bPhysicalPathExists = false;
