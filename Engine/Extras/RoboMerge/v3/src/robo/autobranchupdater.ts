@@ -182,23 +182,7 @@ export class AutoBranchUpdater implements Bot {
 				return
 			}
 
-			for (let retryCount = 0; ; ++retryCount) {
-				try {
-					await this.updateMirror(mirrorWorkspace)
-					return
-				}
-				catch (err) {
-
-					if (retryCount < 5) {
-						this.abuLogger.warn(`Mirror file reloading error (retries ${retryCount}: ${err}`)
-						await p4util.cleanWorkspace(this.abuLogger, this.p4, mirrorWorkspace.name, mirrorWorkspace.depotpath)
-					}
-					else {
-						this.abuLogger.error('Mirror file reloading failed, retries exhausted')
-						throw err
-					}
-				}
-			}
+			await this.updateMirror(mirrorWorkspace)
 		})
 	}
 
@@ -226,6 +210,9 @@ export class AutoBranchUpdater implements Bot {
 
 		const stream = this.graphBot.branchGraph.config.mirrorPath[0]
 
+		// make sure the root directory exists
+		fs.mkdirSync(workspace.directory, {recursive:true})
+
 		const workspaceQueryResult = await this.p4.find_workspace_by_name(workspace.name, {includeUnloaded: true})
 		if (workspaceQueryResult.length === 0) {
 			await this.p4.newWorkspace(workspace.name, {
@@ -233,8 +220,11 @@ export class AutoBranchUpdater implements Bot {
 				Root: AutoBranchUpdater.config!.workspace.directory
 			})
 		}
-		else if (workspaceQueryResult[0].IsUnloaded) {
-			await this.p4.reloadWorkspace(workspace.name)
+		else {
+			if (workspaceQueryResult[0].IsUnloaded) {
+				await this.p4.reloadWorkspace(workspace.name)
+			}
+			await p4util.cleanWorkspace(this.abuLogger, this.p4, workspace, workspace.depotpath)
 		}
 
 		const {depotpath, realFilepath, mirrorFilepath} = workspace
@@ -242,14 +232,26 @@ export class AutoBranchUpdater implements Bot {
 		const cl = await this.p4.new_cl(workspace, "Updating mirror file\n")
 		const fstat = await this.p4.fstat(workspace, depotpath)
 		if (fstat.length > 0) {
-			await this.p4.sync(workspace, depotpath, {opts:['-k']})
-			await this.p4.edit(workspace, cl, depotpath, ['-k'])
+			await this.p4.sync(workspace, depotpath, {opts:[P4_FORCE]})
+			await this.p4.edit(workspace, cl, depotpath)
 		}
-		await fs.mkdirSync(path.dirname(mirrorFilepath), { recursive: true })
-		await fs.copyFileSync(realFilepath, mirrorFilepath)
+		else {
+			fs.mkdirSync(path.dirname(mirrorFilepath), { recursive: true })
+			if (!fs.existsSync(path.dirname(mirrorFilepath))) {
+				this.abuLogger.info(`Failed to create directory ${path.dirname(mirrorFilepath)}`)
+			}
+		}
+		if (!fs.existsSync(realFilepath)) {
+			this.abuLogger.info(`${realFilepath} does not exist to copy from`)
+		}
+		 fs.copyFileSync(realFilepath, mirrorFilepath)
+		if (!fs.existsSync(mirrorFilepath)) {
+			this.abuLogger.info(`Failed to copy to file ${mirrorFilepath}`)
+		}
 		if (fstat.length == 0) {
 			await this.p4.add(workspace, cl, depotpath)
 		}
+		this.abuLogger.info(JSON.stringify(await this.p4.describe(cl)))
 		await this.p4.submit(workspace, cl)
 	}
 

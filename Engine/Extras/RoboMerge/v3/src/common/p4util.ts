@@ -2,7 +2,7 @@
 
 import { _setTimeout } from './helper';
 import { ContextualLogger } from './logger';
-import { Change, ClientSpec, PerforceContext } from './perforce';
+import { Change, ClientSpec, PerforceContext, Workspace } from './perforce';
 
 const USER_WORKSPACE_EXCLUDE_PATTERNS: (RegExp | string)[] = [
 	'horde-p4bridge-',
@@ -12,28 +12,27 @@ const USER_WORKSPACE_EXCLUDE_PATTERNS: (RegExp | string)[] = [
 // true has been cleaned, false is being cleaned, undefined needs cleaning
 let cleanedWorkspaces: Map<string, boolean> = new Map()
 
-export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceContext, workspaceName: string, workspaceRoot: string, edgeServerAddress?: string) {
+export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceContext, workspace: Workspace, workspaceRoot: string, edgeServerAddress?: string) {
 	
 	// if the workspace is being cleaned, wait for it to finish
-	let workspaceCleaned = cleanedWorkspaces.get(workspaceName)
+	let workspaceCleaned = cleanedWorkspaces.get(workspace.name)
 	while (workspaceCleaned === false) {
-		logger.info(`Waiting on ${workspaceName} being cleaned`)
+		logger.info(`Waiting on ${workspace.name} being cleaned`)
 		await _setTimeout(1000)
-		workspaceCleaned = cleanedWorkspaces.get(workspaceName)
+		workspaceCleaned = cleanedWorkspaces.get(workspace.name)
 	}
 
 	if (workspaceCleaned) {
 		return
 	}
 
-	logger.info(`Cleaning ${workspaceName}`)
-	cleanedWorkspaces.set(workspaceName, false)
-	const changes = await p4.get_pending_changes(workspaceName) as Change[]
+	logger.info(`Cleaning ${workspace.name}`)
+	cleanedWorkspaces.set(workspace.name, false)
+	const changes = await p4.get_pending_changes(workspace.name) as Change[]
 
 	// revert any pending changes left over from previous runs
 	for (const change of changes) {
 		const changeStr = `CL ${change.change}: ${change.desc}`
-		const workspace = change.client
 		if (change.shelved) {
 			logger.info(`Attempting to delete shelved files in ${changeStr}`)
 			try {
@@ -56,10 +55,10 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 		await p4.deleteCl(workspace, change.change, edgeServerAddress)
 	}
 
-	logger.info(`Resetting workspace ${workspaceName} to revision 0`)
-	await p4.sync(workspaceName, workspaceRoot + '#0', {edgeServerAddress})
+	logger.info(`Resetting workspace ${workspace.name} to revision 0`)
+	await p4.sync(workspace, workspaceRoot + '#0', {edgeServerAddress})
 
-	cleanedWorkspaces.set(workspaceName, true)
+	cleanedWorkspaces.set(workspace.name, true)
 }
 
 export async function getWorkspacesForUser(p4: PerforceContext, user: string) {
