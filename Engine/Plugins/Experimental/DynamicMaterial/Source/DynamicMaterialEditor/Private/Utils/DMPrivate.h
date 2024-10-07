@@ -30,6 +30,8 @@ namespace UE::DynamicMaterialEditor::Private
 	/** Converts 0,1,2,3,4 to 0,1,2,4,8 */
 	int32 ChannelIndexToChannelBit(int32 InChannelIndex);
 
+	int32 ChannelBitToChannelIndex(int32 InChannelBit);
+
 	bool IsCustomMaterialProperty(EDMMaterialPropertyType InMaterialProperty);
 
 	void LogError(const FString& InMessage, bool bInToast = true, const UObject* InSource = nullptr);

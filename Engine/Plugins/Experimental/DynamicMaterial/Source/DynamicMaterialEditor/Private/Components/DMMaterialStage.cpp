@@ -18,6 +18,7 @@
 #include "Model/DynamicMaterialModel.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "UObject/Package.h"
+#include "Utils/DMPrivate.h"
 
 #define LOCTEXT_NAMESPACE "DMMaterialStage"
 
@@ -771,7 +772,7 @@ void UDMMaterialStage::UpdateInputMap(int32 InInputIdx, int32 InSourceIndex, int
 	check(InSourceIndex != FDMMaterialStageConnectorChannel::PREVIOUS_STAGE || InStageProperty != EDMMaterialPropertyType::None);
 	check(InSourceIndex >= 0 && InSourceIndex <= Inputs.Num());
 
-	VerifyAllInputMaps();
+	const bool bMadeChanges = VerifyAllInputMaps();
 	check(InputConnectionMap.IsValidIndex(InInputIdx));
 
 	check(Source);
@@ -823,24 +824,39 @@ void UDMMaterialStage::UpdateInputMap(int32 InInputIdx, int32 InSourceIndex, int
 		check(Throughput->CanInputConnectTo(InInputIdx, StageInputOutputConnectors[InOutputIdx], InOutputChannel));
 	}
 
+	TArray<FDMMaterialStageConnectorChannel>& Channels = InputConnectionMap[InInputIdx].Channels;
+	const int32 ChannelIndex = UE::DynamicMaterialEditor::Private::ChannelBitToChannelIndex(InInputChannel);
+	const FDMMaterialStageConnectorChannel NewChannel = {InSourceIndex, InStageProperty, InOutputIdx, InOutputChannel};
+
 	// Remove all mapping for this input and replace them with a whole channel mapping
-	if (InInputChannel == FDMMaterialStageConnectorChannel::WHOLE_CHANNEL)
+	if (ChannelIndex == 0)
 	{
-		InputConnectionMap[InInputIdx].Channels.Empty();
-		InputConnectionMap[InInputIdx].Channels.Add({InSourceIndex, InStageProperty, InOutputIdx, InOutputChannel});
+		if (!bMadeChanges && Channels.Num() == 1 && Channels[0] == NewChannel)
+		{
+			return;
+		}
+
+		Channels = {NewChannel};
 	}
 	// Add/replace the new channel-specific mapping
 	else
 	{
-		for (int32 NewIndex = InputConnectionMap.Num(); NewIndex < InInputChannel; ++NewIndex)
+		if (!bMadeChanges && Channels.IsValidIndex(ChannelIndex) && Channels[ChannelIndex] == NewChannel)
 		{
-			InputConnectionMap[InInputIdx].Channels.Add({FDMMaterialStageConnectorChannel::NO_SOURCE, EDMMaterialPropertyType::None, 0, FDMMaterialStageConnectorChannel::WHOLE_CHANNEL});
+			return;
 		}
 
-		InputConnectionMap[InInputIdx].Channels[InInputChannel].SourceIndex = InSourceIndex;
-		InputConnectionMap[InInputIdx].Channels[InInputChannel].MaterialProperty = InStageProperty;
-		InputConnectionMap[InInputIdx].Channels[InInputChannel].OutputIndex = InOutputIdx;
-		InputConnectionMap[InInputIdx].Channels[InInputChannel].OutputChannel = InOutputChannel;
+		if (!Channels.IsValidIndex(ChannelIndex))
+		{
+			const FDMMaterialStageConnectorChannel BlankChannel = {FDMMaterialStageConnectorChannel::NO_SOURCE, EDMMaterialPropertyType::None, 0, FDMMaterialStageConnectorChannel::WHOLE_CHANNEL};
+
+			for (int32 NewIndex = Channels.Num(); NewIndex <= ChannelIndex; ++NewIndex)
+			{
+				Channels.Add(BlankChannel);
+			}
+		}
+
+		Channels[ChannelIndex] = NewChannel;
 	}
 
 	RemoveUnusedInputs();
