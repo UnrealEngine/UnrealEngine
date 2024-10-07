@@ -921,8 +921,7 @@ EVisibility SBindingsPanel::GetVisibility(bool bVisibleWithBindings) const
 {
 	if (UMVVMWidgetBlueprintExtension_View* MVVMExtensionPtr = MVVMExtension.Get())
 	{
-		if (MVVMExtensionPtr->GetBlueprintView() != nullptr &&
-			(MVVMExtensionPtr->GetBlueprintView()->GetNumBindings() > 0 || MVVMExtensionPtr->GetBlueprintView()->GetEvents().Num() > 0))
+		if (MVVMExtensionPtr->GetBlueprintView() != nullptr && MVVMExtensionPtr->GetBlueprintView()->HasAnyTypeOfBinding())
 		{
 			return bVisibleWithBindings ? EVisibility::Visible : EVisibility::Collapsed;
 		}
@@ -965,7 +964,7 @@ EVisibility SBindingsPanel::GetBindingMessageVisibility() const
 	{
 		if (MVVMExtensionPtr->GetBlueprintView() != nullptr &&
 			MVVMExtensionPtr->GetBlueprintView()->GetViewModels().Num() > 0 &&
-			MVVMExtensionPtr->GetBlueprintView()->GetBindings().Num() == 0)
+			!MVVMExtensionPtr->GetBlueprintView()->HasAnyTypeOfBinding())
 		{
 			return EVisibility::Visible;
 		}

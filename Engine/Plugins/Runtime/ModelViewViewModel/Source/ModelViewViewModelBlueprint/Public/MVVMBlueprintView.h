@@ -152,6 +152,11 @@ public:
 		return Conditions;
 	}
 
+	bool HasAnyTypeOfBinding()
+	{
+		return !Bindings.IsEmpty() || !Events.IsEmpty() || !Conditions.IsEmpty();
+	}
+
 	TArray<FText> GetBindingMessages(FGuid Id, UE::MVVM::EBindingMessageType InMessageType) const;
 	bool HasBindingMessage(FGuid Id, UE::MVVM::EBindingMessageType InMessageType) const;
 	void AddMessageToBinding(FGuid Id, UE::MVVM::FBindingMessage MessageToAdd);
