@@ -54,7 +54,7 @@ namespace AutomatedPerfTest
 		/// <summary>
 		/// If we're running on the build machine
 		/// </summary>
-		[AutoParamWithNames(false, "AutomatedPerfTest.DoCSVProfiler")]
+		[AutoParamWithNames(true, "AutomatedPerfTest.DoCSVProfiler")]
 		public bool DoCSVProfiler;
 		
 		/// <summary>
