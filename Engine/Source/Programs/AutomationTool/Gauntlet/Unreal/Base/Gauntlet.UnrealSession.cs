@@ -1059,7 +1059,7 @@ namespace Gauntlet
 						{
 							SetAttributesNormal(SourceDirectory);
 						}
-						catch (Exception Exception)
+						catch
 						{
 							Log.Info("Could not remove the read-only attribute from {SourceDirectory}.", SourceDirectory);
 						}
