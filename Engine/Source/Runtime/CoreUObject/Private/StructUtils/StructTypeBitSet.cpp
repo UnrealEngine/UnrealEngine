@@ -69,42 +69,58 @@ int32 FStructTracker::FindOrAddStructTypeIndex(const UStruct& InStructType)
 {
 	// Get existing index...
 	const uint32 Hash = PointerHash(&InStructType);
-	FSetElementId ElementId = StructTypeToIndexSet.FindIdByHash(Hash, Hash);
+	const FSetElementId ElementId = StructTypeToIndexSet.FindIdByHash(Hash, Hash);
 
-	if (!ElementId.IsValidId())
+	if (LIKELY(ElementId.IsValidId()))
 	{
-		checkSlow(InStructType.IsChildOf(BaseStructGetter()));
+		return ElementId.AsInteger();
+	}
+	return Register(InStructType);
+}
 
-		// .. or create a new one
-		ElementId = StructTypeToIndexSet.AddByHash(Hash, Hash);
-		checkSlow(ElementId.IsValidId());
+int32 FStructTracker::Register(const UStruct& InStructType)
+{
+	const uint32 Hash = PointerHash(&InStructType);
+	checkSlow(InStructType.IsChildOf(BaseStructGetter()));
 
-		const int32 NewIndex = ElementId.AsInteger();
+	// .. or create a new one
+	const FSetElementId ElementId = StructTypeToIndexSet.AddByHash(Hash, Hash);
+	checkSlow(ElementId.IsValidId());
 
-		checkSlow(StructTypesList.Num() == NewIndex);
-		StructTypesList.Add(&InStructType);
+	const int32 NewIndex = ElementId.AsInteger();
 
-		// first-time SerializationHash initialization
-		if (SerializationHash == 0)
-		{
-			ensure(StructTypesList.Num() == 1);
-			UStruct* BaseType = BaseStructGetter();
-			CA_ASSUME(BaseType);
-			SerializationHash = GetTypeHash(BaseType->GetFullName());
-		}
-		SerializationHash = HashCombine(SerializationHash, GetTypeHash(InStructType.GetFullName()));
+	checkSlow(StructTypesList.Num() == NewIndex);
+	StructTypesList.Add(&InStructType);
 
-		// it's worth pointing out that we're registering a given tracker for all the hashes created along the way.
-		// This will help with loading bitsets from serialized data.
-		FBitSetSerializationDictionary::RegisterHash(SerializationHash, *this);
+	// first-time SerializationHash initialization
+	if (SerializationHash == 0)
+	{
+		ensure(StructTypesList.Num() == 1);
+		UStruct* BaseType = BaseStructGetter();
+		CA_ASSUME(BaseType);
+		SerializationHash = GetTypeHash(BaseType->GetFullName());
+	}
+	SerializationHash = HashCombine(SerializationHash, GetTypeHash(InStructType.GetFullName()));
+
+	// it's worth pointing out that we're registering a given tracker for all the hashes created along the way.
+	// This will help with loading bitsets from serialized data.
+	FBitSetSerializationDictionary::RegisterHash(SerializationHash, *this);
 
 #if WITH_STRUCTUTILS_DEBUG
-		DebugStructTypeNamesList.Add(InStructType.GetFName());
-		ensure(StructTypeToIndexSet.Num() == DebugStructTypeNamesList.Num());
+	DebugStructTypeNamesList.Add(InStructType.GetFName());
+	ensure(StructTypeToIndexSet.Num() == DebugStructTypeNamesList.Num());
 #endif // WITH_STRUCTUTILS_DEBUG
-	}
 
-	return ElementId.AsInteger();
+	return NewIndex;
+}
+
+
+int32 FStructTracker::FindStructTypeIndex(const UStruct& InStructType) const
+{
+	const uint32 Hash = PointerHash(&InStructType);
+	const FSetElementId ElementId = StructTypeToIndexSet.FindIdByHash(Hash, Hash);
+
+	return ElementId.IsValidId() ? ElementId.AsInteger() : INDEX_NONE;
 }
 
 void FStructTracker::Serialize(FArchive& Ar, FStructTypeBitSet::FBitSetContainer& StructTypesBitArray)
