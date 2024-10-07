@@ -166,6 +166,7 @@ namespace UE::Learning
 		* @param ProcessNum					Number of processes to use for multi-processed experience gathering (used
 		*									to allocate enough shared memory)
 		* @param TrainingProcessFlags		Training server subprocess flags
+		* @param LogSettings				Logging settings to use
 		*/
 		FSharedMemoryTrainerServerProcess(
 			const FString& TaskName,
@@ -176,7 +177,8 @@ namespace UE::Learning
 			const FString& IntermediatePath,
 			const int32 ProcessNum,
 			const float InTimeout = Trainer::DefaultTimeout,
-			const ESubprocessFlags TrainingProcessFlags = ESubprocessFlags::None);
+			const ESubprocessFlags TrainingProcessFlags = ESubprocessFlags::None,
+			const ELogSetting LogSettings = ELogSetting::Normal);
 
 		/** Check if the server process is still running. */
 		virtual bool IsRunning() const override final;
