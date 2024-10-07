@@ -337,7 +337,7 @@ TEST_CASE("Graph")
 	};
 }
 
-TEST_CASE("Benchmarks.PopOnAbort")
+TEST_CASE("Benchmarks.PopOnAbortHandler")
 {
 	constexpr unsigned Count = 16 * 128;
 
@@ -491,5 +491,46 @@ TEST_CASE("Benchmarks.PopOnAbort")
 			REQUIRE(!bHits[Index]);
 		}
 		REQUIRE(Count == AbortCounter);
+	};
+}
+
+TEST_CASE("Benchmarks.PopAllOnAbortHandlers")
+{
+	constexpr unsigned Count = 16 * 128;
+
+	BENCHMARK("Pop")
+	{
+		bool bHit = false;
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnAbortHandler(&bHit, [&] { bHit = true; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PopOnAbortHandler(&bHit);
+			}
+
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(!bHit);
+	};
+
+	BENCHMARK("PopAll")
+	{
+		bool bHit = false;
+		AutoRTFM::Testing::Abort([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnAbortHandler(&bHit, [&] { bHit = true; });
+			}
+
+			AutoRTFM::PopAllOnAbortHandlers(&bHit);
+			AutoRTFM::AbortTransaction();
+		});
+		REQUIRE(!bHit);
 	};
 }
