@@ -9,6 +9,11 @@
 
 class UGameFeatureData;
 
+struct FPluginDependencyDetails
+{
+	bool bFailIfNotFound = false;
+};
+
 // This class allows project-specific rules to be implemented for game feature plugins.
 // Create a subclass and choose it in Project Settings .. Game Features
 UCLASS()
@@ -47,7 +52,12 @@ public:
 	// Called to resolve plugin dependencies, will successfully return an empty string if a dependency is not a GFP.
 	// This may be called with file protocol for built-in plugins in some cases, even if a different protocol is used at runtime.
 	// returns The dependency URL or an error if the dependency could not be resolved
-	virtual TValueOrError<FString, FString> ResolvePluginDependency(const FString& PluginURL, const FString& DependencyName) const;
+	virtual TValueOrError<FString, FString> ResolvePluginDependency(const FString& PluginURL, const FString& DependencyName, FPluginDependencyDetails& OutDetails) const;
+	virtual TValueOrError<FString, FString> ResolvePluginDependency(const FString& PluginURL, const FString& DependencyName) const
+	{
+		FPluginDependencyDetails Details;
+		return ResolvePluginDependency(PluginURL, DependencyName, Details);
+	}
 
 	// Called to resolve install bundles for streaming asset dependencies
 	virtual TValueOrError<TArray<FName>, FString> GetStreamingAssetInstallBundles(FStringView PluginURL) const { return MakeValue(); }

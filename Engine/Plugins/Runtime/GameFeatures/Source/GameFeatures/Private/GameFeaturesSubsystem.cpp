@@ -3023,7 +3023,8 @@ bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FSt
 		for (const FGameFeaturePluginReferenceDetails& PluginDependency : Details.PluginDependencies)
 		{
 			const FString& DependencyName = PluginDependency.PluginName;
-			TValueOrError<FString, FString> DependencyURLInfo = GameSpecificPolicies->ResolvePluginDependency(PluginURL, DependencyName);
+			FPluginDependencyDetails DependencyDetails;
+			TValueOrError<FString, FString> DependencyURLInfo = GameSpecificPolicies->ResolvePluginDependency(PluginURL, DependencyName, DependencyDetails);
 			if (DependencyURLInfo.HasError())
 			{
 				FString ErrorMessage = FString::Printf(TEXT("Game feature plugin '%s' has unknown dependency '%s' [%s]."), *PluginFilename, *DependencyName, *DependencyURLInfo.GetError());
@@ -3031,10 +3032,18 @@ bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FSt
 
 				SetExplanationForNotMountingPlugin(PluginURL, ErrorMessage);
 
-				//Don't actually return false here as we want to still be able to progress in the case of 
-				//things like an editor plugin being included as a dependency in the client or a dynamic dependency that
-				//hasn't correctly loaded yet
-				continue;
+				if (DependencyDetails.bFailIfNotFound)
+				{
+					// This plugin is known to be a hard dependency so fail early before something harder to debug happens.
+					return false;
+				}
+				else
+				{
+					// Don't actually return false here as we want to still be able to progress in the case of 
+					// things like an editor plugin being included as a dependency in the client. We can't tell from just 
+					// the reference if a plugin is not enabled for this build target.
+					continue;
+				}
 			}
 
 			const FString& DependencyURL = DependencyURLInfo.GetValue();
