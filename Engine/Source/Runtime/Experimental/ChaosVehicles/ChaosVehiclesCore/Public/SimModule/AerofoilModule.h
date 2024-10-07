@@ -18,6 +18,21 @@ namespace Chaos
 		Elevator
 	};
 
+	struct CHAOSVEHICLESCORE_API FAerofoilOutputData
+		: public FSimOutputData
+		, public Chaos::TSimulationModuleTypeable<class FAerofoilSimModule, FAerofoilOutputData>
+	{
+		virtual FSimOutputData* MakeNewData() override { return FAerofoilOutputData::MakeNew(); }
+		static FSimOutputData* MakeNew() { return new FAerofoilOutputData(); }
+
+		virtual void FillOutputState(const ISimulationModuleBase* SimModule) override;
+		virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha) override;
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		virtual FString ToString() override;
+#endif
+	};
+
 	struct CHAOSVEHICLESCORE_API FAerofoilSettings
 	{
 		FAerofoilSettings()
@@ -52,6 +67,8 @@ namespace Chaos
 
 	class CHAOSVEHICLESCORE_API FAerofoilSimModule : public ISimulationModuleBase, public TSimModuleSettings<FAerofoilSettings>, public TSimulationModuleTypeable<FAerofoilSimModule>
 	{
+		friend FAerofoilOutputData;
+
 	public:
 		DEFINE_CHAOSSIMTYPENAME(FAerofoilSimModule);
 		FAerofoilSimModule(const FAerofoilSettings& Settings);
@@ -59,6 +76,11 @@ namespace Chaos
 		virtual ~FAerofoilSimModule() {}
 
 		virtual TSharedPtr<FModuleNetData> GenerateNetData(const int32 NodeArrayIndex) const override { return nullptr; }
+
+		virtual FSimOutputData* GenerateOutputData() const override
+		{
+			return FAerofoilOutputData::MakeNew();
+		}
 
 		virtual const FString GetDebugName() const { return TEXT("Aerofoil"); }
 

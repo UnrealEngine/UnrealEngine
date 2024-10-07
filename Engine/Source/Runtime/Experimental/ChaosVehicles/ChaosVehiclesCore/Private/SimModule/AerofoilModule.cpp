@@ -158,6 +158,45 @@ namespace Chaos
 
 	}
 
+
+	void FAerofoilOutputData::FillOutputState(const ISimulationModuleBase* SimModule)
+	{
+		check(SimModule->IsSimType<class FAerofoilSimModule>());
+
+		FSimOutputData::FillOutputState(SimModule);
+
+		if (const FAerofoilSimModule* Sim = static_cast<const FAerofoilSimModule*>(SimModule))
+		{
+			AnimFlags = EAnimationFlags::AnimateRotation;
+
+			switch (Sim->Setup().Type)
+			{
+			case EAerofoil::Wing:
+			case EAerofoil::Elevator:
+				AnimationRotOffset.Pitch = Sim->ControlSurfaceAngle * Sim->Setup().AnimationMagnitudeMultiplier;
+				break;
+
+			case EAerofoil::Rudder:
+				AnimationRotOffset.Yaw = Sim->ControlSurfaceAngle * Sim->Setup().AnimationMagnitudeMultiplier;
+				break;
+			}
+
+		}
+	}
+
+	void FAerofoilOutputData::Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha)
+	{
+		FSimOutputData::Lerp(InCurrent, InNext, Alpha);
+	}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	FString FAerofoilOutputData::ToString()
+	{
+		return  FString::Printf(TEXT("%s")
+			, *DebugString);
+	}
+#endif
+
 } // namespace Chaos
 
 #if VEHICLE_DEBUGGING_ENABLED
