@@ -9,10 +9,10 @@
 #include "AutoRTFM/AutoRTFM.h"
 #include "HAL/ThreadSafeCounter.h"
 #include "Containers/LockFreeList.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/GarbageCollectionGlobals.h"
 #include "UObject/UObjectBase.h"
-#include "Misc/TransactionallySafeScopeLock.h"
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 namespace Verse
@@ -1373,9 +1373,9 @@ public:
 
     SIZE_T GetAllocatedSize() const
     {
-		FTransactionallySafeScopeLock ObjListLock(&ObjObjectsCritical);
+		UE::TScopeLock ObjListLock(ObjObjectsCritical);
 #if THREADSAFE_UOBJECTS
-		FTransactionallySafeScopeLock ListenersLock(&UObjectDeleteListenersCritical);
+		UE::TScopeLock ListenersLock(UObjectDeleteListenersCritical);
 #endif
         return ObjObjects.GetAllocatedSize() + ObjAvailableList.GetAllocatedSize() + UObjectCreateListeners.GetAllocatedSize() + UObjectDeleteListeners.GetAllocatedSize();
     }
@@ -1383,7 +1383,7 @@ public:
 	SIZE_T GetDeleteListenersAllocatedSize(int32* OutNumListeners = nullptr) const
 	{
 #if THREADSAFE_UOBJECTS
-		FTransactionallySafeScopeLock ListenersLock(&UObjectDeleteListenersCritical);
+		UE::TScopeLock ListenersLock(UObjectDeleteListenersCritical);
 #endif
 		SIZE_T AllocatedSize = 0;
 		for (FUObjectDeleteListener* Listener : UObjectDeleteListeners)
