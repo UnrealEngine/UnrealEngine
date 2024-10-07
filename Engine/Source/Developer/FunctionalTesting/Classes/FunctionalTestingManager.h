@@ -18,13 +18,6 @@ namespace FFunctionalTesting
 	extern const TCHAR* ReproStringParamsSeparator;
 }
 
-#if WITH_EDITOR
-namespace UE::Private 
-{
-	class FTickEditorTest;
-}
-#endif
-
 UCLASS(BlueprintType, MinimalAPI)
 class UFunctionalTestingManager : public UBlueprintFunctionLibrary
 {
@@ -56,6 +49,8 @@ class UFunctionalTestingManager : public UBlueprintFunctionLibrary
 	bool IsFinished() const { return bFinished; }
 	bool IsLooped() const { return bLooped; }
 	void SetLooped(const bool bNewLooped) { bLooped = bNewLooped; }
+
+	void TickMe(float DeltaTime);
 	
 protected:
 	static UFunctionalTestingManager* GetManager(UObject* WorldContext);
@@ -89,11 +84,6 @@ protected:
 	TArray<FString> TestReproStrings;
 
 private:
-
-#if WITH_EDITOR
-	TUniquePtr<UE::Private::FTickEditorTest> EditorTick;
-#endif
-
 	FTimerHandle TriggerFirstValidTestTimerHandle;
 };
 

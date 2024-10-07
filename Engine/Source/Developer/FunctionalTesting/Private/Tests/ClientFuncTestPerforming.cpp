@@ -11,10 +11,6 @@
 #include "FunctionalTestBase.h"
 #include "FunctionalTest.h"
 #include "FunctionalTestingHelper.h"
-#if WITH_EDITOR
-#include "Tests/AutomationEditorCommon.h"
-#include "Editor/EditorEngine.h"
-#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -176,40 +172,7 @@ void FClientFunctionalTestingMapsEditor::GetTests(TArray<FString>& OutBeautified
 
 bool FClientFunctionalTestingMapsEditor::RunTest(const FString& Parameters)
 {
-#if WITH_EDITOR
-	extern UNREALED_API UEditorEngine* GEditor;
-	FString MapObjectPath, MapPackageName, MapTestName;
-	ParseTestMapInfo(Parameters, MapObjectPath, MapPackageName, MapTestName);
-	
-	IFunctionalTestingModule::Get().MarkPendingActivation();
-
-	// Always reset these, even though tests should do the same
-	SetLogErrorAndWarningHandlingToDefault();
-
-	AddCommand(new FFunctionLatentCommand([MapTestName] {
-		TRACE_BOOKMARK(TEXT("%s ProfileBegin"), *MapTestName);
-		return true;
-	}));
-
-	AddCommand(new FOpenEditorForAssetCommand(MapPackageName));
-	AddCommand(new FFunctionLatentCommand([]() {
-		// wait for editor world
-		return GEditor->GetEditorWorldContext().World() != nullptr;
-	}));
-	
-	// run the test:
-	ADD_LATENT_AUTOMATION_COMMAND(FStartFTestOnMap(MapTestName));
-
-	// Teardown
-	AddCommand(new FFunctionLatentCommand([MapTestName] {
-		TRACE_BOOKMARK(TEXT("%s ProfileEnd"), *MapTestName);
-		return true;
-	}));
-
-	return true;
-#else
-	return false;
-#endif
+	return FClientFunctionalTestingMapsBase::RunTest(Parameters);
 }
 
 #undef LOCTEXT_NAMESPACE

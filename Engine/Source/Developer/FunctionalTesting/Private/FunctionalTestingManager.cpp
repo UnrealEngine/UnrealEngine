@@ -10,11 +10,17 @@
 #include "Engine/Engine.h"
 #include "Misc/RuntimeErrors.h"
 #include "GameFramework/PlayerController.h"
-#if WITH_EDITOR
-#include "TickableEditorObject.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FunctionalTestingManager)
+
+#if WITH_EDITOR
+
+//----------------------------------------------------------------------//
+// 6/25 @todo these will be removed once marge from main comes
+class UFactory;
+//----------------------------------------------------------------------//
+
+#endif
 
 namespace FFunctionalTesting
 {
@@ -22,44 +28,38 @@ namespace FFunctionalTesting
 	const TCHAR* ReproStringParamsSeparator = TEXT("#");
 }
 
-#if WITH_EDITOR
-namespace UE::Private
-{
 
-class FTickEditorTest final : public FTickableEditorObject
-{
-public:
-	FTickEditorTest(TObjectPtr<AFunctionalTest> InActor)
-		: FTickableEditorObject()
-		, Actor(InActor)
-	{
-	}
+//struct FFuncTestingTickHelper : FTickableGameObject
+//{
+//	class UFunctionalTestingManager* Manager;
+//
+//	FFuncTestingTickHelper() : Manager(NULL) {}
+//	virtual void Tick(float DeltaTime);
+//	virtual bool IsTickable() const { return Owner && !((AActor*)Owner)->IsPendingKillPending(); }
+//	virtual bool IsTickableInEditor() const { return true; }
+//	virtual TStatId GetStatId() const ;
+//};
+//
+////----------------------------------------------------------------------//
+//// 
+////----------------------------------------------------------------------//
+//void FFuncTestingTickHelper::Tick(float DeltaTime)
+//{
+//	if (IsValid(Manager))
+//	{
+//		Manager->TickMe(DeltaTime);
+//	}
+//}
+//
+//TStatId FFuncTestingTickHelper::GetStatId() const 
+//{
+//	RETURN_QUICK_DECLARE_CYCLE_STAT(FRecastTickHelper, STATGROUP_Tickables);
+//}
 
-private:
-	virtual void Tick( float DeltaTime ) override;
-	virtual ETickableTickType GetTickableTickType() const override 
-	{ 
-		return ETickableTickType::Always; 
-	}
-	virtual TStatId GetStatId() const override
-	{
-		RETURN_QUICK_DECLARE_CYCLE_STAT(FTickEditorTest, STATGROUP_Tickables);
-	}
+//----------------------------------------------------------------------//
+// 
+//----------------------------------------------------------------------//
 
-	TStrongObjectPtr<AFunctionalTest> Actor;
-};
-
-void FTickEditorTest::Tick(float DeltaTime)
-{
-	const TGuardValue ScriptExecutionGuard(GAllowActorScriptExecutionInEditor, true);
-	if(Actor)
-	{
-		Actor->Tick(DeltaTime);
-	}
-}
-
-}
-#endif
 
 UFunctionalTestingManager::UFunctionalTestingManager( const FObjectInitializer& ObjectInitializer )
 	: Super(ObjectInitializer)
@@ -165,15 +165,11 @@ void UFunctionalTestingManager::TriggerFirstValidTest()
 	check(World);
 	bIsRunning = true;
 
-	bool bIsWorldInitialized =
-		(World->AreActorsInitialized() &&
+	const bool bIsWorldInitialized =
+		World->AreActorsInitialized() &&
 		(!World->GetWorldSettings()->IsNavigationSystemEnabled() || !UNavigationSystemV1::IsNavigationBeingBuilt(World)) &&
-		(World->GetNumPlayerControllers() != 0) && World->GetFirstPlayerController()->GetPawnOrSpectator() != nullptr);
-#if WITH_EDITOR
-	// editor world doesn't need to wait for navigation, controllers, pawns, or actor initialization:
-	bIsWorldInitialized |= World->WorldType == EWorldType::Editor;
-#endif
-	
+		(World->GetNumPlayerControllers() != 0) && World->GetFirstPlayerController()->GetPawnOrSpectator() != nullptr;
+
 	if (bInitialDelayApplied == true && bIsWorldInitialized)
 	{
 		bIsRunning = RunFirstValidTest();
@@ -198,11 +194,8 @@ UFunctionalTestingManager* UFunctionalTestingManager::GetManager(UObject* WorldC
 	{
 		if (UWorld* World = GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::LogAndReturnNull))
 		{
-			if (World->WorldType == EWorldType::PIE || World->WorldType == EWorldType::Game
-				#if WITH_EDITOR
-				|| World->WorldType == EWorldType::Editor
-				#endif
-				)
+			// Only add functional test managers for the PIE and Game Worlds.
+			if (World->WorldType == EWorldType::PIE || World->WorldType == EWorldType::Game)
 			{
 				Manager = NewObject<UFunctionalTestingManager>(World);
 				IFunctionalTestingModule::Get().SetManager(Manager);
@@ -254,10 +247,6 @@ void UFunctionalTestingManager::OnTestDone(AFunctionalTest* FTest)
 
 void UFunctionalTestingManager::NotifyTestDone(AFunctionalTest* FTest)
 {
-#if WITH_EDITOR
-	EditorTick.Reset();
-#endif
-
 	if (FTest->OnWantsReRunCheck() == false && FTest->WantsToRunAgain() == false)
 	{
 		//We can also do named reruns. These are lower priority than those triggered above.
@@ -310,9 +299,6 @@ void UFunctionalTestingManager::AllTestsDone()
 	{
 		OnTestsComplete.Broadcast();
 		bFinished = true;
-		#if WITH_EDITOR
-		EditorTick.Reset();
-		#endif
 		IFunctionalTestingModule::Get().SetManager(nullptr);
 		RemoveFromRoot();
 	}
@@ -368,16 +354,6 @@ bool UFunctionalTestingManager::RunFirstValidTest()
 				TestToRun->TestFinishedObserver = TestFinishedObserver;
 				if (TestToRun->RunTest(TestParams))
 				{
-					#if WITH_EDITOR
-					if(!World->HasBegunPlay() && World->WorldType == EWorldType::Editor)
-					{
-						EditorTick = MakeUnique<UE::Private::FTickEditorTest>(TestToRun);
-					}
-					else
-					{
-						EditorTick.Reset();
-					}
-					#endif
 					bTestSuccessfullyTriggered = true;
 					break;
 				}
@@ -436,6 +412,11 @@ bool UFunctionalTestingManager::RunFirstValidTest()
 	}
 
 	return bTestSuccessfullyTriggered;
+}
+
+void UFunctionalTestingManager::TickMe(float DeltaTime)
+{
+		
 }
 
 void UFunctionalTestingManager::SetReproString(FString ReproString)
