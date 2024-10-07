@@ -175,6 +175,8 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 			{
 				UWorldPartitionRuntimeCell* RuntimeCell = RuntimeCells.Emplace_GetRef(CreateRuntimeCellFromCellDesc(CellDescInstance, StreamingPolicy->GetRuntimeCellClass(), UWorldPartitionRuntimeCellDataHashSet::StaticClass()));
 				RuntimeCell->SetIsAlwaysLoaded(bIsCellAlwaysLoaded);
+				RuntimeCell->SetIsSpatiallyLoaded(CellDescInstance.bIsSpatiallyLoaded);
+
 				PopulateRuntimeCell(RuntimeCell, CellActorInstances, OutPackagesToGenerate);
 
 				UWorldPartitionRuntimeCellDataHashSet* RuntimeCellData = CastChecked<UWorldPartitionRuntimeCellDataHashSet>(RuntimeCell->RuntimeCellData);
@@ -257,9 +259,24 @@ void UWorldPartitionRuntimeHashSet::DumpStateLog(FHierarchicalLogArchive& Ar) co
 	Ar.Printf(TEXT("----------------------------------------------------------------------------------------------------------------"));
 
 	TArray<const UWorldPartitionRuntimeCell*> StreamingCells;
-	ForEachStreamingCells([&StreamingCells](const UWorldPartitionRuntimeCell* StreamingCell) { if (!StreamingCell->IsAlwaysLoaded()) { StreamingCells.Add(StreamingCell); } return true; });
+	ForEachStreamingCells([&StreamingCells](const UWorldPartitionRuntimeCell* StreamingCell)
+	{
+		if (!StreamingCell->IsAlwaysLoaded() || !IsRunningCookCommandlet())
+		{
+			StreamingCells.Add(StreamingCell);
+		}
+		return true;
+	});
 				
-	StreamingCells.Sort([this](const UWorldPartitionRuntimeCell& A, const UWorldPartitionRuntimeCell& B) { return A.GetFName().LexicalLess(B.GetFName()); });
+	StreamingCells.Sort([this](const UWorldPartitionRuntimeCell& A, const UWorldPartitionRuntimeCell& B)
+	{
+		if (A.IsAlwaysLoaded() ==  B.IsAlwaysLoaded())
+		{
+			return A.GetFName().LexicalLess(B.GetFName());
+		}
+
+		return A.IsAlwaysLoaded() > B.IsAlwaysLoaded();
+	});
 
 	for (const UWorldPartitionRuntimeCell* StreamingCell : StreamingCells)
 	{

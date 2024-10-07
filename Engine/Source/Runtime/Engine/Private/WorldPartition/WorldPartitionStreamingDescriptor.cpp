@@ -65,6 +65,7 @@ void FStreamingDescriptor::FStreamingActor::DumpStateLog(FHierarchicalLogArchive
 void FStreamingDescriptor::FStreamingCell::DumpStateLog(FHierarchicalLogArchive& Ar)
 {
 	Ar.Printf(TEXT("          Bounds: %s"), *Bounds.ToString());
+	Ar.Printf(TEXT("   Always Loaded: %s"), bIsAlwaysLoaded ? TEXT("1" : TEXT("0")));
 	Ar.Printf(TEXT("Spatially Loaded: %s"), bIsSpatiallyLoaded ? TEXT("1" : TEXT("0")));
 
 	if (DataLayers.Num())
@@ -143,7 +144,8 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 				FStreamingDescriptor::FStreamingGrid& StreamingGrid = StreamingGrids.FindChecked(CellDataSpatialHash->GridName);
 				FStreamingDescriptor::FStreamingCell& StreamingCell = *new(StreamingGrid.StreamingCells) FStreamingDescriptor::FStreamingCell;
 				StreamingCell.Bounds = Cell->GetCellBounds();
-				StreamingCell.bIsSpatiallyLoaded = !Cell->IsAlwaysLoaded();
+				StreamingCell.bIsAlwaysLoaded = Cell->IsAlwaysLoaded();
+				StreamingCell.bIsSpatiallyLoaded = Cell->IsSpatiallyLoaded();
 				StreamingCell.CellPackage = Cell->GetLevelPackageName();
 
 				StreamingCell.DataLayers = Cell->GetDataLayers();
@@ -226,7 +228,8 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 						FStreamingDescriptor::FStreamingCell& StreamingCell = *new(StreamingGrid.StreamingCells) FStreamingDescriptor::FStreamingCell;
 
 						StreamingCell.Bounds = Cell->GetCellBounds();
-						StreamingCell.bIsSpatiallyLoaded = !Cell->IsAlwaysLoaded();
+						StreamingCell.bIsAlwaysLoaded = Cell->IsAlwaysLoaded();
+						StreamingCell.bIsSpatiallyLoaded = Cell->IsSpatiallyLoaded();
 						StreamingCell.DataLayers = Cell->GetDataLayers();
 						StreamingCell.CellPackage = FName(Cell->GetName());
 

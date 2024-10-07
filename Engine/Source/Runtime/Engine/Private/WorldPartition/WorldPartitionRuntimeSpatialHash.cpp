@@ -263,14 +263,22 @@ void FSpatialHashStreamingGrid::DumpStateLog(FHierarchicalLogArchive& Ar) const
 			{
 				for (const TObjectPtr<UWorldPartitionRuntimeCell>& Cell : LayerCell.GridCells)
 				{
-					if (!Cell->IsAlwaysLoaded())
+					if (!Cell->IsAlwaysLoaded() || !IsRunningCookCommandlet())
 					{
 						Cells.Add(Cell);
 					}
 				}
 			}
 
-			Cells.Sort([this](const UWorldPartitionRuntimeCell& A, const UWorldPartitionRuntimeCell& B) { return A.GetFName().LexicalLess(B.GetFName()); });
+			Cells.Sort([this](const UWorldPartitionRuntimeCell& A, const UWorldPartitionRuntimeCell& B)
+			{
+				if (A.IsAlwaysLoaded() ==  B.IsAlwaysLoaded())
+				{
+					return A.GetFName().LexicalLess(B.GetFName());
+				}
+
+				return A.IsAlwaysLoaded() > B.IsAlwaysLoaded();
+			});
 
 			for (UWorldPartitionRuntimeCell* Cell : Cells)
 			{
@@ -1596,7 +1604,8 @@ bool UWorldPartitionRuntimeSpatialHash::CreateStreamingGrid(const FSpatialHashRu
 			for (const FSquare2DGridHelper::FGridLevel::FGridCellDataChunk& GridCellDataChunk : TempCell.GetDataChunks())
 			{
 				// Cell cannot be treated as always loaded if it has data layers
-				const bool bIsCellAlwaysLoaded = (&TempCell == &PartitionedActors.GetAlwaysLoadedCell()) && !GridCellDataChunk.HasDataLayers() && !GridCellDataChunk.GetContentBundleID().IsValid();
+				const bool bIsCellSpatiallyLoaded = &TempCell != &PartitionedActors.GetAlwaysLoadedCell();
+				const bool bIsCellAlwaysLoaded = !bIsCellSpatiallyLoaded && !GridCellDataChunk.HasDataLayers() && !GridCellDataChunk.GetContentBundleID().IsValid();				
 				
 				TArray<IStreamingGenerationContext::FActorInstance> FilteredActors;
 				if (PopulateCellActorInstances(GridCellDataChunk.GetActorSetInstances(), bIsMainWorldPartition, bIsCellAlwaysLoaded, FilteredActors))
@@ -1615,6 +1624,7 @@ bool UWorldPartitionRuntimeSpatialHash::CreateStreamingGrid(const FSpatialHashRu
 					const bool bIsHLOD = RuntimeGrid.HLODLayer ? true : false;
 					const bool bBlockOnSlowStreaming = ResolveBlockOnSlowStreamingForCell(CurrentStreamingGrid.bBlockOnSlowStreaming, bIsHLOD, DataLayers);
 					StreamingCell->SetIsAlwaysLoaded(bIsCellAlwaysLoaded);
+					StreamingCell->SetIsSpatiallyLoaded(bIsCellSpatiallyLoaded);
 					StreamingCell->SetDataLayers(DataLayers);
 					StreamingCell->SetContentBundleUID(GridCellDataChunk.GetContentBundleID());
 					StreamingCell->SetClientOnlyVisible(CurrentStreamingGrid.bClientOnlyVisible || bAreClientOnlyDataLayers);

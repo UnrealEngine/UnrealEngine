@@ -289,7 +289,9 @@ void UWorldPartitionRuntimeLevelStreamingCell::SetIsAlwaysLoaded(bool bInIsAlway
 #if WITH_EDITOR
 void UWorldPartitionRuntimeLevelStreamingCell::AddActorToCell(const FStreamingGenerationActorDescView& ActorDescView)
 {
-	check(!ActorDescView.GetActorIsEditorOnly());
+	// Non-spatially loaded actors coming from level instances are not moved into the persistent level in PIE but rather placed into an always loaded cell,
+	// because that would imply loading them through an instancing context.
+	check(!ActorDescView.GetActorIsEditorOnly() || ActorDescView.GetActorIsNonPIEEditorOnly());
 
 	const UActorDescContainerInstance* ContainerInstance = ActorDescView.GetContainerInstance();
 	check(ContainerInstance);

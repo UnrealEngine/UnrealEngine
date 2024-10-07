@@ -47,6 +47,9 @@ namespace UE::Private::WorldPartition
 			/** The cell bounds, not necessarily the same size for all cells */
 			FBox Bounds;
 
+			/** If this cell is always loaded or not */
+			bool bIsAlwaysLoaded;
+
 			/** If this cell is spatially loaded or not */
 			bool bIsSpatiallyLoaded;
 
