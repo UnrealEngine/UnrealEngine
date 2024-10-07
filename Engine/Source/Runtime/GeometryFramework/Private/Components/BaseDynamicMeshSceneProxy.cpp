@@ -223,19 +223,26 @@ void FBaseDynamicMeshSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 	FMaterialRenderProxy* WireframeMaterialProxy = nullptr;
 	if (bWireframe)
 	{
-		UMaterialInterface* WireframeMaterial = UBaseDynamicMeshComponent::GetDefaultWireframeMaterial_RenderThread();
-		if (WireframeMaterial != nullptr)
+		if(ParentBaseComponent->HasOverrideWireframeRenderMaterial())
 		{
-			FLinearColor UseWireframeColor = (bProxyIsSelected && (bWantWireframeOnShaded == false || bIsWireframeViewMode))  ?
-				GEngine->GetSelectedMaterialColor() : ParentBaseComponent->WireframeColor;
-			FColoredMaterialRenderProxy* WireframeMaterialInstance = new FColoredMaterialRenderProxy(
-				WireframeMaterial->GetRenderProxy(), UseWireframeColor);
-			Collector.RegisterOneFrameMaterialProxy(WireframeMaterialInstance);
-			WireframeMaterialProxy = WireframeMaterialInstance;
+			WireframeMaterialProxy = ParentBaseComponent->GetOverrideWireframeRenderMaterial()->GetRenderProxy();
 		}
 		else
 		{
-			bWireframe = false;
+			UMaterialInterface* WireframeMaterial = UBaseDynamicMeshComponent::GetDefaultWireframeMaterial_RenderThread();
+			if (WireframeMaterial != nullptr)
+			{
+				FLinearColor UseWireframeColor = (bProxyIsSelected && (bWantWireframeOnShaded == false || bIsWireframeViewMode))  ?
+					GEngine->GetSelectedMaterialColor() : ParentBaseComponent->WireframeColor;
+				FColoredMaterialRenderProxy* WireframeMaterialInstance = new FColoredMaterialRenderProxy(
+					WireframeMaterial->GetRenderProxy(), UseWireframeColor);
+				Collector.RegisterOneFrameMaterialProxy(WireframeMaterialInstance);
+				WireframeMaterialProxy = WireframeMaterialInstance;
+			}
+			else
+			{
+				bWireframe = false;
+			}
 		}
 	}
 
@@ -326,7 +333,9 @@ void FBaseDynamicMeshSceneProxy::GetDynamicMeshElements(const TArray<const FScen
 						{
 							DrawBatch(Collector, *BufferSet, BufferSet->SecondaryIndexBuffer, UseSecondaryMaterialProxy, /*bWireframe*/false, DepthPriority, ViewIndex, DynamicPrimitiveUniformBuffer);
 						}
-						DrawBatch(Collector, *BufferSet, BufferSet->SecondaryIndexBuffer, UseSecondaryMaterialProxy, /*bWireframe*/true, DepthPriority, ViewIndex, DynamicPrimitiveUniformBuffer);
+						FMaterialRenderProxy* UseSecondaryMaterialProxyWireFrame = ParentBaseComponent->HasOverrideSecondaryWireframeRenderMaterial() ? 
+							ParentBaseComponent->GetOverrideSecondaryWireframeRenderMaterial()->GetRenderProxy() : UseSecondaryMaterialProxy;
+						DrawBatch(Collector, *BufferSet, BufferSet->SecondaryIndexBuffer, UseSecondaryMaterialProxyWireFrame, /*bWireframe*/true, DepthPriority, ViewIndex, DynamicPrimitiveUniformBuffer);
 					}
 					else
 					{

@@ -97,7 +97,41 @@ void UBaseDynamicMeshComponent::ClearSecondaryRenderMaterial()
 	}
 }
 
+void UBaseDynamicMeshComponent::SetOverrideWireframeRenderMaterial(UMaterialInterface* Material)
+{
+	if (WireframeMaterialOverride != Material)
+	{
+		WireframeMaterialOverride = Material;
+		NotifyMaterialSetUpdated();
+	}
+}
 
+void UBaseDynamicMeshComponent::ClearOverrideWireframeRenderMaterial()
+{
+	if (WireframeMaterialOverride != nullptr)
+	{
+		WireframeMaterialOverride = nullptr;
+		NotifyMaterialSetUpdated();
+	}
+}
+
+void UBaseDynamicMeshComponent::SetOverrideSecondaryWireframeRenderMaterial(UMaterialInterface* Material)
+{
+	if (SecondaryWireframeMaterialOverride != Material)
+	{
+		SecondaryWireframeMaterialOverride = Material;
+		NotifyMaterialSetUpdated();
+	}
+}
+
+void UBaseDynamicMeshComponent::ClearOverrideSecondaryWireframeRenderMaterial()
+{
+	if (SecondaryWireframeMaterialOverride != nullptr)
+	{
+		SecondaryWireframeMaterialOverride = nullptr;
+		NotifyMaterialSetUpdated();
+	}
+}
 
 void UBaseDynamicMeshComponent::SetSecondaryBuffersVisibility(bool bSecondaryVisibility)
 {

@@ -488,6 +488,80 @@ protected:
 	bool bDrawSecondaryBuffers = true;
 
 
+	//===============================================================================================================
+	// Wireframe Material Override Support : Allow to override default wireframe material
+	// 
+public:
+	/**
+	 * Set an active wireframe override render Material 
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
+	GEOMETRYFRAMEWORK_API virtual void SetOverrideWireframeRenderMaterial(UMaterialInterface* Material);
+
+	/**
+	 * Clear any active wireframe override render material
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
+	GEOMETRYFRAMEWORK_API virtual void ClearOverrideWireframeRenderMaterial();
+
+	/**
+	 * @return true if a active wireframe override render material is set
+	 */
+	virtual bool HasOverrideWireframeRenderMaterial() const
+	{
+		return WireframeMaterialOverride != nullptr;
+	}
+
+	/**
+	 * @return active wireframe override render material
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
+	virtual UMaterialInterface* GetOverrideWireframeRenderMaterial() const
+	{
+		return WireframeMaterialOverride;
+	}
+
+protected:
+	UPROPERTY();
+	TObjectPtr<UMaterialInterface> WireframeMaterialOverride = nullptr;
+
+
+	//===============================================================================================================
+	// Wireframe Material Secondary Override Support : Allow to override default secondary wireframe material
+	// 
+public:
+	/**
+	 * Set an active secondary wireframe override render material 
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
+	GEOMETRYFRAMEWORK_API virtual void SetOverrideSecondaryWireframeRenderMaterial(UMaterialInterface* Material);
+
+	/**
+	 * Clear any active secondary wireframe override render material
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
+	GEOMETRYFRAMEWORK_API virtual void ClearOverrideSecondaryWireframeRenderMaterial();
+
+	/**
+	 * @return true if a active secondary wireframe override render material is set
+	 */
+	virtual bool HasOverrideSecondaryWireframeRenderMaterial() const
+	{
+		return SecondaryWireframeMaterialOverride != nullptr;
+	}
+
+	/**
+	 * @return active secondary wireframe override render material
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Dynamic Mesh Component")
+	virtual UMaterialInterface* GetOverrideSecondaryWireframeRenderMaterial() const
+	{
+		return SecondaryWireframeMaterialOverride;
+	}
+
+protected:
+	UPROPERTY();
+	TObjectPtr<UMaterialInterface> SecondaryWireframeMaterialOverride = nullptr;
 
 
 	//===============================================================================================================

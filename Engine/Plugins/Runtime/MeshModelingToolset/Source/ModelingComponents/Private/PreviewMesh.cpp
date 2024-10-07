@@ -167,7 +167,29 @@ void UPreviewMesh::ClearSecondaryRenderMaterial()
 	return DynamicMeshComponent->ClearSecondaryRenderMaterial();
 }
 
+void UPreviewMesh::SetOverrideWireframeRenderMaterial(UMaterialInterface* Material)
+{
+	check(DynamicMeshComponent);
+	return DynamicMeshComponent->SetOverrideWireframeRenderMaterial(Material);
+}
 
+void UPreviewMesh::ClearOverrideWireframeRenderMaterial()
+{
+	check(DynamicMeshComponent);
+	return DynamicMeshComponent->ClearOverrideWireframeRenderMaterial();
+}
+
+void UPreviewMesh::SetOverrideSecondaryWireframeRenderMaterial(UMaterialInterface* Material)
+{
+	check(DynamicMeshComponent);
+	return DynamicMeshComponent->SetOverrideSecondaryWireframeRenderMaterial(Material);
+}
+
+void UPreviewMesh::ClearOverrideSecondaryWireframeRenderMaterial()
+{
+	check(DynamicMeshComponent);
+	return DynamicMeshComponent->ClearOverrideSecondaryWireframeRenderMaterial();
+}
 
 void UPreviewMesh::EnableSecondaryTriangleBuffers(TUniqueFunction<bool(const FDynamicMesh3*, int32)> TriangleFilterFunc)
 {

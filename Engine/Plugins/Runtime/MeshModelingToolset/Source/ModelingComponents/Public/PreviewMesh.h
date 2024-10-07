@@ -157,6 +157,25 @@ public:
 	 */
 	void ClearSecondaryRenderMaterial();
 
+	/**
+	 * Set a override wireframe material for the preview mesh. This material will be applied when wireframe is enabled.
+	 */
+	void SetOverrideWireframeRenderMaterial(UMaterialInterface* Material);
+
+	/**
+	 * Clear the wireframe override material for the preview mesh.
+	 */
+	void ClearOverrideWireframeRenderMaterial();
+
+	/**
+	 * Set an override secondary wireframe material for the preview mesh. This material will be applied to seccondary triangle buffer when wireframe is enabled.
+	 */
+	void SetOverrideSecondaryWireframeRenderMaterial(UMaterialInterface* Material);
+
+	/**
+	 * Clear the wireframe override material for the preview mesh.
+	 */
+	void ClearOverrideSecondaryWireframeRenderMaterial();
 
 	/**
 	 * Enable secondary triangle buffers. The Secondary material will be applied to any triangles that pass TriangleFilterFunc.
