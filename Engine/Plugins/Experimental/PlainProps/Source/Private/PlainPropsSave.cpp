@@ -465,7 +465,7 @@ static bool DiffItem(const uint8* A, const uint8* B, const FSaveContext& Ctx, FR
 
 	if (Binding.IsLeafBinding())
 	{
-		return !!Binding.AsLeafBinding().DiffLeaves(A, B);
+		return Binding.AsLeafBinding().DiffLeaves(A, B);
 	}
 
 	const IItemRangeBinding& ItemBinding = Binding.AsItemBinding();

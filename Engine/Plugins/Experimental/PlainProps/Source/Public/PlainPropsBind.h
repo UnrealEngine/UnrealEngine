@@ -466,6 +466,7 @@ struct FSaveRangeContext
 
 struct alignas(16) IItemRangeBinding
 {
+	// Try living without virtual destructor and trivially destructible members
 	virtual void ReadItems(FSaveRangeContext& Ctx) const = 0;
 	virtual void MakeItems(FLoadRangeContext& Ctx) const = 0;
 };
@@ -479,7 +480,7 @@ class FLeafRangeAllocator
 	FBuiltRange*				Range = nullptr;
 	const FUnpackedLeafType		Expected;
 
-	void* Allocate(FUnpackedLeafType Type, uint64 Num);
+	PLAINPROPS_API void* Allocate(uint64 Num, SIZE_T LeafSize);
 
 public:
 	FLeafRangeAllocator(FScratchAllocator& InScratch, FUnpackedLeafType InExpected) : Scratch(InScratch), Expected(InExpected) {}
@@ -488,39 +489,77 @@ public:
 	T* AllocateRange(SizeType Num)
 	{
 		check(ReflectArithmetic<T> == Expected);
-		return Num ? static_cast<T*>(Allocate(ReflectArithmetic<T>, IntCastChecked<uint64>(Num))) : nullptr;
+		return Num ? static_cast<T*>(Allocate(static_cast<uint64>(Num), sizeof(T))) : nullptr;
+	}
+
+	template<typename SizeType>
+	void* AllocateNonEmptyRange(SizeType Num, ELeafWidth Width)
+	{
+		check(Num > 0);
+		check(Width == Expected.Width);
+		return Allocate(static_cast<uint64>(Num), SizeOf(Width));
 	}
 
 	FBuiltRange* GetAllocatedRange() { return Range; }
 };
 
+// Hides internal representation to enable future format changes, 
+// e.g. store zeroes or 1.0f in some compact fashion or var int encodings
 class FLeafRangeLoadView
 {
 	const void*				Data;
-	uint64					Num;
+	uint64					NumItems;
 	FUnpackedLeafType		Leaf;
+
+	static constexpr bool CopyCompatible(ELeafType Dst, ELeafType Src)
+	{
+		return Dst == Src || (Dst == ELeafType::IntU && (Src == ELeafType::Hex || Src == ELeafType::Enum));
+	}
 
 public:
 	FLeafRangeLoadView(const void* InData, uint64 InNum, FUnpackedLeafType InLeaf)
 	: Data(InData)
-	, Num(InNum)
+	, NumItems(InNum)
 	, Leaf(InLeaf)
 	{}
+
+	uint64 Num() const { return NumItems; }
 	
-	// The returned ranges hide the internal representations so we can change format in the future, 
-	// e.g. store zeroes or 1.0f in some compact fashion or even var int encodings
 	template<typename T>
 	auto As() const
 	{
 		check(Leaf == ReflectLeaf<T>);
-		return TRangeView<T>(static_cast<const T*>(Data), Num);
+		return TRangeView<T>(static_cast<const T*>(Data), NumItems);
 	}
 
 	template<>
 	auto As<bool>() const
 	{
 		check(Leaf.Type == ELeafType::Bool && Leaf.Width == ELeafWidth::B8);
-		return FBoolRangeView(static_cast<const uint8*>(Data), Num);
+		return FBoolRangeView(static_cast<const uint8*>(Data), NumItems);
+	}
+
+	template<ELeafType Type, ELeafWidth Width>
+	void Copy(void* Dst, uint64 NumBytes) const
+	{
+		check(Width == Leaf.Width && CopyCompatible(Type, Leaf.Type));
+		check(NumBytes == NumItems * SizeOf(Leaf.Width));
+		if (NumBytes)
+		{
+			FMemory::Memcpy(Dst, Data, NumBytes);
+		}
+	}
+
+	template<>
+	void Copy<ELeafType::Bool, ELeafWidth::B8>(void* Dst, uint64 NumBytes) const
+	{
+		check(Leaf == ReflectArithmetic<bool>);
+		check(NumBytes == NumItems);
+		bool* bOut = static_cast<bool*>(Dst);
+		for (bool b : As<bool>())
+		{
+			*bOut++ = b;
+		}	
 	}
 };
 
@@ -529,7 +568,13 @@ struct alignas(16) ILeafRangeBinding
 {
 	virtual void	SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const = 0;
 	virtual void	LoadLeaves(void* Range, FLeafRangeLoadView Leaves) const = 0;
-	virtual int64	DiffLeaves(const void* RangeA, const void* RangeB) const = 0;
+	virtual bool	DiffLeaves(const void* RangeA, const void* RangeB) const = 0;
+
+	template<typename SizeType>
+	static bool Diff(SizeType NumA, SizeType NumB, const void* A, const void* B, SIZE_T ItemSize)
+	{
+		return NumA != NumB || (NumA > 0 && FMemory::Memcmp(A, B, static_cast<uint64>(NumA) * ItemSize) != 0);
+	}
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

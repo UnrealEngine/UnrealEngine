@@ -4,6 +4,7 @@
 #include "Containers/PagedArray.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/DefinePrivateMemberPtr.h"
 #include "UObject/AnsiStrProperty.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/FieldPathProperty.h"
@@ -32,7 +33,6 @@ FCommonUObjectIds::FCommonUObjectIds(TIdIndexer<FName>& Names)
 , ScriptInterface(	Names.IndexStruct({CoreUObject, Names.MakeTypename("ScriptInterface")}))
 {}
 
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 FGlobals::FGlobals() 
@@ -44,6 +44,45 @@ FGlobals::FGlobals()
 {}
 
 FGlobals GUE;
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+static constexpr uint64 LeafMask =			CASTCLASS_FNumericProperty | CASTCLASS_FEnumProperty| CASTCLASS_FBoolProperty;
+static constexpr uint64 IntSMask =			CASTCLASS_FInt8Property | CASTCLASS_FInt16Property | CASTCLASS_FIntProperty | CASTCLASS_FInt64Property;
+static constexpr uint64 IntUMask =			CASTCLASS_FByteProperty | CASTCLASS_FUInt16Property | CASTCLASS_FUInt32Property | CASTCLASS_FUInt64Property;
+static constexpr uint64 ContainerMask =		CASTCLASS_FArrayProperty | CASTCLASS_FSetProperty| CASTCLASS_FMapProperty  | CASTCLASS_FOptionalProperty;
+static constexpr uint64 StructuralMask =	CASTCLASS_FStructProperty | CASTCLASS_FDelegateProperty | CASTCLASS_FMulticastDelegateProperty;
+static constexpr uint64 StringMask =		CASTCLASS_FStrProperty | CASTCLASS_FUtf8StrProperty | CASTCLASS_FAnsiStrProperty;
+static constexpr uint64 CommonStructMask =	CASTCLASS_FNameProperty | CASTCLASS_FTextProperty | CASTCLASS_FInterfaceProperty | CASTCLASS_FFieldPathProperty |
+											CASTCLASS_FObjectProperty | CASTCLASS_FWeakObjectProperty | CASTCLASS_FSoftObjectProperty | CASTCLASS_FLazyObjectProperty;
+
+static FStructSchemaId FlagsToCommonBindId(uint64 MaskedCastFlags)
+{
+	switch (MaskedCastFlags)
+	{
+		case CASTCLASS_FNameProperty:			return GUE.CommonIds.Name;
+		case CASTCLASS_FTextProperty:			return GUE.CommonIds.Text;
+		case CASTCLASS_FInterfaceProperty:		return GUE.CommonIds.ScriptInterface;
+		case CASTCLASS_FFieldPathProperty:		return GUE.CommonIds.FieldPath;
+		case CASTCLASS_FObjectProperty:			return GUE.CommonIds.ObjectPtr;
+		case CASTCLASS_FWeakObjectProperty:		return GUE.CommonIds.WeakObjectPtr;
+		case CASTCLASS_FSoftObjectProperty:		return GUE.CommonIds.SoftObjectPtr;
+		case CASTCLASS_FLazyObjectProperty:		return GUE.CommonIds.LazyObjectPtr;
+		default:								break; // error
+	}
+
+	check(MaskedCastFlags); // @pre violated
+	check((MaskedCastFlags & CommonStructMask) == MaskedCastFlags); // @pre violated
+	checkf(FMath::CountBits(MaskedCastFlags) == 1, TEXT("Masked CASTCLASS flags %llx match more than one common property type"), MaskedCastFlags);
+	check(false); // Mismatch between this function and BindAsStructMask
+	return {};
+}
+
+template<uint64 Mask>
+static bool HasAny(uint64 Flags)
+{
+	return (Mask & Flags) != 0;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -142,9 +181,276 @@ static FEnumSchemaId DeclareEnum(UEnum* Enum)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-struct FStaticArrayItemBinding : IItemRangeBinding
+// Helps cache array property range bindings
+struct FArrayPropertyInfo
 {
-	FStaticArrayItemBinding(uint32 InNum, uint32 InStride) : Num(InNum), Stride(InStride) {}
+	explicit FArrayPropertyInfo(FArrayProperty* Property)
+	: bFreezable(!!(Property->ArrayFlags & EArrayPropertyFlags::UsesMemoryImageAllocator))
+	, bDestructor(!(Property->Inner->PropertyFlags & (CPF_IsPlainOldData | CPF_NoDestructor)))
+	, bConstructor(!(Property->Inner->PropertyFlags & CPF_ZeroConstructor))
+	, ItemAlign(Property->Inner->GetMinAlignment())
+	, ItemSize(Property->Inner->GetElementSize())
+	{
+		check(ItemAlign == Property->Inner->GetMinAlignment()); // todo remove
+	}
+
+	union
+	{
+		struct
+		{
+			uint32	bFreezable : 1;
+			uint32	bDestructor : 1;	
+			uint32	bConstructor : 1;
+			uint32	ItemAlign : 29;
+		};
+		uint32		Int;
+	};
+	uint32			ItemSize;
+
+	bool			IsTrivial() const						{ return !bDestructor && !bConstructor; }
+	bool			operator==(FArrayPropertyInfo O) const	{ return Int == O.Int && ItemSize == O.ItemSize; }
+	friend uint32	GetTypeHash(FArrayPropertyInfo I)		{ return HashCombineFast(I.Int, I.ItemSize); };
+};
+static_assert(sizeof(FArrayPropertyInfo) == 8);
+
+// Cacheable FArrayProperty binding
+template<class ScriptArray>
+struct TTrivialArrayBinding : IItemRangeBinding
+{
+	TTrivialArrayBinding(FArrayPropertyInfo InFo) : Info(InFo) {}
+
+	FArrayPropertyInfo Info;
+
+	virtual void ReadItems(FSaveRangeContext& Ctx) const override
+	{
+		const ScriptArray& Array = Ctx.Request.GetRange<ScriptArray>();
+		Ctx.Items.SetAll({Array.GetData(), static_cast<uint64>(Array.Num())}, Info.ItemSize);
+	}
+
+	virtual void MakeItems(FLoadRangeContext& Ctx) const override
+	{
+		ScriptArray& Array = Ctx.Request.GetRange<ScriptArray>();
+
+		int32 NewNum = static_cast<int32>(Ctx.Request.NumTotal());
+		int32 Diff = NewNum - Array.Num();
+		if (Diff > 0)
+		{
+			Array.AddZeroed(Diff, Info.ItemSize, Info.ItemAlign);
+		}
+		else if (Diff < 0)
+		{
+			Array.Remove(NewNum, -Diff, Info.ItemSize, Info.ItemAlign);
+		}
+
+		Ctx.Items.Set(Array.GetData(), static_cast<uint64>(NewNum), Info.ItemSize);
+	}
+};
+
+// Temp hack. Long-term, try throwing away FProperty and implement Construct/DestroyValue replacement
+} // namespace PlainProps::UE
+UE_DEFINE_PRIVATE_MEMBER_PTR(void(void*) const, GInitPropertyValue, FProperty, InitializeValueInternal);
+UE_DEFINE_PRIVATE_MEMBER_PTR(void(void*) const, GDestroyPropertyValue, FProperty, DestroyValueInternal);
+namespace PlainProps::UE {
+
+// Currently can't extract constructor/destructor function pointers from FProperty, which
+// requires keeping FProperty* and prevents range binding reuse, @see AllocateArrayBinding()
+template<class ScriptArray>
+struct TNonTrivialArrayBinding : TTrivialArrayBinding<ScriptArray>
+{
+	using TTrivialArrayBinding<ScriptArray>::Info;
+
+	TNonTrivialArrayBinding(FArrayPropertyInfo InFo, FProperty* InNer)
+	: TTrivialArrayBinding<ScriptArray>(InFo)
+	, Inner(InNer)
+	{}
+
+	virtual void MakeItems(FLoadRangeContext& Ctx) const override
+	{
+		ScriptArray& Array = Ctx.Request.GetRange<ScriptArray>();
+
+		int32 NewNum = static_cast<int32>(Ctx.Request.NumTotal());
+		int32 Diff = NewNum - Array.Num();
+		if (Diff > 0)
+		{
+			int32 OldNum = Array.Add(Diff, Info.ItemSize, Info.ItemAlign);
+			ConstructItems(Diff, static_cast<uint8*>(Array.GetData()) + NumBytes(OldNum));
+		}
+		else if (Diff < 0)
+		{
+			DestructItems(-Diff, static_cast<uint8*>(Array.GetData()) + NumBytes(NewNum));
+			Array.Remove(NewNum, -Diff, Info.ItemSize, Info.ItemAlign);
+		}
+		
+		Ctx.Items.Set(Array.GetData(), static_cast<uint64>(NewNum), Info.ItemSize);
+	}
+
+	void ConstructItems(int32 Num, uint8* Items) const
+	{
+		if (Info.bConstructor)
+		{
+			for (uint8* It = Items, *End = Items + NumBytes(Num); It != End; It += Info.ItemSize)
+			{
+				((*Inner).*GInitPropertyValue)(It);
+			}
+		}
+		else
+		{
+			FMemory::Memzero(Items, NumBytes(Num));
+		}
+	}
+
+	void DestructItems(int32 Num, uint8* Items) const
+	{
+		if (Info.bDestructor)
+		{
+			for (uint8* It = Items, *End = Items + NumBytes(Num); It != End; It += Info.ItemSize)
+			{
+				((*Inner).*GDestroyPropertyValue)(It);
+			}
+		}
+	}
+
+	uint64 NumBytes(int32 NumItems) const
+	{
+		return static_cast<uint64>(NumItems) * Info.ItemSize;
+	}
+
+	FProperty* Inner;
+};
+
+template<ELeafType Type, ELeafWidth Width>
+struct TLeafArrayBinding : ILeafRangeBinding
+{
+	inline static constexpr SIZE_T LeafSize = SizeOf(Width);
+
+	virtual void SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const override
+	{
+		const FScriptArray& Array = *static_cast<const FScriptArray*>(Range);
+		if (int32 Num = Array.Num())
+		{
+			void* Dst = Out.AllocateNonEmptyRange(Num, Width);
+			FMemory::Memcpy(Dst, Array.GetData(), NumBytes(Num));
+		}
+	}
+
+	virtual void LoadLeaves(void* Range, FLeafRangeLoadView Leaves) const override
+	{
+		FScriptArray& Array = *static_cast<FScriptArray*>(Range);
+		Array.SetNumUninitialized(static_cast<int32>(Leaves.Num()), LeafSize, LeafSize);
+		Leaves.Copy<Type, Width>(Array.GetData(), NumBytes(Array.Num()));
+	}
+
+	virtual bool DiffLeaves(const void* RangeA, const void* RangeB) const override
+	{
+		const FScriptArray& A = *static_cast<const FScriptArray*>(RangeA);
+		const FScriptArray& B = *static_cast<const FScriptArray*>(RangeB);
+		return Diff(A.Num(), B.Num(), A.GetData(), B.GetData(), LeafSize);
+	}
+
+	inline constexpr uint64 NumBytes(int32 NumItems) const
+	{
+		return static_cast<uint64>(NumItems) * LeafSize;
+	}
+};
+
+// Reusable cache of FArrayProperty range bindings
+class FArrayPropertyBindings
+{
+	static constexpr ERangeSizeType SizeType = RangeSizeOf(FDefaultAllocator::SizeType{});
+	
+	const TLeafArrayBinding<ELeafType::Bool, ELeafWidth::B8>	Bool;
+	const TLeafArrayBinding<ELeafType::Float, ELeafWidth::B32>	Float;
+	const TLeafArrayBinding<ELeafType::Float, ELeafWidth::B64>	Double;
+	const TLeafArrayBinding<ELeafType::IntS, ELeafWidth::B8>	IntS8;
+	const TLeafArrayBinding<ELeafType::IntS, ELeafWidth::B16>	IntS16;
+	const TLeafArrayBinding<ELeafType::IntS, ELeafWidth::B32>	IntS32;
+	const TLeafArrayBinding<ELeafType::IntS, ELeafWidth::B64>	IntS64;
+	const TLeafArrayBinding<ELeafType::IntU, ELeafWidth::B8>	IntU8;
+	const TLeafArrayBinding<ELeafType::IntU, ELeafWidth::B16>	IntU16;
+	const TLeafArrayBinding<ELeafType::IntU, ELeafWidth::B32>	IntU32;
+	const TLeafArrayBinding<ELeafType::IntU, ELeafWidth::B64>	IntU64;
+	const FRangeBinding											Integers[2][4];
+
+	TMap<FArrayPropertyInfo, IItemRangeBinding*>				Others;
+
+public:
+	FArrayPropertyBindings()
+	: Integers{{FRangeBinding(IntU8, SizeType),	FRangeBinding(IntU16, SizeType), FRangeBinding(IntU32, SizeType), FRangeBinding(IntU64, SizeType)},
+			   {FRangeBinding(IntS8, SizeType),	FRangeBinding(IntS16, SizeType), FRangeBinding(IntS32, SizeType), FRangeBinding(IntS64, SizeType)}}
+	{}
+
+	~FArrayPropertyBindings()
+	{
+		for (TPair<FArrayPropertyInfo, IItemRangeBinding*>& Cached : Others)
+		{
+			FMemory::Free(Cached.Value);
+		}
+	}
+
+	FRangeBinding RangeBind(FArrayPropertyInfo Info, uint64 InnerCastFlags)
+	{
+		if (HasAny<LeafMask>(InnerCastFlags) && !Info.bFreezable)
+		{
+			uint32 SizeIdx = FMath::FloorLog2NonZero(Info.ItemSize);
+			check(SizeIdx < 4);
+
+			// Note that we throw away enum schema, only size not needed to load/save enums
+			if (HasAny<IntSMask | IntUMask | CASTCLASS_FEnumProperty>(InnerCastFlags))
+			{
+				return Integers[HasAny<IntSMask>(InnerCastFlags)][SizeIdx];
+			}
+			
+			check(HasAny<CASTCLASS_FFloatProperty | CASTCLASS_FDoubleProperty | CASTCLASS_FBoolProperty >(InnerCastFlags));
+			const ILeafRangeBinding& Binding = HasAny<CASTCLASS_FBoolProperty>(InnerCastFlags) 
+				? (HasAny<CASTCLASS_FFloatProperty>(InnerCastFlags) ? static_cast<const ILeafRangeBinding&>(Float) : Double) : Bool;
+			return FRangeBinding(Binding, SizeType);
+		}
+		else if (IItemRangeBinding** Cached = Others.Find(Info))
+		{
+			return FRangeBinding(**Cached, SizeType);
+		}
+		
+		IItemRangeBinding* New = Info.bFreezable	? CreateAndCache<FFreezableScriptArray>(Info)
+													: CreateAndCache<FScriptArray>(Info);
+		return FRangeBinding(*New, SizeType);
+	}
+
+	template<typename ScriptArray>
+	IItemRangeBinding* CreateAndCache(FArrayPropertyInfo Info)
+	{
+		static_assert(std::is_trivially_destructible_v<TTrivialArrayBinding<ScriptArray>>);
+		return Others.Emplace(Info, new TTrivialArrayBinding<ScriptArray>(Info));
+	}
+};
+	
+static FArrayPropertyBindings GCachedArrayBindings;
+
+template<typename ScriptArray>
+IItemRangeBinding* CreateAndLeak(FArrayPropertyInfo Info, FProperty* Inner)
+{
+	return new TNonTrivialArrayBinding<ScriptArray>(Info, Inner);
+}
+
+static FRangeBinding AllocateArrayBinding(FArrayProperty* Property)
+{
+	FProperty* Inner = Property->Inner;
+	FArrayPropertyInfo Info(Property);
+	if (Info.IsTrivial())
+	{
+		return GCachedArrayBindings.RangeBind(Info, Inner->GetCastFlags());
+	}
+
+	// Todo: Ownership / memory leak, try make non-trivial case cacheable by making FProperty ctor/dtor extractable
+	IItemRangeBinding* Out = Info.bFreezable	? CreateAndLeak<FFreezableScriptArray>(Info, Inner)
+												: CreateAndLeak<FScriptArray>(Info, Inner);
+	return FRangeBinding(*Out, ERangeSizeType::S32);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FStaticArrayBinding : IItemRangeBinding
+{
+	FStaticArrayBinding(uint32 InNum, uint32 InStride) : Num(InNum), Stride(InStride) {}
 
 	uint32 Num;
 	uint32 Stride;
@@ -154,41 +460,13 @@ struct FStaticArrayItemBinding : IItemRangeBinding
 		Ctx.Items.SetAll({Ctx.Request.Range, Num}, Stride);
 	}
 
-	virtual void MakeItems(FLoadRangeContext& Ctx) const override {}
+	virtual void MakeItems(FLoadRangeContext& Ctx) const override
+	{
+		Ctx.Items.Set(&Ctx.Request.GetRange<uint8>(), Num, Stride);
+	}
 };
 
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
-
-static constexpr uint64 CommonStructMask = 
-	CASTCLASS_FNameProperty | CASTCLASS_FTextProperty | CASTCLASS_FInterfaceProperty | CASTCLASS_FFieldPathProperty |
-	CASTCLASS_FObjectProperty | CASTCLASS_FWeakObjectProperty | CASTCLASS_FSoftObjectProperty | CASTCLASS_FLazyObjectProperty;
-
-static FStructSchemaId FlagsToCommonBindId(uint64 MaskedCastFlags)
-{
-	switch (MaskedCastFlags)
-	{
-		case CASTCLASS_FNameProperty:			return GUE.CommonIds.Name;
-		case CASTCLASS_FTextProperty:			return GUE.CommonIds.Text;
-		case CASTCLASS_FInterfaceProperty:		return GUE.CommonIds.ScriptInterface;
-		case CASTCLASS_FFieldPathProperty:		return GUE.CommonIds.FieldPath;
-		case CASTCLASS_FObjectProperty:			return GUE.CommonIds.ObjectPtr;
-		case CASTCLASS_FWeakObjectProperty:		return GUE.CommonIds.WeakObjectPtr;
-		case CASTCLASS_FSoftObjectProperty:		return GUE.CommonIds.SoftObjectPtr;
-		case CASTCLASS_FLazyObjectProperty:		return GUE.CommonIds.LazyObjectPtr;
-		default:								break; // error
-	}
-
-	check(MaskedCastFlags); // @pre violated
-	check((MaskedCastFlags & CommonStructMask) == MaskedCastFlags); // @pre violated
-	checkf(FMath::CountBits(MaskedCastFlags) == 1, TEXT("Masked CASTCLASS flags %llx match more than one common property type"), MaskedCastFlags);
-	check(false); // Mismatch between this function and BindAsStructMask
-	return {};
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////
-
-static void BindStruct(FStructSchemaId Id, UStruct* Struct);
 
 class FPropertyBinder
 {
@@ -228,12 +506,6 @@ private:
 		return MakeArrayView(OutData, OutNum);
 	}
 
-	template<uint64 Mask>
-	static bool HasAny(uint64 Flags)
-	{
-		return (Mask & Flags) != 0;
-	}
-
 	static FMemberBinding Todo(FProperty* Property)
 	{
 		return FMemberBinding(Property->GetOffset_ForInternal());
@@ -260,6 +532,29 @@ private:
 		return OwnerOccupancy.GetValue();
 	}
 
+	inline FMemberBinding BindAsRange(FProperty* Property, FRangeBinding RangeBinding, FMemberBinding Inner)
+	{
+		FMemberBinding Out(Property->GetOffset_ForInternal());
+		Out.InnermostType = Inner.InnermostType;
+		Out.InnermostSchema = Inner.InnermostSchema;
+		Out.RangeBindings = AllocateRangeBindings(RangeBinding, Inner.RangeBindings);
+		return Out;
+	}
+
+	inline FMemberBinding BindAsStruct(FProperty* Property, FStructSchemaId Id)
+	{
+		FMemberBinding Out(Property->GetOffset_ForInternal());
+		Out.InnermostSchema = Id;
+		Out.InnermostType = DefaultStructBindType;
+		return Out;
+	}
+
+	inline FMemberBinding BindAsStruct(FProperty* Property, UStruct* Struct)
+	{
+		check(Struct);
+		FTypeId Type = IndexType(Struct);
+		return BindAsStruct(Property, GUE.Names.IndexStruct(Type));
+	}
 
 	inline static FBitfieldBoolBindType MakeBitfieldBool(uint8 BitIdx)
 	{
@@ -315,8 +610,11 @@ private:
 		
 		return Out;
 	}
-
-	inline FMemberBinding BindArray(FArrayProperty* Property) { return Todo(Property); }
+	
+	inline FMemberBinding BindArray(FArrayProperty* Property)
+	{
+		return BindAsRange(Property, AllocateArrayBinding(Property), BindSingleProperty(Property->Inner));
+	}
 	inline FMemberBinding BindMap(FMapProperty* Property) { return Todo(Property); }
 	inline FMemberBinding BindSet(FSetProperty* Property) { return Todo(Property); }
 	inline FMemberBinding BindOptional(FOptionalProperty* Property) { return Todo(Property); }
@@ -329,28 +627,8 @@ private:
 	inline FMemberBinding BindVRestValue(FVRestValueProperty* Property) { return Todo(Property); }
 	#endif
 
-	inline FMemberBinding BindAsStruct(FProperty* Property, FStructSchemaId Id)
-	{
-		FMemberBinding Out(Property->GetOffset_ForInternal());
-		Out.InnermostSchema = Id;
-		Out.InnermostType = DefaultStructBindType;
-		return Out;
-	}
-
-	inline FMemberBinding BindAsStruct(FProperty* Property, UStruct* Struct)
-	{
-		check(Struct);
-		FTypeId Type = IndexType(Struct);
-		return BindAsStruct(Property, GUE.Names.IndexStruct(Type));
-	}
-
 	FMemberBinding BindSingleProperty(FProperty* Property)
 	{
-		constexpr uint64 LeafMask = CASTCLASS_FNumericProperty | CASTCLASS_FEnumProperty| CASTCLASS_FBoolProperty;
-		constexpr uint64 ContainerMask = CASTCLASS_FArrayProperty | CASTCLASS_FSetProperty| CASTCLASS_FMapProperty  | CASTCLASS_FOptionalProperty;
-		constexpr uint64 StructuralMask = CASTCLASS_FStructProperty | CASTCLASS_FDelegateProperty | CASTCLASS_FMulticastDelegateProperty;
-		constexpr uint64 StringMask = CASTCLASS_FStrProperty | CASTCLASS_FUtf8StrProperty | CASTCLASS_FAnsiStrProperty;
-
 		uint64 Flags = Property->GetCastFlags();
 		if (HasAny<LeafMask>(Flags))
 		{
@@ -445,7 +723,7 @@ private:
 			// and implement delta serialization manually
 
 			// Todo: Ownership / memory leak
-			const FStaticArrayItemBinding& ItemBinding = *new FStaticArrayItemBinding(ArrayDim, ElementSize);
+			const FStaticArrayBinding& ItemBinding = *new FStaticArrayBinding(ArrayDim, ElementSize);
 			ERangeSizeType SizeType = ArrayDim < 256 ? ERangeSizeType::U8 : ((ArrayDim < 65536) ? ERangeSizeType::U16 : ERangeSizeType::U32);
 			Out.RangeBindings =	AllocateRangeBindings(FRangeBinding(ItemBinding, SizeType), Out.RangeBindings);
 		}

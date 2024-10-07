@@ -198,20 +198,12 @@ struct FStringBinding : public ILeafRangeBinding
 		}
 	}
 
-	virtual int64 DiffLeaves(const void* RangeA, const void* RangeB) const override
+	virtual bool DiffLeaves(const void* RangeA, const void* RangeB) const override
 	{
 		const FString& A = *static_cast<const FString*>(RangeA);
 		const FString& B = *static_cast<const FString*>(RangeB);
-		int32 ALen = A.Len();
-		int32 BLen = B.Len();
-
-		if (int32 LenDiff = ALen - BLen)
-		{
-			return LenDiff;
-		}
-
 		// Case-sensitive comparison
-		return ALen ? FMemory::Memcmp(A.GetCharArray().GetData(), B.GetCharArray().GetData(), ALen * sizeof(TCHAR)) : 0;
+		return Diff(A.Len(), B.Len(), A.GetCharArray().GetData(), B.GetCharArray().GetData(), sizeof(TCHAR));
 	}
 };
 

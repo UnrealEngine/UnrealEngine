@@ -138,10 +138,10 @@ FRangeBinding::FRangeBinding(const ILeafRangeBinding& Binding, ERangeSizeType Si
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-void* FLeafRangeAllocator::Allocate(FUnpackedLeafType Leaf, uint64 Num)
+void* FLeafRangeAllocator::Allocate(uint64 Num, SIZE_T LeafSize)
 {
 	check(!Range);
-	Range = FBuiltRange::Create(Scratch, Num, SizeOf(Leaf.Width));
+	Range = FBuiltRange::Create(Scratch, Num, LeafSize);
 	return Range->Data;
 }
 
