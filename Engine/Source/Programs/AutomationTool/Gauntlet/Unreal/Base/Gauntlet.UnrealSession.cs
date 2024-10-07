@@ -1055,9 +1055,9 @@ namespace Gauntlet
 								SetAttributesNormal(SubDirectory);
 							}
 						};
-						SetAttributesNormal(SourceDirectory);
 						try
 						{
+							SetAttributesNormal(SourceDirectory);
 							SourceDirectory.Delete(true);
 						}
 						catch (Exception Exception)
