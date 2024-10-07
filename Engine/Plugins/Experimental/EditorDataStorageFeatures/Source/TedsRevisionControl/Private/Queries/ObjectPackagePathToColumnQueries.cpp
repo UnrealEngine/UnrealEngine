@@ -102,7 +102,20 @@ void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(IEditorDat
 			{
 				if (const UObject* ObjectInstance = Object.Object.Get(); ObjectInstance != nullptr)
 				{
+					if (ObjectInstance->HasAnyFlags(RF_Transient))
+					{
+						// Don't monitor transient objects since they will never exist on disk.
+						return;
+					}
+					
 					const UPackage* Target = ObjectInstance->GetPackage();
+					if (Target->HasAnyPackageFlags(PKG_Cooked))
+					{
+						// Don't monitor objects in cooked packages since they are (likely) not under the source control root,
+						// and even if they happen to be, we didn't load the loose asset on disk.
+						return;
+					}
+
 					FString Path;
 					Target->GetPathName(nullptr, Path);
 					if (FString PackageFilename; FPackageName::TryConvertLongPackageNameToFilename(Path, PackageFilename))
