@@ -436,7 +436,7 @@ void FNiagaraSystemUserParameterBuilder::RequestRename(FNiagaraVariable UserPara
 	}));
 }
 
-void FNiagaraSystemUserParameterBuilder::RenameParameter(FNiagaraVariable UserParameter, FName NewName) const
+void FNiagaraSystemUserParameterBuilder::RenameParameter(FNiagaraVariable UserParameter, FName NewName)
 {
 	if(UserParameter.GetName() == NewName)
 	{
@@ -447,6 +447,8 @@ void FNiagaraSystemUserParameterBuilder::RenameParameter(FNiagaraVariable UserPa
 	{		
 		SystemViewModel.Pin()->RenameParameter(UserParameter, NewName, ENiagaraGetGraphParameterReferencesMode::AllGraphs);
 	}
+
+	UserParamToWidgetMap.Empty();
 
 	Rebuild();
 }

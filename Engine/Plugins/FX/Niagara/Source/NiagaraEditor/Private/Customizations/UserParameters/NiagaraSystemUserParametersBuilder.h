@@ -51,7 +51,7 @@ private:
 	void SelectAllSection();
 	
 	void RequestRename(FNiagaraVariable UserParameter);
-	void RenameParameter(FNiagaraVariable UserParameter, FName NewName) const;
+	void RenameParameter(FNiagaraVariable UserParameter, FName NewName);
 
 	void RequestDuplication(FNiagaraVariable NiagaraVariable);
 
