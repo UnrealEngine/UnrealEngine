@@ -305,6 +305,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.4, "Use FWorldPartitionActorDescInstance version instead")
 	virtual void CheckForErrors(IStreamingGenerationErrorHandler* ErrorHandler) const {}
+
 protected:
 	UE_DEPRECATED(5.4, "Please use FWorldPartitionActorDescInstance::IncSoftRefCount")
 	inline uint32 IncSoftRefCount() const { return 0; }
@@ -448,6 +449,8 @@ protected:
 
 	static ENGINE_API TMap<TSubclassOf<AActor>, FActorDescDeprecator> Deprecators;
 
+private:
+	void FixupStreamingBounds();
 #endif // WITH_EDITOR
 };
 
