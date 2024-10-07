@@ -1035,6 +1035,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 	TOptional<TUniquePtr<FNetworkPhysicsDataHelper>> StateHelper;
 	TOptional<bool> bRegisterDataHistoryInRewindData;
 	TOptional<bool> bUnregisterDataHistoryFromRewindData;
+	TOptional<FNetworkPhysicsSettingsComponentAsync*> SettingsComponent;
 
 	TUniquePtr<Chaos::FBaseRewindHistory> InputData;
 	TUniquePtr<Chaos::FBaseRewindHistory> StateData;
@@ -1055,6 +1056,7 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 		StateHelper.Reset();
 		bRegisterDataHistoryInRewindData.Reset();
 		bUnregisterDataHistoryFromRewindData.Reset();
+		SettingsComponent.Reset();
 
 		if (InputData)
 		{
