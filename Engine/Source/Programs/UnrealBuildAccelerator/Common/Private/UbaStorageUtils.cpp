@@ -362,7 +362,7 @@ namespace uba
 
 			bool isDone = sendLeft == 0;
 
-			if (isFirst && !isDone)
+			if (isFirst && !isDone && m_sendOneBigFileAtTheTime)
 			{
 				m_sendOneAtTheTimeLock.EnterWrite();
 				hasSendOneAtTheTimeLock = true;

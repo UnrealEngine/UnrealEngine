@@ -30,6 +30,7 @@ namespace uba
 		ReaderWriterLock& m_sendOneAtTheTimeLock;
 		u8 m_casCompressor = DefaultCompressor;
 		u8 m_casCompressionLevel = DefaultCompressionLevel;
+		bool m_sendOneBigFileAtTheTime = true;
 		u64 m_bytesSent = 0;
 	};
 
