@@ -1340,6 +1340,11 @@ void UAbilitySystemComponent::AddGameplayCue_Internal(const FGameplayTag Gamepla
 {
 	if (IsOwnerActorAuthoritative())
 	{
+		if (!GameplayCueTag.IsValid())
+		{
+			return;
+		}
+
 		const bool bWasInList = GameplayCueContainer.HasCue(GameplayCueTag);
 
 		ForceReplication();

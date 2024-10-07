@@ -616,6 +616,11 @@ bool FGameplayTagCountContainer::GatherTagChangeDelegates(const FGameplayTag& Ta
 
 bool FGameplayTagCountContainer::UpdateTagMap_Internal(const FGameplayTag& Tag, int32 CountDelta)
 {
+	if (!ensureMsgf(Tag.IsValid(), TEXT("FGameplayTagCountContainer attempted to update tag map with an invalid Tag (None)!")))
+	{
+		return false;
+	}
+
 	if (!UpdateExplicitTags(Tag, CountDelta, false))
 	{
 		return false;

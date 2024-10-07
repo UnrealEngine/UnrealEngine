@@ -1147,7 +1147,7 @@ struct GAMEPLAYABILITIES_API FGameplayTagCountContainer
 	 */
 	FORCEINLINE bool UpdateTagCount(const FGameplayTag& Tag, int32 CountDelta)
 	{
-		if (CountDelta != 0)
+		if (Tag.IsValid() && CountDelta != 0)
 		{
 			return UpdateTagMap_Internal(Tag, CountDelta);
 		}
@@ -1185,6 +1185,11 @@ struct GAMEPLAYABILITIES_API FGameplayTagCountContainer
 	 */
 	FORCEINLINE bool SetTagCount(const FGameplayTag& Tag, int32 NewCount)
 	{
+		if (!Tag.IsValid())
+		{
+			return false;
+		}
+
 		int32 ExistingCount = 0;
 		if (int32* Ptr  = ExplicitTagCountMap.Find(Tag))
 		{
@@ -1585,6 +1590,11 @@ struct GAMEPLAYABILITIES_API FMinimalReplicationTagCountMap
 
 	void AddTag(const FGameplayTag& Tag)
 	{
+		if (!Tag.IsValid())
+		{
+			return;
+		}
+		
 		MapID++;
 		TagMap.FindOrAdd(Tag)++;
 	}
@@ -1609,6 +1619,11 @@ struct GAMEPLAYABILITIES_API FMinimalReplicationTagCountMap
 
 	void SetTagCount(const FGameplayTag& Tag, int32 NewCount)
 	{
+		if (!Tag.IsValid())
+		{
+			return;
+		}
+
 		MapID++;
 		int32& Count = TagMap.FindOrAdd(Tag);
 		Count = FMath::Max(0, NewCount);
