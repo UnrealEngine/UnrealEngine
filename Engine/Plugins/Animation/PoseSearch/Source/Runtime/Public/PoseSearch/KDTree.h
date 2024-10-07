@@ -178,6 +178,122 @@ struct FKDTree
 			return true;
 		}
 	};
+
+	// Experimental, this feature might be removed without warning, not for production use
+	struct FKNNMaxHeapResultSet
+	{
+		struct FResult
+		{
+			float Distance;
+			AccessorType Index;
+
+			FORCEINLINE bool operator()(const FResult& A, const FResult& B) const
+			{
+				// making it a max heap
+				return A.Distance > B.Distance;
+			}
+		};
+
+		inline FKNNMaxHeapResultSet(TArrayView<FResult> Results, float InitWorstDist = UE_BIG_NUMBER)
+		: MaxHeap(Results)
+		, MaxHeapNum(0)
+		, WorstDist(InitWorstDist)
+		{
+		}
+
+		inline int32 Num() const
+		{
+			return MaxHeapNum;
+		}
+	
+		inline bool full() const
+		{
+			return MaxHeap.Num() == MaxHeapNum;
+		}
+
+		inline bool addPoint(float dist, AccessorType index)
+		{
+			if (full())
+			{
+				if (dist < MaxHeap[0].Distance)
+				{
+					MaxHeap[0].Distance = dist;
+					MaxHeap[0].Index = index;
+
+					AlgoImpl::HeapSiftDown(MaxHeap.GetData(), 0, MaxHeapNum, FIdentityFunctor(), FResult());
+					WorstDist = MaxHeap[0].Distance;
+				}
+			}
+			else
+			{
+				MaxHeap[MaxHeapNum] = { dist, index };
+				// calling HeapSiftUp every addPoint seems to be faster than calling HeapifyInternal the first time MaxHeap is full
+				// @todo: do more profiling! (comment out AlgoImpl::HeapSiftUp and uncomment below AlgoImpl::HeapifyInternal)
+				AlgoImpl::HeapSiftUp(MaxHeap.GetData(), 0, MaxHeapNum, FIdentityFunctor(), FResult());
+				++MaxHeapNum;
+
+				if (full())
+				{
+					//AlgoImpl::HeapifyInternal(MaxHeap.GetData(), MaxHeapNum, FIdentityFunctor(), FResult());
+					WorstDist = MaxHeap[0].Distance;
+				}
+			}
+
+			// tell caller that the search shall continue
+			return true;
+		}
+
+		inline float worstDist() const
+		{
+			return WorstDist;
+		}
+
+	protected:
+		TArrayView<FResult> MaxHeap;
+		int32 MaxHeapNum;
+		float WorstDist;
+	};
+
+	// Experimental, this feature might be removed without warning, not for production use
+	struct FFilteredKNNMaxHeapResultSet : public FKNNMaxHeapResultSet
+	{
+		inline FFilteredKNNMaxHeapResultSet(TArrayView<FResult> Results, TConstArrayView<AccessorType> InExcludeFromSearchIndexes)
+		: FKNNMaxHeapResultSet(Results)
+		, ExcludeFromSearchIndexes(InExcludeFromSearchIndexes)
+		{
+			check(Algo::IsSorted(InExcludeFromSearchIndexes));
+		}
+
+		inline bool addPoint(float dist, AccessorType index)
+		{
+			if (Algo::BinarySearch(ExcludeFromSearchIndexes, index) == INDEX_NONE)
+			{
+				FKNNMaxHeapResultSet::addPoint(dist, index);
+			}
+			return true;
+		}
+
+	private:
+		TConstArrayView<AccessorType> ExcludeFromSearchIndexes; // sorted array view
+	};
+
+	// Experimental, this feature might be removed without warning, not for production use
+	struct FRadiusMaxHeapResultSet : public FKNNMaxHeapResultSet
+	{
+		inline FRadiusMaxHeapResultSet(TArrayView<FResult> Results, float Radius)
+		: FKNNMaxHeapResultSet(Results, Radius)
+		{
+		}
+
+		inline bool addPoint(float dist, AccessorType index)
+		{
+			if (dist < worstDist())
+			{
+				FKNNMaxHeapResultSet::addPoint(dist, index);
+			}
+			return true;
+		}
+	};
 	
 
 	FKDTree(AccessorType Count, AccessorType Dim, const float* Data, AccessorType MaxLeafSize = 16);
@@ -197,6 +313,13 @@ struct FKDTree
 	int32 FindNeighbors(FKNNResultSet& Result, TConstArrayView<float> Query) const;
 	int32 FindNeighbors(FFilteredKNNResultSet& Result, TConstArrayView<float> Query) const;
 	int32 FindNeighbors(FRadiusResultSet& Result, TConstArrayView<float> Query) const;
+	
+	// Experimental, this feature might be removed without warning, not for production use
+	int32 FindNeighbors(FKNNMaxHeapResultSet& Result, TConstArrayView<float> Query) const;
+	// Experimental, this feature might be removed without warning, not for production use
+	int32 FindNeighbors(FFilteredKNNMaxHeapResultSet& Result, TConstArrayView<float> Query) const;
+	// Experimental, this feature might be removed without warning, not for production use
+	int32 FindNeighbors(FRadiusMaxHeapResultSet& Result, TConstArrayView<float> Query) const;
 
 	POSESEARCH_API SIZE_T GetAllocatedSize() const;
 

@@ -38,6 +38,8 @@ namespace UE::PoseSearch
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
 static TAutoConsoleVariable<bool> CVarMotionMatchCompareAgainstBruteForce(TEXT("a.MotionMatch.CompareAgainstBruteForce"), false, TEXT("Compare optimized search against brute force search"));
 static TAutoConsoleVariable<bool> CVarMotionMatchValidateKNNSearch(TEXT("a.MotionMatch.ValidateKNNSearch"), false, TEXT("Validate KNN search"));
+// Experimental, this feature might be removed without warning, not for production use
+static TAutoConsoleVariable<bool> CVarMotionMatchProfileMaxHeapKNNSearch(TEXT("a.MotionMatch.ProfileMaxHeapKNNSearch"), false, TEXT("Profile MaxHeap KNN Search"));
 #endif
 
 struct FSearchFilters
@@ -1357,8 +1359,6 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 		const bool bArePCAValuesPruned = SearchIndex.PCAValuesVectorToPoseIndexes.Num() > 0;
 
 		//stack allocated temporaries
-		TArrayView<int32> ResultIndexes((int32*)FMemory_Alloca((ClampedKDTreeQueryNumNeighbors + 1) * sizeof(int32)), ClampedKDTreeQueryNumNeighbors + 1);
-		TArrayView<float> ResultDistanceSqr((float*)FMemory_Alloca((ClampedKDTreeQueryNumNeighbors + 1) * sizeof(float)), ClampedKDTreeQueryNumNeighbors + 1);
 		TArrayView<float> ProjectedQueryValues((float*)FMemory_Alloca(ClampedNumberOfPrincipalComponents * sizeof(float)), ClampedNumberOfPrincipalComponents);
 	
 		TConstArrayView<float> QueryValues = SearchContext.GetOrBuildQuery(Schema);
@@ -1375,6 +1375,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 
 		bool bRunNonSelectableIdxPostKDTree = bArePCAValuesPruned;
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
+		const bool bProfileMaxHeapKNNSearch = CVarMotionMatchProfileMaxHeapKNNSearch.GetValueOnAnyThread();
 		const bool bValidateKNNSearch = CVarMotionMatchValidateKNNSearch.GetValueOnAnyThread();
 		bRunNonSelectableIdxPostKDTree |= bValidateKNNSearch;
 #endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
@@ -1385,18 +1386,80 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 		check(PCAQueryValues.Num() == ClampedNumberOfPrincipalComponents);
 
 		int32 NumResults = 0;
+
+		TArrayView<FKDTree::FKNNMaxHeapResultSet::FResult> Results((FKDTree::FKNNMaxHeapResultSet::FResult*)FMemory_Alloca(ClampedKDTreeQueryNumNeighbors * sizeof(FKDTree::FKNNMaxHeapResultSet::FResult)), ClampedKDTreeQueryNumNeighbors);
+
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+		const double StartTimeMaxHeap = bProfileMaxHeapKNNSearch ? FPlatformTime::Seconds() : 0;
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+
 		if (bRunNonSelectableIdxPostKDTree || NonSelectableIdx.IsEmpty())
 		{
-			FKDTree::FKNNResultSet ResultSet(ClampedKDTreeQueryNumNeighbors, ResultIndexes, ResultDistanceSqr);
+			FKDTree::FKNNMaxHeapResultSet ResultSet(Results);
 			NumResults = SearchIndex.KDTree.FindNeighbors(ResultSet, PCAQueryValues);
 		}
 		else
 		{
-			FKDTree::FFilteredKNNResultSet ResultSet(ClampedKDTreeQueryNumNeighbors, ResultIndexes, ResultDistanceSqr, NonSelectableIdx);
+			FKDTree::FFilteredKNNMaxHeapResultSet ResultSet(Results, NonSelectableIdx);
 			NumResults = SearchIndex.KDTree.FindNeighbors(ResultSet, PCAQueryValues);
 		}
 
 #if WITH_EDITOR && ENABLE_ANIM_DEBUG
+
+		TArrayView<int32> ResultIndexes((int32*)FMemory_Alloca((ClampedKDTreeQueryNumNeighbors + 1) * sizeof(int32)), ClampedKDTreeQueryNumNeighbors + 1);
+		TArrayView<float> ResultDistanceSqr((float*)FMemory_Alloca((ClampedKDTreeQueryNumNeighbors + 1) * sizeof(float)), ClampedKDTreeQueryNumNeighbors + 1);
+
+		if (bProfileMaxHeapKNNSearch)
+		{
+			// debug code to log profiling comparison between FKNNResultSet/FFilteredKNNResultSet vs FKNNMaxHeapResultSet/FFilteredKNNMaxHeapResultSet
+			const double EndTimeMaxHeap = FPlatformTime::Seconds();
+			const double StartTimeRegular = EndTimeMaxHeap;
+			
+			if (bRunNonSelectableIdxPostKDTree || NonSelectableIdx.IsEmpty())
+			{
+				FKDTree::FKNNResultSet ResultSet(ClampedKDTreeQueryNumNeighbors, ResultIndexes, ResultDistanceSqr);
+				SearchIndex.KDTree.FindNeighbors(ResultSet, PCAQueryValues);
+			}
+			else
+			{
+				FKDTree::FFilteredKNNResultSet ResultSet(ClampedKDTreeQueryNumNeighbors, ResultIndexes, ResultDistanceSqr, NonSelectableIdx);
+				SearchIndex.KDTree.FindNeighbors(ResultSet, PCAQueryValues);
+			}
+			const double EndTimeRegular(FPlatformTime::Seconds());
+
+			const double DeltaTimeRegular = EndTimeRegular - StartTimeRegular;
+			const double DeltaTimeMaxHeap = EndTimeMaxHeap - StartTimeMaxHeap;
+			const int32 Winner = DeltaTimeRegular == DeltaTimeMaxHeap ? 0 : DeltaTimeRegular < DeltaTimeMaxHeap ? -1 : 1;
+			UE_LOG(LogPoseSearch, Log, TEXT("Profiling: Regular(%f), MaxHeap(%f), Winner(%d)"), DeltaTimeRegular, DeltaTimeMaxHeap, Winner);
+		}
+
+		// SortedResultsIndexes contains the sorted indexes by Distance of the Results. This is because FKNNMaxHeapResultSet doesn't return a sorted array like FKNNResultSet does
+		// and we need to feed EvaluatePoseKernel with the position in the search (from the KDTree in PCA space) of the best result position, 
+		// to be able to plot a graph SCostTimelineView::BestPosePosView->CurveData->Points, useful to understand how to tune the KDTreeQueryNumNeighbors property:
+		// if your graph NEVER shows a value higher than 50, than it's safe to set KDTreeQueryNumNeighbors to 50! Since lowering KDTreeQueryNumNeighbors will improve performances!
+		TArrayView<int32> SortedResultsIndexes((int32*)FMemory_Alloca(NumResults * sizeof(int32)), NumResults);
+		for (int32 Index = 0; Index < NumResults; ++Index)
+		{
+			SortedResultsIndexes[Index] = Index;
+		}
+		SortedResultsIndexes.Sort([&Results](const int32 IndexA, const int32 IndexB) { return Results[IndexA].Distance < Results[IndexB].Distance; });
+
+		if (bProfileMaxHeapKNNSearch)
+		{
+			for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
+			{
+				const int32 ExpectdIndex = ResultIndexes[ResultIndex];
+				const int32 ActualIndex = Results[SortedResultsIndexes[ResultIndex]].Index;
+
+				if (ExpectdIndex != ActualIndex)
+				{
+					const float ExpectdDistanceSqr = ResultDistanceSqr[ResultIndex];
+					const float ActualDistanceSqr = Results[SortedResultsIndexes[ResultIndex]].Distance;
+					UE_LOG(LogPoseSearch, Warning, TEXT("Inconsistent Result at index %d (%d-%d) (%f-%f)"), ResultIndex, ExpectdIndex, ActualIndex, ExpectdDistanceSqr, ActualDistanceSqr);
+				}
+			}
+		}
+
 		if (bValidateKNNSearch)
 		{
 			const int32 NumPCAValuesVectors = SearchIndex.GetNumPCAValuesVectors(ClampedNumberOfPrincipalComponents);
@@ -1418,9 +1481,9 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 
 			for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 			{
-				if (PCAValueIndexCost[ResultIndex].Key != ResultIndexes[ResultIndex])
+				if (PCAValueIndexCost[ResultIndex].Key != Results[ResultIndex].Index)
 				{
-					if (!FMath::IsNearlyEqual(PCAValueIndexCost[ResultIndex].Value, ResultDistanceSqr[ResultIndex], UE_KINDA_SMALL_NUMBER))
+					if (!FMath::IsNearlyEqual(PCAValueIndexCost[ResultIndex].Value, Results[ResultIndex].Distance, UE_KINDA_SMALL_NUMBER))
 					{
 						UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchDatabase::SearchPCAKDTree - KDTree search order is inconsistent with exaustive search in PCA space"));
 					}
@@ -1429,7 +1492,7 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 						UE_LOG(LogPoseSearch, Log, TEXT("UPoseSearchDatabase::SearchPCAKDTree - found two points at the same distance from the query in different order between KDTree and exaustive search"));
 					}
 				}
-				else if (!FMath::IsNearlyEqual(PCAValueIndexCost[ResultIndex].Value, ResultDistanceSqr[ResultIndex], UE_KINDA_SMALL_NUMBER))
+				else if (!FMath::IsNearlyEqual(PCAValueIndexCost[ResultIndex].Value, Results[ResultIndex].Distance, UE_KINDA_SMALL_NUMBER))
 				{
 					UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchDatabase::SearchPCAKDTree - KDTree search cost is inconsistent with exaustive search in PCA space"));
 				}
@@ -1454,10 +1517,14 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 				int32 NumEvaluatePoseKernelCalls = 0;
 				for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 				{
-					const TConstArrayView<int32> PoseIndexes = SearchIndex.PCAValuesVectorToPoseIndexes[ResultIndexes[ResultIndex]];
+					const TConstArrayView<int32> PoseIndexes = SearchIndex.PCAValuesVectorToPoseIndexes[Results[ResultIndex].Index];
 					for (int32 Index = 0; Index < PoseIndexes.Num() && NumEvaluatePoseKernelCalls < MaxNumEvaluatePoseKernelCalls; ++Index, ++NumEvaluatePoseKernelCalls)
 					{
-						EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], SearchFilters, SearchContext, this, true, ResultIndex);
+						EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], SearchFilters, SearchContext, this, true
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+							, SortedResultsIndexes[ResultIndex]
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+						);
 					}
 				}
 			}
@@ -1466,10 +1533,14 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 				int32 NumEvaluatePoseKernelCalls = 0;
 				for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 				{
-					const TConstArrayView<int32> PoseIndexes = SearchIndex.PCAValuesVectorToPoseIndexes[ResultIndexes[ResultIndex]];
+					const TConstArrayView<int32> PoseIndexes = SearchIndex.PCAValuesVectorToPoseIndexes[Results[ResultIndex].Index];
 					for (int32 Index = 0; Index < PoseIndexes.Num() && NumEvaluatePoseKernelCalls < MaxNumEvaluatePoseKernelCalls; ++Index, ++NumEvaluatePoseKernelCalls)
 					{
-						EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], SearchFilters, SearchContext, this, true, ResultIndex);
+						EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], SearchFilters, SearchContext, this, true
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+							, SortedResultsIndexes[ResultIndex]
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+						);
 					}
 				}
 			}
@@ -1482,7 +1553,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 			check(IsAligned(ReconstructedPoseValuesBuffer.GetData(), alignof(VectorRegister4Float)));
 			for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 			{
-				EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, ResultIndexes[ResultIndex], SearchFilters, SearchContext, this, true, ResultIndex);
+				EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, Results[ResultIndex].Index, SearchFilters, SearchContext, this, true
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+					, SortedResultsIndexes[ResultIndex]
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+				);
 			}
 		}
 		// is the data padded at 16 bytes (and 16 bytes aligned by construction)?
@@ -1490,7 +1565,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 		{
 			for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 			{
-				EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), ResultIndexes[ResultIndex], SearchFilters, SearchContext, this, true, ResultIndex);
+				EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), Results[ResultIndex].Index, SearchFilters, SearchContext, this, true
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+					, SortedResultsIndexes[ResultIndex]
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+				);
 			}
 		}
 		// no reconstruction, but data is not 16 bytes padded
@@ -1498,7 +1577,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchPCAKDTree(UE::PoseSearc
 		{
 			for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 			{
-				EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), ResultIndexes[ResultIndex], SearchFilters, SearchContext, this, true, ResultIndex);
+				EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), Results[ResultIndex].Index, SearchFilters, SearchContext, this, true
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+					, SortedResultsIndexes[ResultIndex]
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+						);
 			}
 		}
 	}
@@ -1574,7 +1657,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::
 				const TConstArrayView<int32> PoseIndexes = SearchIndex.ValuesVectorToPoseIndexes[IndexDistance.Index];
 				for (int32 Index = 0; Index < PoseIndexes.Num() && NumEvaluatePoseKernelCalls < MaxNumEvaluatePoseKernelCalls; ++Index, ++NumEvaluatePoseKernelCalls)
 				{
-					EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], SearchFilters, SearchContext, this, true, ResultIndex);
+					EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIndexes[Index], SearchFilters, SearchContext, this, true
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+						, ResultIndex
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+						);
 				}
 			}
 		}
@@ -1585,7 +1672,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchVPTree(UE::PoseSearch::
 				const FIndexDistance& IndexDistance = UnsortedResults[ResultIndex];
 
 				// @todo: IndexDistance.Distance is the Sqrt(DissimilarityCost), so there's no need to calculate it again in SearchIndex.ComparePoses
-				EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), IndexDistance.Index, SearchFilters, SearchContext, this, true, ResultIndex);
+				EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), IndexDistance.Index, SearchFilters, SearchContext, this, true
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+					, ResultIndex
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+				);
 			}
 		}
 	}
@@ -1650,7 +1741,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 				check(IsAligned(ReconstructedPoseValuesBuffer.GetData(), alignof(VectorRegister4Float)));
 				for (int32 PoseIdx = 0; PoseIdx < SearchIndex.GetNumPoses(); ++PoseIdx)
 				{
-					EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates, PoseIdx);
+					EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+						, PoseIdx
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+					);
 				}
 			}
 			// is the data padded at 16 bytes (and 16 bytes aligned by construction)?
@@ -1658,7 +1753,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 			{
 				for (int32 PoseIdx = 0; PoseIdx < SearchIndex.GetNumPoses(); ++PoseIdx)
 				{
-					EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates, PoseIdx);
+					EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+						, PoseIdx
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+						);
 				}
 			}
 			// no reconstruction, but data is not 16 bytes padded
@@ -1666,7 +1765,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 			{
 				for (int32 PoseIdx = 0; PoseIdx < SearchIndex.GetNumPoses(); ++PoseIdx)
 				{
-					EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates, PoseIdx);
+					EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+						, PoseIdx
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+						);
 				}
 			}
 		}
@@ -1688,7 +1791,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 					const int32 LastPoseIdx = FirstPoseIdx + SearchIndexAsset.GetNumPoses();
 					for (int32 PoseIdx = FirstPoseIdx; PoseIdx < LastPoseIdx; ++PoseIdx)
 					{
-						EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates, ++ResultIndex);
+						EvaluatePoseKernel<true, false>(Result, SearchIndex, QueryValues, ReconstructedPoseValuesBuffer, PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+							, ++ResultIndex
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+						);
 					}
 				}
 			}
@@ -1702,7 +1809,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 					const int32 LastPoseIdx = FirstPoseIdx + SearchIndexAsset.GetNumPoses();
 					for (int32 PoseIdx = FirstPoseIdx; PoseIdx < LastPoseIdx; ++PoseIdx)
 					{
-						EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates, ++ResultIndex);
+						EvaluatePoseKernel<false, true>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+							, ++ResultIndex
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+						);
 					}
 				}
 			}
@@ -1716,7 +1827,11 @@ UE::PoseSearch::FSearchResult UPoseSearchDatabase::SearchBruteForce(UE::PoseSear
 					const int32 LastPoseIdx = FirstPoseIdx + SearchIndexAsset.GetNumPoses();
 					for (int32 PoseIdx = FirstPoseIdx; PoseIdx < LastPoseIdx; ++PoseIdx)
 					{
-						EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates, ++ResultIndex);
+						EvaluatePoseKernel<false, false>(Result, SearchIndex, QueryValues, TArrayView<float>(), PoseIdx, SearchFilters, SearchContext, this, bUpdateBestCandidates
+#if WITH_EDITOR && ENABLE_ANIM_DEBUG
+							, ++ResultIndex
+#endif // WITH_EDITOR && ENABLE_ANIM_DEBUG
+						);
 					}
 				}
 			}

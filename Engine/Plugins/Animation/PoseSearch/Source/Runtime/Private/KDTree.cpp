@@ -337,6 +337,21 @@ int32 FKDTree::FindNeighbors(FRadiusResultSet& Result, TConstArrayView<float> Qu
 	return FindNeighborsInternal(KDTreeImplementation, Result, Query);
 }
 
+int32 FKDTree::FindNeighbors(FKNNMaxHeapResultSet& Result, TConstArrayView<float> Query) const
+{
+	return FindNeighborsInternal(KDTreeImplementation, Result, Query);
+}
+
+int32 FKDTree::FindNeighbors(FFilteredKNNMaxHeapResultSet& Result, TConstArrayView<float> Query) const
+{
+	return FindNeighborsInternal(KDTreeImplementation, Result, Query);
+}
+
+int32 FKDTree::FindNeighbors(FRadiusMaxHeapResultSet& Result, TConstArrayView<float> Query) const
+{
+	return FindNeighborsInternal(KDTreeImplementation, Result, Query);
+}
+
 SIZE_T FKDTree::GetAllocatedSize() const
 {
 	SIZE_T AllocatedSize = sizeof(FKDTree);

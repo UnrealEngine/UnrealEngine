@@ -105,28 +105,25 @@ static bool CalculateSimilarities(TArray<FPosePairSimilarity>& PosePairSimilarit
 	check(Values.Num() == NumPoses * DataCardinality);
 	FKDTree KDTree(NumPoses, DataCardinality, Values.GetData());
 
-	TArray<int32> ResultIndexes;
-	TArray<float> ResultDistanceSqr;
-	ResultIndexes.SetNum(NumPoses + 1);
-	ResultDistanceSqr.SetNum(NumPoses + 1);
+	TArray<FKDTree::FKNNMaxHeapResultSet::FResult, TInlineAllocator<256>> Results;
+	Results.SetNumUninitialized(NumPoses);
 
 	for (int32 PoseIdx = 0; PoseIdx < NumPoses; ++PoseIdx)
 	{
 		TConstArrayView<float> ValuesA = GetValuesVector(PoseIdx, DataCardinality);
 
 		// searching for duplicates within a radius of SimilarityThreshold
-		FKDTree::FRadiusResultSet ResultSet(SimilarityThreshold, NumPoses, ResultIndexes, ResultDistanceSqr);
-		KDTree.FindNeighbors(ResultSet, ValuesA);
+		FKDTree::FRadiusMaxHeapResultSet ResultSet(Results, SimilarityThreshold);
+		const int32 NumResults = KDTree.FindNeighbors(ResultSet, ValuesA);
 
-		for (int32 ResultIndex = 0; ResultIndex < ResultSet.Num(); ++ResultIndex)
+		for (int32 ResultIndex = 0; ResultIndex < NumResults; ++ResultIndex)
 		{
-			const int32 ResultPoseIdx = ResultIndexes[ResultIndex];
-			if (PoseIdx != ResultPoseIdx)
+			if (PoseIdx != Results[ResultIndex].Index)
 			{
 				FPosePairSimilarity PosePair;
 				PosePair.PoseIdxA = PoseIdx;
-				PosePair.PoseIdxB = ResultPoseIdx;
-				PosePair.Similarity = ResultDistanceSqr[ResultIndex];
+				PosePair.PoseIdxB = Results[ResultIndex].Index;
+				PosePair.Similarity = Results[ResultIndex].Distance;
 				PosePairSimilarities.Emplace(PosePair);
 			}
 		}
