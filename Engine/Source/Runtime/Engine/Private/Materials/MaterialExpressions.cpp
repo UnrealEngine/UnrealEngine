@@ -356,7 +356,8 @@ bool IsAllowedExpressionType(const UClass* const Class, const bool bMaterialFunc
 
 	if (bMaterialFunction)
 	{
-		return bSharedAllowed;
+		return bSharedAllowed 
+			&& !(Class && Class->IsChildOf(UMaterialExpressionCustomOutput::StaticClass()));
 	}
 	else
 	{
