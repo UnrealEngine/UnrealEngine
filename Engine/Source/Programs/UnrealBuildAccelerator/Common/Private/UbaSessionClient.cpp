@@ -587,19 +587,20 @@ namespace uba
 				m_logger.Warning(TC("%s is not using file mapping"), pair.first.c_str());
 #endif
 			bool keepMappingInMemory = IsWindows && !IsRarelyReadAfterWritten(process, pair.first);
-			if (!SendFile(pair.second, pair.first.c_str(), process.GetId(), keepMappingInMemory))
+			bool compressed = process.m_startInfo.rules->SendFileCompressedFromClient(pair.first);
+			if (!SendFile(pair.second, pair.first.c_str(), process.GetId(), keepMappingInMemory, compressed))
 				return false;
 		}
 		return true;
 	}
 
-	bool SessionClient::SendFile(WrittenFile& source, const tchar* destination, u32 processId, bool keepMappingInMemory)
+	bool SessionClient::SendFile(WrittenFile& source, const tchar* destination, u32 processId, bool keepMappingInMemory, bool compressed)
 	{
 		CasKey casKey;
 		{
 			TimerScope ts(m_stats.storageSend);
 			bool deferCreation = false;
-			if (!m_storage.StoreCasFile(casKey, source.key, source.name.c_str(), source.mappingHandle, 0, source.mappingWritten, destination, deferCreation, keepMappingInMemory))
+			if (!m_storage.StoreCasFile(casKey, source.key, source.name.c_str(), source.mappingHandle, 0, source.mappingWritten, destination, deferCreation, keepMappingInMemory, compressed))
 				return false;
 		}
 		UBA_ASSERTF(casKey != CasKeyZero, TC("Failed to store cas file for %s (destination %s)"), source.name.c_str(), destination);
@@ -1506,7 +1507,7 @@ namespace uba
 			logFile = lastSlash + 1;
 		dest.Append(TC("<log>")).Append(logFile);
 		f.key = ToStringKeyLower(dest);
-		SendFile(f, dest.data, pi.GetId(), false);
+		SendFile(f, dest.data, pi.GetId(), false, true);
 		for (auto& child : pi.m_childProcesses)
 			SendLogFileToServer(*(ProcessImpl*)child.m_process);
 	}
@@ -1904,7 +1905,7 @@ namespace uba
 				StringBuffer<> dest(TC("<uba>"));
 				f.key = ToStringKeyLower(dest);
 
-				SendFile(f, dest.data, 0, false);
+				SendFile(f, dest.data, 0, false, true);
 			}
 		}
 	}

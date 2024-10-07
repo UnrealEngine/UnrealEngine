@@ -54,7 +54,7 @@ namespace uba
 		}
 
 		// Max file size if using memory files.
-		virtual u64 FileTypeMaxSize(const StringBufferBase& file, bool isSystemOrTempFile) const
+		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const
 		{
 			return 8ull * 1024 * 1024 * 1024;
 		}
@@ -73,7 +73,7 @@ namespace uba
 
 		// Return true if the file is only read by this process or very rarely read more than once
 		// This is an optimization to not store the file in the mapping table since it will not be read again and would just take up space
-		virtual bool IsRarelyRead(const StringBufferBase& file) const
+		virtual bool IsRarelyRead(const StringView& file) const
 		{
 			return false;
 		}
@@ -85,7 +85,7 @@ namespace uba
 			return false;
 		}
 
-		virtual bool AllowStorageProxy(const StringBufferBase& file) const
+		virtual bool AllowStorageProxy(const StringView& file) const
 		{
 			return !IsRarelyRead(file);
 		}
@@ -137,6 +137,11 @@ namespace uba
 		virtual bool ShouldDecompressFiles(const StringView& fileName) const
 		{
 			return false;
+		}
+
+		virtual bool SendFileCompressedFromClient(const StringView& fileName) const
+		{
+			return true;
 		}
 
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const

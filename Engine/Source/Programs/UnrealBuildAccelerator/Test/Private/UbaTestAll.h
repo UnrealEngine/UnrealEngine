@@ -29,6 +29,8 @@ namespace uba
 		UBA_TEST(TestClientServer2) \
 		UBA_TEST(TestClientServerMem) \
 		UBA_TEST(TestStorage) \
+		UBA_TEST(TestRemoteStorageStore) \
+		UBA_TEST(TestRemoteStorageFetch) \
 		UBA_TEST(TestDetouredTestApp) \
 		UBA_TEST(TestRemoteDetouredTestApp) \
 		UBA_TEST(TestCompactPathTable) \

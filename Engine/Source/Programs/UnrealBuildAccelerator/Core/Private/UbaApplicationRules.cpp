@@ -15,7 +15,7 @@ namespace uba
 			return true;
 		}
 
-		virtual u64 FileTypeMaxSize(const StringBufferBase& file, bool isSystemOrTempFile) const override
+		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
 			if (file.EndsWith(TC(".pdb")))
 				return 14ull * 1024 * 1024 * 1024; // This is ridiculous
@@ -62,10 +62,11 @@ namespace uba
 				;// || fileName.EndsWith(TC(".h.pch") // Not tested enough
 		}
 
-		virtual bool IsRarelyRead(const StringBufferBase& file) const override
+		virtual bool IsRarelyRead(const StringView& file) const override
 		{
 			return file.EndsWith(TC(".cpp"))
-				|| file.EndsWith(TC(".obj.rsp"));
+				|| (file.EndsWith(TC(".rsp")) && !file.EndsWith(TC("Shared.rsp")))
+				;
 		}
 
 		virtual bool IsRarelyReadAfterWritten(const StringView& fileName) const override
@@ -127,7 +128,7 @@ namespace uba
 			 	|| EndsWith(file, TStrlen(file), TC(".manifest")); // lld-link.exe is using a different name for files shared with child processes
 		}
 
-		virtual bool IsRarelyRead(const StringBufferBase& file) const override
+		virtual bool IsRarelyRead(const StringView& file) const override
 		{
 			return file.EndsWith(TC(".exp"))
 				|| file.EndsWith(TC(".dll.rsp"))
@@ -136,7 +137,7 @@ namespace uba
 				|| file.EndsWith(TC(".pdb"));
 		}
 
-		virtual bool AllowStorageProxy(const StringBufferBase& file) const override
+		virtual bool AllowStorageProxy(const StringView& file) const override
 		{
 			if (file.EndsWith(TC(".obj")))
 				return false;
@@ -188,7 +189,7 @@ namespace uba
 			return fileName.EndsWith(TC(".manifest")) && fileName.Contains(systemTemp);
 		}
 
-		virtual u64 FileTypeMaxSize(const StringBufferBase& file, bool isSystemOrTempFile) const override
+		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
 			if (file.Contains(TC(".pdb.tmp")))
 				return 14ull * 1024 * 1024 * 1024; // This is ridiculous
@@ -238,10 +239,10 @@ namespace uba
 				;// || fileName.EndsWith(TC(".gch.tmp")); // Need to fix "has been modified since the precompiled header"
 		}
 
-		virtual bool IsRarelyRead(const StringBufferBase& file) const override
+		virtual bool IsRarelyRead(const StringView& file) const override
 		{
 			return file.EndsWith(TC(".cpp"))
-				|| file.EndsWith(TC(".o.rsp"));
+				|| (file.EndsWith(TC(".rsp")) && !file.EndsWith(TC("Shared.rsp")));
 		}
 
 		virtual bool IsRarelyReadAfterWritten(const StringView& fileName) const override
@@ -279,12 +280,12 @@ namespace uba
 			return fileName.Contains(TC(".tmp")); // both .so.tmp and .tmp123456
 		}
 
-		virtual bool IsRarelyRead(const StringBufferBase& file) const override
+		virtual bool IsRarelyRead(const StringView& file) const override
 		{
 			return file.EndsWith(TC(".so.rsp"));
 		}
 
-		virtual u64 FileTypeMaxSize(const StringBufferBase& file, bool isSystemOrTempFile) const override
+		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
 			return 14ull * 1024 * 1024 * 1024; // This is ridiculous (needed for asan targets)
 		}
@@ -304,7 +305,7 @@ namespace uba
 			return fileName.Contains(TC(".temp-stream-"));
 		}
 
-		virtual u64 FileTypeMaxSize(const StringBufferBase& file, bool isSystemOrTempFile) const override
+		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
 			if (IsOutputFile(file))
 				return 14ull * 1024 * 1024 * 1024; // This is ridiculous (needed for asan targets)
@@ -406,6 +407,21 @@ namespace uba
 		}
 	};
 
+	class ApplicationRulesProsperoCompressCmdExe : public ApplicationRules
+	{
+		using Super = ApplicationRules;
+
+		virtual bool AllowStorageProxy(const StringView& file) const override
+		{
+			return !file.EndsWith(TC(".split"));
+		}
+
+		virtual bool SendFileCompressedFromClient(const StringView& fileName) const override
+		{
+			return !fileName.EndsWith(TC(".split"));
+		}
+	};
+
 	// ====
 
 	class ApplicationRulesISPCExe : public ApplicationRules
@@ -462,7 +478,7 @@ namespace uba
 				|| fileName.EndsWith(TC(".stacktrace.txt"));
 		}
 		
-		virtual bool IsRarelyRead(const StringBufferBase& file) const override
+		virtual bool IsRarelyRead(const StringView& file) const override
 		{
 			return file.EndsWith(TC(".i"))
 				|| file.EndsWith(TC(".PVS-Studio.log"))
@@ -485,7 +501,7 @@ namespace uba
 
 	class ApplicationRulesShaderCompileWorker : public ApplicationRules
 	{
-		virtual bool IsRarelyRead(const StringBufferBase& file) const override
+		virtual bool IsRarelyRead(const StringView& file) const override
 		{
 			return file.Contains(TC(".uba."));
 		}
@@ -530,6 +546,7 @@ namespace uba
 			{ TC("orbis-ltop.exe"),				new ApplicationRulesOrbisLdExe() },
 			{ TC("prospero-clang.exe"),			new ApplicationRulesProsperoClangPlusPlusExe() },
 			{ TC("prospero-lld.exe"),			new ApplicationRulesProsperoLldExe() },
+			{ TC("prospero-compress-cmd.exe"),	new ApplicationRulesProsperoCompressCmdExe() },
 			{ TC("dump_syms.exe"),				new ApplicationRulesDumpSymsExe() },
 			{ TC("ld.lld.exe"),					new ApplicationRulesLdLLdExe() },
 			{ TC("llvm-objcopy.exe"),			new ApplicationRulesLlvmObjCopyExe() },
