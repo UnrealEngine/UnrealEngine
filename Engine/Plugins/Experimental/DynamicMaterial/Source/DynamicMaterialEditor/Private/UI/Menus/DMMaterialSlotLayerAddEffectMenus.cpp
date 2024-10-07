@@ -18,6 +18,7 @@
 #include "UI/Widgets/Editor/SlotEditor/SDMMaterialSlotLayerView.h"
 #include "UI/Widgets/SDMMaterialEditor.h"
 #include "Utils/DMMaterialEffectStackPresetSubsystem.h"
+#include "Utils/DMPrivate.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SNullWidget.h"
@@ -154,6 +155,9 @@ void FDMMaterialSlotLayerAddEffectMenus::AddEffect(const FToolMenuContext& InCon
 	{
 		return;
 	}
+
+	FDMScopedUITransaction Transaction(LOCTEXT("AddEffectTransaction", "Add Effect"));
+	EffectStack->Modify();
 
 	EffectStack->AddEffect(EffectFunction);
 
