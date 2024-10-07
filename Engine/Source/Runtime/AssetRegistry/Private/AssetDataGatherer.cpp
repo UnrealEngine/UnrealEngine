@@ -1702,12 +1702,6 @@ void FAssetDataDiscovery::OnInitialSearchCompleted()
 	Cache.Shutdown();
 }
 
-void FAssetDataDiscovery::OnAdditionalMountSearchCompleted()
-{
-	// After the initial search completed, OnInitialSearchCompleted cleared 
-	// out the data for the cache so we no longer have enough data to save it.
-}
-
 void FAssetDataDiscovery::TickInternal(bool bTickAll)
 {
 	LLM_SCOPE(ELLMTag::AssetRegistry);
@@ -3614,7 +3608,6 @@ FAssetDataGatherer::FAssetDataGatherer(const TArray<FString>& InLongPackageNames
 	, bFirstTickAfterIdle(true)
 	, bFinishedInitialDiscovery(false)
 	, bIsInitialSearchCompleted(false)
-	, bIsAdditionalMountSearchInProgress(false)
 	, bGatherOnGameThreadOnly(false)
 	, WaitBatchCount(-1)
 	, LastCacheSaveNumUncachedAssetFiles(0)
@@ -3687,16 +3680,6 @@ void FAssetDataGatherer::OnInitialSearchCompleted()
 	bIsInitialSearchCompleted.store(true, std::memory_order_relaxed);
 }
 
-void FAssetDataGatherer::OnAdditionalMountSearchCompleted()
-{
-	if (Discovery)
-	{
-		Discovery->OnAdditionalMountSearchCompleted();
-	}
-
-	bIsAdditionalMountSearchInProgress.store(false, std::memory_order_relaxed);
-}
-
 void FAssetDataGatherer::StartAsync()
 {
 	if (bAsyncEnabled && !Thread)
@@ -3747,11 +3730,7 @@ uint32 FAssetDataGatherer::Run()
 			if ((Status != UE::AssetRegistry::Impl::EGatherStatus::TickActiveGatherActive)
 				&& (Status != UE::AssetRegistry::Impl::EGatherStatus::TickActiveGatherIdle))
 			{
-				const bool bInitialSearchCompleted = bIsInitialSearchCompleted.load(std::memory_order_relaxed);
-				const bool bAdditionalMountSearchInProgress = bIsAdditionalMountSearchInProgress.load(std::memory_order_relaxed);
-				const bool bShouldLog = !bInitialSearchCompleted || bAdditionalMountSearchInProgress;
-
-				TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("FAssetDataGatherer Sleep", bShouldLog);
+				TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("FAssetDataGatherer Sleep", !bIsInitialSearchCompleted.load(std::memory_order_relaxed));
 				FPlatformProcess::Sleep(bLocalIdle ? IdleSleepTime : PausedSleepTime);
 			}
 		}

@@ -263,7 +263,6 @@ public:
 		FAssetRegistryState::EInitializationMode Mode = FAssetRegistryState::EInitializationMode::Append, bool bEmitAssetEvents = false);
 	void GetAllocatedSize(bool bLogDetailed, SIZE_T& StateSize, SIZE_T& StaticSize, SIZE_T& SearchSize) const;
 	bool IsLoadingAssets() const;
-	bool IsGathering() const;
 	void SetManageReferences(const TMultiMap<FAssetIdentifier, FAssetIdentifier>& ManagerMap,
 		bool bClearExisting, UE::AssetRegistry::EDependencyCategory RecurseType,
 		TSet<FDependsNode*>& ExistingManagedNodes, IAssetRegistry::ShouldSetManagerPredicate ShouldSetManager);
@@ -377,7 +376,6 @@ public:
 	bool IsTempCachingEnabled() const { return bIsTempCachingEnabled; }
 	bool IsTempCachingAlwaysEnabled() const { return bIsTempCachingAlwaysEnabled; }
 	bool IsInitialSearchStarted() const { return bInitialSearchStarted; }
-	bool IsAdditionalMountSearchInProgress() const { return bAdditionalMountSearchInProgress.load(std::memory_order_relaxed); }
 	bool IsSearchAllAssets() const { return bSearchAllAssets; }
 	Impl::FClassInheritanceBuffer& GetTempCachedInheritanceBuffer() { return TempCachedInheritanceBuffer; }
 	uint64 GetSavedGeneratorClassesVersionNumber() const { return SavedGeneratorClassesVersionNumber; }
@@ -522,7 +520,6 @@ private:
 	/** Add MountPoints of all AssetDatas currently registered in this->State to the list of PersistentMountPoints. */
 	void UpdatePersistentMountPoints();
 	void OnInitialSearchCompleted(Impl::FEventContext& EventContext);
-	void OnAdditionalMountSearchCompleted(Impl::FEventContext& EventContext);
 
 	/** This function is not called and, currently, will always return 'true'. See the commented out call in
 	 *	FAssetDataGatherer::TickInternal for further details on how it could be used. 
@@ -603,18 +600,12 @@ private:
 
 	/** Time the initial async search was started */
 	double InitialSearchStartTime = 0.0f;
-	/** Time the additional mount async search was started */
-	double AdditionalMountSearchStartTime = 0.0f;
 	/** Flag to indicate if we used an initial async search */
 	bool bInitialSearchStarted;
 	/** Flag to indicate if the initial background search has completed. All access are relaxed because
 	 *  the actual search data can only be accessed under a proper lock.
 	 */
 	std::atomic<bool> bInitialSearchCompleted;
-	/** Flag to indicate if an additional mount background search has started after the initial search.
-	 * All access are relaxed because the actual search data can only be accessed under a proper lock.
-	 */
-	std::atomic<bool> bAdditionalMountSearchInProgress;
 	/**
 	 * Flag to indicate PreloadingComplete; finishing the background search is blocked until preloading complete
 	 * because preloading can add assets.

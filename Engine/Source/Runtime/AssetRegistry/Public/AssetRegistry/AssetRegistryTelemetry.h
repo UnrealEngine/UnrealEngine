@@ -40,8 +40,6 @@ namespace UE::Telemetry::AssetRegistry
         bool bInitialSearchStarted = false;
         // Whether the main background async gather was completed at this time
         bool bInitialSearchCompleted = false;
-		// Whether an additional main background async gather was started at this time
-		bool bAdditionalMountSearchInProgress = false;
     };
 
     // Information about the initial asset registry scan triggered when launching the process. 
@@ -83,7 +81,5 @@ namespace UE::Telemetry::AssetRegistry
         bool bInitialSearchStarted = false;
         // Whether the main background async gather was completed at this time
         bool bInitialSearchCompleted = false;
-		// Whether an additional main background async gather was started at this time
-		bool bAdditionalMountSearchInProgress = false;
     };
 }

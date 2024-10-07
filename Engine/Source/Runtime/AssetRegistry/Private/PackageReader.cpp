@@ -756,11 +756,6 @@ bool FPackageReader::ReadDependencyData(FPackageDependencyData& OutDependencyDat
 		PackageData.SetIsLicenseeVersion(PackageFileSummary.SavedByEngineVersion.IsLicenseeVersion());
 		PackageData.Extension = FPackagePath::ParseExtension(PackageFilename);
 
-		// Add the filesystem location to any existing location as it's 
-        // possible we have the same content available from more than one location.
-		PackageData.SetPackageLocation(FPackageName::EPackageLocationFilter(
-			uint8(FPackageName::EPackageLocationFilter::FileSystem) | uint8(PackageData.GetPackageLocation())));
-
 		if (!SerializeImportedClasses(ImportMap, PackageData.ImportedClasses))
 		{
 			return false;

@@ -414,13 +414,7 @@ public:
 		None = 0,
 		IoDispatcher = 1,
 		FileSystem = 2,
-
-		MaxBit = FileSystem,
-		ValidMask = (1 << MaxBit) - 1,
-
-		// Any allows finding the PackageData if it exists anywhere at all, and won't need to check both. When using Any,
-		// as soon as the package is found in Any location, DoesPackageExistEx will return true
-		Any = 0xFF,
+		Any = 0xFF, // special filter to find if it exists anywhere at all, and won't need to check both. in this case, as soon as one is found, DoesPackageExistEx will return true
 	};
 
 	/**
