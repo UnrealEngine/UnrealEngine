@@ -1297,10 +1297,17 @@ void FSourceControlBackend::OnConnectionError(FText ErrorMessage)
 		TokenizedMsg->AddToken(FURLToken::Create(ConnectionHelpUrl, LOCTEXT("URL", "Additional connection help")));
 	}
 
+	if (!Utils::IsProcessInteractive())
+	{
+		UE_LOG(LogVirtualization, Warning, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOG(LogVirtualization, Warning, TEXT("%s"), *UserMessage.ToString());
+
+		return;
+	}
+	
 	if (::IsInGameThread())
 	{
 		// If we are on the game thread we can post the error message immediately
-
 		{
 			FMessageLog Log("LogVirtualization");
 			Log.Error(ErrorMessage);
