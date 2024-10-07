@@ -1,9 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "N10XSourceCodeAccessor.h"
+
+#include "Interfaces/IProjectManager.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/UProjectInfo.h"
 #include "Misc/App.h"
+#include "ProjectDescriptor.h"
 
 #if PLATFORM_WINDOWS
 #include "Internationalization/Regex.h"
@@ -25,17 +29,23 @@ const FString& F10XSourceCodeAccessor::GetSolutionPath() const
 
 	if (CachedSolutionPath.IsEmpty() && IsInGameThread())
 	{
-		CachedSolutionPath = FPaths::ProjectDir();
+		FString PrimaryProjectPath;
+		if (!FFileHelper::LoadFileToString(PrimaryProjectPath, *(FPaths::EngineIntermediateDir() / TEXT("ProjectFiles") / TEXT("PrimaryProjectPath.txt"))))
+		{
+			const FProjectDescriptor* CurrentProject = IProjectManager::Get().GetCurrentProject();
+			const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
 
-		if (!FUProjectDictionary::GetDefault().IsForeignProject(CachedSolutionPath))
-		{
-			CachedSolutionPath = FPaths::Combine(FPaths::RootDir(), FString("UE5") + G10XWorkspaceExtension);
+			if ((CurrentProject == nullptr || CurrentProject->Modules.Num() == 0) || !FUProjectDictionary::GetDefault().IsForeignProject(ProjectDir))
+			{
+				PrimaryProjectPath = FPaths::RootDir() / TEXT("UE5");
+			}
+			else
+			{
+				const FString BaseName = FApp::HasProjectName() ? FApp::GetProjectName() : FPaths::GetBaseFilename(ProjectDir);
+				PrimaryProjectPath = ProjectDir / BaseName;
+			}
 		}
-		else
-		{
-			FString BaseName = FApp::HasProjectName() ? FApp::GetProjectName() : FPaths::GetBaseFilename(CachedSolutionPath);
-			CachedSolutionPath = FPaths::Combine(CachedSolutionPath, BaseName + G10XWorkspaceExtension);
-		}
+		CachedSolutionPath = PrimaryProjectPath + TEXT(".sln");
 	}
 
 	return CachedSolutionPath;
