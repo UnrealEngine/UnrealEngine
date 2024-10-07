@@ -3344,6 +3344,13 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         {
             return &Program._falseType;
         }
+        if (Elements->Num() == 1)
+        {
+            // For `TupleType1` of size != 1, this may only hold if `TupleType1`'s
+            // named elements all have values and `TupleType1` has a single unnamed
+            // element.
+            return (*Elements)[0];
+        }
         return &Program.GetOrCreateTupleType(Move(*Elements), TupleType1->GetFirstNamedIndex());
     }
     else if (const CTupleType* TupleType2 = NormalType2.AsNullable<CTupleType>())
@@ -3356,6 +3363,13 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
         if (!Elements)
         {
             return &Program._falseType;
+        }
+        if (Elements->Num() == 1)
+        {
+            // For `TupleType2` of size != 1, this may only hold if `TupleType2`'s
+            // named elements all have values and `TupleType2` has a single unnamed
+            // element.
+            return (*Elements)[0];
         }
         return &Program.GetOrCreateTupleType(Move(*Elements), TupleType2->GetFirstNamedIndex());
     }
