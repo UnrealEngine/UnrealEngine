@@ -164,4 +164,22 @@ COREUOBJECT_API FName VerseFuncToUEFName(FStringView VerseName);
 COREUOBJECT_API FString UEFuncToVerseName(FStringView UEName);
 COREUOBJECT_API FString UEFuncToVerseName(FName UEName);
 
+//--------------------------------------------------------------------------------------------------------------------
+// Methods to handle the VERSE_DEAD_ prefix
+//--------------------------------------------------------------------------------------------------------------------
+
+// Return the verse dead prefix
+COREUOBJECT_API FStringView GetVerseDeadPrefix();
+
+// Test to see if the given name has the prefix
+COREUOBJECT_API bool HasVerseDeadPrefix(FStringView Name);
+
+// Add the verse dead prefix.  Will not add a prefix if one already exists
+COREUOBJECT_API FString AddVerseDeadPrefix(FStringView Name);
+
+// Remove the verse dead prefix if it exists
+COREUOBJECT_API FStringView RemoveVerseDeadPrefix(FStringView Name);
+
+// Rename the given type to dead and in the destination package
+COREUOBJECT_API void MakeTypeDead(UObject* Object, UPackage* DestinationPackage);
 } // namespace Verse::Names

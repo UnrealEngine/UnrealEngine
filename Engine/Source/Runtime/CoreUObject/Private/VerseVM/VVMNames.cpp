@@ -4,12 +4,17 @@
 #include "Containers/StringConv.h"
 #include "Containers/Utf8String.h"
 #include "Misc/StringBuilder.h"
+#include "UObject/Object.h"
+#include "UObject/Package.h"
+#include "UObject/UObjectGlobals.h"
 
 namespace Verse::Names
 {
 
 namespace Private
 {
+const TStringView DeadPrefix(TEXTVIEW("VERSE_DEAD_"));
+
 // Reserved name prefixes which will not be mangled.
 #define VERSE_MANGLED_PREFIX "__verse_0x"
 const TCHAR* const InternalNames[] =
@@ -570,6 +575,34 @@ FString UEFuncToVerseName(FStringView UEName)
 FString UEFuncToVerseName(FName UEName)
 {
 	return UEFuncToVerseName(UEName.ToString());
+}
+
+FStringView GetVerseDeadPrefix()
+{
+	return Private::DeadPrefix;
+}
+
+bool HasVerseDeadPrefix(FStringView Name)
+{
+	return Name.StartsWith(Private::DeadPrefix);
+}
+
+FString AddVerseDeadPrefix(FStringView Name)
+{
+	return HasVerseDeadPrefix(Name) ? FString(Name) : FString::Format(TEXT("{0}{1}"), {Private::DeadPrefix, Name});
+}
+
+FStringView RemoveVerseDeadPrefix(FStringView Name)
+{
+	return HasVerseDeadPrefix(Name) ? Name.RightChop(Private::DeadPrefix.Len()) : Name;
+}
+
+void MakeTypeDead(UObject* Object, UPackage* DestinationPackage)
+{
+	check(Object != nullptr);
+	check(DestinationPackage != nullptr);
+	const FName NewNameUnique = MakeUniqueObjectName(DestinationPackage, Object->GetClass(), *AddVerseDeadPrefix(Object->GetName()));
+	const bool bRenameSuccess = Object->Rename(*NewNameUnique.ToString(), DestinationPackage, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 }
 
 } // namespace Verse::Names
