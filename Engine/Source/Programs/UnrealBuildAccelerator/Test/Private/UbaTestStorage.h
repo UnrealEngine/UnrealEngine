@@ -91,7 +91,7 @@ namespace uba
 		return true;
 	}
 
-	bool TestRemoteStorage(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	bool TestRemoteStorageStore(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
 	{
 		auto& logWriter = logger.m_writer;
 		NetworkBackendTcp serverTcp(logWriter, TC("ServerTcp"));
@@ -100,6 +100,7 @@ namespace uba
 		bool ctorSuccess = true;
 		NetworkServer server(ctorSuccess, logWriter);
 		NetworkClient client(ctorSuccess, logWriter);
+		auto dg = MakeGuard([&]() { client.Disconnect(); });
 
 		StringBuffer<> rootDir;
 		rootDir.Append(testRootDir).Append(TC("Uba"));
@@ -145,66 +146,85 @@ namespace uba
 		}
 
 		CasKey key;
-		if (!storageClient.StoreCasFile(key, ToStringKeyLower(fileName), fileName.data, FileMappingHandle{}, 0, 0, TC("UbaTestFile")))
+		bool storeCompressed = false;
+		if (!storageClient.StoreCasFile(key, ToStringKeyLower(fileName), fileName.data, FileMappingHandle{}, 0, 0, TC("UbaTestFile"), false, false, storeCompressed))
 			return logger.Error(TC("Failed to store file %s"), fileName.data);
 
 		fileName.Clear().Append(testRootDir).Append(TC("Uba")).Append(PathSeparator).Append(TC("UbaTestFile"));
 		if (!storageServer.CopyOrLink(key, fileName.data, DefaultAttributes()))
 			return logger.Error(TC("Failed to copy cas to file %s"), fileName.data);
+		return true;
+	}
 
-		/*
-		StringBuffer<> detoursLibCopy(detoursLib);
-		detoursLibCopy.Append(TC(".tmp"));
+	bool TestRemoteStorageFetch(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		auto& logWriter = logger.m_writer;
+		NetworkBackendTcp serverTcp(logWriter, TC("ServerTcp"));
+		NetworkBackendTcp clientTcp(logWriter, TC("ClientTcp"));
 
-		auto deleteFile = MakeGuard([&]() { return DeleteFileW(detoursLibCopy.data); });
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, logWriter);
+		NetworkClient client(ctorSuccess, logWriter);
+		auto dg = MakeGuard([&]() { client.Disconnect(); });
 
-		if (!storage.CopyOrLink(key, detoursLibCopy.data))
-			return logger.Error(TC("Failed to copy cas to file %s"), detoursLibCopy.data);
+		StringBuffer<> rootDir;
+		rootDir.Append(testRootDir).Append(TC("Uba"));
+		if (!DeleteAllFiles(logger, rootDir.data))
+			return false;
 
-		FileHandle original;
-		if (!OpenFileSequentialRead(logger, detoursLib.data, original))
-			return logger.Error(TC("Failed to open %s for read"), detoursLib.data);
-		auto closeOriginal = MakeGuard([&]() { return CloseFile(detoursLib.data, original); });
+		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logger.m_writer);
+		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+		storageServerInfo.storeCompressed = false;
+		StorageServer storageServer(storageServerInfo);
 
-		FileHandle copy;
-		if (!OpenFileSequentialRead(logger, detoursLibCopy.data, copy))
-			return logger.Error(TC("Failed to open %s for read"), detoursLibCopy.data);
-		auto closeCopy = MakeGuard([&]() { return CloseFile(detoursLibCopy.data, copy); });
+		auto g = MakeGuard([&]() { server.DisconnectClients(); });
 
-		u64 originalSize;
-		if (!GetFileSizeEx(originalSize, original))
-			return logger.Error(TC("Failed to get size of %s"), detoursLib.data);
-		u64 copySize;
-		if (!GetFileSizeEx(copySize, copy))
-			return logger.Error(TC("Failed to get size of %s"), detoursLibCopy.data);
-		if (originalSize != copySize)
-			return logger.Error(TC("Sizes mismatch between %s and %s"), detoursLib.data, detoursLibCopy.data);
+		rootDir.Append(TC("Client"));
+		if (!DeleteAllFiles(logger, rootDir.data))
+			return false;
 
-		u8 originalBuffer[64 * 1024];
-		u8 copyBuffer[64 * 1024];
-		u64 left = originalSize;
-		while (left)
+		StorageClientCreateInfo storageClientInfo(client, rootDir.data);
+		StorageClient storageClient(storageClientInfo);
+		storageClient.Start();
+
+		if (!storageClient.LoadCasTable(true))
+			return false;
+
+		rootDir.EnsureEndsWithSlash();
+
+		if (!server.StartListen(serverTcp, 1234))
+			return logger.Error(TC("Failed to listen"));
+		Sleep(100);
+		if (!client.Connect(clientTcp, TC("127.0.0.1"), 1234))
+			return logger.Error(TC("Failed to connect"));
+
+		StringBuffer<> fileName;
+#if 1
 		{
-			u64 toRead = Min(left, (u64)sizeof(originalBuffer));
-			if (!ReadFile(logger, detoursLib.data, original, originalBuffer, toRead))
-				return logger.Error(TC("Failed to read %u from %s"), detoursLib.data);
-			if (!ReadFile(logger, detoursLibCopy.data, copy, copyBuffer, toRead))
-				return logger.Error(TC("Failed to read %u from %s"), detoursLibCopy.data);
-			if (memcmp(originalBuffer, copyBuffer, toRead) != 0)
-				return logger.Error(TC("Data mismatch between %s and %s"), detoursLib.data, detoursLibCopy.data);
-
-			left -= toRead;
+			fileName.Append(rootDir).Append(TC("UbaTestFile"));
+			FileAccessor fileHandle(logger, fileName.data);
+			if (!fileHandle.CreateWrite())
+				return logger.Error(TC("Failed to create file for write"));
+			u8 byte = 'H';
+			if (!fileHandle.Write(&byte, 1))
+				return false;
+			if (!fileHandle.Close())
+				return false;
 		}
+#else
+		fileName.Append(TC("e:\\dev\\fn\\QAGame\\Saved\\StagedBuilds\\PS5_Temp\\Split\\qagame\\content\\paks\\qagame-ps5.ucas\\.copied"));
+#endif
 
-		if (!closeOriginal.Execute())
-			return logger.Error(TC("Failed to close %s"), detoursLib.data);
+		CasKey casKey;
+		if (!storageServer.CalculateCasKey(casKey, fileName.data))
+			return false;
 
-		if (!closeCopy.Execute())
-			return logger.Error(TC("Failed to close %s"), detoursLibCopy.data);
+		casKey = AsCompressed(casKey, false);
 
-		if (!deleteFile.Execute())
-			return logger.Error(TC("Failed to delete %s"), detoursLibCopy.data);
-		*/
+		Storage::RetrieveResult result;
+		if (!storageClient.RetrieveCasFile(result, casKey, fileName.data))
+			return logger.Error(TC("Failed to store file %s"), fileName.data);
+
 		return true;
 	}
 }

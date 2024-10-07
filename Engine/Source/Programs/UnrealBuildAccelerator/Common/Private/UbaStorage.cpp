@@ -541,11 +541,12 @@ namespace uba
 			if (!WriteCompressed(out, fileName, casFile))
 				return false;
 		}
+		else if (fileIsCompressed && !storeCompressed)
+		{
+			return m_logger.Error(TC("Write compressed file to uncompressed store not implemented"));
+		}
 		else
 		{
-			if (!storeCompressed)
-				return m_logger.Error(TC("Write compressed file to uncompressed store not implemented"));
-
 			FileHandle readHandle;
 			if (!OpenFileSequentialRead(m_logger, fileName, readHandle))
 				return m_logger.Error(TC("Failed to open file %s for read (%s)"), fileName, LastErrorToText().data);
@@ -751,7 +752,7 @@ namespace uba
 				TimerScope ts(stats.decompressToMem);
 				OO_SINTa decompLen = OodleLZ_Decompress(readPos, (OO_SINTa)compressedBlockSize, writePos, (OO_SINTa)decompressedBlockSize); (void)decompLen;
 				if (decompLen != decompressedBlockSize)
-					return m_logger.Error(TC("Expecting to be able to decompress to %u bytes but got %llu (%s -> %s)"), decompressedBlockSize, decompLen, readHint, writeHint);
+					return m_logger.Error(TC("Expecting to be able to decompress %u to %u bytes at pos %llu but got %llu (%s -> %s)"), compressedBlockSize, decompressedBlockSize, decompressedSize - left, decompLen, readHint, writeHint);
 				writePos += decompressedBlockSize;
 				readPos += compressedBlockSize;
 				left -= decompressedBlockSize;
@@ -2121,7 +2122,7 @@ namespace uba
 		return true;
 	}
 
-	bool StorageImpl::StoreCasFile(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool deferCreation, bool keepMappingInMemory)
+	bool StorageImpl::StoreCasFile(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool deferCreation, bool keepMappingInMemory, bool storeCompressed)
 	{
 		UBA_ASSERT(false);
 		return false;
@@ -2529,6 +2530,34 @@ namespace uba
 					fileEntry.casKey = casKey;
 					fileEntry.lastWritten = lastWriteTime;
 					fileEntry.size = sizeOnDisk;
+					fileEntry.verified = true;
+				}
+				return true;
+			}
+
+			if (casEntry->mappingHandle.IsValid())
+			{
+				SCOPED_WRITE_LOCK(fileEntry.lock, entryLock);
+				fileEntry.verified = false;
+
+				MappedView mappedView = m_casDataBuffer.MapView(casEntry->mappingHandle, casEntry->mappingOffset, casEntry->mappingSize, TC(""));
+				auto mapViewGuard = MakeGuard([&](){ m_casDataBuffer.UnmapView(mappedView, destination); });
+
+				FileAccessor destinationFile(m_logger, destination);
+				if (!destinationFile.CreateMemoryWrite(false, fileAttributes, mappedView.size, m_tempPath.data))
+					return false;
+				u8* writePos = destinationFile.GetData();
+				TimerScope cts(stats.memoryCopy);
+				MapMemoryCopy(writePos, mappedView.memory, mappedView.size);
+				u64 lastWriteTime = 0;
+				if (!destinationFile.Close(&lastWriteTime))
+					return false;
+				UBA_ASSERT(lastWriteTime);
+				if (lastWriteTime)
+				{
+					fileEntry.casKey = casKey;
+					fileEntry.lastWritten = lastWriteTime;
+					fileEntry.size = mappedView.size;
 					fileEntry.verified = true;
 				}
 				return true;

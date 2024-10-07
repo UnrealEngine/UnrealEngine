@@ -34,6 +34,7 @@ namespace uba
 		const ConfigTable& table = *tablePtr;
 		table.GetValueAsBool(sendCompressed, TC("SendCompressed"));
 		table.GetValueAsBool(allowProxy, TC("AllowProxy"));
+		table.GetValueAsBool(sendOneBigFileAtTheTime, TC("SendOneBigAtTheTime"));
 	}
 
 	StorageClient::StorageClient(const StorageClientCreateInfo& info)
@@ -41,6 +42,7 @@ namespace uba
 	,	m_client(info.client)
 	,	m_sendCompressed(info.sendCompressed)
 	,	m_allowProxy(info.allowProxy)
+	,	m_sendOneBigFileAtTheTime(info.sendOneBigFileAtTheTime)
 	,	m_zone(info.zone)
 	,	m_getProxyBackendCallback(info.getProxyBackendCallback)
 	,	m_getProxyBackendUserData(info.getProxyBackendUserData)
@@ -789,7 +791,7 @@ namespace uba
 		return StorageImpl::HasCasFile(casKey, out);
 	}
 
-	bool StorageClient::StoreCasFile(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool deferCreation, bool keepMappingInMemory)
+	bool StorageClient::StoreCasFile(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool deferCreation, bool keepMappingInMemory, bool storeCompressed)
 	{
 		NetworkClient& client = m_client; // Don't use proxy
 
@@ -822,7 +824,6 @@ namespace uba
 		//UBA_ASSERT(wcsstr(fileName, TC("\\output\\"))); // Just make sure our assumption is correct :)
 		if (isTemporaryStorage)
 		{
-			bool storeCompressed = true;
 			casKey = CalculateCasKey(fileMem, fileSize, storeCompressed);
 			if (casKey == CasKeyZero)
 				return false;
@@ -872,8 +873,19 @@ namespace uba
 			return false;
 		if (!reader.ReadBool())
 		{
-			if (!SendFile(casKey, fileName, fileMem, fileSize, hint))
-				return false;
+			if (storeCompressed)
+			{
+				FileSender sender { m_logger, m_client, m_bufferSlots, Stats(), m_sendOneAtTheTimeLock, m_casCompressor, m_casCompressionLevel };
+				sender.m_sendOneBigFileAtTheTime = m_sendOneBigFileAtTheTime;
+				if (!sender.SendFileCompressed(casKey, fileName, fileMem, fileSize, hint))
+					return false;
+			}
+			else
+			{
+				TimerScope ts(Stats().sendCas);
+				if (!SendFile(m_logger, m_client, casKey, fileMem, fileSize, hint))
+					return false;
+			}
 		}
 		else
 		{
@@ -900,12 +912,6 @@ namespace uba
 		StorageImpl::PrintSummary(logger);
 		if (m_proxyClient)
 			m_proxyClient->client.PrintSummary(logger);
-	}
-
-	bool StorageClient::SendFile(const CasKey& casKey, const tchar* fileName, u8* sourceMem, u64 sourceSize, const tchar* hint)
-	{
-		FileSender sender { m_logger, m_client, m_bufferSlots, Stats(), m_sendOneAtTheTimeLock, m_casCompressor, m_casCompressionLevel };
-		return sender.SendFileCompressed(casKey, fileName, sourceMem, sourceSize, hint);
 	}
 
 	bool StorageClient::PopulateCasFromDirsRecursive(const tchar* dir, WorkManager& workManager, UnorderedSet<u64>& seenIds, ReaderWriterLock& seenIdsLock, const Function<bool()>& shouldExit)

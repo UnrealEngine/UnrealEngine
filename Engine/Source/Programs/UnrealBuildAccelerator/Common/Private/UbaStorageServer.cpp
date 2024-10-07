@@ -84,8 +84,8 @@ namespace uba
 		out.size = InvalidValue;
 
 		CasKey actualKey = casKey;
-		if (m_storeCompressed)
-			actualKey = AsCompressed(casKey, true);
+		//if (m_storeCompressed)
+		//	actualKey = AsCompressed(casKey, true);
 
 		SCOPED_WRITE_LOCK(m_waitEntriesLock, waitLock);
 		WaitEntry& waitEntry = m_waitEntries[actualKey];
@@ -212,13 +212,12 @@ namespace uba
 		}
 	}
 
-	bool StorageServer::StoreCasFile(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool deferCreation, bool keepMappingInMemory)
+	bool StorageServer::StoreCasFile(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool deferCreation, bool keepMappingInMemory, bool storeCompressed)
 	{
 		u8* fileMem = MapViewOfFile(mappingHandle, FILE_MAP_READ, mappingOffset, fileSize);
 		UBA_ASSERT(fileMem);
 		auto memClose = MakeGuard([&](){ UnmapViewOfFile(fileMem, fileSize, fileName); });
 
-		bool storeCompressed = true;
 		out = CalculateCasKey(fileMem, fileSize, storeCompressed);
 		if (out == CasKeyZero)
 			return false;
@@ -693,9 +692,13 @@ namespace uba
 				UBA_ASSERT(fetchIndex);
 				const u8* pos = fetch.memoryPos + (fetchIndex-1) * writer.GetCapacityLeft();
 				u64 toWrite = writer.GetCapacityLeft();
-				if ((pos - fetch.memoryBegin) + toWrite > fetch.mappedView.size)
-					toWrite = fetch.mappedView.size - (pos - fetch.memoryBegin);
-
+				u64 readOffset = pos - fetch.memoryBegin;
+				if (readOffset + toWrite > fetch.mappedView.size)
+				{
+					if (readOffset >= fetch.mappedView.size)
+						return m_logger.Error(TC("Client is asking for more data than file contains (fetch index %u, client id %u uid %s)"), fetchIndex, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str);
+					toWrite = fetch.mappedView.size - readOffset;
+				}
 				memcpy(writer.AllocWrite(toWrite), pos, toWrite);
 
 				bool isDone = fetch.left.fetch_sub(toWrite) == toWrite;
@@ -729,7 +732,7 @@ namespace uba
 			case StorageMessageType_ExistsOnServer:
 			{
 				CasKey casKey = reader.ReadCasKey();
-				UBA_ASSERT(IsCompressed(casKey));
+				//UBA_ASSERT(IsCompressed(casKey));
 				SCOPED_WRITE_LOCK(m_casLookupLock, lookupLock);
 				auto casInsres = m_casLookup.try_emplace(casKey);
 				CasEntry& casEntry = casInsres.first->second;
@@ -784,7 +787,7 @@ namespace uba
 				CasKey casKey = reader.ReadCasKey();
 				u64 fileSize = reader.ReadU64();
 				u64 actualSize = reader.ReadU64();
-				UBA_ASSERT(IsCompressed(casKey));
+				//UBA_ASSERT(IsCompressed(casKey));
 				StringBuffer<> hint;
 				reader.ReadString(hint);
 
