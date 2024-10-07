@@ -5,9 +5,8 @@
 #include "CoreTypes.h"
 #include "HAL/CriticalSection.h"  // jira SOL-6812: Remove this.
 #include "Misc/MTAccessDetector.h"
+#include "Misc/ScopeLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
-#include "Misc/TransactionallySafeScopeLock.h"
-#include "Misc/ScopeLock.h"  // jira SOL-6812: Remove this.
 #include "AutoRTFM/AutoRTFM.h"
 
 //#define UE_DETECT_DELEGATES_RACE_CONDITIONS 0
@@ -74,17 +73,17 @@ class TDelegateAccessHandlerBase<FThreadSafeDelegateMode>
 	friend struct TWriteLockedDelegateAllocation<FThreadSafeDelegateMode>;
 
 protected:
-	struct FReadAccessScope { FTransactionallySafeScopeLock Lock; };
-	struct FWriteAccessScope { FTransactionallySafeScopeLock Lock; };
+	struct FReadAccessScope { UE::TScopeLock<FTransactionallySafeCriticalSection> Lock; };
+	struct FWriteAccessScope { UE::TScopeLock<FTransactionallySafeCriticalSection> Lock; };
 
 	[[nodiscard]] FReadAccessScope GetReadAccessScope() const
 	{
-		return { &Mutex };
+		return FReadAccessScope{Mutex};
 	}
 
 	[[nodiscard]] FWriteAccessScope GetWriteAccessScope()
 	{
-		return { &Mutex };
+		return FWriteAccessScope{Mutex};
 	}
 
 private:

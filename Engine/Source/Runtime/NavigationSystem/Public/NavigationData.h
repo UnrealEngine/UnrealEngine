@@ -18,7 +18,6 @@
 #include "NavigationSystemTypes.h"
 #include "EngineDefines.h"
 #include "AI/Navigation/NavigationDataInterface.h"
-#include "Misc/TransactionallySafeScopeLock.h"
 
 #include "NavigationData.generated.h"
 

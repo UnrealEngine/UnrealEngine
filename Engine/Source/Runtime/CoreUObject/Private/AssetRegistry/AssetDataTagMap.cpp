@@ -7,7 +7,6 @@
 #include "Misc/PackageName.h"
 #include "Misc/Optional.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
-#include "Misc/TransactionallySafeScopeLock.h"
 #include "Misc/ScopeLock.h"
 #include "Serialization/ArrayWriter.h"
 #include "Serialization/MemoryReader.h"
@@ -377,7 +376,7 @@ namespace FixedTagPrivate
 
 		FStore* CreateAndRegister()
 		{
-			FTransactionallySafeScopeLock Lock(&Mutex);
+			UE::TScopeLock Lock(Mutex);
 
 			static constexpr uint32 Mask = Capacity - 1; 
 			for (uint32 RawIndex = ProbeIndex, RawEnd = ProbeIndex + Capacity; RawIndex < RawEnd + Capacity; ++RawIndex)
@@ -399,7 +398,7 @@ namespace FixedTagPrivate
 
 		void Unregister(FStore& Store)
 		{
-			FTransactionallySafeScopeLock Lock(&Mutex);
+			UE::TScopeLock Lock(Mutex);
 
 			check(Store.Index < Capacity);
 			check(Data[Store.Index] == &Store);

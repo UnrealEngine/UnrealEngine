@@ -2,14 +2,15 @@
 
 #include "Misc/ConfigContext.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/ConfigHierarchy.h"
 #include "Misc/CoreMisc.h"
-#include "Misc/MessageDialog.h"
-#include "Misc/CommandLine.h"
-#include "Misc/RemoteConfigIni.h"
-#include "Misc/Paths.h"
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
+#include "Misc/MessageDialog.h"
+#include "Misc/Paths.h"
+#include "Misc/RemoteConfigIni.h"
+#include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "HAL/LowLevelMemStats.h"
@@ -83,7 +84,7 @@ void FConfigContext::CachePaths()
 		// are we loading a plugin?
 		if (ConfigSystem != nullptr)
 		{
-			FTransactionallySafeScopeLock Lock(&FConfigCacheIni::RegisteredPluginsLock);
+			UE::TScopeLock Lock(FConfigCacheIni::RegisteredPluginsLock);
 			
 			FConfigCacheIni::FPluginInfo* PluginInfo = ConfigSystem->RegisteredPlugins.FindRef(ConfigFileTag == NAME_None ? FName(*BaseIniName) : ConfigFileTag);
 			if (PluginInfo != nullptr)

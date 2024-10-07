@@ -22,7 +22,7 @@
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/StringBuilder.h"
 #include "Misc/PathViews.h"
-#include "Misc/TransactionallySafeScopeLock.h"
+#include "Misc/ScopeLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Serialization/MemoryReader.h"
@@ -6278,9 +6278,7 @@ void FConfigCacheIni::RemoveTagFromAllBranches(FName Tag, FConfigModificationTra
 		Pair.Value->RemoveTagFromBranches(Tag, ModificationTracker);
 	}
 #endif
-
 }
-
 
 void FConfigCacheIni::AddPluginToBranches(FName PluginName, FConfigModificationTracker* ModificationTracker)
 {
@@ -6288,7 +6286,7 @@ void FConfigCacheIni::AddPluginToBranches(FName PluginName, FConfigModificationT
 	
 	FPluginInfo* PluginInfo = nullptr;
 	{
-		FTransactionallySafeScopeLock Lock(&RegisteredPluginsLock);
+		UE::TScopeLock Lock(RegisteredPluginsLock);
 		
 		PluginInfo = RegisteredPlugins.FindRef(PluginName);
 		if (PluginInfo == nullptr)
@@ -6547,7 +6545,7 @@ void FConfigCacheIni::RegisterPlugin(FName PluginName, const FString& PluginDir,
 	Info->Priority = Priority;
 	Info->bIncludePluginNameInBranchName = bIncludePluginNameInBranchName;
 
-	FTransactionallySafeScopeLock Lock(&RegisteredPluginsLock);
+	UE::TScopeLock Lock(RegisteredPluginsLock);
 	RegisteredPlugins.Add(PluginName, Info);
 }
 
