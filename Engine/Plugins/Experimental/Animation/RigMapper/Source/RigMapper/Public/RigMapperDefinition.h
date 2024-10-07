@@ -9,8 +9,6 @@
 #include "RigMapperDefinition.generated.h"
 
 
-DECLARE_LOG_CATEGORY_EXTERN(LogRigMapperDefinition, Log, All);
-
 class FJsonObject;
 class FJsonValue;
 class URigMapperLinkedDefinitions;
@@ -295,12 +293,16 @@ public:
 	
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	void Empty();
-	
-	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
+
+	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
 	bool IsDefinitionValid(bool bWarn = false) const;
-	
+
 	UFUNCTION(BlueprintCallable, Category="Animation|Rig Mapper")
 	bool Validate();
+
+	UFUNCTION(BlueprintCallable, Category = "Animation|Rig Mapper")
+	bool IsDefinitionValidated() const;
+
 	
 private:
 	bool LoadInputsFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject);

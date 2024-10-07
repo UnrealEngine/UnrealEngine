@@ -7,6 +7,7 @@
 #include "Animation/AnimCurveUtils.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "RigMapperLog.h"
 
 DEFINE_STAT(STAT_RigMapperEvaluateNode);
 DEFINE_STAT(STAT_RigMapperEvaluateRig);
@@ -80,7 +81,7 @@ void FAnimNode_RigMapper::PreUpdate(const UAnimInstance* InAnimInstance)
 	{
 		for (int32 DefinitionIndex = 0; DefinitionIndex < DefinitionsToCheck->Num(); DefinitionIndex++)
 		{
-			if ((*DefinitionsToCheck)[DefinitionIndex] != LoadedDefinitions[DefinitionIndex])
+			if ((*DefinitionsToCheck)[DefinitionIndex] != LoadedDefinitions[DefinitionIndex] || !(*DefinitionsToCheck)[DefinitionIndex]->IsDefinitionValidated()) // check if individual definition has been changed or editted
 			{
 				bReInit = true;
 				break;
@@ -238,12 +239,14 @@ bool FAnimNode_RigMapper::InitializeRigMapping(USkeletalMesh* TargetMesh)
 	TArray<URigMapperDefinition*> DefinitionsToLoad;
 
 	// Retrieve the definitions to load and use (either the ones set on the node, or the ones overriden by the SKM asset user data)
+	bool bSkelMeshOverride = false;
 	if (TargetMesh)
 	{
 		LoadedUserData = Cast<URigMapperDefinitionUserData>(TargetMesh->GetAssetUserDataOfClass(URigMapperDefinitionUserData::StaticClass()));
 		if (LoadedUserData)
 		{
 			DefinitionsToLoad = LoadedUserData->Definitions;
+			bSkelMeshOverride = true;
 		}
 	}
 	if (DefinitionsToLoad.IsEmpty())
@@ -253,14 +256,40 @@ bool FAnimNode_RigMapper::InitializeRigMapping(USkeletalMesh* TargetMesh)
 
 	if (DefinitionsToLoad.IsEmpty())
 	{
+		if (bSkelMeshOverride)
+		{
+			UE_LOG(LogRigMapper, Error, TEXT("Target SkelMesh %s has Rig Mapper Definition User Data set, but this contains no definitions."), *TargetMesh->GetName())
+		}
 		return false;
 	}
 	for (int i = 0; i < DefinitionsToLoad.Num(); i++)
 	{
 		if (!DefinitionsToLoad[i])
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid definition at index %d"), i)
+			if (bSkelMeshOverride)
+			{
+				UE_LOG(LogRigMapper, Error, TEXT("Target SkelMesh %s has Rig Mapper Definition User Data set which contains an empty RigMapper definition asset at index %d; please check that all User Data RigMapper definitions have been set to valid assets."), *TargetMesh->GetName(), i)
+			}
+			else
+			{
+				UE_LOG(LogRigMapper, Error, TEXT("Rig Mapper anim node contains an empty RigMapper definition asset at index %d; please check that all RigMapper node definitions have been set to valid assets."), i)
+			}
 			return false;
+		}
+		else
+		{
+			// check if the definition is validated ... if not, warn
+			if (!DefinitionsToLoad[i]->IsDefinitionValidated())
+			{
+				if (bSkelMeshOverride)
+				{
+					UE_LOG(LogRigMapper, Warning, TEXT("Target SkelMesh %s has Rig Mapper Definition User Data set which contains an unvalidated RigMapper definition asset at index %d; please ensure that all User Data RigMapper definitions have been set to validated assets."), *TargetMesh->GetName(), i)
+				}
+				else
+				{
+					UE_LOG(LogRigMapper, Warning, TEXT("Rig Mapper anim node contains an unvalidated RigMapper definition asset at index %d; please ensure that all RigMapper node definitions have been set to validated assets."), i)
+				}
+			}
 		}
 	}
 
@@ -274,7 +303,7 @@ bool FAnimNode_RigMapper::InitializeRigMapping(USkeletalMesh* TargetMesh)
 	
 		if (!RigMapper->LoadDefinition(Definition))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Could not load definition %s"), *Definition->GetPathName())
+			UE_LOG(LogRigMapper, Error, TEXT("Could not load definition %s"), *Definition->GetPathName())
 			RigMappers.Empty();
 			return false;
 		}

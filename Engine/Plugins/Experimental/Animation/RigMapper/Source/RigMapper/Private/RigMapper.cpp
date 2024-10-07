@@ -4,6 +4,7 @@
 
 #include "RigMapperDefinition.h"
 #include "UObject/SoftObjectPath.h"
+#include "RigMapperLog.h"
 
 namespace FacialRigMapping
 {
@@ -270,7 +271,7 @@ namespace FacialRigMapping
 
 		if (!Evaluate_Static(InputValue, Keys, OutValue))
 		{
-			UE_LOG(LogTemp, Warning, TEXT("PiecewiseLinear could not calculate the output value"))
+			UE_LOG(LogRigMapper, Warning, TEXT("PiecewiseLinear could not calculate the output value"))
 			return false;	
 		}
 

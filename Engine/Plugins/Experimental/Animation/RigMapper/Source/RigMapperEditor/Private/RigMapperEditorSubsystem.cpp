@@ -15,6 +15,7 @@
 #include "Tracks/MovieSceneSpawnTrack.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "Interfaces//ITargetPlatformManagerModule.h"
+#include "RigMapperEditorLog.h"
 
 UAnimSequence* CreateNewAnimSequence(const FString& BaseName, const FString& Path, USkeletalMesh* TargetMesh)
 {
@@ -60,7 +61,7 @@ UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& P
 {
 	if (!SkeletalMesh || !ControlRigClass)
 	{
-		UE_LOG(LogTemp, Error, TEXT("Could not create level sequence and control rig track to record, invalid skeletal mesh or control rig class provided"))
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Could not create level sequence and control rig track to record, invalid skeletal mesh or control rig class provided"))
 		return nullptr;
 	}
 
@@ -91,7 +92,7 @@ UMovieSceneControlRigParameterSection* CreateControlRigSequence(const FString& P
 	const FGuid NewGuid = Sequence->AllowsSpawnableObjects() ? CreateSequencerSpawnable(MovieScene, SkeletalMesh) : FGuid();
 	if (!NewGuid.IsValid())
 	{
-		UE_LOG(LogTemp, Error, TEXT("Failed to create sequencer spawnable from the given skeletal mesh asset"))
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Failed to create sequencer spawnable from the given skeletal mesh asset"))
 		return nullptr;
 	}
 	
@@ -813,7 +814,7 @@ bool URigMapperEditorSubsystem::InitializeRigMapping(const TArray<URigMapperDefi
 {
 	if (Definitions.IsEmpty())
 	{
-		UE_LOG(LogTemp, Error, TEXT("Not enough definitions to remap"))
+		UE_LOG(LogRigMapperEditor, Error, TEXT("Not enough definitions to remap"))
 		return false;
 	}
 	
@@ -823,7 +824,7 @@ bool URigMapperEditorSubsystem::InitializeRigMapping(const TArray<URigMapperDefi
 	{
 		if (!Definitions[i])
 		{
-			UE_LOG(LogTemp, Error, TEXT("Invalid definition at index: %d"), i)
+			UE_LOG(LogRigMapperEditor, Error, TEXT("Invalid definition at index: %d"), i)
 			RigMappers.Empty();
 			return false;
 		}
@@ -831,7 +832,7 @@ bool URigMapperEditorSubsystem::InitializeRigMapping(const TArray<URigMapperDefi
 		
 		if (!RigMapper->LoadDefinition(Definitions[i]))
 		{
-			UE_LOG(LogTemp, Error, TEXT("Could not load definition at index %d"), i)
+			UE_LOG(LogRigMapperEditor, Error, TEXT("Could not load definition at index %d"), i)
 			RigMappers.Empty();
 			return false;
 		}
@@ -863,7 +864,7 @@ void URigMapperEditorSubsystem::EvaluateRigMapping(TArray<FString>& CurveNames, 
 			else
 			{
 				// todo: log / interp -> missing input?
-				UE_LOG(LogTemp, Log, TEXT("Missing key, interp not avaialble yet"))
+				UE_LOG(LogRigMapperEditor, Log, TEXT("Missing key, interp not avaialble yet"))
 			}
 		}
 
