@@ -1055,9 +1055,16 @@ namespace Gauntlet
 								SetAttributesNormal(SubDirectory);
 							}
 						};
+                        try
+                        {
+						    SetAttributesNormal(SourceDirectory);
+                        }
+                        catch (Exception Exception)
+{
+	Log.Info("Could not remove the read-only attribute from {SourceDirectory}.", Exception, SourceDirectory);
+}
 						try
 						{
-							SetAttributesNormal(SourceDirectory);
 							SourceDirectory.Delete(true);
 						}
 						catch (Exception Exception)
