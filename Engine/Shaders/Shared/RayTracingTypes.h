@@ -79,12 +79,13 @@ HLSL_STATIC_ASSERT(sizeof(FPathTracingPackedPathState) == 80, "Packed Path State
 
 struct FRayTracingDecal
 {
-	float3 TranslatedBoundMin;
-	uint   Pad0; // keep structure aligned
-	float3 TranslatedBoundMax;
-	uint   CallableSlotIndex;
+	float3 		TranslatedBoundMin;
+	uint   		Pad0; // keep structure aligned
+	float3 		TranslatedBoundMax;
+	uint   		CallableSlotIndex;
+	float4x4	TranslatedWorldToDecal;
 };
-HLSL_STATIC_ASSERT(sizeof(FRayTracingDecal) == 32, "Ray tracing decal structure should be aligned to 32 bytes for optimal access on the GPU");
+HLSL_STATIC_ASSERT(sizeof(FRayTracingDecal) == 96, "Ray tracing decal structure should be aligned to 32 bytes for optimal access on the GPU");
 
 #ifdef __cplusplus
 } // namespace UE::HLSL
