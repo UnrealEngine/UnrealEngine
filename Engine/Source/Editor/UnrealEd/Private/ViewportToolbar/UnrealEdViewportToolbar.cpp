@@ -829,6 +829,8 @@ FToolMenuEntry CreateViewportToolbarTransformsSection()
 	return Entry;
 }
 
+// The code in this function was moved to FLevelEditorMenu::RegisterSelectMenu.
+// This function just duplicates that until it is removed after its deprecation period.
 FToolMenuEntry CreateViewportToolbarSelectSection()
 {
 	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(

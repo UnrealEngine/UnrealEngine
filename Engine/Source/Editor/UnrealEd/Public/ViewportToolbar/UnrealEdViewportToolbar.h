@@ -40,6 +40,7 @@ UNREALED_API bool ShowNewViewportToolbars();
 UNREALED_API FSlateIcon GetIconFromCoordSystem(ECoordSystem InCoordSystem);
 UNREALED_API FToolMenuEntry CreateViewportToolbarTransformsSection();
 
+UE_DEPRECATED(5.6, "Viewport toolbar no longer has a Select Menu.")
 UNREALED_API FToolMenuEntry CreateViewportToolbarSelectSection();
 
 UNREALED_API FToolMenuEntry CreateViewportToolbarSnappingSubmenu();

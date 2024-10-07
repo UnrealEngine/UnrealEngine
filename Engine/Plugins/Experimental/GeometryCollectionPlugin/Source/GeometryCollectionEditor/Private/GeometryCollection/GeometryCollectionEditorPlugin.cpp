@@ -344,9 +344,14 @@ void IGeometryCollectionEditorPlugin::RegisterMenus()
 {
 	FToolMenuOwnerScoped OwnerScoped(this);
 
-	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Select");
-	FToolMenuSection& Section = Menu->AddSection("SelectBones", NSLOCTEXT("LevelViewportContextMenu", "GeometryCollectionHeading", "Geometry Collection"));
 	{
+		UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("LevelEditor.MainMenu.Select.GeometryCollections");
+
+		FToolMenuSection& Section = Menu->AddSection(
+			"GeometryCollections",
+			NSLOCTEXT("LevelViewportContextMenu", "GeometryCollectionHeading", "Geometry Collection")
+		);
+
 		Section.AddMenuEntry(FGeometryCollectionSelectionCommands::Get().SelectAllGeometry);
 		Section.AddMenuEntry(FGeometryCollectionSelectionCommands::Get().SelectNone);
 		Section.AddMenuEntry(FGeometryCollectionSelectionCommands::Get().SelectInverseGeometry);
