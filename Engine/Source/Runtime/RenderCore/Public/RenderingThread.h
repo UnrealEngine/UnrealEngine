@@ -419,7 +419,11 @@ public:
 	template <typename RenderCommandTag>
 	static void Enqueue(FRenderCommandPipe* Pipe, FCommandListFunction&& Function)
 	{
-		if (GRenderCommandPipeMode == ERenderCommandPipeMode::All && Pipe)
+		if (GRenderCommandPipeMode == ERenderCommandPipeMode::All && Pipe
+#if WITH_STATE_STREAM
+			&& !IsInRenderingThread() // Note, when statestream enabled lots of the commands are happening on the render thread (and should not be commands at all)
+#endif
+			)
 		{
 			UE::TScopeLock Lock(Pipe->Mutex);
 

@@ -41,6 +41,7 @@ template<typename ShaderType, typename PointerTableType> class TShaderRefBase;
 class FSceneUniformBuffer;
 class FBatchedPrimitiveParameters;
 class ISceneRenderer;
+class IStateStreamManager;
 
 namespace Nanite
 {
@@ -693,6 +694,11 @@ public:
 	virtual FSceneInterface* AllocateScene(UWorld* World, bool bInRequiresHitProxies, bool bCreateFXSystem, ERHIFeatureLevel::Type InFeatureLevel) = 0;
 	
 	virtual void RemoveScene(FSceneInterface* Scene) = 0;
+
+#if WITH_STATE_STREAM
+	virtual IStateStreamManager* AllocateStateStream(UWorld* World) = 0;
+	virtual void FreeStateStream(IStateStreamManager* Manager) = 0;
+#endif
 
 	/**
 	* Updates all static draw lists for each allocated scene.

@@ -19,6 +19,8 @@
 #include "AI/NavigationSystemBase.h"
 #include "Engine/Canvas.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "StateStreamManager.h"
+#include "StateStreamDebugRenderer.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/Package.h"
 #include "Particles/ParticleSystemComponent.h"
@@ -1898,6 +1900,29 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 	{
 		MyWorld->FXSystem->DrawDebug(SceneCanvas);
 	}
+
+#if WITH_STATE_STREAM
+	if (IStateStreamManager* Manager = MyWorld->GetStateStreamManager())
+	{
+		class FStateStreamDebugRenderer : public IStateStreamDebugRenderer
+		{
+		public:
+			FStateStreamDebugRenderer(FViewport* V, UCanvas* C) : Viewport(V), Canvas(C) {}
+
+			virtual void DrawText(const FStringView& Text) override
+			{
+				Canvas->SetDrawColor(FColor::Orange);
+				Canvas->DrawText(GEngine->GetSmallFont(), Text, 100, Y);
+				Y += 20;
+			}
+
+			uint32 Y = 200;
+			FViewport* Viewport;
+			UCanvas* Canvas;
+		} StateStreamDebugRenderer(InViewport, DebugCanvasObject);
+		Manager->Game_DebugRender(StateStreamDebugRenderer);
+	}
+#endif
 
 	// Render the UI.
 	if (FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender())

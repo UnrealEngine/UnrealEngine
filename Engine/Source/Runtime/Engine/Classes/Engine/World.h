@@ -51,6 +51,7 @@ class FRegisterComponentContext;
 class FTimerManager;
 class FWorldInGamePerformanceTrackers;
 class IInterface_PostProcessVolume;
+class IStateStreamManager;
 class UAISystemBase;
 class UChaosEventRelay;
 class UCanvas;
@@ -1411,6 +1412,12 @@ private:
 	/** Physics scene for this world. */
 	FPhysScene*									PhysicsScene;
 	// Note that this should be merged with PhysScene going forward but is needed for now.
+
+#if WITH_STATE_STREAM
+	/** Manager for all existing state streams */
+	IStateStreamManager* StateStreamManager = nullptr;
+#endif
+
 public:
 
 	/** Current global physics scene. */
@@ -1425,6 +1432,16 @@ public:
 	/** Physics Field component. */
 	UPROPERTY(Transient)
 	TObjectPtr<class UPhysicsFieldComponent> PhysicsField;
+
+
+#if WITH_STATE_STREAM
+	/** Get statestream of type T */
+	template<typename T> T& GetStateStream() { return *static_cast<T*>(InternalGetStateStream(T::Id)); }
+
+	/** Get statestream manager */
+	IStateStreamManager* GetStateStreamManager() { return StateStreamManager; }
+
+#endif
 
 private:
 
@@ -3634,6 +3651,11 @@ private:
 
 	/** Updates world's required streaming levels */
 	void InternalUpdateStreamingState();
+
+#if WITH_STATE_STREAM
+	/** Returns state stream based on Id */
+	void* InternalGetStateStream(uint32 Id);
+#endif
 
 #if WITH_EDITOR
 public:

@@ -18,6 +18,7 @@
 #include "UObject/RenderingObjectVersion.h"
 #include "SceneTypes.h"
 #include "DrawDebugHelpers.h"
+#include "StateStream/StaticMeshStateStreamHandle.h"
 #include "StaticMeshComponent.generated.h"
 
 class FColorVertexBuffer;
@@ -132,6 +133,10 @@ private:
 	class UStaticMesh* KnownStaticMesh = nullptr;
 #endif
 	ENGINE_API void NotifyIfStaticMeshChanged();
+
+#if WITH_STATE_STREAM_ACTOR
+	FStaticMeshHandle MeshHandle;
+#endif
 
 public:
 	/** Helper function to get the FName of the private static mesh member */

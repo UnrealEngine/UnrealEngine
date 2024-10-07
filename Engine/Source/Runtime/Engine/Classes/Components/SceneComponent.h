@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include "EngineDefines.h"
 #include "UObject/ObjectMacros.h"
 #include "Math/BoxSphereBounds.h"
 #include "UObject/UObjectGlobals.h"
 #include "ComponentInstanceDataCache.h"
 #include "Components/ActorComponent.h"
+#include "TransformStateStreamHandle.h"
 
 #include "SceneComponent.generated.h"
 
@@ -332,6 +334,15 @@ public:
 	
 	/** Get the RelativeRotationCache.  */
 	FORCEINLINE const FRotationConversionCache& GetRelativeRotationCache() const { return RelativeRotationCache; }
+
+
+#if WITH_STATE_STREAM_ACTOR
+protected:
+	FTransformHandle TransformHandle;
+
+public:
+	ENGINE_API FTransformHandle& GetOrCreateTransformHandle();
+#endif
 
 private:
 	UFUNCTION()
@@ -1674,10 +1685,10 @@ struct FSceneComponentInstanceData : public FActorComponentInstanceData
 {
 	GENERATED_BODY()
 
-	FSceneComponentInstanceData() = default;
+	ENGINE_API FSceneComponentInstanceData();
 	ENGINE_API FSceneComponentInstanceData(const USceneComponent* SourceComponent);
 			
-	virtual ~FSceneComponentInstanceData() = default;
+	ENGINE_API virtual ~FSceneComponentInstanceData();
 
 	ENGINE_API virtual bool ContainsData() const override;
 

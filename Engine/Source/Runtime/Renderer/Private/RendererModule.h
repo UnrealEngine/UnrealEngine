@@ -152,6 +152,11 @@ public:
 	virtual void RequestStaticMeshUpdate(FPrimitiveSceneInfo* Info) override;
 	virtual void AddMeshBatchToGPUScene(FGPUScenePrimitiveCollector* Collector, FMeshBatch& MeshBatch) override;
 
+#if WITH_STATE_STREAM
+	virtual IStateStreamManager* AllocateStateStream(UWorld* World) override;
+	virtual void FreeStateStream(IStateStreamManager* Manager) override;
+#endif
+
 private:
 	TSet<FSceneInterface*> AllocatedScenes;
 	FOnPostOpaqueRender PostOpaqueRenderDelegate;

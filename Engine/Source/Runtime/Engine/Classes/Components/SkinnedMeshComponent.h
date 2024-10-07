@@ -17,6 +17,7 @@
 #include "BoneContainer.h"
 #include "ClothingSystemRuntimeTypes.h"
 #include "Animation/SkinWeightProfile.h"
+#include "StateStream/SkinnedMeshStateStreamHandle.h"
 #include "SkinnedMeshComponent.generated.h"
 
 enum class ESkinCacheUsage : uint8;
@@ -394,6 +395,10 @@ private:
 
 	/** Temporary array of of component-space bone matrices, update each frame and used for rendering the mesh. */
 	TArray<FTransform> ComponentSpaceTransformsArray[2];
+
+#if WITH_STATE_STREAM_ACTOR
+	FSkinnedMeshHandle MeshHandle;
+#endif
 
 protected:
 	/** Array of bone visibilities (containing one of the values in EBoneVisibilityStatus for each bone).  A bone is only visible if it is *exactly* 1 (BVS_Visible) */

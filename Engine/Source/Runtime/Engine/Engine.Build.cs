@@ -109,6 +109,7 @@ public class Engine : ModuleRules
 				"NetworkReplayStreaming",
 				"PhysicsCore",
 				"SignalProcessing",
+				"StateStream",
 				"AudioExtensions",
 				"DeveloperSettings",
 				"AudioLinkCore",

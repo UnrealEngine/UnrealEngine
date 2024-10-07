@@ -17,6 +17,8 @@
 #include "Engine/Texture2D.h"
 #include "ComponentReregisterContext.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
+#include "TransformStateStream.h"
+#include "TransformStateStreamImpl.h"
 #include "UnrealEngine.h"
 #include "Logging/MessageLog.h"
 #include "Net/UnrealNetwork.h"
@@ -852,6 +854,10 @@ void USceneComponent::OnUnregister()
 {
 	CachedLevelCollection = nullptr;
 
+#if WITH_STATE_STREAM_ACTOR
+	TransformHandle = {};
+#endif
+
 	Super::OnUnregister();
 }
 
@@ -925,6 +931,12 @@ void USceneComponent::PropagateTransformUpdate(bool bTransformChanged, EUpdateTr
 
 			// Flag render transform as dirty
 			MarkRenderTransformDirty();
+
+#if WITH_STATE_STREAM_ACTOR
+			FTransformDynamicState Ds;
+			Ds.SetLocalTransform(ComponentToWorld);
+			TransformHandle.Update(Ds);
+#endif
 		}
 		
 		{
@@ -976,6 +988,12 @@ void USceneComponent::PropagateTransformUpdate(bool bTransformChanged, EUpdateTr
 			//QUICK_SCOPE_CYCLE_COUNTER(STAT_USceneComponent_PropagateTransformUpdate_MarkRenderTransformDirty);
 			// Need to flag as dirty so new bounds are sent to render thread
 			MarkRenderTransformDirty();
+
+#if WITH_STATE_STREAM_ACTOR
+			FTransformDynamicState Ds;
+			Ds.SetLocalTransform(ComponentToWorld);
+			TransformHandle.Update(Ds);
+#endif
 		}
 	}
 }
@@ -2253,6 +2271,15 @@ bool USceneComponent::AttachToComponent(USceneComponent* Parent, const FAttachme
 		}
 #endif
 
+#if WITH_STATE_STREAM_ACTOR
+		if (TransformHandle.IsValid())
+		{
+			//FTransformDynamicState Ds;
+			//Ds.SetParent(Parent->TransformHandle);
+			//TransformHandle.Update(Ds);
+		}
+#endif
+
 		switch (AttachmentRules.LocationRule)
 		{
 		case EAttachmentRule::KeepRelative:
@@ -2367,6 +2394,15 @@ void USceneComponent::DetachFromParent(bool bMaintainWorldPosition, bool bCallMo
 		DetachmentRules.RotationRule = EDetachmentRule::KeepWorld;
 		DetachmentRules.ScaleRule = EDetachmentRule::KeepWorld;
 	}
+
+#if WITH_STATE_STREAM_ACTOR
+	if (TransformHandle.IsValid())
+	{
+		//FTransformDynamicState Ds;
+		//Ds.SetParent(FTransformHandle());
+		//TransformHandle.Update(Ds);
+	}
+#endif
 
 	DetachFromComponent(DetachmentRules);
 }
@@ -2507,6 +2543,8 @@ bool USceneComponent::IsAttachedTo(const USceneComponent* TestComp) const
 	return false;
 }
 
+FSceneComponentInstanceData::FSceneComponentInstanceData() = default;
+
 FSceneComponentInstanceData::FSceneComponentInstanceData(const USceneComponent* SourceComponent)
 	: FActorComponentInstanceData(SourceComponent)
 {
@@ -2521,6 +2559,8 @@ FSceneComponentInstanceData::FSceneComponentInstanceData(const USceneComponent* 
 		}
 	}
 }
+
+FSceneComponentInstanceData::~FSceneComponentInstanceData() = default;
 
 bool FSceneComponentInstanceData::ContainsData() const
 {
@@ -3269,6 +3309,15 @@ bool USceneComponent::GetMaterialPropertyPath(int32 ElementIndex, UObject*& OutO
 void USceneComponent::OnVisibilityChanged()
 {
 	MarkRenderStateDirty();
+
+#if WITH_STATE_STREAM_ACTOR
+	if (TransformHandle.IsValid())
+	{
+		FTransformDynamicState Ds;
+		Ds.SetVisible(IsVisible());
+		TransformHandle.Update(Ds);
+	}
+#endif
 }
 
 void USceneComponent::SetVisibility(const bool bNewVisibility, const USceneComponent::EVisibilityPropagation PropagateToChildren)
@@ -3314,6 +3363,15 @@ void USceneComponent::SetVisibility(const bool bNewVisibility, const USceneCompo
 void USceneComponent::OnHiddenInGameChanged()
 {
 	MarkRenderStateDirty();
+
+#if WITH_STATE_STREAM_ACTOR
+	if (TransformHandle.IsValid())
+	{
+		FTransformDynamicState Ds;
+		Ds.SetVisible(IsVisible());
+		TransformHandle.Update(Ds);
+	}
+#endif
 }
 
 
@@ -3412,6 +3470,31 @@ FBoxSphereBounds USceneComponent::GetPlacementExtent() const
 {
 	return CalcBounds( FTransform::Identity );
 }
+
+#if WITH_STATE_STREAM_ACTOR
+FTransformHandle& USceneComponent::GetOrCreateTransformHandle()
+{
+	if (TransformHandle.IsValid())
+	{
+		return TransformHandle;
+	}
+
+	UWorld* World = GetWorld();
+	check(World);
+	FTransformStaticState Ss;
+	FTransformDynamicState Ds;
+
+	Ds.SetLocalTransform(ComponentToWorld);
+	Ds.SetVisible(IsVisible());
+	if (USceneComponent* Parent = GetAttachParent())
+	{
+		//Ds.SetParent(Parent->GetOrCreateTransformHandle());
+	}
+
+	TransformHandle = World->GetStateStream<ITransformStateStream>().Game_CreateInstance(Ss, Ds);
+	return TransformHandle;
+}
+#endif
 
 void USceneComponent::OnRep_Transform()
 {

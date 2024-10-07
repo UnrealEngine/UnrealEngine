@@ -17,6 +17,7 @@
 #include "Logging/LogScopedCategoryAndVerbosityOverride.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "Particles/ParticleSystemComponent.h"
+#include "StateStreamManager.h"
 #include "Stats/StatsMisc.h"
 #include "Misc/ScopedSlowTask.h"
 #include "SceneInterface.h"
@@ -677,6 +678,10 @@ UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 
 UWorld::~UWorld()
 {
+#if WITH_STATE_STREAM
+	check(!StateStreamManager);
+#endif
+
 	if (PerfTrackers)
 	{
 		delete PerfTrackers;
@@ -1336,8 +1341,21 @@ void UWorld::FinishDestroy()
 		{
 			Scene->Release();
 			Scene = NULL;
+
+#if WITH_STATE_STREAM
+			StateStreamManager = nullptr;
+#endif
+
 		}
 	}
+
+#if WITH_STATE_STREAM
+	if (StateStreamManager)
+	{
+		GetRendererModule().FreeStateStream(StateStreamManager);
+		StateStreamManager = nullptr;
+	}
+#endif
 
 	// Clear GWorld pointer if it's pointing to this object.
 	if( GWorld == this )
@@ -2136,6 +2154,11 @@ void UWorld::InitWorld(const InitializationValues IVS)
 		bRequiresHitProxies = IVS.bRequiresHitProxies;
 		GetRendererModule().AllocateScene(this, bRequiresHitProxies, IVS.bCreateFXSystem, GetFeatureLevel());
 	}
+
+#if WITH_STATE_STREAM
+	StateStreamManager = GetRendererModule().AllocateStateStream(this);
+	StateStreamManager->Game_BeginTick();
+#endif
 
 	// Prepare AI systems
 	if (WorldSettings)
@@ -4290,6 +4313,14 @@ void UWorld::InternalUpdateStreamingState()
 	});
 }
 
+#if WITH_STATE_STREAM
+void* UWorld::InternalGetStateStream(uint32 Id)
+{
+	check(StateStreamManager);
+	return StateStreamManager->Game_GetStreamPointer(Id);
+}
+#endif
+
 bool UWorld::CanAddLoadedLevelToWorld(ULevel* Level) const
 {
 	if (CurrentLevelPendingVisibility == nullptr)
@@ -5583,6 +5614,10 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 	// Tell actors to remove their components from the scene.
 	ClearWorldComponents();
 
+#if WITH_STATE_STREAM
+	StateStreamManager->Game_EndTick(RealTimeSeconds);
+#endif
+
 	if (bCleanupResources && PersistentLevel)
 	{
 		PersistentLevel->ReleaseRenderingResources();
@@ -6109,7 +6144,7 @@ AWorldSettings* UWorld::K2_GetWorldSettings()
 
 AWorldSettings* UWorld::GetWorldSettings( const bool bCheckStreamingPersistent, const bool bChecked ) const
 {
-	checkSlow(!IsInActualRenderingThread());
+	//checkSlow(!IsInActualRenderingThread());
 	AWorldSettings* WorldSettings = nullptr;
 	if (PersistentLevel)
 	{

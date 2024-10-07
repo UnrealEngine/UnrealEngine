@@ -79,7 +79,11 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include "StateStream/SkinnedMeshStateStreamImpl.h"
+#include "StateStream/StaticMeshStateStreamImpl.h"
+#include "StateStreamManagerImpl.h"
 #include "SceneCulling/SceneCulling.h"
+#include "TransformStateStreamImpl.h"
 #include "InstanceCulling/InstanceCullingOcclusionQuery.h"
 #include "ComputeWorkerInterface.h"
 #include "Nanite/NaniteMaterialsSceneExtension.h"
@@ -4522,11 +4526,24 @@ void FScene::Release()
 
 	UE::RenderCommandPipe::FSyncScope SyncScope;
 
+#if WITH_STATE_STREAM
+	FStateStreamManagerImpl* StateStreamManager = static_cast<FStateStreamManagerImpl*>(World->GetStateStreamManager());
+#endif
+
 	// Send a command to the rendering thread to release the scene.
 	FScene* Scene = this;
 	ENQUEUE_RENDER_COMMAND(FReleaseCommand)(
-		[Scene](FRHICommandListImmediate& RHICmdList)
+		[Scene
+#if WITH_STATE_STREAM
+		, StateStreamManager
+#endif
+		](FRHICommandListImmediate& RHICmdList)
 		{
+#if WITH_STATE_STREAM
+			StateStreamManager->Render_Exit();
+			GetRendererModule().FreeStateStream(StateStreamManager);
+#endif
+
 			// Flush any remaining batched primitive update commands before deleting the scene.
 			FUpdateParameters UpdateParameters;
 			UpdateParameters.bDestruction = true;
@@ -6992,6 +7009,31 @@ void FRendererModule::RemoveScene(FSceneInterface* Scene)
 	check(IsInGameThread());
 	AllocatedScenes.Remove(Scene);
 }
+
+#if WITH_STATE_STREAM
+IStateStreamManager* FRendererModule::AllocateStateStream(UWorld* World)
+{
+	FScene* Scene = (FScene*)World->Scene; // TODO: Check if really FScene?
+	FStateStreamManagerImpl* Manager = new FStateStreamManagerImpl();
+
+	FTransformStateStreamImpl& TransformStreamImpl = *new FTransformStateStreamImpl();
+	FStaticMeshStateStreamImpl& StaticMeshStreamImpl = *new FStaticMeshStateStreamImpl(Scene);
+	FSkinnedMeshStateStreamImpl& SkinnedMeshStreamImpl = *new FSkinnedMeshStateStreamImpl(Scene);
+	Manager->Render_Register(TransformStreamImpl, true);
+	Manager->Render_Register(StaticMeshStreamImpl, true);
+	Manager->Render_Register(SkinnedMeshStreamImpl, true);
+
+	Manager->Render_RegisterDependency(StaticMeshStreamImpl, TransformStreamImpl);
+	Manager->Render_RegisterDependency(SkinnedMeshStreamImpl, TransformStreamImpl);
+
+	return Manager;
+}
+
+void FRendererModule::FreeStateStream(IStateStreamManager* Manager)
+{
+	delete static_cast<FStateStreamManagerImpl*>(Manager);
+}
+#endif
 
 void FRendererModule::UpdateStaticDrawLists()
 {

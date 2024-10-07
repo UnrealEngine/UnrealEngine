@@ -45,6 +45,8 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "Rendering/NaniteResources.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "StateStream/SkinnedMeshStateStream.h"
+#include "TransformStateStream.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "NaniteSceneProxy.h"
 
@@ -975,6 +977,25 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
 
+#if WITH_STATE_STREAM_ACTOR
+	if (true) // This branch is here to easily toggle between statestream and not.. will be removed once we are on par
+	{
+		if (GetSkinnedAsset() && FApp::CanEverRender() && ShouldComponentAddToScene())
+		{
+			FSkinnedMeshStaticState Ss;
+			Ss.SetMaterialRelevance(GetMaterialRelevance(ERHIFeatureLevel::SM6).Raw);
+			FSkinnedMeshDynamicState Ds;
+			Ds.SetTransform(GetOrCreateTransformHandle());
+			Ds.SetSkinnedAsset(GetSkinnedAsset());
+			Ds.SetOverrideMaterials(OverrideMaterials);
+			MeshHandle = GetWorld()->GetStateStream<ISkinnedMeshStateStream>().Game_CreateInstance(Ss, Ds);
+		}
+		bRenderStateCreated = true;
+		return;
+	}
+#endif
+
+
 	if( GetSkinnedAsset() )
 	{
 		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(GetSkinnedAsset()->GetPackage(), ELLMTagSet::Assets);
@@ -1143,6 +1164,10 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 
 void USkinnedMeshComponent::DestroyRenderState_Concurrent()
 {
+#if WITH_STATE_STREAM_ACTOR
+	MeshHandle = {};
+#endif
+
 	Super::DestroyRenderState_Concurrent();
 
 	for (UMeshDeformerInstance* MeshDeformerInstance : MeshDeformerInstances.DeformerInstances)
@@ -1472,7 +1497,11 @@ void USkinnedMeshComponent::TickComponent(float DeltaTime, enum ELevelTick TickT
 	}
 
 	// See if this mesh was rendered recently. This has to happen first because other data will rely on this
+#if WITH_STATE_STREAM_ACTOR
+	bRecentlyRendered = true;
+#else
 	bRecentlyRendered = ((bUseScreenRenderStateForUpdate ? GetLastRenderTimeOnScreen() : GetLastRenderTime()) > GetWorld()->TimeSeconds - 1.0f);
+#endif
 
 	// Update component's LOD settings
 	// This must be done BEFORE animation Update and Evaluate (TickPose and RefreshBoneTransforms respectively)
@@ -4283,6 +4312,16 @@ void USkinnedMeshComponent::FinalizeBoneTransform()
 	FlipEditableSpaceBases();
 	// we finalized bone transform, now we have valid bone buffer
 	bHasValidBoneTransform = true;
+
+#if WITH_STATE_STREAM_ACTOR
+	if (TransformHandle.IsValid())
+	{
+		FTransformDynamicState Ds;
+		Ds.SetBoneTransforms(GetComponentSpaceTransforms());
+		const_cast<FTransformHandle&>(TransformHandle).Update(Ds);
+	}
+#endif
+
 }
 
 void USkinnedMeshComponent::FlipEditableSpaceBases()

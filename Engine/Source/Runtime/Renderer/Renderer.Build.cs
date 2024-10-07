@@ -47,6 +47,7 @@ public class Renderer : ModuleRules
 				"ImageWriteQueue",
 				"RHI",
 				"MaterialShaderQualitySettings",
+				"StateStream",
 				"TraceLog",
 			}
 		);

@@ -8,6 +8,7 @@
 #include "Async/ParallelFor.h"
 #include "Misc/TimeGuard.h"
 #include "GameFramework/WorldSettings.h"
+#include "StateStreamManager.h"
 #include "UObject/UObjectStats.h"
 #include "EngineStats.h"
 #include "RenderingThread.h"
@@ -1800,6 +1801,11 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 		});
 
 	FWorldDelegates::OnWorldTickEnd.Broadcast(this, TickType, DeltaSeconds);
+
+#if WITH_STATE_STREAM
+	StateStreamManager->Game_EndTick(RealTimeSeconds);
+	StateStreamManager->Game_BeginTick();
+#endif
 
 	FThreadIdleStats::EndCriticalPath();
 }
