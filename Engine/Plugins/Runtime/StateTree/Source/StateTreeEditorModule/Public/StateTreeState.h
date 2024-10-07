@@ -389,7 +389,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Transitions")
 	TArray<FStateTreeTransition> Transitions;
 
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TArray<TObjectPtr<UStateTreeState>> Children;
 
 	UPROPERTY(EditDefaultsOnly, Category = "State", meta = (IgnoreForMemberInitializationTest))
