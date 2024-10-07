@@ -2016,6 +2016,7 @@ public:
 	 * Wrapper for determining whether this player is the first player on their console.
 	 * @return	true if this player is not using splitscreen, or is the first player in the split-screen layout.
 	 */
+	UFUNCTION(BlueprintPure, Category = "Game|Player")
 	ENGINE_API bool IsPrimaryPlayer() const;
 
 	/**
