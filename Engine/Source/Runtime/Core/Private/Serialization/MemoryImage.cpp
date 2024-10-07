@@ -1395,7 +1395,9 @@ bool FPointerTableBase::LoadFromArchive(FArchive& Ar, const FPlatformTypeLayoutP
 		}
 		else
 		{
-			UE_LOG(LogMemoryImage, Warning, TEXT("Unknown TypeLayout %s"), *Name.ToString());
+			// When the content was cooked with a different build configuration than the editor, some type layouts are unknown to the editor build.
+			// This condition can be considered a benign warning, so we only emit it as a Verbose log entry.
+			UE_LOG(LogMemoryImage, Verbose, TEXT("Unknown TypeLayout %s"), *Name.ToString());
 		}
 #endif // UE_MEMORYIMAGE_TRACK_TYPE_DEPENDENCIES
 	}
