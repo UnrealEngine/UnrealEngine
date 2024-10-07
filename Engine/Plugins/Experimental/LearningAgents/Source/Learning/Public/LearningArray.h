@@ -45,22 +45,6 @@
 #define UE_LEARNING_ARRAY_CHECK_SHAPE UE_LEARNING_DEVELOPMENT
 #endif
 
-// Enables/Disables index out-of-bounds checking in LearningArray and LearningArrayView.
-// Since so many of the editor tools use extensive numerical code having range checking
-// enabled can significantly slow things down so it is recommended to disable this in
-// editor mode when not debugging. Will be disabled automatically in Shipping.
-#ifndef UE_LEARNING_ARRAY_CHECK_INDEX
-#define UE_LEARNING_ARRAY_CHECK_INDEX UE_LEARNING_DEVELOPMENT
-#endif
-
-// Enables/Disables restrict in LearningArray and LearningArrayView. By convention functions
-// in Learning should not be called with aliasing arguments so it should be okay to enable
-// this but nonetheless it can be safer to leave it disabled in particular if you are
-// seeing odd behavior on certain platforms.
-#ifndef UE_LEARNING_ARRAY_RESTRICT
-#define UE_LEARNING_ARRAY_RESTRICT UE_LEARNING_DEVELOPMENT
-#endif
-
 
 // Profiling Macros
 
@@ -99,39 +83,19 @@
 #define UE_LEARNING_ARRAY_VALUE_CHECKF(...)
 #endif
 
-#if UE_LEARNING_ARRAY_RESTRICT == 1
-#define UE_LEARNING_ARRAY_RESTRICT_CHECK(PtrLhs, PtrRhs) check((PtrLhs == nullptr && PtrRhs == nullptr) || (PtrLhs != PtrRhs))
-#else
-#define UE_LEARNING_ARRAY_RESTRICT_CHECK(PtrLhs, PtrRhs)
-#endif
-
-
 // Learning Multi-Dimensional Array Types
 
 template<uint32 DimNum>
 using TLearningArrayShape = TMultiArrayShape<DimNum>;
 
 template<uint32 DimNum, typename ElementType>
-using TLearningArrayView = TMultiArrayView<
-	DimNum, 
-	ElementType, 
-	UE_LEARNING_ARRAY_CHECK_INDEX, 
-	UE_LEARNING_ARRAY_RESTRICT>;
+using TLearningArrayView = TMultiArrayView<DimNum, ElementType>;
 
 template<uint32 DimNum, typename ElementType>
-using TLearningConstArrayView = TConstMultiArrayView<
-	DimNum,
-	ElementType,
-	UE_LEARNING_ARRAY_CHECK_INDEX,
-	UE_LEARNING_ARRAY_RESTRICT>;
+using TLearningConstArrayView = TConstMultiArrayView<DimNum, ElementType>;
 
-template<uint32 DimNum, typename ElementType, typename Allocator = FDefaultAllocator>
-using TLearningArray = TMultiArray<
-	DimNum, 
-	ElementType, 
-	Allocator, 
-	UE_LEARNING_ARRAY_CHECK_INDEX, 
-	UE_LEARNING_ARRAY_RESTRICT>;
+template<uint32 DimNum, typename ElementType, typename Allocator = FDefaultAllocator64>
+using TLearningArray = TMultiArray<DimNum, ElementType, Allocator>;
 
 
 
@@ -293,29 +257,69 @@ namespace UE::Learning
 	/**
 	* Serialize an integer to bytes
 	*/
-	static inline void SerializeToBytes(int32& InOutOffset, TLearningArrayView<1, uint8> Bytes, const int32 InValue)
+	static inline void SerializeToBytes(int64& InOutOffset, TLearningArrayView<1, uint8> Bytes, const uint8 InValue)
 	{
-		UE_LEARNING_CHECK(InOutOffset + sizeof(int32) <= Bytes.Num());
+		UE_LEARNING_CHECK(InOutOffset + (int64)sizeof(uint8) <= Bytes.Num());
+		FMemory::Memcpy(&Bytes[InOutOffset], (uint8*)&InValue, sizeof(uint8));
+		InOutOffset += sizeof(uint8);
+	}
+
+	/**
+	* Serialize an integer to bytes
+	*/
+	static inline void SerializeToBytes(int64& InOutOffset, TLearningArrayView<1, uint8> Bytes, const int32 InValue)
+	{
+		UE_LEARNING_CHECK(InOutOffset + (int64)sizeof(int32) <= Bytes.Num());
 		FMemory::Memcpy(&Bytes[InOutOffset], (uint8*)&InValue, sizeof(int32));
 		InOutOffset += sizeof(int32);
 	}
 
 	/**
-	* Serialize an integer from bytes
+	* Serialize an integer to bytes
 	*/
-	static inline void DeserializeFromBytes(int32& InOutOffset, TLearningArrayView<1, const uint8> Bytes, int32& OutValue)
+	static inline void SerializeToBytes(int64& InOutOffset, TLearningArrayView<1, uint8> Bytes, const int64 InValue)
 	{
-		UE_LEARNING_CHECK(InOutOffset + sizeof(int32) <= Bytes.Num());
+		UE_LEARNING_CHECK(InOutOffset + (int64)sizeof(int64) <= Bytes.Num());
+		FMemory::Memcpy(&Bytes[InOutOffset], (uint8*)&InValue, sizeof(int64));
+		InOutOffset += sizeof(int64);
+	}
+
+	/**
+	* Deserialize an integer from bytes
+	*/
+	static inline void DeserializeFromBytes(int64& InOutOffset, TLearningArrayView<1, const uint8> Bytes, uint8& OutValue)
+	{
+		UE_LEARNING_CHECK(InOutOffset + (int64)sizeof(uint8) <= Bytes.Num());
+		FMemory::Memcpy((uint8*)&OutValue, &Bytes[InOutOffset], sizeof(uint8));
+		InOutOffset += sizeof(uint8);
+	}
+
+	/**
+	* Deserialize an integer from bytes
+	*/
+	static inline void DeserializeFromBytes(int64& InOutOffset, TLearningArrayView<1, const uint8> Bytes, int32& OutValue)
+	{
+		UE_LEARNING_CHECK(InOutOffset + (int64)sizeof(int32) <= Bytes.Num());
 		FMemory::Memcpy((uint8*)&OutValue, &Bytes[InOutOffset], sizeof(int32));
 		InOutOffset += sizeof(int32);
 	}
 
 	/**
-	* Serialize an integer from bytes
+	* Deserialize an integer from bytes
 	*/
-	static inline void DeserializeFromBytes(int32& InOutOffset, TLearningArrayView<1, const uint8> Bytes, uint64& OutValue)
+	static inline void DeserializeFromBytes(int64& InOutOffset, TLearningArrayView<1, const uint8> Bytes, int64& OutValue)
 	{
-		UE_LEARNING_CHECK(InOutOffset + sizeof(uint64) <= Bytes.Num());
+		UE_LEARNING_CHECK(InOutOffset + (int64)sizeof(int64) <= Bytes.Num());
+		FMemory::Memcpy((uint8*)&OutValue, &Bytes[InOutOffset], sizeof(int64));
+		InOutOffset += sizeof(int64);
+	}
+
+	/**
+	* Deserialize an integer from bytes
+	*/
+	static inline void DeserializeFromBytes(int64& InOutOffset, TLearningArrayView<1, const uint8> Bytes, uint64& OutValue)
+	{
+		UE_LEARNING_CHECK(InOutOffset + (int64)sizeof(uint64) <= Bytes.Num());
 		FMemory::Memcpy((uint8*)&OutValue, &Bytes[InOutOffset], sizeof(uint64));
 		InOutOffset += sizeof(uint64);
 	}
@@ -338,7 +342,7 @@ namespace UE::Learning
 			for (uint8 Idx = 0; Idx < InDimNum; Idx++)
 			{
 				UE_LEARNING_ARRAY_SHAPE_CHECKF(Lhs[Idx] == Rhs[Idx],
-					TEXT("Array Shapes don't match on dimension %i of %i (lhs: %i, rhs: %i)"), Idx + 1, InDimNum, Lhs[Idx], Rhs[Idx]);
+					TEXT("Array Shapes don't match on dimension %i of %i (lhs: %lld, rhs: %lld)"), Idx + 1, InDimNum, Lhs[Idx], Rhs[Idx]);
 			}
 #endif
 		}
@@ -350,11 +354,11 @@ namespace UE::Learning
 		inline void Check(const TLearningArrayView<InDimNum, InElementType> View)
 		{
 #if UE_LEARNING_ARRAY_CHECK_VALUES == 1
-			for (int32 Idx = 0; Idx < View.Num(); Idx++)
+			for (int64 Idx = 0; Idx < View.Num(); Idx++)
 			{
 				UE_LEARNING_ARRAY_VALUE_CHECKF(
 					FMath::IsFinite(View.GetData()[Idx]) && View.GetData()[Idx] != MAX_flt && View.GetData()[Idx] != -MAX_flt,
-					TEXT("Invalid value %f found at flat array index %i"), View.GetData()[Idx], Idx);
+					TEXT("Invalid value %f found at flat array index %lld"), View.GetData()[Idx], Idx);
 			}
 #endif
 		}
@@ -366,11 +370,11 @@ namespace UE::Learning
 		inline void Check(const TLearningArray<InDimNum, InElementType, Allocator>& View)
 		{
 #if UE_LEARNING_ARRAY_CHECK_VALUES == 1
-			for (int32 Idx = 0; Idx < View.Num(); Idx++)
+			for (int64 Idx = 0; Idx < View.Num(); Idx++)
 			{
 				UE_LEARNING_ARRAY_VALUE_CHECKF(
 					FMath::IsFinite(View.GetData()[Idx]) && View.GetData()[Idx] != MAX_flt && View.GetData()[Idx] != -MAX_flt,
-					TEXT("Invalid value %f found at flat array index %i"), View.GetData()[Idx], Idx);
+					TEXT("Invalid value %f found at flat array index %lld"), View.GetData()[Idx], Idx);
 			}
 #endif
 		}
@@ -383,11 +387,11 @@ namespace UE::Learning
 		inline void Check(const TLearningArrayView<InDimNum, const InElementType> View)
 		{
 #if UE_LEARNING_ARRAY_CHECK_VALUES == 1
-			for (int32 Idx = 0; Idx < View.Num(); Idx++)
+			for (int64 Idx = 0; Idx < View.Num(); Idx++)
 			{
 				UE_LEARNING_ARRAY_VALUE_CHECKF(
 					FMath::IsFinite(View.GetData()[Idx]) && View.GetData()[Idx] != MAX_flt && View.GetData()[Idx] != -MAX_flt,
-					TEXT("Invalid value %f found at flat array index %i"), View.GetData()[Idx], Idx);
+					TEXT("Invalid value %f found at flat array index %lld"), View.GetData()[Idx], Idx);
 			}
 #endif
 		}
@@ -412,7 +416,7 @@ namespace UE::Learning
 				{
 					UE_LEARNING_ARRAY_VALUE_CHECKF(
 						FMath::IsFinite(View.GetData()[Idx]) && View.GetData()[Idx] != MAX_flt && View.GetData()[Idx] != -MAX_flt,
-						TEXT("Invalid value %f found at flat array index %i"), View.GetData()[Idx], Idx);
+						TEXT("Invalid value %f found at flat array index %lld"), View.GetData()[Idx], Idx);
 				}
 			}
 #endif
@@ -438,7 +442,7 @@ namespace UE::Learning
 				{
 					UE_LEARNING_ARRAY_VALUE_CHECKF(
 						FMath::IsFinite(View.GetData()[Idx]) && View.GetData()[Idx] != MAX_flt && View.GetData()[Idx] != -MAX_flt,
-						TEXT("Invalid value %f found at flat array index %i"), View.GetData()[Idx], Idx);
+						TEXT("Invalid value %f found at flat array index %lld"), View.GetData()[Idx], Idx);
 				}
 			}
 #endif
@@ -464,7 +468,7 @@ namespace UE::Learning
 				{
 					UE_LEARNING_ARRAY_VALUE_CHECKF(
 						FMath::IsFinite(View.GetData()[Idx]) && View.GetData()[Idx] != MAX_flt && View.GetData()[Idx] != -MAX_flt,
-						TEXT("Invalid value %f found at flat array index %i"), View.GetData()[Idx], Idx);
+						TEXT("Invalid value %f found at flat array index %lld"), View.GetData()[Idx], Idx);
 				}
 			}
 #endif
@@ -539,7 +543,7 @@ namespace UE::Learning
 		template<uint8 InDimNum, typename InElementType>
 		inline void Set(TLearningArrayView<InDimNum, InElementType> View, const InElementType& Element)
 		{
-			for (int32 Idx = 0; Idx < View.Num(); Idx++)
+			for (int64 Idx = 0; Idx < View.Num(); Idx++)
 			{
 				View.GetData()[Idx] = Element;
 			}
@@ -551,7 +555,7 @@ namespace UE::Learning
 		template<uint8 InDimNum, typename InElementType, typename Allocator>
 		inline void Set(TLearningArray<InDimNum, InElementType, Allocator>& View, const InElementType& Element)
 		{
-			for (int32 Idx = 0; Idx < View.Num(); Idx++)
+			for (int64 Idx = 0; Idx < View.Num(); Idx++)
 			{
 				View.GetData()[Idx] = Element;
 			}
@@ -609,10 +613,9 @@ namespace UE::Learning
 			TLearningArrayView<InDimNum, InElementType> Dst,
 			TLearningArrayView<InDimNum, InElementType> Src)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Dst.GetData(), Src.GetData());
 			CheckShapesEqual<InDimNum>(Dst.Shape(), Src.Shape());
 
-			for (int32 Idx = 0; Idx < Dst.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Dst.Num(); Idx++)
 			{
 				Dst.GetData()[Idx] = Src.GetData()[Idx];
 			}
@@ -626,10 +629,9 @@ namespace UE::Learning
 			TLearningArrayView<InDimNum, InElementType> Dst,
 			const TLearningArrayView<InDimNum, const InElementType> Src)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Dst.GetData(), Src.GetData());
 			CheckShapesEqual<InDimNum>(Dst.Shape(), Src.Shape());
 
-			for (int32 Idx = 0; Idx < Dst.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Dst.Num(); Idx++)
 			{
 				Dst.GetData()[Idx] = Src.GetData()[Idx];
 			}
@@ -643,10 +645,9 @@ namespace UE::Learning
 			TLearningArray<InDimNum, InElementType, Allocator>& Dst,
 			const TLearningArrayView<InDimNum, const InElementType> Src)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Dst.GetData(), Src.GetData());
 			CheckShapesEqual<InDimNum>(Dst.Shape(), Src.Shape());
 
-			for (int32 Idx = 0; Idx < Dst.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Dst.Num(); Idx++)
 			{
 				Dst.GetData()[Idx] = Src.GetData()[Idx];
 			}
@@ -660,10 +661,9 @@ namespace UE::Learning
 			TLearningArray<InDimNum, InElementType, Allocator>& Dst,
 			const TLearningArrayView<InDimNum, InElementType> Src)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Dst.GetData(), Src.GetData());
 			CheckShapesEqual<InDimNum>(Dst.Shape(), Src.Shape());
 
-			for (int32 Idx = 0; Idx < Dst.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Dst.Num(); Idx++)
 			{
 				Dst.GetData()[Idx] = Src.GetData()[Idx];
 			}
@@ -677,10 +677,9 @@ namespace UE::Learning
 			TLearningArrayView<InDimNum, InElementType> Dst,
 			const TLearningArray<InDimNum, InElementType, Allocator>& Src)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Dst.GetData(), Src.GetData());
 			CheckShapesEqual<InDimNum>(Dst.Shape(), Src.Shape());
 
-			for (int32 Idx = 0; Idx < Dst.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Dst.Num(); Idx++)
 			{
 				Dst.GetData()[Idx] = Src.GetData()[Idx];
 			}
@@ -694,10 +693,9 @@ namespace UE::Learning
 			TLearningArray<InDimNum, InElementType, AllocatorLhs>& Dst,
 			const TLearningArray<InDimNum, InElementType, AllocatorRhs>& Src)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Dst.GetData(), Src.GetData());
 			CheckShapesEqual<InDimNum>(Dst.Shape(), Src.Shape());
 
-			for (int32 Idx = 0; Idx < Dst.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Dst.Num(); Idx++)
 			{
 				Dst.GetData()[Idx] = Src.GetData()[Idx];
 			}
@@ -712,7 +710,6 @@ namespace UE::Learning
 			const TLearningArrayView<InDimNum, const InElementType> Src,
 			const FIndexSet Indices)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Dst.GetData(), Src.GetData());
 			CheckShapesEqual<InDimNum>(Dst.Shape(), Src.Shape());
 
 			if constexpr (InDimNum > 1)
@@ -740,7 +737,6 @@ namespace UE::Learning
 			const TLearningArray<InDimNum, InElementType, Allocator>& Src,
 			const FIndexSet Indices)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Dst.GetData(), Src.GetData());
 			CheckShapesEqual<InDimNum>(Dst.Shape(), Src.Shape());
 
 			if constexpr (InDimNum > 1)
@@ -768,7 +764,6 @@ namespace UE::Learning
 			const TLearningArray<InDimNum, InElementType, AllocatorRhs>& Src,
 			const FIndexSet Indices)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Dst.GetData(), Src.GetData());
 			CheckShapesEqual<InDimNum>(Dst.Shape(), Src.Shape());
 
 			if constexpr (InDimNum > 1)
@@ -796,7 +791,6 @@ namespace UE::Learning
 			const TLearningArrayView<InDimNum, const InElementType> Src,
 			const FIndexSet Indices)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Dst.GetData(), Src.GetData());
 			CheckShapesEqual<InDimNum>(Dst.Shape(), Src.Shape());
 
 			if constexpr (InDimNum > 1)
@@ -823,10 +817,9 @@ namespace UE::Learning
 			const TLearningArray<InDimNum, InElementType, AllocatorLhs>& Lhs,
 			const TLearningArray<InDimNum, InElementType, AllocatorRhs>& Rhs)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Lhs.GetData(), Rhs.GetData());
 			CheckShapesEqual<InDimNum>(Lhs.Shape(), Rhs.Shape());
 
-			for (int32 Idx = 0; Idx < Lhs.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Lhs.Num(); Idx++)
 			{
 				if (Lhs.GetData()[Idx] != Rhs.GetData()[Idx])
 				{
@@ -845,10 +838,9 @@ namespace UE::Learning
 			const TLearningArrayView<InDimNum, const InElementType> Lhs,
 			const TLearningArray<InDimNum, InElementType, AllocatorRhs>& Rhs)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Lhs.GetData(), Rhs.GetData());
 			CheckShapesEqual<InDimNum>(Lhs.Shape(), Rhs.Shape());
 
-			for (int32 Idx = 0; Idx < Lhs.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Lhs.Num(); Idx++)
 			{
 				if (Lhs.GetData()[Idx] != Rhs.GetData()[Idx])
 				{
@@ -867,10 +859,9 @@ namespace UE::Learning
 			const TLearningArrayView<InDimNum, InElementType> Lhs,
 			const TLearningArray<InDimNum, InElementType, AllocatorRhs>& Rhs)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Lhs.GetData(), Rhs.GetData());
 			CheckShapesEqual<InDimNum>(Lhs.Shape(), Rhs.Shape());
 
-			for (int32 Idx = 0; Idx < Lhs.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Lhs.Num(); Idx++)
 			{
 				if (Lhs.GetData()[Idx] != Rhs.GetData()[Idx])
 				{
@@ -889,10 +880,9 @@ namespace UE::Learning
 			const TLearningArray<InDimNum, InElementType, AllocatorLhs>& Lhs,
 			const TLearningArrayView<InDimNum, const InElementType>& Rhs)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Lhs.GetData(), Rhs.GetData());
 			CheckShapesEqual<InDimNum>(Lhs.Shape(), Rhs.Shape());
 
-			for (int32 Idx = 0; Idx < Lhs.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Lhs.Num(); Idx++)
 			{
 				if (Lhs.GetData()[Idx] != Rhs.GetData()[Idx])
 				{
@@ -911,10 +901,9 @@ namespace UE::Learning
 			const TLearningArrayView<InDimNum, const InElementType> Lhs,
 			const TLearningArrayView<InDimNum, const InElementType> Rhs)
 		{
-			UE_LEARNING_ARRAY_RESTRICT_CHECK(Lhs.GetData(), Rhs.GetData());
 			CheckShapesEqual<InDimNum>(Lhs.Shape(), Rhs.Shape());
 
-			for (int32 Idx = 0; Idx < Lhs.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Lhs.Num(); Idx++)
 			{
 				if (Lhs.GetData()[Idx] != Rhs.GetData()[Idx])
 				{
@@ -929,9 +918,9 @@ namespace UE::Learning
 		* Shift all elements in an array to the left. Data at the end of the array will remain the same.
 		*/
 		template<uint8 InDimNum, typename InElementType, typename Allocator>
-		inline void ShiftLeft(TLearningArray<InDimNum, InElementType, Allocator>& Array, const int32 ShiftNum)
+		inline void ShiftLeft(TLearningArray<InDimNum, InElementType, Allocator>& Array, const int64 ShiftNum)
 		{
-			for (int32 Idx = 0; Idx < (int32)Array.template Num<0>() - ShiftNum; Idx++)
+			for (int64 Idx = 0; Idx < (int64)Array.template Num<0>() - ShiftNum; Idx++)
 			{
 				Copy(Array[Idx], Array[Idx + ShiftNum]);
 			}
@@ -941,9 +930,9 @@ namespace UE::Learning
 		* Shift all elements in an array to the left. Data at the end of the array will remain the same.
 		*/
 		template<typename InElementType, typename Allocator>
-		inline void ShiftLeft(TLearningArray<1, InElementType, Allocator>& Array, const int32 ShiftNum)
+		inline void ShiftLeft(TLearningArray<1, InElementType, Allocator>& Array, const int64 ShiftNum)
 		{
-			for (int32 Idx = 0; Idx < (int32)Array.Num() - ShiftNum; Idx++)
+			for (int64 Idx = 0; Idx < (int64)Array.Num() - ShiftNum; Idx++)
 			{
 				Array.GetData()[Idx] = Array.GetData()[Idx + ShiftNum];
 			}
@@ -953,9 +942,9 @@ namespace UE::Learning
 		* Shift all elements in an array to the left. Data at the end of the array will remain the same.
 		*/
 		template<uint8 InDimNum, typename InElementType>
-		inline void ShiftLeft(TLearningArrayView<InDimNum, InElementType> Array, const int32 ShiftNum)
+		inline void ShiftLeft(TLearningArrayView<InDimNum, InElementType> Array, const int64 ShiftNum)
 		{
-			for (int32 Idx = 0; Idx < (int32)Array.template Num<0>() - ShiftNum; Idx++)
+			for (int64 Idx = 0; Idx < (int64)Array.template Num<0>() - ShiftNum; Idx++)
 			{
 				Copy(Array[Idx], Array[Idx + ShiftNum]);
 			}
@@ -965,9 +954,9 @@ namespace UE::Learning
 		* Shift all elements in an array to the left. Data at the end of the array will remain the same.
 		*/
 		template<typename InElementType>
-		inline void ShiftLeft(TLearningArrayView<1, InElementType> Array, const int32 ShiftNum)
+		inline void ShiftLeft(TLearningArrayView<1, InElementType> Array, const int64 ShiftNum)
 		{
-			for (int32 Idx = 0; Idx < (int32)Array.Num() - ShiftNum; Idx++)
+			for (int64 Idx = 0; Idx < (int64)Array.Num() - ShiftNum; Idx++)
 			{
 				Array.GetData()[Idx] = Array.GetData()[Idx + ShiftNum];
 			}
@@ -1004,7 +993,7 @@ namespace UE::Learning
 		* Serialization byte num
 		*/
 		template<uint8 InDimNum, typename InElementType>
-		inline int32 SerializationByteNum(const TLearningArrayShape<InDimNum> Shape)
+		inline int32 SerializationByteNum32(const TLearningArrayShape<InDimNum> Shape)
 		{
 			return sizeof(int32) + sizeof(int32) * InDimNum + sizeof(InElementType) * Shape.Total();
 		}
@@ -1013,15 +1002,15 @@ namespace UE::Learning
 		* Serialize an array to bytes
 		*/
 		template<uint8 InDimNum, typename InElementType, typename Allocator>
-		inline void SerializeToBytes(int32& InOutOffset, TLearningArrayView<1, uint8> Bytes, const TMultiArrayShape<InDimNum> Shape, const TArray<InElementType, Allocator>& InArray)
+		inline void SerializeToBytes32(int64& InOutOffset, TLearningArrayView<1, uint8> Bytes, const TMultiArrayShape<InDimNum> Shape, const TArray<InElementType, Allocator>& InArray)
 		{
 			Learning::SerializeToBytes(InOutOffset, Bytes, (int32)InDimNum);
 			for (uint8 ShapeIdx = 0; ShapeIdx < InDimNum; ShapeIdx++)
 			{
-				Learning::SerializeToBytes(InOutOffset, Bytes, Shape[ShapeIdx]);
+				Learning::SerializeToBytes(InOutOffset, Bytes, (int32)Shape[ShapeIdx]);
 			}
 
-			UE_LEARNING_CHECK(InOutOffset + sizeof(InElementType) * InArray.Num() <= Bytes.Num());
+			UE_LEARNING_CHECK(InOutOffset + (int64)sizeof(InElementType) * InArray.Num() <= Bytes.Num());
 			FMemory::Memcpy(&Bytes[InOutOffset], (uint8*)InArray.GetData(), sizeof(InElementType) * InArray.Num());
 			InOutOffset += sizeof(InElementType) * InArray.Num();
 		}
@@ -1030,15 +1019,15 @@ namespace UE::Learning
 		* Serialize an array to bytes
 		*/
 		template<uint8 InDimNum, typename InElementType, typename Allocator>
-		inline void SerializeToBytes(int32& InOutOffset, TLearningArrayView<1, uint8> Bytes, const TLearningArray<InDimNum, InElementType, Allocator>& InArray)
+		inline void SerializeToBytes32(int64& InOutOffset, TLearningArrayView<1, uint8> Bytes, const TLearningArray<InDimNum, InElementType, Allocator>& InArray)
 		{
 			Learning::SerializeToBytes(InOutOffset, Bytes, (int32)InDimNum);
 			for (uint8 ShapeIdx = 0; ShapeIdx < InDimNum; ShapeIdx++)
 			{
-				Learning::SerializeToBytes(InOutOffset, Bytes, InArray.Shape()[ShapeIdx]);
+				Learning::SerializeToBytes(InOutOffset, Bytes, (int32)InArray.Shape()[ShapeIdx]);
 			}
 
-			UE_LEARNING_CHECK(InOutOffset + sizeof(InElementType) * InArray.Num() <= Bytes.Num());
+			UE_LEARNING_CHECK(InOutOffset + (int64)sizeof(InElementType) * InArray.Num() <= Bytes.Num());
 			FMemory::Memcpy(&Bytes[InOutOffset], (uint8*)InArray.GetData(), sizeof(InElementType) * InArray.Num());
 			InOutOffset += sizeof(InElementType) * InArray.Num();
 		}
@@ -1047,7 +1036,7 @@ namespace UE::Learning
 		* Deserialize an array from bytes
 		*/
 		template<uint8 InDimNum, typename InElementType, typename Allocator>
-		inline void DeserializeFromBytes(int32& InOutOffset, TLearningArrayView<1, const uint8> Bytes, TArray<InElementType, Allocator>& OutArray)
+		inline void DeserializeFromBytes32(int64& InOutOffset, TLearningArrayView<1, const uint8> Bytes, TArray<InElementType, Allocator>& OutArray)
 		{
 			int32 DimNum = INDEX_NONE;
 			Learning::DeserializeFromBytes(InOutOffset, Bytes, DimNum);
@@ -1056,12 +1045,14 @@ namespace UE::Learning
 			TLearningArrayShape<InDimNum> Shape;
 			for (uint8 ShapeIdx = 0; ShapeIdx < InDimNum; ShapeIdx++)
 			{
-				Learning::DeserializeFromBytes(InOutOffset, Bytes, Shape[ShapeIdx]);
+				int32 Shape32 = 0;
+				Learning::DeserializeFromBytes(InOutOffset, Bytes, Shape32);
+				Shape[ShapeIdx] = Shape32;
 			}
 
 			OutArray.SetNumUninitialized(Shape.Total());
 
-			UE_LEARNING_CHECK(InOutOffset + sizeof(InElementType) * OutArray.Num() <= Bytes.Num());
+			UE_LEARNING_CHECK(InOutOffset + (int64)sizeof(InElementType) * OutArray.Num() <= Bytes.Num());
 			FMemory::Memcpy((uint8*)OutArray.GetData(), &Bytes[InOutOffset], sizeof(InElementType) * OutArray.Num());
 			InOutOffset += sizeof(InElementType) * OutArray.Num();
 		}
@@ -1070,7 +1061,7 @@ namespace UE::Learning
 		* Deserialize an array from bytes
 		*/
 		template<uint8 InDimNum, typename InElementType, typename Allocator>
-		inline void DeserializeFromBytes(int32& InOutOffset, TLearningArrayView<1, const uint8> Bytes, TLearningArray<InDimNum, InElementType, Allocator>& OutArray)
+		inline void DeserializeFromBytes32(int64& InOutOffset, TLearningArrayView<1, const uint8> Bytes, TLearningArray<InDimNum, InElementType, Allocator>& OutArray)
 		{
 			int32 DimNum = INDEX_NONE;
 			Learning::DeserializeFromBytes(InOutOffset, Bytes, DimNum);
@@ -1079,20 +1070,22 @@ namespace UE::Learning
 			TLearningArrayShape<InDimNum> Shape;
 			for (uint8 ShapeIdx = 0; ShapeIdx < InDimNum; ShapeIdx++)
 			{
-				Learning::DeserializeFromBytes(InOutOffset, Bytes, Shape[ShapeIdx]);
+				int32 Shape32 = 0;
+				Learning::DeserializeFromBytes(InOutOffset, Bytes, Shape32);
+				Shape[ShapeIdx] = Shape32;
 			}
 
 			OutArray.SetNumUninitialized(Shape);
 
-			UE_LEARNING_CHECK(InOutOffset + sizeof(InElementType) * OutArray.Num() <= Bytes.Num());
+			UE_LEARNING_CHECK(InOutOffset + (int64)sizeof(InElementType) * OutArray.Num() <= Bytes.Num());
 			FMemory::Memcpy((uint8*)OutArray.GetData(), &Bytes[InOutOffset],  sizeof(InElementType) * OutArray.Num());
 			InOutOffset += sizeof(InElementType) * OutArray.Num();
 		}
 
 		template<typename InElementType>
-		inline int32 IndexOf(const TLearningArrayView<1, const InElementType> Array, const InElementType& Element)
+		inline int64 IndexOf(const TLearningArrayView<1, const InElementType> Array, const InElementType& Element)
 		{
-			for (int32 Idx = 0; Idx < Array.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Array.Num(); Idx++)
 			{
 				if (Array.GetData()[Idx] == Element)
 				{
@@ -1103,9 +1096,9 @@ namespace UE::Learning
 		}
 
 		template<typename InElementType>
-		inline int32 IndexOf(const TLearningArray<1, InElementType>& Array, const InElementType& Element)
+		inline int64 IndexOf(const TLearningArray<1, InElementType>& Array, const InElementType& Element)
 		{
-			for (int32 Idx = 0; Idx < Array.Num(); Idx++)
+			for (int64 Idx = 0; Idx < Array.Num(); Idx++)
 			{
 				if (Array.GetData()[Idx] == Element)
 				{
@@ -1118,13 +1111,13 @@ namespace UE::Learning
 		template<typename InElementType>
 		FString Format(const TLearningArrayView<1, const InElementType> Array, const TFunctionRef<FString(const InElementType&)> Formatter, const int32 MaxItemNum = 16)
 		{
-			const int32 ItemNum = Array.Num();
+			const int64 ItemNum = Array.Num();
 
 			FString Output = TEXT("[");
 
 			if (ItemNum <= MaxItemNum)
 			{
-				for (int32 Idx = 0; Idx < ItemNum; Idx++)
+				for (int64 Idx = 0; Idx < ItemNum; Idx++)
 				{
 					Output.Append(Formatter(Array[Idx]));
 					if (Idx != ItemNum - 1) { Output.Append(TEXT(" ")); }
@@ -1132,7 +1125,7 @@ namespace UE::Learning
 			}
 			else
 			{
-				for (int32 Idx = 0; Idx < MaxItemNum / 2; Idx++)
+				for (int64 Idx = 0; Idx < MaxItemNum / 2; Idx++)
 				{
 					Output.Append(Formatter(Array[Idx]));
 					Output.Append(TEXT(" "));
@@ -1140,7 +1133,7 @@ namespace UE::Learning
 
 				Output.Append(TEXT("... "));
 
-				for (int32 Idx = 0; Idx < MaxItemNum / 2; Idx++)
+				for (int64 Idx = 0; Idx < MaxItemNum / 2; Idx++)
 				{
 					Output.Append(Formatter(Array[ItemNum - Idx - 1]));
 					if (Idx != MaxItemNum / 2 - 1) { Output.Append(TEXT(" ")); }

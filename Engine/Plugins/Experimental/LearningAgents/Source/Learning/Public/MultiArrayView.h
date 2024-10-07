@@ -91,33 +91,31 @@ namespace UE::MultiArrayView::Private
 	};
 }
 
-template<uint8 InDimNum, typename InSizeType = FDefaultAllocator::SizeType>
+template<uint8 InDimNum>
 class TMultiArrayShape
 {
 public:
 	static constexpr uint8 DimNum = InDimNum;
-	using SizeType = InSizeType;
 
 	static_assert(DimNum >= 1, "TMultiArrayShape requires a positive, non-zero number of dimensions");
-	static_assert(std::is_signed_v<SizeType>, "TMultiArrayShape only supports signed index types");
 
 public:
 
 	TMultiArrayShape() = default;
 
-	TMultiArrayShape(std::initializer_list<SizeType> InNums)
+	TMultiArrayShape(std::initializer_list<int64> InNums)
 	{
 		checkf(InNums.size() == DimNum, TEXT("Wrong number of elements in constructor"));
 
 		uint8 Idx = 0;
-		for (SizeType InNum : InNums)
+		for (int64 InNum : InNums)
 		{
 			Nums[Idx] = InNum;
 			Idx++;
 		}
 	}
 
-	TMultiArrayShape(const SizeType* InNums)
+	TMultiArrayShape(const int64* InNums)
 	{
 		for (uint8 Idx = 0; Idx < DimNum; Idx++)
 		{
@@ -125,25 +123,25 @@ public:
 		}
 	}
 
-	SizeType& operator[](uint8 Dimension)
+	int64& operator[](uint8 Dimension)
 	{
 		return Nums[Dimension];
 	}
 
-	const SizeType& operator[](uint8 Dimension) const
+	const int64& operator[](uint8 Dimension) const
 	{
 		return Nums[Dimension];
 	}
 
-	SIZE_T Total() const
+	int64 Total() const
 	{
 		if constexpr (DimNum == 1)
 		{
-			return (SIZE_T)Nums[0];
+			return Nums[0];
 		}
 		else
 		{
-			SIZE_T Total = (SIZE_T)Nums[0];
+			int64 Total = Nums[0];
 			for (uint8 Idx = 1; Idx < DimNum; Idx++)
 			{
 				Total *= Nums[Idx];
@@ -153,7 +151,7 @@ public:
 	}
 
 private:
-	SizeType Nums[DimNum] = { 0 };
+	int64 Nums[DimNum] = { 0 };
 };
 
 /**
@@ -163,23 +161,14 @@ private:
  *
  * @see TArrayView
  */
-template<uint8 InDimNum, typename InElementType, bool bInIsChecked = true, bool bInIsRestrict = false, typename InSizeType = FDefaultAllocator::SizeType>
+template<uint8 InDimNum, typename InElementType>
 class TMultiArrayView
 {
 public:
 	static constexpr uint8 DimNum = InDimNum;
 	using ElementType = InElementType;
-	static constexpr bool bIsChecked = bInIsChecked;
-	static constexpr bool bIsRestrict = bInIsRestrict;
-	using SizeType = InSizeType;
-
-	using PointerType = std::conditional_t<
-		bIsRestrict,
-		ElementType* RESTRICT,
-		ElementType*>;
 
 	static_assert(DimNum > 1, "TMultiArrayView requires a positive, non-zero number of dimensions");
-	static_assert(std::is_signed_v<SizeType>, "TMultiArrayView only supports signed index types");
 
 public:
 
@@ -194,7 +183,7 @@ public:
 	 * @param InData	The data to view
 	 * @param InShape	The number of elements on each dimension
 	 */
-	FORCEINLINE TMultiArrayView(ElementType* InData, TMultiArrayShape<DimNum, SizeType> InShape)
+	FORCEINLINE TMultiArrayView(ElementType* InData, TMultiArrayShape<DimNum> InShape)
 		: DataPtr(InData)
 		, ArrayShape(InShape)
 	{
@@ -206,17 +195,17 @@ public:
 	 *
 	 * @returns Reference to indexed element.
 	 */
-	FORCEINLINE TMultiArrayView<DimNum - 1, ElementType, bIsChecked, bIsRestrict, SizeType> operator[](SizeType Index) const
+	FORCEINLINE TMultiArrayView<DimNum - 1, ElementType> operator[](int64 Index) const
 	{
 		RangeCheck(0, Index);
 
-		TMultiArrayShape<DimNum - 1, SizeType> NewShape;
+		TMultiArrayShape<DimNum - 1> NewShape;
 		for (uint8 Idx = 0; Idx < DimNum - 1; Idx++)
 		{
 			NewShape[Idx] = ArrayShape[Idx + 1];
 		}
 
-		return TMultiArrayView<DimNum - 1, ElementType, bIsChecked, bIsRestrict, SizeType>(DataPtr + Index * Stride(0), NewShape);
+		return TMultiArrayView<DimNum - 1, ElementType>(DataPtr + Index * Stride(0), NewShape);
 	}
 
 	/**
@@ -224,9 +213,9 @@ public:
 	 *
 	 * @returns Flattened array view.
 	 */
-	FORCEINLINE TMultiArrayView<1, ElementType, bIsChecked, bIsRestrict, SizeType> Flatten() const
+	FORCEINLINE TMultiArrayView<1, ElementType> Flatten() const
 	{
-		return TMultiArrayView<1, ElementType, bIsChecked, bIsRestrict, SizeType>(DataPtr, Num());
+		return TMultiArrayView<1, ElementType>(DataPtr, Num());
 	}
 
 	/**
@@ -235,14 +224,11 @@ public:
 	 *
 	 * @returns View flattened on the given dimension.
 	 */
-	FORCEINLINE TMultiArrayView<DimNum - 1, ElementType, bIsChecked, bIsRestrict, SizeType> Flatten(uint8 Dimension) const
+	FORCEINLINE TMultiArrayView<DimNum - 1, ElementType> Flatten(uint8 Dimension) const
 	{
-		if (bIsChecked)
-		{
-			checkf((Dimension < DimNum - 1), TEXT("MultiArray flatten dimension out of bounds: %lld from a rank of %lld"), (long long)Dimension, (long long)DimNum); // & for one branch
-		}
+		checkf((Dimension < DimNum - 1), TEXT("MultiArray flatten dimension out of bounds: %lld from a rank of %lld"), (long long)Dimension, (long long)DimNum); // & for one branch
 
-		TMultiArrayShape<DimNum - 1, SizeType> NewShape;
+		TMultiArrayShape<DimNum - 1> NewShape;
 		uint8 SrcIdx = 0;
 		for (uint8 Idx = 0; Idx < DimNum - 1; Idx++)
 		{
@@ -258,7 +244,7 @@ public:
 			}
 		}
 
-		return TMultiArrayView<DimNum - 1, ElementType, bIsChecked, bIsRestrict, SizeType>(DataPtr, NewShape);
+		return TMultiArrayView<DimNum - 1, ElementType>(DataPtr, NewShape);
 	}
 
 	/**
@@ -268,11 +254,11 @@ public:
 	 * @returns View flattened on the given dimension.
 	 */
 	template<uint8 Dimension>
-	FORCEINLINE TMultiArrayView<DimNum - 1, ElementType, bIsChecked, bIsRestrict, SizeType> Flatten() const
+	FORCEINLINE TMultiArrayView<DimNum - 1, ElementType> Flatten() const
 	{
 		static_assert(Dimension < DimNum - 1, "MultiArray flatten dimension out of bounds");
 
-		TMultiArrayShape<DimNum - 1, SizeType> NewShape;
+		TMultiArrayShape<DimNum - 1> NewShape;
 		uint8 SrcIdx = 0;
 		for (uint8 Idx = 0; Idx < DimNum - 1; Idx++)
 		{
@@ -288,7 +274,7 @@ public:
 			}
 		}
 
-		return TMultiArrayView<DimNum - 1, ElementType, bIsChecked, bIsRestrict, SizeType>(DataPtr, NewShape);
+		return TMultiArrayView<DimNum - 1, ElementType>(DataPtr, NewShape);
 	}
 
 public:
@@ -298,17 +284,7 @@ public:
 	 *
 	 * @returns Pointer to first array entry or nullptr if empty
 	 */
-	FORCEINLINE PointerType GetData()
-	{
-		return DataPtr;
-	}
-
-	/**
-	 * Helper function for returning a typed pointer to the first array entry.
-	 *
-	 * @returns Pointer to first array entry or nullptr if empty
-	 */
-	FORCEINLINE const PointerType GetData() const
+	FORCEINLINE ElementType* GetData() const
 	{
 		return DataPtr;
 	}
@@ -344,12 +320,9 @@ public:
 	 */
 	FORCEINLINE void CheckInvariants() const
 	{
-		if (bIsChecked)
+		for (uint8 Idx = 0; Idx < DimNum; Idx++)
 		{
-			for (SizeType Idx = 0; Idx < DimNum; Idx++)
-			{
-				checkSlow(ArrayShape[Idx] >= 0);
-			}
+			checkSlow(ArrayShape[Idx] >= 0);
 		}
 	}
 
@@ -360,10 +333,7 @@ public:
 	 */
 	FORCEINLINE void DimensionCheck(uint8 Dimension) const
 	{
-		if (bIsChecked)
-		{
-			checkf((Dimension < DimNum), TEXT("MultiArray dimension out of bounds: %lld from a rank of %lld"), (long long)Dimension, (long long)DimNum); // & for one branch
-		}
+		checkf((Dimension < DimNum), TEXT("MultiArray dimension out of bounds: %lld from a rank of %lld"), (long long)Dimension, (long long)DimNum); // & for one branch
 	}
 
 	/**
@@ -372,15 +342,12 @@ public:
 	 * @param Dimension Dimension of the array.
 	 * @param Index Index to check.
 	 */
-	FORCEINLINE void RangeCheck(uint8 Dimension, SizeType Index) const
+	FORCEINLINE void RangeCheck(uint8 Dimension, int64 Index) const
 	{
 		DimensionCheck(Dimension);
 		CheckInvariants();
 
-		if (bIsChecked)
-		{
-			checkf((Index >= 0) & (Index < ArrayShape[Dimension]), TEXT("MultiArray index out of bounds: %lld from a dimension of size %lld"), (long long)Index, (long long)ArrayShape[Dimension]); // & for one branch
-		}
+		checkf((Index >= 0) & (Index < ArrayShape[Dimension]), TEXT("MultiArray index out of bounds: %lld from a dimension of size %lld"), (long long)Index, (long long)ArrayShape[Dimension]); // & for one branch
 	}
 
 	/**
@@ -391,16 +358,13 @@ public:
 	 * @param Index Starting index of the slice.
 	 * @param InNum Length of the slice.
 	 */
-	FORCEINLINE void SliceRangeCheck(uint8 Dimension, SizeType Index, SizeType InNum) const
+	FORCEINLINE void SliceRangeCheck(uint8 Dimension, int64 Index, int64 InNum) const
 	{
 		DimensionCheck(Dimension);
 
-		if (bIsChecked)
-		{
-			checkf(Index >= 0, TEXT("Invalid index (%lld)"), (long long)Index);
-			checkf(InNum >= 0, TEXT("Invalid count (%lld)"), (long long)InNum);
-			checkf(Index + InNum <= ArrayShape[Dimension], TEXT("Range (index: %lld, count: %lld) lies outside the view of %lld elements"), (long long)Index, (long long)InNum, (long long)ArrayShape[Dimension]);
-		}
+		checkf(Index >= 0, TEXT("Invalid index (%lld)"), (long long)Index);
+		checkf(InNum >= 0, TEXT("Invalid count (%lld)"), (long long)InNum);
+		checkf(Index + InNum <= ArrayShape[Dimension], TEXT("Range (index: %lld, count: %lld) lies outside the view of %lld elements"), (long long)Index, (long long)InNum, (long long)ArrayShape[Dimension]);
 	}
 
 	/**
@@ -433,7 +397,7 @@ public:
 	 *
 	 * @returns Number of dimensions in array.
 	 */
-	FORCEINLINE SizeType Rank() const
+	FORCEINLINE uint8 Rank() const
 	{
 		return DimNum;
 	}
@@ -443,7 +407,7 @@ public:
 	 *
 	 * @returns Total number of elements in array.
 	 */
-	FORCEINLINE SizeType Num() const
+	FORCEINLINE int64 Num() const
 	{
 		return ArrayShape.Total();
 	}
@@ -454,7 +418,7 @@ public:
 	 * @returns Number of elements in array.
 	 */
 	template<uint8 InDimIdx>
-	FORCEINLINE SizeType Num() const
+	FORCEINLINE int64 Num() const
 	{
 		static_assert(InDimIdx < DimNum);
 		return ArrayShape[InDimIdx];
@@ -466,7 +430,7 @@ public:
 	 * @param Dimension Dimension of the array.
 	 * @returns Number of elements in array.
 	 */
-	FORCEINLINE SizeType Num(uint8 Dimension) const
+	FORCEINLINE int64 Num(uint8 Dimension) const
 	{
 		DimensionCheck(Dimension);
 
@@ -478,7 +442,7 @@ public:
 	 *
 	 * @returns Number of elements in each dimension.
 	 */
-	FORCEINLINE TMultiArrayShape<DimNum, SizeType> Shape() const
+	FORCEINLINE TMultiArrayShape<DimNum> Shape() const
 	{
 		return ArrayShape;
 	}
@@ -489,11 +453,11 @@ public:
 	 * @param Dimension Dimension of the array.
 	 * @returns Stride of that dimension.
 	 */
-	FORCEINLINE SizeType Stride(uint8 Dimension) const
+	FORCEINLINE int64 Stride(uint8 Dimension) const
 	{
 		DimensionCheck(Dimension);
 
-		SizeType Total = 1;
+		int64 Total = 1;
 		for (uint8 Idx = Dimension + 1; Idx < DimNum; Idx++)
 		{
 			Total *= ArrayShape[Idx];
@@ -508,7 +472,7 @@ public:
 	 * @param InNum Number of elements in the new view
 	 * @returns Sliced view
 	 */
-	[[nodiscard]] FORCEINLINE TMultiArrayView Slice(SizeType Index, SizeType InNum) const
+	[[nodiscard]] FORCEINLINE TMultiArrayView Slice(int64 Index, int64 InNum) const
 	{
 		SliceRangeCheck(0, Index, InNum);
 		TMultiArrayShape NewShape = ArrayShape;
@@ -534,83 +498,28 @@ public:
 		return false;
 	}
 
-public:
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, ElementType, true, false, SizeType>()
+	/** Implicit cast for const. */
+	FORCEINLINE operator TMultiArrayView<DimNum, const ElementType>() const
 	{
-		return TMultiArrayView<DimNum, ElementType, true, false, SizeType>(DataPtr, ArrayShape);
+		return TMultiArrayView<DimNum, const ElementType>(DataPtr, ArrayShape);
 	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, ElementType, false, false, SizeType>()
-	{
-		return TMultiArrayView<DimNum, ElementType, false, false, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, ElementType, true, true, SizeType>()
-	{
-		return TMultiArrayView<DimNum, ElementType, true, true, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, ElementType, false, true, SizeType>()
-	{
-		return TMultiArrayView<DimNum, ElementType, false, true, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, const ElementType, true, false, SizeType>() const
-	{
-		return TMultiArrayView<DimNum, const ElementType, true, false, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, const ElementType, false, false, SizeType>() const
-	{
-		return TMultiArrayView<DimNum, const ElementType, false, false, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, const ElementType, true, true, SizeType>() const
-	{
-		return TMultiArrayView<DimNum, const ElementType, true, true, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, const ElementType, false, true, SizeType>() const
-	{
-		return TMultiArrayView<DimNum, const ElementType, false, true, SizeType>(DataPtr, ArrayShape);
-	}
-
 
 private:
 
-	PointerType DataPtr;
-	TMultiArrayShape<DimNum, SizeType> ArrayShape;
+	ElementType* DataPtr;
+	TMultiArrayShape<DimNum> ArrayShape;
 };
 
 
 /**
 * Specialization for single dimensional MultiArrayView
 */
-template<typename InElementType, bool bInIsChecked, bool bInIsRestrict, typename InSizeType>
-class TMultiArrayView<1, InElementType, bInIsChecked, bInIsRestrict, InSizeType>
+template<typename InElementType>
+class TMultiArrayView<1, InElementType>
 {
 public:
 	static constexpr uint8 DimNum = 1;
 	using ElementType = InElementType;
-	static constexpr bool bIsChecked = bInIsChecked;
-	static constexpr bool bIsRestrict = bInIsRestrict;
-	using SizeType = InSizeType;
-
-	using PointerType = std::conditional_t<
-		bIsRestrict,
-		ElementType* RESTRICT,
-		ElementType*>;
-
-	static_assert(std::is_signed_v<SizeType>, "TMultiArrayView only supports signed index types");
 
 	/**
 	 * Constructor.
@@ -651,8 +560,8 @@ public:
 		>::GetData(Forward<OtherRangeType>(Other)))
 	{
 		const auto InCount = GetNum(Forward<OtherRangeType>(Other));
-		check((InCount >= 0) && ((sizeof(InCount) < sizeof(SizeType)) || (InCount <= static_cast<decltype(InCount)>(TNumericLimits<SizeType>::Max()))));
-		ArrayShape[0] = (SizeType)InCount;
+		check((InCount >= 0) && ((sizeof(InCount) < sizeof(int64)) || (InCount <= static_cast<decltype(InCount)>(TNumericLimits<int64>::Max()))));
+		ArrayShape[0] = (int64)InCount;
 	}
 
 	/**
@@ -661,7 +570,7 @@ public:
 	 * @param InData	The data to view
 	 * @param InNums	The number of elements on each dimension
 	 */
-	FORCEINLINE TMultiArrayView(ElementType* InData, TMultiArrayShape<DimNum, SizeType> InShape)
+	FORCEINLINE TMultiArrayView(ElementType* InData, TMultiArrayShape<DimNum> InShape)
 		: DataPtr(InData)
 		, ArrayShape(InShape)
 	{
@@ -678,7 +587,7 @@ public:
 		typename OtherElementType
 		UE_REQUIRES(UE::MultiArrayView::Private::TIsCompatibleElementType_V<OtherElementType, ElementType>)
 	>
-	FORCEINLINE TMultiArrayView(OtherElementType* InData, SizeType InNum)
+	FORCEINLINE TMultiArrayView(OtherElementType* InData, int64 InNum)
 		: DataPtr(InData)
 	{
 		ArrayShape[0] = InNum;
@@ -704,34 +613,34 @@ public:
 	 *
 	 * @returns Reference to indexed element.
 	 */
-	FORCEINLINE ElementType& operator[](SizeType Index) const
+	FORCEINLINE ElementType& operator[](int64 Index) const
 	{
 		RangeCheck(0, Index);
 		return DataPtr[Index];
 	}
 
 	/** Explicit conversion to TArrayView. */
-	FORCEINLINE TArrayView<ElementType, SizeType> ArrayView()
+	FORCEINLINE TArrayView<ElementType> ArrayView()
 	{
-		return TArrayView<ElementType, SizeType>(GetData(), Num());
+		return TArrayView<ElementType>(GetData(), Num());
 	}
 
 	/** Explicit conversion to TArrayView. */
-	FORCEINLINE TArrayView<const ElementType, SizeType> ArrayView() const
+	FORCEINLINE TArrayView<const ElementType> ArrayView() const
 	{
-		return TArrayView<const ElementType, SizeType>(GetData(), Num());
+		return TArrayView<const ElementType>(GetData(), Num());
 	}
 
 	/** Implicit cast to TArrayView. */
-	FORCEINLINE operator TArrayView<ElementType, SizeType>()
+	FORCEINLINE operator TArrayView<ElementType>()
 	{
-		return TArrayView<ElementType, SizeType>(DataPtr, ArrayShape[0]);
+		return TArrayView<ElementType>(DataPtr, ArrayShape[0]);
 	}
 
 	/** Implicit cast to TArrayView. */
-	FORCEINLINE operator TArrayView<const ElementType, SizeType>() const
+	FORCEINLINE operator TArrayView<const ElementType>() const
 	{
-		return TArrayView<const ElementType, SizeType>(DataPtr, ArrayShape[0]);
+		return TArrayView<const ElementType>(DataPtr, ArrayShape[0]);
 	}
 
 public:
@@ -741,17 +650,7 @@ public:
 	 *
 	 * @returns Pointer to first array entry or nullptr if empty
 	 */
-	FORCEINLINE PointerType GetData()
-	{
-		return DataPtr;
-	}
-
-	/**
-	 * Helper function for returning a typed pointer to the first array entry.
-	 *
-	 * @returns Pointer to first array entry or nullptr if empty
-	 */
-	FORCEINLINE const PointerType GetData() const
+	FORCEINLINE ElementType* GetData() const
 	{
 		return DataPtr;
 	}
@@ -786,12 +685,9 @@ public:
 	 */
 	FORCEINLINE void CheckInvariants() const
 	{
-		if (bIsChecked)
+		for (uint8 Idx = 0; Idx < DimNum; Idx++)
 		{
-			for (SizeType Idx = 0; Idx < DimNum; Idx++)
-			{
-				checkSlow(ArrayShape[Idx] >= 0);
-			}
+			checkSlow(ArrayShape[Idx] >= 0);
 		}
 	}
 
@@ -802,10 +698,7 @@ public:
 	 */
 	FORCEINLINE void DimensionCheck(uint8 Dimension) const
 	{
-		if (bIsChecked)
-		{
-			checkf((Dimension < DimNum), TEXT("MultiArray dimension out of bounds: %lld from a rank of %lld"), (long long)Dimension, (long long)DimNum); // & for one branch
-		}
+		checkf((Dimension < DimNum), TEXT("MultiArray dimension out of bounds: %lld from a rank of %lld"), (long long)Dimension, (long long)DimNum); // & for one branch
 	}
 
 	/**
@@ -814,15 +707,12 @@ public:
 	 * @param Dimension Dimension of the array.
 	 * @param Index Index to check.
 	 */
-	FORCEINLINE void RangeCheck(uint8 Dimension, SizeType Index) const
+	FORCEINLINE void RangeCheck(uint8 Dimension, int64 Index) const
 	{
 		DimensionCheck(Dimension);
 		CheckInvariants();
 
-		if (bIsChecked)
-		{
-			checkf((Index >= 0) & (Index < ArrayShape[Dimension]), TEXT("MultiArray index out of bounds: %lld from a dimension of size %lld"), (long long)Index, (long long)ArrayShape[Dimension]); // & for one branch
-		}
+		checkf((Index >= 0) & (Index < ArrayShape[Dimension]), TEXT("MultiArray index out of bounds: %lld from a dimension of size %lld"), (long long)Index, (long long)ArrayShape[Dimension]); // & for one branch
 	}
 
 	/**
@@ -833,16 +723,13 @@ public:
 	 * @param Index Starting index of the slice.
 	 * @param InNum Length of the slice.
 	 */
-	FORCEINLINE void SliceRangeCheck(uint8 Dimension, SizeType Index, SizeType InNum) const
+	FORCEINLINE void SliceRangeCheck(uint8 Dimension, int64 Index, int64 InNum) const
 	{
 		DimensionCheck(Dimension);
 
-		if (bIsChecked)
-		{
-			checkf(Index >= 0, TEXT("Invalid index (%lld)"), (long long)Index);
-			checkf(InNum >= 0, TEXT("Invalid count (%lld)"), (long long)InNum);
-			checkf(Index + InNum <= ArrayShape[Dimension], TEXT("Range (index: %lld, count: %lld) lies outside the view of %lld elements"), (long long)Index, (long long)InNum, (long long)ArrayShape[Dimension]);
-		}
+		checkf(Index >= 0, TEXT("Invalid index (%lld)"), (long long)Index);
+		checkf(InNum >= 0, TEXT("Invalid count (%lld)"), (long long)InNum);
+		checkf(Index + InNum <= ArrayShape[Dimension], TEXT("Range (index: %lld, count: %lld) lies outside the view of %lld elements"), (long long)Index, (long long)InNum, (long long)ArrayShape[Dimension]);
 	}
 
 	/**
@@ -875,7 +762,7 @@ public:
 	 *
 	 * @returns Number of dimensions in array.
 	 */
-	FORCEINLINE SizeType Rank() const
+	FORCEINLINE uint8 Rank() const
 	{
 		return DimNum;
 	}
@@ -885,7 +772,7 @@ public:
 	 *
 	 * @returns Total number of elements in array.
 	 */
-	FORCEINLINE SizeType Num() const
+	FORCEINLINE int64 Num() const
 	{
 		return ArrayShape.Total();
 	}
@@ -896,7 +783,7 @@ public:
 	 * @returns Number of elements in array.
 	 */
 	template<uint8 InDimIdx>
-	FORCEINLINE SizeType Num() const
+	FORCEINLINE int64 Num() const
 	{
 		static_assert(InDimIdx < DimNum);
 		return ArrayShape[InDimIdx];
@@ -908,7 +795,7 @@ public:
 	 * @param Dimension Dimension of the array.
 	 * @returns Number of elements in array.
 	 */
-	FORCEINLINE SizeType Num(uint8 Dimension) const
+	FORCEINLINE int64 Num(uint8 Dimension) const
 	{
 		DimensionCheck(Dimension);
 
@@ -920,7 +807,7 @@ public:
 	 *
 	 * @returns Number of elements in each dimension.
 	 */
-	FORCEINLINE TMultiArrayShape<DimNum, SizeType> Shape() const
+	FORCEINLINE TMultiArrayShape<DimNum> Shape() const
 	{
 		return ArrayShape;
 	}
@@ -931,11 +818,11 @@ public:
 	 * @param Dimension Dimension of the array.
 	 * @returns Stride of that dimension.
 	 */
-	FORCEINLINE SizeType Stride(uint8 Dimension) const
+	FORCEINLINE int64 Stride(uint8 Dimension) const
 	{
 		DimensionCheck(Dimension);
 
-		SizeType Total = 1;
+		int64 Total = 1;
 		for (uint8 Idx = Dimension + 1; Idx < DimNum; Idx++)
 		{
 			Total *= ArrayShape[Idx];
@@ -950,7 +837,7 @@ public:
 	 * @param InNum Number of elements in the new view
 	 * @returns Sliced view
 	 */
-	[[nodiscard]] FORCEINLINE TMultiArrayView Slice(SizeType Index, SizeType InNum) const
+	[[nodiscard]] FORCEINLINE TMultiArrayView Slice(int64 Index, int64 InNum) const
 	{
 		SliceRangeCheck(0, Index, InNum);
 		TMultiArrayShape NewShape = ArrayShape;
@@ -976,64 +863,20 @@ public:
 		return false;
 	}
 
-public:
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, ElementType, true, false, SizeType>()
+	/** Implicit cast for const. */
+	FORCEINLINE operator TMultiArrayView<DimNum, const ElementType>() const
 	{
-		return TMultiArrayView<DimNum, ElementType, true, false, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, ElementType, false, false, SizeType>()
-	{
-		return TMultiArrayView<DimNum, ElementType, false, false, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, ElementType, true, true, SizeType>()
-	{
-		return TMultiArrayView<DimNum, ElementType, true, true, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, ElementType, false, true, SizeType>()
-	{
-		return TMultiArrayView<DimNum, ElementType, false, true, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, const ElementType, true, false, SizeType>() const
-	{
-		return TMultiArrayView<DimNum, const ElementType, true, false, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, const ElementType, false, false, SizeType>() const
-	{
-		return TMultiArrayView<DimNum, const ElementType, false, false, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, const ElementType, true, true, SizeType>() const
-	{
-		return TMultiArrayView<DimNum, const ElementType, true, true, SizeType>(DataPtr, ArrayShape);
-	}
-
-	/** Implicit cast for Checked and Restrict. */
-	FORCEINLINE operator TMultiArrayView<DimNum, const ElementType, false, true, SizeType>() const
-	{
-		return TMultiArrayView<DimNum, const ElementType, false, true, SizeType>(DataPtr, ArrayShape);
+		return TMultiArrayView<DimNum, const ElementType>(DataPtr, ArrayShape);
 	}
 
 private:
 
-	PointerType DataPtr;
-	TMultiArrayShape<DimNum, SizeType> ArrayShape;
+	ElementType* DataPtr;
+	TMultiArrayShape<DimNum> ArrayShape;
 };
 
-template<uint8 InDimNum, typename InElementType, bool bInIsChecked = true, bool bInIsRestrict = false, typename InSizeType = FDefaultAllocator::SizeType>
-using TConstMultiArrayView = TMultiArrayView<InDimNum, const InElementType, bInIsChecked, bInIsRestrict, InSizeType>;
+template<uint8 InDimNum, typename InElementType>
+using TConstMultiArrayView = TMultiArrayView<InDimNum, const InElementType>;
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
 #include "Templates/IsConst.h"

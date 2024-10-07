@@ -49,7 +49,7 @@ bool ULearningNeuralNetworkData::LoadFromSnapshot(const TArrayView<const uint8> 
 		return false;
 	}
 
-	int32 Offset = 0;
+	int64 Offset = 0;
 	
 	int32 MagicNumber = 0;
 	UE::Learning::DeserializeFromBytes(Offset, InBytes, MagicNumber);
@@ -79,7 +79,7 @@ bool ULearningNeuralNetworkData::LoadFromSnapshot(const TArrayView<const uint8> 
 
 void ULearningNeuralNetworkData::SaveToSnapshot(TArrayView<uint8> OutBytes) const
 {
-	int32 Offset = 0;
+	int64 Offset = 0;
 	UE::Learning::SerializeToBytes(Offset, OutBytes, UE::Learning::NeuralNetwork::Private::MagicNumber);
 	UE::Learning::SerializeToBytes(Offset, OutBytes, UE::Learning::NeuralNetwork::Private::VersionNumber);
 	UE::Learning::SerializeToBytes(Offset, OutBytes, InputSize);
