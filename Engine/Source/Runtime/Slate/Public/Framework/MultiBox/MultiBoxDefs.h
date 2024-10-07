@@ -161,4 +161,10 @@ struct FMenuEntryStyleParams
 
 	/** (Optionally) override the maximum size. This will apply to the width or height, depending on the menu orientation */
 	TOptional<float> MaxSize;
+
+	/** (Optionally) set the desired width override */
+	TOptional<float> DesiredWidth;
+
+	/** (Optionally) set the desired height override */
+	TOptional<float> DesiredHeight;
 };
