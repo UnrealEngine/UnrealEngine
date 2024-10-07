@@ -113,7 +113,7 @@ namespace Chaos
 		typedef FPBDRigidDynamicSpringConstraints FRigidDynamicSpringConstraints;
 		typedef FPBDPositionConstraints FPositionConstraints;
 
-		using FJointConstraints = FPBDJointConstraints;
+		using FJointConstraints = FPBDJointCombinedConstraints;
 		//
 		// Execution API
 		//
@@ -216,9 +216,14 @@ namespace Chaos
 		*/
 		CHAOS_API void SetIsDeterministic(const bool bInIsDeterministic);
 
+		UE_DEPRECATED(5.5, "No longer used, see combined constraint in FPBDRigidsSolver::GetJointCombinedConstraints")
+		FPBDJointConstraints& GetJointConstraints() { return MEvolution->GetJointCombinedConstraints().LinearConstraints; }
+		UE_DEPRECATED(5.5, "No longer used, see combined constraint in FPBDRigidsSolver::GetJointCombinedConstraints")
+		const FPBDJointConstraints& GetJointConstraints() const { return MEvolution->GetJointCombinedConstraints().LinearConstraints; }
+
 		/**/
-		FJointConstraints& GetJointConstraints() { return MEvolution->GetJointConstraints(); }
-		const FJointConstraints& GetJointConstraints() const { return MEvolution->GetJointConstraints(); }
+		FJointConstraints& GetJointCombinedConstraints() { return MEvolution->GetJointCombinedConstraints(); }
+		const FJointConstraints& GetJointCombinedConstraints() const { return MEvolution->GetJointCombinedConstraints(); }
 
 		FPBDSuspensionConstraints& GetSuspensionConstraints() { return MEvolution->GetSuspensionConstraints(); }
 		const FPBDSuspensionConstraints& GetSuspensionConstraints() const { return MEvolution->GetSuspensionConstraints(); }

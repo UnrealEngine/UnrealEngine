@@ -54,7 +54,7 @@ namespace Chaos
 		using FCollisionConstraints = FPBDCollisionConstraints;
 		using FCollisionDetector = FSpatialAccelerationCollisionDetector;
 		using FExternalForces = FPerParticleExternalForces;
-		using FJointConstraints = FPBDJointConstraints;
+		using FJointConstraints = FPBDJointCombinedConstraints;
 
 		// Default settings for FChaosSolverConfiguration
 		static constexpr int32 DefaultNumPositionIterations = 8;
@@ -137,8 +137,13 @@ namespace Chaos
 		FORCEINLINE const FRigidClustering& GetRigidClustering() const { return Clustering; }
 		FORCEINLINE FRigidClustering& GetRigidClustering() { return Clustering; }
 
-		FORCEINLINE FJointConstraints& GetJointConstraints() { return JointConstraints; }
-		FORCEINLINE const FJointConstraints& GetJointConstraints() const { return JointConstraints; }
+		UE_DEPRECATED(5.5, "No longer used, see combined constraint in FPBDRigidsEvolutionGBF::GetJointCombinedConstraints")
+		FORCEINLINE FPBDJointConstraints& GetJointConstraints() { return JointConstraints.LinearConstraints; }
+		UE_DEPRECATED(5.5, "No longer used, see combined constraint in FPBDRigidsEvolutionGBF::GetJointCombinedConstraints")
+		FORCEINLINE const FPBDJointConstraints& GetJointConstraints() const { return JointConstraints.LinearConstraints; }
+
+		FORCEINLINE FJointConstraints& GetJointCombinedConstraints() { return JointConstraints; }
+		FORCEINLINE const FJointConstraints& GetJointCombinedConstraints() const { return JointConstraints; }
 
 		FORCEINLINE FPBDSuspensionConstraints& GetSuspensionConstraints() { return SuspensionConstraints; }
 		FORCEINLINE const FPBDSuspensionConstraints& GetSuspensionConstraints() const { return SuspensionConstraints; }
@@ -290,7 +295,7 @@ namespace Chaos
 
 		FRigidClustering Clustering;
 
-		FPBDJointConstraints JointConstraints;
+		FPBDJointCombinedConstraints JointConstraints;
 		FPBDSuspensionConstraints SuspensionConstraints;
 		FCharacterGroundConstraintContainer CharacterGroundConstraints;
 

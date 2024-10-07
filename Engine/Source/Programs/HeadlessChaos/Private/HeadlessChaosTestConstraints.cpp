@@ -38,7 +38,7 @@ namespace ChaosTest {
 			TArray<FVec3> Positions = { FVec3(0) };
 			FPBDPositionConstraints PositionConstraints(MoveTemp(Positions), MoveTemp(Dynamics), 1.f);
 			InitEvolutionSettings(Evolution);
-			Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Evolution.GetJointCombinedConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
 			Evolution.AddConstraintContainer(PositionConstraints);
 			Evolution.AdvanceOneTimeStep(0.1);
@@ -58,7 +58,7 @@ namespace ChaosTest {
 			TArray<FVec3> Positions = { FVec3(1) };
 			FPBDPositionConstraints PositionConstraints(MoveTemp(Positions), MoveTemp(Dynamics), 0.5f);
 			Evolution.AddConstraintContainer(PositionConstraints);
-			Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+			Evolution.GetJointCombinedConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
 			// The effect of stiffness parameter (which is set to 0.5 above) is iteration depeendent
 			Evolution.SetNumPositionIterations(1);

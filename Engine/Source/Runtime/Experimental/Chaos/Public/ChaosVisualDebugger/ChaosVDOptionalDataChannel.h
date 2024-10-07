@@ -151,7 +151,8 @@ CVD_DECLARE_OPTIONAL_DATA_CHANNEL(EndOfEvolutionCollisionConstraints);
 CVD_DECLARE_OPTIONAL_DATA_CHANNEL(PostConstraintSolve);						// Particle positions corrected by the constraint solver (collisions, joints, etc.), but before user callbacks or destruction handling.
 CVD_DECLARE_OPTIONAL_DATA_CHANNEL(EvolutionEnd);							// Final particle positions, including destruction and user callbacks.
 CVD_DECLARE_OPTIONAL_DATA_CHANNEL(SceneQueries);
-CVD_DECLARE_OPTIONAL_DATA_CHANNEL(JointConstraints);
+CVD_DECLARE_OPTIONAL_DATA_CHANNEL(JointLinearConstraints);
+CVD_DECLARE_OPTIONAL_DATA_CHANNEL(JointNonLinearConstraints);
 CVD_DECLARE_OPTIONAL_DATA_CHANNEL(CharacterGroundConstraints);
 CVD_DECLARE_OPTIONAL_DATA_CHANNEL(AccelerationStructures);
 

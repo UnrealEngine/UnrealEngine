@@ -783,7 +783,8 @@ void FPBDRigidsEvolutionGBF::AdvanceOneTimeStepImpl(const FReal Dt, const FSubSt
 			CVD_TRACE_STEP_MID_PHASES_FROM_COLLISION_CONSTRAINTS(CVDDC_EndOfEvolutionCollisionConstraints, GetCollisionConstraints());
 		}
 
-		CVD_TRACE_JOINT_CONSTRAINTS(CVDDC_JointConstraints, JointConstraints);
+		CVD_TRACE_JOINT_CONSTRAINTS(CVDDC_JointLinearConstraints, JointConstraints.LinearConstraints);
+		CVD_TRACE_JOINT_CONSTRAINTS(CVDDC_JointNonLinearConstraints, JointConstraints.NonLinearConstraints);
 		CVD_TRACE_CHARACTER_GROUND_CONSTRAINTS(CVDDC_CharacterGroundConstraints, CharacterGroundConstraints);
 
 		CVD_TRACE_PARTICLES_SOA(Particles, &Clustering);
@@ -1153,7 +1154,7 @@ FPBDRigidsEvolutionGBF::FPBDRigidsEvolutionGBF(
 
 	CollisionConstraints.SetCullDistance(DefaultCollisionCullDistance);
 
-	JointConstraints.SetUseSimd(bChaosRigids_UseSimdForJointsSolver);
+	JointConstraints.LinearConstraints.SetUseSimd(bChaosRigids_UseSimdForJointsSolver); //NonLinear Joints don't have simd code so it's skipped. 
 
 	GetIslandManager().SetMaterialContainers(&PhysicsMaterials, &PerParticlePhysicsMaterials, &SolverPhysicsMaterials);
 	GetIslandManager().SetGravityForces(&GravityForces);
@@ -1178,7 +1179,8 @@ FPBDRigidsEvolutionGBF::FPBDRigidsEvolutionGBF(
 
 	AddConstraintContainer(SuspensionConstraints, ChaosSolverSuspensionPriority);
 	AddConstraintContainer(CollisionConstraints, ChaosSolverCollisionPriority);
-	AddConstraintContainer(JointConstraints, ChaosSolverJointPriority);
+	AddConstraintContainer(JointConstraints.LinearConstraints, ChaosSolverJointPriority);
+	AddConstraintContainer(JointConstraints.NonLinearConstraints, ChaosSolverJointPriority);
 	AddConstraintContainer(CharacterGroundConstraints, ChaosSolverCharacterGroundConstraintPriority);
 
 	SetInternalParticleInitilizationFunction([](const FGeometryParticleHandle*, const FGeometryParticleHandle*) {});

@@ -21,10 +21,10 @@ namespace ChaosTest {
 		FJointChainTest<TEvolution> Test(NumIterations, Gravity);
 		Test.InitChain(2, FVec3(0,0,-1));
 		Test.Create();
-		Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
 		bool bBrokenCallbackCalled = false;
-		Test.Evolution.GetJointConstraints().SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
 			{
 				bBrokenCallbackCalled = true;
 			});
@@ -39,14 +39,14 @@ namespace ChaosTest {
 
 		// Nothing should have broken
 		EXPECT_FALSE(bBrokenCallbackCalled);
-		EXPECT_TRUE(Test.Evolution.GetJointConstraints().IsConstraintEnabled(0));
+		EXPECT_TRUE(Test.Evolution.GetJointCombinedConstraints().LinearConstraints.IsConstraintEnabled(0));
 
 		// Manually break the constraints
-		Test.Evolution.GetJointConstraints().BreakConstraint(0);
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.BreakConstraint(0);
 
 		// Check that it worked
 		EXPECT_TRUE(bBrokenCallbackCalled);
-		EXPECT_FALSE(Test.Evolution.GetJointConstraints().IsConstraintEnabled(0));
+		EXPECT_FALSE(Test.Evolution.GetJointCombinedConstraints().LinearConstraints.IsConstraintEnabled(0));
 
 		// Run the sim - body should fall
 		for (int32 i = 0; i < NumIts; ++i)
@@ -76,7 +76,7 @@ namespace ChaosTest {
 
 		FJointChainTest<TEvolution> Test(NumIterations, Gravity);
 		Test.InitChain(2, FVec3(0, 0, -1));
-		Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 		// Joint should break only if Threshold < MG
 		// So not in this test
 		Test.JointSettings[0].LinearBreakForce = 1.1f * Test.ParticleMasses[1] * Gravity;
@@ -84,7 +84,7 @@ namespace ChaosTest {
 		Test.Create();
 
 		bool bBrokenCallbackCalled = false;
-		Test.Evolution.GetJointConstraints().SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
 			{
 				bBrokenCallbackCalled = true;
 			});
@@ -98,7 +98,7 @@ namespace ChaosTest {
 
 		// Nothing should have broken
 		EXPECT_FALSE(bBrokenCallbackCalled);
-		EXPECT_TRUE(Test.Evolution.GetJointConstraints().IsConstraintEnabled(0));
+		EXPECT_TRUE(Test.Evolution.GetJointCombinedConstraints().LinearConstraints.IsConstraintEnabled(0));
 	}
 
 	GTEST_TEST(AllEvolutions, JointBreakTests_TestUnderLinearThreshold)
@@ -119,7 +119,7 @@ namespace ChaosTest {
 
 		FJointChainTest<TEvolution> Test(NumIterations, Gravity);
 		Test.InitChain(3, FVec3(0, 0, -1));
-		Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
 		// Joint should break only if Threshold < MG
 		// So not in this test
@@ -130,7 +130,7 @@ namespace ChaosTest {
 		Test.Create();
 
 		bool bBrokenCallbackCalled = false;
-		Test.Evolution.GetJointConstraints().SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
 			{
 				bBrokenCallbackCalled = true;
 			});
@@ -144,8 +144,8 @@ namespace ChaosTest {
 
 		// Nothing should have broken
 		EXPECT_FALSE(bBrokenCallbackCalled);
-		EXPECT_TRUE(Test.Evolution.GetJointConstraints().IsConstraintEnabled(0));
-		EXPECT_TRUE(Test.Evolution.GetJointConstraints().IsConstraintEnabled(1));
+		EXPECT_TRUE(Test.Evolution.GetJointCombinedConstraints().LinearConstraints.IsConstraintEnabled(0));
+		EXPECT_TRUE(Test.Evolution.GetJointCombinedConstraints().LinearConstraints.IsConstraintEnabled(1));
 	}
 
 	GTEST_TEST(AllEvolutions, JointBreakTests_TestUnderLinearThreshold2)
@@ -166,7 +166,7 @@ namespace ChaosTest {
 
 		FJointChainTest<TEvolution> Test(NumIterations, Gravity);
 		Test.InitChain(2, FVec3(0,0,-1));
-		Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 		// Joint should break only if Threshold < MG
 		// So yes in this test
 		Test.JointSettings[0].LinearBreakForce = 0.9f * Test.ParticleMasses[1] * Gravity;
@@ -174,7 +174,7 @@ namespace ChaosTest {
 		Test.Create();
 
 		bool bBrokenCallbackCalled = false;
-		Test.Evolution.GetJointConstraints().SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
 			{
 				bBrokenCallbackCalled = true;
 			});
@@ -188,7 +188,7 @@ namespace ChaosTest {
 
 		// Constraint should have broken
 		EXPECT_TRUE(bBrokenCallbackCalled);
-		EXPECT_FALSE(Test.Evolution.GetJointConstraints().IsConstraintEnabled(0));
+		EXPECT_FALSE(Test.Evolution.GetJointCombinedConstraints().LinearConstraints.IsConstraintEnabled(0));
 	}
 
 	GTEST_TEST(AllEvolutions, JointBreakTests_TestOverLinearThreshold)
@@ -210,7 +210,7 @@ namespace ChaosTest {
 
 		FJointChainTest<TEvolution> Test(NumIterations, Gravity);
 		Test.InitChain(3, FVec3(0, 0, -1));
-		Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 
 		// Joint should break only if Threshold < MG
 		// So no in this test
@@ -220,7 +220,7 @@ namespace ChaosTest {
 		Test.Create();
 
 		bool bBrokenCallbackCalled = false;
-		Test.Evolution.GetJointConstraints().SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
 			{
 				bBrokenCallbackCalled = true;
 			});
@@ -234,8 +234,8 @@ namespace ChaosTest {
 
 		// Constraint should not have broken
 		EXPECT_FALSE(bBrokenCallbackCalled);
-		EXPECT_TRUE(Test.Evolution.GetJointConstraints().IsConstraintEnabled(0));
-		EXPECT_TRUE(Test.Evolution.GetJointConstraints().IsConstraintEnabled(1));
+		EXPECT_TRUE(Test.Evolution.GetJointCombinedConstraints().LinearConstraints.IsConstraintEnabled(0));
+		EXPECT_TRUE(Test.Evolution.GetJointCombinedConstraints().LinearConstraints.IsConstraintEnabled(1));
 	}
 
 	GTEST_TEST(AllEvolutions, JointBreakTests_TestUnderLinearThreshold3)
@@ -258,7 +258,7 @@ namespace ChaosTest {
 
 		FJointChainTest<TEvolution> Test(NumIterations, Gravity);
 		Test.InitChain(2, FVec3(0, 0, -1));
-		Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 		// Joint should break only if Threshold < MGL
 		// So not in this test
 		Test.JointSettings[0].AngularBreakTorque = 1.1f * Torque.X;
@@ -267,7 +267,7 @@ namespace ChaosTest {
 		Test.Create();
 
 		bool bBrokenCallbackCalled = false;
-		Test.Evolution.GetJointConstraints().SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
 			{
 				bBrokenCallbackCalled = true;
 			});
@@ -283,7 +283,7 @@ namespace ChaosTest {
 
 		// Nothing should have broken
 		EXPECT_FALSE(bBrokenCallbackCalled);
-		EXPECT_TRUE(Test.Evolution.GetJointConstraints().IsConstraintEnabled(0));
+		EXPECT_TRUE(Test.Evolution.GetJointCombinedConstraints().LinearConstraints.IsConstraintEnabled(0));
 	}
 
 	GTEST_TEST(AllEvolutions, JointBreakTests_TestUnderAngularThreshold)
@@ -305,7 +305,7 @@ namespace ChaosTest {
 
 		FJointChainTest<TEvolution> Test(NumSolverIterations, Gravity);
 		Test.InitChain(2, FVec3(0, 0, -1));
-		Test.Evolution.GetJointConstraints().SetUseSimd(bUseSimd);
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetUseSimd(bUseSimd);
 		// Joint should break only if Threshold < MGL
 		// So not in this test
 		Test.JointSettings[0].AngularBreakTorque = 0.9f * Torque.X;
@@ -314,7 +314,7 @@ namespace ChaosTest {
 		Test.Create();
 
 		bool bBrokenCallbackCalled = false;
-		Test.Evolution.GetJointConstraints().SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetBreakCallback([&bBrokenCallbackCalled](FPBDJointConstraintHandle* Constraint)
 			{
 				bBrokenCallbackCalled = true;
 			});
@@ -330,7 +330,7 @@ namespace ChaosTest {
 
 		// Nothing should have broken
 		EXPECT_TRUE(bBrokenCallbackCalled);
-		EXPECT_FALSE(Test.Evolution.GetJointConstraints().IsConstraintEnabled(0));
+		EXPECT_FALSE(Test.Evolution.GetJointCombinedConstraints().LinearConstraints.IsConstraintEnabled(0));
 	}
 
 	GTEST_TEST(AllEvolutions, JointBreakTests_TestOverAngularThreshold)

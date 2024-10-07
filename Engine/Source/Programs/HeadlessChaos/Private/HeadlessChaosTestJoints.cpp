@@ -46,9 +46,21 @@ namespace ChaosTest {
 
 		FPBDJointConstraintHandle* AddJoint(const TVec2<FGeometryParticleHandle*>& InConstrainedParticles, const FVec3& InLocation)
 		{
-			FPBDJointConstraintHandle* Constraint = Evolution.GetJointConstraints().AddConstraint(InConstrainedParticles, FRigidTransform3(InLocation, FRotation3::FromIdentity()));
+			FPBDJointSettings SettingsTemp;
+			SetTestJointSetting(SettingsTemp);
 
-			FPBDJointSettings Settings = Constraint->GetSettings();
+			FPBDJointConstraintHandle* Constraint = nullptr;
+
+			if (SettingsTemp.bUseLinearSolver)
+			{
+				Constraint = Evolution.GetJointCombinedConstraints().LinearConstraints.AddConstraint(InConstrainedParticles, FRigidTransform3(InLocation, FRotation3::FromIdentity()));
+			}
+			else
+			{
+				Constraint = Evolution.GetJointCombinedConstraints().NonLinearConstraints.AddConstraint(InConstrainedParticles, FRigidTransform3(InLocation, FRotation3::FromIdentity()));
+			}
+
+			FPBDJointSettings Settings = Constraint->GetSettings();			
 			Settings.LinearProjection = 1.0;
 			SetTestJointSetting(Settings);
 			Constraint->SetSettings(Settings);

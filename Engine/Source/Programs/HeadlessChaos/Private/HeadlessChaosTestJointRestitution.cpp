@@ -20,7 +20,7 @@ namespace ChaosTest {
 		FJointChainTest<TEvolution> Test(NumSolverIterations, Gravity);
 
 		FPBDJointSolverSettings JointSolverSettings;
-		Test.Evolution.GetJointConstraints().SetSettings(JointSolverSettings);
+		Test.Evolution.GetJointCombinedConstraints().LinearConstraints.SetSettings(JointSolverSettings);
 
 		Test.InitChain(2, FVec3(1,0,0));
 
