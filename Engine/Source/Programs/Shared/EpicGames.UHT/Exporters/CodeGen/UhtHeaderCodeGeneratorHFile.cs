@@ -418,6 +418,165 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						}
 						builder.Append("); \\\r\n");
 					}
+
+					if (scriptStruct.MetaData.ContainsKey(UhtNames.StateStreamStaticState) || scriptStruct.MetaData.ContainsKey(UhtNames.StateStreamDynamicState))
+					{
+						builder.Append("\tenum Fields \\\r\n");
+						builder.Append("\t{ \\\r\n");
+						int enumValue = 1;
+						foreach (UhtProperty property in scriptStruct.Properties)
+						{
+							builder.Append("\t\tField_").Append(property.SourceName).Append(" = ").Append(enumValue).Append(", \\\r\n");
+							enumValue = enumValue << 1;
+						}
+						builder.Append("\t}; \\\r\n");
+
+						builder.Append("\tuint32 ModifiedFlags = 0; \\\r\n");
+
+						builder.Append("\t").Append(scriptStruct.SourceName).Append("() = default; \\\r\n");
+
+						builder.Append("\t").Append(scriptStruct.SourceName).Append("(FStateStreamCopyContext& Context, const ").Append(scriptStruct.SourceName).Append("& Other) \\\r\n");
+						bool isFirst = true;
+
+						builder.Append(isFirst ? "\t:\t" : "\t,\t").Append("ModifiedFlags(Other.ModifiedFlags) \\\r\n");
+						isFirst = false;
+
+						bool hasHandles = false;
+
+						foreach (UhtProperty property in scriptStruct.Properties)
+						{
+							builder.Append(isFirst ? "\t:\t" : "\t,\t").Append(property.SourceName).Append("(");
+							if (property is UhtStructProperty structProperty)
+							{
+								if (structProperty.ScriptStruct.MetaData.ContainsKey(UhtNames.StateStreamHandle))
+								{
+									hasHandles = true;
+									builder.Append("Context, ");
+								}
+							}
+							builder.Append("Other.").Append(property.SourceName);
+							builder.Append(") \\\r\n");
+							isFirst = false;
+						}
+
+						builder.Append("\t{} \\\r\n");
+
+						foreach (UhtProperty property in scriptStruct.Properties)
+						{
+							string propName = property.SourceName;
+							bool isBoolWithB = (property is UhtBoolProperty && propName.StartsWith("b", StringComparison.Ordinal));
+							var cleanPropName = isBoolWithB ? propName[1..] : propName;
+							builder.Append("\tinline bool ").Append(cleanPropName).Append("Modified() const { return !!(ModifiedFlags & Field_"). Append(propName).Append("); } \\\r\n");
+
+							builder.Append("\tinline void Set").Append(cleanPropName).Append("(const ");
+							property.AppendText(builder, UhtPropertyTextType.Generic);
+							builder.Append("& In) { ").Append(propName).Append(" = In; ModifiedFlags |= Field_").Append(propName).Append("; } \\\r\n");
+
+							if (isBoolWithB)
+							{
+								builder.Append("\tinline bool Get").Append(cleanPropName).Append("() const { return ").Append(propName).Append("; } \\\r\n");
+							}
+							else
+							{
+								builder.Append("\tinline const ");
+								property.AppendText(builder, UhtPropertyTextType.Generic);
+								builder.Append("& Get").Append(propName).Append("() const { return ").Append(propName).Append("; } \\\r\n");
+							}
+						}
+
+						int dependencyCount = 0;
+						builder.Append("\tuint32 GetDependencies(FStateStreamHandle** OutHandles, uint32 Capacity) \\\r\n");
+						builder.Append("\t{ \\\r\n");
+						if (hasHandles)
+						{
+							foreach (UhtProperty property in scriptStruct.Properties)
+							{
+								if (property is UhtStructProperty structProperty)
+								{
+									if (structProperty.ScriptStruct.MetaData.ContainsKey(UhtNames.StateStreamHandle))
+									{
+										builder.Append("\t\tOutHandles[").Append(dependencyCount++).Append("] = &").Append(property.SourceName).Append("; \\\r\n");
+									}
+								}
+							}
+						}
+						builder.Append("\t\treturn ").Append(dependencyCount).Append("; \\\r\n");
+						builder.Append("\t} \\\r\n");
+
+						builder.Append("\tvoid Apply(FStateStreamCopyContext& Context, const ").Append(scriptStruct.SourceName).Append("& Other) \\\r\n");
+						builder.Append("\t{ \\\r\n");
+						foreach (UhtProperty property in scriptStruct.Properties)
+						{
+							string propName = property.SourceName;
+							bool isBoolWithB = (property is UhtBoolProperty && propName.StartsWith("b", StringComparison.Ordinal));
+							var cleanPropName = isBoolWithB ? propName[1..] : propName;
+
+							builder.Append("\t\tif (Other.").Append(cleanPropName).Append("Modified()");
+							builder.Append(" && !StateStreamEquals(").Append(propName).Append(", Other.").Append(propName);
+							builder.Append(")) \\\r\n");
+							builder.Append("\t\t{ \\\r\n");
+
+							bool assignHandled = false;
+							if (property is UhtStructProperty structProperty)
+							{
+								if (structProperty.ScriptStruct.MetaData.ContainsKey(UhtNames.StateStreamHandle))
+								{
+									builder.Append("\t\t\t").Append(propName).Append(".Apply(Context, Other.").Append(propName).Append("); \\\r\n");
+									assignHandled = true;
+								}
+							}
+							if (!assignHandled)
+							{
+								builder.Append("\t\t\t").Append(propName).Append(" = Other.").Append(propName).Append("; \\\r\n");
+							}
+							builder.Append("\t\t\tModifiedFlags |= Field_").Append(propName).Append("; \\\r\n");
+							builder.Append("\t\t} \\\r\n");
+						}
+						builder.Append("\t} \\\r\n");
+
+						builder.Append("\tvoid Interpolate(FStateStreamInterpolateContext& Context, const ").Append(scriptStruct.SourceName).Append("& From, const ").Append(scriptStruct.SourceName).Append("& To) \\\r\n");
+						builder.Append("\t{ \\\r\n");
+						builder.Append("\t\tModifiedFlags = 0; \\\r\n");
+						foreach (UhtProperty property in scriptStruct.Properties)
+						{
+							string propName = property.SourceName;
+							bool isBool = property is UhtBoolProperty;
+							bool isBoolWithB = isBool && propName.StartsWith("b", StringComparison.Ordinal);
+							var cleanPropName = isBoolWithB ? propName[1..] : propName;
+
+							builder.Append("\t\tif (To.").Append(cleanPropName).Append("Modified()) \\\r\n");
+							builder.Append("\t\t{ \\\r\n");
+							builder.Append("\t\t\tModifiedFlags |= Field_").Append(propName).Append("; \\\r\n");
+
+							bool assignHandled = false;
+							if (property is UhtStructProperty structProperty)
+							{
+								if (structProperty.ScriptStruct.MetaData.ContainsKey(UhtNames.StateStreamHandle))
+								{
+									builder.Append("\t\t\t").Append(propName).Append(".Apply(Context, To.").Append(propName).Append("); \\\r\n");
+									assignHandled = true;
+								}
+							}
+							if (!assignHandled)
+							{
+								if (isBool)
+								{
+									builder.Append("\t\t\t").Append(propName).Append(" = To.").Append(propName).Append(";\\\r\n");
+								}
+								else
+								{
+									builder.Append("\t\t\tStateStreamInterpolate(Context, ").Append(propName).Append(", From.").Append(propName).Append(", To.").Append(propName).Append("); \\\r\n");
+								}
+							}
+							builder.Append("\t\t} \\\r\n");
+						}
+						builder.Append("\t} \\\r\n");
+					}
+					else if (scriptStruct.MetaData.ContainsKey(UhtNames.StateStreamHandle))
+					{
+						ReadOnlySpan<char> shortName = scriptStruct.SourceName.AsSpan(1, scriptStruct.SourceName.Length - 7);
+						builder.Append("\tDECLARE_STATESTREAM_HANDLE(").Append(shortName).Append(") \\\r\n");
+					}
 				}
 
 				// Forward declare the StaticStruct specialization in the header
