@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "UObject/FortniteShaderworkObjectVersion.h"
+#include "UObject/ParallelRenderingObjectVersion.h"
 
-TMap<FGuid, FGuid> FFortniteShaderworkObjectVersion::GetSystemGuids()
+TMap<FGuid, FGuid> FParallelRenderingObjectVersion::GetSystemGuids()
 {
 	TMap<FGuid, FGuid> SystemGuids;
 	const FDevSystemGuids& DevGuids = FDevSystemGuids::Get();
