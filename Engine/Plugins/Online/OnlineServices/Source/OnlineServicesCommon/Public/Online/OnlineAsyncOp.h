@@ -113,6 +113,17 @@ public:
 		return nullptr;
 	}
 
+	template <typename T>
+	T* Get(const FString& Key)
+	{
+		if (auto Value = Data.Find(FOperationDataKey{ TOnlineTypeInfo<T>::GetTypeName(), Key }))
+		{
+			return static_cast<T*>((*Value)->GetData());
+		}
+
+		return nullptr;
+	}
+
 	struct FOperationDataKey
 	{
 		FOnlineTypeName TypeName;
