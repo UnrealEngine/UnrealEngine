@@ -522,6 +522,11 @@ namespace UE
 		}
 	}
 
+	bool IsPropertyLoose(const FProperty* Property)
+	{
+		return Property->GetBoolMetaData(NAME_IsLooseMetadata);
+	}
+
 	// constructs an InstanceDataObject struct by merging the properties in 
 	static UStruct* CreateInstanceDataObjectStructRec(const UClass* StructClass, UStruct* TemplateStruct, UObject* Outer, const FPropertyPathNameTree* PropertyTree, const FUnknownEnumNames* EnumNames)
 	{

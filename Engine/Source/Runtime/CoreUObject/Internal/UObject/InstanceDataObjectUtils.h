@@ -29,6 +29,8 @@ UE_API bool IsUninitializedAlertUIEnabled();
 
 bool StructContainsLooseProperties(const UStruct* Struct);
 
+UE_API bool IsPropertyLoose(const FProperty* Property);
+
 /** Query if placeholder support is enabled for a specific import class type. */
 bool CanCreatePropertyBagPlaceholderTypeForImportClass(const UClass* ImportType);
 
