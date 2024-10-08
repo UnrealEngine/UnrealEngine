@@ -1011,6 +1011,11 @@ private:
 	/** The value of this manager's SystemSerialNumber the last time any entities were allocated, freed, or mutated in some way (this does not include component values being written to) */
 	uint64 StructureMutationSystemSerialNumber;
 
+	/** Debugging ptr for natvis */
+#if UE_MOVIESCENE_ENTITY_DEBUG
+	const bool* RichComponentDebuggingPtr;
+#endif
+
 	/** Serially incrementing unique identifier that is assigned to each new entity allocation that is created */
 	uint32 NextAllocationID;
 

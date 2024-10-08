@@ -66,10 +66,6 @@
 #include "Engine/Font.h"
 #include "CanvasTypes.h"
 
-#if !IS_MONOLITHIC
-UE_SELECT_ANY UE::MovieScene::FEntityManager*& GEntityManagerForDebugging = UE::MovieScene::GEntityManagerForDebuggingVisualizers;
-#endif
-
 namespace UE::Sequencer::Private
 {
 	static const TMap<EPropertyKeyedStatus, FName> KeyedStatusStyleNames =

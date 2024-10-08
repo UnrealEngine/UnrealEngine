@@ -18,8 +18,6 @@
 
 #include "AutoRTFM/AutoRTFM.h"
 
-UE_SELECT_ANY UE::MovieScene::FEntityManager*& GEntityManagerForDebugging = UE::MovieScene::GEntityManagerForDebuggingVisualizers;
-
 #if DO_GUARD_SLOW
 
 bool GCheckMovieSceneEntityManagerInvariants = false;
@@ -421,6 +419,8 @@ FEntityManager::FEntityManager()
 		GRichComponentDebugging = FPlatformMisc::IsDebuggerPresent();
 		GRichComponentDebuggingInitialized = true;
 	}
+
+	RichComponentDebuggingPtr = &GRichComponentDebugging;
 #endif
 }
 

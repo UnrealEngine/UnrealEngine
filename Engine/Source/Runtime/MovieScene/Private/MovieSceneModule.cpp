@@ -8,7 +8,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
+#include "Modules/VisualizerDebuggingState.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
+#include "EntitySystem/MovieSceneEntityManager.h"
 
 DEFINE_LOG_CATEGORY(LogMovieScene);
 DEFINE_LOG_CATEGORY(LogMovieSceneECS);
@@ -88,7 +90,15 @@ public:
 
 	virtual void StartupModule() override
 	{
+		using namespace UE::Core;
+		using namespace UE::MovieScene;
+
 		FModuleManager::Get().LoadModuleChecked("UniversalObjectLocator");
+
+		// Register the global debug ptr
+		FGuid GEntityManagerForDebuggingGuid(0xaf15add3, 0xd76b4d2c, 0xa79d574b, 0xb4cd9706);
+		EVisualizerDebuggingStateResult Result =
+			FVisualizerDebuggingState::Assign(GEntityManagerForDebuggingGuid, &GEntityManagerForDebuggingVisualizers);
 
 		struct FNoopDefaultDeleter
 		{
@@ -96,7 +106,7 @@ public:
 		};
 		ModuleHandle = MakeShareable(this, FNoopDefaultDeleter());
 
-		UE::MovieScene::FBuiltInComponentTypes::Get();
+		FBuiltInComponentTypes::Get();
 	}
 
 	virtual void ShutdownModule() override
