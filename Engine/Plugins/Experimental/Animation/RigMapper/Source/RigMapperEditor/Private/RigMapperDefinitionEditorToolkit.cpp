@@ -84,22 +84,22 @@ void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefin
 
 void FRigMapperDefinitionEditorToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
 {
-	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(INVTEXT("Rig Mapper Definition Editor"));
+	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("RigMapperDefinitionEditorTabGroup", "Rig Mapper Definition Editor"));
 
 	FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 	
 	InTabManager->RegisterTabSpawner(DefinitionEditorGraphTabId, FOnSpawnTab::CreateSP(this, &FRigMapperDefinitionEditorToolkit::SpawnGraphTab))
-		.SetDisplayName(INVTEXT("Graph"))
+		.SetDisplayName(LOCTEXT("RigMapperDefinitionEditorGraphViewName","Graph"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x"));
 
 	InTabManager->RegisterTabSpawner(DefinitionEditorStructureTabId, FOnSpawnTab::CreateSP(this, &FRigMapperDefinitionEditorToolkit::SpawnStructureTab))
-		.SetDisplayName(INVTEXT("Structure"))
+		.SetDisplayName(LOCTEXT("RigMapperDefinitionEditorStructureViewName", "Structure"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.Palette"));
 
 	InTabManager->RegisterTabSpawner(DefinitionEditorDetailsTabId, FOnSpawnTab::CreateSP(this, &FRigMapperDefinitionEditorToolkit::SpawnDetailsTab))
-		.SetDisplayName(INVTEXT("Details"))
+		.SetDisplayName(LOCTEXT("RigMapperDefinitionEditorDetailsViewName", "Details"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 }
@@ -113,12 +113,12 @@ void FRigMapperDefinitionEditorToolkit::UnregisterTabSpawners(const TSharedRef<F
 
 FName FRigMapperDefinitionEditorToolkit::GetToolkitFName() const
 {
-	return "RigMapperDefinitionEditor";
+	return FName("RigMapperDefinitionEditor");
 }
 
 FText FRigMapperDefinitionEditorToolkit::GetBaseToolkitName() const
 {
-	return INVTEXT("Rig Mapper Definition Editor");
+	return LOCTEXT("RigMapperDefinitionEditorToolkitBaseToolkitName", "Rig Mapper Definition Editor");
 }
 
 FString FRigMapperDefinitionEditorToolkit::GetWorldCentricTabPrefix() const
@@ -143,7 +143,7 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnGraphTab(const FSpa
 	
 	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 	.TabColorScale(GetTabColorScale())
-	.Label(INVTEXT("Graph"))
+	.Label(LOCTEXT("RigMapperDefinitionEditorToolkitGraphTab", "Graph"))
 	[
 		GraphEditor.ToSharedRef()
 	];
@@ -173,7 +173,7 @@ void FRigMapperDefinitionEditorToolkit::FDetailsViewCustomization::CustomizeDeta
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	DetailLayout.GetObjectsBeingCustomized(Objects);
 	
-	DetailLayout.EditCategory("Animation|Rig Mapper", INVTEXT("Elements"));
+	DetailLayout.EditCategory("Animation|Rig Mapper", LOCTEXT("RigMapperDefinitionElements", "Elements"));
 	DetailLayout.HideCategory("Animation");
 	DetailLayout.HideCategory("Rig Mapper");
 }
@@ -198,7 +198,7 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnDetailsTab(const FS
 
 	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 	.TabColorScale(GetTabColorScale())
-	.Label(INVTEXT("Details"))
+	.Label(LOCTEXT("RigMapperDefinitionEditorToolkitDetailsTab", "Details"))
 	[
 		DetailsView.ToSharedRef()
 	];
@@ -213,7 +213,7 @@ TSharedRef<SDockTab> FRigMapperDefinitionEditorToolkit::SpawnStructureTab(const 
 		
 	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 	.TabColorScale(GetTabColorScale())
-	.Label(INVTEXT("Structure"))
+	.Label(LOCTEXT("RigMapperDefinitionEditorToolkitStructureTab", "Structure"))
 	[
 		StructureView.ToSharedRef()
 	];

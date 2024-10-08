@@ -4,6 +4,8 @@
 
 #include "RigMapperDefinition.h"
 
+#define LOCTEXT_NAMESPACE "RigMapperLinkedDefinitionsAssetTypeActions"
+
 UClass* FRigMapperLinkedDefinitionsAssetTypeActions::GetSupportedClass() const
 {
 	return URigMapperLinkedDefinitions::StaticClass();
@@ -11,7 +13,7 @@ UClass* FRigMapperLinkedDefinitionsAssetTypeActions::GetSupportedClass() const
 
 FText FRigMapperLinkedDefinitionsAssetTypeActions::GetName() const
 {
-	return INVTEXT("Rig Mapper Linked Definitions");
+	return LOCTEXT("FRigMapperDefinitionAssetTypeActionsName", "Rig Mapper Linked Definitions");
 }
 
 FColor FRigMapperLinkedDefinitionsAssetTypeActions::GetTypeColor() const
@@ -23,3 +25,5 @@ uint32 FRigMapperLinkedDefinitionsAssetTypeActions::GetCategories()
 {
 	return EAssetTypeCategories::Animation;
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -28,7 +28,7 @@ SRigMapperDefinitionGraphEditor::~SRigMapperDefinitionGraphEditor()
 void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMapperDefinition* InDefinition)
 {
 	FGraphAppearanceInfo AppearanceInfo;
-	AppearanceInfo.CornerText = INVTEXT("Rig Mapper Definition");
+	AppearanceInfo.CornerText = LOCTEXT("GraphEditorRigMapperDefinition", "Rig Mapper Definition");
 
 	SGraphEditor::FGraphEditorEvents GraphEvents;
 	// GraphEvents.OnCreateActionMenu = SGraphEditor::FOnCreateActionMenu::CreateSP(this, &SPhysicsAssetGraph::OnCreateGraphActionMenu);

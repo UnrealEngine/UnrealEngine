@@ -108,7 +108,7 @@ void FRigMapperEditorModule::RegisterRigMapperDefinitionContextMenuEntries()
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.RigMapperDefinition");
 
 	const FToolMenuInsert SectionInsertLocation("GetAssetActions", EToolMenuInsertType::After);
-	FToolMenuSection& Section = Menu->AddSection("RigMapperActions", INVTEXT("Rig Mapper"), SectionInsertLocation);
+	FToolMenuSection& Section = Menu->AddSection("RigMapperActions", LOCTEXT("RigMapperMenuSectionName", "Rig Mapper"), SectionInsertLocation);
 
 	Section.AddMenuEntry(
 		"RigMapperDefinition_LoadFromJson",
@@ -167,7 +167,7 @@ void FRigMapperEditorModule::RegisterRigMapperLinkedDefinitionsContextMenuEntrie
 	UToolMenu* Menu = UToolMenus::Get()->ExtendMenu("ContentBrowser.AssetContextMenu.RigMapperLinkedDefinitions");
 
 	const FToolMenuInsert SectionInsertLocation("GetAssetActions", EToolMenuInsertType::After);
-	FToolMenuSection& Section = Menu->AddSection("RigMapperActions", INVTEXT("Rig Mapper"), SectionInsertLocation);
+	FToolMenuSection& Section = Menu->AddSection("RigMapperActions", LOCTEXT("RigMapperActionsSectionName", "Rig Mapper"), SectionInsertLocation);
 
 	Section.AddMenuEntry(
 		"RigMapperLinkedDefinitions_Bake",

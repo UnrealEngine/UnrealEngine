@@ -8,6 +8,8 @@
 #include "RigMapperDefinitionEditorGraph.h"
 #include "EdGraph/EdGraphPin.h"
 
+#define LOCTEXT_NAMESPACE "RigMapperDefinitionEditorGraphNode"
+
 TSharedPtr<SGraphNode> URigMapperDefinitionEditorGraphNode::NodeFactory::CreateNode(UEdGraphNode* Node) const
 {
 	if (URigMapperDefinitionEditorGraphNode* ThisNode = Cast<URigMapperDefinitionEditorGraphNode>(Node))
@@ -99,6 +101,8 @@ void URigMapperDefinitionEditorGraphNode::SetNodeType(ERigMapperNodeType InNodeT
 			{
 				const TMap<FString, double>& Inputs = static_cast<FRigMapperWsFeature*>(Feature)->Inputs;
 				const FRigMapperFeatureRange& Range = static_cast<FRigMapperWsFeature*>(Feature)->Range;
+				const FText MinText = LOCTEXT("RangeMinimum", "min");
+				const FText MaxText = LOCTEXT("RangeMaximum", "max");
 
 				for (UEdGraphPin* InPin : InputPins)
 				{
@@ -111,7 +115,7 @@ void URigMapperDefinitionEditorGraphNode::SetNodeType(ERigMapperNodeType InNodeT
 							FString RangeStr;
 							if (Range.bHasLowerBound)
 							{
-								RangeStr.Appendf(TEXT("min: %.*f"), 3, Range.LowerBound);
+								RangeStr.Appendf(TEXT("%s: %.*f"), *MinText.ToString(), 3, Range.LowerBound);
 							}
 							if (Range.bHasLowerBound && Range.bHasUpperBound)
 							{
@@ -119,7 +123,7 @@ void URigMapperDefinitionEditorGraphNode::SetNodeType(ERigMapperNodeType InNodeT
 							}
 							if (Range.bHasUpperBound)
 							{
-								RangeStr.Appendf(TEXT("max: %.*f"), 3, Range.UpperBound);
+								RangeStr.Appendf(TEXT("%s: %.*f"), *MaxText.ToString(), 3, Range.UpperBound);
 							}
 							NodeSubtitle = FText::FromString(RangeStr);
 						}	
@@ -149,3 +153,5 @@ void URigMapperDefinitionEditorGraphNode::GetRect(FVector2D& TopLeft, FVector2D&
 	BottomRight.X = NodePosX + GetDimensions().X + GetMargin().X;
 	BottomRight.Y = NodePosY + GetDimensions().Y + GetMargin().Y;
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -17,6 +17,8 @@
 #include "Interfaces//ITargetPlatformManagerModule.h"
 #include "RigMapperEditorLog.h"
 
+#define LOCTEXT_NAMESPACE "RigMapperEditorSubsystem"
+
 UAnimSequence* CreateNewAnimSequence(const FString& BaseName, const FString& Path, USkeletalMesh* TargetMesh)
 {
 	FString UniqueAssetName = BaseName;
@@ -174,7 +176,7 @@ void URigMapperEditorSubsystem::SetAnimSequenceRate(UAnimSequence* AnimSequence,
 		}
 		
 		IAnimationDataController& Controller = AnimSequence->GetController();
-		Controller.OpenBracket(INVTEXT("Set Sequence FrameRate"));
+		Controller.OpenBracket(LOCTEXT("SetSequenceFrameRateOpenBracket", "Set Sequence FrameRate"));
 		Controller.InitializeModel();
 		Controller.SetFrameRate(FrameRate, false);
 		Controller.NotifyPopulated();
@@ -258,7 +260,7 @@ bool URigMapperEditorSubsystem::AddCurveValuesToAnimSequence(UAnimSequence* Targ
 	
 	
 	IAnimationDataController& Controller = Target->GetController();
-	Controller.OpenBracket(INVTEXT("Populate New Anim"));
+	Controller.OpenBracket(LOCTEXT("PopulateNewAnimationOpenBracket", "Populate New Anim"));
 	Controller.InitializeModel();
 	Controller.RemoveAllAttributes(false);
 	Controller.RemoveAllBoneTracks(false);
@@ -1018,3 +1020,5 @@ void URigMapperEditorSubsystem::SparseBakeCurve(const FString& CurveName, int32 
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

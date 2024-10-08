@@ -120,9 +120,6 @@ void FAnimNode_RigMapper::CacheBones_AnyThread(const FAnimationCacheBonesContext
 		// todo: cache bones if required
 		// const FCompactPoseBoneIndex CompactPoseBoneIndex = RequiredBones.MakeCompactPoseIndex();
 	}
-		
-	USkeletalMesh* TargetMesh = Context.AnimInstanceProxy->GetSkelMeshComponent() ? Context.AnimInstanceProxy->GetSkelMeshComponent()->GetSkeletalMeshAsset() : nullptr;
-	InitializeRigMapping(TargetMesh);		
 }
 
 void FAnimNode_RigMapper::Evaluate_AnyThread(FPoseContext& Output)

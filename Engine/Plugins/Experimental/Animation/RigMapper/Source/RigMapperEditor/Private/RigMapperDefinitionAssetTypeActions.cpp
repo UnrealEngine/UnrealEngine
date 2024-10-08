@@ -5,6 +5,7 @@
 #include "RigMapperDefinition.h"
 #include "RigMapperDefinitionEditorToolkit.h"
 
+#define LOCTEXT_NAMESPACE "RigMapperDefinitionAssetTypeActions"
 
 UClass* FRigMapperDefinitionAssetTypeActions::GetSupportedClass() const
 {
@@ -13,7 +14,7 @@ UClass* FRigMapperDefinitionAssetTypeActions::GetSupportedClass() const
 
 FText FRigMapperDefinitionAssetTypeActions::GetName() const
 {
-	return INVTEXT("Rig Mapper Definition");
+	return LOCTEXT("FRigMapperDefinitionAssetTypeActionsName", "Rig Mapper Definition");
 }
 
 FColor FRigMapperDefinitionAssetTypeActions::GetTypeColor() const
@@ -39,3 +40,5 @@ void FRigMapperDefinitionAssetTypeActions::OpenAssetEditor(const TArray<UObject*
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

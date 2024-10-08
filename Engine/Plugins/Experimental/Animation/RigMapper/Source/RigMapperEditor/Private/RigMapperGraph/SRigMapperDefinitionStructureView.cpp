@@ -7,15 +7,17 @@
 #include "SlateOptMacros.h"
 #include "Widgets/Input/SSearchBox.h"
 
+#define LOCTEXT_NAMESPACE "RigMapperDefinitionStructureView"
+
 const int32 SRigMapperDefinitionStructureView::NumNodeTypes = 4;
 const int32 SRigMapperDefinitionStructureView::NumFeatureTypes = 3;
-const FString SRigMapperDefinitionStructureView::InputsNodeName = TEXT("Inputs");
-const FString SRigMapperDefinitionStructureView::FeaturesNodeName = TEXT("Features");
-const FString SRigMapperDefinitionStructureView::MultiplyNodeName = TEXT("Multiply");
-const FString SRigMapperDefinitionStructureView::WsNodeName = TEXT("Weighted Sums");
-const FString SRigMapperDefinitionStructureView::SdkNodeName = TEXT("SDKs");
-const FString SRigMapperDefinitionStructureView::OutputNodeName = TEXT("Outputs");
-const FString SRigMapperDefinitionStructureView::NullOutputNodeName = TEXT("Null Outputs");
+const FString SRigMapperDefinitionStructureView::InputsNodeName = LOCTEXT("RigMapperDefinitionStructureViewInputs","Inputs").ToString();
+const FString SRigMapperDefinitionStructureView::FeaturesNodeName = LOCTEXT("RigMapperDefinitionStructureViewFeatures", "Features").ToString();
+const FString SRigMapperDefinitionStructureView::MultiplyNodeName = LOCTEXT("RigMapperDefinitionStructureViewMultiplyFeatures", "Multiply").ToString();
+const FString SRigMapperDefinitionStructureView::WsNodeName = LOCTEXT("RigMapperDefinitionStructureViewWeightedSumsFeatures", "Weighted Sums").ToString();
+const FString SRigMapperDefinitionStructureView::SdkNodeName = LOCTEXT("RigMapperDefinitionStructureViewSDKsFeatures", "SDKs").ToString();
+const FString SRigMapperDefinitionStructureView::OutputNodeName = LOCTEXT("RigMapperDefinitionStructureViewOutputs", "Outputs").ToString();
+const FString SRigMapperDefinitionStructureView::NullOutputNodeName = LOCTEXT("RigMapperDefinitionStructureViewNullOutputs", "Null Outputs").ToString();
 
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -347,3 +349,5 @@ void SRigMapperDefinitionStructureView::OnGetTreeNodeChildren(TSharedPtr<FString
 		FilterNodes(UnfilteredChildren, Children);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
