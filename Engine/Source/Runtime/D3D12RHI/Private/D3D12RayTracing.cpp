@@ -2831,16 +2831,9 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 
 	SetDirty(FRHIGPUMask::All(), true);
 
-	struct FOfflineBVHHeader
-	{
-		uint64 ResultSize;
-		uint64 BuildScratchSize;
-		uint64 UpdateScratchSize;
-	};
-
 	if (Initializer.OfflineData)
 	{
-		FOfflineBVHHeader* DataHeader = (FOfflineBVHHeader*)Initializer.OfflineData->GetResourceData();
+		FD3D12RayTracingOfflineBvhHeader* DataHeader = (FD3D12RayTracingOfflineBvhHeader*)Initializer.OfflineData->GetResourceData();
 
 		SizeInfo.ResultSize = DataHeader->ResultSize;
 		SizeInfo.BuildScratchSize = DataHeader->BuildScratchSize;
@@ -2891,8 +2884,8 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 	{
 		FD3D12Device* Device = Adapter->GetDevice(0);
 
-		const uint8* Data = ((const uint8*)Initializer.OfflineData->GetResourceData()) + sizeof(FOfflineBVHHeader);
-		uint32 Size = Initializer.OfflineData->GetResourceDataSize() - sizeof(FOfflineBVHHeader);
+		const uint8* Data = ((const uint8*)Initializer.OfflineData->GetResourceData()) + sizeof(FD3D12RayTracingOfflineBvhHeader);
+		uint32 Size = Initializer.OfflineData->GetResourceDataSize() - sizeof(FD3D12RayTracingOfflineBvhHeader);
 
 		FD3D12ResourceLocation SrcResourceLoc(Device);
 		uint8* DstDataBase = (uint8*)Adapter->GetUploadHeapAllocator(0).AllocUploadResource(Size, 256, SrcResourceLoc);

@@ -8,6 +8,8 @@
 
 #include "D3D12RayTracingResources.h"
 
+static_assert(sizeof(FD3D12_GPU_VIRTUAL_ADDRESS) == sizeof(D3D12_GPU_VIRTUAL_ADDRESS), "Size of FD3D12_GPU_VIRTUAL_ADDRESS must match D3D12_GPU_VIRTUAL_ADDRESS");
+
 class FD3D12RayTracingPipelineState;
 class FD3D12RayTracingShaderBindingTable;
 

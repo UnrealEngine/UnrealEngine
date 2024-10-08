@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 /*=============================================================================
-	D3D12ShaderResources.h: Internal D3D12 RHI RayTracing definitions.
+	D3D12RayTracingResources.h: Internal D3D12 RHI RayTracing definitions.
 =============================================================================*/
 
 #pragma once
@@ -9,11 +9,7 @@
 #include "HAL/Platform.h"
 #include "RayTracingBuiltInResources.h"
 
-#include "D3D12RHI.h"
-
-#if !defined(D3D12_MAJOR_VERSION)
-	#include "D3D12ThirdParty.h"
-#endif
+using FD3D12_GPU_VIRTUAL_ADDRESS = uint64;
 
 // Built-in local root parameters that are always bound to all hit shaders
 // Contains union for bindless and non-bindless index/vertex buffer data to make the code handling the hit group parameters easier to use
@@ -31,8 +27,15 @@ struct FD3D12HitGroupSystemParameters
 		};
 		struct
 		{
-			D3D12_GPU_VIRTUAL_ADDRESS IndexBuffer;
-			D3D12_GPU_VIRTUAL_ADDRESS VertexBuffer;
+			FD3D12_GPU_VIRTUAL_ADDRESS IndexBuffer;
+			FD3D12_GPU_VIRTUAL_ADDRESS VertexBuffer;
 		};
 	};
+};
+
+struct FD3D12RayTracingOfflineBvhHeader
+{
+	uint64 ResultSize = 0;
+	uint64 BuildScratchSize = 0;
+	uint64 UpdateScratchSize = 0;
 };
