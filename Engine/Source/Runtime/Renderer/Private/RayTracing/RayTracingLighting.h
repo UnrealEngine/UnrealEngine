@@ -26,7 +26,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FRayTracingLightGrid, RENDERER_API)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, LightGridData)
 	SHADER_PARAMETER(unsigned, LightGridResolution)
 	SHADER_PARAMETER(unsigned, LightGridMaxCount)
-	SHADER_PARAMETER(int, LightGridAxis)
+	SHADER_PARAMETER(unsigned, LightGridAxis)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 using FRayTracingLightFunctionMap = TMap<const FLightSceneInfo*, int32>;
@@ -55,5 +55,10 @@ void BindLightFunctionShadersPathTracing(
 	const FScene* Scene,
 	const FRayTracingLightFunctionMap* RayTracingLightFunctionMap,
 	const class FViewInfo& View);
+
+// Helper routines, useful when building a light grid
+FBox3f GetPointLightBounds(const FVector3f& Center, float Radius);
+FBox3f GetSpotLightBounds(const FVector3f& Center, const FVector3f& Normal, float Radius, float CosOuter);
+FBox3f GetRectLightBounds(const FVector3f& Center, const FVector3f& Normal, const FVector3f& Tangent, float HalfWidth, float HalfHeight, float Radius, float BarnCos, float BarnLen);
 
 #endif

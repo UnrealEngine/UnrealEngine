@@ -68,12 +68,131 @@ class FRayTracingBuildLightGridCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FRTLightingData>, SceneLights)
 		SHADER_PARAMETER(unsigned, LightGridResolution)
 		SHADER_PARAMETER(unsigned, LightGridMaxCount)
-		SHADER_PARAMETER(int, LightGridAxis)
+		SHADER_PARAMETER(unsigned, LightGridAxis)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<uint>, RWLightGrid)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWLightGridData)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_SHADER_TYPE(, FRayTracingBuildLightGridCS, TEXT("/Engine/Private/RayTracing/RayTracingBuildLightGrid.usf"), TEXT("RayTracingBuildLightGridCS"), SF_Compute);
+
+
+FBox3f GetPointLightBounds(const FVector3f& Center, float Radius)
+{
+	const FVector3f R(Radius, Radius, Radius);
+	return FBox3f(Center - R, Center + R);
+}
+
+FBox3f GetSpotLightBounds(const FVector3f& Center, const FVector3f& Normal, float Radius, float CosOuter)
+{
+	// box around ray from light center to tip of the cone
+	const FVector3f Tip = Center + Normal * Radius;
+	FVector3f Lo = FVector3f::Min(Center, Tip);
+	FVector3f Hi = FVector3f::Max(Center, Tip);
+
+	const float SinOuter = FMath::Sqrt(1.0f - CosOuter * CosOuter);
+
+	// expand by disc around the farthest part of the cone
+	const FVector3f Disc = FVector3f(
+		FMath::Sqrt(FMath::Clamp(1.0f - Normal.X * Normal.X, 0.0f, 1.0f)),
+		FMath::Sqrt(FMath::Clamp(1.0f - Normal.Y * Normal.Y, 0.0f, 1.0f)),
+		FMath::Sqrt(FMath::Clamp(1.0f - Normal.Z * Normal.Z, 0.0f, 1.0f))
+	);
+	Lo = FVector3f::Min(Lo, Center + Radius * (Normal * CosOuter - Disc * SinOuter));
+	Hi = FVector3f::Max(Hi, Center + Radius * (Normal * CosOuter + Disc * SinOuter));
+
+	// Check if any of the coordinate axis points lie inside the cone and include them if they do
+	// This is the only case which is not captured by the AABB above
+	const FVector3f E = FVector3f(
+		FMath::Abs(Normal.X) > CosOuter ? Center.X + copysignf(Radius, Normal.X) : Center.X,
+		FMath::Abs(Normal.Y) > CosOuter ? Center.Y + copysignf(Radius, Normal.Y) : Center.Y,
+		FMath::Abs(Normal.Z) > CosOuter ? Center.Z + copysignf(Radius, Normal.Z) : Center.Z
+	);
+	Lo = FVector3f::Min(Lo, E);
+	Hi = FVector3f::Max(Hi, E);
+	return FBox3f(Lo, Hi);
+}
+
+FBox3f GetRectLightBounds(const FVector3f& Center, const FVector3f& Normal, const FVector3f& Tangent, float HalfWidth, float HalfHeight, float Radius, float BarnCos, float BarnLen)
+{
+	const FVector3f Corner = FVector3f(
+		copysignf(Radius, Normal.X),
+		copysignf(Radius, Normal.Y),
+		copysignf(Radius, Normal.Z)
+	);
+	const FVector3f Disc = FVector3f(
+		FMath::Sqrt(FMath::Clamp(1.0f - Normal.X * Normal.X, 0.0f, 1.0f)),
+		FMath::Sqrt(FMath::Clamp(1.0f - Normal.Y * Normal.Y, 0.0f, 1.0f)),
+		FMath::Sqrt(FMath::Clamp(1.0f - Normal.Z * Normal.Z, 0.0f, 1.0f))
+	);
+
+	// rect bbox is the bbox of the disc + furthest corner of the Radius sized box in the direction of the normal
+	FVector3f Lo = FVector3f::Min(Center + Corner, Center - Radius * Disc);
+	FVector3f Hi = FVector3f::Max(Center + Corner, Center + Radius * Disc);
+
+	// Take into account barndoor frustum if enabled
+	if (BarnCos > 0.035f)
+	{
+		const FVector3f dPdv = Tangent;
+		const FVector3f dPdu = Normal.Cross(Tangent);
+		const float BarnSin = FMath::Sqrt(1 - BarnCos * BarnCos);
+
+		FVector3f BoundingPlane = FVector3f(
+			2 * HalfWidth  + BarnLen * BarnSin,
+			2 * HalfHeight + BarnLen * BarnSin,
+			BarnLen * BarnCos
+		);
+		FVector3f BLo = Center, BHi = Center;
+		// loop through 9 points to get extremes of the "rounded" pyramid defined by the barndoor penumbra + radius
+		for (int Dy = -1; Dy <= 1; Dy++)
+		for (int Dx = -1; Dx <= 1; Dx++)
+		{
+			// Get point on rectangle
+			const FVector3f Rxy = Center + Dx * HalfWidth * dPdu + Dy * HalfHeight * dPdv;
+			// Get penumbra plane vector, normalize it and scale to edge of the sphere (roughly, since we aren't starting from the center)
+			const FVector3f Bxy = Rxy + (Dx * BoundingPlane.X * dPdu + Dy * BoundingPlane.Y * dPdv + BoundingPlane.Z * Normal).GetUnsafeNormal() * Radius;
+			BLo = FVector3f::Min(BLo, Rxy); BHi = FVector3f::Max(BHi, Rxy);
+			BLo = FVector3f::Min(BLo, Bxy); BHi = FVector3f::Max(BHi, Bxy);
+		}
+
+		// Include "axis" points if they lie inside the barndoor penumbra (similar to spot light test above, but the apex is behind the Center and different in X and Y due to the rectangle size)
+		// A 2D visualization of this is here: https://www.desmos.com/calculator/15zh9boeqz
+		const float TanAlphaX = BoundingPlane.X / BoundingPlane.Z, CosAlphaX = FMath::InvSqrt(1 + TanAlphaX * TanAlphaX), ApexX = HalfWidth  / TanAlphaX;
+		const float TanAlphaY = BoundingPlane.Y / BoundingPlane.Z, CosAlphaY = FMath::InvSqrt(1 + TanAlphaY * TanAlphaY), ApexY = HalfHeight / TanAlphaY;
+
+		// Take the extreme point along each axis, then rotate it to local space
+		const FVector3f Px = FVector3f(dPdu.X * Corner.X, dPdv.X * Corner.X, Normal.X * Corner.X);
+		const FVector3f Py = FVector3f(dPdu.Y * Corner.Y, dPdv.Y * Corner.Y, Normal.Y * Corner.Y);
+		const FVector3f Pz = FVector3f(dPdu.Z * Corner.Z, dPdv.Z * Corner.Z, Normal.Z * Corner.Z);
+
+		// Now - check if dot product betwen this point and normal lies within the cone
+		// We do two 2D cone tests as we have a different cone in X and Y
+		// This is the analog of the simpler implementation possible for spotlights above
+		if ((Px.Z - ApexX) > FVector2f(Px.X, Px.Z - ApexX).Length() * CosAlphaX &&
+			(Px.Z - ApexY) > FVector2f(Px.Y, Px.Z - ApexY).Length() * CosAlphaY)
+		{
+			BLo.X = FMath::Min(BLo.X, Center.X + Corner.X);
+			BHi.X = FMath::Max(BHi.X, Center.X + Corner.X);
+		}
+		if ((Py.Z - ApexX) > FVector2f(Py.X, Py.Z - ApexX).Length() * CosAlphaX &&
+			(Py.Z - ApexY) > FVector2f(Py.Y, Py.Z - ApexY).Length() * CosAlphaY)
+		{
+			BLo.Y = FMath::Min(BLo.Y, Center.Y + Corner.Y);
+			BHi.Y = FMath::Max(BHi.Y, Center.Y + Corner.Y);
+		}
+		if ((Pz.Z - ApexX) > FVector2f(Pz.X, Pz.Z - ApexX).Length() * CosAlphaX &&
+			(Pz.Z - ApexY) > FVector2f(Pz.Y, Pz.Z - ApexY).Length() * CosAlphaY)
+		{
+			BLo.Z = FMath::Min(BLo.Z, Center.Z + Corner.Z);
+			BHi.Z = FMath::Max(BHi.Z, Center.Z + Corner.Z);
+		}
+		// Now clip the new BBox against the old (conservative one) for the entire half-space
+		Lo = FVector3f::Max(Lo, BLo);
+		Hi = FVector3f::Min(Hi, BHi);
+	}
+	return FBox3f(Lo, Hi);
+}
+
+
 
 static void PrepareLightGrid(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRayTracingLightGrid* LightGridParameters, const FRTLightingData* Lights)
 {
@@ -108,59 +227,39 @@ static void PrepareLightGrid(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shader
 	for (int Index = 0; Index < NumFiniteLights; Index++)
 	{
 		const FRTLightingData& Light = FiniteLights[Index];
-		FVector3f Lo = FVector3f(-Inf, -Inf, -Inf);
-		FVector3f Hi = FVector3f( Inf,  Inf,  Inf);
+		FBox3f Box;
 
-		const float Radius = 1.0f / Light.InvRadius;
 		const FVector3f Center = Light.TranslatedLightPosition;
 		const FVector3f Normal = -Light.Direction;
-		const FVector3f Disc = FVector3f(
-			FMath::Sqrt(FMath::Clamp(1 - Normal.X * Normal.X, 0.0f, 1.0f)),
-			FMath::Sqrt(FMath::Clamp(1 - Normal.Y * Normal.Y, 0.0f, 1.0f)),
-			FMath::Sqrt(FMath::Clamp(1 - Normal.Z * Normal.Z, 0.0f, 1.0f))
-		);
+		const float Radius = 1.0f / Light.InvRadius;
 		switch (Light.Type)
 		{
 			case LightType_Point:
 			{
-				// simple sphere of influence
-				Lo = Center - FVector3f(Radius, Radius, Radius);
-				Hi = Center + FVector3f(Radius, Radius, Radius);
+				Box = GetPointLightBounds(Center, Radius);
 				break;
 			}
 			case LightType_Spot:
 			{
-				// box around ray from light center to tip of the cone
-				const FVector3f Tip = Center + Normal * Radius;
-				Lo = FVector3f::Min(Center, Tip);
-				Hi = FVector3f::Max(Center, Tip);
-
-				// expand by disc around the farthest part of the cone
-				const float CosOuter = Light.SpotAngles.X;
-				const float SinOuter = FMath::Sqrt(1.0f - CosOuter * CosOuter);
-
-				Lo = FVector3f::Min(Lo, Center + Radius * (Normal * CosOuter - Disc * SinOuter));
-				Hi = FVector3f::Max(Hi, Center + Radius * (Normal * CosOuter + Disc * SinOuter));
+				Box = GetSpotLightBounds(Center, Normal, Radius, Light.SpotAngles.X);
 				break;
 			}
 			case LightType_Rect:
 			{
-				// quad bbox is the bbox of the disc +  the tip of the hemisphere
-				// TODO: is it worth trying to account for barndoors? seems unlikely to cut much empty space since the volume _inside_ the barndoor receives light
-				const FVector3f Tip = Center + Normal * Radius;
-				Lo = FVector3f::Min(Tip, Center - Radius * Disc);
-				Hi = FVector3f::Max(Tip, Center + Radius * Disc);
+				const float HalfWidth = Light.SourceRadius;
+				const float HalfHeight = Light.SourceLength;
+				Box = GetRectLightBounds(Center, Normal, Light.Tangent, HalfWidth, HalfHeight, Radius, Light.RectLightBarnCosAngle, Light.RectLightBarnLength);
 				break;
 			}
 			default:
 			{
 				// non-finite lights should not appear in this case
-				checkSlow(false);
+				checkNoEntry();
 				break;
 			}
 		}
-		LightGridParameters->SceneLightsTranslatedBoundMin = FVector3f::Min(LightGridParameters->SceneLightsTranslatedBoundMin, Lo);
-		LightGridParameters->SceneLightsTranslatedBoundMax = FVector3f::Max(LightGridParameters->SceneLightsTranslatedBoundMax, Hi);
+		LightGridParameters->SceneLightsTranslatedBoundMin = FVector3f::Min(LightGridParameters->SceneLightsTranslatedBoundMin, Box.Min);
+		LightGridParameters->SceneLightsTranslatedBoundMax = FVector3f::Max(LightGridParameters->SceneLightsTranslatedBoundMax, Box.Max);
 	}
 
 	const uint32 Resolution = FMath::Clamp(CVarRayTracingLightGridResolution.GetValueOnRenderThread(), 1, 2048);
@@ -230,8 +329,12 @@ static void PrepareLightGrid(FRDGBuilder& GraphBuilder, FGlobalShaderMap* Shader
 	LightGridParameters->LightGridData = GraphBuilder.CreateSRV(LightGridData, LightGridDataFormat);
 }
 
-static bool ShouldIncludeRayTracingLight(const FLightSceneInfoCompact& Light)
+static bool ShouldIncludeRayTracingLight(const FLightSceneInfoCompact& Light, const FEngineShowFlags& ShowFlags)
 {
+	if (Light.LightType == LightType_Directional && !ShowFlags.DirectionalLights) return false;
+	if (Light.LightType == LightType_Spot        && !ShowFlags.SpotLights       ) return false;
+	if (Light.LightType == LightType_Point       && !ShowFlags.PointLights      ) return false;
+	if (Light.LightType == LightType_Rect        && !ShowFlags.RectLights       ) return false;
 	const bool bHasStaticLighting = Light.LightSceneInfo->Proxy->HasStaticLighting() && Light.LightSceneInfo->IsPrecomputedLightingValid();
 	const bool bAffectReflection = Light.LightSceneInfo->Proxy->AffectReflection();
 	return !bHasStaticLighting && bAffectReflection;
@@ -256,7 +359,7 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 		int NumLightsByType[LightType_MAX] = {};
 		for (const FLightSceneInfoCompact& Light : Lights)
 		{
-			if (!ShouldIncludeRayTracingLight(Light))
+			if (!ShouldIncludeRayTracingLight(Light, View.Family->EngineShowFlags))
 				continue;
 			check(Light.LightType < LightType_MAX);
 			NumLightsByType[Light.LightType]++;
@@ -277,7 +380,7 @@ TRDGUniformBufferRef<FRayTracingLightGrid> CreateRayTracingLightData(
 		const FRayTracingLightFunctionMap* RayTracingLightFunctionMap = GraphBuilder.Blackboard.Get<FRayTracingLightFunctionMap>();
 		for (const FLightSceneInfoCompact& Light : Lights)
 		{
-			if (!ShouldIncludeRayTracingLight(Light))
+			if (!ShouldIncludeRayTracingLight(Light, View.Family->EngineShowFlags))
 				continue;
 
 			FLightRenderParameters LightParameters;

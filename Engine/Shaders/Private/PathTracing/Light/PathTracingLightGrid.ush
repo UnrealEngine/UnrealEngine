@@ -19,7 +19,7 @@ Texture2DArray<uint> LightGrid;
 Buffer<uint> LightGridData;
 uint LightGridResolution;
 uint LightGridMaxCount;
-int LightGridAxis;
+uint LightGridAxis;
 #endif
 
 struct FLightLoopCount {
@@ -52,12 +52,12 @@ FLightLoopCount LightGridLookup(float3 TranslatedWorldPos)
 		uint LightGridNz = LightGrid.Load(int4(UVz, 2, 0));
 		uint LightGridN = LightGridNx;
 		uint LightGridOffset = LightGridMaxCount * (0 + 3 * (UVx.x + UVx.y * LightGridResolution));
-		if ((LightGridAxis < 0 && (LightGridNy & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK) < (LightGridN & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK)) || LightGridAxis == 1)
+		if ((LightGridAxis >= 3 && (LightGridNy & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK) < (LightGridN & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK)) || LightGridAxis == 1)
 		{
 			LightGridN = LightGridNy;
 			LightGridOffset = LightGridMaxCount * (1 + 3 * (UVy.x + UVy.y * LightGridResolution));
 		}
-		if ((LightGridAxis < 0 && (LightGridNz & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK) < (LightGridN & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK)) || LightGridAxis == 2)
+		if ((LightGridAxis >= 3 && (LightGridNz & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK) < (LightGridN & PATHTRACER_LIGHT_GRID_LIGHT_COUNT_MASK)) || LightGridAxis == 2)
 		{
 			LightGridN = LightGridNz;
 			LightGridOffset = LightGridMaxCount * (2 + 3 * (UVz.x + UVz.y * LightGridResolution));

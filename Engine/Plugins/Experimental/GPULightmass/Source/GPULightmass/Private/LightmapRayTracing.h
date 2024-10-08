@@ -24,7 +24,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingLightGrid, RENDERER_API)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, LightGridData)
 	SHADER_PARAMETER(unsigned, LightGridResolution)
 	SHADER_PARAMETER(unsigned, LightGridMaxCount)
-	SHADER_PARAMETER(int, LightGridAxis)
+	SHADER_PARAMETER(unsigned, LightGridAxis)
 END_SHADER_PARAMETER_STRUCT()
 
 class FLightmapRayTracingMeshProcessor : public FRayTracingMeshProcessor

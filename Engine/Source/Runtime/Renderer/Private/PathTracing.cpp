@@ -2521,59 +2521,37 @@ RENDERER_API void PrepareLightGrid(FRDGBuilder& GraphBuilder, ERHIFeatureLevel::
 		for (int Index = 0; Index < NumFiniteLights; Index++)
 		{
 			const FPathTracingLight& Light = FiniteLights[Index];
-			FVector3f Lo = FVector3f(-Inf, -Inf, -Inf);
-			FVector3f Hi = FVector3f( Inf,  Inf,  Inf);
+			FBox3f Box;
 
 			const float Radius = 1.0f / Light.Attenuation;
 			const FVector3f Center = Light.TranslatedWorldPosition;
 			const FVector3f Normal = Light.Normal;
-			const FVector3f Disc = FVector3f(
-				FMath::Sqrt(FMath::Clamp(1 - Normal.X * Normal.X, 0.0f, 1.0f)),
-				FMath::Sqrt(FMath::Clamp(1 - Normal.Y * Normal.Y, 0.0f, 1.0f)),
-				FMath::Sqrt(FMath::Clamp(1 - Normal.Z * Normal.Z, 0.0f, 1.0f))
-			);
 			switch (Light.Flags & PATHTRACER_FLAG_TYPE_MASK)
 			{
 				case PATHTRACING_LIGHT_POINT:
 				{
-					// simple sphere of influence
-					Lo = Center - FVector3f(Radius, Radius, Radius);
-					Hi = Center + FVector3f(Radius, Radius, Radius);
+					Box = GetPointLightBounds(Center, Radius);
 					break;
 				}
 				case PATHTRACING_LIGHT_SPOT:
 				{
-					// box around ray from light center to tip of the cone
-					const FVector3f Tip = Center + Normal * Radius;
-					Lo = FVector3f::Min(Center, Tip);
-					Hi = FVector3f::Max(Center, Tip);
-
-					// expand by disc around the farthest part of the cone
-					const float CosOuter = Light.Shaping.X;
-					const float SinOuter = FMath::Sqrt(1.0f - CosOuter * CosOuter);
-
-					Lo = FVector3f::Min(Lo, Center + Radius * (Normal * CosOuter - Disc * SinOuter));
-					Hi = FVector3f::Max(Hi, Center + Radius * (Normal * CosOuter + Disc * SinOuter));
+					Box = GetSpotLightBounds(Center, Normal, Radius, Light.Shaping.X);
 					break;
 				}
 				case PATHTRACING_LIGHT_RECT:
 				{
-					// quad bbox is the bbox of the disc +  the tip of the hemisphere
-					// TODO: is it worth trying to account for barndoors? seems unlikely to cut much empty space since the volume _inside_ the barndoor receives light
-					const FVector3f Tip = Center + Normal * Radius;
-					Lo = FVector3f::Min(Tip, Center - Radius * Disc);
-					Hi = FVector3f::Max(Tip, Center + Radius * Disc);
+					Box = GetRectLightBounds(Center, Normal, Light.Tangent, Light.Dimensions.X * 0.5f, Light.Dimensions.Y * 0.5f, Radius, Light.Shaping.X, Light.Shaping.Y);
 					break;
 				}
 				default:
 				{
 					// non-finite lights should not appear in this case
-					checkSlow(false);
+					checkNoEntry();
 					break;
 				}
 			}
-			LightGridParameters->SceneLightsTranslatedBoundMin = FVector3f::Min(LightGridParameters->SceneLightsTranslatedBoundMin, Lo);
-			LightGridParameters->SceneLightsTranslatedBoundMax = FVector3f::Max(LightGridParameters->SceneLightsTranslatedBoundMax, Hi);
+			LightGridParameters->SceneLightsTranslatedBoundMin = FVector3f::Min(LightGridParameters->SceneLightsTranslatedBoundMin, Box.Min);
+			LightGridParameters->SceneLightsTranslatedBoundMax = FVector3f::Max(LightGridParameters->SceneLightsTranslatedBoundMax, Box.Max);
 		}
 
 		const uint32 Resolution = FMath::Clamp(CVarPathTracingLightGridResolution.GetValueOnRenderThread(), 1, 2048);

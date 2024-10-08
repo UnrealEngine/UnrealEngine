@@ -4,6 +4,7 @@
 #include "/Engine/Shared/RayTracingDefinitions.h"
 #include "/Engine/Shared/RayTracingTypes.h"
 #include "/Engine/Shared/PathTracingDefinitions.h"
+#include "../IntersectionUtils.ush"
 
 #define USE_ATTENUATION_TERM 0
 #define USE_IES_TERM 0
@@ -16,8 +17,14 @@ RWTexture2DArray<uint> RWLightGrid;
 RWBuffer<uint> RWLightGridData;
 uint LightGridResolution;
 uint LightGridMaxCount;
-int LightGridAxis;
+uint LightGridAxis;
 
+#define RECT_TEST 2 // 0: half-space only
+                    // 1: barndoors (planes only)
+					// 2: barndoors+aabb culling
+
+#define CONE_TEST 1 // 0: test against cone AABB
+					// 1: accurate cone/aabb test
 
 [numthreads(THREADGROUPSIZE_X, THREADGROUPSIZE_Y, 1)]
 void PathTracingBuildLightGridCS(uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -29,7 +36,7 @@ void PathTracingBuildLightGridCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	// figure out dimension of the 3d grid and the current ID to be filled
 	uint3 VoxelId = 0, VoxelRes = 1;
 	int Axis = DispatchThreadId.z;
-	if (LightGridAxis != Axis && LightGridAxis >= 0 && LightGridAxis < 3)
+	if (LightGridAxis != Axis && LightGridAxis < 3)
 	{
 		RWLightGrid[DispatchThreadId] = 0;
 		return;
@@ -55,40 +62,47 @@ void PathTracingBuildLightGridCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		float Radius = 1.0 / GetAttenuation(LightIndex);
 		float3 Normal = GetNormal(LightIndex);
 
-		float3 E = max(Lo - Center, 0) + max(Center - Hi, 0);
-		float D2 = dot(E, E);
+		if (!AABBOverlapsSphere(Lo, Hi, Center, Radius))
+		{
+			// bounds don't overlap there sphere of influence
+			continue;
+		}
 
 		// reject against normal
 		if (LightType != PATHTRACING_LIGHT_POINT)
 		{
-			if (dot(select(Normal > 0, Hi, Lo) - Center, Normal) < 0)
+			if (IsBoxBehindPlane(Lo, Hi, Normal, Center))
 			{
 				continue;
 			}
 		}
+#if RECT_TEST > 0
+		if (LightType == PATHTRACING_LIGHT_RECT)
+		{
+			// check barndoors
+			const float BarnCos = GetRectLightBarnCosAngle(LightIndex);
+			if (BarnCos > 0.035)
+			{
+				const float BarnLen = GetRectLightBarnLength(LightIndex);
+				const float HalfWidth = GetWidth(LightIndex) * 0.5;
+				const float HalfHeight = GetHeight(LightIndex) * 0.5;
 
+				if (!AABBOverlapsRectLightFrustum(Lo, Hi, Center, Normal, GetdPdv(LightIndex), HalfWidth, HalfHeight, Radius, BarnCos, BarnLen, RECT_TEST == 2))
+				{
+					continue;
+				}
+			}
+		}
+#endif
 		if (LightType == PATHTRACING_LIGHT_SPOT)
 		{
-			float3 Disc = sqrt(saturate(1.0 - Normal * Normal));
-			// box around ray from light center to tip of the cone
-			float3 Tip = Center + Normal * Radius;
-			float3 LightBoundLo = min(Center, Tip);
-			float3 LightBoundHi = max(Center, Tip);
-			// expand by disc around the farthest part of the cone
-
-			float CosOuter = GetCosConeAngles(LightIndex).x;
-			float SinOuter = sqrt(1.0f - CosOuter * CosOuter);
-
-			LightBoundLo = min(LightBoundLo, Center + Radius * (Normal * CosOuter - Disc * SinOuter));
-			LightBoundHi = max(LightBoundHi, Center + Radius * (Normal * CosOuter + Disc * SinOuter));
-
-			if (any(Hi < LightBoundLo) || any(Lo > LightBoundHi))
+			const float CosOuter = GetCosConeAngles(LightIndex).x;
+			if (!AABBOverlapsCurvedCone(Lo, Hi, Center, Normal, CosOuter, Radius, CONE_TEST == 0))
 			{
 				continue;
 			}
 		}
 
-		if (D2 < Square(Radius))
 		{
 			AllSingular = AllSingular && all(SceneLights[LightIndex].Dimensions == 0);
 			RWLightGridData[Offset + NumVisible] = LightIndex;

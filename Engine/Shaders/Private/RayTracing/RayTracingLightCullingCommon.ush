@@ -38,12 +38,12 @@ struct FCulledLightList
 			uint LightGridNz = RaytracingLightGridData.LightGrid.Load(int4(UVz, 2, 0));
 			uint LightGridN = LightGridNx;
 			uint LightGridOffset = RaytracingLightGridData.LightGridMaxCount * (0 + 3 * (UVx.x + UVx.y * RaytracingLightGridData.LightGridResolution));
-			if ((RaytracingLightGridData.LightGridAxis < 0 && LightGridNy < LightGridN) || RaytracingLightGridData.LightGridAxis == 1)
+			if ((RaytracingLightGridData.LightGridAxis >= 3 && LightGridNy < LightGridN) || RaytracingLightGridData.LightGridAxis == 1)
 			{
 				LightGridN = LightGridNy;
 				LightGridOffset = RaytracingLightGridData.LightGridMaxCount * (1 + 3 * (UVy.x + UVy.y * RaytracingLightGridData.LightGridResolution));
 			}
-			if ((RaytracingLightGridData.LightGridAxis < 0 && LightGridNz < LightGridN) || RaytracingLightGridData.LightGridAxis == 2)
+			if ((RaytracingLightGridData.LightGridAxis >= 3 && LightGridNz < LightGridN) || RaytracingLightGridData.LightGridAxis == 2)
 			{
 				LightGridN = LightGridNz;
 				LightGridOffset = RaytracingLightGridData.LightGridMaxCount * (2 + 3 * (UVz.x + UVz.y * RaytracingLightGridData.LightGridResolution));
