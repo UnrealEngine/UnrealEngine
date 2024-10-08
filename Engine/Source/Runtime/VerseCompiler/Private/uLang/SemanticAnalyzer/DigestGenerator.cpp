@@ -44,7 +44,7 @@ public:
         , _CurrentModule(Package._RootModule->GetModule())
         , _CurrentGlitchAst(nullptr)
         , _Underscore(Program.GetSymbols()->AddChecked("__")) // temporarily, single underscore is a reserved name
-        , _ParameterizedMaterialSymbol(Program.GetSymbols()->AddChecked("parameterized_material"))
+        , _MaterialSymbol(Program.GetSymbols()->AddChecked("material"))
         , _AssetsSymbol(Program.GetSymbols()->AddChecked("Assets"))
         , _Notes(Notes)
     {
@@ -154,7 +154,7 @@ private:
         }
         for (const CClass* I = Class; I; I = I->_Superclass)
         {
-            if (I->Definition()->GetName() != _ParameterizedMaterialSymbol)
+            if (I->Definition()->GetName() != _MaterialSymbol)
             {
                 continue;
             }
@@ -2290,7 +2290,7 @@ private:
     mutable const CModule* _CurrentModule;
     mutable const CAstNode* _CurrentGlitchAst;
     CSymbol _Underscore;
-    CSymbol _ParameterizedMaterialSymbol;
+    CSymbol _MaterialSymbol;
     CSymbol _AssetsSymbol;
     const CUTF8String* _Notes;
 };
