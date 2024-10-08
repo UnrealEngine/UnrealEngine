@@ -58,8 +58,15 @@ public:
 	struct FArchetypeEntityRange
 	{
 		int32 ChunkIndex = INDEX_NONE;
+		 /** 
+		  * The index of the first entity within the specified chunk that starts this subchunk.
+		  */
 		int32 SubchunkStart = 0;
-		/** negative or 0-length means "all available entities within chunk" */
+		/** 
+		 * The number of entities in this subchunk.
+		 * If Length is 0 or negative, it indicates that the range covers all remaining entities 
+		 * in the chunk starting from SubchunkStart.
+		 */
 		int32 Length = 0;
 
 		FArchetypeEntityRange() = default;
