@@ -78,7 +78,9 @@ void ULevelSequenceEditorBlueprintLibrary::FocusParentSequence()
 
 		if (Hierarchy.Num() > 1)
 		{
-			CurrentSequencer.Pin()->PopToSequenceInstance(Hierarchy[Hierarchy.Num() -2]);
+			// Copy the sequence ID since PopToSequenceInstance takes it by reference
+			FMovieSceneSequenceID SequenceID = Hierarchy[Hierarchy.Num() -2];
+			CurrentSequencer.Pin()->PopToSequenceInstance(SequenceID);
 		}
 	}
 }

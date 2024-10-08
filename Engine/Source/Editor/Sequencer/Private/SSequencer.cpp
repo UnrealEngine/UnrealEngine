@@ -2965,20 +2965,23 @@ void SSequencer::UpdateBreadcrumbs()
 		return;
 	}
 
-	FMovieSceneSequenceID FocusedID = Sequencer->GetFocusedTemplateID();
+	BreadcrumbTrail->ClearCrumbs();
 
-	if (BreadcrumbTrail->PeekCrumb().BreadcrumbType == FSequencerBreadcrumb::ShotType)
+	for (FMovieSceneSequenceID SequenceID : Sequencer->GetSubSequenceHierarchy())
 	{
-		BreadcrumbTrail->PopCrumb();
-	}
+		TAttribute<FText> CrumbNameAttribute;
 
-	if( BreadcrumbTrail->PeekCrumb().BreadcrumbType == FSequencerBreadcrumb::MovieSceneType && BreadcrumbTrail->PeekCrumb().SequenceID != FocusedID )
-	{
-		TWeakObjectPtr<UMovieSceneSubSection> SubSection = Sequencer->FindSubSection(FocusedID);
-		TAttribute<FText> CrumbNameAttribute = MakeAttributeSP(this, &SSequencer::GetBreadcrumbTextForSection, SubSection);
+		if (SequenceID == MovieSceneSequenceID::Root)
+		{
+			CrumbNameAttribute = MakeAttributeSP(this, &SSequencer::GetBreadcrumbTextForSequence, MakeWeakObjectPtr(SequencerPtr.Pin()->GetRootMovieSceneSequence()), true);
+		}
+		else
+		{
+			TWeakObjectPtr<UMovieSceneSubSection> SubSection = Sequencer->FindSubSection(SequenceID);
+			CrumbNameAttribute = MakeAttributeSP(this, &SSequencer::GetBreadcrumbTextForSection, SubSection);
+		}
 
-		// The current breadcrumb is not a moviescene so we need to make a new breadcrumb in order return to the parent moviescene later
-		BreadcrumbTrail->PushCrumb( CrumbNameAttribute, FSequencerBreadcrumb( FocusedID, CrumbNameAttribute.Get()) );
+		BreadcrumbTrail->PushCrumb( CrumbNameAttribute, FSequencerBreadcrumb( SequenceID, CrumbNameAttribute.Get()) );
 	}
 }
 
@@ -3465,16 +3468,9 @@ void SSequencer::OnFolderDropped(TSharedPtr<FFolderDragDropOp> DragDropOp )
 
 void SSequencer::OnCrumbClicked(const FSequencerBreadcrumb& Item)
 {
-	if (Item.BreadcrumbType != FSequencerBreadcrumb::ShotType)
+	if( SequencerPtr.Pin()->GetFocusedTemplateID() != Item.SequenceID )
 	{
-		if( SequencerPtr.Pin()->GetFocusedTemplateID() == Item.SequenceID ) 
-		{
-			// then do zooming
-		}
-		else
-		{
-			SequencerPtr.Pin()->PopToSequenceInstance( Item.SequenceID );
-		}
+		SequencerPtr.Pin()->PopToSequenceInstance( Item.SequenceID );
 	}
 }
 

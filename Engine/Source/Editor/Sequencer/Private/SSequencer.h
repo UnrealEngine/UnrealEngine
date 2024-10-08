@@ -97,15 +97,6 @@ namespace SequencerLayoutConstants
  */
 struct FSequencerBreadcrumb
 {
-	enum Type
-	{
-		ShotType,
-		MovieSceneType,
-	};
-
-	/** The type of breadcrumb this is */
-	FSequencerBreadcrumb::Type BreadcrumbType;
-
 	/** The movie scene this may point to */
 	FMovieSceneSequenceID SequenceID;
 
@@ -113,13 +104,7 @@ struct FSequencerBreadcrumb
 	FText BreadcrumbName;
 
 	FSequencerBreadcrumb(FMovieSceneSequenceIDRef InSequenceID, FText CrumbName)
-		: BreadcrumbType(FSequencerBreadcrumb::MovieSceneType)
-		, SequenceID(InSequenceID)
-		, BreadcrumbName(CrumbName)
-	{ }
-
-	FSequencerBreadcrumb(FText CrumbName)
-		: BreadcrumbType(FSequencerBreadcrumb::ShotType)
+		: SequenceID(InSequenceID)
 		, BreadcrumbName(CrumbName)
 	{ }
 };
