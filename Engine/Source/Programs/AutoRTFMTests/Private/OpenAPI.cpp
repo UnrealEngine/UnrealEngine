@@ -106,7 +106,7 @@ TEST_CASE("OpenAPI.AbortTransactionScopedFromClosed")
 {
 	auto transactResult = AutoRTFM::Transact([&]()
 	{
-		REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]()
+		REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::Close([&]()
 		{
 			AutoRTFM::AbortTransaction();
 		}));
@@ -701,7 +701,7 @@ TEST_CASE("OpenAPI.Footgun1")
 	AutoRTFM::Transact([&]()
 	{
 		// Does nothing - already closed
-		REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]()
+		REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::Close([&]()
 		{
 			// Recorded valueB as starting at 0.
 			valueB = 123;
@@ -737,7 +737,7 @@ TEST_CASE("OpenAPI.Footgun2")
 	AutoRTFM::Transact([&]()
 	{
 		// Does nothing - already closed
-		REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]()
+		REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::Close([&]()
 		{
 			// Recorded valueB as starting at 0.
 			valueB = 20;
@@ -868,7 +868,7 @@ TEST_CASE("OpenAPI.TransOpenTransCloseAbortAbort")
 
 				value = 42;
 				// Can't close outside of a Transact
-				REQUIRE(AutoRTFM::EContextStatus::OnTrack == AutoRTFM::Close([&]()
+				REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == AutoRTFM::Close([&]()
 				{
 					value = 420;
 					AutoRTFM::AbortTransaction();
