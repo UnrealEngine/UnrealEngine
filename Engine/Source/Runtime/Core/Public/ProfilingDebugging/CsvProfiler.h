@@ -617,14 +617,16 @@ public:
 	FScopedCsvStatExclusive(const char * InStatName, const char* InNamedEventName = nullptr)
 		: StatName(InStatName)
 	{
-		UE_AUTORTFM_OPEN{ FCsvProfiler::BeginExclusiveStat(StatName, InNamedEventName); };
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION{ FCsvProfiler::BeginExclusiveStat(StatName, InNamedEventName); };
 		AutoRTFM::PushOnAbortHandler(this, [SN = StatName](){ FCsvProfiler::EndExclusiveStat(SN); });
 	}
 
 	~FScopedCsvStatExclusive()
 	{
 		AutoRTFM::PopOnAbortHandler(this);
-		UE_AUTORTFM_OPEN{ FCsvProfiler::EndExclusiveStat(StatName); };
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION{ FCsvProfiler::EndExclusiveStat(StatName); };
 	}
 	const char * StatName;
 };

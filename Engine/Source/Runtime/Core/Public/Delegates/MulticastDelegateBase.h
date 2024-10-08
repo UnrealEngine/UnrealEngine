@@ -382,14 +382,16 @@ private:
 	/** Increments the lock counter for the invocation list. */
 	inline void LockInvocationList( ) const
 	{
-		UE_AUTORTFM_OPEN { ++InvocationListLockCount; };
+		// Validation disabled as the only closed write is the ctor.
+		UE_AUTORTFM_OPEN_NO_VALIDATION { ++InvocationListLockCount; };
 		UE_AUTORTFM_ONABORT(this) { --InvocationListLockCount; };
 	}
 
 	/** Decrements the lock counter for the invocation list. */
 	inline void UnlockInvocationList( ) const
 	{
-		UE_AUTORTFM_OPEN { --InvocationListLockCount; };
+		// Validation disabled as the only closed write is the ctor.
+		UE_AUTORTFM_OPEN_NO_VALIDATION { --InvocationListLockCount; };
 		UE_AUTORTFM_ONABORT(this) { ++InvocationListLockCount; };
 	}
 

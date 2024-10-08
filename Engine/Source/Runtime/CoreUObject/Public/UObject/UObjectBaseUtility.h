@@ -777,7 +777,8 @@ public:
 	FORCEINLINE TStatId GetStatID(bool bForDeferredUse = false) const
 	{
 		TStatId Result{};
-		AutoRTFM::Open([&]
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
 #if STATS
 			const TStatId& StatID = GUObjectArray.IndexToObject(InternalIndex)->StatID;
@@ -805,7 +806,7 @@ public:
 #else
 			Result = TStatId(); // not doing stats at the moment, or ever
 #endif // STATS
-		});
+		};
 		return Result;
 	}
 
@@ -943,7 +944,8 @@ public:
 	 */
 	FORCEINLINE_STATS FScopeCycleCounterUObject(const UObjectBaseUtility *Object)
 	{
-		AutoRTFM::Open([&]
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
 			if (Object)
 			{
@@ -962,7 +964,7 @@ public:
 				}
 #endif
 			}
-		});
+		};
 
 		AutoRTFM::PushOnAbortHandler(this, [this](){ this->Stop(); });
 	}
@@ -971,7 +973,8 @@ public:
 	 */
 	FORCEINLINE_STATS FScopeCycleCounterUObject(const UObjectBaseUtility *Object, TStatId OtherStat)
 	{
-		AutoRTFM::Open([&]
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
 			if (Object)
 			{
@@ -993,7 +996,7 @@ public:
 				}
 #endif
 			}
-		});
+		};
 
 		AutoRTFM::PushOnAbortHandler(this, [this](){ this->Stop(); });
 	}
@@ -1008,10 +1011,11 @@ public:
 	FORCEINLINE_STATS ~FScopeCycleCounterUObject()
 	{
 		AutoRTFM::PopOnAbortHandler(this);
-		AutoRTFM::Open([&]
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
 			Stop();
-		});
+		};
 	}
 };
 
@@ -1036,7 +1040,8 @@ public:
 #endif
 	{
 #if ENABLE_STATNAMEDEVENTS_UOBJECT && CPUPROFILERTRACE_ENABLED
-		AutoRTFM::Open([&]
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
 			if (GCycleStatsShouldEmitNamedEvents && UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel) && Object)
 			{
@@ -1047,7 +1052,7 @@ public:
 					FCpuProfilerTrace::OutputBeginDynamicEvent(ObjectStatId.StatString);
 				}
 			}
-		});
+		};
 
 		if(bPop)
 		{
@@ -1066,13 +1071,14 @@ public:
 #if ENABLE_STATNAMEDEVENTS_UOBJECT && CPUPROFILERTRACE_ENABLED
 		AutoRTFM::PopOnAbortHandler(this);
 
-		AutoRTFM::Open([&]
+		// Memory validation disabled as this is hot code.
+		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
 			if (bPop)
 			{
 				FCpuProfilerTrace::OutputEndEvent();
 			}
-		});
+		};
 #endif
 	}
 };
@@ -1096,10 +1102,11 @@ public:
 	{
 		if (GHitchDetected &&  StatObject)
 		{
-			AutoRTFM::Open([&]
+			// Memory validation disabled as this is hot code.
+			UE_AUTORTFM_OPEN_NO_VALIDATION
 			{
 				ReportHitch();
-			});
+			};
 		}
 	}
 
