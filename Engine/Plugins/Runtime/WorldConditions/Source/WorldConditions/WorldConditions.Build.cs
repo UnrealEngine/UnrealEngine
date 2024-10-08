@@ -19,6 +19,12 @@ namespace UnrealBuildTool.Rules
 					"GameplayTags",
 				}
 			);
+
+			PrivateDependencyModuleNames.AddRange(
+				new[] {
+					"PropertyBindingUtils",
+				}
+			);
 		}
 	}
 }

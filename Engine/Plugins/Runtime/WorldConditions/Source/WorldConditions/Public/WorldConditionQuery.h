@@ -7,6 +7,7 @@
 #include "Templates/SubclassOf.h"
 #include "WorldConditionQuery.generated.h"
 
+struct FPropertyBindingPath;
 struct FWorldConditionContext;
 struct FWorldConditionContextData;
 class FReferenceCollector;
@@ -212,15 +213,26 @@ struct WORLDCONDITIONS_API FWorldConditionQueryDefinition
 	FText GetDescription() const;
 #endif
 
-	TSharedPtr<FWorldConditionQuerySharedDefinition> GetSharedDefinitionPtr() const { return SharedDefinition; }
-	
+	FWorldConditionQuerySharedDefinition* GetSharedDefinition() const
+	{
+		return SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
+	}
+
+	FSharedStruct GetSharedDefinitionStruct() const
+	{
+		return SharedDefinition;
+	}
+
+	static bool TryRetargetingPathToConditions(FPropertyBindingPath& InOutPath);
+
 private:
 	/**
 	 * The definition used to initialize and execute world conditions.
 	 * Created from editable conditions during edit via Initialize().
 	 */
-	TSharedPtr<FWorldConditionQuerySharedDefinition> SharedDefinition;
-	
+	UPROPERTY(transient)
+	FSharedStruct SharedDefinition;
+
 	/** Schema of the definition, also stored in SharedDefinition. */
 	UPROPERTY()
 	TSubclassOf<UWorldConditionSchema> SchemaClass = nullptr;
@@ -442,7 +454,10 @@ struct WORLDCONDITIONS_API FWorldConditionQueryState
 	const UObject* GetOwner() const { return Owner; }
 
 	/** @return shared definition used to initialize the state, or nullptr if query is empty. */
-	const FWorldConditionQuerySharedDefinition* GetSharedDefinition() const { return SharedDefinition.Get(); }
+	const FWorldConditionQuerySharedDefinition* GetSharedDefinition() const
+	{
+		return SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
+	}
 
 	/** Sets the combined cached result of the query. */
 	void SetCachedResult(const EWorldConditionResultValue InResult) const
@@ -463,13 +478,13 @@ struct WORLDCONDITIONS_API FWorldConditionQueryState
  
 private:
 
-	void InitializeInternal(const UObject* InOwner, const TSharedPtr<FWorldConditionQuerySharedDefinition>& InSharedDefinition);
+	void InitializeInternal(const UObject* InOwner, const FSharedStruct InSharedDefinition);
 
 	uint8 NumConditions = 0;
 	uint8 bIsInitialized : 1;
 	uint8 bAreConditionsActivated : 1;
 	TSharedPtr<uint8> Memory = nullptr;
-	TSharedPtr<FWorldConditionQuerySharedDefinition> SharedDefinition = nullptr;
+	FSharedStruct SharedDefinition;
 
 	UPROPERTY(Transient)
 	TObjectPtr<const UObject> Owner = nullptr;

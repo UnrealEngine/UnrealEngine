@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldConditionQuery.h"
+#include "PropertyBindingPath.h"
 #include "WorldConditionContext.h"
 #include "UObject/UObjectThreadContext.h"
 #include "Serialization/CustomVersion.h"
@@ -64,19 +65,20 @@ FWorldConditionQueryState::~FWorldConditionQueryState()
 {
 	// Usually the game code should call Deactivate() as part of the uninitialization of the owner of the query state.
 	// Try to clean up the best we can in case things are still running.
-	if (IsInitialized() && SharedDefinition.IsValid())
+	const FWorldConditionQuerySharedDefinition* Definition = GetSharedDefinition();
+	if (IsInitialized() && Definition != nullptr)
 	{
 		if (AreConditionsActivated())
 		{
 			if (IsValid(Owner))
 			{
-				// We can call Deactivate(), but we dont know the context data, so some uninitialization can potentially be incomplete.
+				// We can call Deactivate(), but we don't know the context data, so some uninitialization can potentially be incomplete.
 				UE_LOG(LogWorldCondition, Warning, TEXT("World Condition: State %p owned by %s is still active on destructor, "
 					"calling Deactivate() without context data, might leak memory or resources."),
 					this,
 					*GetFullNameSafe(Owner));
 
-				const FWorldConditionContextData ContextData(*SharedDefinition->GetSchemaClass().GetDefaultObject());
+				const FWorldConditionContextData ContextData(*Definition->GetSchemaClass().GetDefaultObject());
 				const FWorldConditionContext Context(*this, ContextData);
 				Context.Deactivate();
 			}
@@ -108,10 +110,10 @@ FWorldConditionQueryState::~FWorldConditionQueryState()
 	
 void FWorldConditionQueryState::Initialize(const UObject& InOwner, const FWorldConditionQueryDefinition& QueryDefinition)
 {
-	InitializeInternal(&InOwner, QueryDefinition.GetSharedDefinitionPtr());
+	InitializeInternal(&InOwner, QueryDefinition.GetSharedDefinitionStruct());
 }
 
-void FWorldConditionQueryState::InitializeInternal(const UObject* InOwner, const TSharedPtr<FWorldConditionQuerySharedDefinition>& InSharedDefinition)
+void FWorldConditionQueryState::InitializeInternal(const UObject* InOwner, const FSharedStruct InSharedDefinition)
 {
 	if (IsInitialized())
 	{
@@ -120,17 +122,18 @@ void FWorldConditionQueryState::InitializeInternal(const UObject* InOwner, const
 
 	Owner = InOwner;
 
-	if (!InSharedDefinition.IsValid()
-		|| InSharedDefinition->GetStateSize() == 0)
+	FWorldConditionQuerySharedDefinition* Definition = InSharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
+	if (Definition == nullptr
+		|| Definition->GetStateSize() == 0)
 	{
 		// Empty condition
-		SharedDefinition = nullptr;
+		SharedDefinition.Reset();
 		NumConditions = 0;
 		bIsInitialized = true;
 		return;
 	}
 
-	if (!InSharedDefinition->IsLinked())
+	if (!Definition->IsLinked())
 	{
 		UE_LOG(LogWorldCondition, Error, TEXT("World Condition: Trying to initialize query state with invalid definition for %s."), *GetNameSafe(Owner));
 		return;
@@ -138,12 +141,12 @@ void FWorldConditionQueryState::InitializeInternal(const UObject* InOwner, const
 	
 	SharedDefinition = InSharedDefinition;
 
-	const FInstancedStructContainer& Conditions = SharedDefinition->GetConditions(); 
+	const FInstancedStructContainer& Conditions = Definition->GetConditions();
 
 	// Cache num conditions so that we can access the items and cached data without touching the definition.
 	NumConditions = IntCastChecked<uint8>(Conditions.Num());
 
-	uint8* AllocatedMemory = static_cast<uint8*>(FMemory::Malloc(SharedDefinition->GetStateSize(), SharedDefinition->GetStateMinAlignment()));
+	uint8* AllocatedMemory = static_cast<uint8*>(FMemory::Malloc(Definition->GetStateSize(), Definition->GetStateMinAlignment()));
 	Memory = TSharedPtr<uint8>(AllocatedMemory,
 		/* Deleter */[](uint8* Obj)
 		{
@@ -191,17 +194,18 @@ void FWorldConditionQueryState::Free()
 	if (!Memory.IsValid())
 	{
 		NumConditions = 0;
-		SharedDefinition = nullptr;
+		SharedDefinition.Reset();
 		bIsInitialized = false;
 		return;
 	}
 
-	check(SharedDefinition.IsValid());
+	const FWorldConditionQuerySharedDefinition* Definition = SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
+	check(Definition != nullptr);
 
 	// Items don't need destructing.
 
 	// Destroy state
-	const FInstancedStructContainer& Conditions = SharedDefinition->GetConditions();
+	const FInstancedStructContainer& Conditions = Definition->GetConditions();
 	for (int32 Index = 0; Index < static_cast<int32>(NumConditions); Index++)
 	{
 		const FWorldConditionBase& Condition = Conditions[Index].Get<const FWorldConditionBase>();
@@ -224,7 +228,7 @@ void FWorldConditionQueryState::Free()
 
 	Memory = nullptr;
 	NumConditions = 0;
-	SharedDefinition = nullptr;
+	SharedDefinition.Reset();
 	bIsInitialized = false;
 }
 
@@ -232,17 +236,18 @@ void FWorldConditionQueryState::AddStructReferencedObjects(class FReferenceColle
 {
 	Collector.AddReferencedObject(Owner);
 
-	if (SharedDefinition.IsValid())
+	FWorldConditionQuerySharedDefinition* Definition = SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
+	if (Definition != nullptr)
 	{
-		Collector.AddPropertyReferencesWithStructARO(FWorldConditionQuerySharedDefinition::StaticStruct(), SharedDefinition.Get());
+		Collector.AddPropertyReferencesWithStructARO(FWorldConditionQuerySharedDefinition::StaticStruct(), Definition);
 	}
 	
-	if (!Memory.IsValid() || !SharedDefinition.IsValid())
+	if (!Memory.IsValid() || Definition == nullptr)
 	{
 		return;
 	}
 
-	const FInstancedStructContainer& Conditions = SharedDefinition->GetConditions();
+	const FInstancedStructContainer& Conditions = Definition->GetConditions();
 	
 	check(NumConditions == Conditions.Num());
 
@@ -424,7 +429,8 @@ bool FWorldConditionQuerySharedDefinition::Link(const UObject* Outer)
 
 bool FWorldConditionQueryDefinition::IsValid() const
 {
-	return SharedDefinition.IsValid() && SharedDefinition->IsLinked();
+	const FWorldConditionQuerySharedDefinition* Definition = SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
+	return Definition != nullptr && Definition->IsLinked();
 }
 
 void FWorldConditionQueryDefinition::SetSchemaClass(const TSubclassOf<UWorldConditionSchema> InSchema)
@@ -444,12 +450,13 @@ bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer, const TSub
 #if WITH_EDITOR
 FText FWorldConditionQueryDefinition::GetDescription() const
 {
-	if (!SharedDefinition.IsValid())
+	const FWorldConditionQuerySharedDefinition* Definition = SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
+	if (Definition == nullptr)
 	{
 		return LOCTEXT("Empty", "Empty");
 	}
 
-	const FInstancedStructContainer& Conditions = SharedDefinition->GetConditions();
+	const FInstancedStructContainer& Conditions = Definition->GetConditions();
 	if (Conditions.Num() == 0)
 	{
 		return LOCTEXT("Empty", "Empty");
@@ -517,15 +524,15 @@ FText FWorldConditionQueryDefinition::GetDescription() const
 
 	return FText::FromString(Builder.ToString());
 }
-#endif
+#endif // WITH_EDITOR
 
 bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer)
 {
 	bool bResult = true;
 
 #if WITH_EDITORONLY_DATA
-	TSharedPtr<FWorldConditionQuerySharedDefinition> OldSharedDefinition = SharedDefinition;
-	SharedDefinition = nullptr;
+	FConstSharedStruct OldSharedDefinition = SharedDefinition;
+	SharedDefinition.Reset();
 
 	if (!::IsValid(SchemaClass))
 	{
@@ -589,12 +596,13 @@ bool FWorldConditionQueryDefinition::Initialize(const UObject* Outer)
 		Condition.ConditionIndex = Index;
 	}
 
-	// Create a new shared definition to allow the allocated states to deactivate properly event if we update the definition.
-	SharedDefinition = MakeShared<FWorldConditionQuerySharedDefinition>();
-	SharedDefinition->Set(SchemaClass, ValidConditions);
-	SharedDefinition->Link(Outer);
+	// Create a new shared definition to allow the allocated states to deactivate properly even if we update the definition.
+	SharedDefinition = FSharedStruct::Make<FWorldConditionQuerySharedDefinition>();
+	FWorldConditionQuerySharedDefinition& Definition = SharedDefinition.Get<FWorldConditionQuerySharedDefinition>();
+	Definition.Set(SchemaClass, ValidConditions);
+	Definition.Link(Outer);
 
-#endif
+#endif // WITH_EDITORONLY_DATA
 	
 	return bResult;
 }
@@ -620,21 +628,22 @@ bool FWorldConditionQueryDefinition::Serialize(FArchive& Ar)
 		{
 			if (bHasSharedDefinition)
 			{
-				SharedDefinition = MakeShared<FWorldConditionQuerySharedDefinition>();
+				SharedDefinition = FSharedStruct::Make<FWorldConditionQuerySharedDefinition>();
 			}
 			else
 			{
-				SharedDefinition = nullptr;
+				SharedDefinition.Reset();
 			}
 		}
-		
-		if (SharedDefinition.IsValid()
+
+		FWorldConditionQuerySharedDefinition* RawDefinition = SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
+		if (RawDefinition
 			&& (Ar.IsLoading() || Ar.IsSaving() || Ar.IsCountingMemory() || Ar.IsObjectReferenceCollector()))
 		{
 			UScriptStruct* Struct = TBaseStructure<FWorldConditionQuerySharedDefinition>::Get();
-			Struct->SerializeTaggedProperties(Ar, (uint8*)SharedDefinition.Get(), Struct, nullptr);
+			Struct->SerializeTaggedProperties(Ar, (uint8*)RawDefinition, Struct, nullptr);
 			// SerializeTaggedProperties does not call PostSerialize() on the struct it's called (calls in items), call it manually.
-			SharedDefinition->PostSerialize(Ar);
+			RawDefinition->PostSerialize(Ar);
 		}
 	}
 #if WITH_EDITOR
@@ -683,9 +692,9 @@ bool FWorldConditionQueryDefinition::ExportTextItem(FString& ValueStr, FWorldCon
 
 void FWorldConditionQueryDefinition::AddStructReferencedObjects(FReferenceCollector& Collector) const
 {
-	if (SharedDefinition.IsValid())
+	if (FWorldConditionQuerySharedDefinition* Definition = SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>())
 	{
-		Collector.AddPropertyReferencesWithStructARO(FWorldConditionQuerySharedDefinition::StaticStruct(), SharedDefinition.Get());
+		Collector.AddPropertyReferencesWithStructARO(FWorldConditionQuerySharedDefinition::StaticStruct(), Definition);
 	}
 }
 
@@ -702,9 +711,11 @@ bool FWorldConditionQueryDefinition::Identical(const FWorldConditionQueryDefinit
 		return false;
 	}
 
-	if (SharedDefinition.IsValid()
-		&& Other->SharedDefinition.IsValid()
-		&& !SharedDefinition->Identical(Other->SharedDefinition.Get(), PortFlags))
+	const FWorldConditionQuerySharedDefinition* Definition = SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
+	const FWorldConditionQuerySharedDefinition* OtherDefinition = Other->SharedDefinition.GetPtr<FWorldConditionQuerySharedDefinition>();
+	if (Definition != nullptr
+		&& OtherDefinition != nullptr
+		&& !Definition->Identical(OtherDefinition, PortFlags))
 	{
 		return false;
 	}
@@ -719,6 +730,39 @@ bool FWorldConditionQueryDefinition::Identical(const FWorldConditionQueryDefinit
 	return true;
 }
 
+bool FWorldConditionQueryDefinition::TryRetargetingPathToConditions(FPropertyBindingPath& InOutPath)
+{
+	bool bConditionPathUpdated = false;
+
+	// Bindings set in Editor points to "EditableConditions", we want to return a path to the runtime version
+	// e.g., we want to retarget:
+	//	"Foo.EditableConditions[0].Condition(InstanceStruct="SomeStruct").Bar"
+	// to
+	//	"Foo.SharedDefinition(InstanceStruct="WorldConditionQuerySharedDefinition").Condition[0](InstanceStruct="SomeStruct").Bar"
+	TArrayView<FPropertyBindingPathSegment> AllSegments = InOutPath.GetMutableSegments();
+
+	// not using GET_MEMBER_NAME_CHECKED() since EditableConditions is only available in Editor builds
+	const FName EditableConditionsName("EditableConditions");
+	for (int32 SegmentIndex = 0; SegmentIndex < AllSegments.Num(); ++SegmentIndex)
+	{
+		FPropertyBindingPathSegment& Segment = AllSegments[SegmentIndex];
+		if (Segment.GetName() == EditableConditionsName)
+		{
+			const int32 NextSegmentIndex = SegmentIndex + 1;
+			if (AllSegments.IsValidIndex(NextSegmentIndex))
+			{
+				const int32 EditableConditionIndex = Segment.GetArrayIndex();
+				const UStruct* InternalConditionStruct = AllSegments[NextSegmentIndex].GetInstanceStruct();
+				AllSegments[SegmentIndex] = FPropertyBindingPathSegment(GET_MEMBER_NAME_CHECKED(FWorldConditionQueryDefinition, SharedDefinition), INDEX_NONE, FWorldConditionQuerySharedDefinition::StaticStruct());
+				AllSegments[NextSegmentIndex] = FPropertyBindingPathSegment(GET_MEMBER_NAME_CHECKED(FWorldConditionQuerySharedDefinition, Conditions), EditableConditionIndex, InternalConditionStruct);
+				bConditionPathUpdated = true;
+			}
+			break;
+		}
+	}
+
+	return bConditionPathUpdated;
+}
 
 //
 // FWorldConditionQuery

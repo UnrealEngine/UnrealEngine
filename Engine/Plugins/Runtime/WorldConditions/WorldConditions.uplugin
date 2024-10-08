@@ -34,5 +34,9 @@
 	],
 	"Plugins":
 	[
+		{
+			"Name": "PropertyBindingUtils",
+			"Enabled": true
+		}
 	]
 }
