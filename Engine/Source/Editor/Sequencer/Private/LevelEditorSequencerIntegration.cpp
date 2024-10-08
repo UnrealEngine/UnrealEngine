@@ -920,7 +920,7 @@ void FLevelEditorSequencerIntegration::ActivateDetailHandler(const FLevelEditorS
 		}
 	}
 
-	FDelegateHandle OnPropertyEditorOpenedHandle = EditModule.OnPropertyEditorOpened().AddRaw(this, &FLevelEditorSequencerIntegration::OnPropertyEditorOpened);
+	FDelegateHandle OnPropertyEditorOpenedHandle = EditModule.OnPropertyEditorOpened().AddLambda([this, Options]() { ActivateDetailHandler(Options); });
 
 	auto DeactivateDetailKeyframeHandler =
 		[this, OnPropertyEditorOpenedHandle]()
@@ -975,12 +975,6 @@ void FLevelEditorSequencerIntegration::ActivateDetailHandler(const FLevelEditorS
 	{
 		AcquiredResources.Add(DetailHandlerRefreshName, RefreshDetailHandler);
 	}
-}
-
-void FLevelEditorSequencerIntegration::OnPropertyEditorOpened()
-{
-	FLevelEditorSequencerIntegrationOptions Options;
-	ActivateDetailHandler(Options);
 }
 
 void FLevelEditorSequencerIntegration::BrowseToSelectedActor(AActor* Actor, FSequencer* Sequencer, FMovieSceneSequenceID SequenceID)

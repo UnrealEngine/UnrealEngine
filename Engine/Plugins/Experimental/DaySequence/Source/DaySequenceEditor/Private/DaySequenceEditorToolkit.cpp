@@ -312,6 +312,7 @@ void FDaySequenceEditorToolkit::InitializeInternal(
 	FLevelEditorSequencerIntegrationOptions Options;
 	Options.bRequiresLevelEvents = true;
 	Options.bRequiresActorEvents = true;
+	Options.bForceRefreshDetails = bIsSequenceEditor;
 	Options.bAttachOutlinerColumns = bIsSequenceEditor;
 	Options.bActivateSequencerEdMode = bIsSequenceEditor;
 	Options.bSyncBindingsToActorLabels = bIsSequenceEditor;

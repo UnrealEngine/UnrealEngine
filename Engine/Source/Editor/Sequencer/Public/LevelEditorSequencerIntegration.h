@@ -172,8 +172,6 @@ private:
 	/** Called to determine whether a binding is visible in the tree view */
 	bool IsBindingVisible(const FMovieSceneBinding& InBinding);
 
-	void OnPropertyEditorOpened();
-
 	void RegisterMenus();
 
 	void MakeBrowseToSelectedActorSubMenu(UToolMenu* Menu);
