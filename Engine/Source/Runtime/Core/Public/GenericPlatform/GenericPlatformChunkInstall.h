@@ -10,6 +10,7 @@
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
 #include "Containers/UnrealString.h"
+#include "Templates/Function.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "HAL/PlatformCrt.h"
@@ -134,6 +135,12 @@ public:
 
 	/** Virtual destructor */
 	virtual ~IPlatformChunkInstall() {}
+
+	/**
+	 * Initialize the platform chunk installer in the background. May require opt-in for the platform-specific chunk installer due to backwards compatility concerns.
+	 * @param OnInitialized Callback for when asyncronous initialization is completed.
+	 */
+	virtual void AsyncInit( TFunction<void(bool/*bSuccess*/)> OnInitComplete ) = 0;
 
 	/** 
 	 * Returns whether chunk installation is available (i.e. we are an installed packaged build etc)
@@ -382,6 +389,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class CORE_API FGenericPlatformChunkInstall : public IPlatformChunkInstall
 {
 public:
+	virtual void AsyncInit( TFunction<void(bool/*bSuccess*/)> OnInitComplete ) override;
+
 	virtual bool IsAvailable() const
 	{
 		return true;

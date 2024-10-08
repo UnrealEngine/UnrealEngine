@@ -5,6 +5,16 @@
 
 DEFINE_LOG_CATEGORY(LogChunkInstaller)
 
+void FGenericPlatformChunkInstall::AsyncInit( TFunction<void(bool/*bSuccess*/)> OnInitComplete )
+{
+	// default implementation does nothing except trigger the complete callback on the gamethread
+	ExecuteOnGameThread(UE_SOURCE_LOCATION, [OnInitComplete = MoveTemp(OnInitComplete)]()
+	{
+		OnInitComplete(true);
+	});
+}
+
+
 void FGenericPlatformChunkInstall::DoNamedChunkCompleteCallbacks( const FName NamedChunk, EChunkLocation::Type Location, bool bHasSucceeded ) const
 {
 	DoNamedChunkCompleteCallbacks( MakeArrayView(&NamedChunk,1), Location, bHasSucceeded );

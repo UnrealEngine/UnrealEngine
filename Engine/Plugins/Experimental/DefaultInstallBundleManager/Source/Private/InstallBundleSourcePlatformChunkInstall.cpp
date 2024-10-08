@@ -187,6 +187,7 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 		// cache all named chunks
 		Context->NamedChunks.Append( Context->PlatformChunkInstall->GetNamedChunksByType(ENamedChunkType::OnDemand) );
 		Context->NamedChunks.Append( Context->PlatformChunkInstall->GetNamedChunksByType(ENamedChunkType::Language) );
+		LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Platform chunk install has %d named chunks"), Context->NamedChunks.Num() );
 
 		// create bundles & chunk data
 		TSet<FName> KnownNamedChunks;
@@ -255,6 +256,8 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 					}
 				}
 			}
+
+			LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Initialized chunk %s (%d) for bundle %s %s"), *PlatformChunkName, PlatformChunkID, *BundleName.ToString(), (Context->NamedChunks.Contains(BundleInfo.NamedChunk)) ? TEXT("") : TEXT("...not named chunk!") );
 		}
 
 		// collect pak search directories
@@ -314,6 +317,11 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 			BundleInfoMap = MoveTemp(Context->BundleInfoMap);
 			NamedChunks = MoveTemp(Context->NamedChunks);
 
+			for (const auto& BundleInfo : BundleInfoMap)
+			{
+				LOG_SOURCE_CHUNKINSTALL(Display, TEXT("%32s -> %-32s (%d file paths)"), *BundleInfo.Key.ToString(), *BundleInfo.Value.NamedChunk.ToString(), BundleInfo.Value.FilePaths.Num());
+			}
+			LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Initialization completed - %d bundles, %d named chunks"), BundleInfoMap.Num(), NamedChunks.Num() );
 			InitState = EInstallBundleManagerInitState::Succeeded;
 		}
 		else
@@ -328,8 +336,26 @@ void FInstallBundleSourcePlatformChunkInstall::AsyncInit(FInstallBundleSourceIni
 		OnInitCompleteCallback.Execute(AsShared(), MoveTemp(InitInfo));
 	};
 
-	// start the async initialize
-	InstallBundleUtil::StartInstallBundleAsyncIOTask(GeneralAsyncTasks, MoveTemp(AsyncInit), MoveTemp(OnAsyncInitComplete));
+	auto OnPlatformChunkInstallComplete = [this, Context, AsyncInit = MoveTemp(AsyncInit), OnAsyncInitComplete = MoveTemp(OnAsyncInitComplete)](bool bSuccess) mutable
+	{
+		check(IsInGameThread());
+
+		if (bSuccess)
+		{
+			// next start the async bundle initialize
+			LOG_SOURCE_CHUNKINSTALL(Display, TEXT("Platform chunk installer init succeeded") );
+			InstallBundleUtil::StartInstallBundleAsyncIOTask(GeneralAsyncTasks, MoveTemp(AsyncInit), MoveTemp(OnAsyncInitComplete));
+		}
+		else
+		{
+			LOG_SOURCE_CHUNKINSTALL(Error, TEXT("Initialization Failed - platform chunk installer async init failed"));
+			Context->InitResult = EInstallBundleManagerInitResult::ConfigurationError;
+			OnAsyncInitComplete();
+		}
+	};
+	
+	// firstly, start initializing the platform chunk installer
+	PlatformChunkInstall->AsyncInit(OnPlatformChunkInstallComplete);
 }
 
 
