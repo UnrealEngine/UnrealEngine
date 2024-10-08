@@ -1363,7 +1363,7 @@ namespace HordeServer.Storage
 			Channel<BlobInfo> channel = Channel.CreateBounded<BlobInfo>(new BoundedChannelOptions(1000));
 
 			await using AsyncPipeline pipeline = new AsyncPipeline(cancellationToken);
-			pipeline.AddTask(ctx => FindBlobsForLengthScanAsync(channel.Writer, ctx));
+			_ = pipeline.AddTask(ctx => FindBlobsForLengthScanAsync(channel.Writer, ctx));
 			pipeline.AddTasks(8, channel.Reader, (entry, ctx) => FindBlobLengthsAsync(entry, state, ctx));
 			await pipeline.WaitForCompletionAsync();
 		}

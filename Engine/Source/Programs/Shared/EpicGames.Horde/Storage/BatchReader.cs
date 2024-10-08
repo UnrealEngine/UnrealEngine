@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
@@ -12,7 +10,6 @@ using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Storage.Bundles.V2;
-using OpenTracing.Tag;
 
 namespace EpicGames.Horde.Storage
 {
@@ -161,7 +158,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Adds a batch reader to the given pipeline
 		/// </summary>
-		internal Task AddToPipeline(AsyncPipeline pipeline, int numReadTasks, int numDecodeTasks)
+		internal void AddToPipeline(AsyncPipeline pipeline, int numReadTasks, int numDecodeTasks)
 		{
 			_ = pipeline.AddTask(CreateBundleRequestsAsync);
 			Task otherTask = pipeline.AddTask(HandleOtherRequestsAsync);
@@ -175,7 +172,7 @@ namespace EpicGames.Horde.Storage
 
 			// Read all the output blobs and mark the blob response channel as complete
 			IEnumerable<Task> blobTasks = packetTasks.Append(otherTask);
-			return Task.WhenAll(blobTasks).ContinueWith(_ => _blobResponses.Writer.TryComplete(), TaskScheduler.Default);
+			_ = Task.WhenAll(blobTasks).ContinueWith(_ => _blobResponses.Writer.TryComplete(), TaskScheduler.Default);
 		}
 
 		// Read a blob using the naive read pipeline
@@ -212,12 +209,12 @@ namespace EpicGames.Horde.Storage
 			for (; ; )
 			{
 				// Fill the queue up to the max length
-				for(;;)
+				for (; ; )
 				{
 					BatchReadRequest<TContext>? request;
 					if (!_blobRequests.Reader.TryRead(out request))
 					{
-						if(queueLength >= MinQueueLength)
+						if (queueLength >= MinQueueLength)
 						{
 							break;
 						}
@@ -329,8 +326,10 @@ namespace EpicGames.Horde.Storage
 					data = await request.Handle.ReadAsync(request.MinOffset, request.MaxOffset - request.MinOffset, cancellationToken);
 					Interlocked.Increment(ref _numReads);
 					Interlocked.Add(ref _bytesRead, data.Memory.Length);
+#pragma warning disable CA2000
 					BundleResponse response = new BundleResponse(data, request.MinOffset, request.MaxOffset, request.Packets);
 					await _bundleResponses.Writer.WriteAsync(response, cancellationToken);
+#pragma warning restore CA2000
 				}
 				catch
 				{
@@ -345,7 +344,7 @@ namespace EpicGames.Horde.Storage
 
 		async Task ReadPacketsAsync(CancellationToken cancellationToken)
 		{
-			await foreach(BundleResponse bundleResponse in _bundleResponses.Reader.ReadAllAsync(cancellationToken))
+			await foreach (BundleResponse bundleResponse in _bundleResponses.Reader.ReadAllAsync(cancellationToken))
 			{
 				using IDisposable lifetime = bundleResponse;
 				foreach (PacketRequest packetRequest in bundleResponse.Packets)
@@ -361,17 +360,17 @@ namespace EpicGames.Horde.Storage
 					BatchReadResponseItem<TContext>[] items = new BatchReadResponseItem<TContext>[packetRequest.Exports.Count];
 					try
 					{
+#pragma warning disable CA2000
 						for (int idx = 0; idx < items.Length; idx++)
 						{
 							ExportRequest exportRequest = packetRequest.Exports[idx];
-#pragma warning disable CA2000
 							BlobData blobData = packetReader.ReadExport(exportRequest.Handle.ExportIdx);
 							items[idx] = new BatchReadResponseItem<TContext>(blobData, exportRequest.Context);
-#pragma warning restore CA2000
 						}
 
 						BatchReadResponse<TContext> response = new BatchReadResponse<TContext>(items);
 						await _blobResponses.Writer.WriteAsync(response, cancellationToken);
+#pragma warning restore CA2000
 					}
 					catch
 					{
@@ -396,7 +395,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Add tasks for reading to the given async pipeline 
 		/// </summary>
-		public static Task AddBatchReaderTasks<T>(this AsyncPipeline pipeline, int numReadTasks, int numDecodeTasks, BatchReader<T> reader)
+		public static void AddBatchReaderTasks<T>(this AsyncPipeline pipeline, int numReadTasks, int numDecodeTasks, BatchReader<T> reader)
 			=> reader.AddToPipeline(pipeline, numReadTasks, numDecodeTasks);
 	}
 }

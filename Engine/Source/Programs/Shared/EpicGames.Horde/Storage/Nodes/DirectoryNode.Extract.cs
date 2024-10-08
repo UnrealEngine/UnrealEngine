@@ -1,22 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.IO.MemoryMappedFiles;
 using System.Linq;
-using System.Net.Security;
-using System.Runtime.ExceptionServices;
-using System.Text;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.Horde.Storage.Bundles;
-using EpicGames.Horde.Storage.Bundles.V2;
 using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Storage.Nodes
@@ -65,7 +58,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// Whether to print out separate stats for download speed
 		/// </summary>
 		public bool ShowDownloadStats { get; set; }
-		
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -93,7 +86,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 			if (_totalCount > 0 && _totalSize > 0)
 			{
-				_logger.LogInformation("Written {NumFiles:n0}/{TotalFiles:n0} files ({Size:n1}/{TotalSize:n1}mb, {Rate:n1}mb/s, {Pct}%). Downloaded {DownloadSize:n1} mb ({DownloadRate:n0} mpbs).", stats.NumFiles, _totalCount, stats.ExtractSize / (1024.0 * 1024.0), _totalSize / (1024.0 * 1024.0), stats.ExtractRate / (1024.0 * 1024.0), (int)((Math.Max(stats.ExtractSize, 1) * 100) / Math.Max(_totalSize, 1)), stats.DownloadSize / (1024.0 * 1024.0));
+				_logger.LogInformation("Written {NumFiles:n0}/{TotalFiles:n0} files ({Size:n1}/{TotalSize:n1}mb, {Rate:n1}mb/s, {Pct}%)", stats.NumFiles, _totalCount, stats.ExtractSize / (1024.0 * 1024.0), _totalSize / (1024.0 * 1024.0), stats.ExtractRate / (1024.0 * 1024.0), (int)((Math.Max(stats.ExtractSize, 1) * 100) / Math.Max(_totalSize, 1)));
 			}
 			else if (_totalCount > 0)
 			{
@@ -122,7 +115,7 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="directoryInfo"></param>
 		/// <param name="logger"></param>
 		/// <param name="cancellationToken"></param>
-		public static Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, ILogger logger, CancellationToken cancellationToken) 
+		public static Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, ILogger logger, CancellationToken cancellationToken)
 			=> ExtractAsync(directoryRef, directoryInfo, null, logger, cancellationToken);
 
 		class OutputStats
@@ -315,14 +308,14 @@ namespace EpicGames.Horde.Storage.Nodes
 				using BatchReader<OutputChunk> batchReader = new BatchReader<OutputChunk>();
 
 				_ = pipeline.AddTask(ctx => FindOutputChunksRootAsync(directoryInfo, directoryNode, batchReader.RequestWriter, logger, ctx));
-				_ = pipeline.AddBatchReaderTasks(numReadTasks, numDecodeTasks, batchReader);
+				pipeline.AddBatchReaderTasks(numReadTasks, numDecodeTasks, batchReader);
 
 				OutputStats outputStats = new OutputStats();
 				Task[] writeTasks = pipeline.AddTasks(numWriteTasks, ctx => WriteAsync(batchReader.ResponseReader, outputStats, logger, ctx));
 
 				if (progress != null)
 				{
-					_ = pipeline.AddTask(ctx => UpdateStatsAsync(batchReader, outputStats, Task.WhenAll(writeTasks), progress, ctx));
+					_ = pipeline.AddTask(ctx => UpdateStatsAsync(batchReader, outputStats, Task.WhenAll(writeTasks), progress, frequency, ctx));
 				}
 
 				await pipeline.WaitForCompletionAsync();
@@ -506,7 +499,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				file.FileInfo.Refresh();
 				FileEntry.SetPermissions(file.FileInfo!, file.FileEntry.Flags);
 
-				if((file.FileEntry.Flags & FileEntryFlags.HasModTime) != 0)
+				if ((file.FileEntry.Flags & FileEntryFlags.HasModTime) != 0)
 				{
 					file.FileInfo.LastWriteTimeUtc = file.FileEntry.ModTime;
 				}
@@ -550,7 +543,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			public double DownloadRate { get; set; }
 		}
 
-		static async Task UpdateStatsAsync(BatchReader<OutputChunk> batchReader, OutputStats outputStats, Task writeTask, IProgress<IExtractStats> progress, CancellationToken cancellationToken)
+		static async Task UpdateStatsAsync(BatchReader<OutputChunk> batchReader, OutputStats outputStats, Task writeTask, IProgress<IExtractStats> progress, TimeSpan frequency, CancellationToken cancellationToken)
 		{
 			Stopwatch timer = Stopwatch.StartNew();
 
@@ -560,7 +553,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			Task? completeTask = null;
 			while (completeTask != writeTask)
 			{
-				completeTask = await Task.WhenAny(writeTask, Task.Delay(TimeSpan.FromSeconds(5.0)));
+				completeTask = await Task.WhenAny(writeTask, Task.Delay(frequency, cancellationToken));
 
 				ExtractStats stats = new ExtractStats();
 				stats.NumFiles = Interlocked.CompareExchange(ref outputStats._writtenFiles, 0, 0);
