@@ -227,7 +227,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3632, Error,   ErrSemantic_AbstractConcreteClass,             "") \
     v(3633, Error,   ErrSemantic_ConcreteSuperclass,                "") \
     v(3634, Error,   ErrSemantic_UserPackageNotAllowedWithEpicPath, "") \
-    v(3635, Error,   ErrSemantic_ConstructorInvocationResultType,   "Constructor invocation in archetype instantiation must be the same class or a superclass of the instantiated class.") \
+    v(3635, Error,   ErrSemantic_ConstructorInvocationResultType,   "") \
     v(3636, Error,   ErrSemantic_ExtensionMethodWithoutContext,     "Calling extension method without context.") \
     v(3637, Error,   ErrSemantic_ReservedOperatorName,              "") \
     v(3638, Error,   ErrSemantic_LocalizesRhsMustBeString,          "Localized messages may only be initialized with a string literal.") \

@@ -13844,11 +13844,34 @@ private:
                     {
                         AppendGlitch(*Expr, EDiagnostic::ErrSemantic_MultipleConstructorInvocations);
                     }
-                    if (!Constrain(&Class, ConstructorIdentifier->_ConstructorNegativeReturnType))
-                    {
-                        AppendGlitch(*Expr, EDiagnostic::ErrSemantic_ConstructorInvocationResultType);
-                    }
                     ConstructorPositiveReturnType = &static_cast<const CFunctionType*>(ConstructorIdentifier->GetResultType(*_Program))->GetReturnType();
+                    if (VerseFN::UploadedAtFNVersion::StrictConstructorFunctionInvocation(_Context._Package->_UploadedAtFNVersion))
+                    {
+                        if (!Constrain(&Class, ConstructorIdentifier->_ConstructorNegativeReturnType))
+                        {
+                            AppendGlitch(
+                                *Expr,
+                                EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
+                                "Constructor invocation in archetype instantiation must be the same class or immediate superclass of the instantiated class.");
+                        }
+                        if (Class._Superclass && !Constrain(ConstructorPositiveReturnType, Class._Superclass->_NegativeClass))
+                        {
+                            AppendGlitch(
+                                *Expr,
+                                EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
+                                "Constructor invocation in archetype instantiation must be the same class or immediate superclass of the instantiated class.");
+                        }
+                    }
+                    else
+                    {
+                        if (!Constrain(&Class, ConstructorIdentifier->_ConstructorNegativeReturnType))
+                        {
+                            AppendGlitch(
+                                *Expr,
+                                EDiagnostic::ErrSemantic_ConstructorInvocationResultType,
+                                "Constructor invocation in archetype instantiation must be the same class or superclass of the instantiated class.");
+                        }
+                    }
                 }
                 // NOTE: (yiliang.siew) This preserves the mistake we shipped in `28.20` where mixed use of separators in
                 // archetype instantiations wrapped the sub-expressions into an implicit `block`, but in other places, it
