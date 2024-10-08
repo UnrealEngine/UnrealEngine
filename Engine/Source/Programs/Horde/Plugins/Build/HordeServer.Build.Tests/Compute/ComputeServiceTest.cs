@@ -2,6 +2,7 @@
 
 using System.Diagnostics.Metrics;
 using System.Net;
+using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Compute;
 using HordeServer.Acls;
@@ -245,6 +246,19 @@ namespace HordeServer.Tests.Compute
 		}
 		
 		[TestMethod]
+		public async Task Assignment_Protocol_Async()
+		{
+			await CreateComputeAgentAsync("pool1", protocol: ComputeProtocol.Initial);
+			Assert.AreEqual(ComputeProtocol.Initial, (await AllocateAsync("pool1"))!.Protocol);
+			
+			await CreateComputeAgentAsync("pool2", protocol: ComputeProtocol.Latest);
+			Assert.AreEqual(ComputeProtocol.Latest, (await AllocateAsync("pool2"))!.Protocol);
+			
+			await CreateComputeAgentAsync("pool3", protocol: ComputeProtocol.Latest);
+			Assert.AreEqual(ComputeProtocol.Initial, (await AllocateAsync("pool3", protocol: ComputeProtocol.Initial))!.Protocol);
+		}
+		
+		[TestMethod]
 		public async Task Assignment_NoResources_Async()
 		{
 			AllocateResourceParams CreateParams(string pool)
@@ -338,7 +352,7 @@ namespace HordeServer.Tests.Compute
 		[TestMethod]
 		public async Task Connection_Direct_IpConnection_Async()
 		{
-			ComputeResource? cr = await AllocateAsync(ConnectionMode.Direct);
+			ComputeResource? cr = await AllocateWithAgentAsync(ConnectionMode.Direct);
 			Assert.AreEqual(ConnectionMode.Direct, cr!.ConnectionMode);
 			Assert.AreEqual("11.0.0.1", cr.Ip.ToString());
 			Assert.IsNull(cr.ConnectionAddress);
@@ -347,7 +361,7 @@ namespace HordeServer.Tests.Compute
 		[TestMethod]
 		public async Task Connection_Direct_PortsAreMapped_Async()
 		{
-			ComputeResource? cr = await AllocateAsync(ConnectionMode.Direct, ports: new Dictionary<string, int> { { "myOtherPort", 13000 }, { "myPort", 12000 } });
+			ComputeResource? cr = await AllocateWithAgentAsync(ConnectionMode.Direct, ports: new Dictionary<string, int> { { "myOtherPort", 13000 }, { "myPort", 12000 } });
 			Assert.AreEqual(3, cr!.Ports.Count);
 			Assert.AreEqual(new ComputeResourcePort(5000, 5000), cr.Ports[ConnectionMetadataPort.ComputeId]);
 			Assert.AreEqual(new ComputeResourcePort(12000, 12000), cr.Ports["myPort"]);
@@ -357,7 +371,7 @@ namespace HordeServer.Tests.Compute
 		[TestMethod]
 		public async Task Connection_Tunnel_IpConnection_Async()
 		{
-			ComputeResource? cr = await AllocateAsync(ConnectionMode.Tunnel, tunnelAddress: "localhost:3344");
+			ComputeResource? cr = await AllocateWithAgentAsync(ConnectionMode.Tunnel, tunnelAddress: "localhost:3344");
 			Assert.AreEqual(ConnectionMode.Tunnel, cr!.ConnectionMode);
 			Assert.AreEqual("11.0.0.1", cr.Ip.ToString());
 			Assert.AreEqual("localhost:3344", cr.ConnectionAddress);
@@ -366,7 +380,7 @@ namespace HordeServer.Tests.Compute
 		[TestMethod]
 		public async Task Connection_Tunnel_PortsAreMapped_Async()
 		{
-			ComputeResource? cr = await AllocateAsync(ConnectionMode.Tunnel, tunnelAddress: "localhost:3344", ports: new Dictionary<string, int> { { "myOtherPort", 13000 }, { "myPort", 12000 } });
+			ComputeResource? cr = await AllocateWithAgentAsync(ConnectionMode.Tunnel, tunnelAddress: "localhost:3344", ports: new Dictionary<string, int> { { "myOtherPort", 13000 }, { "myPort", 12000 } });
 			Assert.AreEqual(3, cr!.Ports.Count);
 			Assert.AreEqual(new ComputeResourcePort(-1, 5000), cr.Ports[ConnectionMetadataPort.ComputeId]);
 			Assert.AreEqual(new ComputeResourcePort(-1, 12000), cr.Ports["myPort"]);
@@ -376,7 +390,7 @@ namespace HordeServer.Tests.Compute
 		[TestMethod]
 		public async Task Connection_Relay_IpConnection_Async()
 		{
-			ComputeResource? cr = await AllocateAsync(ConnectionMode.Relay);
+			ComputeResource? cr = await AllocateWithAgentAsync(ConnectionMode.Relay);
 			Assert.AreEqual(ConnectionMode.Relay, cr!.ConnectionMode);
 			Assert.AreEqual("11.0.0.1", cr.Ip.ToString());
 			Assert.AreEqual("192.168.1.1", cr.ConnectionAddress);
@@ -385,7 +399,7 @@ namespace HordeServer.Tests.Compute
 		[TestMethod]
 		public async Task Connection_Relay_PortsAreMapped_Async()
 		{
-			ComputeResource? cr = await AllocateAsync(ConnectionMode.Relay, ports: new Dictionary<string, int> { { "myOtherPort", 13000 }, { "myPort", 12000 } });
+			ComputeResource? cr = await AllocateWithAgentAsync(ConnectionMode.Relay, ports: new Dictionary<string, int> { { "myOtherPort", 13000 }, { "myPort", 12000 } });
 			Assert.AreEqual(ConnectionMode.Relay, cr!.ConnectionMode);
 			Assert.AreEqual(3, cr.Ports.Count);
 			Assert.AreEqual(new ComputeResourcePort(12214, 5000), cr.Ports[ConnectionMetadataPort.ComputeId]);
@@ -407,16 +421,17 @@ namespace HordeServer.Tests.Compute
 			return cs;
 		}
 
-		private async Task<ComputeResource?> AllocateAsync(
+		private async Task<ComputeResource?> AllocateWithAgentAsync(
 			ConnectionMode connectionMode = ConnectionMode.Direct,
 			Dictionary<string, int>? ports = null,
 			bool usePublicIp = false,
 			string[]? relayIps = null,
 			string? tunnelAddress = null,
+			ComputeProtocol protocol = ComputeProtocol.Latest,
 			string pool = "myPool")
 		{
 			await using ComputeService cs = await CreateComputeServiceAsync(tunnelAddress, pool, new ComputeClusterConfig { Id = _cluster1 });
-			AllocateResourceParams arp = new(_cluster1, ComputeProtocol.Latest, new Requirements() { Pool = pool })
+			AllocateResourceParams arp = new(_cluster1, protocol, new Requirements() { Pool = pool })
 			{
 				ConnectionMode = connectionMode,
 				Ports = ports ?? new Dictionary<string, int>(),
@@ -425,6 +440,32 @@ namespace HordeServer.Tests.Compute
 			IPAddress[] defaultRelayIps = { IPAddress.Parse("192.168.1.1") };
 			await AgentRelayService.UpdateAgentHeartbeatAsync(_cluster1, "myrelay", relayIps?.Select(IPAddress.Parse) ?? defaultRelayIps);
 			return await cs.TryAllocateResourceAsync(arp, CancellationToken.None);
+		}
+		
+		private async Task<ComputeResource?> AllocateAsync(
+			string pool = "defaultTestPool",
+			ConnectionMode connectionMode = ConnectionMode.Direct,
+			Dictionary<string, int>? ports = null,
+			bool usePublicIp = false,
+			ComputeProtocol protocol = ComputeProtocol.Latest)
+		{
+			AllocateResourceParams arp = new(new ClusterId("default"), protocol, new Requirements() { Pool = pool })
+			{
+				ConnectionMode = connectionMode,
+				Ports = ports ?? new Dictionary<string, int>(),
+				UsePublicIp = usePublicIp
+			};
+			return await ComputeService.TryAllocateResourceAsync(arp, CancellationToken.None);
+		}
+		
+		private Task<IAgent> CreateComputeAgentAsync(
+			string poolId = "defaultTestPool",
+			string ip = "10.0.0.1",
+			int port = 5000,
+			ComputeProtocol protocol = ComputeProtocol.Latest)
+		{
+			List<string> props = [$"{KnownPropertyNames.ComputeIp}={ip}", $"{KnownPropertyNames.ComputePort}={port}", $"{KnownPropertyNames.ComputeProtocol}={(int)protocol}"];
+			return CreateAgentAsync(new PoolId(poolId), properties: props);
 		}
 
 		private static void AssertContainsMeasurement(List<Measurement<int>> actualMeasurements, int expectedValue, string expectedResource, string expectedClusterId, string expectedPool)

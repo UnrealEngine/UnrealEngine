@@ -442,7 +442,7 @@ namespace HordeServer.Compute
 
 						using TelemetrySpan assignSpan = _tracer.StartActiveSpan("TryAssignAsync");
 
-						ComputeResource? resource = await TryAssignAsync(arp, agent, computeTask, leaseId);
+						ComputeResource? resource = await TryAssignAsync(arp, agent, computeTask, protocol, leaseId);
 						if (resource != null)
 						{
 							using TelemetrySpan addLeaseSpan = _tracer.StartActiveSpan("Adding lease");
@@ -712,7 +712,7 @@ namespace HordeServer.Compute
 			return await _agentScheduler.GetChildLeaseCountAsync(parentLeaseId.Value, cancellationToken);
 		}
 
-		private async Task<ComputeResource?> TryAssignAsync(AllocateResourceParams arp, IAgent agent, ComputeTask computeTask, LeaseId leaseId)
+		private async Task<ComputeResource?> TryAssignAsync(AllocateResourceParams arp, IAgent agent, ComputeTask computeTask, ComputeProtocol protocol, LeaseId leaseId)
 		{
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(ComputeService)}.{nameof(TryAssignAsync)}");
 
@@ -740,7 +740,7 @@ namespace HordeServer.Compute
 					ports[portId] = new ComputeResourcePort(port, port);
 				}
 
-				return new ComputeResource(ConnectionMode.Direct, agentIp, null, ports, computeTask, agent.Properties, agent.Id, agent.Version, leaseId);
+				return new ComputeResource(ConnectionMode.Direct, agentIp, null, ports, computeTask, agent.Properties, agent.Id, agent.Version, protocol, leaseId);
 			}
 			else if (arp.ConnectionMode == ConnectionMode.Tunnel && tunnelAddress != null)
 			{
@@ -752,7 +752,7 @@ namespace HordeServer.Compute
 					ports[portId] = new ComputeResourcePort(-1, port);
 				}
 
-				return new ComputeResource(ConnectionMode.Tunnel, agentIp, tunnelAddress, ports, computeTask, agent.Properties, agent.Id, agent.Version, leaseId);
+				return new ComputeResource(ConnectionMode.Tunnel, agentIp, tunnelAddress, ports, computeTask, agent.Properties, agent.Id, agent.Version, protocol, leaseId);
 			}
 			else if (arp.ConnectionMode == ConnectionMode.Relay)
 			{
@@ -783,7 +783,7 @@ namespace HordeServer.Compute
 					}
 				}
 
-				return new ComputeResource(ConnectionMode.Relay, agentIp, relayIp.ToString(), ports, computeTask, agent.Properties, agent.Id, agent.Version, leaseId);
+				return new ComputeResource(ConnectionMode.Relay, agentIp, relayIp.ToString(), ports, computeTask, agent.Properties, agent.Id, agent.Version, protocol, leaseId);
 			}
 
 			throw new Exception("Unable to resolve a suitable connection mode for compute task");
