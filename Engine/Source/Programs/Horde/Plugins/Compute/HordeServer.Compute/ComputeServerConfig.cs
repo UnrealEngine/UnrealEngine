@@ -4,13 +4,14 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using HordeServer.Agents.Fleet;
 using HordeServer.Agents.Pools;
+using HordeServer.Plugins;
 
 namespace HordeServer
 {
 	/// <summary>
 	/// Static configuration for the compute plugin
 	/// </summary>
-	public class StaticComputeConfig
+	public class ComputeServerConfig
 	{
 		/// <summary>
 		/// Whether to enable the upgrade task source.

@@ -181,7 +181,7 @@ namespace HordeServer.Compute
 		readonly AgentService _agentService;
 		readonly AgentRelayService _agentRelayService;
 		readonly IRedisService _redisService;
-		readonly IOptionsMonitor<StaticComputeConfig> _staticComputeConfig;
+		readonly IOptionsMonitor<ComputeServerConfig> _staticComputeConfig;
 		readonly IOptionsMonitor<ComputeConfig> _computeConfig;
 		readonly IClock _clock;
 		readonly Tracer _tracer;
@@ -204,7 +204,7 @@ namespace HordeServer.Compute
 			AgentService agentService,
 			AgentRelayService agentRelayService,
 			IRedisService redisService,
-			IOptionsMonitor<StaticComputeConfig> staticComputeConfig,
+			IOptionsMonitor<ComputeServerConfig> staticComputeConfig,
 			IOptionsMonitor<ComputeConfig> computeConfig,
 			IClock clock,
 			Tracer tracer,
