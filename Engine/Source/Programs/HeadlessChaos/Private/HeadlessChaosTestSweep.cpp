@@ -946,9 +946,8 @@ namespace ChaosTest
 			return Result;
 		}
 
-		FSweepResultData SweepSphere(const FTriangleMeshImplicitObject& TriangleMesh, const FVec3& SweepStart, const FVec3& SweepDirection)
+		FSweepResultData SweepSphere(const FTriangleMeshImplicitObject& TriangleMesh, const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
 		{
-			const FReal SweepLength = 100;
 			const FReal SphereRadius = 25;
 			const TSphere<FReal, 3> Sphere(FVec3::ZeroVector, SphereRadius);
 			const FRigidTransform3 StartTM(SweepStart, TRotation<FReal, 3>::Identity);
@@ -959,10 +958,10 @@ namespace ChaosTest
 			return Result;
 		}
 
-		FSweepResultData SweepSphere(FMeshInitData& InitData, const FVec3& SweepStart, const FVec3& SweepDirection)
+		FSweepResultData SweepSphere(FMeshInitData& InitData, const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
 		{
 			FTriangleMeshImplicitObject TriangleMesh(MoveTemp(InitData.TrimeshParticles), MoveTemp(InitData.Indices), MoveTemp(InitData.Materials), nullptr, nullptr, true);
-			return SweepSphere(TriangleMesh, SweepStart, SweepDirection);
+			return SweepSphere(TriangleMesh, SweepStart, SweepDirection, SweepLength);
 		}
 	};
 
@@ -1010,5 +1009,37 @@ namespace ChaosTest
 		EXPECT_VECTOR_NEAR(Result.Position, FVec3(10, 50, 0), KINDA_SMALL_NUMBER);
 		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 0, 1), KINDA_SMALL_NUMBER);
 		EXPECT_EQ(Result.FaceId, 1);
+	}
+
+	TEST_F(FTriangleMeshSweepFixture, SphereWithZeroLengthSweep_TestAllAxes_HitIsExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FTriangleMeshImplicitObject TriangleMesh(MoveTemp(InitData.TrimeshParticles), MoveTemp(InitData.Indices), MoveTemp(InitData.Materials), nullptr, nullptr, true);
+
+		// Test each cardinal axis
+		FSweepResultData Result = SweepSphere(TriangleMesh, FVec3(20, 20, 0), FVec3(-1, 0, 0), 0);
+		EXPECT_EQ(Result.bResult, true);
+
+		Result = SweepSphere(TriangleMesh, FVec3(20, 20, 0), FVec3(1, 0, 0), 0);
+		EXPECT_EQ(Result.bResult, true);
+
+		Result = SweepSphere(TriangleMesh, FVec3(20, 20, 0), FVec3(0, -1, 0), 0);
+		EXPECT_EQ(Result.bResult, true);
+
+		Result = SweepSphere(TriangleMesh, FVec3(20, 20, 0), FVec3(0, 1, 0), 0);
+		EXPECT_EQ(Result.bResult, true);
+
+		Result = SweepSphere(TriangleMesh, FVec3(20, 20, 0), FVec3(0, 0, -1), 0);
+		EXPECT_EQ(Result.bResult, true);
+
+		Result = SweepSphere(TriangleMesh, FVec3(20, 20, 0), FVec3(0, 0, 1), 0);
+		EXPECT_EQ(Result.bResult, true);
+
+		// Test the zero vector direction
+		Result = SweepSphere(TriangleMesh, FVec3(20, 20, 0), FVec3(0, 0, 0), 0);
+		EXPECT_EQ(Result.bResult, true);
+
+		Result = SweepSphere(TriangleMesh, FVec3(20, 20, 0), FVec3(0, 0, 0), 1);
+		EXPECT_EQ(Result.bResult, true);
 	}
 }

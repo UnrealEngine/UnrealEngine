@@ -1387,7 +1387,7 @@ namespace Chaos
 		T& OutTime, TVector<T, 3>& OutPosition, TVector<T, 3>& OutNormal, const T ThicknessA = 0, const TVector<T, 3>& InitialDir = TVector<T, 3>(1, 0, 0), const T ThicknessB = 0)
 	{
 		ensure(FMath::IsNearlyEqual(RayDir.SizeSquared(), (FReal)1, (FReal)UE_KINDA_SMALL_NUMBER));
-		ensure(RayLength > 0);
+		ensure(RayLength >= 0);
 		check(A.IsConvex() && B.IsConvex());
 		const TVector<T, 3> StartPoint = StartTM.GetLocation();
 		int32 VertexIndexA = INDEX_NONE;
@@ -1518,15 +1518,16 @@ namespace Chaos
 	 @OutTime The time along the ray when the objects first overlap
 	 @OutPosition The first point of impact (in A's local space) when the objects first overlap. Invalid if time of impact is 0
 	 @OutNormal The impact normal (in A's local space) when the objects first overlap. Invalid if time of impact is 0
+	 @bComputeMTD If there is an initial overlap, this will compute the output info from the overlap info.
 	 @InitialDir The first direction we use to search the CSO
 	 @return True if the geometries overlap during the sweep, False otherwise
-	 @note If A overlaps B at the start of the ray ("initial overlap" condition) then this function returns true, and sets OutTime = 0, but does not set any other output variables.
+	 @note If A overlaps B at the start of the ray ("initial overlap" condition) then this function returns true, and sets OutTime = 0, but does not set any other output variables unless bComputeMTD is true.
 	 */
 	template<typename T>
 	bool GJKRaycast2ImplSimd(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, const T& BToARotation, const T& StartPoint, const T& RayDir,
 		FRealSingle RayLength, FRealSingle& OutTime, T& OutPosition, T& OutNormal, bool bComputeMTD, const T& InitialDir)
 	{
-		ensure(RayLength > 0);
+		ensure(RayLength >= 0);
 
 		// Margin selection logic: we only need a small margin for sweeps since we only move the sweeping object
 		// to the point where it just touches.

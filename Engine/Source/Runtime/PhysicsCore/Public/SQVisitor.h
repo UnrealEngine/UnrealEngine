@@ -291,11 +291,11 @@ private:
 						WorldNormal = ActorTM.TransformVectorNoScale(LocalNormal);
 					}
 				}
-				else if (SQ == ESQType::Sweep && CurData->CurrentLength > 0 && ensure(QueryGeom))
+				else if (SQ == ESQType::Sweep && ensure(QueryGeom))
 				{
 					bHit = SweepQuery(*Geom, ActorTM, *QueryGeom, StartTM, CurData->Dir, CurData->CurrentLength, Distance, WorldPosition, WorldNormal, FaceIdx, FaceNormal, 0.f, bComputeMTD);
 				}
-				else if ((SQ == ESQType::Overlap || (SQ == ESQType::Sweep && CurData->CurrentLength == 0)) && ensure(QueryGeom))
+				else if (SQ == ESQType::Overlap && ensure(QueryGeom))
 				{
 					if (bComputeMTD)
 					{
@@ -627,21 +627,14 @@ void SweepHelper(const QueryGeomType& QueryGeom, const Chaos::ISpatialAccelerati
 	using namespace ChaosInterface;
 
 	const FAABB3 Bounds = QueryGeom.BoundingBox().TransformedAABB(StartTM);
-	const bool bSweepAsOverlap = DeltaMagnitude == 0;	//question: do we care about tiny sweeps?
 	TSQVisitor<QueryGeomType, TPayload, TSweepHit, std::is_same<TSweepHit, FSweepHit>::value> SweepVisitor(StartTM, Dir, HitBuffer, OutputFlags, QueryFilterData, QueryCallback, QueryGeom, DebugParams);
 
 	HitBuffer.IncFlushCount();
 
-	if (bSweepAsOverlap)
-	{
-		//fallback to overlap
-		SpatialAcceleration.Overlap(Bounds, SweepVisitor);
-	}
-	else
-	{
-		const FVector HalfExtents = Bounds.Extents() * 0.5f;
-		SpatialAcceleration.Sweep(Bounds.GetCenter(), Dir, DeltaMagnitude, HalfExtents, SweepVisitor);
-	}
+	// NOTE: Previously, we'd attempt to perform a sweep as an overlap if the DeltaMagnitude was 0. 
+	// This caused various discrepancies as some of the out info couldn't be computed. Instead, sweep has been updated to handle 0 length sweeps.
+	const FVector HalfExtents = Bounds.Extents() * 0.5f;
+	SpatialAcceleration.Sweep(Bounds.GetCenter(), Dir, DeltaMagnitude, HalfExtents, SweepVisitor);
 
 	HitBuffer.DecFlushCount();
 }

@@ -294,11 +294,20 @@ EConvertQueryResult ConvertQueryImpactHitImp(const UWorld* World, const THitLoca
 
 		if(pHitShape)
 		{
-			const bool bTriMesh = GetGeometryType(*pHitShape) == ECollisionShapeType::Trimesh;
+			const ECollisionShapeType GeometryType = GetGeometryType(*pHitShape);
+			const bool bTriMesh = GeometryType == ECollisionShapeType::Trimesh;
+			const bool bHeightField = GeometryType == ECollisionShapeType::Heightfield;
 			const bool bValidInternalFace = InternalFaceIndex != GetInvalidPhysicsFaceIndex();
-			if(bReturnFaceIndex && bTriMesh && bValidInternalFace)
+			if(bReturnFaceIndex && bValidInternalFace)
 			{
-				OutResult.FaceIndex = GetTriangleMeshExternalFaceIndex(*pHitShape, InternalFaceIndex);
+				if (bTriMesh)
+				{
+					OutResult.FaceIndex = GetTriangleMeshExternalFaceIndex(*pHitShape, InternalFaceIndex);
+				}
+				else if (bHeightField)
+				{
+					OutResult.FaceIndex = InternalFaceIndex;
+				}
 			}
 		}
 
@@ -409,12 +418,19 @@ EConvertQueryResult ConvertQueryImpactHitImp(const UWorld* World, const THitLoca
 
 	if(GeomType == ECollisionShapeType::Heightfield)
 	{
-		// Lookup physical material for heightfields
-		if (bReturnPhysMat && InternalFaceIndex != GetInvalidPhysicsFaceIndex() && GTActor && GTShape)
+		if (InternalFaceIndex != GetInvalidPhysicsFaceIndex())
 		{
-			if (const FPhysicsMaterial* Material = GetMaterialFromInternalFaceIndex(*GTShape, *GTActor, InternalFaceIndex))
+			// Lookup physical material for heightfields
+			if (bReturnPhysMat && GTActor && GTShape)
 			{
-				OutResult.PhysMaterial = GetUserData(*Material);
+				if (const FPhysicsMaterial* Material = GetMaterialFromInternalFaceIndex(*GTShape, *GTActor, InternalFaceIndex))
+				{
+					OutResult.PhysMaterial = GetUserData(*Material);
+				}
+			}
+			if (bReturnFaceIndex)
+			{
+				OutResult.FaceIndex = InternalFaceIndex;
 			}
 		}
 	}
@@ -559,7 +575,8 @@ static bool ConvertOverlappedShapeToImpactHit(const UWorld* World, const THitLoc
 
 	const FVector HitNormal = GetNormal(Hit);
 	const bool bFiniteNormal = !HitNormal.ContainsNaN();
-	const bool bValidNormal = (GetFlags(Hit) & EHitFlags::Normal) && bFiniteNormal;
+	const bool bHasNormal = (GetFlags(Hit) & EHitFlags::Normal) != EHitFlags::None;
+	const bool bValidNormal = bHasNormal && bFiniteNormal;
 
 	// Use MTD result if possible. We interpret the MTD vector as both the direction to move and the opposing normal.
 	if (bValidNormal)
@@ -600,7 +617,18 @@ static bool ConvertOverlappedShapeToImpactHit(const UWorld* World, const THitLoc
 		if (!bValidNormal)
 		{
 			OutResult.ImpactNormal = (StartLoc - EndLoc).GetSafeNormal();
-			ensure(OutResult.ImpactNormal.IsNormalized());
+			// Since zero-length sweeps are allowed, it is possible that we could compute a zero vector for the normal.
+			// We want to always return a valid normal, however we only want to assert if a normal is requested but not able to be computed.
+			const bool bIsNormalized = OutResult.ImpactNormal.IsNormalized();
+			if (!bIsNormalized)
+			{
+				if (bHasNormal)
+				{
+					ensureMsgf(false, TEXT("Unable to comptue valid normal from start/end when normal was requested. Start: %s, End: %s."), 
+						*StartLoc.ToString(), *EndLoc.ToString());
+				}
+				OutResult.ImpactNormal = FVector::UpVector;
+			}
 		}
 	}
 
