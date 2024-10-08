@@ -159,10 +159,16 @@ public:
 	FStateTreeIndex16 GetTransitionIndexFromId(const FGuid Id) const;
 
 	/** @return Id of the transition matching a given runtime transition index; invalid Id if transition not found. */
-	FGuid GetTransitionIdFromIndex(const FStateTreeIndex16 Index) const;	
+	FGuid GetTransitionIdFromIndex(const FStateTreeIndex16 Index) const;
 
 	/** @return Property bindings */
 	const FStateTreePropertyBindings& GetPropertyBindings() const { return PropertyBindings; }
+
+	/** @return True if there is any global tasks need ticking. */
+	bool ShouldTickGlobalTasks(bool bHasEvent) const
+	{
+		return bHasGlobalTickTasks || (bHasEvent && bHasGlobalTickTasksOnlyOnEvents);
+	}
 
 	UE_DEPRECATED(5.4, "Replaced with GetNumContextDataViews() which contains context data and external data only.")
 	int32 GetNumDataViews() const { return 0; }
@@ -245,6 +251,9 @@ private:
 	/** @return true if all the source instance data types match with the node's instance data types */
 	bool ValidateInstanceData();
 
+	/** Set StateTree's flag that can't be set when compiled. */
+	void UpdateRuntimeFlags();
+
 	bool PatchBindings();
 
 	// Data created during compilation, source data in EditorData.
@@ -303,6 +312,11 @@ private:
 	UPROPERTY()
 	FInstancedPropertyBag Parameters;
 
+	//~ Data created during linking.
+	/** List of external data required by the state tree, created during linking. */
+	UPROPERTY(Transient)
+	TArray<FStateTreeExternalDataDesc> ExternalDataDescs;
+
 	/** Number of context data, include parameters and all context data. */
 	UPROPERTY()
 	uint16 NumContextData = 0;
@@ -329,16 +343,23 @@ private:
 
 	/** True if any global task is a transition task. */
 	UPROPERTY()
-	bool bHasGlobalTransitionTasks = false;
-	
-	// Data created during linking.
-	
-	/** List of external data required by the state tree, created during linking. */
-	UPROPERTY(Transient)
-	TArray<FStateTreeExternalDataDesc> ExternalDataDescs;
+	uint8 bHasGlobalTransitionTasks : 1 = false;
+
+	/**
+	 * True if any global task has bShouldCallTick.
+	 * Not ticking implies no property copy.
+	 */
+	uint8 bHasGlobalTickTasks : 1 = false;
+
+	/**
+	 * True if any global task has bShouldCallTickOnlyOnEvents.
+	 * No effect if bHasGlobalTickTasks is true.
+	 * Not ticking implies no property copy.
+	 */
+	uint8 bHasGlobalTickTasksOnlyOnEvents : 1 = false;
 
 	/** True if the StateTree was linked successfully. */
-	bool bIsLinked = false;
+	uint8 bIsLinked : 1 = false;
 
 #if WITH_EDITORONLY_DATA
 	/** List of Struct that are out of date and waiting to be replaced with the new instance. */

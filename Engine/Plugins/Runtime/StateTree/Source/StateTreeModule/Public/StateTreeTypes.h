@@ -660,10 +660,22 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	GENERATED_BODY()
 	
 	/** @return Index to the next sibling state. */
-	uint16 GetNextSibling() const { return ChildrenEnd; }
+	uint16 GetNextSibling() const
+	{
+		return ChildrenEnd;
+	}
 
 	/** @return True if the state has any child states */
-	bool HasChildren() const { return ChildrenEnd > ChildrenBegin; }
+	bool HasChildren() const
+	{
+		return ChildrenEnd > ChildrenBegin;
+	}
+
+	/** @return True if the state has any tasks that need ticking. */
+	bool ShouldTickTasks(bool bHasEvent) const
+	{
+		return bHasTickTasks || (bHasEvent && bHasTickTasksOnlyOnEvents);
+	}
 
 	/** Description of an event required to enter the state. */
 	UPROPERTY()
@@ -725,6 +737,10 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	UPROPERTY()
 	FStateTreeIndex16 EventDataIndex = FStateTreeIndex16::Invalid;
 
+	/** Weight used to scale the normalized final utility score for this state */
+	UPROPERTY()
+	float Weight = 1.f;
+
 	/** Number of enter conditions */
 	UPROPERTY()
 	uint8 EnterConditionsNum = 0;
@@ -765,13 +781,22 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	UPROPERTY()
 	uint8 bHasStateChangeConditions : 1 = false;
 
+	/**
+	 * True if any task has bShouldCallTick.
+	 * Not ticking implies no property copy.
+	 */
+	uint8 bHasTickTasks : 1 = false;
+
+	/**
+	 * True if any task has bShouldCallTickOnlyOnEvents.
+	 * No effect if bHasGlobalTickTasks is true.
+	 * Not ticking implies no property copy.
+	 */
+	uint8 bHasTickTasksOnlyOnEvents : 1 = false;
+
 	/** Should state's required event and enter conditions be evaluated when transition leads directly to it's child. */
 	UPROPERTY()
 	uint8 bCheckPrerequisitesWhenActivatingChildDirectly : 1 = false;
-	
-	/** Weight used to scale the normalized final utility score for this state */
-	UPROPERTY()
-	float Weight = 1.f;
 
 	/** True if the state is Enabled (i.e. not explicitly marked as disabled). */
 	UPROPERTY()

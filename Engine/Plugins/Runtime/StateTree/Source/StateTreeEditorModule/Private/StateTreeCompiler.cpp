@@ -565,7 +565,6 @@ bool FStateTreeCompiler::CreateGlobalTasks()
 	}
 	StateTree->GlobalTasksBegin = uint16(GlobalTasksBegin);
 
-	StateTree->bHasGlobalTransitionTasks = false;
 	for (FStateTreeEditorNode& TaskNode : EditorData->GlobalTasks)
 	{
 		// Silently ignore empty nodes.
@@ -581,10 +580,6 @@ bool FStateTreeCompiler::CreateGlobalTasks()
 			bSucceeded = false;
 			continue;
 		}
-		
-		const FStateTreeTaskBase& LastAddedTask = Nodes.Last().Get<FStateTreeTaskBase>();
-		
-		StateTree->bHasGlobalTransitionTasks |= LastAddedTask.bShouldAffectTransitions;
 	}
 	
 	const int32 GlobalTasksNum = Nodes.Num() - GlobalTasksBegin;
@@ -756,7 +751,6 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 			Tasks = TArrayView<FStateTreeEditorNode>(&State->SingleTask, 1);
 		}
 		
-		bool bStateHasTransitionTasks = false;
 		bool bCreateTaskSucceeded = true;
 		for (FStateTreeEditorNode& TaskNode : Tasks)
 		{
@@ -773,13 +767,7 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 				bCreateTaskSucceeded = false;
 				continue;
 			}
-
-			const FStateTreeTaskBase& LastAddedTask = Nodes.Last().Get<FStateTreeTaskBase>();
-			
-			bStateHasTransitionTasks |= LastAddedTask.bShouldAffectTransitions;
 		}
-
-		CompactState.bHasTransitionTasks = bStateHasTransitionTasks;
 
 		if (!bCreateTaskSucceeded)
 		{

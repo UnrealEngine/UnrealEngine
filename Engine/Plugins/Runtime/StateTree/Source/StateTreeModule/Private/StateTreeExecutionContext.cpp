@@ -2168,58 +2168,65 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickEvaluatorsAndGlobalTasks(con
 				bool bShouldTickTasks = true;
 				const bool bHasEvents = EventQueue && EventQueue->HasEvents();
 
-				for (int32 TaskIndex = CurrentStateTree->GlobalTasksBegin; TaskIndex < (CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum); TaskIndex++)
+				if (CurrentStateTree->ShouldTickGlobalTasks(bHasEvents))
 				{
-					const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-					const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
-					FNodeInstanceDataScope DataScope(*this, Task.InstanceDataHandle, TaskInstanceView);
-
-					// Ignore disabled task
-					if (Task.bTaskEnabled == false)
+					bool bTaskTicked = false;
+					for (int32 TaskIndex = CurrentStateTree->GlobalTasksBegin; TaskIndex < (CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum); TaskIndex++)
 					{
-						STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'Tick' for disabled Task: '%s'"), UE::StateTree::DebugIndentSize, TEXT(""), *Task.Name.ToString());
-						continue;
-					}
+						const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
+						const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
+						FNodeInstanceDataScope DataScope(*this, Task.InstanceDataHandle, TaskInstanceView);
 
-					const bool bNeedsTick = bShouldTickTasks && (Task.bShouldCallTick || (bHasEvents && Task.bShouldCallTickOnlyOnEvents));
-					STATETREE_LOG(VeryVerbose, TEXT("  Tick: '%s' %s"), *Task.Name.ToString(), !bNeedsTick ? TEXT("[not ticked]") : TEXT(""));
-					if (!bNeedsTick)
-					{
-						continue;
-					}
+						// Ignore disabled task
+						if (Task.bTaskEnabled == false)
+						{
+							STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'Tick' for disabled Task: '%s'"), UE::StateTree::DebugIndentSize, TEXT(""), *Task.Name.ToString());
+							continue;
+						}
 
-					// Copy bound properties.
-					// Only copy properties when the task is actually ticked, and copy properties at tick is requested.
-					if (Task.BindingsBatch.IsValid() && Task.bShouldCopyBoundPropertiesOnTick)
-					{
-						CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskInstanceView, Task.BindingsBatch);
-					}
+						const bool bNeedsTick = bShouldTickTasks && (Task.bShouldCallTick || (bHasEvents && Task.bShouldCallTickOnlyOnEvents));
+						STATETREE_LOG(VeryVerbose, TEXT("  Tick: '%s' %s"), *Task.Name.ToString(), !bNeedsTick ? TEXT("[not ticked]") : TEXT(""));
+						if (!bNeedsTick)
+						{
+							continue;
+						}
 
-					//STATETREE_TRACE_TASK_EVENT(TaskIndex, TaskDataView, EStateTreeTraceEventType::OnTickingTask, EStateTreeRunStatus::Running);
-					UE_STATETREE_DEBUG_TASK_TICK(this, CurrentStateTree, TaskIndex);
+						// Copy bound properties.
+						// Only copy properties when the task is actually ticked, and copy properties at tick is requested.
+						if (Task.BindingsBatch.IsValid() && Task.bShouldCopyBoundPropertiesOnTick)
+						{
+							CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskInstanceView, Task.BindingsBatch);
+						}
 
-					EStateTreeRunStatus TaskResult = EStateTreeRunStatus::Unset;
-					{
-						QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_Tick);
-						CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Task_Tick);
+						//STATETREE_TRACE_TASK_EVENT(TaskIndex, TaskDataView, EStateTreeTraceEventType::OnTickingTask, EStateTreeRunStatus::Running);
+						UE_STATETREE_DEBUG_TASK_TICK(this, CurrentStateTree, TaskIndex);
 
-						TaskResult = Task.Tick(*this, DeltaTime);
-					}
+						EStateTreeRunStatus TaskResult = EStateTreeRunStatus::Unset;
+						{
+							QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_Tick);
+							CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Task_Tick);
 
-					STATETREE_TRACE_TASK_EVENT(TaskIndex, TaskInstanceView,
-						TaskResult != EStateTreeRunStatus::Running ? EStateTreeTraceEventType::OnTaskCompleted : EStateTreeTraceEventType::OnTicked,
-						TaskResult);
+							TaskResult = Task.Tick(*this, DeltaTime);
+							bTaskTicked = true;
+						}
 
-					// If a global task succeeds or fails, it will stop the whole tree.
-					if (TaskResult != EStateTreeRunStatus::Running)
-					{
-						Result = TaskResult;
-					}
+						STATETREE_TRACE_TASK_EVENT(TaskIndex, TaskInstanceView,
+							TaskResult != EStateTreeRunStatus::Running ? EStateTreeTraceEventType::OnTaskCompleted : EStateTreeTraceEventType::OnTicked,
+							TaskResult);
+
+						// If a global task succeeds or fails, it will stop the whole tree.
+						if (TaskResult != EStateTreeRunStatus::Running)
+						{
+							Result = TaskResult;
+						}
 						
-					if (TaskResult == EStateTreeRunStatus::Failed)
-					{
-						bShouldTickTasks = false;
+						if (TaskResult == EStateTreeRunStatus::Failed)
+						{
+							bShouldTickTasks = false;
+						}
 					}
+
+					ensureMsgf(bTaskTicked, TEXT("ShouldTickGlobalTasks is true but no tasks were tick for the StateTree `%s`."), *CurrentStateTree->GetPathName());
 				}
 			}
 		}
@@ -2641,76 +2648,84 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 
 			STATETREE_CLOG(State.TasksNum > 0, VeryVerbose, TEXT("%*sState '%s'"), Index*UE::StateTree::DebugIndentSize, TEXT(""), *DebugGetStatePath(Exec.ActiveFrames, &CurrentFrame, Index));
 
-			if (State.Type == EStateTreeStateType::Linked
-				|| State.Type == EStateTreeStateType::LinkedAsset)
+			if (State.ShouldTickTasks(bHasEvents))
 			{
-				if (State.ParameterDataHandle.IsValid()
-					&& State.ParameterBindingsBatch.IsValid())
+				bool bTaskTicked = false;
+
+				if (State.Type == EStateTreeStateType::Linked || State.Type == EStateTreeStateType::LinkedAsset)
 				{
-					const FStateTreeDataView StateParamsDataView = GetDataView(CurrentParentFrame, CurrentFrame, State.ParameterDataHandle);
-					CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, StateParamsDataView, State.ParameterBindingsBatch);
-				}
-			}
+					// Linked and LinkedAsset are considered to always tick because the set data that can be used in transitions.
+					bTaskTicked = true;
 
-			// Update Tasks data and tick if possible (ie. if no task has yet failed and so bShouldTickTasks is true)
-			for (int32 TaskIndex = State.TasksBegin; TaskIndex < (State.TasksBegin + State.TasksNum); TaskIndex++)
-			{
-				const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-				const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
-				FNodeInstanceDataScope DataScope(*this, Task.InstanceDataHandle, TaskInstanceView);
-
-				// Ignore disabled task
-				if (Task.bTaskEnabled == false)
-				{
-					STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'Tick' for disabled Task: '%s'"), UE::StateTree::DebugIndentSize, TEXT(""), *Task.Name.ToString());
-					continue;
-				}
-
-				const bool bNeedsTick = bShouldTickTasks && (Task.bShouldCallTick || (bHasEvents && Task.bShouldCallTickOnlyOnEvents));
-				STATETREE_LOG(VeryVerbose, TEXT("%*s  Tick: '%s' %s"), Index*UE::StateTree::DebugIndentSize, TEXT(""), *Task.Name.ToString(), !bNeedsTick ? TEXT("[not ticked]") : TEXT(""));
-				if (!bNeedsTick)
-				{
-					continue;
-				}
-				
-				// Copy bound properties.
-				// Only copy properties when the task is actually ticked, and copy properties at tick is requested.
-				if (Task.BindingsBatch.IsValid() && Task.bShouldCopyBoundPropertiesOnTick)
-				{
-					CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskInstanceView, Task.BindingsBatch);
-				}
-
-				//STATETREE_TRACE_TASK_EVENT(TaskIndex, TaskDataView, EStateTreeTraceEventType::OnTickingTask, EStateTreeRunStatus::Running);
-				UE_STATETREE_DEBUG_TASK_TICK(this, CurrentStateTree, TaskIndex);
-
-				EStateTreeRunStatus TaskResult = EStateTreeRunStatus::Unset;
-				{
-					QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_Tick);
-					CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Task_Tick);
-
-					TaskResult = Task.Tick(*this, DeltaTime);
-				}
-
-				STATETREE_TRACE_TASK_EVENT(TaskIndex, TaskInstanceView,
-					TaskResult != EStateTreeRunStatus::Running ? EStateTreeTraceEventType::OnTaskCompleted : EStateTreeTraceEventType::OnTicked,
-					TaskResult);
-				
-				// TODO: Add more control over which states can control the failed/succeeded result.
-				if (TaskResult != EStateTreeRunStatus::Running)
-				{
-					// Store the first state that completed, will be used to decide where to trigger transitions.
-					if (!Exec.CompletedStateHandle.IsValid())
+					if (State.ParameterDataHandle.IsValid() && State.ParameterBindingsBatch.IsValid())
 					{
-						Exec.CompletedFrameIndex = FStateTreeIndex16(FrameIndex);
-						Exec.CompletedStateHandle = CurrentHandle;
+						const FStateTreeDataView StateParamsDataView = GetDataView(CurrentParentFrame, CurrentFrame, State.ParameterDataHandle);
+						CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, StateParamsDataView, State.ParameterBindingsBatch);
 					}
-					Result = TaskResult;
 				}
-				
-				if (TaskResult == EStateTreeRunStatus::Failed)
+
+				// Update Tasks data and tick if possible (ie. if no task has yet failed and so bShouldTickTasks is true)
+				for (int32 TaskIndex = State.TasksBegin; TaskIndex < (State.TasksBegin + State.TasksNum); TaskIndex++)
 				{
-					bShouldTickTasks = false;
+					const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
+					const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
+					FNodeInstanceDataScope DataScope(*this, Task.InstanceDataHandle, TaskInstanceView);
+
+					// Ignore disabled task
+					if (Task.bTaskEnabled == false)
+					{
+						STATETREE_LOG(VeryVerbose, TEXT("%*sSkipped 'Tick' for disabled Task: '%s'"), UE::StateTree::DebugIndentSize, TEXT(""), *Task.Name.ToString());
+						continue;
+					}
+
+					const bool bNeedsTick = bShouldTickTasks && (Task.bShouldCallTick || (bHasEvents && Task.bShouldCallTickOnlyOnEvents));
+					STATETREE_LOG(VeryVerbose, TEXT("%*s  Tick: '%s' %s"), Index*UE::StateTree::DebugIndentSize, TEXT(""), *Task.Name.ToString(), !bNeedsTick ? TEXT("[not ticked]") : TEXT(""));
+					if (!bNeedsTick)
+					{
+						continue;
+					}
+				
+					// Copy bound properties.
+					// Only copy properties when the task is actually ticked, and copy properties at tick is requested.
+					if (Task.BindingsBatch.IsValid() && Task.bShouldCopyBoundPropertiesOnTick)
+					{
+						CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskInstanceView, Task.BindingsBatch);
+					}
+
+					//STATETREE_TRACE_TASK_EVENT(TaskIndex, TaskDataView, EStateTreeTraceEventType::OnTickingTask, EStateTreeRunStatus::Running);
+					UE_STATETREE_DEBUG_TASK_TICK(this, CurrentStateTree, TaskIndex);
+
+					EStateTreeRunStatus TaskResult = EStateTreeRunStatus::Unset;
+					{
+						QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_Tick);
+						CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Task_Tick);
+
+						TaskResult = Task.Tick(*this, DeltaTime);
+						bTaskTicked = true;
+					}
+
+					STATETREE_TRACE_TASK_EVENT(TaskIndex, TaskInstanceView,
+						TaskResult != EStateTreeRunStatus::Running ? EStateTreeTraceEventType::OnTaskCompleted : EStateTreeTraceEventType::OnTicked,
+						TaskResult);
+				
+					// TODO: Add more control over which states can control the failed/succeeded result.
+					if (TaskResult != EStateTreeRunStatus::Running)
+					{
+						// Store the first state that completed, will be used to decide where to trigger transitions.
+						if (!Exec.CompletedStateHandle.IsValid())
+						{
+							Exec.CompletedFrameIndex = FStateTreeIndex16(FrameIndex);
+							Exec.CompletedStateHandle = CurrentHandle;
+						}
+						Result = TaskResult;
+					}
+				
+					if (TaskResult == EStateTreeRunStatus::Failed)
+					{
+						bShouldTickTasks = false;
+					}
 				}
+				ensureMsgf(bTaskTicked, TEXT("ShouldTickTasks is true but no tasks were tick for State: '%s' inside theStateTree %s."), *State.Name.ToString(), *CurrentStateTree->GetPathName());
 			}
 			NumTotalTasks += State.TasksNum;
 		}
@@ -3179,14 +3194,17 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 				// Transition tasks.
 				if (State.bHasTransitionTasks)
 				{
+					bool bAdded = false;
 					for (int32 TaskIndex = (State.TasksBegin + State.TasksNum) - 1; TaskIndex >= State.TasksBegin; TaskIndex--)
 					{
 						const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-						if (Task.bShouldAffectTransitions)
+						if (Task.bShouldAffectTransitions && Task.bTaskEnabled)
 						{
 							TransitionHandlers.Emplace((uint8)FrameIndex, StateHandle, FStateTreeIndex16(TaskIndex), Task.TransitionHandlingPriority);
+							bAdded = true;
 						}
 					}
+					ensureMsgf(bAdded, TEXT("bHasTransitionTasks is set but not task were added for the State: '%s' inside theStateTree %s"), *State.Name.ToString(), *CurrentStateTree->GetPathName());
 				}
 				
 				// Regular transitions on state
@@ -3201,15 +3219,18 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 				// Global transition tasks.
 				if (CurrentFrame.StateTree->bHasGlobalTransitionTasks)
 				{
+					bool bAdded = false;
 					for (int32 TaskIndex = (CurrentStateTree->GlobalTasksBegin + CurrentStateTree->GlobalTasksNum) - 1; TaskIndex >= CurrentFrame.StateTree->GlobalTasksBegin; TaskIndex--)
 					{
 						const FStateTreeTaskBase& Task = CurrentStateTree->Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
-						if (Task.bShouldAffectTransitions)
+						if (Task.bShouldAffectTransitions && Task.bTaskEnabled)
 						{
 							TransitionHandlers.Emplace((uint8)FrameIndex, FStateTreeStateHandle(), FStateTreeIndex16(TaskIndex), Task.TransitionHandlingPriority);
+							bAdded = true;
 						}
 					}
-				}				
+					ensureMsgf(bAdded, TEXT("bHasGlobalTransitionTasks is set but not task were added for the StateTree `%s`"), *CurrentStateTree->GetPathName());
+				}
 			}
 		}
 

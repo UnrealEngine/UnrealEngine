@@ -637,6 +637,8 @@ bool UStateTree::Link()
 		}
 	}
 
+	UpdateRuntimeFlags();
+
 	if (!DefaultInstanceData.AreAllInstancesValid())
 	{
 		UE_LOG(LogStateTree, Error, TEXT("%s: State Tree asset was not properly loaded (missing instance data). See log for loading failures, or recompile the StateTree asset."), *GetFullName());
@@ -664,6 +666,51 @@ bool UStateTree::Link()
 	bIsLinked = true;
 	
 	return true;
+}
+
+void UStateTree::UpdateRuntimeFlags()
+{
+	// Set the tick flags at runtime instead of compilation.
+	//This is to support hotfix (when we only modify cpp code).
+
+	for (FCompactStateTreeState& State : States)
+	{
+		// Update the state task flags.
+		
+		// Tick Linked and LinkedAsset because they CopyBatchOnActiveInstances when they tick. That info might be important when doing transaction.
+		const bool bShouldTickByDefault = (State.Type == EStateTreeStateType::Linked || State.Type == EStateTreeStateType::LinkedAsset);
+		State.bHasTickTasks = bShouldTickByDefault;
+		State.bHasTickTasksOnlyOnEvents = bShouldTickByDefault;
+		State.bHasTransitionTasks = false;
+
+		for (int32 TaskIndex = State.TasksBegin; TaskIndex < (State.TasksBegin + State.TasksNum); ++TaskIndex)
+		{
+			const FStateTreeTaskBase& Task = Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
+			if (Task.bTaskEnabled)
+			{
+				State.bHasTickTasks |= Task.bShouldCallTick;
+				State.bHasTickTasksOnlyOnEvents |= Task.bShouldCallTickOnlyOnEvents;
+				State.bHasTransitionTasks |= Task.bShouldAffectTransitions;
+			}
+		}
+	}
+
+	// Update the global task flags.
+	{
+		bHasGlobalTickTasks = false;
+		bHasGlobalTickTasksOnlyOnEvents = false;
+		bHasGlobalTransitionTasks = false;
+		for (int32 TaskIndex = GlobalTasksBegin; TaskIndex < (GlobalTasksBegin + GlobalTasksNum); ++TaskIndex)
+		{
+			const FStateTreeTaskBase& Task = Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
+			if (Task.bTaskEnabled)
+			{
+				bHasGlobalTickTasks |= Task.bShouldCallTick;
+				bHasGlobalTickTasksOnlyOnEvents |= Task.bShouldCallTickOnlyOnEvents;
+				bHasGlobalTransitionTasks |= Task.bShouldAffectTransitions;
+			}
+		}
+	}
 }
 
 bool UStateTree::PatchBindings()
