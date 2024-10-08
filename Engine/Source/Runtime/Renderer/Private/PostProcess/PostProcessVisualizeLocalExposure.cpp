@@ -12,9 +12,10 @@ TAutoConsoleVariable<int> CVarLocalExposureVisualizeDebugMode(
 	0,
 	TEXT("When enabling Show->Visualize->Local Exposure is enabled, this flag controls which mode to use.\n")
 	TEXT("    0: Local Exposure\n")
-	TEXT("    1: Base Luminance\n")
-	TEXT("    2: Detail Luminance\n")
-	TEXT("    3: Valid Bilateral Grid Lookup\n"),
+	TEXT("    1: Thresholds\n")
+	TEXT("    2: Base Luminance\n")
+	TEXT("    3: Detail Luminance\n")
+	TEXT("    4: Valid Bilateral Grid Lookup\n"),
 	ECVF_RenderThreadSafe);
 
 class FVisualizeLocalExposurePS : public FGlobalShader
@@ -31,6 +32,7 @@ public:
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, HDRSceneColorTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColorTexture)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, LumBilateralGrid)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BlurredLogLum)
@@ -81,6 +83,7 @@ FScreenPassTexture AddVisualizeLocalExposurePass(FRDGBuilder& GraphBuilder, cons
 	PassParameters->Input = GetScreenPassTextureViewportParameters(InputViewport);
 	PassParameters->Output = GetScreenPassTextureViewportParameters(OutputViewport);
 	PassParameters->HDRSceneColorTexture = Inputs.HDRSceneColor.Texture;
+	PassParameters->SceneColorTexture = Inputs.SceneColor.Texture;
 	PassParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(Inputs.EyeAdaptationBuffer);
 	PassParameters->LumBilateralGrid = Inputs.LumBilateralGridTexture;
 	PassParameters->BlurredLogLum = Inputs.BlurredLumTexture;
