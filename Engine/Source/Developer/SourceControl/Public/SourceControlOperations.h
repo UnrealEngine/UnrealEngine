@@ -1146,7 +1146,7 @@ public:
 class FDownloadFile : public FSourceControlOperationBase
 {
 public:
-	enum class EVerbosity
+	enum class UE_DEPRECATED(5.6, "Enum has been removed, call FSourceControlOperationBase::SetEnableErrorLogging directly instead") EVerbosity
 	{
 		/** No logging when the command is run. */
 		None,
@@ -1156,23 +1156,19 @@ public:
 
 	/** 
 	 * This version of FDownloadFile will download the files and keep them in memory,
-	 * which can then be accessed by calling ::GetFileData. Full logging verbosity
-	 * will be used.
+	 * which can then be accessed by calling ::GetFileData.
 	 */
 	FDownloadFile() = default;
 
-	/**
-	 * This version of FDownloadFile will download the files and keep them in memory,
-	 * which can then be accessed by calling ::GetFileData.
-	 */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FDownloadFile(EVerbosity InVerbosity)
-		: Verbosity(InVerbosity)
 	{
 		if (InVerbosity == EVerbosity::None)
 		{
 			SetEnableErrorLogging(false);
 		}
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// ISourceControlOperation interface
 	virtual FName GetName() const override
@@ -1192,8 +1188,13 @@ public:
 		return true;
 	}
 	
-	/** This version of FDownloadFile will download the files to the given target directory */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Enum has been removed, use the overload without InVerbosity instead")
 	SOURCECONTROL_API FDownloadFile(FStringView InTargetDirectory, EVerbosity InVerbosity);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** This version of FDownloadFile will download the files to the given target directory */
+	SOURCECONTROL_API FDownloadFile(FStringView InTargetDirectory);
 
 	/**
 	 * Returns the directory that the files will (or have) been downloaded to. This path
@@ -1234,8 +1235,6 @@ public:
 	}
 
 private:
-
-	EVerbosity Verbosity = EVerbosity::Full;
 
 	FString TargetDirectory;
 	TMap<FString, FSharedBuffer> FileDataMap;
