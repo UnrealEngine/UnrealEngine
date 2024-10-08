@@ -54,7 +54,7 @@ public:
 	 * The following header is expected at the first line of the CSV file: curve_name, frame_number, value
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting|Animation|Rig Mapper")
-	static bool ConvertCsvToAnimSequenceNew(const FFilePath& InputFile, const FFilePath& NewAssetPath, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FFrameRate& FrameRate);
+	static UAnimSequence* ConvertCsvToAnimSequenceNew(const FFilePath& InputFile, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FFrameRate& FrameRate, const FDirectoryPath& NewAssetPath, const FName NewAssetName);
 
 	/**
 	 * Import a CSV file to the given control rig section, remapping it using the given definitions
@@ -71,7 +71,7 @@ public:
 	 * Control Rig transform/vector2d/float channels are currently supported
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting|Animation|Rig Mapper")
-	static bool ConvertCsvToControlRigSectionNew(const FFilePath& InputFile, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FFilePath& NewAssetPath, const FFrameRate& FrameRate, const TSubclassOf<UControlRig>& ControlRigClass);
+	static UMovieSceneControlRigParameterSection* ConvertCsvToControlRigSectionNew(const FFilePath& InputFile, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FFrameRate& FrameRate, const TSubclassOf<UControlRig>& ControlRigClass, const FDirectoryPath& NewAssetPath, const FName NewAssetName);
 
 	/**
 	 * Remap an anim sequence to another existing one, remapping it using the given definitions
@@ -84,7 +84,7 @@ public:
 	 * Remap an anim sequence to a new one, remapping it using the given definitions
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting|Animation|Rig Mapper")
-	static bool ConvertAnimSequenceNew(const UAnimSequence* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions);
+	static UAnimSequence* ConvertAnimSequenceNew(const UAnimSequence* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FDirectoryPath& NewAssetPath, const FName NewAssetName);
 
 	/**
 	 * Export a CSV file from an anim sequence, remapping it using the given definitions
@@ -105,7 +105,7 @@ public:
 	 * Control Rig transform/vector2d/float channels are currently supported
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting|Animation|Rig Mapper")
-	static bool ConvertAnimSequenceToControlRigSectionNew(const UAnimSequence* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const TSubclassOf<UControlRig>& ControlRigClass);
+	static UMovieSceneControlRigParameterSection* ConvertAnimSequenceToControlRigSectionNew(const UAnimSequence* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const TSubclassOf<UControlRig>& ControlRigClass, const FDirectoryPath& NewAssetPath, const FName NewAssetName);
 
 	/**
 	 * Convert a Control Rig section to another existing one, remapping it using the given definitions
@@ -120,7 +120,7 @@ public:
 	 * Control Rig transform/vector2d/float channels are currently supported
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting|Animation|Rig Mapper")
-	static bool ConvertControlRigSectionNew(const UMovieSceneControlRigParameterSection* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const TSubclassOf<UControlRig>& ControlRigClass);
+	static UMovieSceneControlRigParameterSection* ConvertControlRigSectionNew(const UMovieSceneControlRigParameterSection* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const TSubclassOf<UControlRig>& ControlRigClass, const FDirectoryPath& NewAssetPath, const FName NewAssetName);
 
 	/**
 	 * Export a CSV file from a Control Rig Section, remapping it using the given definitions
@@ -139,7 +139,7 @@ public:
 	 * Convert a Control Rig section to a new AnimSequence asset, remapping it using the given definitions
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting|Animation|Rig Mapper")
-	static bool ConvertControlRigSectionToAnimSequenceNew(const UMovieSceneControlRigParameterSection* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions);
+	static bool ConvertControlRigSectionToAnimSequenceNew(const UMovieSceneControlRigParameterSection* Source, USkeletalMesh* TargetMesh, const TArray<URigMapperDefinition*>& Definitions, const FDirectoryPath& NewAssetPath, const FName NewAssetName);
 	
 	UFUNCTION(BlueprintCallable, Category = "Editor Scripting|Animation|Rig Mapper")
 	static ULevelSequence* GetSequenceFromSection(const UMovieSceneControlRigParameterSection* Section);
