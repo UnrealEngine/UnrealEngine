@@ -37,51 +37,39 @@
  * API definitions
  */
 ///
-/// @mainpage Native Runtime API Reference
+/// @mainpage Native Runtime Application Programming Interface Reference
 ///
 /// @section introduction Introduction
-/// The NVIDIA GFN Runtime SDK provides a set of interfaces to allow game developers and game
-/// publishers to interact with parts of the NVIDIA GeForce NOW ecosystem. Integration is provided
-/// by various means, from native C interfaces to RESTful Web API calls, depending on the feature
-/// of the SDK.
-///
-/// @image html ecosystem.png
-///
-/// This document provides details of how to integrate the native APIs of GFN Runtime SDK features
-/// into your application and its developer and deployment processes.
+/// The NVIDIA GFN Runtime SDK provides an Application Programming Interface (API)
+/// to allow game and application developers to interact with parts of the NVIDIA
+/// GeForce NOW ecosystem. Overall integration is provided by various interfaces,
+/// from the native C interfaces described in this documentation, to RESTful
+/// endpoint calls, depending on the feature of the SDK. 
+/// 
+/// This documenation focuses solely on the native C interfaces, and provides the
+/// specifications of each of the native APIs of GFN Runtime SDK, as well as the
+/// requires to use the APIs. For example usage, refer to the Quick Start 
+/// documentation and the sample applications provided in the ./samples folder.
 ///
 /// @section overview Overview
 ///
-/// The GFN Runtime SDK provides a dynamic library with API exports as defined in this document,
-/// which is distributed with and loaded by the game/application that utilizes the APIs. The loading
-/// of this library should be done in a way that validates the authenticity of the binary via checking
-/// for a valid digital signature, and that signature is from NVIDIA Corporation.
+/// The GFN Runtime SDK provides a dynamic library with API exports as defined in
+/// this document, which is distributed with and loaded by the game/application that
+/// utilizes the APIs. The loading of this library should be done in a way that
+/// validates the authenticity of the binary. For example, on Windows, checking for
+/// a valid digital signature, and that signature is from NVIDIA Corporation.
 ///
-/// The behavior of the APIs depends on the environment the application is running in; either on a
-/// client/user system or in the GeForce NOW (GFN) cloud environment. Each API defines which of the
-/// environments it is designed to run in.
+/// The behavior of the APIs depends on the environment the application is running in;
+/// either on a client/user system or in the GeForce NOW (GFN) cloud environment. Each
+/// API defines which of the environments it is designed to run in. Some of the APIs
+/// can execute in only one of the environments; either the local client or GFN cloud
+/// environment. These APIs will return a well-defined error code "gfnCallWrongEnvironment"
+/// to denote when call was not applicable to the execution environment.
 ///
-/// On client systems, this library checks for the presence of the GeForce NOW (GFN) client
-/// installation when any of the gfnStartStream API variants is called. If the client is not present,
-/// then the library will initiate a download and installation of the latest GFN client, presenting UI
-/// to the user for the download and installation process. If the GFN client is present, but out of date,
-/// then a similar download and install process to update the client will take place before the
-/// streaming session will start.
-///
-/// Once the GFN client is installed, all API actions are deferred to the GFN client. This design allows
-/// the dynamic library to stay as thin as possible in the application, and provides backward and forward
-/// compatibility to new GFN client packages.
-///
-/// Many of the APIs are no-ops depending on the environment they apply to only to either local client or
-/// GFN cloud environments. In those cases, API calls will return a well-defined error code to denote the
-/// call was not applicable to the environment.
-///
-/// Some of the APIs are used solely for authentication purposes in Account Linking and
-/// Single Sign-On scenarios. For more information about NVIDIA's Account Linking and Single Sign-On
-/// model, please refer to the SDK-GFN-ACCOUNT-LINKING-SSO-GUIDE.pdf document in the /doc folder.
-///
-/// For additional high-level overview, please refer to the SDK primer available as part of the
-/// documentation section of the SDK's repository.
+/// For additional high-level overview, please refer to the SDK primer available as
+/// part of the documentation section of the SDK's repository. For references on 
+/// correct API calls for the most common of integration scenarios, please prefer to
+/// the SDK Quick Start Guide.
 ///
 /// @section keyconcepts Key Concepts
 ///
@@ -96,8 +84,6 @@
 /// cases, the methods return a GfnRuntimeError result, which can be used by the
 /// application to check for errors. In addition, some methods are asynchronous
 /// by nature, but provide synchronous variants when possible.
-///
-/// @image html sequence.png
 ///
 /// @section apiReference API Reference
 /// @subsection general_section General / Common methods
@@ -129,6 +115,12 @@
 /// C        | @ref gfnIsRunningInCloudSecure
 ///
 /// @copydoc gfnIsRunningInCloudSecure
+///
+/// Language | API
+/// -------- | -------------------------------------
+/// C        | @ref gfnCloudCheck
+///
+/// @copydoc gfnCloudCheck
 ///
 /// Language | API
 /// -------- | -------------------------------------
@@ -294,6 +286,12 @@
 /// C        | @ref gfnRegisterMessageCallback
 ///
 /// @copydoc gfnRegisterMessageCallback
+///
+/// Language | API
+/// -------- | -------------------------------------
+/// C        | @ref gfnOpenURLOnClient
+///
+/// @copydoc gfnOpenURLOnClient
 
 #ifndef GFN_SDK_RUNTIME_CAPI_H
 #define GFN_SDK_RUNTIME_CAPI_H
@@ -312,7 +310,7 @@
         // Constants/Enums
         // ============================================================================================
 
-        /** @brief Returned by callbacks the application registers with the Geforce NOW Runtime SDK, or passes
+        /** @brief Returned by callbacks the application registers with the GeForce NOW Runtime SDK, or passes
          *  in to asynchronous SDK calls.
          */
         typedef enum GfnApplicationCallbackResult
@@ -335,7 +333,7 @@
         /// @brief Output response when streaming has started
         typedef struct StartStreamResponse
         {
-            bool downloaded; ///< True if Geforce NOW client components were downloaded from the release site.
+            bool downloaded; ///< True if GeForce NOW client components were downloaded from the release site.
         } StartStreamResponse;
 
         /// @brief Callback function signation for notifications on status of starting a streaming session.
@@ -489,15 +487,29 @@
             bool sessionRTXEnabled;                  ///< Defines if RTX support is enabled for the session
         } GfnSessionInfo;
 
+         /// @brief Challenge data passed in to @ref gfnCloudCheck API
+        typedef struct GfnCloudCheckChallenge
+        {
+            const char* nonce;      ///< A pointer to randomly generated data to be used as the payload of the challenge message. If set to nullptr GFN SDK will generate a random challenge on its own.
+            unsigned int nonceSize; ///< The size of the data pointed to by nonce. It is recommended that nonce is at least 16 byte (128 bit) long.
+        } GfnCloudCheckChallenge;
+
+        /// @brief Response data received in the @ref gfnCloudCheck API
+        typedef struct GfnCloudCheckResponse
+        {
+            const char* attestationData;        ///< If the cloud check is successful, the attestationData is cryptographically signed message containing the same nonce that was provided in the challenge; otherwise, this field is set to nullptr.
+            unsigned int attestationDataSize;   ///< The size of the attestationData field in case it is not empty; zero otherwise
+        } GfnCloudCheckResponse;
+
         // ============================================================================================
         // Callback signatures
         // ============================================================================================
 
         // Callbacks that client code should implement and register via the appropriate callback
         // registration function (listed as part of the C API below).
-        /// @brief Callback function for notification when a game should exit. Register via gfnRegisterExitCallback API.
+        /// @brief Callback function for notification when a game should exit due to session shutdown request. Register via gfnRegisterExitCallback API.
         typedef GfnApplicationCallbackResult(GFN_CALLBACK *ExitCallbackSig)(void* pUserContext);
-        /// @brief Callback function for notification when a game should pause. Register via gfnRegisterPauseCallback API.
+        /// @brief Callback function for notification when a game should pause due to user changing focus from the session. Register via gfnRegisterPauseCallback API.
         typedef GfnApplicationCallbackResult(GFN_CALLBACK *PauseCallbackSig)(void* pUserContext);
         /// @brief Callback function for notification when a game is being installed to allow for installation actions. Register via gfnRegisterInstallCallback API.
         typedef GfnApplicationCallbackResult(GFN_CALLBACK *InstallCallbackSig)(const TitleInstallationInformation* pInfo, void* pUserContext);
@@ -512,7 +524,7 @@
         typedef GfnApplicationCallbackResult(GFN_CALLBACK* ClientInfoCallbackSig)(GfnClientInfoUpdateData* pUpdate, const void* pUserContext);
         /// @brief Callback function for notifications on network status changes. Register via gfnRegisterNetworkStatusCallback API.
         typedef GfnApplicationCallbackResult(GFN_CALLBACK* NetworkStatusCallbackSig)(GfnNetworkStatusUpdateData* pUpdate, const void* pUserContext);
-        /// @brief Callback function for notifications when an application recieves a custom message.
+        /// @brief Callback function for notifications when an application receives a custom message.
         typedef GfnApplicationCallbackResult(GFN_CALLBACK* MessageCallbackSig)(const GfnString* pStrData, void* pUserContext);
 
         // ============================================================================================
@@ -528,11 +540,14 @@
 
         /// @par Description
         /// Should be called at application startup and prior to any other GFN Runtime API methods.
-        /// The SDK features which become available as a result of initializing the Geforce NOW
+        /// The SDK features which become available as a result of initializing the GeForce NOW
         /// SDK are dependent on the type of environment in which the SDK operates (client or cloud).
         ///
         /// @par Environment
         /// Cloud and Client
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Call as soon as possible during application startup.
@@ -555,32 +570,43 @@
         /// @par Environment
         /// Cloud and Client
         ///
+        /// @par Platform
+        /// Windows, Linux
+        ///
         /// @par Usage
         /// Call during application shutdown or when GFN Runtime API methods are no longer needed.
         NVGFNSDK_EXPORT void NVGFNSDKApi gfnShutdownRuntimeSdk();
         /// @}
 
         /// @defgroup callbacks Client Callback Registration
-        /// Callback registration functions to receieve various messages / requests from the SDK.
+        /// Callback registration functions to receive various messages / requests from the SDK.
         /// Register only after calling gfnInitializeRuntimeSdk().
         /// @{
 
         ///
         /// @par Description
-        /// Register an application function to call when Geforce NOW needs to exit the game.
+        /// Register an application function with GeForce NOW that is called when the user has requested
+        /// to end the GeForce NOW session to allow the application to perform exit operations during
+        /// session shutdown.
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
-        /// Register an application function to call when Geforce NOW needs to exit the game.
+        /// Register an application function that is called when GeForce NOW will end the current session.
+        /// Note: This callback function allows an application to respond to a user's request to end a session,
+        /// for example, to perform a clean exit of the application. The application is given 5 seconds to 
+        /// perform activities and return from the callback function before session shutdown activities continue.
         ///
-        /// @param exitCallback             - Function pointer to application code to call when Geforce NOW
+        /// @param exitCallback             - Function pointer to application code to call when GeForce NOW
         ///                                   needs to exit the game.
         /// @param pUserContext             - Pointer to user context, which will be passed unmodified to the
         ///                                   registered callback. Can be NULL.
         ///
-        /// @retval gfnSuccess              - On success, when running in a Geforce NOW environment
+        /// @retval gfnSuccess              - On success, when running in a GeForce NOW environment
         /// @retval gfnInternalError        - If callback could not be registered
         /// @retval gfnInvalidParameter     - If exitCallback function pointer is NULL.
         /// @retval gfnCallWrongEnvironment - If callback could not be registered since this function
@@ -589,22 +615,27 @@
 
         ///
         /// @par Description
-        /// Register an application callback with Geforce NOW to be called when Geforce NOW
+        /// Register an application callback with GeForce NOW to be called when GeForce NOW
         /// needs to pause the game on the user's behalf. For Multiplayer games, it is
         /// recommended that this is implemented similar to a client disconnect.
         ///
         /// @par Environment
         /// Cloud
         ///
+        /// @par Platform
+        /// Windows, Linux
+        /// 
         /// @par Usage
-        /// Register an application function to call when Geforce NOW needs to pause the game.
+        /// Register an application function to call when GeForce NOW needs to pause the game.
+        /// Note: Callback should return as soon as the game process is paused. 
+        /// Resuming should occur when the user interacts with the game UI.
         ///
         /// @param pauseCallback            - Function pointer to application code to call when
-        ///                                   Geforce NOW needs to pause the game
+        ///                                   GeForce NOW needs to pause the game
         /// @param pUserContext             - Pointer to user context, which will be passed unmodified to the
         ///                                   registered callback. Can be NULL.
         ///
-        /// @retval gfnSuccess              - On success, when running in a Geforce NOW environment
+        /// @retval gfnSuccess              - On success, when running in a GeForce NOW environment
         /// @retval gfnInternalError        - If callback could not be registered
         /// @retval gfnInvalidParameter     - If pauseCallback function pointer is NULL.
         /// @retval gfnCallWrongEnvironment - If callback could not be registered since this function
@@ -613,23 +644,26 @@
 
         ///
         /// @par Description
-        /// Register an application callback with Geforce NOW to be called after a successful call to
+        /// Register an application callback with GeForce NOW to be called after a successful call to
         /// @ref gfnSetupTitle. Typically, the callback would handle any additional installation steps that
-        /// are necessary after Geforce NOW performs its own setup for a given title.
+        /// are necessary after GeForce NOW performs its own setup for a given title.
         ///
         /// @par Environment
         /// Cloud
         ///
+        /// @par Platform
+        /// Windows, Linux
+        /// 
         /// @par Usage
         /// Register a function to call after a successful call to gfnSetupTitle.
         ///
         /// @param installCallback            - Function pointer to application code to call after
-        ///                                     Geforce NOW successfully performs its own title setup.
+        ///                                     GeForce NOW successfully performs its own title setup.
         /// @param pUserContext               - Pointer to user context, which will be passed unmodified to the
         ///                                     registered callback. Can be NULL.
         ///
-        /// @retval gfnSuccess                - On success, when running in a Geforce NOW environment
-        /// @retval gfnInternalError        - If callback could not be registered
+        /// @retval gfnSuccess                - On success, when running in a GeForce NOW environment
+        /// @retval gfnInternalError          - If callback could not be registered
         /// @retval gfnInvalidParameter       - If installCallback function pointer is NULL.
         /// @retval gfnCallWrongEnvironment   - If callback could not be registered since this function
         ///                                   was called outside of a cloud execution environment
@@ -642,12 +676,15 @@
         ///
         /// @par Environment
         /// Client
+        /// 
+        /// @par Platform
+        /// Windows
         ///
         /// @par Usage
         /// Register a function to call when stream status changes on the user's client PC
         ///
         /// @param streamStatusCallback         - Function pointer to application code to call after
-        ///                                       the Geforce NOW streamer changes state
+        ///                                       the GeForce NOW streamer changes state
         /// @param pUserContext                 - Pointer to user context, which will be passed unmodified to the
         ///                                       registered callback. Can be NULL.
         ///
@@ -659,102 +696,140 @@
 
         ///
         /// @par Description
-        /// Register an application callback with GFN to be called when GFN needs the application
+        /// Register an application callback with GeForce NOW to be called when GeForce NOW needs the application
         /// to save user progress. It is recommended that this be implemented as an autosave if
         /// such a feature is supported by your application.
         ///
+        /// @par Environment
+        /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
+        /// 
         /// @par Usage
-        /// Register an application function to call when GFN needs the application to save
+        /// Register an application function to call when GeForce NOW needs the application to save game or user data.
+        /// The callback function should trigger the save of game state and return when completed.
         ///
-        /// @param saveCallback                 - Function pointer to application code to call when GFN needs
-        ///                                       the application to save
+        /// @param saveCallback                 - Function pointer to application code to call when GeForce NOW needs
+        ///                                       the application to save user data
         /// @param pUserContext                 - Pointer to user context, which will be passed unmodified to the
         ///                                       callback specified. Can be NULL.
         ///
-        /// @retval gfnSuccess                  - On success when running in a GFN environment
+        /// @retval gfnSuccess                  - On success when running in a GeForce NOW environment
         /// @retval gfnInternalError            - If callback was not registered
         NVGFNSDK_EXPORT GfnRuntimeError NVGFNSDKApi gfnRegisterSaveCallback(SaveCallbackSig saveCallback, void* pUserContext);
         /// @}
 
         ///
         /// @par Description
-        /// Register an application callback with GFN to be called when a GFN user has connected to the game seat
+        /// Register an application callback with GeForce NOW to be called when a GeForce NOW user has connected to the game seat
+        /// to start a streaming session. This callback is used as part of the Pre-warm feature. 
         ///
+        /// @par Environment
+        /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
+        /// 
         /// @par Usage
-        /// Register an application function to call when a GFN user has connected to the game seat
+        /// Register an application function to call when a GeForce NOW user has connected to the game seat to allow the game to load
+        /// user-specific data and start game play for the user. Callback should return once loading is complete and user
+        /// can interact with the game.
+        /// Note: The callback function is given 30 second to complete and call @ref GfnAppReady. If this time elapses, before the 
+        /// function is called, the session will begin streaming frames to the user even if the game is still loading user data.
         ///
         /// @param sessionInitCallback          - Function pointer to application code to call when GFN is
         ///                                       ready for the application to finalize loading
         /// @param pUserContext                 - Pointer to user context, which will be passed unmodified to the
         ///                                       callback specified. Can be NULL.
         ///
-        /// @retval gfnSuccess                  - On success when running in a GFN environment
+        /// @retval gfnSuccess                  - On success when running in a GeForce NOW environment
         /// @retval gfnInvalidParameter         - If callback was NULL
-        /// @retval gfnCloudLibraryNotFound     - If the on-seat dll was not present (Usually due to not running on a seat)
-        /// @retval gfnAPINotFound              - If the API was not found in the GFN SDK Library
+        /// @retval gfnAPINotInit               - SDK was not initialized
+        /// @retval gfnAPINotFound              - If the API was not found in the GeForce NOW SDK Library
         /// @retval gfnCallWrongEnvironment     - If the on-seat dll detected that it was not on a game seat
         NVGFNSDK_EXPORT GfnRuntimeError NVGFNSDKApi gfnRegisterSessionInitCallback(SessionInitCallbackSig sessionInitCallback, void* pUserContext);
         /// @}
 
         ///
         /// @par Description
-        /// Register an application callback with GFN to be called when a message is sent to the application.
+        /// Register an application callback with GeForce NOW to be called when a message is sent to the application via the
+        /// SendMessage feature as part of GeForce NOW's support for two-way communication between client application and
+        /// the game application running in the game seat.
         ///
+        /// @par Environment
+        /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
+        /// 
         /// @par Usage
-        /// Provide a callback function that will be called when a message is sent to the application.
+        /// Provide a callback function that will be called when a message is sent to the application from the SendMessage feature.
         ///
         /// @param messageCallback              - Function pointer to application code to call when a message
-        ///                                       has been recieved.
+        ///                                       has been received.
         /// @param pUserContext                 - Pointer to user context, which will be passed unmodified to the
         ///                                       callback specified. Can be NULL.
         ///
         /// @retval gfnSuccess                  - On success when running in a GFN environment
         /// @retval gfnInvalidParameter         - If callback was NULL
-        /// @retval gfnCloudLibraryNotFound     - If the on-seat dll was not present (Usually due to not running on a seat)
-        /// @retval gfnAPINotFound              - If the API was not found in the GFN SDK Library
+        /// @retval gfnAPINotInit               - SDK was not initialized
+        /// @retval gfnAPINotFound              - If the API was not found in the GeForce NOW SDK Library
         /// @retval gfnCallWrongEnvironment     - If the on-seat dll detected that it was not on a game seat
         NVGFNSDK_EXPORT GfnRuntimeError NVGFNSDKApi gfnRegisterMessageCallback(MessageCallbackSig messageCallback, void* pUserContext);
         ///
         /// @par Description
-        /// Register an application callback with GFN to be called when certain client info that is part of @ref GetClientInfo API changes
+        /// Register an application callback with GeForce NOW to be called when certain client info that is part of @ref gfnGetClientInfo API changes
         ///
+        /// @par Environment
+        /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
+        /// 
         /// @par Usage
-        /// Register an application function to call when a the client information from the GFN user's client system has changed
+        /// Register an application function to call when a the client information from the GeForce NOW user's client system has changed
         ///
         /// @param clientInfoCallback           - Function pointer to application code to call when client information has changed
         /// @param pUserContext                 - Pointer to user context, which will be passed unmodified to the
         ///                                       callback specified. Can be NULL.
         ///
-        /// @retval gfnSuccess                  - On success when running in a GFN environment
+        /// @retval gfnSuccess                  - On success when running in a GeForce NOW environment
         /// @retval gfnInvalidParameter         - If callback was NULL
-        /// @retval gfnCloudLibraryNotFound     - If the on-seat dll was not present (Usually due to not running on a seat)
-        /// @retval gfnAPINotFound              - If the API was not found in the GFN SDK Library
+        /// @retval gfnAPINotInit               - SDK was not initialized
+        /// @retval gfnAPINotFound              - If the API was not found in the GeForce NOW SDK Library
         /// @retval gfnCallWrongEnvironment     - If the on-seat dll detected that it was not on a game seat
         NVGFNSDK_EXPORT GfnRuntimeError NVGFNSDKApi gfnRegisterClientInfoCallback(ClientInfoCallbackSig clientInfoCallback, void* pUserContext);
         /// @}
 
         ///
         /// @par Description
-        /// Register an application callback with GFN to be called when client latency changes
+        /// Register an application callback with GeForce NOW to be called when client latency changes
         ///
+        /// @par Environment
+        /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
+        /// 
         /// @par Usage
-        /// Register an application function to call when a the network latency from the GFN user's client system has changed
+        /// Register an application function to call when a the network latency from the GeForce NOW user's client system has changed
         ///
         /// @param networkStatusCallback        - Function pointer to application code to call when network latency has changed
         /// @param updateRateMs                 - The targeted rate at which callbacks should occur
         /// @param pUserContext                 - Pointer to user context, which will be passed unmodified to the
         ///                                       callback specified. Can be NULL.
         ///
-        /// @retval gfnSuccess                  - On success when running in a GFN environment
+        /// @retval gfnSuccess                  - On success when running in a GeForce NOW environment
         /// @retval gfnInvalidParameter         - If callback was NULL
-        /// @retval gfnCloudLibraryNotFound     - If the on-seat dll was not present (Usually due to not running on a seat)
+        /// @retval gfnAPINotInit               - SDK was not initialized
         /// @retval gfnAPINotFound              - If the API was not found in the GFN SDK Library
         /// @retval gfnCallWrongEnvironment     - If the on-seat dll detected that it was not on a game seat
         NVGFNSDK_EXPORT GfnRuntimeError NVGFNSDKApi gfnRegisterNetworkStatusCallback(NetworkStatusCallbackSig networkStatusCallback, unsigned int updateRateMs, void* pUserContext);
         /// @}
 
         // ============================================================================================
-        // Application -> Geforce NOW SDK communication
+        // Application -> GeForce NOW SDK communication
         // The application should call these methods at the appropriate locations.
         /// @defgroup launcher Launcher Application Methods
         /// The functions is this section are called from a launcher in either the appropriate
@@ -768,6 +843,9 @@
         ///
         /// @par Environment
         /// Cloud and Client
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Use to quickly determine whether to enable / disable any low-value GFN cloud environment
@@ -781,9 +859,9 @@
         /// For that purpose, use @ref gfnIsRunningInCloudSecure.
         ///
         /// @retval true                        - Application is running on a GFN game seat virtual machine
-        ///                                     in the Geforce NOW cloud.
-        /// @retval false                       - Application is not running in the Geforce NOW cloud or in a
-        ///                                     Geforce NOW test environment. This value will also be returned if
+        ///                                     in the GeForce NOW cloud.
+        /// @retval false                       - Application is not running in the GeForce NOW cloud or in a
+        ///                                     GeForce NOW test environment. This value will also be returned if
         ///                                     called before gfnInitializeRuntimeSdk().
         ///
         NVGFNSDK_EXPORT bool NVGFNSDKApi gfnIsRunningInCloud();
@@ -795,6 +873,9 @@
         ///
         /// @par Environment
         /// Cloud and Client
+        /// 
+        /// @par Platform
+        /// Windows
         ///
         /// @par Usage
         /// Call from an NVIDIA-approved process to securely determine whether running in GFN cloud, and use the
@@ -818,10 +899,43 @@
 
         ///
         /// @par Description
+        /// Determines if calling application is running in GFN environment or not. It also provides a 
+        /// cryptographically signed response if requested, which can be verified either locally or via 3rd party backend.
+        /// Refer to the Cloud Check API Guide on how to validate attestation data in response.
+        ///
+        /// @par Environment
+        /// Cloud and Client
+        /// 
+        /// @par Platform
+        /// Windows
+        ///
+        /// @par Usage
+        /// This API can be used from any execution context - privileged or not. 
+        ///
+        /// @param challenge                 - Optional input parameter, that can be used to pass in nonce data.
+        ///                                    If a non-null challenge is passed in, then the response parameter is mandatory.
+        /// 
+        /// @param response                  - Optional output parameter, that receives the signed attestation response from the API.
+        /// 
+        /// @param isCloudEnvironment        - Optional output parameter, that receives true value if the caller is in the GFN environment.
+        ///
+        /// @retval gfnSuccess               - On success indicates cloud check was performed successfully.
+        /// @retval gfnInvalidParameter      - NULL pointer passed in response parameter when challenge parameter is nonzero.
+        /// @retval gfnNotAuthorized         - Indicates the application is either not properly onboarded (missing allow - list),
+        ///                                    or the application attempted to perform cloud check in an unsafe environment (patched game seat).
+        /// @retval gfnBackendError          - Indicates the API could not communicate with the GFN backend services to confirm it is running in GFN environment.
+        /// @retval gfnThrottled             - API call was throttled for exceeding limit
+        NVGFNSDK_EXPORT GfnRuntimeError gfnCloudCheck(const GfnCloudCheckChallenge* challenge, GfnCloudCheckResponse* response, bool* isCloudEnvironment);
+
+        ///
+        /// @par Description
         /// Determines if a specific title is available to launch in current streaming session
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Use to determine if a title is available to be streamed from the active GFN cloud instance,
@@ -841,6 +955,9 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Use to retrieve a list of all titles available to launch in the current streaming session,
@@ -859,25 +976,28 @@
 
         ///
         /// @par Description
-        /// Notifies Geforce NOW that an application should be readied for launch. Geforce NOW
+        /// Notifies GeForce NOW that an application should be readied for launch. GeForce NOW
         /// will make the build files associated with the application available at the path
         /// returned in the SetupTitleResult struct passed in to the ConfirmTitleSetup callback
-        /// provided by the caller. Additionally, Geforce NOW will set all necessary settings to
-        /// optimize for the Geforce NOW cloud environment, and download any associated user data,
+        /// provided by the caller. Additionally, GeForce NOW will set all necessary settings to
+        /// optimize for the GeForce NOW cloud environment, and download any associated user data,
         /// including save files.
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
-        /// Use to prepare an application for launch on Geforce NOW, and block on the result.
+        /// Use to prepare an application for launch on GeForce NOW, and block on the result.
         ///
         /// @param pchPlatformAppId - Identifier of the requested application to setup
         ///
         /// @retval gfnSuccess               - On success
         /// @retval gfnInvalidParameter      - NULL pointer passed in
         /// @retval gfnCallWrongEnvironment  - If called in a client environment
-        /// @retval gfnSetupTitleFailure     - The Geforce NOW SDK failed to set up the title
+        /// @retval gfnSetupTitleFailure     - The GeForce NOW SDK failed to set up the title
         /// @return Otherwise, appropriate error code
         NVGFNSDK_EXPORT GfnRuntimeError NVGFNSDKApi gfnSetupTitle(const char* pchPlatformAppId);
 
@@ -890,6 +1010,9 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Use to notify GFN that your application has exited.
@@ -905,7 +1028,7 @@
 
         ///
         /// @par Description
-        /// Since applications running under Geforce NOW run in the Geforce NOW data centers,
+        /// Since applications running under GeForce NOW run in the GeForce NOW data centers,
         /// any IP queries made by the Application will return IPs associated
         /// with the data center, not the user's external client IP, as seen by Internet queries.
         /// This SDK call allows the application to obtain the user's client IP in the IPv4 format
@@ -914,6 +1037,9 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Call this during application start or from the platform client in
@@ -941,6 +1067,9 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Call this during application start or from the platform client in
@@ -964,6 +1093,9 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Call this during application start or from the platform client in order to get
@@ -984,6 +1116,9 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Call this during application start or from the platform client in order to get
@@ -1011,6 +1146,9 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Call this from a streaming session to find out more information about the session, such
@@ -1037,6 +1175,9 @@
         ///
         /// @par Environment
         /// Client
+        /// 
+        /// @par Platform
+        /// Windows
         ///
         /// @par Usage
         /// Use to start a streaming session.
@@ -1053,6 +1194,9 @@
         ///
         /// @par Environment
         /// Client
+        /// 
+        /// @par Platform
+        /// Windows
         ///
         /// @par Usage
         /// Use to start a streaming session.
@@ -1074,6 +1218,9 @@
         ///
         /// @par Environment
         /// Client
+        /// 
+        /// @par Platform
+        /// Windows
         ///
         /// @par Usage
         /// Use to request the streaming session be stopped
@@ -1091,6 +1238,9 @@
         ///
         /// @par Environment
         /// Client
+        /// 
+        /// @par Platform
+        /// Windows
         ///
         /// @par Usage
         /// Use to request the streaming session be stopped
@@ -1107,11 +1257,14 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Use during cloud session to retrieve partner data based in during session initialization.
         ///
-        /// @param ppchPartnerData          - Populated with the partner data, if found
+        /// @param ppchPartnerData          - Populated with the partner data in string form if found
         ///                                   Call @ref gfnFree to release the memory when done with data
         ///
         /// @retval gfnSuccess              - Partner data successfully retrieved from session data
@@ -1129,11 +1282,14 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Use during cloud session to retrieve secure partner data
         ///
-        /// @param ppchPartnerSecureData     - Populated with the secure partner data, if found
+        /// @param ppchPartnerSecureData     - Populated with the secure partner data in string form if found
         ///                                    Call @ref gfnFree to release the memory when done.
         ///
         /// @retval gfnSuccess               - Secure partner data successfully retrieved from session data
@@ -1152,6 +1308,9 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Use to release memory after a call to a memory-allocated function and you are finished with the data.
@@ -1171,6 +1330,9 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Use to notify GFN that your application is ready to be displayed.
@@ -1188,6 +1350,9 @@
         ///
         /// @par Environment
         /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Use to invoke special events on the client from the GFN cloud environment
@@ -1199,7 +1364,9 @@
         /// @retval gfnSuccess              - Call was successful
         /// @retval gfnInputExpected        - Expected zone to have a value
         /// @retval gfnComError             - There was SDK internal communication error
-        /// @retval gfnInitFailure          - SDK was not initialized
+        /// @retval gfnCallWrongEnvironment - If called in a client environment
+        /// @retval gfnAPINotInit           - SDK was not initialized
+        /// @retval gfnAPINotFound          - The API was not found in the GeForce NOW SDK Library
         /// @retval gfnInvalidParameter     - Invalid parameters provided
         /// @retval gfnThrottled            - API call was throttled for exceeding limit
         /// @retval gfnUnhandledException   - API ran into an unhandled error and caught an exception before it returned to client code
@@ -1214,22 +1381,54 @@
         ///
         /// @par Environment
         /// Cloud or Client
+        /// 
+        /// @par Platform
+        /// Windows, Linux
         ///
         /// @par Usage
         /// Use to communicate between cloud applications and streaming clients.
         ///
         /// @param pchMessage - Character string
-        /// @param length     - Length of pchMessage in characters
+        /// @param length     - Length of pchMessage in characters, which cannot exceed 8K in length
         ///
         /// @retval gfnSuccess              - Call was successful
         /// @retval gfnComError             - There was SDK internal communication error
-        /// @retval gfnInitFailure          - SDK was not initialized
-        /// @retval gfnInvalidParameter     - Invalid parameters provided
-        /// @retval gfnThrottled            - API call was throttled for exceeding limit
+        /// @retval gfnAPINotInit           - SDK was not initialized
+        /// @retval gfnAPINotFound          - The API was not found in the GeForce NOW SDK Library
+        /// @retval gfnInvalidParameter     - Invalid parameters provided, or message exceeded allowed length
+        /// @retval gfnThrottled            - API call was throttled for exceeding limit of 30 messages per second
         /// @retval gfnUnhandledException   - API ran into an unhandled error and caught an exception before it returned to client code
-        /// @retval gfnCloudLibraryNotFound - GFN SDK cloud-side library could not be found
         /// @return Otherwise, appropriate error code
         NVGFNSDK_EXPORT GfnRuntimeError gfnSendMessage(const char* pchMessage, unsigned int length);
+
+        ///
+        /// @par Description
+        /// Requests the client application to open a URL in their local web browser.
+        /// 
+        /// These requests are fire-and-forget.
+        /// 
+        /// Usage of this API is limited to  5 URL requests every second, with no more than 25 URL requests per minute.
+        ///
+        /// @par Environment
+        /// Cloud
+        /// 
+        /// @par Platform
+        /// Windows, Linux
+        ///
+        /// @par Usage
+        /// Use to request that the client application open a URL link in their local web browser.
+        ///
+        /// @param pchUrl - A URL which should be opened on the client's local browser.
+        ///
+        /// @retval gfnSuccess              - Call was successful
+        /// @retval gfnAPINotInit           - SDK was not initialized
+        /// @retval gfnAPINotFound          - The API was not found in the GeForce NOW SDK Library
+        /// @retval gfnCallWrongEnvironment - API was called outside of a cloud execution environment
+        /// @retval gfnInvalidParameter     - Invalid pointer provided, or message exceeded allowed length
+        /// @retval gfnThrottled            - API call was throttled for exceeding limit of 5 messages per second or 25 total per session
+        /// @retval gfnInternalError        - API ran into an internal error
+        /// @return Otherwise, appropriate error code
+        NVGFNSDK_EXPORT GfnRuntimeError gfnOpenURLOnClient(const char* pchUrl);
 
         /// @}
 #ifdef __cplusplus

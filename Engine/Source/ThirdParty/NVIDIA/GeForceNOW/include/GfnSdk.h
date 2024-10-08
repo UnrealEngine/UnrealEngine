@@ -69,7 +69,7 @@
 
 #ifndef __cplusplus
 /// @brief Simple aliasing for bool support
-typedef char bool;
+#include <stdbool.h>
 /// @brief Simple aliasing for Boolean false
 #define false 0
 /// @brief Simple aliasing for Boolean true
@@ -80,28 +80,28 @@ typedef char bool;
 #define NVGFNSDK_VERSION_MAJOR 2
 
 /// @brief GFN SDK Minor Version
-#define NVGFNSDK_VERSION_MINOR 0
+#define NVGFNSDK_VERSION_MINOR 4
 
 /// @brief GFN SDK Version
-#define NVGFNSDK_VERSION_SHORT 2.0
+#define NVGFNSDK_VERSION_SHORT 2.4
 
 /// @brief GFN SDK Patch Version
 #define NVGFNSDK_VERSION_PATCH 0
 
 /// @brief GFN SDK Build Version
-#define NVGFNSDK_VERSION_BUILD 33103756
+#define NVGFNSDK_VERSION_BUILD 34856604
 
 /// @brief GFN SDK Version
-#define NVGFNSDK_VERSION_LONG 2.0.0.33103756
+#define NVGFNSDK_VERSION_LONG 2.4.0.34856604
 
 /// @brief GFN SDK Version string
-#define NVGFNSDK_VERSION_STR   "2.0.0.33103756"
-#define NVGFNSDK_VERSION_STR_PROD "2.0.0"
+#define NVGFNSDK_VERSION_STR   "2.4.0.34856604"
+#define NVGFNSDK_VERSION_STR_PROD "2.4.0"
 
 /// @brief GFN SDK Build CL
-#define NVGFNSDK_VERSION_BUILDCL 33103756
-#define NVGFNSDK_VERSION_BUILDH 3310
-#define NVGFNSDK_VERSION_BUILDL 3756
+#define NVGFNSDK_VERSION_BUILDCL 34856604
+#define NVGFNSDK_VERSION_BUILDH 3485
+#define NVGFNSDK_VERSION_BUILDL 6604
 
 
 #ifdef __cplusplus
@@ -146,8 +146,61 @@ typedef char bool;
             gfnBinarySignatureInvalid = -26, ///< An attempt to load a binary failed because the digital signature was found to be invalid
             gfnCloudLibraryNotFound = -27, ///< Necessary GFN cloud-based SDK library cannot be found
             gfnClientLibraryNotFound = -28, ///< Necessary GFN client-based SDK library cannot be found
-            gfnNoData = -29 ///< Requested data is empty or doesn't exist
+            gfnNoData = -29, ///< Requested data is empty or doesn't exist
+            gfnNotAuthorized = -30, ///<API Call failed because it was called from unauthorized process
+            gfnBackendError = -31 ///<Failed to communicate with the GFN backend service
         } GfnError;
+
+        ///
+        /// @par Description
+        /// GfnRuntimeError error description function
+        ///
+        /// @par Usage
+        /// Use to determine provide a text description to an GfnError value
+        ///
+        /// @param error - GfnError type value
+        ///
+        /// @retval string literal of text associated to the error
+        static inline char const * GfnErrorToString(GfnError err)
+        {
+            switch (err)
+            {
+            case gfnSuccess: return "Success";
+            case gfnInitSuccessClientOnly: return "SDK initialization successful, but only client-side functionality available";
+            case gfnInitSuccessCloudOnly: return "SDK initialization successful, but only cloud-side functionality available";
+            case gfnInitFailure: return "SDK initialization failure";
+            case gfnDllNotPresent: return "DLL Not Present";
+            case gfnComError: return "Com Error";
+            case gfnLibraryCallFailure: return "Error Calling Library Function";
+            case gfnIncompatibleVersion: return "Incompatible Version";
+            case gfnUnableToAllocateMemory: return "Unable To Allocate Memory";
+            case gfnInvalidParameter: return "Invalid Parameter";
+            case gfnInternalError: return "Internal Error";
+            case gfnUnsupportedAPICall: return "Unsupported API Call";
+            case gfnInvalidToken: return "Invalid Token";
+            case gfnTimedOut: return "Timed Out";
+            case gfnClientDownloadFailed: return "GFN Client download failed";
+            case gfnCallWrongEnvironment: return "GFN SDK API called in wrong environment";
+            case gfnWebApiFailed: return "NVIDIA Web API returned invalid data";
+            case gfnStreamFailure: return "GFN Streamer hit a failure while starting a stream";
+            case gfnAPINotFound: return "GFN SDK API not found";
+            case gfnAPINotInit: return "GFN SDK API not initialized";
+            case gfnStreamStopFailure: return "GFN SDK failed to stop active streaming session";
+            case gfnUnhandledException: return "Unhandled exception";
+            case gfnIPCFailure: return "Inter-process Communication failure";
+            case gfnCanceled: return "GFN SDK action was canceled";
+            case gfnElevationRequired: return "GFN SDK API requires process elevation";
+            case gfnThrottled: return "GFN SDK API cannot be called in rapid succession";
+            case gfnInputExpected: return "Input parameter expected to have data";
+            case gfnBinarySignatureInvalid: return "Attemped to load a binary with invalid digital signature";
+            case gfnClientLibraryNotFound: return "GFN SDK API client library not found";
+            case gfnCloudLibraryNotFound: return "GFN SDK API cloud library not found";
+            case gfnNoData: return "Requested data is empty or does not exist";
+            case gfnNotAuthorized: return "API Call failed because it was called from unauthorized process";
+            case gfnBackendError: return "Failed to communicate with the GFN backend service";
+            default: return "Unknown Error";
+            }
+        }
 
         ///
         /// @par Description
@@ -160,7 +213,7 @@ typedef char bool;
         ///
         /// @retval true - GfnRuntimeError value indicates success
         /// @retval false - GfnRuntimeError value indicates failure
-        inline bool GFNSDK_SUCCEEDED(GfnError code)
+        static inline bool GFNSDK_SUCCEEDED(GfnError code)
         {
             return code >= 0;
         }
@@ -176,7 +229,7 @@ typedef char bool;
         ///
         /// @retval true - GfnRuntimeError value indicates failure
         /// @retval false - GfnRuntimeError value indicates success
-        inline bool GFNSDK_FAILED(GfnError code)
+        static inline bool GFNSDK_FAILED(GfnError code)
         {
             return code < 0;
         }
@@ -253,8 +306,8 @@ typedef char bool;
         /// @brief struct to reference a string with length data
         typedef struct GfnString
         {
-            const char* pchString;
-            unsigned int length;
+            const char* pchString; ///< char pointer to string
+            unsigned int length;   ///< length of string
         } GfnString;
 
         typedef struct GfnResolutionInfo
