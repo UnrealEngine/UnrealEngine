@@ -6,13 +6,14 @@ using EpicGames.Horde;
 using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Storage.Nodes;
 using EpicGames.Perforce;
+using HordeServer.Plugins;
 
 namespace HordeServer
 {
 	/// <summary>
 	/// Static configuration for the build plugin
 	/// </summary>
-	public class StaticBuildConfig
+	public class BuildServerConfig
 	{
 		/// <summary>
 		/// Perforce connections for use by the Horde server (not agents)
