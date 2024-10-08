@@ -214,6 +214,11 @@ namespace HordeServer
 #pragma warning restore ASP0000 // Do not call 'IServiceCollection.BuildServiceProvider' in 'ConfigureServices'
 		}
 
+		internal static void InitializePluginsForTests()
+		{
+			s_pluginCollection ??= CreatePluginCollection(new ConfigurationBuilder().Build());
+		}
+
 		static IPluginCollection CreatePluginCollection(IConfiguration configuration)
 		{
 			Dictionary<string, PluginServerConfig> pluginConfigs = new Dictionary<string, PluginServerConfig>(StringComparer.OrdinalIgnoreCase);
