@@ -139,16 +139,6 @@ UOpenColorIOColorTransform::UOpenColorIOColorTransform(const FObjectInitializer&
 {
 }
 
-bool UOpenColorIOColorTransform::Initialize(const FString& InSourceColorSpace, const FString& InDestinationColorSpace, const TMap<FString, FString>& /*InContextKeyValues*/)
-{
-	return Initialize(InSourceColorSpace, InDestinationColorSpace);
-}
-
-bool UOpenColorIOColorTransform::Initialize(const FString& InSourceColorSpace, const FString& InDisplay, const FString& InView, EOpenColorIOViewTransformDirection InDirection, const TMap<FString, FString>& /*InContextKeyValues*/)
-{
-	return Initialize(InSourceColorSpace, InDisplay, InView, InDirection);
-}
-
 void UOpenColorIOColorTransform::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);

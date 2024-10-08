@@ -455,17 +455,6 @@ public:
 
 	const FString& GetFriendlyName()	const { return FriendlyName; }
 
-	UE_DEPRECATED(5.4, "SetupResource with EOpenColorIOWorkingColorSpaceTransform deprecated.")
-	void SetupResource(
-		ERHIFeatureLevel::Type InFeatureLevel,
-		const FString& InShaderCodeHash,
-		const FString& InShadercode,
-		const FString& InRawConfigHash,
-		const FString& InFriendlyName,
-		const FName& InAssetPath,
-		EOpenColorIOWorkingColorSpaceTransform InWorkingColorSpaceTransformType
-	);
-
 	void SetupResource(
 		ERHIFeatureLevel::Type InFeatureLevel,
 		const FString& InShaderCodeHash,
@@ -508,8 +497,6 @@ public:
 	
 	bool IsSame(const FOpenColorIOShaderMapId& InId) const;
 
-	UE_DEPRECATED(5.4, "GetWorkingColorSpaceTransformType is deprecated.")
-	EOpenColorIOWorkingColorSpaceTransform GetWorkingColorSpaceTransformType() const { return EOpenColorIOWorkingColorSpaceTransform::None; }
 protected:
 #if WITH_EDITOR
 	/**

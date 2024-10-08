@@ -34,35 +34,12 @@ public:
 	virtual ~UOpenColorIOColorTransform() {};
 
 public:
-	UE_DEPRECATED(5.4, "This method is deprecated, please use Initialize without the context argument.")
-	bool Initialize(const FString& InSourceColorSpace, const FString& InDestinationColorSpace, const TMap<FString, FString>& InContextKeyValues);
-	UE_DEPRECATED(5.4, "This method is deprecated, please use Initialize without the context argument.")
-	bool Initialize(const FString& InSourceColorSpace, const FString& InDisplay, const FString& InView, EOpenColorIOViewTransformDirection InDirection, const TMap<FString, FString>& InContextKeyValues);
 
 	/** Initialize resources for color space transform. */
 	bool Initialize(const FString& InSourceColorSpace, const FString& InDestinationColorSpace);
 	
 	/** Initialize resources for display-view transform. */
 	bool Initialize(const FString& InSourceColorSpace, const FString& InDisplay, const FString& InView, EOpenColorIOViewTransformDirection InDirection);
-
-	/**
-	 * Cache resource shaders for rendering.
-	 * If a matching shader map is not found in memory or the DDC, a new one will be compiled.
-	 */
-	UE_DEPRECATED_FORGAME(5.4, "Do not use. Will be made private in 5.5")
-	void CacheResourceShadersForRendering(bool bRegenerateId = false);
-	
-	UE_DEPRECATED_FORGAME(5.4, "Do not use. Will be made private in 5.5")
-	void CacheShadersForResources(EShaderPlatform InShaderPlatform, FOpenColorIOTransformResource* InResourcesToCache, bool bApplyCompletedShaderMapForRendering, bool bIsCooking, const ITargetPlatform* TargetPlatform = nullptr);
-
-	/**
-	 * Returns the desired resources required to apply this transform during rendering.
-	 */
-	UE_DEPRECATED(5.4, "This method is deprecated.")
-	bool GetRenderResources(ERHIFeatureLevel::Type InFeatureLevel, FOpenColorIOTransformResource*& OutShaderResource, TSortedMap<int32, FTextureResource*>& OutTextureResources) const
-	{
-		return false;
-	}
 
 	/**
 	 * Returns the desired resources required to apply this transform during rendering.
@@ -115,30 +92,34 @@ public:
 	// Get the owner config's context key-values.
 	TMap<FString, FString> GetContextKeyValues() const;
 
-protected:
+private:
+
+	/**
+	 * Cache resource shaders for rendering.
+	 * If a matching shader map is not found in memory or the DDC, a new one will be compiled.
+	 */
+	void CacheResourceShadersForRendering(bool bRegenerateId = false);
+
+	void CacheShadersForResources(EShaderPlatform InShaderPlatform, FOpenColorIOTransformResource* InResourcesToCache, bool bApplyCompletedShaderMapForRendering, bool bIsCooking, const ITargetPlatform* TargetPlatform = nullptr);
 
 	/**
 	 * Helper function to serialize shader maps for the given color transform resources.
 	 */
-	UE_DEPRECATED_FORGAME(5.4, "Do not use. Will be made private in 5.5")
 	static void SerializeOpenColorIOShaderMaps(const TMap<const ITargetPlatform*, TArray<FOpenColorIOTransformResource*>>* PlatformColorTransformResourcesToSavePtr, FArchive& Ar, TArray<FOpenColorIOTransformResource>&  OutLoadedResources);
 	
 	/**
 	 * Helper function to register serialized shader maps for the given color transform resources
 	 */
-	UE_DEPRECATED_FORGAME(5.4, "Do not use. Will be made private in 5.5")
 	static void ProcessSerializedShaderMaps(UOpenColorIOColorTransform* Owner, TArray<FOpenColorIOTransformResource>& LoadedResources, FOpenColorIOTransformResource* (&OutColorTransformResourcesLoaded)[ERHIFeatureLevel::Num]);
 	
 	/**
 	 * Returns a Guid for the LUT based on its unique identifier, name and the OCIO DDC key.
 	 */
-	UE_DEPRECATED_FORGAME(5.4, "Do not use. Will be made private in 5.5")
 	static void GetOpenColorIOLUTKeyGuid(const FString& InProcessorIdentifier, const FName& InName, FGuid& OutLutGuid );
 
 	/**
 	 * Helper function returning the color space transform name based on source and destination color spaces.
 	 */
-	UE_DEPRECATED_FORGAME(5.4, "Do not use. Will be made private in 5.5")
 	FString GetTransformFriendlyName() const;
 
 #if WITH_EDITOR
@@ -146,24 +127,18 @@ protected:
 	 * Fetch shader code and hash from the OCIO library
 	 * @return: true if shader could be generated from the library
 	 */
-	UE_DEPRECATED_FORGAME(5.4, "Do not use. Will be made private in 5.5")
 	bool UpdateShaderInfo(FString& OutShaderCodeHash, FString& OutShaderCode, FString& OutRawConfigHash);
 
 	/**
 	 * Helper function taking raw 3D LUT data coming from the library and initializing a UVolumeTexture with it.
 	 */
-	UE_DEPRECATED_FORGAME(5.4, "Do not use. Will be made private in 5.5")
 	TObjectPtr<UTexture> CreateTexture3DLUT(const FString& InProcessorIdentifier, const FName& InName, uint32 InLutLength, TextureFilter InFilter, const float* InSourceData);
 
 	/**
 	 * Helper function taking raw 1D LUT data coming from the library and initializing a UTexture with it.
 	 */
-	UE_DEPRECATED_FORGAME(5.4, "Do not use. Will be made private in 5.5")
 	TObjectPtr<UTexture> CreateTexture1DLUT(const FString& InProcessorIdentifier, const FName& InName, uint32 InTextureWidth, uint32 InTextureHeight, TextureFilter InFilter, bool bRedChannelOnly, const float* InSourceData );
-#endif //WITH_EDITOR
 
-private:
-#if WITH_EDITOR
 	/**
 	 * Create the transform processor(s) and generate its resources. Editor-only, in game mode GPU resources are already present.
 	 */

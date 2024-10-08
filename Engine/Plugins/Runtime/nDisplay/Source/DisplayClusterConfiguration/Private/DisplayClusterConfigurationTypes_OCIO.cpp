@@ -29,11 +29,6 @@ void FDisplayClusterConfigurationOCIOConfiguration::PostSerialize(const FArchive
 	}
 }
 
-bool FDisplayClusterConfigurationOCIOConfiguration::IsEnabled() const
-{
-	return bIsEnabled && ColorConfiguration.IsValid();
-}
-
 ///////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterConfigurationOCIOProfile
 ///////////////////////////////////////////////////////////////////////////////////////
@@ -58,11 +53,6 @@ void FDisplayClusterConfigurationOCIOProfile::PostSerialize(const FArchive& Ar)
 			}
 		}
 	}
-}
-
-bool FDisplayClusterConfigurationOCIOProfile::IsEnabled() const
-{
-	return bIsEnabled && ColorConfiguration.IsValid();
 }
 
 bool FDisplayClusterConfigurationOCIOProfile::IsEnabledForObject(const FString& InObjectId) const

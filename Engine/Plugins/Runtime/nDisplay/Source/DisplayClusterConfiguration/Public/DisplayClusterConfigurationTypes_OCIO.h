@@ -33,10 +33,6 @@ public:
 
 	bool Serialize(FArchive& Ar);
 	void PostSerialize(const FArchive& Ar);
-	
-	UE_DEPRECATED(5.3, "This method is deprecated.")
-	/** Return true if configuration valid */
-	bool IsEnabled() const;
 };
 
 template<> struct TStructOpsTypeTraits<FDisplayClusterConfigurationOCIOConfiguration> : public TStructOpsTypeTraitsBase2<FDisplayClusterConfigurationOCIOConfiguration>
@@ -81,10 +77,6 @@ public:
 
 	/** Return true if the configuration is valid for the input object */
 	bool IsEnabledForObject(const FString& InObjectId) const;
-	
-	UE_DEPRECATED(5.3, "This method is deprecated.")
-	/** Return true if configuration valid */
-	bool IsEnabled() const;
 };
 
 template<> struct TStructOpsTypeTraits<FDisplayClusterConfigurationOCIOProfile> : public TStructOpsTypeTraitsBase2<FDisplayClusterConfigurationOCIOProfile>
