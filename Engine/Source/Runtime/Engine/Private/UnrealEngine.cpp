@@ -357,7 +357,11 @@ void FEngineModule::StartupModule()
 	UE::Anim::FSkeletonRemappingRegistry::Init();
 
 #if UE_WITH_IRIS
-	UE::Net::InitEngineNetObjectFactories();
+	FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase::ObjectSystemReady,
+	[]
+	{
+		UE::Net::InitEngineNetObjectFactories();
+	});
 #endif
 
 	IUniversalObjectLocatorModule& UolModule = FModuleManager::Get().LoadModuleChecked<IUniversalObjectLocatorModule>("UniversalObjectLocator");

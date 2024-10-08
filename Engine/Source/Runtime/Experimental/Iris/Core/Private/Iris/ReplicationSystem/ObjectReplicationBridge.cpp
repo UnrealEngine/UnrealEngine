@@ -198,9 +198,9 @@ void UObjectReplicationBridge::InitNetObjectFactories()
 	{
 		const FNetObjectFactoryRegistry::FFactoryData& Data = RegisteredFactories[Index];
 		check(Data.Id == (FNetObjectFactoryId)Index);
-		check(Data.NetFactoryClass);
+		check(Data.NetFactoryClass.Get());
 
-		UNetObjectFactory* Factory = NewObject<UNetObjectFactory>(this, Data.NetFactoryClass);
+		UNetObjectFactory* Factory = NewObject<UNetObjectFactory>(this, Data.NetFactoryClass.Get());
 		NetObjectFactories.Add(Factory);
 
 		Factory->Init(Data.Id, this);

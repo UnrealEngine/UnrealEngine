@@ -3,7 +3,9 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "UObject/Class.h"
 #include "UObject/NameTypes.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 // Define this to increase the maximum amount of NetObjectFactories that can exist
 #ifndef UE_IRIS_MAX_NETOBJECT_FACTORIES
@@ -48,7 +50,7 @@ public:
 		/** Name associated with this factory class */
 		FName Name;
 		/** Class representing a concrete UNetObjectFactory */
-		UClass* NetFactoryClass = nullptr;
+		TWeakObjectPtr<UClass> NetFactoryClass;
 		/** FactoryId assigned to this factory */
 		FNetObjectFactoryId Id = InvalidNetObjectFactoryId;
 	};
