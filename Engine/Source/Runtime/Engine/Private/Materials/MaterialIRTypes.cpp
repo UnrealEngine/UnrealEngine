@@ -105,11 +105,14 @@ FTypePtr FType::GetVoid()
 
 FStringView FType::GetSpelling() const
 {
-	if (auto PrimitiveType = AsPrimitive())
+	if (IsPoison())
+	{
+		return TEXT("Poison");
+	}
+	else if (auto PrimitiveType = AsPrimitive())
 	{
 		return PrimitiveType->Spelling;
 	}
-	
 	UE_MIR_UNREACHABLE();
 }
 
@@ -152,6 +155,17 @@ UE::Shader::EValueType FType::ToValueType() const
 	}
 	
 	UE_MIR_UNREACHABLE();
+}
+
+FTypePtr FType::GetPoison()
+{
+	static FPoisonType Type{ TK_Poison };
+	return &Type;
+}
+
+bool FType::IsPoison() const
+{
+	return Kind == TK_Poison;
 }
 
 bool FType::IsBoolScalar() const

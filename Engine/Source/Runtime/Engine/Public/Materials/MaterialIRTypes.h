@@ -13,6 +13,7 @@ namespace UE::MIR
 
 enum ETypeKind
 {
+	TK_Poison,
 	TK_Void,
 	TK_Primitive,
 	TK_Object,
@@ -37,6 +38,12 @@ struct FType
 	// Returns the `void` type.
 	static FTypePtr GetVoid();
 
+	// Returns the `void` type.
+	static FTypePtr GetPoison();
+
+	// Returns whether this is the poison type.
+	bool IsPoison() const;
+
 	// Returns whether this type is a `bool` scalar.
 	bool IsBoolScalar() const;
 
@@ -60,6 +67,10 @@ struct FType
 
 	// Converts this type to a UE::Shader::EValueType.
 	UE::Shader::EValueType ToValueType() const;
+};
+
+struct FPoisonType : FType
+{
 };
 
 // Primitive types of a single scalar.

@@ -4766,7 +4766,7 @@ bool UMaterialExpressionSetLocal::GenerateHLSLStatements(FMaterialHLSLGenerator&
 	return true;
 }
 
-bool UMaterialExpressionIfThenElse::GenerateHLSLStatements(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope) const
+bool UMaterialExpressionIfThenElseFlow::GenerateHLSLStatements(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope) const
 {
 	const UE::HLSLTree::FExpression* ConditionExpression = Condition.AcquireHLSLExpression(Generator, Scope);
 	if (!ConditionExpression)

@@ -47,13 +47,13 @@ public:
 	/* Defaults */
 	
 	//
-	FEmitter& DefaultToFloatZero(const FExpressionInput* Input);
+	FEmitter& DefaultInputToFloatScalarZero(const FExpressionInput* Input);
 	
 	//
-	FEmitter& DefaultToBool(const FExpressionInput* Input, bool Value);
+	FEmitter& DefaultInputToBoolScalar(const FExpressionInput* Input, bool Value);
 
 	//
-	FEmitter& DefaultToFloat(const FExpressionInput* Input, TFloat Value);
+	FEmitter& DefaultInputToFloatScalar(const FExpressionInput* Input, TFloat Value);
 
 	//
 
@@ -63,28 +63,33 @@ public:
 	// because it is not connected), it returns null.
 	FValue* TryInput(const FExpressionInput* Input);
 
-	// Gets and returns the value flowing into input with specified `InputIndex`.
+	// Gets and returns the value flowing into input with specified `Input`.
 	// If no value is flowing in (e.g. bacause it is not connected) it reports
 	// an error and returns null.
 	FValue* Input(const FExpressionInput* Input);
 	
-	//
-	bool InputConstantBool(const FExpressionInput* Input);
+	// Gets and returns the value flowing into input with specified `Input`.
+	// Before returning the value, it checks that the value is a constant boolean scalar.
+	bool InputConstantBoolScalar(const FExpressionInput* Input);
 	
-	//
+	// Gets and returns the value flowing into input with specified `Input`.
+	// Before returning the value, it checks that it is a boolean scalar.
 	FValue* InputBoolScalar(const FExpressionInput* Input);
 
-	// It gets the value flowing into it and checks that its type is float scalar.
-	FValue* InputFloat1(const FExpressionInput* Input);
+	// Gets and returns the value flowing into input with specified `Input`.
+	// Before returning the value, it checks that it is a float scalar.
+	FValue* InputFloatScalar(const FExpressionInput* Input);
 
-	//
+	// Gets and returns the value flowing into input with specified `Input`.
+	// Before returning the value, it checks that it is a scalar.
 	FValue* InputScalar(const FExpressionInput* Input);
 	
-	//
+	// Gets and returns the value flowing into input with specified `Input`.
+	// Before returning the value, it checks that it has a primitive type.
 	FValue* InputPrimitive(const FExpressionInput* Input);
 
-	// Gets the value flowing into `Input` and returns it after checking that its
-	// type matches `Kind`.
+	// Gets and returns the value flowing into input with specified `Input`.
+	// Before returning the value, it checks that its type is of specified `Kind`.
 	FValue* InputOfType(const FExpressionInput* Input, ETypeKind Kind);
 
 	/* Output */
@@ -95,9 +100,11 @@ public:
 	// Flows specified `Value` out of specified expression `Output`.
 	FEmitter& Output(const FExpressionOutput* Output, FValue* Value);
 	
-	/* Value */
+	/* Value manipulation */
 
-	bool ToConstantBool(MIR::FValue* Value);
+	// Checks that specified value is a constant bool scalar and returns its value.
+	// If value type is incorrect, it reports an error.
+	bool ToConstantBoolScalar(MIR::FValue* Value);
 
 	/* Error Checking */
 
@@ -113,10 +120,7 @@ public:
 	void CheckInputTypeIs(const FExpressionInput* Input, FValue* InputValue, ETypeKind Kind);
 	
 	//
-	bool CheckValueIsScalar(const FValue* Value, EScalarKind Kind);
-
-	//
-	bool CheckValueValid(const FValue* Value);
+	void CheckValueIsScalar(const FValue* Value, EScalarKind Kind);
 
 	/* Constants */
 
@@ -124,34 +128,33 @@ public:
 	FValue* EmitConstantScalarZero(EScalarKind Kind);
 	FValue* EmitConstantTrue();
 	FValue* EmitConstantFalse();
-	FValue* EmitConstantBool1(bool InX);
-	FValue* EmitConstantFloat1(TFloat InX);
+	FValue* EmitConstantBoolScalar(bool InX);
+	FValue* EmitConstantFloatScalar(TFloat InX);
 	FValue* EmitConstantFloat2(const FVector2f& InValue);
 	FValue* EmitConstantFloat3(const FVector3f& InValue);
 	FValue* EmitConstantFloat4(const FVector4f& InValue);
-	FValue* EmitConstantInt1(TInteger InX);
+	FValue* EmitConstantIntScalar(TInteger InX);
 	FValue* EmitConstantInt2(const FIntVector2& InValue);
 	FValue* EmitConstantInt3(const FIntVector3& InValue);
 	FValue* EmitConstantInt4(const FIntVector4& InValue);
 	FValue* EmitVector2(FValue* InX, FValue* InY);
 	FValue* EmitVector3(FValue* InX, FValue* InY, FValue* InZ);
 	FValue* EmitVector4(FValue* InX, FValue* InY, FValue* InZ, FValue* InW);
-	FValue* GetExternalInput(EExternalInput Id);
+	FValue* EmitExternalInput(EExternalInput Id);
 
 	/* Other Values */
 
 	FValue* EmitSubscript(FValue* Value, int ComponentIndex);
 	FValue* EmitSwizzle(FValue* Value, FSwizzleMask Mask);
 	FValue* EmitTextureObject(UTexture* Texture, EMaterialSamplerType SamplerType);
-	FValue* GetParameter(FName Name, const FMaterialParameterMetadata& Metadata);
-	FValue* GetCustomPrimitiveData(uint32 PrimitiveDataIndex);
+	FValue* EmitParameter(FName Name, const FMaterialParameterMetadata& Metadata);
+	FValue* EmitCustomPrimitiveData(uint32 PrimitiveDataIndex);
 
 	/* Instructions */
 
 	FSetMaterialOutput* EmitSetMaterialOutput(EMaterialProperty InProperty, FValue* InArgValue);
 	FValue* EmitBinaryOperator(EBinaryOperator Operator, FValue* Lhs, FValue* Rhs);
 	FValue* EmitBranch(FValue* Condition, FValue* True, FValue* False);
-	FValue* EmitBranchForced(FValue* Condition, FValue* True, FValue* False);
 	FValue* EmitConstruct(FTypePtr Type, FValue* Initializer);
 	FValue* EmitTextureSample(UTexture* Texture, FValue* TexCoord, ESamplerSourceMode SamplerSourceMode, ETextureMipValueMode MipValueMode, EMaterialSamplerType SamplerType);
 
@@ -161,7 +164,7 @@ public:
 
 	/* Error reporting */
 
-	bool IsInvalid() const { return bHasExprBuildError; }
+	bool IsInvalid() const { return bExpressionHasError; }
 
 	template <typename... TArgs>
 	void Errorf(UE::Core::TCheckedFormatString<FString::FmtCharType, TArgs...> Format, TArgs... Args)
@@ -187,7 +190,7 @@ private:
 	FMaterialIRModule* Module{};
 	UMaterialExpression* Expression{};
 	FMaterialIRModuleBuilderImpl* Builder{};
-	bool bHasExprBuildError = false;
+	bool bExpressionHasError = false;
 	FValue* ConstantTrue;
 	FValue* ConstantFalse;
 	TSet<FValue*, FValueKeyFuncs> ValueSet;

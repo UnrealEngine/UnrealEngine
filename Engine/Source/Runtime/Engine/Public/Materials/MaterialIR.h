@@ -12,6 +12,7 @@ enum EValueKind
 {
 	/* Values */
 
+	VK_Poison,
 	VK_Constant,
 	VK_ExternalInput,
 	VK_TextureObject,
@@ -53,10 +54,10 @@ struct FValue
 	uint32 GetSizeInBytes() const;
 	
 	// Sets the specified value flags.
-	void SetFlags(EValueFlags InFlags) { Flags = (EValueFlags)(Flags | InFlags); }
+	void SetFlags(EValueFlags InFlags);
 
 	// Returns whether this value is of specified kind.
-	bool IsA(EValueKind InKind) const { return Kind == InKind; }
+	bool IsA(EValueKind InKind) const;
 
 	// Tries to cast this value to an instruction and returns it (nullptr otherwise).
 	FInstruction* AsInstruction();
@@ -69,6 +70,9 @@ struct FValue
 
 	// Returns the array of this value's uses. An use is another value referenced by this one (e.g. the operands of a binary expression).
 	TArrayView<FValue*> GetUses();
+
+	// Returns whether this value is poison.
+	bool IsPoison() const;
 
 	// Returns whether this value exactly equals Other.
 	bool Equals(const FValue* Other) const;
@@ -113,6 +117,11 @@ template <EValueKind TTypeKind>
 struct TValue : FValue
 {
 	static constexpr EValueKind TypeKind = TTypeKind;
+};
+
+struct FPoison : TValue<VK_Poison>
+{
+	static FPoison* Get();
 };
 
 using TInteger = int64_t;

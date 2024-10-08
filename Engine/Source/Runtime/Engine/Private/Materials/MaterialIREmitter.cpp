@@ -4,7 +4,6 @@
 #include "Materials/MaterialIRModule.h"
 #include "Materials/MaterialIRModuleBuilder.h"
 #include "Materials/MaterialIRInternal.h"
-#include "Materials/MaterialIRInternal.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialShared.h"
 #include "MaterialExpressionIO.h"
@@ -179,26 +178,26 @@ FEmitter::FEmitter(FMaterialIRModuleBuilderImpl* InBuilder, UMaterial* InMateria
 	Module = InModule;
 }
 
-FEmitter& FEmitter::DefaultToFloatZero(const FExpressionInput* InInput)
+FEmitter& FEmitter::DefaultInputToFloatScalarZero(const FExpressionInput* InInput)
 {
-	return DefaultToFloat(InInput, 0.0f);
+	return DefaultInputToFloatScalar(InInput, 0.0f);
 }
 
-FEmitter& FEmitter::DefaultToBool(const FExpressionInput* InInput, bool Value)
+FEmitter& FEmitter::DefaultInputToBoolScalar(const FExpressionInput* InInput, bool Value)
 {
 	if (!InInput->IsConnected())
 	{
-		Internal::SetInputValue(Builder, InInput, EmitConstantBool1(Value));
+		Internal::SetInputValue(Builder, InInput, EmitConstantBoolScalar(Value));
 	}
 
 	return *this;
 }
 
-FEmitter& FEmitter::DefaultToFloat(const FExpressionInput* InInput, TFloat Value)
+FEmitter& FEmitter::DefaultInputToFloatScalar(const FExpressionInput* InInput, TFloat Value)
 {
 	if (!InInput->IsConnected())
 	{
-		Internal::SetInputValue(Builder, InInput, EmitConstantFloat1(Value));
+		Internal::SetInputValue(Builder, InInput, EmitConstantFloatScalar(Value));
 	}
 
 	return *this;
@@ -216,15 +215,15 @@ FValue* FEmitter::Input(const FExpressionInput* InInput)
 	if (!Value)
 	{
 		Errorf(TEXT("Input '%s' has no input value."), *SlowFindInputName(Expression, InInput).ToString());
-		return nullptr;
+		return MIR::FPoison::Get();
 	}
 	return Value;
 }
 
-bool FEmitter::InputConstantBool(const FExpressionInput* InInput)
+bool FEmitter::InputConstantBoolScalar(const FExpressionInput* InInput)
 {
 	FValue* Value = InputBoolScalar(InInput);
-	if (!Value)
+	if (Value->IsPoison())
 	{
 		return false;
 	}
@@ -246,7 +245,7 @@ FValue* FEmitter::InputBoolScalar(const FExpressionInput* InInput)
 	return Value;
 }
 
-FValue* FEmitter::InputFloat1(const FExpressionInput* InInput)
+FValue* FEmitter::InputFloatScalar(const FExpressionInput* InInput)
 {
 	FValue* Value = Input(InInput);
 	CheckInputIsScalar(InInput, Value, SK_Float);
@@ -256,9 +255,9 @@ FValue* FEmitter::InputFloat1(const FExpressionInput* InInput)
 FValue* FEmitter::InputScalar(const FExpressionInput* InInput)
 {
 	FValue* Value = InputPrimitive(InInput);
-	if (!Value)
+	if (Value->IsPoison())
 	{
-		return nullptr;
+		return Value;
 	}
 
 	FPrimitiveTypePtr ScalarType = Value->Type->AsPrimitive()->ToScalar();
@@ -268,6 +267,10 @@ FValue* FEmitter::InputScalar(const FExpressionInput* InInput)
 FValue* FEmitter::InputPrimitive(const FExpressionInput* InInput)
 {
 	FValue* Value = Input(InInput);
+	if (Value->IsPoison())
+	{
+		return Value;
+	}
 	CheckInputTypeIs(InInput, Value, TK_Primitive);
 	return Value;
 }
@@ -275,11 +278,10 @@ FValue* FEmitter::InputPrimitive(const FExpressionInput* InInput)
 FValue* FEmitter::InputOfType(const FExpressionInput* InInput, ETypeKind Kind)
 {
 	FValue* Value = Input(InInput);
-	if (!Value)
+	if (Value->IsPoison())
 	{
-		return nullptr;
+		return Value;
 	}
-
 	CheckInputTypeIs(InInput, Value, Kind);
 	return Value;
 }
@@ -296,9 +298,11 @@ FEmitter& FEmitter::Output(const FExpressionOutput* Output, FValue* Value)
 	return *this;
 }
 
-bool FEmitter::ToConstantBool(MIR::FValue* Value)
+bool FEmitter::ToConstantBoolScalar(MIR::FValue* Value)
 {
-	if (!CheckValueIsScalar(Value, SK_Bool))
+	CheckValueIsScalar(Value, SK_Bool);
+
+	if (!bExpressionHasError)
 	{
 		return false;
 	}
@@ -338,31 +342,19 @@ void FEmitter::CheckInputTypeIs(const FExpressionInput* InInput, FValue* InputVa
 	}
 }
 
-bool FEmitter::CheckValueIsScalar(const FValue* Value, EScalarKind Kind)
+void FEmitter::CheckValueIsScalar(const FValue* Value, EScalarKind Kind)
 {
-	if (!CheckValueValid(Value))
+	if (Value->IsPoison())
 	{
-		return false;
+		return;
 	}
 
 	FPrimitiveTypePtr PrimitiveType = Value->Type->AsPrimitive();
 	if (!PrimitiveType || !PrimitiveType->IsScalar() || PrimitiveType->ScalarKind != Kind)
 	{
 		Errorf(TEXT("Value expected to be a %s scalar. It is %s instead."), ScalarKindToString(Kind), Value->Type->GetSpelling().GetData());
-		return false;
+		return;
 	}
-
-	return true;
-}
-
-bool FEmitter::CheckValueValid(const FValue* Value)
-{
-	if (!Value) 
-	{
-		Error(TEXT("Unspecified value"));
-		return false;
-	}
-	return true;
 }
 
 FValue* FEmitter::EmitConstantFromShaderValue(const UE::Shader::FValue& InValue)
@@ -371,12 +363,12 @@ FValue* FEmitter::EmitConstantFromShaderValue(const UE::Shader::FValue& InValue)
 
 	switch (InValue.Type.ValueType)
 	{
-		case UE::Shader::EValueType::Float1: return EmitConstantFloat1(InValue.AsFloatScalar());
+		case UE::Shader::EValueType::Float1: return EmitConstantFloatScalar(InValue.AsFloatScalar());
 		case UE::Shader::EValueType::Float2: return EmitConstantFloat2(FVector2f{ InValue.Component[0].Float, InValue.Component[1].Float });
 		case UE::Shader::EValueType::Float3: return EmitConstantFloat3(FVector3f{ InValue.Component[0].Float, InValue.Component[1].Float, InValue.Component[2].Float });
 		case UE::Shader::EValueType::Float4: return EmitConstantFloat4(FVector4f{ InValue.Component[0].Float, InValue.Component[1].Float, InValue.Component[2].Float, InValue.Component[3].Float });
 
-		case UE::Shader::EValueType::Int1: return EmitConstantInt1(InValue.AsFloatScalar());
+		case UE::Shader::EValueType::Int1: return EmitConstantIntScalar(InValue.AsFloatScalar());
 		case UE::Shader::EValueType::Int2: return EmitConstantInt2(FIntVector2{ InValue.Component[0].Int, InValue.Component[1].Int });
 		case UE::Shader::EValueType::Int3: return EmitConstantInt3(FIntVector3{ InValue.Component[0].Int, InValue.Component[1].Int, InValue.Component[2].Int });
 		case UE::Shader::EValueType::Int4: return EmitConstantInt4(FIntVector4{ InValue.Component[0].Int, InValue.Component[1].Int, InValue.Component[2].Int, InValue.Component[3].Int });
@@ -390,8 +382,8 @@ FValue* FEmitter::EmitConstantScalarZero(EScalarKind Kind)
 	switch (Kind)
 	{
 		case SK_Bool: return EmitConstantFalse();
-		case SK_Int: return EmitConstantInt1(0);
-		case SK_Float: return EmitConstantFloat1(0.0f);
+		case SK_Int: return EmitConstantIntScalar(0);
+		case SK_Float: return EmitConstantFloatScalar(0.0f);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
@@ -406,12 +398,12 @@ FValue* FEmitter::EmitConstantFalse()
 	return ConstantFalse;
 }
 
-FValue* FEmitter::EmitConstantBool1(bool InX)
+FValue* FEmitter::EmitConstantBoolScalar(bool InX)
 {
 	return InX ? EmitConstantTrue() : EmitConstantFalse();
 }
 
-FValue* FEmitter::EmitConstantFloat1(TFloat InX)
+FValue* FEmitter::EmitConstantFloatScalar(TFloat InX)
 {
 	FConstant Scalar = MakePrototype<FConstant>(FPrimitiveType::GetScalar(SK_Float));
 	Scalar.Float = InX;
@@ -420,29 +412,29 @@ FValue* FEmitter::EmitConstantFloat1(TFloat InX)
 
 FValue* FEmitter::EmitConstantFloat2(const FVector2f& InValue)
 {
-	FValue* X = EmitConstantFloat1(InValue.X);
-	FValue* Y = EmitConstantFloat1(InValue.Y);
+	FValue* X = EmitConstantFloatScalar(InValue.X);
+	FValue* Y = EmitConstantFloatScalar(InValue.Y);
 	return EmitVector2(X, Y);
 }
 
 FValue* FEmitter::EmitConstantFloat3(const FVector3f& InValue)
 {
-	FValue* X = EmitConstantFloat1(InValue.X);
-	FValue* Y = EmitConstantFloat1(InValue.Y);
-	FValue* Z = EmitConstantFloat1(InValue.Z);
+	FValue* X = EmitConstantFloatScalar(InValue.X);
+	FValue* Y = EmitConstantFloatScalar(InValue.Y);
+	FValue* Z = EmitConstantFloatScalar(InValue.Z);
 	return EmitVector3(X, Y, Z);
 }
 
 FValue* FEmitter::EmitConstantFloat4(const FVector4f& InValue)
 {
-	FValue* X = EmitConstantFloat1(InValue.X);
-	FValue* Y = EmitConstantFloat1(InValue.Y);
-	FValue* Z = EmitConstantFloat1(InValue.Z);
-	FValue* W = EmitConstantFloat1(InValue.W);
+	FValue* X = EmitConstantFloatScalar(InValue.X);
+	FValue* Y = EmitConstantFloatScalar(InValue.Y);
+	FValue* Z = EmitConstantFloatScalar(InValue.Z);
+	FValue* W = EmitConstantFloatScalar(InValue.W);
 	return EmitVector4(X, Y, Z, W);
 }
 
-FValue* FEmitter::EmitConstantInt1(TInteger InX)
+FValue* FEmitter::EmitConstantIntScalar(TInteger InX)
 {
 	FConstant Scalar = MakePrototype<FConstant>(FPrimitiveType::GetScalar(SK_Int));
 	Scalar.Integer = InX;
@@ -451,25 +443,25 @@ FValue* FEmitter::EmitConstantInt1(TInteger InX)
 
 FValue* FEmitter::EmitConstantInt2(const FIntVector2& InValue)
 {
-	FValue* X = EmitConstantInt1(InValue.X);
-	FValue* Y = EmitConstantInt1(InValue.Y);
+	FValue* X = EmitConstantIntScalar(InValue.X);
+	FValue* Y = EmitConstantIntScalar(InValue.Y);
 	return EmitVector2(X, Y);
 }
 
 FValue* FEmitter::EmitConstantInt3(const FIntVector3& InValue)
 {
-	FValue* X = EmitConstantInt1(InValue.X);
-	FValue* Y = EmitConstantInt1(InValue.Y);
-	FValue* Z = EmitConstantInt1(InValue.Z);
+	FValue* X = EmitConstantIntScalar(InValue.X);
+	FValue* Y = EmitConstantIntScalar(InValue.Y);
+	FValue* Z = EmitConstantIntScalar(InValue.Z);
 	return EmitVector3(X, Y, Z);
 }
 
 FValue* FEmitter::EmitConstantInt4(const FIntVector4& InValue)
 {
-	FValue* X = EmitConstantInt1(InValue.X);
-	FValue* Y = EmitConstantInt1(InValue.Y);
-	FValue* Z = EmitConstantInt1(InValue.Z);
-	FValue* W = EmitConstantInt1(InValue.W);
+	FValue* X = EmitConstantIntScalar(InValue.X);
+	FValue* Y = EmitConstantIntScalar(InValue.Y);
+	FValue* Z = EmitConstantIntScalar(InValue.Z);
+	FValue* W = EmitConstantIntScalar(InValue.W);
 	return EmitVector4(X, Y, Z, W);
 }
 
@@ -518,7 +510,7 @@ FValue* FEmitter::EmitVector4(FValue* InX, FValue* InY, FValue* InZ, FValue* InW
 	return EmitPrototype(this, Vector);
 }
 
-FValue* FEmitter::GetExternalInput(EExternalInput Id)
+FValue* FEmitter::EmitExternalInput(EExternalInput Id)
 {
 	MIR::FExternalInput Prototype = MakePrototype<MIR::FExternalInput>(GetExternalInputType(Id));
 	Prototype.Id = Id;
@@ -531,7 +523,7 @@ FValue* FEmitter::EmitSubscript(FValue* Value, int Index)
 	if (!PrimitiveType)
 	{
 		Errorf(TEXT("Value of type `%s` cannot be subscripted."), Value->Type->GetSpelling().GetData());
-		return nullptr;
+		return MIR::FPoison::Get();
 	}
 
 	// Getting first component and Value is already a scalar, just return itself.
@@ -571,7 +563,7 @@ FValue* FEmitter::EmitSwizzle(FValue* Value, FSwizzleMask Mask)
 	if (!PrimitiveType || PrimitiveType->IsMatrix())
 	{
 		Errorf(TEXT("Cannot swizzle a `%s` value."), Value->Type->GetSpelling().GetData());
-		return nullptr;
+		return MIR::FPoison::Get();
 	}
 
 	// Make sure each component in the mask fits the number of components in Value.
@@ -580,7 +572,7 @@ FValue* FEmitter::EmitSwizzle(FValue* Value, FSwizzleMask Mask)
 		if ((int)Component >= PrimitiveType->NumRows)
 		{
 			Errorf(TEXT("Value of type `%s` has no component `%s`."), PrimitiveType->Spelling.GetData(), VectorComponentToString(Component));
-			return nullptr;
+			return MIR::FPoison::Get();
 		}
 	}
 
@@ -627,7 +619,7 @@ FValue* FEmitter::EmitTextureObject(UTexture* Texture, EMaterialSamplerType Samp
 	if (Texture->GetMaterialType() != MCT_Texture2D)
 	{
 		Error(TEXT("Only Textures 2D are supported for now."));
-		return nullptr;
+		return MIR::FPoison::Get();
 	}
 
 	FTextureObject Proto = MakePrototype<FTextureObject>(FObjectType::GetTexture2D());
@@ -636,12 +628,12 @@ FValue* FEmitter::EmitTextureObject(UTexture* Texture, EMaterialSamplerType Samp
 	return EmitPrototype(this, Proto);
 }
 
-FValue* FEmitter::GetParameter(FName Name, const FMaterialParameterMetadata& Metadata)
+FValue* FEmitter::EmitParameter(FName Name, const FMaterialParameterMetadata& Metadata)
 {
-	UE_MIR_UNREACHABLE();
+	UE_MIR_TODO();
 }
 
-FValue* FEmitter::GetCustomPrimitiveData(uint32 PrimitiveDataIndex)
+FValue* FEmitter::EmitCustomPrimitiveData(uint32 PrimitiveDataIndex)
 {
 	UE_MIR_TODO();
 }
@@ -760,7 +752,7 @@ static FValue* TryFoldBinaryOperatorScalar(FEmitter* Emitter, EBinaryOperator Op
 	const FConstant* RhsConstant = Rhs->As<FConstant>();
 	if (!LhsConstant || !RhsConstant)
 	{
-		return nullptr;
+		return MIR::FPoison::Get();
 	}
 
 	if (IsArithmeticOperator(Operator))
@@ -770,13 +762,13 @@ static FValue* TryFoldBinaryOperatorScalar(FEmitter* Emitter, EBinaryOperator Op
 			case SK_Int:
 			{
 				int Result = FoldScalarArithmeticOperator<TInteger>(Operator, LhsConstant->Integer, RhsConstant->Integer);
-				return Emitter->EmitConstantInt1(Result);
+				return Emitter->EmitConstantIntScalar(Result);
 			}
 
 			case SK_Float:
 			{
 				TFloat Result = FoldScalarArithmeticOperator<TFloat>(Operator, LhsConstant->Float, RhsConstant->Float);
-				return Emitter->EmitConstantFloat1(Result);
+				return Emitter->EmitConstantFloatScalar(Result);
 			}
 
 			default:
@@ -799,7 +791,7 @@ static FValue* TryFoldBinaryOperatorScalar(FEmitter* Emitter, EBinaryOperator Op
 			default:
 				UE_MIR_UNREACHABLE();
 		}
-		return Emitter->EmitConstantBool1(Result);
+		return Emitter->EmitConstantBoolScalar(Result);
 	}
 	else
 	{
@@ -813,7 +805,7 @@ FValue* FEmitter::EmitBinaryOperator(EBinaryOperator Operator, FValue* Lhs, FVal
 	if (Lhs->Type != Rhs->Type)
 	{
 		Errorf(TEXT("operands of binary operator `%s` do not have the same type."), BinaryOperatorToString(Operator));
-		return nullptr;
+		return MIR::FPoison::Get();
 	}
 
 	// Get the operands primitive type.
@@ -821,7 +813,7 @@ FValue* FEmitter::EmitBinaryOperator(EBinaryOperator Operator, FValue* Lhs, FVal
 	if (!PrimitiveType)
 	{
 		Errorf(TEXT("invalid binary operator on non primitive types."));
-		return nullptr;
+		return MIR::FPoison::Get();
 	}
 
 	// Determine the result type. If the operator is arithmetic, the result type will be the same
@@ -927,11 +919,6 @@ FValue* FEmitter::EmitBranch(FValue* Condition, FValue* True, FValue* False)
 		return ConstCondition->Boolean ? True : False;
 	}
 
-	return EmitBranchForced(Condition, True, False);
-}
-
-FValue* FEmitter::EmitBranchForced(FValue* Condition, FValue* True, FValue* False)
-{
 	// Condition must be of type bool
 	check(Condition->Type->IsBoolScalar());
 
@@ -963,8 +950,8 @@ static FValue* CastConstant(FEmitter* Emitter, FConstant* Constant, EScalarKind 
 			switch (TargetKind)
 			{
 				case SK_Bool: UE_MIR_TODO();
-				case SK_Int: return Emitter->EmitConstantInt1(Constant->Integer);
-				case SK_Float: return Emitter->EmitConstantFloat1((TFloat)Constant->Integer);
+				case SK_Int: return Emitter->EmitConstantIntScalar(Constant->Integer);
+				case SK_Float: return Emitter->EmitConstantFloatScalar((TFloat)Constant->Integer);
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
@@ -974,7 +961,7 @@ static FValue* CastConstant(FEmitter* Emitter, FConstant* Constant, EScalarKind 
 			switch (TargetKind)
 			{
 				case SK_Bool: UE_MIR_TODO();
-				case SK_Int: return Emitter->EmitConstantInt1((int)Constant->Float);
+				case SK_Int: return Emitter->EmitConstantIntScalar((int)Constant->Float);
 				default: UE_MIR_UNREACHABLE();
 			}
 		}
@@ -991,7 +978,7 @@ static FValue* ConstructPrimitiveValue(FEmitter* Emitter, FPrimitiveTypePtr Targ
 	if (!InitializerPrimitiveType)
 	{
 		Emitter->Errorf(TEXT("Cannot construct a '%s' from non primitive type '%s'."), TargetPrimitiveType->Spelling.GetData(), Initializer->Type->GetSpelling().GetData());
-		return nullptr;
+		return MIR::FPoison::Get();
 	}
 
 	// Construct a scalar from another scalar.
@@ -1104,7 +1091,7 @@ static FValue* ConstructPrimitiveValue(FEmitter* Emitter, FPrimitiveTypePtr Targ
 	}
 
 	// Initializer value cannot be used to construct this primitive type.
-	return nullptr;
+	return MIR::FPoison::Get();
 }
 
 FValue* FEmitter::EmitConstruct(FTypePtr Type, FValue* Initializer)
@@ -1173,7 +1160,7 @@ void FEmitter::Error(FString Message)
 	Error.Expression = Expression;
 	Error.Message = MoveTemp(Message);
 	Module->Errors.Push(Error);
-	bHasExprBuildError = true;
+	bExpressionHasError = true;
 }
 
 void FEmitter::Initialize()

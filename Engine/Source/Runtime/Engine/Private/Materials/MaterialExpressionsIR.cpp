@@ -260,7 +260,7 @@ void UMaterialExpression::Build(MIR::FEmitter& Emitter)
 
 void UMaterialExpressionConstant::Build(MIR::FEmitter& Emitter)
 {
-	MIR::FValue* Value = Emitter.EmitConstantFloat1(R);
+	MIR::FValue* Value = Emitter.EmitConstantFloatScalar(R);
 	Emitter.Output(GetOutput(0), Value);
 }
 
@@ -294,6 +294,11 @@ void UMaterialExpressionConstant4Vector::Build(MIR::FEmitter& Emitter)
 	}
 }
 
+void UMaterialExpressionStaticBool::Build(MIR::FEmitter& Emitter)
+{
+	Emitter.Output(0, Emitter.EmitConstantBoolScalar(Value));
+}
+
 static MIR::FValue* BuildMaterialExpressionParameter(UMaterialExpressionParameter* ParameterExpr, UE::MIR::FEmitter& Emitter)
 {
 	FMaterialParameterMetadata Metadata;
@@ -308,14 +313,14 @@ static MIR::FValue* BuildMaterialExpressionParameter(UMaterialExpressionParamete
 	{
 		if (Metadata.Value.Type == EMaterialParameterType::Scalar)
 		{
-			return Emitter.GetCustomPrimitiveData(Metadata.PrimitiveDataIndex);
+			return Emitter.EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex);
 		}
 		else
 		{
-			MIR::FValue* X = Emitter.GetCustomPrimitiveData(Metadata.PrimitiveDataIndex + 0);
-			MIR::FValue* Y = Emitter.GetCustomPrimitiveData(Metadata.PrimitiveDataIndex + 1);
-			MIR::FValue* Z = Emitter.GetCustomPrimitiveData(Metadata.PrimitiveDataIndex + 2);
-			MIR::FValue* W = Emitter.GetCustomPrimitiveData(Metadata.PrimitiveDataIndex + 3);
+			MIR::FValue* X = Emitter.EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 0);
+			MIR::FValue* Y = Emitter.EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 1);
+			MIR::FValue* Z = Emitter.EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 2);
+			MIR::FValue* W = Emitter.EmitCustomPrimitiveData(Metadata.PrimitiveDataIndex + 3);
 			return Emitter.EmitVector4(X, Y, Z, W);
 		}
 	}
@@ -323,7 +328,7 @@ static MIR::FValue* BuildMaterialExpressionParameter(UMaterialExpressionParamete
 	switch (Metadata.Value.Type)
 	{
 		case EMaterialParameterType::Scalar:
-			return Emitter.EmitConstantFloat1(Metadata.Value.Float[0]);
+			return Emitter.EmitConstantFloatScalar(Metadata.Value.Float[0]);
 			
 		case EMaterialParameterType::Vector:
 			return Emitter.EmitConstantFloat4(FVector4f{ Metadata.Value.Float[0], Metadata.Value.Float[1], Metadata.Value.Float[2], Metadata.Value.Float[3] });
@@ -332,7 +337,7 @@ static MIR::FValue* BuildMaterialExpressionParameter(UMaterialExpressionParamete
 		 	return Emitter.EmitTextureObject(Metadata.Value.Texture, SAMPLERTYPE_Color);
 
 		case EMaterialParameterType::StaticSwitch:
-			return Emitter.EmitConstantBool1(Metadata.Value.Bool[0]);
+			return Emitter.EmitConstantBoolScalar(Metadata.Value.Bool[0]);
 
 		default:
 			UE_MIR_TODO();
@@ -344,10 +349,20 @@ void UMaterialExpressionParameter::Build(UE::MIR::FEmitter& Emitter)
 	Emitter.Output(0, BuildMaterialExpressionParameter(this, Emitter));
 }
 
+void UMaterialExpressionStaticBoolParameter::Build(MIR::FEmitter& Emitter)
+{
+	MIR::FValue* Value = BuildMaterialExpressionParameter(this, Emitter);
+	
+	// Check value is a static bool scalar.
+	Emitter.ToConstantBoolScalar(Value);
+
+	Emitter.Output(0, Value);
+}
+
 void UMaterialExpressionStaticSwitch::Build(UE::MIR::FEmitter& Emitter)
 {
-	Emitter.DefaultToBool(&Value, (bool)DefaultValue);
-	bool bCondition = Emitter.InputConstantBool(&Value);
+	Emitter.DefaultInputToBoolScalar(&Value, (bool)DefaultValue);
+	bool bCondition = Emitter.InputConstantBoolScalar(&Value);
 
 	UE_MIR_CHECKPOINT();
 
@@ -358,30 +373,16 @@ void UMaterialExpressionStaticSwitchParameter::Build(UE::MIR::FEmitter& Emitter)
 {
 	MIR::FValue* Value = BuildMaterialExpressionParameter(this, Emitter);
 
-	UE_MIR_CHECKPOINT();
-
-	bool bCondition = Emitter.ToConstantBool(Value);
-
-	UE_MIR_CHECKPOINT();
-
-	MIR::FValue* Output;
-	if (DynamicBranch)
-	{
-		MIR::FValue* True = Emitter.Input(&A);
-		MIR::FValue* False = Emitter.Input(&B);
-
-		UE_MIR_CHECKPOINT();
-
-		Output = Emitter.EmitBranchForced(Emitter.EmitConstantBool1(bCondition), True, False);
-	}
-	else
-	{
-		Output = Emitter.Input(bCondition ? &A : &B);
-	}
+	// Expect it to be a constant bool scalar, get its value.
+	bool bCondition = Emitter.ToConstantBoolScalar(Value);
 
 	UE_MIR_CHECKPOINT();
 
-	Emitter.Output(0 ,Output);
+	// Select active input
+	FExpressionInput* ActiveInput = bCondition ? &A : &B;
+
+	// And bypass its value to our output
+	Emitter.Output(0, Emitter.Input(ActiveInput));
 }
 
 void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Emitter)
@@ -469,8 +470,8 @@ static void BuildBinaryArithmeticOperator(
 	float RhsConst)
 {
 	// Default inputs to their relative constants if disconnected, then get each input after checking it has primitive type.
-	MIR::FValue* LhsValue = Emitter.DefaultToFloat(LhsInput, LhsConst).InputPrimitive(LhsInput);
-	MIR::FValue* RhsValue = Emitter.DefaultToFloat(RhsInput, RhsConst).InputPrimitive(RhsInput);
+	MIR::FValue* LhsValue = Emitter.DefaultInputToFloatScalar(LhsInput, LhsConst).InputPrimitive(LhsInput);
+	MIR::FValue* RhsValue = Emitter.DefaultInputToFloatScalar(RhsInput, RhsConst).InputPrimitive(RhsInput);
 
 	UE_MIR_CHECKPOINT();
 
@@ -512,14 +513,49 @@ void UMaterialExpressionDivide::Build(MIR::FEmitter& Emitter)
 	BuildBinaryArithmeticOperator(Emitter, MIR::BO_Divide, &A, ConstA, &B, ConstB);
 }
 
+void UMaterialExpressionIfThenElse::Build(MIR::FEmitter& Emitter)
+{
+	// If Condition isn't connected, default its value to false
+	Emitter.DefaultInputToBoolScalar(&Condition, false);
+
+	// Get the condition value checking it is a bool scalar
+	MIR::FValue* ConditionValue = Emitter.InputBoolScalar(&Condition);
+
+	UE_MIR_CHECKPOINT();
+	
+	// If condition boolean is constant, select which input is active and simply
+	// bypass its value to our output.
+	if (MIR::FConstant* Constant = ConditionValue->As<MIR::FConstant>())
+	{
+		FExpressionInput* ActiveInput = Constant->Boolean ? &True : &False;
+		Emitter.Output(0, Emitter.Input(ActiveInput));
+		return;
+	}
+
+	// The condition isn't static; Get the true and false values.
+	// If any is disconnected, the emitter will report an error.
+	MIR::FValue* ThenValue = Emitter.Input(&True);
+	MIR::FValue* ElseValue = Emitter.Input(&False);
+	
+	UE_MIR_CHECKPOINT();
+
+	// Convert the false type to the true's
+	ElseValue = Emitter.EmitConstruct(ThenValue->Type, ElseValue);
+
+	// Emit the branch instruction
+	MIR::FValue* OutputValue = Emitter.EmitBranch(ConditionValue, ThenValue, ElseValue);
+
+	Emitter.Output(0, OutputValue);
+}
+
 void UMaterialExpressionIf::Build(MIR::FEmitter& Emitter)
 {
 	// Create default values flowing into disconnected inputs
-	Emitter.DefaultToFloatZero(&A);
-	Emitter.DefaultToFloat(&B, ConstB);
-	Emitter.DefaultToFloatZero(&AGreaterThanB);
-	Emitter.DefaultToFloatZero(&AEqualsB);
-	Emitter.DefaultToFloatZero(&ALessThanB);
+	Emitter.DefaultInputToFloatScalarZero(&A);
+	Emitter.DefaultInputToFloatScalar(&B, ConstB);
+	Emitter.DefaultInputToFloatScalarZero(&AGreaterThanB);
+	Emitter.DefaultInputToFloatScalarZero(&AEqualsB);
+	Emitter.DefaultInputToFloatScalarZero(&ALessThanB);
 
 	UE_MIR_CHECKPOINT();
 
@@ -599,7 +635,7 @@ static void BuildTextureSampleExpression(UTexture* Texture, UMaterialExpressionT
 	MIR::FValue* TexCoordsValue = Emitter.TryInput(&Expr->Coordinates);
 	if (!TexCoordsValue)
 	{
-		TexCoordsValue = Emitter.GetExternalInput(MIR::TexCoordIndexToExternalInput(Expr->ConstCoordinate));
+		TexCoordsValue = Emitter.EmitExternalInput(MIR::TexCoordIndexToExternalInput(Expr->ConstCoordinate));
 	}
 
 	UE_MIR_CHECKPOINT();
@@ -645,7 +681,7 @@ void UMaterialExpressionTextureCoordinate::Build(UE::MIR::FEmitter& Emitter)
 		Emitter.Error("unmirroring unsupported");
 	}
 
-	MIR::FValue* OutputValue = Emitter.GetExternalInput(MIR::TexCoordIndexToExternalInput(CoordinateIndex));
+	MIR::FValue* OutputValue = Emitter.EmitExternalInput(MIR::TexCoordIndexToExternalInput(CoordinateIndex));
 	
 	// Multiply the UV input by the UV tiling constants
 	OutputValue = Emitter.EmitBinaryOperator(MIR::BO_Multiply, OutputValue, Emitter.EmitConstantFloat2({ UTiling, VTiling }));

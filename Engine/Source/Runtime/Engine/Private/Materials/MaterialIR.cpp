@@ -45,6 +45,16 @@ uint32 FValue::GetSizeInBytes() const
 	}
 }
 
+void FValue::SetFlags(EValueFlags InFlags)
+{
+	Flags = (EValueFlags)(Flags | InFlags);
+}
+
+bool FValue::IsA(EValueKind InKind) const
+{
+	return Kind == InKind;
+}
+
 FInstruction* FValue::AsInstruction()
 {
 	return this && (Kind > VK_InstructionBegin && Kind < VK_InstructionEnd) ? static_cast<FInstruction*>(this) : nullptr;
@@ -53,6 +63,11 @@ FInstruction* FValue::AsInstruction()
 const FInstruction* FValue::AsInstruction() const
 {
 	return const_cast<FValue*>(this)->AsInstruction();
+}
+
+bool FValue::IsPoison() const
+{
+	return Kind == VK_Poison;
 }
 
 bool FValue::Equals(const FValue* Other) const
@@ -199,6 +214,12 @@ TOptional<TPair<UTexture*, EMaterialSamplerType>> FValue::GetTexture()
 		return FPair{ TextureObject->Texture, TextureObject->SamplerType };
 	}
 	return {};
+}
+
+FPoison* FPoison::Get()
+{
+	static FPoison Poison{ VK_Poison, VF_None, FType::GetPoison() };
+	return &Poison;
 }
 
 bool FConstant::IsBool() const

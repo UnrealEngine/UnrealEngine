@@ -26992,6 +26992,40 @@ FName UMaterialExpressionSceneDepthWithoutWater::GetInputName(int32 InputIndex) 
 
 #endif // WITH_EDITOR
 
+
+UMaterialExpressionIfThenElse::UMaterialExpressionIfThenElse(const FObjectInitializer& ObjectInitializer)
+: Super(ObjectInitializer)
+{
+	struct FConstructorStatics
+	{
+		FText NAME_Execution;
+		FConstructorStatics() : NAME_Execution(LOCTEXT("Execution", "Execution")) { }
+	};
+	static FConstructorStatics ConstructorStatics;
+#if WITH_EDITORONLY_DATA
+	MenuCategories.Add(ConstructorStatics.NAME_Execution);
+#endif
+}
+
+#if WITH_EDITOR
+void UMaterialExpressionIfThenElse::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("If"));
+}
+
+uint32 UMaterialExpressionIfThenElse::GetInputType(int32 InputIndex)
+{
+	switch (InputIndex)
+	{
+		case 0: return MCT_Bool;
+		case 1: return MCT_Unknown;
+		case 2: return MCT_Unknown;
+		default: checkNoEntry(); return 0u;
+	}
+}
+#endif
+
+
 UMaterialExpressionExecBegin::UMaterialExpressionExecBegin(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -27039,7 +27073,7 @@ int32 UMaterialExpressionExecEnd::Compile(class FMaterialCompiler* Compiler, int
 }
 #endif
 
-UMaterialExpressionIfThenElse::UMaterialExpressionIfThenElse(const FObjectInitializer& ObjectInitializer)
+UMaterialExpressionIfThenElseFlow::UMaterialExpressionIfThenElseFlow(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
 	struct FConstructorStatics
@@ -27057,7 +27091,7 @@ UMaterialExpressionIfThenElse::UMaterialExpressionIfThenElse(const FObjectInitia
 }
 
 #if WITH_EDITOR
-int32 UMaterialExpressionIfThenElse::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+int32 UMaterialExpressionIfThenElseFlow::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
 {
 	check(OutputIndex == CompileExecutionOutputIndex);
 	if (!Then.GetExpression())
@@ -27086,12 +27120,12 @@ int32 UMaterialExpressionIfThenElse::Compile(class FMaterialCompiler* Compiler, 
 	return INDEX_NONE;
 }
 
-void UMaterialExpressionIfThenElse::GetCaption(TArray<FString>& OutCaptions) const
+void UMaterialExpressionIfThenElseFlow::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("If"));
 }
 
-uint32 UMaterialExpressionIfThenElse::GetInputType(int32 InputIndex)
+uint32 UMaterialExpressionIfThenElseFlow::GetInputType(int32 InputIndex)
 {
 	switch (InputIndex)
 	{
