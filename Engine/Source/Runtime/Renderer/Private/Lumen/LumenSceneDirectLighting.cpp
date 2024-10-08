@@ -1364,6 +1364,7 @@ static int32 ComputeShadowMaskFromLightAttenuation(
 					});
 			}
 		}
+	}
 
 	return NumLightsNeedShadowMasks;
 }
@@ -1590,6 +1591,7 @@ void TraceDistanceFieldShadows(
 					});
 			}
 		}
+	}
 }
 
 // Must match FLumenPackedLight in LumenSceneDirectLighting.ush
@@ -1995,6 +1997,7 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 					ViewLightParameters.PerLightTypeParameters[LightTypeIndex].Empty(BatchedLightCounts[LightTypeIndex]);
 				}
 			}
+		}
 
 		for (int32 LightIndex = 0; LightIndex < TaskData->GatheredLights.Num(); ++LightIndex)
 		{
@@ -2084,6 +2087,7 @@ void FDeferredShadingSceneRenderer::BeginGatherLumenLights(const FLumenSceneFram
 					check(ViewLightParameters.PerLightTypeParameters[LightTypeIndex].Num() == BatchedLightCounts[LightTypeIndex]);
 				}
 			}
+		}
 #endif
 	}, Prerequisites);
 }
