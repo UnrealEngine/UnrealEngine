@@ -2,6 +2,7 @@
 
 #if (defined(__AUTORTFM) && __AUTORTFM)
 #include "FunctionMap.h"
+#include "FunctionMapInlines.h"
 #include "ContextInlines.h"
 #include "Atomic.h"
 #include "FastLock.h"
@@ -104,6 +105,29 @@ void FunctionMapAdd(void* OldFunction, void* NewFunction)
         Functions.Pop();
         FunctionMapAddImpl(Function, NewFunction);
     }
+}
+
+void* FunctionMapLookupTryFollowingRelocation(void* Function, const char* Where)
+{
+#if defined(_x86_64) || defined(__x86_64__) || defined(_M_X64) || defined(_M_AMD64)
+	// Note: Windows has multiple ways to perform relocations:
+	// https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#base-relocation-types
+	// This handles the only relocation mode currently observed, but may need to
+	// support more modes in the future.
+	std::byte* Ptr = reinterpret_cast<std::byte*>(Function);
+	uint16 U16;
+	memcpy(&U16, Ptr, 2);
+	if (U16 == 0x25ff) // jmp qword ptr [rip+<relative-address>]
+	{
+		uint32 RelativeAddress;
+		memcpy(&RelativeAddress, Ptr+2, 4);
+		Ptr += RelativeAddress + 6; // apply relative offset
+		memcpy(&Ptr, Ptr, 8);       // load pointer
+		AUTORTFM_MUST_TAIL return FunctionMapLookup(Ptr, Where);
+	}
+#endif
+
+	AUTORTFM_MUST_TAIL return FunctionMapReportError(Function, Where);
 }
 
 void* FunctionMapReportError(void* OldFunction, const char* Where)

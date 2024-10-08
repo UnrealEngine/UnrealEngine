@@ -32,7 +32,7 @@ inline void* FunctionMapLookup(void* OldFunction, const char* Where)
 
 	if (UNLIKELY(!Result))
 	{
-		AUTORTFM_MUST_TAIL return FunctionMapReportError(OldFunction, Where);
+		AUTORTFM_MUST_TAIL return FunctionMapLookupTryFollowingRelocation(OldFunction, Where);
 	}
 
 	return Result;

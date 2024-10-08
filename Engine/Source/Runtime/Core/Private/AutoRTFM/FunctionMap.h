@@ -34,7 +34,11 @@ struct FFunctionMap {
     FFunctionEntry Entries[1];
 };
 
-void FunctionMapAdd(void* OldFunction, void* NewFuncton);
+void FunctionMapAdd(void* OldFunction, void* NewFunction);
+
+// Attempts to lookup the function through a relocation thunk.
+// This is called by FunctionMapLookup(), and should not be called directly.
+void* FunctionMapLookupTryFollowingRelocation(void* Function, const char* Where);
 
 void* FunctionMapReportError(void* OldFunction, const char* Where);
 
