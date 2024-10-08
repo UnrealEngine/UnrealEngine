@@ -341,6 +341,47 @@ namespace UE::Learning::Random
 #endif
 	}
 
+	void DistributionIndependantNormalMasked(
+		TLearningArrayView<1, float> Output,
+		const uint32 State,
+		const TLearningArrayView<1, const float> Mean,
+		const TLearningArrayView<1, const float> LogStd,
+		const TLearningArrayView<1, const bool> Masked,
+		const TLearningArrayView<1, const float> MaskedValues,
+		const float Scale)
+	{
+		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionIndependantNormalMasked);
+
+		const int32 ElementNum = Output.Num();
+
+#if UE_LEARNING_ISPC
+		ispc::LearningRandomDistributionIndependantNormalMasked(
+			Output.GetData(),
+			Mean.GetData(),
+			LogStd.GetData(),
+			Masked.GetData(),
+			MaskedValues.GetData(),
+			ElementNum,
+			State,
+			Scale);
+#else
+		if (Scale < UE_SMALL_NUMBER)
+		{
+			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+			{
+				Output[ElementIdx] = Masked[ElementIdx] ? MaskedValues[ElementIdx] : Mean[ElementIdx];
+			}
+		}
+		else
+		{
+			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+			{
+				Output[ElementIdx] = Masked[ElementIdx] ? MaskedValues[ElementIdx] : Gaussian(State ^ 0x0a006c6b ^ Int(ElementIdx ^ 0x6fe1d121), Mean[ElementIdx], Scale * FMath::Exp(FMath::Min(LogStd[ElementIdx], 10.0f)));
+			}
+		}
+#endif
+	}
+
 	void DistributionMultinoulli(
 		TLearningArrayView<1, float> Output,
 		const uint32 State,
@@ -349,13 +390,15 @@ namespace UE::Learning::Random
 	{
 		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionMultinoulli);
 
+		UE_LEARNING_CHECK(Output.Num() == Logits.Num());
+
 		const int32 ElementNum = Output.Num();
 		if (ElementNum == 0)
 		{
 			return;
 		}
 
-		float MaxValue = -FLT_MAX;
+		float MaxValue = -UE_MAX_FLT;
 		uint32 MaxIdx = INDEX_NONE;
 
 		if (Scale < UE_SMALL_NUMBER)
@@ -389,6 +432,61 @@ namespace UE::Learning::Random
 		Output[MaxIdx] = 1.0f;
 	}
 
+	void DistributionMultinoulliMasked(
+		TLearningArrayView<1, float> Output,
+		const uint32 State,
+		const TLearningArrayView<1, const float> Logits,
+		const TLearningArrayView<1, const bool> Masked,
+		const float Scale)
+	{
+		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionMultinoulliMasked);
+
+		UE_LEARNING_CHECK(Output.Num() == Logits.Num());
+		UE_LEARNING_CHECK(Logits.Num() == Masked.Num());
+
+		const int32 ElementNum = Output.Num();
+		if (ElementNum == 0)
+		{
+			return;
+		}
+
+		float MaxValue = -UE_MAX_FLT;
+		uint32 MaxIdx = INDEX_NONE;
+
+		if (Scale < UE_SMALL_NUMBER)
+		{
+			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+			{
+				if (!Masked[ElementIdx] && Logits[ElementIdx] > MaxValue)
+				{
+					MaxValue = Logits[ElementIdx];
+					MaxIdx = ElementIdx;
+				}
+			}
+		}
+		else
+		{
+			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+			{
+				if (!Masked[ElementIdx])
+				{
+					const float ElementValue = Logits[ElementIdx] / Scale - FMath::Loge(-FMath::Loge(Uniform(State ^ 0x93575b09 ^ Int(ElementIdx ^ 0xa0c6ac79))));
+
+					if (ElementValue > MaxValue)
+					{
+						MaxValue = ElementValue;
+						MaxIdx = ElementIdx;
+					}
+				}
+			}
+		}
+
+		UE_LEARNING_CHECK(MaxIdx != INDEX_NONE);
+
+		Array::Zero(Output);
+		Output[MaxIdx] = 1.0f;
+	}
+
 	void DistributionBernoulli(
 		TLearningArrayView<1, float> Output,
 		const uint32 State,
@@ -396,6 +494,8 @@ namespace UE::Learning::Random
 		const float Scale)
 	{
 		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionBernoulli);
+
+		UE_LEARNING_CHECK(Output.Num() == Logits.Num());
 
 		const int32 ElementNum = Output.Num();
 
@@ -419,6 +519,47 @@ namespace UE::Learning::Random
 			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
 			{
 				Output[ElementIdx] = Sigmoid(Logits[ElementIdx] / Scale) > Uniform(State ^ 0xf4021a46 ^ Int(ElementIdx ^ 0x7a8cc64e)) ? 1.0f : 0.0f;
+			}
+		}
+#endif
+	}
+
+
+	void DistributionBernoulliMasked(
+		TLearningArrayView<1, float> Output,
+		const uint32 State,
+		const TLearningArrayView<1, const float> Logits,
+		const TLearningArrayView<1, const bool> Masked,
+		const float Scale)
+	{
+		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::Random::DistributionBernoulliMasked);
+
+		UE_LEARNING_CHECK(Output.Num() == Logits.Num());
+		UE_LEARNING_CHECK(Logits.Num() == Masked.Num());
+
+		const int32 ElementNum = Output.Num();
+
+#if UE_LEARNING_ISPC
+		ispc::LearningRandomDistributionBernoulliMasked(
+			Output.GetData(),
+			Logits.GetData(),
+			Masked.GetData(),
+			ElementNum,
+			State,
+			Scale);
+#else
+		if (Scale < UE_SMALL_NUMBER)
+		{
+			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+			{
+				Output[ElementIdx] = !Masked[ElementIdx] && Logits[ElementIdx] > 0.0f ? 1.0f : 0.0f;
+			}
+		}
+		else
+		{
+			for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+			{
+				Output[ElementIdx] = !Masked[ElementIdx] && Sigmoid(Logits[ElementIdx] / Scale) > Uniform(State ^ 0x8c992b7f ^ Int(ElementIdx ^ 0x1953d0fc)) ? 1.0f : 0.0f;
 			}
 		}
 #endif
@@ -625,6 +766,26 @@ namespace UE::Learning::Random
 			Scale);
 	}
 
+	void SampleDistributionIndependantNormalMasked(
+		TLearningArrayView<1, float> Output,
+		uint32& State,
+		const TLearningArrayView<1, const float> Mean,
+		const TLearningArrayView<1, const float> LogStd,
+		const TLearningArrayView<1, const bool> Masked,
+		const TLearningArrayView<1, const float> MaskedValues,
+		const float Scale)
+	{
+		State = Int(State ^ 0xc58f03a8);
+		DistributionIndependantNormalMasked(
+			Output,
+			State,
+			Mean,
+			LogStd,
+			Masked,
+			MaskedValues,
+			Scale);
+	}
+
 	void SampleDistributionMultinoulli(
 		TLearningArrayView<1, float> Output,
 		uint32& State,
@@ -639,6 +800,22 @@ namespace UE::Learning::Random
 			Scale);
 	}
 
+	void SampleDistributionMultinoulliMasked(
+		TLearningArrayView<1, float> Output,
+		uint32& State,
+		const TLearningArrayView<1, const float> Logits,
+		const TLearningArrayView<1, const bool> Masked,
+		const float Scale)
+	{
+		State = Int(State ^ 0xb744ea38);
+		DistributionMultinoulliMasked(
+			Output,
+			State,
+			Logits,
+			Masked,
+			Scale);
+	}
+
 	void SampleDistributionBernoulli(
 		TLearningArrayView<1, float> Output,
 		uint32& State,
@@ -650,6 +827,22 @@ namespace UE::Learning::Random
 			Output,
 			State,
 			Logits,
+			Scale);
+	}
+
+	void SampleDistributionBernoulliMasked(
+		TLearningArrayView<1, float> Output,
+		uint32& State,
+		const TLearningArrayView<1, const float> Logits,
+		const TLearningArrayView<1, const bool> Masked,
+		const float Scale)
+	{
+		State = Int(State ^ 0x21610d4a);
+		DistributionBernoulliMasked(
+			Output,
+			State,
+			Logits,
+			Masked,
 			Scale);
 	}
 }

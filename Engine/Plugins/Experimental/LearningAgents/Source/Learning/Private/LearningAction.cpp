@@ -66,6 +66,16 @@ namespace UE::Learning::Action
 			return Size;
 		}
 
+		static inline int32 GetTotalActionModifierVectorSize(const FSchema& Schema, const TArrayView<const FSchemaElement> Elements)
+		{
+			int32 Size = 0;
+			for (const FSchemaElement SubElement : Elements)
+			{
+				Size += Schema.GetActionModifierVectorSize(SubElement);
+			}
+			return Size;
+		}
+
 		static inline bool CheckAllValid(const FObject& Object, const TArrayView<const FObjectElement> Elements)
 		{
 			for (const FObjectElement SubElement : Elements)
@@ -111,6 +121,24 @@ namespace UE::Learning::Action
 			return true;
 		}
 
+		static inline bool CheckAllValid(const FModifier& Object, const TArrayView<const FModifierElement> Elements)
+		{
+			for (const FModifierElement SubElement : Elements)
+			{
+				if (!Object.IsValid(SubElement)) { return false; }
+			}
+			return true;
+		}
+
+		static inline bool CheckExclusiveMaskValid(const TArrayView<const bool> Mask)
+		{
+			for (int32 MaskIdx = 0; MaskIdx < Mask.Num(); MaskIdx++)
+			{
+				if (!Mask[MaskIdx]) { return true; }
+			}
+			return false;
+		}
+
 		static inline float Logit(const float X)
 		{
 			return FMath::Loge(FMath::Max(X / FMath::Max(1.0f - X, FLT_MIN), FLT_MIN));
@@ -124,6 +152,7 @@ namespace UE::Learning::Action
 		EncodedVectorSizes.Add(0);
 		ActionVectorSizes.Add(0);
 		ActionDistributionVectorSizes.Add(0);
+		ActionModifierVectorSizes.Add(1);
 		TypeDataIndices.Add(INDEX_NONE);
 
 		return { Index, Generation };
@@ -143,6 +172,7 @@ namespace UE::Learning::Action
 		EncodedVectorSizes.Add(2 * Parameters.Num);
 		ActionVectorSizes.Add(Parameters.Num);
 		ActionDistributionVectorSizes.Add(2 * Parameters.Num);
+		ActionModifierVectorSizes.Add(1 + 2 * Parameters.Num);
 		TypeDataIndices.Add(ContinuousData.Add(ElementData));
 
 		return { Index, Generation };
@@ -164,6 +194,7 @@ namespace UE::Learning::Action
 		EncodedVectorSizes.Add(Parameters.Num);
 		ActionVectorSizes.Add(Parameters.Num);
 		ActionDistributionVectorSizes.Add(Parameters.Num);
+		ActionModifierVectorSizes.Add(1 + Parameters.Num);
 		TypeDataIndices.Add(DiscreteExclusiveData.Add(ElementData));
 
 		return { Index, Generation };
@@ -185,6 +216,7 @@ namespace UE::Learning::Action
 		EncodedVectorSizes.Add(Parameters.Num);
 		ActionVectorSizes.Add(Parameters.Num);
 		ActionDistributionVectorSizes.Add(Parameters.Num);
+		ActionModifierVectorSizes.Add(1 + Parameters.Num);
 		TypeDataIndices.Add(DiscreteInclusiveData.Add(ElementData));
 
 		return { Index, Generation };
@@ -208,6 +240,7 @@ namespace UE::Learning::Action
 		EncodedVectorSizes.Add(Private::GetTotalEncodedActionVectorSize(*this, Parameters.Elements));
 		ActionVectorSizes.Add(Private::GetTotalActionVectorSize(*this, Parameters.Elements));
 		ActionDistributionVectorSizes.Add(Private::GetTotalActionDistributionVectorSize(*this, Parameters.Elements));
+		ActionModifierVectorSizes.Add(1 + Private::GetTotalActionModifierVectorSize(*this, Parameters.Elements));
 		TypeDataIndices.Add(AndData.Add(ElementData));
 
 		return { Index, Generation };
@@ -235,6 +268,7 @@ namespace UE::Learning::Action
 		EncodedVectorSizes.Add(Private::GetTotalEncodedActionVectorSize(*this, Parameters.Elements) + Parameters.Elements.Num());
 		ActionVectorSizes.Add(Private::GetMaxActionVectorSize(*this, Parameters.Elements) + Parameters.Elements.Num());
 		ActionDistributionVectorSizes.Add(Private::GetTotalActionDistributionVectorSize(*this, Parameters.Elements) + Parameters.Elements.Num());
+		ActionModifierVectorSizes.Add(1 + Parameters.Elements.Num() + Private::GetTotalActionModifierVectorSize(*this, Parameters.Elements));
 		TypeDataIndices.Add(OrExclusiveData.Add(ElementData));
 
 		return { Index, Generation };
@@ -262,6 +296,7 @@ namespace UE::Learning::Action
 		EncodedVectorSizes.Add(Private::GetTotalEncodedActionVectorSize(*this, Parameters.Elements) + Parameters.Elements.Num());
 		ActionVectorSizes.Add(Private::GetTotalActionVectorSize(*this, Parameters.Elements) + Parameters.Elements.Num());
 		ActionDistributionVectorSizes.Add(Private::GetTotalActionDistributionVectorSize(*this, Parameters.Elements) + Parameters.Elements.Num());
+		ActionModifierVectorSizes.Add(1 + Parameters.Elements.Num() + Private::GetTotalActionModifierVectorSize(*this, Parameters.Elements));
 		TypeDataIndices.Add(OrInclusiveData.Add(ElementData));
 
 		return { Index, Generation };
@@ -284,6 +319,7 @@ namespace UE::Learning::Action
 		EncodedVectorSizes.Add(GetEncodedVectorSize(Parameters.Element) * Parameters.Num);
 		ActionVectorSizes.Add(GetActionVectorSize(Parameters.Element) * Parameters.Num);
 		ActionDistributionVectorSizes.Add(GetActionDistributionVectorSize(Parameters.Element) * Parameters.Num);
+		ActionModifierVectorSizes.Add(1 + GetActionModifierVectorSize(Parameters.Element) * Parameters.Num);
 		TypeDataIndices.Add(ArrayData.Add(ElementData));
 
 		return { Index, Generation };
@@ -307,6 +343,7 @@ namespace UE::Learning::Action
 		EncodedVectorSizes.Add(ElementData.EncodingSize);
 		ActionVectorSizes.Add(GetActionVectorSize(Parameters.Element));
 		ActionDistributionVectorSizes.Add(GetActionDistributionVectorSize(Parameters.Element));
+		ActionModifierVectorSizes.Add(1 + GetActionModifierVectorSize(Parameters.Element));
 		TypeDataIndices.Add(EncodingData.Add(ElementData));
 
 		return { Index, Generation };
@@ -345,6 +382,12 @@ namespace UE::Learning::Action
 	{
 		UE_LEARNING_CHECK(IsValid(Element));
 		return ActionDistributionVectorSizes[Element.Index];
+	}
+
+	int32 FSchema::GetActionModifierVectorSize(const FSchemaElement Element) const
+	{
+		UE_LEARNING_CHECK(IsValid(Element));
+		return ActionModifierVectorSizes[Element.Index];
 	}
 
 	FSchemaContinuousParameters FSchema::GetContinuous(const FSchemaElement Element) const
@@ -830,6 +873,386 @@ namespace UE::Learning::Action
 		Generation++;
 	}
 
+
+	FModifierElement FModifier::CreateNull(const FName Tag)
+	{
+		const int32 Index = Types.Add(EType::Null);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousMaskeds.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		ElementDataOffsets.Add(SubElementModifiers.Num());
+		ElementDataNums.Add(0);
+
+		MaskedDataOffsets.Add(MaskedElementNames.Num());
+		MaskedDataNums.Add(0);
+
+		return { Index, Generation };
+	}
+
+	FModifierElement FModifier::CreateContinuous(const FModifierContinuousParameters Parameters, const FName Tag)
+	{
+		const int32 Index = Types.Add(EType::Continuous);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousMaskeds.Num());
+		ContinuousDataNums.Add(Parameters.MaskedValues.Num());
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		ElementDataOffsets.Add(SubElementModifiers.Num());
+		ElementDataNums.Add(0);
+
+		MaskedDataOffsets.Add(MaskedElementNames.Num());
+		MaskedDataNums.Add(0);
+
+		ContinuousMaskeds.Append(Parameters.Masked);
+		ContinuousMaskedValues.Append(Parameters.MaskedValues);
+
+		return { Index, Generation };
+	}
+
+	FModifierElement FModifier::CreateDiscreteExclusive(const FModifierDiscreteExclusiveParameters Parameters, const FName Tag)
+	{
+		const int32 Index = Types.Add(EType::DiscreteExclusive);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousMaskeds.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(Parameters.MaskedIndices.Num());
+
+		ElementDataOffsets.Add(SubElementModifiers.Num());
+		ElementDataNums.Add(0);
+
+		MaskedDataOffsets.Add(MaskedElementNames.Num());
+		MaskedDataNums.Add(0);
+
+		DiscreteValues.Append(Parameters.MaskedIndices);
+
+		return { Index, Generation };
+	}
+
+	FModifierElement FModifier::CreateDiscreteInclusive(const FModifierDiscreteInclusiveParameters Parameters, const FName Tag)
+	{
+		const int32 Index = Types.Add(EType::DiscreteInclusive);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousMaskeds.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(Parameters.MaskedIndices.Num());
+
+		ElementDataOffsets.Add(SubElementModifiers.Num());
+		ElementDataNums.Add(0);
+
+		MaskedDataOffsets.Add(MaskedElementNames.Num());
+		MaskedDataNums.Add(0);
+
+		DiscreteValues.Append(Parameters.MaskedIndices);
+
+		return { Index, Generation };
+	}
+
+	FModifierElement FModifier::CreateAnd(const FModifierAndParameters Parameters, const FName Tag)
+	{
+		UE_LEARNING_CHECK(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.ElementNames));
+		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+
+		const int32 Index = Types.Add(EType::And);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousMaskeds.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		ElementDataOffsets.Add(SubElementModifiers.Num());
+		ElementDataNums.Add(Parameters.Elements.Num());
+
+		MaskedDataOffsets.Add(MaskedElementNames.Num());
+		MaskedDataNums.Add(0);
+
+		SubElementModifiers.Append(Parameters.Elements);
+		SubElementNames.Append(Parameters.ElementNames);
+
+		return { Index, Generation };
+	}
+
+	FModifierElement FModifier::CreateOrExclusive(const FModifierOrExclusiveParameters Parameters, const FName Tag)
+	{
+		UE_LEARNING_CHECK(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.ElementNames));
+		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.MaskedElements));
+		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+
+		const int32 Index = Types.Add(EType::OrExclusive);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousMaskeds.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		ElementDataOffsets.Add(SubElementModifiers.Num());
+		ElementDataNums.Add(Parameters.Elements.Num());
+
+		MaskedDataOffsets.Add(MaskedElementNames.Num());
+		MaskedDataNums.Add(Parameters.MaskedElements.Num());
+
+		SubElementModifiers.Append(Parameters.Elements);
+		SubElementNames.Append(Parameters.ElementNames);
+
+		MaskedElementNames.Append(Parameters.MaskedElements);
+
+		return { Index, Generation };
+	}
+
+	FModifierElement FModifier::CreateOrInclusive(const FModifierOrInclusiveParameters Parameters, const FName Tag)
+	{
+		UE_LEARNING_CHECK(Parameters.Elements.Num() == Parameters.ElementNames.Num());
+		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.ElementNames));
+		UE_LEARNING_CHECK(!Private::ContainsDuplicates(Parameters.MaskedElements));
+		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+
+		const int32 Index = Types.Add(EType::OrInclusive);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousMaskeds.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		ElementDataOffsets.Add(SubElementModifiers.Num());
+		ElementDataNums.Add(Parameters.Elements.Num());
+
+		MaskedDataOffsets.Add(MaskedElementNames.Num());
+		MaskedDataNums.Add(Parameters.MaskedElements.Num());
+
+		SubElementModifiers.Append(Parameters.Elements);
+		SubElementNames.Append(Parameters.ElementNames);
+
+		MaskedElementNames.Append(Parameters.MaskedElements);
+
+		return { Index, Generation };
+	}
+
+	FModifierElement FModifier::CreateArray(const FModifierArrayParameters Parameters, const FName Tag)
+	{
+		UE_LEARNING_CHECK(Private::CheckAllValid(*this, Parameters.Elements));
+
+		const int32 Index = Types.Add(EType::Array);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousMaskeds.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		ElementDataOffsets.Add(SubElementModifiers.Num());
+		ElementDataNums.Add(Parameters.Elements.Num());
+
+		MaskedDataOffsets.Add(MaskedElementNames.Num());
+		MaskedDataNums.Add(0);
+
+		for (int32 ElementIdx = 0; ElementIdx < Parameters.Elements.Num(); ElementIdx++)
+		{
+			SubElementNames.Add(NAME_None);
+		}
+		SubElementModifiers.Append(Parameters.Elements);
+
+		return { Index, Generation };
+	}
+
+	FModifierElement FModifier::CreateEncoding(const FModifierEncodingParameters Parameters, const FName Tag)
+	{
+		UE_LEARNING_CHECK(IsValid(Parameters.Element));
+
+		const int32 Index = Types.Add(EType::Encoding);
+		Tags.Add(Tag);
+
+		ContinuousDataOffsets.Add(ContinuousMaskeds.Num());
+		ContinuousDataNums.Add(0);
+
+		DiscreteDataOffsets.Add(DiscreteValues.Num());
+		DiscreteDataNums.Add(0);
+
+		ElementDataOffsets.Add(SubElementModifiers.Num());
+		ElementDataNums.Add(1);
+
+		MaskedDataOffsets.Add(MaskedElementNames.Num());
+		MaskedDataNums.Add(0);
+
+		SubElementNames.Add(NAME_None);
+		SubElementModifiers.Add(Parameters.Element);
+
+		return { Index, Generation };
+	}
+
+	bool FModifier::IsValid(const FModifierElement Element) const
+	{
+		return Element.Generation == Generation && Element.Index != INDEX_NONE;
+	}
+
+	EType FModifier::GetType(const FModifierElement Element) const
+	{
+		UE_LEARNING_CHECK(IsValid(Element));
+		return Types[Element.Index];
+	}
+
+	FName FModifier::GetTag(const FModifierElement Element) const
+	{
+		UE_LEARNING_CHECK(IsValid(Element));
+		return Tags[Element.Index];
+	}
+
+	FModifierContinuousParameters FModifier::GetContinuous(const FModifierElement Element) const
+	{
+		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Continuous);
+
+		FModifierContinuousParameters Parameters;
+		Parameters.Masked = TArrayView<const bool>(ContinuousMaskeds.GetData() + ContinuousDataOffsets[Element.Index], ContinuousDataNums[Element.Index]);
+		Parameters.MaskedValues = TArrayView<const float>(ContinuousMaskedValues.GetData() + ContinuousDataOffsets[Element.Index], ContinuousDataNums[Element.Index]);
+		return Parameters;
+	}
+
+	FModifierDiscreteExclusiveParameters FModifier::GetDiscreteExclusive(const FModifierElement Element) const
+	{
+		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::DiscreteExclusive);
+
+		FModifierDiscreteExclusiveParameters Parameters;
+		Parameters.MaskedIndices = TArrayView<const int32>(DiscreteValues.GetData() + DiscreteDataOffsets[Element.Index], DiscreteDataNums[Element.Index]);
+		return Parameters;
+	}
+
+	FModifierDiscreteInclusiveParameters FModifier::GetDiscreteInclusive(const FModifierElement Element) const
+	{
+		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::DiscreteInclusive);
+
+		FModifierDiscreteInclusiveParameters Parameters;
+		Parameters.MaskedIndices = TArrayView<const int32>(DiscreteValues.GetData() + DiscreteDataOffsets[Element.Index], DiscreteDataNums[Element.Index]);
+		return Parameters;
+	}
+
+	FModifierAndParameters FModifier::GetAnd(const FModifierElement Element) const
+	{
+		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::And);
+
+		FModifierAndParameters Parameters;
+		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
+		Parameters.Elements = TArrayView<const FModifierElement>(SubElementModifiers.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
+		return Parameters;
+	}
+
+	FModifierOrExclusiveParameters FModifier::GetOrExclusive(const FModifierElement Element) const
+	{
+		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::OrExclusive);
+
+		FModifierOrExclusiveParameters Parameters;
+		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
+		Parameters.Elements = TArrayView<const FModifierElement>(SubElementModifiers.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
+		Parameters.MaskedElements = TArrayView<const FName>(MaskedElementNames.GetData() + MaskedDataOffsets[Element.Index], MaskedDataNums[Element.Index]);
+		return Parameters;
+	}
+
+	FModifierOrInclusiveParameters FModifier::GetOrInclusive(const FModifierElement Element) const
+	{
+		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::OrInclusive);
+
+		FModifierOrInclusiveParameters Parameters;
+		Parameters.ElementNames = TArrayView<const FName>(SubElementNames.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
+		Parameters.Elements = TArrayView<const FModifierElement>(SubElementModifiers.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
+		Parameters.MaskedElements = TArrayView<const FName>(MaskedElementNames.GetData() + MaskedDataOffsets[Element.Index], MaskedDataNums[Element.Index]);
+		return Parameters;
+	}
+
+	FModifierArrayParameters FModifier::GetArray(const FModifierElement Element) const
+	{
+		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Array);
+
+		FModifierArrayParameters Parameters;
+		Parameters.Elements = TArrayView<const FModifierElement>(SubElementModifiers.GetData() + ElementDataOffsets[Element.Index], ElementDataNums[Element.Index]);
+		return Parameters;
+	}
+
+	FModifierEncodingParameters FModifier::GetEncoding(const FModifierElement Element) const
+	{
+		UE_LEARNING_CHECK(IsValid(Element) && GetType(Element) == EType::Encoding);
+
+		FModifierEncodingParameters Parameters;
+		Parameters.Element = SubElementModifiers[ElementDataOffsets[Element.Index]];
+		return Parameters;
+	}
+
+	uint32 FModifier::GetGeneration() const
+	{
+		return Generation;
+	}
+
+	void FModifier::Empty()
+	{
+		Types.Empty();
+		Tags.Empty();
+		ContinuousDataOffsets.Empty();
+		ContinuousDataNums.Empty();
+		DiscreteDataOffsets.Empty();
+		DiscreteDataNums.Empty();
+		ElementDataOffsets.Empty();
+		ElementDataNums.Empty();
+		MaskedDataOffsets.Empty();
+		MaskedDataNums.Empty();
+
+		ContinuousMaskeds.Empty();
+		ContinuousMaskedValues.Empty();
+		DiscreteValues.Empty();
+		SubElementModifiers.Empty();
+		SubElementNames.Empty();
+		MaskedElementNames.Empty();
+
+		Generation++;
+	}
+
+	bool FModifier::IsEmpty() const
+	{
+		return Types.IsEmpty();
+	}
+
+	void FModifier::Reset()
+	{
+		Types.Reset();
+		Tags.Reset();
+		ContinuousDataOffsets.Reset();
+		ContinuousDataNums.Reset();
+		DiscreteDataOffsets.Reset();
+		DiscreteDataNums.Reset();
+		ElementDataOffsets.Reset();
+		ElementDataNums.Reset();
+		MaskedDataOffsets.Reset();
+		MaskedDataNums.Reset();
+
+		ContinuousMaskeds.Reset();
+		ContinuousMaskedValues.Reset();
+		DiscreteValues.Reset();
+		SubElementModifiers.Reset();
+		SubElementNames.Reset();
+		MaskedElementNames.Reset();
+
+		Generation++;
+	}
+
+
 	namespace Private
 	{
 		static inline NNE::RuntimeBasic::FModelBuilder::EActivationFunction GetNNEActivationFunction(const EEncodingActivationFunction ActivationFunction)
@@ -1266,6 +1689,7 @@ namespace UE::Learning::Action
 		uint32& InOutRandomState,
 		TLearningArrayView<1, float> OutActionVector,
 		const TLearningArrayView<1, const float> ActionDistributionVector,
+		const TLearningArrayView<1, const float> ActionModifierVector,
 		const FSchema& Schema,
 		const FSchemaElement SchemaElement,
 		const float ActionNoiseScale)
@@ -1283,13 +1707,35 @@ namespace UE::Learning::Action
 			const int32 ValueNum = Schema.GetContinuous(SchemaElement).Num;
 			UE_LEARNING_CHECK(ValueNum == OutActionVector.Num());
 			UE_LEARNING_CHECK(ValueNum * 2 == ActionDistributionVector.Num());
+			UE_LEARNING_CHECK(1 + ValueNum * 2 == ActionModifierVector.Num());
 
-			Random::SampleDistributionIndependantNormal(
-				OutActionVector,
-				InOutRandomState,
-				ActionDistributionVector.Slice(0, ValueNum),
-				ActionDistributionVector.Slice(ValueNum, ValueNum),
-				ActionNoiseScale);
+			if (ActionModifierVector[0])
+			{
+				TLearningArray<1, bool, TInlineAllocator<32>> Masked;
+				Masked.SetNumUninitialized({ ValueNum });
+				for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+				{
+					Masked[ValueIdx] = ActionModifierVector[1 + ValueIdx] == 1.0f;
+				}
+
+				Random::SampleDistributionIndependantNormalMasked(
+					OutActionVector,
+					InOutRandomState,
+					ActionDistributionVector.Slice(0, ValueNum),
+					ActionDistributionVector.Slice(ValueNum, ValueNum),
+					Masked,
+					ActionModifierVector.Slice(1 + ValueNum, ValueNum),
+					ActionNoiseScale);
+			}
+			else
+			{
+				Random::SampleDistributionIndependantNormal(
+					OutActionVector,
+					InOutRandomState,
+					ActionDistributionVector.Slice(0, ValueNum),
+					ActionDistributionVector.Slice(ValueNum, ValueNum),
+					ActionNoiseScale);
+			}
 
 			break;
 		}
@@ -1299,12 +1745,33 @@ namespace UE::Learning::Action
 			const int32 ValueNum = Schema.GetDiscreteExclusive(SchemaElement).Num;
 			UE_LEARNING_CHECK(ValueNum == OutActionVector.Num());
 			UE_LEARNING_CHECK(ValueNum == ActionDistributionVector.Num());
+			UE_LEARNING_CHECK(1 + ValueNum == ActionModifierVector.Num());
 
-			Random::SampleDistributionMultinoulli(
-				OutActionVector,
-				InOutRandomState,
-				ActionDistributionVector,
-				ActionNoiseScale);
+			if (ActionModifierVector[0])
+			{
+				TLearningArray<1, bool, TInlineAllocator<32>> Masked;
+				Masked.SetNumUninitialized({ ValueNum });
+				for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+				{
+					Masked[ValueIdx] = ActionModifierVector[1 + ValueIdx] == 1.0f;
+				}
+				UE_LEARNING_CHECK(Private::CheckExclusiveMaskValid(Masked));
+
+				Random::SampleDistributionMultinoulliMasked(
+					OutActionVector,
+					InOutRandomState,
+					ActionDistributionVector,
+					Masked,
+					ActionNoiseScale);
+			}
+			else
+			{
+				Random::SampleDistributionMultinoulli(
+					OutActionVector,
+					InOutRandomState,
+					ActionDistributionVector,
+					ActionNoiseScale);
+			}
 
 			break;
 		}
@@ -1314,12 +1781,32 @@ namespace UE::Learning::Action
 			const int32 ValueNum = Schema.GetDiscreteInclusive(SchemaElement).Num;
 			UE_LEARNING_CHECK(ValueNum == OutActionVector.Num());
 			UE_LEARNING_CHECK(ValueNum == ActionDistributionVector.Num());
+			UE_LEARNING_CHECK(1 + ValueNum == ActionModifierVector.Num());
 
-			Random::SampleDistributionBernoulli(
-				OutActionVector,
-				InOutRandomState,
-				ActionDistributionVector,
-				ActionNoiseScale);
+			if (ActionModifierVector[0])
+			{
+				TLearningArray<1, bool, TInlineAllocator<32>> Masked;
+				Masked.SetNumUninitialized({ ValueNum });
+				for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+				{
+					Masked[ValueIdx] = ActionModifierVector[1 + ValueIdx] == 1.0f;
+				}
+
+				Random::SampleDistributionBernoulliMasked(
+					OutActionVector,
+					InOutRandomState,
+					ActionDistributionVector,
+					Masked,
+					ActionNoiseScale);
+			}
+			else
+			{
+				Random::SampleDistributionBernoulli(
+					OutActionVector,
+					InOutRandomState,
+					ActionDistributionVector,
+					ActionNoiseScale);
+			}
 
 			break;
 		}
@@ -1330,26 +1817,31 @@ namespace UE::Learning::Action
 
 			int32 SubElementActionVectorOffset = 0;
 			int32 SubElementActionDistributionVectorOffset = 0;
+			int32 SubElementActionModifierVectorOffset = 1;
 
 			for (const FSchemaElement SubElement : Parameters.Elements)
 			{
 				const int32 SubElementActionVectorSize = Schema.GetActionVectorSize(SubElement);
 				const int32 SubElementActionDistributionVectorSize = Schema.GetActionDistributionVectorSize(SubElement);
+				const int32 SubElementActionModifierVectorSize = Schema.GetActionModifierVectorSize(SubElement);
 
 				SampleVectorFromDistributionVector(
 					InOutRandomState,
 					OutActionVector.Slice(SubElementActionVectorOffset, SubElementActionVectorSize),
 					ActionDistributionVector.Slice(SubElementActionDistributionVectorOffset, SubElementActionDistributionVectorSize),
+					ActionModifierVector.Slice(SubElementActionModifierVectorOffset, SubElementActionModifierVectorSize),
 					Schema,
 					SubElement,
 					ActionNoiseScale);
 
 				SubElementActionVectorOffset += SubElementActionVectorSize;
 				SubElementActionDistributionVectorOffset += SubElementActionDistributionVectorSize;
+				SubElementActionModifierVectorOffset += SubElementActionModifierVectorSize;
 			}
 
 			UE_LEARNING_CHECK(SubElementActionVectorOffset == OutActionVector.Num());
 			UE_LEARNING_CHECK(SubElementActionDistributionVectorOffset == ActionDistributionVector.Num());
+			UE_LEARNING_CHECK(SubElementActionModifierVectorOffset == ActionModifierVector.Num());
 
 			break;
 		}
@@ -1360,42 +1852,79 @@ namespace UE::Learning::Action
 
 			const int32 SubElementActionVectorMax = Private::GetMaxActionVectorSize(Schema, Parameters.Elements);
 			const int32 SubElementActionDistributionVectorTotal = Private::GetTotalActionDistributionVectorSize(Schema, Parameters.Elements);
+			const int32 SubElementActionModifierVectorTotal = Private::GetTotalActionModifierVectorSize(Schema, Parameters.Elements);
+			const int32 ElementNum = Parameters.Elements.Num();
+
+			UE_LEARNING_CHECK(SubElementActionVectorMax + ElementNum == OutActionVector.Num());
+			UE_LEARNING_CHECK(SubElementActionDistributionVectorTotal + ElementNum == ActionDistributionVector.Num());
+			UE_LEARNING_CHECK(1 + ElementNum + SubElementActionModifierVectorTotal == ActionModifierVector.Num());
 
 			// Zero main part of vector
 			Array::Zero(OutActionVector.Slice(0, SubElementActionVectorMax));
 
-			// Sample which sub-element to generate
-			Random::SampleDistributionMultinoulli(
-				OutActionVector.Slice(SubElementActionVectorMax, Parameters.Elements.Num()),
-				InOutRandomState,
-				ActionDistributionVector.Slice(SubElementActionDistributionVectorTotal, Parameters.Elements.Num()),
-				ActionNoiseScale);
-
-			int32 SubElementActionDistributionVectorOffset = 0;
-
-			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			if (ActionModifierVector[0])
 			{
+				TLearningArray<1, bool, TInlineAllocator<32>> Masked;
+				Masked.SetNumUninitialized({ ElementNum });
+				for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+				{
+					Masked[ElementIdx] = ActionModifierVector[1 + ElementIdx] == 1.0f;
+				}
+				UE_LEARNING_CHECK(Private::CheckExclusiveMaskValid(Masked));
+
+				// Sample which sub-element to generate
+				Random::SampleDistributionMultinoulliMasked(
+					OutActionVector.Slice(SubElementActionVectorMax, ElementNum),
+					InOutRandomState,
+					ActionDistributionVector.Slice(SubElementActionDistributionVectorTotal, ElementNum),
+					Masked,
+					ActionNoiseScale);
+			}
+			else
+			{
+				// Sample which sub-element to generate
+				Random::SampleDistributionMultinoulli(
+					OutActionVector.Slice(SubElementActionVectorMax, ElementNum),
+					InOutRandomState,
+					ActionDistributionVector.Slice(SubElementActionDistributionVectorTotal, ElementNum),
+					ActionNoiseScale);
+			}
+
+			int32 SubElementsSampled = 0;
+			int32 SubElementActionDistributionVectorOffset = 0;
+			int32 SubElementActionModifierVectorOffset = 1 + ElementNum;
+
+			for (int32 SubElementIdx = 0; SubElementIdx < ElementNum; SubElementIdx++)
+			{
+				const FSchemaElement SubElement = Parameters.Elements[SubElementIdx];
+				const int32 SubElementActionVectorSize = Schema.GetActionVectorSize(SubElement);
+				const int32 SubElementActionDistributionVectorSize = Schema.GetActionDistributionVectorSize(SubElement);
+				const int32 SubElementActionModifierVectorSize = Schema.GetActionModifierVectorSize(SubElement);
+
+				UE_LEARNING_CHECK(SubElementActionVectorSize <= SubElementActionVectorMax);
+
 				if (OutActionVector[SubElementActionVectorMax + SubElementIdx])
 				{
-					const FSchemaElement SubElement = Parameters.Elements[SubElementIdx];
-					const int32 SubElementActionVectorSize = Schema.GetActionVectorSize(SubElement);
-					const int32 SubElementActionDistributionVectorSize = Schema.GetActionDistributionVectorSize(SubElement);
-
 					// Sample Sub-Element
 					SampleVectorFromDistributionVector(
 						InOutRandomState,
 						OutActionVector.Slice(0, SubElementActionVectorSize),
 						ActionDistributionVector.Slice(SubElementActionDistributionVectorOffset, SubElementActionDistributionVectorSize),
+						ActionModifierVector.Slice(SubElementActionModifierVectorOffset, SubElementActionModifierVectorSize),
 						Schema,
 						SubElement,
 						ActionNoiseScale);
 
-					SubElementActionDistributionVectorOffset += SubElementActionDistributionVectorSize;
-
-					// We can break early because this exclusively samples one action
-					break;
+					SubElementsSampled++;
 				}
+
+				SubElementActionDistributionVectorOffset += SubElementActionDistributionVectorSize;
+				SubElementActionModifierVectorOffset += SubElementActionModifierVectorSize;
 			}
+
+			UE_LEARNING_CHECK(SubElementsSampled == 1); // Exactly one sub-element should have been sampled
+			UE_LEARNING_CHECK(SubElementActionDistributionVectorOffset == SubElementActionDistributionVectorTotal);
+			UE_LEARNING_CHECK(SubElementActionModifierVectorOffset == 1 + ElementNum + SubElementActionModifierVectorTotal);
 
 			break;
 		}
@@ -1406,41 +1935,75 @@ namespace UE::Learning::Action
 
 			const int32 SubElementActionVectorTotal = Private::GetTotalActionVectorSize(Schema, Parameters.Elements);
 			const int32 SubElementActionDistributionVectorTotal = Private::GetTotalActionDistributionVectorSize(Schema, Parameters.Elements);
+			const int32 SubElementActionModifierVectorTotal = Private::GetTotalActionModifierVectorSize(Schema, Parameters.Elements);
+			const int32 ElementNum = Parameters.Elements.Num();
+
+			UE_LEARNING_CHECK(SubElementActionVectorTotal + ElementNum == OutActionVector.Num());
+			UE_LEARNING_CHECK(SubElementActionDistributionVectorTotal + ElementNum == ActionDistributionVector.Num());
+			UE_LEARNING_CHECK(1 + ElementNum + SubElementActionModifierVectorTotal == ActionModifierVector.Num());
 
 			// Zero main part of vector
 			Array::Zero(OutActionVector.Slice(0, SubElementActionVectorTotal));
 
-			// Sample which sub-elements to generate
-			Random::SampleDistributionBernoulli(
-				OutActionVector.Slice(SubElementActionVectorTotal, Parameters.Elements.Num()),
-				InOutRandomState,
-				ActionDistributionVector.Slice(SubElementActionDistributionVectorTotal, Parameters.Elements.Num()),
-				ActionNoiseScale);
+			if (ActionModifierVector[0])
+			{
+				TLearningArray<1, bool, TInlineAllocator<32>> Masked;
+				Masked.SetNumUninitialized({ ElementNum });
+				for (int32 ElementIdx = 0; ElementIdx < ElementNum; ElementIdx++)
+				{
+					Masked[ElementIdx] = ActionModifierVector[1 + ElementIdx] == 1.0f;
+				}
+
+				// Sample which sub-elements to generate
+				Random::SampleDistributionBernoulliMasked(
+					OutActionVector.Slice(SubElementActionVectorTotal, ElementNum),
+					InOutRandomState,
+					ActionDistributionVector.Slice(SubElementActionDistributionVectorTotal, ElementNum),
+					Masked,
+					ActionNoiseScale);
+			}
+			else
+			{
+				// Sample which sub-elements to generate
+				Random::SampleDistributionBernoulli(
+					OutActionVector.Slice(SubElementActionVectorTotal, ElementNum),
+					InOutRandomState,
+					ActionDistributionVector.Slice(SubElementActionDistributionVectorTotal, ElementNum),
+					ActionNoiseScale);
+			}
 
 			int32 SubElementActionVectorOffset = 0;
 			int32 SubElementActionDistributionVectorOffset = 0;
+			int32 SubElementActionModifierVectorOffset = 1 + ElementNum;
 
-			for (int32 SubElementIdx = 0; SubElementIdx < Parameters.Elements.Num(); SubElementIdx++)
+			for (int32 SubElementIdx = 0; SubElementIdx < ElementNum; SubElementIdx++)
 			{
+				const FSchemaElement SubElement = Parameters.Elements[SubElementIdx];
+				const int32 SubElementActionVectorSize = Schema.GetActionVectorSize(SubElement);
+				const int32 SubElementActionDistributionVectorSize = Schema.GetActionDistributionVectorSize(SubElement);
+				const int32 SubElementActionModifierVectorSize = Schema.GetActionModifierVectorSize(SubElement);
+
 				if (OutActionVector[SubElementActionVectorTotal + SubElementIdx])
 				{
-					const FSchemaElement SubElement = Parameters.Elements[SubElementIdx];
-					const int32 SubElementActionVectorSize = Schema.GetActionVectorSize(SubElement);
-					const int32 SubElementActionDistributionVectorSize = Schema.GetActionDistributionVectorSize(SubElement);
-
 					// Sample sub-elements
 					SampleVectorFromDistributionVector(
 						InOutRandomState,
 						OutActionVector.Slice(SubElementActionVectorOffset, SubElementActionVectorSize),
 						ActionDistributionVector.Slice(SubElementActionDistributionVectorOffset, SubElementActionDistributionVectorSize),
+						ActionModifierVector.Slice(SubElementActionModifierVectorOffset, SubElementActionModifierVectorSize),
 						Schema,
 						SubElement,
 						ActionNoiseScale);
-
-					SubElementActionVectorOffset += SubElementActionVectorSize;
-					SubElementActionDistributionVectorOffset += SubElementActionDistributionVectorSize;
 				}
+
+				SubElementActionVectorOffset += SubElementActionVectorSize;
+				SubElementActionDistributionVectorOffset += SubElementActionDistributionVectorSize;
+				SubElementActionModifierVectorOffset += SubElementActionModifierVectorSize;
 			}
+
+			UE_LEARNING_CHECK(SubElementActionVectorOffset == SubElementActionVectorTotal);
+			UE_LEARNING_CHECK(SubElementActionDistributionVectorOffset == SubElementActionDistributionVectorTotal);
+			UE_LEARNING_CHECK(SubElementActionModifierVectorOffset == 1 + ElementNum + SubElementActionModifierVectorTotal);
 
 			break;
 		}
@@ -1451,6 +2014,11 @@ namespace UE::Learning::Action
 
 			const int32 SubElementActionVectorSize = Schema.GetActionVectorSize(Parameters.Element);
 			const int32 SubElementActionDistributionVectorSize = Schema.GetActionDistributionVectorSize(Parameters.Element);
+			const int32 SubElementActionModifierVectorSize = Schema.GetActionModifierVectorSize(Parameters.Element);
+
+			UE_LEARNING_CHECK(SubElementActionVectorSize * Parameters.Num == OutActionVector.Num());
+			UE_LEARNING_CHECK(SubElementActionDistributionVectorSize * Parameters.Num == ActionDistributionVector.Num());
+			UE_LEARNING_CHECK(1 + SubElementActionModifierVectorSize * Parameters.Num == ActionModifierVector.Num());
 
 			for (int32 ElementIdx = 0; ElementIdx < Parameters.Num; ElementIdx++)
 			{
@@ -1458,6 +2026,7 @@ namespace UE::Learning::Action
 					InOutRandomState,
 					OutActionVector.Slice(ElementIdx * SubElementActionVectorSize, SubElementActionVectorSize),
 					ActionDistributionVector.Slice(ElementIdx * SubElementActionDistributionVectorSize, SubElementActionDistributionVectorSize),
+					ActionModifierVector.Slice(1 + ElementIdx * SubElementActionModifierVectorSize, SubElementActionModifierVectorSize),
 					Schema,
 					Parameters.Element,
 					ActionNoiseScale);
@@ -1469,11 +2038,13 @@ namespace UE::Learning::Action
 		case EType::Encoding:
 		{
 			const FSchemaEncodingParameters Parameters = Schema.GetEncoding(SchemaElement);
+			const int32 SubElementActionModifierVectorSize = Schema.GetActionModifierVectorSize(Parameters.Element);
 
 			SampleVectorFromDistributionVector(
 				InOutRandomState,
 				OutActionVector,
 				ActionDistributionVector,
+				ActionModifierVector.Slice(1, SubElementActionModifierVectorSize),
 				Schema,
 				Parameters.Element,
 				ActionNoiseScale);
@@ -1969,4 +2540,547 @@ namespace UE::Learning::Action
 		}
 		}
 	}
+
+	void SetVectorFromModifier(
+		TLearningArrayView<1, float> OutActionModifierVector,
+		const FSchema& Schema,
+		const FSchemaElement SchemaElement,
+		const FModifier& Modifier,
+		const FModifierElement ModifierElement)
+	{
+		UE_LEARNING_CHECK(Schema.IsValid(SchemaElement));
+		UE_LEARNING_CHECK(Modifier.IsValid(ModifierElement));
+		UE_LEARNING_CHECK(OutActionModifierVector.Num() == Schema.GetActionModifierVectorSize(SchemaElement));
+
+		// Check that the types match
+
+		const EType SchemaElementType = Schema.GetType(SchemaElement);
+		const EType ModifierElementType = Modifier.GetType(ModifierElement);
+		UE_LEARNING_CHECK(ModifierElementType == EType::Null || ModifierElementType == SchemaElementType);
+
+		// Zero Action Modifier Vector and return early if we have a null Type
+
+		Array::Zero(OutActionModifierVector);
+
+		if (ModifierElementType == EType::Null)
+		{
+			return;
+		}
+
+		// Indicate we have a modifier by setting the first element in the vector to 1.0f
+
+		OutActionModifierVector[0] = 1.0f;
+
+		// Logic for each specific modifier type
+
+		switch (SchemaElementType)
+		{
+
+		case EType::Null:
+		{
+			// This should never be reached
+			UE_LEARNING_NOT_IMPLEMENTED();
+			break;
+		}
+
+		case EType::Continuous:
+		{
+			// Check the input sizes match
+
+			const FSchemaContinuousParameters SchemaParameters = Schema.GetContinuous(SchemaElement);
+			const int32 ValueNum = SchemaParameters.Num;
+
+			const TArrayView<const bool> Masked = Modifier.GetContinuous(ModifierElement).Masked;
+			const TArrayView<const float> MaskedValues = Modifier.GetContinuous(ModifierElement).MaskedValues;
+			UE_LEARNING_CHECK(Masked.Num() == ValueNum);
+			UE_LEARNING_CHECK(MaskedValues.Num() == ValueNum);
+			UE_LEARNING_CHECK(Schema.GetActionModifierVectorSize(SchemaElement) == 1 + Masked.Num() + MaskedValues.Num());
+
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				OutActionModifierVector[1 + ValueIdx] = Masked[ValueIdx] ? 1.0f : 0.0f;
+				OutActionModifierVector[1 + ValueNum + ValueIdx] = MaskedValues[ValueIdx];
+			}
+
+			return;
+		}
+
+		case EType::DiscreteExclusive:
+		{
+			const TArrayView<const int32> MaskIndices = Modifier.GetDiscreteExclusive(ModifierElement).MaskedIndices;
+			UE_LEARNING_CHECK(Schema.GetDiscreteExclusive(SchemaElement).Num >= MaskIndices.Num());
+
+			for (int32 MaskIndicesIdx = 0; MaskIndicesIdx < MaskIndices.Num(); MaskIndicesIdx++)
+			{
+				UE_LEARNING_CHECK(Schema.GetDiscreteExclusive(SchemaElement).Num > MaskIndices[MaskIndicesIdx] && MaskIndices[MaskIndicesIdx] >= 0);
+				OutActionModifierVector[1 + MaskIndices[MaskIndicesIdx]] = 1.0f;
+			}
+
+			return;
+		}
+
+		case EType::DiscreteInclusive:
+		{
+			const TArrayView<const int32> MaskIndices = Modifier.GetDiscreteInclusive(ModifierElement).MaskedIndices;
+			UE_LEARNING_CHECK(Schema.GetDiscreteInclusive(SchemaElement).Num >= MaskIndices.Num());
+
+			for (int32 MaskIndicesIdx = 0; MaskIndicesIdx < MaskIndices.Num(); MaskIndicesIdx++)
+			{
+				UE_LEARNING_CHECK(Schema.GetDiscreteInclusive(SchemaElement).Num > MaskIndices[MaskIndicesIdx] && MaskIndices[MaskIndicesIdx] >= 0);
+				OutActionModifierVector[1 + MaskIndices[MaskIndicesIdx]] = 1.0f;
+			}
+
+			return;
+		}
+
+		case EType::And:
+		{
+			const FSchemaAndParameters SchemaParameters = Schema.GetAnd(SchemaElement);
+			const FModifierAndParameters ModifierParameters = Modifier.GetAnd(ModifierElement);
+
+			UE_LEARNING_CHECK(OutActionModifierVector.Num() == 1 + Private::GetTotalActionModifierVectorSize(Schema, SchemaParameters.Elements));
+
+			// Set the Sub-elements
+
+			int32 SubElementOffset = 1;
+
+			for (int32 SchemaElementIdx = 0; SchemaElementIdx < SchemaParameters.Elements.Num(); SchemaElementIdx++)
+			{
+				const int32 SubElementSize = Schema.GetActionModifierVectorSize(SchemaParameters.Elements[SchemaElementIdx]);
+
+				const int32 ModifierElementIndex = ModifierParameters.ElementNames.Find(SchemaParameters.ElementNames[SchemaElementIdx]);
+				if (ModifierElementIndex != INDEX_NONE)
+				{
+					SetVectorFromModifier(
+						OutActionModifierVector.Slice(SubElementOffset, SubElementSize),
+						Schema,
+						SchemaParameters.Elements[SchemaElementIdx],
+						Modifier,
+						ModifierParameters.Elements[ModifierElementIndex]);
+				}
+
+				SubElementOffset += SubElementSize;
+			}
+
+			UE_LEARNING_CHECK(SubElementOffset == OutActionModifierVector.Num());
+			return;
+		}
+
+		case EType::OrExclusive:
+		{
+			const FSchemaOrExclusiveParameters SchemaParameters = Schema.GetOrExclusive(SchemaElement);
+			const FModifierOrExclusiveParameters ModifierParameters = Modifier.GetOrExclusive(ModifierElement);
+
+			UE_LEARNING_CHECK(OutActionModifierVector.Num() == 1 + SchemaParameters.Elements.Num() + Private::GetTotalActionModifierVectorSize(Schema, SchemaParameters.Elements));
+
+			// Set the Mask
+
+			for (int32 MaskElementIdx = 0; MaskElementIdx < ModifierParameters.MaskedElements.Num(); MaskElementIdx++)
+			{
+				const int32 SchemaMaskElementIdx = SchemaParameters.ElementNames.Find(ModifierParameters.MaskedElements[MaskElementIdx]);
+				UE_LEARNING_CHECK(SchemaMaskElementIdx != INDEX_NONE);
+				OutActionModifierVector[1 + SchemaMaskElementIdx] = 1.0f;
+			}
+
+			// Set the Sub-elements
+
+			int32 SubElementOffset = 1 + SchemaParameters.Elements.Num();
+
+			for (int32 SchemaElementIdx = 0; SchemaElementIdx < SchemaParameters.Elements.Num(); SchemaElementIdx++)
+			{
+				const int32 SubElementSize = Schema.GetActionModifierVectorSize(SchemaParameters.Elements[SchemaElementIdx]);
+
+				const int32 ModifierElementIndex = ModifierParameters.ElementNames.Find(SchemaParameters.ElementNames[SchemaElementIdx]);
+				if (ModifierElementIndex != INDEX_NONE)
+				{
+					SetVectorFromModifier(
+						OutActionModifierVector.Slice(SubElementOffset, SubElementSize),
+						Schema,
+						SchemaParameters.Elements[SchemaElementIdx],
+						Modifier,
+						ModifierParameters.Elements[ModifierElementIndex]);
+				}
+
+				SubElementOffset += SubElementSize;
+			}
+
+			UE_LEARNING_CHECK(SubElementOffset == OutActionModifierVector.Num());
+			return;
+		}
+
+		case EType::OrInclusive:
+		{
+			const FSchemaOrInclusiveParameters SchemaParameters = Schema.GetOrInclusive(SchemaElement);
+			const FModifierOrInclusiveParameters ModifierParameters = Modifier.GetOrInclusive(ModifierElement);
+
+			UE_LEARNING_CHECK(OutActionModifierVector.Num() == 1 + SchemaParameters.Elements.Num() + Private::GetTotalActionModifierVectorSize(Schema, SchemaParameters.Elements));
+
+			// Set the Mask
+
+			for (int32 MaskElementIdx = 0; MaskElementIdx < ModifierParameters.MaskedElements.Num(); MaskElementIdx++)
+			{
+				const int32 SchemaMaskElementIdx = SchemaParameters.ElementNames.Find(ModifierParameters.MaskedElements[MaskElementIdx]);
+				UE_LEARNING_CHECK(SchemaMaskElementIdx != INDEX_NONE);
+				OutActionModifierVector[1 + SchemaMaskElementIdx] = 1.0f;
+			}
+
+			// Set the Sub-elements
+
+			int32 SubElementOffset = 1 + SchemaParameters.Elements.Num();
+
+			for (int32 SchemaElementIdx = 0; SchemaElementIdx < SchemaParameters.Elements.Num(); SchemaElementIdx++)
+			{
+				const int32 SubElementSize = Schema.GetActionModifierVectorSize(SchemaParameters.Elements[SchemaElementIdx]);
+
+				const int32 ModifierElementIndex = ModifierParameters.ElementNames.Find(SchemaParameters.ElementNames[SchemaElementIdx]);
+				if (ModifierElementIndex != INDEX_NONE)
+				{
+					SetVectorFromModifier(
+						OutActionModifierVector.Slice(SubElementOffset, SubElementSize),
+						Schema,
+						SchemaParameters.Elements[SchemaElementIdx],
+						Modifier,
+						ModifierParameters.Elements[ModifierElementIndex]);
+				}
+
+				SubElementOffset += SubElementSize;
+			}
+
+			UE_LEARNING_CHECK(SubElementOffset == OutActionModifierVector.Num());
+			return;
+		}
+
+		case EType::Array:
+		{
+			// Check number of array elements is correct
+
+			const FSchemaArrayParameters SchemaParameters = Schema.GetArray(SchemaElement);
+			const FModifierArrayParameters ModifierParameters = Modifier.GetArray(ModifierElement);
+			UE_LEARNING_CHECK(SchemaParameters.Num == ModifierParameters.Elements.Num());
+
+			// Update sub-elements
+
+			const int32 SubElementSize = Schema.GetActionModifierVectorSize(SchemaParameters.Element);
+
+			for (int32 ElementIdx = 0; ElementIdx < SchemaParameters.Num; ElementIdx++)
+			{
+				SetVectorFromModifier(
+					OutActionModifierVector.Slice(1 + ElementIdx * SubElementSize, SubElementSize),
+					Schema,
+					SchemaParameters.Element,
+					Modifier,
+					ModifierParameters.Elements[ElementIdx]);
+			}
+
+			return;
+		}
+
+		case EType::Encoding:
+		{
+			const FSchemaEncodingParameters SchemaParameters = Schema.GetEncoding(SchemaElement);
+			const FModifierEncodingParameters ModifierParameters = Modifier.GetEncoding(ModifierElement);
+
+			const int32 SubElementSize = Schema.GetActionModifierVectorSize(SchemaParameters.Element);
+
+			SetVectorFromModifier(
+				OutActionModifierVector.Slice(1, SubElementSize),
+				Schema,
+				SchemaParameters.Element,
+				Modifier,
+				ModifierParameters.Element);
+
+			return;
+		}
+
+		default:
+		{
+			UE_LEARNING_NOT_IMPLEMENTED();
+			return;
+		}
+
+		}
+	}
+
+	void GetModifierFromVector(
+		FModifier& OutModifier,
+		FModifierElement& OutModifierElement,
+		const FSchema& Schema,
+		const FSchemaElement SchemaElement,
+		const TLearningArrayView<1, const float> ActionModifierVector)
+	{
+		UE_LEARNING_CHECK(Schema.IsValid(SchemaElement));
+
+		// Get Type and Tag
+
+		const EType SchemaElementType = Schema.GetType(SchemaElement);
+		const FName SchemaElementTag = Schema.GetTag(SchemaElement);
+
+		// Get Action Modifier Vector Size
+
+		const int32 ActionModifierVectorSize = ActionModifierVector.Num();
+		UE_LEARNING_CHECK(ActionModifierVectorSize == Schema.GetActionModifierVectorSize(SchemaElement));
+
+		// We always have at least one element in the ActionModifierVector which says if the element is provided
+		// if this first value is zero then it means nothing below is masked and we always just return the null element
+
+		UE_LEARNING_CHECK(ActionModifierVectorSize > 0);
+
+		if (ActionModifierVector[0] == 0.0f)
+		{
+			OutModifierElement = OutModifier.CreateNull(SchemaElementTag);
+			return;
+		}
+		else
+		{
+			UE_LEARNING_CHECK(ActionModifierVector[0] == 1.0f);
+		}
+
+		// Logic for each specific element type
+
+		switch (SchemaElementType)
+		{
+
+		case EType::Null:
+		{
+			OutModifierElement = OutModifier.CreateNull(SchemaElementTag);
+			return;
+		}
+
+		case EType::Continuous:
+		{
+			const FSchemaContinuousParameters SchemaParameters = Schema.GetContinuous(SchemaElement);
+			UE_LEARNING_CHECK(ActionModifierVectorSize == 1 + 2 * SchemaParameters.Num);
+
+			const int32 ValueNum = SchemaParameters.Num;
+
+			TLearningArray<1, bool, TInlineAllocator<32>> ActionMasked;
+			TLearningArray<1, float, TInlineAllocator<32>> ActionMaskedValues;
+			ActionMasked.SetNumUninitialized({ ValueNum });
+			ActionMaskedValues.SetNumUninitialized({ ValueNum });
+
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				ActionMasked[ValueIdx] = ActionModifierVector[1 + ValueIdx] == 1.0f;
+				ActionMaskedValues[ValueIdx] = ActionModifierVector[1 + ValueNum + ValueIdx];
+			}
+
+			OutModifierElement = OutModifier.CreateContinuous({ 
+				MakeArrayView(ActionMasked.GetData(), ActionMasked.Num()),
+				MakeArrayView(ActionMaskedValues.GetData(), ActionMaskedValues.Num()) }, SchemaElementTag);
+
+			return;
+		}
+
+		case EType::DiscreteExclusive:
+		{
+			const int32 ValueNum = Schema.GetDiscreteExclusive(SchemaElement).Num;
+
+			UE_LEARNING_CHECK(ActionModifierVectorSize == 1 + ValueNum);
+
+			// Find Indices
+			TArray<int32, TInlineAllocator<8>> MaskedIndices;
+			MaskedIndices.Reserve(ValueNum);
+			for (int32 Idx = 0; Idx < ValueNum; Idx++)
+			{
+				UE_LEARNING_CHECK(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
+				if (ActionModifierVector[1 + Idx] == 1.0f)
+				{
+					MaskedIndices.Add(Idx);
+				}
+			}
+
+			OutModifierElement = OutModifier.CreateDiscreteExclusive({ MaskedIndices }, SchemaElementTag);
+			return;
+		}
+
+		case EType::DiscreteInclusive:
+		{
+			const int32 ValueNum = Schema.GetDiscreteInclusive(SchemaElement).Num;
+
+			UE_LEARNING_CHECK(ActionModifierVectorSize == 1 + ValueNum);
+
+			// Find Indices
+			TArray<int32, TInlineAllocator<8>> MaskedIndices;
+			MaskedIndices.Reserve(ValueNum);
+			for (int32 Idx = 0; Idx < ValueNum; Idx++)
+			{
+				UE_LEARNING_CHECK(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
+				if (ActionModifierVector[1 + Idx] == 1.0f)
+				{
+					MaskedIndices.Add(Idx);
+				}
+			}
+
+			OutModifierElement = OutModifier.CreateDiscreteInclusive({ MaskedIndices }, SchemaElementTag);
+			return;
+		}
+
+		case EType::And:
+		{
+			const FSchemaAndParameters Parameters = Schema.GetAnd(SchemaElement);
+
+			// Create Sub-elements
+
+			TArray<FModifierElement, TInlineAllocator<8>> SubElements;
+			SubElements.SetNumUninitialized(Parameters.Elements.Num());
+
+			int32 SubElementOffset = 1;
+			for (int32 SchemaElementIdx = 0; SchemaElementIdx < Parameters.Elements.Num(); SchemaElementIdx++)
+			{
+				const int32 SubElementSize = Schema.GetActionModifierVectorSize(Parameters.Elements[SchemaElementIdx]);
+
+				GetModifierFromVector(
+					OutModifier,
+					SubElements[SchemaElementIdx],
+					Schema,
+					Parameters.Elements[SchemaElementIdx],
+					ActionModifierVector.Slice(SubElementOffset, SubElementSize));
+
+				SubElementOffset += SubElementSize;
+			}
+			UE_LEARNING_CHECK(SubElementOffset == ActionModifierVectorSize);
+
+			OutModifierElement = OutModifier.CreateAnd({ Parameters.ElementNames, SubElements }, SchemaElementTag);
+			return;
+		}
+
+		case EType::OrExclusive:
+		{
+			const FSchemaOrExclusiveParameters Parameters = Schema.GetOrExclusive(SchemaElement);
+			const int32 SubElementNum = Parameters.Elements.Num();
+
+			// Extract Mask Elements
+
+			TArray<FName, TInlineAllocator<8>> MaskedElements;
+			MaskedElements.Reserve(SubElementNum);
+
+			for (int32 Idx = 0; Idx < SubElementNum; Idx++)
+			{
+				UE_LEARNING_CHECK(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
+				if (ActionModifierVector[1 + Idx] == 1.0f)
+				{
+					MaskedElements.Add(Parameters.ElementNames[Idx]);
+				}
+			}
+
+			// Create Sub-elements
+
+			TArray<FModifierElement, TInlineAllocator<8>> SubElements;
+			SubElements.SetNumUninitialized(SubElementNum);
+
+			int32 SubElementOffset = 1 + SubElementNum;
+			for (int32 SchemaElementIdx = 0; SchemaElementIdx < SubElementNum; SchemaElementIdx++)
+			{
+				const int32 SubElementSize = Schema.GetActionModifierVectorSize(Parameters.Elements[SchemaElementIdx]);
+
+				GetModifierFromVector(
+					OutModifier,
+					SubElements[SchemaElementIdx],
+					Schema,
+					Parameters.Elements[SchemaElementIdx],
+					ActionModifierVector.Slice(SubElementOffset, SubElementSize));
+
+				SubElementOffset += SubElementSize;
+			}
+			UE_LEARNING_CHECK(SubElementOffset == ActionModifierVectorSize);
+
+			OutModifierElement = OutModifier.CreateOrExclusive({ Parameters.ElementNames, SubElements, MaskedElements }, SchemaElementTag);
+			return;
+		}
+
+		case EType::OrInclusive:
+		{
+			const FSchemaOrInclusiveParameters Parameters = Schema.GetOrInclusive(SchemaElement);
+			const int32 SubElementNum = Parameters.Elements.Num();
+
+			// Extract Mask Elements
+
+			TArray<FName, TInlineAllocator<8>> MaskedElements;
+			MaskedElements.Reserve(SubElementNum);
+
+			for (int32 Idx = 0; Idx < SubElementNum; Idx++)
+			{
+				UE_LEARNING_CHECK(ActionModifierVector[1 + Idx] == 0.0f || ActionModifierVector[1 + Idx] == 1.0f);
+				if (ActionModifierVector[1 + Idx] == 1.0f)
+				{
+					MaskedElements.Add(Parameters.ElementNames[Idx]);
+				}
+			}
+
+			// Create Sub-elements
+
+			TArray<FModifierElement, TInlineAllocator<8>> SubElements;
+			SubElements.SetNumUninitialized(SubElementNum);
+
+			int32 SubElementOffset = 1 + SubElementNum;
+			for (int32 SchemaElementIdx = 0; SchemaElementIdx < SubElementNum; SchemaElementIdx++)
+			{
+				const int32 SubElementSize = Schema.GetActionModifierVectorSize(Parameters.Elements[SchemaElementIdx]);
+
+				GetModifierFromVector(
+					OutModifier,
+					SubElements[SchemaElementIdx],
+					Schema,
+					Parameters.Elements[SchemaElementIdx],
+					ActionModifierVector.Slice(SubElementOffset, SubElementSize));
+
+				SubElementOffset += SubElementSize;
+			}
+			UE_LEARNING_CHECK(SubElementOffset == ActionModifierVectorSize);
+
+			OutModifierElement = OutModifier.CreateOrInclusive({ Parameters.ElementNames, SubElements, MaskedElements }, SchemaElementTag);
+			return;
+		}
+
+		case EType::Array:
+		{
+			const FSchemaArrayParameters Parameters = Schema.GetArray(SchemaElement);
+
+			TArray<FModifierElement, TInlineAllocator<8>> SubElements;
+			SubElements.SetNumUninitialized(Parameters.Num);
+
+			// Create sub-elements
+
+			const int32 SubElementSize = Schema.GetActionModifierVectorSize(Parameters.Element);
+
+			for (int32 ElementIdx = 0; ElementIdx < Parameters.Num; ElementIdx++)
+			{
+				GetModifierFromVector(
+					OutModifier,
+					SubElements[ElementIdx],
+					Schema,
+					Parameters.Element,
+					ActionModifierVector.Slice(1 + ElementIdx * SubElementSize, SubElementSize));
+			}
+
+			OutModifierElement = OutModifier.CreateArray({ SubElements }, SchemaElementTag);
+			return;
+		}
+
+		case EType::Encoding:
+		{
+			const FSchemaEncodingParameters Parameters = Schema.GetEncoding(SchemaElement);
+			const int32 SubElementSize = Schema.GetActionModifierVectorSize(Parameters.Element);
+
+			FModifierElement SubElement;
+			GetModifierFromVector(
+				OutModifier,
+				SubElement,
+				Schema,
+				Parameters.Element,
+				ActionModifierVector.Slice(1, SubElementSize));
+
+			OutModifierElement = OutModifier.CreateEncoding({ SubElement }, SchemaElementTag);
+			return;
+		}
+
+		default:
+		{
+			UE_LEARNING_NOT_IMPLEMENTED();
+			OutModifierElement = FModifierElement();
+			return;
+		}
+		}
+	}
+
 }

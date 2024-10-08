@@ -430,6 +430,7 @@ private:
 
 	int32 ObservationId = INDEX_NONE;
 	int32 ActionId = INDEX_NONE;
+	int32 ActionModifierId = INDEX_NONE;
 	int32 MemoryStateId = INDEX_NONE;
 	int32 RewardId = INDEX_NONE;
 };

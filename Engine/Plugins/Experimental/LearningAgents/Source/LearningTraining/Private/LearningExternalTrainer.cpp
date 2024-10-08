@@ -175,6 +175,11 @@ namespace UE::Learning
 				SharedMemory::Deallocate(SharedMemoryArrayView);
 			}
 
+			for (TSharedMemoryArrayView<3, float>& SharedMemoryArrayView : ActionModifiers)
+			{
+				SharedMemory::Deallocate(SharedMemoryArrayView);
+			}
+
 			for (TSharedMemoryArrayView<3, float>& SharedMemoryArrayView : MemoryStates)
 			{
 				SharedMemory::Deallocate(SharedMemoryArrayView);
@@ -190,11 +195,10 @@ namespace UE::Learning
 	FSharedMemoryTrainer::FSharedMemoryTrainer(
 		const FString& InTaskName,
 		const int32 InProcessNum,
-		const TSharedPtr<UE::Learning::ITrainerProcess>& ExternalTrainerProcess,
+		const TSharedPtr<FSharedMemoryTrainerServerProcess>& ExternalTrainerProcess,
 		const float InTimeout)
 	{
-		FSharedMemoryTrainerServerProcess* SharedMemoryTrainerProcess = (FSharedMemoryTrainerServerProcess*)ExternalTrainerProcess.Get();
-		if (!SharedMemoryTrainerProcess)
+		if (!ExternalTrainerProcess)
 		{
 			UE_LOG(LogLearning, Error, TEXT("FSharedMemoryTrainer ctor: Trainer process is nullptr. Is it not a shared memory process?"));
 			return;
@@ -203,11 +207,11 @@ namespace UE::Learning
 		check(InProcessNum > 0);
 
 		TaskName = InTaskName;
-		ConfigPath = SharedMemoryTrainerProcess->GetConfigPath();
-		IntermediatePath = SharedMemoryTrainerProcess->GetIntermediatePath();
-		TrainingProcess = SharedMemoryTrainerProcess->GetTrainingSubprocess();
+		ConfigPath = ExternalTrainerProcess->GetConfigPath();
+		IntermediatePath = ExternalTrainerProcess->GetIntermediatePath();
+		TrainingProcess = ExternalTrainerProcess->GetTrainingSubprocess();
 		ProcessNum = InProcessNum;
-		Controls = SharedMemoryTrainerProcess->GetControlsSharedMemoryArrayView();
+		Controls = ExternalTrainerProcess->GetControlsSharedMemoryArrayView();
 		Timeout = InTimeout;
 
 		ProcessIdx = 0;
@@ -310,6 +314,15 @@ namespace UE::Learning
 
 			}
 			JsonObject->SetArrayField(TEXT("ActionsGuids"), ActionsGuidsArray);
+
+			TArray<TSharedPtr<FJsonValue>> ActionModifiersGuidsArray;
+			for (const TSharedMemoryArrayView<3, float>& ActionModifiers : SharedMemoryExperienceContainer.ActionModifiers)
+			{
+				ActionModifiersGuidsArray.Add(MakeShared<FJsonValueString>(*ActionModifiers.Guid.ToString(EGuidFormats::DigitsWithHyphensInBraces)));
+
+			}
+			JsonObject->SetArrayField(TEXT("ActionModifiersGuids"), ActionModifiersGuidsArray);
+
 
 			TArray<TSharedPtr<FJsonValue>> MemoryStatesGuidsArray;
 			for (const TSharedMemoryArrayView<3, float>& MemoryStates : SharedMemoryExperienceContainer.MemoryStates)
@@ -440,6 +453,12 @@ namespace UE::Learning
 			{
 				const int32 DimNum = ReplayBuffer.GetActions(Index).Num<1>();
 				ExperienceContainer.Actions.Add(SharedMemory::Allocate<3, float>({ ProcessNum, ReplayBuffer.GetMaxStepNum(), DimNum }));
+			}
+
+			for (int32 Index = 0; Index < ReplayBuffer.GetActionModifiersNum(); Index++)
+			{
+				const int32 DimNum = ReplayBuffer.GetActionModifiers(Index).Num<1>();
+				ExperienceContainer.ActionModifiers.Add(SharedMemory::Allocate<3, float>({ ProcessNum, ReplayBuffer.GetMaxStepNum(), DimNum }));
 			}
 
 			for (int32 Index = 0; Index < ReplayBuffer.GetMemoryStatesNum(); Index++)
@@ -759,17 +778,16 @@ namespace UE::Learning
 
 	FSocketTrainer::FSocketTrainer(
 		ETrainerResponse& OutResponse,
-		const TSharedPtr<UE::Learning::ITrainerProcess>& ExternalTrainerProcess,
+		const TSharedPtr<FSocketTrainerServerProcess>& ExternalTrainerProcess,
 		const TCHAR* IpAddress,
 		const uint32 Port,
 		const float InTimeout)
 	{
 		Timeout = InTimeout;
 
-		FSocketTrainerServerProcess* SocketTrainerProcess = (FSocketTrainerServerProcess*)ExternalTrainerProcess.Get();
-		if (SocketTrainerProcess)
+		if (ExternalTrainerProcess)
 		{
-			TrainingProcess = SocketTrainerProcess->GetTrainingSubprocess();
+			TrainingProcess = ExternalTrainerProcess->GetTrainingSubprocess();
 		}
 
 		ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);

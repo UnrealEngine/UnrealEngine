@@ -15,8 +15,10 @@
 
 class ULearningAgentsActionSchema;
 class ULearningAgentsActionObject;
+class ULearningAgentsActionModifier;
 struct FLearningAgentsActionSchemaElement;
 struct FLearningAgentsActionObjectElement;
+struct FLearningAgentsActionModifierElement;
 
 /** An element of an Action Schema */
 USTRUCT(BlueprintType)
@@ -36,14 +38,45 @@ struct LEARNINGAGENTS_API FLearningAgentsActionObjectElement
 	UE::Learning::Action::FObjectElement ObjectElement;
 };
 
-/** Comparison operator for Action Object Elements */
-LEARNINGAGENTS_API bool operator==(const FLearningAgentsActionObjectElement& Lhs, const FLearningAgentsActionObjectElement& Rhs);
+/** An element of an Action Modifier */
+USTRUCT(BlueprintType)
+struct LEARNINGAGENTS_API FLearningAgentsActionModifierElement
+{
+	GENERATED_BODY()
 
-/** Hashing operator for Action Object Elements */
+	UE::Learning::Action::FModifierElement ModifierElement;
+};
+
+/** Comparison and Hashing operators for Action Elements */
+
+LEARNINGAGENTS_API bool operator==(const FLearningAgentsActionSchemaElement& Lhs, const FLearningAgentsActionSchemaElement& Rhs);
+LEARNINGAGENTS_API bool operator==(const FLearningAgentsActionObjectElement& Lhs, const FLearningAgentsActionObjectElement& Rhs);
+LEARNINGAGENTS_API bool operator==(const FLearningAgentsActionModifierElement& Lhs, const FLearningAgentsActionModifierElement& Rhs);
+
+LEARNINGAGENTS_API uint32 GetTypeHash(const FLearningAgentsActionSchemaElement& Element);
 LEARNINGAGENTS_API uint32 GetTypeHash(const FLearningAgentsActionObjectElement& Element);
+LEARNINGAGENTS_API uint32 GetTypeHash(const FLearningAgentsActionModifierElement& Element);
+
+template<>
+struct TStructOpsTypeTraits<FLearningAgentsActionSchemaElement> : public TStructOpsTypeTraitsBase2<FLearningAgentsActionSchemaElement>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
+};
 
 template<>
 struct TStructOpsTypeTraits<FLearningAgentsActionObjectElement> : public TStructOpsTypeTraitsBase2<FLearningAgentsActionObjectElement>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
+};
+
+template<>
+struct TStructOpsTypeTraits<FLearningAgentsActionModifierElement> : public TStructOpsTypeTraitsBase2<FLearningAgentsActionModifierElement>
 {
 	enum
 	{
@@ -79,6 +112,21 @@ class LEARNINGAGENTS_API ULearningAgentsActionObject : public UObject
 public:
 
 	UE::Learning::Action::FObject ActionObject;
+};
+
+/**
+ * Action Modifier
+ *
+ * This object is used to construct or get the values of action modifiers.
+ */
+UCLASS(BlueprintType)
+class LEARNINGAGENTS_API ULearningAgentsActionModifier : public UObject
+{
+	GENERATED_BODY()
+
+public:
+
+	UE::Learning::Action::FModifier ActionModifier;
 };
 
 /** Enum Type representing either action A or action B */
@@ -119,6 +167,22 @@ public:
 		const FLearningAgentsActionSchemaElement SchemaElement,
 		const ULearningAgentsActionObject* Object,
 		const FLearningAgentsActionObjectElement ObjectElement);
+
+	/**
+	 * Validates that the given action modifier matches the schema. Will log errors on modifiers that don't match.
+	 *
+	 * @param Schema				Action Schema
+	 * @param SchemaElement			Action Schema Element
+	 * @param Modifier				Action Modifier
+	 * @param ModifierElement		Action Modifier Element
+	 * @returns						true if the modifier matches the schema
+	 */
+	UFUNCTION(BlueprintPure = false, Category = "LearningAgents")
+	static bool ValidateActionModifierMatchesSchema(
+		const ULearningAgentsActionSchema* Schema,
+		const FLearningAgentsActionSchemaElement SchemaElement,
+		const ULearningAgentsActionModifier* Modifier,
+		const FLearningAgentsActionModifierElement ModifierElement);
 
 	/**
 	 * Logs an Action Object Element. Useful for debugging.
@@ -658,6 +722,91 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
 	static FLearningAgentsActionObjectElement MakeDirectionAction(ULearningAgentsActionObject* Object, const FVector Direction, const FTransform RelativeTransform = FTransform(), const FName Tag = TEXT("DirectionAction"));
+
+public:
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 1))
+	static FLearningAgentsActionModifierElement MakeNullActionModifier(ULearningAgentsActionModifier* Modifier, const FName Tag = TEXT("NullAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
+	static FLearningAgentsActionModifierElement MakeContinuousActionModifier(ULearningAgentsActionModifier* Modifier, const TArray<bool>& Masked, const TArray<float>& MaskedValues, const FName Tag = TEXT("ContinuousAction"));
+	static FLearningAgentsActionModifierElement MakeContinuousActionModifierFromArrayView(ULearningAgentsActionModifier* Modifier, const TArrayView<const bool> Masked, const TArrayView<const float> MaskedValues, const FName Tag = TEXT("ContinuousAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
+	static FLearningAgentsActionModifierElement MakeExclusiveDiscreteActionModifier(ULearningAgentsActionModifier* Modifier, const TArray<int32>& MaskedIndices, const FName Tag = TEXT("DiscreteExclusiveAction"));
+	static FLearningAgentsActionModifierElement MakeExclusiveDiscreteActionModifierFromArrayView(ULearningAgentsActionModifier* Modifier, const TArrayView<const int32> MaskedIndices, const FName Tag = TEXT("DiscreteExclusiveAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
+	static FLearningAgentsActionModifierElement MakeInclusiveDiscreteActionModifier(ULearningAgentsActionModifier* Modifier, const TArray<int32>& MaskedIndices, const FName Tag = TEXT("DiscreteInclusiveAction"));
+	static FLearningAgentsActionModifierElement MakeInclusiveDiscreteActionModifierFromArrayView(ULearningAgentsActionModifier* Modifier, const TArrayView<const int32> MaskedIndices, const FName Tag = TEXT("DiscreteInclusiveAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
+	static FLearningAgentsActionModifierElement MakeStructActionModifier(ULearningAgentsActionModifier* Modifier, const TMap<FName, FLearningAgentsActionModifierElement>& Elements, const FName Tag = TEXT("StructAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
+	static FLearningAgentsActionModifierElement MakeStructActionModifierFromArrays(ULearningAgentsActionModifier* Modifier, const TArray<FName>& ElementNames, const TArray<FLearningAgentsActionModifierElement>& Elements, const FName Tag = TEXT("StructAction"));
+	static FLearningAgentsActionModifierElement MakeStructActionModifierFromArrayViews(ULearningAgentsActionModifier* Modifier, const TArrayView<const FName> ElementNames, const TArrayView<const FLearningAgentsActionModifierElement> Elements, const FName Tag = TEXT("StructAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
+	static FLearningAgentsActionModifierElement MakeExclusiveUnionActionModifier(ULearningAgentsActionModifier* Modifier, const TMap<FName, FLearningAgentsActionModifierElement>& Elements, const TArray<FName>& MaskedElements, const FName Tag = TEXT("ExclusiveUnionAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4))
+	static FLearningAgentsActionModifierElement MakeExclusiveUnionActionModifierFromArrays(ULearningAgentsActionModifier* Modifier, const TArray<FName>& ElementNames, const TArray<FLearningAgentsActionModifierElement>& Elements, const TArray<FName>& MaskedElements, const FName Tag = TEXT("ExclusiveUnionAction"));
+	static FLearningAgentsActionModifierElement MakeExclusiveUnionActionModifierFromArrayViews(ULearningAgentsActionModifier* Modifier, const TArrayView<const FName> ElementNames, const TArrayView<const FLearningAgentsActionModifierElement> Elements, const TArrayView<const FName> MaskedElements, const FName Tag = TEXT("ExclusiveUnionAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
+	static FLearningAgentsActionModifierElement MakeInclusiveUnionActionModifier(ULearningAgentsActionModifier* Modifier, const TMap<FName, FLearningAgentsActionModifierElement>& Elements, const TArray<FName>& MaskedElements, const FName Tag = TEXT("InclusiveUnionAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4))
+	static FLearningAgentsActionModifierElement MakeInclusiveUnionActionModifierFromArrays(ULearningAgentsActionModifier* Modifier, const TArray<FName>& ElementNames, const TArray<FLearningAgentsActionModifierElement>& Elements, const TArray<FName>& MaskedElements, const FName Tag = TEXT("InclusiveUnionAction"));
+	static FLearningAgentsActionModifierElement MakeInclusiveUnionActionModifierFromArrayViews(ULearningAgentsActionModifier* Modifier, const TArrayView<const FName> ElementNames, const TArrayView<const FLearningAgentsActionModifierElement> Elements, const TArrayView<const FName> MaskedElements, const FName Tag = TEXT("InclusiveUnionAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
+	static FLearningAgentsActionModifierElement MakeStaticArrayActionModifier(ULearningAgentsActionModifier* Modifier, const TArray<FLearningAgentsActionModifierElement>& Elements, const FName Tag = TEXT("StaticArrayAction"));
+	static FLearningAgentsActionModifierElement MakeStaticArrayActionModifierFromArrayView(ULearningAgentsActionModifier* Modifier, const TArrayView<const FLearningAgentsActionModifierElement> Elements, const FName Tag = TEXT("StaticArrayAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
+	static FLearningAgentsActionModifierElement MakePairActionModifier(ULearningAgentsActionModifier* Modifier, const FLearningAgentsActionModifierElement Key, const FLearningAgentsActionModifierElement Value, const FName Tag = TEXT("PairAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
+	static FLearningAgentsActionModifierElement MakeEnumActionModifier(ULearningAgentsActionModifier* Modifier, const UEnum* Enum, const TArray<uint8>& EnumMaskedValues, const FName Tag = TEXT("EnumAction"));
+	static FLearningAgentsActionModifierElement MakeEnumActionModifierFromArrayView(ULearningAgentsActionModifier* Modifier, const UEnum* Enum, const TArrayView<const uint8> EnumMaskedValues, const FName Tag = TEXT("EnumAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
+	static FLearningAgentsActionModifierElement MakeBitmaskActionModifier(ULearningAgentsActionModifier* Modifier, const UEnum* Enum, const int32 MaskedBitmask, const FName Tag = TEXT("BitmaskAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4))
+	static FLearningAgentsActionModifierElement MakeOptionalActionModifier(ULearningAgentsActionModifier* Modifier, const FLearningAgentsActionModifierElement Element, const bool bAllowOnlyValid, const bool bAllowOnlyNull, const FName Tag = TEXT("OptionalAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 5))
+	static FLearningAgentsActionModifierElement MakeEitherActionModifier(ULearningAgentsActionModifier* Modifier, const FLearningAgentsActionModifierElement A, const FLearningAgentsActionModifierElement B, const bool bAllowOnlyA, const bool bAllowOnlyB, const FName Tag = TEXT("EitherAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
+	static FLearningAgentsActionModifierElement MakeEncodingActionModifier(ULearningAgentsActionModifier* Modifier, const FLearningAgentsActionModifierElement Element, const FName Tag = TEXT("EncodingAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 2))
+	static FLearningAgentsActionModifierElement MakeBoolActionModifier(ULearningAgentsActionModifier* Modifier, const bool bValue, const FName Tag = TEXT("BoolAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 3))
+	static FLearningAgentsActionModifierElement MakeFloatActionModifier(ULearningAgentsActionModifier* Modifier, const float MaskedValue, const bool bMasked, const FName Tag = TEXT("FloatAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 6))
+	static FLearningAgentsActionModifierElement MakeLocationActionModifier(ULearningAgentsActionModifier* Modifier, const FVector MaskedLocation, const bool bMaskedX, const bool bMaskedY, const bool bMaskedZ, const FTransform RelativeTransform = FTransform(), const FName Tag = TEXT("LocationAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 6))
+	static FLearningAgentsActionModifierElement MakeScaleActionModifier(ULearningAgentsActionModifier* Modifier, const FVector MaskedScale, const bool bMaskedX, const bool bMaskedY, const bool bMaskedZ, const FVector RelativeScale = FVector(1, 1, 1), const FName Tag = TEXT("ScaleAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4))
+	static FLearningAgentsActionModifierElement MakeAngleActionModifier(ULearningAgentsActionModifier* Modifier, const float MaskedAngle, const bool bMask, const float RelativeAngle = 0.0f, const FName Tag = TEXT("AngleAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 4))
+	static FLearningAgentsActionModifierElement MakeAngleActionModifierRadians(ULearningAgentsActionModifier* Modifier, const float MaskedAngle, const bool bMask, const float RelativeAngle = 0.0f, const FName Tag = TEXT("AngleAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 6))
+	static FLearningAgentsActionModifierElement MakeVelocityActionModifier(ULearningAgentsActionModifier* Modifier, const FVector MaskedVelocity, const bool bMaskedX, const bool bMaskedY, const bool bMaskedZ, const FTransform RelativeTransform = FTransform(), const FName Tag = TEXT("VelocityAction"));
+
+	UFUNCTION(BlueprintPure, Category = "LearningAgents", meta = (AdvancedDisplay = 6))
+	static FLearningAgentsActionModifierElement MakeDirectionActionModifier(ULearningAgentsActionModifier* Modifier, const FVector MaskedDirection, const bool bMaskedX, const bool bMaskedY, const bool bMaskedZ, const FTransform RelativeTransform = FTransform(), const FName Tag = TEXT("DirectionAction"));
 
 public:
 

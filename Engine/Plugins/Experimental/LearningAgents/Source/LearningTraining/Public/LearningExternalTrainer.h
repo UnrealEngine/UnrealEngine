@@ -119,37 +119,11 @@ namespace UE::Learning
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) = 0;
 	};
 
-	/** Interface for an external trainer process. */
-	struct ITrainerProcess
-	{
-		virtual ~ITrainerProcess() {}
-
-		/**
-		* Check if the server process is still running.
-		*/
-		virtual bool IsRunning() const = 0;
-
-		/**
-		* Wait for the server process to end
-		*
-		* @returns True if successful, otherwise false if it times out.
-		*/
-		virtual bool Wait() = 0;
-
-		/**
-		* Terminate the server process.
-		*/
-		virtual void Terminate() = 0;
-
-		/** Get the training subprocess. */
-		virtual FSubprocess* GetTrainingSubprocess() = 0;
-	};
-
 	/**
 	* This object allows you to launch the FSharedMemoryTrainer server as a subprocess,
 	* which is convenient when you want to train locally.
 	*/
-	struct LEARNINGTRAINING_API FSharedMemoryTrainerServerProcess : public ITrainerProcess
+	struct LEARNINGTRAINING_API FSharedMemoryTrainerServerProcess
 	{
 		/**
 		* Creates a training server as a subprocess using shared memory for communication. This will no-op if this UE
@@ -181,7 +155,7 @@ namespace UE::Learning
 			const ELogSetting LogSettings = ELogSetting::Normal);
 
 		/** Check if the server process is still running. */
-		virtual bool IsRunning() const override final;
+		bool IsRunning() const;
 
 		/**
 		* Wait for the server process to end
@@ -189,10 +163,10 @@ namespace UE::Learning
 		* @param Timeout		Timeout to wait in seconds
 		* @returns				true if successful, otherwise false if it times out
 		*/
-		virtual bool Wait() override final;
+		bool Wait();
 
 		/** Terminate the server process. */
-		virtual void Terminate() override final;
+		void Terminate();
 
 		/** Get the Controls shared memory array view. */
 		TSharedMemoryArrayView<2, volatile int32> GetControlsSharedMemoryArrayView() const;
@@ -204,7 +178,7 @@ namespace UE::Learning
 		const FString& GetConfigPath() const;
 
 		/** Get the training subprocess. */
-		virtual FSubprocess* GetTrainingSubprocess() override final;
+		FSubprocess* GetTrainingSubprocess();
 
 	private:
 
@@ -238,6 +212,7 @@ namespace UE::Learning
 			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> EpisodeFinalMemoryStates;
 			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> Observations;
 			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> Actions;
+			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> ActionModifiers;
 			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> MemoryStates;
 			TArray<TSharedMemoryArrayView<3, float>, TInlineAllocator<1>> Rewards;
 
@@ -257,7 +232,7 @@ namespace UE::Learning
 		FSharedMemoryTrainer(
 			const FString& InTaskName,
 			const int32 InProcessNum,
-			const TSharedPtr<UE::Learning::ITrainerProcess>& ExternalTrainerProcess,
+			const TSharedPtr<FSharedMemoryTrainerServerProcess>& ExternalTrainerProcess,
 			const float InTimeout = Trainer::DefaultTimeout);
 
 		~FSharedMemoryTrainer();
@@ -322,7 +297,7 @@ namespace UE::Learning
 	* This object allows you to launch the FSocketTrainer server as a subprocess,
 	* which is convenient when you want to train using it locally.
 	*/
-	struct LEARNINGTRAINING_API FSocketTrainerServerProcess : public ITrainerProcess
+	struct LEARNINGTRAINING_API FSocketTrainerServerProcess
 	{
 		/**
 		* Creates a training server as a subprocess
@@ -352,7 +327,7 @@ namespace UE::Learning
 		/**
 		* Check if the server process is still running
 		*/
-		virtual bool IsRunning() const override final;
+		bool IsRunning() const;
 
 		/**
 		* Wait for the server process to end
@@ -360,15 +335,15 @@ namespace UE::Learning
 		* @param Timeout		Timeout to wait in seconds
 		* @returns				true if successful, otherwise false if it times out
 		*/
-		virtual bool Wait() override final;
+		bool Wait();
 
 		/**
 		* Terminate the server process
 		*/
-		virtual void Terminate() override final;
+		void Terminate();
 
 		/** Get the training subprocess. */
-		virtual FSubprocess* GetTrainingSubprocess() override final;
+		FSubprocess* GetTrainingSubprocess();
 
 	private:
 
@@ -395,7 +370,7 @@ namespace UE::Learning
 		*/
 		FSocketTrainer(
 			ETrainerResponse& OutResponse,
-			const TSharedPtr<UE::Learning::ITrainerProcess>& ExternalTrainerProcess,
+			const TSharedPtr<FSocketTrainerServerProcess>& ExternalTrainerProcess,
 			const TCHAR* IpAddress = Trainer::DefaultIp,
 			const uint32 Port = Trainer::DefaultPort,
 			const float InTimeout = Trainer::DefaultTimeout);

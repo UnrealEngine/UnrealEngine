@@ -156,6 +156,32 @@ export void LearningRandomDistributionIndependantNormal(
 	}
 }
 
+export void LearningRandomDistributionIndependantNormalMasked(
+	uniform float Output[],
+	uniform const float Mean[],
+	uniform const float LogStd[],
+	uniform const bool Masked[],
+	uniform const float MaskedValues[],
+	uniform const int DimNum,
+	uniform const uint32 State,
+	uniform const float Scale)
+{
+	if (Scale < UE_SMALL_NUMBER)
+	{
+		foreach(DimIdx = 0 ... DimNum)
+		{
+			Output[DimIdx] = select(Masked[DimIdx], MaskedValues[DimIdx], Mean[DimIdx]);
+		}
+	}
+	else
+	{
+		foreach(DimIdx = 0 ... DimNum)
+		{
+			Output[DimIdx] = select(Masked[DimIdx], MaskedValues[DimIdx], LearningRandomGaussian(State ^ 0x0a006c6b ^ LearningRandomInt(DimIdx ^ 0x6fe1d121), Mean[DimIdx], Scale * exp(min(LogStd[DimIdx], 10.0f))));
+		}
+	}
+}
+
 export void LearningRandomDistributionBernoulli(
 	uniform float Output[],
 	uniform const float Logits[],
@@ -175,6 +201,30 @@ export void LearningRandomDistributionBernoulli(
 		foreach(DimIdx = 0 ... DimNum)
 		{
 			Output[DimIdx] = select(LearningSigmoid(Logits[DimIdx] / Scale) > LearningRandomUniform(State ^ 0xf4021a46 ^ LearningRandomInt(DimIdx ^ 0x7a8cc64e)), 1.0f, 0.0f);
+		}
+	}
+}
+
+export void LearningRandomDistributionBernoulliMasked(
+	uniform float Output[],
+	uniform const float Logits[],
+	uniform const bool Masked[],
+	uniform const int DimNum,
+	uniform const uint32 State,
+	uniform const float Scale)
+{
+	if (Scale < UE_SMALL_NUMBER)
+	{
+		foreach(DimIdx = 0 ... DimNum)
+		{
+			Output[DimIdx] = select(!Masked[DimIdx] && Logits[DimIdx] > 0.0f, 1.0f, 0.0f);
+		}
+	}
+	else
+	{
+		foreach(DimIdx = 0 ... DimNum)
+		{
+			Output[DimIdx] = select(!Masked[DimIdx] && LearningSigmoid(Logits[DimIdx] / Scale) > LearningRandomUniform(State ^ 0x8c992b7f ^ LearningRandomInt(DimIdx ^ 0x1953d0fc)), 1.0f, 0.0f);
 		}
 	}
 }

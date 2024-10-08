@@ -7,11 +7,11 @@
 
 #include "Misc/Paths.h"
 
-FLearningAgentsTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSharedMemoryTrainingProcess(
+FLearningAgentsSharedMemoryTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSharedMemoryTrainingProcess(
 	const FLearningAgentsTrainerProcessSettings& TrainerProcessSettings,
 	const FLearningAgentsSharedMemoryCommunicatorSettings& SharedMemorySettings)
 {
-	FLearningAgentsTrainerProcess TrainerProcess;
+	FLearningAgentsSharedMemoryTrainerProcess TrainerProcess;
 
 	if (PLATFORM_MAC)
 	{
@@ -56,7 +56,7 @@ FLearningAgentsTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSharedMem
 }
 
 FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSharedMemoryCommunicator(
-	const FLearningAgentsTrainerProcess& TrainerProcess,
+	const FLearningAgentsSharedMemoryTrainerProcess& TrainerProcess,
 	const FLearningAgentsSharedMemoryCommunicatorSettings& SharedMemorySettings)
 {
 	FLearningAgentsCommunicator Communicator;
@@ -82,11 +82,11 @@ FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSharedMemory
 	return Communicator;
 }
 
-FLearningAgentsTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSocketTrainingProcess(
+FLearningAgentsSocketTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSocketTrainingProcess(
 	const FLearningAgentsTrainerProcessSettings& TrainerProcessSettings,
 	const FLearningAgentsSocketCommunicatorSettings& SocketSettings)
 {
-	FLearningAgentsTrainerProcess TrainerProcess;
+	FLearningAgentsSocketTrainerProcess TrainerProcess;
 
 	const FString PythonExecutablePath = UE::Learning::Trainer::GetPythonExecutablePath(TrainerProcessSettings.GetIntermediatePath());
 	if (!FPaths::FileExists(PythonExecutablePath))
@@ -125,7 +125,7 @@ FLearningAgentsTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSocketTra
 }
 
 FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSocketCommunicator(
-	FLearningAgentsTrainerProcess TrainerProcess,
+	const FLearningAgentsSocketTrainerProcess& TrainerProcess,
 	const FLearningAgentsSocketCommunicatorSettings& SocketSettings)
 {
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;

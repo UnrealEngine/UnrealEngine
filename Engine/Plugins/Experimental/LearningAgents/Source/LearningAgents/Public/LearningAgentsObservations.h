@@ -39,11 +39,22 @@ struct LEARNINGAGENTS_API FLearningAgentsObservationObjectElement
 	UE::Learning::Observation::FObjectElement ObjectElement;
 };
 
-/** Comparison operator for Observation Object Elements */
+/** Comparison and Hashing operators for Observation Elements */
+
+LEARNINGAGENTS_API bool operator==(const FLearningAgentsObservationSchemaElement& Lhs, const FLearningAgentsObservationSchemaElement& Rhs);
 LEARNINGAGENTS_API bool operator==(const FLearningAgentsObservationObjectElement& Lhs, const FLearningAgentsObservationObjectElement& Rhs);
 
-/** Hashing operator for Observation Object Elements */
+LEARNINGAGENTS_API uint32 GetTypeHash(const FLearningAgentsObservationSchemaElement& Element);
 LEARNINGAGENTS_API uint32 GetTypeHash(const FLearningAgentsObservationObjectElement& Element);
+
+template<>
+struct TStructOpsTypeTraits<FLearningAgentsObservationSchemaElement> : public TStructOpsTypeTraitsBase2<FLearningAgentsObservationSchemaElement>
+{
+	enum
+	{
+		WithIdenticalViaEquality = true,
+	};
+};
 
 template<>
 struct TStructOpsTypeTraits<FLearningAgentsObservationObjectElement> : public TStructOpsTypeTraitsBase2<FLearningAgentsObservationObjectElement>
@@ -53,6 +64,7 @@ struct TStructOpsTypeTraits<FLearningAgentsObservationObjectElement> : public TS
 		WithIdenticalViaEquality = true,
 	};
 };
+
 
 /**
  * Observation Schema

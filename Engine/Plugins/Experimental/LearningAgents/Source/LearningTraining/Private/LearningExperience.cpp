@@ -31,6 +31,13 @@ namespace UE::Learning
 			ActionArrays[NameIndex].SetNumUninitialized({ InMaxInstanceNum, InMaxStepNum, ActionSize });
 		}
 
+		// Action Modifiers
+		for (int32 NameIndex = 0; NameIndex < ActionModifierNames.Num(); NameIndex++)
+		{
+			int32 ActionModifierSize = ActionModifierSizes[NameIndex];
+			ActionModifierArrays[NameIndex].SetNumUninitialized({ InMaxInstanceNum, InMaxStepNum, ActionModifierSize });
+		}
+
 		// Memory States
 		for (int32 NameIndex = 0; NameIndex < MemoryStateNames.Num(); NameIndex++)
 		{
@@ -129,6 +136,43 @@ namespace UE::Learning
 		UE_LEARNING_CHECKF(ActionId >= 0 && ActionId < ActionArrays.Num(), TEXT("Action id invalid!"));
 
 		return ActionArrays[ActionId][InstanceIdx].Slice(0, EpisodeStepNums[InstanceIdx]);
+	}
+
+	int32 FEpisodeBuffer::AddActionModifiers(const FName& Name, const int32 SchemaId, const int32 Size)
+	{
+		UE_LEARNING_CHECKF(!ActionModifierNames.Contains(Name), TEXT("Action Modifier name collision!"));
+
+		int32 ActionModifierId = ActionModifierNames.Num();
+		ActionModifierNames.Add(Name);
+		ActionModifierSchemaIds.Add(SchemaId);
+		ActionModifierSizes.Add(Size);
+		TLearningArray<3, float>& NewActionModifier = ActionModifierArrays.AddDefaulted_GetRef();
+
+		if (bHasBeenSized)
+		{
+			NewActionModifier.SetNumUninitialized({ MaxInstanceNum, MaxStepNum, Size });
+		}
+
+		return ActionModifierId;
+	}
+
+	void FEpisodeBuffer::PushActionModifiers(const int32 ActionModifierId, const TLearningArrayView<2, const float> InActionModifiers, const FIndexSet Instances)
+	{
+		UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FEpisodeBuffer::PushActionModifiers);
+
+		UE_LEARNING_CHECKF(ActionModifierId >= 0 && ActionModifierId < ActionModifierArrays.Num(), TEXT("Action Modifier id invalid!"));
+
+		for (const int32 InstanceIdx : Instances)
+		{
+			Array::Copy(ActionModifierArrays[ActionModifierId][InstanceIdx][EpisodeStepNums[InstanceIdx]], InActionModifiers[InstanceIdx]);
+		}
+	}
+
+	const TLearningArrayView<2, const float> FEpisodeBuffer::GetActionModifiers(const int32 ActionModifierId, const int32 InstanceIdx) const
+	{
+		UE_LEARNING_CHECKF(ActionModifierId >= 0 && ActionModifierId < ActionModifierArrays.Num(), TEXT("Action Modifier id invalid!"));
+
+		return ActionModifierArrays[ActionModifierId][InstanceIdx].Slice(0, EpisodeStepNums[InstanceIdx]);
 	}
 
 	int32 FEpisodeBuffer::AddMemoryStates(const FName& Name, const int32 Size)
@@ -289,6 +333,18 @@ namespace UE::Learning
 			NewAction.SetNumUninitialized({ InMaxStepNum, ActionSize });
 		}
 
+		// Action Modifiers
+		ActionModifiers.Empty();
+		for (int32 NameIndex = 0; NameIndex < EpisodeBuffer.ActionModifierNames.Num(); NameIndex++)
+		{
+			ActionModifierNames.Add(EpisodeBuffer.ActionModifierNames[NameIndex]);
+			ActionModifierSchemaIds.Add(EpisodeBuffer.ActionModifierSchemaIds[NameIndex]);
+
+			int32 ActionModifierSize = EpisodeBuffer.ActionModifierSizes[NameIndex];
+			TLearningArray<2, float>& NewActionModifier = ActionModifiers.AddDefaulted_GetRef();
+			NewActionModifier.SetNumUninitialized({ InMaxStepNum, ActionModifierSize });
+		}
+
 		// Memory States
 		MemoryStates.Empty();
 		for (int32 NameIndex = 0; NameIndex < EpisodeBuffer.MemoryStateNames.Num(); NameIndex++)
@@ -335,6 +391,7 @@ namespace UE::Learning
 		UE_LEARNING_CHECKF(EpisodeBuffer.ObservationArrays.Num() == Observations.Num(), TEXT("Observation number mismatch!"));
 		UE_LEARNING_CHECKF(EpisodeBuffer.ObservationArrays.Num() == InEpisodeFinalObservations.Num(), TEXT("Final Observation number mismatch!"));
 		UE_LEARNING_CHECKF(EpisodeBuffer.ActionArrays.Num() == Actions.Num(), TEXT("Action number mismatch!"));
+		UE_LEARNING_CHECKF(EpisodeBuffer.ActionModifierArrays.Num() == ActionModifiers.Num(), TEXT("Action Modifier number mismatch!"));
 		UE_LEARNING_CHECKF(EpisodeBuffer.MemoryStateArrays.Num() == MemoryStates.Num(), TEXT("Memory State number mismatch!"));
 		UE_LEARNING_CHECKF(EpisodeBuffer.MemoryStateArrays.Num() == InEpisodeFinalMemoryStates.Num(), TEXT("Final Memory State number mismatch!"));
 		UE_LEARNING_CHECKF(EpisodeBuffer.RewardArrays.Num() == Rewards.Num(), TEXT("Reward number mismatch!"));
@@ -366,6 +423,13 @@ namespace UE::Learning
 					Array::Copy(
 						Actions[Index].Slice(StepNum, EpisodeStepNum),
 						EpisodeBuffer.ActionArrays[Index][InstanceIdx].Slice(0, EpisodeBuffer.EpisodeStepNums[InstanceIdx]));
+				}
+
+				for (int32 Index = 0; Index < ActionModifiers.Num(); Index++)
+				{
+					Array::Copy(
+						ActionModifiers[Index].Slice(StepNum, EpisodeStepNum),
+						EpisodeBuffer.ActionModifierArrays[Index][InstanceIdx].Slice(0, EpisodeBuffer.EpisodeStepNums[InstanceIdx]));
 				}
 
 				for (int32 Index = 0; Index < MemoryStates.Num(); Index++)
@@ -421,6 +485,13 @@ namespace UE::Learning
 					Array::Copy(
 						Actions[Index].Slice(StepNum, PartialStepNum),
 						EpisodeBuffer.ActionArrays[Index][InstanceIdx].Slice(0, PartialStepNum));
+				}
+
+				for (int32 Index = 0; Index < ActionModifiers.Num(); Index++)
+				{
+					Array::Copy(
+						ActionModifiers[Index].Slice(StepNum, PartialStepNum),
+						EpisodeBuffer.ActionModifierArrays[Index][InstanceIdx].Slice(0, PartialStepNum));
 				}
 
 				for (int32 Index = 0; Index < MemoryStates.Num(); Index++)
@@ -575,6 +646,16 @@ namespace UE::Learning
 		return Actions[Index].Slice(0, StepNum);
 	}
 
+	int32 FReplayBuffer::GetActionModifiersNum() const
+	{
+		return ActionModifiers.Num();
+	}
+
+	const TLearningArrayView<2, const float> FReplayBuffer::GetActionModifiers(const int32 Index) const
+	{
+		return ActionModifiers[Index].Slice(0, StepNum);
+	}
+
 	int32 FReplayBuffer::GetMemoryStatesNum() const
 	{
 		return MemoryStates.Num();
@@ -643,6 +724,21 @@ namespace UE::Learning
 			ActionObjects.Add(JsonValue);
 		}
 		ConfigObject->SetArrayField(TEXT("Actions"), ActionObjects);
+
+		// Action Modifiers
+		TArray<TSharedPtr<FJsonValue>> ActionModifierObjects;
+		for (int32 Index = 0; Index < ActionModifiers.Num(); Index++)
+		{
+			TSharedPtr<FJsonObject> BufferObject = MakeShared<FJsonObject>();
+			BufferObject->SetNumberField(TEXT("Id"), Index);
+			BufferObject->SetStringField(TEXT("Name"), ActionModifierNames[Index].ToString());
+			BufferObject->SetNumberField(TEXT("SchemaId"), ActionModifierSchemaIds[Index]);
+			BufferObject->SetNumberField(TEXT("VectorDimensionNum"), ActionModifiers[Index].Num<1>());
+
+			TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(BufferObject);
+			ActionModifierObjects.Add(JsonValue);
+		}
+		ConfigObject->SetArrayField(TEXT("ActionModifiers"), ActionModifierObjects);
 
 		// Memory States
 		TArray<TSharedPtr<FJsonValue>> MemoryStateObjects;

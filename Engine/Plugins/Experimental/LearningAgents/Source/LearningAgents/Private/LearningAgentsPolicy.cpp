@@ -569,10 +569,10 @@ void ULearningAgentsPolicy::EncodeObservations()
 
 	// Encode Observations
 
-	if (EncoderObject->GetNeuralNetwork()->GetInputSize() != Interactor->GetObservationVectorArrayView().Num<1>())
+	if (EncoderObject->GetNeuralNetwork()->GetInputSize() != Interactor->GetObservationVectorSize())
 	{
 		UE_LOG(LogLearning, Error, TEXT("%s: Encoder Network Input size doesn't match. Network input size is %i but Encoder expects %i."), *GetName(),
-			EncoderObject->GetNeuralNetwork()->GetInputSize(), Interactor->GetObservationVectorArrayView().Num<1>());
+			EncoderObject->GetNeuralNetwork()->GetInputSize(), Interactor->GetObservationVectorSize());
 		return;
 	}
 
@@ -583,7 +583,7 @@ void ULearningAgentsPolicy::EncodeObservations()
 		return;
 	}
 
-	EncoderObject->Evaluate(ObservationVectorsEncoded, Interactor->GetObservationVectorArrayView(), ValidAgentSet);
+	EncoderObject->Evaluate(ObservationVectorsEncoded, Interactor->GetObservationVectorsArrayView(), ValidAgentSet);
 
 	for (const int32 AgentId : ValidAgentSet)
 	{
@@ -675,7 +675,7 @@ void ULearningAgentsPolicy::DecodeAndSampleActions(const float ActionNoiseScale)
 		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
 	}
 
-	// Check which agents have had their encoded action vector set
+	// Check which agents have had their encoded action vector set and action modifiers made
 
 	ValidAgentIds.Empty(Manager->GetMaxAgentNum());
 
@@ -684,6 +684,12 @@ void ULearningAgentsPolicy::DecodeAndSampleActions(const float ActionNoiseScale)
 		if (ActionVectorEncodedIteration[AgentId] == 0)
 		{
 			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i does not have an encoded action so actions will not be decoded for it. Was EvaluatePolicy run without error?"), *GetName(), AgentId);
+			continue;
+		}
+
+		if (Interactor->GetActionModifierIteration(AgentId) == 0)
+		{
+			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i does not have an action modifier made so actions will not be decoded for it. Was MakeActionModifiers run without error?"), *GetName(), AgentId);
 			continue;
 		}
 
@@ -710,7 +716,7 @@ void ULearningAgentsPolicy::DecodeAndSampleActions(const float ActionNoiseScale)
 	}
 
 	DecoderObject->Evaluate(ActionDistributionVectors, ActionVectorsEncoded, ValidAgentSet);
-
+	
 	// Sample actions from action distribution vectors
 
 	for (const int32 AgentId : ValidAgentSet)
@@ -719,6 +725,7 @@ void ULearningAgentsPolicy::DecodeAndSampleActions(const float ActionNoiseScale)
 			Seeds[AgentId],
 			Interactor->GetActionVectorsArrayView()[AgentId],
 			ActionDistributionVectors[AgentId],
+			Interactor->GetActionModifierVectorsArrayView()[AgentId],
 			Interactor->GetActionSchema()->ActionSchema,
 			Interactor->GetActionSchemaElement().SchemaElement,
 			ActionNoiseScale);
@@ -741,6 +748,7 @@ void ULearningAgentsPolicy::RunInference(const float ActionNoiseScale)
 	}
 
 	Interactor->GatherObservations();
+	Interactor->MakeActionModifiers();
 	EncodeObservations();
 	EvaluatePolicy();
 	DecodeAndSampleActions(ActionNoiseScale);

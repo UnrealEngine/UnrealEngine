@@ -173,16 +173,39 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const float> LogStd,
 		const float Scale);
 
+	LEARNING_API void DistributionIndependantNormalMasked(
+		TLearningArrayView<1, float> Output,
+		const uint32 State,
+		const TLearningArrayView<1, const float> Mean,
+		const TLearningArrayView<1, const float> LogStd,
+		const TLearningArrayView<1, const bool> Masked,
+		const TLearningArrayView<1, const float> MaskedValues,
+		const float Scale);
+
 	LEARNING_API void DistributionMultinoulli(
 		TLearningArrayView<1, float> Output,
 		const uint32 State,
 		const TLearningArrayView<1, const float> Logits,
 		const float Scale);
 
+	LEARNING_API void DistributionMultinoulliMasked(
+		TLearningArrayView<1, float> Output,
+		const uint32 State,
+		const TLearningArrayView<1, const float> Logits,
+		const TLearningArrayView<1, const bool> Masked,
+		const float Scale);
+
 	LEARNING_API void DistributionBernoulli(
 		TLearningArrayView<1, float> Output,
 		const uint32 State,
 		const TLearningArrayView<1, const float> Logits,
+		const float Scale);
+
+	LEARNING_API void DistributionBernoulliMasked(
+		TLearningArrayView<1, float> Output,
+		const uint32 State,
+		const TLearningArrayView<1, const float> Logits,
+		const TLearningArrayView<1, const bool> Masked,
 		const float Scale);
 
 	/////////////////////////////////////////////////////////
@@ -302,15 +325,38 @@ namespace UE::Learning::Random
 		const TLearningArrayView<1, const float> LogStd,
 		const float Scale);
 
+	LEARNING_API void SampleDistributionIndependantNormalMasked(
+		TLearningArrayView<1, float> Output,
+		uint32& State,
+		const TLearningArrayView<1, const float> Mean,
+		const TLearningArrayView<1, const float> LogStd,
+		const TLearningArrayView<1, const bool> Masked,
+		const TLearningArrayView<1, const float> MaskedValues,
+		const float Scale);
+
 	LEARNING_API void SampleDistributionMultinoulli(
 		TLearningArrayView<1, float> Output,
 		uint32& State,
 		const TLearningArrayView<1, const float> Logits,
 		const float Scale);
 
+	LEARNING_API void SampleDistributionMultinoulliMasked(
+		TLearningArrayView<1, float> Output,
+		uint32& State,
+		const TLearningArrayView<1, const float> Logits,
+		const TLearningArrayView<1, const bool> Masked,
+		const float Scale);
+
 	LEARNING_API void SampleDistributionBernoulli(
 		TLearningArrayView<1, float> Output,
 		uint32& State,
 		const TLearningArrayView<1, const float> Logits,
+		const float Scale);
+
+	LEARNING_API void SampleDistributionBernoulliMasked(
+		TLearningArrayView<1, float> Output,
+		uint32& State,
+		const TLearningArrayView<1, const float> Logits,
+		const TLearningArrayView<1, const bool> Masked,
 		const float Scale);
 }

@@ -195,6 +195,9 @@ namespace UE::Learning::Action
 		// Get the action distribution vector size of the given element
 		int32 GetActionDistributionVectorSize(const FSchemaElement Element) const;
 
+		// Get the action modifier vector size of the given element
+		int32 GetActionModifierVectorSize(const FSchemaElement Element) const;
+
 		// Get the current generation
 		uint32 GetGeneration() const;
 		
@@ -269,6 +272,7 @@ namespace UE::Learning::Action
 		TArray<int32> EncodedVectorSizes;
 		TArray<int32> ActionVectorSizes;
 		TArray<int32> ActionDistributionVectorSizes;
+		TArray<int32> ActionModifierVectorSizes;
 		TArray<int32> TypeDataIndices;
 
 		/** These are indexed based on the type and the index found in TypeDataIndices */
@@ -422,6 +426,154 @@ namespace UE::Learning::Action
 		TArray<FObjectElement> SubElementObjects;
 	};
 
+
+	/**
+	 * Action Modifier Element
+	 *
+	 * A single element representing a modification to an action performed during sampling (such as masking). Internally this consists of a index 
+	 * used by the object to look up the associated action modification data and a generation id which can be used to check when this index is no 
+	 * longer valid.
+	 */
+	struct FModifierElement { int32 Index = INDEX_NONE; uint32 Generation = INDEX_NONE; };
+
+	struct FModifierContinuousParameters
+	{
+		// Indicates which dimensions are masked
+		TArrayView<const bool> Masked;
+
+		// Values used to replace masked dimensions 
+		TArrayView<const float> MaskedValues;
+	};
+
+	struct FModifierDiscreteExclusiveParameters
+	{
+		// Disallowed indices
+		TArrayView<const int32> MaskedIndices;
+	};
+
+	struct FModifierDiscreteInclusiveParameters
+	{
+		// Disallowed indices
+		TArrayView<const int32> MaskedIndices;
+	};
+
+	struct FModifierAndParameters
+	{
+		// Names of the modified sub-actions.
+		TArrayView<const FName> ElementNames;
+
+		// The modifiers of the associated sub-elements.
+		TArrayView<const FModifierElement> Elements;
+	};
+
+	struct FModifierOrExclusiveParameters
+	{
+		// Names of the modified sub-action.
+		TArrayView<const FName> ElementNames;
+
+		// The modifiers of the associated sub-element.
+		TArrayView<const FModifierElement> Elements;
+
+		// Disallowed sub-elements
+		TArrayView<const FName> MaskedElements;
+	};
+
+	struct FModifierOrInclusiveParameters
+	{
+		// Names of the modified sub-actions.
+		TArrayView<const FName> ElementNames;
+
+		// The modifiers of the associated sub-elements.
+		TArrayView<const FModifierElement> Elements;
+
+		// Disallowed sub-elements
+		TArrayView<const FName> MaskedElements;
+	};
+
+	struct FModifierArrayParameters
+	{
+		// Array of sub-element modifiers.
+		TArrayView<const FModifierElement> Elements;
+	};
+
+	struct FModifierEncodingParameters
+	{
+		// Encoded sub-element modifier.
+		FModifierElement Element;
+	};
+
+	/**
+	 * Action Modifier
+	 *
+	 * This object allows you to describe modifications you want to apply to actions during the sampling stage. Internally this object contains a 
+	 * pool of individual elements. This allows them to be constructed performantly and in a cache efficient way. This object is therefore
+	 * required to access any data about the individual action modifier elements that are created.
+	 */
+	struct LEARNING_API FModifier
+	{
+		FModifierElement CreateNull(const FName Tag = NAME_None);
+		FModifierElement CreateContinuous(const FModifierContinuousParameters Parameters, const FName Tag = NAME_None);
+		FModifierElement CreateDiscreteExclusive(const FModifierDiscreteExclusiveParameters Parameters, const FName Tag = NAME_None);
+		FModifierElement CreateDiscreteInclusive(const FModifierDiscreteInclusiveParameters Parameters, const FName Tag = NAME_None);
+		FModifierElement CreateAnd(const FModifierAndParameters Parameters, const FName Tag = NAME_None);
+		FModifierElement CreateOrExclusive(const FModifierOrExclusiveParameters Parameters, const FName Tag = NAME_None);
+		FModifierElement CreateOrInclusive(const FModifierOrInclusiveParameters Parameters, const FName Tag = NAME_None);
+		FModifierElement CreateArray(const FModifierArrayParameters Parameters, const FName Tag = NAME_None);
+		FModifierElement CreateEncoding(const FModifierEncodingParameters Parameters, const FName Tag = NAME_None);
+
+		FModifierContinuousParameters GetContinuous(const FModifierElement Element) const;
+		FModifierDiscreteExclusiveParameters GetDiscreteExclusive(const FModifierElement Element) const;
+		FModifierDiscreteInclusiveParameters GetDiscreteInclusive(const FModifierElement Element) const;
+		FModifierAndParameters GetAnd(const FModifierElement Element) const;
+		FModifierOrExclusiveParameters GetOrExclusive(const FModifierElement Element) const;
+		FModifierOrInclusiveParameters GetOrInclusive(const FModifierElement Element) const;
+		FModifierArrayParameters GetArray(const FModifierElement Element) const;
+		FModifierEncodingParameters GetEncoding(const FModifierElement Element) const;
+
+		// Checks if the given element is valid
+		bool IsValid(const FModifierElement Element) const;
+
+		// Gets the type of the given element
+		EType GetType(const FModifierElement Element) const;
+
+		// Gets the tag of the given element
+		FName GetTag(const FModifierElement Element) const;
+
+		// Get the current generation
+		uint32 GetGeneration() const;
+
+		// Checks if the given object is empty of elements.
+		bool IsEmpty() const;
+
+		// Empty all internal buffers of elements. This invalidates all existing elements.
+		void Empty();
+
+		// Reset all internal buffers (without freeing memory). This invalidates all existing elements.
+		void Reset();
+
+	private:
+
+		uint32 Generation = 0;
+
+		TArray<EType> Types;
+		TArray<FName> Tags;
+		TArray<int32> ContinuousDataOffsets;
+		TArray<int32> ContinuousDataNums;
+		TArray<int32> DiscreteDataOffsets;
+		TArray<int32> DiscreteDataNums;
+		TArray<int32> ElementDataOffsets;
+		TArray<int32> ElementDataNums;
+		TArray<int32> MaskedDataOffsets;
+		TArray<int32> MaskedDataNums;
+
+		TArray<bool> ContinuousMaskeds;
+		TArray<float> ContinuousMaskedValues;
+		TArray<int32> DiscreteValues;
+		TArray<FName> SubElementNames;
+		TArray<FModifierElement> SubElementModifiers;
+		TArray<FName> MaskedElementNames;
+	};
+
 	/**
 	 * Gets a hash value representing object compatibility between schemas i.e. if objects from one schema can be used by objects expecting another 
 	 * schema. This is not a cryptographic hash, and so `AreSchemaObjectsCompatible` should still be used as the ultimate source of truth.
@@ -504,6 +656,7 @@ namespace UE::Learning::Action
 	 * @param InOutRandomState			Random State/Seed to use when sampling the action vector
 	 * @param OutActionVector			Output action vector
 	 * @param ActionDistributionVector	Input Action Distribution vector
+	 * @param ActionModifierVector		Input Action Modifier vector
 	 * @param Schema					Action Schema
 	 * @param SchemaElement				Action Schema Element
 	 * @param ActionNoiseScale			Scale factor for the noise. Set this to zero to always choose the mean (expected) action.
@@ -512,6 +665,7 @@ namespace UE::Learning::Action
 		uint32& InOutRandomState,
 		TLearningArrayView<1, float> OutActionVector,
 		const TLearningArrayView<1, const float> ActionDistributionVector,
+		const TLearningArrayView<1, const float> ActionModifierVector,
 		const FSchema& Schema,
 		const FSchemaElement SchemaElement,
 		const float ActionNoiseScale = 1.0f);
@@ -547,4 +701,36 @@ namespace UE::Learning::Action
 		const FSchema& Schema,
 		const FSchemaElement SchemaElement,
 		const TLearningArrayView<1, const float> ActionVector);
+
+	/**
+	 * Convert an action modifier into an action modifier vector.
+	 *
+	 * @param OutActionModifierVector	Output action modifier vector
+	 * @param Schema					Action Schema
+	 * @param SchemaElement				Action Schema Element
+	 * @param Modifier					Action Modifier
+	 * @param ModifierElement			Action Modifier Element
+	 */
+	LEARNING_API void SetVectorFromModifier(
+		TLearningArrayView<1, float> OutActionModifierVector,
+		const FSchema& Schema,
+		const FSchemaElement SchemaElement,
+		const FModifier& Modifier,
+		const FModifierElement ModifierElement);
+
+	/**
+	 * Convert an action modifier vector into an action modifier
+	 *
+	 * @param OutModifier				Output Action Modifier
+	 * @param OutModifierElement		Output Action Modifier Element
+	 * @param Schema					Action Schema
+	 * @param SchemaElement				Action Schema Element
+	 * @param ActionModifierVector		Input Action Modifier vector
+	 */
+	LEARNING_API void GetModifierFromVector(
+		FModifier& OutModifier,
+		FModifierElement& OutModifierElement,
+		const FSchema& Schema,
+		const FSchemaElement SchemaElement,
+		const TLearningArrayView<1, const float> ActionModifierVector);
 }

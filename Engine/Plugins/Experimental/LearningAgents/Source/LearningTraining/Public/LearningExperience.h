@@ -56,6 +56,15 @@ namespace UE::Learning
 		const TLearningArrayView<2, const float> GetActions(const int32 ActionId, const int32 InstanceIdx) const;
 
 
+		// Action Modifiers
+
+		int32 AddActionModifiers(const FName& Name, const int32 SchemaId, const int32 Size);
+
+		void PushActionModifiers(const int32 ActionModifierId, const TLearningArrayView<2, const float> InActionModifiers, const FIndexSet Instances);
+
+		const TLearningArrayView<2, const float> GetActionModifiers(const int32 ActiActionModifierIdnId, const int32 InstanceIdx) const;
+
+
 		// Memory States
 
 		int32 AddMemoryStates(const FName& Name, const int32 Size);
@@ -103,6 +112,12 @@ namespace UE::Learning
 		TArray<int32, TInlineAllocator<1>> ActionSchemaIds;
 		TArray<int32, TInlineAllocator<1>> ActionSizes;
 		TArray<TLearningArray<3, float>, TInlineAllocator<1>> ActionArrays;
+
+		// Action Modifiers
+		TArray<FName, TInlineAllocator<1>> ActionModifierNames;
+		TArray<int32, TInlineAllocator<1>> ActionModifierSchemaIds;
+		TArray<int32, TInlineAllocator<1>> ActionModifierSizes;
+		TArray<TLearningArray<3, float>, TInlineAllocator<1>> ActionModifierArrays;
 
 		// Memory States
 		TArray<FName, TInlineAllocator<1>> MemoryStateNames;
@@ -202,6 +217,9 @@ namespace UE::Learning
 		int32 GetActionsNum() const;
 		const TLearningArrayView<2, const float> GetActions(const int32 Index) const;
 
+		int32 GetActionModifiersNum() const;
+		const TLearningArrayView<2, const float> GetActionModifiers(const int32 Index) const;
+
 		int32 GetMemoryStatesNum() const;
 		const TLearningArrayView<2, const float> GetMemoryStates(const int32 Index) const;
 		const TLearningArrayView<2, const float> GetEpisodeFinalMemoryStates(const int32 Index) const;
@@ -235,6 +253,10 @@ namespace UE::Learning
 		TArray<FName, TInlineAllocator<1>> ActionNames;
 		TArray<int32, TInlineAllocator<1>> ActionSchemaIds;
 		TArray<TLearningArray<2, float>, TInlineAllocator<1>> Actions;
+
+		TArray<FName, TInlineAllocator<1>> ActionModifierNames;
+		TArray<int32, TInlineAllocator<1>> ActionModifierSchemaIds;
+		TArray<TLearningArray<2, float>, TInlineAllocator<1>> ActionModifiers;
 
 		TArray<FName, TInlineAllocator<1>> MemoryStateNames;
 		TArray<TLearningArray<2, float>, TInlineAllocator<1>> MemoryStates;

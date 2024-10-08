@@ -15,7 +15,8 @@
 namespace UE::Learning
 {
 	struct IExternalTrainer;
-	struct ITrainerProcess;
+	struct FSharedMemoryTrainerServerProcess;
+	struct FSocketTrainerServerProcess;
 }
 
 class ULearningAgentsInteractor;
@@ -58,13 +59,22 @@ public:
 	float Timeout = 10.0f;
 };
 
-/** Blueprint-compatible wrapper struct for ITrainerProcess. */
+/** Blueprint-compatible wrapper struct for Shared Memory Training Process. */
 USTRUCT(BlueprintType)
-struct LEARNINGAGENTSTRAINING_API FLearningAgentsTrainerProcess
+struct LEARNINGAGENTSTRAINING_API FLearningAgentsSharedMemoryTrainerProcess
 {
 	GENERATED_BODY()
 
-	TSharedPtr<UE::Learning::ITrainerProcess> TrainerProcess;
+	TSharedPtr<UE::Learning::FSharedMemoryTrainerServerProcess> TrainerProcess;
+};
+
+/** Blueprint-compatible wrapper struct for Socket Training Process. */
+USTRUCT(BlueprintType)
+struct LEARNINGAGENTSTRAINING_API FLearningAgentsSocketTrainerProcess
+{
+	GENERATED_BODY()
+
+	TSharedPtr<UE::Learning::FSocketTrainerServerProcess> TrainerProcess;
 };
 
 /** Blueprint-compatible wrapper struct for IExternalTrainer. */
@@ -94,7 +104,7 @@ public:
 	 * @param FLearningAgentsSharedMemoryCommunicatorSettings	Settings specific to shared memory communicators.
 	 */ 
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "TrainerProcessSettings,SharedMemorySettings"))
-	static FLearningAgentsTrainerProcess SpawnSharedMemoryTrainingProcess(
+	static FLearningAgentsSharedMemoryTrainerProcess SpawnSharedMemoryTrainingProcess(
 		const FLearningAgentsTrainerProcessSettings& TrainerProcessSettings = FLearningAgentsTrainerProcessSettings(),
 		const FLearningAgentsSharedMemoryCommunicatorSettings& SharedMemorySettings = FLearningAgentsSharedMemoryCommunicatorSettings());
 
@@ -107,7 +117,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "SharedMemorySettings"))
 	static FLearningAgentsCommunicator MakeSharedMemoryCommunicator(
-		const FLearningAgentsTrainerProcess& TrainerProcess,
+		const FLearningAgentsSharedMemoryTrainerProcess& TrainerProcess,
 		const FLearningAgentsSharedMemoryCommunicatorSettings& SharedMemorySettings = FLearningAgentsSharedMemoryCommunicatorSettings());
 
 	/**
@@ -121,7 +131,7 @@ public:
 	 * @param FLearningAgentsSocketCommunicatorSettings	Settings specific to socket communicators.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "TrainerProcessSettings,SocketSettings"))
-	static FLearningAgentsTrainerProcess SpawnSocketTrainingProcess(
+	static FLearningAgentsSocketTrainerProcess SpawnSocketTrainingProcess(
 		const FLearningAgentsTrainerProcessSettings& TrainerProcessSettings = FLearningAgentsTrainerProcessSettings(),
 		const FLearningAgentsSocketCommunicatorSettings& SocketSettings = FLearningAgentsSocketCommunicatorSettings());
 
@@ -134,6 +144,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "SocketSettings"))
 	static FLearningAgentsCommunicator MakeSocketCommunicator(
-		FLearningAgentsTrainerProcess TrainerProcess,
+		const FLearningAgentsSocketTrainerProcess& TrainerProcess,
 		const FLearningAgentsSocketCommunicatorSettings& SocketSettings = FLearningAgentsSocketCommunicatorSettings());
 };

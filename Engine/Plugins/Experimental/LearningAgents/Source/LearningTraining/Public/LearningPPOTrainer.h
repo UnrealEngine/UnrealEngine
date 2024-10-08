@@ -27,7 +27,6 @@ class LEARNINGTRAINING_API ULearningSocketPPOTrainerServerCommandlet : public UC
 
 namespace UE::Learning
 {
-	struct ITrainerProcess;
 	struct IExternalTrainer;
 	struct FReplayBuffer;
 	struct FResetInstanceBuffer;

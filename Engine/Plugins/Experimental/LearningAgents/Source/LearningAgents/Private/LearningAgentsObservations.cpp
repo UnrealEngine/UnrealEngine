@@ -14,9 +14,19 @@
 #include "Engine/World.h"
 #include "Components/SplineComponent.h"
 
+bool operator==(const FLearningAgentsObservationSchemaElement& Lhs, const FLearningAgentsObservationSchemaElement& Rhs)
+{
+	return Lhs.SchemaElement.Index == Rhs.SchemaElement.Index;
+}
+
 bool operator==(const FLearningAgentsObservationObjectElement& Lhs, const FLearningAgentsObservationObjectElement& Rhs)
 {
 	return Lhs.ObjectElement.Index == Rhs.ObjectElement.Index;
+}
+
+uint32 GetTypeHash(const FLearningAgentsObservationSchemaElement& Element)
+{
+	return (uint32)Element.SchemaElement.Index;
 }
 
 uint32 GetTypeHash(const FLearningAgentsObservationObjectElement& Element)

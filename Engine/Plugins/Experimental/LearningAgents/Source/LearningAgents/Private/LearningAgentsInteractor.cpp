@@ -127,6 +127,7 @@ void ULearningAgentsInteractor::SetupInteractor(ULearningAgentsManager*& InManag
 	}
 
 	const int32 ActionDistributionVectorSize = ActionSchema->ActionSchema.GetActionDistributionVectorSize(ActionSchemaElement.SchemaElement);
+	const int32 ActionModifierVectorSize = ActionSchema->ActionSchema.GetActionModifierVectorSize(ActionSchemaElement.SchemaElement);
 
 	ActionVectors.SetNumUninitialized({ Manager->GetMaxAgentNum(), ActionVectorSize });
 	ActionCompatibilityHash = UE::Learning::Action::GetSchemaObjectsCompatibilityHash(ActionSchema->ActionSchema, ActionSchemaElement.SchemaElement);
@@ -136,12 +137,21 @@ void ULearningAgentsInteractor::SetupInteractor(ULearningAgentsManager*& InManag
 	ActionObject = NewObject<ULearningAgentsActionObject>(this, ActionObjectUniqueName);
 	ActionObjectElements.Empty(Manager->GetMaxAgentNum());
 
+	ActionModifierVectors.SetNumUninitialized({ Manager->GetMaxAgentNum(), ActionModifierVectorSize });
+	
+	const FName ActionModifierUniqueName = MakeUniqueObjectName(this, ULearningAgentsActionModifier::StaticClass(), TEXT("ActionModifier"), EUniqueObjectNameOptions::GloballyUnique);
+
+	ActionModifier = NewObject<ULearningAgentsActionModifier>(this, ActionModifierUniqueName);
+	ActionModifierElements.Empty(Manager->GetMaxAgentNum());
+
 	// Reset Agent iteration
 
 	ObservationVectorIteration.SetNumUninitialized({ Manager->GetMaxAgentNum() });
+	ActionModifierVectorIteration.SetNumUninitialized({ Manager->GetMaxAgentNum() });
 	ActionVectorIteration.SetNumUninitialized({ Manager->GetMaxAgentNum() });
 
 	UE::Learning::Array::Set<1, uint64>(ObservationVectorIteration, INDEX_NONE);
+	UE::Learning::Array::Set<1, uint64>(ActionModifierVectorIteration, INDEX_NONE);
 	UE::Learning::Array::Set<1, uint64>(ActionVectorIteration, INDEX_NONE);
 
 	bIsSetup = true;
@@ -158,6 +168,7 @@ void ULearningAgentsInteractor::OnAgentsAdded_Implementation(const TArray<int32>
 	}
 
 	UE::Learning::Array::Set<1, uint64>(ObservationVectorIteration, 0, AgentIds);
+	UE::Learning::Array::Set<1, uint64>(ActionModifierVectorIteration, 0, AgentIds);
 	UE::Learning::Array::Set<1, uint64>(ActionVectorIteration, 0, AgentIds);
 }
 
@@ -170,6 +181,7 @@ void ULearningAgentsInteractor::OnAgentsRemoved_Implementation(const TArray<int3
 	}
 
 	UE::Learning::Array::Set<1, uint64>(ObservationVectorIteration, INDEX_NONE, AgentIds);
+	UE::Learning::Array::Set<1, uint64>(ActionModifierVectorIteration, INDEX_NONE, AgentIds);
 	UE::Learning::Array::Set<1, uint64>(ActionVectorIteration, INDEX_NONE, AgentIds);
 }
 
@@ -182,6 +194,7 @@ void ULearningAgentsInteractor::OnAgentsReset_Implementation(const TArray<int32>
 	}
 
 	UE::Learning::Array::Set<1, uint64>(ObservationVectorIteration, 0, AgentIds);
+	UE::Learning::Array::Set<1, uint64>(ActionModifierVectorIteration, 0, AgentIds);
 	UE::Learning::Array::Set<1, uint64>(ActionVectorIteration, 0, AgentIds);
 }
 
@@ -225,13 +238,47 @@ void ULearningAgentsInteractor::PerformAgentActions_Implementation(const ULearni
 
 	if (AgentNum != InActionObjectElements.Num())
 	{
-		UE_LOG(LogLearning, Error, TEXT("%s: Not enough Action Objects. Expected %i, Got %i."), *GetName(), AgentNum, InActionObjectElements.Num());
+		UE_LOG(LogLearning, Error, TEXT("%s: PerformAgentActions: Not enough Action Objects. Expected %i, Got %i."), *GetName(), AgentNum, InActionObjectElements.Num());
 		return;
 	}
 
 	for (int32 AgentIdx = 0; AgentIdx < AgentNum; AgentIdx++)
 	{
 		PerformAgentAction(InActionObject, InActionObjectElements[AgentIdx], AgentIds[AgentIdx]);
+	}
+}
+
+void ULearningAgentsInteractor::MakeAgentActionModifier_Implementation(
+	FLearningAgentsActionModifierElement& OutActionModifierElement, 
+	ULearningAgentsActionModifier* InActionModifier, 
+	const ULearningAgentsObservationObject* InObservationObject,
+	const FLearningAgentsObservationObjectElement& InObservationObjectElement,
+	const int32 AgentId)
+{
+	OutActionModifierElement = ULearningAgentsActions::MakeNullActionModifier(InActionModifier);
+}
+
+void ULearningAgentsInteractor::MakeAgentActionModifiers_Implementation(
+	TArray<FLearningAgentsActionModifierElement>& OutActionModifierElements, 
+	ULearningAgentsActionModifier* InActionModifier, 
+	const ULearningAgentsObservationObject* InObservationObject,
+	const TArray<FLearningAgentsObservationObjectElement>& InObservationObjectElements,
+	const TArray<int32>& AgentIds)
+{
+	const int32 AgentNum = AgentIds.Num();
+
+	if (AgentNum != InObservationObjectElements.Num())
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: MakeAgentActionModifiers: Not enough Observation Objects. Expected %i, Got %i."), *GetName(), AgentNum, InObservationObjectElements.Num());
+		return;
+	}
+
+	OutActionModifierElements.Empty(AgentNum);
+	for (int32 AgentIdx = 0; AgentIdx < AgentNum; AgentIdx++)
+	{
+		FLearningAgentsActionModifierElement OutElement;
+		MakeAgentActionModifier(OutElement, InActionModifier, InObservationObject, InObservationObjectElements[AgentIdx], AgentIds[AgentIdx]);
+		OutActionModifierElements.Add(OutElement);
 	}
 }
 
@@ -283,6 +330,82 @@ void ULearningAgentsInteractor::GatherObservations(const UE::Learning::FIndexSet
 			if (bIncrementIteration)
 			{
 				ObservationVectorIteration[AgentSet[AgentIdx]]++;
+			}
+		}
+	}
+}
+
+void ULearningAgentsInteractor::MakeActionModifiers(const UE::Learning::FIndexSet AgentSet, bool bIncrementIteration)
+{
+	UE_LEARNING_TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsInteractor::MakeActionModifiers);
+
+	if (!IsSetup())
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		return;
+	}
+
+	// Check which agents have had their observation vector set
+
+	ValidAgentIds.Empty(Manager->GetMaxAgentNum());
+
+	for (const int32 AgentId : AgentSet)
+	{
+		if (ObservationVectorIteration[AgentId] == 0)
+		{
+			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i does not have an observation vector so action modifiers will not be created for it. Was GatherObservations run without error?"), *GetName(), AgentId);
+			continue;
+		}
+
+		ValidAgentIds.Add(AgentId);
+	}
+
+	ValidAgentSet = ValidAgentIds;
+	ValidAgentSet.TryMakeSlice();
+
+	// Run MakeAgentActionModifiers Callback
+
+	ValidAgentIds.Empty(Manager->GetMaxAgentNum());
+	for (const int32 AgentId : AgentSet)
+	{
+		ValidAgentIds.Add(AgentId);
+	}
+
+	ActionModifier->ActionModifier.Reset();
+	ActionModifierElements.Empty(Manager->GetMaxAgentNum());
+	MakeAgentActionModifiers(
+		ActionModifierElements,
+		ActionModifier,
+		ObservationObject,
+		ObservationObjectElements, 
+		ValidAgentIds);
+
+	if (ValidAgentIds.Num() != ActionModifierElements.Num())
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Not enough Action Modifiers added by MakeAgentActionModifiers. Expected %i, Got %i."), *GetName(), ValidAgentIds.Num(), ActionModifierElements.Num());
+		return;
+	}
+
+	// Check Action Modifiers are Valid and if so convert to action modifier vectors
+
+	for (int32 AgentIdx = 0; AgentIdx < AgentSet.Num(); AgentIdx++)
+	{
+		if (ULearningAgentsActions::ValidateActionModifierMatchesSchema(
+			ActionSchema,
+			ActionSchemaElement,
+			ActionModifier,
+			ActionModifierElements[AgentIdx]))
+		{
+			UE::Learning::Action::SetVectorFromModifier(
+				ActionModifierVectors[AgentSet[AgentIdx]],
+				ActionSchema->ActionSchema,
+				ActionSchemaElement.SchemaElement,
+				ActionModifier->ActionModifier,
+				ActionModifierElements[AgentIdx].ModifierElement);
+
+			if (bIncrementIteration)
+			{
+				ActionModifierVectorIteration[AgentSet[AgentIdx]]++;
 			}
 		}
 	}
@@ -350,6 +473,16 @@ void ULearningAgentsInteractor::GatherObservations()
 	GatherObservations(Manager->GetAllAgentSet());
 }
 
+void ULearningAgentsInteractor::MakeActionModifiers()
+{
+	if (Manager->GetAgentNum() == 0)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
+	}
+
+	MakeActionModifiers(Manager->GetAllAgentSet());
+}
+
 void ULearningAgentsInteractor::PerformActions()
 {
 	if (Manager->GetAgentNum() == 0)
@@ -390,6 +523,37 @@ void ULearningAgentsInteractor::GetObservationVector(TArray<float>& OutObservati
 	OutObservationVector.SetNumUninitialized(GetObservationVectorSize());
 	UE::Learning::Array::Copy<1, float>(OutObservationVector, ObservationVectors[AgentId]);
 	OutObservationCompatibilityHash = ObservationCompatibilityHash;
+}
+
+void ULearningAgentsInteractor::GetActionModifierVector(TArray<float>& OutActionModifierVector, int32& OutActionCompatibilityHash, const int32 AgentId)
+{
+	if (!IsSetup())
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		OutActionModifierVector.Empty();
+		OutActionCompatibilityHash = 0;
+		return;
+	}
+
+	if (!HasAgent(AgentId))
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		OutActionModifierVector.Empty();
+		OutActionCompatibilityHash = 0;
+		return;
+	}
+
+	if (ActionModifierVectorIteration[AgentId] == 0)
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Action Modifier vector not set for agent %i."), *GetName(), AgentId);
+		OutActionModifierVector.Empty();
+		OutActionCompatibilityHash = 0;
+		return;
+	}
+
+	OutActionModifierVector.SetNumUninitialized(GetActionModifierVectorSize());
+	UE::Learning::Array::Copy<1, float>(OutActionModifierVector, ActionModifierVectors[AgentId]);
+	OutActionCompatibilityHash = ActionCompatibilityHash;
 }
 
 void ULearningAgentsInteractor::GetActionVector(TArray<float>& OutActionVector, int32& OutActionCompatibilityHash, const int32 AgentId)
@@ -453,6 +617,36 @@ void ULearningAgentsInteractor::SetObservationVector(const TArray<float>& Observ
 	if (bIncrementIteration) { ObservationVectorIteration[AgentId]++; }
 }
 
+void ULearningAgentsInteractor::SetActionModifierVector(const TArray<float>& ActionModifierVector, const int32 InActionCompatibilityHash, const int32 AgentId, bool bIncrementIteration)
+{
+	if (!IsSetup())
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		return;
+	}
+
+	if (!HasAgent(AgentId))
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		return;
+	}
+
+	if (InActionCompatibilityHash != ActionCompatibilityHash)
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Action Compatibility hash incompatible. Got %i, expected %i."), *GetName(), InActionCompatibilityHash, ActionCompatibilityHash);
+		return;
+	}
+
+	if (ActionModifierVector.Num() != GetActionModifierVectorSize())
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Action Modifier Vector size incompatible. Got %i, expected %i."), *GetName(), ActionModifierVector.Num(), GetActionModifierVectorSize());
+		return;
+	}
+
+	UE::Learning::Array::Copy<1, float>(ActionModifierVectors[AgentId], ActionModifierVector);
+	if (bIncrementIteration) { ActionModifierVectorIteration[AgentId]++; }
+}
+
 void ULearningAgentsInteractor::SetActionVector(const TArray<float>& ActionVector, const int32 InActionCompatibilityHash, const int32 AgentId, bool bIncrementIteration)
 {
 	if (!IsSetup())
@@ -498,6 +692,23 @@ bool ULearningAgentsInteractor::HasObservationVector(const int32 AgentId) const
 	}
 
 	return ObservationVectorIteration[AgentId] > 0;
+}
+
+bool ULearningAgentsInteractor::HasActionModifierVector(const int32 AgentId) const
+{
+	if (!IsSetup())
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		return false;
+	}
+
+	if (!HasAgent(AgentId))
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: AgentId %d not found in the agents set."), *GetName(), AgentId);
+		return false;
+	}
+
+	return ActionModifierVectorIteration[AgentId] > 0;
 }
 
 bool ULearningAgentsInteractor::HasActionVector(const int32 AgentId) const
@@ -561,6 +772,17 @@ int32 ULearningAgentsInteractor::GetActionDistributionVectorSize() const
 	return ActionSchema->ActionSchema.GetActionDistributionVectorSize(ActionSchemaElement.SchemaElement);
 }
 
+int32 ULearningAgentsInteractor::GetActionModifierVectorSize() const
+{
+	if (!IsSetup())
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		return 0;
+	}
+
+	return ActionSchema->ActionSchema.GetActionModifierVectorSize(ActionSchemaElement.SchemaElement);
+}
+
 int32 ULearningAgentsInteractor::GetActionEncodedVectorSize() const
 {
 	if (!IsSetup())
@@ -592,7 +814,7 @@ const FLearningAgentsActionSchemaElement ULearningAgentsInteractor::GetActionSch
 	return ActionSchemaElement;
 }
 
-TLearningArrayView<2, const float> ULearningAgentsInteractor::GetObservationVectorArrayView() const
+TLearningArrayView<2, const float> ULearningAgentsInteractor::GetObservationVectorsArrayView() const
 {
 	return ObservationVectors;
 }
@@ -602,7 +824,17 @@ uint64 ULearningAgentsInteractor::GetObservationIteration(const int32 AgentId) c
 	return ObservationVectorIteration[AgentId];
 }
 
-TLearningArrayView<2, const float> ULearningAgentsInteractor::GetActionVectorArrayView() const
+TLearningArrayView<2, const float> ULearningAgentsInteractor::GetActionModifierVectorsArrayView() const
+{
+	return ActionModifierVectors;
+}
+
+uint64 ULearningAgentsInteractor::GetActionModifierIteration(const int32 AgentId) const
+{
+	return ActionModifierVectorIteration[AgentId];
+}
+
+TLearningArrayView<2, const float> ULearningAgentsInteractor::GetActionVectorsArrayView() const
 {
 	return ActionVectors;
 }
@@ -620,6 +852,16 @@ const ULearningAgentsObservationObject* ULearningAgentsInteractor::GetObservatio
 const TArray<FLearningAgentsObservationObjectElement>& ULearningAgentsInteractor::GetObservationObjectElements() const
 {
 	return ObservationObjectElements;
+}
+
+const ULearningAgentsActionModifier* ULearningAgentsInteractor::GetActionModifier() const
+{
+	return ActionModifier;
+}
+
+const TArray<FLearningAgentsActionModifierElement>& ULearningAgentsInteractor::GetActionModifierElements() const
+{
+	return ActionModifierElements;
 }
 
 ULearningAgentsActionObject* ULearningAgentsInteractor::GetActionObject()

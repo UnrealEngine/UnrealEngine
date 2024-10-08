@@ -281,7 +281,7 @@ void ULearningAgentsRecorder::AddExperience()
 			continue;
 		}
 
-		RecordBuffers[AgentId].Push(Interactor->GetObservationVectorArrayView()[AgentId], Interactor->GetActionVectorArrayView()[AgentId]);
+		RecordBuffers[AgentId].Push(Interactor->GetObservationVectorsArrayView()[AgentId], Interactor->GetActionVectorsArrayView()[AgentId]);
 	}
 }
 

@@ -196,6 +196,10 @@ void ULearningAgentsPPOTrainer::SetupPPOTrainer(
 		TEXT("Actions"),
 		ActionSchemaId,
 		Interactor->GetActionVectorSize());
+	ActionModifierId = EpisodeBuffer->AddActionModifiers(
+		TEXT("ActionModifiers"),
+		ActionSchemaId,
+		Interactor->GetActionModifierVectorSize());
 	MemoryStateId = EpisodeBuffer->AddMemoryStates(
 		TEXT("MemoryStates"),
 		Policy->GetMemoryStateSize());
@@ -506,7 +510,7 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 		UE_LOG(LogLearning, Warning, TEXT("%s: No agents added to Manager."), *GetName());
 	}
 
-	// Check Observations, Actions, Rewards, and Completions have been completed and have matching iteration number
+	// Check Observations, ActionModifiers, Actions, Rewards, and Completions have been completed and have matching iteration number
 
 	TArray<int32> ValidAgentIds;
 	ValidAgentIds.Empty(Manager->GetMaxAgentNum());
@@ -515,20 +519,23 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 	{
 		if (Interactor->GetObservationIteration(AgentId) == 0 ||
 			Interactor->GetActionIteration(AgentId) == 0 ||
+			Interactor->GetActionModifierIteration(AgentId) == 0 ||
 			TrainingEnvironment->GetRewardIteration(AgentId) == 0 ||
 			TrainingEnvironment->GetCompletionIteration(AgentId) == 0)
 		{
-			UE_LOG(LogLearning, Display, TEXT("%s: Agent with id %i has not completed a full step of observations, actions, rewards, completions and so experience will not be processed for it."), *GetName(), AgentId);
+			UE_LOG(LogLearning, Display, TEXT("%s: Agent with id %i has not completed a full step of observations, action modifiers, actions, rewards, completions and so experience will not be processed for it."), *GetName(), AgentId);
 			continue;
 		}
 
 		if (Interactor->GetObservationIteration(AgentId) != Interactor->GetActionIteration(AgentId) ||
+			Interactor->GetObservationIteration(AgentId) != Interactor->GetActionModifierIteration(AgentId) ||
 			Interactor->GetObservationIteration(AgentId) != TrainingEnvironment->GetRewardIteration(AgentId) ||
 			Interactor->GetObservationIteration(AgentId) != TrainingEnvironment->GetCompletionIteration(AgentId))
 		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i has non-matching iteration numbers (observation: %i, action: %i, reward: %i, completion: %i). Experience will not be processed for it."), *GetName(), AgentId,
+			UE_LOG(LogLearning, Warning, TEXT("%s: Agent with id %i has non-matching iteration numbers (observation: %i, action modifiers: %i, action: %i, reward: %i, completion: %i). Experience will not be processed for it."), *GetName(), AgentId,
 				Interactor->GetObservationIteration(AgentId),
 				Interactor->GetActionIteration(AgentId),
+				Interactor->GetActionModifierIteration(AgentId),
 				TrainingEnvironment->GetRewardIteration(AgentId),
 				TrainingEnvironment->GetCompletionIteration(AgentId));
 			continue;
@@ -551,8 +558,9 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 	}
 
 	// Add Experience to Episode Buffer
-	EpisodeBuffer->PushObservations(ObservationId, Interactor->GetObservationVectorArrayView(), ValidAgentSet);
-	EpisodeBuffer->PushActions(ActionId, Interactor->GetActionVectorArrayView(), ValidAgentSet);
+	EpisodeBuffer->PushObservations(ObservationId, Interactor->GetObservationVectorsArrayView(), ValidAgentSet);
+	EpisodeBuffer->PushActions(ActionId, Interactor->GetActionVectorsArrayView(), ValidAgentSet);
+	EpisodeBuffer->PushActionModifiers(ActionId, Interactor->GetActionModifierVectorsArrayView(), ValidAgentSet);
 	EpisodeBuffer->PushMemoryStates(MemoryStateId, Policy->GetPreEvaluationMemoryState(), ValidAgentSet);
 	EpisodeBuffer->PushRewards(RewardId, TrainingEnvironment->GetRewardArrayView(), ValidAgentSet);
 	EpisodeBuffer->IncrementEpisodeStepNums(ValidAgentSet);
@@ -580,7 +588,7 @@ void ULearningAgentsPPOTrainer::ProcessExperience(const bool bResetAgentsOnUpdat
 	// And push those episodes to the Replay Buffer
 	const bool bReplayBufferFull = ReplayBuffer->AddEpisodes(
 		TrainingEnvironment->GetAllCompletions(),
-		{ Interactor->GetObservationVectorArrayView() },
+		{ Interactor->GetObservationVectorsArrayView() },
 		{ Policy->GetMemoryState() },
 		*EpisodeBuffer,
 		TrainingEnvironment->GetResetBuffer().GetResetInstances());
