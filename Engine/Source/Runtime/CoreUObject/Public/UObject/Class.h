@@ -3687,6 +3687,12 @@ public:
 	COREUOBJECT_API FTopLevelAssetPath GetReinstancedClassPathName() const;
 #endif
 
+	/**
+	 * Returns true if the object instancing graph should analyze default data at runtime to determine which of its object
+	 * properties need to be instanced at construction time, rather than exclusively relying on reflected property semantics.
+	 */
+	COREUOBJECT_API bool ShouldUseDynamicSubobjectInstancing() const;
+
 private:
 	/** 
 	 * This signature intentionally hides the method declared in UObjectBaseUtility to make it private.
@@ -3737,6 +3743,16 @@ protected:
 	 * @return		the CDO for this class
 	 **/
 	COREUOBJECT_API virtual UObject* CreateDefaultObject();
+
+	/**
+	 * Subtypes can optionally override to return true. This will enable dynamic subobject
+	 * instancing, which will use default data to determine which properties need instancing
+	 * at construction/serialization time rather than reflected property 'Instanced' semantics.
+	 */
+	virtual bool SupportsDynamicInstancedReference() const
+	{
+		return false;
+	}
 
 #if WITH_EDITOR
 	/**
@@ -4037,6 +4053,14 @@ public:
 		return SubobjectInstantiationExclusionList.Contains(Property);
 	}
 
+	/**
+	 * Returns whether dynamic subobject instancing has been enabled for this object graph
+	 */
+	bool CanUseDynamicInstancing() const
+	{
+		return bCanUseDynamicInstancing;
+	}
+
 private:
 	/**
 	 * Returns whether DestinationRoot corresponds to an archetype object.
@@ -4084,7 +4108,7 @@ private:
 	 * - when creating an archetype, this would be the actor instance
 	 * - when duplicating an object, this would be the duplication source
 	 */
-	class		UObject*						SourceRoot;
+	class		UObject*						SourceRoot = nullptr;
 
 	/**
 	 * The root of the object tree that is the destination used for instancing components
@@ -4094,20 +4118,25 @@ private:
 	 * - when updating an archetype, this would be the source archetype
 	 * - when duplicating an object, this would be the copied object (destination)
 	 */
-	class		UObject*						DestinationRoot;
+	class		UObject*						DestinationRoot = nullptr;
 
 	/** Subobject instancing options */
-	EObjectInstancingGraphOptions				InstancingOptions;
+	EObjectInstancingGraphOptions				InstancingOptions = EObjectInstancingGraphOptions::None;
 
 	/**
 	 * Indicates whether we are currently instancing components for an archetype.  true if we are creating or updating an archetype.
 	 */
-	bool										bCreatingArchetype;
+	bool										bCreatingArchetype = false;
 
 	/**
 	 * true when loading object data from disk.
 	 */
-	bool										bLoadingObject;
+	bool										bLoadingObject = false;
+
+	/**
+	 * If true, allow instancing based on default data analysis at runtime when we can't instance based on reflected property semantics.
+	 */
+	bool										bCanUseDynamicInstancing = false;
 
 	/**
 	 * Maps the source (think archetype) to the destination (think instance)

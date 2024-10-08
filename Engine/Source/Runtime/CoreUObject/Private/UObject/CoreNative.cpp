@@ -133,20 +133,12 @@ FObjectInstancingGraph::FObjectInstancingGraph(bool bDisableInstancing)
 }
 
 FObjectInstancingGraph::FObjectInstancingGraph(EObjectInstancingGraphOptions InOptions)
-	: SourceRoot(nullptr)
-	, DestinationRoot(nullptr)
-	, InstancingOptions(InOptions)
-	, bCreatingArchetype(false)
-	, bLoadingObject(false)
+	: InstancingOptions(InOptions)
 {
 }
 
 FObjectInstancingGraph::FObjectInstancingGraph( UObject* DestinationSubobjectRoot, EObjectInstancingGraphOptions InOptions)
-	: SourceRoot(nullptr)
-	, DestinationRoot(nullptr)
-	, InstancingOptions(InOptions)
-	, bCreatingArchetype(false)
-	, bLoadingObject(false)
+	: InstancingOptions(InOptions)
 {
 	SetDestinationRoot(DestinationSubobjectRoot);
 }
@@ -170,6 +162,12 @@ void FObjectInstancingGraph::SetDestinationRoot(UObject* DestinationSubobjectRoo
 		//Make sure to never reconstruct found existing destination subobjects in cooked packages,
 		//they should always have been created from the correct up-to-date template already.
 		bCreatingArchetype = false;
+	}
+
+	// If the destination root's underlying type should use dynamic instancing, enable it for this object graph.
+	if (DestinationSubobjectRoot->GetClass()->ShouldUseDynamicSubobjectInstancing())
+	{
+		bCanUseDynamicInstancing = true;
 	}
 }
 
@@ -329,12 +327,39 @@ UObject* FObjectInstancingGraph::InstancePropertyValue(UObject* SubObjectTemplat
 	bool bCausesInstancing   = !!(Flags & EInstancePropertyValueFlags::CausesInstancing);
 	bool bAllowSelfReference = !!(Flags & EInstancePropertyValueFlags::AllowSelfReference);
 
+	checkf(Owner, TEXT("Null owner encountered while trying to instance subobject template %s. This is unexpected - a valid owner instance is required for instancing."),
+		*GetFullNameSafe(SubObjectTemplate));
+
 	checkf(CurrentValue, TEXT("Null object value encountered while trying to instance subobject of %s. Instanced object properties are never expected to be null (template: %s)."), 
 		*GetFullNameSafe(Owner), *GetNameSafe(SubObjectTemplate));
 
 	if (CurrentValue->GetClass()->HasAnyClassFlags(CLASS_DefaultToInstanced))
 	{
 		bCausesInstancing = true; // these are always instanced no matter what
+	}
+	else if (!bCausesInstancing && bCanUseDynamicInstancing)
+	{
+		// Dynamic instancing means that we'll analyze the current value to determine how instancing should proceed. At
+		// construction time for example, the current value will have been initialized to the value from the default data
+		// object, so in that case we'll compare that value against the owner's archetype to see if it should be instanced.
+		if (CurrentValue == SourceRoot)
+		{
+			// In this case, the current value was initialized to reference the source graph's root. The instancing
+			// graph will already contain the mapping from the archetype source to the root instance, so we'll allow
+			// instancing to proceed, where it will resolve the archetype and return the current root as the new value.
+			bAllowSelfReference = true;
+
+			// Must also set the flag here b/c it's required later on (unlike the instancing flag)
+			Flags |= EInstancePropertyValueFlags::AllowSelfReference;
+		}
+		else if (CurrentValue->IsIn(SourceRoot))
+		{
+			// In this case, the current value was initialized from the default data to reference an archetype that's
+			// exists within the source object graph. The instancing graph may not yet contain a mapping for this
+			// archetype, so we allow instancing to proceed, where it will either construct a new instance under the
+			// current owner, or return a reference to the instance that was already created for the source archetype.
+			bCausesInstancing = true;
+		}
 	}
 
 	if (!IsSubobjectInstancingEnabled() || // if instancing is off
@@ -355,7 +380,7 @@ UObject* FObjectInstancingGraph::InstancePropertyValue(UObject* SubObjectTemplat
 	// if the object we're instancing the subobjects for (Owner) has the current subobject's outer in its archetype chain, and its archetype has a nullptr value
 	// for this subobject property it means that the archetype didn't instance its subobject, so we shouldn't either.
 
-	if (SubObjectTemplate == nullptr && (Owner != nullptr && Owner->IsBasedOnArchetype(CurrentValue->GetOuter())))
+	if (SubObjectTemplate == nullptr && Owner->IsBasedOnArchetype(CurrentValue->GetOuter()))
 	{
 		NewValue = nullptr;
 	}
