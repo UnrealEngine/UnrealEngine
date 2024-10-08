@@ -892,11 +892,6 @@ void FAnimNode_ControlRigBase::Evaluate_AnyThread(FPoseContext& Output)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 
-	if(bEnablePoseAdapter && !PoseAdapter.IsValid())
-	{
-		return;
-	}
-
 	FPoseContext SourcePose(Output);
 
 	if (Source.GetLinkNode())
@@ -907,6 +902,13 @@ void FAnimNode_ControlRigBase::Evaluate_AnyThread(FPoseContext& Output)
 	{
 		// apply refpose
 		SourcePose.ResetToRefPose();
+	}
+
+	if(bEnablePoseAdapter && !PoseAdapter.IsValid())
+	{
+		Output = SourcePose;
+		ensureMsgf(false, TEXT("At this point the pose adapter needs to be set!"));
+		return;
 	}
 
 	if (CanExecute() && FAnimWeight::IsRelevant(InternalBlendAlpha) && GetControlRig())
@@ -1119,6 +1121,10 @@ void FAnimNode_ControlRigBase::CacheBones_AnyThread(const FAnimationCacheBonesCo
 		{
 			if(URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
 			{
+				if(!PoseAdapter.IsValid())
+				{
+					PoseAdapter = MakeShareable(new FAnimNode_ControlRig_PoseAdapter());
+				}
 				Hierarchy->LinkPoseAdapter(PoseAdapter);
 			}
 		}
