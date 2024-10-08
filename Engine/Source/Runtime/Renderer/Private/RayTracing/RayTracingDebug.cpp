@@ -1416,6 +1416,13 @@ void FDeferredShadingSceneRenderer::RenderRayTracingDebug(FRDGBuilder& GraphBuil
 {
 	const uint32 DebugVisualizationMode = GetRaytracingDebugViewMode(View);
 
+	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA)
+	{
+		ShaderPrint::SetEnabled(true);
+		ShaderPrint::RequestSpaceForLines(1024);
+		ShaderPrint::RequestSpaceForCharacters(1024);
+	}
+
 	if (DebugVisualizationMode == RAY_TRACING_DEBUG_VIZ_BARYCENTRICS)
 	{
 		return RenderRayTracingBarycentrics(GraphBuilder, View, SceneColorTexture, (bool)GVisualizeProceduralPrimitives);

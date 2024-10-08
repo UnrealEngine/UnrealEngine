@@ -140,10 +140,9 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField,
 				const float3 V = -normalize(TranslatedWorldPosition - PrimaryView.TranslatedWorldCameraOrigin);
 				const uint ClosureIndex = 0;
 				SubstratePrintMaterialProperties(Ctx, PixelCoord, TranslatedWorldPosition, V, ClosureIndex, Payload.SubstrateData);
-				bWriteOuput = false;
-				return 0; // No scene color writing
 			}
-
+			bWriteOuput = false;
+			return float4(0, 0, 0, 1);
 		}
 		else if (SubstratePixelHeader.ClosureCount > 0)
 		{
