@@ -1199,6 +1199,42 @@ void FMaterialXSurfaceShaderAbstract::ConnectSeparateInputToOutput(const FConnec
 	}
 }
 
+void FMaterialXSurfaceShaderAbstract::ConnectSwitchInputToOutput(const FConnectNode& Connect)
+{
+	using namespace UE::Interchange::Materials::Standard::Nodes;
+	UInterchangeShaderNode* SwitchNode = CreateShaderNode(Connect.UpstreamNode, Connect.UpstreamNode->getName().c_str(), Switch::Name.ToString());
+
+	int32 Index = 0;
+
+	for (mx::InputPtr Input : Connect.UpstreamNode->getInputs())
+	{
+		if (Input->getName() != "which")
+		{
+			SwitchNode->AddStringAttribute(Switch::Inputs::InputName.ToString() + FString::FromInt(Index), Input->getName().c_str());
+			AddAttributeFromValueOrInterface(Input, Input->getName().c_str(), SwitchNode);
+			++Index;
+		}
+		else
+		{
+			AddAttributeFromValueOrInterface(Input, Switch::Inputs::Value.ToString(), SwitchNode);
+		}
+	}
+
+	//In that case we also need to add an attribute to Default	
+	if (mx::InputPtr Input = Connect.UpstreamNode->getInput("in1"))
+	{
+		AddAttributeFromValueOrInterface(Input, Switch::Inputs::Default.ToString(), SwitchNode);
+
+		//Let's add a new input that is a copy of in1 to connect it to the Default input of the MaterialExpressionSwitch
+		mx::InputPtr InputDefault = Connect.UpstreamNode->addInput("default");
+		InputDefault->copyContentFrom(Input);
+		SetAttributeNewName(InputDefault, TCHAR_TO_ANSI(*Switch::Inputs::Default.ToString()));
+	}
+
+	SwitchNode->AddInt32Attribute(Switch::Attributes::InputCount.ToString(), Index);
+	UInterchangeShaderPortsAPI::ConnectDefaultOuputToInput(Connect.ParentShaderNode, Connect.InputChannelName, SwitchNode->GetUniqueID());
+}
+
 void FMaterialXSurfaceShaderAbstract::ConnectSwizzleInputToOutput(const FConnectNode& Connect)
 {
 	using namespace UE::Interchange::Materials::Standard::Nodes;
@@ -1496,6 +1532,7 @@ void FMaterialXSurfaceShaderAbstract::RegisterConnectNodeOutputToInputDelegates(
 	MatchingConnectNodeDelegates.Add(mx::Category::Separate4,		FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectSeparateInputToOutput));
 	MatchingConnectNodeDelegates.Add(mx::Category::TexCoord,		FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectTexCoordInputToOutput));
 	MatchingConnectNodeDelegates.Add(mx::Category::Swizzle,			FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectSwizzleInputToOutput));
+	MatchingConnectNodeDelegates.Add(mx::Category::Switch,			FOnConnectNodeOutputToInput::CreateSP(this, &FMaterialXSurfaceShaderAbstract::ConnectSwitchInputToOutput));
 }
 
 void FMaterialXSurfaceShaderAbstract::SetMatchingInputsNames(MaterialX::NodePtr Node) const

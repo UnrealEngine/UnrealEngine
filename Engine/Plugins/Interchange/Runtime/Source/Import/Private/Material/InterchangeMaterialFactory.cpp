@@ -23,6 +23,7 @@
 #include "Materials/MaterialExpressionTextureSample.h"
 #include "Materials/MaterialExpressionThinTranslucentMaterialOutput.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "Materials/MaterialExpressionSwitch.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -218,6 +219,25 @@ namespace UE::Interchange::MaterialFactory::Internal
 			if (!MaterialExpression)
 			{
 				return nullptr;
+			}
+
+			// Special Case for MaterialExpressionSwitch, since the inputs are in an array
+			if (MaterialExpression->IsA<UMaterialExpressionSwitch>())
+			{
+				using namespace UE::Interchange::Materials::Standard::Nodes;
+				if (int32 InputCount; ExpressionNode.GetInt32Attribute(Switch::Attributes::InputCount.ToString(), InputCount))
+				{
+					UMaterialExpressionSwitch* MaterialExpressionSwitch = Cast<UMaterialExpressionSwitch>(MaterialExpression);
+					MaterialExpressionSwitch->Inputs.Empty();
+					MaterialExpressionSwitch->Inputs.Reserve(InputCount);
+					for (int32 Index = 0; Index < InputCount; ++Index)
+					{
+						if (FString InputName; ExpressionNode.GetStringAttribute(Switch::Inputs::InputName.ToString() + FString::FromInt(Index), InputName))
+						{
+							MaterialExpressionSwitch->Inputs.Emplace(FSwitchCustomInput{ FName{InputName} });
+						}
+					}
+				}
 			}
 
 			Expressions.Add(ExpressionNode.GetUniqueID()) = MaterialExpression;

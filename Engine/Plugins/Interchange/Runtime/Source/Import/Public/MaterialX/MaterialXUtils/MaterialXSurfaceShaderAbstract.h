@@ -280,6 +280,9 @@ protected:
 	/** <separate2/3/4> */
 	void ConnectSeparateInputToOutput(const FConnectNode& Connect);
 
+	/** <switch> */
+	void ConnectSwitchInputToOutput(const FConnectNode& Connect);
+
 	/** <swizzle> */
 	void ConnectSwizzleInputToOutput(const FConnectNode& Connect);
 

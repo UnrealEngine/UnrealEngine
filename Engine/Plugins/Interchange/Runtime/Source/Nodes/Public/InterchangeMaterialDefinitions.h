@@ -155,6 +155,23 @@ namespace Interchange
 					}
 				}
 
+				namespace Switch
+				{
+					const FName Name = TEXT("Switch");
+
+					namespace Inputs
+					{
+						const FName Value = TEXT("SwitchValue");
+						const FName Default = TEXT("SwitchDefault");
+						const FName InputName = TEXT("SwitchInputName"); // The caller should concatenate this input with an index to get the InputName in the array of the MaterialExpressionSwitch
+					}
+
+					namespace Attributes
+					{
+						const FName InputCount = TEXT("SwitchInputCount"); // Used to know the number of inputs in the Switch
+					}
+				}
+
 				namespace Swizzle
 				{
 					const FName Name = TEXT("MaterialXSwizzle");

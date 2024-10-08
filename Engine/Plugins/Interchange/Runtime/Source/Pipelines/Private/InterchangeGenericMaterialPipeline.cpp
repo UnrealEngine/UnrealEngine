@@ -36,6 +36,7 @@
 #include "Materials/MaterialExpressionStaticBoolParameter.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant3Vector.h"
+#include "Materials/MaterialExpressionSwitch.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
 #include "Materials/MaterialExpressionTextureSample.h"
@@ -2688,6 +2689,55 @@ void UInterchangeGenericMaterialPipeline::HandleSwizzleNode(const UInterchangeSh
 	}
 }
 
+void UInterchangeGenericMaterialPipeline::HandleSwitchNode(const UInterchangeShaderNode* ShaderNode, UInterchangeBaseMaterialFactoryNode* MaterialFactoryNode, UInterchangeMaterialExpressionFactoryNode* SwitchFactoryNode)
+{
+	using namespace UE::Interchange::Materials::Standard::Nodes;
+	SwitchFactoryNode->SetCustomExpressionClassName(UMaterialExpressionSwitch::StaticClass()->GetName());
+
+	// SwitchValue
+	{
+		TTuple<UInterchangeMaterialExpressionFactoryNode*, FString> SwitchValueExpression =
+			CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderNode, Switch::Inputs::Value.ToString(), SwitchFactoryNode->GetUniqueID());
+		if (SwitchValueExpression.Get<0>())
+		{
+			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(SwitchFactoryNode, GET_MEMBER_NAME_CHECKED(UMaterialExpressionSwitch, SwitchValue).ToString(),
+																  SwitchValueExpression.Get<0>()->GetUniqueID(), SwitchValueExpression.Get<1>());
+		}
+	}
+
+	// Default
+	{
+		TTuple<UInterchangeMaterialExpressionFactoryNode*, FString> DefaultExpression =
+			CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderNode, Switch::Inputs::Default.ToString(), SwitchFactoryNode->GetUniqueID());
+		if (DefaultExpression.Get<0>())
+		{
+			UInterchangeShaderPortsAPI::ConnectOuputToInputByName(SwitchFactoryNode, GET_MEMBER_NAME_CHECKED(UMaterialExpressionSwitch, Default).ToString(),
+																  DefaultExpression.Get<0>()->GetUniqueID(), DefaultExpression.Get<1>());
+		}
+	}
+
+	// Inputs
+	if (int32 InputCount; ShaderNode->GetInt32Attribute(Switch::Attributes::InputCount.ToString(), InputCount))
+	{
+		SwitchFactoryNode->AddInt32Attribute(Switch::Attributes::InputCount.ToString(), InputCount);
+
+		for (int32 Index = 0; Index < InputCount; ++Index)
+		{
+			if (FString InputName; ShaderNode->GetStringAttribute(Switch::Inputs::InputName.ToString() + FString::FromInt(Index), InputName))
+			{
+				SwitchFactoryNode->AddStringAttribute(Switch::Inputs::InputName.ToString() + FString::FromInt(Index), InputName);
+
+				TTuple<UInterchangeMaterialExpressionFactoryNode*, FString> InputExpression =
+					CreateMaterialExpressionForInput(MaterialFactoryNode, ShaderNode, InputName, SwitchFactoryNode->GetUniqueID());
+				if (InputExpression.Get<0>())
+				{
+					UInterchangeShaderPortsAPI::ConnectOuputToInputByName(SwitchFactoryNode, InputName, InputExpression.Get<0>()->GetUniqueID(), InputExpression.Get<1>());
+				}
+			}
+		}
+	}
+}
+
 void UInterchangeGenericMaterialPipeline::HandleScalarParameterNode(const UInterchangeShaderNode* ShaderNode, UInterchangeMaterialExpressionFactoryNode* ScalarParameterFactoryNode)
 {
 	using namespace UE::Interchange::Materials::Standard::Nodes;
@@ -2799,6 +2849,10 @@ UInterchangeMaterialExpressionFactoryNode* UInterchangeGenericMaterialPipeline::
 	else if(*ShaderType == Nodes::Rotator::Name)
 	{
 		HandleRotatorNode(ShaderNode, MaterialFactoryNode, MaterialExpression);
+	}
+	else if (*ShaderType == Nodes::Switch::Name)
+	{
+		HandleSwitchNode(ShaderNode, MaterialFactoryNode, MaterialExpression);
 	}
 	else if(*ShaderType == Nodes::Swizzle::Name)
 	{

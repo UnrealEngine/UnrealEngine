@@ -532,6 +532,7 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* IfGreater = "ifgreater";
 		static constexpr const char* IfGreaterEq = "ifgreatereq";
 		static constexpr const char* IfEqual = "ifequal";
+		static constexpr const char* Switch = "switch";
 		// Channel nodes
 		static constexpr const char* Convert = "convert";
 		static constexpr const char* Combine2 = "combine2";

@@ -69,11 +69,11 @@ FMaterialXManager::FMaterialXManager()
 		{{MaterialX::Category::Atan2,          TEXT("in2")},         TEXT("X")},
 		{{MaterialX::Category::HeightToNormal, TEXT("scale")},       UE::Interchange::Materials::Standard::Nodes::NormalFromHeightMap::Inputs::Intensity.ToString()},
 		{{MaterialX::Category::IfGreater,      TEXT("in1")},         TEXT("AGreaterThanB")},
-		{{MaterialX::Category::IfGreater,      TEXT("in2")},         TEXT("ALessThanB")}, //another input is added for the case equal see ConnectIfGreater
-		{{MaterialX::Category::IfGreaterEq,    TEXT("in1")},         TEXT("AGreaterThanB")}, //another is added for the case equal see ConnectIfGreaterEq
+		{{MaterialX::Category::IfGreater,      TEXT("in2")},         TEXT("ALessThanB")},     //another input is added for the case 'equal', see ConnectIfGreater
+		{{MaterialX::Category::IfGreaterEq,    TEXT("in1")},         TEXT("AGreaterThanB")},  //another input is added for the case 'equal', see ConnectIfGreaterEq
 		{{MaterialX::Category::IfGreaterEq,    TEXT("in2")},         TEXT("ALessThanB")},
 		{{MaterialX::Category::IfEqual,        TEXT("in1")},         TEXT("AEqualsB")},
-		{{MaterialX::Category::IfEqual,        TEXT("in2")},         TEXT("ALessThanB")},  // another input is added for the case greater see ConnectIfEqual
+		{{MaterialX::Category::IfEqual,        TEXT("in2")},         TEXT("ALessThanB")},     // another input is added for the case 'greater', see ConnectIfEqual
 		{{MaterialX::Category::Inside,         TEXT("in")},          TEXT("A")},			  // Inside is treated as a Multiply node
 		{{MaterialX::Category::Inside,         TEXT("mask")},        TEXT("B")},			  // Inside is treated as a Multiply node
 		{{MaterialX::Category::Invert,         TEXT("amount")},      TEXT("A")},
@@ -81,13 +81,13 @@ FMaterialXManager::FMaterialXManager()
 		{{MaterialX::Category::Mix,            TEXT("fg")},          TEXT("B")},
 		{{MaterialX::Category::Mix,            TEXT("bg")},          TEXT("A")},
 		{{MaterialX::Category::Mix,            TEXT("mix")},		 TEXT("Factor")},
-		{{MaterialX::Category::Noise3D,        TEXT("amplitude")},   TEXT("B")},            // The amplitude of the noise is connected to a multiply node
-		{{MaterialX::Category::Noise3D,        TEXT("pivot")},       TEXT("B")},            // The pivot of the noise is connected to a add node
+		{{MaterialX::Category::Noise3D,        TEXT("amplitude")},   TEXT("B")},              // The amplitude of the noise is connected to a multiply node
+		{{MaterialX::Category::Noise3D,        TEXT("pivot")},       TEXT("B")},              // The pivot of the noise is connected to a add node
 		{{MaterialX::Category::Normalize,      TEXT("in")},          TEXT("VectorInput")},
 		{{MaterialX::Category::NormalMap,      TEXT("in")},          TEXT("Normal")},
 		{{MaterialX::Category::NormalMap,      TEXT("scale")},       TEXT("Flatness")},
-		{{MaterialX::Category::Outside,        TEXT("in")},          TEXT("A")},				// Outside is treated as Multiply node
-		{{MaterialX::Category::Outside,        TEXT("mask")},        TEXT("B")},				// Outside is treated as Multiply node
+		{{MaterialX::Category::Outside,        TEXT("in")},          TEXT("A")},			  // Outside is treated as Multiply node
+		{{MaterialX::Category::Outside,        TEXT("mask")},        TEXT("B")},			  // Outside is treated as Multiply node
 		{{MaterialX::Category::Power,          TEXT("in1")},         TEXT("Base")},
 		{{MaterialX::Category::Power,	       TEXT("in2")},         TEXT("Exponent")},
 		{{MaterialX::Category::Rotate2D,       TEXT("in")},          TEXT("Coordinate")},
@@ -97,6 +97,11 @@ FMaterialXManager::FMaterialXManager()
 		{{MaterialX::Category::Rotate3D,       TEXT("in")},          TEXT("Position")},
 		{{MaterialX::Category::Saturate,       TEXT("amount")},      TEXT("Fraction")},
 		{{MaterialX::Category::Smoothstep,     TEXT("in")},          TEXT("Value")},
+		{{MaterialX::Category::Switch,         TEXT("in1")},         TEXT("in1")},
+		{{MaterialX::Category::Switch,         TEXT("in2")},         TEXT("in2")},
+		{{MaterialX::Category::Switch,         TEXT("in3")},         TEXT("in3")},
+		{{MaterialX::Category::Switch,         TEXT("in4")},         TEXT("in4")},
+		{{MaterialX::Category::Switch,         TEXT("which")},       TEXT("SwitchValue")},
 	}
 	, MatchingMaterialExpressions {
 		// Math nodes
@@ -184,6 +189,7 @@ FMaterialXManager::FMaterialXManager()
 		TEXT("Coordinate"),
 		TEXT("Coordinates"),
 		TEXT("D"),
+		TEXT("Default"),
 		TEXT("Exponent"),
 		TEXT("Factor"),
 		TEXT("Fraction"),
@@ -200,6 +206,7 @@ FMaterialXManager::FMaterialXManager()
 		TEXT("Position"),
 		TEXT("RotationAngle"),
 		TEXT("Scale"),
+		TEXT("SwitchValue"),
 		TEXT("TargetLow"),
 		TEXT("TargetHigh"),
 		TEXT("Temp"),
