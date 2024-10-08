@@ -470,10 +470,8 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=TextureStreaming)
 	uint8 bForceMipStreaming:1;
 
-	/** If true a hit-proxy will be generated for each instance of instanced static meshes.
-	 *  This allows for other systems, like selection in viewports, to function at the individual instance.
-	 */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, AdvancedDisplay, Category=Rendering)
+	/** If true a hit-proxy will be generated for each instance of instanced static meshes */
+	UPROPERTY()
 	uint8 bHasPerInstanceHitProxies:1;
 
 	// Lighting flags
