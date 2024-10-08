@@ -217,6 +217,7 @@ void UVerseClass::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	Super::GetAssetRegistryTags(Context);
 
 #if WITH_EDITOR
+	// NativeParentClass
 	{
 		FString NativeParentClassName;
 		if (UClass* ParentClass = GetSuperClass())
@@ -236,6 +237,11 @@ void UVerseClass::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 
 		static const FName NAME_NativeParentClass = "NativeParentClass";
 		Context.AddTag(FAssetRegistryTag(NAME_NativeParentClass, MoveTemp(NativeParentClassName), FAssetRegistryTag::TT_Alphabetical));
+	}
+	// PackageRelativeVersePath
+	{
+		static const FName NAME_PackageRelativeVersePath = "PackageRelativeVersePath";
+		Context.AddTag(FAssetRegistryTag(NAME_PackageRelativeVersePath, PackageRelativeVersePath, FAssetRegistryTag::TT_Alphabetical));
 	}
 #endif
 }
