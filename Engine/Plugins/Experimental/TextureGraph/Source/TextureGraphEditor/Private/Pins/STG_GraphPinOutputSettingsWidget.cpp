@@ -11,7 +11,7 @@
 #include "Editor.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "SGraphPinComboBox.h"
-#include "FrameWork/MultiBox/MultiBoxBuilder.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Customizations/TG_OutputSettingsCustomization.h"
 
 #define LOCTEXT_NAMESPACE "STG_GraphPinOutputSettingsWidget"

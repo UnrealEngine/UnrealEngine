@@ -5,7 +5,7 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
-#include "Widgets/Input/SCheckbox.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "TG_OutputSettings.h"
 #include "EditorUndoClient.h"
 #include "EdGraph/EdGraphPin.h"

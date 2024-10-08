@@ -18,7 +18,7 @@
 #include "Null/NullPlatformApplicationMisc.h"
 
 // Resource includes.
-#include "Runtime/Launch/Resources/Windows/Resource.h"
+#include "Runtime/Launch/Resources/Windows/resource.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "Windows/AllowWindowsPlatformTypes.h"

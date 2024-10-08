@@ -247,6 +247,23 @@
 		_Pragma("clang diagnostic pop")
 #endif // PRAGMA_ENABLE_DEPRECATED_COPY_WITH_USER_DEFINED_COPY_WARNINGS
 
+#if __has_warning("-Wnonportable-include-path")
+#define DISABLE_NONPORTABLE_INCLUDE_PATH _Pragma("clang diagnostic ignored \"-Wnonportable-include-path\"")
+#else
+#define DISABLE_NONPORTABLE_INCLUDE_PATH
+#endif
+
+#ifndef PRAGMA_DISABLE_NONPORTABLE_INCLUDE_PATH_WARNING
+#define PRAGMA_DISABLE_NONPORTABLE_INCLUDE_PATH_WARNING \
+		_Pragma("clang diagnostic push") \
+        DISABLE_NONPORTABLE_INCLUDE_PATH
+#endif // PRAGMA_DISABLE_NONPORTABLE_INCLUDE_PATH_WARNING
+
+#ifndef PRAGMA_ENABLE_NONPORTABLE_INCLUDE_PATH_WARNING
+#define PRAGMA_ENABLE_NONPORTABLE_INCLUDE_PATH_WARNING \
+		_Pragma("clang diagnostic pop")
+#endif // PRAGMA_ENABLE_NONPORTABLE_INCLUDE_PATH_WARNING
+
 
 #ifndef PRAGMA_POP
 	#define PRAGMA_POP \

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "OptixDenoiser.h"
+#include "OptiXDenoiser.h"
 #include "RHI.h"
 #include "RHIResources.h"
 

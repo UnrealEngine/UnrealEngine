@@ -9,7 +9,7 @@
 #include "CADData.h"
 #include "CADKernelTools.h"
 #include "HAL/ConsoleManager.h"
-#include "Hal/PlatformMemory.h"
+#include "HAL/PlatformMemory.h"
 #include "CADMeshDescriptionHelper.h"
 
 #include "Core/Session.h"

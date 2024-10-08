@@ -18,10 +18,10 @@ THIRD_PARTY_INCLUDES_START
 // Disable macro redefinition warning
 #pragma warning(push)
 #pragma warning(disable:4005)
-#include "VRPN/vrpn_Analog.h"
-#include "VRPN/vrpn_Dial.h"
-#include "VRPN/vrpn_Button.h"
-#include "VRPN/vrpn_Tracker.h"
+#include "vrpn/vrpn_Analog.h"
+#include "vrpn/vrpn_Dial.h"
+#include "vrpn/vrpn_Button.h"
+#include "vrpn/vrpn_Tracker.h"
 #pragma warning(pop)
 THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformTypes.h"

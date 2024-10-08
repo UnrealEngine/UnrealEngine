@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "RigLogicLibtest.h"
+#include "RigLogicLibTest.h"
 #include "gtest/gtest.h"
 #include "Misc/AutomationTest.h"
 

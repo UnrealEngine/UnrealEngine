@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "expressions/Input/TG_Expression_Scalar.h"
+#include "Expressions/Input/TG_Expression_Scalar.h"
 
 
 void UTG_Expression_Scalar::Evaluate(FTG_EvaluationContext* InContext)

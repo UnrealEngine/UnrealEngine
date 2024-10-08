@@ -8,7 +8,7 @@
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Expressions/Output/TG_Expression_Output.h"
 #include "Editor.h"
-#include "EDGraph/STG_NodeThumbnail.h"
+#include "EdGraph/STG_NodeThumbnail.h"
 #include "STG_OutputSelector.h"
 #include "TextureGraph.h"
 #include "TG_HelperFunctions.h"

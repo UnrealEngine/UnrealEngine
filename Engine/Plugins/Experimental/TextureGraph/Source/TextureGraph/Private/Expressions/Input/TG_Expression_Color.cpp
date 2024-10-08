@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "expressions/Input/TG_Expression_Color.h"
+#include "Expressions/Input/TG_Expression_Color.h"
 
 void UTG_Expression_Color::Evaluate(FTG_EvaluationContext* InContext)
 {

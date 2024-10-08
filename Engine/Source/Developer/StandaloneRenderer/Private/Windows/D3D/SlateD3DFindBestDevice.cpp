@@ -6,7 +6,7 @@
 #include "StandaloneRendererPlatformHeaders.h"
 #include "StandaloneRendererLog.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
-#include "Windows/D3D/SlateD3dRenderer.h"
+#include "Windows/D3D/SlateD3DRenderer.h"
 #include "Windows/WindowsPlatformCrashContext.h"
 #include <delayimp.h>
 THIRD_PARTY_INCLUDES_START

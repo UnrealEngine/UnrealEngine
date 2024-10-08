@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "expressions/Input/TG_Expression_String.h"
+#include "Expressions/Input/TG_Expression_String.h"
 
 
 void UTG_Expression_String::Evaluate(FTG_EvaluationContext* InContext)

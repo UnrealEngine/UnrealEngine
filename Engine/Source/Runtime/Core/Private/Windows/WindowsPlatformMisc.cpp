@@ -43,7 +43,7 @@
 #include "ProfilingDebugging/ExternalProfiler.h"
 
 // Resource includes.
-#include "Runtime/Launch/Resources/Windows/Resource.h"
+#include "Runtime/Launch/Resources/Windows/resource.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START

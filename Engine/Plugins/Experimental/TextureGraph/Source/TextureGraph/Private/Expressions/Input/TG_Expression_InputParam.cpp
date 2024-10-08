@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "expressions/Input/TG_Expression_InputParam.h"
+#include "Expressions/Input/TG_Expression_InputParam.h"
 
 
 #if WITH_EDITOR

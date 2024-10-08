@@ -2,7 +2,7 @@
 
 #include "AjaMediaDefinitions.h"
 
-#include "AjaLib.h"
+#include "AJALib.h"
 
 namespace UE::AjaMedia
 {

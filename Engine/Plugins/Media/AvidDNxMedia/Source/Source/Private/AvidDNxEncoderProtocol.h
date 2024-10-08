@@ -11,7 +11,7 @@ THIRD_PARTY_INCLUDES_START
 #include <dnx_uncompressed_sdk.h>
 THIRD_PARTY_INCLUDES_END
 
-#include "AvidDnxEncoderProtocol.generated.h"
+#include "AvidDNxEncoderProtocol.generated.h"
 
 struct _DNX_Encoder;
 using DNX_Encoder = struct _DNX_Encoder*;

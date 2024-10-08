@@ -175,6 +175,26 @@
 		// MSVC doesn't seem to have a warning similar to -Wenum-constexpr-conversion
 	#endif // PRAGMA_ENABLE_ENUM_CONSTEXPR_CONVERSION_WARNINGS
 
+	#ifndef PRAGMA_DISABLE_DEPRECATED_COPY_WITH_USER_DEFINED_COPY_WARNINGS
+	#define PRAGMA_DISABLE_DEPRECATED_COPY_WITH_USER_DEFINED_COPY_WARNINGS
+		// MSVC doesn't seem to have a warning similar to -Wdeprecated-copy-with-user-provided-copy
+	#endif // PRAGMA_DISABLE_DEPRECATED_COPY_WITH_USER_DEFINED_COPY_WARNINGS
+
+	#ifndef PRAGMA_ENABLE_DEPRECATED_COPY_WITH_USER_DEFINED_COPY_WARNINGS
+	#define PRAGMA_ENABLE_DEPRECATED_COPY_WITH_USER_DEFINED_COPY_WARNINGS
+		// MSVC doesn't seem to have a warning similar to -Wdeprecated-copy-with-user-provided-copy
+	#endif // PRAGMA_ENABLE_DEPRECATED_COPY_WITH_USER_DEFINED_COPY_WARNINGS
+
+	#ifndef PRAGMA_DISABLE_NONPORTABLE_INCLUDE_PATH_WARNING
+	#define PRAGMA_DISABLE_NONPORTABLE_INCLUDE_PATH_WARNING
+		// MSVC doesn't seem to have a warning similar to -Wnonportable-include-path
+	#endif // PRAGMA_DISABLE_NONPORTABLE_INCLUDE_PATH_WARNING
+
+	#ifndef PRAGMA_ENABLE_NONPORTABLE_INCLUDE_PATH_WARNING
+	#define PRAGMA_ENABLE_NONPORTABLE_INCLUDE_PATH_WARNING
+		// MSVC doesn't seem to have a warning similar to -Wnonportable-include-path
+	#endif // PRAGMA_ENABLE_NONPORTABLE_INCLUDE_PATH_WARNING
+
 	#ifndef PRAGMA_POP
 		#define PRAGMA_POP \
 			__pragma(warning(pop))

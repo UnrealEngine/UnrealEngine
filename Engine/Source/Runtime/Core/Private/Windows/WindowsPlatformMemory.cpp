@@ -31,7 +31,7 @@
 #include <MemoryApi.h> // Include after AllowWindowsPlatformTypes.h
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER && MIMALLOC_ENABLED
-#include "ThirdParty/IncludeMimAlloc.h"
+#include "Thirdparty/IncludeMiMalloc.h"
 #include "VirtualAllocPageStatus.h"
 #include <winternl.h>
 #endif

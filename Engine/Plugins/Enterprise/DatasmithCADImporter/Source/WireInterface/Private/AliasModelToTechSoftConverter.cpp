@@ -5,7 +5,7 @@
 #ifdef USE_OPENMODEL
 #include "OpenModelUtils.h"
 
-#include "Hal/PlatformMemory.h"
+#include "HAL/PlatformMemory.h"
 #include "Math/Color.h"
 #include "CADMeshDescriptionHelper.h"
 #include "TechSoftInterface.h"

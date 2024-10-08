@@ -11,10 +11,10 @@
 #include "Editor.h"
 #include "Widgets/Layout/SWrapBox.h"
 #include "SGraphPinComboBox.h"
-#include "FrameWork/MultiBox/MultiBoxBuilder.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "TG_Graph.h"
 #include "Expressions/TG_Expression.h"
-#include "EDGraph/TG_EdGraphSchema.h"
+#include "EdGraph/TG_EdGraphSchema.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "TG_HelperFunctions.h"
 

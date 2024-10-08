@@ -3,7 +3,7 @@
 #pragma once
 
 // BEGIN EPIC MOD
-#include "Windows/MinimalWindowsAPI.h"
+#include "Windows/MinimalWindowsApi.h"
 #include "LC_Platform.h"
 #include "LC_Foundation_Windows.h"
 // END EPIC MOD

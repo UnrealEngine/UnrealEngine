@@ -18,7 +18,9 @@
 #pragma warning(push)
 #pragma warning (disable : 4005) 	// Disable macro redefinition warning for compatibility with Windows SDK 8+
 #include "Windows/AllowWindowsPlatformTypes.h"
+PRAGMA_DISABLE_NONPORTABLE_INCLUDE_PATH_WARNING
 #include "ThirdParty/Windows/DirectX/Include/DXGI.h"
+PRAGMA_ENABLE_NONPORTABLE_INCLUDE_PATH_WARNING
 #include "Windows/HideWindowsPlatformTypes.h"
 #pragma warning(pop)
 
