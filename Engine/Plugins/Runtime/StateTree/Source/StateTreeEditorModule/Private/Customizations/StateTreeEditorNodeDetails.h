@@ -44,7 +44,6 @@ public:
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
 private:
-
 	bool ShouldResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle) const;
 	void ResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle);
 	void OnCopyNode();
@@ -79,6 +78,7 @@ private:
 	EVisibility IsOperandVisible() const;
 	EVisibility AreIndentButtonsVisible() const;
 	EVisibility AreParensVisible() const;
+	EVisibility AreFlagsVisible() const;
 	
 	EVisibility IsIconVisible() const;
 	const FSlateBrush* GetIcon() const;

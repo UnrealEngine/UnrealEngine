@@ -8,6 +8,8 @@
 #include "StateTree.h"
 #include "StateTreeEditor.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeEditorUserSettings.h"
+#include "StateTreePropertyFunctionBase.h"
 #include "StateTreePropertyRef.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
@@ -39,7 +41,6 @@
 #include "Styling/SlateTypes.h"
 #include "TextStyleDecorator.h"
 #include "Framework/Application/SlateApplication.h"
-#include "StateTreePropertyFunctionBase.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -393,6 +394,8 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 		return (RowBorder && RowBorder->IsHovered()) ? FSlateColor::UseForeground() : FSlateColor(FLinearColor::Transparent);
 	};
 
+	TSharedPtr<SBorder> FlagBorder;
+
 	HeaderRow
 		.WholeRowContent()
 		.VAlign(VAlign_Center)
@@ -501,6 +504,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 				.Padding(FMargin(0, 4))
 				[
 					SNew(SHorizontalBox)
+
 					// Icon
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -512,6 +516,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 						.ColorAndOpacity(this, &FStateTreeEditorNodeDetails::GetIconColor)
 						.Visibility(this, &FStateTreeEditorNodeDetails::IsIconVisible)
 					]
+
 					// Rich text description and name edit 
 					+ SHorizontalBox::Slot()
 					.VAlign(VAlign_Center)
@@ -546,7 +551,19 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 							.Visibility(this, &FStateTreeEditorNodeDetails::IsNodeDescriptionVisible)
 						]
 					]
+
+					// Flags icons
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(4.0f, 0.0f))
+					[
+						SAssignNew(FlagBorder, SBorder)
+							.BorderImage(FStyleDefaults::GetNoBrush())
+							.Visibility(this, &FStateTreeEditorNodeDetails::AreFlagsVisible)
+					]
 				]
+
 				// Close parens
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
@@ -563,10 +580,10 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 				.FillContentWidth(1.0f, 0.0f) // grow, no shrinking
 				.VAlign(VAlign_Center)
 				.HAlign(HAlign_Right)
-				.Padding(FMargin(8, 0, 2, 0))
+				.Padding(FMargin(8.0f, 0.0f, 2.0f, 0.0f))
 				[
 					SNew(SHorizontalBox)
-					
+
 					// Debugger labels
 					+ SHorizontalBox::Slot()
 					.AutoWidth()
@@ -643,6 +660,58 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 		.OverrideResetToDefault(ResetOverride)
 		.CopyAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeEditorNodeDetails::OnCopyNode)))
 		.PasteAction(FUIAction(FExecuteAction::CreateSP(this, &FStateTreeEditorNodeDetails::OnPasteNode)));
+
+	if (FlagBorder)
+	{
+		TArray<void*> RawNodeDatas;
+		StructProperty->AccessRawData(RawNodeDatas);
+		bool bShowCallTick = false;
+		bool bShouldCallTickOnlyOnEvents = false;
+		for (void* RawNodeData : RawNodeDatas)
+		{
+			if (const FStateTreeEditorNode* EditorNode = reinterpret_cast<const FStateTreeEditorNode*>(RawNodeData))
+			{
+				if (const FStateTreeTaskBase* TreeTaskNodePtr = EditorNode->Node.GetPtr<FStateTreeTaskBase>())
+				{
+					bShowCallTick = bShowCallTick || TreeTaskNodePtr->bShouldCallTick;
+					bShouldCallTickOnlyOnEvents = bShouldCallTickOnlyOnEvents || TreeTaskNodePtr->bShouldCallTickOnlyOnEvents;
+				}
+			}
+		}
+
+		if (bShowCallTick || bShouldCallTickOnlyOnEvents)
+		{
+			TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
+			if (bShowCallTick)
+			{
+				Box->AddSlot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.Tick"))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.ToolTipText(LOCTEXT("NodeTick", "The task ticks at runtime."))
+				];
+			}
+
+			if (bShouldCallTickOnlyOnEvents)
+			{
+				Box->AddSlot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.TickOnEvent"))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.ToolTipText(LOCTEXT("NodeTickEvent", "The task ticks on event at runtime."))
+				];
+			}
+
+			FlagBorder->SetPadding(FMargin(4.f, 4.f, 4.f, 4.f));
+			FlagBorder->SetContent(Box);
+		}
+	}
 }
 
 
@@ -1307,6 +1376,12 @@ EVisibility FStateTreeEditorNodeDetails::AreParensVisible() const
 	}
 
 	return EVisibility::Collapsed;
+}
+
+EVisibility FStateTreeEditorNodeDetails::AreFlagsVisible() const
+{
+	bool bVisible = EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewDisplayNodeType(), EStateTreeEditorUserSettingsNodeType::Flag);
+	return bVisible ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 EVisibility FStateTreeEditorNodeDetails::IsIconVisible() const

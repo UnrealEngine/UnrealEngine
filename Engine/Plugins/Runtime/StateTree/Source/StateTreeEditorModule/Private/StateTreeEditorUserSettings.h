@@ -11,7 +11,8 @@ enum class EStateTreeEditorUserSettingsNodeType : uint8
 	Condition = 1 << 0,
 	Task = 1 << 1,
 	Transition = 1 << 2,
-	All = (Condition | Task | Transition) UMETA(Hidden),
+	Flag = 1 << 3,
+	All = (Condition | Task | Transition | Flag) UMETA(Hidden),
 };
 ENUM_CLASS_FLAGS(EStateTreeEditorUserSettingsNodeType);
 
