@@ -203,7 +203,7 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	/** Index of the property within its owner, inclusive of base properties. Generated during Link(). */
-	int32		IndexInOwner = 0;
+	int32		IndexInOwner = -1;
 #endif
 
 	// In memory variables (generated during Link()).
@@ -392,10 +392,16 @@ protected:
 
 public:
 #if WITH_EDITORONLY_DATA
-	/** Return the index of the property in its owner. Only valid after Link(). */
+	/** Return the index of the property in its owner. Only valid after Link(). -1 if not linked by a UStruct. */
 	UE_INTERNAL FORCEINLINE int32 GetIndexInOwner() const
 	{
 		return IndexInOwner;
+	}
+
+	/** Set the index of the property in its owner. Set by the owner in UStruct::Link(). */
+	UE_INTERNAL FORCEINLINE void SetIndexInOwner(int32 Index)
+	{
+		IndexInOwner = Index;
 	}
 #endif
 

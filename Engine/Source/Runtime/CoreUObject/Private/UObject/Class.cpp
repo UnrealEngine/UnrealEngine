@@ -930,6 +930,11 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 
 					PropertiesSize = Property->Link(Ar);
 
+				#if WITH_EDITORONLY_DATA
+					Property->SetIndexInOwner(TotalFieldCount);
+					TotalFieldCount += Property->ArrayDim;
+				#endif
+
 					if ((bPropertyIsTransient != Property->HasAllFlags(RF_Transient)) || (PropertyName != Property->GetFName()))
 					{
 						LoopNum++;
@@ -974,11 +979,24 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	}
 	else
 	{
+	#if WITH_EDITORONLY_DATA
+		TotalFieldCount = 0;
+		if (UStruct* InheritanceSuper = GetInheritanceSuper())
+		{
+			TotalFieldCount = InheritanceSuper->TotalFieldCount;
+		}
+	#endif
+
 		for (FField* Field = ChildProperties; (Field != NULL) && (Field->GetOwner<UObject>() == this); Field = Field->Next)
 		{
 			if (FProperty* Property = CastField<FProperty>(Field))
 			{
 				Property->LinkWithoutChangingOffset(Ar);
+
+			#if WITH_EDITORONLY_DATA
+				Property->SetIndexInOwner(TotalFieldCount);
+				TotalFieldCount += Property->ArrayDim;
+			#endif
 			}
 		}
 	}

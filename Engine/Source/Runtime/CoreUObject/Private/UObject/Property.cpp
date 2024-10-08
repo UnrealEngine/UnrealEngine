@@ -1443,17 +1443,10 @@ int32 FProperty::SetupOffset()
 	{
 		UStruct* OwnerStruct = (UStruct*)OwnerUObject;
 		Offset_Internal = Align(OwnerStruct->GetPropertiesSize(), GetMinAlignment());
-	#if WITH_EDITORONLY_DATA
-		IndexInOwner = OwnerStruct->TotalFieldCount;
-		OwnerStruct->TotalFieldCount += ArrayDim;
-	#endif
 	}
 	else
 	{
 		Offset_Internal = Align(0, GetMinAlignment());
-	#if WITH_EDITORONLY_DATA
-		IndexInOwner = 0;
-	#endif
 	}
 
 	uint32 UnsignedTotal = (uint32)Offset_Internal + (uint32)GetSize();
