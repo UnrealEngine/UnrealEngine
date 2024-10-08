@@ -486,7 +486,7 @@ struct PROPERTYBINDINGUTILS_API FPropertyBindingPath
 	 * @param InPath Path string to parse
 	 * @return true if path was parsed successfully.
 	 */
-	bool FromString(const FString& InPath);
+	bool FromString(const FStringView InPath);
 
 	/**
 	 * Returns the property path as a one string. Highlight allows to decorate a specific segment.

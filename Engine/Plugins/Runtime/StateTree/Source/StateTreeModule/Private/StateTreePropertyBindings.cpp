@@ -1362,7 +1362,7 @@ FString FStateTreePropertyBindings::DebugInternalLayoutAsString() const
 //  FStateTreePropertyPath
 //----------------------------------------------------------------//
 
-bool FStateTreePropertyPath::FromString(const FString& InPath)
+bool FStateTreePropertyPath::FromString(const FStringView InPath)
 {
 	Segments.Reset();
 	
@@ -1371,48 +1371,59 @@ bool FStateTreePropertyPath::FromString(const FString& InPath)
 		return true;
 	}
 	
-	bool bResult = true;
-	TArray<FString> PathSegments;
-	InPath.ParseIntoArray(PathSegments, TEXT("."), /*InCullEmpty=*/false);
-	
-	for (const FString& Segment : PathSegments)
+	auto ParseSegment = [This = this](const FStringView Segment)
 	{
 		if (Segment.IsEmpty())
 		{
-			bResult = false;
-			break;
+			return false;
 		}
 
 		int32 FirstBracket = INDEX_NONE;
 		int32 LastBracket = INDEX_NONE;
-		if (Segment.FindChar(TEXT('['), FirstBracket)
-			&& Segment.FindLastChar(TEXT(']'), LastBracket))
+		if (Segment.FindChar(TEXT('['), FirstBracket) && Segment.FindLastChar(TEXT(']'), LastBracket))
 		{
 			const int32 NameStringLength = FirstBracket;
 			const int32 IndexStringLength = LastBracket - FirstBracket - 1;
 			if (NameStringLength < 1
 				|| IndexStringLength <= 0)
 			{
-				bResult = false;
-				break;
+				return false;
 			}
 
-			const FString NameString = Segment.Left(FirstBracket);
-			const FString IndexString = Segment.Mid(FirstBracket + 1, IndexStringLength);
+			const FStringView NameString = Segment.Left(FirstBracket);
+			const FStringView IndexString = Segment.Mid(FirstBracket + 1, IndexStringLength);
 			int32 ArrayIndex = INDEX_NONE;
-			LexFromString(ArrayIndex, *IndexString);
+			LexFromString(ArrayIndex, IndexString.GetData());
 			if (ArrayIndex < 0)
 			{
-				bResult = false;
-				break;
+				return false;
 			}
 			
-			AddPathSegment(FName(NameString), ArrayIndex);
+			This->AddPathSegment(FName(NameString), ArrayIndex);
 		}
 		else
 		{
-			AddPathSegment(FName(Segment));
+			This->AddPathSegment(FName(Segment));
 		}
+		return true;
+	};
+
+	bool bResult = true;
+	FStringView Path = InPath;
+	int32 FoundChar = INDEX_NONE;
+	while (Path.FindChar(TEXT('.'), FoundChar))
+	{
+		const FStringView Segment = Path.SubStr(0, FoundChar);
+		if (!ParseSegment(Segment))
+		{
+			bResult = false;
+			break;
+		}
+		Path = Path.Mid(FoundChar+1);
+	}
+	if (bResult)
+	{
+		bResult = ParseSegment(Path);
 	}
 
 	if (!bResult)
