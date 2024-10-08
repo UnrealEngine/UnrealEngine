@@ -78,7 +78,11 @@ bool UGameFeaturesProjectPolicies::WillPluginBeCooked(const FString& PluginFilen
 TValueOrError<FString, FString> UGameFeaturesProjectPolicies::ResolvePluginDependency(const FString& PluginURL, const FString& DependencyName, FPluginDependencyDetails& OutDetails) const
 {
 	OutDetails = {};
+	return ResolvePluginDependency(PluginURL, DependencyName);
+}
 
+TValueOrError<FString, FString> UGameFeaturesProjectPolicies::ResolvePluginDependency(const FString& PluginURL, const FString& DependencyName) const
+{
 	FString DependencyURL;
 	bool bResolvedDependency = false;
 
