@@ -205,20 +205,30 @@ namespace AutomationTool.Tasks
 				if (_parameters.Dedupe)
 				{
 					await using DedupeBlobWriter dedupeWriter = new DedupeBlobWriter(blobWriter);
-
-					IArtifact? prevArtifact = await hordeClient.Artifacts.FindAsync(streamId, maxCommitId: commitId, name: name, type: type).FirstOrDefaultAsync(x => x.CommitId != commitId);
-					if (prevArtifact == null)
+					try
 					{
-						Logger.LogInformation("Could not find a previous artifact; dedupe will be disabled");
+						IArtifact? prevArtifact = await hordeClient.Artifacts.FindAsync(streamId, maxCommitId: commitId, name: name, type: type).FirstOrDefaultAsync(x => x.CommitId != commitId);
+						if (prevArtifact == null)
+						{
+							Logger.LogInformation("Could not find a previous artifact; dedupe will be disabled");
+						}
+						else if (prevArtifact.NamespaceId != artifact.NamespaceId)
+						{
+							Logger.LogInformation("Previous artifact {ArtifactId} is from namespace {PrevNamespaceId}, not {NamespaceId}. Will disable dedupe.", artifact.Id, prevArtifact.NamespaceId, artifact.NamespaceId);
+						}
+						else
+						{
+							Logger.LogInformation("Caching blobs from previous artifact ({ArtifactId})", prevArtifact.Id);
+							await dedupeWriter.AddToCacheAsync(prevArtifact.Content);
+						}
 					}
-					else if (prevArtifact.NamespaceId != artifact.NamespaceId)
+					catch (RefNameNotFoundException ex)
 					{
-						Logger.LogInformation("Previous artifact {ArtifactId} is from namespace {PrevNamespaceId}, not {NamespaceId}. Will disable dedupe.", artifact.Id, prevArtifact.NamespaceId, artifact.NamespaceId);
+						Logger.LogInformation(ex, "Unable to read ref for previous artifact ({RefName}).", ex.Name);
 					}
-					else
+					catch (Exception ex)
 					{
-						Logger.LogInformation("Caching blobs from previous artifact ({ArtifactId})", prevArtifact.Id);
-						await dedupeWriter.AddToCacheAsync(prevArtifact.Content);
+						Logger.LogInformation(ex, "Unable to read previous artifact: {Message}", ex.Message);
 					}
 
 					rootRef = await dedupeWriter.WriteFilesAsync(baseDir, files);
