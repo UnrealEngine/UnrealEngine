@@ -529,6 +529,7 @@ public:
 	 */
 	static FSlateApplicationBase& Get( )
 	{
+		check(CurrentBaseApplication.IsValid());
 		checkSlow(IsThreadSafeForSlateRendering());
 		return *CurrentBaseApplication;
 	}

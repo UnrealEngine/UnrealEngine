@@ -133,6 +133,11 @@ bool TranslationPickerManager::bDrawBoxes = true;
 
 bool TranslationPickerManager::OpenPickerWindow()
 {
+	if (!FSlateApplicationBase::IsInitialized())
+	{
+		return false;
+	}
+
 	if (PickerWindow.IsValid() || PickerWindowWidget.IsValid())
 	{
 		return false;
