@@ -259,12 +259,12 @@ namespace uba
 
 		FileHandle readHandle;
 		if (!OpenFileSequentialRead(m_logger, from, readHandle))
-			return m_logger.Error(TC("Failed to open file %s for read (%s)"), from, LastErrorToText().data);
+			return m_logger.Error(TC("[WriteCompressed] Failed to open file %s for read (%s)"), from, LastErrorToText().data);
 		auto rsg = MakeGuard([&]() { CloseFile(from, readHandle); });
 
 		u64 fileSize;
 		if (!uba::GetFileSizeEx(fileSize, readHandle))
-			return m_logger.Error(TC("GetFileSize failed for %s (%s)"), from, LastErrorToText().data);
+			return m_logger.Error(TC("[WriteCompressed] GetFileSize failed for %s (%s)"), from, LastErrorToText().data);
 
 		return WriteCompressed(out, from, readHandle, 0, fileSize, to, nullptr, 0);
 	}
@@ -549,12 +549,12 @@ namespace uba
 		{
 			FileHandle readHandle;
 			if (!OpenFileSequentialRead(m_logger, fileName, readHandle))
-				return m_logger.Error(TC("Failed to open file %s for read (%s)"), fileName, LastErrorToText().data);
+				return m_logger.Error(TC("[WriteCasFileNoCheck] Failed to open file %s for read (%s)"), fileName, LastErrorToText().data);
 			auto fileGuard = MakeGuard([&](){ CloseFile(fileName, readHandle); });
 
 			u64 fileSize;
 			if (!uba::GetFileSizeEx(fileSize, readHandle))
-				return m_logger.Error(TC("GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
+				return m_logger.Error(TC("[WriteCasFileNoCheck] GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
 
 			FileAccessor destinationFile(m_logger, casFile);
 			if (!destinationFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data))
@@ -2343,7 +2343,7 @@ namespace uba
 
 		u64 fileSize;
 		if (!uba::GetFileSizeEx(fileSize, fileHandle))
-			return m_logger.Error(TC("GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
+			return m_logger.Error(TC("[CalculateCasKey] GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
 
 		out = CalculateCasKey(fileName, fileHandle, fileSize, true);
 		return out != CasKeyZero;
@@ -2397,7 +2397,7 @@ namespace uba
 			if (!HasCasFile(actualKey, &casEntry))
 			{
 				if (!testCompressed)
-					return m_logger.Error(TC("Trying to copy cas %s to %s but can't find neither compressed or uncompressed version"), CasKeyString(actualKey).str, destination);
+					return m_logger.Error(TC("[CopyOrLink] Trying to copy cas %s to %s but can't find neither compressed or uncompressed version"), CasKeyString(actualKey).str, destination);
 
 				actualKey = AsCompressed(casKey, true);
 				testCompressed = false;
@@ -2427,7 +2427,7 @@ namespace uba
 					mappedView = m_casDataBuffer.MapView(casEntry->mappingHandle, casEntry->mappingOffset, casEntry->mappingSize, casFile.data);
 					compressedData = mappedView.memory;
 					if (!compressedData)
-						return m_logger.Error(TC("Failed to map view of mapping %s (%s)"), casFile.data, LastErrorToText().data);
+						return m_logger.Error(TC("[CopyOrLink] Failed to map view of mapping %s (%s)"), casFile.data, LastErrorToText().data);
 
 					decompressedSize = *(u64*)compressedData;
 					readData = compressedData + sizeof(u64);
@@ -2441,10 +2441,10 @@ namespace uba
 					UBA_ASSERT(false);
 #endif
 					if (!OpenFileSequentialRead(m_logger, casFile.data, readHandle))
-						return m_logger.Error(TC("Failed to open file %s for read (%s)"), casFile.data, LastErrorToText().data);
+						return m_logger.Error(TC("[CopyOrLink] Failed to open file %s for read (%s)"), casFile.data, LastErrorToText().data);
 
 					if (!ReadFile(m_logger, casFile.data, readHandle, &decompressedSize, sizeof(u64)))
-						return m_logger.Error(TC("Failed to read first 8 bytes from compressed file %s (%s)"), casFile.data, LastErrorToText().data);
+						return m_logger.Error(TC("[CopyOrLink] Failed to read first 8 bytes from compressed file %s (%s)"), casFile.data, LastErrorToText().data);
 				}
 
 				bool writeDirectlyToFile = casEntry->mappingHandle.IsValid() && false; // Experiment to try to fix bottlenecks on cloud
@@ -2472,7 +2472,7 @@ namespace uba
 					u64 compressedFileSize = mappedView.size;
 					if (!mappedView.memory)
 						if (!GetFileSizeEx(compressedFileSize, readHandle))
-							return m_logger.Error(TC("Failed to get file size of compressed file %s (%s)"), casFile.data, LastErrorToText().data);
+							return m_logger.Error(TC("[CopyOrLink] Failed to get file size of compressed file %s (%s)"), casFile.data, LastErrorToText().data);
 						
 					sizeOnDisk = compressedFileSize + sizeof(CompressedObjFileHeader);
 
@@ -2492,7 +2492,7 @@ namespace uba
 						*(u64*)writePos = decompressedSize;
 						writePos += sizeof(u64);
 						if (!ReadFile(m_logger, casFile.data, readHandle, writePos, compressedFileSize - sizeof(u64)))
-							return m_logger.Error(TC("Failed to read compressed file %s (%s)"), casFile.data, LastErrorToText().data);
+							return m_logger.Error(TC("[CopyOrLink] Failed to read compressed file %s (%s)"), casFile.data, LastErrorToText().data);
 					}
 						
 				}

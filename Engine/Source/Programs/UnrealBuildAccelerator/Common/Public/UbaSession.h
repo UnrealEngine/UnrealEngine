@@ -56,7 +56,7 @@ namespace uba
 		void CancelAllProcessesAndWait(bool terminate = true); // Cancel all processes and wait for them to go away
 
 		void PrintSummary(Logger& logger); // Print summary stats of session
-		void RefreshDirectory(const tchar* dirName); // Tell uba a directory on disk has been changed by some other system while session is running
+		bool RefreshDirectory(const tchar* dirName); // Tell uba a directory on disk has been changed by some other system while session is running
 		bool RegisterNewFile(const tchar* filePath); // Tell uba a new file on disk has been added by some other system while session is running
 		void RegisterDeleteFile(const tchar* filePath); // Tell uba a file on disk has been deleted by some other system while session is running
 

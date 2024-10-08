@@ -1311,7 +1311,7 @@ namespace uba
 		return h;
 	}
 
-	void Session::RefreshDirectory(const tchar* dirName)
+	bool Session::RefreshDirectory(const tchar* dirName)
 	{
 		UBA_ASSERT(!m_runningRemote);
 
@@ -1323,7 +1323,7 @@ namespace uba
 		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
 		auto res = dirTable.m_lookup.find(dirKey);
 		if (res == dirTable.m_lookup.end())
-			return;
+			return true;
 		DirectoryTable::Directory& dir = res->second;
 		lookupLock.Leave();
 		SCOPED_WRITE_LOCK(dir.lock, dirLock);
@@ -1341,7 +1341,7 @@ namespace uba
 		m_directoryTable.PopulateDirectory(hasher, dir);
 
 		u32 tableOffset;
-		WriteDirectoryEntriesInternal(dir, dirKey, dirPath.data, true, tableOffset);
+		return WriteDirectoryEntriesInternal(dir, dirKey, dirPath.data, true, tableOffset);
 	}
 
 	StringKey GetKeyAndFixedName(StringBuffer<>& fixedFilePath, const tchar* filePath)

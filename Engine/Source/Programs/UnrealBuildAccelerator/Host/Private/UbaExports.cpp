@@ -365,13 +365,13 @@ extern "C"
 	{
 		server->SetRemoteProcessReturnedEvent([returned, userData](uba::Process& process) { returned(process, userData); });
 	}
-	void SessionServer_RefreshDirectory(uba::SessionServer* server, const uba::tchar* directory)
+	bool SessionServer_RefreshDirectory(uba::SessionServer* server, const uba::tchar* directory)
 	{
-		server->RefreshDirectory(directory);
+		return server->RefreshDirectory(directory);
 	}
-	void SessionServer_RegisterNewFile(uba::SessionServer* server, const uba::tchar* filePath)
+	bool SessionServer_RegisterNewFile(uba::SessionServer* server, const uba::tchar* filePath)
 	{
-		server->RegisterNewFile(filePath);
+		return server->RegisterNewFile(filePath);
 	}
 	void SessionServer_RegisterDeleteFile(uba::SessionServer* server, const uba::tchar* filePath)
 	{
