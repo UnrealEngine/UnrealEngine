@@ -11,7 +11,7 @@ namespace HordeServer
 	/// <summary>
 	/// Static configuration for the compute plugin
 	/// </summary>
-	public class ComputeServerConfig
+	public class ComputeServerConfig : PluginServerConfig
 	{
 		/// <summary>
 		/// Whether to enable the upgrade task source.

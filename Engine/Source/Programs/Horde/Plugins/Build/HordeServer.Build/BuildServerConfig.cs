@@ -13,7 +13,7 @@ namespace HordeServer
 	/// <summary>
 	/// Static configuration for the build plugin
 	/// </summary>
-	public class BuildServerConfig
+	public class BuildServerConfig : PluginServerConfig
 	{
 		/// <summary>
 		/// Perforce connections for use by the Horde server (not agents)
