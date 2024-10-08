@@ -13,10 +13,11 @@
 #include "Misc/DataDrivenPlatformInfoRegistry.h"
 #include "Misc/PathViews.h"
 #include "Settings/ProjectPackagingSettings.h"
+#include "UObject/ICookInfo.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogZenFileSystemManifest, Display, All);
 
-const FZenFileSystemManifest::FManifestEntry FZenFileSystemManifest::InvalidEntry = FManifestEntry();
+const FZenFileSystemManifestEntry FZenFileSystemManifest::InvalidEntry = FZenFileSystemManifestEntry();
 
 FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory)
 	: TargetPlatform(InTargetPlatform)
@@ -26,6 +27,7 @@ FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPl
 
 	ServerRoot = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*FPaths::RootDir());
 	FPaths::NormalizeDirectoryName(ServerRoot);
+	ReferencedSetClientPath = FString::Printf(TEXT("/{project}/Metadata/%s"), UE::Cook::GetReferencedSetFilename());
 }
 
 void FZenFileSystemManifest::GetExtensionDirs(TArray<FString>& OutExtensionDirs, const TCHAR* BaseDir, const TCHAR* SubDir, const TArray<FString>& PlatformDirectoryNames)
@@ -525,7 +527,7 @@ int32 FZenFileSystemManifest::Generate()
 	return CurrentEntryCount - PreviousEntryCount;
 }
 
-const FZenFileSystemManifest::FManifestEntry& FZenFileSystemManifest::CreateManifestEntry(const FString& Filename)
+const FZenFileSystemManifestEntry& FZenFileSystemManifest::CreateManifestEntry(const FString& Filename)
 {
 	const FString FullFilename = FPaths::ConvertRelativePathToFull(Filename);
 
@@ -535,7 +537,8 @@ const FZenFileSystemManifest::FManifestEntry& FZenFileSystemManifest::CreateMani
 	CookedEngineDirectoryTrailingSeparator.Append(CookedEngineDirectory);
 	CookedEngineDirectoryTrailingSeparator.AppendChar(TEXT('/'));
 
-	auto AddEntry = [this, &FullFilename](const FString& ClientDirectory, const FString& LocalDirectory) -> const FManifestEntry&
+	auto AddEntry = [this, &FullFilename](const FString& ClientDirectory, const FString& LocalDirectory)
+		-> const FZenFileSystemManifestEntry&
 	{
 		FStringView RelativePath = FullFilename;
 		RelativePath.RightChopInline(LocalDirectory.Len() + 1);
@@ -570,7 +573,8 @@ const FZenFileSystemManifest::FManifestEntry& FZenFileSystemManifest::CreateMani
 	return InvalidEntry;
 }
 
-const FZenFileSystemManifest::FManifestEntry& FZenFileSystemManifest::AddManifestEntry(const FIoChunkId& FileChunkId, FString ServerPath, FString ClientPath)
+const FZenFileSystemManifestEntry& FZenFileSystemManifest::AddManifestEntry(const FIoChunkId& FileChunkId,
+	FString ServerPath, FString ClientPath)
 {
 	check(ServerPath.Len() > 0 && ClientPath.Len() > 0);
 
@@ -592,14 +596,21 @@ const FZenFileSystemManifest::FManifestEntry& FZenFileSystemManifest::AddManifes
 
 	EntryIndex = Entries.Num();
 
-	FManifestEntry Entry;
+	FZenFileSystemManifestEntry Entry;
 	Entry.ServerPath = MoveTemp(ServerPath);
 	Entry.ClientPath = MoveTemp(ClientPath);
 	Entry.FileChunkId = FileChunkId;
 
-	Entries.Add(MoveTemp(Entry));
-
-	return Entries[EntryIndex];
+	if (Entry.ClientPath == ReferencedSetClientPath)
+	{
+		ReferencedSet.Emplace(MoveTemp(Entry));
+		return *ReferencedSet;
+	}
+	else
+	{
+		Entries.Add(MoveTemp(Entry));
+		return Entries[EntryIndex];
+	}
 }
 
 bool FZenFileSystemManifest::Save(const TCHAR* Filename)
@@ -611,15 +622,15 @@ bool FZenFileSystemManifest::Save(const TCHAR* Filename)
 	CsvLines.Add(TEXT("FileId, ServerPath, ClientPath"));
 
 	TStringBuilder<2048> Sb;
-	TArray<const FManifestEntry*> SortedEntries;
+	TArray<const FZenFileSystemManifestEntry*> SortedEntries;
 	SortedEntries.Reserve(Entries.Num());
-	for (const FManifestEntry& Entry : Entries)
+	for (const FZenFileSystemManifestEntry& Entry : Entries)
 	{
 		SortedEntries.Add(&Entry);
 	}
-	Algo::Sort(SortedEntries, [](const FManifestEntry* A, const FManifestEntry* B) { return A->ClientPath < B->ClientPath; });
+	Algo::Sort(SortedEntries, [](const FZenFileSystemManifestEntry* A, const FZenFileSystemManifestEntry* B) { return A->ClientPath < B->ClientPath; });
 
-	for (const FManifestEntry* Entry : SortedEntries)
+	for (const FZenFileSystemManifestEntry* Entry : SortedEntries)
 	{
 		Sb.Reset();
 		Sb << Entry->FileChunkId << TEXT(", ") << Entry->ServerPath << TEXT(", ") << *Entry->ClientPath;

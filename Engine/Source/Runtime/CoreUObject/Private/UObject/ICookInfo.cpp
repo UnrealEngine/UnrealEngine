@@ -58,6 +58,11 @@ const TCHAR* GetReferencedSetFilename()
 	return TEXT("ReferencedSet.txt");
 }
 
+const TCHAR* GetReferencedSetOpName()
+{
+	return TEXT("ReferencedSet");
+}
+
 }
 
 static thread_local ECookLoadType GCookLoadType = ECookLoadType::Unexpected;

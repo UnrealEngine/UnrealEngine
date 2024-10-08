@@ -192,6 +192,8 @@ public:
  * It does not include packages from the base game for a DLC cook.
  */
 COREUOBJECT_API const TCHAR* GetReferencedSetFilename();
+/** Return the name of the op used to store the ReferencedSet in the zenserver oplog. */
+COREUOBJECT_API const TCHAR* GetReferencedSetOpName();
 
 } // namespace UE::Cook
 

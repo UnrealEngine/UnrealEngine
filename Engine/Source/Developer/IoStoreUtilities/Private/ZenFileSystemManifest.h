@@ -4,30 +4,35 @@
 
 #include "CoreMinimal.h"
 #include "IO/IoDispatcher.h"
+#include "Misc/Optional.h"
 
 class ITargetPlatform;
 class FArchive;
 
+struct FZenFileSystemManifestEntry
+{
+	FString ServerPath;
+	FString ClientPath;
+	FIoChunkId FileChunkId;
+};
+
 class FZenFileSystemManifest
 {
 public:
-
-	struct FManifestEntry
-	{
-		FString ServerPath;
-		FString ClientPath;
-		FIoChunkId FileChunkId;
-	};
-	
 	FZenFileSystemManifest(const ITargetPlatform& InTargetPlatform, FString InCookDirectory);
 	
+	/**
+	 * Scan the local Cooked folder for files on disk, create and append Entries for any files not already
+	 * present in the manifest. Files in the manifest do not contain any payload data, so no update is necessary
+	 * for Entries that already exist. Returns the number of new entries.
+	 */
 	int32 Generate();
 
-	const FManifestEntry& CreateManifestEntry(const FString& Filename);
+	const FZenFileSystemManifestEntry& CreateManifestEntry(const FString& Filename);
 	
-	const FManifestEntry& AddManifestEntry(const FIoChunkId& FileChunkId, FString ServerPath, FString ClientPath);
+	const FZenFileSystemManifestEntry& AddManifestEntry(const FIoChunkId& FileChunkId, FString ServerPath, FString ClientPath);
 
-	TArrayView<const FManifestEntry> ManifestEntries() const
+	TArrayView<const FZenFileSystemManifestEntry> ManifestEntries() const
 	{
 		return Entries;
 	}
@@ -44,6 +49,17 @@ public:
 		return ServerRoot;
 	}
 
+	/**
+	 * Return the ManifestEntry that was found for the ReferencedSet.txt artifact left by the cooker in the Metadata
+	 * directory. The ReferencedSet reports which packages in the oplog were cooked in the most recent incremental
+	 * cook. ZenServer needs to read it, so we report it separately to ZenServer rather than reporting it with the
+	 * rest of the cook artifacts reported in the EndCook op.
+	 */
+	TOptional<FZenFileSystemManifestEntry> GetReferencedSet() const
+	{
+		return ReferencedSet;
+	}
+
 private:
 	static void GetExtensionDirs(TArray<FString>& OutExtensionDirs, const TCHAR* BaseDir, const TCHAR* SubDir, const TArray<FString>& PlatformDirectoryNames);
 
@@ -51,7 +67,9 @@ private:
 	FString CookDirectory;
 	FString ServerRoot;
 	TMap<FString, int32> ServerPathToEntry;
-	TArray<FManifestEntry> Entries;
-	
-	static const FManifestEntry InvalidEntry;
+	TArray<FZenFileSystemManifestEntry> Entries;
+	TOptional<FZenFileSystemManifestEntry> ReferencedSet;
+	FString ReferencedSetClientPath;
+
+	static const FZenFileSystemManifestEntry InvalidEntry;
 };

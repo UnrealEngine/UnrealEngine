@@ -30,6 +30,7 @@
 #include "Serialization/JsonWriter.h"
 #include "Serialization/LargeMemoryWriter.h" 
 #include "SocketSubsystem.h"
+#include "UObject/ICookInfo.h"
 #include "UObject/SavePackage.h"
 #include "ZenCookArtifactReader.h"
 #include "ZenFileSystemManifest.h"
@@ -390,7 +391,7 @@ void FZenStoreWriter::WriteAdditionalFile(const FAdditionalFileInfo& Info, const
 		return FCompressedBuffer::Compress(FSharedBuffer::MakeView(FileData.GetView()), Compressor, CompressionLevel);
 	});
 
-	const FZenFileSystemManifest::FManifestEntry& ManifestEntry = ZenFileSystemManifest->CreateManifestEntry(Info.Filename);
+	const FZenFileSystemManifestEntry& ManifestEntry = ZenFileSystemManifest->CreateManifestEntry(Info.Filename);
 	FileEntry.Info					= Info;
 	FileEntry.Info.ChunkId			= ManifestEntry.FileChunkId;
 	FileEntry.ZenManifestServerPath = ManifestEntry.ServerPath;
@@ -602,20 +603,8 @@ void FZenStoreWriter::BeginCook(const FCookInfo& Info)
 
 	if (CookMode == ICookedPackageWriter::FCookInfo::CookOnTheFlyMode)
 	{
-		FCbPackage Pkg;
-		FCbWriter PackageObj;
-		
-		PackageObj.BeginObject();
-		PackageObj << "key" << "CookOnTheFly";
-
-		CreateProjectMetaData(Pkg, PackageObj);
-
-		PackageObj.EndObject();
-		FCbObject Obj = PackageObj.Save().AsObject();
-
-		Pkg.SetObject(Obj);
-
-		TIoStatusOr<uint64> Status = HttpClient->AppendOp(Pkg);
+		ZenFileSystemManifest->Generate();
+		TIoStatusOr<uint64> Status = HttpClient->AppendOp(CreateProjectMetaDataOpPackage("CookOnTheFly"));
 		UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Fatal, TEXT("Failed to append OpLog"));
 	}
 
@@ -648,21 +637,16 @@ void FZenStoreWriter::EndCook(const FCookInfo& Info)
 
 	if (!Info.bWorkerOnSharedSandbox)
 	{
-		FCbPackage Pkg;
-		FCbWriter PackageObj;
-	
-		PackageObj.BeginObject();
-		PackageObj << "key" << "EndCook";
-
-		CreateProjectMetaData(Pkg, PackageObj);
-
-		PackageObj.EndObject();
-		FCbObject Obj = PackageObj.Save().AsObject();
-
-		Pkg.SetObject(Obj);
-
-		TIoStatusOr<uint64> Status = HttpClient->EndBuildPass(Pkg);
-		UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Fatal, TEXT("Failed to append OpLog and end the build pass"));
+		ZenFileSystemManifest->Generate();
+		if (FCbPackage ReferencedSetPackage = CreateReferencedSetOpPackage())
+		{
+			TIoStatusOr<uint64> Status = HttpClient->AppendOp(MoveTemp(ReferencedSetPackage));
+			UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Fatal, TEXT("Failed to append ReferencedSetOp"));
+		}
+		{
+			TIoStatusOr<uint64> Status = HttpClient->EndBuildPass(CreateProjectMetaDataOpPackage("EndCook"));
+			UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Fatal, TEXT("Failed to append OpLog and end the build pass"));
+		}
 	}
 
 	UE_LOG(LogZenStoreWriter, Display, TEXT("Output:\t%d Public runtime script objects"), PackageStoreOptimizer->GetTotalScriptObjectCount());
@@ -1372,57 +1356,55 @@ FZenStoreWriter::FPendingPackageState& FZenStoreWriter::AddPendingPackage(const 
 	return *Package;
 }
 
+FCbPackage FZenStoreWriter::CreateReferencedSetOpPackage()
+{
+	TOptional<FZenFileSystemManifestEntry> ReferencedSet = ZenFileSystemManifest->GetReferencedSet();
+	if (!ReferencedSet)
+	{
+		return FCbPackage();
+	}
+	FCbPackage Pkg;
+	FCbWriter PackageObj;
+
+	PackageObj.BeginObject();
+	PackageObj << "key" << UE::Cook::GetReferencedSetOpName();
+	PackageObj.BeginArray("files");
+	WriteManifestEntryToPackageWriter(Pkg, PackageObj, *ReferencedSet);
+	PackageObj.EndArray();
+	PackageObj.EndObject();
+	FCbObject Obj = PackageObj.Save().AsObject();
+
+	Pkg.SetObject(Obj);
+	return Pkg;
+}
+
+FCbPackage FZenStoreWriter::CreateProjectMetaDataOpPackage(const ANSICHAR* MetadataOplogKeyName)
+{
+	FCbPackage Pkg;
+	FCbWriter PackageObj;
+
+	PackageObj.BeginObject();
+	PackageObj << "key" << MetadataOplogKeyName;
+	CreateProjectMetaData(Pkg, PackageObj);
+	PackageObj.EndObject();
+
+	Pkg.SetObject(PackageObj.Save().AsObject());
+	return Pkg;
+}
+
 void FZenStoreWriter::CreateProjectMetaData(FCbPackage& Pkg, FCbWriter& PackageObj)
 {
 	// File Manifest
 	{
-		ZenFileSystemManifest->Generate();
 		if (ZenFileSystemManifest->NumEntries() > 0)
 		{
-			TArrayView<FZenFileSystemManifest::FManifestEntry const> Entries = ZenFileSystemManifest->ManifestEntries();
-			
+			TArrayView<FZenFileSystemManifestEntry const> Entries = ZenFileSystemManifest->ManifestEntries();
+
 			PackageObj.BeginArray("files");
-
-			for (const FZenFileSystemManifest::FManifestEntry& NewEntry : Entries)
+			for (const FZenFileSystemManifestEntry& NewEntry : Entries)
 			{
-				FCbObjectId FileOid = ToObjectId(NewEntry.FileChunkId);
-
-				if (IsLocalConnection)
-				{
-					PackageObj.BeginObject();
-					PackageObj << "id" << FileOid;
-					PackageObj << "data" << FIoHash::Zero;
-					PackageObj << "serverpath" << NewEntry.ServerPath;
-					PackageObj << "clientpath" << NewEntry.ClientPath;
-					PackageObj.EndObject();
-				}
-				else
-				{
-					const FString AbsPath = ZenFileSystemManifest->ServerRootPath() / NewEntry.ServerPath;
-					TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*AbsPath, 0));
-					if (Reader)
-					{
-						int64 TotalSize = Reader->TotalSize();
-						if (TotalSize > 0)
-						{
-							FIoBuffer FileBuffer(TotalSize);
-							Reader->Serialize(FileBuffer.GetData(), TotalSize);
-							bool Success = Reader->Close();
-							FCbAttachment FileAttachment = CreateAttachment(MoveTemp(FileBuffer));
-
-							PackageObj.BeginObject();
-							PackageObj << "id" << FileOid;
-							PackageObj << "data" << FileAttachment;
-							PackageObj << "serverpath" << NewEntry.ServerPath;
-							PackageObj << "clientpath" << NewEntry.ClientPath;
-							PackageObj.EndObject();
-
-							Pkg.AddAttachment(FileAttachment);
-						}
-					}
-				}
+				WriteManifestEntryToPackageWriter(Pkg, PackageObj, NewEntry);
 			}
-
 			PackageObj.EndArray();
 		}
 
@@ -1452,6 +1434,47 @@ void FZenStoreWriter::CreateProjectMetaData(FCbPackage& Pkg, FCbWriter& PackageO
 	}
 }
 
+void FZenStoreWriter::WriteManifestEntryToPackageWriter(FCbPackage& Pkg, FCbWriter& PackageObj,
+	const FZenFileSystemManifestEntry& Entry) const
+{
+	FCbObjectId FileOid = ToObjectId(Entry.FileChunkId);
+
+	if (IsLocalConnection)
+	{
+		PackageObj.BeginObject();
+		PackageObj << "id" << FileOid;
+		PackageObj << "data" << FIoHash::Zero;
+		PackageObj << "serverpath" << Entry.ServerPath;
+		PackageObj << "clientpath" << Entry.ClientPath;
+		PackageObj.EndObject();
+	}
+	else
+	{
+		const FString AbsPath = ZenFileSystemManifest->ServerRootPath() / Entry.ServerPath;
+		TUniquePtr<FArchive> Reader(IFileManager::Get().CreateFileReader(*AbsPath, 0));
+		if (Reader)
+		{
+			int64 TotalSize = Reader->TotalSize();
+			if (TotalSize > 0)
+			{
+				FIoBuffer FileBuffer(TotalSize);
+				Reader->Serialize(FileBuffer.GetData(), TotalSize);
+				bool Success = Reader->Close();
+				FCbAttachment FileAttachment = CreateAttachment(MoveTemp(FileBuffer));
+
+				PackageObj.BeginObject();
+				PackageObj << "id" << FileOid;
+				PackageObj << "data" << FileAttachment;
+				PackageObj << "serverpath" << Entry.ServerPath;
+				PackageObj << "clientpath" << Entry.ClientPath;
+				PackageObj.EndObject();
+
+				Pkg.AddAttachment(FileAttachment);
+			}
+		}
+	}
+}
+
 void FZenStoreWriter::BroadcastCommit(IPackageStoreWriter::FCommitEventArgs& EventArgs)
 {
 	FScopeLock CommitEventLock(&CommitEventCriticalSection);
@@ -1478,7 +1501,7 @@ void FZenStoreWriter::BroadcastMarkUpToDate(IPackageStoreWriter::FMarkUpToDateEv
 	}
 }
 
-FCbAttachment FZenStoreWriter::CreateAttachment(FSharedBuffer AttachmentData)
+FCbAttachment FZenStoreWriter::CreateAttachment(FSharedBuffer AttachmentData) const
 {
 	check(AttachmentData.GetSize() > 0);
 	FCompressedBuffer CompressedBuffer = FCompressedBuffer::Compress(AttachmentData, Compressor, CompressionLevel);
@@ -1486,7 +1509,7 @@ FCbAttachment FZenStoreWriter::CreateAttachment(FSharedBuffer AttachmentData)
 	return FCbAttachment(CompressedBuffer);
 }
 
-FCbAttachment FZenStoreWriter::CreateAttachment(FIoBuffer AttachmentData)
+FCbAttachment FZenStoreWriter::CreateAttachment(FIoBuffer AttachmentData) const
 {
 	return CreateAttachment(IoBufferToSharedBuffer(AttachmentData));
 }

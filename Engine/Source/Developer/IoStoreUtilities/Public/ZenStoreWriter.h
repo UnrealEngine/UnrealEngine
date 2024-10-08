@@ -49,6 +49,7 @@ class FPackageStoreOptimizer;
 class FPackageStorePackage;
 class FZenCookArtifactReader;
 class FZenFileSystemManifest;
+struct FZenFileSystemManifestEntry;
 
 /** 
  * A PackageStoreWriter that saves cooked packages for use by IoStore, and stores them in the Zen storage service.
@@ -222,14 +223,18 @@ private:
 		return PendingPackages.FindAndRemoveChecked(PackageName);
 	}
 
+	FCbPackage CreateReferencedSetOpPackage();
+	FCbPackage CreateProjectMetaDataOpPackage(const ANSICHAR* MetadataOplogKeyName);
 	void CreateProjectMetaData(FCbPackage& Pkg, FCbWriter& PackageObj);
+	void WriteManifestEntryToPackageWriter(FCbPackage& Pkg, FCbWriter& PackageObj,
+		const FZenFileSystemManifestEntry& Entry) const;
 	void BroadcastCommit(IPackageStoreWriter::FCommitEventArgs& EventArgs);
 	void BroadcastMarkUpToDate(IPackageStoreWriter::FMarkUpToDateEventArgs& EventArgs);
 	struct FZenCommitInfo;
 
 	void CommitPackageInternal(FZenCommitInfo&& CommitInfo);
-	FCbAttachment CreateAttachment(FSharedBuffer Buffer);
-	FCbAttachment CreateAttachment(FIoBuffer Buffer);
+	FCbAttachment CreateAttachment(FSharedBuffer Buffer) const;
+	FCbAttachment CreateAttachment(FIoBuffer Buffer) const;
 
 	FCriticalSection								PackagesCriticalSection;
 	TMap<FName, TUniquePtr<FPendingPackageState>>	PendingPackages;
