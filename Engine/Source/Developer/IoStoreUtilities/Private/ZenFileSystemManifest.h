@@ -69,7 +69,9 @@ private:
 	TMap<FString, int32> ServerPathToEntry;
 	TArray<FZenFileSystemManifestEntry> Entries;
 	TOptional<FZenFileSystemManifestEntry> ReferencedSet;
+#if WITH_EDITOR
 	FString ReferencedSetClientPath;
+#endif
 
 	static const FZenFileSystemManifestEntry InvalidEntry;
 };

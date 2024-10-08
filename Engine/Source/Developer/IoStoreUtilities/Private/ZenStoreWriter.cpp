@@ -1358,6 +1358,7 @@ FZenStoreWriter::FPendingPackageState& FZenStoreWriter::AddPendingPackage(const 
 
 FCbPackage FZenStoreWriter::CreateReferencedSetOpPackage()
 {
+#if WITH_EDITOR
 	TOptional<FZenFileSystemManifestEntry> ReferencedSet = ZenFileSystemManifest->GetReferencedSet();
 	if (!ReferencedSet)
 	{
@@ -1376,6 +1377,9 @@ FCbPackage FZenStoreWriter::CreateReferencedSetOpPackage()
 
 	Pkg.SetObject(Obj);
 	return Pkg;
+#else // else !WITH_EDITOR
+	return FCbPackage();
+#endif
 }
 
 FCbPackage FZenStoreWriter::CreateProjectMetaDataOpPackage(const ANSICHAR* MetadataOplogKeyName)

@@ -27,7 +27,9 @@ FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPl
 
 	ServerRoot = PlatformFile.ConvertToAbsolutePathForExternalAppForRead(*FPaths::RootDir());
 	FPaths::NormalizeDirectoryName(ServerRoot);
+#if WITH_EDITOR
 	ReferencedSetClientPath = FString::Printf(TEXT("/{project}/Metadata/%s"), UE::Cook::GetReferencedSetFilename());
+#endif
 }
 
 void FZenFileSystemManifest::GetExtensionDirs(TArray<FString>& OutExtensionDirs, const TCHAR* BaseDir, const TCHAR* SubDir, const TArray<FString>& PlatformDirectoryNames)
@@ -601,12 +603,14 @@ const FZenFileSystemManifestEntry& FZenFileSystemManifest::AddManifestEntry(cons
 	Entry.ClientPath = MoveTemp(ClientPath);
 	Entry.FileChunkId = FileChunkId;
 
+#if WITH_EDITOR
 	if (Entry.ClientPath == ReferencedSetClientPath)
 	{
 		ReferencedSet.Emplace(MoveTemp(Entry));
 		return *ReferencedSet;
 	}
 	else
+#endif
 	{
 		Entries.Add(MoveTemp(Entry));
 		return Entries[EntryIndex];
