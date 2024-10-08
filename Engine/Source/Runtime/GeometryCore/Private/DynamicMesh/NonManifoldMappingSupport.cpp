@@ -213,6 +213,11 @@ public:
 	{
 		SourceVertexIds.InsertAt(VertexID, VertexID);
 	}
+
+	virtual void OnRemoveVertex(int VertexID) override
+	{
+		bValid = false;
+	}
 };
 
 void FNonManifoldSourceVertexIdAttributeChange::SaveInitialVertex(const FDynamicMeshAttributeBase* Attribute, int VertexID)
