@@ -106,8 +106,7 @@ enum class EAssetViewCopyType
 /**
  * A widget to display a list of filtered assets
  */
-class CONTENTBROWSER_API SAssetView
-	: public SCompoundWidget
+class CONTENTBROWSER_API SAssetView : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SAssetView )
@@ -316,10 +315,9 @@ public:
 	SLATE_END_ARGS()
 
 	friend FAssetContextMenu;
-	friend class UContentBrowserAssetViewContextMenuContext;
 
 	SAssetView();
-	virtual ~SAssetView() override;
+	~SAssetView();
 
 	/** Constructs this widget with InArgs */
 	void Construct( const FArguments& InArgs );
@@ -563,16 +561,11 @@ private:
 	/** Returns the thumbnails hint color and opacity */
 	FLinearColor GetThumbnailHintColorAndOpacity() const;
 
-	/** Populate the given params for this AssetView */
-	void PopulateFilterAdditionalParams(FFiltersAdditionalParams& OutParams);
-
 	/** Registers the menu used by the settings button */
 	static FDelayedAutoRegisterHelper AssetViewOptionsMenuRegistration;
 
-#if UE_CONTENTBROWSER_NEW_STYLE
-	/** Extend the bottom navigation bar */
-	static FDelayedAutoRegisterHelper NavigationBarMenuExtensionRegistration;
-#endif
+	/** Populate the given params for this AssetView */
+	void PopulateFilterAdditionalParams(FFiltersAdditionalParams& OutParams);
 
 	/** Toggle whether folders should be shown or not */
 	void ToggleShowFolders();

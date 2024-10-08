@@ -76,10 +76,6 @@
 #include "ISourceControlModule.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 
-#if UE_CONTENTBROWSER_NEW_STYLE
-#include "SPathView.h"
-#endif
-
 #define LOCTEXT_NAMESPACE "ContentBrowser"
 #define MAX_THUMBNAIL_SIZE 4096
 
@@ -1380,7 +1376,6 @@ void SAssetView::Construct( const FArguments& InArgs )
 		[
 			SNew(SHorizontalBox)
 
-#if !UE_CONTENTBROWSER_NEW_STYLE
 			// Asset count
 			+SHorizontalBox::Slot()
 			.FillWidth(1.f)
@@ -1390,7 +1385,6 @@ void SAssetView::Construct( const FArguments& InArgs )
 				SNew(STextBlock)
 				.Text(this, &SAssetView::GetAssetCountText)
 			]
-#endif
 
 			// View mode combo button
 			+SHorizontalBox::Slot()
