@@ -289,7 +289,7 @@ namespace AutoRTFM
 // This is the implementation of the AutoRTFM.h API. Ideally, functions here should just delegate to some internal API.
 // For now, I have these functions also perform some error checking.
 
-#define AUTORTFM_CORE_API [[clang::autortfm_core_api, clang::noinline]]
+#define AUTORTFM_CORE_API [[clang::autortfm_core_api]]
 
 namespace AutoRTFM
 {
@@ -411,8 +411,8 @@ AUTORTFM_CORE_API void RTFM_autortfm_open(autortfm_memory_validation_level Valid
 	FTransaction* Transaction = FContext::Get()->GetCurrentTransaction();
 	if (Transaction)
 	{
-		AutoRTFM::EMemoryValidationLevel Level 
-			= ValidationLevel == autortfm_memory_validation_level_default 
+		AutoRTFM::EMemoryValidationLevel Level
+			= ValidationLevel == autortfm_memory_validation_level_default
 			? ForTheRuntime::GetMemoryValidationLevel()
 			: static_cast<AutoRTFM::EMemoryValidationLevel>(ValidationLevel);
 		Transaction->SetOpenActive(Level);
@@ -730,7 +730,7 @@ extern "C" void autortfm_record_open_write(void* Ptr, size_t Size)
 	{
 		return RTFM_autortfm_record_open_write(Ptr, Size);
 	}
-	else if (!FContext::IsTransactional())	
+	else if (!FContext::IsTransactional())
 	{
 		return;
 	}
