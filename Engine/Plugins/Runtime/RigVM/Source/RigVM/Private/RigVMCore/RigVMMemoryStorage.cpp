@@ -691,7 +691,7 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 		check(NewProperty);
 
 		Result = NewProperty;
-		PropertyListBuilder.Append(*Result);
+		PropertyListBuilder.AppendNoTerminate(*Result);
 	}
 	else
 	{
@@ -854,7 +854,7 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 
 		// store the property in the cached list
 		InClass->LinkedProperties.Add(Result);
-		PropertyListBuilder.Append(*Result);
+		PropertyListBuilder.AppendNoTerminate(*Result);
 	}
 
 	return Result;

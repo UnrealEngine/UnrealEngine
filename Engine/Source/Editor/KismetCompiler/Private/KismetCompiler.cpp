@@ -1498,7 +1498,7 @@ void FKismetCompilerContext::CreatePropertiesFromList(UStruct* Scope, FField::FL
 			}
 			
 			// Link this object to the tail of the list (so properties remain in the desired order)
-			PropertyListBuilder.Append(*NewProperty);
+			PropertyListBuilder.AppendNoTerminate(*NewProperty);
 
 			Term.AssociatedVarProperty = NewProperty;
 			Term.SetVarTypeLocal(bPropertiesAreLocal);
@@ -1625,8 +1625,9 @@ void FKismetCompilerContext::CreateParametersForFunction(FKismetFunctionContext&
 		PropertyListBuilder.Restart();
 		for (int32 Idx = 0; Idx < SortedFields.Num(); Idx++)
 		{
-			PropertyListBuilder.Append(*SortedFields[Idx]);
+			PropertyListBuilder.AppendNoTerminate(*SortedFields[Idx]);
 		}
+		PropertyListBuilder.NullTerminate();
 	}
 }
 
@@ -1733,7 +1734,7 @@ FProperty* FKismetCompilerContext::CreateUserDefinedLocalVariableForFunction(con
 	if(NewProperty)
 	{
 		// Link this object to the tail of the list (so properties remain in the desired order)
-		PropertyListBuilder.Append(*NewProperty);
+		PropertyListBuilder.AppendNoTerminate(*NewProperty);
 		
 		NewProperty->SetPropertyFlags((EPropertyFlags)Variable.PropertyFlags);
 		NewProperty->SetMetaData(TEXT("FriendlyName"), *Variable.FriendlyName);
@@ -2975,7 +2976,7 @@ void FKismetCompilerContext::SetCalculatedMetaDataAndFlags(UFunction* Function, 
 		{
 			if (!Property->HasAnyPropertyFlags(CPF_ZeroConstructor))
 			{
-				ConstructLink.Append(*Property);
+				ConstructLink.AppendTerminated(*Property);
 				Function->FunctionFlags |= FUNC_HasDefaults;
 			}
 		}

@@ -2986,7 +2986,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 					
 		Ret->AddFunctionToFunctionMap(NewFunction, NewFunction->GetFName());
 
-		UFieldListBuilder.Append(*NewFunction);
+		UFieldListBuilder.AppendNoTerminate(*NewFunction);
 
 		if(bIsStaticFunction)
 		{
@@ -3040,7 +3040,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 				check(ClonedParam);
 				ClonedParam->PropertyFlags |= CPF_BlueprintVisible|CPF_BlueprintReadOnly;
 				ClonedParam->Next = nullptr;
-				PropertyListBuilder.Append(*ClonedParam);
+				PropertyListBuilder.AppendNoTerminate(*ClonedParam);
 			}
 			UMetaData::CopyMetadata(SignatureFn, NewFunction);
 		}
@@ -3109,7 +3109,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 							} );
 						}
 
-						PropertyListBuilder.Append(*Param);
+						PropertyListBuilder.AppendNoTerminate(*Param);
 					}
 				}
 			}
@@ -3139,7 +3139,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 										Param->PropertyFlags |= CPF_ReturnParm;
 									}
 									Param->PropertyFlags |= CPF_Parm|CPF_OutParm;
-									PropertyListBuilder.Append(*Param);
+									PropertyListBuilder.AppendNoTerminate(*Param);
 								}
 							}
 						}
@@ -3212,7 +3212,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 							{
 								Param->SetFlags(RF_Transient);
 								Param->PropertyFlags |= CPF_Parm;
-								PropertyListBuilder.Append(*Param);
+								PropertyListBuilder.AppendNoTerminate(*Param);
 							}
 						}
 						
@@ -3305,7 +3305,7 @@ UClass* FBlueprintCompilationManagerImpl::FastGenerateSkeletonClass(UBlueprint* 
 
 			NewFunction->FunctionFlags &= ~(FUNC_Delegate | FUNC_MulticastDelegate);
 
-			UFieldListBuilder.Append(*NewFunction);
+			UFieldListBuilder.AppendNoTerminate(*NewFunction);
 		}
 	};
 

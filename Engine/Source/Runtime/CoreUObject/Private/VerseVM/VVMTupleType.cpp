@@ -85,7 +85,7 @@ UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Sc
 	for (uint32 Index = 0; Index < NumElements; ++Index)
 	{
 		FProperty* FieldProperty = Environment->CreateProperty(Context, Scope, UeStruct, FUtf8String::Printf("Elem%d", Index), GetElementTypes()[Index].Get(), true);
-		PropertyListBuilder.Append(*FieldProperty);
+		PropertyListBuilder.AppendNoTerminate(*FieldProperty);
 	}
 
 	// Finalize struct

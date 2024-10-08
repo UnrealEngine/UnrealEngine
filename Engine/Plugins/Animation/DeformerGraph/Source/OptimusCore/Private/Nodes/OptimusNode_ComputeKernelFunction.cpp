@@ -92,7 +92,7 @@ UClass* UOptimusNode_ComputeKernelFunctionGeneratorClass::CreateNodeClass(
 			}
 			*/
 
-			PropertyListBuilder.Append(*Property);
+			PropertyListBuilder.AppendNoTerminate(*Property);
 		}
 	}
 

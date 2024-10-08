@@ -715,7 +715,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		// Link the newly created property to the property list
 		FField::FLinkedListBuilder PropertyListBuilder(&UeClassOrStruct->ChildProperties);
 		PropertyListBuilder.MoveToEnd();
-		PropertyListBuilder.Append(*FieldProperty);
+		PropertyListBuilder.AppendNoTerminate(*FieldProperty);
 
 		return FieldProperty;
 	});

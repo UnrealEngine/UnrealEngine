@@ -145,7 +145,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForStruct(UScriptStruct* InStruc
 			}
 		}
 
-		PropertyListBuilder.Append(*NewProperty);
+		PropertyListBuilder.AppendNoTerminate(*NewProperty);
 	}
 
 	// Update the class
@@ -531,7 +531,7 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 
 		Property->SetMetaData(TEXT("Category"), TEXT("Nodes"));
 
-		PropertyListBuilder.Append(*Property);
+		PropertyListBuilder.AppendNoTerminate(*Property);
 	}
 
 	// Update the class

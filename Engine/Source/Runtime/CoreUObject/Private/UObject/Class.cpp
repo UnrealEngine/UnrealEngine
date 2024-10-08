@@ -7261,7 +7261,7 @@ void UFunction::InitializeDerivedMembers()
 		}
 		else if (!Property->HasAnyPropertyFlags(CPF_ZeroConstructor))
 		{
-			ConstructLink.Append(*Property);
+			ConstructLink.AppendTerminated(*Property);
 		}
 	}
 }

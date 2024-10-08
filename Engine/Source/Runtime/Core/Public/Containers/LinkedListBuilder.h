@@ -53,20 +53,25 @@ public:
 		EndPtr = StartPtr;
 	}
 
-	// Append element and mark it as last
+	UE_DEPRECATED(5.6, "Append is deprecated. Please use AppendTerminated instead.")
 	FORCEINLINE void Append(ElementType& Element)
 	{
-		*EndPtr = &Element;
-		EndPtr = LinkAccessor::GetNextPtr(Element);
-		GetNextRef(Element) = nullptr;
+		AppendTerminated(Element);
 	}
 
+	// Append element, don't touch next link
 	FORCEINLINE void AppendNoTerminate(ElementType& Element)
 	{
 		*EndPtr = &Element;
 		EndPtr = LinkAccessor::GetNextPtr(Element);
 	}
 
+	// Append element and mark it as last
+	FORCEINLINE void AppendTerminated(ElementType& Element)
+	{
+		AppendNoTerminate(Element);
+		NullTerminate();
+	}
 
 	FORCEINLINE void Remove(ElementType& Element)
 	{
