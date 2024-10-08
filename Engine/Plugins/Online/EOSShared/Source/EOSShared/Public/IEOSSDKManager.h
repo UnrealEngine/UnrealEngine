@@ -39,11 +39,15 @@ struct FEOSSDKPlatformConfig
 	TArray<FString> OptionalConfig;
 };
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FEOSSDKManagerOnPreInitializeSDK, EOS_InitializeOptions& Options);
-DECLARE_MULTICAST_DELEGATE_OneParam(FEOSSDKManagerOnPostInitializeSDK, EOS_EResult Result);
-DECLARE_MULTICAST_DELEGATE_TwoParams(FEOSSDKManagerOnDefaultPlatformConfigNameChanged, const FString& NewName, const FString& OldName);
-DECLARE_MULTICAST_DELEGATE_TwoParams(FEOSSDKManagerOnPreCreateNamedPlatform, const FEOSSDKPlatformConfig& Config, EOS_Platform_Options& Options);
-DECLARE_MULTICAST_DELEGATE_OneParam(FEOSSDKManagerOnPreCreatePlatform, EOS_Platform_Options& Options);
+/**
+* Allows temporary RAII style overriding of the config driven tick rate, for scenarios where you want the SDK
+* To tick as fast as possible, i.e. overlay visible, or time critical operations
+*/
+class IEOSFastTickLock
+{
+public:
+	virtual ~IEOSFastTickLock() = default;
+};
 
 class IEOSPlatformHandle
 {
@@ -55,6 +59,7 @@ public:
 	virtual ~IEOSPlatformHandle() = default;
 
 	virtual void Tick() = 0;
+	virtual TSharedRef<IEOSFastTickLock> GetFastTickLock() = 0;
 
 	operator EOS_HPlatform() const { return PlatformHandle; }
 
@@ -76,6 +81,11 @@ protected:
 using IEOSPlatformHandlePtr = TSharedPtr<IEOSPlatformHandle, ESPMode::ThreadSafe>;
 using IEOSPlatformHandleWeakPtr = TWeakPtr<IEOSPlatformHandle, ESPMode::ThreadSafe>;
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FEOSSDKManagerOnPreInitializeSDK, EOS_InitializeOptions& Options);
+DECLARE_MULTICAST_DELEGATE_OneParam(FEOSSDKManagerOnPostInitializeSDK, EOS_EResult Result);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FEOSSDKManagerOnDefaultPlatformConfigNameChanged, const FString& NewName, const FString& OldName);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FEOSSDKManagerOnPreCreateNamedPlatform, const FEOSSDKPlatformConfig& Config, EOS_Platform_Options& Options);
+DECLARE_MULTICAST_DELEGATE_OneParam(FEOSSDKManagerOnPreCreatePlatform, EOS_Platform_Options& Options);
 DECLARE_MULTICAST_DELEGATE_OneParam(FEOSSDKManagerOnPlatformCreated, const IEOSPlatformHandlePtr& PlatformHandle);
 DECLARE_MULTICAST_DELEGATE_OneParam(FEOSSDKManagerOnPreReleasePlatform, const EOS_HPlatform& PlatformHandle);
 
@@ -134,6 +144,8 @@ public:
 
 	/** Assign ownership of a callback object, to be free'd after EOS_Shutdown */
 	virtual void AddCallbackObject(TUniquePtr<class FCallbackBase> CallbackObj) = 0;
+
+	virtual TSharedRef<IEOSFastTickLock> GetFastTickLock() = 0;
 
 	FEOSSDKManagerOnPreInitializeSDK OnPreInitializeSDK;
 	FEOSSDKManagerOnPostInitializeSDK OnPostInitializeSDK;

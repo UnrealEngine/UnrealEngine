@@ -63,6 +63,8 @@ public:
 	virtual void LogConnectInfo(const EOS_HPlatform Platform, const EOS_ProductUserId LoggedInAccount, int32 Indent = 0) const override;
 
 	virtual void AddCallbackObject(TUniquePtr<class FCallbackBase> CallbackObj) override;
+
+	virtual TSharedRef<IEOSFastTickLock> GetFastTickLock() override;
 	// End IEOSSDKManager
 
 	EOS_EResult Initialize();
@@ -105,12 +107,13 @@ protected:
 	EOS_EApplicationStatus CachedApplicationStatus = EOS_EApplicationStatus::EOS_AS_Foreground;
 
 	friend struct FEOSPlatformHandle;
+	friend struct FEOSFastTickLock;
 
 	void OnConfigSectionsChanged(const FString& IniFilename, const TSet<FString>& SectionName);
 	void LoadConfig();
 	void ReleasePlatform(EOS_HPlatform PlatformHandle);
 	void ReleaseReleasedPlatforms();
-	void SetupTicker(bool bIgnoreConfigTickInterval = false);
+	void SetupTicker();
 	void OnLogVerbosityChanged(const FLogCategoryName& CategoryName, ELogVerbosity::Type OldVerbosity, ELogVerbosity::Type NewVerbosity);
 
 #if EOSSDK_RUNTIME_LOAD_REQUIRED
@@ -155,6 +158,9 @@ protected:
 
 	/** Management flags passed on as options in integrated platform setup */
 	EOS_EIntegratedPlatformManagementFlags IntegratedPlatformManagementFlags = {};
+
+	/** If this is set, then we should ignore the config tick rate and tick at full speed. */
+	TWeakPtr<IEOSFastTickLock> FastTickLock;
 };
 
 struct FEOSPlatformHandle : public IEOSPlatformHandle
@@ -166,6 +172,7 @@ struct FEOSPlatformHandle : public IEOSPlatformHandle
 
 	virtual ~FEOSPlatformHandle();
 	virtual void Tick() override;
+	virtual TSharedRef<IEOSFastTickLock> GetFastTickLock() override;
 
 	virtual FString GetConfigName() const override;
 	virtual FString GetOverrideCountryCode() const override;
@@ -183,6 +190,11 @@ struct FEOSPlatformHandle : public IEOSPlatformHandle
 
 	/* The name of the config used to instantiate this handle */
 	FString ConfigName;
+};
+
+struct FEOSFastTickLock : public IEOSFastTickLock
+{
+	virtual ~FEOSFastTickLock();
 };
 
 #endif // WITH_EOS_SDK

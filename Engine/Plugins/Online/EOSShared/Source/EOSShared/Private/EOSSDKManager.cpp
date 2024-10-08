@@ -753,7 +753,7 @@ void FEOSSDKManager::LoadConfig()
 	SetupTicker();
 }
 
-void FEOSSDKManager::SetupTicker(bool bIgnoreConfigTickInterval)
+void FEOSSDKManager::SetupTicker()
 {
 	check(IsInGameThread());
 
@@ -766,7 +766,8 @@ void FEOSSDKManager::SetupTicker(bool bIgnoreConfigTickInterval)
 	int NumActivePlatforms = ActivePlatforms.Num();
 	if (NumActivePlatforms > 0)
 	{
-		const double TickIntervalSeconds = ConfigTickIntervalSeconds > SMALL_NUMBER && !bIgnoreConfigTickInterval ? ConfigTickIntervalSeconds / NumActivePlatforms : 0.f;
+		const bool bIsFastTicking = FastTickLock.IsValid();
+		const double TickIntervalSeconds = ConfigTickIntervalSeconds > SMALL_NUMBER && !bIsFastTicking ? ConfigTickIntervalSeconds / NumActivePlatforms : 0.f;
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FEOSSDKManager::Tick), TickIntervalSeconds);
 	}
 }
@@ -859,7 +860,15 @@ void FEOSSDKManager::SetInvokeOverlayButton(const EOS_HPlatform PlatformHandle)
 
 void FEOSSDKManager::OnDisplaySettingsUpdated(const EOS_UI_OnDisplaySettingsUpdatedCallbackInfo* Data)
 {
-	reinterpret_cast<FEOSSDKManager*>(Data->ClientData)->SetupTicker((bool)Data->bIsVisible);
+	static TSharedPtr<IEOSFastTickLock> OverlayFastTickLock;
+	if (Data->bIsVisible && !OverlayFastTickLock.IsValid())
+	{
+		OverlayFastTickLock = reinterpret_cast<FEOSSDKManager*>(Data->ClientData)->GetFastTickLock();
+	}
+	else if (!Data->bIsVisible && OverlayFastTickLock.IsValid())
+	{
+		OverlayFastTickLock.Reset();
+	}
 }
 
 void FEOSSDKManager::RegisterDisplaySettingsUpdatedCallback(const EOS_HPlatform PlatformHandle)
@@ -907,7 +916,7 @@ bool FEOSSDKManager::Tick(float)
 		if (ConfigTickIntervalSeconds > SMALL_NUMBER)
 		{
 			PlatformTickIdx = (PlatformTickIdx + 1) % ActivePlatformHandles.Num();
-			PlatformsToTick.Emplace(ActivePlatformHandles[PlatformTickIdx]);	
+			PlatformsToTick.Emplace(ActivePlatformHandles[PlatformTickIdx]);
 		}
 		else
 		{
@@ -1525,6 +1534,21 @@ void FEOSSDKManager::AddCallbackObject(TUniquePtr<FCallbackBase> CallbackObj)
 	CallbackObjects.Emplace(MoveTemp(CallbackObj));
 }
 
+TSharedRef<IEOSFastTickLock> FEOSSDKManager::GetFastTickLock()
+{
+	if (TSharedPtr<IEOSFastTickLock> ExistingLock = FastTickLock.Pin())
+	{
+		return ExistingLock.ToSharedRef();
+	}
+
+	TSharedRef<IEOSFastTickLock> NewLock = MakeShared<FEOSFastTickLock>();
+	FastTickLock = NewLock;
+
+	SetupTicker();
+
+	return NewLock;
+}
+
 FEOSPlatformHandle::~FEOSPlatformHandle()
 {
 	Manager.ReleasePlatform(PlatformHandle);
@@ -1536,6 +1560,11 @@ void FEOSPlatformHandle::Tick()
 	QUICK_SCOPE_CYCLE_COUNTER(FEOSPlatformHandle_Tick);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(EOSSDK);
 	EOS_Platform_Tick(PlatformHandle);
+}
+
+TSharedRef<IEOSFastTickLock> FEOSPlatformHandle::GetFastTickLock()
+{
+	return Manager.GetFastTickLock();
 }
 
 FString FEOSPlatformHandle::GetConfigName() const
@@ -1581,6 +1610,15 @@ void FEOSPlatformHandle::LogFriendsInfo(const EOS_EpicAccountId LoggedInAccount,
 void FEOSPlatformHandle::LogConnectInfo(const EOS_ProductUserId LoggedInAccount, int32 Indent) const
 {
 	Manager.LogConnectInfo(PlatformHandle, LoggedInAccount, Indent);
+}
+
+FEOSFastTickLock::~FEOSFastTickLock()
+{
+	if (FEOSSDKManager* Manager = static_cast<FEOSSDKManager*>(IEOSSDKManager::Get()))
+	{
+		Manager->FastTickLock.Reset();
+		Manager->SetupTicker();
+	}
 }
 
 #endif // WITH_EOS_SDK
