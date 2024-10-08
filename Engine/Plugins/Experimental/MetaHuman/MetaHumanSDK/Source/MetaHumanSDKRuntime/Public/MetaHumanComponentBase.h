@@ -46,9 +46,6 @@ struct FMetaHumanCustomizableBodyPart
 {
 	GENERATED_BODY()
 
-	UPROPERTY(Transient)
-	TObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent;
-
 	/** Control rig to run on the body part. Evaluation happens after the base skeleton. */
 	UPROPERTY(EditDefaultsOnly, Category = BodyParts)
 	TSubclassOf<UControlRig> ControlRigClass;
@@ -84,22 +81,11 @@ class METAHUMANSDKRUNTIME_API UMetaHumanComponentBase
 protected:
 	UMetaHumanComponentBase();
 
-	// UActorComponent interface
-	virtual void OnRegister() override;
-	// End UActorComponent interface
+	/** Get the first skeletal mesh component with the given name from the owning actor. */
+	USkeletalMeshComponent* GetSkelMeshComponentByName(const FString& ComponentName) const;
 
-	/** Create a map to fastly access the components by name. */
-	TMap<FName, int32, TInlineSetAllocator<16>> CreateComponentNameToIndexMap(const TInlineComponentArray<USkeletalMeshComponent*, 5>& SkelMeshComponents) const;
-
-	/** Helper to find the standard MetaHuman skeletal mesh components and cache them. */
-	void AssignSkelMeshComponentByName(const TInlineComponentArray<USkeletalMeshComponent*, 5>& SkeletalMeshComponents,
-		const TMap<FName, int32, TInlineSetAllocator<16>>& ComponentNameToIndexMap,
-		TObjectPtr<USkeletalMeshComponent>& OutComponent,
-		const TCHAR* ComponentName) const;
-
-	/** Find and assign the Body skeletal mesh component. */
-	void AssignBodySkelMeshComponentByName(const TInlineComponentArray<USkeletalMeshComponent*, 5>& SkeletalMeshComponents,
-		const TMap<FName, int32, TInlineSetAllocator<16>>& ComponentNameToIndexMap);
+	/** Get skeletal mesh component for the Body (based on the specified name) of the owning actor. */
+	USkeletalMeshComponent* GetBodySkelMeshComponent() const;
 
 	/** Run the given AnimBP either on the skeletal mesh asset or on the instance, the component and initialize it afterwards. */
 	void RunAndInitPostAnimBP(USkeletalMeshComponent* SkelMeshComponent, TSubclassOf<UAnimInstance> AnimInstance, bool bRunAsOverridePostAnimBP, bool bReinitAnimInstances = true) const;
@@ -110,18 +96,12 @@ protected:
 	/** Post-loading callback to be used to connect AnimBP variables. */
 	virtual void PostInitAnimBP(USkeletalMeshComponent* SkeletalMeshComponent, UAnimInstance* AnimInstance) const;
 
-	// Re-creates the pointers to the body part skeletal mesh components.
-	void UpdateComponentLinks();
-
 	void PostConnectAnimBPVariables(const FMetaHumanCustomizableBodyPart& BodyPart, USkeletalMeshComponent* SkeletalMeshComponent, UAnimInstance* AnimInstance) const;
 
 	//////////////////////////////////////////////////////////////////////////////
 	// Body
 	//////////////////////////////////////////////////////////////////////////////
 	void SetFollowBody(USkeletalMeshComponent* SkelMeshComponent) const;
-
-	UPROPERTY(Transient)
-	TObjectPtr<USkeletalMeshComponent> Body;
 
 	UPROPERTY(EditDefaultsOnly, Category = Body, AdvancedDisplay)
 	FString BodyComponentName = "Body";
@@ -140,9 +120,6 @@ protected:
 	//////////////////////////////////////////////////////////////////////////////
 	// Face
 	//////////////////////////////////////////////////////////////////////////////
-	UPROPERTY(Transient)
-	TObjectPtr<USkeletalMeshComponent> Face;
-
 	UPROPERTY(EditDefaultsOnly, Category = Face, AdvancedDisplay)
 	FString FaceComponentName = "Face";
 

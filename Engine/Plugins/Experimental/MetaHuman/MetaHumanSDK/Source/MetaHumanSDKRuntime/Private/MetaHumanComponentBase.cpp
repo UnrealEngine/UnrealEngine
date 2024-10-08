@@ -17,77 +17,48 @@ UMetaHumanComponentBase::UMetaHumanComponentBase()
 	Feet.ComponentName = "Feet";
 }
 
-void UMetaHumanComponentBase::OnRegister()
-{
-	Super::OnRegister();
-
-	UpdateComponentLinks();
-}
-
-void UMetaHumanComponentBase::UpdateComponentLinks()
+USkeletalMeshComponent* UMetaHumanComponentBase::GetSkelMeshComponentByName(const FString& ComponentName) const
 {
 	AActor* Owner = GetOwner();
 	const TInlineComponentArray<USkeletalMeshComponent*, 5> SkelMeshComponents(Owner);
-	const TMap<FName, int32, TInlineSetAllocator<16>> ComponentNameToIndexMap = CreateComponentNameToIndexMap(SkelMeshComponents);
-
-	AssignSkelMeshComponentByName(SkelMeshComponents, ComponentNameToIndexMap, Face, *FaceComponentName);
-	AssignSkelMeshComponentByName(SkelMeshComponents, ComponentNameToIndexMap, Torso.SkeletalMeshComponent, *Torso.ComponentName);
-	AssignSkelMeshComponentByName(SkelMeshComponents, ComponentNameToIndexMap, Legs.SkeletalMeshComponent, *Legs.ComponentName);
-	AssignSkelMeshComponentByName(SkelMeshComponents, ComponentNameToIndexMap, Feet.SkeletalMeshComponent, *Feet.ComponentName);
-	AssignBodySkelMeshComponentByName(SkelMeshComponents, ComponentNameToIndexMap);
-}
-
-TMap<FName, int32, TInlineSetAllocator<16>> UMetaHumanComponentBase::CreateComponentNameToIndexMap(const TInlineComponentArray<USkeletalMeshComponent*, 5>& SkelMeshComponents) const
-{
-	TMap<FName, int32, TInlineSetAllocator<16>> Result;
 
 	const int32 NumSkelMeshComponents = SkelMeshComponents.Num();
 	for (int32 i = 0; i < NumSkelMeshComponents; ++i)
 	{
-		FName ComponentName = SkelMeshComponents[i]->GetFName();
-		Result.Add(ComponentName, i);
+		if (SkelMeshComponents[i]->GetFName() == ComponentName)
+			return SkelMeshComponents[i];
 	}
 
-	return Result;
+	return nullptr;
 }
 
-void UMetaHumanComponentBase::AssignSkelMeshComponentByName(const TInlineComponentArray<USkeletalMeshComponent*, 5>& SkeletalMeshComponents,
-	const TMap<FName, int32, TInlineSetAllocator<16>>& ComponentNameToIndexMap,
-	TObjectPtr<USkeletalMeshComponent>& OutComponent,
-	const TCHAR* ComponentName) const
+USkeletalMeshComponent* UMetaHumanComponentBase::GetBodySkelMeshComponent() const
 {
-	if (const int32* ComponentIndex = ComponentNameToIndexMap.Find(FName(ComponentName)))
+	if (USkeletalMeshComponent* BodySkelMeshComponent = GetSkelMeshComponentByName(BodyComponentName))
 	{
-		USkeletalMeshComponent* PrimComponent = SkeletalMeshComponents[*ComponentIndex];
-		if (PrimComponent)
-		{
-			OutComponent = PrimComponent;
-		}
+		return BodySkelMeshComponent;
 	}
-};
-
-void UMetaHumanComponentBase::AssignBodySkelMeshComponentByName(const TInlineComponentArray<USkeletalMeshComponent*, 5>& SkeletalMeshComponents,
-	const TMap<FName, int32, TInlineSetAllocator<16>>& ComponentNameToIndexMap)
-{
-	AssignSkelMeshComponentByName(SkeletalMeshComponents, ComponentNameToIndexMap, Body, *BodyComponentName);
 
 	// In case the body cannot be found by name, take the parent component of the face.
 	// This happens on characters and pawns which have their own pre-integrated skeletal mesh component
 	// used for the driving skeleton that we have to hook into.
-	if (!Body && Face)
+	USkeletalMeshComponent* FaceSkelMeshComponent = GetSkelMeshComponentByName(FaceComponentName);
+	if (FaceSkelMeshComponent)
 	{
-		if (USkeletalMeshComponent* ParentComponent = Cast<USkeletalMeshComponent>(Face->GetAttachParent()))
+		if (USkeletalMeshComponent* ParentComponent = Cast<USkeletalMeshComponent>(FaceSkelMeshComponent->GetAttachParent()))
 		{
-			Body = ParentComponent;
+			return ParentComponent;
 		}
 	}
+
+	return nullptr;
 }
 
 void UMetaHumanComponentBase::SetFollowBody(USkeletalMeshComponent* SkelMeshComponent) const
 {
 	if (SkelMeshComponent)
 	{
-		SkelMeshComponent->SetLeaderPoseComponent(Body);
+		SkelMeshComponent->SetLeaderPoseComponent(GetBodySkelMeshComponent());
 	}
 }
 
@@ -174,7 +145,8 @@ void UMetaHumanComponentBase::PostInitAnimBP(USkeletalMeshComponent* SkeletalMes
 	}
 
 	// Face
-	if (Face.Get() == SkeletalMeshComponent)
+	USkeletalMeshComponent* FaceSkelMeshComponent = GetSkelMeshComponentByName(FaceComponentName);
+	if (FaceSkelMeshComponent && FaceSkelMeshComponent == SkeletalMeshComponent)
 	{
 		MetaHumanComponentHelpers::ConnectVariable<FIntProperty, int32>(AnimInstance, TEXT("BodyTypeIndex"), static_cast<int32>(BodyType));
 		MetaHumanComponentHelpers::ConnectVariable<FIntProperty, int32>(AnimInstance, TEXT("Rig Logic LOD Threshold"), static_cast<int32>(RigLogicLODThreshold));
@@ -192,7 +164,8 @@ void UMetaHumanComponentBase::PostConnectAnimBPVariables(const FMetaHumanCustomi
 		return;
 	}
 
-	if (BodyPart.SkeletalMeshComponent == SkeletalMeshComponent)
+	USkeletalMeshComponent* BodyPartSkelMeshComponent = GetSkelMeshComponentByName(BodyPart.ComponentName);
+	if (BodyPartSkelMeshComponent && BodyPartSkelMeshComponent == SkeletalMeshComponent)
 	{
 		MetaHumanComponentHelpers::ConnectVariable<FBoolProperty, bool>(AnimInstance, TEXT("Enable Control Rig"), (BodyPart.ControlRigClass.Get() != nullptr));
 		if (BodyPart.ControlRigClass)

@@ -18,20 +18,18 @@ void UMetaHumanComponentUE::BeginPlay()
 {
 	Super::BeginPlay();
 
-	UpdateComponentLinks();
-
 	SetupCustomizableBodyPart(Torso);
 	SetupCustomizableBodyPart(Legs);
 	SetupCustomizableBodyPart(Feet);
 
-	if (Face)
+	if (USkeletalMeshComponent* FaceSkelMeshComponent = GetSkelMeshComponentByName(FaceComponentName))
 	{
-		PostInitAnimBP(Face.Get(), Face->GetPostProcessInstance());
+		PostInitAnimBP(FaceSkelMeshComponent, FaceSkelMeshComponent->GetPostProcessInstance());
 	}
 
-	if (Body)
+	if (USkeletalMeshComponent* BodySkelMeshComponent = GetBodySkelMeshComponent())
 	{
-		UAnimInstance* AnimInstance = Body->GetPostProcessInstance();
+		UAnimInstance* AnimInstance = BodySkelMeshComponent->GetPostProcessInstance();
 		if (AnimInstance)
 		{
 			MetaHumanComponentHelpers::ConnectVariable<FBoolProperty, bool>(AnimInstance, TEXT("Enable Body Correctives"), bEnableBodyCorrectives);
@@ -46,17 +44,18 @@ void UMetaHumanComponentUE::OnUnregister()
 
 void UMetaHumanComponentUE::SetupCustomizableBodyPart(FMetaHumanCustomizableBodyPart& BodyPart)
 {
-	if (!BodyPart.SkeletalMeshComponent)
+	USkeletalMeshComponent* BodyPartSkelMeshComponent = GetSkelMeshComponentByName(BodyPart.ComponentName);
+	if (!BodyPartSkelMeshComponent)
 	{
 		return;
 	}
 
-	BodyPart.SkeletalMeshComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+	BodyPartSkelMeshComponent->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
 
 	// Retrieve the physics asset as well as the control rig set by the skeletal mesh asset.
 	UPhysicsAsset* SkelMeshPhysicsAsset = nullptr;
 	TSubclassOf<UControlRig> SkelMeshControlRigClass = nullptr;
-	if (USkeletalMesh* SkeletalMeshAsset = BodyPart.SkeletalMeshComponent->GetSkeletalMeshAsset())
+	if (USkeletalMesh* SkeletalMeshAsset = BodyPartSkelMeshComponent->GetSkeletalMeshAsset())
 	{
 		if (TSubclassOf<UAnimInstance> PostProcessAnimBPClass = SkeletalMeshAsset->GetPostProcessAnimBlueprint())
 		{
@@ -75,26 +74,26 @@ void UMetaHumanComponentUE::SetupCustomizableBodyPart(FMetaHumanCustomizableBody
 	if (ShouldEvalInstancePostProcessAnimBP)
 	{
 		// Run post-processing AnimBP on the skeletal mesh component (instance) and overwrite the post-processing AnimBP that might be possibly set on the skeletal mesh asset.
-		LoadAndRunAnimBP(PostProcessAnimBP, BodyPart.SkeletalMeshComponent, /*IsPostProcessingAnimBP*/true, /*RunAsOverridePostAnimBP*/true);
+		LoadAndRunAnimBP(PostProcessAnimBP, BodyPartSkelMeshComponent, /*IsPostProcessingAnimBP*/true, /*RunAsOverridePostAnimBP*/true);
 
 		// Force nulling the leader pose component to disable following another skel mesh component's pose.
 		// When using a post-processing AnimBP we use a copy pose from mesh anim graph node to sync the skeletons.
-		BodyPart.SkeletalMeshComponent->SetLeaderPoseComponent(nullptr);
+		BodyPartSkelMeshComponent->SetLeaderPoseComponent(nullptr);
 	}
 	else
 	{
 		if (SkelMeshPhysicsAsset || SkelMeshControlRigClass)
 		{
 			// Keep running the post-processing AnimBP from the skeletal mesh asset, hook into the variables so we can control its performance and LOD thresholds on the instance.
-			PostConnectAnimBPVariables(BodyPart, BodyPart.SkeletalMeshComponent, BodyPart.SkeletalMeshComponent->GetPostProcessInstance());
+			PostConnectAnimBPVariables(BodyPart, BodyPartSkelMeshComponent, BodyPartSkelMeshComponent->GetPostProcessInstance());
 		}
 
-		if (USkeletalMesh* SkeletalMesh = BodyPart.SkeletalMeshComponent->GetSkeletalMeshAsset(); IsValid(SkeletalMesh))
+		if (USkeletalMesh* SkeletalMesh = BodyPartSkelMeshComponent->GetSkeletalMeshAsset(); IsValid(SkeletalMesh))
 		{
-			if (!SkeletalMesh->GetPostProcessAnimBlueprint() && !BodyPart.SkeletalMeshComponent->GetAnimInstance())
+			if (!SkeletalMesh->GetPostProcessAnimBlueprint() && !BodyPartSkelMeshComponent->GetAnimInstance())
 			{
 				// Didn't have a post-processing AnimBP and AnimBP running, use leader-follower pose.
-				SetFollowBody(BodyPart.SkeletalMeshComponent);
+				SetFollowBody(BodyPartSkelMeshComponent);
 			}
 		}
 	}
