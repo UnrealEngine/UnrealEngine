@@ -30,7 +30,7 @@ public:
 	
 	URigMapperDefinition* GetDefinition() const { return WeakDefinition.Get(); };
 
-	TArray<URigMapperDefinitionEditorGraphNode*> GetNodesByName(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs) const;
+	TArray<URigMapperDefinitionEditorGraphNode*> GetNodesByName(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs, const TArray<FString>& NullOutputs) const;
 
 private:
 	URigMapperDefinitionEditorGraphNode* CreateGraphNodesRec(URigMapperDefinition* Definition, const FString& InNodeName, bool bIsOutputNode);
@@ -45,6 +45,7 @@ private:
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> InputNodes;
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> FeatureNodes;
 	TMap<FString, URigMapperDefinitionEditorGraphNode*> OutputNodes;
+	TMap<FString, URigMapperDefinitionEditorGraphNode*> NullOutputNodes;
 
 	bool bRefreshLayout = false;
 };

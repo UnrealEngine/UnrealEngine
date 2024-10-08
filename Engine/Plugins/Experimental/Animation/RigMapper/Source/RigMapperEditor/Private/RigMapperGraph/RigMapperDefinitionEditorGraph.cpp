@@ -54,12 +54,19 @@ void URigMapperDefinitionEditorGraph::ConstructNodes()
 			CreateGraphNode(Input, ERigMapperNodeType::Input);
 		}
 	}
+	for (const FString& NullOutput : Definition->NullOutputs)
+	{
+		if (!NullOutputNodes.Contains(NullOutput))
+		{
+			CreateGraphNode(NullOutput, ERigMapperNodeType::NullOutput);
+		}
+	}
 }
 
-TArray<URigMapperDefinitionEditorGraphNode*> URigMapperDefinitionEditorGraph::GetNodesByName(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs) const
+TArray<URigMapperDefinitionEditorGraphNode*> URigMapperDefinitionEditorGraph::GetNodesByName(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs, const TArray<FString>& NullOutputs) const
 {
 	TArray<URigMapperDefinitionEditorGraphNode*> OutNodes;
-	OutNodes.Reserve(Inputs.Num() + Features.Num() + Outputs.Num());
+	OutNodes.Reserve(Inputs.Num() + Features.Num() + Outputs.Num() + NullOutputs.Num());
 
 	auto AddNodesByNameFromMap = [&OutNodes](const TArray<FString>& InArray, TMap<FString, URigMapperDefinitionEditorGraphNode*> InMap)
 	{
@@ -75,6 +82,7 @@ TArray<URigMapperDefinitionEditorGraphNode*> URigMapperDefinitionEditorGraph::Ge
 	AddNodesByNameFromMap(Inputs, InputNodes);
 	AddNodesByNameFromMap(Features, FeatureNodes);
 	AddNodesByNameFromMap(Outputs, OutputNodes);
+	AddNodesByNameFromMap(NullOutputs, NullOutputNodes);
 
 	return OutNodes;
 }
@@ -192,6 +200,10 @@ URigMapperDefinitionEditorGraphNode* URigMapperDefinitionEditorGraph::CreateGrap
 	{
 		OutputNodes.Add(NodeName, Node);
 	}
+	else if (NodeType == ERigMapperNodeType::NullOutput)
+	{
+		NullOutputNodes.Add(NodeName, Node);
+	}
 	else // todo: Add feature type
 	{
 		FeatureNodes.Add(NodeName, Node);
@@ -241,6 +253,10 @@ void URigMapperDefinitionEditorGraph::LayoutNodeRec(URigMapperDefinitionEditorGr
 		Margin.X += InputsWidth - Dimensions.X;
 	}
 	else if (InNode->GetNodeType() == ERigMapperNodeType::Output)
+	{
+		Margin.X = 0;
+	}
+	else if (InNode->GetNodeType() == ERigMapperNodeType::NullOutput)
 	{
 		Margin.X = 0;
 	}
@@ -326,6 +342,16 @@ void URigMapperDefinitionEditorGraph::LayoutNodes() const
 			PosY = Node.Value->NodePosY + Node.Value->GetDimensions().Y + Node.Value->GetMargin().Y + SubGraphMarginY;
 		}
 	}
+
+	for (const TPair<FString, URigMapperDefinitionEditorGraphNode*>& Node : NullOutputNodes)
+	{
+		if (!LayedOutNodes.Contains(Node.Value))
+		{
+			Node.Value->NodePosX = MaxPosX + OutputMarginX;
+			LayoutNodeRec(Node.Value, InputsMaxWidth, PosY, LayedOutNodes);
+			PosY = Node.Value->NodePosY + Node.Value->GetDimensions().Y + Node.Value->GetMargin().Y + SubGraphMarginY;
+		}
+	}
 }
 
 void URigMapperDefinitionEditorGraph::RemoveAllNodes()
@@ -341,4 +367,5 @@ void URigMapperDefinitionEditorGraph::RemoveAllNodes()
 	InputNodes.Reset();
 	FeatureNodes.Reset();
 	OutputNodes.Reset();
+	NullOutputNodes.Reset();
 }

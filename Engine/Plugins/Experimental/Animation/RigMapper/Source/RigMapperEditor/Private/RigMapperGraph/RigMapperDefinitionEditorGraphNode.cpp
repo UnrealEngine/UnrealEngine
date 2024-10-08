@@ -40,6 +40,10 @@ FLinearColor URigMapperDefinitionEditorGraphNode::GetNodeTitleColor() const
 	{
 		return FLinearColor(0.466, 0.969, 0.525);
 	}
+	if (NodeType == ERigMapperNodeType::NullOutput)
+	{
+		return FLinearColor(0.65, 0.969, 0.466);
+	}
 	if (NodeType == ERigMapperNodeType::Multiply)
 	{
 		return FLinearColor(0.969, 0.966, 0.466);

@@ -18,6 +18,7 @@ enum class ERigMapperNodeType : uint8
 	SDK,
 	Multiply,
 	Output,
+	NullOutput,
 	Invalid
 };
 

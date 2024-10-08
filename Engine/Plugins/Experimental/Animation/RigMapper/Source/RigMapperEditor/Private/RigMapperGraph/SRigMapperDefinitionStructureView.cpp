@@ -7,7 +7,7 @@
 #include "SlateOptMacros.h"
 #include "Widgets/Input/SSearchBox.h"
 
-const int32 SRigMapperDefinitionStructureView::NumNodeTypes = 3;
+const int32 SRigMapperDefinitionStructureView::NumNodeTypes = 4;
 const int32 SRigMapperDefinitionStructureView::NumFeatureTypes = 3;
 const FString SRigMapperDefinitionStructureView::InputsNodeName = TEXT("Inputs");
 const FString SRigMapperDefinitionStructureView::FeaturesNodeName = TEXT("Features");
@@ -15,6 +15,7 @@ const FString SRigMapperDefinitionStructureView::MultiplyNodeName = TEXT("Multip
 const FString SRigMapperDefinitionStructureView::WsNodeName = TEXT("Weighted Sums");
 const FString SRigMapperDefinitionStructureView::SdkNodeName = TEXT("SDKs");
 const FString SRigMapperDefinitionStructureView::OutputNodeName = TEXT("Outputs");
+const FString SRigMapperDefinitionStructureView::NullOutputNodeName = TEXT("Null Outputs");
 
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -177,9 +178,12 @@ void SRigMapperDefinitionStructureView::GenerateParentNodes()
 	
 	ParentsAndChildrenNodes.Add(ParentNodesMapping.Add(
 		ERigMapperNodeType::SDK, FeatureEntries.Add_GetRef(MakeShared<FString>(SdkNodeName))));
-	
+
 	ParentsAndChildrenNodes.Add(ParentNodesMapping.Add(
 		ERigMapperNodeType::Output, RootNodes.Add_GetRef(MakeShared<FString>(OutputNodeName))));
+
+	ParentsAndChildrenNodes.Add(ParentNodesMapping.Add(
+		ERigMapperNodeType::NullOutput, RootNodes.Add_GetRef(MakeShared<FString>(NullOutputNodeName))));
 
 	FilteredRootNodes = RootNodes;
 }
@@ -222,6 +226,13 @@ void SRigMapperDefinitionStructureView::GenerateChildrenNodes()
 		{
 			OutputEntries->Add(MakeShared<FString>(Output.Key));
 		}
+
+		TArray<TSharedPtr<FString>>* NullOutputEntries = GetChildrenNodes(ERigMapperNodeType::NullOutput);
+		NullOutputEntries->Reset(Definition->NullOutputs.Num());
+		for (const FString& NullOutput : Definition->NullOutputs)
+		{
+			NullOutputEntries->Add(MakeShared<FString>(NullOutput));
+		}
 	}
 }
 
@@ -230,6 +241,7 @@ void SRigMapperDefinitionStructureView::HandleTreeNodesSelectionChanged(TSharedP
 	TArray<FString> SelectedInputs;
 	TArray<FString> SelectedFeatures;
 	TArray<FString> SelectedOutputs;
+	TArray<FString> SelectedNullOutputs;
 
 	if (SelectInfo != ESelectInfo::Direct)
 	{
@@ -256,11 +268,12 @@ void SRigMapperDefinitionStructureView::HandleTreeNodesSelectionChanged(TSharedP
 		SelectedFeatures.Append(GetSelectedNodeNames(GetChildrenNodes(ERigMapperNodeType::SDK)));
 	
 		SelectedOutputs = GetSelectedNodeNames(GetChildrenNodes(ERigMapperNodeType::Output));
+		SelectedNullOutputs = GetSelectedNodeNames(GetChildrenNodes(ERigMapperNodeType::NullOutput));
 	}
 
 	if (OnSelectionChanged.IsBound())
 	{
-		OnSelectionChanged.Execute(SelectInfo, SelectedInputs, SelectedFeatures, SelectedOutputs);
+		OnSelectionChanged.Execute(SelectInfo, SelectedInputs, SelectedFeatures, SelectedOutputs, SelectedNullOutputs);
 	}
 }
 

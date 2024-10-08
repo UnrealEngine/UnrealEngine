@@ -23,7 +23,7 @@ public:
 
 	SLATE_END_ARGS()
 
-	DECLARE_DELEGATE_FourParams(FOnSelectionChanged, ESelectInfo::Type, TArray<FString>, TArray<FString>, TArray<FString>);
+	DECLARE_DELEGATE_FiveParams(FOnSelectionChanged, ESelectInfo::Type, TArray<FString>, TArray<FString>, TArray<FString>, TArray<FString>);
 	
 	/** Constructs this widget with InArgs */
 	void Construct(const FArguments& InArgs, URigMapperDefinition* InDefinition);
@@ -62,7 +62,8 @@ private:
 	static const FString WsNodeName;
 	static const FString SdkNodeName;
 	static const FString OutputNodeName;
-	
+	static const FString NullOutputNodeName;
+
 	TObjectPtr<URigMapperDefinition> Definition;
 
 	TSharedPtr<STreeView<TSharedPtr<FString>>> TreeView;

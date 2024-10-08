@@ -53,7 +53,7 @@ private:
 	void HandleRigMapperDefinitionLoaded();
 	void HandleGraphSelectionChanged(const TSet<UObject*>& Nodes);
 	
-	void HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs);
+	void HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs);
 
 private:
 	static const FName DefinitionEditorGraphTabId;

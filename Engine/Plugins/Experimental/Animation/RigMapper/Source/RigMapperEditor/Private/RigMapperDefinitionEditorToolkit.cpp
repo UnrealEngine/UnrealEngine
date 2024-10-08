@@ -29,6 +29,7 @@ const TMap<FName, ERigMapperNodeType> FRigMapperDefinitionEditorToolkit::Propert
 	{ GET_MEMBER_NAME_CHECKED(FRigMapperFeatureDefinitions, WeightedSums), ERigMapperNodeType::WeightedSum },
 	{ GET_MEMBER_NAME_CHECKED(FRigMapperFeatureDefinitions, SDKs), ERigMapperNodeType::SDK },
 	{ GET_MEMBER_NAME_CHECKED(URigMapperDefinition, Outputs), ERigMapperNodeType::Output },
+	{ GET_MEMBER_NAME_CHECKED(URigMapperDefinition, NullOutputs), ERigMapperNodeType::NullOutput },
 };
 
 void FRigMapperDefinitionEditorToolkit::Initialize(URigMapperDefinition* InDefinition, EToolkitMode::Type InMode, TSharedPtr<IToolkitHost> InToolkitHost)
@@ -240,11 +241,6 @@ bool FRigMapperDefinitionEditorToolkit::HandleIsPropertyVisible(const FPropertyA
 	{
 		return StructureView->IsNodeOrChildSelected(PropertyNameToNodeTypeMapping[PropertyName], ArrayIndex);
 	}
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(URigMapperDefinition, NullOutputs))
-	{
-		// todo: add a way to select the null outputs from the structure
-		return false;
-	}
 	return true;
 }
 
@@ -260,15 +256,15 @@ void FRigMapperDefinitionEditorToolkit::HandleFinishedChangingProperties(const F
 	const FName OutputName = GET_MEMBER_NAME_CHECKED(URigMapperDefinition, Outputs);
 	const FName FeaturesName = GET_MEMBER_NAME_CHECKED(URigMapperDefinition, Features);
 	
+	const FName NullOutputName = GET_MEMBER_NAME_CHECKED(URigMapperDefinition, NullOutputs);
+
 	const bool bInput = PropertyName == InputName && ParentName == InputName;
 	const bool bOutput = !bInput && (PropertyName == OutputName || PropertyName == OutputName.ToString() + TEXT("_Key")) && ParentName == OutputName; // PropertyName will be Outputs_Key if renaming an output
 	const bool bName = !bInput && !bOutput && PropertyName == GET_MEMBER_NAME_CHECKED(FRigMapperFeature, Name);
 	const bool bFeaturesChildProperty = ParentName == FeaturesName;
-
 	const bool bSelectNew = (ChangeType == EPropertyChangeType::Duplicate || ChangeType == EPropertyChangeType::ArrayAdd);
-
-
-	const bool bRename = ChangeType == EPropertyChangeType::ValueSet && (bInput || bOutput || bName || bFeaturesChildProperty);
+	const bool bNullOutput = PropertyName == NullOutputName && ParentName == NullOutputName;
+	const bool bRename = ChangeType == EPropertyChangeType::ValueSet && (bInput || bOutput || bName || bFeaturesChildProperty || bNullOutput);
 	
 	GraphEditor->RebuildGraph();
 	StructureView->RebuildTree();
@@ -279,7 +275,7 @@ void FRigMapperDefinitionEditorToolkit::HandleFinishedChangingProperties(const F
 		{
 			int32 InputIndex = Event.GetArrayIndex(PropertyName.ToString());
 			StructureView->SelectNode(Definition->Inputs[InputIndex], ERigMapperNodeType::Input, true);
-			GraphEditor->SelectNodes({ Definition->Inputs[InputIndex] }, {}, {});
+			GraphEditor->SelectNodes({ Definition->Inputs[InputIndex] }, {}, {}, {});
 		}
 		else if (bOutput)
 		{
@@ -287,24 +283,30 @@ void FRigMapperDefinitionEditorToolkit::HandleFinishedChangingProperties(const F
 			TArray<FString> OutputsInOrder;
 			Definition->Outputs.GenerateKeyArray(OutputsInOrder);
 			StructureView->SelectNode(OutputsInOrder[OutputIndex], ERigMapperNodeType::Output, true);
-			GraphEditor->SelectNodes({}, {}, { OutputsInOrder[OutputIndex] });
+			GraphEditor->SelectNodes({}, {}, { OutputsInOrder[OutputIndex] }, {});
+		}
+		if (bNullOutput)
+		{
+			int32 NullOutputIndex = Event.GetArrayIndex(PropertyName.ToString());
+			StructureView->SelectNode(Definition->NullOutputs[NullOutputIndex], ERigMapperNodeType::NullOutput, true);
+			GraphEditor->SelectNodes({ Definition->NullOutputs[NullOutputIndex] }, {}, {}, {});
 		}
 		else if (bFeaturesChildProperty)
 		{
 			if (const int32 MultiplyIndex = Event.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FRigMapperFeatureDefinitions, Multiply).ToString()); MultiplyIndex != INDEX_NONE)
 			{
 				StructureView->SelectNode(Definition->Features.Multiply[MultiplyIndex].Name, ERigMapperNodeType::Multiply, true);
-				GraphEditor->SelectNodes({}, { Definition->Features.Multiply[MultiplyIndex].Name }, {});
+				GraphEditor->SelectNodes({}, { Definition->Features.Multiply[MultiplyIndex].Name }, {}, {});
 			}
 			else if (const int32 WsIndex = Event.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FRigMapperFeatureDefinitions, WeightedSums).ToString()); WsIndex != INDEX_NONE)
 			{
 				StructureView->SelectNode(Definition->Features.WeightedSums[WsIndex].Name, ERigMapperNodeType::WeightedSum, true);
-				GraphEditor->SelectNodes({}, { Definition->Features.WeightedSums[WsIndex].Name }, { });
+				GraphEditor->SelectNodes({}, { Definition->Features.WeightedSums[WsIndex].Name }, { }, {});
 			}
 			else if (const int32 SdkIndex = Event.GetArrayIndex(GET_MEMBER_NAME_CHECKED(FRigMapperFeatureDefinitions, SDKs).ToString()); SdkIndex != INDEX_NONE)
 			{
 				StructureView->SelectNode(Definition->Features.SDKs[SdkIndex].Name, ERigMapperNodeType::SDK, true);
-				GraphEditor->SelectNodes({}, { Definition->Features.SDKs[SdkIndex].Name }, {});
+				GraphEditor->SelectNodes({}, { Definition->Features.SDKs[SdkIndex].Name }, {}, {});
 			}
 		}
 	}
@@ -329,13 +331,13 @@ void FRigMapperDefinitionEditorToolkit::HandleGraphSelectionChanged(const TSet<U
 	DetailsView->ForceRefresh();
 }
 
-void FRigMapperDefinitionEditorToolkit::HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs)
+void FRigMapperDefinitionEditorToolkit::HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs)
 {
 	DetailsView->ForceRefresh();
 
 	if (SelectInfo != ESelectInfo::Direct)
 	{
-		GraphEditor->SelectNodes(SelectedInputs, SelectedFeatures, SelectedOutputs);
+		GraphEditor->SelectNodes(SelectedInputs, SelectedFeatures, SelectedOutputs, SelectedNullOutputs);
 	};
 }
 
