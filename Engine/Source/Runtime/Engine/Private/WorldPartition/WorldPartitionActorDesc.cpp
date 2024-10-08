@@ -495,8 +495,17 @@ FString FWorldPartitionActorDesc::ToString(EToStringMode Mode) const
 		Append(Name, *Value);
 	};
 
-	auto AppendToString = [&AppendFromString]<typename Type>(const TCHAR* Name, const Type& Value)
+	auto AppendToString = [&Append, &AppendFromString]<typename Type>(const TCHAR* Name, const Type& Value)
 	{
+		if constexpr (std::is_same_v<Type, FBox>)
+		{
+			if (!Value.IsValid)
+			{
+				Append(Name, TEXT("IsValid=false"));
+				return;
+			}
+		}
+
 		AppendFromString(Name, Value.ToString());
 	};
 
