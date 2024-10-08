@@ -4,7 +4,7 @@
         "name": "VK_LAYER_KHRONOS_validation",
         "type": "GLOBAL",
         "library_path": "libVkLayer_khronos_validation.so",
-        "api_version": "1.3.290",
+        "api_version": "1.3.296",
         "implementation_version": "1",
         "description": "Khronos Validation Layer",
         "introduction": "The main, comprehensive Khronos validation layer.\n\nVulkan is an Explicit API, enabling direct control over how GPUs actually work. By design, minimal error checking is done inside a Vulkan driver. Applications have full control and responsibility for correct operation. Any errors in how Vulkan is used can result in a crash. \n\nThe Khronos Valiation Layer can be enabled to assist development by enabling developers to verify their applications correctly use the Vulkan API.",
@@ -137,6 +137,14 @@
                             "value": [
                                 "error"
                             ]
+                        },
+                        {
+                            "key": "debug_action",
+                            "value": [ "VK_DBG_LAYER_ACTION_LOG_MSG" ]
+                        },
+                        {
+                            "key": "enable_message_limit",
+                            "value": true
                         }
                     ]
                 },
@@ -211,6 +219,14 @@
                             "value": [
                                 "error"
                             ]
+                        },
+                        {
+                            "key": "debug_action",
+                            "value": [ "VK_DBG_LAYER_ACTION_LOG_MSG" ]
+                        },
+                        {
+                            "key": "enable_message_limit",
+                            "value": true
                         }
                     ]
                 },
@@ -288,6 +304,14 @@
                                 "warn",
                                 "perf"
                             ]
+                        },
+                        {
+                            "key": "debug_action",
+                            "value": [ "VK_DBG_LAYER_ACTION_LOG_MSG" ]
+                        },
+                        {
+                            "key": "enable_message_limit",
+                            "value": true
                         }
                     ]
                 },
@@ -363,6 +387,14 @@
                             "value": [
                                 "error"
                             ]
+                        },
+                        {
+                            "key": "debug_action",
+                            "value": [ "VK_DBG_LAYER_ACTION_LOG_MSG" ]
+                        },
+                        {
+                            "key": "enable_message_limit",
+                            "value": true
                         }
                     ]
                 },
@@ -440,6 +472,14 @@
                             "value": [
                                 "error"
                             ]
+                        },
+                        {
+                            "key": "debug_action",
+                            "value": [ "VK_DBG_LAYER_ACTION_LOG_MSG" ]
+                        },
+                        {
+                            "key": "enable_message_limit",
+                            "value": true
                         }
                     ]
                 },
@@ -511,8 +551,17 @@
                         {
                             "key": "report_flags",
                             "value": [
-                                "error"
+                                "error",
+                                "info"
                             ]
+                        },
+                        {
+                            "key": "debug_action",
+                            "value": []
+                        },
+                        {
+                            "key": "enable_message_limit",
+                            "value": false
                         }
                     ]
                 }
@@ -613,7 +662,7 @@
                                 {
                                     "key": "check_shaders",
                                     "label": "Shader",
-                                    "description": "Shader checks. These checks can be CPU intensive during application start up, especially if Shader Validation Caching is also disabled.",
+                                    "description": "This will validate the contents of the SPIR-V which can be CPU intensive during application start up. This does internal checks as well as calling spirv-val.",
                                     "type": "BOOL",
                                     "default": true,
                                     "expanded": true,
@@ -630,7 +679,7 @@
                                         {
                                             "key": "check_shaders_caching",
                                             "label": "Caching",
-                                            "description": "Enable caching of shader validation results.",
+                                            "description": "Creates an internal instance of VK_EXT_validation_cache and upon vkDestroyInstance, will cache the shader validation so sequential usage of the validation layers will be skipped.",
                                             "type": "BOOL",
                                             "default": true,
                                             "dependence": {
@@ -646,6 +695,14 @@
                                                     }
                                                 ]
                                             }
+                                        },
+                                        {
+                                            "key": "debug_disable_spirv_val",
+                                            "label": "Disable spirv-val",
+                                            "view": "ADVANCED",
+                                            "description": "Allows normal shader validation to run, but removes just spirv-val for performance reasons",
+                                            "type": "BOOL",
+                                            "default": false
                                         }
                                     ]
                                 }
@@ -811,7 +868,7 @@
                                         {
                                             "key": "printf_verbose",
                                             "label": "Printf verbose",
-                                            "description": "Set the verbosity of debug printf messages",
+                                            "description": "Will print out handles, instruction location, position in command buffer, and more",
                                             "type": "BOOL",
                                             "default": false,
                                             "platforms": [
@@ -831,7 +888,7 @@
                                         {
                                             "key": "printf_buffer_size",
                                             "label": "Printf buffer size",
-                                            "description": "Set the size in bytes of the buffer used by debug printf",
+                                            "description": "Set the size in bytes of the buffer per draw/dispatch/traceRays to hold the messages",
                                             "type": "INT",
                                             "default": 1024,
                                             "range": {
@@ -1059,8 +1116,8 @@
                                                     "key": "gpuav_indirect_draws_buffers",
                                                     "label": "Indirect draws parameters",
                                                     "type": "BOOL",
-                                                    "default": true,
-                                                    "description": "Validate buffers containing draw parameters used in indirect draw commands",
+                                                    "default": false,
+                                                    "description": "(Warning - still experimental) Validate buffers containing draw parameters used in indirect draw commands",
                                                     "platforms": [
                                                         "WINDOWS",
                                                         "LINUX"
@@ -1079,8 +1136,8 @@
                                                     "key": "gpuav_indirect_dispatches_buffers",
                                                     "label": "Indirect dispatches parameters",
                                                     "type": "BOOL",
-                                                    "default": true,
-                                                    "description": "Validate buffers containing dispatch parameters used in indirect dispatch commands",
+                                                    "default": false,
+                                                    "description": "(Warning - still experimental) Validate buffers containing dispatch parameters used in indirect dispatch commands",
                                                     "platforms": [
                                                         "WINDOWS",
                                                         "LINUX"
@@ -1099,8 +1156,8 @@
                                                     "key": "gpuav_indirect_trace_rays_buffers",
                                                     "label": "Indirect trace rays parameters",
                                                     "type": "BOOL",
-                                                    "default": true,
-                                                    "description": "Validate buffers containing ray tracing parameters used in indirect ray tracing commands",
+                                                    "default": false,
+                                                    "description": "(Warning - still experimental) Validate buffers containing ray tracing parameters used in indirect ray tracing commands",
                                                     "platforms": [
                                                         "WINDOWS",
                                                         "LINUX"
@@ -1224,6 +1281,7 @@
                                                     "label": "Disable all of GPU-AV",
                                                     "description": "Acts as a VkValidationFeatureDisableEXT to override the VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT passed by the user",
                                                     "type": "BOOL",
+                                                    "view": "HIDDEN",
                                                     "default": false,
                                                     "platforms": [
                                                         "WINDOWS",
@@ -1288,6 +1346,26 @@
                                                     "range": {
                                                         "min": 0
                                                     },
+                                                    "platforms": [
+                                                        "WINDOWS",
+                                                        "LINUX"
+                                                    ],
+                                                    "dependence": {
+                                                        "mode": "ALL",
+                                                        "settings": [
+                                                            {
+                                                                "key": "validate_gpu_based",
+                                                                "value": "GPU_BASED_GPU_ASSISTED"
+                                                            }
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "key": "gpuav_debug_print_instrumentation_info",
+                                                    "label": "Print SPIR-V instrumentation info",
+                                                    "description": "Prints verbose information about the instrumentation of the SPIR-V",
+                                                    "type": "BOOL",
+                                                    "default": false,
                                                     "platforms": [
                                                         "WINDOWS",
                                                         "LINUX"
@@ -1569,6 +1647,7 @@
                     "label": "Disables",
                     "description": "Specify areas of validation to be disabled",
                     "type": "FLAGS",
+                    "view": "HIDDEN",
                     "env": "VK_LAYER_DISABLES",
                     "flags": [
                         {
@@ -1642,6 +1721,7 @@
                     "label": "Enables",
                     "description": "Setting an option here will enable specialized areas of validation",
                     "type": "FLAGS",
+                    "view": "HIDDEN",
                     "env": "VK_LAYER_ENABLES",
                     "flags": [
                         {
