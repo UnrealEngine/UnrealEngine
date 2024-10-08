@@ -5,6 +5,8 @@
 #include "ToolBuilderUtil.h"
 #include "Drawing/MeshDebugDrawing.h"
 #include "ToolSetupUtil.h"
+#include "Selection/StoredMeshSelectionUtil.h" // GetCurrentGeometrySelectionForTarget
+#include "Selections/GeometrySelectionUtil.h"
 #include "Selections/MeshConnectedComponents.h"
 
 #include "MeshDescription.h"
@@ -168,6 +170,23 @@ UMeshSurfacePointTool* UMeshAttributePaintToolBuilder::CreateNewTool(const FTool
 	return SelectionTool;
 }
 
+// TODO: May want a base class for brush tools with selection?
+void UMeshAttributePaintToolBuilder::InitializeNewTool(UMeshSurfacePointTool* NewTool, const FToolBuilderState& SceneState) const
+{
+	Super::InitializeNewTool(NewTool, SceneState);
+
+	UMeshAttributePaintTool* Tool = Cast< UMeshAttributePaintTool>(NewTool);
+	if (ensure(Tool && Tool->GetTarget()))
+	{
+		UE::Geometry::FGeometrySelection Selection;
+		bool bHaveSelection = UE::Geometry::GetCurrentGeometrySelectionForTarget(SceneState, Tool->GetTarget(), Selection);
+		if (bHaveSelection)
+		{
+			Tool->SetGeometrySelection(MoveTemp(Selection));
+		}
+	}
+}
+
 bool UMeshAttributePaintToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
 	return UMeshSurfacePointMeshEditingToolBuilder::CanBuildTool(SceneState) &&
@@ -190,6 +209,11 @@ const FToolTargetTypeRequirements& UMeshAttributePaintToolBuilder::GetTargetRequ
 void UMeshAttributePaintTool::SetWorld(UWorld* World)
 {
 	this->TargetWorld = World;
+}
+
+void UMeshAttributePaintTool::SetGeometrySelection(const UE::Geometry::FGeometrySelection& SelectionIn)
+{
+	GeometrySelection = SelectionIn;
 }
 
 
@@ -219,14 +243,40 @@ void UMeshAttributePaintTool::Setup()
 	//PreviewMesh->EnableWireframe(SelectionProps->bShowWireframe);
 	PreviewMesh->SetShadowsEnabled(false);
 
-	// enable vtx colors on preview mesh
-	PreviewMesh->EditMesh([](FDynamicMesh3& Mesh)
+	BrushActionProps->bToolHasSelection = GeometrySelection.IsSet();
+	SelectionTids.Reset();
+	SelectionVids.Reset();
+	
+	PreviewMesh->EditMesh([this](FDynamicMesh3& Mesh)
 	{
+		// enable vtx colors on preview mesh
 		Mesh.EnableAttributes();
 		Mesh.Attributes()->DisablePrimaryColors();
 		Mesh.Attributes()->EnablePrimaryColors();
 		// Create an overlay that has no split elements, init with zero value.
 		Mesh.Attributes()->PrimaryColors()->CreateFromPredicate([](int ParentVID, int TriIDA, int TriIDB){return true;}, 0.f);
+
+		if (GeometrySelection.IsSet())
+		{
+			UE::Geometry::EnumerateSelectionTriangles(GeometrySelection.GetValue(), *PreviewMesh->GetMesh(),
+				[this, &Mesh](int32 TriangleID)
+			{
+				SelectionTids.Add(TriangleID);
+				FIndex3i Triangle = Mesh.GetTriangle(TriangleID);
+				for (int i = 0; i < 3; ++i)
+				{
+					SelectionVids.Add(Triangle[i]);
+				}
+			});
+
+			PreviewMesh->EnableSecondaryTriangleBuffers([this](const UE::Geometry::FDynamicMesh3*, int32 Tid)
+			{
+				return !SelectionTids.Contains(Tid);
+			});
+
+			PreviewMesh->SetSecondaryBuffersVisibility(!BrushActionProps->bIsolateGeometrySelection);
+		}
+
 	});
 
 	// build octree
@@ -270,6 +320,11 @@ void UMeshAttributePaintTool::Setup()
 		[this](int32 NewValue) { PendingNewSelectedIndex = NewValue; }, AttribProps->GetSelectedAttributeIndex());
 
 	bVisibleAttributeValid = false;
+
+	BrushActionProps->WatchProperty(BrushActionProps->bIsolateGeometrySelection, [this](bool)
+	{
+		PreviewMesh->SetSecondaryBuffersVisibility(!BrushActionProps->bIsolateGeometrySelection);
+	});
 }
 
 
@@ -391,6 +446,16 @@ bool UMeshAttributePaintTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 	return true;
 }
 
+bool UMeshAttributePaintTool::HitTest(const FRay& Ray, FHitResult& OutHit)
+{
+	TFunction<bool(int32)> Filter = nullptr;
+	if (ShouldFilterTriangles())
+	{
+		Filter = [this](int32 Tid) { return SelectionTids.Contains(Tid); };
+	}
+		
+	return PreviewMesh->FindRayIntersection(FRay3d(Ray), OutHit, Filter);
+}
 
 
 void UMeshAttributePaintTool::CalculateVertexROI(const FBrushStampData& Stamp, TArray<int>& VertexROI)
@@ -402,9 +467,24 @@ void UMeshAttributePaintTool::CalculateVertexROI(const FBrushStampData& Stamp, T
 	float RadiusSqr = Radius * Radius;
 	const FDynamicMesh3* Mesh = PreviewMesh->GetPreviewDynamicMesh();
 	FAxisAlignedBox3d QueryBox(StampPosLocal, Radius);
-	VerticesOctree.RangeQuery(QueryBox,
-		[&](int32 VertexID) { return DistanceSquared(Mesh->GetVertex(VertexID), StampPosLocal) < RadiusSqr; },
-		VertexROI);
+	
+	if (ShouldFilterTriangles() && ensure(!SelectionVids.IsEmpty()))
+	{
+		VerticesOctree.RangeQuery(QueryBox,
+			[this, Mesh, &StampPosLocal, RadiusSqr](int32 VertexID)
+		{ 
+			return SelectionVids.Contains(VertexID) 
+				&& DistanceSquared(Mesh->GetVertex(VertexID), StampPosLocal) < RadiusSqr; 
+		}, VertexROI);
+	}
+	else
+	{
+		VerticesOctree.RangeQuery(QueryBox,
+			[Mesh, &StampPosLocal, RadiusSqr](int32 VertexID) 
+		{ 
+			return DistanceSquared(Mesh->GetVertex(VertexID), StampPosLocal) < RadiusSqr; 
+		}, VertexROI);
+	}
 }
 
 
@@ -642,7 +722,20 @@ void UMeshAttributePaintTool::ApplyStamp_FloodFill(const FBrushStampData& Stamp,
 	TSet<int32> RemainingTriangles;
 	for (int32 vid : ActionData.ROIVertices)
 	{
-		CurrentMesh->EnumerateVertexTriangles(vid, [&](int32 tid) { RemainingTriangles.Add(tid); });
+		if (ShouldFilterTriangles())
+		{
+			CurrentMesh->EnumerateVertexTriangles(vid, [&](int32 tid) 
+			{ 
+				if (SelectionTids.Contains(tid))
+				{ 
+					RemainingTriangles.Add(tid); 
+				}
+			});
+		}
+		else
+		{
+			CurrentMesh->EnumerateVertexTriangles(vid, [&](int32 tid) { RemainingTriangles.Add(tid); });
+		}
 	}
 
 	float SetValue = BrushProperties->BrushStrength * CurrentValueRange.Length();
@@ -663,7 +756,13 @@ void UMeshAttributePaintTool::ApplyStamp_FloodFill(const FBrushStampData& Stamp,
 		InputTriROI.Reset();
 		// get a single set element via an iterator
 		InputTriROI.Add(*RemainingTriangles.CreateConstIterator());
-		FMeshConnectedComponents::GrowToConnectedTriangles(CurrentMesh, InputTriROI, OutputTriROI, &QueueTempBuffer, &DoneTempBuffer);
+		TFunction<bool(int32, int32)> TidFilter = [](int32, int32){ return true; };
+		if (ShouldFilterTriangles())
+		{
+			TidFilter = [this](int32 Index, int32 Tid) { return SelectionTids.Contains(Tid); };
+		}
+		FMeshConnectedComponents::GrowToConnectedTriangles(CurrentMesh, InputTriROI, OutputTriROI, 
+			&QueueTempBuffer, &DoneTempBuffer, TidFilter);
 		for (int32 tid : OutputTriROI)
 		{
 			RemainingTriangles.Remove(tid);
@@ -808,6 +907,14 @@ void UMeshAttributePaintTool::ExternalUpdateValues(int32 AttribIndex, const TArr
 			}
 		});
 	}
+}
+
+bool UMeshAttributePaintTool::ShouldFilterTriangles() const
+{
+	return BrushActionProps->bIsolateGeometrySelection 
+		// Could check GeometrySelection.IsSet(), but might as well check SelectionTids instead
+		//  which will be nonempty if there was a selection, since that's what we'll actually use.
+		&& !SelectionTids.IsEmpty();
 }
 
 

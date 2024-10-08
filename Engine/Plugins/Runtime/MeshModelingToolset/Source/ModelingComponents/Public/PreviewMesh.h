@@ -266,20 +266,22 @@ public:
 	/**
 	 * Test for ray intersection with the preview mesh.
 	 * Requires that bBuildSpatialDataStructure = true
+	 * @param TriangleFilterF optional filter function for triangles
 	 * @return true if ray intersections mesh
 	 * @warning returns false if preview is not visible
 	 */
-	bool TestRayIntersection(const FRay3d& WorldRay);
+	bool TestRayIntersection(const FRay3d& WorldRay, TFunction<bool(int32 Tid)> TriangleFilterF = nullptr);
 
 	/**
 	 * Find ray intersection with the preview mesh.
 	 * Requires that bBuildSpatialDataStructure = true
 	 * @param WorldRay ray in world space
 	 * @param HitOut output hit data (only certain members are initialized, see implementation)
+	 * @param TriangleFilterF optional filter function for triangles
 	 * @return true if ray intersections mesh
 	 * @warning returns false if preview is not visible
 	 */
-	bool FindRayIntersection(const FRay3d& WorldRay, FHitResult& HitOut);
+	bool FindRayIntersection(const FRay3d& WorldRay, FHitResult& HitOut, TFunction<bool(int32 Tid)> TriangleFilterF = nullptr);
 
 
 	/**

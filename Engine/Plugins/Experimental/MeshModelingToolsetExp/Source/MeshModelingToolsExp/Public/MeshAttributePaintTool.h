@@ -8,12 +8,12 @@
 #include "Changes/IndexedAttributeChange.h"
 #include "DynamicMesh/DynamicVerticesOctree3.h"
 #include "MeshDescription.h"
-#include "MeshAttributePaintTool.generated.h"
+#include "Selections/GeometrySelection.h"
 
+#include "MeshAttributePaintTool.generated.h"
 
 struct FMeshDescription;
 class UMeshAttributePaintTool;
-
 
 /**
  * Maps float values to linear color ramp.
@@ -92,6 +92,7 @@ public:
 	TUniqueFunction<TUniquePtr<FFloatAttributeColorMapper>()> ColorMapFactory;
 
 	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	virtual void InitializeNewTool(UMeshSurfacePointTool* NewTool, const FToolBuilderState& SceneState) const override;
 	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
 protected:
@@ -116,8 +117,21 @@ class MESHMODELINGTOOLSEXP_API UMeshAttributePaintBrushOperationProperties : pub
 {
 	GENERATED_BODY()
 public:
+	/** 
+	 * If the tool was started with a mesh element selection, this setting hides everything
+	 *  except that selection, to make painting it easier. Requires that a mesh element
+	 *  selection exist on tool start.
+	 */
+	UPROPERTY(EditAnywhere, Category = Attribute, meta = (EditCondition = "bToolHasSelection", HideEditConditionToggle))
+	bool bIsolateGeometrySelection = false;
+	
+	//~ For the tool to set, to enable/disable bIsolateGeometrySelection
+	UPROPERTY()
+	bool bToolHasSelection = false;
+
 	UPROPERTY(EditAnywhere, Category = Attribute)
 	EBrushActionMode BrushAction = EBrushActionMode::Paint;
+
 };
 
 
@@ -210,6 +224,7 @@ class MESHMODELINGTOOLSEXP_API UMeshAttributePaintTool : public UDynamicMeshBrus
 
 public:
 	virtual void SetWorld(UWorld* World);
+	void SetGeometrySelection(const UE::Geometry::FGeometrySelection& SelectionIn);
 
 	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
@@ -224,6 +239,9 @@ public:
 	virtual void OnUpdateDrag(const FRay& Ray) override;
 	virtual void OnEndDrag(const FRay& Ray) override;
 	virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	
+	// UMeshSurfacePointTool
+	virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
 
 	virtual void RequestAction(EMeshAttributePaintToolActions ActionType);
 
@@ -316,6 +334,12 @@ protected:
 	void BeginChange();
 	TUniquePtr<FMeshAttributePaintChange> EndChange();
 	void ExternalUpdateValues(int32 AttribIndex, const TArray<int32>& VertexIndices, const TArray<float>& NewValues);
+
+private:
+	TOptional<UE::Geometry::FGeometrySelection> GeometrySelection;
+	TSet<int32> SelectionTids;
+	TSet<int32> SelectionVids;
+	bool ShouldFilterTriangles() const;
 };
 
 
