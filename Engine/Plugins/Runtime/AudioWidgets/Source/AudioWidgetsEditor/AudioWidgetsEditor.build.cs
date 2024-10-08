@@ -8,13 +8,17 @@ public class AudioWidgetsEditor : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PrivateDependencyModuleNames.AddRange
+		PublicDependencyModuleNames.AddRange
 		(
-			new string[] 
+			new string[]
 			{
-				"Core",
-				"PropertyEditor",
+					"Core",
+					"CoreUObject",
+					"Engine",
+					"AudioExtensions",
+					"PropertyEditor"
 			}
 		);
+
 	}
 }
