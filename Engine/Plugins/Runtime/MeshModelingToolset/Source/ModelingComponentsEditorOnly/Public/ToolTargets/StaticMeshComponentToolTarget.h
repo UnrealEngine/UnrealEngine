@@ -21,12 +21,12 @@ class UStaticMesh;
 
 /**
  * A tool target backed by a static mesh component that can provide and take a mesh
- * description.
+ * description, without 'committer' interfaces for writing to the source static mesh asset.
  */
 UCLASS(Transient)
-class MODELINGCOMPONENTSEDITORONLY_API UStaticMeshComponentToolTarget : public UPrimitiveComponentToolTarget,
-	public IMeshDescriptionCommitter, public IMeshDescriptionProvider, public IMaterialProvider, public IStaticMeshBackedTarget,
-	public IDynamicMeshProvider, public IDynamicMeshCommitter, public IPhysicsDataSource
+class MODELINGCOMPONENTSEDITORONLY_API UStaticMeshComponentReadOnlyToolTarget : public UPrimitiveComponentToolTarget,
+	public IMeshDescriptionProvider, public IMaterialProvider, public IStaticMeshBackedTarget,
+	public IDynamicMeshProvider, public IPhysicsDataSource
 {
 	GENERATED_BODY()
 
@@ -54,17 +54,12 @@ public:
 	virtual EMeshLODIdentifier GetMeshDescriptionLOD() const override { return EditingLOD; }
 	virtual TArray<int32> GetPolygonGroupToMaterialIndexMap() const override;
 
-	// IMeshDescriptionCommitter implementation
-	virtual void CommitMeshDescription(const FCommitter& Committer, const FCommitMeshParameters& CommitParams = FCommitMeshParameters()) override;
-	using IMeshDescriptionCommitter::CommitMeshDescription; // unhide the other overload
+
 
 	// IDynamicMeshProvider
 	virtual UE::Geometry::FDynamicMesh3 GetDynamicMesh() override;
 	virtual UE::Geometry::FDynamicMesh3 GetDynamicMesh(const FGetMeshParameters& InGetMeshParams) override;
 
-	// IDynamicMeshCommitter
-	virtual void CommitDynamicMesh(const UE::Geometry::FDynamicMesh3& Mesh, const FDynamicMeshCommitInfo& CommitInfo) override;
-	using IDynamicMeshCommitter::CommitDynamicMesh; // unhide the other overload
 
 	// IMaterialProvider implementation
 	virtual int32 GetNumMaterials() const override;
@@ -92,6 +87,26 @@ private:
 	UStaticMeshToolTarget::FMeshDescriptionCache CachedMeshDescriptions;
 };
 
+/**
+ * A tool target backed by a static mesh component that can provide and take a mesh
+ * description.
+ */
+UCLASS(Transient)
+class MODELINGCOMPONENTSEDITORONLY_API UStaticMeshComponentToolTarget : 
+	public UStaticMeshComponentReadOnlyToolTarget,
+	public IMeshDescriptionCommitter, public IDynamicMeshCommitter
+{
+	GENERATED_BODY()
+
+	// IDynamicMeshCommitter
+	virtual void CommitDynamicMesh(const UE::Geometry::FDynamicMesh3& Mesh, const FDynamicMeshCommitInfo& CommitInfo) override;
+	using IDynamicMeshCommitter::CommitDynamicMesh; // unhide the other overload
+	
+	// IMeshDescriptionCommitter implementation
+	virtual void CommitMeshDescription(const FCommitter& Committer, const FCommitMeshParameters& CommitParams = FCommitMeshParameters()) override;
+	using IMeshDescriptionCommitter::CommitMeshDescription; // unhide the other overload
+};
+
 
 /** Factory for UStaticMeshComponentToolTarget to be used by the target manager. */
 UCLASS(Transient)
@@ -108,7 +123,12 @@ public:
 	virtual EMeshLODIdentifier GetActiveEditingLOD() const { return EditingLOD; }
 	virtual void SetActiveEditingLOD(EMeshLODIdentifier NewEditingLOD);
 
+	static bool CanWriteToSource(const UObject* Source);
+
 protected:
 	// LOD to edit, default is to edit LOD0
 	EMeshLODIdentifier EditingLOD = EMeshLODIdentifier::LOD0;
+
+private:
+	static const UStaticMesh* SourceToStaticMesh(const UObject* SourceObject);
 };

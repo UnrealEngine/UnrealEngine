@@ -324,19 +324,48 @@ bool USkeletalMeshToolTargetFactory::CanBuildTarget(UObject* SourceObject, const
 	// GetMeshDescription and such work properly)
 	
 	const USkeletalMesh* SkeletalMesh =  ExactCast<USkeletalMesh>(SourceObject);
-
-	return SkeletalMesh
-		&& !SkeletalMesh->GetOutermost()->bIsCookedForEditor
-		&& Requirements.AreSatisfiedBy(USkeletalMeshToolTarget::StaticClass());
+	
+	bool bValid = SkeletalMesh
+		&& !SkeletalMesh->GetOutermost()->bIsCookedForEditor;
+	if (!bValid)
+	{
+		return false;
+	}
+	
+	if (CanWriteToSource(SourceObject))
+	{
+		return Requirements.AreSatisfiedBy(USkeletalMeshToolTarget::StaticClass());
+	}
+	else
+	{
+		return Requirements.AreSatisfiedBy(USkeletalMeshReadOnlyToolTarget::StaticClass());
+	}
 }
 
 UToolTarget* USkeletalMeshToolTargetFactory::BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& Requirements)
 {
-	USkeletalMeshToolTarget* Target = NewObject<USkeletalMeshToolTarget>();
+	USkeletalMeshReadOnlyToolTarget* Target;
+	if (CanWriteToSource(SourceObject))
+	{
+		Target = NewObject<USkeletalMeshToolTarget>();
+	}
+	else
+	{
+		Target = NewObject<USkeletalMeshReadOnlyToolTarget>();
+	}
 	Target->SkeletalMesh = Cast<USkeletalMesh>(SourceObject);
 	checkSlow(Target->SkeletalMesh.IsValid() && Requirements.AreSatisfiedBy(Target));
 
 	return Target;
+}
+
+bool USkeletalMeshToolTargetFactory::CanWriteToSource(const UObject* SourceObject)
+{
+	if (const USkeletalMesh* SkeletalMesh = GetValid(ExactCast<USkeletalMesh>(SourceObject)))
+	{
+		return !SkeletalMesh->GetPathName().StartsWith(TEXT("/Engine/"));
+	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

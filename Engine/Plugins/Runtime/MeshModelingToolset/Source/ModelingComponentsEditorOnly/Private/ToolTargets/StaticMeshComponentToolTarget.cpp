@@ -19,7 +19,7 @@
 
 using namespace UE::Geometry;
 
-void UStaticMeshComponentToolTarget::SetEditingLOD(EMeshLODIdentifier RequestedEditingLOD)
+void UStaticMeshComponentReadOnlyToolTarget::SetEditingLOD(EMeshLODIdentifier RequestedEditingLOD)
 {
 	EMeshLODIdentifier ValidEditingLOD = EMeshLODIdentifier::LOD0;
 
@@ -27,14 +27,14 @@ void UStaticMeshComponentToolTarget::SetEditingLOD(EMeshLODIdentifier RequestedE
 	if (ensure(StaticMeshComponent != nullptr))
 	{
 		UStaticMesh* StaticMeshAsset = StaticMeshComponent->GetStaticMesh();
-		ValidEditingLOD = UStaticMeshToolTarget::GetValidEditingLOD(StaticMeshAsset, RequestedEditingLOD);
+		ValidEditingLOD = UStaticMeshReadOnlyToolTarget::GetValidEditingLOD(StaticMeshAsset, RequestedEditingLOD);
 	}
 
 	EditingLOD = ValidEditingLOD;
 }
 
 
-bool UStaticMeshComponentToolTarget::IsValid() const
+bool UStaticMeshComponentReadOnlyToolTarget::IsValid() const
 {
 	if (!UPrimitiveComponentToolTarget::IsValid())
 	{
@@ -47,29 +47,29 @@ bool UStaticMeshComponentToolTarget::IsValid() const
 	}
 	UStaticMesh* StaticMesh = StaticMeshComponent->GetStaticMesh();
 	
-	return UStaticMeshToolTarget::HasNonGeneratedLOD(StaticMesh, EditingLOD);
+	return UStaticMeshReadOnlyToolTarget::HasNonGeneratedLOD(StaticMesh, EditingLOD);
 }
 
 
 
-int32 UStaticMeshComponentToolTarget::GetNumMaterials() const
+int32 UStaticMeshComponentReadOnlyToolTarget::GetNumMaterials() const
 {
 	return ensure(IsValid()) ? Component->GetNumMaterials() : 0;
 }
 
-UMaterialInterface* UStaticMeshComponentToolTarget::GetMaterial(int32 MaterialIndex) const
+UMaterialInterface* UStaticMeshComponentReadOnlyToolTarget::GetMaterial(int32 MaterialIndex) const
 {
 	return ensure(IsValid()) ? Component->GetMaterial(MaterialIndex) : nullptr;
 }
 
-void UStaticMeshComponentToolTarget::GetMaterialSet(FComponentMaterialSet& MaterialSetOut, bool bPreferAssetMaterials) const
+void UStaticMeshComponentReadOnlyToolTarget::GetMaterialSet(FComponentMaterialSet& MaterialSetOut, bool bPreferAssetMaterials) const
 {
 	if (!ensure(IsValid())) return;
 
 	if (bPreferAssetMaterials)
 	{
 		UStaticMesh* StaticMesh = Cast<UStaticMeshComponent>(Component)->GetStaticMesh();
-		UStaticMeshToolTarget::GetMaterialSet(StaticMesh, MaterialSetOut, bPreferAssetMaterials);
+		UStaticMeshReadOnlyToolTarget::GetMaterialSet(StaticMesh, MaterialSetOut, bPreferAssetMaterials);
 	}
 	else
 	{
@@ -82,7 +82,7 @@ void UStaticMeshComponentToolTarget::GetMaterialSet(FComponentMaterialSet& Mater
 	}
 }
 
-bool UStaticMeshComponentToolTarget::CommitMaterialSetUpdate(const FComponentMaterialSet& MaterialSet, bool bApplyToAsset)
+bool UStaticMeshComponentReadOnlyToolTarget::CommitMaterialSetUpdate(const FComponentMaterialSet& MaterialSet, bool bApplyToAsset)
 {
 	if (!ensure(IsValid())) return false;
 
@@ -93,7 +93,7 @@ bool UStaticMeshComponentToolTarget::CommitMaterialSetUpdate(const FComponentMat
 		// unregister the component while we update it's static mesh
 		TUniquePtr<FComponentReregisterContext> ComponentReregisterContext = MakeUnique<FComponentReregisterContext>(Component.Get());
 
-		return UStaticMeshToolTarget::CommitMaterialSetUpdate(StaticMesh, MaterialSet, bApplyToAsset);
+		return UStaticMeshReadOnlyToolTarget::CommitMaterialSetUpdate(StaticMesh, MaterialSet, bApplyToAsset);
 	}
 	else
 	{
@@ -130,7 +130,7 @@ bool UStaticMeshComponentToolTarget::CommitMaterialSetUpdate(const FComponentMat
 }
 
 
-const FMeshDescription* UStaticMeshComponentToolTarget::GetMeshDescription(const FGetMeshParameters& GetMeshParams)
+const FMeshDescription* UStaticMeshComponentReadOnlyToolTarget::GetMeshDescription(const FGetMeshParameters& GetMeshParams)
 {
 	if (ensure(IsValid()))
 	{
@@ -140,26 +140,26 @@ const FMeshDescription* UStaticMeshComponentToolTarget::GetMeshDescription(const
 		EMeshLODIdentifier UseLOD = EditingLOD;
 		if (StaticMesh && GetMeshParams.bHaveRequestLOD)
 		{
-			UseLOD = UStaticMeshToolTarget::GetValidEditingLOD(StaticMesh, GetMeshParams.RequestLOD);
+			UseLOD = UStaticMeshReadOnlyToolTarget::GetValidEditingLOD(StaticMesh, GetMeshParams.RequestLOD);
 			ensure(UseLOD == GetMeshParams.RequestLOD);		// probably a bug somewhere if this is not true
 		}
 
-		return UStaticMeshToolTarget::GetMeshDescriptionWithScaleApplied(StaticMesh, (int32)UseLOD, CachedMeshDescriptions);
+		return UStaticMeshReadOnlyToolTarget::GetMeshDescriptionWithScaleApplied(StaticMesh, (int32)UseLOD, CachedMeshDescriptions);
 	}
 	return nullptr;
 }
 
-TArray<int32> UStaticMeshComponentToolTarget::GetPolygonGroupToMaterialIndexMap() const
+TArray<int32> UStaticMeshComponentReadOnlyToolTarget::GetPolygonGroupToMaterialIndexMap() const
 {
 	if (IsValid())
 	{
 		UStaticMesh* StaticMesh = Cast<UStaticMeshComponent>(Component)->GetStaticMesh();
-		return UStaticMeshToolTarget::MapSectionToMaterialID(StaticMesh, EditingLOD);
+		return UStaticMeshReadOnlyToolTarget::MapSectionToMaterialID(StaticMesh, EditingLOD);
 	}
 	return TArray<int32>();
 }
 
-FMeshDescription UStaticMeshComponentToolTarget::GetEmptyMeshDescription()
+FMeshDescription UStaticMeshComponentReadOnlyToolTarget::GetEmptyMeshDescription()
 {
 	FMeshDescription EmptyMeshDescription;
 	FStaticMeshAttributes Attributes(EmptyMeshDescription);
@@ -167,7 +167,7 @@ FMeshDescription UStaticMeshComponentToolTarget::GetEmptyMeshDescription()
 	return EmptyMeshDescription;
 }
 
-FMeshDescription UStaticMeshComponentToolTarget::GetMeshDescriptionCopy(const FGetMeshParameters& GetMeshParams)
+FMeshDescription UStaticMeshComponentReadOnlyToolTarget::GetMeshDescriptionCopy(const FGetMeshParameters& GetMeshParams)
 {
 	auto ApplyBuildScaleIfNeeded = [](FMeshDescription& MeshDescription, FVector BuildScale)
 	{
@@ -185,7 +185,7 @@ FMeshDescription UStaticMeshComponentToolTarget::GetMeshDescriptionCopy(const FG
 			EMeshLODIdentifier UseLOD = EditingLOD;
 			if (GetMeshParams.bHaveRequestLOD)
 			{
-				UseLOD = UStaticMeshToolTarget::GetValidEditingLOD(StaticMesh, GetMeshParams.RequestLOD);
+				UseLOD = UStaticMeshReadOnlyToolTarget::GetValidEditingLOD(StaticMesh, GetMeshParams.RequestLOD);
 				ensure(UseLOD == GetMeshParams.RequestLOD);		// probably a bug somewhere if this is not true
 			}
 			if (UseLOD == EMeshLODIdentifier::HiResSource )
@@ -223,10 +223,10 @@ FMeshDescription UStaticMeshComponentToolTarget::GetMeshDescriptionCopy(const FG
 }
 
 
-TArray<EMeshLODIdentifier> UStaticMeshComponentToolTarget::GetAvailableLODs(bool bSkipAutoGenerated) const
+TArray<EMeshLODIdentifier> UStaticMeshComponentReadOnlyToolTarget::GetAvailableLODs(bool bSkipAutoGenerated) const
 {
 	UStaticMesh* StaticMesh = Cast<UStaticMeshComponent>(Component)->GetStaticMesh();
-	return UStaticMeshToolTarget::GetAvailableLODs(StaticMesh, bSkipAutoGenerated);
+	return UStaticMeshReadOnlyToolTarget::GetAvailableLODs(StaticMesh, bSkipAutoGenerated);
 }
 
 
@@ -247,12 +247,12 @@ void UStaticMeshComponentToolTarget::CommitMeshDescription(const FCommitter& Com
 	Component->RecreatePhysicsState();
 }
 
-FDynamicMesh3 UStaticMeshComponentToolTarget::GetDynamicMesh()
+FDynamicMesh3 UStaticMeshComponentReadOnlyToolTarget::GetDynamicMesh()
 {
 	return GetDynamicMeshViaMeshDescription(*this);
 }
 
-FDynamicMesh3 UStaticMeshComponentToolTarget::GetDynamicMesh(const FGetMeshParameters& InGetMeshParams)
+FDynamicMesh3 UStaticMeshComponentReadOnlyToolTarget::GetDynamicMesh(const FGetMeshParameters& InGetMeshParams)
 {
 	return GetDynamicMeshViaMeshDescription(*this, InGetMeshParams);
 }
@@ -267,13 +267,13 @@ void UStaticMeshComponentToolTarget::CommitDynamicMesh(const FDynamicMesh3& Mesh
 	}
 }
 
-UStaticMesh* UStaticMeshComponentToolTarget::GetStaticMesh() const
+UStaticMesh* UStaticMeshComponentReadOnlyToolTarget::GetStaticMesh() const
 {
 	return IsValid() ? Cast<UStaticMeshComponent>(Component)->GetStaticMesh() : nullptr;
 }
 
 
-UBodySetup* UStaticMeshComponentToolTarget::GetBodySetup() const
+UBodySetup* UStaticMeshComponentReadOnlyToolTarget::GetBodySetup() const
 {
 	UStaticMesh* StaticMesh = GetStaticMesh();
 	if (StaticMesh)
@@ -284,7 +284,7 @@ UBodySetup* UStaticMeshComponentToolTarget::GetBodySetup() const
 }
 
 
-IInterface_CollisionDataProvider* UStaticMeshComponentToolTarget::GetComplexCollisionProvider() const
+IInterface_CollisionDataProvider* UStaticMeshComponentReadOnlyToolTarget::GetComplexCollisionProvider() const
 {
 	UStaticMesh* StaticMesh = GetStaticMesh();
 	if (StaticMesh)
@@ -297,19 +297,44 @@ IInterface_CollisionDataProvider* UStaticMeshComponentToolTarget::GetComplexColl
 
 // Factory
 
-bool UStaticMeshComponentToolTargetFactory::CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& Requirements) const
+const UStaticMesh* UStaticMeshComponentToolTargetFactory::SourceToStaticMesh(const UObject* SourceObject)
 {
 	const UStaticMeshComponent* Component = GetValid(Cast<UStaticMeshComponent>(SourceObject));
 	const UStaticMesh* StaticMesh = (Component && !Component->IsUnreachable() && Component->IsValidLowLevel()) ? Component->GetStaticMesh() : nullptr;
-	return StaticMesh
+	return StaticMesh;
+}
+
+bool UStaticMeshComponentToolTargetFactory::CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& Requirements) const
+{
+	const UStaticMesh* StaticMesh = SourceToStaticMesh(SourceObject);
+	bool bValid = StaticMesh
 		&& !StaticMesh->GetOutermost()->bIsCookedForEditor
-		&& UStaticMeshToolTarget::HasNonGeneratedLOD(StaticMesh, EditingLOD)
-		&& Requirements.AreSatisfiedBy(UStaticMeshComponentToolTarget::StaticClass());
+		&& UStaticMeshToolTarget::HasNonGeneratedLOD(StaticMesh, EditingLOD);
+	if (!bValid)
+	{
+		return false;
+	}
+	if (CanWriteToSource(SourceObject))
+	{
+		return Requirements.AreSatisfiedBy(UStaticMeshComponentToolTarget::StaticClass());
+	}
+	else
+	{
+		return Requirements.AreSatisfiedBy(UStaticMeshComponentReadOnlyToolTarget::StaticClass());
+	}
 }
 
 UToolTarget* UStaticMeshComponentToolTargetFactory::BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& Requirements)
 {
-	UStaticMeshComponentToolTarget* Target = NewObject<UStaticMeshComponentToolTarget>();// TODO: Should we set an outer here?
+	UStaticMeshComponentReadOnlyToolTarget* Target;
+	if (CanWriteToSource(SourceObject))
+	{
+		Target = NewObject<UStaticMeshComponentToolTarget>();
+	}
+	else
+	{
+		Target = NewObject<UStaticMeshComponentReadOnlyToolTarget>();
+	}
 	Target->InitializeComponent(Cast<UStaticMeshComponent>(SourceObject));
 	Target->SetEditingLOD(EditingLOD);
 	checkSlow(Target->Component.Get() && Requirements.AreSatisfiedBy(Target));
@@ -321,4 +346,15 @@ UToolTarget* UStaticMeshComponentToolTargetFactory::BuildTarget(UObject* SourceO
 void UStaticMeshComponentToolTargetFactory::SetActiveEditingLOD(EMeshLODIdentifier NewEditingLOD)
 {
 	EditingLOD = NewEditingLOD;
+}
+
+
+bool UStaticMeshComponentToolTargetFactory::CanWriteToSource(const UObject* Source)
+{
+	const UStaticMesh* StaticMesh = SourceToStaticMesh(Source);
+	if (StaticMesh)
+	{
+		return !StaticMesh->GetPathName().StartsWith(TEXT("/Engine/"));
+	}
+	return false;
 }

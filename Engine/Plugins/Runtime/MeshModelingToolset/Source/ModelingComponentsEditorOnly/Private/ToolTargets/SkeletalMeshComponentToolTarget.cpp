@@ -232,20 +232,52 @@ bool USkeletalMeshComponentToolTargetFactory::CanBuildTarget(UObject* SourceObje
 	// If you want to make the tool target work with some subclass of USkeletalMeshComponent,
 	// just add another factory that allows that class specifically(but make sure that
 	// GetMeshDescription and such work properly)
-
-	return Cast<USkeletalMeshComponent>(SourceObject) && Cast<USkeletalMeshComponent>(SourceObject)->GetSkeletalMeshAsset() &&
+	
+	bool bValid = Cast<USkeletalMeshComponent>(SourceObject) && Cast<USkeletalMeshComponent>(SourceObject)->GetSkeletalMeshAsset() &&
 		ExactCast<USkeletalMesh>(Cast<USkeletalMeshComponent>(SourceObject)->GetSkeletalMeshAsset()) &&
-		!ExactCast<USkeletalMesh>(Cast<USkeletalMeshComponent>(SourceObject)->GetSkeletalMeshAsset())->GetOutermost()->bIsCookedForEditor &&
-		Requirements.AreSatisfiedBy(USkeletalMeshComponentToolTarget::StaticClass());
+		!ExactCast<USkeletalMesh>(Cast<USkeletalMeshComponent>(SourceObject)->GetSkeletalMeshAsset())->GetOutermost()->bIsCookedForEditor;
+	if (!bValid)
+	{
+		return false;
+	}
+
+	if (CanWriteToSource(SourceObject))
+	{
+		return Requirements.AreSatisfiedBy(USkeletalMeshComponentToolTarget::StaticClass());
+	}
+	else
+	{
+		return Requirements.AreSatisfiedBy(USkeletalMeshComponentReadOnlyToolTarget::StaticClass());
+	}
 }
 
 UToolTarget* USkeletalMeshComponentToolTargetFactory::BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& Requirements)
 {
-	USkeletalMeshComponentToolTarget* Target = NewObject<USkeletalMeshComponentToolTarget>();
+	USkeletalMeshComponentReadOnlyToolTarget* Target;
+	if (CanWriteToSource(SourceObject))
+	{
+		Target = NewObject<USkeletalMeshComponentToolTarget>();
+	}
+	else
+	{
+		Target = NewObject<USkeletalMeshComponentReadOnlyToolTarget>();
+	}	
 	Target->InitializeComponent(Cast<USkeletalMeshComponent>(SourceObject));
 	checkSlow(Target->Component.IsValid() && Requirements.AreSatisfiedBy(Target));
 
 	return Target;
+}
+
+bool USkeletalMeshComponentToolTargetFactory::CanWriteToSource(const UObject* SourceObject)
+{
+	if (const USkeletalMeshComponent* Component = GetValid(Cast<USkeletalMeshComponent>(SourceObject)))
+	{
+		if (const USkeletalMesh* SkeletalMesh = GetValid(Cast<USkeletalMesh>(Component->GetSkeletalMeshAsset())))
+		{
+			return !SkeletalMesh->GetPathName().StartsWith(TEXT("/Engine/"));
+		}
+	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

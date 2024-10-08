@@ -19,8 +19,8 @@ class USkeletalMesh;
 
 
 /**
- * A tool target backed by a read-only skeletal mesh component that can provide and take a mesh
- * description.
+ * A tool target backed by a skeletal mesh component that can provide and take a mesh
+ * description, without 'committer' interfaces for writing to the source skeletal mesh asset.
  */
 UCLASS(Transient)
 class MODELINGCOMPONENTSEDITORONLY_API USkeletalMeshComponentReadOnlyToolTarget :
@@ -64,6 +64,7 @@ protected:
 	
 	// So that the tool target factory can poke into Component.
 	friend class USkeletalMeshComponentReadOnlyToolTargetFactory;
+	friend class USkeletalMeshComponentToolTargetFactory;
 };
 
 
@@ -119,4 +120,6 @@ public:
 	virtual bool CanBuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) const override;
 
 	virtual UToolTarget* BuildTarget(UObject* SourceObject, const FToolTargetTypeRequirements& TargetTypeInfo) override;
+
+	static bool CanWriteToSource(const UObject* SourceObject);
 };
