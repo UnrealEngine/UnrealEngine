@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
 #include "Containers/Queue.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 
 #if WITH_WEBSOCKETS && WITH_LIBWEBSOCKETS
 
@@ -245,7 +246,7 @@ private:
 private:
 
 	/** Critical section to lock access to state and close request variables */
-	FCriticalSection StateLock;
+	FTransactionallySafeCriticalSection StateLock;
 
 	/** Possible state values */
 	enum class EState : uint8
