@@ -408,11 +408,6 @@ bool UnrealToUsd::ConvertLightComponent(const ULightComponentBase& LightComponen
 		return false;
 	}
 
-	if (UsdUtils::NotifyIfInstanceProxy(Prim))
-	{
-		return false;
-	}
-
 	if (pxr::UsdAttribute Attr = LightAPI.CreateIntensityAttr())
 	{
 		Attr.Set<float>(LightComponent.Intensity, UsdTimeCode);
@@ -493,11 +488,6 @@ bool UnrealToUsd::ConvertDirectionalLightComponent(const UDirectionalLightCompon
 		return false;
 	}
 
-	if (UsdUtils::NotifyIfInstanceProxy(Prim))
-	{
-		return false;
-	}
-
 	if (pxr::UsdAttribute Attr = Light.CreateAngleAttr())
 	{
 		Attr.Set<float>(LightComponent.LightSourceAngle, UsdTimeCode);
@@ -521,11 +511,6 @@ bool UnrealToUsd::ConvertRectLightComponent(const URectLightComponent& LightComp
 
 	pxr::UsdLuxLightAPI LightAPI(Prim);
 	if (!LightAPI)
-	{
-		return false;
-	}
-
-	if (UsdUtils::NotifyIfInstanceProxy(Prim))
 	{
 		return false;
 	}
@@ -607,11 +592,6 @@ bool UnrealToUsd::ConvertPointLightComponent(const UPointLightComponent& LightCo
 		return false;
 	}
 
-	if (UsdUtils::NotifyIfInstanceProxy(Prim))
-	{
-		return false;
-	}
-
 	FUsdStageInfo StageInfo(Prim.GetStage());
 
 	if (pxr::UsdAttribute Attr = Light.CreateRadiusAttr())
@@ -663,11 +643,6 @@ bool UnrealToUsd::ConvertSkyLightComponent(const USkyLightComponent& LightCompon
 		return false;
 	}
 
-	if (UsdUtils::NotifyIfInstanceProxy(Prim))
-	{
-		return false;
-	}
-
 #if WITH_EDITORONLY_DATA
 	FUsdStageInfo StageInfo(Prim.GetStage());
 
@@ -713,11 +688,6 @@ bool UnrealToUsd::ConvertSpotLightComponent(const USpotLightComponent& LightComp
 
 	pxr::UsdLuxShapingAPI ShapingAPI = pxr::UsdLuxShapingAPI::Apply(Prim);
 	if (!ShapingAPI)
-	{
-		return false;
-	}
-
-	if (UsdUtils::NotifyIfInstanceProxy(Prim))
 	{
 		return false;
 	}

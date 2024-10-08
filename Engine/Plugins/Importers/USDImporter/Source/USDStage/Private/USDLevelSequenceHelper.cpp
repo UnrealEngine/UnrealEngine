@@ -4647,6 +4647,12 @@ void FUsdLevelSequenceHelperImpl::HandleTrackChange(UMovieSceneTrack& Track, boo
 		ensure(!FoundExistingGuid || *FoundExistingGuid == PossessableGuid);
 		Bindings.ObjectClassToBindingGuid.Emplace(ComponentClass, PossessableGuid);
 
+		// We can't do anything if our prim is an instance proxy
+		if (UsdUtils::NotifyIfInstanceProxy(UsdPrim))
+		{
+			return;
+		}
+
 		if (bIsMuteChange)
 		{
 			if (PropertyTrack)

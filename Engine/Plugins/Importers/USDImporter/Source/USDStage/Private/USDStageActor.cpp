@@ -7,6 +7,7 @@
 #include "USDAssetCache2.h"
 #include "USDAssetCache3.h"
 #include "USDAssetUserData.h"
+#include "USDAttributeUtils.h"
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
 #include "USDDrawModeComponent.h"
@@ -4618,88 +4619,100 @@ void AUsdStageActor::OnObjectPropertyChanged(UObject* ObjectBeingModified, FProp
 
 #if USE_USD_SDK
 
-		UnrealToUsd::ConvertLiveLinkProperties(Controller ? Cast<UActorComponent>(Controller) : PrimSceneComponent, UsdPrim);
-
-		UnrealToUsd::ConvertSceneComponent(CurrentStage, PrimSceneComponent, UsdPrim);
-
-		// When we parse a Gprim like a Cube or a Cylinder, we'll always generate some "default" meshes (e.g. Cylinder with
-		// height always equal 1), and combine the Xform and the effect of the prim's attributes (e.g. height/width) into
-		// a SINGLE transform, and put that on the component (this approach allows attribute animation purely with Sequencer tracks).
-		// When we modify any property and want to write back out to USD however, we'll write that combined transform as the prim's
-		// transform. This means we must also "reset" the (e.g. height/width) attributes, so that the combined transform stays
-		// consistent
-		const bool bDefaultValues = true;
-		const bool bTimeSampleValues = false;
-		UsdUtils::AuthorIdentityTransformGprimAttributes(UsdPrim, bDefaultValues, bTimeSampleValues);
-
+		// We can author material overrides even in instance proxies now, so we should always be able to do this
 		if (UMeshComponent* MeshComponent = Cast<UMeshComponent>(PrimSceneComponent))
 		{
 			UnrealToUsd::ConvertMeshComponent(CurrentStage, MeshComponent, UsdPrim);
 		}
-		else if (UUsdDrawModeComponent* DrawModeComponent = Cast<UUsdDrawModeComponent>(PrimSceneComponent))
-		{
-			const static TSet<FName> BoundsProperties = {
-				GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMin),
-				GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMax),
-			};
 
-			// If we just manually tweaked the extents, also author those back out to USD as extents opinions
-			const bool bWriteExtents = BoundsProperties.Contains(PropertyChangedEvent.GetMemberPropertyName());
-			const double UsdTimeCode = UsdUtils::GetDefaultTimeCode();
-			UnrealToUsd::ConvertDrawModeComponent(*DrawModeComponent, UsdPrim, bWriteExtents, UsdTimeCode);
-		}
-		else if (UsdPrim && UsdPrim.IsA(TEXT("Camera")))
+		if (UsdPrim.IsInstanceProxy())
 		{
-			// Our component may be pointing directly at a camera component in case we recreated an exported
-			// ACineCameraActor (see UE-120826)
-			if (UCineCameraComponent* RecreatedCameraComponent = Cast<UCineCameraComponent>(PrimSceneComponent))
+			if (PropertyChangedEvent.GetPropertyName() != GET_MEMBER_NAME_CHECKED(UMeshComponent, OverrideMaterials))
 			{
-				UnrealToUsd::ConvertCameraComponent(*RecreatedCameraComponent, UsdPrim);
-			}
-			// Or it could have been just a generic Camera prim, at which case we'll have spawned an entire new
-			// ACineCameraActor for it. In this scenario our prim twin is pointing at the root component, so we need
-			// to dig to the actual UCineCameraComponent to write out the camera data.
-			// We should only do this when the Prim actually corresponds to the Camera though, or else we'll also catch
-			// the prim/component pair that corresponds to the root scene component in case we recreated an exported
-			// ACineCameraActor.
-			else if (ACineCameraActor* CameraActor = Cast<ACineCameraActor>(PrimSceneComponent->GetOwner()))
-			{
-				if (UCineCameraComponent* CameraComponent = CameraActor->GetCineCameraComponent())
-				{
-					UnrealToUsd::ConvertCameraComponent(*CameraComponent, UsdPrim);
-				}
+				UsdUtils::NotifyIfInstanceProxy(UsdPrim);
 			}
 		}
-		else if (ALight* LightActor = Cast<ALight>(PrimSceneComponent->GetOwner()))
+		else
 		{
-			if (ULightComponent* LightComponent = LightActor->GetLightComponent())
+			UnrealToUsd::ConvertLiveLinkProperties(Controller ? Cast<UActorComponent>(Controller) : PrimSceneComponent, UsdPrim);
+
+			UnrealToUsd::ConvertSceneComponent(CurrentStage, PrimSceneComponent, UsdPrim);
+
+			// When we parse a Gprim like a Cube or a Cylinder, we'll always generate some "default" meshes (e.g. Cylinder with
+			// height always equal 1), and combine the Xform and the effect of the prim's attributes (e.g. height/width) into
+			// a SINGLE transform, and put that on the component (this approach allows attribute animation purely with Sequencer tracks).
+			// When we modify any property and want to write back out to USD however, we'll write that combined transform as the prim's
+			// transform. This means we must also "reset" the (e.g. height/width) attributes, so that the combined transform stays
+			// consistent
+			const bool bDefaultValues = true;
+			const bool bTimeSampleValues = false;
+			UsdUtils::AuthorIdentityTransformGprimAttributes(UsdPrim, bDefaultValues, bTimeSampleValues);
+
+			if (UUsdDrawModeComponent* DrawModeComponent = Cast<UUsdDrawModeComponent>(PrimSceneComponent))
 			{
-				UnrealToUsd::ConvertLightComponent(*LightComponent, UsdPrim, UsdUtils::GetDefaultTimeCode());
+				const static TSet<FName> BoundsProperties = {
+					GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMin),
+					GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMax),
+				};
 
-				if (UDirectionalLightComponent* DirectionalLight = Cast<UDirectionalLightComponent>(LightComponent))
+				// If we just manually tweaked the extents, also author those back out to USD as extents opinions
+				const bool bWriteExtents = BoundsProperties.Contains(PropertyChangedEvent.GetMemberPropertyName());
+				const double UsdTimeCode = UsdUtils::GetDefaultTimeCode();
+				UnrealToUsd::ConvertDrawModeComponent(*DrawModeComponent, UsdPrim, bWriteExtents, UsdTimeCode);
+			}
+			else if (UsdPrim && UsdPrim.IsA(TEXT("Camera")))
+			{
+				// Our component may be pointing directly at a camera component in case we recreated an exported
+				// ACineCameraActor (see UE-120826)
+				if (UCineCameraComponent* RecreatedCameraComponent = Cast<UCineCameraComponent>(PrimSceneComponent))
 				{
-					UnrealToUsd::ConvertDirectionalLightComponent(*DirectionalLight, UsdPrim, UsdUtils::GetDefaultTimeCode());
+					UnrealToUsd::ConvertCameraComponent(*RecreatedCameraComponent, UsdPrim);
 				}
-				else if (URectLightComponent* RectLight = Cast<URectLightComponent>(LightComponent))
+				// Or it could have been just a generic Camera prim, at which case we'll have spawned an entire new
+				// ACineCameraActor for it. In this scenario our prim twin is pointing at the root component, so we need
+				// to dig to the actual UCineCameraComponent to write out the camera data.
+				// We should only do this when the Prim actually corresponds to the Camera though, or else we'll also catch
+				// the prim/component pair that corresponds to the root scene component in case we recreated an exported
+				// ACineCameraActor.
+				else if (ACineCameraActor* CameraActor = Cast<ACineCameraActor>(PrimSceneComponent->GetOwner()))
 				{
-					UnrealToUsd::ConvertRectLightComponent(*RectLight, UsdPrim, UsdUtils::GetDefaultTimeCode());
-				}
-				else if (UPointLightComponent* PointLight = Cast<UPointLightComponent>(LightComponent))
-				{
-					UnrealToUsd::ConvertPointLightComponent(*PointLight, UsdPrim, UsdUtils::GetDefaultTimeCode());
-
-					if (USpotLightComponent* SpotLight = Cast<USpotLightComponent>(LightComponent))
+					if (UCineCameraComponent* CameraComponent = CameraActor->GetCineCameraComponent())
 					{
-						UnrealToUsd::ConvertSpotLightComponent(*SpotLight, UsdPrim, UsdUtils::GetDefaultTimeCode());
+						UnrealToUsd::ConvertCameraComponent(*CameraComponent, UsdPrim);
 					}
 				}
 			}
-		}
-		// In contrast to the other light types, the USkyLightComponent is the root component of the ASkyLight
-		else if (USkyLightComponent* SkyLightComponent = Cast<USkyLightComponent>(PrimSceneComponent))
-		{
-			UnrealToUsd::ConvertLightComponent(*SkyLightComponent, UsdPrim, UsdUtils::GetDefaultTimeCode());
-			UnrealToUsd::ConvertSkyLightComponent(*SkyLightComponent, UsdPrim, UsdUtils::GetDefaultTimeCode());
+			else if (ALight* LightActor = Cast<ALight>(PrimSceneComponent->GetOwner()))
+			{
+				if (ULightComponent* LightComponent = LightActor->GetLightComponent())
+				{
+					UnrealToUsd::ConvertLightComponent(*LightComponent, UsdPrim, UsdUtils::GetDefaultTimeCode());
+
+					if (UDirectionalLightComponent* DirectionalLight = Cast<UDirectionalLightComponent>(LightComponent))
+					{
+						UnrealToUsd::ConvertDirectionalLightComponent(*DirectionalLight, UsdPrim, UsdUtils::GetDefaultTimeCode());
+					}
+					else if (URectLightComponent* RectLight = Cast<URectLightComponent>(LightComponent))
+					{
+						UnrealToUsd::ConvertRectLightComponent(*RectLight, UsdPrim, UsdUtils::GetDefaultTimeCode());
+					}
+					else if (UPointLightComponent* PointLight = Cast<UPointLightComponent>(LightComponent))
+					{
+						UnrealToUsd::ConvertPointLightComponent(*PointLight, UsdPrim, UsdUtils::GetDefaultTimeCode());
+
+						if (USpotLightComponent* SpotLight = Cast<USpotLightComponent>(LightComponent))
+						{
+							UnrealToUsd::ConvertSpotLightComponent(*SpotLight, UsdPrim, UsdUtils::GetDefaultTimeCode());
+						}
+					}
+				}
+			}
+			// In contrast to the other light types, the USkyLightComponent is the root component of the ASkyLight
+			else if (USkyLightComponent* SkyLightComponent = Cast<USkyLightComponent>(PrimSceneComponent))
+			{
+				UnrealToUsd::ConvertLightComponent(*SkyLightComponent, UsdPrim, UsdUtils::GetDefaultTimeCode());
+				UnrealToUsd::ConvertSkyLightComponent(*SkyLightComponent, UsdPrim, UsdUtils::GetDefaultTimeCode());
+			}
 		}
 #endif	  // #if USE_USD_SDK
 

@@ -2243,7 +2243,7 @@ namespace UE::UsdShadeConversion::Private
 				}
 
 				std::string ConnectedShaderName = ConnectedShader.GetPrim().GetName().GetString();
-				
+
 				bool bComputeShaderGraph = false;
 				mx::NodePtr ConnectedNode = Document->getNode(ConnectedShaderName);
 				if (!ConnectedNode)
@@ -2433,7 +2433,7 @@ mx::DocumentPtr UsdToUnreal::CreateSurfaceMaterial(const pxr::UsdPrim& UsdShadeM
 		return MtlxSurfaceShader;
 	};
 
-	//Create the shader graph for the surface shader and displacement shader	
+	//Create the shader graph for the surface shader and displacement shader
 	if (mx::NodePtr MaterialXSurfaceShader = CreateShaderGraph(SurfaceShader, Document))
 	{
 		mx::NodeDefPtr SurfaceMaterialNodeDef = Document->getNodeDef("ND_surfacematerial");
@@ -3210,11 +3210,6 @@ bool UsdUtils::MarkMaterialPrimWithWorldSpaceNormals(const UE::FUsdPrim& Materia
 
 	pxr::UsdPrim UsdPrim{MaterialPrim};
 	if (!UsdPrim)
-	{
-		return false;
-	}
-
-	if (UsdUtils::NotifyIfInstanceProxy(MaterialPrim))
 	{
 		return false;
 	}
