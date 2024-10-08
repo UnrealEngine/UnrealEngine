@@ -5,6 +5,8 @@
 #include "UObject/ObjectMacros.h"
 #include "EditorFramework/AssetImportData.h"
 
+#include "IMediaTextureSample.h"
+
 #include "CameraCalibration.generated.h"
 
 
@@ -42,8 +44,21 @@ public:
 struct CAPTUREDATACORE_API FCameraCalibration
 {
 public:
+
+	enum EType
+	{
+		Video = 0,
+		Depth,
+
+		Unknown,
+	};
+
 	FString Name;
 	FString Camera;
+	EType CameraType;
+
+	bool bIsDepth = false;
+
 	int32 ImageSizeX = 0;
 	int32 ImageSizeY = 0;
 	double FX = 0;
@@ -59,6 +74,10 @@ public:
 	double K5 = 0;
 	double K6 = 0;
 	FMatrix Transform;
+
+	// Already normalized
+	FVector2D FocalLength;
+	EMediaOrientation Orientation;
 };
 
 /** Camera Calibration Asset
@@ -95,6 +114,7 @@ public:
 										  TArray<TPair<FString, FString>>& OutStereoReconstructionPairs) const;
 
 	bool ConvertFromTrackerNodeCameraModels(TArray<FCameraCalibration>& InCalibrations);
+	bool ConvertFromTrackerNodeCameraModelsV2(const TArray<FCameraCalibration>& InCalibrations);
 
 	int32 GetIndexByCameraName(const FString& InName) const;
 };

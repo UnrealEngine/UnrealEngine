@@ -10,13 +10,14 @@ public class CaptureDataCore : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
-
+			"Media"
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"Core",
 			"CoreUObject",
+			"Engine",
 			"ImgMedia",
 			"CameraCalibrationCore",
 			"MeshDescription",

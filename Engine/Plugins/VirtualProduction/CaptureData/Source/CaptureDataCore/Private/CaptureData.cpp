@@ -271,25 +271,36 @@ UFootageCaptureData::FVerifyResult UFootageCaptureData::ViewsContainsValidData()
 	CHECK_AND_PRINT_RET(!ImageSequences.IsEmpty(), TEXT("Capture Data doesn't contain image sequences"));
 	CHECK_AND_PRINT_RET(!DepthSequences.IsEmpty(), TEXT("Capture Data doesn't contain depth sequences"));
 
-	for (int32 Index = 0; Index < ImageSequences.Num(); Index++)
+	FFrameRate ImageFrameRate;
+	for (int32 Index = 0; Index < ImageSequences.Num(); ++Index)
 	{
 		int32 NumImageFrames = 0;
 		FIntVector2 ImageDimensions;
 
 		UImgMediaSource* ImageSequence = ImageSequences[Index];
-		UImgMediaSource* DepthSequence = DepthSequences[Index];
 
 		CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfo(ImageSequence, ImageDimensions, NumImageFrames), TEXT("Image Sequence asset is invalid"));
+		CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride.IsValid(), TEXT("Image Sequence asset contains invalid frame rate"));
+
+		ImageFrameRate = ImageSequence->FrameRateOverride;
+	}
+
+	FFrameRate DepthFrameRate;
+	for (int32 Index = 0; Index < DepthSequences.Num(); ++Index)
+	{
+		UImgMediaSource* DepthSequence = DepthSequences[Index];
 
 		int32 NumDepthFrames = 0;
 		FIntVector2 DepthDimensions;
 
-		CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfo(DepthSequence, DepthDimensions, NumImageFrames), TEXT("Depth Sequence asset is invalid"));
-
-		CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride.IsValid(), TEXT("Image Sequence asset contains invalid frame rate"));
+		CHECK_AND_PRINT_RET(FImageSequenceUtils::GetImageSequenceInfo(DepthSequence, DepthDimensions, NumDepthFrames), TEXT("Depth Sequence asset is invalid"));
 		CHECK_AND_PRINT_RET(DepthSequence->FrameRateOverride.IsValid(), TEXT("Depth Sequence asset contains invalid frame rate"));
-		CHECK_AND_PRINT_RET(ImageSequence->FrameRateOverride == DepthSequence->FrameRateOverride, TEXT("Image Sequence asset and Depth Sequence asset contain different frame rates"));
+
+		DepthFrameRate = DepthSequence->FrameRateOverride;
 	}
+
+	// It shouldn't be up to the Capture Data to prevent users from using the data with different frame rates.
+	// CHECK_AND_PRINT_RET(ImageFrameRate == DepthFrameRate, TEXT("Image Sequence asset and Depth Sequence asset contain different frame rates"));
 
 	return MakeValue();
 }
@@ -486,7 +497,6 @@ TRange<FFrameNumber> UFootageCaptureData::GetAudioFrameRange(const FFrameRate& I
 FTimecode UFootageCaptureData::GetEffectiveImageTimecode(int32 InView) const
 {
 	check(InView < ImageSequences.Num());
-	check(InView < DepthSequences.Num());
 
 	FTimecode ImgSequenceTimecode = UImageSequenceTimecodeUtils::GetTimecode(ImageSequences[InView]);
 	if (UImageSequenceTimecodeUtils::IsValidTimecode(ImgSequenceTimecode))
@@ -504,7 +514,6 @@ FTimecode UFootageCaptureData::GetEffectiveImageTimecode(int32 InView) const
 FFrameRate UFootageCaptureData::GetEffectiveImageTimecodeRate(int32 InView) const
 {
 	check(InView < ImageSequences.Num());
-	check(InView < DepthSequences.Num());
 
 	FFrameRate ImgSequenceFrameRate = UImageSequenceTimecodeUtils::GetFrameRate(ImageSequences[InView]);
 	if (UImageSequenceTimecodeUtils::IsValidFrameRate(ImgSequenceFrameRate))
@@ -521,7 +530,6 @@ FFrameRate UFootageCaptureData::GetEffectiveImageTimecodeRate(int32 InView) cons
 
 FTimecode UFootageCaptureData::GetEffectiveDepthTimecode(int32 InView) const
 {
-	check(InView < ImageSequences.Num());
 	check(InView < DepthSequences.Num());
 
 	FTimecode DepthSequenceTimecode = UImageSequenceTimecodeUtils::GetTimecode(DepthSequences[InView]);
@@ -539,7 +547,6 @@ FTimecode UFootageCaptureData::GetEffectiveDepthTimecode(int32 InView) const
 
 FFrameRate UFootageCaptureData::GetEffectiveDepthTimecodeRate(int32 InView) const
 {
-	check(InView < ImageSequences.Num());
 	check(InView < DepthSequences.Num());
 
 	FFrameRate DepthSequenceFrameRate = UImageSequenceTimecodeUtils::GetFrameRate(DepthSequences[InView]);
