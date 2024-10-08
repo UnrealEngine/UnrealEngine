@@ -192,6 +192,17 @@ FString UVerseClass::GetAuthoredNameForField(const FField* Field) const
 	return Super::GetAuthoredNameForField(Field);
 }
 
+bool UVerseClass::SupportsDynamicInstancedReference() const
+{
+	// This trait is set if the class is using explicit instanced reference semantics on its
+	// generated object properties. Note that this differs from 'CLASS_HasInstancedReference'
+	// which is used by engine code to signal the class may reference an instanced subobject.
+	//
+	// If this type was generated using explicit instanced reference semantics, disallow dynamic
+	// subobject instancing at runtime to ensure backwards compatibility with legacy script code.
+	return (SolClassFlags & VCLASS_HasInstancedSemantics) == EVerseClassFlags::VCLASS_None;
+}
+
 void UVerseClass::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 	Super::GetPreloadDependencies(OutDeps);

@@ -25,6 +25,7 @@ enum EVerseClassFlags
 	VCLASS_UHTNative = 0x00000010u,             // This class was created by UHT
 	VCLASS_Tuple = 0x00000020u,                 // This class represents a tuple
 	VCLASS_EpicInternal = 0x00000040u,          // This class is epic_internal
+	VCLASS_HasInstancedSemantics = 0x00000080u, // This class is using explicit instanced reference semantics (backcompat)
 
 	// @TODO: this should be a per-function flag; a class flag is not granular enough
 	VCLASS_Err_Inoperable = 0x40000000u, // One or more of the class's functions contain mis-linked (malformed) bytecode
@@ -162,6 +163,7 @@ private:
 	COREUOBJECT_API virtual void PreloadChildren(FArchive& Ar) override;
 	COREUOBJECT_API virtual FProperty* CustomFindProperty(const FName InName) const override;
 	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
+	COREUOBJECT_API virtual bool SupportsDynamicInstancedReference() const override;
 	//~ End UStruct interface
 
 	//~ Begin UClass interface
