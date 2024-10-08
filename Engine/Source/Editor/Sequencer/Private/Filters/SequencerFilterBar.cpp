@@ -293,13 +293,7 @@ void FSequencerFilterBar::MuteFilters(const bool bInMute)
 
 	if (const TSharedPtr<SSequencerFilterBar> FilterBarWidget = GetWidget())
 	{
-		FilterBarWidget->SetEnabled(!bFiltersMuted);
-
-		const TWeakPtr<SSequencerSearchBox> WeakSearchBox = FilterBarWidget->GetSearchBox();
-		if (WeakSearchBox.IsValid())
-		{
-			WeakSearchBox.Pin()->SetEnabled(!bFiltersMuted);
-		}
+		FilterBarWidget->SetMuted(bFiltersMuted);
 	}
 
 	RequestFilterUpdate();
