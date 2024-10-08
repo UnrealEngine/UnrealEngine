@@ -413,6 +413,32 @@ TArray<FUIActionBindingHandle> UCommonUIActionRouterBase::GatherActiveBindings()
 	{
 		ActiveRootNode->AppendAllActiveActions(BindingHandles);
 	}
+	else if (const UCommonInputActionDomainTable* ActionDomainTable = GetActionDomainTable())
+	{
+		bool bFoundRoot = false;
+		for (const UCommonInputActionDomain* ActionDomain : ActionDomainTable->ActionDomains)
+		{
+			if (const FActionDomainSortedRootList* SortedRootList = ActionDomainRootNodes.Find(ActionDomain))
+			{
+				for (const FActivatableTreeRootRef& RootNode : SortedRootList->RootList)
+				{
+					// only return the first of the root nodes that's in the sorted root list in action domain order.
+					if (RootNode->IsReceivingInput() && RootNode->DoesWidgetSupportActivationFocus())
+					{
+						RootNode->AppendAllActiveActions(BindingHandles);
+						bFoundRoot = true;
+						break;
+					}
+				}
+			}
+
+			if (bFoundRoot)
+			{
+				break;
+			}
+		}
+	}
+
 	return BindingHandles;
 }
 
