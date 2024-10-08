@@ -405,7 +405,29 @@ struct FCompressedRichCurve
 	/** Populate RichCurve with decompressed key-data */
 	ENGINE_API void PopulateCurve(FRichCurve& OutCurve) const;
 
+	// Encapsulates the StaticEval arguments
+	struct FStaticEvalArgs
+	{
+		ERichCurveCompressionFormat CompressionFormat = RCCF_Empty;
+		ERichCurveKeyTimeCompressionFormat KeyTimeCompressionFormat = RCKTCF_float32;
+
+		ERichCurveExtrapolation PreInfinityExtrap = RCCE_None;
+		ERichCurveExtrapolation PostInfinityExtrap = RCCE_None;
+
+		TConstantValueNumKeys ConstantValueNumKeys;
+
+		const uint8* CompressedKeys = nullptr;
+
+		float Time = 0.0f;
+
+		float DefaultValue = 0.0f;
+	};
+
 	/** Evaluate this rich curve at the specified time */
+	static ENGINE_API float StaticEval(const FStaticEvalArgs& Args);
+
+	/** Evaluate this rich curve at the specified time */
+	UE_DEPRECATED(5.6, "Please use StaticEval with the packed arguments structure as it has improved performance")
 	static ENGINE_API float StaticEval(ERichCurveCompressionFormat CompressionFormat, ERichCurveKeyTimeCompressionFormat KeyTimeCompressionFormat, ERichCurveExtrapolation PreInfinityExtrap, ERichCurveExtrapolation PostInfinityExtrap, TConstantValueNumKeys ConstantValueNumKeys, const uint8* CompressedKeys, float InTime, float InDefaultValue = 0.0f);
 
 	/** ICPPStructOps interface */

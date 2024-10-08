@@ -136,18 +136,31 @@ void UAnimCurveCompressionCodec_CompressedRichCurve::DecompressCurves(const FCom
 	}
 
 	const uint8* Buffer = AnimSeq.CompressedCurveByteStream.GetData();
-	const FCurveDesc* CurveDescriptions = (const FCurveDesc*)(Buffer);
 
 	auto GetNameFromIndex = [&IndexedCurveNames](int32 InCurveIndex)
 	{
 		return IndexedCurveNames[IndexedCurveNames[InCurveIndex].CurveIndex].CurveName;
 	};
 
-	auto GetValueFromIndex = [&CurveDescriptions, &IndexedCurveNames, Buffer, CurrentTime](int32 InCurveIndex)
+	// Setup our constant arguments, we'll re-use the structure for every curve
+	FCompressedRichCurve::FStaticEvalArgs Args;
+	Args.Time = CurrentTime;
+	Args.DefaultValue = 0.0f;
+
+	auto GetValueFromIndex = [&IndexedCurveNames, Buffer, &Args](int32 InCurveIndex)
 	{
+		const FCurveDesc* CurveDescriptions = (const FCurveDesc*)(Buffer);
 		const FCurveDesc& Curve = CurveDescriptions[IndexedCurveNames[InCurveIndex].CurveIndex];
 		const uint8* CompressedKeys = Buffer + Curve.KeyDataOffset;
-		const float Value = FCompressedRichCurve::StaticEval(Curve.CompressionFormat, Curve.KeyTimeCompressionFormat, Curve.PreInfinityExtrap, Curve.PostInfinityExtrap, Curve.ConstantValueNumKeys, CompressedKeys, CurrentTime);
+		
+		Args.CompressionFormat = Curve.CompressionFormat;
+		Args.KeyTimeCompressionFormat = Curve.KeyTimeCompressionFormat;
+		Args.PreInfinityExtrap = Curve.PreInfinityExtrap;
+		Args.PostInfinityExtrap = Curve.PostInfinityExtrap;
+		Args.ConstantValueNumKeys = Curve.ConstantValueNumKeys;
+		Args.CompressedKeys = CompressedKeys;
+
+		const float Value = FCompressedRichCurve::StaticEval(Args);
 		return Value;
 	};
 	
@@ -168,7 +181,18 @@ float UAnimCurveCompressionCodec_CompressedRichCurve::DecompressCurve(const FCom
 		{
 			const FCurveDesc& Curve = CurveDescriptions[CurveIndex];
 			const uint8* CompressedKeys = Buffer + Curve.KeyDataOffset;
-			const float Value = FCompressedRichCurve::StaticEval(Curve.CompressionFormat, Curve.KeyTimeCompressionFormat, Curve.PreInfinityExtrap, Curve.PostInfinityExtrap, Curve.ConstantValueNumKeys, CompressedKeys, CurrentTime);
+
+			FCompressedRichCurve::FStaticEvalArgs Args;
+			Args.CompressionFormat = Curve.CompressionFormat;
+			Args.KeyTimeCompressionFormat = Curve.KeyTimeCompressionFormat;
+			Args.PreInfinityExtrap = Curve.PreInfinityExtrap;
+			Args.PostInfinityExtrap = Curve.PostInfinityExtrap;
+			Args.ConstantValueNumKeys = Curve.ConstantValueNumKeys;
+			Args.CompressedKeys = CompressedKeys;
+			Args.Time = CurrentTime;
+			Args.DefaultValue = 0.0f;
+
+			const float Value = FCompressedRichCurve::StaticEval(Args);
 			return Value;
 		}
 	}
