@@ -130,7 +130,7 @@ void UMidiFile::PostInitProperties()
 #endif
 }
 
-void UMidiFile::LoadStdMidiFile(
+UMidiFile::ELoadResult UMidiFile::LoadStdMidiFile(
 	const FString& FilePath,
 	int32 DesiredTicksPerQuarterNote,
 	Harmonix::Midi::Constants::EMidiTextEventEncoding InTextEncoding,
@@ -140,8 +140,13 @@ void UMidiFile::LoadStdMidiFile(
 	IPlatformFile& PlatformFileApi = FPlatformFileManager::Get().GetPlatformFile();
 	IFileHandle* FileHandle = PlatformFileApi.OpenRead(*FilePath);
 	TSharedPtr<FArchiveFileReaderGeneric> Archive = MakeShared<FArchiveFileReaderGeneric>(FileHandle, *Filename, FileHandle->Size());
-	LoadStdMidiFile(Archive, Filename, DesiredTicksPerQuarterNote, InTextEncoding, EnsureNotFailed);
+	const ELoadResult Result = LoadStdMidiFile(Archive, Filename, DesiredTicksPerQuarterNote, InTextEncoding, EnsureNotFailed);
 
+	if (Result != ELoadResult::Success)
+	{
+		return Result;
+	}
+	
 #if WITH_EDITORONLY_DATA
 	if (!AssetImportData)
 	{
@@ -149,9 +154,11 @@ void UMidiFile::LoadStdMidiFile(
 	}
 	AssetImportData->Update(FilePath);
 #endif
+
+	return Result;
 }
 
-void UMidiFile::LoadStdMidiFile(
+UMidiFile::ELoadResult UMidiFile::LoadStdMidiFile(
 	void* Buffer,
 	int32 BufferSize,
 	const FString& Filename,
@@ -160,19 +167,23 @@ void UMidiFile::LoadStdMidiFile(
 	bool EnsureNotFailed)
 {
 	TSharedPtr<FBufferReader> BufferArchive = MakeShared<FBufferReader>(Buffer, BufferSize, false);
-	LoadStdMidiFile(BufferArchive, Filename, DesiredTicksPerQuarterNote, InTextEncoding, EnsureNotFailed);
+	return LoadStdMidiFile(BufferArchive, Filename, DesiredTicksPerQuarterNote, InTextEncoding, EnsureNotFailed);
 }
 
-void UMidiFile::LoadStdMidiFile(
+UMidiFile::ELoadResult UMidiFile::LoadStdMidiFile(
 	TSharedPtr<FArchive> Archive,
 	const FString& Filename,
 	int32 DesiredTicksPerQuarterNote,
 	Harmonix::Midi::Constants::EMidiTextEventEncoding InTextEncoding,
 	bool EnsureNotFailed)
 {
-	TheMidiData.TicksPerQuarterNote = DesiredTicksPerQuarterNote;
-	TheMidiData.SongMaps.Init(TheMidiData.TicksPerQuarterNote);
-	TheMidiData.Tracks.Empty();
+	// make a copy of the midi data and modify that with the file reader
+	// if the file reader fails, we can retain the original data before overwriting it
+	FMidiFileData MidiDataCopy = TheMidiData;
+	
+	MidiDataCopy.TicksPerQuarterNote = DesiredTicksPerQuarterNote;
+	MidiDataCopy.SongMaps.Init(MidiDataCopy.TicksPerQuarterNote);
+	MidiDataCopy.Tracks.Empty();
 	// Create a receiver list...
 	FMidiReceiverList AllReceivers;
 	// Add the event receiver that will populate the midi tracks with midi events...
@@ -183,7 +194,7 @@ void UMidiFile::LoadStdMidiFile(
 	AllReceivers.Add(&MapReceiver);
 
 	// Create the reader and read all the data...
-	FStdMidiFileReader reader(Archive, Filename, &AllReceivers, TheMidiData.TicksPerQuarterNote, InTextEncoding);
+	FStdMidiFileReader reader(Archive, Filename, &AllReceivers, MidiDataCopy.TicksPerQuarterNote, InTextEncoding);
 	reader.ReadAllTracks();
 
 	if (reader.IsFailed())
@@ -197,11 +208,16 @@ void UMidiFile::LoadStdMidiFile(
 			UE_LOG(LogMIDI, Error, TEXT("%s MIDI import failed. Midi data is malformed. Check the log for details."), *Filename);
 		}
 		TheMidiData.Empty();
+		return ELoadResult::Failed;
 	}
 
+	// update the actual midi data with the loaded data
+	TheMidiData = MidiDataCopy;
+	
 	// we are now "dirty"... so make sure any new requests for renderable data 
 	// get a new copy...
 	RenderableCopyOfMidiFileData = nullptr;
+	return ELoadResult::Success;
 }
 
 void UMidiFile::SaveStdMidiFile(const FString& FilePath) const

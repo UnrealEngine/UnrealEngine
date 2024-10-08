@@ -120,6 +120,12 @@ class HARMONIXMIDI_API UMidiFile : public UObject, public IAudioProxyDataFactory
 public:
 	using FMidiTrackList = TArray<FMidiTrack>;
 
+	enum class ELoadResult
+	{
+		Failed = 0,
+		Success
+	};
+
 	UMidiFile();
 
 	// A comparison operator. This allows for differences in members related to how
@@ -131,13 +137,13 @@ public:
 	virtual void PostInitProperties() override;
 
 	/** A method for importing a standard midi file, with the option of providing a pointer to an FSongMaps instance that will be populated during the load. */
-	void LoadStdMidiFile(
+	ELoadResult LoadStdMidiFile(
 		const FString& FilePath,
 		int32 DesiredTicksPerQuarterNote = Harmonix::Midi::Constants::GTicksPerQuarterNoteInt,
 		Harmonix::Midi::Constants::EMidiTextEventEncoding InTextEncoding = Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8,
 		bool EnsureNotFailed = true);
 	/** A method for importing a standard midi file, with the option of providing a pointer to an FSongMaps instance that will be populated during the load. */
-	void LoadStdMidiFile(
+	ELoadResult LoadStdMidiFile(
 		void* Buffer,
 		int32 BufferSize,
 		const FString& FileName,
@@ -145,7 +151,7 @@ public:
 		Harmonix::Midi::Constants::EMidiTextEventEncoding InTextEncoding = Harmonix::Midi::Constants::EMidiTextEventEncoding::UTF8,
 		bool EnsureNotFailed = true);
 	/** A method for importing a standard midi file, with the option of providing a pointer to an FSongMaps instance that will be populated during the load. */
-	void LoadStdMidiFile(
+	ELoadResult LoadStdMidiFile(
 		TSharedPtr<FArchive> Archive,
 		const FString& Filename,
 		int32 DesiredTicksPerQuarterNote = Harmonix::Midi::Constants::GTicksPerQuarterNoteInt,
