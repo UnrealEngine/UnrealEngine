@@ -180,10 +180,12 @@ bool UWorldPartitionRuntimeHashSet::GenerateStreaming(UWorldPartitionStreamingPo
 				PopulateRuntimeCell(RuntimeCell, CellActorInstances, OutPackagesToGenerate);
 
 				UWorldPartitionRuntimeCellDataHashSet* RuntimeCellData = CastChecked<UWorldPartitionRuntimeCellDataHashSet>(RuntimeCell->RuntimeCellData);
-				const FVector SpaceMask(1, 1, RuntimeCellData->bIs2D ? 0 : 1);
 
-				RuntimeCell->RuntimeCellData->ContentBounds.Min *= SpaceMask;
-				RuntimeCell->RuntimeCellData->ContentBounds.Max *= SpaceMask;
+				if (RuntimeCellData->bIs2D)
+				{
+					RuntimeCell->RuntimeCellData->ContentBounds.Min.Z = 0.0;
+					RuntimeCell->RuntimeCellData->ContentBounds.Max.Z = 0.0;
+				}
 
 				if (CellDescInstance.CellBounds.IsSet())
 				{
