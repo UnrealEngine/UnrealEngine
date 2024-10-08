@@ -559,11 +559,11 @@ FString UsdUtils::GetSchemaNameForComponent(const USceneComponent& Component)
 	{
 		return TEXT("SkelRoot");
 	}
-	else if (Component.IsA<UHierarchicalInstancedStaticMeshComponent>())
+	else if (Component.IsA<UInstancedStaticMeshComponent>())
 	{
-		// The original HISM component becomes just a regular Xform prim, so that we can handle
+		// The original ISM component becomes just a regular Xform prim, so that we can handle
 		// its children correctly. We'll manually create a new child PointInstancer prim to it
-		// however, and convert the HISM data onto that prim.
+		// however, and convert the ISM data onto that prim.
 		return TEXT("Xform");
 	}
 	else if (const UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(&Component))

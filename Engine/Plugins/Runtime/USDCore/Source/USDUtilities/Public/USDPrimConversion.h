@@ -31,6 +31,7 @@ PXR_NAMESPACE_CLOSE_SCOPE
 class AInstancedFoliageActor;
 class UAudioComponent;
 class UCineCameraComponent;
+class UInstancedStaticMeshComponent;
 class UHierarchicalInstancedStaticMeshComponent;
 class ULevel;
 class UMeshComponent;
@@ -310,6 +311,12 @@ namespace UnrealToUsd
 
 	USDUTILITIES_API bool ConvertHierarchicalInstancedStaticMeshComponent(
 		const UHierarchicalInstancedStaticMeshComponent* HISMComponent,
+		pxr::UsdPrim& UsdPrim,
+		double TimeCode = UsdUtils::GetDefaultTimeCode()
+	);
+
+	USDUTILITIES_API bool ConvertInstancedStaticMeshComponent(
+		const UInstancedStaticMeshComponent* ISMComponent,
 		pxr::UsdPrim& UsdPrim,
 		double TimeCode = UsdUtils::GetDefaultTimeCode()
 	);

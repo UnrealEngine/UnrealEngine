@@ -79,7 +79,7 @@ namespace UsdGeomPointInstancerTranslatorImpl
 
 		if (StaticMesh)
 		{
-			StaticMesh->CreateBodySetup();					// BodySetup is required for HISM component
+			StaticMesh->CreateBodySetup();					// BodySetup is required for ISM component
 			StaticMesh->MarkAsNotHavingNavigationData();	// Needed or else it will warn if we try cooking with body setup
 		}
 
@@ -188,7 +188,7 @@ void FUsdGeomPointInstancerTranslator::CreateAssets()
 			bIgnoreTopLevelTransformAndVisibility
 		));
 	}
-	// Otherwise we're just going to spawn HISM components instead
+	// Otherwise we're just going to spawn ISM components instead
 	else
 	{
 		const pxr::UsdRelationship& Prototypes = PointInstancer.GetPrototypesRel();
@@ -261,9 +261,9 @@ void FUsdGeomPointInstancerTranslator::CreateAssets()
 			else
 			{
 				// Bake the prototype transform into the mesh as it must always be applied before the instancing transform, and if we
-				// put it on the HISM component instead it would have been applied *after* the instancing transform
+				// put it on the ISM component instead it would have been applied *after* the instancing transform
 				const bool bIgnoreTopLevelTransform = false;
-				// Don't bake the visibility into the mesh as we can control it by toggling HiddenInGame on the HISM component directly
+				// Don't bake the visibility into the mesh as we can control it by toggling HiddenInGame on the ISM component directly
 				const bool bIgnoreTopLevelVisibility = true;
 				Context->TranslatorTasks.Add(MakeShared<FUsdGeomPointInstancerCreateAssetsTaskChain>(
 					Context,
@@ -288,15 +288,15 @@ USceneComponent* FUsdGeomPointInstancerTranslator::CreateComponents()
 	}
 
 	// Otherwise, the plan here is to create an USceneComponent that corresponds to the PointInstancer prim itself, and then spawn a child
-	// HISM component for each prototype.
+	// ISM component for each prototype.
 	// We always request a scene component here explicitly or else we'll be upgraded to a static mesh component by the mechanism that
 	// handles collapsed meshes/static mesh components for the GeomXFormable translator.
-	bool bCreateChildHISMs = false;
+	bool bCreateChildISMs = false;
 	USceneComponent* MainSceneComponent = nullptr;
 	EUsdDrawMode DrawMode = UsdUtils::GetAppliedDrawMode(GetPrim());
 	if (DrawMode == EUsdDrawMode::Default)
 	{
-		bCreateChildHISMs = true;
+		bCreateChildISMs = true;
 		MainSceneComponent = CreateComponentsEx({USceneComponent::StaticClass()}, {});
 		MainSceneComponent->ComponentTags.AddUnique(UnrealIdentifiers::PointInstancerTag);
 	}
@@ -305,8 +305,8 @@ USceneComponent* FUsdGeomPointInstancerTranslator::CreateComponents()
 		MainSceneComponent = CreateAlternativeDrawModeComponents(DrawMode);
 	}
 
-	// Actually create the child HISM components for each point instancer prototype
-	if (bCreateChildHISMs)
+	// Actually create the child ISM components for each point instancer prototype
+	if (bCreateChildISMs)
 	{
 		FScopedUsdAllocs UsdAllocs;
 
@@ -328,11 +328,11 @@ USceneComponent* FUsdGeomPointInstancerTranslator::CreateComponents()
 			return MainSceneComponent;
 		}
 
-		// Lets pretend ParentComponent is pointing to the parent USceneComponent while we create the child HISMs, so they get
+		// Lets pretend ParentComponent is pointing to the parent USceneComponent while we create the child ISMs, so they get
 		// automatically attached to it as children
 		TGuardValue<USceneComponent*> ParentComponentGuard{Context->ParentComponent, MainSceneComponent};
 
-		TArray<TFuture<TTuple<UHierarchicalInstancedStaticMeshComponent*, TArray<FTransform>>>> Tasks;
+		TArray<TFuture<TTuple<UInstancedStaticMeshComponent*, TArray<FTransform>>>> Tasks;
 		FScopedSlowTask PrototypePathsSlowTask(
 			(float)PrototypePaths.size(),
 			LOCTEXT("GeomPointCreateComponents", "Creating HierarchicalInstancedStaticMeshComponents for point instancers")
@@ -374,19 +374,22 @@ USceneComponent* FUsdGeomPointInstancerTranslator::CreateComponents()
 				}
 			}
 
-			using UHISMComponent = UHierarchicalInstancedStaticMeshComponent;
+			UClass* ComponentClass = Context->bAllowInterpretingLODs ? UHierarchicalInstancedStaticMeshComponent::StaticClass()
+																	 : UInstancedStaticMeshComponent::StaticClass();
 
-			FUsdGeomXformableTranslator XformableTranslator{UHISMComponent::StaticClass(), Context, UE::FUsdTyped(PrototypeUsdPrim)};
+			FUsdGeomXformableTranslator XformableTranslator{ComponentClass, Context, UE::FUsdTyped(PrototypeUsdPrim)};
 
 			const bool bNeedsActor = false;
-			UHISMComponent* HISMComponent = Cast<UHISMComponent>(XformableTranslator.CreateComponentsEx({UHISMComponent::StaticClass()}, bNeedsActor)
+			UInstancedStaticMeshComponent* ISMComponent = Cast<UInstancedStaticMeshComponent>(
+				XformableTranslator.CreateComponentsEx({ComponentClass}, bNeedsActor)
 			);
-			if (!HISMComponent)
+
+			if (!ISMComponent)
 			{
 				UE_LOG(
 					LogUsd,
 					Warning,
-					TEXT("Failed to generate HISM component for prototype '%s' for PointInstancer '%s'"),
+					TEXT("Failed to generate ISM/HISM component for prototype '%s' for PointInstancer '%s'"),
 					*PrototypePathStr,
 					*PrimPath.GetString()
 				);
@@ -407,7 +410,7 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 		return;
 	}
 
-	// Do this first as we can use it's resulting HiddenInGame value to propagate visibility to the HISM components
+	// Do this first as we can use it's resulting HiddenInGame value to propagate visibility to the ISM components
 	Super::UpdateComponents(PointInstancerRootComponent);
 
 	// We always spawn exactly an USceneComponent for the "parent" component of the point instancer, so early out if
@@ -433,18 +436,18 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 			return;
 		}
 
-		// Lets pretend ParentComponent is pointing to the parent USceneComponent while we create the child HISMs, so they get
+		// Lets pretend ParentComponent is pointing to the parent USceneComponent while we create the child ISMs, so they get
 		// automatically attached to it as children
 		TGuardValue<USceneComponent*> ParentComponentGuard{Context->ParentComponent, PointInstancerRootComponent};
 
 		const TArray<TObjectPtr<USceneComponent>>& AttachedChildren = PointInstancerRootComponent->GetAttachChildren();
-		TArray<UHierarchicalInstancedStaticMeshComponent*> AttachedHISMs;
-		AttachedHISMs.Reserve(AttachedChildren.Num());
+		TArray<UInstancedStaticMeshComponent*> AttachedISMs;
+		AttachedISMs.Reserve(AttachedChildren.Num());
 		for (const TObjectPtr<USceneComponent>& AttachedChild : AttachedChildren)
 		{
-			if (UHierarchicalInstancedStaticMeshComponent* HISM = Cast<UHierarchicalInstancedStaticMeshComponent>(AttachedChild))
+			if (UInstancedStaticMeshComponent* ISM = Cast<UInstancedStaticMeshComponent>(AttachedChild))
 			{
-				AttachedHISMs.Add(HISM);
+				AttachedISMs.Add(ISM);
 			}
 		}
 
@@ -467,7 +470,7 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 			}
 		}
 
-		TArray<TFuture<TTuple<UHierarchicalInstancedStaticMeshComponent*, TArray<FTransform>>>> Tasks;
+		TArray<TFuture<TTuple<UInstancedStaticMeshComponent*, TArray<FTransform>>>> Tasks;
 		size_t NumPrototypePaths = PrototypePaths.Get().size();
 		FScopedSlowTask PrototypePathsSlowTask(
 			(float)NumPrototypePaths,
@@ -492,21 +495,21 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 				continue;
 			}
 
-			UHierarchicalInstancedStaticMeshComponent* HISMComponent = nullptr;
+			UInstancedStaticMeshComponent* ISMComponent = nullptr;
 
 			// The user could have just manually deleted the component, so we must check
-			if (!AttachedHISMs.IsValidIndex(PrototypeIndex))
+			if (!AttachedISMs.IsValidIndex(PrototypeIndex))
 			{
 				UE_LOG(
 					LogUsd,
 					Warning,
-					TEXT("Failed to find corresponding HISM component for prototype '%s' of PointInstancer '%s'. Cancelling component update"),
+					TEXT("Failed to find corresponding ISM/HISM component for prototype '%s' of PointInstancer '%s'. Cancelling component update"),
 					*UsdToUnreal::ConvertPath(PrototypePath),
 					*PrimPath.GetString()
 				);
 				break;
 			}
-			HISMComponent = AttachedHISMs[PrototypeIndex];
+			ISMComponent = AttachedISMs[PrototypeIndex];
 
 			// If our prototype was a LOD mesh we will have used the path of one of the actual LOD meshes to start the FGeomMeshCreateAssetsTaskChain,
 			// so we have to look for our resulting mesh with the same path
@@ -532,19 +535,19 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 			{
 				StaticMesh = Iter->second;
 			}
-			UsdGeomPointInstancerTranslatorImpl::SetStaticMesh(StaticMesh, *HISMComponent);
+			UsdGeomPointInstancerTranslatorImpl::SetStaticMesh(StaticMesh, *ISMComponent);
 
 			// Evaluating point instancer can take a long time and is thread-safe. Move to async task while we work on something else.
 			pxr::UsdTimeCode TimeCode{Context->Time};
 			FUsdStageInfo StageInfo{Prim.GetStage()};
 			Tasks.Emplace(Async(
 				EAsyncExecution::ThreadPool,
-				[TimeCode, StageInfo, PointInstancer, PrototypeIndex, HISMComponent]()
+				[TimeCode, StageInfo, PointInstancer, PrototypeIndex, ISMComponent]()
 				{
 					TArray<FTransform> InstanceTransforms;
 					UsdUtils::GetPointInstancerTransforms(StageInfo, PointInstancer, PrototypeIndex, TimeCode, InstanceTransforms);
 
-					return MakeTuple(HISMComponent, MoveTemp(InstanceTransforms));
+					return MakeTuple(ISMComponent, MoveTemp(InstanceTransforms));
 				}
 			));
 
@@ -560,7 +563,7 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 				MeshTranslationImpl::SetMaterialOverrides(
 					PrototypeUsdPrim.Get(),
 					ExistingAssignments,
-					*HISMComponent,
+					*ISMComponent,
 					*Context->UsdAssetCache,
 					*Context->UsdInfoCache,
 					*Context->PrimLinkCache,
@@ -573,11 +576,11 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 				);
 			}
 
-			// Handle visibility for the HISM component
+			// Handle visibility for the ISM component
 			//
 			// We will in general no longer put the visibility of the prototype itself baked into the mesh, so we
-			// must add it to the HISM component. These HISM components sort of correspond to both the PointInstancer prim
-			// and a particular prototype at the same time (kinda), so here we'll hide the HISM if either the PointInstancer or the
+			// must add it to the ISM component. These ISM components sort of correspond to both the PointInstancer prim
+			// and a particular prototype at the same time (kinda), so here we'll hide the ISM if either the PointInstancer or the
 			// prototype are hidden, as if they were parent/child prims
 			bool bIsVisible = !PointInstancerRootComponent->bHiddenInGame;
 			if (pxr::UsdGeomImageable PrototypeImageable = pxr::UsdGeomImageable{PrototypeUsdPrim.Get()})
@@ -589,13 +592,13 @@ void FUsdGeomPointInstancerTranslator::UpdateComponents(USceneComponent* PointIn
 					bIsVisible = false;
 				}
 			}
-			HISMComponent->SetHiddenInGame(!bIsVisible);
+			ISMComponent->SetHiddenInGame(!bIsVisible);
 		}
 
 		// Wait on and assign results of the point instancer.
 		for (auto& Future : Tasks)
 		{
-			TTuple<UHierarchicalInstancedStaticMeshComponent*, TArray<FTransform>> Result{Future.Get()};
+			TTuple<UInstancedStaticMeshComponent*, TArray<FTransform>> Result{Future.Get()};
 			UsdGeomPointInstancerTranslatorImpl::ApplyPointInstanceTransforms(Result.Key, Result.Value);
 		}
 	}

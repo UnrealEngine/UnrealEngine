@@ -555,15 +555,15 @@ namespace UnrealIdentifiers
 	// The character used to separate property namespaces (usually just ':')
 	extern UNREALUSDWRAPPER_API FString UsdNamespaceDelimiter;
 
-	extern UNREALUSDWRAPPER_API const FName UniversalRenderContext; // Likely the empty string
+	extern UNREALUSDWRAPPER_API const FName UniversalRenderContext;	   // Likely the empty string
 	extern UNREALUSDWRAPPER_API const FName UnrealRenderContext;
 	extern UNREALUSDWRAPPER_API const FName MaterialXRenderContext;
 	extern UNREALUSDWRAPPER_API const FName MdlRenderContext;
 
-	extern UNREALUSDWRAPPER_API const FString UniversalRenderContextDisplayString; // "universal"
+	extern UNREALUSDWRAPPER_API const FString UniversalRenderContextDisplayString;	  // "universal"
 
 	// This marks a generated scene component as corresponding to a PointInstancer prim.
-	// It is mainly used to let us know to cleanup any HISM child component whenever we're cleaning up the scene component
+	// It is mainly used to let us know to cleanup any ISM/HISM child component whenever we're cleaning up the scene component
 	extern UNREALUSDWRAPPER_API const FName PointInstancerTag;
 
 }	 // namespace UnrealIdentifiers

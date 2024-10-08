@@ -19,6 +19,7 @@ class ALandscapeProxy;
 class UAudioComponent;
 class UCineCameraComponent;
 class UDirectionalLightComponent;
+class UInstancedStaticMeshComponent;
 class UHierarchicalInstancedStaticMeshComponent;
 class ULevelExporterUSDOptions;
 class ULightComponentBase;
@@ -129,6 +130,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
 	bool ConvertSceneComponent(const USceneComponent* Component, const FString& PrimPath);
+
+	UFUNCTION(BlueprintCallable, Category = "Component conversion")
+	bool ConvertIsmComponent(const UInstancedStaticMeshComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);
 
 	UFUNCTION(BlueprintCallable, Category = "Component conversion")
 	bool ConvertHismComponent(const UHierarchicalInstancedStaticMeshComponent* Component, const FString& PrimPath, float TimeCode = 3.402823466e+38F);

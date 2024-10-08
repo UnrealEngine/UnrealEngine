@@ -2106,8 +2106,8 @@ UUsdPrimTwin* AUsdStageActor::ExpandPrim(
 
 					for (const TObjectPtr<USceneComponent>& Child : TwinSceneComponent->GetAttachChildren())
 					{
-						UHierarchicalInstancedStaticMeshComponent* HISMComponent = Cast<UHierarchicalInstancedStaticMeshComponent>(Child.Get());
-						ObjectsToWatch.Remove(HISMComponent);
+						UInstancedStaticMeshComponent* ISMComponent = Cast<UInstancedStaticMeshComponent>(Child.Get());
+						ObjectsToWatch.Remove(ISMComponent);
 					}
 				}
 				SchemaTranslator->UpdateComponents(TwinSceneComponent);
@@ -2202,19 +2202,19 @@ UUsdPrimTwin* AUsdStageActor::ExpandPrim(
 			const TArray<TObjectPtr<USceneComponent>>& ChildComponents = TwinSceneComponent->GetAttachChildren();
 			for (const TObjectPtr<USceneComponent>& Child : ChildComponents)
 			{
-				UHierarchicalInstancedStaticMeshComponent* HISMComponent = Cast<UHierarchicalInstancedStaticMeshComponent>(Child.Get());
-				if (!HISMComponent)
+				UInstancedStaticMeshComponent* ISMComponent = Cast<UInstancedStaticMeshComponent>(Child.Get());
+				if (!ISMComponent)
 				{
 					continue;
 				}
 
-				UStaticMesh* HISMMesh = HISMComponent->GetStaticMesh();
-				if (!HISMMesh)
+				UStaticMesh* ISMMesh = ISMComponent->GetStaticMesh();
+				if (!ISMMesh)
 				{
 					continue;
 				}
 
-				UUsdAssetUserData* UserData = UsdUnreal::ObjectUtils::GetAssetUserData(HISMMesh);
+				UUsdAssetUserData* UserData = UsdUnreal::ObjectUtils::GetAssetUserData(ISMMesh);
 				if (!UserData)
 				{
 					continue;
@@ -2224,7 +2224,7 @@ UUsdPrimTwin* AUsdStageActor::ExpandPrim(
 				{
 					if (PrototypePaths.Contains(Path))
 					{
-						ObjectsToWatch.Add(HISMComponent, Path);
+						ObjectsToWatch.Add(ISMComponent, Path);
 					}
 				}
 			}
@@ -4581,7 +4581,7 @@ void AUsdStageActor::OnObjectPropertyChanged(UObject* ObjectBeingModified, FProp
 
 	FString PrimPath = ObjectsToWatch[ComponentBeingModified];
 
-	// Not all of our spawned components will have prim twins (e.g. HISM components for PointInstancers)
+	// Not all of our spawned components will have prim twins (e.g. ISM components for PointInstancers)
 	USceneComponent* PrimSceneComponent = Cast<USceneComponent>(ComponentBeingModified);
 	UUsdPrimTwin* UsdPrimTwin = GetRootPrimTwin()->Find(PrimPath);
 	if (UsdPrimTwin)

@@ -249,7 +249,12 @@ bool UUsdConversionBlueprintContext::ConvertDrawModeComponent(const UUsdDrawMode
 #endif	  // USE_USD_SDK
 }
 
-bool UUsdConversionBlueprintContext::ConvertAudioComponent(const UAudioComponent* Component, const FString& PrimPath, float TimeCode, bool bFilePathOnly)
+bool UUsdConversionBlueprintContext::ConvertAudioComponent(
+	const UAudioComponent* Component,
+	const FString& PrimPath,
+	float TimeCode,
+	bool bFilePathOnly
+)
 {
 #if USE_USD_SDK
 	UE::FUsdPrim Prim = UnrealToUsdImpl::GetPrim(Stage, PrimPath);
@@ -274,6 +279,21 @@ bool UUsdConversionBlueprintContext::ConvertSceneComponent(const USceneComponent
 	}
 
 	return UnrealToUsd::ConvertSceneComponent(Stage, Component, Prim);
+#else
+	return false;
+#endif	  // USE_USD_SDK
+}
+
+bool UUsdConversionBlueprintContext::ConvertIsmComponent(const UInstancedStaticMeshComponent* Component, const FString& PrimPath, float TimeCode)
+{
+#if USE_USD_SDK
+	UE::FUsdPrim Prim = UnrealToUsdImpl::GetPrim(Stage, PrimPath);
+	if (!Prim || !Component)
+	{
+		return false;
+	}
+
+	return UnrealToUsd::ConvertInstancedStaticMeshComponent(Component, Prim, TimeCode == FLT_MAX ? UsdUtils::GetDefaultTimeCode() : TimeCode);
 #else
 	return false;
 #endif	  // USE_USD_SDK

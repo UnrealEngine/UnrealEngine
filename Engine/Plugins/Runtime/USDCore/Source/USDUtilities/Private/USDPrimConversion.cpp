@@ -3283,12 +3283,17 @@ bool UnrealToUsd::ConvertHierarchicalInstancedStaticMeshComponent(
 	double TimeCode
 )
 {
+	return ConvertInstancedStaticMeshComponent(HISMComponent, UsdPrim, TimeCode);
+}
+
+bool UnrealToUsd::ConvertInstancedStaticMeshComponent(const UInstancedStaticMeshComponent* ISMComponent, pxr::UsdPrim& UsdPrim, double TimeCode)
+{
 	using namespace pxr;
 
 	FScopedUsdAllocs Allocs;
 
 	UsdGeomPointInstancer PointInstancer{UsdPrim};
-	if (!PointInstancer || !HISMComponent)
+	if (!PointInstancer || !ISMComponent)
 	{
 		return false;
 	}
@@ -3301,13 +3306,13 @@ bool UnrealToUsd::ConvertHierarchicalInstancedStaticMeshComponent(
 	VtArray<GfQuath> Orientations;
 	VtArray<GfVec3f> Scales;
 
-	const int32 NumInstances = HISMComponent->GetInstanceCount();
+	const int32 NumInstances = ISMComponent->GetInstanceCount();
 	ProtoIndices.reserve(ProtoIndices.size() + NumInstances);
 	Positions.reserve(Positions.size() + NumInstances);
 	Orientations.reserve(Orientations.size() + NumInstances);
 	Scales.reserve(Scales.size() + NumInstances);
 
-	for (const FInstancedStaticMeshInstanceData& InstanceData : HISMComponent->PerInstanceSMData)
+	for (const FInstancedStaticMeshInstanceData& InstanceData : ISMComponent->PerInstanceSMData)
 	{
 		// Convert axes
 		FTransform UETransform{InstanceData.Transform};
@@ -3324,7 +3329,7 @@ bool UnrealToUsd::ConvertHierarchicalInstancedStaticMeshComponent(
 			Translation *= (UEMetersPerUnit / StageInfo.MetersPerUnit);
 		}
 
-		ProtoIndices.push_back(0);	  // We will always export a single prototype per PointInstancer, since HISM components handle only 1 mesh at a
+		ProtoIndices.push_back(0);	  // We will always export a single prototype per PointInstancer, since ISM components handle only 1 mesh at a
 									  // time
 		Positions.push_back(GfVec3f(Translation.X, Translation.Y, Translation.Z));
 		Orientations.push_back(GfQuath(Rotation.W, Rotation.X, Rotation.Y, Rotation.Z));

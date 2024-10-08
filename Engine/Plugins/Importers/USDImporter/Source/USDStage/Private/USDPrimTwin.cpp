@@ -106,8 +106,8 @@ void UUsdPrimTwin::Clear()
 			AttachChild->Modify();
 		}
 
-		// When we translate point instancers we secretly add more HISM components for each prototype.
-		// If we're destroying the scene component for the PointInstancer, we should destroy the HISMs too.
+		// When we translate point instancers we secretly add more ISM components for each prototype.
+		// If we're destroying the scene component for the PointInstancer, we should destroy the ISMs too.
 		if (SceneComponent->ComponentTags.Contains(UnrealIdentifiers::PointInstancerTag))
 		{
 			// Copy the array here as DestroyComponent will change the container directly

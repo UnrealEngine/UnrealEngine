@@ -584,7 +584,7 @@ USceneComponent* FUsdGeomXformableTranslator::CreateComponentsEx(TOptional<TSubc
 		if (!GEnableCollision)
 		{
 			// In most cases this will have no benefit memory-wise, as regular UStaticMeshComponents build their physics meshes anyway
-			// when registering, regardless of these. HISM components will *not* build them though, so disabling the cvar may lead
+			// when registering, regardless of these. ISM components will *not* build them though, so disabling the cvar may lead
 			// to some memory savings
 			if (UPrimitiveComponent* PrimComp = Cast<UPrimitiveComponent>(SceneComponent))
 			{
