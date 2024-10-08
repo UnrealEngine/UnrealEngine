@@ -1650,29 +1650,47 @@ namespace
 	}
 
 #endif // !SYS_getrandom
+
+	void CreateGuidImpl(FGuid& Result)
+	{
+		int BytesRead = SysGetRandom(&Result, sizeof(Result));
+
+		if (BytesRead == sizeof(Result))
+		{
+			// https://tools.ietf.org/html/rfc4122#section-4.4
+			// https://en.wikipedia.org/wiki/Universally_unique_identifier
+			//
+			// The 4 bits of digit M indicate the UUID version, and the 1–3
+			//   most significant bits of digit N indicate the UUID variant.
+			// xxxxxxxx-xxxx-Mxxx-Nxxx-xxxxxxxxxxxx
+			Result[1] = (Result[1] & 0xffff0fff) | 0x00004000; // version 4
+			Result[2] = (Result[2] & 0x3fffffff) | 0x80000000; // variant 1
+		}
+		else
+		{
+			// Fall back to generic CreateGuid
+			FGenericPlatformMisc::CreateGuid(Result);
+		}
+	}
 }
 
 // If we fail to create a Guid with urandom fallback to the generic platform.
 // This maybe need to be tweaked for Servers and hard fail here
-UE_AUTORTFM_ALWAYS_OPEN void FUnixPlatformMisc::CreateGuid(FGuid& Result)
+void FUnixPlatformMisc::CreateGuid(FGuid& Result)
 {
-	int BytesRead = SysGetRandom(&Result, sizeof(Result));
-
-	if (BytesRead == sizeof(Result))
+	if (AutoRTFM::IsTransactional())
 	{
-		// https://tools.ietf.org/html/rfc4122#section-4.4
-		// https://en.wikipedia.org/wiki/Universally_unique_identifier
-		//
-		// The 4 bits of digit M indicate the UUID version, and the 1–3
-		//   most significant bits of digit N indicate the UUID variant.
-		// xxxxxxxx-xxxx-Mxxx-Nxxx-xxxxxxxxxxxx
-		Result[1] = (Result[1] & 0xffff0fff) | 0x00004000; // version 4
-		Result[2] = (Result[2] & 0x3fffffff) | 0x80000000; // variant 1
+		// Memory validation disabled as this is hot code.
+		Result = AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([]
+		{
+			FGuid Guid;
+			CreateGuidImpl(Guid);
+			return Guid;
+		});
 	}
 	else
 	{
-		// Fall back to generic CreateGuid
-		FGenericPlatformMisc::CreateGuid(Result);
+		CreateGuidImpl(Result);
 	}
 }
 

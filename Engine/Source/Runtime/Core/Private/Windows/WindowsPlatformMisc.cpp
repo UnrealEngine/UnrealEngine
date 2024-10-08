@@ -1415,9 +1415,22 @@ const TCHAR* FWindowsPlatformMisc::GetSystemErrorMessage(TCHAR* OutBuffer, int32
 	return OutBuffer;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformMisc::CreateGuid(FGuid& Result)
+void FWindowsPlatformMisc::CreateGuid(FGuid& Result)
 {
-	verify( CoCreateGuid( (GUID*)&Result )==S_OK );
+	if (AutoRTFM::IsTransactional())
+	{
+		// Memory validation disabled as this is hot code.
+		Result = AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([]
+		{
+			FGuid Guid;
+			verify( CoCreateGuid( (GUID*)&Guid )==S_OK );
+			return Guid;
+		});
+	}
+	else
+	{
+		verify( CoCreateGuid( (GUID*)&Result )==S_OK );
+	}
 }
 
 class FWindowsDialog

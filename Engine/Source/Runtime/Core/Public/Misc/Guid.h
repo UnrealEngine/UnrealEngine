@@ -263,6 +263,13 @@ public:
 		return true;
 	}
 
+	// Allows a FGuid to be returned from AutoRTFM::Open().
+	// See AutoRTFM::Open().
+	static inline void AutoRTFMAssignFromOpenToClosed(FGuid& Closed, FGuid Open)
+	{
+		Closed = Open;
+	}
+
 public:
 
 	/**

@@ -53,7 +53,6 @@ private:
 	std::vector<FString> Warnings;
 };
 
-
 // A helper class that temporarily changes the memory validation level for the lifetime of the
 // object, restoring the original level on destruction.
 class ScopedMemoryValidationLevel
@@ -89,5 +88,32 @@ private:
 static constexpr const TCHAR* kMemoryModifiedWarning =
     TEXT("Memory modified in a transaction was also modified in an call to AutoRTFM::Open(). ")
     TEXT("This may lead to memory corruption if the transaction is aborted.");
+
+// A helper class that temporarily changes the 'EnsureOnAbortByLanguage' setting
+// for the lifetime of the object, restoring the original setting on destruction.
+class ScopedEnsureOnAbortByLanguage
+{
+public:
+	ScopedEnsureOnAbortByLanguage(bool NewValue)
+		: PrevValue(AutoRTFM::ForTheRuntime::IsEnsureOnAbortByLanguageEnabled())
+	{
+		AutoRTFM::ForTheRuntime::SetEnsureOnAbortByLanguage(NewValue);
+	}
+
+	~ScopedEnsureOnAbortByLanguage()
+	{
+		AutoRTFM::ForTheRuntime::SetEnsureOnAbortByLanguage(PrevValue);
+	}
+private:
+	ScopedEnsureOnAbortByLanguage(const ScopedEnsureOnAbortByLanguage&) = delete;
+	ScopedEnsureOnAbortByLanguage& operator = (const ScopedEnsureOnAbortByLanguage&) = delete;
+
+	const bool PrevValue;
+};
+
+#define AUTORTFM_SCOPED_SET_ENSURE_ON_ABORT_BY_LANGUAGE(VALUE) \
+	AutoRTFMTestUtils::ScopedEnsureOnAbortByLanguage ScopedSetEnsureOnAbortByLanguage \
+		{VALUE}; \
+	static_assert(true) /* require semicolon */
 
 }
