@@ -155,7 +155,7 @@ private:
 	TArray<FLabelToChannels> LabelToChannels;
 };
 
-static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database, 
+static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database, TConstArrayView<float> DynamicWeightsSqrt,
 	TArray<TSharedRef<FDebuggerDatabaseRowData>>& UnfilteredDatabaseRows, TSharedRef<FDebuggerDatabaseSharedData> SharedData,
 	int32 DbPoseIdx, EPoseCandidateFlags PoseCandidateFlags, TConstArrayView<uint32> PoseToPCAValuesVectorIndexes, const FPoseSearchCost& Cost = FPoseSearchCost())
 {
@@ -181,7 +181,7 @@ static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database,
 		const bool bIsQueryVectorValid = SharedData->QueryVector.Num() == PoseValues.Num();
 		const TConstArrayView<float> QueryVector = bIsQueryVectorValid ? TConstArrayView<float>(SharedData->QueryVector) : TConstArrayView<float>(PoseValues);
 
-		CompareFeatureVectors(PoseValues, QueryVector, SearchIndex.WeightsSqrt, Row->CostVector);
+		CompareFeatureVectors(PoseValues, QueryVector, DynamicWeightsSqrt, Row->CostVector);
 
 		if (Cost.IsValid())
 		{
@@ -197,11 +197,11 @@ static void AddUnfilteredDatabaseRow(const UPoseSearchDatabase* Database,
 		// is PoseValues padded at 16 bytes (and 16 bytes aligned by construction)?
 		else if (PoseValues.Num() % 4 == 0)
 		{
-			Row->PoseCost = SearchIndex.CompareAlignedPoses(DbPoseIdx, 0.f, PoseValues, QueryVector);
+			Row->PoseCost = SearchIndex.CompareAlignedPoses(DbPoseIdx, 0.f, PoseValues, QueryVector, DynamicWeightsSqrt);
 		}
 		else
 		{
-			Row->PoseCost = SearchIndex.ComparePoses(DbPoseIdx, 0.f, PoseValues, QueryVector);
+			Row->PoseCost = SearchIndex.ComparePoses(DbPoseIdx, 0.f, PoseValues, QueryVector, DynamicWeightsSqrt);
 		}
 
 		if (!SharedData->PCAQueryVector.IsEmpty())
@@ -254,6 +254,7 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 
 	bool bAddPCACost = false;
 	TArray<uint32> PoseToPCAValuesVectorIndexes;
+	TAlignedArray<float> DynamicWeightsSqrtBuffer;
 	for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : State.DatabaseEntries)
 	{
 		const UPoseSearchDatabase* Database = FTraceMotionMatchingStateMessage::GetObjectFromId<UPoseSearchDatabase>(DbEntry.DatabaseId);
@@ -273,13 +274,16 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 			if (Database->PoseSearchMode == EPoseSearchMode::PCAKDTree && DbEntry.QueryVector.Num() == Database->Schema->SchemaCardinality)
 			{
 				SharedData->PCAQueryVector.SetNumZeroed(Database->GetNumberOfPrincipalComponents());
-				Database->GetSearchIndex().PCAProject(DbEntry.QueryVector, SharedData->PCAQueryVector);
+				SearchIndex.PCAProject(DbEntry.QueryVector, SharedData->PCAQueryVector);
 				bAddPCACost = true;
 			}
 
+			DynamicWeightsSqrtBuffer.SetNumUninitialized(SearchIndex.WeightsSqrt.Num());
+			TConstArrayView<float> DynamicWeightsSqrt = Database->CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+
 			for (const FTraceMotionMatchingStatePoseEntry& PoseEntry : DbEntry.PoseEntries)
 			{
-				AddUnfilteredDatabaseRow(Database, UnfilteredDatabaseRows, SharedData, PoseEntry.DbPoseIdx, PoseEntry.PoseCandidateFlags, PoseToPCAValuesVectorIndexes, PoseEntry.Cost);
+				AddUnfilteredDatabaseRow(Database, DynamicWeightsSqrt, UnfilteredDatabaseRows, SharedData, PoseEntry.DbPoseIdx, PoseEntry.PoseCandidateFlags, PoseToPCAValuesVectorIndexes, PoseEntry.Cost);
 			}
 
 			if (bShowAllPoses)
@@ -303,7 +307,7 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 					{
 						if (!PoseEntriesIdx.Find(DbPoseIdx))
 						{
-							AddUnfilteredDatabaseRow(Database, UnfilteredDatabaseRows, SharedData, DbPoseIdx, EPoseCandidateFlags::DiscardedBy_Search, PoseToPCAValuesVectorIndexes);
+							AddUnfilteredDatabaseRow(Database, DynamicWeightsSqrt, UnfilteredDatabaseRows, SharedData, DbPoseIdx, EPoseCandidateFlags::DiscardedBy_Search, PoseToPCAValuesVectorIndexes);
 						}
 					}
 				}

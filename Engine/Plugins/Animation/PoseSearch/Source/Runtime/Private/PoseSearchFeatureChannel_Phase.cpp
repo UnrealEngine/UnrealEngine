@@ -360,29 +360,32 @@ void UPoseSearchFeatureChannel_Phase::DebugDraw(const UE::PoseSearch::FDebugDraw
 	using namespace UE::PoseSearch;
 
 	static float ScaleFactor = 1.f;
+	static int32 Segments = 32;
 
-	FColor Color;
+	if (DrawParams.IsAnyWeightRelevant(this))
+	{
+		FColor Color;
 #if WITH_EDITORONLY_DATA
-	Color = DebugColor.ToFColor(true);
+		Color = DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-	Color = FLinearColor::Yellow.ToFColor(true);
+		Color = FLinearColor::Yellow.ToFColor(true);
 #endif // WITH_EDITORONLY_DATA
 
-	const FVector2D Phase = FFeatureVectorHelper::DecodeVector2D(PoseVector, ChannelDataOffset);
-	const FVector BonePos = DrawParams.ExtractPosition(PoseVector, 0.f, SchemaBoneIdx, SampleRole);
+		const FVector2D Phase = FFeatureVectorHelper::DecodeVector2D(PoseVector, ChannelDataOffset);
+		const FVector BonePos = DrawParams.ExtractPosition(PoseVector, 0.f, SchemaBoneIdx, SampleRole);
 
-	const FTransform RootBoneTransform = DrawParams.GetRootBoneTransform(SampleRole);
-	const FVector TransformXAxisVector = RootBoneTransform.TransformVector(FVector::XAxisVector);
-	const FVector TransformYAxisVector = RootBoneTransform.TransformVector(FVector::YAxisVector);
-	const FVector TransformZAxisVector = RootBoneTransform.TransformVector(FVector::ZAxisVector);
+		const FTransform RootBoneTransform = DrawParams.GetRootBoneTransform(SampleRole);
+		const FVector TransformXAxisVector = RootBoneTransform.TransformVector(FVector::XAxisVector);
+		const FVector TransformYAxisVector = RootBoneTransform.TransformVector(FVector::YAxisVector);
+		const FVector TransformZAxisVector = RootBoneTransform.TransformVector(FVector::ZAxisVector);
 
-	const FVector PhaseVector = (TransformZAxisVector * Phase.X + TransformYAxisVector * Phase.Y) * ScaleFactor;
-	DrawParams.DrawLine(BonePos, BonePos + PhaseVector, Color);
+		const FVector PhaseVector = (TransformZAxisVector * Phase.X + TransformYAxisVector * Phase.Y) * ScaleFactor;
+		DrawParams.DrawLine(BonePos, BonePos + PhaseVector, Color);
 
-	static int32 Segments = 32;
-	FMatrix CircleTransform;
-	CircleTransform.SetAxes(&TransformXAxisVector, &TransformYAxisVector, &TransformZAxisVector, &BonePos);
-	DrawParams.DrawCircle(CircleTransform, PhaseVector.Length(), Segments, Color);
+		FMatrix CircleTransform;
+		CircleTransform.SetAxes(&TransformXAxisVector, &TransformYAxisVector, &TransformZAxisVector, &BonePos);
+		DrawParams.DrawCircle(CircleTransform, PhaseVector.Length(), Segments, Color);
+	}
 }
 #endif // ENABLE_DRAW_DEBUG
 

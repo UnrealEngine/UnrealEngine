@@ -124,35 +124,38 @@ void UPoseSearchFeatureChannel_FilterCrashingLegs::DebugDraw(const UE::PoseSearc
 {
 	using namespace UE::PoseSearch;
 
-	const float CrashingLegsValue = FFeatureVectorHelper::DecodeFloat(PoseVector, ChannelDataOffset);
-
-	const FVector LeftThighPosition = DrawParams.ExtractPosition(PoseVector, 0.f, LeftThighIdx, SampleRole);
-	const FVector RightThighPosition = DrawParams.ExtractPosition(PoseVector, 0.f, RightThighIdx, SampleRole);
-	const FVector LeftFootPosition = DrawParams.ExtractPosition(PoseVector, 0.f, LeftFootIdx, SampleRole);
-	const FVector RightFootPosition = DrawParams.ExtractPosition(PoseVector, 0.f, RightFootIdx, SampleRole);
-
-	const float FeetDistance = (RightFootPosition - LeftFootPosition).Length();
-
-	FVector ThighsSide;
-	FVector ThighsForward;
-	ComputeThighsSideAndForward(RightThighPosition, LeftThighPosition, ThighsSide, ThighsForward);
-	const FVector CrossingLegsVector = (FMath::Cos(CrashingLegsValue * UE_PI) * ThighsSide + FMath::Sin(CrashingLegsValue * UE_PI) * ThighsForward) * FeetDistance;
-
-	auto LerpColor = [](FColor A, FColor B, float T) -> FColor
+	if (DrawParams.IsAnyWeightRelevant(this))
 	{
-		return FColor(
-			FMath::RoundToInt(float(A.R) * (1.f - T) + float(B.R) * T),
-			FMath::RoundToInt(float(A.G) * (1.f - T) + float(B.G) * T),
-			FMath::RoundToInt(float(A.B) * (1.f - T) + float(B.B) * T),
-			FMath::RoundToInt(float(A.A) * (1.f - T) + float(B.A) * T));
-	};
+		const float CrashingLegsValue = FFeatureVectorHelper::DecodeFloat(PoseVector, ChannelDataOffset);
 
-	// when CrossingLegsValue is greater than .5 or lesser than -.5 we draw in Red or Orange
-	const float LerpValue = FMath::Min(CrashingLegsValue * 2.f, 1.f);
-	const FColor Color = LerpValue >= 0.f ? LerpColor(FColor::Green, FColor::Red, LerpValue) : LerpColor(FColor::Green, FColor::Orange, -LerpValue);
+		const FVector LeftThighPosition = DrawParams.ExtractPosition(PoseVector, 0.f, LeftThighIdx, SampleRole);
+		const FVector RightThighPosition = DrawParams.ExtractPosition(PoseVector, 0.f, RightThighIdx, SampleRole);
+		const FVector LeftFootPosition = DrawParams.ExtractPosition(PoseVector, 0.f, LeftFootIdx, SampleRole);
+		const FVector RightFootPosition = DrawParams.ExtractPosition(PoseVector, 0.f, RightFootIdx, SampleRole);
 
-	DrawParams.DrawLine(LeftFootPosition, LeftFootPosition + CrossingLegsVector, Color);
-	DrawParams.DrawLine(RightFootPosition, RightFootPosition - CrossingLegsVector, Color);
+		const float FeetDistance = (RightFootPosition - LeftFootPosition).Length();
+
+		FVector ThighsSide;
+		FVector ThighsForward;
+		ComputeThighsSideAndForward(RightThighPosition, LeftThighPosition, ThighsSide, ThighsForward);
+		const FVector CrossingLegsVector = (FMath::Cos(CrashingLegsValue * UE_PI) * ThighsSide + FMath::Sin(CrashingLegsValue * UE_PI) * ThighsForward) * FeetDistance;
+
+		auto LerpColor = [](FColor A, FColor B, float T) -> FColor
+			{
+				return FColor(
+					FMath::RoundToInt(float(A.R) * (1.f - T) + float(B.R) * T),
+					FMath::RoundToInt(float(A.G) * (1.f - T) + float(B.G) * T),
+					FMath::RoundToInt(float(A.B) * (1.f - T) + float(B.B) * T),
+					FMath::RoundToInt(float(A.A) * (1.f - T) + float(B.A) * T));
+			};
+
+		// when CrossingLegsValue is greater than .5 or lesser than -.5 we draw in Red or Orange
+		const float LerpValue = FMath::Min(CrashingLegsValue * 2.f, 1.f);
+		const FColor Color = LerpValue >= 0.f ? LerpColor(FColor::Green, FColor::Red, LerpValue) : LerpColor(FColor::Green, FColor::Orange, -LerpValue);
+
+		DrawParams.DrawLine(LeftFootPosition, LeftFootPosition + CrossingLegsVector, Color);
+		DrawParams.DrawLine(RightFootPosition, RightFootPosition - CrossingLegsVector, Color);
+	}
 }
 #endif // ENABLE_DRAW_DEBUG
 

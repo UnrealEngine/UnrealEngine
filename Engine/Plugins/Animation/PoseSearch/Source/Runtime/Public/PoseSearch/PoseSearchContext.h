@@ -19,14 +19,16 @@ namespace UE::PoseSearch
 struct FPoseIndicesHistory;
 struct IPoseHistory;
 
-enum class EDebugDrawFlags : uint32
+enum class UE_DEPRECATED(5.6, "EDebugDrawFlags is no longer used") EDebugDrawFlags : uint32
 {
 	None = 0,
 
 	// used to differenciate channels debug drawing of the query
 	DrawQuery = 1 << 0,
 };
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ENUM_CLASS_FLAGS(EDebugDrawFlags);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 enum class EPoseCandidateFlags : uint32
 {
@@ -53,11 +55,13 @@ ENUM_CLASS_FLAGS(EPoseCandidateFlags);
 #if ENABLE_DRAW_DEBUG
 struct POSESEARCH_API FDebugDrawParams
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(5.6, "Use other FDebugDrawParams signatures instead")
 	FDebugDrawParams(TArrayView<FAnimInstanceProxy*> InAnimInstanceProxies, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
 	UE_DEPRECATED(5.6, "Use other FDebugDrawParams signatures instead")
 	FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMeshes, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
-	FDebugDrawParams(TConstArrayView<const UObject*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	FDebugDrawParams(TConstArrayView<const UObject*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
 	
 	const FSearchIndex* GetSearchIndex() const;
 	const UPoseSearchSchema* GetSchema() const;
@@ -75,6 +79,8 @@ struct POSESEARCH_API FDebugDrawParams
 	void DrawFeatureVector(TConstArrayView<float> PoseVector);
 	void DrawFeatureVector(int32 PoseIdx);
 
+	bool IsAnyWeightRelevant(const UPoseSearchFeatureChannel* Channel) const;
+
 private:
 	bool CanDraw() const;
 
@@ -86,7 +92,8 @@ private:
 	const FRoleToIndex& RoleToIndex;
 
 	const UPoseSearchDatabase* Database = nullptr;
-	EDebugDrawFlags Flags = EDebugDrawFlags::None;
+	TAlignedArray<float> DynamicWeightsSqrtBuffer;
+	TConstArrayView<float> DynamicWeightsSqrt;
 };
 
 #endif // ENABLE_DRAW_DEBUG

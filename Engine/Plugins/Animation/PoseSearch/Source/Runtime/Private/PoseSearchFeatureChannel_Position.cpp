@@ -181,42 +181,41 @@ void UPoseSearchFeatureChannel_Position::DebugDraw(const UE::PoseSearch::FDebugD
 {
 	using namespace UE::PoseSearch;
 
-#if WITH_EDITORONLY_DATA
 	bool bDrawInjectAdditionalDebugChannels = false;
+#if WITH_EDITORONLY_DATA
 	if (const UPoseSearchSchema* Schema = GetSchema())
 	{
 		bDrawInjectAdditionalDebugChannels = Schema->bDrawInjectAdditionalDebugChannels;
 	}
-	if (!bDrawInjectAdditionalDebugChannels && Weight <= 0.f)
-	{
-		return;
-	}
 #endif // WITH_EDITORONLY_DATA
 
-	FColor Color;
+	if (bDrawInjectAdditionalDebugChannels || DrawParams.IsAnyWeightRelevant(this))
+	{
+		FColor Color;
 #if WITH_EDITORONLY_DATA
-	Color = DebugColor.ToFColor(true);
+		Color = DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-	Color = FLinearColor::Blue.ToFColor(true);
+		Color = FLinearColor::Blue.ToFColor(true);
 #endif // WITH_EDITORONLY_DATA
 
-	float PermutationSampleTimeOffset = 0.f;
-	float PermutationOriginTimeOffset = 0.f;
-	UPoseSearchFeatureChannel::GetPermutationTimeOffsets(PermutationTimeType, DrawParams.ExtractPermutationTime(PoseVector), PermutationSampleTimeOffset, PermutationOriginTimeOffset);
-	const EPermutationTimeType OriginPermutationTimeType = PermutationTimeType == EPermutationTimeType::UsePermutationTime ? EPermutationTimeType::UseSampleToPermutationTime : EPermutationTimeType::UseSampleTime;
+		float PermutationSampleTimeOffset = 0.f;
+		float PermutationOriginTimeOffset = 0.f;
+		UPoseSearchFeatureChannel::GetPermutationTimeOffsets(PermutationTimeType, DrawParams.ExtractPermutationTime(PoseVector), PermutationSampleTimeOffset, PermutationOriginTimeOffset);
+		const EPermutationTimeType OriginPermutationTimeType = PermutationTimeType == EPermutationTimeType::UsePermutationTime ? EPermutationTimeType::UseSampleToPermutationTime : EPermutationTimeType::UseSampleTime;
 
-	const FVector FeaturesVector = FFeatureVectorHelper::DecodeVector(PoseVector, ChannelDataOffset, ComponentStripping);
-	const FVector OriginBonePos = DrawParams.ExtractPosition(PoseVector, OriginTimeOffset, SchemaOriginBoneIdx, OriginRole, OriginPermutationTimeType, INDEX_NONE, PermutationOriginTimeOffset);
-	const FVector DeltaPos = DrawParams.ExtractRotation(PoseVector, OriginTimeOffset, RootSchemaBoneIdx, OriginRole, OriginPermutationTimeType, INDEX_NONE, PermutationOriginTimeOffset).RotateVector(FeaturesVector);
-	const FVector BonePos = OriginBonePos + DeltaPos;
-	DrawParams.DrawPoint(BonePos, Color);
+		const FVector FeaturesVector = FFeatureVectorHelper::DecodeVector(PoseVector, ChannelDataOffset, ComponentStripping);
+		const FVector OriginBonePos = DrawParams.ExtractPosition(PoseVector, OriginTimeOffset, SchemaOriginBoneIdx, OriginRole, OriginPermutationTimeType, INDEX_NONE, PermutationOriginTimeOffset);
+		const FVector DeltaPos = DrawParams.ExtractRotation(PoseVector, OriginTimeOffset, RootSchemaBoneIdx, OriginRole, OriginPermutationTimeType, INDEX_NONE, PermutationOriginTimeOffset).RotateVector(FeaturesVector);
+		const FVector BonePos = OriginBonePos + DeltaPos;
+		DrawParams.DrawPoint(BonePos, Color);
 
-	const bool bDrawOrigin = !DeltaPos.IsNearlyZero() && (SchemaOriginBoneIdx != RootSchemaBoneIdx || !FMath::IsNearlyZero(OriginTimeOffset) ||
-							 SampleRole != OriginRole || PermutationTimeType != EPermutationTimeType::UseSampleTime || bUseBlueprintQueryOverride);
-	if (bDrawOrigin)
-	{
-		DrawParams.DrawPoint(OriginBonePos, Color);
-		DrawParams.DrawLine(OriginBonePos, BonePos, Color);
+		const bool bDrawOrigin = !DeltaPos.IsNearlyZero() && (SchemaOriginBoneIdx != RootSchemaBoneIdx || !FMath::IsNearlyZero(OriginTimeOffset) ||
+			SampleRole != OriginRole || PermutationTimeType != EPermutationTimeType::UseSampleTime || bUseBlueprintQueryOverride);
+		if (bDrawOrigin)
+		{
+			DrawParams.DrawPoint(OriginBonePos, Color);
+			DrawParams.DrawLine(OriginBonePos, BonePos, Color);
+		}
 	}
 }
 #endif // ENABLE_DRAW_DEBUG
@@ -322,9 +321,16 @@ USkeleton* UPoseSearchFeatureChannel_Position::GetSkeleton(bool& bInvalidSkeleto
 	if (const UPoseSearchSchema* Schema = GetSchema())
 	{
 		bInvalidSkeletonIsError = false;
-		if (PropertyHandle && PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UPoseSearchFeatureChannel_Position, OriginBone))
+		if (PropertyHandle)
 		{
-			return Schema->GetSkeleton(OriginRole);
+			if (PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UPoseSearchFeatureChannel_Position, Bone))
+			{
+				return Schema->GetSkeleton(SampleRole);
+			}
+			if (PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UPoseSearchFeatureChannel_Position, OriginBone))
+			{
+				return Schema->GetSkeleton(OriginRole);
+			}
 		}
 	}
 

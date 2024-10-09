@@ -60,12 +60,12 @@ static const UWorld* GetWorld(TConstArrayView<const UObject*> AnimContexts)
 
 //////////////////////////////////////////////////////////////////////////
 // FDebugDrawParams
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FDebugDrawParams::FDebugDrawParams(TArrayView<FAnimInstanceProxy*> InAnimInstanceProxies, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags)
 : AnimContexts()
 , PoseHistories(InPoseHistories)
 , RoleToIndex(InRoleToIndex)
 , Database(InDatabase)
-, Flags(InFlags)
 {
 }
 
@@ -74,19 +74,24 @@ FDebugDrawParams::FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMe
 , PoseHistories(InPoseHistories)
 , RoleToIndex(InRoleToIndex)
 , Database(InDatabase)
-, Flags(InFlags)
 {
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-FDebugDrawParams::FDebugDrawParams(TConstArrayView<const UObject*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags)
+FDebugDrawParams::FDebugDrawParams(TConstArrayView<const UObject*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase)
 : AnimContexts(InAnimContexts)
 , PoseHistories(InPoseHistories)
 , RoleToIndex(InRoleToIndex)
 , Database(InDatabase)
-, Flags(InFlags)
 {
 	check(RoleToIndex.Num() == PoseHistories.Num());
 	check(IsValid(RoleToIndex));
+
+	if (const UPoseSearchSchema* Schema = GetSchema())
+	{
+		DynamicWeightsSqrtBuffer.SetNum(Schema->SchemaCardinality);
+		DynamicWeightsSqrt = Database->CalculateDynamicWeightsSqrt(DynamicWeightsSqrtBuffer);
+	}
 }
 
 bool FDebugDrawParams::CanDraw() const
@@ -481,6 +486,21 @@ void FDebugDrawParams::DrawFeatureVector(int32 PoseIdx)
 		DrawFeatureVector(GetSearchIndex()->GetPoseValuesSafe(PoseIdx, BufferUsedForReconstruction));
 	}
 }
+
+bool FDebugDrawParams::IsAnyWeightRelevant(const UPoseSearchFeatureChannel* Channel) const
+{
+	const int32 StartIndex = Channel->GetChannelDataOffset();
+	const int32 EndIndex = StartIndex + Channel->GetChannelCardinality();
+	for (int32 Index = StartIndex; Index < EndIndex; ++Index)
+	{
+		if (DynamicWeightsSqrt[Index] > UE_SMALL_NUMBER)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 #endif // ENABLE_DRAW_DEBUG
 
 //////////////////////////////////////////////////////////////////////////

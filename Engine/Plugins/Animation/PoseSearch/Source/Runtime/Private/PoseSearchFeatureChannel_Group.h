@@ -16,6 +16,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FName SampleRole = UE::PoseSearch::DefaultRole;
 
+	// Experimental, this feature might be removed without warning, not for production use
+	// identifier / metadata to categorize this group base channel weights to be able to zero them via 
+	// UPoseSearchDatabase::CalculateDynamicWeightsSqrt
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	int32 DebugWeightGroupID = INDEX_NONE;
+
 	// UPoseSearchFeatureChannel interface
 	virtual bool Finalize(UPoseSearchSchema* Schema) override;
 	virtual void BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const override;

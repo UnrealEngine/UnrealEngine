@@ -126,6 +126,10 @@ UE::PoseSearch::TLabelBuilder& UPoseSearchFeatureChannel_Pose::GetLabel(UE::Pose
 	GetOuterLabel(LabelBuilder, LabelFormat);
 	AppendLabelSeparator(LabelBuilder, UE::PoseSearch::ELabelFormat::Full_Horizontal);
 	LabelBuilder.Append(TEXT("Pose"));
+	if (DebugWeightGroupID != INDEX_NONE)
+	{
+		LabelBuilder.Appendf(TEXT("_%d"), DebugWeightGroupID);
+	}
 	return LabelBuilder;
 }
 #endif // WITH_EDITOR

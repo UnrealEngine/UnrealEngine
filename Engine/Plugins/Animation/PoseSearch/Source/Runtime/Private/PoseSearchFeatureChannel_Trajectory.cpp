@@ -139,53 +139,56 @@ void UPoseSearchFeatureChannel_Trajectory::DebugDraw(const UE::PoseSearch::FDebu
 {
 	using namespace UE::PoseSearch;
 
-	TArray<const UPoseSearchFeatureChannel_Position*, TInlineAllocator<32>> Positions;
-	for (const TObjectPtr<UPoseSearchFeatureChannel>& SubChannelPtr : GetSubChannels())
+	if (DrawParams.IsAnyWeightRelevant(this))
 	{
-		if (const UPoseSearchFeatureChannel_Position* Position = Cast<UPoseSearchFeatureChannel_Position>(SubChannelPtr.Get()))
+		TArray<const UPoseSearchFeatureChannel_Position*, TInlineAllocator<32>> Positions;
+		for (const TObjectPtr<UPoseSearchFeatureChannel>& SubChannelPtr : GetSubChannels())
 		{
-			Positions.Add(Position);
-		}
-	}
-
-	if (!Positions.IsEmpty())
-	{
-		Positions.Sort([](const UPoseSearchFeatureChannel_Position& a, const UPoseSearchFeatureChannel_Position& b)
+			if (const UPoseSearchFeatureChannel_Position* Position = Cast<UPoseSearchFeatureChannel_Position>(SubChannelPtr.Get()))
 			{
-				return a.SampleTimeOffset < b.SampleTimeOffset;
-			});
+				Positions.Add(Position);
+			}
+		}
 
-		// big enough negative number that prevents PrevTimeOffset * CurrTimeOffset being infinite (there will never be UPoseSearchFeatureChannel_Trajectory trying to match 1000 seconds in the past)
-		float PrevTimeOffset = -1000.f;
-		TArray<FVector, TInlineAllocator<32>> TrajSplinePos;
-		TArray<FColor, TInlineAllocator<32>> TrajSplineColor;
-		for (int32 i = 0; i < Positions.Num(); ++i)
+		if (!Positions.IsEmpty())
 		{
-			const float CurrTimeOffset = Positions[i]->SampleTimeOffset;
-			FColor Color;
+			Positions.Sort([](const UPoseSearchFeatureChannel_Position& a, const UPoseSearchFeatureChannel_Position& b)
+				{
+					return a.SampleTimeOffset < b.SampleTimeOffset;
+				});
+
+			// big enough negative number that prevents PrevTimeOffset * CurrTimeOffset being infinite (there will never be UPoseSearchFeatureChannel_Trajectory trying to match 1000 seconds in the past)
+			float PrevTimeOffset = -1000.f;
+			TArray<FVector, TInlineAllocator<32>> TrajSplinePos;
+			TArray<FColor, TInlineAllocator<32>> TrajSplineColor;
+			for (int32 i = 0; i < Positions.Num(); ++i)
+			{
+				const float CurrTimeOffset = Positions[i]->SampleTimeOffset;
+				FColor Color;
 #if WITH_EDITORONLY_DATA
-			Color = Positions[i]->DebugColor.ToFColor(true);
+				Color = Positions[i]->DebugColor.ToFColor(true);
 #else // WITH_EDITORONLY_DATA
-			Color = FLinearColor::Blue.ToFColor(true);
+				Color = FLinearColor::Blue.ToFColor(true);
 #endif // WITH_EDITORONLY_DATA
 
-			if (Positions.Num() == 1 || PrevTimeOffset * CurrTimeOffset < UE_KINDA_SMALL_NUMBER)
-			{
-				// we jumped from negative to positive time offset without having a zero time offset, or we only have one position point. so we add the zero
-				TrajSplinePos.Add(DrawParams.ExtractPosition(PoseVector, 0.f, RootSchemaBoneIdx, Positions[i]->OriginRole));
+				if (Positions.Num() == 1 || PrevTimeOffset * CurrTimeOffset < UE_KINDA_SMALL_NUMBER)
+				{
+					// we jumped from negative to positive time offset without having a zero time offset, or we only have one position point. so we add the zero
+					TrajSplinePos.Add(DrawParams.ExtractPosition(PoseVector, 0.f, RootSchemaBoneIdx, Positions[i]->OriginRole));
+					TrajSplineColor.Add(Color);
+				}
+
+				TrajSplinePos.Add(DrawParams.ExtractPosition(PoseVector, CurrTimeOffset, RootSchemaBoneIdx, Positions[i]->OriginRole));
 				TrajSplineColor.Add(Color);
+
+				PrevTimeOffset = CurrTimeOffset;
 			}
 
-			TrajSplinePos.Add(DrawParams.ExtractPosition(PoseVector, CurrTimeOffset, RootSchemaBoneIdx, Positions[i]->OriginRole));
-			TrajSplineColor.Add(Color);
-
-			PrevTimeOffset = CurrTimeOffset;
+			DrawParams.DrawCentripetalCatmullRomSpline(TrajSplinePos, TrajSplineColor, 0.5f, 8);
 		}
 
-		DrawParams.DrawCentripetalCatmullRomSpline(TrajSplinePos, TrajSplineColor, 0.5f, 8);
+		Super::DebugDraw(DrawParams, PoseVector);
 	}
-
-	Super::DebugDraw(DrawParams, PoseVector);
 }
 #endif // ENABLE_DRAW_DEBUG
 
@@ -195,6 +198,10 @@ UE::PoseSearch::TLabelBuilder& UPoseSearchFeatureChannel_Trajectory::GetLabel(UE
 	GetOuterLabel(LabelBuilder, LabelFormat);
 	AppendLabelSeparator(LabelBuilder, UE::PoseSearch::ELabelFormat::Full_Horizontal);
 	LabelBuilder.Append(TEXT("Traj"));
+	if (DebugWeightGroupID != INDEX_NONE)
+	{
+		LabelBuilder.Appendf(TEXT("_%d"), DebugWeightGroupID);
+	}
 	return LabelBuilder;
 }
 #endif // WITH_EDITOR
