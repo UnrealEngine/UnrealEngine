@@ -31,6 +31,10 @@ protected:
 	virtual bool IsReady_Implementation() override;
 	virtual void StartTest() override;
 	// ~AFunctionalTest
+	virtual bool IsNonPIEEditorOnly() const override
+	{
+		return true;
+	}
 
 	void OnJobShotFinished(FMoviePipelineOutputData InOutputData);
 	void OnMoviePipelineFinished(FMoviePipelineOutputData InOutputData);

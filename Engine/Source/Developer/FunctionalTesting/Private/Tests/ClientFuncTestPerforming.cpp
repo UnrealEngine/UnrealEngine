@@ -11,6 +11,12 @@
 #include "FunctionalTestBase.h"
 #include "FunctionalTest.h"
 #include "FunctionalTestingHelper.h"
+#if WITH_EDITOR
+#include "Editor/EditorEngine.h"
+#include "Engine/Level.h" // could be forward declare, but we need to know ULevel is a UObject
+#include "FunctionalTest.h"
+#include "Tests/AutomationEditorCommon.h"
+#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -172,7 +178,89 @@ void FClientFunctionalTestingMapsEditor::GetTests(TArray<FString>& OutBeautified
 
 bool FClientFunctionalTestingMapsEditor::RunTest(const FString& Parameters)
 {
+#if WITH_EDITOR	
+	extern UNREALED_API UEditorEngine* GEditor;
+	FString MapObjectPath, MapPackageName, MapTestName;
+	ParseTestMapInfo(Parameters, MapObjectPath, MapPackageName, MapTestName);
+	
+	// check for a world to reuse:
+	const TIndirectArray<FWorldContext>& WorldContexts = GEngine->GetWorldContexts();
+	const UWorld* WorldToUse = nullptr;
+	for (const FWorldContext& Context : WorldContexts)
+	{
+		// don't reuse editor world, as it may have accumulated edits
+		if (((Context.WorldType == EWorldType::PIE) || (Context.WorldType == EWorldType::Game)) && Context.LastURL.Map == MapPackageName )
+		{
+			if(const UWorld* World = Context.World())
+			{
+				WorldToUse = World;
+				break;
+			}
+		}
+	}
+
+	if(WorldToUse)
+	{
+		// we have a world to use - but does it have the test we now need to run?
+		AFunctionalTest* Test = FindObjectFast<AFunctionalTest>(WorldToUse->PersistentLevel, FName(MapTestName));
+		if(Test && (!IsEditorOnlyObject(Test) || Test->IsNonPIEEditorOnly()))
+		{
+			// it does, just use base test running logic, as it will be faster than
+			// reopening the map:
+			return FClientFunctionalTestingMapsBase::RunTest(Parameters);
+		}
+	}
+	
+	IFunctionalTestingModule::Get().MarkPendingActivation();
+
+	// Always reset these, even though tests should do the same
+	SetLogErrorAndWarningHandlingToDefault();
+
+	AddCommand(new FFunctionLatentCommand([MapTestName] {
+		TRACE_BOOKMARK(TEXT("%s ProfileBegin"), *MapTestName);
+		return true;
+	}));
+
+	AddCommand(new FOpenEditorForAssetCommand(MapPackageName));
+	AddCommand(new FFunctionLatentCommand([]() {
+		// wait for editor world
+		return GEditor->GetEditorWorldContext().World() != nullptr;
+	}));
+	
+	// if the actor wants a pie world, start PIE:
+	if(!MapTestName.IsEmpty())
+	{
+		AddCommand(new FFunctionLatentCommand([MapTestName, MapPackageName]() {
+			UWorld* World = GEditor->GetEditorWorldContext().World();
+			AFunctionalTest* Test = FindObjectFast<AFunctionalTest>(World->PersistentLevel, FName(MapTestName));
+			if(ensure(Test) && Test->IsNonPIEEditorOnly())
+			{
+				// request PIE, as this test actor claims it supports PIE:
+				const bool bCanProceed = AutomationOpenMap(MapPackageName);
+				if(!bCanProceed)
+				{
+					UE_LOG(LogFunctionalTest, Error, TEXT("Failed to start the %s map (possibly due to BP compilation issues)"), *MapPackageName);
+				}
+			}
+			return true;
+		}));
+	}
+
+	// run the test:
+	ADD_LATENT_AUTOMATION_COMMAND(FStartFTestOnMap(MapTestName));
+
+	// Teardown
+	AddCommand(new FFunctionLatentCommand([MapTestName] {
+		TRACE_BOOKMARK(TEXT("%s ProfileEnd"), *MapTestName);
+		return true;
+	}));
+
+	return true;
+#else
+	// This is likely unreachable, but because this is tag based we can't guarantee that no one is using 
+	// EAutomationTestFlags::EditorContext outside of editor
 	return FClientFunctionalTestingMapsBase::RunTest(Parameters);
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

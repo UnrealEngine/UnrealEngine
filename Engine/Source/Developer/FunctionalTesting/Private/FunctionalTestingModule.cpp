@@ -279,13 +279,7 @@ UWorld* FFunctionalTestingModule::GetTestWorld()
 	}
 #endif
 
-	UWorld* TestWorld = GWorld;
-	if (GIsEditor)
-	{
-		UE_LOG(LogFunctionalTest, Warning, TEXT("Functional Test using GWorld.  Not correct for PIE"));
-	}
-
-	return TestWorld;
+	return GWorld;
 }
 
 void FFunctionalTestingModule::RunAllTestsOnMap(bool bClearLog, bool bRunLooped)

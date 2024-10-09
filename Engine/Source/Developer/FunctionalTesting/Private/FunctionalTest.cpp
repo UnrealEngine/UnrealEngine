@@ -12,6 +12,7 @@
 #include "Misc/FileHelper.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "ProfilingDebugging/ProfilingHelpers.h"
 #include "Misc/AutomationTest.h"
 #include "GameFramework/PlayerController.h"
@@ -250,7 +251,22 @@ bool AFunctionalTest::RunTest(const TArray<FString>& Params)
 {
 	SCOPE_CYCLE_COUNTER(STAT_FunctionalTest_RunTest);
 	UWorld* World = GetWorld();
+	#if WITH_EDITOR
+	const bool bIsEditorOnlyObject = IsEditorOnlyObject(this);
+	const bool bIsNonPIEEditorOnly = IsNonPIEEditorOnly();
+
+	ensure(World->HasBegunPlay() || (World->WorldType == EWorldType::Editor && bIsEditorOnlyObject && !bIsNonPIEEditorOnly));
+
+	if (bIsEditorOnlyObject && !bIsNonPIEEditorOnly)
+	{
+		if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::FunctionalTestCanRunInEditorWorld)
+		{
+			AddWarning(FString::Printf(TEXT("%s changed behavior, return true in IsNonPIEEditorOnly to run in PIE world, otherwise resave the asset to acknowledge behavior change"), *GetName()));
+		}
+	}
+	#else
 	ensure(World->HasBegunPlay());
+	#endif
 	
 	FFunctionalTestBase* FunctionalTest = static_cast<FFunctionalTestBase*>(FAutomationTestFramework::Get().GetCurrentTest());
 

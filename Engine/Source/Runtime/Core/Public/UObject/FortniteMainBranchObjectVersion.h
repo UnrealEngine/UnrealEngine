@@ -529,6 +529,9 @@ struct FFortniteMainBranchObjectVersion
 
 		// Updated FColorMaterialInput to use FLinearColor instead of FColor
 		MaterialInputUsesLinearColor,
+
+		// Updated editor only AFunctionalTest running logic to run tests editor world if the actors don't support PIE
+		FunctionalTestCanRunInEditorWorld,
 		
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
