@@ -777,11 +777,14 @@ void ULandscapeHeightmapTextureEdgeFixup::SetActiveComponent(ULandscapeComponent
 	ActiveComponent = InComponent;
 	ActiveGroup = InGroup;
 
-	InGroup->Map(this, InComponent);
+	if (InComponent != nullptr)
+	{
+		InGroup->Map(this, InComponent);
 
-	FIXUP_DEBUG_LOG_DETAIL(TEXT("    Map %p (%d,%d) <Group %d Key %d> edgefixup:%p MAPPED:%d TOTAL:%d "),
-		InComponent, GroupCoord.X, GroupCoord.Y, InComponent->GetLandscapeProxy()->LODGroupKey, InGroup->LandscapeGroupKey, this,
-		InGroup->XYToEdgeFixupMap.Num(), InGroup->AllRegisteredFixups.Num());
+		FIXUP_DEBUG_LOG_DETAIL(TEXT("    Map %p (%d,%d) <Group %d Key %d> edgefixup:%p MAPPED:%d TOTAL:%d "),
+			InComponent, GroupCoord.X, GroupCoord.Y, InComponent->GetLandscapeProxy()->LODGroupKey, InGroup->LandscapeGroupKey, this,
+			InGroup->XYToEdgeFixupMap.Num(), InGroup->AllRegisteredFixups.Num());
+	}
 }
 
 void ULandscapeHeightmapTextureEdgeFixup::RequestEdgeTexturePatchingForNeighbors(UE::Landscape::ENeighborFlags NeighborsNeedingPatching)
