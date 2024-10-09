@@ -239,6 +239,20 @@ namespace Gauntlet
 			return RequestHistory;
 		}
 
+		public static bool LogMessageInTarget(RpcTarget InTarget, string Message)
+		{
+			if (InTarget == null)
+			{
+				return false;
+			}
+			Dictionary<string, object> RequestArgs = new Dictionary<string, object>
+			{
+				{ "Message", Message }
+			};
+			RpcExecutor.CallRpc(InTarget, "Log", 5000, RequestArgs);
+			return true;
+		}
+
 		public static bool RunAndWaitForCheatCommand(RpcTarget InTarget, string CheatString)
         {
         	if (InTarget == null)
