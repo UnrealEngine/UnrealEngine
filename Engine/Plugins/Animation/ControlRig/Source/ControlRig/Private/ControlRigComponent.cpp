@@ -5,7 +5,7 @@
 #include "Units/Execution/RigUnit_BeginExecution.h"
 #include "Units/Execution/RigUnit_InverseExecution.h"
 #include "Units/Execution/RigUnit_Hierarchy.h"
-#include "Misc/TransactionallySafeScopeLock.h"
+#include "Misc/ScopeLock.h"
 
 #include "SkeletalDebugRendering.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -104,7 +104,7 @@ void UControlRigComponent::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	FTransactionallySafeScopeLock Lock(&gPendingSkeletalMeshesLock);
+	UE::TScopeLock Lock(gPendingSkeletalMeshesLock);
 	gPendingSkeletalMeshes.Remove(this);
 }
 
@@ -131,7 +131,7 @@ void UControlRigComponent::OnRegister()
 	ControlRig = nullptr;
 
 	{
-		FTransactionallySafeScopeLock Lock(&gPendingSkeletalMeshesLock);
+		UE::TScopeLock Lock(gPendingSkeletalMeshesLock);
 		gPendingSkeletalMeshes.FindOrAdd(this);
 	}
 
@@ -188,7 +188,7 @@ void UControlRigComponent::OnUnregister()
 	}
 	else
 	{
-		FTransactionallySafeScopeLock Lock(&gPendingSkeletalMeshesLock);
+		UE::TScopeLock Lock(gPendingSkeletalMeshesLock);
 		gPendingSkeletalMeshes.Remove(this);
 	}
 
@@ -210,7 +210,7 @@ void UControlRigComponent::TickComponent(float DeltaTime, enum ELevelTick TickTy
 
 	if (UControlRig* CR = SetupControlRigIfRequired())
 	{
-		FTransactionallySafeScopeLock Lock(&gPendingSkeletalMeshesLock);
+		UE::TScopeLock Lock(gPendingSkeletalMeshesLock);
 		TArray<FSkeletalMeshToMap>* PendingSkeletalMeshes = gPendingSkeletalMeshes.Find(this);
 
 		if (PendingSkeletalMeshes != nullptr && PendingSkeletalMeshes->Num() > 0)
@@ -657,7 +657,7 @@ void UControlRigComponent::AddMappedSkeletalMesh(USkeletalMeshComponent* Skeleta
 		PendingMesh.Bones = Bones;
 		PendingMesh.Curves = Curves;
 
-		FTransactionallySafeScopeLock Lock(&gPendingSkeletalMeshesLock);
+		UE::TScopeLock Lock(gPendingSkeletalMeshesLock);
 		TArray<FSkeletalMeshToMap>& PendingSkeletalMeshes = gPendingSkeletalMeshes.FindOrAdd(this);
 		PendingSkeletalMeshes.Add(PendingMesh);
 		return;
