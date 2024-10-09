@@ -172,11 +172,6 @@ const CNominalType* CInterface::FindExplicitlyCastableBase() const
 
     for (const CInterface* Interface : _SuperInterfaces)
     {
-        if (Interface->HasCastableAttribute())
-        {
-            return Interface;
-        }
-
         if (const CNominalType* Result = Interface->FindExplicitlyCastableBase())
         {
             return Result;

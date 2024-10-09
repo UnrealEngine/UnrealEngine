@@ -145,22 +145,22 @@ const CNominalType* CClass::FindExplicitlyCastableBase() const
         {
             return Class;
         }
-    }
 
-    for (const CInterface* Interface : _SuperInterfaces)
-    {
-        if (Interface->HasCastableAttribute())
+        for (const CInterface* Interface : Class->_SuperInterfaces)
         {
-            return Interface;
-        }
-
-        if (const CNominalType* Result = Interface->FindExplicitlyCastableBase())
-        {
-            return Result;
+            if (const CNominalType* Result = Interface->FindExplicitlyCastableBase())
+            {
+                return Result;
+            }
         }
     }
 
     return nullptr;
+}
+
+bool CClass::HasDirectAttribute() const
+{
+    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._directClass, GetProgram());
 }
 
 SAccessLevel CClass::GetDefaultDefinitionAccessLevel() const

@@ -136,6 +136,9 @@ public:
     /// Is this class castable either by having a castable attribute or inheriting one
     bool IsExplicitlyCastable() const { return FindExplicitlyCastableBase() != nullptr; }
 
+    /// Does this class hold a direct attribute?
+    bool HasDirectAttribute() const;
+
     // CScope interface
     virtual CSymbol GetScopeName() const override { return Definition()->GetName(); }
     virtual const CTypeBase* ScopeAsType() const override { return this; }

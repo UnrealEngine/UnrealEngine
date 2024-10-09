@@ -702,7 +702,7 @@ const CTypeBase* SemanticTypeUtils::Substitute(const CTypeBase& Type, ETypePolar
         const CTypeBase* InstPositiveType = Substitute(*PositiveType, Polarity, InstTypeVariables);
         return NegativeType == InstNegativeType && PositiveType == InstPositiveType
             ? &TypeType
-            : &Program.GetOrCreateTypeType(InstNegativeType, InstPositiveType);
+            : &Program.GetOrCreateTypeType(InstNegativeType, InstPositiveType, TypeType.GetRequiresCastableSetting());
     }
     case ETypeKind::Class:
         return &Program.CreateInstantiatedClass(

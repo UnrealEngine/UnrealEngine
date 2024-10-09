@@ -855,6 +855,12 @@ void CSemanticProgram::PopulateCoreAPI()
         _constructorClass->_Definition->AddAttributeClass(_attributeScopeIdentifier);
         _constructorClass->_Definition->AddAttributeClass(_attributeScopeSpecifier);
     }
+    _directClass = CreateAttributeClass(VerseModuleBuiltInPart, "direct", _attributeClass);
+    {
+        // direct only applies to class declarations
+        _directClass->_Definition->AddAttributeClass(_attributeScopeClass);
+        _directClass->_Definition->AddAttributeClass(_attributeScopeClassMacro);
+    }
     _overrideClass = CreateAttributeClass(VerseModuleBuiltInPart, "override", _attributeClass);
     {
         _overrideClass->_Definition->AddAttributeClass(_attributeScopeFunction);

@@ -4262,6 +4262,28 @@ private:
         }
     }
 
+    void ValidateDirectAttribute(const CAstNode* ErrorNode, CNormalType* NormalType)
+    {
+        if (CClass* ClassType = NormalType->AsNullable<CClass>())
+        {
+            if (ClassType->HasDirectAttribute())
+            {
+                if (ClassType->_Superclass == nullptr && ClassType->_SuperInterfaces.IsEmpty())
+                {
+                    AppendGlitch(
+                        *ErrorNode,
+                        EDiagnostic::ErrSemantic_DirectTypeLacksBaseType,
+                        CUTF8String("Class `%s` is marked <direct>, but lacks a base class or interface.",
+                            ClassType->Definition()->AsNameCString()));
+                }
+            }
+        }
+        else
+        {
+            ULANG_ERRORF("ValidateDirectAttribute called with a non-class type");
+        }
+    }
+
     // Figure out if our marked castability makes sense given our attributes, base-castability, etc
     void ValidateCastability(const CAstNode* ErrorNode, CNormalType* NormalType)
     {
@@ -4395,6 +4417,8 @@ private:
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefinitionAst, Class, ExprCtx, StructOrClass]
             {
                 ValidateCastability(DefinitionAst, Class);
+
+                ValidateDirectAttribute(DefinitionAst, Class);
 
                 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                 // Ensure no inherited data members are shadowed.
@@ -4867,7 +4891,7 @@ private:
             ProcessQualifier(_Context._Scope, &Enumeration, ExprArgs.MacroCallDefinitionContext->_Qualifier, EnumDefinitionAst, ExprCtx);
             RequireUnambiguousDefinition(Enumeration, "enumeration");
 
-            if (VerseFN::UploadedAtFNVersion::EnforceUnambiguousEnumerators(_Context._Package->_UploadedAtFNVersion))			
+            if (VerseFN::UploadedAtFNVersion::EnforceUnambiguousEnumerators(_Context._Package->_UploadedAtFNVersion))
             {
                 for (uLang::TSRef<uLang::CDefinition> Enumerator : Enumeration.GetDefinitions())
                 {
@@ -11310,6 +11334,41 @@ private:
 
         return nullptr;
     }
+    
+    bool ValidateCastableTypeIsClassOrInterface(const CNormalType& NormalType)
+    {
+        return NormalType.AsNullable<CClass>()
+            || NormalType.AsNullable<CInterface>()
+            || &NormalType == &_Program->_anyType;
+    }
+
+    void EnqueueValidateCastableSubtypeUsesClassOrInterface(const CNormalType& NormalType, const Vst::Node* InnerTypeVst)
+    {
+        EnqueueDeferredTask(Deferred_FinalValidation, [this, InnerTypeVst, &NormalType]()
+            {
+                bool bValid = false;
+                if (const CTypeVariable* TypeVar = NormalType.AsNullable<CTypeVariable>())
+                {
+                    if (const CTypeBase* TypeVarType = TypeVar->GetType())
+                    {
+                        const CTypeType& TypeType = TypeVarType->GetNormalType().AsChecked<CTypeType>();
+                        bValid = ValidateCastableTypeIsClassOrInterface(TypeType.PositiveType()->GetNormalType());
+                    }
+                }
+                else
+                {
+                    bValid = ValidateCastableTypeIsClassOrInterface(NormalType);
+                }
+
+                if (!bValid)
+                {
+                    AppendGlitch(
+                        InnerTypeVst,
+                        EDiagnostic::ErrSemantic_IncompatibleArgument,
+                        CUTF8String("castable_subtype argument `%s` must be a class or interface type.", NormalType.AsCode().AsCString()));
+                }
+            });
+    }
 
     //-------------------------------------------------------------------------------------------------
     // Transform a CExprInvocation into a CExprSubtype.
@@ -11360,29 +11419,9 @@ private:
 
             if (bCastableSubtype)
             {
-                const CNormalType& NormalType = InnerTypes._NegativeType->GetNormalType();
-                const Vst::Node* InnerTypeVst = SubtypeAst.GetInnerTypeAst()->GetMappedVstNode();
-
-                EnqueueDeferredTask(Deferred_FinalValidation, [this, InnerTypeVst, &NormalType]()
-                    {
-                        bool bPotentiallyCastableType = false;
-                        if (const CClass* Class = NormalType.AsNullable<CClass>())
-                        {
-                            bPotentiallyCastableType = true;
-                        }
-                        else if (const CInterface* Interface = NormalType.AsNullable<CInterface>())
-                        {
-                            bPotentiallyCastableType = true;
-                        }
-                
-                        if (!bPotentiallyCastableType)
-                        {
-                            AppendGlitch(
-                                InnerTypeVst,
-                                EDiagnostic::ErrSemantic_IncompatibleArgument,
-                                CUTF8String("castable_subtype argument `%s` must be a class or interface type.", NormalType.AsCode().AsCString()));
-                        }
-                    });
+                EnqueueValidateCastableSubtypeUsesClassOrInterface(
+                    InnerTypes._NegativeType->GetNormalType(), 
+                    SubtypeAst.GetInnerTypeAst()->GetMappedVstNode());
             }
         }
 
@@ -11531,6 +11570,9 @@ private:
         const CTypeBase* PositiveType,
         const SExprCtx& ExprCtx)
     {
+        const CTypeBase* InvokeTypeNegativeType = NegativeType;
+        const CTypeBase* InvokeTypePositiveType = PositiveType;
+
         const bool bIsFallible = Invocation._CallsiteBracketStyle == CExprInvocation::EBracketingStyle::SquareBrackets;
         if (!bIsFallible)
         {
@@ -11565,31 +11607,20 @@ private:
                 return nullptr;
             }
 
-            const CNormalType& NegativeNormalType = NegativeType->GetNormalType();
-            const CClass* NegativeNormalClassType = NegativeNormalType.AsNullable<CClass>();
-            const CInterface* NegativeNormalInterfaceType = NegativeNormalType.AsNullable<CInterface>();
-            if (NegativeNormalClassType || NegativeNormalInterfaceType)
+            const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
+            const CClass* PositiveNormalClassType = PositiveNormalType.AsNullable<CClass>();
+            const CInterface* PositiveNormalInterfaceType = PositiveNormalType.AsNullable<CInterface>();
+            if (PositiveNormalClassType || PositiveNormalInterfaceType)
             {
-                if (NegativeNormalClassType)
+                if (PositiveNormalClassType)
                 {
-                    //AssertConstrain(PositiveType, NormalClassType->_NegativeClass);
-                    AssertConstrain(PositiveType, NegativeNormalClassType);
-
-                    const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
-                    if (const CClass* PositiveNormalClassType = PositiveNormalType.AsNullable<CClass>())
-                    {
-                        AssertConstrain(NegativeNormalClassType->_NegativeClass, PositiveNormalClassType);
-                    }
+                    AssertConstrain(PositiveType, PositiveNormalClassType->_NegativeClass);
+                    InvokeTypeNegativeType = PositiveNormalClassType->_NegativeClass;
                 }
-                else if (NegativeNormalInterfaceType)
+                else if (PositiveNormalInterfaceType)
                 {
-                    //AssertConstrain(PositiveType, NormalInterfaceType->_NegativeInterface);
-                    AssertConstrain(PositiveType, NegativeNormalInterfaceType);
-                    const CNormalType& PositiveNormalType = PositiveType->GetNormalType();
-                    if (const CInterface* PositiveNormalInterfaceType = PositiveNormalType.AsNullable<CInterface>())
-                    {
-                        AssertConstrain(NegativeNormalInterfaceType->_NegativeInterface, PositiveNormalInterfaceType);
-                    }
+                    AssertConstrain(PositiveType, PositiveNormalInterfaceType->_NegativeInterface);
+                    InvokeTypeNegativeType = PositiveNormalInterfaceType->_NegativeInterface;
                 }
 
                 // Check that the argument is a non-attribute class instance.
@@ -11607,10 +11638,10 @@ private:
                 }
 
                 // Check that the cast type is either an interface or a non-attribute-derived class.
-                if ((!NegativeNormalType.IsA<CClass>()
-                        || NegativeNormalType.AsChecked<CClass>().IsStruct()
-                        || SemanticTypeUtils::IsAttributeType(&NegativeNormalType))
-                    && !NegativeNormalType.IsA<CInterface>())
+                if ((!PositiveNormalType.IsA<CClass>()
+                        || PositiveNormalType.AsChecked<CClass>().IsStruct()
+                        || SemanticTypeUtils::IsAttributeType(&PositiveNormalType))
+                    && !PositiveNormalType.IsA<CInterface>())
                 {
                     AppendGlitch(
                         *Argument,
@@ -11618,9 +11649,9 @@ private:
                         CUTF8String("Cast target `%s` must be an interface or a class.", PositiveType->AsCode().AsCString()));
                 }
 
-                bool bIsParametric = NegativeNormalType.IsA<CClass>() ?
-                    NegativeNormalType.AsChecked<CClass>().IsParametric()
-                    : NegativeNormalType.AsChecked<CInterface>().IsParametric();
+                bool bIsParametric = PositiveNormalType.IsA<CClass>() ?
+                    PositiveNormalType.AsChecked<CClass>().IsParametric()
+                    : PositiveNormalType.AsChecked<CInterface>().IsParametric();
 
                 if (bIsParametric)
                 {
@@ -11631,7 +11662,7 @@ private:
                 }
 
             }
-            else if (NegativeNormalType.IsA<CIntType>())
+            else if (PositiveNormalType.IsA<CIntType>())
             {
                 if (!ArgNormalType.IsA<CIntType>())
                 {
@@ -11640,7 +11671,7 @@ private:
                         CUTF8String("Dynamic cast to `%s` takes an int as its parameter, instead got %s", NegativeType->AsCode().AsCString(), ArgType->AsCode().AsCString()));
                 }
             }
-            else if (NegativeNormalType.IsA<CFloatType>())
+            else if (PositiveNormalType.IsA<CFloatType>())
             {
                 if (!ArgNormalType.IsA<CFloatType>())
                 {
@@ -11659,8 +11690,8 @@ private:
         }
 
         return ReplaceMapping(Invocation, TSRef<CExprInvokeType>::New(
-            NegativeType,
-            PositiveType,
+            InvokeTypeNegativeType,
+            InvokeTypePositiveType,
             bIsFallible,
             Invocation.TakeCallee(),
             Move(Argument.AsRef())));

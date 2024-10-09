@@ -355,6 +355,11 @@ public:
 
     const CTypeBase* PositiveType() const { return _PositiveType; }
 
+    // You probably want to call RequiresCastable() instead of this.
+    // Access to the TypeType _RequiresCastable value is only useful when 
+    // propagating types through the semantic analyzer.
+    ERequiresCastable GetRequiresCastableSetting() const { return _RequiresCastable; }
+
     virtual bool RequiresCastable() const override 
     { 
         switch (_RequiresCastable)

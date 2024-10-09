@@ -296,6 +296,7 @@ public:
     CClass* _nativeClass{nullptr};       // <native> - native body/implementation in C++
     CClass* _nativeCallClass{nullptr};   // <native_callable> - script function which can be called from C++
     CClass* _castableClass{nullptr};     // <castable> - enforces that a class or interface is castable - effectively non-parametric
+    CClass* _directClass{nullptr};       // <direct> - enforces that this class is always a direct descendant of its original class or interface through back compat
 
     CClass* _suspendsClass{nullptr};     // <suspends> - a durational, coroutine function
     CClass* _decidesClass{nullptr};      // <decides> - failure effect

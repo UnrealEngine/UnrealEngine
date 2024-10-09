@@ -1403,8 +1403,8 @@ public:
                     const CTypeBase* ResultType)
      : CExprInvocation(CallsiteBracketStyle, Callee, Argument)
     {
-      SetResolvedCalleeType(ResolvedCalleeType);
-      SetResultType(ResultType);
+        SetResolvedCalleeType(ResolvedCalleeType);
+        SetResultType(ResultType);
     }
 
     explicit CExprInvocation(TSRef<CExpressionBase>&& Argument)

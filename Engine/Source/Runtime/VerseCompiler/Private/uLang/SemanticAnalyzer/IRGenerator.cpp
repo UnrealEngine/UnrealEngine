@@ -746,7 +746,7 @@ private:
 
         const CTypeBase* SourceType = Value->GetResultType(*_SemanticProgram);
         ULANG_ENSUREF(SourceType != nullptr,
-            "FORT-592189 - Null encountered in type coersion - Value: (0x%X) \"%s\" Result: \"%s\"",
+            "FORT-592189 - Null encountered in type coercion - Value: (0x%X) \"%s\" Result: \"%s\"",
             Value->GetNodeType(),
             Value->GetErrorDesc().AsCString(),
             ResultType->AsCode().AsCString());
@@ -757,7 +757,7 @@ private:
             AppendGlitch(
                 *Value,
                 EDiagnostic::ErrSemantic_Internal,
-                CUTF8String("Internal Error: null encountered in type coersion"));
+                CUTF8String("Internal Error: null encountered in type coercion"));
 
             return nullptr;
             // END HACK
@@ -1426,7 +1426,7 @@ private:
     TSRef<CExprType>GenType(CExprType& AstNode)
     {
         TSRef<CExpressionBase> AbstractValue = AstNode._AbstractValue;
-        // We don't want to gen the abstract value because it could be in an incosistent state for `type{ _X:int where ... }` and it's not needed for lowering to BP bytecode.
+        // We don't want to gen the abstract value because it could be in an inconsistent state for `type{ _X:int where ... }` and it's not needed for lowering to BP bytecode.
         TSRef<CExprType> IrNode = NewIrNode<CExprType>(Move(AbstractValue), *AstNode.GetTypeType());
         return IrNode;
     }
