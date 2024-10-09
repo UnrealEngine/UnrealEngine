@@ -263,6 +263,13 @@ public:
 	// the first valid node in the tree under the root is depth 1
 	int32 GetDepth(FNodeId InNodeId) const;
 
+	// Gather the path of parent node up to the root from the specified node.
+	// First element is the direct parent, second is parent of parent, etc up to the root of the tree, so the last element is always -1.
+	// THe size of the returned array is equivalent to the depth.
+	// Thus if the specified node's parent is root the return array is 1 element containing -1.
+	// If node is invalid, the returned array is empty
+	TArray<FNodeId> GetParentIds(FNodeId InNodeId) const;
+
 	// Add a new node with the specified Payload under the InPArent at the specified child index
 	// the new node id is returned
 	FNodeId AddNode(const FPayload& InPayload, FNodeId InParent, int32 InAtChildIndex = -1);
@@ -646,6 +653,10 @@ struct FMaterialLayersFunctions : public FMaterialLayersFunctionsRuntimeData
 	ENGINE_API FLayerNodeIdArray GetNodeChildren(FLayerNodeId InNode) const;
 	ENGINE_API FLayerNodePayload GetNodePayload(FLayerNodeId InNodeId) const;
 	ENGINE_API int32 GetNodeDepth(FLayerNodeId InNodeId) const;
+
+	// generate the path from the ROOT to the specified node
+	ENGINE_API FLayerNodeIdArray GetNodeParents(FLayerNodeId InNode) const;
+
 
 	ENGINE_API int32 GetLayerFuncIndex(FLayerNodeId InNodeId) const;
 	ENGINE_API int32 GetBlendFuncIndex(FLayerNodeId InNodeId) const;

@@ -136,7 +136,7 @@ void FMaterialPropertyHelpers::OnMaterialLayerAssetChanged(const struct FAssetDa
 			{
 				InMaterialFunction->Layers[Index] = LayerFunction;
 				InMaterialFunction->UnlinkLayerFromParent(Index);
-#ifdef ENABLE_MATERIAL_LAYER_PROTOTYPE
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 				// update name of the layer
 				InMaterialFunction->EditorOnly.LayerNames[Index] = FText::FromName(InAssetData.AssetName);
 #endif
@@ -146,7 +146,7 @@ void FMaterialPropertyHelpers::OnMaterialLayerAssetChanged(const struct FAssetDa
 			if (InMaterialFunction->Blends[Index] != LayerFunction)
 			{
 				InMaterialFunction->Blends[Index] = LayerFunction;
-#ifdef ENABLE_MATERIAL_LAYER_PROTOTYPE
+#if ENABLE_MATERIAL_LAYER_PROTOTYPE
 				InMaterialFunction->UnlinkLayerFromParent(Index);
 #else
 				InMaterialFunction->UnlinkLayerFromParent(Index + 1); // Blend indices are offset by 1, no blend for base layer

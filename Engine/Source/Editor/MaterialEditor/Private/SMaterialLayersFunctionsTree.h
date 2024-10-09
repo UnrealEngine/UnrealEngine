@@ -172,6 +172,9 @@ public:
 	/** Builds the custom parameter groups category */
 	void CreateGroupsWidget();
 
+	// Adding this noop method for compatibility with the Substrate enabled Material Layer. 
+	void CollectAssetStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer) {}
+
 	bool IsLayerVisible(int32 Index) const;
 
 	SMaterialLayersFunctionsInstanceWrapper* GetWrapper() { return Wrapper; }

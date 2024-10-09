@@ -18563,6 +18563,19 @@ int32 FMaterialLayersFunctionsTree::GetDepth(FNodeId InNodeId) const
 	return Depth;
 }
 
+FLayerNodeIdArray FMaterialLayersFunctionsTree::GetParentIds(FNodeId InNodeId) const
+{
+	FLayerNodeIdArray ParentIds;
+
+	FNode* Node = GetNode(InNodeId);
+	while (Node)
+	{
+		ParentIds.Add(Node->Parent);
+		Node = GetNode(Node->Parent);
+	}
+
+	return ParentIds;
+}
 
 // Find the node which is the head of the list of siblings where InNodeID belongs
 FLayerNodeId FMaterialLayersFunctionsTree::GetSiblingHeadId(FNodeId InNodeId) const
@@ -19697,6 +19710,11 @@ FLayerNodeId FMaterialLayersFunctions::GetNodeParent(FLayerNodeId InNodeId) cons
 		return Node->Parent;
 
 	return FMaterialLayersFunctionsTree::InvalidId;
+}
+
+FLayerNodeIdArray FMaterialLayersFunctions::GetNodeParents(FLayerNodeId InNode) const
+{
+	return Tree.GetParentIds(InNode);
 }
 
 FMaterialLayersFunctions::FLayerNodeIdArray FMaterialLayersFunctions::GetNodeChildren(FLayerNodeId InNodeId) const

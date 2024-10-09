@@ -70,19 +70,6 @@ FMaterialInstanceParameterDetails::FMaterialInstanceParameterDetails(UMaterialEd
 {
 }
 
-void FMaterialInstanceParameterDetails::CollectStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer)
-{
-	for(TSharedPtr<FSortedParamData> Child : Item->Children)
-	{
-		if (Child->StackDataType == EStackDataType::Stack)
-		{
-			OutGroupsContainer.Add(Child);
-		}
-		
-		CollectStackItemsRecursively(Child, OutGroupsContainer);
-	}
-}
-
 TOptional<float> FMaterialInstanceParameterDetails::OnGetValue(TSharedRef<IPropertyHandle> PropertyHandle)
 {
 	float Value = 0.0f;
@@ -130,44 +117,36 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 		check (SelectedItem->StackDataType == EStackDataType::Stack)
 
 		// we should now gather all sub-stack items to loop through all together
-		TArray<TSharedPtr<FSortedParamData>> StacksCollection;
-		CollectStackItemsRecursively(SelectedItem, StacksCollection);
+		TArray<TSharedPtr<FSortedParamData>> AssetStacksCollection;
+		MaterialLayersFunctionsInstance->NestedTree->CollectAssetStackItemsRecursively(SelectedItem, AssetStacksCollection);
 
-		if (StacksCollection.IsEmpty())
+		// we go through list of assets
+		for (TSharedPtr<FSortedParamData> AssetItem : AssetStacksCollection)
 		{
-			// we add the selected item in this case, as this indicates an inner stack item was selected
-			StacksCollection.Add(SelectedItem);
-		}
-		
-		for (TSharedPtr<FSortedParamData> StackItem : StacksCollection)
-		{
-			// // we go through list of assets
-			for(TSharedPtr<FSortedParamData> ChildAsset : StackItem->Children)
+
+			for (TSharedPtr<FSortedParamData> GroupParamData : AssetItem->Children)
 			{
-				for(TSharedPtr<FSortedParamData> GroupParamData : ChildAsset->Children)
+				if (GroupParamData->StackDataType == EStackDataType::Group)
 				{
-					if (GroupParamData->StackDataType == EStackDataType::Group)
-					{
-						int32 GroupIdx = MaterialEditorInstance->ParameterGroups.IndexOfByPredicate(
-							[&](const FEditorParameterGroup& Group)
-								{
-									return Group.GroupName == GroupParamData->Group.GroupName;
-								});
-						if (GroupIdx != INDEX_NONE)
+					int32 GroupIdx = MaterialEditorInstance->ParameterGroups.IndexOfByPredicate(
+						[&](const FEditorParameterGroup& Group)
 						{
-							FEditorParameterGroup& ParameterGroup = GroupParamData->Group;
-							IDetailGroup& DetailGroup = GroupsCategory.AddGroup(ParameterGroup.GroupName, FText::FromName(ParameterGroup.GroupName), false, true);
-							TSharedPtr<IPropertyHandle> GroupPropertyHandle = ParameterGroupsProperty->GetChildHandle(GroupIdx);
-						
-							CreateSingleGroupWidget(ParameterGroup, GroupPropertyHandle, DetailGroup, GroupParamData->ParameterInfo.Index, true);
-						
-							FSimpleDelegate UpdateThumbnails = FSimpleDelegate::CreateLambda([=, this]()
+							return Group.GroupName == GroupParamData->Group.GroupName;
+						});
+					if (GroupIdx != INDEX_NONE)
+					{
+						FEditorParameterGroup& ParameterGroup = GroupParamData->Group;
+						IDetailGroup& DetailGroup = GroupsCategory.AddGroup(ParameterGroup.GroupName, FText::FromName(ParameterGroup.GroupName), false, true);
+						TSharedPtr<IPropertyHandle> GroupPropertyHandle = ParameterGroupsProperty->GetChildHandle(GroupIdx);
+
+						CreateSingleGroupWidget(ParameterGroup, GroupPropertyHandle, DetailGroup, GroupParamData->ParameterInfo.Index, true);
+
+						FSimpleDelegate UpdateThumbnails = FSimpleDelegate::CreateLambda([=, this]()
 							{
-								this->MaterialLayersFunctionsInstance->NestedTree->UpdateThumbnailMaterial(ChildAsset->ParameterInfo.Association, ChildAsset->ParameterInfo.Index);
+								this->MaterialLayersFunctionsInstance->NestedTree->UpdateThumbnailMaterial(AssetItem->ParameterInfo.Association, AssetItem->ParameterInfo.Index);
 							});
-							GroupPropertyHandle->SetOnPropertyValueChanged(UpdateThumbnails);
-							GroupPropertyHandle->SetOnChildPropertyValueChanged(UpdateThumbnails);
-						}
+						GroupPropertyHandle->SetOnPropertyValueChanged(UpdateThumbnails);
+						GroupPropertyHandle->SetOnChildPropertyValueChanged(UpdateThumbnails);
 					}
 				}
 			}

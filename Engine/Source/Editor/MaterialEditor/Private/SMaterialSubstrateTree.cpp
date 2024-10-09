@@ -1224,6 +1224,7 @@ struct FRecursiveCreateWidgetsContext
 	UDEditorParameterValue* Parameter;
 	TSharedPtr<IPropertyHandle>	LayerHandle;
 	TSharedPtr<IPropertyHandle>	BlendHandle;
+	TArray<FUnsortedParamData> NonLayerProperties;
 };
 
 void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsContext* InContext, FNodeId InNodeId, TArray<TSharedPtr<FSortedParamData>>& InParentContainer, bool GenerateChildren)
@@ -1284,7 +1285,7 @@ void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsConte
 				if (LayerTreeCache)
 				{
 					UMaterialExpressionMaterialFunctionCall* Call = LayerTreeCache->NodeMaterialGraphExpressions[Payload.Layer];
-					if (Call->MaterialFunction)
+					if (Call && Call->MaterialFunction)
 					{
 						if (MaterialEditorInstance->StoredLayerPreviews[Payload.Layer] == nullptr)
 						{
@@ -1304,7 +1305,7 @@ void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsConte
 		}
 
 		StackProperty->Children.Add(ChildProperty);
-		ShowSubParameters(ChildProperty);
+		ShowSubParameters(InContext, ChildProperty);
 
 	}
 
@@ -1336,7 +1337,7 @@ void SMaterialSubstrateTree::RecursiveCreateWidgets(FRecursiveCreateWidgetsConte
 		}
 
 		StackProperty->Children.Add(ChildProperty);
-		ShowSubParameters(ChildProperty);
+		ShowSubParameters(InContext, ChildProperty);
 	}
 
 	InParentContainer.Add(StackProperty);
@@ -1349,7 +1350,8 @@ void SMaterialSubstrateTree::CreateGroupsWidget()
 	{
 		MaterialEditorInstance->RegenerateArrays();
 	}
-	NonLayerProperties.Empty();
+	
+	TArray<FUnsortedParamData> NonLayerProperties; // NonLayerProperties.Empty();
 	LayerProperties.Empty();
 	FunctionParameter = nullptr;
 	TSharedPtr<IPropertyHandle> FunctionParameterHandle;
@@ -1479,7 +1481,8 @@ void SMaterialSubstrateTree::CreateGroupsWidget()
 			FRecursiveCreateWidgetsContext Context{
 				.Parameter = StrongFunctionParameter.Get(),
 				.LayerHandle = LayerHandle,
-				.BlendHandle = BlendHandle
+				.BlendHandle = BlendHandle,
+				.NonLayerProperties = NonLayerProperties,
 			};
 
 			auto RootChildren = FunctionInstance->GetNodeChildren(-1);
@@ -1525,6 +1528,11 @@ TSharedRef<SWidget> SMaterialSubstrateTree::CreateThumbnailWidget(EMaterialParam
 
 void SMaterialSubstrateTree::UpdateThumbnailMaterial(TEnumAsByte<EMaterialParameterAssociation> InAssociation, int32 InIndex, bool bAlterBlendIndex)
 {
+	// From the notification, we get the NodeId triggering a parameter change, or just a refresh and we require a render for that preview material
+	TArray<int32> NodeParentsIds = FunctionInstance->GetNodeParents(InIndex);
+	TArray<int32> NodeChildrenIds = FunctionInstance->GetNodeChildren(InIndex);
+
+
 	UMaterialInstanceConstant* MaterialToUpdate = nullptr;
 	int32 ParameterIndex = InIndex;
 	if (InAssociation == EMaterialParameterAssociation::LayerParameter)
@@ -1533,45 +1541,51 @@ void SMaterialSubstrateTree::UpdateThumbnailMaterial(TEnumAsByte<EMaterialParame
 	}
 	if (InAssociation == EMaterialParameterAssociation::BlendParameter)
 	{
-		if (bAlterBlendIndex)
-		{
-			ParameterIndex--;
-		}
 		MaterialToUpdate = MaterialEditorInstance->StoredBlendPreviews[ParameterIndex];
 	}
-	return;
-	if (MaterialToUpdate != nullptr)
+
+	if (MaterialToUpdate != nullptr && FunctionInstance)
 	{
-		// Need to invert index b/c layer properties is generated in reverse order
-		TArray<TSharedPtr<FSortedParamData>> AssetChildren = LayerProperties[LayerProperties.Num() - 1 - InIndex]->Children;
+		// if parents grab the parent preview mat:
+		UMaterialInstanceConstant* ParentMaterialToUpdate = nullptr; 
+		if (NodeParentsIds.Num() > 1)
+		{
+			ParentMaterialToUpdate = MaterialEditorInstance->StoredLayerPreviews[NodeParentsIds[0]];
+		}
+
+		TArray<TSharedPtr<FSortedParamData>> AssetItemsContainer;
+		CollectStackItemsForMaterialFunctionAsset(InAssociation, InIndex, AssetItemsContainer);
 
 		TArray<FEditorParameterGroup> ParameterGroups;
-		for (TSharedPtr<FSortedParamData> AssetChild : AssetChildren)
+		for (TSharedPtr<FSortedParamData> AssetItem : AssetItemsContainer)
 		{
-			for (TSharedPtr<FSortedParamData> Group : AssetChild->Children)
+			if (AssetItem->StackDataType == EStackDataType::Asset)
 			{
-				if (Group->ParameterInfo.Association == InAssociation)
+				for (TSharedPtr<FSortedParamData> Group : AssetItem->Children)
 				{
-					FEditorParameterGroup DuplicatedGroup = FEditorParameterGroup();
-					DuplicatedGroup.GroupAssociation = Group->Group.GroupAssociation;
-					DuplicatedGroup.GroupName = Group->Group.GroupName;
-					DuplicatedGroup.GroupSortPriority = Group->Group.GroupSortPriority;
-					for (UDEditorParameterValue* Parameter : Group->Group.Parameters)
+					if (Group->ParameterInfo.Association == InAssociation)
 					{
-						if (Parameter->ParameterInfo.Index == ParameterIndex)
+						FEditorParameterGroup DuplicatedGroup = FEditorParameterGroup();
+						DuplicatedGroup.GroupAssociation = Group->Group.GroupAssociation;
+						DuplicatedGroup.GroupName = Group->Group.GroupName;
+						DuplicatedGroup.GroupSortPriority = Group->Group.GroupSortPriority;
+						for (UDEditorParameterValue* Parameter : Group->Group.Parameters)
 						{
-							DuplicatedGroup.Parameters.Add(Parameter);
+							if (Parameter->ParameterInfo.Index == ParameterIndex)
+							{
+								DuplicatedGroup.Parameters.Add(Parameter);
+							}
 						}
+						ParameterGroups.Add(DuplicatedGroup);
 					}
-					ParameterGroups.Add(DuplicatedGroup);
 				}
-			}
-
-	
-
+			}	
 		}
 
 		FMaterialPropertyHelpers::TransitionAndCopyParameters(MaterialToUpdate, ParameterGroups, true);
+
+		if (ParentMaterialToUpdate)
+			FMaterialPropertyHelpers::TransitionAndCopyParameters(ParentMaterialToUpdate, ParameterGroups, true);
 	}
 }
 
@@ -1594,9 +1608,9 @@ FReply SMaterialSubstrateTree::OnThumbnailDoubleClick(const FGeometry& Geometry,
 	return FReply::Unhandled();
 }
 
-void SMaterialSubstrateTree::ShowSubParameters(TSharedPtr<FSortedParamData> ParentParameter)
+void SMaterialSubstrateTree::ShowSubParameters(FRecursiveCreateWidgetsContext* InContext, TSharedPtr<FSortedParamData> ParentParameter)
 {
-	for (FUnsortedParamData Property : NonLayerProperties)
+	for (FUnsortedParamData Property : InContext->NonLayerProperties)
 	{
 		UDEditorParameterValue* Parameter = Property.Parameter;
 		if (Parameter->ParameterInfo.Index == ParentParameter->ParameterInfo.Index
@@ -1662,6 +1676,54 @@ void SMaterialSubstrateTree::ShowSubParameters(TSharedPtr<FSortedParamData> Pare
 		}
 	}
 }
+
+
+void SMaterialSubstrateTree::CollectStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer)
+{
+	for (TSharedPtr<FSortedParamData> Child : Item->Children)
+	{
+		if (Child->StackDataType == EStackDataType::Stack)
+		{
+			OutGroupsContainer.Add(Child);
+		}
+
+		CollectStackItemsRecursively(Child, OutGroupsContainer);
+	}
+}
+
+void SMaterialSubstrateTree::CollectAssetStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer)
+{
+	for (TSharedPtr<FSortedParamData> Child : Item->Children)
+	{
+		if (Child->StackDataType == EStackDataType::Asset)
+		{
+			OutGroupsContainer.Add(Child);
+		}
+
+		CollectAssetStackItemsRecursively(Child, OutGroupsContainer);
+	}
+}
+
+void SMaterialSubstrateTree::CollectStackItemsForMaterialFunctionAsset(EMaterialParameterAssociation InAssociation, int32 InIndex, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer)
+{
+	TArray<TSharedPtr<FSortedParamData>> CollectedAssetItems;
+	for (TSharedPtr<FSortedParamData> Child : LayerProperties)
+	{
+		CollectAssetStackItemsRecursively(Child, CollectedAssetItems);
+	}
+
+	for (TSharedPtr<FSortedParamData> AssetItem : CollectedAssetItems)
+	{
+		if (AssetItem->ParameterInfo.Association == InAssociation)
+		{
+			if (AssetItem->ParameterInfo.Index == InIndex)
+			{
+				OutGroupsContainer.Add(AssetItem);
+			}
+		}
+	}
+}
+
 
 void SMaterialSubstrateTree::OnDeleteSelectedTreeViewItems()
 {

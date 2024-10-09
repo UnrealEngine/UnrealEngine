@@ -80,8 +80,6 @@ public:
 
 	/** Builds the custom parameter groups category */
 	void CreateGroupsWidget();
-	using FNodeId = int32;
-	void RecursiveCreateWidgets(struct FRecursiveCreateWidgetsContext* Context, FNodeId InNodeId, TArray<TSharedPtr<FSortedParamData>>& InParentContainer, bool GenerateChildren);
 
 
 	SMaterialLayersFunctionsInstanceWrapper* GetWrapper() { return Wrapper; }
@@ -95,9 +93,18 @@ public:
 	bool IsOverriddenExpression(TObjectPtr<UDEditorParameterValue> Parameter, int32 InIndex);
 	
 	FGetShowHiddenParameters GetShowHiddenDelegate() const;
-protected:
 
-	void ShowSubParameters(TSharedPtr<FSortedParamData> ParentParameter);
+
+	void CollectStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer);
+
+	void CollectAssetStackItemsRecursively(TSharedPtr<FSortedParamData> Item, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer);
+
+	void CollectStackItemsForMaterialFunctionAsset(EMaterialParameterAssociation InAssociation, int32 InIndex, TArray<TSharedPtr<FSortedParamData>>& OutGroupsContainer);
+
+protected:
+	using FNodeId = int32;
+	void RecursiveCreateWidgets(struct FRecursiveCreateWidgetsContext* Context, FNodeId InNodeId, TArray<TSharedPtr<FSortedParamData>>& InParentContainer, bool GenerateChildren);
+	void ShowSubParameters(FRecursiveCreateWidgetsContext* InContext, TSharedPtr<FSortedParamData> ParentParameter);
 	void OnDeleteSelectedTreeViewItems();
 	bool CanDeleteSelectedTreeViewItems() const;
 	void OnRenameSelectedTreeViewItems();
@@ -105,8 +112,6 @@ protected:
 private:
 	TSharedPtr<FUICommandList> CommandList;
 	TArray<TSharedPtr<FSortedParamData>> LayerProperties;
-	
-	TArray<FUnsortedParamData> NonLayerProperties;
 	
 	FDetailColumnSizeData ColumnSizeData;
 	

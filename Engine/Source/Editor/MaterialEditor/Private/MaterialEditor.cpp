@@ -1911,7 +1911,7 @@ void FMaterialEditor::OnChangeBreadCrumbGraph(UEdGraph* InGraph)
 void FMaterialEditor::GeneratorRowsRefreshed()
 {
 	MaterialParametersOverviewWidget->Refresh();
-#ifndef ENABLE_MATERIAL_LAYER_PROTOTYPE
+#if !ENABLE_MATERIAL_LAYER_PROTOTYPE
 	if (MaterialLayersFunctionsInstance)
 	{
 		MaterialLayersFunctionsInstance->Refresh();
