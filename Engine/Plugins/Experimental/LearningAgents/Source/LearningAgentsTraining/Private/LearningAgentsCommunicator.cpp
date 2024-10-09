@@ -56,7 +56,7 @@ FLearningAgentsSharedMemoryTrainerProcess ULearningAgentsCommunicatorLibrary::Sp
 }
 
 FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSharedMemoryCommunicator(
-	const FLearningAgentsSharedMemoryTrainerProcess& TrainerProcess,
+	FLearningAgentsSharedMemoryTrainerProcess TrainerProcess,
 	const FLearningAgentsSharedMemoryCommunicatorSettings& SharedMemorySettings)
 {
 	FLearningAgentsCommunicator Communicator;
@@ -125,7 +125,7 @@ FLearningAgentsSocketTrainerProcess ULearningAgentsCommunicatorLibrary::SpawnSoc
 }
 
 FLearningAgentsCommunicator ULearningAgentsCommunicatorLibrary::MakeSocketCommunicator(
-	const FLearningAgentsSocketTrainerProcess& TrainerProcess,
+	FLearningAgentsSocketTrainerProcess TrainerProcess,
 	const FLearningAgentsSocketCommunicatorSettings& SocketSettings)
 {
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;

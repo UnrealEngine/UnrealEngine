@@ -117,7 +117,7 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "SharedMemorySettings"))
 	static FLearningAgentsCommunicator MakeSharedMemoryCommunicator(
-		const FLearningAgentsSharedMemoryTrainerProcess& TrainerProcess,
+		FLearningAgentsSharedMemoryTrainerProcess TrainerProcess,
 		const FLearningAgentsSharedMemoryCommunicatorSettings& SharedMemorySettings = FLearningAgentsSharedMemoryCommunicatorSettings());
 
 	/**
@@ -144,6 +144,6 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents", meta = (AutoCreateRefTerm = "SocketSettings"))
 	static FLearningAgentsCommunicator MakeSocketCommunicator(
-		const FLearningAgentsSocketTrainerProcess& TrainerProcess,
+		FLearningAgentsSocketTrainerProcess TrainerProcess,
 		const FLearningAgentsSocketCommunicatorSettings& SocketSettings = FLearningAgentsSocketCommunicatorSettings());
 };
