@@ -316,8 +316,8 @@ public:
 
 	struct FLineViewHighlight
 	{
-		/** Offset in X for this highlight, relative to the FLineView::Offset that contains it */
-		float OffsetX;
+		/** Offset for this highlight, relative to the FLineView::Offset that contains it */
+		FVector2D Offset;
 		/** Width for this highlight, the height will be either FLineView::Size.Y or FLineView::TextHeight depending on whether you want to highlight the entire line, or just the text within the line */
 		float Width;
 		/** Custom highlighter implementation used to do the painting */

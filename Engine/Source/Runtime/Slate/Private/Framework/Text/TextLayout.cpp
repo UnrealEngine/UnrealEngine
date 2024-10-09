@@ -808,12 +808,12 @@ void FTextLayout::FlowHighlights()
 			}
 
 			FLineViewHighlight LineViewHighlight;
-			LineViewHighlight.OffsetX = 0.0f;
+			LineViewHighlight.Offset = FVector2D(0.0f, 0.0f);
 			LineViewHighlight.Width = 0.0f;
 			LineViewHighlight.Highlighter = LineHighlight.Highlighter;
 
 			bool bHasStartedHighlighting = false;
-			float RunningBlockOffset = LineViewHighlight.OffsetX;
+			float RunningBlockOffset = LineViewHighlight.Offset.X;
 
 			auto AppendLineViewHighlight = [&LineHighlight, &LineView, &LineViewHighlight, &LineViewHighlightRange]()
 			{
@@ -834,7 +834,7 @@ void FTextLayout::FlowHighlights()
 			{
 				AppendLineViewHighlight();
 
-				LineViewHighlight.OffsetX = RunningBlockOffset;
+				LineViewHighlight.Offset.X = RunningBlockOffset;
 				LineViewHighlight.Width = 0.0f;
 			};
 
@@ -859,7 +859,8 @@ void FTextLayout::FlowHighlights()
 						// This block is the start of the highlight
 						bHasStartedHighlighting = true;
 
-						LineViewHighlight.OffsetX = CurrentBlockRunningOffset;
+						LineViewHighlight.Offset.X = CurrentBlockRunningOffset;
+						LineViewHighlight.Offset.Y = Block->GetLocationOffset().Y - LineView.Offset.Y;
 
 						// The width always includes size of the intersecting text
 						if (!IntersectedRange.IsEmpty())
@@ -870,18 +871,25 @@ void FTextLayout::FlowHighlights()
 							// In RTL text, the space after the end of the text (which is visually on the left) is added as an offset
 							if (Block->GetTextContext().TextDirection == TextBiDi::ETextDirection::LeftToRight)
 							{
-								LineViewHighlight.OffsetX += Run->Measure(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale, RunTextContext).X;
+								LineViewHighlight.Offset.X += Run->Measure(BlockTextRange.BeginIndex, IntersectedRange.BeginIndex, Scale, RunTextContext).X;
 							}
 							else
 							{
-								LineViewHighlight.OffsetX += Run->Measure(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale, RunTextContext).X;
+								LineViewHighlight.Offset.X += Run->Measure(IntersectedRange.EndIndex, BlockTextRange.EndIndex, Scale, RunTextContext).X;
 							}
 						}
 					}
 					else
 					{
+
+						// For the y offset, we'll use the smallest LocationOffset included in the highlighted area. This should align any highlights with the tallest block
+						if (Block->GetLocationOffset().Y < LineViewHighlight.Offset.Y + LineView.Offset.Y)
+						{
+							LineViewHighlight.Offset.Y = Block->GetLocationOffset().Y - LineView.Offset.Y;
+						}
+
 						// Test to see whether the current highlight covered the RHS of the previous block
-						const bool bPrevBlockHighlightedRHS = (LineViewHighlight.OffsetX + LineViewHighlight.Width) >= CurrentBlockRunningOffset;
+						const bool bPrevBlockHighlightedRHS = (LineViewHighlight.Offset.X + LineViewHighlight.Width) >= CurrentBlockRunningOffset;
 
 						// This block is part of an existing highlight... but should it split the current visual highlight?
 						if (bBlockIsFullyHighlighted)
@@ -896,7 +904,7 @@ void FTextLayout::FlowHighlights()
 								// Fully highlighted blocks following a visual gap highlighted block have to start a new visual highlight
 								AppendLineViewHighlightAndReset();
 
-								LineViewHighlight.OffsetX = CurrentBlockRunningOffset;
+								LineViewHighlight.Offset.X = CurrentBlockRunningOffset;
 								LineViewHighlight.Width += Block->GetSize().X;
 							}
 						}
@@ -941,7 +949,7 @@ void FTextLayout::FlowHighlights()
 							{
 								// There's a visual gap, so we need to end this visual highlight and start another
 								AppendLineViewHighlightAndReset();
-								LineViewHighlight.OffsetX = CurrentBlockRunningOffset + BlockHighlightOffsetAdjustment;
+								LineViewHighlight.Offset.X = CurrentBlockRunningOffset + BlockHighlightOffsetAdjustment;
 								LineViewHighlight.Width += BlockHighlightWidth;
 							}
 						}
