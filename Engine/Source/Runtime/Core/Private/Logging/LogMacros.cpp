@@ -16,9 +16,10 @@ void StaticFailDebugV(const TCHAR* Error, const ANSICHAR* Expression, const ANSI
 
 CSV_DEFINE_CATEGORY(FMsgLogf, true);
 
-void FMsg::LogfImpl(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...)
+UE_AUTORTFM_ALWAYS_OPEN
+void FMsg::LogfImplV(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, void* ReturnAddress, const TCHAR* Fmt, va_list Args)
 {
-#if !NO_LOGGING
+	// This function always executes in the open, because our loggers and crash handlers are not AutoRTFM-safe.
 	if (LIKELY(Verbosity != ELogVerbosity::Fatal))
 	{
 		// SetColour is routed to GWarn just like the other verbosities and handled in the
@@ -36,23 +37,30 @@ void FMsg::LogfImpl(const ANSICHAR* File, int32 Line, const FLogCategoryName& Ca
 			break;
 		}
 
-		// Logging is always done in the open as we want logs even with transactionalized code.
-		GROWABLE_LOGF(UE_AUTORTFM_OPEN
+		GrowableLogfV(Fmt, Args, [&](const TCHAR* Buffer)
 		{
 			LogOverride ? LogOverride->Log(Category, Verbosity, Buffer)
-			  	 	    : GLog->RedirectLog(Category, Verbosity, Buffer);
-		})
+		                : GLog->RedirectLog(Category, Verbosity, Buffer);
+		});
 	}
 	else
 	{
-		va_list Args;
-		va_start(Args, Fmt);
-		StaticFailDebugV(TEXT("Fatal error:"), "", File, Line, /*bIsEnsure*/ false, PLATFORM_RETURN_ADDRESS(), Fmt, Args);
-		va_end(Args);
-		va_start(Args, Fmt);
+		va_list ArgsCopy;
+		va_copy(ArgsCopy, Args);
+		StaticFailDebugV(TEXT("Fatal error:"), "", File, Line, /*bIsEnsure*/ false, ReturnAddress, Fmt, ArgsCopy);
+		va_end(ArgsCopy);
+
 		FDebug::AssertFailedV("", File, Line, Fmt, Args);
-		va_end(Args);
 	}
+}
+
+void FMsg::LogfImpl(const ANSICHAR* File, int32 Line, const FLogCategoryName& Category, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...)
+{
+#if !NO_LOGGING
+	va_list Args;
+	va_start(Args, Fmt);
+	LogfImplV(File, Line, Category, Verbosity, PLATFORM_RETURN_ADDRESS(), Fmt, Args);
+	va_end(Args);
 #endif
 }
 
