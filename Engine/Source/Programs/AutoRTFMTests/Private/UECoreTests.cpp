@@ -12,7 +12,6 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UObjectArray.h"
 #include "MyAutoRTFMTestObject.h"
-#include "Misc/TransactionallySafeScopeLock.h"
 #include "Misc/TransactionallySafeRWScopeLock.h"
 #include "Misc/TransactionallySafeMutex.h"
 #include "Containers/Queue.h"
