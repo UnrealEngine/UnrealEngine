@@ -749,7 +749,12 @@ bool FGenerationHelper::TryGenerateList()
 	TArray<ICookPackageSplitter::FGeneratedPackage> GeneratorDatas;
 	{
 		UCookOnTheFlyServer::FScopedActivePackage ScopedActivePackage(COTFS, OwnerPackageName,
-			PackageAccessTrackingOps::NAME_CookerBuildObject);
+#if UE_WITH_OBJECT_HANDLE_TRACKING
+			PackageAccessTrackingOps::NAME_CookerBuildObject
+#else
+			FName()
+#endif
+			);
 		GeneratorDatas = GetCookPackageSplitterInstance()->GetGenerateList(LocalOwnerPackage, OwnerObject);
 	}
 
@@ -910,8 +915,12 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 		return false;
 	}
 	UCookOnTheFlyServer::FScopedActivePackage ScopedActivePackage(COTFS, OwnerPackageName,
-		PackageAccessTrackingOps::NAME_CookerBuildObject);
-
+#if UE_WITH_OBJECT_HANDLE_TRACKING
+		PackageAccessTrackingOps::NAME_CookerBuildObject
+#else
+		FName()
+#endif
+	);
 	TArray<UPackage*> KeepReferencedPackages;
 	TArray<UObject*> ObjectsToMove;
 	bool bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratorPackage(LocalOwnerPackage,
@@ -974,8 +983,12 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 		Info.GeneratedRootPath, Package, Info.IsCreateAsMap() };
 
 	UCookOnTheFlyServer::FScopedActivePackage ScopedActivePackage(COTFS, OwnerPackageName,
-		PackageAccessTrackingOps::NAME_CookerBuildObject);
-
+#if UE_WITH_OBJECT_HANDLE_TRACKING
+		PackageAccessTrackingOps::NAME_CookerBuildObject
+#else
+		FName()
+#endif
+	);
 	TArray<UPackage*> KeepReferencedPackages;
 	bool bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratedPackage(Package,
 		LocalSplitDataObject, SplitterInfo, OutObjectsToMove, KeepReferencedPackages);
@@ -1343,7 +1356,12 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 		{
 			UCookOnTheFlyServer& COTFS = GetOwner().GetPackageDatas().GetCookOnTheFlyServer();
 			UCookOnTheFlyServer::FScopedActivePackage ScopedActivePackage(COTFS, GetOwner().GetPackageName(),
-				PackageAccessTrackingOps::NAME_CookerBuildObject);
+#if UE_WITH_OBJECT_HANDLE_TRACKING
+				PackageAccessTrackingOps::NAME_CookerBuildObject
+#else
+				FName()
+#endif
+			);
 			if (Info.IsGenerator())
 			{
 				GetCookPackageSplitterInstance()->PostSaveGeneratorPackage(Package, SplitObject);

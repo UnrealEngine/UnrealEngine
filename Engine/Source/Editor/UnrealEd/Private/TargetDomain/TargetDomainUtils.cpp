@@ -354,9 +354,9 @@ FCookDependencies FCookDependencies::Collect(UPackage* Package, const ITargetPla
 		// package by FCookGenerationInfo::CreatePackageHash, so we do not need to add them into the BuildDependencies
 	}
 
+#if UE_WITH_PACKAGE_ACCESS_TRACKING
 	FPackageBuildDependencyTracker& Tracker = FPackageBuildDependencyTracker::Get();
 
-#if UE_WITH_PACKAGE_ACCESS_TRACKING
 	if (Tracker.IsEnabled())
 	{
 		TArray<FBuildDependencyAccessData> AccessDatas = Tracker.GetAccessDatas(Result.PackageName);

@@ -2650,7 +2650,12 @@ void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCook
 			if (bEntering)
 			{
 				CookOnTheFlyServer.SetActivePackage(Package->GetFName(),
-					PackageAccessTrackingOps::NAME_CookerBuildObject);
+#if UE_WITH_OBJECT_HANDLE_TRACKING
+					PackageAccessTrackingOps::NAME_CookerBuildObject
+#else
+					FName()
+#endif
+				);
 			}
 			else
 			{

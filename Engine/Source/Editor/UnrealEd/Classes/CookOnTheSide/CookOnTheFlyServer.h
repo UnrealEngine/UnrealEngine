@@ -1489,7 +1489,9 @@ private:
 	TUniquePtr<UE::Cook::FCachedDependencies> CachedDependencies;
 
 	/** Registration handle for TObjectPtr's OnRead delegate. */
+#if UE_WITH_OBJECT_HANDLE_TRACKING
 	UE::CoreUObject::FObjectHandleTrackingCallbackId ObjectHandleReadHandle;
+#endif // UE_WITH_OBJECT_HANDLE_TRACKING
 	/** Data tracking the package currently having calls made (Load/Save/Other) from COTFS. Used for diagnostics. */
 	FActivePackageData ActivePackageData;
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PackageBuildDependencyTracker.h"
+#include "Misc/ConfigAccessTracking.h"
 
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
 #include "Async/UniqueLock.h"
@@ -166,7 +167,7 @@ void DumpBuildDependencyTrackerStats()
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
 	FPackageBuildDependencyTracker::Get().DumpStats();
 #endif
-#if UE_WITH_CONFIG_TRACKING
+#if UE_WITH_CONFIG_TRACKING && UE_WITH_OBJECT_HANDLE_TRACKING
 	UE::ConfigAccessTracking::FCookConfigAccessTracker::Get().DumpStats();
 #endif
 }
