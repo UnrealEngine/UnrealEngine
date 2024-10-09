@@ -12,7 +12,7 @@
  * property, so that we can easily retrieve instanced sub-objects from a 
  * container object.
  */
-struct UE_DEPRECATED(5.6, "Deprecated; this type is no longer in use.") FInstancedPropertyPath
+struct FInstancedPropertyPath
 {
 private:
 	struct FPropertyLink
@@ -58,14 +58,12 @@ private:
 	TArray<FPropertyLink> PropertyChain;
 };
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 /** 
  * Can be used as a raw sub-object pointer, but also contains a 
  * FInstancedPropertyPath to identify the property that this sub-object is 
  * referenced by. Paired together for ease of use (so API users don't have to manage a map).
  */
-struct UE_DEPRECATED(5.6, "Deprecated; this type is no longer in use.") FInstancedSubObjRef
+struct FInstancedSubObjRef
 {
 	FInstancedSubObjRef(UObject* SubObj, const FInstancedPropertyPath& PropertyPathIn)
 		: SubObjInstance(SubObj)
@@ -96,13 +94,12 @@ struct UE_DEPRECATED(5.6, "Deprecated; this type is no longer in use.") FInstanc
  
 /** 
  * Contains a set of utility functions useful for searching out and identifying
- * instanced sub-objects contained within a specific outer object. (DEPRECATED)
+ * instanced sub-objects contained within a specific outer object.
  */
 class FFindInstancedReferenceSubobjectHelper
 {
 public:
 	template<typename T>
-	UE_DEPRECATED(5.6, "Deprecated; use GetObjectsWithOuter() instead, or use TPropertyValueIterator<FObjectProperty> and check for the CPF_InstancedReference flag if you specifically need this functionality.")
 	static void GetInstancedSubObjects(const UObject* Container, T& OutObjects)
 	{
 		const UClass* ContainerClass = Container->GetClass();
@@ -118,7 +115,6 @@ public:
 	}
 
 	template<typename T>
-	UE_DEPRECATED(5.6, "Deprecated; use GetObjectsWithOuter() instead, or recursively use a TPropertyValueIterator<FObjectProperty> and check for the CPF_InstancedReference flag if you specifically need this functionality.")
 	static void GetInstancedSubObjectsRecursive(const UObject* Container, T& OutObjects)
 	{
 		const UClass* ContainerClass = Container->GetClass();
@@ -140,7 +136,6 @@ public:
 		}
 	}
 
-	UE_DEPRECATED(5.6, "Deprecated; this method was originally implemented for internal use only.")
 	static COREUOBJECT_API void Duplicate(
 		UObject* OldObject, 
 		UObject* NewObject, 
@@ -149,8 +144,5 @@ public:
 		TMap<UObject*, UObject*>* OptionalMappings);
 
 	template<typename T>
-	UE_DEPRECATED(5.6, "Deprecated; use a container helper (e.g. FScriptArrayHelper) instead if you need to iterate over the values of a container property given its value address.")
 	static void ForEachInstancedSubObject(FInstancedPropertyPath& PropertyPath, T ContainerAddress, TFunctionRef<void(const FInstancedSubObjRef& Ref, T PropertyValueAddress)> ObjRefFunc);
 };
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

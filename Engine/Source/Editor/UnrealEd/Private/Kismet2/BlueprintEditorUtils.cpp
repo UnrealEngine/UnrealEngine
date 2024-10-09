@@ -97,6 +97,7 @@
 #include "Kismet2/StructureEditorUtils.h"
 #include "ScopedTransaction.h"
 #include "ClassViewerFilter.h"
+#include "InstancedReferenceSubobjectHelper.h"
 #include "NodeDependingOnEnumInterface.h"
 
 #include "BlueprintEditorModule.h"
@@ -1412,54 +1413,108 @@ void FBlueprintEditorUtils::RecreateClassMetaData(UBlueprint* Blueprint, UClass*
 
 void FBlueprintEditorUtils::PatchCDOSubobjectsIntoExport(UObject* PreviousCDO, UObject* NewCDO)
 {
-	struct PatchCDOSubobjectsIntoExport_Impl
-	{
-		static void PatchSubObjects(UObject* OldObj, UObject* NewObj)
-		{
-			// Find all subobjects outered to the old object.
-			TArray<UObject*> OldSubObjects;
-			constexpr bool bIncludeNestedObjects = false;
-			GetObjectsWithOuter(OldObj, OldSubObjects, bIncludeNestedObjects);
-
-			// Exit now if we don't have any subobjects to process.
-			if (OldSubObjects.Num() == 0)
-			{
-				return;
-			}
-
-			// Build a lookup table for subobjects outered to the new object.
-			TMap<FName, UObject*> NewSubObjLookupTable;
-			NewSubObjLookupTable.Reserve(OldSubObjects.Num());
-			ForEachObjectWithOuter(NewObj, [&NewSubObjLookupTable](UObject* NewSubObj)
-			{
-				NewSubObjLookupTable.Add(NewSubObj->GetFName(), NewSubObj);
-			},
-				bIncludeNestedObjects);
-
-			// For each subobject that's outered to the old object, find the corresponding new subobject that matches its name and patch it into the export table.
-			// This includes any editinline subobjects that are instanced at edit time; the outer object (e.g. CDO) may not have a matching archetype in that case.
-			for (UObject* OldSubObj : OldSubObjects)
-			{
-				if (UObject** NewSubObjPtr = NewSubObjLookupTable.Find(OldSubObj->GetFName()))
-				{
-					UObject* NewSubObj = *NewSubObjPtr;
-					FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(OldSubObj, NewSubObj);
-
-					// Recursively patch all nested subobjects into the export table as well.
-					PatchSubObjects(OldSubObj, NewSubObj);
-				}
-				else
-				{
-					// Invalidate any existing entry in the export table to avoid generation of implicit dependencies.
-					FLinkerLoad::InvalidateExport(OldSubObj);
-				}
-			}
-		}
-	};
-
 	if (PreviousCDO && NewCDO)
 	{
-		PatchCDOSubobjectsIntoExport_Impl::PatchSubObjects(PreviousCDO, NewCDO);
+		struct PatchCDOSubobjectsIntoExport_Impl
+		{
+			static void PatchSubObjects(UObject* OldObj, UObject* NewObj, TSet<UObject*>& AlreadyPatched)
+			{
+				TArray<UObject*> OldSubObjects;
+				GetObjectsWithOuter(OldObj, OldSubObjects, /*bIncludeNestedSubObjects =*/false);
+				UPackage* Package= OldObj->GetPackage();
+				checkf(Package, TEXT("Expecting a package for this object"));
+
+				// Exit now if we don't have any subobjects to process.
+				if (OldSubObjects.Num() == 0)
+				{
+					return;
+				}
+
+				// Used to keep track of subobjects that are patched through an explicitly instanced reference property.
+				TSet<UObject*> PatchedAsInstancedReferenceSet;
+				PatchedAsInstancedReferenceSet.Reserve(OldSubObjects.Num());
+
+				// If the old object's class has explicitly instanced reference properties, the subobject values they contain will be different on the new object
+				// that's replacing it (because they've been re-instanced), so here we patch up the linker's export table to reference the re-instanced ones instead.
+				const UClass* OldObjClass = OldObj->GetClass();
+				if (OldObjClass && OldObjClass->HasAnyClassFlags(CLASS_HasInstancedReference))
+				{
+					// Get the list of subobjects assigned to an explicitly instanced reference property (including containers) for the old object.
+					TSet<FInstancedSubObjRef> OldInstancedSubObjRefs;
+					FFindInstancedReferenceSubobjectHelper::GetInstancedSubObjects(OldObj, OldInstancedSubObjRefs);
+
+					// Resolve new instances through the new object and patch them into the linker's export table.
+					for (const FInstancedSubObjRef& OldInstancedSubObjRef : OldInstancedSubObjRefs)
+					{
+						// For non null subobject, make sure they are in the same package, otherwise it will move them and this is not what we want.
+						if (UObject* OldSubObj = OldInstancedSubObjRef.SubObjInstance; OldSubObj && OldSubObj->IsInPackage(Package))
+						{
+							if (UObject* NewSubObj = OldInstancedSubObjRef.PropertyPath.Resolve(NewObj))
+							{
+								FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(OldSubObj, NewSubObj);
+
+								bool bAlreadyPatched;
+								AlreadyPatched.Add(OldSubObj, &bAlreadyPatched);
+								if (!bAlreadyPatched)
+								{
+									// Recursively find and patch any instances nested within the current subobject.
+									PatchSubObjects(OldSubObj, NewSubObj, AlreadyPatched);
+								}
+
+								// Track the old instanced reference so we don't attempt to patch it again below.
+								PatchedAsInstancedReferenceSet.Add(OldSubObj);
+							}
+						}
+					}
+				}
+
+				TMap<FName, UObject*> NewSubObjLookupTable;
+				bool bIsNewSubObjLookupTableInitialized = false;
+
+				// Subobject instances not handled above include those assigned to reference properties for which the object type implicitly defaults
+				// to being instanced (e.g. UActorComponent derivatives) and instances not directly assigned to an instanced object reference property.
+				// Here we iterate over those remaining instances, look for a match in the new object, and patch those along with any nested instances.
+				for (UObject* OldSubObj : OldSubObjects)
+				{
+					if (!PatchedAsInstancedReferenceSet.Contains(OldSubObj))
+					{
+						if (!bIsNewSubObjLookupTableInitialized)
+						{
+							NewSubObjLookupTable.Reserve(OldSubObjects.Num());
+							ForEachObjectWithOuter(NewObj, [&NewSubObjLookupTable](UObject* NewSubObj)
+							{
+								if (NewSubObj != nullptr)
+								{
+									NewSubObjLookupTable.Add(NewSubObj->GetFName(), NewSubObj);
+								}
+							}, /*bIncludeNestedSubObjects =*/false);
+
+							bIsNewSubObjLookupTableInitialized = true;
+						}
+
+						if (UObject** NewSubObjPtr = NewSubObjLookupTable.Find(OldSubObj->GetFName()))
+						{
+							UObject* NewSubObj = *NewSubObjPtr;
+							if (OldSubObj->IsDefaultSubobject() && NewSubObj->IsDefaultSubobject())
+							{
+								FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(OldSubObj, NewSubObj);
+							}
+
+							PatchSubObjects(OldSubObj, NewSubObj, AlreadyPatched);
+						}
+						// Matches check in FPackageHarvester::ProcessImport. Invalidate these objects
+						// to avoid generation of implicit dependencies
+						else if (OldSubObj->HasAnyFlags(RF_DefaultSubObject | RF_ArchetypeObject))
+						{
+							FLinkerLoad::InvalidateExport(OldSubObj);
+						}
+					}
+				}
+			}
+		};
+
+		TSet<UObject*> AlreadyPatched; 
+		PatchCDOSubobjectsIntoExport_Impl::PatchSubObjects(PreviousCDO, NewCDO, AlreadyPatched);
 		NewCDO->CheckDefaultSubobjects();
 	}
 }

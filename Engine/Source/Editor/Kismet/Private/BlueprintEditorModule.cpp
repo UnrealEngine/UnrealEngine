@@ -22,6 +22,7 @@
 #include "HAL/PlatformCrt.h"
 #include "IMessageLogListing.h"
 #include "ISettingsModule.h"
+#include "InstancedReferenceSubobjectHelper.h"
 #include "InstancedStaticMeshSCSEditorCustomization.h"
 #include "Internationalization/Internationalization.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -92,12 +93,12 @@ void FixSubObjectReferencesPostUndoRedo(UObject* InObject)
 {
 	// Post undo/redo, these may have the correct Outer but are not referenced by the CDO's UProperties
 	TArray<UObject*> SubObjects;
-	constexpr bool bIncludeNestedSubObjects = false;
-	GetObjectsWithOuter(InObject, SubObjects, bIncludeNestedSubObjects);
+	GetObjectsWithOuter(InObject, SubObjects, false);
 
 	// Post undo/redo, these may have the in-correct Outer but are incorrectly referenced by the CDO's UProperties
-	TArray<UObject*> PropertySubObjectReferences;
-	FReferenceFinder(PropertySubObjectReferences).FindReferences(InObject);
+	TSet<FInstancedSubObjRef> PropertySubObjectReferences;
+	UClass* ObjectClass = InObject->GetClass();
+	FFindInstancedReferenceSubobjectHelper::GetInstancedSubObjects(InObject, PropertySubObjectReferences);
 
 	TMap<UObject*, UObject*> OldToNewInstanceMap;
 	for (UObject* PropertySubObject : PropertySubObjectReferences)

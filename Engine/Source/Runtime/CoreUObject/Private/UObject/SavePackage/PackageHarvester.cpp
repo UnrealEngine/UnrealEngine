@@ -3,6 +3,7 @@
 
 #include "UObject/SavePackage/PackageHarvester.h"
 
+#include "InstancedReferenceSubobjectHelper.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/SavePackage/SaveContext.h"
@@ -650,9 +651,8 @@ void FPackageHarvester::TryHarvestExportInternal(UObject* InObject)
 	// This is because it needs to make a difference between the pointer that is overridden vs some properties inside the instanced sub object that are overridden.
 	if (FOverridableManager::Get().IsEnabled(*InObject))
 	{
-		TArray<UObject*> InstancedSubObjects;
-		constexpr bool bIncludeNestedObjects = false;
-		GetObjectsWithOuter(InObject, InstancedSubObjects, bIncludeNestedObjects);
+		TSet<UObject*> InstancedSubObjects;
+		FFindInstancedReferenceSubobjectHelper::GetInstancedSubObjects(InObject, InstancedSubObjects);
 		for (UObject* InstancedSubObject : InstancedSubObjects)
 		{
 			checkf(InstancedSubObject, TEXT("Expecting valid subobject"));

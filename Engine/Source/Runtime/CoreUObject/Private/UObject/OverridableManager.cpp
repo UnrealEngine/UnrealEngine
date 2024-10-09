@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/OverridableManager.h"
+#include "InstancedReferenceSubobjectHelper.h"
 #include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -127,15 +128,16 @@ EOverriddenState FOverridableManager::GetOverriddenState(UObject& Object)
 		}
 
 		// Need to check subobjects to 
-		TArray<UObject*> InstancedSubObjects;
-		constexpr bool bIncludeNestedObjects = false;
-		GetObjectsWithOuter(&Object, InstancedSubObjects, bIncludeNestedObjects);
+		TSet<UObject*> InstancedSubObjects;
+		FFindInstancedReferenceSubobjectHelper::GetInstancedSubObjects(&Object, InstancedSubObjects);
 		for (UObject* InstancedSubObject : InstancedSubObjects)
 		{
-			checkf(InstancedSubObject, TEXT("Expecting non null SubObjects"));
-			if (GetOverriddenState(*InstancedSubObject) != EOverriddenState::NoOverrides)
+			if (InstancedSubObject && InstancedSubObject->IsIn(&Object))
 			{
-				return EOverriddenState::HasOverrides;
+				if (GetOverriddenState(*InstancedSubObject) != EOverriddenState::NoOverrides)
+				{
+					return EOverriddenState::HasOverrides;
+				}
 			}
 		}
 	}
@@ -167,9 +169,8 @@ void FOverridableManager::OverrideInstancedSubObject(UObject& Object, UObject& I
 void FOverridableManager::PropagateOverrideToInstancedSubObjects(UObject& Object)
 {
 #if WITH_EDITORONLY_DATA
-	TArray<UObject*> InstancedSubObjects;
-	constexpr bool bIncludeNestedObjects = false;
-	GetObjectsWithOuter(&Object, InstancedSubObjects, bIncludeNestedObjects);
+	TSet<UObject*> InstancedSubObjects;
+	FFindInstancedReferenceSubobjectHelper::GetInstancedSubObjects(&Object, InstancedSubObjects);
 	for (UObject* InstancedSubObject : InstancedSubObjects)
 	{
 		checkf(InstancedSubObject, TEXT("Expecting non null SubObjects"));
@@ -263,9 +264,8 @@ void FOverridableManager::ClearInstancedSubObjectOverrides(UObject& Object, UObj
 void FOverridableManager::PropagateClearOverridesToInstancedSubObjects(UObject& Object)
 {
 #if WITH_EDITORONLY_DATA
-	TArray<UObject*> InstancedSubObjects;
-	constexpr bool bIncludeNestedObjects = false;
-	GetObjectsWithOuter(&Object, InstancedSubObjects, bIncludeNestedObjects);
+	TSet<UObject*> InstancedSubObjects;
+	FFindInstancedReferenceSubobjectHelper::GetInstancedSubObjects(&Object, InstancedSubObjects);
 	for (UObject* InstancedSubObject : InstancedSubObjects)
 	{
 		checkf(InstancedSubObject, TEXT("Expecting non null SubObjects"));

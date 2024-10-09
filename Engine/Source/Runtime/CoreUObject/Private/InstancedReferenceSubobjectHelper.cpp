@@ -4,8 +4,6 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/Package.h"
 #include "UObject/Package.h"
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	
 UObject* FInstancedPropertyPath::Resolve(const UObject* Container) const
 {
@@ -350,5 +348,3 @@ void FFindInstancedReferenceSubobjectHelper::Duplicate(
 		}
 	}
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
