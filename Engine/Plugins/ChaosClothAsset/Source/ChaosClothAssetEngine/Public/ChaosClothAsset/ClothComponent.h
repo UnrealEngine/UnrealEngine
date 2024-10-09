@@ -34,8 +34,8 @@ namespace UE::Chaos::ClothAsset
  */
 UCLASS(
 	ClassGroup = Physics, 
-	Meta = (BlueprintSpawnableComponent, ToolTip = "Chaos cloth component."),
-	DisplayName = "Chaos cloth component",
+	Meta = (BlueprintSpawnableComponent, ToolTip = "Chaos Cloth Component"),
+	DisplayName = "Chaos Cloth Component",
 	HideCategories = (Object, "Mesh|SkeletalAsset", Constraints, Advanced, Cooking, Collision, Navigation))
 class CHAOSCLOTHASSETENGINE_API UChaosClothComponent : public USkinnedMeshComponent, public IDataflowPhysicsSolverInterface
 {
