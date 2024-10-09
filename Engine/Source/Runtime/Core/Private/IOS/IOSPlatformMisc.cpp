@@ -28,6 +28,7 @@
 #include "Misc/FeedbackContext.h"
 #include "Misc/OutputDeviceError.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Misc/PathViews.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/SecureHash.h"
 #include "Modules/ModuleManager.h"
@@ -1211,6 +1212,12 @@ FString FIOSPlatformMisc::LoadTextFileFromPlatformPackage(const FString& Relativ
 
 bool FIOSPlatformMisc::FileExistsInPlatformPackage(const FString& RelativePath)
 {
+	if (!FPathViews::IsRelativePath(RelativePath))
+	{
+		UE_LOG(LogIOS, Warning, TEXT("FileExistsInPlatformPackage: expected a relative path, but received %s"), *RelativePath);
+		return false;
+	}
+
 	FString FilePath = FString([[NSBundle mainBundle] bundlePath]) / RelativePath;
 
 	return 0 == access(TCHAR_TO_UTF8(*FilePath), F_OK);

@@ -970,11 +970,12 @@ bool LoadFromCompactBinary(FCbFieldView Field, FOnDemandToc& OutToc)
 TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromFile(const FString& FilePath, bool bValidate)
 {
 	TUniquePtr<FArchive> Ar;
-	if (FPlatformMisc::FileExistsInPlatformPackage(FilePath))
+	if (FPathViews::IsRelativePath(FilePath) && FPlatformMisc::FileExistsInPlatformPackage(FilePath))
 	{
 		Ar = CreateReaderFromPlatformPackage(FilePath);
 	}
-	else
+	
+	if (Ar.IsValid() == false)
 	{
 		Ar.Reset(IFileManager::Get().CreateFileReader(*FilePath));
 	}

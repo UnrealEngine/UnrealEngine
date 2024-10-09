@@ -1947,6 +1947,12 @@ FString FGenericPlatformMisc::LoadTextFileFromPlatformPackage(const FString& Rel
 
 bool FGenericPlatformMisc::FileExistsInPlatformPackage(const FString& RelativePath)
 {
+	if (!FPathViews::IsRelativePath(RelativePath))
+	{
+		UE_LOG(LogGenericPlatformMisc, Warning, TEXT("FileExistsInPlatformPackage: expected a relative path, but received %s"), *RelativePath);
+		return false;
+	}
+
 	FString Path = RootDir() / RelativePath;
 	return IPlatformFile::GetPlatformPhysical().FileExists(*Path);
 }

@@ -5,6 +5,7 @@
 #include "HAL/PlatformStackWalk.h"
 #include "Misc/FileHelper.h"
 #include "Misc/App.h"
+#include "Misc/PathViews.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/FeedbackContext.h"
@@ -1755,6 +1756,12 @@ FString FAndroidMisc::LoadTextFileFromPlatformPackage(const FString& RelativePat
 bool FAndroidMisc::FileExistsInPlatformPackage(const FString& RelativePath)
 {
 #if USE_ANDROID_JNI
+	if (!FPathViews::IsRelativePath(RelativePath))
+	{
+		UE_LOG(LogAndroid, Warning, TEXT("FileExistsInPlatformPackage: expected a relative path, but received %s"), *RelativePath);
+		return false;
+	}
+
 	AAssetManager* AssetMgr = AndroidThunkCpp_GetAssetManager();
 	AAsset* asset = AAssetManager_open(AssetMgr, TCHAR_TO_UTF8(*RelativePath), AASSET_MODE_UNKNOWN);
 	if (asset)
