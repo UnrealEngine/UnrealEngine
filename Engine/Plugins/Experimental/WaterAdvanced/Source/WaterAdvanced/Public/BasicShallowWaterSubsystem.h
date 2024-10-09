@@ -14,5 +14,6 @@ class WATERADVANCED_API UBasicShallowWaterSubsystem : public UShallowWaterSubsys
 public:
 	UBasicShallowWaterSubsystem();
 
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual bool IsShallowWaterAllowedToInitialize() const override;	
 };
