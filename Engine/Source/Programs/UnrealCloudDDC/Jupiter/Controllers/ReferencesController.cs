@@ -788,7 +788,8 @@ namespace Jupiter.Controllers
 		public async Task<IActionResult> PutObjectAsync(
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] BucketId bucket,
-			[FromRoute][Required] RefId key)
+			[FromRoute][Required] RefId key,
+			[FromHeader(Name = CommonHeaders.AllowOverwrite)] bool allowOverwrite = false)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
 			if (accessResult != null)
@@ -891,16 +892,23 @@ namespace Jupiter.Controllers
 				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
 			}
 
-			(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, key, blobHeader, payloadObject, HttpContext.RequestAborted);
-
+			try
 			{
-				using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put");
+				{
+					using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put");
 
-				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
-				missingHashes.AddRange(missingBlobs);
-				ContentHash[] missingArray = missingHashes.ToArray();
-				scope.SetAttribute("NeedsCount", missingArray.Length);
-				return Ok(new PutObjectResponse(missingArray));
+					(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, key, blobHeader, payloadObject, cancellationToken: HttpContext.RequestAborted, allowOverwrite: allowOverwrite);
+
+					List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
+					missingHashes.AddRange(missingBlobs);
+					ContentHash[] missingArray = missingHashes.ToArray();
+					scope.SetAttribute("NeedsCount", missingArray.Length);
+					return Ok(new PutObjectResponse(missingArray));
+				}
+			}
+			catch (RefAlreadyExistsException)
+			{
+				return Problem($"ref already exists {ns} {bucket} {key}", statusCode: (int)HttpStatusCode.Conflict);
 			}
 		}
 
@@ -960,7 +968,7 @@ namespace Jupiter.Controllers
 			CbObject rootObject = packageReader.RootObject;
 			BlobId rootObjectHash = BlobId.FromIoHash(packageReader.RootHash);
 
-			(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, key, rootObjectHash, rootObject, HttpContext.RequestAborted);
+			(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, key, rootObjectHash, rootObject, cancellationToken: HttpContext.RequestAborted);
 
 			List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
 			missingHashes.AddRange(missingBlobs);
@@ -1262,7 +1270,7 @@ namespace Jupiter.Controllers
 						throw new HashMismatchException(headerHash, objectHash);
 					}
 
-					(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, op.Bucket, op.Key, objectHash, op.Payload, HttpContext.RequestAborted);
+					(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, op.Bucket, op.Key, objectHash, op.Payload, cancellationToken: HttpContext.RequestAborted);
 					List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
 
 					return (CbSerializer.Serialize(new PutObjectResponse(missingHashes.ToArray())), HttpStatusCode.OK);

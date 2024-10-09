@@ -70,6 +70,7 @@ namespace Jupiter.Common
 
 		public TimeSpan DefaultTTL { get; set; } = TimeSpan.FromDays(14);
 		public bool AllowRedirectUris { get; set; } = false;
+		public bool AllowOverwritesOfRefs { get; set; } = true;
 	}
 
 	public class NamespacePolicyResolver : INamespacePolicyResolver

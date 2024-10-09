@@ -124,7 +124,7 @@ namespace Jupiter.Implementation.TransactionLog
 					await _blobService.PutObjectAsync(storeInNamespace, payload, blobIdentifier, bucketHint: bucketName, cancellationToken: cancellationToken);
 
 					(ContentId[] missingContentIds, BlobId[] missingBlobs) = await _refService.PutAsync(storeInNamespace, bucketName,
-						new RefId(blobIdentifier.ToString()), cbBlobId, new CbObject(cbObjectBytes), cancellationToken);
+						new RefId(blobIdentifier.ToString()), cbBlobId, new CbObject(cbObjectBytes), cancellationToken: cancellationToken);
 					List<ContentHash> missingHashes = new List<ContentHash>(missingContentIds);
 					missingHashes.AddRange(missingBlobs);
 					if (missingHashes.Count != 0)

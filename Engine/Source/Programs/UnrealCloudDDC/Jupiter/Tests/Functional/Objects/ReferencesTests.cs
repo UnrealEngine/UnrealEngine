@@ -157,6 +157,7 @@ namespace Jupiter.FunctionalTests.References
 			{
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ReferencesDbImplementation", UnrealCloudDDCSettings.ReferencesDbImplementations.Mongo.ToString()),
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ContentIdStoreImplementation", UnrealCloudDDCSettings.ContentIdStoreImplementations.Mongo.ToString()),
+				new KeyValuePair<string, string?>("UnrealCloudDDC:BlobIndexImplementation", UnrealCloudDDCSettings.BlobIndexImplementations.Mongo.ToString()),
 				// we do not have a mongo version of the replication log, as the mongo deployment is only intended for single servers
 				new KeyValuePair<string, string?>("UnrealCloudDDC:ReplicationLogWriterImplementation", UnrealCloudDDCSettings.ReplicationLogWriterImplementations.Memory.ToString()),
 			};
@@ -249,6 +250,7 @@ namespace Jupiter.FunctionalTests.References
 		{
 			NamespaceSuffix = namespaceSuffix;
 			TestNamespace = new NamespaceId($"test-namespace-{namespaceSuffix}");
+			TestNamespaceNoOverwrite = new NamespaceId($"test-namespace-no-overwrite-{namespaceSuffix}");
 			NamespaceToBeDeleted = new NamespaceId($"test-namespace-delete-{namespaceSuffix}");
 		}
 
@@ -258,6 +260,7 @@ namespace Jupiter.FunctionalTests.References
 		protected IBlobService Service { get; set; } = null!;
 		protected IReferencesStore ReferencesStore { get; set; } = null!;
 		protected NamespaceId TestNamespace { get; init; }
+		protected NamespaceId TestNamespaceNoOverwrite { get; init; }
 		protected NamespaceId NamespaceToBeDeleted { get; init; }
 		private string NamespaceSuffix { get; }
 
@@ -1414,6 +1417,117 @@ namespace Jupiter.FunctionalTests.References
 				Assert.IsTrue(objectRecord.IsFinalized);
 				Assert.AreEqual(key, objectRecord.Name);
 				Assert.AreEqual(objectHash, objectRecord.BlobIdentifier);
+			}
+		}
+
+		[TestMethod]
+		public async Task PutNoOverwriteAsync()
+		{
+			BucketId bucket = new BucketId("bucket");
+			RefId key = RefId.FromName("willFinalizeObject");
+			
+			// do not submit the content of the blobs, which should be reported in the response of the put
+			string blobContents = $"This is a string that is referenced as a blob in {nameof(PutNoOverwriteAsync)}";
+			byte[] blobData = Encoding.ASCII.GetBytes(blobContents);
+			BlobId blobHash = BlobId.FromBlob(blobData);
+
+			string blobContentsChild = $"This string is also referenced as a blob but from a child object in {nameof(PutNoOverwriteAsync)}";
+			byte[] dataChild = Encoding.ASCII.GetBytes(blobContentsChild);
+			BlobId blobHashChild = BlobId.FromBlob(dataChild);
+
+			CbWriter writerChild = new CbWriter();
+			writerChild.BeginObject();
+			writerChild.WriteBinaryAttachment("blob", blobHashChild.AsIoHash());
+			writerChild.EndObject();
+
+			byte[] childDataObject = writerChild.ToByteArray();
+			BlobId childDataObjectHash = BlobId.FromBlob(childDataObject);
+			await Service.PutObjectAsync(TestNamespaceNoOverwrite, childDataObject, childDataObjectHash);
+
+			CbWriter writerParent = new CbWriter();
+			writerParent.BeginObject();
+			writerParent.WriteBinaryAttachment("blobAttachment", blobHash.AsIoHash());
+			writerParent.WriteObjectAttachment("objectAttachment", childDataObjectHash.AsIoHash());
+			writerParent.EndObject();
+
+			byte[] objectData = writerParent.ToByteArray();
+			BlobId objectHash = BlobId.FromBlob(objectData);
+
+			{
+				using HttpContent requestContent = new ByteArrayContent(objectData);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				requestContent.Headers.Add(CommonHeaders.HashHeaderName, objectHash.ToString());
+				requestContent.Headers.Add(CommonHeaders.AllowOverwrite, "true");
+
+				HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/refs/{TestNamespaceNoOverwrite}/bucket/{key}.uecb", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+
+				{
+					Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+					await using MemoryStream ms = new MemoryStream();
+					await result.Content.CopyToAsync(ms);
+					byte[] roundTrippedBuffer = ms.ToArray();
+					CbObject cb = new CbObject(roundTrippedBuffer);
+					CbField needsField = cb["needs"];
+					List<BlobId> missingBlobs = needsField.AsArray().Select(field => BlobId.FromIoHash(field.AsHash())).ToList();
+					Assert.AreEqual(2, missingBlobs.Count);
+					Assert.IsTrue(missingBlobs.Contains(blobHash));
+					Assert.IsTrue(missingBlobs.Contains(blobHashChild));
+				}
+			}
+
+			// upload missing pieces
+			{
+				await Service.PutObjectAsync(TestNamespaceNoOverwrite, blobData, blobHash);
+				await Service.PutObjectAsync(TestNamespaceNoOverwrite, dataChild, blobHashChild);
+			}
+
+			// finalize the object as no pieces is now missing
+			{
+				using HttpContent requestContent = new ByteArrayContent(Array.Empty<byte>());
+
+				HttpResponseMessage result = await _httpClient!.PostAsync(new Uri($"api/v1/refs/{TestNamespaceNoOverwrite}/bucket/{key}/finalize/{objectHash}.uecb", UriKind.Relative), requestContent);
+				result.EnsureSuccessStatusCode();
+
+				{
+					Assert.AreEqual(result!.Content.Headers.ContentType!.MediaType, CustomMediaTypeNames.UnrealCompactBinary);
+					await using MemoryStream ms = new MemoryStream();
+					await result.Content.CopyToAsync(ms);
+					byte[] roundTrippedBuffer = ms.ToArray();
+					ReadOnlyMemory<byte> localMemory = new ReadOnlyMemory<byte>(roundTrippedBuffer);
+					CbObject cb = new CbObject(roundTrippedBuffer);
+					CbField? needsField = cb["needs"];
+					List<BlobId> missingBlobs = needsField.AsArray().Select(field => BlobId.FromIoHash(field.AsHash())).ToList();
+					Assert.AreEqual(0, missingBlobs.Count);
+				}
+			}
+
+			// check that actual internal representation has updated its state
+			{
+				RefRecord objectRecord = await ReferencesStore.GetAsync(TestNamespaceNoOverwrite, bucket, key, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None);
+
+				Assert.IsTrue(objectRecord.IsFinalized);
+				Assert.AreEqual(key, objectRecord.Name);
+				Assert.AreEqual(objectHash, objectRecord.BlobIdentifier);
+			}
+
+			// attempt to put this again but with different content (still referencing the same blobs though), this should now result in a 409 (Conflict)
+			{
+				CbWriter writerOtherObject = new CbWriter();
+				writerOtherObject.BeginObject();
+				writerOtherObject.WriteBinaryAttachment("blobAttachment-changed", blobHash.AsIoHash());
+				writerOtherObject.WriteObjectAttachment("objectAttachment-changed", childDataObjectHash.AsIoHash());
+				writerOtherObject.EndObject();
+
+				byte[] objectDataOther = writerOtherObject.ToByteArray();
+				BlobId objectHashOther = BlobId.FromBlob(objectDataOther);
+
+				using HttpContent requestContent = new ByteArrayContent(objectDataOther);
+				requestContent.Headers.ContentType = new MediaTypeHeaderValue(CustomMediaTypeNames.UnrealCompactBinary);
+				requestContent.Headers.Add(CommonHeaders.HashHeaderName, objectHashOther.ToString());
+
+				HttpResponseMessage result = await _httpClient!.PutAsync(new Uri($"api/v1/refs/{TestNamespaceNoOverwrite}/bucket/{key}.uecb", UriKind.Relative), requestContent);
+				Assert.AreEqual(result.StatusCode, HttpStatusCode.Conflict);
 			}
 		}
 

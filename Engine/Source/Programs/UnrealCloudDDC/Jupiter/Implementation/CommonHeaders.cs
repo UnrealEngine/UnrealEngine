@@ -10,5 +10,7 @@ namespace Jupiter.Implementation
 		public const string LastAccessHeaderName = "X-Jupiter-LastAccess";
 
 		public const string InlinePayloadHash = "X-Jupiter-InlinePayloadHash";
+
+		public const string AllowOverwrite = "X-Jupiter-Allow-Overwrite";
 	}
 }

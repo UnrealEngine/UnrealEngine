@@ -69,16 +69,9 @@ namespace Jupiter.Implementation
 			return model.ToRefRecord();
 		}
 
-		public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[]? blob, bool isFinalized, CancellationToken cancellationToken)
+		public async Task PutAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, byte[]? blob, bool isFinalized, bool allowOverwrite = false, CancellationToken cancellationToken = default)
 		{
 			IMongoCollection<MongoReferencesModelV0> collection = GetCollection<MongoReferencesModelV0>();
-
-			//if (blob.LongLength > _settings.CurrentValue.InlineBlobMaxSize)
-			if (blob != null && blob.LongLength > 64_000) // TODO: add a setting to control this
-			{
-				// do not inline large blobs
-				blob = Array.Empty<byte>();
-			}
 
 			Task addNamespaceTask = AddNamespaceIfNotExistAsync(ns, cancellationToken);
 			MongoReferencesModelV0 model = new MongoReferencesModelV0(ns, bucket, key, blobHash, blob, isFinalized, DateTime.Now);
@@ -90,12 +83,32 @@ namespace Jupiter.Implementation
 				model.ExpireAt = DateTime.UtcNow.Add(policy.DefaultTTL);
 			}
 
+			
+			bool allowOverwrites = policy.AllowOverwritesOfRefs || allowOverwrite;
 			FilterDefinition<MongoReferencesModelV0> filter = Builders<MongoReferencesModelV0>.Filter.Where(m => m.Ns == ns.ToString() && m.Bucket == bucket.ToString() && m.Key == key.ToString());
 			FindOneAndReplaceOptions<MongoReferencesModelV0, MongoReferencesModelV0> options = new FindOneAndReplaceOptions<MongoReferencesModelV0, MongoReferencesModelV0>
 			{
-				IsUpsert = true
+				IsUpsert = allowOverwrites
 			};
-			await collection.FindOneAndReplaceAsync(filter, model, options, cancellationToken);
+			MongoReferencesModelV0? found = await collection.FindOneAndReplaceAsync(filter, model, options, cancellationToken);
+			if (found != null && !allowOverwrites)
+			{
+				// non-null return value means the old document already existed, so this is a potential overwrite
+				if (!blobHash.Equals(new BlobId(found.BlobIdentifier)))
+				{
+					// blob was not the same, e.g. we attempted to change the value, this is not allowed
+					throw new RefAlreadyExistsException(ns, bucket, key);
+				}
+			}
+			else
+			{
+				// model not found, insert it
+				FindOneAndReplaceOptions<MongoReferencesModelV0, MongoReferencesModelV0> insertOptions = new FindOneAndReplaceOptions<MongoReferencesModelV0, MongoReferencesModelV0>
+				{
+					IsUpsert = true
+				};
+				await collection.FindOneAndReplaceAsync(filter, model, insertOptions, cancellationToken);
+			}
 
 			await addNamespaceTask;
 		}
