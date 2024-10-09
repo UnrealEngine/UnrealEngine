@@ -205,7 +205,7 @@ private:
 	TUniquePtr<FPythonScriptRemoteExecution> RemoteExecution;
 	FPythonCommandExecutor CmdExec;
 	FPythonREPLCommandExecutor CmdREPLExec;
-	IPythonCommandMenu* CmdMenu;
+	IPythonCommandMenu* CmdMenu = nullptr;
 	FTSTicker::FDelegateHandle TickHandle;
 	FTSTicker::FDelegateHandle ModuleDelayedHandle;
 
@@ -217,8 +217,9 @@ private:
 	FPyObjectPtr PyConsoleLocalDict;
 	FPyObjectPtr PyUnrealModule;
 	PyThreadState* PyMainThreadState = nullptr;
-	bool bInitialized;
-	bool bRanStartupScripts;
+	bool bInitialized = false;
+	bool bIsEnabled = false;
+	bool bRanStartupScripts = false;
 
 #if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 11
 	PyConfig ModulePyConfig;

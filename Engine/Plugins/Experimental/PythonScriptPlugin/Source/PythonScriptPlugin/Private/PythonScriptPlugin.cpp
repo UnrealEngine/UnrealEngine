@@ -69,13 +69,14 @@
 
 #define LOCTEXT_NAMESPACE "PythonScriptPlugin"
 
-#define UE_PYTHON_DEFER_INIT (1)
-
 #if WITH_PYTHON
 
 #if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 11
 	PyUtil::FPyApiBuffer FPythonScriptPlugin::Utf8String= PyUtil::TCHARToPyApiBuffer(TEXT("utf-8"));
 #endif
+
+namespace UE::Python::Private
+{
 
 static PyUtil::FPyApiBuffer NullPyArg = PyUtil::TCHARToPyApiBuffer(TEXT(""));
 static PyUtil::FPyApiChar* NullPyArgPtrs[] = { NullPyArg.GetData() };
@@ -88,6 +89,71 @@ FPyObjectPtr MakeEmptyArgvList()
 
 	return PyArgvList;
 }
+
+static bool bIsEnabledByDefault = true;
+static FAutoConsoleVariableRef CVarAsyncLoadLocalizationData(TEXT("Engine.Python.IsEnabledByDefault"), bIsEnabledByDefault, TEXT("True if Python is enabled by default (after checking any command line overrides), or False if it should be considered disabled. This must be set prior to OnPostEngineInit."));
+
+bool IsPythonEnabled()
+{
+	if (FParse::Param(FCommandLine::Get(), TEXT("ForceEnablePython")))
+	{
+		UE_LOG(LogPython, Log, TEXT("Python enabled via command-line flag '-ForceEnablePython'"));
+		return true;
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("DisablePython")))
+	{
+		UE_LOG(LogPython, Log, TEXT("Python disabled via command-line flag '-DisablePython'"));
+		return false;
+	}
+
+	if (IsRunningCommandlet())
+	{
+		TArray<FString> DisablePythonForCommandlets;
+		GConfig->GetArray(TEXT("PythonScriptPlugin"), TEXT("DisablePythonForCommandlet"), DisablePythonForCommandlets, GEditorIni);
+
+		FString RunningCommandletName;
+		if (!DisablePythonForCommandlets.IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("-run="), RunningCommandletName))
+		{
+			auto CleanCommandletName = [](FString& InOutCommandletName)
+			{
+				const FStringView CommandletSuffix = TEXTVIEW("Commandlet");
+				if (InOutCommandletName.EndsWith(CommandletSuffix))
+				{
+					InOutCommandletName.LeftChopInline(CommandletSuffix.Len(), EAllowShrinking::No);
+				}
+			};
+
+			CleanCommandletName(RunningCommandletName);
+			for (FString& DisablePythonForCommandlet : DisablePythonForCommandlets)
+			{
+				CleanCommandletName(DisablePythonForCommandlet);
+				if (DisablePythonForCommandlet == RunningCommandletName)
+				{
+					UE_LOG(LogPython, Log, TEXT("Python disabled via config setting 'DisablePythonForCommandlet'"));
+					return false;
+				}
+			}
+		}
+	}
+
+	if (FParse::Param(FCommandLine::Get(), TEXT("EnablePython")))
+	{
+		UE_LOG(LogPython, Log, TEXT("Python enabled via command-line flag '-EnablePython'"));
+		return true;
+	}
+
+	if (UE::Python::Private::bIsEnabledByDefault)
+	{
+		UE_LOG(LogPython, Log, TEXT("Python enabled via CVar 'Engine.Python.IsEnabledByDefault'"));
+		return true;
+	}
+
+	UE_LOG(LogPython, Log, TEXT("Python disabled via CVar 'Engine.Python.IsEnabledByDefault'"));
+	return false;
+}
+
+} // namespace UE::Python::Private
 
 /** Util struct to set the sys.argv data for Python when executing a file with arguments */
 struct FPythonScopedArgv
@@ -130,10 +196,10 @@ struct FPythonScopedArgv
 	~FPythonScopedArgv()
 	{
 #if PY_MAJOR_VERSION >= 3 && PY_MINOR_VERSION >= 11
-		FPyObjectPtr PyArgvList = MakeEmptyArgvList();
+		FPyObjectPtr PyArgvList = UE::Python::Private::MakeEmptyArgvList();
 		PySys_SetObject("argv", PyArgvList.Get());
 #else
-		PySys_SetArgvEx(1, NullPyArgPtrs, 0);
+		PySys_SetArgvEx(1, UE::Python::Private::NullPyArgPtrs, 0);
 #endif
 	}
 
@@ -589,9 +655,6 @@ FPythonScriptPlugin::FPythonScriptPlugin()
 #if WITH_PYTHON
 	: CmdExec(this)
 	, CmdREPLExec(this)
-	, CmdMenu(nullptr)
-	, bInitialized(false)
-	, bRanStartupScripts(false)
 #endif	// WITH_PYTHON
 {
 }
@@ -599,48 +662,7 @@ FPythonScriptPlugin::FPythonScriptPlugin()
 bool FPythonScriptPlugin::IsPythonAvailable() const
 {
 #if WITH_PYTHON
-	auto IsPythonEnabled = []()
-	{
-		if (FParse::Param(FCommandLine::Get(), TEXT("DisablePython")))
-		{
-			UE_LOG(LogPython, Log, TEXT("Python disabled via command-line flag '-DisablePython'"));
-			return false;
-		}
-
-		if (IsRunningCommandlet())
-		{
-			TArray<FString> DisablePythonForCommandlets;
-			GConfig->GetArray(TEXT("PythonScriptPlugin"), TEXT("DisablePythonForCommandlet"), DisablePythonForCommandlets, GEditorIni);
-
-			FString RunningCommandletName;
-			if (!DisablePythonForCommandlets.IsEmpty() && FParse::Value(FCommandLine::Get(), TEXT("-run="), RunningCommandletName))
-			{
-				auto CleanCommandletName = [](FString& InOutCommandletName)
-				{
-					const FStringView CommandletSuffix = TEXTVIEW("Commandlet");
-					if (InOutCommandletName.EndsWith(CommandletSuffix))
-					{
-						InOutCommandletName.LeftChopInline(CommandletSuffix.Len(), EAllowShrinking::No);
-					}
-				};
-
-				CleanCommandletName(RunningCommandletName);
-				for (FString& DisablePythonForCommandlet : DisablePythonForCommandlets)
-				{
-					CleanCommandletName(DisablePythonForCommandlet);
-					if (DisablePythonForCommandlet == RunningCommandletName)
-					{
-						UE_LOG(LogPython, Log, TEXT("Python disabled via config setting 'DisablePythonForCommandlet'"));
-						return false;
-					}
-				}
-			}
-		}
-
-		return true;
-	};
-	static const bool bEnablePython = IsPythonEnabled();
-	return bEnablePython;
+	return bIsEnabled;
 #else
 	return false;
 #endif
@@ -785,26 +807,10 @@ void FPythonScriptPlugin::StartupModule()
 	FEditorPythonExecuter::OnStartupModule();
 #endif
 
-	if (!IsPythonAvailable())
-	{
-		return;
-	}
-
 #if WITH_PYTHON
 	LLM_SCOPE_BYNAME(TEXT("PythonScriptPlugin"));
 
-#if !UE_PYTHON_DEFER_INIT
-	InitializePython();
-#endif
-
-	IModularFeatures::Get().RegisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdExec);
-	IModularFeatures::Get().RegisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdREPLExec);
-
-	check(!RemoteExecution);
-	RemoteExecution = MakeUnique<FPythonScriptRemoteExecution>(this);
-
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FPythonScriptPlugin::OnPostEngineInit);
-	FCoreDelegates::OnPreExit.AddRaw(this, &FPythonScriptPlugin::ShutdownPython);
 #endif	// WITH_PYTHON
 }
 
@@ -813,9 +819,24 @@ void FPythonScriptPlugin::OnPostEngineInit()
 {
 	LLM_SCOPE_BYNAME(TEXT("PythonScriptPlugin"));
 
-#if UE_PYTHON_DEFER_INIT
+	// Determine whether Python is enabled in OnPostEngineInit so that other things have time to override the CVar
+	// IsPythonAvailable() will always return false prior to configuring bIsEnabled
+	bIsEnabled = UE::Python::Private::IsPythonEnabled();
+	
+	if (!IsPythonAvailable())
+	{
+		return;
+	}
+
 	InitializePython();
-#endif
+
+	IModularFeatures::Get().RegisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdExec);
+	IModularFeatures::Get().RegisterModularFeature(IConsoleCommandExecutor::ModularFeatureName(), &CmdREPLExec);
+
+	check(!RemoteExecution);
+	RemoteExecution = MakeUnique<FPythonScriptRemoteExecution>(this);
+
+	FCoreDelegates::OnPreExit.AddRaw(this, &FPythonScriptPlugin::ShutdownPython);
 
 #if WITH_EDITOR
 	FPythonScriptPluginEditorStyle::Get();
@@ -839,11 +860,6 @@ void FPythonScriptPlugin::ShutdownModule()
 #if WITH_EDITOR
 	FEditorPythonExecuter::OnShutdownModule();
 #endif
-
-	if (!IsPythonAvailable())
-	{
-		return;
-	}
 
 #if WITH_PYTHON
 	FCoreDelegates::OnPreExit.RemoveAll(this);
@@ -994,10 +1010,10 @@ void FPythonScriptPlugin::InitializePython()
 	{
 #if PY_MAJOR_VERSION >=3 && PY_MINOR_VERSION >= 11
 		// Set default argv to [""]
-		FPyObjectPtr PyArgvList = MakeEmptyArgvList();
+		FPyObjectPtr PyArgvList = UE::Python::Private::MakeEmptyArgvList();
 		PySys_SetObject("argv", PyArgvList.Get());
 #else
-		PySys_SetArgvEx(1, NullPyArgPtrs, 0);
+		PySys_SetArgvEx(1, UE::Python::Private::NullPyArgPtrs, 0);
 #endif
 
 		// Enable developer warnings if requested
@@ -1016,6 +1032,11 @@ void FPythonScriptPlugin::InitializePython()
 		InitializePyConstant();
 
 		PyObject* PyMainModule = PyImport_AddModule("__main__");
+		if (!PyMainModule)
+		{
+			PyUtil::LogPythonError();
+			checkf(false, TEXT("Failed to initialize '__main__'! This typically means the Python SDK is missing or could not be loaded"));
+		}
 		PyDefaultGlobalDict = FPyObjectPtr::NewReference(PyModule_GetDict(PyMainModule));
 		PyDefaultLocalDict = PyDefaultGlobalDict;
 
@@ -1238,6 +1259,7 @@ void FPythonScriptPlugin::ShutdownPython()
 	Py_Finalize();
 
 	bInitialized = false;
+	bIsEnabled = false;
 	bRanStartupScripts = false;
 }
 
@@ -1931,8 +1953,6 @@ void FPythonScriptPlugin::PopulatePythonFileContextMenu(UToolMenu* InMenu)
 #endif	// WITH_EDITOR
 
 #endif	// WITH_PYTHON
-
-#undef UE_PYTHON_DEFER_INIT
 
 IMPLEMENT_MODULE(FPythonScriptPlugin, PythonScriptPlugin)
 
