@@ -13,29 +13,56 @@
 
 #define USE_GLOBAL_GPU_SCENE_DATA_RW 1
 
+// Workaround for failing tests on DX11 RHI.This negates the hiding of internals for GPU-Scene.
+#define USE_GLOBAL_GPU_SCENE_DATA_RW_UB 0
+
 #include "../SceneData.ush"
+
+#if !USE_GLOBAL_GPU_SCENE_DATA_RW_UB
+uint GPUSceneNumAllocatedInstances;
+uint GPUSceneNumAllocatedPrimitives;
+#endif
 
 void StoreInstanceSceneDataElement(uint InstanceId, uint ElementIndex, float4 DataElement)
 {
+#if USE_GLOBAL_GPU_SCENE_DATA_RW_UB
 	checkSlow(InstanceId < GPUSceneWriter.GPUSceneNumAllocatedInstances);
 	GPUSceneWriter.GPUSceneInstanceSceneDataRW[ElementIndex * GPUSceneWriter.GPUSceneInstanceSceneDataSOAStride + InstanceId] = DataElement;
+#else
+	checkSlow(InstanceId < GPUSceneNumAllocatedInstances);
+	GPUSceneInstanceSceneDataRW[ElementIndex * GPUSceneInstanceSceneDataSOAStride + InstanceId] = DataElement;
+#endif
 }
 
 void StoreInstanceSceneDataElementX(uint InstanceId, uint ElementIndex, float Data)
 {
+#if USE_GLOBAL_GPU_SCENE_DATA_RW_UB
 	// NOTE: Structured buffers allow for DWORD granularity storage, so you don't have to write the whole float4
 	checkSlow(InstanceId < GPUSceneWriter.GPUSceneNumAllocatedInstances);
 	GPUSceneWriter.GPUSceneInstanceSceneDataRW[ElementIndex * GPUSceneWriter.GPUSceneInstanceSceneDataSOAStride + InstanceId].x = Data;
+#else
+	// NOTE: Structured buffers allow for DWORD granularity storage, so you don't have to write the whole float4
+	checkSlow(InstanceId < GPUSceneNumAllocatedInstances);
+	GPUSceneInstanceSceneDataRW[ElementIndex * GPUSceneInstanceSceneDataSOAStride + InstanceId].x = Data;
+#endif
 }
 
 void StoreInstancePayloadDataElement(uint PayloadDataOffset, uint ElementIndex, float4 DataElement)
 {
+#if USE_GLOBAL_GPU_SCENE_DATA_RW_UB
 	GPUSceneWriter.GPUSceneInstancePayloadDataRW[PayloadDataOffset + ElementIndex] = DataElement;
+#else
+	GPUSceneInstancePayloadDataRW[PayloadDataOffset + ElementIndex] = DataElement;
+#endif
 }
 
 void StoreInstancePayloadDataElementZW(uint PayloadDataOffset, uint ElementIndex, float2 DataElement)
 {
+#if USE_GLOBAL_GPU_SCENE_DATA_RW_UB
 	GPUSceneWriter.GPUSceneInstancePayloadDataRW[PayloadDataOffset + ElementIndex].zw = DataElement;
+#else
+	GPUSceneInstancePayloadDataRW[PayloadDataOffset + ElementIndex].zw = DataElement;
+#endif
 }
 
 /**
@@ -43,7 +70,11 @@ void StoreInstancePayloadDataElementZW(uint PayloadDataOffset, uint ElementIndex
  */
 void LoadInstancePrimitiveIdAndFlags(uint InstanceId, inout uint OutPrimitiveId, inout uint OutInstanceFlags)
 {
-	LoadInstancePrimitiveIdAndFlags(InstanceId, GPUSceneWriter.GPUSceneInstanceSceneDataSOAStride, OutPrimitiveId, OutInstanceFlags);
+#if USE_GLOBAL_GPU_SCENE_DATA_RW_UB
+		LoadInstancePrimitiveIdAndFlags(InstanceId, GPUSceneWriter.GPUSceneInstanceSceneDataSOAStride, OutPrimitiveId, OutInstanceFlags);
+#else
+		LoadInstancePrimitiveIdAndFlags(InstanceId, GPUSceneInstanceSceneDataSOAStride, OutPrimitiveId, OutInstanceFlags);
+#endif
 }
 
 void WriteInstancePrimitiveIdAndFlags(uint InstanceId, uint PrimitiveId, uint InstanceFlags)
@@ -168,8 +199,14 @@ void InitializeInstanceSceneDataLS(
  FInstancePayloadDataOffsets GetInstancePayloadDataOffsets(uint InstanceId)
 {
 	uint PrimitiveId, InstanceFlags, InstanceRelativeId, CustomDataCount;
+
+#if USE_GLOBAL_GPU_SCENE_DATA_RW_UB
 	LoadInstancePrimitiveIdAndFlags(InstanceId, GPUSceneWriter.GPUSceneInstanceSceneDataSOAStride, PrimitiveId, InstanceFlags);
 	LoadInstanceRelativeIdAndCustomDataCount(InstanceId, GPUSceneWriter.GPUSceneInstanceSceneDataSOAStride, InstanceRelativeId, CustomDataCount);
+#else
+	LoadInstancePrimitiveIdAndFlags(InstanceId, GPUSceneInstanceSceneDataSOAStride, PrimitiveId, InstanceFlags);
+	LoadInstanceRelativeIdAndCustomDataCount(InstanceId, GPUSceneInstanceSceneDataSOAStride, InstanceRelativeId, CustomDataCount);
+#endif
 	return GetInstancePayloadDataOffsets(PrimitiveId, InstanceFlags, InstanceRelativeId);
 }
 
