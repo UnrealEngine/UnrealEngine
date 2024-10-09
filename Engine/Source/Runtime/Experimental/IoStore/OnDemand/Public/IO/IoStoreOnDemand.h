@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Containers/StringFwd.h"
 #include "Containers/SharedString.h"
@@ -17,11 +18,6 @@
 #include "UObject/NameTypes.h"
 
 #include <atomic>
-
-#if (IS_PROGRAM || WITH_EDITOR)
-#include "Containers/Map.h"
-#include "Misc/AES.h"
-#endif // (IS_PROGRAM || WITH_EDITOR)
 
 #define UE_API IOSTOREONDEMAND_API
 
