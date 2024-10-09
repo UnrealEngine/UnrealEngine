@@ -185,7 +185,7 @@ bool FDisplayClusterViewport::SetupViewPoint(const uint32 InContextNum, FMinimal
 			FDisplayClusterViewport_Context& DestContext = Contexts[InContextNum];
 
 			// DoF FocalLength
-			if (InOutViewInfo.PostProcessSettings.DepthOfFieldFstop > 0.0f && InOutViewInfo.PostProcessSettings.DepthOfFieldFocalDistance > 0.0f)
+			if (InOutViewInfo.PostProcessSettings.DepthOfFieldFocalDistance > 0.0f)
 			{
 				// Convert FOV to focal length,
 				// 

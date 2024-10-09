@@ -46,8 +46,7 @@ namespace UE::DisplayClusterViewport::CustomPostProcess
 		check(InViewport);
 
 		// This math only works for the CineCamera DoF because it provides a valid 'DepthOfFieldSensorFocalLength' value.
-		if (!(InOutPostProcessSettings.DepthOfFieldFstop > 0.0f
-			&& InOutPostProcessSettings.DepthOfFieldFocalDistance > 0.0f))
+		if (InOutPostProcessSettings.DepthOfFieldFocalDistance <= 0.0f)
 		{
 			return false;
 		}

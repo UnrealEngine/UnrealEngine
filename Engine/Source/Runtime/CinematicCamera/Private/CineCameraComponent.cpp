@@ -695,9 +695,12 @@ void UCineCameraComponent::UpdateDebugFocusPlane()
 
 void UCineCameraComponent::UpdateCameraLens(float DeltaTime, FMinimalViewInfo& DesiredView)
 {
+	// UE-192569: Given that aperture impacts exposure, we always override it.
+	DesiredView.PostProcessSettings.bOverride_DepthOfFieldFstop = true;
+	DesiredView.PostProcessSettings.DepthOfFieldFstop = CurrentAperture;
+
 	if (FocusSettings.FocusMethod == ECameraFocusMethod::DoNotOverride)
 	{
-		DesiredView.PostProcessSettings.bOverride_DepthOfFieldFstop = false;
 		DesiredView.PostProcessSettings.bOverride_DepthOfFieldMinFstop = false;
 		DesiredView.PostProcessSettings.bOverride_DepthOfFieldBladeCount = false;
 		DesiredView.PostProcessSettings.bOverride_DepthOfFieldFocalDistance = false;
@@ -714,9 +717,6 @@ void UCineCameraComponent::UpdateCameraLens(float DeltaTime, FMinimalViewInfo& D
 	{
 		// Update focus/DoF
 		DesiredView.PostProcessBlendWeight = PostProcessBlendWeight;
-
-		DesiredView.PostProcessSettings.bOverride_DepthOfFieldFstop = true;
-		DesiredView.PostProcessSettings.DepthOfFieldFstop = CurrentAperture;
 
 		DesiredView.PostProcessSettings.bOverride_DepthOfFieldMinFstop = true;
 		DesiredView.PostProcessSettings.DepthOfFieldMinFstop = LensSettings.MinFStop;

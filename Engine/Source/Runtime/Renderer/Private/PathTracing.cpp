@@ -825,8 +825,7 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	PathTracingData.CameraLensRadius = FVector2f::ZeroVector;
 	if (ShowFlags.DepthOfField &&
 		PathTracing::UsesReferenceDOF(View) &&
-		PPV.DepthOfFieldFocalDistance > 0 &&
-		PPV.DepthOfFieldFstop > 0)
+		PPV.DepthOfFieldFocalDistance > 0)
 	{
 		DiaphragmDOF::FPhysicalCocModel CocModel;
 		CocModel.Compile(View);
