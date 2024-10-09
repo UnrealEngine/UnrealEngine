@@ -135,6 +135,9 @@ struct FAnalyticsEventAttribute;
  *												before it was pulled from a backend later in the hierarchy. Can be used to try and skip
  *												expensive existence checks, or if a backend is in a bad state where it believes it has the payload
  *												but is unable to actually return the data. [Default=false]
+ * AllowBackendReconnection [bool]:				When true backends that have previously failed to connect to their services can retry to connect
+ *												each time they are accessed. When false the legacy behavior is invoked and backends may only attempt
+ *												to connect a single time and after that will be unusable. [Default=true]
  * UnattendedRetryCount [int32]:				How many times the process should retry pulling payloads after a failure is encountered if the
 												process is unattended. Usually when a payload pull fails we ask the user to try and fix the issue
 												and retry, but in unattended mode we just log an error and terminate the process. In some cases
@@ -240,8 +243,6 @@ private:
 
 	bool IsPersistentBackend(IVirtualizationBackend& Backend);
 
-	void EnsureBackendConnections();
-
 	void CachePayloads(TArrayView<FPushRequest> Requests, const IVirtualizationBackend* BackendSource, IVirtualizationBackend::EPushFlags Flags);
 
 	bool TryCacheDataToBackend(IVirtualizationBackend& Backend, TArrayView<FPushRequest> Requests, IVirtualizationBackend::EPushFlags Flags);
@@ -344,6 +345,9 @@ private:
 	/** When true IVirtualizationBackend::EPushFlags::Force will be passed to backends that need to cache payloads when pulling */
 	bool bForceCachingOnPull;
 
+	/** When true backends will be able to try to reconnect to their service's if previous connection attempts failed */
+	bool bAllowBackendReconnection;
+
 	/** An additional error message to display when pulling payloads fails */
 	FString PullErrorAdditionalMsg;
 
@@ -378,9 +382,6 @@ private:
 	 * and can contain a mixture of local cacheable and persistent backends 
 	 */
 	FBackendArray PullEnabledBackends;
-
-	/** Do we have backends that have not yet tried connecting to their services */
-	std::atomic<bool> bPendingBackendConnections;
 
 	/** Our notification Event */
 	FOnNotification NotificationEvent;

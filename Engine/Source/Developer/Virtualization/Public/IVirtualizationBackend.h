@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 #include "Compression/CompressedBuffer.h"
 #include "Containers/StringView.h"
 #include "Features/IModularFeature.h"
@@ -40,7 +42,7 @@ public:
 	FRIEND_ENUM_CLASS_FLAGS(EOperations);
 
 	/** Status of the backends connection to its services */
-	enum class EConnectionStatus
+	enum class EConnectionStatus : uint8
 	{
 		/** No connection attempt has been made */
 		None,
@@ -71,10 +73,10 @@ public:
 protected:
 
 	IVirtualizationBackend(FStringView InConfigName, FStringView InDebugName, EOperations InSupportedOperations)
-		: SupportedOperations(InSupportedOperations)
-		, DebugDisabledOperations(EOperations::None)
-		, ConfigName(InConfigName)
+		: ConfigName(InConfigName)
 		, DebugName(InDebugName)
+		, SupportedOperations(InSupportedOperations)
+		, DebugDisabledOperations(EOperations::None)
 	{
 		checkf(InSupportedOperations != EOperations::None, TEXT("Cannot create a backend with no supported operations!"));
 	}
@@ -96,15 +98,35 @@ public:
 	 */
 	virtual bool Initialize(const FString& ConfigEntry) = 0;
 
-	/**
-	 * Attempt to connect the backend to its services if not already connected.
-	 */
-	virtual void Connect()
+	
+	UE_DEPRECATED(5.6, "Call IVirtualizationBackend::TryConnect instead")
+	virtual void Connect() final
 	{
-		if (ConnectionStatus != EConnectionStatus::Connected)
+		TryConnect(false);
+	}
+
+	/** 
+	 * Attempt to connect the backend to its services if not already connected.
+	 * 
+	 * @praram bAllowReconnect	When true the backend will attempt to connect to it's services even
+	 *							if it has previously failed to do so. When false the backend will
+	 *							only ever attempt to connect a single time with that result being
+	 *							final.
+	 * 
+	 * @return The current connection status of the backend. @see EConnectionStatus
+	 */
+	EConnectionStatus TryConnect(bool bAllowReconnect)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(IVirtualizationBackend::TryConnect);
+
+		UE::TUniqueLock _(ConnectionMutex);
+
+		if ((bAllowReconnect && ConnectionStatus != EConnectionStatus::Connected) || (!bAllowReconnect && ConnectionStatus == EConnectionStatus::None))
 		{
 			ConnectionStatus = OnConnect();
 		}
+		
+		return ConnectionStatus;
 	}
 
 	/**
@@ -114,6 +136,7 @@ public:
 	 */
 	EConnectionStatus GetConnectionStatus() const
 	{
+		UE::TUniqueLock _(ConnectionMutex);
 		return ConnectionStatus;
 	}
 
@@ -266,19 +289,23 @@ private:
 
 private:
 
-	/** The operations that this backend supports */
-	EOperations SupportedOperations;
-
-	EOperations DebugDisabledOperations;
-
 	/** The name assigned to the backend by the virtualization graph */
 	FString ConfigName;
 
 	/** Combination of the backend type and the name used to create it in the virtualization graph */
 	FString DebugName;
 
+	/** Protects threaded access to 'ConnectionStatus' */
+	mutable UE::FMutex ConnectionMutex;
+
 	/** The status of the connection to the backends service */
 	EConnectionStatus ConnectionStatus = EConnectionStatus::None;
+
+	/** The operations that this backend supports */
+	EOperations SupportedOperations;
+
+	/** The operations that have been disabled for debugging purposes */
+	EOperations DebugDisabledOperations;
 };
 
 /** 

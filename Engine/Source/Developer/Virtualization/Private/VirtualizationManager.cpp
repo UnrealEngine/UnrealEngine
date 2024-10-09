@@ -24,7 +24,6 @@
 
 #define LOCTEXT_NAMESPACE "Virtualization"
 
-
 namespace UE::Virtualization
 {
 UE_REGISTER_VIRTUALIZATION_SYSTEM(UE::Virtualization::FVirtualizationManager, Default);
@@ -543,7 +542,7 @@ FVirtualizationManager::FVirtualizationManager()
 	, bLazyInitConnections(false)
 	, bUseLegacyErrorHandling(true)
 	, bForceCachingOnPull(false)
-	, bPendingBackendConnections(false)
+	, bAllowBackendReconnection(true)
 {
 }
 
@@ -748,8 +747,6 @@ bool FVirtualizationManager::PushData(TArrayView<FPushRequest> Requests, EStorag
 		return true;
 	}
 
-	EnsureBackendConnections();
-
 	FConditionalScopeLock _(&DebugValues.ForceSingleThreadedCS, DebugValues.bSingleThreaded);
 
 	// TODO: Note that all push operations are currently synchronous, probably 
@@ -761,9 +758,9 @@ bool FVirtualizationManager::PushData(TArrayView<FPushRequest> Requests, EStorag
 	
 	for (IVirtualizationBackend* Backend : Backends)
 	{
-		if (Backend->GetConnectionStatus() != IVirtualizationBackend::EConnectionStatus::Connected)
+		if (Backend->TryConnect(bAllowBackendReconnection) != IVirtualizationBackend::EConnectionStatus::Connected)
 		{
-			UE_LOG(LogVirtualization, Verbose, TEXT("Cannot push to backend '%s' as it is not connected"), *Backend->GetDebugName());
+			UE_LOG(LogVirtualization, Verbose, TEXT("Cannot push to backend  '%s' as it was unable to connect"), *Backend->GetDebugName());
 			continue;
 		}
 
@@ -821,8 +818,6 @@ bool FVirtualizationManager::PullData(TArrayView<FPullRequest> Requests)
 		UE_LOG(LogVirtualization, Error, TEXT("Failed to pull payload(s) as there are no backends mounted!'"));
 		return false;
 	}
-
-	EnsureBackendConnections();
 
 	FConditionalScopeLock _(&DebugValues.ForceSingleThreadedCS, DebugValues.bSingleThreaded);
 
@@ -887,16 +882,14 @@ EQueryResult FVirtualizationManager::QueryPayloadStatuses(TArrayView<const FIoHa
 	HitCount.SetNum(Ids.Num());
 	Results.SetNum(Ids.Num());
 
-	EnsureBackendConnections();
-
 	{
 		FConditionalScopeLock _(&DebugValues.ForceSingleThreadedCS, DebugValues.bSingleThreaded);
 
 		for (IVirtualizationBackend* Backend : Backends)
 		{
-			if (Backend->GetConnectionStatus() != IVirtualizationBackend::EConnectionStatus::Connected)
+			if (Backend->TryConnect(bAllowBackendReconnection) != IVirtualizationBackend::EConnectionStatus::Connected)
 			{
-				UE_LOG(LogVirtualization, Verbose, TEXT("Cannot query backend '%s' as it is not connected"), *Backend->GetDebugName());
+				UE_LOG(LogVirtualization, Verbose, TEXT("Cannot query backend  '%s' as it was unable to connect"), *Backend->GetDebugName());
 				continue;
 			}
 
@@ -1224,6 +1217,11 @@ void FVirtualizationManager::ApplySettingsFromConfigFiles(const FConfigFile& Con
 	{
 		ConfigFile.GetBool(ConfigSection, TEXT("ForceCachingOnPull"), bForceCachingOnPull);
 		UE_LOG(LogVirtualization, Display, TEXT("\tForceCachingOnPull : %s"), bForceCachingOnPull ? TEXT("true") : TEXT("false"));
+	}
+
+	{
+		ConfigFile.GetBool(ConfigSection, TEXT("AllowBackendReconnection"), bAllowBackendReconnection);
+		UE_LOG(LogVirtualization, Display, TEXT("\tAllowBackendReconnection : %s"), bAllowBackendReconnection ? TEXT("true") : TEXT("false"));
 	}
 
 	{
@@ -1804,11 +1802,7 @@ void FVirtualizationManager::AddBackend(TUniquePtr<IVirtualizationBackend> Backe
 	// In the future this will be made async to avoid blocking the GameThread on startup
 	if (!bLazyInitConnections)
 	{
-		BackendRef->Connect();
-	}
-	else
-	{
-		bPendingBackendConnections = true;
+		BackendRef->TryConnect(bAllowBackendReconnection);
 	}
 
 	COOK_STAT(Profiling::CreateStats(*BackendRef));
@@ -1819,31 +1813,12 @@ bool FVirtualizationManager::IsPersistentBackend(IVirtualizationBackend& Backend
 	return PersistentStorageBackends.Contains(&Backend);
 }
 
-void FVirtualizationManager::EnsureBackendConnections()
-{
-	if (bPendingBackendConnections)
-	{
-		// Only allow one thread to initialize the system at a time
-		static FMutex Mutex;
-
-		UE::TUniqueLock _(Mutex);
-		if (bPendingBackendConnections)
-		{
-			for (const TUniquePtr<IVirtualizationBackend>& Backend : AllBackends)
-			{
-				Backend->Connect();
-			}
-
-			bPendingBackendConnections = false;
-		}
-	}
-}
-
 void FVirtualizationManager::CachePayloads(TArrayView<FPushRequest> Requests, const IVirtualizationBackend* BackendSource, IVirtualizationBackend::EPushFlags Flags)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FVirtualizationManager::CachePayload);
 
-	check(!bPendingBackendConnections);
+	//check(!bPendingBackendConnections);
+	// TODO: Connection?
 
 	// We start caching at the first (assumed to be fastest) local cache backend. 
 	for (IVirtualizationBackend* BackendToCache : CacheStorageBackends)
@@ -1982,9 +1957,9 @@ void FVirtualizationManager::PullDataFromAllBackends(TArrayView<FPullRequest> Re
 				continue;
 			}
 
-			if (Backend->GetConnectionStatus() != IVirtualizationBackend::EConnectionStatus::Connected)
+			if (Backend->TryConnect(bAllowBackendReconnection) != IVirtualizationBackend::EConnectionStatus::Connected)
 			{
-				UE_LOG(LogVirtualization, Verbose, TEXT("Cannot pull from backend '%s' as it is not connected"), *Backend->GetDebugName());
+				UE_LOG(LogVirtualization, Verbose, TEXT("Cannot pull from backend '%s' as it was unable to connect"), *Backend->GetDebugName());
 				continue;
 			}
 
