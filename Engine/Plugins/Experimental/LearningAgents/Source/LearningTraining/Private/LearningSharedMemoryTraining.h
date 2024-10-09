@@ -68,6 +68,7 @@ namespace UE::Learning
 			TArrayView<TLearningArrayView<2, float>> EpisodeFinalMemoryStates,
 			TArrayView<TLearningArrayView<2, float>> Observations,
 			TArrayView<TLearningArrayView<2, float>> Actions,
+			TArrayView<TLearningArrayView<2, float>> ActionModifiers,
 			TArrayView<TLearningArrayView<2, float>> MemoryStates,
 			TArrayView<TLearningArrayView<2, float>> Rewards,
 			TLearningArrayView<1, volatile int32> Controls,

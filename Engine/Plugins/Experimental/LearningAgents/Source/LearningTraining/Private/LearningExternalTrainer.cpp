@@ -654,6 +654,12 @@ namespace UE::Learning
 			Actions.Add(Acts.View[ProcessIdx]);
 		}
 
+		TArray<TLearningArrayView<2, float>> ActionModifiers;
+		for (TSharedMemoryArrayView<3, float>& Mods : SharedMemoryExperienceContainers[ReplayBufferId].ActionModifiers)
+		{
+			ActionModifiers.Add(Mods.View[ProcessIdx]);
+		}
+
 		TArray<TLearningArrayView<2, float>> MemoryStates;
 		for (TSharedMemoryArrayView<3, float>& Mems : SharedMemoryExperienceContainers[ReplayBufferId].MemoryStates)
 		{
@@ -675,6 +681,7 @@ namespace UE::Learning
 			EpisodeFinalMemoryStates,
 			Observations,
 			Actions,
+			ActionModifiers,
 			MemoryStates,
 			Rewards,
 			Controls.View[ProcessIdx],

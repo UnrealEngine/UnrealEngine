@@ -354,6 +354,12 @@ namespace UE::Learning::SocketTraining
 			Response = SendWithTimeout(Socket, Process, (const uint8*)ReplayBuffer.GetActions(Index).GetData(), ReplayBuffer.GetActions(Index).Num() * sizeof(float), Timeout);
 			if (Response != ETrainerResponse::Success) { return Response; }
 		}
+
+		for (int32 Index = 0; Index < ReplayBuffer.GetActionModifiersNum(); Index++)
+		{
+			Response = SendWithTimeout(Socket, Process, (const uint8*)ReplayBuffer.GetActionModifiers(Index).GetData(), ReplayBuffer.GetActionModifiers(Index).Num() * sizeof(float), Timeout);
+			if (Response != ETrainerResponse::Success) { return Response; }
+		}
 		
 		for (int32 Index = 0; Index < ReplayBuffer.GetMemoryStatesNum(); Index++)
 		{
