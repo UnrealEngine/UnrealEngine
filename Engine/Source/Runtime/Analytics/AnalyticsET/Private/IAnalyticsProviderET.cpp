@@ -216,6 +216,7 @@ TSharedPtr<IAnalyticsProviderET> FAnalyticsET::CreateAnalyticsProvider(const Con
 		UE_LOG(LogAnalytics, Warning, TEXT("CreateAnalyticsProvider config not contain required parameter %s"), *Config::GetKeyNameForAPIKey());
 		return NULL;
 	}
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	return MakeShared<FAnalyticsProviderET>(ConfigValues);
 }
 
@@ -327,6 +328,7 @@ FAnalyticsProviderET::FAnalyticsProviderET(const FAnalyticsET::Config& ConfigVal
 
 bool FAnalyticsProviderET::Tick(float DeltaSeconds)
 {
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FAnalyticsProviderET_Tick);
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -382,6 +384,7 @@ FAnalyticsProviderET::~FAnalyticsProviderET()
 
 bool FAnalyticsProviderET::StartSession(FString InSessionID, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	UE_LOG(LogAnalytics, Log, TEXT("[%s] AnalyticsET::StartSession"), *Config.APIKeyET);
 
 	// end/flush previous session before staring new one
@@ -404,6 +407,7 @@ bool FAnalyticsProviderET::StartSession(FString InSessionID, const TArray<FAnaly
  */
 void FAnalyticsProviderET::EndSession()
 {
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	if (bSessionInProgress)
 	{
 		RecordEvent(TEXT("SessionEnd"), TArray<FAnalyticsEventAttribute>());
@@ -418,6 +422,7 @@ void FAnalyticsProviderET::EndSession()
 
 TSharedRef<IHttpRequest, ESPMode::ThreadSafe> FAnalyticsProviderET::CreateRequest()
 {
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	if (!ensure(FModuleManager::Get().IsModuleLoaded("HTTP")))
 	{
 		UE_LOG(LogAnalytics, Display, TEXT("[%s] ET Analytics provider tried to create a new HTTP request when HTTP was shutdown"), *Config.APIKeyET);
@@ -461,6 +466,7 @@ void FAnalyticsProviderET::FlushEventsOnce()
 		return;
 	}
 
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	// Make sure we don't try to flush too many times. When we are not caching events it's possible this can be called when there are no events in the array.
 	if (!EventCache.CanFlush())
 	{
@@ -607,6 +613,7 @@ bool FAnalyticsProviderET::ShouldRecordEvent(const FString& EventName) const
 
 void FAnalyticsProviderET::RecordEvent(FString&& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	// let higher level code filter the decision of whether to send the event
 	if (ShouldRecordEvent(EventName))
 	{
@@ -689,6 +696,7 @@ void FAnalyticsProviderET::SetURLEndpoint(const FString& UrlEndpoint, const TArr
 	{
 		return;
 	}
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 
 	// flush existing events before changing URL domains.
 	FlushEvents();
@@ -727,6 +735,7 @@ void FAnalyticsProviderET::SetURLEndpoint(const FString& UrlEndpoint, const TArr
 
 void FAnalyticsProviderET::SetHeader(const FString& HeaderName, const FString& HeaderValue)
 {
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	if (HeaderValue.IsEmpty())
 	{
 		HttpHeaders.Remove(HeaderName);
@@ -739,6 +748,7 @@ void FAnalyticsProviderET::SetHeader(const FString& HeaderName, const FString& H
 
 void FAnalyticsProviderET::BlockUntilFlushed(float InTimeoutSec)
 {
+	LLM_SCOPE_BYNAME(TEXT("Analytics"));
 	FlushEvents();
 	HttpRetryManager->BlockUntilFlushed(InTimeoutSec);
 }
@@ -766,6 +776,7 @@ void FAnalyticsProviderET::FlushEventLegacy(const FString& EventName, const TArr
 		// this is a legacy pathway that doesn't accept batch payloads of cached data. We'll just send one request for each event, which will be slow for a large batch of requests at once.
 		if (ensure(FModuleManager::Get().IsModuleLoaded("HTTP")))
 		{
+			LLM_SCOPE_BYNAME(TEXT("Analytics"));
 			// first generate a payload from the eventand attributes
 			FString EventParams;
 			int PayloadNdx = 0;
