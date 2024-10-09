@@ -312,7 +312,11 @@ namespace UE::ContentBrowser::Private
 
 		ContentBrowserToolBarStyle.SetSeparatorBrush(FSlateNoResource());
 		ContentBrowserToolBarStyle.SetSeparatorPadding(FMargin(4.0f, 0.0f));
+#if UE_CONTENTBROWSER_NEW_STYLE
+		ContentBrowserToolBarStyle.SetBackgroundPadding(FMargin(4.0f, 2.0f, 4.0f, 2.0f));
+#else
 		ContentBrowserToolBarStyle.SetBackgroundPadding(FMargin(4.0f, 2.0f, 0.0f, 2.0f));
+#endif
 
 		Set("ContentBrowser.ToolBar", ContentBrowserToolBarStyle);
 

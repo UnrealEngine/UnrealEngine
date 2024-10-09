@@ -23,6 +23,7 @@ class SContentBrowser;
 class SFilterList;
 class UClass;
 class UAssetDefinition;
+struct FContentBrowserConfig;
 struct FFrame;
 struct FToolMenuSection;
 struct FToolMenuContext;
@@ -328,6 +329,8 @@ public:
 	bool CanWriteToCurrentPath() const;
 
 	TWeakPtr<SContentBrowser> ContentBrowser;
+	TWeakPtr<SAssetView> AssetView;
+	const FContentBrowserConfig* ContentBrowserConfig = nullptr;
 };
 
 class UToolMenu;

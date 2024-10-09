@@ -202,6 +202,16 @@ namespace ContentBrowserMenuUtils::Filters
 
 void ContentBrowserMenuUtils::AddFiltersToMenu(UToolMenu* InMenu, const FName& InOwningContentBrowserName, FFiltersAdditionalParams InFiltersAdditionalParams)
 {
+#if UE_CONTENTBROWSER_NEW_STYLE
+	FToolMenuSection& Section = InMenu->FindOrAddSection("Show");
+
+	// New style omits the "Show" prefix
+	const FText ShowCppLabel = LOCTEXT("ShowCppClassesOption", "C++ Classes");
+	const FText ShowDevelopersContentLabel = LOCTEXT("ShowDevelopersContentOption", "Developers Content");
+	const FText ShowEngineContentLabel = LOCTEXT("ShowEngineFolderOption", "Engine Content");
+	const FText ShowPluginContentLabel = LOCTEXT("ShowPluginFolderOption", "Plugin Content");
+	const FText ShowLocalizedContentLabel = LOCTEXT("ShowLocalizedContentOption", "Localized Content");
+#else
 	FToolMenuInsert ContentMenuInsert = FToolMenuInsert();
 	if (InMenu->ContainsSection("View"))
 	{
@@ -210,9 +220,17 @@ void ContentBrowserMenuUtils::AddFiltersToMenu(UToolMenu* InMenu, const FName& I
 	}
 
 	FToolMenuSection& Section = InMenu->FindOrAddSection("Content", LOCTEXT("ContentHeading", "Content"), ContentMenuInsert);
-	Section.AddMenuEntry(
+
+	const FText ShowCppLabel = LOCTEXT("ShowCppClassesOption", "Show C++ Classes");
+	const FText ShowDevelopersContentLabel = LOCTEXT("ShowDevelopersContentOption", "Show Developers Content");
+	const FText ShowEngineContentLabel = LOCTEXT("ShowEngineFolderOption", "Show Engine Content");
+	const FText ShowPluginContentLabel = LOCTEXT("ShowPluginFolderOption", "Show Plugin Content");
+	const FText ShowLocalizedContentLabel = LOCTEXT("ShowLocalizedContentOption", "Show Localized Content");
+#endif
+
+		Section.AddMenuEntry(
 		"ShowCppClasses",
-		LOCTEXT("ShowCppClassesOption", "Show C++ Classes"),
+		ShowCppLabel,
 		LOCTEXT("ShowCppClassesOptionToolTip", "Show C++ classes in the view?"),
 		FSlateIcon(),
 		FUIAction(
@@ -225,7 +243,7 @@ void ContentBrowserMenuUtils::AddFiltersToMenu(UToolMenu* InMenu, const FName& I
 
 	Section.AddMenuEntry(
 		"ShowDevelopersContent",
-		LOCTEXT("ShowDevelopersContentOption", "Show Developers Content"),
+		ShowDevelopersContentLabel,
 		LOCTEXT("ShowDevelopersContentOptionToolTip", "Show developers content in the view?"),
 		FSlateIcon(),
 		FUIAction(
@@ -238,7 +256,7 @@ void ContentBrowserMenuUtils::AddFiltersToMenu(UToolMenu* InMenu, const FName& I
 
 	Section.AddMenuEntry(
 		"ShowEngineFolder",
-		LOCTEXT("ShowEngineFolderOption", "Show Engine Content"),
+		ShowEngineContentLabel,
 		LOCTEXT("ShowEngineFolderOptionToolTip", "Show engine content in the view?"),
 		FSlateIcon(),
 		FUIAction(
@@ -251,7 +269,7 @@ void ContentBrowserMenuUtils::AddFiltersToMenu(UToolMenu* InMenu, const FName& I
 
 	Section.AddMenuEntry(
 		"ShowPluginFolder",
-		LOCTEXT("ShowPluginFolderOption", "Show Plugin Content"),
+		ShowPluginContentLabel,
 		LOCTEXT("ShowPluginFolderOptionToolTip", "Show plugin content in the view?"),
 		FSlateIcon(),
 		FUIAction(
@@ -264,7 +282,7 @@ void ContentBrowserMenuUtils::AddFiltersToMenu(UToolMenu* InMenu, const FName& I
 
 	Section.AddMenuEntry(
 		"ShowLocalizedContent",
-		LOCTEXT("ShowLocalizedContentOption", "Show Localized Content"),
+		ShowLocalizedContentLabel,
 		LOCTEXT("ShowLocalizedContentOptionToolTip", "Show localized content in the view?"),
 		FSlateIcon(),
 		FUIAction(
