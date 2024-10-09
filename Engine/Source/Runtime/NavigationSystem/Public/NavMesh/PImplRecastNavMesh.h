@@ -289,11 +289,22 @@ public:
 	/** Helper function to serialize a Recast tile compressed data. */
 	static NAVIGATIONSYSTEM_API void SerializeCompressedTileCacheData(FArchive& Ar, int32 NavMeshVersion, unsigned char*& CompressedData, int32& CompressedDataSize);
 
-	/** Initialize data for pathfinding */
+	/** Initialize data for pathfinding
+	* @param UnrealStart Start location for the desired path
+	* @param UnrealEnd End location for the desired path
+	* @param Query Query to use to project start and end position to the navmesh
+	* @param Filter Filters which polygons are acceptable to project start and end locations
+	* @param RecastStart Outputs the start location snapped to the navmesh
+	* @param StartPoly Outputs the navmesh poly at the start location
+	* @param RecastEnd Outputs the end location snapped to the navmesh. Equal to UnrealEnd when there's no navmesh at the end location.
+	* @param EndPoly Outputs the navmesh poly at the end location. Invalid when there's no navmesh at the end location
+	* @param OutPath [optional] When provided, Path will be used to store relevant error codes that this method can produce
+	*/
 	NAVIGATIONSYSTEM_API bool InitPathfinding(const FVector& UnrealStart, const FVector& UnrealEnd, 
 		const dtNavMeshQuery& Query, const dtQueryFilter* Filter,
 		FVector& RecastStart, dtPolyRef& StartPoly,
-		FVector& RecastEnd, dtPolyRef& EndPoly) const;
+		FVector& RecastEnd, dtPolyRef& EndPoly,
+		FNavMeshPath* OutPath = nullptr) const;
 
 	/** Marks path flags, perform string pulling if needed */
 	NAVIGATIONSYSTEM_API void PostProcessPath(dtStatus PathfindResult, FNavMeshPath& Path,
@@ -357,7 +368,7 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::FindPathCustomAStar(TRecastASt
 
 	FVector RecastStartPos, RecastEndPos;
 	NavNodeRef StartPolyID, EndPolyID;
-	const bool bCanSearch = InitPathfinding(StartLoc, EndLoc, RecastGraphWrapper.GetRecastQuery(), QueryFilter, RecastStartPos, StartPolyID, RecastEndPos, EndPolyID);
+	const bool bCanSearch = InitPathfinding(StartLoc, EndLoc, RecastGraphWrapper.GetRecastQuery(), QueryFilter, RecastStartPos, StartPolyID, RecastEndPos, EndPolyID, &Path);
 	if (!bCanSearch)
 	{
 		return ENavigationQueryResult::Error;

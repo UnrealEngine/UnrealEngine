@@ -645,10 +645,8 @@ public:
 	/** 
 	 *	Asynchronously looks for a path from @StartLocation to @EndLocation for agent with properties @AgentProperties. NavData actor appropriate for specified 
 	 *	FNavAgentProperties will be found automatically
+	 *	@param AgentProperties optional agent properties used to determine the NavData to use, only when the NavData inside the FPathFindingQuery was left empty.
 	 *	@param ResultDelegate delegate that will be called once query has been processed and finished. Will be called even if query fails - in such case see comments for delegate's params
-	 *	@param NavData optional navigation data that will be used instead of the one that would be deducted from AgentProperties
-	 *	@param PathToFill if points to an actual navigation path instance than this instance will be filled with resulting path. Otherwise a new instance will be created and 
-	 *		used in call to ResultDelegate
 	 *  @param Mode switch between normal and hierarchical path finding algorithms
 	 *	@return request ID
 	 */

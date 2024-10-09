@@ -117,6 +117,20 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 	{
 		return bReachedSearchLimit;
 	}
+
+	// True when the path request failed because the start location couldn't be projected on the NavData.
+	// False doesn't guarantee that the location is navigable, it's also possible a previous error skipped the projection altogether
+	bool IsErrorStartLocationNonNavigable() const
+	{
+		return bErrorStartLocationNonNavigable;
+	}
+
+	// True when the path request failed because the end location couldn't be projected on the NavData.
+	// False doesn't guarantee that the location is navigable, it's also possible a previous error skipped the projection altogether
+	bool IsErrorEndLocationNonNavigable() const
+	{
+		return bErrorEndLocationNonNavigable;
+	}
 	FORCEINLINE bool IsWaitingForRepath() const
 	{
 		return bWaitingForRepath;
@@ -188,7 +202,14 @@ struct FNavigationPath : public TSharedFromThis<FNavigationPath, ESPMode::Thread
 	{
 		bReachedSearchLimit = bLimited;
 	}
-
+	void SetErrorStartLocationNonNavigable(const bool bErrorNonNavigable)
+	{
+		bErrorStartLocationNonNavigable = bErrorNonNavigable;
+	}
+	void SetErrorEndLocationNonNavigable(const bool bErrorNonNavigable)
+	{
+		bErrorEndLocationNonNavigable = bErrorNonNavigable;
+	}
 	FORCEINLINE void SetFilter(FSharedConstNavQueryFilter InFilter)
 	{
 		PathFindingQueryData.QueryFilter = InFilter;
@@ -448,6 +469,12 @@ protected:
 	*	This generally means path cannot be trusted to lead to requested destination
 	*	although it might lead closer to destination. */
 	uint32 bReachedSearchLimit : 1;
+
+	/** "true" when the start location could not be projected on the navigation data */
+	uint32 bErrorStartLocationNonNavigable : 1 = false;
+
+	/** "true" when the end location could not be projected on the navigation data */
+	uint32 bErrorEndLocationNonNavigable : 1 = false;
 
 	/** if true path will request re-pathing if it gets invalidated due to underlying navigation changed */
 	uint32 bDoAutoUpdateOnInvalidation : 1;
