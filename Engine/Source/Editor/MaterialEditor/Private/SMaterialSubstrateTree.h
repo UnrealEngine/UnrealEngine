@@ -220,6 +220,6 @@ public:
 	SMaterialSubstrateTree* Tree;
 
 	UMaterialEditorParameters* MaterialEditorInstance;
-
+	FSlateBrush* HalfRoundBrush = new FSlateBrush();
 	FString GetInstancePath(SMaterialSubstrateTree* InTree) const;
 };
