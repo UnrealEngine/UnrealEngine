@@ -23,6 +23,7 @@
 #include "Particles/ParticleSortingGPU.h"
 #include "Particles/ParticleCurveTexture.h"
 #include "ParticleResources.h"
+#include "ParticleSystemSceneProxy.h"
 #include "Particles/ParticleModule.h"
 #include "ShaderParameterStruct.h"
 #include "VectorFieldVisualization.h"

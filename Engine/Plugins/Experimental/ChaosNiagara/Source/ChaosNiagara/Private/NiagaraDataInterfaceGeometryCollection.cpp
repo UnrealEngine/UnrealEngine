@@ -2,6 +2,7 @@
 
 #include "NiagaraDataInterfaceGeometryCollection.h"
 #include "CoreMinimal.h"
+#include "Misc/LargeWorldRenderPosition.h"
 #include "NiagaraCompileHashVisitor.h"
 #include "NiagaraRenderer.h"
 #include "NiagaraShaderParametersBuilder.h"

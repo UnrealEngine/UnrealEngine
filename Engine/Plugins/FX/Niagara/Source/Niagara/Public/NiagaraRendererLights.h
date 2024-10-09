@@ -6,10 +6,12 @@ NiagaraRendererLights.h: Renderer for rendering Niagara particles as Lights.
 #pragma once
 
 #include "NiagaraRenderer.h"
+#include "PrimitiveSceneProxy.h"
 
 /**
 * NiagaraRendererLights renders an FNiagaraEmitterInstance as simple lights
 */
+
 class FNiagaraRendererLights : public FNiagaraRenderer
 {
 public:

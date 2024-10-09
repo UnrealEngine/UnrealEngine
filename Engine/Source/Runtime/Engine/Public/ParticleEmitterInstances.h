@@ -8,6 +8,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Materials/MaterialRelevance.h"
 #include "Stats/Stats.h"
 #include "ProfilingDebugging/ResourceSize.h"
 #include "Distributions.h"

@@ -6,6 +6,7 @@ NiagaraRenderer.h: Base class for Niagara render modules
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DynamicBufferAllocator.h"
 #include "NiagaraCommon.h"
 #include "Materials/MaterialInterface.h"
 #include "UniformBuffer.h"
@@ -24,6 +25,9 @@ class FNiagaraDataSet;
 class FNiagaraSceneProxy;
 class FNiagaraGPURendererCount;
 class FNiagaraSystemInstanceController;
+class FRayTracingInstanceCollector;
+struct FRayTracingInstance;
+struct FRayTracingMaterialGatheringContext;
 
 /** Struct used to pass dynamic data from game thread to render thread */
 struct FNiagaraDynamicDataBase

@@ -10,6 +10,7 @@ NiagaraRendererSprites.h: Renderer for rendering Niagara particles as sprites.
 #include "NiagaraRenderer.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSpriteVertexFactory.h"
+#include "SceneManagement.h"
 
 struct FNiagaraDynamicDataSprites;
 

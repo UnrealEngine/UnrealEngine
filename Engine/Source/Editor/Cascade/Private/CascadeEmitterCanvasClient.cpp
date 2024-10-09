@@ -6,6 +6,7 @@
 #include "EngineGlobals.h"
 #include "Engine/Engine.h"
 #include "CascadeConfiguration.h"
+#include "Materials/MaterialInstance.h"
 #include "Particles/ParticleSystem.h"
 #include "Cascade.h"
 #include "SCascadeEmitterCanvas.h"

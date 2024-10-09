@@ -20,6 +20,7 @@
 #include "Particles/ParticleModule.h"
 #include "StaticMeshResources.h"
 #include "ParticleResources.h"
+#include "ParticleSystemSceneProxy.h"
 #include "Particles/ParticlePerfStats.h"
 #include "Particles/TypeData/ParticleModuleTypeDataBeam2.h"
 #include "Particles/ParticleSpriteEmitter.h"
@@ -6493,39 +6494,38 @@ int32 FDynamicAnimTrailEmitterData::FillVertexData(struct FAsyncBufferFillData& 
 	return TrianglesToRender;
 }
 
-struct FParticleSystemSceneProxyDesc : public FPrimitiveSceneProxyDesc
+FParticleSystemSceneProxyDesc::FParticleSystemSceneProxyDesc()
 {
-	FParticleSystemSceneProxyDesc(UParticleSystemComponent& Component, FParticleDynamicData* InDynamicData, bool InbCanBeOccluded)
-	:	FPrimitiveSceneProxyDesc(&Component)
+	SystemAsset = nullptr;
+	DynamicData = nullptr;
+	VisualizeLODIndex = 0;
+	LODMethod = 0;
+	bCanBeOccluded = true;
+	bManagingSignificance = false;
+	bAlwaysHasVelocity = false;
+}
+
+FParticleSystemSceneProxyDesc::FParticleSystemSceneProxyDesc(UParticleSystemComponent& Component, FParticleDynamicData* InDynamicData, bool InbCanBeOccluded)
+:	FPrimitiveSceneProxyDesc(&Component)
+{
+	SystemAsset = Component.Template;
+	DynamicData = InDynamicData;
+
+	if (Component.GetCurrentLODIndex() >= 0 && Component.GetCurrentLODIndex() < Component.CachedViewRelevanceFlags.Num())
 	{
-		SystemAsset = Component.Template;
-		DynamicData = InDynamicData;
-
-		if (Component.GetCurrentLODIndex() >= 0 && Component.GetCurrentLODIndex() < Component.CachedViewRelevanceFlags.Num())
-		{
-			MaterialRelevance = Component.CachedViewRelevanceFlags[Component.GetCurrentLODIndex()];
-		}
-		else if (Component.GetCurrentLODIndex() == -1 && Component.CachedViewRelevanceFlags.Num() >= 1)
-		{
-			MaterialRelevance = Component.CachedViewRelevanceFlags[0];
-		}
-
-		VisualizeLODIndex = Component.GetCurrentLODIndex();
-		LODMethod = Component.LODMethod;
-		bCanBeOccluded = InbCanBeOccluded;
-		bManagingSignificance = Component.ShouldManageSignificance();
-		bAlwaysHasVelocity = SystemAsset && SystemAsset->DoesAnyEmitterHaveMotionBlur(Component.GetCurrentLODIndex());
+		MaterialRelevance = Component.CachedViewRelevanceFlags[Component.GetCurrentLODIndex()];
+	}
+	else if (Component.GetCurrentLODIndex() == -1 && Component.CachedViewRelevanceFlags.Num() >= 1)
+	{
+		MaterialRelevance = Component.CachedViewRelevanceFlags[0];
 	}
 
-	UParticleSystem* SystemAsset;
-	FParticleDynamicData* DynamicData;
-	FMaterialRelevance MaterialRelevance;
-	int32 VisualizeLODIndex; // Only used in the LODColoration view mode.
-	int32 LODMethod;
-	uint8 bCanBeOccluded : 1;
-	uint8 bManagingSignificance : 1;
-	uint8 bAlwaysHasVelocity : 1;
-};
+	VisualizeLODIndex = Component.GetCurrentLODIndex();
+	LODMethod = Component.LODMethod;
+	bCanBeOccluded = InbCanBeOccluded;
+	bManagingSignificance = Component.ShouldManageSignificance();
+	bAlwaysHasVelocity = SystemAsset && SystemAsset->DoesAnyEmitterHaveMotionBlur(Component.GetCurrentLODIndex());
+}
 
 ///////////////////////////////////////////////////////////////////////////////
 //	ParticleSystemSceneProxy

@@ -35,6 +35,7 @@
 #include "Particles/SubUVAnimation.h"
 #include "StaticMeshResources.h"
 #include "Particles/EmitterCameraLensEffectBase.h"
+#include "ParticleSystemSceneProxy.h"
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "Misc/MapErrors.h"
