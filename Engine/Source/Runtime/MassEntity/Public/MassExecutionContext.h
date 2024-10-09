@@ -400,69 +400,6 @@ public:
 	//-----------------------------------------------------------------------------
 	// DEPRECATED functions
 	//-----------------------------------------------------------------------------
-
-	template<typename T>
-	UE_DEPRECATED(5.2, "The Get*Subsystem(World) functions have been deprecated. Use the world-less flavor.")
-	T* GetMutableSubsystem(const UWorld* World)
-	{
-		return SubsystemAccess.GetMutableSubsystem<T>();
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.2, "The Get*Subsystem(World) functions have been deprecated. Use the world-less flavor.")
-	T& GetMutableSubsystemChecked(const UWorld* World)
-	{
-		return SubsystemAccess.GetMutableSubsystemChecked<T>();
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.2, "The Get*Subsystem(World) functions have been deprecated. Use the world-less flavor.")
-	const T* GetSubsystem(const UWorld* World)
-	{
-		return SubsystemAccess.GetSubsystem<T>();
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.2, "The Get*Subsystem(World) functions have been deprecated. Use the world-less flavor.")
-	const T& GetSubsystemChecked(const UWorld* World)
-	{
-		return SubsystemAccess.GetSubsystemChecked<T>();
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.2, "The Get*Subsystem(World) functions have been deprecated. Use the world-less flavor.")
-	T* GetMutableSubsystem(const UWorld* World, const TSubclassOf<USubsystem> SubsystemClass)
-	{
-		return SubsystemAccess.GetMutableSubsystem<T>(SubsystemClass);
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.2, "The Get*Subsystem(World) functions have been deprecated. Use the world-less flavor.")
-	T& GetMutableSubsystemChecked(const UWorld* World, const TSubclassOf<USubsystem> SubsystemClass)
-	{
-		return SubsystemAccess.GetMutableSubsystemChecked<T>(SubsystemClass);
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.2, "The Get*Subsystem(World) functions have been deprecated. Use the world-less flavor.")
-	const T* GetSubsystem(const UWorld* World, const TSubclassOf<USubsystem> SubsystemClass)
-	{
-		return SubsystemAccess.GetSubsystem<T>(SubsystemClass);
-	}
-
-	template<typename T>
-	UE_DEPRECATED(5.2, "The Get*Subsystem(World) functions have been deprecated. Use the world-less flavor.")
-	const T& GetSubsystemChecked(const UWorld* World, const TSubclassOf<USubsystem> SubsystemClass)
-	{
-		return SubsystemAccess.GetSubsystemChecked<T>(SubsystemClass);
-	}
-
-	UE_DEPRECATED(5.2, "This version of CacheSubsystemRequirements is deprecated. Use the one without the UWorld parameter")
-	bool CacheSubsystemRequirements(const UWorld*, const FMassSubsystemRequirements& SubsystemRequirements)
-	{
-		return CacheSubsystemRequirements(SubsystemRequirements);
-	}
-
 	UE_DEPRECATED(5.4, "Deprecated in favor of 'SetCurrentArchetypeCompositionDescriptor' as this provides information on the entire archetype.")
 	void SetCurrentArchetypesTagBitSet(const FMassTagBitSet&) {}
 };

@@ -64,11 +64,6 @@ private:
 	TObjectPtr<APlayerController> PlayerController = nullptr;
 };
 
-UE_DEPRECATED(5.3, "FOnViewerAdded is deprecated. Use UMassLODSubsystem::FOnViewerAdded instead.")
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnViewerAdded, FMassViewerHandle ViewerHandle, APlayerController* PlayerController, FName StreamingSourceName);
-UE_DEPRECATED(5.3, "FOnViewerRemoved is deprecated. Use UMassLODSubsystem::FOnViewerRemoved instead.")
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnViewerRemoved, FMassViewerHandle ViewerHandle, APlayerController* PlayerController, FName StreamingSourceName);
-
 /*
  * Manager responsible to manage and synchronized available viewers
  */
@@ -130,9 +125,6 @@ protected:
 
 	/** Synchronizes the viewers from the engine PlayerController list */
 	void SynchronizeViewers();
-
-	UE_DEPRECATED(5.3, "AddViewer has been deprecated. Use AddPlayerViewer or AddStreamingSourceViewer instead")
-	void AddViewer(APlayerController* PlayerController, FName StreamingSourceName = NAME_None);
 
 	/** Adds the given player as a viewer to the list and sends notification about addition */
 	void AddPlayerViewer(APlayerController& PlayerController);

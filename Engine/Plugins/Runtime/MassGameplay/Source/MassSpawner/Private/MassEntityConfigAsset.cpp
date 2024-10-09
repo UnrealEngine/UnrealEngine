@@ -6,7 +6,6 @@
 #include "MassSpawnerTypes.h"
 #include "MassSpawnerSubsystem.h"
 #include "MassEntityTemplateRegistry.h"
-#include "Serialization/ArchiveObjectCrc32.h"
 #include "VisualLogger/VisualLogger.h"
 #include "Engine/World.h"
 #if WITH_EDITOR
@@ -184,34 +183,6 @@ bool FMassEntityConfig::ValidateEntityTemplate(const UWorld& World)
 	FMassEntityTemplateBuildContext BuildContext(Template);
 
 	return BuildContext.BuildFromTraits(CombinedTraits, World);
-}
-
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-const FMassEntityTemplate& FMassEntityConfig::GetOrCreateEntityTemplate(const UWorld& World, const UObject& InConfigOwner) const
-{
-	return GetOrCreateEntityTemplate(World);
-}
-
-void FMassEntityConfig::DestroyEntityTemplate(const UWorld& World, const UObject& InConfigOwner) const
-{
-	DestroyEntityTemplate(World);
-}
-
-const FMassEntityTemplate& FMassEntityConfig::GetEntityTemplateChecked(const UWorld& World, const UObject& InConfigOwner) const
-{
-	return GetEntityTemplateChecked(World);
-}
-
-bool FMassEntityConfig::ValidateEntityTemplate(const UWorld& World, const UObject& InConfigOwner)
-{
-	return ValidateEntityTemplate(World);
-}
-
-void FMassEntityConfig::GetCombinedTraits(TArray<UMassEntityTraitBase*>& OutTraits, TArray<const UObject*>& Visited, const UObject& InConfigOwner) const
-{
-	return GetCombinedTraitsInternal(OutTraits, Visited);
 }
 
 #if WITH_EDITOR

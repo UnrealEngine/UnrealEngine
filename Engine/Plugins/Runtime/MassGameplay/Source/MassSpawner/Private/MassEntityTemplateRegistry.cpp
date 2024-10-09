@@ -273,21 +273,4 @@ bool FMassEntityTemplateBuildContext::ValidateBuildContext(const UWorld& World)
 	return (ErrorCount == 0);
 }
 
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-FMassEntityTemplate* FMassEntityTemplateRegistry::FindMutableTemplateFromTemplateID(FMassEntityTemplateID TemplateID)
-{
-	return nullptr;
-}
-
-FMassEntityTemplate& FMassEntityTemplateRegistry::CreateTemplate(const uint32 HashLookup, FMassEntityTemplateID TemplateID)
-{
-	static FMassEntityTemplate Dummy;
-	return Dummy;
-}
-
-void FMassEntityTemplateRegistry::InitializeEntityTemplate(FMassEntityTemplate& InOutTemplate) const
-{}
-
 #undef LOCTEXT_NAMESPACE 

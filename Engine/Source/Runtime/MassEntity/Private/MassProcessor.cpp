@@ -622,12 +622,3 @@ UMassCompositeProcessor* UMassCompositeProcessor::FindOrAddGroupProcessor(FName 
 
 	return GroupProcessor;
 }
-
-//-----------------------------------------------------------------------------
-// DEPRECATED
-//-----------------------------------------------------------------------------
-void UMassCompositeProcessor::Populate(TConstArrayView<FMassProcessorOrderInfo> OrderedProcessors)
-{
-	TArray<FMassProcessorOrderInfo> OrderedProcessorsCopy(OrderedProcessors);
-	UpdateProcessorsCollection(OrderedProcessorsCopy, EProcessorExecutionFlags::None);
-}

@@ -407,18 +407,6 @@ void UMassLODSubsystem::SynchronizeViewers()
 	}
 }
 
-void UMassLODSubsystem::AddViewer(APlayerController* PlayerController, FName StreamingSourceName /* = NAME_None*/)
-{
-	if (PlayerController)
-	{
-		AddPlayerViewer(*PlayerController);
-	}
-	else
-	{
-		AddStreamingSourceViewer(StreamingSourceName);
-	}
-}
-
 void UMassLODSubsystem::AddPlayerViewer(APlayerController& PlayerController)
 {
 #if WITH_EDITOR

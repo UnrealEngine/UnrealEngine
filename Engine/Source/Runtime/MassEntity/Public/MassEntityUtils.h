@@ -21,12 +21,6 @@ MASSENTITY_API extern EProcessorExecutionFlags DetermineProcessorExecutionFlags(
 /** based on the given World (which can be null), the function determines additional level tick types for the processing phases */
 uint8 DetermineProcessorSupportedTickTypes(const UWorld* World);
 
-UE_DEPRECATED(5.3, "This function is deprecated. Please use the properly spelled GetProcessorExecutionFlagsForWorld instead.")
-FORCEINLINE EProcessorExecutionFlags GetProcessorExecutionFlagsForWold(const UWorld& World)
-{
-	return GetProcessorExecutionFlagsForWorld(World);
-}
-
 /** 
  * Fills OutEntityCollections with per-archetype FMassArchetypeEntityCollection instances. 
  * @param DuplicatesHandling used to inform the function whether to expect duplicates.
