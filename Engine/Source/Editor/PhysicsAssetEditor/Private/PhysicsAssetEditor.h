@@ -135,6 +135,9 @@ public:
 
 	TSharedPtr<ISkeletonTree> GetSkeletonTree() const { return SkeletonTree.ToSharedRef(); }
 
+	void CreateBodiesAndConstraintsForSelectedBones(const EAggCollisionShape::Type InPrimitiveType, const bool bInShouldCreateConstraints);
+	void CreateBodiesAndConstraintsForSelectedBones(const FPhysAssetCreateParams& InBodyData);
+
 	/** Reset bone collision for selected or regenerate all bodies if no bodies are selected */
 	void ResetBoneCollision();
 
@@ -319,6 +322,7 @@ private:
 	void OnSelectBodies(EPhysicsType PhysicsType = EPhysicsType::PhysType_Simulated);
 	void OnSelectShapes(const ECollisionEnabled::Type CollisionEnabled);
 	void OnSelectAllConstraints();
+	void OnToggleCreateConstraintsWhenCreatingBodies();
 	void OnToggleSelectionType(bool bIgnoreUserConstraints);
 	void OnToggleShowSelected();
 	void OnShowSelected();
@@ -331,15 +335,13 @@ private:
 	void OnDeselectAll();
 	bool LoadMLLevelSetFromDataTable(UDataTable* DataTableMLLevelSetModelBoneBinningInfo, TArray<FString>& ErrorMessages);
 	void ImportMLLevelSetFromDataTable();
-
+	bool ShouldCreateConstraintsWhenCreatingBodies() const;
+	
 	FText GetRepeatLastSimulationToolTip() const;
 	FSlateIcon GetRepeatLastSimulationIcon() const;
 
-	/** Add a specified skeleton tree context menu entriy specific to bones. */
-	void BuildMenuWidgetBone(FMenuBuilder& InMenuBuilder, const TSharedPtr< const FUICommandInfo > InCommand);
-
 	/** Add skeleton tree context menu entries specific to the currently selected set of bones. */
-	void BuildMenuWidgetBone(FMenuBuilder& InMenuBuilder, const TArray<TSharedPtr<ISkeletonTreeItem>>* const SelectedBones);
+	void BuildMenuWidgetBone(FMenuBuilder& InMenuBuilder, const TArray<TSharedPtr<ISkeletonTreeItem>>& SelectedBones);
 
 	/** Handle initial preview scene setup */
 	void HandlePreviewSceneCreated(const TSharedRef<IPersonaPreviewScene>& InPersonaPreviewScene);

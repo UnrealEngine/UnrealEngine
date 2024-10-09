@@ -187,6 +187,10 @@ class UPhysicsAssetEditorOptions : public UObject
 	UPROPERTY(config)
 	bool bHideBodyMass;
 
+	/** When set, constraints will be automatically created when physics bodies are created through the context menu in the skeleton tree. */
+	UPROPERTY(config)
+	bool bCreateConstraintsWhenCreatingBodiesFromSkeletonTree;
+
 	/** When set, cloth will reset each time simulation is toggled */
 	UPROPERTY(EditAnywhere, config, Category=Clothing)
 	bool bResetClothWhenSimulating;

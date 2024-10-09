@@ -63,6 +63,7 @@ UPhysicsAssetEditorOptions::UPhysicsAssetEditorOptions(const FObjectInitializer&
 	bHideSimulatedBodies = false;
 	bHideKinematicBodies = false;
 	bHideBodyMass = true;
+	bCreateConstraintsWhenCreatingBodiesFromSkeletonTree = true;
 	bResetClothWhenSimulating = false;
 }
 

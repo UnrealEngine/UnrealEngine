@@ -28,6 +28,11 @@ public:
 	
 	TSharedPtr<FUICommandInfo> RegenerateBodies;
 	TSharedPtr<FUICommandInfo> CreateBodies;
+	TSharedPtr<FUICommandInfo> CreateBodyWithSphere;
+	TSharedPtr<FUICommandInfo> CreateBodyWithSphyl;
+	TSharedPtr<FUICommandInfo> CreateBodyWithBox;
+	TSharedPtr<FUICommandInfo> CreateBodyWithTaperedCapsule;
+	TSharedPtr<FUICommandInfo> CreateBodyShouldCreateConstraints;
 	TSharedPtr<FUICommandInfo> CreateOrRegenerateBodies;
 	TSharedPtr<FUICommandInfo> ApplyPhysicalMaterial;
 	TSharedPtr<FUICommandInfo> Snap;

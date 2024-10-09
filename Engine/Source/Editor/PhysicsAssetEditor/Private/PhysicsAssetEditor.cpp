@@ -170,16 +170,38 @@ FPhysicsAssetEditor::~FPhysicsAssetEditor()
 	}
 }
 
-static void FillAddShapeMenu(FMenuBuilder& InSubMenuBuilder)
+static void FillAddPrimitiveMenu(FMenuBuilder& InSubMenuBuilder)
 {
 	const FPhysicsAssetEditorCommands& PhysicsAssetEditorCommands = FPhysicsAssetEditorCommands::Get();
 
-	InSubMenuBuilder.BeginSection("ShapeTypeHeader", LOCTEXT("ShapeTypeHeader", "Shape Type"));
+	InSubMenuBuilder.BeginSection("PrimitiveTypeHeader", LOCTEXT("PrimitiveTypeHeader", "Primitive Type"));
 	InSubMenuBuilder.AddMenuEntry( PhysicsAssetEditorCommands.AddBox );
 	InSubMenuBuilder.AddMenuEntry( PhysicsAssetEditorCommands.AddSphere );
 	InSubMenuBuilder.AddMenuEntry( PhysicsAssetEditorCommands.AddSphyl );
 	InSubMenuBuilder.AddMenuEntry( PhysicsAssetEditorCommands.AddTaperedCapsule );
 	InSubMenuBuilder.EndSection();
+}
+
+static void FillCreateBodiesConstraintsMenu(FMenuBuilder& InSubMenuBuilder)
+{
+	const FPhysicsAssetEditorCommands& PhysicsAssetEditorCommands = FPhysicsAssetEditorCommands::Get();
+
+	// Primitive Type Section
+	{
+		InSubMenuBuilder.BeginSection("PrimitiveTypeHeader", LOCTEXT("PrimitiveTypeHeader", "Primitive Type"));
+		InSubMenuBuilder.AddMenuEntry( PhysicsAssetEditorCommands.CreateBodyWithBox );
+		InSubMenuBuilder.AddMenuEntry( PhysicsAssetEditorCommands.CreateBodyWithSphere );
+		InSubMenuBuilder.AddMenuEntry( PhysicsAssetEditorCommands.CreateBodyWithSphyl );
+		InSubMenuBuilder.AddMenuEntry( PhysicsAssetEditorCommands.CreateBodyWithTaperedCapsule );
+		InSubMenuBuilder.EndSection();
+	}
+
+	// Advanced Section
+	{
+		InSubMenuBuilder.BeginSection("AdvancedHeader", LOCTEXT("AdvancedHeader", "Advanced"));
+		InSubMenuBuilder.AddMenuEntry( PhysicsAssetEditorCommands.CreateBodyShouldCreateConstraints);
+		InSubMenuBuilder.EndSection();
+	}
 }
 
 void FPhysicsAssetEditor::InitPhysicsAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, UPhysicsAsset* ObjectToEdit)
@@ -217,7 +239,7 @@ void FPhysicsAssetEditor::InitPhysicsAssetEditor(const EToolkitMode::Type Mode, 
 	SkeletonTreeArgs.Extenders = MakeShared<FExtender>();
 	SkeletonTreeArgs.Extenders->AddMenuExtension("FilterOptions", EExtensionHook::After, GetToolkitCommands(), FMenuExtensionDelegate::CreateSP(this, &FPhysicsAssetEditor::HandleExtendFilterMenu));
 	SkeletonTreeArgs.Extenders->AddMenuExtension("SkeletonTreeContextMenu", EExtensionHook::After, GetToolkitCommands(), FMenuExtensionDelegate::CreateSP(this, &FPhysicsAssetEditor::HandleExtendContextMenu));
-	SkeletonTreeArgs.Extenders->AddMenuExtension("CreateNew", EExtensionHook::After, GetToolkitCommands(), FMenuExtensionDelegate::CreateStatic( &FillAddShapeMenu));
+	SkeletonTreeArgs.Extenders->AddMenuExtension("CreateNew", EExtensionHook::After, GetToolkitCommands(), FMenuExtensionDelegate::CreateStatic( &FillAddPrimitiveMenu));
 	SkeletonTreeArgs.Builder = SkeletonTreeBuilder = MakeShared<FPhysicsAssetEditorSkeletonTreeBuilder>(ObjectToEdit);
 	SkeletonTreeArgs.ContextName = GetToolkitFName();
 
@@ -593,56 +615,84 @@ FSlateIcon FPhysicsAssetEditor::GetRepeatLastSimulationIcon() const
 	}
 }
 
-void FPhysicsAssetEditor::BuildMenuWidgetBone(FMenuBuilder& InMenuBuilder, const TSharedPtr< const FUICommandInfo > InCommand)
-{
-	InMenuBuilder.PushCommandList(GetToolkitCommands());
-	InMenuBuilder.BeginSection("BodyActions", LOCTEXT("BodyHeader", "Body"));
-	{
-		InMenuBuilder.AddMenuEntry(InCommand);
-	}
-	InMenuBuilder.EndSection();
-	AddAdvancedMenuWidget(InMenuBuilder);
-	InMenuBuilder.PopCommandList();
-}
-
-void FPhysicsAssetEditor::BuildMenuWidgetBone(FMenuBuilder& InMenuBuilder, const TArray<TSharedPtr<ISkeletonTreeItem>>* const SelectedBones)
+void FPhysicsAssetEditor::BuildMenuWidgetBone(FMenuBuilder& InMenuBuilder, const TArray<TSharedPtr<ISkeletonTreeItem>>& SelectedBones)
 {
 	const FPhysicsAssetEditorCommands& Commands = FPhysicsAssetEditorCommands::Get();
 
 	TSharedPtr< const FUICommandInfo > MenuEntryCommand = Commands.CreateOrRegenerateBodies;
 
 	// Determine whether any or all selected bones have child bodies.
-	if (SelectedBones)
+	uint32 WithBodyBoneCount = 0;
+	uint32 SelectedBoneCount = 0;
+
+	for (const TSharedPtr<ISkeletonTreeItem>& SkeletonTreeItem : SelectedBones)
 	{
-		uint32 SelectedBoneCount = 0;
-		uint32 WithBodyBoneCount = 0;
+		++SelectedBoneCount;
 
-		for (const TSharedPtr<ISkeletonTreeItem>& SkeletonTreeItem : *SelectedBones)
+		for (const TSharedPtr<ISkeletonTreeItem>& ChildTreeItem : SkeletonTreeItem->GetChildren())
 		{
-			++SelectedBoneCount;
-
-			for (const TSharedPtr<ISkeletonTreeItem>& ChildTreeItem : SkeletonTreeItem->GetChildren())
+			if (ChildTreeItem->IsOfType<FSkeletonTreePhysicsBodyItem>())
 			{
-				if (ChildTreeItem->IsOfType<FSkeletonTreePhysicsBodyItem>())
-				{
-					++WithBodyBoneCount;
-					break;
-				}
+				++WithBodyBoneCount;
+				break;
 			}
-		}
-
-		// Find the most appropriate menu entry for the selected bones.
-		if (WithBodyBoneCount == 0)
-		{
-			MenuEntryCommand = Commands.CreateBodies;
-		}
-		else if (SelectedBoneCount == WithBodyBoneCount)
-		{
-			MenuEntryCommand = Commands.RegenerateBodies;
 		}
 	}
 
-	BuildMenuWidgetBone(InMenuBuilder, MenuEntryCommand);
+	static const FText AddPrimitiveMenuText = LOCTEXT("AddPrimitiveMenu", "Add Primitive");
+	static const FText CreateBodiesConstraintsMenuText = LOCTEXT("CreateBodiesConstraintsMenu", "Create Bodies / Constraints");
+
+	// Build sub menu.
+	InMenuBuilder.PushCommandList(GetToolkitCommands());
+	InMenuBuilder.BeginSection("BodyActions", LOCTEXT("BodyHeader", "Body"));
+
+	// Find the most appropriate menu entry for the selected bones.
+	if (WithBodyBoneCount == 0)
+	{
+		// None of the selected bones have bodies - show the sub menu to create new bodies using a specified primitive with or without constraints.
+		InMenuBuilder.AddSubMenu(CreateBodiesConstraintsMenuText, LOCTEXT("CreateBodiesConstraintsMenu_ToolTip", "Create new bodies and potentially constraints for the selected bones."),
+			FNewMenuDelegate::CreateStatic(&FillCreateBodiesConstraintsMenu));
+	}
+	else if(WithBodyBoneCount == SelectedBoneCount)
+	{
+		// All of the selected bones have bodies - show the options to regenerate bodies and add primitives.
+		InMenuBuilder.AddMenuEntry(Commands.RegenerateBodies);
+		InMenuBuilder.AddSubMenu(AddPrimitiveMenuText, LOCTEXT("AddPrimitiveMenu_ToolTip", "Add Primitives to this body"),
+			FNewMenuDelegate::CreateStatic(&FillAddPrimitiveMenu));
+	}
+	else
+	{
+		// Some selected bones have bodies, some do not - gray out all the options and use tool tips to explain why.
+		const FText InconsistentSelectionForNoBodyCommandsToolTip = LOCTEXT("InconsistentBoneSelectionForNoBodyCommandsToolTip", "This option is only available when none of the selected bones have an associated body.");
+		const FText InconsistentSelectionForWithBodyCommandsToolTip = LOCTEXT("InconsistentBoneSelectionForWithBodyCommandsToolTip", "This option is only available when all of the selected bones have an associated body.");
+
+		const TSharedRef< SWidget > CreateBodiesConstraintsWidget = 
+			SNew(STextBlock)
+			.Text(CreateBodiesConstraintsMenuText)
+			.TextStyle(FAppStyle::Get(), "NormalText.Subdued")
+			.ToolTipText(InconsistentSelectionForNoBodyCommandsToolTip);
+
+		const TSharedRef< SWidget > AddPrimitiveWidget =
+			SNew(STextBlock)
+			.Text(AddPrimitiveMenuText)
+			.TextStyle(FAppStyle::Get(), "NormalText.Subdued")
+			.ToolTipText(InconsistentSelectionForWithBodyCommandsToolTip);
+
+		const TSharedRef< SWidget > RegenerateBodiesWidget =
+			SNew(STextBlock)
+			.Text(Commands.RegenerateBodies->GetLabel())
+			.TextStyle(FAppStyle::Get(), "NormalText.Subdued")
+			.ToolTipText(InconsistentSelectionForWithBodyCommandsToolTip);
+
+		// Add non-functional menu entries that appear grayed-out.
+		InMenuBuilder.AddMenuEntry(FUIAction(), RegenerateBodiesWidget);
+		InMenuBuilder.AddMenuEntry(FUIAction(), AddPrimitiveWidget);
+		InMenuBuilder.AddMenuEntry(FUIAction(), CreateBodiesConstraintsWidget);
+	}
+
+	InMenuBuilder.EndSection();
+	AddAdvancedMenuWidget(InMenuBuilder);
+	InMenuBuilder.PopCommandList();	
 }
 
 void FPhysicsAssetEditor::ExtendToolbar()
@@ -976,6 +1026,32 @@ void FPhysicsAssetEditor::BindCommands()
 		Commands.CreateBodies,
 		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::ResetBoneCollision),
 		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsNotSimulation));
+
+	ToolkitCommands->MapAction(
+		Commands.CreateBodyWithBox,
+		FExecuteAction::CreateSPLambda(this, [this]() { this->CreateBodiesAndConstraintsForSelectedBones(EAggCollisionShape::Box, this->ShouldCreateConstraintsWhenCreatingBodies()); }),
+		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsNotSimulation));
+
+	ToolkitCommands->MapAction(
+		Commands.CreateBodyWithSphere,
+		FExecuteAction::CreateSPLambda(this, [this]() { this->CreateBodiesAndConstraintsForSelectedBones(EAggCollisionShape::Sphere, this->ShouldCreateConstraintsWhenCreatingBodies()); }),
+		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsNotSimulation));
+
+	ToolkitCommands->MapAction(
+		Commands.CreateBodyWithSphyl,
+		FExecuteAction::CreateSPLambda(this, [this]() { this->CreateBodiesAndConstraintsForSelectedBones(EAggCollisionShape::Sphyl, this->ShouldCreateConstraintsWhenCreatingBodies()); }),
+		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsNotSimulation));
+
+	ToolkitCommands->MapAction(
+		Commands.CreateBodyWithTaperedCapsule,
+		FExecuteAction::CreateSPLambda(this, [this]() { this->CreateBodiesAndConstraintsForSelectedBones(EAggCollisionShape::TaperedCapsule, this->ShouldCreateConstraintsWhenCreatingBodies()); }),
+		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsNotSimulation));
+
+	ToolkitCommands->MapAction(
+		Commands.CreateBodyShouldCreateConstraints,
+		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::OnToggleCreateConstraintsWhenCreatingBodies),
+		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsNotSimulation),
+		FIsActionChecked::CreateSP(this, &FPhysicsAssetEditor::ShouldCreateConstraintsWhenCreatingBodies));
 
 	ToolkitCommands->MapAction(
 		Commands.CreateOrRegenerateBodies,
@@ -1772,7 +1848,7 @@ void FPhysicsAssetEditor::BuildMenuWidgetBody(FMenuBuilder& InMenuBuilder)
 		InMenuBuilder.BeginSection( "BodyActions", LOCTEXT( "BodyHeader", "Body" ) );
 		InMenuBuilder.AddMenuEntry( Commands.RegenerateBodies );
 		InMenuBuilder.AddSubMenu( LOCTEXT("AddPrimitiveMenu", "Add Primitive"), LOCTEXT("AddPrimitiveMenu_ToolTip", "Add Primitives to this body"),
-			FNewMenuDelegate::CreateStatic( &FillAddShapeMenu ) );
+			FNewMenuDelegate::CreateStatic( &FillAddPrimitiveMenu ) );
 		InMenuBuilder.AddSubMenu( LOCTEXT("CollisionMenu", "Collision"), LOCTEXT("CollisionMenu_ToolTip", "Adjust body/body collision"),
 			FNewMenuDelegate::CreateStatic( &FLocal::FillCollisionMenu ) );	
 		if (bExposeConstraintControls)
@@ -2042,7 +2118,14 @@ TSharedRef<ISkeletonTree> FPhysicsAssetEditor::BuildMenuWidgetNewConstraintForBo
 
 void FPhysicsAssetEditor::BuildMenuWidgetBone(FMenuBuilder& InMenuBuilder)
 {
-	BuildMenuWidgetBone(InMenuBuilder, FPhysicsAssetEditorCommands::Get().CreateBodies);
+	InMenuBuilder.PushCommandList(GetToolkitCommands());
+	InMenuBuilder.BeginSection("BodyActions", LOCTEXT("BodyHeader", "Body"));
+	{
+		InMenuBuilder.AddMenuEntry(FPhysicsAssetEditorCommands::Get().CreateBodies);
+	}
+	InMenuBuilder.EndSection();
+	AddAdvancedMenuWidget(InMenuBuilder);
+	InMenuBuilder.PopCommandList();
 }
 
 bool FPhysicsAssetEditor::ShouldFilterAssetBasedOnSkeleton( const FAssetData& AssetData )
@@ -2437,7 +2520,22 @@ void FPhysicsAssetEditor::OnChangeDefaultMesh(USkeletalMesh* OldPreviewMesh, USk
 	}
 }
 
+void FPhysicsAssetEditor::CreateBodiesAndConstraintsForSelectedBones(const EAggCollisionShape::Type InPrimitiveType, const bool bInShouldCreateConstraints)
+{
+	FPhysAssetCreateParams NewBodyData = GetDefault<UPhysicsAssetGenerationSettings>()->CreateParams;
+
+	NewBodyData.GeomType = ConvertAggCollisionShapeTypeToPhysicsAssetGeomType(InPrimitiveType);
+	NewBodyData.bCreateConstraints = bInShouldCreateConstraints;
+
+	CreateBodiesAndConstraintsForSelectedBones(NewBodyData);
+}
+
 void FPhysicsAssetEditor::ResetBoneCollision()
+{
+	CreateBodiesAndConstraintsForSelectedBones(GetDefault<UPhysicsAssetGenerationSettings>()->CreateParams);
+}
+
+void FPhysicsAssetEditor::CreateBodiesAndConstraintsForSelectedBones(const FPhysAssetCreateParams& NewBodyData)
 {
 	USkeletalMesh* EditorSkelMesh = SharedData->PhysicsAsset->GetPreviewMesh();
 	if(EditorSkelMesh == nullptr)
@@ -2446,8 +2544,6 @@ void FPhysicsAssetEditor::ResetBoneCollision()
 	}
 	// Make sure rendering is done - so we are not changing data being used by collision drawing.
 	FlushRenderingCommands();
-
-	const FPhysAssetCreateParams& NewBodyData = GetDefault<UPhysicsAssetGenerationSettings>()->CreateParams;
 
 	if(SharedData->SelectedBodies.Num() > 0)
 	{
@@ -2499,7 +2595,7 @@ void FPhysicsAssetEditor::ResetBoneCollision()
 				const int32 BoneIndex = EditorSkelMesh->GetRefSkeleton().FindBoneIndex(BoneProxy->BoneName);
 				if (BoneIndex != INDEX_NONE)
 				{
-					SharedData->MakeNewBody(BoneIndex);
+					SharedData->MakeNewBody(NewBodyData, BoneIndex);
 				}
 			}
 		}
@@ -3930,6 +4026,12 @@ void FPhysicsAssetEditor::OnSelectAllConstraints()
 
 }
 
+void FPhysicsAssetEditor::OnToggleCreateConstraintsWhenCreatingBodies()
+{
+	SharedData->EditorOptions->bCreateConstraintsWhenCreatingBodiesFromSkeletonTree = !SharedData->EditorOptions->bCreateConstraintsWhenCreatingBodiesFromSkeletonTree;
+	SharedData->EditorOptions->SaveConfig();
+}
+
 void FPhysicsAssetEditor::OnToggleSelectionType(bool bIgnoreUserConstraints)
 {
 	SharedData->ToggleSelectionType(bIgnoreUserConstraints);
@@ -3980,6 +4082,11 @@ void FPhysicsAssetEditor::OnDeselectAll()
 {
 	SharedData->ClearSelectedBody();
 	SharedData->ClearSelectedConstraints();
+}
+
+bool FPhysicsAssetEditor::ShouldCreateConstraintsWhenCreatingBodies() const
+{
+	return SharedData->EditorOptions->bCreateConstraintsWhenCreatingBodiesFromSkeletonTree;
 }
 
 // record if simulating or not, or mode changed or not, or what mode it is in while simulating and what kind of simulation options
@@ -4271,7 +4378,7 @@ void FPhysicsAssetEditor::HandleExtendContextMenu(FMenuBuilder& InMenuBuilder)
 	}
 	else if(SelectedBones.Num() > 0)
 	{
-		BuildMenuWidgetBone(InMenuBuilder, &SelectedBones);
+		BuildMenuWidgetBone(InMenuBuilder, SelectedBones);
 	}
 
 	BuildMenuWidgetSelection(InMenuBuilder);

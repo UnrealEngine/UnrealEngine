@@ -1602,7 +1602,7 @@ bool FPhysicsAssetEditorSharedData::GetPrimitiveContributeToMass() const
 	return false;
 }
 
-static EAggCollisionShape::Type ConvertPhysicsAssetGeomTypeToAggCollisionShapeType(EPhysAssetFitGeomType PhysicsAssetGeomType)
+EAggCollisionShape::Type ConvertPhysicsAssetGeomTypeToAggCollisionShapeType(EPhysAssetFitGeomType PhysicsAssetGeomType)
 {
 	switch (PhysicsAssetGeomType)
 	{
@@ -1616,6 +1616,21 @@ static EAggCollisionShape::Type ConvertPhysicsAssetGeomTypeToAggCollisionShapeTy
 	default:											return EAggCollisionShape::Type::Unknown;
 	}
 }
+
+EPhysAssetFitGeomType ConvertAggCollisionShapeTypeToPhysicsAssetGeomType(const EAggCollisionShape::Type AggCollisionShapeType)
+{
+	switch (AggCollisionShapeType)
+	{
+	case EAggCollisionShape::Type::Box:					return EPhysAssetFitGeomType::EFG_Box;
+	case EAggCollisionShape::Type::Sphyl:				return EPhysAssetFitGeomType::EFG_Sphyl;
+	case EAggCollisionShape::Type::Sphere:				return EPhysAssetFitGeomType::EFG_Sphere;
+	case EAggCollisionShape::Type::TaperedCapsule:		return EPhysAssetFitGeomType::EFG_TaperedCapsule;
+	case EAggCollisionShape::Type::Convex:				return EPhysAssetFitGeomType::EFG_SingleConvexHull;
+	case EAggCollisionShape::Type::LevelSet:			return EPhysAssetFitGeomType::EFG_LevelSet;
+	default:											return EPhysAssetFitGeomType(INDEX_NONE);
+	}
+}
+
 
 void FPhysicsAssetEditorSharedData::AutoNameAllPrimitives(int32 BodyIndex, EPhysAssetFitGeomType PrimitiveType)
 {
@@ -2271,6 +2286,11 @@ void FPhysicsAssetEditorSharedData::InitConstraintSetup(UPhysicsConstraintTempla
 
 void FPhysicsAssetEditorSharedData::MakeNewBody(int32 NewBoneIndex, bool bAutoSelect)
 {
+	MakeNewBody(GetDefault<UPhysicsAssetGenerationSettings>()->CreateParams, NewBoneIndex, bAutoSelect);
+}
+
+void FPhysicsAssetEditorSharedData::MakeNewBody(const FPhysAssetCreateParams& NewBodyData, const int32 NewBoneIndex, const bool bAutoSelect)
+{
 	USkeletalMesh* EditorSkelMesh = PhysicsAsset->GetPreviewMesh();
 	if(EditorSkelMesh == nullptr)
 	{
@@ -2289,8 +2309,6 @@ void FPhysicsAssetEditorSharedData::MakeNewBody(int32 NewBoneIndex, bool bAutoSe
 
 	// Find body that currently controls this bone.
 	int32 ParentBodyIndex = PhysicsAsset->FindControllingBodyIndex(EditorSkelMesh, NewBoneIndex);
-
-	const FPhysAssetCreateParams& NewBodyData = GetDefault<UPhysicsAssetGenerationSettings>()->CreateParams;
 
 	// Create the physics body.
 	NewBodyIndex = FPhysicsAssetUtils::CreateNewBody(PhysicsAsset, NewBoneName, NewBodyData);
@@ -2318,8 +2336,8 @@ void FPhysicsAssetEditorSharedData::MakeNewBody(int32 NewBoneIndex, bool bAutoSe
 
 	// name the new created primitives
 	AutoNameAllPrimitives(NewBodyIndex, NewBodyData.GeomType);
-
-	const bool bCanCreateConstraints = FPhysicsAssetUtils::CanCreateConstraints();
+	
+	const bool bCreateConstraints = NewBodyData.bCreateConstraints && FPhysicsAssetUtils::CanCreateConstraints();
 
 	// Check if the bone of the new body has any physical children bones
 	for (int32 i = 0; i < EditorSkelMesh->GetRefSkeleton().GetRawBoneNum(); ++i)
@@ -2347,7 +2365,7 @@ void FPhysicsAssetEditorSharedData::MakeNewBody(int32 NewBoneIndex, bool bAutoSe
 				// We are currently doing the latter...
 				if (ConstraintIndex == INDEX_NONE)
 				{
-					if (bCanCreateConstraints)
+					if (bCreateConstraints)
 					{
 						ConstraintIndex = FPhysicsAssetUtils::CreateNewConstraint(PhysicsAsset, ChildBody->BoneName);
 						check(ConstraintIndex != INDEX_NONE);
@@ -2394,7 +2412,7 @@ void FPhysicsAssetEditorSharedData::MakeNewBody(int32 NewBoneIndex, bool bAutoSe
 	}
 
 	// If we have a physics parent, create a joint to it.
-	if (ParentBodyIndex != INDEX_NONE && bCanCreateConstraints)
+	if (ParentBodyIndex != INDEX_NONE && bCreateConstraints)
 	{
 		const int32 NewConstraintIndex = FPhysicsAssetUtils::CreateNewConstraint(PhysicsAsset, NewBoneName);
 		UPhysicsConstraintTemplate* ConstraintSetup = PhysicsAsset->ConstraintSetup[ NewConstraintIndex ];
