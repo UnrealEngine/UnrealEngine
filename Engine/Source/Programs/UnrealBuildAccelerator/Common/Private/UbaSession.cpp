@@ -1380,6 +1380,16 @@ namespace uba
 		return RegisterCreateFileForWrite(key, fixedFilePath, true);
 	}
 
+	bool Session::RegisterVirtualFile(const tchar* filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize)
+	{
+		UBA_ASSERT(!m_runningRemote);
+		StringBuffer<> fixedFilePath;
+		auto fileNameKey = GetKeyAndFixedName(fixedFilePath, filePath);
+		if (!RegisterVirtualFileInternal(fileNameKey, fixedFilePath, sourceFile, sourceOffset, sourceSize))
+			return false;
+		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, false, sourceSize, 0, false);
+	}
+
 	void Session::RegisterDeleteFile(const tchar* filePath)
 	{
 		UBA_ASSERT(!m_runningRemote);
@@ -2481,6 +2491,46 @@ namespace uba
 		logger.Info(TC("  MappingBuffer       %7u %9s"), mappingBufferCount, BytesToText(mappingBufferSize).str);
 		m_stats.Print(logger);
 		logger.Info(TC(""));
+	}
+
+	bool Session::RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize)
+	{
+		TimerScope ts(Stats().createMmapFromFile);
+
+		SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
+		auto insres = m_fileMappingTableLookup.try_emplace(fileNameKey);
+		FileMappingEntry& entry = insres.first->second;
+		lookupLock.Leave();
+
+		SCOPED_WRITE_LOCK(entry.lock, entryLock);
+		UBA_ASSERT(!entry.handled);
+
+		FileHandle fileHandle = uba::CreateFileW(sourceFile, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, DefaultAttributes());
+		if (fileHandle == InvalidFileHandle)
+			return m_logger.Error(TC("[InternalRegisterVirtualFile] CreateFileW for %s failed (%s)"), sourceFile, LastErrorToText().data);
+		auto fg = MakeGuard([&]() { uba::CloseFile(sourceFile, fileHandle); });
+
+		FileMappingHandle mappingHandle = CreateFileMappingW(fileHandle, PAGE_READONLY, 0, sourceFile);
+		if (!mappingHandle.IsValid())
+			return m_logger.Error(TC("[InternalRegisterVirtualFile] CreateFileMapping for %s failed (%s)"), sourceFile, LastErrorToText().data);
+
+		entry.mapping = mappingHandle; // TODO: This mapping handle will leak until process close.. not good
+		entry.mappingOffset = sourceOffset;
+		entry.size = sourceSize;
+		entry.handled = true;
+
+		StringBuffer<> mappingName;
+		Storage::GetMappingString(mappingName, mappingHandle, sourceOffset);
+		entry.success = true;
+
+		SCOPED_WRITE_LOCK(m_fileMappingTableMemLock, lock);
+		BinaryWriter writer(m_fileMappingTableMem, m_fileMappingTableSize);
+		writer.WriteStringKey(fileNameKey);
+		writer.WriteString(mappingName);
+		writer.Write7BitEncoded(sourceSize);
+		m_fileMappingTableSize = (u32)writer.GetPosition();
+
+		return true;
 	}
 
 	bool Session::CreateProcessJobObject()

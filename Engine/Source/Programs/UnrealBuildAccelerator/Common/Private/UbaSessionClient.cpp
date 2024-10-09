@@ -816,7 +816,7 @@ namespace uba
 		out.result = reader.ReadBool();
 		out.errorCode = reader.ReadU32();
 
-		if (out.result)
+		if (out.result || out.errorCode == ERROR_ALREADY_EXISTS) // Even if it exists it might be that this client session is not aware
 			if (!SendUpdateDirectoryTable(reader.Reset()))
 				return false;
 

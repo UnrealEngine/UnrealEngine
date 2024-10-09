@@ -212,11 +212,42 @@ namespace uba
 		}
 	}
 
+	struct FileMappingScope
+	{
+		u8* MapView(Logger& logger, const tchar* func, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* fileName_)
+		{
+			fileName = fileName_;
+			constexpr u64 pageSize = 64*1024;
+			u64 endOffset = mappingOffset + fileSize;
+			u64 alignedOffsetStart = AlignUp(mappingOffset - (pageSize - 1), pageSize);
+			u64 alignedOffsetEnd = AlignUp(endOffset, pageSize);
+			mapSize = alignedOffsetEnd - alignedOffsetStart;
+			mappedMem = MapViewOfFile(mappingHandle, FILE_MAP_READ, alignedOffsetStart, mapSize);
+			if (!mappedMem)
+				mappedMem = MapViewOfFile(mappingHandle, FILE_MAP_READ, alignedOffsetStart, 0);
+			if (mappedMem)
+				return mappedMem + (mappingOffset - alignedOffsetStart);
+			logger.Error(TC("[%s] Failed to map view of file %s at offset %llu and size %llu (%s)"), func, fileName, alignedOffsetStart, mapSize, LastErrorToText().data);
+			return nullptr;
+		}
+
+		~FileMappingScope()
+		{
+			if (mappedMem)
+				UnmapViewOfFile(mappedMem, mapSize, fileName);
+		}
+
+		const tchar* fileName;
+		u8* mappedMem = nullptr;
+		u64 mapSize = 0;
+	};
+
 	bool StorageServer::StoreCasFile(CasKey& out, StringKey fileNameKey, const tchar* fileName, FileMappingHandle mappingHandle, u64 mappingOffset, u64 fileSize, const tchar* hint, bool deferCreation, bool keepMappingInMemory, bool storeCompressed)
 	{
-		u8* fileMem = MapViewOfFile(mappingHandle, FILE_MAP_READ, mappingOffset, fileSize);
-		UBA_ASSERT(fileMem);
-		auto memClose = MakeGuard([&](){ UnmapViewOfFile(fileMem, fileSize, fileName); });
+		FileMappingScope scope;
+		u8* fileMem = scope.MapView(m_logger, TC("StoreCasFile"), mappingHandle, mappingOffset, fileSize, fileName);
+		if (!fileMem)
+			return false;
 
 		out = CalculateCasKey(fileMem, fileSize, storeCompressed);
 		if (out == CasKeyZero)
@@ -257,9 +288,11 @@ namespace uba
 
 		ExternalFileMapping& mapping = findIt->second;
 		lock.Leave();
-		u8* fileMem = MapViewOfFile(mapping.mappingHandle, FILE_MAP_READ, mapping.mappingOffset, mapping.fileSize);
-		UBA_ASSERT(fileMem);
-		auto memClose = MakeGuard([&](){ UnmapViewOfFile(fileMem, mapping.fileSize, from); });
+
+		FileMappingScope scope;
+		u8* fileMem = scope.MapView(m_logger, TC("WriteCompressed"), mapping.mappingHandle, mapping.mappingOffset, mapping.fileSize, from);
+		if (!fileMem)
+			return false;
 		return StorageImpl::WriteCompressed(out, from, InvalidFileHandle, fileMem, mapping.fileSize, toFile, nullptr, 0);
 	}
 

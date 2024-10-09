@@ -56,13 +56,15 @@ namespace uba
 	struct MemoryFile
 	{
 		MemoryFile(u8* data = nullptr, bool localOnly = true) : baseAddress(data), isLocalOnly(localOnly) {}
-		MemoryFile(bool localOnly, u64 reserveSize_) : isLocalOnly(localOnly)
+		MemoryFile(bool localOnly, u64 reserveSize_, bool isThrowAway_ = false) : isLocalOnly(localOnly), isThrowAway(isThrowAway_)
 		{
-			Reserve(reserveSize_);
+			if (!isThrowAway)
+				Reserve(reserveSize_);
 		}
 
 		void Reserve(u64 reserveSize_)
 		{
+			UBA_ASSERT(!isThrowAway);
 			reserveSize = reserveSize_;
 			if (isLocalOnly)
 			{
@@ -119,5 +121,6 @@ namespace uba
 		u64 writtenSize = 0;
 		bool isLocalOnly;
 		bool isReported = false;
+		bool isThrowAway = false;
 	};
 }

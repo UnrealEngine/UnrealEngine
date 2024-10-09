@@ -377,6 +377,10 @@ extern "C"
 	{
 		server->RegisterDeleteFile(filePath);
 	}
+	bool SessionServer_RegisterVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const uba::tchar* sourceFile, uba::u64 sourceOffset, uba::u64 sourceSize)
+	{
+		return server->RegisterVirtualFile(filename, sourceFile, sourceOffset, sourceSize);
+	}
 	uba::ProcessHandle* SessionServer_RunProcess(uba::SessionServer* server, uba::ProcessStartInfo& info, bool async, bool enableDetour)
 	{
 		return new uba::ProcessHandle(server->RunProcess(info, async, enableDetour));

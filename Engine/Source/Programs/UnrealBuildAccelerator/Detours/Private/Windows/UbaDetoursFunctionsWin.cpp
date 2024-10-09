@@ -247,6 +247,13 @@ BlockAllocator<FileObject> g_fileObjectAllocator(g_memoryBlock);
 void MemoryFile::Write(DetouredHandle& handle, LPCVOID lpBuffer, u64 nNumberOfBytesToWrite)
 {
 	u64 newPos = handle.pos + nNumberOfBytesToWrite;
+
+	if (isThrowAway)
+	{
+		writtenSize = newPos;
+		return;
+	}
+
 	EnsureCommitted(handle, newPos);
 	memcpy(baseAddress + handle.pos, lpBuffer, nNumberOfBytesToWrite);
 	handle.pos += nNumberOfBytesToWrite;
@@ -259,6 +266,9 @@ void MemoryFile::Write(DetouredHandle& handle, LPCVOID lpBuffer, u64 nNumberOfBy
 
 void MemoryFile::EnsureCommitted(const DetouredHandle& handle, u64 size)
 {
+	if (isThrowAway)
+		return;
+
 	if (committedSize >= size)
 		return;
 	if (size > mappedSize)
@@ -398,6 +408,11 @@ bool EnsureMapped(DetouredHandle& handle, DWORD dwFileOffsetHigh = 0, DWORD dwFi
 		u64 mapSize = alignedOffsetEnd - alignedOffsetStart;
 		TimerScope ts(g_kernelStats.mapViewOfFile);
 		info.fileMapMem = (u8*)True_MapViewOfFileEx(info.trueFileMapHandle, info.fileMapViewDesiredAccess, ToHigh(alignedOffsetStart), ToLow(alignedOffsetStart), mapSize, baseAddress);
+		
+		// TODO: This is ugly.. but in some cases we have created virtual files pointing into segments of real file
+		// and real file size is not aligned to page size so we need to set map size to 0 to allow it to map up to size of file
+		if (!info.fileMapMem)
+			info.fileMapMem = (u8*)True_MapViewOfFileEx(info.trueFileMapHandle, info.fileMapViewDesiredAccess, ToHigh(alignedOffsetStart), ToLow(alignedOffsetStart), 0, baseAddress);
 	}
 	else
 	{

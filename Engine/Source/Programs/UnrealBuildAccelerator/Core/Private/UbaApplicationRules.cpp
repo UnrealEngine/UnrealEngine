@@ -35,13 +35,13 @@ namespace uba
 		{
 			return fileName.Contains(TC("vctip_")) || Super::IsThrowAway(fileName, isRunningRemote);
 		}
-		virtual bool KeepInMemory(const StringView& fileName, const tchar* systemTemp, bool isRunningRemote) const override
+		virtual bool KeepInMemory(const StringView& fileName, const tchar* systemTemp, bool isRunningRemote, bool isWrite) const override
 		{
 			if (fileName.Contains(TC("\\vctip_")))
 				return true;
 			if (fileName.Contains(systemTemp))
 				return true;
-			return Super::KeepInMemory(fileName, systemTemp, isRunningRemote);
+			return Super::KeepInMemory(fileName, systemTemp, isRunningRemote, isWrite);
 		}
 
 		virtual bool IsExitCodeSuccess(u32 exitCode) const override
@@ -184,7 +184,7 @@ namespace uba
 	{
 		using Super = ApplicationRulesVcLink;
 
-		virtual bool KeepInMemory(const StringView& fileName, const tchar* systemTemp, bool isRunningRemote) const override
+		virtual bool KeepInMemory(const StringView& fileName, const tchar* systemTemp, bool isRunningRemote, bool isWrite) const override
 		{
 			return fileName.EndsWith(TC(".manifest")) && fileName.Contains(systemTemp);
 		}
@@ -344,9 +344,9 @@ namespace uba
 		//{
 		//	return fileName.EndsWith(TC(".self")) || Equals(file, TC("Symbols.map"));
 		//}
-		virtual bool KeepInMemory(const StringView& fileName, const tchar* systemTemp, bool isRunningRemote) const override
+		virtual bool KeepInMemory(const StringView& fileName, const tchar* systemTemp, bool isRunningRemote, bool isWrite) const override
 		{
-			return Super::KeepInMemory(fileName, systemTemp, isRunningRemote)
+			return Super::KeepInMemory(fileName, systemTemp, isRunningRemote, isWrite)
 				|| fileName.Contains(TC("thinlto-"));// Used by a clang based platform's link time optimization pass. Shared from lto process back to linker process
 		}
 		virtual bool NeedsSharedMemory(const tchar* file) const override
@@ -420,6 +420,21 @@ namespace uba
 		{
 			return !fileName.EndsWith(TC(".split"));
 		}
+
+		virtual bool KeepInMemory(const StringView& fileName, const tchar* systemTemp, bool isRunningRemote, bool isWrite) const override
+		{
+			if (isWrite && fileName.Contains(TC("\\Split\\")) && fileName.EndsWith(TC(".split")))
+				return true;
+			return false;
+		}
+
+		virtual bool IsThrowAway(const StringView& fileName, bool isRunningRemote) const override
+		{
+			if (fileName.Contains(TC("\\Split\\")) && fileName.EndsWith(TC(".split")))
+				return true;
+			return Super::IsThrowAway(fileName, isRunningRemote);
+		}
+
 	};
 
 	// ====

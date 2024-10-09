@@ -884,9 +884,12 @@ namespace uba
 			}
 			else
 			{
-				TimerScope ts(Stats().sendCas);
+				auto& stats = Stats();
+				TimerScope ts(stats.sendCas);
 				if (!SendFile(m_logger, m_client, casKey, fileMem, fileSize, hint))
 					return false;
+				stats.sendCasBytesRaw += fileSize;
+				stats.sendCasBytesComp += fileSize;
 			}
 		}
 		else

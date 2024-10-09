@@ -1559,22 +1559,24 @@ namespace uba
 			}
 		}
 
-		bool fileIsCompressed = false;
-		if (!m_storage.StoreCasFile(out, fileName, casKeyOverride, deferCreation, fileIsCompressed)) // We can defer the creation of the cas file since client might already have it
-			return false;
+		if (casKeyOverride != CasKeyInvalid) // if casKeyOverride is invalid it means it is a virtual file.. look in RegisterVirtualFileInternal
+		{
+			bool fileIsCompressed = false;
+			if (!m_storage.StoreCasFile(out, fileName, casKeyOverride, deferCreation, fileIsCompressed)) // We can defer the creation of the cas file since client might already have it
+				return false;
 
-		if (out != CasKeyZero)
-			return true;
+			if (out != CasKeyZero)
+				return true;
 
-		if (m_shouldWriteToDisk)
-			return true;
+			if (m_shouldWriteToDisk)
+				return true;
+		}
 
 		SCOPED_READ_LOCK(m_fileMappingTableLookupLock, lookupLock);
 		auto findIt = m_fileMappingTableLookup.find(fileNameKey);
 		if (findIt == m_fileMappingTableLookup.end())
 			return true;
 
-		UBA_ASSERT(casKeyOverride == CasKeyZero);
 		FileMappingEntry& entry = findIt->second;
 		lookupLock.Leave();
 		SCOPED_READ_LOCK(entry.lock, entryCs);
@@ -1844,6 +1846,19 @@ namespace uba
 		if (findIt == m_processes.end())
 			return str.Appendf(TC("<Process with id %u not found>"), processId).data;
 		return str.Appendf(TC("%s"), findIt->second.GetStartInfo().GetDescription()).data;
+	}
+
+	bool SessionServer::RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize)
+	{
+		if (!Session::RegisterVirtualFileInternal(fileNameKey, filePath, sourceFile, sourceOffset, sourceSize))
+			return false;
+
+		// Abusing custom cas keys to be able to tell if a file exists only as virtual file (so we can handle StoreCasFile properly)
+		SCOPED_WRITE_LOCK(m_customCasKeysLock, lock);
+		auto insres = m_customCasKeys.try_emplace(fileNameKey);
+		CustomCasKey& customKey = insres.first->second;
+		customKey.casKey = CasKeyInvalid;
+		return true;
 	}
 
 	bool SessionServer::PrepareProcess(ProcessStartInfoHolder& startInfo, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir)
