@@ -190,7 +190,7 @@ namespace RHIValidation
 		TRHIPipelineArray<FPipelineState> States;
 
 		void BeginTransition   (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& TargetState, EResourceTransitionFlags NewFlags, ERHITransitionCreateFlags CreateFlags, ERHIPipeline Pipeline, const TRHIPipelineArray<uint64>& PipelineMaxAwaitedFenceValues, void* CreateTrace);
-		void EndTransition     (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& TargetState, ERHIPipeline Pipeline, uint64 PipelineFenceValue, void* CreateTrace);
+		void EndTransition     (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& TargetState, EResourceTransitionFlags NewFlags, ERHIPipeline Pipeline, uint64 PipelineFenceValue, void* CreateTrace);
 		void Assert            (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& RequiredState, bool bAllowAllUAVsOverlap);
 		void AssertTracked     (FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& TrackedState);
 		void SpecificUAVOverlap(FResource* Resource, FSubresourceIndex const& SubresourceIndex, ERHIPipeline Pipeline, bool bAllow);
@@ -270,6 +270,7 @@ namespace RHIValidation
 
 		FTransientState(ERHIAccess InitialAccess)
 			: bTransient(InitialAccess == ERHIAccess::Discard)
+			, Status((InitialAccess == ERHIAccess::Discard) ? EStatus::Discarded : EStatus::None)
 		{}
 
 		void* AcquireBacktrace = nullptr;
@@ -568,6 +569,7 @@ namespace RHIValidation
 				FResourceIdentity Identity;
 				FState PreviousState;
 				FState NextState;
+				EResourceTransitionFlags Flags;
 				void* CreateBacktrace;
 			} Data_EndTransition;
 
@@ -664,7 +666,7 @@ namespace RHIValidation
 			return MoveTemp(Op);
 		}
 
-		static inline FOperation EndTransitionResource(FResourceIdentity Identity, FState PreviousState, FState NextState, void* CreateBacktrace)
+		static inline FOperation EndTransitionResource(FResourceIdentity Identity, FState PreviousState, FState NextState, EResourceTransitionFlags Flags, void* CreateBacktrace)
 		{
 			for (ERHIPipeline Pipeline : MakeFlagsRange(NextState.Pipelines))
 			{
@@ -676,6 +678,7 @@ namespace RHIValidation
 			Op.Data_EndTransition.Identity = Identity;
 			Op.Data_EndTransition.PreviousState = PreviousState;
 			Op.Data_EndTransition.NextState = NextState;
+			Op.Data_EndTransition.Flags = Flags;
 			Op.Data_EndTransition.CreateBacktrace = CreateBacktrace;
 			return MoveTemp(Op);
 		}
@@ -979,7 +982,7 @@ namespace RHIValidation
 			// This function exists due to the implicit transitions that RHI functions make (e.g. RHICopyToResolveTarget).
 			// It should be removed when we eventually remove all implicit transitions from the RHI.
 			AddOp(FOperation::BeginTransitionResource(Identity, PreviousState, NextState, Flags, ERHITransitionCreateFlags::None, nullptr));
-			AddOp(FOperation::EndTransitionResource(Identity, PreviousState, NextState, nullptr));
+			AddOp(FOperation::EndTransitionResource(Identity, PreviousState, NextState, Flags, nullptr));
 		}
 
 		void AllUAVsOverlap(bool bAllow)

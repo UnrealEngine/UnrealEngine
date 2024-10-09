@@ -1306,9 +1306,20 @@ public:
 		TrackedAccess = Access;
 	}
 
+	ERHIAccess GetTrackedAccess_Unsafe()
+	{
+		return TrackedAccess.GetResourceState();
+	}
+
 	FName GetName() const
 	{
 		return Name;
+	}
+
+	/** @return The number of SubResources in the TrackedState. */
+	uint16 GetTrackedSubResourceCount() const
+	{
+		return TrackedAccess.SubResourceCount;
 	}
 
 #if ENABLE_RHI_VALIDATION
@@ -1316,9 +1327,9 @@ public:
 #endif
 
 protected:
-	FRHIViewableResource(ERHIResourceType InResourceType, ERHIAccess InAccess)
+	FRHIViewableResource(ERHIResourceType InResourceType, ERHIAccess InAccess, uint16 SubResourceCount)
 		: FRHIResource(InResourceType)
-		, TrackedAccess(InAccess)
+		, TrackedAccess(InAccess, SubResourceCount)
 	{}
 
 	void TakeOwnership(FRHIViewableResource& Other)
@@ -1334,8 +1345,9 @@ protected:
 	FName Name;
 
 private:
-	ERHIAccess TrackedAccess;
+	TRHIResourceState<FDefaultAllocator> TrackedAccess;
 
+	friend class FRHICommandListBase;
 	friend class FRHIComputeCommandList;
 	friend class IRHIComputeContext;
 };
@@ -1379,7 +1391,7 @@ class FRHIBuffer : public FRHIViewableResource
 public:
 	/** Initialization constructor. */
 	FRHIBuffer(FRHIBufferDesc const& InDesc)
-		: FRHIViewableResource(RRT_Buffer, ERHIAccess::Unknown /* TODO (RemoveUnknowns): Use InitialAccess from descriptor after refactor. */)
+		: FRHIViewableResource(RRT_Buffer, ERHIAccess::Unknown /* TODO (RemoveUnknowns): Use InitialAccess from descriptor after refactor. */,  1)
 		, Desc(InDesc)
 	{}
 
@@ -1682,6 +1694,14 @@ struct FRHITextureDesc
 	uint64 CalcMemorySizeEstimate(uint32 FirstMipIndex = 0) const
 	{
 		return CalcMemorySizeEstimate(FirstMipIndex, NumMips - 1);
+	}
+
+	uint16 GetSubresourceCount() const
+	{
+		uint16 NumFaces = ((Dimension == ETextureDimension::TextureCube) || (Dimension == ETextureDimension::TextureCubeArray)) ? 6 : 1;
+		uint16 NumPlanes = IsStencilFormat(Format) ? 2 : 1;
+
+		return (ArraySize * (NumMips * NumFaces) * NumPlanes);
 	}
 
 private:
@@ -2067,7 +2087,7 @@ private:
 	friend class FRHITextureReference;
 	/** Constructor for texture references */
 	FRHITexture(ERHIResourceType InResourceType)
-		: FRHIViewableResource(InResourceType, ERHIAccess::Unknown)
+		: FRHIViewableResource(InResourceType, ERHIAccess::Unknown, RHI_UnknownSubResourceCount)
 	{
 		check(InResourceType == RRT_TextureReference);
 	}
@@ -2263,6 +2283,7 @@ public:
 	 */
 	virtual class FRHICustomPresent* GetCustomPresent() const { return nullptr; }
 
+	virtual FRHITexture* GetOptionalSDRBackBuffer(FRHITexture* BackBuffer) const { return nullptr; }
 
 	/**
 	 * Ticks the viewport on the Game thread

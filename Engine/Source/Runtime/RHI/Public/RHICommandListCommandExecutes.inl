@@ -372,6 +372,17 @@ void FRHICommandResummarizeHTile::Execute(FRHICommandListBase& CmdList)
 void FRHICommandBeginTransitions::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(BeginTransitions);
+
+	// Create the platform level transitions
+	if (GRHIGlobals.EnableHighLevelTransitionPatching)
+	{
+		for (const FRHITransition* Transition : Transitions)
+		{
+			Transition->CreatePlatformTransitionThreadSafe();
+			checkSlow(Transition->IsPlatformLevelCreated());
+		}
+	}
+
 	INTERNAL_DECORATOR_COMPUTE(RHIBeginTransitions)(Transitions);
 
 	for (const FRHITransition* Transition : Transitions)
@@ -383,6 +394,17 @@ void FRHICommandBeginTransitions::Execute(FRHICommandListBase& CmdList)
 void FRHICommandEndTransitions::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(EndTransitions);
+
+	// Create the platform level transitions
+	if (GRHIGlobals.EnableHighLevelTransitionPatching)
+	{
+		for (const FRHITransition* Transition : Transitions)
+		{
+			Transition->CreatePlatformTransitionThreadSafe();
+			checkSlow(Transition->IsPlatformLevelCreated());
+		}
+	}
+
 	INTERNAL_DECORATOR_COMPUTE(RHIEndTransitions)(Transitions);
 
 	for (const FRHITransition* Transition : Transitions)
@@ -395,12 +417,18 @@ void FRHICommandResourceTransition::Execute(FRHICommandListBase& CmdList)
 {
 	RHISTAT(ResourceTransition);
 
+	// Create FRHITransition from FRHITransitionHighLevel with Platform information
+	if (GRHIGlobals.EnableHighLevelTransitionPatching)
+	{
+		Transition->CreatePlatformTransitionThreadSafe();
+	}
+
+	checkSlow(Transition->IsPlatformLevelCreated());
+
 	INTERNAL_DECORATOR_COMPUTE(RHIBeginTransitions)(MakeArrayView((const FRHITransition**)&Transition, 1));
 	INTERNAL_DECORATOR_COMPUTE(RHIEndTransitions)(MakeArrayView((const FRHITransition**)&Transition, 1));
 
-	// Manual release. No need to free, the instance was allocated on the RHICmdList stack.
-	GDynamicRHI->RHIReleaseTransition(Transition);
-	Transition->~FRHITransition();
+	Transition->Cleanup();
 }
 
 void FRHICommandSetTrackedAccess::Execute(FRHICommandListBase& CmdList)

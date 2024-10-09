@@ -927,8 +927,33 @@ void FSlateRHIRenderer::PresentWindow_RenderThread(FRHICommandListImmediate& RHI
 		UEngine::SetPresentLatencyMarkerStart(CurrentFrameCounter);
 	});
 
+	FRHITexture* OptionalSDRBuffer = nullptr;
+
 	RHICmdList.BeginDrawingViewport(DrawPassOutputs.ViewportRHI, FTextureRHIRef());
+
+	if (GRHIGlobals.NeedExtraTransitions)
+	{
+		RHICmdList.Transition(FRHITransitionInfo(DrawPassOutputs.OutputTextureRHI, ERHIAccess::Unknown, ERHIAccess::Present));
+
+		OptionalSDRBuffer = DrawPassOutputs.ViewportRHI->GetOptionalSDRBackBuffer(DrawPassOutputs.OutputTextureRHI);
+
+		if (OptionalSDRBuffer)
+		{
+			RHICmdList.Transition(FRHITransitionInfo(OptionalSDRBuffer, ERHIAccess::Unknown, ERHIAccess::Present));
+		}
+	}
+
 	RHICmdList.EndDrawingViewport(DrawPassOutputs.ViewportRHI, true, DrawPassInputs.bLockToVsync);
+	
+	if (GRHIGlobals.NeedExtraTransitions)
+	{
+		RHICmdList.Transition(FRHITransitionInfo(DrawPassOutputs.OutputTextureRHI, ERHIAccess::Present, ERHIAccess::SRVMask));
+
+		if (OptionalSDRBuffer)
+		{
+			RHICmdList.Transition(FRHITransitionInfo(OptionalSDRBuffer, ERHIAccess::Present, ERHIAccess::SRVMask));
+		}
+	}
 
 	RHICmdList.EnqueueLambda([CurrentFrameCounter = GFrameCounterRenderThread](FRHICommandListImmediate& InRHICmdList)
 	{

@@ -428,7 +428,8 @@ public:
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::CreateCube(TEXT("SolidColorCube"), 1, PixelFormat)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(TEXT("FSolidColorTextureCube"));
+			.SetClassName(TEXT("FSolidColorTextureCube"))
+			.SetInitialState(ERHIAccess::SRVMask);
 
 		FTextureRHIRef TextureCube = RHICreateTexture(Desc);
 		TextureRHI = TextureCube;
@@ -483,7 +484,8 @@ public:
 		const FRHITextureCreateDesc Desc =
 			FRHITextureCreateDesc::CreateCubeArray(TEXT("BlackCubeArray"), 1, 1, PF_B8G8R8A8)
 			.SetFlags(ETextureCreateFlags::ShaderResource)
-			.SetClassName(TEXT("FBlackCubeArrayTexture"));
+			.SetClassName(TEXT("FBlackCubeArrayTexture"))
+			.SetInitialState(ERHIAccess::SRVMask);
 
 		// Create the texture RHI.
 		TextureRHI = RHICreateTexture(Desc);

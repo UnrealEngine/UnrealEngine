@@ -505,6 +505,7 @@ FString GetResourceTransitionFlagsName(EResourceTransitionFlags Flags)
 		case EResourceTransitionFlags::MaintainCompression: return TEXT("MaintainCompression");
 		case EResourceTransitionFlags::Discard:				return TEXT("Discard");
 		case EResourceTransitionFlags::Clear:				return TEXT("Clear");
+		case EResourceTransitionFlags::IgnoreAfterState:	return TEXT("IgnoreAfterState");
 		}
 	});
 }

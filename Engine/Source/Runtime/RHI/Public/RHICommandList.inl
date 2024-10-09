@@ -224,3 +224,75 @@ inline void TRHILambdaCommandMultiPipe<RHICmdListType, LAMBDA>::ExecuteAndDestru
 	Lambda(static_cast<FRHIContextArray const&>(Contexts));
 	Lambda.~LAMBDA();
 }
+
+FORCEINLINE_DEBUGGABLE void FRHICommandListBase::PatchTransitionsInPlace(FRHITransitionInfo* TransitionInfo, const ERHIPipeline SrcPipeline, const ERHIPipeline DestPipeline)
+{
+	if ((TransitionInfo->Type == FRHITransitionInfo::EType::Buffer) && (GRHIGlobals.SupportImplicitBufferStateTracking))
+	{
+		// This RHI supports Buffers state tracking at platform level, so we don't need to track them
+		return;
+	}
+
+	FRHISubresourceRange SubResourceIndex = *TransitionInfo;
+	FRHIViewableResource* TransitionViewableResource = GetViewableResource(*TransitionInfo);
+
+	// Both Unknown is not a supported case
+	check(!((TransitionInfo->AccessBefore == ERHIAccess::Unknown) && (TransitionInfo->AccessAfter == ERHIAccess::Unknown)));
+	// Discard to Unknown is not a supported case
+	check(!((TransitionInfo->AccessBefore == ERHIAccess::Discard) && (TransitionInfo->AccessAfter == ERHIAccess::Unknown)));
+
+	if (TransitionViewableResource)
+	{
+		// Some RHI will not transition to initial state on After = Discard when running on the Async queue
+		if (NeedsExtraTransitions())
+		{
+			if ((TransitionInfo->AccessAfter == ERHIAccess::Discard)
+				&& ((SrcPipeline == ERHIPipeline::AsyncCompute) || (SrcPipeline == ERHIPipeline::All))
+				&& (DestPipeline == ERHIPipeline::AsyncCompute))
+			{
+				TransitionInfo->Flags |= EResourceTransitionFlags::IgnoreAfterState;
+			}
+		}
+
+		const bool bNeedUpdateAfterState = !((EnumHasAnyFlags(TransitionInfo->Flags, EResourceTransitionFlags::IgnoreAfterState)) || (TransitionInfo->AccessAfter == ERHIAccess::Unknown));
+		// Some RHI needs extra information on transition from Discard
+		const bool bBeforeIsDiscard = NeedsExtraTransitions() && (TransitionInfo->AccessBefore == ERHIAccess::Discard);
+
+		if (bBeforeIsDiscard)
+		{
+			TransitionInfo->DiscardAccessBefore = TransitionViewableResource->TrackedAccess.GetSubresourceState(SubResourceIndex);
+		}
+		else if (TransitionInfo->AccessBefore == ERHIAccess::Unknown)
+		{
+			TransitionInfo->AccessBefore = TransitionViewableResource->TrackedAccess.GetSubresourceState(SubResourceIndex);
+		}
+		else if (TransitionInfo->AccessAfter == ERHIAccess::Unknown)
+		{
+			TransitionInfo->AccessAfter = TransitionViewableResource->TrackedAccess.GetSubresourceState(SubResourceIndex);
+		}
+
+		if (bNeedUpdateAfterState)
+		{
+			TransitionViewableResource->TrackedAccess.SetSubresourceState(SubResourceIndex, TransitionInfo->AccessAfter);
+			TransitionViewableResource->TrackedAccess.CheckAllSubresourceSame();
+		}
+	}
+
+	check(TransitionInfo->AccessBefore != ERHIAccess::Unknown);
+	check(TransitionInfo->AccessAfter != ERHIAccess::Unknown);
+}
+
+
+FORCEINLINE_DEBUGGABLE void FRHICommandListBase::PatchTransitionsInPlace(TArrayView<const FRHITransition*> Transitions)
+{
+	check(Bypass());
+
+	for (const FRHITransition* Transition : Transitions)
+	{
+		FRHITransitionCreateInfoData* TransitionCreateInfoData = Transition->CreationInfoData;
+		for (int32 i = 0; i < TransitionCreateInfoData->TransitionInfos.Num(); i++)
+		{
+			PatchTransitionsInPlace((FRHITransitionInfo*)&TransitionCreateInfoData->TransitionInfos[i], TransitionCreateInfoData->SrcPipelines, TransitionCreateInfoData->DstPipelines);
+		}
+	}
+}

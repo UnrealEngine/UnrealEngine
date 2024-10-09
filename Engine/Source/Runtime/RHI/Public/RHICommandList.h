@@ -30,6 +30,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHIBreadcrumbs.h"
 #include "RHIGlobals.h"
+#include "RHIAllocators.h"
 #include "RHIShaderParameters.h"
 #include "RHITextureReference.h"
 #include "RHIResourceReplace.h"
@@ -74,6 +75,7 @@ class FComputePipelineState;
 class FGraphicsPipelineState;
 class FRayTracingPipelineState;
 class FWorkGraphPipelineState;
+struct FRHICommandSetTrackedAccess;
 
 DECLARE_STATS_GROUP(TEXT("RHICmdList"), STATGROUP_RHICMDLIST, STATCAT_Advanced);
 
@@ -706,6 +708,12 @@ private:
 	RHI_API void InvalidBufferFatalError(const FRHIResourceCreateInfo& CreateInfo, EBufferUsageFlags Usage, uint32 Stride);
 
 public:
+	RHI_API void TransitionInternal(TConstArrayView<FRHITransitionInfo> Infos, ERHITransitionCreateFlags CreateFlags = ERHITransitionCreateFlags::None);
+	FORCEINLINE_DEBUGGABLE void TransitionInternal(const FRHITransitionInfo& Info, ERHITransitionCreateFlags CreateFlags = ERHITransitionCreateFlags::None)
+	{
+		TransitionInternal(MakeArrayView(&Info, 1), CreateFlags);
+	}
+
 	RHI_API ERHIPipeline SwitchPipeline(ERHIPipeline Pipeline);
 
 	FORCEINLINE FRHIGPUMask GetGPUMask() const { return PersistentState.CurrentGPUMask; }
@@ -846,9 +854,16 @@ public:
 			FRHITextureCreateDesc NewCreateDesc(CreateDesc);
 			NewCreateDesc.SetInitialState(RHIGetDefaultResourceState(CreateDesc.Flags, CreateDesc.BulkData != nullptr));
 
+#if RHI_TRANSITIONS_HL_DEBUG
+				UE_LOG(LogRHI, Display, TEXT("Resource: %s Creation State %s"), CreateDesc.DebugName, *GetRHIAccessName(NewCreateDesc.InitialState));
+#endif
+
 			return GDynamicRHI->RHICreateTexture(*this, NewCreateDesc);
 		}
 
+#if RHI_TRANSITIONS_HL_DEBUG
+		UE_LOG(LogRHI, Display, TEXT("Resource: %s Creation State %s"), CreateDesc.DebugName, *GetRHIAccessName(CreateDesc.InitialState));
+#endif
 		return GDynamicRHI->RHICreateTexture(*this, CreateDesc);
 	}
 
@@ -1128,6 +1143,12 @@ public:
 		return GRHIGlobals.NeedsShaderUnbinds;
 	}
 
+	// Returns true if the RHI needs extra transitions
+	bool NeedsExtraTransitions() const
+	{
+		return GRHIGlobals.NeedExtraTransitions;
+	}
+
 	FRHIBatchedShaderParametersAllocator* CreateBatchedShaderParameterAllocator(ERHIBatchedShaderParameterAllocatorPageSize PageSize)
 	{
 		return new (MemManager) FRHIBatchedShaderParametersAllocator(ShaderParameterState.AllocatorsRoot, *this, PageSize);
@@ -1336,6 +1357,7 @@ protected:
 		uint8 bInsideOcclusionQueryBatch		: 1;
 		uint8 bRecursive						: 1;
 		uint8 bImmediate						: 1;
+		uint8 bAllowResourceStateTracking		: 1;
 
 		FRHIGPUMask CurrentGPUMask;
 		FRHIGPUMask InitialGPUMask;
@@ -1355,13 +1377,14 @@ protected:
 		TStaticArray<void*, MAX_NUM_GPUS> QueryBatchData_Timestamp { InPlace, nullptr };
 		TStaticArray<void*, MAX_NUM_GPUS> QueryBatchData_Occlusion { InPlace, nullptr };
 
-		FPersistentState(FRHIGPUMask InInitialGPUMask, bool bInImmediate = false)
+		FPersistentState(FRHIGPUMask InInitialGPUMask, bool bInImmediate = false, bool bTrackResources = true)
 			: bHasFragmentDensityAttachment(0)
 			, bInsideRenderPass(0)
 			, bInsideComputePass(0)
 			, bInsideOcclusionQueryBatch(0)
 			, bRecursive(0)
 			, bImmediate(bInImmediate)
+			, bAllowResourceStateTracking(bTrackResources)
 			, CurrentGPUMask(InInitialGPUMask)
 			, InitialGPUMask(InInitialGPUMask)
 		{}
@@ -1411,12 +1434,15 @@ public:
 		}
 	}
 
+	FORCEINLINE_DEBUGGABLE bool NeedTransitionsPatching() { return (PersistentState.bAllowResourceStateTracking) && (GRHIGlobals.EnableHighLevelTransitionPatching); }
+
 private:
 	FRHICommandListBase(FPersistentState const& InPersistentState);
 
 	// Replays recorded commands. Used internally, do not call directly.
 	RHI_EXECUTE_API void Execute();
 
+	friend class FRHIScopedResourceBarrier;
 	friend class FRHICommandListExecutor;
 	friend class FRHICommandListIterator;
 	friend class FRHICommandListScopedFlushAndExecute;
@@ -1432,6 +1458,32 @@ private:
 #if WITH_RHI_BREADCRUMBS
 	friend bool IRHIComputeContext::ShouldEmitBreadcrumbs() const;
 #endif
+
+	struct FTransitionPatchInfo
+	{
+		FTransitionPatchInfo(FRHITransitionInfo* InTransitionInfo, ERHIAccess InState) :
+			TransitionInfo(InTransitionInfo),
+			State(InState) {}
+
+		FRHITransitionInfo* TransitionInfo;
+		ERHIAccess			State;
+	};
+
+	// Using FRHICmdListBaseArrayAllocator since elements Lifetime for all the following containers are 1 frame, between Record and Submit
+	// Track every resource state change happening during the command list Record
+	TMap<FRHIViewableResource*, TRHIResourceState<FRHICmdListBaseArrayAllocator>, FRHICmdListBaseSetAllocator> TrackedResources;
+	// Transitions with Unknown or Discard (when needed) that will patched at Dispatch time
+	TArray<FTransitionPatchInfo, FRHICmdListBaseArrayAllocator> TransitionInfoToPatch;
+	
+	// This will scan the array and keep track of transitions that needs patching later at Dispatch time
+	RHI_API void TrackResourceState(TArrayView<const FRHITransition*> Transitions);
+	
+	// Called at Dispatch time, in order of submission, it's when the Unknown and Discard transitions can be patched with the real state
+	void UpdateTransitionsAndResourceState();
+	
+	// Bypass needs to patch Transitions on the spot
+	inline void PatchTransitionsInPlace(FRHITransitionInfo* TransitionInfo, const ERHIPipeline SrcPipeline, const ERHIPipeline DestPipeline);
+	inline void PatchTransitionsInPlace(TArrayView<const FRHITransition*> Transitions);
 };
 
 #if WITH_RHI_BREADCRUMBS
@@ -2833,9 +2885,22 @@ public:
 		extern RHI_API TAutoConsoleVariable<int32> GProfileGPUTransitions;
 		RHI_BREADCRUMB_EVENT_CONDITIONAL(*this, GProfileGPUTransitions.GetValueOnAnyThread() != 0, "RHIBeginTransitions");
 #endif
-
 		if (Bypass())
 		{
+			if (NeedTransitionsPatching())
+			{
+				PatchTransitionsInPlace(Transitions);
+			}
+
+			//Create the Platform Transition for each FRHITransition
+			if (GRHIGlobals.EnableHighLevelTransitionPatching)
+			{
+				for (const FRHITransition* Transition : Transitions)
+				{
+					Transition->CreatePlatformTransition();
+				}
+			}
+
 			GetComputeContext().RHIBeginTransitions(Transitions);
 
 			for (const FRHITransition* Transition : Transitions)
@@ -2845,10 +2910,10 @@ public:
 		}
 		else
 		{
+			TrackResourceState(Transitions);
 			// Copy the transition array into the command list
 			FRHITransition** DstTransitionArray = (FRHITransition**)Alloc(sizeof(FRHITransition*) * Transitions.Num(), alignof(FRHITransition*));
 			FMemory::Memcpy(DstTransitionArray, Transitions.GetData(), sizeof(FRHITransition*) * Transitions.Num());
-
 			ALLOC_COMMAND(FRHICommandBeginTransitions)(MakeArrayView((const FRHITransition**)DstTransitionArray, Transitions.Num()));
 		}
 	}
@@ -2859,9 +2924,15 @@ public:
 		extern RHI_API TAutoConsoleVariable<int32> GProfileGPUTransitions;
 		RHI_BREADCRUMB_EVENT_CONDITIONAL(*this, GProfileGPUTransitions.GetValueOnAnyThread() != 0, "RHIEndTransitions");
 #endif
-
 		if (Bypass())
 		{
+
+#if UE_BUILD_DEBUG
+			for (const FRHITransition* Transition : Transitions)
+			{
+				checkSlow(Transition->IsPlatformLevelCreated());
+			}
+#endif
 			GetComputeContext().RHIEndTransitions(Transitions);
 
 			for (const FRHITransition* Transition : Transitions)
@@ -2904,6 +2975,11 @@ public:
 
 	FORCEINLINE_DEBUGGABLE void SetTrackedAccess(TArrayView<const FRHITrackedAccessInfo> Infos)
 	{
+		if (NeedTransitionsPatching())
+		{
+			return;
+		}
+
 		bUsesSetTrackedAccess = true;
 
 		if (Bypass())
@@ -3280,6 +3356,40 @@ public:
 	FORCEINLINE_DEBUGGABLE void TransferResources(TConstArrayView<FTransferResourceParams> Params)
 	{
 #if WITH_MGPU
+		FRHIGPUMask PrevGPUMask = GetGPUMask();
+
+		if (NeedsExtraTransitions())
+		{
+			for (const FTransferResourceParams& Param : Params)
+			{
+				FRHIGPUMask GPUMaskSrc = FRHIGPUMask::FromIndex(Param.SrcGPUIndex);
+				FRHIGPUMask GPUMaskDest = FRHIGPUMask::FromIndex(Param.DestGPUIndex);
+
+				if (Param.Texture)
+				{
+					SetGPUMask(GPUMaskSrc);
+					TransitionInternal(FRHITransitionInfo(Param.Texture.GetReference(), ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+
+					SetGPUMask(GPUMaskDest);
+					TransitionInternal(FRHITransitionInfo(Param.Texture.GetReference(), ERHIAccess::Unknown, ERHIAccess::CopyDest, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+
+				}
+				else
+				{
+					SetGPUMask(GPUMaskSrc);
+					TransitionInternal(FRHITransitionInfo(Param.Buffer.GetReference(), ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+					SetGPUMask(GPUMaskDest);
+					TransitionInternal(FRHITransitionInfo(Param.Buffer.GetReference(), ERHIAccess::Unknown, ERHIAccess::CopyDest, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+				}
+			}
+		}
+
+		SetGPUMask(PrevGPUMask);
+		
 		if (Bypass())
 		{
 			GetComputeContext().RHITransferResources(Params);
@@ -3288,6 +3398,40 @@ public:
 		{
 			ALLOC_COMMAND(FRHICommandTransferResources)(AllocArray(Params));
 		}
+
+		if (NeedsExtraTransitions())
+		{
+			for (const FTransferResourceParams& Param : Params)
+			{
+				FRHIGPUMask GPUMaskSrc = FRHIGPUMask::FromIndex(Param.SrcGPUIndex);
+				FRHIGPUMask GPUMaskDest = FRHIGPUMask::FromIndex(Param.DestGPUIndex);
+
+				if (Param.Texture)
+				{
+					SetGPUMask(GPUMaskSrc);
+					TransitionInternal(FRHITransitionInfo(Param.Texture.GetReference(), ERHIAccess::CopySrc, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+
+					SetGPUMask(GPUMaskDest);
+					TransitionInternal(FRHITransitionInfo(Param.Texture.GetReference(), ERHIAccess::CopyDest, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+
+				}
+				else
+				{
+					SetGPUMask(GPUMaskSrc);
+					TransitionInternal(FRHITransitionInfo(Param.Buffer.GetReference(), ERHIAccess::CopySrc, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+
+					SetGPUMask(GPUMaskDest);
+					TransitionInternal(FRHITransitionInfo(Param.Buffer.GetReference(), ERHIAccess::CopyDest, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+				}
+			}
+		}
+
+		SetGPUMask(PrevGPUMask);
+
 #endif // WITH_MGPU
 	}
 
@@ -3322,6 +3466,31 @@ public:
 	FORCEINLINE_DEBUGGABLE void CrossGPUTransfer(TConstArrayView<FTransferResourceParams> Params, TConstArrayView<FCrossGPUTransferFence*> PreTransfer, TConstArrayView<FCrossGPUTransferFence*> PostTransfer)
 	{
 #if WITH_MGPU
+		FRHIGPUMask PrevGPUMask = GetGPUMask();
+
+		if (NeedsExtraTransitions())
+		{
+			for (const FTransferResourceParams& Param : Params)
+			{
+				FRHIGPUMask GPUMask = FRHIGPUMask::FromIndex(Param.SrcGPUIndex);
+				SetGPUMask(GPUMask);
+				
+				if (Param.Texture)
+				{
+					
+					TransitionInternal(FRHITransitionInfo(Param.Texture.GetReference(), ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+				}
+				else
+				{
+					TransitionInternal(FRHITransitionInfo(Param.Buffer.GetReference(), ERHIAccess::Unknown, ERHIAccess::CopySrc, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+				}
+			}
+		}
+
+		SetGPUMask(PrevGPUMask);
+
 		if (Bypass())
 		{
 			GetComputeContext().RHICrossGPUTransfer(Params, PreTransfer, PostTransfer);
@@ -3330,12 +3499,60 @@ public:
 		{
 			ALLOC_COMMAND(FRHICommandCrossGPUTransfer)(AllocArray(Params), AllocArray(PreTransfer), AllocArray(PostTransfer));
 		}
+
+		if (NeedsExtraTransitions())
+		{
+			for (const FTransferResourceParams& Param : Params)
+			{
+				FRHIGPUMask GPUMask = FRHIGPUMask::FromIndex(Param.SrcGPUIndex);
+				SetGPUMask(GPUMask);
+
+				if (Param.Texture)
+				{
+					TransitionInternal(FRHITransitionInfo(Param.Texture.GetReference(), ERHIAccess::CopySrc, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+				}
+				else
+				{
+					TransitionInternal(FRHITransitionInfo(Param.Buffer.GetReference(), ERHIAccess::CopySrc, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState),
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+				}
+			}
+		}
+
+		SetGPUMask(PrevGPUMask);
+
 #endif // WITH_MGPU
 	}
 
 	FORCEINLINE_DEBUGGABLE void CrossGPUTransferSignal(TConstArrayView<FTransferResourceParams> Params, TConstArrayView<FCrossGPUTransferFence*> PreTransfer)
 	{
 #if WITH_MGPU
+
+		FRHIGPUMask PrevGPUMask = GetGPUMask();
+
+		if (NeedsExtraTransitions())
+		{
+			for (const FTransferResourceParams& Param : Params)
+			{
+				FRHIGPUMask GPUMask = FRHIGPUMask::FromIndex(Param.DestGPUIndex);
+				SetGPUMask(GPUMask);
+
+				if (Param.Texture)
+				{
+					TransitionInternal(FRHITransitionInfo(Param.Texture.GetReference(), ERHIAccess::Unknown, ERHIAccess::CopyDest, EResourceTransitionFlags::IgnoreAfterState), 
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+				}
+				else
+				{
+					TransitionInternal(FRHITransitionInfo(Param.Buffer.GetReference(), ERHIAccess::Unknown, ERHIAccess::CopyDest, EResourceTransitionFlags::IgnoreAfterState), 
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+				}
+			}
+		}
+
+		SetGPUMask(PrevGPUMask);
+		
 		if (Bypass())
 		{
 			GetComputeContext().RHICrossGPUTransferSignal(Params, PreTransfer);
@@ -3344,6 +3561,28 @@ public:
 		{
 			ALLOC_COMMAND(FRHICommandCrossGPUTransferSignal)(AllocArray(Params), AllocArray(PreTransfer));
 		}
+
+		if (NeedsExtraTransitions())
+		{
+			for (const FTransferResourceParams& Param : Params)
+			{
+				FRHIGPUMask GPUMask = FRHIGPUMask::FromIndex(Param.DestGPUIndex);
+				SetGPUMask(GPUMask);
+
+				if (Param.Texture)
+				{
+					TransitionInternal(FRHITransitionInfo(Param.Texture.GetReference(), ERHIAccess::CopyDest, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState), 
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+				}
+				else
+				{
+					TransitionInternal(FRHITransitionInfo(Param.Buffer.GetReference(), ERHIAccess::CopyDest, ERHIAccess::Unknown, EResourceTransitionFlags::IgnoreAfterState), 
+						ERHITransitionCreateFlags::AllowDuringRenderPass);
+				}
+			}
+		}
+
+		SetGPUMask(PrevGPUMask);
 #endif // WITH_MGPU
 	}
 
@@ -3366,6 +3605,11 @@ public:
 
 	FORCEINLINE_DEBUGGABLE void BuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange)
 	{
+		if (NeedsExtraTransitions())
+		{
+			Transition(FRHITransitionInfo(ScratchBufferRange.Buffer, ERHIAccess::Unknown, ERHIAccess::UAVCompute));
+		}
+
 		if (Bypass())
 		{
 			GetComputeContext().RHIBuildAccelerationStructures(Params, ScratchBufferRange);

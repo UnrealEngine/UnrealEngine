@@ -668,6 +668,8 @@ ERHIAccess RHIGetDefaultResourceState(ETextureCreateFlags InUsage, bool bInHasIn
 			ResourceState = ERHIAccess::ShadingRateSource;
 		}
 	}
+	
+	check(ResourceState != ERHIAccess::Unknown);
 
 	return ResourceState;
 }

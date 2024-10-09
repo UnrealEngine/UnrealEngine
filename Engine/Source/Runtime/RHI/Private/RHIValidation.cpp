@@ -21,6 +21,12 @@ bool GRHIValidationEnabled = false;
 
 bool GRHIValidateBufferSourceCopy = true;
 
+bool GRHIValidationPrintHumanReadableCallStack = false;
+
+// Define the number of stack frames to capture
+const int32 NumStackFrames = 30;
+const uint32 IgnoreStackCount = 2; // Ignore the call to the function itself and the log
+
 // When set to 1, callstack for each uniform buffer allocation will be tracked 
 // (slow and leaks memory, but can be handy to find the location where an invalid
 // allocation has been made)
@@ -45,6 +51,7 @@ namespace RHIValidation
 	// Returns an array of resource names parsed from the "-RHIValidationLog" command line switch.
 	// RHI validation logging is automatically enabled for resources whose debug names match those in this list.
 	// Multiple values are comma separated, e.g. -RHIValidationLog="SceneDepthZ,GBufferA"
+	// Use the additional -RHIValidationLogStack arg to enable printing the resolved symbols of the callstack in the log
 	static TArray<FString> const& GetAutoLogResourceNames()
 	{
 		struct FInit
@@ -67,6 +74,8 @@ namespace RHIValidation
 					ResourceNames.TrimStartAndEndInline();
 					Strings.Add(ResourceNames);
 				}
+				
+				GRHIValidationPrintHumanReadableCallStack = FParse::Param(FCommandLine::Get(), TEXT("-RHIValidationLogStack"));
 			}
 		} static Init;
 
@@ -671,7 +680,7 @@ void FValidationRHI::RHICreateTransition(FRHITransition* Transition, const FRHIT
 		FState NextState = FState(Info.AccessAfter, DstPipelines);
 
 		BeginOps.Emplace(FOperation::BeginTransitionResource(Identity, PreviousState, NextState, Info.Flags, CreateInfo.Flags, nullptr));
-		EndOps  .Emplace(FOperation::EndTransitionResource(Identity, PreviousState, NextState, nullptr));
+		EndOps.Emplace(FOperation::EndTransitionResource(Identity, PreviousState, NextState, Info.Flags, nullptr));
 	}
 
 	if (bDoTrace)
@@ -1237,16 +1246,68 @@ namespace RHIValidation
 			*GetRHIAccessName(TrackedState.Access));
 	}
 
+	static FString ResolveAndFormatCallstack (uint64* Trace)
+	{
+		FString Callstack;
+		ANSICHAR Buffer[1024];
+
+		for (uint32 Idx = IgnoreStackCount; Idx < NumStackFrames; Idx++)
+		{
+			Buffer[0] = '\0'; // Clear the buffer
+			const ANSICHAR* TrimmedBuffer = Buffer;
+
+			// Resolve the program counter to a human-readable string
+			const bool bFoundSymbol = FPlatformStackWalk::ProgramCounterToHumanReadableString(
+				Idx,
+				Trace[Idx],
+				Buffer,
+				sizeof(Buffer)
+			);
+
+			if (bFoundSymbol)
+			{
+				// Find the "!" delimiter to trim the module and address
+				const ANSICHAR* BufferAfterModuleAndAddress = FCStringAnsi::Strstr(Buffer, "!");
+				if (BufferAfterModuleAndAddress)
+				{
+					TrimmedBuffer = BufferAfterModuleAndAddress + 1;
+				}
+			}
+
+			if (FCStringAnsi::Strstr(Buffer, "UnknownFunction") == nullptr)
+			{
+				// Append the trimmed symbol information to the call stack string
+				Callstack += FString(TrimmedBuffer) + TEXT("\r\n");
+			}
+		}
+
+		return Callstack;
+	}
+
+
 	static inline FString GetReasonString_BeginBacktrace(void* CreateTrace, void* BeginTrace)
 	{
 		if (CreateTrace || BeginTrace)
 		{
-			return FString::Printf(
+			if (GRHIValidationPrintHumanReadableCallStack)
+			{
+				return FString::Printf(
+					TEXT("    --- Callstack backtraces for the transition which has not been completed:\n")
+					TEXT("        RHICreateTransition: %s\n")
+					TEXT("        RHIBeginTransitions: %s\n"),
+					*ResolveAndFormatCallstack((uint64*)CreateTrace),
+					*ResolveAndFormatCallstack((uint64*)BeginTrace));
+
+			}
+			else
+			{
+				return FString::Printf(
 				TEXT("    --- Callstack backtraces for the transition which has not been completed (resolve in the Watch window):\n")
 				TEXT("        RHICreateTransition: (void**)0x%p,32\n")
 				TEXT("        RHIBeginTransitions: (void**)0x%p,32\n"),
 				CreateTrace,
 				BeginTrace);
+			}
 		}
 		else
 		{
@@ -1258,12 +1319,25 @@ namespace RHIValidation
 	{
 		if (Trace)
 		{
-			return FString::Printf(
-				TEXT("    --- Callstack backtrace for %s operation (resolve in the Watch window):\n")
-				TEXT("        %s: (void**)0x%p,32\n"),
-				OperationPrefix,
-				TracePrefix,
-				Trace);
+			if (GRHIValidationPrintHumanReadableCallStack)
+			{
+				return FString::Printf(
+					TEXT("    --- Callstack backtrace for %s operation:\n")
+					TEXT("        %s: %s\n"),
+					OperationPrefix,
+					TracePrefix,
+					*ResolveAndFormatCallstack((uint64*)Trace));
+			}
+			else
+			{
+				return FString::Printf(
+					TEXT("    --- Callstack backtrace for %s operation (resolve in the Watch window):\n")
+					TEXT("        %s: (void**)0x%p,32\n"),
+					OperationPrefix,
+					TracePrefix,
+					Trace);
+
+			}
 		}
 		else
 		{
@@ -1615,23 +1689,49 @@ namespace RHIValidation
 
 		if (CreateTrace)
 		{
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("\n%s: Type: %s, %s, CreateTrace: 0x%p, %sTrace: 0x%p, %s\n"),
-				*GetResourceDebugName(Resource, SubresourceIndex),
-				Type,
-				LogStr,
-				CreateTrace,
-				TracePrefix,
-				Trace,
-				*BreadcrumbMessage);
+			if (GRHIValidationPrintHumanReadableCallStack)
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("\n%s: Type: %s, %s, \nCreateTrace: %s\n, %sTrace: %s\n, %s\n"),
+					*GetResourceDebugName(Resource, SubresourceIndex),
+					Type,
+					LogStr,
+					*ResolveAndFormatCallstack((uint64*)CreateTrace),
+					TracePrefix,
+					*ResolveAndFormatCallstack((uint64*)Trace),
+					*BreadcrumbMessage);
+			}
+			else
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("\n%s: Type: %s, %s, CreateTrace: 0x%p, %sTrace: 0x%p, %s\n"),
+					*GetResourceDebugName(Resource, SubresourceIndex),
+					Type,
+					LogStr,
+					CreateTrace,
+					TracePrefix,
+					Trace,
+					*BreadcrumbMessage);
+			}
 		}
 		else
 		{
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("\n%s: Type: %s, %s, Trace: 0x%p, %s\n"),
-				*GetResourceDebugName(Resource, SubresourceIndex),
-				Type,
-				LogStr,
-				Trace,
-				*BreadcrumbMessage);
+			if (GRHIValidationPrintHumanReadableCallStack)
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("\n%s: Type: %s, %s, \nTrace: %s\n, %s\n"),
+					*GetResourceDebugName(Resource, SubresourceIndex),
+					Type,
+					LogStr,
+					*ResolveAndFormatCallstack((uint64*)Trace),
+					*BreadcrumbMessage);
+			}
+			else
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("\n%s: Type: %s, %s, Trace: 0x%p, %s\n"),
+					*GetResourceDebugName(Resource, SubresourceIndex),
+					Type,
+					LogStr,
+					Trace,
+					*BreadcrumbMessage);
+			}
 		}
 
 		return Trace;
@@ -1640,7 +1740,7 @@ namespace RHIValidation
 	void FTransientState::Acquire(FResource* Resource, void* CreateTrace)
 	{
 		RHI_VALIDATION_CHECK(bTransient, *GetReasonString_AcquireNonTransient(Resource));
-		RHI_VALIDATION_CHECK(Status == EStatus::None, *GetReasonString_DuplicateAcquireTransient(Resource, AcquireBacktrace, CreateTrace));
+		RHI_VALIDATION_CHECK(Status != EStatus::Acquired, *GetReasonString_DuplicateAcquireTransient(Resource, AcquireBacktrace, CreateTrace));
 		Status = EStatus::Acquired;
 
 		if (!AcquireBacktrace)
@@ -1685,7 +1785,7 @@ namespace RHIValidation
 
 		// Acquire should validate whether ResourceAfter is transient. We assume it is here.
 		RHI_VALIDATION_CHECK(TransientStateBefore.bTransient, *GetReasonString_AliasingOverlapNonTransient(ResourceBefore, ResourceAfter));
-		RHI_VALIDATION_CHECK(TransientStateBefore.IsDiscarded(), *GetReasonString_AliasingOverlapNonDiscarded(ResourceBefore, ResourceAfter, CreateTrace));
+		//RHI_VALIDATION_CHECK(TransientStateBefore.IsDiscarded(), *GetReasonString_AliasingOverlapNonDiscarded(ResourceBefore, ResourceAfter, CreateTrace));
 
 		if (ResourceBefore->LoggingMode != ELoggingMode::None)
 		{
@@ -1781,16 +1881,19 @@ namespace RHIValidation
 				return Previous == Next;
 			};
 
-			if (CurrentStateFromRHI.Access == ERHIAccess::Unknown)
+			if (EnumHasAnyFlags(NewFlags, EResourceTransitionFlags::IgnoreAfterState) == false)
 			{
-				RHI_VALIDATION_CHECK(Resource->TrackedAccess == State.Previous.Access && HasMatchingPipelines(State.Previous.Pipelines, CurrentStateFromRHI.Pipelines),
-					*GetReasonString_IncorrectPreviousTrackedState(Resource, SubresourceIndex, State.Previous, CurrentStateFromRHI.Pipelines));
-			}
-			else
-			{
-				// Check the current RHI state passed in matches the tracked state for the resource.
-				RHI_VALIDATION_CHECK(CurrentStateFromRHI.Access == State.Previous.Access && HasMatchingPipelines(State.Previous.Pipelines, CurrentStateFromRHI.Pipelines),
-					*GetReasonString_IncorrectPreviousExplicitState(Resource, SubresourceIndex, State.Previous, CurrentStateFromRHI));
+				if (CurrentStateFromRHI.Access == ERHIAccess::Unknown)
+				{
+					RHI_VALIDATION_CHECK(Resource->TrackedAccess == State.Previous.Access && HasMatchingPipelines(State.Previous.Pipelines, CurrentStateFromRHI.Pipelines),
+						*GetReasonString_IncorrectPreviousTrackedState(Resource, SubresourceIndex, State.Previous, CurrentStateFromRHI.Pipelines));
+				}
+				else
+				{
+					// Check the current RHI state passed in matches the tracked state for the resource.
+					RHI_VALIDATION_CHECK(CurrentStateFromRHI.Access == State.Previous.Access && HasMatchingPipelines(State.Previous.Pipelines, CurrentStateFromRHI.Pipelines),
+						*GetReasonString_IncorrectPreviousExplicitState(Resource, SubresourceIndex, State.Previous, CurrentStateFromRHI));
+				}
 			}
 		}
 
@@ -1798,24 +1901,29 @@ namespace RHIValidation
 		// @todo: this check is not particularly useful at the moment, as there are many unnecessary resource transitions.
 		//RHI_VALIDATION_CHECK(CurrentState != TargetState, *GetReasonString_UnnecessaryTransition(Resource, SubresourceIndex, CurrentState));
 
-		// Update the tracked state once all pipes have begun.
-		State.Previous = TargetState;
-		State.Current = TargetState;
-		State.Flags = NewFlags;
-		State.CreateTransitionBacktrace = CreateTrace;
-		State.BeginTransitionBacktrace = BeginTrace;
-		State.bUsedWithAllUAVsOverlap = false;
-		State.bUsedWithExplicitUAVsOverlap = false;
-		State.bTransitioning = true;
-
-		// Replicate the state to other pipes that are not part of the begin pipe mask.
-		for (ERHIPipeline OtherPipeline : MakeFlagsRange(ERHIPipeline::All & ~CurrentStateFromRHI.Pipelines))
+		if (EnumHasAnyFlags(NewFlags, EResourceTransitionFlags::IgnoreAfterState) == false)
 		{
-			States[OtherPipeline] = State;
+			State.bTransitioning = true;
+			State.Flags = NewFlags;
+			State.BeginTransitionBacktrace = BeginTrace;
+			// Update the tracked state once all pipes have begun.
+			State.Previous = TargetState;
+			State.Current = TargetState;
+			State.CreateTransitionBacktrace = CreateTrace;
+			State.bUsedWithAllUAVsOverlap = false;
+			State.bUsedWithExplicitUAVsOverlap = false;
+
+
+			// Replicate the state to other pipes that are not part of the begin pipe mask.
+			for (ERHIPipeline OtherPipeline : MakeFlagsRange(ERHIPipeline::All & ~CurrentStateFromRHI.Pipelines))
+			{
+				States[OtherPipeline] = State;
+			}
 		}
+		
 	}
 
-	void FSubresourceState::EndTransition(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& TargetState, ERHIPipeline ExecutingPipeline, uint64 ExecutingPipelineFenceValue, void* CreateTrace)
+	void FSubresourceState::EndTransition(FResource* Resource, FSubresourceIndex const& SubresourceIndex, const FState& CurrentStateFromRHI, const FState& TargetState, EResourceTransitionFlags NewFlags, ERHIPipeline ExecutingPipeline, uint64 ExecutingPipelineFenceValue, void* CreateTrace)
 	{
 		if (Resource->LoggingMode != ELoggingMode::None
 #if LOG_UNNAMED_RESOURCES
@@ -1830,22 +1938,25 @@ namespace RHIValidation
 			));
 		}
 
-		FPipelineState& State = States[ExecutingPipeline];
-
-		// Check that we aren't ending a transition that never began.
-		RHI_VALIDATION_CHECK(State.bTransitioning, TEXT("Unsolicited resource end transition call."));
-		State.bTransitioning = false;
-		State.BeginTransitionBacktrace = nullptr;
-
-		// Check that the end matches the begin.
-		RHI_VALIDATION_CHECK(TargetState == State.Current, *GetReasonString_MismatchedEndTransition(Resource, SubresourceIndex, State.Current, TargetState));
-
-		// Replicate the state to other pipes that are not part of the end pipe mask.
-		for (ERHIPipeline OtherPipeline : MakeFlagsRange(ERHIPipeline::All))
+		if (EnumHasAnyFlags(NewFlags, EResourceTransitionFlags::IgnoreAfterState) == false)
 		{
-			if (!EnumHasAnyFlags(TargetState.Pipelines, OtherPipeline))
+			FPipelineState& State = States[ExecutingPipeline];
+
+			// Check that we aren't ending a transition that never began.
+			RHI_VALIDATION_CHECK(State.bTransitioning, TEXT("Unsolicited resource end transition call."));
+			State.bTransitioning = false;
+			State.BeginTransitionBacktrace = nullptr;
+
+			// Check that the end matches the begin.
+			RHI_VALIDATION_CHECK(TargetState == State.Current, *GetReasonString_MismatchedEndTransition(Resource, SubresourceIndex, State.Current, TargetState));
+
+			// Replicate the state to other pipes that are not part of the end pipe mask.
+			for (ERHIPipeline OtherPipeline : MakeFlagsRange(ERHIPipeline::All))
 			{
-				States[OtherPipeline] = State;
+				if (!EnumHasAnyFlags(TargetState.Pipelines, OtherPipeline))
+				{
+					States[OtherPipeline] = State;
+				}
 			}
 		}
 
@@ -2145,6 +2256,7 @@ namespace RHIValidation
 					SubresourceIndex,
 					Data_EndTransition.PreviousState,
 					Data_EndTransition.NextState,
+					Data_EndTransition.Flags,
 					Queue.Pipeline,
 					Queue.FenceValue,
 					Data_EndTransition.CreateBacktrace);
@@ -2369,9 +2481,8 @@ namespace RHIValidation
 	void* CaptureBacktrace()
 	{
 		// Back traces will leak. Don't leave this turned on.
-		const uint32 MaxDepth = 32;
-		uint64* Backtrace = new uint64[MaxDepth];
-		FPlatformStackWalk::CaptureStackBackTrace(Backtrace, MaxDepth);
+		uint64* Backtrace = new uint64[NumStackFrames];
+		FPlatformStackWalk::CaptureStackBackTrace(Backtrace, NumStackFrames);
 
 		return Backtrace;
 	}

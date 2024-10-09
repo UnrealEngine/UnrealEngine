@@ -1426,13 +1426,7 @@ FORCEINLINE class IRHICommandContext* RHIGetDefaultContext()
 
 RHI_API FRenderQueryPoolRHIRef RHICreateRenderQueryPool(ERenderQueryType QueryType, uint32 NumQueries = UINT32_MAX);
 
-FORCEINLINE const FRHITransition* RHICreateTransition(const FRHITransitionCreateInfo& CreateInfo)
-{
-	// Placement create the transition on the heap.
-	FRHITransition* Transition = new (FConcurrentLinearAllocator::Malloc(FRHITransition::GetTotalAllocationSize(), (uint32)FRHITransition::GetAlignment())) FRHITransition(CreateInfo.SrcPipelines, CreateInfo.DstPipelines);
-	GDynamicRHI->RHICreateTransition(Transition, CreateInfo);
-	return Transition;
-}
+RHI_API FRHITransition* RHICreateTransition(const FRHITransitionCreateInfo& CreateInfo);
 
 FORCEINLINE void RHIReleaseTransition(FRHITransition* Transition)
 {

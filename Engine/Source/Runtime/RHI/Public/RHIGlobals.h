@@ -686,6 +686,15 @@ struct FRHIGlobals
 
 	/** true if the RHI supports shader execution reordering. */
 	bool SupportsShaderExecutionReordering = false;
+
+	/** True if RHI can automatically handle resource transition for Buffers type, therefore tracking at high level is not needed*/
+	bool SupportImplicitBufferStateTracking = false;
+
+	/** True if RHI ask for patching of Unknown transition states in the RHI high level */
+	bool EnableHighLevelTransitionPatching = false;
+
+	/** True if RHI needs the transitions from the high level for COPYSRC/COPYDEST*/
+	bool NeedExtraTransitions = false;
 };
 
 extern RHI_API FRHIGlobals GRHIGlobals;

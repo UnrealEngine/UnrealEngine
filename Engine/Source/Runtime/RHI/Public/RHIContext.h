@@ -487,7 +487,7 @@ public:
 	inline ERHIAccess GetTrackedAccess(const FRHIViewableResource* Resource) const
 	{
 		check(Resource);
-		return Resource->TrackedAccess;
+		return Resource->TrackedAccess.GetResourceState();
 	}
 
 	virtual void* RHIGetNativeCommandBuffer() { return nullptr; }

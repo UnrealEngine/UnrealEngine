@@ -26,9 +26,6 @@ class FResourceArrayInterface;
 class FResourceBulkDataInterface;
 class FRHICommandList;
 
-/** RHI Logging. */
-RHI_API DECLARE_LOG_CATEGORY_EXTERN(LogRHI,Log,VeryVerbose);
-
 /**
  * RHI configuration settings.
  */

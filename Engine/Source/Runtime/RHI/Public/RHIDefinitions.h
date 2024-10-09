@@ -13,10 +13,14 @@
 #include "Misc/EnumClassFlags.h"
 #include "ProfilingDebugging/CsvProfilerConfig.h" // TODO Move defines into RHIDefinitions
 #include "UObject/NameTypes.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
 
 #ifndef USE_STATIC_SHADER_PLATFORM_ENUMS
 #define USE_STATIC_SHADER_PLATFORM_ENUMS 0
 #endif
+
+/** RHI Logging. */
+RHI_API DECLARE_LOG_CATEGORY_EXTERN(LogRHI, Log, VeryVerbose);
 
 /** Alignment of the shader parameters struct is required to be 16-byte boundaries. */
 #define SHADER_PARAMETER_STRUCT_ALIGNMENT 16
@@ -1321,8 +1325,10 @@ enum class ERHITransitionCreateFlags
 	// so should use a partial flush rather than a fence as this is more optimal.
 	NoSplit = 1 << 1,
 
-	BeginSimpleMode
+	// Indicates that the transition is allowed to happen during a RenderPass
+	AllowDuringRenderPass = 1 << 2,
 };
+
 ENUM_CLASS_FLAGS(ERHITransitionCreateFlags);
 
 enum class EResourceTransitionFlags
@@ -1332,6 +1338,7 @@ enum class EResourceTransitionFlags
 	MaintainCompression = 1 << 0, // Specifies that the transition should not decompress the resource, allowing us to read a compressed resource directly in its compressed state.
 	Discard				= 1 << 1, // Specifies that the data in the resource should be discarded during the transition - used for transient resource acquire when the resource will be fully overwritten
 	Clear				= 1 << 2, // Specifies that the data in the resource should be cleared during the transition - used for transient resource acquire when the resource might not be fully overwritten
+	IgnoreAfterState	= 1 << 3, // The transition will be patched for Unknown if needed but the After State will be ignored by the tracker
 
 	Last = Clear,
 	Mask = (Last << 1) - 1
@@ -1540,3 +1547,11 @@ struct FShaderCodeValidationUBSize
 	uint16 BindPoint;
 	uint32 Size;
 };
+
+#if UE_BUILD_DEBUG
+#define RHI_TRANSITIONS_HL_DEBUG	1
+#else
+#define RHI_TRANSITIONS_HL_DEBUG	0
+#endif
+
+#define RHI_UnknownSubResourceCount (0)

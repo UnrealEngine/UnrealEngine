@@ -21,12 +21,46 @@ FRHIViewableResource* GetViewableResource(const FRHITransitionInfo& Info)
 	return nullptr;
 }
 
+void FRHITransition::CleanupInfoData() const
+{
+	checkSlow(CreationInfoData != nullptr);
+	CreationInfoData->~FRHITransitionCreateInfoData();
+	FRHICmdListBaseLinearAllocator::Free(CreationInfoData);
+	CreationInfoData = nullptr;
+}
+
+void FRHITransition::CreatePlatformTransition() const
+{
+	checkSlow(GRHIGlobals.EnableHighLevelTransitionPatching);
+	if (IsPlatformLevelCreated() == false)
+	{
+		GDynamicRHI->RHICreateTransition(const_cast<FRHITransition*>(this), CreationInfoData->GetCreationInfo());
+		EnumAddFlags(Flags, ETransitionFlag::PlatformLevelCreated);
+		CleanupInfoData();
+	}
+}
+
+void FRHITransition::CreatePlatformTransitionThreadSafe() const
+{
+	checkSlow(GRHIGlobals.EnableHighLevelTransitionPatching);
+	
+	UE::TUniqueLock Lock(TransitionCreationMutex);
+
+	if (IsPlatformLevelCreated() == false)
+	{
+		GDynamicRHI->RHICreateTransition(const_cast<FRHITransition*>(this), CreationInfoData->GetCreationInfo());
+		EnumAddFlags(Flags, ETransitionFlag::PlatformLevelCreated);
+		CleanupInfoData();
+	}
+}
+
 void FRHITransition::Cleanup() const
 {
 	FRHITransition* Transition = const_cast<FRHITransition*>(this);
 	RHIReleaseTransition(Transition);
+	checkSlow(CreationInfoData == nullptr);
 
 	// Explicit destruction of the transition.
 	Transition->~FRHITransition();
-	FConcurrentLinearAllocator::Free(Transition);
+	FRHICmdListBaseLinearAllocator::Free(Transition);
 }

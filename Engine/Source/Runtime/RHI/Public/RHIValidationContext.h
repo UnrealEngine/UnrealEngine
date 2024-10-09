@@ -362,6 +362,22 @@ public:
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
 	{
 		// #yuriy_todo: explicit transitions and state validation for BLAS
+		for (const FRayTracingGeometryBuildParams& P : Params)
+		{
+			const FRayTracingGeometryInitializer& Initializer = P.Geometry->GetInitializer();
+
+			if (Initializer.IndexBuffer)
+			{
+				Tracker->Assert(Initializer.IndexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+			}
+
+			for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
+			{
+				const FBufferRHIRef& RHIVertexBuffer = Segment.VertexBuffer;
+				Tracker->Assert(Segment.VertexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+			}
+		}
+
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
 	}
 
@@ -372,6 +388,17 @@ public:
 		{
 			Tracker->Assert(SceneBuildParams.Scene->GetWholeResourceIdentity(), ERHIAccess::BVHWrite);
 		}
+
+		if (SceneBuildParams.InstanceBuffer)
+		{
+			Tracker->Assert(SceneBuildParams.InstanceBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+		}
+
+		if (SceneBuildParams.ScratchBuffer)
+		{
+			Tracker->Assert(SceneBuildParams.ScratchBuffer->GetWholeResourceIdentity(), ERHIAccess::UAVCompute);
+		}
+		
 		RHIContext->RHIBuildAccelerationStructure(SceneBuildParams);
 	}
 
@@ -620,10 +647,13 @@ public:
 
 	virtual void RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions) override final
 	{
-		ensureMsgf(!State.bInsideBeginRenderPass, TEXT("Beginning a transition within a renderpass is not supported!"));
-
 		for (const FRHITransition* Transition : Transitions)
 		{
+			if (Transition->AllowInRenderingPass() == false)
+			{
+				ensureMsgf(!State.bInsideBeginRenderPass, TEXT("Ending a transition within a renderpass is not supported!"));
+			}
+
 			Tracker->AddOps(Transition->PendingAliases);
 		}
 
@@ -642,10 +672,13 @@ public:
 
 	virtual void RHIEndTransitions(TArrayView<const FRHITransition*> Transitions) override final
 	{
-		ensureMsgf(!State.bInsideBeginRenderPass, TEXT("Ending a transition within a renderpass is not supported!"));
-
 		for (const FRHITransition* Transition : Transitions)
 		{
+			if (Transition->AllowInRenderingPass() == false)
+			{
+				ensureMsgf(!State.bInsideBeginRenderPass, TEXT("Ending a transition within a renderpass is not supported!"));
+			}
+
 			Tracker->AddOps(Transition->PendingWaits[GetPipeline()]);
 		}
 
@@ -1165,6 +1198,18 @@ public:
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
 	{
 		// #yuriy_todo: explicit transitions and state validation for BLAS
+		for (const FRayTracingGeometryBuildParams& P : Params)
+		{
+			const FRayTracingGeometryInitializer& Initializer = P.Geometry->GetInitializer();
+
+//			TODO: Add ERHIAccess::SRVCompute assert for Initializer.IndexBuffer, still some resources in the wrong state eg. FHairCardIndexBuffer
+
+			for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
+			{
+				Tracker->Assert(Segment.VertexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+			}
+		}
+
 		RHIContext->RHIBuildAccelerationStructures(Params, ScratchBufferRange);
 	}
 
@@ -1175,6 +1220,17 @@ public:
 		{
 			Tracker->Assert(SceneBuildParams.Scene->GetWholeResourceIdentity(), ERHIAccess::BVHWrite);
 		}
+
+		if (SceneBuildParams.InstanceBuffer)
+		{
+			Tracker->Assert(SceneBuildParams.InstanceBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+		}
+
+		if (SceneBuildParams.ScratchBuffer)
+		{
+			Tracker->Assert(SceneBuildParams.ScratchBuffer->GetWholeResourceIdentity(), ERHIAccess::UAVCompute);
+		}
+
 		RHIContext->RHIBuildAccelerationStructure(SceneBuildParams);
 	}
 
