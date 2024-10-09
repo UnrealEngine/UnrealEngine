@@ -154,14 +154,6 @@ TAutoConsoleVariable<int32> CVarMarkPixelPagesMipModeLocal(
 	ECVF_RenderThreadSafe | ECVF_Scalability
 );
 
-TAutoConsoleVariable<int32> CVarMarkCoarsePagesDirectional(
-	TEXT("r.Shadow.Virtual.MarkCoarsePagesDirectional"),
-	1,
-	TEXT("Marks coarse pages in directional light virtual shadow maps so that low resolution data is available everywhere.")
-	TEXT("Ability to disable is primarily for profiling and debugging."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 TAutoConsoleVariable<int32> CVarMarkCoarsePagesLocal(
 	TEXT("r.Shadow.Virtual.MarkCoarsePagesLocal"),
 	1,
@@ -1936,7 +1928,6 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 			// can be over-written by any pixel pages that *do* want Non-Nanite geometry. We avoid writing with atomics since that
 			// is much slower.
 			// Because of this we also cannot overlap this pass with the following ones.
-			bool bMarkCoarsePagesDirectional = CVarMarkCoarsePagesDirectional.GetValueOnRenderThread() != 0;
 			bool bMarkCoarsePagesLocal = CVarMarkCoarsePagesLocal.GetValueOnRenderThread() != 0;
 			// Note: always run this pass such that the distant lights may be marked if need be
 			{
