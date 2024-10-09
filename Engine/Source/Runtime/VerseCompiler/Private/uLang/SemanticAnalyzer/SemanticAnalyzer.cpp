@@ -13222,7 +13222,7 @@ private:
                     {
                         AppendGlitch(
                             *MacroCallAst, EDiagnostic::ErrSemantic_EffectNotAllowed,
-                            CUTF8String("Case may fail due to lack of default case, but failure is not allowed here."));
+                            CUTF8String("Case might fail because it doesn't handle all possible values and doesn't have a default clause (e.g. _ => {})."));
                     }
                     else
                     {
