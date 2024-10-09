@@ -10,6 +10,7 @@
 
 class FFieldVariant;
 class FProperty;
+class FStructuredArchiveRecord;
 class UClass;
 class UObject;
 class UStruct;
@@ -21,7 +22,7 @@ namespace UE
 {
 
 /** Query if InstanceDataObject support is available generally. */
-bool IsInstanceDataObjectSupportEnabled();
+UE_API bool IsInstanceDataObjectSupportEnabled();
 /** Query if InstanceDataObject support is enabled for a specific object. */
 bool IsInstanceDataObjectSupportEnabled(const UObject* Object);
 /** Query if uninitialized alert UI is enabled **/
@@ -47,6 +48,9 @@ bool WasPropertyValueSerialized(const UStruct* Struct, const void* StructData, c
 /** Copy whether each property was set by serialization from one IDO to another. */
 void CopyPropertyValueSerializedData(const FFieldVariant& OldField, void* OldDataPtr, const FFieldVariant& NewField, void* NewDataPtr);
 
+
+UE_API bool SupportsPropertyInitStateTracking();
+	
 /** Query whether the property value is initialized for a property in the struct. */
 UE_API bool IsPropertyValueInitialized(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex = 0);
 /** Set the flag that the property value is initialized for a property in the struct. */
@@ -55,6 +59,8 @@ UE_API void SetPropertyValueInitialized(const UStruct* Struct, void* StructData,
 UE_API void ClearPropertyValueInitialized(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex = 0);
 /** Reset the property value initialized flags for every property in the struct. */
 UE_API void ResetPropertyValueInitialized(const UStruct* Struct, void* StructData);
+		
+UE_API void SerializePropertyValueInitializationState(UObject& Object, FStructuredArchiveRecord& ObjectRecord);
 
 } // UE
 

@@ -87,6 +87,7 @@
 #include "UObject/VerseValueProperty.h"
 #include "UObject/ObjectHandlePrivate.h"
 #include "UObject/RemoteObjectSerialization.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #include "Interfaces/IPluginManager.h"
 
@@ -4275,6 +4276,36 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 		bCopyTransientsFromClassDefaults = false;
 	}
 
+	auto SetupPropertyValueInitializedState = [](UObject* TargetObject, UObject* Default, FProperty* Property)
+	{
+#if WITH_EDITORONLY_DATA
+		if (!UE::SupportsPropertyInitStateTracking())
+		{
+			return;
+		}
+		UClass* TargetClass = TargetObject->GetClass();
+		UClass* DefaultsClass = Default->GetClass();
+		
+		// PropertyValueInitialized state tracking only possible for UVerseClass types at this time
+		if (Cast<UVerseClass>(TargetClass) != nullptr)
+		{
+			// For RequiredParm properties, check if the template's property is initialized.
+			// if it is, then data just copied in was initialized data.
+			const bool bHasRequiredParam = Property->HasAllPropertyFlags(CPF_RequiredParm);
+			bool bIsTemplateCounterpartInitialized = UE::IsPropertyValueInitialized(DefaultsClass, Default, Property);
+			
+			if (!bHasRequiredParam || bIsTemplateCounterpartInitialized)
+			{
+				UE::SetPropertyValueInitialized(TargetClass, TargetObject, Property);
+			}
+			else
+			{
+				UE::ClearPropertyValueInitialized(TargetClass, TargetObject, Property);
+			}
+		}
+#endif
+	};
+
 	if (!bNeedInitialize && bCanUsePostConstructLink)
 	{
 		// This is just a fast path for the below in the common case that we are not doing a duplicate or initializing a CDO and this is all native.
@@ -4307,6 +4338,7 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 						if (P->IsInContainer(DefaultsClass))
 						{
 							P->CopyCompleteValue_InContainer(Obj, DefaultData);
+							SetupPropertyValueInitializedState(Obj, DefaultData, P);
 						}
 					}
 				}
@@ -4336,10 +4368,12 @@ void FObjectInitializer::InitProperties(UObject* Obj, UClass* DefaultsClass, UOb
 					// This is a duplicate. The value for all transient or non-duplicatable properties should be copied
 					// from the source class's defaults.
 					P->CopyCompleteValue_InContainer(Obj, ClassDefaults);
+					SetupPropertyValueInitializedState(Obj, ClassDefaults, P);
 				}
 				else if (P->IsInContainer(DefaultsClass))
 				{
 					P->CopyCompleteValue_InContainer(Obj, DefaultData);
+					SetupPropertyValueInitializedState(Obj, DefaultData, P);					
 				}
 			}
 		}
