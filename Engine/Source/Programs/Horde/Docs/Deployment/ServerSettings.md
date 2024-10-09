@@ -124,9 +124,10 @@ Name | Description
 Name | Description
 ---- | -----------
 `analytics` | [AnalyticsServerConfig](#analyticsserverconfig)<br>Configuration for the analytics plugin
-`build` | [StaticBuildConfig](#staticbuildconfig)<br>Configuration for the build plugin
-`compute` | [StaticComputeConfig](#staticcomputeconfig)<br>Configuration for the compute plugin
-`storage` | [StaticStorageConfig](#staticstorageconfig)<br>Configuration for the storage plugin
+`ddc` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the ddc plugin
+`secrets` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the secrets plugin
+`storage` | [StorageServerConfig](#storageserverconfig)<br>Configuration for the storage plugin
+`symbols` | [PluginServerConfig](#pluginserverconfig)<br>Configuration for the symbols plugin
 `tools` | [ToolsServerConfig](#toolsserverconfig)<br>Configuration for the tools plugin
 
 ## AnalyticsServerConfig
@@ -136,6 +137,7 @@ Server configuration for the analytics system
 Name | Description
 ---- | -----------
 `sinks` | [TelemetrySinkConfig](#telemetrysinkconfig)<br>Settings for the various telemetry sinks
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
 ## TelemetrySinkConfig
 
@@ -165,188 +167,15 @@ Name | Description
 `retainDays` | `number`<br>Number of days worth of telmetry events to keep
 `enabled` | `boolean`<br>Whether to enable this sink
 
-## StaticBuildConfig
+## PluginServerConfig
 
-Static configuration for the build plugin
-
-Name | Description
----- | -----------
-`perforce` | [PerforceConnectionSettings](#perforceconnectionsettings)`[]`<br>Perforce connections for use by the Horde server (not agents)
-`useLocalPerforceEnv` | `boolean`<br>Whether to use the local Perforce environment
-`perforceConnectionPoolSize` | `integer`<br>Number of pooled perforce connections to keep
-`enableConformTasks` | `boolean`<br>Whether to enable the conform task source.
-`p4SwarmUrl` | `string`<br>Url of P4 Swarm installation
-`jiraUsername` | `string`<br>The Jira service account user name
-`jiraApiToken` | `string`<br>The Jira service account API token
-`jiraUrl` | `string`<br>The Uri for the Jira installation
-`sharedDeviceCheckoutDays` | `integer`<br>The number of days shared device checkouts are held
-`deviceProblemCooldownMinutes` | `integer`<br>The number of cooldown minutes for device problems
-`deviceReportChannel` | `string`<br>Channel to send device reports to
-`disableSchedules` | `boolean`<br>Whether to run scheduled jobs.
-`slackToken` | `string`<br>Bot token for interacting with Slack (xoxb-*)
-`slackSocketToken` | `string`<br>Token for opening a socket to slack (xapp-*)
-`slackAdminToken` | `string`<br>Admin user token for Slack (xoxp-*). This is only required when using the admin endpoints to invite users.
-`slackUsers` | `string`<br>Filtered list of slack users to send notifications to. Should be Slack user ids, separated by commas.
-`slackErrorPrefix` | `string`<br>Prefix to use when reporting errors
-`slackWarningPrefix` | `string`<br>Prefix to use when reporting warnings
-`configNotificationChannel` | `string`<br>Channel for sending messages related to config update failures
-`updateStreamsNotificationChannel` | `string`<br>Channel to send stream notification update failures to
-`jobNotificationChannel` | `string`<br>Slack channel to send job related notifications to. Multiple channels can be specified, separated by ;
-`agentNotificationChannel` | `string`<br>Slack channel to send agent related notifications to.
-`testDataRetainMonths` | `integer`<br>The number of months to retain test data
-`blockCacheDir` | `string`<br>Directory to store the fine-grained block cache. This caches individual exports embedded in bundles.
-`blockCacheSize` | `string`<br>Maximum size of the block cache. Accepts standard binary suffixes. Currently only allocates in multiples of 1024mb.
-`blockCacheSizeBytes` | `integer`<br>Accessor for the block cache size in bytes
-`commits` | [CommitSettings](#commitsettings)<br>Options for the commit service
-
-## PerforceConnectionSettings
-
-Perforce connection information for use by the Horde server (for reading config files, etc...)
+Base class for plugin server config objects
 
 Name | Description
 ---- | -----------
-`id` | `string`<br>Identifier for this server
-`serverAndPort` | `string`<br>Server and port
-`credentials` | [PerforceCredentials](#perforcecredentials)<br>Credentials for the server
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
-## PerforceCredentials
-
-Credentials for a Perforce user
-
-Name | Description
----- | -----------
-`userName` | `string`<br>The username
-`password` | `string`<br>Password for the user
-`ticket` | `string`<br>Login ticket for the user (will be used instead of password if set)
-
-## CommitSettings
-
-Options for the commit service
-
-Name | Description
----- | -----------
-`replicateMetadata` | `boolean`<br>Whether to mirror commit metadata to the database
-`replicateContent` | `boolean`<br>Whether to mirror commit data to storage
-`bundle` | [BundleOptions](#bundleoptions)<br>Options for how objects are packed together
-`chunking` | [ChunkingOptions](#chunkingoptions)<br>Options for how objects are sliced
-
-## BundleOptions
-
-Options for configuring a bundle serializer
-
-Name | Description
----- | -----------
-`maxVersion` | [BundleVersion](#bundleversion-enum)<br>Maximum version number of bundles to write
-`maxBlobSize` | `integer`<br>Maximum payload size fo a blob
-`compressionFormat` | [BundleCompressionFormat](#bundlecompressionformat-enum)<br>Compression format to use
-`minCompressionPacketSize` | `integer`<br>Minimum size of a block to be compressed
-`maxWriteQueueLength` | `integer`<br>Maximum amount of data to store in memory. This includes any background writes as well as bundles being built.
-
-## BundleVersion (Enum)
-
-Bundle version number
-
-Name | Description
----- | -----------
-`Initial` | Initial version number
-`ExportAliases` | Added the BundleExport.Alias property
-`RemoveAliases` | Back out change to include aliases. Will likely do this through an API rather than baked into the data.
-`InPlace` | Use data structures which support in-place reading and writing.
-`ImportHashes` | Add import hashes to imported nodes
-`LatestV1` | Last version using the V1 pipeline
-`PacketSequence` | Structure bundles as a sequence of self-contained packets (uses V2 code)
-`Latest` | The current version number
-`LatestV2` | Last version using the V2 pipeline
-`LatestPlusOne` | Last item in the enum. Used for
-
-## BundleCompressionFormat (Enum)
-
-Indicates the compression format in the bundle
-
-Name | Description
----- | -----------
-`None` | Packets are uncompressed
-`LZ4` | LZ4 compression
-`Gzip` | Gzip compression
-`Oodle` | Oodle compression (Selkie)
-`Brotli` | Brotli compression
-`Zstd` | ZStandard compression
-
-## ChunkingOptions
-
-Options for creating file nodes
-
-Name | Description
----- | -----------
-`leafOptions` | [LeafChunkedDataNodeOptions](#leafchunkeddatanodeoptions)<br>Options for creating leaf nodes
-`interiorOptions` | [InteriorChunkedDataNodeOptions](#interiorchunkeddatanodeoptions)<br>Options for creating interior nodes
-
-## LeafChunkedDataNodeOptions
-
-Options for creating a specific type of file nodes
-
-Name | Description
----- | -----------
-`minSize` | `integer`<br>Minimum chunk size
-`maxSize` | `integer`<br>Maximum chunk size. Chunks will be split on this boundary if another match is not found.
-`targetSize` | `integer`<br>Target chunk size for content-slicing
-
-## InteriorChunkedDataNodeOptions
-
-Options for creating interior nodes
-
-Name | Description
----- | -----------
-`minChildCount` | `integer`<br>Minimum number of children in each node
-`targetChildCount` | `integer`<br>Target number of children in each node
-`maxChildCount` | `integer`<br>Maximum number of children in each node
-`sliceThreshold` | `integer`<br>Threshold hash value for splitting interior nodes
-
-## StaticComputeConfig
-
-Static configuration for the compute plugin
-
-Name | Description
----- | -----------
-`enableUpgradeTasks` | `boolean`<br>Whether to enable the upgrade task source.
-`withAws` | `boolean`<br>Whether to enable Amazon Web Services (AWS) specific features
-`awsRegions` | `string[]`<br>List of AWS regions for Horde to be aware of (e.g. us-east-1 or eu-central-1) Right now, this is only used for replicating CloudWatch metrics to multiple regions
-`awsAutoScalingQueueUrls` | `string[]`<br>AWS SQS queue URLs where lifecycle events from EC2 auto-scaling are received
-`fleetManagerV2` | [FleetManagerType](#fleetmanagertype-enum)<br>Default fleet manager to use (when not specified by pool)
-`fleetManagerV2Config` | `object`<br>Config for the fleet manager (serialized JSON)
-`autoEnrollAgents` | `boolean`<br>Whether to automatically enroll agents in the farm
-`defaultAgentPoolSizeStrategy` | [PoolSizeStrategy](#poolsizestrategy-enum)<br>Default agent pool sizing strategy for pools that doesn't have one explicitly configured
-`agentPoolScaleOutCooldownSeconds` | `integer`<br>Scale-out cooldown for auto-scaling agent pools (in seconds). Can be overridden by per-pool settings.
-`agentPoolScaleInCooldownSeconds` | `integer`<br>Scale-in cooldown for auto-scaling agent pools (in seconds). Can be overridden by per-pool settings.
-`computeTunnelPort` | `integer`<br>Port to listen on for tunneling compute sockets to agents
-`computeTunnelAddress` | `string`<br>What address (host:port) clients should connect to for compute socket tunneling Port may differ from  if Horde server is behind a reverse proxy/firewall
-
-## FleetManagerType (Enum)
-
-Available fleet managers
-
-Name | Description
----- | -----------
-`Default` | Default fleet manager
-`NoOp` | No-op fleet manager.
-`Aws` | Fleet manager for handling AWS EC2 instances. Will create and/or terminate instances from scratch.
-`AwsReuse` | Fleet manager for handling AWS EC2 instances. Will start already existing but stopped instances to reuse existing EBS disks.
-`AwsRecycle` | Fleet manager for handling AWS EC2 instances. Will start already existing but stopped instances to reuse existing EBS disks.
-`AwsAsg` | Fleet manager for handling AWS EC2 instances. Uses an EC2 auto-scaling group for controlling the number of running instances.
-
-## PoolSizeStrategy (Enum)
-
-Available pool sizing strategies
-
-Name | Description
----- | -----------
-`LeaseUtilization` | Strategy based on lease utilization
-`JobQueue` | Strategy based on size of job build queue
-`NoOp` | No-op strategy used as fallback/default behavior
-`ComputeQueueAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
-`LeaseUtilizationAwsMetric` | A no-op strategy that reports metrics to let an external AWS auto-scaling policy scale the fleet
-
-## StaticStorageConfig
+## StorageServerConfig
 
 Static settings for the storage system
 
@@ -356,6 +185,7 @@ Name | Description
 `bundleCacheSize` | `string`<br>Maximum size of the storage cache on disk. Accepts standard binary suffixes (kb, mb, gb, tb, etc...)
 `bundleCacheSizeBytes` | `integer`<br>Accessor for the bundle cache size in bytes
 `backends` | [BackendConfig](#backendconfig)`[]`<br>Overridden settings for storage backends. Useful for running against a production server with custom backends.
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
 ## BackendConfig
 
@@ -408,6 +238,7 @@ Server configuration for bundled tools
 Name | Description
 ---- | -----------
 `bundledTools` | [BundledToolConfig](#bundledtoolconfig)`[]`<br>Tools bundled along with the server. Data for each tool can be produced using the 'bundle create' command, and should be stored in the Tools directory.
+`enabled` | `boolean`<br>Whether the plugin should be enabled or not
 
 ## BundledToolConfig
 
