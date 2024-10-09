@@ -173,7 +173,8 @@ float P22_M(
 	FGlintLutParams GlintLutParams,
 	float2 slope_h, int l, int s0, int t0,
 	float2 slope_dx, float2 slope_dy,
-	float3 sigma_x_y_rho, float l_dist)
+	float3 sigma_x_y_rho, float l_dist, 
+	float MicrofacetRelativeArea)
 {
 	// Coherent index
 	int twoToTheL = int(pow(2., float(l)));
@@ -184,6 +185,13 @@ float P22_M(
 	uint rngSeed = uint(s0 + 1549 * t0);
 
 	float uDensityRandomisation = hashIQ(rngSeed * 2171U);
+
+	// Discard cells by using microfacet relative area
+	float uMicrofacetRelativeArea = hashIQ(rngSeed * 13U);
+	if (uMicrofacetRelativeArea > MicrofacetRelativeArea)
+	{
+		return 0.f;
+	}
 
 	// Fix density randomisation to 2 to have better appearance
 	float densityRandomisation = 2.;
@@ -338,7 +346,7 @@ float P22__glint_discrete_LOD(
 	FGlintLutParams GlintLutParams,
 	int l, float2 slope_h, float2 st, float2 dst0,
 	float2 dst1, float2 slope_dx, float2 slope_dy,
-	float3 sigma_x_y_rho, float l_dist)
+	float3 sigma_x_y_rho, float l_dist, float MicrofacetRelativeArea)
 {
 	// Convert surface coordinates to appropriate scale for level
 	float pyrSize = pyramidSize(GlintLutParams, l);
@@ -393,7 +401,7 @@ float P22__glint_discrete_LOD(
 					GlintLutParams,
 					slope_h, l, is, it,
 					slope_dx, slope_dy,
-					sigma_x_y_rho, l_dist) * W_P;
+					sigma_x_y_rho, l_dist, MicrofacetRelativeArea) * W_P;
 				sumWts += W_P;
 			}
 			nbrOfIter++;
@@ -411,7 +419,7 @@ float P22__glint_discrete_LOD(
 //=============================================================================
 //======== Evaluation of the procedural physically based glinty BRDF ==========
 //=============================================================================
-float f_P(float3 wo, float3 wi, float3 sigmas_rho, float LogMicrofacetDensity, float2 TexCoord, float2 TexCoordDDX, float2 TexCoordDDY, bool bIncludeGeometryTerm=false)
+float f_P(float3 wo, float3 wi, float3 sigmas_rho, float GlintDensity, float2 TexCoord, float2 TexCoordDDX, float2 TexCoordDDY, bool bIncludeGeometryTerm=false)
 {
 	if (wo.z <= 0.)
 		return 0;
@@ -492,6 +500,13 @@ float f_P(float3 wo, float3 wi, float3 sigmas_rho, float LogMicrofacetDensity, f
 	}
 	else
 	{
+		// Reparameterize the glint density [0..1] into a LogMicrofacetDensity and MicrofacetRelativeArea value.
+		// LogMicrofacetDensity has a visible range of [~10..21]. With this we do the following remapping:
+		// * Range in [10..21] remaps to the expressable density
+		// * Range in [0..10] uses MicrofacetRelativeArea to fade progressively the glints.
+		const float LogMicrofacetDensity = lerp(0.f, 21.f, saturate(GlintDensity));
+		const float MicrofacetRelativeArea = saturate(LogMicrofacetDensity / 10.f);
+
 		// Choose LOD
 		float l = max(0.0, GlintLutParams.NLevels - 1. + log2(minorLength));
 		int il = int(floor(l));
@@ -515,14 +530,16 @@ float f_P(float3 wo, float3 wi, float3 sigmas_rho, float LogMicrofacetDensity, f
 		LOD_dist_il   = clamp(LOD_dist_il   + GlintLutParams.LevelBias, 0, max(0, GlintLutParams.NLevels - GlintLutParams.LevelMin));
 		LOD_dist_ilp1 = clamp(LOD_dist_ilp1 + GlintLutParams.LevelBias, 0, max(0, GlintLutParams.NLevels - GlintLutParams.LevelMin));
 
-		if (int(round(LOD_dist_il)) < GlintLutParams.NLevels)
+		bool opti = MicrofacetRelativeArea > 0.99;
+
+		if (int(round(LOD_dist_il)) < GlintLutParams.NLevels || !opti)
 		{
-			P22_P_il = P22__glint_discrete_LOD(GlintLutParams, il, slope_h, TexCoord, dst0, dst1, slope_dx, slope_dy, sigmas_rho, LOD_dist_il);
+			P22_P_il = P22__glint_discrete_LOD(GlintLutParams, il, slope_h, TexCoord, dst0, dst1, slope_dx, slope_dy, sigmas_rho, LOD_dist_il, MicrofacetRelativeArea);
 		}
 
-		if (int(round(LOD_dist_ilp1)) < GlintLutParams.NLevels)
+		if (int(round(LOD_dist_ilp1)) < GlintLutParams.NLevels || !opti)
 		{
-			P22_P_ilp1 = P22__glint_discrete_LOD(GlintLutParams, il + 1, slope_h, TexCoord, dst0, dst1, slope_dx, slope_dy, sigmas_rho, LOD_dist_ilp1);
+			P22_P_ilp1 = P22__glint_discrete_LOD(GlintLutParams, il + 1, slope_h, TexCoord, dst0, dst1, slope_dx, slope_dy, sigmas_rho, LOD_dist_ilp1, MicrofacetRelativeArea);
 		}
 
 		P22_P = lerp(P22_P_il, P22_P_ilp1, w);

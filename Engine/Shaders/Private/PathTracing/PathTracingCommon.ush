@@ -780,10 +780,10 @@ FPackedPathTracingPayload PackPathTracingPayload(FPathTracingPayload Input)
 	Output.PackedData[17] = Pack10F(Input.Ior);
 	Output.PackedData[17]|= Pack10F(Input.CoverageAboveAlongN) << 10;
 	Output.PackedData[17]|= Pack10F(Input.SpecularProfileId) << 20;
-	Output.PackedData[17]|= (Input.GlintValue > 0 ? 1u : 0u) << 30; // Bit flag for glint. 
+	Output.PackedData[17]|= (Input.GlintValue < 1 ? 1u : 0u) << 30; // Bit flag for glint. 
 
 	// In order to not increase the data payload size, we alias SSS/Fuzz parameters when glint are enabled
-	if (Input.GlintValue > 0)
+	if (Input.GlintValue < 1)
 	{
 		const uint2 PackedGlintsData = PackGlints(Input.GlintValue, Input.GlintUV);
 		Output.PackedData[11] = PackedGlintsData.x;

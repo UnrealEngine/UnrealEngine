@@ -405,6 +405,10 @@ public:
 	UPROPERTY()
 	int32 SubstrateConversionVersion;
 
+	/** Store the version of the Substrate code used by this material (default, no version =-1). */
+	UPROPERTY()
+	int32 SubstrateVersion;
+
 	/** Reset the version of the Substrate's auto-conversion applied to this material */
 	ENGINE_API void ResetSubstrateConversionVersion();
 };

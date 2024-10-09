@@ -660,7 +660,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 						Payload.PhaseG       = 0;
 					}
 					Payload.SpecularProfileId = 0;
-					Payload.GlintValue = 0;
+					Payload.GlintValue = 1.f;
 
 #if SUBSTRATE_COMPLEXSPECIALPATH
 					if (BSDF_GETHASSPECPROFILE(BSDF))

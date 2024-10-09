@@ -3326,6 +3326,9 @@ static int32 GetSubstrateConversionVersion()	{ return  1; }
 static int32 GetSubstrateNoConversionVersion()	{ return  0; }
 // Invalid version - This means that the material has never run ConvertMaterialToSubstrateMaterial()
 static int32 GetSubstrateInvalidVersion()		{ return -1; }
+// Substrate version
+// 0: Glint conversion
+static int32 GetSubstrateVersion()				{ return 0; }
 
 #if WITH_EDITOR
 
@@ -3354,11 +3357,11 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 
 	UMaterialEditorOnlyData* EditorOnly = GetEditorOnlyData();
 
-	// * If the current material has already been converted, skip the conversion. 
+	// * If the current material has already been converted & versioned, skip the conversion. 
 	// * Store the current version of Subtrate's auto-conversion
 	//   This allows to version the conversion, and safely update auto-converted materials if they have been saved.
 	// * If no conversion was needed, the conversion version is set to 0, to avoid rerunning this function
-	if (EditorOnly->SubstrateConversionVersion == GetSubstrateConversionVersion() || EditorOnly->SubstrateConversionVersion == GetSubstrateNoConversionVersion())
+	if ((EditorOnly->SubstrateConversionVersion == GetSubstrateConversionVersion() || EditorOnly->SubstrateConversionVersion == GetSubstrateNoConversionVersion()) && EditorOnly->SubstrateVersion == GetSubstrateVersion())
 	{
 		return false;
 	}
@@ -4007,6 +4010,54 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		}
 	}
 
+	// Glint conversion parametrization
+	if (EditorOnly->SubstrateVersion < 0)
+	{
+		for (UMaterialExpression* Expression : GetExpressions())
+		{
+			if (UMaterialExpressionSubstrateSlabBSDF* SlabExpression = Cast<UMaterialExpressionSubstrateSlabBSDF>(Expression))
+			{
+				if (SlabExpression->GlintValue.IsConnected())
+				{
+					// Gather custom output for thin translucency
+					// Empty material: Create by default a slab node
+					UMaterialFunction* ConversionMF = LoadObject<UMaterialFunction>(nullptr, TEXT("/Engine/Functions/Substrate/SMF_GlintConversion.SMF_GlintConversion")); 
+					if (ConversionMF)
+					{
+						ConversionMF->UpdateFromFunctionResource();
+						ConversionMF->PostEditChange();
+						ConversionMF->ConditionalPostLoad();
+
+						UMaterialExpressionMaterialFunctionCall* MFCallNode = NewObject<UMaterialExpressionMaterialFunctionCall>(this);
+						if (MFCallNode->SetMaterialFunction(ConversionMF))
+						{
+							// This is needed for input/output expressions to be set correctly, otherwise compilation will fail.
+							EditorOnly->ExpressionCollection.AddExpression(MFCallNode);
+							SetPosXAndMoveReferenceToTheRight(MFCallNode);
+
+							// Connect GlintValue graph to the MF input
+							ConnectionTo(*SlabExpression->GetInput(16)/*GlintValue*/, MFCallNode, 0/*Density*/);
+
+							// Connect the MF output to the GlintValue input
+							SlabExpression->GlintValue.Connect(0, MFCallNode);
+
+							/** Connects output of InExpression to this input */
+							ENGINE_API void Connect( int32 InOutputIndex, class UMaterialExpression* InExpression );
+
+							MFCallNode->UpdateFromFunctionResource();
+							MFCallNode->PostEditChange();
+							MFCallNode->ConditionalPostLoad();
+
+						}
+					}
+				}
+			}
+		}
+
+		// Even if no glint conversion was one, we invalidate the shader in order to save the new Substrate's version (from -1 to 0)
+		bInvalidateShader = true;
+	}
+
 	if (bInvalidateShader)
 	{
 		// Now force the material to recompile and we use a hash of the original StateId.
@@ -4027,10 +4078,25 @@ bool UMaterial::ConvertMaterialToSubstrateMaterial(bool bAllowEmptyMaterialUpdat
 		UpdateCachedExpressionData();
 	}
 
-	// Store the conversion version, only for converted shaders
-	if (bInvalidateShader && !bEmptyShader)
+	// Store the versions, 
+	if (bInvalidateShader)
 	{
-		EditorOnly->SubstrateConversionVersion = GetSubstrateConversionVersion();
+		// 1. Store current Substrate version
+		EditorOnly->SubstrateVersion = GetSubstrateVersion();
+
+		// 2. Store current Substrate conversion version
+		const bool bIsUpToDate = EditorOnly->SubstrateConversionVersion == GetSubstrateNoConversionVersion() || EditorOnly->SubstrateConversionVersion == GetSubstrateConversionVersion();
+		if (!bIsUpToDate)
+		{
+			if (bEmptyShader) // == new shader
+			{
+				EditorOnly->SubstrateConversionVersion = GetSubstrateNoConversionVersion();
+			}
+			else // == Converted shader
+			{
+				EditorOnly->SubstrateConversionVersion = GetSubstrateConversionVersion();
+			}
+		}
 	}
 
 	return bInvalidateShader;
@@ -7749,6 +7815,7 @@ UMaterialEditorOnlyData::UMaterialEditorOnlyData()
 	Refraction.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_Refraction).X;
 	SurfaceThickness.Constant = FMaterialAttributeDefinitionMap::GetDefaultValue(MP_SurfaceThickness).X;
 	SubstrateConversionVersion = GetSubstrateInvalidVersion();
+	SubstrateVersion = GetSubstrateInvalidVersion();
 }
 
 void UMaterialEditorOnlyData::ResetSubstrateConversionVersion()

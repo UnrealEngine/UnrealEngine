@@ -45,7 +45,7 @@ void SubstrateGlint(FPathTracingPayload Payload, float3 InTangentV, float3 InTan
 	// For now use the GGX lobe sampling. This will be changed with glint importance sampling later on.
 #if SUBSTRATE_PATH_TRACING_GLINTS
 	BRANCH
-	if (Payload.GlintValue > 0)
+	if (Payload.GlintValue < 1.f)
 	{
 		const float2 GGXRoughnessXY = float2(sqrtFast(InAlphaXY.x), sqrtFast(InAlphaXY.y));
 		FBeckmannDesc Beckmann = GGXToBeckmann(GGXRoughnessXY);
