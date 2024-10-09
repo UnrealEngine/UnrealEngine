@@ -8,6 +8,7 @@
 #include "Engine/EngineTypes.h"
 #include "IAudioParameterTransmitter.h"
 #include "Math/RandomStream.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Quartz/AudioMixerQuantizedCommands.h"
 #include "Sound/QuartzQuantizationUtilities.h"
 #include "Sound/QuartzSubscription.h"
@@ -548,7 +549,7 @@ public:
 
 	static ENGINE_API uint64 AudioComponentIDCounter;
 	static ENGINE_API TMap<uint64, UAudioComponent*> AudioIDToComponentMap;
-	static ENGINE_API FCriticalSection AudioIDToComponentMapLock;
+	static ENGINE_API FTransactionallySafeCriticalSection AudioIDToComponentMapLock;
 
 private:
 	// Data to hold pending quartz commands 

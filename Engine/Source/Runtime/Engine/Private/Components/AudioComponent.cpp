@@ -8,6 +8,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/ScopeLock.h"
 #include "Quartz/AudioMixerClockHandle.h"
 #include "Quartz/QuartzSubsystem.h"
 #include "Sound/SoundCue.h"
@@ -65,7 +66,7 @@ FAutoConsoleVariableRef CVarWorldlessGetAudioTimeBehavior(
 
 uint64 UAudioComponent::AudioComponentIDCounter = 0;
 TMap<uint64, UAudioComponent*> UAudioComponent::AudioIDToComponentMap;
-FCriticalSection UAudioComponent::AudioIDToComponentMapLock;
+FTransactionallySafeCriticalSection UAudioComponent::AudioIDToComponentMapLock;
 
 #if WITH_EDITORONLY_DATA
 static const TCHAR* GAudioSpriteAssetNameAutoActivate = TEXT("/Engine/EditorResources/AudioIcons/S_AudioComponent_AutoActivate.S_AudioComponent_AutoActivate");
@@ -118,23 +119,23 @@ UAudioComponent::UAudioComponent(const FObjectInitializer& ObjectInitializer)
 	EnvelopeFollowerReleaseTime = 100;
 
 	AudioDeviceID = INDEX_NONE;
-	AudioComponentID = FPlatformAtomics::InterlockedIncrement(reinterpret_cast<volatile int64*>(&AudioComponentIDCounter));
 
 	RandomStream.Initialize(FApp::bUseFixedSeed ? GetFName() : NAME_None);
 
 	{
 		// TODO: Consider only putting played/active components in to the map
-		FScopeLock Lock(&AudioIDToComponentMapLock);
+		UE::TScopeLock Lock(AudioIDToComponentMapLock);
+		AudioComponentID = ++AudioComponentIDCounter;
 		AudioIDToComponentMap.Add(AudioComponentID, this);
 	}
 }
 
 UAudioComponent* UAudioComponent::GetAudioComponentFromID(uint64 AudioComponentID)
 {
-	//although we should be in the game thread when calling this function, async loading makes it possible/common for these
-	//components to be constructed outside of the game thread. this means we need a lock around anything that deals with the
-	//AudioIDToComponentMap.
-	FScopeLock Lock(&AudioIDToComponentMapLock);
+	// Although we should be in the game thread when calling this function, async loading makes it possible/common for these
+	// components to be constructed outside of the game thread. This means we need a lock around anything that deals with the
+	// AudioIDToComponentMap.
+	UE::TScopeLock Lock(AudioIDToComponentMapLock);
 	return AudioIDToComponentMap.FindRef(AudioComponentID);
 }
 
@@ -149,7 +150,7 @@ void UAudioComponent::BeginDestroy()
 	ResetParameters();
 
 	{
-		FScopeLock Lock(&AudioIDToComponentMapLock);
+		UE::TScopeLock Lock(AudioIDToComponentMapLock);
 		AudioIDToComponentMap.Remove(AudioComponentID);
 	}
 
