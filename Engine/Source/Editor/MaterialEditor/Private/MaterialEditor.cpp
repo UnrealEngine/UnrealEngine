@@ -5605,6 +5605,10 @@ void FMaterialEditor::SetNumericParameterDefaultOnDependentMaterials(EMaterialPa
 	}
 	else
 	{
+		// When a parameter changes...
+		// Update the preview material.
+		MaterialsToOverride.Add(Material);
+		// The original Material we are editing.
 		MaterialsToOverride.Add(OriginalMaterial);
 	}
 
