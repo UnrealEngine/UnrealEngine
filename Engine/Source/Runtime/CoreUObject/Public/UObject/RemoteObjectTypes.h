@@ -130,9 +130,20 @@ FORCEINLINE uint32 GetTypeHash(const FRemoteObjectId& ObjectId)
 }
 
 /**
-* Structure that holds remote object memory
+* Structure that represents remote object pathname (noexport type)
+*/
+struct FRemoteObjectPathName
+{
+	using FNameIndexType = uint16;
+	TArray<FNameIndexType> Names;
+};
+
+/**
+* Structure that holds remote object memory (noexport type)
 */
 struct FRemoteObjectData
 {
+	TArray<FName> Names;
+	TArray<FRemoteObjectPathName> PathNames;
 	TArray<uint8> Bytes;
 };

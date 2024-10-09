@@ -7783,6 +7783,12 @@ UScriptStruct* TBaseStructure<FRemoteObjectId>::Get()
 	return ScriptStruct;
 }
 
+UScriptStruct* TBaseStructure<FRemoteObjectPathName>::Get()
+{
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteObjectPathName"));
+	return ScriptStruct;
+}
+
 UScriptStruct* TBaseStructure<FRemoteObjectData>::Get()
 {
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteObjectData"));
