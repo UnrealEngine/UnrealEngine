@@ -94,6 +94,7 @@ namespace BuildPatchServices
 		virtual void GetReferencedChunks(TSet<FGuid>& DataGuids) const = 0;
 		virtual uint64 GetDownloadSize(const FGuid& DataGuid) const = 0;
 		virtual uint64 GetDownloadSize(const TSet<FGuid>& DataGuids) const = 0;
+		virtual FChunkInfo const* GetChunkInfo(const FGuid& DataGuid) const = 0;
 		virtual bool GetChunkShaHash(const FGuid& ChunkGuid, FSHAHash& OutHash) const = 0;
 		virtual FString GetDataFilename(const FGuid& DataGuid) const = 0;
 

@@ -120,19 +120,18 @@ namespace BuildPatchServices
 		bWarnOnCreateThread = true;
 	}
 
-	uint32 FBuildInstallerSharedContext::NumThreadsPerInstaller(bool bUseChunkDBs) const
+	uint32 FBuildInstallerSharedContext::NumThreadsPerInstaller(bool bUseChunkDBs, bool bHasInstallSource) const
 	{
 		const uint32 NumInstallerMainThreads = 1;
-		const uint32 NumCloudChunkSourceThreads = 1;
+		const uint32 NumWriteThreads = 1;
 
-		bool bUseDiskOverflowStore = true;
-		GConfig->GetBool(TEXT("BuildPatchServices"), TEXT("bEnableDiskOverflowStore"), bUseDiskOverflowStore, GEngineIni);
-		const uint32 NumDiskChunkStoreThreads = bUseDiskOverflowStore ? 1 : 0;
 		const uint32 NumChunkDBThreads = bUseChunkDBs ? 1 : 0;
+		const uint32 NumInstallSourceThreads = bHasInstallSource ? 1 : 0;
+
 		const uint32 NumExpectedThreads =
 			NumInstallerMainThreads + 
-			NumCloudChunkSourceThreads + 
-			NumDiskChunkStoreThreads + 
+			NumWriteThreads +
+			NumInstallSourceThreads + 
 			NumChunkDBThreads;
 
 		return NumExpectedThreads;

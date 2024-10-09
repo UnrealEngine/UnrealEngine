@@ -3,23 +3,37 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Async/Mutex.h"
 #include "Misc/Guid.h"
 #include "HAL/Runnable.h"
 #include "BuildPatchProgress.h"
 #include "BuildPatchManifest.h"
+#include "Installer/ChunkSource.h"
 #include "Installer/Controllable.h"
 #include "Common/SpeedRecorder.h"
 #include "BuildPatchInstall.h"
 
+
 // Forward declarations
+struct FBatchState;
 class FBuildPatchAppManifest;
 enum class EConstructionError : uint8;
 
 class IBuildInstallerSharedContext;
+class FChunkBackingStore;
 
 namespace BuildPatchServices
 {
-	
+	enum EConstructorChunkLocation : uint8
+	{
+		Install,
+		ChunkDb,
+		Memory,
+		DiskOverflow,
+		Cloud,
+		Retired,
+		COUNT
+	};
 
 	struct FChunkPart;
 	class IFileSystem;
@@ -30,7 +44,10 @@ namespace BuildPatchServices
 	class IFileConstructorStat;
 	class IBuildManifestSet;
 	class IBuildInstallerThread;
-	class IChunkDbChunkSource;
+	class IConstructorChunkDbChunkSource;
+	class IConstructorInstallChunkSource;
+	class IConstructorCloudChunkSource;
+	
 
 	/**
 	 * A struct containing the configuration values for a file constructor.
@@ -55,6 +72,9 @@ namespace BuildPatchServices
 		// The install mode used for this installation.
 		EInstallMode InstallMode;
 
+		// The location where memory overflow will get written to.
+		FString BackingStoreDirectory;
+
 		IBuildInstallerSharedContext* SharedContext;
 
 		bool bDeleteChunkDBFilesAfterUse = false;
@@ -66,6 +86,7 @@ namespace BuildPatchServices
 	 */
 	class FBuildPatchFileConstructor : public IControllable
 	{
+		friend FChunkBackingStore;
 	public:
 
 		/**
@@ -79,9 +100,10 @@ namespace BuildPatchServices
 		 * @param FileConstructorStat       Pointer to the stat class for receiving updates.
 		 */
 		FBuildPatchFileConstructor(
-			FFileConstructorConfig Configuration, IFileSystem* FileSystem, IChunkSource* ChunkSource, 
-			IChunkDbChunkSource* ChunkDbChunkSource, IChunkReferenceTracker* ChunkReferenceTracker, IInstallerError* InstallerError, 
-			IInstallerAnalytics* InstallerAnalytics, IFileConstructorStat* FileConstructorStat);
+			FFileConstructorConfig Configuration, IFileSystem* FileSystem, 
+			IConstructorChunkDbChunkSource* ChunkDbChunkSource, IConstructorCloudChunkSource* CloudChunkSource, IConstructorInstallChunkSource* InstallChunkSource, 
+			IChunkReferenceTracker* ChunkReferenceTracker, IInstallerError* InstallerError, IInstallerAnalytics* InstallerAnalytics, 
+			IFileConstructorStat* FileConstructorStat, TMap<FGuid, EConstructorChunkLocation>&& ChunkLocations);
 
 		/**
 		 * Default Destructor, will delete the allocated Thread
@@ -91,16 +113,11 @@ namespace BuildPatchServices
 		void Run();
 
 		// IControllable interface begin.
-		virtual void SetPaused(bool bInIsPaused) override
-		{
-			bIsPaused = bInIsPaused;
-		}
-
-		virtual void Abort() override
-		{
-			bShouldAbort = true;
-		}
+		virtual void SetPaused(bool bInIsPaused) override;
+		virtual void Abort() override;
 		// IControllable interface end.
+
+		void WakeUpDispatch();
 
 		/**
 		 * Get the disk space that was required to perform the installation. This can change over time and indicates the required
@@ -127,6 +144,8 @@ namespace BuildPatchServices
 		FOnBeforeDeleteFile& OnBeforeDeleteFile();
 
 	private:
+
+		void SetChunkLocation(const FGuid& InGuid, EConstructorChunkLocation InNewLocation);
 
 		/**
 		 * Count additional bytes processed, and set new install progress value
@@ -168,14 +187,6 @@ namespace BuildPatchServices
 		bool ConstructFileFromChunks(const FString& BuildFilename, const FFileManifest& FileManifest, bool bResumeExisting);
 
 		/**
-		 * Adds the data from a chunk to the given buffer.
-		 * @param ChunkPart          The chunk part details.
-		 * @param ConstructionError  Will be set to the error type that ocurred or EConstructionError::None.
-		 * @return true if no errors were detected
-		 */
-		bool AppendChunkData(const FChunkPart& ChunkPart, TArray<uint8>& DestinationBuffer, EConstructionError& ConstructionError);
-
-		/**
 		 * Delete all contents of a directory
 		 * @param RootDirectory	 	Directory to make empty
 		 */
@@ -194,10 +205,11 @@ namespace BuildPatchServices
 		// A flag marking whether we should be paused.
 		FThreadSafeBool bIsPaused;
 
-		// A flag marking whether we should abort operations and exit.
+		// A flag marking whether we should abort operations and exit. Always call Abort() to set this.
 		FThreadSafeBool bShouldAbort;
 
 		// A critical section to protect the flags and variables.
+		// \todo this is another thing where if we keep current index in the stack we don't need a mutex.
 		FCriticalSection ThreadLock;
 
 		// A stack of filenames for files that need to be constructed.
@@ -206,9 +218,13 @@ namespace BuildPatchServices
 		// Pointer to the file system.
 		IFileSystem* FileSystem;
 
-		// Pointer to chunk source.
-		IChunkSource* ChunkSource;
-		IChunkDbChunkSource* ChunkDbSource; // can be null if not using.
+		IConstructorChunkDbChunkSource* ChunkDbSource; // can be null if not using.
+		IConstructorInstallChunkSource* InstallSource;
+		IConstructorCloudChunkSource* CloudSource;
+
+		// We always want to know exactly where we think a chunk should be. If it's not there,
+		// we update this list to where it can be found (i.e. cloud)
+		TMap<FGuid, EConstructorChunkLocation> ChunkLocations;
 
 		// Pointer to the chunk reference tracker.
 		IChunkReferenceTracker* ChunkReferenceTracker;
@@ -237,25 +253,62 @@ namespace BuildPatchServices
 		// Event executed before deleting an old installation file.
 		FOnBeforeDeleteFile BeforeDeleteFileEvent;
 
-		//
-		// Async write management.
-		IBuildInstallerThread* WriteJobThread;
-		void WriteJobThreadRun();
+		// Track how much data we expect to have to download
+		uint64 DownloadRequirement = 0;
+		// When we get a failure and switch to the cloud source this will be on any thread. Rather than get fancy
+		// we just lock around it since it's tiny.
+		UE::FMutex DownloadRequirementLock;
 
-		// We ping pong between two buffers, filling/hashing one, and writing the other.
+		TArray<FEvent*> ThreadWakeups;
+		TArray<TArray<IConstructorChunkSource::FRequestProcessFn>> ThreadJobPostings;
+		TArray<UE::FMutex> ThreadJobPostingLocks;
+		TArray<FEvent*> ThreadCompleteEvents;
+		TArray<IBuildInstallerThread*> Threads;
+
+		void QueueGenericThreadTask(int32 ThreadIndex, TUniqueFunction<void(bool)>&& Task);
+		void GenericThreadFn(int32 ThreadIndex);
+		int8 ThreadAssignments[EConstructorChunkLocation::COUNT];
+		int8 WriteThreadIndex = -1;
+
+		TUniquePtr<FChunkBackingStore> BackingStore;
+
 		TArray<uint8> WriteBuffers[2];
-		int32 CurrentFillBuffer = 0;
-		uint32 WriteBufferSize = (4 << 20); // Default write buffer size 4MB.
+		uint32 WriteBufferSize = (16 << 20); // Default write buffer size.
 
-		FEvent* WriteJobCompleteEvent = nullptr;
-		FEvent* WriteJobStartEvent = nullptr;
-		TArray<uint8>* WriteJobBufferToWrite = nullptr;
-		FArchive* WriteJobArchive = nullptr;
-		std::atomic_bool bWriteJobCompleted = false; // Only set to true if the Serialize() call was completed.
-		bool bWriteJobRunning = false; // Foreground thread only - have we dispatched a job?
+		// Fire this to wake up the main thread to process completed tasks.
+		FEvent* WakeUpDispatchThreadEvent = nullptr;
+
+		IConstructorChunkSource::FRequestProcessFn CreateWriteRequest(FArchive* File, FBatchState& Batch);
 
 		// Where we are in the chunk consumption list after each file.
 		TArray<int32> FileCompletionPositions;
+
+		int32 StartReadBatch(const FFileManifest& FileManifest, int32 StartFileChunkPartIndex, FBatchState& Buffer);
+		void CompleteReadBatch(const FFileManifest& FileManifest, FBatchState& Buffer);
+		void RequestCompletedFn(const FGuid& Guid, bool bAborted, bool bFailedToRead, void* UserPtr);
+
+		std::atomic_int32_t PendingHarvestRequests = 0;
+		void ChunkHarvestCompletedFn(const FGuid& Guid, bool bAborted, bool bFailedToRead, void* UserPtr);
+
+	public:
+		struct FBackingStoreStats
+		{
+			uint64 DiskPeakUsageBytes=0;
+			uint64 MemoryPeakUsageBytes=0;
+			uint64 MemoryLimitBytes=0;
+			uint32 DiskLoadFailureCount=0;
+			uint32 DiskLostChunkCount=0;
+			uint32 DiskChunkLoadCount=0;
+		};
+
+		// This isn't safe to call during operations as values are changing on other threads.
+		FBackingStoreStats GetBackingStoreStats()
+		{
+			return BackingStoreStats;
+		}
+	private:
+
+		FBackingStoreStats BackingStoreStats;
 	};
 
 	/**

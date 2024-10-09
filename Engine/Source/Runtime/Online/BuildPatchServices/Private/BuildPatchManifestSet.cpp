@@ -47,6 +47,8 @@ namespace BuildPatchServices
 				{
 					for (const TPair<FGuid, const BuildPatchServices::FChunkInfo*>& ChunkInfoPair : Manifest.ChunkInfoLookup)
 					{
+						// Order is crucial here. The ManifestIterator above starts with the current manifest and then does the install manifest,
+						// so the data lookup prefers the new chunks over the deployed chunks.
 						DataLookup.Add(ChunkInfoPair.Key, FDataReference{ ChunkInfoPair.Value, &Manifest, &InstallerAction });
 					}
 				}
@@ -90,6 +92,16 @@ namespace BuildPatchServices
 					InstallerAction.SetTaggedFiles(InstallerAction.GetTaggedFiles().Difference(FilesToFilter));
 				}
 			}
+		}
+
+		virtual FChunkInfo const* GetChunkInfo(const FGuid& DataGuid) const override
+		{
+			FDataReference const * const LookupResult = DataLookup.Find(DataGuid);
+			if (LookupResult)
+			{
+				return LookupResult->Get<0>();
+			}
+			return 0;
 		}
 
 		virtual void GetInstallResumeIds(TSet<FString>& ResumeIds, bool bIncludeLegacy) const

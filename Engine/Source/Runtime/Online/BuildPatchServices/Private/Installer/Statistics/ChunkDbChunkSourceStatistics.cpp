@@ -17,7 +17,6 @@ namespace BuildPatchServices
 
 	public:
 		// IChunkDbChunkSourceStat interface begin.
-		virtual void OnBatchStarted(const TArray<FGuid>& ChunkIds) override;
 		virtual void OnLoadStarted(const FGuid& ChunkId) override;
 		virtual void OnLoadComplete(const FGuid& ChunkId, ELoadResult Result, const ISpeedRecorder::FRecord& Record) override;
 		// IChunkDbChunkSourceStat interface end.
@@ -44,11 +43,6 @@ namespace BuildPatchServices
 
 	FChunkDbChunkSourceStatistics::~FChunkDbChunkSourceStatistics()
 	{
-	}
-
-	void FChunkDbChunkSourceStatistics::OnBatchStarted(const TArray<FGuid>& ChunkIds)
-	{
-		FileOperationTracker->OnDataStateUpdate(ChunkIds, EFileOperationState::RetrievingLocalChunkDbData);
 	}
 
 	void FChunkDbChunkSourceStatistics::OnLoadStarted(const FGuid& ChunkId)

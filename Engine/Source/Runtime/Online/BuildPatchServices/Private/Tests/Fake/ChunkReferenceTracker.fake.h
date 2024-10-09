@@ -63,6 +63,7 @@ namespace BuildPatchServices
 		{
 			if (NextReferences.Num() && NextReferences[0] == ChunkId)
 			{
+				PoppedCount++;
 				NextReferences.RemoveAt(0);
 				return true;
 			}
@@ -75,7 +76,25 @@ namespace BuildPatchServices
 			OutUseList = NextReferences;
 		}
 
+		int32 GetNextUsageForChunk(const FGuid& ChunkId, int32& OutLastUsageIndex) const
+		{
+			for (int32 i=0; i < NextReferences.Num(); i++)
+			{
+				if (NextReferences[i] == ChunkId)
+				{
+					return i + PoppedCount;
+				}
+			}
+			return -1;
+		}
+
+		virtual int32 GetCurrentUsageIndex() const
+		{
+			return PoppedCount;
+		}
+
 	public:
+		int32 PoppedCount = 0;
 		TSet<FGuid> ReferencedChunks;
 		TMap<FGuid, int32> ReferenceCounts;
 		TArray<FGuid> NextReferences;

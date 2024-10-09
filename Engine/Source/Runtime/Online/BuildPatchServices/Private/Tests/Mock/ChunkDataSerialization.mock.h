@@ -4,6 +4,7 @@
 #include "Data/ChunkData.h"
 #include "Tests/TestHelpers.h"
 #include "Common/StatsCollector.h"
+#include "Memory/MemoryView.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -91,6 +92,16 @@ namespace BuildPatchServices
 		{
 			RxInjectShaToChunkData.Emplace(Memory, ShaHashData);
 		}
+
+		virtual bool ValidateAndRead(FArchive& InArchive, FMutableMemoryView InDestinationBuffer, FChunkHeader& OutHeader, FUniqueBuffer& OutCompressedBuffer) const
+		{
+			return false;
+		}
+		virtual bool DecompressValidatedRead(const FChunkHeader& InHeader, FMutableMemoryView InDestionationBuffer, const FUniqueBuffer& InCompressedBuffer) const
+		{
+			return false;
+		}
+
 
 	public:
 		mutable TArray<FRxLoadFromFile> RxLoadFromFile;

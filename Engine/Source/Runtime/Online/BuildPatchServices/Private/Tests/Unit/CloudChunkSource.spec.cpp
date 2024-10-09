@@ -91,7 +91,6 @@ void FCloudChunkSourceSpec::Define()
 		MockPlatform.Reset(new FMockPlatform());
 		InstallerSharedContext.Reset(new FBuildInstallerSharedContext(TEXT("CloudChunkSourceSpec")));
 		CloudSourceConfig.Reset(new FCloudSourceConfig({ "http://download.mydomain.com/clouddata" }));
-		CloudSourceConfig->SharedContext = InstallerSharedContext.Get();
 		FakeChunkStore.Reset(new FFakeChunkStore());
 		FakeDownloadService.Reset(new FFakeDownloadService());
 		MockChunkReferenceTracker.Reset(new FFakeChunkReferenceTracker());

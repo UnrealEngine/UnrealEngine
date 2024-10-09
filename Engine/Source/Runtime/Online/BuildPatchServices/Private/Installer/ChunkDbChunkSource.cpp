@@ -15,57 +15,49 @@
 #include "Installer/MessagePump.h"
 #include "Installer/InstallerError.h"
 #include "Installer/InstallerSharedContext.h"
+#include "Memory/SharedBuffer.h"
 #include "Misc/OutputDeviceRedirector.h"
+#include "Tasks/Task.h"
+#include "Serialization/ArrayReader.h"
+#include "Serialization/ArrayWriter.h"
+#include "Misc/Compression.h"
+#include "Compression/OodleDataCompressionUtil.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/WindowsHWrapper.h"
 namespace ChunkDbSourceHelpers
 {
-	int32 DisableOsIntervention()
+	bool DisableOsIntervention(uint32& OutPreviousOsIntervention)
 	{
-		return ::SetErrorMode(SEM_FAILCRITICALERRORS);
+		// This prevents dialogs from popping up if we try to read a chunkdb from a removable drive
+		// with no media. 
+
+		// We only call this during startup on a single thread so we can limit this to 
+		// just our thread.				
+		return ::SetThreadErrorMode(SEM_FAILCRITICALERRORS, (DWORD*)&OutPreviousOsIntervention);		
 	}
 
-	void ResetOsIntervention(int32 Previous)
+	void ResetOsIntervention(uint32 Previous)
 	{
-		::SetErrorMode(Previous);
+		::SetThreadErrorMode((DWORD)Previous, NULL);
 	}
 }
 #else
 namespace ChunkDbSourceHelpers
 {
-	int32 DisableOsIntervention()
+	bool DisableOsIntervention(uint32& OutPreviousOsIntervention)
 	{
-		return 0;
+		OutPreviousOsIntervention = 0;
+		return false;
 	}
 
-	void ResetOsIntervention(int32 Previous)
+	void ResetOsIntervention(uint32 Previous)
 	{
 	}
 }
 #endif
 
-DECLARE_LOG_CATEGORY_EXTERN(LogChunkDbChunkSource, Log, All);
-DEFINE_LOG_CATEGORY(LogChunkDbChunkSource);
-
-namespace ChunkDbSourceHelpers
-{
-	using namespace BuildPatchServices;
-	IChunkDbChunkSourceStat::ELoadResult FromSerializer(EChunkLoadResult LoadResult)
-	{
-		switch (LoadResult)
-		{
-			case EChunkLoadResult::Success:
-				return IChunkDbChunkSourceStat::ELoadResult::Success;
-			case EChunkLoadResult::MissingHashInfo:
-				return IChunkDbChunkSourceStat::ELoadResult::MissingHashInfo;
-			case EChunkLoadResult::HashCheckFailed:
-				return IChunkDbChunkSourceStat::ELoadResult::HashCheckFailed;
-			default:
-				return IChunkDbChunkSourceStat::ELoadResult::SerializationError;
-		}
-	}
-}
+DEFINE_LOG_CATEGORY_STATIC(LogChunkDbChunkSource, Log, All);
 
 namespace BuildPatchServices
 {
@@ -85,12 +77,11 @@ namespace BuildPatchServices
 		// If we're retired then any access is invalid and fatal as the file has been closed and could be deleted.
 		bool bIsRetired = false;
 
-		void Retire(IMessagePump* MessagePump, IFileSystem* FileSystemIfDeleting, bool bDelete)
+		void Retire(IFileSystem* FileSystemIfDeleting, bool bDelete)
 		{
 			bIsRetired = true;
 			FString ArchiveName = Archive->GetArchiveName();
 			Archive.Reset();
-			MessagePump->SendMessage(FChunkSourceEvent{ FChunkSourceEvent::EType::Retired, ArchiveName });
 
 			if (bDelete && FileSystemIfDeleting)
 			{
@@ -102,114 +93,68 @@ namespace BuildPatchServices
 		}
 	};
 
-	/**
-	 * Struct holding variables required for accessing a particular chunk.
-	 */
+	// Holds where to get the chunk data from. File + location in file.
 	struct FChunkAccessLookup
 	{
 		FChunkLocation* Location;
 		FChunkDbDataAccess* DbFile;
 	};
 
-	/**
-	 * Struct holding variables for tracking retry attempts on opening chunkdb files.
-	 */
-	struct FChunkDbRetryInfo
-	{
-		int32 Count;
-		double SecondsAtLastTry;
-	};
-
-	/**
-	 * The concrete implementation of IChunkDbChunkSource.
-	 */
-	class FChunkDbChunkSource
-		: public IChunkDbChunkSource
+	class FChunkDbChunkSource : public IConstructorChunkDbChunkSource
 	{
 	public:
-		FChunkDbChunkSource(FChunkDbSourceConfig Configuration, IPlatform* Platform, IFileSystem* FileSystem, IChunkStore* ChunkStore, IChunkReferenceTracker* ChunkReferenceTracker, IChunkDataSerialization* ChunkDataSerialization, IMessagePump* MessagePump, IInstallerError* InstallerError, IChunkDbChunkSourceStat* ChunkDbChunkSourceStat);
-		~FChunkDbChunkSource();
+		FChunkDbChunkSource(FChunkDbSourceConfig Configuration, IFileSystem* FileSystem, const TArray<FGuid>& ChunkAccessOrderList, IChunkDataSerialization* ChunkDataSerialization, IChunkDbChunkSourceStat* ChunkDbChunkSourceStat);
+		~FChunkDbChunkSource()
+		{
+		}
 
-		// IControllable interface begin.
-		virtual void SetPaused(bool bInIsPaused) override;
-		virtual void Abort() override;
-		// IControllable interface end.
-
-		// IChunkSource interface begin.
-		virtual IChunkDataAccess* Get(const FGuid& DataId) override;
-		virtual TSet<FGuid> AddRuntimeRequirements(TSet<FGuid> NewRequirements) override;
-		virtual bool AddRepeatRequirement(const FGuid& RepeatRequirement) override;
-		virtual void SetUnavailableChunksCallback(TFunction<void(TSet<FGuid>)> Callback) override;
-		virtual void ReportFileCompletion() override
+		virtual void ReportFileCompletion(int32 RemainingChunkCount) override
 		{
 			//
 			// Since we've completed a file we know we won't need to resume/retry it and can delete
 			// the source chunkdb that it used.
 			//
-			int32 RemainingChunkCount = ChunkReferenceTracker->GetRemainingChunkCount();
 			for (FChunkDbDataAccess& ChunkDbDataAccess : ChunkDbDataAccesses)
 			{
 				if (!ChunkDbDataAccess.bIsRetired &&
 					ChunkDbDataAccess.RetireAt > RemainingChunkCount)
 				{
-					ChunkDbDataAccess.Retire(MessagePump, FileSystem, Configuration.bDeleteChunkDBAfterUse);
+					ChunkDbDataAccess.Retire(FileSystem, Configuration.bDeleteChunkDBAfterUse);
 				}
 			}
 		}
-		// IChunkSource interface end.
+		virtual int32 GetChunkUnavailableAt(const FGuid& DataId) const override
+		{
+			// While technically the chunks retire as a result of delete-during-install, we only do this
+			// when they aren't needed any more, so we can set this to "never retires"
+			return TNumericLimits<int32>::Max();
+		}
 
-		// IInstallChunkSource interface begin.
-		virtual const TSet<FGuid>& GetAvailableChunks() const override;
+		virtual FRequestProcessFn CreateRequest(const FGuid& DataId, FMutableMemoryView DestinationBuffer, void* UserPtr, FChunkRequestCompleteDelegate CompleteFn) override;
+		virtual const TSet<FGuid>& GetAvailableChunks() const override 
+		{
+			return AvailableChunks; 
+		}
+
 		virtual uint64 GetChunkDbSizesAtIndexes(const TArray<int32>& FileCompletionIndexes, TArray<uint64>& OutChunkDbSizesAtCompletion) const override;
-		// IInstallChunkSource interface end.
 
 		static void LoadChunkDbFiles(
 			const TArray<FString>& ChunkDbFiles, IFileSystem* FileSystem, const TArray<FGuid>& ChunkAccessOrderedList,
 			TArray<FChunkDbDataAccess>& OutChunkDbDataAccesses, TMap<FGuid, FChunkAccessLookup>& OutChunkDbDataAccessLookup, TSet<FGuid>* OutOptionalAvailableStore);
 
 	private:
-		void ThreadRun();
-		void LoadChunk(const FGuid& DataId);
-		bool HasFailed(const FGuid& DataId);
 
-		typedef TFunction<bool(const FArchive&)> FArchiveSelector;
-		typedef TFunction<void(const FArchive&, bool)> FArchiveOpenResult;
-		void TryReopenChunkDbFiles(const FArchiveSelector& SelectPredicate, const FArchiveOpenResult& ResultCallback);
-
-	private:
 		// Configuration.
 		const FChunkDbSourceConfig Configuration;
 		// Dependencies.
-		IPlatform* Platform = nullptr;
 		IFileSystem* FileSystem = nullptr;
-		IChunkStore* ChunkStore = nullptr;
 		IChunkReferenceTracker* ChunkReferenceTracker = nullptr;
 		IChunkDataSerialization* ChunkDataSerialization = nullptr;
-		IMessagePump* MessagePump = nullptr;
-		IInstallerError* InstallerError = nullptr;
-		IChunkDbChunkSourceStat* ChunkDbChunkSourceStat;
-		// Worker thread lifetime management
-		TPromise<void> Promise;
-		TFuture<void> Future;
-		IBuildInstallerThread* Thread = nullptr;
-		// Control signals.
-		std::atomic<bool> bIsPaused = false;
-		std::atomic<bool> bShouldAbort = false;
-		std::atomic<bool> bStartedLoading = false;
-		// Handling of chunks we lose access to.
-		TFunction<void(TSet<FGuid>)> UnavailableChunksCallback;
-		TSet<FGuid> UnavailableChunks;
+		IChunkDbChunkSourceStat* ChunkDbChunkSourceStat = nullptr;
 		// Storage of our chunkdb and enumerated available chunks lookup.
 		TArray<FChunkDbDataAccess> ChunkDbDataAccesses;
 		TMap<FGuid, FChunkAccessLookup> ChunkDbDataAccessLookup;
-		TMap<FString, FChunkDbRetryInfo> ChunkDbReloadAttempts;
 		TSet<FGuid> AvailableChunks;
-		TSet<FGuid> PlacedInStore;
-		// Communication between the incoming Get calls, and our worker thread.
-		TQueue<FGuid, EQueueMode::Spsc> FailedToLoadMessages;
-		TSet<FGuid> FailedToLoad;
-		// Communication between the incoming AddRepeatRequirement calls, and our worker thread.
-		TQueue<FGuid, EQueueMode::Mpsc> RepeatRequirementMessages;
 
 		// Number of chunks to process in this manifest when we started.
 		int32 OriginalChunkCount = 0;
@@ -223,7 +168,8 @@ namespace BuildPatchServices
 
 		// Allow OS intervention only once.
 		bool bResetOsIntervention = false;
-		int32 PreviousOsIntervention = 0;
+		bool bHasPreviousOsIntervention = false;
+		uint32 PreviousOsIntervention = 0;
 		// Load each chunkdb's TOC to enumerate available chunks.
 		for (const FString& ChunkDbFilename : ChunkDbFiles)
 		{
@@ -254,11 +200,11 @@ namespace BuildPatchServices
 			else if (!bResetOsIntervention)
 			{
 				bResetOsIntervention = true;
-				PreviousOsIntervention = ChunkDbSourceHelpers::DisableOsIntervention();
+				bHasPreviousOsIntervention = ChunkDbSourceHelpers::DisableOsIntervention(PreviousOsIntervention);
 			}
 		}
 		// Reset OS intervention if we disabled it.
-		if (bResetOsIntervention)
+		if (bResetOsIntervention && bHasPreviousOsIntervention)
 		{
 			ChunkDbSourceHelpers::ResetOsIntervention(PreviousOsIntervention);
 		}
@@ -351,7 +297,7 @@ namespace BuildPatchServices
 		return GetChunkDbSizesAtIndexesInternal(ChunkDbDataAccesses, OriginalChunkCount, FileCompletionIndexes, OutChunkDbSizesAtCompletion);
 	}
 
-	uint64 IChunkDbChunkSource::GetChunkDbSizesAtIndexes(const TArray<FString>& ChunkDbFiles, IFileSystem* FileSystem, const TArray<FGuid>& ChunkAccessOrderedList, const TArray<int32>& FileCompletionIndexes, TArray<uint64>& OutChunkDbSizesAtCompletion)
+	uint64 IConstructorChunkDbChunkSource::GetChunkDbSizesAtIndexes(const TArray<FString>& ChunkDbFiles, IFileSystem* FileSystem, const TArray<FGuid>& ChunkAccessOrderedList, const TArray<int32>& FileCompletionIndexes, TArray<uint64>& OutChunkDbSizesAtCompletion)
 	{
 		TArray<FChunkDbDataAccess> ChunkFiles;
 		TMap<FGuid, FChunkAccessLookup> ChunkGuidLookup;
@@ -361,346 +307,104 @@ namespace BuildPatchServices
 		return GetChunkDbSizesAtIndexesInternal(ChunkFiles, ChunkAccessOrderedList.Num(), FileCompletionIndexes, OutChunkDbSizesAtCompletion);
 	}
 
-	FChunkDbChunkSource::FChunkDbChunkSource(FChunkDbSourceConfig InConfiguration, IPlatform* InPlatform, IFileSystem* InFileSystem, IChunkStore* InChunkStore, IChunkReferenceTracker* InChunkReferenceTracker, IChunkDataSerialization* InChunkDataSerialization, IMessagePump* InMessagePump, IInstallerError* InInstallerError, IChunkDbChunkSourceStat* InChunkDbChunkSourceStat)
+	FChunkDbChunkSource::FChunkDbChunkSource(FChunkDbSourceConfig InConfiguration, IFileSystem* InFileSystem, const TArray<FGuid>& InChunkAccessOrderList, 
+		IChunkDataSerialization* InChunkDataSerialization, IChunkDbChunkSourceStat* InChunkDbChunkSourceStat)
 		: Configuration(MoveTemp(InConfiguration))
-		, Platform(InPlatform)
 		, FileSystem(InFileSystem)
-		, ChunkStore(InChunkStore)
-		, ChunkReferenceTracker(InChunkReferenceTracker)
 		, ChunkDataSerialization(InChunkDataSerialization)
-		, MessagePump(InMessagePump)
-		, InstallerError(InInstallerError)
 		, ChunkDbChunkSourceStat(InChunkDbChunkSourceStat)
-		, bStartedLoading(!InConfiguration.bBeginLoadsOnFirstGet)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FChunkDbChunkSource_ctor);
 
-		TArray<FGuid> OrderedGuidList;
-		InChunkReferenceTracker->CopyOutOrderedUseList(OrderedGuidList);
+		OriginalChunkCount = InChunkAccessOrderList.Num();
 
-		OriginalChunkCount = OrderedGuidList.Num();
-
-		LoadChunkDbFiles(Configuration.ChunkDbFiles, FileSystem, OrderedGuidList, ChunkDbDataAccesses, ChunkDbDataAccessLookup, &AvailableChunks);
+		LoadChunkDbFiles(Configuration.ChunkDbFiles, FileSystem, InChunkAccessOrderList, ChunkDbDataAccesses, ChunkDbDataAccessLookup, &AvailableChunks);
 
 		// Immediately retire any chunkdbs we don't need so they don't eat disk space during the first file.
-		FChunkDbChunkSource::ReportFileCompletion();
-
-		// Start threaded load worker.
-		if (ChunkDbDataAccesses.Num() > 0)
-		{
-			Future = Promise.GetFuture();
-			Thread = Configuration.SharedContext->CreateThread();
-			Thread->RunTask([this]() { ThreadRun(); });
-		}
+		FChunkDbChunkSource::ReportFileCompletion(OriginalChunkCount);
 	}
 
-	FChunkDbChunkSource::~FChunkDbChunkSource()
-	{
-		Abort();
 
-		if (!Thread)
+	IConstructorChunkSource::FRequestProcessFn FChunkDbChunkSource::CreateRequest(const FGuid& DataId, FMutableMemoryView DestinationBuffer, void* UserPtr, FChunkRequestCompleteDelegate CompleteFn)
+	{
+		FChunkAccessLookup* ChunkInfo = ChunkDbDataAccessLookup.Find(DataId);
+		if (!ChunkInfo)
 		{
-			// The thread was never started, so complete the promise here
-			Promise.SetValue();
+			CompleteFn.Execute(DataId, false, true, UserPtr);
+			return [](bool) {return;};
 		}
 
-		Future.Wait();
-		Configuration.SharedContext->ReleaseThread(Thread);
-		Thread = nullptr;
-	}
-
-	void FChunkDbChunkSource::SetPaused(bool bInIsPaused)
-	{
-		bIsPaused = bInIsPaused;
-	}
-
-	void FChunkDbChunkSource::Abort()
-	{
-		bShouldAbort = true;
-	}
-
-	IChunkDataAccess* FChunkDbChunkSource::Get(const FGuid& DataId)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ChunkDb_Get);
-
-		// Get from our store
-		IChunkDataAccess* ChunkData = ChunkStore->Get(DataId);
-		if (ChunkData == nullptr)
+		return [ChunkInfo, DataId, DestinationBuffer, UserPtr, CompleteFn, ChunkDataSerialization = ChunkDataSerialization, ChunkDbChunkSourceStat = ChunkDbChunkSourceStat](bool bIsAborted)
 		{
-			bStartedLoading = true;
-			FChunkAccessLookup* ChunkInfo = ChunkDbDataAccessLookup.Find(DataId);
-			if (ChunkInfo && AvailableChunks.Contains(DataId))
+			TRACE_CPUPROFILER_EVENT_SCOPE(ChunkDbRead);
+			if (bIsAborted)
 			{
-				if (ChunkInfo->DbFile->bIsRetired)
-				{
-					GLog->Logf(TEXT("BAD!!!!!!!! Accessed chunk after chunkdb %s retired - invalid chunk reference order."), *ChunkInfo->DbFile->Archive->GetArchiveName());
-				}
-
-				// Wait for the chunk to be available.
-				while (!HasFailed(DataId) && (ChunkData = ChunkStore->Get(DataId)) == nullptr && !bShouldAbort)
-				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(ChunkDb_GetChunkData_Sleep);
-					// 10ms was wayyy too long here. (def needs to be an event)
-					Platform->Sleep(0.001f);
-				}
-
-				// Dump out unavailable chunks on the incoming IO thread.
-				if (UnavailableChunksCallback && UnavailableChunks.Num() > 0)
-				{
-					UnavailableChunksCallback(MoveTemp(UnavailableChunks));
-				}
+				CompleteFn.Execute(DataId, true, false, UserPtr);
+				return;
 			}
-		}
-		return ChunkData;
-	}
 
-	TSet<FGuid> FChunkDbChunkSource::AddRuntimeRequirements(TSet<FGuid> NewRequirements)
-	{
-		// We can't actually get more than we are already getting, so just return what we don't already have in our list.
-		return NewRequirements.Difference(AvailableChunks);
-	}
-
-	bool FChunkDbChunkSource::AddRepeatRequirement(const FGuid& RepeatRequirement)
-	{
-		if (AvailableChunks.Contains(RepeatRequirement))
-		{
-			RepeatRequirementMessages.Enqueue(RepeatRequirement);
-			return true;
-		}
-		return false;
-	}
-
-	void FChunkDbChunkSource::SetUnavailableChunksCallback(TFunction<void(TSet<FGuid>)> Callback)
-	{
-		UnavailableChunksCallback = Callback;
-	}
-
-	const TSet<FGuid>& FChunkDbChunkSource::GetAvailableChunks() const
-	{
-		return AvailableChunks;
-	}
-
-	void FChunkDbChunkSource::ThreadRun()
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ChunkDb_Thread);
-
-		while (!bShouldAbort)
-		{
-			bool bWorkPerformed = false;
-			if (bStartedLoading)
-			{
-				// 'Forget' any repeat requirements.
-				FGuid RepeatRequirement;
-				while (RepeatRequirementMessages.Dequeue(RepeatRequirement))
-				{
-					PlacedInStore.Remove(RepeatRequirement);
-				}
-				// Select chunks that are contained in our chunk db files.
-				TFunction<bool(const FGuid&)> SelectPredicate = [this](const FGuid& ChunkId) { return AvailableChunks.Contains(ChunkId); };
-				// Grab all the chunks relevant to this source to fill the store.
-				int32 SearchLength = FMath::Max(ChunkStore->GetSize(), Configuration.PreFetchMinimum);
-				TArray<FGuid> BatchLoadChunks = ChunkReferenceTracker->SelectFromNextReferences(SearchLength, SelectPredicate);
-				// Remove already loaded chunks from our todo list.
-				// We only grab more chunks as they come into scope.
-				TFunction<bool(const FGuid&)> RemovePredicate = [this](const FGuid& ChunkId) { return PlacedInStore.Contains(ChunkId); };
-				BatchLoadChunks.RemoveAll(RemovePredicate);
-				// Clamp to configured max.
-				BatchLoadChunks.SetNum(FMath::Min(BatchLoadChunks.Num(), Configuration.PreFetchMaximum), EAllowShrinking::No);
-				// Load this batch.
-				ChunkDbChunkSourceStat->OnBatchStarted(BatchLoadChunks);
-				for (int32 ChunkIdx = 0; ChunkIdx < BatchLoadChunks.Num() && !bShouldAbort; ++ChunkIdx)
-				{
-					const FGuid& BatchLoadChunk = BatchLoadChunks[ChunkIdx];
-					LoadChunk(BatchLoadChunk);
-				}
-
-				// Set whether we performed work.
-				if (BatchLoadChunks.Num() > 0 && !bShouldAbort)
-				{
-					bWorkPerformed = true;
-				}
-			}
-			// If we had nothing to do, rest a little.
-			if(!bWorkPerformed)
-			{
-				// This sleep is hit during startup since we don't do work before we start loading. For fresh installs
-				// this means we usually ask for the first chunk immediately after this sleep starts. So I changed this from 100ms
-				// to 10ms. Ideally this would be waiting on an event...
-				Platform->Sleep(0.01f);
-			}
-		}
-
-		Promise.SetValue();
-	}
-
-	void FChunkDbChunkSource::LoadChunk(const FGuid& DataId)
-	{
-		bool bChunkGood = false;
-		if (ChunkDbDataAccessLookup.Contains(DataId))
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(ChunkDb_LoadChunk);
-			ChunkDbChunkSourceStat->OnLoadStarted(DataId);
-			FChunkAccessLookup& ChunkAccessLookup = ChunkDbDataAccessLookup[DataId];
-			FChunkLocation& ChunkLocation = *ChunkAccessLookup.Location;
-			FChunkDbDataAccess& ChunkDbDataAccess = *ChunkAccessLookup.DbFile;
+			FChunkLocation& ChunkLocation = *ChunkInfo->Location;
+			FChunkDbDataAccess& ChunkDbDataAccess = *ChunkInfo->DbFile;
 			FArchive* ChunkDbFile = ChunkDbDataAccess.Archive.Get();
-			check(ChunkDbFile != nullptr); // We never set null.
-			bChunkGood = !ChunkDbFile->IsError();
-			if (!bChunkGood)
+			if (ChunkDbFile->IsError())
 			{
-				const double SecondsNow = FStatsCollector::GetSeconds();
-				// Time to retry?
-				FChunkDbRetryInfo& ChunkDbRetryInfo = ChunkDbReloadAttempts.FindOrAdd(ChunkDbFile->GetArchiveName());
-				const bool bIsFirstFail = ChunkDbRetryInfo.Count == 0;
-				if (bIsFirstFail)
-				{
-					MessagePump->SendMessage(FChunkSourceEvent{FChunkSourceEvent::EType::AccessLost, ChunkDbFile->GetArchiveName()});
-					// Also try reopening any chunkdbs files that have no error yet, in case they will also be lost.
-					// This gives us control over disabling OS intervention popups when we inevitably try to read from them later.
-					int32 PreviousOsIntervention = ChunkDbSourceHelpers::DisableOsIntervention();
-					TryReopenChunkDbFiles(
-						[this](const FArchive& Ar) -> bool
-						{
-							return Ar.IsError() == false;
-						},
-						[this](const FArchive& Ar, bool bSuccess) -> void
-						{
-							if (!bSuccess)
-							{
-								// Send a message about losing this chunkdb.
-								MessagePump->SendMessage(FChunkSourceEvent{FChunkSourceEvent::EType::AccessLost, Ar.GetArchiveName()});
-								ChunkDbReloadAttempts.FindOrAdd(Ar.GetArchiveName()).Count = 1;
-							}
-						});
-					// Reset OS intervention setting.
-					ChunkDbSourceHelpers::ResetOsIntervention(PreviousOsIntervention);
-				}
-				if (bIsFirstFail || (SecondsNow - ChunkDbRetryInfo.SecondsAtLastTry) >= Configuration.ChunkDbOpenRetryTime)
-				{
-					UE_LOG(LogChunkDbChunkSource, Log, TEXT("Retrying ChunkDb archive which has errored %s"), *ChunkDbFile->GetArchiveName());
-					ChunkDbRetryInfo.SecondsAtLastTry = SecondsNow;
-					// Retry whilst disabling OS intervention. Any OS dialogs if they exist would have been popped during the read that flagged the error.
-					int32 PreviousOsIntervention = ChunkDbSourceHelpers::DisableOsIntervention();
-					TUniquePtr<FArchive> NewChunkDbFile(FileSystem->CreateFileReader(*ChunkDbFile->GetArchiveName()));
-					if (NewChunkDbFile.IsValid())
-					{
-						ChunkDbDataAccess.Archive = MoveTemp(NewChunkDbFile);
-						ChunkDbFile = ChunkDbDataAccess.Archive.Get();
-						bChunkGood = true;
-						ChunkDbRetryInfo.Count = 0;
-						MessagePump->SendMessage(FChunkSourceEvent{FChunkSourceEvent::EType::AccessRegained, ChunkDbFile->GetArchiveName()});
-						// Attempt to regain access to other failed chunkdb files too.
-						TryReopenChunkDbFiles(
-							[this](const FArchive& Ar) -> bool
-							{
-								return Ar.IsError() == true;
-							},
-							[this](const FArchive& Ar, bool bSuccess) -> void
-							{
-								if (bSuccess)
-								{
-									// Send a message about regaining this chunkdb.
-									MessagePump->SendMessage(FChunkSourceEvent{FChunkSourceEvent::EType::AccessRegained, Ar.GetArchiveName()});
-									ChunkDbReloadAttempts.FindOrAdd(Ar.GetArchiveName()).Count = 0;
-								}
-							});
-					}
-					else
-					{
-						++ChunkDbRetryInfo.Count;
-					}
-					// Reset OS intervention setting.
-					ChunkDbSourceHelpers::ResetOsIntervention(PreviousOsIntervention);
-				}
+				CompleteFn.Execute(DataId, false, true, UserPtr);
+				return;
 			}
-			if (bChunkGood)
+
+			IChunkDbChunkSourceStat::ELoadResult LoadResult = IChunkDbChunkSourceStat::ELoadResult::Success;
+			ISpeedRecorder::FRecord ActivityRecord;
+			ActivityRecord.CyclesStart = FStatsCollector::GetCycles();
+			ChunkDbChunkSourceStat->OnLoadStarted(DataId);
+
+			// We'd love to read direct in to the destination if we don't have
+			// any compression. However we don't know if it's compressed until we read the header which
+			// is tiny and dependent - we don't know how big it is until we read part of it.
+			ChunkDbFile->Seek(ChunkLocation.ByteStart);
+			FChunkHeader Header;
+
+			// If it's uncompressed, we can read direct to the destination.
+			FUniqueBuffer CompressedBuffer;
+			bool Result = ChunkDataSerialization->ValidateAndRead(*ChunkDbFile, DestinationBuffer, Header, CompressedBuffer);
+
+			ActivityRecord.Size = ChunkDbFile->Tell() - ChunkLocation.ByteStart;
+
+			if (!Result)
 			{
-				// Load the chunk.
-				bChunkGood = false;
-				const int64 TotalFileSize = ChunkDbFile->TotalSize();
-				int64 DataEndPoint = ChunkLocation.ByteStart + ChunkLocation.ByteSize;
-				if (TotalFileSize >= DataEndPoint)
-				{
-					ISpeedRecorder::FRecord ActivityRecord;
-					ActivityRecord.CyclesStart = FStatsCollector::GetCycles();
-					if (ChunkDbFile->Tell() != ChunkLocation.ByteStart)
-					{
-						ChunkDbFile->Seek(ChunkLocation.ByteStart);
-					}
-					EChunkLoadResult LoadResult;
-					TUniquePtr<IChunkDataAccess> ChunkDataAccess(ChunkDataSerialization->LoadFromArchive(*ChunkDbFile, LoadResult));
-					ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
-					const uint64 End = ChunkDbFile->Tell();
-					ActivityRecord.Size = End - ChunkLocation.ByteStart;
-					bChunkGood = LoadResult == EChunkLoadResult::Success && ChunkDataAccess.IsValid() && (End == DataEndPoint);
-					ChunkDbChunkSourceStat->OnLoadComplete(DataId, ChunkDbSourceHelpers::FromSerializer(LoadResult), ActivityRecord);
-					if (bChunkGood)
-					{
-						// Add it to our cache.
-						PlacedInStore.Add(DataId);
-						ChunkStore->Put(DataId, MoveTemp(ChunkDataAccess));
-					}
-				}
-				else
-				{
-					ChunkDbChunkSourceStat->OnLoadComplete(DataId, IChunkDbChunkSourceStat::ELoadResult::LocationOutOfBounds, ISpeedRecorder::FRecord());
-				}
+				LoadResult = IChunkDbChunkSourceStat::ELoadResult::SerializationError;
+				ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
+				ChunkDbChunkSourceStat->OnLoadComplete(DataId, LoadResult, ActivityRecord);
+
+				// The header or chunk data was bad.				
+				CompleteFn.Execute(DataId, false, true, UserPtr);
+				return;
 			}
-		}
-		if (!bChunkGood)
-		{
-			FailedToLoadMessages.Enqueue(DataId);
-		}
+
+			// We either need to hash the chunk for validation or decompress it into the destination buffer - don't
+			// block IO for this.
+			UE::Tasks::Launch(TEXT("ChunkDbDecompressionAndHash"), 
+				[DataId, CompleteFn, UserPtr, Header, DestinationBuffer, ChunkDataSerialization = ChunkDataSerialization, 
+				CompressedBuffer = MoveTemp(CompressedBuffer), ActivityRecord, ChunkDbChunkSourceStat = ChunkDbChunkSourceStat]()
+				{
+					ISpeedRecorder::FRecord OurActivityRecord = ActivityRecord; // copy as the capture is const
+					bool bDecompressSucceeded = ChunkDataSerialization->DecompressValidatedRead(Header, DestinationBuffer, CompressedBuffer);
+
+					OurActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
+
+					ChunkDbChunkSourceStat->OnLoadComplete(DataId, 
+						bDecompressSucceeded ? IChunkDbChunkSourceStat::ELoadResult::Success : IChunkDbChunkSourceStat::ELoadResult::CorruptedData,
+						OurActivityRecord);
+
+					CompleteFn.Execute(DataId, false, !bDecompressSucceeded, UserPtr);
+				}
+			);
+		};
 	}
 
-	bool FChunkDbChunkSource::HasFailed(const FGuid& DataId)
+	IConstructorChunkDbChunkSource* IConstructorChunkDbChunkSource::CreateChunkDbSource(FChunkDbSourceConfig&& Configuration, IFileSystem* FileSystem, 
+		const TArray<FGuid>& ChunkAccessOrderList, IChunkDataSerialization* ChunkDataSerialization, IChunkDbChunkSourceStat* ChunkDbChunkSourceStat)
 	{
-		FGuid Temp;
-		while (FailedToLoadMessages.Dequeue(Temp))
-		{
-			FailedToLoad.Add(Temp);
-			UnavailableChunks.Add(Temp);
-		}
-		return FailedToLoad.Contains(DataId);
-	}
-
-	void FChunkDbChunkSource::TryReopenChunkDbFiles(const FArchiveSelector& SelectPredicate, const FArchiveOpenResult& ResultCallback)
-	{
-		for (FChunkDbDataAccess& ChunkDbToCheck : ChunkDbDataAccesses)
-		{
-			TUniquePtr<FArchive>& ArchiveToCheck = ChunkDbToCheck.Archive;
-			if (ArchiveToCheck.IsValid() && SelectPredicate(*ArchiveToCheck.Get()))
-			{
-				TUniquePtr<FArchive> CanOpenFile(FileSystem->CreateFileReader(*ArchiveToCheck->GetArchiveName()));
-				if (CanOpenFile.IsValid())
-				{
-					// Always set in the case that reopening fixes the currently undetected problem.
-					ArchiveToCheck.Reset(CanOpenFile.Release());
-					ResultCallback(*ArchiveToCheck.Get(), true);
-				}
-				else
-				{
-					// Make sure error is set on the archive so that we know to be retrying.
-					ArchiveToCheck->SetError();
-					ResultCallback(*ArchiveToCheck.Get(), false);
-				}
-			}
-		}
-	}
-
-	IChunkDbChunkSource* FChunkDbChunkSourceFactory::Create(FChunkDbSourceConfig Configuration, IPlatform* Platform, IFileSystem* FileSystem, IChunkStore* ChunkStore, IChunkReferenceTracker* ChunkReferenceTracker, IChunkDataSerialization* ChunkDataSerialization, IMessagePump* MessagePump, IInstallerError* InstallerError, IChunkDbChunkSourceStat* ChunkDbChunkSourceStat)
-	{
-		UE_LOG(LogChunkDbChunkSource, Verbose, TEXT("FChunkDbChunkSourceFactory::Create for %d db files"), Configuration.ChunkDbFiles.Num());
-
-		check(Platform != nullptr);
-		check(FileSystem != nullptr);
-		check(ChunkStore != nullptr);
-		check(ChunkReferenceTracker != nullptr);
-		check(ChunkDataSerialization != nullptr);
-		check(MessagePump != nullptr);
-		check(InstallerError != nullptr);
-		check(ChunkDbChunkSourceStat != nullptr);
-		return new FChunkDbChunkSource(MoveTemp(Configuration), Platform, FileSystem, ChunkStore, ChunkReferenceTracker, ChunkDataSerialization, MessagePump, InstallerError, ChunkDbChunkSourceStat);
+		return new FChunkDbChunkSource(MoveTemp(Configuration), FileSystem, ChunkAccessOrderList, ChunkDataSerialization, ChunkDbChunkSourceStat);
 	}
 
 	const TCHAR* ToString(const IChunkDbChunkSourceStat::ELoadResult& LoadResult)
@@ -709,12 +413,8 @@ namespace BuildPatchServices
 		{
 			case IChunkDbChunkSourceStat::ELoadResult::Success:
 				return TEXT("Success");
-			case IChunkDbChunkSourceStat::ELoadResult::MissingHashInfo:
-				return TEXT("MissingHashInfo");
-			case IChunkDbChunkSourceStat::ELoadResult::HashCheckFailed:
-				return TEXT("HashCheckFailed");
-			case IChunkDbChunkSourceStat::ELoadResult::LocationOutOfBounds:
-				return TEXT("LocationOutOfBounds");
+			case IChunkDbChunkSourceStat::ELoadResult::CorruptedData:
+				return TEXT("CorruptedData");
 			case IChunkDbChunkSourceStat::ELoadResult::SerializationError:
 				return TEXT("SerializationError");
 			default:

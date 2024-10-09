@@ -18,10 +18,8 @@ namespace BuildPatchServices
 		~FInstallChunkSourceStatistics();
 
 		// IInstallChunkSourceStat interface begin.
-		virtual void OnBatchStarted(const TArray<FGuid>& ChunkIds) override;
 		virtual void OnLoadStarted(const FGuid& ChunkId) override;
 		virtual void OnLoadComplete(const FGuid& ChunkId, const ELoadResult& Result, const ISpeedRecorder::FRecord& Record) override;
-		virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) override;
 		// IInstallChunkSourceStat interface end.
 
 		// IInstallChunkSourceStatistics interface begin.
@@ -57,12 +55,7 @@ namespace BuildPatchServices
 	FInstallChunkSourceStatistics::~FInstallChunkSourceStatistics()
 	{
 	}
-
-	void FInstallChunkSourceStatistics::OnBatchStarted(const TArray<FGuid>& ChunkIds)
-	{
-		FileOperationTracker->OnDataStateUpdate(ChunkIds, EFileOperationState::RetrievingLocalInstallData);
-	}
-
+	
 	void FInstallChunkSourceStatistics::OnLoadStarted(const FGuid& ChunkId)
 	{
 		bIsReading = true;
@@ -85,11 +78,6 @@ namespace BuildPatchServices
 		TotalBytesRead.Add(Record.Size);
 		bIsReading = false;
 		LastReadCycles = Record.CyclesEnd;
-	}
-
-	void FInstallChunkSourceStatistics::OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds)
-	{
-		FileOperationTracker->OnDataStateUpdate(ChunkIds, EFileOperationState::PendingLocalInstallData);
 	}
 
 	uint64 FInstallChunkSourceStatistics::GetBytesRead() const

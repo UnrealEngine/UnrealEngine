@@ -22,29 +22,23 @@
 BEGIN_DEFINE_SPEC(FInstallChunkSourceSpec, "BuildPatchServices.Unit", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 const uint32 TestChunkSize = 128 * 1024;
 // Unit.
-TUniquePtr<BuildPatchServices::IInstallChunkSource> InstallChunkSource;
+TUniquePtr<BuildPatchServices::IConstructorInstallChunkSource> InstallChunkSource;
 // Mock.
 TUniquePtr<BuildPatchServices::FFakeFileSystem> FakeFileSystem;
-TUniquePtr<BuildPatchServices::FFakeChunkStore> FakeChunkStore;
-TUniquePtr<BuildPatchServices::FFakeChunkReferenceTracker> MockChunkReferenceTracker;
-TUniquePtr<BuildPatchServices::FFakeInstallerError> MockInstallerError;
 TUniquePtr<BuildPatchServices::FMockInstallChunkSourceStat> MockInstallChunkSourceStat;
 BuildPatchServices::FMockManifestPtr MockManifest;
 // Data.
-BuildPatchServices::FInstallSourceConfig Configuration;
 TMultiMap<FString, FBuildPatchAppManifestRef> InstallationSources;
 TSet<FGuid> SomeAvailableChunks;
 FGuid SomeChunk;
-float PauseTime;
-bool bHasPaused;
 TUniquePtr<BuildPatchServices::IBuildManifestSet> ManifestSet;
+TArray<uint8> ReadDestination;
 // Test helpers.
 void MakeUnit();
 void InventUsableChunkData();
 void SomeChunkAvailable();
 void SomeChunkUnavailable();
 void SomeChunkCorrupted();
-TFuture<void> PauseFor(float Seconds);
 END_DEFINE_SPEC(FInstallChunkSourceSpec)
 
 void FInstallChunkSourceSpec::Define()
@@ -54,16 +48,11 @@ void FInstallChunkSourceSpec::Define()
 	// Data setup.
 	FRollingHashConst::Init();
 	SomeChunk = FGuid::NewGuid();
-	Configuration.BatchFetchMinimum = 10;
-	Configuration.BatchFetchMaximum = 10;
 
 	// Specs.
 	BeforeEach([this]()
 	{
 		FakeFileSystem.Reset(new FFakeFileSystem());
-		FakeChunkStore.Reset(new FFakeChunkStore());
-		MockChunkReferenceTracker.Reset(new FFakeChunkReferenceTracker());
-		MockInstallerError.Reset(new FFakeInstallerError());
 		MockInstallChunkSourceStat.Reset(new FMockInstallChunkSourceStat());
 		MockManifest = MakeShareable(new FMockManifest());
 		ManifestSet.Reset(FBuildManifestSetFactory::Create({ BuildPatchServices::FInstallerAction::MakeInstall(MockManifest.ToSharedRef()) }));
@@ -116,22 +105,19 @@ void FInstallChunkSourceSpec::Define()
 
 				Describe("when some chunk is not in the store", [this]()
 				{
-					It("should return nullptr.", [this]()
+					It("should fail.", [this]()
 					{
-						TEST_NULL(InstallChunkSource->Get(SomeChunk));
-					});
-				});
+						bool bFailed = false;
+						TUniqueFunction<void(bool)> Request = InstallChunkSource->CreateRequest(SomeChunk, {}, 0, IConstructorChunkSource::FChunkRequestCompleteDelegate::CreateLambda(
+						[&bFailed](const FGuid& DataId, bool bAborted, bool bFailedToRead, void* UserPtr)
+						{
+							bFailed = bFailedToRead;
+						}
+						));
 
-				Describe("when some chunk is in the store", [this]()
-				{
-					BeforeEach([this]()
-					{
-						FakeChunkStore->Store.Emplace(SomeChunk, new FFakeChunkDataAccess());
-					});
+						Request(false);
 
-					It("should return some chunk.", [this]()
-					{
-						TEST_NOT_NULL(InstallChunkSource->Get(SomeChunk));
+						TEST_TRUE(bFailed);
 					});
 				});
 			});
@@ -149,33 +135,25 @@ void FInstallChunkSourceSpec::Define()
 				{
 					It("should return some chunk loading from disk.", [this]()
 					{
-						TEST_NOT_NULL(InstallChunkSource->Get(SomeChunk));
+						bool bFailed = false;
+						TUniqueFunction<void(bool)> Request = InstallChunkSource->CreateRequest(SomeChunk, 
+							FMutableMemoryView(ReadDestination.GetData(), ReadDestination.Num()), 
+							0, 
+							IConstructorChunkSource::FChunkRequestCompleteDelegate::CreateLambda(
+								[&bFailed](const FGuid& DataId, bool bAborted, bool bFailedToRead, void* UserPtr)
+								{
+									bFailed = bFailedToRead;
+								}
+							));
+
+						Request(false);
+
+						TEST_FALSE(bFailed);
 						TEST_EQUAL(MockInstallChunkSourceStat->RxLoadStarted.Num(), 1);
 						TEST_EQUAL(MockInstallChunkSourceStat->RxLoadComplete.Num(), 1);
 						TEST_TRUE(FakeFileSystem->RxCreateFileReader.Num() > 0);
 					});
-
-					Describe("when upcoming chunk references are known", [this]()
-					{
-						BeforeEach([this]()
-						{
-							MockChunkReferenceTracker->NextReferences = SomeAvailableChunks.Array();
-						});
-
-						It("should also load upcoming chunks according to provided configuration.", [this]()
-						{
-							InstallChunkSource->Get(SomeChunk);
-							TEST_TRUE(FakeChunkStore->Store.Contains(SomeChunk));
-
-							// disable this one because we no longer prefetch in the install thread, so only the one chunk
-							// we "get" should exist.
-//							for (int32 NextReferenceIdx = 0; NextReferenceIdx < Configuration.BatchFetchMaximum; ++NextReferenceIdx)
-//							{
-//								TEST_TRUE(FakeChunkStore->Store.Contains(MockChunkReferenceTracker->NextReferences[NextReferenceIdx]));
-//							}
-						});
-					});
-
+					
 					Describe("when some chunk hashes are not known", [this]()
 					{
 						BeforeEach([this]()
@@ -189,7 +167,20 @@ void FInstallChunkSourceSpec::Define()
 
 						It("should not have attempted to load some chunk from disk.", [this]()
 						{
-							InstallChunkSource->Get(SomeChunk);
+							bool bFailed = false;
+							TUniqueFunction<void(bool)> Request = InstallChunkSource->CreateRequest(SomeChunk, 
+								FMutableMemoryView(ReadDestination.GetData(), ReadDestination.Num()), 
+								0, 
+								IConstructorChunkSource::FChunkRequestCompleteDelegate::CreateLambda(
+									[&bFailed](const FGuid& DataId, bool bAborted, bool bFailedToRead, void* UserPtr)
+									{
+										bFailed = bFailedToRead;
+									}
+							));
+
+							Request(false);
+
+							TEST_TRUE(bFailed);
 							TEST_EQUAL(FakeFileSystem->RxCreateFileReader.Num(), 0);
 						});
 					});
@@ -210,7 +201,20 @@ void FInstallChunkSourceSpec::Define()
 
 						It("should still succeed to load some chunk from disk.", [this]()
 						{
-							TEST_NOT_NULL(InstallChunkSource->Get(SomeChunk));
+							bool bFailed = false;
+							TUniqueFunction<void(bool)> Request = InstallChunkSource->CreateRequest(SomeChunk, 
+								FMutableMemoryView(ReadDestination.GetData(), ReadDestination.Num()), 
+								0, 
+								IConstructorChunkSource::FChunkRequestCompleteDelegate::CreateLambda(
+									[&bFailed](const FGuid& DataId, bool bAborted, bool bFailedToRead, void* UserPtr)
+									{
+										bFailed = bFailedToRead;
+									}
+							));
+
+							Request(false);
+
+							TEST_FALSE(bFailed);
 							TEST_EQUAL(MockInstallChunkSourceStat->RxLoadStarted.Num(), 1);
 							TEST_EQUAL(MockInstallChunkSourceStat->RxLoadComplete.Num(), 1);
 							TEST_TRUE(FakeFileSystem->RxCreateFileReader.Num() > 0);
@@ -225,7 +229,21 @@ void FInstallChunkSourceSpec::Define()
 
 							It("should fail to load some chunk from disk, reporting IInstallChunkSourceStat::ELoadResult::HashCheckFailed.", [this]()
 							{
-								TEST_NULL(InstallChunkSource->Get(SomeChunk));
+								bool bFailed = false;
+								TUniqueFunction<void(bool)> Request = InstallChunkSource->CreateRequest(SomeChunk, 
+									FMutableMemoryView(ReadDestination.GetData(), ReadDestination.Num()), 
+									0, 
+									IConstructorChunkSource::FChunkRequestCompleteDelegate::CreateLambda(
+										[&bFailed](const FGuid& DataId, bool bAborted, bool bFailedToRead, void* UserPtr)
+										{
+											bFailed = bFailedToRead;
+										}
+								));
+
+								Request(false);
+
+								TEST_TRUE(bFailed);
+
 								TEST_EQUAL(MockInstallChunkSourceStat->RxLoadComplete.Num(), 1);
 								if (MockInstallChunkSourceStat->RxLoadComplete.Num() == 1)
 								{
@@ -244,7 +262,20 @@ void FInstallChunkSourceSpec::Define()
 
 						It("should fail to load some chunk from disk, reporting IInstallChunkSourceStat::ELoadResult::HashCheckFailed.", [this]()
 						{
-							TEST_NULL(InstallChunkSource->Get(SomeChunk));
+							bool bFailed = false;
+							TUniqueFunction<void(bool)> Request = InstallChunkSource->CreateRequest(SomeChunk, 
+								FMutableMemoryView(ReadDestination.GetData(), ReadDestination.Num()), 
+								0, 
+								IConstructorChunkSource::FChunkRequestCompleteDelegate::CreateLambda(
+									[&bFailed](const FGuid& DataId, bool bAborted, bool bFailedToRead, void* UserPtr)
+									{
+										bFailed = bFailedToRead;
+									}
+							));
+
+							Request(false);
+
+							TEST_TRUE(bFailed);
 							TEST_EQUAL(MockInstallChunkSourceStat->RxLoadComplete.Num(), 1);
 							if (MockInstallChunkSourceStat->RxLoadComplete.Num() == 1)
 							{
@@ -253,108 +284,14 @@ void FInstallChunkSourceSpec::Define()
 						});
 					});
 				});
-
-				Describe("when some chunk is in the store", [this]()
-				{
-					BeforeEach([this]()
-					{
-						FakeChunkStore->Store.Emplace(SomeChunk, new FFakeChunkDataAccess());
-					});
-
-					It("should return some chunk without loading.", [this]()
-					{
-						TEST_NOT_NULL(InstallChunkSource->Get(SomeChunk));
-						TEST_EQUAL(MockInstallChunkSourceStat->RxLoadStarted.Num(), 0);
-						TEST_EQUAL(FakeFileSystem->RxCreateFileReader.Num(), 0);
-					});
-				});
 			});
 		});
 
-		Describe("SetPaused", [this]()
-		{
-			BeforeEach([this]()
-			{
-				InventUsableChunkData();
-				SomeChunkAvailable();
-				MakeUnit();
-				MockChunkReferenceTracker->NextReferences = SomeAvailableChunks.Array();
-				bHasPaused = false;
-				PauseTime = 0.1f;
-				MockInstallChunkSourceStat->OnLoadCompleteFunc = [this](const FGuid& ChunkId, const IInstallChunkSourceStat::ELoadResult& Result, const ISpeedRecorder::FRecord& Record)
-				{
-					if (!bHasPaused)
-					{
-						bHasPaused = true;
-						PauseFor(PauseTime);
-					}
-				};
-			});
-
-			It("should delay the chunk load process.", [this]()
-			{
-				// Pausing happens in the LoadFromBuild and we only load 1 per Get, so get two and be sure
-				// to check complete time.
-				int32 GetCounter = 2;
-				for (FGuid& AvailableChunk : SomeAvailableChunks)
-				{
-					InstallChunkSource->Get(AvailableChunk);
-					GetCounter--;
-					if (GetCounter == 0)
-					{
-						break;
-					}
-				}
-
-				double LongestDelay = 0.0f;
-				for (int32 Idx = 1; Idx < MockInstallChunkSourceStat->RxLoadComplete.Num(); ++Idx)
-				{
-					double ThisDelay = MockInstallChunkSourceStat->RxLoadComplete[Idx].Get<0>() - MockInstallChunkSourceStat->RxLoadComplete[Idx - 1].Get<0>();
-					if (ThisDelay > LongestDelay)
-					{
-						LongestDelay = ThisDelay;
-					}
-				}
-				TEST_TRUE(LongestDelay >= PauseTime);
-			});
-		});
-
-		Describe("Abort", [this]()
-		{
-			BeforeEach([this]()
-			{
-				InventUsableChunkData();
-				SomeChunkAvailable();
-				MakeUnit();
-				MockChunkReferenceTracker->NextReferences = SomeAvailableChunks.Array();
-				MockInstallChunkSourceStat->OnLoadStartedFunc = [this](const FGuid& ChunkId)
-				{
-					if (MockInstallChunkSourceStat->RxLoadStarted.Num() > 1)
-					{
-						InstallChunkSource->Abort();
-					}
-				};
-			});
-
-			It("should abort loading of chunks, reporting IInstallChunkSourceStat::ELoadResult::Aborted.", [this]()
-			{
-				InstallChunkSource->Get(SomeChunk);
-				TSet<FGuid> StartedChunks;
-				for (const FMockInstallChunkSourceStat::FLoadStarted& Call : MockInstallChunkSourceStat->RxLoadStarted)
-				{
-					StartedChunks.Add(Call.Get<1>());
-				}
-				TEST_TRUE(StartedChunks.Num() < Configuration.BatchFetchMinimum);
-			});
-		});
 	});
 
 	AfterEach([this]()
 	{
 		FakeFileSystem.Reset();
-		FakeChunkStore.Reset();
-		MockChunkReferenceTracker.Reset();
-		MockInstallerError.Reset();
 		MockInstallChunkSourceStat.Reset();
 		ManifestSet.Reset();
 		MockManifest.Reset();
@@ -366,19 +303,19 @@ void FInstallChunkSourceSpec::Define()
 void FInstallChunkSourceSpec::MakeUnit()
 {
 	using namespace BuildPatchServices;
-	InstallChunkSource.Reset(FInstallChunkSourceFactory::Create(
-		Configuration,
+	TSet<FGuid> ChunksThatWillBeNeeded;
+	ManifestSet->GetReferencedChunks(ChunksThatWillBeNeeded);
+	InstallChunkSource.Reset(IConstructorInstallChunkSource::CreateInstallSource(
 		FakeFileSystem.Get(),
-		FakeChunkStore.Get(),
-		MockChunkReferenceTracker.Get(),
-		MockInstallerError.Get(),
 		MockInstallChunkSourceStat.Get(),
 		InstallationSources,
-		ManifestSet.Get()));
+		ChunksThatWillBeNeeded));
 }
 
 void FInstallChunkSourceSpec::InventUsableChunkData()
 {
+	ReadDestination.SetNumUninitialized(TestChunkSize);
+
 	using namespace BuildPatchServices;
 	for (int32 Count = 0; Count < 100; ++Count)
 	{
@@ -526,19 +463,5 @@ void FInstallChunkSourceSpec::SomeChunkCorrupted()
 	}
 }
 
-TFuture<void> FInstallChunkSourceSpec::PauseFor(float Seconds)
-{
-	double PauseAt = BuildPatchServices::FStatsCollector::GetSeconds();
-	InstallChunkSource->SetPaused(true);
-	TFunction<void()> Task = [this, PauseAt, Seconds]()
-	{
-		while ((BuildPatchServices::FStatsCollector::GetSeconds() - PauseAt) < Seconds)
-		{
-			FPlatformProcess::Sleep(0.01f);
-		}
-		InstallChunkSource->SetPaused(false);
-	};
-	return Async(EAsyncExecution::Thread, MoveTemp(Task));
-}
 
 #endif //WITH_DEV_AUTOMATION_TESTS

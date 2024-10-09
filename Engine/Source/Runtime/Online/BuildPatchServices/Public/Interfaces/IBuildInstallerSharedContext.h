@@ -57,7 +57,7 @@ public:
 	/**
 	 * @return The number of threads required per installer
 	 */
-	virtual uint32 NumThreadsPerInstaller(bool bUseChunkDBs) const = 0;
+	virtual uint32 NumThreadsPerInstaller(bool bUseChunkDBs, bool bHasInstallSource) const = 0;
 };
 
 using IBuildInstallerSharedContextRef = TSharedRef<IBuildInstallerSharedContext>;

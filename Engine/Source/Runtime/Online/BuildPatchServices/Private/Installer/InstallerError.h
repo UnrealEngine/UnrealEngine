@@ -62,6 +62,7 @@ namespace BuildPatchServices
 		static const TCHAR* OutboundCorrupt = TEXT("05");
 		static const TCHAR* SerializationError = TEXT("06");
 		static const TCHAR* TrackingError = TEXT("07");
+		static const TCHAR* InternalConsistencyFailure = TEXT("08");
 	}
 
 	/**

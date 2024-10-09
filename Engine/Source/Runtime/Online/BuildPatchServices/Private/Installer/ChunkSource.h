@@ -3,11 +3,29 @@
 
 #include "Templates/Function.h"
 #include "Containers/Set.h"
+#include "Delegates/Delegate.h"
+#include "Memory/MemoryFwd.h"
 #include "Misc/Guid.h"
 
 namespace BuildPatchServices
 {
 	class IChunkDataAccess;
+
+	// This class is for providing chunks to a threaded file constructor that manages its own backing store.
+	class IConstructorChunkSource
+	{
+	public:
+		virtual ~IConstructorChunkSource() {}
+
+		DECLARE_DELEGATE_FourParams(FChunkRequestCompleteDelegate, const FGuid& DataId, bool bAborted, bool bFailedToRead, void* UserPtr);
+
+		typedef TUniqueFunction<void(bool bIsAborted)> FRequestProcessFn;
+
+		virtual FRequestProcessFn CreateRequest(const FGuid& DataId, FMutableMemoryView DestinationBuffer, void* UserPtr, FChunkRequestCompleteDelegate CompleteFn) = 0;
+
+		// Return the reference index at which we can no longer get this data id from this source.
+		virtual int32 GetChunkUnavailableAt(const FGuid& DataId) const = 0;
+	};
 
 	/**
 	 * An interface providing basic access to retrieving chunk data.
@@ -45,9 +63,5 @@ namespace BuildPatchServices
 		 * @param Callback          The function to call with the set of chunks no longer still available.
 		 */
 		virtual void SetUnavailableChunksCallback(TFunction<void(TSet<FGuid>)> Callback) = 0;
-
-		// Inform the chunk source(s) that a file has been completed so we can clean up since we know we
-		// won't be going backwards for retries/resumes.
-		virtual void ReportFileCompletion() {}
 	};
 }

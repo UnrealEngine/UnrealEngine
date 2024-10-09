@@ -320,7 +320,6 @@ namespace BuildPatchServices
 				// Composition root.
 				FCloudSourceConfig CloudSourceConfig(Configuration.CloudDirectories);
 				CloudSourceConfig.bBeginDownloadsOnFirstGet = false;
-				CloudSourceConfig.bRunOwnThread = false;
 				TUniquePtr<IChunkReferenceTracker> ChunkReferenceTracker(FChunkReferenceTrackerFactory::Create(
 					ManifestSet.Get(),
 					VFCConfig.FilesToConstruct));

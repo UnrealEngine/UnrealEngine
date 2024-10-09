@@ -20,7 +20,6 @@
 #include "Installer/ChunkEvictionPolicy.h"
 #include "Installer/ChunkReferenceTracker.h"
 #include "Installer/CloudChunkSource.h"
-#include "Installer/DiskChunkStore.h"
 #include "Installer/DownloadService.h"
 #include "Installer/InstallerAnalytics.h"
 #include "Installer/InstallerError.h"

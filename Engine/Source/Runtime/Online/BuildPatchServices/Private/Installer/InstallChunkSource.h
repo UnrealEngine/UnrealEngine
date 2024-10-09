@@ -6,6 +6,7 @@
 #include "Common/SpeedRecorder.h"
 #include "BuildPatchManifest.h"
 
+class IBuildInstallerSharedContext;
 
 namespace BuildPatchServices
 {
@@ -16,74 +17,38 @@ namespace BuildPatchServices
 	class IFileSystem;
 	class IBuildManifestSet;
 
+
 	/**
-	 * The interface for an installation chunk source, which provides access to chunk data retrieved from known local installations.
-	 */
-	class IInstallChunkSource
-		: public IChunkSource
-		, public IControllable
+	* The interface for an installation chunk source, which provides access to chunk data retrieved from known local installations.
+	*/
+	class IConstructorInstallChunkSource : public IConstructorChunkSource
 	{
 	public:
-		virtual ~IInstallChunkSource() {}
+		virtual ~IConstructorInstallChunkSource() {}
 
-		/**
-		 * Get the set of chunks available locally which are relevant to the installation being performed.
-		 * @return the set of chunks that should be available locally.
-		 */
+		// Return the chunks this source can provide.
 		virtual const TSet<FGuid>& GetAvailableChunks() const = 0;
 
-		/**
-		 * Given an installation file path, harvest all remaining required chunks from the file immediately.
-		 * NB: The filepath must match a file contained in one of the installation sources provided in order to load chunks.
-		 * @param FilePath  The full filepath to the file to harvest.
-		 */
-		virtual void HarvestRemainingChunksFromFile(const FString& FilePath) = 0;
-	};
+		// Notification that a file is about to be deleted so we need to clear out any references.
+		virtual void OnBeforeDeleteFile(const FString& FilePath) = 0;
 
-	/**
-	 * A struct containing the configuration values for an install chunk source.
-	 */
-	struct FInstallSourceConfig
-	{
-		// A set of chunks to not retrieve unless specifically asked for.
-		TSet<FGuid> ChunkIgnoreSet;
-		// The minimum number of chunks to load at a time when one is requested, depending on store slack.
-		int32 BatchFetchMinimum;
-		// The maximum number of chunks to load at a time when one is requested, depending on store slack.
-		int32 BatchFetchMaximum;
+		// Return the list of chunks for a file so that the constructor can harvest them before the file
+		// is deleted
+		virtual void GetChunksForFile(const FString& FilePath, TSet<FGuid>& OutChunks) const = 0;
 
-		/**
-		 * Constructor which sets usual defaults.
-		 */
-		FInstallSourceConfig()
-			: ChunkIgnoreSet()
-			, BatchFetchMinimum(10)
-			, BatchFetchMaximum(40)
-		{
-		}
-	};
+		// Tell the install source when files will be going away so we can report when chunks are unavailable.
+		// This should be the ChunkReferenceTracker->GetCurrentUsageIndex at which the files will get deleted.
+		virtual void SetFileRetirementPositions(TMap<FString, int32>&& FileRetirementPositions) = 0;
 
-	/**
-	 * A factory for creating an IInstallChunkSource instance.
-	 */
-	class FInstallChunkSourceFactory
-	{
-	public:
-		/**
-		 * This implementation will read chunks from provided local installations if they are available.
-		 * During initialization the local installations are enumerated to find each available chunk and expected local files
-		 * are checked and skipped if missing or incorrect size.
-		 * @param Configuration             The configuration struct for this cloud source.
-		 * @param FileSystem                The service used to open files on disk.
-		 * @param ChunkStore                The chunk store where loaded chunks will be put.
-		 * @param ChunkReferenceTracker     The reference tracker for the installation, used to decide which chunks to fetch when loading.
-		 * @param InstallerError            Error tracker where fatal errors will be reported.
-		 * @param InstallChunkSourceStat    The class to receive statistics and event information.
-		 * @param InstallationSources       The map of known local installation directories and the associated manifest.
-		 * @param InstallManifest           The manifest that chunks are required for.
-		 * @return the new IInstallChunkSource instance created.
-		 */
-		static IInstallChunkSource* Create(FInstallSourceConfig Configuration, IFileSystem* FileSystem, IChunkStore* ChunkStore, IChunkReferenceTracker* ChunkReferenceTracker, IInstallerError* InstallerError, IInstallChunkSourceStat* InstallChunkSourceStat, const TMultiMap<FString, FBuildPatchAppManifestRef>& InstallationSources, IBuildManifestSet* ManifestSet);
+		// InstallationSources is the install manifest for each installed app that we can pull from. This
+		// is expected to be a single entry.
+		// LONGTERM question -- how does this work during delta generation? It is expected that all apps
+		// are installed and chunks are pulled from everything?
+		static IConstructorInstallChunkSource* CreateInstallSource(
+			IFileSystem* FileSystem, 
+			IInstallChunkSourceStat* InstallChunkSourceStat, 
+			const TMultiMap<FString, FBuildPatchAppManifestRef>& InstallationSources,
+			const TSet<FGuid>& ChunksThatWillBeNeeded);
 	};
 
 	/**
@@ -110,13 +75,16 @@ namespace BuildPatchServices
 			OpenFileFail,
 
 			// The expected source file size was not matched.
-			IncorrectFileSize,
+			IncorrectFileSize_DEPRECATED,
 
 			// The expected data hash for the chunk did not match.
 			HashCheckFailed,
 
 			// The process has been aborted.
-			Aborted
+			Aborted,
+
+			// Invalid assemble structure (i.e. overlapping chunk parts)
+			InvalidChunkParts
 		};
 
 	public:
@@ -126,7 +94,8 @@ namespace BuildPatchServices
 		 * Called when a batch of chunks are going to be loaded.
 		 * @param ChunkIds  The ids of each chunk.
 		 */
-		virtual void OnBatchStarted(const TArray<FGuid>& ChunkIds) = 0;
+		UE_DEPRECATED(5.6, "No longer batch loaded")
+		virtual void OnBatchStarted(const TArray<FGuid>& ChunkIds) {};
 
 		/**
 		 * Called each time a chunk load begins.
@@ -146,7 +115,8 @@ namespace BuildPatchServices
 		 * Called when a batch of chunks are added and accepted via IChunkSource::AddRuntimeRequirements.
 		 * @param ChunkIds  The ids of each chunk.
 		 */
-		virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) = 0;
+		UE_DEPRECATED(5.6, "No longer batch loaded")
+		virtual void OnAcceptedNewRequirements(const TSet<FGuid>& ChunkIds) {};
 	};
 	
 	/**

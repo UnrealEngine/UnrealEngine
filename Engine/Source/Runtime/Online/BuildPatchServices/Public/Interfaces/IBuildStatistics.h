@@ -128,22 +128,26 @@ namespace BuildPatchServices
 		/**
 		 * @return the size in chunks of the memory store.
 		 */
-		virtual int32 GetMemoryChunkStoreSize() const = 0;
+		UE_DEPRECATED(5.6, "Appears to be unused, not replaced")
+		virtual int32 GetMemoryChunkStoreSize() const { return 0; }
 
 		/**
 		 * @return the number of chunks currently in the memory store.
 		 */
-		virtual int32 GetMemoryChunksInStore() const = 0;
+		UE_DEPRECATED(5.6, "Appears to be unused, not replaced")
+		virtual int32 GetMemoryChunksInStore() const { return 0; }
 
 		/**
 		 * @return the number of chunks that have been booted from the memory store.
 		 */
-		virtual int32 GetMemoryChunksBooted() const = 0;
+		UE_DEPRECATED(5.6, "Appears to be unused, not replaced")
+		virtual int32 GetMemoryChunksBooted() const { return 0; }
 
 		/**
 		 * @return the number of chunks currently in the memory store which are held due to multiple referencing.
 		 */
-		virtual int32 GetMemoryChunksRetained() const = 0;
+		UE_DEPRECATED(5.6, "Appears to be unused, not replaced")
+		virtual int32 GetMemoryChunksRetained() const { return 0; }
 
 		/**
 		 * @return the filename of the file currently being worked on.
@@ -219,23 +223,6 @@ namespace BuildPatchServices
 		 * @return the verify error counts per error type experienced during this installation.
 		 */
 		virtual TMap<EVerifyError, int32> GetVerifyErrorCounts() const = 0;
-
-		UE_DEPRECATED(4.21, "Please use GetMemoryChunkStoreSize instead.")
-		virtual int32 GetInstallMemoryChunkStoreSize() const { return GetMemoryChunkStoreSize(); }
-		UE_DEPRECATED(4.21, "Please use GetMemoryChunksInStore instead.")
-		virtual int32 GetInstallMemoryChunksInStore() const { return GetMemoryChunksInStore(); }
-		UE_DEPRECATED(4.21, "Please use GetMemoryChunksBooted instead.")
-		virtual int32 GetInstallMemoryChunksBooted() const { return GetMemoryChunksBooted(); }
-		UE_DEPRECATED(4.21, "Please use GetMemoryChunksRetained instead.")
-		virtual int32 GetInstallMemoryChunksRetained() const { return GetMemoryChunksRetained(); }
-		UE_DEPRECATED(4.21, "Please use GetMemoryChunkStoreSize instead.")
-		virtual int32 GetCloudMemoryChunkStoreSize() const { return GetMemoryChunkStoreSize(); }
-		UE_DEPRECATED(4.21, "Please use GetMemoryChunksInStore instead.")
-		virtual int32 GetCloudMemoryChunksInStore() const { return GetMemoryChunksInStore(); }
-		UE_DEPRECATED(4.21, "Please use GetMemoryChunksBooted instead.")
-		virtual int32 GetCloudMemoryChunksBooted() const { return GetMemoryChunksBooted(); }
-		UE_DEPRECATED(4.21, "Please use GetMemoryChunksRetained instead.")
-		virtual int32 GetCloudMemoryChunksRetained() const { return GetMemoryChunksRetained(); }
 	};
 
 	typedef TSharedPtr<IBuildStatistics> IBuildStatisticsPtr;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "Memory/MemoryFwd.h"
 #include "Misc/SecureHash.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Guid.h"
@@ -408,6 +409,13 @@ namespace BuildPatchServices
 		{
 			return SaveToArchive(Archive, ChunkDataAccess);
 		}
+
+		// Read the header from the archive, make sure it's sane, and set up to decompress/hash in a separate call. This
+		// is to allow the IO to be on a separate thread from decompression/hashing.
+		virtual bool ValidateAndRead(FArchive& InArchive, FMutableMemoryView InDestinationBuffer, FChunkHeader& OutHeader, FUniqueBuffer& OutCompressedBuffer) const = 0;
+		
+		// Take the output of ValidateAndRead and process it in to an actual output chunk.
+		virtual bool DecompressValidatedRead(const FChunkHeader& InHeader, FMutableMemoryView InDestionationBuffer, const FUniqueBuffer& InCompressedBuffer) const = 0;
 
 		/**
 		 * Injects an SHA hash for the data into the structure of a serialized chunk.

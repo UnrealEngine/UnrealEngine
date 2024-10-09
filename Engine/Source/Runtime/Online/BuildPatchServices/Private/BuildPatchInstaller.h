@@ -162,8 +162,6 @@ namespace BuildPatchServices
 
 		// Installer statistics tracking.
 		TUniquePtr<IFileOperationTracker> FileOperationTracker;
-		TUniquePtr<IMemoryChunkStoreStatistics> MemoryChunkStoreStatistics;
-		TUniquePtr<IDiskChunkStoreStatistics> DiskChunkStoreStatistics;
 		TUniquePtr<ISpeedRecorder> DownloadSpeedRecorder;
 		TUniquePtr<ISpeedRecorder> DiskReadSpeedRecorder;
 		TUniquePtr<ISpeedRecorder> DiskWriteSpeedRecorder;
@@ -321,15 +319,6 @@ namespace BuildPatchServices
 		 */
 		const IVerifierStatistics* GetVerifierStatistics() const;
 
-		/**
-		 * @return the memory chunk store statistics interface.
-		 */
-		const IMemoryChunkStoreStatistics* GetMemoryChunkStoreStatistics() const;
-
-		/**
-		 * @return the disk chunk store statistics interface.
-		 */
-		const IDiskChunkStoreStatistics* GetDiskChunkStoreStatistics() const;
 
 	private:
 
@@ -428,22 +417,6 @@ namespace BuildPatchServices
 		 * @return true if the file was relocated.
 		 */
 		bool RelocateFileWithRetries(const FString& ToFullFilename, const FString& FromFullFilename, uint32& RenameErrorCode, uint32& CopyErrorCode);
-
-		/**
-		 * Builds the chunkdb source configuration struct.
-		 */
-		FChunkDbSourceConfig BuildChunkDbSourceConfig();
-
-		/**
-		 * Builds the installation source configuration struct.
-		 * @param ChunkIgnoreSet    A set of chunks to initially not consider for loading, use for chunks that are knowingly available in higher priority sources.
-		 */
-		FInstallSourceConfig BuildInstallSourceConfig(TSet<FGuid> ChunkIgnoreSet);
-
-		/**
-		 * Builds the cloud source configuration struct.
-		 */
-		FCloudSourceConfig BuildCloudSourceConfig();
 
 		/**
 		 * Builds the cloud source configuration struct.

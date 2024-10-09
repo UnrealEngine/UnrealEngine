@@ -36,10 +36,6 @@ namespace BuildPatchServices
 		virtual const FBuildInstallerConfiguration& GetConfiguration() const override;
 		virtual int64 GetDownloadSize() const override;
 		virtual int64 GetBuildSize() const override;
-		virtual int32 GetMemoryChunkStoreSize() const override;
-		virtual int32 GetMemoryChunksInStore() const override;
-		virtual int32 GetMemoryChunksBooted() const override;
-		virtual int32 GetMemoryChunksRetained() const override;
 		virtual FString GetCurrentWorkingFileName() const override;
 		virtual float GetCurrentWorkingFileProgress() const override;
 		virtual FGuid GetCurrentWorkingData() const override;
@@ -79,26 +75,6 @@ namespace BuildPatchServices
 	int64 FBuildStatistics::GetBuildSize() const
 	{
 		return Installer->GetFileConstructorStatistics()->GetRequiredConstructSize();
-	}
-
-	int32 FBuildStatistics::GetMemoryChunkStoreSize() const
-	{
-		return Installer->GetMemoryChunkStoreStatistics()->GetStoreSize();
-	}
-
-	int32 FBuildStatistics::GetMemoryChunksInStore() const
-	{
-		return Installer->GetMemoryChunkStoreStatistics()->GetStoreUse();
-	}
-
-	int32 FBuildStatistics::GetMemoryChunksBooted() const
-	{
-		return Installer->GetMemoryChunkStoreStatistics()->GetNumBooted();
-	}
-
-	int32 FBuildStatistics::GetMemoryChunksRetained() const
-	{
-		return Installer->GetMemoryChunkStoreStatistics()->GetStoreRetained();
 	}
 
 	FString FBuildStatistics::GetCurrentWorkingFileName() const

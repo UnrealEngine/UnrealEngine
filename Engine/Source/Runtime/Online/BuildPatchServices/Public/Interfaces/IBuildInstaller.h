@@ -122,7 +122,6 @@ struct FBuildInstallStats
 		, NumBadDownloads(0)
 		, NumAbortedDownloads(0)
 		, NumRecycleFailures(0)
-		, NumChunksStoreBooted(0)
 		, NumDriveStoreChunkLoads(0)
 		, NumDriveStoreLoadFailures(0)
 		, NumChunkDbChunksFailed(0)
@@ -163,11 +162,6 @@ struct FBuildInstallStats
 		, OkDownloadHealthTime(0.0f)
 		, PoorDownloadHealthTime(0.0f)
 		, DisconnectedDownloadHealthTime(0.0f)
-		, AverageMemoryStoreUse(0.0f)
-		, PeakMemoryStoreUse(0)
-		, AverageMemoryStoreRetained(0.0f)
-		, PeakMemoryStoreRetained(0)
-		, MemoryStoreSize(0)
 		, ProcessRequiredDiskSpace(0)
 		, ProcessAvailableDiskSpace(0)
 	{}
@@ -200,12 +194,14 @@ struct FBuildInstallStats
 	uint32 NumAbortedDownloads;
 	// The number of chunks that failed to be recycled from existing build.
 	uint32 NumRecycleFailures;
-	// The number of chunks that had to be booted from the memory stores.
-	uint32 NumChunksStoreBooted;
 	// The number of chunks that had to be loaded from the drive store.
 	uint32 NumDriveStoreChunkLoads;
 	// The number of chunks that failed to load from the drive store.
 	uint32 NumDriveStoreLoadFailures;
+	// The max disk space used by the drive store
+	uint32 DriveStorePeakBytes = 0;
+	// The number of chunks that were lost due to drive space limits
+	uint32 NumDriveStoreLostChunks = 0;
 	// The number of chunks that were not successfully loaded from provided chunkdbs.
 	uint32 NumChunkDbChunksFailed;
 	// The total number of bytes downloaded.
@@ -287,16 +283,10 @@ struct FBuildInstallStats
 	float PoorDownloadHealthTime;
 	// The amount of time that was spent with Disconnected download health.
 	float DisconnectedDownloadHealthTime;
-	// AverageMemoryStoreUse
-	float AverageMemoryStoreUse;
-	// PeakMemoryStoreUse
-	uint32 PeakMemoryStoreUse;
-	// AverageMemoryStoreRetained
-	float AverageMemoryStoreRetained;
-	// PeakMemoryStoreRetained
-	uint32 PeakMemoryStoreRetained;
-	// MemoryStoreSize
-	uint32 MemoryStoreSize;
+	// Max memory usage for the memory store.
+	uint64 MemoryStoreSizePeakBytes = 0; 
+	// Memory limit for the memory backing store
+	uint64 MemoryStoreSizeLimitBytes = 0;
 	// The total number of bytes required to start the installation.
 	uint64 ProcessRequiredDiskSpace;
 	// The total number of bytes available at the time of checking ProcessRequiredDiskSpace.

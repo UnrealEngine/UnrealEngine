@@ -26,7 +26,6 @@
 #include "Common/FileSystem.h"
 #include "Common/ChunkDataSizeProvider.h"
 #include "Installer/InstallerError.h"
-#include "Installer/DiskChunkStore.h"
 #include "Installer/CloudChunkSource.h"
 #include "Installer/DownloadConnectionCount.h"
 #include "Installer/MemoryChunkStore.h"
@@ -35,7 +34,6 @@
 #include "Installer/DownloadService.h"
 #include "Installer/ChunkDbChunkSource.h"
 #include "Installer/InstallChunkSource.h"
-#include "Installer/ChainedChunkSource.h"
 #include "Installer/Verifier.h"
 #include "Installer/FileAttribution.h"
 #include "Installer/InstallerAnalytics.h"
@@ -45,7 +43,6 @@
 #include "Installer/MessagePump.h"
 #include "Installer/OptimisedDelta.h"
 #include "Installer/Statistics/MemoryChunkStoreStatistics.h"
-#include "Installer/Statistics/DiskChunkStoreStatistics.h"
 #include "Installer/Statistics/DownloadServiceStatistics.h"
 #include "Installer/Statistics/ChunkDbChunkSourceStatistics.h"
 #include "Installer/Statistics/InstallChunkSourceStatistics.h"
@@ -143,7 +140,7 @@ namespace InstallerHelpers
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumBadDownloads: %u"), BuildStats.NumBadDownloads);
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumAbortedDownloads: %u"), BuildStats.NumAbortedDownloads);
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumRecycleFailures: %u"), BuildStats.NumRecycleFailures);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumChunksStoreBooted: %u"), BuildStats.NumChunksStoreBooted);
+		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumDriveStoreLostChunks: %u"), BuildStats.NumDriveStoreLostChunks);
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumDriveStoreChunkLoads: %u"), BuildStats.NumDriveStoreChunkLoads);
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumDriveStoreLoadFailures: %u"), BuildStats.NumDriveStoreLoadFailures);
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumChunkDbChunksFailed: %u"), BuildStats.NumChunkDbChunksFailed);
@@ -151,10 +148,10 @@ namespace InstallerHelpers
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ActiveRequestCountPeak : %u"), BuildStats.ActiveRequestCountPeak);
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: AverageDownloadSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.AverageDownloadSpeed).ToString(), *FText::AsMemory(BuildStats.AverageDownloadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.AverageDownloadSpeed, EMemoryUnitStandard::IEC).ToString());
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: PeakDownloadSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.PeakDownloadSpeed).ToString(), *FText::AsMemory(BuildStats.PeakDownloadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.PeakDownloadSpeed, EMemoryUnitStandard::IEC).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: TotalReadData: %llu"), BuildStats.TotalReadData);
+		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: TotalReadData: %s"), *FText::AsNumber(BuildStats.TotalReadData).ToString());
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: AverageDiskReadSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.AverageDiskReadSpeed).ToString(), *FText::AsMemory(BuildStats.AverageDiskReadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.AverageDiskReadSpeed, EMemoryUnitStandard::IEC).ToString());
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: PeakDiskReadSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.PeakDiskReadSpeed).ToString(), *FText::AsMemory(BuildStats.PeakDiskReadSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.PeakDiskReadSpeed, EMemoryUnitStandard::IEC).ToString());
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: TotalWrittenData: %llu"), BuildStats.TotalWrittenData);
+		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: TotalWrittenData: %s"), *FText::AsNumber(BuildStats.TotalWrittenData).ToString());
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: AverageDiskWriteSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.AverageDiskWriteSpeed).ToString(), *FText::AsMemory(BuildStats.AverageDiskWriteSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.AverageDiskWriteSpeed, EMemoryUnitStandard::IEC).ToString());
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: PeakDiskWriteSpeed: %s bytes (%s, %s) /sec"), *FText::AsNumber(BuildStats.PeakDiskWriteSpeed).ToString(), *FText::AsMemory(BuildStats.PeakDiskWriteSpeed, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(BuildStats.PeakDiskWriteSpeed, EMemoryUnitStandard::IEC).ToString());
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: NumFilesConstructed: %u"), BuildStats.NumFilesConstructed);
@@ -188,13 +185,11 @@ namespace InstallerHelpers
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: OkDownloadHealthTime: %s"), *FPlatformTime::PrettyTime(BuildStats.OkDownloadHealthTime));
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: PoorDownloadHealthTime: %s"), *FPlatformTime::PrettyTime(BuildStats.PoorDownloadHealthTime));
 		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: DisconnectedDownloadHealthTime: %s"), *FPlatformTime::PrettyTime(BuildStats.DisconnectedDownloadHealthTime));
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: AverageMemoryStoreUse: %.1f"), BuildStats.AverageMemoryStoreUse);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: PeakMemoryStoreUse: %u"), BuildStats.PeakMemoryStoreUse);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: AverageMemoryStoreRetained: %.1f"), BuildStats.AverageMemoryStoreRetained);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: PeakMemoryStoreRetained: %u"), BuildStats.PeakMemoryStoreRetained);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: MemoryStoreSize: %u"), BuildStats.MemoryStoreSize);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ProcessRequiredDiskSpace: %llu"), BuildStats.ProcessRequiredDiskSpace);
-		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ProcessAvailableDiskSpace: %llu"), BuildStats.ProcessAvailableDiskSpace);
+		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: DriveStorePeakBytes: %u"), BuildStats.DriveStorePeakBytes);
+		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: MemoryStoreSizePeakBytes: %s"), *FText::AsNumber(BuildStats.MemoryStoreSizePeakBytes).ToString());
+		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: MemoryStoreSizeLimitBytes: %s"), *FText::AsNumber(BuildStats.MemoryStoreSizeLimitBytes).ToString());
+		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ProcessRequiredDiskSpace: %s"), *FText::AsNumber(BuildStats.ProcessRequiredDiskSpace).ToString());
+		UE_LOG(LogBuildPatchServices, Log, TEXT("Build Stat: ProcessAvailableDiskSpace: %s"), *FText::AsNumber(BuildStats.ProcessAvailableDiskSpace).ToString());
 	}
 
 	const TCHAR* GetActionTypeLog(const FInstallerAction& InstallerAction)
@@ -412,12 +407,6 @@ namespace BuildPatchServices
 		}
 	};
 
-	enum class EMemoryStore : int32
-	{
-		Install = 0,
-		Cloud
-	};
-
 	static uint64 DetermineInstallMaxDiskSizeIfDeletingChunkDbs(const TArray<FString>& ChunkDbFiles, IBuildManifestSet* ManifestSet, IFileSystem* FileSystem, const FString& InstallDirectory, const TArray<FString>& CorruptFiles, bool bIsPrereqOnly);
 
 	/* FBuildPatchInstaller implementation
@@ -454,8 +443,6 @@ namespace BuildPatchServices
 		, Analytics(MoveTemp(InAnalytics))
 		, InstallerAnalytics(FInstallerAnalyticsFactory::Create(Analytics.Get()))
 		, FileOperationTracker(Configuration.bTrackFileOperations ? FFileOperationTrackerFactory::Create(FTSTicker::GetCoreTicker()) : FFileOperationTrackerFactory::CreateNull())
-		, MemoryChunkStoreStatistics(FMemoryChunkStoreStatisticsFactory::Create(FileOperationTracker.Get()))
-		, DiskChunkStoreStatistics(FDiskChunkStoreStatisticsFactory::Create(InstallerAnalytics.Get(), FileOperationTracker.Get()))
 		, DownloadSpeedRecorder(FSpeedRecorderFactory::Create())
 		, DiskReadSpeedRecorder(FSpeedRecorderFactory::Create())
 		, DiskWriteSpeedRecorder(FSpeedRecorderFactory::Create())
@@ -482,12 +469,14 @@ namespace BuildPatchServices
 		TArray<FBuildPatchAppManifestPtr> Manifests;
 		Manifests.Reserve(Configuration.InstallerActions.Num() * 2);
 
+		bool bHasCurrentManifest = false;
 		for (const FInstallerAction& InstallerAction : Configuration.InstallerActions)
 		{
 			FBuildPatchInstallerAction& BuildPatchInstallerAction = InstallerActions.Emplace_GetRef(InstallerAction);
 			// Make sure existing manifests are added to installation info.
 			if (BuildPatchInstallerAction.TryGetCurrentManifest())
 			{
+				bHasCurrentManifest = true;
 				InstallationInfo.Add(InstallDirectory / BuildPatchInstallerAction.GetInstallSubdirectory(), BuildPatchInstallerAction.GetSharedCurrentManifest());
 			}
 			// Cache chunk sizes too
@@ -507,7 +496,7 @@ namespace BuildPatchServices
 		{
 			Configuration.SharedContext = FBuildInstallerSharedContextFactory::Create(TEXT("BuildPatchInstaller"));
 			const bool bUseChunkDBs = !Configuration.ChunkDatabaseFiles.IsEmpty();
-			const uint32 NumExpectedThreads = Configuration.SharedContext->NumThreadsPerInstaller(bUseChunkDBs);
+			const uint32 NumExpectedThreads = Configuration.SharedContext->NumThreadsPerInstaller(bUseChunkDBs, bHasCurrentManifest);
 			Configuration.SharedContext->PreallocateThreads(NumExpectedThreads);
 		}
 	}
@@ -594,16 +583,6 @@ namespace BuildPatchServices
 	const IVerifierStatistics* FBuildPatchInstaller::GetVerifierStatistics() const
 	{
 		return VerifierStatistics.Get();
-	}
-
-	const IMemoryChunkStoreStatistics* FBuildPatchInstaller::GetMemoryChunkStoreStatistics() const
-	{
-		return MemoryChunkStoreStatistics.Get();
-	}
-
-	const IDiskChunkStoreStatistics* FBuildPatchInstaller::GetDiskChunkStoreStatistics() const
-	{
-		return DiskChunkStoreStatistics.Get();
 	}
 
 	const FBuildInstallerConfiguration& FBuildPatchInstaller::GetConfiguration() const
@@ -804,6 +783,8 @@ namespace BuildPatchServices
 
 	uint32 FBuildPatchInstaller::Run()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(BuildPatchInstaller::Run);
+
 		// Make sure this function can never be parallelized
 		static FCriticalSection SingletonFunctionLockCS;
 		const bool bShouldLock = !Configuration.bAllowConcurrentExecution;
@@ -859,7 +840,6 @@ namespace BuildPatchServices
 				{
 					// Inform file operation tracker of the selected manifest.
 					FileOperationTracker->OnManifestSelection(ManifestSet.Get());
-					MemoryChunkStoreStatistics->SetMultipleReferencedChunk(InstallerHelpers::GetMultipleReferencedChunks(ManifestSet.Get()));
 
 					// Run the install
 					bool bInstallSuccess = RunInstallation(CorruptFiles);
@@ -1017,56 +997,20 @@ namespace BuildPatchServices
 		return false;
 	}
 
-	FChunkDbSourceConfig FBuildPatchInstaller::BuildChunkDbSourceConfig()
+	static FChunkDbSourceConfig BuildChunkDbSourceConfig(const FBuildInstallerConfiguration& InConfiguration)
 	{
-		FChunkDbSourceConfig ChunkDbSourceConfig(Configuration.ChunkDatabaseFiles);
-
-		ChunkDbSourceConfig.SharedContext = Configuration.SharedContext.Get();
-
-		// Load batch fetch config.
-		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ChunkDbSourcePreFetchMinimum"), ChunkDbSourceConfig.PreFetchMinimum, GEngineIni);
-		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ChunkDbSourcePreFetchMaximum"), ChunkDbSourceConfig.PreFetchMaximum, GEngineIni);
-		ChunkDbSourceConfig.PreFetchMinimum = FMath::Clamp<int32>(ChunkDbSourceConfig.PreFetchMinimum, 1, 1000);
-		ChunkDbSourceConfig.PreFetchMaximum = FMath::Clamp<int32>(ChunkDbSourceConfig.PreFetchMaximum, ChunkDbSourceConfig.PreFetchMinimum, 1000);
-
-		// Load reopen retry time.
-		GConfig->GetFloat(TEXT("Portal.BuildPatch"), TEXT("ChunkDbSourceChunkDbOpenRetryTime"), ChunkDbSourceConfig.ChunkDbOpenRetryTime, GEngineIni);
-		ChunkDbSourceConfig.ChunkDbOpenRetryTime = FMath::Clamp<float>(ChunkDbSourceConfig.ChunkDbOpenRetryTime, 0.5f, 60.0f);
-
-		ChunkDbSourceConfig.bDeleteChunkDBAfterUse = Configuration.bDeleteChunkDbFilesAfterUse;
-
+		FChunkDbSourceConfig ChunkDbSourceConfig(InConfiguration.ChunkDatabaseFiles);
+		ChunkDbSourceConfig.bDeleteChunkDBAfterUse = InConfiguration.bDeleteChunkDbFilesAfterUse;
 		return ChunkDbSourceConfig;
 	}
 
-	FInstallSourceConfig FBuildPatchInstaller::BuildInstallSourceConfig(TSet<FGuid> ChunkIgnoreSet)
+	static FConstructorCloudChunkSourceConfig BuildCloudSourceConfig(const FBuildInstallerConfiguration& InConfiguration)
 	{
-		FInstallSourceConfig InstallSourceConfig;
-		InstallSourceConfig.ChunkIgnoreSet = MoveTemp(ChunkIgnoreSet);
-
-		// Load batch fetch config
-		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("InstallSourceBatchFetchMinimum"), InstallSourceConfig.BatchFetchMinimum, GEngineIni);
-		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("InstallSourceBatchFetchMaximum"), InstallSourceConfig.BatchFetchMaximum, GEngineIni);
-		InstallSourceConfig.BatchFetchMinimum = FMath::Clamp<int32>(InstallSourceConfig.BatchFetchMinimum, 1, 1000);
-		InstallSourceConfig.BatchFetchMaximum = FMath::Clamp<int32>(InstallSourceConfig.BatchFetchMaximum, InstallSourceConfig.BatchFetchMinimum, 1000);
-
-		return InstallSourceConfig;
-	}
-
-	FCloudSourceConfig FBuildPatchInstaller::BuildCloudSourceConfig()
-	{
-		FCloudSourceConfig CloudSourceConfig(Configuration.CloudDirectories);
-
-		CloudSourceConfig.SharedContext = Configuration.SharedContext.Get();
+		FConstructorCloudChunkSourceConfig CloudSourceConfig(InConfiguration.CloudDirectories);
 
 		// Load max download retry count from engine config.
 		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ChunkRetries"), CloudSourceConfig.MaxRetryCount, GEngineIni);
 		CloudSourceConfig.MaxRetryCount = FMath::Clamp<int32>(CloudSourceConfig.MaxRetryCount, -1, 1000);
-
-		// Load prefetch config
-		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("CloudSourcePreFetchMinimum"), CloudSourceConfig.PreFetchMinimum, GEngineIni);
-		GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("CloudSourcePreFetchMaximum"), CloudSourceConfig.PreFetchMaximum, GEngineIni);
-		CloudSourceConfig.PreFetchMinimum = FMath::Clamp<int32>(CloudSourceConfig.PreFetchMinimum, 1, 1000);
-		CloudSourceConfig.PreFetchMaximum = FMath::Clamp<int32>(CloudSourceConfig.PreFetchMaximum, CloudSourceConfig.PreFetchMinimum, 1000);
 
 		// Load retry times from engine config.
 		TArray<FString> ConfigStrings;
@@ -1108,9 +1052,6 @@ namespace BuildPatchServices
 		// Load the delay for how long we get no data for until determining the health as disconnected.
 		GConfig->GetFloat(TEXT("Portal.BuildPatch"), TEXT("DisconnectedDelay"), CloudSourceConfig.DisconnectedDelay, GEngineIni);
 		CloudSourceConfig.DisconnectedDelay = FMath::Clamp<float>(CloudSourceConfig.DisconnectedDelay, 1.0f, 30.0f);
-
-		// We tell the cloud source to only start downloads once it receives the first get call.
-		CloudSourceConfig.bBeginDownloadsOnFirstGet = true;
 
 		return CloudSourceConfig;
 	}
@@ -1200,7 +1141,8 @@ namespace BuildPatchServices
 		{
 			FilesToConstruct = OutdatedFiles.Intersect(TaggedFiles);
 		}
-		FilesToConstruct.Sort(TLess<FString>());
+		// This is sorted coming in and needs to stay in that order to pass BPT test suite
+		//FilesToConstruct.Sort(TLess<FString>());
 	}
 
 	//
@@ -1274,7 +1216,7 @@ namespace BuildPatchServices
 		}
 
 		TArray<uint64> ChunkDbSizesAtPosition;
-		uint64 TotalChunkDbSize = IChunkDbChunkSource::GetChunkDbSizesAtIndexes(ChunkDbFiles, FileSystem, ReferenceChain, FileCompletionPositions, ChunkDbSizesAtPosition);
+		uint64 TotalChunkDbSize = IConstructorChunkDbChunkSource::GetChunkDbSizesAtIndexes(ChunkDbFiles, FileSystem, ReferenceChain, FileCompletionPositions, ChunkDbSizesAtPosition);
 
 		uint64 MaxDiskSize = FBuildPatchUtils::CalculateDiskSpaceRequirementsWithDeleteDuringInstall(
 			FilesToConstruct, 0, ManifestSet,
@@ -1372,64 +1314,6 @@ namespace BuildPatchServices
 			}
 		}
 
-		// Default chunk store size to tie in with the default prefetch maxes for source configs.
-		const int32 DefaultChunkDbMaxRead = FChunkDbSourceConfig({}).PreFetchMaximum;
-		const int32 DefaultInstallMaxRead = FInstallSourceConfig().BatchFetchMaximum;
-		const int32 DefaultCloudMaxRead = FCloudSourceConfig({}).PreFetchMaximum;
-		int32 ChunkStoreMemorySize = DefaultCloudMaxRead + DefaultChunkDbMaxRead + DefaultInstallMaxRead;
-		
-		// Add 50% because we dont evict chunks if they can be used again, so we end up dropping to disk unecessarily.
-		ChunkStoreMemorySize += ChunkStoreMemorySize / 2;
-
-		// Load overridden size from config.
-		if (!GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ChunkStoreMemorySize"), ChunkStoreMemorySize, GEngineIni))
-		{
-			// If we didn't get the new value, check for legacy ones.
-			int32 CloudChunkStoreMemorySize = DefaultCloudMaxRead + DefaultChunkDbMaxRead;
-			int32 InstallChunkStoreMemorySize = DefaultInstallMaxRead;
-			const bool bLoadedCloudSize = GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("CloudChunkStoreMemorySize"), CloudChunkStoreMemorySize, GEngineIni);
-			const bool bLoadedInstallSize = GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("InstallChunkStoreMemorySize"), InstallChunkStoreMemorySize, GEngineIni);
-			if (bLoadedCloudSize || bLoadedInstallSize)
-			{
-				ChunkStoreMemorySize = CloudChunkStoreMemorySize + InstallChunkStoreMemorySize;
-			}
-		}
-
-		// Clamp to sensible limits.
-		ChunkStoreMemorySize = FMath::Clamp<int32>(ChunkStoreMemorySize, 64, 2048);
-
-		// Check for new config - optionally fill memory up to a limit.
-		int32 ChunkStoreMemoryHeadRoomMB = 2000;
-		if (GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ChunkStoreMemoryHeadRoomMB"), ChunkStoreMemoryHeadRoomMB, GEngineIni) &&
-			ChunkStoreMemoryHeadRoomMB > 500) // We have to leave at least SOME room.
-		{
-			// Memory store works in chunks and we don't know how big the chunks are.
-			int32 ChunkSizeEach = 1 << 20; // default to 1MB
-			GConfig->GetInt(TEXT("Portal.BuildPatch"), TEXT("ChunkStoreMemoryChunkSizeBytes"), ChunkSizeEach, GEngineIni);
-
-			uint64 AvailableMem = FPlatformMemory::GetStats().AvailablePhysical;
-
-			uint64 RequestedHeadRoom = ((uint64)ChunkStoreMemoryHeadRoomMB << 20);
-
-			if (RequestedHeadRoom < AvailableMem)
-			{
-				uint64 MemoryStoreMem = AvailableMem - RequestedHeadRoom;
-				ChunkStoreMemorySize = MemoryStoreMem / ChunkSizeEach;
-
-				UE_LOG(LogBPSInstallerConfig, Display, TEXT("ChunkStoreMemoryHeadroom: Using %d as a result of %llu requested out of %llu available"), ChunkStoreMemorySize, RequestedHeadRoom, AvailableMem);
-			}
-			else
-			{
-				// Cap at available.
-				if (ChunkStoreMemorySize > (AvailableMem / ChunkSizeEach))
-				{
-					ChunkStoreMemorySize = AvailableMem / ChunkSizeEach;
-				}
-
-				UE_LOG(LogBPSInstallerConfig, Display, TEXT("ChunkStoreMemoryHeadroom: Requested more than available - Using %d as a result of %llu requested out of %llu available"), ChunkStoreMemorySize, RequestedHeadRoom, AvailableMem);
-			}
-		}
-
 		// Cache the last download requirement in case we are running a retry.
 		PreviousTotalDownloadRequired.Add(CloudChunkSourceStatistics->GetRequiredDownloadSize());
 		// Reset so that we don't double count data.
@@ -1446,84 +1330,74 @@ namespace BuildPatchServices
 				ManifestSet.Get(),
 				FilesToConstruct));
 			TSet<FGuid> ReferencedChunks = ChunkReferenceTracker->GetReferencedChunks();
-			TUniquePtr<IChunkEvictionPolicy> MemoryEvictionPolicy(FChunkEvictionPolicyFactory::Create(
-				ChunkReferenceTracker.Get()));
-			TUniquePtr<IDiskChunkStore> DiskOverflowStore;
-			bool bUseDiskOverflowStore = true;
-			GConfig->GetBool(TEXT("BuildPatchServices"), TEXT("bEnableDiskOverflowStore"), bUseDiskOverflowStore, GEngineIni);
-			UE_LOG(LogBPSInstallerConfig, Display, TEXT("DiskOverflowStore is: %s"), bUseDiskOverflowStore ? TEXT("Enabled") : TEXT("Disabled"));
-
-			if (bUseDiskOverflowStore)
-			{
-				FDiskChunkStoreConfig DiskChunkStoreConfig(DataStagingDir);
-				DiskChunkStoreConfig.SharedContext = Configuration.SharedContext.Get();
-				DiskOverflowStore.Reset(FDiskChunkStoreFactory::Create(
-					FileSystem.Get(),
-					ChunkDataSerialization.Get(),
-					DiskChunkStoreStatistics.Get(),
-					MoveTemp(DiskChunkStoreConfig)));
-			}
-
-			TUniquePtr<IMemoryChunkStore> CloudChunkStore(FMemoryChunkStoreFactory::Create(
-				ChunkStoreMemorySize,
-				MemoryEvictionPolicy.Get(),
-				DiskOverflowStore.Get(),
-				MemoryChunkStoreStatistics.Get(),
-				ChunkReferenceTracker.Get()));
-
+			
 			// Add a source for pulling from chunk "databases", basically tarballs of chunks.
-			TUniquePtr<IChunkDbChunkSource> ChunkDbChunkSource(FChunkDbChunkSourceFactory::Create(
-				BuildChunkDbSourceConfig(),
-				Platform.Get(),
+			TArray<FGuid> ChunkAccessOrderedList;
+			ChunkReferenceTracker->CopyOutOrderedUseList(ChunkAccessOrderedList);
+			TUniquePtr<IConstructorChunkDbChunkSource> ChunkDbChunkSource(IConstructorChunkDbChunkSource::CreateChunkDbSource(
+				BuildChunkDbSourceConfig(Configuration),
 				FileSystem.Get(),
-				CloudChunkStore.Get(),
-				ChunkReferenceTracker.Get(),
+				ChunkAccessOrderedList,
 				ChunkDataSerialization.Get(),
-				MessagePump.Get(),
-				InstallerError.Get(),
 				ChunkDbChunkSourceStatistics.Get()));
 
 			// Add a source for pulling from the existing directory (for patching). This uses the manifest for the
 			// currently deployed files to create a list of available chunks to read from.
-			TUniquePtr<IInstallChunkSource> InstallChunkSource(FInstallChunkSourceFactory::Create(
-				BuildInstallSourceConfig(ChunkDbChunkSource->GetAvailableChunks()),
+			TUniquePtr<IConstructorInstallChunkSource> InstallChunkSource(IConstructorInstallChunkSource::CreateInstallSource(
 				FileSystem.Get(),
-				CloudChunkStore.Get(),
-				ChunkReferenceTracker.Get(),
-				InstallerError.Get(),
 				InstallChunkSourceStatistics.Get(),
 				InstallationInfo,
-				ManifestSet.Get()));
+				ReferencedChunks));
 
 			// Sub out the chunks we have available on disk - anything we don't we have to download.
-			TSet<FGuid> InitialDownloadChunks = ReferencedChunks.Difference(InstallChunkSource->GetAvailableChunks()).Difference(ChunkDbChunkSource->GetAvailableChunks());
-			FileOperationTracker->OnDataStateUpdate(ReferencedChunks.Intersect(ChunkDbChunkSource->GetAvailableChunks()), EFileOperationState::PendingLocalChunkDbData);
-			FileOperationTracker->OnDataStateUpdate(ReferencedChunks.Intersect(InstallChunkSource->GetAvailableChunks()).Difference(ChunkDbChunkSource->GetAvailableChunks()), EFileOperationState::PendingLocalInstallData);
-			FileOperationTracker->OnDataStateUpdate(InitialDownloadChunks, EFileOperationState::PendingRemoteCloudData);
+			const TSet<FGuid>& ChunkDbChunksAvailable = ChunkDbChunkSource->GetAvailableChunks();
+			const TSet<FGuid>& InstallChunksAvailable = InstallChunkSource->GetAvailableChunks();
+			
+			TSet<FGuid> CloudChunks = ReferencedChunks.Difference(InstallChunksAvailable).Difference(ChunkDbChunksAvailable);
+			TSet<FGuid> ChunkDbChunks = ReferencedChunks.Intersect(ChunkDbChunksAvailable);
+
+			// Note ordering - if a chunk is available via install and chunkdb, we take it from chunkdb.
+			TSet<FGuid> InstallChunks = ReferencedChunks.Intersect(InstallChunksAvailable).Difference(ChunkDbChunksAvailable);
+
+			if (InstallChunks.Num() == 0)
+			{
+				InstallChunkSource.Reset();
+			}
+
+			// Set up our chunk location tracking.
+			int32 DownloadChunkCount = CloudChunks.Num();
+			TMap<FGuid, EConstructorChunkLocation> ChunkLocations;	
+			{
+				for (const FGuid& InstallChunk : InstallChunks)
+				{
+					ChunkLocations.Add(InstallChunk, EConstructorChunkLocation::Install);
+				}
+				for (const FGuid& ChunkDbChunk : ChunkDbChunks)
+				{
+					ChunkLocations.Add(ChunkDbChunk, EConstructorChunkLocation::ChunkDb);
+				}
+				for (const FGuid& CloudChunk : CloudChunks)
+				{
+					ChunkLocations.Add(CloudChunk, EConstructorChunkLocation::Cloud);
+				}
+			}
+
+			FileOperationTracker->OnDataStateUpdate(ChunkDbChunks, EFileOperationState::PendingLocalChunkDbData);
+			FileOperationTracker->OnDataStateUpdate(InstallChunks, EFileOperationState::PendingLocalInstallData);
+			FileOperationTracker->OnDataStateUpdate(CloudChunks, EFileOperationState::PendingRemoteCloudData);
 
 			// Add the source for downloading chunks we don't have on disk.
 			TUniquePtr<IDownloadConnectionCount> DownloadConnectionCount(FDownloadConnectionCountFactory::Create(BuildConnectionCountConfig(), DownloadServiceStatistics.Get()));
-			TUniquePtr<ICloudChunkSource> CloudChunkSource(FCloudChunkSourceFactory::Create(
-				BuildCloudSourceConfig(),
-				Platform.Get(),
-				CloudChunkStore.Get(),
-				DownloadService.Get(),
-				ChunkReferenceTracker.Get(),
-				ChunkDataSerialization.Get(),
-				MessagePump.Get(),
-				InstallerError.Get(),
-				DownloadConnectionCount.Get(),
-				CloudChunkSourceStatistics.Get(),
-				ManifestSet.Get(),
-				MoveTemp(InitialDownloadChunks)));
 
-			// Set up a fallback chain of sources.
-			TArray<IChunkSource*> ChunkSources;
-			ChunkSources.Add(ChunkDbChunkSource.Get());
-			ChunkSources.Add(InstallChunkSource.Get());
-			ChunkSources.Add(CloudChunkSource.Get());
-			TUniquePtr<IChainedChunkSource> ChainedChunkSource(FChainedChunkSourceFactory::Create(
-				ChunkSources));
+			TUniquePtr<IConstructorCloudChunkSource> CloudChunkSource(
+				IConstructorCloudChunkSource::CreateCloudSource(
+					BuildCloudSourceConfig(Configuration),
+					DownloadService.Get(),
+					ChunkDataSerialization.Get(),
+					DownloadConnectionCount.Get(),
+					CloudChunkSourceStatistics.Get(),
+					ManifestSet.Get())
+			);
 
 			// Set up the class that actually requests chunks and writes them to disk.
 			FFileConstructorConfig FCC;
@@ -1534,44 +1408,51 @@ namespace BuildPatchServices
 			FCC.MetaDirectory = MetaStagingDir;
 			FCC.SharedContext = Configuration.SharedContext.Get();
 			FCC.StagingDirectory = InstallStagingDir;
+			FCC.bDeleteChunkDBFilesAfterUse = Configuration.bDeleteChunkDbFilesAfterUse;
+			FCC.BackingStoreDirectory = DataStagingDir;
 
 			TUniquePtr<FBuildPatchFileConstructor> FileConstructor(
-				new FBuildPatchFileConstructor(FCC, FileSystem.Get(), ChainedChunkSource.Get(), ChunkDbChunkSource.Get(), ChunkReferenceTracker.Get(), InstallerError.Get(),InstallerAnalytics.Get(),FileConstructorStatistics.Get())
+				new FBuildPatchFileConstructor(
+					FCC, 
+					FileSystem.Get(), 
+					ChunkDbChunkSource.Get(), 
+					CloudChunkSource.Get(),
+					InstallChunkSource.Get(),
+					ChunkReferenceTracker.Get(), 
+					InstallerError.Get(),
+					InstallerAnalytics.Get(),
+					FileConstructorStatistics.Get(),
+					MoveTemp(ChunkLocations)
+				)
 			);
-			FDelegateHandle OnBeforeDeleteFileHandle = FileConstructor->OnBeforeDeleteFile().AddLambda([this, &InstallChunkSource](const FString& FilePath)
-			{
-				FString BuildRelativeFilename = FilePath;
-				BuildRelativeFilename.RemoveFromStart(Configuration.InstallDirectory);
-				BuildRelativeFilename.RemoveFromStart(TEXT("/"));
-				OldFilesRemovedBySystem.Add(BuildRelativeFilename);
-				InstallChunkSource->HarvestRemainingChunksFromFile(FilePath);
-			});
-			TFunction<void(const FGuid&)> LostChunkCallback = [&ChainedChunkSource](const FGuid& LostChunk)
-			{
-				ChainedChunkSource->AddRepeatRequirement(LostChunk);
-			};
-			if (DiskOverflowStore)
-			{
-				DiskOverflowStore->SetLostChunkCallback(LostChunkCallback);
-			}
-			CloudChunkStore->SetLostChunkCallback(LostChunkCallback);
 
+			FDelegateHandle OnBeforeDeleteFileHandle;
+			if (InstallChunkSource)
+			{
+				OnBeforeDeleteFileHandle = FileConstructor->OnBeforeDeleteFile().AddLambda([this, &InstallChunkSource](const FString& FilePath)
+				{
+					FString BuildRelativeFilename = FilePath;
+					BuildRelativeFilename.RemoveFromStart(Configuration.InstallDirectory);
+					BuildRelativeFilename.RemoveFromStart(TEXT("/"));
+					OldFilesRemovedBySystem.Add(BuildRelativeFilename);
+					InstallChunkSource->OnBeforeDeleteFile(FilePath);
+				});		
+			}
 
 			// Register controllables.
 			FScopedControllables ScopedControllables(&ThreadLock, Controllables, bIsPaused, bShouldAbort);
-			ScopedControllables.Register(InstallChunkSource.Get());
-			ScopedControllables.Register(CloudChunkSource.Get());
 			ScopedControllables.Register(FileConstructor.Get());
 
 			// Set chunk counter stats.
-			if(!bHasCorruptFiles)
+			if (!bHasCorruptFiles)
 			{
 				FScopeLock Lock(&ThreadLock);
 				BuildStats.NumChunksRequired = ReferencedChunks.Num();
-				BuildStats.ChunksQueuedForDownload = InitialDownloadChunks.Num();
-				BuildStats.ChunksLocallyAvailable = ReferencedChunks.Intersect(InstallChunkSource->GetAvailableChunks()).Num();
-				BuildStats.ChunksInChunkDbs = ReferencedChunks.Intersect(ChunkDbChunkSource->GetAvailableChunks()).Num();
-				UE_LOG(LogBPSInstallerConfig, Display, TEXT("Chunk Locations: Cloud %d Install %d ChunkDb %d"), BuildStats.ChunksQueuedForDownload, BuildStats.ChunksLocallyAvailable, BuildStats.ChunksInChunkDbs);
+				BuildStats.ChunksQueuedForDownload = CloudChunks.Num();
+				BuildStats.ChunksLocallyAvailable = InstallChunks.Num();
+				BuildStats.ChunksInChunkDbs = ChunkDbChunks.Num();
+				UE_LOG(LogBPSInstallerConfig, Display, TEXT("Chunk Locations: Cloud %d Install %d ChunkDb %d"), 
+					BuildStats.ChunksQueuedForDownload, BuildStats.ChunksLocallyAvailable, BuildStats.ChunksInChunkDbs);
 			}
 
 			// Setup some weightings for the progress tracking
@@ -1606,7 +1487,10 @@ namespace BuildPatchServices
 			ConstructTimer.Start();
 			FileConstructor->Run();
 			ConstructTimer.Stop();
-			FileConstructor->OnBeforeDeleteFile().Remove(OnBeforeDeleteFileHandle);
+			if (OnBeforeDeleteFileHandle.IsValid())
+			{
+				FileConstructor->OnBeforeDeleteFile().Remove(OnBeforeDeleteFileHandle);
+			}
 			UE_LOG(LogBuildPatchServices, Log, TEXT("File construction complete"));
 
 			// Set any final stats before system destruction.
@@ -1614,6 +1498,16 @@ namespace BuildPatchServices
 				FScopeLock Lock(&ThreadLock);
 				BuildStats.ProcessRequiredDiskSpace = FileConstructor->GetRequiredDiskSpace();
 				BuildStats.ProcessAvailableDiskSpace = FileConstructor->GetAvailableDiskSpace();
+
+				FBuildPatchFileConstructor::FBackingStoreStats BackingStoreStats = FileConstructor->GetBackingStoreStats();
+
+				BuildStats.DriveStorePeakBytes = BackingStoreStats.DiskPeakUsageBytes;
+				BuildStats.NumDriveStoreLoadFailures = BackingStoreStats.DiskLoadFailureCount;
+				BuildStats.NumDriveStoreLostChunks = BackingStoreStats.DiskLostChunkCount;
+				BuildStats.NumDriveStoreChunkLoads = BackingStoreStats.DiskChunkLoadCount;
+
+				BuildStats.MemoryStoreSizePeakBytes = BackingStoreStats.MemoryPeakUsageBytes;
+				BuildStats.MemoryStoreSizeLimitBytes = BackingStoreStats.MemoryLimitBytes;
 			}
 
 			// Let the verifier know which files we built.
@@ -1631,9 +1525,6 @@ namespace BuildPatchServices
 			BuildStats.NumChunksRecycled = InstallChunkSourceStatistics->GetNumSuccessfulChunkRecycles();
 			BuildStats.NumChunksReadFromChunkDbs = ChunkDbChunkSourceStatistics->GetNumSuccessfulLoads();
 			BuildStats.NumRecycleFailures = InstallChunkSourceStatistics->GetNumFailedChunkRecycles();
-			BuildStats.NumChunksStoreBooted = MemoryChunkStoreStatistics->GetNumBooted();
-			BuildStats.NumDriveStoreChunkLoads = DiskChunkStoreStatistics->GetNumSuccessfulLoads();
-			BuildStats.NumDriveStoreLoadFailures = DiskChunkStoreStatistics->GetNumFailedLoads();
 			BuildStats.NumChunkDbChunksFailed = ChunkDbChunkSourceStatistics->GetNumFailedLoads();
 			TArray<float> HealthTimers = CloudChunkSourceStatistics->GetDownloadHealthTimers();
 			BuildStats.ExcellentDownloadHealthTime = HealthTimers[(int32)EBuildPatchDownloadHealth::Excellent];
@@ -2281,11 +2172,6 @@ namespace BuildPatchServices
 			BuildStats.TotalWrittenData = FileConstructorStatistics->GetBytesConstructed();
 			BuildStats.NumFilesConstructed = FileConstructorStatistics->GetFilesConstructed();
 			BuildStats.TheoreticalDownloadTime = BuildStats.AverageDownloadSpeed > 0 ? BuildStats.TotalDownloadedData / BuildStats.AverageDownloadSpeed : 0;
-			BuildStats.AverageMemoryStoreUse = MemoryChunkStoreStatistics->GetAverageStoreUse();
-			BuildStats.PeakMemoryStoreUse = MemoryChunkStoreStatistics->GetPeakStoreUse();
-			BuildStats.AverageMemoryStoreRetained = MemoryChunkStoreStatistics->GetAverageStoreRetained();
-			BuildStats.PeakMemoryStoreRetained = MemoryChunkStoreStatistics->GetPeakStoreRetained();
-			BuildStats.MemoryStoreSize = MemoryChunkStoreStatistics->GetStoreSize();
 			InstallerHelpers::LogBuildStatInfo(BuildStats, SessionId);
 		}
 		// Call the complete delegate.

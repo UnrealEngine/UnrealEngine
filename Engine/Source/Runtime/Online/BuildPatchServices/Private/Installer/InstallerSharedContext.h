@@ -68,7 +68,7 @@ namespace BuildPatchServices
 		virtual IBuildInstallerThread* CreateThread() override;
 		virtual void ReleaseThread(IBuildInstallerThread* Thread) override;
 		virtual void PreallocateThreads(uint32 NumThreads) override;
-		virtual uint32 NumThreadsPerInstaller(bool bUseChunkDBs) const override;
+		virtual uint32 NumThreadsPerInstaller(bool bUseChunkDBs, bool bHasInstallSource) const override;
 		// IBuildInstallerSharedContext interface end
 
 	private:

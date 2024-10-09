@@ -23,6 +23,53 @@ namespace BuildPatchServices
 	class IDownloadServiceStatistics;
 	class IBuildManifestSet;
 
+	struct FConstructorCloudChunkSourceConfig
+	{
+		// An array of cloud root paths, supporting HTTP(s) and file access. HTTP(s) roots must begin with the protocol.
+		TArray<FString> CloudRoots;
+		// The maximum number of times that a single chunk should retry, before registering a fatal error.
+		// Infinite can be specified as < 0.
+		int32 MaxRetryCount = 6;
+		// Array of times in seconds, representing the time between each retry upon failure. The last entry will be used
+		// indefinitely once it is reached.
+		TArray<float> RetryDelayTimes;
+		// Configures what success rate values apply to which EBuildPatchDownloadHealth value, there should be
+		// EBuildPatchDownloadHealth::NUM_Values entries in this array.
+		TArray<float> HealthPercentages;
+		// When all requests are failing, how many seconds before a success until we determine the state as disconnected.
+		float DisconnectedDelay = 5.0f;
+
+		FConstructorCloudChunkSourceConfig(const TArray<FString>& InCloudRoots)
+		: CloudRoots(InCloudRoots)
+		{
+			const float RetryFloats[] = {0.5f, 1.0f, 1.0f, 3.0f, 3.0f, 10.0f, 10.0f, 20.0f, 20.0f, 30.0f};
+			RetryDelayTimes.Empty(UE_ARRAY_COUNT(RetryFloats));
+			RetryDelayTimes.Append(RetryFloats, UE_ARRAY_COUNT(RetryFloats));
+			const float HealthFloats[] = {0.0f, 0.0f, 0.9f, 0.99f, 1.0f};
+			check((int32)EBuildPatchDownloadHealth::NUM_Values == UE_ARRAY_COUNT(HealthFloats));
+			HealthPercentages.Empty(UE_ARRAY_COUNT(HealthFloats));
+			HealthPercentages.Append(HealthFloats, UE_ARRAY_COUNT(HealthFloats));
+		}
+	};
+
+	class IConstructorCloudChunkSource : public IConstructorChunkSource
+	{
+	public:
+		virtual ~IConstructorCloudChunkSource() {}
+
+		virtual void Tick(bool bStartNewDownloads, uint32& OutTimeToNextTickMs) = 0;
+
+		// When downloads are complete we need a way to alert the main thread.
+		virtual void SetWakeupFunction(TUniqueFunction<void()>&& WakeupMainThreadFn) = 0;
+
+		// Pass in total download requirements for the install (including already completed downloads)
+		virtual void PostRequiredByteCount(uint64 InDownloadExpected) = 0;
+
+		static IConstructorCloudChunkSource* CreateCloudSource(FConstructorCloudChunkSourceConfig&& Configuration, IDownloadService* InDownloadService, 
+			IChunkDataSerialization* InChunkDataSerialization, IDownloadConnectionCount* InDownloadCount, ICloudChunkSourceStat* InCloudChunkSourceStat, 
+			IBuildManifestSet* InManifestSet);
+	};
+
 	/**
 	 * The interface for a cloud chunk source, which provides access to chunk data retrieved from provided cloud roots.
 	 */
@@ -78,8 +125,8 @@ namespace BuildPatchServices
 		 * Constructor which sets usual defaults, and takes params for values that cannot use a default.
 		 * @param InCloudRoots  The cloud roots array
 		 */
-		FCloudSourceConfig(TArray<FString> InCloudRoots)
-			: CloudRoots(MoveTemp(InCloudRoots))
+		FCloudSourceConfig(const TArray<FString>& InCloudRoots)
+			: CloudRoots(InCloudRoots)
 		{
 			const float RetryFloats[] = {0.5f, 1.0f, 1.0f, 3.0f, 3.0f, 10.0f, 10.0f, 20.0f, 20.0f, 30.0f};
 			RetryDelayTimes.Empty(UE_ARRAY_COUNT(RetryFloats));

@@ -35,6 +35,12 @@ namespace BuildPatchServices
 		virtual TArray<FGuid> SelectFromNextReferences(int32 Count, const TFunction<bool(const FGuid&)>& SelectPredicate) const override;
 		virtual bool PopReference(const FGuid& ChunkId) override;
 		virtual int32 GetRemainingChunkCount() const override;
+		virtual int32 GetNextUsageForChunk(const FGuid& ChunkId, int32& OutLastUsageIndex) const override;
+		virtual int32 GetCurrentUsageIndex() const override
+		{
+			return CurrentPosition.load(std::memory_order_relaxed);
+		}
+
 		// IChunkReferenceTracker interface end.
 
 	private:
@@ -87,9 +93,8 @@ namespace BuildPatchServices
 
 	FChunkReferenceTracker::~FChunkReferenceTracker()
 	{
+
 	}
-
-
 	
 	TSet<FGuid> FChunkReferenceTracker::GetReferencedChunks() const
 	{
@@ -182,6 +187,28 @@ namespace BuildPatchServices
 		}
 		
 		return NextReferences;
+	}
+	
+	int32 FChunkReferenceTracker::GetNextUsageForChunk(const FGuid& ChunkId, int32& OutLastUsageIndex) const
+	{
+		int32 LocalCurrentPosition = CurrentPosition.load(std::memory_order_acquire);
+
+		int32 GuidPosition = Algo::LowerBound(GuidUsagePositions, TPair<FGuid,int32> { ChunkId, LocalCurrentPosition });
+		if (GuidPosition >= GuidUsagePositions.Num() ||
+			GuidUsagePositions[GuidPosition].Key != ChunkId)
+		{
+			return -1;
+		}
+		int32 NextUsage = GuidUsagePositions[GuidPosition].Value;
+
+		while (GuidPosition + 1 < GuidUsagePositions.Num() &&
+			GuidUsagePositions[GuidPosition + 1].Key == ChunkId)
+		{
+			GuidPosition++;
+		}
+
+		OutLastUsageIndex = GuidUsagePositions[GuidPosition].Value;
+		return NextUsage;
 	}
 
 	int32 FChunkReferenceTracker::GetRemainingChunkCount() const
