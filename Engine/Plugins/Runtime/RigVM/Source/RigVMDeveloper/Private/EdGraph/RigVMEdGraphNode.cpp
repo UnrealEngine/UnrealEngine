@@ -327,9 +327,18 @@ void URigVMEdGraphNode::RewireOldPinsToNewPins(TArray<UEdGraphPin*>& InOldPins, 
 
 	for(UEdGraphPin* OldPin : InOldPins)
 	{
+		const FString Name = OldPin->PinName.ToString();
+		FString Left, Right;
+		if (!URigVMPin::SplitPinPathAtStart(Name, Left, Right))
+		{
+			Left = Name;
+		}
+		const FString OrphanName = FString::Printf(TEXT("%s.%s%s"), *Left, URigVMPin::OrphanPinPrefix, *Right);
+
 		for(UEdGraphPin* NewPin : InNewPins)
 		{
-			if(OldPin->PinName == NewPin->PinName && OldPin->Direction == NewPin->Direction)
+			if((OldPin->PinName == NewPin->PinName || NewPin->PinName == OrphanName)
+				&& OldPin->Direction == NewPin->Direction)
 			{
 				if (OldPin->PinType == NewPin->PinType ||
 					OldPin->PinType.PinSubCategoryObject == RigVMTypeUtils::GetWildCardCPPTypeObject() ||
@@ -341,6 +350,10 @@ void URigVMEdGraphNode::RewireOldPinsToNewPins(TArray<UEdGraphPin*>& InOldPins, 
 					NewPin->MovePersistentDataFromOldPin(*OldPin);
 					break;
 				}
+			}
+			else
+			{
+				continue;
 			}
 		}
 	}

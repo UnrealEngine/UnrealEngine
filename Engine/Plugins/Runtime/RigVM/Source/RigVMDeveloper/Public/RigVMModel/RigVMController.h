@@ -1400,6 +1400,7 @@ public:
 		TSoftObjectPtr<URigVMGraph> GraphPtr;
 		FString SourcePinPath;
 		FString TargetPinPath;
+		FString OriginalPinPathRepresentation;
 		bool bSourceNodeIsInjected;
 		bool bTargetNodeIsInjected;
 	};

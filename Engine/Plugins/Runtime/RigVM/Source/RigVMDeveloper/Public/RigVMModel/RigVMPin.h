@@ -621,6 +621,7 @@ private:
 	friend struct FRigVMSetPinDisplayNameAction;
 	friend struct FRigVMSetPinCategoryAction;
 	friend class URigVMLibraryNode;
+	friend class URigVMEdGraphNode;
 };
 
 class RIGVMDEVELOPER_API FRigVMPinDefaultValueImportErrorContext : public FOutputDevice

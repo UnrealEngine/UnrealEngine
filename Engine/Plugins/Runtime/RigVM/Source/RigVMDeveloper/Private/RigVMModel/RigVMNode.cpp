@@ -512,6 +512,10 @@ URigVMPin* URigVMNode::FindPin(const FString& InPinPath) const
 	{
 		for (URigVMPin* Pin : OrphanedPins)
 		{
+			if (Pin->GetName() == InPinPath)
+			{
+				return Pin;
+			}
 			if (Pin->GetName() == Left)
 			{
 				if (Right.IsEmpty())

@@ -677,12 +677,15 @@ bool FWorkspaceEditor::AreAssetEntriesModified() const
 {
 	for(const UWorkspaceAssetEntry* Entry : Workspace->AssetEntries)
 	{
-		if(UObject* Asset = Entry->Asset.Get())
+		if (Entry != nullptr)
 		{
-			const UPackage* Package = Asset->GetOutermost();
-			if (Package->IsDirty() || Package->GetExternalPackages().ContainsByPredicate([](const UPackage* ExternalPackage)  { return ExternalPackage && ExternalPackage->IsDirty(); }))
+			if(UObject* Asset = Entry->Asset.Get())
 			{
-				return true;
+				const UPackage* Package = Asset->GetOutermost();
+				if (Package->IsDirty() || Package->GetExternalPackages().ContainsByPredicate([](const UPackage* ExternalPackage)  { return ExternalPackage && ExternalPackage->IsDirty(); }))
+				{
+					return true;
+				}
 			}
 		}
 	}

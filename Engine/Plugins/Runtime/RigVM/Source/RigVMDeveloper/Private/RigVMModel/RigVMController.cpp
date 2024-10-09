@@ -17472,9 +17472,14 @@ void URigVMController::OrphanPins(const TArray<FRepopulatePinsNodeData>& NodesPi
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
 				UE_LOG(LogRigVMDeveloper, Display, TEXT("Orphaning pin '%s'."), *PinPath);
 #endif
-				check(Pin->IsRootPin());
+				const bool bIsTraitPin = Pin->GetRootPin()->IsTraitPin();
+				check(Pin->IsRootPin() || bIsTraitPin);
 
-				const FString OrphanedName = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetName());
+				//const FString OrphanedName = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetName());
+				const FString OrphanedName = bIsTraitPin
+					? FString::Printf(TEXT("%s%s.%s"), URigVMPin::OrphanPinPrefix, *Pin->GetParentPin()->GetName(), *Pin->GetName())
+					: FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetName());
+
 				if (!NodeData.Node->FindPin(OrphanedName))
 				{
 					URigVMPin* OrphanPin = NewObject<URigVMPin>(NodeData.Node, *OrphanedName);
@@ -17878,7 +17883,7 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 	{
 		const FString PinPath = NodeData.PreviousPinInfos.GetPinPath(Index);
 		const int32 NewIndex = NodeData.NewPinInfos.GetIndexFromPinPath(PinPath);
-		const int32 RootIndex = NodeData.PreviousPinInfos.GetRootIndex(Index);
+		int32 RootIndex = NodeData.PreviousPinInfos.GetRootIndex(Index);
 
 		if (NewIndex == INDEX_NONE)
 		{
@@ -17886,6 +17891,11 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 			{
 				if (URigVMPin* Pin = InNode->FindPin(PinPath))
 				{
+					const bool bIsTraitPin = Pin->GetRootPin()->IsTraitPin();
+					if (bIsTraitPin)
+					{
+						RootIndex = Index;
+					}
 					if (!Pin->GetLinks().IsEmpty())
 					{
 						NodeData.bRequireRecreateLinks = true;
@@ -17896,7 +17906,7 @@ void URigVMController::GenerateRepopulatePinLists(const FRigVMRegistry& Registry
 					{
 						if (!NodeData.PreviousPinsToOrphan.Contains(RootIndex))
 						{
-							URigVMPin* RootPin = Pin->GetRootPin();
+							URigVMPin* RootPin = bIsTraitPin ? Pin : Pin->GetRootPin();
 
 							if (RootPin->GetSourceLinks(true).Num() > 0 ||
 								RootPin->GetTargetLinks(true).Num() > 0)
@@ -18096,9 +18106,13 @@ void URigVMController::RepopulatePinsOnNode(const FRigVMRegistry& Registry, cons
 #if UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
 			UE_LOG(LogRigVMDeveloper, Display, TEXT("Orphaning pin '%s'."), *PinPath);
 #endif
-			check(Pin->IsRootPin());
+			const bool bIsTraitPin = Pin->GetRootPin()->IsTraitPin();
+			check(Pin->IsRootPin() || bIsTraitPin);
 
-			const FString OrphanedName = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetName());
+			//const FString OrphanedName = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetName());
+			const FString OrphanedName = bIsTraitPin
+				? FString::Printf(TEXT("%s%s.%s"), URigVMPin::OrphanPinPrefix, *Pin->GetParentPin()->GetName(), *Pin->GetName())
+				: FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *Pin->GetName());
 			if (InNode->FindPin(OrphanedName) == nullptr)
 			{
 				Pin->DisplayName = Pin->GetFName();
@@ -18316,7 +18330,8 @@ void URigVMController::RemovePinsDuringRepopulate(URigVMNode* InNode, TArray<URi
 	{
 		if(bSetupOrphanedPins && !Pin->IsExecuteContext())
 		{
-			URigVMPin* RootPin = Pin->GetRootPin();
+			const bool bIsTraitPin = Pin->GetRootPin()->IsTraitPin();
+			URigVMPin* RootPin = bIsTraitPin ? Pin : Pin->GetRootPin();
 			const FString OrphanedName = FString::Printf(TEXT("%s%s"), URigVMPin::OrphanPinPrefix, *RootPin->GetName());
 
 			URigVMPin* OrphanedRootPin = nullptr;
@@ -18332,7 +18347,7 @@ void URigVMController::RemovePinsDuringRepopulate(URigVMNode* InNode, TArray<URi
 
 			if(OrphanedRootPin == nullptr)
 			{
-				if(Pin->IsRootPin()) // if we are passing root pins we can reparent them directly
+				if(Pin->IsRootPin() || bIsTraitPin) // if we are passing root pins we can reparent them directly
 				{
 					check(RootPin->GetLinkedSourcePins(true).IsEmpty());
 					check(RootPin->GetLinkedTargetPins(true).IsEmpty());
@@ -21146,6 +21161,7 @@ TArray<URigVMController::FLinkedPath> URigVMController::RemapLinkedPaths(
 	{
 		RemappedLinkedPaths.Add(LinkedPath);
 		FLinkedPath& RemappedLinkedPath = RemappedLinkedPaths.Last();
+		RemappedLinkedPath.OriginalPinPathRepresentation = LinkedPath.GetPinPathRepresentation();
 		RemappedLinkedPath.SourcePinPath = RemapPinPath(LinkedPath.SourcePinPath, false);
 		RemappedLinkedPath.TargetPinPath = RemapPinPath(LinkedPath.TargetPinPath, true);
 
@@ -21233,7 +21249,7 @@ bool URigVMController::RestoreLinkedPaths(
 	
 	for(const FLinkedPath& LinkedPath : RemappedLinkedPaths)
 	{
-		const FString OriginalPinPathRepresentation = LinkedPath.GetPinPathRepresentation();
+		const FString& OriginalPinPathRepresentation = LinkedPath.OriginalPinPathRepresentation;
 
 		const uint32 Hash = GetTypeHash(OriginalPinPathRepresentation);
 		if(ProcessedLinks.Contains(Hash))

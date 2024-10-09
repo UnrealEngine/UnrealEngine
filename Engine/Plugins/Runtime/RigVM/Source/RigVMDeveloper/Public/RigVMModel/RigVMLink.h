@@ -23,10 +23,7 @@ class RIGVMDEVELOPER_API URigVMLink : public UObject
 public:
 
 	// Default constructor
-	URigVMLink()
-	{
-		SourcePin = TargetPin = nullptr;
-	}
+	URigVMLink() = default;
 
 	// Serialization override
 	virtual void Serialize(FArchive& Ar) override;
@@ -112,7 +109,7 @@ private:
 	UPROPERTY()
 	FString TargetPinPath;
 
-	mutable URigVMPin* SourcePin;
-	mutable URigVMPin* TargetPin;
+	mutable URigVMPin* SourcePin = nullptr;
+	mutable URigVMPin* TargetPin = nullptr;
 };
 

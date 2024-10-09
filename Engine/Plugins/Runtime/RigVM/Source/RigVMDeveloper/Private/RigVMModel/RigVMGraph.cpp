@@ -267,7 +267,10 @@ URigVMPin* URigVMGraph::FindPin(const FString& InPinPath) const
 	URigVMNode* Node = FindNode(Left);
 	if (Node)
 	{
-		return Node->FindPin(Right);
+		if (URigVMPin* Pin = Node->FindPin(Right))
+		{
+			return Pin;
+		}
 	}
 
 	return nullptr;
