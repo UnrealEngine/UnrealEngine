@@ -168,6 +168,7 @@
 
 #include "SMaterialParametersOverviewWidget.h"
 #include "SMaterialEditorCustomPrimitiveDataWidget.h"
+#include "SMaterialExpressionsOverviewWidget.h"
 #include "IPropertyRowGenerator.h"
 #include "LandscapeMaterialInstanceConstant.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -503,6 +504,11 @@ void FMaterialEditor::RegisterToolbarTab(const TSharedRef<class FTabManager>& In
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.Palette"));	// SUBSTRATE_TODO a Substrate icon
 
+	InTabManager->RegisterTabSpawner(FMaterialEditorTabs::MaterialOverviewTabId, FOnSpawnTab::CreateSP(this, &FMaterialEditor::SpawnTab_MaterialExpressionsOverview))
+		.SetDisplayName(LOCTEXT("MaterialOverviewTab", "Overview"))
+		.SetGroup(WorkspaceMenuCategoryRef)
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
+
 	MaterialStatsManager->RegisterTabs();
 
 	OnRegisterTabSpawners().Broadcast(InTabManager);
@@ -527,6 +533,7 @@ void FMaterialEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>&
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::CustomPrimitiveTabId);
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::LayerPropertiesTabId);
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::SubstrateTabId);
+	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::MaterialOverviewTabId);
 
 	MaterialStatsManager->UnregisterTabs();
 
@@ -1791,6 +1798,11 @@ void FMaterialEditor::CreateInternalWidgets()
 	Generator->OnRowsRefreshed().AddSP(this, &FMaterialEditor::GeneratorRowsRefreshed);
 	MaterialCustomPrimitiveDataWidget = SNew(SMaterialCustomPrimitiveDataPanel, MaterialEditorInstance);
 
+	MaterialExpressionsOverviewWidget = SNew(SMaterialExpressionsOverviewPanel)
+		.InMaterialEditorInstance(MaterialEditorInstance)
+		.InGenerator(Generator)
+		.InMaterialDetailsView(MaterialDetailsView);
+
 #if ENABLE_MATERIAL_LAYER_PROTOTYPE
 	MaterialLayersFunctionsInstance = SNew(SMaterialLayersFunctionsInstanceWrapper)
 		.InMaterialEditorInstance(MaterialEditorInstance)
@@ -1873,9 +1885,10 @@ void FMaterialEditor::OnFinishedChangingProperties(const FPropertyChangedEvent& 
 		{
 			RefreshExpressionPreviews(true);
 		}
+
 		RefreshPreviewViewport();
 		UpdatePreviewMaterial();
-		MaterialCustomPrimitiveDataWidget->UpdateEditorInstance(MaterialEditorInstance);
+		SetEditorInstanceForWidgets();
 	}
 }
 
@@ -5212,7 +5225,7 @@ void FMaterialEditor::OnPromoteToParameter(const FToolMenuContext& InMenuContext
 	}
 	if (MaterialEditorInstance != nullptr)
 	{
-		MaterialCustomPrimitiveDataWidget->UpdateEditorInstance(MaterialEditorInstance);
+		SetEditorInstanceForWidgets();
 	}
 }
 
@@ -5450,7 +5463,7 @@ void FMaterialEditor::OnCreateSubstrateNodeForPin(const FToolMenuContext& InMenu
 
 	if (MaterialEditorInstance != nullptr)
 	{
-		MaterialCustomPrimitiveDataWidget->UpdateEditorInstance(MaterialEditorInstance);
+		SetEditorInstanceForWidgets();
 	}
 }
 
@@ -5801,6 +5814,22 @@ TSharedRef<SDockTab> FMaterialEditor::SpawnTab_Substrate(const FSpawnTabArgs& Ar
 		];
 
 	return SubstrateTab;
+}
+
+TSharedRef<SDockTab> FMaterialEditor::SpawnTab_MaterialExpressionsOverview(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId() == FMaterialEditorTabs::MaterialOverviewTabId);
+
+	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
+		.Label(LOCTEXT("MaterialOverviewTabTitle", "Nodes Overview"))
+		[
+			SNew(SBox)
+			[
+				MaterialExpressionsOverviewWidget.ToSharedRef()
+			]
+		];
+
+	return SpawnedTab;
 }
 
 void FMaterialEditor::SetPreviewExpression(UMaterialExpression* NewPreviewExpression)
@@ -6373,6 +6402,8 @@ void FMaterialEditor::DeleteNodesInternal(const TArray<class UEdGraphNode*>& Nod
 			FBlueprintEditorUtils::RemoveNode(NULL, NodesToDelete[Index], true);
 		}
 	}
+
+	SetEditorInstanceForWidgets();
 }
 
 void FMaterialEditor::CopySelectedNodes()
@@ -7289,6 +7320,8 @@ void FMaterialEditor::PostUndo(bool bSuccess)
 			FocusedGraphEdPtr.Pin()->NotifyGraphChanged();
 		}
 
+		SetEditorInstanceForWidgets();
+
 		SetMaterialDirty();
 
 		UpdateGenerator();
@@ -7310,7 +7343,7 @@ void FMaterialEditor::NotifyPostChange( const FPropertyChangedEvent& PropertyCha
 
 	if ( PropertyThatChanged )
 	{
-		MaterialCustomPrimitiveDataWidget->UpdateEditorInstance(MaterialEditorInstance);
+		SetEditorInstanceForWidgets();
 
 		const FName NameOfPropertyThatChanged( *PropertyThatChanged->GetName() );
 		if ((NameOfPropertyThatChanged == GET_MEMBER_NAME_CHECKED(UMaterialInterface, PreviewMesh)) ||
@@ -7601,7 +7634,7 @@ void FMaterialEditor::OnColorPickerCommitted(FLinearColor LinearColor, TWeakObje
 		}
 
 		RefreshExpressionPreviews();
-		MaterialCustomPrimitiveDataWidget->UpdateEditorInstance(MaterialEditorInstance);
+		SetEditorInstanceForWidgets();
 	}
 }
 
@@ -8079,6 +8112,12 @@ void FMaterialEditor::AddSelectedExpressionToFavorites()
 	}
 }
 
+void FMaterialEditor::SetEditorInstanceForWidgets() const
+{
+	MaterialCustomPrimitiveDataWidget->SetEditorInstance(MaterialEditorInstance);
+	MaterialExpressionsOverviewWidget->SetEditorInstance(MaterialEditorInstance);
+}
+
 void FMaterialEditor::UpdateDetailView()
 {
 	GetDetailView()->InvalidateCachedState();
@@ -8282,7 +8321,7 @@ void FMaterialEditor::OnNodeTitleCommitted(const FText& NewText, ETextCommit::Ty
 		NodeBeingChanged->Modify();
 		NodeBeingChanged->OnRenameNode(NewName);
 		UpdateGenerator();
-		MaterialCustomPrimitiveDataWidget->UpdateEditorInstance(MaterialEditorInstance);
+		SetEditorInstanceForWidgets();
 	}
 }
 

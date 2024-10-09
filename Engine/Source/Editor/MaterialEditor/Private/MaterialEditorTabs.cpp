@@ -15,3 +15,4 @@ const FName FMaterialEditorTabs::ParameterDefaultsTabId(TEXT("MaterialEditor_Par
 const FName FMaterialEditorTabs::CustomPrimitiveTabId(TEXT("MaterialEditor_CustomPrimitiveData"));
 const FName FMaterialEditorTabs::LayerPropertiesTabId(TEXT("MaterialInstanceEditor_MaterialLayerProperties"));
 const FName FMaterialEditorTabs::SubstrateTabId(TEXT("MaterialEditor_Substrate"));
+const FName FMaterialEditorTabs::MaterialOverviewTabId(TEXT("MaterialEditor_MaterialExpressionOverview"));

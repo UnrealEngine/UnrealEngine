@@ -951,6 +951,9 @@ private:
 	/** Adds the selected expression to the favorites list. */
 	void AddSelectedExpressionToFavorites();
 
+	/* Updates internal material editor widgets */
+	void SetEditorInstanceForWidgets() const;
+
 private:
 	TSharedRef<SDockTab> SpawnTab_Preview(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_MaterialProperties(const FSpawnTabArgs& Args);
@@ -961,6 +964,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_CustomPrimitiveData(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_LayerProperties(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Substrate(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_MaterialExpressionsOverview(const FSpawnTabArgs& Args);
 
 	void OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
 	void OnFinishedChangingParametersFromOverview(const FPropertyChangedEvent& PropertyChangedEvent);
@@ -1000,6 +1004,10 @@ private:
 	/** Parameter overview list View */
 	TSharedPtr<class SMaterialParametersOverviewPanel> MaterialParametersOverviewWidget;
 
+	/** Shared texture samplers list view **/
+	TSharedPtr<class SMaterialExpressionsOverviewPanel> MaterialExpressionsOverviewWidget;
+
+	/** Custom primitive data widget **/
 	TSharedPtr<class SMaterialCustomPrimitiveDataPanel> MaterialCustomPrimitiveDataWidget;
 
 	/** Layer Properties View */
