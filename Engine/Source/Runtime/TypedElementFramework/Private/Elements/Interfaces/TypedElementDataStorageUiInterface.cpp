@@ -101,26 +101,28 @@ TSharedPtr<SWidget> FTypedElementWidgetConstructor::ConstructFinalWidget(
 {
 	// Add the additional columns to the UI row
 	TSharedPtr<SWidget> Widget = SNullWidget::NullWidget;
-	DataStorage->AddColumns(Row, GetAdditionalColumnsList());
 	
 	if (const FTypedElementRowReferenceColumn* RowReference = DataStorage->GetColumn<FTypedElementRowReferenceColumn>(Row))
 	{
 		bool bConstructWidget = DataStorage->IsRowAssigned(RowReference->Row);
 
 		// If the original row matches this widgets query conditions currently, create the actual internal widget
-		if (const UE::Editor::DataStorage::Queries::FConditions* MatchedQueryConditions = GetQueryConditions())
+		if (const UE::Editor::DataStorage::Queries::FConditions* MatchedQueryConditions = GetQueryConditions();
+			MatchedQueryConditions != nullptr && bConstructWidget)
 		{
 			bConstructWidget &= DataStorage->MatchesColumns(RowReference->Row, *MatchedQueryConditions);
 		}
 		
 		if (bConstructWidget)
 		{
+			DataStorage->AddColumns(Row, GetAdditionalColumnsList());
 			Widget = Construct(Row, DataStorage, DataStorageUi, Arguments);
 		}
 	}
 	// If we don't have an original row, simply construct the widget
 	else
 	{
+		DataStorage->AddColumns(Row, GetAdditionalColumnsList());
 		Widget = Construct(Row, DataStorage, DataStorageUi, Arguments);
 	}
 

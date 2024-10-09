@@ -211,18 +211,10 @@ namespace UE::Editor::DataStorage
 		// We are looking for widgets that have a row reference
 		TArray<const UScriptStruct*> SelectionColumns({FTypedElementSlateWidgetReferenceColumn::StaticStruct(), FTypedElementRowReferenceColumn::StaticStruct()});
 
-		// We need to remove duplicates because TEDS/Mass does not handle having the same column in Select() and Where()
-		TArray<const UScriptStruct*> AdditionalWidgetColumns = CellWidgetConstructor->GetAdditionalColumnsList().FilterByPredicate([&SelectionColumns](const UScriptStruct* Column)
-		{
-			return !SelectionColumns.Contains(Column);
-		});
-		
 		// Query to get all widgets that were created by this column
 		WidgetQuery = Storage->RegisterQuery(
 			Select()
 				.ReadOnly(SelectionColumns)
-			.Where()
-				.All(AdditionalWidgetColumns)
 			.Compile());
 	}
 

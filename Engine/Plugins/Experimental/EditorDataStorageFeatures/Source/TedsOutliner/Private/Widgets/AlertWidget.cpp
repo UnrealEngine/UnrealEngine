@@ -193,7 +193,7 @@ void UAlertWidgetFactory::RegisterAlertQueries(IEditorDataStorageProvider& DataS
 		.Compile());
 	
 	DataStorage.RegisterQuery(
-		Select(TEXT("Sync Transform column to heads up display"),
+		Select(TEXT("Update alert widget state"),
 			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncWidgets))
 				.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context,
