@@ -166,6 +166,54 @@ public:
 		UPARAM(ref, DisplayName="PolyGroup IDs Out") FGeometryScriptIndexList& PolygroupIDsOut );
 
 	/**
+	 * Compute the bounds of a PolyGroup
+	 * 
+	 * @param GroupLayer The PolyGroup layer to query
+	 * @param GroupID The PolyGroup to query
+	 * @param Bounds The bounds of the PolyGroups's triangles. Can be invalid if the PolyGroup was not found.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Get PolyGroup Bounding Box"))
+	static UPARAM(DisplayName = "Target Mesh") const UDynamicMesh*
+	GetPolyGroupBoundingBox(const UDynamicMesh* TargetMesh,
+		FGeometryScriptGroupLayer GroupLayer,
+		int32 GroupID,
+		FBox& Bounds);
+
+	/**
+	 * Compute the UV bounds of a PolyGroup
+	 * 
+	 * @param GroupLayer The PolyGroup layer to query
+	 * @param GroupID The PolyGroup to query
+	 * @param UVChannel The UV channel to query
+	 * @param UVBounds The bounds of the PolyGroups's UV triangles. Can be invalid if the PolyGroup was not found or did not have UVs in the requested channel.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Get PolyGroup UV Bounding Box"))
+	static UPARAM(DisplayName = "Target Mesh") const UDynamicMesh*
+	GetPolyGroupUVBoundingBox(const UDynamicMesh* TargetMesh,
+		FGeometryScriptGroupLayer GroupLayer,
+		int32 GroupID,
+		UPARAM(DisplayName = "UV Channel") int32 UVChannel,
+		UPARAM(DisplayName = "UV Bounds") FBox2D& UVBounds);
+
+	/**
+	 * Compute the UV centroid of a PolyGroup
+	 * 
+	 * @param GroupLayer The PolyGroup layer to query
+	 * @param GroupID The PolyGroup to query
+	 * @param UVChannel The UV channel to query
+	 * @param Centroid The centroid of the polygroup's UV triangles
+	 * @param bIsValid True if a valid centroid was found, false otherwise. Can be false if the PolyGroup was not found or did not have UVs in the requested channel.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Get PolyGroup UV Centroid"))
+	static UPARAM(DisplayName = "Target Mesh") const UDynamicMesh*
+	GetPolyGroupUVCentroid(const UDynamicMesh* TargetMesh,
+		FGeometryScriptGroupLayer GroupLayer,
+		int32 GroupID,
+		UPARAM(DisplayName = "UV Channel") int32 UVChannel,
+		FVector2D& Centroid,
+		bool& bIsValid);
+
+	/**
 	 * Create list of all triangles with the given PolyGroup ID in the given GroupLayer (not necessarily a single connected-component)
 	 */
 	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Get Triangles In PolyGroup"))
