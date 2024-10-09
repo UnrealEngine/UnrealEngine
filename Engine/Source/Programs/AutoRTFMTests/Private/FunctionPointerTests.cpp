@@ -40,41 +40,32 @@ namespace
 
 TEST_CASE("FunctionPointer.CStyle")
 {
-	int Result = 0;
 	AutoRTFM::Commit([&]
 		{
 			CStyleType CStyle = GetTestCFunction();
-			Result = CStyle();
+			REQUIRE(42 == CStyle());
 		});
-
-	REQUIRE(42 == Result);
 }
 
 TEST_CASE("FunctionPointer.StandardLibrary")
 {
 	SECTION("Created inside transaction")
 	{
-		float Result = 0;
 		AutoRTFM::Commit([&]
 			{
 				CosfType fn = GetCosfFunction();
-				Result = fn(0.0f);
+				REQUIRE(1.0f == fn(0.0f));
 			});
-
-		REQUIRE(Result == 1.0f);
 	}
 
 	SECTION("Created outside transaction")
 	{
-		int Result = 0;
 		CosfType fn = GetCosfFunction();
 
 		AutoRTFM::Commit([&]
 			{
-				Result = fn(0.0f);
+				REQUIRE(1.0f == fn(0.0f));
 			});
-
-		REQUIRE(Result == 1.0f);
 	}
 }
 

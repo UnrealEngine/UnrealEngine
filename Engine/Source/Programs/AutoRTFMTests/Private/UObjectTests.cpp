@@ -184,24 +184,14 @@ TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 	{
 		SECTION("Commit")
 		{
-			FTestAnnotation PreGet;
-			FTestAnnotation PostGet;
-
 			AutoRTFM::Transact([&]
 			{
-				FTestAnnotation Pre = AnnotationMap.GetAnnotation(Key);
+				REQUIRE(FTestAnnotation() == AnnotationMap.GetAnnotation(Key));
 				AnnotationMap.AddAnnotation(Key, ValueA);
-				FTestAnnotation Post = AnnotationMap.GetAnnotation(Key);
-				AutoRTFM::Open([&]
-				{
-					PreGet = Pre;
-					PostGet = Post;
-				});
+				REQUIRE(ValueA == AnnotationMap.GetAnnotation(Key));
 			});
 
 			REQUIRE(ValueA == AnnotationMap.GetAnnotation(Key));
-			REQUIRE(FTestAnnotation() == PreGet);
-			REQUIRE(ValueA == PostGet);
 		}
 
 		SECTION("Abort")
@@ -222,24 +212,14 @@ TEST_CASE("FUObjectAnnotationSparse.AddAnnotation")
 
 		SECTION("Commit")
 		{
-			FTestAnnotation PreGet;
-			FTestAnnotation PostGet;
-
 			AutoRTFM::Transact([&]
 			{
-				FTestAnnotation Pre = AnnotationMap.GetAnnotation(Key);
+				REQUIRE(ValueB == AnnotationMap.GetAnnotation(Key));
 				AnnotationMap.AddAnnotation(Key, ValueA);
-				FTestAnnotation Post = AnnotationMap.GetAnnotation(Key);
-				AutoRTFM::Open([&]
-				{
-					PreGet = Pre;
-					PostGet = Post;
-				});
+				REQUIRE(ValueA == AnnotationMap.GetAnnotation(Key));
 			});
 
 			REQUIRE(ValueA == AnnotationMap.GetAnnotation(Key));
-			REQUIRE(ValueB == PreGet);
-			REQUIRE(ValueA == PostGet);
 		}
 
 		SECTION("Abort")
@@ -364,12 +344,13 @@ TEST_CASE("UObject.FUObjectThreadContext")
 		
 		static void CtorCreateInnerClosed(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
 		{
-			(void) AutoRTFM::Close([&]
+			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
 			{
 				REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
 				CreateObjectWithCtor(nullptr);
 				REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
 			});
+			REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
 		}
 		
 		static void CtorCreateInnerTransact(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
@@ -385,11 +366,12 @@ TEST_CASE("UObject.FUObjectThreadContext")
 		static void CtorAbort(const FObjectInitializer& ObjectInitializer, UMyAutoRTFMTestObject& Object)
 		{
 			REQUIRE(1 == FUObjectThreadContext::Get().IsInConstructor);
-			(void) AutoRTFM::Close([&]
+			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
 			{
 				AutoRTFM::AbortTransaction();
 				FAIL(/* unreachable */);
 			});
+			REQUIRE(AutoRTFM::EContextStatus::AbortedByRequest == Status);
 		}
 	};
 

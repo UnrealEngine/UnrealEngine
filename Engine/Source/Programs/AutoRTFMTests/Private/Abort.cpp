@@ -50,7 +50,6 @@ TEST_CASE("Abort")
 
 TEST_CASE("Abort.NestedAbortOrder")
 {
-	AutoRTFM::ETransactionResult InnerResult;
 	unsigned Orderer = 0;
 
 	AutoRTFM::Commit([&]
@@ -61,7 +60,7 @@ TEST_CASE("Abort.NestedAbortOrder")
 			Orderer = 0;
 		});
 
-		InnerResult = AutoRTFM::Transact([&]
+		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 		{
 			AutoRTFM::OnAbort([&]
 				{
@@ -77,57 +76,52 @@ TEST_CASE("Abort.NestedAbortOrder")
 
 			AutoRTFM::AbortTransaction();
 		});
+		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == InnerResult);
 	REQUIRE(2 == Orderer);
 }
 
 TEST_CASE("Abort.TransactionInOnCommit")
 {
-	AutoRTFM::ETransactionResult InnerResult;
-
 	AutoRTFM::Commit([&]
 	{
 		AutoRTFM::OnCommit([&]
 		{
 			bool bDidSomething = false;
 
-			InnerResult = AutoRTFM::Transact([&]
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
 				bDidSomething = true;
 			});
 
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactInOnCommit == Result);
 			REQUIRE(false == bDidSomething);
 		});
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactInOnCommit == InnerResult);
 }
 
 TEST_CASE("Abort.TransactionInOnAbort")
 {
-	AutoRTFM::ETransactionResult Result;
-	AutoRTFM::ETransactionResult InnerResult;
-
-	Result = AutoRTFM::Transact([&]
+	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 	{
 		AutoRTFM::OnAbort([&]
 		{
 			bool bDidSomething = false;
 
-			InnerResult = AutoRTFM::Transact([&]
+			AutoRTFM::ETransactionResult InnerResult = AutoRTFM::Transact([&]
 			{
 				bDidSomething = true;
 			});
 
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactInOnAbort == InnerResult);
 			REQUIRE(false == bDidSomething);
 		});
 
 		AutoRTFM::AbortTransaction();
 	});
 
-	REQUIRE(AutoRTFM::ETransactionResult::AbortedByTransactInOnAbort == InnerResult);
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 }
 
@@ -679,9 +673,8 @@ TEST_CASE("Abort.LanguageThroughOpen")
 // Test for SOL-5804
 TEST_CASE("Abort.StackWriteToOuterOpen")
 {
-	std::string_view TestResult;
-	AutoRTFM::EContextStatus CloseStatus = AutoRTFM::EContextStatus::Idle;
 	bool WritesUndone = true;
+	bool Success = false;
 
 	const AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
 	{
@@ -689,7 +682,7 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 		{
 			std::array<int, 64> Values{};
 
-			CloseStatus = AutoRTFM::Close([&]
+			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&]
 			{
 				// On stack outside transaction.
 				// Should be reverted as part of the abort.
@@ -702,6 +695,8 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 					Values[I] = static_cast<int>(I * 10);
 				}
 			});
+
+			REQUIRE(AutoRTFM::EContextStatus::OnTrack == Status);
 		});
 
 		// If any of the variables on the stack within the Open() get written to
@@ -713,15 +708,15 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 		{
 			if (!WritesUndone)
 			{
-				TestResult = "OnAbort was called without first reverting memory";
+				FAIL("OnAbort was called without first reverting memory");
 			}
 			else if (StackGuard != std::array<int, 64>{})
 			{
-				TestResult = "StackGuard was corrupted";
+				FAIL("StackGuard was corrupted");
 			}
 			else
 			{
-				TestResult = "Success";
+				Success = true;
 			}
 		});
 
@@ -729,9 +724,8 @@ TEST_CASE("Abort.StackWriteToOuterOpen")
 		AutoRTFM::AbortTransaction();
 	});
 
+	REQUIRE(Success);
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == TransactionResult);
-	REQUIRE(AutoRTFM::EContextStatus::OnTrack == CloseStatus);
-	REQUIRE("Success" == TestResult);
 }
 
 TEST_CASE("Abort.PushOnAbortOrdering")

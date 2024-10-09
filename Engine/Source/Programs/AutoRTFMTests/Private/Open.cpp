@@ -185,14 +185,12 @@ TEST_CASE("Open.ReturnValue")
             };
             static_assert(AutoRTFM::IsSafeToReturnFromOpen<FMyStruct>);
 
-            FMyStruct StructResult;
             AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
             {
                 FMyStruct Closed = AutoRTFM::Open([] { return FMyStruct{42}; });
-                AutoRTFM::Open([&] { StructResult = Closed; });
+                REQUIRE(42 == Closed.Value);
             });
             REQUIRE(AutoRTFM::ETransactionResult::Committed == TransactionResult);
-            REQUIRE(42 == StructResult.Value);
         }
         SECTION("AutoRTFMAssignFromOpenToClosed() by const-ref")
         {
@@ -206,14 +204,12 @@ TEST_CASE("Open.ReturnValue")
             };
             static_assert(AutoRTFM::IsSafeToReturnFromOpen<FMyStruct>);
 
-            FMyStruct StructResult;
             AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
             {
                 FMyStruct Closed = AutoRTFM::Open([] { return FMyStruct{42}; });
-                AutoRTFM::Open([&] { StructResult = Closed; });
+                REQUIRE(42 == Closed.Value);
             });
             REQUIRE(AutoRTFM::ETransactionResult::Committed == TransactionResult);
-            REQUIRE(42 == StructResult.Value);
         }
         SECTION("AutoRTFMAssignFromOpenToClosed() by rvalue-ref")
         {
@@ -229,16 +225,14 @@ TEST_CASE("Open.ReturnValue")
             };
             static_assert(AutoRTFM::IsSafeToReturnFromOpen<FMyStruct>);
 
-            bool WasMoved = false;
-            FMyStruct StructResult;
             AutoRTFM::ETransactionResult TransactionResult = AutoRTFM::Transact([&]
             {
+                bool WasMoved = false;
                 FMyStruct Closed = AutoRTFM::Open([&] { return FMyStruct{42, &WasMoved}; });
-                AutoRTFM::Open([&] { StructResult = Closed; });
+                REQUIRE(true == WasMoved);
+                REQUIRE(42 == Closed.Value);
             });
             REQUIRE(AutoRTFM::ETransactionResult::Committed == TransactionResult);
-            REQUIRE(true == WasMoved);
-            REQUIRE(42 == StructResult.Value);
         }
     }
 }
