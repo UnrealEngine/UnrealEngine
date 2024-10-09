@@ -237,12 +237,12 @@ void FRayTracingDynamicGeometryCollection::AddDynamicMeshBatchForGeometryUpdate(
 		VertexPositionBuffer->UsedSize += UpdateParams.VertexBufferSize;
 
 		// Make sure vertex buffer offset is aligned to 16 (required for Raw SRV views)
-		VertexPositionBuffer->UsedSize = Align(VertexPositionBuffer->UsedSize, 16);
+		VertexPositionBuffer->UsedSize = Align(VertexPositionBuffer->UsedSize, RHI_MIN_BUFFER_ALIGNMENT);
 
 		bUseSharedVertexBuffer = true;
 		RWBuffer = &VertexPositionBuffer->RWBuffer;
 	}
-	check(IsAligned(VertexBufferOffset, 16));
+	check(IsAligned(VertexBufferOffset, RHI_MIN_BUFFER_ALIGNMENT));
 
 	FRayTracingDynamicGeometryBuildParams GeometryBuildParams;
 	GeometryBuildParams.DispatchCommands.Reserve(UpdateParams.MeshBatches.Num());
