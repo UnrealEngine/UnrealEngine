@@ -644,6 +644,8 @@ namespace Audio
 
 	void FAsyncSoundWavePCMWriteWorker::DoWork()
 	{
+	    check (Writer);
+		
 		switch (TaskType)
 		{
 			case Audio::ESoundWavePCMWriteTaskType::GenerateSoundWave:
