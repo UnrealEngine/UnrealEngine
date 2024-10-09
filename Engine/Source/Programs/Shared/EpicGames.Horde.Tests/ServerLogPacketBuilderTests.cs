@@ -32,7 +32,7 @@ namespace EpicGames.Horde.Tests
 		{
 			public List<LogEvent> _lines = new List<LogEvent>();
 
-			public IDisposable BeginScope<TState>(TState state) => null!;
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null!;
 
 			public bool IsEnabled(LogLevel logLevel) => true;
 

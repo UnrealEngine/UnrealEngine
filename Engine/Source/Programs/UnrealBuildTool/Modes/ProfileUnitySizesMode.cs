@@ -54,7 +54,7 @@ namespace UnrealBuildTool
 			}
 
 			/// <inheritdoc/>
-			public IDisposable BeginScope<TState>(TState State)
+			public IDisposable? BeginScope<TState>(TState State) where TState : notnull
 			{
 				return Inner.BeginScope(State);
 			}

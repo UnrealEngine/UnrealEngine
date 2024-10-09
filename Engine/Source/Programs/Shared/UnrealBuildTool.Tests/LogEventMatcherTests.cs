@@ -32,7 +32,7 @@ namespace UnrealBuildTool.Tests
 
 			public List<LogEvent> _events = [];
 
-			public IDisposable BeginScope<TState>(TState state) => new Scope();
+			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => new Scope();
 
 			public bool IsEnabled(LogLevel logLevel) => true;
 

@@ -956,6 +956,6 @@ namespace UnrealGameSync
 
 		public bool IsEnabled(LogLevel logLevel) => true;
 
-		public IDisposable BeginScope<TState>(TState state) => new NullDisposable();
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => new NullDisposable();
 	}
 }

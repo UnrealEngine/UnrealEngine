@@ -48,7 +48,7 @@ namespace EpicGames.Core
 		public bool IsEnabled(LogLevel logLevel) => logLevel >= _minLevel;
 
 		/// <inheritdoc/>
-		public IDisposable BeginScope<TState>(TState state) => new Disposable();
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => new Disposable();
 
 		/// <inheritdoc/>
 		public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)

@@ -75,7 +75,7 @@ namespace EpicGames.Horde.Logs
 		public bool IsEnabled(LogLevel logLevel) => logLevel >= _minimumLevel;
 
 		/// <inheritdoc/>
-		public IDisposable BeginScope<TState>(TState state)
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull
 			=> null!;
 
 		private void WriteFormattedEvent(JsonLogEvent jsonLogEvent)

@@ -768,7 +768,7 @@ namespace HordeServer.Jobs
 			IAgent agent = waiter.Agent;
 			LeaseId leaseId = new(BinaryIdUtils.CreateNew()); // Generate a new unique id for the lease
 
-			using IDisposable logScope = _logger
+			using IDisposable? logScope = _logger
 				.WithProperty("JobId", job.Id.ToString())
 				.WithProperty("BatchId", batch.Id.ToString())
 				.WithProperty("AgentId", agent.Id.ToString())

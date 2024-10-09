@@ -876,7 +876,7 @@ namespace EpicGames.Core
 		public void RenderTo(ILogger logger) => Events.ForEach( x => logger.Log(x.Level, x.Id, x, null, (s, e) => s.ToString()) );
 
 		/// <inheritdoc/>
-		public IDisposable BeginScope<TState>(TState state) => _scopeCollection.BeginScope(state);
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => _scopeCollection.BeginScope(state);
 
 		/// <inheritdoc/>
 		public bool IsEnabled(LogLevel logLevel) => true;
@@ -922,7 +922,7 @@ namespace EpicGames.Core
 			}
 		}
 
-		public IDisposable BeginScope<TState>(TState state) => _inner.BeginScope(state);
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => _inner.BeginScope(state);
 
 		public bool IsEnabled(LogLevel logLevel) => _inner.IsEnabled(logLevel);
 
@@ -1230,7 +1230,7 @@ namespace EpicGames.Core
 		}
 
 		/// <inheritdoc/>
-		public IDisposable BeginScope<TState>(TState state)
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull
 			=> _scopeCollection.BeginScope(state);
 
 		/// <inheritdoc/>

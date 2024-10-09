@@ -26,7 +26,7 @@ namespace EpicGames.Core
 		}
 
 		/// <inheritdoc/>
-		public IDisposable BeginScope<TState>(TState state) => _inner.BeginScope<TState>(state);
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull => _inner.BeginScope<TState>(state);
 
 		/// <inheritdoc/>
 		public bool IsEnabled(LogLevel logLevel) => _inner.IsEnabled(logLevel);

@@ -46,7 +46,7 @@ namespace EpicGames.Core
 			/// Starts new scope on underlying logger, passing previously set properties
 			/// </summary>
 			/// <returns>Original IDisposable from ILogger.BeginScope()</returns>
-			public IDisposable BeginScope()
+			public IDisposable? BeginScope()
 			{
 				return _logger.BeginScope(_properties);
 			}

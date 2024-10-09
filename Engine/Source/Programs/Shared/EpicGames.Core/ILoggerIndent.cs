@@ -172,7 +172,7 @@ namespace EpicGames.Core
 		}
 
 		/// <inheritdoc/>
-		public IDisposable BeginScope<TState>(TState state)
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull
 		{
 			ILoggerIndent? indent = state as ILoggerIndent;
 			if (indent != null)
@@ -234,7 +234,7 @@ namespace EpicGames.Core
 		/// <param name="logger">Logger interface</param>
 		/// <param name="indent">The indent to apply</param>
 		/// <returns>Disposable object</returns>
-		public static IDisposable BeginIndentScope(this ILogger logger, string indent)
+		public static IDisposable? BeginIndentScope(this ILogger logger, string indent)
 		{
 			return logger.BeginScope(new LoggerIndent(indent));
 		}

@@ -130,7 +130,7 @@ namespace EpicGames.UBA
 		}
 
 		/// <inheritdoc/>
-		public IDisposable BeginScope<TState>(TState state)
+		public IDisposable? BeginScope<TState>(TState state) where TState : notnull
 		{
 			return _internalLogger.BeginScope(state);
 		}

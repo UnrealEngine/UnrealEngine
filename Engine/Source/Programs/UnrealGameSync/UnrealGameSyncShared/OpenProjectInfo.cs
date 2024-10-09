@@ -59,7 +59,7 @@ namespace UnrealGameSync
 
 		public static async Task<OpenProjectInfo> CreateAsync(IPerforceConnection defaultConnection, UserSelectedProjectSettings selectedProject, UserSettings userSettings, bool generateP4Config, ILogger<OpenProjectInfo> logger, CancellationToken cancellationToken)
 		{
-			using IDisposable loggerScope = logger.BeginScope("Project {SelectedProject}", selectedProject.ToString());
+			using IDisposable? loggerScope = logger.BeginScope("Project {SelectedProject}", selectedProject.ToString());
 			logger.LogInformation("Detecting settings for {Project}", selectedProject);
 
 			// Use the cached client path to the file if it's available; it's much quicker than trying to find the correct workspace.
