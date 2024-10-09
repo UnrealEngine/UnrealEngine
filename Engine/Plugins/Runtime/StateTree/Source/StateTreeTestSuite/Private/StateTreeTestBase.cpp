@@ -71,7 +71,5 @@ FGameplayTag FStateTreeTestBase::GetTestTag3()
 
 }//namespace UE::StateTree::Tests
 
-UE_ENABLE_OPTIMIZATION_SHIP
-
 #undef LOCTEXT_NAMESPACE
 
