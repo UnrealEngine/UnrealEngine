@@ -416,7 +416,7 @@ namespace uba
 		TString command;
 		u16 port = DefaultPort;
 		u16 proxyPort = DefaultStorageProxyPort;
-		StringBuffer<> agentName(DefaultAgentName);
+		StringBuffer<> agentName;
 		bool useListen = false;
 		bool logToFile = false;
 		bool storeCompressed = true;
@@ -786,6 +786,9 @@ namespace uba
 				zone.Append(aws.GetAvailabilityZone());
 		}
 		#endif
+
+		if (agentName.IsEmpty())
+			agentName.Append(DefaultAgentName);
 
 		if (!zone.count)
 			GetZone(zone);
