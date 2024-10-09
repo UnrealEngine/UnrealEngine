@@ -158,7 +158,8 @@ namespace uba
 	};
 
 
-	struct RulesRec { const tchar* app; ApplicationRules* rules; };
+	struct RulesRec { u32 hash; ApplicationRules* rules; };
 
 	const RulesRec* GetApplicationRules();
+	u32 GetApplicationHash(const StringView& str);
 }

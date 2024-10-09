@@ -1422,18 +1422,21 @@ namespace uba
 		
 		while (true)
 		{
+			exeName.MakeLower();
+			u32 appHash = GetApplicationHash(exeName);
+
 			for (u32 i = 1;; ++i)
 			{
-				const tchar* app = rules[i].app;
-				if (!app)
+				u32 hash = rules[i].hash;
+				if (!hash)
 					break;
-				if (!exeName.Equals(app))
+				if (appHash != hash)
 					continue;
-				return GetApplicationRules()[i].rules;
+				return rules[i].rules;
 			}
 
 			if (!exeName.Equals(TC("dotnet.exe")))
-				return GetApplicationRules()[0].rules;
+				return rules[0].rules;
 			
 			u32 firstArgumentStart = 0;
 			u32 firstArgumentEnd = 0;
@@ -1467,7 +1470,7 @@ namespace uba
 			}
 			exeName.Clear().Append(si.arguments + firstArgumentStart, firstArgumentEnd - firstArgumentStart);
 		}
-		return GetApplicationRules()[0].rules;
+		return rules[0].rules;
 	}
 
 	const tchar* Session::GetTempPath()
