@@ -87,16 +87,25 @@ enum EMotionMatchTestFlags
 	// test DDC key generation determinism
 	TestDDCKeyDeterminism = 1 << 14,
 };
-static TAutoConsoleVariable<int32> CVarMotionMatchTestFlags(TEXT("a.MotionMatch.TestFlags"), EMotionMatchTestFlags::None, TEXT("Test Motion Matching using EMotionMatchTestFlags"));
-static TAutoConsoleVariable<int32> CVarMotionMatchTestNumIterations(TEXT("a.MotionMatch.TestNumIterations"), 10, TEXT("Test Motion Matching Num Iterations"));
-static bool AnyTestFlags(int32 Flags) { return (CVarMotionMatchTestFlags.GetValueOnAnyThread() & Flags) != 0; }
+
+static int32 GVarMotionMatchTestFlags = EMotionMatchTestFlags::None;
+static FAutoConsoleVariableRef CVarMotionMatchTestFlags(TEXT("a.MotionMatch.TestFlags"), GVarMotionMatchTestFlags, TEXT("Test Motion Matching using EMotionMatchTestFlags"));
+
+static int32 GVarMotionMatchTestNumIterations = 10;
+static FAutoConsoleVariableRef CVarMotionMatchTestNumIterations(TEXT("a.MotionMatch.TestNumIterations"), GVarMotionMatchTestNumIterations, TEXT("Test Motion Matching Num Iterations"));
+static bool AnyTestFlags(int32 Flags) { return (GVarMotionMatchTestFlags & Flags) != 0; }
 #endif // ENABLE_ANIM_DEBUG
 
-static TAutoConsoleVariable<bool> CVarMotionMatchReindexCancelledDatabases(TEXT("a.MotionMatch.ReindexCancelledDatabases"), false, TEXT("Reindex Cancelled Databases"));
+static bool GVarMotionMatchReindexCancelledDatabases = false;
+static FAutoConsoleVariableRef CVarMotionMatchReindexCancelledDatabases(TEXT("a.MotionMatch.ReindexCancelledDatabases"), GVarMotionMatchReindexCancelledDatabases, TEXT("Reindex Cancelled Databases"));
+
 // Experimental, this feature might be removed without warning, not for production use
-static TAutoConsoleVariable<bool> CVarMotionMatchReindexAllReferencedDatabases(TEXT("a.MotionMatch.ReindexAllReferencedDatabases"), true, TEXT("Reindex All Referenced Databases"));
+static bool GVarMotionMatchReindexAllReferencedDatabases = true;
+static FAutoConsoleVariableRef CVarMotionMatchReindexAllReferencedDatabases(TEXT("a.MotionMatch.ReindexAllReferencedDatabases"), GVarMotionMatchReindexAllReferencedDatabases, TEXT("Reindex All Referenced Databases"));
+
 // Experimental, this feature might be removed without warning, not for production use
-static TAutoConsoleVariable<int32> CVarMotionMatchPartialKeyHashesMode(TEXT("a.MotionMatch.PartialKeyHashesMode"), 0, TEXT("0: use partial key hashes, 1: do not use partial key hashes, 2: do not use and validate partial key hashes"));
+static int32 GVarMotionMatchPartialKeyHashesMode = 0;
+static FAutoConsoleVariableRef CVarMotionMatchPartialKeyHashesMode(TEXT("a.MotionMatch.PartialKeyHashesMode"), GVarMotionMatchPartialKeyHashesMode, TEXT("0: use partial key hashes, 1: do not use partial key hashes, 2: do not use and validate partial key hashes"));
 
 static const UE::DerivedData::FValueId Id(UE::DerivedData::FValueId::FromName("Data"));
 static const UE::DerivedData::FCacheBucket Bucket("PoseSearchDatabase");
@@ -737,7 +746,7 @@ static void PreprocessSearchIndexKDTree(FSearchIndex& SearchIndex, const UPoseSe
 		// testing kdtree Construct determinism
 		if (AnyTestFlags(EMotionMatchTestFlags::TestKDTreeConstructDeterminism))
 		{
-			const int32 NumIterations = CVarMotionMatchTestNumIterations.GetValueOnAnyThread();
+			const int32 NumIterations = GVarMotionMatchTestNumIterations;
 			for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
 			{
 				// copy PCAValues in a different container to ensure input data has different memory addresses
@@ -849,7 +858,7 @@ static void PreprocessSearchIndexVPTree(FSearchIndex& SearchIndex, const UPoseSe
 				UE_LOG(LogPoseSearch, Error, TEXT("PreprocessSearchIndexVPTree - FVPTree construction failed"));
 			}
 
-			const int32 NumIterations = CVarMotionMatchTestNumIterations.GetValueOnAnyThread();
+			const int32 NumIterations = GVarMotionMatchTestNumIterations;
 			for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
 			{
 				FVPTree VPTreeTest;
@@ -1404,7 +1413,7 @@ void FPoseSearchDatabaseAsyncCacheTask::StartNewRequestIfNeeded(bool bPerformCon
 	Owner.Cancel();
 
 	FKeyBuilder::EDebugPartialKeyHashesMode DebugPartialKeyHashesMode;
-	switch (CVarMotionMatchPartialKeyHashesMode.GetValueOnAnyThread())
+	switch (GVarMotionMatchPartialKeyHashesMode)
 	{
 	case 0:
 		DebugPartialKeyHashesMode = FKeyBuilder::EDebugPartialKeyHashesMode::Use;
@@ -1741,7 +1750,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 #if ENABLE_ANIM_DEBUG
 					if (AnyTestFlags(EMotionMatchTestFlags::TestIndexDatabaseDeterminism))
 					{
-						const int32 NumIterations = CVarMotionMatchTestNumIterations.GetValueOnAnyThread();
+						const int32 NumIterations = GVarMotionMatchTestNumIterations;
 						for (int32 Iteration = 0; Iteration < NumIterations; ++Iteration)
 						{
 							FSearchIndexBase TestSearchIndexBase = SearchIndexBase;
@@ -1765,7 +1774,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 				// testing PruneDuplicateValues determinism
 				if (AnyTestFlags(EMotionMatchTestFlags::TestPruneDuplicateValuesDeterminism))
 				{
-					const int32 NumIterations = CVarMotionMatchTestNumIterations.GetValueOnAnyThread();
+					const int32 NumIterations = GVarMotionMatchTestNumIterations;
 
 					FSearchIndex TestSearchIndexA = SearchIndex;
 					TestSearchIndexA.PruneDuplicateValues(MainDatabase->PosePruningSimilarityThreshold, MainDatabaseSchema->SchemaCardinality, false);
@@ -1830,7 +1839,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 				// testing PruneDuplicatePCAValues determinism
 				if (AnyTestFlags(EMotionMatchTestFlags::TestPruneDuplicatePCAValuesDeterminism))
 				{
-					const int32 NumIterations = CVarMotionMatchTestNumIterations.GetValueOnAnyThread();
+					const int32 NumIterations = GVarMotionMatchTestNumIterations;
 
 					FSearchIndex TestSearchIndexA = SearchIndex;
 					TestSearchIndexA.PruneDuplicatePCAValues(MainDatabase->PCAValuesPruningSimilarityThreshold, MainDatabase->GetNumberOfPrincipalComponents());
@@ -2188,7 +2197,7 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 	const bool bTestAssetSamplerDeterminismFromPreviousExecution = AnyTestFlags(EMotionMatchTestFlags::TestAssetSamplerDeterminismFromPreviousExecution);
 	if (bTestAssetSamplerDeterminism || bTestAssetSamplerDeterminismFromPreviousExecution)
 	{
-		const int32 NumIterations = CVarMotionMatchTestNumIterations.GetValueOnAnyThread();
+		const int32 NumIterations = GVarMotionMatchTestNumIterations;
 
 		struct FTestSample
 		{
@@ -2393,7 +2402,7 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 
 #endif // ENABLE_ANIM_DEBUG
 	
-	const bool bReindexCancelledDatabases = CVarMotionMatchReindexCancelledDatabases.GetValueOnAnyThread();
+	const bool bReindexCancelledDatabases = GVarMotionMatchReindexCancelledDatabases;
 
 	// iterating backwards because of the possible RemoveAtSwap 
 	for (int32 TaskIndex = Tasks.Num() - 1; TaskIndex >= 0; --TaskIndex)
@@ -2423,7 +2432,7 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 #if ENABLE_ANIM_DEBUG
 	if (AnyTestFlags(EMotionMatchTestFlags::TestDDCKeyDeterminism))
 	{
-		const int32 NumIterations = CVarMotionMatchTestNumIterations.GetValueOnAnyThread();
+		const int32 NumIterations = GVarMotionMatchTestNumIterations;
 		for (int32 TaskIndex = 0; TaskIndex < Tasks.Num(); ++TaskIndex)
 		{
 			if (const UPoseSearchDatabase* Database = Tasks[TaskIndex]->GetDatabase())
@@ -2537,7 +2546,7 @@ EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildInd
 
 EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag)
 {
-	if (CVarMotionMatchReindexAllReferencedDatabases.GetValueOnAnyThread())
+	if (GVarMotionMatchReindexAllReferencedDatabases)
 	{
 		FDatabaseSet DatabaseSet;
 		RecursivePopulateDependentDatabases(Database, DatabaseSet);

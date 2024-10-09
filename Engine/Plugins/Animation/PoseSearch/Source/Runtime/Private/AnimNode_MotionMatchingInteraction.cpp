@@ -13,7 +13,8 @@
 #include "HAL/IConsoleManager.h"
 
 #if ENABLE_ANIM_DEBUG
-TAutoConsoleVariable<bool> CVarAnimNodeMotionMatchingInteractionDebug(TEXT("a.AnimNode.MotionMatchingInteraction.Debug"), false, TEXT("Turn on visualization debugging for AnimNode Motion Matching Interaction"));
+static bool GVarAnimNodeMotionMatchingInteractionDebug = false;
+static FAutoConsoleVariableRef CVarAnimNodeMotionMatchingInteractionDebug(TEXT("a.AnimNode.MotionMatchingInteraction.Debug"), GVarAnimNodeMotionMatchingInteractionDebug, TEXT("Turn on visualization debugging for AnimNode Motion Matching Interaction"));
 #endif // ENABLE_ANIM_DEBUG
 
 void FAnimNode_MotionMatchingInteraction::GatherDebugData(FNodeDebugData& DebugData)
@@ -139,7 +140,7 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 				FVector::ZeroVector);
 
 #if ENABLE_ANIM_DEBUG
-			if (CVarAnimNodeMotionMatchingInteractionDebug.GetValueOnAnyThread())
+			if (GVarAnimNodeMotionMatchingInteractionDebug)
 			{
 				Context.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(RootBoneTrasform.GetLocation(), RootBoneTrasform.Rotator(), 25.f, false, 0.f, 0.f, SDPG_Foreground);
 				Context.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.Rotator(), 50.f, false, 0.f, 0.f, SDPG_Foreground);
@@ -223,7 +224,7 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 			const FTransform FullAlignedActorRootBoneLocalTransform = FullAlignedActorRootBoneTransform.GetRelativeTransform(ComponentTransform);
 
 #if ENABLE_ANIM_DEBUG
-			if (CVarAnimNodeMotionMatchingInteractionDebug.GetValueOnAnyThread())
+			if (GVarAnimNodeMotionMatchingInteractionDebug)
 			{
 				Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.Rotator(), 15.f, false, 0.f, 0.f, SDPG_Foreground);
 				Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(ComponentTransform.GetLocation(), ComponentTransform.Rotator(), 5.f, false, 0.f, 0.f, SDPG_Foreground);

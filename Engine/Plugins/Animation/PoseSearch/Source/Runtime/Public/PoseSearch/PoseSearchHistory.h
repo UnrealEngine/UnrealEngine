@@ -17,11 +17,6 @@ class UWorld;
 namespace UE::PoseSearch
 {
 
-#if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-extern POSESEARCH_API TAutoConsoleVariable<bool> CVarAnimPoseHistoryDebugDrawPose;
-extern POSESEARCH_API TAutoConsoleVariable<bool> CVarAnimPoseHistoryDebugDrawTrajectory;
-#endif
-
 struct FSearchResult;
 typedef uint16 FComponentSpaceTransformIndex;
 typedef TPair<FBoneIndexType, FComponentSpaceTransformIndex> FBoneToTransformPair;

@@ -17,7 +17,8 @@ namespace UE::PoseSearch
 {
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
-static TAutoConsoleVariable<bool> CVarPoseSearchInteractionShowIslands(TEXT("a.PoseSearchInteraction.ShowIslands"), false, TEXT("Show Pose Search Interaction Islands"));
+static bool GVarPoseSearchInteractionShowIslands = false;
+static FAutoConsoleVariableRef CVarPoseSearchInteractionShowIslands(TEXT("a.PoseSearchInteraction.ShowIslands"), GVarPoseSearchInteractionShowIslands, TEXT("Show Pose Search Interaction Islands"));
 #endif // ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 
 // Utils functions
@@ -327,7 +328,7 @@ void FInteractionIsland::DebugDraw(const FColor& Color) const
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 	check(IsInGameThread());
 
-	if (CVarPoseSearchInteractionShowIslands.GetValueOnAnyThread())
+	if (GVarPoseSearchInteractionShowIslands)
 	{
 		for (const FInteractionSearchContext& SearchContext : SearchContexts)
 		{
