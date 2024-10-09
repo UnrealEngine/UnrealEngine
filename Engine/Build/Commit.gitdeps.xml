@@ -89719,6 +89719,7 @@
     <File Name="Engine/Plugins/Experimental/Animation/CurveExpression/Resources/Images/TextBlockHighlightShape.png" Hash="53181029fbea06aed2e663392654737696f5b4cb" />
     <File Name="Engine/Plugins/Experimental/Animation/CurveExpression/Resources/Images/TextEditorBorder.png" Hash="2a97fe5596d84df9f48a039549dce3af6baa8193" />
     <File Name="Engine/Plugins/Experimental/Animation/CurveExpression/Resources/Images/White.png" Hash="836d500234dc72c3e1597c9fcc20ffa6874e4a38" />
+    <File Name="Engine/Plugins/Experimental/Animation/Locomotor/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/Animation/RigMapper/Content/Definitions/Baked/RM_CDL_FNL.uasset" Hash="e699cc23281c89ea20981ebb641aaf008601c515" />
     <File Name="Engine/Plugins/Experimental/Animation/RigMapper/Content/Definitions/Baked/RM_MHL_CDL.uasset" Hash="aa5b0a02d4c7107a2515426c08f861e9e3168cc7" />
     <File Name="Engine/Plugins/Experimental/Animation/RigMapper/Content/Definitions/Baked/RM_MHL_FNL.uasset" Hash="60449d95bd712a462a085058b6d1563ae7d0fbee" />
