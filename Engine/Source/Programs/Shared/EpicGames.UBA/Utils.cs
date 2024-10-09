@@ -11,9 +11,8 @@ namespace EpicGames.UBA
 	/// <summary>
 	/// Utils
 	/// </summary>
-	public static class Utils
+	public static partial class Utils
 	{
-
 		/// <summary>
 		/// Is UBA available?
 		/// </summary>
@@ -30,8 +29,24 @@ namespace EpicGames.UBA
 		/// <summary>
 		/// Registers a path that is not allowed to be transferred over the network for UBA remote agents.
 		/// </summary>
-		/// <param name="paths">The paths to add to thie disallowed list</param>
-		public static void RegisterDisallowedPaths(params string[] paths) => s_disallowedPaths.UnionWith(paths);
+		/// <param name="paths">The paths to add to the disallowed list</param>
+		public static void RegisterDisallowedPaths(params string[] paths)
+		{
+			s_disallowedPaths.UnionWith(paths);
+			DisallowedPathRegistered?.Invoke(s_disallowedPaths, new(paths));
+		}
+
+		/// <summary>
+		/// Delegate for registering a remote disallowed path
+		/// </summary>
+		/// <param name="sender">collection that is being changed</param>
+		/// <param name="e">event args containing which paths were added</param>
+		public delegate void DisallowedPathRegisteredEventHandler(SortedSet<string> sender, DisallowedPathRegisteredEventArgs e);
+
+		/// <summary>
+		/// Remote disallowed path registered event handler
+		/// </summary>
+		public static event DisallowedPathRegisteredEventHandler? DisallowedPathRegistered;
 
 		/// <summary>
 		/// Get the path to the p/invoke library that would be loaded 
@@ -57,5 +72,16 @@ namespace EpicGames.UBA
 			}
 			throw new PlatformNotSupportedException();
 		}
+	}
+
+	/// <summary>
+	/// Event args for registering a remote disallowed path
+	/// </summary>
+	public class DisallowedPathRegisteredEventArgs(params string[] paths) : EventArgs
+	{
+		/// <summary>
+		/// The paths being registered
+		/// </summary>
+		public IEnumerable<string> Paths { get; } = paths;
 	}
 }
