@@ -67,12 +67,12 @@ public:
 	}
 
 	/** Add lines to be rendered using the component. */
-	UFUNCTION(BlueprintCallable, Category="Line Set")
+	UFUNCTION(BlueprintCallable, Category="Line Set", meta = (AutoCreateRefTerm = "InColor"))
 	int32 AddLines(
 		const TArray<FVector>& InStart,
 		const TArray<FVector>& InEnd,
-		const FColor& InColor,
-		const float InThickness,
+		const FColor& InColor = FColor::Black,
+		const float InThickness = 1.0f,
 		const float InDepthBias = 0.0f);
 
 	/** Insert a line with the given ID to the overlay */

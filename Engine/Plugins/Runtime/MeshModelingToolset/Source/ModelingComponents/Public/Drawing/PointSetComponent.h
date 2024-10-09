@@ -77,11 +77,11 @@ public:
 	 * Add points to be rendered using the component. 
 	 * @return Number of added points
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Point Set")
+	UFUNCTION(BlueprintCallable, Category = "Point Set", meta = (AutoCreateRefTerm = "InColor"))
 	int32 AddPoints(
 		const TArray<FVector>& Positions,
-		const FColor& InColor,
-		const float InSize,
+		const FColor& InColor = FColor::Black,
+		const float InSize = 2.0f,
 		const float InDepthBias = 0.0f
 	);
 
