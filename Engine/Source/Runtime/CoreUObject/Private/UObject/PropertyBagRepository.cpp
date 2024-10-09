@@ -1046,8 +1046,7 @@ FScopedIDOSerializationContext::FScopedIDOSerializationContext(UObject* InObject
 
 		// Enable tracking of initialized properties when loading an IDO, which is implied by impersonation being enabled.
 		const bool bLoadingIDO = bHasIDOSupport && SerializeContext->bImpersonateProperties;
-		// Track property initialization state if IDO feature not enabled
-		SerializeContext->bTrackInitializedProperties = IsInstanceDataObjectSupportEnabled() ? bLoadingIDO : true; 
+		SerializeContext->bTrackInitializedProperties = bLoadingIDO;
 		SerializeContext->bTrackSerializedProperties = bLoadingIDO;
 	}
 	else

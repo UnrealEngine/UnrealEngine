@@ -76,7 +76,6 @@ TEST_CASE_NAMED(FInstanceDataObjectUtilsTest, "CoreUObject::Serialization::Insta
 	FName TestObjectName = MakeUniqueObjectName(nullptr, TestClass, FName(WriteToString<128>(TestClass->GetFName(), TEXT("_Instance"))));
 	UObject* Owner = NewObject<UObject>(GetTransientPackage(), TestClass, TestObjectName);
 	void* StructData = StructProperty->ContainerPtrToValuePtr<void>(Owner);
-	ResetPropertyValueInitialized(TestClass, Owner);
 
 	CHECK_FALSE(WasPropertyValueSerialized(TestClass, Owner, StructProperty));
 	MarkPropertyValueSerialized(TestClass, Owner, StructProperty);

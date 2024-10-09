@@ -1391,22 +1391,15 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 				Tag.ArrayIndex = ItemIndex;
 				Tag.Name = PropertyName;
 
-				#if WITH_EDITORONLY_DATA
-				const auto SetInitialized = [bTrackInitializedProperties = SerializeContext->bTrackInitializedProperties](const UStruct* Struct, void* Data, const FProperty* Property, int32 ArrayIndex)
+			#if WITH_EDITORONLY_DATA
+				if (SerializeContext->bTrackInitializedProperties)
 				{
-				
-					if (bTrackInitializedProperties)
-					{
-						UE::SetPropertyValueInitialized(Struct, Data, Property, ArrayIndex);
-					}
-				};
-				#else
-				const auto SetInitialized = [](const UStruct* Struct, void* Data, const FProperty* Property, int32 ArrayIndex) {};
-				#endif
+					UE::SetPropertyValueInitialized(this, Data, Property, ItemIndex);
+				}
+			#endif
 
 				if (Tag.SerializeType == EPropertyTagSerializeType::Skipped)
 				{
-					SetInitialized(this, Data, Property, ItemIndex);
 					continue;
 				}
 
@@ -1427,7 +1420,6 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 				{
 				case EConvertFromTypeResult::Converted:
 				case EConvertFromTypeResult::Serialized:
-					SetInitialized(this, Data, Property, ItemIndex);
 					break;
 
 				case EConvertFromTypeResult::UseSerializeItem:
@@ -1445,7 +1437,6 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 
 						// This property is ok.
 						Tag.SerializeTaggedProperty(ItemSlot.GetValue(), Property, DestAddress, DefaultsFromParent);
-						SetInitialized(this, Data, Property, ItemIndex);
 					}
 					break;
 
@@ -1716,14 +1707,18 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 					Property = CustomFindProperty(Tag.Name);
 				}
 
-				if (Tag.SerializeType == EPropertyTagSerializeType::Skipped)
+			#if WITH_EDITORONLY_DATA
+				ON_SCOPE_EXIT
 				{
-				#if WITH_EDITORONLY_DATA
 					if (SerializeContext->bTrackInitializedProperties && Property)
 					{
 						UE::SetPropertyValueInitialized(this, Data, Property, Tag.ArrayIndex);
 					}
-				#endif
+				};
+			#endif
+
+				if (Tag.SerializeType == EPropertyTagSerializeType::Skipped)
+				{
 					continue;
 				}
 
@@ -1923,13 +1918,6 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 					checkf(Tag.Size == Loaded,
 						TEXT("Size mismatch in %s of %s of type %s. Loaded %" INT64_FMT " bytes but expected %d. Package: %s"),
 						*Tag.Name.ToString(), *GetName(), *WriteToString<64>(Tag.GetType()), Loaded, Tag.Size, *UnderlyingArchive.GetArchiveName());
-
-				#if WITH_EDITORONLY_DATA
-					if (SerializeContext->bTrackInitializedProperties && Property)
-					{
-						UE::SetPropertyValueInitialized(this, Data, Property, Tag.ArrayIndex);
-					}
-				#endif
 				}
 				else if (Tag.Size != Loaded)
 				{
