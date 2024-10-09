@@ -182,7 +182,7 @@ namespace UE
 
 	bool IsUninitializedAlertUIEnabled()
 	{
-		return bEnableIDOSupport && bEnableUninitializedUI;
+		return bEnableUninitializedUI;
 	}
 
 	bool IsInstanceDataObjectSupportEnabled(const UObject* InObject)
