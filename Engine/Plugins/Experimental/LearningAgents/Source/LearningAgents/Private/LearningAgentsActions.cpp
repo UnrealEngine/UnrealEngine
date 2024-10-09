@@ -998,6 +998,64 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyExclusiveDiscr
 	return { Schema->ActionSchema.CreateDiscreteExclusive({ Size, MakeArrayView(NormalizedPriorProbabilities) }, Tag)};
 }
 
+FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedExclusiveDiscreteAction(ULearningAgentsActionSchema* Schema, const TArray<FName>& Names, const TMap<FName, float>& PriorProbabilities, const FName Tag)
+{
+	if (Names.Num() == 0)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("SpecifyNamedExclusiveDiscreteAction: Specifying zero-sized Named Exclusive Discrete Action."));
+	}
+
+	const int32 NameNum = Names.Num();
+
+	TArray<int32, TInlineAllocator<16>> NameIndices;
+	TArray<float, TInlineAllocator<16>> NamePriorProbabilities;
+	NameIndices.Empty(NameNum);
+	NamePriorProbabilities.Empty(NameNum);
+
+	int32 Index = 0;
+	for (const FName& Name : Names)
+	{
+		NameIndices.Add(Index);
+		const float* PriorProb = PriorProbabilities.Find(Name);
+		NamePriorProbabilities.Add(PriorProb ? *PriorProb : 1.0f / NameNum);
+		Index++;
+	}
+
+	// Sort Names According to FName
+
+	NameIndices.Sort([Names](const int32 Lhs, const int32 Rhs)
+		{
+			return Names[Lhs].ToString().ToLower() < Names[Rhs].ToString().ToLower();
+		});
+
+	TArray<FName, TInlineAllocator<16>> SortedNames;
+	TArray<float, TInlineAllocator<16>> SortedPriorProbabilities;
+	SortedNames.SetNumUninitialized(NameNum);
+	SortedPriorProbabilities.SetNumUninitialized(NameNum);
+	for (int32 Idx = 0; Idx < NameNum; Idx++)
+	{
+		SortedNames[Idx] = Names[NameIndices[Idx]];
+		SortedPriorProbabilities[Idx] = NamePriorProbabilities[NameIndices[Idx]];
+	}
+
+	return SpecifyNamedExclusiveDiscreteActionFromArrayViews(Schema, SortedNames, SortedPriorProbabilities, Tag);
+}
+
+FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedExclusiveDiscreteActionFromArrayViews(ULearningAgentsActionSchema* Schema, const TArrayView<const FName> Names, const TArrayView<const float> PriorProbabilities, const FName Tag)
+{
+	const int32 NameNum = Names.Num();
+
+	TArray<FLearningAgentsActionSchemaElement, TInlineAllocator<16>> Elements;
+	Elements.SetNumUninitialized(NameNum);
+
+	for (int32 NameIdx = 0; NameIdx < NameNum; NameIdx++)
+	{
+		Elements[NameIdx] = SpecifyNullAction(Schema);
+	}
+
+	return SpecifyExclusiveUnionActionFromArrayViews(Schema, Names, Elements, PriorProbabilities, Tag);
+}
+
 FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyInclusiveDiscreteAction(ULearningAgentsActionSchema* Schema, const int32 Size, const TArray<float>& PriorProbabilities, const FName Tag)
 {
 	return SpecifyInclusiveDiscreteActionFromArrayView(Schema, Size, PriorProbabilities, Tag);
@@ -1031,6 +1089,64 @@ FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyInclusiveDiscr
 	UE::Learning::Agents::Action::Private::NormalizeProbabilitiesInclusive(NormalizedPriorProbabilities);
 
 	return { Schema->ActionSchema.CreateDiscreteInclusive({ Size, MakeArrayView(NormalizedPriorProbabilities) }, Tag) };
+}
+
+FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedInclusiveDiscreteAction(ULearningAgentsActionSchema* Schema, const TArray<FName> Names, const TMap<FName, float>& PriorProbabilities, const FName Tag)
+{
+	if (Names.Num() == 0)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("SpecifyNamedInclusiveDiscreteAction: Specifying zero-sized Named Inclusive Discrete Action."));
+	}
+
+	const int32 NameNum = Names.Num();
+
+	TArray<int32, TInlineAllocator<16>> NameIndices;
+	TArray<float, TInlineAllocator<16>> NamePriorProbabilities;
+	NameIndices.Empty(NameNum);
+	NamePriorProbabilities.Empty(NameNum);
+
+	int32 Index = 0;
+	for (const FName& Name : Names)
+	{
+		NameIndices.Add(Index);
+		const float* PriorProb = PriorProbabilities.Find(Name);
+		NamePriorProbabilities.Add(PriorProb ? *PriorProb : 1.0f / NameNum);
+		Index++;
+	}
+
+	// Sort Names According to FName
+
+	NameIndices.Sort([Names](const int32 Lhs, const int32 Rhs)
+		{
+			return Names[Lhs].ToString().ToLower() < Names[Rhs].ToString().ToLower();
+		});
+
+	TArray<FName, TInlineAllocator<16>> SortedNames;
+	TArray<float, TInlineAllocator<16>> SortedPriorProbabilities;
+	SortedNames.SetNumUninitialized(NameNum);
+	SortedPriorProbabilities.SetNumUninitialized(NameNum);
+	for (int32 Idx = 0; Idx < NameNum; Idx++)
+	{
+		SortedNames[Idx] = Names[NameIndices[Idx]];
+		SortedPriorProbabilities[Idx] = NamePriorProbabilities[NameIndices[Idx]];
+	}
+
+	return SpecifyNamedInclusiveDiscreteActionFromArrayViews(Schema, SortedNames, SortedPriorProbabilities, Tag);
+}
+
+FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyNamedInclusiveDiscreteActionFromArrayViews(ULearningAgentsActionSchema* Schema, const TArrayView<const FName> Names, const TArrayView<const float> PriorProbabilities, const FName Tag)
+{
+	const int32 NameNum = Names.Num();
+
+	TArray<FLearningAgentsActionSchemaElement, TInlineAllocator<16>> Elements;
+	Elements.SetNumUninitialized(NameNum);
+
+	for (int32 NameIdx = 0; NameIdx < NameNum; NameIdx++)
+	{
+		Elements[NameIdx] = SpecifyNullAction(Schema);
+	}
+
+	return SpecifyInclusiveUnionActionFromArrayViews(Schema, Names, Elements, PriorProbabilities, Tag);
 }
 
 FLearningAgentsActionSchemaElement ULearningAgentsActions::SpecifyStructAction(ULearningAgentsActionSchema* Schema, const TMap<FName, FLearningAgentsActionSchemaElement>& Elements, const FName Tag)
@@ -1620,6 +1736,11 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeExclusiveDiscrete
 	return { Object->ActionObject.CreateDiscreteExclusive({ Index }, Tag) };
 }
 
+FLearningAgentsActionObjectElement ULearningAgentsActions::MakeNamedExclusiveDiscreteAction(ULearningAgentsActionObject* Object, const FName Name, const FName Tag)
+{
+	return MakeExclusiveUnionAction(Object, Name, MakeNullAction(Object), Tag);
+}
+
 FLearningAgentsActionObjectElement ULearningAgentsActions::MakeInclusiveDiscreteAction(ULearningAgentsActionObject* Object, const TArray<int32>& Indices, const FName Tag)
 {
 	return MakeInclusiveDiscreteActionFromArrayView(Object, Indices, Tag);
@@ -1651,6 +1772,26 @@ FLearningAgentsActionObjectElement ULearningAgentsActions::MakeInclusiveDiscrete
 	}
 
 	return { Object->ActionObject.CreateDiscreteInclusive({ Indices }, Tag) };
+}
+
+FLearningAgentsActionObjectElement ULearningAgentsActions::MakeNamedInclusiveDiscreteAction(ULearningAgentsActionObject* Object, const TArray<FName>& Names, const FName Tag)
+{
+	return MakeNamedInclusiveDiscreteActionFromArrayView(Object, Names, Tag);
+}
+
+FLearningAgentsActionObjectElement ULearningAgentsActions::MakeNamedInclusiveDiscreteActionFromArrayView(ULearningAgentsActionObject* Object, const TArrayView<const FName> Names, const FName Tag)
+{
+	const int32 NameNum = Names.Num();
+
+	TArray<FLearningAgentsActionObjectElement, TInlineAllocator<32>> Elements;
+	Elements.SetNumUninitialized(NameNum);
+
+	for (int32 NameIdx = 0; NameIdx < NameNum; NameIdx++)
+	{
+		Elements[NameIdx] = MakeNullAction(Object);
+	}
+
+	return MakeInclusiveUnionActionFromArrayViews(Object, Names, Elements, Tag);
 }
 
 FLearningAgentsActionObjectElement ULearningAgentsActions::MakeStructAction(ULearningAgentsActionObject* Object, const TMap<FName, FLearningAgentsActionObjectElement>& Elements, const FName Tag)
@@ -2084,6 +2225,16 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeExclusiveDiscre
 	return { Modifier->ActionModifier.CreateDiscreteExclusive({ MaskedIndices }, Tag) };
 }
 
+FLearningAgentsActionModifierElement ULearningAgentsActions::MakeNamedExclusiveDiscreteActionModifier(ULearningAgentsActionModifier* Modifier, const TArray<FName>& MaskedNames, const FName Tag)
+{
+	return MakeNamedExclusiveDiscreteActionModifierFromArrayView(Modifier, MaskedNames, Tag);
+}
+
+FLearningAgentsActionModifierElement ULearningAgentsActions::MakeNamedExclusiveDiscreteActionModifierFromArrayView(ULearningAgentsActionModifier* Modifier, const TArrayView<const FName> MaskedNames, const FName Tag)
+{
+	return MakeExclusiveUnionActionModifierFromArrayViews(Modifier, {}, {}, MaskedNames, Tag);
+}
+
 FLearningAgentsActionModifierElement ULearningAgentsActions::MakeInclusiveDiscreteActionModifier(ULearningAgentsActionModifier* Modifier, const TArray<int32>& MaskedIndices, const FName Tag)
 {
 	return MakeInclusiveDiscreteActionModifierFromArrayView(Modifier, MaskedIndices, Tag);
@@ -2098,6 +2249,16 @@ FLearningAgentsActionModifierElement ULearningAgentsActions::MakeInclusiveDiscre
 	}
 
 	return { Modifier->ActionModifier.CreateDiscreteInclusive({ MaskedIndices }, Tag) };
+}
+
+FLearningAgentsActionModifierElement ULearningAgentsActions::MakeNamedInclusiveDiscreteActionModifier(ULearningAgentsActionModifier* Modifier, const TArray<FName>& MaskedNames, const FName Tag)
+{
+	return MakeNamedInclusiveDiscreteActionModifierFromArrayView(Modifier, MaskedNames, Tag);
+}
+
+FLearningAgentsActionModifierElement ULearningAgentsActions::MakeNamedInclusiveDiscreteActionModifierFromArrayView(ULearningAgentsActionModifier* Modifier, const TArrayView<const FName> MaskedNames, const FName Tag)
+{
+	return MakeInclusiveUnionActionModifierFromArrayViews(Modifier, {}, {}, MaskedNames, Tag);
 }
 
 FLearningAgentsActionModifierElement ULearningAgentsActions::MakeStructActionModifier(ULearningAgentsActionModifier* Modifier, const TMap<FName, FLearningAgentsActionModifierElement>& Elements, const FName Tag)
@@ -2749,6 +2910,41 @@ bool ULearningAgentsActions::GetExclusiveDiscreteAction(
 	return true;
 }
 
+bool ULearningAgentsActions::GetNamedExclusiveDiscreteAction(
+	FName& OutName,
+	const ULearningAgentsActionObject* Object,
+	const FLearningAgentsActionObjectElement Element,
+	const FName Tag,
+	const bool bVisualLoggerEnabled,
+	ULearningAgentsManagerListener* VisualLoggerListener,
+	const int32 VisualLoggerAgentId,
+	const FVector VisualLoggerLocation,
+	const FLinearColor VisualLoggerColor)
+{
+	FLearningAgentsActionObjectElement OutElement;
+	if (!GetExclusiveUnionAction(OutName, OutElement, Object, Element, Tag))
+	{
+		return false;
+	}
+
+#if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
+	if (bVisualLoggerEnabled && VisualLoggerListener)
+	{
+		const ULearningAgentsVisualLoggerObject* VisualLoggerObject = VisualLoggerListener->GetOrAddVisualLoggerObject(Tag);
+
+		UE_LEARNING_AGENTS_VLOG_STRING(VisualLoggerObject, LogLearning, Display, VisualLoggerLocation,
+			VisualLoggerColor.ToFColor(true),
+			TEXT("Listener: %s\nTag: %s\nAgent Id: % 3i\nName: [%s]"),
+			*VisualLoggerListener->GetName(),
+			*Tag.ToString(),
+			VisualLoggerAgentId,
+			*OutName.ToString());
+	}
+#endif
+
+	return true;
+}
+
 bool ULearningAgentsActions::GetInclusiveDiscreteActionNum(int32& OutNum, const ULearningAgentsActionObject* Object, const FLearningAgentsActionObjectElement Element, const FName Tag)
 {
 	if (!Object)
@@ -2883,6 +3079,88 @@ bool ULearningAgentsActions::GetInclusiveDiscreteActionToArrayView(
 
 	return true;
 }
+
+bool ULearningAgentsActions::GetNamedInclusiveDiscreteActionNum(int32& OutNum, const ULearningAgentsActionObject* Object, const FLearningAgentsActionObjectElement Element, const FName Tag)
+{
+	return GetInclusiveUnionActionNum(OutNum, Object, Element, Tag);
+}
+
+bool ULearningAgentsActions::GetNamedInclusiveDiscreteAction(
+	TArray<FName>& OutNames,
+	const ULearningAgentsActionObject* Object,
+	const FLearningAgentsActionObjectElement Element,
+	const FName Tag,
+	const bool bVisualLoggerEnabled,
+	ULearningAgentsManagerListener* VisualLoggerListener,
+	const int32 VisualLoggerAgentId,
+	const FVector VisualLoggerLocation,
+	const FLinearColor VisualLoggerColor)
+{
+	int32 OutNameNum = 0;
+	if (!GetNamedInclusiveDiscreteActionNum(OutNameNum, Object, Element, Tag))
+	{
+		OutNames.Empty();
+		return false;
+	}
+
+	OutNames.SetNumUninitialized(OutNameNum);
+
+	if (!GetNamedInclusiveDiscreteActionToArrayView(OutNames, Object, Element, Tag, bVisualLoggerEnabled, VisualLoggerListener, VisualLoggerAgentId, VisualLoggerLocation, VisualLoggerColor))
+	{
+		OutNames.Empty();
+		return false;
+	}
+
+	return true;
+}
+
+namespace UE::Learning::Array
+{
+	// We declare this here instead of in LearningArray.h because FName is part of the UObject system and right now the 
+	// Learning core module does not have a dependency on the UObject part of UE which is a nice thing to preserve.	
+	static inline FString FormatNames(const TLearningArrayView<1, const FName> Array, const int32 MaxItemNum = 16)
+	{
+		return Format<FName>(Array, [](const FName& Value) { return FString::Printf(TEXT("%s"), *Value.ToString()); }, MaxItemNum);
+	}
+}
+
+bool ULearningAgentsActions::GetNamedInclusiveDiscreteActionToArrayView(
+	TArrayView<FName> OutNames,
+	const ULearningAgentsActionObject* Object,
+	const FLearningAgentsActionObjectElement Element,
+	const FName Tag,
+	const bool bVisualLoggerEnabled,
+	ULearningAgentsManagerListener* VisualLoggerListener,
+	const int32 VisualLoggerAgentId,
+	const FVector VisualLoggerLocation,
+	const FLinearColor VisualLoggerColor)
+{
+	TArray<FLearningAgentsActionObjectElement, TInlineAllocator<16>> OutElements;
+	OutElements.SetNumUninitialized(OutNames.Num());
+
+	if (!GetInclusiveUnionActionToArrayViews(OutNames, OutElements, Object, Element, Tag))
+	{
+		return false;
+	}
+
+#if UE_LEARNING_AGENTS_ENABLE_VISUAL_LOG
+	if (bVisualLoggerEnabled && VisualLoggerListener)
+	{
+		const ULearningAgentsVisualLoggerObject* VisualLoggerObject = VisualLoggerListener->GetOrAddVisualLoggerObject(Tag);
+
+		UE_LEARNING_AGENTS_VLOG_STRING(VisualLoggerObject, LogLearning, Display, VisualLoggerLocation,
+			VisualLoggerColor.ToFColor(true),
+			TEXT("Listener: %s\nTag: %s\nAgent Id: % 3i\nNames: %s"),
+			*VisualLoggerListener->GetName(),
+			*Tag.ToString(),
+			VisualLoggerAgentId,
+			*UE::Learning::Array::FormatNames(OutNames, 256));
+	}
+#endif
+
+	return true;
+}
+
 
 bool ULearningAgentsActions::GetStructActionNum(int32& OutNum, const ULearningAgentsActionObject* Object, const FLearningAgentsActionObjectElement Element, const FName Tag)
 {
