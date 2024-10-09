@@ -29,11 +29,10 @@
 class FColoredMaterialRenderProxy;
 class FParticleSystemSceneProxy;
 class UParticleModuleRequired;
-class UParticleSystemComponent;
-class USkeletalMeshComponent;
 class UStaticMesh;
 struct FBaseParticle;
 struct FParticleMeshEmitterInstance;
+struct FParticleSystemSceneProxyDesc;
 struct FStaticMeshLODResources;
 struct FGlobalDynamicIndexBufferAllocation;
 struct FGlobalDynamicVertexBufferAllocation;
@@ -145,10 +144,7 @@ class UParticleModuleTypeDataMesh;
 class UParticleModuleTypeDataBeam2;
 class UParticleModuleTypeDataTrail2;
 
-class UStaticMeshComponent;
-
 class UParticleSystem;
-class UParticleSystemComponent;
 
 class UParticleModuleBeamSource;
 class UParticleModuleBeamTarget;
@@ -162,8 +158,6 @@ class UParticleModuleTrailTaper;
 class UParticleModuleOrientationAxisLock;
 
 class UParticleLODLevel;
-
-class USkeletalMeshComponent;
 
 class FParticleSystemSceneProxy;
 struct FDynamicBeam2EmitterData;
@@ -2317,7 +2311,7 @@ public:
 	SIZE_T GetTypeHash() const override;
 
 	/** Initialization constructor. */
-	FParticleSystemSceneProxy(UParticleSystemComponent* Component, FParticleDynamicData* InDynamicData, bool bCanBeOccluded);
+	FParticleSystemSceneProxy(const FParticleSystemSceneProxyDesc& Desc);
 	virtual ~FParticleSystemSceneProxy();
 
 	// FPrimitiveSceneProxy interface.
@@ -2437,8 +2431,6 @@ protected:
 	 * Allows dynamic emitter data to release render thread resources.
 	 */
 	void ReleaseRenderThreadResourcesForEmitterData();
-
-	AActor* Owner;
 
 #if STATS
 	double LastStatCaptureTime;
