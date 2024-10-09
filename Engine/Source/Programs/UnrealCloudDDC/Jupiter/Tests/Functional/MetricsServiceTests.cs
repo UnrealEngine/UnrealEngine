@@ -21,6 +21,7 @@ using Serilog.Core;
 namespace Jupiter.FunctionalTests.Metrics
 {
 	[TestClass]
+	[TestCategory("SlowTests")]
 	[DoNotParallelize]
 	public class ScyllaMetricsServiceTests : MetricsServiceTests
 	{
@@ -33,6 +34,7 @@ namespace Jupiter.FunctionalTests.Metrics
 	}
 
 	[TestClass]
+	[TestCategory("SlowTests")]
 	[DoNotParallelize]
 	public class MongoMetricsServiceTests : MetricsServiceTests
 	{
