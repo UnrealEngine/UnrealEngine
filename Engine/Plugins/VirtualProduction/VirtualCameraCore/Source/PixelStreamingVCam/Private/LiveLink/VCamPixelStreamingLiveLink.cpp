@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VCamPixelStreamingLiveLink.h"
+
 #include "ILiveLinkClient.h"
+#include "Misc/CoreDelegates.h"
 #include "Roles/LiveLinkTransformRole.h"
 #include "Roles/LiveLinkTransformTypes.h"
 
@@ -18,6 +20,12 @@ FPixelStreamingLiveLinkSource::FPixelStreamingLiveLinkSource()
 	: LiveLinkClient(nullptr)
 {
 	LastTransformGraphedCycles = FPlatformTime::Cycles64();
+	FCoreDelegates::OnEndFrame.AddRaw(this, &FPixelStreamingLiveLinkSource::OnEndOfFrame);
+}
+
+FPixelStreamingLiveLinkSource::~FPixelStreamingLiveLinkSource()
+{
+	FCoreDelegates::OnEndFrame.RemoveAll(this);
 }
 
 void FPixelStreamingLiveLinkSource::ReceiveClient(ILiveLinkClient* InClient, FGuid InSourceGuid)
@@ -61,22 +69,22 @@ FText FPixelStreamingLiveLinkSource::GetSourceStatus() const
 	return LOCTEXT("ActiveStatus", "Active");
 }
 
-void FPixelStreamingLiveLinkSource::CreateSubject(FName SubjectName) const
+void FPixelStreamingLiveLinkSource::CreateSubject(FName SubjectName)
 {
 	if (LiveLinkClient)
 	{
-		const FLiveLinkSubjectKey SubjectKey(SourceGuid, SubjectName);
-		FLiveLinkStaticDataStruct StaticDataStruct(FLiveLinkTransformStaticData::StaticStruct());
-		LiveLinkClient->PushSubjectStaticData_AnyThread(SubjectKey, ULiveLinkTransformRole::StaticClass(), MoveTemp(StaticDataStruct));
+		PendingSubjectsToCreate.AddUnique(SubjectName);
 	}
 }
 
-void FPixelStreamingLiveLinkSource::RemoveSubject(FName SubjectName)  const
+void FPixelStreamingLiveLinkSource::RemoveSubject(FName SubjectName) 
 {
 	if (LiveLinkClient)
 	{
 		const FLiveLinkSubjectKey SubjectKey(SourceGuid, SubjectName);
 		LiveLinkClient->RemoveSubject_AnyThread(SubjectKey);
+		
+		PendingSubjectsToCreate.RemoveSingle(SubjectName);
 	}
 }
 
@@ -110,6 +118,17 @@ void FPixelStreamingLiveLinkSource::PushTransformForSubject(FName SubjectName, F
 
 		LiveLinkClient->PushSubjectFrameData_AnyThread(SubjectKey, MoveTemp(FrameDataStruct));
 	}
+}
+
+void FPixelStreamingLiveLinkSource::ProcessEndOfFrameSubjectCreation()
+{
+	for (const FName& SubjectName : PendingSubjectsToCreate)
+	{
+		const FLiveLinkSubjectKey SubjectKey(SourceGuid, SubjectName);
+		FLiveLinkStaticDataStruct StaticDataStruct(FLiveLinkTransformStaticData::StaticStruct());
+		LiveLinkClient->PushSubjectStaticData_AnyThread(SubjectKey, ULiveLinkTransformRole::StaticClass(), MoveTemp(StaticDataStruct));
+	}
+	PendingSubjectsToCreate.Reset();
 }
 
 #undef LOCTEXT_NAMESPACE
