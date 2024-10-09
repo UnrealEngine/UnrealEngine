@@ -772,6 +772,19 @@ bool FStorageServerPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* C
 					}
 					UE_LOG(LogStorageServerPlatformFile, Display, TEXT("Using settings from ue.projectstore: ServerProject='%s' and ServerPlatform='%s'"), *ServerProject, *ServerPlatform);
 				}
+
+				const TArray<TSharedPtr<FJsonValue>>* RemapDirectoriesArrayPtr = nullptr;
+				if ( ProjectStoreObject->TryGetArrayField(TEXT("remapDirectories"), RemapDirectoriesArrayPtr) )
+				{
+					for (const TSharedPtr<FJsonValue>& JsonValue : *RemapDirectoriesArrayPtr)
+					{
+						const TSharedPtr<FJsonObject>& RemapObject = JsonValue->AsObject();
+						const FString RemapFrom = RemapObject->GetStringField(TEXT("from"));
+						const FString RemapTo   = RemapObject->GetStringField(TEXT("to"));
+						RemapDirectoriesTree.FindOrAdd(RemapFrom) = RemapTo;
+					}
+					RemapDirectoriesTree.Shrink();
+				}
 			}
 		}
 	
@@ -1373,6 +1386,18 @@ bool FStorageServerPlatformFile::SendGetFileListMessage()
 	
 	Connection->FileManifestRequest([&](FIoChunkId Id, FStringView Path, int64 RawSize)
 	{
+		FString RemapPathFrom;
+		FString* RemapPathToPtr = nullptr;
+		if (RemapDirectoriesTree.TryFindClosestPath(Path, RemapPathFrom, &RemapPathToPtr))
+		{
+			bool bTrimExtraSeparator = RemapPathFrom[RemapPathFrom.Len()-1] == TEXT('/');
+
+			TStringBuilder<1024> RemappedPath;
+			RemappedPath.Append(*RemapPathToPtr);
+			RemappedPath.Append(Path.RightChop(RemapPathFrom.Len() + (bTrimExtraSeparator ? 0 : 1)));
+			Path = RemappedPath;
+		}
+
 		ServerToc.AddFile(Id, Path, RawSize);
 	});
 

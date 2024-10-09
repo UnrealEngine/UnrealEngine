@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "Containers/StringView.h"
+#include "Containers/DirectoryTree.h"
 #include "IO/IoDispatcher.h"
 #include "IStorageServerPlatformFile.h"
 
@@ -156,6 +157,7 @@ private:
 	FString ServerProject;
 	FString ServerPlatform;
 	FString BaseURI;
+	TDirectoryTree<FString> RemapDirectoriesTree;
 	mutable TArray<FString> HostAddrs;
 	mutable uint16 HostPort = 8558;
 	bool bAllowPackageIo = true;

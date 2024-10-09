@@ -24,6 +24,7 @@ using Microsoft.Extensions.Logging;
 
 using static AutomationTool.CommandUtils;
 using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 
 namespace AutomationScripts
 {
@@ -1052,6 +1053,64 @@ namespace AutomationScripts
 			throw new AutomationException(String.Format("A package store manifest or project store is required when staging to IoStore. Expected to find {0} or {1}. Ensure that cooking was successful.", PackageStoreManifestFile.FullName, ProjectStoreFile.FullName));
 		}
 
+
+
+		/// <summary>
+		/// Creates an updated .projectstore file with a new field containing the stage RemapDirectories, allowing StorageServer to apply these when requesting files
+		/// </summary>
+		/// <returns>New .projectstore file on success, source .projectsource file on failure</returns>
+		private static FileReference MakeProjectStoreWithRemappings(DeploymentContext SC, FileReference SourceProjectStorePath)
+		{
+			if (!EpicGames.Core.JsonObject.TryRead(SourceProjectStorePath, out EpicGames.Core.JsonObject ProjectStore))
+			{
+				return SourceProjectStorePath;
+			}
+
+			FileReference UpdatedProjectStorePath = FileReference.Combine(SC.ProjectRoot, "Intermediate", "Staging", SC.StageTargetPlatform.PlatformType.ToString(), "remap_" + SourceProjectStorePath.GetFileName());
+			if (FileReference.Exists(UpdatedProjectStorePath) && !InternalUtils.SafeDeleteFile(UpdatedProjectStorePath.FullName))
+			{
+				return SourceProjectStorePath;
+			}
+
+			if (!InternalUtils.SafeCreateDirectory(UpdatedProjectStorePath.Directory.FullName))
+			{
+				return SourceProjectStorePath;
+			}
+
+			string MakeStorageServerPath( StagedDirectoryReference Source )
+			{
+				string Result = Source.ToString();
+				string[] PathFragments = Result.Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries);
+				if (PathFragments.Length > 0)
+				{
+					if (PathFragments[0].Equals("Engine", StringComparison.InvariantCultureIgnoreCase))
+					{
+						PathFragments[0] = "{engine}";
+					}
+					else if (PathFragments[0].Equals(SC.ShortProjectName, StringComparison.InvariantCultureIgnoreCase))
+					{
+						PathFragments[0] = "{project}";
+					}
+					Result = '/' + string.Join('/',PathFragments) + '/';
+				}
+				return Result;
+			}
+
+			List<EpicGames.Core.JsonObject> JsonRemapDirectories = [];
+			foreach (Tuple<StagedDirectoryReference, StagedDirectoryReference> RemapDirectory in SC.RemapDirectories)
+			{
+				EpicGames.Core.JsonObject JsonRemapDirectory = new();
+				JsonRemapDirectory.AddOrSetFieldValue("from", MakeStorageServerPath(RemapDirectory.Item1));
+				JsonRemapDirectory.AddOrSetFieldValue("to",   MakeStorageServerPath(RemapDirectory.Item2));
+				JsonRemapDirectories.Add(JsonRemapDirectory);
+			}
+			ProjectStore.AddOrSetFieldValue("remapDirectories", JsonRemapDirectories.ToArray());
+
+			File.WriteAllText(UpdatedProjectStorePath.FullName, ProjectStore.ToJsonString());
+			return UpdatedProjectStorePath;
+		}
+
+
 		private static StagedFileType? GetStagingTypeForCookedFile(FileReference File)
 		{
 			// json files have never been staged
@@ -1636,7 +1695,13 @@ namespace AutomationScripts
 							{
 								if (!Params.UsePak(SC.StageTargetPlatform))
 								{
-									SC.StageFile(StagedFileType.NonUFS, CookedFile, new StagedFileReference(CookedFile.MakeRelativeTo(SC.PlatformCookDir)));
+									FileReference SrcCookedFile = CookedFile;
+									if (SC.RemapDirectories.Any())
+									{
+										SrcCookedFile = MakeProjectStoreWithRemappings(SC, CookedFile);
+									}
+
+									SC.StageFile(StagedFileType.NonUFS, SrcCookedFile, new StagedFileReference(CookedFile.MakeRelativeTo(SC.PlatformCookDir)));
 								}
 								continue;
 							}
