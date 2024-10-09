@@ -14,8 +14,8 @@
 #include "ShapeApproximation/SimpleShapeSet3.h"
 
 #include "TargetInterfaces/MaterialProvider.h"
-#include "TargetInterfaces/MeshDescriptionCommitter.h"
-#include "TargetInterfaces/MeshDescriptionProvider.h"
+#include "TargetInterfaces/DynamicMeshProvider.h"
+#include "TargetInterfaces/DynamicMeshCommitter.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "ToolTargetManager.h"
 #include "ModelingToolTargetUtil.h"
@@ -82,6 +82,22 @@ UMultiSelectionMeshEditingTool* UCombineMeshesToolBuilder::CreateNewTool(const F
 	UCombineMeshesTool* NewTool = NewObject<UCombineMeshesTool>(SceneState.ToolManager);
 	NewTool->SetDuplicateMode(bIsDuplicateTool);
 	return NewTool;
+}
+
+const FToolTargetTypeRequirements& UCombineMeshesToolBuilder::GetTargetRequirements() const
+{
+	static FToolTargetTypeRequirements CombineTypeRequirements({
+		UMaterialProvider::StaticClass(),
+		UDynamicMeshProvider::StaticClass(),
+		UPrimitiveComponentBackedTarget::StaticClass(),
+		UDynamicMeshCommitter::StaticClass()
+		});
+	static FToolTargetTypeRequirements DuplicateTypeRequirements({
+		UMaterialProvider::StaticClass(),
+		UDynamicMeshProvider::StaticClass(),
+		UPrimitiveComponentBackedTarget::StaticClass()
+		});
+	return bIsDuplicateTool ? DuplicateTypeRequirements : CombineTypeRequirements;
 }
 
 
