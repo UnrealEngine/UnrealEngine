@@ -17,6 +17,8 @@ auto X = WRONG_USE_OF_FORMAT_STRING_SAN_ERRORS_H();
 
 UE_FORMAT_STRING_ERROR_BEGIN
   CASE(StatusSNeedsTCHARPtrArg, "'%s' expects `TCHAR*`; use '%hs' for `const char*`.");
+  CASE(StatusSNeedsDereferencedFString, "FString should be dereferenced before passing to '%s'.");
+  CASE(StatusSNeedsTCharPtrArgButGotTCHAR, "'%s' expects `TCHAR*` but got `TCHAR`. (Is there an extra '*' somewhere?)");
   CASE(StatusHSNeedsCharPtrArg, "'%hs' expects `char*`; use '%s' for `const TCHAR*`, `TEXT(...)`, etc.");
   CASE(StatusIncompleteFormatSpecifierOrUnescapedPercent,
        "incomplete '%' escape sequence. (to print a percent sign, write '%%'.)");

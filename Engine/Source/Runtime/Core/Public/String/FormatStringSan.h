@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Templates/Requires.h"
 #include "Templates/Identity.h"
+#include "Containers/ContainersFwd.h"
 
 #define UE_CHECK_FORMAT_STRING(Fmt, ...) do {														\
 		typedef ::UE::Core::Private::FormatStringSan::TCheckFormatString<decltype(::UE::Core::Private::FormatStringSan::GetFmtArgTypes(__VA_ARGS__))> UE_FMT_STR_Checker; \
@@ -41,6 +42,8 @@ namespace UE::Core::Private
 		{
 			StatusOk,
 			StatusSNeedsTCHARPtrArg,
+			StatusSNeedsDereferencedFString,
+			StatusSNeedsTCharPtrArgButGotTCHAR,
 			StatusHSNeedsCharPtrArg,
 			StatusIncompleteFormatSpecifierOrUnescapedPercent,
 			StatusCNeedsTCHARArg,
@@ -273,6 +276,14 @@ namespace UE::Core::Private
 					if constexpr (bIsPointerTo<Arg, UTF8CHAR>)
 					{
 						return {StatusUTF8NeedsStringCast, CurArgPos};
+					}
+					else if constexpr (std::is_same_v<Arg, FString>)
+					{
+						return {StatusSNeedsDereferencedFString, CurArgPos};
+					}
+					else if constexpr (std::is_same_v<Arg, TCHAR>)
+					{
+						return {StatusSNeedsTCharPtrArgButGotTCHAR, CurArgPos};
 					}
 					else if constexpr (!bIsTCharPtr<Arg>)
 					{
