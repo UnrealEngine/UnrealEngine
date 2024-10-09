@@ -379,7 +379,24 @@ public:
 	 */
 	bool RemoveConstSharedFragmentFromEntity(const FMassEntityHandle Entity, const UScriptStruct& ConstSharedFragmentType);
 
-	/** 
+	/**
+	 * Adds a new shared fragment to the given entity. Note that it only works if the given entity doesn't have
+	 * a shared fragment of the given type. The function will give a soft "pass" if the entity has the shared fragment
+	 * of the same value. Setting shared fragment value (i.e. changing) is not supported and the function will log
+	 * a warning if that's attempted.
+	 * @return whether the Entity has the Fragment value assigned to it, regardless of its original state (i.e. the function will
+	 *	return true also if the Entity already had the same values associated with it)
+	 */
+	bool AddSharedFragmentToEntity(const FMassEntityHandle Entity, const FSharedStruct& InSharedFragment);
+
+	/**
+	 * Removes a shared fragment of the given type from the entity.
+	 * Will do nothing if entity did not have the shared fragment.
+	 * @return True if fragment removed from entity, false otherwise.
+	 */
+	bool RemoveSharedFragmentFromEntity(const FMassEntityHandle Entity, const UScriptStruct& SharedFragmentType);
+
+	/**
 	 * Reserves Count number of entities and appends them to InOutEntities
 	 * @return a view into InOutEntities containing only the freshly reserved entities
 	 */

@@ -495,6 +495,12 @@ struct MASSENTITY_API FMassArchetypeSharedFragmentValues
 		return FragmentIndex != INDEX_NONE ? SharedFragments[FragmentIndex] : FSharedStruct();
 	}
 
+	FConstSharedStruct GetSharedFragmentStruct(const UScriptStruct* StructType) const
+	{
+		const int32 FragmentIndex = SharedFragments.IndexOfByPredicate(FStructTypeEqualOperator(StructType));
+		return FragmentIndex != INDEX_NONE ? SharedFragments[FragmentIndex] : FSharedStruct();
+	}
+
 	const FMassSharedFragmentBitSet& GetSharedFragmentBitSet() const
 	{
 		return SharedFragmentBitSet;
