@@ -150,6 +150,7 @@ namespace UE::MaterialInterface
 UMaterialInterface::UMaterialInterface() = default;
 
 UMaterialInterface::UMaterialInterface(FVTableHelper& Helper)
+	: Super(Helper)
 {
 }
 
@@ -2049,8 +2050,9 @@ UMaterialInterfaceEditorOnlyData::UMaterialInterfaceEditorOnlyData()
 }
 
 UMaterialInterfaceEditorOnlyData::UMaterialInterfaceEditorOnlyData(FVTableHelper& Helper)
+	: Super(Helper)
 {
-}
+} 
 
 UMaterialInterfaceEditorOnlyData::~UMaterialInterfaceEditorOnlyData()
 {

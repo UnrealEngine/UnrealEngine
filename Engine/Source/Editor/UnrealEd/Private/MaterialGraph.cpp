@@ -45,6 +45,7 @@ UMaterialGraph::UMaterialGraph(const FObjectInitializer& ObjectInitializer)
 UMaterialGraph::UMaterialGraph() = default;
 
 UMaterialGraph::UMaterialGraph(FVTableHelper& Helper)
+	: Super(Helper)
 {
 }
 
