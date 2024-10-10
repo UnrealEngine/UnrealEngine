@@ -4,11 +4,13 @@
 
 #include "Serialization/ObjectReader.h"
 #include "Serialization/ObjectWriter.h"
+#include "VerseVM/VVMVerseClass.h"
 
 #if WITH_EDITORONLY_DATA
 
 #include "HAL/IConsoleManager.h"
 #include "Misc/ReverseIterate.h"
+#include "Serialization/StructuredArchive.h"
 #include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/Field.h"
@@ -18,6 +20,7 @@
 #include "UObject/PropertyOptional.h"
 #include "UObject/PropertyPathNameTree.h"
 #include "UObject/UnrealType.h"
+#include "UObject/UObjectAnnotation.h"
 
 static const FName NAME_InitializedValues(ANSITEXTVIEW("_InitializedValues"));
 static const FName NAME_SerializedValues(ANSITEXTVIEW("_SerializedValues"));
@@ -149,6 +152,17 @@ namespace UE
 		TEXT("IDO.ExcludedLoosePropertyTypes"),
 		ExcludedLoosePropertyTypesVar,
 		TEXT("Comma separated list of property types that will be excluded from loose properties in IDOs.")
+	);
+
+#ifndef PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT
+#define PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT 1
+#endif // PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT
+	
+	bool bUseAnnotationsForPropertyStateInitTracking = PROPERTY_INIT_STATE_TRACKING_ENABLE_DEFAULT;
+	FAutoConsoleVariableRef CVarUseAnnotationBasedPropertyStateInitTracking(
+		TEXT("AnnotationBasedPropertyInitStateTracking"),
+		bUseAnnotationsForPropertyStateInitTracking,
+		TEXT("Enables uobject annotation method to track property initialization state if IDOs disabled.")
 	);
 
 	bool bEnableUninitializedUI = false;
@@ -912,55 +926,189 @@ namespace UE
 		}
 	}
 
-	static const FByteProperty* FindInitializedValuesProperty(const UStruct* Struct)
+	bool SupportsPropertyInitStateTracking()
 	{
-		if (const UInstanceDataObjectClass* IdoClass = Cast<UInstanceDataObjectClass>(Struct))
-		{
-			return IdoClass->InitializedValuesProperty;
-		}
-		if (const UInstanceDataObjectStruct* IdoStruct = Cast<UInstanceDataObjectStruct>(Struct))
-		{
-			return IdoStruct->InitializedValuesProperty;
-		}
-		return CastField<FByteProperty>(Struct->FindPropertyByName(NAME_InitializedValues));
+		return bUseAnnotationsForPropertyStateInitTracking || bEnableIDOSupport;
 	}
 
-	static void SetPropertyValueInitializedFlag(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex, bool bValue)
+	static bool IsIdoPropertyValueInitialized(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex, const FByteProperty* InitializedValuesProperty)
 	{
-		if (const FByteProperty* InitializedValuesProperty = FindInitializedValuesProperty(Struct))
+		if (!SupportsPropertyInitStateTracking())
+		{
+			return true;
+		}
+		
+		const int32 PropertyIndex = Property->GetIndexInOwner() + ArrayIndex;
+		const int32 ByteIndex = PropertyIndex / 8;
+		const int32 BitOffset = PropertyIndex % 8;
+		if (ensureMsgf(ByteIndex < InitializedValuesProperty->ArrayDim,
+			TEXT("Property %s in %s has out of range index %d with capacity for %d."),
+			*Property->GetAuthoredName(), *Struct->GetPathName(), PropertyIndex, InitializedValuesProperty->ArrayDim * 8))
+		{
+			const uint8* PropertyDataPtr = InitializedValuesProperty->ContainerPtrToValuePtr<uint8>(StructData, ByteIndex);
+			return (*PropertyDataPtr & (1 << BitOffset)) != 0;
+		}
+		// True is a safe fallback when this function is misused.
+		return true;
+	}
+
+	static void SetIdoPropertyValueInitializedFlag(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex, bool bValue, const FByteProperty* InitializedValuesProperty)
+	{
+		const int32 PropertyIndex = Property->GetIndexInOwner() + ArrayIndex;
+		const int32 ByteIndex = PropertyIndex / 8;
+		const int32 BitOffset = PropertyIndex % 8;
+		if (ensureMsgf(ByteIndex < InitializedValuesProperty->ArrayDim,
+			TEXT("Property %s in %s has out of range index %d with capacity for %d."),
+			*Property->GetAuthoredName(), *Struct->GetPathName(), PropertyIndex, InitializedValuesProperty->ArrayDim * 8))
+		{
+			uint8* PropertyDataPtr = InitializedValuesProperty->ContainerPtrToValuePtr<uint8>(StructData, ByteIndex);
+			if (bValue)
+			{
+				*PropertyDataPtr |= (1 << BitOffset);
+			}
+			else
+			{
+				*PropertyDataPtr &= ~(1 << BitOffset);
+			}
+		}
+	}
+
+	static void ResetIdoPropertyValueInitialized(const UStruct* Struct, void* StructData, const FByteProperty* InitializedValuesProperty)
+	{
+		uint8* PropertyDataPtr = InitializedValuesProperty->ContainerPtrToValuePtr<uint8>(StructData);
+		FMemory::Memzero(PropertyDataPtr, InitializedValuesProperty->ArrayDim);
+	}
+
+	struct FPropertyInitializedAnnotationData
+	{
+		TBitArray<> PropertyInitialized;
+	};
+
+	struct FPropertyInitializedAnnotation
+	{
+		bool IsDefault() const
+		{
+			return !Data.IsValid();
+		}
+
+		TSharedPtr<FPropertyInitializedAnnotationData> Data;
+	};
+
+	using FPropertyInitializedAnnotationStore = FUObjectAnnotationSparse<FPropertyInitializedAnnotation, /*bAutoRemove*/ true>;
+
+	struct TestOnDelete
+	{
+		TestOnDelete()
+		{
+			volatile int i = 0;
+			++i;
+		}
+		~TestOnDelete()
+		{
+			volatile int i = 0;
+			++i;
+		}
+	};
+
+	UE_AUTORTFM_ALWAYS_OPEN
+	FPropertyInitializedAnnotationStore& GetPropertyInitializedAnnotations()
+	{
+		static FPropertyInitializedAnnotationStore Annotations;
+		return Annotations;
+	}
+
+	static bool IsPropertyValueInitializedByAnnotation(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex)
+	{
+		if (!bUseAnnotationsForPropertyStateInitTracking)
+		{
+			return true;
+		}
+		UObjectBase* Object = static_cast<UObjectBase*>(StructData);
+		FPropertyInitializedAnnotationStore& As = GetPropertyInitializedAnnotations();
+		FPropertyInitializedAnnotation Annotation = As.GetAnnotation(Object);
+		
+		if (TSharedPtr<FPropertyInitializedAnnotationData>& Data = Annotation.Data)
 		{
 			const int32 PropertyIndex = Property->GetIndexInOwner() + ArrayIndex;
-			const int32 ByteIndex = PropertyIndex / 8;
-			const int32 BitOffset = PropertyIndex % 8;
-			if (ByteIndex < InitializedValuesProperty->ArrayDim)
+			if (Data->PropertyInitialized.IsValidIndex(PropertyIndex))
 			{
-				uint8* PropertyDataPtr = InitializedValuesProperty->ContainerPtrToValuePtr<uint8>(StructData, ByteIndex);
-				if (bValue)
-				{
-					*PropertyDataPtr |= (1 << BitOffset);
-				}
-				else
-				{
-					*PropertyDataPtr &= ~(1 << BitOffset);
-				}
+				return Data->PropertyInitialized[PropertyIndex];
 			}
+		}
+		// Default to uninitialized when a flag has not been stored.
+		return false;
+	}
+
+	static void SetPropertyValueInitializedFlagByAnnotation(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex, bool bValue)
+	{
+		if (!bUseAnnotationsForPropertyStateInitTracking)
+		{
+			return;
+		}		
+		UObjectBase* Object = static_cast<UObjectBase*>(StructData);
+		FPropertyInitializedAnnotationStore& Store = GetPropertyInitializedAnnotations();
+		TSharedPtr<FPropertyInitializedAnnotationData> Data = Store.GetAnnotation(Object).Data;
+		if (!Data)
+		{
+			Data = MakeShared<FPropertyInitializedAnnotationData>();
+			Store.AddAnnotation(Object, {Data});
+		}
+
+		const int32 PropertyIndex = Property->GetIndexInOwner() + ArrayIndex;
+		if (Data->PropertyInitialized.Num() <= PropertyIndex)
+		{
+			checkf(PropertyIndex < Struct->TotalFieldCount,
+				TEXT("Property %s in %s has out of range index %d with capacity for %d."),
+				*Property->GetAuthoredName(), *Struct->GetPathName(), PropertyIndex, Struct->TotalFieldCount);
+			Data->PropertyInitialized.SetNum(Struct->TotalFieldCount, /*bValue*/ false);
+		}
+		Data->PropertyInitialized[PropertyIndex] = bValue;
+	}
+
+	static void ResetPropertyValueInitializedByAnnotation(const UStruct* Struct, void* StructData)
+	{
+		if (!bUseAnnotationsForPropertyStateInitTracking)
+		{
+			return;
+		}
+		UObjectBase* Object = static_cast<UObjectBase*>(StructData);
+		if (TSharedPtr<FPropertyInitializedAnnotationData> Data = GetPropertyInitializedAnnotations().GetAnnotation(Object).Data)
+		{
+			Data->PropertyInitialized.SetRange(0, Data->PropertyInitialized.Num(), /*bValue*/ false);
 		}
 	}
 
 	bool IsPropertyValueInitialized(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex)
 	{
-		if (const FByteProperty* InitializedValuesProperty = FindInitializedValuesProperty(Struct))
+		if (const UInstanceDataObjectClass* IdoClass = Cast<UInstanceDataObjectClass>(Struct))
 		{
-			const int32 PropertyIndex = Property->GetIndexInOwner() + ArrayIndex;
-			const int32 ByteIndex = PropertyIndex / 8;
-			const int32 BitOffset = PropertyIndex % 8;
-			if (ByteIndex < InitializedValuesProperty->ArrayDim)
-			{
-				const uint8* PropertyDataPtr = InitializedValuesProperty->ContainerPtrToValuePtr<uint8>(StructData, ByteIndex);
-				return (*PropertyDataPtr & (1 << BitOffset)) != 0;
-			}
+			return IsIdoPropertyValueInitialized(Struct, StructData, Property, ArrayIndex, IdoClass->InitializedValuesProperty);
 		}
-		return false;
+		if (const UInstanceDataObjectStruct* IdoStruct = Cast<UInstanceDataObjectStruct>(Struct))
+		{
+			return IsIdoPropertyValueInitialized(Struct, StructData, Property, ArrayIndex, IdoStruct->InitializedValuesProperty);
+		}
+		if (const UClass* Class = Cast<UClass>(Struct))
+		{
+			return IsPropertyValueInitializedByAnnotation(Struct, StructData, Property, ArrayIndex);
+		}
+		return true;
+	}
+
+	static void SetPropertyValueInitializedFlag(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex, bool bValue)
+	{
+		if (const UInstanceDataObjectClass* IdoClass = Cast<UInstanceDataObjectClass>(Struct))
+		{
+			return SetIdoPropertyValueInitializedFlag(Struct, StructData, Property, ArrayIndex, bValue, IdoClass->InitializedValuesProperty);
+		}
+		if (const UInstanceDataObjectStruct* IdoStruct = Cast<UInstanceDataObjectStruct>(Struct))
+		{
+			return SetIdoPropertyValueInitializedFlag(Struct, StructData, Property, ArrayIndex, bValue, IdoStruct->InitializedValuesProperty);
+		}
+		if (const UClass* Class = Cast<UClass>(Struct))
+		{
+			return SetPropertyValueInitializedFlagByAnnotation(Struct, StructData, Property, ArrayIndex, bValue);
+		}
 	}
 
 	void SetPropertyValueInitialized(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex)
@@ -975,13 +1123,103 @@ namespace UE
 
 	void ResetPropertyValueInitialized(const UStruct* Struct, void* StructData)
 	{
-		if (const FByteProperty* InitializedValuesProperty = FindInitializedValuesProperty(Struct))
+		if (const UInstanceDataObjectClass* IdoClass = Cast<UInstanceDataObjectClass>(Struct))
 		{
-			uint8* PropertyDataPtr = InitializedValuesProperty->ContainerPtrToValuePtr<uint8>(StructData);
-			FMemory::Memzero(PropertyDataPtr, InitializedValuesProperty->ArrayDim);
+			return ResetIdoPropertyValueInitialized(Struct, StructData, IdoClass->InitializedValuesProperty);
+		}
+		if (const UInstanceDataObjectStruct* IdoStruct = Cast<UInstanceDataObjectStruct>(Struct))
+		{
+			return ResetIdoPropertyValueInitialized(Struct, StructData, IdoStruct->InitializedValuesProperty);
+		}
+		if (const UClass* Class = Cast<UClass>(Struct))
+		{
+			return ResetPropertyValueInitializedByAnnotation(Struct, StructData);
 		}
 	}
 
+	static void CopyPropertyInitializationState(const FFieldVariant& Destination, void* DestinationDataPtr, const FFieldVariant& Source, void* SourceDataPtr)
+	{
+		if (const FStructProperty* SourceAsStructProperty = Source.Get<FStructProperty>())
+		{
+			const FStructProperty* DestAsStructProperty = Destination.Get<FStructProperty>();
+			checkf(DestAsStructProperty, TEXT("Type mismatch between Source field and Destingation field. Expected FStructProperty"));
+			CopyPropertyValueSerializedData(DestAsStructProperty->Struct, DestinationDataPtr, SourceAsStructProperty->Struct, SourceDataPtr);
+		}
+		else if (const FArrayProperty* SourceAsArrayProperty = Source.Get<FArrayProperty>())
+		{
+			// Any properties within Arrays are assumed initialized
+		}
+		else if (const FSetProperty* SourceAsSetProperty = Source.Get<FSetProperty>())
+		{
+			// Any properties within Sets are assumed initialized
+		}
+		else if (const FMapProperty* SourceAsMapProperty = Source.Get<FMapProperty>())
+		{
+			// Any properties within Maps are assumed initialized
+		}
+		else if (UStruct* SourceAsStruct = Source.Get<UStruct>())
+		{
+			UStruct* DestAsStruct = Destination.Get<UStruct>();
+
+			// Integrity check - both should be same type
+			// Can use the same properties then
+			check(SourceAsStruct->GetClass() == DestAsStruct->GetClass());			
+			
+			for (const FProperty* Property : TFieldRange<FProperty>(SourceAsStruct))
+			{
+				for (int32 ArrayIndex = 0; ArrayIndex < Property->ArrayDim; ++ArrayIndex)
+				{
+					const bool bIsInitialized = IsPropertyValueInitializedByAnnotation(SourceAsStruct->GetClass(), SourceAsStruct, Property, ArrayIndex);
+					SetPropertyValueInitializedFlagByAnnotation(SourceAsStruct->GetClass(), SourceAsStruct, Property, ArrayIndex, bIsInitialized);
+				}
+			}
+		}
+	}
+
+	void SerializePropertyValueInitializationState(UObject& Object, FStructuredArchiveRecord& ObjectRecord)
+	{
+		// Serialization of the property init state when IDOs enabled are done via a hidden property on the IDOs
+		if (!bUseAnnotationsForPropertyStateInitTracking)
+		{
+			return;
+		}
+		const FArchiveState& ArchiveState = ObjectRecord.GetArchiveState();
+		
+		bool bHasPropertyValueInitializationState = false;
+		TSharedPtr<FPropertyInitializedAnnotationData> Data;
+		if (ArchiveState.IsSaving())
+		{
+			Data = GetPropertyInitializedAnnotations().GetAnnotation(&Object).Data;
+
+			if (Data.IsValid())
+			{
+				bHasPropertyValueInitializationState = true;
+			}
+		}
+
+		TOptional<FStructuredArchiveSlot> Slot = ObjectRecord.TryEnterField(TEXT("PropertyValueInitializationState"), bHasPropertyValueInitializationState);
+		if (Slot.IsSet())
+		{
+			*Slot << SA_ATTRIBUTE(TEXT("PropertyValueInitializationState"), bHasPropertyValueInitializationState);
+
+			if (bHasPropertyValueInitializationState)
+			{
+				if (ArchiveState.IsLoading())
+				{
+					Data = MakeShared<FPropertyInitializedAnnotationData>();
+				}
+
+				*Slot << Data->PropertyInitialized;
+				
+				if (ArchiveState.IsLoading())
+				{
+					FPropertyInitializedAnnotation Annotation;
+					Annotation.Data = Data;
+					GetPropertyInitializedAnnotations().AddAnnotation(&Object, MoveTemp(Annotation));
+				}
+			}
+		}
+	}
 } // UE
 
 #endif // WITH_EDITORONLY_DATA
