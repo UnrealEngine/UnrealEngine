@@ -6273,7 +6273,6 @@ void FMaterialEditor::DeleteNodes(const TArray<UEdGraphNode*>& NodesToDelete, bo
 		UpdatePreviewMaterial();
 		Material->MarkPackageDirty();
 		SetMaterialDirty();
-		UpdateOriginalMaterial();
 
 		if ( bHaveExpressionsToDelete )
 		{
