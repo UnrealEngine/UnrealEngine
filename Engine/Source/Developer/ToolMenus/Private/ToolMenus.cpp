@@ -1799,8 +1799,15 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 		}
 		else
 		{
-			FOnGetContent Delegate = FOnGetContent::CreateUObject(
-				this, &UToolMenus::GenerateToolbarComboButtonMenu, TWeakObjectPtr<UToolMenu>(MenuData), Block.Name);
+			// Make sure to keep a strong reference to this submenu so it stays around until it is opened. This is
+			// needed here because we're could be a submenu of a submenu, so not even our parent is added to the Menus
+			// map and therefore our parent could have been gargage collected before this submenu is opened.
+			FOnGetContent Delegate = FOnGetContent::CreateLambda(
+				[this, StrongMenuData = TStrongObjectPtr<UToolMenu>(MenuData), BlockName = Block.Name]() -> TSharedRef<SWidget>
+				{
+					return this->GenerateToolbarComboButtonMenu(StrongMenuData.Get(), BlockName);
+				}
+			);
 
 			ToolBarBuilder.AddComboButton(
 				UIAction,
