@@ -22,6 +22,14 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
 	float JumpUpwardsSpeed = 500.0f;
 
+	/**
+	* Controls how much of the jump impulse the character will apply to the ground.
+	* A value of 0 means no impulse will be applied to the ground.
+	* A value of 1 means that the full equal and opposite jump impulse will be applied.
+	*/
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
+	float FractionalGroundReactionImpulse = 0.0f;
+
 	/** Name of movement mode to transition to when jumping is activated */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
 	FName TransitionToMode;
