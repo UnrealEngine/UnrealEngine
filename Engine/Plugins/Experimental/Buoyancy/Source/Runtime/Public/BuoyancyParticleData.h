@@ -13,7 +13,7 @@
 #include "BuoyancyWaterSplineData.h"
 #include "BuoyancyStats.h"
 
-enum EWaterSamplerType
+enum class EWaterSamplerType : uint8
 {
 	ConstantSpline,
 	ShallowWater,
