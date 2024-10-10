@@ -592,9 +592,9 @@ namespace uba
 			//{ L"BreakpadSymbolEncoder.exe"),	new ApplicationRulesClang() },
 			//{ L"cmd.exe"),		new ApplicationRules() },
 #else
-			{ ApplicationHash(TC("clang++"),					new ApplicationRulesClangPlusPlusExe() },
-			{ ApplicationHash(TC("ld.lld"),						new ApplicationRulesLdLLdExe() },
-			{ ApplicationHash(TC("shadercompileworker"),		new ApplicationRulesShaderCompileWorker() },
+			{ ApplicationHash(TC("clang++")),					new ApplicationRulesClangPlusPlusExe() },
+			{ ApplicationHash(TC("ld.lld")),					new ApplicationRulesLdLLdExe() },
+			{ ApplicationHash(TC("shadercompileworker")),		new ApplicationRulesShaderCompileWorker() },
 #endif
 			{ 0, nullptr }
 		};
