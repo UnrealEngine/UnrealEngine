@@ -63,6 +63,7 @@ namespace UE::Audio::Insights
 
 	void FTraceModule::EnableAudioInsightsTraceChannels()
 	{
+		UE::Trace::ToggleChannel(TEXT("Cpu"), true);
 		UE::Trace::ToggleChannel(TEXT("Audio"), true);
 		UE::Trace::ToggleChannel(TEXT("AudioMixer"), true);
 	}
