@@ -656,6 +656,8 @@ void UNiagaraRibbonRendererProperties::GetRendererFeedback(const FVersionedNiaga
 {
 	Super::GetRendererFeedback(InEmitter, OutErrors, OutWarnings, OutInfo);
 
+	GetMaterialUsageFeedback(MATUSAGE_NiagaraRibbons, OutWarnings);
+
 	const FVersionedNiagaraEmitterData* EmitterData = InEmitter.GetEmitterData();
 
 	// If this is a renderer made before we used UniqueID give the user an option to switch into the new mode

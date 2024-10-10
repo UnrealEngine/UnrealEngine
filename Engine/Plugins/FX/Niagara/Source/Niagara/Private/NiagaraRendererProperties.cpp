@@ -753,6 +753,33 @@ void UNiagaraRendererProperties::GetRendererFeedback(const FVersionedNiagaraEmit
 	}
 }
 
+void UNiagaraRendererProperties::GetMaterialUsageFeedback(EMaterialUsage Usage, TArray<FNiagaraRendererFeedback>& OutFeedback) const
+{
+	TArray<UMaterialInterface*> Materials;
+	GetUsedMaterials(nullptr, Materials);
+
+	FString FailedMaterialNames;
+	for (UMaterialInterface* Material : Materials)
+	{
+		if (Material && !Material->CheckMaterialUsage(Usage))
+		{
+			if (FailedMaterialNames.Len() > 0)
+			{
+				FailedMaterialNames.Append(TEXT(", "));
+			}
+			FailedMaterialNames.Append(Material->GetName());
+		}
+	}
+
+	if (FailedMaterialNames.Len() > 0)
+	{
+		OutFeedback.Emplace(
+			FText::Format(LOCTEXT("InvalidMaterialUsage_Desc", "Some materials '{0}' do not have the correct usage flags set, and will use the default material."), FText::FromString(FailedMaterialNames)),
+			LOCTEXT("InvalidMaterialUsage_Summary", "Materials might not render correctly.")
+		);
+	}
+}
+
 const FSlateBrush* UNiagaraRendererProperties::GetStackIcon() const
 {
 	return FSlateIconFinder::FindIconBrushForClass(GetClass());
