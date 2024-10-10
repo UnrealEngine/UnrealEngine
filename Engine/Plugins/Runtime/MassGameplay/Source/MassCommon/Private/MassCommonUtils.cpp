@@ -2,6 +2,7 @@
 
 #include "MassCommonUtils.h"
 #include "Misc/App.h"
+#include "HAL/IConsoleManager.h"
 
 namespace UE::Mass::Private
 {

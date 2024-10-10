@@ -5,6 +5,7 @@
 #include "MassCommonTypes.h"
 #include "Containers/Array.h"
 #include "Containers/Queue.h"
+#include "MassEntityTypes.h"
 
 namespace UE::Mass::Utils
 {
