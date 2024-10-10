@@ -287,7 +287,7 @@ FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, float4 SvPosit
 	half ShadowMap = MobileDirectionalLightCSM(ScreenPosition.xy, ScreenPosition.w, ShadowPositionZ);
 	OutDynamicShadowing = 1.0f;
 
-   #if !MOBILE_DEFERRED_SHADING && DIRECTIONAL_LIGHT_CSM && !MATERIAL_SHADINGMODEL_SINGLELAYERWATER
+   #if !MOBILE_DEFERRED_SHADING && DIRECTIONAL_LIGHT_CSM
 	// Cascaded Shadow Map
 	if (IsCSMEnabled())
 	{		
