@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/GCObject.h"
+#include "Containers/StaticArray.h"
 #include "MassEntityTypes.h"
 #include "MassProcessingTypes.h"
 #include "MassEntityQuery.h"

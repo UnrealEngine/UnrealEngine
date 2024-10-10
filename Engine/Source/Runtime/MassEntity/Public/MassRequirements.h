@@ -3,12 +3,15 @@
 #pragma once
 
 #include "MassEntityTypes.h"
+#include "MassExternalSubsystemTraits.h"
+#include "Templates/SubclassOf.h"
 #include "MassRequirements.generated.h"
 
 struct FMassDebugger;
 struct FMassArchetypeHandle;
 struct FMassExecutionRequirements;
 struct FMassRequirementAccessDetector;
+class USubsystem;
 
 UENUM()
 enum class EMassFragmentAccess : uint8
