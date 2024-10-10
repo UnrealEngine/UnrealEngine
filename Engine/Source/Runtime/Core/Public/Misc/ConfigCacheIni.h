@@ -1070,6 +1070,9 @@ public:
 	
 	bool bIsSafeUnloaded;
 	bool bIsHierarchical;
+	// If set true, this ConfigBranch will be allowed to be unloaded.
+	bool bAllowedToRemove = true;
+
 	EBranchReplayMethod ReplayMethod = EBranchReplayMethod::NoReplay;
 	
 	FConfigFileHierarchy Hierarchy;
@@ -1905,6 +1908,9 @@ private:
 	void AddPluginToBranches(FName PluginName, FConfigModificationTracker* ModificationTracker);
 	void RemoveTagFromBranches(FName Tag, FConfigModificationTracker* ModificationTracker);
 
+	/** Does this ConfigBranch IniName appear in our disallowed removal list **/
+	bool IsConfigBranchNameInNeverUnloadList(const FName& ConfigBranchName);
+
 	/** true if file operations should not be performed */
 	bool bAreFileOperationsDisabled;
 
@@ -1943,6 +1949,9 @@ private:
 	static TMap<FName, FConfigCacheIni*> ConfigForPlatform;
 	static FCriticalSection ConfigForPlatformLock;
 #endif
+
+	/** List of ConfigBranch names that should never be unloaded. Read from parsing CVar. See ini.ConfigBranchesToNeverUnload **/
+	TArray<FString> ConfigBranchNamesToNeverUnload;
 	
 	friend FConfigContext;
 };

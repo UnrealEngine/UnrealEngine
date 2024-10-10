@@ -77,6 +77,12 @@ static FAutoConsoleVariableRef CVarTimeToUnloadConfig(
 	GTimeToUnloadConfig,
 	TEXT("If > 0, when a config branch hasn't been accessed in this many seconds, SafeUnload the branch"));
 
+static FString GConfigBranchesToNeverUnload;
+static FAutoConsoleVariableRef CVarConfigBranchesToNeverUnload(
+	TEXT("ini.ConfigBranchesToNeverUnload"),
+	GConfigBranchesToNeverUnload,
+	TEXT("A comma separated list of config branch names that should never be unloaded."));
+
 
 #if WITH_EDITOR
 // editor wants full replay - and we can't put this in a cvar since we need way too early for cvar processing!
@@ -3544,6 +3550,29 @@ FConfigCacheIni::~FConfigCacheIni()
 	Flush( 1 );
 }
 
+bool FConfigCacheIni::IsConfigBranchNameInNeverUnloadList(const FName& ConfigBranchName)
+{
+	// No branch names to filter
+	if (GConfigBranchesToNeverUnload.Len() == 0)
+	{
+		return false;
+	}
+
+	// Fill out the list first time encountered
+	if (ConfigBranchNamesToNeverUnload.Num() == 0)
+	{
+		GConfigBranchesToNeverUnload.ParseIntoArray(ConfigBranchNamesToNeverUnload, TEXT(","));
+	}
+
+	if (ConfigBranchNamesToNeverUnload.Num() == 0)
+	{
+		return false;
+	}
+
+	const FString IniName = ConfigBranchName.ToString();
+	return ConfigBranchNamesToNeverUnload.Contains(IniName);
+}
+
 void FConfigCacheIni::Tick(float DeltaSeconds)
 {
 	if (GTimeToUnloadConfig == 0)
@@ -3575,8 +3604,14 @@ void FConfigCacheIni::Tick(float DeltaSeconds)
 	double Now = FPlatformTime::Seconds();
 	for (FConfigBranch* Branch : BranchesToCheck)
 	{
-		if (Branch == nullptr || Branch->bIsSafeUnloaded)
+		if (Branch == nullptr || Branch->bIsSafeUnloaded || !Branch->bAllowedToRemove)
 		{
+			continue;
+		}
+
+		if (IsConfigBranchNameInNeverUnloadList(Branch->IniName))
+		{
+			Branch->bAllowedToRemove = false;
 			continue;
 		}
 		
