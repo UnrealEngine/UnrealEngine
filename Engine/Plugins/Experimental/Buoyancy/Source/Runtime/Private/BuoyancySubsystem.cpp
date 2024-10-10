@@ -61,6 +61,14 @@ static FAutoConsoleVariableRef CVarUseShallowWaterSimulation(
 	ECVF_Scalability
 );
 
+int32 bUseAccurateIntegrationForSplines = 0;
+static FAutoConsoleVariableRef CVarUseAccurateIntegrationForSplines(
+	TEXT("p.Buoyancy.bUseAccurateIntegrationForSplines"),
+	bUseAccurateIntegrationForSplines,
+	TEXT("new buoancy method for splines"),
+	ECVF_Scalability
+);
+
 //
 // Logging
 //
@@ -695,8 +703,7 @@ void FBuoyancySubsystemSimCallback::OnMidPhaseModification_Internal(Chaos::FMidP
 
 	// Apply buoyant forces resulting from submersions
 	ApplyBuoyantForces(*Evolution);
-
-	// #todo(dmp): need to generate callback info from shallow water interactions
+	
 	// Generate async outputs for callback data
 	GenerateCallbackData();
 
@@ -781,10 +788,8 @@ void FBuoyancySubsystemSimCallback::TrackInteraction(
 		MidPhase.Disable();
 	}
 	
-	// #todo(dmp): ideally for shallow water, we'd be sampling the body a bit more to tell if anything other than the center is interacting with water
-	float ClosestSplineKey = 0;
-	FVector ClosestPoint = FVector(0, 0, 0);
-	
+	TSharedPtr<FBuoyancyWaterSampler> WaterSampler = nullptr;
+
 	if (WaterSpline.ShouldSampleFromShallowWaterSimulation())
 	{
 		// eval shallow water - closest point is just the current point adjusted upward in Z
@@ -793,19 +798,30 @@ void FBuoyancySubsystemSimCallback::TrackInteraction(
 		float WaterHeight;
 		float WaterDepth;
 		WaterSpline.ShallowWaterSimData->SampleShallowWaterSimulationAtPosition(ParticlePos, WaterVelocity, WaterHeight, WaterDepth);
-		ClosestPoint = ParticlePos;
-		ClosestPoint.Z = WaterHeight;
 		
-		// if there is no water here, then return.  This is an approximation that there is water underneath this rigid that might cause interaction
+		// #todo(dmp): if there is no water here, then return.  This is an approximation that there is water underneath this rigid that might cause interaction
 		// ideally, we'd multisample this since we can lose some water interactions this way
 		if (WaterDepth < 1e-5)
 		{
 			return;
 		}
+
+		FVector ClosestWaterPointToParticle = ParticlePos;
+		ClosestWaterPointToParticle.Z = WaterHeight;
+
+		FShallowWaterSimulationGrid DefaultShallowWaterSimulationGrid;
+		const FShallowWaterSimulationGrid& ShallowWaterSimData = WaterSpline.ShallowWaterSimData.Get(DefaultShallowWaterSimulationGrid);
+
+		WaterSampler = TSharedPtr<FBuoyancyWaterSampler>(new FBuoyancyShallowWaterSampler(ShallowWaterSimData, ClosestWaterPointToParticle, WaterVelocity));
 	}
 	else
 	{
 		SCOPE_CYCLE_COUNTER(STAT_BuoyancySubsystem_SplineEvaluation)
+
+		float ClosestSplineKey = 0;
+		FVector ClosestPoint = FVector::ZeroVector;
+		FVector WaterN = FVector::ZeroVector;
+		FVector WaterVel = FVector::ZeroVector;
 
 		// Find water surface at the nearest point on the spline
 		const FVector ParticlePos = RigidParticle->XCom();
@@ -827,44 +843,140 @@ void FBuoyancySubsystemSimCallback::TrackInteraction(
 			SCOPE_CYCLE_COUNTER(STAT_BuoyancySubsystem_SplineEvaluation_Eval)
 			ClosestPoint = WaterSpline.Transform.TransformPosition(WaterSpline.Position.Eval(ClosestSplineKey));
 		}
+
+		// Get water surface level and normal
+		// Don't build interaction if outside of water body
+		{			
+			// Find water surface at the nearest point on the spline			
+			FVector ClosestPointDerivative = WaterSpline.Transform.TransformVector(
+			WaterSpline.Position.EvalDerivative(ClosestSplineKey));
+
+			// Water normal direction depends on body type
+			if (WaterSpline.BodyType == EWaterBodyType::River)
+			{
+				// River water normal can be determined by the relationship of the 
+				// derivative of the spline position to the up vector.
+				//
+				// NOTE: This calculation breaks down in the limit of purely
+				// vertical water
+				const FVector SplineRight = FVector::CrossProduct(FVector::UpVector, ClosestPointDerivative);
+				const FVector SplineUp = FVector::CrossProduct(ClosestPointDerivative, SplineRight);
+				WaterN = SplineUp.GetSafeNormal();
+			}
+			else
+			{
+				WaterN = FVector::UpVector;
+			}
+
+			// Project the position difference onto the water surface
+			const FVector Diff = ClosestPoint - ParticlePos;
+			const FVector LateralDiff = Diff - (WaterN * FVector::DotProduct(WaterN, Diff));
+
+			// Different water body types have different ways of determining
+			// whether a point is laterally inside their volume.
+			switch (WaterSpline.BodyType)
+			{
+				case EWaterBodyType::River:
+				{
+					if (WaterSpline.Width.IsSet())
+					{
+						// If distance to spline is greater than the width of the spline,
+						// then this is a river and we're outside of it.
+						const float Width = WaterSpline.Width->Eval(ClosestSplineKey);
+						const float DistSq = FVector::DotProduct(LateralDiff, LateralDiff);
+						const float WidthSq = Width * Width * .25f;
+						if (DistSq > WidthSq) { return; }
+					}
+					break;
+				}
+
+				case EWaterBodyType::Lake:
+				{
+					// Determine if we're inside the lake by projecting the horizontal spline
+					// diff onto the cross product of the spline direction and the up-vector
+					// (ie, the right-vector)
+					const FVector RightVector = FVector::CrossProduct(ClosestPointDerivative, FVector::UpVector);
+					const float DiffProj = FVector::DotProduct(RightVector, LateralDiff);
+					if (DiffProj < SMALL_NUMBER) { return; }
+					break;
+				}
+			}
+
+			WaterSampler = TSharedPtr<FBuoyancyWaterSampler>(new FBuoyancyConstantSplineSampler(WaterSpline, ClosestPoint, ClosestPointDerivative, ClosestSplineKey, WaterN));
+
+#if ENABLE_DRAW_DEBUG
+			if (bBuoyancyDebugDraw)
+			{
+				// Spline Color
+				const FColor SplineColor = FColor::Cyan;
+
+				// Draw projection onto the line
+				const FVector SurfacePoint = ClosestPoint - LateralDiff;
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(ParticlePos, SurfacePoint, SplineColor, false, -1.f, -1, 6.f);
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(SurfacePoint, ClosestPoint, SplineColor, false, -1.f, -1, 3.f);
+
+				// Draw a section of the spline near the spline key
+				Chaos::FVec3 PrevPoint;
+				bool bFirst = true;
+				for (float SplineKey = ClosestSplineKey - .1f; SplineKey <= ClosestSplineKey + .1f; SplineKey += .05f)
+				{
+					const FVector SplinePoint = WaterSpline.Transform.TransformPosition(WaterSpline.Position.Eval(SplineKey));
+					if (bFirst)
+					{
+						bFirst = false;
+					}
+					else
+					{
+						Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(PrevPoint, SplinePoint, 15.f, SplineColor, false, -1.f, -1, 3.f);
+					}
+					PrevPoint = SplinePoint;
+				}
+
+				// Draw water surface normal at the surface point
+				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(SurfacePoint, SurfacePoint + (WaterN * 100.f), 20.f, FColor::Green, false, -1.f, -1, 3.f);
+			}
+#endif
+		}
+	
+		
 	}
 
 	{
 		SCOPE_CYCLE_COUNTER(STAT_BuoyancySubsystem_AddInteraction)
 
 		// If this particle already has a list of interactions, add to it. Otherwise
-		// make a new one.
-		// #todo(dmp): we should split out the interaction data here to be for shallow water or not
+		// make a new one.		
 		BuoyancyParticleData.GetInteractions(*RigidParticle).Add({
 			RigidParticle,
 			WaterParticle,
-			WaterSpline,
-			ClosestSplineKey,
-			ClosestPoint,
+			WaterSampler
 		});
 	}
 }
 
 void FBuoyancySubsystemSimCallback::ProcessInteractions(Chaos::FPBDRigidsEvolution& Evolution)
 {
+	SCOPE_CYCLE_COUNTER(STAT_BuoyancySubsystem_ProcessInteractions)
+
 	for (FBuoyancyInteractionArray& ParticleInteractions : BuoyancyParticleData.Interactions)
 	{
 		// Sort this particle's water interactions by water level - highest to lowest
 		ParticleInteractions.Sort([](const FBuoyancyInteraction& A, const FBuoyancyInteraction& B)
 		{
-			return A.ClosestPoint.Z > B.ClosestPoint.Z;
+			return A.WaterSampler->GetClosestWaterPointToParticle().Z > B.WaterSampler->GetClosestWaterPointToParticle().Z;
 		});
 
 		// Process each interaction
 		for (FBuoyancyInteraction& Interaction : ParticleInteractions)
-		{						
-			// #todo(dmp): we do not want to allow multiple shallow water sims interacting with a single particle for now.
-			// #todo(dmp): correctly handle when a particle can overlap shallow water and other water bodies at the same time
-			// in order to do this, we must unite the integration methods for shallow water and spline based water bodies
-			// and rework the submersion data structures.
-			if (Interaction.WaterSpline.ShouldSampleFromShallowWaterSimulation())
+		{
+			if (!Interaction.WaterSampler.IsValid())
 			{
-				ProcessInteractionShallowWater(Evolution, Interaction);
+				UE_LOG(LogBuoyancySubsystem, Warning, TEXT("Skipped invalid buoyancy interaction"));
+				return;
+			}
+			else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ShallowWater || bUseAccurateIntegrationForSplines)
+			{
+				ProcessAccurateInteraction(Evolution, Interaction, Interaction.WaterSampler);
 			}
 			else
 			{
@@ -874,29 +986,21 @@ void FBuoyancySubsystemSimCallback::ProcessInteractions(Chaos::FPBDRigidsEvoluti
 	}
 }
 
-void FBuoyancySubsystemSimCallback::ProcessInteractionShallowWater(Chaos::FPBDRigidsEvolution& Evolution, FBuoyancyInteraction& Interaction)
+void FBuoyancySubsystemSimCallback::ProcessAccurateInteraction(Chaos::FPBDRigidsEvolution& Evolution, FBuoyancyInteraction& Interaction, TSharedPtr<FBuoyancyWaterSampler> WaterSampler)
 {		
-	const Chaos::FReal DeltaSeconds = GetDeltaTime_Internal();
-		
-	if (!Interaction.WaterSpline.ShallowWaterSimData.IsSet())
-	{
-		return;
-	}
+	const Chaos::FReal DeltaSeconds = GetDeltaTime_Internal();	
 
-	FShallowWaterSimulationGrid DefaultShallowWaterSimulationGrid;
-	const FShallowWaterSimulationGrid& ShallowWaterSimData = Interaction.WaterSpline.ShallowWaterSimData.Get(DefaultShallowWaterSimulationGrid);
-
-	float TotalSubmergedVol;
-	Chaos::FVec3 TotalSubmergedCoM;
-	Chaos::FVec3 TotalWorldForce;
-	Chaos::FVec3 TotalWorldTorque;
-		
-	// #todo(dmp): abstract out the ShallowWaterSimData to generic class so we can sample other velocity sources (ie: splines, constant value, etc)
+	float SubmergedVol;
+	Chaos::FVec3 SubmergedCoM;
+	Chaos::FVec3 WorldForce;
+	Chaos::FVec3 WorldTorque;		
+	float TotalParticleVol;
+	
 	BuoyancyAlgorithms::ComputeSubmergedVolumeAndForcesForParticle(BuoyancyParticleData,
 		Interaction.RigidParticle, Interaction.WaterParticle,
-		ShallowWaterSimData,
+		WaterSampler,
 		Evolution, DeltaSeconds, BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag,
-		TotalSubmergedVol, TotalSubmergedCoM, TotalWorldForce, TotalWorldTorque);
+		TotalParticleVol, SubmergedVol, SubmergedCoM, WorldForce, WorldTorque);
 
 	// Apply forces to the particle
 	{
@@ -907,10 +1011,10 @@ void FBuoyancySubsystemSimCallback::ProcessInteractionShallowWater(Chaos::FPBDRi
 #if ENABLE_DRAW_DEBUG
 		if (bBuoyancyDebugDraw)
 		{
-			Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(TotalSubmergedCoM, 20, 10, FColor::Green, false, -1.f, -1, 2.0f);
+			Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(SubmergedCoM, 20, 10, FColor::Green, false, -1.f, -1, 2.0f);
 			Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(RigidGeneric->PCom(), 20, 10, FColor::Blue, false, -1.f, -1, 2.0f);
 
-			Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(RigidGeneric->PCom(), RigidGeneric->PCom() + TotalWorldForce, 20, FColor::Blue, false, -1.f, -1, 2.f);
+			Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(RigidGeneric->PCom(), RigidGeneric->PCom() + WorldForce, 20, FColor::Blue, false, -1.f, -1, 2.f);
 		}
 #endif
 
@@ -918,139 +1022,81 @@ void FBuoyancySubsystemSimCallback::ProcessInteractionShallowWater(Chaos::FPBDRi
 		// This will change to integrate the accumulated accelerations instead of forces
 
 		// Use inertia to convert forces to accelerations
-		const Chaos::FVec3 LinearAccel = RigidGeneric->InvM() * TotalWorldForce;
+		const Chaos::FVec3 LinearAccel = RigidGeneric->InvM() * WorldForce;
 
 		const Chaos::FMatrix33 WorldInvI = Chaos::Utilities::ComputeWorldSpaceInertia(RigidGeneric->RCom(), RigidGeneric->ConditionedInvI());
-		const Chaos::FVec3 AngularAccel = WorldInvI * TotalWorldTorque;
+		const Chaos::FVec3 AngularAccel = WorldInvI * WorldTorque;
 
 		// Integrate to get delta velocities
 		Chaos::FVec3 DeltaV = LinearAccel * DeltaSeconds;
 		Chaos::FVec3 DeltaW = AngularAccel * DeltaSeconds;
-	
-		// Clamp delta velocities
-		DeltaV = DeltaV.GetClampedToSize(0.f, BuoyancySettings->MaxDeltaV);
-		DeltaW = DeltaW.GetClampedToSize(0.f, BuoyancySettings->MaxDeltaW);
-
-		// Compute new velocity
-		const Chaos::FVec3 NewV = Interaction.RigidParticle->GetV() + DeltaV;
-		const Chaos::FVec3 NewW = Interaction.RigidParticle->GetW() + DeltaW;
-
-		// Apply the deltas
-		Interaction.RigidParticle->SetV(NewV);
-		Interaction.RigidParticle->SetW(NewW);
-	
-		// Wake up the body??
-		if (BuoyancySettings->bKeepAwake)
+		
+		if (SubmergedVol > SMALL_NUMBER)
 		{
-			Evolution.SetParticleObjectState(Interaction.RigidParticle, Chaos::EObjectStateType::Dynamic);
+			// Get the submersion for this particle. If it's new, the particle ptr will be null.
+			// If it's not new, make sure the particle ptr is the right particle.
+			FBuoyancySubmersion& Submersion = BuoyancyParticleData.GetSubmersion(*Interaction.RigidParticle);
+			if (Submersion.Particle != nullptr)
+			{
+				ensureMsgf(Submersion.Particle == Interaction.RigidParticle, TEXT("Something went wrong - there's a particle index mismatch in the Submersions sparse array"));
+			}
+
+			Submersion.Particle = Interaction.RigidParticle;
+
+			Chaos::FSingleParticlePhysicsProxy* RigidProxy = static_cast<Chaos::FSingleParticlePhysicsProxy*>(Submersion.Particle->PhysicsProxy());
+			Submersion.SyncTimestamp = RigidProxy->GetSyncTimestamp();
+
+			// Get the weighted-average CoM
+			// NOTE: The unchecked division should be safe since we already
+			// know SubmergedVol > SMALL_NUMBER
+			const float TotalSubmergedVol = Submersion.Vol + SubmergedVol;
+			Submersion.CoM = ((Submersion.CoM * Submersion.Vol) + (SubmergedCoM * SubmergedVol)) / TotalSubmergedVol;
+
+			// Sum the volumes
+			Submersion.Vol = TotalSubmergedVol;
+
+			// Get the weighted-average slerped water surface norm
+			const float VolRatio = SubmergedVol / TotalSubmergedVol;
+						
+			// #todo(dmp): Split out submersion since we don't need norm here- only deltav and deltaw
+			// #todo(dmp): output the perimeter of intersection
+			Submersion.Vel = FMath::Lerp(Submersion.Vel, WaterSampler->GetAverageWaterVelocity(), VolRatio);
+			
+			Submersion.HasIntegratedQuantities = true;
+			Submersion.DeltaV = FMath::Lerp(Submersion.DeltaV, DeltaV, VolRatio);
+			Submersion.DeltaW = FMath::Lerp(Submersion.DeltaW, DeltaW, VolRatio);
+
+			// potentially add a surface callback
+			AddSurfaceTouchCallback(Interaction, Submersion, TotalParticleVol, SubmergedVol, SubmergedCoM);
 		}
 	}
 }
 
 void FBuoyancySubsystemSimCallback::ProcessInteraction(Chaos::FPBDRigidsEvolution& Evolution, FBuoyancyInteraction& Interaction)
 {
+	SCOPE_CYCLE_COUNTER(STAT_BuoyancySubsystem_ProcessInteraction)
 
-	// Get water surface level and normal
-	FVector WaterN;
-	FVector ClosestPosDerivative;
+	TSharedPtr<FBuoyancyConstantSplineSampler> ConstantSplineSampler;
+	if (!Interaction.WaterSampler.IsValid())
 	{
-		SCOPE_CYCLE_COUNTER(STAT_BuoyancySubsystem_SplineEvaluation)
-
-		// Find water surface at the nearest point on the spline
-		const FVector ParticlePos = Interaction.RigidParticle->XCom();
-		ClosestPosDerivative = Interaction.WaterSpline.Transform.TransformVector(
-			Interaction.WaterSpline.Position.EvalDerivative(Interaction.ClosestSplineKey));
-
-		// Water normal direction depends on body type
-		if (Interaction.WaterSpline.BodyType == EWaterBodyType::River)
-		{
-			// River water normal can be determined by the relationship of the 
-			// derivative of the spline position to the up vector.
-			//
-			// NOTE: This calculation breaks down in the limit of purely
-			// vertical water
-			const FVector SplineRight = FVector::CrossProduct(FVector::UpVector, ClosestPosDerivative);
-			const FVector SplineUp = FVector::CrossProduct(ClosestPosDerivative, SplineRight);
-			WaterN = SplineUp.GetSafeNormal();
-		}
-		else
-		{
-			WaterN = FVector::UpVector;
-		}
-
-		// Project the position difference onto the water surface
-		const FVector Diff = Interaction.ClosestPoint - ParticlePos;
-		const FVector LateralDiff = Diff - (WaterN * FVector::DotProduct(WaterN, Diff));
-
-		// Different water body types have different ways of determining
-		// whether a point is laterally inside their volume.
-		switch (Interaction.WaterSpline.BodyType)
-		{
-			case EWaterBodyType::River:
-			{
-				if (Interaction.WaterSpline.Width.IsSet())
-				{
-					// If distance to spline is greater than the width of the spline,
-					// then this is a river and we're outside of it.
-					const float Width = Interaction.WaterSpline.Width->Eval(Interaction.ClosestSplineKey);
-					const float DistSq = FVector::DotProduct(LateralDiff, LateralDiff);
-					const float WidthSq = Width * Width * .25f;
-					if (DistSq > WidthSq) { return; }
-				}
-				break;
-			}
-
-			case EWaterBodyType::Lake:
-			{
-				// Determine if we're inside the lake by projecting the horizontal spline
-				// diff onto the cross product of the spline direction and the up-vector
-				// (ie, the right-vector)
-				const FVector RightVector = FVector::CrossProduct(ClosestPosDerivative, FVector::UpVector);
-				const float DiffProj = FVector::DotProduct(RightVector, LateralDiff);
-				if (DiffProj < SMALL_NUMBER) { return; }
-				break;
-			}
-		}
-
-#if ENABLE_DRAW_DEBUG
-		if (bBuoyancyDebugDraw)
-		{
-			// Spline Color
-			const FColor SplineColor = FColor::Cyan;
-
-			// Draw projection onto the line
-			const FVector SurfacePoint = Interaction.ClosestPoint - LateralDiff;
-			Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(ParticlePos, SurfacePoint, SplineColor, false, -1.f, -1, 6.f);
-			Chaos::FDebugDrawQueue::GetInstance().DrawDebugLine(SurfacePoint, Interaction.ClosestPoint, SplineColor, false, -1.f, -1, 3.f);
-
-			// Draw a section of the spline near the spline key
-			Chaos::FVec3 PrevPoint;
-			bool bFirst = true;
-			for (float SplineKey = Interaction.ClosestSplineKey - .1f; SplineKey <= Interaction.ClosestSplineKey + .1f; SplineKey += .05f)
-			{
-				const FVector SplinePoint = Interaction.WaterSpline.Transform.TransformPosition(Interaction.WaterSpline.Position.Eval(SplineKey));
-				if (bFirst)
-				{
-					bFirst = false;
-				}
-				else
-				{
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(PrevPoint, SplinePoint, 15.f, SplineColor, false, -1.f, -1, 3.f);
-				}
-				PrevPoint = SplinePoint;
-			}
-
-			// Draw water surface normal at the surface point
-			Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(SurfacePoint, SurfacePoint + (WaterN * 100.f), 20.f, FColor::Green, false, -1.f, -1, 3.f);
-		}
-#endif
+		UE_LOG(LogBuoyancySubsystem, Warning, TEXT("Skipped invalid buoyancy interaction "));
+		return;
 	}
-
+	else if (Interaction.WaterSampler->GetSamplerType() == EWaterSamplerType::ConstantSpline)
+	{
+		ConstantSplineSampler = StaticCastSharedPtr<FBuoyancyConstantSplineSampler>(Interaction.WaterSampler);		
+	}
+	else
+	{
+		UE_LOG(LogBuoyancySubsystem, Warning, TEXT("Skipped buoyancy interaction that isn't based on water splines"));
+		return;
+	}
+	
 	// Compute submerged volume and CoM
 	float SubmergedVol;
 	Chaos::FVec3 SubmergedCoM;
 	float TotalVol;
-	if (BuoyancyAlgorithms::ComputeSubmergedVolume(BuoyancyParticleData, Evolution, Interaction.RigidParticle, Interaction.WaterParticle, Interaction.ClosestPoint, WaterN, BuoyancySettings->MaxNumBoundsSubdivisions, BuoyancySettings->MinBoundsSubdivisionVol, SubmergedVol, SubmergedCoM, TotalVol))
+	if (BuoyancyAlgorithms::ComputeSubmergedVolume(BuoyancyParticleData, Evolution, Interaction.RigidParticle, Interaction.WaterParticle, ConstantSplineSampler->GetClosestWaterPointToParticle(), ConstantSplineSampler->WaterN, BuoyancySettings->MaxNumBoundsSubdivisions, BuoyancySettings->MinBoundsSubdivisionVol, SubmergedVol, SubmergedCoM, TotalVol))
 	{
 		SCOPE_CYCLE_COUNTER(STAT_BuoyancySubsystem_BuildSubmersions)
 
@@ -1058,11 +1104,8 @@ void FBuoyancySubsystemSimCallback::ProcessInteraction(Chaos::FPBDRigidsEvolutio
 		// approximate submerged center of mass, and apply the buoyancy force there.
 		if (SubmergedVol > SMALL_NUMBER)
 		{
-			// Get the water velocity at this point
-			const FVector WaterVel
-				= Interaction.WaterSpline.Velocity.IsSet()
-				? Interaction.WaterSpline.Velocity->Eval(Interaction.ClosestSplineKey) * ClosestPosDerivative.GetSafeNormal()
-				: Chaos::FVec3::ZeroVector;
+			// sample water spline for velocity with this call
+			ConstantSplineSampler->InitializeForSubmersion();
 
 			// Get the submersion for this particle. If it's new, the particle ptr will be null.
 			// If it's not new, make sure the particle ptr is the right particle.
@@ -1088,37 +1131,43 @@ void FBuoyancySubsystemSimCallback::ProcessInteraction(Chaos::FPBDRigidsEvolutio
 
 			// Get the weighted-average slerped water surface norm
 			const float VolRatio = SubmergedVol / TotalSubmergedVol;
-			const FQuat NormRot = FQuat::FindBetweenNormals(Submersion.Norm, WaterN);
+			const FQuat NormRot = FQuat::FindBetweenNormals(Submersion.Norm, ConstantSplineSampler->WaterN);
 			Submersion.Norm = NormRot.Slerp(FQuat::Identity, NormRot, VolRatio).GetUpVector();
 
 			// Blend water velocities
-			Submersion.Vel = FMath::Lerp(Submersion.Vel, WaterVel, VolRatio);
+			Submersion.Vel = FMath::Lerp(Submersion.Vel, ConstantSplineSampler->WaterVel, VolRatio);
 
-			// If this is a surface touch record it for callback, if 
-			if (BuoyancySettings->SurfaceTouchCallbackFlags != 0 &&
-				TotalVol > SubmergedVol * (1.f + UE_KINDA_SMALL_NUMBER))
+			// potentially add a surface callback
+			AddSurfaceTouchCallback(Interaction, Submersion, TotalVol, SubmergedVol, SubmergedCoM);
+		}
+	}
+}
+
+void FBuoyancySubsystemSimCallback::AddSurfaceTouchCallback(FBuoyancyInteraction& Interaction, FBuoyancySubmersion& Submersion, float TotalVol, float SubmergedVol, FVector SubmergedCoM)
+{
+	// If this is a surface touch record it for callback, if 
+	if (BuoyancySettings->SurfaceTouchCallbackFlags != 0 &&
+		TotalVol > SubmergedVol * (1.f + UE_KINDA_SMALL_NUMBER))
+	{
+		SCOPE_CYCLE_COUNTER(STAT_BuoyancySubsystem_BuildSubmersionCallbackData)
+
+			// Proceed only if this CoM is moving fast enough to generate events
+			const Chaos::FVec3 CoMDiff = Submersion.CoM - Interaction.RigidParticle->XCom();
+		const Chaos::FVec3 CoMVel = Interaction.RigidParticle->GetV() + Chaos::FVec3::CrossProduct(Interaction.RigidParticle->GetW(), CoMDiff);
+		const float CoMVelSq = Chaos::FVec3::DotProduct(CoMVel, CoMVel);
+		const float MinVel = BuoyancySettings->MinVelocityForSurfaceTouchCallback;
+		const float MinVelSq = MinVel * MinVel;
+
+		if (CoMVelSq > MinVelSq)
+		{
+			// If we don't have a metadata for this particle yet, add one
+			FBuoyancySubmersionMetaData& MetaData = BuoyancyParticleData.GetSubmersionMetaData(*Interaction.RigidParticle);
+
+			// If we haven't already maxed out on water contacts, add one
+			if (MetaData.WaterContacts.Num() < FBuoyancySubmersionMetaData::MaxNumWaterContacts)
 			{
-				SCOPE_CYCLE_COUNTER(STAT_BuoyancySubsystem_BuildSubmersionCallbackData)
-
-				// Proceed only if this CoM is moving fast enough to generate events
-				const Chaos::FVec3 CoMDiff = Submersion.CoM - Interaction.RigidParticle->XCom();
-				const Chaos::FVec3 CoMVel = Interaction.RigidParticle->GetV() + Chaos::FVec3::CrossProduct(Interaction.RigidParticle->GetW(), CoMDiff);
-				const float CoMVelSq = Chaos::FVec3::DotProduct(CoMVel, CoMVel);
-				const float MinVel = BuoyancySettings->MinVelocityForSurfaceTouchCallback;
-				const float MinVelSq = MinVel * MinVel;
-
-				if (CoMVelSq > MinVelSq)
-				{
-					// If we don't have a metadata for this particle yet, add one
-					FBuoyancySubmersionMetaData& MetaData = BuoyancyParticleData.GetSubmersionMetaData(*Interaction.RigidParticle);
-
-					// If we haven't already maxed out on water contacts, add one
-					if (MetaData.WaterContacts.Num() < FBuoyancySubmersionMetaData::MaxNumWaterContacts)
-					{
-						Chaos::FSingleParticlePhysicsProxy* WaterProxy = static_cast<Chaos::FSingleParticlePhysicsProxy*>(Interaction.WaterParticle->PhysicsProxy());
-						MetaData.WaterContacts.Add({ Interaction.WaterParticle, WaterProxy->GetSyncTimestamp(), SubmergedVol, SubmergedCoM, CoMVel});
-					}
-				}
+				Chaos::FSingleParticlePhysicsProxy* WaterProxy = static_cast<Chaos::FSingleParticlePhysicsProxy*>(Interaction.WaterParticle->PhysicsProxy());
+				MetaData.WaterContacts.Add({ Interaction.WaterParticle, WaterProxy->GetSyncTimestamp(), SubmergedVol, SubmergedCoM, CoMVel });
 			}
 		}
 	}
@@ -1137,25 +1186,44 @@ void FBuoyancySubsystemSimCallback::ApplyBuoyantForces(Chaos::FPBDRigidsEvolutio
 	// Apply all buoyant forces
 	for (const FBuoyancySubmersion& Submersion : BuoyancyParticleData.Submersions)
 	{
-		// Figure out the gravity level of the particle
-		const int32 GravityGroupIndex = Submersion.Particle->GravityGroupIndex();
-		const Chaos::FVec3 GravityAccel
-			= PerParticleGravity != nullptr && GravityGroupIndex != INDEX_NONE
-			? (Chaos::FVec3)PerParticleGravity->GetAcceleration(GravityGroupIndex)
-			: Chaos::FVec3::DownVector * 980.f; // Default to "regular" gravity
+		Chaos::FVec3 DeltaV;
+		Chaos::FVec3 DeltaW;
 
-		// Compute delta linear and angular velocities due to buoyancy. If they're big enough to
-		// matter, apply them
-		Chaos::FVec3 DeltaV, DeltaW;
-		if (BuoyancyAlgorithms::ComputeBuoyantForce(Submersion.Particle, DeltaSeconds, BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag, GravityAccel, Submersion.CoM, Submersion.Vol, Submersion.Vel, Submersion.Norm, DeltaV, DeltaW))
+		bool IsValidForce = true;
+
+		// If the submersion has integrated velocity and torque, use that, otherwise, compute it
+		if (Submersion.HasIntegratedQuantities)
+		{			
+			DeltaV = Submersion.DeltaV;
+			DeltaW = Submersion.DeltaW;							
+		}
+		else
 		{
-			// Clamp delta velocities
+			// Figure out the gravity level of the particle
+			const int32 GravityGroupIndex = Submersion.Particle->GravityGroupIndex();
+			const Chaos::FVec3 GravityAccel
+				= PerParticleGravity != nullptr && GravityGroupIndex != INDEX_NONE
+				? (Chaos::FVec3)PerParticleGravity->GetAcceleration(GravityGroupIndex)
+				: Chaos::FVec3::DownVector * 980.f; // Default to "regular" gravity
+
+			// Compute delta linear and angular velocities due to buoyancy. If they're big enough to
+			// matter, apply them
+			IsValidForce = BuoyancyAlgorithms::ComputeBuoyantForce(Submersion.Particle, DeltaSeconds,
+				BuoyancySettings->WaterDensity, BuoyancySettings->WaterDrag, GravityAccel, Submersion.CoM, Submersion.Vol, Submersion.Vel, Submersion.Norm, DeltaV, DeltaW);
+		}
+
+		if (IsValidForce)
+		{
 			DeltaV = DeltaV.GetClampedToSize(0.f, BuoyancySettings->MaxDeltaV);
 			DeltaW = DeltaW.GetClampedToSize(0.f, BuoyancySettings->MaxDeltaW);
 
+			// Compute new velocity
+			const Chaos::FVec3 NewV = Submersion.Particle->GetV() + DeltaV;
+			const Chaos::FVec3 NewW = Submersion.Particle->GetW() + DeltaW;
+
 			// Apply the deltas
-			Submersion.Particle->SetV(Submersion.Particle->GetV() + DeltaV);
-			Submersion.Particle->SetW(Submersion.Particle->GetW() + DeltaW);
+			Submersion.Particle->SetV(NewV);
+			Submersion.Particle->SetW(NewW);
 
 			// Wake up the body??
 			if (BuoyancySettings->bKeepAwake)

@@ -13,6 +13,7 @@ namespace Chaos
 	class FPBDRigidsEvolutionGBF;
 }
 
+class FBuoyancyWaterSampler;
 struct FBuoyancyParticleData;
 
 namespace BuoyancyAlgorithms
@@ -71,9 +72,9 @@ namespace BuoyancyAlgorithms
 	// given a particle, loop over the contained shapes and accumulate force/torque/submerged CoM values
 	void ComputeSubmergedVolumeAndForcesForParticle(FBuoyancyParticleData& ParticleData,
 		const Chaos::FGeometryParticleHandle* SubmergedParticle, const Chaos::FGeometryParticleHandle* WaterParticle,
-		const FShallowWaterSimulationGrid& ShallowWaterGrid,
+		TSharedPtr<FBuoyancyWaterSampler> WaterSampler,
 		const Chaos::FPBDRigidsEvolution& Evolution, const float DeltaSeconds, const float WaterDensity, const float WaterDrag,
-		float& OutTotalSubmergedVol, Chaos::FVec3& OutTotalSubmergedCoM, Chaos::FVec3& OutTotalForce, Chaos::FVec3& OutTotalTorque);
+		float& OutTotalParticleVol, float& OutTotalSubmergedVol, Chaos::FVec3& OutTotalSubmergedCoM, Chaos::FVec3& OutTotalForce, Chaos::FVec3& OutTotalTorque);
 
 	// given a shape, compute the submerged volume and accumulate forces
 	// this is done in a single function call because of the iterative nature of the algorithm
@@ -81,18 +82,20 @@ namespace BuoyancyAlgorithms
 		const Chaos::FGeometryParticleHandle* SubmergedParticle,
 		const Chaos::FPBDRigidsEvolution& Evolution, float DeltaSeconds, const float WaterDensity, const float WaterDrag,
 		const Chaos::FImplicitObject* Implicit, const Chaos::FRigidTransform3& RelativeTransform, const int32 RootObjectIndex, const int32 ObjectIndex, const int32 LeafObjectIndex,
-		const FShallowWaterSimulationGrid& ShallowWaterGrid, 
+		TSharedPtr<FBuoyancyWaterSampler> WaterSampler,
 		Chaos::FVec3& OutWaterP, Chaos::FVec3& OutWaterN, 
 		float& OutSubmergedVol, Chaos::FVec3& OutSubmergedCoM,
 		Chaos::FVec3& OutForce, Chaos::FVec3& OutTorque);
 
 	// find intersection points between a plane and aabbox
-	void FindAllIntersectionPoints(const Chaos::FVec3& WaterP, const Chaos::FVec3& WaterN, const Chaos::FAABB3& LocalBox, const FVector WorldVertexPosition[8],
-		TMap<int, FVector> &OutEdgeToIntersectionPointMap, TArray<FVector>& OutOrderedIntersectionPoints, FVector& OutIntersectionCenter);
+	void FORCEINLINE FindAllIntersectionPoints(const Chaos::FVec3& WaterP, const Chaos::FVec3& WaterN, const Chaos::FAABB3& LocalBox, const FVector WorldVertexPosition[8],
+		FVector EdgeToIntersectionPoint[12], int32& NumIntersections, TArray<FVector, TFixedAllocator<6>>& OutOrderedIntersectionPoints, FVector& OutIntersectionCenter);
 
 	// sort intersection points by angle
-	void SortIntersectionPointsByAngle(const Chaos::FVec3& WaterP, const Chaos::FVec3& WaterN, const Chaos::FVec3 &IntersectionCenter, 
-		const TMap<int, FVector>& EdgeToIntersectionPointMap, TArray<FVector>& OutOrderedIntersectionPoints);
+	void FORCEINLINE SortIntersectionPointsByAngle(const Chaos::FVec3& WaterP, const Chaos::FVec3& WaterN, const Chaos::FVec3& IntersectionCenter,
+		const FVector EdgeToIntersectionPoint[12], const int32 NumIntersections, TArray<FVector, TFixedAllocator<6>>& OutOrderedIntersectionPoints);
+
+	bool FORCEINLINE EdgePlaneIntersection(const Chaos::FVec3& WaterP, const Chaos::FVec3& WaterN, const Chaos::FVec3& V0, const Chaos::FVec3& V1, Chaos::FVec3& IntersectionPoint);
 
 	// compute area and volume of a tet from a triangle and center point on mesh
 	void FORCEINLINE ComputeTriangleAreaAndVolume(const FVector &V0, const FVector &V1, const FVector &V2,
@@ -107,6 +110,6 @@ namespace BuoyancyAlgorithms
 		FVector& OutTotalWorldForce, FVector& OutTotalWorldTorque);
 
 	// compute the force the buoyancy exerts on a shape
-	void ComputeBuoyantForceForShape(const Chaos::FPBDRigidsEvolution& Evolution, const Chaos::FPBDRigidParticleHandle* RigidParticle, const float DeltaSeconds, const float WaterDensity,
+	void FORCEINLINE ComputeBuoyantForceForShape(const Chaos::FPBDRigidsEvolution& Evolution, const Chaos::FPBDRigidParticleHandle* RigidParticle, const float DeltaSeconds, const float WaterDensity,
 		const Chaos::FVec3& SubmergedCoM, const float SubmergedVol, const Chaos::FVec3& WaterN, Chaos::FVec3& OutWorldBuoyantForce, Chaos::FVec3& OutWorldBuoyantTorque);
 }

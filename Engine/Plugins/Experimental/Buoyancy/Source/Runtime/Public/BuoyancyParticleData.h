@@ -13,6 +13,132 @@
 #include "BuoyancyWaterSplineData.h"
 #include "BuoyancyStats.h"
 
+enum EWaterSamplerType
+{
+	ConstantSpline,
+	ShallowWater,
+	Invalid,
+};
+
+// abstract class to sample water for a given particle
+class FBuoyancyWaterSampler
+{
+public:
+	FBuoyancyWaterSampler() : SamplerType(EWaterSamplerType::Invalid), bUsePerShapeWaterPlane(true), 
+		ClosestWaterPointToParticle(0,0,0), AverageVelocity(0,0,0)
+	{
+	};
+
+	virtual ~FBuoyancyWaterSampler() {}
+
+	bool UsePerShapeWaterPlane() const { return bUsePerShapeWaterPlane;  }
+	FVector GetClosestWaterPointToParticle() const { return ClosestWaterPointToParticle; }
+
+	// average fluid velocity for the particle
+	FVector GetAverageWaterVelocity() const { return AverageVelocity; }
+	virtual void InitializeForSubmersion() {}
+	virtual void SampleWaterAtPosition(const FVector& WorldPosition, FVector& OutVelocity, float& OutHeight, float& OutDepth) const = 0;
+	virtual FVector SampleVelocityAtPosition(const FVector& WorldPosition) const = 0;
+	virtual FVector SampleNormalAtPosition(const FVector& WorldPosition) const = 0;
+
+	EWaterSamplerType GetSamplerType() const { return SamplerType; }
+protected:
+	EWaterSamplerType SamplerType;
+	bool bUsePerShapeWaterPlane;
+	FVector ClosestWaterPointToParticle;
+	FVector AverageVelocity;
+};
+
+// sample water from a baked shallow water simulation
+class FBuoyancyShallowWaterSampler : public FBuoyancyWaterSampler
+{
+public:
+	FBuoyancyShallowWaterSampler(const FShallowWaterSimulationGrid& InWaterSampler, const FVector& InClosestWaterPointToParticle, const FVector &InAverageVelocity) :
+		WaterSampler(InWaterSampler)
+	{
+		SamplerType = EWaterSamplerType::ShallowWater;
+		bUsePerShapeWaterPlane = true;
+		ClosestWaterPointToParticle = InClosestWaterPointToParticle;
+		AverageVelocity = InAverageVelocity;
+	}	
+
+	virtual void SampleWaterAtPosition(const FVector& WorldPosition, FVector& OutVelocity, float& OutHeight, float& OutDepth) const override
+	{
+		WaterSampler.SampleShallowWaterSimulationAtPosition(WorldPosition, OutVelocity, OutHeight, OutDepth);
+	}
+
+	virtual FVector SampleVelocityAtPosition(const FVector& WorldPosition) const override
+	{
+		FVector WaterVelocity;
+		float TmpWaterVal;
+		WaterSampler.SampleShallowWaterSimulationAtPosition(WorldPosition, WaterVelocity, TmpWaterVal, TmpWaterVal);
+
+		return WaterVelocity;
+	}
+
+	virtual FVector SampleNormalAtPosition(const FVector& WorldPosition) const override
+	{
+		return WaterSampler.ComputeShallowWaterSimulationNormalAtPosition(WorldPosition);
+	}
+
+private:
+	const FShallowWaterSimulationGrid& WaterSampler;
+};
+
+// sampler for spline rivers, but we are only doing 1 spline sample per interaction to 
+// match the perf of the old system.  Also, spline velocities don't vary much, so the net
+// effect isn't too different
+class FBuoyancyConstantSplineSampler : public FBuoyancyWaterSampler
+{
+public:
+	FBuoyancyConstantSplineSampler(const FBuoyancyWaterSplineData& InWaterSpline, const FVector& InClosestPoint, 
+		const FVector& InClosestPointDerivative, const float InClosestSplineKey, const FVector& InWaterN)
+		 : WaterSpline(InWaterSpline), ClosestPointDerivative(InClosestPointDerivative), 
+		   ClosestSplineKey(InClosestSplineKey), WaterN(InWaterN), WaterVel(FVector(0, 0, 0)), WaterVelSet(false)
+	{
+		SamplerType = EWaterSamplerType::ConstantSpline;
+		bUsePerShapeWaterPlane = false;
+		ClosestWaterPointToParticle = InClosestPoint;
+		AverageVelocity = WaterVel;
+	}
+
+	virtual void InitializeForSubmersion() 
+	{
+		WaterVel = WaterSpline.Velocity.IsSet()
+			? WaterSpline.Velocity->Eval(ClosestSplineKey) * ClosestPointDerivative.GetSafeNormal()
+			: Chaos::FVec3::ZeroVector;
+	}
+
+	virtual void SampleWaterAtPosition(const FVector& WorldPosition, FVector& OutVelocity, float& OutHeight, float& OutDepth) const override
+	{		
+		OutVelocity = WaterVel;
+		OutHeight = ClosestWaterPointToParticle.Z;
+
+		// #todo(dmp): We technically don't use depth other than needing to know it is non zero
+		// We should separate out the queries a bit more to avoid needing to set it here
+		OutDepth = 1;
+	}
+
+	virtual FVector SampleVelocityAtPosition(const FVector& WorldPosition) const override
+	{
+		return WaterVel;
+	}
+
+	virtual FVector SampleNormalAtPosition(const FVector& WorldPosition) const override
+	{
+		return WaterN;
+	}
+
+public:	
+	const FBuoyancyWaterSplineData &WaterSpline;
+	
+	FVector ClosestPointDerivative = FVector::ZeroVector;
+	float ClosestSplineKey = 0;
+
+	FVector WaterN = FVector::ZeroVector;
+	FVector WaterVel = FVector::ZeroVector;
+	bool WaterVelSet = false;
+};
 
 // Each particle will have a list of potential midphases to process,
 // which must be sorted in descending Z order. This struct is used
@@ -21,9 +147,7 @@ struct FBuoyancyInteraction
 {
 	Chaos::FPBDRigidParticleHandle* RigidParticle = nullptr;
 	Chaos::FGeometryParticleHandle* WaterParticle = nullptr;
-	const FBuoyancyWaterSplineData& WaterSpline;
-	float ClosestSplineKey = 0.f;
-	FVector ClosestPoint = FVector::ZeroVector;
+	TSharedPtr<FBuoyancyWaterSampler> WaterSampler;
 };
 
 static constexpr int32 MaxNumBuoyancyInteractions = 2;
@@ -34,10 +158,18 @@ struct FBuoyancySubmersion
 {
 	Chaos::FPBDRigidParticleHandle* Particle = nullptr;
 	TWeakPtr<FProxyTimestampBase, ESPMode::ThreadSafe> SyncTimestamp = nullptr;
+	
 	float Vol = 0.f;
 	FVector CoM = FVector::ZeroVector;
+
 	FVector Vel = FVector::ZeroVector;
-	FVector Norm = FVector::ZeroVector;	
+	FVector Norm = FVector::ZeroVector;
+
+	// #todo(dmp): only used for accurate submersion calculations for now because we integrate those per body.  Ideally we'd
+	// convert to only using this 
+	bool HasIntegratedQuantities = false;
+	FVector DeltaV = FVector::ZeroVector;
+	FVector DeltaW = FVector::ZeroVector;
 };
 
 // Metadata for submersions, used for event callbacks
