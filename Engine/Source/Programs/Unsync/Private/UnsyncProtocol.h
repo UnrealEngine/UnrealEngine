@@ -300,4 +300,12 @@ struct FHordeUnsyncBlobHeaderV1
 	FHash160 DecompressedHash = {};
 };
 
+struct FHordeUnsyncBlobErrorHeaderV1
+{
+	static constexpr uint64 MAGIC = 0x4C5C2AABA992DEADull;
+
+	uint64	 Magic			  = 0;
+	uint32	 PayloadSize	  = 0;
+};
+
 }  // namespace unsync

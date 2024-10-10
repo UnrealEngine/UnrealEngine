@@ -135,81 +135,111 @@ FDownloadResult FHordeProtocolImpl::DownloadArtifactBlobs(std::string_view Artif
 
 	while (Reader.RemainingSize())
 	{
-		FHordeUnsyncBlobHeaderV1 BlobHeader = {};
-		Reader.ReadInto(BlobHeader.Magic);
-		Reader.ReadInto(BlobHeader.PayloadSize);
-		Reader.ReadInto(BlobHeader.DecompressedSize);
-		Reader.ReadInto(BlobHeader.DecompressedHash);
+		uint64 HeaderId = 0;
+		Reader.ReadInto(HeaderId);
 
-		if (BlobHeader.Magic != FHordeUnsyncBlobHeaderV1::MAGIC)
+		if (HeaderId == FHordeUnsyncBlobHeaderV1::MAGIC)
+		{
+			FHordeUnsyncBlobHeaderV1 PacketHeader = {};
+
+			PacketHeader.Magic = HeaderId;
+			Reader.ReadInto(PacketHeader.PayloadSize);
+			Reader.ReadInto(PacketHeader.DecompressedSize);
+			Reader.ReadInto(PacketHeader.DecompressedHash);
+
+			FDownloadedBlock DownloadedBlock;
+			DownloadedBlock.bCompressed = false;  // we always decompress the block before handing it over to the caller
+
+			FBufferView Payload = Response.Buffer.View(Reader.Tell(), PacketHeader.PayloadSize);
+			FBuffer		DecompressedBuffer;
+
+			if (ChunkContentEncoding == "zstd")
+			{
+				if (PacketHeader.DecompressedSize != 0)
+				{
+					DecompressedBuffer				 = Decompress(Payload.Data, Payload.Size);
+					DownloadedBlock.Data			 = DecompressedBuffer.Data();
+					DownloadedBlock.DecompressedSize = DecompressedBuffer.Size();
+				}
+				else
+				{
+					DownloadedBlock.Data			 = DecompressedBuffer.Data();
+					DownloadedBlock.DecompressedSize = DecompressedBuffer.Size();
+				}
+			}
+			else if (ChunkContentEncoding == "" || ChunkContentEncoding == "identity")
+			{
+				DownloadedBlock.Data			 = Payload.Data;
+				DownloadedBlock.DecompressedSize = Payload.Size;
+
+				if (PacketHeader.DecompressedSize != PacketHeader.PayloadSize)
+				{
+					UNSYNC_ERROR(L"Received blob size (%llu bytes) does not match expected size (%llu bytes)",
+								 llu(PacketHeader.DecompressedSize),
+								 llu(PacketHeader.PayloadSize));
+					return FDownloadError(EDownloadRetryMode::Abort);
+				}
+			}
+			else
+			{
+				std::string Value = std::string(ChunkContentEncoding);
+				UNSYNC_ERROR(L"Unexpected chunk content encoding: '%hs'", Value.c_str());
+				return FDownloadError(EDownloadRetryMode::Abort);
+			}
+
+			if (DownloadedBlock.DecompressedSize != PacketHeader.DecompressedSize)
+			{
+				UNSYNC_ERROR(L"Received blob size (%llu bytes) does not match expected size (%llu bytes)",
+							 llu(DownloadedBlock.DecompressedSize),
+							 llu(PacketHeader.DecompressedSize));
+				return FDownloadError(EDownloadRetryMode::Abort);
+			}
+
+			FGenericHash BlockHash = ComputeHash(DownloadedBlock.Data, DownloadedBlock.DecompressedSize, StrongHasher);
+
+			if (BlockHash.ToHash160() != PacketHeader.DecompressedHash)
+			{
+				std::string BlockHashStr	= HashToHexString(BlockHash.ToHash160());
+				std::string ExpectedHashStr = HashToHexString(PacketHeader.DecompressedHash);
+				UNSYNC_ERROR(L"Received blob hash (%hs) does not match expected hash (%hs)", BlockHashStr.c_str(), ExpectedHashStr.c_str());
+				return FDownloadError(EDownloadRetryMode::Abort);
+			}
+
+			FHash128 BlockHash128 = BlockHash.ToHash128();
+
+			CompletionCallback(DownloadedBlock, BlockHash128);
+
+			Reader.Skip(PacketHeader.PayloadSize);
+		}
+		else if (HeaderId == FHordeUnsyncBlobErrorHeaderV1::MAGIC)
+		{
+			FHordeUnsyncBlobErrorHeaderV1 PacketHeader = {};
+
+			PacketHeader.Magic = HeaderId;
+			Reader.ReadInto(PacketHeader.PayloadSize);
+
+			if (PacketHeader.PayloadSize > 1)
+			{
+				uint32 StringLength = PacketHeader.PayloadSize - 1;	 // Error string is zero-terminated
+
+				std::string ErrorString;
+				ErrorString.resize(StringLength);
+				Reader.Read(ErrorString.data(), StringLength);
+
+				UNSYNC_ERROR(L"Horde server error: %hs", ErrorString.c_str());
+			}
+			else
+			{
+				UNSYNC_ERROR(L"Unknown Horde server error");
+			}
+
+			return FDownloadError(EDownloadRetryMode::Abort);
+		}
+		else
 		{
 			UNSYNC_ERROR(L"Got unexpected blob header identifier");
 			return FDownloadError(EDownloadRetryMode::Abort);
 		}
-
-		FDownloadedBlock DownloadedBlock;
-		DownloadedBlock.bCompressed = false;  // we always decompress the block before handing it over to the caller
-
-		FBufferView Payload = Response.Buffer.View(Reader.Tell(), BlobHeader.PayloadSize);
-		FBuffer		DecompressedBuffer;
-
-		if (ChunkContentEncoding == "zstd")
-		{
-			if (BlobHeader.DecompressedSize != 0)
-			{
-				DecompressedBuffer				 = Decompress(Payload.Data, Payload.Size);
-				DownloadedBlock.Data			 = DecompressedBuffer.Data();
-				DownloadedBlock.DecompressedSize = DecompressedBuffer.Size();
-			}
-			else
-			{
-				DownloadedBlock.Data			 = DecompressedBuffer.Data();
-				DownloadedBlock.DecompressedSize = DecompressedBuffer.Size();
-			}
-		}
-		else if (ChunkContentEncoding == "" || ChunkContentEncoding == "identity")
-		{
-			DownloadedBlock.Data			 = Payload.Data;
-			DownloadedBlock.DecompressedSize = Payload.Size;
-
-			if (BlobHeader.DecompressedSize != BlobHeader.PayloadSize)
-			{
-				UNSYNC_ERROR(L"Received blob size (%llu bytes) does not match expected size (%llu bytes)",
-							 llu(BlobHeader.DecompressedSize),
-							 llu(BlobHeader.PayloadSize));
-				return FDownloadError(EDownloadRetryMode::Abort);
-			}
-		}
-		else
-		{
-			std::string Value = std::string(ChunkContentEncoding);
-			UNSYNC_ERROR(L"Unexpected chunk content encoding: '%hs'", Value.c_str());
-			return FDownloadError(EDownloadRetryMode::Abort);
-		}
-
-		if (DownloadedBlock.DecompressedSize != BlobHeader.DecompressedSize)
-		{
-			UNSYNC_ERROR(L"Received blob size (%llu bytes) does not match expected size (%llu bytes)",
-						 llu(DownloadedBlock.DecompressedSize),
-						 llu(BlobHeader.DecompressedSize));
-			return FDownloadError(EDownloadRetryMode::Abort);
-		}
-
-		FGenericHash BlockHash = ComputeHash(DownloadedBlock.Data, DownloadedBlock.DecompressedSize, StrongHasher);
-
-		if (BlockHash.ToHash160() != BlobHeader.DecompressedHash)
-		{
-			std::string BlockHashStr	= HashToHexString(BlockHash.ToHash160());
-			std::string ExpectedHashStr = HashToHexString(BlobHeader.DecompressedHash);
-			UNSYNC_ERROR(L"Received blob hash (%hs) does not match expected hash (%hs)", BlockHashStr.c_str(), ExpectedHashStr.c_str());
-			return FDownloadError(EDownloadRetryMode::Abort);
-		}
-
-		FHash128 BlockHash128 = BlockHash.ToHash128();
-
-		CompletionCallback(DownloadedBlock, BlockHash128);
-
-		Reader.Skip(BlobHeader.PayloadSize);
 	}
 
 	return ResultOk<FDownloadError>();
