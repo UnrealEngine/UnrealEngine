@@ -57,6 +57,17 @@ void UPhysicsInspectorTool::Setup()
 		InitializePreviewGeometry(false /*bClearExisting*/);
 	}
 
+	Settings = NewObject<UPhysicsInspectorToolProperties>(this);
+	Settings->RestoreProperties(this);
+	AddToolPropertySource(Settings);
+	Settings->WatchProperty(Settings->bShowTargetMesh, [this](bool bNewValue)
+	{
+		for (UToolTarget* Target : Targets)
+		{
+			UE::ToolTarget::SetSourceObjectVisible(Target, bNewValue);
+		}
+	});
+
 	OnCreatePhysicsDelegateHandle = UActorComponent::GlobalCreatePhysicsDelegate.AddUObject(this, &UPhysicsInspectorTool::OnCreatePhysics);
 
 	SetToolDisplayName(LOCTEXT("ToolName", "Physics Inspector"));
@@ -130,12 +141,21 @@ void UPhysicsInspectorTool::OnCreatePhysics(UActorComponent* Component)
 void UPhysicsInspectorTool::OnShutdown(EToolShutdownType ShutdownType)
 {
 	VizSettings->SaveProperties(this);
+	Settings->SaveProperties(this);
 
 	UActorComponent::GlobalCreatePhysicsDelegate.Remove(OnCreatePhysicsDelegateHandle);
 
 	for (UPreviewGeometry* Preview : PreviewElements)
 	{
 		Preview->Disconnect();
+	}
+
+	if (!Settings->bShowTargetMesh)
+	{
+		for (UToolTarget* Target : Targets)
+		{
+			UE::ToolTarget::ShowSourceObject(Target);
+		}
 	}
 }
 

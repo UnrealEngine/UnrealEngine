@@ -23,6 +23,16 @@ protected:
 };
 
 
+UCLASS()
+class MESHMODELINGTOOLSEXP_API UPhysicsInspectorToolProperties : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+public:
+
+	/** Show/Hide target mesh */
+	UPROPERTY(EditAnywhere, Category = TargetVisualization)
+	bool bShowTargetMesh = true;
+};
 
 
 /**
@@ -54,6 +64,9 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<UCollisionGeometryVisualizationProperties> VizSettings = nullptr;
+
+	UPROPERTY()
+	TObjectPtr<UPhysicsInspectorToolProperties> Settings = nullptr;
 
 	UPROPERTY()
 	TArray<TObjectPtr<UPhysicsObjectToolPropertySet>> ObjectData;
