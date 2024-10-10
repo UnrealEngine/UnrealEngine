@@ -17,8 +17,8 @@ struct FParticleSystemSceneProxyDesc;
 
 struct FParticleSystemSceneProxyDesc : public FPrimitiveSceneProxyDesc
 {
-	FParticleSystemSceneProxyDesc();
-	FParticleSystemSceneProxyDesc(UParticleSystemComponent& Component, FParticleDynamicData* InDynamicData, bool InbCanBeOccluded);
+	ENGINE_API FParticleSystemSceneProxyDesc();
+	ENGINE_API FParticleSystemSceneProxyDesc(UParticleSystemComponent& Component, FParticleDynamicData* InDynamicData, bool InbCanBeOccluded);
 
 	UParticleSystem* SystemAsset;
 	FParticleDynamicData* DynamicData;
@@ -28,6 +28,8 @@ struct FParticleSystemSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	uint8 bCanBeOccluded : 1;
 	uint8 bManagingSignificance : 1;
 	uint8 bAlwaysHasVelocity : 1;
+
+	ENGINE_API virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -38,7 +40,7 @@ public:
 	SIZE_T GetTypeHash() const override;
 
 	/** Initialization constructor. */
-	FParticleSystemSceneProxy(const FParticleSystemSceneProxyDesc& Desc);
+	ENGINE_API FParticleSystemSceneProxy(const FParticleSystemSceneProxyDesc& Desc);
 	virtual ~FParticleSystemSceneProxy();
 
 	// FPrimitiveSceneProxy interface.
