@@ -14,6 +14,7 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "PlayAnim/PlayAnimEvents.h"
+#include "Chooser.h"
 
 #include "PlayAnimSlotTrait.generated.h"
 
@@ -40,9 +41,14 @@ struct FAnimNextPlayAnimSlotTraitSharedData : public FAnimNextTraitSharedData
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FName SlotName;
 
+	/** The chooser instance to use to convert animation objects into a sub-graph to play. */
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TObjectPtr<UChooserTable> SubGraphChooser;
+
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(SlotName) \
+		GeneratorMacro(SubGraphChooser) \
 
 	GENERATE_TRAIT_LATENT_PROPERTIES(FAnimNextPlayAnimSlotTraitSharedData, TRAIT_LATENT_PROPERTIES_ENUMERATOR)
 	#undef TRAIT_LATENT_PROPERTIES_ENUMERATOR
@@ -104,9 +110,6 @@ namespace UE::AnimNext
 			// The module used by the graph instance, as selected by the chooser
 			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
 
-			// Payloads for the graph instance when instantiated
-			FAnimNextDataInterfacePayload Payload;
-
 			// The graph instance
 			TSharedPtr<FAnimNextGraphInstance> GraphInstance;
 
@@ -121,7 +124,7 @@ namespace UE::AnimNext
 			bool bWasRelevant = false;
 
 			// Initializes a request to begin playing
-			void Initialize(FPlayAnimRequestPtr InRequest, const FPlayAnimBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload&& InPayload);
+			void Initialize(FPlayAnimRequestPtr InRequest, const FPlayAnimBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph);
 		};
 
 		using FSharedData = FAnimNextPlayAnimSlotTraitSharedData;

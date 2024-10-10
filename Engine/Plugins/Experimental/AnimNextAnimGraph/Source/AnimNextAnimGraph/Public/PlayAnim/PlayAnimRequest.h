@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 
 #include "AlphaBlend.h"
-#include "AnimNextDataInterfacePayload.h"
 #include "TraitCore/TraitEvent.h"
 #include "TraitInterfaces/ITimeline.h"
 #include "PlayAnim/PlayAnimStatus.h"
@@ -61,6 +60,33 @@ struct FAnimNextPlayAnimBlendSettings
 };
 
 /**
+ * PlayAnim payload
+ *
+ * Encapsulates the data interface used to play a simple animation
+ */
+USTRUCT(BlueprintType)
+struct FAnimNextPlayAnimPayload
+{
+	GENERATED_BODY()
+
+	// The animation object to play with this request
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayAnim")
+	TObjectPtr<UAnimSequence> AnimationObject;
+
+	// The play rate of the request
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayAnim")
+	double PlayRate = 1.0f;
+
+	// The timeline start position of the request
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayAnim")
+	double StartPosition = 0.0f;
+
+	// Whether to loop the animation
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "PlayAnim")
+	bool IsLooping = false;
+};
+
+/**
  * PlayAnim Request Arguments
  *
  * Encapsulates the parameters required to initiate a Play animation request.
@@ -89,7 +115,7 @@ struct FAnimNextPlayAnimRequestArgs
 
 	// Payload that will be applied to the animation graph's variables via its data interfaces.
 	UPROPERTY()
-	FAnimNextDataInterfacePayload Payload;
+	FInstancedStruct Payload;
 };
 
 namespace UE::AnimNext

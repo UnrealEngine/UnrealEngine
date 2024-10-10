@@ -11,7 +11,7 @@
 	"MarketplaceURL" : "",
 	"SupportURL" : "",
 	"EnabledByDefault" : false,
-	"CanContainContent" : true,
+	"CanContainContent" : false,
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed" : false,
@@ -22,7 +22,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "RigVM",
+			"Name": "Chooser",
 			"Enabled": true
 		}
 	],
@@ -32,11 +32,6 @@
 			"Name" : "AnimNextAnimGraph",
 			"Type" : "Runtime",
 			"LoadingPhase" : "PreDefault"
-		},
-		{
-			"Name" : "AnimNextAnimGraphEditor",
-			"Type" : "Editor",
-			"LoadingPhase" : "Default"
 		},
 		{
 			"Name" : "AnimNextAnimGraphUncookedOnly",

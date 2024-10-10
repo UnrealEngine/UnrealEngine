@@ -70,12 +70,11 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 
 	struct FStructEntryInfo
 	{
-		const UAnimNextDataInterface* FromDataInterface = nullptr;
-		const UScriptStruct* NativeInterface = nullptr;
+		const UAnimNextDataInterface* FromDataInterface;
 		FName Name;
 		FAnimNextParamType Type;
-		EAnimNextExportAccessSpecifier AccessSpecifier = EAnimNextExportAccessSpecifier::Private;
-		bool bAutoBindDataInterfaceToHost = false;
+		EAnimNextExportAccessSpecifier AccessSpecifier;
+		bool bAutoBindDataInterfaceToHost;
 		TConstArrayView<uint8> Value;
 	};
 
@@ -149,13 +148,9 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 		}
 		else
 		{
-			const UAnimNextDataInterface_EditorData* FromInterfaceEditorData = GetEditorData<const UAnimNextDataInterface_EditorData>(InFromInterface);
-			check(FromInterfaceEditorData != nullptr);
-
 			int32 Index = StructEntryInfos.Add(
 			{
 				InFromInterface,
-				FromInterfaceEditorData->NativeInterface,
 				Name,
 				FAnimNextParamType(Type.GetValueType(), Type.GetContainerType(), Type.GetValueTypeObject()),
 				AccessSpecifier,
@@ -258,7 +253,6 @@ void FUtils::CompileVariables(UAnimNextRigVMAsset* InAsset)
 			{
 				FAnimNextImplementedDataInterface& NewImplementedDataInterface = DataInterface->ImplementedInterfaces.AddDefaulted_GetRef();
 				NewImplementedDataInterface.DataInterface = StructEntryInfo->FromDataInterface;
-				NewImplementedDataInterface.NativeInterface = StructEntryInfo->NativeInterface;
 				NewImplementedDataInterface.VariableIndex = StructEntryInfo.GetIndex();
 				NewImplementedDataInterface.NumVariables = 1;
 				NewImplementedDataInterface.bAutoBindToHost = StructEntryInfo->bAutoBindDataInterfaceToHost; 

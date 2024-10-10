@@ -30,7 +30,7 @@ class UPlayAnimCallbackProxy : public UObject
 	static ANIMNEXTANIMGRAPH_API UPlayAnimCallbackProxy* CreateProxyObjectForPlayAnim(
 		class UAnimNextComponent* AnimNextComponent,
 		FName SlotName,
-		class UAnimSequence* AnimSequence,
+		class UAnimSequence* AnimationObject,
 		float PlayRate = 1.0f,
 		float StartPosition = 0.0f,
 		FAnimNextPlayAnimBlendSettings BlendInSettings = FAnimNextPlayAnimBlendSettings(),
@@ -69,7 +69,7 @@ protected:
 	ANIMNEXTANIMGRAPH_API bool Play(
 		class UAnimNextComponent* AnimNextComponent,
 		FName SlotName,
-		class UAnimSequence* AnimSequence,
+		class UAnimSequence* AnimationObject,
 		float PlayRate,
 		float StartPosition,
 		const UE::AnimNext::FPlayAnimBlendSettings& BlendInSettings,

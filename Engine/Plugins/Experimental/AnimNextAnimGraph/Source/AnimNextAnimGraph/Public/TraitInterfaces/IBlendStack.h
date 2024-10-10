@@ -6,8 +6,6 @@
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 #include "AlphaBlend.h"
-#include "AnimNextDataInterfacePayload.h"
-#include "IPayloadFactory.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphInstancePtr.h"
 
@@ -29,18 +27,14 @@ namespace UE::AnimNext
 			 * Consider making dynamic payload if we want to implement a special blend framework.
 			 */
 
-			// Payload applied to the AnimationGraph's variables via its data interfaces.
-			FAnimNextDataInterfacePayload GraphPayload;
+			// Payloads applied to the AnimationGraph's variables via its data interfaces.
+			TArray<FInstancedStruct> Payloads;
 
 			// Blend-in duration for this graph request 
 			FAlphaBlendArgs BlendArgs;
 
 			// The template graph to use for the new graph instance
 			TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
-
-			// The object that was used for factory generation of the graph.
-			// Used as a key to allow identification of this request without inspecting payloads.
-			TObjectPtr<const UObject> FactoryObject;
 		};
 
 		typedef FGraphRequest* FGraphRequestPtr;

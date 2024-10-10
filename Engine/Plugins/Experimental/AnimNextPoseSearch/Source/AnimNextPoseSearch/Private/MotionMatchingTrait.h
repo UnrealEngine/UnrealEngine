@@ -14,6 +14,10 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
 
+	// Asset to use as a sub-graph
+	UPROPERTY(EditAnywhere, Category = "Default")
+	TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
+
 	// Entry point in the Subgraph that we will use
 	UPROPERTY(EditAnywhere, Category = "Default", meta=(CustomWidget = "ParamName", AllowedParamType = "FAnimNextEntryPoint"))
 	FName EntryPoint;
@@ -57,6 +61,7 @@ struct FMotionMatchingTraitSharedData : public FAnimNextTraitSharedData
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
+		GeneratorMacro(AnimationGraph) \
 		GeneratorMacro(EntryPoint) \
 		GeneratorMacro(Databases) \
 		GeneratorMacro(BlendArguments) \

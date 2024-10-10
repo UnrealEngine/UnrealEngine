@@ -2,8 +2,6 @@
 
 #include "PlayAnim/PlayAnimSlotTrait.h"
 
-#include "AnimNextAnimGraphSettings.h"
-#include "AnimNextDataInterfacePayload.h"
 #include "Animation/AnimSequence.h"
 #include "DataInterface/AnimNextDataInterfaceHost.h"
 #include "DataInterface/DataInterfaceStructAdapter.h"
@@ -13,8 +11,6 @@
 #include "Graph/AnimNextGraphInstance.h"
 #include "Logging/StructuredLog.h"
 #include "Module/ModuleEvents.h"
-#include "TraitInterfaces/IGraphFactory.h"
-#include "TraitInterfaces/IPayloadFactory.h"
 
 namespace UE::AnimNext
 {
@@ -38,12 +34,11 @@ namespace UE::AnimNext
 	#undef TRAIT_INTERFACE_ENUMERATOR
 	#undef TRAIT_EVENT_ENUMERATOR
 
-	void FPlayAnimSlotTrait::FPlayAnimSlotRequest::Initialize(FPlayAnimRequestPtr InRequest, const FPlayAnimBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph, FAnimNextDataInterfacePayload&& InPayload)
+	void FPlayAnimSlotTrait::FPlayAnimSlotRequest::Initialize(FPlayAnimRequestPtr InRequest, const FPlayAnimBlendSettings& InBlendSettings, const UAnimNextAnimationGraph* InAnimationGraph)
 	{
 		Request = InRequest;
 		BlendSettings = InBlendSettings;
 		AnimationGraph = InAnimationGraph;
-		Payload = MoveTemp(InPayload);
 
 		// If no input is provided, we'll use the source
 		State = InAnimationGraph != nullptr ? EPlayAnimRequestState::Active : EPlayAnimRequestState::ActiveSource;
@@ -164,15 +159,32 @@ namespace UE::AnimNext
 
 			FPlayAnimBlendSettings BlendSettings;
 			const UAnimNextAnimationGraph* AnimationGraph = nullptr;
-			FAnimNextDataInterfacePayload Payload;
-
 			if (Request)
 			{
-				// This is a new pending request, lookup the sub-graph to use with any factory trait we have and the desired animation object
-				FAnimNextPlayAnimRequestArgs& RequestArgs = Request->GetMutableArgs();
+				// This is a new pending request, lookup the sub-graph to use with our chooser and the desired animation object
+
+				// TODO: Rather than this built-in choosing logic, this could be implemented by a new optional trait:
+				// - Implement some new trait that converts an event payload's object into a graph + payload struct for variable binding
+				// - Could possibly remove Object from FAnimNextPlayAnimRequestArgs, or AnimationObject from FAnimNextPlayAnimPayload, as they are duplicated
+				// - Call this trait's interface here and use the resulting animation graph (binding variables in OnBlendInitiated)
+				// - Reentrancy needs to handle 'same graph, different parameters'
+				const FAnimNextPlayAnimRequestArgs& RequestArgs = Request->GetArgs();
 				if (RequestArgs.Object)
 				{
-					AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, RequestArgs.Object);
+					if (const UChooserTable* Chooser = SharedData->GetSubGraphChooser(Binding))
+					{
+						FAnimNextPlayAnimChooserParameters ChooserParameters;
+						ChooserParameters.AnimationObjectType = RequestArgs.Object->GetClass();
+
+						FChooserEvaluationContext ChooserContext;
+						ChooserContext.AddStructParam(ChooserParameters);
+
+						UChooserTable::EvaluateChooser(ChooserContext, Chooser, FObjectChooserBase::FObjectChooserIteratorCallback::CreateLambda([&AnimationGraph](UObject* InResult)
+							{
+								AnimationGraph = Cast<UAnimNextAnimationGraph>(InResult);
+								return FObjectChooserBase::EIteratorStatus::Stop;
+							}));
+					}
 
 					if (AnimationGraph != nullptr)
 					{
@@ -183,16 +195,11 @@ namespace UE::AnimNext
 						{
 							if (OwnerGraphInstance->UsesAnimationGraph(AnimationGraph) && OwnerGraphInstance->UsesEntryPoint(EntryPoint))
 							{
-								UE_LOGFMT(LogAnimation, Warning, "Ignoring PlayAnim request for {0}, re-entrancy detected", AnimationGraph->GetFName());
 								return;
 							}
 
 							OwnerGraphInstance = OwnerGraphInstance->GetParentGraphInstance();
 						}
-
-						Payload = MoveTemp(RequestArgs.Payload);
-
-						IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, RequestArgs.Object, AnimationGraph, Payload);
 					}
 
 					BlendSettings = RequestArgs.BlendInSettings;
@@ -217,7 +224,7 @@ namespace UE::AnimNext
 			const int32 FreeRequestIndex = FindFreeRequestIndexOrAdd(*InstanceData);
 
 			FPlayAnimSlotRequest& SlotRequest = InstanceData->SlotRequests[FreeRequestIndex];
-			SlotRequest.Initialize(Request, BlendSettings, AnimationGraph, MoveTemp(Payload));
+			SlotRequest.Initialize(Request, BlendSettings, AnimationGraph);
 
 			const int32 OldChildIndex = InstanceData->CurrentlyActiveRequestIndex;
 			const int32 NewChildIndex = FreeRequestIndex;
@@ -288,7 +295,7 @@ namespace UE::AnimNext
 					const int32 FreeRequestIndex = FindFreeRequestIndexOrAdd(*InstanceData);
 
 					FPlayAnimSlotRequest& FreeSlotRequest = InstanceData->SlotRequests[FreeRequestIndex];
-					FreeSlotRequest.Initialize(FPlayAnimRequestPtr(), RequestArgs.BlendOutSettings, nullptr, FAnimNextDataInterfacePayload());
+					FreeSlotRequest.Initialize(FPlayAnimRequestPtr(), RequestArgs.BlendOutSettings, nullptr);
 
 					const int32 OldChildIndex = InstanceData->CurrentlyActiveRequestIndex;
 					const int32 NewChildIndex = FreeRequestIndex;
@@ -377,7 +384,10 @@ namespace UE::AnimNext
 				const FName EntryPoint = SlotRequest.AnimationGraph->DefaultEntryPoint;
 				SlotRequest.GraphInstance = SlotRequest.AnimationGraph->AllocateInstance(nullptr, &Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), EntryPoint);
 				SlotRequest.ChildPtr = SlotRequest.GraphInstance.IsValid() ? SlotRequest.GraphInstance->GetGraphRootPtr() : FTraitPtr();
-				SlotRequest.GraphInstance->BindPublicVariables(SlotRequest.Payload.Get());
+
+				// Note: args are mutable here as bindings allow writes!
+				FDataInterfaceStructAdapter VariableBinding(SlotRequest.AnimationGraph, SlotRequest.Request->GetMutableArgs().Payload);
+				SlotRequest.GraphInstance->BindPublicVariables({ &VariableBinding });
 
 				// TODO: Validate that our child implements the ITimeline interface
 

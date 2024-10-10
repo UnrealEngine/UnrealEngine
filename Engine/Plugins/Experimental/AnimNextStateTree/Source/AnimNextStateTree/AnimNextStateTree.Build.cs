@@ -20,6 +20,7 @@ namespace UnrealBuildTool.Rules
 					"CoreUObject",
 					"StateTreeModule",
 					"Engine",
+					"Chooser",
 					"AnimNext", 
 				}
 			);

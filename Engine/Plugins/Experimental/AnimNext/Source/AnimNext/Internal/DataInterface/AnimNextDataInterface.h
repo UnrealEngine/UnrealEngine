@@ -7,7 +7,6 @@
 #include "AnimNextDataInterface.generated.h"
 
 class UAnimNextDataInterfaceFactory;
-class UAnimNextDataInterface;
 
 namespace UE::AnimNext::Tests
 {
@@ -25,13 +24,8 @@ struct FAnimNextImplementedDataInterface
 {
 	GENERATED_BODY()
 
-	// Reference to the implemented data interface asset
 	UPROPERTY()
 	TObjectPtr<const UAnimNextDataInterface> DataInterface;
-
-	// Native struct used for communication with the data interface
-	UPROPERTY()
-	TObjectPtr<const UScriptStruct> NativeInterface;
 
 	// Index of the first variable that implements the interface
 	UPROPERTY()

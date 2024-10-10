@@ -10,7 +10,7 @@ namespace UE::AnimNext
 	bool FPlayAnimRequest::Play(FPlayAnimRequestArgs&& InRequestArgs, UAnimNextComponent* InComponent)
 	{
 		check(IsInGameThread());
-		if (InRequestArgs.Payload.Get().Num() == 0 || InComponent == nullptr)
+		if (!InRequestArgs.Payload.IsValid() || InComponent == nullptr)
 		{
 			return false;	// Nothing to play
 		}
@@ -159,7 +159,8 @@ namespace UE::AnimNext
 
 	void FPlayAnimRequest::AddReferencedObjects(FReferenceCollector& Collector)
 	{
-		Collector.AddPropertyReferences(FPlayAnimRequestArgs::StaticStruct(), &RequestArgs);
+		Collector.AddReferencedObject(RequestArgs.Object);
+		Collector.AddPropertyReferencesWithStructARO(FInstancedPropertyBag::StaticStruct(), &RequestArgs.Payload);
 		Collector.AddReferencedObject(Component);
 	}
 }

@@ -4,7 +4,6 @@
 
 #include "AnimNextStats.h"
 #include "DataInterface/AnimNextDataInterfaceHost.h"
-#include "DataInterface/DataInterfaceStructAdapter.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "TraitCore/ExecutionContext.h"
 #include "Graph/GC_GraphInstanceComponent.h"
@@ -284,43 +283,6 @@ bool FAnimNextGraphInstance::BindToHostHelper(const HostType& InHost, bool bInAu
 	}
 
 	return bPublicVariablesBound;
-}
-
-void FAnimNextGraphInstance::BindPublicVariables(TArrayView<FStructView> InHostStructs)
-{
-	using namespace UE::AnimNext;
-
-	const UAnimNextAnimationGraph* AnimationGraph = GetAnimationGraph();
-	if (AnimationGraph == nullptr)
-	{
-		return;
-	}
-
-	const int32 NumStructs = InHostStructs.Num();
-	if(NumStructs > 0)
-	{
-		// stack allocating uninitialized arrays to contain FDataInterfaceStructAdapter(s)
-		TArrayView<FDataInterfaceStructAdapter> Adapters((FDataInterfaceStructAdapter*)FMemory_Alloca(NumStructs * sizeof(FDataInterfaceStructAdapter)), NumStructs);
-		TArrayView<IDataInterfaceHost*> PayloadVariableBindings((IDataInterfaceHost**)FMemory_Alloca(NumStructs * sizeof(IDataInterfaceHost*)), NumStructs);
-
-		// initializing the FDataInterfaceStructAdapter(s) with their respective HostStruct
-		for (int32 StructIndex = 0; StructIndex < NumStructs; ++StructIndex)
-		{
-			FStructView& StructView = InHostStructs[StructIndex];
-			PayloadVariableBindings[StructIndex] = new (&Adapters[StructIndex]) FDataInterfaceStructAdapter(AnimationGraph, StructView);
-		}
-
-		// Inner binding 
-		BindPublicVariables(PayloadVariableBindings);
-
-		// uninitializing the FDataInterfaceStructAdapter(s)
-		for (int32 StructIndex = 0; StructIndex < NumStructs; ++StructIndex)
-		{
-			Adapters[StructIndex].~FDataInterfaceStructAdapter();
-		}
-
-		// abandoning no longer initialized stack allocated arrays to their demise
-	}
 }
 
 void FAnimNextGraphInstance::BindPublicVariables(TConstArrayView<UE::AnimNext::IDataInterfaceHost*> InHosts)

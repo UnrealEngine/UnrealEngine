@@ -19,12 +19,6 @@ class FModule : public IModuleInterface
 public:
 	virtual void StartupModule() override
 	{
-		static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
-		{
-			{ UChooserTable::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
-		};
-
-		FRigVMRegistry::Get().RegisterObjectTypes(AllowedObjectTypes);
 	}
 
 	virtual void ShutdownModule() override

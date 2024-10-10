@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
-#include "AnimNextAnimGraphSettings.h"
 #include "Animation/BlendProfile.h"
 #include "Curves/CurveFloat.h"
 #include "Module/AnimNextModule.h"
@@ -9,41 +8,22 @@
 #include "Modules/ModuleManager.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "Animation/AnimSequence.h"
+#include "Chooser.h"
 
 #include "IAnimNextModuleInterface.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "Graph/AnimNext_LODPose.h"
-#include "PlayAnim/PlayAnimRequest.h"
 
 namespace UE::AnimNext::AnimGraph
 {
-
-// Delay loading of default asset factory mappings in settings 
-static FDelayedAutoRegisterHelper AutoRegisterFactoryMappings(EDelayedRegisterRunPhase::EndOfEngineInit, []
-{
-	UAnimNextAnimGraphSettings* Settings = GetMutableDefault<UAnimNextAnimGraphSettings>();
-	Settings->LoadAndRebuildMappings();
-});
 
 class FModule : public IModuleInterface, IAnimNextAnimGraph
 {
 public:
 	virtual void StartupModule() override
 	{
-		// Ensure that AnimNext modules are loaded so we can correctly load plugin content
-		FModuleManager::LoadModuleChecked<IModuleInterface>("AnimNext");
-#if WITH_EDITORONLY_DATA
-		FModuleManager::LoadModuleChecked<IModuleInterface>("AnimNextUncookedOnly");
-#endif
-
-		// Setup default settings/factories
-		{
-			UAnimNextAnimGraphSettings* Settings = GetMutableDefault<UAnimNextAnimGraphSettings>();
-			Settings->LoadConfig();
-		}
-
 		static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
 		{
 			{ UAnimSequence::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
@@ -51,6 +31,7 @@ public:
 			{ UBlendProfile::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UCurveFloat::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 			{ UAnimNextModule::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+			{ UChooserTable::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
 		};
 
 		FRigVMRegistry::Get().RegisterObjectTypes(AllowedObjectTypes);
