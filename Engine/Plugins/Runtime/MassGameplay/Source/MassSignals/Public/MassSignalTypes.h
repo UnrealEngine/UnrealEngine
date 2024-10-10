@@ -2,11 +2,13 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "Logging/LogMacros.h"
 #include "MassEntityManager.h"
-
+//#include "MassSignalTypes.generated.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogMassSignals, Log, All)
+
 
 /**
  * MassSignalNameLookup stores list of Signal names for each entity. The names are stored per entity as a bitmask,
@@ -47,7 +49,3 @@ protected:
 	/** Map from entity id to name bitmask */
 	TMap<FMassEntityHandle, uint64> EntitySignals;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

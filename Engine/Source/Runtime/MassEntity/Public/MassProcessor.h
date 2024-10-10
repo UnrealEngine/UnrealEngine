@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "MassEntityManager.h"
 #include "MassProcessingTypes.h"
 #include "Async/TaskGraphInterfaces.h"
@@ -423,7 +424,3 @@ inline bool UMassCompositeProcessor::IsEmpty() const
 {
 	return ChildPipeline.IsEmpty();
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

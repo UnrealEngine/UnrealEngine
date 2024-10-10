@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "MassSettings.h"
 #include "MassMovementTypes.h"
 #include "MassMovementSettings.generated.h"
@@ -31,7 +32,3 @@ private:
 	UPROPERTY(EditAnywhere, config, Category = Movement);
     TArray<FMassMovementStyle> MovementStyles;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

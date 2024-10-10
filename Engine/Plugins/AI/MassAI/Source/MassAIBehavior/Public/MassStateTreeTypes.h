@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "StateTreeEvaluatorBase.h" 
 #include "StateTreeTaskBase.h"
 #include "MassStateTreeTypes.generated.h"
@@ -64,6 +65,3 @@ protected:
 	int32 Generation = 0;
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

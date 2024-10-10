@@ -2,11 +2,9 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTypes.h"
-#include "StructUtils/InstancedStruct.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassProcessingTypes.h"
+#include "StructUtils/InstancedStruct.h"
 #include "SequentialID.h"
 #include "MassCommonTypes.generated.h"
 

@@ -23,12 +23,13 @@
 #include "MassZoneGraphNavigationFragments.h"
 #include "MassSmartObjectFragments.h"
 #include "SmartObjectSubsystem.h"
+#include "Util/ColorConstants.h"
 #include "MassSimulationLOD.h"
 #include "CanvasItem.h"
 #include "Engine/World.h"
 #include "MassDebugger.h"
 #include "MassLODSubsystem.h"
-#include "MassMovementFragments.h"
+
 
 namespace UE::Mass::Debug
 {

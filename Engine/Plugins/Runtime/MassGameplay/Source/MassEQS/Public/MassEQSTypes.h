@@ -4,7 +4,7 @@
 
 #include "IndexedHandle.h"
 #include "MassEntityTypes.h"
-#include "UObject/Interface.h"
+
 #include "MassEQSTypes.generated.h"
 
 struct FEnvQueryInstance;

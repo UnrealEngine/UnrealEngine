@@ -4,7 +4,6 @@
 
 #include "MassGameplayDebugTypes.h"
 #include "MassSubsystemBase.h"
-#include "MassExternalSubsystemTraits.h"
 #include "MassDebuggerSubsystem.generated.h"
 
 

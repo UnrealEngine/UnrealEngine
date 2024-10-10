@@ -6,7 +6,7 @@
 #include "MassEntityTypes.h"
 #include "MassReplicationTypes.h"
 #include "MassSubsystemBase.h"
-#include "MassExternalSubsystemTraits.h"
+
 #include "MassReplicationSubsystem.generated.h"
 
 struct FMassEntityManager;

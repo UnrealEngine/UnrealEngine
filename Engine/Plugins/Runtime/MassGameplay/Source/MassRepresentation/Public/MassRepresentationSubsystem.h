@@ -3,11 +3,11 @@
 #pragma once
 
 #include "GameFramework/Actor.h"
+#include "MassCommonTypes.h"
 #include "Misc/MTAccessDetector.h"
 #include "MassRepresentationTypes.h"
 #include "MassActorSpawnerSubsystem.h"
 #include "MassSubsystemBase.h"
-#include "MassExternalSubsystemTraits.h"
 #include "MassRepresentationSubsystem.generated.h"
 
 class UMassVisualizationComponent;
@@ -233,7 +233,3 @@ struct TMassExternalSubsystemTraits<UMassRepresentationSubsystem> final
 		GameThreadOnly = true
 	};
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "MassCommonTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "MassEntityTypes.h"
+#include "CoreMinimal.h"
+#include "MassCommonTypes.h"
 #include "MassMovementTypes.h"
 #include "RandomSequence.h"
 #include "MassMovementFragments.generated.h"
@@ -90,8 +91,3 @@ struct MASSMOVEMENT_API FMassMovementParameters : public FMassConstSharedFragmen
 	UPROPERTY(EditAnywhere, Category = "Movement")
 	TArray<FMassMovementStyleParameters> MovementStyles;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#include "MassCommonTypes.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

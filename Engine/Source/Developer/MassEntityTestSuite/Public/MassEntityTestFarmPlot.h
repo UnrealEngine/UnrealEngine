@@ -2,12 +2,15 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Engine/DataTable.h"
+
 #include "MassEntityTypes.h"
 #include "MassEntityManager.h"
 #include "MassCommandBuffer.h"
 #include "MassProcessor.h"
+
 #include "MassEntityTestFarmPlot.generated.h"
 
 class UStaticMesh;
@@ -246,7 +249,3 @@ public:
 	virtual void BeginPlay() override;
 	virtual void TickActor(float DeltaTime, enum ELevelTick TickType, FActorTickFunction& ThisTickFunction) override;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
