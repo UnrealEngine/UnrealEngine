@@ -2,9 +2,7 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "UObject/Object.h"
-#include "MassCommonTypes.h"
 #include "MassEntityTemplate.h"
 #include "MassTranslator.h"
 #include "MassEntityTemplateRegistry.generated.h"
@@ -415,3 +413,8 @@ protected:
 };
 
 #undef ENSURE_SUPPORTED_TRAIT_OPERATION
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "CoreMinimal.h"
+#include "MassCommonTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

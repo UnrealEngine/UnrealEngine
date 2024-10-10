@@ -8,6 +8,7 @@
 #include "Misc/MTAccessDetector.h"
 #include "UObject/ObjectKey.h"
 #include "MassSubsystemBase.h"
+#include "MassExternalSubsystemTraits.h"
 #include "MassActorSubsystem.generated.h"
 
 struct FMassEntityHandle;

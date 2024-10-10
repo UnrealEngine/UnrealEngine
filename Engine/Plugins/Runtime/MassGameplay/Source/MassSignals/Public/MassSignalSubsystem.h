@@ -5,6 +5,7 @@
 #include "MassEntityManager.h"
 #include "MassSubsystemBase.h"
 #include "Misc/MTAccessDetector.h"
+#include "MassExternalSubsystemTraits.h"
 #include "MassSignalSubsystem.generated.h"
 
 namespace UE::MassSignal 

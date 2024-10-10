@@ -2,7 +2,8 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "Delegates/Delegate.h"
+#include "Delegates/DelegateCombinations.h"
 
 namespace UE::MassMovement::Delegates
 {
@@ -12,3 +13,7 @@ namespace UE::MassMovement::Delegates
 	extern MASSMOVEMENT_API FOnMassMovementNamesChanged OnMassMovementNamesChanged;
 #endif // WITH_EDITOR
 } // UE::MassMovement::Delegates
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
