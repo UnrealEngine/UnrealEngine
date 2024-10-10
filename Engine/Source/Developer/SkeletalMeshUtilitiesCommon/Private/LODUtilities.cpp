@@ -2805,7 +2805,7 @@ bool FLODUtilities::UpdateAlternateSkinWeights(
 	TSet<uint32> UnusedSrcFaceVert;
 	if (NumUnusedVertices > 0)
 	{
-		UE_LOG(LogLODUtilities, Warning, TEXT("Alternate skinning import: %d vertices do not reference any triangle."), NumUnusedVertices);
+		UE_LOG(LogLODUtilities, Display, TEXT("Alternate skinning import: %d vertices do not reference any triangle."), NumUnusedVertices);
 		GetUnusedVertices(SrcFaceVert, NumUnusedVertices, UnusedSrcFaceVert);
 	}
 	
