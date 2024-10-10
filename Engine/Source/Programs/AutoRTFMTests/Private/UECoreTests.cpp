@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
-#include "AutoRTFM/AutoRTFM.h"
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "Delegates/IDelegateInstance.h"
 #include "HAL/MallocLeakDetection.h"
 #include "HAL/ThreadSingleton.h"
@@ -16,6 +16,7 @@
 #include "Misc/TransactionallySafeMutex.h"
 #include "Containers/Queue.h"
 #include "Misc/ConfigCacheIni.h"
+#include "StructUtils/PropertyBag.h"
 
 TEST_CASE("UECore.FDelegateHandle")
 {
@@ -1925,4 +1926,37 @@ TEST_CASE("UECore.FConfigFile")
 		
 		REQUIRE(Config.IsEmpty());
 	}
+}
+
+TEST_CASE("UECore.PropertyBag")
+{
+	UPropertyBag* const Bag = NewObject<UPropertyBag>();
+
+	UScriptStruct* const SS = static_cast<UScriptStruct*>(Bag);
+
+	SS->PrepareCppStructOps();
+
+	char Data[128];
+
+	AutoRTFM::Testing::Abort([&]
+	{
+		SS->InitializeStruct(Data);
+		AutoRTFM::AbortTransaction();
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		SS->InitializeStruct(Data);
+	});
+
+	AutoRTFM::Testing::Abort([&]
+	{
+		SS->DestroyStruct(Data);
+		AutoRTFM::AbortTransaction();
+	});
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		SS->DestroyStruct(Data);
+	});
 }

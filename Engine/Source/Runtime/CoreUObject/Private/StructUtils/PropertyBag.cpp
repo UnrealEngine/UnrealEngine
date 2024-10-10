@@ -3085,17 +3085,19 @@ void UPropertyBag::DecrementRefCount() const
 	// Do ref counting based on struct usage.
 	// This ensures that if the UPropertyBag is still valid in the C++ destructor of
 	// the last instance of the bag.
-
-	UPropertyBag* NonConstThis = const_cast<UPropertyBag*>(this);
-	const int32 OldCount = NonConstThis->RefCount.fetch_sub(1, std::memory_order_acq_rel);
-	if (OldCount == 1)
+	UE_AUTORTFM_ONCOMMIT(this)
 	{
-		NonConstThis->RemoveFromRoot();
-	}
-	if (OldCount <= 0)
-	{
-		UE_LOG(LogCore, Error, TEXT("PropertyBag: DestroyStruct is called when RefCount is %d."), OldCount);
-	}
+		UPropertyBag* NonConstThis = const_cast<UPropertyBag*>(this);
+		const int32 OldCount = NonConstThis->RefCount.fetch_sub(1, std::memory_order_acq_rel);
+		if (OldCount == 1)
+		{
+			NonConstThis->RemoveFromRoot();
+		}
+		if (OldCount <= 0)
+		{
+			UE_LOG(LogCore, Error, TEXT("PropertyBag: DestroyStruct is called when RefCount is %d."), OldCount);
+		}
+	};
 }
 
 void UPropertyBag::IncrementRefCount() const
@@ -3104,7 +3106,17 @@ void UPropertyBag::IncrementRefCount() const
 	// This ensures that if the UPropertyBag is still valid in the C++ destructor of
 	// the last instance of the bag.
 	UPropertyBag* NonConstThis = const_cast<UPropertyBag*>(this);
-	const int32 OldCount = NonConstThis->RefCount.fetch_add(1, std::memory_order_acq_rel);
+
+	const int32 OldCount = AutoRTFM::Open([&]
+	{
+		return NonConstThis->RefCount.fetch_add(1, std::memory_order_acq_rel);
+	});
+
+	UE_AUTORTFM_ONABORT(NonConstThis)
+	{
+		NonConstThis->RefCount.fetch_sub(1, std::memory_order_acq_rel);
+	};
+
 	if (OldCount == 0)
 	{
 		NonConstThis->AddToRoot();
