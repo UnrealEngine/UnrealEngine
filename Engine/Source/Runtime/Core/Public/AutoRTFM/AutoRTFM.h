@@ -128,7 +128,8 @@ typedef enum
 	autortfm_status_aborted_by_language,
 	autortfm_status_aborted_by_request,
 	autortfm_status_committing,
-	autortfm_status_aborted_by_cascade
+	autortfm_status_aborted_by_cascade,
+	autortfm_status_in_static_local_initializer
 } autortfm_status;
 
 // An enumerator of transactional memory validation levels.
@@ -457,7 +458,11 @@ enum class EContextStatus : uint8_t
 
 	// An AbortedByCascade status means that a call to CascadingAbortTransaction occurred and
 	// we are currently aborting because of it.
-	AbortedByCascade = autortfm_status_aborted_by_cascade
+	AbortedByCascade = autortfm_status_aborted_by_cascade,
+
+	// Means we are in a static local initializer which always run in the open.
+	// `IsTransactional()` will return `false` when in this state.
+	InStaticLocalInitializer = autortfm_status_in_static_local_initializer,
 };
 
 // An enumerator of transactional memory validation levels.

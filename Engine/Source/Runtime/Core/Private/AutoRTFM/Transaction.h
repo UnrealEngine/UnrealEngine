@@ -40,10 +40,10 @@ public:
         // The initial state for the transaction.
         // Can only transition to OpenActive or ClosedActive.
         Uninitialized,
-        // The transaction is open (not recording writes) and is the current transcation.
+        // The transaction is open (not recording writes) and is the current transaction.
         // Can only transition to OpenInactive, ClosedActive or Done.
         OpenActive,
-        // The transaction is closed (recording writes) and is the current transcation.
+        // The transaction is closed (recording writes) and is the current transaction.
         // Can only transition to ClosedInactive, OpenActive or Done.
         ClosedActive,
         // The transaction is open and the current transaction is a descendant.

@@ -406,6 +406,16 @@ extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_open()
 	}
 }
 
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_pre_static_local_initializer()
+{
+	FContext::Get()->EnteringStaticLocalInitializer();
+}
+
+extern "C" UE_AUTORTFM_NOAUTORTFM UE_AUTORTFM_API void autortfm_post_static_local_initializer()
+{
+	FContext::Get()->LeavingStaticLocalInitializer();
+}
+
 AUTORTFM_CORE_API void RTFM_autortfm_open(autortfm_memory_validation_level ValidationLevel, void (*Work)(void*), void* Arg)
 {
 	FTransaction* Transaction = FContext::Get()->GetCurrentTransaction();
@@ -524,7 +534,7 @@ extern "C" bool autortfm_is_transactional()
 
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		return FContext::IsTransactional();
+		return FContext::Get()->IsTransactional();
 	}
 
 	return false;
@@ -534,7 +544,7 @@ extern "C" bool autortfm_is_committing_or_aborting()
 {
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		return FContext::IsCommittingOrAborting();
+		return FContext::Get()->IsCommittingOrAborting();
 	}
 
 	return false;
@@ -584,7 +594,7 @@ extern "C" void autortfm_abort()
 		return RTFM_autortfm_abort();
 	}
 
-	UE_CLOG(!FContext::IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_abort` was called from outside a transaction."));
+	UE_CLOG(!FContext::Get()->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_abort` was called from outside a transaction."));
 	FContext::Get()->AbortByRequestAndThrow();
 }
 
@@ -596,7 +606,7 @@ extern "C" bool autortfm_start_transaction()
 		return false;
 	}
 
-	UE_CLOG(!FContext::IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_start_transaction` was called from outside a transact."));
+	UE_CLOG(!FContext::Get()->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_start_transaction` was called from outside a transact."));
 	FContext::Get()->StartTransaction(ForTheRuntime::GetMemoryValidationLevel());
 	return true;
 }
@@ -609,7 +619,7 @@ extern "C" autortfm_result autortfm_commit_transaction()
 		return autortfm_aborted_by_language;
 	}
 
-	UE_CLOG(!FContext::IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_commit_transaction` was called from outside a transact."));
+	UE_CLOG(!FContext::Get()->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_commit_transaction` was called from outside a transact."));
 	return static_cast<autortfm_result>(FContext::Get()->CommitTransaction());
 }
 
@@ -620,7 +630,7 @@ extern "C" autortfm_result autortfm_abort_transaction()
 		return RTFM_autortfm_abort_transaction();
 	}
 
-	UE_CLOG(!FContext::IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_abort_transaction` was called from outside a transact."));
+	UE_CLOG(!FContext::Get()->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_abort_transaction` was called from outside a transact."));
 	FContext* const Context = FContext::Get();
 	return static_cast<autortfm_result>(Context->AbortTransaction(false, false));
 }
@@ -632,7 +642,7 @@ extern "C" autortfm_result autortfm_cascading_abort_transaction()
 		return RTFM_autortfm_cascading_abort_transaction();
 	}
 
-	UE_CLOG(!FContext::IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_cascading_abort_transaction` was called from outside a transact."));
+	UE_CLOG(!FContext::Get()->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_cascading_abort_transaction` was called from outside a transact."));
 	FContext* const Context = FContext::Get();
 	return static_cast<autortfm_result>(Context->AbortTransaction(false, true));
 }
@@ -695,7 +705,7 @@ extern "C" autortfm_status autortfm_close(void (*UninstrumentedWork)(void*), voi
 
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())
 	{
-		UE_CLOG(!FContext::IsTransactional(), LogAutoRTFM, Fatal, TEXT("Close called from an outside a transaction."));
+		UE_CLOG(!FContext::Get()->IsTransactional(), LogAutoRTFM, Fatal, TEXT("Close called from an outside a transaction."));
 
 		FContext* const Context = FContext::Get();
 
@@ -730,7 +740,7 @@ extern "C" void autortfm_record_open_write(void* Ptr, size_t Size)
 	{
 		return RTFM_autortfm_record_open_write(Ptr, Size);
 	}
-	else if (!FContext::IsTransactional())
+	else if (!FContext::Get()->IsTransactional())
 	{
 		return;
 	}
@@ -748,7 +758,7 @@ extern "C" UE_AUTORTFM_NOAUTORTFM void autortfm_register_open_function(void* Ori
 
 extern "C" bool autortfm_is_on_current_transaction_stack(void* Ptr)
 {
-	if (!FContext::IsTransactional())
+	if (!FContext::Get()->IsTransactional())
 	{
 		return false;
 	}
@@ -866,7 +876,7 @@ extern "C" void autortfm_did_free(void* Ptr)
 			return;
 		}
 
-		if (FContext::IsTransactional())
+		if (FContext::Get()->IsTransactional())
 		{
 			FContext* const Context = FContext::Get();
 
@@ -887,7 +897,7 @@ extern "C" void autortfm_check_consistency_assuming_no_races()
 		return RTFM_autortfm_check_consistency_assuming_no_races();
 	}
 
-    if (FContext::IsTransactional())
+    if (FContext::Get()->IsTransactional())
     {
         AutoRTFM::Unreachable();
     }

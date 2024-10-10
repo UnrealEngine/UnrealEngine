@@ -48,14 +48,14 @@ void FContext::InitializeGlobalData()
 
 FContext FContext::ContextSingleton;
 
-bool FContext::IsTransactional()
+bool FContext::IsTransactional() const
 {
-    return Get()->GetStatus() == EContextStatus::OnTrack;
+    return GetStatus() == EContextStatus::OnTrack;
 }
 
-bool FContext::IsCommittingOrAborting()
+bool FContext::IsCommittingOrAborting() const
 {
-	switch (Get()->GetStatus())
+	switch (GetStatus())
 	{
 	default:
 		return true;
@@ -601,6 +601,7 @@ void FContext::Reset()
     CurrentTransaction = nullptr;
 	CurrentNest = nullptr;
     Status = EContextStatus::Idle;
+	StackLocalInitializerDepth = 0;
 }
 
 void FContext::Throw()

@@ -1071,6 +1071,67 @@ TEST_CASE("UECore.TScopeLock_TransactionallySafeCriticalSection")
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == InnerResult);
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
 	}
+
+
+	SECTION("In Static Local Initializer")
+	{
+		struct MyStruct final
+		{
+			FTransactionallySafeCriticalSection CriticalSection;
+		};
+
+		auto Lambda = []()
+		{
+			static MyStruct Mine;
+			UE::TScopeLock _(Mine.CriticalSection);
+			return 42;
+		};
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(42 == Lambda());
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(42 == Lambda());
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(42 == Lambda());
+		});
+
+		REQUIRE(42 == Lambda());
+	}
+
+	SECTION("In Static Local Initializer Called From Open")
+	{
+		struct MyStruct final
+		{
+			FTransactionallySafeCriticalSection CriticalSection;
+		};
+
+		auto Lambda = []()
+		{
+			static MyStruct Mine;
+			UE::TScopeLock _(Mine.CriticalSection);
+			return 42;
+		};
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::Open([&] { REQUIRE(42 == Lambda()); });
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(42 == Lambda());
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::Open([&] { REQUIRE(42 == Lambda()); });
+		});
+
+		REQUIRE(42 == Lambda());
+	}
 }
 
 TEST_CASE("UECore.TransactionallySafeRWScopeLock")
@@ -1609,6 +1670,66 @@ TEST_CASE("UECore.TransactionallySafeMutex")
 
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == InnerResult);
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
+	}
+
+	SECTION("In Static Local Initializer")
+	{
+		struct MyStruct final
+		{
+			FTransactionallySafeMutex Mutex;
+		};
+
+		auto Lambda = []()
+		{
+			static MyStruct Mine;
+			UE::TScopeLock _(Mine.Mutex);
+			return 42;
+		};
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			REQUIRE(42 == Lambda());
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(42 == Lambda());
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			REQUIRE(42 == Lambda());
+		});
+
+		REQUIRE(42 == Lambda());
+	}
+
+	SECTION("In Static Local Initializer Called From Open")
+	{
+		struct MyStruct final
+		{
+			FTransactionallySafeMutex Mutex;
+		};
+
+		auto Lambda = []()
+		{
+			static MyStruct Mine;
+			UE::TScopeLock _(Mine.Mutex);
+			return 42;
+		};
+
+		AutoRTFM::Testing::Abort([&]
+		{
+			AutoRTFM::Open([&] { REQUIRE(42 == Lambda()); });
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(42 == Lambda());
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			AutoRTFM::Open([&] { REQUIRE(42 == Lambda()); });
+		});
+
+		REQUIRE(42 == Lambda());
 	}
 }
 

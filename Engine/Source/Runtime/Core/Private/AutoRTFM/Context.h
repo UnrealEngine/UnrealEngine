@@ -18,8 +18,6 @@ class FContext
 {
 public:
     static FContext* Get();
-    static bool IsTransactional();
-	static bool IsCommittingOrAborting();
     
     // This is public API
     ETransactionResult Transact(void (*InstrumentedFunction)(void*), void* Arg);
@@ -36,6 +34,8 @@ public:
 	ETransactionResult AbortTransaction(bool bIsClosed, bool bIsCascading);
 	void ClearTransactionStatus();
 	bool IsAborting() const;
+	bool IsTransactional() const;
+	bool IsCommittingOrAborting() const;
 
     // Record that a write is about to occur at the given LogicalAddress of Size bytes.
     void RecordWrite(void* LogicalAddress, size_t Size);
@@ -88,6 +88,45 @@ public:
 
     static void InitializeGlobalData();
 
+	inline void EnteringStaticLocalInitializer()
+	{
+		if (LIKELY(GetStatus() == EContextStatus::Idle))
+		{
+			return;
+		}
+
+		if (Status == EContextStatus::OnTrack)
+		{
+			ASSERT(0 == StackLocalInitializerDepth);
+			Status = EContextStatus::InStaticLocalInitializer;
+			StackLocalInitializerDepth++;
+		}
+		else if (Status == EContextStatus::InStaticLocalInitializer)
+		{
+			StackLocalInitializerDepth++;
+		}
+	}
+
+	inline void LeavingStaticLocalInitializer()
+	{
+		if (LIKELY(GetStatus() == EContextStatus::Idle))
+		{
+			return;
+		}
+
+		ASSERT(Status != EContextStatus::OnTrack);
+
+		if (Status == EContextStatus::InStaticLocalInitializer)
+		{
+			StackLocalInitializerDepth--;
+
+			if (0 == StackLocalInitializerDepth)
+			{
+				Status = EContextStatus::OnTrack;
+			}
+		}
+	}
+
 private:
 	static FContext ContextSingleton;
 
@@ -119,6 +158,7 @@ private:
 	void* ClosedStackAddress = nullptr;
     EContextStatus Status{EContextStatus::Idle};
 	uint32 CurrentThreadId{ FPlatformTLS::InvalidTlsSlot };
+	uint32 StackLocalInitializerDepth = 0;
 };
 
 } // namespace AutoRTFM
