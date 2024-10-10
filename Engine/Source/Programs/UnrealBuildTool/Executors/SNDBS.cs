@@ -198,7 +198,7 @@ namespace UnrealBuildTool
 			}
 
 			// Check the service is running
-			if (!ServiceController.GetServices().Any(s => s.ServiceName.StartsWith("SNDBS") && s.Status == ServiceControllerStatus.Running))
+			if (OperatingSystem.IsWindows() && !ServiceController.GetServices().Any(s => OperatingSystem.IsWindows() && s.ServiceName.StartsWith("SNDBS") && s.Status == ServiceControllerStatus.Running))
 			{
 				return false;
 			}

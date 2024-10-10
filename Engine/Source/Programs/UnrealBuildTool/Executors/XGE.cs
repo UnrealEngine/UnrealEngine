@@ -318,7 +318,7 @@ namespace UnrealBuildTool
 			}
 
 			// on windows check the service is actually running
-			if (BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64)
+			if (OperatingSystem.IsWindows())
 			{
 				try
 				{
