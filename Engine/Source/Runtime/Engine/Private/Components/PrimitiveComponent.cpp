@@ -408,7 +408,7 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 	bVisibleInSceneCaptureOnly = false;
 	bHiddenInSceneCapture = false;
 
-	FirstPersonPrimitiveType = EFirstPersonPrimitiveType::None;
+	bIsFirstPerson = false;
 }
 
 bool UPrimitiveComponent::UsesOnlyUnlitMaterials() const
@@ -1228,7 +1228,7 @@ void UPrimitiveComponent::PostEditChangeProperty(FPropertyChangedEvent& Property
 		}
 
 		// bIsFirstPerson can be toggled at runtime and needs to propagate to the scene proxy.
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, FirstPersonPrimitiveType))
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bIsFirstPerson))
 		{
 			MarkRenderStateDirty();
 		}
@@ -4608,11 +4608,11 @@ void UPrimitiveComponent::SetHiddenInSceneCapture(bool bValue)
 	}
 }
 
-void UPrimitiveComponent::SetFirstPersonPrimitiveType(EFirstPersonPrimitiveType Value)
+void UPrimitiveComponent::SetIsFirstPerson(bool bValue)
 {
-	if (FirstPersonPrimitiveType != Value)
+	if (bIsFirstPerson != bValue)
 	{
-		FirstPersonPrimitiveType = Value;
+		bIsFirstPerson = bValue;
 		MarkRenderStateDirty();
 	}
 }
