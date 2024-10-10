@@ -92,6 +92,9 @@ private:
 		/** The set of external actors to process for a world partition map package */
 		TSet<FGuid> ExternalActors;
 
+		/** The localization ID of this package, if any */
+		FString PackageLocalizationId;
+
 		/** Localization cache state of this package */
 		EPackageLocCacheState PackageLocCacheState;
 
