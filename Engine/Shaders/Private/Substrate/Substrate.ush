@@ -293,6 +293,7 @@ struct FSubstrateBSDF
 #define HEADER_MASK_MATERIALMODE					(0x7)
 #define HEADER_MASK_HASPRECSHADOWMASK				(1u << 3)
 #define HEADER_MASK_ZEROPRECSHADOWMASK				(1u << 4)
+#define HEADER_MASK_ISFIRSTPERSON					(1u << 4) // FirstPerson and ZEROPRECSHADOWMASK share the same bit, so the FirstPerson bit may only be used if ALLOW_STATIC_LIGHTING is 0.
 #define HEADER_MASK_CASTCONTACTSHADOW				(1u << 5)
 #define HEADER_MASK_HASDYNINDIRECTSHADOWCASTER		(1u << 6)
 #define HEADER_MASK_HASSUBSURFACE					(1u << 7)
@@ -2175,13 +2176,25 @@ struct FSubstratePixelHeader
 	}
 
 	bool HasPrecShadowMask()									{ return (this.State & HEADER_MASK_HASPRECSHADOWMASK) != 0; }
+#if ALLOW_STATIC_LIGHTING
 	bool HasZeroPrecShadowMask()								{ return (this.State & HEADER_MASK_ZEROPRECSHADOWMASK) != 0; }
+	bool IsFirstPerson()										{ return false; }
+#else
+	bool HasZeroPrecShadowMask()								{ return false; }
+	bool IsFirstPerson()										{ return (this.State & HEADER_MASK_ISFIRSTPERSON) != 0; }
+#endif
 	bool DoesCastContactShadow()								{ return (this.State & HEADER_MASK_CASTCONTACTSHADOW) != 0; }
 	bool HasSubsurface()										{ return (this.State & HEADER_MASK_HASSUBSURFACE) != 0; }
 	bool HasDynamicIndirectShadowCasterRepresentation()			{ return (this.State & HEADER_MASK_HASDYNINDIRECTSHADOWCASTER) != 0; }
 
 	void SetHasPrecShadowMask(bool bIn)							{ this.State |= (bIn ? HEADER_MASK_HASPRECSHADOWMASK : 0u); }
+#if ALLOW_STATIC_LIGHTING
 	void SetZeroPrecShadowMask(bool bIn)						{ this.State |= (bIn ? HEADER_MASK_ZEROPRECSHADOWMASK : 0u); }
+	void SetIsFirstPerson(bool bIn)								{ }
+#else
+	void SetZeroPrecShadowMask(bool bIn)						{ }
+	void SetIsFirstPerson(bool bIn)								{ this.State |= (bIn ? HEADER_MASK_ISFIRSTPERSON : 0u); }
+#endif
 	void SetCastContactShadow(bool bIn)							{ this.State |= (bIn ? HEADER_MASK_CASTCONTACTSHADOW : 0u); }
 	void SetHasSubsurface(bool bIn)								{ this.State |= (bIn ? HEADER_MASK_HASSUBSURFACE : 0u); }
 	void SetDynamicIndirectShadowCasterRepresentation(bool bIn)	{ this.State |= (bIn ? HEADER_MASK_HASDYNINDIRECTSHADOWCASTER : 0u); }

@@ -976,6 +976,7 @@ void FPixelShaderInOut_MainPS(
 	SubstratePixelHeader.IrradianceAO.MaterialAO = MaterialAO;
 	SubstratePixelHeader.SetCastContactShadow(GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAST_CONTACT_SHADOW);
 	SubstratePixelHeader.SetDynamicIndirectShadowCasterRepresentation(GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_CAPSULE_REPRESENTATION);
+	SubstratePixelHeader.SetIsFirstPerson(GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON_PRIMITIVE);
 #endif 
 #endif
 
@@ -1110,6 +1111,13 @@ void FPixelShaderInOut_MainPS(
 	// This requires cleanup. Shader code that uses GBuffer.SelectiveOutputMask expects the outputmask to be in
 	// bits [4:7], but it gets packed as bits [0:3] in the flexible gbuffer since we might move it around.
 	GBuffer.SelectiveOutputMask = GetSelectiveOutputMask() >> 4;
+#if !ALLOW_STATIC_LIGHTING
+	// ZERO_PRECSHADOW_MASK is not used when !ALLOW_STATIC_LIGHTING, so we can alias the bit with bIsFirstPerson.
+	if (GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON_PRIMITIVE)
+	{
+		GBuffer.SelectiveOutputMask |= IS_FIRST_PERSON_MASK >> 4;
+	}
+#endif
 	GBuffer.Velocity = 0;
 #endif
 

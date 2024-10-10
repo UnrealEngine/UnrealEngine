@@ -38,6 +38,7 @@
 #define HAS_ANISOTROPY_MASK				(1 << 4)
 #define SKIP_PRECSHADOW_MASK			(1 << 5)
 #define ZERO_PRECSHADOW_MASK			(1 << 6)
+#define IS_FIRST_PERSON_MASK			(1 << 6) // Technically not related to the SelectiveOutputMask, but IS_FIRST_PERSON_MASK shares a bit with ZERO_PRECSHADOW_MASK and consequently only works if ALLOW_STATIC_LIGHTING is 0.
 #define SKIP_VELOCITY_MASK				(1 << 7)
 
 #define SSS_PROFILE_ID_INVALID  256

@@ -405,6 +405,15 @@ bool HasDynamicIndirectShadowCasterRepresentation(FGBufferData GBufferData)
 	return (PackedAlpha & 2) != 0;
 }
 
+bool IsFirstPerson(FGBufferData GBufferData)
+{
+#if !ALLOW_STATIC_LIGHTING
+	return (GBufferData.SelectiveOutputMask & IS_FIRST_PERSON_MASK) != 0;
+#else
+	return false;
+#endif
+}
+
 // High frequency Checkerboard pattern
 // @param PixelPos relative to left top of the rendertarget (not viewport)
 // @return true/false, todo: profile if float 0/1 would be better (need to make sure it's 100% the same)
@@ -992,7 +1001,12 @@ FGBufferData DecodeGBufferData(
 
 	GBuffer.CustomData = HasCustomGBufferData(GBuffer.ShadingModelID) ? InGBufferD : 0;
 
+	// FirstPerson uses a bit in SelectiveOutputMask that is aliased with ZERO_PRECSHADOW_MASK when !ALLOW_STATIC_LIGHTING, so we explicitly skip this logic here.
+#if ALLOW_STATIC_LIGHTING
 	GBuffer.PrecomputedShadowFactors = !(GBuffer.SelectiveOutputMask & SKIP_PRECSHADOW_MASK) ? InGBufferE :  ((GBuffer.SelectiveOutputMask & ZERO_PRECSHADOW_MASK) ? 0 :  1);
+#else
+	GBuffer.PrecomputedShadowFactors = half(1.0f);
+#endif
 	GBuffer.CustomDepth = ConvertFromDeviceZ(CustomNativeDepth);
 	GBuffer.CustomStencil = CustomStencil;
 	GBuffer.Depth = SceneDepth;
