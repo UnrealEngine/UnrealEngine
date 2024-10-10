@@ -89,7 +89,7 @@ private:
 /**
  * A general-purpose container asset for storing typed hierarchical data.
  */
-UCLASS()
+UCLASS(EditInlineNew)
 class HIERARCHYTABLERUNTIME_API UHierarchyTable : public UObject
 {
 	GENERATED_BODY()

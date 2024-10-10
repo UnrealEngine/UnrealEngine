@@ -12,8 +12,11 @@ public class SkeletonTemplateFrameworkEditor : ModuleRules
 			"Core",
 			"CoreUObject",
 			"Engine",
+			"InputCore",
 			"UnrealEd",
-			"SkeletonTemplateFrameworkRuntime"
+			"SkeletonTemplateFrameworkRuntime",
+			"Slate",
+			"SlateCore"
 		);
 	}
 }

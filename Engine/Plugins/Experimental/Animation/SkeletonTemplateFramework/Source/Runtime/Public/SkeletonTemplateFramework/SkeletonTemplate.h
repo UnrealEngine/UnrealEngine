@@ -75,7 +75,32 @@ class USkeletonTemplate : public UObject
 public:
 	USkeletonTemplate(const FObjectInitializer& ObjectInitializer);
 
+	// Returns topologically sorted attributes, i.e. parents are defined before they're referenced by children
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const TArray<FSkeletonNamedAttribute>& GetNamedAttributes() const;
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool AddNamedAttribute(const FSkeletonNamedAttribute& NewNamedAttribute);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool RenameNamedAttribute(const FName OldAttributeName, const FName NewAttributeName);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool ReparentNamedAttribute(const FName AttributeName, const FName NewParentName);
+
+	enum class ERemoveNamedAttributeBehavior
+	{
+		RemoveChildren,
+		MoveChildrenToParent,
+	};
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool RemoveNamedAttribute(const FName AttributeName, const ERemoveNamedAttributeBehavior Behavior = ERemoveNamedAttributeBehavior::MoveChildrenToParent);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool SetNamedAttributeType(const FName AttributeName, const TObjectPtr<const UScriptStruct> NewType);
+
 protected:
+	FSkeletonNamedAttribute* FindNamedAttribute(const FName AttributeName);
+
+	int32 FindNamedAttributeIndex(const FName AttributeName);
+
+	void SortNamedAttributes();
+
 	// TODO Parent Template Support:
 	// A parent template means a few things:
 	//    - Named Attributes come from the parent, these are immutable: cannot rename, change type, change parent, cannot be removed
@@ -140,7 +165,7 @@ protected:
 	//TObjectPtr<USkeletonTemplate> ParentTemplate;
 
 	// The list of attributes within this template
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(VisibleAnywhere, Category = "Settings")
 	TArray<FSkeletonNamedAttribute> NamedAttributes;
 
 	// The list of attribute sets within this template
