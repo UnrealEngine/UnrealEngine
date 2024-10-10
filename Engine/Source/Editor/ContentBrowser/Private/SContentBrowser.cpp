@@ -3349,6 +3349,42 @@ bool SContentBrowser::CanWriteToPath(const FContentBrowserItemPath InPath) const
 	return true;
 }
 
+void SContentBrowser::AddCustomTextFilter(const FCustomTextFilterData& FilterData, bool bApplyFilter)
+{
+	if (FilterListPtr.IsValid())
+	{
+		FilterListPtr->OnCreateCustomTextFilter(FilterData, bApplyFilter);
+	}
+}
+
+void SContentBrowser::DeleteCustomTextFilterByLabel(const FText& FilterLabel)
+{
+	if (FilterListPtr.IsValid())
+	{
+		FilterListPtr->DeleteCustomTextFilterByLabel(FilterLabel);
+	}
+}
+
+void SContentBrowser::ModifyCustomTextFilterByLabel(const FCustomTextFilterData& NewFilterData, const FText& FilterLabel)
+{
+	if (FilterListPtr.IsValid())
+	{
+		FilterListPtr->ModifyCustomTextFilterByLabel(NewFilterData, FilterLabel);
+	}
+}
+
+bool SContentBrowser::IsAssetViewDoneFiltering()
+{
+	bool isDoneFiltering = false;
+
+	if (AssetViewPtr.IsValid())
+	{
+		isDoneFiltering = !AssetViewPtr->HasItemsPendingFilter();
+	}
+
+	return isDoneFiltering;
+}
+
 bool SContentBrowser::IsAddNewEnabled() const
 {
 	return CanWriteToCurrentPath();

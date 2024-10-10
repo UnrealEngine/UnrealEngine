@@ -412,6 +412,21 @@ void SFilterList::OnModifyCustomTextFilter(const FCustomTextFilterData& InFilter
 	}
 }
 
+void SFilterList::ModifyCustomTextFilterByLabel(const FCustomTextFilterData& NewFilterData, const FText& FilterLabel)
+{
+	// Find the filter with the matching label
+	TSharedRef<ICustomTextFilter<FAssetFilterType>>* MatchingFilter = CustomTextFilters
+		.FindByPredicate([&FilterLabel](const TSharedRef<ICustomTextFilter<FAssetFilterType>>& FilterElement)
+			{
+				return FilterElement->CreateCustomTextFilterData().FilterLabel.EqualTo(FilterLabel);
+			});
+
+	if (MatchingFilter)
+	{
+		OnModifyCustomTextFilter(NewFilterData, MatchingFilter->ToSharedPtr());
+	}
+}
+
 void SFilterList::OnDeleteCustomTextFilter(const TSharedPtr<ICustomTextFilter<FAssetFilterType>> InFilter)
 {
 	SAssetFilterBar<FAssetFilterType>::OnDeleteCustomTextFilter(InFilter);
@@ -422,6 +437,21 @@ void SFilterList::OnDeleteCustomTextFilter(const TSharedPtr<ICustomTextFilter<FA
 		// First save the shared settings for other instances to use
 		SaveSettings();
 		CustomTextFilterEvent.Broadcast(AsShared());
+	}
+}
+
+void SFilterList::DeleteCustomTextFilterByLabel(const FText& FilterLabel)
+{
+	// Find the filter with the matching label
+	TSharedRef<ICustomTextFilter<FAssetFilterType>>* MatchingFilter = CustomTextFilters
+		.FindByPredicate([&FilterLabel](const TSharedRef<ICustomTextFilter<FAssetFilterType>>& FilterElement)
+			{
+				return FilterElement->CreateCustomTextFilterData().FilterLabel.EqualTo(FilterLabel);
+			});
+
+	if (MatchingFilter)
+	{
+		OnDeleteCustomTextFilter(MatchingFilter->ToSharedPtr());
 	}
 }
 

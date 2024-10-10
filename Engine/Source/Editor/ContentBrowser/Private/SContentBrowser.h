@@ -9,6 +9,7 @@
 #include "ContentBrowserDataMenuContexts.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserDelegates.h"
+#include "Filters/CustomTextFilters.h"
 #include "HAL/Platform.h"
 #include "HistoryManager.h"
 #include "IAssetTypeActions.h"
@@ -227,6 +228,18 @@ public:
 
 	/** Returns true if path can be written to */
 	bool CanWriteToPath(const FContentBrowserItemPath InPath) const;
+
+	/** Adds a new Custom Text Filter to the Filter List */
+	void AddCustomTextFilter(const FCustomTextFilterData& FilterData, bool bApplyFilter);
+
+	/** Deletes the specified Custom Text Filter */
+	void DeleteCustomTextFilterByLabel(const FText& FilterLabel);
+
+	/** Modifies the specified Custom Text Filter */
+	void ModifyCustomTextFilterByLabel(const FCustomTextFilterData& NewFilterData, const FText& FilterLabel);
+
+	/** Gets whether the AssetView in the Content Browser is done filtering */
+	bool IsAssetViewDoneFiltering();
 
 private:
 

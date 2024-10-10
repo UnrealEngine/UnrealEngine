@@ -484,6 +484,9 @@ public:
 
 	/** Change the delegate bound via the widget argument OnShouldFilterAsset after construction. */
 	void SetShouldFilterItem(FOnShouldFilterItem InCallback);
+
+	/** True if we have items pending that ProcessItemsPendingFilter still needs to process */
+	bool HasItemsPendingFilter() const;
 private:
 
 	/** Sets the pending selection to the current selection (used when changing views or refreshing the view). */
@@ -500,9 +503,6 @@ private:
 
 	/** Calculates the latest color and opacity for the hint on thumbnails */
 	void CalculateThumbnailHintColorAndOpacity();
-
-	/** True if we have items pending that ProcessItemsPendingFilter still needs to process */
-	bool HasItemsPendingFilter() const;
 
 	/** Handles amortizing the additional filters */
 	void ProcessItemsPendingFilter(const double TickStartTime);

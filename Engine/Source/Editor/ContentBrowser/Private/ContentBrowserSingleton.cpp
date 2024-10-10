@@ -22,6 +22,7 @@
 #include "Editor/EditorEngine.h"
 #include "EditorDirectories.h"
 #include "EngineLogs.h"
+#include "Filters/CustomTextFilters.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/UICommandInfo.h"
@@ -1358,6 +1359,62 @@ TArray<FString> FContentBrowserSingleton::GetAliasesForPath(const FSoftObjectPat
 	}
 
 	return OutPaths;
+}
+
+void FContentBrowserSingleton::AddCustomTextFilter(const FCustomTextFilterData& FilterData, bool bApplyFilter)
+{
+	if (!HasPrimaryContentBrowser())
+	{
+		ChooseNewPrimaryBrowser();
+	}
+
+	if (PrimaryContentBrowser.IsValid())
+	{
+		PrimaryContentBrowser.Pin()->AddCustomTextFilter(FilterData, bApplyFilter);
+	}
+}
+
+void FContentBrowserSingleton::DeleteCustomTextFilterByLabel(const FText& FilterLabel)
+{
+	if (!HasPrimaryContentBrowser())
+	{
+		ChooseNewPrimaryBrowser();
+	}
+
+	if (PrimaryContentBrowser.IsValid())
+	{
+		PrimaryContentBrowser.Pin()->DeleteCustomTextFilterByLabel(FilterLabel);
+	}
+}
+
+void FContentBrowserSingleton::ModifyCustomTextFilterByLabel(const FCustomTextFilterData& NewFilterData, const FText& FilterLabel)
+{
+	if (!HasPrimaryContentBrowser())
+	{
+		ChooseNewPrimaryBrowser();
+	}
+
+	if (PrimaryContentBrowser.IsValid())
+	{
+		PrimaryContentBrowser.Pin()->ModifyCustomTextFilterByLabel(NewFilterData, FilterLabel);
+	}
+}
+
+bool FContentBrowserSingleton::IsAssetViewDoneFiltering()
+{
+	bool isDoneFiltering = false;
+
+	if (!HasPrimaryContentBrowser())
+	{
+		ChooseNewPrimaryBrowser();
+	}
+
+	if (PrimaryContentBrowser.IsValid())
+	{
+		isDoneFiltering = PrimaryContentBrowser.Pin()->IsAssetViewDoneFiltering();
+	}
+
+	return isDoneFiltering;
 }
 
 #undef LOCTEXT_NAMESPACE

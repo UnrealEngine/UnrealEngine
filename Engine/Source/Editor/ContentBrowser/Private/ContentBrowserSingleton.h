@@ -118,6 +118,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual FDelegateHandle RegisterOnFavoritesChangedHandler(FSimpleDelegate OnFavoritesChanged) override;
 	virtual void UnregisterOnFavoritesChangedDelegate(FDelegateHandle Handle) override;
 	virtual TArray<FString> GetAliasesForPath(const FSoftObjectPath& InPath) const override;
+	virtual void AddCustomTextFilter(const FCustomTextFilterData& FilterData, bool bApplyFilter) override;
+	virtual void DeleteCustomTextFilterByLabel(const FText& FilterLabel) override;
+	virtual void ModifyCustomTextFilterByLabel(const FCustomTextFilterData& NewFilterData, const FText& FilterLabel) override;
+	virtual bool IsAssetViewDoneFiltering() override;
 
 	/** Broadcast that the favorites have changed. */
 	void BroadcastFavoritesChanged() const;

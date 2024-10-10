@@ -12,6 +12,7 @@
 #include "ContentBrowserItem.h"
 #include "ContentBrowserDelegates.h"
 #include "ContentBrowserDataSubsystem.h"
+#include "Filters/CustomTextFilters.h"
 #include "Misc/FilterCollection.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "AssetThumbnail.h"
@@ -769,4 +770,16 @@ public:
 	 * @return All alternative paths that represent the input path (not including the input path itself)
 	 */
 	virtual TArray<FString> GetAliasesForPath(const FSoftObjectPath& InPath) const = 0;
+
+	/** Adds a Custom Text Filter to the Filter List */
+	virtual void AddCustomTextFilter(const FCustomTextFilterData& FilterData, bool bApplyFilter) = 0;
+
+	/** Deletes the specified Custom Text Filter */
+	virtual void DeleteCustomTextFilterByLabel(const FText& FilterLabel) = 0;
+
+	/** Modifies the specified Custom Text Filter */
+	virtual void ModifyCustomTextFilterByLabel(const FCustomTextFilterData& FilterData, const FText& FilterLabel) = 0;
+
+	/** Gets whether the AssetView in the Content Browser is done filtering */
+	virtual bool IsAssetViewDoneFiltering() = 0;
 };

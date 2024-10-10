@@ -159,15 +159,23 @@ public:
 
 	virtual void SetFilterLayout(EFilterBarLayout InFilterBarLayout) override;
 
+	/** Handler for when a custom text filter is created */
+	virtual void OnCreateCustomTextFilter(const FCustomTextFilterData& InFilterData, bool bApplyFilter) override;
+
+	/** Deletes the custom text filter with the matching label */
+	void DeleteCustomTextFilterByLabel(const FText& FilterLabel);
+
+	/** Modifies the custom text filter with the matching label */
+	void ModifyCustomTextFilterByLabel(const FCustomTextFilterData& NewFilterData, const FText& FilterLabel);
+
 protected:
 	
 	/** Handler for when the add filter button was clicked */
 	//virtual TSharedRef<SWidget> MakeAddFilterMenu() override;
 	
-	/** Handler for when a custom text filter is created */
-	virtual void OnCreateCustomTextFilter(const FCustomTextFilterData& InFilterData, bool bApplyFilter) override;
 	/** Handler for when a custom text filter is modified */
 	virtual void OnModifyCustomTextFilter(const FCustomTextFilterData& InFilterData, TSharedPtr<ICustomTextFilter<FAssetFilterType>> InFilter) override;
+
 	/** Handler for when a custom text filter is deleted */
 	virtual void OnDeleteCustomTextFilter(const TSharedPtr<ICustomTextFilter<FAssetFilterType>> InFilter) override;
 
