@@ -3039,7 +3039,7 @@ void FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)
 	// Procedural doesn't need any SRVs for index buffer
 	if (Initializer.IndexBuffer && Initializer.GeometryType == RTGT_Triangles)
 	{
-		checkf((Initializer.IndexBufferOffset % RHI_MIN_BUFFER_ALIGNMENT) == 0, TEXT("The byte offset of raw views must be a multiple of %d (specified offset: %d)."), RHI_MIN_BUFFER_ALIGNMENT, Initializer.IndexBufferOffset);
+		checkf((Initializer.IndexBufferOffset % RHI_RAW_VIEW_ALIGNMENT) == 0, TEXT("The byte offset of raw views must be a multiple of %d (specified offset: %d)."), RHI_RAW_VIEW_ALIGNMENT, Initializer.IndexBufferOffset);
 
 		FD3D12Buffer* IndexBuffer = FD3D12DynamicRHI::ResourceCast(Initializer.IndexBuffer.GetReference());
 
@@ -3058,7 +3058,7 @@ void FD3D12RayTracingGeometry::AllocateBufferSRVs(uint32 InGPUIndex)
 
 	for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
 	{
-		checkf((Segment.VertexBufferOffset % RHI_MIN_BUFFER_ALIGNMENT) == 0, TEXT("The byte offset of raw views must be a multiple of %d (specified offset: %d)."), RHI_MIN_BUFFER_ALIGNMENT, Segment.VertexBufferOffset);
+		checkf((Segment.VertexBufferOffset % RHI_RAW_VIEW_ALIGNMENT) == 0, TEXT("The byte offset of raw views must be a multiple of %d (specified offset: %d)."), RHI_RAW_VIEW_ALIGNMENT, Segment.VertexBufferOffset);
 
 		FD3D12Buffer* VertexBuffer = FD3D12DynamicRHI::ResourceCast(Segment.VertexBuffer.GetReference());
 

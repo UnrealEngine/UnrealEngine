@@ -29,7 +29,7 @@ RHI_API DECLARE_LOG_CATEGORY_EXTERN(LogRHI, Log, VeryVerbose);
 #define SHADER_PARAMETER_ARRAY_ELEMENT_ALIGNMENT 16
 
 /** The alignment in bytes for rhi buffers. */
-#define RHI_MIN_BUFFER_ALIGNMENT 16
+#define RHI_RAW_VIEW_ALIGNMENT 16
 
 // RHICreateUniformBuffer assumes C++ constant layout matches the shader layout when extracting float constants, yet the C++ struct contains pointers.  
 // Enforce a min size of 64 bits on pointer types in uniform buffer structs to guarantee layout matching between languages.

@@ -932,7 +932,7 @@ FGlobalDynamicVertexBuffer::FAllocation FGlobalDynamicVertexBuffer::Allocate(uin
 	Allocation.Buffer = VertexBuffer->MappedBuffer + VertexBuffer->AllocatedByteCount;
 	Allocation.VertexBuffer = VertexBuffer;
 	Allocation.VertexOffset = VertexBuffer->AllocatedByteCount;
-	VertexBuffer->AllocatedByteCount += Align(SizeInBytes, RHI_MIN_BUFFER_ALIGNMENT);
+	VertexBuffer->AllocatedByteCount += Align(SizeInBytes, RHI_RAW_VIEW_ALIGNMENT);
 	return Allocation;
 }
 
@@ -980,7 +980,7 @@ FGlobalDynamicIndexBuffer::FAllocation FGlobalDynamicIndexBuffer::Allocate(uint3
 	Allocation.Buffer = IndexBuffer->MappedBuffer + IndexBuffer->AllocatedByteCount;
 	Allocation.IndexBuffer = IndexBuffer;
 	Allocation.FirstIndex = IndexBuffer->AllocatedByteCount / IndexStride;
-	IndexBuffer->AllocatedByteCount += Align(SizeInBytes, RHI_MIN_BUFFER_ALIGNMENT);
+	IndexBuffer->AllocatedByteCount += Align(SizeInBytes, RHI_RAW_VIEW_ALIGNMENT);
 	return Allocation;
 }
 

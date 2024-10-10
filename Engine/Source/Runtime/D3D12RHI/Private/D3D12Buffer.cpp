@@ -372,7 +372,7 @@ void FD3D12Buffer::GetResourceDescAndAlignment(uint64 InSize, uint32 InStride, E
 	ResourceDesc = CD3DX12_RESOURCE_DESC::Buffer(InSize);
 
 	// Align size to 16 so RAW buffer view can be created without loosing any data at the end when dividing num elements by 4
-	ResourceDesc.Width = Align(ResourceDesc.Width, RHI_MIN_BUFFER_ALIGNMENT);
+	ResourceDesc.Width = Align(ResourceDesc.Width, RHI_RAW_VIEW_ALIGNMENT);
 
 	if (EnumHasAnyFlags(InUsage, BUF_UnorderedAccess))
 	{
@@ -405,7 +405,7 @@ void FD3D12Buffer::GetResourceDescAndAlignment(uint64 InSize, uint32 InStride, E
 	else
 	{
 		// Structured buffers, non-ByteAddress buffers, need to be aligned to their stride to ensure that they can be addressed correctly with element based offsets.
-		Alignment = (InStride > 0) && (EnumHasAnyFlags(InUsage, BUF_StructuredBuffer) || !EnumHasAnyFlags(InUsage, BUF_ByteAddressBuffer | BUF_DrawIndirect)) ? FMath::LeastCommonMultiplier(InStride, RHI_MIN_BUFFER_ALIGNMENT) : RHI_MIN_BUFFER_ALIGNMENT;
+		Alignment = (InStride > 0) && (EnumHasAnyFlags(InUsage, BUF_StructuredBuffer) || !EnumHasAnyFlags(InUsage, BUF_ByteAddressBuffer | BUF_DrawIndirect)) ? FMath::LeastCommonMultiplier(InStride, RHI_RAW_VIEW_ALIGNMENT) : RHI_RAW_VIEW_ALIGNMENT;
 	}
 }
 
