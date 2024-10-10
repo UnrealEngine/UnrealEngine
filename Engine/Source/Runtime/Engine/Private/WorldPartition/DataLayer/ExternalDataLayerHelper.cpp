@@ -141,8 +141,6 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 		check(!InActor->IsTemplate());
 		check(InActor->GetLevel());
 
-		const UExternalDataLayerAsset* OldExternalDataLayerAsset = InActor->GetExternalDataLayerAsset();
-		const UExternalDataLayerAsset* NewExternalDataLayerAsset = InExternalDataLayerInstance ? InExternalDataLayerInstance->GetExternalDataLayerAsset() : nullptr;
 		if (!InActor->IsPackageExternal())
 		{
 			OutFailureReason = FText::Format(LOCTEXT("CantMoveActorToEDL_NotPackageExternal", "Actor {0} is not using external package."), FText::FromString(InActor->GetName()));
@@ -161,16 +159,29 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 			return false;
 		}
 
-		if (!OldExternalDataLayerAsset && !NewExternalDataLayerAsset)
-		{
-			OutFailureReason = FText::Format(LOCTEXT("CantMoveActorToEDL_NoExternalDataLayer", "Actor {0} has already no External Data Layer."), FText::FromString(InActor->GetName()));
-			return false;
-		}
+		FExternalDataLayerUID OldExternalDataLayerUIDFromPackage;
+		const UPackage* OldPackage = InActor->GetExternalPackage();
+		FExternalDataLayerHelper::IsExternalDataLayerPath(OldPackage->GetPathName(), &OldExternalDataLayerUIDFromPackage);
+		const UExternalDataLayerAsset* OldExternalDataLayerAsset = InActor->GetExternalDataLayerAsset();
+		const FExternalDataLayerUID OldExternalDataLayerUIDFromAsset = OldExternalDataLayerAsset ? OldExternalDataLayerAsset->GetUID() : FExternalDataLayerUID();
+		const UExternalDataLayerAsset* NewExternalDataLayerAsset = InExternalDataLayerInstance ? InExternalDataLayerInstance->GetExternalDataLayerAsset() : nullptr;
 
-		if (OldExternalDataLayerAsset == NewExternalDataLayerAsset)
+		// Detect if old actor package and EDL asset mismatch (this can happen during the replace actor process).
+		// In this case, skip the optimization that tries to detect no change that are relying on OldExternalDataLayerAsset (as it's unreliable).
+		const bool bDoesOldExternalDataLayerUIDMismatch = OldExternalDataLayerUIDFromAsset != OldExternalDataLayerUIDFromPackage;
+		if (!bDoesOldExternalDataLayerUIDMismatch)
 		{
-			OutFailureReason = FText::Format(LOCTEXT("CantMoveActorToEDL_SameExternalDataLayer", "Actor {0} is already assigned to this External Data Layer."), FText::FromString(InActor->GetName()));
-			return false;
+			if (!OldExternalDataLayerAsset && !NewExternalDataLayerAsset)
+			{
+				OutFailureReason = FText::Format(LOCTEXT("CantMoveActorToEDL_NoExternalDataLayer", "Actor {0} has already no External Data Layer."), FText::FromString(InActor->GetName()));
+				return false;
+			}
+
+			if (OldExternalDataLayerAsset == NewExternalDataLayerAsset)
+			{
+				OutFailureReason = FText::Format(LOCTEXT("CantMoveActorToEDL_SameExternalDataLayer", "Actor {0} is already assigned to this External Data Layer."), FText::FromString(InActor->GetName()));
+				return false;
+			}
 		}
 
 		if (NewExternalDataLayerAsset && !InActor->SupportsDataLayerType(UExternalDataLayerInstance::StaticClass()))
