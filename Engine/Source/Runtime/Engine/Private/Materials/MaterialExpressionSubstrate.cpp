@@ -428,7 +428,7 @@ uint32 UMaterialExpressionSubstrateShadingModels::GetInputType(int32 InputIndex)
 	else if (InputIndex == 14) return MCT_Float3; // WaterAbsorptionCoefficients
 	else if (InputIndex == 15) return MCT_Float1; // WaterPhaseG
 	else if (InputIndex == 16) return MCT_Float3; // ColorScaleBehindWater
-	else if (InputIndex == 17) return MCT_Float3; // ClearCoatNormal
+	else if (InputIndex == 17) return MCT_Float3; // ClearCoatNormal / IrisNormal
 	else if (InputIndex == 18) return MCT_Float3; // CustomTangent
 	else if (InputIndex == 19) return MCT_Float1; // ThinTranslucentSurfaceCoverage
 	else if (InputIndex == 20) return MCT_ShadingModel; // ShadingModel
@@ -504,8 +504,15 @@ FName UMaterialExpressionSubstrateShadingModels::GetInputName(int32 InputIndex) 
 	else if (InputIndex == 14)	return TEXT("Water Absorption Coefficients");
 	else if (InputIndex == 15)	return TEXT("Water Phase G");
 	else if (InputIndex == 16)	return TEXT("Color Scale BehindWater");
-	else if (InputIndex == 17)	return TEXT("Clear Coat Normal");
-	else if (InputIndex == 18)	return TEXT("Custom Tangent");
+	else if (InputIndex == 17)	return TEXT("Iris Normal");
+	else if (InputIndex == 18)
+	{
+		if (!bShadingModelFromExpression && ShadingModelOverride == MSM_Eye)
+		{
+			return TEXT("Iris Tangent");
+		}
+		return TEXT("Custom Tangent");
+	}
 	else if (InputIndex == 19)	return TEXT("Thin Translucent Surface Coverage");
 	else if (InputIndex == 20)	return TEXT("Single Shading Model");
 	else if (InputIndex == 21)	return TEXT("Shading Model From Expression");
@@ -592,6 +599,14 @@ FSubstrateOperator* UMaterialExpressionSubstrateShadingModels::SubstrateGenerate
 	// Get the shading models resulting from the UMaterial::RebuildShadingModelField().
 	FMaterialShadingModelField ShadingModels = Compiler->GetMaterialShadingModels();
 
+	bool bEyeIrisNormalPluggedIn = ClearCoatNormal.IsConnected();
+	bool bEyeIrisTangentPluggedIn = CustomTangent.IsConnected();
+	auto ApplyEyeIrisUsedFeatures = [&](FSubstrateOperator* Operator)
+	{
+		if (bEyeIrisNormalPluggedIn)	Operator->BSDFFeatures |= ESubstrateBsdfFeature_EyeIrisNormalPluggedIn;
+		if (bEyeIrisTangentPluggedIn)	Operator->BSDFFeatures |= ESubstrateBsdfFeature_EyeIrisTangentPluggedIn;
+	};
+
 	// Logic about shading models and complexity should match UMaterialExpressionSubstrateShadingModels::Compile.
 	const bool bHasShadingModelFromExpression = ShadingModel.IsConnected(); // We keep HasShadingModelFromExpression in case all shading models cannot be safely recovered from material functions.
 	if ((ShadingModels.CountShadingModels() > 1) || bHasShadingModelFromExpression)
@@ -610,7 +625,12 @@ FSubstrateOperator* UMaterialExpressionSubstrateShadingModels::SubstrateGenerate
 		uint32 BsdfFeatures = ESubstrateBsdfFeature_SSS | ESubstrateBsdfFeature_Fuzz;
 		if (ShadingModels.HasShadingModel(MSM_Eye))  { BsdfFeatures |= ESubstrateBsdfFeature_Eye; }
 		if (ShadingModels.HasShadingModel(MSM_Hair)) { BsdfFeatures |= ESubstrateBsdfFeature_Hair; }
-		return AddDefaultWorstCase(BsdfFeatures);
+		FSubstrateOperator* Operator = AddDefaultWorstCase(BsdfFeatures);
+		if (ShadingModels.HasShadingModel(MSM_Eye) || bHasShadingModelFromExpression)
+		{
+			ApplyEyeIrisUsedFeatures(Operator);
+		}
+		return Operator;
 	}
 	// else
 	{
@@ -675,6 +695,8 @@ FSubstrateOperator* UMaterialExpressionSubstrateShadingModels::SubstrateGenerate
 			FSubstrateOperator& Operator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF_LEGACY, Compiler->SubstrateTreeStackGetPathUniqueId(), this, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 			Operator.BSDFType = SUBSTRATE_BSDF_TYPE_EYE;
 			Operator.BSDFFeatures = ESubstrateBsdfFeature_Eye;
+			ApplyEyeIrisUsedFeatures(&Operator);
+
 			Operator.ThicknessIndex = ThicknessIndex;
 			Operator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
 			return &Operator;

@@ -4656,20 +4656,20 @@ void GetEyeNormals(
 	inout float3 OutIrisPlaneNormal)
 {
 #if IRIS_NORMAL
-  #if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0
+  #if NUM_MATERIAL_OUTPUTS_CLEARCOATBOTTOMNORMAL > 0 || SUBSTRATE_LEGACY_IRIS_NORMAL > 0
 	OutIrisNormal = normalize(InClearCoatNormal);
   #else
 	OutIrisNormal = InNormal;
   #endif
 
-  #if NUM_MATERIAL_OUTPUTS_GETTANGENTOUTPUT > 0
+  #if NUM_MATERIAL_OUTPUTS_GETTANGENTOUTPUT > 0 || SUBSTRATE_LEGACY_IRIS_TANGENT > 0
 	OutIrisPlaneNormal = normalize(InCustomTangent);
   #else
 	OutIrisPlaneNormal = OutIrisNormal;
   #endif
 #else
   #if NUM_MATERIAL_OUTPUTS_GETTANGENTOUTPUT > 0
-	OutIrisNormal = normalize(InCustomTangent);
+	OutIrisNormal = normalize(InCustomTangent);	// Weird that the tangent ends up in the normal, but that was the legacy behavior.
 	OutIrisPlaneNormal = OutIrisNormal;
   #else
 	OutIrisNormal = InNormal;

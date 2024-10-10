@@ -330,6 +330,8 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 	uint32 SubstrateClampedClosureCount;
 	bool SubstrateIsComplexSpecialPath;
 	bool bSubstrateComplexSpecialPath;
+	bool bSubstrateLegacyIrisNormal;
+	bool bSubstrateLegacyIrisTangent;
 	uint8 NumCustomizedUVs;
 	bool bTextureSampleDebug;
 	TArray<TPair<FString, int32>> SubstrateDefines;
@@ -428,6 +430,8 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 		Ar << bSubstrateFastPath;
 		Ar << SubstrateClampedClosureCount;
 		Ar << bSubstrateComplexSpecialPath;
+		Ar << bSubstrateLegacyIrisNormal;
+		Ar << bSubstrateLegacyIrisTangent;
 		Ar << NumCustomizedUVs;
 		Ar << bTextureSampleDebug;
 		Ar << SubstrateDefines;
@@ -2896,12 +2900,13 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		OutEnvironment.SetDefine(TEXT("SUBSTRATE_MATERIAL_EXPORT_LEGACY_BLEND_MODE"), EnvironmentDefines->SubstrateMaterialExportLegacyBlendMode);
 		OutEnvironment.SetDefine(TEXT("SUBSTRATE_OPTIMIZED_UNLIT"), EnvironmentDefines->bSubstrateOptimizedUnlit);
 
-		{
-			OutEnvironment.SetDefine(TEXT("SUBSTRATE_SINGLEPATH"), EnvironmentDefines->bSubstrateSinglePath);
-			OutEnvironment.SetDefine(TEXT("SUBSTRATE_FASTPATH"), EnvironmentDefines->bSubstrateFastPath);
-			OutEnvironment.SetDefine(TEXT("SUBSTRATE_CLAMPED_CLOSURE_COUNT"), EnvironmentDefines->SubstrateClampedClosureCount);
-			OutEnvironment.SetDefine(TEXT("SUBSTRATE_COMPLEXSPECIALPATH"), EnvironmentDefines->bSubstrateComplexSpecialPath);
-		}
+		OutEnvironment.SetDefine(TEXT("SUBSTRATE_LEGACY_IRIS_NORMAL"), EnvironmentDefines->bSubstrateLegacyIrisNormal);
+		OutEnvironment.SetDefine(TEXT("SUBSTRATE_LEGACY_IRIS_TANGENT"), EnvironmentDefines->bSubstrateLegacyIrisTangent);
+
+		OutEnvironment.SetDefine(TEXT("SUBSTRATE_SINGLEPATH"), EnvironmentDefines->bSubstrateSinglePath);
+		OutEnvironment.SetDefine(TEXT("SUBSTRATE_FASTPATH"), EnvironmentDefines->bSubstrateFastPath);
+		OutEnvironment.SetDefine(TEXT("SUBSTRATE_CLAMPED_CLOSURE_COUNT"), EnvironmentDefines->SubstrateClampedClosureCount);
+		OutEnvironment.SetDefine(TEXT("SUBSTRATE_COMPLEXSPECIALPATH"), EnvironmentDefines->bSubstrateComplexSpecialPath);
 	}
 
 	for (int i = 0; i < EnvironmentDefines->SubstrateDefines.Num(); ++i)
@@ -15976,6 +15981,8 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 			EnvironmentDefines->bSubstrateComplexSpecialPath = SubstrateCtx.SubstrateMaterialComplexity.IsComplexSpecial();
 		}
 
+		bool EyeIrisNormalPluggedIn = false;
+		bool EyeIrisTangentPluggedIn = false;
 
 		FString SubstrateMaterialDescription;
 		for (uint32 SubstrateCompilationContextIndex = 0; SubstrateCompilationContextIndex < ESubstrateCompilationContext::SCC_MAX; ++SubstrateCompilationContextIndex)
@@ -16037,6 +16044,10 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 				for (int32 OpIt = 0; OpIt < SubstrateCtx.SubstrateMaterialExpressionRegisteredOperators.Num(); ++OpIt)
 				{
 					FSubstrateOperator& BSDFOperator = SubstrateCtx.SubstrateMaterialExpressionRegisteredOperators[OpIt];
+
+					EyeIrisNormalPluggedIn |= !!(BSDFOperator.BSDFFeatures & ESubstrateBsdfFeature_EyeIrisNormalPluggedIn);
+					EyeIrisTangentPluggedIn |= !!(BSDFOperator.BSDFFeatures & ESubstrateBsdfFeature_EyeIrisTangentPluggedIn);
+
 					if (BSDFOperator.BSDFIndex == INDEX_NONE || BSDFOperator.IsDiscarded())
 					{
 						continue;	// not a BSDF or if discarded (i.e. not the root of a parameter blending subtree), then there is no local basis to register
@@ -16094,6 +16105,9 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 #endif // WITH_EDITOR
 		}
 		MaterialCompilationOutput.SubstrateMaterialCompilationOutput.SubstrateMaterialDescription = SubstrateMaterialDescription;
+
+		EnvironmentDefines->bSubstrateLegacyIrisNormal = EyeIrisNormalPluggedIn;
+		EnvironmentDefines->bSubstrateLegacyIrisTangent = EyeIrisTangentPluggedIn;
 	}
 
 	EnvironmentDefines->bTextureSampleDebug = IsDebugTextureSampleEnabled();

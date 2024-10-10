@@ -165,7 +165,7 @@ class UMaterialExpressionSubstrateShadingModels : public UMaterialExpressionSubs
 	FExpressionInput ColorScaleBehindWater;
 
 	/**
-	 * Take the bottom clear coat surface normal as input. The normal is considered tangent or world space according to the space properties on the main material node. (type = float3, unit = unitless, defaults to vertex normal)
+	 * The iris normal. (type = float3, unit = unitless, defaults to vertex normal)
 	 */
 	UPROPERTY()
 	FExpressionInput ClearCoatNormal;

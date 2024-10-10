@@ -36,7 +36,9 @@ enum ESubstrateBsdfFeature
 	ESubstrateBsdfFeature_Glint                            = 1u<<6u,
 	ESubstrateBsdfFeature_SpecularProfile                  = 1u<<7u,
 	ESubstrateBsdfFeature_Eye                              = 1u<<8u,
-	ESubstrateBsdfFeature_Hair                             = 1u<<9u
+	ESubstrateBsdfFeature_EyeIrisNormalPluggedIn           = 1u<<9u,
+	ESubstrateBsdfFeature_EyeIrisTangentPluggedIn          = 1u<<10u,
+	ESubstrateBsdfFeature_Hair                             = 1u<<11u
 };
 
 struct FSubstrateOperator
