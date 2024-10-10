@@ -15,8 +15,11 @@
 #include "MeshWeights.h"
 #include "DynamicMesh/MeshNormals.h"
 #include "DynamicMesh/MeshIndexUtil.h"
+#include "DynamicSubmesh3.h"
 #include "Util/BufferUtil.h"
 #include "Util/ColorConstants.h"
+#include "Selection/StoredMeshSelectionUtil.h" // GetCurrentGeometrySelectionForTarget
+#include "Selections/GeometrySelectionUtil.h"
 #include "Selections/MeshConnectedComponents.h"
 #include "Selections/MeshFaceSelection.h"
 #include "Selections/MeshVertexSelection.h"
@@ -71,6 +74,21 @@ UMeshSurfacePointTool* UMeshVertexPaintToolBuilder::CreateNewTool(const FToolBui
 	UMeshVertexPaintTool* SculptTool = NewObject<UMeshVertexPaintTool>(SceneState.ToolManager);
 	SculptTool->SetWorld(SceneState.World);
 	return SculptTool;
+}
+
+void UMeshVertexPaintToolBuilder::InitializeNewTool(UMeshSurfacePointTool* NewTool, const FToolBuilderState& SceneState) const
+{
+	Super::InitializeNewTool(NewTool, SceneState);
+	UMeshVertexPaintTool* Tool = Cast<UMeshVertexPaintTool>(NewTool);
+	if (ensure(Tool && Tool->GetTarget()))
+	{
+		UE::Geometry::FGeometrySelection Selection;
+		bool bHaveSelection = UE::Geometry::GetCurrentGeometrySelectionForTarget(SceneState, Tool->GetTarget(), Selection);
+		if (bHaveSelection)
+		{
+			Tool->SetGeometrySelection(MoveTemp(Selection));
+		}
+	}
 }
 
 bool UMeshVertexPaintToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
@@ -194,6 +212,12 @@ void UMeshVertexPaintTool::Setup()
 	//Mesh->EnableVertexColors(FVector3f::One());
 	FAxisAlignedBox3d Bounds = Mesh->GetBounds(true);
 
+	FilterProperties = NewObject<UVertexPaintBrushFilterProperties>(this);
+	FilterProperties->RestoreProperties(this);
+	FilterProperties->WatchProperty(FilterProperties->MaterialMode, [this](EMeshVertexPaintMaterialMode) { UpdateVertexPaintMaterialMode(); });
+	FilterProperties->bToolHasSelection = GeometrySelection.IsSet();
+	SelectionTids.Reset();
+
 	TFuture<void> PrecomputeFuture = Async(VertexPaintToolAsyncExecTarget, [&]()
 	{
 		PrecomputeFilterData();
@@ -251,11 +275,6 @@ void UMeshVertexPaintTool::Setup()
 		[this](const FModelingToolsColorChannelFilter&) { OnChannelFilterModified(); });
 	BasicProperties->WatchProperty(BasicProperties->SecondaryActionType,
 		[this](EMeshVertexPaintSecondaryActionType NewType) { UpdateSecondaryBrushType(NewType); });
-
-	// initialize other properties
-	FilterProperties = NewObject<UVertexPaintBrushFilterProperties>(this);
-	FilterProperties->RestoreProperties(this);
-	FilterProperties->WatchProperty(FilterProperties->MaterialMode, [this](EMeshVertexPaintMaterialMode) { UpdateVertexPaintMaterialMode(); });
 
 	InitializeIndicator();
 
@@ -329,8 +348,24 @@ void UMeshVertexPaintTool::Setup()
 		MeshElementsDisplay->Settings->RestoreProperties(this, TEXT("MeshVertexPaintTool"));
 		AddToolPropertySource(MeshElementsDisplay->Settings);
 	}
-	MeshElementsDisplay->SetMeshAccessFunction([this](UMeshElementsVisualizer::ProcessDynamicMeshFunc ProcessFunc) {
-		ProcessFunc(*GetSculptMesh());
+	MeshElementsDisplay->SetMeshAccessFunction([this](UMeshElementsVisualizer::ProcessDynamicMeshFunc ProcessFunc) 
+	{
+		const UE::Geometry::FDynamicMesh3* const FullMesh = GetSculptMesh();
+		if (ShouldFilterTrianglesBySelection())
+		{
+			// Arguably there should be a way to add a filter to the visualizer, but we've done it this way elsewhere...
+			UE::Geometry::FDynamicSubmesh3 Submesh(FullMesh, SelectionTids.Array());
+			ProcessFunc(Submesh.GetSubmesh());
+		}
+		else
+		{
+			ProcessFunc(*FullMesh);
+		}
+	});
+	FilterProperties->WatchProperty(FilterProperties->bIsolateGeometrySelection, [this](bool)
+	{
+		DynamicMeshComponent->SetSecondaryBuffersVisibility(!ShouldFilterTrianglesBySelection());
+		MeshElementsDisplay->NotifyMeshChanged();
 	});
 
 	// initialize weightmap list in Utility actions
@@ -448,6 +483,11 @@ void UMeshVertexPaintTool::CommitResult(UBaseDynamicMeshComponent* Component, bo
 	GetToolManager()->EndUndoTransaction();
 }
 
+
+void UMeshVertexPaintTool::SetGeometrySelection(const UE::Geometry::FGeometrySelection& SelectionIn)
+{
+	GeometrySelection = SelectionIn;
+}
 
 void UMeshVertexPaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
 {
@@ -609,6 +649,10 @@ void UMeshVertexPaintTool::UpdateROI(const FSculptBrushStamp& BrushStamp)
 
 	TriangleROI.Reset();
 
+	// Theoretically we shouldn't need to do this filtering here since we already filter out
+	//  unselected triangles in ApplyVisibilityFilter if needed. But seems odd not to.
+	bool bShouldFilterTrianglesBySelection = ShouldFilterTrianglesBySelection();
+
 	// With Lazy Brush, GetBrushTriangleID() may not necessarily return a triangle that contains BrushPos,
 	// so in that case we will try to find the triangle containing BrushPos. Note that this may not
 	// be correct in some geometric cases...potentially we could check if the initial CenterTID 
@@ -617,7 +661,12 @@ void UMeshVertexPaintTool::UpdateROI(const FSculptBrushStamp& BrushStamp)
 	if (BrushProperties->Lazyness > 0)
 	{
 		double NearDistSqr;
-		CenterTID = AABBTree.FindNearestTriangle(BrushPos, NearDistSqr);
+		IMeshSpatial::FQueryOptions QueryOptions;
+		if (bShouldFilterTrianglesBySelection)
+		{
+			QueryOptions.TriangleFilterF = [this](int32 Tid) { return SelectionTids.Contains(Tid); };
+		}
+		CenterTID = AABBTree.FindNearestTriangle(BrushPos, NearDistSqr, QueryOptions);
 	}
 
 	if (Mesh->IsTriangle(CenterTID))
@@ -656,7 +705,10 @@ void UMeshVertexPaintTool::UpdateROI(const FSculptBrushStamp& BrushStamp)
 	{
 		Octree.RangeQuery(BrushBox,
 			[&](int TriIdx) {
-
+			if (bShouldFilterTrianglesBySelection && !SelectionTids.Contains(TriIdx))
+			{
+				return;
+			}
 			if ((Mesh->GetTriCentroid(TriIdx) - BrushPos).SquaredLength() < RadiusSqr)
 			{
 				TriangleROI.Add(TriIdx);
@@ -672,6 +724,10 @@ void UMeshVertexPaintTool::UpdateROI(const FSculptBrushStamp& BrushStamp)
 			FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, TriangleROI, &TempROIBuffer,
 				[&](int t1, int t2) 
 			{ 
+				if (bShouldFilterTrianglesBySelection && (!SelectionTids.Contains(t1) || !SelectionTids.Contains(t2)))
+				{
+					return false;
+				}
 				if ((Mesh->GetTriCentroid(t2) - BrushPos).SquaredLength() < RadiusSqr)
 				{
 					return CheckEdgeCriteria(t1, t2);
@@ -691,6 +747,10 @@ void UMeshVertexPaintTool::UpdateROI(const FSculptBrushStamp& BrushStamp)
 		FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, TriangleROI, &TempROIBuffer,
 														   [&](int t1, int t2)
 		{
+			if (bShouldFilterTrianglesBySelection && (!SelectionTids.Contains(t1) || !SelectionTids.Contains(t2)))
+			{
+				return false;
+			}
 			return CheckEdgeCriteria(t1, t2);
 		});
 	}
@@ -706,6 +766,10 @@ void UMeshVertexPaintTool::UpdateROI(const FSculptBrushStamp& BrushStamp)
 		FMeshConnectedComponents::GrowToConnectedTriangles(Mesh, StartROI, TriangleROI, &TempROIBuffer,
 			[&](int t1, int t2)
 		{
+			if (bShouldFilterTrianglesBySelection && (!SelectionTids.Contains(t1) || !SelectionTids.Contains(t2)))
+			{
+				return false;
+			}
 			return (FillGroups.Contains(ActiveGroupSet->GetGroup(t2)));
 		});
 	}
@@ -1034,7 +1098,8 @@ void UMeshVertexPaintTool::InitializeElementROIFromTriangleROI(const TArray<int3
 
 bool UMeshVertexPaintTool::HaveVisibilityFilter() const
 {
-	return FilterProperties->VisibilityFilter != EMeshVertexPaintVisibilityType::None;
+	return ShouldFilterTrianglesBySelection()
+		|| FilterProperties->VisibilityFilter != EMeshVertexPaintVisibilityType::None;
 }
 
 
@@ -1072,16 +1137,23 @@ void UMeshVertexPaintTool::ApplyVisibilityFilter(const TArray<int32>& Triangles,
 	const FDynamicMesh3* Mesh = GetSculptMesh();
 
 	int32 NumTriangles = Triangles.Num();
+	bool bShouldFilterUnselected = ShouldFilterTrianglesBySelection();
 
 	VisibilityFilterBuffer.SetNum(NumTriangles, EAllowShrinking::No);
 	ParallelFor(NumTriangles, [&](int32 idx)
 	{
 		VisibilityFilterBuffer[idx] = true;
+		if (bShouldFilterUnselected && !SelectionTids.Contains(idx))
+		{
+			VisibilityFilterBuffer[idx] = false;
+			return;
+		}
 		FVector3d Centroid = Mesh->GetTriCentroid(Triangles[idx]);
 		FVector3d FaceNormal = Mesh->GetTriNormal(Triangles[idx]);
 		if (FaceNormal.Dot((Centroid - LocalEyePosition)) > 0)
 		{
 			VisibilityFilterBuffer[idx] = false;
+			return;
 		}
 		if (FilterProperties->VisibilityFilter == EMeshVertexPaintVisibilityType::Unoccluded)
 		{
@@ -1112,8 +1184,13 @@ int32 UMeshVertexPaintTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
 		return IndexConstants::InvalidID;
 	}
 
+	bool bShouldFilterUnselected = ShouldFilterTrianglesBySelection();
 	if (GetBrushCanHitBackFaces())
 	{
+		if (bShouldFilterUnselected)
+		{
+			return Octree.FindNearestHitObject(LocalRay, [this](int32 Tid) { return SelectionTids.Contains(Tid); });
+		}
 		return Octree.FindNearestHitObject(LocalRay);
 	}
 	else
@@ -1124,7 +1201,11 @@ int32 UMeshVertexPaintTool::FindHitSculptMeshTriangle(const FRay3d& LocalRay)
 		GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(StateOut);
 		FVector3d LocalEyePosition(CurTargetTransform.InverseTransformPosition((FVector3d)StateOut.Position));
 		int HitTID = Octree.FindNearestHitObject(LocalRay,
-			[this, Mesh, &LocalEyePosition](int TriangleID) {
+			[this, Mesh, &LocalEyePosition, bShouldFilterUnselected](int TriangleID) {
+			if (bShouldFilterUnselected && !SelectionTids.Contains(TriangleID))
+			{
+				return false;
+			}
 			FVector3d Normal, Centroid;
 			double Area;
 			Mesh->GetTriInfo(TriangleID, Normal, Area, Centroid);
@@ -1210,7 +1291,9 @@ void UMeshVertexPaintTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* Rend
 	if (FilterProperties->bShowHitColor)
 	{
 		FRay3d LocalRay(LocalEyePosition, Normalized(HoverStamp.LocalFrame.Origin - LocalEyePosition));
-		int CursorHitTID = Octree.FindNearestHitObject(LocalRay);
+		int CursorHitTID = ShouldFilterTrianglesBySelection() ? 
+			Octree.FindNearestHitObject(LocalRay, [this](int32 Tid) {return SelectionTids.Contains(Tid); })
+			: Octree.FindNearestHitObject(LocalRay);
 		if (Mesh->IsTriangle(CursorHitTID))
 		{
 			FIntrRay3Triangle3d Intersection = TMeshQueries<FDynamicMesh3>::RayTriangleIntersection(*GetSculptMesh(), CursorHitTID, LocalRay);
@@ -1967,6 +2050,26 @@ void UMeshVertexPaintTool::PrecomputeFilterData()
 			NormalSeamEdges[eid] = Normals->IsSeamEdge(eid);
 		}
 	});
+
+	if (GeometrySelection.IsSet())
+	{
+		UE::Geometry::EnumerateSelectionTriangles(GeometrySelection.GetValue(), *Mesh,
+			[this, &Mesh](int32 TriangleID)
+			{
+				SelectionTids.Add(TriangleID);
+			});
+
+		DynamicMeshComponent->EnableSecondaryTriangleBuffers([this](const UE::Geometry::FDynamicMesh3*, int32 Tid)
+		{
+			return !SelectionTids.Contains(Tid);
+		});
+		DynamicMeshComponent->SetSecondaryBuffersVisibility(!ShouldFilterTrianglesBySelection());
+	}
+}
+
+bool UMeshVertexPaintTool::ShouldFilterTrianglesBySelection() const
+{
+	return FilterProperties->bIsolateGeometrySelection && !SelectionTids.IsEmpty();
 }
 
 

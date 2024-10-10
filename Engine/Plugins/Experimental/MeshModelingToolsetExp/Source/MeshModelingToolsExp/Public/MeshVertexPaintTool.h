@@ -11,6 +11,7 @@
 #include "PropertySets/PolygroupLayersProperties.h"
 #include "PropertySets/ColorChannelFilterPropertyType.h"
 #include "Mechanics/PolyLassoMarqueeMechanic.h"
+#include "Selections/GeometrySelection.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 
 #include "Sculpting/MeshSculptToolBase.h"
@@ -42,6 +43,7 @@ class MESHMODELINGTOOLSEXP_API UMeshVertexPaintToolBuilder : public UMeshSurface
 
 public:
 	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	virtual void InitializeNewTool(UMeshSurfacePointTool* NewTool, const FToolBuilderState& SceneState) const override;
 	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 
 protected:
@@ -236,6 +238,18 @@ public:
 	/** Control which triangles can be affected by the current operation based on visibility. Applied after all other filters. */
 	UPROPERTY(EditAnywhere, Category = Filters)
 	EMeshVertexPaintVisibilityType VisibilityFilter = EMeshVertexPaintVisibilityType::None;
+
+	/**
+	 * If the tool was started with a mesh element selection, this setting hides everything
+	 *  except that selection, to make painting it easier. Requires that a mesh element
+	 *  selection exist on tool start.
+	 */
+	UPROPERTY(EditAnywhere, Category = Filters, meta = (EditCondition = "bToolHasSelection", HideEditConditionToggle))
+	bool bIsolateGeometrySelection = false;
+
+	//~ For the tool to set, to enable/disable bIsolateGeometrySelection
+	UPROPERTY()
+	bool bToolHasSelection = false;
 
 	/** Number of vertices in a triangle the Lasso must hit to be counted as "inside" */
 	//UPROPERTY(EditAnywhere, Category = Filters, AdvancedDisplay, meta = (UIMin = 1, UIMax = 3, EditCondition = "CurrentSubToolType == EMeshVertexPaintInteractionType::PolyLasso"))
@@ -466,6 +480,8 @@ class MESHMODELINGTOOLSEXP_API UMeshVertexPaintTool : public UMeshSculptToolBase
 	GENERATED_BODY()
 
 public:
+	void SetGeometrySelection(const UE::Geometry::FGeometrySelection& SelectionIn);
+
 	virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
 	virtual void Setup() override;
@@ -690,6 +706,11 @@ protected:
 
 	// Currently using flow rate as 'brush strength', so disable temporal stamp spacing
 	virtual float GetStampTemporalFlowRate() const override { return 1.0f; }
+
+private:
+	TOptional<UE::Geometry::FGeometrySelection> GeometrySelection;
+	TSet<int32> SelectionTids;
+	bool ShouldFilterTrianglesBySelection() const;
 };
 
 
