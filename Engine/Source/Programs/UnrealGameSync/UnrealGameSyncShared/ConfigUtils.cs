@@ -2,7 +2,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Data;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
@@ -549,19 +548,35 @@ namespace UnrealGameSync
 			return uniqueIdToCategory;
 		}
 
-		public static IDictionary<string, Preset> GetPresets(ConfigFile? projectConfigFile)
+		public static IDictionary<string, Preset> GetPresets(ConfigFile? projectConfigFile, string projectIdentifier)
 		{
-			Dictionary<string, Preset> roles = new(StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, Preset> presetsDictionary = new(StringComparer.OrdinalIgnoreCase);
 
 			if (projectConfigFile == null)
 			{
-				return roles;
+				return presetsDictionary;
+			}
+			List<string> presetDefinitions = new List<string>();
+
+			presetDefinitions.AddRange(projectConfigFile.GetValues("Presets.Preset", []));
+
+			if (TryGetProjectSetting(projectConfigFile, projectIdentifier, "Preset", out string? projectPresets))
+			{
+				using StringReader sr = new StringReader(projectPresets);
+				while (sr.Peek() != -1)
+				{
+					string? line = sr.ReadLine();
+					if (String.IsNullOrWhiteSpace(line))
+					{
+						continue;
+					}
+					presetDefinitions.Add(line);
+				}
 			}
 
-			string[] lines = projectConfigFile.GetValues("Presets.Preset", []);
-			foreach (string line in lines)
+			foreach (string presetDefinition in presetDefinitions)
 			{
-				ConfigObject obj = new ConfigObject(line);
+				ConfigObject obj = new ConfigObject(presetDefinition);
 
 				Preset? preset = new Preset();
 
@@ -572,7 +587,7 @@ namespace UnrealGameSync
 				{
 					continue;
 				}
-					
+
 				IEnumerable<string> categories = obj.GetValue("Categories", String.Empty)
 					.Split(';')
 					.Select(x => x.Trim())
@@ -596,7 +611,7 @@ namespace UnrealGameSync
 					RoleCategory category = new();
 					if (Guid.TryParse(values[0], out Guid guid))
 					{
-						category.Id = guid;	
+						category.Id = guid;
 					}
 
 					if (Boolean.TryParse(values[1], out bool enabled))
@@ -622,17 +637,17 @@ namespace UnrealGameSync
 					preset.Views.Add(view);
 				}
 
-				if (roles.ContainsKey(preset.Name))
+				if (presetsDictionary.ContainsKey(preset.Name))
 				{
-					roles[preset.Name].Import(preset);
+					presetsDictionary[preset.Name].Import(preset);
 				}
 				else
 				{
-					roles.TryAdd(preset.Name, preset);	
+					presetsDictionary.TryAdd(preset.Name, preset);
 				}
 			}
 
-			return roles;
+			return presetsDictionary;
 		}
 
 		static IEnumerable<Guid> ParseGuids(IEnumerable<string> values)

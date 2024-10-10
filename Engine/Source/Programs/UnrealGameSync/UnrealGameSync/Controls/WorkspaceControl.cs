@@ -1833,7 +1833,7 @@ namespace UnrealGameSync
 
 		IDictionary<string, Preset> GetPresets()
 		{
-			return ConfigUtils.GetPresets(_perforceMonitor.LatestProjectConfigFile);
+			return ConfigUtils.GetPresets(_perforceMonitor.LatestProjectConfigFile, SelectedProjectIdentifier);
 		}
 
 		static List<string> GetProjectRoots(string inUProjectDirsPath)

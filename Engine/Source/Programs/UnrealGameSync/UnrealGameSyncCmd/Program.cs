@@ -534,12 +534,12 @@ namespace UnrealGameSyncCmd
 			return ConnectAsync(settings.ServerAndPort, settings.UserName, settings.ClientName, loggerFactory);
 		}
 
-		static string[] ReadSyncFilter(UserWorkspaceSettings workspaceSettings, GlobalSettingsFile userSettings, ConfigFile projectConfig)
+		static string[] ReadSyncFilter(UserWorkspaceSettings workspaceSettings, GlobalSettingsFile userSettings, ConfigFile projectConfig, string projectIdentifier)
 		{
 			Dictionary<Guid, WorkspaceSyncCategory> syncCategories = ConfigUtils.GetSyncCategories(projectConfig);
 
 			// check if any category is from the role
-			IDictionary<string, Preset> roles = ConfigUtils.GetPresets(projectConfig);
+			IDictionary<string, Preset> roles = ConfigUtils.GetPresets(projectConfig, projectIdentifier);
 			if (roles.TryGetValue(workspaceSettings.Preset, out Preset? role))
 			{
 				foreach (RoleCategory roleCategory in role.Categories.Values)
@@ -882,7 +882,7 @@ namespace UnrealGameSyncCmd
 				options |= WorkspaceUpdateContext.GetOptionsFromConfig(context.UserSettings.Global, settings);
 				options |= WorkspaceUpdateOptions.RemoveFilteredFiles;
 
-				string[] syncFilter = ReadSyncFilter(settings, context.UserSettings, projectConfig);
+				string[] syncFilter = ReadSyncFilter(settings, context.UserSettings, projectConfig, state.Current.ProjectIdentifier);
 
 				using WorkspaceLock? workspaceLock = CreateWorkspaceLock(settings.RootDir);
 				if (workspaceLock != null && !await workspaceLock.TryAcquireAsync())
@@ -1212,7 +1212,7 @@ namespace UnrealGameSyncCmd
 				FilterSettings globalFilter = context.UserSettings.Global.Filter;
 				FilterSettings workspaceFilter = workspaceSettings.Filter;
 
-				IDictionary<string, Preset> roles = ConfigUtils.GetPresets(projectConfig);
+				IDictionary<string, Preset> roles = ConfigUtils.GetPresets(projectConfig, workspaceState.Current.ProjectIdentifier);
 
 				roles.TryGetValue(workspaceSettings.Preset, out Preset? role);
 				
@@ -1289,7 +1289,7 @@ namespace UnrealGameSyncCmd
 					}
 				}
 
-				string[] filter = ReadSyncFilter(workspaceSettings, context.UserSettings, projectConfig);
+				string[] filter = ReadSyncFilter(workspaceSettings, context.UserSettings, projectConfig, workspaceState.Current.ProjectIdentifier);
 
 				logger.LogInformation("");
 				logger.LogInformation("Combined view:");
