@@ -159,7 +159,7 @@ namespace HordeServer.Ddc
 		/// <summary>
 		/// If the request is smaller then MemoryBufferSize we buffer it in memory rather then as a file
 		/// </summary>
-		public long MemoryBufferSize { get; set; } = int.MaxValue;
+		public long MemoryBufferSize { get; set; } = Int32.MaxValue;
 
 		/// <summary>
 		/// The default root to create temporary buffered files under, defaults to %TEMP% or /tmp

@@ -156,11 +156,11 @@ namespace AutomationTool.Tasks
 			else
 			{
 				string[] patterns = directoryStructure[level].Split(';');
-				foreach (var pattern in patterns)
+				foreach (string pattern in patterns)
 				{
-					string replacedPattern = string.Format(pattern, filter);
+					string replacedPattern = String.Format(pattern, filter);
 
-					foreach (var childDirectory in currentDirectory.GetDirectories(replacedPattern, SearchOption.TopDirectoryOnly))
+					foreach (DirectoryInfo childDirectory in currentDirectory.GetDirectories(replacedPattern, SearchOption.TopDirectoryOnly))
 					{
 						RecurseDirectory(expireTimeUtc, childDirectory, directoryStructure, level + 1, filter, existingBuilds, deleteIndividualFiles);
 					}
@@ -190,14 +190,14 @@ namespace AutomationTool.Tasks
 				throw new AutomationException("Platform does not specify the symbol server structure. Cannot age the symbol server.");
 			}
 
-			string filter = string.IsNullOrWhiteSpace(_parameters.Filter)
-				? string.Empty
+			string filter = String.IsNullOrWhiteSpace(_parameters.Filter)
+				? String.Empty
 				: _parameters.Filter.Trim();
 
 			// Eumerate the root directory of builds for buildversions to check against
 			// Folder names in the root directory should match the name of the .version files
 			HashSet<string> existingBuilds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-			if (!string.IsNullOrWhiteSpace(_parameters.BuildDir))
+			if (!String.IsNullOrWhiteSpace(_parameters.BuildDir))
 			{
 				DirectoryReference buildDir = new DirectoryReference(_parameters.BuildDir);
 				if (DirectoryReference.Exists(buildDir))

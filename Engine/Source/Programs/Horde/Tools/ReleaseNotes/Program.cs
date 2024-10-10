@@ -6,7 +6,6 @@ using EpicGames.Horde.Server;
 using EpicGames.Perforce;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace CreateReleaseNotes
@@ -66,7 +65,7 @@ namespace CreateReleaseNotes
 				}
 
 				logger.LogInformation("Current version: {Version}", info.ServerVersion);
-				minChange = int.Parse(match.Groups[1].Value) + 1;
+				minChange = Int32.Parse(match.Groups[1].Value) + 1;
 			}
 
 			logger.LogInformation("Finding changes after CL {MinChange}...", minChange);
@@ -130,14 +129,14 @@ namespace CreateReleaseNotes
 			}
 			lines.Add("");
 
-			string ReleaseNotesFile = $"//{perforceInfo.ClientName}/Engine/Source/Programs/Horde/Docs/ReleaseNotes.md";
-			await perforce.TryRevertAsync(-1, null, RevertOptions.None, ReleaseNotesFile);
-			await perforce.EditAsync(-1, null, EditOptions.None, ReleaseNotesFile);
+			string releaseNotesFile = $"//{perforceInfo.ClientName}/Engine/Source/Programs/Horde/Docs/ReleaseNotes.md";
+			await perforce.TryRevertAsync(-1, null, RevertOptions.None, releaseNotesFile);
+			await perforce.EditAsync(-1, null, EditOptions.None, releaseNotesFile);
 
-			WhereRecord? where = await perforce.WhereAsync(ReleaseNotesFile).FirstOrDefaultAsync();
+			WhereRecord? where = await perforce.WhereAsync(releaseNotesFile).FirstOrDefaultAsync();
 			if (where == null || String.IsNullOrEmpty(where.Path))
 			{
-				logger.LogError("Unable to get local path for file {File}", ReleaseNotesFile);
+				logger.LogError("Unable to get local path for file {File}", releaseNotesFile);
 				return 1;
 			}
 

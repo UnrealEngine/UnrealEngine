@@ -50,7 +50,7 @@ namespace HordeCommon.Rpc.Messages
 			set => ParentIdValue = value?.ToString() ?? String.Empty;
 		}
 
-		IReadOnlyDictionary<string, int>? IAgentLease.Resources => this.Resources;
+		IReadOnlyDictionary<string, int>? IAgentLease.Resources => Resources;
 
 		LeaseState IAgentLease.State => (LeaseState)State;
 	}

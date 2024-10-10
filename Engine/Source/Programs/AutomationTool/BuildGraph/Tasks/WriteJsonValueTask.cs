@@ -143,10 +143,10 @@ namespace AutomationTool.Tasks
 
 				string indexStr = key.Substring(minIdx + 1, (maxIdx - 1) - (minIdx + 1)).Trim();
 
-				int index = int.MaxValue;
+				int index = Int32.MaxValue;
 				if (indexStr.Length > 0)
 				{
-					index = int.Parse(indexStr);
+					index = Int32.Parse(indexStr);
 				}
 
 				JsonArray? array = prevValue as JsonArray;

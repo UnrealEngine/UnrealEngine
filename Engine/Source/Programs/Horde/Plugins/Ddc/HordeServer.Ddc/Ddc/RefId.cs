@@ -51,7 +51,7 @@ namespace HordeServer.Ddc
 
 		public bool Equals(RefId other)
 		{
-			return string.Equals(_text, other._text, StringComparison.Ordinal);
+			return String.Equals(_text, other._text, StringComparison.Ordinal);
 		}
 
 		public override bool Equals(object? obj)

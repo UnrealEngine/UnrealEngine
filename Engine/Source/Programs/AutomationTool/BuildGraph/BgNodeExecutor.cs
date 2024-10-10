@@ -316,7 +316,7 @@ namespace AutomationTool
 			{
 				return Enum.Parse(valueType, valueText);
 			}
-			else if (valueType == typeof(Boolean))
+			else if (valueType == typeof(bool))
 			{
 				return await BgCondition.EvaluateAsync(valueText, context);
 			}
@@ -399,7 +399,7 @@ namespace AutomationTool
 						while (idx + 1 < Node.Tasks.Count && executor.Add(_boundTasks[idx + 1]))
 						{
 							idx++;
-							_boundTasks[idx].GetTraceMetadata(scope.Span, string.Format("{0}.", 1 + idx - firstIdx));
+							_boundTasks[idx].GetTraceMetadata(scope.Span, String.Format("{0}.", 1 + idx - firstIdx));
 						}
 						try
 						{

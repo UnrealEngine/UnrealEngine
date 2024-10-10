@@ -285,7 +285,7 @@ namespace HordeServer.Agents.Pools
 			if (poolConfig.Color == PoolColor.Default)
 			{
 				// Get the desired color from the properties object on the pool config
-				if (poolConfig.Properties != null && poolConfig.Properties.TryGetValue("Color", out string? colorText) && uint.TryParse(colorText, out uint colorInt))
+				if (poolConfig.Properties != null && poolConfig.Properties.TryGetValue("Color", out string? colorText) && UInt32.TryParse(colorText, out uint colorInt))
 				{
 					return GetColorValue(colorInt / 600.0f, s_colorTable);
 				}

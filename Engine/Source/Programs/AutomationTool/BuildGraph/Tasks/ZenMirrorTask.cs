@@ -141,7 +141,7 @@ namespace AutomationTool.Tasks
 			{
 				throw new AutomationException("Missing project file - {0}", projectFile.FullName);
 			}
-			if (string.IsNullOrEmpty(_parameters.Platform))
+			if (String.IsNullOrEmpty(_parameters.Platform))
 			{
 				throw new AutomationException("Missing platform");
 			}

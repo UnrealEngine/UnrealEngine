@@ -345,8 +345,8 @@ namespace AutomationTool.Tasks
 		/// </summary>
 		public CsCompileOutput(FileSet binaries, FileSet references)
 		{
-			this.Binaries = binaries;
-			this.References = references;
+			Binaries = binaries;
+			References = references;
 		}
 
 		/// <summary>

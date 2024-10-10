@@ -128,7 +128,7 @@ namespace AutomationTool.Tasks
 		public override Task ExecuteAsync(JobContext job, HashSet<FileReference> buildProducts, Dictionary<string, HashSet<FileReference>> tagNameToFileSet)
 		{
 			SnapshotStorageType importMethod = SnapshotStorageType.Invalid;
-			if (!string.IsNullOrEmpty(_parameters.ImportType))
+			if (!String.IsNullOrEmpty(_parameters.ImportType))
 			{
 				importMethod = (SnapshotStorageType)Enum.Parse(typeof(SnapshotStorageType), _parameters.ImportType);
 			}
@@ -157,7 +157,7 @@ namespace AutomationTool.Tasks
 				string rootDir = _parameters.RootDir;
 				string engineDir = System.IO.Path.Combine(_parameters.RootDir, "Engine");
 				string projectDir = System.IO.Path.Combine(_parameters.RootDir, _projectFile.GetFileNameWithoutAnyExtensions());
-				string hostUrlArg = string.Format("--hosturl http://{0}:{1}", _parameters.HostName, _parameters.HostPort);
+				string hostUrlArg = String.Format("--hosturl http://{0}:{1}", _parameters.HostName, _parameters.HostPort);
 				StringBuilder oplogProjectCreateCommandline = new StringBuilder();
 				oplogProjectCreateCommandline.AppendFormat("project-create -p {0} --rootdir {1} --enginedir {2} --projectdir {3} --projectfile {4} {5}",
 					_parameters.ProjectName,
@@ -235,27 +235,27 @@ namespace AutomationTool.Tasks
 
 		private void ImportFromCloud(FileReference zenExe)
 		{
-			if (string.IsNullOrEmpty(_parameters.CloudURL))
+			if (String.IsNullOrEmpty(_parameters.CloudURL))
 			{
 				throw new AutomationException("Missing destination cloud host");
 			}
-			if (string.IsNullOrEmpty(_parameters.Namespace))
+			if (String.IsNullOrEmpty(_parameters.Namespace))
 			{
 				throw new AutomationException("Missing destination cloud namespace");
 			}
-			if (string.IsNullOrEmpty(_parameters.Key))
+			if (String.IsNullOrEmpty(_parameters.Key))
 			{
 				throw new AutomationException("Missing destination cloud storage key");
 			}
 
 			string bucketName = _parameters.Bucket;
 			string projectNameAsBucketName = _projectFile.GetFileNameWithoutAnyExtensions().ToLowerInvariant();
-			if (string.IsNullOrEmpty(bucketName))
+			if (String.IsNullOrEmpty(bucketName))
 			{
 				bucketName = projectNameAsBucketName;
 			}
 
-			string hostUrlArg = string.Format("--hosturl http://{0}:{1}", _parameters.HostName, _parameters.HostPort);
+			string hostUrlArg = String.Format("--hosturl http://{0}:{1}", _parameters.HostName, _parameters.HostPort);
 			StringBuilder oplogImportCommandline = new StringBuilder();
 			oplogImportCommandline.AppendFormat("oplog-import {0} --cloud {1} --namespace {2} --bucket {3}", hostUrlArg, _parameters.CloudURL, _parameters.Namespace, bucketName);
 			oplogImportCommandline.AppendFormat(" {0}", _parameters.Key);

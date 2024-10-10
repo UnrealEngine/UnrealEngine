@@ -129,7 +129,7 @@ namespace AutomationTool.Tasks
 				arguments.Add("--kubeconfig");
 				arguments.Add(_parameters.KubeConfig);
 			}
-			if (!string.IsNullOrEmpty(_parameters.Values))
+			if (!String.IsNullOrEmpty(_parameters.Values))
 			{
 				foreach (string value in SplitDelimitedList(_parameters.Values))
 				{

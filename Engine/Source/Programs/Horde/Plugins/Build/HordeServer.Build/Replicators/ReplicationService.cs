@@ -118,7 +118,7 @@ namespace HordeServer.Replicators
 			}
 
 			ResiliencePipeline pipeline = new ResiliencePipelineBuilder()
-				.AddRetry(new RetryStrategyOptions { MaxRetryAttempts = int.MaxValue, OnRetry = OnRetry })
+				.AddRetry(new RetryStrategyOptions { MaxRetryAttempts = Int32.MaxValue, OnRetry = OnRetry })
 				.Build();
 
 			await pipeline.ExecuteAsync(async ctx => await _replicator.RunAsync(replicatorId, buildConfig, streamConfig, replicatorConfig, ctx), cancellationToken);

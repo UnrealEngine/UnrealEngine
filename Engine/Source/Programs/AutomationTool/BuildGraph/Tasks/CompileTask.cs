@@ -255,7 +255,7 @@ namespace AutomationTool.Tasks
 		/// <param name="parameters">Parameters for this task</param>
 		public CompileTask(CompileTaskParameters parameters)
 		{
-			this.Parameters = parameters;
+			Parameters = parameters;
 		}
 
 		/// <summary>

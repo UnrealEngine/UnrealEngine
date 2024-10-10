@@ -100,7 +100,7 @@ namespace AutomationTool.Tasks
 
 			for (int numRetries = 0; numRetries < MaxNumRetries; numRetries++)
 			{
-				string commandLine = string.Format("notarytool submit \"{0}\" --keychain-profile \"{1}\" --wait --timeout \"{2}\"", dmg.FullName, _parameters.KeyChainID, timeoutInMilliseconds);
+				string commandLine = String.Format("notarytool submit \"{0}\" --keychain-profile \"{1}\" --wait --timeout \"{2}\"", dmg.FullName, _parameters.KeyChainID, timeoutInMilliseconds);
 				output = CommandUtils.RunAndLog("xcrun", commandLine, out exitCode);
 
 				if (exitCode == 0)
@@ -148,7 +148,7 @@ namespace AutomationTool.Tasks
 					{
 						// once we have a log file, print it out, staple, and we're done.
 						Logger.LogInformation("{Text}", GetRequestLogs(requestUuid));
-						string commandLine = string.Format("stapler staple {0}", dmg.FullName);
+						string commandLine = String.Format("stapler staple {0}", dmg.FullName);
 						output = CommandUtils.RunAndLog("xcrun", commandLine, out exitCode);
 						if (exitCode != 0)
 						{
@@ -179,7 +179,7 @@ namespace AutomationTool.Tasks
 		{
 			try
 			{
-				string logCommand = string.Format("notarytool log {0} --keychain-profile \"{1}\"", requestUuid, _parameters.KeyChainID);
+				string logCommand = String.Format("notarytool log {0} --keychain-profile \"{1}\"", requestUuid, _parameters.KeyChainID);
 				IProcessResult logResult = CommandUtils.Run("xcrun", logCommand);
 
 				string responseContent = null;
@@ -192,7 +192,7 @@ namespace AutomationTool.Tasks
 			}
 			catch (Exception ex)
 			{
-				throw new AutomationException(ex, string.Format("Couldn't complete the request, error: {0}", ex.Message));
+				throw new AutomationException(ex, String.Format("Couldn't complete the request, error: {0}", ex.Message));
 			}
 		}
 

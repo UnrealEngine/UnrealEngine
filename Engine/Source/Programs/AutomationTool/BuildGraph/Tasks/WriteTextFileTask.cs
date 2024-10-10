@@ -80,7 +80,7 @@ namespace AutomationTool.Tasks
 			// If any files or tagsets are provided, add them to the text output.
 			if (!String.IsNullOrEmpty(_parameters.Files))
 			{
-				if (!string.IsNullOrWhiteSpace(fileText))
+				if (!String.IsNullOrWhiteSpace(fileText))
 				{
 					fileText += Environment.NewLine;
 				}
@@ -88,7 +88,7 @@ namespace AutomationTool.Tasks
 				HashSet<FileReference> files = ResolveFilespec(Unreal.RootDirectory, _parameters.Files, tagNameToFileSet);
 				if (files.Any())
 				{
-					fileText += string.Join(Environment.NewLine, files.Select(f => f.FullName));
+					fileText += String.Join(Environment.NewLine, files.Select(f => f.FullName));
 				}
 			}
 
@@ -100,12 +100,12 @@ namespace AutomationTool.Tasks
 
 			if (_parameters.Append)
 			{
-				Logger.LogInformation("{Text}", string.Format("Appending text to file '{0}': {1}", _parameters.File, fileText));
+				Logger.LogInformation("{Text}", String.Format("Appending text to file '{0}': {1}", _parameters.File, fileText));
 				await FileReference.AppendAllTextAsync(_parameters.File, Environment.NewLine + fileText);
 			}
 			else
 			{
-				Logger.LogInformation("{Text}", string.Format("Writing text to file '{0}': {1}", _parameters.File, fileText));
+				Logger.LogInformation("{Text}", String.Format("Writing text to file '{0}': {1}", _parameters.File, fileText));
 				await FileReference.WriteAllTextAsync(_parameters.File, fileText);
 			}
 

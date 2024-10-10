@@ -36,8 +36,8 @@ namespace AutomationTool.Tasks
 
 			try
 			{
-				var fileBuildProducts = await File.ReadAllLinesAsync(_parameters.BuildProductsFile);
-				foreach (var buildProduct in fileBuildProducts)
+				string[] fileBuildProducts = await File.ReadAllLinesAsync(_parameters.BuildProductsFile);
+				foreach (string buildProduct in fileBuildProducts)
 				{
 					Logger.LogInformation("Adding file to build products: {BuildProduct}", buildProduct);
 					buildProducts.Add(new FileReference(buildProduct));

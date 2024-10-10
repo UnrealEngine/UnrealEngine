@@ -952,7 +952,7 @@ namespace AutomationTool
 					DirectoryReference sharedNodeDir = GetDirectoryForNode(_sharedDir, nodeName);
 					FileInfo[] zipFiles = manifest!.ZipFiles.Select(x => new FileInfo(FileReference.Combine(sharedNodeDir, x.Name).FullName)).ToArray();
 					string result = ParallelUnzipFiles(zipFiles, _rootDir);
-					if (!string.IsNullOrWhiteSpace(result))
+					if (!String.IsNullOrWhiteSpace(result))
 					{
 						string logPath = CommandUtils.CombinePaths(CmdEnv.LogFolder, $"Copy Manifest - {nodeName}.log");
 						Logger.LogInformation("Saving copy log to {LogPath}", logPath);
@@ -1070,7 +1070,7 @@ namespace AutomationTool
 				select new Thread((object? indexObject) =>
 				{
 					int index = (int)indexObject!;
-					FileReference zipFileName = FileReference.Combine(zipDir, string.Format("{0}{1}.zip", zipBaseName, zipInParallel ? "-" + index.ToString("00") : ""));
+					FileReference zipFileName = FileReference.Combine(zipDir, String.Format("{0}{1}.zip", zipBaseName, zipInParallel ? "-" + index.ToString("00") : ""));
 					// don't create the zip unless we have at least one file to add
 					FileReference? file;
 					if (filesToZip.TryDequeue(out file))
@@ -1108,7 +1108,7 @@ namespace AutomationTool
 
 			zipThreads.ForEach(thread => thread.Join());
 
-			if (zipFiles.Any() && !string.IsNullOrWhiteSpace(stagingDir?.FullName))
+			if (zipFiles.Any() && !String.IsNullOrWhiteSpace(stagingDir?.FullName))
 			{
 				try
 				{
@@ -1116,7 +1116,7 @@ namespace AutomationTool
 					string logPath = CommandUtils.CombinePaths(CmdEnv.LogFolder, $"Copy Files to Temp Storage.log");
 					Logger.LogInformation("Saving copy log to {LogPath}", logPath);
 					Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
-					File.WriteAllText(logPath, string.Join(Environment.NewLine, copyResult));
+					File.WriteAllText(logPath, String.Join(Environment.NewLine, copyResult));
 					Parallel.ForEach(zipFiles, (z) => z.Delete());
 					zipFiles = new ConcurrentBag<FileInfo>(zipFiles.Select(z => new FileInfo(CommandUtils.MakeRerootedFilePath(z.FullName, stagingDir.FullName, outputDir.FullName))));
 				}
@@ -1220,7 +1220,7 @@ namespace AutomationTool
 								string logPath = CommandUtils.CombinePaths(CmdEnv.LogFolder, $"Copy Manifest - {zipFile.Name}.log");
 								Logger.LogInformation("Saving copy log to {LogPath}", logPath);
 								Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
-								File.WriteAllText(logPath, string.Join(Environment.NewLine, copyResults));
+								File.WriteAllText(logPath, String.Join(Environment.NewLine, copyResults));
 								throw;
 							}
 
@@ -1240,7 +1240,7 @@ namespace AutomationTool
 					}
 				});
 
-			return string.Join(Environment.NewLine, copyResults);
+			return String.Join(Environment.NewLine, copyResults);
 		}
 
 		/// <summary>
@@ -1450,12 +1450,12 @@ namespace AutomationTool
 
 		static string GetRoboCopyExe()
 		{
-			var result = CommandUtils.CombinePaths(Environment.SystemDirectory, "robocopy.exe");
+			string result = CommandUtils.CombinePaths(Environment.SystemDirectory, "robocopy.exe");
 			if (!CommandUtils.FileExists(result))
 			{
 				// Use Regex.Replace so we can do a case-insensitive replacement of System32
-				var sysNativeDirectory = Regex.Replace(Environment.SystemDirectory, "System32", "Sysnative", RegexOptions.IgnoreCase);
-				var sysNativeExe = CommandUtils.CombinePaths(sysNativeDirectory, "robocopy.exe");
+				string sysNativeDirectory = Regex.Replace(Environment.SystemDirectory, "System32", "Sysnative", RegexOptions.IgnoreCase);
+				string sysNativeExe = CommandUtils.CombinePaths(sysNativeDirectory, "robocopy.exe");
 				if (CommandUtils.FileExists(sysNativeExe))
 				{
 					result = sysNativeExe;

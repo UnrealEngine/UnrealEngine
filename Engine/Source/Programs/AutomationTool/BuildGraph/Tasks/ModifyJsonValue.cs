@@ -64,11 +64,11 @@ namespace AutomationTool.Tasks
 				return;
 			}
 			HashSet<FileReference> files = ResolveFilespec(Unreal.RootDirectory, _parameters.Files, tagNameToFileSet);
-			foreach (var jsonFile in files.Select(f => f.FullName))
+			foreach (string jsonFile in files.Select(f => f.FullName))
 			{
-				var oldContents = await File.ReadAllTextAsync(jsonFile);
-				var paramObj = fastJSON.JSON.Instance.Parse(oldContents) as IDictionary<string, object>;
-				var currObj = paramObj;
+				string oldContents = await File.ReadAllTextAsync(jsonFile);
+				IDictionary<string, object> paramObj = fastJSON.JSON.Instance.Parse(oldContents) as IDictionary<string, object>;
+				IDictionary<string, object> currObj = paramObj;
 				for (int i = 0; i < keys.Length - 1; i++)
 				{
 					if (!currObj.TryGetValue(keys[i], out object nextNode))
@@ -80,7 +80,7 @@ namespace AutomationTool.Tasks
 
 				currObj[keys[keys.Length - 1]] = _parameters.NewValue;
 
-				var newContents = JsonSerializer.Serialize(paramObj, new JsonSerializerOptions { WriteIndented = true });
+				string newContents = JsonSerializer.Serialize(paramObj, new JsonSerializerOptions { WriteIndented = true });
 				await File.WriteAllTextAsync(jsonFile, newContents, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
 			}
 		}

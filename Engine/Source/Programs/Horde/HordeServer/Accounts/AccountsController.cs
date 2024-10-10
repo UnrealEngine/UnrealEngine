@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -124,7 +125,7 @@ namespace HordeServer.Accounts
 				{
 					return NotFound(accountId.Value);
 				}
-				if (request.NewPassword != null && !account.ValidatePassword(request.OldPassword ?? string.Empty))
+				if (request.NewPassword != null && !account.ValidatePassword(request.OldPassword ?? String.Empty))
 				{
 					return Unauthorized($"Invalid password for user");
 				}

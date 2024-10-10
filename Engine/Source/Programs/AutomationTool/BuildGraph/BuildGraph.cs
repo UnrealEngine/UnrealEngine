@@ -124,9 +124,9 @@ namespace AutomationTool
 		private ScriptTaskBinding(string name, Type taskClass, Type parametersClass, List<ScriptTaskParameterBinding> parameters)
 			: base(name, parameters.ConvertAll<BgScriptTaskParameter>(x => x))
 		{
-			this.TaskClass = taskClass;
-			this.ParametersClass = parametersClass;
-			this.NameToParameter = parameters.ToDictionary(x => x.Name, x => x);
+			TaskClass = taskClass;
+			ParametersClass = parametersClass;
+			NameToParameter = parameters.ToDictionary(x => x.Name, x => x);
 		}
 
 		static List<ScriptTaskParameterBinding> CreateParameters(Type parametersClass)
@@ -193,13 +193,13 @@ namespace AutomationTool
 		/// <param name="codeChange">Code changelist being built</param>
 		internal BgEnvironment(string? branch, int? change, int? codeChange)
 		{
-			this.Stream = branch ?? "Unknown";
-			this.Change = change ?? 0;
-			this.CodeChange = codeChange ?? 0;
-			this.IsBuildMachine = CommandUtils.IsBuildMachine;
+			Stream = branch ?? "Unknown";
+			Change = change ?? 0;
+			CodeChange = codeChange ?? 0;
+			IsBuildMachine = CommandUtils.IsBuildMachine;
 
 			ReadOnlyBuildVersion version = ReadOnlyBuildVersion.Current;
-			this.EngineVersion = (version.MajorVersion, version.MinorVersion, version.PatchVersion);
+			EngineVersion = (version.MajorVersion, version.MinorVersion, version.PatchVersion);
 		}
 	}
 
@@ -336,7 +336,7 @@ namespace AutomationTool
 			defaultProperties["DataDrivenPlatforms"] = String.Join(";", DataDrivenPlatformInfo.GetAllPlatformInfos().Keys);
 
 			// Look for overrides
-			if (!string.IsNullOrEmpty(branchOverride))
+			if (!String.IsNullOrEmpty(branchOverride))
 			{
 				Logger.LogInformation("Overriding default branch '{Branch}' with '{BranchOverride}'", defaultProperties["Branch"], branchOverride);
 				defaultProperties["Branch"] = branchOverride;
@@ -805,7 +805,7 @@ namespace AutomationTool
 				}
 				catch (ReflectionTypeLoadException ex)
 				{
-					Logger.LogWarning(ex, "Exception {Ex} while trying to get types from assembly {LoadedAssembly}. LoaderExceptions: {Arg2}", ex, loadedAssembly, string.Join("\n", ex.LoaderExceptions.Select(x => x?.Message)));
+					Logger.LogWarning(ex, "Exception {Ex} while trying to get types from assembly {LoadedAssembly}. LoaderExceptions: {Arg2}", ex, loadedAssembly, String.Join("\n", ex.LoaderExceptions.Select(x => x?.Message)));
 					continue;
 				}
 
@@ -841,7 +841,7 @@ namespace AutomationTool
 				}
 				catch (ReflectionTypeLoadException ex)
 				{
-					Logger.LogWarning(ex, "Exception {Ex} while trying to get types from assembly {LoadedAssembly}. LoaderExceptions: {Arg2}", ex, loadedAssembly, string.Join("\n", ex.LoaderExceptions.Select(x => x?.Message)));
+					Logger.LogWarning(ex, "Exception {Ex} while trying to get types from assembly {LoadedAssembly}. LoaderExceptions: {Arg2}", ex, loadedAssembly, String.Join("\n", ex.LoaderExceptions.Select(x => x?.Message)));
 					continue;
 				}
 
@@ -1158,7 +1158,7 @@ namespace AutomationTool
 						.ToList();
 					if (previousNodeNames.Count > 0)
 					{
-						message += $" (previous {(previousNodeNames.Count == 1 ? "step" : "steps")}: {string.Join(" + ", previousNodeNames)})";
+						message += $" (previous {(previousNodeNames.Count == 1 ? "step" : "steps")}: {String.Join(" + ", previousNodeNames)})";
 					}
 
 					modifiedFiles.Add(file.RelativePath, message);
