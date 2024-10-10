@@ -188,6 +188,11 @@ public:
 
 	NIAGARA_API void BuildRegisterTable();
 
+#if NIAGARA_MEMORY_TRACKING
+	int32 GetAllocationSizeBytes() const { return AllocationSizeBytes; }
+#endif
+
+
 private:
 	NIAGARA_API FORCEINLINE void CheckUsage(bool bReadOnly)const;
 
@@ -355,8 +360,8 @@ public:
 	const FNiagaraDataSetCompiledData& GetCompiledData() const { check(CompiledData.Get() != nullptr); return *CompiledData.Get(); }
 
 	int NumSpawnedIDs;
-private:
 
+private:
 	NIAGARA_API void Reset();
 
 	NIAGARA_API void ResetBuffersInternal();

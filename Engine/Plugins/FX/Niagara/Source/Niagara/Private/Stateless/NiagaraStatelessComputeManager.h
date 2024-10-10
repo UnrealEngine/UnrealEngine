@@ -63,8 +63,6 @@ private:
 	void OnPostPostRender(FRDGBuilder& GraphBuilder);
 
 private:
-	FNiagaraRendererLayout								SpriteStatelessLayout;
-
 	TMap<uintptr_t, TUniquePtr<FStatelessDataCache>>	UsedData;
 	TArray<TUniquePtr<FStatelessDataCache>>				FreeData;
 	TArray<uint32>										CountsToRelease;
