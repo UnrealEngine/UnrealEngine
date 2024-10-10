@@ -788,6 +788,13 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshFromSkeletalMe
 		Converter.bVIDsFromNonManifoldMeshDescriptionAttr = true;
 		
 		Converter.Convert(SourceMesh, NewMesh, AssetOptions.bRequestTangents);
+
+		// Notify of unused vertices
+		if (NewMesh.HasUnusedVertices())
+		{
+			static const FText UnusedVerticesMsg = LOCTEXT("CopyMeshFromSkeletalMesh_UnusedVertices", "CopyMeshFromSkeletalMesh: ToDynamicMesh has unused vertices (not referenced by any triangle)");
+			AppendWarning(Debug, EGeometryScriptErrorType::UnknownError, UnusedVerticesMsg);	
+		}
 	
 		ToDynamicMesh->SetMesh(MoveTemp(NewMesh));
 	
