@@ -64,6 +64,10 @@ struct FSubsterateDebugClosure
 	float FuzzRoughness;
 
 	float GlintValue;
+	float GlintUVDDXx;
+	float GlintUVDDXy;
+	float GlintUVDDYx;
+	float GlintUVDDYy;
 
 	int SpecProfileID;
 	int SpecProfileParameterization;
@@ -94,6 +98,8 @@ struct FSubstratePixelDebugData
 	int MemorySlotC;
 	int MemorySSSData;
 	int MemoryTotal;
+
+	int GPUFrameNumber;
 };
 
 #ifndef __cplusplus
@@ -218,6 +224,10 @@ void SerializeSubstratePixelDebugData(FSubstratePixelDebugDataSerializer& S, FSu
 		S.Serialize(D.Closures[i].FuzzRoughness);
 
 		S.Serialize(D.Closures[i].GlintValue);
+		S.Serialize(D.Closures[i].GlintUVDDXx);
+		S.Serialize(D.Closures[i].GlintUVDDXy);
+		S.Serialize(D.Closures[i].GlintUVDDYx);
+		S.Serialize(D.Closures[i].GlintUVDDYy);
 
 		S.Serialize(D.Closures[i].SpecProfileID);
 		S.Serialize(D.Closures[i].SpecProfileParameterization);
@@ -230,14 +240,15 @@ void SerializeSubstratePixelDebugData(FSubstratePixelDebugDataSerializer& S, FSu
 	S.Serialize(D.MemorySSSData);
 	S.Serialize(D.MemoryTotal);
 
+	S.Serialize(D.GPUFrameNumber);
 }
 
 #ifndef __cplusplus
 
 #if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
-FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCoord)
+FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCoord, uint GPUFrameNumber)
 #else
-FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCoord, FSubstrateRaytracingPayload Payload)
+FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCoord, FSubstrateRaytracingPayload Payload, uint GPUFrameNumber)
 #endif
 {
 	FSubstratePixelDebugData Data = (FSubstratePixelDebugData)0;
@@ -441,6 +452,10 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 			if (BSDF_GETHASGLINT(BSDF))
 			{
 				Data.Closures[i].GlintValue = SLAB_GLINT_VALUE(BSDF);
+				Data.Closures[i].GlintUVDDXx = SLAB_GLINT_UVDDX(BSDF).x;
+				Data.Closures[i].GlintUVDDXy = SLAB_GLINT_UVDDX(BSDF).y;
+				Data.Closures[i].GlintUVDDYx = SLAB_GLINT_UVDDY(BSDF).x;
+				Data.Closures[i].GlintUVDDYy = SLAB_GLINT_UVDDY(BSDF).y;
 			}
 			else
 			{
@@ -567,20 +582,22 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 		Data.MemoryTotal = TotalSize;
 	}
 
+	Data.GPUFrameNumber = asint(GPUFrameNumber);
+
 	return Data;
 }
 
 #if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
-void SerializeSubstratePixelDebugDataEntry(uint2 InCoord)
+void SerializeSubstratePixelDebugDataEntry(uint2 InCoord, uint GPUFrameNumber)
 #else
-void SerializeSubstratePixelDebugDataEntry(uint2 InCoord, FSubstrateRaytracingPayload Payload)
+void SerializeSubstratePixelDebugDataEntry(uint2 InCoord, FSubstrateRaytracingPayload Payload, uint GPUFrameNumber)
 #endif
 {
 	// Convert Substrate GBuffer into the CPU/GPU common data to serialize.
 #if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
-	FSubstratePixelDebugData Data = ConvertToSerializableSubstratePixelDebugData(InCoord);
+	FSubstratePixelDebugData Data = ConvertToSerializableSubstratePixelDebugData(InCoord, GPUFrameNumber);
 #else
-	FSubstratePixelDebugData Data = ConvertToSerializableSubstratePixelDebugData(InCoord, Payload);
+	FSubstratePixelDebugData Data = ConvertToSerializableSubstratePixelDebugData(InCoord, Payload, GPUFrameNumber);
 #endif
 	
 	// And serialise it.

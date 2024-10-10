@@ -410,6 +410,12 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 					TextItemsBatch.Push(FCanvasTextItem(FVector2D(X, Y), FText::FromString(*String), GetStatsFont(), Color));
 					ExpendBatchBounds(X, Y);
 				};
+				auto PrintUI = [&](float X, float Y, uint32 Value, FLinearColor Color = FLinearColor::White)
+				{
+					FString String = FString::Printf(TEXT("%u"), Value);
+					TextItemsBatch.Push(FCanvasTextItem(FVector2D(X, Y), FText::FromString(*String), GetStatsFont(), Color));
+					ExpendBatchBounds(X, Y);
+				};
 				auto PrintFSmall = [&](float X, float Y, float Value, FLinearColor Color = FLinearColor::White)
 				{
 					FString String = FString::Printf(TEXT("%1.3f"), Value);
@@ -450,6 +456,11 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 					PrintFAdapt(X + 0.0f, Y, R, CompR);
 					PrintFAdapt(X + 50.0f, Y, G, CompG);
 					PrintFAdapt(X + 100.0f, Y, B, CompB);
+				};
+				auto PrintF2DAdapt = [&](float X, float Y, float R, float G)
+				{
+					PrintFAdapt(X + 0.0f, Y, R, CompR);
+					PrintFAdapt(X + 50.0f, Y, G, CompG);
 				};
 				auto PrintFBool = [&](float X, float Y, float Value)
 				{
@@ -732,8 +743,17 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 
 						if (Data.Closures[i].GlintValue < 1.0f)
 						{
-							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Glint Density"), Orange);
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Glints"), Orange);
+							NewLine();
+
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Density"), Orange);
 							PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].GlintValue);
+							NewLine();
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - UV DDX"), Orange);
+							PrintF2DAdapt(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].GlintUVDDXx, Data.Closures[i].GlintUVDDXy);
+							NewLine();
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - UV DDY"), Orange);
+							PrintF2DAdapt(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].GlintUVDDYx, Data.Closures[i].GlintUVDDYy);
 							NewLine();
 						}
 
@@ -893,9 +913,19 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 					PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Total"), Orange);
 					PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemoryTotal);
 					NewLine();
+					NewLine();
 
 					DispatchBatch();
 				}
+
+				BeginBatch();
+				PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("GPUFrameNumber"), FLinearColor::White);
+				PrintUI(DrawPosX + 150, DrawPosY, *(uint32*)(&Data.GPUFrameNumber));
+				NewLine();
+				PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("CPUFrameNumber"), FLinearColor::White);
+				PrintUI(DrawPosX + 150, DrawPosY, View.CachedViewUniformShaderParameters->FrameNumber);
+				NewLine();
+				DispatchBatch();
 			});
 		////////////////////////////////////////////////////////////////////////////////////////////////////
 

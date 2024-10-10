@@ -69,7 +69,7 @@ void MaterialPrintInfoCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	SubstratePrintMaterialProperties(Context, PixelPos, WorldPosition, V, 7);
 
 	// Serialise out to buffer for print.
-	SerializeSubstratePixelDebugDataEntry(PixelPos);
+	SerializeSubstratePixelDebugDataEntry(PixelPos, PrimaryView.FrameNumber);
 
 	// Print pixel footprint
 	const float3 WorldPositionX = GetWorldPositionFromPixelPos(PixelPos + uint2(1, 0));
