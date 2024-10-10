@@ -313,4 +313,41 @@ public:
 	 * @return a locator which uses the cursor position to discover appropriate elements
 	 */
 	static TSharedRef<IElementLocator, ESPMode::ThreadSafe> Cursor();
+	
+	class AUTOMATIONDRIVER_API TextFilter
+	{
+	public:
+
+		/**
+		 * Creates a new element locator that limits the elements discovered by the root locator provided to the function
+		 * to those containing the specified text substring.
+		 *
+		 * @param RootLocator - The reference to the element locator where the search will be started from
+		 * @param Value - The text of the element to find
+		 * @param SearchCase - Indicates whether the search is case sensitive or not ( defaults to ESearchCase::IgnoreCase )
+		 * @param SearchDir - Indicates whether the search starts at the beginning or at the end ( defaults to ESearchDir::FromStart )
+		 * @return a locator which uses the specified root locator and a text string to discover appropriate elements
+		 */
+		static TSharedRef<IElementLocator, ESPMode::ThreadSafe> Contains(
+			const FElementLocatorRef& RootLocator,
+			const FString& Value,
+			ESearchCase::Type SearchCase = ESearchCase::IgnoreCase,
+			ESearchDir::Type SearchDir = ESearchDir::FromStart
+		);
+
+		/**
+		 * Creates a new element locator that limits the elements discovered by the root locator provided to the function
+		 * to those containing the specified text.
+		 *
+		 * @param RootLocator - The reference to the element locator where the search will be started from
+		 * @param Value - The text of the element to find
+		 * @param SearchCase - Indicates whether the search is case sensitive or not ( defaults to ESearchCase::CaseSensitive )
+		 * @return a locator which uses the specified root locator and a text string to discover appropriate elements
+		 */
+		static TSharedRef<IElementLocator, ESPMode::ThreadSafe> Equals(
+			const FElementLocatorRef& RootLocator,
+			const FString& Value,
+			ESearchCase::Type SearchCase = ESearchCase::CaseSensitive
+		);
+	};
 };

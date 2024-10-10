@@ -3,8 +3,10 @@
 #include "LocateBy.h"
 #include "Locators/SlateWidgetLocatorByDelegate.h"
 #include "Locators/SlateWidgetLocatorByPath.h"
+#include "Locators/WidgetLocatorByFilter.h"
 #include "AutomationDriverTypeDefs.h"
 #include "Framework/Application/SlateApplication.h"
+#include "IApplicationElement.h"
 
 TSharedRef<IElementLocator, ESPMode::ThreadSafe> By::Delegate(const FLocateSlateWidgetElementDelegate& Value)
 {
@@ -118,4 +120,35 @@ TSharedRef<IElementLocator, ESPMode::ThreadSafe> By::Cursor()
 			OutWidgetPaths.Add(WidgetPath);
 		}
 	});
+}
+
+TSharedRef<IElementLocator, ESPMode::ThreadSafe> By::TextFilter::Contains(
+	const FElementLocatorRef& RootLocator,
+	const FString& Value,
+	ESearchCase::Type SearchCase,
+	ESearchDir::Type SearchDir)
+{
+	return FWidgetLocatorByFilterFactory::Create(
+		TEXT("[By::TextFilter::Contains] ") + Value,
+		RootLocator,
+		[Value, SearchCase, SearchDir](const TSharedRef<IApplicationElement>& Element)
+		{
+			return Element->GetText().ToString().Contains(Value, SearchCase, SearchDir);
+		}
+	);
+}
+
+TSharedRef<IElementLocator, ESPMode::ThreadSafe> By::TextFilter::Equals(
+	const FElementLocatorRef& RootLocator,
+	const FString& Value,
+	ESearchCase::Type SearchCase)
+{
+	return FWidgetLocatorByFilterFactory::Create(
+		TEXT("[By::TextFilter::Equals] ") + Value,
+		RootLocator,
+		[Value, SearchCase](const TSharedRef<IApplicationElement>& Element)
+		{
+			return Element->GetText().ToString().Equals(Value, SearchCase);
+		}
+	);
 }
