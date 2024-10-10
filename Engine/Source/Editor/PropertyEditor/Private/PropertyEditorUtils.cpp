@@ -159,54 +159,77 @@ namespace PropertyEditorUtils
 			const FString GetAllowedClassesFunctionName = MetadataProperty.GetOwnerProperty()->GetMetaData("GetAllowedClasses");
 			if (!GetAllowedClassesFunctionName.IsEmpty())
 			{
-				for (UObject* Object : ObjectList)
+				auto GetAllowedClasses = [&bMergeAllowedClasses, &AllowedClasses, &bExactClass, &DisallowedClasses, ObjectClass](UObject* InObject, const UFunction* InGetAllowedClassesFunction)-> bool
 				{
-					const UFunction* GetAllowedClassesFunction = Object ? Object->FindFunction(*GetAllowedClassesFunctionName) : nullptr;
-					if (GetAllowedClassesFunction)
+					DECLARE_DELEGATE_RetVal(TArray<UClass*>, FGetAllowedClasses);
+					if (!bMergeAllowedClasses)
 					{
-						DECLARE_DELEGATE_RetVal(TArray<UClass*>, FGetAllowedClasses);
-						if (!bMergeAllowedClasses)
+						AllowedClasses.Append(FGetAllowedClasses::CreateUFunction(InObject, InGetAllowedClassesFunction->GetFName()).Execute());
+						if (AllowedClasses.IsEmpty())
 						{
-							AllowedClasses.Append(FGetAllowedClasses::CreateUFunction(Object, GetAllowedClassesFunction->GetFName()).Execute());
-							if (AllowedClasses.IsEmpty())
-							{
-								// No allowed class means all classes are valid
-								continue;
-							}
-							bMergeAllowedClasses = true;
+							// No allowed class means all classes are valid
+							return true;
 						}
-						else
+						bMergeAllowedClasses = true;
+					}
+					else
+					{
+						TArray<UClass*> MergedClasses = FGetAllowedClasses::CreateUFunction(InObject, InGetAllowedClassesFunction->GetFName()).Execute();
+						if (MergedClasses.IsEmpty())
 						{
-							TArray<UClass*> MergedClasses = FGetAllowedClasses::CreateUFunction(Object, GetAllowedClassesFunction->GetFName()).Execute();
-							if (MergedClasses.IsEmpty())
+							// No allowed class means all classes are valid
+							return true;
+						}
+
+						TArray<const UClass*> CurrentAllowedClassFilters = MoveTemp(AllowedClasses);
+						ensure(AllowedClasses.IsEmpty());
+						for (const UClass* MergedClass : MergedClasses)
+						{
+							// Keep classes that match both allow list
+							for (const UClass* CurrentClass : CurrentAllowedClassFilters)
 							{
-								// No allowed class means all classes are valid
-								continue;
-							}
-							
-							TArray<const UClass*> CurrentAllowedClassFilters = MoveTemp(AllowedClasses);
-							ensure(AllowedClasses.IsEmpty());
-							for (const UClass* MergedClass : MergedClasses)
-							{
-								// Keep classes that match both allow list
-								for (const UClass* CurrentClass : CurrentAllowedClassFilters)
+								if (CurrentClass == MergedClass || (!bExactClass && CurrentClass->IsChildOf(MergedClass)))
 								{
-									if (CurrentClass == MergedClass || (!bExactClass && CurrentClass->IsChildOf(MergedClass)))
-									{
-										AllowedClasses.Add(CurrentClass);
-										break;
-									}
-									if (!bExactClass && MergedClass->IsChildOf(CurrentClass))
-									{
-										AllowedClasses.Add(MergedClass);
-										break;
-									}
+									AllowedClasses.Add(CurrentClass);
+									break;
+								}
+								if (!bExactClass && MergedClass->IsChildOf(CurrentClass))
+								{
+									AllowedClasses.Add(MergedClass);
+									break;
 								}
 							}
-							if (AllowedClasses.IsEmpty())
+						}
+						if (AllowedClasses.IsEmpty())
+						{
+							// An empty AllowedClasses array means that everything is allowed: in this case, forbid UObject
+							DisallowedClasses.Add(ObjectClass);
+							return false;
+						}
+					}
+					return true;
+				};
+
+				// First look for a library function assuming fully qualified path, e.g. /Script/ModuleName.ClassName:FunctionName
+				if(GetAllowedClassesFunctionName.Contains(TEXT(".")))
+				{
+					const UFunction* GetAllowedClassesFunction = FindObject<UFunction>(nullptr, *GetAllowedClassesFunctionName, true);
+					if (ensureMsgf(GetAllowedClassesFunction && GetAllowedClassesFunction->HasAnyFunctionFlags(EFunctionFlags::FUNC_Static), TEXT("Invalid GetAllowedClasses: %s"), *GetAllowedClassesFunctionName))
+					{
+						UObject* GetAllowedClassesCDO = GetAllowedClassesFunction->GetOwnerClass()->GetDefaultObject();
+						GetAllowedClasses(GetAllowedClassesCDO, GetAllowedClassesFunction);
+					}
+				}
+				else
+				{
+					// Otherwise interrogate the object list
+					for (UObject* Object : ObjectList)
+					{
+						const UFunction* GetAllowedClassesFunction = Object ? Object->FindFunction(*GetAllowedClassesFunctionName) : nullptr;
+						if (GetAllowedClassesFunction)
+						{
+							if(!GetAllowedClasses(Object, GetAllowedClassesFunction))
 							{
-								// An empty AllowedClasses array means that everything is allowed: in this case, forbid UObject
-								DisallowedClasses.Add(ObjectClass);
 								return;
 							}
 						}

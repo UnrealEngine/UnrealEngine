@@ -4295,30 +4295,53 @@ FPropertyAccess::Result FPropertyHandleObject::SetValueFromFormattedString(const
 				const FString& GetAllowedClassesFunctionName = NodeProperty->GetMetaData("GetAllowedClasses");
 				if (!GetAllowedClassesFunctionName.IsEmpty() && NodeProperty->GetOwnerUObject())
 				{
-					TArray<UObject*> OuterObjects;
-					GetOuterObjects(OuterObjects);
-					for (UObject* Object : OuterObjects)
+					auto GetAllowedClasses = [&QualifiedObject, &QualifiedClass, &bSupportedObject](UObject* InObject, const UFunction* InGetAllowedClassesFunction) -> bool
 					{
-						const UFunction* GetAllowedClassesFunction = Object->FindFunction(*GetAllowedClassesFunctionName);
-						if (GetAllowedClassesFunction)
+						DECLARE_DELEGATE_RetVal(TArray<UClass*>, FGetAllowedClasses);
+						TArray<UClass*> AllowedClasses = FGetAllowedClasses::CreateUFunction(InObject, InGetAllowedClassesFunction->GetFName()).Execute();
+						if (AllowedClasses.Num() > 0)
 						{
-							DECLARE_DELEGATE_RetVal(TArray<UClass*>, FGetAllowedClasses);
-							TArray<UClass*> AllowedClasses = FGetAllowedClasses::CreateUFunction(Object, GetAllowedClassesFunction->GetFName()).Execute();
-							if (AllowedClasses.Num() > 0)
+							bSupportedObject = false;
+							for (const UClass* AllowedClass : AllowedClasses)
 							{
-								bSupportedObject = false;
-								for (const UClass* AllowedClass : AllowedClasses)
+								const bool bIsInterface = AllowedClass && AllowedClass->HasAnyClassFlags(CLASS_Interface);
+			
+								// Check if the object is an allowed class type this property supports
+								if ((AllowedClass && QualifiedClass->IsChildOf(AllowedClass)) || (bIsInterface && QualifiedObject->GetClass()->ImplementsInterface(AllowedClass)))
 								{
-									const bool bIsInterface = AllowedClass && AllowedClass->HasAnyClassFlags(CLASS_Interface);
-				
-									// Check if the object is an allowed class type this property supports
-									if ((AllowedClass && QualifiedClass->IsChildOf(AllowedClass)) || (bIsInterface && QualifiedObject->GetClass()->ImplementsInterface(AllowedClass)))
-									{
-										bSupportedObject = true;
-										break;
-									}
+									bSupportedObject = true;
+									break;
 								}
-								if (!bSupportedObject)
+							}
+							if (!bSupportedObject)
+							{
+								return false;
+							}
+						}
+
+						return true;
+					};
+
+					// First look for a library function assuming fully qualified path, e.g. /Script/ModuleName.ClassName:FunctionName
+					const UFunction* LibraryFunction = FindObject<UFunction>(nullptr, *GetAllowedClassesFunctionName);
+					if(LibraryFunction)
+					{
+						if(UObject* CDO = LibraryFunction->GetOwnerClass()->GetDefaultObject())
+						{
+							GetAllowedClasses(CDO, LibraryFunction);
+						}
+					}
+					else
+					{
+						// Otherwise interrogate the object list
+						TArray<UObject*> OuterObjects;
+						GetOuterObjects(OuterObjects);
+						for (UObject* Object : OuterObjects)
+						{
+							const UFunction* GetAllowedClassesFunction = Object->FindFunction(*GetAllowedClassesFunctionName);
+							if (GetAllowedClassesFunction)
+							{
+								if(!GetAllowedClasses(Object, GetAllowedClassesFunction))
 								{
 									break;
 								}
