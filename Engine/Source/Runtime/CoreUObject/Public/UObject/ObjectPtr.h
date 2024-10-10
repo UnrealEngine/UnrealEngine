@@ -823,6 +823,11 @@ namespace ObjectPtr_Private
 			return ObjectPtr;
 		}
 
+		const TObjectPtr<T>& GetAccessTrackedObjectPtr() const
+		{
+			return ObjectPtr;
+		}
+
 		operator T*() const
 		{
 			return Get();

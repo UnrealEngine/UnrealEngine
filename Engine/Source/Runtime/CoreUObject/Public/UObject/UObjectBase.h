@@ -183,7 +183,11 @@ public:
 	/** Returns the UObject this object resides in */
 	FORCEINLINE UObject* GetOuter() const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return ObjectPtr_Private::Friend::NoAccessTrackingGetNoResolve(OuterPrivate.GetAccessTrackedObjectPtr());
+#else
 		return OuterPrivate;
+#endif
 	}
 
 	/** Returns the logical name of this object */
