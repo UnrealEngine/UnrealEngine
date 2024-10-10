@@ -124,12 +124,25 @@ namespace HordeServer.Storage
 			{
 				return NotFound(namespaceId);
 			}
-			if (!Authorize(namespaceId, StorageAclAction.WriteBlobs) && !HasPathClaim(User, HordeClaimTypes.WriteNamespace, namespaceId, request.Prefix ?? String.Empty))
+			if (!Authorize(namespaceId, StorageAclAction.WriteBlobs) && !HasPathClaim(User, HordeClaimTypes.WriteNamespace, namespaceId, GetPathFromLocator(locator)))
 			{
 				return Forbid(StorageAclAction.WriteBlobs, namespaceId);
 			}
 
 			return await WriteBlobAsync(storageBackend, locator, request, cancellationToken);
+		}
+
+		static string GetPathFromLocator(BlobLocator locator)
+		{
+			int lastIdx = locator.Path.LastIndexOf('/');
+			if (lastIdx == -1)
+			{
+				return String.Empty;
+			}
+			else
+			{
+				return locator.Path.Substring(0, lastIdx).ToString();
+			}
 		}
 
 		/// <summary>
