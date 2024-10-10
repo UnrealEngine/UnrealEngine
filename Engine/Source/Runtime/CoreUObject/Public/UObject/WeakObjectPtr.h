@@ -289,6 +289,7 @@ private:
 	
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	COREUOBJECT_API FUObjectItem* TryResolveRemoteObject() const;
+	COREUOBJECT_API bool CanBeResolved() const;
 #endif
 
 	/**  
@@ -339,7 +340,8 @@ private:
 
 		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
 		bool bResolved = false;
-		if (!ObjectItem)
+		// if an existing object is marked as Remote it needs to be resolved before its ObjectItem is returned
+		if (!ObjectItem || ObjectItem->HasAnyFlags(EInternalObjectFlags::Remote))
 		{
 			ObjectItem = TryResolveRemoteObject();
 			if (!ObjectItem)
@@ -387,6 +389,36 @@ private:
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** 
+	* Private (inlined) version for internal use only. Remote object version of IsValid does not try to resolve remote objects. 
+	* WeakObjectPtr is considered valid if it points to an existing local object or to a remote object.
+	*/
+	FORCEINLINE_DEBUGGABLE bool Internal_IsValid(bool bEvenIfGarbage, bool bThreadsafeTest) const
+	{
+		using namespace UE::Core::Private;
+
+		if (IsExplicitlyNull())
+		{
+			return false;
+		}
+		if (ObjectIndex < 0)
+		{
+			return false;
+		}
+
+		FUObjectItem* ObjectItem = GUObjectArray.IndexToObject(ObjectIndex);
+		if (!ObjectItem || !SerialNumbersMatch(ObjectItem))
+		{
+			return CanBeResolved();
+		}
+		else if (bThreadsafeTest)
+		{
+			return true;
+		}
+		return GUObjectArray.IsValid(ObjectItem, bEvenIfGarbage);
+	}
+#else
 	/** Private (inlined) version for internal use only. */
 	FORCEINLINE_DEBUGGABLE bool Internal_IsValid(bool bEvenIfGarbage, bool bThreadsafeTest) const
 	{
@@ -400,6 +432,7 @@ private:
 			return (ObjectItem != nullptr) && GUObjectArray.IsValid(ObjectItem, bEvenIfGarbage);
 		}
 	}
+#endif
 
 	/** Private (inlined) version for internal use only. */
 	FORCEINLINE_DEBUGGABLE UObject* Internal_Get(bool bEvenIfGarbage) const
