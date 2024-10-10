@@ -500,7 +500,7 @@ void FMaterialXSurfaceShaderAbstract::ConnectRotate3DInputToOutput(const FConnec
 		if(!AddAttributeFromValueOrInterface(Input, TEXT("RotationAngle"), Rotate3DNode))
 		{
 			//copy "in" input into "in1" and create "amount" input as "in2" with the value 360 because UE's angle is a value between [0,1]
-			mx::NodePtr NewDivideNode = CreateNode(Connect.UpstreamNode->getParent()->asA<mx::NodeGraph>(),
+			mx::NodePtr NewDivideNode = CreateNode(Connect.UpstreamNode->getParent(),
 												   Connect.UpstreamNode->getName().c_str(),
 												   mx::Category::Divide,
 												   { {"in1", Input} }, // rename input to match <divide> input "in1"
@@ -667,7 +667,7 @@ void FMaterialXSurfaceShaderAbstract::ConnectConvertInputToOutput(const FConnect
 		}
 
 		//copy "in" input into "in1" and create "amount" input as "in2" with the value 360 because UE's angle is a value between [0,1]
-		mx::NodePtr CombineNode = CreateNode(Connect.UpstreamNode->getParent()->asA<mx::NodeGraph>(),
+		mx::NodePtr CombineNode = CreateNode(Connect.UpstreamNode->getParent(),
 											 Connect.UpstreamNode->getName().c_str(),
 											 Category.c_str(),
 											 InputsToCopy, // rename input to match <divide> input "in1"
@@ -1672,6 +1672,10 @@ UInterchangeShaderNode* FMaterialXSurfaceShaderAbstract::Translate(EInterchangeM
 		else if(DefaultValue->getTypeString() == mx::Type::Integer)
 		{
 			ConnectNodeOutputToInput(Input->getName().c_str(), FunctionCallShaderNode, Input->getName().c_str(), mx::fromValueString<int32>(DefaultValue->getValueString()));
+		}
+		else // this is most likely a BSDF
+		{
+			ConnectNodeOutputToInput(Input->getName().c_str(), FunctionCallShaderNode, Input->getName().c_str(), nullptr);
 		}
 	}
 

@@ -80,8 +80,9 @@ namespace
 												  FText::FromString(Node->getName().c_str()));
 					return false;
 				}
-				
-				if(!Node->getTypeDef())
+
+				//verify first if it's not a multioutput node (weird that there's no typedef for it)
+				if (!Node->getTypeDef() && Node->getType() != "multioutput")
 				{
 					UInterchangeResultError_Generic* Message = Translator->AddMessage<UInterchangeResultError_Generic>();
 					Message->Text = FText::Format(LOCTEXT("TypeDefNotFound", "<{0}> has no matching TypeDef, aborting import..."),
