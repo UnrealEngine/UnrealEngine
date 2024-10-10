@@ -67,11 +67,7 @@ namespace EpicGames.Horde.Compute
 			{
 				// Capture stack from call site
 				Interlocked.CompareExchange(ref exceptionInfo, ExceptionDispatchInfo.Capture(ex), null);
-#if NET8_0_OR_GREATER
 				await cancellationSource.CancelAsync();
-#else
-				await Task.Run(() => cancellationSource.Cancel(), CancellationToken.None);
-#endif
 			}
 
 			await RunAsync(socket, 0, 4 * 1024 * 1024, PostException, cancellationSource.Token);

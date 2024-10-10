@@ -465,7 +465,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						{
 							string propName = property.SourceName;
 							bool isBoolWithB = (property is UhtBoolProperty && propName.StartsWith("b", StringComparison.Ordinal));
-							var cleanPropName = isBoolWithB ? propName[1..] : propName;
+							string cleanPropName = isBoolWithB ? propName[1..] : propName;
 							builder.Append("\tinline bool ").Append(cleanPropName).Append("Modified() const { return !!(ModifiedFlags & Field_"). Append(propName).Append("); } \\\r\n");
 
 							builder.Append("\tinline void Set").Append(cleanPropName).Append("(const ");
@@ -509,7 +509,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						{
 							string propName = property.SourceName;
 							bool isBoolWithB = (property is UhtBoolProperty && propName.StartsWith("b", StringComparison.Ordinal));
-							var cleanPropName = isBoolWithB ? propName[1..] : propName;
+							string cleanPropName = isBoolWithB ? propName[1..] : propName;
 
 							builder.Append("\t\tif (Other.").Append(cleanPropName).Append("Modified()");
 							builder.Append(" && !StateStreamEquals(").Append(propName).Append(", Other.").Append(propName);
@@ -542,7 +542,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 							string propName = property.SourceName;
 							bool isBool = property is UhtBoolProperty;
 							bool isBoolWithB = isBool && propName.StartsWith("b", StringComparison.Ordinal);
-							var cleanPropName = isBoolWithB ? propName[1..] : propName;
+							string cleanPropName = isBoolWithB ? propName[1..] : propName;
 
 							builder.Append("\t\tif (To.").Append(cleanPropName).Append("Modified()) \\\r\n");
 							builder.Append("\t\t{ \\\r\n");
