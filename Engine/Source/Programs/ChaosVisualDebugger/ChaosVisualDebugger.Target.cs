@@ -53,7 +53,7 @@ public class ChaosVisualDebuggerTarget : TargetRules
 		EnablePlugins.Add("PropertyAccessEditor");
 
 		GlobalDefinitions.Add("AUTOSDKS_ENABLED=0");
-		GlobalDefinitions.Add("ASSETREGISTRY_ENABLE_PREMADE_REGISTRY_IN_EDITOR=1");
+		GlobalDefinitions.Add("ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR=1");
 		GlobalDefinitions.Add("UE_IS_COOKED_EDITOR=1");
 		GlobalDefinitions.Add("UE_FORCE_USE_PAKS=1");
 		GlobalDefinitions.Add("UE_FORCE_USE_IOSTORE=1");

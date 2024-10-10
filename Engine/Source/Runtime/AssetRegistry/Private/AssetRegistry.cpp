@@ -357,8 +357,19 @@ namespace UE::AssetRegistry::Premade
 /** Returns whether the given executable configuration supports AssetRegistry Preloading. Called before Main. */
 static bool IsEnabled()
 {
-	return (FPlatformProperties::RequiresCookedData() && (IsRunningGame() || IsRunningDedicatedServer()))
-		|| ASSETREGISTRY_ENABLE_PREMADE_REGISTRY_IN_EDITOR;
+	bool PlatformRequiresCookedData = FPlatformProperties::RequiresCookedData() && (IsRunningGame() || IsRunningDedicatedServer());
+
+#if WITH_EDITOR && !ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR
+	bool bUsePremadeInEditor = false;
+	if (FCommandLine::IsInitialized())
+	{
+		bUsePremadeInEditor = FParse::Param(FCommandLine::Get(), TEXT("EnablePremadeAssetRegistry"));
+	}
+#else
+	constexpr bool bUsePremadeInEditor = WITH_EDITOR;
+#endif
+
+	return PlatformRequiresCookedData || bUsePremadeInEditor;
 }
 
 static bool CanLoadAsync()
@@ -371,7 +382,7 @@ static bool CanLoadAsync()
 TArray<FString, TInlineAllocator<2>> GetPriorityPaths()
 {
 	TArray<FString, TInlineAllocator<2>> Paths;
-#if ASSETREGISTRY_ENABLE_PREMADE_REGISTRY_IN_EDITOR
+#if WITH_EDITOR
 	Paths.Add(FPaths::Combine(FPaths::ProjectDir(), TEXT("EditorClientAssetRegistry.bin")));
 #endif
 	Paths.Add(FPaths::Combine(FPaths::ProjectDir(), TEXT("AssetRegistry.bin")));
@@ -402,17 +413,23 @@ public:
 
 	FPreloader()
 	{
-		if (UE::AssetRegistry::Premade::IsEnabled())
-		{
-			LoadState = EState::NotFound;
+		//In the editor premade Asset Registry can be enabled by a command line argument so we need to wait until the task graph is ready 
+		//before we rely on UE::AssetRegistry::Premade::IsEnabled() to return the correct result
+		bool PremadeCanBeEnabled = WITH_EDITOR || UE::AssetRegistry::Premade::IsEnabled();
 
+		if (PremadeCanBeEnabled)
+		{
 			// run DelayedInitialize when TaskGraph system is ready
 			OnTaskGraphReady.Emplace(STATS ? EDelayedRegisterRunPhase::StatSystemReady :
-											 EDelayedRegisterRunPhase::TaskGraphSystemReady,
+				EDelayedRegisterRunPhase::TaskGraphSystemReady,
 				[this]()
-			{
-				DelayedInitialize();
-			}); 
+				{
+					if (UE::AssetRegistry::Premade::IsEnabled())
+					{
+						LoadState = EState::NotFound;
+						DelayedInitialize();
+					}
+				});
 		}
 	}
 	~FPreloader()
@@ -972,7 +989,7 @@ void FAssetRegistryImpl::LoadPremadeAssetRegistry(Impl::FEventContext& EventCont
 					FAssetRegistryState PluginState;
 					PluginState.Load(SerializedAssetData);
 
-#if ASSETREGISTRY_ENABLE_PREMADE_REGISTRY_IN_EDITOR
+#if WITH_EDITOR
 					/*
 					 * Only update the new assets when using a premade asset registry in editor.
 					 * The main state will often already include the DLC/plugin assets and is often in a development mode where the plugin state will not be.
@@ -5636,10 +5653,9 @@ void FAssetRegistryImpl::AppendState(Impl::FEventContext& EventContext, const FA
 	FAssetRegistryAppendResult LocalAppendResult;
 	FAssetRegistryAppendResult* AppendResultPtr = bEmitAssetEvents ? &LocalAppendResult : nullptr;
 
-	// @note Using this define to identify cooked editor for now. We might want to change the name later if we find more differences.
 	State.InitializeFromExisting(
 		InState,
-#if ASSETREGISTRY_ENABLE_PREMADE_REGISTRY_IN_EDITOR
+#if WITH_EDITOR
 		DevelopmentSerializationOptions,
 #else
 		SerializationOptions,

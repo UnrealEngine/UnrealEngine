@@ -3202,7 +3202,7 @@ namespace UnrealBuildTool
 				bBuildAdditionalConsoleApp = false;
 			}
 
-			GlobalDefinitions.Add("ASSETREGISTRY_ENABLE_PREMADE_REGISTRY_IN_EDITOR=1");
+			GlobalDefinitions.Add("ASSETREGISTRY_FORCE_PREMADE_REGISTRY_IN_EDITOR=1");
 			bUseLoggingInShipping = true;
 
 			GlobalDefinitions.Add("UE_IS_COOKED_EDITOR=1");
