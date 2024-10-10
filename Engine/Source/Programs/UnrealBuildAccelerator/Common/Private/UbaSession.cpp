@@ -353,7 +353,7 @@ namespace uba
 		u32 filesOffset = writePos + u32(tableWriter.GetPosition());
 		tableWriter.WriteBytes(memoryBlock.data(), written);
 		dirTable.m_memorySize += u32(tableWriter.GetPosition());
-		UBA_ASSERT(dirTable.m_memorySize < DirTableMemSize);
+		CheckDirectoryTableOverflow(dirTable);
 		
 		memoryLock.Leave();
 
@@ -855,7 +855,7 @@ namespace uba
 		writer.WriteBytes(temp, written);
 		dir.tableOffset = dirTable.m_memorySize + tableOffset;
 		dirTable.m_memorySize += u32(writer.GetPosition());
-		UBA_ASSERT(dirTable.m_memorySize < DirTableMemSize);
+		CheckDirectoryTableOverflow(dirTable);
 		return true;
 	}
 
@@ -930,8 +930,15 @@ namespace uba
 		writer.WriteBytes(temp, written);
 		dir.tableOffset = dirTable.m_memorySize + tableOffset;
 		dirTable.m_memorySize += u32(writer.GetPosition());
-		UBA_ASSERT(dirTable.m_memorySize < DirTableMemSize);
+		CheckDirectoryTableOverflow(dirTable);
 		return dirTable.m_memorySize;
+	}
+	
+	void Session::CheckDirectoryTableOverflow(DirectoryTable& dirTable)
+	{
+		if (dirTable.m_memorySize < DirTableMemSize - 1024*1024)
+			return;
+		static bool called = m_logger.Error(TC("Directory table overflow. DirTableMemSize need to be increased (Size: %llu)"), dirTable.m_memorySize);
 	}
 
 	bool Session::CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const char* const* loaderPaths)
