@@ -185,6 +185,15 @@ namespace EpicGames.UBA
 		public abstract void RegisterNewFiles(params string[] files);
 
 		/// <summary>
+		/// Registers virtual files that are part of other files (mapped into sections of existing file)
+		/// </summary>
+		/// <param name="name">Name of the virtual file</param>
+		/// <param name="sourceFile">Name of the source file</param>
+		/// <param name="sourceOffset">Offset inside the source file</param>
+		/// <param name="sourceSize">Size of the segment inside the source file</param>
+		public abstract bool RegisterVirtualFile(string name, string sourceFile, ulong sourceOffset, ulong sourceSize);
+
+		/// <summary>
 		/// Registers the start of an external process
 		/// </summary>
 		/// <param name="description">The description of the process</param>

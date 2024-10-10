@@ -81,6 +81,11 @@ namespace UnrealBuildTool
 			return EpicGames.UBA.Utils.IsAvailable();
 		}
 
+		public delegate void SessionCreatedDelegate(ISessionServer Session);
+
+		// Event invoked when ISessionServer is created. Can be used to for example register virtual files etc
+		public event SessionCreatedDelegate? OnSessionCreated;
+
 		public static DirectoryReference UbaBinariesDir
 		{
 			get
@@ -389,6 +394,9 @@ namespace UnrealBuildTool
 						try
 						{
 							_session = ISessionServer.CreateSessionServer(serverCreateInfo);
+
+							OnSessionCreated?.Invoke(_session);
+
 							_cacheClient = ICacheClient.CreateCacheClient(_session, UBAConfig.bReportCacheMissReason);
 							if (!String.IsNullOrEmpty(UBAConfig.CacheServer))
 							{
