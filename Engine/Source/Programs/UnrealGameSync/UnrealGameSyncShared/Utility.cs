@@ -133,7 +133,7 @@ namespace UnrealGameSync
 					}
 
 					string cacheKey = GetChangeCacheKey(maxChangeNumber.Value, configHash);
-					if (s_changeCache.TryGetValue(cacheKey, out CachedChangeRecord change))
+					if (s_changeCache.TryGetValue(cacheKey, out CachedChangeRecord? change) && change != null)
 					{
 						yield return change.ChangesRecord;
 

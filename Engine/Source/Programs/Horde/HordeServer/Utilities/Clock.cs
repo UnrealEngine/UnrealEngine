@@ -276,12 +276,12 @@ namespace HordeCommon
 		/// <inheritdoc/>
 		public ITicker AddSharedTicker(string name, TimeSpan interval, Func<CancellationToken, ValueTask> tickAsync, ILogger logger)
 		{
-			async ValueTask<TimeSpan?> Tick(CancellationToken token)
+			async ValueTask<TimeSpan?> TickAsync(CancellationToken token)
 			{
 				await tickAsync(token);
 				return interval;
 			}
-			return new TickerImpl(this, name, interval, Tick);
+			return new TickerImpl(this, name, interval, TickAsync);
 		}
 	}
 }

@@ -34,10 +34,10 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1">
       <TreatAsUsed>true</TreatAsUsed>
     </PackageReference>
-    <PackageReference Include="MSTest.TestAdapter" Version="3.6.0">
+    <PackageReference Include="MSTest.TestAdapter" Version="3.6.1">
       <TreatAsUsed>true</TreatAsUsed>
     </PackageReference>
-    <PackageReference Include="MSTest.TestFramework" Version="3.6.0">
+    <PackageReference Include="MSTest.TestFramework" Version="3.6.1">
       <TreatAsUsed>true</TreatAsUsed>
     </PackageReference>
     <PackageReference Include="coverlet.collector" Version="6.0.2">

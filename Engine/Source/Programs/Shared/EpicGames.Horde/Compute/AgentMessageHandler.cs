@@ -63,14 +63,14 @@ namespace EpicGames.Horde.Compute
 			using CancellationTokenSource cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 			ExceptionDispatchInfo? exceptionInfo = null;
 
-			async Task PostException(Exception ex)
+			async Task PostExceptionAsync(Exception ex)
 			{
 				// Capture stack from call site
 				Interlocked.CompareExchange(ref exceptionInfo, ExceptionDispatchInfo.Capture(ex), null);
 				await cancellationSource.CancelAsync();
 			}
 
-			await RunAsync(socket, 0, 4 * 1024 * 1024, PostException, cancellationSource.Token);
+			await RunAsync(socket, 0, 4 * 1024 * 1024, PostExceptionAsync, cancellationSource.Token);
 
 			// Throw the regular cancellation exception if requested
 			cancellationToken.ThrowIfCancellationRequested();
