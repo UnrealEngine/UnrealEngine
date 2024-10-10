@@ -373,7 +373,7 @@ void AddPostProcessingPasses(
 
 	FRDGTextureRef LocalExposureBilateralGridTexture = nullptr;
 	FRDGTextureRef LocalExposureBlurredLogLumTexture = BlackDummy.Texture;
-	FScreenPassTexture ExposureFusion;
+	FExposureFusionData ExposureFusionData;
 
 	FVisualizeTemporalUpscalerInputs VisualizeTemporalUpscalerInputs;
 
@@ -1177,7 +1177,7 @@ void AddPostProcessingPasses(
 
 		if (bLocalExposureEnabled && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Fusion)
 		{
-			ExposureFusion = AddLocalExposureFusionPass(
+			ExposureFusionData = AddLocalExposureFusionPass(
 				GraphBuilder, View,
 				EyeAdaptationParameters,
 				EyeAdaptationBuffer,
@@ -1331,7 +1331,7 @@ void AddPostProcessingPasses(
 				PassInputs.SceneColorApplyParamaters = SceneColorApplyParameters;
 				PassInputs.LocalExposureBilateralGridTexture = LocalExposureBilateralGridTexture;
 				PassInputs.BlurredLogLuminanceTexture = LocalExposureBlurredLogLumTexture;
-				PassInputs.ExposureFusion = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, ExposureFusion);
+				PassInputs.ExposureFusion = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, ExposureFusionData.Result);
 				PassInputs.LocalExposureParameters = &LocalExposureParameters;
 				PassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
 				PassInputs.EyeAdaptationBuffer = EyeAdaptationBuffer;
@@ -1710,6 +1710,7 @@ void AddPostProcessingPasses(
 		PassInputs.HDRSceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, SceneColorBeforeTonemapSlice);
 		PassInputs.LumBilateralGridTexture = LocalExposureBilateralGridTexture;
 		PassInputs.BlurredLumTexture = LocalExposureBlurredLogLumTexture;
+		PassInputs.ExposureFusionData = View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Fusion ? &ExposureFusionData : nullptr;
 		PassInputs.LocalExposureParameters = &LocalExposureParameters;
 		PassInputs.EyeAdaptationBuffer = GetEyeAdaptationBuffer(GraphBuilder, View);
 		PassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;

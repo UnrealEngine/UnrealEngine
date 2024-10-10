@@ -366,7 +366,7 @@ void AddApplyLocalExposurePass(
 		FComputeShaderUtils::GetGroupCount(Output.ViewRect.Size(), FIntPoint(FApplyLocalExposureCS::ThreadGroupSizeX, FApplyLocalExposureCS::ThreadGroupSizeY)));
 }
 
-FScreenPassTexture AddLocalExposureFusionPass(
+FExposureFusionData AddLocalExposureFusionPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FEyeAdaptationParameters& EyeAdaptationParameters,
@@ -492,5 +492,10 @@ FScreenPassTexture AddLocalExposureFusionPass(
 		CoarserMip = CurrentLum;
 	}
 
-	return MoveTemp(Output);
+	FExposureFusionData OutputData;
+	OutputData.Result = Output;
+	OutputData.Exposures = LumTexture;
+	OutputData.Weights = WeightTexture;
+
+	return MoveTemp(OutputData);
 }

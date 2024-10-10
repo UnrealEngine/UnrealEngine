@@ -7,6 +7,8 @@
 class FEyeAdaptationParameters;
 class FLocalExposureParameters;
 
+struct FExposureFusionData;
+
 struct FVisualizeLocalExposureInputs
 {
 	// [Optional] Render to the specified output. If invalid, a new texture is created and returned.
@@ -17,11 +19,13 @@ struct FVisualizeLocalExposureInputs
 
 	FRDGBufferRef EyeAdaptationBuffer = nullptr;
 
-	FRDGTextureRef LumBilateralGridTexture = nullptr;
-	FRDGTextureRef BlurredLumTexture = nullptr;
+	const FEyeAdaptationParameters* EyeAdaptationParameters = nullptr;
 	const FLocalExposureParameters* LocalExposureParameters = nullptr;
 
-	const FEyeAdaptationParameters* EyeAdaptationParameters = nullptr;
+	FRDGTextureRef LumBilateralGridTexture = nullptr;
+	FRDGTextureRef BlurredLumTexture = nullptr;
+
+	FExposureFusionData* ExposureFusionData = nullptr;
 };
 
 FScreenPassTexture AddVisualizeLocalExposurePass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FVisualizeLocalExposureInputs& Inputs);

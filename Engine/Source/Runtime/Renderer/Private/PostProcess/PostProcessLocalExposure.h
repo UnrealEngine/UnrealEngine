@@ -37,7 +37,14 @@ void AddApplyLocalExposurePass(
 	FScreenPassTextureSlice Output,
 	ERDGPassFlags PassFlags);
 
-FScreenPassTexture AddLocalExposureFusionPass(
+struct FExposureFusionData
+{
+	FScreenPassTexture Result;
+	FScreenPassTexture Exposures;
+	FScreenPassTexture Weights;
+};
+
+FExposureFusionData AddLocalExposureFusionPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const FEyeAdaptationParameters& EyeAdaptationParameters,
