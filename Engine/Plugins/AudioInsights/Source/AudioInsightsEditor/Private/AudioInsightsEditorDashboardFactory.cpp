@@ -62,7 +62,7 @@ namespace UE::Audio::Insights
 	{
 		if (InDeviceId != INDEX_NONE)
 		{
-			if (bStartWithPIE)
+			if (bStartWithPIE && InWorld && InWorld->WorldType == EWorldType::PIE)
 			{
 				const IAudioInsightsTraceModule& TraceModule = FAudioInsightsEditorModule::GetChecked().GetTraceModule();
 				TraceModule.StartTraceAnalysis();
