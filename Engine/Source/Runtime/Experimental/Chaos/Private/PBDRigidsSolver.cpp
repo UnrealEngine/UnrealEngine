@@ -30,6 +30,7 @@
 #include "Chaos/ConvexOptimizer.h"
 #include "Chaos/AsyncInitBodyHelper.h"
 
+#include "Chaos/DebugDraw/DebugDrawParticle.h"
 #include "ChaosDebugDraw/ChaosDDContext.h"
 #include "ChaosDebugDraw/ChaosDDScene.h"
 #include "ChaosDebugDraw/ChaosDDTimeline.h"
@@ -114,6 +115,8 @@ TRACE_DECLARE_INT_COUNTER(ChaosTraceCounter_NumProjectionIterations, TEXT("Chaos
 
 namespace Chaos
 {
+	extern CHAOS_API bool bChaosDebugDraw_UseNewQueue;
+
 	namespace DebugDraw
 	{
 		extern const FChaosDebugDrawColorsByState& GetDefaultShapesColorsPreIntegrate();
@@ -2461,9 +2464,22 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 
 		if (ChaosSolverDebugDrawPreIntegrationShapes == 1)
 		{
-			ChaosSolverDebugDebugDrawSettings.ShapesColorsPerState = DebugDraw::GetDefaultShapesColorsPreIntegrate();
-
-			DebugDrawShapes(false, !!ChaosSolverDrawShapesShowKinematic, !!ChaosSolverDrawShapesShowDynamic);
+			if (bChaosDebugDraw_UseNewQueue)
+			{
+				for (FTransientGeometryParticleHandle& Particle : Particles.GetActiveKinematicParticlesView())
+				{
+					FChaosDDParticle::DrawShapes(Particle.Handle(), FColor::Black);
+				}
+				for (FTransientGeometryParticleHandle& Particle : Particles.GetNonDisabledDynamicView())
+				{
+					FChaosDDParticle::DrawShapes(Particle.Handle(), FColor::Black);
+				}
+			}
+			else
+			{
+				ChaosSolverDebugDebugDrawSettings.ShapesColorsPerState = DebugDraw::GetDefaultShapesColorsPreIntegrate();
+				DebugDrawShapes(false, !!ChaosSolverDrawShapesShowKinematic, !!ChaosSolverDrawShapesShowDynamic);
+			}
 		}
 		if (ChaosSolverDebugDrawPreIntegrationCollisions == 1)
 		{
@@ -2479,9 +2495,22 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 
 		if (ChaosSolverDebugDrawPostIntegrationShapes == 1)
 		{
-			ChaosSolverDebugDebugDrawSettings.ShapesColorsPerState = DebugDraw::GetDefaultShapesColorsPostIntegrate();
-
-			DebugDrawShapes(!!ChaosSolverDrawShapesShowStatic, !!ChaosSolverDrawShapesShowKinematic, !!ChaosSolverDrawShapesShowDynamic);
+			if (bChaosDebugDraw_UseNewQueue)
+			{
+				for (FTransientGeometryParticleHandle& Particle : Particles.GetActiveKinematicParticlesView())
+				{
+					FChaosDDParticle::DrawShapes(Particle.Handle(), FColor::Blue);
+				}
+				for (FTransientGeometryParticleHandle& Particle : Particles.GetNonDisabledDynamicView())
+				{
+					FChaosDDParticle::DrawShapes(Particle.Handle(), FColor::Yellow);
+				}
+			}
+			else
+			{
+				ChaosSolverDebugDebugDrawSettings.ShapesColorsPerState = DebugDraw::GetDefaultShapesColorsPostIntegrate();
+				DebugDrawShapes(!!ChaosSolverDrawShapesShowStatic, !!ChaosSolverDrawShapesShowKinematic, !!ChaosSolverDrawShapesShowDynamic);
+			}
 		}
 		if (ChaosSolverDebugDrawPostIntegrationCollisions == 1)
 		{
@@ -2514,22 +2543,32 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 
 		if (ChaosSolverDebugDrawShapes == 1)
 		{
-			if (ChaosSolverDebugDrawColorShapeByClientServer)
+			if (bChaosDebugDraw_UseNewQueue)
 			{
-				if (bIsServer)
+				for (FTransientGeometryParticleHandle& Particle : Particles.GetNonDisabledView())
 				{
-					ChaosSolverDebugDebugDrawSettings.ShapesColorsPerState = GetSolverShapesColorsByState_Server();
-				}
-				else
-				{
-					ChaosSolverDebugDebugDrawSettings.ShapesColorsPerState = GetSolverShapesColorsByState_Client();
+					FChaosDDParticle::DrawShapes(Particle.Handle());
 				}
 			}
 			else
 			{
-				ChaosSolverDebugDebugDrawSettings.ShapesColorsPerState = DebugDraw::GetDefaultShapesColorsByState();
+				if (ChaosSolverDebugDrawColorShapeByClientServer)
+				{
+					if (bIsServer)
+					{
+						ChaosSolverDebugDebugDrawSettings.ShapesColorsPerState = GetSolverShapesColorsByState_Server();
+					}
+					else
+					{
+						ChaosSolverDebugDebugDrawSettings.ShapesColorsPerState = GetSolverShapesColorsByState_Client();
+					}
+				}
+				else
+				{
+					ChaosSolverDebugDebugDrawSettings.ShapesColorsPerState = DebugDraw::GetDefaultShapesColorsByState();
+				}
+				DebugDrawShapes(!!ChaosSolverDrawShapesShowStatic, !!ChaosSolverDrawShapesShowKinematic, !!ChaosSolverDrawShapesShowDynamic);
 			}
-			DebugDrawShapes(!!ChaosSolverDrawShapesShowStatic, !!ChaosSolverDrawShapesShowKinematic, !!ChaosSolverDrawShapesShowDynamic);
 		}
 		if (ChaosSolverDebugDrawCollisions == 1)
 		{
