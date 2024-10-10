@@ -2,6 +2,7 @@
 
 import os
 import re
+import sys
 from enum import Enum, Flag
 from typing import Iterator
 from pathlib import Path, WindowsPath, PosixPath
@@ -599,6 +600,17 @@ class Context(object):
 
     def __init__(self, primary_dir:str):
         primary_dir:Path = Path(primary_dir).resolve()
+
+        if sys.platform == "darwin":
+            # On Mac, we want to use the case-correct path, and the fcntl.F_GETPATH operation is the most direct way to get that
+            # Note that if we encounter an exception, the path will be left in its original form
+            try:
+                import fcntl
+                with os.fdopen(os.open(primary_dir, os.O_RDONLY)) as primary_dir_object:
+                    canonnical_path = fcntl.fcntl(primary_dir_object.fileno(), fcntl.F_GETPATH, bytes(os.fpathconf(primary_dir_object.fileno(), 'PC_PATH_MAX')))
+                    primary_dir:Path = Path(canonnical_path.decode('utf-8').rstrip('\x00')).resolve()
+            except:
+                pass
 
         # If a .uproject* was given instead the strip it off.
         if primary_dir.suffix.startswith(".uproject"):

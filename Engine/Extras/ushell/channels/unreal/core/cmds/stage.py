@@ -9,12 +9,12 @@ class _Impl(unrealcmd.Cmd):
     target   = unrealcmd.Arg(str, "Cooked target to stage")
     platform = unrealcmd.Arg("", "Platform whose cook should be staged")
     variant  = unrealcmd.Arg("development", "Build variant to stage binaries to copy")
-    style    = unrealcmd.Arg("auto", "Type of result to stage ('pak', 'nopak', 'zen', or 'auto' which is the default and makes the best choice for common use)")
+    style    = unrealcmd.Arg("auto", "Type of result to stage")
     uatargs  = unrealcmd.Arg([str], "Additional arguments to pass to UAT")
 
     complete_target = ("game", "client", "server")
 
-    complete_style = ("pak", "nopak", "zen","auto")
+    complete_style = ("pak", "nopak", "zen", "auto")
 
     def _build(self, build_editor, ubt_args=None):
         self.print_info("Building")
@@ -160,6 +160,13 @@ class Stage(_Impl):
     """ Stages a build from the latest cook and built binaries. Note that
     specifying the variant is only relevant if this stage is to be deployed at
     some point in the future (it is not the binary used when using '.run').
+
+    Available staging styles:
+
+      pak   - stage to pak/utoc/ucas files
+      nopak - stage for zen streaming if enabled, pak otherwise
+      zen   - stage for zen streaming, fail otherwise
+      auto  - [default] equivalent to nopak
 
     The --build/cook options accept an optional argument that are the arguments
     passed on to UnrealBuildTool and the cook commandlet respectively. For

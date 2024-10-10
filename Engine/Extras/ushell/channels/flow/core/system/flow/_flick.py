@@ -147,8 +147,8 @@ class Cmd(object):
 
         # Usage
         args = []
-        print("USAGE:", end="" if short else "\n")
-        print("", "[OPTIONS]", end="")
+        print("Usage:", end=" " if short else "\n  ")
+        print("[--<options>]", end="")
         for arg_name, arg in self.read_args():
             if arg.get_default() is None:
                 print("", arg_name, end="")
@@ -156,11 +156,13 @@ class Cmd(object):
                 print("", f"[{arg_name}]", end="")
             args.append((arg_name, arg.get_desc()))
 
-        if arg_many := self.get_many_arg():
-            print(f" [[--] {arg_many[0]}...]", end="")
-            args.append(("--", f"Delineates where '{arg_many[0]}' starts (optional)"))
-            args.append((arg_many[0], arg_many[1].get_desc()))
-        print()
+        suffix = ""
+        for arg_name, arg in self.read_many_args():
+            prefix = "[-- " if args else ""
+            print(f" {prefix}{arg_name}\u2026", end="")
+            suffix += "]" if args else ""
+            args.append((arg_name, arg.get_desc()))
+        print(suffix)
 
         if short:
             return
@@ -193,11 +195,11 @@ class Cmd(object):
                 leader = leader or (" " * col_0)
 
         if args:
-            print("\nARGS:")
+            print("\nArguments:")
             for name, desc in args:
                 print_param(name, desc)
 
-        print("\nOPTIONS:")
+        print("\nOptions:")
         for name, desc in opts:
             print_param(name, desc)
 
@@ -260,43 +262,69 @@ class Cmd(object):
                 positionals.append(arg)
 
         # Parse Args
-        index = -1
+        expect_dashdash = False
         cmd_arg = None
         cmd_args = self.read_args()
-        for index, (arg_name, cmd_arg) in enumerate(cmd_args):
-            if index >= len(positionals):
+        for arg_name, cmd_arg in cmd_args:
+            if not positionals:
                 return iter(((arg_name, cmd_arg), *cmd_args))
 
-            in_arg = positionals[index]
+            in_arg = positionals.pop(0)
             if in_arg == "--":
                 break
 
             result[arg_name] = (cmd_arg.cast_value(in_arg), False)
-        index += 1
+        else:
+            if cmd_arg:
+                if positionals:
+                    if positionals[0] != "--":
+                        raise ValueError(positionals)
+                    positionals.pop(0)
+                else:
+                    expect_dashdash = True
 
-        # Trim off a leading "--"
-        if len(positionals) > index and positionals[index] == "--":
-            index += 1
+        # Are there any many-arg sink for what remains?
+        cmd_many_arg = None
+        for arg_name, cmd_many_arg in self.read_many_args():
+            if not positionals:
+                if expect_dashdash:
+                    return iter((("--", None),))
+                return iter(((arg_name, cmd_many_arg),))
+            expect_dashdash = False
 
-        # Is there a many-arg sink for what remains?
-        many_cmd_arg = self.get_many_arg()
-        if many_cmd_arg:
-            arg_name, cmd_arg = many_cmd_arg
-            result[arg_name] = (tuple(positionals[index:]), len(positionals[index:]) == 0)
-            return iter(((arg_name, cmd_arg),))
+            onwards = False
+            pieces = []
+            while positionals:
+                in_arg = positionals.pop(0)
+                if onwards := (in_arg == "--"):
+                    break
+                pieces.append(in_arg)
+
+            result[arg_name] = (tuple(pieces), False)
+
+            if not onwards and not positionals:
+                break
+
+        if cmd_many_arg is not None:
+            if positionals:
+                result[arg_name] = (
+                    (*result[arg_name][0], "--", *positionals),
+                    False
+                )
+            return iter(((arg_name, cmd_many_arg),))
 
         # Check if there's anything left unparsed
-        if positionals[index:]:
-            raise ValueError(positionals[index:])
+        if positionals:
+            raise ValueError(positionals)
 
     def read_args(self):
         yield from self._read_argopts(_Arg)
 
+    def read_many_args(self):
+        yield from self._read_argopts(_ManyArg)
+
     def read_opts(self):
         yield from self._read_argopts(_Opt)
-
-    def get_many_arg(self):
-        return next(self._read_argopts(_ManyArg), None)
 
     @classmethod
     def get_name(self):
@@ -399,6 +427,10 @@ class Cmd(object):
             return
 
         arg_name, argopt = next(arg_iter)
+
+        if arg_name == "--":
+            yield "--"
+            return
 
         completer = getattr(self, "complete_" + arg_name, None)
         if completer == None:
