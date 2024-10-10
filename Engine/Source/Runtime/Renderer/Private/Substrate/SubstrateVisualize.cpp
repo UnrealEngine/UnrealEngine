@@ -10,6 +10,8 @@
 #include "BasePassRendering.h"
 #include "IndirectLightRendering.h"
 #include "SubstrateVisualizationData.h"
+#include "SubstrateVisualizeDefinitions.h"
+#include "CanvasItem.h"
 
 namespace Substrate
 {
@@ -28,7 +30,6 @@ static bool IsSubstrateDebugVisualizationSupported(EShaderPlatform InPlatform, b
 		Substrate::IsSubstrateEnabled() && 
 		Substrate::UsesSubstrateMaterialBuffer(InPlatform) &&
 		GetMaxSupportedFeatureLevel(InPlatform) >= ERHIFeatureLevel::SM5 &&
-		!IsVulkanPlatform(InPlatform) &&    // Does not compile and fails to package games. Fixing this would require a deeper investigation.
         !IsMetalPlatform(InPlatform) &&     // Fails to launch editor on MAC
 		(bIsEditorOnly ? (IsPCPlatform(InPlatform) || EnumHasAllFlags(Flags, EShaderPermutationFlags::HasEditorOnlyData)) : true);
 }
@@ -46,13 +47,12 @@ class FMaterialPrintInfoCS : public FGlobalShader
 	using FPermutationDomain = TShaderPermutationDomain<>;
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER(uint32, ClosureIndex)
 		SHADER_PARAMETER(uint32, bOverrideCursorPosition)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureParameters, SceneTextures)
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintParameters)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWPositionOffsetBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer<int>, PixelMaterialDebugDataUAV)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool IsSupported(EShaderPlatform InPlatform, EShaderPermutationFlags InFlags=EShaderPermutationFlags::None)
@@ -202,7 +202,8 @@ class FMaterialDebugSubstrateTreeCS : public FGlobalShader
 
 	static bool IsSupported(EShaderPlatform InPlatform, EShaderPermutationFlags InFlags=EShaderPermutationFlags::None)
 	{
-		return IsSubstrateDebugVisualizationSupported(InPlatform, true, InFlags);
+		return IsSubstrateDebugVisualizationSupported(InPlatform, true, InFlags)
+			&& !IsVulkanPlatform(InPlatform);  // SUBSTRATE_TODO Move to CPU debug visualisation and it should then work on all platforms
 	}
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
@@ -247,7 +248,8 @@ class FMaterialDebugSubstrateTreePS : public FGlobalShader
 
 	static bool IsSupported(EShaderPlatform InPlatform, EShaderPermutationFlags InFlags=EShaderPermutationFlags::None)
 	{
-		return IsSubstrateDebugVisualizationSupported(InPlatform, true, InFlags);
+		return IsSubstrateDebugVisualizationSupported(InPlatform, true, InFlags)
+			&& !IsVulkanPlatform(InPlatform);  // SUBSTRATE_TODO Move to CPU debug visualisation and it should then work on all platforms
 	}
 	
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
@@ -272,34 +274,669 @@ class FMaterialDebugSubstrateTreePS : public FGlobalShader
 };
 IMPLEMENT_GLOBAL_SHADER(FMaterialDebugSubstrateTreePS, "/Engine/Private/Substrate/SubstrateVisualize.usf", "MaterialDebugSubstrateTreePS", SF_Pixel);
 
+void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneColorTexture, EShaderPlatform Platform, FSubstrateViewDebugData::FTransientPixelDebugBuffer& NewSubstratePixelDebugBuffer)
+{
+	if (!FMaterialPrintInfoCS::IsSupported(Platform)) return;
+	FSubstrateViewDebugData& SubstrateViewDebugData = View.ViewState->GetSubstrateViewDebugData();
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Check if the latest readback query is ready and display the data on screen.
+	TSharedPtr<FRHIGPUBufferReadback> AvailableReadback;
+	SubstrateViewDebugData.ReadbackQueries.Peek(AvailableReadback);
+	if (AvailableReadback.IsValid() && AvailableReadback->IsReady())
+	{
+		SubstrateViewDebugData.ReadbackQueries.Dequeue(AvailableReadback);
+
+		// Access the data and copy to a frame transient buffer for rendering pass.
+		void* PixelDebugData = AvailableReadback->Lock(SubstrateViewDebugData.PixelMaterialDebugDataSizeBytes);
+		if (PixelDebugData == nullptr)
+		{
+			return;
+		}
+		void* PixelDebugDataToPrint = GraphBuilder.Alloc(SubstrateViewDebugData.PixelMaterialDebugDataSizeBytes);
+		memcpy(PixelDebugDataToPrint, PixelDebugData, SubstrateViewDebugData.PixelMaterialDebugDataSizeBytes);
+
+		////////////////////////////////////////////////////////////////////////////////////////////////////
+		AddDrawCanvasPass(GraphBuilder, {}, View, FScreenPassRenderTarget(SceneColorTexture, View.ViewRect, ERenderTargetLoadAction::ELoad),
+			[&View, PixelDebugDataToPrint](FCanvas& Canvas)
+			{
+				FString Text;
+				Canvas.SetScaledToRenderTarget(true);
+
+				const float ViewPortWidth = float(View.ViewRect.Width());
+				const float ViewPortHeight = float(View.ViewRect.Height());
+				FLinearColor TextColor(1.0f, 0.5f, 0.0f);
+
+				const FLinearColor Grey = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);
+				const FLinearColor Orange = FLinearColor(243.f / 255.f, 156.f / 255.f, 18.f / 255.f, 1.0);
+				const FLinearColor CompR = FLinearColor(0.8f, 0.2f, 0.2f, 1.0);
+				const FLinearColor CompG = FLinearColor(0.2f, 0.8f, 0.2f, 1.0);
+				const FLinearColor CompB = FLinearColor(0.2f, 0.2f, 0.8f, 1.0);
+				const float DrawPosXLeft = 40.0f;
+				float DrawPosX = DrawPosXLeft;
+				float DrawPosY = 50.0f;
+
+				FSubstratePixelDebugDataSerializer S;
+				S.SubstratePixelDebugData = (int*)PixelDebugDataToPrint;
+				FSubstratePixelDebugData Data;
+				SerializeSubstratePixelDebugData(S, Data);
+
+				FString MaterialMode;
+				switch (Data.MaterialMode)
+				{
+				case HEADER_MATERIALMODE_NONE:
+					MaterialMode = TEXT("None");
+					break;
+				case HEADER_MATERIALMODE_SLAB_SIMPLE:
+					MaterialMode = TEXT("Simple BSDF");
+					break;
+				case HEADER_MATERIALMODE_SLAB_SINGLE:
+					MaterialMode = TEXT("Single Slab");
+					break;
+				case HEADER_MATERIALMODE_SLAB_COMPLEX:
+					MaterialMode = TEXT("Complex Slab(s)");
+					break;
+				case HEADER_MATERIALMODE_SLWATER:
+					MaterialMode = TEXT("Single Layer Water");
+					break;
+				case HEADER_MATERIALMODE_HAIR:
+					MaterialMode = TEXT("Hair");
+					break;
+				case HEADER_MATERIALMODE_EYE:
+					MaterialMode = TEXT("Eye");
+					break;
+				default:
+					MaterialMode = TEXT("Unkown material mode, please update visualization code.");
+				}
+				if (Data.bIsComplexSpecialMaterial)
+				{
+					MaterialMode = TEXT("Complex Special Slab(s)");
+				}
+
+				FString OptimisedLegacyMode;
+				switch (Data.OptimisedLegacyMode)
+				{
+				case SINGLE_OPTLEGACYMODE_NONE:
+					break;
+				case SINGLE_OPTLEGACYMODE_CLEARCOAT:
+					MaterialMode += TEXT(" - Legacy Clear Coat");
+					break;
+				case SINGLE_OPTLEGACYMODE_CLOTH:
+					MaterialMode += TEXT(" - Legacy Cloth");
+					break;
+				case SINGLE_OPTLEGACYMODE_SSSWRAP:
+					MaterialMode += TEXT(" - Legacy SSS-Wrap");
+					break;
+				case SINGLE_OPTLEGACYMODE_SSSPROFILE:
+					MaterialMode += TEXT(" - Legacy SSS-Profile");
+					break;
+				case SINGLE_OPTLEGACYMODE_SSSWRAP_THIN:
+					MaterialMode += TEXT(" - Legacy Foliage");
+					break;
+				default:
+					MaterialMode += TEXT(" - Unkown optimised legacy material mode, please update visualization code.");
+				}
+
+				TArray<FCanvasTextItem> TextItemsBatch; // Not very efficient but this is for debug purpose
+				FIntPoint BatchMinMaxY = FIntPoint(99999999, -99999999);
+
+				auto BeginBatch = [&]()
+				{
+					TextItemsBatch.Empty();
+					TextItemsBatch.Reserve(64);
+					BatchMinMaxY = FIntPoint(99999999, -99999999);
+				};
+				auto ExpendBatchBounds = [&](float X, float Y)
+				{
+					BatchMinMaxY = FIntPoint(FMath::Min(BatchMinMaxY.X, Y - 5), FMath::Max(BatchMinMaxY.Y, Y + 20));
+				};
+				auto DispatchBatch = [&]()
+				{
+					Canvas.DrawTile(DrawPosXLeft - 10.0f, BatchMinMaxY.X, 1000.0f, BatchMinMaxY.Y - BatchMinMaxY.X, 0, 0, 1, 1, FLinearColor(0.0, 0.0, 0.0, 0.3));
+					for (auto& Item : TextItemsBatch)
+					{
+						Canvas.DrawItem(Item);
+					}
+				};
+
+				auto PrintS = [&](float X, float Y, FString Text, FLinearColor Color = FLinearColor::White)
+				{
+					TextItemsBatch.Push(FCanvasTextItem(FVector2D(X, Y), FText::FromString(*Text), GEngine->GetSmallFont(), Color));
+					ExpendBatchBounds(X, Y);
+				};
+				auto PrintI = [&](float X, float Y, int Value, FLinearColor Color = FLinearColor::White)
+				{
+					FString String = FString::Printf(TEXT("%i"), Value);
+					TextItemsBatch.Push(FCanvasTextItem(FVector2D(X, Y), FText::FromString(*String), GetStatsFont(), Color));
+					ExpendBatchBounds(X, Y);
+				};
+				auto PrintFSmall = [&](float X, float Y, float Value, FLinearColor Color = FLinearColor::White)
+				{
+					FString String = FString::Printf(TEXT("%1.3f"), Value);
+					TextItemsBatch.Push(FCanvasTextItem(FVector2D(X, Y), FText::FromString(*String), GetStatsFont(), Color));
+					ExpendBatchBounds(X, Y);
+				};
+				auto PrintFAdapt = [&](float X, float Y, float Value, FLinearColor Color = FLinearColor::White)
+				{
+					FString String;
+					if (Value > 100)
+					{
+						String = FString::Printf(TEXT("%.0f"), Value);
+					}
+					else if (Value > 10)
+					{
+						String = FString::Printf(TEXT("%2.2f"), Value);
+					}
+					else if (Value > 1)
+					{
+						String = FString::Printf(TEXT("%1.3f"), Value);
+					}
+					else
+					{
+						String = FString::Printf(TEXT("%0.4f"), Value);
+					}
+
+					TextItemsBatch.Push(FCanvasTextItem(FVector2D(X, Y), FText::FromString(*String), GetStatsFont(), Color));
+					ExpendBatchBounds(X, Y);
+				};
+				auto PrintFColorSmall = [&](float X, float Y, float R, float G, float B)
+				{
+					PrintFSmall(X + 0.0f, Y, R, CompR);
+					PrintFSmall(X + 40.0f, Y, G, CompG);
+					PrintFSmall(X + 80.0f, Y, B, CompB);
+				};
+				auto PrintFColorAdapt = [&](float X, float Y, float R, float G, float B)
+				{
+					PrintFAdapt(X + 0.0f, Y, R, CompR);
+					PrintFAdapt(X + 50.0f, Y, G, CompG);
+					PrintFAdapt(X + 100.0f, Y, B, CompB);
+				};
+				auto PrintFBool = [&](float X, float Y, float Value)
+				{
+					FString String = Value > 0.0f ? TEXT("Yes") : TEXT("No");
+					TextItemsBatch.Push(FCanvasTextItem(FVector2D(X, Y), FText::FromString(*String), GetStatsFont(), Value > 0.0f ? FLinearColor::Green : FLinearColor::Red));
+					ExpendBatchBounds(X, Y);
+				};
+				auto NewLine = [&]()
+				{
+					DrawPosY += 17;
+				};
+
+				// Header 
+				{
+					BeginBatch();
+
+					PrintS(DrawPosX, DrawPosY, FString::Printf(TEXT("Closure Count = %i"), Data.ClosureCount), FLinearColor(0.2f, 0.8f, 0.2f, 1.0f));
+					PrintS(DrawPosX + 130.0f, DrawPosY, FString::Printf(TEXT("Material Mode = %s"), *MaterialMode), FLinearColor(0.7f, 0.7f, 0.0f, 1.0f));
+					NewLine();
+
+					PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("AO"));
+					PrintS(DrawPosX + 50.0f, DrawPosY, TEXT("Ind.Irradiance"));
+					PrintS(DrawPosX + 150.0f, DrawPosY, TEXT("TopRoughness"));
+					PrintS(DrawPosX + 250.0f, DrawPosY, TEXT("PreShadow"));
+					PrintS(DrawPosX + 350.0f, DrawPosY, TEXT("ZeroShadow"));
+					PrintS(DrawPosX + 450.0f, DrawPosY, TEXT("ContactShadow"));
+					PrintS(DrawPosX + 550.0f, DrawPosY, TEXT("Ind.Occluder"));
+					PrintS(DrawPosX + 650.0f, DrawPosY, TEXT("HasSSS"));
+					PrintS(DrawPosX + 720.0f, DrawPosY, TEXT("BasisCount"));
+					NewLine();
+					PrintFSmall(DrawPosX + 0.0f, DrawPosY, Data.MaterialAO, Grey);
+					PrintFSmall(DrawPosX + 50.0f, DrawPosY, Data.IndirectIrradiance, Grey);
+					PrintFSmall(DrawPosX + 150.0f, DrawPosY, Data.TopLayerRoughness, Grey);
+					PrintFBool(DrawPosX + 250.0f, DrawPosY, Data.HasPrecShadowMask);
+					PrintFBool(DrawPosX + 350.0f, DrawPosY, Data.HasZeroPrecShadowMask);
+					PrintFBool(DrawPosX + 450.0f, DrawPosY, Data.DoesCastContactShadow);
+					PrintFBool(DrawPosX + 550.0f, DrawPosY, Data.HasDynamicIndirectShadowCasterRepresentation);
+					PrintFBool(DrawPosX + 650.0f, DrawPosY, Data.HasSubsurface);
+					PrintI(DrawPosX + 720.0f, DrawPosY, Data.LocalBasesCount, Grey);
+
+					DispatchBatch();
+				}
+
+				NewLine();
+				NewLine();
+
+				// Each Closure
+				for (int i = 0; i < Data.ClosureCount; ++i)
+				{
+					FSubsterateDebugClosure& Closure = Data.Closures[i];
+					BeginBatch();
+
+					FString Type;
+					switch (Closure.Type)
+					{
+					case SUBSTRATE_BSDF_TYPE_SLAB:
+						Type = TEXT("Slab");
+						break;
+					case SUBSTRATE_BSDF_TYPE_VOLUMETRICFOGCLOUD:
+						Type = TEXT("VolumetricFogCloud");
+						break;
+					case SUBSTRATE_BSDF_TYPE_UNLIT:
+						Type = TEXT("Unlit");
+						break;
+					case SUBSTRATE_BSDF_TYPE_HAIR:
+						Type = TEXT("Hair");
+						break;
+					case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
+						Type = TEXT("SingleLayerWater");
+						break;
+					case SUBSTRATE_BSDF_TYPE_EYE:
+						Type = TEXT("Eye");
+						break;
+					default:
+						MaterialMode = TEXT("Unkown closure type, please update visualization code.");
+					}
+
+					PrintS(DrawPosX, DrawPosY, Type, FLinearColor(0.2f, 1.0f, 0.2f, 1.0f));
+					PrintS(DrawPosX + 100.0f, DrawPosY, FString::Printf(TEXT("[Address=%i]"), Closure.Address), FLinearColor(0.2f, 0.5f, 0.5f, 1.0f));
+					NewLine();
+
+
+					PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("NomralID"));
+					PrintS(DrawPosX + 100.0f, DrawPosY, TEXT("BasisType"));
+					PrintS(DrawPosX + 200.0f, DrawPosY, TEXT("Anisotropy"));
+					PrintS(DrawPosX + 300.0f, DrawPosY, TEXT("TopLayer"));
+					PrintS(DrawPosX + 400.0f, DrawPosY, TEXT("Scattering"));
+					PrintS(DrawPosX + 500.0f, DrawPosY, TEXT("IsThin"));
+					PrintS(DrawPosX + 550.0f, DrawPosY, TEXT("WeightV"));
+					if (Closure.bHasWeightL)
+					{
+						PrintS(DrawPosX + 700.0f, DrawPosY, TEXT("CoverAlongN"));
+						PrintS(DrawPosX + 800.0f, DrawPosY, TEXT("TransAlongN"));
+					}
+					NewLine();
+					PrintI(DrawPosX + 0.0f, DrawPosY, Closure.NormalID, Grey);
+					PrintS(DrawPosX + 100.0f, DrawPosY, Closure.BasisType == 0 ? TEXT("Normal") : TEXT("Nor+Tan"), Grey);
+					PrintFBool(DrawPosX + 200.0f, DrawPosY, Closure.bHasAnisotropy);
+					PrintFBool(DrawPosX + 300.0f, DrawPosY, Closure.bIsTopLayer);
+					PrintFBool(DrawPosX + 400.0f, DrawPosY, Closure.SSSType);		// TODO: print the special type
+					PrintFBool(DrawPosX + 500.0f, DrawPosY, Closure.bIsThin);
+					if (Closure.bHasGreyWeightV)
+					{
+						PrintFSmall(DrawPosX + 550.0f, DrawPosY, Closure.LuminanceWeightR, Grey);
+					}
+					else
+					{
+						PrintFColorSmall(DrawPosX + 550.0f, DrawPosY, Closure.LuminanceWeightR, Closure.LuminanceWeightG, Closure.LuminanceWeightB);
+					}
+					if (Closure.bHasWeightL)
+					{
+						PrintFSmall(DrawPosX + 700.0f, DrawPosY, Closure.CoverageAboveAlongN, Grey);
+						PrintFColorSmall(DrawPosX + 800.0f, DrawPosY, Closure.TransmittanceAboveAlongNR, Closure.TransmittanceAboveAlongNG, Closure.TransmittanceAboveAlongNB);
+					}
+					NewLine();
+					DrawPosY += 5;	// a little bit more space between the header and data
+
+					const float DataOffset = 130.0f;
+					if (Closure.Type == SUBSTRATE_BSDF_TYPE_SLAB)
+					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Diffuse"), Orange);
+						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.DiffuseR, Closure.DiffuseG, Closure.DiffuseB);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("F0"), Orange);
+						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.F0R, Closure.F0G, Closure.F0B);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Roughness"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Roughness);
+						NewLine();
+
+						if (Closure.bHasF90)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("F90"), Orange);
+							PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.F90R, Closure.F90G, Closure.F90B);
+							NewLine();
+						}
+
+						if (Closure.bHasAnisotropy)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Anisotropy"), Orange);
+							PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Anisotropy);
+							NewLine();
+						}
+
+						if (Data.Closures[i].bHasHaziness)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Haziness"), Orange);
+							NewLine();
+
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Weight"), Orange);
+							PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].HazeWeight);
+							NewLine();
+
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Roughness"), Orange);
+							PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].HazeRoughness);
+							NewLine();
+
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - LegacyClearCoat"), Orange);
+							PrintFBool(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].HazeSimpleClearCoatMode);
+							NewLine();
+						}
+
+						if (Closure.SSSType != SSS_TYPE_INVALID || Closure.bIsThin)
+						{
+							if (Closure.SSSType == SSS_TYPE_WRAP)
+							{
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSS Wrap (Legacy Subsurface)"), Orange);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - MFP"), Orange);
+								PrintFColorAdapt(DrawPosX + DataOffset, DrawPosY, Closure.SSSMFPR, Closure.SSSMFPG, Closure.SSSMFPB);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Thickness"), Orange);
+								PrintFAdapt(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SSSThickness);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Phase"), Orange);
+								PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SSSPhase);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Opacity"), Orange);
+								PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SSSOpacity);
+								NewLine();
+							}
+							else if (Closure.SSSType == SSS_TYPE_SIMPLEVOLUME)
+							{
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSS Simple Volume"), Orange);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - MFP"), Orange);
+								PrintFColorAdapt(DrawPosX + DataOffset, DrawPosY, Closure.SSSMFPR, Closure.SSSMFPG, Closure.SSSMFPB);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Thickness"), Orange);
+								PrintFAdapt(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SSSThickness);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Phase"), Orange);
+								PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SSSPhase);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Opacity"), Orange);
+								PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SSSOpacity);
+								NewLine();
+							}
+							else if (Closure.SSSType == SSS_TYPE_DIFFUSION_PROFILE)
+							{
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSS Profile"), Orange);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - ProfileID"), Orange);
+								PrintI(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SSSPRofileID);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - ProfileRadius"), Orange);
+								PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SSSProfileRadius);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - MFP"), Orange);
+								PrintFColorAdapt(DrawPosX + DataOffset, DrawPosY, Closure.SSSMFPR, Closure.SSSMFPG, Closure.SSSMFPB);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Phase"), Orange);
+								PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SSSPhase);
+								NewLine();
+
+								if (Closure.bIsThin)
+								{
+									PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Thickness"), Orange);
+									PrintFAdapt(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SSSThickness);
+									NewLine();
+								}
+							}
+							else if (Closure.SSSType == SSS_TYPE_DIFFUSION)
+							{
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSS Substrate Per Pixel Diffusion"), Orange);
+								NewLine();
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - MFP"), Orange);
+								PrintFColorAdapt(DrawPosX + DataOffset, DrawPosY, Closure.SSSMFPR, Closure.SSSMFPG, Closure.SSSMFPB);
+								NewLine();
+
+								if (Closure.bIsThin)
+								{
+									PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - MFPNorm"), Orange);
+									PrintFColorAdapt(DrawPosX + DataOffset, DrawPosY, Closure.SSSRescaledMFPR, Closure.SSSRescaledMFPG, Closure.SSSRescaledMFPB);
+									NewLine();
+
+									PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Thickness"), Orange);
+									PrintFAdapt(DrawPosX + DataOffset, DrawPosY, Closure.SSSThickness);
+									NewLine();
+								}
+
+								PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Phase"), Orange);
+								PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SSSPhase);
+								NewLine();
+							}
+						}
+
+						if (Data.Closures[i].FuzzAmount > 0.0f)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Fuzz"), Orange);
+							NewLine();
+
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - FuzzAmount"), Orange);
+							PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].FuzzAmount);
+							NewLine();
+
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - FuzzColor"), Orange);
+							PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.FuzzColorR, Closure.FuzzColorG, Closure.FuzzColorB);
+							NewLine();
+
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - FuzzRoughness"), Orange);
+							PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].FuzzRoughness);
+							NewLine();
+						}
+
+						if (Data.Closures[i].GlintValue < 1.0f)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Glint Density"), Orange);
+							PrintFSmall(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].GlintValue);
+							NewLine();
+						}
+
+						if (Data.Closures[i].SpecProfileID >= 0)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Specular Profile"), Orange);
+							NewLine();
+
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - SpecProfileID"), Orange);
+							PrintI(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SpecProfileID);
+							NewLine();
+
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - SpecProfileMode"), Orange);
+							PrintS(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].SpecProfileParameterization == 0 ? TEXT("View/Light angles") : TEXT("Half angles"));
+							NewLine();
+						}
+					}
+					else if (Closure.Type == SUBSTRATE_BSDF_TYPE_HAIR)
+					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("BaseColor"), Orange);
+						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.DiffuseR, Closure.DiffuseG, Closure.DiffuseB);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Specular"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.F0R);// Aliased variable for Hair BSDF
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Roughness"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Roughness);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Scattering"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.F90R);// Aliased variable for Hair BSDF
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("BackLit"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.F90G);// Aliased variable for Hair BSDF
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Transmittance"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.F90B);// Aliased variable for Hair BSDF
+						NewLine();
+					}
+					else if (Closure.Type == SUBSTRATE_BSDF_TYPE_EYE)
+					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Diffuse"), Orange);
+						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.DiffuseR, Closure.DiffuseG, Closure.DiffuseB);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("F0"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.F0R);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Roughness"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Roughness);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("IrisMask"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.F90R);// Aliased variable for Eye BSDF
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("IrisDistance"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.F90G);// Aliased variable for Eye BSDF
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("IrisNormal"), Orange);
+						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.SSSMFPR, Closure.SSSMFPG, Closure.SSSMFPB);// Aliased variable for Eye BSDF
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("IrisPlaneNormal"), Orange);
+						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.SSSRescaledMFPR, Closure.SSSRescaledMFPG, Closure.SSSRescaledMFPB);// Aliased variable for Eye BSDF
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("SSSPRofileID"), Orange);
+						PrintI(DrawPosX + DataOffset, DrawPosY, Closure.SSSPRofileID);
+						NewLine();
+					}
+					else if (Closure.Type == SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER)
+					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("BaseColor"), Orange);
+						PrintFColorSmall(DrawPosX + DataOffset, DrawPosY, Closure.DiffuseR, Closure.DiffuseG, Closure.DiffuseB);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Specular"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.F0R);// Aliased variable for SLW BSDF
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Metallic"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.F0G);// Aliased variable for SLW BSDF
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Roughness"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Roughness);
+						NewLine();
+
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("TopMatOpacity"), Orange);
+						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.SSSOpacity);
+						NewLine();
+					}
+
+					DispatchBatch();
+
+					NewLine();
+					NewLine();
+				}
+
+				// Footer
+				{
+					BeginBatch();
+					const float DataOffset = 130.0f;
+
+					PrintS(DrawPosX, DrawPosY, TEXT("Memory Transactions"), FLinearColor(0.2f, 1.0f, 0.2f, 1.0f));
+					NewLine();
+
+					if (Data.MemoryDisplayMode == 0)
+					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Header + BSDF"), Orange);
+						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotA);
+						NewLine();
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - TopNormalTex"), Orange);
+						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotB);
+						NewLine();
+					}
+					else if (Data.MemoryDisplayMode == 1)
+					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Header"), Orange);
+						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotA);
+						NewLine();
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - TopNormalTex"), Orange);
+						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotB);
+						NewLine();
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - BSDF"), Orange);
+						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotC);
+						NewLine();
+					}
+					else if (Data.MemoryDisplayMode == 2)
+					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Header + Normals"), Orange);
+						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotA);
+						NewLine();
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - BSDFs"), Orange);
+						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySlotB);
+						NewLine();
+					}
+					else
+					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Unkown Memory Display Mode"), FLinearColor::Red);
+					}
+
+					if (Data.MemorySSSData > 0)
+					{
+						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - SSS Data"), Orange);
+						PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemorySSSData);
+						NewLine();
+					}
+
+					PrintS(DrawPosX + 0.0f, DrawPosY, TEXT(" - Total"), Orange);
+					PrintI(DrawPosX + DataOffset, DrawPosY, Data.MemoryTotal);
+					NewLine();
+
+					DispatchBatch();
+				}
+			});
+		////////////////////////////////////////////////////////////////////////////////////////////////////
+
+		AvailableReadback->Unlock();
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Copy the debug data on GPU into a readback buffer for debug display when available later.
+	TSharedPtr<FRHIGPUBufferReadback> NewReadBack = MakeShared<FRHIGPUBufferReadback>(TEXT("PixelMaterialDebugDataReadback"));
+	AddEnqueueCopyPass(GraphBuilder, NewReadBack.Get(), NewSubstratePixelDebugBuffer.PixelMaterialDebugData, SubstrateViewDebugData.PixelMaterialDebugDataSizeBytes);
+	SubstrateViewDebugData.ReadbackQueries.Enqueue(NewReadBack);
+}
+
 static void AddVisualizeMaterialPropertiesPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor, EShaderPlatform Platform)
 {
 	if (!FMaterialPrintInfoCS::IsSupported(Platform)) return;
+	FSubstrateViewDebugData& SubstrateViewDebugData = View.ViewState->GetSubstrateViewDebugData();
 
 	// Force ShaderPrint on.
 	ShaderPrint::SetEnabled(true);
 	ShaderPrint::RequestSpaceForLines(1024);
 	ShaderPrint::RequestSpaceForCharacters(1024);
-	FRDGBufferUAVRef PrintOffsetBufferUAV = nullptr;
 
-	FRDGBufferRef PrintOffsetBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(4, 2), TEXT("Substrate.DebugPrintPositionOffset"));
-	PrintOffsetBufferUAV = GraphBuilder.CreateUAV(PrintOffsetBuffer, PF_R32_UINT);
-	AddClearUAVPass(GraphBuilder, PrintOffsetBufferUAV, 50u);
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Get a new pixel material buffer and render debug data into it
+	FSubstrateViewDebugData::FTransientPixelDebugBuffer NewSubstratePixelDebugBuffer = SubstrateViewDebugData.CreateTransientPixelDebugBuffer(GraphBuilder);
 
-	for (uint32 ClosureIndex=0; ClosureIndex < SUBSTRATE_MAX_CLOSURE_COUNT; ++ClosureIndex)
 	{
 		FMaterialPrintInfoCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FMaterialPrintInfoCS::FParameters>();
-		PassParameters->ClosureIndex = ClosureIndex;
 		PassParameters->bOverrideCursorPosition = WITH_EDITOR ? 0u : 1u;
-		PassParameters->RWPositionOffsetBuffer = PrintOffsetBufferUAV;
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, View);
+		PassParameters->PixelMaterialDebugDataUAV = NewSubstratePixelDebugBuffer.PixelMaterialDebugDataUAV;
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintParameters);
 
 		TShaderMapRef<FMaterialPrintInfoCS> ComputeShader(View.ShaderMap);
-		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("Substrate::VisualizeMaterial(Print, Closure=%d)", ClosureIndex), ComputeShader, PassParameters, FIntVector(1, 1, 1));
+		FComputeShaderUtils::AddPass(GraphBuilder, RDG_EVENT_NAME("Substrate::VisualizeMaterial(Print)"), ComputeShader, PassParameters, FIntVector(1, 1, 1));
 	}
+
+	AddProcessAndPrintSubstrateMaterialPropertiesPasses(GraphBuilder, View, ScreenPassSceneColor.Texture, Platform, NewSubstratePixelDebugBuffer);
 }
 
 static void AddVisualizeMaterialCountPasses(FRDGBuilder & GraphBuilder, const FViewInfo & View, FScreenPassTexture & ScreenPassSceneColor, EShaderPlatform Platform, uint32 ViewMode)
@@ -522,3 +1159,35 @@ FScreenPassTexture AddSubstrateDebugPasses(FRDGBuilder& GraphBuilder, const FVie
 }
 
 } // namespace Substrate
+
+FSubstrateViewDebugData::FSubstrateViewDebugData()
+{
+	//
+}
+
+FSubstrateViewDebugData::FTransientPixelDebugBuffer FSubstrateViewDebugData::CreateTransientPixelDebugBuffer(FRDGBuilder& GraphBuilder)
+{
+	FSubstrateViewDebugData::FTransientPixelDebugBuffer PixelDebugBuffer;
+
+	const uint32 SizeOfUint = sizeof(uint32);
+	const uint32 NumUints = FMath::DivideAndRoundUp(uint32(sizeof(FSubstratePixelDebugData)), SizeOfUint);
+	PixelMaterialDebugDataSizeBytes = NumUints * SizeOfUint;	// Arbitrary for now
+
+	FRDGBufferDesc RDGBufferDesc = FRDGBufferDesc::CreateStructuredDesc(SizeOfUint, NumUints);
+	RDGBufferDesc.Usage |= BUF_SourceCopy;
+	PixelDebugBuffer.PixelMaterialDebugData = GraphBuilder.CreateBuffer(RDGBufferDesc, TEXT("PixelMaterialDebugData"));
+
+	PixelDebugBuffer.PixelMaterialDebugDataUAV = GraphBuilder.CreateUAV(FRDGBufferUAVDesc(PixelDebugBuffer.PixelMaterialDebugData, PF_R32_UINT));
+
+	return PixelDebugBuffer;
+}
+
+void FSubstrateViewDebugData::SafeRelease()
+{
+	TSharedPtr<FRHIGPUBufferReadback> It;
+	while (ReadbackQueries.Dequeue(It))
+	{
+		It.Reset();
+	}
+}
+

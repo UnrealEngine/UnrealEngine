@@ -3,6 +3,7 @@
 #pragma once
 
 #include "../TransmissionCommon.ush"
+#include "/Engine/Shared/SubstrateDefinitions.h"
 
 // Forward declarations
 uint PackColorLinearToGamma2AlphaLinear(float4 In);
@@ -27,14 +28,6 @@ struct FSubstrateSubsurfaceHeader
 	// If !bIsProfile: 101010 mean free path
 	uint Bytes;
 };
-
-// Sub-surface scattering types
-#define SSS_TYPE_INVALID						(0u)
-#define SSS_TYPE_WRAP							(1u)
-#define SSS_TYPE_DIFFUSION						(2u)
-#define SSS_TYPE_DIFFUSION_PROFILE				(3u)
-#define SSS_TYPE_SIMPLEVOLUME					(4u)
-#define SSS_TYPE_COUNT							(5u)
 
 // Note: SSSHeader only stores INVALID, WRAP, DIFFUSION, DIFFUSION_PROFILE type. This is because the type is represented onto 2bits and 
 //       other SSS types don't have/need side payload. This means SIMPLEVOLUME is trunked.

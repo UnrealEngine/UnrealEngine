@@ -51,6 +51,7 @@
 #include "DynamicBVH.h"
 #include "OIT/OIT.h"
 #include "ShadingEnergyConservation.h"
+#include "Substrate/Substrate.h"
 #include "Substrate/Glint/GlintShadingLUTs.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "SpanAllocator.h"
@@ -933,6 +934,8 @@ private:
 
 	} EyeAdaptationManager;
 
+	FSubstrateViewDebugData SubstrateViewDebugData;
+
 	// The LUT used by tonemapping.  In stereo this is only computed and stored by the Left Eye.
 	TRefCountPtr<IPooledRenderTarget> CombinedLUTRenderTarget;
 
@@ -1410,6 +1413,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return CombinedLUTRenderTarget.GetReference();
 	}
 
+	FSubstrateViewDebugData& GetSubstrateViewDebugData()
+	{
+		return SubstrateViewDebugData;
+	}
+
 	// FRenderResource interface.
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
@@ -1419,7 +1427,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void ReleaseRHI() override
 	{
 		HZBOcclusionTests.ReleaseRHI();
-		EyeAdaptationManager.SafeRelease();
+		EyeAdaptationManager.SafeRelease(); 
+		SubstrateViewDebugData.SafeRelease();
 		OcclusionFeedback.ReleaseResource();
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bValidEyeAdaptationTexture = false;

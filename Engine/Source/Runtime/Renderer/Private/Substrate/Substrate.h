@@ -185,6 +185,24 @@ struct FSubstrateViewData
 	void Reset();
 };
 
+// The substrate debug data for each view
+struct FSubstrateViewDebugData
+{
+	uint32 PixelMaterialDebugDataSizeBytes = 0;
+	TQueue<TSharedPtr<FRHIGPUBufferReadback>> ReadbackQueries;
+
+	FSubstrateViewDebugData();
+
+	struct FTransientPixelDebugBuffer
+	{
+		FRDGBufferRef PixelMaterialDebugData = nullptr;
+		FRDGBufferUAVRef PixelMaterialDebugDataUAV = nullptr;
+	};
+	FTransientPixelDebugBuffer CreateTransientPixelDebugBuffer(FRDGBuilder& GraphBuilder);
+
+	void SafeRelease();
+};
+
 namespace Substrate
 {
 constexpr uint32 StencilBit_Fast			= 0x10; // In sync with SceneRenderTargets.h - GET_STENCIL_BIT_MASK(STENCIL_SUBSTRATE_FASTPATH)
@@ -222,6 +240,8 @@ void AddSubstrateOpaqueRoughRefractionPasses(
 
 bool ShouldRenderSubstrateDebugPasses(const FViewInfo& View);
 FScreenPassTexture AddSubstrateDebugPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FScreenPassTexture& ScreenPassSceneColor);
+
+void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneColorTexture, EShaderPlatform Platform, FSubstrateViewDebugData::FTransientPixelDebugBuffer& NewSubstratePixelDebugBuffer);
 
 class FSubstrateTilePassVS : public FGlobalShader
 {

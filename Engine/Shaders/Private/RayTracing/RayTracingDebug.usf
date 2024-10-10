@@ -16,6 +16,7 @@
 #include "../ShaderPrint.ush"
 #include "../Substrate/Substrate.ush"
 #include "../Substrate/SubstrateVisualizeCommon.ush"
+#include "/Engine/Shared/SubstrateVisualizeDefinitions.h"
 
 #include "RayTracingDebugUtils.ush"
 #include "RayTracingLightCullingCommon.ush"
@@ -140,6 +141,9 @@ float4 DebugRayTracingMaterial(uint2 PixelCoord, FRayDesc Ray, bool bIsFarField,
 				const float3 V = -normalize(TranslatedWorldPosition - PrimaryView.TranslatedWorldCameraOrigin);
 				const uint ClosureIndex = 0;
 				SubstratePrintMaterialProperties(Ctx, PixelCoord, TranslatedWorldPosition, V, ClosureIndex, Payload.SubstrateData);
+
+				SerializeSubstratePixelDebugDataEntry(PixelCoord, Payload.SubstrateData);
+
 			}
 			bWriteOuput = false;
 			return float4(0, 0, 0, 1);

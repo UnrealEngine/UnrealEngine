@@ -9,7 +9,7 @@
 
 #ifndef __cplusplus
 // Change this to force recompilation of all Substrate dependent shaders (for instance https://guidgenerator.com/online-guid-generator.aspx)
-#pragma message("UESHADERMETADATA_VERSION 1F256706-39AF-450F-A2C1-6A10D9030F4E")
+#pragma message("UESHADERMETADATA_VERSION ADA0DF8F-BCE7-4921-89DF-E00C06DA6844")
 #endif
 
 // Closure offsets are packed into 32bits, each entry using SUBSTRATE_CLOSURE_OFFSET_BIT_COUNT bits
@@ -103,3 +103,31 @@
 	#define GetSubstrateTileTypeDispatchIndirectArgOffset_Byte(x)  (x * DISPATCH_INDIRECT_UINT_COUNT * 4)
 	#define GetSubstrateTileTypeDispatchIndirectArgOffset_DWord(x) (x * DISPATCH_INDIRECT_UINT_COUNT)
 #endif
+
+#define HEADER_MATERIALMODE_NONE				0
+#define HEADER_MATERIALMODE_SLAB_SIMPLE			1
+#define HEADER_MATERIALMODE_SLAB_SINGLE			2
+#define HEADER_MATERIALMODE_SLAB_COMPLEX		3
+#define HEADER_MATERIALMODE_SLWATER				4
+#define HEADER_MATERIALMODE_HAIR				5
+#define HEADER_MATERIALMODE_EYE					6
+// Up to 8 material modes: 1 remains.
+
+// Special optmised modes for the single BSDF path.
+#define HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT	3
+#define HEADER_SINGLE_OPTLEGACYMODE_BIT_MASK	((1u<<HEADER_SINGLE_OPTLEGACYMODE_BIT_COUNT)-1u)
+#define SINGLE_OPTLEGACYMODE_NONE				0
+#define SINGLE_OPTLEGACYMODE_CLEARCOAT			1
+#define SINGLE_OPTLEGACYMODE_CLOTH				2
+#define SINGLE_OPTLEGACYMODE_SSSWRAP			3
+#define SINGLE_OPTLEGACYMODE_SSSPROFILE			4
+#define SINGLE_OPTLEGACYMODE_SSSWRAP_THIN		5
+// 5 more remains: Also how to deal with Aniso?
+
+// Sub-surface scattering types
+#define SSS_TYPE_INVALID						(0u)
+#define SSS_TYPE_WRAP							(1u)
+#define SSS_TYPE_DIFFUSION						(2u)
+#define SSS_TYPE_DIFFUSION_PROFILE				(3u)
+#define SSS_TYPE_SIMPLEVOLUME					(4u)
+#define SSS_TYPE_COUNT							(5u)

@@ -15,6 +15,7 @@
 #define SUBSTRATE_COMPLEXSPECIALPATH 1				// Allow to read data from complex special path
 #include "/Engine/Private/Substrate/SubstrateEvaluation.ush"
 #include "/Engine/Private/Substrate/SubstrateTile.ush"
+#include "/Engine/Shared/SubstrateVisualizeDefinitions.h"
 
 #if SUBSTRATE_INLINE_SHADING == 0
 #include "/Engine/Private/Substrate/SubstrateVisualizeCommon.ush"
@@ -35,9 +36,6 @@ int2 GetCursorPosition()
 
 #if SHADER_MATERIALPRINT
 
-uint ClosureIndex;
-RWBuffer<uint> RWPositionOffsetBuffer;
-
 float3 GetWorldPositionFromPixelPos(uint2 PixelPos)
 {
 	const float2 BufferUV = SvPositionToBufferUV(float4(PixelPos + 0.5f, 0, 0));
@@ -55,24 +53,23 @@ void MaterialPrintInfoCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	const float3 WorldPosition = GetWorldPositionFromPixelPos(PixelPos);
 	const float3 V = -normalize(WorldPosition - PrimaryView.TranslatedWorldCameraOrigin);
 
-	FShaderPrintContext Context;
-	if (ClosureIndex > 0)
-	{
-		float2 PrintOffset;
-		PrintOffset.x = asfloat(RWPositionOffsetBuffer[0]);
-		PrintOffset.y = asfloat(RWPositionOffsetBuffer[1]);
-		Context = InitShaderPrintContext(true, PrintOffset);
-	}
-	else
-	{
-		Context = InitShaderPrintContext(true, uint2(50, 50));
-	}
+	FShaderPrintContext Context = InitShaderPrintContext(true, uint2(50, 50));
 
-	// Print pixel material properties
-	SubstratePrintMaterialProperties(Context, PixelPos, WorldPosition, V, ClosureIndex);
+	// Print pixel material properties. Simple print for simple compilers such as dx11/fxc which cannot handle loop...
+#if SUBSTRATE_MAX_CLOSURE_COUNT!= 8
+#error Unsupported SUBSTRATE_MAX_CLOSURE_COUNT in visualisation shader.
+#endif
+	SubstratePrintMaterialProperties(Context, PixelPos, WorldPosition, V, 0);
+	SubstratePrintMaterialProperties(Context, PixelPos, WorldPosition, V, 1);
+	SubstratePrintMaterialProperties(Context, PixelPos, WorldPosition, V, 2);
+	SubstratePrintMaterialProperties(Context, PixelPos, WorldPosition, V, 3);
+	SubstratePrintMaterialProperties(Context, PixelPos, WorldPosition, V, 4);
+	SubstratePrintMaterialProperties(Context, PixelPos, WorldPosition, V, 5);
+	SubstratePrintMaterialProperties(Context, PixelPos, WorldPosition, V, 6);
+	SubstratePrintMaterialProperties(Context, PixelPos, WorldPosition, V, 7);
 
-	RWPositionOffsetBuffer[0] = asuint(Context.Pos.x);
-	RWPositionOffsetBuffer[1] = asuint(Context.Pos.y);
+	// Serialise out to buffer for print.
+	SerializeSubstratePixelDebugDataEntry(PixelPos);
 
 	// Print pixel footprint
 	const float3 WorldPositionX = GetWorldPositionFromPixelPos(PixelPos + uint2(1, 0));
