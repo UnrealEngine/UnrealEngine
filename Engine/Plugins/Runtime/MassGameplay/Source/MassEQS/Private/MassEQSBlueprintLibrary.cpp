@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEQSBlueprintLibrary.h"
-
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "MassCommonFragments.h"
 #include "MassSignalSubsystem.h"
 #include "MassEntitySubsystem.h"

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassActorEditorSubsystem.h"
+#include "Subsystems/SubsystemCollection.h"
 #include "MassActorSubsystem.h"
 #include "MassEntityManager.h"
 #include "MassEntityEditorSubsystem.h"
