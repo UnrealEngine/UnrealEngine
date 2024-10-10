@@ -31,7 +31,7 @@ struct FAnimNextBlendStackTraitSharedData : public FAnimNextTraitSharedData
 
 	/** Asset to use as a sub-graph */
 	UPROPERTY(EditAnywhere, Category = "Default")
-	TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
+	TObjectPtr<const UObject> Object;
 
 	/** Blend time to use when sub-graph pin input changes */
 	UPROPERTY(EditAnywhere, Category = "Default")
@@ -43,7 +43,7 @@ struct FAnimNextBlendStackTraitSharedData : public FAnimNextTraitSharedData
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
-		GeneratorMacro(AnimationGraph) \
+		GeneratorMacro(Object) \
 		GeneratorMacro(BlendTime) \
 		GeneratorMacro(bForceBlend) \
 
@@ -58,7 +58,7 @@ struct FAnimNextBlendStackRequesterTraitSharedData : public FAnimNextTraitShared
 
 	/** Asset to use as a sub-graph */
 	UPROPERTY(EditAnywhere, Category = "Default")
-	TObjectPtr<const UAnimNextAnimationGraph> AnimationGraph;
+	TObjectPtr<const UObject> Object;
 
 	/** Blend time to use when sub-graph pin input changes */
 	UPROPERTY(EditAnywhere, Category = "Default")
@@ -70,7 +70,7 @@ struct FAnimNextBlendStackRequesterTraitSharedData : public FAnimNextTraitShared
 
 	// Latent pin support boilerplate
 	#define TRAIT_LATENT_PROPERTIES_ENUMERATOR(GeneratorMacro) \
-		GeneratorMacro(AnimationGraph) \
+		GeneratorMacro(Object) \
 		GeneratorMacro(BlendTime) \
 		GeneratorMacro(bForceBlend) \
 
@@ -172,8 +172,8 @@ namespace UE::AnimNext
 	/**
 	 * FBlendStackTrait
 	 * 
-	 * Standalone blend stack that exposes desired graph and blend time as pins. 
-	 * A new graph will be pushed every time the newest graph does not match the pin (or bForceBlend is true).
+	 * Standalone blend stack that exposes desired object and blend time as pins.
+	 * A new graph will be pushed every time the newest object does not match the pin (or bForceBlend is true).
 	 */	
 	struct FBlendStackTrait : FBlendStackCoreTrait, IUpdate
 	{
@@ -203,6 +203,5 @@ namespace UE::AnimNext
 
 		// IUpdate impl
 		virtual void PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
-		virtual void OnBecomeRelevant(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const override;
 	};
 }

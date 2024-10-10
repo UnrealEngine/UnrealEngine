@@ -2,47 +2,55 @@
 
 #include "AnimNextStateTreeContext.h"
 
-#include "DataInterface/DataInterfaceStructAdapter.h"
+#include "AnimNextAnimGraphSettings.h"
 #include "TraitCore/TraitStackBinding.h"
 #include "TraitInterfaces/IBlendStack.h"
+#include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ISmoothBlend.h"
 #include "TraitInterfaces/ITimeline.h"
 
-bool FAnimNextStateTreeTraitContext::PushAnimationGraphOntoBlendStack(TNonNullPtr<UAnimNextAnimationGraph> InAnimationGraph, const FAlphaBlendArgs& InBlendArguments, TArrayView<const FInstancedStruct> PayloadStructs) const
-{		
-	if (Binding && Context)
+bool FAnimNextStateTreeTraitContext::PushAssetOntoBlendStack(TNonNullPtr<UObject> InAsset, const FAlphaBlendArgs& InBlendArguments, FAnimNextDataInterfacePayload&& InPayload) const
+{
+	using namespace UE::AnimNext;
+
+	if (Binding == nullptr || Context == nullptr)
 	{
-		UE::AnimNext::TTraitBinding<UE::AnimNext::IBlendStack> BlendStackBinding;
-		if(Binding->GetInterface<UE::AnimNext::IBlendStack>(BlendStackBinding))
-		{
-			UE::AnimNext::IBlendStack::FGraphRequestPtr ActiveGraphRequest;
-			BlendStackBinding.GetActiveGraph(*Context, ActiveGraphRequest);
-
-			if (ActiveGraphRequest && ActiveGraphRequest->AnimationGraph == InAnimationGraph)
-			{
-				return true;
-			}
-			
-			UE::AnimNext::IBlendStack::FGraphRequest NewGraphRequest;
-			NewGraphRequest.BlendArgs = InBlendArguments;
-			NewGraphRequest.AnimationGraph = InAnimationGraph.Get();
-			NewGraphRequest.Payloads.Append(PayloadStructs);
-			
-			BlendStackBinding.PushGraph(*Context, MoveTemp(NewGraphRequest));
-
-			return true;
-		}
+		return false;
 	}
 
-	return false;
+	TTraitBinding<IBlendStack> BlendStackBinding;
+	if(!Binding->GetStackInterface<IBlendStack>(BlendStackBinding))
+	{
+		return false;
+	}
+
+	// Get a graph to instantiate
+	const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(*Context, *Binding, InAsset);
+	if(AnimationGraph == nullptr)
+	{
+		return false;
+	}
+
+	// Get a payload to instantiate to control the graph
+	IPayloadFactory::GetPayloadForGraphWithFallback(*Context, *Binding, InAsset, AnimationGraph, InPayload);
+
+	IBlendStack::FGraphRequest NewGraphRequest;
+	NewGraphRequest.BlendArgs = InBlendArguments;
+	NewGraphRequest.FactoryObject = InAsset;
+	NewGraphRequest.AnimationGraph = AnimationGraph;
+	NewGraphRequest.GraphPayload = MoveTemp(InPayload);
+
+	BlendStackBinding.PushGraph(*Context, MoveTemp(NewGraphRequest));
+
+	return true;
 }
 
-float FAnimNextStateTreeTraitContext::QueryPlaybackRatio(TNonNullPtr<UAnimNextAnimationGraph> InAnimationGraph) const
+float FAnimNextStateTreeTraitContext::QueryPlaybackRatio(TNonNullPtr<UObject> InAsset) const
 {
 	if (Binding && Context)
 	{
 		UE::AnimNext::TTraitBinding<UE::AnimNext::ITimeline> Timeline;
-		if (Binding->GetInterface<UE::AnimNext::ITimeline>(Timeline))
+		if (Binding->GetStackInterface<UE::AnimNext::ITimeline>(Timeline))
 		{
 			UE::AnimNext::FTimelineProgress Progress = Timeline.GetProgress(*Context);
 

@@ -18,7 +18,9 @@ namespace UnrealBuildTool.Rules
 				    "UnrealEd",
 				    "AssetDefinition",
 				    "AnimNextAnimGraph",
-				    "RigVM"
+				    "RigVM",
+				    "StructUtilsEditor",
+				    "PropertyEditor",
 			    });
 
 			PublicDependencyModuleNames.AddRange(

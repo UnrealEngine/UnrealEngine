@@ -141,6 +141,10 @@ private:
 	template<typename HostType>
 	bool BindToHostHelper(const HostType& InHost, bool bInAutoBind);
 
+	// Bind the variables in the supplied traits in scope to their respective public variables, represented by structs held on a host
+	// Note: struct views are mutable here as bindings allow writes!
+	void BindPublicVariables(TArrayView<FStructView> InHostStructs);
+
 	// Bind the variables in the supplied traits in scope to their respective public variables, so they point at host memory
 	void BindPublicVariables(TConstArrayView<UE::AnimNext::IDataInterfaceHost*> InHosts);
 

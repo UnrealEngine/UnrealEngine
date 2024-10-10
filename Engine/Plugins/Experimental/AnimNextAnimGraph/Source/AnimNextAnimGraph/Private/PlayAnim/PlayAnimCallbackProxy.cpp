@@ -2,6 +2,7 @@
 
 #include "PlayAnim/PlayAnimCallbackProxy.h"
 #include "Animation/AnimSequence.h"
+#include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PlayAnimCallbackProxy)
 
@@ -16,7 +17,7 @@ UPlayAnimCallbackProxy::UPlayAnimCallbackProxy(const FObjectInitializer& ObjectI
 UPlayAnimCallbackProxy* UPlayAnimCallbackProxy::CreateProxyObjectForPlayAnim(
 	UAnimNextComponent* AnimNextComponent,
 	FName SlotName,
-	UAnimSequence* AnimationObject,
+	UAnimSequence* AnimSequence,
 	float PlayRate,
 	float StartPosition,
 	UE::AnimNext::FPlayAnimBlendSettings BlendInSettings,
@@ -24,7 +25,7 @@ UPlayAnimCallbackProxy* UPlayAnimCallbackProxy::CreateProxyObjectForPlayAnim(
 {
 	UPlayAnimCallbackProxy* Proxy = NewObject<UPlayAnimCallbackProxy>();
 	Proxy->SetFlags(RF_StrongRefOnFrame);
-	Proxy->Play(AnimNextComponent, SlotName, AnimationObject, PlayRate, StartPosition, BlendInSettings, BlendOutSettings);
+	Proxy->Play(AnimNextComponent, SlotName, AnimSequence, PlayRate, StartPosition, BlendInSettings, BlendOutSettings);
 	return Proxy;
 }
 
@@ -46,19 +47,19 @@ UPlayAnimCallbackProxy* UPlayAnimCallbackProxy::CreateProxyObjectForPlayAsset(
 bool UPlayAnimCallbackProxy::Play(
 	UAnimNextComponent* AnimNextComponent,
 	FName SlotName,
-	UAnimSequence* AnimationObject,
+	UAnimSequence* AnimSequence,
 	float PlayRate,
 	float StartPosition,
 	const UE::AnimNext::FPlayAnimBlendSettings& BlendInSettings,
 	const UE::AnimNext::FPlayAnimBlendSettings& BlendOutSettings)
 {
-	FInstancedStruct Payload;
-	Payload.InitializeAs<FAnimNextPlayAnimPayload>();
-	FAnimNextPlayAnimPayload& PlayAnimPayload = Payload.GetMutable<FAnimNextPlayAnimPayload>();
-	PlayAnimPayload.AnimationObject = AnimationObject;
-	PlayAnimPayload.PlayRate = PlayRate;
-	PlayAnimPayload.StartPosition = StartPosition;
-	return Play(AnimNextComponent, SlotName, AnimationObject, MoveTemp(Payload), BlendInSettings, BlendOutSettings);
+	FInstancedStruct NativeInterface;
+	NativeInterface.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
+	FAnimNextNativeDataInterface_AnimSequencePlayer& PlayNativeInterface = NativeInterface.GetMutable<FAnimNextNativeDataInterface_AnimSequencePlayer>();
+	PlayNativeInterface.AnimSequence = AnimSequence;
+	PlayNativeInterface.PlayRate = PlayRate;
+	PlayNativeInterface.StartPosition = StartPosition;
+	return Play(AnimNextComponent, SlotName, AnimSequence, MoveTemp(NativeInterface), BlendInSettings, BlendOutSettings);
 }
 
 bool UPlayAnimCallbackProxy::Play(
@@ -77,7 +78,7 @@ bool UPlayAnimCallbackProxy::Play(
 		RequestArgs.Object = Object;
 		RequestArgs.BlendInSettings = BlendInSettings;
 		RequestArgs.BlendOutSettings = BlendOutSettings;
-		RequestArgs.Payload = MoveTemp(Payload);
+		RequestArgs.Payload.AddNative(MoveTemp(Payload));
 
 		auto Request = UE::AnimNext::MakePlayAnimRequest();
 		Request->OnCompleted.BindUObject(this, &UPlayAnimCallbackProxy::OnPlayAnimCompleted);
