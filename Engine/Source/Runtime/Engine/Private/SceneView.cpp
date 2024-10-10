@@ -28,6 +28,7 @@
 #include "Camera/CameraTypes.h"
 #include "UObject/Interface.h"
 #include "TextureResource.h"
+#include "HDRHelper.h"
 
 DEFINE_LOG_CATEGORY(LogBufferVisualization);
 DEFINE_LOG_CATEGORY(LogNaniteVisualization);
@@ -2988,6 +2989,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bOverrideVirtualTextureThrottle = false;
 	VirtualTextureFeedbackFactor = GVirtualTextureFeedbackFactor;
+
+	if (IsDefaultBackBufferLinearSDR())
+	{
+		// We preserve linear color values when users select the Float RGBA frame buffer pixel format.
+		// Note: This could be removed if our tonemap pass correctly handled DisplayGamma 1.0 (instead of asymmetrically inverting gamma 2.2 before applying sRGB).
+		SceneCaptureSource = SCS_FinalToneCurveHDR;
+	}
 
 #if !WITH_EDITOR
 	check(!EngineShowFlags.StationaryLightOverlap);

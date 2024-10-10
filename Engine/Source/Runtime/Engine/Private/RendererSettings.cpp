@@ -4,6 +4,7 @@
 #include "GPUSkinVertexFactory.h"
 #include "ColorManagement/ColorSpace.h"
 #include "HAL/PlatformFile.h"
+#include "HDRHelper.h"
 #include "SceneManagement.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
@@ -479,6 +480,11 @@ bool URendererSettings::CanEditChange(const FProperty* InProperty) const
 	if ((InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, bMobilePostProcessing)))
 	{
 		return MobileShadingPath.GetValue() == 0;
+	}
+
+	if ((InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, DefaultBackBufferPixelFormat)))
+	{
+		return !IsHDREnabled();
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

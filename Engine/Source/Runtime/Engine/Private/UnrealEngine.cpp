@@ -2149,6 +2149,11 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	SelectedMaterialColor = DefaultSelectedMaterialColor;
 	SelectionOutlineColor = DefaultSelectedMaterialColor;
 
+	if (IsDefaultBackBufferLinearSDR())
+	{
+		DisplayGamma = 1.0f;
+	}
+
 #if WITH_EDITOR
 	FModuleManager::Get().LoadModule("WorldPartitionEditor");
 #endif

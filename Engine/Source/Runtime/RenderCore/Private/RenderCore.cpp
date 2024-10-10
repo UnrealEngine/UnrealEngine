@@ -462,6 +462,18 @@ RENDERCORE_API bool IsHDRAllowed()
 	return (CVarAllowHDR.GetValueOnAnyThread() != 0);
 }
 
+RENDERCORE_API bool IsDefaultBackBufferLinearSDR()
+{
+	// Note: Renderer settings console variable requires project restart, so we can statically cache this check.
+	static const bool bIsDefaultBackBufferLinear = []() -> bool
+		{
+			const TConsoleVariableData<int32>* CVarDefaultBackBufferPixelFormat = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.DefaultBackBufferPixelFormat"));
+			return CVarDefaultBackBufferPixelFormat ? CVarDefaultBackBufferPixelFormat->GetValueOnAnyThread() == 3 /* EDefaultBackBufferPixelFormat::DBBPF_FloatRGBA */ : false;
+		}();
+	
+	return bIsDefaultBackBufferLinear && !IsHDREnabled();
+}
+
 RENDERCORE_API EDisplayOutputFormat HDRGetDefaultDisplayOutputFormat()
 {
 	return static_cast<EDisplayOutputFormat>(FMath::Clamp(CVarDisplayOutputDevice.GetValueOnAnyThread(), 0, static_cast<int32>(EDisplayOutputFormat::MAX) - 1));

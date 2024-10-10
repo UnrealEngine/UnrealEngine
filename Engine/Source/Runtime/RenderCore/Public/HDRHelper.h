@@ -7,6 +7,8 @@
 RENDERCORE_API bool IsHDREnabled();
 RENDERCORE_API bool IsHDRAllowed();
 
+RENDERCORE_API bool IsDefaultBackBufferLinearSDR();
+
 RENDERCORE_API void HDRGetMetaData(EDisplayOutputFormat& OutDisplayOutputFormat, EDisplayColorGamut& OutDisplayColorGamut, bool& OutbHDRSupported,
 								   const FVector2D& WindowTopLeft, const FVector2D& WindowBottomRight, void* OSWindow);
 
