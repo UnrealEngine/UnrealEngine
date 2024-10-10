@@ -54,7 +54,7 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 		.Padding(5, 5)
 		.AutoSize()
 		[
-				SNew(SHorizontalBox)
+			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot()
 			.Padding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
 			.AutoWidth()
@@ -65,6 +65,21 @@ void SIntegrationWidget::Construct(const FArguments& InArgs)
 				.Text_Lambda([this]() { return FText::FromString(GetSwarmLinkText()); })
 				.ToolTipText_Lambda([this]() { FString Url; return ModelInterface->GetSwarmReviewUrl(Url) ? FText::FromString(Url) : FText::FromString("No Swarm Review Specified");  })
 				.OnNavigate_Lambda([this]() { FString Url; if(ModelInterface->GetSwarmReviewUrl(Url)) { FPlatformProcess::LaunchURL(*Url, nullptr, nullptr); }})
+			]
+		]
+		+SScrollBox::Slot()
+		.Padding(5, 5)
+		.AutoSize()
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.ColorAndOpacity(FStyleColors::Error)
+				.Visibility_Lambda([&ModelInterface = ModelInterface]{ return ModelInterface->HasSubmitToolTag() ? EVisibility::Collapsed : EVisibility::All; })
+				.Text(FText::FromString(TEXT("Required validations have failed or need to finish running.")))
 			]
 		]
 		+SScrollBox::Slot()
@@ -119,19 +134,20 @@ void SIntegrationWidget::Open()
 		ParentWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateLambda([](const TSharedRef<SWindow>& Window) { Window->HideWindow(); }));
 		FSlateApplication::Get().AddWindowAsNativeChild(ParentWindow.ToSharedRef(), MainWindow.ToSharedRef(), false);
 
-		FDeprecateSlateVector2D NewPosition = MainWindow->GetPositionInScreen();
-		NewPosition.X += MainWindow->GetSizeInScreen().X;
-		ParentWindow->MoveWindowTo(NewPosition);
-
-		float ySize = ParentWindow->IsWindowMaximized() ? 300 : MainWindow->GetSizeInScreen().Y - 40;
-		ParentWindow->Resize(FDeprecateSlateVector2D(400, ySize));
-
-		FSubmitToolUtils::EnsureWindowIsInView(ParentWindow.ToSharedRef(), true);
-
 		ParentWindow->SetContent(AsShared());
 	}
 
 	ParentWindow->SetTitle(FText::FromString(FString::Printf(TEXT("Integration information for CL %s"), *ModelInterface->GetCLID())));
+
+	FDeprecateSlateVector2D NewPosition = MainWindow->GetPositionInScreen();
+	NewPosition.X += MainWindow->GetSizeInScreen().X;
+	ParentWindow->MoveWindowTo(NewPosition);
+
+	float ySize = ParentWindow->IsWindowMaximized() ? 300 : MainWindow->GetSizeInScreen().Y - 40;
+	ParentWindow->Resize(FDeprecateSlateVector2D(400, ySize));
+
+	FSubmitToolUtils::EnsureWindowIsInView(ParentWindow.ToSharedRef(), true);
+
 	ParentWindow->BringToFront();
 	ParentWindow->ShowWindow();
 

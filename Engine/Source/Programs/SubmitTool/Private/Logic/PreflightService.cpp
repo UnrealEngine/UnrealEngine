@@ -621,7 +621,8 @@ void FPreflightService::OnCreateShelveOperationComplete(const FSourceControlOper
 
 bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate) const
 {
-	bool bFoundTemplate = false;
+	FConfiguration::AddOrUpdateEntry(TEXT("$(StreamRoot)"),	ServiceProvider->GetService<ISTSourceControlService>()->GetRootStreamName());
+
 	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider->GetService<FChangelistService>();
 
 	// Get the list of files in the changelist

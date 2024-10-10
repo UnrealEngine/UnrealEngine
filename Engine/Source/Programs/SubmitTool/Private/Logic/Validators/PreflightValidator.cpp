@@ -176,6 +176,12 @@ void FPreflightValidator::ValidatePreflights(const TUniquePtr<FPreflightList>& I
 		return;
 	}
 
+	if (RunningPreflights > 0)
+	{
+		UE_LOG(LogValidators, Log, TEXT("[%s] Periodically checking updated horde state... If you see your PF has finished in horde you can force a refresh in the preflight tag refresh button"), *GetValidatorName());
+		UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Periodically checking updated horde state... If you see your PF has finished in horde you can force a refresh in the preflight tag refresh button"), *GetValidatorName());
+	}
+
 	// Fail early even if other PF are running
 	if(!FailedPreflights.IsEmpty())
 	{

@@ -157,6 +157,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 		.OnTextChanged_Lambda([&ModelInterface = ModelInterface](const FText& newText) { ModelInterface->SetCLDescription(newText); })
 		.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type CommitType) { if(CommitType != ETextCommit::OnEnter) { ModelInterface->ValidateCLDescription(); }})
 		.AutoWrapText(true)
+		.OnIsTypedCharValid(FOnIsTypedCharValid::CreateLambda([](const TCHAR) { return true; }))
 		.IsReadOnly(false)
 		.IsEnabled_Static(&FModelInterface::GetInputEnabled);
 
@@ -402,6 +403,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 				SNew(SCheckBox)
 				.IsChecked_Lambda([this]() { return ModelInterface->bSubmitOnSuccessfulValidation ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 				.OnCheckStateChanged_Lambda([this](ECheckBoxState InNewState) { ModelInterface->bSubmitOnSuccessfulValidation = !ModelInterface->bSubmitOnSuccessfulValidation; })
+				.IsFocusable(false)
 			]
 			+SHorizontalBox::Slot()
 			.AutoWidth()

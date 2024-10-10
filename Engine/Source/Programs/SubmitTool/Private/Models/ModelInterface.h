@@ -127,7 +127,7 @@ public:
 
 	void ValidateChangelist() const													{ ValidationService->QueueAll(); }
 	void ValidateSingle(const FName& ValidatorId) const								{ ValidationService->QueueSingle(ValidatorId, true); }
-	void ValidateCLDescription() const												{ ValidationService->QueueByArea(ETaskArea::Changelist); }
+	void ValidateCLDescription() const												{ ValidationService->StopTasksByArea(ETaskArea::Changelist); ValidationService->QueueByArea(ETaskArea::Changelist); }
 	bool IsCLValid() const															{ return ValidationService->GetIsRunSuccessful(); }
 	bool CanLaunchPreflight() const;
 	void ReevaluateSubmitToolTag();

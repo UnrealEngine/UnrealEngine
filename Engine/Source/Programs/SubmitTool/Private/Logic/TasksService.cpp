@@ -459,3 +459,14 @@ void FTasksService::StopTasks(const FName& InTaskId)
 		}
 	}
 }
+
+void FTasksService::StopTasksByArea(const ETaskArea& InArea)
+{
+	for (const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
+	{
+		if ((TaskPair.Value->Definition->TaskArea & InArea) != ETaskArea::None)
+		{
+			TaskPair.Value->CancelValidation();
+		}
+	}
+}

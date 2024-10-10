@@ -19,8 +19,9 @@ bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 	}
 
 	// Wait for the GetUsersAndGroups asynchronously to finish validation
-	ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetUsersAndGroups(FOnUsersAndGroupsGet::FDelegate::CreateLambda([&bPasses, this, InTags](TArray<TSharedPtr<FUserData>>& InP4Users, TArray<TSharedPtr<FString>>& InP4Groups)
+	ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetUsersAndGroups(FOnUsersAndGroupsGet::FDelegate::CreateLambda([bPasses, this, InTags](TArray<TSharedPtr<FUserData>>& InP4Users, TArray<TSharedPtr<FString>>& InP4Groups)
 		{
+			bool bResult = bPasses;
 			for (const FTag* tag : InTags)
 			{
 				if (tag->IsEnabled() && tag->Definition.bIsUserValue)
@@ -35,11 +36,11 @@ bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 				else
 				{
 					tag->SetTagState(ETagState::Failed);
-					bPasses = false;
+					bResult = false;
 				}
 			}
 
-			ValidationFinished(bPasses);
+			ValidationFinished(bResult);
 		}));
 
 	return true;
