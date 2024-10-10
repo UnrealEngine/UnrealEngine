@@ -275,7 +275,7 @@ void UObjectBase::LowLevelRename(FName NewName,UObject *NewOuter)
 UPackage* UObjectBase::GetExternalPackage() const
 {
 	// if we have no outer, consider this a package, packages returns themselves as their external package
-	if (OuterPrivate == nullptr)
+	if (UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(this) == nullptr)
 	{
 		return CastChecked<UPackage>((UObject*)(this));
 	}
@@ -290,7 +290,7 @@ UPackage* UObjectBase::GetExternalPackage() const
 UPackage* UObjectBase::GetExternalPackageInternal() const
 {
 	// if we have no outer, consider this a package, packages returns themselves as their external package
-	if (OuterPrivate == nullptr)
+	if (UE::CoreUObject::Private::FObjectHandleUtils::GetNonAccessTrackedOuterNoResolve(this) == nullptr)
 	{
 		return CastChecked<UPackage>((UObject*)(this));
 	}

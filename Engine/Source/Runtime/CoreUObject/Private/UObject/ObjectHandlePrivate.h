@@ -13,7 +13,7 @@ namespace UE::CoreUObject::Private
 			return Object->OuterPrivate;
 		}
 
-		FORCEINLINE static UObject* GetNonAccessTrackedOuterNoResolve(UObjectBase* Object)
+		FORCEINLINE static UObject* GetNonAccessTrackedOuterNoResolve(const UObjectBase* Object)
 		{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			return Object->OuterPrivate.GetNoResolve();
