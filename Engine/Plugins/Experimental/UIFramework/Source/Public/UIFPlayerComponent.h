@@ -136,14 +136,26 @@ public:
 	T* GetPlayerController() const
 	{
 		static_assert(TPointerIsConvertibleFromTo<T, APlayerController>::Value, "'T' template parameter to GetPlayerController must be derived from APlayerController");
-		return Cast<T>(GetOwner());
+		AActor* Owner = GetOwner();
+		while (Owner != nullptr)
+		{
+			if (T* PC = Cast<T>(Owner))
+			{
+				return PC;
+			}
+
+			Owner = Owner->GetOwner();
+		}
+		return nullptr;
 	}
 
 	template <class T = APlayerController>
 	T* GetPlayerControllerChecked() const
 	{
 		static_assert(TPointerIsConvertibleFromTo<T, APlayerController>::Value, "'T' template parameter to GetPlayerControllerChecked must be derived from APlayerController");
-		return CastChecked<T>(GetOwner());
+		T* Result = GetPlayerController<T>();
+		check(Result);
+		return Result;
 	}
 
 	//~ Begin UActorComponent

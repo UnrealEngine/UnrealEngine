@@ -128,9 +128,13 @@ void UUIFrameworkWidget::LocalCreateUMGWidget(TNonNullPtr<IUIFrameworkWidgetTree
 			check(Class->IsChildOf(UWidget::StaticClass()));
 			LocalUMGWidget = NewObject<UWidget>(this, Class, FName(), RF_Transient);
 		}
-		LocalUMGWidget->SetIsEnabled(bIsEnabled);
-		LocalUMGWidget->SetVisibility(Visibility);
-		LocalOnUMGWidgetCreated();
+
+		if (LocalUMGWidget != nullptr)
+		{
+			LocalUMGWidget->SetIsEnabled(bIsEnabled);
+			LocalUMGWidget->SetVisibility(Visibility);
+			LocalOnUMGWidgetCreated();
+		}
 	}
 }
 

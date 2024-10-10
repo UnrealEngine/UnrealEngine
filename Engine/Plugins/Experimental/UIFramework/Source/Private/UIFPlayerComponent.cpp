@@ -157,7 +157,7 @@ bool UUIFrameworkPlayerComponent::ReplicateSubobjects(UActorChannel* Channel, cl
 void UUIFrameworkPlayerComponent::AddWidget(FUIFrameworkGameLayerSlot InEntry)
 {
 	APlayerController* LocalOwner = GetPlayerController();
-	check(LocalOwner->HasAuthority());
+	check(!LocalOwner || LocalOwner->HasAuthority());
 
 	if (InEntry.AuthorityGetWidget() == nullptr)
 	{
@@ -174,7 +174,7 @@ void UUIFrameworkPlayerComponent::AddWidget(FUIFrameworkGameLayerSlot InEntry)
 void UUIFrameworkPlayerComponent::RemoveWidget(UUIFrameworkWidget* Widget)
 {
 	APlayerController* LocalOwner = GetPlayerController();
-	check(LocalOwner->HasAuthority());
+	check(!LocalOwner || LocalOwner->HasAuthority());
 
 	if (Widget == nullptr)
 	{
@@ -222,7 +222,7 @@ FUIFrameworkWidgetOwner UUIFrameworkPlayerComponent::GetWidgetOwner() const
 void UUIFrameworkPlayerComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	APlayerController* LocalOwner = GetPlayerController();
-	check(!LocalOwner->HasAuthority());
+	check(!LocalOwner || !LocalOwner->HasAuthority());
 
 	if (ClassesToLoad.Num() == 0 && NetReplicationPending.Num() == 0)
 	{
@@ -282,7 +282,7 @@ void UUIFrameworkPlayerComponent::TickComponent(float DeltaTime, enum ELevelTick
 void UUIFrameworkPlayerComponent::LocalWidgetWasAddedToTree(const FUIFrameworkWidgetTreeEntry& Entry)
 {
 	APlayerController* LocalOwner = GetPlayerController();
-	check(!LocalOwner->HasAuthority());
+	check(!LocalOwner || !LocalOwner->HasAuthority());
 
 	if (Entry.Child && Entry.Child->LocalIsReplicationReady())
 	{
@@ -343,7 +343,7 @@ void UUIFrameworkPlayerComponent::LocalWidgetWasAddedToTree(const FUIFrameworkWi
 void UUIFrameworkPlayerComponent::LocalWidgetRemovedFromTree(const FUIFrameworkWidgetTreeEntry& Entry)
 {
 	APlayerController* LocalOwner = GetPlayerController();
-	check(!LocalOwner->HasAuthority());
+	check(!LocalOwner || !LocalOwner->HasAuthority());
 	check(!bAddingWidget);
 
 	NetReplicationPending.Remove(Entry.ReplicationID);
