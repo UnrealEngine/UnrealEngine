@@ -64,7 +64,7 @@ void SPropertyMenuTedsRowPicker::Construct(const FArguments& InArgs)
 				FSceneOutlinerInitializationOptions InitOptions;
 				InitOptions.bShowHeaderRow = true;
 				InitOptions.bShowTransient = true;
-				InitOptions.bShowSearchBox = false; // Search not currently supported in TEDS Outliner
+				InitOptions.bShowSearchBox = true;
 
 				InitOptions.ModeFactory = FCreateSceneOutlinerMode::CreateLambda([&](SSceneOutliner* Outliner)
 					{

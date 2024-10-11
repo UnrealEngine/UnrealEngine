@@ -3,6 +3,7 @@
 #include "TedsOutlinerItem.h"
 
 #include "Elements/Columns/TypedElementLabelColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "TedsOutlinerImpl.h"
 
@@ -33,7 +34,16 @@ FSceneOutlinerTreeItemID FTedsOutlinerTreeItem::GetID() const
 
 FString FTedsOutlinerTreeItem::GetDisplayString() const
 {
-	return TEXT("TEDS Item"); // TEDS-Outliner TODO: Used for searching by name, how to get this from TEDS
+	if (const FTypedElementLabelColumn* LabelColumn = TedsOutlinerImpl->GetStorage()->GetColumn<FTypedElementLabelColumn>(RowHandle))
+	{
+		return LabelColumn->Label;
+	}
+	if (const FNameColumn* NameColumn = TedsOutlinerImpl->GetStorage()->GetColumn<FNameColumn>(RowHandle))
+	{
+		return NameColumn->Name.ToString();
+	}
+
+	return TEXT("TEDS Item");
 }
 
 bool FTedsOutlinerTreeItem::CanInteract() const
