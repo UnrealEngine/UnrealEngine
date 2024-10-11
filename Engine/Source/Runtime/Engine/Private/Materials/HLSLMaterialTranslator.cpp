@@ -2988,6 +2988,7 @@ TBitArray<> FHLSLMaterialTranslator::GetVertexInterpolatorsOffsets(FString& Vert
 void FHLSLMaterialTranslator::GetSharedInputsMaterialCode(FString& PixelMembersDeclaration, FString& NormalAssignment, FString& PixelMembersInitializationEpilog, ECompiledPartialDerivativeVariation DerivativeVariation)
 {
 	int32 LastProperty = -1;
+	int32 TranslatedCodeChunkDefinitionsLargestSize = 0;
 	FString PixelInputInitializerValues;
 	FString NormalInitializerValue;
 
@@ -3008,15 +3009,17 @@ void FHLSLMaterialTranslator::GetSharedInputsMaterialCode(FString& PixelMembersD
 
 		if (!bEnableExecutionFlow)
 		{
-		// Normal requires its own separate initializer
-		if (Property == MP_Normal)
-		{
+			// Normal requires its own separate initializer
+			if (Property == MP_Normal)
+			{
 				NormalInitializerValue = FString::Printf(TEXT("\tPixelMaterialInputs.%s = %s;\n"), *PropertyName, *DerivativeVariations[DerivativeVariation].TranslatedCodeChunks[Property]);
-		}
-		else
-		{
-				if (DerivativeVariations[DerivativeVariation].TranslatedCodeChunkDefinitions[Property].Len() > 0)
+			}
+			else
+			{
+				const FString& TranslatedCodeChunkDefinitions = DerivativeVariations[DerivativeVariation].TranslatedCodeChunkDefinitions[Property];
+				if (TranslatedCodeChunkDefinitions.Len() >= TranslatedCodeChunkDefinitionsLargestSize)
 				{
+					TranslatedCodeChunkDefinitionsLargestSize = TranslatedCodeChunkDefinitions.Len();
 					LastProperty = Property;
 				}
 			}
