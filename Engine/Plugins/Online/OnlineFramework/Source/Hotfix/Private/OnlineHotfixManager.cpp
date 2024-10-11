@@ -1566,8 +1566,6 @@ void UOnlineHotfixManager::ReloadConfigsFromIniFiles()
 		return;
 	}
 
-	FlushAsyncLoading();
-
 	TArray<FString> ClassesToReload;
 
 	for (const FCloudFileHeader& FileHeader : HotfixFileList)
@@ -1591,6 +1589,8 @@ void UOnlineHotfixManager::ReloadConfigsFromIniFiles()
 
 	if (ClassesToReload.Num() > 0)
 	{
+		FlushAsyncLoading();
+		
 		TArray<UClass*> RestoredClasses;
 		RestoredClasses.Reserve(ClassesToReload.Num());
 		for (int32 Index = 0; Index < ClassesToReload.Num(); Index++)
