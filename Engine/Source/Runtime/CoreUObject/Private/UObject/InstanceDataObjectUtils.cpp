@@ -996,20 +996,6 @@ namespace UE
 
 	using FPropertyInitializedAnnotationStore = FUObjectAnnotationSparse<FPropertyInitializedAnnotation, /*bAutoRemove*/ true>;
 
-	struct TestOnDelete
-	{
-		TestOnDelete()
-		{
-			volatile int i = 0;
-			++i;
-		}
-		~TestOnDelete()
-		{
-			volatile int i = 0;
-			++i;
-		}
-	};
-
 	UE_AUTORTFM_ALWAYS_OPEN
 	FPropertyInitializedAnnotationStore& GetPropertyInitializedAnnotations()
 	{
