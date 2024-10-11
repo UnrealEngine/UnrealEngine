@@ -80,6 +80,7 @@ FSlateEditableTextLayout::FSlateEditableTextLayout(ISlateEditableTextWidget& InO
 	Marshaller = InTextMarshaller;
 	HintMarshaller = InHintTextMarshaller;
 	TextStyle = InTextStyle;
+	HintTextStyle = TextStyle;
 	TextLayout = CreateSlateTextLayout.Execute(&InOwnerWidget.GetSlateWidget().Get(), TextStyle);
 
 	WrapTextAt = 0.0f;
@@ -275,7 +276,6 @@ void FSlateEditableTextLayout::SetHintText(const TAttribute<FText>& InHintText)
 	// If we have hint text that is either non-empty or bound to a delegate, we'll also need to make the hint text layout
 	if (HintText.IsBound() || !HintText.Get(FText::GetEmpty()).IsEmpty())
 	{
-		HintTextStyle = TextStyle;
 		HintTextLayout = MakeUnique<FSlateTextBlockLayout>(OwnerWidget->GetSlateWidgetPtr().Get(), HintTextStyle, TextLayout->GetTextShapingMethod(), TextLayout->GetTextFlowDirection(), CreateSlateTextLayout, HintMarshaller.ToSharedRef(), nullptr);
 		HintTextLayout->SetDebugSourceInfo(DebugSourceInfo);
 	}
@@ -321,6 +321,7 @@ int32 FSlateEditableTextLayout::GetNumSearchResults() const
 void FSlateEditableTextLayout::SetTextStyle(const FTextBlockStyle& InTextStyle)
 {
 	TextStyle = InTextStyle;
+	HintTextStyle = TextStyle;
 
 	TextLayout->SetDefaultTextStyle(TextStyle);
 	Marshaller->MakeDirty(); // will regenerate the text using the new default style
@@ -3559,7 +3560,6 @@ int32 FSlateEditableTextLayout::OnPaint(const FPaintArgs& Args, const FGeometry&
 		const FLinearColor ThisColorAndOpacity = TextStyle.ColorAndOpacity.GetColor(InWidgetStyle);
 
 		// Make sure the hint text is the correct color before we paint it
-		HintTextStyle = TextStyle;
 		HintTextStyle.ColorAndOpacity = FLinearColor(ThisColorAndOpacity.R, ThisColorAndOpacity.G, ThisColorAndOpacity.B, 0.35f);
 		HintTextLayout->OverrideTextStyle(HintTextStyle);
 
