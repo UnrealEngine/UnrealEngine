@@ -87,6 +87,7 @@ struct FSceneOutlinerSortHelper
 	void Sort(TArray<FSceneOutlinerTreeItemPtr>& Array)
 	{
 		TArray<FSortPayload> SortData;
+		SortData.Reserve(Array.Num());
 		const auto End = Array.Num();
 		for (int32 Index = 0; Index < End; ++Index)
 		{

@@ -1940,6 +1940,7 @@ void SSceneOutliner::OnGetChildrenForOutlinerTree( FSceneOutlinerTreeItemPtr InP
 
 			// Empty out the children and repopulate them in the correct order
 			InParent->Children.Empty();
+			InParent->Children.Reserve(OutChildren.Num());
 			for (auto& Child : OutChildren)
 			{
 				InParent->Children.Emplace(Child);
