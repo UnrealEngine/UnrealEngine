@@ -695,7 +695,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 				];
 			}
 
-			if (bShouldCallTickOnlyOnEvents)
+			if (!bShowCallTick && bShouldCallTickOnlyOnEvents)
 			{
 				Box->AddSlot()
 				.AutoWidth()

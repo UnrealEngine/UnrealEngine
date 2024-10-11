@@ -489,7 +489,7 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 						];
 					}
 
-					if (RuntimeState->bHasTickTasksOnlyOnEvents)
+					if (!RuntimeState->bHasTickTasks && RuntimeState->bHasTickTasksOnlyOnEvents)
 					{
 						Box->AddSlot()
 						.AutoWidth()
