@@ -189,7 +189,10 @@ struct FSubstrateViewData
 struct FSubstrateViewDebugData
 {
 	uint32 PixelMaterialDebugDataSizeBytes = 0;
-	TQueue<TSharedPtr<FRHIGPUBufferReadback>> ReadbackQueries;
+	TQueue<TSharedPtr<FRHIGPUBufferReadback>> PixelMaterialDebugDataReadbackQueries;
+
+	uint32 SystemInfoDebugDataSizeBytes = 0;
+	TQueue<TSharedPtr<FRHIGPUBufferReadback>> SystemInfoDebugDataReadbackQueries;
 
 	FSubstrateViewDebugData();
 
@@ -199,6 +202,13 @@ struct FSubstrateViewDebugData
 		FRDGBufferUAVRef PixelMaterialDebugDataUAV = nullptr;
 	};
 	FTransientPixelDebugBuffer CreateTransientPixelDebugBuffer(FRDGBuilder& GraphBuilder);
+
+	struct FTransientSystemInfoDebugBuffer
+	{
+		FRDGBufferRef SystemInfoDebugData = nullptr;
+		FRDGBufferUAVRef SystemInfoDebugDataUAV = nullptr;
+	};
+	FTransientSystemInfoDebugBuffer CreateTransientSystemInfoDebugBuffer(FRDGBuilder& GraphBuilder);
 
 	void SafeRelease();
 };

@@ -103,23 +103,23 @@ struct FSubstratePixelDebugData
 };
 
 #ifndef __cplusplus
-RWStructuredBuffer<int> PixelMaterialDebugDataUAV;
-struct FSubstratePixelDebugDataSerializer
+RWStructuredBuffer<int> SubstrateDebugDataUAV;
+struct FSubstrateDebugDataSerializer
 {
 	int WriteIndex;
 
 	void Serialize(int Data)
 	{
-		PixelMaterialDebugDataUAV[WriteIndex++] = Data;
+		SubstrateDebugDataUAV[WriteIndex++] = Data;
 	}
 
 	void Serialize(float Data)
 	{
-		PixelMaterialDebugDataUAV[WriteIndex++] = asuint(Data);
+		SubstrateDebugDataUAV[WriteIndex++] = asuint(Data);
 	}
 };
 #else
-struct FSubstratePixelDebugDataSerializer
+struct FSubstrateDebugDataSerializer
 {
 	int ReadIndex = 0;
 	int* SubstratePixelDebugData = nullptr;
@@ -137,9 +137,9 @@ struct FSubstratePixelDebugDataSerializer
 #endif
 
 #ifndef __cplusplus
-void SerializeSubstratePixelDebugData(in FSubstratePixelDebugDataSerializer S, in FSubstratePixelDebugData D)
+void SerializeSubstratePixelDebugData(in FSubstrateDebugDataSerializer S, in FSubstratePixelDebugData D)
 #else
-void SerializeSubstratePixelDebugData(FSubstratePixelDebugDataSerializer& S, FSubstratePixelDebugData& D)
+void SerializeSubstratePixelDebugData(FSubstrateDebugDataSerializer& S, FSubstratePixelDebugData& D)
 #endif
 {
 	S.Serialize(D.ClosureCount);
@@ -601,7 +601,52 @@ void SerializeSubstratePixelDebugDataEntry(uint2 InCoord, FSubstrateRaytracingPa
 #endif
 	
 	// And serialise it.
-	FSubstratePixelDebugDataSerializer S = (FSubstratePixelDebugDataSerializer)0;
+	FSubstrateDebugDataSerializer S = (FSubstrateDebugDataSerializer)0;
 	SerializeSubstratePixelDebugData(S, Data);
 }
 #endif
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+struct FSubstrateSystemInfoData
+{
+	int TileCount[SUBSTRATE_TILE_TYPE_COUNT];
+};
+
+#ifndef __cplusplus
+void SerializeSubstrateSystemInfoDebugData(in FSubstrateDebugDataSerializer S, in FSubstrateSystemInfoData D)
+#else
+void SerializeSubstrateSystemInfoDebugData(FSubstrateDebugDataSerializer& S, FSubstrateSystemInfoData& D)
+#endif
+{
+	for (int i = 0; i < SUBSTRATE_TILE_TYPE_COUNT; ++i)
+	{
+		S.Serialize(D.TileCount[i]);
+	}
+}
+
+#ifndef __cplusplus
+
+uint GetTileCount(uint InType);
+
+void ConvertToSerializableSubstratePixelDebugData()
+{
+	FSubstrateSystemInfoData Data = (FSubstrateSystemInfoData)0;
+
+	// Setup the system info to send to the CPU for debug print
+	for (int i = 0; i < SUBSTRATE_TILE_TYPE_COUNT; ++i)
+	{
+		Data.TileCount[i] = GetTileCount(i);
+	}
+
+	// And serialise it.
+	FSubstrateDebugDataSerializer S = (FSubstrateDebugDataSerializer)0;
+	SerializeSubstrateSystemInfoDebugData(S, Data);
+}
+
+#endif
+
