@@ -16,7 +16,7 @@
 #include "Algo/Transform.h"
 
 bool GISMComponentDescriptorCopiesCanEverAffectNavigation = true;
-static FAutoConsoleVariableRef CVarDefaultUseSubObjectReplicationList(
+static FAutoConsoleVariableRef CVarSMComponentDescriptorCopiesCanEverAffectNavigation(
 	TEXT("ISM.ComponentDescriptor.CanEverAffectNavigation"),
 	GISMComponentDescriptorCopiesCanEverAffectNavigation,
 	TEXT("If true CanEverAffectNavigation property will be copied from the StaticMesh and applied to the ISM"));
