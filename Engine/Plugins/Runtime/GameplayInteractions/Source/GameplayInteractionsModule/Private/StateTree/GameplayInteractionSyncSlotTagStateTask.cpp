@@ -64,7 +64,6 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagStateTask::EnterState(FStateT
 		return EStateTreeRunStatus::Failed;
 	}
 
-	FStateTreeEventQueue& EventQueue = Context.GetMutableEventQueue();
 	
 	// Check initial state
 	bool bHasTagToMonitor = false;
@@ -86,14 +85,14 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagStateTask::EnterState(FStateT
 		UE_VLOG_UELOG(Context.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagStateTask] Sync state (initial): [%s] -> Event %s"), *TagToMonitor.ToString(), *BreakEventTag.ToString());
 
 		// Signal the other slot to change.
-		EventQueue.SendEvent(Context.GetOwner(), BreakEventTag);
+		Context.SendEvent(BreakEventTag);
 		SmartObjectSubsystem.SendSlotEvent(InstanceData.TargetSlot, BreakEventTag);
 		InstanceData.bBreakSignalled = true;
 	}
 
 	if (!InstanceData.bBreakSignalled)
 	{
-		InstanceData.OnEventHandle = OnEventDelegate->AddLambda([TargetSlot = InstanceData.TargetSlot, this, InstanceDataRef = Context.GetInstanceDataStructRef(*this), &EventQueue, SmartObjectSubsystem = &SmartObjectSubsystem, Owner = Context.GetOwner()](const FSmartObjectEventData& Data) mutable
+		InstanceData.OnEventHandle = OnEventDelegate->AddLambda([TargetSlot = InstanceData.TargetSlot, this, InstanceDataRef = Context.GetInstanceDataStructRef(*this), SmartObjectSubsystem = &SmartObjectSubsystem, EventQueue = Context.GetWeakEventQueueExecutionContext()](const FSmartObjectEventData& Data) mutable
 		{
 			if (TargetSlot == Data.SlotHandle
 				&& Data.Reason == ESmartObjectChangeReason::OnTagRemoved)
@@ -103,10 +102,10 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagStateTask::EnterState(FStateT
 				{
 					if (!InstanceData->bBreakSignalled && Data.Tag.MatchesTag(TagToMonitor))
 					{
-						UE_VLOG_UELOG(Owner, LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagStateTask] Sync state: [%s] -> Event %s"), *TagToMonitor.ToString(), *BreakEventTag.ToString());
+						UE_VLOG_UELOG(EventQueue.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagStateTask] Sync state: [%s] -> Event %s"), *TagToMonitor.ToString(), *BreakEventTag.ToString());
 
 						SmartObjectSubsystem->SendSlotEvent(InstanceData->TargetSlot, BreakEventTag);
-						EventQueue.SendEvent(Owner, BreakEventTag);
+						EventQueue.SendEvent(BreakEventTag);
 						InstanceData->bBreakSignalled = true;
 					}
 				}

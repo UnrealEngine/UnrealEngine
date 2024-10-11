@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GameplayInteractionListenSlotEventsTask.h"
 #include "StateTreeExecutionContext.h"
@@ -45,16 +45,14 @@ EStateTreeRunStatus FGameplayInteractionListenSlotEventsTask::EnterState(FStateT
 		return EStateTreeRunStatus::Failed;
 	}
 
-	FStateTreeEventQueue& EventQueue = Context.GetMutableEventQueue();
 
 	// Start piping Smart Object slot events into State Tree.
-	InstanceData.OnEventHandle = OnEventDelegate->AddLambda([TargetSlot = InstanceData.TargetSlot, &EventQueue, Owner = Context.GetOwner()](const FSmartObjectEventData& Data)
+	InstanceData.OnEventHandle = OnEventDelegate->AddLambda([TargetSlot = InstanceData.TargetSlot, EventQueue = Context.GetWeakEventQueueExecutionContext()](const FSmartObjectEventData& Data)
 	{
 		if (Data.SlotHandle == TargetSlot && Data.Reason == ESmartObjectChangeReason::OnEvent)
 		{
-			UE_VLOG_UELOG(Owner, LogStateTree, VeryVerbose, TEXT("Listen Slot Events: received %s"), *Data.Tag.ToString());
-
-			EventQueue.SendEvent(Owner, Data.Tag, Data.EventPayload);
+			UE_VLOG_UELOG(EventQueue.GetOwner(), LogStateTree, VeryVerbose, TEXT("Listen Slot Events: received %s"), *Data.Tag.ToString());
+			EventQueue.SendEvent(Data.Tag, Data.EventPayload);
 		}
 	});
 

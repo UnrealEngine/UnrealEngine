@@ -16,6 +16,8 @@ struct FStateTreeEvaluatorBase;
 struct FStateTreeTaskBase;
 struct FStateTreeConditionBase;
 struct FStateTreeEvent;
+struct FStateTreeEventQueueExecutionContext;
+struct FStateTreeWeakEventQueueExecutionContext;
 struct FStateTreeTransitionRequest;
 struct FStateTreeInstanceDebugId;
 struct FStateTreeReference;
@@ -130,6 +132,9 @@ public:
 
 	/** @return mutable references to the instance data in use. */
 	FStateTreeEventQueue& GetMutableEventQueue() const { return InstanceData.GetMutableEventQueue(); }
+
+	/** @return a minimal context to send event to the state tree. Can be store for later uses. */
+	FStateTreeWeakEventQueueExecutionContext GetWeakEventQueueExecutionContext() const;
 
 	/** @return The owner of the context */
 	UObject* GetOwner() const { return &Owner; }
@@ -940,4 +945,68 @@ private:
 
 private:
 	FStateTreeExecutionContext ExecutionContext;
+};
+
+/** Minimal context to send an event. */
+struct STATETREEMODULE_API FStateTreeEventQueueExecutionContext
+{
+public:
+	explicit FStateTreeEventQueueExecutionContext(const UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceData& InInstanceData);
+	explicit FStateTreeEventQueueExecutionContext(const UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& Storage);
+
+public:
+	/** @return The owner of the context */
+	gsl::not_null<const UObject*> GetOwner() const
+	{
+		return gsl::make_not_null(&Owner);
+	}
+
+	/** Sends event for the StateTree. */
+	void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const;
+
+private:
+	FString GetInstanceDescription() const;
+#if WITH_STATETREE_TRACE
+	FStateTreeInstanceDebugId GetInstanceDebugId() const;
+#endif // WITH_STATETREE_TRACE
+
+private:
+	const UObject& Owner;
+	const UStateTree& StateTree;
+	FStateTreeInstanceStorage& Storage;
+};
+
+/**
+ * Minimal context to send an event. This can be saved and use outside of the current stack.
+ * You are responsible to make SendEvent threadsafe if needed.
+ *
+ *		ThreadSafeAsyncCallback.AddLambda(
+ *			[MyTag, EventQueue = Context.GetWeakEventQueueExecutionContext]()
+ *			{
+ *				if (EventQueue.SendEvent(MyTag))
+ *				{
+ *					...
+ *				}
+ *			});
+ */
+struct STATETREEMODULE_API FStateTreeWeakEventQueueExecutionContext
+{
+public:
+	explicit FStateTreeWeakEventQueueExecutionContext(gsl::not_null<const UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, FStateTreeInstanceData& Storage);
+	explicit FStateTreeWeakEventQueueExecutionContext(gsl::not_null<const UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, TWeakPtr<FStateTreeInstanceStorage> Storage);
+
+public:
+	/** @return true when an event can be sent */
+	bool IsValid() const;
+
+	/** @return The owner of the context */
+	const UObject* GetOwner() const;
+
+	/** Sends event for the StateTree. */
+	bool SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const;
+
+private:
+	TWeakObjectPtr<const UObject> Owner;
+	TWeakObjectPtr<const UStateTree> StateTree;
+	TWeakPtr<FStateTreeInstanceStorage> Storage;
 };

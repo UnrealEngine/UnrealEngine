@@ -101,13 +101,14 @@ void* UStateTreeNodeBlueprintBase::GetMutablePtrToProperty(const FStateTreeBluep
 void UStateTreeNodeBlueprintBase::SendEvent(const FStateTreeEvent& Event)
 {
 	TSharedPtr<FStateTreeInstanceStorage> InstanceStorage = WeakInstanceStorage.Pin();
-
-	if (InstanceStorage == nullptr || CachedOwner == nullptr)
+	if (InstanceStorage == nullptr || CachedOwner == nullptr || CachedFrameStateTree == nullptr)
 	{
 		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Trying to call SendEvent() while node is not active. Use SendEvent() on UStateTreeComponent instead for sending signals externally."));
 		return;
 	}
-	InstanceStorage->GetMutableEventQueue().SendEvent(CachedOwner, Event.Tag, Event.Payload, Event.Origin);
+
+	FStateTreeEventQueueExecutionContext Context(*CachedOwner, *CachedFrameStateTree, *InstanceStorage.Get());
+	Context.SendEvent(Event.Tag, Event.Payload, Event.Origin);
 }
 
 void UStateTreeNodeBlueprintBase::RequestTransition(const FStateTreeStateLink& TargetState, const EStateTreeTransitionPriority Priority)

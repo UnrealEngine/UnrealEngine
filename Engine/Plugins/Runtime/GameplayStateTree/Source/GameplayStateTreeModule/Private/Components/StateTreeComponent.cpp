@@ -322,7 +322,8 @@ void UStateTreeComponent::SendStateTreeEvent(const FGameplayTag Tag, const FCons
 		return;
 	}
 
-	InstanceData.GetMutableEventQueue().SendEvent(this, Tag, Payload, Origin);
+	const FStateTreeEventQueueExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+	Context.SendEvent(Tag, Payload, Origin);
 }
 
 EStateTreeRunStatus UStateTreeComponent::GetStateTreeRunStatus() const

@@ -150,15 +150,14 @@ void FGameplayInteractionContext::SendEvent(const FGameplayTag Tag, const FConst
 	{
 		return;
 	}
-	
+
 	const FStateTreeReference& StateTreeReference = Definition->StateTreeReference;
 	const UStateTree* StateTree = StateTreeReference.GetStateTree();
 	if (!StateTree)
 	{
 		return;
 	}
-	
-	const FStateTreeExecutionContext StateTreeContext(*ContextActor, *StateTree, StateTreeInstanceData);
+	const FStateTreeEventQueueExecutionContext StateTreeContext(*ContextActor, *StateTree, StateTreeInstanceData);
 	StateTreeContext.SendEvent(Tag, Payload, Origin);
 }
 

@@ -26,22 +26,22 @@
 	STATETREE_TRACE_LOG_EVENT(TraceVerbosity, Format, ##__VA_ARGS__)
 
 #if WITH_STATETREE_TRACE
-	#define ID_NAME PREPROCESSOR_JOIN(InstanceId,__LINE__) \
+	#define STATETREE_TRACE_ID_NAME PREPROCESSOR_JOIN(InstanceId,__LINE__) \
 
 	#define STATETREE_TRACE_SCOPED_PHASE(Phase) \
-		FStateTreeInstanceDebugId ID_NAME = GetInstanceDebugId(); \
-		TRACE_STATETREE_PHASE_EVENT(ID_NAME, Phase, EStateTreeTraceEventType::Push, FStateTreeStateHandle::Invalid) \
-		ON_SCOPE_EXIT { TRACE_STATETREE_PHASE_EVENT(ID_NAME, Phase, EStateTreeTraceEventType::Pop, FStateTreeStateHandle::Invalid) }
+		FStateTreeInstanceDebugId STATETREE_TRACE_ID_NAME = GetInstanceDebugId(); \
+		TRACE_STATETREE_PHASE_EVENT(STATETREE_TRACE_ID_NAME, Phase, EStateTreeTraceEventType::Push, FStateTreeStateHandle::Invalid) \
+		ON_SCOPE_EXIT { TRACE_STATETREE_PHASE_EVENT(STATETREE_TRACE_ID_NAME, Phase, EStateTreeTraceEventType::Pop, FStateTreeStateHandle::Invalid) }
 
 	#define STATETREE_TRACE_SCOPED_STATE(StateHandle) \
-		FStateTreeInstanceDebugId ID_NAME = GetInstanceDebugId(); \
-		TRACE_STATETREE_PHASE_EVENT(ID_NAME, EStateTreeUpdatePhase::Unset, EStateTreeTraceEventType::Push, StateHandle) \
-		ON_SCOPE_EXIT { TRACE_STATETREE_PHASE_EVENT(ID_NAME, EStateTreeUpdatePhase::Unset, EStateTreeTraceEventType::Pop, StateHandle) }
+		FStateTreeInstanceDebugId STATETREE_TRACE_ID_NAME = GetInstanceDebugId(); \
+		TRACE_STATETREE_PHASE_EVENT(STATETREE_TRACE_ID_NAME, EStateTreeUpdatePhase::Unset, EStateTreeTraceEventType::Push, StateHandle) \
+		ON_SCOPE_EXIT { TRACE_STATETREE_PHASE_EVENT(STATETREE_TRACE_ID_NAME, EStateTreeUpdatePhase::Unset, EStateTreeTraceEventType::Pop, StateHandle) }
 
 	#define STATETREE_TRACE_SCOPED_STATE_PHASE(StateHandle, Phase) \
-		FStateTreeInstanceDebugId ID_NAME = GetInstanceDebugId(); \
-		TRACE_STATETREE_PHASE_EVENT(ID_NAME, Phase, EStateTreeTraceEventType::Push, StateHandle) \
-		ON_SCOPE_EXIT { TRACE_STATETREE_PHASE_EVENT(ID_NAME, Phase, EStateTreeTraceEventType::Pop, StateHandle) }
+		FStateTreeInstanceDebugId STATETREE_TRACE_ID_NAME = GetInstanceDebugId(); \
+		TRACE_STATETREE_PHASE_EVENT(STATETREE_TRACE_ID_NAME, Phase, EStateTreeTraceEventType::Push, StateHandle) \
+		ON_SCOPE_EXIT { TRACE_STATETREE_PHASE_EVENT(STATETREE_TRACE_ID_NAME, Phase, EStateTreeTraceEventType::Pop, StateHandle) }
 
 	#define STATETREE_TRACE_INSTANCE_EVENT(EventType)						TRACE_STATETREE_INSTANCE_EVENT(GetInstanceDebugId(), GetStateTree(), *GetInstanceDescription(), EventType);
 	#define STATETREE_TRACE_INSTANCE_FRAME_EVENT(InstanceDebugId, Frame)	TRACE_STATETREE_INSTANCE_FRAME_EVENT(InstanceDebugId, Frame);
@@ -74,6 +74,7 @@
 namespace UE::StateTree
 {
 	constexpr int32 DebugIndentSize = 2;	// Debug printing indent for hierarchical data.
+	static std::atomic<uint32> SerialNumber = 0;
 }; // UE::StateTree
 
 
@@ -239,6 +240,16 @@ bool FStateTreeExecutionContext::SetContextDataByName(const FName Name, FStateTr
 		return true;
 	}
 	return false;
+}
+
+FStateTreeWeakEventQueueExecutionContext FStateTreeExecutionContext::GetWeakEventQueueExecutionContext() const
+{
+#if WITH_STATETREE_TRACE
+	// Make sure the debug id is valid. We want to construct it with the current GetInstanceDescription
+	GetInstanceDebugId();
+#endif
+
+	return FStateTreeWeakEventQueueExecutionContext(GetOwner(), GetStateTree(), InstanceData);
 }
 
 EStateTreeRunStatus FStateTreeExecutionContext::Start(const FInstancedPropertyBag* InitialParameters, int32 RandomSeed)
@@ -686,10 +697,13 @@ void FStateTreeExecutionContext::SendEvent(const FGameplayTag Tag, const FConstS
 		return;
 	}
 
-	STATETREE_LOG_AND_TRACE(Verbose, Log, TEXT("Send Event '%s'"), *Tag.ToString());
+#if WITH_STATETREE_TRACE
+	// Make sure the debug id is valid. We want to construct it with the current GetInstanceDescription
+	GetInstanceDebugId();
+#endif
 
-	FStateTreeEventQueue& LocalEventQueue = InstanceData.GetMutableEventQueue();
-	LocalEventQueue.SendEvent(&Owner, Tag, Payload, Origin);
+	FStateTreeEventQueueExecutionContext EventQueueContext{Owner, RootStateTree, InstanceData};
+	EventQueueContext.SendEvent(Tag, Payload, Origin);
 }
 
 void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionRequest& Request)
@@ -745,11 +759,10 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 #if WITH_STATETREE_TRACE
 FStateTreeInstanceDebugId FStateTreeExecutionContext::GetInstanceDebugId() const
 {
-	FStateTreeInstanceDebugId& InstanceDebugId = GetExecState().InstanceDebugId; 
+	FStateTreeInstanceDebugId& InstanceDebugId = GetExecState().InstanceDebugId;
 	if (!InstanceDebugId.IsValid())
 	{
-		static std::atomic<uint32> SerialNumber = 0;
-		InstanceDebugId = FStateTreeInstanceDebugId(GetTypeHash(GetInstanceDescription()), ++SerialNumber); 
+		InstanceDebugId = FStateTreeInstanceDebugId(GetTypeHash(GetInstanceDescription()), ++UE::StateTree::SerialNumber);
 	}
 	return InstanceDebugId;
 }
@@ -4503,7 +4516,7 @@ void FStateTreeExecutionContext::SetParameters(const FInstancedPropertyBag& Para
 
 FString FStateTreeExecutionContext::GetInstanceDescription() const
 {
-	return FString::Printf(TEXT("%s"), *GetNameSafe(&Owner));
+	return Owner.GetName();
 }
 
 TConstArrayView<FStateTreeExecutionFrame> FStateTreeExecutionContext::GetActiveFrames() const
@@ -4728,5 +4741,101 @@ TArray<FName> FStateTreeExecutionContext::GetActiveStateNames() const
 	return Result;
 }
 
+FStateTreeEventQueueExecutionContext::FStateTreeEventQueueExecutionContext(const UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData)
+	: Owner(InOwner)
+	, StateTree(InStateTree)
+	, Storage(InInstanceData.GetMutableStorage())
+{
+}
+
+FStateTreeEventQueueExecutionContext::FStateTreeEventQueueExecutionContext(const UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceStorage& InStorage)
+	: Owner(InOwner)
+	, StateTree(InStateTree)
+	, Storage(InStorage)
+{
+}
+
+void FStateTreeEventQueueExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin) const
+{
+	STATETREE_LOG_AND_TRACE(Verbose, Log, TEXT("Send Event '%s'"), *Tag.ToString());
+
+	FStateTreeEventQueue& LocalEventQueue = Storage.GetMutableEventQueue();
+	LocalEventQueue.SendEvent(&Owner, Tag, Payload, Origin);
+	UE_STATETREE_DEBUG_SEND_EVENT(this, &StateTree, Tag, Payload, Origin);
+}
+
+FString FStateTreeEventQueueExecutionContext::GetInstanceDescription() const
+{
+	return Owner.GetName();
+}
+
+#if WITH_STATETREE_TRACE
+FStateTreeInstanceDebugId FStateTreeEventQueueExecutionContext::GetInstanceDebugId() const
+{
+	FStateTreeInstanceDebugId& InstanceDebugId = Storage.GetMutableExecutionState().InstanceDebugId;
+	if (!InstanceDebugId.IsValid())
+	{
+		InstanceDebugId = FStateTreeInstanceDebugId(GetTypeHash(GetInstanceDescription()), ++UE::StateTree::SerialNumber);
+	}
+	return InstanceDebugId;
+}
+#endif // WITH_STATETREE_TRACE
+
+FStateTreeWeakEventQueueExecutionContext::FStateTreeWeakEventQueueExecutionContext(gsl::not_null<const UObject*> InOwner, gsl::not_null<const UStateTree*> InStateTree, FStateTreeInstanceData& InInstanceData)
+	: Owner(InOwner)
+	, StateTree(InStateTree)
+	, Storage(InInstanceData.GetWeakMutableStorage())
+{
+}
+
+FStateTreeWeakEventQueueExecutionContext::FStateTreeWeakEventQueueExecutionContext(gsl::not_null<const UObject*> InOwner, gsl::not_null<const UStateTree*> InStateTree, TWeakPtr<FStateTreeInstanceStorage> InStorage)
+	: Owner(InOwner)
+	, StateTree(InStateTree)
+	, Storage(InStorage)
+{
+}
+
+const UObject* FStateTreeWeakEventQueueExecutionContext::GetOwner() const
+{
+	return Owner.Get();
+}
+
+bool FStateTreeWeakEventQueueExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin) const
+{
+	TStrongObjectPtr<const UObject> OwnerPinned = Owner.Pin();
+	TStrongObjectPtr<const UStateTree> StateTreePinned = StateTree.Pin();
+	TSharedPtr<FStateTreeInstanceStorage> StoragePinned = Storage.Pin();
+	if (OwnerPinned && StateTreePinned && StoragePinned)
+	{
+		const FStateTreeEventQueueExecutionContext Context(*OwnerPinned.Get(), *StateTreePinned.Get(), *StoragePinned.Get());
+		Context.SendEvent(Tag, Payload, Origin);
+		return true;
+	}
+	return false;
+}
+
 #undef STATETREE_LOG
 #undef STATETREE_CLOG
+#undef STATETREE_LOG_AND_TRACE
+
+#undef STATETREE_TRACE_SCOPED_PHASE
+#undef STATETREE_TRACE_SCOPED_STATE
+#undef STATETREE_TRACE_SCOPED_STATE_PHASE
+#undef STATETREE_TRACE_INSTANCE_EVENT
+#undef STATETREE_TRACE_INSTANCE_FRAME_EVENT
+#undef STATETREE_TRACE_PHASE_BEGIN
+#undef STATETREE_TRACE_PHASE_END
+#undef STATETREE_TRACE_ACTIVE_STATES_EVENT
+#undef STATETREE_TRACE_LOG_EVENT
+#undef STATETREE_TRACE_STATE_EVENT
+#undef STATETREE_TRACE_TASK_EVENT
+#undef STATETREE_TRACE_EVALUATOR_EVENT
+#undef STATETREE_TRACE_CONDITION_EVENT
+#undef STATETREE_TRACE_TRANSITION_EVENT
+
+#if WITH_STATETREE_TRACE
+#undef STATETREE_TRACE_ID_NAME
+#undef STATETREE_TRACE_SCOPED_PHASE
+#undef STATETREE_TRACE_SCOPED_STATE
+#undef STATETREE_TRACE_SCOPED_STATE_PHASE
+#endif //WITH_STATETREE_TRACE

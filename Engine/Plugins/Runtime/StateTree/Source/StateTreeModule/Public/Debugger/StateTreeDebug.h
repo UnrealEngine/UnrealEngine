@@ -7,6 +7,7 @@
 #include "Templates/NotNull.h"
 
 class UStateTree;
+struct FStateTreeEventQueueExecutionContext;
 struct FStateTreeExecutionContext;
 
 #if WITH_STATETREE_DEBUG
@@ -22,6 +23,8 @@ struct FStateTreeExecutionContext;
 #define UE_STATETREE_DEBUG_TASK_ENTER_STATE(InExecutionContextPtr, InStateTree, InNodeIndex) ::UE::StateTree::Debug::FStateTreeDebug::TaskEnterState(*(InExecutionContextPtr), ::UE::StateTree::Debug::FStateTreeDebug::FNodeReference((InStateTree), FStateTreeIndex16(InNodeIndex)))
 #define UE_STATETREE_DEBUG_TASK_TICK(InExecutionContextPtr, InStateTree, InNodeIndex) ::UE::StateTree::Debug::FStateTreeDebug::TaskTick(*(InExecutionContextPtr), ::UE::StateTree::Debug::FStateTreeDebug::FNodeReference((InStateTree), FStateTreeIndex16(InNodeIndex)))
 #define UE_STATETREE_DEBUG_TASK_EXIT_STATE(InExecutionContextPtr, InStateTree, InNodeIndex) ::UE::StateTree::Debug::FStateTreeDebug::TaskExitState(*(InExecutionContextPtr), ::UE::StateTree::Debug::FStateTreeDebug::FNodeReference((InStateTree), FStateTreeIndex16(InNodeIndex)))
+
+#define UE_STATETREE_DEBUG_SEND_EVENT(InExecutionContextPtr, InStateTree, InTag, InPayload, InOrigin) ::UE::StateTree::Debug::FStateTreeDebug::EventSent(*(InExecutionContextPtr), InStateTree, InTag, InPayload, InOrigin)
 
 namespace UE::StateTree::Debug
 {
@@ -47,8 +50,7 @@ public:
 	static void TaskTick(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
 	static void TaskExitState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
 
-public:
-	
+	static void EventSent(const FStateTreeEventQueueExecutionContext& ExecutionContext, gsl::not_null<const UStateTree*> StateTree, FGameplayTag Tag, FConstStructView Payload, FName Origin);
 
 public:
 	struct FNodeDelegateArgs
@@ -121,6 +123,24 @@ public:
 	 * @note The StateTree can execute on any thread.
 	 */
 	static FNodeDelegate OnTaskExitState_AnyThread;
+
+public:
+	struct FEventSentDelegateArgs
+	{
+		gsl::not_null<const UStateTree*> StateTree;
+		FGameplayTag Tag;
+		FConstStructView Payload;
+		FName Origin;
+	};
+
+	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FEventSentDelegate, const FStateTreeEventQueueExecutionContext& ExecutionContext, const FEventSentDelegateArgs& EventSentArgs);
+
+	/**
+	 * Debugging callback for when an event is sent.
+	 * @note The callback executes inside the StateTree logic.
+	 * @note The StateTree can execute on any thread.
+	 */
+	static FEventSentDelegate OnEventSent_AnyThread;
 	
 private:
 	FStateTreeDebug() = default;
@@ -141,5 +161,7 @@ private:
 #define UE_STATETREE_DEBUG_TASK_ENTER_STATE(...)
 #define UE_STATETREE_DEBUG_TASK_TICK(...)
 #define UE_STATETREE_DEBUG_TASK_EXIT_STATE(...)
+
+#define UE_STATETREE_DEBUG_SEND_EVENT(...)
 
 #endif // WITH_STATETREE_DEBUG

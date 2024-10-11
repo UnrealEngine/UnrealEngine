@@ -19,6 +19,7 @@ FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnEvaluatorExitTree_AnyThread;
 FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnTaskEnterState_AnyThread;
 FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnTickTask_AnyThread;
 FStateTreeDebug::FNodeDelegate FStateTreeDebug::OnTaskExitState_AnyThread;
+FStateTreeDebug::FEventSentDelegate FStateTreeDebug::OnEventSent_AnyThread;
 
 FStateTreeDebug::FNodeReference::FNodeReference(gsl::not_null<const UStateTree*> InStateTree, FStateTreeIndex16 InNodeIndex)
 	: StateTree(InStateTree)
@@ -110,6 +111,11 @@ void FStateTreeDebug::TaskTick(const FStateTreeExecutionContext& ExecutionContex
 void FStateTreeDebug::TaskExitState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node)
 {
 	Private::NodeExit(ExecutionContext, Node, OnTaskExitState_AnyThread);
+}
+
+void FStateTreeDebug::EventSent(const FStateTreeEventQueueExecutionContext& ExecutionContext, gsl::not_null<const UStateTree*> StateTree, FGameplayTag Tag, FConstStructView Payload, FName Origin)
+{
+	OnEventSent_AnyThread.Broadcast(ExecutionContext, FStateTreeDebug::FEventSentDelegateArgs{ .StateTree = StateTree, .Tag = Tag, .Payload = Payload, .Origin = Origin });
 }
 
 }//namespace UE::StateTree::Debug
