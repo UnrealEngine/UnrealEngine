@@ -4666,6 +4666,8 @@ bool FEngineLoop::LoadStartupCoreModules()
 	// See UAnimBlueprint::UAnimBlueprint().
 	FModuleManager::Get().LoadModule(TEXT("AnimGraph"));
 
+	FModuleManager::Get().LoadModule(TEXT("WorldBookmark"));
+
 	FModuleManager::Get().LoadModule(TEXT("WorldPartitionEditor"));
 #endif
 
