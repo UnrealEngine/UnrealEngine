@@ -45,6 +45,7 @@ namespace HordeServer.Storage
 			services.AddSingleton<IObjectStoreFactory, ObjectStoreFactory>();
 			services.AddSingleton<AwsObjectStoreFactory>();
 			services.AddSingleton<AzureObjectStoreFactory>();
+			services.AddSingleton<GcsObjectStoreFactory>();
 			services.AddSingleton<FileObjectStoreFactory>();
 
 			services.AddSingleton<BundleCache>();

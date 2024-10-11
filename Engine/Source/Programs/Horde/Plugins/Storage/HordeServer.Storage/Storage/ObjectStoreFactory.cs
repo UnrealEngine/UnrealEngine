@@ -70,6 +70,8 @@ namespace HordeServer.Storage
 					return _serviceProvider.GetRequiredService<AwsObjectStoreFactory>().CreateStore(config);
 				case StorageBackendType.Azure:
 					return _serviceProvider.GetRequiredService<AzureObjectStoreFactory>().CreateStore(config);
+				case StorageBackendType.Gcs:
+					return _serviceProvider.GetRequiredService<GcsObjectStoreFactory>().CreateStore(config);
 				case StorageBackendType.Memory:
 					return new MemoryObjectStore();
 				default:

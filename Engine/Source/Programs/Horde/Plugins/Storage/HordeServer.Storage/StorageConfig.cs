@@ -215,6 +215,11 @@ namespace HordeServer.Storage
 		Azure,
 
 		/// <summary>
+		/// Google Cloud Storage
+		/// </summary>
+		Gcs,
+
+		/// <summary>
 		/// In-memory only (for testing)
 		/// </summary>
 		Memory,
@@ -224,7 +229,7 @@ namespace HordeServer.Storage
 	/// Common settings object for different providers
 	/// </summary>
 	[DebuggerDisplay("{Id}")]
-	public class BackendConfig : IAwsStorageOptions, IAzureStorageOptions
+	public class BackendConfig : IAwsStorageOptions, IAzureStorageOptions, IGcsStorageOptions
 	{
 		/// <summary>
 		/// The storage backend ID
@@ -277,6 +282,12 @@ namespace HordeServer.Storage
 
 		/// <inheritdoc/>
 		public string? RelayToken { get; set; }
+
+		/// <inheritdoc/>
+		public string? GcsBucketName { get; set; }
+
+		/// <inheritdoc/>
+		public string? GcsBucketPath { get; set; }
 
 		/// <summary>
 		/// Hash of this backend config. Used for caching backend instances.
