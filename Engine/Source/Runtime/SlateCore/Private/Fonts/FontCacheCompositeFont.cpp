@@ -369,6 +369,7 @@ const FFontData& FCompositeFontCache::GetFontDataForCodepoint(const FSlateFontIn
 		if (const FFontData* FoundFontData = GetFontDataForCharacterInTypeface(CachedFallbackTypefaceData, CachedDefaultTypefaceData, /*InSkipCharacterCheck*/true))
 		{
 			OutScalingFactor = CachedFallbackTypefaceData->GetScalingFactor();
+			UE_LOG(LogSlate, Log, TEXT("Last resort fallback font was requested. %s"), *FoundFontData->GetFontFilename());
 			return *FoundFontData;
 		}
 
