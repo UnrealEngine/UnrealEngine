@@ -50,11 +50,19 @@ struct COREUOBJECT_API FStructSharedMemory
 		}
 	};
 
-	static TSharedPtr<FStructSharedMemory> Create(const UScriptStruct& InScriptStruct, const uint8* InStructMemory = nullptr)
+	static TSharedPtr<FStructSharedMemory> Create(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
 	{
+		checkf(InScriptStruct, TEXT("FStructSharedMemory::Create - script struct cannot be null"));
+
 		FStructSharedMemory* const StructMemory = CreateImpl(InScriptStruct, InStructMemory);
 
 		return MakeShareable(StructMemory, FStructSharedMemoryDeleter());
+	}
+
+	UE_DEPRECATED(5.6, "FStructSharedMemory::Create should be passed a pointer.")
+	static TSharedPtr<FStructSharedMemory> Create(const UScriptStruct& InScriptStruct, const uint8* InStructMemory = nullptr)
+	{
+		return Create(&InScriptStruct, InStructMemory);
 	}
 
 	template<typename T, typename... TArgs>
@@ -62,7 +70,7 @@ struct COREUOBJECT_API FStructSharedMemory
 	{
 		UE::StructUtils::CheckStructType<T>();
 
-		FStructSharedMemory* const StructMemory = CreateImpl(*TBaseStructure<T>::Get());
+		FStructSharedMemory* const StructMemory = CreateImpl(TBaseStructure<T>::Get());
 
 		new (StructMemory->GetMutableMemory()) T(Forward<TArgs>(InArgs)...);
 		return MakeShareable(StructMemory, FStructSharedMemoryDeleter());
@@ -92,7 +100,7 @@ struct COREUOBJECT_API FStructSharedMemory
 	}
 
 private:
-	FStructSharedMemory(const UScriptStruct& InScriptStruct, const uint8* InStructMemory = nullptr)
+	explicit FStructSharedMemory(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
 		: ScriptStruct(InScriptStruct)
 	{
 		ScriptStruct->InitializeStruct(GetMutableMemory());
@@ -103,14 +111,14 @@ private:
 		}
 	}
 
-	static FStructSharedMemory* CreateImpl(const UScriptStruct& InScriptStruct, const uint8* InStructMemory = nullptr)
+	static FStructSharedMemory* CreateImpl(const UScriptStruct* InScriptStruct, const uint8* InStructMemory = nullptr)
 	{
 		// Align RequiredSize to InScriptStruct's alignment to effectively add padding in between ScriptStruct and
 		// StructMemory. GetMemory will then round &StructMemory up past this 'padding' to the nearest aligned address.
-		const int32 RequiredSize = static_cast<int32>(Align(sizeof(FStructSharedMemory), InScriptStruct.GetMinAlignment())) + InScriptStruct.GetStructureSize();
+		const int32 RequiredSize = static_cast<int32>(Align(sizeof(FStructSharedMemory), InScriptStruct->GetMinAlignment())) + InScriptStruct->GetStructureSize();
 		// Code analysis is unable to understand correctly what we are doing here, so disabling the warning C6386: Buffer overrun while writing to...
 		CA_SUPPRESS( 6386 )
-		FStructSharedMemory* StructMemory = new(FMemory::Malloc(RequiredSize, InScriptStruct.GetMinAlignment())) FStructSharedMemory(InScriptStruct, InStructMemory);
+		FStructSharedMemory* StructMemory = new(FMemory::Malloc(RequiredSize, InScriptStruct->GetMinAlignment())) FStructSharedMemory(InScriptStruct, InStructMemory);
 		return StructMemory;
 	}
 
@@ -219,7 +227,7 @@ struct COREUOBJECT_API FSharedStruct
 	{
 		if (InScriptStruct)
 		{
-			StructMemoryPtr = FStructSharedMemory::Create(*InScriptStruct, InStructMemory);
+			StructMemoryPtr = FStructSharedMemory::Create(InScriptStruct, InStructMemory);
 		}
 		else
 		{
@@ -618,7 +626,7 @@ struct COREUOBJECT_API FConstSharedStruct
 	{
 		if (InScriptStruct)
 		{
-			StructMemoryPtr = FStructSharedMemory::Create(*InScriptStruct, InStructMemory);
+			StructMemoryPtr = FStructSharedMemory::Create(InScriptStruct, InStructMemory);
 		}
 		else
 		{

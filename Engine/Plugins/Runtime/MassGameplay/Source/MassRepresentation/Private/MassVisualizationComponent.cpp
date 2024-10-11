@@ -102,7 +102,7 @@ FStaticMeshInstanceVisualizationDescHandle UMassVisualizationComponent::FindOrAd
 
 FStaticMeshInstanceVisualizationDescHandle UMassVisualizationComponent::AddVisualDescWithISMComponent(const FStaticMeshInstanceVisualizationDesc& Desc, UInstancedStaticMeshComponent& ISMComponent)
 {
-	TObjectPtr<UInstancedStaticMeshComponent> AsObjectPtr = ISMComponent;
+	TObjectPtr<UInstancedStaticMeshComponent> AsObjectPtr = &ISMComponent;
 	return AddVisualDescWithISMComponents(Desc, MakeArrayView(&AsObjectPtr, 1));
 }
 

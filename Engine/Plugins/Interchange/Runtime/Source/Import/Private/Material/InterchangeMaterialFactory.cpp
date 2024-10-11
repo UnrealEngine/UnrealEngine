@@ -1231,7 +1231,7 @@ void UInterchangeMaterialFactory::SetupMaterial(UMaterial* Material, const FImpo
 		}
 	}
 
-	FMaterialExpressionBuilder Builder(Material, nullptr, Arguments, *Results.Get());
+	FMaterialExpressionBuilder Builder(Material, nullptr, Arguments, Results.Get());
 
 	// Substrate
 	if(UInterchangeShaderPortsAPI::HasInput(MaterialFactoryNode, SubstrateMaterial::Parameters::FrontMaterial))
@@ -2174,7 +2174,7 @@ void UInterchangeMaterialFunctionFactory::SetupMaterial(UMaterialFunction* Mater
 	using namespace UE::Interchange::MaterialFactory::Internal;
 	using namespace UE::Interchange::Materials;
 
-	FMaterialExpressionBuilder Builder(nullptr, MaterialFunction, Arguments, *Results.Get());
+	FMaterialExpressionBuilder Builder(nullptr, MaterialFunction, Arguments, Results.Get());
 
 	UMaterialExpressionFunctionOutput* Output = CreateMaterialExpression<UMaterialExpressionFunctionOutput>(nullptr, MaterialFunction);
 

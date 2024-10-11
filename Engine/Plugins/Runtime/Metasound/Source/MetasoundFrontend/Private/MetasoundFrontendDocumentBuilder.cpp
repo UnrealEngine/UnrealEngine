@@ -727,8 +727,8 @@ UMetaSoundBuilderDocument& UMetaSoundBuilderDocument::Create(const IMetaSoundDoc
 	UMetaSoundBuilderDocument* DocObject = NewObject<UMetaSoundBuilderDocument>();
 	check(DocObject);
 	DocObject->Document = InDocToCopy.GetConstDocument();
-	DocObject->MetaSoundUClass = InDocToCopy.GetBaseMetaSoundUClass();
-	DocObject->BuilderUClass = InDocToCopy.GetBuilderUClass();
+	DocObject->MetaSoundUClass = &InDocToCopy.GetBaseMetaSoundUClass();
+	DocObject->BuilderUClass = &InDocToCopy.GetBuilderUClass();
 	return *DocObject;
 }
 
@@ -4365,7 +4365,7 @@ void FMetaSoundFrontendDocumentBuilder::SetMemberMetadata(UMetaSoundFrontendMemb
 
 	TMap<FGuid, TObjectPtr<UMetaSoundFrontendMemberMetadata>>& LiteralMetadata = GetDocumentChecked().Metadata.MemberMetadata;
 	LiteralMetadata.Remove(NewMetadata.MemberID);
-	LiteralMetadata.Add(NewMetadata.MemberID, NewMetadata);
+	LiteralMetadata.Add(NewMetadata.MemberID, &NewMetadata);
 }
 
 bool FMetaSoundFrontendDocumentBuilder::SetNodeComment(const FGuid& InNodeID, FString&& InNewComment, const FGuid* InPageID)

@@ -20,13 +20,13 @@ struct FExemplarActorData
 
 	TObjectPtr<AActor> Actor;
 private:
-	FExemplarActorData(AActor& InActor, UInstancedActorsSubsystem& InInstancedActorSubsystem)
+	FExemplarActorData(AActor* InActor, UInstancedActorsSubsystem* InInstancedActorSubsystem)
 		: Actor(InActor)
 		, InstancedActorsSubsystem(InInstancedActorSubsystem)
 	{
 	}
 
-	UInstancedActorsSubsystem& InstancedActorsSubsystem;
+	UInstancedActorsSubsystem* InstancedActorsSubsystem;
 
 	friend class ::UInstancedActorsSubsystem;
 };

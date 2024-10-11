@@ -31,13 +31,13 @@ namespace UE::NNEDenoiser::Private
 			return {};
 		}
 
-		if (Runtime->CanCreateModelRDG(ModelData) != INNERuntimeRDG::ECanCreateModelRDGStatus::Ok)
+		if (Runtime->CanCreateModelRDG(&ModelData) != INNERuntimeRDG::ECanCreateModelRDGStatus::Ok)
 		{
 			UE_LOG(LogNNEDenoiser, Log, TEXT("%s on RDG can not create model"), *RuntimeName);
 			return {};
 		}
 
-		TSharedPtr<UE::NNE::IModelRDG> Model = Runtime->CreateModelRDG(ModelData);
+		TSharedPtr<UE::NNE::IModelRDG> Model = Runtime->CreateModelRDG(&ModelData);
 		if (!Model.IsValid())
 		{
 			UE_LOG(LogNNEDenoiser, Log, TEXT("Could not create model using %s on RDG"), *RuntimeName);

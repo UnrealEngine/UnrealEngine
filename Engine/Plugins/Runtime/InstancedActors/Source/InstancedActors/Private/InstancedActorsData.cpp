@@ -184,7 +184,7 @@ namespace UE::InstancedActors
 			AActor* ExemplarActor = Actor.Get();
 			check(ExemplarActor);
 	
-			InstancedActorsSubsystem.UnregisterExemplarActorClass(ExemplarActor->GetClass());
+			InstancedActorsSubsystem->UnregisterExemplarActorClass(ExemplarActor->GetClass());
 
 			ExemplarActor->Destroy();
 		}

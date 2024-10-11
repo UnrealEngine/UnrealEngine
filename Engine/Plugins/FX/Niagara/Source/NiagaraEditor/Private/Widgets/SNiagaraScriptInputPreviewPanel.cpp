@@ -113,7 +113,7 @@ void SNiagaraScriptInputPreviewPanel::Refresh()
 		}
 
 		// Since they haven't been added to the hierarchy, we sort them lexicographically
-		TransientLeftoverParameters.Sort([](TObjectPtr<UNiagaraHierarchyScriptParameter> HierarchyScriptParameterA, TObjectPtr<UNiagaraHierarchyScriptParameter> HierarchyScriptParameterB)
+		Algo::Sort(TransientLeftoverParameters, [](TObjectPtr<UNiagaraHierarchyScriptParameter> HierarchyScriptParameterA, TObjectPtr<UNiagaraHierarchyScriptParameter> HierarchyScriptParameterB)
 		{
 			return HierarchyScriptParameterA->ToString() < HierarchyScriptParameterB->ToString();
 		});

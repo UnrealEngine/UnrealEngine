@@ -533,6 +533,7 @@ public:
 	{
 	}
 
+	UE_DEPRECATED(5.6, "Constructing a TObjectPtr from a reference is deprecated - use a pointer instead.")
 	FORCEINLINE TObjectPtr(T& Object)
 		: ObjectPtr(const_cast<std::remove_const_t<T>*>(&Object))
 	{
