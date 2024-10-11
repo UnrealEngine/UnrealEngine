@@ -127,6 +127,9 @@ struct FContextualAnimRepTransitionData : public FContextualAnimRepData
 	uint8 AnimSetIdx = 0;
 
 	UPROPERTY()
+	bool bStopEveryone = false;
+
+	UPROPERTY()
 	TArray<FContextualAnimWarpPoint> WarpPoints;
 
 	UPROPERTY()
@@ -138,6 +141,7 @@ struct FContextualAnimRepTransitionData : public FContextualAnimRepData
 		Id = 0;
 		SectionIdx = 0;
 		AnimSetIdx = 0;
+		bStopEveryone = false;
 		WarpPoints.Reset();
 		ExternalWarpTargets.Reset();
 	}
@@ -220,7 +224,7 @@ public:
 	bool TransitionSingleActor(int32 SectionIdx, int32 AnimSetIdx, const TArray<FContextualAnimWarpTarget>& ExternalWarpTargets);
 
 	UFUNCTION(BlueprintCallable, Category = "Contextual Anim|Scene Actor Component")
-	void EarlyOutContextualAnimScene();
+	void EarlyOutContextualAnimScene(bool bStopEveryone = false);
 
 	bool IsOwnerLocallyControlled() const;
 
@@ -336,7 +340,7 @@ protected:
 	void ServerStartContextualAnimScene(const FContextualAnimSceneBindings& InBindings);
 
 	UFUNCTION(Server, Reliable, WithValidation)
-	void ServerEarlyOutContextualAnimScene();
+	void ServerEarlyOutContextualAnimScene(bool bStopEveryone);
 
 	virtual void PlayAnimation_Internal(UAnimSequenceBase* Animation, float StartTime, bool bSyncPlaybackTime);
 

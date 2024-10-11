@@ -28,7 +28,7 @@ void UAnimNotifyState_EarlyOutContextualAnimWindow::NotifyTick(USkeletalMeshComp
 					UContextualAnimSceneActorComponent* Comp = CharacterOwner->FindComponentByClass<UContextualAnimSceneActorComponent>();
 					if (Comp)
 					{
-						Comp->EarlyOutContextualAnimScene();
+						Comp->EarlyOutContextualAnimScene(bStopEveryone);
 					}
 				}
 			}

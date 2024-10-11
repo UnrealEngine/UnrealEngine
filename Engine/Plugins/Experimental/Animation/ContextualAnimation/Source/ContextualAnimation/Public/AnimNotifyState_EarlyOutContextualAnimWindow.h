@@ -13,6 +13,10 @@ class CONTEXTUALANIMATION_API UAnimNotifyState_EarlyOutContextualAnimWindow : pu
 
 public:
 
+	/** Whether to force all the actors in the interaction to exit the interaction or only us */
+	UPROPERTY(EditAnywhere, Category = Config)
+	bool bStopEveryone = false;
+
 	UAnimNotifyState_EarlyOutContextualAnimWindow(const FObjectInitializer& ObjectInitializer);
 
 	virtual void NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
