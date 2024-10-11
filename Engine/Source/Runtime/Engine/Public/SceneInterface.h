@@ -694,6 +694,7 @@ public:
 		FCustomRenderPassRendererInput()
 			: EngineShowFlags(ESFIM_Game)
 		{
+			EngineShowFlags.DisableFeaturesForUnlit();
 		}
 
 		/** Data used to construct scene view for the custom render pass. */

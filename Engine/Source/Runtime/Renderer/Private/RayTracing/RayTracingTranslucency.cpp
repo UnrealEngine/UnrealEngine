@@ -144,12 +144,12 @@ bool ShouldRenderRayTracingTranslucency(const FViewInfo& View)
 
 void FDeferredShadingSceneRenderer::RenderRayTracingTranslucency(FRDGBuilder& GraphBuilder, FRDGTextureMSAA SceneColorTexture)
 {
-	if (   !ShouldRenderTranslucency(ETranslucencyPass::TPT_TranslucencyStandard)
-		&& !ShouldRenderTranslucency(ETranslucencyPass::TPT_TranslucencyStandardModulate)
-		&& !ShouldRenderTranslucency(ETranslucencyPass::TPT_TranslucencyAfterDOF)
-		&& !ShouldRenderTranslucency(ETranslucencyPass::TPT_TranslucencyAfterDOFModulate)
-		&& !ShouldRenderTranslucency(ETranslucencyPass::TPT_TranslucencyAfterMotionBlur)
-		&& !ShouldRenderTranslucency(ETranslucencyPass::TPT_AllTranslucency)
+	if (   !ShouldRenderTranslucency(ETranslucencyPass::TPT_TranslucencyStandard, Views)
+		&& !ShouldRenderTranslucency(ETranslucencyPass::TPT_TranslucencyStandardModulate, Views)
+		&& !ShouldRenderTranslucency(ETranslucencyPass::TPT_TranslucencyAfterDOF, Views)
+		&& !ShouldRenderTranslucency(ETranslucencyPass::TPT_TranslucencyAfterDOFModulate, Views)
+		&& !ShouldRenderTranslucency(ETranslucencyPass::TPT_TranslucencyAfterMotionBlur, Views)
+		&& !ShouldRenderTranslucency(ETranslucencyPass::TPT_AllTranslucency, Views)
 		)
 	{
 		return; // Early exit if nothing needs to be done.

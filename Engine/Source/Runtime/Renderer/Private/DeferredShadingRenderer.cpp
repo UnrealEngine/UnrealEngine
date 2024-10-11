@@ -1375,7 +1375,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 
 	const bool bUseVirtualTexturing = UseVirtualTexturing(ShaderPlatform);
 
-	// Virtual texturing runs for ERendererOutput::BasePass or ERendererOutput::FinalSceneColor
+	// Virtual texturing isn't needed for depth prepass
 	if (bUseVirtualTexturing && RendererOutput != ERendererOutput::DepthPrepassOnly)
 	{
 		FVirtualTextureUpdateSettings Settings;
@@ -1773,7 +1773,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 	bool bComputeLightGrid = false;
 	bool bAnyLumenEnabled = false;
 
-	// Virtual texturing runs for ERendererOutput::BasePass or ERendererOutput::FinalSceneColor
+	// Virtual texturing isn't needed for depth prepass
 	if (RendererOutput != ERendererOutput::DepthPrepassOnly)
 	{
 		if (bUseVirtualTexturing)
@@ -2077,6 +2077,25 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 						SceneTextures.SetupMode |= ESceneTextureSetupMode::GBuffers;
 						SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, FeatureLevel, SceneTextures.SetupMode);
 					}
+
+					if (CustomRenderPass->IsTranslucentIncluded())
+					{
+						// Empty defaults
+						FTranslucencyLightingVolumeTextures TranslucencyLightingVolumeTextures;
+						FTranslucencyPassResourcesMap TranslucencyResourceMap(CustomRenderPassViews.Num());
+						const bool bStandardTranslucentCanRenderSeparate = false;
+						FRDGTextureMSAA TranslucencySharedDepthTexture;
+						FSeparateTranslucencyDimensions CustomTranslucencyDimensions = { SceneTexturesConfig.Extent };
+
+						FReflectionCaptureShaderData EmptyData;
+						TUniformBufferRef<FReflectionCaptureShaderData> EmptyReflectionCaptureUniformBuffer = TUniformBufferRef<FReflectionCaptureShaderData>::CreateUniformBufferImmediate(EmptyData, UniformBuffer_SingleFrame);
+						for (FViewInfo& View : CustomRenderPassViews)
+						{
+							View.ReflectionCaptureUniformBuffer = EmptyReflectionCaptureUniformBuffer;
+						}
+
+						RenderTranslucency(*this, GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, CustomRenderPassViews, ETranslucencyView::AboveWater, CustomTranslucencyDimensions, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, TranslucencySharedDepthTexture);
+					}
 				}
 
 				CopySceneCaptureComponentToTarget(GraphBuilder, SceneTextures, CustomRenderPass->GetRenderTargetTexture(), ViewFamily, CustomRenderPassViews);
@@ -2193,7 +2212,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 
 	FRDGTextureRef ViewFamilyTexture = TryCreateViewFamilyTexture(GraphBuilder, ViewFamily);
 	FRDGTextureRef ViewFamilyDepthTexture = TryCreateViewFamilyDepthTexture(GraphBuilder, ViewFamily);
-	if (RendererOutput == ERendererOutput::DepthPrepassOnly || RendererOutput == ERendererOutput::BasePass)
+	if (RendererOutput == ERendererOutput::DepthPrepassOnly)
 	{
 		const FSingleLayerWaterPrePassResult* SingleLayerWaterPrePassResult = nullptr;
 		if (ShouldRenderSingleLayerWaterDepthPrepass(Views))
@@ -2201,52 +2220,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 			SingleLayerWaterPrePassResult = RenderSingleLayerWaterDepthPrepass(GraphBuilder, Views, SceneTextures);
 		}
 
-		bool bOcclusionBeforeBasePass = false;
-		if (RendererOutput == ERendererOutput::BasePass)
-		{
-			// Early occlusion queries
-			bOcclusionBeforeBasePass = ((DepthPass.EarlyZPassMode == EDepthDrawingMode::DDM_AllOccluders) || bIsEarlyDepthComplete);
-			if (bOcclusionBeforeBasePass)
-			{
-				FroxelRenderer = RenderOcclusionLambda();
-			}
-
-			SceneTextures.SetupMode |= ESceneTextureSetupMode::SceneColor;
-			SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, FeatureLevel, SceneTextures.SetupMode);
-
-			for (FSceneViewExtensionRef& ViewExtension : ViewFamily.ViewExtensions)
-			{
-				ViewExtension->PreRenderBasePass_RenderThread(GraphBuilder, ShouldRenderPrePass() /*bDepthBufferIsPopulated*/);
-			}
-
-			RenderBasePass(*this, GraphBuilder, Views, SceneTextures, DBufferTextures, BasePassDepthStencilAccess, /*ForwardScreenSpaceShadowMaskTexture=*/nullptr, InstanceCullingManager, bNaniteEnabled, Scene->NaniteShadingCommands[ENaniteMeshPass::BasePass], NaniteRasterResults);
-
-			if (ShouldRenderSingleLayerWater(Views))
-			{
-				// Virtual shadow map uniforms need to be initialized with dummy data for water.  Their initialization
-				// was skipped above due to (RendererOutput == ERendererOutput::FinalSceneColor) being false.
-				VirtualShadowMapArray.Initialize(GraphBuilder, Scene->GetVirtualShadowMapCache(), /*bEnableVirtualShadowMaps=*/false, ViewFamily.EngineShowFlags);
-
-				FSceneWithoutWaterTextures SceneWithoutWaterTextures;
-				RenderSingleLayerWater(GraphBuilder, Views, SceneTextures, SingleLayerWaterPrePassResult, /*bShouldRenderVolumetricCloud=*/false, SceneWithoutWaterTextures, LumenFrameTemporaries, /*bIsCameraUnderWater=*/false);
-			}
-
-			SceneTextures.SetupMode |= ESceneTextureSetupMode::GBuffers;
-			SceneTextures.UniformBuffer = CreateSceneTextureUniformBuffer(GraphBuilder, &SceneTextures, FeatureLevel, SceneTextures.SetupMode);
-
-			if (bUseVirtualTexturing)
-			{
-				RDG_EVENT_SCOPE_STAT(GraphBuilder, VirtualTextureUpdate, "VirtualTextureUpdate");
-				RDG_GPU_STAT_SCOPE(GraphBuilder, VirtualTextureUpdate);
-
-				VirtualTextureFeedbackEnd(GraphBuilder);
-			}
-		}
-
-		if (!bOcclusionBeforeBasePass)
-		{
-			FroxelRenderer = RenderOcclusionLambda();
-		}
+		FroxelRenderer = RenderOcclusionLambda();
 
 		if (bUpdateNaniteStreaming)
 		{
@@ -3043,7 +3017,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 				SCOPE_CYCLE_COUNTER(STAT_TranslucencyDrawTime);
 				const bool bStandardTranslucentCanRenderSeparate = false;
 				FRDGTextureMSAA SharedDepthTexture;
-				RenderTranslucency(GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, ETranslucencyView::UnderWater, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, SharedDepthTexture);
+				RenderTranslucency(*this, GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, Views, ETranslucencyView::UnderWater, SeparateTranslucencyDimensions, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, SharedDepthTexture);
 				EnumRemoveFlags(TranslucencyViewsToRender, ETranslucencyView::UnderWater);
 			}
 
@@ -3155,7 +3129,7 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 			{
 				// Render all remaining translucency views.
 				const bool bStandardTranslucentCanRenderSeparate = bShouldRenderDistortion; // It is only needed to render standard translucent as separate when there is distortion (non self distortion of transmittance/specular/etc.)
-				RenderTranslucency(GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, TranslucencyViewsToRender, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, TranslucencySharedDepthTexture);
+				RenderTranslucency(*this, GraphBuilder, SceneTextures, TranslucencyLightingVolumeTextures, &TranslucencyResourceMap, Views, TranslucencyViewsToRender, SeparateTranslucencyDimensions, InstanceCullingManager, bStandardTranslucentCanRenderSeparate, TranslucencySharedDepthTexture);
 			}
 
 			// Compose hair before velocity/distortion pass since these pass write depth value, 

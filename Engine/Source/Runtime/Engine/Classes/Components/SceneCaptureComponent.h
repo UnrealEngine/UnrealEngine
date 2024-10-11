@@ -245,6 +245,18 @@ public:
 
 	virtual void UpdateSceneCaptureContents(FSceneInterface* Scene) {};
 
+	/**
+	 * Returns whether a scene capture doesn't want or need lighting, and can disable several additional rendering features to save performance
+	 * (see DisableFeaturesForUnlit in ShowFlags.h).  Depth or base pass outputs aren't affected by lighting, while SceneColor outputs may be generated
+	 * with the Lighting flag disabled by the user.  FinalColor requires post processing, and so is assumed to require additional features, and can't
+	 * take advantage of disabling features for unlit.
+	 */
+	bool IsUnlit() const
+	{
+		return CaptureSource == SCS_SceneDepth || CaptureSource == SCS_DeviceDepth || CaptureSource == SCS_Normal || CaptureSource == SCS_BaseColor ||
+			(ShowFlags.Lighting == false && (CaptureSource == SCS_SceneColorHDR || CaptureSource == SCS_SceneColorHDRNoAlpha || CaptureSource == SCS_SceneColorSceneDepth));
+	}
+
 protected:
 	/** Update the show flags from our show flags settings (ideally, you'd be able to set this more directly, but currently unable to make FEngineShowFlags a UStruct to use it as a FProperty...) */
 	ENGINE_API void UpdateShowFlags();

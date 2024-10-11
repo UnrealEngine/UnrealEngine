@@ -4,9 +4,11 @@
 #include "RenderCore.h"
 #include "TranslucentRendering.h"
 
-void FMobileSceneRenderer::RenderTranslucency(FRHICommandList& RHICmdList, const FViewInfo& View)
-{	
-	const bool bShouldRenderTranslucency = ShouldRenderTranslucency(StandardTranslucencyPass) && ViewFamily.EngineShowFlags.Translucency;
+void FMobileSceneRenderer::RenderTranslucency(FRHICommandList& RHICmdList, const FViewInfo& View, TArrayView<FViewInfo> FamilyViewInfos, ETranslucencyPass::Type InStandardTranslucencyPass, EMeshPass::Type InStandardTranslucencyMeshPass, const FInstanceCullingDrawParams* InTranslucencyInstanceCullingDrawParams)
+{
+	const FSceneViewFamily& ViewFamily = *View.Family;
+
+	const bool bShouldRenderTranslucency = ShouldRenderTranslucency(InStandardTranslucencyPass, FamilyViewInfos) && ViewFamily.EngineShowFlags.Translucency;
 	if (bShouldRenderTranslucency)
 	{
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RenderTranslucency);
@@ -16,6 +18,6 @@ void FMobileSceneRenderer::RenderTranslucency(FRHICommandList& RHICmdList, const
 		SCOPED_GPU_STAT(RHICmdList, Translucency);
 
 		RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
-		View.ParallelMeshDrawCommandPasses[StandardTranslucencyMeshPass].Draw(RHICmdList, &TranslucencyInstanceCullingDrawParams);
+		View.ParallelMeshDrawCommandPasses[InStandardTranslucencyMeshPass].Draw(RHICmdList, InTranslucencyInstanceCullingDrawParams);
 	}
 }

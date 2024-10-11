@@ -111,6 +111,11 @@ public:
 		return LocalLights.Num() > 0;
 	}
 
+	bool HasNaniteVisibilityQuery() const
+	{
+		return NaniteVisibilityQuery != nullptr;
+	}
+
 	UE::Renderer::Private::IShadowInvalidatingInstances *GetInvalidatingInstancesInterface(const FSceneView *SceneView);
 
 private:

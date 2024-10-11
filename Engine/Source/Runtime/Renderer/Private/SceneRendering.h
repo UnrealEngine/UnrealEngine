@@ -1901,6 +1901,12 @@ struct FSortedShadowMaps
 
 		return MemorySize;
 	}
+
+	bool IsEmpty() const
+	{
+		return ShadowMapAtlases.IsEmpty() && ShadowMapCubemaps.IsEmpty() && PreshadowCache.Shadows.IsEmpty() && TranslucencyShadowMapAtlases.IsEmpty() &&
+			VirtualShadowMapShadows.IsEmpty() && VirtualShadowMapClipmaps.IsEmpty() && CompleteShadowMapAtlases.IsEmpty();
+	}
 };
 
 struct FOcclusionSubmittedFenceState
@@ -2295,7 +2301,6 @@ protected:
 	enum class ERendererOutput
 	{
 		DepthPrepassOnly,	// Only render depth prepass and its related code paths
-		BasePass,			// Render base pass (deferred renderer only, for mobile renderer equivalent to FinalSceneColor)
 		FinalSceneColor		// Render the whole pipeline
 	};
 
@@ -2442,7 +2447,7 @@ protected:
 
 	/** Returns whether there are translucent primitives to be rendered. */
 	bool ShouldRenderTranslucency() const;
-	bool ShouldRenderTranslucency(ETranslucencyPass::Type TranslucencyPass) const;
+	static bool ShouldRenderTranslucency(ETranslucencyPass::Type TranslucencyPass, TArrayView<FViewInfo> InViews);
 
 	/** Called at the begin / finish of the scene render. */
 	IVisibilityTaskData* OnRenderBegin(FRDGBuilder& GraphBuilder);
@@ -2693,7 +2698,7 @@ protected:
 
 	void RenderMobileLocalLightsBuffer(FRDGBuilder& GraphBuilder, FSceneTextures& SceneTextures, const FSortedLightSetSceneInfo& SortedLights);
 
-	void RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef ViewFamilyTexture, FSceneTextures& SceneTextures);
+	void RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef ViewFamilyTexture, FSceneTextures& SceneTextures, bool bIncludeTranslucent);
 
 	/** Renders the opaque base pass for mobile. */
 	void RenderMobileBasePass(FRHICommandList& RHICmdList, const FViewInfo& View, const FInstanceCullingDrawParams* InstanceCullingDrawParams);
@@ -2735,7 +2740,7 @@ protected:
 	void RenderFog(FRHICommandList& RHICmdList, const FViewInfo& View);
 
 	/** Renders the base pass for translucency. */
-	void RenderTranslucency(FRHICommandList& RHICmdList, const FViewInfo& View);
+	static void RenderTranslucency(FRHICommandList& RHICmdList, const FViewInfo& View, TArrayView<FViewInfo> FamilyViewInfos, ETranslucencyPass::Type InStandardTranslucencyPass, EMeshPass::Type InStandardTranslucencyMeshPass, const FInstanceCullingDrawParams* InTranslucencyInstanceCullingDrawParams);
 
 	/** On chip pre-tonemap before scene color MSAA resolve (iOS only) */
 	void PreTonemapMSAA(FRHICommandList& RHICmdList, const FMinimalSceneTextures& SceneTextures);

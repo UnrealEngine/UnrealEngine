@@ -123,13 +123,6 @@ static FAutoConsoleVariableRef CVarSceneCaptureDepthPrepassOptimization(
 	TEXT("Whether to apply optimized render path when capturing depth prepass for scene capture 2D. Experimental!\n"),
 	ECVF_RenderThreadSafe | ECVF_Scalability);
 
-int32 GSceneCaptureBasePassOptimization = 0;
-static FAutoConsoleVariableRef CVarSceneCaptureBasePassOptimization(
-	TEXT("r.SceneCapture.BasePassOptimization"),
-	GSceneCaptureBasePassOptimization,
-	TEXT("Whether to apply optimized render path when capturing base pass or normals for scene capture 2D. Experimental!\n"),
-	ECVF_RenderThreadSafe | ECVF_Scalability);
-
 static int32 GAsyncCreateLightPrimitiveInteractions = 1;
 static FAutoConsoleVariableRef CVarAsyncCreateLightPrimitiveInteractions(
 	TEXT("r.AsyncCreateLightPrimitiveInteractions"),
@@ -2992,14 +2985,16 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		// relevant for custom render passes anyway.
 		FSceneViewFamily::ConstructionValues FamilyCVS(ViewFamily.RenderTarget, Scene, PassInput.bUseMainViewFamilyShowFlags ? ViewFamily.EngineShowFlags : PassInput.EngineShowFlags);
 
-		// Disable sky rendering, which is gated by the Atmosphere flag (unnecessary perf cost during base pass rendering)
-		FamilyCVS.EngineShowFlags.Atmosphere = false;
+		if (PassInput.bUseMainViewFamilyShowFlags)
+		{
+			// PassInput.EngineShowFlags will already have had this called at construction, but show flags copied from the ViewFamily will not
+			FamilyCVS.EngineShowFlags.DisableFeaturesForUnlit();
+		}
 
-		// Force enable the Lighting flag.  Custom Render Passes don't run lighting regardless of this flag, but disabling it causes the function
-		// "IsRichView()" to return true, forcing certain render proxy classes to go through a slow dynamic rendering code path used for debug
-		// visualization, which isn't relevant for Custom Render Passes.  Avoids a massive silent perf loss if someone has modified the flag
-		// (which is user facing in the Scene Capture properties).
-		FamilyCVS.EngineShowFlags.Lighting = true;
+		// Conditionally enable translucency.  Custom render passes have their own translucency flag, with the assumption that by default
+		// they shouldn't have translucency.  Also, depending on the output of the CRP, the translucent pass may be writing to the scene
+		// color where it isn't used, and translucency should be disabled as an unnecessary perf cost.
+		FamilyCVS.EngineShowFlags.SetTranslucency(CustomRenderPass->IsTranslucentIncluded());
 
 		FCustomRenderPassInfo& CustomRenderPassInfo = CustomRenderPassInfos.Emplace_GetRef(FamilyCVS, ViewFamily);
 		CustomRenderPassInfo.CustomRenderPass = CustomRenderPass;
@@ -3091,7 +3086,9 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 		{
 			for (FViewInfo* View : AllViews)
 			{
-				if (View->AntiAliasingMethod == AAM_TSR)
+				// Need to also check PostProcessing flag, as scene captures may run with temporal AA jitter matching the main view, but post processing disabled.
+				// Without this, translucency doesn't show up, because the renderer assumes post processing will composite in the translucency.
+				if (View->AntiAliasingMethod == AAM_TSR && View->Family->EngineShowFlags.PostProcessing)
 				{
 					ViewFamily.bAllowTranslucencyAfterDOF = true;
 					break;
@@ -3246,18 +3243,6 @@ FSceneRenderer::ERendererOutput FSceneRenderer::GetRendererOutput() const
 		if (GSceneCaptureDepthPrepassOptimization)
 		{
 			return ERendererOutput::DepthPrepassOnly;
-		}
-	}
-	if (ViewFamily.SceneCaptureSource == ESceneCaptureSource::SCS_BaseColor || ViewFamily.SceneCaptureSource == ESceneCaptureSource::SCS_Normal)
-	{
-		// Forward shading in the deferred renderer requires shadows to run (skipped by BasePass optimization)
-		// HasRayTracedOverlay requires ray tracing to run -- appears to be used by path tracer, and ray tracing debug modes (ditto)
-		//
-		// TODO:  Could there be additional features that should disable the BasePass optimization?  We can add more cases if we run into bugs.
-		//        The above were just obvious from looking at the code.  Also, should some features disable DepthPrepassOnly above?
-		if (GSceneCaptureBasePassOptimization && !IsForwardShadingEnabled(Scene->GetShaderPlatform()) && !HasRayTracedOverlay(ViewFamily))
-		{
-			return ERendererOutput::BasePass;
 		}
 	}
 	return ERendererOutput::FinalSceneColor;
@@ -4020,7 +4005,7 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder)
 			}
 		}
 	
-		// Lighting is skipped when running ERendererOutput::DepthPrepassOnly or ERendererOutput::BasePass
+		// Lighting is skipped when running ERendererOutput::DepthPrepassOnly
 		if (GetRendererOutput() == ERendererOutput::FinalSceneColor)
 		{
 			LightFunctionAtlas::OnRenderBegin(LightFunctionAtlas, *Scene, Views, ViewFamily);

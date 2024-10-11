@@ -1345,7 +1345,8 @@ bool IsTSRLensDistortionEnabled(EShaderPlatform ShaderPlatform)
 
 bool NeedTSRMoireLuma(const FViewInfo& View)
 {
-	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR;
+	// Need to also check PostProcessing flag, as scene captures may run with temporal AA jitter matching the main view, but post processing disabled.
+	return GetMainTAAPassConfig(View) == EMainTAAPassConfig::TSR && View.Family->EngineShowFlags.PostProcessing;
 }
 
 bool IsVisualizeTSREnabled(const FViewInfo& View)

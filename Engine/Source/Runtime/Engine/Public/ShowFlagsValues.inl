@@ -227,6 +227,10 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, BSPSplit, SFG_Advanced, NSLOCTEXT("UnrealEd", "BSP
 SHOWFLAG_FIXED_IN_SHIPPING(0, Brushes, SFG_Hidden, NSLOCTEXT("UnrealEd", "BrushesSF", "Brushes"))
 /** Show the usual material light interaction */
 SHOWFLAG_ALWAYS_ACCESSIBLE(Lighting, SFG_Hidden, NSLOCTEXT("UnrealEd", "LightingSF", "Lighting"))
+/** Enable rich view when lighting is disabled, forcing a slower dynamic render code path.  Used for unlit debug view modes that override shaders. */
+SHOWFLAG_ALWAYS_ACCESSIBLE(UnlitRichView, SFG_Hidden, NSLOCTEXT("UnrealEd", "UnlitRichViewSF", "UnlitRichView"))
+/** Enable view mode that causes shaders to output Base Color as Scene Color (emissive) when lighting is disabled.  Only works when development shaders are enabled, typically only on PC. */
+SHOWFLAG_ALWAYS_ACCESSIBLE(UnlitViewmode, SFG_Hidden, NSLOCTEXT("UnrealEd", "UnlitViewmodeSF", "UnlitViewmode"))
 /** Execute the deferred light passes, can be disabled for debugging, for now SHOWFLAG_ALWAYS_ACCESSIBLE because it's exposed in SceneCapture */
 SHOWFLAG_ALWAYS_ACCESSIBLE(DeferredLighting, SFG_Advanced, NSLOCTEXT("UnrealEd", "DeferredLightingSF", "DeferredLighting"))
 /** Special: Allows to hide objects in the editor, is evaluated per primitive */

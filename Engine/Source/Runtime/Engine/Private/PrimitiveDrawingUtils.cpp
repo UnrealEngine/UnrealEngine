@@ -1562,7 +1562,7 @@ bool IsRichView(const FSceneViewFamily& ViewFamily)
 		// Force FDrawBasePassDynamicMeshAction to be used since it has access to the view and can implement the show flags
 		!ViewFamily.EngineShowFlags.VolumetricLightmap ||
 		!ViewFamily.EngineShowFlags.IndirectLightingCache ||
-		!ViewFamily.EngineShowFlags.Lighting ||
+		(!ViewFamily.EngineShowFlags.Lighting && ViewFamily.EngineShowFlags.UnlitRichView) ||
 		!ViewFamily.EngineShowFlags.Materials)
 	{
 		return true;

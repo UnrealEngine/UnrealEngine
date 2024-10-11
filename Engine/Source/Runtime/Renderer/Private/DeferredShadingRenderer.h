@@ -860,24 +860,30 @@ private:
 		FRDGTextureRef LightingChannelsTexture);
 	
 	/** Renders the scene's translucency passes. */
-	void RenderTranslucency(
+	static void RenderTranslucency(
+		FDeferredShadingSceneRenderer& Renderer,
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,
 		const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures,
 		FTranslucencyPassResourcesMap* OutTranslucencyResourceMap,
+		TArray<FViewInfo>& InViews,
 		ETranslucencyView ViewsToRender,
+		const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions,
 		FInstanceCullingManager& InstanceCullingManager,
 		bool bStandardTranslucentCanRenderSeparate,
 		FRDGTextureMSAA& OutSharedDepthTexture);
 
 	/** Renders the scene's translucency given a specific pass. */
-	void RenderTranslucencyInner(
+	static void RenderTranslucencyInner(
+		FDeferredShadingSceneRenderer& Renderer,
 		FRDGBuilder& GraphBuilder,
 		const FMinimalSceneTextures& SceneTextures,
 		const FTranslucencyLightingVolumeTextures& TranslucencyLightingVolumeTextures,
 		FTranslucencyPassResourcesMap* OutTranslucencyResourceMap,
 		FRDGTextureMSAA SharedDepthTexture,
+		TArray<FViewInfo>& InViews,
 		ETranslucencyView ViewsToRender,
+		const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions,
 		FRDGTextureRef SceneColorCopyTexture,
 		ETranslucencyPass::Type TranslucencyPass,
 		FInstanceCullingManager& InstanceCullingManager,

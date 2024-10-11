@@ -999,6 +999,16 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 			ViewFamily, /* GlobalResolutionFraction = */ 1.0f));
 	}
 
+	if (SceneCaptureComponent->IsUnlit())
+	{
+		bool bAllowAtmosphere =
+			SceneCaptureComponent->CaptureSource == SCS_SceneColorHDR &&
+			SceneCaptureComponent->CaptureSource == SCS_SceneColorHDRNoAlpha &&
+			SceneCaptureComponent->CaptureSource == SCS_SceneColorSceneDepth;
+
+		ViewFamily.EngineShowFlags.DisableFeaturesForUnlit(bAllowAtmosphere);
+	}
+
 	if (IsValid(SceneCaptureComponent2D))
 	{
 		// Scene capture 2D only support a single view
@@ -1053,6 +1063,22 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 				--Index;
 			}
 		}
+
+		// For discoverability and backward compatibility, the unlit viewmode option is its own enum, rather than going through the
+		// UnlitViewmode show flag.  The debug feature only works on non-shipping PC builds, and so going forward, the desired
+		// default behavior for scene color Scene Captures running as Custom Render Passes is to disable the debug feature, for consistent
+		// results across builds.  However, we can't change the default behavior for existing Scene Captures, as there may be licensees
+		// always running PC development builds, using the debug behavior by design.
+		//
+		// The enum allows the creation of three states -- disabled across the board, enabled for captures, and enabled for both captures and
+		// custom render passes, with the default being enabled only for captures.  This accomplishes both goals, and also allows licensees
+		// using the debug feature by design to gain performance by switching to a CRP, and opting in to the debug feature there as well.
+		//
+		// Discoverability comes from the fact that setting the "Render In Main Renderer" flag (switching to a CRP) will toggle the debug
+		// behavior, causing a visual change.  The "Unlit Viewmode" setting is immediately next to the flag the user just toggled,
+		// and gives a clue as to what is happening, and allows them to choose a solution -- also enable the debug feature for the CRP, or
+		// change their content to not assume the presence of the debug feature, and disable it across the board, depending on their goals.
+		ViewFamily.EngineShowFlags.SetUnlitViewmode(SceneCaptureComponent2D->UnlitViewmode != ESceneCaptureUnlitViewmode::Disabled);
 	}
 
 	// Call SetupViewFamily & SetupView on scene view extensions before renderer creation
@@ -1085,6 +1111,8 @@ public:
 #if !UE_BUILD_SHIPPING
 		CaptureComponent->GetOuter()->GetName(UserData->CaptureActorName);
 #endif
+		bSceneColorWithTranslucent = CaptureComponent->ShowFlags.Translucency;
+		bSceneColorIsUserSceneTexture = !CaptureComponent->UserSceneTextureSceneColor.IsNone();
 
 		SetUserData(TUniquePtr<FSceneCaptureCustomRenderPassUserData>(UserData));
 	}
@@ -1265,11 +1293,7 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 		}
 
 		// As optimization for depth capture modes, render scene capture as additional render passes inside the main renderer.
-		if (GSceneCaptureAllowRenderInMainRenderer && 
-			CaptureComponent->bRenderInMainRenderer && 
-			(CaptureComponent->CaptureSource == ESceneCaptureSource::SCS_SceneDepth || CaptureComponent->CaptureSource == ESceneCaptureSource::SCS_DeviceDepth ||
-			 CaptureComponent->CaptureSource == ESceneCaptureSource::SCS_BaseColor || CaptureComponent->CaptureSource == ESceneCaptureSource::SCS_Normal)
-			)
+		if (GSceneCaptureAllowRenderInMainRenderer && CaptureComponent->ShouldRenderInMainRenderer())
 		{
 			FCustomRenderPassRendererInput PassInput;
 			PassInput.ViewLocation = ViewLocation;
@@ -1286,6 +1310,21 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 
 			switch (CaptureComponent->CaptureSource)
 			{
+			case ESceneCaptureSource::SCS_SceneColorHDR:
+				RenderMode = FCustomRenderPassBase::ERenderMode::DepthAndBasePass;
+				RenderOutput = FCustomRenderPassBase::ERenderOutput::SceneColorAndAlpha;
+				DebugName = TEXT("SceneCapturePass_SceneColorAndAlpha");
+				break;
+			case ESceneCaptureSource::SCS_SceneColorHDRNoAlpha:
+				RenderMode = FCustomRenderPassBase::ERenderMode::DepthAndBasePass;
+				RenderOutput = FCustomRenderPassBase::ERenderOutput::SceneColorNoAlpha;
+				DebugName = TEXT("SceneCapturePass_SceneColorNoAlpha");
+				break;
+			case ESceneCaptureSource::SCS_SceneColorSceneDepth:
+				RenderMode = FCustomRenderPassBase::ERenderMode::DepthAndBasePass;
+				RenderOutput = FCustomRenderPassBase::ERenderOutput::SceneColorAndDepth;
+				DebugName = TEXT("SceneCapturePass_SceneColorAndDepth");
+				break;
 			case ESceneCaptureSource::SCS_SceneDepth:
 				if (bHasUserSceneTextureOutput)
 				{
@@ -1330,6 +1369,12 @@ void FScene::UpdateSceneCaptureContents(USceneCaptureComponent2D* CaptureCompone
 			GetShowOnlyAndHiddenComponents(CaptureComponent, PassInput.HiddenPrimitives, PassInput.ShowOnlyPrimitives);
 
 			PassInput.EngineShowFlags = CaptureComponent->ShowFlags;
+			PassInput.EngineShowFlags.DisableFeaturesForUnlit();
+
+			if (CaptureComponent->UnlitViewmode == ESceneCaptureUnlitViewmode::CaptureOrCustomRenderPass)
+			{
+				PassInput.EngineShowFlags.SetUnlitViewmode(true);
+			}
 
 			if (CaptureComponent->PostProcessBlendWeight > 0.0f && CaptureComponent->PostProcessSettings.bOverride_UserFlags)
 			{

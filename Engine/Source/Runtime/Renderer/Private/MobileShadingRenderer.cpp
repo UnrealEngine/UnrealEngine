@@ -867,7 +867,7 @@ void FMobileSceneRenderer::RenderMaskedPrePass(FRHICommandList& RHICmdList, cons
 	}
 }
 
-void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef ViewFamilyTexture, FSceneTextures& SceneTextures)
+void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuilder, TArrayView<FViewInfo> InViews, FRDGTextureRef ViewFamilyTexture, FSceneTextures& SceneTextures, bool bIncludeTranslucent)
 {
 	FRenderTargetBindingSlots BasePassRenderTargets;
 	// Use the same subpass hints as main render, to avoid generating new PSOs 
@@ -899,25 +899,58 @@ void FMobileSceneRenderer::RenderCustomRenderPassBasePass(FRDGBuilder& GraphBuil
 		PassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Opaque, SetupMode);
 		PassParameters->RenderTargets = BasePassRenderTargets;
 
+		FMobileRenderPassParameters* TranslucencyPassParameters = nullptr;
+		if (bIncludeTranslucent)
+		{
+			TranslucencyPassParameters = GraphBuilder.AllocParameters<FMobileRenderPassParameters>();
+			TranslucencyPassParameters->View = View.GetShaderParameters();
+			TranslucencyPassParameters->MobileBasePass = CreateMobileBasePassUniformBuffer(GraphBuilder, View, EMobileBasePass::Translucent, SetupMode);
+			TranslucencyPassParameters->RenderTargets[0] = BasePassRenderTargets[0];
+			TranslucencyPassParameters->RenderTargets[0].SetLoadAction(ERenderTargetLoadAction::ELoad);
+			TranslucencyPassParameters->RenderTargets.DepthStencil = BasePassRenderTargets.DepthStencil;
+			TranslucencyPassParameters->RenderTargets.DepthStencil.SetDepthLoadAction(ERenderTargetLoadAction::ELoad);
+		}
+
 		if (Scene->GPUScene.IsEnabled())
 		{
 			View.ParallelMeshDrawCommandPasses[EMeshPass::BasePass].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
+
+			if (bIncludeTranslucent)
+			{
+				View.ParallelMeshDrawCommandPasses[EMeshPass::TranslucencyAll].BuildRenderingCommands(GraphBuilder, Scene->GPUScene, TranslucencyPassParameters->InstanceCullingDrawParams);
+			}
 		}
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("RenderMobileBasePass"),
 			PassParameters,
 			ERDGPassFlags::Raster,
-			[this, PassParameters, ViewContext, &SceneTextures, NumAdditionalSubpasses](FRHICommandList& RHICmdList)
+			[this, PassParameters, ViewContext, NumAdditionalSubpasses](FRHICommandList& RHICmdList)
 			{
 				FViewInfo& View = *ViewContext.ViewInfo;
 				RenderMobileBasePass(RHICmdList, View, &PassParameters->InstanceCullingDrawParams);
+
+				// TODO:  Should this render decals?  Deferred shading custom render passes do.
 
 				for (int32 AddSubpass = 0; AddSubpass < NumAdditionalSubpasses; ++AddSubpass)
 				{
 					RHICmdList.NextSubpass();
 				}
 			});
+
+		if (bIncludeTranslucent)
+		{
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("RenderMobileTranslucentPass"),
+				TranslucencyPassParameters,
+				ERDGPassFlags::Raster,
+				[this, TranslucencyPassParameters, ViewContext, InViews, &SceneTextures](FRHICommandList& RHICmdList)
+				{
+					// Custom render passes run all translucency in a single pass
+					FViewInfo& View = *ViewContext.ViewInfo;
+					RenderTranslucency(RHICmdList, View, InViews, ETranslucencyPass::TPT_AllTranslucency, EMeshPass::TranslucencyAll, &TranslucencyPassParameters->InstanceCullingDrawParams);
+				});
+		}
 
 		if (!bIsFullDepthPrepassEnabled)
 		{
@@ -1249,7 +1282,7 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 				// Render base pass if the custom pass requires it. Otherwise if full depth prepass is not enabled, then depth is generated in the base pass.
 				if (CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthAndBasePass || (CustomRenderPass->GetRenderMode() == FCustomRenderPassBase::ERenderMode::DepthPass && !bIsFullDepthPrepassEnabled))
 				{
-					RenderCustomRenderPassBasePass(GraphBuilder, CustomRenderPassViews, ViewFamilyTexture, SceneTextures);
+					RenderCustomRenderPassBasePass(GraphBuilder, CustomRenderPassViews, ViewFamilyTexture, SceneTextures, CustomRenderPass->IsTranslucentIncluded());
 				}
 
 				SceneTextures.MobileSetupMode = EMobileSceneTextureSetupMode::SceneColor | EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::SceneDepthAux;
@@ -1667,7 +1700,7 @@ void FMobileSceneRenderer::RenderForwardSinglePass(FRDGBuilder& GraphBuilder, FM
 			RenderFog(RHICmdList, View);
 		}
 		// Draw translucency.
-		RenderTranslucency(RHICmdList, View);
+		RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &TranslucencyInstanceCullingDrawParams);
 		
 #if UE_ENABLE_DEBUG_DRAWING
 		if ((!IsMobileHDR() || bTonemapSubpass) && FSceneRenderer::ShouldCompositeDebugPrimitivesInPostProcess(View))
@@ -1779,7 +1812,7 @@ void FMobileSceneRenderer::RenderForwardMultiPass(FRDGBuilder& GraphBuilder, FMo
 		RenderModulatedShadowProjections(RHICmdList, ViewContext.ViewIndex, View);
 		RenderFog(RHICmdList, View);
 		// Draw translucency.
-		RenderTranslucency(RHICmdList, View);
+		RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &TranslucencyInstanceCullingDrawParams);
 
 		if (bDoOcclusionQueries)
 		{
@@ -2010,7 +2043,7 @@ void FMobileSceneRenderer::RenderDeferredSinglePass(FRDGBuilder& GraphBuilder, F
 				}
 				RenderFog(RHICmdList, View);
 				// Draw translucency.
-				RenderTranslucency(RHICmdList, View);
+				RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &TranslucencyInstanceCullingDrawParams);
 
 				if (bDoOcclusionQueires)
 				{
@@ -2175,7 +2208,7 @@ void FMobileSceneRenderer::RenderDeferredMultiPass(FRDGBuilder& GraphBuilder, FS
 				RenderFog(RHICmdList, View);
 
 				// Draw translucency.
-				RenderTranslucency(RHICmdList, View);
+				RenderTranslucency(RHICmdList, View, Views, StandardTranslucencyPass, StandardTranslucencyMeshPass, &TranslucencyInstanceCullingDrawParams);
 			});
 	}
 }
