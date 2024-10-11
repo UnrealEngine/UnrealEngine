@@ -10,6 +10,7 @@
 #include "Containers/Set.h"
 #include "Experimental/Async/ConditionVariable.h"
 #include "HAL/Platform.h"
+#include "HAL/Thread.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/AlignmentTemplates.h"
 #include "Templates/Function.h"
@@ -407,6 +408,10 @@ struct FContextImpl
 	template <typename TFunctor>
 	void TransactInNewNativeContext(const TFunctor& F);
 
+	void StartComputationWatchdog();
+	void PauseComputationWatchdog() { bVerseIsRunning.store(false, std::memory_order_seq_cst); }
+	void StopComputationWatchdog();
+
 private:
 	friend struct FAccessContext;
 	friend struct FAllocationContext;
@@ -596,6 +601,14 @@ private:
 	// while the world is stopped, and soft handshakes need to lock out context creation right at the beginning of
 	// the soft handshake.
 	COREUOBJECT_API static UE::FMutex StoppedWorldMutex;
+
+	// A thread which is kicked off to check the computation time limit of executing Verse (mutator threads only)
+	FThread ComputationWatchdog;
+	std::atomic<double> StartTime = 0.0;
+	std::atomic<bool> bStopRequested = false;
+	std::atomic<bool> bVerseIsRunning = true;
+	FCriticalSection WaitMutex;
+	UE::FConditionVariable WaitForVerseCondition;
 };
 
 } // namespace Verse

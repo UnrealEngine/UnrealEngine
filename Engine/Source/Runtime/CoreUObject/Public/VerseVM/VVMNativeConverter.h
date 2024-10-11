@@ -262,7 +262,6 @@ struct FNativeConverter
 	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<EVerseTrue>& OutNative)
 	{
 		V_REQUIRE_CONCRETE(Value);
-		V_DIE_UNLESS(Value == GlobalFalse());
 		return {FOpResult::Return};
 	}
 

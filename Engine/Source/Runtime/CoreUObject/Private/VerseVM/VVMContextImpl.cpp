@@ -18,6 +18,7 @@
 #include "VerseVM/VVMThreadLocalContextHolder.h"
 #include "VerseVM/VVMTransaction.h"
 #include "VerseVM/VVMTrue.h"
+#include "VerseVM/VVMVerseHangDetection.h"
 #include "verse_heap_ue.h"
 
 namespace Verse
@@ -229,6 +230,7 @@ void FContextImpl::FreeContextDueToThreadDeath()
 		LifecycleState = EContextLifecycleState::Free;
 		ThreadLocalCacheNode = nullptr;
 		ThreadLocalCacheNodeVersion = 0;
+		StopComputationWatchdog();
 	}
 	LiveContexts->Remove(this);
 	FreeContexts->Push(this);
@@ -788,6 +790,51 @@ void FNativeContext::Commit(FRunningContext Context) const
 	{
 		FailureContext->Transaction.Commit(Context);
 	}
+}
+
+void FContextImpl::StartComputationWatchdog()
+{
+	checkSlow(HeapRole == EContextHeapRole::Mutator);
+
+	if (StartTime == 0.0)
+	{
+		ComputationWatchdog = FThread(TEXT("VVMComputationWatchdog"), [this] {
+			while (true)
+			{
+				if (!bVerseIsRunning)
+				{
+					WaitForVerseCondition.Wait(WaitMutex);
+					continue;
+				}
+
+				if (bStopRequested)
+				{
+					return;
+				}
+
+				// Every 3s, check if the current transaction has exceeded the computation time limit
+				FPlatformProcess::Sleep(3.0f);
+
+				if (VerseHangDetection::IsComputationLimitExceeded(StartTime))
+				{
+					// Turn this into a runtime error (SOL-4563)
+					V_DIE("Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation.");
+				}
+			}
+		});
+	}
+
+	bVerseIsRunning.store(true, std::memory_order_seq_cst);
+	StartTime.store(FPlatformTime::Seconds(), std::memory_order_seq_cst);
+	WaitForVerseCondition.NotifyAll();
+}
+
+void FContextImpl::StopComputationWatchdog()
+{
+	StartTime.store(0.0, std::memory_order_seq_cst);
+	bStopRequested.store(true, std::memory_order_seq_cst);
+	bVerseIsRunning.store(true, std::memory_order_seq_cst);
+	WaitForVerseCondition.NotifyAll();
 }
 
 } // namespace Verse

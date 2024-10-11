@@ -533,6 +533,30 @@ struct FRunningContext : FAccessContext
 		GetImpl()->CheckForHandshake();
 	}
 
+	// Note: This is a good candidate for becoming an 'onEnterVerseVM' function
+	// but until more functionality is added it will stay named for what it does
+	template <typename TFunctor>
+	void RunWithComputationWatchdog(TFunctor F)
+	{
+		GetImpl()->StartComputationWatchdog();
+		F();
+		GetImpl()->PauseComputationWatchdog();
+	}
+
+	// Only runs the watchdog if we are top-level (ie: _NativeContext == nullptr)
+	template <typename TFunctor>
+	void MaybeRunWithComputationWatchdog(TFunctor F)
+	{
+		if (GetImpl()->_NativeContext)
+		{
+			F();
+		}
+		else
+		{
+			RunWithComputationWatchdog(F);
+		}
+	}
+
 private:
 	friend struct FIOContext;
 
