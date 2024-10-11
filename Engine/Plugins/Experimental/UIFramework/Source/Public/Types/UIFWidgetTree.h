@@ -131,6 +131,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FUIFrameworkWidgetDelegate, UUIFrameworkWidget*);
 	FUIFrameworkWidgetDelegate AuthorityOnWidgetAdded;
 	FUIFrameworkWidgetDelegate AuthorityOnWidgetRemoved;
+	FUIFrameworkWidgetDelegate LocalOnWidgetAdded;
 
 private:
 	void AuthorityAddChildInternal(UUIFrameworkWidget* Parent, UUIFrameworkWidget* Child, bool bFirst);

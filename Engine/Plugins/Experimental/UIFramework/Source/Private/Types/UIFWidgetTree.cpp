@@ -142,6 +142,7 @@ void FUIFrameworkWidgetTree::PostReplicatedAdd(const TArrayView<int32> AddedIndi
 			{
 				WidgetByIdMap.FindOrAdd(Entry.ParentId) = Entry.Parent;
 			}
+ 			LocalOnWidgetAdded.Broadcast(Entry.Child);
 		}
 	}
 }
