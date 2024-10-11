@@ -44,18 +44,28 @@ private:
 	void UpdateAnimMapCurves(const FDNAIndexMapping* DNAIndexMapping, TArrayView<const float> AnimMapOutputs, FPoseContext& OutputContext);
 
 private:
-	struct FJointCompactPoseBoneMapping {
+	struct FJointCompactPoseBoneMapping
+	{
 		uint16 JointIndex;
 		FCompactPoseBoneIndex CompactPoseBoneIndex;
 	};
 
-	struct FCompactPoseBoneControlAttributeMapping {
+	struct FCompactPoseBoneControlAttributeMapping
+	{
 		FCompactPoseBoneIndex CompactPoseBoneIndex;
 		int32 DNAJointIndex;
 		int32 RotationX;
 		int32 RotationY;
 		int32 RotationZ;
 		int32 RotationW;
+	};
+
+	struct FCachedJointMapping
+	{
+		TArray<FJointCompactPoseBoneMapping> JointsMapDNAIndicesToCompactPoseBoneIndices;
+		TArray<FCompactPoseBoneControlAttributeMapping> SparseDriverJointsToControlAttributesMap;
+		TArray<FCompactPoseBoneControlAttributeMapping> DenseDriverJointsToControlAttributesMap;
+		int32 BoneCount = -1;
 	};
 
 private:
@@ -71,7 +81,5 @@ private:
 	TSharedPtr<FSharedRigRuntimeContext> LocalRigRuntimeContext;
 	TSharedPtr<FDNAIndexMapping> LocalDNAIndexMapping;
 	FRigInstance* RigInstance;
-	TArray<FJointCompactPoseBoneMapping> JointsMapDNAIndicesToCompactPoseBoneIndices;
-	TArray<FCompactPoseBoneControlAttributeMapping> SparseDriverJointsToControlAttributesMap;
-	TArray<FCompactPoseBoneControlAttributeMapping> DenseDriverJointsToControlAttributesMap;
+	TArray<FCachedJointMapping> LocalJointMappingsPerLOD;
 };
