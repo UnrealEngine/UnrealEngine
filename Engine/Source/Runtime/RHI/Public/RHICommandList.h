@@ -5876,6 +5876,11 @@ FORCEINLINE FRayTracingAccelerationStructureSize RHICalcRayTracingGeometrySize(c
 	return GDynamicRHI->RHICalcRayTracingGeometrySize(Initializer);
 }
 
+FORCEINLINE FRayTracingAccelerationStructureOfflineMetadata RHIGetRayTracingGeometryOfflineMetadata(const FRayTracingGeometryOfflineDataHeader& OfflineDataHeader)
+{
+	return GDynamicRHI->RHIGetRayTracingGeometryOfflineMetadata(OfflineDataHeader);
+}
+
 FORCEINLINE void RHIBindDebugLabelName(FRHITexture* Texture, const TCHAR* Name)
 {
 	FRHICommandListImmediate::Get().BindDebugLabelName(Texture, Name);

@@ -1240,6 +1240,11 @@ public:
 		return RHI->RHICalcRayTracingGeometrySize(Initializer);
 	}
 
+	virtual FRayTracingAccelerationStructureOfflineMetadata RHIGetRayTracingGeometryOfflineMetadata(const FRayTracingGeometryOfflineDataHeader& OfflineDataHeader)
+	{
+		return RHI->RHIGetRayTracingGeometryOfflineMetadata(OfflineDataHeader);
+	}
+
 	virtual FShaderBindingTableRHIRef RHICreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FRayTracingShaderBindingTableInitializer& Initializer) override final
 	{
 		return RHI->RHICreateShaderBindingTable(RHICmdList, Initializer);

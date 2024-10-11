@@ -710,6 +710,7 @@ struct FStaticMeshRayTracingProxyLOD
 	void Serialize(FArchive& Ar, UObject* Owner, int32 Index);
 
 	uint32 SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerStaticMesh, uint8 InStripFlags);
+	void SerializeBuffersMetaData(FArchive& Ar);
 
 	/** Discard loaded data. Used when a streaming request is cancelled */
 	void DiscardCPUData();

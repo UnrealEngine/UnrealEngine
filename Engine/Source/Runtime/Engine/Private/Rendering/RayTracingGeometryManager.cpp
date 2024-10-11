@@ -357,10 +357,13 @@ void FRayTracingGeometryManager::SetRayTracingGeometryStreamingData(const FRayTr
 
 	checkf(RegisteredGeometries.IsValidIndex(Geometry->RayTracingGeometryHandle), TEXT("SetRayTracingGeometryStreamingData(...) can only be used with FRayTracingGeometry that has been registered with FRayTracingGeometryManager."));
 
+	FRayTracingAccelerationStructureOfflineMetadata OfflineMetadata = RHIGetRayTracingGeometryOfflineMetadata(Geometry->Initializer.OfflineDataHeader);
+	check(OfflineMetadata.SerializedSize <= Size);
+
 	FRegisteredGeometry& RegisteredGeometry = RegisteredGeometries[Geometry->RayTracingGeometryHandle];
 	RegisteredGeometry.StreamableData = &BulkData;
-	RegisteredGeometry.StreamableDataOffset = Offset;
-	RegisteredGeometry.StreamableDataSize = Size;
+	RegisteredGeometry.StreamableDataOffset = Offset + OfflineMetadata.SerializedOffset;
+	RegisteredGeometry.StreamableDataSize = OfflineMetadata.SerializedSize;
 }
 
 
@@ -1018,8 +1021,11 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 			else
 			{
 				{
+					RegisteredGeometry.Geometry->RawData.SetNum(RegisteredGeometry.StreamableDataSize);
+
 					FMemoryReaderView Ar(PendingRequest.RequestBuffer.GetView(), /*bIsPersistent=*/ true);
-					RegisteredGeometry.Geometry->RawData.BulkSerialize(Ar);
+					Ar.Serialize(RegisteredGeometry.Geometry->RawData.GetData(), RegisteredGeometry.StreamableDataSize);
+					check(!Ar.IsError());
 				}
 
 				{

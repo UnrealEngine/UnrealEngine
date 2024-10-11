@@ -3110,6 +3110,42 @@ struct FRayTracingGeometryInstance
 	ERayTracingInstanceFlags Flags = ERayTracingInstanceFlags::None;
 };
 
+struct FRayTracingGeometryOfflineDataHeader
+{
+	uint32 Reserved[6] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
+
+	bool IsValid() const
+	{
+		return *this != FRayTracingGeometryOfflineDataHeader();
+	}
+
+	bool operator==(const FRayTracingGeometryOfflineDataHeader& Other) const
+	{
+		return Reserved[0] == Other.Reserved[0]
+			&& Reserved[1] == Other.Reserved[1]
+			&& Reserved[2] == Other.Reserved[2]
+			&& Reserved[3] == Other.Reserved[3]
+			&& Reserved[4] == Other.Reserved[4]
+			&& Reserved[5] == Other.Reserved[5];
+	}
+
+	bool operator!=(const FRayTracingGeometryOfflineDataHeader& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	friend FArchive& operator<<(FArchive& Ar, FRayTracingGeometryOfflineDataHeader& Header)
+	{
+		Ar << Header.Reserved[0];
+		Ar << Header.Reserved[1];
+		Ar << Header.Reserved[2];
+		Ar << Header.Reserved[3];
+		Ar << Header.Reserved[4];
+		Ar << Header.Reserved[5];
+		return Ar;
+	}
+};
+
 enum ERayTracingGeometryType
 {
 	// Indexed or non-indexed triangle list with fixed function ray intersection.
@@ -3196,6 +3232,7 @@ public:
 
 	// Offline built geometry data. If null, the geometry will be built by the RHI at runtime.
 	FResourceArrayUploadInterface* OfflineData = nullptr;
+	FRayTracingGeometryOfflineDataHeader OfflineDataHeader;
 
 	// Pointer to an existing ray tracing geometry which the new geometry is built from.
 	FRHIRayTracingGeometry* SourceGeometry = nullptr;
@@ -3391,6 +3428,14 @@ struct FRayTracingAccelerationStructureSize
 	uint64 ResultSize = 0;
 	uint64 BuildScratchSize = 0;
 	uint64 UpdateScratchSize = 0;
+};
+
+struct FRayTracingAccelerationStructureOfflineMetadata
+{
+	uint32 Size = 0;
+	uint32 ScratchSize = 0;
+	uint32 SerializedSize = 0;
+	uint32 SerializedOffset = 0;
 };
 
 class FRHIRayTracingAccelerationStructure

@@ -5,9 +5,7 @@
 #include "CoreMinimal.h"
 #include "Containers/DynamicRHIResourceArray.h"
 #include "RenderResource.h"
-#if RHI_RAYTRACING
 #include "RHI.h"
-#endif
 
 class FRHICommandListBase;
 
@@ -29,6 +27,7 @@ enum class ERTAccelerationStructureBuildPriority : uint8
 class FRayTracingGeometry : public FRenderResource
 {
 public:
+	FRayTracingGeometryOfflineDataHeader RawDataHeader;
 	TResourceArray<uint8> RawData;
 
 	//disable deprecation warnings for default constructors
@@ -95,10 +94,7 @@ public:
 	};
 	FRIEND_ENUM_CLASS_FLAGS(EGeometryStateFlags);
 
-	void SetInitializer(FRayTracingGeometryInitializer InInitializer)
-	{
-		Initializer = MoveTemp(InInitializer);
-	}
+	RENDERCORE_API void SetInitializer(FRayTracingGeometryInitializer InInitializer);
 
 	RENDERCORE_API bool IsValid() const;
 	RENDERCORE_API bool IsEvicted() const;

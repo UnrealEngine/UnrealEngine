@@ -24,6 +24,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS // Remove this in UE 5.6 once RayTracingGeom
 
 #if RHI_RAYTRACING
 
+void FRayTracingGeometry::SetInitializer(FRayTracingGeometryInitializer InInitializer)
+{
+	Initializer = MoveTemp(InInitializer);
+
+	if (!CVarDebugForceRuntimeBLAS.GetValueOnAnyThread())
+	{
+		Initializer.OfflineDataHeader = RawDataHeader;
+	}
+}
+
 void FRayTracingGeometry::InitRHIForStreaming(FRHIRayTracingGeometry* IntermediateGeometry, FRHIResourceReplaceBatcher& Batcher)
 {
 	checkf(IntermediateGeometry,

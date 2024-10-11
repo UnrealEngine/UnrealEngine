@@ -1747,7 +1747,7 @@ void FRHIComputeCommandList::BuildAccelerationStructure(FRHIRayTracingGeometry* 
 
 void FRHIComputeCommandList::BuildAccelerationStructures(const TArrayView<const FRayTracingGeometryBuildParams> Params)
 {
-	// Buffer size is limited to 2Gb, thus split acceleration structure building into pieces to accomodate this limitation
+	// Buffer size is limited to 2Gb, thus split acceleration structure building into pieces to accommodate this limitation
 	const uint64 MaxScratchMemorySize = 2147483647u;
 	const uint32 ParamTotalCount = Params.Num();
 

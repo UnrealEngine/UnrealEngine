@@ -35,7 +35,6 @@ struct FD3D12HitGroupSystemParameters
 
 struct FD3D12RayTracingOfflineBvhHeader
 {
-	uint64 ResultSize = 0;
-	uint64 BuildScratchSize = 0;
-	uint64 UpdateScratchSize = 0;
+	uint32 Size = 0;
+	uint32 SerializedSize = 0;
 };

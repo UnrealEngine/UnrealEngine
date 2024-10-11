@@ -582,11 +582,12 @@ void FStaticMeshLODResources::SerializeBuffers(FArchive& Ar, UStaticMesh* OwnerS
 		AdjacencyIndexBuffer.Serialize(Ar, bNeedsCPUAccess);
 	}
 
-	FRayTracingGeometry DummyRayTracingGeometry;
-	FRayTracingGeometry* SerializedRayTracingGeometry = RayTracingGeometry != nullptr ? RayTracingGeometry : &DummyRayTracingGeometry;
-
 	if (bSerializeRayTracingGeometry)
 	{
+		FRayTracingGeometry DummyRayTracingGeometry;
+		FRayTracingGeometry* SerializedRayTracingGeometry = RayTracingGeometry != nullptr ? RayTracingGeometry : &DummyRayTracingGeometry;
+
+		Ar << SerializedRayTracingGeometry->RawDataHeader;
 		SerializedRayTracingGeometry->RawData.BulkSerialize(Ar);
 		AccumRayTracingGeometrySize(*SerializedRayTracingGeometry, OutBuffersSize.SerializedBuffersSize);
 	}
@@ -688,6 +689,12 @@ void FStaticMeshLODResources::SerializeAvailabilityInfo(FArchive& Ar)
 	{
 		FRawStaticIndexBuffer AdjacencyIndexBuffer;
 		AdjacencyIndexBuffer.SerializeMetaData(Ar);
+	}
+
+	{
+		FRayTracingGeometry DummyRayTracingGeometry;
+		FRayTracingGeometry* SerializedRayTracingGeometry = RayTracingGeometry != nullptr ? RayTracingGeometry : &DummyRayTracingGeometry;
+		Ar << SerializedRayTracingGeometry->RawDataHeader;
 	}
 }
 
@@ -1717,10 +1724,13 @@ void FStaticMeshRayTracingProxyLOD::Serialize(FArchive& Ar, UObject* Owner, int3
 
 	if (bBuffersInlined)
 	{
+		SerializeBuffersMetaData(Ar);
 		SerializeBuffers(Ar, OwnerStaticMesh, 0);
 	}
 	else
 	{
+		SerializeBuffersMetaData(Ar);
+
 #if WITH_EDITOR
 		// Serialize buffers to FByteBulkData when saving to DDC
 		// (don't need to do it again when cooking)
@@ -1775,12 +1785,32 @@ uint32 FStaticMeshRayTracingProxyLOD::SerializeBuffers(FArchive& Ar, UStaticMesh
 
 	if (bOwnsRayTracingGeometry)
 	{
-		RayTracingGeometry->RawData.BulkSerialize(Ar);
+		const uint32 RawDataSize = RayTracingGeometry->RawData.Num() * RayTracingGeometry->RawData.GetTypeSize();
 
-		OutSize += RayTracingGeometry->RawData.Num();
+		// serialize RawData as a memory blob to be able to stream-in specific chunks based on FRayTracingAccelerationStructureOfflineMetadata
+		Ar.Serialize(RayTracingGeometry->RawData.GetData(), RawDataSize);
+
+		OutSize += RawDataSize;
 	}
 
 	return OutSize;
+}
+
+void FStaticMeshRayTracingProxyLOD::SerializeBuffersMetaData(FArchive& Ar)
+{
+	if (bOwnsBuffers)
+	{
+		VertexBuffers->PositionVertexBuffer.SerializeMetaData(Ar);
+		VertexBuffers->StaticMeshVertexBuffer.SerializeMetaData(Ar);
+		VertexBuffers->ColorVertexBuffer.SerializeMetaData(Ar);
+
+		IndexBuffer->SerializeMetaData(Ar);
+	}
+
+	if (bOwnsRayTracingGeometry)
+	{
+		Ar << RayTracingGeometry->RawDataHeader;
+	}
 }
 
 /*------------------------------------------------------------------------------

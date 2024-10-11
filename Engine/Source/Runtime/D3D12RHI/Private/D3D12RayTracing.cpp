@@ -2628,6 +2628,20 @@ void TranslateRayTracingGeometryDescs(const FRayTracingGeometryInitializer& Init
 
 FRayTracingAccelerationStructureSize FD3D12DynamicRHI::RHICalcRayTracingGeometrySize(const FRayTracingGeometryInitializer& Initializer)
 {
+	{
+		const bool bHasOfflineMetadata = Initializer.OfflineDataHeader.IsValid();
+
+		if (bHasOfflineMetadata)
+		{
+			FRayTracingAccelerationStructureOfflineMetadata OfflineBvhMetadata = RHIGetRayTracingGeometryOfflineMetadata(Initializer.OfflineDataHeader);
+
+			FRayTracingAccelerationStructureSize SizeInfo = {};
+			SizeInfo.ResultSize = Align(OfflineBvhMetadata.Size, GRHIRayTracingAccelerationStructureAlignment);
+
+			return SizeInfo;
+		}
+	}
+
 	FRayTracingAccelerationStructureSize SizeInfo = {};
 	
 	ERayTracingAccelerationStructureFlags BuildFlags = GetRayTracingAccelerationStructureBuildFlags(Initializer);
@@ -2684,6 +2698,21 @@ FRayTracingAccelerationStructureSize FD3D12DynamicRHI::RHICalcRayTracingGeometry
 	SizeInfo.UpdateScratchSize = Align(FMath::Max(1ULL, SizeInfo.UpdateScratchSize), GRHIRayTracingScratchBufferAlignment);
 
 	return SizeInfo;
+}
+
+FRayTracingAccelerationStructureOfflineMetadata FD3D12DynamicRHI::RHIGetRayTracingGeometryOfflineMetadata(const FRayTracingGeometryOfflineDataHeader& OfflineDataHeader)
+{
+	static_assert(sizeof(FD3D12RayTracingOfflineBvhHeader) <= sizeof(FRayTracingGeometryOfflineDataHeader), "FRayTracingGeometryOfflineDataHeader must be large enough to fit FOfflineBVHHeader");
+
+	FD3D12RayTracingOfflineBvhHeader BvhHeader;
+	FMemory::Memcpy(&BvhHeader, &OfflineDataHeader, sizeof(BvhHeader));
+
+	FRayTracingAccelerationStructureOfflineMetadata Metadata;
+	Metadata.Size = BvhHeader.Size;
+	Metadata.SerializedSize = BvhHeader.SerializedSize;
+	Metadata.SerializedOffset = 0;
+
+	return Metadata;
 }
 
 FRayTracingPipelineStateRHIRef FD3D12DynamicRHI::RHICreateRayTracingPipelineState(const FRayTracingPipelineStateInitializer& Initializer)
@@ -2830,15 +2859,39 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 
 	SetDirty(FRHIGPUMask::All(), true);
 
-	if (Initializer.OfflineData)
+	const bool bHasOfflineMetadata = Initializer.OfflineDataHeader.IsValid();
+	FRayTracingAccelerationStructureOfflineMetadata OfflineBvhMetadata;
+
+	if (bHasOfflineMetadata)
 	{
-		FD3D12RayTracingOfflineBvhHeader* DataHeader = (FD3D12RayTracingOfflineBvhHeader*)Initializer.OfflineData->GetResourceData();
+		OfflineBvhMetadata = RHIGetRayTracingGeometryOfflineMetadata(InInitializer.OfflineDataHeader);
+	}
 
-		SizeInfo.ResultSize = DataHeader->ResultSize;
-		SizeInfo.BuildScratchSize = DataHeader->BuildScratchSize;
-		SizeInfo.UpdateScratchSize = DataHeader->UpdateScratchSize;
+	const void* SourceData = nullptr;
 
-		AccelerationStructureCompactedSize = DataHeader->ResultSize;
+	if (Initializer.OfflineData != nullptr)
+	{
+		checkf(bHasOfflineMetadata, TEXT("OfflineData provided in Initializer has data but OfflineDataHeader is not valid."));
+
+		SourceData = Initializer.OfflineData->GetResourceData();
+
+		const uint32 SourceDataSize = Initializer.OfflineData->GetResourceDataSize();
+		checkf(SourceDataSize >= OfflineBvhMetadata.SerializedSize, TEXT("OfflineData provided in Initializer has %u bytes but FD3D12RayTracingGeometry expected %u bytes."), SourceDataSize, OfflineBvhMetadata.SerializedSize);
+	}
+
+	if (SourceData != nullptr)
+	{
+		checkf(!InInitializer.bAllowUpdate, TEXT("FD3D12RayTracingGeometry doesn't support updating BVH created using offline data."));
+	}
+
+	// Compute the required size of the in-memory BVH buffer
+	if (SourceData != nullptr)
+	{
+		SizeInfo.ResultSize = OfflineBvhMetadata.Size;
+		SizeInfo.BuildScratchSize = 0;
+		SizeInfo.UpdateScratchSize = 0;
+
+		AccelerationStructureCompactedSize = OfflineBvhMetadata.Size;
 	}
 	else
 	{
@@ -2879,16 +2932,13 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 	INC_DWORD_STAT_BY(STAT_D3D12RayTracingTrianglesBLAS, Initializer.TotalPrimitiveCount);
 
 	const bool bForRendering = Initializer.Type == ERayTracingGeometryInitializerType::Rendering;
-	if (Initializer.OfflineData)
+	if (SourceData != nullptr)
 	{
 		FD3D12Device* Device = Adapter->GetDevice(0);
 
-		const uint8* Data = ((const uint8*)Initializer.OfflineData->GetResourceData()) + sizeof(FD3D12RayTracingOfflineBvhHeader);
-		uint32 Size = Initializer.OfflineData->GetResourceDataSize() - sizeof(FD3D12RayTracingOfflineBvhHeader);
-
 		FD3D12ResourceLocation SrcResourceLoc(Device);
-		uint8* DstDataBase = (uint8*)Adapter->GetUploadHeapAllocator(0).AllocUploadResource(Size, 256, SrcResourceLoc);
-		FMemory::Memcpy(DstDataBase, Data, Size);
+		uint8* DstDataBase = (uint8*)Adapter->GetUploadHeapAllocator(0).AllocUploadResource(OfflineBvhMetadata.SerializedSize, 256, SrcResourceLoc);
+		FMemory::Memcpy(DstDataBase, SourceData, OfflineBvhMetadata.SerializedSize);
 
 		RHICmdList.EnqueueLambda([this, SrcResourceLoc = MoveTemp(SrcResourceLoc), bForRendering](FRHICommandListBase& ExecutingCmdList)
 		{
