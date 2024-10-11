@@ -5,15 +5,17 @@
 #include "CoreMinimal.h"
 #include "Styling/SlateColor.h"
 #include "SkeletonTreePhysicsItem.h"
-#include "PhysicsEngine/PhysicsConstraintTemplate.h"
+
+class UPhysicsConstraintTemplate;
 
 class FSkeletonTreePhysicsConstraintItem : public FSkeletonTreePhysicsItem
 {
 public:
 	SKELETON_TREE_ITEM_TYPE(FSkeletonTreePhysicsConstraintItem, FSkeletonTreePhysicsItem)
 
-	FSkeletonTreePhysicsConstraintItem(class UPhysicsConstraintTemplate* InConstraint, int32 InConstraintIndex, const FName& InBoneName, bool bInIsConstraintOnParentBody, class UPhysicsAsset* const InPhysicsAsset, const TSharedRef<class ISkeletonTree>& InSkeletonTree);
-
+	FSkeletonTreePhysicsConstraintItem(UPhysicsConstraintTemplate* const InConstraint, const int32 InConstraintIndex, const FName& InBoneName, const bool bInIsConstraintOnParentBody, const bool bInIsCrossConstraint, class UPhysicsAsset* const InPhysicsAsset, const TSharedRef<class ISkeletonTree>& InSkeletonTree);
+	FSkeletonTreePhysicsConstraintItem(UPhysicsConstraintTemplate* InConstraint, int32 InConstraintIndex, const FName& InBoneName, bool bInIsConstraintOnParentBody, class UPhysicsAsset* const InPhysicsAsset, const TSharedRef<class ISkeletonTree>& InSkeletonTree);
+	
 	/** ISkeletonTreeItem interface */
 	virtual UObject* GetObject() const override;
 
@@ -22,6 +24,9 @@ public:
 
 	/** since constraint are showing on both parent and child, gets  if this tree item is the one on the parent body */
 	bool IsConstraintOnParentBody() const { return bIsConstraintOnParentBody; }
+
+	/** True if the bones affected by this constraint are not adjacent (parent/child) in the owning skeleton. Constraints between non-adjacent bones are referred to as 'cross-constraints' and have different icons in the editor. */
+	bool IsCrossConstraint() const { return bIsCrossConstraint; }
 
 	/** UI Callbacks */
 	virtual void OnToggleItemDisplayed(ECheckBoxState InCheckboxState) override;
@@ -45,4 +50,7 @@ private:
 
 	/** since constraint are showing on both parent and child, indicates if this tree item is the one on the parent body */
 	bool bIsConstraintOnParentBody;
+
+	/** True if the bones affected by this constraint are not adjacent (parent/child) in the owning skeleton. Constraints between non-adjacent bones are referred to as 'cross-constraints' and have different icons in the editor. */
+	bool bIsCrossConstraint;
 };

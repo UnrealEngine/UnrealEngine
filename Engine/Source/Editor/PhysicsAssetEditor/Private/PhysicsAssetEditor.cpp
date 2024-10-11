@@ -1713,14 +1713,14 @@ void FPhysicsAssetEditor::BindCommands()
 	SkeletonTreeCommandList->MapAction(
 		Commands.ShowSimulatedBodies,
 		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::HandleToggleShowSimulatedBodies),
-		FCanExecuteAction(),
+		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsShowBodiesChecked),
 		FGetActionCheckState::CreateSP(this, &FPhysicsAssetEditor::GetShowSimulatedBodiesChecked)
 	);
 
 	SkeletonTreeCommandList->MapAction(
 		Commands.ShowKinematicBodies,
 		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::HandleToggleShowKinematicBodies),
-		FCanExecuteAction(),
+		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsShowBodiesChecked),
 		FGetActionCheckState::CreateSP(this, &FPhysicsAssetEditor::GetShowKinematicBodiesChecked)
 	);
 
@@ -1729,6 +1729,20 @@ void FPhysicsAssetEditor::BindCommands()
 		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::HandleToggleShowConstraints),
 		FCanExecuteAction(),
 		FGetActionCheckState::CreateSP(this, &FPhysicsAssetEditor::GetShowConstraintsChecked)
+	);
+
+	SkeletonTreeCommandList->MapAction(
+		Commands.ShowCrossConstraints,
+		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::HandleToggleShowCrossConstraints),
+		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsShowConstraintsChecked),
+		FGetActionCheckState::CreateSP(this, &FPhysicsAssetEditor::GetShowCrossConstraintsChecked)
+	);
+
+	SkeletonTreeCommandList->MapAction(
+		Commands.ShowParentChildConstraints,
+		FExecuteAction::CreateSP(this, &FPhysicsAssetEditor::HandleToggleShowParentChildConstraints),
+		FCanExecuteAction::CreateSP(this, &FPhysicsAssetEditor::IsShowConstraintsChecked),
+		FGetActionCheckState::CreateSP(this, &FPhysicsAssetEditor::GetShowParentChildConstraintsChecked)
 	);
 
 	SkeletonTreeCommandList->MapAction(
@@ -2051,6 +2065,8 @@ TSharedRef<ISkeletonTree> FPhysicsAssetEditor::BuildMenuWidgetNewConstraintForBo
 	Builder->bShowSimulatedBodies = true;
 	Builder->bShowKinematicBodies = true;
 	Builder->bShowConstraints = false;
+	Builder->bShowCrossConstraints = true;
+	Builder->bShowParentChildConstraints = true;
 	Builder->bShowPrimitives = false;
 
 	FSkeletonTreeArgs SkeletonTreeArgs;
@@ -4403,6 +4419,8 @@ void FPhysicsAssetEditor::HandleExtendFilterMenu(FMenuBuilder& InMenuBuilder)
 		if (bExposeConstraintControls)
 		{
 			InMenuBuilder.AddMenuEntry(Commands.ShowConstraints);
+			InMenuBuilder.AddMenuEntry(Commands.ShowParentChildConstraints);
+			InMenuBuilder.AddMenuEntry(Commands.ShowCrossConstraints);
 		}
 		InMenuBuilder.AddMenuEntry(Commands.ShowPrimitives);
 		if (bExposeConstraintControls)
@@ -4439,6 +4457,18 @@ void FPhysicsAssetEditor::HandleToggleShowConstraints()
 	RefreshFilter();
 }
 
+void FPhysicsAssetEditor::HandleToggleShowCrossConstraints()
+{
+	SkeletonTreeBuilder->bShowCrossConstraints = !SkeletonTreeBuilder->bShowCrossConstraints;
+	RefreshFilter();
+}
+
+void FPhysicsAssetEditor::HandleToggleShowParentChildConstraints()
+{
+	SkeletonTreeBuilder->bShowParentChildConstraints = !SkeletonTreeBuilder->bShowParentChildConstraints;
+	RefreshFilter();
+}
+
 void FPhysicsAssetEditor::HandleToggleShowConstraintsOnParentBodies()
 {
 	SkeletonTreeBuilder->bShowConstraintsOnParentBodies = !SkeletonTreeBuilder->bShowConstraintsOnParentBodies;
@@ -4466,9 +4496,19 @@ ECheckBoxState FPhysicsAssetEditor::GetShowKinematicBodiesChecked() const
 	return SkeletonTreeBuilder->bShowKinematicBodies ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
-ECheckBoxState FPhysicsAssetEditor::GetShowConstraintsChecked() const
+ECheckBoxState FPhysicsAssetEditor::GetShowCrossConstraintsChecked() const
 {
-	return SkeletonTreeBuilder->bShowConstraints ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	return SkeletonTreeBuilder->bShowCrossConstraints ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+ECheckBoxState FPhysicsAssetEditor::GetShowParentChildConstraintsChecked() const
+{
+	return SkeletonTreeBuilder->bShowParentChildConstraints ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+bool FPhysicsAssetEditor::IsShowBodiesChecked() const
+{
+	return SkeletonTreeBuilder->bShowBodies;
 }
 
 bool FPhysicsAssetEditor::IsShowConstraintsChecked() const
@@ -4479,6 +4519,11 @@ bool FPhysicsAssetEditor::IsShowConstraintsChecked() const
 ECheckBoxState FPhysicsAssetEditor::GetShowConstraintsOnParentBodiesChecked() const
 {
 	return SkeletonTreeBuilder->bShowConstraintsOnParentBodies ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
+ECheckBoxState FPhysicsAssetEditor::GetShowConstraintsChecked() const
+{
+	return SkeletonTreeBuilder->bShowConstraints ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 ECheckBoxState FPhysicsAssetEditor::GetShowPrimitivesChecked() const

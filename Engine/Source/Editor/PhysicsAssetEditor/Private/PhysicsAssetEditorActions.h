@@ -161,6 +161,8 @@ public:
 	TSharedPtr<FUICommandInfo> ShowKinematicBodies;
 	TSharedPtr<FUICommandInfo> ShowConstraints;
 	TSharedPtr<FUICommandInfo> ShowConstraintsOnParentBodies;
+	TSharedPtr<FUICommandInfo> ShowCrossConstraints;
+	TSharedPtr<FUICommandInfo> ShowParentChildConstraints;
 	TSharedPtr<FUICommandInfo> ShowPrimitives;
 
 	/** Hotkey only commands */

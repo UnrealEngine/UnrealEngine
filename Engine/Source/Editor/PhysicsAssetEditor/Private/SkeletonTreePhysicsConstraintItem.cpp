@@ -3,19 +3,25 @@
 #include "SkeletonTreePhysicsConstraintItem.h"
 #include "Styling/AppStyle.h"
 #include "PhysicsAssetRenderUtils.h"
+#include "PhysicsEngine/PhysicsConstraintTemplate.h"
 
 #define LOCTEXT_NAMESPACE "FSkeletonTreePhysicsConstraintItem"
 
-FSkeletonTreePhysicsConstraintItem::FSkeletonTreePhysicsConstraintItem(UPhysicsConstraintTemplate* InConstraint, int32 InConstraintIndex, const FName& InBoneName, bool bInIsConstraintOnParentBody, class UPhysicsAsset* const InPhysicsAsset, const TSharedRef<class ISkeletonTree>& InSkeletonTree)
+FSkeletonTreePhysicsConstraintItem::FSkeletonTreePhysicsConstraintItem(UPhysicsConstraintTemplate* const InConstraint, const int32 InConstraintIndex, const FName& InBoneName, const bool bInIsConstraintOnParentBody, const bool bInIsCrossConstraint, class UPhysicsAsset* const InPhysicsAsset, const TSharedRef<class ISkeletonTree>& InSkeletonTree)
 	: FSkeletonTreePhysicsItem(InPhysicsAsset, InSkeletonTree)
 	, Constraint(InConstraint)
 	, ConstraintIndex(InConstraintIndex)
 	, bIsConstraintOnParentBody(bInIsConstraintOnParentBody)
+	, bIsCrossConstraint(bInIsCrossConstraint)
 {
 	const FConstraintInstance& ConstraintInstance = Constraint->DefaultInstance;
 	FText Label = FText::Format(LOCTEXT("ConstraintNameFormat", "[ {0} -> {1} ] Constraint"), FText::FromName(ConstraintInstance.ConstraintBone2), FText::FromName(ConstraintInstance.ConstraintBone1));
 	DisplayName = *Label.ToString();
 }
+
+FSkeletonTreePhysicsConstraintItem::FSkeletonTreePhysicsConstraintItem(UPhysicsConstraintTemplate* InConstraint, int32 InConstraintIndex, const FName& InBoneName, bool bInIsConstraintOnParentBody, class UPhysicsAsset* const InPhysicsAsset, const TSharedRef<class ISkeletonTree>& InSkeletonTree)
+	: FSkeletonTreePhysicsConstraintItem(InConstraint, InConstraintIndex, InBoneName, bInIsConstraintOnParentBody, false, InPhysicsAsset, InSkeletonTree)
+{}
 
 UObject* FSkeletonTreePhysicsConstraintItem::GetObject() const
 {
@@ -42,7 +48,7 @@ ECheckBoxState FSkeletonTreePhysicsConstraintItem::IsItemDisplayed() const
 
 const FSlateBrush* FSkeletonTreePhysicsConstraintItem::GetBrush() const
 {
-	return	FAppStyle::GetBrush("PhysicsAssetEditor.Tree.Constraint");
+	return	(bIsCrossConstraint) ? FAppStyle::GetBrush("PhysicsAssetEditor.Tree.CrossConstraint") : FAppStyle::GetBrush("PhysicsAssetEditor.Tree.Constraint");
 }
 
 FSlateColor FSkeletonTreePhysicsConstraintItem::GetTextColor() const

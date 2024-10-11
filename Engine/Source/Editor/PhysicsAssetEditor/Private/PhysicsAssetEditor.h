@@ -361,13 +361,18 @@ private:
 	void HandleToggleShowKinematicBodies();
 	void HandleToggleShowConstraints();
 	void HandleToggleShowConstraintsOnParentBodies();
+	void HandleToggleShowCrossConstraints();
+	void HandleToggleShowParentChildConstraints();
 	void HandleToggleShowPrimitives();
 	ECheckBoxState GetShowBodiesChecked() const;
 	ECheckBoxState GetShowSimulatedBodiesChecked() const;
 	ECheckBoxState GetShowKinematicBodiesChecked() const;
 	ECheckBoxState GetShowConstraintsChecked() const;
 	ECheckBoxState GetShowConstraintsOnParentBodiesChecked() const;
+	ECheckBoxState GetShowCrossConstraintsChecked() const;
+	ECheckBoxState GetShowParentChildConstraintsChecked() const;
 	ECheckBoxState GetShowPrimitivesChecked() const;
+	bool IsShowBodiesChecked() const;
 	bool IsShowConstraintsChecked() const;
 
 	/** Customize the filter label */

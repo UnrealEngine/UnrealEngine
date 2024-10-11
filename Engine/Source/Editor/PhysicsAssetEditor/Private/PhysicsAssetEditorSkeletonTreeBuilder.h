@@ -22,6 +22,8 @@ public:
 	bool bShowSimulatedBodies;
 	bool bShowConstraints;
 	bool bShowConstraintsOnParentBodies;
+	bool bShowCrossConstraints;
+	bool bShowParentChildConstraints;
 	bool bShowPrimitives;
 
 private:
