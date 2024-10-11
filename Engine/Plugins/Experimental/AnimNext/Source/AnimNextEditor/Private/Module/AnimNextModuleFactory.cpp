@@ -31,6 +31,7 @@ UObject* UAnimNextModuleFactory::FactoryCreateNew(UClass* Class, UObject* InPare
 	// Create internal editor data
 	UAnimNextModule_EditorData* EditorData = NewObject<UAnimNextModule_EditorData>(NewModule, TEXT("EditorData"), RF_Transactional);
 	NewModule->EditorData = EditorData;
+	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
 	EditorData->AddEventGraph(FRigUnit_AnimNextPrePhysicsEvent::EventName, FRigUnit_AnimNextPrePhysicsEvent::StaticStruct());

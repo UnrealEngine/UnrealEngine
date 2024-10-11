@@ -46,6 +46,7 @@
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextAnimationGraph_EditorData.h"
 #include "Common/AnimNextAssetItemDetails.h"
+#include "Common/AnimNextRigVMAssetEditorDataCustomization.h"
 #include "DataInterface/AnimNextDataInterface.h"
 #include "Entries/AnimNextEventGraphEntry.h"
 #include "Graph/RigVMTrait_AnimNextPublicVariablesEditor.h"
@@ -88,7 +89,10 @@ void FAnimNextEditorModule::StartupModule()
 
 	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntryProxy", 
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableProxyCustomization>(); }));
-	
+
+	PropertyModule.RegisterCustomClassLayout("AnimNextRigVMAssetEditorData",
+		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FAnimNextRigVMAssetEditorDataCustomization>(); }));
+
 	AnimNextGraphPanelNodeFactory = MakeShared<FAnimNextGraphPanelNodeFactory>();
 	FEdGraphUtilities::RegisterVisualNodeFactory(AnimNextGraphPanelNodeFactory);
 
@@ -200,6 +204,7 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("AnimNextVariableBinding");
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntryProxy");
+		PropertyModule.UnregisterCustomClassLayout("AnimNextRigVMAssetEditorData");
 	}
 
 	FEdGraphUtilities::UnregisterVisualNodeFactory(AnimNextGraphPanelNodeFactory);

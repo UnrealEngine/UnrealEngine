@@ -161,7 +161,7 @@ bool FVariablesOutlinerEntryItem::IsValid() const
 
 FSceneOutlinerTreeItemID FVariablesOutlinerEntryItem::GetID() const
 {
-	return HashCombine(GetTypeHash(WeakEntry), GetTypeHash(WeakDataInterfaceEntry));
+	return HashCombine(GetTypeHash(WeakEntry.Get()), GetTypeHash(WeakDataInterfaceEntry.Get()));
 }
 
 FString FVariablesOutlinerEntryItem::GetDisplayString() const

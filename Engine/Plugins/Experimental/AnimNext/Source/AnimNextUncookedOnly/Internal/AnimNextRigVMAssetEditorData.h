@@ -133,6 +133,17 @@ public:
 	/** Adds a data interface to this asset */
 	UAnimNextDataInterfaceEntry* AddDataInterface(UAnimNextDataInterface* InDataInterface, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
+	// Get the external packaging status of this asset
+	bool IsUsingExternalPackages() const { return bUsesExternalPackages; }
+
+#if WITH_EDITOR
+	// Switch the external packaging status of this asset
+	void SetUseExternalPackages(bool bInUseExternalPackages);
+
+	// UI helper function
+	static FName GetUsesExternalPackagesPropertyName() { return GET_MEMBER_NAME_CHECKED(UAnimNextRigVMAssetEditorData, bUsesExternalPackages); }
+#endif
+
 	// Report an error to the user, typically used for scripting APIs
 	static void ReportError(const TCHAR* InMessage);
 
@@ -410,9 +421,19 @@ protected:
 	// Handle compiler reporting
 	void HandleReportFromCompiler(EMessageSeverity::Type InSeverity, UObject* InSubject, const FString& InMessage);
 
-	/** All entries in this asset - not saved, either serialized or discovered at load time */
+	// Add a new entry to this asset, taking into account external packaging status
+	void AddEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
+
+	// Remove an entry to this asset, taking into account external packaging status
+	void RemoveEntryInternal(UAnimNextRigVMAssetEntry* InEntry);
+
+	/** All entries in this asset - not saved, discovered at load time and also contains InternalEntries */
 	UPROPERTY(transient)
 	TArray<TObjectPtr<UAnimNextRigVMAssetEntry>> Entries;
+
+	/** Internal entries in this asset */
+	UPROPERTY()
+	TArray<TObjectPtr<UAnimNextRigVMAssetEntry>> InternalEntries;
 
 	UPROPERTY()
 	FRigVMClient RigVMClient;
@@ -443,6 +464,9 @@ protected:
 
 	UPROPERTY(transient, DuplicateTransient)
 	bool bIsCompiling = false;
+
+	UPROPERTY(VisibleAnywhere, Category = "External Packages", AssetRegistrySearchable)
+	bool bUsesExternalPackages = true;
 
 	FOnRigVMCompiledEvent RigVMCompiledEvent;
 

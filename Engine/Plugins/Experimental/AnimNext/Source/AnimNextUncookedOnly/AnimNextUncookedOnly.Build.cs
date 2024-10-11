@@ -45,6 +45,7 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"UnrealEd",
+						"SourceControl",
 					}
 				);
 

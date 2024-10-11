@@ -14,6 +14,7 @@
 #include "IAnimNextRigVMGraphInterface.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
+#include "ObjectTools.h"
 #include "UncookedOnlyUtils.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
@@ -31,7 +32,12 @@
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
+#include "UObject/SavePackage.h"
 
+#if WITH_EDITOR
+#include "FileHelpers.h"
+#include "PackageSourceControlHelper.h"
+#endif
 
 void UAnimNextRigVMAssetEditorData::BroadcastModified(EAnimNextEditorDataNotifType InType, UObject* InSubject)
 {
@@ -214,6 +220,12 @@ void UAnimNextRigVMAssetEditorData::PostLoadExternalPackages()
 		InLoadedEntry->Initialize(this);
 		Entries.Add(InLoadedEntry);
 	});
+
+	// Internal entries should be empty if we are externally packaged
+	ensure(bUsesExternalPackages == InternalEntries.IsEmpty());
+
+	// Copy any internal entries to the main entries array
+	Entries.Append(InternalEntries);
 }
 
 void UAnimNextRigVMAssetEditorData::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
@@ -711,8 +723,8 @@ TObjectPtr<URigVMGraph> UAnimNextRigVMAssetEditorData::CreateContainedGraphModel
 	URigVMGraph* CollapseNodeModelRootGraph = CollapseNode->GetRootGraph();
 	check(CollapseNodeModelRootGraph);
 
-	// If we are a transient asset, dont use external packages
-	if (!CollapseNodeModelRootGraph->HasAnyFlags(RF_Transient))
+	// If we are a transient asset, or not using external packages dont use external packages
+	if (bUsesExternalPackages && !CollapseNodeModelRootGraph->HasAnyFlags(RF_Transient))
 	{
 		Model->SetExternalPackage(CollapseNodeModelRootGraph->GetExternalPackage());
 	}
@@ -1080,7 +1092,7 @@ bool UAnimNextRigVMAssetEditorData::RemoveEntry(UAnimNextRigVMAssetEntry* InEntr
 	{
 		EntryToRemove->Modify();
 	}
-	Entries.Remove(EntryToRemove);
+	RemoveEntryInternal(EntryToRemove);
 	RefreshExternalModels();
 
 	// This will cause any external package to be removed when saved
@@ -1142,7 +1154,9 @@ UObject* UAnimNextRigVMAssetEditorData::CreateNewSubEntry(UAnimNextRigVMAssetEdi
 	// If we are a transient asset, dont use external packages
 	UAnimNextRigVMAsset* Asset = UE::AnimNext::UncookedOnly::FUtils::GetAsset(InEditorData);
 	check(Asset);
-	if(!Asset->HasAnyFlags(RF_Transient))
+
+	// Additionally check external packaging flag
+	if(!Asset->HasAnyFlags(RF_Transient) && InEditorData->bUsesExternalPackages)
 	{
 		FExternalPackageHelper::SetPackagingMode(NewEntry, InEditorData, true, false, PKG_None);
 	}
@@ -1486,7 +1500,7 @@ UAnimNextVariableEntry* UAnimNextRigVMAssetEditorData::AddVariable(FName InName,
 		Modify();
 	}
 
-	Entries.Add(NewEntry);
+	AddEntryInternal(NewEntry);
 
 	CustomizeNewAssetEntry(NewEntry);
 
@@ -1545,7 +1559,7 @@ UAnimNextEventGraphEntry* UAnimNextRigVMAssetEditorData::AddEventGraph(FName InN
 		Modify();
 	}
 
-	Entries.Add(NewEntry);
+	AddEntryInternal(NewEntry);
 
 	// Add new graph
 	{
@@ -1621,7 +1635,7 @@ UAnimNextAnimationGraphEntry* UAnimNextRigVMAssetEditorData::AddAnimationGraph(F
 		Modify();
 	}
 
-	Entries.Add(NewEntry);
+	AddEntryInternal(NewEntry);
 
 	// Add new graph
 	{
@@ -1767,7 +1781,7 @@ UAnimNextDataInterfaceEntry* UAnimNextRigVMAssetEditorData::AddDataInterface(UAn
 		Modify();
 	}
 
-	Entries.Add(NewEntry);
+	AddEntryInternal(NewEntry);
 
 	CustomizeNewAssetEntry(NewEntry);
 
@@ -1836,3 +1850,127 @@ void UAnimNextRigVMAssetEditorData::RefreshExternalModels()
 		}
 	}
 }
+
+void UAnimNextRigVMAssetEditorData::AddEntryInternal(UAnimNextRigVMAssetEntry* InEntry)
+{
+	// If we are using external packages, dont persist this entry
+	if(bUsesExternalPackages)
+	{
+		Entries.Add(InEntry);
+	}
+	else
+	{
+		InternalEntries.Add(InEntry);
+		Entries.Add(InEntry);
+	}
+}
+
+void UAnimNextRigVMAssetEditorData::RemoveEntryInternal(UAnimNextRigVMAssetEntry* InEntry)
+{
+	if(bUsesExternalPackages)
+	{
+		Entries.Remove(InEntry);
+	}
+	else
+	{
+		InternalEntries.Remove(InEntry);
+		Entries.Remove(InEntry);
+	}
+}
+
+#if WITH_EDITOR
+
+void UAnimNextRigVMAssetEditorData::SetUseExternalPackages(bool bInUseExternalPackages)
+{
+	if(bInUseExternalPackages != bUsesExternalPackages)
+	{
+		if(bInUseExternalPackages)
+		{
+			UPackage* ThisPackage = GetPackage();
+			TArray<UPackage*> AllPackages;
+			AllPackages.Add(ThisPackage);
+
+			// Prompt the user to check out this package, allowing user to decide against this operation
+			if(!FEditorFileUtils::PromptToCheckoutPackages(false, { ThisPackage }))
+			{
+				return;
+			}
+
+			MarkPackageDirty();
+
+			// Set all internal entries to use external packages
+			TArray<UPackage*> ExternalPackages;
+			for (UAnimNextRigVMAssetEntry* Entry : InternalEntries)
+			{
+				FExternalPackageHelper::SetPackagingMode(Entry, this, bInUseExternalPackages, true, PKG_None);
+				UPackage* ExternalPackage = Entry->GetExternalPackage();
+				check(ExternalPackage);
+				ExternalPackages.Add(ExternalPackage);
+				AllPackages.Add(ExternalPackage);
+			}
+
+			// Add (or revert delete) packages to source control
+			FPackageSourceControlHelper SCCHelper;
+			bool bAdded = SCCHelper.AddToSourceControl(ExternalPackages);
+
+			// Clear all internal packages, switch to discovery on PostLoad rather than serialized entries
+			InternalEntries.Empty();
+			bUsesExternalPackages = bInUseExternalPackages;
+
+			// Finally save all packages, they need to be consistent on disk after this operation
+			FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
+			SaveParams.bAlreadyCheckedOut = true;
+			SaveParams.bCanBeDeclined = false;
+			SaveParams.bPromptToSave = false;
+			FEditorFileUtils::PromptForCheckoutAndSave(AllPackages, SaveParams);
+		}
+		else
+		{
+			// Gather packages we will modify
+			UPackage* ThisPackage = GetPackage();
+			TArray<UPackage*> AllPackages;
+			AllPackages.Add(GetPackage());
+			TArray<UObject*> ExternalPackages;
+			for (UAnimNextRigVMAssetEntry* Entry : Entries)
+			{
+				UPackage* ExternalPackage = Entry->GetExternalPackage();
+				check(ExternalPackage);
+				ExternalPackages.Add(ExternalPackage);
+				AllPackages.Add(ExternalPackage);
+			}
+
+			// Prompt the user to check out files, allowing user to decide against this operation
+			if(!FEditorFileUtils::PromptToCheckoutPackages(false, AllPackages))
+			{
+				return;
+			}
+
+			MarkPackageDirty();
+
+			ensure(InternalEntries.IsEmpty());
+			InternalEntries.Empty();
+
+			// Set all entries to not use external packages
+			for (UAnimNextRigVMAssetEntry* Entry : Entries)
+			{
+				FExternalPackageHelper::SetPackagingMode(Entry, this, bInUseExternalPackages, true, PKG_None);
+			}
+
+			// Delete the old external packages
+			ObjectTools::DeleteObjectsUnchecked(ExternalPackages);
+
+			// Ensure we save all of our entries if we are not using external packages
+			InternalEntries.Append(Entries);
+			bUsesExternalPackages = bInUseExternalPackages;
+
+			// Finally save our package, it needs to be consistent on disk after this operation
+			FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
+			SaveParams.bAlreadyCheckedOut = true;
+			SaveParams.bCanBeDeclined = false;
+			SaveParams.bPromptToSave = false;
+			FEditorFileUtils::PromptForCheckoutAndSave({ ThisPackage }, SaveParams);
+		}
+	}
+}
+
+#endif

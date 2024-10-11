@@ -30,6 +30,7 @@ UObject* UAnimNextDataInterfaceFactory::FactoryCreateNew(UClass* Class, UObject*
 	// Create internal editor data
 	UAnimNextDataInterface_EditorData* EditorData = NewObject<UAnimNextDataInterface_EditorData>(NewDataInterface, TEXT("EditorData"), RF_Transactional);
 	NewDataInterface->EditorData = EditorData;
+	EditorData->bUsesExternalPackages = false;
 	EditorData->Initialize(/*bRecompileVM*/false);
 
 	// Compile the initial skeleton
