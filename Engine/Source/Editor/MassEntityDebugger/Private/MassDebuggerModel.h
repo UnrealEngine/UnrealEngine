@@ -14,6 +14,7 @@ class UMassProcessor;
 struct FMassArchetypeHandle;
 struct FMassDebuggerModel;
 struct FMassEntityManager;
+class UWorld;
 
 enum class EMassDebuggerSelectionMode : uint8
 {
@@ -139,9 +140,7 @@ struct FMassDebuggerProcessingGraph
 
 struct FMassDebuggerEnvironment
 {
-	explicit FMassDebuggerEnvironment(const TSharedRef<const FMassEntityManager>& InEntityManager)
-		: EntityManager(InEntityManager), World(InEntityManager->GetWorld()), bNeedsValidWorld(InEntityManager->GetWorld() != nullptr)
-	{}
+	explicit FMassDebuggerEnvironment(const TSharedRef<const FMassEntityManager>& InEntityManager);
 
 	bool operator==(const FMassDebuggerEnvironment& Other) const { return EntityManager == Other.EntityManager; }
 

@@ -7,6 +7,7 @@
 #include "ZoneGraphDelegates.h"
 #include "ZoneGraphRenderingUtilities.h"
 #include "ZoneGraphData.h"
+#include "Engine/World.h"
 
 #if UE_ENABLE_DEBUG_DRAWING
 

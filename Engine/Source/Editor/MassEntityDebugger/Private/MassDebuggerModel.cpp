@@ -10,6 +10,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Containers/UnrealString.h"
 #include "MassArchetypeData.h"
+#include "Engine/World.h"
 
 #define LOCTEXT_NAMESPACE "SMassDebugger"
 
@@ -365,6 +366,15 @@ FMassDebuggerProcessingGraph::FMassDebuggerProcessingGraph(const FMassDebuggerMo
 		bSingleTheadGraph = true;
 	}
 #endif // WITH_MASSENTITY_DEBUG
+}
+
+//----------------------------------------------------------------------//
+// FMassDebuggerModel
+//----------------------------------------------------------------------//
+FMassDebuggerEnvironment::FMassDebuggerEnvironment(const TSharedRef<const FMassEntityManager>& InEntityManager)
+	: EntityManager(InEntityManager), World(InEntityManager->GetWorld()), bNeedsValidWorld(InEntityManager->GetWorld() != nullptr)
+{
+	
 }
 
 //----------------------------------------------------------------------//
