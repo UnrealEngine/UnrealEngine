@@ -143,6 +143,8 @@ namespace Metasound
 			void Reset(const IOperator::FResetParams& InParams)
 			{
 				GraphName = TEXT("");
+				InstanceID = INDEX_NONE;
+				
 				if (InParams.Environment.Contains<FString>(Frontend::SourceInterface::Environment::GraphName))
 				{
 					FString GraphNameFull = InParams.Environment.GetValue<FString>(Frontend::SourceInterface::Environment::GraphName);
@@ -153,13 +155,18 @@ namespace Metasound
 						GraphName = ParsedString.Last();
 					}
 				}
+				
+				if (InParams.Environment.Contains<uint64>(Frontend::SourceInterface::Environment::TransmitterID))
+				{
+					InstanceID = InParams.Environment.GetValue<uint64>(Frontend::SourceInterface::Environment::TransmitterID);
+				}
 			}
 
 			void Execute()
 			{
 				if (*Trigger)
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("[%s]: %s %s"), *GraphName, *(*Label), *LexToString(*ValueToLog));
+					UE_LOG(LogMetaSound, Display, TEXT("[%s:%llu]: %s %s"), *GraphName, InstanceID, *(*Label), *LexToString(*ValueToLog));
 				}
 			}
 
@@ -170,6 +177,7 @@ namespace Metasound
 			TDataReadReference<PrintLogType> ValueToLog;
 
 			FString GraphName;
+			uint64 InstanceID = INDEX_NONE;
 	};
 
 	/** TPrintLogNode
