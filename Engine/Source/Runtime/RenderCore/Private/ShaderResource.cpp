@@ -576,7 +576,6 @@ FRHIShader* FShaderMapResource::CreateShaderOrCrash(int32 ShaderIndex, bool bReq
 		{
 			Shader = CreatedShader;
 			CreatedShader = nullptr;
-			RHIShaders[ShaderIndex].store(Shader, std::memory_order_release);
 
 			if (!bAtLeastOneRHIShaderCreated)
 			{
@@ -616,6 +615,8 @@ FRHIShader* FShaderMapResource::CreateShaderOrCrash(int32 ShaderIndex, bool bReq
 				}
 			}
 #endif // RHI_RAYTRACING
+
+			RHIShaders[ShaderIndex].store(Shader, std::memory_order_release);
 
 			// When using shader library, shader code is usually preloaded during the material load. Release it
 			// since we won't need it anymore for this shader.
