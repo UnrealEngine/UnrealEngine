@@ -1002,8 +1002,8 @@ static FSceneRenderer* CreateSceneRendererForSceneCapture(
 	if (SceneCaptureComponent->IsUnlit())
 	{
 		bool bAllowAtmosphere =
-			SceneCaptureComponent->CaptureSource == SCS_SceneColorHDR &&
-			SceneCaptureComponent->CaptureSource == SCS_SceneColorHDRNoAlpha &&
+			SceneCaptureComponent->CaptureSource == SCS_SceneColorHDR ||
+			SceneCaptureComponent->CaptureSource == SCS_SceneColorHDRNoAlpha ||
 			SceneCaptureComponent->CaptureSource == SCS_SceneColorSceneDepth;
 
 		ViewFamily.EngineShowFlags.DisableFeaturesForUnlit(bAllowAtmosphere);
