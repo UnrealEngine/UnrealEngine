@@ -230,7 +230,10 @@ void UDrawPolygonTool::ApplyUndoPoints(const TArray<FVector3d>& ClickPointsIn, c
 	}
 }
 
-
+bool UDrawPolygonTool::IsInputSelectionValidOnOutput()
+{
+	return bRestoreInputSelection;
+}
 
 
 void UDrawPolygonTool::OnTick(float DeltaTime)
@@ -1064,6 +1067,7 @@ void UDrawPolygonTool::EmitCurrentPolygon()
 	FCreateMeshObjectResult Result = UE::Modeling::CreateMeshObject(GetToolManager(), MoveTemp(NewMeshObjectParams));
 	if (Result.IsOK() && Result.NewActor != nullptr)
 	{
+		bRestoreInputSelection = false;
 		ToolSelectionUtil::SetNewActorSelection(GetToolManager(), Result.NewActor);
 	}
 

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/NoExportTypes.h"
 #include "InteractiveToolBuilder.h"
+#include "InteractiveToolQueryInterfaces.h"
 #include "Mechanics/PlaneDistanceFromHitMechanic.h"
 #include "Mechanics/SpatialCurveDistanceMechanic.h"
 #include "Mechanics/CollectSurfacePathMechanic.h"
@@ -159,7 +160,7 @@ public:
  *
  */
 UCLASS()
-class MESHMODELINGTOOLSEXP_API UDrawPolyPathTool : public UInteractiveTool, public IClickBehaviorTarget, public IHoverBehaviorTarget
+class MESHMODELINGTOOLSEXP_API UDrawPolyPathTool : public UInteractiveTool, public IClickBehaviorTarget, public IHoverBehaviorTarget, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 public:
@@ -196,6 +197,9 @@ public:
 	{
 		DrawPlaneWorld = Frame;
 	}
+
+	// IInteractiveToolManageGeometrySelectionAPI - enables restoration of previous selection when applicable
+	virtual bool IsInputSelectionValidOnOutput() override;
 
 protected:
 	UWorld* TargetWorld;
@@ -303,6 +307,10 @@ protected:
 	int32 CurrentCurveTimestamp = 1;
 	void UndoCurrentOperation(EState DestinationState);
 	bool CheckInCurve(int32 Timestamp) const { return CurrentCurveTimestamp == Timestamp; }
+private:
+	// if the drawn path is incomplete upon 'Accept' of the tool, no mesh should be created and the
+	// previous mesh element selection from before entering the tool should be restored
+	bool bRestoreInputSelection = true;
 };
 
 

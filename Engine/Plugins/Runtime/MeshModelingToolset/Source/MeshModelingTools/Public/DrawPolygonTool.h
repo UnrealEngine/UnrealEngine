@@ -6,6 +6,7 @@
 #include "UObject/NoExportTypes.h"
 #include "InteractiveGizmo.h"
 #include "InteractiveToolBuilder.h"
+#include "InteractiveToolQueryInterfaces.h"
 #include "BaseTools/SingleClickTool.h"
 #include "PreviewMesh.h"
 #include "DynamicMesh/DynamicMeshAABBTree3.h"
@@ -173,7 +174,7 @@ public:
  * This tool allows the user to draw and extrude 2D polygons
  */
 UCLASS()
-class MESHMODELINGTOOLS_API UDrawPolygonTool : public UInteractiveTool, public IClickSequenceBehaviorTarget
+class MESHMODELINGTOOLS_API UDrawPolygonTool : public UInteractiveTool, public IClickSequenceBehaviorTarget, public IInteractiveToolManageGeometrySelectionAPI
 {
 	GENERATED_BODY()
 public:
@@ -220,6 +221,9 @@ public:
 	{
 		InitialDrawFrame = Frame;
 	}
+
+	// IInteractiveToolManageGeometrySelectionAPI - enables restoration of previous selection when applicable
+	virtual bool IsInputSelectionValidOnOutput() override;
 
 
 protected:
@@ -323,6 +327,10 @@ protected:
 	int32 CurrentCurveTimestamp = 1;
 	void UndoCurrentOperation(const TArray<FVector3d>& ClickPointsIn, const TArray<FVector3d>& PolygonVerticesIn);
 	bool CheckInCurve(int32 Timestamp) const { return CurrentCurveTimestamp == Timestamp; }
+private:
+	// if the drawn path is incomplete upon 'Accept' of the tool, no mesh should be created and the
+	// previous mesh element selection from before entering the tool should be restored
+	bool bRestoreInputSelection = true;
 };
 
 

@@ -268,6 +268,10 @@ void UDrawPolyPathTool::Shutdown(EToolShutdownType ShutdownType)
 		CurHeight = TransformProps->ExtrudeMode == EDrawPolyPathExtrudeMode::Flat ? 0.0 : TransformProps->ExtrudeHeight;
 		OnCompleteExtrudeHeight();
 	}
+	else
+	{
+		bRestoreInputSelection = true;
+	}
 
 	if (bHasSavedWidth)
 	{
@@ -377,6 +381,11 @@ void UDrawPolyPathTool::OnUpdateModifierState(int ModifierID, bool bIsOn)
 			SurfacePathMechanic->bSnapToWorldGrid = !bIgnoreSnappingToggle;
 		}
 	}
+}
+
+bool UDrawPolyPathTool::IsInputSelectionValidOnOutput()
+{
+	return bRestoreInputSelection;
 }
 
 FInputRayHit UDrawPolyPathTool::IsHitByClick(const FInputDeviceRay& ClickPos)
