@@ -320,6 +320,12 @@ BEGIN_SHADER_PARAMETER_STRUCT(FTonemapParameters, )
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, ExposureFusionTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, ExposureFusionSampler)
 
+	SHADER_PARAMETER(float, FilmSlope)
+	SHADER_PARAMETER(float, FilmToe)
+	SHADER_PARAMETER(float, FilmShoulder)
+	SHADER_PARAMETER(float, FilmBlackClip)
+	SHADER_PARAMETER(float, FilmWhiteClip)
+
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, EyeAdaptationBuffer)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ColorGradingLUT)
 	SHADER_PARAMETER_TEXTURE(Texture2D, BloomDirtMaskTexture)
@@ -824,6 +830,13 @@ FScreenPassTexture AddTonemapPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vi
 	CommonParameters.ChromaticAberrationParams = ChromaticAberrationParams;
 	CommonParameters.TonemapperParams = FVector4f(PostProcessSettings.VignetteIntensity, SharpenDiv6, 0.0f, 0.0f);
 	CommonParameters.EditorNITLevel = EditorNITLevel;
+
+	CommonParameters.FilmSlope = PostProcessSettings.FilmSlope;
+	CommonParameters.FilmToe = PostProcessSettings.FilmToe;
+	CommonParameters.FilmShoulder = PostProcessSettings.FilmShoulder;
+	CommonParameters.FilmBlackClip = PostProcessSettings.FilmBlackClip;
+	CommonParameters.FilmWhiteClip = PostProcessSettings.FilmWhiteClip;
+
 	{
 		const bool bSupportsBackbufferQuantizationDithering = EDisplayOutputFormat(CommonParameters.OutputDevice.OutputDevice) != EDisplayOutputFormat::HDR_LinearNoToneCurve && EDisplayOutputFormat(CommonParameters.OutputDevice.OutputDevice) != EDisplayOutputFormat::HDR_LinearWithToneCurve;
 		const int32 BitdepthOverride = CVarBackbufferQuantizationDitheringOverride.GetValueOnRenderThread();

@@ -16,6 +16,9 @@ Texture2D SceneColorTexture;
 Texture3D LumBilateralGrid;
 Texture2D BlurredLogLum;
 #else
+FScreenTransform ColorToExposureFusion;
+SCREEN_PASS_TEXTURE_VIEWPORT(ExposureFusion)
+Texture2D ExposureFusionTexture;
 Texture2D ExposuresTexture;
 Texture2D WeightsTexture;
 #endif
@@ -63,9 +66,16 @@ float4 MainPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 SvPosition
 	float DetailLogLum = (LogLuminance + log2(ExposureScaleMiddleGrey.x)) - BaseLogLum;
 #else
 	float BaseLogLum = LogLuminance;
-	float LocalExposure = 1.0f;
-	float4 Exposures = Texture2DSample(ExposuresTexture, BilinearClampSampler, UV);
-	float4 Weights = Texture2DSample(WeightsTexture, BilinearClampSampler, UV);
+
+	float2 ExposureFusionUV = ApplyScreenTransform(UV.xy, ColorToExposureFusion);
+	ExposureFusionUV = clamp(ExposureFusionUV, ExposureFusion_UVViewportBilinearMin, ExposureFusion_UVViewportBilinearMax);
+
+	float4 Exposures = Texture2DSample(ExposuresTexture, BilinearClampSampler, ExposureFusionUV);
+	float4 Weights = Texture2DSample(WeightsTexture, BilinearClampSampler, ExposureFusionUV);
+
+	const float LuminanceVal2 = CalculateEyeAdaptationLuminance(HDRSceneColor.rgb * ExposureScaleMiddleGrey.x);
+	float FusionVal = Texture2DSample(ExposureFusionTexture, BilinearClampSampler, ExposureFusionUV).x;
+	float LocalExposure = CalculateFusionLocalExposure(LuminanceVal2, FusionVal);
 #endif
 
 	float BaseCentered = (BaseLogLum - MiddleGreyLumValue);

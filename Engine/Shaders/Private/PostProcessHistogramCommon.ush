@@ -4,6 +4,8 @@
 	PostProcessHistogramCommon.ush: PostProcessing histogram shared functions and structures.
 =============================================================================*/
 
+#pragma once
+
 float EyeAdaptation_ExposureLowPercent;
 float EyeAdaptation_ExposureHighPercent;
 float EyeAdaptation_MinAverageLuminance;
@@ -275,12 +277,44 @@ float CalculateLocalExposure(float LogLum, float BaseLogLum, float LogMiddleGrey
 	return exp2(CalculateLogLocalExposure(LogLum, BaseLogLum, LogMiddleGrey, HighlightContrastScale, ShadowContrastScale, DetailStrength));
 }
 
+#define EXPOSURE_FUSION_USE_FILM_TONEMAP 1
+
+#if EXPOSURE_FUSION_USE_FILM_TONEMAP
+#include "TonemapCommon.ush"
+#endif
+
 float ExposureFusionTonemap(float Lum)
 {
-	return Lum / (1 + Lum);
+#if EXPOSURE_FUSION_USE_FILM_TONEMAP
+	float TonemappedLuminance = FilmToneMap(Lum).r;
+#else
+	float TonemappedLuminance = Lum / (1 + Lum);
+#endif
+
+	TonemappedLuminance = sqrt(TonemappedLuminance);
+
+	return TonemappedLuminance;
 }
 
-float ExposureFusionInverseTonemap(float Lum)
+float ExposureFusionInverseTonemap(float TonemappedLuminance)
 {
-	return Lum / (1 - Lum);
+	TonemappedLuminance = TonemappedLuminance * TonemappedLuminance;
+
+#if EXPOSURE_FUSION_USE_FILM_TONEMAP
+	float Lum = FilmToneMapInverse(TonemappedLuminance).r;
+#else
+	float Lum = TonemappedLuminance / (1 - TonemappedLuminance);
+#endif
+
+	return Lum;
+}
+
+float CalculateFusionLocalExposure(float Lum, float FusionResult)
+{
+#if 1
+	return ExposureFusionInverseTonemap(min(FusionResult, 1.0f)) / Lum;
+#else
+	const float LumTonemapped = ExposureFusionTonemap(Lum);
+	return FusionResult / LumTonemapped;
+#endif
 }

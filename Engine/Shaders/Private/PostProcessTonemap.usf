@@ -438,12 +438,7 @@ float4 TonemapCommonPS(
 
 		const float LuminanceVal = CalculateEyeAdaptationLuminance(SceneColor.rgb * OneOverPreExposure * GlobalExposure);
 		
-#if 1
-		LocalExposure = ExposureFusionInverseTonemap(min(FusionVal, 1.0f)) / LuminanceVal;
-#else
-		const float LuminanceValTonemapped = ExposureFusionTonemap(LuminanceVal);
-		LocalExposure = FusionVal / LuminanceValTonemapped;
-#endif
+		LocalExposure = CalculateFusionLocalExposure(LuminanceVal, FusionVal);
 	}
 	#else // LOCAL_EXPOSURE_MODE_NONE
 	const float LocalExposure = 1.0;

@@ -130,6 +130,12 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, OutputFloat4_1)
 
 		SHADER_PARAMETER(float, TargetLuminance)
+
+		SHADER_PARAMETER(float, FilmSlope)
+		SHADER_PARAMETER(float, FilmToe)
+		SHADER_PARAMETER(float, FilmShoulder)
+		SHADER_PARAMETER(float, FilmBlackClip)
+		SHADER_PARAMETER(float, FilmWhiteClip)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -238,10 +244,10 @@ FLocalExposureParameters GetLocalExposureParameters(const FViewInfo& View, FIntP
 
 	if (View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Fusion)
 	{
-		const float HighlightEV = FMath::Lerp<float>(10, 0, HighlightContrast);
+		const float HighlightEV = FMath::Lerp<float>(6, 0, HighlightContrast);
 		HighlightContrast = FMath::Pow(2, -HighlightEV);
 
-		const float ShadowEV = FMath::Lerp<float>(10, 0, ShadowContrast);
+		const float ShadowEV = FMath::Lerp<float>(6, 0, ShadowContrast);
 		ShadowContrast = FMath::Pow(2, ShadowEV);
 	}
 
@@ -405,6 +411,14 @@ FExposureFusionData AddLocalExposureFusionPass(
 		PassParameters->OutputFloat4 = GraphBuilder.CreateUAV(LumTexture.Texture);
 		PassParameters->OutputFloat4_1 = GraphBuilder.CreateUAV(WeightTexture.Texture);
 		PassParameters->TargetLuminance = CVarExposureFusionTargetLuminance.GetValueOnRenderThread();
+
+		const FPostProcessSettings& Settings = View.FinalPostProcessSettings;
+
+		PassParameters->FilmSlope = Settings.FilmSlope;
+		PassParameters->FilmToe = Settings.FilmToe;
+		PassParameters->FilmShoulder = Settings.FilmShoulder;
+		PassParameters->FilmBlackClip = Settings.FilmBlackClip;
+		PassParameters->FilmWhiteClip = Settings.FilmWhiteClip;
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,

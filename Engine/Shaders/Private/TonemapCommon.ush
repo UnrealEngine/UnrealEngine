@@ -4,6 +4,8 @@
 	TonemapCommon.usf: PostProcessing tone mapping common
 =============================================================================*/
 
+#pragma once
+
 #include "ACES.ush"
 #include "GammaCorrectionCommon.ush"
 

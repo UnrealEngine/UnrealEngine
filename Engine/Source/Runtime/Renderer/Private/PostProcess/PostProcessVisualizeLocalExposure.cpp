@@ -43,8 +43,17 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, LumBilateralGrid)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, BlurredLogLum)
 
+		SHADER_PARAMETER(FScreenTransform, ColorToExposureFusion)
+		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, ExposureFusion)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ExposureFusionTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ExposuresTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, WeightsTexture)
+
+		SHADER_PARAMETER(float, FilmSlope)
+		SHADER_PARAMETER(float, FilmToe)
+		SHADER_PARAMETER(float, FilmShoulder)
+		SHADER_PARAMETER(float, FilmBlackClip)
+		SHADER_PARAMETER(float, FilmWhiteClip)
 
 		SHADER_PARAMETER_SAMPLER(SamplerState, BilinearClampSampler)
 
@@ -149,9 +158,19 @@ FScreenPassTexture AddVisualizeLocalExposurePass(FRDGBuilder& GraphBuilder, cons
 
 			if (Inputs.ExposureFusionData != nullptr)
 			{
+				const FScreenPassTextureViewport ExposureFusionViewport(Inputs.ExposureFusionData->Result);
+				PassParameters->ColorToExposureFusion = FScreenTransform::ChangeTextureUVCoordinateFromTo(InputViewport, ExposureFusionViewport);
+				PassParameters->ExposureFusion = GetScreenPassTextureViewportParameters(ExposureFusionViewport);
+				PassParameters->ExposureFusionTexture = Inputs.ExposureFusionData->Result.Texture;
 				PassParameters->ExposuresTexture = Inputs.ExposureFusionData->Exposures.Texture;
 				PassParameters->WeightsTexture = Inputs.ExposureFusionData->Weights.Texture;
 			}
+
+			PassParameters->FilmSlope = Settings.FilmSlope;
+			PassParameters->FilmToe = Settings.FilmToe;
+			PassParameters->FilmShoulder = Settings.FilmShoulder;
+			PassParameters->FilmBlackClip = Settings.FilmBlackClip;
+			PassParameters->FilmWhiteClip = Settings.FilmWhiteClip;
 
 			PassParameters->BilinearClampSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 			PassParameters->DebugMode = uint32(VisualizeId);
@@ -175,8 +194,8 @@ FScreenPassTexture AddVisualizeLocalExposurePass(FRDGBuilder& GraphBuilder, cons
 		Tiles.SetNum(16);
 		if (Visualization == EVisualizeId::Overview)
 		{
-			Tiles[4 * 0 + 0] = Visualize(EVisualizeId::LocalExposure, TEXT("Local Exposure"));
-			Tiles[4 * 0 + 3] = Visualize(EVisualizeId::Thresholds, TEXT("Thresholds"));
+			Tiles[4 * 0 + 0] = Visualize(EVisualizeId::LocalExposure, FString::Printf(TEXT("Local Exposure (H=%.2f / S=%.2f)"), Inputs.LocalExposureParameters->HighlightContrastScale, Inputs.LocalExposureParameters->ShadowContrastScale));
+			Tiles[4 * 0 + 3] = Visualize(EVisualizeId::Thresholds, FString::Printf(TEXT("Thresholds (H=%.2f / S=%.2f)"), Inputs.LocalExposureParameters->HighlightThreshold, Inputs.LocalExposureParameters->ShadowThreshold));
 
 			if (Inputs.ExposureFusionData != nullptr)
 			{
