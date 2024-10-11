@@ -2129,13 +2129,14 @@ bool ProcessScreenshotData(TArray<FColorType>& Bitmap, FIntVector Size, TChannel
 			ScreenShotName += ToExtension;
 		}
 
-#if UE_SCREENSHOT_TRACE_ENABLED
 		bool bSuppressWritingToFile = false;
+#if UE_SCREENSHOT_TRACE_ENABLED
 		if (SHOULD_TRACE_SCREENSHOT())
 		{
 			bSuppressWritingToFile = FTraceScreenshot::ShouldSuppressWritingToFile();
 			FTraceScreenshot::TraceScreenshot(Size.X, Size.Y, Bitmap, ScreenShotName);
 		}
+#endif
 
 		// Save the contents of the array to a png file.
 		if (!bSuppressWritingToFile)
@@ -2143,7 +2144,6 @@ bool ProcessScreenshotData(TArray<FColorType>& Bitmap, FIntVector Size, TChannel
 			FImageView Image((const FColorType*)Bitmap.GetData(), Size.X, Size.Y);
 			bIsScreenshotSaved = FImageUtils::SaveImageByExtension(*ScreenShotName, Image);
 		}
-#endif
 	}
 
 	return bIsScreenshotSaved;
