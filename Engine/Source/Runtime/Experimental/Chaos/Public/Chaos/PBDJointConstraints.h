@@ -117,6 +117,7 @@ namespace Chaos
 		CHAOS_API int32 GetConstraintColor() const;
 
 		CHAOS_API void SetConstraintContainer(FPBDConstraintContainer* NewConstraintContainer) { ConstraintContainer = NewConstraintContainer;  }
+		CHAOS_API bool IsInContainer(FPBDConstraintContainer* TestContainer) { return TestContainer == ConstraintContainer;  }
 
 	protected:
 		using Base::ConstraintIndex;

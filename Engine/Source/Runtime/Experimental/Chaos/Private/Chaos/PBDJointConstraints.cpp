@@ -699,6 +699,11 @@ namespace Chaos
 			{
 				if (FPBDJointConstraintHandle* JointHandle = ConstraintHandle->As<FPBDJointConstraintHandle>())
 				{
+					if (!JointHandle->IsInContainer(this))
+					{
+						continue;
+					}
+
 					JointHandle->SetEnabled(false); // constraint lifespan is managed by the proxy
 
 					int ConstraintIndex = JointHandle->GetConstraintIndex();
