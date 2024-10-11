@@ -534,7 +534,7 @@ void FDMXInputPort::UpdateFromConfig(FDMXInputPortConfig& InOutInputPortConfig, 
 		{
 			return *IPAddress == DeviceAddress;
 		});
-	if (!bValidDeviceAddress)
+	if (!bValidDeviceAddress && !IsRunningCookCommandlet())
 	{
 		UE_LOG(LogDMXProtocol, Warning, TEXT("Cannot register Input Port %s. Device Address '%s' does not exist on the local machine."), *PortName, *DeviceAddress);
 	}
