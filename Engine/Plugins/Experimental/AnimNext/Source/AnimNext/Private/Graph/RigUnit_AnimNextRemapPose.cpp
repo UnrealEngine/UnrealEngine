@@ -48,7 +48,7 @@ FRigUnit_AnimNextRemapPose_Execute()
 		}
 
 		Result.Curves.CopyFrom(Pose.Curves);
-		RemapPoseData.RemapAttributes(Pose.LODPose, Pose.Attributes, Result.LODPose, Result.Attributes);
 		RemapPoseData.RemapPose(SourcePose, TargetPose);
+		RemapPoseData.RemapAttributes(Pose.LODPose, Pose.Attributes, Result.LODPose, Result.Attributes);
 	}
 }
