@@ -186,8 +186,11 @@ namespace ELauncherProfileValidationErrors
 		/** The platform SDK is not installed but is required. */
 		NoPlatformSDKInstalled,
 
-		/** The profile has unversioned and incrimental specified these are not compatible together */
-		UnversionedAndIncrimental,
+		/** The profile has unversioned and incremental specified these are not compatible together */
+		UnversionedAndIncremental,
+
+		/** Deprecated, do not use */
+		UnversionedAndIncrimental UE_DEPRECATED(5.6, "Update to use the correctly spelt 'ELauncherProfileValidationErrors::UnversionedAndIncremental' instead") = UnversionedAndIncremental,
 
 		/** generating patch requires cook by the book mode*/
 		GeneratingPatchesCanOnlyRunFromByTheBookCookMode,

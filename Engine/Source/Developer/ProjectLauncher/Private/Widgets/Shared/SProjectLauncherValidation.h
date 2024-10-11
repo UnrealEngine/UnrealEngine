@@ -118,7 +118,7 @@ public:
 
 		VertBox->AddSlot().AutoHeight()
 			[
-				MakeValidationMessage(TEXT("Icons.Error"), ELauncherProfileValidationErrors::UnversionedAndIncrimental)
+				MakeValidationMessage(TEXT("Icons.Error"), ELauncherProfileValidationErrors::UnversionedAndIncremental)
 			];
 
 		VertBox->AddSlot().AutoHeight()

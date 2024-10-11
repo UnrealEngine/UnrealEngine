@@ -35,8 +35,8 @@ FString LexToStringLocalized(ELauncherProfileValidationErrors::Type Value)
 			return LOCTEXT("NoPackageDirectorySpecified", "The deployment requires a package directory to be specified.").ToString();
 		case ELauncherProfileValidationErrors::NoPlatformSDKInstalled:
 			return LOCTEXT("NoPlatformSDKInstalled", "A required platform SDK is missing.").ToString();
-		case ELauncherProfileValidationErrors::UnversionedAndIncrimental:
-			return LOCTEXT("UnversionedAndIncrimental", "Unversioned build cannot be incremental.").ToString();
+		case ELauncherProfileValidationErrors::UnversionedAndIncremental:
+			return LOCTEXT("UnversionedAndIncremental", "Unversioned build cannot be incremental.").ToString();
 		case ELauncherProfileValidationErrors::GeneratingPatchesCanOnlyRunFromByTheBookCookMode:
 			return LOCTEXT("GeneratingPatchesCanOnlyRunFromByTheBookCookMode", "Generating patch requires cook by the book mode.").ToString();
 		case ELauncherProfileValidationErrors::GeneratingMultiLevelPatchesRequiresGeneratePatch:

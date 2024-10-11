@@ -2752,7 +2752,7 @@ protected:
 
 		if (CookUnversioned && CookIncremental && ((CookMode == ELauncherProfileCookModes::ByTheBook) || (CookMode == ELauncherProfileCookModes::ByTheBookInEditor)))
 		{
-			ValidationErrors.Add(ELauncherProfileValidationErrors::UnversionedAndIncrimental);
+			ValidationErrors.Add(ELauncherProfileValidationErrors::UnversionedAndIncremental);
 		}
 
 
