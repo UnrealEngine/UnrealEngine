@@ -5,6 +5,7 @@ using EpicGames.Core;
 using EpicGames.Perforce;
 using EpicGames.Perforce.Managed;
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Trace;
 
 namespace Horde.Commands.Perforce
 {
@@ -64,7 +65,7 @@ namespace Horde.Commands.Perforce
 			bool useHaveTable = UseHaveTable.Equals("true", StringComparison.Ordinal);
 
 			ManagedWorkspaceOptions options = new() { UseHaveTable = useHaveTable };
-			ManagedWorkspace repo = await ManagedWorkspace.LoadOrCreateAsync(info.ClientHost!, BaseDir, Overwrite, options, logger, CancellationToken.None);
+			ManagedWorkspace repo = await ManagedWorkspace.LoadOrCreateAsync(info.ClientHost!, BaseDir, Overwrite, options, TracerProvider.Default.GetTracer("HordeCmd"), logger, CancellationToken.None);
 			await ExecuteAsync(perforce, repo, logger);
 			return 0;
 		}

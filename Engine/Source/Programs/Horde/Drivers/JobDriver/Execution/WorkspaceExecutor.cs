@@ -49,23 +49,15 @@ namespace JobDriver.Execution
 			// Setup and sync the AutoSDK workspace
 			if (_autoSdkWorkspace != null)
 			{
-				using TelemetrySpan autoSdkSpan = Tracer.StartActiveSpan("Workspace");
-				autoSdkSpan.SetAttribute("horde.workspace", "AutoSDK");
-				// TODO: Set type of workspace materializer as scope tag.
-
 				SyncOptions syncOptions = new();
 				await _autoSdkWorkspace.SyncAsync(IWorkspaceMaterializer.LatestChangeNumber, -1, syncOptions, cancellationToken);
 			}
 
 			// Sync the regular workspace
 			{
-				using TelemetrySpan workspaceSpan = Tracer.StartActiveSpan("Workspace");
-				workspaceSpan.SetAttribute("horde.workspace", _workspace.Identifier);
-
 				await _workspace.SyncAsync(Batch.Change, Batch.PreflightChange, new SyncOptions(), cancellationToken);
 
 				// TODO: Purging of cache for ManagedWorkspace did happen here in WorkspaceInfo
-
 				DeleteCachedBuildGraphManifests(_workspace.DirectoryPath, logger);
 			}
 
