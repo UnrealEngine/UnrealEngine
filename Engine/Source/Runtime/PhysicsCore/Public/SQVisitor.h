@@ -322,6 +322,7 @@ private:
 					if constexpr (SQ == ESQType::Sweep && std::is_same_v<THitType, ChaosInterface::FSweepHit>)
 					{
 						const THitType* CurrentHit = HitBuffer.GetCurrentHit();
+						bool bIsCoLocatedHit = false;
 						if (FaceIdx != INDEX_NONE || !FaceNormal.IsNearlyZero())
 						{
 							if (CurrentHit)
@@ -331,6 +332,7 @@ private:
 
 								if (DistDelta < CoLocationEpsilon && !HitFaceNormal.IsNearlyZero())
 								{
+									bIsCoLocatedHit = true;
 									// We already have a face hit from another triangle mesh - see if this one is better (more opposing the sweep)
 									const FReal OldDot = FVec3::DotProduct(CurData->Dir, HitFaceNormal);
 									const FReal NewDot = FVec3::DotProduct(CurData->Dir, FaceNormal);
@@ -354,6 +356,13 @@ private:
 								// Record the new face normal
 								HitFaceNormal = FaceNormal;
 							}
+						}
+						// If we're not in a co-located hit, we need to make sure the new hit is actually better than the old.
+						// For normal hits this is redundant due to clipping length.
+						// When there is an initial overlaps though, we cannot clip length < 0, so we must check the returned distance.
+						if (CurrentHit != nullptr && !bIsCoLocatedHit && CurrentHit->Distance < Distance)
+						{
+							bAcceptHit = false;
 						}
 					}
 
@@ -382,10 +391,13 @@ private:
 
 							if (bBlocker && SQ != ESQType::Overlap)
 							{
-								CurData->SetLength(FMath::Max((FReal)0., Distance));	//Max is needed for MTD which returns negative distance
-								if (CurData->CurrentLength == 0 && (SQ == ESQType::Raycast || HitBuffer.WantsSingleResult()))	//raycasts always fail with distance 0, sweeps only matter if we want multi overlaps
+								// When there is an initial overlap, MTD will return a negative distance. We need to clamp this to 0 as many checks don't work properly with a negative length.
+								CurData->SetLength(FMath::Max((FReal)0., Distance));
+								// If we have a zero length raycast, this is an initial overlap and there's no better result possible.
+								// Note: We do not do this check with sweeps as some initial overlap sweeps are better than others (more negative MTD).
+								if (CurData->CurrentLength == 0 && (SQ == ESQType::Raycast))
 								{
-									bContinue = false; //initial overlap so nothing will be better than this
+									bContinue = false;
 									break;
 								}
 							}
