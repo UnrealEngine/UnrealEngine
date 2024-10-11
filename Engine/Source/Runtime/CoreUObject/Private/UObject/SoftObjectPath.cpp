@@ -28,6 +28,10 @@ static FAutoConsoleVariableRef CVarEnablePathFixupOutsideEditor(TEXT("SoftObject
 #endif
 }
 
+#if WITH_EDITOR
+FName FSoftObjectPath::NAME_Untracked(TEXT("Untracked"));
+#endif
+
 // Deprecated constructor
 FSoftObjectPath::FSoftObjectPath(FName InAssetPathName, FString InSubPathString)
 {
@@ -935,8 +939,7 @@ bool FSoftObjectPathThreadContext::GetSerializationOptions(FName& OutPackageName
 #if WITH_EDITOR
 		bEditorOnly = Archive->IsEditorOnlyPropertyOnTheStack();
 
-		static FName UntrackedName = TEXT("Untracked");
-		if (CurrentProperty && CurrentProperty->GetOwnerProperty()->HasMetaData(UntrackedName))
+		if (CurrentProperty && CurrentProperty->GetOwnerProperty()->HasMetaData(FSoftObjectPath::NAME_Untracked))
 		{
 			// Property has the Untracked metadata, so set to never collect references if it's higher than NeverCollect
 			CurrentCollectType = FMath::Min(ESoftObjectPathCollectType::NeverCollect, CurrentCollectType);

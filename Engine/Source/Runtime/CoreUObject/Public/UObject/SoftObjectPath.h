@@ -369,6 +369,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	/** Disables special PIE path handling, call when PIE finishes to clear list */
 	static COREUOBJECT_API void ClearPIEPackageNames();
 
+#if WITH_EDITOR
+	static COREUOBJECT_API FName NAME_Untracked;
+#endif
 private:
 	/** Asset path, patch to a top level object in a package. This is /package/path.assetname */
 	FTopLevelAssetPath AssetPath;
