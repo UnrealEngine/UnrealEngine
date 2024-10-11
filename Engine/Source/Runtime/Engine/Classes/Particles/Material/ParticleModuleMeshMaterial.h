@@ -21,7 +21,7 @@ class UParticleModuleMeshMaterial : public UParticleModuleMaterialBase
 
 
 	//Begin UParticleModule Interface
-	virtual void	Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
+	virtual void	Spawn(const FSpawnContext& Context) override;
 	virtual uint32	RequiredBytesPerInstance() override;
 
 #if WITH_EDITOR

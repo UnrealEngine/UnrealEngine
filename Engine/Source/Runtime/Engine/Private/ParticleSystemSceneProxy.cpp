@@ -596,7 +596,7 @@ void DrawParticleSystemHelpers(UParticleSystemComponent* InPSysComp, const FScen
 					UParticleModule* Module = LODLevel->Modules[ModuleIdx];
 					if (Module && Module->bSupported3DDrawMode && Module->b3DDrawMode)
 					{
-						Module->Render3DPreview(EmitterInst, View, PDI);
+						Module->Render3DPreview({ *EmitterInst, View, PDI });
 					}
 				}
 			}

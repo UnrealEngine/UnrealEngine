@@ -51,7 +51,7 @@ class UParticleModuleSpawnBase : public UParticleModule
 	 *	@return	bool		false if the SpawnRate should be ignored.
 	 *						true if the SpawnRate should still be processed.
 	 */
-	virtual bool GetSpawnAmount(FParticleEmitterInstance* Owner, int32 Offset, float OldLeftover, 
+	virtual bool GetSpawnAmount(const FContext& Context, int32 Offset, float OldLeftover, 
 		float DeltaTime, int32& Number, float& Rate)
 	{
 		return bProcessSpawnRate;

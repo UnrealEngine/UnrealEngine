@@ -134,13 +134,15 @@ bool UParticleModuleParameterDynamic::CanTickInAnyThread()
 }
 
 
-void UParticleModuleParameterDynamic::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleParameterDynamic::Spawn(const FSpawnContext& Context)
 {
-	SpawnEx(Owner, Offset, SpawnTime, &GetRandomStream(Owner), ParticleBase);
+	SpawnEx(Context, &GetRandomStream(Context));
 }
 
-void UParticleModuleParameterDynamic::SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase)
+void UParticleModuleParameterDynamic::SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	SPAWN_INIT;
 	{
 		PARTICLE_ELEMENT(FEmitterDynamicParameterPayload, DynamicPayload);
@@ -163,7 +165,7 @@ void UParticleModuleParameterDynamic::SpawnEx(FParticleEmitterInstance* Owner, i
 	}
 }
 
-void UParticleModuleParameterDynamic::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleParameterDynamic::Update(const FUpdateContext& Context)
 {
 	if (UpdateFlags == EDPU_UPDATE_NONE)
 	{
@@ -171,13 +173,14 @@ void UParticleModuleParameterDynamic::Update(FParticleEmitterInstance* Owner, in
 		return;
 	}
 
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	if ((Owner == NULL) || (Owner->ActiveParticles <= 0) || 
 		(Owner->ParticleData == NULL) || (Owner->ParticleIndices == NULL))
 	{
 		return;
 	}
 
-	FRandomStream& RandomStream = GetRandomStream(Owner);
+	FRandomStream& RandomStream = GetRandomStream(Context);
 
 	// 
 	int32 ParameterIndex = ParticleDynamicParameter_GetIndexFromFlag(UpdateFlags);

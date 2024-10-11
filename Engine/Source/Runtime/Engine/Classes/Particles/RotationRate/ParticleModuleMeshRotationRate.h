@@ -32,7 +32,7 @@ class UParticleModuleMeshRotationRate : public UParticleModuleRotationRateBase
 	//End UObject Interface
 
 	//~ Begin UParticleModule Interface
-	virtual void	Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
+	virtual void	Spawn(const FSpawnContext& Context) override;
 	virtual void SetToSensibleDefaults(UParticleEmitter* Owner) override;
 	virtual bool	TouchesMeshRotation() const override { return true; }
 	//~ End UParticleModule Interface
@@ -48,7 +48,7 @@ class UParticleModuleMeshRotationRate : public UParticleModuleRotationRateBase
 	 *	@param	SpawnTime			The time of the spawn
 	 *	@param	InRandomStream		The random stream to use for retrieving random values
 	 */
-	void SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase);
+	void SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream);
 
 };
 

@@ -41,7 +41,7 @@ class UParticleModuleRotationOverLifetime : public UParticleModuleRotationBase
 	//End UObject Interface
 
 	//Begin UParticleModule Interface
-	virtual void	Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
+	virtual void	Update(const FUpdateContext& Context) override;
 	//End UParticleModule Interface
 };
 

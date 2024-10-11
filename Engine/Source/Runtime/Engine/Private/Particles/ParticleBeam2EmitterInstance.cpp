@@ -583,25 +583,25 @@ void FParticleBeam2EmitterInstance::Tick_ModulePostUpdate(float DeltaTime, UPart
 		// The order of the update here is VERY important
 		if (BeamModule_Source && BeamModule_Source->bEnabled)
 		{
-			BeamModule_Source->Update(this, GetModuleDataOffset(BeamModule_Source), DeltaTime);
+			BeamModule_Source->Update({*this, (int)GetModuleDataOffset(BeamModule_Source), DeltaTime});
 		}
 		if (BeamModule_SourceModifier && BeamModule_SourceModifier->bEnabled)
 		{
 			int32 TempOffset = BeamModule_SourceModifier_Offset;
-			BeamModule_SourceModifier->Update(this, TempOffset, DeltaTime);
+			BeamModule_SourceModifier->Update({*this, TempOffset, DeltaTime});
 		}
 		if (BeamModule_Target && BeamModule_Target->bEnabled)
 		{
-			BeamModule_Target->Update(this, GetModuleDataOffset(BeamModule_Target), DeltaTime);
+			BeamModule_Target->Update({*this, (int)GetModuleDataOffset(BeamModule_Target), DeltaTime});
 		}
 		if (BeamModule_TargetModifier && BeamModule_TargetModifier->bEnabled)
 		{
 			int32 TempOffset = BeamModule_TargetModifier_Offset;
-			BeamModule_TargetModifier->Update(this, TempOffset, DeltaTime);
+			BeamModule_TargetModifier->Update({*this, TempOffset, DeltaTime});
 		}
 		if (BeamModule_Noise && BeamModule_Noise->bEnabled)
 		{
-			BeamModule_Noise->Update(this, GetModuleDataOffset(BeamModule_Noise), DeltaTime);
+			BeamModule_Noise->Update({*this, (int)GetModuleDataOffset(BeamModule_Noise), DeltaTime});
 		}
 
 		FParticleEmitterInstance::Tick_ModulePostUpdate(DeltaTime, InCurrentLODLevel);
@@ -902,30 +902,30 @@ void FParticleBeam2EmitterInstance::PostSpawn(FBaseParticle* Particle, float Int
 	UParticleLODLevel* LODLevel = SpriteTemplate->GetCurrentLODLevel(this);
 	if (BeamModule_Source && BeamModule_Source->bEnabled)
 	{
-		BeamModule_Source->Spawn(this, GetModuleDataOffset(BeamModule_Source), SpawnTime, Particle);
+		BeamModule_Source->Spawn({*this, (int32)GetModuleDataOffset(BeamModule_Source), SpawnTime, Particle});
 	}
 	if (BeamModule_SourceModifier && BeamModule_SourceModifier->bEnabled)
 	{
 		int32 ModifierOffset = BeamModule_SourceModifier_Offset;
-		BeamModule_SourceModifier->Spawn(this, ModifierOffset, SpawnTime, Particle);
+		BeamModule_SourceModifier->Spawn({*this, ModifierOffset, SpawnTime, Particle});
 	}
 	if (BeamModule_Target && BeamModule_Target->bEnabled)
 	{
-		BeamModule_Target->Spawn(this, GetModuleDataOffset(BeamModule_Target), SpawnTime, Particle);
+		BeamModule_Target->Spawn({*this, (int32)GetModuleDataOffset(BeamModule_Target), SpawnTime, Particle});
 	}
 	if (BeamModule_TargetModifier && BeamModule_TargetModifier->bEnabled)
 	{
 		int32 ModifierOffset = BeamModule_TargetModifier_Offset;
-		BeamModule_TargetModifier->Spawn(this, ModifierOffset, SpawnTime, Particle);
+		BeamModule_TargetModifier->Spawn({*this, ModifierOffset, SpawnTime, Particle});
 	}
 	if (BeamModule_Noise && BeamModule_Noise->bEnabled)
 	{
-		BeamModule_Noise->Spawn(this, GetModuleDataOffset(BeamModule_Noise), SpawnTime, Particle);
+		BeamModule_Noise->Spawn({*this, (int32)GetModuleDataOffset(BeamModule_Noise), SpawnTime, Particle});
 	}
 	if (LODLevel->TypeDataModule)
 	{
 		//@todo. Need to track TypeData offset into payload!
-		LODLevel->TypeDataModule->Spawn(this, TypeDataOffset, SpawnTime, Particle);
+		LODLevel->TypeDataModule->Spawn({*this, TypeDataOffset, SpawnTime, Particle});
 	}
 
 	FParticleEmitterInstance::PostSpawn( Particle, InterpolationPercentage, SpawnTime );

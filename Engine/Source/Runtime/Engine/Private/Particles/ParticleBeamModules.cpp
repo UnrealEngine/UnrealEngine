@@ -94,8 +94,10 @@ void UParticleModuleTypeDataBeam2::PostInitProperties()
 	}
 }
 
-void UParticleModuleTypeDataBeam2::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleTypeDataBeam2::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	// Make sure that the owner is a beam emitter instance.
 	FParticleBeam2EmitterInstance*	BeamInst	= (FParticleBeam2EmitterInstance*)Owner;
 	check(Owner->bIsBeam);
@@ -202,8 +204,9 @@ void UParticleModuleTypeDataBeam2::Spawn(FParticleEmitterInstance* Owner, int32 
 }
 
 
-void UParticleModuleTypeDataBeam2::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleTypeDataBeam2::Update(const FUpdateContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	UParticleSystemComponent*		Component	= Owner->Component;
 	FParticleBeam2EmitterInstance*	BeamInst	= (FParticleBeam2EmitterInstance*)Owner;
 	check(Owner->bIsBeam);
@@ -300,7 +303,7 @@ void UParticleModuleTypeDataBeam2::Update(FParticleEmitterInstance* Owner, int32
 				FVector Direction	= BeamData->TargetPoint - Particle.Location;
 				Direction.Normalize();
 				// Setup the offset and the current distance travelled
-				const FVector BeamOffset		= Direction * Speed * DeltaTime;
+				const FVector BeamOffset		= Direction * Speed * Context.DeltaTime;
 				FVector	Sum			= Particle.Location + BeamOffset;
 				if ((FMath::Abs(Sum.X - BeamData->TargetPoint.X) < LockRadius) && 
 					(FMath::Abs(Sum.Y - BeamData->TargetPoint.Y) < LockRadius) &&
@@ -1079,8 +1082,10 @@ void UParticleModuleBeamModifier::PostInitProperties()
 	}
 }
 
-void UParticleModuleBeamModifier::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleBeamModifier::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	// Make sure that the owner is a beam emitter instance.
 	FParticleBeam2EmitterInstance*	BeamInst	= (FParticleBeam2EmitterInstance*)Owner;
 	if (BeamInst == NULL)
@@ -1097,6 +1102,7 @@ void UParticleModuleBeamModifier::Spawn(FParticleEmitterInstance* Owner, int32 O
 		FBeamParticleModifierPayloadData* TargetModifierPayload = NULL;
 
 		// Get the pointers to the data, but save the module offset that is passed in.
+		int32 Offset = Context.Offset;
 		GetDataPointers(Owner, (const uint8*)&Particle, Offset, BeamDataPayload, SourceModifierPayload, TargetModifierPayload);
 
 		FBeamParticleModifierPayloadData* ModifierPayload = (ModifierType == PEB2MT_Source) ? 
@@ -1108,7 +1114,7 @@ void UParticleModuleBeamModifier::Spawn(FParticleEmitterInstance* Owner, int32 O
 			ModifierPayload->bModifyPosition = PositionOptions.bModify;
 			if (PositionOptions.bModify == true)
 			{
-				ModifierPayload->Position = Position.GetValue(Owner->EmitterTime, Owner->Component);
+				ModifierPayload->Position = Position.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 				ModifierPayload->bScalePosition = PositionOptions.bScale;
 			}
 
@@ -1116,7 +1122,7 @@ void UParticleModuleBeamModifier::Spawn(FParticleEmitterInstance* Owner, int32 O
 			ModifierPayload->bModifyTangent = TangentOptions.bModify;
 			if (TangentOptions.bModify == true)
 			{
-				ModifierPayload->Tangent = Tangent.GetValue(Owner->EmitterTime, Owner->Component);
+				ModifierPayload->Tangent = Tangent.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 				ModifierPayload->bScaleTangent = TangentOptions.bScale;
 			}
 
@@ -1124,15 +1130,17 @@ void UParticleModuleBeamModifier::Spawn(FParticleEmitterInstance* Owner, int32 O
 			ModifierPayload->bModifyStrength = StrengthOptions.bModify;
 			if (StrengthOptions.bModify == true)
 			{
-				ModifierPayload->Strength = Strength.GetValue(Owner->EmitterTime, Owner->Component);
+				ModifierPayload->Strength = Strength.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 				ModifierPayload->bScaleStrength = StrengthOptions.bScale;
 			}
 		}
 	}
 }
 
-void UParticleModuleBeamModifier::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleBeamModifier::Update(const FUpdateContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	// Make sure that the owner is a beam emitter instance.
 	FParticleBeam2EmitterInstance*	BeamInst	= (FParticleBeam2EmitterInstance*)Owner;
 	if (BeamInst == NULL || !Owner->bIsBeam)
@@ -1158,7 +1166,7 @@ void UParticleModuleBeamModifier::Update(FParticleEmitterInstance* Owner, int32 
 			ModifierPayload->bModifyPosition = PositionOptions.bModify;
 			if ((PositionOptions.bModify == true) && (PositionOptions.bLock == false))
 			{
-				ModifierPayload->Position = Position.GetValue(Owner->EmitterTime, Owner->Component);
+				ModifierPayload->Position = Position.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 				ModifierPayload->bScalePosition = PositionOptions.bScale;
 			}
 
@@ -1166,7 +1174,7 @@ void UParticleModuleBeamModifier::Update(FParticleEmitterInstance* Owner, int32 
 			ModifierPayload->bModifyTangent = TangentOptions.bModify;
 			if ((TangentOptions.bModify == true) && (TangentOptions.bLock == false))
 			{
-				ModifierPayload->Tangent = Tangent.GetValue(Owner->EmitterTime, Owner->Component);
+				ModifierPayload->Tangent = Tangent.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 				ModifierPayload->bScaleTangent = TangentOptions.bScale;
 			}
 
@@ -1174,7 +1182,7 @@ void UParticleModuleBeamModifier::Update(FParticleEmitterInstance* Owner, int32 
 			ModifierPayload->bModifyStrength = StrengthOptions.bModify;
 			if ((StrengthOptions.bModify == true) && (StrengthOptions.bLock == false))
 			{
-				ModifierPayload->Strength = Strength.GetValue(Owner->EmitterTime, Owner->Component);
+				ModifierPayload->Strength = Strength.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 				ModifierPayload->bScaleStrength = StrengthOptions.bScale;
 			}
 		}
@@ -1363,13 +1371,15 @@ void UParticleModuleBeamNoise::PostInitProperties()
 	}
 }
 
-void UParticleModuleBeamNoise::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleBeamNoise::Spawn(const FSpawnContext& Context)
 {
 	if (bLowFreq_Enabled == false)
 	{
 		// Noise is present but disabled...
 		return;
 	}
+
+	FParticleEmitterInstance* Owner = &Context.Owner;
 
 	// Make sure that the owner is a beam emitter instance.
 	FParticleBeam2EmitterInstance*	BeamInst	= (FParticleBeam2EmitterInstance*)Owner;
@@ -1378,10 +1388,9 @@ void UParticleModuleBeamNoise::Spawn(FParticleEmitterInstance* Owner, int32 Offs
 		return;
 	}
 
-	UParticleSystemComponent*		Component	= Owner->Component;
 	UParticleModuleTypeDataBeam2*	BeamTD		= BeamInst->BeamTypeData;
 
-	FRandomStream& RandomStream = GetRandomStream(Owner);
+	FRandomStream& RandomStream = GetRandomStream(Context);
 
 	SPAWN_INIT;
 
@@ -1443,22 +1452,24 @@ void UParticleModuleBeamNoise::Spawn(FParticleEmitterInstance* Owner, int32 Offs
 		{
 			Extreme = 0;
 		}
-		TargetNoisePoints[ii] = NoiseRange.GetValue(StepSize * ii, Owner->Component, Extreme);
+		TargetNoisePoints[ii] = NoiseRange.GetValue(StepSize * ii, Context.GetDistributionData(), Extreme);
 		if (bSmooth)
 		{
 			Extreme = -Extreme;
-			NextNoisePoints[ii] = NoiseRange.GetValue(StepSize * ii, Owner->Component, Extreme);
+			NextNoisePoints[ii] = NoiseRange.GetValue(StepSize * ii, Context.GetDistributionData(), Extreme);
 		}
 	}
 }
 
-void UParticleModuleBeamNoise::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleBeamNoise::Update(const FUpdateContext& Context)
 {
 	if (bLowFreq_Enabled == false)
 	{
 		// Noise is present but disabled...
 		return;
 	}
+
+	FParticleEmitterInstance* Owner = &Context.Owner;
 
 	// Make sure that the owner is a beam emitter instance and there is noise.
 	FParticleBeam2EmitterInstance*	BeamInst	= (FParticleBeam2EmitterInstance*)Owner;
@@ -1527,32 +1538,32 @@ void UParticleModuleBeamNoise::Update(FParticleEmitterInstance* Owner, int32 Off
 					//@todo. Add support for moving noise points!
 					// Check the times...
 					check(NoiseRate);
-					*NoiseRate += DeltaTime;
+					*NoiseRate += Context.DeltaTime;
 					if (*NoiseRate > NoiseLockTime)
 					{
 						if (bSmooth)
 						{
 							for (int32 ii = 0; ii < (Freq + 1); ii++)
 							{
-								NextNoisePoints[ii] = NoiseRange.GetValue(StepSize * ii, Owner->Component, Extreme);
+								NextNoisePoints[ii] = NoiseRange.GetValue(StepSize * ii, Context.GetDistributionData(), Extreme);
 							}
 						}
 						else
 						{
 							for (int32 ii = 0; ii < (Freq + 1); ii++)
 							{
-								TargetNoisePoints[ii] = NoiseRange.GetValue(StepSize * ii, Owner->Component, Extreme);
+								TargetNoisePoints[ii] = NoiseRange.GetValue(StepSize * ii, Context.GetDistributionData(), Extreme);
 							}
 						}
 						*NoiseRate	= 0.0f;
 					}
-					*NoiseDelta	= DeltaTime;
+					*NoiseDelta	= Context.DeltaTime;
 				}
 				else
 				{
 					for (int32 ii = 0; ii < (Freq + 1); ii++)
 					{
-						TargetNoisePoints[ii] = NoiseRange.GetValue(StepSize * ii, Owner->Component, Extreme);
+						TargetNoisePoints[ii] = NoiseRange.GetValue(StepSize * ii, Context.GetDistributionData(), Extreme);
 					}
 				}
 			}
@@ -1683,8 +1694,10 @@ void UParticleModuleBeamSource::PostInitProperties()
 	}
 }
 
-void UParticleModuleBeamSource::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleBeamSource::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	// Make sure that the owner is a beam emitter instance.
 	FParticleBeam2EmitterInstance*	BeamInst	= (FParticleBeam2EmitterInstance*)Owner;
 	if (!BeamInst || !Owner->bIsBeam)
@@ -1714,6 +1727,7 @@ void UParticleModuleBeamSource::Spawn(FParticleEmitterInstance* Owner, int32 Off
 		TaperValues, NoiseDistanceScale, SourceModifier, TargetModifier);
 
 	// Resolve the source data
+	int32 Offset = Context.Offset;
 	ResolveSourceData(BeamInst, BeamData, (uint8*)ParticleBase, Offset, BeamInst->ActiveParticles, true, SourceModifier);
 
 	// Set the location and clear the initial data flags
@@ -1725,13 +1739,15 @@ void UParticleModuleBeamSource::Spawn(FParticleEmitterInstance* Owner, int32 Off
 	BeamData->TriangleCount				= 0;
 }
 
-void UParticleModuleBeamSource::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleBeamSource::Update(const FUpdateContext& Context)
 {
 	// If the source is locked, don't perform any update
 	if (bLockSource && bLockSourceTangent && bLockSourceStength)
 	{
 		return;
 	}
+
+	FParticleEmitterInstance* Owner = &Context.Owner;
 
 	// Make sure that the owner is a beam emitter instance.
 	FParticleBeam2EmitterInstance*	BeamInst	= (FParticleBeam2EmitterInstance*)Owner;
@@ -2172,8 +2188,10 @@ void UParticleModuleBeamTarget::PostInitProperties()
 	}
 }
 
-void UParticleModuleBeamTarget::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleBeamTarget::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	FParticleBeam2EmitterInstance*	BeamInst	= (FParticleBeam2EmitterInstance*)Owner;
 	if (!BeamInst || !Owner->bIsBeam)
 	{
@@ -2201,16 +2219,18 @@ void UParticleModuleBeamTarget::Spawn(FParticleEmitterInstance* Owner, int32 Off
 		TaperValues, NoiseDistanceScale, SourceModifier, TargetModifier);
 	CurrentOffset	= TempOffset;
 
+	int32 Offset = Context.Offset;
 	ResolveTargetData(BeamInst, BeamData, (uint8*)ParticleBase, Offset, BeamInst->ActiveParticles, true, TargetModifier);
 }
 
-void UParticleModuleBeamTarget::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleBeamTarget::Update(const FUpdateContext& Context)
 {
 	if (bLockTarget && bLockTargetTangent && bLockTargetStength)
 	{
 		return;
 	}
 
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	FParticleBeam2EmitterInstance*	BeamInst	= (FParticleBeam2EmitterInstance*)Owner;
 	if (!BeamInst || !Owner->bIsBeam)
 	{

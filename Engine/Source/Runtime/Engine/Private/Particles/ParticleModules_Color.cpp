@@ -152,18 +152,20 @@ bool UParticleModuleColor::AddModuleCurvesToEditor(UInterpCurveEdSetup* EdSetup,
 	return bNewCurve;
 }
 
-void UParticleModuleColor::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleColor::Spawn(const FSpawnContext& Context)
 {
-	SpawnEx(Owner, Offset, SpawnTime, &GetRandomStream(Owner), ParticleBase);
+	SpawnEx(Context, &GetRandomStream(Context));
 }
 
 
-void UParticleModuleColor::SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase)
+void UParticleModuleColor::SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	SPAWN_INIT;
 	{
-		FVector3f ColorVec	= (FVector3f)StartColor.GetValue(Owner->EmitterTime, Owner->Component, 0, InRandomStream);
-		float	Alpha		= StartAlpha.GetValue(Owner->EmitterTime, Owner->Component, InRandomStream);
+		FVector3f ColorVec	= (FVector3f)StartColor.GetValue(Owner->EmitterTime, Context.GetDistributionData(), 0, InRandomStream);
+		float	Alpha		= StartAlpha.GetValue(Owner->EmitterTime, Context.GetDistributionData(), InRandomStream);
 		Particle_SetColorFromVector(ColorVec, Alpha, Particle.Color);
 		Particle.BaseColor	= Particle.Color;
 	}
@@ -348,11 +350,13 @@ bool UParticleModuleColorOverLife::AddModuleCurvesToEditor(UInterpCurveEdSetup* 
 	return bNewCurve;
 }
 
-void UParticleModuleColorOverLife::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleColorOverLife::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	SPAWN_INIT;
-	FVector ColorVec	= ColorOverLife.GetValue(Particle.RelativeTime, Owner->Component);
-	float	fAlpha		= AlphaOverLife.GetValue(Particle.RelativeTime, Owner->Component);
+	FVector ColorVec	= ColorOverLife.GetValue(Particle.RelativeTime, Context.GetDistributionData());
+	float	fAlpha		= AlphaOverLife.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 	Particle.Color.R	 = UE_REAL_TO_FLOAT(ColorVec.X);
 	Particle.BaseColor.R = UE_REAL_TO_FLOAT(ColorVec.X);
 	Particle.Color.G	 = UE_REAL_TO_FLOAT(ColorVec.Y);
@@ -363,8 +367,9 @@ void UParticleModuleColorOverLife::Spawn(FParticleEmitterInstance* Owner, int32 
 	Particle.BaseColor.A = fAlpha;
 }
 
-void UParticleModuleColorOverLife::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleColorOverLife::Update(const FUpdateContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	if ((Owner == NULL) || (Owner->ActiveParticles <= 0) || 
 		(Owner->ParticleData == NULL) || (Owner->ParticleIndices == NULL))
 	{
@@ -392,8 +397,8 @@ void UParticleModuleColorOverLife::Update(FParticleEmitterInstance* Owner, int32
 		float	fAlpha;
 		BEGIN_UPDATE_LOOP;
 		{
-			ColorVec = ColorOverLife.GetValue(Particle.RelativeTime, Owner->Component);
-			fAlpha = AlphaOverLife.GetValue(Particle.RelativeTime, Owner->Component);
+			ColorVec = ColorOverLife.GetValue(Particle.RelativeTime, Context.GetDistributionData());
+			fAlpha = AlphaOverLife.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 			FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 			FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
 			Particle.Color.R = UE_REAL_TO_FLOAT(ColorVec.X);
@@ -533,21 +538,23 @@ void UParticleModuleColorScaleOverLife::PostEditChangeProperty(FPropertyChangedE
 }
 #endif // WITH_EDITOR
 
-void UParticleModuleColorScaleOverLife::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleColorScaleOverLife::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	SPAWN_INIT;
 	FVector ColorVec;
 	float	fAlpha;
 
 	if (bEmitterTime)
 	{
-		ColorVec	= ColorScaleOverLife.GetValue(Owner->EmitterTime, Owner->Component);
-		fAlpha		= AlphaScaleOverLife.GetValue(Owner->EmitterTime, Owner->Component);
+		ColorVec	= ColorScaleOverLife.GetValue(Owner->EmitterTime, Context.GetDistributionData());
+		fAlpha		= AlphaScaleOverLife.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 	}
 	else
 	{
-		ColorVec	= ColorScaleOverLife.GetValue(Particle.RelativeTime, Owner->Component);
-		fAlpha		= AlphaScaleOverLife.GetValue(Particle.RelativeTime, Owner->Component);
+		ColorVec	= ColorScaleOverLife.GetValue(Particle.RelativeTime, Context.GetDistributionData());
+		fAlpha		= AlphaScaleOverLife.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 	}
 
 	Particle.Color.R *= UE_REAL_TO_FLOAT(ColorVec.X);
@@ -556,8 +563,9 @@ void UParticleModuleColorScaleOverLife::Spawn(FParticleEmitterInstance* Owner, i
 	Particle.Color.A *= fAlpha;
 }
 
-void UParticleModuleColorScaleOverLife::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleColorScaleOverLife::Update(const FUpdateContext& Context)
 { 
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	const FRawDistribution* FastColorScaleOverLife = ColorScaleOverLife.GetFastRawDistribution();
 	const FRawDistribution* FastAlphaScaleOverLife = AlphaScaleOverLife.GetFastRawDistribution();
 	FVector3f ColorVec;	// LWC_TODO: WRONG? Force ColorVec to floats for serialization. Particle.Color is FVector. Update to FVector3f also?
@@ -597,8 +605,8 @@ void UParticleModuleColorScaleOverLife::Update(FParticleEmitterInstance* Owner, 
 		if (bEmitterTime)
 		{
 			BEGIN_UPDATE_LOOP;
-				ColorVec = FVector3f(ColorScaleOverLife.GetValue(Owner->EmitterTime, Owner->Component));
-				fAlpha = AlphaScaleOverLife.GetValue(Owner->EmitterTime, Owner->Component);
+				ColorVec = FVector3f(ColorScaleOverLife.GetValue(Owner->EmitterTime, Context.GetDistributionData()));
+				fAlpha = AlphaScaleOverLife.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 				Particle.Color.R *= ColorVec.X;
 				Particle.Color.G *= ColorVec.Y;
 				Particle.Color.B *= ColorVec.Z;
@@ -608,8 +616,8 @@ void UParticleModuleColorScaleOverLife::Update(FParticleEmitterInstance* Owner, 
 		else
 		{
 			BEGIN_UPDATE_LOOP;
-				ColorVec = FVector3f(ColorScaleOverLife.GetValue(Particle.RelativeTime, Owner->Component));
-				fAlpha = AlphaScaleOverLife.GetValue(Particle.RelativeTime, Owner->Component);
+				ColorVec = FVector3f(ColorScaleOverLife.GetValue(Particle.RelativeTime, Context.GetDistributionData()));
+				fAlpha = AlphaScaleOverLife.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 				Particle.Color.R *= ColorVec.X;
 				Particle.Color.G *= ColorVec.Y;
 				Particle.Color.B *= ColorVec.Z;

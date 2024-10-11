@@ -39,8 +39,8 @@ class UParticleModuleVelocityCone : public UParticleModuleVelocityBase
 	//~ End UObject Interface
 
 	//~ Begin UParticleModule Interface
-	virtual void Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
-	virtual void	Render3DPreview(FParticleEmitterInstance* Owner, const FSceneView* View,FPrimitiveDrawInterface* PDI) override;
+	virtual void Spawn(const FSpawnContext& Context) override;
+	virtual void	Render3DPreview(const FPreviewContext& Context) override;
 	//~ Begin UParticleModule Interface
 	
 	/**
@@ -51,7 +51,7 @@ class UParticleModuleVelocityCone : public UParticleModuleVelocityBase
 	 *	@param	SpawnTime			The time of the spawn
 	 *	@param	InRandomStream		The random stream to use for retrieving random values
 	 */
-	void			SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase);
+	void			SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream);
 
 };
 

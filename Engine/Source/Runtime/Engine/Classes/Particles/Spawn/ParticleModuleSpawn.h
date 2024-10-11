@@ -56,7 +56,7 @@ class UParticleModuleSpawn : public UParticleModuleSpawnBase
 	//~ End UParticleModule Interface
 
 	//~ Begin UParticleModuleSpawnBase Interface
-	virtual bool GetSpawnAmount(FParticleEmitterInstance* Owner, int32 Offset, float OldLeftover, 
+	virtual bool GetSpawnAmount(const FContext& Context, int32 Offset, float OldLeftover, 
 		float DeltaTime, int32& Number, float& Rate) override;
 	virtual float GetMaximumSpawnRate() override;
 	virtual float GetEstimatedSpawnRate() override;

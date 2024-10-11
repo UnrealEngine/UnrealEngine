@@ -49,7 +49,7 @@ class UParticleModuleAttractorPointGravity : public UParticleModuleAttractorBase
 
 	//Begin UParticleModule Interface
 	virtual void CompileModule(struct FParticleEmitterBuildInfo& EmitterInfo) override;
-	virtual void Render3DPreview(FParticleEmitterInstance* Owner, const FSceneView* View,FPrimitiveDrawInterface* PDI) override;
+	virtual void Render3DPreview(const FPreviewContext& Context) override;
 	//End UParticleModule Interface
 };
 

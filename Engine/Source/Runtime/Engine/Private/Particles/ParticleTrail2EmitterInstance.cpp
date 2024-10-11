@@ -1201,7 +1201,7 @@ void FParticleRibbonEmitterInstance::GetParticleLifetimeAndSize(int32 InTrailIdx
 			UParticleModuleLifetime* LifetimeModule = Cast<UParticleModuleLifetime>(LODLevel->SpawnModules[ModuleIdx]);
 			if (LifetimeModule != NULL)
 			{
-				float MaxLifetime = LifetimeModule->GetLifetimeValue(this, EmitterTime, Component);
+				float MaxLifetime = LifetimeModule->GetLifetimeValue({*this}, EmitterTime, Component);
 				if (CurrLifetime > 0.f)
 				{
 					// Another module already modified lifetime.
@@ -1379,7 +1379,7 @@ float FParticleRibbonEmitterInstance::Spawn(float DeltaTime)
 			SetDeadIndex(TrailData->TrailIndex, ParticleIndex);
 			if (LODLevel->TypeDataModule)
 			{
-				LODLevel->TypeDataModule->Spawn(this, TypeDataOffset, SpawnTime, Particle);
+				LODLevel->TypeDataModule->Spawn({ *this, TypeDataOffset, SpawnTime, Particle });
 			}
 
 			for (int32 ModuleIndex = 0; ModuleIndex < LODLevel->SpawnModules.Num(); ModuleIndex++)
@@ -1388,7 +1388,7 @@ float FParticleRibbonEmitterInstance::Spawn(float DeltaTime)
 				if (SpawnModule->bEnabled)
 				{
 					UParticleModule* OffsetModule	= LODLevel->SpawnModules[ModuleIndex];
-					SpawnModule->Spawn(this, GetModuleDataOffset(OffsetModule), SpawnTime, Particle);
+					SpawnModule->Spawn({ *this, (int32)GetModuleDataOffset(OffsetModule), SpawnTime, Particle });
 				}
 			}
 			PostSpawn(Particle, 1.f - float(SpawnIdx + 1) / float(SpawnNumber), SpawnTime);
@@ -1876,13 +1876,13 @@ bool FParticleRibbonEmitterInstance::Spawn_Source(float DeltaTime)
 						continue;
 					}
 
-					SpawnModule->Spawn(this, GetModuleDataOffset(SpawnModule), SpawnTime, Particle);
+					SpawnModule->Spawn({ *this, (int32)GetModuleDataOffset(SpawnModule), SpawnTime, Particle });
 				}
 
 				if (LODLevel->TypeDataModule)
 				{
 					//@todo. Need to track TypeData offset into payload!
-					LODLevel->TypeDataModule->Spawn(this, TypeDataOffset, SpawnTime, Particle);
+					LODLevel->TypeDataModule->Spawn({ *this, TypeDataOffset, SpawnTime, Particle });
 				}
 				const float InterpolationPercentage = GSkipRibbonSpawnInterp ? 0.f : (1.f - float(SpawnIdx + 1) / float(MovementSpawnCount));
 				PostSpawn(Particle, InterpolationPercentage, SpawnTime);
@@ -2265,7 +2265,7 @@ bool FParticleRibbonEmitterInstance::ResolveSourcePoint(int32 InTrailIdx,
 						{
 							case EPSSM_Random:
 							{
-								FRandomStream& RandomStream = SourceModule->GetRandomStream(this);
+							FRandomStream& RandomStream = SourceModule->GetRandomStream({*this});
 								Index = RandomStream.RandHelper(SourceEmitter->ActiveParticles);
 							}
 								break;
@@ -3123,7 +3123,7 @@ void FParticleAnimTrailEmitterInstance::SpawnParticle( int32& StartParticleIndex
 			continue;
 		}
 
-		SpawnModule->Spawn(this, GetModuleDataOffset(SpawnModule), SpawnTime, Particle);
+		SpawnModule->Spawn({ *this, (int32)GetModuleDataOffset(SpawnModule), SpawnTime, Particle });
 	}
 
 	if ((1.0f / Particle->OneOverMaxLifetime) < 0.001f)
@@ -3134,7 +3134,7 @@ void FParticleAnimTrailEmitterInstance::SpawnParticle( int32& StartParticleIndex
 	if (LODLevel->TypeDataModule)
 	{
 		//@todo. Need to track TypeData offset into payload!
-		LODLevel->TypeDataModule->Spawn(this, TypeDataOffset, SpawnTime, Particle);
+		LODLevel->TypeDataModule->Spawn({ *this, TypeDataOffset, SpawnTime, Particle });
 	}
 	PostSpawn(Particle, 1.f, SpawnTime);
 

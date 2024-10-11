@@ -55,8 +55,8 @@ class UParticleModuleSubUV : public UParticleModuleSubUVBase
 
 	//~ Begin UParticleModule Interface
 	virtual void CompileModule( struct FParticleEmitterBuildInfo& EmitterInfo ) override;
-	virtual void Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
-	virtual void Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
+	virtual void Spawn(const FSpawnContext& Context) override;
+	virtual void Update(const FUpdateContext& Context) override;
 	virtual void SetToSensibleDefaults(UParticleEmitter* Owner) override;
 	//~ End UParticleModule Interface
 
@@ -71,7 +71,7 @@ class UParticleModuleSubUV : public UParticleModuleSubUVBase
 	 *
 	 *	@return	float					The image index with interpolation amount as the fractional portion.
 	 */
-	virtual float DetermineImageIndex(FParticleEmitterInstance* Owner, int32 Offset, FBaseParticle* Particle, 
+	virtual float DetermineImageIndex(const FContext& Context, int32 Offset, FBaseParticle* Particle, 
 		EParticleSubUVInterpMethod InterpMethod, FFullSubUVPayload& SubUVPayload, float DeltaTime);
 
 #if WITH_EDITOR

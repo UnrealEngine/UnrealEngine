@@ -91,14 +91,15 @@ void UParticleModuleLocation::PostEditChangeProperty(FPropertyChangedEvent& Prop
 }
 #endif // WITH_EDITOR
 
-void UParticleModuleLocation::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleLocation::Spawn(const FSpawnContext& Context)
 {
-	SpawnEx(Owner, Offset, SpawnTime, &GetRandomStream(Owner), ParticleBase);
+	SpawnEx(Context, &GetRandomStream(Context));
 }
 
-void UParticleModuleLocation::SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase)
+void UParticleModuleLocation::SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream)
 {
 	SPAWN_INIT;
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	UParticleLODLevel* LODLevel	= Owner->SpriteTemplate->GetCurrentLODLevel(Owner);
 	check(LODLevel);
 	FVector LocationOffset;
@@ -110,7 +111,7 @@ void UParticleModuleLocation::SpawnEx(FParticleEmitterInstance* Owner, int32 Off
 
 		if(RandomNum > DistributeThreshold)
 		{
-			LocationOffset = StartLocation.GetValue(Owner->EmitterTime, Owner->Component, 0, InRandomStream);
+			LocationOffset = StartLocation.GetValue(Owner->EmitterTime, Context.GetDistributionData(), 0, InRandomStream);
 		}
 		else
 		{
@@ -122,7 +123,7 @@ void UParticleModuleLocation::SpawnEx(FParticleEmitterInstance* Owner, int32 Off
 	}
 	else
 	{
-		LocationOffset = StartLocation.GetValue(Owner->EmitterTime, Owner->Component, 0, InRandomStream);
+		LocationOffset = StartLocation.GetValue(Owner->EmitterTime, Context.GetDistributionData(), 0, InRandomStream);
 	}
 
 	LocationOffset = Owner->EmitterToSimulation.TransformVector(LocationOffset);
@@ -130,10 +131,13 @@ void UParticleModuleLocation::SpawnEx(FParticleEmitterInstance* Owner, int32 Off
 	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
 }
 
-void UParticleModuleLocation::Render3DPreview(FParticleEmitterInstance* Owner, const FSceneView* View,FPrimitiveDrawInterface* PDI)
+void UParticleModuleLocation::Render3DPreview(const FPreviewContext& Context)
 {
 #if WITH_EDITOR
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	check(Owner);
+
+	FPrimitiveDrawInterface* PDI = Context.PDI;
 
 	// Draw the location as a wire star
 	FVector Position(0.0f);
@@ -166,11 +170,11 @@ void UParticleModuleLocation::Render3DPreview(FParticleEmitterInstance* Owner, c
 			UDistributionVectorConstantCurve* Curve = CastChecked<UDistributionVectorConstantCurve>(StartLocation.Distribution);
 
 			//Curve->
-			Position = StartLocation.GetValue(0.0f, Owner->Component);
+			Position = StartLocation.GetValue(0.0f, Context.GetDistributionData());
 		}
 		else if (StartLocation.Distribution->IsA(UDistributionVectorConstant::StaticClass()))
 		{
-			Position = StartLocation.GetValue(0.0f, Owner->Component);
+			Position = StartLocation.GetValue(0.0f, Context.GetDistributionData());
 		}
 	}
 
@@ -207,21 +211,22 @@ UParticleModuleLocationWorldOffset::UParticleModuleLocationWorldOffset(const FOb
 {
 }
 
-void UParticleModuleLocationWorldOffset::SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase)
+void UParticleModuleLocationWorldOffset::SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream)
 {
 	SPAWN_INIT;
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	UParticleLODLevel* LODLevel = Owner->SpriteTemplate->GetCurrentLODLevel(Owner);
 	check(LODLevel);
 	if (LODLevel->RequiredModule->bUseLocalSpace == false)
 	{
 		// Nothing to do here... the distribution value is already being in world space
-		Particle.Location += StartLocation.GetValue(Owner->EmitterTime, Owner->Component, 0, InRandomStream);
+		Particle.Location += StartLocation.GetValue(Owner->EmitterTime, Context.GetDistributionData(), 0, InRandomStream);
 	}
 	else
 	{
 		// We need to inverse transform the location so that the bUseLocalSpace transform uses the proper value
-		FMatrix InvMat = Owner->Component->GetComponentTransform().ToMatrixWithScale().InverseFast();
-		FVector StartLoc = StartLocation.GetValue(Owner->EmitterTime, Owner->Component, 0, InRandomStream);
+		FMatrix InvMat = Context.GetTransform().ToMatrixWithScale().InverseFast();
+		FVector StartLoc = StartLocation.GetValue(Owner->EmitterTime, Context.GetDistributionData(), 0, InRandomStream);
 		Particle.Location += InvMat.TransformVector(StartLoc);
 	}
 	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
@@ -298,31 +303,32 @@ void UParticleModuleLocationDirect::PostEditChangeProperty(FPropertyChangedEvent
 }
 #endif // WITH_EDITOR
 
-void UParticleModuleLocationDirect::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleLocationDirect::Spawn(const FSpawnContext& Context)
 {
 	SPAWN_INIT;
-
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	UParticleLODLevel* LODLevel	= Owner->SpriteTemplate->GetCurrentLODLevel(Owner);
 	check(LODLevel);
 	if (LODLevel->RequiredModule->bUseLocalSpace)
 	{
-		Particle.Location = Location.GetValue(Particle.RelativeTime, Owner->Component);
+		Particle.Location = Location.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 	}
 	else
 	{
-		FVector StartLoc	= Location.GetValue(Particle.RelativeTime, Owner->Component);
-		StartLoc = Owner->Component->GetComponentTransform().TransformPosition(StartLoc);
+		FVector StartLoc	= Location.GetValue(Particle.RelativeTime, Context.GetDistributionData());
+		StartLoc = Context.GetTransform().TransformPosition(StartLoc);
 		Particle.Location	= StartLoc;
 	}
 
 	PARTICLE_ELEMENT(FVector, LocOffset);
-	LocOffset	= LocationOffset.GetValue(Owner->EmitterTime, Owner->Component);
+	LocOffset	= LocationOffset.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 	Particle.Location += LocOffset;
 	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
 }
 
-void UParticleModuleLocationDirect::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleLocationDirect::Update(const FUpdateContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	const FTransform& OwnerTM = Owner->Component->GetAsyncComponentToWorld();
 	BEGIN_UPDATE_LOOP;
 	{
@@ -331,16 +337,16 @@ void UParticleModuleLocationDirect::Update(FParticleEmitterInstance* Owner, int3
 		check(LODLevel);
 		if (LODLevel->RequiredModule->bUseLocalSpace)
 		{
-			NewLoc = Location.GetValue(Particle.RelativeTime, Owner->Component);
+			NewLoc = Location.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 		}
 		else
 		{
-			FVector Loc			= Location.GetValue(Particle.RelativeTime, Owner->Component);
+			FVector Loc			= Location.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 			Loc = OwnerTM.TransformPosition(Loc);
 			NewLoc	= Loc;
 		}
 
-		FVector	Scale	= ScaleFactor.GetValue(Particle.RelativeTime, Owner->Component);
+		FVector	Scale	= ScaleFactor.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 
 		PARTICLE_ELEMENT(FVector, LocOffset);
 		NewLoc += LocOffset;
@@ -387,8 +393,10 @@ UParticleModuleLocationEmitter::UParticleModuleLocationEmitter(const FObjectInit
 	InheritSourceRotationScale = 1.0f;
 }
 
-void UParticleModuleLocationEmitter::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleLocationEmitter::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	// We need to look up the emitter instance...
 	// This may not need to be done every Spawn, but in the short term, it will to be safe.
 	// (In the editor, the source emitter may be deleted, etc...)
@@ -419,7 +427,7 @@ void UParticleModuleLocationEmitter::Spawn(FParticleEmitterInstance* Owner, int3
 	bool bSourceIsInLocalSpace = LocationEmitterInst->CurrentLODLevel->RequiredModule->bUseLocalSpace;
 	bool bInLocalSpace = Owner->CurrentLODLevel->RequiredModule->bUseLocalSpace;
 
-	FRandomStream& RandomStream = GetRandomStream(Owner);
+	FRandomStream& RandomStream = GetRandomStream(Context);
 
 	SPAWN_INIT;
 		{
@@ -549,8 +557,10 @@ UParticleModuleLocationEmitterDirect::UParticleModuleLocationEmitterDirect(const
 	EmitterName = ConstructorStatics.NAME_None;
 }
 
-void UParticleModuleLocationEmitterDirect::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleLocationEmitterDirect::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	// We need to look up the emitter instance...
 	// This may not need to be done every Spawn, but in the short term, it will to be safe.
 	// (In the editor, the source emitter may be deleted, etc...)
@@ -590,8 +600,10 @@ void UParticleModuleLocationEmitterDirect::Spawn(FParticleEmitterInstance* Owner
 		}
 } 
 
-void UParticleModuleLocationEmitterDirect::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleLocationEmitterDirect::Update(const FUpdateContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	// We need to look up the emitter instance...
 	// This may not need to be done every Spawn, but in the short term, it will to be safe.
 	// (In the editor, the source emitter may be deleted, etc...)
@@ -804,21 +816,22 @@ void UParticleModuleLocationPrimitiveTriangle::PostEditChangeProperty(FPropertyC
 }
 #endif // WITH_EDITOR
 
-void UParticleModuleLocationPrimitiveTriangle::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleLocationPrimitiveTriangle::Spawn(const FSpawnContext& Context)
 {
-	SpawnEx(Owner, Offset, SpawnTime, &GetRandomStream(Owner), ParticleBase);
+	SpawnEx(Context, &GetRandomStream(Context));
 }
 
-void UParticleModuleLocationPrimitiveTriangle::SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase)
+void UParticleModuleLocationPrimitiveTriangle::SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream)
 {
 	SPAWN_INIT;
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	UParticleLODLevel* LODLevel	= Owner->SpriteTemplate->GetCurrentLODLevel(Owner);
 	check(LODLevel);
 
-	FVector TriOffset = StartOffset.GetValue(Owner->EmitterTime, Owner->Component, 0, InRandomStream);
-	float TriHeight = Height.GetValue(Owner->EmitterTime, Owner->Component, InRandomStream);
-	float TriAngle = Angle.GetValue(Owner->EmitterTime, Owner->Component, InRandomStream);
-	float TriThickness = Thickness.GetValue(Owner->EmitterTime, Owner->Component, InRandomStream);
+	FVector TriOffset = StartOffset.GetValue(Owner->EmitterTime, Context.GetDistributionData(), 0, InRandomStream);
+	float TriHeight = Height.GetValue(Owner->EmitterTime, Context.GetDistributionData(), InRandomStream);
+	float TriAngle = Angle.GetValue(Owner->EmitterTime, Context.GetDistributionData(), InRandomStream);
+	float TriThickness = Thickness.GetValue(Owner->EmitterTime, Context.GetDistributionData(), InRandomStream);
 	float BaseLength = TriHeight * FMath::Tan(0.5f * TriAngle * UE_PI / 180.0f);
 
 	FVector Corners[3];
@@ -847,10 +860,11 @@ void UParticleModuleLocationPrimitiveTriangle::SpawnEx(FParticleEmitterInstance*
 	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
 }
 
-void UParticleModuleLocationPrimitiveTriangle::Render3DPreview(FParticleEmitterInstance* Owner, const FSceneView* View,FPrimitiveDrawInterface* PDI)
+void UParticleModuleLocationPrimitiveTriangle::Render3DPreview(const FPreviewContext& Context)
 {
 #if WITH_EDITOR
 	FMatrix LocalToWorld = FMatrix::Identity;
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	if (Owner != NULL)
 	{
 		LocalToWorld = Owner->EmitterToSimulation * Owner->SimulationToWorld;
@@ -875,7 +889,9 @@ void UParticleModuleLocationPrimitiveTriangle::Render3DPreview(FParticleEmitterI
 		}
 		FVector ThicknessDir(0.0f, 0.0f, 0.5f * TriThickness);
 		ThicknessDir = LocalToWorld.TransformVector(ThicknessDir);
-		
+
+		FPrimitiveDrawInterface* PDI = Context.PDI;
+
 		FVector CenterPos = Corners[0] / 3.0f + Corners[1] / 3.0f + Corners[2] / 3.0f;
 		DrawWireStar(PDI, CenterPos, 10.0f, ModuleEditorColor, SDPG_World);	
 
@@ -949,12 +965,12 @@ void UParticleModuleLocationPrimitiveCylinder::PostEditChangeProperty(FPropertyC
 }
 #endif // WITH_EDITOR
 
-void UParticleModuleLocationPrimitiveCylinder::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleLocationPrimitiveCylinder::Spawn(const FSpawnContext& Context)
 {
-	SpawnEx(Owner, Offset, SpawnTime, &GetRandomStream(Owner), ParticleBase);
+	SpawnEx(Context, &GetRandomStream(Context));
 }
 
-void UParticleModuleLocationPrimitiveCylinder::SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase)
+void UParticleModuleLocationPrimitiveCylinder::SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream)
 {
 	SPAWN_INIT;
 
@@ -978,12 +994,14 @@ void UParticleModuleLocationPrimitiveCylinder::SpawnEx(FParticleEmitterInstance*
 		break;
 	}
 
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	// Determine the start location for the sphere
-	FVector vStartLoc = StartLocation.GetValue(Owner->EmitterTime, Owner->Component, 0, InRandomStream);
+	FVector vStartLoc = StartLocation.GetValue(Owner->EmitterTime, Context.GetDistributionData(), 0, InRandomStream);
 
 	FVector vOffset(0.0f);
-	float	fStartRadius	= StartRadius.GetValue(Owner->EmitterTime, Owner->Component, InRandomStream);
-	float	fStartHeight	= StartHeight.GetValue(Owner->EmitterTime, Owner->Component, InRandomStream) / 2.0f;
+	float	fStartRadius	= StartRadius.GetValue(Owner->EmitterTime, Context.GetDistributionData(), InRandomStream);
+	float	fStartHeight	= StartHeight.GetValue(Owner->EmitterTime, Context.GetDistributionData(), InRandomStream) / 2.0f;
 
 
 	// Determine the unit direction
@@ -1078,7 +1096,7 @@ void UParticleModuleLocationPrimitiveCylinder::SpawnEx(FParticleEmitterInstance*
 		{
 			vVelocity[HeightIndex]	= 0.0f;
 		}
-		vVelocity	*= VelocityScale.GetValue(Owner->EmitterTime, Owner->Component, InRandomStream);
+		vVelocity	*= VelocityScale.GetValue(Owner->EmitterTime, Context.GetDistributionData(), InRandomStream);
 		vVelocity = Owner->EmitterToSimulation.TransformVector(vVelocity);
 
 		Particle.Velocity		+= (FVector3f)vVelocity;
@@ -1088,18 +1106,21 @@ void UParticleModuleLocationPrimitiveCylinder::SpawnEx(FParticleEmitterInstance*
 	ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
 }
 
-void UParticleModuleLocationPrimitiveCylinder::Render3DPreview(FParticleEmitterInstance* Owner, const FSceneView* View,FPrimitiveDrawInterface* PDI)
+void UParticleModuleLocationPrimitiveCylinder::Render3DPreview(const FPreviewContext& Context)
 {
 #if WITH_EDITOR
 	// Draw the location as a wire star
 	FVector Position = FVector::ZeroVector;
 	FVector OwnerScale = FVector(1.0f);
 	FMatrix LocalToWorld = FMatrix::Identity;
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	if (Owner != NULL)
 	{
 		LocalToWorld = Owner->EmitterToSimulation * Owner->SimulationToWorld;
 		OwnerScale = LocalToWorld.GetScaleVector();
 	}
+
+	FPrimitiveDrawInterface* PDI = Context.PDI;
 
 	Position = LocalToWorld.TransformPosition(Position);
 	DrawWireStar(PDI, Position, 10.0f, ModuleEditorColor, SDPG_World);
@@ -1127,7 +1148,7 @@ void UParticleModuleLocationPrimitiveCylinder::Render3DPreview(FParticleEmitterI
 			if (Owner != NULL)
 			{
 				//pkCurve->
-				Position = StartLocation.GetValue(0.0f, Owner->Component);
+				Position = StartLocation.GetValue(0.0f, Context.GetDistributionData());
 			}
 		}
 	}
@@ -1140,8 +1161,8 @@ void UParticleModuleLocationPrimitiveCylinder::Render3DPreview(FParticleEmitterI
 	float fStartHeight = 1.0f;
 	if(Owner && Owner->Component)
 	{
-		fStartRadius = StartRadius.GetValue(Owner->EmitterTime, Owner->Component);
-		fStartHeight = StartHeight.GetValue(Owner->EmitterTime, Owner->Component) / 2.0f;
+		fStartRadius = StartRadius.GetValue(Owner->EmitterTime, Context.GetDistributionData());
+		fStartHeight = StartHeight.GetValue(Owner->EmitterTime, Context.GetDistributionData()) / 2.0f;
 	}
 
 	FVector	TransformedAxis[3];
@@ -1238,17 +1259,18 @@ void UParticleModuleLocationPrimitiveSphere::PostEditChangeProperty(FPropertyCha
 }
 #endif // WITH_EDITOR
 
-void UParticleModuleLocationPrimitiveSphere::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleLocationPrimitiveSphere::Spawn(const FSpawnContext& Context)
 {
-	SpawnEx(Owner, Offset, SpawnTime, &GetRandomStream(Owner), ParticleBase);
+	SpawnEx(Context, &GetRandomStream(Context));
 }
 
-void UParticleModuleLocationPrimitiveSphere::SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase)
+void UParticleModuleLocationPrimitiveSphere::SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream)
 {
 	SPAWN_INIT;
+	FParticleEmitterInstance* Owner = &Context.Owner;
 
 	// Determine the start location for the sphere
-	FVector vStartLoc = StartLocation.GetValue(Owner->EmitterTime, Owner->Component, 0, InRandomStream);
+	FVector vStartLoc = StartLocation.GetValue(Owner->EmitterTime, Context.GetDistributionData(), 0, InRandomStream);
 
 	// Determine the unit direction
 	FVector vUnitDir;
@@ -1264,7 +1286,7 @@ void UParticleModuleLocationPrimitiveSphere::SpawnEx(FParticleEmitterInstance* O
 	}
 
 	// Determine the position
-	float	fStartRadius	= StartRadius.GetValue(Owner->EmitterTime, Owner->Component, InRandomStream);
+	float	fStartRadius	= StartRadius.GetValue(Owner->EmitterTime, Context.GetDistributionData(), InRandomStream);
 	FVector vStartRadius	= FVector(fStartRadius);
 	FVector vOffset			= vUnitDir * vStartRadius;
 
@@ -1305,7 +1327,7 @@ void UParticleModuleLocationPrimitiveSphere::SpawnEx(FParticleEmitterInstance* O
 
 	if (Velocity)
 	{
-		FVector vVelocity		 = (vOffset - vStartLoc) * VelocityScale.GetValue(Owner->EmitterTime, Owner->Component, InRandomStream);
+		FVector vVelocity		 = (vOffset - vStartLoc) * VelocityScale.GetValue(Owner->EmitterTime, Context.GetDistributionData(), InRandomStream);
 		vVelocity = Owner->EmitterToSimulation.TransformVector(vVelocity);
 		Particle.Velocity		+= (FVector3f)vVelocity;
 		Particle.BaseVelocity	+= (FVector3f)vVelocity;
@@ -1314,16 +1336,20 @@ void UParticleModuleLocationPrimitiveSphere::SpawnEx(FParticleEmitterInstance* O
 	ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
 }
 
-void UParticleModuleLocationPrimitiveSphere::Render3DPreview(FParticleEmitterInstance* Owner, const FSceneView* View,FPrimitiveDrawInterface* PDI)
+void UParticleModuleLocationPrimitiveSphere::Render3DPreview(const FPreviewContext& Context)
 {
 #if WITH_EDITOR
 	FVector Position(0.0f);
 
 	// Draw the location as a wire star
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	if ((Owner != NULL) && (Owner->Component != NULL))
 	{
 		Position = Owner->SimulationToWorld.TransformPosition(Owner->EmitterToSimulation.GetOrigin());
 	}
+
+	FPrimitiveDrawInterface* PDI = Context.PDI;
+
 	DrawWireStar(PDI, Position, 10.0f, ModuleEditorColor, SDPG_World);
 
 	if (StartLocation.Distribution)
@@ -1349,7 +1375,7 @@ void UParticleModuleLocationPrimitiveSphere::Render3DPreview(FParticleEmitterIns
 			if (Owner != NULL)
 			{
 				//pkCurve->
-				Position = StartLocation.GetValue(0.0f, Owner->Component);
+				Position = StartLocation.GetValue(0.0f, Context.GetDistributionData());
 			}
 		}
 	}
@@ -1369,7 +1395,7 @@ void UParticleModuleLocationPrimitiveSphere::Render3DPreview(FParticleEmitterIns
 
 	if ((Owner != NULL) && (Owner->Component != NULL))
 	{
-		fRadius = StartRadius.GetValue(Owner->EmitterTime, Owner->Component);
+		fRadius = StartRadius.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 		vAxis[0]	= Owner->SimulationToWorld.TransformVector(Owner->EmitterToSimulation.GetScaledAxis( EAxis::X ));
 		vAxis[1]	= Owner->SimulationToWorld.TransformVector(Owner->EmitterToSimulation.GetScaledAxis( EAxis::Y ));
 		vAxis[2]	= Owner->SimulationToWorld.TransformVector(Owner->EmitterToSimulation.GetScaledAxis( EAxis::Z ));
@@ -1548,8 +1574,10 @@ void UParticleModuleLocationBoneSocket::PostLoad()
 	SetSourceIndexMode();
 }
 
-void UParticleModuleLocationBoneSocket::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleLocationBoneSocket::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	FModuleLocationBoneSocketInstancePayload* InstancePayload = 
 		(FModuleLocationBoneSocketInstancePayload*)(Owner->GetModuleInstanceData(this));
 	if (InstancePayload == NULL)
@@ -1557,10 +1585,10 @@ void UParticleModuleLocationBoneSocket::Spawn(FParticleEmitterInstance* Owner, i
 		return;
 	}
 
-	FRandomStream& RandomStream = GetRandomStream(Owner);
+	FRandomStream& RandomStream = GetRandomStream(Context);
 
 	// Setup the source skeletal mesh component...
-	GetSkeletalMeshComponentSource(Owner, InstancePayload);
+	GetSkeletalMeshComponentSource(Context, InstancePayload);
 
 	// Early out if source component is still invalid 
 	if (!InstancePayload->SourceComponent.IsValid())
@@ -1584,7 +1612,7 @@ void UParticleModuleLocationBoneSocket::Spawn(FParticleEmitterInstance* Owner, i
 	{
 		SPAWN_INIT
 		{
-			FModuleLocationBoneSocketParticlePayload* ParticlePayload = (FModuleLocationBoneSocketParticlePayload*)((uint8*)&Particle + Offset);
+			FModuleLocationBoneSocketParticlePayload* ParticlePayload = (FModuleLocationBoneSocketParticlePayload*)((uint8*)&Particle + Context.Offset);
 			ParticlePayload->SourceIndex = SourceIndex;
 			Particle.Location = SourceLocation;
 			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
@@ -1600,7 +1628,7 @@ void UParticleModuleLocationBoneSocket::Spawn(FParticleEmitterInstance* Owner, i
 				PayloadData->Rotation = (FVector3f)RotationQuat.Euler();
 				if (Owner->CurrentLODLevel->RequiredModule->bUseLocalSpace == true)
 				{
-					PayloadData->Rotation = (FVector3f)Owner->Component->GetComponentTransform().InverseTransformVectorNoScale((FVector)PayloadData->Rotation);
+					PayloadData->Rotation = (FVector3f)Context.GetTransform().InverseTransformVectorNoScale((FVector)PayloadData->Rotation);
 				}
 			}
 		}
@@ -1633,8 +1661,9 @@ void UParticleModuleLocationBoneSocket::UpdatePrevBoneLocationsAndVelocities(FMo
 	}
 }
 
-void UParticleModuleLocationBoneSocket::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleLocationBoneSocket::Update(const FUpdateContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	FModuleLocationBoneSocketInstancePayload* InstancePayload = 
 		(FModuleLocationBoneSocketInstancePayload*)(Owner->GetModuleInstanceData(this));
 	if (!InstancePayload->SourceComponent.IsValid())
@@ -1645,7 +1674,7 @@ void UParticleModuleLocationBoneSocket::Update(FParticleEmitterInstance* Owner, 
 	USkeletalMeshComponent* SourceComponent = InstancePayload->SourceComponent.Get();
 	if (InheritingBoneVelocity())
 	{
-		UpdatePrevBoneLocationsAndVelocities(InstancePayload, SourceComponent, DeltaTime);
+		UpdatePrevBoneLocationsAndVelocities(InstancePayload, SourceComponent, Context.DeltaTime);
 	}
 
 	if (bUpdatePositionEachFrame == false)
@@ -1689,9 +1718,10 @@ void UParticleModuleLocationBoneSocket::Update(FParticleEmitterInstance* Owner, 
 	END_UPDATE_LOOP;
 }
 
-void UParticleModuleLocationBoneSocket::FinalUpdate(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleLocationBoneSocket::FinalUpdate(const FUpdateContext& Context)
 {
-	Super::FinalUpdate(Owner, Offset, DeltaTime);
+	Super::FinalUpdate(Context);
+	FParticleEmitterInstance* Owner = &Context.Owner;
 
 	FModuleLocationBoneSocketInstancePayload* InstancePayload = 
 		(FModuleLocationBoneSocketInstancePayload*)(Owner->GetModuleInstanceData(this));
@@ -1743,7 +1773,7 @@ void UParticleModuleLocationBoneSocket::FinalUpdate(FParticleEmitterInstance* Ow
 	}
 
 	//Select a new set of bones to spawn from next frame.
-	RegeneratePreSelectedIndices(InstancePayload, SourceComponent, GetRandomStream(Owner));
+	RegeneratePreSelectedIndices(InstancePayload, SourceComponent, GetRandomStream(Context));
 }
 
 uint32 UParticleModuleLocationBoneSocket::RequiredBytes(UParticleModuleTypeDataBase* TypeData)
@@ -1937,8 +1967,9 @@ int32 UParticleModuleLocationBoneSocket::GetMaxSourceIndex(FModuleLocationBoneSo
 	return 0;
 }
 
-void UParticleModuleLocationBoneSocket::GetSkeletalMeshComponentSource(FParticleEmitterInstance* Owner, FModuleLocationBoneSocketInstancePayload* InstancePayload)
+void UParticleModuleLocationBoneSocket::GetSkeletalMeshComponentSource(const FContext& Context, FModuleLocationBoneSocketInstancePayload* InstancePayload)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	if (Owner == NULL)
 	{
 		InstancePayload->SourceComponent = nullptr;
@@ -1992,7 +2023,7 @@ void UParticleModuleLocationBoneSocket::GetSkeletalMeshComponentSource(FParticle
 		if (NewSkelComp)
 		{
 			InstancePayload->SourceComponent = NewSkelComp;
-			RegeneratePreSelectedIndices(InstancePayload, NewSkelComp, GetRandomStream(Owner));
+			RegeneratePreSelectedIndices(InstancePayload, NewSkelComp, GetRandomStream(Context));
 		}
 	}
 }
@@ -2238,8 +2269,9 @@ void UParticleModuleLocationSkelVertSurface::PostEditChangeProperty(FPropertyCha
 }
 #endif // WITH_EDITOR
 
-void UParticleModuleLocationSkelVertSurface::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleLocationSkelVertSurface::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	SCOPE_CYCLE_COUNTER(STAT_ParticleSkelMeshSurfTime);
 	FModuleLocationVertSurfaceInstancePayload* InstancePayload = 
 		(FModuleLocationVertSurfaceInstancePayload*)(Owner->GetModuleInstanceData(this));
@@ -2248,9 +2280,9 @@ void UParticleModuleLocationSkelVertSurface::Spawn(FParticleEmitterInstance* Own
 		return;
 	}
 
-	FRandomStream& RandomStream = GetRandomStream(Owner);
+	FRandomStream& RandomStream = GetRandomStream(Context);
 	
-	GetSkeletalMeshComponentSource(Owner, InstancePayload);
+	GetSkeletalMeshComponentSource(Context, InstancePayload);
 
 	if (!InstancePayload->MeshIsValid())
 	{
@@ -2341,11 +2373,11 @@ void UParticleModuleLocationSkelVertSurface::Spawn(FParticleEmitterInstance* Own
 	FQuat SourceRotation;
 	const int32 MeshRotationOffset = Owner->GetMeshRotationOffset();
 	const bool bMeshRotationActive = MeshRotationOffset > 0 && Owner->IsMeshRotationActive();
-	if (GetParticleLocation(Owner, InstancePayload, SourceComponent, SourceIndex, SourceLocation, SourceRotation, true) == true)
+	if (GetParticleLocation(Context, InstancePayload, SourceComponent, SourceIndex, SourceLocation, SourceRotation, true) == true)
 	{
 		SPAWN_INIT
 		{
-			FModuleLocationVertSurfaceParticlePayload* ParticlePayload = (FModuleLocationVertSurfaceParticlePayload*)((uint8*)&Particle + Offset);
+			FModuleLocationVertSurfaceParticlePayload* ParticlePayload = (FModuleLocationVertSurfaceParticlePayload*)((uint8*)&Particle + Context.Offset);
 			ParticlePayload->SourceIndex = SourceIndex;
 			Particle.Location = SourceLocation;
 			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
@@ -2437,7 +2469,7 @@ void UParticleModuleLocationSkelVertSurface::Spawn(FParticleEmitterInstance* Own
 				FVector Rot = SourceRotation.Euler();
 				if (Owner->CurrentLODLevel->RequiredModule->bUseLocalSpace == true)
 				{
-					Rot = Owner->Component->GetComponentTransform().InverseTransformVectorNoScale(Rot);
+					Rot = Context.GetTransform().InverseTransformVectorNoScale(Rot);
 				}
 				PayloadData->Rotation = (FVector3f)Rot;
 				PayloadData->InitRotation = (FVector3f)Rot;
@@ -2453,14 +2485,15 @@ void UParticleModuleLocationSkelVertSurface::Spawn(FParticleEmitterInstance* Own
 	}
 }
 
-void UParticleModuleLocationSkelVertSurface::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleLocationSkelVertSurface::Update(const FUpdateContext& Context)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ParticleSkelMeshSurfTime);
 	
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	FModuleLocationVertSurfaceInstancePayload* InstancePayload = 
 		(FModuleLocationVertSurfaceInstancePayload*)(Owner->GetModuleInstanceData(this));
 
-	GetSkeletalMeshComponentSource(Owner, InstancePayload);
+	GetSkeletalMeshComponentSource(Context, InstancePayload);
 
 	if (!InstancePayload->MeshIsValid())
 	{
@@ -2471,7 +2504,7 @@ void UParticleModuleLocationSkelVertSurface::Update(FParticleEmitterInstance* Ow
 
 	if(bInheritBoneVelocity)
 	{
-		const float InvDeltaTime = (DeltaTime > 0.0f) ? 1.0f / DeltaTime : 0.0f;
+		const float InvDeltaTime = (Context.DeltaTime > 0.0f) ? 1.0f / Context.DeltaTime : 0.0f;
 
 		// Calculate velocities to be used when spawning particles later this frame
 		for(int32 ValidBoneIndex = 0; ValidBoneIndex < InstancePayload->NumValidAssociatedBoneIndices; ++ValidBoneIndex)
@@ -2503,12 +2536,12 @@ void UParticleModuleLocationSkelVertSurface::Update(FParticleEmitterInstance* Ow
 	const bool bMeshRotationActive = MeshRotationOffset > 0 && Owner->IsMeshRotationActive();
 	const FTransform& OwnerTM = Owner->Component->GetAsyncComponentToWorld();
 
-	FRandomStream& RandomStream = GetRandomStream(Owner);
+	FRandomStream& RandomStream = GetRandomStream(Context);
 
 	BEGIN_UPDATE_LOOP;
 	{
 		FModuleLocationVertSurfaceParticlePayload* ParticlePayload = (FModuleLocationVertSurfaceParticlePayload*)((uint8*)&Particle + Offset);
-		if (GetParticleLocation(Owner, InstancePayload, SourceComponent, ParticlePayload->SourceIndex, SourceLocation, SourceRotation) == true)
+		if (GetParticleLocation(Context, InstancePayload, SourceComponent, ParticlePayload->SourceIndex, SourceLocation, SourceRotation) == true)
 		{
 			Particle.Location = SourceLocation;
 			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
@@ -2534,10 +2567,11 @@ void UParticleModuleLocationSkelVertSurface::Update(FParticleEmitterInstance* Ow
 	END_UPDATE_LOOP;
 }
 
-void UParticleModuleLocationSkelVertSurface::FinalUpdate(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleLocationSkelVertSurface::FinalUpdate(const FUpdateContext& Context)
 {
-	Super::FinalUpdate(Owner, Offset, DeltaTime);
+	Super::FinalUpdate(Context);
 
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	FModuleLocationVertSurfaceInstancePayload* InstancePayload = 
 		(FModuleLocationVertSurfaceInstancePayload*)(Owner->GetModuleInstanceData(this));
 	if (!InstancePayload->MeshIsValid())
@@ -2708,8 +2742,9 @@ bool UParticleModuleLocationSkelVertSurface::IsValidForLODLevel(UParticleLODLeve
 
 #endif
 
-void UParticleModuleLocationSkelVertSurface::GetSkeletalMeshComponentSource(FParticleEmitterInstance* Owner, FModuleLocationVertSurfaceInstancePayload* InstancePayload)
+void UParticleModuleLocationSkelVertSurface::GetSkeletalMeshComponentSource(const FContext& Context, FModuleLocationVertSurfaceInstancePayload* InstancePayload)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	if (Owner == NULL)
 	{
 		return;
@@ -2804,7 +2839,7 @@ void UParticleModuleLocationSkelVertSurface::GetSkeletalMeshComponentSource(FPar
 }
 
 
-bool UParticleModuleLocationSkelVertSurface::GetParticleLocation(FParticleEmitterInstance* Owner, FModuleLocationVertSurfaceInstancePayload* InstPayload,
+bool UParticleModuleLocationSkelVertSurface::GetParticleLocation(const FContext& Context, FModuleLocationVertSurfaceInstancePayload* InstPayload,
 	USkeletalMeshComponent* InSkelMeshComponent, int32 InPrimaryVertexIndex, 
 	FVector& OutPosition, FQuat& OutRotation, bool bSpawning /* = false*/)
 {
@@ -2886,9 +2921,9 @@ bool UParticleModuleLocationSkelVertSurface::GetParticleLocation(FParticleEmitte
 		}
 	}
 
-	if (Owner->CurrentLODLevel->RequiredModule->bUseLocalSpace == true)
+	if (Context.Owner.CurrentLODLevel->RequiredModule->bUseLocalSpace == true)
 	{
-		OutPosition = Owner->Component->GetComponentTransform().InverseTransformPosition(OutPosition);
+		OutPosition = Context.GetTransform().InverseTransformPosition(OutPosition);
 	}
 
 	OutPosition += UniversalOffset;

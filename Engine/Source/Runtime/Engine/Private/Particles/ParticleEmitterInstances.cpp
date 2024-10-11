@@ -1077,7 +1077,7 @@ void FParticleEmitterInstance::Tick_ModuleUpdate(float DeltaTime, UParticleLODLe
 		UParticleModule* CurrentModule = InCurrentLODLevel->UpdateModules[ModuleIndex];
 		if (CurrentModule && CurrentModule->bEnabled && CurrentModule->bUpdateModule)
 		{
-			CurrentModule->Update(this, GetModuleDataOffset(HighestLODLevel->UpdateModules[ModuleIndex]), DeltaTime);
+			CurrentModule->Update({ *this, (int32)GetModuleDataOffset(HighestLODLevel->UpdateModules[ModuleIndex]), DeltaTime });
 		}
 	}
 }
@@ -1093,7 +1093,7 @@ void FParticleEmitterInstance::Tick_ModulePostUpdate(float DeltaTime, UParticleL
 	// Handle the TypeData module
 	if (InCurrentLODLevel->TypeDataModule)
 	{
-		InCurrentLODLevel->TypeDataModule->Update(this, TypeDataOffset, DeltaTime);
+		InCurrentLODLevel->TypeDataModule->Update({ *this, TypeDataOffset, DeltaTime });
 	}
 }
 
@@ -1112,14 +1112,14 @@ void FParticleEmitterInstance::Tick_ModuleFinalUpdate(float DeltaTime, UParticle
 		UParticleModule* CurrentModule = InCurrentLODLevel->UpdateModules[ModuleIndex];
 		if (CurrentModule && CurrentModule->bEnabled && CurrentModule->bFinalUpdateModule)
 		{
-			CurrentModule->FinalUpdate(this, GetModuleDataOffset(HighestLODLevel->UpdateModules[ModuleIndex]), DeltaTime);
+			CurrentModule->FinalUpdate({ *this, (int32)GetModuleDataOffset(HighestLODLevel->UpdateModules[ModuleIndex]), DeltaTime });
 		}
 	}
 
 
 	if (InCurrentLODLevel->TypeDataModule && InCurrentLODLevel->TypeDataModule->bEnabled && InCurrentLODLevel->TypeDataModule->bFinalUpdateModule)
 	{
-		InCurrentLODLevel->TypeDataModule->FinalUpdate(this, GetModuleDataOffset(HighestLODLevel->TypeDataModule), DeltaTime);
+		InCurrentLODLevel->TypeDataModule->FinalUpdate({ *this, (int32)GetModuleDataOffset(HighestLODLevel->TypeDataModule), DeltaTime });
 	}
 }
 
@@ -1640,7 +1640,7 @@ float FParticleEmitterInstance::GetCurrentBurstRateOffset(float& DeltaTime, int3
 	UParticleLODLevel* LODLevel	= GetCurrentLODLevelChecked();
 	if (LODLevel->SpawnModule->BurstList.Num() > 0)
 	{
-		FRandomStream& RandomStream = LODLevel->SpawnModule->GetRandomStream(this);
+		FRandomStream& RandomStream = LODLevel->SpawnModule->GetRandomStream({*this});
 
 		// For each burst in the list
 		for (int32 BurstIdx = 0; BurstIdx < LODLevel->SpawnModule->BurstList.Num(); BurstIdx++)
@@ -2010,7 +2010,7 @@ float FParticleEmitterInstance::Spawn(float DeltaTime)
 				// Update the spawn rate
 				int32 Number = 0;
 				float Rate = 0.0f;
-				if (SpawnModule->GetSpawnAmount(this, Offset, OldLeftover, DeltaTime, Number, Rate) == false)
+				if (SpawnModule->GetSpawnAmount({*this}, Offset, OldLeftover, DeltaTime, Number, Rate) == false)
 				{
 					bProcessSpawnRate = false;
 				}
@@ -2242,7 +2242,7 @@ void FParticleEmitterInstance::SpawnParticles( int32 Count, float StartTime, flo
 				if (SpawnModule->bEnabled)
 				{
 					UParticleModule* OffsetModule = HighestLODLevel->SpawnModules[ModuleIndex];
-					SpawnModule->Spawn(this, GetModuleDataOffset(OffsetModule), SpawnTime, Particle);
+					SpawnModule->Spawn({ *this, (int32)GetModuleDataOffset(OffsetModule), SpawnTime, Particle });
 
 					ensureMsgf(!Particle->Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Component ? *GetNameSafe(Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Component));
 				}
@@ -2668,7 +2668,7 @@ void FParticleEmitterInstance::SetupEmitterDuration()
 		UParticleLODLevel* TempLOD = SpriteTemplate->LODLevels[LODIndex];
 		UParticleModuleRequired* RequiredModule = TempLOD->RequiredModule;
 
-		FRandomStream& RandomStream = RequiredModule->GetRandomStream(this);
+		FRandomStream& RandomStream = RequiredModule->GetRandomStream({*this});
 
 		CurrentDelay = RequiredModule->EmitterDelay + Component->EmitterDelay;
 		if (RequiredModule->bEmitterDelayUseRange)

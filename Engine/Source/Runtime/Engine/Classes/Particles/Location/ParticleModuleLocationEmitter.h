@@ -66,7 +66,7 @@ class UParticleModuleLocationEmitter : public UParticleModuleLocationBase
 
 
 	//~ Begin UParticleModule Interface
-	ENGINE_API virtual void	Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
+	ENGINE_API virtual void	Spawn(const FSpawnContext& Context) override;
 	ENGINE_API virtual uint32	RequiredBytesPerInstance() override;
 	//~ End UParticleModule Interface
 };

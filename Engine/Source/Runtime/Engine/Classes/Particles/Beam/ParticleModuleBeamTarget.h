@@ -80,8 +80,8 @@ class UParticleModuleBeamTarget : public UParticleModuleBeamBase
 	//End UObject Interface
 
 	//Begin UParticleModule Interface
-	virtual void Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
-	virtual void Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
+	virtual void Spawn(const FSpawnContext& Context) override;
+	virtual void Update(const FUpdateContext& Context) override;
 	virtual void AutoPopulateInstanceProperties(UParticleSystemComponent* PSysComp) override;
 	virtual void GetParticleSysParamsUtilized(TArray<FString>& ParticleSysParamList) override;
 	//End UParticleModule Interface

@@ -173,8 +173,8 @@ class UParticleModuleCollision : public UParticleModuleCollisionBase
 	//End UObject Interface
 
 	//Begin UParticleModule Interface
-	virtual void Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
-	virtual void Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
+	virtual void Spawn(const FSpawnContext& Context) override;
+	virtual void Update(const FUpdateContext& Context) override;
 	virtual uint32 RequiredBytes(UParticleModuleTypeDataBase* TypeData) override;
 	virtual uint32 RequiredBytesPerInstance() override;
 	virtual uint32 PrepPerInstanceBlock(FParticleEmitterInstance* Owner, void* InstData) override;

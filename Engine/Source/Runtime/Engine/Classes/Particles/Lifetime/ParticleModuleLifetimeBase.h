@@ -31,7 +31,7 @@ class UParticleModuleLifetimeBase : public UParticleModule
 	 *
 	 *	@return	float		The Lifetime value
 	 */
-	virtual float	GetLifetimeValue(FParticleEmitterInstance* Owner, float InTime, UObject* Data = NULL)
+	virtual float	GetLifetimeValue(const FContext& Context, float InTime, UObject* Data = NULL)
 		PURE_VIRTUAL(UParticleModuleLifetimeBase::GetLifetimeValue,return 0.0f;);
 };
 

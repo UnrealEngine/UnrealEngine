@@ -165,9 +165,9 @@ class UParticleModuleLocationSkelVertSurface : public UParticleModuleLocationBas
 	//~ End UObject Interface
 
 	//Begin UParticleModule Interface
-	ENGINE_API virtual void Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
-	ENGINE_API virtual void Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
-	ENGINE_API virtual void FinalUpdate(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
+	ENGINE_API virtual void Spawn(const FSpawnContext& Context) override;
+	ENGINE_API virtual void Update(const FUpdateContext& Context) override;
+	ENGINE_API virtual void FinalUpdate(const FUpdateContext& Context) override;
 	ENGINE_API virtual uint32	PrepPerInstanceBlock(FParticleEmitterInstance* Owner, void* InstData) override;
 	ENGINE_API virtual uint32	RequiredBytes(UParticleModuleTypeDataBase* TypeData) override;
 	ENGINE_API virtual uint32	RequiredBytesPerInstance() override;
@@ -192,7 +192,7 @@ class UParticleModuleLocationSkelVertSurface : public UParticleModuleLocationBas
 	 *	@param	Owner						The payload data that is being setup.
 	 *
 	 */
-	ENGINE_API void GetSkeletalMeshComponentSource(FParticleEmitterInstance* Owner, FModuleLocationVertSurfaceInstancePayload* InstancePayload);
+	ENGINE_API void GetSkeletalMeshComponentSource(const FContext& Context, FModuleLocationVertSurfaceInstancePayload* InstancePayload);
 
 	/**
 	 *	Retrieve the position for the given socket index.
@@ -206,7 +206,7 @@ class UParticleModuleLocationSkelVertSurface : public UParticleModuleLocationBas
 	 *	
 	 *	@return	bool					true if successful, false if not
 	 */
-	ENGINE_API bool GetParticleLocation(FParticleEmitterInstance* Owner, FModuleLocationVertSurfaceInstancePayload* InstPayload, USkeletalMeshComponent* InSkelMeshComponent, int32 InPrimaryVertexIndex, FVector& OutPosition, FQuat& OutRotation, bool bSpawning = false);
+	ENGINE_API bool GetParticleLocation(const FContext& Context, FModuleLocationVertSurfaceInstancePayload* InstPayload, USkeletalMeshComponent* InSkelMeshComponent, int32 InPrimaryVertexIndex, FVector& OutPosition, FQuat& OutRotation, bool bSpawning = false);
 
 	/**
 	 *  Check to see if the vert is influenced by a bone on our approved list.

@@ -39,8 +39,8 @@ class UParticleModuleMeshRotationRateOverLife : public UParticleModuleRotationRa
 	//End UObject Interface
 
 	//~ Begin UParticleModule Interface
-	virtual void Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
-	virtual void Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
+	virtual void Spawn(const FSpawnContext& Context) override;
+	virtual void Update(const FUpdateContext& Context) override;
 	virtual void SetToSensibleDefaults(UParticleEmitter* Owner) override;
 	virtual bool TouchesMeshRotation() const override { return true; }
 	//~ End UParticleModule Interface

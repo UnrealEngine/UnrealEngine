@@ -31,7 +31,7 @@ class UParticleModuleSourceMovement : public UParticleModuleLocationBase
 	//End UObject Interface
 
 	//Begin UParticleModule Interface
-	ENGINE_API virtual void FinalUpdate(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
+	ENGINE_API virtual void FinalUpdate(const FUpdateContext& Context) override;
 	ENGINE_API virtual bool CanTickInAnyThread() override;
 	//End UParticleModule Interface
 

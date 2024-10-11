@@ -29,7 +29,7 @@ class UParticleModuleLifetime_Seeded : public UParticleModuleLifetime
 	//End UParticleModule Interface
 
 	//~ Begin UParticleModuleLifetimeBase Interface
-	virtual float	GetLifetimeValue(FParticleEmitterInstance* Owner, float InTime, UObject* Data = NULL) override;
+	virtual float	GetLifetimeValue(const FContext& Context, float InTime, UObject* Data = NULL) override;
 	//~ End UParticleModuleLifetimeBase Interface
 };
 

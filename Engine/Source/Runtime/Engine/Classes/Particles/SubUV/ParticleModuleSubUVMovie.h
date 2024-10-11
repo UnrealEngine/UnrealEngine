@@ -50,14 +50,14 @@ class UParticleModuleSubUVMovie : public UParticleModuleSubUV
 	//End UObject Interface
 
 	//~ Begin UParticleModule Interface
-	virtual void Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
+	virtual void Spawn(const FSpawnContext& Context) override;
 	virtual uint32 RequiredBytes(UParticleModuleTypeDataBase* TypeData) override;
 	virtual void SetToSensibleDefaults(UParticleEmitter* Owner) override;
 	virtual void GetCurveObjects(TArray<FParticleCurvePair>& OutCurves) override;
 	//~ End UParticleModule Interface
 	
 	//~ Begin UParticleModuleSubUV Interface
-	virtual float DetermineImageIndex(FParticleEmitterInstance* Owner, int32 Offset, FBaseParticle* Particle, 
+	virtual float DetermineImageIndex(const FContext& Context, int32 Offset, FBaseParticle* Particle, 
 		EParticleSubUVInterpMethod InterpMethod, FFullSubUVPayload& SubUVPayload, float DeltaTime) override;
 	//~ End UParticleModuleSubUV Interface
 	

@@ -43,8 +43,8 @@ class UParticleModuleAttractorLine : public UParticleModuleAttractorBase
 	//End UObject Interface
 
 	//Begin UParticleModule Interface
-	virtual void Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
-	virtual void Render3DPreview(FParticleEmitterInstance* Owner, const FSceneView* View,FPrimitiveDrawInterface* PDI) override;
+	virtual void Update(const FUpdateContext& Context) override;
+	virtual void Render3DPreview(const FPreviewContext& Context) override;
 	//End UParticleModule Interface
 };
 

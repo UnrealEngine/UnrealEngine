@@ -47,7 +47,7 @@ class UParticleModuleColor : public UParticleModuleColorBase
 
 	//Begin UParticleModule Interface
 	ENGINE_API virtual	bool AddModuleCurvesToEditor(UInterpCurveEdSetup* EdSetup, TArray<const FCurveEdEntry*>& OutCurveEntries) override;
-	ENGINE_API virtual void Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
+	ENGINE_API virtual void Spawn(const FSpawnContext& Context) override;
 	ENGINE_API virtual void CompileModule( struct FParticleEmitterBuildInfo& EmitterInfo ) override;
 	ENGINE_API virtual void SetToSensibleDefaults(UParticleEmitter* Owner) override;
 	//End UParticleModule Interface
@@ -60,7 +60,7 @@ class UParticleModuleColor : public UParticleModuleColorBase
 	 *	@param	SpawnTime			The time of the spawn
 	 *	@param	InRandomStream		The random stream to use for retrieving random values
 	 */
-	ENGINE_API void SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase);
+	ENGINE_API void SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream);
 
 };
 

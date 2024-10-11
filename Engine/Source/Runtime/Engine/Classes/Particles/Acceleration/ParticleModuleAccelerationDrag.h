@@ -40,7 +40,7 @@ class UParticleModuleAccelerationDrag : public UParticleModuleAccelerationBase
 
 	//Begin UParticleModule Interface
 	virtual void CompileModule( struct FParticleEmitterBuildInfo& EmitterInfo ) override;
-	virtual void Update( FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime ) override;
+	virtual void Update(const FUpdateContext& Context) override;
 	//End UParticleModule Interface
 
 	virtual void PostLoad() override;

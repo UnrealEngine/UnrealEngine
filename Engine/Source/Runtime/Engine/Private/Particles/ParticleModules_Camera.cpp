@@ -69,8 +69,10 @@ bool UParticleModuleCameraOffset::CanTickInAnyThread()
 }
 
 
-void UParticleModuleCameraOffset::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleCameraOffset::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	check(Owner && Owner->Component)
 	float ScaleFactor = 1.0f;
 
@@ -84,9 +86,9 @@ void UParticleModuleCameraOffset::Spawn(FParticleEmitterInstance* Owner, int32 O
 	}
 	SPAWN_INIT;
 	{
-		CurrentOffset = Owner ? ((Owner->CameraPayloadOffset != 0) ? Owner->CameraPayloadOffset : Offset) : Offset;
+		CurrentOffset = Owner ? ((Owner->CameraPayloadOffset != 0) ? Owner->CameraPayloadOffset : Context.Offset) : Context.Offset;
 		PARTICLE_ELEMENT(FCameraOffsetParticlePayload, CameraPayload);
-		float CameraOffsetValue = CameraOffset.GetValue(Particle.RelativeTime, Owner->Component) * ScaleFactor;
+		float CameraOffsetValue = CameraOffset.GetValue(Particle.RelativeTime, Context.GetDistributionData()) * ScaleFactor;
 		if (UpdateMethod == EPCOUM_DirectSet)
 		{
 			CameraPayload.BaseOffset = CameraOffsetValue;
@@ -103,15 +105,16 @@ void UParticleModuleCameraOffset::Spawn(FParticleEmitterInstance* Owner, int32 O
 	}
 }
 
-void UParticleModuleCameraOffset::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleCameraOffset::Update(const FUpdateContext& Context)
 {
 	if (bSpawnTimeOnly == false)
 	{
+		FParticleEmitterInstance* Owner = &Context.Owner;																	\
 		BEGIN_UPDATE_LOOP;
 		{
 			CurrentOffset = Owner ? ((Owner->CameraPayloadOffset != 0) ? Owner->CameraPayloadOffset : Offset) : Offset;
 			PARTICLE_ELEMENT(FCameraOffsetParticlePayload, CameraPayload);
-			float CameraOffsetValue = CameraOffset.GetValue(Particle.RelativeTime, Owner->Component);
+			float CameraOffsetValue = CameraOffset.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 			if (UpdateMethod == EPCOUM_Additive)
 			{
 				CameraPayload.Offset += CameraOffsetValue;

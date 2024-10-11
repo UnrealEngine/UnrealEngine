@@ -109,8 +109,10 @@ void UParticleModuleOrbit::PostEditChangeProperty(FPropertyChangedEvent& Propert
 }
 #endif // WITH_EDITOR
 
-void UParticleModuleOrbit::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleOrbit::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	SPAWN_INIT;
 	{
 		PARTICLE_ELEMENT(FOrbitChainModuleInstancePayload, OrbitPayload);
@@ -121,11 +123,11 @@ void UParticleModuleOrbit::Spawn(FParticleEmitterInstance* Owner, int32 Offset, 
 			FVector LocalOffset;
 			if (OffsetOptions.bUseEmitterTime == false)
 			{
-				LocalOffset = OffsetAmount.GetValue(Particle.RelativeTime, Owner->Component);
+				LocalOffset = OffsetAmount.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 			}
 			else
 			{
-				LocalOffset = OffsetAmount.GetValue(Owner->EmitterTime, Owner->Component);
+				LocalOffset = OffsetAmount.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 			}
 			OrbitPayload.BaseOffset += (FVector3f)LocalOffset;
 			OrbitPayload.PreviousOffset = OrbitPayload.Offset;
@@ -138,11 +140,11 @@ void UParticleModuleOrbit::Spawn(FParticleEmitterInstance* Owner, int32 Offset, 
 			FVector LocalRotation;
 			if (RotationOptions.bUseEmitterTime == false)
 			{
-				LocalRotation = RotationAmount.GetValue(Particle.RelativeTime, Owner->Component);
+				LocalRotation = RotationAmount.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 			}
 			else
 			{
-				LocalRotation = RotationAmount.GetValue(Owner->EmitterTime, Owner->Component);
+				LocalRotation = RotationAmount.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 			}
 			OrbitPayload.Rotation += (FVector3f)LocalRotation;
 		}
@@ -153,11 +155,11 @@ void UParticleModuleOrbit::Spawn(FParticleEmitterInstance* Owner, int32 Offset, 
 			FVector LocalRotationRate;
 			if (RotationRateOptions.bUseEmitterTime == false)
 			{
-				LocalRotationRate = RotationRateAmount.GetValue(Particle.RelativeTime, Owner->Component);
+				LocalRotationRate = RotationRateAmount.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 			}
 			else
 			{
-				LocalRotationRate = RotationRateAmount.GetValue(Owner->EmitterTime, Owner->Component);
+				LocalRotationRate = RotationRateAmount.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 			}
 			OrbitPayload.BaseRotationRate += (FVector3f)LocalRotationRate;
 			OrbitPayload.RotationRate += (FVector3f)LocalRotationRate;
@@ -165,8 +167,9 @@ void UParticleModuleOrbit::Spawn(FParticleEmitterInstance* Owner, int32 Offset, 
 	}
 }
 
-void UParticleModuleOrbit::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleOrbit::Update(const FUpdateContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	BEGIN_UPDATE_LOOP;
 	{
 		PARTICLE_ELEMENT(FOrbitChainModuleInstancePayload, OrbitPayload);
@@ -177,11 +180,11 @@ void UParticleModuleOrbit::Update(FParticleEmitterInstance* Owner, int32 Offset,
 			FVector LocalOffset;
 			if (OffsetOptions.bUseEmitterTime == false)
 			{
-				LocalOffset = OffsetAmount.GetValue(Particle.RelativeTime, Owner->Component);
+				LocalOffset = OffsetAmount.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 			}
 			else
 			{
-				LocalOffset = OffsetAmount.GetValue(Owner->EmitterTime, Owner->Component);
+				LocalOffset = OffsetAmount.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 			}
 
 			//@todo. Do we need to update the base offset here???
@@ -196,11 +199,11 @@ void UParticleModuleOrbit::Update(FParticleEmitterInstance* Owner, int32 Offset,
 			FVector LocalRotation;
 			if (RotationOptions.bUseEmitterTime == false)
 			{
-				LocalRotation = RotationAmount.GetValue(Particle.RelativeTime, Owner->Component);
+				LocalRotation = RotationAmount.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 			}
 			else
 			{
-				LocalRotation = RotationAmount.GetValue(Owner->EmitterTime, Owner->Component);
+				LocalRotation = RotationAmount.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 			}
 			OrbitPayload.Rotation += (FVector3f)LocalRotation;
 		}
@@ -212,11 +215,11 @@ void UParticleModuleOrbit::Update(FParticleEmitterInstance* Owner, int32 Offset,
 			FVector LocalRotationRate;
 			if (RotationRateOptions.bUseEmitterTime == false)
 			{
-				LocalRotationRate = RotationRateAmount.GetValue(Particle.RelativeTime, Owner->Component);
+				LocalRotationRate = RotationRateAmount.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 			}
 			else
 			{
-				LocalRotationRate = RotationRateAmount.GetValue(Owner->EmitterTime, Owner->Component);
+				LocalRotationRate = RotationRateAmount.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 			}
 			//@todo. Do we need to update the base rotationrate here???
 //			OrbitPayload.BaseRotationRate += LocalRotationRate;

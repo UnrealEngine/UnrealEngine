@@ -210,8 +210,8 @@ class UParticleModuleTypeDataBeam2 : public UParticleModuleTypeDataBase
 
 
 	//~ Begin UParticleModule Interface
-	virtual void	Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
-	virtual void	Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
+	virtual void	Spawn(const FSpawnContext& Context) override;
+	virtual void	Update(const FUpdateContext& Context) override;
 	virtual uint32	RequiredBytes(UParticleModuleTypeDataBase* TypeData) override;
 	virtual	bool	AddModuleCurvesToEditor(UInterpCurveEdSetup* EdSetup, TArray<const FCurveEdEntry*>& OutCurveEntries) override;
 	virtual bool CanTickInAnyThread() override

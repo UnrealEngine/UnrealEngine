@@ -36,7 +36,7 @@ class UParticleModuleSize : public UParticleModuleSizeBase
 
 	//~ Begin UParticleModule Interface
 	virtual void CompileModule( struct FParticleEmitterBuildInfo& EmitterInfo ) override;
-	virtual void Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
+	virtual void Spawn(const FSpawnContext& Context) override;
 	//~ End UParticleModule Interface
 
 	/**
@@ -47,7 +47,7 @@ class UParticleModuleSize : public UParticleModuleSizeBase
 	 *	@param	SpawnTime			The time of the spawn
 	 *	@param	InRandomStream		The random stream to use for retrieving random values
 	 */
-	void SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase);
+	void SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream);
 };
 
 

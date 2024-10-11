@@ -59,8 +59,8 @@ class UParticleModuleLocationDirect : public UParticleModuleLocationBase
 	//~ End UObject Interface
 
 	//~ Begin UParticleModule Interface
-	ENGINE_API virtual void	Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
-	ENGINE_API virtual void	Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
+	ENGINE_API virtual void	Spawn(const FSpawnContext& Context) override;
+	ENGINE_API virtual void	Update(const FUpdateContext& Context) override;
 	ENGINE_API virtual uint32	RequiredBytes(UParticleModuleTypeDataBase* TypeData) override;
 	//~ End UParticleModule Interface
 };

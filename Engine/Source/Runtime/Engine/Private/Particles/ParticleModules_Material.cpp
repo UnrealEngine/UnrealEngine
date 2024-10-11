@@ -36,7 +36,7 @@ UParticleModuleMeshMaterial::UParticleModuleMeshMaterial(const FObjectInitialize
 //	TArray<class UMaterialInstance*> MeshMaterials;
 	//## END PROPS ParticleModuleMeshMaterial
 
-void UParticleModuleMeshMaterial::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleMeshMaterial::Spawn(const FSpawnContext& Context)
 {
 
 }

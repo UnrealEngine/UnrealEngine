@@ -148,17 +148,20 @@ uint32 UParticleModuleCollision::PrepPerInstanceBlock(FParticleEmitterInstance* 
 	return 0;
 }
 
-void UParticleModuleCollision::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleCollision::Spawn(const FSpawnContext& Context)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ParticleCollisionTime);
+
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	SPAWN_INIT;
 	{
 		PARTICLE_ELEMENT(FParticleCollisionPayload, CollisionPayload);
-		CollisionPayload.UsedDampingFactor = (FVector3f)DampingFactor.GetValue(Owner->EmitterTime, Owner->Component);
-		CollisionPayload.UsedDampingFactorRotation = (FVector3f)DampingFactorRotation.GetValue(Owner->EmitterTime, Owner->Component);
-		CollisionPayload.UsedCollisions = FMath::RoundToInt(MaxCollisions.GetValue(Owner->EmitterTime, Owner->Component));
-		CollisionPayload.Delay = DelayAmount.GetValue(Owner->EmitterTime, Owner->Component);
-		if (CollisionPayload.Delay > SpawnTime)
+		CollisionPayload.UsedDampingFactor = (FVector3f)DampingFactor.GetValue(Owner->EmitterTime, Context.GetDistributionData());
+		CollisionPayload.UsedDampingFactorRotation = (FVector3f)DampingFactorRotation.GetValue(Owner->EmitterTime, Context.GetDistributionData());
+		CollisionPayload.UsedCollisions = FMath::RoundToInt(MaxCollisions.GetValue(Owner->EmitterTime, Context.GetDistributionData()));
+		CollisionPayload.Delay = DelayAmount.GetValue(Owner->EmitterTime, Context.GetDistributionData());
+		if (CollisionPayload.Delay > Context.SpawnTime)
 		{
 			Particle.Flags |= STATE_Particle_DelayCollisions;
 			Particle.Flags &= ~STATE_Particle_CollisionHasOccurred;
@@ -174,9 +177,10 @@ static FAutoConsoleVariableRef ParticleCollisionIgnoreInvisibleTime(
 	ECVF_Default
 	);
 
-void UParticleModuleCollision::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleCollision::Update(const FUpdateContext& Context)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ParticleCollisionTime);
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	check(Owner);
 	check(Owner->Component);
 	UWorld* World = Owner->Component->GetWorld();
@@ -328,7 +332,7 @@ void UParticleModuleCollision::Update(FParticleEmitterInstance* Owner, int32 Off
 		FVector			OldLocation;
 
 		// Location won't be calculated till after tick so we need to calculate an intermediate one here.
-		Location	= Particle.Location + (FVector)Particle.Velocity * DeltaTime;
+		Location	= Particle.Location + (FVector)Particle.Velocity * Context.DeltaTime;
 		if (LODLevel->RequiredModule->bUseLocalSpace)
 		{
 			// Transform the location and old location into world space
@@ -444,7 +448,7 @@ void UParticleModuleCollision::Update(FParticleEmitterInstance* Owner, int32 Off
 							if(PrimitiveComponent && PrimitiveComponent->IsAnySimulatingPhysics())
 							{
 								FVector vImpulse;
-								vImpulse = -(NewVelocity - OldVelocity) * ParticleMass.GetValue(Particle.RelativeTime, Owner->Component);
+								vImpulse = -(NewVelocity - OldVelocity) * ParticleMass.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 								PrimitiveComponent->AddImpulseAtLocation(vImpulse, Hit.Location, Hit.BoneName);
 							}
 						}
@@ -474,7 +478,7 @@ void UParticleModuleCollision::Update(FParticleEmitterInstance* Owner, int32 Off
 							if(PrimitiveComponent && PrimitiveComponent->IsAnySimulatingPhysics())
 							{
 								FVector vImpulse;
-								vImpulse = -(vNewVelocity - vOldVelocity) * ParticleMass.GetValue(Particle.RelativeTime, Owner->Component);
+								vImpulse = -(vNewVelocity - vOldVelocity) * ParticleMass.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 								PrimitiveComponent->AddImpulseAtLocation(vImpulse, Hit.Location, Hit.BoneName);
 							}
 						}

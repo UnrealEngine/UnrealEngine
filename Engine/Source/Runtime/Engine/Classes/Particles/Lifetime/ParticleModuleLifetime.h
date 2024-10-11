@@ -33,13 +33,13 @@ class UParticleModuleLifetime : public UParticleModuleLifetimeBase
 
 	//Begin UParticleModule Interface
 	virtual void CompileModule( struct FParticleEmitterBuildInfo& EmitterInfo ) override;
-	virtual void Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
+	virtual void Spawn(const FSpawnContext& Context) override;
 	virtual void SetToSensibleDefaults(UParticleEmitter* Owner) override;
 	//End UParticleModule Interface
 
 	//~ Begin UParticleModuleLifetimeBase Interface
 	virtual float GetMaxLifetime() override;
-	virtual float GetLifetimeValue(FParticleEmitterInstance* Owner, float InTime, UObject* Data = NULL) override;
+	virtual float GetLifetimeValue(const FContext& Context, float InTime, UObject* Data = NULL) override;
 	//~ End UParticleModuleLifetimeBase Interface
 
 	/**
@@ -50,7 +50,7 @@ class UParticleModuleLifetime : public UParticleModuleLifetimeBase
 	 *	@param	SpawnTime			The time of the spawn
 	 *	@param	InRandomStream		The random stream to use for retrieving random values
 	 */
-	void SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase);
+	void SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream);
 };
 
 

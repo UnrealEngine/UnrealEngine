@@ -104,10 +104,9 @@ void UParticleModuleSpawn::PostEditChangeProperty(FPropertyChangedEvent& Propert
 }
 #endif // WITH_EDITOR
 
-bool UParticleModuleSpawn::GetSpawnAmount(FParticleEmitterInstance* Owner, 
+bool UParticleModuleSpawn::GetSpawnAmount(const FContext& Context, 
 	int32 Offset, float OldLeftover, float DeltaTime, int32& Number, float& InRate)
 {
-	check(Owner);
 	return false;
 }
 
@@ -301,16 +300,17 @@ uint32 UParticleModuleSpawnPerUnit::RequiredBytesPerInstance()
 	return sizeof(FParticleSpawnPerUnitInstancePayload);
 }
 
-bool UParticleModuleSpawnPerUnit::GetSpawnAmount(FParticleEmitterInstance* Owner, 
+bool UParticleModuleSpawnPerUnit::GetSpawnAmount(const FContext& Context, 
 	int32 Offset, float OldLeftover, float DeltaTime, int32& Number, float& Rate)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	check(Owner);
 
 	bool bMoved = false;
 	FParticleSpawnPerUnitInstancePayload* SPUPayload = NULL;
 	float NewTravelLeftover = 0.0f;
 
-	float ParticlesPerUnit = SpawnPerUnit.GetValue(Owner->EmitterTime, Owner->Component) / UnitScalar;
+	float ParticlesPerUnit = SpawnPerUnit.GetValue(Owner->EmitterTime, Context.GetDistributionData()) / UnitScalar;
 	// Allow for PPU of 0.0f to allow for 'turning off' an emitter when moving
 	if (ParticlesPerUnit >= 0.0f)
 	{

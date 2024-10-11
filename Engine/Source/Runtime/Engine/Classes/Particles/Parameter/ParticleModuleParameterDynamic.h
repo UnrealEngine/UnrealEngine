@@ -121,8 +121,8 @@ class UParticleModuleParameterDynamic : public UParticleModuleParameterBase
 	//~ Begin UObject Interface
 
 	//~ Begin UParticleModule Interface
-	virtual void	Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
-	virtual void	Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
+	virtual void	Spawn(const FSpawnContext& Context) override;
+	virtual void	Update(const FUpdateContext& Context) override;
 	virtual uint32	RequiredBytes(UParticleModuleTypeDataBase* TypeData) override;
 	virtual void SetToSensibleDefaults(UParticleEmitter* Owner) override;
 	virtual void	GetCurveObjects(TArray<FParticleCurvePair>& OutCurves) override;
@@ -145,7 +145,7 @@ class UParticleModuleParameterDynamic : public UParticleModuleParameterBase
 	 *	@param	SpawnTime			The time of the spawn
 	 *	@param	InRandomStream		The random stream to use for retrieving random values
 	 */
-	void SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase);
+	void SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream);
 	
 	/**
 	 *	Update the parameter names with the given material...

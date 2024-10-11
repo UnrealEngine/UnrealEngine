@@ -18,7 +18,7 @@ class UParticleModuleLocationWorldOffset : public UParticleModuleLocation
 
 protected:
 	//Begin UParticleModuleLocation Interface
-	ENGINE_API virtual void SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase) override;
+	ENGINE_API virtual void SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream) override;
 	//End UParticleModuleLocation Interface
 };
 

@@ -4137,7 +4137,7 @@ private:
 		{
 			int32 Number = 0;
 			float Rate = 0.0f;
-			if (EmitterInfo.SpawnPerUnitModule->GetSpawnAmount(this, 0, 0.0f, DeltaSeconds, Number, Rate) == false)
+			if (EmitterInfo.SpawnPerUnitModule->GetSpawnAmount({*this}, 0, 0.0f, DeltaSeconds, Number, Rate) == false)
 			{
 				SpawnRate = Rate;
 			}
@@ -4233,7 +4233,7 @@ private:
 				UParticleModule* SpawnModule = EmitterInfo.SpawnModules[ModuleIndex];
 				if (SpawnModule->bEnabled)
 				{
-					SpawnModule->Spawn(this, /*Offset=*/ 0, SpawnInfo.StartTime, TempParticle);
+					SpawnModule->Spawn({ *this, /*Offset=*/0, SpawnInfo.StartTime, TempParticle });
 				}
 			}
 
@@ -4317,7 +4317,7 @@ private:
 			UParticleModule* CurrentModule	= InCurrentLODLevel->UpdateModules[ModuleIndex];
 			if (CurrentModule && CurrentModule->bEnabled && CurrentModule->bUpdateModule && CurrentModule->bUpdateForGPUEmitter)
 			{
-				CurrentModule->Update(this, GetModuleDataOffset(HighestLODLevel->UpdateModules[ModuleIndex]), DeltaTime);
+				CurrentModule->Update({ *this, (int32)GetModuleDataOffset(HighestLODLevel->UpdateModules[ModuleIndex]), DeltaTime });
 			}
 		}
 	}
@@ -4336,7 +4336,7 @@ private:
 			UParticleModule* CurrentModule	= InCurrentLODLevel->UpdateModules[ModuleIndex];
 			if (CurrentModule && CurrentModule->bEnabled && CurrentModule->bFinalUpdateModule && CurrentModule->bUpdateForGPUEmitter)
 			{
-				CurrentModule->FinalUpdate(this, GetModuleDataOffset(HighestLODLevel->UpdateModules[ModuleIndex]), DeltaTime);
+				CurrentModule->FinalUpdate({ *this, (int32)GetModuleDataOffset(HighestLODLevel->UpdateModules[ModuleIndex]), DeltaTime });
 			}
 		}
 	}

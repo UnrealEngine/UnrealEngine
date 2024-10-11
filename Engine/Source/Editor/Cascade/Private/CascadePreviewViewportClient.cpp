@@ -580,7 +580,7 @@ void FCascadeEdPreviewViewportClient::Draw(const FSceneView* View, FPrimitiveDra
 					UParticleModule* Module = LODLevel->Modules[j];
 					if (Module && Module->bSupported3DDrawMode && Module->b3DDrawMode)
 					{
-						Module->Render3DPreview(EmitterInst, View, PDI);
+						Module->Render3DPreview({ *EmitterInst, View, PDI });
 					}
 				}
 			}

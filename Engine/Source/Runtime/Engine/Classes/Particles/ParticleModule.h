@@ -233,6 +233,14 @@ class UParticleModule : public UObject
 	 */
 	ENGINE_API virtual void CompileModule( struct FParticleEmitterBuildInfo& EmitterInfo );
 
+	struct FContext
+	{
+		FParticleEmitterInstance& Owner;
+		const FTransform& GetTransform() const;
+		UObject* GetDistributionData() const;
+		FContext(FParticleEmitterInstance& Ow) : Owner(Ow) {}
+	};
+
 	/**
 	 *	Called on a particle that is freshly spawned by the emitter.
 	 *	
@@ -240,7 +248,15 @@ class UParticleModule : public UObject
 	 *	@param	Offset		The modules offset into the data payload of the particle.
 	 *	@param	SpawnTime	The time of the spawn.
 	 */
-	ENGINE_API virtual void	Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase);
+	struct FSpawnContext : FContext
+	{
+		int32 Offset;
+		float SpawnTime;
+		FBaseParticle* ParticleBase;
+		FSpawnContext(FParticleEmitterInstance& Ow, int32 Of, float St, FBaseParticle* Pb) : FContext(Ow), Offset(Of), SpawnTime(St), ParticleBase(Pb) {}
+	};
+	ENGINE_API virtual void	Spawn(const FSpawnContext& Context);
+
 	/**
 	 *	Called on a particle that is being updated by its emitter.
 	 *	
@@ -248,7 +264,13 @@ class UParticleModule : public UObject
 	 *	@param	Offset		The modules offset into the data payload of the particle.
 	 *	@param	DeltaTime	The time since the last update.
 	 */
-	ENGINE_API virtual void	Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime);
+	struct FUpdateContext : FContext
+	{
+		int32 Offset;
+		float DeltaTime;
+		FUpdateContext(FParticleEmitterInstance& Ow, int32 Of, float Dt) : FContext(Ow), Offset(Of), DeltaTime(Dt) {}
+	};
+	ENGINE_API virtual void	Update(const FUpdateContext& Context);
 	/**
 	 *	Called on an emitter when all other update operations have taken place
 	 *	INCLUDING bounding box cacluations!
@@ -257,7 +279,7 @@ class UParticleModule : public UObject
 	 *	@param	Offset		The modules offset into the data payload of the particle.
 	 *	@param	DeltaTime	The time since the last update.
 	 */
-	ENGINE_API virtual void	FinalUpdate(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime);
+	ENGINE_API virtual void	FinalUpdate(const FUpdateContext& Context);
 
 	/**
 	 *	Returns the number of bytes that the module requires in the particle payload block.
@@ -341,7 +363,13 @@ class UParticleModule : public UObject
 	 *	@param	View		The scene view that is being rendered.
 	 *	@param	PDI			The FPrimitiveDrawInterface to use for rendering.
 	 */
-	virtual void Render3DPreview(FParticleEmitterInstance* Owner, const FSceneView* View,FPrimitiveDrawInterface* PDI)	{};
+	struct FPreviewContext : FContext
+	{
+		const FSceneView* View;
+		FPrimitiveDrawInterface* PDI;
+		FPreviewContext(FParticleEmitterInstance& Ow, const FSceneView* Vi, FPrimitiveDrawInterface* Pd) : FContext(Ow), View(Vi), PDI(Pd) {}
+	};
+	virtual void Render3DPreview(const FPreviewContext& Context) {}
 
 	/**
 	 *	Retrieve the ModuleType of this module.
@@ -546,7 +574,7 @@ class UParticleModule : public UObject
 	 *
 	 * @return FRandomStream&	The random stream to use for the provided instance.
 	 */
-	ENGINE_API FRandomStream& GetRandomStream(FParticleEmitterInstance* Owner);
+	ENGINE_API FRandomStream& GetRandomStream(const FContext& Context);
 
 #if WITH_EDITOR
 	ENGINE_API virtual void PostLoadSubobjects( FObjectInstancingGraph* OuterInstanceGraph ) override;

@@ -52,7 +52,7 @@ protected:
 	 *	@param	SpawnTime			The time of the spawn
 	 *	@param	InRandomStream		The random stream to use for retrieving random values
 	 */
-	ENGINE_API virtual void SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase);
+	ENGINE_API virtual void SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream);
 
 public:
 	//Begin UObject Interface
@@ -63,8 +63,8 @@ public:
 	//End UObject Interface
 
 	//Begin UParticleModule Interface
-	ENGINE_API virtual void Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
-	ENGINE_API virtual void Render3DPreview(FParticleEmitterInstance* Owner, const FSceneView* View,FPrimitiveDrawInterface* PDI) override;
+	ENGINE_API virtual void Spawn(const FSpawnContext& Context) override;
+	ENGINE_API virtual void Render3DPreview(const FPreviewContext& Context) override;
 	//End UParticleModule Interface
 };
 

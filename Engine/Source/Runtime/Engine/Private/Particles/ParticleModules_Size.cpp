@@ -83,15 +83,17 @@ void UParticleModuleSize::PostEditChangeProperty(FPropertyChangedEvent& Property
 }
 #endif // WITH_EDITOR
 
-void UParticleModuleSize::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleSize::Spawn(const FSpawnContext& Context)
 {
-	SpawnEx(Owner, Offset, SpawnTime, &GetRandomStream(Owner), ParticleBase);
+	SpawnEx(Context, &GetRandomStream(Context));
 }
 
-void UParticleModuleSize::SpawnEx(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, struct FRandomStream* InRandomStream, FBaseParticle* ParticleBase)
+void UParticleModuleSize::SpawnEx(const FSpawnContext& Context, struct FRandomStream* InRandomStream)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	SPAWN_INIT;
-	FVector Size		 = StartSize.GetValue(Owner->EmitterTime, Owner->Component, 0, InRandomStream);
+	FVector Size		 = StartSize.GetValue(Owner->EmitterTime, Context.GetDistributionData(), 0, InRandomStream);
 	Particle.Size	+= (FVector3f)Size;
 
 	AdjustParticleBaseSizeForUVFlipping(Size, Owner->CurrentLODLevel->RequiredModule->UVFlippingMode, *InRandomStream);
@@ -188,10 +190,12 @@ bool UParticleModuleSizeMultiplyLife::IsValidForLODLevel(UParticleLODLevel* LODL
 
 #endif // WITH_EDITOR
 
-void UParticleModuleSizeMultiplyLife::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleSizeMultiplyLife::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
+
 	SPAWN_INIT;
-	FVector SizeScale = LifeMultiplier.GetValue(Particle.RelativeTime, Owner->Component);
+	FVector SizeScale = LifeMultiplier.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 	if(MultiplyX)
 	{
 		Particle.Size.X *= SizeScale.X;
@@ -206,8 +210,9 @@ void UParticleModuleSizeMultiplyLife::Spawn(FParticleEmitterInstance* Owner, int
 	}
 }
 
-void UParticleModuleSizeMultiplyLife::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleSizeMultiplyLife::Update(const FUpdateContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	if ((Owner == NULL) || (Owner->ActiveParticles <= 0) || 
 		(Owner->ParticleData == NULL) || (Owner->ParticleIndices == NULL))
 	{
@@ -235,7 +240,7 @@ void UParticleModuleSizeMultiplyLife::Update(FParticleEmitterInstance* Owner, in
 		{
 			BEGIN_UPDATE_LOOP
 			{
-				FVector3f SizeScale(LifeMultiplier.GetValue(Particle.RelativeTime, Owner->Component));
+				FVector3f SizeScale(LifeMultiplier.GetValue(Particle.RelativeTime, Context.GetDistributionData()));
 				FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 				FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
 				Particle.Size.X *= SizeScale.X;
@@ -256,7 +261,7 @@ void UParticleModuleSizeMultiplyLife::Update(FParticleEmitterInstance* Owner, in
 			int32 Index = MultiplyX ? 0 : (MultiplyY ? 1 : 2);
 			BEGIN_UPDATE_LOOP
 			{
-				FVector SizeScale = LifeMultiplier.GetValue(Particle.RelativeTime, Owner->Component);
+				FVector SizeScale = LifeMultiplier.GetValue(Particle.RelativeTime, Context.GetDistributionData());
 				FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 				FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
 				Particle.Size[Index] *= SizeScale[Index];
@@ -267,7 +272,7 @@ void UParticleModuleSizeMultiplyLife::Update(FParticleEmitterInstance* Owner, in
 		{
 			BEGIN_UPDATE_LOOP
 			{
-				FVector3f SizeScale(LifeMultiplier.GetValue(Particle.RelativeTime, Owner->Component));
+				FVector3f SizeScale(LifeMultiplier.GetValue(Particle.RelativeTime, Context.GetDistributionData()));
 				FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 				FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
 				if(MultiplyX)
@@ -366,17 +371,19 @@ bool UParticleModuleSizeScale::IsValidForLODLevel(UParticleLODLevel* LODLevel, F
 
 #endif // WITH_EDITOR
 
-void UParticleModuleSizeScale::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleSizeScale::Spawn(const FSpawnContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	SPAWN_INIT;
-	FVector3f ScaleFactor(SizeScale.GetValue(Particle.RelativeTime, Owner->Component));
+	FVector3f ScaleFactor(SizeScale.GetValue(Particle.RelativeTime, Context.GetDistributionData()));
 	Particle.Size = GetParticleBaseSize(*ParticleBase) * ScaleFactor;
 }
 
-void UParticleModuleSizeScale::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleSizeScale::Update(const FUpdateContext& Context)
 {
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	BEGIN_UPDATE_LOOP;
-		FVector3f ScaleFactor(SizeScale.GetValue(Particle.RelativeTime, Owner->Component));
+		FVector3f ScaleFactor(SizeScale.GetValue(Particle.RelativeTime, Context.GetDistributionData()));
 		Particle.Size = GetParticleBaseSize(Particle) * ScaleFactor;
 	END_UPDATE_LOOP;
 }
@@ -402,11 +409,12 @@ UParticleModuleSizeScaleBySpeed::UParticleModuleSizeScaleBySpeed(const FObjectIn
 	MaxScale.Y = 1;
 }
 
-void UParticleModuleSizeScaleBySpeed::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleSizeScaleBySpeed::Update(const FUpdateContext& Context)
 {
 	FVector Scale(SpeedScale.X, SpeedScale.Y, 1.0f);
 	FVector ScaleMax(MaxScale.X, MaxScale.Y, 1.0f);
 
+	FParticleEmitterInstance* Owner = &Context.Owner;
 	BEGIN_UPDATE_LOOP;
 		FVector Size = Scale * Particle.Velocity.Size();
 		Size = Size.ComponentMax(FVector(1.0f));

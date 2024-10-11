@@ -76,13 +76,15 @@ inline const int32 PDM_DefaultValue = 0xFFFF;
 
 #define BEGIN_UPDATE_LOOP																								\
 	{																													\
-		check((Owner != NULL) && (Owner->Component != NULL));															\
-		int32&			ActiveParticles = Owner->ActiveParticles;														\
+		check(Context.Owner.Component != NULL);																			\
+		int32&			ActiveParticles = Context.Owner.ActiveParticles;												\
+		int32			Offset	= Context.Offset;																		\
 		uint32			CurrentOffset	= Offset;																		\
-		const uint8*		ParticleData	= Owner->ParticleData;															\
-		const uint32		ParticleStride	= Owner->ParticleStride;														\
-		uint16*			ParticleIndices	= Owner->ParticleIndices;														\
-		for(int32 i=ActiveParticles-1; i>=0; i--)																			\
+		float			DeltaTime = Context.DeltaTime;																	\
+		const uint8*	ParticleData	= Context.Owner.ParticleData;													\
+		const uint32	ParticleStride	= Context.Owner.ParticleStride;													\
+		uint16*			ParticleIndices	= Context.Owner.ParticleIndices;												\
+		for(int32 i=ActiveParticles-1; i>=0; i--)																		\
 		{																												\
 			const int32	CurrentIndex	= ParticleIndices[i];															\
 			const uint8* ParticleBase	= ParticleData + CurrentIndex * ParticleStride;									\
@@ -101,10 +103,11 @@ inline const int32 PDM_DefaultValue = 0xFFFF;
 		continue;
 
 #define SPAWN_INIT																										\
-	check((Owner != NULL) && (Owner->Component != NULL));																\
-	const int32		ActiveParticles	= Owner->ActiveParticles;															\
-	const uint32		ParticleStride	= Owner->ParticleStride;															\
-	uint32			CurrentOffset	= Offset;																			\
+	check(Context.Owner.Component != NULL);																				\
+	const int32		ActiveParticles	= Context.Owner.ActiveParticles;													\
+	const uint32	ParticleStride	= Context.Owner.ParticleStride;														\
+	uint32			CurrentOffset	= Context.Offset;																	\
+	FBaseParticle*	ParticleBase	= Context.ParticleBase;																\
 	FBaseParticle&	Particle		= *(ParticleBase);
 
 #define PARTICLE_ELEMENT(Type,Name)																						\

@@ -132,9 +132,9 @@ class UParticleModuleLocationBoneSocket : public UParticleModuleLocationBase
 
 	//~ Begin UParticleModule Interface
 	ENGINE_API virtual void	PostLoad() override;
-	ENGINE_API virtual void	Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase) override;
-	ENGINE_API virtual void	Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
-	ENGINE_API virtual void	FinalUpdate(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime) override;
+	ENGINE_API virtual void	Spawn(const FSpawnContext& Context) override;
+	ENGINE_API virtual void	Update(const FUpdateContext& Context) override;
+	ENGINE_API virtual void	FinalUpdate(const FUpdateContext& Context) override;
 	ENGINE_API virtual uint32	RequiredBytes(UParticleModuleTypeDataBase* TypeData) override;
 	ENGINE_API virtual uint32	RequiredBytesPerInstance() override;
 	ENGINE_API virtual uint32	PrepPerInstanceBlock(FParticleEmitterInstance* Owner, void* InstData) override;
@@ -159,7 +159,7 @@ class UParticleModuleLocationBoneSocket : public UParticleModuleLocationBase
 	 *
 	 *	@return	USkeletalMeshComponent*		The skeletal mesh component to use as the source
 	 */
-	ENGINE_API void GetSkeletalMeshComponentSource(FParticleEmitterInstance* Owner, FModuleLocationBoneSocketInstancePayload* InstancePayload);
+	ENGINE_API void GetSkeletalMeshComponentSource(const FContext& Context, FModuleLocationBoneSocketInstancePayload* InstancePayload);
 
 	/**
 	 *	Retrieve the position for the given socket index.

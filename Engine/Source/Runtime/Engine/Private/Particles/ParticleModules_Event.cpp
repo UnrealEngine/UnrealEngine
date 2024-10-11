@@ -50,11 +50,11 @@ UParticleModuleEventGenerator::UParticleModuleEventGenerator(const FObjectInitia
 	bUpdateModule = true;
 }
 
-void UParticleModuleEventGenerator::Spawn(FParticleEmitterInstance* Owner, int32 Offset, float SpawnTime, FBaseParticle* ParticleBase)
+void UParticleModuleEventGenerator::Spawn(const FSpawnContext& Context)
 {
 }
 
-void UParticleModuleEventGenerator::Update(FParticleEmitterInstance* Owner, int32 Offset, float DeltaTime)
+void UParticleModuleEventGenerator::Update(const FUpdateContext& Context)
 {
 }
 
