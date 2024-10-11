@@ -58,7 +58,7 @@ namespace UE::Sequencer::Private
 		
 		// ... enqueues rendering commands to fill RenderTarget
 		MoveSceneTools::DrawViewportThumbnail(
-			*RenderTarget, { ThumbnailSize, ThumbnailSize }, *GWorld->Scene, ViewInfo, EThumbnailQuality::Best
+			*RenderTarget, { ThumbnailSize, ThumbnailSize }, *GWorld->Scene, ViewInfo, EThumbnailQuality::Best, &Component->PostProcessSettings
 			);
 		// ... cleans up any important state modified by PreDrawThumbnailSetupSequencer.
 

@@ -400,7 +400,9 @@ void FTrackEditorThumbnailCache::DrawViewportThumbnail(FTrackEditorThumbnail& Tr
 	TrackEditorThumbnail.bIgnoreAlpha = true;
 	TrackEditorThumbnail.ResizeRenderTarget(RTSize);
 	UWorld* World = PreviewCameraComponent->GetWorld();
-	UE::MoveSceneTools::DrawViewportThumbnail(*TrackEditorThumbnail.GetRenderTarget(), RTSize, *World->Scene, ViewInfo, CurrentCache.Quality);
+	UE::MoveSceneTools::DrawViewportThumbnail(
+		*TrackEditorThumbnail.GetRenderTarget(), RTSize, *World->Scene, ViewInfo, CurrentCache.Quality, &PreviewCameraComponent->PostProcessSettings
+		);
 }
 
 

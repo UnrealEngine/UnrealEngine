@@ -29,7 +29,8 @@ namespace UE::MoveSceneTools
 		const FIntPoint& RenderTargetSize,
 		FSceneInterface& Scene,
 		const FMinimalViewInfo& ViewInfo,
-		EThumbnailQuality Quality
+		EThumbnailQuality Quality,
+		const FPostProcessSettings* OverridePostProcessSettings
 		)
 	{
 		FSceneViewFamilyContext ViewFamily( FSceneViewFamily::ConstructionValues(&ThumbnailRenderTarget, &Scene, FEngineShowFlags(ESFIM_Game))
@@ -85,6 +86,19 @@ namespace UE::MoveSceneTools
 
 		FSceneView* NewView = new FSceneView(ViewInitOptions);
 		ViewFamily.Views.Add(NewView);
+		if (OverridePostProcessSettings)
+		{
+			FPostProcessSettings ProcessSettings = *OverridePostProcessSettings;
+			
+			// Temporal effects need time to warm up, which we don't do for thumbnail rendering for performance reasons.
+			// Auto-exposure is a temporal effect.
+			// Manual causes the AutoExposureBias to be used which will prevent the thumbnail from being mostly white in very bright scenes.
+			// This will not work in all cases but should in most cases (since it depends on what value is set for AutoExposureBias).
+			ProcessSettings.AutoExposureMethod = AEM_Manual;
+			ProcessSettings.bOverride_AutoExposureMethod = true;
+			
+			NewView->OverridePostProcessSettings(ProcessSettings, 1.f);
+		}
 
 		const float GlobalResolutionFraction = 1.f;
 		ViewFamily.SetScreenPercentageInterface(new FLegacyScreenPercentageDriver(ViewFamily, GlobalResolutionFraction));

@@ -10,6 +10,7 @@ class FSceneInterface;
 class FRenderTarget;
 enum class EThumbnailQuality : uint8;
 struct FMinimalViewInfo;
+struct FPostProcessSettings;
 
 namespace UE::MoveSceneTools
 {
@@ -29,6 +30,7 @@ namespace UE::MoveSceneTools
 		const FIntPoint& RenderTargetSize,
 		FSceneInterface& Scene,
 		const FMinimalViewInfo& ViewInfo,
-		EThumbnailQuality Quality
+		EThumbnailQuality Quality,
+		const FPostProcessSettings* OverridePostProcessSettings = nullptr
 		);
 }
