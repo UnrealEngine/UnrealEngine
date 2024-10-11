@@ -207,22 +207,22 @@ const FString FNetworkPhysicsMoverState::DebugData()
 
 void UMoverNetworkPhysicsLiaisonComponent::GetCurrentInputData(OUT FMoverInputCmdContext& InputCmd) const
 {
-	InputCmd = NetInputCmd;
+	InputCmd = LatestInputCmd;
 }
 
 void UMoverNetworkPhysicsLiaisonComponent::GetCurrentStateData(OUT FMoverSyncState& SyncState) const
 {
-	SyncState = NetSyncState;
+	SyncState = LatestSyncState;
 }
 
 void UMoverNetworkPhysicsLiaisonComponent::SetCurrentInputData(const FMoverInputCmdContext& InputCmd)
 {
-	NetInputCmd = InputCmd;
+	LatestInputCmd = InputCmd;
 }
 
 void UMoverNetworkPhysicsLiaisonComponent::SetCurrentStateData(const FMoverSyncState& SyncState)
 {
-	NetSyncState = SyncState;
+	LatestSyncState = SyncState;
 }
 
 bool UMoverNetworkPhysicsLiaisonComponent::ValidateInputData(FMoverInputCmdContext& InputCmd) const
@@ -691,6 +691,7 @@ void UMoverNetworkPhysicsLiaisonComponent::InitializeCachedSyncState()
 		}
 
 		SyncStateRecord.Add(SimTime, SyncState);
+		LatestSyncState = SyncState;
 	}
 }
 
@@ -757,7 +758,7 @@ void UMoverNetworkPhysicsLiaisonComponent::ProduceInput_External(int32 PhysicsSt
 		}
 
 		Input.SyncState.SyncStateCollection.Empty();
-		Input.SyncState = SyncStateRecord.GetLatest();
+		Input.SyncState = LatestSyncState;
 
 		const FMoverTimeStep MoverTimeStep = bUsingAsyncPhysics ? GetCurrentAsyncMoverTimeStep_External() : GetCurrentMoverTimeStep(DeltaSeconds);
 		MoverComp->CachedLastSimTickTimeStep = MoverTimeStep;
@@ -765,8 +766,7 @@ void UMoverNetworkPhysicsLiaisonComponent::ProduceInput_External(int32 PhysicsSt
 		MoverComp->OnPreSimulationTick.Broadcast(MoverTimeStep, Input.InputCmd);
 
 		// This is required so that the physics thread can have a copy of the data to access
-		NetInputCmd = Input.InputCmd;
-		NetSyncState = Input.SyncState;
+		LatestInputCmd = Input.InputCmd;
 	}
 }
 
@@ -892,7 +892,7 @@ void UMoverNetworkPhysicsLiaisonComponent::ProcessInputs_Internal(int32 PhysicsS
 				{
 					FMoverAuxStateContext UnusedInvalidAuxState;
 					FMoverAuxStateContext UnusedAuxState;
-					MoverComp->OnSimulationPreRollback(&NetSyncState, &Input.SyncState, &UnusedInvalidAuxState, &UnusedAuxState);
+					MoverComp->OnSimulationPreRollback(&LatestSyncState, &Input.SyncState, &UnusedInvalidAuxState, &UnusedAuxState);
 					MoverComp->OnSimulationRollback(&Input.SyncState, &UnusedAuxState);
 				}
 			}
@@ -907,7 +907,7 @@ void UMoverNetworkPhysicsLiaisonComponent::ProcessInputs_Internal(int32 PhysicsS
 	}
 }
 
-void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& Output) const
+void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& Output)
 {
 	Chaos::EnsureIsInPhysicsThreadContext();
 
@@ -1117,6 +1117,11 @@ void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysics
 	// so make sure to update it here using the results of this update
 	Input.SyncState = Output.SyncState;
 	InputCmd->SuggestedMovementMode = NAME_None; // Should have already been set this frame
+
+	// This is required for cases where we run a second physics update (including generating
+	// input) before the output is saved on the game thread. We want to make sure the next
+	// physics tick starts with the sync state from the previous tick
+	LatestSyncState = Output.SyncState;
 
 	Output.bIsValid = true;
 }

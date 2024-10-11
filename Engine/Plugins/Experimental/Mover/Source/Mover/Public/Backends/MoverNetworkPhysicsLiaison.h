@@ -202,7 +202,7 @@ public:
 	void PostPhysicsUpdate_External();
 
 	void ProcessInputs_Internal(int32 PhysicsStep, float DeltaTimeInSeconds, const FPhysicsMoverAsyncInput& Input) const;
-	void OnPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& SimOutput) const;
+	void OnPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& SimOutput);
 	void OnContactModification_Internal(const FPhysicsMoverAsyncInput& Input, Chaos::FCollisionContactModifier& Modifier) const;
 
 protected:
@@ -234,8 +234,8 @@ protected:
 	Chaos::FPhysicsSolver* GetPhysicsSolver() const;
 
 	// These are written to by the network input and state data
-	FMoverInputCmdContext NetInputCmd;
-	FMoverSyncState NetSyncState;
+	FMoverInputCmdContext LatestInputCmd;
+	FMoverSyncState LatestSyncState;
 
 	TUniquePtr<Chaos::FCharacterGroundConstraint> Constraint;
 	TObjectPtr<UMoverComponent> MoverComp;
