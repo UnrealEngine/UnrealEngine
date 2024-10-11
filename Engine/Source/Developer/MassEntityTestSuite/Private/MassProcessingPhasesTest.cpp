@@ -5,6 +5,7 @@
 #include "MassProcessingPhaseManager.h"
 #include "MassEntityTestTypes.h"
 #include "MassProcessingPhaseManager.h"
+#include "Engine/World.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 

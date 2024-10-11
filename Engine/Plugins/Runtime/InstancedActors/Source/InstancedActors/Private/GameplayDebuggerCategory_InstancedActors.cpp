@@ -18,6 +18,8 @@
 #include "MassDebuggerSubsystem.h"
 #include "MassEntitySubsystem.h"
 #include "MassEntityView.h"
+#include "Engine/World.h"
+#include "MassEntitySubsystem.h"
 
 
 namespace UE::InstancedActors::Debug

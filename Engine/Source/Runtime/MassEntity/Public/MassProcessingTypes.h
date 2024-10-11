@@ -4,6 +4,7 @@
 
 #include "StructUtils/StructUtilsTypes.h"
 #include "StructUtils/InstancedStruct.h"
+#include "Templates/SubclassOf.h"
 #include "MassProcessingTypes.generated.h"
 
 #ifndef MASS_DO_PARALLEL

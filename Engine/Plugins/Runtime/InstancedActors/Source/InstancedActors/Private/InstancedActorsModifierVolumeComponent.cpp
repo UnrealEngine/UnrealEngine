@@ -7,7 +7,7 @@
 #include "InstancedActorsModifiers.h"
 #include "InstancedActorsSubsystem.h"
 #include "InstancedActorsTypes.h"
-
+#include "Engine/World.h"
 #include "Algo/NoneOf.h"
 #include "Net/UnrealNetwork.h"
 #include "PrimitiveSceneProxy.h"
