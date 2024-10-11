@@ -71,7 +71,7 @@ void UGeneratedNaniteDisplacedMeshEditorSubsystem::UnregisterClassHandler(const 
 
 void UGeneratedNaniteDisplacedMeshEditorSubsystem::UpdateActorDependencies(AActor* Actor, TArray<TObjectKey<UObject>>&& Dependencies)
 {
-	if (!FindClassHandler(Actor->GetClass()))
+	if (!Actor || !FindClassHandler(Actor->GetClass()))
 	{
 		// Turning off this ensure to unblock our automation while waiting for a proper fix;
 		// ensure(false);
