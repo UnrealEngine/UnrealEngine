@@ -69,25 +69,6 @@ namespace EpicGames.Horde.Storage.Backends
 			_logger = logger;
 		}
 
-		static bool TryGetHash(Utf8String path, out IoHash hash)
-		{
-			if (TryGetBinaryAttachment(path, out CbBinaryAttachment binaryAttachment))
-			{
-				hash = binaryAttachment.Hash;
-				return true;
-			}
-			else if (TryGetObjectAttachment(path, out CbObjectAttachment objectAttachment))
-			{
-				hash = objectAttachment.Hash;
-				return true;
-			}
-			else
-			{
-				hash = IoHash.Zero;
-				return false;
-			}
-		}
-
 		static bool TryGetBinaryAttachment(Utf8String path, out CbBinaryAttachment attachment)
 		{
 			IoHash hash;
