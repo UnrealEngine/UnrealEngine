@@ -239,6 +239,9 @@ namespace uba
 		struct ActiveFile { TString name; StringKey nameKey; };
 		UnorderedMap<u32, ActiveFile> m_activeFiles;
 
+		ReaderWriterLock m_virtualSourceFilesLock;
+		UnorderedMap<StringKey, FileMappingHandle> m_virtualSourceFiles;
+
 		u32 m_wantsOnCloseIdCounter = 1;
 
 		SessionStats m_stats;

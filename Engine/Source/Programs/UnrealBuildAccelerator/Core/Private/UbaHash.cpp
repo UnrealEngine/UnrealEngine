@@ -29,7 +29,7 @@ namespace uba
 		return (StringKey&)output;
 	}
 
-	StringKey ToStringKey(const StringBufferBase& b)
+	StringKey ToStringKey(const StringView& b)
 	{
 		return ToStringKey(b.data, b.count);
 	}
@@ -41,7 +41,7 @@ namespace uba
 		return ToStringKey(temp.data, temp.count);
 	}
 
-	StringKey ToStringKeyLower(const StringBufferBase& b)
+	StringKey ToStringKeyLower(const StringView& b)
 	{
 		return ToStringKeyLower(b.data, b.count);
 	}

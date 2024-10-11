@@ -1205,6 +1205,9 @@ namespace uba
 		CancelAllProcessesAndWait();
 		FlushDeadProcesses();
 
+		for (auto& kv : m_virtualSourceFiles)
+			CloseFileMapping(kv.second);
+
 		//for (auto& i : m_fileMappingTableLookup)
 		//	CloseHandle(i.second.mapping);
 
@@ -2504,22 +2507,35 @@ namespace uba
 	{
 		TimerScope ts(Stats().createMmapFromFile);
 
+		FileMappingHandle mappingHandle;
+
+		{
+			StringKey sourceFileKey = CaseInsensitiveFs ? ToStringKeyLower(ToView(sourceFile)) : ToStringKey(ToView(sourceFile));
+			SCOPED_WRITE_LOCK(m_virtualSourceFilesLock, virtualSourceFilesLock);
+			auto insres = m_virtualSourceFiles.try_emplace(sourceFileKey);
+			if (insres.second)
+			{
+				FileHandle fileHandle = uba::CreateFileW(sourceFile, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, DefaultAttributes());
+				if (fileHandle == InvalidFileHandle)
+					return m_logger.Error(TC("[InternalRegisterVirtualFile] CreateFileW for %s failed (%s)"), sourceFile, LastErrorToText().data);
+				auto fg = MakeGuard([&]() { uba::CloseFile(sourceFile, fileHandle); });
+				insres.first->second = CreateFileMappingW(fileHandle, PAGE_READONLY, 0, sourceFile);
+			}
+			mappingHandle = insres.first->second;
+			if (!mappingHandle.IsValid())
+				return m_logger.Error(TC("[InternalRegisterVirtualFile] CreateFileMapping for %s failed (%s)"), sourceFile, LastErrorToText().data);
+		}
+
+
 		SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
 		auto insres = m_fileMappingTableLookup.try_emplace(fileNameKey);
 		FileMappingEntry& entry = insres.first->second;
 		lookupLock.Leave();
 
 		SCOPED_WRITE_LOCK(entry.lock, entryLock);
-		UBA_ASSERT(!entry.handled);
-
-		FileHandle fileHandle = uba::CreateFileW(sourceFile, GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, DefaultAttributes());
-		if (fileHandle == InvalidFileHandle)
-			return m_logger.Error(TC("[InternalRegisterVirtualFile] CreateFileW for %s failed (%s)"), sourceFile, LastErrorToText().data);
-		auto fg = MakeGuard([&]() { uba::CloseFile(sourceFile, fileHandle); });
-
-		FileMappingHandle mappingHandle = CreateFileMappingW(fileHandle, PAGE_READONLY, 0, sourceFile);
-		if (!mappingHandle.IsValid())
-			return m_logger.Error(TC("[InternalRegisterVirtualFile] CreateFileMapping for %s failed (%s)"), sourceFile, LastErrorToText().data);
+		
+		if (entry.handled)
+			return m_logger.Error(TC("Virtual file %s has already been registered"), filePath.data);
 
 		entry.mapping = mappingHandle; // TODO: This mapping handle will leak until process close.. not good
 		entry.mappingOffset = sourceOffset;
