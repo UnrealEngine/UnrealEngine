@@ -505,22 +505,6 @@ bool operator==(const FBlendStateInitializerRHI::FRenderTarget& A, const FBlendS
 	return bSame;
 }
 
-FName FRHIResource::GetOwnerName() const
-{
-#if RHI_ENABLE_RESOURCE_INFO
-	return OwnerName;
-#else
-	return NAME_None;
-#endif
-}
-
-void FRHIResource::SetOwnerName(const FName& InOwnerName)
-{
-#if RHI_ENABLE_RESOURCE_INFO
-	OwnerName = InOwnerName;
-#endif
-}
-
 #if RHI_ENABLE_RESOURCE_INFO
 
 static FCriticalSection GRHIResourceTrackingCriticalSection;

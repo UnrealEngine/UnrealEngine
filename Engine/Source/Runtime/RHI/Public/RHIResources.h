@@ -106,8 +106,20 @@ public:
 
 	inline ERHIResourceType GetType() const { return ResourceType; }
 
-	RHI_API FName GetOwnerName() const;
-	RHI_API void SetOwnerName(const FName& InOwnerName);
+	FName GetOwnerName() const
+	{
+#if RHI_ENABLE_RESOURCE_INFO
+		return OwnerName;
+#else
+		return NAME_None;
+#endif
+	}
+	void SetOwnerName(FName InOwnerName)
+	{
+#if RHI_ENABLE_RESOURCE_INFO
+		OwnerName = InOwnerName;
+#endif
+	}
 
 #if RHI_ENABLE_RESOURCE_INFO
 	// Get resource info if available.
@@ -2028,7 +2040,7 @@ public:
 		return LastRenderTime.GetLastRenderTime();
 	}
 
-	RHI_API void SetName(const FName& InName);
+	RHI_API void SetName(FName InName);
 
 	///
 	/// Deprecated functions

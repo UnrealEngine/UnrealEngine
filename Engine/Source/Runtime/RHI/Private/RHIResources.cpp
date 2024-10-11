@@ -128,9 +128,10 @@ FRHITexture::FRHITexture(const FRHITextureCreateDesc& InDesc)
 	, TextureDesc(InDesc)
 {
 	SetName(InDesc.DebugName);
+	SetOwnerName(InDesc.OwnerName);
 }
 
-void FRHITexture::SetName(const FName& InName)
+void FRHITexture::SetName(FName InName)
 {
 	Name = InName;
 
