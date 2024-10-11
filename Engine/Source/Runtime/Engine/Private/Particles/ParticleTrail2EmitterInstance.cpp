@@ -86,9 +86,9 @@ void FParticleTrailsEmitterInstance_Base::Init()
 	SetupTrailModules();
 }
 
-void FParticleTrailsEmitterInstance_Base::InitParameters(UParticleEmitter* InTemplate, UParticleSystemComponent* InComponent)
+void FParticleTrailsEmitterInstance_Base::InitParameters(UParticleEmitter* InTemplate)
 {
-	FParticleEmitterInstance::InitParameters(InTemplate, InComponent);
+	FParticleEmitterInstance::InitParameters(InTemplate);
 	if (GIsEditor)
 	{
 		UParticleLODLevel* LODLevel	= InTemplate->GetLODLevel(0);
@@ -778,8 +778,8 @@ UMaterialInterface* FParticleTrailsEmitterInstance_Base::GetCurrentMaterial()
 	FParticleRibbonEmitterInstance.
 -----------------------------------------------------------------------------*/
 /** Constructor	*/
-FParticleRibbonEmitterInstance::FParticleRibbonEmitterInstance() :
-	  FParticleTrailsEmitterInstance_Base()
+FParticleRibbonEmitterInstance::FParticleRibbonEmitterInstance(UParticleSystemComponent& InComponent) :
+	  FParticleTrailsEmitterInstance_Base(InComponent)
 	, TrailTypeData(NULL)
 	, SpawnPerUnitModule(NULL)
 	, SourceModule(NULL)
@@ -813,9 +813,9 @@ FParticleRibbonEmitterInstance::~FParticleRibbonEmitterInstance()
 {
 }
 
-void FParticleRibbonEmitterInstance::InitParameters(UParticleEmitter* InTemplate, UParticleSystemComponent* InComponent)
+void FParticleRibbonEmitterInstance::InitParameters(UParticleEmitter* InTemplate)
 {
-	FParticleTrailsEmitterInstance_Base::InitParameters(InTemplate, InComponent);
+	FParticleTrailsEmitterInstance_Base::InitParameters(InTemplate);
 
 	// We don't support LOD on trails
 	UParticleLODLevel* LODLevel	= InTemplate->GetLODLevel(0);
@@ -2886,8 +2886,8 @@ void FParticleRibbonEmitterInstance::ApplyWorldOffset(FVector InOffset, bool bWo
 //	FParticleAnimTrailEmitterInstance
 //
 /** Constructor	*/
-FParticleAnimTrailEmitterInstance::FParticleAnimTrailEmitterInstance() :
-	  FParticleTrailsEmitterInstance_Base()
+FParticleAnimTrailEmitterInstance::FParticleAnimTrailEmitterInstance(UParticleSystemComponent& InComponent) :
+	  FParticleTrailsEmitterInstance_Base(InComponent)
 	, TrailTypeData(NULL)
 	, SpawnPerUnitModule(NULL)
 	, FirstSocketName(NAME_None)
@@ -2912,9 +2912,9 @@ FParticleAnimTrailEmitterInstance::~FParticleAnimTrailEmitterInstance()
 {
 }
 
-void FParticleAnimTrailEmitterInstance::InitParameters(UParticleEmitter* InTemplate, UParticleSystemComponent* InComponent)
+void FParticleAnimTrailEmitterInstance::InitParameters(UParticleEmitter* InTemplate)
 {
-	FParticleTrailsEmitterInstance_Base::InitParameters(InTemplate, InComponent);
+	FParticleTrailsEmitterInstance_Base::InitParameters(InTemplate);
 
 	// We don't support LOD on trails
 	UParticleLODLevel* LODLevel	= InTemplate->GetLODLevel(0);

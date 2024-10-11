@@ -53,8 +53,8 @@ DECLARE_CYCLE_STAT(TEXT("BeamEmitterInstance Init"), STAT_BeamEmitterInstance_In
  *	Structure for beam emitter instances
  */
 /** Constructor	*/
-FParticleBeam2EmitterInstance::FParticleBeam2EmitterInstance() :
-	FParticleEmitterInstance()
+FParticleBeam2EmitterInstance::FParticleBeam2EmitterInstance(UParticleSystemComponent& InComponent) :
+	FParticleEmitterInstance(InComponent)
 	, BeamTypeData(NULL)
 	, BeamModule_Source(NULL)
 	, BeamModule_Target(NULL)
@@ -385,9 +385,9 @@ void FParticleBeam2EmitterInstance::ApplyWorldOffset(FVector InOffset, bool bWor
 }
 
 
-void FParticleBeam2EmitterInstance::InitParameters(UParticleEmitter* InTemplate, UParticleSystemComponent* InComponent)
+void FParticleBeam2EmitterInstance::InitParameters(UParticleEmitter* InTemplate)
 {
-	FParticleEmitterInstance::InitParameters(InTemplate, InComponent);
+	FParticleEmitterInstance::InitParameters(InTemplate);
 
 	UParticleLODLevel* LODLevel	= InTemplate->GetLODLevel(0);
 	check(LODLevel);

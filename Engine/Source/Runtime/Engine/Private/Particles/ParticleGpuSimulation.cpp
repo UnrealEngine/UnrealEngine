@@ -3202,8 +3202,9 @@ class FGPUSpriteParticleEmitterInstance : public FParticleEmitterInstance
 public:
 
 /** Initialization constructor. */
-FGPUSpriteParticleEmitterInstance(FFXSystem* InFXSystem, FGPUSpriteEmitterInfo& InEmitterInfo)
-	: FXSystem(InFXSystem)
+FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSystem* InFXSystem, FGPUSpriteEmitterInfo& InEmitterInfo)
+	: FParticleEmitterInstance(InComponent)
+	, FXSystem(InFXSystem)
 	, EmitterInfo(InEmitterInfo)
 	, LocalVectorFieldRotation(FRotator::ZeroRotator)
 	, PointAttractorStrength(0.0f)
@@ -5236,9 +5237,9 @@ void FFXSystem::VisualizeGPUParticles(FCanvas* Canvas)
 	External interface.
 -----------------------------------------------------------------------------*/
 
-FParticleEmitterInstance* FFXSystem::CreateGPUSpriteEmitterInstance( FGPUSpriteEmitterInfo& EmitterInfo )
+FParticleEmitterInstance* FFXSystem::CreateGPUSpriteEmitterInstance(UParticleSystemComponent& InComponent, FGPUSpriteEmitterInfo& EmitterInfo )
 {
-	return new FGPUSpriteParticleEmitterInstance( this, EmitterInfo );
+	return new FGPUSpriteParticleEmitterInstance(InComponent, this, EmitterInfo );
 }
 
 /**

@@ -35,7 +35,7 @@ class UParticleModuleTypeDataBase : public UParticleModule
 	virtual bool RequiresBuild() const { return false; }
 
 	// @todo document
-	virtual FParticleEmitterInstance* CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent* InComponent);
+	virtual FParticleEmitterInstance* CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent& InComponent);
 
 	virtual const FVertexFactoryType* GetVertexFactoryType() const { return nullptr; }
 	virtual EPrimitiveType GetPrimitiveType() const { return PT_TriangleList; }

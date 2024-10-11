@@ -263,7 +263,7 @@ class UParticleEmitter : public UObject
 	//~ End UObject Interface
 
 	// @todo document
-	virtual FParticleEmitterInstance* CreateInstance(UParticleSystemComponent* InComponent);
+	virtual FParticleEmitterInstance* CreateInstance(UParticleSystemComponent& InComponent);
 
 	// Sets up this emitter with sensible defaults so we can see some particles as soon as its created.
 	virtual void SetToSensibleDefaults() {}

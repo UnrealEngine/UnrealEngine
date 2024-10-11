@@ -17,6 +17,7 @@ class FCanvas;
 class FGlobalDistanceFieldParameterData;
 class FParticleSimulationGPU;
 class FParticleSimulationResources;
+class UParticleSystemComponent;
 class UVectorFieldComponent;
 struct FGPUSpriteEmitterInfo;
 struct FParticleEmitterInstance;
@@ -204,7 +205,7 @@ public:
 	virtual void AddVectorField(UVectorFieldComponent* VectorFieldComponent) override;
 	virtual void RemoveVectorField(UVectorFieldComponent* VectorFieldComponent) override;
 	virtual void UpdateVectorField(UVectorFieldComponent* VectorFieldComponent) override;
-	FParticleEmitterInstance* CreateGPUSpriteEmitterInstance(FGPUSpriteEmitterInfo& EmitterInfo);
+	FParticleEmitterInstance* CreateGPUSpriteEmitterInstance(UParticleSystemComponent& InComponent, FGPUSpriteEmitterInfo& EmitterInfo);
 	virtual void PreInitViews(class FRDGBuilder& GraphBuilder, bool bAllowGPUParticleUpdate, const TArrayView<const FSceneViewFamily*>& ViewFamilies, const FSceneViewFamily* CurrentFamily) override;
 	virtual void PostInitViews(FRDGBuilder& GraphBuilder, TConstStridedView<FSceneView> Views, bool bAllowGPUParticleUpdate) override;
 	virtual bool UsesGlobalDistanceField() const override;

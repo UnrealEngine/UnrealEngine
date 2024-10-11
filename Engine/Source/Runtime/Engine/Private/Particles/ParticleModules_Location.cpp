@@ -128,7 +128,7 @@ void UParticleModuleLocation::SpawnEx(const FSpawnContext& Context, struct FRand
 
 	LocationOffset = Owner->EmitterToSimulation.TransformVector(LocationOffset);
 	Particle.Location += LocationOffset;
-	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 }
 
 void UParticleModuleLocation::Render3DPreview(const FPreviewContext& Context)
@@ -229,7 +229,7 @@ void UParticleModuleLocationWorldOffset::SpawnEx(const FSpawnContext& Context, s
 		FVector StartLoc = StartLocation.GetValue(Owner->EmitterTime, Context.GetDistributionData(), 0, InRandomStream);
 		Particle.Location += InvMat.TransformVector(StartLoc);
 	}
-	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 }
 
 /*-----------------------------------------------------------------------------
@@ -323,7 +323,7 @@ void UParticleModuleLocationDirect::Spawn(const FSpawnContext& Context)
 	PARTICLE_ELEMENT(FVector, LocOffset);
 	LocOffset	= LocationOffset.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 	Particle.Location += LocOffset;
-	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 }
 
 void UParticleModuleLocationDirect::Update(const FUpdateContext& Context)
@@ -357,7 +357,7 @@ void UParticleModuleLocationDirect::Update(const FUpdateContext& Context)
 		float InvDeltaTime = (DeltaTime > 0.0f) ? 1.0f / DeltaTime : 0.0f;
 		Particle.Velocity	 = (FVector3f)ScaleDiffA * InvDeltaTime;
 		Particle.Location	+= ScaleDiffB;
-		ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+		ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 	}
 	END_UPDATE_LOOP;
 }
@@ -525,9 +525,9 @@ void UParticleModuleLocationEmitter::Spawn(const FSpawnContext& Context)
 				}
 			}
 		}
-		ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
-		ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
-		ensureMsgf(!Particle.BaseVelocity.ContainsNaN(), TEXT("NaN in Particle Base Velocity. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+		ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
+		ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
+		ensureMsgf(!Particle.BaseVelocity.ContainsNaN(), TEXT("NaN in Particle Base Velocity. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 }
 
 uint32 UParticleModuleLocationEmitter::RequiredBytesPerInstance()
@@ -595,8 +595,8 @@ void UParticleModuleLocationEmitterDirect::Spawn(const FSpawnContext& Context)
 			Particle.OldLocation	= pkParticle->OldLocation;
 			Particle.Velocity		= pkParticle->Velocity;
 			Particle.RelativeTime	= pkParticle->RelativeTime;
-			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
-			ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
+			ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 		}
 } 
 
@@ -637,8 +637,8 @@ void UParticleModuleLocationEmitterDirect::Update(const FUpdateContext& Context)
 				Particle.OldLocation	= pkParticle->OldLocation;
 				Particle.Velocity		= pkParticle->Velocity;
 				Particle.RelativeTime	= pkParticle->RelativeTime;
-				ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
-				ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+				ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
+				ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 			}
 		}
 	END_UPDATE_LOOP;
@@ -857,7 +857,7 @@ void UParticleModuleLocationPrimitiveTriangle::SpawnEx(const FSpawnContext& Cont
 	LocationOffset = Owner->EmitterToSimulation.TransformVector(LocationOffset);
 
 	Particle.Location += LocationOffset;
-	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 }
 
 void UParticleModuleLocationPrimitiveTriangle::Render3DPreview(const FPreviewContext& Context)
@@ -1102,8 +1102,8 @@ void UParticleModuleLocationPrimitiveCylinder::SpawnEx(const FSpawnContext& Cont
 		Particle.Velocity		+= (FVector3f)vVelocity;
 		Particle.BaseVelocity	+= (FVector3f)vVelocity;
 	}
-	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
-	ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
+	ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 }
 
 void UParticleModuleLocationPrimitiveCylinder::Render3DPreview(const FPreviewContext& Context)
@@ -1332,8 +1332,8 @@ void UParticleModuleLocationPrimitiveSphere::SpawnEx(const FSpawnContext& Contex
 		Particle.Velocity		+= (FVector3f)vVelocity;
 		Particle.BaseVelocity	+= (FVector3f)vVelocity;
 	}
-	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
-	ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+	ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
+	ensureMsgf(!Particle.Velocity.ContainsNaN(), TEXT("NaN in Particle Velocity. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 }
 
 void UParticleModuleLocationPrimitiveSphere::Render3DPreview(const FPreviewContext& Context)
@@ -1615,12 +1615,12 @@ void UParticleModuleLocationBoneSocket::Spawn(const FSpawnContext& Context)
 			FModuleLocationBoneSocketParticlePayload* ParticlePayload = (FModuleLocationBoneSocketParticlePayload*)((uint8*)&Particle + Context.Offset);
 			ParticlePayload->SourceIndex = SourceIndex;
 			Particle.Location = SourceLocation;
-			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 			if (InheritingBoneVelocity())
 			{
 				// Set the base velocity for this particle.
 				Particle.BaseVelocity = FMath::Lerp<FVector3f>(Particle.BaseVelocity, InstancePayload->BoneSocketVelocities[SourceIndex], InheritVelocityScale);
-				ensureMsgf(!Particle.BaseVelocity.ContainsNaN(), TEXT("NaN in Particle Base Velocity. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+				ensureMsgf(!Particle.BaseVelocity.ContainsNaN(), TEXT("NaN in Particle Base Velocity. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 			}
 			if (bMeshRotationActive) // Note that right now the rotation wil *always* be Identity (see comments above)
 			{
@@ -1703,7 +1703,7 @@ void UParticleModuleLocationBoneSocket::Update(const FUpdateContext& Context)
 		if (GetParticleLocation(InstancePayload, Owner, SourceComponent, ParticlePayload->SourceIndex, SourceLocation, SourceRotation) == true)
 		{
 			Particle.Location = SourceLocation;
-			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 			if (bMeshRotationActive) // Note that right now due to logic above, the rotation will always be identity
 			{
 				FMeshRotationPayloadData* PayloadData = (FMeshRotationPayloadData*)((uint8*)&Particle + MeshRotationOffset);
@@ -2380,7 +2380,7 @@ void UParticleModuleLocationSkelVertSurface::Spawn(const FSpawnContext& Context)
 			FModuleLocationVertSurfaceParticlePayload* ParticlePayload = (FModuleLocationVertSurfaceParticlePayload*)((uint8*)&Particle + Context.Offset);
 			ParticlePayload->SourceIndex = SourceIndex;
 			Particle.Location = SourceLocation;
-			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 
 			// Set the base velocity
 			if(bInheritBoneVelocity && ActiveBoneIndex != INDEX_NONE)
@@ -2389,7 +2389,7 @@ void UParticleModuleLocationSkelVertSurface::Spawn(const FSpawnContext& Context)
 				if(VelocityIndex != INDEX_NONE)
 				{
 					Particle.BaseVelocity = FMath::Lerp(Particle.BaseVelocity, InstancePayload->BoneVelocities[VelocityIndex], InheritVelocityScale);
-					ensureMsgf(!Particle.BaseVelocity.ContainsNaN(), TEXT("NaN in Particle Base Velocity. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+					ensureMsgf(!Particle.BaseVelocity.ContainsNaN(), TEXT("NaN in Particle Base Velocity. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 				}
 			}
 			
@@ -2544,7 +2544,7 @@ void UParticleModuleLocationSkelVertSurface::Update(const FUpdateContext& Contex
 		if (GetParticleLocation(Context, InstancePayload, SourceComponent, ParticlePayload->SourceIndex, SourceLocation, SourceRotation) == true)
 		{
 			Particle.Location = SourceLocation;
-			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), Owner->Component ? *GetNameSafe(Owner->Component->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Owner->Component));
+			ensureMsgf(!Particle.Location.ContainsNaN(), TEXT("NaN in Particle Location. Template: %s, Component: %s"), *Context.GetTemplateName(), *Context.GetInstanceName());
 			if (bMeshRotationActive)
 			{
 				if (bOrientMeshEmitters)

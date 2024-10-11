@@ -2851,6 +2851,20 @@ UObject* UParticleModuleAcceleration::FContext::GetDistributionData() const
 	return Owner.Component;
 }
 
+FString UParticleModuleAcceleration::FContext::GetTemplateName() const
+{
+	if (Owner.Component)
+	{
+		return GetNameSafe(Owner.Component->Template);
+	}
+	return TEXT("UNKNOWN");
+}
+
+FString UParticleModuleAcceleration::FContext::GetInstanceName() const
+{
+	return GetPathNameSafe(Owner.Component);
+}
+
 void UParticleModuleAcceleration::Spawn(const FSpawnContext& Context)
 {
 	FParticleEmitterInstance& Owner = Context.Owner;
@@ -3404,7 +3418,7 @@ UParticleModuleTypeDataBase::UParticleModuleTypeDataBase(const FObjectInitialize
 	bUpdateModule = false;
 }
 
-FParticleEmitterInstance* UParticleModuleTypeDataBase::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent* InComponent)
+FParticleEmitterInstance* UParticleModuleTypeDataBase::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent& InComponent)
 {
 	return NULL;
 }
@@ -3443,13 +3457,13 @@ UParticleModuleTypeDataMesh::UParticleModuleTypeDataMesh(const FObjectInitialize
 	LODSizeScale = 1.0f;
 }
 
-FParticleEmitterInstance* UParticleModuleTypeDataMesh::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent* InComponent)
+FParticleEmitterInstance* UParticleModuleTypeDataMesh::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent& InComponent)
 {
 	SetToSensibleDefaults(InEmitterParent);
-	FParticleEmitterInstance* Instance = new FParticleMeshEmitterInstance();
+	FParticleEmitterInstance* Instance = new FParticleMeshEmitterInstance(InComponent);
 	check(Instance);
 
-	Instance->InitParameters(InEmitterParent, InComponent);
+	Instance->InitParameters(InEmitterParent);
 
 	CreateDistribution();
 
@@ -5011,23 +5025,22 @@ void UParticleModuleTypeDataGpu::Build( FParticleEmitterBuildInfo& EmitterBuildI
 	}
 }
 
-FParticleEmitterInstance* UParticleModuleTypeDataGpu::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent* InComponent)
+FParticleEmitterInstance* UParticleModuleTypeDataGpu::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent& InComponent)
 {
-	check(InComponent);
-	UWorld* World = InComponent->GetWorld();
+	UWorld* World = InComponent.GetWorld();
 	check(World);
 	UE_LOG(LogParticles,Verbose,
 		TEXT("Create GPU Sprite Emitter @ %fs %s"), World->TimeSeconds,
-		InComponent->Template != NULL ? *InComponent->Template->GetName() : TEXT("NULL"));
+		InComponent.Template != NULL ? *InComponent.Template->GetName() : TEXT("NULL"));
 
 	FParticleEmitterInstance* Instance = NULL;
 	if (World->Scene && RHISupportsGPUParticles())
 	{
 		LLM_SCOPE(ELLMTag::Particles);
 
-		check( InComponent && InComponent->FXSystem );
-		Instance = InComponent->FXSystem->CreateGPUSpriteEmitterInstance( EmitterInfo );
-		Instance->InitParameters( InEmitterParent, InComponent );
+		check( InComponent.FXSystem );
+		Instance = InComponent.FXSystem->CreateGPUSpriteEmitterInstance(InComponent, EmitterInfo );
+		Instance->InitParameters( InEmitterParent );
 	}
 	return Instance;
 }

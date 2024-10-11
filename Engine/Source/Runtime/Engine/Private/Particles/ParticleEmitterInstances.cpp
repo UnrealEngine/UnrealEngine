@@ -391,9 +391,9 @@ FParticleEmitterBuildInfo::FParticleEmitterBuildInfo()
 const float FParticleEmitterInstance::PeakActiveParticleUpdateDelta = 0.05f;
 
 /** Constructor	*/
-FParticleEmitterInstance::FParticleEmitterInstance() :
+FParticleEmitterInstance::FParticleEmitterInstance(UParticleSystemComponent& InComponent) :
 	  SpriteTemplate(NULL)
-    , Component(NULL)
+    , Component(&InComponent)
     , CurrentLODLevel(NULL)
     , CurrentLODLevelIndex(0)
     , TypeDataOffset(0)
@@ -472,12 +472,11 @@ void FParticleEmitterInstance::PreDestructorCall()
 }
 #endif
 
-void FParticleEmitterInstance::InitParameters(UParticleEmitter* InTemplate, UParticleSystemComponent* InComponent)
+void FParticleEmitterInstance::InitParameters(UParticleEmitter* InTemplate)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ParticleEmitterInstance_InitParameters);
 
 	SpriteTemplate = InTemplate;
-	Component = InComponent;
 	SetupEmitterDuration();
 }
 
@@ -3021,8 +3020,8 @@ void FParticleEmitterInstance::GetScreenAlignmentAndScale(int32& OutScreenAlign,
  *	The structure for a standard sprite emitter instance.
  */
 /** Constructor	*/
-FParticleSpriteEmitterInstance::FParticleSpriteEmitterInstance() :
-	FParticleEmitterInstance()
+FParticleSpriteEmitterInstance::FParticleSpriteEmitterInstance(UParticleSystemComponent& InComponent) :
+	FParticleEmitterInstance(InComponent)
 {
 }
 
@@ -3193,8 +3192,8 @@ UMaterialInterface* FParticleEmitterInstance::GetCurrentMaterial()
  */
 
 /** Constructor	*/
-FParticleMeshEmitterInstance::FParticleMeshEmitterInstance() :
-	  FParticleEmitterInstance()
+FParticleMeshEmitterInstance::FParticleMeshEmitterInstance(UParticleSystemComponent& InComponent) :
+	  FParticleEmitterInstance(InComponent)
 	, MeshTypeData(NULL)
 	, MeshRotationActive(false)
 	, MeshRotationOffset(0)
@@ -3203,11 +3202,11 @@ FParticleMeshEmitterInstance::FParticleMeshEmitterInstance() :
 }
 
 
-void FParticleMeshEmitterInstance::InitParameters(UParticleEmitter* InTemplate, UParticleSystemComponent* InComponent)
+void FParticleMeshEmitterInstance::InitParameters(UParticleEmitter* InTemplate)
 {
 	SCOPE_CYCLE_COUNTER(STAT_MeshEmitterInstance_InitParameters);
 
-	FParticleEmitterInstance::InitParameters(InTemplate, InComponent);
+	FParticleEmitterInstance::InitParameters(InTemplate);
 
 	// Get the type data module
 	UParticleLODLevel* LODLevel	= InTemplate->GetLODLevel(0);

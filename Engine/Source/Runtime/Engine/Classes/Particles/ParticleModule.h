@@ -238,6 +238,8 @@ class UParticleModule : public UObject
 		FParticleEmitterInstance& Owner;
 		const FTransform& GetTransform() const;
 		UObject* GetDistributionData() const;
+		FString GetTemplateName() const;
+		FString GetInstanceName() const;
 		FContext(FParticleEmitterInstance& Ow) : Owner(Ow) {}
 	};
 

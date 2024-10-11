@@ -922,7 +922,7 @@ UParticleEmitter::UParticleEmitter(const FObjectInitializer& ObjectInitializer)
 
 }
 
-FParticleEmitterInstance* UParticleEmitter::CreateInstance(UParticleSystemComponent* InComponent)
+FParticleEmitterInstance* UParticleEmitter::CreateInstance(UParticleSystemComponent& InComponent)
 {
 	UE_LOG(LogParticles, Fatal,TEXT("UParticleEmitter::CreateInstance is pure virtual")); 
 	return NULL; 
@@ -2050,7 +2050,7 @@ void UParticleSpriteEmitter::PostLoad()
 	}
 }
 
-FParticleEmitterInstance* UParticleSpriteEmitter::CreateInstance(UParticleSystemComponent* InComponent)
+FParticleEmitterInstance* UParticleSpriteEmitter::CreateInstance(UParticleSystemComponent& InComponent)
 {
 	// If this emitter was cooked out or has no valid LOD levels don't create an instance for it.
 	if ((bCookedOut == true) || (LODLevels.Num() == 0))
@@ -2070,10 +2070,9 @@ FParticleEmitterInstance* UParticleSpriteEmitter::CreateInstance(UParticleSystem
 	}
 	else
 	{
-		check(InComponent);
-		Instance = new FParticleSpriteEmitterInstance();
+		Instance = new FParticleSpriteEmitterInstance(InComponent);
 		check(Instance);
-		Instance->InitParameters(this, InComponent);
+		Instance->InitParameters(this);
 	}
 
 	if (Instance)
@@ -5967,14 +5966,14 @@ void UParticleSystemComponent::InitParticles()
 					}
 					else
 					{
-						Instance = Emitter->CreateInstance(this);
+						Instance = Emitter->CreateInstance(*this);
 						EmitterInstances[Idx] = Instance;
 					}
 
 					if (Instance)
 					{
 						Instance->bEnabled = true;
-						Instance->InitParameters(Emitter, this);
+						Instance->InitParameters(Emitter);
 						Instance->Init();
 
 						PreferredLODLevel = FMath::Min(PreferredLODLevel, Emitter->LODLevels.Num());

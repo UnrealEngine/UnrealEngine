@@ -232,11 +232,11 @@ void UParticleModuleTypeDataRibbon::PostEditChangeProperty(FPropertyChangedEvent
 }
 #endif // WITH_EDITOR
 
-FParticleEmitterInstance* UParticleModuleTypeDataRibbon::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent* InComponent)
+FParticleEmitterInstance* UParticleModuleTypeDataRibbon::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent& InComponent)
 {
-	FParticleEmitterInstance* Instance = new FParticleRibbonEmitterInstance();
+	FParticleEmitterInstance* Instance = new FParticleRibbonEmitterInstance(InComponent);
 	check(Instance);
-	Instance->InitParameters(InEmitterParent, InComponent);
+	Instance->InitParameters(InEmitterParent);
 	return Instance;
 }
 
@@ -274,11 +274,11 @@ uint32 UParticleModuleTypeDataAnimTrail::RequiredBytes(UParticleModuleTypeDataBa
 	return sizeof(FAnimTrailTypeDataPayload);
 }
 
-FParticleEmitterInstance* UParticleModuleTypeDataAnimTrail::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent* InComponent)
+FParticleEmitterInstance* UParticleModuleTypeDataAnimTrail::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent& InComponent)
 {
-	FParticleEmitterInstance* Instance = new FParticleAnimTrailEmitterInstance();
+	FParticleEmitterInstance* Instance = new FParticleAnimTrailEmitterInstance(InComponent);
 	check(Instance);
-	Instance->InitParameters(InEmitterParent, InComponent);
+	Instance->InitParameters(InEmitterParent);
 	return Instance;
 }
 

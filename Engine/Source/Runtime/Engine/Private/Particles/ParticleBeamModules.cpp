@@ -689,13 +689,13 @@ void UParticleModuleTypeDataBeam2::PostEditChangeProperty(FPropertyChangedEvent&
 }
 #endif // WITH_EDITOR
 
-FParticleEmitterInstance* UParticleModuleTypeDataBeam2::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent* InComponent)
+FParticleEmitterInstance* UParticleModuleTypeDataBeam2::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent& InComponent)
 {
 	SetToSensibleDefaults(InEmitterParent);
-	FParticleEmitterInstance* Instance = new FParticleBeam2EmitterInstance();
+	FParticleEmitterInstance* Instance = new FParticleBeam2EmitterInstance(InComponent);
 	check(Instance);
 
-	Instance->InitParameters(InEmitterParent, InComponent);
+	Instance->InitParameters(InEmitterParent);
 
 	return Instance;
 }
