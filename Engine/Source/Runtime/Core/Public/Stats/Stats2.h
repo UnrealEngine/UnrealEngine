@@ -27,6 +27,7 @@
 #include "Misc/Build.h"
 #include "Misc/CString.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/SourceLocation.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "StatsCommon.h"
@@ -1666,7 +1667,7 @@ public:
 	 * Pushes the specified stat onto the hierarchy for this thread. Starts
 	 * the timing of the cycles used
 	 */
-	FORCEINLINE_STATS void Start(TStatId InStatId, EStatFlags InStatFlags, bool bAlways = false)
+	FORCEINLINE_STATS void Start(TStatId InStatId, EStatFlags InStatFlags, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current())
 	{
 		FMinimalName StatMinimalName = InStatId.GetMinimalName(EMemoryOrder::Relaxed);
 		if (StatMinimalName.IsNone())
@@ -1689,7 +1690,7 @@ public:
 			if (UE_TRACE_CHANNELEXPR_IS_ENABLED(CpuChannel))
 			{
 				FName StatName = MinimalNameToName(StatMinimalName);
-				FCpuProfilerTrace::OutputBeginDynamicEventWithId(StatName, InStatId.GetStatDescriptionWIDE());
+				FCpuProfilerTrace::OutputBeginDynamicEventWithId(StatName, InStatId.GetStatDescriptionWIDE(), SourceLocation.GetFileName(), SourceLocation.GetLine());
 				EmittedEvent |= TraceEvent;
 			}
 #endif
@@ -1704,9 +1705,9 @@ public:
 		}
 	}
 
-	FORCEINLINE_STATS void Start(TStatId InStatId, bool bAlways = false)
+	FORCEINLINE_STATS void Start(TStatId InStatId, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current())
 	{
-		Start(InStatId, EStatFlags::None, bAlways);
+		Start(InStatId, EStatFlags::None, bAlways, SourceLocation);
 	}
 
 	FORCEINLINE_STATS void StartTrace(const FName Name)

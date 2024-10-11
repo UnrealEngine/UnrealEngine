@@ -17,6 +17,7 @@
 #include "ProfilingDebugging/UMemoryDefines.h"
 #include "Stats/Stats2.h"
 #include "AutoRTFM/AutoRTFM.h"
+#include "Misc/SourceLocation.h"
 
 /** 
  *	Learn about the Stats System at docs.unrealengine.com
@@ -65,14 +66,14 @@ public:
 	 * Pushes the specified stat onto the hierarchy for this thread. Starts
 	 * the timing of the cycles used
 	 */
-	FORCEINLINE_STATS FScopeCycleCounter( TStatId StatId, EStatFlags StatFlags, bool bAlways = false)
+	FORCEINLINE_STATS FScopeCycleCounter( TStatId StatId, EStatFlags StatFlags, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current())
 	{
-		AutoRTFM::Open([&]{ Start( StatId, StatFlags, bAlways); });
+		AutoRTFM::Open([&]{ Start(StatId, StatFlags, bAlways, SourceLocation); });
 		AutoRTFM::PushOnAbortHandler(this, [this](){ this->Stop(); });
 	}
 
-	FORCEINLINE_STATS FScopeCycleCounter(TStatId StatId, bool bAlways = false)
-		: FScopeCycleCounter(StatId, EStatFlags::None, bAlways)
+	FORCEINLINE_STATS FScopeCycleCounter(TStatId StatId, bool bAlways = false, UE::FSourceLocation SourceLocation = UE::FSourceLocation::Current())
+		: FScopeCycleCounter(StatId, EStatFlags::None, bAlways, SourceLocation)
 	{
 	}
 

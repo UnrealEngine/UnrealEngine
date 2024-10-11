@@ -60,10 +60,10 @@ namespace UE
 			}
 
 		private:
-			uint_least32_t Line;
-			uint_least32_t Column;
-			const char* FileName;
-			const char* FunctionName;
+			uint_least32_t Line = 0;
+			uint_least32_t Column = 0;
+			const char* FileName = nullptr;
+			const char* FunctionName = nullptr;
 		};
 	#endif // __cpp_lib_source_location
 #else // UE_INCLUDE_SOURCE_LOCATION
