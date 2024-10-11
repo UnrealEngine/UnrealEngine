@@ -1181,6 +1181,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				bool isBlueprintEvent = function.FunctionFlags.HasAnyFlags(EFunctionFlags.BlueprintEvent);
 				bool isNetEvent = function.FunctionFlags.HasAnyFlags(EFunctionFlags.Net);
+				bool isNetRemoteEvent = isNetEvent && !function.FunctionFlags.HasAnyFlags(EFunctionFlags.NetClient | EFunctionFlags.NetServer | EFunctionFlags.NetMulticast);
 				bool isCallInEditor = function.MetaData.ContainsKey(UhtNames.CallInEditor);
 				bool isEditorFunction = function.FunctionFlags.HasAnyFlags(EFunctionFlags.EditorOnly);
 				bool hasValidCppImpl = (function.StrippedFunctionName != function.CppImplName);
@@ -1217,7 +1218,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.Append("\t{\r\n");
 
 					AppendEventFunctionPrologue(builder, function, function.EngineName, /*tabs*/ 1, "\r\n", /*addEventParameterStruct=*/false,/*addEventParameterStruct*/ false);
-				}								
+				}
+
+				// For remote net functions add them to our tracking stack
+				if (isNetRemoteEvent)
+				{
+					builder.Append("\tUE::Net::Private::FScopedRemoteRPCMode CallingRemoteRPC(Func, UE::Net::Private::ERemoteFunctionMode::Sending);\r\n");
+				}
 
 				// Cast away const just in case, because ProcessEvent isn't const
 				builder.Append('\t');

@@ -18,6 +18,7 @@
 #include "Engine/Engine.h"
 #include "Net/Core/PropertyConditions/RepChangedPropertyTracker.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "UObject/CoreNetContext.h"
 #include "UObject/ObjectSaveContext.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
@@ -5120,7 +5121,7 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 			return Callspace;
 		}
 	}
-	else if (UE::Net::FNetContext::IsInsideNetRPC())
+	else if (UE::Net::Private::FCoreNetContext::Get()->GetCurrentRemoteFunctionMode() == UE::Net::Private::ERemoteFunctionMode::Receiving)
 	{
 		// Received a function with FUNC_Net but not Client, Server, or Multicast (Remote specifier) - can be sent bi-directionally
 		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace Received a Remote function, calling: %s %s"), *Function->GetName(), FunctionCallspace::ToString(Callspace));

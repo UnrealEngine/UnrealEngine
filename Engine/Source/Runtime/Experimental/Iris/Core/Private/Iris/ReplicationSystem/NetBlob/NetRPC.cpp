@@ -25,6 +25,7 @@
 #include "Iris/Core/IrisProfiler.h"
 #include "Containers/ArrayView.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "UObject/CoreNetContext.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogIrisRpc, Log, All);
 
@@ -589,6 +590,7 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 #endif
 
 		UE::Net::FScopedNetContextRPC CallingRPC;
+		UE::Net::Private::FScopedRemoteRPCMode ReceivingRemoteRPC(ActualFunction, UE::Net::Private::ERemoteFunctionMode::Receiving);
 		Object->ProcessEvent(const_cast<UFunction*>(ActualFunction), FunctionParameters);
 	}
 
