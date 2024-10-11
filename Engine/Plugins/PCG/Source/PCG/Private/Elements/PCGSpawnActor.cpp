@@ -678,13 +678,17 @@ void FPCGSpawnActorElement::CollapseIntoTargetActor(FPCGSubgraphContext* Context
 
 	const UPCGSpawnActorSettings* Settings = Context->GetInputSettings<UPCGSpawnActorSettings>();
 	check(Settings);
+	
+	FPCGCrc SettingsCrc = Settings->GetSettingsCrc();
+	ensure(SettingsCrc.IsValid());
 
 	TMap<FPCGISMComponentBuilderParams, TArray<FTransform>> MeshDescriptorTransforms;
 
-	AActor::ForEachComponentOfActorClassDefault<UStaticMeshComponent>(TemplateActorClass, [&MeshDescriptorTransforms](const UStaticMeshComponent* StaticMeshComponent)
+	AActor::ForEachComponentOfActorClassDefault<UStaticMeshComponent>(TemplateActorClass, [&MeshDescriptorTransforms, SettingsCrc](const UStaticMeshComponent* StaticMeshComponent)
 	{
 		FPCGISMComponentBuilderParams Params;
 		Params.Descriptor.InitFrom(StaticMeshComponent);
+		Params.SettingsCrc = SettingsCrc;
 		// TODO: No custom data float support?
 
 		TArray<FTransform>& Transforms = MeshDescriptorTransforms.FindOrAdd(Params);
@@ -715,7 +719,7 @@ void FPCGSpawnActorElement::CollapseIntoTargetActor(FPCGSubgraphContext* Context
 	{
 		const FPCGISMComponentBuilderParams& ISMCParams = ISMCBuilderTransforms.Key;
 
-		UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(TargetActor, Context->SourceComponent.Get(), Settings->GetStableUID(), ISMCParams);
+		UPCGManagedISMComponent* MISMC = UPCGActorHelpers::GetOrCreateManagedISMC(TargetActor, Context->SourceComponent.Get(), ISMCParams);
 		if (!MISMC)
 		{
 			continue;

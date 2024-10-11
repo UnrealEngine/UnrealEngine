@@ -279,8 +279,10 @@ public:
 	// Get the seed, combined with optional PCGComponent seed
 	int GetSeed(const UPCGComponent* InSourceComponent = nullptr) const;
 
-	/** Get the Crc value precomputed for these settings. */
-	const FPCGCrc& GetCachedCrc() const { return CachedCrc; }
+	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
+	const FPCGCrc& GetCachedCrc() const;
+
+	FPCGCrc GetSettingsCrc() const;
 
 #if WITH_EDITOR
 	/** Puts node title on node body, reducing overall node size */
@@ -614,8 +616,10 @@ private:
 	/** Calculate Crc for these settings and save it. */
 	void CacheCrc();
 
+#if WITH_EDITORONLY_DATA
 	/** The cached Crc for these settings. */
 	FPCGCrc CachedCrc;
+#endif
 
 	friend class FPCGGraphCompilerGPU;
 	friend class UPCGDataBinding;

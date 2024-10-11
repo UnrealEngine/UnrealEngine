@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGCrc.h"
 #include "Elements/PCGSplineMeshParams.h"
 #include "MeshSelectors/PCGISMDescriptor.h"
 
@@ -47,6 +48,7 @@ struct FPCGISMComponentBuilderParams
 
 	FPCGSoftISMComponentDescriptor Descriptor;
 	int32 NumCustomDataFloats = 0;
+	FPCGCrc SettingsCrc;
 	bool bAllowDescriptorChanges = true;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -68,6 +70,7 @@ struct FPCGSplineMeshComponentBuilderParameters
 {
 	FSplineMeshComponentDescriptor Descriptor;
 	FPCGSplineMeshParams SplineMeshParams;
+	FPCGCrc SettingsCrc;
 
 	friend inline uint32 GetTypeHash(const FPCGSplineMeshComponentBuilderParameters& Key)
 	{
@@ -88,10 +91,20 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	static UPCGManagedISMComponent* GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* SourceComponent, uint64 SettingsUID, const FPCGISMCBuilderParameters& Params);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+	UE_DEPRECATED(5.6, "Use signature with no SettingsUID. Make sure to fill Params.SettingsCRC to enable component reuse.")
 	static UInstancedStaticMeshComponent* GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* SourceComponent, uint64 SettingsUID, const FPCGISMComponentBuilderParams& Params);
+	UE_DEPRECATED(5.6, "Use signature with no SettingsUID. Make sure to fill Params.SettingsCRC to enable component reuse.")	
 	static UPCGManagedISMComponent* GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* SourceComponent, uint64 SettingsUID, const FPCGISMComponentBuilderParams& Params);
+	UE_DEPRECATED(5.6, "Use signature with no SettingsUID. Make sure to fill Params.SettingsCRC to enable component reuse.")
 	static USplineMeshComponent* GetOrCreateSplineMeshComponent(AActor* InTargetActor, UPCGComponent* SourceComponent, uint64 SettingsUID, const FPCGSplineMeshComponentBuilderParameters& Params);
+	UE_DEPRECATED(5.6, "Use signature with no SettingsUID. Make sure to fill Params.SettingsCRC to enable component reuse.")
 	static UPCGManagedSplineMeshComponent* GetOrCreateManagedSplineMeshComponent(AActor* InTargetActor, UPCGComponent* SourceComponent, uint64 SettingsUID, const FPCGSplineMeshComponentBuilderParameters& Params);
+	
+	static UInstancedStaticMeshComponent* GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGISMComponentBuilderParams& Params);
+	static UPCGManagedISMComponent* GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGISMComponentBuilderParams& Params);
+	static USplineMeshComponent* GetOrCreateSplineMeshComponent(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGSplineMeshComponentBuilderParameters& Params);
+	static UPCGManagedSplineMeshComponent* GetOrCreateManagedSplineMeshComponent(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGSplineMeshComponentBuilderParameters& Params);
+
 	static bool DeleteActors(UWorld* World, const TArray<TSoftObjectPtr<AActor>>& ActorsToDelete);
 
 	template <typename T, typename = typename std::enable_if_t<std::is_base_of_v<AActor, T>>>

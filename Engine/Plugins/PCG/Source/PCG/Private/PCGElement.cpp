@@ -870,7 +870,7 @@ void IPCGElement::GetDependenciesCrc(const FPCGDataCollection& InInput, const UP
 
 	if (InSettings)
 	{
-		const FPCGCrc& SettingsCrc = InSettings->GetCachedCrc();
+		FPCGCrc SettingsCrc = InSettings->GetSettingsCrc();
 		if (ensure(SettingsCrc.IsValid()))
 		{
 			Crc.Combine(SettingsCrc);

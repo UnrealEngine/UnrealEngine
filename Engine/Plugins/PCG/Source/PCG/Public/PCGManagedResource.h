@@ -261,8 +261,14 @@ public:
 
 	void SetRootLocation(const FVector& InRootLocation);
 
-	uint64 GetSettingsUID() const { return SettingsUID; }
-	void SetSettingsUID(uint64 InSettingsUID) { SettingsUID = InSettingsUID; }
+	FPCGCrc GetSettingsCrc() const { return SettingsCrc; }
+	void SetSettingsCrc(const FPCGCrc& InSettingsCrc) { SettingsCrc = InSettingsCrc; }
+
+	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
+	uint64 GetSettingsUID() const { return -1; }
+	
+	UE_DEPRECATED(5.6, "Use SetSettingsCrc instead")
+	void SetSettingsUID(uint64 InSettingsUID) { }
 
 protected:
 	UPROPERTY()
@@ -277,8 +283,8 @@ protected:
 	UPROPERTY()
 	FVector RootLocation = FVector::ZeroVector;
 
-	UPROPERTY(Transient)
-	uint64 SettingsUID = -1; // purposefully a value that will never happen in data
+	UPROPERTY()
+	FPCGCrc SettingsCrc;
 
 	// Cached raw pointer to ISM component
 	mutable UInstancedStaticMeshComponent* CachedRawComponentPtr = nullptr;
@@ -305,8 +311,14 @@ public:
 	void SetSplineMeshParams(const FPCGSplineMeshParams& InSplineMeshParams) { SplineMeshParams = InSplineMeshParams; }
 	const FPCGSplineMeshParams& GetSplineMeshParams() const { return SplineMeshParams; }
 
-	uint64 GetSettingsUID() const { return SettingsUID; }
-	void SetSettingsUID(uint64 InSettingsUID) { SettingsUID = InSettingsUID; }
+	FPCGCrc GetSettingsCrc() const { return SettingsCrc; }
+	void SetSettingsCrc(const FPCGCrc& InSettingsCrc) { SettingsCrc = InSettingsCrc; }
+
+	UE_DEPRECATED(5.6, "Use GetSettingsCrc instead")
+	uint64 GetSettingsUID() const { return -1; }
+
+	UE_DEPRECATED(5.6, "Use SetSettingsCrc instead")
+	void SetSettingsUID(uint64 InSettingsUID) { }
 
 protected:
 	UPROPERTY()
@@ -315,8 +327,8 @@ protected:
 	UPROPERTY()
 	FPCGSplineMeshParams SplineMeshParams;
 
-	UPROPERTY(Transient)
-	uint64 SettingsUID = -1; // purposefully a value that will never happen in data
+	UPROPERTY()
+	FPCGCrc SettingsCrc;
 
 	// Cached raw pointer to USplineMeshComponent
 	mutable USplineMeshComponent* CachedRawComponentPtr = nullptr;

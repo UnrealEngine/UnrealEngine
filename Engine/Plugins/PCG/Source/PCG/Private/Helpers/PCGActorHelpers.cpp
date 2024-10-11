@@ -52,9 +52,21 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 }
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+// deprecated
 UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGISMComponentBuilderParams& InParams)
 {
-	UPCGManagedISMComponent* MISMC = GetOrCreateManagedISMC(InTargetActor, InSourceComponent, SettingsUID, InParams);
+	return GetOrCreateISMC(InTargetActor, InSourceComponent, InParams);
+}
+
+// deprecated
+UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGISMComponentBuilderParams& InParams)
+{
+	return GetOrCreateManagedISMC(InTargetActor, InSourceComponent, InParams);
+}
+
+UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGISMComponentBuilderParams& InParams)
+{
+	UPCGManagedISMComponent* MISMC = GetOrCreateManagedISMC(InTargetActor, InSourceComponent, InParams);
 	if (MISMC)
 	{
 		return MISMC->GetComponent();
@@ -65,7 +77,7 @@ UInstancedStaticMeshComponent* UPCGActorHelpers::GetOrCreateISMC(AActor* InTarge
 	}
 }
 
-UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGISMComponentBuilderParams& InParams)
+UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGISMComponentBuilderParams& InParams)
 {
 	check(InTargetActor && InSourceComponent);
 
@@ -120,33 +132,36 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedISMC::FindMatchingMISMC);
 		UPCGManagedISMComponent* MatchingResource = nullptr;
-		InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor, SettingsUID](UPCGManagedResource* InResource)
+		if(InParams.SettingsCrc.IsValid())
 		{
-			// Early out if already found a match
-			if (MatchingResource)
+			InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, &Descriptor](UPCGManagedResource* InResource)
 			{
-				return;
-			}
-
-			if (UPCGManagedISMComponent* Resource = Cast<UPCGManagedISMComponent>(InResource))
-			{
-				if (Resource->GetSettingsUID() != SettingsUID || !Resource->CanBeUsed())
+				// Early out if already found a match
+				if (MatchingResource)
 				{
 					return;
 				}
 
-				if (UInstancedStaticMeshComponent* ISMC = Resource->GetComponent())
+				if (UPCGManagedISMComponent* Resource = Cast<UPCGManagedISMComponent>(InResource))
 				{
-					if (IsValid(ISMC) &&
-						ISMC->GetOwner() == InTargetActor &&
-						ISMC->NumCustomDataFloats == InParams.NumCustomDataFloats &&
-						Resource->GetDescriptor() == Descriptor)
+					if (!Resource->GetSettingsCrc().IsValid() || Resource->GetSettingsCrc() != InParams.SettingsCrc || !Resource->CanBeUsed())
 					{
-						MatchingResource = Resource;
+						return;
+					}
+
+					if (UInstancedStaticMeshComponent* ISMC = Resource->GetComponent())
+					{
+						if (IsValid(ISMC) &&
+							ISMC->GetOwner() == InTargetActor &&
+							ISMC->NumCustomDataFloats == InParams.NumCustomDataFloats &&
+							Resource->GetDescriptor() == Descriptor)
+						{
+							MatchingResource = Resource;
+						}
 					}
 				}
-			}
-		});
+			});
+		}
 
 		if (MatchingResource)
 		{
@@ -201,15 +216,28 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 		Resource->SetRootLocation(InTargetActor->GetRootComponent()->GetComponentLocation());
 	}
 	
-	Resource->SetSettingsUID(SettingsUID);
+	Resource->SetSettingsCrc(InParams.SettingsCrc);
 	InSourceComponent->AddToManagedResources(Resource);
 
 	return Resource;
 }
 
+// deprecated
 USplineMeshComponent* UPCGActorHelpers::GetOrCreateSplineMeshComponent(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGSplineMeshComponentBuilderParameters& InParams)
 {
-	UPCGManagedSplineMeshComponent* ManagedComponent = GetOrCreateManagedSplineMeshComponent(InTargetActor, InSourceComponent, SettingsUID, InParams);
+	return GetOrCreateSplineMeshComponent(InTargetActor, InSourceComponent, InParams);
+}
+
+
+// deprecated
+UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshComponent(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGSplineMeshComponentBuilderParameters& InParams)
+{
+	return GetOrCreateManagedSplineMeshComponent(InTargetActor, InSourceComponent, InParams);
+}
+
+USplineMeshComponent* UPCGActorHelpers::GetOrCreateSplineMeshComponent(AActor* InTargetActor, UPCGComponent* InSourceComponent, const FPCGSplineMeshComponentBuilderParameters& InParams)
+{
+	UPCGManagedSplineMeshComponent* ManagedComponent = GetOrCreateManagedSplineMeshComponent(InTargetActor, InSourceComponent, InParams);
 	if (ManagedComponent)
 	{
 		return ManagedComponent->GetComponent();
@@ -220,7 +248,7 @@ USplineMeshComponent* UPCGActorHelpers::GetOrCreateSplineMeshComponent(AActor* I
 	}
 }
 
-UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshComponent(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 SettingsUID, const FPCGSplineMeshComponentBuilderParameters& InParams)
+UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshComponent(AActor * InTargetActor, UPCGComponent * InSourceComponent, const FPCGSplineMeshComponentBuilderParameters & InParams)
 {
 	check(InTargetActor && InSourceComponent);
 
@@ -237,33 +265,36 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 		TRACE_CPUPROFILER_EVENT_SCOPE(UPCGActorHelpers::GetOrCreateManagedSplineMeshComponent::FindMatchingManagedSplineMeshComponent);
 
 		UPCGManagedSplineMeshComponent* MatchingResource = nullptr;
-		InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor, SettingsUID](UPCGManagedResource* InResource)
+		if(InParams.SettingsCrc.IsValid())
 		{
-			// Early out if already found a match
-			if (MatchingResource)
+			InSourceComponent->ForEachManagedResource([&MatchingResource, &InParams, &InTargetActor](UPCGManagedResource* InResource)
 			{
-				return;
-			}
-
-			if (UPCGManagedSplineMeshComponent* Resource = Cast<UPCGManagedSplineMeshComponent>(InResource))
-			{
-				if (Resource->GetSettingsUID() != SettingsUID || !Resource->CanBeUsed())
+				// Early out if already found a match
+				if (MatchingResource)
 				{
 					return;
 				}
 
-				if (USplineMeshComponent* SplineMeshComponent = Resource->GetComponent())
+				if (UPCGManagedSplineMeshComponent* Resource = Cast<UPCGManagedSplineMeshComponent>(InResource))
 				{
-					if (IsValid(SplineMeshComponent)
-						&& SplineMeshComponent->GetOwner() == InTargetActor
-						&& Resource->GetDescriptor() == InParams.Descriptor
-						&& Resource->GetSplineMeshParams() == InParams.SplineMeshParams)
+					if (!Resource->GetSettingsCrc().IsValid() || Resource->GetSettingsCrc() != InParams.SettingsCrc || !Resource->CanBeUsed())
 					{
-						MatchingResource = Resource;
+						return;
+					}
+
+					if (USplineMeshComponent* SplineMeshComponent = Resource->GetComponent())
+					{
+						if (IsValid(SplineMeshComponent)
+							&& SplineMeshComponent->GetOwner() == InTargetActor
+							&& Resource->GetDescriptor() == InParams.Descriptor
+							&& Resource->GetSplineMeshParams() == InParams.SplineMeshParams)
+						{
+							MatchingResource = Resource;
+						}
 					}
 				}
-			}
-		});
+			});
+		}
 
 		if (MatchingResource)
 		{
@@ -320,7 +351,7 @@ UPCGManagedSplineMeshComponent* UPCGActorHelpers::GetOrCreateManagedSplineMeshCo
 	Resource->SetComponent(SplineMeshComponent);
 	Resource->SetDescriptor(InParams.Descriptor);
 	Resource->SetSplineMeshParams(InParams.SplineMeshParams);
-	Resource->SetSettingsUID(SettingsUID);
+	Resource->SetSettingsCrc(InParams.SettingsCrc);
 	InSourceComponent->AddToManagedResources(Resource);
 
 	return Resource;

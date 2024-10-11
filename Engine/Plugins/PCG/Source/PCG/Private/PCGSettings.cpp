@@ -1108,9 +1108,32 @@ void UPCGSettings::FixingOverridableParamPropertyClass(FPCGSettingsOverridablePa
 	}
 }
 
+// deprecated
+const FPCGCrc& UPCGSettings::GetCachedCrc() const
+{
+	static FPCGCrc InvalidCrc;
+	return InvalidCrc;
+}
+
+FPCGCrc UPCGSettings::GetSettingsCrc() const
+{
+#if WITH_EDITOR
+	if (!CachedCrc.IsValid())
+	{
+		const_cast<UPCGSettings*>(this)->CacheCrc();
+	}
+	return CachedCrc;
+#else
+	// In non-editor builds we don't track changes to the UPCGSettings object so we always compute it
+	return FPCGSettingsObjectCrc::PCGCrc(this);
+#endif
+}
+
 void UPCGSettings::CacheCrc()
 {
+#if WITH_EDITOR
 	CachedCrc = FPCGSettingsObjectCrc::PCGCrc(this);
+#endif
 }
 
 TArray<FPCGPinProperties> UPCGSettings::DefaultPointInputPinProperties() const
