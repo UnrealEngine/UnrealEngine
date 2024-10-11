@@ -118,19 +118,14 @@ TSharedRef<SWidget> FHierarchyTableEditorToolkit::CreateTedsOutliner()
 			.Text(INVTEXT("You need to enable the Typed Element Data Storage plugin to see the table viewer!"));
 	}
 
-	if (!ensure(HierarchyTable->ElementType))
+	if (!ensure(HierarchyTable->GetElementType()))
 	{
 		return SNullWidget::NullWidget;
 	}
 
 	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-	const UHierarchyTable_ElementTypeHandler* Handler = HierarchyTableModule.FindElementHandler(HierarchyTable->ElementType);
-	if (!ensureMsgf(Handler, TEXT("Could not find handler for %s, have you forgotten to register it?"), *HierarchyTable->ElementType->GetName()))
-	{
-		return SNullWidget::NullWidget;
-	}
 
-	TArray<UScriptStruct*> HierarchyTableTypeColumns = Handler->GetColumns();
+	TArray<UScriptStruct*> HierarchyTableTypeColumns = HierarchyTableModule.GetElementTypeEditorColumns(HierarchyTable);
 	HierarchyTableTypeColumns.Add(FTypedElementOverrideColumn::StaticStruct());
 
 	FQueryDescription ColumnQueryDescription =
@@ -164,7 +159,7 @@ TSharedRef<SWidget> FHierarchyTableEditorToolkit::CreateTedsOutliner()
 	IEditorDataStorageProvider* DSI = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
 	static TableHandle Table = DSI->FindTable(FName("Editor_HierarchyTableTable"));
 	
-	TArray<UScriptStruct*> BaseHierarchyTableTypeColumns = Handler->GetColumns();
+	TArray<UScriptStruct*> BaseHierarchyTableTypeColumns = HierarchyTableModule.GetElementTypeEditorColumns(HierarchyTable);
 
 	for (int32 EntryIndex = 0; EntryIndex < HierarchyTable->GetTableData().Num(); ++EntryIndex)
 	{
@@ -204,7 +199,7 @@ TSharedRef<SWidget> FHierarchyTableEditorToolkit::CreateTedsOutliner()
 void FHierarchyTableEditorToolkit::ExtendToolbar()
 {
 	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-	const UHierarchyTable_TableTypeHandler* Handler = HierarchyTableModule.FindTableHandler(HierarchyTable->TableMetadata.GetScriptStruct());
+	const TObjectPtr<UHierarchyTable_TableTypeHandler> Handler = HierarchyTableModule.CreateTableHandler(HierarchyTable);
 	if (!ensure(Handler))
 	{
 		return;
@@ -216,7 +211,7 @@ void FHierarchyTableEditorToolkit::ExtendToolbar()
 	static const FName MenuName = GetToolMenuToolbarName(ParentName);
 
 	UToolMenu* ToolMenu = UToolMenus::Get()->ExtendMenu(MenuName);
-	Handler->ExtendToolbar(ToolMenu, HierarchyTable, this);
+	Handler->ExtendToolbar(ToolMenu, this);
 }
 
 int32 FHierarchyTableEditorToolkit::GetSelectedEntryIndex() const
@@ -245,13 +240,6 @@ void FHierarchyTableEditorToolkit::HandleOnEntryAdded(const int32 EntryIndex)
 	IEditorDataStorageProvider* DSI = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
 	static TableHandle Table = DSI->FindTable(FName("Editor_HierarchyTableTable"));
 
-	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-	const UHierarchyTable_ElementTypeHandler* ElementHandler = HierarchyTableModule.FindElementHandler(HierarchyTable->ElementType);
-	if (!ensure(ElementHandler))
-	{
-		return;
-	}
-	
 	const RowHandle Row = DSI->AddRow(Table);
 	{
 		FTypedElementOverrideColumn OverrideEntry;
@@ -270,7 +258,8 @@ void FHierarchyTableEditorToolkit::HandleOnEntryAdded(const int32 EntryIndex)
 		DSI->AddColumn<FTableRowParentColumn>(Row, { .Parent = *ParentRow });
 	}
 
-	for (const UScriptStruct* Column : ElementHandler->GetColumns())
+	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
+	for (const UScriptStruct* Column : HierarchyTableModule.GetElementTypeEditorColumns(HierarchyTable))
 	{
 		DSI->AddColumn(Row, Column);
 	}

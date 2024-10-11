@@ -97,6 +97,7 @@ class HIERARCHYTABLERUNTIME_API UHierarchyTable : public UObject
 public:
 	UHierarchyTable();
 
+private:
 	// The table metadata stores any data dependent on the table type needed to create and maintain the hierarchy.
 	UPROPERTY(VisibleAnywhere, Category = Default)
 	FInstancedStruct TableMetadata;
@@ -105,12 +106,48 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = Default)
 	TObjectPtr<const UScriptStruct> ElementType;
 
-private:
 	// The actual table data
 	UPROPERTY()
 	TArray<FHierarchyTableEntryData> TableData;
 
 public:
+	template <typename InTableType>
+	bool IsTableType() const
+	{
+		return TableMetadata.GetScriptStruct() == InTableType::StaticStruct();
+	}
+
+	template <typename InTableType>
+	InTableType GetTableMetadata() const
+	{
+		check(IsTableType<InTableType>());
+		return TableMetadata.Get<InTableType>();
+	}
+
+	const UScriptStruct* GetTableMetadataStruct() const
+	{
+		return TableMetadata.GetScriptStruct();
+	}
+	
+	template <typename InElementType>
+	bool IsElementType() const
+	{
+		return ElementType == InElementType::StaticStruct();
+	}
+
+	FInstancedStruct CreateDefaultValue() const;
+
+	void Initialize(const FInstancedStruct& InTableMetadata, const TObjectPtr<const UScriptStruct> InElementType)
+	{
+		TableMetadata = InTableMetadata;
+		ElementType = InElementType;
+		TableData.Reset();
+	}
+
+	const FInstancedStruct& GetTableMetadata() const { return TableMetadata; }
+
+	const TObjectPtr<const UScriptStruct>& GetElementType() const { return ElementType; }
+
 	const TArray<FHierarchyTableEntryData>& GetTableData() const { return TableData; }
 
 	const FHierarchyTableEntryData* const GetTableEntry(const int32 EntryIndex) const;

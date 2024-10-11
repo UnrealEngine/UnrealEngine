@@ -22,15 +22,14 @@ UHierarchyTableFactory::UHierarchyTableFactory()
 UObject* UHierarchyTableFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
 	TObjectPtr<UHierarchyTable> HierarchyTable = NewObject<UHierarchyTable>(InParent, Class, Name, Flags, Context);
-
-	HierarchyTable->TableMetadata = TableMetadata;
-	HierarchyTable->ElementType = ElementType;
+	HierarchyTable->Initialize(TableMetadata, ElementType);
 
 	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-	const UHierarchyTable_TableTypeHandler* TableHandler = HierarchyTableModule.FindTableHandler(TableMetadata.GetScriptStruct());
+	const TObjectPtr<UHierarchyTable_TableTypeHandler> TableHandler = HierarchyTableModule.CreateTableHandler(HierarchyTable);
 	check(TableHandler);
 
-	TableHandler->InitialiseTable(TableMetadata, HierarchyTable);
+	TableHandler->SetHierarchyTable(HierarchyTable);
+	TableHandler->ConstructHierarchy();
 
 	return HierarchyTable;
 }
@@ -47,7 +46,7 @@ bool UHierarchyTableFactory::ConfigureProperties()
 	// Allow the table type to configure itself
 	{
 		FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-		const UHierarchyTable_TableTypeHandler* TableHandler = HierarchyTableModule.FindTableHandler(TableMetadata.GetScriptStruct());
+		const UHierarchyTable_TableTypeHandler* TableHandler = HierarchyTableModule.CreateTableHandler(TableMetadata.GetScriptStruct());
 		check(TableHandler);
 
 		bSuccess = TableHandler->FactoryConfigureProperties(TableMetadata);

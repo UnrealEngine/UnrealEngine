@@ -7,7 +7,7 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
-TSharedRef<SWidget> UHierarchyTable_TableTypeHandler::CreateLabelWidget(TObjectPtr<UHierarchyTable> HierarchyTable, const int32 EntryIndex) const
+TSharedRef<SWidget> UHierarchyTable_TableTypeHandler::CreateLabelWidget(const int32 EntryIndex) const
 {
 	return SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()

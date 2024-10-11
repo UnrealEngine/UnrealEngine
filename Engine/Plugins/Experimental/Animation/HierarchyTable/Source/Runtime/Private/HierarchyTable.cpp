@@ -115,6 +115,14 @@ bool UHierarchyTable::UnregisterOnEntryAdded(const FDelegateHandle& Handle)
 	return OnEntryAdded.Remove(Handle);
 }
 
+FInstancedStruct UHierarchyTable::CreateDefaultValue() const
+{
+	FInstancedStruct OutStruct;
+	OutStruct.InitializeAs(ElementType);
+
+	return OutStruct;
+}
+
 const FHierarchyTableEntryData* const UHierarchyTable::GetTableEntry(const int32 EntryIndex) const
 {
 	if (TableData.IsValidIndex(EntryIndex))

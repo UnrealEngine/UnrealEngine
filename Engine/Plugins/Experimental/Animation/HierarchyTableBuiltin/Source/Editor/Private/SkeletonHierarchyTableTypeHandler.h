@@ -12,16 +12,16 @@ class UHierarchyTable_TableTypeHandler_Skeleton final : public UHierarchyTable_T
 	GENERATED_BODY()
 
 public:
-	virtual void InitialiseTable(const FInstancedStruct& TableType, TObjectPtr<UHierarchyTable> HierarchyTable) const;
+	virtual void ConstructHierarchy();
 
 	virtual bool FactoryConfigureProperties(FInstancedStruct& TableType) const override;
 
-	virtual void ExtendToolbar(UToolMenu* ToolMenu, UHierarchyTable* HierarchyTable, const IHierarchyTableEditor* Editor) const override;
+	virtual void ExtendToolbar(UToolMenu* ToolMenu, const IHierarchyTableEditor* Editor) const override;
 
-	virtual TSharedRef<SWidget> CreateLabelWidget(TObjectPtr<UHierarchyTable> HierarchyTable, const int32 EntryIndex) const;
+	virtual TSharedRef<SWidget> CreateLabelWidget(const int32 EntryIndex) const;
 
 private:
-	void AddCurve(TObjectPtr<UHierarchyTable> HierarchyTable, const int32 ParentIndex, const FName Identifier) const;
+	void AddCurve(const int32 ParentIndex, const FName Identifier) const;
 	
-	void AddAttribute(TObjectPtr<UHierarchyTable> HierarchyTable, const int32 ParentIndex, const FName Identifier) const;
+	void AddAttribute(const int32 ParentIndex, const FName Identifier) const;
 };

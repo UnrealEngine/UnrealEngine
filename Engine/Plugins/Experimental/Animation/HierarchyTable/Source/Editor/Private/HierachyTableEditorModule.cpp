@@ -7,7 +7,7 @@
 
 void FHierarchyTableEditorModule::StartupModule()
 {
-	RegisterTableType(FHierarchyTable_TableType_Default::StaticStruct(), GetDefault<UHierarchyTable_TableTypeHandler_Default>());
+	RegisterTableType(FHierarchyTable_TableType_Default::StaticStruct(), UHierarchyTable_TableTypeHandler_Default::StaticClass());
 }
 
 void FHierarchyTableEditorModule::ShutdownModule()
@@ -15,7 +15,7 @@ void FHierarchyTableEditorModule::ShutdownModule()
 	UnregisterTableType(FHierarchyTable_TableType_Default::StaticStruct());
 }
 
-void FHierarchyTableEditorModule::RegisterTableType(const UScriptStruct* TableType, const UHierarchyTable_TableTypeHandler* Handler)
+void FHierarchyTableEditorModule::RegisterTableType(const UScriptStruct* TableType, const UClass* Handler)
 {
 	TableHandlers.Add(TableType, Handler);
 }
@@ -25,34 +25,48 @@ void FHierarchyTableEditorModule::UnregisterTableType(const UScriptStruct* Table
 	TableHandlers.Remove(TableType);
 }
 
-const UHierarchyTable_TableTypeHandler* FHierarchyTableEditorModule::FindTableHandler(const UScriptStruct* TableType) const
+const TObjectPtr<UHierarchyTable_TableTypeHandler> FHierarchyTableEditorModule::CreateTableHandler(const TObjectPtr<UHierarchyTable> HierarchyTable)
 {
-	const UHierarchyTable_TableTypeHandler* const* Result = TableHandlers.Find(TableType);
+	const UClass** Result = TableHandlers.Find(HierarchyTable->GetTableMetadataStruct());
 	if (Result)
 	{
-		return *Result;
+		TObjectPtr<UHierarchyTable_TableTypeHandler> Handler = NewObject<UHierarchyTable_TableTypeHandler>((UObject*)GetTransientPackage(), *Result);
+		Handler->SetHierarchyTable(HierarchyTable);
+
+		return Handler;
 	}
 	return nullptr;
 }
 
-void FHierarchyTableEditorModule::RegisterElementType(const UScriptStruct* ElementType, const UHierarchyTable_ElementTypeHandler* Handler)
+const TObjectPtr<UHierarchyTable_TableTypeHandler> FHierarchyTableEditorModule::CreateTableHandler(const TObjectPtr<const UScriptStruct> TableType)
 {
-	ElementHandlers.Add(ElementType, Handler);
+	const UClass** Result = TableHandlers.Find(TableType);
+	if (Result)
+	{
+		return NewObject<UHierarchyTable_TableTypeHandler>((UObject*)GetTransientPackage(), *Result);
+	}
+	return nullptr;
 }
 
-void FHierarchyTableEditorModule::UnregisterElementType(const UScriptStruct* ElementType)
+void FHierarchyTableEditorModule::RegisterElementTypeEditorColumns(const UScriptStruct* ElementType, const TArray<TObjectPtr<UScriptStruct>> Columns)
 {
-	ElementHandlers.Remove(ElementType);
+	EditorColumns.Add(ElementType, Columns);
 }
 
-const UHierarchyTable_ElementTypeHandler* FHierarchyTableEditorModule::FindElementHandler(const UScriptStruct* ElementType) const
+void FHierarchyTableEditorModule::UnregisterElementTypeEditorColumns(const UScriptStruct* ElementType)
 {
-	const UHierarchyTable_ElementTypeHandler* const* Result = ElementHandlers.Find(ElementType);
+	EditorColumns.Remove(ElementType);
+}
+
+TArray<UScriptStruct*> FHierarchyTableEditorModule::GetElementTypeEditorColumns(const TObjectPtr<const UHierarchyTable> HierarchyTable)
+{
+	const TArray<UScriptStruct*>* Result = EditorColumns.Find(HierarchyTable->GetElementType());
+
 	if (Result)
 	{
 		return *Result;
 	}
-	return nullptr;
+	return TArray<UScriptStruct*>();
 }
 
 IMPLEMENT_MODULE(FHierarchyTableEditorModule, HierarchyTableEditor)

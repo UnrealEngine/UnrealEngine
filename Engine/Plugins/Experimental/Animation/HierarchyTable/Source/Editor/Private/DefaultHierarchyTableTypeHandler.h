@@ -12,7 +12,7 @@ class UHierarchyTable_TableTypeHandler_Default final : public UHierarchyTable_Ta
 	GENERATED_BODY()
 
 public:
-	virtual void InitialiseTable(const FInstancedStruct& TableType, TObjectPtr<UHierarchyTable> HierarchyTable) const;
+	virtual void ConstructHierarchy() override;
 
 	virtual bool FactoryConfigureProperties(FInstancedStruct& TableType) const override;
 };

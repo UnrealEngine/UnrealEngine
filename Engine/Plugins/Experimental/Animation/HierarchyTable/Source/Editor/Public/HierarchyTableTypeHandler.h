@@ -19,22 +19,18 @@ class HIERARCHYTABLEEDITOR_API UHierarchyTable_TableTypeHandler : public UObject
 	GENERATED_BODY()
 
 public:
-	virtual void InitialiseTable(const FInstancedStruct& TableType, TObjectPtr<UHierarchyTable> HierarchyTable) const {}
+	void SetHierarchyTable(TObjectPtr<UHierarchyTable> InHierarchyTable) { HierarchyTable = InHierarchyTable; }
+
+	virtual void InitialiseTable(const FInstancedStruct& TableType) const {}
 
 	virtual bool FactoryConfigureProperties(FInstancedStruct& TableType) const { return false; }
 
-	virtual void ExtendToolbar(UToolMenu* ToolMenu, UHierarchyTable* HierarchyTable, const IHierarchyTableEditor* Editor) const {}
+	virtual void ExtendToolbar(UToolMenu* ToolMenu, const IHierarchyTableEditor* Editor) const {}
 
-	virtual TSharedRef<SWidget> CreateLabelWidget(TObjectPtr<UHierarchyTable> HierarchyTable, const int32 EntryIndex) const;
-};
+	virtual TSharedRef<SWidget> CreateLabelWidget(const int32 EntryIndex) const;
 
-UCLASS(Abstract)
-class HIERARCHYTABLEEDITOR_API UHierarchyTable_ElementTypeHandler : public UObject
-{
-	GENERATED_BODY()
+	virtual void ConstructHierarchy() {};
 
-public:
-	virtual FInstancedStruct GetDefaultEntry() const { return FInstancedStruct(); }
-
-	virtual TArray<UScriptStruct*> GetColumns() const { return {}; }
+protected:
+	TObjectPtr<UHierarchyTable> HierarchyTable;
 };

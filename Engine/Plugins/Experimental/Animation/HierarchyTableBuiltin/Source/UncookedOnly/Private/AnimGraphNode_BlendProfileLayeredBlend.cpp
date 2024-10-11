@@ -64,7 +64,7 @@ void UAnimGraphNode_BlendProfileLayeredBlend::ValidateAnimNodeDuringCompilation(
 		MessageLog.Error(*LOCTEXT("InvalidMask", "@@ has a null mask table.").ToString(), this, MaskTable);
 		bCompilationError = true;
 	}
-	else if (MaskTable->ElementType != FHierarchyTable_ElementType_Mask::StaticStruct())
+	else if (MaskTable->IsElementType<FHierarchyTable_ElementType_Mask>())
 	{
 		MessageLog.Error(*LOCTEXT("InvalidMaskType", "@@ has a null mask table that is not a mask type.").ToString(), this, MaskTable);
 		bCompilationError = true;

@@ -8,7 +8,7 @@
 
 #define LOCTEXT_NAMESPACE "UHierarchyTable_TableTypeHandler_Default"
 
-void UHierarchyTable_TableTypeHandler_Default::InitialiseTable(const FInstancedStruct& TableType, TObjectPtr<UHierarchyTable> HierarchyTable) const
+void UHierarchyTable_TableTypeHandler_Default::ConstructHierarchy()
 {
 	// Do nothing, hierarchy is built manually
 }

@@ -308,10 +308,10 @@ void FAnimNode_BlendProfileLayeredBlend::CreateMaskWeights(const USkeleton* Skel
 	PerBoneBlendWeights.Reset(NumBones);
 	PerBoneBlendWeights.AddZeroed(NumBones);
 
-	check(MaskTable->TableMetadata.GetScriptStruct() == FHierarchyTable_TableType_Skeleton::StaticStruct());
-	check(MaskTable->ElementType == FHierarchyTable_ElementType_Mask::StaticStruct());
+	check(MaskTable->IsTableType<FHierarchyTable_TableType_Skeleton>());
+	check(MaskTable->IsElementType<FHierarchyTable_ElementType_Mask>());
 
-	const FHierarchyTable_TableType_Skeleton& SkeletonMetadata = MaskTable->TableMetadata.Get<FHierarchyTable_TableType_Skeleton>();
+	const FHierarchyTable_TableType_Skeleton& SkeletonMetadata = MaskTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
 
 	for (int32 EntryIndex = 0; EntryIndex < MaskTable->GetTableData().Num(); ++EntryIndex)
 	{

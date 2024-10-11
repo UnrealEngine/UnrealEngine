@@ -12,7 +12,7 @@ struct FHierarchyTable_ElementType_Mask final : public FHierarchyTable_ElementTy
 	GENERATED_BODY()
 
 	FHierarchyTable_ElementType_Mask()
-		: Value(0.0f)
+		: Value(1.0f)
 	{
 	}
 

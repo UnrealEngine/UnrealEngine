@@ -48,10 +48,10 @@ TSharedPtr<SWidget> FHierarchyTableLabelWidgetConstructor::CreateWidget(
 		FTypedElementOverrideColumn* OverrideColumn = DataStorage->GetColumn<FTypedElementOverrideColumn>(TargetRow);
 
 		FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-		const UHierarchyTable_TableTypeHandler* TableHandler = HierarchyTableModule.FindTableHandler(OverrideColumn->OwnerTable->TableMetadata.GetScriptStruct());
+		const TObjectPtr<UHierarchyTable_TableTypeHandler> TableHandler = HierarchyTableModule.CreateTableHandler(OverrideColumn->OwnerTable);
 		check(TableHandler);
 
-		return TableHandler->CreateLabelWidget(OverrideColumn->OwnerTable, OverrideColumn->OwnerEntryIndex);
+		return TableHandler->CreateLabelWidget(OverrideColumn->OwnerEntryIndex);
 	}
 	else
 	{

@@ -24,18 +24,14 @@
 
 #define LOCTEXT_NAMESPACE "UHierarchyTable_TableTypeHandler_Skeleton"
 
-void UHierarchyTable_TableTypeHandler_Skeleton::InitialiseTable(const FInstancedStruct& TableType, TObjectPtr<UHierarchyTable> HierarchyTable) const
+void UHierarchyTable_TableTypeHandler_Skeleton::ConstructHierarchy()
 {
-	const FHierarchyTable_TableType_Skeleton& SkeletonTableType = TableType.Get<FHierarchyTable_TableType_Skeleton>();
+	const FHierarchyTable_TableType_Skeleton& SkeletonTableType = HierarchyTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
 
 	check(SkeletonTableType.Skeleton);
 	check(HierarchyTable->GetTableData().Num() == 0);
 
-	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-	const UHierarchyTable_ElementTypeHandler* ElementHandler = HierarchyTableModule.FindElementHandler(HierarchyTable->ElementType);
-	check(ElementHandler);
-
-	FInstancedStruct DefaultEntry = ElementHandler->GetDefaultEntry();
+	FInstancedStruct DefaultEntry = HierarchyTable->CreateDefaultValue();
 
 	FInstancedStruct DefaultTablePayload;
 	DefaultTablePayload.InitializeAs<FHierarchyTable_TablePayloadType_Skeleton>();
@@ -91,7 +87,7 @@ bool UHierarchyTable_TableTypeHandler_Skeleton::FactoryConfigureProperties(FInst
 	return SkeletonTableType.Skeleton != nullptr;
 }
 
-void UHierarchyTable_TableTypeHandler_Skeleton::ExtendToolbar(UToolMenu* ToolMenu, UHierarchyTable* HierarchyTable, const IHierarchyTableEditor* Editor) const
+void UHierarchyTable_TableTypeHandler_Skeleton::ExtendToolbar(UToolMenu* ToolMenu, const IHierarchyTableEditor* Editor) const
 {
 	const FToolMenuInsert SectionInsertLocation("Asset", EToolMenuInsertType::After);
 	{
@@ -111,7 +107,7 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ExtendToolbar(UToolMenu* ToolMen
 								{
 									const int32 SelectedIndex = Editor->GetSelectedEntryIndex();
 									const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
-									AddCurve(HierarchyTable, ParentIndex, FName(CommittedText.ToString()));
+									AddCurve(ParentIndex, FName(CommittedText.ToString()));
 									FSlateApplication::Get().DismissAllMenus();
 								});
 
@@ -134,7 +130,7 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ExtendToolbar(UToolMenu* ToolMen
 				
 				    InSubMenu->AddMenuEntry("AddNewCurve", Entry);
 
-					const FHierarchyTable_TableType_Skeleton& SkeletonTableMetadata = HierarchyTable->TableMetadata.Get<FHierarchyTable_TableType_Skeleton>();
+					const FHierarchyTable_TableType_Skeleton& SkeletonTableMetadata = HierarchyTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
 
 					FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
 					InSubMenu->AddMenuEntry("ExistingCurveMenu", FToolMenuEntry::InitWidget(
@@ -148,7 +144,7 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ExtendToolbar(UToolMenu* ToolMen
 									{
 										const int32 SelectedIndex = Editor->GetSelectedEntryIndex();
 										const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
-										AddCurve(HierarchyTable, ParentIndex, InName);
+										AddCurve(ParentIndex, InName);
 										FSlateApplication::Get().DismissAllMenus();
 									}))
 						],
@@ -177,7 +173,7 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ExtendToolbar(UToolMenu* ToolMen
 								{
 									const int32 SelectedIndex = Editor->GetSelectedEntryIndex();
 									const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
-									AddAttribute(HierarchyTable, ParentIndex, FName(CommittedText.ToString()));
+									AddAttribute(ParentIndex, FName(CommittedText.ToString()));
 									FSlateApplication::Get().DismissAllMenus();
 								});
 
@@ -207,7 +203,7 @@ void UHierarchyTable_TableTypeHandler_Skeleton::ExtendToolbar(UToolMenu* ToolMen
 	}
 }
 
-TSharedRef<SWidget> UHierarchyTable_TableTypeHandler_Skeleton::CreateLabelWidget(TObjectPtr<UHierarchyTable> HierarchyTable, const int32 EntryIndex) const
+TSharedRef<SWidget> UHierarchyTable_TableTypeHandler_Skeleton::CreateLabelWidget(const int32 EntryIndex) const
 {
 	const FSlateBrush* LabelIcon = nullptr;
 	FSlateColor LabelIconColor = FSlateColor::UseForeground();
@@ -252,7 +248,7 @@ TSharedRef<SWidget> UHierarchyTable_TableTypeHandler_Skeleton::CreateLabelWidget
 		];
 }
 
-void UHierarchyTable_TableTypeHandler_Skeleton::AddCurve(TObjectPtr<UHierarchyTable> HierarchyTable, const int32 ParentIndex, const FName Identifier) const
+void UHierarchyTable_TableTypeHandler_Skeleton::AddCurve(const int32 ParentIndex, const FName Identifier) const
 {
 	FHierarchyTableEntryData NewEntry;
 	NewEntry.Parent = ParentIndex;
@@ -271,7 +267,7 @@ void UHierarchyTable_TableTypeHandler_Skeleton::AddCurve(TObjectPtr<UHierarchyTa
 	HierarchyTable->AddEntry(NewEntry);
 }
 	
-void UHierarchyTable_TableTypeHandler_Skeleton::AddAttribute(TObjectPtr<UHierarchyTable> HierarchyTable, const int32 ParentIndex, const FName Identifier) const
+void UHierarchyTable_TableTypeHandler_Skeleton::AddAttribute(const int32 ParentIndex, const FName Identifier) const
 {
 	FHierarchyTableEntryData NewEntry;
 	NewEntry.Parent = ParentIndex;
