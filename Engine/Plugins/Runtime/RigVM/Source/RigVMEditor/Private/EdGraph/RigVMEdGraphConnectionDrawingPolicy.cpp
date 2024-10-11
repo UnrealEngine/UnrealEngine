@@ -309,7 +309,8 @@ void FRigVMEdGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Out
 
 		if (OutputModelPin && InputModelPin)
 		{
-			bool bVisited = false;
+			// Assume visited unless debugging
+			bool bVisited = true;
 			int32 OutputInstructionIndex = OutputNode->GetInstructionIndex(false);
 			int32 InputInstructionIndex = InputNode->GetInstructionIndex(true);
 
@@ -319,6 +320,8 @@ void FRigVMEdGraphConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Out
 				{
 					if (URigVMHost* Host = Cast<URigVMHost>(RigBlueprint->GetObjectBeingDebugged()))
 					{
+						// Assume not visited unless visited when debugging last run
+						bVisited = false;
 						if (const URigVM* VM = Host->GetVM())
 						{
 							if (VM->WasInstructionVisitedDuringLastRun(Host->GetRigVMExtendedExecuteContext(), OutputInstructionIndex) &&
