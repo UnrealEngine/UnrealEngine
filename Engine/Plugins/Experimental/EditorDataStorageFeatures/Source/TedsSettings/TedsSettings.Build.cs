@@ -19,6 +19,8 @@ public class TedsSettings : ModuleRules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"Slate",
+					"SlateCore",
 					"UnrealEd",
 				});
 
