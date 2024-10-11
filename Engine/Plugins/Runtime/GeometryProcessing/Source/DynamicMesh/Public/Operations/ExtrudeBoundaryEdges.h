@@ -22,7 +22,7 @@ public:
 	virtual ~FExtrudeBoundaryEdgesFixLayout() = default;
 };
 
-class FExtrudeBoundaryEdges : public FExtrudeBoundaryEdgesFixLayout
+class DYNAMICMESH_API FExtrudeBoundaryEdges : public FExtrudeBoundaryEdgesFixLayout
 {
 public:
 	using FFrame3d = UE::Geometry::FFrame3d;
@@ -31,7 +31,7 @@ public:
 	// Allows vertices to adjust the extrusion distance along one of their extrusion frame
 	//  axes when trying to keep edges parallel.
 	// When using extrusion frames, vertices will be moved in the XZ plane, usually along X.
-	struct FExtrudeFrame
+	struct DYNAMICMESH_API FExtrudeFrame
 	{
 		FExtrudeFrame() {}
 
