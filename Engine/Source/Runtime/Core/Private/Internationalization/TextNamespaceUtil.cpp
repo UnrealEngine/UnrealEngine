@@ -63,6 +63,12 @@ void TextNamespaceUtil::StripPackageNamespaceInline(FString& InOutTextNamespace)
 
 FText TextNamespaceUtil::CopyTextToPackage(const FText& InText, const FString& InPackageNamespace, const ETextCopyMethod InCopyMethod, const bool bAlwaysApplyPackageNamespace)
 {
+	if (InText.IsEmpty() || InText.IsCultureInvariant() || InText.IsFromStringTable())
+	{
+		// Safe to use these as-is
+		return InText;
+	}
+
 #if USE_STABLE_LOCALIZATION_KEYS
 	if (!InPackageNamespace.IsEmpty() && (InCopyMethod == ETextCopyMethod::NewKey || InCopyMethod == ETextCopyMethod::PreserveKey))
 	{
