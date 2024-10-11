@@ -256,6 +256,11 @@ struct FGameplayTagNode
 	const TArray<FName>& GetAllSourceNames() const { return SourceNames; }
 #endif
 
+#if WITH_EDITORONLY_DATA
+	/** Returns the Comment for this tag */
+	FString GetDevComment() const { return DevComment; }
+#endif
+
 private:
 	/** Raw name for this tag at current rank in the tree */
 	FName Tag;

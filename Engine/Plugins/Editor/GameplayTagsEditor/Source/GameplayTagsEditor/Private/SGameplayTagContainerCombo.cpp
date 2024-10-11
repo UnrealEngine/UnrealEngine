@@ -176,7 +176,7 @@ TSharedRef<ITableRow> SGameplayTagContainerCombo::MakeTagListViewRow(TSharedPtr<
 			.ReadOnly(bIsReadOnly)
 			.ShowClearButton(true)
 			.Text(FText::FromName(Item->Tag.GetTagName()))
-			.ToolTipText(FText::FromName(Item->Tag.GetTagName()))
+			.ToolTipText(this, &SGameplayTagContainerCombo::GetTagToolTipText, Item->Tag)
 			.IsSelected(!Item->bMultipleValues)
 			.OnClearPressed(this, &SGameplayTagContainerCombo::OnClearTagClicked, Item->Tag)
 			.OnEditPressed(this, &SGameplayTagContainerCombo::OnEditClicked, Item->Tag)
@@ -228,6 +228,20 @@ TSharedRef<SWidget> SGameplayTagContainerCombo::OnGetMenuContent()
 	}
 
 	return TagPicker.ToSharedRef();
+}
+
+FText SGameplayTagContainerCombo::GetTagToolTipText(const FGameplayTag TagToDisplay) const
+{
+	TSharedPtr<FGameplayTagNode> TagNode = UGameplayTagsManager::Get().FindTagNode(TagToDisplay);
+
+	if (TagNode.IsValid() && !TagNode->GetDevComment().IsEmpty())
+	{
+		return FText::FromString(FString::Printf(TEXT("%s\n\n%s"), *TagToDisplay.ToString(), *TagNode->GetDevComment()));
+	}
+	else
+	{
+		return FText::FromName(TagToDisplay.GetTagName());
+	}
 }
 
 FReply SGameplayTagContainerCombo::OnTagMenu(const FPointerEvent& MouseEvent, const FGameplayTag GameplayTag)

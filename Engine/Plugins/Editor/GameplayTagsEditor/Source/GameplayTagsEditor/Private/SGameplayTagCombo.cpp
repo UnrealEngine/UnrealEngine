@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SGameplayTagCombo.h"
 #include "DetailLayoutBuilder.h"
@@ -145,11 +145,25 @@ FText SGameplayTagCombo::GetText() const
 
 FText SGameplayTagCombo::GetToolTipText() const
 {
+	FGameplayTag TagToDisplay;
 	if (PropertyHandle.IsValid())
 	{
-		return TagsFromProperty.IsEmpty() ? FText::GetEmpty() : FText::FromName(TagsFromProperty[0].GetTagName());
+		TagToDisplay = (TagsFromProperty.Num() > 0) ? TagsFromProperty[0] : FGameplayTag();
 	}
-	return FText::FromName(TagAttribute.Get().GetTagName());
+	else
+	{
+		TagToDisplay = TagAttribute.Get();
+	}
+
+	TSharedPtr<FGameplayTagNode> TagNode = UGameplayTagsManager::Get().FindTagNode(TagToDisplay);
+	if (TagNode.IsValid() && !TagNode->GetDevComment().IsEmpty())
+	{
+		return FText::FromString(FString::Printf(TEXT("%s\n\n%s"), *TagToDisplay.ToString(), *TagNode->GetDevComment()));
+	}
+	else
+	{
+		return FText::FromName(TagToDisplay.GetTagName());
+	}
 }
 
 bool SGameplayTagCombo::IsSelected() const

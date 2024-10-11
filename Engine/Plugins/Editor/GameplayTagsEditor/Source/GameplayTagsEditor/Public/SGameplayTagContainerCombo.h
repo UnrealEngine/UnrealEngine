@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -89,7 +89,8 @@ private:
 	TSharedRef<ITableRow> MakeTagListViewRow(TSharedPtr<FEditableItem> Item, const TSharedRef<STableViewBase>& OwnerTable);
 	void OnMenuOpenChanged(const bool bOpen);
 	TSharedRef<SWidget> OnGetMenuContent();
-	
+	FText GetTagToolTipText(const FGameplayTag TagToDisplay) const;
+
 	FReply OnTagMenu(const FPointerEvent& MouseEvent, const FGameplayTag GameplayTag);
 	FReply OnEmptyMenu(const FPointerEvent& MouseEvent);
 	FReply OnEditClicked(const FGameplayTag TagToHilight);
