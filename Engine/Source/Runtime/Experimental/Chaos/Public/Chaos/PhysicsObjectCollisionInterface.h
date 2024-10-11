@@ -203,6 +203,7 @@ namespace Chaos
 					ChaosInterface::TThreadQueryHit<Id>& OutQueryHit = OutBestHit;
 					OutQueryHit = OverlapQueryHit;
 					OutBestHit.WorldNormal = MTDInfo.Normal * MTDInfo.Penetration;
+					OutBestHit.Distance = -MTDInfo.Penetration;
 				}
 				return bOverlap;
 			}

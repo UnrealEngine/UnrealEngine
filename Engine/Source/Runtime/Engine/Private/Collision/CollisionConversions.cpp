@@ -624,7 +624,7 @@ static bool ConvertOverlappedShapeToImpactHit(const UWorld* World, const THitLoc
 			{
 				if (bHasNormal)
 				{
-					ensureMsgf(false, TEXT("Unable to comptue valid normal from start/end when normal was requested. Start: %s, End: %s."), 
+					ensureMsgf(false, TEXT("Unable to compute valid normal from start/end when normal was requested. Start: %s, End: %s."), 
 						*StartLoc.ToString(), *EndLoc.ToString());
 				}
 				OutResult.ImpactNormal = FVector::UpVector;
