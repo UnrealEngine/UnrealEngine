@@ -48,6 +48,9 @@ private:
 	UPROPERTY(BlueprintReadWrite, ReplicatedUsing = "OnRep_Visibility", Getter, Setter = "SetVisibility", Category = "UI Framework", meta = (AllowPrivateAccess = "true"))
 	ESlateVisibility Visibility = ESlateVisibility::Visible;
 
+	UPROPERTY(BlueprintReadWrite, Getter = "IsHitTestVisible", Setter = "SetHitTestVisible", Category = "UI Framework", meta = (AllowPrivateAccess = "true"))
+	bool bIsHitTestVisible = true;
+
 public:
 	//~ Begin UObject
 	virtual bool IsSupportedForNetworking() const override
@@ -116,6 +119,9 @@ public:
 
 	bool IsEnabled() const;
 	void SetEnabled(bool bEnabled);
+
+	bool IsHitTestVisible() const;
+	void SetHitTestVisible(bool bInHitTestVisible);
 
 protected:
 	virtual void AuthorityRemoveChild(UUIFrameworkWidget* Widget)

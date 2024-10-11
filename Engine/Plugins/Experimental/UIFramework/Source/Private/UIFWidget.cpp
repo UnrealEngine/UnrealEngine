@@ -157,6 +157,11 @@ ESlateVisibility UUIFrameworkWidget::GetVisibility() const
 
 void UUIFrameworkWidget::SetVisibility(ESlateVisibility InVisibility)
 {
+	if (InVisibility == ESlateVisibility::Visible && !bIsHitTestVisible)
+	{
+		InVisibility = ESlateVisibility::SelfHitTestInvisible;
+	}
+
 	if (Visibility != InVisibility)
 	{
 		Visibility = InVisibility;
@@ -177,6 +182,28 @@ void UUIFrameworkWidget::SetEnabled(bool bInIsEnabled)
 		bIsEnabled = bInIsEnabled;
 		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, bIsEnabled, this);
 		ForceNetUpdate();
+	}
+}
+
+bool UUIFrameworkWidget::IsHitTestVisible() const
+{
+	return bIsHitTestVisible;
+}
+
+void UUIFrameworkWidget::SetHitTestVisible(bool bInHitTestVisible)
+{
+	if (bIsHitTestVisible != bInHitTestVisible)
+	{
+		bIsHitTestVisible = bInHitTestVisible;
+
+		if (Visibility == ESlateVisibility::Visible && !bIsHitTestVisible)
+		{
+			SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		}
+		else if (Visibility == ESlateVisibility::SelfHitTestInvisible && bIsHitTestVisible)
+		{
+			SetVisibility(ESlateVisibility::Visible);
+		}
 	}
 }
 
