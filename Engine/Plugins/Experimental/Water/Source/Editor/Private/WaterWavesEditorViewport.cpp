@@ -177,9 +177,7 @@ TSharedPtr<SWidget> SWaterWavesEditorViewport::BuildViewportToolbar()
 
 			// Add the "Preview Profile" sub menu.
 			{
-				PreviewProfileController = MakeShared<FPreviewProfileController>();
-				FToolMenuEntry PreviewProfileSubmenu =
-					UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu(PreviewProfileController);
+				FToolMenuEntry PreviewProfileSubmenu = UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu();
 				PreviewProfileSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				RightSection.AddEntry(PreviewProfileSubmenu);
 			}
@@ -213,6 +211,11 @@ TSharedPtr<SWidget> SWaterWavesEditorViewport::BuildViewportToolbar()
 	// clang-format on
 
 	return NewViewportToolbar;
+}
+
+TSharedPtr<IPreviewProfileController> SWaterWavesEditorViewport::CreatePreviewProfileController()
+{
+	return MakeShared<FPreviewProfileController>();
 }
 
 void SWaterWavesEditorViewport::SetShouldPauseWaveTime(bool bShouldFreeze)

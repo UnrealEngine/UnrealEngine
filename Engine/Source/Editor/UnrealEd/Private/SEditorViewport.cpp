@@ -28,6 +28,7 @@
 #include "Widgets/Colors/SComplexGradient.h"
 #include "Widgets/SBoxPanel.h"
 #include "Modules/ModuleManager.h"
+#include "IPreviewProfileController.h"
 #include "ISettingsModule.h"
 #include "ShowFlagMenuCommands.h"
 #if WITH_DUMPGPU
@@ -58,6 +59,8 @@ SEditorViewport::~SEditorViewport()
 
 void SEditorViewport::Construct( const FArguments& InArgs )
 {
+	CreatePreviewProfileController();
+
 	// Create Viewport Widget
 
 	// clang-format off
@@ -921,6 +924,16 @@ void SEditorViewport::OnOpenViewportPerformanceProjectSettings()
 void SEditorViewport::OnOpenViewportPerformanceEditorPreferences()
 {
 	FModuleManager::LoadModuleChecked<ISettingsModule>("Settings").ShowViewer("Editor", "General", "EditorPerformanceSettings");
+}
+
+TSharedPtr<IPreviewProfileController> SEditorViewport::GetPreviewProfileController()
+{
+	if (!PreviewProfileController)
+	{
+		PreviewProfileController = CreatePreviewProfileController();
+	}
+
+	return PreviewProfileController;
 }
 
 EActiveTimerReturnType SEditorViewport::EnsureTick( double InCurrentTime, float InDeltaTime )

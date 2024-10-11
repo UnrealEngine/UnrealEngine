@@ -15,7 +15,6 @@
 #include "SAssetEditorViewport.h"
 #include "Styling/StyleColors.h"
 
-class FPreviewProfileController;
 class IStaticMeshEditor;
 class SVerticalBox;
 class UStaticMesh;
@@ -139,6 +138,7 @@ protected:
 	virtual void OnFocusViewportToSelection() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
+	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 
 public:
@@ -211,8 +211,6 @@ private:
 
 	/** Editor viewport client */
 	TSharedPtr<class FStaticMeshEditorViewportClient> EditorViewportClient;
-
-	TSharedPtr<FPreviewProfileController> PreviewProfileController;
 
 	/** Static mesh being edited */
 	TObjectPtr<UStaticMesh> StaticMesh;

@@ -16,7 +16,6 @@
 #include "MaterialEditorSettings.h"
 #include "Animation/CurveSequence.h"
 
-class FPreviewProfileController;
 class FMaterialEditorViewportClient;
 class IMaterialEditor;
 class SMaterialEditorUIPreviewZoomer;
@@ -97,6 +96,7 @@ protected:
 	/** SEditorViewport interface */
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 	virtual void PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay) override;
 	virtual EVisibility OnGetViewportContentVisibility() const override;
 	virtual void BindCommands() override;
@@ -118,9 +118,6 @@ private:
 
 	/** Preview Scene - uses advanced preview settings */
 	TSharedPtr<class FAdvancedPreviewScene> AdvancedPreviewScene;
-
-	/** Handles Preview Profiles */
-	TSharedPtr<FPreviewProfileController> PreviewProfileController;
 
 	/** Post process volume actor. */
 	TObjectPtr<class APostProcessVolume> PostProcessVolumeActor;

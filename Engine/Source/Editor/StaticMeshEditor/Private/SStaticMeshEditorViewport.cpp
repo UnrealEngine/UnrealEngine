@@ -601,6 +601,11 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::MakeViewportToolbar()
 	// clang-format on
 }
 
+TSharedPtr<IPreviewProfileController> SStaticMeshEditorViewport::CreatePreviewProfileController()
+{
+	return MakeShared<FPreviewProfileController>();
+}
+
 EVisibility SStaticMeshEditorViewport::OnGetViewportContentVisibility() const
 {
 	return IsVisible() ? EVisibility::Visible : EVisibility::Collapsed;
@@ -887,9 +892,8 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 
 			// Add the "Preview Profile" sub menu.
 			{
-				PreviewProfileController = MakeShared<FPreviewProfileController>();
 				FToolMenuEntry PreviewProfileSubmenu =
-					UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu(PreviewProfileController);
+					UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu();
 				PreviewProfileSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				RightSection.AddEntry(PreviewProfileSubmenu);
 			}

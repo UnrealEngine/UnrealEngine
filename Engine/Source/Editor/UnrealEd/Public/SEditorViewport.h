@@ -14,6 +14,7 @@
 class FActiveTimerHandle;
 class FSceneViewport;
 class FUICommandList;
+class IPreviewProfileController;
 class SViewport;
 struct FSlateBrush;
 struct FToolMenuContext;
@@ -113,6 +114,8 @@ public:
 	UNREALED_API void OnOpenViewportPerformanceProjectSettings();
 	UNREALED_API void OnOpenViewportPerformanceEditorPreferences();
 
+	UNREALED_API TSharedPtr<IPreviewProfileController> GetPreviewProfileController();
+
 ///////////////////////////////////////////////////////////////////////////////
 // begin feature level control functions block
 ///////////////////////////////////////////////////////////////////////////////
@@ -162,6 +165,8 @@ protected:
 
 	// Implement this to add an arbitrary set of toolbars or other overlays to the inside of the viewport
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) { }
+
+	UNREALED_API virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() { return nullptr; }
 
 	UNREALED_API virtual void BindCommands();
 	UNREALED_API virtual void BindShowCommands( FUICommandList& OutCommandList );
@@ -290,7 +295,10 @@ protected:
 	
 	/** Commandlist used in the viewport (Maps commands to viewport specific actions) */
 	TSharedPtr<FUICommandList> CommandList;
-	
+
+	/** Handles Preview Profiles */
+	TSharedPtr<IPreviewProfileController> PreviewProfileController;
+
 	/** The last time the viewport was ticked (for visibility determination) */
 	double LastTickTime;
 

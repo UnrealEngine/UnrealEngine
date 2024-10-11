@@ -136,9 +136,7 @@ TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()
 
 			// Add the "Preview Profile" sub menu.
 			{
-				PreviewProfileController = MakeShared<FPreviewProfileController>();
-				FToolMenuEntry PreviewProfileSubmenu =
-					UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu(PreviewProfileController);
+				FToolMenuEntry PreviewProfileSubmenu = UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu();
 				PreviewProfileSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				RightSection.AddEntry(PreviewProfileSubmenu);
 			}
@@ -192,6 +190,11 @@ TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()
 	// clang-format on
 
 	return NewViewportToolbar;
+}
+
+TSharedPtr<IPreviewProfileController> SSmartObjectViewport::CreatePreviewProfileController()
+{
+	return MakeShared<FPreviewProfileController>();
 }
 
 TSharedRef<SEditorViewport> SSmartObjectViewport::GetViewportWidget()

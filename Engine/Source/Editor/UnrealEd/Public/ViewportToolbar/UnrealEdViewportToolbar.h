@@ -141,7 +141,7 @@ UNREALED_API FText GetCameraSubmenuLabelFromViewportType(const ELevelViewportTyp
 UNREALED_API FName GetCameraSubmenuIconFNameFromViewportType(const ELevelViewportType ViewportType);
 UNREALED_API FToolMenuEntry CreateViewportToolbarCameraSubmenu();
 
-UNREALED_API FToolMenuEntry CreateViewportToolbarAssetViewerProfileSubmenu(const TSharedPtr<IPreviewProfileController>& InPreviewProfileController);
+UNREALED_API FToolMenuEntry CreateViewportToolbarAssetViewerProfileSubmenu();
 
 UNREALED_API void PopulateCameraMenu(UToolMenu* InMenu);
 

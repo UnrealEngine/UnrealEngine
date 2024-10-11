@@ -16,7 +16,6 @@
 #include "NiagaraPerfBaseline.h"
 
 class FNiagaraSystemViewModel;
-class FPreviewProfileController;
 class UNiagaraComponent;
 class FNiagaraSystemEditorViewportClient;
 class FNiagaraSystemInstance;
@@ -111,6 +110,7 @@ protected:
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 	virtual EVisibility OnGetViewportContentVisibility() const override;
 	virtual void BindCommands() override;
 	virtual void OnFocusViewportToSelection() override;
@@ -142,9 +142,6 @@ private:
 	
 	/** Level viewport client */
 	TSharedPtr<class FNiagaraSystemViewportClient> SystemViewportClient;
-
-	/** Access to Preview Profiles */
-	TSharedPtr<FPreviewProfileController> PreviewProfileController;
 
 	uint32 DrawFlags = 0;
 

@@ -2428,92 +2428,123 @@ FToolMenuEntry CreateViewportToolbarCameraSubmenu()
 	);
 }
 
-FToolMenuEntry CreateViewportToolbarAssetViewerProfileSubmenu(const TSharedPtr<IPreviewProfileController>& InPreviewProfileController
-)
+FToolMenuEntry CreateViewportToolbarAssetViewerProfileSubmenu()
 {
-	TWeakPtr<IPreviewProfileController> PreviewProfileControllerWeak = InPreviewProfileController;
-
-	return FToolMenuEntry::InitSubMenu(
+	return FToolMenuEntry::InitDynamicEntry(
 		"AssetViewerProfile",
-		TAttribute<FText>::CreateLambda(
-			[PreviewProfileControllerWeak]()
+		FNewToolMenuSectionDelegate::CreateLambda(
+			[](FToolMenuSection& InnerSection) -> void
 			{
-				if (TSharedPtr<IPreviewProfileController> PreviewProfileController = PreviewProfileControllerWeak.Pin())
+				UUnrealEdViewportToolbarContext* const EditorViewportContext =
+					InnerSection.FindContext<UUnrealEdViewportToolbarContext>();
+				if (!EditorViewportContext)
 				{
-					return FText::FromString(PreviewProfileController->GetActiveProfile());
+					return;
 				}
 
-				return LOCTEXT("AssetViewerDefaultProfileLabel", "Profile");
-			}
-		),
-		LOCTEXT("AssetViewerProfileSelectionSectionTooltip", "Select the Preview Scene Profile for this viewport."),
-		FNewToolMenuDelegate::CreateLambda(
-			[PreviewProfileControllerWeak](UToolMenu* Submenu) -> void
-			{
-				TSharedPtr<IPreviewProfileController> PreviewProfileController = PreviewProfileControllerWeak.Pin();
+				const TSharedPtr<SEditorViewport> EditorViewport = EditorViewportContext->Viewport.Pin();
+				if (!EditorViewport)
+				{
+					return;
+				}
 
+				TSharedPtr<IPreviewProfileController> PreviewProfileController =
+					EditorViewport->GetPreviewProfileController();
 				if (!PreviewProfileController)
 				{
 					return;
 				}
 
-				FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
+				TWeakPtr<IPreviewProfileController> PreviewProfileControllerWeak = PreviewProfileController;
 
-				constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
-				FMenuBuilder PreviewProfilesSelectionMenuBuilder(bInShouldCloseWindowAfterMenuSelection, nullptr);
-				PreviewProfilesSelectionMenuBuilder.BeginSection(
-					"AssetViewerProfileSelectionSection",
-					LOCTEXT("AssetViewerProfileSelectionSectionLabel", "Preview Scene Profiles")
+				InnerSection.AddSubMenu(
+					"AssetViewerProfile",
+					TAttribute<FText>::CreateLambda(
+						[PreviewProfileControllerWeak]()
+						{
+							if (TSharedPtr<IPreviewProfileController> PreviewProfileController =
+									PreviewProfileControllerWeak.Pin())
+							{
+								return FText::FromString(PreviewProfileController->GetActiveProfile());
+							}
+
+							return LOCTEXT("AssetViewerDefaultProfileLabel", "Profile");
+						}
+					),
+					LOCTEXT("AssetViewerProfileSelectionSectionTooltip", "Select the Preview Scene Profile for this viewport."),
+					FNewToolMenuDelegate::CreateLambda(
+						[PreviewProfileControllerWeak](UToolMenu* Submenu) -> void
+						{
+							TSharedPtr<IPreviewProfileController> PreviewProfileController =
+								PreviewProfileControllerWeak.Pin();
+
+							if (!PreviewProfileController)
+							{
+								return;
+							}
+
+							FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
+
+							constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
+							FMenuBuilder PreviewProfilesSelectionMenuBuilder(bInShouldCloseWindowAfterMenuSelection, nullptr);
+							PreviewProfilesSelectionMenuBuilder.BeginSection(
+								"AssetViewerProfileSelectionSection",
+								LOCTEXT("AssetViewerProfileSelectionSectionLabel", "Preview Scene Profiles")
+							);
+
+							int32 CurrProfileIndex = 0;
+							const TArray<FString>& PreviewProfiles =
+								PreviewProfileController->GetPreviewProfiles(CurrProfileIndex);
+
+							for (int32 ProfileIndex = 0; ProfileIndex < PreviewProfiles.Num(); ProfileIndex++)
+							{
+								const FString& ProfileName = PreviewProfiles[ProfileIndex];
+								PreviewProfilesSelectionMenuBuilder.AddMenuEntry(
+									FText::FromString(ProfileName),
+									FText(),
+									FSlateIcon(),
+									FUIAction(
+										FExecuteAction::CreateLambda(
+											[PreviewProfileControllerWeak, ProfileIndex, PreviewProfiles]()
+											{
+												if (TSharedPtr<IPreviewProfileController> PreviewProfileController =
+														PreviewProfileControllerWeak.Pin())
+												{
+													PreviewProfileController->SetActiveProfile(PreviewProfiles[ProfileIndex]);
+												}
+											}
+										),
+										FCanExecuteAction(),
+										FIsActionChecked::CreateLambda(
+											[PreviewProfileControllerWeak, ProfileIndex]()
+											{
+												if (TSharedPtr<IPreviewProfileController> PreviewProfileController =
+														PreviewProfileControllerWeak.Pin())
+												{
+													int32 CurrentlySelectedProfileIndex;
+													PreviewProfileController->GetPreviewProfiles(CurrentlySelectedProfileIndex
+													);
+
+													return ProfileIndex == CurrentlySelectedProfileIndex;
+												}
+
+												return false;
+											}
+										)
+									),
+									NAME_None,
+									EUserInterfaceActionType::RadioButton
+								);
+							}
+
+							PreviewProfilesSelectionMenuBuilder.EndSection();
+
+							UnnamedSection.AddEntry(FToolMenuEntry::InitWidget(
+								"AssetViewerProfile", PreviewProfilesSelectionMenuBuilder.MakeWidget(), FText(), true
+							));
+						}
+					)
 				);
-
-				int32 CurrProfileIndex = 0;
-				const TArray<FString>& PreviewProfiles = PreviewProfileController->GetPreviewProfiles(CurrProfileIndex);
-
-				for (int32 ProfileIndex = 0; ProfileIndex < PreviewProfiles.Num(); ProfileIndex++)
-				{
-					const FString& ProfileName = PreviewProfiles[ProfileIndex];
-					PreviewProfilesSelectionMenuBuilder.AddMenuEntry(
-						FText::FromString(ProfileName),
-						FText(),
-						FSlateIcon(),
-						FUIAction(
-							FExecuteAction::CreateLambda(
-								[PreviewProfileControllerWeak, ProfileIndex, PreviewProfiles]()
-								{
-									if (TSharedPtr<IPreviewProfileController> PreviewProfileController =
-											PreviewProfileControllerWeak.Pin())
-									{
-										PreviewProfileController->SetActiveProfile(PreviewProfiles[ProfileIndex]);
-									}
-								}
-							),
-							FCanExecuteAction(),
-							FIsActionChecked::CreateLambda(
-								[PreviewProfileControllerWeak, ProfileIndex]()
-								{
-									if (TSharedPtr<IPreviewProfileController> PreviewProfileController =
-											PreviewProfileControllerWeak.Pin())
-									{
-										int32 CurrentlySelectedProfileIndex;
-										PreviewProfileController->GetPreviewProfiles(CurrentlySelectedProfileIndex);
-
-										return ProfileIndex == CurrentlySelectedProfileIndex;
-									}
-
-									return false;
-								}
-							)
-						),
-						NAME_None,
-						EUserInterfaceActionType::RadioButton
-					);
-				}
-
-				PreviewProfilesSelectionMenuBuilder.EndSection();
-
-				UnnamedSection.AddEntry(FToolMenuEntry::InitWidget(
-					"AssetViewerProfile", PreviewProfilesSelectionMenuBuilder.MakeWidget(), FText(), true
-				));
 			}
 		)
 	);

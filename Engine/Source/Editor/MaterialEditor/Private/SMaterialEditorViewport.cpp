@@ -1021,9 +1021,7 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 
 				// Add the "Preview Profile" sub menu.
 				{
-					PreviewProfileController = MakeShared<FPreviewProfileController>();
-					FToolMenuEntry PreviewProfileSubmenu =
-						UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu(PreviewProfileController);
+					FToolMenuEntry PreviewProfileSubmenu = UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu();
 					PreviewProfileSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 					RightSection.AddEntry(PreviewProfileSubmenu);
 				}
@@ -1043,9 +1041,10 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
 	}
-		const TSharedRef<SWidget> NewViewportToolbar = SNew(SBox)
 		// clang-format off
-		.Visibility_Lambda(
+		const TSharedRef<SWidget> NewViewportToolbar =
+			SNew(SBox)
+			.Visibility_Lambda(
 			[this]() -> EVisibility
 			{
 				if (!UE::UnrealEd::ShowNewViewportToolbars())
@@ -1054,14 +1053,18 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 				}
 
 				return EVisibility::Visible;
-			}
-		)
-		[
-			UToolMenus::Get()->GenerateWidget(MaterialEditorViewportToolbarName, ViewportToolbarContext)
-		];
-		// clang-format on
+			})
+			[
+				UToolMenus::Get()->GenerateWidget(MaterialEditorViewportToolbarName, ViewportToolbarContext)
+			];
+			// clang-format on
 
 	return NewViewportToolbar;
+}
+
+TSharedPtr<IPreviewProfileController> SMaterialEditor3DPreviewViewport::CreatePreviewProfileController()
+{
+	return MakeShared<FPreviewProfileController>();
 }
 
 void SMaterialEditor3DPreviewViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay)

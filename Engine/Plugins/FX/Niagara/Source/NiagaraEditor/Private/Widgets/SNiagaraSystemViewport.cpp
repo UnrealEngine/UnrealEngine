@@ -1284,9 +1284,7 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 
 			// Add the "Preview Profile" sub menu.
 			{
-				PreviewProfileController = MakeShared<FPreviewProfileController>();
-				FToolMenuEntry PreviewProfileSubmenu =
-					UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu(PreviewProfileController);
+				FToolMenuEntry PreviewProfileSubmenu = UE::UnrealEd::CreateViewportToolbarAssetViewerProfileSubmenu();
 				PreviewProfileSubmenu.InsertPosition.Position = EToolMenuInsertType::Last;
 				RightSection.AddEntry(PreviewProfileSubmenu);
 			}
@@ -1340,6 +1338,11 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 	// clang-format on
 
 	return NewViewportToolbar;
+}
+
+TSharedPtr<IPreviewProfileController> SNiagaraSystemViewport::CreatePreviewProfileController()
+{
+	return MakeShared<FPreviewProfileController>();
 }
 
 EVisibility SNiagaraSystemViewport::OnGetViewportContentVisibility() const

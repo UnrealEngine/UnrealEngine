@@ -6,7 +6,6 @@
 #include "SAssetEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
 
-class FPreviewProfileController;
 class FWaterWavesEditorToolkit;
 class FAdvancedPreviewScene;
 class FEditorViewportClient;
@@ -47,15 +46,13 @@ protected:
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 	virtual TSharedPtr<SWidget> MakeViewportToolbar() override;
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
 private:
 	/** The scene for this viewport. */
 	TSharedPtr<FAdvancedPreviewScene> PreviewScene;
 
 	/** Editor viewport client */
 	TSharedPtr<FEditorViewportClient> EditorViewportClient;
-
-	/** Handles Preview Profiles */
-	TSharedPtr<FPreviewProfileController> PreviewProfileController;
 
 	TWeakPtr<FWaterWavesEditorToolkit> WaterWavesEditorToolkitPtr;
 
