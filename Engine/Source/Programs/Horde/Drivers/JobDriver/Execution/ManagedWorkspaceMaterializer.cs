@@ -148,9 +148,9 @@ public sealed class ManagedWorkspaceMaterializer : IWorkspaceMaterializer
 	private TelemetrySpan CreateTraceSpan(string operationName)
 	{
 		TelemetrySpan span = _tracer.StartActiveSpan(operationName);
-		span.SetAttribute("resource.name", _agentWorkspace.Identifier);
 		span.SetAttribute("horde.use_have_table", WorkspaceInfo.ShouldUseHaveTable(_agentWorkspace.Method));
 		span.SetAttribute("horde.cluster", _agentWorkspace.Cluster);
+		span.SetAttribute("horde.identifier", _agentWorkspace.Identifier);
 		span.SetAttribute("horde.incremental", _agentWorkspace.Incremental);
 		span.SetAttribute("horde.method", _agentWorkspace.Method);
 		span.SetAttribute("horde.stream", _agentWorkspace.Stream);

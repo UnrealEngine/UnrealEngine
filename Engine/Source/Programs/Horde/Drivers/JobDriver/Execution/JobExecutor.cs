@@ -400,7 +400,6 @@ namespace JobDriver.Execution
 
 					// Create a trace span
 					using TelemetrySpan span = Tracer.StartActiveSpan("Execute");
-					span.SetAttribute("resource.name", step.Name);
 					span.SetAttribute("horde.job.step.id", step.StepId.ToString());
 					span.SetAttribute("horde.job.step.name", step.Name);
 					span.SetAttribute("horde.job.step.log_id", step.LogId.ToString());
@@ -2193,7 +2192,7 @@ namespace JobDriver.Execution
 		{
 			TelemetrySpan newSpan = Tracer.StartSpan(span.Name ?? "TraceJsonUnknown", SpanKind.Internal, parent, startTime: new DateTime(span.Start, DateTimeKind.Utc));
 			newSpan.SetAttribute("service.name", span.Service);
-			newSpan.SetAttribute("resource.name", span.Resource);
+			newSpan.SetAttribute("resource.name_ot", span.Resource);
 
 			if (span.Properties != null)
 			{

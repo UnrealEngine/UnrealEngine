@@ -56,7 +56,7 @@ namespace JobDriver.Execution
 			if (_autoSdkWorkspaceInfo != null)
 			{
 				using TelemetrySpan autoSdkSpan = Tracer.StartActiveSpan("Workspace");
-				autoSdkSpan.SetAttribute("resource.name", "AutoSDK");
+				autoSdkSpan.SetAttribute("horde.workspace", "AutoSDK");
 
 				ManagedWorkspaceOptions options = WorkspaceInfo.GetMwOptions(_autoSdkWorkspaceInfo);
 				_autoSdkWorkspace = await WorkspaceInfo.CreateWorkspaceInfoAsync(_autoSdkWorkspaceInfo, _rootDir, options, logger, cancellationToken);
@@ -105,8 +105,8 @@ namespace JobDriver.Execution
 			}
 
 			{
-				using TelemetrySpan autoSdkSpan = Tracer.StartActiveSpan("Workspace");
-				autoSdkSpan.SetAttribute("resource.name", _workspaceInfo.Identifier);
+				using TelemetrySpan workspaceSpan = Tracer.StartActiveSpan("Workspace");
+				workspaceSpan.SetAttribute("horde.workspace", _workspaceInfo.Identifier);
 				
 				// Sync the regular workspace
 				ManagedWorkspaceOptions options = WorkspaceInfo.GetMwOptions(_workspaceInfo);

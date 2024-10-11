@@ -50,7 +50,7 @@ namespace JobDriver.Execution
 			if (_autoSdkWorkspace != null)
 			{
 				using TelemetrySpan autoSdkSpan = Tracer.StartActiveSpan("Workspace");
-				autoSdkSpan.SetAttribute("resource.name", "AutoSDK");
+				autoSdkSpan.SetAttribute("horde.workspace", "AutoSDK");
 				// TODO: Set type of workspace materializer as scope tag.
 
 				SyncOptions syncOptions = new();
@@ -59,8 +59,8 @@ namespace JobDriver.Execution
 
 			// Sync the regular workspace
 			{
-				using TelemetrySpan autoSdkSpan = Tracer.StartActiveSpan("Workspace");
-				autoSdkSpan.SetAttribute("resource.name", _workspace.Identifier);
+				using TelemetrySpan workspaceSpan = Tracer.StartActiveSpan("Workspace");
+				workspaceSpan.SetAttribute("horde.workspace", _workspace.Identifier);
 
 				await _workspace.SyncAsync(Batch.Change, Batch.PreflightChange, new SyncOptions(), cancellationToken);
 
