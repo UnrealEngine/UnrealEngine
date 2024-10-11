@@ -78,10 +78,12 @@ namespace UE
 		protected override UnrealProcessResult GetExitCodeAndReason(StopReason InReason, UnrealLog InLog, UnrealRoleArtifacts InArtifacts,
 			out string ExitReason, out int ExitCode)
 		{
-			if (InArtifacts.SessionRole.RoleType == UnrealTargetRole.Editor)
+			InLog.EngineInitializedPattern = InArtifacts.SessionRole.RoleType switch
 			{
-				InLog.EngineInitializedPattern = CookingStartedPattern;
-			}
+				UnrealTargetRole.Editor => CookingStartedPattern,
+				UnrealTargetRole.Client => ClientStartedPattern,
+				_ => InLog.EngineInitializedPattern
+			};
 
 			string ErrorDescription = GetExitReason();
 
