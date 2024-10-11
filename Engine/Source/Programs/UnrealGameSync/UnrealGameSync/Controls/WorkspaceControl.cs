@@ -635,7 +635,7 @@ namespace UnrealGameSync
 				{
 					_desiredColumnWidths[PreflightColumn.Index] = (int)(120 * dpiScaleX);
 				}
-					
+
 				_desiredColumnWidths[CISColumn.Index] = (int)(200 * dpiScaleX);
 				_desiredColumnWidths[StatusColumn.Index] = (int)(300 * dpiScaleX);
 
@@ -924,9 +924,13 @@ namespace UnrealGameSync
 
 		void StartSync(int changeNumber, bool syncOnly, WorkspaceUpdateCallback? callback, bool skipKnownChangeLists)
 		{
-			WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.SyncArchives | WorkspaceUpdateOptions.GenerateProjectFiles;
+			WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.SyncArchives;
 			if (!syncOnly)
 			{
+				if (_settings.GenerateProjectAfterSync)
+				{
+					options |= WorkspaceUpdateOptions.GenerateProjectFiles;
+				}
 				if (_settings.BuildAfterSync)
 				{
 					options |= WorkspaceUpdateOptions.Build;
@@ -5019,6 +5023,14 @@ namespace UnrealGameSync
 			return new List<IArchiveChannel>();
 		}
 
+		private void GenerateAfterSyncCheckBox_CheckedChanged(object sender, EventArgs e)
+		{
+			_settings.GenerateProjectAfterSync = GenerateAfterSyncCheckBox.Checked;
+			_settings.Save(_logger);
+
+			UpdateSyncActionCheckboxes();
+		}
+
 		private void BuildAfterSyncCheckBox_CheckedChanged(object sender, EventArgs e)
 		{
 			_settings.BuildAfterSync = BuildAfterSyncCheckBox.Checked;
@@ -5045,12 +5057,14 @@ namespace UnrealGameSync
 
 		private void UpdateSyncActionCheckboxes()
 		{
+			GenerateAfterSyncCheckBox.Checked = _settings.GenerateProjectAfterSync;
 			BuildAfterSyncCheckBox.Checked = _settings.BuildAfterSync;
 			RunAfterSyncCheckBox.Checked = _settings.RunAfterSync;
 			OpenSolutionAfterSyncCheckBox.Checked = _settings.OpenSolutionAfterSync;
 
 			if (_workspace == null || _workspace.IsBusy())
 			{
+				GenerateAfterSyncCheckBox.Enabled = false;
 				AfterSyncingLabel.Enabled = false;
 				BuildAfterSyncCheckBox.Enabled = false;
 				RunAfterSyncCheckBox.Enabled = false;
@@ -5059,6 +5073,7 @@ namespace UnrealGameSync
 			else
 			{
 				AfterSyncingLabel.Enabled = true;
+				GenerateAfterSyncCheckBox.Enabled = _hasBuildSteps;
 				BuildAfterSyncCheckBox.Enabled = _hasBuildSteps;
 				RunAfterSyncCheckBox.Enabled = BuildAfterSyncCheckBox.Checked || ShouldSyncPrecompiledEditor;
 				OpenSolutionAfterSyncCheckBox.Enabled = !ShouldSyncPrecompiledEditor;

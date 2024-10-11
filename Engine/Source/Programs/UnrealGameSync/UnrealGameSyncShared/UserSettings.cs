@@ -536,6 +536,7 @@ namespace UnrealGameSync
 
 		// General settings
 		public UserSettingsVersion Version { get; set; } = UserSettingsVersion.Latest;
+		public bool GenerateProjectAfterSync { get; set; }
 		public bool BuildAfterSync { get; set; }
 		public bool RunAfterSync { get; set; }
 		public bool OpenSolutionAfterSync { get; set; }
@@ -675,6 +676,7 @@ namespace UnrealGameSync
 
 			// General settings
 			Version = (UserSettingsVersion)_configFile.GetValue("General.Version", (int)UserSettingsVersion.Initial);
+			GenerateProjectAfterSync = (_configFile.GetValue("General.GenerateProjectAfterSync", "1") != "0");
 			BuildAfterSync = (_configFile.GetValue("General.BuildAfterSync", "1") != "0");
 			RunAfterSync = (_configFile.GetValue("General.RunAfterSync", "1") != "0");
 			bool syncPrecompiledEditor = (_configFile.GetValue("General.SyncPrecompiledEditor", "0") != "0");
@@ -1061,6 +1063,7 @@ namespace UnrealGameSync
 			ConfigSection generalSection = _configFile.FindOrAddSection("General");
 			generalSection.Clear();
 			generalSection.SetValue("Version", (int)Version);
+			generalSection.SetValue("GenerateProjectAfterSync", GenerateProjectAfterSync);
 			generalSection.SetValue("BuildAfterSync", BuildAfterSync);
 			generalSection.SetValue("RunAfterSync", RunAfterSync);
 			generalSection.SetValue("OpenSolutionAfterSync", OpenSolutionAfterSync);
