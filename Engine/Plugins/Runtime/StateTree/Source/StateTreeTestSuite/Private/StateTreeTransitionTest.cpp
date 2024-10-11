@@ -690,7 +690,6 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_FollowTransitions, "System.StateTree.Transition.FollowTransitions");
 
-
 struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 {
 	virtual bool InstantTest() override
@@ -767,6 +766,166 @@ struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_InfiniteLoop, "System.StateTree.Transition.InfiniteLoop");
+
+struct FStateTreeTest_RegularTransitions : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Tree 1
+		//  Global task and parameter
+		//	RootA
+		//		StateB -> Next
+		//		StateC -> Next
+		//		StateD -> Next
+		//		StateE -> Next
+		//		StateF -> Next
+		//		StateG -> Succeeded
+
+		FStateTreeCompilerLog Log;
+
+		// Main asset
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			FGuid RootParameter_ValueID;
+			{
+				// Parameters
+				EditorData.RootParameters.Parameters.AddProperty("Value", EPropertyBagPropertyType::Int32);
+				EditorData.RootParameters.Parameters.SetValueInt32("Value", -111);
+				RootParameter_ValueID = EditorData.RootParameters.Parameters.FindPropertyDescByName("Value")->ID;
+
+				TStateTreeEditorNode<FTestTask_PrintValue>& GlobalTask = EditorData.AddGlobalTask<FTestTask_PrintValue>("GlobalTask");
+				GlobalTask.GetInstanceData().Value = -1;
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(GlobalTask.ID, TEXT("Value")));
+			}
+
+			UStateTreeState& Root = EditorData.AddSubTree("RootA");
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task = Root.AddTask<FTestTask_PrintValue>("TaskA");
+				Task.GetInstanceData().Value = -1;
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(Task.ID, TEXT("Value")));
+			}
+			{
+				UStateTreeState& StateB = Root.AddChildState("StateB", EStateTreeStateType::State);
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task = StateB.AddTask<FTestTask_PrintValue>("TaskB");
+				Task.GetInstanceData().Value = 1;
+				FStateTreeTransition& Transition = StateB.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::NextState);
+				Transition.bDelayTransition = true;
+				Transition.DelayDuration = 1.0;
+			}
+			{
+				UStateTreeState& StateB = Root.AddChildState("StateC", EStateTreeStateType::State);
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task = StateB.AddTask<FTestTask_PrintValue>("TaskC");
+				Task.GetInstanceData().Value = 2;
+				FStateTreeTransition& Transition = StateB.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::NextState);
+				Transition.bDelayTransition = true;
+				Transition.DelayDuration = 1.0;
+			}
+			{
+				UStateTreeState& StateD = Root.AddChildState("StateD", EStateTreeStateType::State);
+				TStateTreeEditorNode<FTestTask_PrintValue>& Task = StateD.AddTask<FTestTask_PrintValue>("TaskD");
+				Task.GetInstanceData().Value = 3;
+				FStateTreeTransition& Transition = StateD.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &Root);
+				Transition.bDelayTransition = true;
+				Transition.DelayDuration = 1.0;
+			}
+
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE("StateTree should get compiled", bResult);
+		}
+
+		const FString EnterStateStr(TEXT("EnterState"));
+		const FString ExitStateStr(TEXT("ExitState"));
+
+		{
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+			FInstancedPropertyBag Parameters;
+			Parameters.MigrateToNewBagInstance(StateTree.GetDefaultParameters());
+			Parameters.SetValueInt32("Value", 111);
+
+			Status = Exec.Start(&Parameters);
+			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("Start should enter Global tasks", Exec.Expect("GlobalTask", TEXT("EnterState111")));
+			AITEST_TRUE("Start should enter StateA", Exec.Expect("TaskA", TEXT("EnterState111")));
+			AITEST_TRUE("Start should enter StateB", Exec.Expect("TaskB", TEXT("EnterState1")));
+			Exec.LogClear();
+
+			Status = Exec.Tick(1.5f); // over tick, should trigger
+			AITEST_EQUAL("1st Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("1st Tick should tick Global tasks", Exec.Expect("GlobalTask", TEXT("Tick111")));
+			AITEST_TRUE("1st Tick should tick StateA", Exec.Expect("TaskA", TEXT("Tick111")));
+			AITEST_TRUE("1st Tick should tick StateB", Exec.Expect("TaskB", TEXT("Tick1")));
+			Exec.LogClear();
+
+			Status = Exec.Tick(1.0f);
+			AITEST_EQUAL("2nd Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("2nd Tick should tick Global tasks", Exec.Expect("GlobalTask", TEXT("Tick111")));
+			AITEST_TRUE("2nd Tick should tick StateA", Exec.Expect("TaskA", TEXT("Tick111")));
+			AITEST_TRUE("2nd Tick should tick the StateB", Exec.Expect("TaskB", TEXT("Tick1")));
+			AITEST_TRUE("2nd Tick should exit the StateB", Exec.Expect("TaskB", TEXT("ExitState1")));
+			AITEST_TRUE("2nd Tick should enter the StateC", Exec.Expect("TaskC", TEXT("EnterState2")));
+			Exec.LogClear();
+
+			Status = Exec.Tick(1.0f);
+			AITEST_EQUAL("3rd Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("3rd Tick should tick Global tasks", Exec.Expect("GlobalTask", TEXT("Tick111")));
+			AITEST_TRUE("3rd Tick should tick StateA", Exec.Expect("TaskA", TEXT("Tick111")));
+			AITEST_TRUE("3rd Tick should tick StateC", Exec.Expect("TaskC", TEXT("Tick2")));
+			Exec.LogClear();
+
+			Status = Exec.Tick(1.0f);
+			AITEST_EQUAL("4th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("4th Tick should tick Global tasks", Exec.Expect("GlobalTask", TEXT("Tick111")));
+			AITEST_TRUE("244ththnd Tick should tick StateA", Exec.Expect("TaskA", TEXT("Tick111")));
+			AITEST_TRUE("4th Tick should tick the StateC", Exec.Expect("TaskC", TEXT("Tick2")));
+			AITEST_TRUE("4th Tick should exit the StateC", Exec.Expect("TaskC", TEXT("ExitState2")));
+			AITEST_TRUE("4th Tick should enter the StateD", Exec.Expect("TaskD", TEXT("EnterState3")));
+			Exec.LogClear();
+
+			Status = Exec.Tick(0.001f);
+			AITEST_EQUAL("5th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("5th Tick should tick Global tasks", Exec.Expect("GlobalTask", TEXT("Tick111")));
+			AITEST_TRUE("5th Tick should tick StateA", Exec.Expect("TaskA", TEXT("Tick111")));
+			AITEST_TRUE("5th Tick should tick StateD", Exec.Expect("TaskD", TEXT("Tick3")));
+			Exec.LogClear();
+
+			Status = Exec.Tick(1.0f);
+			AITEST_EQUAL("6th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("6th Tick should tick Global tasks", Exec.Expect("GlobalTask", TEXT("Tick111")));
+			AITEST_TRUE("6th Tick should tick StateA", Exec.Expect("TaskA", TEXT("Tick111")));
+			AITEST_TRUE("6th Tick should tick StateD", Exec.Expect("TaskD", TEXT("Tick3")));
+			AITEST_TRUE("6th Tick should exit the StateD", Exec.Expect("TaskD", TEXT("ExitState3")));
+			//AITEST_FALSE("6th Tick should not exit the Global tasks", Exec.Expect("GlobalTask", TEXT("ExitState111")));
+			//AITEST_FALSE("6th Tick should not enter the Global tasks", Exec.Expect("GlobalTask", TEXT("EnterState111")));
+			//AITEST_FALSE("6th Tick should not exit the StateA", Exec.Expect("TaskA", TEXT("ExitState111")));
+			//AITEST_FALSE("6th Tick should not enter the StateA", Exec.Expect("TaskA", TEXT("EnterState111")));
+			AITEST_TRUE("6th Tick should enter the StateB", Exec.Expect("TaskB", TEXT("EnterState1")));
+			Exec.LogClear();
+
+			Status = Exec.Tick(1.0f);
+			AITEST_EQUAL("7th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("7th Tick should tick Global tasks", Exec.Expect("GlobalTask", TEXT("Tick111")));
+			AITEST_TRUE("7th Tick should tick StateA", Exec.Expect("TaskA", TEXT("Tick111")));
+			AITEST_TRUE("7th Tick should tick StateB", Exec.Expect("TaskB", TEXT("Tick1")));
+			Exec.LogClear();
+
+			Exec.Stop();
+			AITEST_TRUE("Stop Tick should exit the StateB", Exec.Expect("TaskB", TEXT("ExitState1")));
+			AITEST_TRUE("Stop Tick should exit the StateA", Exec.Expect("TaskA", TEXT("ExitState111")));
+			AITEST_TRUE("Stop should tick Global tasks", Exec.Expect("GlobalTask", TEXT("ExitState111")));
+			Exec.LogClear();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_RegularTransitions, "System.StateTree.Transition.RegularTransitions");
 
 } // namespace UE::StateTree::Tests
 
