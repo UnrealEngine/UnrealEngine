@@ -15,6 +15,12 @@
 #include "VT/RuntimeVirtualTexture.h"
 #include "Algo/Transform.h"
 
+bool GISMComponentDescriptorCopiesCanEverAffectNavigation = true;
+static FAutoConsoleVariableRef CVarDefaultUseSubObjectReplicationList(
+	TEXT("ISM.ComponentDescriptor.CanEverAffectNavigation"),
+	GISMComponentDescriptorCopiesCanEverAffectNavigation,
+	TEXT("If true CanEverAffectNavigation property will be copied from the StaticMesh and applied to the ISM"));
+
 FISMComponentDescriptorBase::FISMComponentDescriptorBase()
 {
 	// Note: should not really be used - prefer using FISMComponentDescriptor & FSoftISMDescriptor instead
@@ -129,6 +135,11 @@ void FISMComponentDescriptorBase::InitFrom(const UStaticMeshComponent* Template,
 	bForceNavigationObstacle = Template->bForceNavigationObstacle;
 	bFillCollisionUnderneathForNavmesh = Template->bFillCollisionUnderneathForNavmesh;
 
+	if (GISMComponentDescriptorCopiesCanEverAffectNavigation)
+	{
+		bCanEverAffectNavigation = Template->CanEverAffectNavigation();
+	}
+
 #if WITH_EDITORONLY_DATA
 	HLODBatchingPolicy = Template->HLODBatchingPolicy;
 	bIncludeInHLOD = Template->bEnableAutoLODGeneration;
@@ -241,6 +252,7 @@ bool FISMComponentDescriptorBase::operator==(const FISMComponentDescriptorBase& 
 	bGenerateOverlapEvents == Other.bGenerateOverlapEvents &&
 	bOverrideNavigationExport == Other.bOverrideNavigationExport &&
 	bForceNavigationObstacle == Other.bForceNavigationObstacle &&
+	bCanEverAffectNavigation == Other.bCanEverAffectNavigation &&
 	bFillCollisionUnderneathForNavmesh == Other.bFillCollisionUnderneathForNavmesh &&
 	WorldPositionOffsetDisableDistance == Other.WorldPositionOffsetDisableDistance &&
 	ShadowCacheInvalidationBehavior == Other.ShadowCacheInvalidationBehavior &&
@@ -373,7 +385,12 @@ void FISMComponentDescriptorBase::InitComponent(UInstancedStaticMeshComponent* I
 	ISMComponent->ShadowCacheInvalidationBehavior = ShadowCacheInvalidationBehavior;
 	ISMComponent->DetailMode = DetailMode;
 	
-#if WITH_EDITORONLY_DATA
+	if (GISMComponentDescriptorCopiesCanEverAffectNavigation)
+	{
+		ISMComponent->SetCanEverAffectNavigation(bCanEverAffectNavigation);
+	}
+
+	#if WITH_EDITORONLY_DATA
 	ISMComponent->HLODBatchingPolicy = HLODBatchingPolicy;
 	ISMComponent->bEnableAutoLODGeneration = bIncludeInHLOD;
 	ISMComponent->bConsiderForActorPlacementWhenHidden = bConsiderForActorPlacementWhenHidden;
