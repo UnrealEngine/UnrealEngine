@@ -7,10 +7,11 @@
 
 #pragma once
 
+#if defined(__cplusplus) || SUBSTRATE_ENABLED
 
 #ifndef __cplusplus
 // Change this to force recompilation of all Substrate dependent shaders (for instance https://guidgenerator.com/online-guid-generator.aspx)
-#pragma message("UESHADERMETADATA_VERSION 8FFAABAF-705E-481F-8234-D4D42C7A4001")
+#pragma message("UESHADERMETADATA_VERSION E9DF359B-BC55-46BC-B4DF-A5E94467C029")
 #include "/Engine/Shared/SubstrateDefinitions.h"
 #else
 #include "SubstrateDefinitions.h"
@@ -297,7 +298,9 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 	Data.DoesCastContactShadow = Header.DoesCastContactShadow() ? 1 : 0;
 	Data.HasDynamicIndirectShadowCasterRepresentation = Header.HasDynamicIndirectShadowCasterRepresentation() ? 1 : 0;
 	Data.HasSubsurface = Header.HasSubsurface() ? 1 : 0;
+#if SUBSTRATE_DEFERRED_SHADING
 	Data.LocalBasesCount = Header.GetLocalBasesCount();
+#endif
 
 	LOOP
 	for(uint i = 0; i < Header.ClosureCount; ++i)
@@ -312,9 +315,10 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 		Data.Closures[i].Address = SubstrateAddressing.CurrentIndex;
 		Data.Closures[i].Type = BSDF_GETTYPE(BSDF);
 
+#if SUBSTRATE_DEFERRED_SHADING
 		Data.Closures[i].NormalID = BSDF_GETSHAREDLOCALBASISID(BSDF);
 		Data.Closures[i].BasisType = SubstrateGetSharedLocalBasisType(HEADER_GETSHAREDLOCALBASESTYPE(Header.PackedHeader), BSDF_GETSHAREDLOCALBASISID(BSDF));
-
+#endif
 
 		Data.Closures[i].bIsTopLayer = BSDF_GETISTOPLAYER(BSDF);
 		Data.Closures[i].bHasWeightL = BSDF_GETHASTRANSABOVE(BSDF);
@@ -650,3 +654,4 @@ void ConvertToSerializableSubstratePixelDebugData()
 
 #endif
 
+#endif // defined(__cplusplus) || SUBSTRATE_ENABLED

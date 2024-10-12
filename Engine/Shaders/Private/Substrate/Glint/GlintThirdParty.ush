@@ -813,21 +813,21 @@ float2 Sample_P22_LOD(
 		ValidCellCount = min(ValidCellCount, MAX_CELL_COUNT);
 
 		// 1.2 Normalized CDF
-		uint it;
+		uint CellIt;
 		LOOP
-		for (it = 0; it < ValidCellCount; ++it)
+		for (CellIt = 0; CellIt < ValidCellCount; ++CellIt)
 		{
-			Cdfs[it] /= max(Acc, 0.0001f);
+			Cdfs[CellIt] /= max(Acc, 0.0001f);
 		}
 		Cdfs[ValidCellCount] = 1;
 
 		// 1.3 Sample CDF
 		LOOP
-		for (it = 0; it < ValidCellCount; ++it)
+		for (CellIt = 0; CellIt < ValidCellCount; ++CellIt)
 		{
-			if (Cdfs[it] <= u0 && u0 <= Cdfs[it + 1])
+			if (Cdfs[CellIt] <= u0 && u0 <= Cdfs[CellIt + 1])
 			{
-				selected_st = Indices[it];
+				selected_st = Indices[CellIt];
 				break;
 			}
 		}
