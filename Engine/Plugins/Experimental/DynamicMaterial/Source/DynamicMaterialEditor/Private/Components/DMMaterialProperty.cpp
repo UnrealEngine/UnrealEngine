@@ -91,7 +91,7 @@ void UDMMaterialProperty::SetEnabled(bool bInEnabled)
 
 FText UDMMaterialProperty::GetDescription() const
 {
-	return UE::DynamicMaterialEditor::Private::GetMaterialPropertyShortDisplayName(MaterialProperty);
+	return UE::DynamicMaterialEditor::Private::GetMaterialPropertyLongDisplayName(MaterialProperty);
 }
 
 bool UDMMaterialProperty::IsMaterialPin() const
