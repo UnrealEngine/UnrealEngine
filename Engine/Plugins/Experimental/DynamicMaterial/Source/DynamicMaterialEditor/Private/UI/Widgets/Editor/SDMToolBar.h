@@ -96,8 +96,6 @@ protected:
 
 	FText GetAssetToolTip() const;
 
-	bool CanSave() const;
-
 	const FSlateBrush* GetSaveIcon() const;
 
 	FReply OnSaveClicked();

@@ -358,10 +358,10 @@ void SDMToolBar::SetButtonVisibilities()
 		bIsDynamic = !MaterialModelBase->IsA<UDynamicMaterialModel>();
 	}
 
-	SaveButtonWidget->SetVisibility(CanSave() ? EVisibility::Visible : EVisibility::Collapsed);
-
 	if (bIsAsset)
 	{
+		SaveButtonWidget->SetVisibility(EVisibility::Visible);
+
 		AssetNameWidget->SetText(GetAssetName());
 		AssetNameWidget->SetToolTipText(GetAssetToolTip());
 		AssetNameWidget->SetVisibility(EVisibility::Visible);
@@ -370,6 +370,8 @@ void SDMToolBar::SetButtonVisibilities()
 	}
 	else
 	{
+		SaveButtonWidget->SetVisibility(EVisibility::Collapsed);
+
 		AssetNameWidget->SetText(FText::GetEmpty());
 		AssetNameWidget->SetToolTipText(FText::GetEmpty());
 		AssetNameWidget->SetVisibility(EVisibility::Collapsed);
@@ -765,16 +767,6 @@ FText SDMToolBar::GetAssetToolTip() const
 	}
 
 	return FText::GetEmpty();
-}
-
-bool SDMToolBar::CanSave() const
-{
-	if (UDynamicMaterialModelBase* MaterialModelBase = GetMaterialModelBase())
-	{
-		return !MaterialModelBase->GetTypedOuter<UWorld>();
-	}
-
-	return false;
 }
 
 const FSlateBrush* SDMToolBar::GetSaveIcon() const
