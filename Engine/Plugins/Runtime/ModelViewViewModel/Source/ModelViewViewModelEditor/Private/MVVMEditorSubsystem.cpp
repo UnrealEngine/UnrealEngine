@@ -11,6 +11,7 @@
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Framework/MVVMConversionFunctionLibrary.h"
+#include "Framework/MVVMConversionHelper.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "K2Node_BreakStruct.h"
@@ -747,13 +748,10 @@ void UMVVMEditorSubsystem::GenerateBindToDestinationPathsForBinding(UWidgetBluep
 {
 	if (UMVVMBlueprintViewConversionFunction* ConversionFunction = Binding.Conversion.GetConversionFunction(UE::MVVM::IsForwardBinding(Binding.BindingType)))
 	{
-		if (const UFunction* Function = ConversionFunction->GetConversionFunction().GetFunction(WidgetBlueprint))
+		FString MVVMBindToDestinationString = UE::MVVM::FConversionHelper::GetBindToDestinationStringFromConversionFunction(WidgetBlueprint,ConversionFunction);
+		if (!MVVMBindToDestinationString.IsEmpty())
 		{
-			static const FName NAME_MVVMBindToDestination(TEXT("MVVMBindToDestination"));
-			const FString& MVVMBindToDestinationString = Function->GetMetaData(NAME_MVVMBindToDestination);
-			if (!MVVMBindToDestinationString.IsEmpty())
-			{
-				auto GetPinId = [&](const FString& InParamName)
+			auto GetPinId = [&](const FString& InParamName)
 				{
 					for (const FMVVMBlueprintPin& Pin : Binding.Conversion.SourceToDestinationConversion->GetPins())
 					{
@@ -766,12 +764,11 @@ void UMVVMEditorSubsystem::GenerateBindToDestinationPathsForBinding(UWidgetBluep
 					return FMVVMBlueprintPinId();
 				};
 
-				FMVVMBlueprintPinId MVVMBindToDestinationPinId = GetPinId(MVVMBindToDestinationString);
-				if (MVVMBindToDestinationPinId.IsValid())
-				{
-					const UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
-					Subsystem->SetPathForConversionFunctionArgument(WidgetBlueprint, Binding, MVVMBindToDestinationPinId, Binding.DestinationPath, true);
-				}
+			FMVVMBlueprintPinId MVVMBindToDestinationPinId = GetPinId(MVVMBindToDestinationString);
+			if (MVVMBindToDestinationPinId.IsValid())
+			{
+				const UMVVMEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMVVMEditorSubsystem>();
+				Subsystem->SetPathForConversionFunctionArgument(WidgetBlueprint, Binding, MVVMBindToDestinationPinId, Binding.DestinationPath, true);
 			}
 		}
 	}

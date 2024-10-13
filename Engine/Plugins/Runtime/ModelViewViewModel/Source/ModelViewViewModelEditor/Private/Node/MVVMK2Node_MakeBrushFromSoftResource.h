@@ -34,7 +34,7 @@ public:
 	/** Get the then output pin */
 	UEdGraphPin* GetThenPin() const;
 
-	/** Get the then output pin */
+	/** Get the completed output pin */
 	UEdGraphPin* GetCompletedPin() const;
 
 protected:
@@ -46,7 +46,7 @@ protected:
 	/** Get the type of the input arg pin */
 	virtual UClass* GetInputResourceClass() const;
 
-	/** Get the type of the input arg pin */
+	/** Get the name of the function*/
 	virtual FName GetMakeBrushFunctionName() const;
 };
 
