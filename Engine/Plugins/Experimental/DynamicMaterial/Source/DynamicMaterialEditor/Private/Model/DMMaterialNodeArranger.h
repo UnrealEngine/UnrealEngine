@@ -19,6 +19,8 @@ public:
 	void ArrangeNodes();
 
 protected:
+	static int32 GetNodeWidth(UMaterialExpression& InNode);
+
 	UMaterial* DynamicMaterial;
 	TMap<UMaterialExpression*, FIntPoint> NodePositions;
 	FIntPoint OffsetStart = {0, 0};
