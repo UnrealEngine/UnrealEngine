@@ -1405,12 +1405,12 @@ namespace UnrealBuildTool
 						OutFile.AddField("type", "lldb");
 					}
 
-					if (UnrealBuildTool.OriginalCompilationRootDirectory != ProjectRoot)
+					if (Unreal.OriginalCompilationRootDirectory != ProjectRoot)
 					{
 						OutFile.BeginObject("sourceFileMap");
 						{
 							OutFile.AddField(
-								MakeUnquotedPathString(UnrealBuildTool.OriginalCompilationRootDirectory, EPathType.Absolute),
+								MakeUnquotedPathString(Unreal.OriginalCompilationRootDirectory, EPathType.Absolute),
 								MakeUnquotedPathString(ProjectRoot, EPathType.Absolute));
 						}
 						OutFile.EndObject();

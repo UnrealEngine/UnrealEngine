@@ -237,6 +237,13 @@ namespace UnrealBuildBase
 		});
 
 		/// <summary>
+		/// The original root directory that was used to compile the installed engine
+		/// Used to remap source code paths when debugging.
+		/// </summary>
+		public static DirectoryReference OriginalCompilationRootDirectory => _OriginalCompilationRootDirectory.Value;
+		private static readonly Lazy<DirectoryReference> _OriginalCompilationRootDirectory = new(FindOriginalCompilationRootDirectory);
+
+		/// <summary>
 		/// Returns where another platform's Dotnet is located
 		/// </summary>
 		/// <param name="HostPlatform"></param>
@@ -271,6 +278,40 @@ namespace UnrealBuildBase
 				return true;
 			}
 			return false;
+		}
+
+		private static DirectoryReference FindOriginalCompilationRootDirectory()
+		{
+			if (IsEngineInstalled())
+			{
+				// Load Engine\Intermediate\Build\BuildRules\*RulesManifest.json
+				DirectoryReference BuildRules = DirectoryReference.Combine(EngineDirectory, "Intermediate", "Build", "BuildRules");
+				FileReference? RulesManifest = DirectoryReference.EnumerateFiles(BuildRules, "*RulesManifest.json").FirstOrDefault();
+				if (RulesManifest != null)
+				{
+					JsonObject Manifest = JsonObject.Read(RulesManifest);
+					if (Manifest.TryGetStringArrayField("SourceFiles", out string[]? SourceFiles))
+					{
+						FileReference? SourceFile = FileReference.FromString(SourceFiles.FirstOrDefault());
+						if (SourceFile != null && !SourceFile.IsUnderDirectory(EngineDirectory))
+						{
+							// Walk up parent directory until Engine is found
+							DirectoryReference? Directory = SourceFile.Directory;
+							while (Directory != null && !Directory.IsRootDirectory())
+							{
+								if (Directory.GetDirectoryName() == "Engine" && Directory.ParentDirectory != null)
+								{
+									return Directory.ParentDirectory;
+								}
+
+								Directory = Directory.ParentDirectory;
+							}
+						}
+					}
+				}
+			}
+
+			return RootDirectory;
 		}
 
 		public static class LocationOverride
