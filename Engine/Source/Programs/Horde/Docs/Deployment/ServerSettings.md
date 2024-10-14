@@ -393,6 +393,8 @@ Name | Description
 `azureContainerName` | `string`<br>Name of the container
 `relayServer` | `string`<br>
 `relayToken` | `string`<br>
+`gcsBucketName` | `string`<br>Name of the GCS bucket to use
+`gcsBucketPath` | `string`<br>Base path within the bucket
 
 ## StorageBackendType (Enum)
 
@@ -403,6 +405,7 @@ Name | Description
 `FileSystem` | Local filesystem
 `Aws` | AWS S3
 `Azure` | Azure blob store
+`Gcs` | Google Cloud Storage
 `Memory` | In-memory only (for testing)
 
 ## AwsCredentialsType (Enum)
