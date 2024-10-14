@@ -1,5 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
@@ -107,9 +108,9 @@ namespace EpicGames.Core
 			public UHTModuleType ModuleType { get; set; } = UHTModuleType.Program;
 			[JsonConverter(typeof(JsonStringEnumConverter))]
 			public EPackageOverrideType OverrideModuleType { get; set; } = EPackageOverrideType.None;
-			public string BaseDirectory { get; set; } = string.Empty;
-			public string IncludeBase { get; set; } = string.Empty; // The include path which all UHT-generated includes should be relative to
-			public string OutputDirectory { get; set; } = string.Empty;
+			public string BaseDirectory { get; set; } = String.Empty;
+			public string IncludeBase { get; set; } = String.Empty; // The include path which all UHT-generated includes should be relative to
+			public string OutputDirectory { get; set; } = String.Empty;
 			public List<string> ClassesHeaders { get; set; } = [];
 			public List<string> PublicHeaders { get; set; } = [];
 			public List<string> InternalHeaders { get; set; } = [];
@@ -159,7 +160,7 @@ namespace EpicGames.Core
 				string? stringValue;
 				if (TryGetDefine(name, out stringValue))
 				{
-					return int.TryParse(stringValue, out value);
+					return Int32.TryParse(stringValue, out value);
 				}
 				value = 0;
 				return false;
@@ -174,17 +175,17 @@ namespace EpicGames.Core
 		/// <summary>
 		/// The engine path on the local machine
 		/// </summary>
-		public string RootLocalPath { get; set; } = string.Empty;
+		public string RootLocalPath { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Name of the target currently being compiled
 		/// </summary>
-		public string TargetName { get; set; } = string.Empty;
+		public string TargetName { get; set; } = String.Empty;
 
 		/// <summary>
 		/// File to contain additional dependencies that the generated code depends on
 		/// </summary>
-		public string ExternalDependenciesFile { get; set; } = string.Empty;
+		public string ExternalDependenciesFile { get; set; } = String.Empty;
 
 		/// <summary>
 		/// List of modules

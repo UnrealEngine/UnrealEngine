@@ -41,6 +41,6 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Returns the exception message. Overriden to include the error code in the message.
 		/// </summary>
-		public override string Message => String.Format("{0} (code 0x{1:X8})", base.Message, base.NativeErrorCode);
+		public override string Message => String.Format("{0} (code 0x{1:X8})", base.Message, NativeErrorCode);
 	}
 }

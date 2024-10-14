@@ -40,8 +40,8 @@ namespace EpicGames.Core
 	{
 #pragma warning disable IDE0049 // Naming Styles
 #pragma warning disable IDE1006 // Naming Styles
-		const UInt32 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
-		const UInt32 JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800;
+		const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
+		const uint JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x00000800;
 
 		[StructLayout(LayoutKind.Sequential)]
 		struct JOBOBJECT_BASIC_LIMIT_INFORMATION
@@ -340,11 +340,11 @@ namespace EpicGames.Core
 		[DllImport("kernel32.dll", SetLastError = true)]
 		static extern int TerminateProcess(SafeHandleZeroOrMinusOneIsInvalid hProcess, uint uExitCode);
 
-		const UInt32 INFINITE = 0xFFFFFFFF;
-		const UInt32 WAIT_FAILED = 0xFFFFFFFF;
+		const uint INFINITE = 0xFFFFFFFF;
+		const uint WAIT_FAILED = 0xFFFFFFFF;
 
 		[DllImport("kernel32.dll", SetLastError = true)]
-		static extern UInt32 WaitForSingleObject(SafeHandleZeroOrMinusOneIsInvalid hHandle, UInt32 dwMilliseconds);
+		static extern uint WaitForSingleObject(SafeHandleZeroOrMinusOneIsInvalid hHandle, uint dwMilliseconds);
 
 		[DllImport("kernel32.dll", SetLastError = true)]
 		[return: MarshalAs(UnmanagedType.Bool)]
@@ -355,19 +355,19 @@ namespace EpicGames.Core
 			out System.Runtime.InteropServices.ComTypes.FILETIME lpUserTime);
 
 		[DllImport("kernel32.dll")]
-		static extern UInt16 GetActiveProcessorGroupCount();
+		static extern ushort GetActiveProcessorGroupCount();
 
 		[DllImport("kernel32.dll")]
-		static extern UInt32 GetActiveProcessorCount(UInt16 GroupNumber);
+		static extern uint GetActiveProcessorCount(ushort GroupNumber);
 
 		[StructLayout(LayoutKind.Sequential)]
 		class GROUP_AFFINITY
 		{
-			public UInt64 Mask;
-			public UInt16 Group;
-			public UInt16 Reserved0;
-			public UInt16 Reserved1;
-			public UInt16 Reserved2;
+			public ulong Mask;
+			public ushort Group;
+			public ushort Reserved0;
+			public ushort Reserved1;
+			public ushort Reserved2;
 		}
 
 		[DllImport("kernel32.dll", SetLastError = true)]
