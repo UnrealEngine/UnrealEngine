@@ -64,6 +64,7 @@ protected:
 	TSharedPtr<STextBlock> InstanceWidget;
 	TSharedPtr<SWidget> OpenParentButton;
 	TSharedPtr<SWidget> ConvertToEditableButton;
+	TSharedPtr<SWidget> ConvertToInstanceButton;
 
 	UDynamicMaterialModelBase* GetMaterialModelBase() const;
 
@@ -103,6 +104,8 @@ protected:
 	FReply OnOpenParentClicked();
 
 	FReply OnConvertToEditableClicked();
+
+	FReply OnConvertToInstanceClicked();
 
 	TSharedRef<SWidget> GenerateSettingsMenu();
 };
