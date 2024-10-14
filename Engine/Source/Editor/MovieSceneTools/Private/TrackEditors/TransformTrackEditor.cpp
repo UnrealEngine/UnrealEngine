@@ -53,6 +53,7 @@
 #include "ISequencerObjectChangeListener.h"
 #include "ISequencerPropertyKeyedStatus.h"
 #include "Systems/MovieSceneTransformOriginSystem.h"
+#include "Systems/MovieSceneSkeletalAnimationSystem.h"
 
 #define LOCTEXT_NAMESPACE "MovieScene_TransformTrack"
 
@@ -1012,6 +1013,40 @@ FTransform F3DTransformTrackEditor::GetTransformOrigin() const
 	return TransformOrigin;
 }
 
+FTransform F3DTransformTrackEditor::GetRootMotionOffset(UObject* AnimatedObject) const
+{
+	FTransform RootMotionOffset;
+
+	const FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = GetSequencer()->GetEvaluationTemplate();
+	const UMovieSceneEntitySystemLinker* EntityLinker = EvaluationTemplate.GetEntitySystemLinker();
+	if (!EntityLinker)
+	{
+		return RootMotionOffset;
+	}
+
+	if (const UMovieSceneSkeletalAnimationSystem* SkeletalAnimationSystem = EntityLinker->FindSystem<UMovieSceneSkeletalAnimationSystem>())
+	{
+		return SkeletalAnimationSystem->GetRootMotionOffset(AnimatedObject);
+	}
+
+	return RootMotionOffset;
+}
+
+void F3DTransformTrackEditor::UpdateRootMotionOffset(UObject* AnimatedObject)
+{
+	const FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = GetSequencer()->GetEvaluationTemplate();
+	const UMovieSceneEntitySystemLinker* EntityLinker = EvaluationTemplate.GetEntitySystemLinker();
+	if (!EntityLinker)
+	{
+		return;
+	}
+
+	if (UMovieSceneSkeletalAnimationSystem* SkeletalAnimationSystem = EntityLinker->FindSystem<UMovieSceneSkeletalAnimationSystem>())
+	{
+		SkeletalAnimationSystem->UpdateRootMotionOffset(AnimatedObject);
+	}
+}
+
 void F3DTransformTrackEditor::AddTransformKeysForHandle(TArray<FGuid> ObjectHandles, EMovieSceneTransformChannel ChannelToKey, ESequencerKeyMode KeyMode)
 {
 	const FScopedTransaction Transaction(NSLOCTEXT("Sequencer", "AddTransformTrack", "Add Transform Track"));
@@ -1074,6 +1109,10 @@ void F3DTransformTrackEditor::AddTransformKeys( UObject* ObjectToKey, const TOpt
 				}
 			}
 		}
+
+		// Update root motion if necessary so it doesn't double-compensate in the case we don't force update the sequencer frame
+		UpdateRootMotionOffset(ObjectToKey);
+
 		return KeyPropertyResult;
 	};
 
@@ -1107,7 +1146,13 @@ FTransformData F3DTransformTrackEditor::RecomposeTransform(const FTransformData&
 	TArray<FMovieSceneEntityID> ImportedEntityIDs;
 	EvaluationTemplate.FindEntitiesFromOwner(Section, GetSequencer()->GetFocusedTemplateID(), ImportedEntityIDs);
 
-	FTransform CurrentTransform = SceneComponent->GetRelativeTransform();
+	FTransform CurrentTransform = FTransform(InTransformData.Rotation, InTransformData.Translation, InTransformData.Scale);
+
+	// Subtract any root motion first (both from the 'CurrentTransform' and the InTransformData)
+	if (!SceneComponent->GetAttachParent() && Section->GetBlendType() == EMovieSceneBlendType::Absolute)
+	{
+		CurrentTransform *= GetRootMotionOffset(AnimatedObject).Inverse();
+	}
 
 	if (ImportedEntityIDs.Num())
 	{
@@ -1142,7 +1187,7 @@ FTransformData F3DTransformTrackEditor::RecomposeTransform(const FTransformData&
 			Query.Object   = SceneComponent;
 			Query.bConvertFromSourceEntityIDs = false;  // We already pass the children entity IDs
 
-			FIntermediate3DTransform CurrentValue(InTransformData.Translation, InTransformData.Rotation, InTransformData.Scale);
+			FIntermediate3DTransform CurrentValue(CurrentTransform.GetTranslation(), CurrentTransform.GetRotation().Rotator(), CurrentTransform.GetScale3D());
 
 			TRecompositionResult<FIntermediate3DTransform> TransformData = System->RecomposeBlendOperational(TrackComponents->ComponentTransform, Query, CurrentValue);
 

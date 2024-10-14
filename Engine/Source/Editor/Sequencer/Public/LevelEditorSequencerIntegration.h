@@ -9,6 +9,8 @@
 #include "ISceneOutlinerColumn.h"
 #include "UObject/ObjectKey.h"
 #include "ISequencer.h"
+#include "Engine/EngineBaseTypes.h"
+#include "LevelEditorSequencerIntegration.generated.h"
 
 class AActor;
 class FExtender;
@@ -74,6 +76,39 @@ private:
 
 	FActorBindingsDataChanged ActorBindingsDataChanged;
 	FPropertyBindingsDataChanged PropertyBindingsDataChanged;
+};
+
+/**
+* Tick function whose sole purpose is to update the gizmo position after any root motion may have run on selected characters at the end of the frame.
+**/
+USTRUCT()
+struct FLevelEditorSequencerUpdateGizmoTickFunction : public FTickFunction
+{
+	GENERATED_USTRUCT_BODY()
+
+	bool bSequencerEvaluated = false;
+
+	/**
+	* Abstract function to execute the tick.
+	* @param DeltaTime - frame time to advance, in seconds.
+	* @param TickType - kind of tick for this frame.
+	* @param CurrentThread - thread we are executing on, useful to pass along as new tasks are created.
+	* @param MyCompletionGraphEvent - completion event for this task. Useful for holding the completetion of this task until certain child tasks are complete.
+	*/
+	virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	/** Abstract function to describe this tick. Used to print messages about illegal cycles in the dependency graph. */
+	virtual FString DiagnosticMessage() override;
+	/** Function used to describe this tick for active tick reporting. **/
+	virtual FName DiagnosticContext(bool bDetailed) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FLevelEditorSequencerUpdateGizmoTickFunction> : public TStructOpsTypeTraitsBase2<FLevelEditorSequencerUpdateGizmoTickFunction>
+{
+	enum
+	{
+		WithCopy = false
+	};
 };
 
 
@@ -227,4 +262,7 @@ private:
 	bool bDeferUpdates;
 
 	FOnSequencersChanged OnSequencersChanged;
+
+	FLevelEditorSequencerUpdateGizmoTickFunction UpdateGizmoTickFunction;
+
 };

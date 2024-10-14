@@ -145,6 +145,12 @@ private:
 	/** Transform origin which may be set for the current level sequence */
 	FTransform GetTransformOrigin() const;
 
+	/*In the case the object is being animated with root motion, return the offset from the keyed transform value that root motion is currently applying.*/
+	FTransform GetRootMotionOffset(UObject* AnimatedObject) const;
+
+	/*In the case the object is being animated with root motion, updates the offset based on the current object position.*/
+	void UpdateRootMotionOffset(UObject* AnimatedObject);
+
 	/** 
 	 * Adds transform keys to an object represented by a handle.
 

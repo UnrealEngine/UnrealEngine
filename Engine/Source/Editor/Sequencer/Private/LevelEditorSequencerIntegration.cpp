@@ -174,6 +174,25 @@ private:
 	TArray<TWeakPtr<ISequencer>> Sequencers;
 };
 
+void FLevelEditorSequencerUpdateGizmoTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	if (bSequencerEvaluated)
+	{
+		GUnrealEd->UpdatePivotLocationForSelection();
+		bSequencerEvaluated = false;
+	}
+}
+
+FString FLevelEditorSequencerUpdateGizmoTickFunction::DiagnosticMessage()
+{
+	return TEXT("[SequencerUpdateGizmoPosition]");
+}
+
+FName FLevelEditorSequencerUpdateGizmoTickFunction::DiagnosticContext(bool bDetailed)
+{
+	return FName(TEXT("SequencerUpdateGizmoPosition"));
+}
+
 static const FName DetailsTabIdentifiers[] = { "LevelEditorSelectionDetails", "LevelEditorSelectionDetails2", "LevelEditorSelectionDetails3", "LevelEditorSelectionDetails4" };
 
 FLevelEditorSequencerIntegration::FLevelEditorSequencerIntegration()
@@ -544,7 +563,7 @@ void FLevelEditorSequencerIntegration::OnSequencerEvaluated()
 	}
 
 	// If realtime is off, this needs to be called to update the pivot location when scrubbing.
-	GUnrealEd->UpdatePivotLocationForSelection();
+	UpdateGizmoTickFunction.bSequencerEvaluated = true;
 }
 
 void FLevelEditorSequencerIntegration::OnBeginDeferUpdates()
@@ -1355,6 +1374,22 @@ void FLevelEditorSequencerIntegration::AddSequencer(TSharedRef<ISequencer> InSeq
 	if (!BoundSequencers.Num())
 	{
 		Initialize(Options);
+	}
+	if (UObject* PlaybackContext = InSequencer->GetSharedPlaybackState()->GetPlaybackContext())
+	{
+		if (UWorld* World = PlaybackContext->GetWorld())
+		{
+			if (World->PersistentLevel)
+			{
+				if (!UpdateGizmoTickFunction.IsTickFunctionRegistered())
+				{
+					UpdateGizmoTickFunction.TickGroup = TG_PostUpdateWork;
+					UpdateGizmoTickFunction.bCanEverTick = true;
+					UpdateGizmoTickFunction.bStartWithTickEnabled = true;
+					UpdateGizmoTickFunction.RegisterTickFunction(World->PersistentLevel);
+				}
+			}
+		}
 	}
 
 	KeyFrameHandler->Add(InSequencer);

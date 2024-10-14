@@ -44,6 +44,12 @@
 
 #include "SequencerAnimationOverride.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#include "Editor/UnrealEdEngine.h"
+#include "UnrealEdGlobals.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSkeletalAnimationSystem)
 
 DECLARE_CYCLE_STAT(TEXT("Gather skeletal animations"), MovieSceneEval_GatherSkeletalAnimations, STATGROUP_MovieSceneECS);
@@ -272,6 +278,24 @@ void FBoneTransformFinalizeData::Register(USkeletalMeshComponent* InSkeleletalMe
 					BoneTransformFinalized();
 				}));
 	}
+
+#if WITH_EDITOR
+	if (OnBeginActorMovementHandle.IsValid() == false)
+	{
+		OnBeginActorMovementHandle = GEditor->OnBeginObjectMovement().Add(UEditorEngine::FOnBeginTransformObject::FDelegate::CreateLambda([this](UObject&)
+				{
+					bActorBeingMoved = true;
+				}));
+	}
+
+	if (OnEndActorMovementHandle.IsValid() == false)
+	{
+		OnEndActorMovementHandle = GEditor->OnEndObjectMovement().Add(UEditorEngine::FOnEndTransformObject::FDelegate::CreateLambda([this](UObject&)
+			{
+				bActorBeingMoved = false;
+			}));
+	}
+#endif
 }
 
 void FBoneTransformFinalizeData::Unregister()
@@ -281,10 +305,24 @@ void FBoneTransformFinalizeData::Unregister()
 		SkeletalMeshComponent->UnregisterOnBoneTransformsFinalizedDelegate(OnBoneTransformsFinalizedHandle);
 	}
 	OnBoneTransformsFinalizedHandle.Reset();
+
+#if WITH_EDITOR
+	GEditor->OnBeginObjectMovement().Remove(OnBeginActorMovementHandle);
+	OnBeginActorMovementHandle.Reset();
+	GEditor->OnEndObjectMovement().Remove(OnEndActorMovementHandle);
+	OnEndActorMovementHandle.Reset();
+#endif
 }
 
 void FBoneTransformFinalizeData::BoneTransformFinalized()
 {
+#if WITH_EDITOR
+	if (bActorBeingMoved)
+	{
+		return;
+	}
+#endif
+
 	if (SkeletalMeshComponent && SwapRootBone != ESwapRootBone::SwapRootBone_None)
 	{
 		FTransform RelativeTransform = CurrentTransform;
@@ -1004,6 +1042,57 @@ UObject* UMovieSceneSkeletalAnimationSystem::ResolveSkeletalMeshComponentBinding
 		return Actor->FindComponentByClass<USkeletalMeshComponent>();
 	}
 	return nullptr;
+}
+
+FTransform UMovieSceneSkeletalAnimationSystem::GetRootMotionOffset(UObject* InObject) const
+{
+	using namespace UE::MovieScene;
+	
+	FTransform RootMotionOffset;
+	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ResolveSkeletalMeshComponentBinding(InObject)))
+	{
+		if (const FBoundObjectActiveSkeletalAnimations* BoundObjectAnimations = SystemData.SkeletalAnimations.Find(SkeletalMeshComponent))
+		{
+			RootMotionOffset = BoundObjectAnimations->BoneTransformFinalizeData.CurrentTransform;
+		}
+	}
+
+	return RootMotionOffset;
+}
+
+void UMovieSceneSkeletalAnimationSystem::UpdateRootMotionOffset(UObject* InObject)
+{
+	using namespace UE::MovieScene;
+
+	if (USkeletalMeshComponent* SkeletalMeshComponent = Cast<USkeletalMeshComponent>(ResolveSkeletalMeshComponentBinding(InObject)))
+	{
+		if (FBoundObjectActiveSkeletalAnimations* BoundObjectAnimations = SystemData.SkeletalAnimations.Find(SkeletalMeshComponent))
+		{
+			if (BoundObjectAnimations->BoneTransformFinalizeData.InitialTransform.IsSet())
+			{
+				FTransform RootMotionOffset = BoundObjectAnimations->BoneTransformFinalizeData.CurrentTransform;
+				FTransform CurrentTransform;
+				if (BoundObjectAnimations->BoneTransformFinalizeData.SwapRootBone == ESwapRootBone::SwapRootBone_Component)
+				{
+					CurrentTransform = SkeletalMeshComponent->GetRelativeTransform();
+				}
+				else if (BoundObjectAnimations->BoneTransformFinalizeData.SwapRootBone == ESwapRootBone::SwapRootBone_Actor)
+				{
+					if (AActor* Actor = SkeletalMeshComponent->GetOwner())
+					{
+						if (USceneComponent* RootComponent = Actor->GetRootComponent())
+						{
+							CurrentTransform = RootComponent->GetRelativeTransform();
+						}
+					}
+				}
+				// Subtract root motion off of this
+				CurrentTransform = CurrentTransform * RootMotionOffset.Inverse();
+				// Reset the initial transform based on this.
+				BoundObjectAnimations->BoneTransformFinalizeData.InitialTransform = CurrentTransform;
+			}
+		}
+	}
 }
 
 void UMovieSceneSkeletalAnimationSystem::OnSchedulePersistentTasks(UE::MovieScene::IEntitySystemScheduler* TaskScheduler)

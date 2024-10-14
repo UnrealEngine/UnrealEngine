@@ -46,6 +46,12 @@ struct FBoneTransformFinalizeData
 	/** Delegate Handle for skel mesh bone transform finalized callback*/
 	FDelegateHandle OnBoneTransformsFinalizedHandle;
 
+	#if WITH_EDITORONLY_DATA
+	FDelegateHandle OnBeginActorMovementHandle;
+	FDelegateHandle OnEndActorMovementHandle;
+	bool bActorBeingMoved = false;
+	#endif
+
 	void Register(USkeletalMeshComponent* InSkeleletalMeshCompononent, ESwapRootBone InSwapRootBone, FTransform& InCurrentTransform, TOptional<FTransform> InTransform);
 	void Unregister();
 	void BoneTransformFinalized();
@@ -96,6 +102,9 @@ public:
 	UMovieSceneSkeletalAnimationSystem(const FObjectInitializer& ObjInit);
 
 	static UObject* ResolveSkeletalMeshComponentBinding(UObject* InObject);
+
+	MOVIESCENETRACKS_API FTransform GetRootMotionOffset(UObject* InObject) const;
+	MOVIESCENETRACKS_API void UpdateRootMotionOffset(UObject* InObject);
 
 private:
 
