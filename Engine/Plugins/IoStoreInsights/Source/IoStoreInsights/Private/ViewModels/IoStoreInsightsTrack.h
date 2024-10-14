@@ -26,7 +26,7 @@ namespace UE::IoStoreInsights
 		virtual const TSharedPtr<const ITimingEvent> SearchEvent(const FTimingEventSearchParameters& InSearchParameters) const override;
 
 	protected:
-		void AddIoStoreEventToBuilder(const FIoStoreEventState& Event, ITimingEventsTrackDrawStateBuilder& Builder) const;
+		void AddIoStoreEventToBuilder(const FIoStoreEventState& Event, ITimingEventsTrackDrawStateBuilder& Builder, const class IIoStoreInsightsProvider* IoStoreActivityProvider) const;
 		bool FindIoStoreEvent(const FTimingEventSearchParameters& InParameters, TFunctionRef<void(double, double, uint32, const FIoStoreEventState&)> InFoundPredicate) const;
 
 		uint32 GetIoStoreActivityTypeColor(EIoStoreActivityType Type) const;
