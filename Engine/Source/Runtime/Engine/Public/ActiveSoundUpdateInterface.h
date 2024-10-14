@@ -41,6 +41,17 @@ public:
 	virtual void ApplyInteriorSettings(const FActiveSound& ActiveSound, FSoundParseParameters& ParseParams) {}
 
 	/**
+	 * Called while an active sound is being constructed. Will be followed by either
+	 * NotifyActiveSoundCreated or NotifyVirtualizedSoundCreated.
+	 * 
+	 * NOTE! Called on the AudioThread
+	 *
+	 * @param ActiveSound   The active sound being associated
+	 * @param Owner         The owner it is associated with, or nullptr
+	 */
+	virtual void NotifyActiveSoundOwner(FActiveSound& ActiveSound, const UObject* Owner) {}
+
+	/**
 	 * Called when an active sound has just been added to the audio engine,
 	 * both for brand new sounds and for virtualized sounds that have just become active.
 	 * In the latter case, a corresponding NotifyVirtualizedSoundDeleting will be received.

@@ -133,6 +133,14 @@ FAutoConsoleVariableRef CVarDisableLegacyReverb(
 	TEXT("0: Enabled, 1: Disabled"),
 	ECVF_Default);
 
+static int32 DisableOwnerNotify = 0;
+FAutoConsoleVariableRef CVarDisableOwnerNotify(
+	TEXT("au.DisableOwnerNotify"),
+	DisableOwnerNotify,
+	TEXT("Disables SetOwner notifications.\n")
+	TEXT("0: Enabled, 1: Disabled"),
+	ECVF_Default);
+
 static float SoundDistanceOptimizationLengthCVar = 1.0f;
 FAutoConsoleVariableRef CVarSoundDistanceOptimizationLength(
 	TEXT("au.SoundDistanceOptimizationLength"),
@@ -3660,6 +3668,15 @@ void FAudioDevice::NotifySubsystemsVirtualizedSoundDeleting(FActiveSound& Active
 	});
 }
 
+void FAudioDevice::NotifySubsystemsSetOwner(FActiveSound& ActiveSound, const UObject* Owner) const
+{
+	SubsystemCollection.ForEachSubsystem<IActiveSoundUpdateInterface>([&ActiveSound, Owner](IActiveSoundUpdateInterface* ActiveSoundUpdate)
+	{
+		ActiveSoundUpdate->NotifyActiveSoundOwner(ActiveSound, Owner);
+		return true;
+	});
+}
+
 void FAudioDevice::SetBaseSoundMix(USoundMix* NewMix)
 {
 	if (!IsInAudioThread())
@@ -6481,6 +6498,10 @@ void FAudioDevice::PlaySoundAtLocation(USoundBase* Sound, UWorld* World, float V
 		NewActiveSound.Priority = Sound->Priority;
 
 		NewActiveSound.SetOwner(OwningActor);
+		if (!DisableOwnerNotify)
+		{
+			NotifySubsystemsSetOwner(NewActiveSound, OwningActor);
+		}
 
 		AddNewActiveSound(NewActiveSound, Params);
 	}

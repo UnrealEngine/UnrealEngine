@@ -909,6 +909,11 @@ protected:
 		NotifySubsystemsActiveSoundDeleting(ActiveSound);
 	}
 
+	/**
+	 * Notifies subsystems an owning object has been associated with a sound.
+	 */
+	ENGINE_API void NotifySubsystemsSetOwner(FActiveSound& ActiveSound, const UObject* Owner) const;
+
 public:
 
 	/**
