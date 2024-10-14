@@ -15,9 +15,10 @@ namespace UE::RemoteObject::Transfer
 	/**
 	* Called when remote object data has been received from a remote server
 	* @param ObjectId Remote object id
+	* @param RemoteServerId Server that sent object data
 	* @param Data Remote object data. Data ownership is transferred to the remote object queue
 	*/
-	COREUOBJECT_API void OnObjectDataReceived(FRemoteObjectId ObjectId, FRemoteObjectData* Data);
+	COREUOBJECT_API void OnObjectDataReceived(FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData* Data);
 
 	/**
 	* Requests remote object data to be transferred from Current Owner Server to Destination Server
@@ -71,6 +72,25 @@ namespace UE::RemoteObject::Transfer
 
 	/** Delegate that flushes remote object requests */
 	extern COREUOBJECT_API TDelegate<void()> FlushRemoteObjectRequestsDelegate;
+
+	/** 
+	 * Delegate executed when objects have been migrated from another server. 
+	 */
+	extern COREUOBJECT_API TMulticastDelegate<void(const FRemoteObjectData& /*ObjectData*/, FRemoteServerId /*RemoteServerId*/)> OnObjectDataReceivedDelegate;
+
+	/**
+	 * Delegate executed when objects have been migrated from another server.
+	 */
+	extern COREUOBJECT_API TMulticastDelegate<void(const TArray<UObject*>& /*MigratedObjects*/, FRemoteServerId /*RemoteServerId*/)> OnObjectsReceivedDelegate;
+
+	/** Delegate executed when object data has been migrated to another server */
+	extern COREUOBJECT_API TMulticastDelegate<void(const FRemoteObjectData& /*ObjectData*/, FRemoteServerId /*RemoteServerId*/)> OnObjectDataSentDelegate;
+
+	/** 
+	 * Delegate executed when objects have been migrated to another server. Migrated objects can still be resolved with weak pointers but at this point 
+	 * any changes to their internal state won't be migrated across to the remote server 
+	 */
+	extern COREUOBJECT_API TMulticastDelegate<void(const TSet<UObject*>& /*MigratedObjects*/, FRemoteServerId /*RemoteServerId*/)> OnObjectsSentDelegate;
 
 } // namespace UE::RemoveObject::Transfer
 

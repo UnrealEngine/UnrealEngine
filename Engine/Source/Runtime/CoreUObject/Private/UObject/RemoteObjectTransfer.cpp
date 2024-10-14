@@ -20,6 +20,10 @@ namespace UE::RemoteObject::Transfer
 TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)> RequestRemoteObjectDelegate;
 TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteObjectData& ObjectData)> RemoteObjectTransferDelegate;
 TDelegate<void()> FlushRemoteObjectRequestsDelegate;
+TMulticastDelegate<void(const FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId)> OnObjectDataSentDelegate;
+TMulticastDelegate<void(const TSet<UObject*>& MigratedObjects, FRemoteServerId RemoteServerId)> OnObjectsSentDelegate;
+TMulticastDelegate<void(const FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId)> OnObjectDataReceivedDelegate;
+TMulticastDelegate<void(const TArray<UObject*>& MigratedObjects, FRemoteServerId RemoteServerId)> OnObjectsReceivedDelegate;
 
 /**
  * Remote object transfer queue. 
@@ -357,9 +361,12 @@ void SendObjectData(UObject* Object, FRemoteServerId DestinationServerId, FRemot
 	GTransferQueue.SendRemoteObject(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object), DestinationServerId, ObjectData);
 }
 
-UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, UObject* DestinationOuter)
+UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId, UObject* DestinationOuter)
 {
 	using namespace UE::RemoteObject::Serialization;
+
+	// Notify that object data has been migrated from a remote server
+	OnObjectDataReceivedDelegate.Broadcast(ObjectData, RemoteServerId);
 
 	TArray<UObject*> ReceivedObjects;
 	DeserializeObjectData(ObjectData, DestinationOuter, ReceivedObjects);
@@ -372,6 +379,9 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, UObject* Des
 		ReceivedObject->PostMigrate(GetGlobalServerId());
 	}
 #endif
+
+	// Notify that objects have been migrated from a remote server
+	OnObjectsReceivedDelegate.Broadcast(ReceivedObjects, RemoteServerId);
 
 	return ReceivedObjects[0];
 } 
@@ -387,7 +397,7 @@ UObject* MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId
 
 	// The below code should probably be moved to FulfillReceiveRequest
 	FRemoteObjectData& ObjectData = *ObjectFuture.Get();
-	UObject* Result = MigrateObjectFromObjectData(ObjectData, DestinationOuter);
+	UObject* Result = MigrateObjectFromObjectData(ObjectData, CurrentOwnerServerId, DestinationOuter);
 	checkf(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Result) == ObjectId, TEXT("PeerId:%s requested object %s migration from PeerId:%s but received %s"),
 		*GetGlobalServerId().ToString(), *ObjectId.ToString(), *CurrentOwnerServerId.ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Result).ToString());
 
@@ -401,9 +411,16 @@ void MigrateObjectToRemoteServer(UObject* Object, FRemoteServerId DestinationSer
 
 	TSet<UObject*> SentObjects;	
 	FRemoteObjectData* ObjectData = SerializeObjectData(Object, SentObjects);
+
+	// Notify that object data has been migrated (actually will be but SendObjectData does a MoveTemp on the data)
+	OnObjectDataSentDelegate.Broadcast(*ObjectData, DestinationServerId);
+
 	SendObjectData(Object, DestinationServerId, ObjectData);
 
-	checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to migrate object %s to PeerId:%s"), *GetGlobalServerId().ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object).ToString(), *DestinationServerId.ToString());
+	checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to migrate object %s to PeerId:%s"), *GetGlobalServerId().ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object).ToString(), *DestinationServerId.ToString());	
+
+	// Notify that objects have been migrated to a remote server
+	OnObjectsSentDelegate.Broadcast(SentObjects, DestinationServerId);
 
 	for (UObject* SentObject : SentObjects)
 	{
@@ -437,11 +454,11 @@ void MigrateObjectToRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Desti
 	}
 }
 
-void OnObjectDataReceived(FRemoteObjectId ObjectId, FRemoteObjectData* Data)
+void OnObjectDataReceived(FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData* Data)
 {
 	if (!GTransferQueue.FulfillReceiveRequest(ObjectId, Data))
 	{
-		MigrateObjectFromObjectData(*Data, nullptr);
+		MigrateObjectFromObjectData(*Data, RemoteServerId, nullptr);
 	}
 }
 

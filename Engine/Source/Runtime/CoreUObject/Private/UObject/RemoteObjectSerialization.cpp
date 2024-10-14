@@ -73,7 +73,7 @@ void LoadObjectFromDisk(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerSe
 	*FileReader << ObjectData->Bytes;
 	FileReader->Close();
 
-	UE::RemoteObject::Transfer::OnObjectDataReceived(ObjectId, ObjectData);
+	UE::RemoteObject::Transfer::OnObjectDataReceived(ObjectId, CurrentOwnerServerId, ObjectData);
 }
 
 void SaveObjectToDisk(FRemoteObjectId ObjectId, FRemoteServerId ServerId, FRemoteObjectData& ObjectData)
