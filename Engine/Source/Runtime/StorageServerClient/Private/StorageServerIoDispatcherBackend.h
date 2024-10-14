@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IO/IoDispatcherBackend.h"
+#include "StorageServerLocalCache.h"
 #include "HAL/Runnable.h"
 #include "Misc/IQueuedWork.h"
 
@@ -98,6 +99,9 @@ private:
 	FIoRequestImpl* CompletedRequestsHead = nullptr;
 	FIoRequestImpl* CompletedRequestsTail = nullptr;
 	TAtomic<bool> bStopRequested{ false };
+#if WITH_STORAGESERVER_LOCAL_CACHE
+	TSharedPtr<FStorageServerLocalCache> Cache;
+#endif
 };
 
 #endif

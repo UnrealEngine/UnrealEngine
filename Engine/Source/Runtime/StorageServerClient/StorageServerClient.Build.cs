@@ -12,7 +12,8 @@ public class StorageServerClient : ModuleRules
 				"CoreUObject",
 				"Sockets",
 				"CookOnTheFly",
-				"Json"
+				"Json",
+				"IoStoreOnDemand" // for IAS cache
 			}
 		);
 	}

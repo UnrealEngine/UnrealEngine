@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StorageServerIoDispatcherBackend.h"
-#include "Misc/QueuedThreadPool.h"
 #include "StorageServerConnection.h"
+#include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/CommandLine.h"
 #include "HAL/RunnableThread.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 
@@ -28,6 +29,13 @@ FStorageServerIoDispatcherBackend::FStorageServerIoDispatcherBackend(FStorageSer
 	, NewRequestEvent(FPlatformProcess::GetSynchEventFromPool(false))
 	, BatchCompletedEvent(FPlatformProcess::GetSynchEventFromPool(false))
 {
+#if WITH_STORAGESERVER_LOCAL_CACHE
+	bool bUseLocalCache = FParse::Param(FCommandLine::Get(), TEXT("ZenLocalCache"));
+	if (bUseLocalCache)
+	{
+		Cache = MakeShared<FStorageServerLocalCache>(Connection);
+	}
+#endif
 }
 
 FStorageServerIoDispatcherBackend::~FStorageServerIoDispatcherBackend()
@@ -156,6 +164,12 @@ bool FStorageServerIoDispatcherBackend::Resolve(FIoRequestImpl* Request)
 		{
 			Request->SetResult(Result.ValueOrDie());
 			TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, Result.ValueOrDie().GetSize());
+#if WITH_STORAGESERVER_LOCAL_CACHE
+			if (Cache.IsValid())
+			{
+				Cache->OptionalCacheWrite(Request, Result.ValueOrDie());
+			}
+#endif
 		}
 		else
 		{
@@ -353,6 +367,12 @@ void FStorageServerIoDispatcherBackend::FBatch::DoThreadedWork()
 			Request->SetResult(Result.ValueOrDie());
 			TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, Result.ValueOrDie().GetSize());
 
+#if WITH_STORAGESERVER_LOCAL_CACHE
+			if (Owner.Cache.IsValid())
+			{
+				Owner.Cache->OptionalCacheWrite(Request, Result.ValueOrDie());
+			}
+#endif
 		}
 		else
 		{

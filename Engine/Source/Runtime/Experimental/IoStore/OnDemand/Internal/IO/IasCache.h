@@ -76,6 +76,6 @@ struct FIasCacheConfig
 	bool		DropCache = false;
 };
 
-TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootDir, const FIasCacheConfig& Config);
+IOSTOREONDEMAND_API TUniquePtr<IIasCache> MakeIasCache(const TCHAR* RootDir, const FIasCacheConfig& Config);
 
 } // namespace UE::IoStore

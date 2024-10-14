@@ -9,7 +9,7 @@
 #include "HAL/PlatformTime.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/PackageId.h"
-#include "IasCache.h"
+#include "IO/IasCache.h"
 #include "Misc/Base64.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
