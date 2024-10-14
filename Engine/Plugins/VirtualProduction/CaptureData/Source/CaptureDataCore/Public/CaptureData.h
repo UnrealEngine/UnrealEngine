@@ -278,6 +278,8 @@ public:
 	/** List of all RGB cameras (views) in the footage capture data. Ensures InOutCamera is a valid camera name. */
 	static void PopulateCameraNames(UFootageCaptureData* InFootageCaptureData, FString& InOutCamera, TArray<TSharedPtr<FString>>& OutCameraNames);
 
+	int32 GetViewIndexByCameraName(const FString& InName) const;
+
 private:
 	/** Checks if camera calibration and views are valid. */
 	FVerifyResult ViewsContainsValidData() const;

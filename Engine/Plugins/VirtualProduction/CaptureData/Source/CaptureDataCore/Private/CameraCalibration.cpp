@@ -9,6 +9,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "UObject/Package.h"
 #include "Misc/Paths.h"
+#include "VectorTypes.h"
 
 void UCameraCalibration::PostInitProperties()
 {
@@ -78,14 +79,13 @@ bool UCameraCalibration::ConvertToTrackerNodeCameraModels(TArray<FCameraCalibrat
 		OutStereoReconstructionPairs[Pair] = TPair<FString, FString>(FString::FromInt(StereoPairs[Pair].CameraIndex1), FString::FromInt(StereoPairs[Pair].CameraIndex2));
 	}
 
-
 	for (int32 Cam = 0; Cam < CameraCalibrations.Num(); Cam++)
 	{
 		FCameraCalibration CurCalib;
-		CurCalib.Name = CameraCalibrations[Cam].Name;
-		CurCalib.Camera = CameraCalibrations[Cam].Name;
-		CurCalib.ImageSizeX = CameraCalibrations[Cam].LensFile->LensInfo.ImageDimensions.X;
-		CurCalib.ImageSizeY = CameraCalibrations[Cam].LensFile->LensInfo.ImageDimensions.Y;
+		CurCalib.CameraId = CameraCalibrations[Cam].Name;
+		CurCalib.CameraType = CameraCalibrations[Cam].IsDepthCamera ? FCameraCalibration::Depth : FCameraCalibration::Video;
+		CurCalib.ImageSize.X = CameraCalibrations[Cam].LensFile->LensInfo.ImageDimensions.X;
+		CurCalib.ImageSize.Y = CameraCalibrations[Cam].LensFile->LensInfo.ImageDimensions.Y;
 
 		if (CameraCalibrations[Cam].LensFile->LensInfo.LensModel != USphericalLensModel::StaticClass())
 		{
@@ -123,9 +123,8 @@ bool UCameraCalibration::ConvertToTrackerNodeCameraModels(TArray<FCameraCalibrat
 			return false;
 		}
 		const FVector2D& FxFy = FocalLengthData.FxFy;
-		CurCalib.FX = FxFy.X * CurCalib.ImageSizeX;
-		CurCalib.FY = FxFy.Y * CurCalib.ImageSizeY;
-		CurCalib.FocalLength = FxFy;
+		CurCalib.FocalLength = FxFy * CurCalib.ImageSize;
+		CurCalib.FocalLengthNormalized = FxFy;
 
 		const FImageCenterTable& ImageCenterTable = CameraCalibrations[Cam].LensFile->ImageCenterTable;
 		FImageCenterInfo ImageCenterData;
@@ -137,8 +136,8 @@ bool UCameraCalibration::ConvertToTrackerNodeCameraModels(TArray<FCameraCalibrat
 			return false;
 		}
 		const FVector2D& PrincipalPoint = ImageCenterData.PrincipalPoint;
-		CurCalib.CX = PrincipalPoint.X * CurCalib.ImageSizeX;
-		CurCalib.CY = PrincipalPoint.Y * CurCalib.ImageSizeY;
+		CurCalib.PrincipalPoint = PrincipalPoint * CurCalib.ImageSize;
+		CurCalib.PrincipalPointNormalized = PrincipalPoint;
 
 		const FNodalOffsetTable& NodalOffsetTable = CameraCalibrations[Cam].LensFile->NodalOffsetTable;
 		FNodalPointOffset NodalOffsetData;
@@ -155,6 +154,7 @@ bool UCameraCalibration::ConvertToTrackerNodeCameraModels(TArray<FCameraCalibrat
 		Transform.SetRotation(NodalOffsetData.RotationOffset);
 		FOpenCVHelperLocal::ConvertUnrealToOpenCV(Transform);
 		CurCalib.Transform = Transform.ToMatrixWithScale();
+		CurCalib.Orientation = CameraOrientation;
 
 		OutCalibrations[Cam] = CurCalib;
 	}
@@ -162,26 +162,23 @@ bool UCameraCalibration::ConvertToTrackerNodeCameraModels(TArray<FCameraCalibrat
 	return true;
 }
 
-bool UCameraCalibration::ConvertFromTrackerNodeCameraModels(TArray<FCameraCalibration>& InCalibrations)
+bool UCameraCalibration::ConvertFromTrackerNodeCameraModels(const TArray<FCameraCalibration>& InCalibrations, bool bInUsingUnrealCoordinateSystem)
 {
-	check(InCalibrations.Num() == 2 || InCalibrations.Num() == 3); // only works for stereo hmc, or for the case of one RGB stream and one depth stream
-
 	for (int32 Index = 0; Index < InCalibrations.Num(); ++Index)
 	{
 		const FCameraCalibration& Calibration = InCalibrations[Index];
 
-		bool bIsDepthCamera = (Index == InCalibrations.Num() - 1);
-
-		const FString ObjectName = bIsDepthCamera ?
+		const FString ObjectName = Calibration.CameraType == FCameraCalibration::Depth ?
 			FString::Printf(TEXT("%s_Depth_LensFile"), *GetName()) :
-			FString::Printf(TEXT("%s_%s_RGB_LensFile"), *GetName(), *Calibration.Name);
+			FString::Printf(TEXT("%s_%s_RGB_LensFile"), *GetName(), *Calibration.CameraId);
 		FString ParentPath = FString::Printf(TEXT("%s/../%s"), *GetPackage()->GetPathName(), *ObjectName);
 		FPaths::CollapseRelativeDirectories(ParentPath);
 		UObject* Parent = CreatePackage(*ParentPath);
+		checkf(Parent, TEXT("Failed to create parent"));
 
 		FExtendedLensFile CameraCalibration;
-		CameraCalibration.Name = Calibration.Name;
-		CameraCalibration.IsDepthCamera = bIsDepthCamera;
+		CameraCalibration.Name = Calibration.CameraId;
+		CameraCalibration.IsDepthCamera = Calibration.CameraType == FCameraCalibration::Depth;
 		CameraCalibration.LensFile = NewObject<ULensFile>(Parent, ULensFile::StaticClass(), *ObjectName, GetFlags());
 
 		// These a for a non-FIZ camera.
@@ -192,13 +189,20 @@ bool UCameraCalibration::ConvertFromTrackerNodeCameraModels(TArray<FCameraCalibr
 		CameraCalibration.LensFile->LensInfo.LensModel = USphericalLensModel::StaticClass();
 		CameraCalibration.LensFile->LensInfo.LensModelName = FString::Printf(TEXT("Lens"));
 		// lens serial number is not needed
-		
+
 		// leave sensor dimensions with default values and de-normalize using VideoDimensions or DepthDimensions
-		CameraCalibration.LensFile->LensInfo.ImageDimensions = FIntPoint(Calibration.ImageSizeX, Calibration.ImageSizeY);
+		CameraCalibration.LensFile->LensInfo.ImageDimensions = FIntPoint(Calibration.ImageSize.X, Calibration.ImageSize.Y);
 
 		// FocalLengthInfo
 		FFocalLengthInfo FocalLengthInfo;
-		FocalLengthInfo.FxFy = FVector2D(Calibration.FX / Calibration.ImageSizeX, Calibration.FY / Calibration.ImageSizeY);
+		if (!Calibration.FocalLengthNormalized.Equals(FVector2D::Zero()))
+		{
+			FocalLengthInfo.FxFy = Calibration.FocalLengthNormalized;
+		}
+		else
+		{
+			FocalLengthInfo.FxFy = Calibration.FocalLength / Calibration.ImageSize;
+		}
 
 		// DistortionInfo
 		FDistortionInfo DistortionInfo;
@@ -217,96 +221,24 @@ bool UCameraCalibration::ConvertFromTrackerNodeCameraModels(TArray<FCameraCalibr
 
 		// ImageCenterInfo
 		FImageCenterInfo ImageCenterInfo;
-		ImageCenterInfo.PrincipalPoint = FVector2D(Calibration.CX / Calibration.ImageSizeX, Calibration.CY / Calibration.ImageSizeY);
+		if (!Calibration.PrincipalPointNormalized.Equals(FVector2D::Zero()))
+		{
+			ImageCenterInfo.PrincipalPoint = Calibration.PrincipalPointNormalized;
+		}
+		else
+		{
+			ImageCenterInfo.PrincipalPoint = Calibration.PrincipalPoint / Calibration.ImageSize;
+		}
 
 		// NodalOffset
 		FNodalPointOffset NodalPointOffset;
 		FTransform Transform;
 		Transform.SetFromMatrix(Calibration.Transform);
-		FOpenCVHelperLocal::ConvertOpenCVToUnreal(Transform);
-		NodalPointOffset.LocationOffset = Transform.GetLocation();
-		NodalPointOffset.RotationOffset = Transform.GetRotation();
-
-		CameraCalibration.LensFile->AddDistortionPoint(Focus, Zoom, DistortionInfo, FocalLengthInfo);
-		CameraCalibration.LensFile->AddImageCenterPoint(Focus, Zoom, ImageCenterInfo);
-		CameraCalibration.LensFile->AddNodalOffsetPoint(Focus, Zoom, NodalPointOffset);
-
-		CameraCalibration.LensFile->MarkPackageDirty();
-		FAssetRegistryModule::AssetCreated(CameraCalibration.LensFile);
-
-		CameraCalibrations.Add(CameraCalibration);
-	}
-
-	if (InCalibrations.Num() == 3)
-	{
-		// stereo HMC so make the stereo pair
-		FStereoPair CameraPair;
-		CameraPair.CameraIndex1 = 0;
-		CameraPair.CameraIndex2 = 1;
-		StereoPairs.Add(CameraPair);
-	}
-
-	return true;
-}
-
-bool UCameraCalibration::ConvertFromTrackerNodeCameraModelsV2(const TArray<FCameraCalibration>& InCalibrations)
-{
-	for (int32 Index = 0; Index < InCalibrations.Num(); ++Index)
-	{
-		const FCameraCalibration& Calibration = InCalibrations[Index];
-
-		const FString ObjectName = Calibration.bIsDepth ?
-			FString::Printf(TEXT("%s_Depth_LensFile"), *GetName()) :
-			FString::Printf(TEXT("%s_%s_RGB_LensFile"), *GetName(), *Calibration.Camera);
-		FString ParentPath = FString::Printf(TEXT("%s/../%s"), *GetPackage()->GetPathName(), *ObjectName);
-		FPaths::CollapseRelativeDirectories(ParentPath);
-		UObject* Parent = CreatePackage(*ParentPath);
-		checkf(Parent, TEXT("Failed to create parent"));
-
-		FExtendedLensFile CameraCalibration;
-		CameraCalibration.Name = Calibration.Camera;
-		CameraCalibration.IsDepthCamera = Calibration.bIsDepth;
-		CameraCalibration.LensFile = NewObject<ULensFile>(Parent, ULensFile::StaticClass(), *ObjectName, GetFlags());
-
-		// These a for a non-FIZ camera.
-		const float Focus = 0.0f;
-		const float Zoom = 0.0f;
-
-		// LensInfo
-		CameraCalibration.LensFile->LensInfo.LensModel = USphericalLensModel::StaticClass();
-		CameraCalibration.LensFile->LensInfo.LensModelName = FString::Printf(TEXT("Lens"));
-		// lens serial number is not needed
-
-		// leave sensor dimensions with default values and de-normalize using VideoDimensions or DepthDimensions
-		CameraCalibration.LensFile->LensInfo.ImageDimensions = FIntPoint(Calibration.ImageSizeX, Calibration.ImageSizeY);
-
-		// FocalLengthInfo
-		FFocalLengthInfo FocalLengthInfo;
-		FocalLengthInfo.FxFy = Calibration.FocalLength;
-
-		// DistortionInfo
-		FDistortionInfo DistortionInfo;
-		FSphericalDistortionParameters SphericalParameters;
-
-		SphericalParameters.K1 = Calibration.K1;
-		SphericalParameters.K2 = Calibration.K2;
-		SphericalParameters.P1 = Calibration.P1;
-		SphericalParameters.P2 = Calibration.P2;
-		SphericalParameters.K3 = Calibration.K3;
-
-		USphericalLensModel::StaticClass()->GetDefaultObject<ULensModel>()->ToArray(
-			SphericalParameters,
-			DistortionInfo.Parameters
-		);
-
-		// Normalized ImageCenterInfo
-		FImageCenterInfo ImageCenterInfo;
-		ImageCenterInfo.PrincipalPoint = FVector2D(Calibration.CX, Calibration.CY);
-
-		// NodalOffset
-		FNodalPointOffset NodalPointOffset;
-		FTransform Transform;
-		Transform.SetFromMatrix(Calibration.Transform);
+		if (!bInUsingUnrealCoordinateSystem)
+		{
+			FOpenCVHelperLocal::ConvertOpenCVToUnreal(Transform);
+		}
+		
 		NodalPointOffset.LocationOffset = Transform.GetLocation();
 		NodalPointOffset.RotationOffset = Transform.GetRotation();
 
@@ -330,6 +262,7 @@ bool UCameraCalibration::ConvertFromTrackerNodeCameraModelsV2(const TArray<FCame
 		FAssetRegistryModule::AssetCreated(CameraCalibration.LensFile);
 
 		CameraCalibrations.Add(CameraCalibration);
+		CameraOrientation = Calibration.Orientation;
 	}
 
 	if (InCalibrations.Num() == 3)
@@ -344,18 +277,19 @@ bool UCameraCalibration::ConvertFromTrackerNodeCameraModelsV2(const TArray<FCame
 	return true;
 }
 
-int32 UCameraCalibration::GetIndexByCameraName(const FString& InName) const
+int32 UCameraCalibration::GetCalibrationIndexByName(const FString& InName) const
 {
-	for (int32 Calibration = 0; Calibration < CameraCalibrations.Num(); ++Calibration)
+	for (int32 Index = 0; Index < CameraCalibrations.Num(); ++Index)
 	{
-		if (CameraCalibrations[Calibration].Name == InName)
+		const FExtendedLensFile& Calibration = CameraCalibrations[Index];
+
+		if (Calibration.Name == InName)
 		{
-			return Calibration;
+			return Index;
 		}
 	}
 
 	UE_LOG(LogCaptureDataCore, Warning, TEXT("Specified camera name not valid"));
 
-	return -1;
+	return INDEX_NONE;
 }
-

@@ -364,7 +364,15 @@ FIntPoint UFootageCaptureData::GetFootageColorResolution() const
 		TArray<TPair<FString, FString>> StereoPairs;
 		CameraCalibrations[0]->ConvertToTrackerNodeCameraModels(Calibrations, StereoPairs);
 
-		Resolution = FIntPoint(Calibrations[0].ImageSizeX, Calibrations[0].ImageSizeY);
+		FCameraCalibration* VideoCalibration = Calibrations.FindByPredicate([](const FCameraCalibration& InCalibration)
+		{
+			return InCalibration.CameraType == FCameraCalibration::Video;
+		});
+
+		if (VideoCalibration)
+		{
+			Resolution = FIntPoint(VideoCalibration->ImageSize.X, VideoCalibration->ImageSize.Y);
+		}
 	}
 
 	return Resolution;
@@ -753,4 +761,57 @@ void UFootageCaptureData::PopulateCameraNames(UFootageCaptureData* InFootageCapt
 			InOutCamera = *OutCameraNames[0];
 		}
 	}
+}
+
+int32 CheckCalibrationArray(const TArray<FExtendedLensFile>& InCalibrationArray, const FString& InName, bool bIsDepth)
+{
+	int32 Index = 0;
+	for (const FExtendedLensFile& Calibration : InCalibrationArray)
+	{
+		// Don't take into account cameras that do not match the camera type (is depth)
+		if (Calibration.IsDepthCamera != bIsDepth)
+		{
+			continue;
+		}
+
+		if (Calibration.Name == InName)
+		{
+			return Index;
+		}
+
+		// Only increase index for specified type of camera
+		++Index;
+	}
+
+	return INDEX_NONE;
+}
+
+int32 UFootageCaptureData::GetViewIndexByCameraName(const FString& InName) const
+{
+	if (CameraCalibrations.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+
+	ensure(CameraCalibrations.Num() == 1);
+
+	// Search for video camera
+	int32 Index = CheckCalibrationArray(CameraCalibrations[0]->CameraCalibrations, InName, false);
+
+	if (Index != INDEX_NONE && ImageSequences.IsValidIndex(Index))
+	{
+		return Index;
+	}
+
+	// Search for depth camera
+	Index = CheckCalibrationArray(CameraCalibrations[0]->CameraCalibrations, InName, true);
+
+	if (Index != INDEX_NONE && DepthSequences.IsValidIndex(Index))
+	{
+		return Index;
+	}
+
+	UE_LOG(LogCaptureDataCore, Warning, TEXT("Specified camera name not valid"));
+
+	return INDEX_NONE;
 }

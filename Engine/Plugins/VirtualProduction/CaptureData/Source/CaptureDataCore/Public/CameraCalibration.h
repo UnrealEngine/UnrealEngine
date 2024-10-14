@@ -52,19 +52,16 @@ public:
 
 		Unknown,
 	};
-
-	FString Name;
-	FString Camera;
+	
+	FString CameraId;
 	EType CameraType;
 
-	bool bIsDepth = false;
+	FVector2D ImageSize = FVector2D::Zero();
+	FVector2D FocalLength = FVector2D::Zero();
+	FVector2D PrincipalPoint = FVector2D::Zero();
+	FVector2D FocalLengthNormalized = FVector2D::Zero();
+	FVector2D PrincipalPointNormalized = FVector2D::Zero();
 
-	int32 ImageSizeX = 0;
-	int32 ImageSizeY = 0;
-	double FX = 0;
-	double FY = 0;
-	double CX = 0;
-	double CY = 0;
 	double K1 = 0;
 	double K2 = 0;
 	double P1 = 0;
@@ -74,10 +71,7 @@ public:
 	double K5 = 0;
 	double K6 = 0;
 	FMatrix Transform;
-
-	// Already normalized
-	FVector2D FocalLength;
-	EMediaOrientation Orientation;
+	EMediaOrientation Orientation = EMediaOrientation::Original;
 };
 
 /** Camera Calibration Asset
@@ -113,8 +107,11 @@ public:
 	bool ConvertToTrackerNodeCameraModels(TArray<FCameraCalibration>& OutCalibrations,
 										  TArray<TPair<FString, FString>>& OutStereoReconstructionPairs) const;
 
-	bool ConvertFromTrackerNodeCameraModels(TArray<FCameraCalibration>& InCalibrations);
-	bool ConvertFromTrackerNodeCameraModelsV2(const TArray<FCameraCalibration>& InCalibrations);
+	bool ConvertFromTrackerNodeCameraModels(const TArray<FCameraCalibration>& InCalibrations, bool bInUsingUnrealCoordinateSystem = false);
 
-	int32 GetIndexByCameraName(const FString& InName) const;
+	int32 GetCalibrationIndexByName(const FString& InName) const;
+
+private:
+	
+	EMediaOrientation CameraOrientation;
 };
