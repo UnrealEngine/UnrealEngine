@@ -8,6 +8,7 @@
 #include "MultiServerReplicationTypes.h"
 #include "Engine/NetConnection.h"
 #include "Engine/World.h"
+#include "Engine/NetDriver.h"
 #include "Misc/Parse.h"
 #include "Misc/CommandLine.h"
 
@@ -245,4 +246,46 @@ void UMultiServerNode::ForEachBeaconClient(TFunctionRef<void(AMultiServerBeaconC
 			Operation(BeaconClient);
 		}
 	}
+}
+
+void UMultiServerNode::ForEachNetDriver(TFunctionRef<void(UNetDriver*)> Operation)
+{
+	TSet<UNetDriver*> UniqueNetDrivers;
+
+	if (UNetDriver* HostNetDriver = BeaconHost->GetNetDriver())
+	{
+		UniqueNetDrivers.Add(HostNetDriver);
+	}
+
+	for (int32 PeerIndex = 0; PeerIndex < PeerConnections.Num(); PeerIndex++)
+	{
+		UMultiServerPeerConnection* Peer = PeerConnections[PeerIndex];
+		if (AMultiServerBeaconClient* BeaconClient = Peer->BeaconClient)
+		{
+			if (UNetConnection* Connection = BeaconClient->GetNetConnection())
+			{
+				if (UNetDriver* NetDriver = Connection->GetDriver())
+				{
+					UniqueNetDrivers.Add(NetDriver);
+				}
+			}
+		}
+	}
+
+	for (UNetDriver* NetDriver : UniqueNetDrivers)
+	{
+		Operation(NetDriver);
+	}
+}
+
+int32 UMultiServerNode::GetConnectionCount() const
+{
+	int32 ConnectionCount = 0;
+
+	const_cast<UMultiServerNode*>(this)->ForEachBeaconClient([&ConnectionCount](AMultiServerBeaconClient*)
+		{
+			ConnectionCount++;
+		});
+
+	return ConnectionCount;
 }

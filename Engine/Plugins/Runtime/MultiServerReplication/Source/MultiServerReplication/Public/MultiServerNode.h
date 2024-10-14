@@ -9,6 +9,7 @@
 class AActor;
 class APlayerController;
 class AGameSession;
+class UNetDriver;
 
 class AMultiServerBeaconHost;
 class AMultiServerBeaconHostObject;
@@ -85,6 +86,10 @@ public:
 	TSubclassOf<AMultiServerBeaconClient> GetUserBeaconClass() const { return UserBeaconClass; }
 
 	void ForEachBeaconClient(TFunctionRef<void(AMultiServerBeaconClient*)> Operation);
+
+	void ForEachNetDriver(TFunctionRef<void(UNetDriver*)> Operation);
+
+	int32 GetConnectionCount() const;
 
 private:
 	friend AMultiServerBeaconClient;
