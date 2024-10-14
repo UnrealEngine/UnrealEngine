@@ -456,6 +456,7 @@ namespace ElectraDecodersUtil
 		{
 			enum EPayloadType
 			{
+				PT_pic_timing = 1,
 				PT_user_data_registered_itu_t_t35 = 4,
 				// PT_tone_mapping_info = 23,							// not expected to be used (application custom)
 				PT_mastering_display_colour_volume = 137,
@@ -486,21 +487,21 @@ namespace ElectraDecodersUtil
 			uint16 white_point_y = 0;
 			uint32 max_display_mastering_luminance = 0;
 			uint32 min_display_mastering_luminance = 0;
-			bool ELECTRADECODERS_API ParseFromMessage(const FSEIMessage& InMessage);
 		};
+		bool ELECTRADECODERS_API ParseFromSEIMessage(FSEImastering_display_colour_volume& OutMDCV, const FSEIMessage& InMessage);
 
 		struct FSEIcontent_light_level_info
 		{
 			uint16 max_content_light_level = 0;
 			uint16 max_pic_average_light_level = 0;
-			bool ELECTRADECODERS_API ParseFromMessage(const FSEIMessage& InMessage);
 		};
+		bool ELECTRADECODERS_API ParseFromSEIMessage(FSEIcontent_light_level_info& OutCLLI, const FSEIMessage& InMessage);
 
 		struct FSEIalternative_transfer_characteristics
 		{
 			uint8 preferred_transfer_characteristics = 0;
-			bool ELECTRADECODERS_API ParseFromMessage(const FSEIMessage& InMessage);
 		};
+		bool ELECTRADECODERS_API ParseFromSEIMessage(FSEIalternative_transfer_characteristics& OutATC, const FSEIMessage& InMessage);
 
 		struct FSEIambient_viewing_environment
 		{
@@ -522,6 +523,41 @@ namespace ElectraDecodersUtil
 			uint32 ccv_min_luminance_value = 0;
 			uint32 ccv_max_luminance_value = 0;
 			uint32 ccv_avg_luminance_value = 0;
+		};
+
+
+		struct FCommonColorimetry
+		{
+			uint8 colour_primaries = 2;
+			uint8 transfer_characteristics = 2;
+			uint8 matrix_coeffs = 2;
+			uint8 video_full_range_flag = 0;
+			uint8 video_format = 5;
+		};
+
+		struct FCommonPictureTiming
+		{
+			// Calculated value as per:
+			//   clockTimestamp = ( ( hH * 60 + mM ) * 60 + sS ) * time_scale + nFrames * ( num_units_in_tick * ( 1 + nuit_field_based_flag ) ) + tOffset,
+			// can only be valid when there is timing information.
+			int64 clockTimestamp = 0;
+			// Values from a pic_timing() SEI in H.264 or from a time_code() SEI in H.265
+			uint32 num_units_in_tick = 0;			// from the SPS
+			uint32 time_scale = 0;					// from the SPS
+			int32 time_offset = 0;
+			uint16 n_frames = 0;
+			uint8 timing_info_present_flag = 0;		// from the SPS
+			uint8 clock_timestamp_flag = 0;
+			uint8 ct_type = 0;
+			uint8 nuit_field_based_flag = 0;
+			uint8 counting_type = 0;
+			uint8 full_timestamp_flag = 0;
+			uint8 discontinuity_flag = 0;
+			uint8 cnt_dropped_flag = 0;
+			uint8 seconds_value = 0;
+			uint8 minutes_value = 0;
+			uint8 hours_value = 0;
+			uint8 FromH26x = 0;		// last digit of the codec this comes from. 4=H.264, 5=H.265, etc. In case values need different interpretation.
 		};
 
 	} // namespace MPEG

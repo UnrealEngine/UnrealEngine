@@ -2,7 +2,9 @@
 
 #pragma once
 
-#include "PlayerCore.h"
+#include "CoreTypes.h"
+#include "Templates/SharedPointer.h"
+#include "Misc/Optional.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "MediaVideoDecoderOutput.h"
 #include "ParameterDictionary.h"
@@ -30,11 +32,11 @@ private:
 class FColorimetryHelper
 {
 public:
-	void Reset();
-	void Update(uint8 colour_primaries, uint8 transfer_characteristics, uint8 matrix_coeffs, uint8 video_full_range_flag, uint8 video_format);
-	void Update(const TArray<uint8>& InFromCOLRBox);
-	void UpdateParamDict(FParamDict& InOutDictionary);
-	bool GetCurrentValues(uint8& colour_primaries, uint8& transfer_characteristics, uint8& matrix_coeffs) const;
+	ELECTRAPLAYERRUNTIME_API void Reset();
+	ELECTRAPLAYERRUNTIME_API void Update(uint8 colour_primaries, uint8 transfer_characteristics, uint8 matrix_coeffs, uint8 video_full_range_flag, uint8 video_format);
+	ELECTRAPLAYERRUNTIME_API void Update(const TArray<uint8>& InFromCOLRBox);
+	ELECTRAPLAYERRUNTIME_API void UpdateParamDict(FParamDict& InOutDictionary);
+	ELECTRAPLAYERRUNTIME_API bool GetCurrentValues(uint8& colour_primaries, uint8& transfer_characteristics, uint8& matrix_coeffs) const;
 
 private:
 	class FVideoDecoderColorimetry : public IVideoDecoderColorimetry
@@ -62,11 +64,11 @@ private:
 class FHDRHelper
 {
 public:
-	void Reset();
-	void Update(int32 BitDepth, const FColorimetryHelper& InColorimetry, const TArray<ElectraDecodersUtil::MPEG::FSEIMessage>& InGlobalPrefixSEIs, const TArray<ElectraDecodersUtil::MPEG::FSEIMessage>& InLocalPrefixSEIs, bool bIsNewCLVS);
-	void UpdateFromMPEGBoxes(int32 BitDepth, const FColorimetryHelper& InColorimetry, const TArray<uint8>& InMDCVBox, const TArray<uint8>& InCLLIBox);
-	void Update(int32 BitDepth, const FColorimetryHelper& InColorimetry, const TOptional<FVideoDecoderHDRMetadata_mastering_display_colour_volume>& InMDCV, const TOptional<FVideoDecoderHDRMetadata_content_light_level_info>& InCLLI);
-	void UpdateParamDict(FParamDict& InOutDictionary);
+	ELECTRAPLAYERRUNTIME_API void Reset();
+	ELECTRAPLAYERRUNTIME_API void Update(int32 BitDepth, const FColorimetryHelper& InColorimetry, const TArray<ElectraDecodersUtil::MPEG::FSEIMessage>& InGlobalPrefixSEIs, const TArray<ElectraDecodersUtil::MPEG::FSEIMessage>& InLocalPrefixSEIs, bool bIsNewCLVS);
+	ELECTRAPLAYERRUNTIME_API void UpdateFromMPEGBoxes(int32 BitDepth, const FColorimetryHelper& InColorimetry, const TArray<uint8>& InMDCVBox, const TArray<uint8>& InCLLIBox);
+	ELECTRAPLAYERRUNTIME_API void Update(int32 BitDepth, const FColorimetryHelper& InColorimetry, const TOptional<FVideoDecoderHDRMetadata_mastering_display_colour_volume>& InMDCV, const TOptional<FVideoDecoderHDRMetadata_content_light_level_info>& InCLLI);
+	ELECTRAPLAYERRUNTIME_API void UpdateParamDict(FParamDict& InOutDictionary);
 private:
 	class FVideoDecoderHDRInformation : public IVideoDecoderHDRInformation
 	{

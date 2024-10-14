@@ -315,6 +315,13 @@ namespace ElectraDecodersUtil
 				OutWidth = GetWidth() - cl - cr;
 				OutHeight = GetHeight() - ct - cb;
 			}
+			void FSequenceParameterSet::GetDisplaySize(uint32& OutWidth, uint32& OutHeight) const
+			{
+				int32 w,h;
+				GetDisplaySize(w, h);
+				OutWidth = (uint32) w;
+				OutHeight = (uint32) h;
+			}
 			void FSequenceParameterSet::GetCrop(int32& OutLeft, int32& OutRight, int32& OutTop, int32& OutBottom) const
 			{
 				if (frame_cropping_flag)
@@ -373,6 +380,130 @@ namespace ElectraDecodersUtil
 				}
 				return FFractionalValue();
 			}
+
+			FString FSequenceParameterSet::GetFormatInfo() const
+			{
+				return GetFormatInfo(profile_idc, level_idc, constraint_set0_flag | (constraint_set1_flag <<1) | (constraint_set2_flag << 2) | (constraint_set3_flag << 3) | (constraint_set4_flag << 4) | (constraint_set5_flag << 5));
+			}
+			FString FSequenceParameterSet::GetFormatInfo(uint32 InProfileIDC, uint32 InLevelIDC, uint32 InConstraintFlags)
+			{
+				FString fi;
+				if (InProfileIDC == 44)
+				{
+					fi = TEXT("CAVLC 4:4:4 Intra");
+				}
+				else if (InProfileIDC == 66 && (InConstraintFlags & 2) == 2)
+				{
+					fi = TEXT("Constrained Baseline");
+				}
+				else if (InProfileIDC == 66)
+				{
+					fi = TEXT("Baseline");
+				}
+				else if (InProfileIDC == 77)
+				{
+					fi = TEXT("Main");
+				}
+				else if (InProfileIDC == 83 && (InConstraintFlags & 32) == 32)
+				{
+					fi = TEXT("Scalable Constrained Baseline");
+				}
+				else if (InProfileIDC == 83)
+				{
+					fi = TEXT("Scalable Baseline");
+				}
+				else if (InProfileIDC == 86 && (InConstraintFlags & 32) == 32)
+				{
+					fi = TEXT("Scalable Constrained High");
+				}
+				else if (InProfileIDC == 86 && (InConstraintFlags & 8) == 8)
+				{
+					fi = TEXT("Scalable High Intra");
+				}
+				else if (InProfileIDC == 86)
+				{
+					fi = TEXT("Scalable High");
+				}
+				else if (InProfileIDC == 88)
+				{
+					fi = TEXT("Extended");
+				}
+				else if (InProfileIDC == 100 && (InConstraintFlags & 48) == 48)
+				{
+					fi = TEXT("Constrained High");
+				}
+				else if (InProfileIDC == 100 && (InConstraintFlags & 16) == 16)
+				{
+					fi = TEXT("Progressive High");
+				}
+				else if (InProfileIDC == 100)
+				{
+					fi = TEXT("High");
+				}
+				else if (InProfileIDC == 110 && (InConstraintFlags & 8) == 8)
+				{
+					fi = TEXT("High 10 Intra");
+				}
+				else if (InProfileIDC == 110)
+				{
+					fi = TEXT("High 10");
+				}
+				else if (InProfileIDC == 118)
+				{
+					fi = TEXT("Multiview High");
+				}
+				else if (InProfileIDC == 122 && (InConstraintFlags & 8) == 8)
+				{
+					fi = TEXT("High 4:2:2 Intra");
+				}
+				else if (InProfileIDC == 122)
+				{
+					fi = TEXT("High 4:2:2");
+				}
+				else if (InProfileIDC == 128)
+				{
+					fi = TEXT("Stereo High");
+				}
+				else if (InProfileIDC == 134)
+				{
+					fi = TEXT("MFC High");
+				}
+				else if (InProfileIDC == 135)
+				{
+					fi = TEXT("MFC Depth High");
+				}
+				else if (InProfileIDC == 138)
+				{
+					fi = TEXT("Multiview Depth High");
+				}
+				else if (InProfileIDC == 139)
+				{
+					fi = TEXT("Enhanced Multiview Depth High");
+				}
+				else if (InProfileIDC == 244 && (InConstraintFlags & 8) == 8)
+				{
+					fi = TEXT("High 4:4:4 Intra");
+				}
+				else if (InProfileIDC == 244)
+				{
+					fi = TEXT("High 4:4:4 Predictive");
+				}
+				else
+				{
+					fi = TEXT("Unkown");
+				}
+				fi.Append(TEXT(" Profile"));
+				if (InLevelIDC)
+				{
+					fi.Append(FString::Printf(TEXT(", level %d.%d"), InLevelIDC/10, InLevelIDC%10));
+				}
+				else
+				{
+					fi.Append(TEXT(" at unknown level"));
+				}
+				return fi;
+			}
+
 
 
 			bool ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const uint8* InBitstream, uint64 InBitstreamLenInBytes)
@@ -2093,6 +2224,274 @@ namespace ElectraDecodersUtil
 				return false;
 			}
 
+
+
+
+
+			bool FAVCDecoderConfigurationRecord::Parse(const TConstArrayView<uint8>& InDCR)
+			{
+				CSD.Empty();
+				RawData.Empty();
+
+				if (!InDCR.Num())
+				{
+					return false;
+				}
+
+				RawData = InDCR;
+				FElectraByteReader ByteReader(InDCR.GetData(), InDCR.Num());
+
+				if (!ByteReader.ReadByte(ConfigurationVersion) || ConfigurationVersion != 1)
+				{
+					return false;
+				}
+				if (!ByteReader.ReadByte(AVCProfileIndication))
+				{
+					return false;
+				}
+				if (!ByteReader.ReadByte(ProfileCompatibility))
+				{
+					return false;
+				}
+				if (!ByteReader.ReadByte(AVCLevelIndication))
+				{
+					return false;
+				}
+				if (!ByteReader.ReadByte(NALUnitLength))
+				{
+					return false;
+				}
+				NALUnitLength = (NALUnitLength & 3) + 1;
+				uint8 nSPS = 0;
+				if (!ByteReader.ReadByte(nSPS))
+				{
+					return false;
+				}
+				nSPS &= 31;
+				if (nSPS)
+				{
+					SequenceParameterSets.Reserve(nSPS);
+				}
+				int32 TotalSPSSize = 0;
+				for(int32 i=0; i<nSPS; ++i)
+				{
+					uint16 spsLen = 0;
+					if (!ByteReader.ReadByte(spsLen))
+					{
+						return false;
+					}
+					TArray<uint8>& sps = SequenceParameterSets.AddDefaulted_GetRef();
+					sps.Reserve(spsLen);
+					sps.SetNumUninitialized(spsLen);
+					if (!ByteReader.ReadBytes(sps.GetData(), spsLen))
+					{
+						return false;
+					}
+					TotalSPSSize += 4 + spsLen;		// 4 because we always use 32 bit startcode and not NALUnitLength
+				}
+				uint8 nPPS = 0;
+				if (!ByteReader.ReadByte(nPPS))
+				{
+					return false;
+				}
+				if (nPPS)
+				{
+					PictureParameterSets.Reserve(nPPS);
+				}
+				int32 TotalPPSSize = 0;
+				for(int32 i=0; i<nPPS; ++i)
+				{
+					uint16 ppsLen = 0;
+					if (!ByteReader.ReadByte(ppsLen))
+					{
+						return false;
+					}
+					TArray<uint8>& pps = PictureParameterSets.AddDefaulted_GetRef();
+					pps.Reserve(ppsLen);
+					pps.SetNumUninitialized(ppsLen);
+					if (!ByteReader.ReadBytes(pps.GetData(), ppsLen))
+					{
+						return false;
+					}
+					TotalPPSSize += 4 + ppsLen;		// 4 because we always use 32 bit startcode and not NALUnitLength
+				}
+
+				if (AVCProfileIndication != 66 && AVCProfileIndication != 77 && AVCProfileIndication != 88)
+				{
+					// At least according to the standard these values must appear.
+					// However, there are files that are of profile 100 but omit these values.
+					// Therefore let's do a quick check if we can read at least 4 more bytes.
+					if (ByteReader.BytesRemaining() >= 4)
+					{
+						if (!ByteReader.ReadByte(ChromaFormat))
+						{
+							return false;
+						}
+						ChromaFormat &= 3;
+						if (!ByteReader.ReadByte(BitDepthLumaMinus8))
+						{
+							return false;
+						}
+						BitDepthLumaMinus8 &= 7;
+						if (!ByteReader.ReadByte(BitDepthChromaMinus8))
+						{
+							return false;
+						}
+						BitDepthChromaMinus8 &= 7;
+						uint8 nSPSExt;
+						if (!ByteReader.ReadByte(nSPSExt))
+						{
+							return false;
+						}
+						if (nSPSExt)
+						{
+							SequenceParameterSetsExt.Reserve(nSPSExt);
+						}
+						for(int32 i=0; i<nSPSExt; ++i)
+						{
+							uint16 spsLenExt = 0;
+							if (!ByteReader.ReadByte(spsLenExt))
+							{
+								return false;
+							}
+							TArray<uint8>& spsExt = SequenceParameterSetsExt.AddDefaulted_GetRef();
+							spsExt.Reserve(spsLenExt);
+							spsExt.SetNumUninitialized(spsLenExt);
+							if (!ByteReader.ReadBytes(spsExt.GetData(), spsLenExt))
+							{
+								return false;
+							}
+						}
+						bHaveAdditionalProfileIndication = true;
+					}
+				}
+
+				int32 TotalCSDSize = TotalSPSSize + TotalPPSSize;
+				if (TotalCSDSize)
+				{
+					const TArray<uint8> StartCode { 0,0,0,1 };
+					CSD.Reserve(TotalCSDSize);
+					for(int32 i=0; i<SequenceParameterSets.Num(); ++i)
+					{
+						CSD.Append(StartCode);
+						CSD.Append(SequenceParameterSets[i]);
+					}
+					for(int32 i=0; i<PictureParameterSets.Num(); ++i)
+					{
+						CSD.Append(StartCode);
+						CSD.Append(PictureParameterSets[i]);
+					}
+				}
+				return true;
+			}
+
+			bool FAVCDecoderConfigurationRecord::CreateFromCodecSpecificData(const TConstArrayView<uint8>& InCSD)
+			{
+				CSD.Empty();
+				RawData.Empty();
+				if (InCSD.IsEmpty())
+				{
+					return false;
+				}
+
+				CSD = InCSD;
+				TArray<FNaluInfo> Nalus;
+				if (!ParseBitstreamForNALUs(Nalus, InCSD.GetData(), InCSD.Num()))
+				{
+					return false;
+				}
+
+				struct FArray
+				{
+					TArray<TArray<uint8>> NALUs;
+				};
+				FArray aSPS, aPPS;
+				for(int32 i=0; i<Nalus.Num(); ++i)
+				{
+					if (Nalus[i].Type == 7)
+					{
+						FSequenceParameterSet sps;
+						if (ParseSequenceParameterSet(sps, InCSD.GetData() + Nalus[i].Offset + Nalus[i].UnitLength, Nalus[i].Size))
+						{
+							AVCProfileIndication = sps.profile_idc;
+							ProfileCompatibility = (sps.constraint_set0_flag << 7) | (sps.constraint_set1_flag << 6) | (sps.constraint_set2_flag << 5) |
+													(sps.constraint_set3_flag << 4) | (sps.constraint_set4_flag << 3) | (sps.constraint_set5_flag << 2);
+							AVCLevelIndication = sps.level_idc;
+							NALUnitLength = 4;
+							ChromaFormat = sps.chroma_format_idc;
+							BitDepthLumaMinus8 = sps.bit_depth_luma_minus8;
+							BitDepthChromaMinus8 = sps.bit_depth_chroma_minus8;
+							bHaveAdditionalProfileIndication = false;
+
+							TArray<uint8>& NewSPS(SequenceParameterSets.Emplace_GetRef());
+							NewSPS.Append(InCSD.GetData() + Nalus[i].Offset + Nalus[i].UnitLength, Nalus[i].Size);
+						}
+						else
+						{
+							return false;
+						}
+						aSPS.NALUs.Emplace_GetRef() = MakeArrayView<const uint8>(InCSD.GetData() + Nalus[i].Offset + Nalus[i].UnitLength, Nalus[i].Size);
+					}
+					else if (Nalus[i].Type == 8)
+					{
+						aPPS.NALUs.Emplace_GetRef() = MakeArrayView<const uint8>(InCSD.GetData() + Nalus[i].Offset + Nalus[i].UnitLength, Nalus[i].Size);
+					}
+				}
+				if (aSPS.NALUs.IsEmpty() || aPPS.NALUs.IsEmpty())
+				{
+					return false;
+				}
+
+				// Create the raw configuration record now.
+				ConfigurationVersion = 1;
+				FElectraBitstreamWriter wr;
+				wr.PutBits(ConfigurationVersion, 8);
+				wr.PutBits(AVCProfileIndication, 8);
+				wr.PutBits(ProfileCompatibility, 8);
+				wr.PutBits(AVCLevelIndication, 8);
+				wr.PutBits(63U, 6);
+				wr.PutBits(NALUnitLength-1, 2);
+				wr.PutBits(7U, 3);
+				wr.PutBits(static_cast<uint32>(aSPS.NALUs.Num()), 5);
+				for(int32 j=0; j<aSPS.NALUs.Num(); ++j)
+				{
+					const TArray<uint8>& d(aSPS.NALUs[j]);
+					wr.PutBits(static_cast<uint32>(d.Num()), 16);
+					for(int32 k=0; k<d.Num(); ++k)
+					{
+						wr.PutBits(d[k], 8);
+					}
+				}
+				wr.PutBits(static_cast<uint32>(aPPS.NALUs.Num()), 8);
+				for(int32 j=0; j<aPPS.NALUs.Num(); ++j)
+				{
+					const TArray<uint8>& d(aPPS.NALUs[j]);
+					wr.PutBits(static_cast<uint32>(d.Num()), 16);
+					for(int32 k=0; k<d.Num(); ++k)
+					{
+						wr.PutBits(d[k], 8);
+					}
+				}
+				if (AVCProfileIndication != 66 && AVCProfileIndication != 77 && AVCProfileIndication != 88)
+				{
+					wr.PutBits(63U, 6);
+					wr.PutBits(ChromaFormat, 2);
+					wr.PutBits(31U, 5);
+					wr.PutBits(BitDepthLumaMinus8, 3);
+					wr.PutBits(31U, 5);
+					wr.PutBits(BitDepthChromaMinus8, 3);
+					wr.PutBits(0U, 8);
+				}
+				wr.GetArray(RawData);
+				return true;
+			}
+
+			FString FAVCDecoderConfigurationRecord::GetFormatInfo() const
+			{
+				FString fi(TEXT("AVC, "));
+				fi.Append(FSequenceParameterSet::GetFormatInfo(AVCProfileIndication, AVCLevelIndication, 0));
+				return fi;
+			}
 
 		} // namespace H264
 	} // namespace MPEG

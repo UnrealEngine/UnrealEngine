@@ -92,7 +92,7 @@ namespace ElectraDecodersUtil
 				}
 			};
 
-			struct ELECTRADECODERS_API FSequenceParameterSet
+			struct FSequenceParameterSet
 			{
 				FSequenceParameterSet()
 				{
@@ -177,14 +177,17 @@ namespace ElectraDecodersUtil
 
 					ExpectedDeltaPerPicOrderCntCycle = 0;
 				}
-				int32 GetMaxDPBSize() const;
-				int32 GetDPBSize() const;
-				int32 GetWidth() const;
-				int32 GetHeight() const;
-				void GetDisplaySize(int32& OutWidth, int32& OutHeight) const;
-				void GetCrop(int32& OutLeft, int32& OutRight, int32& OutTop, int32& OutBottom) const;
-				void GetAspect(int32& OutSarW, int32& OutSarH) const;
-				FFractionalValue GetTiming() const;
+				ELECTRADECODERS_API int32 GetMaxDPBSize() const;
+				ELECTRADECODERS_API int32 GetDPBSize() const;
+				ELECTRADECODERS_API int32 GetWidth() const;
+				ELECTRADECODERS_API int32 GetHeight() const;
+				ELECTRADECODERS_API void GetDisplaySize(int32& OutWidth, int32& OutHeight) const;
+				ELECTRADECODERS_API void GetDisplaySize(uint32& OutWidth, uint32& OutHeight) const;
+				ELECTRADECODERS_API void GetCrop(int32& OutLeft, int32& OutRight, int32& OutTop, int32& OutBottom) const;
+				ELECTRADECODERS_API void GetAspect(int32& OutSarW, int32& OutSarH) const;
+				ELECTRADECODERS_API FFractionalValue GetTiming() const;
+				ELECTRADECODERS_API FString GetFormatInfo() const;
+				ELECTRADECODERS_API static FString GetFormatInfo(uint32 InProfileIDC, uint32 InLevelIDC, uint32 InConstraintFlags);
 
 				uint32 profile_idc;											// u(8)
 				uint8 constraint_set0_flag;									// u(1)
@@ -576,10 +579,67 @@ namespace ElectraDecodersUtil
 			};
 
 
-			bool ELECTRADECODERS_API ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			bool ELECTRADECODERS_API ParseSequenceParameterSet(TMap<uint32, FSequenceParameterSet>& InOutSequenceParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			bool ELECTRADECODERS_API ParsePictureParameterSet(TMap<uint32, FPictureParameterSet>& InOutPictureParameterSets, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			bool ELECTRADECODERS_API ParseSliceHeader(TUniquePtr<FRBSP>& OutRBSP, FBitstreamReader& OutRBSPReader, FSliceHeader& OutSlice, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const TMap<uint32, FPictureParameterSet>& InPictureParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
+
+			bool ELECTRADECODERS_API ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
+			inline bool ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const TArray<uint8>& InData)
+			{ return ParseSequenceParameterSet(OutSequenceParameterSet, InData.GetData(), InData.Num()); }
+
+
+
+
+
+			/**
+			 * ISO/IEC 14496-15:2022 - 5.3.2 Decoder configuration information
+			 */
+			class FAVCDecoderConfigurationRecord
+			{
+			public:
+				ELECTRADECODERS_API bool Parse(const TConstArrayView<uint8>& InDCR);
+				ELECTRADECODERS_API bool CreateFromCodecSpecificData(const TConstArrayView<uint8>& InCSD);
+
+				inline const TArray<uint8>& GetRawData() const
+				{ return RawData; }
+				inline const TArray<uint8>& GetCodecSpecificData() const
+				{ return CSD; }
+				inline const TArray<TArray<uint8>>& GetSequenceParameterSets() const
+				{ return SequenceParameterSets; }
+				inline const TArray<TArray<uint8>>& GetPictureParameterSets() const
+				{ return PictureParameterSets; }
+
+				inline uint8 GetAVCProfileIndication() const
+				{ return AVCProfileIndication; }
+				inline uint8 GetProfileCompatibility() const
+				{ return ProfileCompatibility; }
+				inline uint8 GetAVCLevelIndication() const
+				{ return AVCLevelIndication; }
+
+				inline FString GetCodecSpecifierRFC6381(const TCHAR* InPrefix) const
+				{ return FString::Printf(TEXT("%s.%02x%02x%02x"), InPrefix, GetAVCProfileIndication(), GetProfileCompatibility(), GetAVCLevelIndication()); }
+
+				ELECTRADECODERS_API FString GetFormatInfo() const;
+
+			private:
+				TArray<TArray<uint8>> SequenceParameterSets;
+				TArray<TArray<uint8>> PictureParameterSets;
+				TArray<TArray<uint8>> SequenceParameterSetsExt;
+				TArray<uint8> CSD;
+				TArray<uint8> RawData;
+				uint8 ConfigurationVersion = 0;
+				uint8 AVCProfileIndication = 0;
+				uint8 ProfileCompatibility = 0;
+				uint8 AVCLevelIndication = 0;
+				uint8 NALUnitLength = 0;
+				uint8 ChromaFormat = 0;
+				uint8 BitDepthLumaMinus8 = 0;
+				uint8 BitDepthChromaMinus8 = 0;
+				bool bHaveAdditionalProfileIndication = false;
+			};
+
+
+
 
 		} // namespace H264
 	} // namespace MPEG

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "VideoDecoderHelpers.h"
+#include "Decoder/VideoDecoderHelpers.h"
 
 #include "PlayerCore.h"
 #include "Utilities/UtilsMP4.h"
@@ -159,7 +159,7 @@ void FHDRHelper::Update(int32 BitDepth, const FColorimetryHelper& InColorimetry,
 		if (ActiveMasteringDisplayColourVolume.IsSet())
 		{
 			ElectraDecodersUtil::MPEG::FSEImastering_display_colour_volume seim;
-			if (seim.ParseFromMessage(ActiveMasteringDisplayColourVolume.GetValue()))
+			if (ElectraDecodersUtil::MPEG::ParseFromSEIMessage(seim, ActiveMasteringDisplayColourVolume.GetValue()))
 			{
 				const float ST2086_Chroma_Scale = 50000.0f;
 				const float ST2086_Luma_Scale = 10000.0f;
@@ -183,7 +183,7 @@ void FHDRHelper::Update(int32 BitDepth, const FColorimetryHelper& InColorimetry,
 		if (ActiveContentLightLevelInfo.IsSet())
 		{
 			ElectraDecodersUtil::MPEG::FSEIcontent_light_level_info seim;
-			if (seim.ParseFromMessage(ActiveContentLightLevelInfo.GetValue()))
+			if (ElectraDecodersUtil::MPEG::ParseFromSEIMessage(seim, ActiveContentLightLevelInfo.GetValue()))
 			{
 				FVideoDecoderHDRMetadata_content_light_level_info ll;
 				ll.max_content_light_level = seim.max_content_light_level;
@@ -196,7 +196,7 @@ void FHDRHelper::Update(int32 BitDepth, const FColorimetryHelper& InColorimetry,
 		if (ActiveAlternativeTransferCharacteristics.IsSet())
 		{
 			ElectraDecodersUtil::MPEG::FSEIalternative_transfer_characteristics seim;
-			if (seim.ParseFromMessage(ActiveAlternativeTransferCharacteristics.GetValue()))
+			if (ElectraDecodersUtil::MPEG::ParseFromSEIMessage(seim, ActiveAlternativeTransferCharacteristics.GetValue()))
 			{
 				CurrentAlternativeTransferCharacteristics = seim.preferred_transfer_characteristics;
 			}

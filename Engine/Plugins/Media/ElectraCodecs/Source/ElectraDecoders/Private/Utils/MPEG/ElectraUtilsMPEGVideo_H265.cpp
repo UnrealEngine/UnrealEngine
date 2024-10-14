@@ -218,6 +218,13 @@ namespace ElectraDecodersUtil
 				OutWidth = GetWidth() - cl - cr;
 				OutHeight = GetHeight() - ct - cb;
 			}
+			void FSequenceParameterSet::GetDisplaySize(uint32& OutWidth, uint32& OutHeight) const
+			{
+				int32 w,h;
+				GetDisplaySize(w, h);
+				OutWidth = (uint32) w;
+				OutHeight = (uint32) h;
+			}
 			void FSequenceParameterSet::GetCrop(int32& OutLeft, int32& OutRight, int32& OutTop, int32& OutBottom) const
 			{
 				OutLeft = conf_win_left_offset * SubWidthC;
@@ -296,6 +303,39 @@ namespace ElectraDecodersUtil
 				{
 					return FString::Printf(TEXT("%s.%c%d.%X.%c%d%s"), SampleTypePrefix, TCHAR('A')+profile_tier_level.general_profile_space-1, profile_tier_level.general_profile_idc, cf, profile_tier_level.general_tier_flag ? TCHAR('H') : TCHAR('L'), profile_tier_level.general_level_idc, *cfs);
 				}
+			}
+
+
+			FString FSequenceParameterSet::GetFormatInfo() const
+			{
+				return GetFormatInfo(profile_tier_level.general_profile_idc, profile_tier_level.general_level_idc, GetConstraintFlags());
+			}
+
+			FString FSequenceParameterSet::GetFormatInfo(uint32 InProfileIDC, uint32 InLevelIDC, uint64 InConstraintFlags)
+			{
+				FString fi;
+				if (InProfileIDC == 1)
+				{
+					fi = TEXT("Main");
+				}
+				else if (InProfileIDC == 2)
+				{
+					fi = TEXT("Main 10");
+				}
+				else
+				{
+					fi = TEXT("Unknown");
+				}
+				fi.Append(TEXT(" Profile"));
+				if (InLevelIDC)
+				{
+					fi.Append(FString::Printf(TEXT(", level %d.%d"), InLevelIDC/30, InLevelIDC%30));
+				}
+				else
+				{
+					fi.Append(TEXT(" at unknown level"));
+				}
+				return fi;
 			}
 
 
@@ -2517,6 +2557,293 @@ namespace ElectraDecodersUtil
 				UE_LOG(LogElectraDecoders, Error, TEXT("%s"), *InLastErrorMsg);
 				return false;
 			}
+
+
+
+
+
+
+
+
+
+
+			bool FHEVCDecoderConfigurationRecord::Parse(const TConstArrayView<uint8>& InDCR)
+			{
+				CSD.Empty();
+				RawData.Empty();
+
+				if (InDCR.Num() >= 23)
+				{
+					RawData = InDCR;
+
+					FElectraBitstreamReader BitReader(InDCR.GetData(), InDCR.Num());
+
+					ConfigurationVersion = (uint8)BitReader.GetBits(8);
+					if (ConfigurationVersion != 1)
+					{
+						return false;
+					}
+					GeneralProfileSpace = (uint8)BitReader.GetBits(2);
+					GeneralTierFlag = (uint8)BitReader.GetBits(1);
+					GeneralProfileIDC = (uint8)BitReader.GetBits(5);
+					GeneralProfileCompatibilityFlags  = BitReader.GetBits(32);
+					for(int32 i=0; i<48; ++i)
+					{
+						GeneralConstraintIndicatorFlags = (GeneralConstraintIndicatorFlags << 1U) | uint64(BitReader.GetBits(1));
+					}
+					GeneralLevelIDC = (uint8)BitReader.GetBits(8);
+					if (BitReader.GetBits(4) != 15)
+					{
+						return false;
+					}
+					MinSpatialSegmentationIDC = (uint16)BitReader.GetBits(12);
+					if (BitReader.GetBits(6) != 63)
+					{
+						return false;
+					}
+					ParallelismType = (uint8)BitReader.GetBits(2);
+					if (BitReader.GetBits(6) != 63)
+					{
+						return false;
+					}
+					ChromaFormat = (uint8)BitReader.GetBits(2);
+					if (BitReader.GetBits(5) != 31)
+					{
+						return false;
+					}
+					BitDepthLumaMinus8 = (uint8)BitReader.GetBits(3);
+					if (BitReader.GetBits(5) != 31)
+					{
+						return false;
+					}
+					BitDepthChromaMinus8 = (uint8)BitReader.GetBits(3);
+					AverageFrameRate = (uint16)BitReader.GetBits(16);
+					ConstantFrameRate = (uint8)BitReader.GetBits(2);
+					NumTemporalLayers = (uint8)BitReader.GetBits(3);
+					TemporalIdNested = (uint8)BitReader.GetBits(1);
+					NALUnitLengthMinus1 = (uint8)BitReader.GetBits(2);
+					uint32 numArrays = BitReader.GetBits(8);
+					Arrays.Reserve(numArrays);
+					for(uint32 i=0; i<numArrays; ++i)
+					{
+						FArray &a = Arrays.AddDefaulted_GetRef();
+						a.Completeness = (uint8)BitReader.GetBits(1);
+						if (BitReader.GetBits(1) != 0)
+						{
+							return false;
+						}
+						a.NALUnitType = (uint8)BitReader.GetBits(6);
+						uint32 numNALUs = BitReader.GetBits(16);
+						a.NALUs.Reserve(numNALUs);
+						for(uint32 j=0; j<numNALUs; ++j)
+						{
+							uint16 naluLen = (uint16)BitReader.GetBits(16);
+							TArray<uint8> &n = a.NALUs.AddDefaulted_GetRef();
+							n.Reserve(naluLen);
+							for(uint32 k=0; k<naluLen; ++k)
+							{
+								n.Emplace((uint8)BitReader.GetBits(8));
+							}
+						}
+					}
+					if (BitReader.GetRemainingBits() != 0)
+					{
+						return false;
+					}
+
+					// CSD
+					for(int32 i=0; i<Arrays.Num(); ++i)
+					{
+						const FArray& a = Arrays[i];
+						for(int32 j=0; j<a.NALUs.Num(); ++j)
+						{
+							CSD.Add(0);
+							CSD.Add(0);
+							CSD.Add(0);
+							CSD.Add(1);
+							CSD.Append(a.NALUs[j]);
+						}
+
+						// SPS nut?
+						if (a.NALUnitType == 33)
+						{
+							TArray<uint8>& sps(SequenceParameterSets.Emplace_GetRef());
+							for(int32 k=0; k<a.NALUs.Num(); ++k)
+							{
+								sps.Append(a.NALUs[k]);
+								if (!ParseSequenceParameterSet(ParsedSequenceParameterSets.Emplace_GetRef(), a.NALUs[k].GetData(), a.NALUs[k].Num()))
+								{
+									ParsedSequenceParameterSets.RemoveAt(ParsedSequenceParameterSets.Num()-1);
+								}
+							}
+						}
+					}
+					return true;
+				}
+				return false;
+			}
+
+			FString FHEVCDecoderConfigurationRecord::GetCodecSpecifierRFC6381(const TCHAR* InPrefix) const
+			{
+				/*
+				// If we have a parsed SPS we use that.
+				if (ParsedSequenceParameterSets.Num())
+				{
+					return ParsedSequenceParameterSets[0].GetRFC6381(InPrefix);
+				}
+				*/
+				// Construct one from the general information as per ISO/IEC 14496-15:2022 Annex E.3
+				FString cfs;
+				uint64 ConstraintFlags = GeneralConstraintIndicatorFlags;
+				bool bNonZero = false;
+				for(int32 i=5; i>=0; --i, ConstraintFlags >>= 8)
+				{
+					if ((ConstraintFlags & 255) == 0 && !bNonZero)
+					{
+						continue;
+					}
+					bNonZero = true;
+					cfs = FString::Printf(TEXT(".%02X"), (uint8)(ConstraintFlags & 255)) + cfs;
+				}
+				const uint32 cf = BitReverse32(GeneralProfileCompatibilityFlags);
+				FString rfc;
+				if (GeneralProfileSpace == 0)
+				{
+					rfc = FString::Printf(TEXT("%s.%d.%X.%c%d%s"), InPrefix, GeneralProfileIDC, cf, GeneralTierFlag ? TCHAR('H') : TCHAR('L'), GeneralLevelIDC, *cfs);
+				}
+				else
+				{
+					rfc = FString::Printf(TEXT("%s.%c%d.%X.%c%d%s"), InPrefix, TCHAR(TCHAR('A')+GeneralProfileSpace-1), GeneralProfileIDC, cf, GeneralTierFlag ? TCHAR('H') : TCHAR('L'), GeneralLevelIDC, *cfs);
+				}
+				return rfc;
+			}
+
+			FString FHEVCDecoderConfigurationRecord::GetFormatInfo() const
+			{
+				FString fi(TEXT("HEVC, "));
+				fi.Append(FSequenceParameterSet::GetFormatInfo(GeneralProfileIDC, GeneralLevelIDC, GeneralConstraintIndicatorFlags));
+				return fi;
+			}
+
+			bool FHEVCDecoderConfigurationRecord::CreateFromCodecSpecificData(const TConstArrayView<uint8>& InCSD)
+			{
+				CSD.Empty();
+				RawData.Empty();
+				if (InCSD.IsEmpty())
+				{
+					return false;
+				}
+
+				CSD = InCSD;
+				TArray<FNaluInfo> Nalus;
+				if (!ParseBitstreamForNALUs(Nalus, InCSD.GetData(), InCSD.Num()))
+				{
+					return false;
+				}
+				FArray aVPS, aSPS, aPPS;
+				for(int32 i=0; i<Nalus.Num(); ++i)
+				{
+					if (Nalus[i].Type == 32)
+					{
+						aVPS.NALUnitType = 32;
+						aVPS.NALUs.Emplace_GetRef() = MakeArrayView<const uint8>(InCSD.GetData() + Nalus[i].Offset + Nalus[i].UnitLength, Nalus[i].Size);
+					}
+					else if (Nalus[i].Type == 33)
+					{
+						FSequenceParameterSet sps;
+						if (ParseSequenceParameterSet(sps, InCSD.GetData() + Nalus[i].Offset + Nalus[i].UnitLength, Nalus[i].Size))
+						{
+							GeneralProfileSpace = sps.profile_tier_level.general_profile_space;
+							GeneralTierFlag = sps.profile_tier_level.general_tier_flag;
+							GeneralProfileIDC = sps.profile_tier_level.general_profile_idc;
+							GeneralProfileCompatibilityFlags = sps.profile_tier_level.general_profile_compatibility_flags;
+							GeneralConstraintIndicatorFlags = sps.profile_tier_level.general_constraint_indicator_flags;
+							GeneralLevelIDC = sps.profile_tier_level.general_level_idc;
+							check(sps.vui_parameters_present_flag);
+							MinSpatialSegmentationIDC = sps.vui_parameters.min_spatial_segmentation_idc;
+							ParallelismType = 0;	// for simplicity as 0 indicates `unknown`.
+							ChromaFormat = sps.chroma_format_idc;
+							BitDepthLumaMinus8 = sps.bit_depth_luma_minus8;
+							BitDepthChromaMinus8 = sps.bit_depth_chroma_minus8;
+							AverageFrameRate = 0;	// unknown
+							ConstantFrameRate = 0;	// may or may not
+							NumTemporalLayers = 0;	// unknown
+							TemporalIdNested = 0;	// may or may not
+							NALUnitLengthMinus1 = 3;
+
+							TArray<uint8>& NewSPS(SequenceParameterSets.Emplace_GetRef());
+							NewSPS.Append(InCSD.GetData() + Nalus[i].Offset + Nalus[i].UnitLength, Nalus[i].Size);
+							ParsedSequenceParameterSets.Emplace(MoveTemp(sps));
+						}
+						else
+						{
+							return false;
+						}
+						aSPS.NALUnitType = 33;
+						aSPS.NALUs.Emplace_GetRef() = MakeArrayView<const uint8>(InCSD.GetData() + Nalus[i].Offset + Nalus[i].UnitLength, Nalus[i].Size);
+					}
+					else if (Nalus[i].Type == 34)
+					{
+						aPPS.NALUnitType = 34;
+						aPPS.NALUs.Emplace_GetRef() = MakeArrayView<const uint8>(InCSD.GetData() + Nalus[i].Offset + Nalus[i].UnitLength, Nalus[i].Size);
+					}
+				}
+				if (aVPS.NALUs.IsEmpty() || aSPS.NALUs.IsEmpty() || aPPS.NALUs.IsEmpty())
+				{
+					return false;
+				}
+				Arrays.Emplace(MoveTemp(aVPS));
+				Arrays.Emplace(MoveTemp(aSPS));
+				Arrays.Emplace(MoveTemp(aPPS));
+
+				// Create the raw configuration record now.
+				ConfigurationVersion = 1;
+				FElectraBitstreamWriter wr;
+				wr.PutBits(ConfigurationVersion, 8);
+				wr.PutBits(GeneralProfileSpace, 2);
+				wr.PutBits(GeneralTierFlag, 1);
+				wr.PutBits(GeneralProfileIDC, 5);
+				wr.PutBits(GeneralProfileCompatibilityFlags, 32);
+				wr.PutBits64(GeneralConstraintIndicatorFlags, 48);
+				wr.PutBits(GeneralLevelIDC, 8);
+				wr.PutBits(15U, 4);
+				wr.PutBits(MinSpatialSegmentationIDC, 12);
+				wr.PutBits(63U, 6);
+				wr.PutBits(ParallelismType, 2);
+				wr.PutBits(63U, 6);
+				wr.PutBits(ChromaFormat, 2);
+				wr.PutBits(31U, 5);
+				wr.PutBits(BitDepthLumaMinus8, 3);
+				wr.PutBits(31U, 5);
+				wr.PutBits(BitDepthChromaMinus8, 3);
+				wr.PutBits(AverageFrameRate, 16);
+				wr.PutBits(ConstantFrameRate, 2);
+				wr.PutBits(NumTemporalLayers, 3);
+				wr.PutBits(TemporalIdNested, 1);
+				wr.PutBits(NALUnitLengthMinus1, 2);
+				wr.PutBits(static_cast<uint32>(Arrays.Num()), 8);
+				for(int32 i=0; i<Arrays.Num(); ++i)
+				{
+					const FArray& a(Arrays[i]);
+					wr.PutBits(a.Completeness, 1);
+					wr.PutBits(0U, 1);
+					wr.PutBits(a.NALUnitType, 6);
+					wr.PutBits(static_cast<uint32>(a.NALUs.Num()), 16);
+					for(int32 j=0; j<a.NALUs.Num(); ++j)
+					{
+						const TArray<uint8>& d(a.NALUs[j]);
+						wr.PutBits(static_cast<uint32>(d.Num()), 16);
+						for(int32 k=0; k<d.Num(); ++k)
+						{
+							wr.PutBits(d[k], 8);
+						}
+					}
+				}
+				wr.GetArray(RawData);
+				return true;
+			}
+
+
 
 
 		} // namespace H265

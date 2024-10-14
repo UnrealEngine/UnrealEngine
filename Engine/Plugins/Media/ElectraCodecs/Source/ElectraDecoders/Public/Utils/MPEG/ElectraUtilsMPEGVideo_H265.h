@@ -622,11 +622,14 @@ namespace ElectraDecodersUtil
 				int32 GetWidth() const;
 				int32 GetHeight() const;
 				void GetDisplaySize(int32& OutWidth, int32& OutHeight) const;
+				void GetDisplaySize(uint32& OutWidth, uint32& OutHeight) const;
 				void GetCrop(int32& OutLeft, int32& OutRight, int32& OutTop, int32& OutBottom) const;
 				void GetAspect(int32& OutSarW, int32& OutSarH) const;
 				FFractionalValue GetTiming() const;
 				uint64 GetConstraintFlags() const;
 				FString GetRFC6381(const TCHAR* SampleTypePrefix) const;
+				FString GetFormatInfo() const;
+				static FString GetFormatInfo(uint32 InProfileIDC, uint32 InLevelIDC, uint64 InConstraintFlags);
 
 				uint8 sps_video_parameter_set_id;							// u(4)
 				uint8 sps_max_sub_layers_minus1;							// u(3), 0-6
@@ -1357,9 +1360,81 @@ namespace ElectraDecodersUtil
 
 			bool ELECTRADECODERS_API ParseVideoParameterSet(TMap<uint32, FVideoParameterSet>& InOutVideoParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			bool ELECTRADECODERS_API ParseSequenceParameterSet(TMap<uint32, FSequenceParameterSet>& InOutSequenceParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
-			bool ELECTRADECODERS_API ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			bool ELECTRADECODERS_API ParsePictureParameterSet(TMap<uint32, FPictureParameterSet>& InOutPictureParameterSets, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
 			bool ELECTRADECODERS_API ParseSliceHeader(TUniquePtr<FRBSP>& OutRBSP, FBitstreamReader& OutRBSPReader, FSliceSegmentHeader& OutSlice, const TMap<uint32, FVideoParameterSet>& InVideoParameterSets, const TMap<uint32, FSequenceParameterSet>& InSequenceParameterSets, const TMap<uint32, FPictureParameterSet>& InPictureParameterSets, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
+
+			bool ELECTRADECODERS_API ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const uint8* InBitstream, uint64 InBitstreamLenInBytes);
+			inline bool ParseSequenceParameterSet(FSequenceParameterSet& OutSequenceParameterSet, const TArray<uint8>& InData)
+			{ return ParseSequenceParameterSet(OutSequenceParameterSet, InData.GetData(), InData.Num()); }
+
+
+
+
+			class FHEVCDecoderConfigurationRecord
+			{
+			public:
+				ELECTRADECODERS_API bool Parse(const TConstArrayView<uint8>& InDCR);
+				ELECTRADECODERS_API bool CreateFromCodecSpecificData(const TConstArrayView<uint8>& InCSD);
+
+				inline const TArray<uint8>& GetRawData() const
+				{ return RawData; }
+				inline const TArray<uint8>& GetCodecSpecificData() const
+				{ return CSD; }
+
+				inline const TArray<TArray<uint8>>& GetSequenceParameterSets() const
+				{ return SequenceParameterSets; }
+				inline uint8 GetGeneralProfileSpace() const
+				{ return GeneralProfileSpace; }
+				inline uint8 GetGeneralTierFlag() const
+				{ return GeneralTierFlag; }
+				inline uint8 GetGeneralProfileIDC() const
+				{ return GeneralProfileIDC; }
+				inline uint32 GetGeneralProfileCompatibilityFlags() const
+				{ return GeneralProfileCompatibilityFlags; }
+				inline uint64 GetGeneralConstraintIndicatorFlags() const
+				{ return GeneralConstraintIndicatorFlags; }
+				inline uint8 GetGeneralLevelIDC() const
+				{ return GeneralLevelIDC; }
+				inline uint8 GetChromaFormat() const
+				{ return ChromaFormat; }
+				inline uint8 GetBitDepthLumaMinus8() const
+				{ return BitDepthLumaMinus8; }
+				inline uint8 GetBitDepthChromaMinus8() const
+				{ return BitDepthChromaMinus8; }
+
+				ELECTRADECODERS_API FString GetCodecSpecifierRFC6381(const TCHAR* InPrefix) const;
+				ELECTRADECODERS_API FString GetFormatInfo() const;
+
+			private:
+				struct FArray
+				{
+					TArray<TArray<uint8>> NALUs;
+					uint8 Completeness = 0;
+					uint8 NALUnitType = 0;
+				};
+				TArray<FArray> Arrays;
+				TArray<TArray<uint8>> SequenceParameterSets;
+				TArray<FSequenceParameterSet> ParsedSequenceParameterSets;
+				TArray<uint8> RawData;
+				TArray<uint8> CSD;
+				uint64 GeneralConstraintIndicatorFlags = 0;
+				uint32 GeneralProfileCompatibilityFlags = 0;
+				uint16 MinSpatialSegmentationIDC = 0;
+				uint16 AverageFrameRate = 0;
+				uint8 ConfigurationVersion = 0;
+				uint8 GeneralProfileSpace = 0;
+				uint8 GeneralTierFlag = 0;
+				uint8 GeneralProfileIDC = 0;
+				uint8 GeneralLevelIDC = 0;
+				uint8 ParallelismType = 0;
+				uint8 ChromaFormat = 0;
+				uint8 BitDepthLumaMinus8 = 0;
+				uint8 BitDepthChromaMinus8 = 0;
+				uint8 ConstantFrameRate = 0;
+				uint8 NumTemporalLayers = 0;
+				uint8 TemporalIdNested = 0;
+				uint8 NALUnitLengthMinus1 = 0;
+			};
 
 		} // namespace H265
 	} // namespace MPEG

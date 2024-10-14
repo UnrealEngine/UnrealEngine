@@ -1342,43 +1342,43 @@ namespace ElectraDecodersUtil
 		}
 
 
-		bool FSEImastering_display_colour_volume::ParseFromMessage(const FSEIMessage& InMessage)
+		bool ParseFromSEIMessage(FSEImastering_display_colour_volume& OutMDCV, const FSEIMessage& InMessage)
 		{
 			if (InMessage.PayloadType == FSEIMessage::EPayloadType::PT_mastering_display_colour_volume && InMessage.Message.Num() >= 24)
 			{
 				FElectraBitstreamReader BitReader(InMessage.Message.GetData(), InMessage.Message.Num());
 				for(int32 i=0; i<3; ++i)
 				{
-					display_primaries_x[i] = BitReader.GetBits(16);
-					display_primaries_y[i] = BitReader.GetBits(16);
+					OutMDCV.display_primaries_x[i] = BitReader.GetBits(16);
+					OutMDCV.display_primaries_y[i] = BitReader.GetBits(16);
 				}
-				white_point_x = BitReader.GetBits(16);
-				white_point_y = BitReader.GetBits(16);
-				max_display_mastering_luminance = BitReader.GetBits(32);
-				min_display_mastering_luminance = BitReader.GetBits(32);
+				OutMDCV.white_point_x = BitReader.GetBits(16);
+				OutMDCV.white_point_y = BitReader.GetBits(16);
+				OutMDCV.max_display_mastering_luminance = BitReader.GetBits(32);
+				OutMDCV.min_display_mastering_luminance = BitReader.GetBits(32);
 				return true;
 			}
 			return false;
 		}
 
-		bool FSEIcontent_light_level_info::ParseFromMessage(const FSEIMessage& InMessage)
+		bool ParseFromSEIMessage(FSEIcontent_light_level_info& OutCLLI, const FSEIMessage& InMessage)
 		{
 			if (InMessage.PayloadType == FSEIMessage::EPayloadType::PT_content_light_level_info && InMessage.Message.Num() >= 4)
 			{
 				FElectraBitstreamReader BitReader(InMessage.Message.GetData(), InMessage.Message.Num());
-				max_content_light_level = BitReader.GetBits(16);
-				max_pic_average_light_level = BitReader.GetBits(16);
+				OutCLLI.max_content_light_level = BitReader.GetBits(16);
+				OutCLLI.max_pic_average_light_level = BitReader.GetBits(16);
 				return true;
 			}
 			return false;
 		}
 
-		bool FSEIalternative_transfer_characteristics::ParseFromMessage(const FSEIMessage& InMessage)
+		bool ParseFromSEIMessage(FSEIalternative_transfer_characteristics& OutATC, const FSEIMessage& InMessage)
 		{
 			if (InMessage.PayloadType == FSEIMessage::EPayloadType::PT_alternative_transfer_characteristics && InMessage.Message.Num() >= 1)
 			{
 				FElectraBitstreamReader BitReader(InMessage.Message.GetData(), InMessage.Message.Num());
-				preferred_transfer_characteristics = BitReader.GetBits(8);
+				OutATC.preferred_transfer_characteristics = BitReader.GetBits(8);
 				return true;
 			}
 			return false;

@@ -7,6 +7,123 @@ namespace ElectraDecodersUtil
 {
 	namespace MPEG
 	{
+
+
+		bool FESDescriptor::Parse(const TConstArrayView<uint8>& InESDS)
+		{
+			class FMP4BitReader : public FElectraBitstreamReader
+			{
+			public:
+				FMP4BitReader(const void* pData, int64 nData) : FElectraBitstreamReader(pData, nData)
+				{
+				}
+				int32 ReadMP4Length()
+				{
+					int32 Length = 0;
+					for (int32 i = 0; i < 4; ++i)
+					{
+						uint32 Bits = GetBits(8);
+						Length = (Length << 7) + (Bits & 0x7f);
+						if ((Bits & 0x80) == 0)
+							break;
+					}
+					return Length;
+				}
+			};
+			FMP4BitReader BitReader(InESDS.GetData(), InESDS.Num());
+
+			CSD.Empty();
+
+			if (BitReader.GetBits(8) != 3)
+			{
+				return false;
+			}
+
+			int32 ESSize = BitReader.ReadMP4Length();
+
+			ESID = (uint16)BitReader.GetBits(16);
+			bDependsOnStream = BitReader.GetBits(1) != 0;
+			bool bURLFlag = BitReader.GetBits(1) != 0;
+			bool bOCRflag = BitReader.GetBits(1) != 0;
+			StreamPriority = (uint8)BitReader.GetBits(5);
+			if (bDependsOnStream)
+			{
+				DependsOnStreamESID = BitReader.GetBits(16);
+			}
+			if (bURLFlag)
+			{
+				// Skip over the URL
+				uint32 urlLen = BitReader.GetBits(8);
+				BitReader.SkipBytes(urlLen);
+			}
+			if (bOCRflag)
+			{
+				// Skip the OCR ES ID
+				BitReader.SkipBits(16);
+			}
+
+			// Parse the config descriptor
+			if (BitReader.GetBits(8) != 4)
+			{
+				return false;
+			}
+			int32 ConfigDescrSize = BitReader.ReadMP4Length();
+			ObjectTypeID = static_cast<FObjectTypeID>(BitReader.GetBits(8));
+			StreamTypeID = static_cast<FStreamType>(BitReader.GetBits(6));
+			// Skip upstream flag
+			BitReader.SkipBits(1);
+			if (BitReader.GetBits(1) != 1)	// reserved, must be 1
+			{
+				return false;
+			}
+			BufferSize = BitReader.GetBits(24);
+			MaxBitrate = BitReader.GetBits(32);
+			AvgBitrate = BitReader.GetBits(32);
+			if (ConfigDescrSize > 13)
+			{
+				// Optional codec specific descriptor
+				if (BitReader.GetBits(8) != 5)
+				{
+					return false;
+				}
+				int32 CodecSize = BitReader.ReadMP4Length();
+				CSD.Reserve(CodecSize);
+				for (int32 i = 0; i < CodecSize; ++i)
+				{
+					CSD.Push(BitReader.GetBits(8));
+				}
+			}
+
+			// SL config (we do not need it, we require it to be there though as per the standard)
+			if (BitReader.GetBits(8) != 6)
+			{
+				return false;
+			}
+			int32 nSLSize = BitReader.ReadMP4Length();
+			if (nSLSize != 1)
+			{
+				return false;
+			}
+			if (BitReader.GetBits(8) != 2)
+			{
+				return false;
+			}
+
+			return true;
+		}
+
+
+
+
+
+
+
+
+
+
+
+
+
 		namespace AACUtils
 		{
 			int32 GetNumberOfChannelsFromChannelConfiguration(uint32 InChannelConfiguration)
@@ -105,6 +222,23 @@ namespace ElectraDecodersUtil
 			ExtAOT = 0;
 		}
 
+		FString FAACDecoderConfigurationRecord::GetFormatInfo() const
+		{
+			FString fi;
+			if (PSSignal > 0)
+			{
+				fi = TEXT("HE-AAC v2");
+			}
+			else if (SBRSignal > 0)
+			{
+				fi = TEXT("HE-AAC");
+			}
+			else
+			{
+				fi = TEXT("AAC");
+			}
+			return fi;
+		}
 
 		const TArray<uint8>& FAACDecoderConfigurationRecord::GetCodecSpecificData() const
 		{

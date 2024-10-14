@@ -84,7 +84,7 @@ bool ParseCodecH264(FMimeTypeVideoCodecInfo& OutInfo, const FString& InCodecForm
 					OutInfo.Profile = TempValue;
 					Temp = InCodecFormat.Mid(7, 2);
 					LexFromStringHex(TempValue, *Temp);
-					//ProfileConstraints = TempValue;
+					OutInfo.Constraints = TempValue;
 					Temp = InCodecFormat.Mid(9, 2);
 					LexFromStringHex(TempValue, *Temp);
 					OutInfo.Level = TempValue;
@@ -464,7 +464,6 @@ double GetVariantValueSafeDouble(const TMap<FString, FVariant>& InFromMap, const
 	}
 	return V;
 }
-
 
 TArray<uint8> GetVariantValueUInt8Array(const TMap<FString, FVariant>& InFromMap, const FString& InName)
 {

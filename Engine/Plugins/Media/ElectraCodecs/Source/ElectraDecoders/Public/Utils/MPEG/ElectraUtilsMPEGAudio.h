@@ -10,6 +10,63 @@ namespace ElectraDecodersUtil
 	namespace MPEG
 	{
 
+		class FESDescriptor
+		{
+		public:
+			ELECTRADECODERS_API bool Parse(const TConstArrayView<uint8>& InESDS);
+
+			inline const TArray<uint8>& GetCodecSpecificData() const
+			{ return CSD; }
+
+			inline uint32 GetBufferSize() const
+			{ return BufferSize; }
+
+			inline uint32 GetMaxBitrate() const
+			{ return MaxBitrate; }
+
+			inline uint32 GetAvgBitrate() const
+			{ return AvgBitrate; }
+
+			// See http://mp4ra.org/#/object_types
+			enum class FObjectTypeID
+			{
+				Unknown = 0,
+				Text_Stream = 8,
+				MPEG4_Video = 0x20,
+				H264 = 0x21,
+				H264_ParameterSets = 0x22,
+				H265 = 0x23,
+				MPEG4_Audio = 0x40,
+				MPEG1_Audio = 0x6b
+			};
+			enum class FStreamType
+			{
+				Unknown = 0,
+				VisualStream = 4,
+				AudioStream = 5
+			};
+
+			inline FObjectTypeID GetObjectTypeID() const
+			{ return ObjectTypeID; }
+
+			inline FStreamType GetStreamType() const
+			{ return StreamTypeID; }
+
+		private:
+			TArray<uint8> RawData;
+			TArray<uint8> CSD;
+			FObjectTypeID ObjectTypeID = FObjectTypeID::Unknown;
+			FStreamType StreamTypeID = FStreamType::Unknown;
+			uint32 BufferSize = 0;
+			uint32 MaxBitrate = 0;
+			uint32 AvgBitrate = 0;
+			uint16 ESID = 0;
+			uint16 DependsOnStreamESID = 0;
+			uint8 StreamPriority = 0;
+			bool bDependsOnStream = false;
+		};
+
+
 		class ELECTRADECODERS_API FAACDecoderConfigurationRecord
 		{
 		public:
@@ -19,27 +76,32 @@ namespace ElectraDecodersUtil
 			void Reset();
 			const TArray<uint8>& GetCodecSpecificData() const;
 
-			void SetRawData(const TArray<uint8>& InRawData)
-			{
-				RawData = InRawData;
-			}
-			const TArray<uint8>& GetRawData() const
-			{
-				return RawData;
-			}
+			inline bool Parse(const TConstArrayView<uint8>& InDCR)
+			{ return ParseFrom(InDCR.GetData(), InDCR.Num()); }
 
-			int32		SBRSignal;
-			int32		PSSignal;
-			uint32		ChannelConfiguration;
-			uint32		SamplingFrequencyIndex;
-			uint32		SamplingRate;
-			uint32		ExtSamplingFrequencyIndex;
-			uint32		ExtSamplingFrequency;
-			uint32		AOT;
-			uint32		ExtAOT;
+			inline void SetRawData(const TArray<uint8>& InRawData)
+			{ RawData = InRawData; }
+
+			inline const TArray<uint8>& GetRawData() const
+			{ return RawData; }
+
+			inline FString GetCodecSpecifierRFC6381() const
+			{ return FString::Printf(TEXT("mp4a.40.%u"), ExtAOT ? ExtAOT : AOT); }
+
+			FString GetFormatInfo() const;
+
+			int32 SBRSignal;
+			int32 PSSignal;
+			uint32 ChannelConfiguration;
+			uint32 SamplingFrequencyIndex;
+			uint32 SamplingRate;
+			uint32 ExtSamplingFrequencyIndex;
+			uint32 ExtSamplingFrequency;
+			uint32 AOT;
+			uint32 ExtAOT;
 		private:
-			TArray<uint8>	CodecSpecificData;
-			TArray<uint8>	RawData;
+			TArray<uint8> CodecSpecificData;
+			TArray<uint8> RawData;
 		};
 
 
