@@ -502,4 +502,11 @@ private:
 	FGameplayTagContainer CombinedTags;
 
 	TSharedPtr<UE::InstancedActors::FExemplarActorData> ExemplarActorData;
+
+	struct FSetReplicatedActorRequests
+	{
+		FInstancedActorsInstanceIndex InstanceIndex;
+		TWeakObjectPtr<AActor> Actor;
+	};
+	TArray<FSetReplicatedActorRequests> CachedSetReplicatedActorRequests;
 };

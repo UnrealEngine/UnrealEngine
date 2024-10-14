@@ -279,6 +279,8 @@ void UInstancedActorsData::Deinitialize()
 
 		ExemplarActorData.Reset();
 	}
+
+	CachedSetReplicatedActorRequests.Empty();
 }
 
 void UInstancedActorsData::CreateEntityTemplate(const AActor& ExemplarActor)
@@ -404,6 +406,17 @@ void UInstancedActorsData::SpawnEntities()
 			InstancedActorSubsystem->UpdateAndResetTickTime(SharedInstancedActorDataStruct);
 		}
 	}
+
+	// only once we spawned entities we can apply the "SetReplicatedActor" that came in before this InstancedActorData was ready to receive them.
+	for (const FSetReplicatedActorRequests& Request : CachedSetReplicatedActorRequests)
+	{
+		if (AActor* Actor = Request.Actor.Get())
+		{
+			SetReplicatedActor(Request.InstanceIndex, *Actor);
+		}
+	}
+	// we can afford to release the memory, since this array is only ever expected to be used at IAD's boot up
+	CachedSetReplicatedActorRequests.Empty();
 }
 
 void UInstancedActorsData::DespawnEntities()
@@ -1244,6 +1257,13 @@ void UInstancedActorsData::EjectInstanceActor(FInstancedActorsInstanceIndex Inst
 void UInstancedActorsData::SetReplicatedActor(FInstancedActorsInstanceIndex Instance, AActor& ReplicatedActor)
 {
 	checkf(!ReplicatedActor.HasAuthority(), TEXT("SetReplicatedActor must only be called on clients where we explictly connect actor to entities via UInstancedActorsComponent::OnRep_InstanceHandle"));
+
+	if (HasSpawnedEntities() == false)
+	{	
+		// we need to cache the request to apply it once we have spawned the entities
+		CachedSetReplicatedActorRequests.Emplace(Instance, &ReplicatedActor);
+		return;
+	}
 
 	if (!ensure(Entities.IsValidIndex(Instance.GetIndex())))
 	{
