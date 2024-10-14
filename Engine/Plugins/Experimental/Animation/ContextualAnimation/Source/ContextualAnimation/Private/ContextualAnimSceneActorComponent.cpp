@@ -136,36 +136,44 @@ void UContextualAnimSceneActorComponent::PlayAnimation_Internal(UAnimSequenceBas
 		// Cache AnimInstance so we don't have to look for it in the bindings in subsequent uses.
 		OwnerAnimInstance = AnimInstance;
 
-		//@TODO: Add support for dynamic montage
-		UAnimMontage* AnimMontage = Cast<UAnimMontage>(Animation);
-
-		// Keep track of this animation. Used as guarding mechanism in OnMonageBlendingOut to decide if is safe to leave the scene
-		AnimsPlayed.Add(AnimMontage);
-
-		AnimInstance->Montage_Play(AnimMontage, 1.f, EMontagePlayReturnType::MontageLength, StartTime);
-
-		AnimInstance->OnMontageBlendingOut.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnMontageBlendingOut);
-		AnimInstance->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnPlayMontageNotifyBegin);
-
-		if (bSyncPlaybackTime)
+		if (Animation)
 		{
-			if (FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveMontageInstance())
-			{
-				if (const FContextualAnimSceneBinding* SyncLeader = Bindings.GetSyncLeader())
-				{
-					if (SyncLeader->GetActor() != GetOwner())
-					{
-						FAnimMontageInstance* LeaderMontageInstance = SyncLeader->GetAnimMontageInstance();
-						if (LeaderMontageInstance && LeaderMontageInstance->Montage == Bindings.GetAnimTrackFromBinding(*SyncLeader).Animation && MontageInstance->GetMontageSyncLeader() == nullptr)
-						{
-							UE_LOG(LogContextualAnim, VeryVerbose, TEXT("%-21s \t\tUContextualAnimSceneActorComponent::PlayAnimation_Internal Syncing Animation. Actor: %s Anim: %s StartTime: %f bSyncPlaybackTime: %d"),
-								*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(Animation), StartTime, bSyncPlaybackTime);
+			//@TODO: Add support for dynamic montage
+			UAnimMontage* AnimMontage = Cast<UAnimMontage>(Animation);
 
-							MontageInstance->MontageSync_Follow(LeaderMontageInstance);
+			// Keep track of this animation. Used as guarding mechanism in OnMonageBlendingOut to decide if is safe to leave the scene
+			AnimsPlayed.Add(AnimMontage);
+
+			AnimInstance->Montage_Play(AnimMontage, 1.f, EMontagePlayReturnType::MontageLength, StartTime);
+
+			AnimInstance->OnMontageBlendingOut.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnMontageBlendingOut);
+			AnimInstance->OnPlayMontageNotifyBegin.AddUniqueDynamic(this, &UContextualAnimSceneActorComponent::OnPlayMontageNotifyBegin);
+
+			if (bSyncPlaybackTime)
+			{
+				if (FAnimMontageInstance* MontageInstance = AnimInstance->GetActiveMontageInstance())
+				{
+					if (const FContextualAnimSceneBinding* SyncLeader = Bindings.GetSyncLeader())
+					{
+						if (SyncLeader->GetActor() != GetOwner())
+						{
+							FAnimMontageInstance* LeaderMontageInstance = SyncLeader->GetAnimMontageInstance();
+							if (LeaderMontageInstance && LeaderMontageInstance->Montage == Bindings.GetAnimTrackFromBinding(*SyncLeader).Animation && MontageInstance->GetMontageSyncLeader() == nullptr)
+							{
+								UE_LOG(LogContextualAnim, VeryVerbose, TEXT("%-21s \t\tUContextualAnimSceneActorComponent::PlayAnimation_Internal Syncing Animation. Actor: %s Anim: %s StartTime: %f bSyncPlaybackTime: %d"),
+									*UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()), *GetNameSafe(GetOwner()), *GetNameSafe(Animation), StartTime, bSyncPlaybackTime);
+
+								MontageInstance->MontageSync_Follow(LeaderMontageInstance);
+							}
 						}
 					}
 				}
 			}
+		}
+		// if there is no animation for this actor we have to make sure we stop any currently playing animation.
+		else
+		{
+			AnimInstance->StopAllMontages(0.f);
 		}
 	}
 
