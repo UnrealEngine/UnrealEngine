@@ -144,8 +144,8 @@ struct FParse
 	}
 
 	/** Parses a hexadecimal string value. */
-	static CORE_API uint32 HexNumber(const TCHAR* HexString);
-	static CORE_API uint64 HexNumber64(const TCHAR* HexString);
+	static CORE_API uint32 HexNumber(FStringView HexString);
+	static CORE_API uint64 HexNumber64(FStringView HexString);
 
 	/** Parses the scheme name from a URI */
 	static CORE_API bool SchemeNameFromURI(const TCHAR* InURI, FString& OutSchemeName);

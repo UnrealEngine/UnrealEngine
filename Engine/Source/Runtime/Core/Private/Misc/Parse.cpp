@@ -1310,27 +1310,27 @@ bool FParse::LineExtended(const TCHAR** Stream, FStringBuilderBase& Result, int3
 	return ParseLineExtended(Stream, Result, LinesConsumed, bExact);
 }
 
-uint32 FParse::HexNumber(const TCHAR* HexString)
+uint32 FParse::HexNumber(FStringView HexString)
 {
 	uint32 Ret = 0;
 
-	while (*HexString)
+	for (const TCHAR HexChar : HexString)
 	{
 		Ret *= 16;
-		Ret += FParse::HexDigit(*HexString++);
+		Ret += FParse::HexDigit(HexChar);
 	}
 
 	return Ret;
 }
 
-uint64 FParse::HexNumber64(const TCHAR* HexString)
+uint64 FParse::HexNumber64(FStringView HexString)
 {
 	uint64 Ret = 0;
 
-	while (*HexString)
+	for (const TCHAR HexChar : HexString)
 	{
 		Ret *= 16;
-		Ret += FParse::HexDigit(*HexString++);
+		Ret += FParse::HexDigit(HexChar);
 	}
 
 	return Ret;
