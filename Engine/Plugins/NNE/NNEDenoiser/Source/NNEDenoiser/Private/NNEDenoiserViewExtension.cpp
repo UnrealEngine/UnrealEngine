@@ -366,9 +366,6 @@ void FViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 	bPathTracingEnabled = IsPathTracingEnabled(InViewFamily);
 	bDenoiserEnabled = CVarNNEDenoiser.GetValueOnGameThread();
 
-	UE_LOG(LogNNEDenoiser, Log, TEXT("bPathTracingEnabled %d"), bPathTracingEnabled);
-	UE_LOG(LogNNEDenoiser, Log, TEXT("bDenoiserEnabled %d"), bDenoiserEnabled);
-
 	if (!bPathTracingEnabled || !bDenoiserEnabled)
 	{
 		return;
