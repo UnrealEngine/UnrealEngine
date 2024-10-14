@@ -11,6 +11,7 @@
 #include "LMThreading.h"
 #include "Editor/SwarmInterface/Public/SwarmDefines.h"
 #include "Editor/SwarmInterface/Public/SwarmInterface.h"
+#include "Misc/StringBuilder.h"
 #include "Templates/IsValidVariadicFunctionArg.h"
 #include "Templates/IsArrayOrRefOfTypeByPredicate.h"
 #include "Traits/IsCharEncodingCompatibleWith.h"
@@ -234,14 +235,11 @@ public:
 	template <typename FmtType, typename... Types>
 	void SendTextMessage(const FmtType& Fmt, Types... Args)
 	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array.");
-		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FString::Printf");
-
-		SendTextMessageImpl((const TCHAR*)Fmt, Args...);
+		SendTextMessageImpl(TStringBuilder<1024>().Appendf(Fmt, Args...).ToString());
 	}
 
 private:
-	void VARARGS SendTextMessageImpl(const TCHAR* Fmt, ...);
+	void SendTextMessageImpl(const TCHAR* Buffer);
 public:
 
 	/**

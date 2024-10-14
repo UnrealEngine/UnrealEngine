@@ -275,31 +275,15 @@ void FLightmassSwarm::SendAlertMessage(	NSwarm::TAlertLevel AlertLevel,
 
 
 /**
- * Sends text information to Swarm, using printf-like parameters.
+ * Sends text information to Swarm.
  */
-void FLightmassSwarm::SendTextMessageImpl(const TCHAR* Fmt, ...)
+void FLightmassSwarm::SendTextMessageImpl(const TCHAR* Buffer)
 {
-	int32		BufferSize	= 1024;
-	TCHAR*	Buffer		= NULL;
-	int32		Result		= -1;
-
-	// do the usual VARARGS shenanigans
-	while(Result == -1)
-	{
-		FMemory::Free(Buffer);
-		Buffer = (TCHAR*) FMemory::Malloc( BufferSize * sizeof(TCHAR) );
-		GET_TYPED_VARARGS_RESULT( TCHAR, Buffer, BufferSize, BufferSize-1, Fmt, Fmt, Result );
-		BufferSize *= 2;
-	};
-	Buffer[Result] = 0;
-
 	// Log it locally.
 	GLog->Log( Buffer );
 
 	// Send to Swarm.
 	SendMessage( NSwarm::FInfoMessage( Buffer ) );
-
-	FMemory::Free(Buffer);
 }
 
 /**
