@@ -6,10 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System;
 using UnrealBuildBase;
-using IdentityModel.OidcClient;
 using System.Linq;
-using System.Drawing;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace ReportItemizedExecutableCode.Automation
 {

@@ -5,8 +5,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
-using System.Text.RegularExpressions;
-using System.Drawing;
 using EpicGames.Core;
 using Gauntlet.Utils;
 

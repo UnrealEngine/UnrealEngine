@@ -5,11 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using AutomationTool;
 using UnrealBuildTool;
-using System.Threading;
-using System.Text.RegularExpressions;
-using System.Drawing;
 using System.Linq;
-using System.Reflection;
 using EpicGames.Core;
 
 namespace Gauntlet
