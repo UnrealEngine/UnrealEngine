@@ -220,6 +220,8 @@ UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const wchar_t* (const wchar_t*, wc
 UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(wchar_t* (wchar_t*, wchar_t), wcschr);
 UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(wchar_t* (wchar_t*, const wchar_t*), wcsstr);
 UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const wchar_t*(const wchar_t*, const wchar_t*), wcsstr);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(wchar_t*(wchar_t*, wchar_t), wcsrchr);
+UE_AUTORTFM_REGISTER_SELF_OVERLOADED_FUNCTION(const wchar_t*(const wchar_t*, wchar_t), wcsrchr);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(wcscmp);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(wcslen);
 
@@ -656,6 +658,8 @@ UE_AUTORTFM_REGISTER_SELF_FUNCTION(GetCurrentThreadId);
 
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(TlsGetValue);
 UE_AUTORTFM_REGISTER_SELF_FUNCTION(GetLocalTime);
+
+UE_AUTORTFM_REGISTER_SELF_FUNCTION(GetFileAttributesW);
 
 BOOL RTFM_TlsSetValue(DWORD dwTlsIndex, LPVOID lpTlsValue)
 {
