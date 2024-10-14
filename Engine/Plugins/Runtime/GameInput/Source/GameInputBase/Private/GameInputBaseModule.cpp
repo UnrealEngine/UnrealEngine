@@ -65,7 +65,7 @@ void FGameInputBaseModule::StartupModule()
 	}
 
 	// Unattended app can't receive any user input, so there is no need to try and create the GameInput interface.
-	if (FApp::IsUnattended())
+	if (FApp::IsUnattended() && !FApp::AllowUnattendedInput())
 	{
 		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because it is unattended (FApp::IsUnattended is true) and thus cannot recieve user input. GameInput will not be initalized."));
 		return;

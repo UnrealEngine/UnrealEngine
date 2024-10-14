@@ -475,6 +475,16 @@ public:
 	static CORE_API bool IsUnattended();
 
 	/**
+	 * Checks whether this application allows unattended input.
+	 *
+	 * Unattended applications usually are unable to receive user input.
+	 * This method can be used to determine whether to allow input modules to initialize when unattended.
+	 *
+	 * @return true if the application allows unattended input, false otherwise.
+	 */
+	static CORE_API bool AllowUnattendedInput();
+
+	/**
 	 * Checks whether the application should run multi-threaded for performance critical features.
 	 *
 	 * This method is used for performance based threads (like rendering, task graph).

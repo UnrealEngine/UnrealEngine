@@ -280,6 +280,14 @@ bool FApp::IsUnattended()
 	return bIsUnattended || GIsAutomationTesting;
 }
 
+bool FApp::AllowUnattendedInput()
+{
+	// FCommandLine::Get() will assert that the command line has been set.
+	// This function may not be used before FCommandLine::Set() is called.
+	static bool bUnattendedInput = FParse::Param(FCommandLine::Get(), TEXT("UnattendedInput"));
+	return bUnattendedInput;
+}
+
 bool FApp::ShouldUseThreadingForPerformance()
 {
 	static bool OnlyOneThread = 
