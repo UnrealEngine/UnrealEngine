@@ -845,14 +845,13 @@ void FRealtimeGPUProfiler::Cleanup()
 
 	RenderQueryPool.SafeRelease();
 	
-	TRACE_GPUPROFILER_DEINITIALIZE();
+#if GPUPROFILERTRACE_ENABLED
+	FGpuProfilerTrace::Deinitialize();
+#endif
 }
 
 #if UE_TRACE_ENABLED
-namespace GpuProfilerTrace
-{
-	UE_TRACE_CHANNEL_EXTERN(GpuChannel, RHI_API)
-}
+UE_TRACE_CHANNEL_EXTERN(GpuChannel, RHI_API)
 #endif
 
 static std::atomic<bool> GAreGPUStatsEnabled{ false };
@@ -873,7 +872,7 @@ void LatchAreGPUStatsEnabled()
 
 #if GPUPROFILERTRACE_ENABLED
 		// Force GPU profiler on if Unreal Insights is running
-		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(GpuProfilerTrace::GpuChannel))
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(GpuChannel))
 		{
 			return true;
 		}

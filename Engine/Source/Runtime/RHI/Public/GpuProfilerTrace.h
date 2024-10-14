@@ -7,7 +7,9 @@
 
 #if !defined(GPUPROFILERTRACE_ENABLED)
 #if UE_TRACE_ENABLED && !UE_BUILD_SHIPPING
-#define GPUPROFILERTRACE_ENABLED 1
+// The trace implementation for the old GPU Profiler (FGpuProfilerTrace API) is deprecated in UE 5.6.
+// The new GPU Profiler has a different trace implementation (see UE_TRACE_GPU_PROFILER_ENABLED and FGPUProfilerSink_Trace).
+#define GPUPROFILERTRACE_ENABLED !RHI_NEW_GPU_PROFILER
 #else
 #define GPUPROFILERTRACE_ENABLED 0
 #endif
@@ -47,47 +49,14 @@ struct FGpuProfilerTrace
 
 #undef GPU_TRACE_ARG
 
-#define TRACE_GPUPROFILER_DEFINE_EVENT_TYPE(Name) \
-	FGpuProfilerTrace::FEventType PREPROCESSOR_JOIN(__GGpuProfilerEventType, Name)(TEXT(#Name));
+#endif // GPUPROFILERTRACE_ENABLED
 
-#define TRACE_GPUPROFILER_DECLARE_EVENT_TYPE_EXTERN(Name) \
-	extern FGpuProfilerTrace::FEventType PREPROCESSOR_JOIN(__GGpuProfilerEventType, Name);
-
-#define TRACE_GPUPROFILER_EVENT_TYPE(Name) \
-	&PREPROCESSOR_JOIN(__GGpuProfilerEventType, Name)
-
-#define TRACE_GPUPROFILER_BEGIN_FRAME() \
-	FGpuProfilerTrace::BeginFrame();
-
-#define TRACE_GPUPROFILER_BEGIN_EVENT(EventType, FrameNumber, TimestampMicroseconds) \
-	FGpuProfilerTrace::BeginEvent(EventType, FrameNumber, TimestampMicroseconds);
-
-#define TRACE_GPUPROFILER_END_EVENT(TimestampMicroseconds) \
-	FGpuProfilerTrace::EndEvent(TimestampMicroseconds);
-
-#define TRACE_GPUPROFILER_END_FRAME() \
-	FGpuProfilerTrace::EndFrame();
-
-#define TRACE_GPUPROFILER_DEINITIALIZE() \
-	FGpuProfilerTrace::Deinitialize();
-
-#else
-
-struct FGpuProfilerTrace
-{
-	struct FEventType
-	{
-		FEventType(const TCHAR* Name) {};
-	};
-};
-
-#define TRACE_GPUPROFILER_DEFINE_EVENT_TYPE(...)
-#define TRACE_GPUPROFILER_DECLARE_EVENT_TYPE_EXTERN(...)
-#define TRACE_GPUPROFILER_EVENT_TYPE(...) nullptr
-#define TRACE_GPUPROFILER_BEGIN_FRAME(...)
-#define TRACE_GPUPROFILER_BEGIN_EVENT(...)
-#define TRACE_GPUPROFILER_END_EVENT(...)
-#define TRACE_GPUPROFILER_END_FRAME(...)
-#define TRACE_GPUPROFILER_DEINITIALIZE(...)
-
-#endif
+// Deprecated macros
+#define TRACE_GPUPROFILER_DEFINE_EVENT_TYPE(...)         UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_DEFINE_EVENT_TYPE has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")
+#define TRACE_GPUPROFILER_DECLARE_EVENT_TYPE_EXTERN(...) UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_DECLARE_EVENT_TYPE_EXTERN has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")
+#define TRACE_GPUPROFILER_EVENT_TYPE(...)                UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_EVENT_TYPE has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.") nullptr
+#define TRACE_GPUPROFILER_BEGIN_FRAME(...)               UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_BEGIN_FRAME has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")
+#define TRACE_GPUPROFILER_BEGIN_EVENT(...)               UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_BEGIN_EVENT has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")
+#define TRACE_GPUPROFILER_END_EVENT(...)                 UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_END_EVENT has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")
+#define TRACE_GPUPROFILER_END_FRAME(...)                 UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_END_FRAME has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")
+#define TRACE_GPUPROFILER_DEINITIALIZE(...)              UE_DEPRECATED_MACRO(5.6, "TRACE_GPUPROFILER_DEINITIALIZE has been deprecated and it is non functional. Use standard RHI breadcrumb events instead.")

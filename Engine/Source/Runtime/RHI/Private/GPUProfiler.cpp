@@ -1278,12 +1278,14 @@ namespace UE::RHI::GPUProfiler
 						FFrameState& FrameState = Frames.FindOrAdd(FrameBoundary.FrameNumber);
 						FrameState.Emplace(Queue, MoveTemp(QueueState.Timestamps));
 
+					#if WITH_RHI_BREADCRUMBS
 						// Reinsert timestamp streams for the current active stats on 
 						// this queue, since these got moved into the frame state.
 						for (auto& [Stat, RefCount] : QueueState.ActiveStats)
 						{
 							QueueState.Timestamps.Stats.FindOrAdd(Stat);
 						}
+					#endif
 
 						if (FrameState.Num() == QueueStates.Num())
 						{
