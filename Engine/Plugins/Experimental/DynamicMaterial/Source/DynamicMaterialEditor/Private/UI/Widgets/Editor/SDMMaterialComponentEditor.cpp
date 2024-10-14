@@ -113,12 +113,4 @@ TArray<FDMPropertyHandle> SDMMaterialComponentEditor::GetPropertyRows()
 	return PropertyRows;
 }
 
-void SDMMaterialComponentEditor::OnUndo()
-{
-	if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
-	{
-		EditorWidget->EditComponent(GetComponent(), /* Force refresh */ true);
-	}
-}
-
 #undef LOCTEXT_NAMESPACE

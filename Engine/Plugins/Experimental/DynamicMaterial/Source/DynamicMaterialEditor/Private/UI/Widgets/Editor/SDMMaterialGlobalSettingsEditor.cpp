@@ -39,11 +39,3 @@ TArray<FDMPropertyHandle> SDMMaterialGlobalSettingsEditor::GetPropertyRows()
 
 	return PropertyRows;
 }
-
-void SDMMaterialGlobalSettingsEditor::OnUndo()
-{
-	if (TSharedPtr<SDMMaterialEditor> EditorWidget = GetEditorWidget())
-	{
-		EditorWidget->EditGlobalSettings(/* Force refresh */ true);
-	}
-}

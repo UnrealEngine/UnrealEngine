@@ -19,13 +19,6 @@ public:
 
 	void Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialDesigner>& InDesignerWidget);
 
-	//~ Begin SDMMaterialEditor
-	virtual void EditSlot(UDMMaterialSlot* InSlot, bool bInForceRefresh = false) override;
-	virtual void EditComponent(UDMMaterialComponent* InComponent, bool bInForceRefresh = false) override;
-	virtual void EditGlobalSettings(bool bInForceRefresh = false) override;
-	virtual void EditProperties(bool bInForceRefresh = false) override;
-	//~ End SDMMaterialEditor
-
 protected:
 	TDMWidgetSlot<SWidget> LeftSlot;
 	TDMWidgetSlot<SWidget> RightSlot;
@@ -44,5 +37,9 @@ protected:
 	virtual void ValidateSlots_Main() override;
 	virtual void ClearSlots_Main() override;
 	virtual TSharedRef<SWidget> CreateSlot_Main() override;
+	virtual void EditSlot_Impl(UDMMaterialSlot* InSlot) override;
+	virtual void EditComponent_Impl(UDMMaterialComponent* InComponent) override;
+	virtual void EditGlobalSettings_Impl() override;
+	virtual void EditProperties_Impl() override;
 	//~ End SDMMaterialEditor
 };

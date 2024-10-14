@@ -9,7 +9,9 @@
 #include "Delegates/DelegateCombinations.h"
 #include "DMObjectMaterialProperty.h"
 #include "Misc/Optional.h"
+#include "UI/Utils/DMEditorSelectionContext.h"
 #include "UI/Utils/DMWidgetSlot.h"
+#include "UObject/StrongObjectPtr.h"
 
 class FDMKeyTracker;
 class FDMPreviewMaterialManager;
@@ -23,17 +25,24 @@ class SDMMaterialPreview;
 class SDMMaterialProperties;
 class SDMMaterialPropertySelector;
 class SDMMaterialSlotEditor;
+class SDMMaterialSlotLayerEffectView;
+class SDMMaterialSlotLayerItem;
+class SDMMaterialSlotLayerView;
 class SDMStatusBar;
 class SDMToolBar;
 class SDockTab;
 class SSplitter;
 class UDMMaterialComponent;
+class UDMMaterialEffect;
+class UDMMaterialLayerObject;
 class UDMMaterialSlot;
+class UDMMaterialStage;
 class UDMTextureSet;
 class UDynamicMaterialModelBase;
 class UDynamicMaterialModelEditorOnlyData;
 enum class EDMMaterialPropertyType : uint8;
 enum class EDMUpdateType : uint8;
+struct FDMMaterialLayerReference;
 struct InPropertyChangedEvent;
 
 namespace UE::DynamicMaterialEditor::Private
@@ -41,26 +50,6 @@ namespace UE::DynamicMaterialEditor::Private
 	inline const TCHAR* EditorDarkBackground = TEXT("Brushes.Title");
 	inline const TCHAR* EditorLightBackground = TEXT("Brushes.Header");
 }
-
-enum class EDMMaterialEditorMode : uint8
-{
-	GlobalSettings,
-	Properties,
-	EditSlot,
-	MaterialPreview
-};
-
-struct FDMMaterialEditorPage
-{
-	static FDMMaterialEditorPage Preview;
-	static FDMMaterialEditorPage GlobalSettings;
-	static FDMMaterialEditorPage Properties;
-
-	EDMMaterialEditorMode EditMode;
-	EDMMaterialPropertyType MaterialProperty;
-
-	bool operator==(const FDMMaterialEditorPage& InOther) const;
-};
 
 class SDMMaterialEditor : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 {
@@ -107,20 +96,26 @@ public:
 
 	TSharedPtr<SDMMaterialComponentEditor> GetComponentEditorWidget() const;
 
-	UDMMaterialSlot* GetSlotToEdit() const;
+	UDMMaterialSlot* SlotSelectedSlot() const;
 
-	UDMMaterialComponent* GetComponentToEdit() const;
+	UDMMaterialComponent* GetSelectedComponent() const;
 
 	/** Actions */
 	void SelectProperty(EDMMaterialPropertyType InProperty, bool bInForceRefresh = false);
 
-	virtual void EditSlot(UDMMaterialSlot* InSlot, bool bInForceRefresh = false);
+	void EditSlot(UDMMaterialSlot* InSlot, bool bInForceRefresh = false);
 
-	virtual void EditComponent(UDMMaterialComponent* InComponent, bool bInForceRefresh = false);
+	void EditComponent(UDMMaterialComponent* InComponent, bool bInForceRefresh = false);
 
-	virtual void EditGlobalSettings(bool bInForceRefresh = false);
+	void EditGlobalSettings(bool bInForceRefresh = false);
 
-	virtual void EditProperties(bool bInForceRefresh = false);
+	void EditProperties(bool bInForceRefresh = false);
+
+	void OnLayerSelected(const TSharedRef<SDMMaterialSlotLayerView>& InSlotView, const TSharedPtr<FDMMaterialLayerReference>& InLayerView);
+
+	void OnStageSelected(const TSharedRef<SDMMaterialSlotLayerItem>& InLayerItem, UDMMaterialStage* InStage);
+
+	void OnEffectSelected(const TSharedRef<SDMMaterialSlotLayerEffectView>& InEffectView, UDMMaterialEffect* InEffect);
 
 	void OpenMaterialPreviewTab();
 
@@ -185,14 +180,7 @@ protected:
 	TSharedPtr<IToolTip> MaterialPreviewToolTip;
 	TDMWidgetSlot<SWidget> MaterialPreviewToolTipSlot;
 
-	EDMMaterialEditorMode EditMode;
-	EDMMaterialPropertyType SelectedMaterialProperty;
-	TWeakObjectPtr<UDMMaterialSlot> SlotToEdit;
-	TWeakObjectPtr<UDMMaterialComponent> ComponentToEdit;
-
-	TArray<FDMMaterialEditorPage> PageHistory;
-	int32 PageHistoryActive;
-	int32 PageHistoryCount;
+	FDMEditorSelectionContext SelectionContext;
 
 	FOnEditedSlotChanged OnEditedSlotChanged;
 	FOnEditedComponentChanged OnEditedComponentChanged;
@@ -250,6 +238,8 @@ protected:
 	/** Events */
 	void OnUndo();
 
+	void ApplySelectionContext();
+
 	/** The material preview window is not cleaned up properly on uobject shutdown, so do it here. */
 	void OnEnginePreExit();
 
@@ -272,4 +262,15 @@ protected:
 	bool NavigateBack_CanExecute();
 
 	bool CheckOpacityInput(const FKeyEvent& InKeyEvent);
+
+	/** Actions */
+	void SelectProperty_Impl(EDMMaterialPropertyType InProperty);
+
+	virtual void EditSlot_Impl(UDMMaterialSlot* InSlot);
+
+	virtual void EditComponent_Impl(UDMMaterialComponent* InComponent);
+
+	virtual void EditGlobalSettings_Impl();
+
+	virtual void EditProperties_Impl();
 };

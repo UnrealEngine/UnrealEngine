@@ -2,6 +2,7 @@
 
 #include "UI/Widgets/SDMMaterialEditor.h"
 
+#include "Components/DMMaterialEffect.h"
 #include "Components/DMMaterialLayer.h"
 #include "Components/DMMaterialProperty.h"
 #include "Components/DMMaterialSlot.h"
@@ -10,6 +11,7 @@
 #include "DynamicMaterialEditorCommands.h"
 #include "DynamicMaterialEditorSettings.h"
 #include "DynamicMaterialModule.h"
+#include "Editor/SlotEditor/SDMMaterialSlotLayerView.h"
 #include "Engine/Texture.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
@@ -22,6 +24,7 @@
 #include "Model/DynamicMaterialModelDynamic.h"
 #include "Model/DynamicMaterialModelEditorOnlyData.h"
 #include "Styling/SlateIconFinder.h"
+#include "UI/Utils/DMEditorSelectionContext.h"
 #include "UI/Utils/DMPreviewMaterialManager.h"
 #include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
 #include "UI/Widgets/Editor/SDMMaterialGlobalSettingsEditor.h"
@@ -106,15 +109,6 @@ private:
 	bool bKeyDown;
 };
 
-FDMMaterialEditorPage FDMMaterialEditorPage::Preview = {EDMMaterialEditorMode::MaterialPreview, EDMMaterialPropertyType::None};
-FDMMaterialEditorPage FDMMaterialEditorPage::GlobalSettings = {EDMMaterialEditorMode::GlobalSettings, EDMMaterialPropertyType::None};
-FDMMaterialEditorPage FDMMaterialEditorPage::Properties = {EDMMaterialEditorMode::Properties, EDMMaterialPropertyType::None};
-
-bool FDMMaterialEditorPage::operator==(const FDMMaterialEditorPage& InOther) const
-{
-	return EditMode == InOther.EditMode && MaterialProperty == InOther.MaterialProperty;
-}
-
 void SDMMaterialEditor::PrivateRegisterAttributes(FSlateAttributeDescriptor::FInitializer&)
 {
 }
@@ -123,13 +117,7 @@ SDMMaterialEditor::SDMMaterialEditor()
 	: SplitterSlot(nullptr)
 	, CommandList(MakeShared<FUICommandList>())
 	, PreviewMaterialManager(MakeShared<FDMPreviewMaterialManager>())
-	, EditMode(EDMMaterialEditorMode::GlobalSettings)
-	, PageHistoryActive(0)
-	, PageHistoryCount(1)
 {
-	// Some small number to get us going
-	PageHistory.Reserve(20);
-	PageHistory.Add(FDMMaterialEditorPage::GlobalSettings);
 }
 
 SDMMaterialEditor::~SDMMaterialEditor()
@@ -164,8 +152,15 @@ SDMMaterialEditor::~SDMMaterialEditor()
 void SDMMaterialEditor::Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialDesigner>& InDesignerWidget)
 {
 	DesignerWidgetWeak = InDesignerWidget;
-	EditMode = EDMMaterialEditorMode::GlobalSettings;
-	SelectedMaterialProperty = EDMMaterialPropertyType::None;
+	
+	SelectionContext.EditorMode = EDMMaterialEditorMode::GlobalSettings;
+	SelectionContext.Property = EDMMaterialPropertyType::None;
+
+	SelectionContext.PageHistory.Add(FDMMaterialEditorPage::GlobalSettings);
+	SelectionContext.PageHistoryCount = 1;
+
+	// Some small number to get us going
+	SelectionContext.PageHistory.Reserve(20);
 
 	SetCanTick(false);
 
@@ -274,7 +269,7 @@ AActor* SDMMaterialEditor::GetMaterialActor() const
 
 EDMMaterialEditorMode SDMMaterialEditor::GetEditMode() const
 {
-	return EditMode;
+	return SelectionContext.EditorMode;
 }
 
 void SDMMaterialEditor::SetMaterialActor(AActor* InActor)
@@ -299,48 +294,46 @@ TSharedPtr<SDMMaterialComponentEditor> SDMMaterialEditor::GetComponentEditorWidg
 	return &ComponentEditorSlot;
 }
 
-UDMMaterialSlot* SDMMaterialEditor::GetSlotToEdit() const
+UDMMaterialSlot* SDMMaterialEditor::SlotSelectedSlot() const
 {
-	return SlotToEdit.Get();
+	return SelectionContext.Slot.Get();
 }
 
-UDMMaterialComponent* SDMMaterialEditor::GetComponentToEdit() const
+UDMMaterialComponent* SDMMaterialEditor::GetSelectedComponent() const
 {
-	return ComponentToEdit.Get();
+	return SelectionContext.Component.Get();
 }
 
 EDMMaterialPropertyType SDMMaterialEditor::GetSelectedPropertyType() const
 {
-	return SelectedMaterialProperty;
+	return SelectionContext.Property;
 }
 
 void SDMMaterialEditor::SelectProperty(EDMMaterialPropertyType InProperty, bool bInForceRefresh)
 {
-	if (EditMode == EDMMaterialEditorMode::EditSlot && SelectedMaterialProperty == InProperty && !bInForceRefresh)
+	if (SelectionContext.EditorMode == EDMMaterialEditorMode::EditSlot && SelectionContext.Property == InProperty && !bInForceRefresh)
 	{
 		return;
 	}
 
-	EditMode = EDMMaterialEditorMode::EditSlot;
-	SelectedMaterialProperty = InProperty;
+	SelectionContext.bModeChanged = bInForceRefresh || (SelectionContext.EditorMode != EDMMaterialEditorMode::EditSlot);
 
-	UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(MaterialModelBaseWeak);
-
-	if (!EditorOnlyData)
-	{
-		return;
-	}
-
-	UDMMaterialSlot* Slot = EditorOnlyData->GetSlotForMaterialProperty(InProperty);
-
-	if (!Slot)
-	{
-		return;
-	}
-
-	EditSlot(Slot);
+	SelectProperty_Impl(InProperty);
 
 	PageHistoryAdd({EDMMaterialEditorMode::EditSlot, InProperty});
+
+	if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(MaterialModelBaseWeak))
+	{
+		UDMMaterialSlot* CurrentSlot = SelectionContext.Slot.Get();
+
+		if (!CurrentSlot || !EditorOnlyData->GetMaterialPropertiesForSlot(CurrentSlot).Contains(InProperty))
+		{
+			if (UDMMaterialSlot* PropertySlot = EditorOnlyData->GetSlotForMaterialProperty(InProperty))
+			{
+				EditSlot(PropertySlot);
+			}
+		}
+	}
 }
 
 const TSharedRef<FUICommandList>& SDMMaterialEditor::GetCommandList() const
@@ -360,24 +353,30 @@ void SDMMaterialEditor::EditSlot(UDMMaterialSlot* InSlot, bool bInForceRefresh)
 		return;
 	}
 
-	SlotEditorSlot.Invalidate();
-	SplitterSlot = nullptr;
-	SlotToEdit = InSlot;
+	SelectionContext.bModeChanged = bInForceRefresh || (SelectionContext.EditorMode != EDMMaterialEditorMode::EditSlot);
 
-	ComponentEditorSlot.Invalidate();
-	ComponentToEdit.Reset();
+	EditSlot_Impl(InSlot);
 
-	EditMode = EDMMaterialEditorMode::EditSlot;
+	SelectionContext.Component.Reset();
 
-	if (InSlot)
+	if (!InSlot)
 	{
-		for (const TObjectPtr<UDMMaterialLayerObject>& Layer : InSlot->GetLayers())
+		return;
+	}
+
+	UDMMaterialLayerObject* SelectedLayer = SelectionContext.Layer.Get();
+
+	if (SelectedLayer && SelectedLayer->GetSlot() == InSlot)
+	{
+		return;
+	}
+
+	for (const TObjectPtr<UDMMaterialLayerObject>& Layer : InSlot->GetLayers())
+	{
+		if (UDMMaterialStage* Stage = Layer->GetFirstValidStage(EDMMaterialLayerStage::All))
 		{
-			if (UDMMaterialStage* Stage = Layer->GetFirstValidStage(EDMMaterialLayerStage::All))
-			{
-				ComponentToEdit = Stage;
-				break;
-			}
+			EditComponent(Stage);
+			break;
 		}
 	}
 }
@@ -389,64 +388,51 @@ void SDMMaterialEditor::EditComponent(UDMMaterialComponent* InComponent, bool bI
 		return;
 	}
 
-	if (EditMode != EDMMaterialEditorMode::EditSlot)
-	{
-		SlotEditorSlot.Invalidate();
-		SplitterSlot = nullptr;
-		GlobalSettingsEditorSlot.Invalidate();
-		MaterialPropertiesSlot.Invalidate();
-	}
-
-	EditMode = EDMMaterialEditorMode::EditSlot;
-
-	ComponentEditorSlot.Invalidate();
-	ComponentToEdit = InComponent;
+	EditComponent_Impl(InComponent);
 }
 
 void SDMMaterialEditor::EditGlobalSettings(bool bInForceRefresh)
 {
-	if (EditMode == EDMMaterialEditorMode::GlobalSettings && !bInForceRefresh)
+	if (SelectionContext.EditorMode == EDMMaterialEditorMode::GlobalSettings && !bInForceRefresh)
 	{
 		return;
 	}
 
-	if (EditMode != EDMMaterialEditorMode::GlobalSettings)
-	{
-		SlotEditorSlot.Invalidate();
-		SplitterSlot = nullptr;
-		ComponentEditorSlot.Invalidate();
-		MaterialPropertiesSlot.Invalidate();
-	}
-
-	EditMode = EDMMaterialEditorMode::GlobalSettings;
-	SelectedMaterialProperty = EDMMaterialPropertyType::None;
-
-	GlobalSettingsEditorSlot.Invalidate();
+	SelectionContext.bModeChanged = bInForceRefresh || (SelectionContext.EditorMode != EDMMaterialEditorMode::GlobalSettings);
 
 	PageHistoryAdd(FDMMaterialEditorPage::GlobalSettings);
+
+	EditGlobalSettings_Impl();
 }
 
 void SDMMaterialEditor::EditProperties(bool bInForceRefresh)
 {
-	if (EditMode == EDMMaterialEditorMode::Properties && !bInForceRefresh)
+	if (SelectionContext.EditorMode == EDMMaterialEditorMode::Properties && !bInForceRefresh)
 	{
 		return;
 	}
 
-	if (EditMode != EDMMaterialEditorMode::Properties)
-	{
-		SlotEditorSlot.Invalidate();
-		SplitterSlot = nullptr;
-		ComponentEditorSlot.Invalidate();
-		GlobalSettingsEditorSlot.Invalidate();
-	}
-
-	EditMode = EDMMaterialEditorMode::Properties;
-	SelectedMaterialProperty = EDMMaterialPropertyType::None;
-
-	MaterialPropertiesSlot.Invalidate();
+	SelectionContext.bModeChanged = bInForceRefresh || (SelectionContext.EditorMode != EDMMaterialEditorMode::Properties);
 
 	PageHistoryAdd(FDMMaterialEditorPage::Properties);
+
+	EditProperties_Impl();
+}
+
+void SDMMaterialEditor::OnLayerSelected(const TSharedRef<SDMMaterialSlotLayerView>& InSlotView, 
+	const TSharedPtr<FDMMaterialLayerReference>& InLayerView)
+{
+	SelectionContext.Layer = InLayerView.IsValid() ? InLayerView->GetLayer() : nullptr;
+}
+
+void SDMMaterialEditor::OnStageSelected(const TSharedRef<SDMMaterialSlotLayerItem>& InLayerItem, UDMMaterialStage* InStage)
+{
+	EditComponent(InStage);
+}
+
+void SDMMaterialEditor::OnEffectSelected(const TSharedRef<SDMMaterialSlotLayerEffectView>& InEffectView, UDMMaterialEffect* InEffect)
+{
+	EditComponent(InEffect);
 }
 
 void SDMMaterialEditor::OpenMaterialPreviewTab()
@@ -834,47 +820,49 @@ void SDMMaterialEditor::ValidateSlots()
 			PropertySelectorSlot << CreateSlot_PropertySelector();
 		}
 
-		if (EditMode == EDMMaterialEditorMode::GlobalSettings)
+		switch (SelectionContext.EditorMode)
 		{
-			if (GlobalSettingsEditorSlot.HasBeenInvalidated())
-			{
-				GlobalSettingsEditorSlot << CreateSlot_GlobalSettingsEditor();
-			}
-			else
-			{
-				GlobalSettingsEditorSlot->Validate();
-			}
-		}
-		else if (EditMode == EDMMaterialEditorMode::Properties)
-		{
-			if (MaterialPropertiesSlot.HasBeenInvalidated())
-			{
-				MaterialPropertiesSlot << CreateSlot_MaterialProperties();
-			}
-			else
-			{
-				MaterialPropertiesSlot->Validate();
-			}
-		}
-		else
-		{
-			if (SlotEditorSlot.HasBeenInvalidated())
-			{
-				SlotEditorSlot << CreateSlot_SlotEditor();
-			}
-			else
-			{
-				SlotEditorSlot->ValidateSlots();
-			}
+			case EDMMaterialEditorMode::GlobalSettings:
+				if (GlobalSettingsEditorSlot.HasBeenInvalidated())
+				{
+					GlobalSettingsEditorSlot << CreateSlot_GlobalSettingsEditor();
+				}
+				else
+				{
+					GlobalSettingsEditorSlot->Validate();
+				}
+				break;
 
-			if (ComponentEditorSlot.HasBeenInvalidated())
-			{
-				ComponentEditorSlot << CreateSlot_ComponentEditor();
-			}
-			else
-			{
-				ComponentEditorSlot->Validate();
-			}
+			case EDMMaterialEditorMode::Properties:
+				if (MaterialPropertiesSlot.HasBeenInvalidated())
+				{
+					MaterialPropertiesSlot << CreateSlot_MaterialProperties();
+				}
+				else
+				{
+					MaterialPropertiesSlot->Validate();
+				}
+				break;
+
+			default:
+				if (SlotEditorSlot.HasBeenInvalidated())
+				{
+					SlotEditorSlot << CreateSlot_SlotEditor();
+				}
+				else
+				{
+					SlotEditorSlot->ValidateSlots();
+				}
+
+				if (ComponentEditorSlot.HasBeenInvalidated())
+				{
+					ComponentEditorSlot << CreateSlot_ComponentEditor();
+				}
+				else
+				{
+					ComponentEditorSlot->Validate();
+				}
+				break;
 		}
 	}
 
@@ -882,6 +870,8 @@ void SDMMaterialEditor::ValidateSlots()
 	{
 		StatusBarSlot << CreateSlot_StatusBar();
 	}
+
+	SelectionContext.bModeChanged = false;
 }
 
 void SDMMaterialEditor::ClearSlots()
@@ -902,29 +892,29 @@ void SDMMaterialEditor::ClearSlots()
 
 void SDMMaterialEditor::PageHistoryAdd(const FDMMaterialEditorPage& InPage)
 {
-	if (PageHistory.IsValidIndex(PageHistoryActive) && PageHistory[PageHistoryActive] == InPage)
+	if (SelectionContext.PageHistory.IsValidIndex(SelectionContext.PageHistoryActive) && SelectionContext.PageHistory[SelectionContext.PageHistoryActive] == InPage)
 	{
 		return;
 	}
 
-	const int32 NewPageIndex = PageHistoryActive + 1;
+	const int32 NewPageIndex = SelectionContext.PageHistoryActive + 1;
 
-	if (!PageHistory.IsValidIndex(NewPageIndex))
+	if (!SelectionContext.PageHistory.IsValidIndex(NewPageIndex))
 	{
-		PageHistory.Add(InPage);
+		SelectionContext.PageHistory.Add(InPage);
 	}
 	else
 	{
-		PageHistory[NewPageIndex] = InPage;
+		SelectionContext.PageHistory[NewPageIndex] = InPage;
 	}	
 
-	PageHistoryActive = NewPageIndex;
-	PageHistoryCount = NewPageIndex + 1;
+	SelectionContext.PageHistoryActive = NewPageIndex;
+	SelectionContext.PageHistoryCount = NewPageIndex + 1;
 }
 
 bool SDMMaterialEditor::SetActivePage(const FDMMaterialEditorPage& InPage)
 {
-	switch (InPage.EditMode)
+	switch (InPage.EditorMode)
 	{
 		// This is not a valid page
 		case EDMMaterialEditorMode::MaterialPreview:
@@ -1020,19 +1010,19 @@ void SDMMaterialEditor::HandleDrop_TextureSet(UDMTextureSet* InTextureSet)
 
 bool SDMMaterialEditor::PageHistoryBack()
 {
-	const int32 NewPageIndex = PageHistoryActive - 1;
+	const int32 NewPageIndex = SelectionContext.PageHistoryActive - 1;
 
-	if (!PageHistory.IsValidIndex(NewPageIndex))
+	if (!SelectionContext.PageHistory.IsValidIndex(NewPageIndex))
 	{
 		return false;
 	}
 
-	const int32 OldPageIndex = PageHistoryActive;
-	PageHistoryActive = NewPageIndex;
+	const int32 OldPageIndex = SelectionContext.PageHistoryActive;
+	SelectionContext.PageHistoryActive = NewPageIndex;
 
-	if (!SetActivePage(PageHistory[NewPageIndex]))
+	if (!SetActivePage(SelectionContext.PageHistory[NewPageIndex]))
 	{
-		PageHistoryActive = OldPageIndex;
+		SelectionContext.PageHistoryActive = OldPageIndex;
 		return false;
 	}
 
@@ -1041,19 +1031,19 @@ bool SDMMaterialEditor::PageHistoryBack()
 
 bool SDMMaterialEditor::PageHistoryForward()
 {
-	const int32 NewPageIndex = PageHistoryActive + 1;
+	const int32 NewPageIndex = SelectionContext.PageHistoryActive + 1;
 
-	if (NewPageIndex >= PageHistoryCount || !PageHistory.IsValidIndex(NewPageIndex))
+	if (NewPageIndex >= SelectionContext.PageHistoryCount || !SelectionContext.PageHistory.IsValidIndex(NewPageIndex))
 	{
 		return false;
 	}
 
-	const int32 OldPageIndex = PageHistoryActive;
-	PageHistoryActive = NewPageIndex;
+	const int32 OldPageIndex = SelectionContext.PageHistoryActive;
+	SelectionContext.PageHistoryActive = NewPageIndex;
 
-	if (!SetActivePage(PageHistory[NewPageIndex]))
+	if (!SetActivePage(SelectionContext.PageHistory[NewPageIndex]))
 	{
-		PageHistoryActive = OldPageIndex;
+		SelectionContext.PageHistoryActive = OldPageIndex;
 		return false;
 	}
 
@@ -1147,7 +1137,7 @@ TSharedRef<SDMMaterialPropertySelector> SDMMaterialEditor::CreateSlot_PropertySe
 {
 	TSharedRef<SDMMaterialPropertySelector> NewPropertySelector = CreateSlot_PropertySelector_Impl();
 
-	if (EditMode == EDMMaterialEditorMode::EditSlot && SelectedMaterialProperty == EDMMaterialPropertyType::None)
+	if (SelectionContext.EditorMode == EDMMaterialEditorMode::EditSlot && SelectionContext.Property == EDMMaterialPropertyType::None)
 	{
 		if (UDynamicMaterialModel* MaterialModel = GetMaterialModel())
 		{
@@ -1157,7 +1147,7 @@ TSharedRef<SDMMaterialPropertySelector> SDMMaterialEditor::CreateSlot_PropertySe
 				{
 					if (PropertyPair.Value->IsEnabled() && PropertyPair.Value->IsValidForModel(*EditorOnlyData))
 					{
-						SelectedMaterialProperty = PropertyPair.Key;
+						SelectionContext.Property = PropertyPair.Key;
 						break;
 					}
 				}
@@ -1170,10 +1160,18 @@ TSharedRef<SDMMaterialPropertySelector> SDMMaterialEditor::CreateSlot_PropertySe
 
 TSharedRef<SDMMaterialSlotEditor> SDMMaterialEditor::CreateSlot_SlotEditor()
 {
-	UDMMaterialSlot* Slot = SlotToEdit.Get();
-	SlotToEdit.Reset();
+	UDMMaterialSlot* Slot = SelectionContext.Slot.Get();
 
 	TSharedRef<SDMMaterialSlotEditor> NewSlotEditor = SNew(SDMMaterialSlotEditor, SharedThis(this), Slot);
+
+	if (UDMMaterialLayerObject* Layer = SelectionContext.Layer.Get())
+	{
+		NewSlotEditor->SetSelectedLayer(Layer);
+	}
+
+	NewSlotEditor->GetOnLayerSelectionChanged().AddSP(this, &SDMMaterialEditor::OnLayerSelected);
+	NewSlotEditor->GetOnStageSelectionChanged().AddSP(this, &SDMMaterialEditor::OnStageSelected);
+	NewSlotEditor->GetOnEffectSelectionChanged().AddSP(this, &SDMMaterialEditor::OnEffectSelected);
 
 	BindCommands(&*NewSlotEditor);
 
@@ -1184,8 +1182,7 @@ TSharedRef<SDMMaterialSlotEditor> SDMMaterialEditor::CreateSlot_SlotEditor()
 
 TSharedRef<SDMMaterialComponentEditor> SDMMaterialEditor::CreateSlot_ComponentEditor()
 {
-	UDMMaterialComponent* Component = ComponentToEdit.Get();
-	ComponentToEdit.Reset();
+	UDMMaterialComponent* Component = SelectionContext.Component.Get();
 
 	TSharedRef<SDMMaterialComponentEditor> NewComponentEditor = SNew(SDMMaterialComponentEditor, SharedThis(this), Component);
 
@@ -1209,7 +1206,31 @@ void SDMMaterialEditor::OnUndo()
 		return;
 	}
 
-	if (EditMode == EDMMaterialEditorMode::EditSlot)
+	ApplySelectionContext();
+}
+
+void SDMMaterialEditor::ApplySelectionContext()
+{
+	switch (SelectionContext.EditorMode)
+	{
+		case EDMMaterialEditorMode::MaterialPreview:
+			// do nothing
+			break;
+
+		case EDMMaterialEditorMode::EditSlot:
+			EditSlot(SelectionContext.Slot.Get());
+			break;
+
+		case EDMMaterialEditorMode::GlobalSettings:
+			EditGlobalSettings();
+			break;
+
+		case EDMMaterialEditorMode::Properties:
+			EditProperties();
+			break;
+	}
+
+	if (SelectionContext.EditorMode == EDMMaterialEditorMode::EditSlot)
 	{
 		if (UDynamicMaterialModelEditorOnlyData* EditorOnlyData = UDynamicMaterialModelEditorOnlyData::Get(MaterialModelBaseWeak))
 		{
@@ -1296,7 +1317,7 @@ void SDMMaterialEditor::NavigateForward_Execute()
 
 bool SDMMaterialEditor::NavigateForward_CanExecute()
 {
-	return (PageHistoryActive + 1) < PageHistoryCount;
+	return (SelectionContext.PageHistoryActive + 1) < SelectionContext.PageHistoryCount;
 }
 
 void SDMMaterialEditor::NavigateBack_Execute()
@@ -1306,7 +1327,7 @@ void SDMMaterialEditor::NavigateBack_Execute()
 
 bool SDMMaterialEditor::NavigateBack_CanExecute()
 {
-	return PageHistoryActive > 0;
+	return SelectionContext.PageHistoryActive > 0;
 }
 
 bool SDMMaterialEditor::CheckOpacityInput(const FKeyEvent& InKeyEvent)
@@ -1325,6 +1346,84 @@ bool SDMMaterialEditor::CheckOpacityInput(const FKeyEvent& InKeyEvent)
 	}
 
 	return false;
+}
+
+void SDMMaterialEditor::SelectProperty_Impl(EDMMaterialPropertyType InProperty)
+{
+	SlotEditorSlot.Invalidate();
+	SplitterSlot = nullptr;
+
+	if (SelectionContext.EditorMode != EDMMaterialEditorMode::EditSlot)
+	{
+		SelectionContext.bModeChanged = true;
+	}
+
+	SelectionContext.EditorMode = EDMMaterialEditorMode::EditSlot;
+	SelectionContext.Property = InProperty;
+}
+
+void SDMMaterialEditor::EditSlot_Impl(UDMMaterialSlot* InSlot)
+{
+	SlotEditorSlot.Invalidate();
+	SplitterSlot = nullptr;
+
+	ComponentEditorSlot.Invalidate();
+
+	SelectionContext.EditorMode = EDMMaterialEditorMode::EditSlot;
+	SelectionContext.Slot = InSlot;
+}
+
+void SDMMaterialEditor::EditComponent_Impl(UDMMaterialComponent* InComponent)
+{
+	if (SelectionContext.EditorMode != EDMMaterialEditorMode::EditSlot)
+	{
+		SlotEditorSlot.Invalidate();
+		SplitterSlot = nullptr;
+		GlobalSettingsEditorSlot.Invalidate();
+		MaterialPropertiesSlot.Invalidate();
+	}
+
+	ComponentEditorSlot.Invalidate();
+
+	SelectionContext.EditorMode = EDMMaterialEditorMode::EditSlot;
+	SelectionContext.Component = InComponent;
+}
+
+void SDMMaterialEditor::EditGlobalSettings_Impl()
+{
+	if (SelectionContext.EditorMode != EDMMaterialEditorMode::GlobalSettings)
+	{
+		SlotEditorSlot.Invalidate();
+		SplitterSlot = nullptr;
+		ComponentEditorSlot.Invalidate();
+		MaterialPropertiesSlot.Invalidate();
+	}
+
+	SelectionContext.EditorMode = EDMMaterialEditorMode::GlobalSettings;
+	SelectionContext.Property = EDMMaterialPropertyType::None;
+	SelectionContext.Slot.Reset();
+	SelectionContext.Layer.Reset();
+
+	GlobalSettingsEditorSlot.Invalidate();
+
+}
+
+void SDMMaterialEditor::EditProperties_Impl()
+{
+	if (SelectionContext.EditorMode != EDMMaterialEditorMode::Properties)
+	{
+		SlotEditorSlot.Invalidate();
+		SplitterSlot = nullptr;
+		ComponentEditorSlot.Invalidate();
+		GlobalSettingsEditorSlot.Invalidate();
+	}
+
+	SelectionContext.EditorMode = EDMMaterialEditorMode::Properties;
+	SelectionContext.Property = EDMMaterialPropertyType::None;
+	SelectionContext.Slot.Reset();
+	SelectionContext.Layer.Reset();
+
+	MaterialPropertiesSlot.Invalidate();
 }
 
 #undef LOCTEXT_NAMESPACE

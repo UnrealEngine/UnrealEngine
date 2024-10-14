@@ -56,7 +56,7 @@ void SDMMaterialPropertySelector::SetSelectedProperty(const FDMMaterialEditorPag
 		return;
 	}
 
-	switch (InPage.EditMode)
+	switch (InPage.EditorMode)
 	{
 		case EDMMaterialEditorMode::MaterialPreview:
 			OpenMaterialPreviewTab();
@@ -145,7 +145,7 @@ TSharedRef<SWidget> SDMMaterialPropertySelector::CreateSlot_EnabledButton(EDMMat
 FText SDMMaterialPropertySelector::GetSelectButtonText(const FDMMaterialEditorPage& InPage, 
 	bool bInShortName)
 {
-	switch (InPage.EditMode)
+	switch (InPage.EditorMode)
 	{
 		case EDMMaterialEditorMode::MaterialPreview:
 			return bInShortName
@@ -174,7 +174,7 @@ FText SDMMaterialPropertySelector::GetSelectButtonText(const FDMMaterialEditorPa
 
 FText SDMMaterialPropertySelector::GetButtonToolTip(const FDMMaterialEditorPage& InPage)
 {
-	switch (InPage.EditMode)
+	switch (InPage.EditorMode)
 	{
 		case EDMMaterialEditorMode::MaterialPreview:
 			return LOCTEXT("MaterialPreviewToolTip", "Show a preview of the Material.");
@@ -313,7 +313,7 @@ void SDMMaterialPropertySelector::OnPropertyEnabledStateChanged(ECheckBoxState I
 
 bool SDMMaterialPropertySelector::GetPropertySelectEnabled(FDMMaterialEditorPage InPage) const
 {
-	switch (InPage.EditMode)
+	switch (InPage.EditorMode)
 	{
 		case EDMMaterialEditorMode::EditSlot:
 			return GetPropertyEnabledEnabled(InPage.MaterialProperty) && DoesPropertySlotExist(InPage.MaterialProperty);
@@ -332,10 +332,10 @@ ECheckBoxState SDMMaterialPropertySelector::GetPropertySelectState(FDMMaterialEd
 		return ECheckBoxState::Undetermined;
 	}
 
-	switch (InPage.EditMode)
+	switch (InPage.EditorMode)
 	{
 		default:
-			return EditorWidget->GetEditMode() == InPage.EditMode
+			return EditorWidget->GetEditMode() == InPage.EditorMode
 				? ECheckBoxState::Checked
 				: ECheckBoxState::Unchecked;
 
@@ -361,7 +361,7 @@ void SDMMaterialPropertySelector::OnPropertySelectStateChanged(ECheckBoxState In
 
 FSlateColor SDMMaterialPropertySelector::GetPropertySelectButtonChipColor(FDMMaterialEditorPage InPage) const
 {
-	switch (InPage.EditMode)
+	switch (InPage.EditorMode)
 	{
 		case EDMMaterialEditorMode::MaterialPreview:
 		case EDMMaterialEditorMode::GlobalSettings:

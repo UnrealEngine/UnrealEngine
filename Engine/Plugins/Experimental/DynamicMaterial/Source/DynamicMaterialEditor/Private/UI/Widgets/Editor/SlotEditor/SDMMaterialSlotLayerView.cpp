@@ -123,11 +123,6 @@ TSharedPtr<SDMMaterialSlotLayerItem> SDMMaterialSlotLayerView::GetWidgetForLayer
 	return nullptr;
 }
 
-SDMMaterialSlotLayerView::FOnSelectionChanged::RegistrationType& SDMMaterialSlotLayerView::GetOnSelectionChanged()
-{
-	return OnSelectionChanged;
-}
-
 void SDMMaterialSlotLayerView::EnsureSelectedStage()
 {
 	if (GetSelectedLayer())
@@ -156,7 +151,7 @@ void SDMMaterialSlotLayerView::EnsureSelectedStage()
 		return;
 	}
 
-	if (UDMMaterialComponent* ComponentToEdit = EditorWidget->GetComponentToEdit())
+	if (UDMMaterialComponent* ComponentToEdit = EditorWidget->GetSelectedComponent())
 	{
 		if (ComponentToEdit->GetTypedParent<UDMMaterialSlot>(/* Allow Subclasses */ true) == Slot)
 		{
@@ -304,7 +299,10 @@ TSharedRef<ITableRow> SDMMaterialSlotLayerView::OnGenerateLayerItemWidget(TShare
 void SDMMaterialSlotLayerView::OnLayerItemSelectionChanged(TSharedPtr<FDMMaterialLayerReference> InSelectedItem, 
 	ESelectInfo::Type InSelectInfo)
 {
-	OnSelectionChanged.Broadcast(SharedThis(this), InSelectedItem);
+	if (TSharedPtr<SDMMaterialSlotEditor> SlotEditorWidget = GetSlotEditorWidget())
+	{
+		SlotEditorWidget->TriggerLayerSelectionChange(SharedThis(this), InSelectedItem);
+	}
 }
 
 TSharedPtr<SWidget> SDMMaterialSlotLayerView::CreateLayerItemContextMenu()

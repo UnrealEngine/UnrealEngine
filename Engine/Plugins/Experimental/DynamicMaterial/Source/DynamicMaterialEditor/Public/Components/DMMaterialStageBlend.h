@@ -68,6 +68,10 @@ public:
 	DYNAMICMATERIALEDITOR_API virtual void Update(UDMMaterialComponent* InSource, EDMUpdateType InUpdateType) override;
 	//~ End UDMMaterialComponent
 
+	//~ Begin UObject
+	DYNAMICMATERIALEDITOR_API virtual void PostEditUndo() override;
+	//~ End UObject
+
 	//~ Begin FNotifyHook
 	DYNAMICMATERIALEDITOR_API virtual void NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, class FEditPropertyChain* InPropertyThatChanged) override;
 	//~ End FNotifyHook

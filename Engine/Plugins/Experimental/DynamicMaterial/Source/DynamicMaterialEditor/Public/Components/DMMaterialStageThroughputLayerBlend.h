@@ -81,6 +81,7 @@ public:
 	//~ Begin UObject
 	DYNAMICMATERIALEDITOR_API virtual void PostLoad() override;
 	DYNAMICMATERIALEDITOR_API virtual void PostEditImport() override;
+	DYNAMICMATERIALEDITOR_API virtual void PostEditUndo() override;
 	//~ End UObject
 
 protected:

@@ -467,6 +467,37 @@ void SDMMaterialSlotEditor::InvalidateLayerSettings()
 	LayerSettingsSlot.Invalidate();
 }
 
+void SDMMaterialSlotEditor::SetSelectedLayer(UDMMaterialLayerObject* InLayer)
+{
+	if (LayerViewSlot.HasWidget())
+	{
+		LayerViewSlot->SetSelectedLayer(InLayer);
+	}
+}
+
+void SDMMaterialSlotEditor::TriggerLayerSelectionChange(const TSharedRef<SDMMaterialSlotLayerView>& InLayerView,
+	const TSharedPtr<FDMMaterialLayerReference>& InLayerReference)
+{
+	SlotSettingsSlot.Invalidate();
+
+	OnLayerSelectionChanged.Broadcast(InLayerView, InLayerReference);
+}
+
+void SDMMaterialSlotEditor::TriggerStageSelectionChange(const TSharedRef<SDMMaterialSlotLayerItem>& InLayerItem, UDMMaterialStage* InStage)
+{
+	if (UDMMaterialLayerObject* Layer = InStage->GetLayer())
+	{
+		SetSelectedLayer(Layer);
+	}
+
+	OnStageSelectionChanged.Broadcast(InLayerItem, InStage);
+}
+
+void SDMMaterialSlotEditor::TriggerEffectSelectionChange(const TSharedRef<SDMMaterialSlotLayerEffectView>& InEffectView, UDMMaterialEffect* InEffect)
+{
+	OnEffectSelectionChanged.Broadcast(InEffectView, InEffect);
+}
+
 TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_Container()
 {
 	SVerticalBox::FSlot* SettingsSlotPtr = nullptr;
@@ -754,7 +785,6 @@ TSharedRef<SWidget> SDMMaterialSlotEditor::CreateSlot_LayerOpacity()
 TSharedRef<SDMMaterialSlotLayerView> SDMMaterialSlotEditor::CreateSlot_LayerView()
 {
 	TSharedRef<SDMMaterialSlotLayerView> NewLayerView = SNew(SDMMaterialSlotLayerView, SharedThis(this));
-	NewLayerView->GetOnSelectionChanged().AddSP(this, &SDMMaterialSlotEditor::OnLayerSelected);
 	NewLayerView->EnsureSelectedStage();
 
 	return NewLayerView;
@@ -862,12 +892,6 @@ void SDMMaterialSlotEditor::OnSlotPropertiesUpdated(UDMMaterialSlot* InSlot)
 	{
 		return;
 	}
-}
-
-void SDMMaterialSlotEditor::OnLayerSelected(const TSharedRef<SDMMaterialSlotLayerView>& InLayerView, 
-	const TSharedPtr<FDMMaterialLayerReference>& InLayerReference)
-{
-	SlotSettingsSlot.Invalidate();
 }
 
 FText SDMMaterialSlotEditor::GetLayerButtonsDescription() const

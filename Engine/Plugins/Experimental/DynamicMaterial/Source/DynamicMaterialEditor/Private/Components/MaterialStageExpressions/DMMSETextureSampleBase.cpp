@@ -411,9 +411,7 @@ void UDMMaterialStageExpressionTextureSampleBase::UpdateMask()
 								}
 							}
 
-							// Set output to alpha
-							MaskStage->UpdateInputMap(2, MaskStageInputConnections[2].Channels[0].SourceIndex,
-								FDMMaterialStageConnectorChannel::WHOLE_CHANNEL, 1, FDMMaterialStageConnectorChannel::FOURTH_CHANNEL, EDMMaterialPropertyType::None);
+							LayerBlend->SetMaskChannelOverride(EAvaColorChannel::Alpha);
 
 							return;
 						}
@@ -466,6 +464,8 @@ void UDMMaterialStageExpressionTextureSampleBase::UpdateMask()
 	check(NewInputTexture);
 
 	NewInputTexture->SetValue(BaseTexture);
+
+	LayerBlend->SetMaskChannelOverride(EAvaColorChannel::Alpha);
 }
 
 #undef LOCTEXT_NAMESPACE

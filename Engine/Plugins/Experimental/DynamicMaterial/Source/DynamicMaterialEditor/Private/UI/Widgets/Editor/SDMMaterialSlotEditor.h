@@ -9,11 +9,15 @@
 class FDetailColumnSizeData;
 class ICustomDetailsViewItem;
 class SDMMaterialEditor;
+class SDMMaterialSlotLayerEffectView;
+class SDMMaterialSlotLayerItem;
 class SDMMaterialSlotLayerView;
 class SHorizontalBox;
 class SVerticalBox;
+class UDMMaterialEffect;
 class UDMMaterialLayerObject;
 class UDMMaterialSlot;
+class UDMMaterialStage;
 class UDMMaterialValueFloat1;
 class UDMTextureSet;
 class UMaterialFunctionInterface;
@@ -28,6 +32,15 @@ class SDMMaterialSlotEditor : public SCompoundWidget
 	SLATE_END_ARGS()
 
 public:
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLayerSelectionChanged, const TSharedRef<SDMMaterialSlotLayerView>&,
+		const TSharedPtr<FDMMaterialLayerReference>&)
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStageSelectionChanged, const TSharedRef<SDMMaterialSlotLayerItem>&,
+		UDMMaterialStage*)
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnEffectSelectionChanged, const TSharedRef<SDMMaterialSlotLayerEffectView>&,
+		UDMMaterialEffect*)
+
 	virtual ~SDMMaterialSlotEditor() override;
 
 	void Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialEditor>& InEditorWidget, UDMMaterialSlot* InSlot);
@@ -77,6 +90,19 @@ public:
 
 	void InvalidateLayerSettings();
 
+	/** Actions */
+	void SetSelectedLayer(UDMMaterialLayerObject* InLayer);
+
+	/** Events */
+	FOnLayerSelectionChanged::RegistrationType& GetOnLayerSelectionChanged() { return OnLayerSelectionChanged; }
+	void TriggerLayerSelectionChange(const TSharedRef<SDMMaterialSlotLayerView>& InLayerView, const TSharedPtr<FDMMaterialLayerReference>& InLayerReference);
+
+	FOnStageSelectionChanged::RegistrationType& GetOnStageSelectionChanged() { return OnStageSelectionChanged; }
+	void TriggerStageSelectionChange(const TSharedRef<SDMMaterialSlotLayerItem>& InLayerItem, UDMMaterialStage* InStage);
+
+	FOnEffectSelectionChanged::RegistrationType& GetOnEffectSelectionChanged() { return OnEffectSelectionChanged; }
+	void TriggerEffectSelectionChange(const TSharedRef<SDMMaterialSlotLayerEffectView>& InEffectView, UDMMaterialEffect* InEffect);
+
 protected:
 	TWeakPtr<SDMMaterialEditor> EditorWidgetWeak;
 	TWeakObjectPtr<UDMMaterialSlot> MaterialSlotWeak;
@@ -89,6 +115,10 @@ protected:
 
 	TWeakObjectPtr<UDMMaterialValueFloat1> LayerOpacityValueWeak;
 	TSharedPtr<ICustomDetailsViewItem> LayerOpacityItem;
+
+	FOnLayerSelectionChanged OnLayerSelectionChanged;
+	FOnStageSelectionChanged OnStageSelectionChanged;
+	FOnEffectSelectionChanged OnEffectSelectionChanged;
 
 	TSharedRef<SWidget> CreateSlot_Container();
 
@@ -103,8 +133,6 @@ protected:
 	void OnSlotLayersUpdated(UDMMaterialSlot* InSlot);
 
 	void OnSlotPropertiesUpdated(UDMMaterialSlot* InSlot);
-
-	void OnLayerSelected(const TSharedRef<SDMMaterialSlotLayerView>& InLayerView, const TSharedPtr<FDMMaterialLayerReference>& InLayerReference);
 
 	FText GetLayerButtonsDescription() const;
 	TSharedRef<SWidget> GetLayerButtonsMenuContent();

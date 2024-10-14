@@ -24,6 +24,5 @@ public:
 protected:
 	//~ Begin SDMObjectEditorWidgetBase
 	virtual TArray<FDMPropertyHandle> GetPropertyRows() override;
-	virtual void OnUndo() override;
 	//~ End SDMObjectEditorWidgetBase
 };

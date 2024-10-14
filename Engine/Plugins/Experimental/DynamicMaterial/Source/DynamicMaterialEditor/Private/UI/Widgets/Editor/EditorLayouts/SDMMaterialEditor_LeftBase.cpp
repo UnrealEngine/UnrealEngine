@@ -4,9 +4,9 @@
 
 #include "DynamicMaterialEditorSettings.h"
 #include "Styling/AppStyle.h"
+#include "UI/Utils/DMEditorSelectionContext.h"
 #include "UI/Widgets/Editor/SDMMaterialComponentEditor.h"
 #include "UI/Widgets/Editor/SDMMaterialGlobalSettingsEditor.h"
-#include "UI/Widgets/Editor/SDMMaterialPreview.h"
 #include "UI/Widgets/Editor/SDMMaterialProperties.h"
 #include "UI/Widgets/Editor/SDMMaterialPropertySelector.h"
 #include "UI/Widgets/Editor/SDMMaterialSlotEditor.h"
@@ -25,61 +25,41 @@ void SDMMaterialEditor_LeftBase::Construct(const FArguments& InArgs, const TShar
 	);
 }
 
-void SDMMaterialEditor_LeftBase::EditSlot(UDMMaterialSlot* InSlot, bool bInForceRefresh)
+void SDMMaterialEditor_LeftBase::EditSlot_Impl(UDMMaterialSlot* InSlot)
 {
-	if (!bInForceRefresh && SlotEditorSlot.IsValid() && SlotEditorSlot->GetSlot() == InSlot)
-	{
-		return;
-	}
+	SDMMaterialEditor::EditSlot_Impl(InSlot);
 
 	RightSlot.Invalidate();
-
-	SDMMaterialEditor::EditSlot(InSlot, bInForceRefresh);
 }
 
-void SDMMaterialEditor_LeftBase::EditComponent(UDMMaterialComponent* InComponent, bool bInForceRefresh)
+void SDMMaterialEditor_LeftBase::EditComponent_Impl(UDMMaterialComponent* InComponent)
 {
-	if (!bInForceRefresh && ComponentEditorSlot.IsValid() && ComponentEditorSlot->GetComponent() == InComponent)
-	{
-		return;
-	}
+	SDMMaterialEditor::EditComponent_Impl(InComponent);
 
-	if (EditMode != EDMMaterialEditorMode::EditSlot)
+	if (SelectionContext.bModeChanged)
 	{
 		RightSlot.Invalidate();
 	}
-
-	SDMMaterialEditor::EditComponent(InComponent, bInForceRefresh);
 }
 
-void SDMMaterialEditor_LeftBase::EditGlobalSettings(bool bInForceRefresh)
+void SDMMaterialEditor_LeftBase::EditGlobalSettings_Impl()
 {
-	if (EditMode == EDMMaterialEditorMode::GlobalSettings && !bInForceRefresh)
-	{
-		return;
-	}
+	SDMMaterialEditor::EditGlobalSettings_Impl();
 
-	if (EditMode != EDMMaterialEditorMode::GlobalSettings)
+	if (SelectionContext.bModeChanged)
 	{
 		RightSlot.Invalidate();
 	}
-
-	SDMMaterialEditor::EditGlobalSettings(bInForceRefresh);
 }
 
-void SDMMaterialEditor_LeftBase::EditProperties(bool bInForceRefresh)
+void SDMMaterialEditor_LeftBase::EditProperties_Impl()
 {
-	if (EditMode == EDMMaterialEditorMode::Properties && !bInForceRefresh)
-	{
-		return;
-	}
+	SDMMaterialEditor::EditProperties_Impl();
 
-	if (EditMode != EDMMaterialEditorMode::Properties)
+	if (SelectionContext.bModeChanged)
 	{
 		RightSlot.Invalidate();
 	}
-
-	SDMMaterialEditor::EditProperties(bInForceRefresh);
 }
 
 void SDMMaterialEditor_LeftBase::ValidateSlots_Main()
@@ -166,20 +146,20 @@ TSharedRef<SWidget> SDMMaterialEditor_LeftBase::CreateSlot_Right()
 {
 	using namespace UE::DynamicMaterialEditor::Private;
 
-	const bool bHasSlotToEdit = SlotToEdit.IsValid();
+	const bool bHasSlotToEdit = SelectionContext.Slot.IsValid();
 
-	if (EditMode == EDMMaterialEditorMode::EditSlot && !bHasSlotToEdit)
+	if (SelectionContext.EditorMode == EDMMaterialEditorMode::EditSlot && !bHasSlotToEdit)
 	{
-		EditMode = EDMMaterialEditorMode::GlobalSettings;
+		SelectionContext.EditorMode = EDMMaterialEditorMode::GlobalSettings;
 	}
 	else if (bHasSlotToEdit)
 	{
-		EditMode = EDMMaterialEditorMode::EditSlot;
+		SelectionContext.EditorMode = EDMMaterialEditorMode::EditSlot;
 	}
 
 	TSharedPtr<SWidget> Content;
 
-	switch (EditMode)
+	switch (SelectionContext.EditorMode)
 	{
 		default:
 		case EDMMaterialEditorMode::GlobalSettings:

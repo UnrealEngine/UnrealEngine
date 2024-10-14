@@ -21,9 +21,6 @@ class SDMMaterialSlotLayerView : public SListView<TSharedPtr<FDMMaterialLayerRef
 	SLATE_END_ARGS()
 
 public:
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnSelectionChanged, const TSharedRef<SDMMaterialSlotLayerView>&, 
-		const TSharedPtr<FDMMaterialLayerReference>&)
-
 	virtual ~SDMMaterialSlotLayerView() override;
 
 	void Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialSlotEditor> InSlotEditorWidget);
@@ -36,8 +33,6 @@ public:
 
 	TSharedPtr<SDMMaterialSlotLayerItem> GetWidgetForLayer(UDMMaterialLayerObject* InLayer) const;
 
-	FOnSelectionChanged::RegistrationType& GetOnSelectionChanged();
-
 	void EnsureSelectedStage();
 
 	//~ Begin FUndoClient
@@ -49,7 +44,6 @@ protected:
 	TWeakPtr<SDMMaterialSlotEditor> SlotEditorWidgetWeak;
 
 	TArray<TSharedPtr<FDMMaterialLayerReference>> LayerItems;
-	FOnSelectionChanged OnSelectionChanged;
 
 	void BindCommands();
 

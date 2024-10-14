@@ -324,6 +324,13 @@ void UDMMaterialStageThroughputLayerBlend::PostEditImport()
 	InitBlendStage();
 }
 
+void UDMMaterialStageThroughputLayerBlend::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	PullMaskChannelOverride();
+}
+
 void UDMMaterialStageThroughputLayerBlend::InitBlendStage()
 {
 	UDMMaterialStage* Stage = GetStage();

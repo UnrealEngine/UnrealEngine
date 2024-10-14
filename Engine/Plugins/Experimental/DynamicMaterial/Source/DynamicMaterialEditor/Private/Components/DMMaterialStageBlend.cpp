@@ -412,6 +412,13 @@ void UDMMaterialStageBlend::Update(UDMMaterialComponent* InSource, EDMUpdateType
 	PullBaseChannelOverride();
 }
 
+void UDMMaterialStageBlend::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	PullBaseChannelOverride();
+}
+
 void UDMMaterialStageBlend::NotifyPostChange(const FPropertyChangedEvent& InPropertyChangedEvent, FEditPropertyChain* InPropertyThatChanged)
 {
 	if (!IsComponentValid())

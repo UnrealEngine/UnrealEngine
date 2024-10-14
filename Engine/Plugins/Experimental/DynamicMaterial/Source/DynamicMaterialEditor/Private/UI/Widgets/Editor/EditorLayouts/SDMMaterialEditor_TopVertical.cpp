@@ -5,7 +5,6 @@
 #include "DynamicMaterialEditorSettings.h"
 #include "Styling/AppStyle.h"
 #include "UI/Widgets/Editor/PropertySelectorLayouts/SDMMaterialPropertySelector_Wrap.h"
-#include "UI/Widgets/Editor/SDMMaterialPreview.h"
 #include "UI/Widgets/Editor/SDMMaterialPropertySelector.h"
 #include "UI/Widgets/Editor/SDMMaterialSlotEditor.h"
 #include "Widgets/Layout/SBorder.h"

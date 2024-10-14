@@ -216,14 +216,7 @@ void SDMMaterialSlotLayerEffectView::OnEffectItemSelectionChanged(UDMMaterialEff
 		return;
 	}
 
-	TSharedPtr<SDMMaterialEditor> EditorWidget = SlotEditorWidget->GetEditorWidget();
-
-	if (!EditorWidget.IsValid())
-	{
-		return;
-	}
-
-	EditorWidget->EditComponent(InSelectedItem);
+	SlotEditorWidget->TriggerEffectSelectionChange(SharedThis(this), InSelectedItem);
 }
 
 void SDMMaterialSlotLayerEffectView::OnUndo()

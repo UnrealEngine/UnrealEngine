@@ -495,19 +495,7 @@ void SDMMaterialStage::OnMouseButtonDown_Left()
 		return;
 	}
 
-	TSharedPtr<SDMMaterialEditor> EditorWidget = SlotEditorWidget->GetEditorWidget();
-
-	if (!EditorWidget.IsValid())
-	{
-		return;
-	}
-
-	EditorWidget->EditComponent(Stage);
-
-	if (UDMMaterialLayerObject* Layer = Stage->GetLayer())
-	{
-		SlotLayerView->SetSelectedLayer(Layer);
-	}
+	SlotEditorWidget->TriggerStageSelectionChange(SlotLayerItem.ToSharedRef(), Stage);
 }
 
 void SDMMaterialStage::OnMouseButtonUp_Right()
