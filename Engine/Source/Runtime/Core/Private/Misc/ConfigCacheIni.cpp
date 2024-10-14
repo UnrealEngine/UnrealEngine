@@ -1871,7 +1871,7 @@ void FConfigFile::OverrideFromCommandline(FConfigCommandStream* File, const FStr
 			{
 				FString NextSettingToken;
 				const TCHAR* SettingsStream = *SettingsString;
-				while (FParse::Token(SettingsStream, NextSettingToken, false, CommandlineOverrideSpecifiers::PropertySeperator))
+				while (FParse::Expression(SettingsStream, NextSettingToken, false, CommandlineOverrideSpecifiers::PropertySeperator))
 				{
 					SettingPairs.Add(MoveTemp(NextSettingToken));
 				}
