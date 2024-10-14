@@ -129,6 +129,15 @@ private:
 
 	UPROPERTY()
 	FVector SystemPos;
+	
+	UPROPERTY()
+	TObjectPtr<UTextureRenderTarget2D> BakedWaterSurfaceNormalRT;
+
+	UPROPERTY()
+	TObjectPtr<UTextureRenderTarget2D> FoamRT;
+
+	UPROPERTY()
+	TObjectPtr<UTextureRenderTarget2D> NormalDetailRT;
 };
 
 UCLASS(BlueprintType, HideCategories = (Physics, Replication, Input, Collision))

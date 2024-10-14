@@ -395,6 +395,20 @@ void UShallowWaterRiverComponent::Rebuild()
 		RiverSimSystem->SetVariableTexture(FName("BakedSimTexture"), BakedWaterSurfaceTexture);
 	}
 
+	FIntVector2 NumCells = FIntVector2(BakedWaterSurfaceTexture->GetSizeX(), BakedWaterSurfaceTexture->GetSizeY());
+
+	BakedWaterSurfaceNormalRT = NewObject<UTextureRenderTarget2D>(this);	
+	BakedWaterSurfaceNormalRT->InitAutoFormat(1, 1);
+	RiverSimSystem->SetVariableTextureRenderTarget(FName("NormalRT"), BakedWaterSurfaceNormalRT);
+	
+	FoamRT = NewObject<UTextureRenderTarget2D>(this);
+	FoamRT->InitAutoFormat(1, 1);
+	RiverSimSystem->SetVariableTextureRenderTarget(FName("FoamRT"), FoamRT);
+	
+	NormalDetailRT = NewObject<UTextureRenderTarget2D>(this);	
+	NormalDetailRT->InitAutoFormat(1, 1);
+	RiverSimSystem->SetVariableTextureRenderTarget(FName("NormalDetailRT"), NormalDetailRT);
+
 	bIsInitialized = true;
 }
 
@@ -550,6 +564,24 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 				WaterMID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
 				WaterMID->SetVectorParameterValue("BakedWaterSimLocation", SystemPos);
 				WaterMID->SetVectorParameterValue("BakedWaterSimSize", FVector(WorldGridSize.X, WorldGridSize.Y, 1));
+
+				WaterMID->SetTextureParameterValue("BakedWaterSimNormalTex", BakedWaterSurfaceNormalRT);
+				WaterMID->SetTextureParameterValue("NormalDetailTex", NormalDetailRT);
+				WaterMID->SetTextureParameterValue("FoamTex", FoamRT);
+
+				// 
+				
+				float Dx;
+				if (WorldGridSize.X > WorldGridSize.Y)
+				{
+					Dx = WorldGridSize.X / ResolutionMaxAxis;
+				}
+				else					
+				{
+					Dx = WorldGridSize.Y / ResolutionMaxAxis;
+				}				
+				WaterMID->SetScalarParameterValue("BakedWaterSimDx", Dx);
+
 
 				WaterInfoMID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
 				WaterInfoMID->SetVectorParameterValue("BakedWaterSimLocation", SystemPos);
