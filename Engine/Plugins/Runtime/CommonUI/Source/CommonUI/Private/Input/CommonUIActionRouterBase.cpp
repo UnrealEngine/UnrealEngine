@@ -434,7 +434,7 @@ TArray<FUIActionBindingHandle> UCommonUIActionRouterBase::GatherActiveBindings()
 						RootNode->AppendAllActiveActions(BindingHandles);
 						bDomainHadActiveRoots = true;
 
-						if (ActionDomain->ShouldBreakInnerEventFlow(false))
+						if (ActionDomain && ActionDomain->ShouldBreakInnerEventFlow(false))
 						{
 							break;
 						}
