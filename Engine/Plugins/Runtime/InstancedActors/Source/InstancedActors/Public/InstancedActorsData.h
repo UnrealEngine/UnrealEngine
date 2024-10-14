@@ -505,6 +505,11 @@ private:
 
 	struct FSetReplicatedActorRequests
 	{
+		FSetReplicatedActorRequests(FInstancedActorsInstanceIndex InInstanceIndex, TWeakObjectPtr<AActor> InActor)
+			: InstanceIndex(InInstanceIndex), Actor(InActor)
+		{	
+		}
+
 		FInstancedActorsInstanceIndex InstanceIndex;
 		TWeakObjectPtr<AActor> Actor;
 	};
