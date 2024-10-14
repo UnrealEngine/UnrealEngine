@@ -28,16 +28,11 @@ class FViewExtension final : public FSceneViewExtensionBase
 		void PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 
 	private:
-		void ApplySettings(const UNNEDenoiserSettings* Settings);
-
-#if WITH_EDITOR
-		void OnDenoiserSettingsChanged(UObject* InObject, struct FPropertyChangedEvent& InPropertyChangedEvent);
-#endif
-
 		TUniquePtr<UE::Renderer::Private::IPathTracingDenoiser> DenoiserToSwap;
 		TUniquePtr<UE::Renderer::Private::IPathTracingSpatialTemporalDenoiser> SpatialTemporalDenoiserToSwap;
 
 		// Cached settings and CVar values
+		bool bPathTracingEnabled = false;
 		bool bDenoiserEnabled = true;
 		EDenoiserRuntimeType RuntimeType;
 		FString RuntimeName;

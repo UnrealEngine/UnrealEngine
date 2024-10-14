@@ -19,6 +19,7 @@
 #include "NNEDenoiserUtils.h"
 #include "NNEModelData.h"
 #include "PathTracingDenoiser.h"
+#include "SceneView.h"
 
 namespace UE::NNEDenoiser::Private
 {
@@ -108,6 +109,16 @@ FString GetDenoiserTemporalAssetNameFromCVarAndSettings(const UNNEDenoiserSettin
 	}
 	check(false);
 	return FString();
+}
+
+bool IsPathTracingEnabled(FSceneViewFamily& InViewFamily)
+{
+	if (!IsRayTracingEnabled())
+	{
+		return false;
+	}
+
+	return !!InViewFamily.EngineShowFlags.PathTracing;
 }
 
 TUniquePtr<FGenericDenoiser> CreateNNEDenoiser(
@@ -319,9 +330,7 @@ TUniquePtr<FGenericDenoiser> CreateNNEDenoiserFromAsset(const FString& AssetName
 
 FViewExtension::FViewExtension(const FAutoRegister& AutoRegister) : FSceneViewExtensionBase(AutoRegister)
 {
-#if WITH_EDITOR
-	GetMutableDefault<UNNEDenoiserSettings>()->OnSettingChanged().AddRaw(this, &FViewExtension::OnDenoiserSettingsChanged);
-#endif
+
 }
 
 FViewExtension::~FViewExtension()
@@ -338,38 +347,11 @@ FViewExtension::~FViewExtension()
 
 void FViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 {
-	ApplySettings(GetDefault<UNNEDenoiserSettings>());
-}
+	const UNNEDenoiserSettings* Settings = GetDefault<UNNEDenoiserSettings>();
 
-void FViewExtension::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
-{
-	if (!bDenoiserEnabled)
-	{
-		UnregisterDenoiser(TEXT("NNEDenoiser"));
-	}
-	else
-	{
-		if (DenoiserToSwap.IsValid() || SpatialTemporalDenoiserToSwap.IsValid())
-		{
-			UnregisterDenoiser(TEXT("NNEDenoiser"));
-		}
-
-		if (DenoiserToSwap.IsValid())
-		{
-			RegisterSpatialDenoiser(MoveTemp(DenoiserToSwap),TEXT("NNEDenoiser"));
-		}
-
-		if (SpatialTemporalDenoiserToSwap.IsValid())
-		{
-			RegisterSpatialTemporalDenoiser(MoveTemp(SpatialTemporalDenoiserToSwap), TEXT("NNEDenoiser"));
-		}
-	}
-}
-
-void FViewExtension::ApplySettings(const UNNEDenoiserSettings* Settings)
-{
 	// Check for changes
 	bool bNeedsUpdate = false;
+	bNeedsUpdate |= IsPathTracingEnabled(InViewFamily) != bPathTracingEnabled;
 	bNeedsUpdate |= CVarNNEDenoiser.GetValueOnGameThread() != bDenoiserEnabled;
 	bNeedsUpdate |= GetDenoiserRuntimeTypeFromCVar() != RuntimeType;
 	bNeedsUpdate |= CVarNNEDenoiserRuntimeName.GetValueOnGameThread() != RuntimeName;
@@ -381,11 +363,13 @@ void FViewExtension::ApplySettings(const UNNEDenoiserSettings* Settings)
 		return;
 	}
 
+	bPathTracingEnabled = IsPathTracingEnabled(InViewFamily);
 	bDenoiserEnabled = CVarNNEDenoiser.GetValueOnGameThread();
 
-	UE_LOG(LogNNEDenoiser, Log, TEXT("ApplySettings: bDenoiserEnabled %d"), bDenoiserEnabled);
+	UE_LOG(LogNNEDenoiser, Log, TEXT("bPathTracingEnabled %d"), bPathTracingEnabled);
+	UE_LOG(LogNNEDenoiser, Log, TEXT("bDenoiserEnabled %d"), bDenoiserEnabled);
 
-	if (!bDenoiserEnabled)
+	if (!bPathTracingEnabled || !bDenoiserEnabled)
 	{
 		return;
 	}
@@ -422,13 +406,29 @@ void FViewExtension::ApplySettings(const UNNEDenoiserSettings* Settings)
 	}
 }
 
-#if WITH_EDITOR
-void FViewExtension::OnDenoiserSettingsChanged(UObject* InObject, struct FPropertyChangedEvent& InPropertyChangedEvent)
+void FViewExtension::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
 {
-	UE_LOG(LogNNEDenoiser, Log, TEXT("Settings %s changed: %s"), *InObject->GetName(), *InPropertyChangedEvent.GetPropertyName().ToString());
+	if (!bPathTracingEnabled || !bDenoiserEnabled)
+	{
+		UnregisterDenoiser(TEXT("NNEDenoiser"));
+	}
+	else
+	{
+		if (DenoiserToSwap.IsValid() || SpatialTemporalDenoiserToSwap.IsValid())
+		{
+			UnregisterDenoiser(TEXT("NNEDenoiser"));
+		}
 
-	ApplySettings(CastChecked<UNNEDenoiserSettings>(InObject));
+		if (DenoiserToSwap.IsValid())
+		{
+			RegisterSpatialDenoiser(MoveTemp(DenoiserToSwap),TEXT("NNEDenoiser"));
+		}
+
+		if (SpatialTemporalDenoiserToSwap.IsValid())
+		{
+			RegisterSpatialTemporalDenoiser(MoveTemp(SpatialTemporalDenoiserToSwap), TEXT("NNEDenoiser"));
+		}
+	}
 }
-#endif
 
 } // namespace UE::NNEDenoiser::Private

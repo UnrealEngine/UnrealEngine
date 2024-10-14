@@ -9,6 +9,7 @@ DEFINE_LOG_CATEGORY(LogNNEDenoiser);
 
 void FNNEDenoiserModule::StartupModule()
 {
+#if RHI_RAYTRACING
 	// During cook, we are not allowed to call IsRayTracingAllowed() later, therefore we assume Ray Tracing is not available and do not register the View Extension.
 	if (IsRunningCookCommandlet())
 	{
@@ -27,6 +28,7 @@ void FNNEDenoiserModule::StartupModule()
 			UE_LOG(LogNNEDenoiser, Log, TEXT("Ray Tracing is not enabled, therefore NNEDenoiser is not registered!"));
 		}
 	});
+#endif // RHI_RAYTRACING
 }
 
 void FNNEDenoiserModule::ShutdownModule()
