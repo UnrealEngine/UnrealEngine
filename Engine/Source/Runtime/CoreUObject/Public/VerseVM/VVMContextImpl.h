@@ -408,7 +408,7 @@ struct FContextImpl
 	template <typename TFunctor>
 	void TransactInNewNativeContext(const TFunctor& F);
 
-	void StartComputationWatchdog();
+	COREUOBJECT_API void StartComputationWatchdog();
 	void PauseComputationWatchdog() { bVerseIsRunning.store(false, std::memory_order_seq_cst); }
 	void StopComputationWatchdog();
 
