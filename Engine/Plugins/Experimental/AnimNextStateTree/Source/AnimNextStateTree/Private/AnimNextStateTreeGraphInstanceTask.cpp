@@ -1,12 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Tasks/AnimNextStateTreeGraphInstanceTask.h"
+
+#include "AnimNextAnimGraphSettings.h"
 #include "StateTreeLinker.h"
 #include "StateTreeExecutionContext.h"
-#include "DataInterface/DataInterfaceStructAdapter.h"
+#include "AnimNextDataInterfacePayload.h"
 
 FAnimNextStateTreeGraphInstanceTask::FAnimNextStateTreeGraphInstanceTask()
 {
+	// Re-selecting the same state should not cause a re-trigger of EnterState()
+	bShouldStateChangeOnReselect = false;
 }
 
 bool FAnimNextStateTreeGraphInstanceTask::Link(FStateTreeLinker& Linker)
@@ -20,12 +24,17 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::EnterState(FStateTreeEx
 	FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 
-	FInstancedStruct Payload;
-	Payload.InitializeAs(Context.GetMutableInstanceData()->GetMutableStorage().GetMutableGlobalParameters().GetScriptStruct(), Context.GetMutableInstanceData()->GetMutableStorage().GetMutableGlobalParameters().GetMemory());
+	// Reference task's default payload
+	FAnimNextDataInterfacePayload Payload;
+	Payload.AddStructView(InstanceData.Payload.GetMutableValue());
 
-	if(ExecContext.PushAnimationGraphOntoBlendStack(InstanceData.AnimationGraph.Get(), InstanceData.BlendOptions, MakeConstArrayView({Payload})))
+	FInstancedStruct NewNativePayload;
+	NewNativePayload.InitializeAs(Context.GetMutableInstanceData()->GetMutableStorage().GetMutableGlobalParameters().GetScriptStruct(), Context.GetMutableInstanceData()->GetMutableStorage().GetMutableGlobalParameters().GetMemory());
+	Payload.AddNative(MoveTemp(NewNativePayload));
+
+	if (ExecContext.PushAssetOntoBlendStack(InstanceData.Asset.Get(), InstanceData.BlendOptions, MoveTemp(Payload)))
 	{
-		return EStateTreeRunStatus::Running;	
+		return EStateTreeRunStatus::Running;
 	}
 	
 	return EStateTreeRunStatus::Failed;
@@ -38,7 +47,7 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::Tick(FStateTreeExecutio
 	{
 		FAnimNextStateTreeTraitContext& ExecContext = Context.GetExternalData(TraitContextHandle);
 
-		InstanceData.PlaybackRatio = ExecContext.QueryPlaybackRatio(InstanceData.AnimationGraph.Get());
+		InstanceData.PlaybackRatio = ExecContext.QueryPlaybackRatio(InstanceData.Asset.Get());
 
 		return EStateTreeRunStatus::Running;
 	}
@@ -50,3 +59,22 @@ void FAnimNextStateTreeGraphInstanceTask::ExitState(FStateTreeExecutionContext& 
 {
 	FAnimNextStateTreeTaskBase::ExitState(Context, Transition);
 }
+
+#if WITH_EDITOR
+void FAnimNextStateTreeGraphInstanceTask::PostEditInstanceDataChangeChainProperty(const FPropertyChangedChainEvent& PropertyChangedEvent, FStateTreeDataView InstanceDataView)
+{
+	const FProperty* Property = PropertyChangedEvent.Property;
+	if(Property == nullptr)
+	{
+		return;
+	}
+
+	if(Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimNextGraphInstanceTaskInstanceData, Asset))
+	{
+		// Repopulate payload property bag if the selected asset changes
+		FAnimNextGraphInstanceTaskInstanceData& InstanceData = InstanceDataView.GetMutable<FAnimNextGraphInstanceTaskInstanceData>();
+		const UAnimNextAnimationGraph* AnimationGraph = GetDefault<UAnimNextAnimGraphSettings>()->GetGraphFromObject(InstanceData.Asset);
+		GetDefault<UAnimNextAnimGraphSettings>()->GetNonNativePayloadFromGraph(InstanceData.Asset, AnimationGraph, InstanceData.Payload);
+	}
+}
+#endif

@@ -1,13 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MotionMatchingTrait.h"
+
+#include "AnimNextAnimGraphSettings.h"
 #include "Animation/AnimSequence.h"
 #include "DataInterface/DataInterfaceStructAdapter.h"
 #include "IPoseHistory.h"
-#include "PlayAnim/PlayAnimRequest.h"
+#include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchDerivedData.h"
 #include "TraitInterfaces/IBlendStack.h"
+#include "TraitInterfaces/IGraphFactory.h"
+#include "TraitInterfaces/ITimeline.h"
 
 namespace UE::AnimNext
 {
@@ -152,19 +156,28 @@ namespace UE::AnimNext
 			{
 				if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAnimationAssetBase = MotionMatchingState.CurrentSearchResult.Database->GetDatabaseAnimationAsset<FPoseSearchDatabaseAnimationAssetBase>(*SearchIndexAsset))
 				{
-					if (UAnimSequence* AnimSequence = Cast<UAnimSequence>(DatabaseAnimationAssetBase->GetAnimationAsset()))
-					{
-						UE::AnimNext::IBlendStack::FGraphRequest NewGraphRequest;
-						NewGraphRequest.BlendArgs = SharedData->BlendArguments;
-						NewGraphRequest.AnimationGraph = SharedData->AnimationGraph;
+					const UObject* AnimationAsset = DatabaseAnimationAssetBase->GetAnimationAsset();
+					
+					UE::AnimNext::IBlendStack::FGraphRequest NewGraphRequest;
+					NewGraphRequest.BlendArgs = SharedData->BlendArguments;
 
-						FInstancedStruct& NewPayload = NewGraphRequest.Payloads.AddDefaulted_GetRef();
-						NewPayload.InitializeAs<FAnimNextPlayAnimPayload>();
-						FAnimNextPlayAnimPayload& NewPlayAnimPayload = NewPayload.GetMutable<FAnimNextPlayAnimPayload>();
-						NewPlayAnimPayload.AnimationObject = AnimSequence;
-						NewPlayAnimPayload.PlayRate = MotionMatchingState.WantedPlayRate;
-						NewPlayAnimPayload.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
-						NewPlayAnimPayload.IsLooping = SearchIndexAsset->IsLooping();
+					const UAnimNextAnimationGraph* AnimationGraph = IGraphFactory::GetGraphFromObjectWithFallback(Context, Binding, AnimationAsset);
+					if(AnimationGraph != nullptr)
+					{
+						// Create a default 'native data interface' payload via which we expect to communicate with the graph 
+						FInstancedStruct NewPayload;
+						NewPayload.InitializeAs<FAnimNextNativeDataInterface_AnimSequencePlayer>();
+						FAnimNextNativeDataInterface_AnimSequencePlayer& NewNativeInterface = NewPayload.GetMutable<FAnimNextNativeDataInterface_AnimSequencePlayer>();
+						NewNativeInterface.AnimSequence = Cast<UAnimSequence>(AnimationAsset);
+						NewNativeInterface.PlayRate = MotionMatchingState.WantedPlayRate;
+						NewNativeInterface.StartPosition = MotionMatchingState.CurrentSearchResult.AssetTime;
+						NewNativeInterface.Loop = SearchIndexAsset->IsLooping();
+
+						NewGraphRequest.GraphPayload.AddNative(MoveTemp(NewPayload));
+
+						IPayloadFactory::GetPayloadForGraphWithFallback(Context, Binding, AnimationAsset, AnimationGraph, NewGraphRequest.GraphPayload);
+
+						NewGraphRequest.AnimationGraph = AnimationGraph;
 
 						BlendStackBinding.PushGraph(Context, MoveTemp(NewGraphRequest));
 					}

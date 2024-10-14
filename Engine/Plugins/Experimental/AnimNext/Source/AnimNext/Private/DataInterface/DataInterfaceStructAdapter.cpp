@@ -14,7 +14,13 @@ const UAnimNextDataInterface* FDataInterfaceStructAdapter::GetDataInterface() co
 
 uint8* FDataInterfaceStructAdapter::GetMemoryForVariable(int32 InVariableIndex, FName InVariableName, const FProperty* InVariableProperty) const
 {
-	const FProperty* Property = StructView.GetScriptStruct()->FindPropertyByName(InVariableName);
+	const UScriptStruct* Struct = StructView.GetScriptStruct();
+	if(Struct == nullptr)
+	{
+		return nullptr;
+	}
+
+	const FProperty* Property = Struct->FindPropertyByName(InVariableName);
 	if(Property == nullptr)
 	{
 		return nullptr;

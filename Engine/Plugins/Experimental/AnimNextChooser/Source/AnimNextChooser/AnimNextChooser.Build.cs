@@ -6,7 +6,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public AnimNextChooser(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PublicDependencyModuleNames.AddRange(
+			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Core",
@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"AnimNext",
 					"Chooser",
+					"AnimNextAnimGraph",
 				}
 			);
 		}
