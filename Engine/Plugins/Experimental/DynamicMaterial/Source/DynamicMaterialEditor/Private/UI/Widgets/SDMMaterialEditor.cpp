@@ -37,6 +37,7 @@
 #include "UI/Widgets/SDMMaterialDesigner.h"
 #include "Utils/DMMaterialModelFunctionLibrary.h"
 #include "Utils/DMPrivate.h"
+#include "Utils/DMTextureSetFunctionLibrary.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -994,12 +995,12 @@ void SDMMaterialEditor::HandleDrop_TextureSet(UDMTextureSet* InTextureSet)
 	{
 		case EAppReturnType::No:
 			EditorOnlyData->Modify();
-			EditorOnlyData->AddTextureSet(InTextureSet, /* Replace */ false);
+			UDMTextureSetFunctionLibrary::AddTextureSetToModel(EditorOnlyData, InTextureSet, /* Replace */ false);
 			break;
 
 		case EAppReturnType::Yes:
 			EditorOnlyData->Modify();
-			EditorOnlyData->AddTextureSet(InTextureSet, /* Replace */ true);
+			UDMTextureSetFunctionLibrary::AddTextureSetToModel(EditorOnlyData, InTextureSet, /* Replace */ true);
 			break;
 
 		default:

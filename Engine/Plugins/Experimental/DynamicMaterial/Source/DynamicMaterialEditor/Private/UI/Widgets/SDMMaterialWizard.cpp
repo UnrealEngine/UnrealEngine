@@ -24,6 +24,7 @@
 #include "Utils/DMMaterialInstanceFunctionLibrary.h"
 #include "Utils/DMMaterialModelFunctionLibrary.h"
 #include "Utils/DMPrivate.h"
+#include "Utils/DMTextureSetFunctionLibrary.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBorder.h"
@@ -205,7 +206,7 @@ void SDMMaterialWizard::HandleDrop_TextureSet(UDMTextureSet* InTextureSet)
 	FDMScopedUITransaction Transaction(LOCTEXT("DropTextureSet", "Drop Texture Set"));
 
 	EditorOnlyData->Modify();
-	EditorOnlyData->AddTextureSet(InTextureSet, /* Replace */ true);
+	UDMTextureSetFunctionLibrary::AddTextureSetToModel(EditorOnlyData, InTextureSet, /* Replace */ true);
 
 	OpenMaterialInEditor();
 }

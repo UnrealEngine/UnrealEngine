@@ -24,6 +24,7 @@
 #include "ScopedTransaction.h"
 #include "Styling/SlateIconFinder.h"
 #include "Utils/DMMaterialModelFunctionLibrary.h"
+#include "Utils/DMTextureSetFunctionLibrary.h"
 
 #define LOCTEXT_NAMESPACE "FDMContentBrowserIntegration"
 
@@ -144,7 +145,7 @@ void FDMContentBrowserIntegration::OnCreateMaterialDesignerMaterialFromTextureSe
 
 	EditorOnlyData->SetChannelListPreset("All");
 
-	if (!EditorOnlyData->AddTextureSet(InTextureSet, /* Replace */ true))
+	if (!UDMTextureSetFunctionLibrary::AddTextureSetToModel(EditorOnlyData, InTextureSet, /* Replace */ true))
 	{
 		return;
 	}
@@ -213,7 +214,7 @@ void FDMContentBrowserIntegration::OnUpdateMaterialDesignerMaterialFromTextureSe
 	FScopedTransaction Transaction(LOCTEXT("AddTextureSet", "Add Texture Set"));
 	EditorOnlyData->Modify();
 
-	const bool bSuccess = EditorOnlyData->AddTextureSet(InTextureSet, bInReplace);
+	const bool bSuccess = UDMTextureSetFunctionLibrary::AddTextureSetToModel(EditorOnlyData, InTextureSet, bInReplace);
 
 	if (!bSuccess)
 	{

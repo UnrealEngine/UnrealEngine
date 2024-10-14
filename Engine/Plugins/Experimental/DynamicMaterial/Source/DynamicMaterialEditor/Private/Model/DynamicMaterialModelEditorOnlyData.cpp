@@ -7,8 +7,6 @@
 #include "Components/DMMaterialLayer.h"
 #include "Components/DMMaterialProperty.h"
 #include "Components/DMMaterialSlot.h"
-#include "Components/DMMaterialStageBlend.h"
-#include "Components/DMMaterialSubStage.h"
 #include "Components/DMMaterialValue.h"
 #include "Components/DMTextureUV.h"
 #include "Components/MaterialProperties/DMMPAmbientOcclusion.h"
@@ -28,20 +26,14 @@
 #include "Components/MaterialProperties/DMMPSurfaceThickness.h"
 #include "Components/MaterialProperties/DMMPTangent.h"
 #include "Components/MaterialProperties/DMMPWorldPositionOffset.h"
-#include "Components/MaterialStageExpressions/DMMSETextureSample.h"
-#include "Components/MaterialStageInputs/DMMSIExpression.h"
-#include "Components/MaterialStageInputs/DMMSIValue.h"
-#include "Components/MaterialValues/DMMaterialValueTexture.h"
 #include "CoreGlobals.h"
 #include "DMComponentPath.h"
 #include "DMDefs.h"
-#include "DMTextureSet.h"
 #include "DynamicMaterialEditorModule.h"
 #include "DynamicMaterialEditorSettings.h"
 #include "DynamicMaterialModule.h"
 #include "Factories/MaterialFactoryNew.h"
 #include "FileHelpers.h"
-#include "Framework/Notifications/NotificationManager.h"
 #include "IAssetTools.h"
 #include "Material/DynamicMaterialInstance.h"
 #include "Materials/Material.h"
@@ -52,8 +44,6 @@
 #include "Model/DynamicMaterialModel.h"
 #include "UObject/Package.h"
 #include "Utils/DMBuildRequestSubsystem.h"
-#include "Utils/DMUtils.h"
-#include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "MaterialDesignerModel"
 
@@ -645,208 +635,6 @@ TSharedRef<FDMMaterialBuildState> UDynamicMaterialModelEditorOnlyData::CreateBui
 	}
 
 	return BuildState;
-}
-
-bool UDynamicMaterialModelEditorOnlyData::AddTextureSet(UDMTextureSet* InTextureSet, bool bInReplaceSlots)
-{
-	bool bMadeChange = false;
-
-	TArray<UDMMaterialProperty*> InvalidProperties;
-
-	for (const TPair<EDMTextureSetMaterialProperty, FDMMaterialTexture>& MaterialTexture : InTextureSet->GetTextures())
-	{
-		if (MaterialTexture.Value.Texture.IsNull())
-		{
-			continue;
-		}
-
-		const EDMMaterialPropertyType PropertyType = FDMUtils::TextureSetMaterialPropertyToMaterialPropertyType(MaterialTexture.Key);
-
-		if (PropertyType == EDMMaterialPropertyType::None)
-		{
-			continue;
-		}
-
-		UDMMaterialProperty* Property = GetMaterialProperty(PropertyType);
-
-		if (!Property)
-		{
-			continue;
-		}
-
-		if (!Property->IsEnabled())
-		{
-			Property->SetEnabled(true);
-		}
-
-		if (!Property->IsValidForModel(*this))
-		{
-			InvalidProperties.Add(Property);
-		}
-
-		UDMMaterialSlot* Slot = GetSlotForMaterialProperty(PropertyType);
-
-		if (!Slot)
-		{
-			Slot = AddSlotForMaterialProperty(PropertyType);
-
-			if (!Slot)
-			{
-				continue;
-			}
-		}
-
-		UTexture* Texture = MaterialTexture.Value.Texture.LoadSynchronous();
-
-		if (!Texture)
-		{
-			continue;
-		}
-
-		if (GUndo)
-		{
-			Slot->Modify();
-		}
-
-		UDMMaterialLayerObject* Layer = nullptr;
-
-		{
-			const FDMUpdateGuard Guard;
-
-			Layer = Slot->AddDefaultLayer(PropertyType);
-
-			if (!ensure(Layer))
-			{
-				continue;
-			}
-
-			bMadeChange = true;
-
-			UDMMaterialStage* Stage = Layer->GetStage(EDMMaterialLayerStage::Base);
-
-			if (!ensure(Stage))
-			{
-				continue;
-			}
-
-			UDMMaterialStageInputExpression* NewExpression = UDMMaterialStageInputExpression::ChangeStageInput_Expression(
-				Stage,
-				UDMMaterialStageExpressionTextureSample::StaticClass(),
-				UDMMaterialStageBlend::InputB,
-				FDMMaterialStageConnectorChannel::WHOLE_CHANNEL,
-				0,
-				FDMMaterialStageConnectorChannel::WHOLE_CHANNEL
-			);
-
-			if (!ensure(NewExpression))
-			{
-				continue;
-			}
-
-			UDMMaterialSubStage* SubStage = NewExpression->GetSubStage();
-
-			if (!ensure(SubStage))
-			{
-				continue;
-			}
-
-			UDMMaterialStageInputValue* InputValue = UDMMaterialStageInputValue::ChangeStageInput_NewLocalValue(
-				SubStage,
-				0,
-				FDMMaterialStageConnectorChannel::WHOLE_CHANNEL,
-				EDMValueType::VT_Texture,
-				FDMMaterialStageConnectorChannel::WHOLE_CHANNEL
-			);
-
-			if (ensure(InputValue))
-			{
-				UDMMaterialValueTexture* InputTexture = Cast<UDMMaterialValueTexture>(InputValue->GetValue());
-
-				if (ensure(InputTexture))
-				{
-
-					InputTexture->SetValue(Texture);
-				}
-			}
-
-			if (UDMMaterialStageBlend* Blend = Cast<UDMMaterialStageBlend>(Stage->GetSource()))
-			{
-				EAvaColorChannel AvaColorChannel = EAvaColorChannel::None;
-
-				if (EnumHasAnyFlags(MaterialTexture.Value.TextureChannel, EDMTextureChannelMask::Red))
-				{
-					AvaColorChannel |= EAvaColorChannel::Red;
-				}
-
-				if (EnumHasAnyFlags(MaterialTexture.Value.TextureChannel, EDMTextureChannelMask::Green))
-				{
-					AvaColorChannel |= EAvaColorChannel::Green;
-				}
-
-				if (EnumHasAnyFlags(MaterialTexture.Value.TextureChannel, EDMTextureChannelMask::Blue))
-				{
-					AvaColorChannel |= EAvaColorChannel::Blue;
-				}
-
-				if (EnumHasAnyFlags(MaterialTexture.Value.TextureChannel, EDMTextureChannelMask::Alpha))
-				{
-					AvaColorChannel |= EAvaColorChannel::Alpha;
-				}
-
-				if (AvaColorChannel != EAvaColorChannel::RGBA)
-				{
-					Blend->SetBaseChannelOverride(AvaColorChannel);
-				}				
-			}
-
-			if (bInReplaceSlots)
-			{
-				for (int32 Index = Slot->GetLayers().Num() - 1; Index >= 0; --Index)
-				{
-					UDMMaterialLayerObject* LayerIter = Slot->GetLayer(Index);
-
-					if (!LayerIter || LayerIter->GetStage(EDMMaterialLayerStage::Base) == Stage)
-					{
-						continue;
-					}
-
-					Slot->RemoveLayer(LayerIter);
-				}
-			}
-		}
-
-		Layer->Update(Layer, EDMUpdateType::Structure);
-	}
-
-	/**
-	 * This entire function should not be here. It should be something on the texture set.
-	 * This warning should be there.
-	 */
-	if (!InvalidProperties.IsEmpty())
-	{
-		const FText WarningFormat = LOCTEXT(
-			"AddTextureSetFormat", 
-			"The following channels contain textures but are not valid for the current material settings:\n\n{0}"""
-		);
-
-		const FText IndividualWarningFormat = LOCTEXT("AddTextureSetIndividualFormat", "- {0}\n");
-
-		TArray<FText> ErrorStrings;
-		ErrorStrings.Reserve(InvalidProperties.Num());
-
-		for (UDMMaterialProperty* Property : InvalidProperties)
-		{
-			ErrorStrings.Add(FText::Format(IndividualWarningFormat, Property->GetDescription()));
-		}
-
-		const FText FullWarning = FText::Format(WarningFormat, FText::Join(FText::GetEmpty(), ErrorStrings));
-
-		FNotificationInfo Info(FullWarning);
-		Info.ExpireDuration = 5.0f;
-		FSlateNotificationManager::Get().AddNotification(Info);
-	}
-
-	return bMadeChange;
 }
 
 bool UDynamicMaterialModelEditorOnlyData::NeedsWizard() const

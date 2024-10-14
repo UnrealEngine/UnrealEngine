@@ -210,15 +210,6 @@ public:
 
 	DYNAMICMATERIALEDITOR_API TSharedRef<FDMMaterialBuildState> CreateBuildState(UMaterial* InMaterialToBuild, bool bInDirtyAssets = true) const;
 
-	/**
-	 * Integrates a Texture Set with the model.
-	 * @param InTextureSet The set to integrate.
-	 * @param bInReplaceSlots Whether to add to or completely replace slots.
-	 * @return True on success.
-	 */
-	UFUNCTION(BlueprintCallable, Category = "Material Designer")
-	DYNAMICMATERIALEDITOR_API bool AddTextureSet(UDMTextureSet* InTextureSet, bool bInReplaceSlots);
-
 	bool NeedsWizard() const;
 
 	DYNAMICMATERIALEDITOR_API void OnWizardComplete();
