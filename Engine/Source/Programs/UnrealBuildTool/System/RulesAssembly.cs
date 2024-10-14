@@ -177,18 +177,18 @@ namespace UnrealBuildTool
 			if (AssemblySourceFiles.Any())
 			{
 				// Add the parent assemblies as references so they can be used
-				List<string>? ReferencedAssemblies = null;
+				List<string>? ReferencedAssembies = null;
 				RulesAssembly? CurrentParent = Parent;
 				while (CurrentParent != null && CurrentParent.CompiledAssembly != null)
 				{
-					ReferencedAssemblies ??= new List<string>();
+					ReferencedAssembies ??= new List<string>();
 
-					ReferencedAssemblies.Add(CurrentParent.CompiledAssembly.Location);
+					ReferencedAssembies.Add(CurrentParent.CompiledAssembly.Location);
 					CurrentParent = CurrentParent.Parent;
 				}
 
 				PreprocessorDefines = GetPreprocessorDefinitions();
-				CompiledAssembly = DynamicCompilation.CompileAndLoadAssembly(AssemblyFileName, AssemblySourceFiles, Logger, ReferencedAssemblies: ReferencedAssemblies, PreprocessorDefines: PreprocessorDefines, DoNotCompile: bSkipCompile, ForceCompile: bForceCompile);
+				CompiledAssembly = DynamicCompilation.CompileAndLoadAssembly(AssemblyFileName, AssemblySourceFiles, Logger, ReferencedAssembies: ReferencedAssembies, PreprocessorDefines: PreprocessorDefines, DoNotCompile: bSkipCompile, ForceCompile: bForceCompile);
 			}
 
 			// Setup the module map
