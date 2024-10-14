@@ -946,7 +946,7 @@ namespace UF
 		/// Only valid when used in conjunction with Client, Server, or NetMulticast
 		Unreliable,
 
-		/// This function fulfills a contract of producing no side effects, and additionally implies BlueprintCallable.
+		/// This function will not have visible exec pins by default. Implies BlueprintCallable.
 		BlueprintPure,
 
 		/// This function can be called from blueprint code and should be exposed to the user of blueprint editing tools.
