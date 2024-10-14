@@ -84,7 +84,7 @@ struct FBytecodePrinter
 		// Print the procedure definition.
 		String += FString::Printf(
 			TEXT("%s = procedure(%p):\n"),
-			*CellFormatter.ToString(Context, Procedure),
+			*FString(Procedure.Name->AsStringView()),
 			&Procedure);
 
 		// Print the procedure constant table.

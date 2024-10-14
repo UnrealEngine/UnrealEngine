@@ -82,6 +82,10 @@ struct VProcedure : VCell
 
 	FOp* GetOpsBegin() { return BitCast<FOp*>(GetConstantsEnd()); }
 	FOp* GetOpsEnd() { return BitCast<FOp*>(BitCast<uint8*>(GetOpsBegin()) + NumOpBytes); }
+	bool ContainsPC(FOp* PC)
+	{
+		return GetOpsBegin() <= PC && PC < GetOpsEnd();
+	}
 
 	FValueOperand* GetOperandsBegin() { return BitCast<FValueOperand*>(GetOpsEnd()); }
 	FValueOperand* GetOperandsEnd() { return GetOperandsBegin() + NumOperands; }

@@ -8,11 +8,13 @@
 #include "VerseVM/VVMConservativeStackEntryFrame.h"
 #include "VerseVM/VVMConservativeStackExitFrame.h"
 #include "VerseVM/VVMContext.h"
+#include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMFailureContext.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMHardHandshakeContext.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMNeverDestroyed.h"
+#include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMSanitizers.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMThreadLocalContextHolder.h"
@@ -163,6 +165,17 @@ FContextImpl* FContextImpl::ClaimOrAllocateContext(EContextHeapRole HeapRole)
 	using namespace UE;
 	FContextImpl* Result;
 	Result = CurrentThreadContext.Get();
+	auto ApplyDebuggingBits = [](FContextImpl* Context) {
+		if (GetDebugger())
+		{
+			Context->State |= HasDebuggerBit;
+		}
+		if (GetSamplingProfiler())
+		{
+			Context->State |= HasSamplingProfilerBit;
+		}
+	};
+
 	if (Result)
 	{
 		TUniqueLock StateLock(Result->StateMutex);
@@ -170,6 +183,7 @@ FContextImpl* FContextImpl::ClaimOrAllocateContext(EContextHeapRole HeapRole)
 		V_DIE_UNLESS(Result->LifecycleState == EContextLifecycleState::LiveButUnused);
 		V_DIE_UNLESS(Result->HeapRole == HeapRole);
 		Result->LifecycleState = EContextLifecycleState::LiveAndInUse;
+		ApplyDebuggingBits(Result);
 	}
 	else
 	{
@@ -192,6 +206,7 @@ FContextImpl* FContextImpl::ClaimOrAllocateContext(EContextHeapRole HeapRole)
 			Result->ThreadLocalCacheNode = verse_heap_get_thread_local_cache_node();
 			Result->ThreadLocalCacheNodeVersion = pas_thread_local_cache_node_version(Result->ThreadLocalCacheNode);
 			Result->HeapRole = HeapRole;
+			ApplyDebuggingBits(Result);
 		}
 		LiveContexts->Add(Result);
 		CurrentThreadContext.Set(Result);
@@ -746,6 +761,44 @@ void* FContextImpl::RunAuxWeakReadBarrierNonNullSlow(void* Aux)
 	return RunWeakReadBarrierUnmarkedWhenActive(Aux, [this](const void* Aux) { MarkStack.MarkAuxNonNull(Aux); });
 }
 
+template <typename Function>
+void FContextImpl::AttachedOrDetachedDebuggerOrProfilerImpl(Function F)
+{
+	using namespace UE;
+	TUniqueLock CreationLock(ContextCreationMutex);
+
+	TSet<FContextImpl*> Contexts;
+	{
+		TUniqueLock Lock(LiveAndFreeContextsMutex);
+		Contexts = *LiveContexts;
+	}
+
+	for (FContextImpl* Context : Contexts)
+	{
+		TUniqueLock StateLock(Context->StateMutex);
+		F(Context);
+	}
+}
+
+void FContextImpl::AttachedDebugger()
+{
+	AttachedOrDetachedDebuggerOrProfilerImpl([](FContextImpl* Context) {
+		Context->State |= HasDebuggerBit;
+	});
+}
+void FContextImpl::DetachedDebugger()
+{
+	AttachedOrDetachedDebuggerOrProfilerImpl([](FContextImpl* Context) {
+		Context->State &= ~HasDebuggerBit;
+	});
+}
+void FContextImpl::AttachedSamplingProfiler()
+{
+	AttachedOrDetachedDebuggerOrProfilerImpl([](FContextImpl* Context) {
+		Context->State |= HasSamplingProfilerBit;
+	});
+}
+
 FNativeContext FContextImpl::MakeNewNativeContext()
 {
 	check(!AutoRTFM::IsClosed());
@@ -766,17 +819,17 @@ FNativeContext FContextImpl::MakeNewNativeContext()
 		Task = &VTask::New(Context, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
 	}
 	return {
-		&VFailureContext::New(
+		.FailureContext = &VFailureContext::New(
 			Context,
 			Task,
 			FailureContext,
 			*VFrame::GlobalEmptyFrame.Get(),
 			VValue(), // IncomingEffectToken doesn't matter here, since we bail out if we fail.
 			&StopInterpreterSentry),
-		nullptr,
-		nullptr,
-		Task,
-		nullptr};
+		.PC = nullptr,
+		.Frame = nullptr,
+		.Task = Task,
+		.Tail = nullptr};
 }
 
 void FNativeContext::Start(FRunningContext Context) const
@@ -835,6 +888,18 @@ void FContextImpl::StopComputationWatchdog()
 	bStopRequested.store(true, std::memory_order_seq_cst);
 	bVerseIsRunning.store(true, std::memory_order_seq_cst);
 	WaitForVerseCondition.NotifyAll();
+}
+
+FNativeContext::~FNativeContext()
+{
+	if (!Tail)
+	{
+		if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
+		{
+			SamplingProfiler->ProcedureToSample = nullptr;
+			SamplingProfiler->PCToSample = nullptr;
+		}
+	}
 }
 
 } // namespace Verse

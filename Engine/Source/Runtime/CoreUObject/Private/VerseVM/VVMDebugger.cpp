@@ -17,7 +17,16 @@ Verse::FDebugger* Verse::GetDebugger()
 
 void Verse::SetDebugger(FDebugger* Arg)
 {
+	StoreStoreFence();
 	GDebugger = Arg;
+	if (Arg)
+	{
+		FContext::AttachedDebugger();
+	}
+	else
+	{
+		FContext::DetachedDebugger();
+	}
 }
 
 namespace Verse

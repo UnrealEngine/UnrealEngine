@@ -42,6 +42,7 @@
 #include "VerseVM/VVMOption.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMRational.h"
+#include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMSuspension.h"
 #include "VerseVM/VVMTask.h"
 #include "VerseVM/VVMUniqueString.h"
@@ -2213,12 +2214,18 @@ class FInterpreter
 				State.PC = NextPC;
 			};
 
-			Context.CheckForHandshake();
+			Context.CheckForHandshake([&] {
+				if (FDebugger* Debugger = GetDebugger(); Debugger && State.PC != &StopInterpreterSentry)
+				{
+					Debugger->Notify(Context, *State.PC, *State.Frame, *Task);
+				}
 
-			if (FDebugger* Debugger = GetDebugger(); Debugger && State.PC != &StopInterpreterSentry)
-			{
-				Debugger->Notify(Context, *State.PC, *State.Frame, *Task);
-			}
+				if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
+				{
+					SamplingProfiler->ProcedureToSample = State.Frame->Procedure.Get();
+					SamplingProfiler->PCToSample = State.PC;
+				}
+			});
 
 			switch (State.PC->Opcode)
 			{

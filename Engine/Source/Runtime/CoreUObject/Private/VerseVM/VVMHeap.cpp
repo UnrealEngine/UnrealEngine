@@ -22,6 +22,7 @@
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMMarkStackVisitor.h"
 #include "VerseVM/VVMNeverDestroyed.h"
+#include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMSubspace.h"
 #include "pas_scavenger_ue.h"
 #include "verse_heap_mark_bits_page_commit_controller_ue.h"
@@ -463,6 +464,14 @@ bool FHeap::AttemptToTerminate(FIOContext Context)
 		MarkStack->Append(MoveTemp(TargetContext.GetMarkStack()));
 		ConditionVariable.NotifyAll();
 	});
+
+	if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
+	{
+		FMarkStack TempMarkStack;
+		SamplingProfiler->MarkReferencedCells(TempMarkStack);
+		TUniqueLock Lock(Mutex);
+		MarkStack->Append(MoveTemp(TempMarkStack));
+	}
 
 	TUniqueLock Lock(Mutex);
 	if (MarkStack->IsEmpty() && WeakBarrierState == EWeakBarrierState::AttemptingToTerminate)

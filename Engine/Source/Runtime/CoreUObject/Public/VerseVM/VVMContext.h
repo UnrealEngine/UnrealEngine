@@ -118,6 +118,19 @@ struct FContext
 		GetImpl()->SetIsInManuallyEmptyStack(bInIsInManuallyEmptyStack);
 	}
 
+	static void AttachedDebugger()
+	{
+		FContextImpl::AttachedDebugger();
+	}
+	static void DetachedDebugger()
+	{
+		FContextImpl::DetachedDebugger();
+	}
+	static void AttachedSamplingProfiler()
+	{
+		FContextImpl::AttachedSamplingProfiler();
+	}
+
 protected:
 	friend class FHeap; // FHeap should try to use FContext API whenever possible, but sometimes it isn't practical.
 	friend struct FIOContext;
@@ -527,10 +540,16 @@ struct FRunningContext : FAccessContext
 		return FIOContext(*this);
 	}
 
-	void CheckForHandshake() const
+	template <typename IfDebuggerOrProfilerCallback>
+	void CheckForHandshake(IfDebuggerOrProfilerCallback Callback) const
 	{
 		CheckInvariants();
-		GetImpl()->CheckForHandshake();
+		GetImpl()->CheckForHandshake(Callback);
+	}
+
+	void CheckForHandshake() const
+	{
+		CheckForHandshake([] {});
 	}
 
 	// Note: This is a good candidate for becoming an 'onEnterVerseVM' function
@@ -763,11 +782,11 @@ void FContextImpl::RunInNativeContext(VFailureContext* FailureContext, const FOp
 {
 	check(!AutoRTFM::IsClosed()); // This is meant to be run in the open
 	FNativeContext NativeContext{
-		FailureContext,
-		PC,
-		Frame,
-		Task,
-		_NativeContext};
+		.FailureContext = FailureContext,
+		.PC = PC,
+		.Frame = Frame,
+		.Task = Task,
+		.Tail = _NativeContext};
 	TGuardValue<FNativeContext*> NativeContextGuard(_NativeContext, &NativeContext);
 	F();
 }

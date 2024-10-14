@@ -84,6 +84,8 @@ struct FNativeContext
 	VTask* Task;
 	FNativeContext* Tail;
 
+	COREUOBJECT_API ~FNativeContext();
+
 	COREUOBJECT_API void Start(FRunningContext Context) const;
 	COREUOBJECT_API void Commit(FRunningContext Context) const;
 };
@@ -141,12 +143,22 @@ struct FContextImpl
 		}
 	}
 
-	void CheckForHandshake()
+	template <typename IfDebuggerOrProfilerCallback>
+	void CheckForHandshake(IfDebuggerOrProfilerCallback Callback)
 	{
 		std::atomic_signal_fence(std::memory_order_seq_cst);
-		if (State != HasAccessBit)
+		uint8 CurrentState = State.load(std::memory_order_relaxed);
+		if (CurrentState != HasAccessBit)
 		{
-			CheckForHandshakeSlow();
+			static constexpr TState DebuggerOrProfilerBits = HasDebuggerBit | HasSamplingProfilerBit;
+			if ((CurrentState & ~DebuggerOrProfilerBits) != HasAccessBit)
+			{
+				CheckForHandshakeSlow();
+			}
+			if (!!(CurrentState & DebuggerOrProfilerBits))
+			{
+				Callback();
+			}
 		}
 	}
 
@@ -411,6 +423,9 @@ struct FContextImpl
 	COREUOBJECT_API void StartComputationWatchdog();
 	void PauseComputationWatchdog() { bVerseIsRunning.store(false, std::memory_order_seq_cst); }
 	void StopComputationWatchdog();
+	static void AttachedDebugger();
+	static void DetachedDebugger();
+	static void AttachedSamplingProfiler();
 
 private:
 	friend struct FAccessContext;
@@ -496,11 +511,16 @@ private:
 
 	COREUOBJECT_API FNativeContext MakeNewNativeContext();
 
+	template <typename Function>
+	static void AttachedOrDetachedDebuggerOrProfilerImpl(Function F);
+
 	EContextLifecycleState LifecycleState = EContextLifecycleState::Free;
 
 	static constexpr TState HasAccessBit = 1;
 	static constexpr TState HandshakeRequestedBit = 2;
 	static constexpr TState StopRequestedBit = 4;
+	static constexpr TState HasDebuggerBit = 8;
+	static constexpr TState HasSamplingProfilerBit = 16;
 
 	// This variable has a very particular synchronization story:
 	// - The thread that this context belongs to may CAS this without holding the StateMutex.
