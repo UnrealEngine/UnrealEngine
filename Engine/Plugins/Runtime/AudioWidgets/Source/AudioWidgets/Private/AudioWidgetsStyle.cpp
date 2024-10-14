@@ -13,6 +13,7 @@
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Engine/Texture2D.h"
 #include "Misc/Paths.h"
+#include "Styling/AppStyle.h"
 #include "Styling/StyleColors.h"
 #include "Styling/SlateStyleRegistry.h"
 
@@ -26,7 +27,7 @@ namespace AudioWidgetsStylePrivate
 FAudioWidgetsStyle::FAudioWidgetsStyle()
 	: FSlateStyleSet(StyleName)
 {
-	SetParentStyleName("CoreStyle");
+	SetParentStyleName(FAppStyle::GetAppStyleSetName());
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Runtime/AudioWidgets/Content"));
 	SetResources();
 

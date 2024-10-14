@@ -1715,28 +1715,24 @@ namespace Metasound
 
 		void FEditor::CreateAnalyzers(UMetaSoundSource& MetaSoundSource)
 		{
-			if (ensure(GEditor))
+			const ISlateStyle* StyleSet = FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle");
+			if (ensure(GEditor) && ensure(StyleSet))
 			{
 				const Audio::FDeviceId AudioDeviceId = GEditor->GetMainAudioDeviceID();
 				constexpr UAudioBus* DefaultBus = nullptr;
 
 				if (!OutputMeter.IsValid())
 				{
-					const UMetasoundEditorSettings* EditorSettings = GetDefault<UMetasoundEditorSettings>();
-					check(EditorSettings)
-					const bool bUseAudioMaterialWidgets = EditorSettings->bUseAudioMaterialWidgets;
-					if (bUseAudioMaterialWidgets)
+					const FName MaterialMeterStyleName("AudioMaterialMeter.Style");
+					if (StyleSet->HasWidgetStyle<FAudioMaterialMeterStyle>(MaterialMeterStyleName))
 					{
-						const FAudioMaterialMeterStyle* MeterStyle = EditorSettings->GetMeterStyle();
-						if (ensureMsgf(MeterStyle, TEXT("Failed to find MaterialMeterStyle when attempting to build MetaSound Editor output meter. Falling back to default non-material meter.")))
-						{
-							OutputMeter = MakeShared<AudioWidgets::FAudioMeter>(MetaSoundSource.NumChannels, AudioDeviceId, *MeterStyle, DefaultBus);
-						}
+						const FAudioMaterialMeterStyle& AudioMaterialMeterStyle = StyleSet->GetWidgetStyle<FAudioMaterialMeterStyle>(MaterialMeterStyleName);
+						OutputMeter = MakeShared<AudioWidgets::FAudioMeter>(MetaSoundSource.NumChannels, AudioDeviceId, AudioMaterialMeterStyle, DefaultBus);
 					}
-
-					if (!OutputMeter.IsValid())
+					else
 					{
-						OutputMeter = MakeShared<AudioWidgets::FAudioMeter>(MetaSoundSource.NumChannels, AudioDeviceId, DefaultBus, &Style::GetMeterDefaultColorStyle());
+						const FAudioMeterDefaultColorStyle& MeterDefaultColorStyle = StyleSet->GetWidgetStyle<FAudioMeterDefaultColorStyle>("AudioMeter.DefaultColorStyle");
+						OutputMeter = MakeShared<AudioWidgets::FAudioMeter>(MetaSoundSource.NumChannels, AudioDeviceId, DefaultBus, &MeterDefaultColorStyle);
 					}
 				}
 				else if (OutputMeter->GetAudioBus()->GetNumChannels() != MetaSoundSource.NumChannels)
@@ -1760,13 +1756,13 @@ namespace Metasound
 						OscilloscopeMaxTimeWindowMs,
 						OscilloscopeAnalysisPeriodMs,
 						OscilloscopePanelLayoutType,
-						&Style::GetOscilloscopeStyle());
+						&StyleSet->GetWidgetStyle<FAudioOscilloscopePanelStyle>("AudioOscilloscope.PanelStyle"));
 				}
 				else if (OutputOscilloscope->GetAudioBus()->GetNumChannels() != MetaSoundSource.NumChannels)
 				{
 					OutputOscilloscope->CreateAudioBus(MetaSoundNumChannels);
 					OutputOscilloscope->CreateDataProvider(AudioDeviceId, OscilloscopeTimeWindowMs, OscilloscopeMaxTimeWindowMs, OscilloscopeAnalysisPeriodMs, OscilloscopePanelLayoutType);
-					OutputOscilloscope->CreateOscilloscopeWidget(MetaSoundNumChannels, OscilloscopePanelLayoutType, &Style::GetOscilloscopeStyle());
+					OutputOscilloscope->CreateOscilloscopeWidget(MetaSoundNumChannels, OscilloscopePanelLayoutType, &StyleSet->GetWidgetStyle<FAudioOscilloscopePanelStyle>("AudioOscilloscope.PanelStyle"));
 				}
 
 				// Init Vectorscope
@@ -1783,13 +1779,13 @@ namespace Metasound
 						VectorscopeMaxTimeWindowMs,
 						VectorscopeAnalysisPeriodMs,
 						VectorscopePanelLayoutType,
-						&Style::GetVectorscopeStyle());
+						&StyleSet->GetWidgetStyle<FAudioVectorscopePanelStyle>("AudioVectorscope.PanelStyle"));
 				}
 				else if (OutputVectorscope->GetAudioBus()->GetNumChannels() != MetaSoundSource.NumChannels)
 				{
 					OutputVectorscope->CreateAudioBus(MetaSoundNumChannels);
 					OutputVectorscope->CreateDataProvider(AudioDeviceId, VectorscopeTimeWindowMs, VectorscopeMaxTimeWindowMs, VectorscopeAnalysisPeriodMs);
-					OutputVectorscope->CreateVectorscopeWidget(VectorscopePanelLayoutType, &Style::GetVectorscopeStyle());
+					OutputVectorscope->CreateVectorscopeWidget(VectorscopePanelLayoutType, &StyleSet->GetWidgetStyle<FAudioVectorscopePanelStyle>("AudioVectorscope.PanelStyle"));
 				}
 
 				if (!OutputSpectrumAnalyzer.IsValid())
@@ -1883,7 +1879,7 @@ namespace Metasound
 							SpectrumAnalyzerSettings.bDisplaySoundLevelAxisLabels = !SpectrumAnalyzerSettings.bDisplaySoundLevelAxisLabels;
 							GetMutableDefault<UMetasoundEditorSettings>()->SaveConfig();
 						});
-					Params.PlotStyle = &Style::GetSpectrumPlotStyle();
+					Params.PlotStyle = &StyleSet->GetWidgetStyle<FAudioSpectrumPlotStyle>("AudioSpectrumPlot.Style");
 					OutputSpectrumAnalyzer = MakeShared<AudioWidgets::FAudioSpectrumAnalyzer>(Params);
 				}
 				else if (OutputSpectrumAnalyzer->GetAudioBus()->GetNumChannels() != MetaSoundSource.NumChannels)

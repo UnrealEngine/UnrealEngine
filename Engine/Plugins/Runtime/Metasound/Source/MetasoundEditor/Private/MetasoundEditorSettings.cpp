@@ -61,58 +61,6 @@ void UMetasoundEditorSettings::PostEditChangeProperty(FPropertyChangedEvent& Pro
 }
 #endif // WITH_EDITOR
 
-const FAudioMaterialKnobStyle* UMetasoundEditorSettings::GetKnobStyle() const
-{
-	if (const UObject* Style = KnobStyleOverride.TryLoad())
-	{
-		if (const USlateWidgetStyleAsset* SlateWidgetStyleAsset = CastChecked<USlateWidgetStyleAsset>(Style))
-		{
-			return SlateWidgetStyleAsset->GetStyle<FAudioMaterialKnobStyle>();
-		}
-	}
-
-	return &FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioMaterialKnobStyle>("AudioMaterialKnob.Style");
-}
-
-const FAudioMaterialSliderStyle* UMetasoundEditorSettings::GetSliderStyle() const
-{
-	if (const UObject* Style = SliderStyleOverride.TryLoad())
-	{
-		if (const USlateWidgetStyleAsset* SlateWidgetStyleAsset = CastChecked<USlateWidgetStyleAsset>(Style))
-		{
-			return SlateWidgetStyleAsset->GetStyle<FAudioMaterialSliderStyle>();
-		}
-	}
-
-	return &FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioMaterialSliderStyle>("AudioMaterialSlider.Style");
-}
-
-const FAudioMaterialButtonStyle* UMetasoundEditorSettings::GetButtonStyle() const
-{
-	if (const UObject* Style = ButtonStyleOverride.TryLoad())
-	{
-		if (const USlateWidgetStyleAsset* SlateWidgetStyleAsset = CastChecked<USlateWidgetStyleAsset>(Style))
-		{
-			return SlateWidgetStyleAsset->GetStyle<FAudioMaterialButtonStyle>();
-		}
-	}
-
-	return &FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioMaterialButtonStyle>("AudioMaterialButton.Style");
-}
-
-const FAudioMaterialMeterStyle* UMetasoundEditorSettings::GetMeterStyle() const
-{
-	if (const UObject* Style = MeterStyleOverride.TryLoad())
-	{
-		if (const USlateWidgetStyleAsset* SlateWidgetStyleAsset = CastChecked<USlateWidgetStyleAsset>(Style))
-		{
-			return SlateWidgetStyleAsset->GetStyle<FAudioMaterialMeterStyle>();
-		}
-	}
-
-	return &FAudioWidgetsStyle::Get().GetWidgetStyle<FAudioMaterialMeterStyle>("AudioMaterialMeter.Style");
-}
-
 Metasound::Engine::FPageResolutionEditorResults UMetasoundEditorSettings::ResolveAuditionPage(const TArray<FGuid>& InPageIDs) const
 {
 	using namespace Metasound;

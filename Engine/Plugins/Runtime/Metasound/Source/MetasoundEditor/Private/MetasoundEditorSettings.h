@@ -295,19 +295,7 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 	//~UObject
-		
-	/** Get the AudioMaterialKnob Style. If KnobStyleOverride is not set, returns default style.*/
-	const FAudioMaterialKnobStyle* GetKnobStyle() const;
-
-	/** Get the AudioMaterialSlider Style. If SliderStyleOverride is not set, returns default style.*/
-	const FAudioMaterialSliderStyle* GetSliderStyle() const;
 	
-	/** Get the AudioMaterialButton Style. If ButtonStyleOverride is not set, returns default style.*/
-	const FAudioMaterialButtonStyle* GetButtonStyle() const;
-	
-	/** Get the AudioMaterialMeter Style. If MeterStyleOverride is not set, returns default style.*/
-	const FAudioMaterialMeterStyle* GetMeterStyle() const;
-
 	Metasound::Engine::FPageResolutionEditorResults ResolveAuditionPage(const TArray<FGuid>& InPageIDs) const;
 	
 	/** Given the provided AuditionPageID, returns the resolved PageID from the provided array of values based on fallback logic. */

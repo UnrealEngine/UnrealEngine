@@ -66,7 +66,10 @@ namespace Metasound::Editor
 				FAudioSpectrumAnalyzerParams Params;
 				Params.NumChannels = 1;
 				Params.AudioDeviceId = GEditor->GetMainAudioDeviceID();
-				Params.PlotStyle = &Style::GetSpectrumPlotStyle();
+				if (const ISlateStyle* StyleSet = FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle"))
+				{
+					Params.PlotStyle = &StyleSet->GetWidgetStyle<FAudioSpectrumPlotStyle>("AudioSpectrumPlot.Style");
+				}
 				SpectrumAnalyzer = MakeShared<FAudioSpectrumAnalyzer>(Params);
 			}
 

@@ -871,7 +871,7 @@ namespace Metasound
 					{
 						SAssignNew(FloatInputWidget, SAudioMaterialLabeledSlider)
 							.Owner(GraphMember->GetOwningGraph())
-							.Style(EditorSettings->GetSliderStyle())
+							.Style(FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle"), "AudioMaterialSlider.Style")
 							.AudioUnitsValueType(DefaultFloat->WidgetUnitValueType)
 							.bUseLinearOutput(DefaultFloat->VolumeWidgetUseLinearOutput)
 							.OnValueChanged_Lambda(OnValueChangedLambda)
@@ -1004,7 +1004,7 @@ namespace Metasound
 					{
 						SAssignNew(FloatInputWidget, SAudioMaterialLabeledKnob)
 							.Owner(GraphMember->GetOwningGraph())
-							.Style(EditorSettings->GetKnobStyle())
+							.Style(FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle"), "AudioMaterialKnob.Style")
 							.OnValueChanged_Lambda(OnValueChangedLambda)
 							.AudioUnitsValueType(DefaultFloat->WidgetUnitValueType)
 							.bUseLinearOutput(DefaultFloat->VolumeWidgetUseLinearOutput)
@@ -1163,7 +1163,7 @@ namespace Metasound
 							};
 
 							SAssignNew(MaterialButtonWidget, SAudioMaterialButton)
-								.AudioMaterialButtonStyle(EditorSettings->GetButtonStyle())
+								.AudioMaterialButtonStyle(FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle"), "AudioMaterialButton.Style")
 								.OnBooleanValueChanged_Lambda(OnBoolValueChangedLambda)
 								.OnMouseCaptureEnd_Lambda(OnBoolMouseCaptureEndLambda)
 								.bIsPressedAttribute(DefaultBool->GetDefaultAs<bool>());

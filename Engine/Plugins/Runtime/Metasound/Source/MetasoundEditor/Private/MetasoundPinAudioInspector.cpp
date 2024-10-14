@@ -43,13 +43,19 @@ namespace Metasound::Editor
 
 		constexpr int32 NumChannels = 1; // Audio wires are currently mono signals
 
+		const FAudioOscilloscopePanelStyle* OscilloscopePanelStyle = nullptr;
+		if (const ISlateStyle* StyleSet = FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle"))
+		{
+			OscilloscopePanelStyle = &StyleSet->GetWidgetStyle<FAudioOscilloscopePanelStyle>("AudioOscilloscope.PanelStyle");
+		}
+
 		Oscilloscope = MakeShared<AudioWidgets::FAudioOscilloscope>(AudioDeviceId,
 			NumChannels,
 			/*InTimeWindowMs*/     10.0f,
 			/*InMaxTimeWindowMs*/  10.0f,
 			/*InAnalysisPeriodMs*/ 10.0f,
 			/*InPanelLayoutType*/  EAudioPanelLayoutType::Basic,
-			/*InOscilloscopePanelStyle*/ &Style::GetOscilloscopeStyle()
+			/*InOscilloscopePanelStyle*/ OscilloscopePanelStyle
 		);
 
 		PinAudioInspectorWidget = SNew(SMetasoundPinAudioInspector)

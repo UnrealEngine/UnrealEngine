@@ -2,6 +2,7 @@
 #include "MetasoundEditorModule.h"
 
 #include "AssetTypeActions_Base.h"
+#include "AudioMaterialSlate/AudioMaterialSlateTypes.h"
 #include "AudioMeter.h"
 #include "AudioOscilloscopePanelStyle.h"
 #include "AudioSpectrumPlotStyle.h"
@@ -86,7 +87,7 @@ namespace Metasound
 			FSlateStyle()
 				: FSlateStyleSet("MetaSoundStyle")
 			{
-				SetParentStyleName(FAppStyle::GetAppStyleSetName());
+				SetParentStyleName(FAudioWidgetsStyle::Get().GetStyleSetName());
 
 				SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Runtime/Metasound/Content/Editor/Slate"));
 				SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
@@ -198,8 +199,112 @@ namespace Metasound
 					Set("MetasoundEditor.MetasoundSource.Preset.Thumbnail", new IMAGE_BRUSH_SVG(TEXT("Icons/metasoundsourcepreset_thumbnail"), Icon20x20));
 				}
 
+				// Audio Widgets
+				{
+					const FLinearColor& AnalyzerForegroundColor = GetColor("MetasoundEditor.Analyzers.ForegroundColor");
+
+					// Add static overrides for these widget styles:
+					FAudioMeterDefaultColorStyle MeterStyle;
+					MeterStyle.MeterValueColor = AnalyzerForegroundColor;
+					Set("AudioMeter.DefaultColorStyle", MeterStyle);
+
+					Set("AudioOscilloscope.PanelStyle", FAudioOscilloscopePanelStyle()
+						.SetWaveViewerStyle(FSampledSequenceViewerStyle()
+							.SetSequenceColor(AnalyzerForegroundColor)));
+
+					Set("AudioSpectrumPlot.Style", FAudioSpectrumPlotStyle()
+						.SetCrosshairColor(FSlateColor(AnalyzerForegroundColor).UseSubduedForeground())
+						.SetSpectrumColor(AnalyzerForegroundColor));
+
+					Set("AudioVectorscope.PanelStyle", FAudioVectorscopePanelStyle()
+						.SetVectorViewerStyle(FSampledSequenceVectorViewerStyle()
+							.SetLineColor(AnalyzerForegroundColor)));
+
+					// Add dynamic overrides for the widget style types with settings overrides:
+					AddDynamicLoadedWidgetStyle<FAudioMaterialKnobStyle>([]() { return GetDefault<UMetasoundEditorSettings>()->KnobStyleOverride; });
+					AddDynamicLoadedWidgetStyle<FAudioMaterialSliderStyle>([]() { return GetDefault<UMetasoundEditorSettings>()->SliderStyleOverride; });
+					AddDynamicLoadedWidgetStyle<FAudioMaterialButtonStyle>([]() { return GetDefault<UMetasoundEditorSettings>()->ButtonStyleOverride; });
+					AddDynamicLoadedWidgetStyle<FAudioMaterialMeterStyle>([]() { return GetDefault<UMetasoundEditorSettings>()->MeterStyleOverride; });
+				}
+
 				FSlateStyleRegistry::RegisterSlateStyle(*this);
 			}
+
+		private:
+			virtual const FSlateWidgetStyle* GetWidgetStyleInternal(const FName DesiredTypeName, const FName StyleName, const FSlateWidgetStyle* DefaultStyle, bool bWarnIfNotFound) const override
+			{
+				if (const auto* WidgetStyleLoader = AudioMaterialWidgetStyleLoaders.Find(DesiredTypeName))
+				{
+					const UMetasoundEditorSettings* EditorSettings = GetDefault<UMetasoundEditorSettings>();
+					if (EditorSettings == nullptr || !EditorSettings->bUseAudioMaterialWidgets)
+					{
+						ensure(!bWarnIfNotFound);
+
+						// AudioMaterialWidgets are disabled, so explicitly return null rather than fallback to the base style.
+						return nullptr;
+					}
+					
+					if (const FSlateWidgetStyle* CustomWidgetStyle = (*WidgetStyleLoader)->LoadWidgetStyle())
+					{
+						return CustomWidgetStyle;
+					}
+				}
+				
+				const FSlateWidgetStyle* WidgetStyle = FSlateStyleSet::GetWidgetStyleInternal(DesiredTypeName, StyleName, DefaultStyle, bWarnIfNotFound);
+				ensure(!bWarnIfNotFound || WidgetStyle != nullptr);
+				return WidgetStyle;
+			}
+
+			using FGetAssetPathFunc = TFunction<FSoftObjectPath()>;
+
+			template<std::derived_from<FSlateWidgetStyle> WidgetStyleType>
+			void AddDynamicLoadedWidgetStyle(FGetAssetPathFunc GetAssetPath)
+			{
+				static_assert(std::is_base_of_v<FAudioMaterialWidgetStyle, WidgetStyleType>);
+				AudioMaterialWidgetStyleLoaders.Add(WidgetStyleType::TypeName, MakeShared<TWidgetStyleLoader<WidgetStyleType>>(GetAssetPath));
+			}
+
+			class IWidgetStyleLoader
+			{
+			public:
+				virtual ~IWidgetStyleLoader() {};
+				virtual const FSlateWidgetStyle* LoadWidgetStyle() = 0;
+			};
+
+			template<std::derived_from<FSlateWidgetStyle> WidgetStyleType>
+			class TWidgetStyleLoader : public IWidgetStyleLoader
+			{
+			public:
+				TWidgetStyleLoader(FGetAssetPathFunc InGetAssetPath)
+					: GetAssetPath(InGetAssetPath)
+				{
+					//
+				}
+
+				virtual const FSlateWidgetStyle* LoadWidgetStyle() override
+				{
+					TSoftObjectPtr<USlateWidgetStyleAsset> SoftObjectPtr(GetAssetPath());
+					if (const USlateWidgetStyleAsset* WidgetStyleAsset = SoftObjectPtr.LoadSynchronous())
+					{
+						if (const WidgetStyleType* WidgetStyle = WidgetStyleAsset->GetStyle<WidgetStyleType>())
+						{
+							// Copy style:
+							CachedStyle = *WidgetStyle;
+
+							// Return pointer to our copy:
+							return &CachedStyle;
+						}
+					}
+
+					return nullptr;
+				}
+
+			private:
+				FGetAssetPathFunc GetAssetPath;
+				WidgetStyleType CachedStyle;
+			};
+
+			TMap<FName, TSharedRef<IWidgetStyleLoader>> AudioMaterialWidgetStyleLoaders;
 		};
 
 		namespace Style
@@ -207,21 +312,6 @@ namespace Metasound
 			FSlateIcon CreateSlateIcon(FName InName)
 			{
 				return { "MetaSoundStyle", InName};
-			}
-
-			const FSlateColor& GetDefaultAnalyzerColor()
-			{
-				auto MakeColor = []() -> FSlateColor
-				{
-					if (const ISlateStyle* MetaSoundStyle = FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle"))
-					{
-						return MetaSoundStyle->GetColor("MetasoundEditor.Analyzers.ForegroundColor");
-					}
-
-					return FStyleColors::AccentWhite;
-				};
-				static const FSlateColor AnalyzerColor = MakeColor();
-				return AnalyzerColor;
 			}
 
 			const FSlateBrush& GetSlateBrushSafe(FName InName)
@@ -245,33 +335,6 @@ namespace Metasound
 				return NullBrush;
 			}
 
-			const FAudioMeterDefaultColorStyle& GetMeterDefaultColorStyle()
-			{
-				auto MakeStyle = []()
-				{
-					FAudioMeterDefaultColorStyle MeterStyle;
-					MeterStyle.MeterValueColor = GetDefaultAnalyzerColor().GetSpecifiedColor();
-					return MeterStyle;
-				};
-				static const FAudioMeterDefaultColorStyle ThisStyle = MakeStyle();
-				return ThisStyle;
-			}
-
-			const FAudioOscilloscopePanelStyle& GetOscilloscopeStyle()
-			{
-				auto MakeStyle = []()
-				{
-					FAudioOscilloscopePanelStyle OscStyle;
-					FSampledSequenceViewerStyle SampleView;
-					SampleView.SequenceColor = GetDefaultAnalyzerColor();
-					OscStyle.SetWaveViewerStyle(SampleView);
-
-					return OscStyle;
-				};
-				static FAudioOscilloscopePanelStyle ThisStyle = MakeStyle();
-				return ThisStyle;
-			}
-
 			const FSlateColor& GetPageExecutingColor()
 			{
 				auto MakeColor = []() -> FSlateColor
@@ -285,34 +348,6 @@ namespace Metasound
 				};
 				static const FSlateColor AnalyzerColor = MakeColor();
 				return AnalyzerColor;
-			}
-
-			const FAudioSpectrumPlotStyle& GetSpectrumPlotStyle()
-			{
-				auto MakeStyle = []()
-				{
-					FAudioSpectrumPlotStyle PlotStyle;
-					const FSlateColor AnalyzerColor = GetDefaultAnalyzerColor();
-					PlotStyle.CrosshairColor = AnalyzerColor.UseSubduedForeground();
-					PlotStyle.SpectrumColor = AnalyzerColor;
-					return PlotStyle;
-				};
-				static FAudioSpectrumPlotStyle ThisStyle = MakeStyle();
-				return ThisStyle;
-			}
-
-			const FAudioVectorscopePanelStyle& GetVectorscopeStyle()
-			{
-				auto MakeStyle = []()
-				{
-					FAudioVectorscopePanelStyle PanelStyle;
-					FSampledSequenceVectorViewerStyle VectorViewStyle;
-					VectorViewStyle.LineColor = GetDefaultAnalyzerColor().GetSpecifiedColor();
-					PanelStyle.SetVectorViewerStyle(VectorViewStyle);
-					return PanelStyle;
-				};
-				static FAudioVectorscopePanelStyle ThisStyle = MakeStyle();
-				return ThisStyle;
 			}
 		} // namespace Style
 
