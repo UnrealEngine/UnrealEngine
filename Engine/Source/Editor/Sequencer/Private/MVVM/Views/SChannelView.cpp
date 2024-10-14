@@ -251,7 +251,8 @@ FReply SChannelView::OnMouseButtonDown(const FGeometry& MyGeometry, const FPoint
 		HoveredKeys = KeyHotspot->Keys;
 	}
 
-	if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
+	// Create keys with middle mouse button only if there are no modifier keys down (to prevent zoom scrolling and creating keys at the same time)
+	if (!MouseEvent.GetModifierKeys().AnyModifiersDown() && MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
 	{
 		GEditor->BeginTransaction(LOCTEXT("CreateKey_Transaction", "Create Key"));
 
@@ -382,7 +383,7 @@ FReply SChannelView::OnMouseMove(const FGeometry& MyGeometry, const FPointerEven
 
 FReply SChannelView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
+	if (!MouseEvent.GetModifierKeys().AnyModifiersDown() && MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
 	{
 		TSharedPtr<FSequencer> Sequencer = LegacyGetSequencer();
 

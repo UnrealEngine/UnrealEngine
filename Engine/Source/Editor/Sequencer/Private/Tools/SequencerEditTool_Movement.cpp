@@ -175,8 +175,11 @@ TSharedPtr<UE::Sequencer::ISequencerEditToolDragOperation> FSequencerEditTool_Mo
 		// Gather the draggable sections from all selected models
 		const bool bModelsSelected = Selection.TrackArea.Num() > 0;
 		const bool bKeySelected = Selection.KeySelection.Num() > 0;
+		
 		// @todo sequencer: Make this a customizable UI command modifier?
-		const bool bIsDuplicateEvent = MouseEvent.IsAltDown() || MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton;
+		const bool bIsDuplicateEvent = 
+			MouseEvent.IsAltDown() || 
+			(!MouseEvent.GetModifierKeys().AnyModifiersDown() && MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton);
 
 		FSectionHotspotBase* SectionHotspot = DelayedDrag->Hotspot->CastThis<FSectionHotspotBase>();
 		FKeyHotspot*         KeyHotspot     = DelayedDrag->Hotspot->CastThis<FKeyHotspot>();
@@ -306,7 +309,11 @@ FReply FSequencerEditTool_Movement::OnMouseButtonUp(SWidget& OwnerWidget, const 
 		DragOperation->OnEndDrag(MouseEvent, MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), SequencerWidget->GetVirtualTrackArea(&TrackArea));
 		DragOperation = nullptr;
 
-		if (MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton)
+		const bool bIsDuplicateEvent =
+			MouseEvent.IsAltDown() ||
+			(!MouseEvent.GetModifierKeys().AnyModifiersDown() && MouseEvent.GetEffectingButton() == EKeys::MiddleMouseButton);
+
+		if (bIsDuplicateEvent)
 		{
 			GEditor->EndTransaction();
 		}
