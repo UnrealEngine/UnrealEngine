@@ -149,6 +149,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Material Designer")
 	DYNAMICMATERIALEDITOR_API void SetResponsiveAAEnabled(bool bInEnabled);
 
+	UFUNCTION(BlueprintPure, Category = "Material Designer")
+	DYNAMICMATERIALEDITOR_API float GetDisplacementCenter() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Material Designer")
+	DYNAMICMATERIALEDITOR_API void SetDisplacementCenter(float InCenter);
+
+	UFUNCTION(BlueprintPure, Category = "Material Designer")
+	DYNAMICMATERIALEDITOR_API float GetDisplacementMagnitude() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Material Designer")
+	DYNAMICMATERIALEDITOR_API void SetDisplacementMagnitude(float InMagnitude);
+
 	UFUNCTION(BlueprintCallable, Category = "Material Designer")
 	DYNAMICMATERIALEDITOR_API void SetChannelListPreset(FName InPresetName);
 
@@ -281,6 +293,14 @@ protected:
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta = (DisplayName = "Nanite Tessellation"))
 	bool bNaniteTessellationEnabled;
 
+	/** Mid point for displacement in the range 0-1. */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer", meta = ( UIMin = 0, UIMax = 1, ClampMin = 0, ClampMax = 1))
+	float DisplacementCenter;
+
+	/** Multipler for displacement values. */
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Material Designer")
+	float DisplacementMagnitude;
+
 	/**
 	 * Indicates that the material should be rendered using responsive anti-aliasing. Improves sharpness of small moving particles such as sparks.
 	 * Only use for small moving features because it will cause aliasing of the background.
@@ -397,6 +417,7 @@ protected:
 	void OnBlendModeChanged();
 	void OnShadingModelChanged();
 	void OnMaterialFlagChanged();
+	void OnDisplacementSettingsChanged();
 
 	//~ Begin IDynamicMaterialModelEditorOnlyDataInterface
 	virtual void ReinitComponents() override;

@@ -174,6 +174,8 @@ UDynamicMaterialModelEditorOnlyData::UDynamicMaterialModelEditorOnlyData()
 	, bTwoSided(true)
 	, bOutputTranslucentVelocityEnabled(true)
 	, bNaniteTessellationEnabled(true)
+	, DisplacementCenter(0.5f)
+	, DisplacementMagnitude(1.f)
 	, bResponsiveAAEnabled(true)
 {
 	BaseColor =           CreateDefaultSubobject<UDMMaterialPropertyBaseColor>(          "MaterialProperty_BaseColor");
@@ -307,6 +309,11 @@ void UDynamicMaterialModelEditorOnlyData::OnMaterialFlagChanged()
 	RequestMaterialBuild();
 }
 
+void UDynamicMaterialModelEditorOnlyData::OnDisplacementSettingsChanged()
+{
+	RequestMaterialBuild();
+}
+
 void UDynamicMaterialModelEditorOnlyData::Initialize()
 {
 	if (!Slots.IsEmpty())
@@ -394,6 +401,8 @@ void UDynamicMaterialModelEditorOnlyData::BuildMaterial(bool bInDirtyAssets)
 	MaterialModel->DynamicMaterial->bOutputTranslucentVelocity = bOutputTranslucentVelocityEnabled;
 	MaterialModel->DynamicMaterial->bEnableTessellation = bNaniteTessellationEnabled;
 	MaterialModel->DynamicMaterial->bEnableResponsiveAA = bResponsiveAAEnabled;
+	MaterialModel->DynamicMaterial->DisplacementScaling.Magnitude = DisplacementMagnitude;
+	MaterialModel->DynamicMaterial->DisplacementScaling.Center = DisplacementCenter;
 
 	// Not setting this to true can cause the level associated with this material to dirty itself when it
 	// is used with Niagara. It doesn't negatively affect the material in any meaningful way.
@@ -945,6 +954,40 @@ void UDynamicMaterialModelEditorOnlyData::SetResponsiveAAEnabled(bool bInEnabled
 	OnMaterialFlagChanged();
 }
 
+float UDynamicMaterialModelEditorOnlyData::GetDisplacementCenter() const
+{
+	return DisplacementCenter;
+}
+
+void UDynamicMaterialModelEditorOnlyData::SetDisplacementCenter(float InCenter)
+{
+	if (FMath::IsNearlyEqual(DisplacementCenter, InCenter))
+	{
+		return;
+	}
+
+	DisplacementCenter = InCenter;
+
+	OnDisplacementSettingsChanged();
+}
+
+float UDynamicMaterialModelEditorOnlyData::GetDisplacementMagnitude() const
+{
+	return DisplacementMagnitude;
+}
+
+void UDynamicMaterialModelEditorOnlyData::SetDisplacementMagnitude(float InMagnitude)
+{
+	if (FMath::IsNearlyEqual(DisplacementMagnitude, InMagnitude))
+	{
+		return;
+	}
+
+	DisplacementMagnitude = InMagnitude;
+
+	OnDisplacementSettingsChanged();
+}
+
 void UDynamicMaterialModelEditorOnlyData::OpenMaterialEditor() const
 {
 	if (!IsValid(MaterialModel) || !IsValid(MaterialModel->DynamicMaterial))
@@ -1371,6 +1414,11 @@ void UDynamicMaterialModelEditorOnlyData::PostEditChangeChainProperty(FPropertyC
 		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, bResponsiveAAEnabled))
 	{
 		OnMaterialFlagChanged();
+	}
+	else if (Property == GET_MEMBER_NAME_CHECKED(ThisClass, DisplacementCenter)
+		|| Property == GET_MEMBER_NAME_CHECKED(ThisClass, DisplacementMagnitude))
+	{
+		OnDisplacementSettingsChanged();
 	}
 }
 
