@@ -3,7 +3,20 @@
 #include "Elements/Framework/TypedElementDataStorageWidget.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Common//EditorDataStorageFeatures.h"
+#include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+
+namespace UE::Editor::DataStorage::TedsWidget::Private
+{
+	bool bUseDefaultAttributeBindings = false;
+
+	static FAutoConsoleVariableRef CVarUseDefaultAttributeBindings(
+		TEXT("TEDS.UI.UseDefaultAttributeBindings"),
+		bUseDefaultAttributeBindings,
+		TEXT("If true, widgets created through TEDS UI will provide a default set of attribute bindings. Does not apply to existing widgets retroactively"),
+		ECVF_Default
+	);
+}
 
 STedsWidget::STedsWidget()
 	: UiRowHandle(UE::Editor::DataStorage::InvalidRowHandle)
@@ -19,6 +32,21 @@ void STedsWidget::Construct(const FArguments& InArgs)
 	if(UiRowHandle == UE::Editor::DataStorage::InvalidRowHandle)
 	{
 		RegisterTedsWidget(InArgs._Content.Widget);
+	}
+
+	if (UE::Editor::DataStorage::TedsWidget::Private::bUseDefaultAttributeBindings)
+	{
+		UE::Editor::DataStorage::FAttributeBinder Binder(UiRowHandle, GetStorageIfAvailable());
+
+		SetColorAndOpacity(Binder.BindData(&FSlateColorColumn::Color, [](const FSlateColor& InColor)
+		{
+			if(InColor.IsColorSpecified())
+			{
+				return InColor.GetSpecifiedColor();
+			}
+
+			return FLinearColor::White;
+		}));
 	}
 
 	ChildSlot

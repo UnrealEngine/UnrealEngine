@@ -462,7 +462,8 @@ void UEditorDataStorageUi::CreateStandardArchetypes()
 	WidgetTable = Storage->RegisterTable(MakeArrayView(
 		{
 			FTypedElementSlateWidgetReferenceColumn::StaticStruct(),
-			FTypedElementSlateWidgetReferenceDeletesRowTag::StaticStruct()
+			FTypedElementSlateWidgetReferenceDeletesRowTag::StaticStruct(),
+			FSlateColorColumn::StaticStruct()
 		}), FName(TEXT("Editor_WidgetTable")));
 }
 
