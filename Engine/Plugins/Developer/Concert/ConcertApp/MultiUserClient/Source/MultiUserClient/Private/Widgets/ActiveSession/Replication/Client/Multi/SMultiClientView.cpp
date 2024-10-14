@@ -171,7 +171,10 @@ namespace UE::MultiUserClient::Replication
 					)
 			},
 			.ShouldDisplayObjectDelegate = FShouldDisplayObject::CreateSP(this, &SMultiClientView::ShouldDisplayObject),
-			.MakeObjectRowOverlayWidgetDelegate = FMakeObjectRowOverlayWidget::CreateSP(this, &SMultiClientView::MakeObjectRowOverlayWidget)
+			.MakeObjectRowOverlayWidgetDelegate = FMakeObjectRowOverlayWidget::CreateSP(this, &SMultiClientView::MakeObjectRowOverlayWidget),
+			.WrapOutlinerWidgetDelegate = ConcertClientSharedSlate::CreateDropTargetOutlinerWrapper(
+				{ ConcertClientSharedSlate::FDragDropReplicatableObject::CreateSP(this, &SMultiClientView::HandleDroppedObjects) }
+				)
 		};
 		ViewerParams.RightOfObjectSearchBar.Widget = CreateRightOfSearchBarContent(InConcertClient, InMultiUserReplicationManager);
 		StreamEditor = CreateBaseMultiStreamEditor(MoveTemp(Params), MoveTemp(ViewerParams));
@@ -294,14 +297,32 @@ namespace UE::MultiUserClient::Replication
 			: SNullWidget::NullWidget;
 	}
 
-	void SMultiClientView::OnPreAddObjectsFromComboButton(TArrayView<const ConcertSharedSlate::FSelectableObjectInfo>) const
+	void SMultiClientView::HandleDroppedObjects(TConstArrayView<UObject*> DroppedObjects) const
 	{
-		// When the user adds using the combo button, automatically add discover relevant objects and properties
+		EnableObjectExtensionOnAdd();
+
+		ConcertSharedSlate::IEditableReplicationStreamModel& Model = StreamEditor->GetConsolidatedModel();
+		TArray<UObject*> ObjectsToAdd; 
+		Algo::TransformIf(DroppedObjects, ObjectsToAdd,
+			[&Model](const TWeakObjectPtr<>& WeakObject)
+			{
+				UObject* Object = WeakObject.Get();
+				return Object && !Model.ContainsObjects({ Object });
+			},
+			[](const TWeakObjectPtr<>& WeakObject){ return WeakObject.Get(); }
+			);
+		Model.AddObjects(ObjectsToAdd);
+
+		DisableObjectExtensionOnAdd();
+	}
+
+	void SMultiClientView::EnableObjectExtensionOnAdd() const
+	{
 		OnlineClientManager->GetLocalClient().GetStreamExtender()
 			.SetShouldExtend(true);
 	}
 
-	void SMultiClientView::OnPostAddObjectsFromComboButton(TArrayView<const ConcertSharedSlate::FSelectableObjectInfo>) const
+	void SMultiClientView::DisableObjectExtensionOnAdd() const
 	{
 		OnlineClientManager->GetLocalClient().GetStreamExtender()
 			.SetShouldExtend(false);

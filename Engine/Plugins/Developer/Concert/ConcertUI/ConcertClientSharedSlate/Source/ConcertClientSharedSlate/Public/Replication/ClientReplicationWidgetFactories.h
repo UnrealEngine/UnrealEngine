@@ -2,8 +2,9 @@
 
 #pragma once
 
+#include "ClientReplicationWidgetDelegates.h"
 #include "Replication/PropertyTreeFactory.h"
-#include "Replication/ReplicationWidgetFactories.h"
+#include "Replication/ClientReplicationWidgetFactories.h"
 #include "Templates/SharedPointer.h"
 
 struct FConcertStreamObjectAutoBindingRules;
@@ -75,4 +76,17 @@ namespace UE::ConcertClientSharedSlate
 	 * The user can toggle used filters on and off under the search bar.
 	 */
 	CONCERTCLIENTSHAREDSLATE_API TSharedRef<ConcertSharedSlate::IPropertyTreeView> CreateFilterablePropertyTreeView(FFilterablePropertyTreeViewParams Params);
+
+	struct FCreateDropTargetOutlinerWrapperParams
+	{
+		/** Required. Handles objects that were dropped. */
+		FDragDropReplicatableObject HandleDroppedObjectsDelegate;
+		/** Optional. Decides whether a dragged object can be dropped. */
+		FCanDragDropObject CanDropObjectDelegate;
+	};
+	
+	/** Returns a delegate that wraps the replication outliner with a SDropTarget: it allows users to drag-drop actors. */
+	CONCERTCLIENTSHAREDSLATE_API ConcertSharedSlate::FWrapOutlinerWidget CreateDropTargetOutlinerWrapper(
+		FCreateDropTargetOutlinerWrapperParams Params
+		);
 }

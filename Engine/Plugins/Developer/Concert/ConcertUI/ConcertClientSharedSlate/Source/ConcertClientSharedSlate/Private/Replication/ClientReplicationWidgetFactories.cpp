@@ -2,6 +2,7 @@
 
 #include "Replication/ClientReplicationWidgetFactories.h"
 
+#include "Editor/View/SReplicationDropArea.h"
 #include "Replication/ReplicationWidgetFactories.h"
 #include "Replication/Editor/Model/Object/EditorObjectHierarchyModel.h"
 #include "Replication/Editor/Model/Object/EditorObjectNameModel.h"
@@ -55,5 +56,17 @@ namespace UE::ConcertClientSharedSlate
 	TSharedRef<ConcertSharedSlate::IPropertyTreeView> CreateFilterablePropertyTreeView(FFilterablePropertyTreeViewParams Params)
 	{
 		return SNew(SFilteredPropertyTreeView, MoveTemp(Params));
+	}
+
+	ConcertSharedSlate::FWrapOutlinerWidget CreateDropTargetOutlinerWrapper(FCreateDropTargetOutlinerWrapperParams Params)
+	{
+		return ConcertSharedSlate::FWrapOutlinerWidget::CreateLambda([Params = MoveTemp(Params)](const TSharedRef<SWidget>& Widget)
+		{
+			return SNew(SReplicationDropArea)
+				.HandleDroppedObjects(Params.HandleDroppedObjectsDelegate)
+				[
+					Widget
+				];
+		});
 	}
 }

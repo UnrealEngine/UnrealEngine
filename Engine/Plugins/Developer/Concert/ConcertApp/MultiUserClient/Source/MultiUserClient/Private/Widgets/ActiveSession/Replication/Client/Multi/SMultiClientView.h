@@ -107,7 +107,16 @@ namespace UE::MultiUserClient::Replication
 		/** Creates the widget that overlays actor rows. */
 		TSharedRef<SWidget> MakeObjectRowOverlayWidget(const ConcertSharedSlate::FReplicatedObjectData& ReplicatedObjectData) const;
 		
-		void OnPreAddObjectsFromComboButton(TArrayView<const ConcertSharedSlate::FSelectableObjectInfo>) const;
-		void OnPostAddObjectsFromComboButton(TArrayView<const ConcertSharedSlate::FSelectableObjectInfo>) const;
+		/** When the user adds using the combo button, automatically add discover relevant objects and properties. */
+		void OnPreAddObjectsFromComboButton(TArrayView<const ConcertSharedSlate::FSelectableObjectInfo>) const { EnableObjectExtensionOnAdd(); }
+		void OnPostAddObjectsFromComboButton(TArrayView<const ConcertSharedSlate::FSelectableObjectInfo>) const { DisableObjectExtensionOnAdd(); }
+		
+		/** Called when objects are dropped into the view. */
+		void HandleDroppedObjects(TConstArrayView<UObject*> DroppedObjects) const;
+
+		/** Enables adding common properties and subobjects when an object is added to replication. */
+		void EnableObjectExtensionOnAdd() const;
+		/** Stops adding common properties and subobjects when an object is added to replication. */
+		void DisableObjectExtensionOnAdd() const;
 	};
 }

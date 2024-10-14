@@ -28,7 +28,8 @@ namespace UnrealBuildTool.Rules
 				{
 					// Engine
 					"AssetDefinition",
-					"AssetRegistry",
+					"AssetRegistry", 
+					"EditorWidgets",
 					"InputCore",
 					"Projects",
 					"Slate",
