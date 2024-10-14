@@ -292,11 +292,18 @@ namespace Jupiter.Implementation
 
 		private async IAsyncEnumerable<string> EnumeratePodsAsync()
 		{
+			string currentPodName = _leaderSettings.CurrentValue.PodName;
 			V1PodList podList = await _client.ListNamespacedPodAsync(_leaderSettings.CurrentValue.Namespace, labelSelector: _leaderSettings.CurrentValue.PeerPodLabelSelector);
 
 			foreach (V1Pod pod in podList.Items)
 			{
 				if (pod.Status.Phase != "Running")
+				{
+					continue;
+				}
+
+				// skip the current pod
+				if (pod.Name() == currentPodName)
 				{
 					continue;
 				}

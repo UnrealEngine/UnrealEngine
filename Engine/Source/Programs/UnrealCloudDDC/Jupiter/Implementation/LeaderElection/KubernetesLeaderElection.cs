@@ -25,6 +25,8 @@ namespace Jupiter.Implementation.LeaderElection
 
 		[Required]
 		public string Namespace { get; set; } = "";
+		[Required] public string PodName { get; set; } = "";
+		[Required] public string PodIp { get; set; } = "";
 
 		public string PeerPodLabelSelector { get; set; } = "app.kubernetes.io/name=unreal-cloud-ddc";
 	}
