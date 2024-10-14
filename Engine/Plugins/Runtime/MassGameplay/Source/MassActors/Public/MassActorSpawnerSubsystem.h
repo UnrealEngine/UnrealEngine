@@ -5,11 +5,10 @@
 #include "StructUtils/InstancedStruct.h"
 #include "IndexedHandle.h"
 #include "Delegates/Delegate.h"
-#include "MassCommonTypes.h"
 #include "Templates/SubclassOf.h"
 #include "GameFramework/Actor.h"
 #include "MassSubsystemBase.h"
-
+#include "MassEntityTypes.h"
 #include "MassActorSpawnerSubsystem.generated.h"
 
 
@@ -291,3 +290,7 @@ public:
 	UE_DEPRECATED(5.4, "This flavor of GetNextRequestToSpawn is deprecated. Use the alternative taking an int32& parameter")
 	virtual FMassActorSpawnRequestHandle GetNextRequestToSpawn() const final;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassCommonTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

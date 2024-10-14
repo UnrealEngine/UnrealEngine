@@ -6,7 +6,6 @@
 #include "MassProcessingTypes.h"
 #include "StructUtils/StructArrayView.h"
 #include "Subsystems/Subsystem.h"
-#include "MassExternalSubsystemTraits.h"
 #include "StructUtils/SharedStruct.h"
 #include "MassEntityTypes.generated.h"
 #ifdef WITH_AITESTSUITE
@@ -803,3 +802,7 @@ struct FMassArchetypeCreationParams
 	/** Name to identify the archetype while debugging*/
 	FName DebugName;
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassExternalSubsystemTraits.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

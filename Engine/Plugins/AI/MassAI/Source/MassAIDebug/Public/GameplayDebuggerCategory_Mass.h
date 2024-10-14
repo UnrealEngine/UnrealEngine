@@ -7,7 +7,9 @@
 
 #if WITH_GAMEPLAY_DEBUGGER && WITH_MASSGAMEPLAY_DEBUG
 
+#include "MassEntityTypes.h"
 #include "HAL/IConsoleManager.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 #include "GameplayDebuggerCategory.h"
 
 struct FMassEntityManager;

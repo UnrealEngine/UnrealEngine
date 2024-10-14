@@ -5,6 +5,7 @@
 #include "MassEntityTypes.h"
 #include "HierarchicalHashGrid2D.h"
 #include "MassSubsystemBase.h"
+#include "MassExternalSubsystemTraits.h"
 #include "MassNavigationSubsystem.generated.h"
 
 UENUM()

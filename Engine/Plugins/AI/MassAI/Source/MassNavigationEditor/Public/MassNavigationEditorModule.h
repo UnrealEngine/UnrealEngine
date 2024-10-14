@@ -2,9 +2,7 @@
 
 #pragma  once
 
-#include "CoreMinimal.h"
 #include "Modules/ModuleManager.h"
-#include "AssetTypeCategories.h"
 #include "Toolkits/IToolkitHost.h"
 #include "Toolkits/AssetEditorToolkit.h"
 
@@ -18,6 +16,9 @@ public:
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 	// End IModuleInterface
-
-private:
 };
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "CoreMinimal.h"
+#include "AssetTypeCategories.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

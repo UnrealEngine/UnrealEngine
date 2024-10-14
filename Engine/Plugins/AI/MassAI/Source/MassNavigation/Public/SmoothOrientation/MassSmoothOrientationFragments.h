@@ -1,8 +1,8 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
-#include "MassCommonTypes.h"
+#include "MassEntityTypes.h"
 #include "MassSmoothOrientationFragments.generated.h"
 
 
