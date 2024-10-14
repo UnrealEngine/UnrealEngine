@@ -105,6 +105,9 @@ public:
 	/** Returns the list of all the pins on this node */
 	TArrayView<UOptimusNodePin* const> GetPins() const { return Pins; }
 
+	/** Return the pin with a specific name */
+	UOptimusNodePin* GetPinByName(const FName& PinName) const;
+
 	/** Returns the list of pins on this node filtered by direction */
 	TArray<UOptimusNodePin*> GetPinsByDirection(EOptimusNodePinDirection InDirection, bool bInRecursive) const;
 	
@@ -227,6 +230,9 @@ protected:
 
 	// Allows the node to initialize any transient data that can be derived from serialized properties
 	virtual void InitializeTransientData();
+
+	/** Allows the node to initialize all the pins display names from the definitions */
+	virtual void InitializePinsDisplayName() {}
 
 	virtual bool ValidateConnection(
 		const UOptimusNodePin& InThisNodesPin,

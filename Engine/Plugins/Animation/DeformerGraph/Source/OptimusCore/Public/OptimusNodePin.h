@@ -80,6 +80,9 @@ public:
 	/// E.g: SetupGraph/LinearBlendSkinning1.Direction.X
 	FString GetPinPath() const;
 
+	/** Set the display name of the node pin */
+	bool SetDisplayName(const FName& InDisplayName);
+
 	/// Returns a pin path from a string. Returns an empty array if string is invalid or empty.
 	static TArray<FName> GetPinNamePathFromString(const FStringView InPinPathString);
 
@@ -216,4 +219,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	TArray<TObjectPtr<UOptimusNodePin>> SubPins;
+
+	UPROPERTY(Transient)
+	FName DisplayName;
 };

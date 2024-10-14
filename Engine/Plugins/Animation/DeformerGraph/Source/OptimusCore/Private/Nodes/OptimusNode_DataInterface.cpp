@@ -222,6 +222,20 @@ void UOptimusNode_DataInterface::InitializeTransientData()
 	}
 }
 
+void UOptimusNode_DataInterface::InitializePinsDisplayName()
+{
+	for (const FOptimusCDIPinDefinition& Def: DataInterfaceData->GetPinDefinitions())
+	{
+		if (ensure(!Def.PinName.IsNone()))
+		{
+			if(UOptimusNodePin* Pin = GetPinByName(Def.PinName))
+			{
+				Pin->SetDisplayName(Def.DisplayName);
+			}
+		}
+	}
+}
+
 void UOptimusNode_DataInterface::Serialize(FArchive& Ar)
 {
  	Super::Serialize(Ar);
@@ -482,7 +496,7 @@ void UOptimusNode_DataInterface::CreatePinFromDefinition(const FOptimusCDIPinDef
 				*ValueTypeHandle->ToString());
 			return;
 		}
-
+		
 		if (bSupportUndo)
 		{
 			AddPin(InDefinition.PinName, EOptimusNodePinDirection::Output, {}, PinDataType);

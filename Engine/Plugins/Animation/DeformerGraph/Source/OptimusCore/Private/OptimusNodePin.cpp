@@ -109,11 +109,11 @@ FName UOptimusNodePin::GetUniqueName() const
 
 FText UOptimusNodePin::GetDisplayName() const
 {
-	
 	const FOptimusDataTypeHandle BoolType = FOptimusDataTypeRegistry::Get().FindType(*FBoolProperty::StaticClass());
 	const bool bIsBool = GetDataType() == BoolType;
-	
-	return FText::FromString(FName::NameToDisplayString(GetName(), bIsBool));
+
+	const FString PinName = !DisplayName.IsNone() ? DisplayName.ToString() : GetName();
+	return FText::FromString(FName::NameToDisplayString(PinName, bIsBool));
 }
 
 
@@ -615,6 +615,16 @@ bool UOptimusNodePin::SetName(FName InName)
 	return true;
 }
 
+bool UOptimusNodePin::SetDisplayName(const FName& InDisplayName)
+{
+	if (DisplayName == InDisplayName)
+	{
+		return false;
+	}
+	DisplayName = InDisplayName;
+	
+	return true;
+}
 
 void UOptimusNodePin::Notify(EOptimusGraphNotifyType InNotifyType) const
 {

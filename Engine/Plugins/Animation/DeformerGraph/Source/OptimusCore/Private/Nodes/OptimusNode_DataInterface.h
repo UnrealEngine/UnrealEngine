@@ -86,6 +86,9 @@ private:
 	void CreatePropertyPinsFromDataInterface(const UOptimusComputeDataInterface *InDataInterface, bool bSupportUndo);
 	void CreateComponentPin();
 
+	/** Allows the node to initialize all the pins display names from the definitions */
+	virtual void InitializePinsDisplayName() override;
+
 protected:
 	friend class UOptimusDeformer;
 	friend class UOptimusNodeGraph;

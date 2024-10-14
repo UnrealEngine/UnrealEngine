@@ -135,6 +135,18 @@ UOptimusNodeGraph* UOptimusNode::GetOwningGraph() const
 	return Cast<UOptimusNodeGraph>(GetOuter());
 }
 
+UOptimusNodePin* UOptimusNode::GetPinByName(const FName& PinName) const
+{
+	for (UOptimusNodePin* Pin : Pins)
+	{
+		if(Pin->GetName() == PinName)
+		{
+			return Pin;
+		}
+	}
+	return nullptr;
+}
+
 TArray<UOptimusNodePin*> UOptimusNode::GetPinsByDirection(EOptimusNodePinDirection InDirection,
 	bool bInRecursive) const
 {
@@ -408,6 +420,9 @@ void UOptimusNode::PostCreateNode()
 	{
 		TGuardValue<bool> NodeConstructionGuard(bConstructingNode, true);
 		ConstructNode();
+
+		// Update the pins display names
+		InitializePinsDisplayName();
 	}
 }
 
@@ -429,6 +444,9 @@ void UOptimusNode::PostLoad()
 
 	// Now that all serialized data is ready, let's generate any transient data
 	InitializeTransientData();
+
+	// Update the pins display names
+	InitializePinsDisplayName();
 }
 
 void UOptimusNode::PostLoadNodeSpecificData()

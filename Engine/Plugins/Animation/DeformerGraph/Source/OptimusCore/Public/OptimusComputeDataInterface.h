@@ -22,11 +22,13 @@ struct FOptimusCDIPinDefinition
 	FOptimusCDIPinDefinition(
 		const FName InPinName,
 		const FString InDataFunctionName,
-		const bool bInMutable = true
+		const bool bInMutable = true,
+		const FName InDisplayName = NAME_None
 		) :
 		PinName(InPinName),
 		DataFunctionName(InDataFunctionName),
-		bMutable(bInMutable)
+		bMutable(bInMutable),
+		DisplayName(InDisplayName)
 	{ }
 
 	// A single level context lookup.
@@ -35,12 +37,14 @@ struct FOptimusCDIPinDefinition
 		const FString InDataFunctionName,
 		const FName InContextName,
 		const FString InCountFunctionName,
-		const bool bInMutable = true
+		const bool bInMutable = true,
+		const FName InDisplayName = NAME_None
 		) :
 		PinName(InPinName),
 		DataFunctionName(InDataFunctionName),
 		DataDimensions{{InContextName, InCountFunctionName}},
-		bMutable(bInMutable)
+		bMutable(bInMutable),
+		DisplayName(InDisplayName)
 	{ }
 
 	FOptimusCDIPinDefinition(
@@ -49,24 +53,28 @@ struct FOptimusCDIPinDefinition
 		const FName InContextName,
 		const int32 InMultiplier,
 		const FString InCountFunctionName,
-		const bool bInMutable = true
+		const bool bInMutable = true,
+		const FName InDisplayName = NAME_None
 		) :
 		PinName(InPinName),
 		DataFunctionName(InDataFunctionName),
 		DataDimensions{{InContextName, InCountFunctionName}},
 		DomainMultiplier(FMath::Max(1, InMultiplier)),
-		bMutable(bInMutable)
+		bMutable(bInMutable),
+		DisplayName(InDisplayName)
 	{ }
 	
 	FOptimusCDIPinDefinition(
 		const FName InPinName,
 		const FString InDataFunctionName,
 		const std::initializer_list<FDimensionInfo> InContexts,
-		const bool bInMutable = true
+		const bool bInMutable = true,
+		const FName InDisplayName = NAME_None
 		) :
 		PinName(InPinName),
 		DataFunctionName(InDataFunctionName),
-		bMutable(bInMutable)
+		bMutable(bInMutable),
+		DisplayName(InDisplayName)
 	{
 		for (FDimensionInfo ContextInfo: InContexts)
 		{
@@ -122,6 +130,9 @@ struct FOptimusCDIPinDefinition
 	int32 DomainMultiplier = 1;
 
 	bool bMutable = true;
+	
+	// Name used for display
+	FName DisplayName;
 };
 
 struct FOptimusCDIPropertyPinDefinition

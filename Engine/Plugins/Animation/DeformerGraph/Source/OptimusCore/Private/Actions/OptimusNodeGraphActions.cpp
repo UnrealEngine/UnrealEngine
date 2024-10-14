@@ -772,7 +772,7 @@ bool FOptimusNodeGraphAction_ConnectAdderPin::Do(IOptimusPathResolver* InRoot)
 
 	UOptimusNodePin* SourcePin = InRoot->ResolvePinPath(SourcePinPath);
 
-	FName Name = SourcePin->GetFName();
+	FName Name = FName(SourcePin->GetDisplayName().ToString());
 	if (IOptimusUnnamedNodePinProvider* UnnamedPinProvider = Cast<IOptimusUnnamedNodePinProvider>(SourcePin->GetOwningNode()))
 	{
 		Name = UnnamedPinProvider->GetNameForAdderPin(SourcePin);
