@@ -122,7 +122,7 @@ struct MASSENTITY_API FMassPhaseProcessorConfigurationHelper
  * with collections of processors (via Initialize function) as well as registering arbitrary functions to be called 
  * when a particular phase starts or ends (via GetOnPhaseStart and GetOnPhaseEnd functions). 
  */
-struct MASSENTITY_API FMassProcessingPhaseManager : public FGCObject
+struct MASSENTITY_API FMassProcessingPhaseManager : public FGCObject, public TSharedFromThis<FMassProcessingPhaseManager>
 {
 public:
 	explicit FMassProcessingPhaseManager(EProcessorExecutionFlags InProcessorExecutionFlags = EProcessorExecutionFlags::None) 
@@ -131,7 +131,7 @@ public:
 	FMassProcessingPhaseManager(const FMassProcessingPhaseManager& Other) = delete;
 	FMassProcessingPhaseManager& operator=(const FMassProcessingPhaseManager& Other) = delete;
 
-	const TSharedPtr<FMassEntityManager>& GetEntityManager() { return EntityManager; }
+	const TSharedPtr<FMassEntityManager>& GetEntityManager() const { return EntityManager; }
 	FMassEntityManager& GetEntityManagerRef() { check(EntityManager); return *EntityManager.Get(); }
 
 	/** Retrieves OnPhaseStart multicast delegate's reference for a given Phase */

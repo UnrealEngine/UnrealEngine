@@ -23,7 +23,7 @@ public:
 	
 	MASSSIMULATION_API UMassSimulationSubsystem(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	const FMassProcessingPhaseManager& GetPhaseManager() const { return PhaseManager; }
+	const FMassProcessingPhaseManager& GetPhaseManager() const { return PhaseManager.Get(); }
 
 	MASSSIMULATION_API FMassProcessingPhase::FOnPhaseEvent& GetOnProcessingPhaseStarted(const EMassProcessingPhase Phase);
 	MASSSIMULATION_API FMassProcessingPhase::FOnPhaseEvent& GetOnProcessingPhaseFinished(const EMassProcessingPhase Phase);
@@ -66,7 +66,7 @@ protected:
 
 	TSharedPtr<FMassEntityManager> EntityManager;
 
-	FMassProcessingPhaseManager PhaseManager;
+	TSharedRef<FMassProcessingPhaseManager> PhaseManager;
 
 	inline static FOnSimulationStarted OnSimulationStarted={};
 

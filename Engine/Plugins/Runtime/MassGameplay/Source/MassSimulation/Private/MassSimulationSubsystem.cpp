@@ -32,8 +32,8 @@ namespace UE::Mass::Simulation
 //----------------------------------------------------------------------//
 // UMassSimulationSubsystem
 //----------------------------------------------------------------------//
-UMassSimulationSubsystem::UMassSimulationSubsystem(const FObjectInitializer& ObjectInitializer)
-	: Super()
+UMassSimulationSubsystem::UMassSimulationSubsystem(const FObjectInitializer&)
+	: PhaseManager(new FMassProcessingPhaseManager())
 {
 }
 
@@ -68,12 +68,12 @@ void UMassSimulationSubsystem::BeginDestroy()
 
 FMassProcessingPhase::FOnPhaseEvent& UMassSimulationSubsystem::GetOnProcessingPhaseStarted(const EMassProcessingPhase Phase)
 {
-	return PhaseManager.GetOnPhaseStart(Phase);
+	return PhaseManager->GetOnPhaseStart(Phase);
 }
 
 FMassProcessingPhase::FOnPhaseEvent& UMassSimulationSubsystem::GetOnProcessingPhaseFinished(const EMassProcessingPhase Phase)
 {
-	return PhaseManager.GetOnPhaseEnd(Phase);
+	return PhaseManager->GetOnPhaseEnd(Phase);
 }
 
 bool UMassSimulationSubsystem::IsDuringMassProcessing() const 
@@ -99,7 +99,7 @@ void UMassSimulationSubsystem::Deinitialize()
 	GetOnProcessingPhaseStarted(EMassProcessingPhase::PrePhysics).RemoveAll(this);
 	StopSimulation();
 
-	PhaseManager.Deinitialize();
+	PhaseManager->Deinitialize();
 	EntityManager.Reset();
 
 	Super::Deinitialize();
@@ -144,13 +144,13 @@ void UMassSimulationSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 void UMassSimulationSubsystem::RegisterDynamicProcessor(UMassProcessor& Processor)
 {
 	checkf(!IsDuringMassProcessing(), TEXT("Unable to add dynamic processors to Mass during processing."));
-	PhaseManager.RegisterDynamicProcessor(Processor);
+	PhaseManager->RegisterDynamicProcessor(Processor);
 }
 
 void UMassSimulationSubsystem::UnregisterDynamicProcessor(UMassProcessor& Processor)
 {
 	checkf(!IsDuringMassProcessing(), TEXT("Unable to remove dynamic processors to Mass during processing."));
-	PhaseManager.UnregisterDynamicProcessor(Processor);
+	PhaseManager->UnregisterDynamicProcessor(Processor);
 }
 
 void UMassSimulationSubsystem::HandleSimulationTickingEnabledCVarChange(IConsoleVariable*)
@@ -206,7 +206,7 @@ void UMassSimulationSubsystem::RebuildTickPipeline()
 	}
 #endif // WITH_EDITOR
 
-	PhaseManager.Initialize(*this, ProcessingPhasesConfig, DependencyGraphFileName);
+	PhaseManager->Initialize(*this, ProcessingPhasesConfig, DependencyGraphFileName);
 }
 
 void UMassSimulationSubsystem::StartSimulation(UWorld& InWorld)
@@ -218,7 +218,7 @@ void UMassSimulationSubsystem::StartSimulation(UWorld& InWorld)
 
 	if (UE::Mass::Simulation::bSimulationTickingEnabled)
 	{
-		PhaseManager.Start(InWorld);
+		PhaseManager->Start(InWorld);
 
 		bSimulationStarted = true;
 
@@ -233,7 +233,7 @@ void UMassSimulationSubsystem::StopSimulation()
 		return;
 	}
 
-	PhaseManager.Stop();
+	PhaseManager->Stop();
 
 	bSimulationStarted = false;
 }
