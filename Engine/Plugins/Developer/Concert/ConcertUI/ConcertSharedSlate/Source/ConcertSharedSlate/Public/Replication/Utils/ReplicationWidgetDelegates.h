@@ -41,4 +41,10 @@ namespace UE::ConcertSharedSlate
 
 	/** Delegate executed to create a widget that overlays an object row. */
 	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FMakeObjectRowOverlayWidget, const FReplicatedObjectData& ObjectData);
+
+	/**
+	 * Delegate executed during construction of UI. It receives the SReplicationTreeView showing the replicated objects.
+	 * The returned widget is intended to wrap the tree in some way, e.g. by it into an SOverlay or SDropTarget.
+	 */
+	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FWrapOutlinerWidget, const TSharedRef<SWidget>& OutlinerWidget);
 }

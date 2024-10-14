@@ -48,7 +48,8 @@ namespace UE::ConcertSharedSlate
 			.LeftOfObjectSearchBar() [ MoveTemp(ViewerParams.LeftOfObjectSearchBar.Widget) ]
 			.RightOfObjectSearchBar() [ MoveTemp(ViewerParams.RightOfObjectSearchBar.Widget) ]
 			.IsEditingEnabled(MoveTemp(EditorParams.IsEditingEnabled))
-			.EditingDisabledToolTipText(MoveTemp(EditorParams.EditingDisabledToolTipText));
+			.EditingDisabledToolTipText(MoveTemp(EditorParams.EditingDisabledToolTipText))
+			.WrapOutliner(MoveTemp(ViewerParams.WrapOutlinerWidgetDelegate));
 	}
 
 	TSharedRef<IPropertyTreeView> CreateSearchablePropertyTreeView(FCreatePropertyTreeViewParams Params)

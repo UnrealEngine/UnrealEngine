@@ -87,6 +87,9 @@ namespace UE::ConcertSharedSlate
 
 			/** Optional text to display when no object is in the outliner. Defaults to "No objects to display." "*/
 			SLATE_ATTRIBUTE(FText, NoOutlinerObjects)
+
+			/** Optional. Returns new widget that wraps the outliner widget, which displays the replicated objects. Could return e.g. an SOverlay or SDropTarget. */
+			SLATE_EVENT(FWrapOutlinerWidget, WrapOutliner)
 		SLATE_END_ARGS()
 
 		void Construct(const FArguments& InArgs, const TSharedRef<IReplicationStreamModel>& InPropertiesModel);

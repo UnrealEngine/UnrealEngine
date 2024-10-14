@@ -100,6 +100,9 @@ namespace UE::ConcertSharedSlate
 		FMakeObjectRowOverlayWidget MakeObjectRowOverlayWidgetDelegate;
 		/** Optional. If MakeRowOverlayWidgetDelegate is specified, this controls how the widget is aligned in the column. */
 		EHorizontalAlignment OverlayWidgetAlignment = HAlign_Right;
+
+		/** Optional. Returns a new widget that wraps the outliner widget, which displays the replicated objects. Could return e.g. an SOverlay or SDropTarget. */
+		FWrapOutlinerWidget WrapOutlinerWidgetDelegate;
 	};
 
 	/** Params for creating an IReplicationStreamEditor */

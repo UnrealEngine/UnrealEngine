@@ -78,6 +78,7 @@ namespace UE::ConcertSharedSlate
 						return FHoverRowContent{ OverlayWidget, Alignment };
 					})
 				.NoOutlinerObjects(LOCTEXT("NoObjects", "Add objects to replicate"))
+				.WrapOutliner(InArgs._WrapOutliner)
 		];
 	}
 

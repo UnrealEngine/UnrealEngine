@@ -279,7 +279,7 @@ namespace UE::ConcertSharedSlate
 					];
 			}();
 		
-		return SAssignNew(ReplicatedObjects, SReplicationTreeView<FReplicatedObjectData>)
+		TSharedRef<SWidget> Outliner = SAssignNew(ReplicatedObjects, SReplicationTreeView<FReplicatedObjectData>)
 			.RootItemsSource(&RootObjectRowData)
 			.OnGetChildren(this, &SReplicationStreamViewer::GetObjectRowChildren)
 			.OnContextMenuOpening(InArgs._OnObjectsContextMenuOpening)
@@ -301,6 +301,10 @@ namespace UE::ConcertSharedSlate
 			.NoItemsContent() [ SNew(STextBlock).Text(NoObjectsAttribute) ]
 			.GetHoveredRowContent(InArgs._GetHoveredRowContent)
 			.RowStyle(FAppStyle::Get(), "TableView.AlternatingRow");
+
+		return InArgs._WrapOutliner.IsBound()
+			? InArgs._WrapOutliner.Execute(Outliner)
+			: Outliner;
 	}
 
 	TSharedRef<SWidget> SReplicationStreamViewer::CreatePropertiesSection(const FArguments& InArgs)
