@@ -2060,6 +2060,66 @@ namespace Gauntlet
 			return "";
 		}
 
+		protected struct DecomposedAssert
+		{
+			public EventId EventType;
+			public string Message;
+			public object[] FormatArguments;
+		}
+
+		/// <summary>
+		/// Decompose an assert event so that it can be easily logged.
+		/// </summary>
+		/// <param name="Event"></param>
+		/// <param name="MaxCallstackLines"></param>
+		/// <param name="Assert"></param>
+		protected static LogEvent DecomposeAssert(UnrealTestEvent Event, int MaxCallstackLines = 0)
+		{
+			List<string> Callstack = new List<string>();
+			if (Event.Callstack.Any())
+			{
+				if (CommandUtils.IsBuildMachine || MaxCallstackLines <= 0)
+				{
+					Callstack = Event.Callstack.ToList();
+				}
+				else
+				{
+					Callstack = Event.Callstack.Take(MaxCallstackLines).ToList();
+					if (Event.Callstack.Count() > MaxCallstackLines)
+					{
+						Callstack.Add("See log for full callstack");
+					}
+				}
+			}
+			else
+			{
+				Callstack.Add("Could not parse callstack. See log for full callstack");
+			}
+			string CallstackString = string.Join("\n", Callstack.Select(C => "    " + C));
+			Dictionary<string, object> Properties = new Dictionary<string, object>() { { "Summary", Event.Summary } };
+			string Message = " * Fatal Error: {Summary}\n{Callstack}";
+			EventId EventType = KnownLogEvents.Gauntlet_FatalEvent;
+			if (Event.IsSanReport && CommandUtils.IsBuildMachine
+				&& SanitizerEventMatcher.AddSanitizerSummaryProperties(ref CallstackString, Properties))
+			{
+				Message = $" * Fatal Error: {{Summary}}\n{CallstackString}";
+				EventType = SanitizerEventMatcher.ConvertSanitizerNameToEventId(Properties.GetValueOrDefault("SanitizerName")?.ToString());
+			}
+			else
+			{
+				Properties.Add("Callstack", CallstackString);
+			}
+			string RenderedMessage = MessageTemplate.Render(Message, Properties);
+			return new LogEvent(DateTime.Now,
+				Microsoft.Extensions.Logging.LogLevel.Critical,
+				EventType,
+				RenderedMessage,
+				Message,
+				Properties,
+				null
+			);
+		}
+
 		/// <summary>
 		/// Log a formatted summary of the role that's suitable for displaying
 		/// </summary>
@@ -2110,41 +2170,8 @@ namespace Gauntlet
 
 			foreach (UnrealTestEvent Event in Asserts)
 			{
-				List<string> Callstack = new List<string>();
-				if (Event.Callstack.Any())
-				{
-					if (CommandUtils.IsBuildMachine)
-					{
-						Callstack = Event.Callstack.ToList();
-					}
-					else
-					{
-						Callstack = Event.Callstack.Take(MaxCallstackLines).ToList();
-						if (Event.Callstack.Count() > MaxCallstackLines)
-						{
-							Callstack.Add("See log for full callstack");
-						}
-					}
-				}
-				else
-				{
-					Callstack.Add("Could not parse callstack. See log for full callstack");
-				}
-				string CallstackString = string.Join("\n", Callstack.Select(C => "    " + C));
-				Dictionary<string, object> Properties = new Dictionary<string, object>() { { "Summary", Event.Summary } };
-				string Message = " * Fatal Error: {Summary}\n{Callstack}";
-				EventId EventType = KnownLogEvents.Gauntlet_FatalEvent;
-				if (Event.IsSanReport && CommandUtils.IsBuildMachine
-					&& SanitizerEventMatcher.AddSanitizerSummaryProperties(ref CallstackString, Properties))
-				{
-					Message = $" * Fatal Error: {{Summary}}\n{CallstackString}";
-					EventType = SanitizerEventMatcher.ConvertSanitizerNameToEventId(Properties.GetValueOrDefault("SanitizerName")?.ToString());
-				}
-				else
-				{
-					Properties.Add("Callstack", CallstackString);
-				}
-				Log.Error(EventType, Message, Args: Properties.Values.ToArray());
+				LogEvent AssertData = DecomposeAssert(Event, MaxCallstackLines);
+				Log.Error(AssertData.Id, AssertData.Message, Args: AssertData.Properties);
 				Log.Info("");
 			}
 
