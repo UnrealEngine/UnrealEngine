@@ -121,6 +121,16 @@ void OnlineSubsystemTestBase::UnloadServiceModules()
 	}
 }
 
+void OnlineSubsystemTestBase::DestroyCurrentOnlineSubsystemModule() const
+{
+	FName SubsystemName = FName(GetSubsystem());
+	FModuleManager& ModuleManager = FModuleManager::Get();
+	FName ModuleName = SubsystemName;
+	const bool bIsShutdown = false;
+	ModuleManager.UnloadModule(ModuleName, bIsShutdown);
+	FModuleManager::LoadModulePtr<IModuleInterface>(ModuleName);
+}
+
 void OnlineSubsystemTestBase::ConstructInternal(FString SubsystemName)
 {
 	Subsystem = SubsystemName;

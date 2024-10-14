@@ -31,6 +31,8 @@ protected:
 	
 	FString GetSubsystem() const;
 
+	void DestroyCurrentOnlineSubsystemModule() const;
+
 #if OSSTESTS_USEEXTERNAUTH
 	TArray<FOnlineAccountCredentials> CustomCredentials(int32 LocalUserNum, int32 NumUsers) const;
 #endif // OSSTESTS_USEEXTERNAUTH
