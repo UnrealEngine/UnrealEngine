@@ -110,6 +110,7 @@ private:
 	// ----------------------------------------------------------------------------------------
 	// Editor commands
 	void Compile();
+	void ZoomToFitGraph();
 
 	bool CanCompile() const;
 

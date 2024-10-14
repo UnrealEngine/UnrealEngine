@@ -317,6 +317,15 @@ void FOptimusEditor::Compile()
 	}
 }
 
+void FOptimusEditor::ZoomToFitGraph()
+{
+	if(GraphEditorWidget)
+	{
+		// This will focus on the selected nodes, if any. If no nodes are selected, it will focus the whole graph.
+		constexpr bool bOnlySelection = true;	
+		GraphEditorWidget->ZoomToFit(bOnlySelection);
+	}
+}
 
 bool FOptimusEditor::CanCompile() const
 {
@@ -959,8 +968,11 @@ void FOptimusEditor::BindCommands()
 		Commands.Compile,
 		FExecuteAction::CreateSP(this, &FOptimusEditor::Compile),
 		FCanExecuteAction::CreateSP(this, &FOptimusEditor::CanCompile));
-}
 
+	ToolkitCommands->MapAction(
+		Commands.ZoomToFitGraph,
+		FExecuteAction::CreateSP(this, &FOptimusEditor::ZoomToFitGraph));
+}
 
 void FOptimusEditor::HandlePreviewSceneCreated(const TSharedRef<IPersonaPreviewScene>& InPreviewScene)
 {

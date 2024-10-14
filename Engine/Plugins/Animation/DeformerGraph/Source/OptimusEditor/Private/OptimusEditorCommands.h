@@ -16,4 +16,5 @@ public:
 	void RegisterCommands() override;
 
 	TSharedPtr<FUICommandInfo> Compile;
+	TSharedPtr<FUICommandInfo> ZoomToFitGraph;
 };

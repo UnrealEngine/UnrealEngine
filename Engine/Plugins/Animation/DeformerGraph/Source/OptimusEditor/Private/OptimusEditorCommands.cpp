@@ -22,7 +22,8 @@ FOptimusEditorCommands::FOptimusEditorCommands()
 
 void FOptimusEditorCommands::RegisterCommands()
 {
-	UI_COMMAND(Compile, "Compile", "Compile the current deformer graph into a compute kernel graph.", EUserInterfaceActionType::Button, FInputChord(EKeys::F7));
+	UI_COMMAND(Compile, "Compile", "Compile the current deformer graph into a compute kernel graph.", EUserInterfaceActionType::Button, FInputChord(EKeys::F7))
+	UI_COMMAND(ZoomToFitGraph, "ZoomToFitGraph", "Fit the graph in the editor viewport.", EUserInterfaceActionType::None, FInputChord(EKeys::F));
 }
 
 
