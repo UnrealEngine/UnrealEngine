@@ -1398,9 +1398,14 @@ void UAnimInstance::RecalcRequiredCurves(const FCurveEvaluationOption& CurveEval
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-USkeletalMeshComponent* UAnimInstance::GetSkelMeshComponent() const
+USkeletalMeshComponent* UAnimInstance::GetSkelMeshComponentChecked() const
 {
 	return CastChecked<USkeletalMeshComponent>(GetOuter());
+}
+
+USkeletalMeshComponent* UAnimInstance::GetSkelMeshComponentUnchecked() const
+{
+	return Cast<USkeletalMeshComponent>(GetOuter());
 }
 
 void UAnimInstance::Serialize(FArchive& Ar)

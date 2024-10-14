@@ -1479,8 +1479,11 @@ public:
 	UE_DEPRECATED(5.3, "Please use RecalcRequiredCurves that takes a FCurveFilterSettings.")
 	ENGINE_API void RecalcRequiredCurves(const FCurveEvaluationOption& CurveEvalOption);
 
-	// @todo document
-	ENGINE_API USkeletalMeshComponent* GetSkelMeshComponent() const;
+	/** Returns the associated skeletal mesh component. This will always be non-NULL. */
+	FORCEINLINE USkeletalMeshComponent* GetSkelMeshComponent() const
+	{
+		return GetSkelMeshComponentChecked();
+	}
 
 	ENGINE_API virtual UWorld* GetWorld() const override;
 
@@ -1521,6 +1524,12 @@ protected:
 
 	/** Implementable custom function to handle notifies */
 	ENGINE_API virtual bool HandleNotify(const FAnimNotifyEvent& AnimNotifyEvent);
+
+	/** Returns the associated skeletal mesh component. Will assert if invalid. */
+	ENGINE_API USkeletalMeshComponent* GetSkelMeshComponentChecked() const;
+
+	/** Returns the associated skeletal mesh component, or NULL if invalid/unset. */
+	ENGINE_API USkeletalMeshComponent* GetSkelMeshComponentUnchecked() const;
 
 	// Root Motion
 public:
