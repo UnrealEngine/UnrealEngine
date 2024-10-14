@@ -37,6 +37,7 @@ void UWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 	FVector MovementNormal;
 
 	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
+	FVector UpDirection = MoverComp->GetUpDirection();
 
 	// Try to use the floor as the basis for the intended move direction (i.e. try to walk along slopes, rather than into them)
 	if (SimBlackboard && SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult) && LastFloorResult.IsWalkableFloor())
@@ -45,10 +46,8 @@ void UWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 	}
 	else
 	{
-		MovementNormal = MoverComp->GetUpDirection();
+		MovementNormal = UpDirection;
 	}
-
-	
 
 	FRotator IntendedOrientation_WorldSpace;
 	// If there's no intent from input to change orientation, use the current orientation
@@ -61,6 +60,8 @@ void UWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 		IntendedOrientation_WorldSpace = CharacterInputs->GetOrientationIntentDir_WorldSpace().ToOrientationRotator();
 	}
 
+	IntendedOrientation_WorldSpace = UMovementUtils::ApplyGravityToOrientationIntent(IntendedOrientation_WorldSpace, MoverComp->GetWorldToGravityTransform(), CommonLegacySettings->bShouldRemainVertical);
+	
 	FGroundMoveParams Params;
 
 	if (CharacterInputs)
@@ -86,6 +87,8 @@ void UWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 	Params.Acceleration = CommonLegacySettings->Acceleration;
 	Params.Deceleration = CommonLegacySettings->Deceleration;
 	Params.DeltaSeconds = DeltaSeconds;
+	Params.WorldToGravityQuat = MoverComp->GetWorldToGravityTransform();
+	Params.UpDirection = UpDirection;
 	
 	if (Params.MoveInput.SizeSquared() > 0.f && !UMovementUtils::IsExceedingMaxSpeed(Params.PriorVelocity, CommonLegacySettings->MaxSpeed))
 	{
@@ -139,12 +142,13 @@ void UWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 	FFloorCheckResult CurrentFloor;
 	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
 
+	FVector UpDirection = MoverComp->GetUpDirection();
+	FMovingComponentSet MovingComponents(MoverComp);
+	
 	// If we don't have cached floor information, we need to search for it again
 	if (!SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, CurrentFloor))
 	{
-		UFloorQueryUtils::FindFloor(UpdatedComponent, UpdatedPrimitive,
-			CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine,
-			UpdatedPrimitive->GetComponentLocation(), CurrentFloor);
+		UFloorQueryUtils::FindFloor(MovingComponents, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, UpdatedPrimitive->GetComponentLocation(), CurrentFloor);
 	}
 
 	OutputSyncState.MoveDirectionIntent = (ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector);
@@ -193,13 +197,12 @@ void UWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 			PercentTimeAppliedSoFar = MoveHitResult.Time;		
 
 			// Check if the blockage is a walkable ramp rising in front of us
-			// JAH TODO: change this normal.Z test to consider vs the movement plane (not just Z=0 plane)
-			if ((MoveHitResult.Time > 0.f) && (MoveHitResult.Normal.Z > UE_KINDA_SMALL_NUMBER) && 
-			    UFloorQueryUtils::IsHitSurfaceWalkable(MoveHitResult, CommonLegacySettings->MaxWalkSlopeCosine))
+			if ((MoveHitResult.Time > 0.f) && (MoveHitResult.Normal.Dot(UpDirection) > UE_KINDA_SMALL_NUMBER) && 
+			    UFloorQueryUtils::IsHitSurfaceWalkable(MoveHitResult, UpDirection, CommonLegacySettings->MaxWalkSlopeCosine))
 			{
 				// It's a walkable ramp, so cut up the move and attempt to move the remainder of it along the ramp's surface, possibly generating another hit
 				const float PercentTimeRemaining = 1.f - PercentTimeAppliedSoFar;
-				CurMoveDelta = UGroundMovementUtils::ComputeDeflectedMoveOntoRamp(CurMoveDelta * PercentTimeRemaining, MoveHitResult, CommonLegacySettings->MaxWalkSlopeCosine, CurrentFloor.bLineTrace);
+				CurMoveDelta = UGroundMovementUtils::ComputeDeflectedMoveOntoRamp(CurMoveDelta * PercentTimeRemaining, MoverComp->GetUpDirection(), MoveHitResult, CommonLegacySettings->MaxWalkSlopeCosine, CurrentFloor.bLineTrace);
 				UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, CurMoveDelta, TargetOrientQuat, true, MoveHitResult, ETeleportType::None, MoveRecord);
 				LastMoveSeconds = PercentTimeRemaining * LastMoveSeconds;
 
@@ -239,9 +242,7 @@ void UWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 		}
 
 		// Search for the floor we've ended up on
-		UFloorQueryUtils::FindFloor(UpdatedComponent, UpdatedPrimitive,
-			CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine,
-			UpdatedPrimitive->GetComponentLocation(), CurrentFloor);
+		UFloorQueryUtils::FindFloor(MovingComponents, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, UpdatedPrimitive->GetComponentLocation(), CurrentFloor);
 
 		if (CurrentFloor.IsWalkableFloor())
 		{
@@ -261,16 +262,14 @@ void UWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 	else
 	{
 		// If the actor isn't moving we still need to check if they have a valid floor
-		UFloorQueryUtils::FindFloor(UpdatedComponent, UpdatedPrimitive,
-			CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine,
-			UpdatedPrimitive->GetComponentLocation(), CurrentFloor);
+		UFloorQueryUtils::FindFloor(MovingComponents, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, UpdatedPrimitive->GetComponentLocation(), CurrentFloor);
 		
 		FHitResult Hit(CurrentFloor.HitResult);
 		if (Hit.bStartPenetrating)
 		{
 			// The floor check failed because it started in penetration
 			// We do not want to try to move downward because the downward sweep failed, rather we'd like to try to pop out of the floor.
-			Hit.TraceEnd = Hit.TraceStart + FVector(0.f, 0.f, 2.4f);
+			Hit.TraceEnd = Hit.TraceStart + UpDirection * 2.4;
 			FVector RequestedAdjustment = UMovementUtils::ComputePenetrationAdjustment(Hit);
 			
 			const EMoveComponentFlags IncludeBlockingOverlapsWithoutEvents = (MOVECOMP_NeverIgnoreBlockingOverlaps | MOVECOMP_DisableBlockingOverlapDispatch);

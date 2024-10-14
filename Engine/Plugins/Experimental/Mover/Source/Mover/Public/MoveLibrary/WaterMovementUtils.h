@@ -58,6 +58,9 @@ struct MOVER_API FWaterMoveParams
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	float MoveSpeed = 0.f;
+	
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	FQuat WorldToGravityQuat;
 };
 
 // Data about the water volume and its interaction with the pawn used in calculating swimming movement

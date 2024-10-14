@@ -224,8 +224,14 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = Mover)
 	FVector GetGravityAcceleration() const;
 
+	/** Returns a quaternion transforming from world to gravity space. */
+	FQuat GetWorldToGravityTransform() const { return WorldToGravityTransform; }
+
+	/** Returns a quaternion transforming from gravity to world space. */
+	FQuat GetGravityToWorldTransform() const { return GravityToWorldTransform; }
+	
 	// Get the normalized direction considered "up" in worldspace. Typically aligned with gravity, and typically determines the plane an actor tries to move along.
-	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = Mover)
+	UFUNCTION(BlueprintPure = false, Category = Mover)
 	FVector GetUpDirection() const;
 
 	// Access the planar constraint that may be limiting movement direction
@@ -554,6 +560,18 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Mover|Gravity", meta=(ForceUnits = "cm/s^2"))
 	FVector GravityAccelOverride;
 
+	/**
+	 * A cached quaternion representing the rotation from world space to gravity relative space defined by GravityAccelOverride.
+	 */
+	UPROPERTY(Category="Mover|Gravity", VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = true))
+	FQuat WorldToGravityTransform;
+	
+	/**
+	 * A cached quaternion representing the inverse rotation from world space to gravity relative space defined by GravityAccelOverride.
+	 */
+	UPROPERTY(Category="Mover|Gravity", VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = true))
+	FQuat GravityToWorldTransform;
+	
 	/** Settings that can lock movement to a particular plane */
 	UPROPERTY(EditDefaultsOnly, Category = "Mover|Constraints")
 	FPlanarConstraint PlanarConstraint;

@@ -25,15 +25,12 @@ FProposedMove UAirMovementUtils::ComputeControlledFreeMove(const FFreeMoveParams
 	ComputeVelocityParams.Acceleration = InParams.Acceleration;
 	
 	OutMove.LinearVelocity = UMovementUtils::ComputeVelocity(ComputeVelocityParams);
-
-	// JAH TODO: this is where we can perform turning, based on aux settings. For now, just snap to the intended final orientation.
-	FVector IntendedFacingDir = InParams.OrientationIntent.RotateVector(FVector::ForwardVector).GetSafeNormal();
-	OutMove.AngularVelocity = UMovementUtils::ComputeAngularVelocity(InParams.PriorOrientation, IntendedFacingDir.ToOrientationRotator(), InParams.DeltaSeconds, InParams.TurningRate);
+	OutMove.AngularVelocity = UMovementUtils::ComputeAngularVelocity(InParams.PriorOrientation, InParams.OrientationIntent, InParams.WorldToGravityQuat, InParams.DeltaSeconds, InParams.TurningRate);
 
 	return OutMove;
 }
 
-bool UAirMovementUtils::IsValidLandingSpot(const FMovingComponentSet& MovingComps, const FVector& Location, const FHitResult& Hit, float FloorSweepDistance, float WalkableFloorZ, FFloorCheckResult& OutFloorResult)
+bool UAirMovementUtils::IsValidLandingSpot(const FMovingComponentSet& MovingComps, const FVector& Location, const FHitResult& Hit, float FloorSweepDistance, float MaxWalkSlopeCosine, FFloorCheckResult& OutFloorResult)
 {
 	OutFloorResult.Clear();
 
@@ -48,15 +45,13 @@ bool UAirMovementUtils::IsValidLandingSpot(const FMovingComponentSet& MovingComp
 	}
 
 	// Reject unwalkable floor normals.
-	if (!UFloorQueryUtils::IsHitSurfaceWalkable(Hit, WalkableFloorZ))
+	if (!UFloorQueryUtils::IsHitSurfaceWalkable(Hit, MovingComps.MoverComponent->GetUpDirection(), MaxWalkSlopeCosine))
 	{
 		return false;
 	}
 
 	// Make sure floor test passes here.
-	UFloorQueryUtils::FindFloor(MovingComps.UpdatedComponent.Get(), MovingComps.UpdatedPrimitive.Get(),
-		FloorSweepDistance, WalkableFloorZ,
-		Location, OutFloorResult);
+	UFloorQueryUtils::FindFloor(MovingComps, FloorSweepDistance, MaxWalkSlopeCosine, Location, OutFloorResult);
 
 	if (!OutFloorResult.IsWalkableFloor())
 	{

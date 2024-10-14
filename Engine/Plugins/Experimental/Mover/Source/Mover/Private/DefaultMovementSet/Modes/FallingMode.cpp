@@ -29,7 +29,7 @@ UFallingMode::UFallingMode(const FObjectInitializer& ObjectInitializer)
 	GameplayTags.AddTag(Mover_IsFalling);
 }
 
-constexpr float VERTICAL_SLOPE_NORMAL_Z = 0.001f; // Slope is vertical if Abs(Normal.Z) <= this threshold. Accounts for precision problems that sometimes angle normals slightly off horizontal for vertical surface.
+constexpr float VERTICAL_SLOPE_NORMAL_MAX_DOT = 0.001f; // Slope is vertical if Abs(UpDirection) <= this threshold. Accounts for precision problems that sometimes angle normals slightly off horizontal for vertical surface.
 
 void UFallingMode::OnGenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
@@ -41,10 +41,12 @@ void UFallingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 
 	const float DeltaSeconds = TimeStep.StepMs * 0.001f;
 
+	FVector UpDirection = MoverComp->GetUpDirection();
+	
 	// We don't want velocity limits to take the falling velocity component into account, since it is handled 
 	//   separately by the terminal velocity of the environment.
 	const FVector StartVelocity = StartingSyncState->GetVelocity_WorldSpace();
-	const FVector StartHorizontalVelocity = FVector(StartVelocity.X, StartVelocity.Y, 0.f);
+	const FVector StartHorizontalVelocity =  FVector::VectorPlaneProject(StartVelocity, UpDirection);
 
 	FFreeMoveParams Params;
 	if (CharacterInputs)
@@ -59,6 +61,10 @@ void UFallingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 		Params.MoveInput = FVector::ZeroVector;
 	}
 
+	Params.MoveInput *= AirControlPercentage;
+	// Don't care about up axis input since falling - if up input matters that should probably be a different movement mode
+	Params.MoveInput = FVector::VectorPlaneProject(Params.MoveInput, UpDirection);
+	
 	FRotator IntendedOrientation_WorldSpace;
 	// If there's no intent from input to change orientation, use the current orientation
 	if (!CharacterInputs || CharacterInputs->OrientationIntent.IsNearlyZero())
@@ -70,6 +76,8 @@ void UFallingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 		IntendedOrientation_WorldSpace = CharacterInputs->GetOrientationIntentDir_WorldSpace().ToOrientationRotator();
 	}
 
+	IntendedOrientation_WorldSpace = UMovementUtils::ApplyGravityToOrientationIntent(IntendedOrientation_WorldSpace, MoverComp->GetWorldToGravityTransform(), CommonLegacySettings->bShouldRemainVertical);
+	
 	Params.OrientationIntent = IntendedOrientation_WorldSpace;
 	Params.PriorVelocity = StartHorizontalVelocity;
 	Params.PriorOrientation = StartingSyncState->GetOrientation_WorldSpace();
@@ -79,17 +87,11 @@ void UFallingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 	Params.MaxSpeed = CommonLegacySettings->MaxSpeed;
 	Params.Acceleration = CommonLegacySettings->Acceleration;
 	Params.Deceleration = FallingDeceleration;
-
-	Params.MoveInput *= AirControlPercentage;
-	// Don't care about Z axis input since falling - if Z input matters that should probably be a different movement mode
-	Params.MoveInput.Z = 0;
+	Params.WorldToGravityQuat = MoverComp->GetWorldToGravityTransform();
 
 	// Check if any current velocity values are over our terminal velocity - if so limit the move input in that direction and apply OverTerminalVelocityFallingDeceleration
-	if (Params.MoveInput.Dot(StartVelocity) > 0 && StartVelocity.Size2D() >= TerminalMovementPlaneSpeed)
+	if (Params.MoveInput.Dot(StartVelocity) > 0 && StartHorizontalVelocity.Size() >= TerminalMovementPlaneSpeed)
 	{
-		const FPlane MovementNormalPlane(StartVelocity, StartVelocity.GetSafeNormal());
-		Params.MoveInput = Params.MoveInput.ProjectOnTo(MovementNormalPlane);
-
 		Params.Deceleration = OverTerminalSpeedFallingDeceleration;
 	}
 	
@@ -98,14 +100,14 @@ void UFallingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 	// limit our moveinput based on the floor we're on
 	if (SimBlackboard && SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, LastFloorResult))
 	{
-		if (LastFloorResult.HitResult.IsValidBlockingHit() && LastFloorResult.HitResult.Normal.Z > VERTICAL_SLOPE_NORMAL_Z && !LastFloorResult.IsWalkableFloor())
+		if (LastFloorResult.HitResult.IsValidBlockingHit() && LastFloorResult.HitResult.Normal.Dot(UpDirection) > VERTICAL_SLOPE_NORMAL_MAX_DOT && !LastFloorResult.IsWalkableFloor())
 		{
 			// If acceleration is into the wall, limit contribution.
 			if (FVector::DotProduct(Params.MoveInput, LastFloorResult.HitResult.Normal) < 0.f)
 			{
 				// Allow movement parallel to the wall, but not into it because that may push us up.
-				const FVector Normal2D = LastFloorResult.HitResult.Normal.GetSafeNormal2D();
-				Params.MoveInput = FVector::VectorPlaneProject(Params.MoveInput, Normal2D);
+				const FVector FallingHitNormal = FVector::VectorPlaneProject( LastFloorResult.HitResult.Normal, -UpDirection).GetSafeNormal();
+				Params.MoveInput = FVector::VectorPlaneProject(Params.MoveInput, FallingHitNormal);
 			}
 		}
 	}
@@ -114,23 +116,25 @@ void UFallingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 	const FVector VelocityWithGravity = StartVelocity + UMovementUtils::ComputeVelocityFromGravity(MoverComponent->GetGravityAcceleration(), DeltaSeconds);
 
 	//  If we are going faster than TerminalVerticalVelocity apply VerticalFallingDeceleration otherwise reset Z velocity to before we applied deceleration 
-	if (VelocityWithGravity.GetAbs().Z > TerminalVerticalSpeed)
+	if (VelocityWithGravity.GetAbs().Dot(UpDirection) > TerminalVerticalSpeed)
 	{
 		if (bShouldClampTerminalVerticalSpeed)
 		{
-			OutProposedMove.LinearVelocity.Z = FMath::Sign(VelocityWithGravity.Z) * TerminalVerticalSpeed;
+			UMovementUtils::SetGravityVerticalComponent(OutProposedMove.LinearVelocity, -TerminalVerticalSpeed, UpDirection);
 		}
 		else
 		{
-			float DesiredDeceleration = FMath::Abs(TerminalVerticalSpeed - FMath::Abs(VelocityWithGravity.Z)) / DeltaSeconds;
+			float DesiredDeceleration = FMath::Abs(TerminalVerticalSpeed - VelocityWithGravity.GetAbs().Dot(UpDirection)) / DeltaSeconds;
 			float DecelerationToApply = FMath::Min(DesiredDeceleration, VerticalFallingDeceleration);
-			DecelerationToApply = FMath::Sign(VelocityWithGravity.Z) * DecelerationToApply * DeltaSeconds;
-			OutProposedMove.LinearVelocity.Z = VelocityWithGravity.Z - DecelerationToApply;
+			DecelerationToApply = FMath::Sign(VelocityWithGravity.Dot(UpDirection)) * DecelerationToApply * DeltaSeconds;
+			FVector MaxUpDirVelocity = VelocityWithGravity * UpDirection - (UpDirection * DecelerationToApply);
+			
+			UMovementUtils::SetGravityVerticalComponent(OutProposedMove.LinearVelocity, MaxUpDirVelocity.Dot(UpDirection), UpDirection);
 		}
 	}
 	else
 	{
-		OutProposedMove.LinearVelocity.Z = VelocityWithGravity.Z;
+		UMovementUtils::SetGravityVerticalComponent(OutProposedMove.LinearVelocity, VelocityWithGravity.Dot(UpDirection), UpDirection);
 	}
 }
 
@@ -147,7 +151,6 @@ void UFallingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 
 	FMoverDefaultSyncState& OutputSyncState = OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FMoverDefaultSyncState>();
 
-	//const FVector GravityAccel = FVector(0.0f, 0.0f, -9800.0f);	// -9.8 m / sec^2
 	const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 	float PctTimeApplied = 0.f;
 
@@ -161,7 +164,6 @@ void UFallingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 
 	OutputSyncState.MoveDirectionIntent = (ProposedMove.bHasDirIntent ? ProposedMove.DirectionIntent : FVector::ZeroVector);
 
-
 	// Use the orientation intent directly. If no intent is provided, use last frame's orientation. Note that we are assuming rotation changes can't fail. 
 	FRotator TargetOrient = StartingSyncState->GetOrientation_WorldSpace();
 
@@ -171,7 +173,7 @@ void UFallingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 		TargetOrient += (ProposedMove.AngularVelocity * DeltaSeconds);
 	}
 	
-	const FVector PriorFallingVelocity = StartingSyncState->GetVelocity_WorldSpace();
+	const FVector StartingFallingVelocity = StartingSyncState->GetVelocity_WorldSpace();
 
 	//FVector MoveDelta = 0.5f * (PriorFallingVelocity + ProposedMove.LinearVelocity) * DeltaSeconds; 	// TODO: revive midpoint integration
 	FVector MoveDelta = ProposedMove.LinearVelocity * DeltaSeconds;
@@ -182,9 +184,7 @@ void UFallingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 	UMovementUtils::TrySafeMoveUpdatedComponent(Params.MovingComps, MoveDelta, TargetOrientQuat, true, Hit, ETeleportType::None, MoveRecord);
 
 	// Compute final velocity based on how long we actually go until we get a hit.
-	FVector NewFallingVelocity = StartingSyncState->GetVelocity_WorldSpace();
-	//NewFallingVelocity.Z = 0.5f * (PriorFallingVelocity.Z + (ProposedMove.LinearVelocity.Z * Hit.Time));	// TODO: revive midpoint integration
-	NewFallingVelocity.Z = ProposedMove.LinearVelocity.Z * Hit.Time;
+	FVector NewFallingVelocity = StartingFallingVelocity + (ProposedMove.LinearVelocity * Hit.Time * MoveDelta);
 
 	FFloorCheckResult LandingFloor;
 

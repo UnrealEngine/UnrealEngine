@@ -383,12 +383,15 @@ void UBasedMovementUtils::UpdateSimpleBasedMovement(UMoverComponent* TargetMover
 					DeltaQuat = CurrentBaseQuat * LastAppliedBaseInfo.Rotation.Inverse();
 					WorldTargetQuat = DeltaQuat * WorldTargetQuat;
 
-					// TODO: make this respect the "up" direction, rather than assuming +Z = up
 					FVector TargetForwVector = WorldTargetQuat.GetForwardVector();
-					TargetForwVector.Z = 0.f;
+					TargetForwVector = FVector::VectorPlaneProject(TargetForwVector, -TargetMoverComp->GetUpDirection());
 					TargetForwVector.Normalize();
 
-					WorldTargetQuat = UKismetMathLibrary::MakeRotFromX(TargetForwVector).Quaternion();
+					FVector TargetRightVector = WorldTargetQuat.GetRightVector();
+					TargetRightVector = FVector::VectorPlaneProject(TargetRightVector, -TargetMoverComp->GetUpDirection());
+					TargetRightVector.Normalize();
+					
+					WorldTargetQuat = UKismetMathLibrary::MakeRotFromXY(TargetForwVector, TargetRightVector).Quaternion();
 				}
 
 				if (bDidBaseLocationChange || bDidBaseRotationChange)

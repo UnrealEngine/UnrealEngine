@@ -154,6 +154,24 @@ FVector UMovementUtils::ConstrainToPlane(const FVector& Vector, const FPlane& Mo
 	return ConstrainedResult;
 }
 
+FRotator UMovementUtils::ApplyGravityToOrientationIntent(const FRotator& IntendedOrientation, const FQuat& WorldToGravity, bool bStayVertical)
+{
+	FRotator NewOrientationIntent = IntendedOrientation;
+
+	FRotator GravityRelativeDesiredRotation = (WorldToGravity.Inverse() * NewOrientationIntent.Quaternion()).Rotator();
+	
+	if (bStayVertical)
+	{
+		GravityRelativeDesiredRotation.Pitch = 0.f;
+		GravityRelativeDesiredRotation.Yaw = FRotator::NormalizeAxis(GravityRelativeDesiredRotation.Yaw);
+		GravityRelativeDesiredRotation.Roll = 0.f;
+	}
+	
+	NewOrientationIntent = (WorldToGravity * GravityRelativeDesiredRotation.Quaternion()).Rotator();
+
+	return NewOrientationIntent;
+}
+
 FVector UMovementUtils::ComputeSlideDelta(const FMovingComponentSet& MovingComps, const FVector& Delta, const float PctOfDeltaToMove, const FVector& Normal, const FHitResult& Hit)
 {
 	FVector ConstrainedNormal = Normal;
@@ -447,41 +465,42 @@ FVector UMovementUtils::ComputeVelocityFromPositions(const FVector& FromPos, con
 	return FVector::ZeroVector;
 }
 
-FRotator UMovementUtils::ComputeAngularVelocity(const FRotator& FromOrientation, const FRotator& ToOrientation, float DeltaSeconds, float TurningRateLimit)
+FRotator UMovementUtils::ComputeAngularVelocity(const FRotator& FromOrientation, const FRotator& ToOrientation, const FQuat& WorldToGravity, float DeltaSeconds, float TurningRateLimit)
 {
 	FRotator AngularVelocityDpS(FRotator::ZeroRotator);
 
-	if (DeltaSeconds > 0.f)
+	const float AngleTolerance = 1e-3f;
+	if (!FromOrientation.Equals(ToOrientation, AngleTolerance))
 	{
-		FRotator AngularDelta = (ToOrientation-FromOrientation);
-		FRotator Winding, Remainder;
+		FRotator GravityRelativeCurrentRotation = (WorldToGravity.Inverse() * FromOrientation.Quaternion()).Rotator();
+		FRotator GravityRelativeDesiredRotation = (WorldToGravity.Inverse() * ToOrientation.Quaternion()).Rotator();
 
-		AngularDelta.GetWindingAndRemainder(Winding, Remainder);	// to find the fastest turn, just get the (-180,180] remainder
-
-		// Ensure consistent turn direction when rotating by 180 degrees
-		// This can be important in avoiding client/server desyncs for small
-		// angular differences
-		if (Remainder.Yaw < (-180.0 + UE_KINDA_SMALL_NUMBER))
+		const FRotator RotationDelta = GravityRelativeDesiredRotation - GravityRelativeCurrentRotation;
+		const float YawTurnRateLimit   = FMath::Clamp(RotationDelta.Yaw,   -TurningRateLimit, TurningRateLimit);
+		const float PitchTurnRateLimit = FMath::Clamp(RotationDelta.Pitch, -TurningRateLimit, TurningRateLimit);
+		const float RollTurnRateLimit  = FMath::Clamp(RotationDelta.Roll,  -TurningRateLimit, TurningRateLimit);
+		
+		// PITCH
+		if (!FMath::IsNearlyEqual(GravityRelativeCurrentRotation.Pitch, GravityRelativeDesiredRotation.Pitch, AngleTolerance))
 		{
-			Remainder.Yaw = 180.0f;
-		}
-		if (Remainder.Pitch < (-180.0 + UE_KINDA_SMALL_NUMBER))
-		{
-			Remainder.Pitch = 180.0f;
-		}
-		if (Remainder.Roll < (-180.0 + UE_KINDA_SMALL_NUMBER))
-		{
-			Remainder.Roll = 180.0f;
+			GravityRelativeDesiredRotation.Pitch = FMath::FixedTurn(GravityRelativeCurrentRotation.Pitch, GravityRelativeDesiredRotation.Pitch, TurningRateLimit * DeltaSeconds);
 		}
 
-		AngularVelocityDpS = Remainder * (1.f / DeltaSeconds);
-
-		if (TurningRateLimit >= 0.f)
+		// YAW
+		if (!FMath::IsNearlyEqual(GravityRelativeCurrentRotation.Yaw, GravityRelativeDesiredRotation.Yaw, AngleTolerance))
 		{
-			AngularVelocityDpS.Yaw   = FMath::Clamp(AngularVelocityDpS.Yaw,   -TurningRateLimit, TurningRateLimit);
-			AngularVelocityDpS.Pitch = FMath::Clamp(AngularVelocityDpS.Pitch, -TurningRateLimit, TurningRateLimit);
-			AngularVelocityDpS.Roll  = FMath::Clamp(AngularVelocityDpS.Roll,  -TurningRateLimit, TurningRateLimit);
+			GravityRelativeDesiredRotation.Yaw = FMath::FixedTurn(GravityRelativeCurrentRotation.Yaw, GravityRelativeDesiredRotation.Yaw, TurningRateLimit * DeltaSeconds);
 		}
+
+		// ROLL
+		if (!FMath::IsNearlyEqual(GravityRelativeCurrentRotation.Roll, GravityRelativeDesiredRotation.Roll, AngleTolerance))
+		{
+			GravityRelativeDesiredRotation.Roll = FMath::FixedTurn(GravityRelativeCurrentRotation.Roll, GravityRelativeDesiredRotation.Roll, TurningRateLimit * DeltaSeconds);
+		}
+
+		const FRotator DesiredRotation = (WorldToGravity * GravityRelativeDesiredRotation.Quaternion()).Rotator();
+		const FRotator AngularVelocity = DesiredRotation - FromOrientation;
+		AngularVelocityDpS = AngularVelocity * (1.f / DeltaSeconds);
 	}
 
 	return AngularVelocityDpS;

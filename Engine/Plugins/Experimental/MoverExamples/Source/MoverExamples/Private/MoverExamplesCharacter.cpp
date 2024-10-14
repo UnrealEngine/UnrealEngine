@@ -61,9 +61,15 @@ void AMoverExamplesCharacter::Tick(float DeltaTime)
 		// Simple input scaling. A real game will probably map this to an acceleration curve
 		static float LookRateYaw = 100.f;	// degs/sec
 		static float LookRatePitch = 100.f;	// degs/sec
+		static float LookRateRoll = 100.f;	// degs/sec
 
-		PC->AddYawInput(CachedLookInput.Yaw * LookRateYaw * DeltaTime);
-		PC->AddPitchInput(-CachedLookInput.Pitch * LookRatePitch * DeltaTime);
+		const FRotator GravityRotation(CharacterMotionComponent->GetWorldToGravityTransform() * CachedLookInput.Quaternion());
+		const FRotator DefaultRotation(CharacterMotionComponent->GetWorldToGravityTransform() * FRotator::ZeroRotator.Quaternion());
+		const FRotator Difference = GravityRotation - DefaultRotation;
+			
+		PC->AddYawInput(Difference.Yaw * LookRateYaw * DeltaTime);
+		PC->AddPitchInput(-Difference.Pitch * LookRatePitch * DeltaTime);
+		PC->AddRollInput(Difference.Roll * LookRateRoll * DeltaTime);
 	}
 
 	// Clear all camera-related cached input
@@ -206,19 +212,7 @@ void AMoverExamplesCharacter::OnProduceInput(float DeltaMs, FMoverInputCmdContex
 
 	if (bUsingInputIntentForMove)
 	{
-		FRotator Rotator = CharacterInputs.ControlRotation;
-		FVector FinalDirectionalIntent;
-		if (const UCharacterMoverComponent* MoverComp = GetMoverComponent())
-		{
-			if (MoverComp->IsOnGround() || MoverComp->IsFalling())
-			{
-				const FVector RotationProjectedOntoUpDirection = FVector::VectorPlaneProject(Rotator.Vector(), MoverComp->GetUpDirection()).GetSafeNormal();
-				Rotator = RotationProjectedOntoUpDirection.Rotation();
-			}
-
-			FinalDirectionalIntent = Rotator.RotateVector(CachedMoveInputIntent);
-		}
-		
+		const FVector FinalDirectionalIntent = CharacterInputs.ControlRotation.RotateVector(CachedMoveInputIntent);
 		CharacterInputs.SetMoveInput(EMoveInputType::DirectionalIntent, FinalDirectionalIntent);
 	}
 	else
@@ -262,12 +256,6 @@ void AMoverExamplesCharacter::OnProduceInput(float DeltaMs, FMoverInputCmdContex
 		CharacterInputs.OrientationIntent = LastAffirmativeMoveInput;
 	}
 	
-	if (bShouldRemainVertical)
-	{
-		// canceling out any z intent if the actor is supposed to remain vertical
-		CharacterInputs.OrientationIntent = CharacterInputs.OrientationIntent.GetSafeNormal2D();
-	}
-
 	CharacterInputs.bIsJumpPressed = bIsJumpPressed;
 	CharacterInputs.bIsJumpJustPressed = bIsJumpJustPressed;
 

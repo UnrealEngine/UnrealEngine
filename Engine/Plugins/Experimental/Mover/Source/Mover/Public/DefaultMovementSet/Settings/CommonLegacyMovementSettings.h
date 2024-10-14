@@ -17,6 +17,12 @@ class MOVER_API UCommonLegacyMovementSettings : public UObject, public IMovement
 	virtual FString GetDisplayName() const override { return GetName(); }
 
 public:
+	/**
+	 * If true, the actor will remain upright with gravity despite any rotation applied to the actor
+	 */
+	UPROPERTY(Category="General", EditAnywhere, BlueprintReadWrite)
+	bool bShouldRemainVertical = true;
+	
 	// What movement mode to use when on the ground.
 	UPROPERTY(Category="General", EditAnywhere, BlueprintReadWrite)
 	FName GroundMovementModeName = DefaultModeNames::Walking;

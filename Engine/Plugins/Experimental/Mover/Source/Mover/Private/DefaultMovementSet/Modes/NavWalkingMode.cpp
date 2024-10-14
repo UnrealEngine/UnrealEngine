@@ -39,6 +39,7 @@ void UNavWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, cons
 	const float DeltaSeconds = TimeStep.StepMs * 0.001f;
 	FFloorCheckResult LastFloorResult;
 	FVector MovementNormal;
+	FVector UpDirection = MoverComp->GetUpDirection();
 
 	UMoverBlackboard* SimBlackboard = MoverComp->GetSimBlackboard_Mutable();
 
@@ -62,6 +63,8 @@ void UNavWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, cons
 	{
 		IntendedOrientation_WorldSpace = CharacterInputs->GetOrientationIntentDir_WorldSpace().ToOrientationRotator();
 	}
+
+	IntendedOrientation_WorldSpace = UMovementUtils::ApplyGravityToOrientationIntent(IntendedOrientation_WorldSpace, MoverComp->GetWorldToGravityTransform(), CommonLegacySettings->bShouldRemainVertical);
 	
 	FGroundMoveParams Params;
 
@@ -86,6 +89,8 @@ void UNavWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, cons
 	Params.Acceleration = CommonLegacySettings->Acceleration;
 	Params.Deceleration = CommonLegacySettings->Deceleration;
 	Params.DeltaSeconds = DeltaSeconds;
+	Params.WorldToGravityQuat = MoverComp->GetWorldToGravityTransform();
+	Params.UpDirection = UpDirection;
 	
 	if (Params.MoveInput.SizeSquared() > 0.f && !UMovementUtils::IsExceedingMaxSpeed(Params.PriorVelocity, CommonLegacySettings->MaxSpeed))
 	{

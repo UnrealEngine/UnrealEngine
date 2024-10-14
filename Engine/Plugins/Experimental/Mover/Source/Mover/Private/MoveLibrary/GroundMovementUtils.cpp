@@ -16,7 +16,7 @@ FProposedMove UGroundMovementUtils::ComputeControlledGroundMove(const FGroundMov
 
 	const FVector MoveDirIntent = UMovementUtils::ComputeDirectionIntent(InParams.MoveInput, InParams.MoveInputType);
 
-	const FPlane MovementPlane(FVector::ZeroVector, FVector::UpVector);
+	const FPlane MovementPlane(FVector::ZeroVector, InParams.UpDirection);
 	FVector MoveDirIntentInMovementPlane = UMovementUtils::ConstrainToPlane(MoveDirIntent, MovementPlane, true);
 
 	const FPlane GroundSurfacePlane(FVector::ZeroVector, InParams.GroundNormal);
@@ -39,7 +39,7 @@ FProposedMove UGroundMovementUtils::ComputeControlledGroundMove(const FGroundMov
 	OutMove.LinearVelocity = UMovementUtils::ConstrainToPlane(Velocity, GroundSurfacePlane, true);
 
 	// Linearly rotate in place
-	OutMove.AngularVelocity = UMovementUtils::ComputeAngularVelocity(InParams.PriorOrientation, InParams.OrientationIntent, InParams.DeltaSeconds, InParams.TurningRate);
+	OutMove.AngularVelocity = UMovementUtils::ComputeAngularVelocity(InParams.PriorOrientation, InParams.OrientationIntent, InParams.WorldToGravityQuat, InParams.DeltaSeconds, InParams.TurningRate);
 
 	return OutMove;
 }
@@ -60,6 +60,7 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 
 	TArray<FMovementSubstep> QueuedSubsteps;	// keeping track of substeps before committing, because some moves can be backed out
 
+	FVector UpDirection = MovingComps.MoverComponent->GetUpDirection();
 
 	const FVector OldLocation = CapsuleComponent->GetComponentLocation();
 	FVector LastComponentLocation = OldLocation;
@@ -69,8 +70,9 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 	CapsuleComponent->GetScaledCapsuleSize(PawnRadius, PawnHalfHeight);
 
 	// Don't bother stepping up if top of capsule is hitting something.
-	const float InitialImpactZ = MoveHitResult.ImpactPoint.Z;
-	if (InitialImpactZ > OldLocation.Z + (PawnHalfHeight - PawnRadius))
+	const float InitialImpactDot = MoveHitResult.ImpactPoint.Dot(UpDirection);
+	const float OldLocationDot = OldLocation.Dot(UpDirection);
+	if (InitialImpactDot > OldLocationDot + (PawnHalfHeight - PawnRadius))
 	{
 		UE_LOG(LogMover, VeryVerbose, TEXT("Not stepping up due to top of capsule hitting something"));
 		return false;
@@ -88,33 +90,33 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 
 	float StepTravelUpHeight = MaxStepHeight;
 	float StepTravelDownHeight = StepTravelUpHeight;
-	const float StepSideZ = -1.f * FVector::DotProduct(MoveHitResult.ImpactNormal, GravDir);
-	float PawnInitialFloorBaseZ = OldLocation.Z - PawnHalfHeight;
-	float PawnFloorPointZ = PawnInitialFloorBaseZ;
+	const float StepSideDot = -1.f * FVector::DotProduct(MoveHitResult.ImpactNormal, GravDir);
+	float PawnInitialFloorBaseDot = OldLocationDot - PawnHalfHeight;
+	float PawnFloorPointDot = PawnInitialFloorBaseDot;
 
 	//if (IsMovingOnGround() && CurrentFloor.IsWalkableFloor())
 	if (CurrentFloor.IsWalkableFloor())
 	{
 		// Since we float a variable amount off the floor, we need to enforce max step height off the actual point of impact with the floor.
 		const float FloorDist = FMath::Max(0.f, CurrentFloor.GetDistanceToFloor());
-		PawnInitialFloorBaseZ -= FloorDist;
+		PawnInitialFloorBaseDot -= FloorDist;
 		StepTravelUpHeight = FMath::Max(StepTravelUpHeight - FloorDist, 0.f);
 		StepTravelDownHeight = (MaxStepHeight + UE::FloorQueryUtility::MAX_FLOOR_DIST * 2.f);
 
-		const bool bHitVerticalFace = !UFloorQueryUtils::IsWithinEdgeTolerance(MoveHitResult.Location, MoveHitResult.ImpactPoint, PawnRadius);
+		const bool bHitVerticalFace = !UFloorQueryUtils::IsWithinEdgeTolerance(MoveHitResult.Location, MoveHitResult.ImpactPoint, PawnRadius, UpDirection);
 		if (!CurrentFloor.bLineTrace && !bHitVerticalFace)
 		{
-			PawnFloorPointZ = CurrentFloor.HitResult.ImpactPoint.Z;
+			PawnFloorPointDot = CurrentFloor.HitResult.ImpactPoint.Dot(UpDirection);
 		}
 		else
 		{
 			// Base floor point is the base of the capsule moved down by how far we are hovering over the surface we are hitting.
-			PawnFloorPointZ -= CurrentFloor.FloorDist;
+			PawnFloorPointDot -= CurrentFloor.FloorDist;
 		}
 	}
 
 	// Don't step up if the impact is below us, accounting for distance from floor.
-	if (InitialImpactZ <= PawnInitialFloorBaseZ)
+	if (InitialImpactDot <= PawnInitialFloorBaseDot)
 	{
 		UE_LOG(LogMover, VeryVerbose, TEXT("Not stepping up because the impact is below us"));
 		return false;
@@ -250,16 +252,16 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 	if (StepFwdHit.IsValidBlockingHit())
 	{
 		// See if this step sequence would have allowed us to travel higher than our max step height allows.
-		const float DeltaZ = StepFwdHit.ImpactPoint.Z - PawnFloorPointZ;
-		if (DeltaZ > MaxStepHeight)
+		const float DeltaDot = (StepFwdHit.ImpactPoint.Dot(UpDirection)) - PawnFloorPointDot;
+		if (DeltaDot > MaxStepHeight)
 		{
-			UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, because it made us travel too high (too high Height %.3f) up from floor base %f to %f"), DeltaZ, PawnInitialFloorBaseZ, StepFwdHit.ImpactPoint.Z);
+			UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, because it made us travel too high (too high Height %.3f) up from floor base %f to %f"), DeltaDot, PawnInitialFloorBaseDot, StepFwdHit.ImpactPoint.Z);
 			ScopedStepUpMovement.RevertMove();
 			return false;
 		}
 
 		// Reject unwalkable surface normals here.
-		if (!UFloorQueryUtils::IsHitSurfaceWalkable(StepFwdHit, MaxWalkSlopeCosine))
+		if (!UFloorQueryUtils::IsHitSurfaceWalkable(StepFwdHit, UpDirection, MaxWalkSlopeCosine))
 		{
 			// Reject if normal opposes movement direction
 			const bool bNormalTowardsMe = (MoveDelta | StepFwdHit.ImpactNormal) < 0.f;
@@ -272,7 +274,7 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 
 			// Also reject if we would end up being higher than our starting location by stepping down.
 			// It's fine to step down onto an unwalkable normal below us, we will just slide off. Rejecting those moves would prevent us from being able to walk off the edge.
-			if (StepFwdHit.Location.Z > OldLocation.Z)
+			if (StepFwdHit.Location.Dot(UpDirection) > OldLocationDot)
 			{
 				UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to unwalkable normal %s above old position)"), *StepFwdHit.ImpactNormal.ToString());
 				ScopedStepUpMovement.RevertMove();
@@ -281,7 +283,7 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 		}
 
 		// Reject moves where the downward sweep hit something very close to the edge of the capsule. This maintains consistency with FindFloor as well.
-		if (!UFloorQueryUtils::IsWithinEdgeTolerance(StepFwdHit.Location, StepFwdHit.ImpactPoint, PawnRadius))
+		if (!UFloorQueryUtils::IsWithinEdgeTolerance(StepFwdHit.Location, StepFwdHit.ImpactPoint, PawnRadius, UpDirection))
 		{
 			UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to being outside edge tolerance"));
 			ScopedStepUpMovement.RevertMove();
@@ -289,7 +291,7 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 		}
 
 		// Don't step up onto invalid surfaces if traveling higher.
-		if (DeltaZ > 0.f && !CanStepUpOnHitSurface(StepFwdHit))
+		if (DeltaDot > 0.f && !CanStepUpOnHitSurface(StepFwdHit))
 		{
 			UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to being up onto surface with !CanStepUpOnHitSurface")); 
 			ScopedStepUpMovement.RevertMove();
@@ -300,18 +302,16 @@ bool UGroundMovementUtils::TryMoveToStepUp(const FMovingComponentSet& MovingComp
 		if (OutFloorTestResult != NULL)
 		{
 
-			UFloorQueryUtils::FindFloor(CapsuleComponent, CapsuleComponent,
-				FloorSweepDistance, MaxWalkSlopeCosine,
-				CapsuleComponent->GetComponentLocation(), StepDownResult.FloorTestResult);
+			UFloorQueryUtils::FindFloor(MovingComps, FloorSweepDistance, MaxWalkSlopeCosine, CapsuleComponent->GetComponentLocation(), StepDownResult.FloorTestResult);
 
 			// Reject unwalkable normals if we end up higher than our initial height.
 			// It's fine to walk down onto an unwalkable surface, don't reject those moves.
-			if (StepFwdHit.Location.Z > OldLocation.Z)
+			if (StepFwdHit.Location.Dot(UpDirection) > OldLocationDot)
 			{
 				// We should reject the floor result if we are trying to step up an actual step where we are not able to perch (this is rare).
 				// In those cases we should instead abort the step up and try to slide along the stair.
-				const float MAX_STEP_SIDE_Z = 0.08f; // TODO: Move magic numbers elsewhere
-				if (!StepDownResult.FloorTestResult.bBlockingHit && StepSideZ < MAX_STEP_SIDE_Z)
+				const float MAX_STEP_SIDE_DOT = 0.08f; // TODO: Move magic numbers elsewhere
+				if (!StepDownResult.FloorTestResult.bBlockingHit && StepSideDot < MAX_STEP_SIDE_DOT)
 				{
 					UE_LOG(LogMover, VeryVerbose, TEXT("Reject step-down attempt during step-up/step-fwd, due to it being an unperchable step")); 
 					ScopedStepUpMovement.RevertMove();
@@ -354,6 +354,8 @@ bool UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(const FMovingComponen
 		return false;
 	}
 
+	const FVector UpDirection = MovingComps.MoverComponent->GetUpDirection();
+	
 	float OldFloorDist = CurrentFloor.FloorDist;
 	if (CurrentFloor.bLineTrace)
 	{
@@ -372,14 +374,14 @@ bool UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(const FMovingComponen
 	if (OldFloorDist < UE::FloorQueryUtility::MIN_FLOOR_DIST || OldFloorDist > UE::FloorQueryUtility::MAX_FLOOR_DIST)
 	{
 		FHitResult AdjustHit(1.f);
-		const float InitialZ = UpdatedComponent->GetComponentLocation().Z;
+		const float InitialUp = UpdatedComponent->GetComponentLocation().Dot(UpDirection);
 		const float AvgFloorDist = (UE::FloorQueryUtility::MIN_FLOOR_DIST + UE::FloorQueryUtility::MAX_FLOOR_DIST) * 0.5f;
 		const float MoveDist = AvgFloorDist - OldFloorDist;
 
 		MoveRecord.LockRelevancy(false);
 
 		UMovementUtils::TrySafeMoveUpdatedComponent(MovingComps,
-			FVector(0.f, 0.f, MoveDist), UpdatedComponent->GetComponentQuat(), 
+			UpDirection * MoveDist, UpdatedComponent->GetComponentQuat(), 
 			true, AdjustHit, ETeleportType::None, MoveRecord);
 
 		MoveRecord.UnlockRelevancy();
@@ -390,15 +392,15 @@ bool UGroundMovementUtils::TryMoveToAdjustHeightAboveFloor(const FMovingComponen
 		}
 		else if (MoveDist > 0.f)
 		{
-			const float CurrentZ = UpdatedComponent->GetComponentLocation().Z;
-			CurrentFloor.FloorDist += CurrentZ - InitialZ;
+			const float CurrentUp = UpdatedComponent->GetComponentLocation().Dot(UpDirection);
+			CurrentFloor.FloorDist += CurrentUp - InitialUp;
 		}
 		else
 		{
 			checkSlow(MoveDist < 0.f);
-			const float CurrentZ = UpdatedComponent->GetComponentLocation().Z;
-			CurrentFloor.FloorDist = CurrentZ - AdjustHit.Location.Z;
-			if (UFloorQueryUtils::IsHitSurfaceWalkable(AdjustHit, MaxWalkSlopeCosine))
+			const float CurrentUp = UpdatedComponent->GetComponentLocation().Dot(UpDirection);
+			CurrentFloor.FloorDist = CurrentUp - AdjustHit.Location.Dot(UpDirection);
+			if (UFloorQueryUtils::IsHitSurfaceWalkable(AdjustHit, UpDirection, MaxWalkSlopeCosine))
 			{
 				CurrentFloor.SetFromSweep(AdjustHit, CurrentFloor.FloorDist, true);
 			}
@@ -417,20 +419,23 @@ float UGroundMovementUtils::TryWalkToSlideAlongSurface(const FMovingComponentSet
 		return 0.f;
 	}
 	
-	FVector SafeWalkNormal(Normal);
 	UMoverComponent* MoverComponent = MovingComps.MoverComponent.Get();
+	const FVector UpDirection = MoverComponent->GetUpDirection();
+	FVector SafeWalkNormal(Normal);
+	const FVector::FReal NormalDot = Normal.Dot(UpDirection);
 
 	// We don't want to be pushed up an unwalkable surface.
-	if (SafeWalkNormal.Z > 0.f && !UFloorQueryUtils::IsHitSurfaceWalkable(Hit, MaxWalkSlopeCosine))
+	if (NormalDot > 0.f && !UFloorQueryUtils::IsHitSurfaceWalkable(Hit, UpDirection, MaxWalkSlopeCosine))
 	{
-		SafeWalkNormal = SafeWalkNormal.GetSafeNormal2D();
+		SafeWalkNormal = FVector::VectorPlaneProject(SafeWalkNormal, -UpDirection).GetSafeNormal();
 	}
 
 	float PctOfTimeUsed = 0.f;
 	const FVector OldSafeHitNormal = SafeWalkNormal;
 
 	FVector SlideDelta = UMovementUtils::ComputeSlideDelta(MovingComps, Delta, PctOfDeltaToMove, SafeWalkNormal, Hit);
-
+	FVector OriginalSlideDelta = SlideDelta;
+	
 	if (SlideDelta.Dot(Delta) > 0.f)
 	{
 		UMovementUtils::TrySafeMoveUpdatedComponent(MovingComps, SlideDelta, Rotation, true, Hit, ETeleportType::None, MoveRecord);
@@ -448,23 +453,27 @@ float UGroundMovementUtils::TryWalkToSlideAlongSurface(const FMovingComponentSet
 
 			// Compute new slide normal when hitting multiple surfaces.
 			SlideDelta = UMovementUtils::ComputeTwoWallAdjustedDelta(MovingComps, SlideDelta, Hit, OldSafeHitNormal);
-			if (SlideDelta.Z > 0.f && UFloorQueryUtils::IsHitSurfaceWalkable(Hit, MaxWalkSlopeCosine) && Hit.Normal.Z > UE_KINDA_SMALL_NUMBER)
+			const float SlideDeltaDot = SlideDelta.Dot(UpDirection);
+			const float HitNormalDot = Hit.Normal.Dot(UpDirection);
+			if (SlideDeltaDot > 0.f && UFloorQueryUtils::IsHitSurfaceWalkable(Hit, UpDirection, MaxWalkSlopeCosine) && HitNormalDot > UE_KINDA_SMALL_NUMBER)
 			{
 				// Maintain horizontal velocity
 				const float Time = (1.f - Hit.Time);
 				const FVector ScaledDelta = SlideDelta.GetSafeNormal() * SlideDelta.Size();
-				SlideDelta = FVector(SlideDelta.X, SlideDelta.Y, ScaledDelta.Z / Hit.Normal.Z) * Time;
+				const FVector::FReal NewDeltaDot = (ScaledDelta.Dot(UpDirection) / HitNormalDot);
+				FVector SlideProjectedToGrav = FVector::VectorPlaneProject(OriginalSlideDelta, -UpDirection);
+				SlideDelta = (SlideProjectedToGrav + NewDeltaDot * UpDirection) * Time;
 				// Should never exceed MaxStepHeight in vertical component, so rescale if necessary.
-				// This should be rare (Hit.Normal.Z above would have been very small) but we'd rather lose horizontal velocity than go too high.
-				if (SlideDelta.Z > MaxStepHeight)
+				// This should be rare (HitNormalDot above would have been very small) but we'd rather lose horizontal velocity than go too high.
+				if (SlideDeltaDot > MaxStepHeight)
 				{
-					const float Rescale = MaxStepHeight / SlideDelta.Z;
+					const float Rescale = MaxStepHeight / SlideDeltaDot;
 					SlideDelta *= Rescale;
 				}
 			}
 			else
 			{
-				SlideDelta.Z = 0.f;
+				SlideDelta = FVector::VectorPlaneProject(SlideDelta, -UpDirection);
 			}
 			
 			// Only proceed if the new direction is of significant length and not in reverse of original attempted move.
@@ -489,15 +498,15 @@ float UGroundMovementUtils::TryWalkToSlideAlongSurface(const FMovingComponentSet
 	return 0.f;
 }
 
-FVector UGroundMovementUtils::ComputeDeflectedMoveOntoRamp(const FVector& OrigMoveDelta, const FHitResult& RampHitResult, float MaxWalkSlopeCosine, const bool bHitFromLineTrace)
+FVector UGroundMovementUtils::ComputeDeflectedMoveOntoRamp(const FVector& OrigMoveDelta, const FVector& UpDirection, const FHitResult& RampHitResult, float MaxWalkSlopeCosine, const bool bHitFromLineTrace)
 {
 	const FVector FloorNormal = RampHitResult.ImpactNormal;
-	const FVector ContactNormal = RampHitResult.Normal;
+	const FVector::FReal FloorNormalDot = FloorNormal.Dot(UpDirection);
+	const FVector::FReal ContactNormalDot = RampHitResult.Normal.Dot(UpDirection);
 
-	// JAH TODO: Change these Z tests to take movement plane into account, rather than assuming we're using the Z=0 plane
-	if (FloorNormal.Z < (1.f - UE_KINDA_SMALL_NUMBER) && FloorNormal.Z > UE_KINDA_SMALL_NUMBER && 
-		ContactNormal.Z > UE_KINDA_SMALL_NUMBER && 
-		UFloorQueryUtils::IsHitSurfaceWalkable(RampHitResult, MaxWalkSlopeCosine) && !bHitFromLineTrace)
+	if (FloorNormalDot < (1.f - UE_KINDA_SMALL_NUMBER) && FloorNormalDot > UE_KINDA_SMALL_NUMBER && 
+		ContactNormalDot > UE_KINDA_SMALL_NUMBER && 
+		UFloorQueryUtils::IsHitSurfaceWalkable(RampHitResult, UpDirection, MaxWalkSlopeCosine) && !bHitFromLineTrace)
 	{
 		// Compute a vector that moves parallel to the surface, by projecting the horizontal movement direction onto the ramp.
 		const FPlane RampSurfacePlane(FVector::ZeroVector, FloorNormal);

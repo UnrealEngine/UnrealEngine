@@ -58,6 +58,12 @@ struct MOVER_API FGroundMoveParams
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	float DeltaSeconds = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	FVector UpDirection;
+	
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	FQuat WorldToGravityQuat;
 };
 
 /**
@@ -88,7 +94,7 @@ public:
 
 	/** Used to change a movement to be along a ramp's surface, typically to prevent slow movement when running up/down a ramp */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector ComputeDeflectedMoveOntoRamp(const FVector& OrigMoveDelta, const FHitResult& RampHitResult, float MaxWalkSlopeCosine, const bool bHitFromLineTrace);
+	static FVector ComputeDeflectedMoveOntoRamp(const FVector& OrigMoveDelta, const FVector& UpDirection, const FHitResult& RampHitResult, float MaxWalkSlopeCosine, const bool bHitFromLineTrace);
 
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static bool CanStepUpOnHitSurface(const FHitResult& Hit);

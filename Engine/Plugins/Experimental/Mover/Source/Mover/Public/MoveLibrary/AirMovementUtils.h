@@ -47,6 +47,9 @@ struct MOVER_API FFreeMoveParams
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	float DeltaSeconds = 0.f;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	FQuat WorldToGravityQuat;
 };
 
 /**

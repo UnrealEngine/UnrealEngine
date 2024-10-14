@@ -254,7 +254,8 @@ void FStanceModifier::AdjustCapsule(UMoverComponent* MoverComp, float OldHalfHei
 	}
 
 	const FVector CapsuleOffset = MoverComp->GetUpDirection() * (bExpanding ? HalfHeightDifference : -HalfHeightDifference);
-	const FVector VisualOffset = MoverComp->GetUpDirection() * (bExpanding ? -HalfHeightDifference : HalfHeightDifference);
+	// This is only getting used to add relative offset - so assuming z is up is fine here
+	const FVector VisualOffset = FVector::UpVector * (bExpanding ? -HalfHeightDifference : HalfHeightDifference);
 	
 	// Adjust location of capsule as setting it's size left it floating
 	if (!bExpanding || MoverComp->GetVelocity().Length() <= 0)

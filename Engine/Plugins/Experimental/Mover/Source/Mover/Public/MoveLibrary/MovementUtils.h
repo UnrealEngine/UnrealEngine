@@ -149,6 +149,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static FVector ConstrainToPlane(const FVector& Vector, const FPlane& MovementPlane, bool bMaintainMagnitude=true);
 
+	/** Converts intended orientation into orientation rotated by out current gravity */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	static FRotator ApplyGravityToOrientationIntent(const FRotator& IntendedOrientation, const FQuat& WorldToGravity, bool bStayVertical = true);
+
 	/** Project a vector onto the floor defined by the gravity direction. */
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static FVector ProjectToGravityFloor(const FVector& Vector, const FVector& UpDirection) { return FVector::VectorPlaneProject(Vector, -UpDirection); }
@@ -159,7 +163,7 @@ public:
 
 	/** Set the vertical component of the vector to the given value in the gravity-space vertical direction. */
 	static void SetGravityVerticalComponent(FVector& Vector, const FVector::FReal VerticalValue, const FVector& UpDirection) { Vector = ProjectToGravityFloor(Vector, UpDirection) - VerticalValue * -UpDirection; }
-
+	
 	// Surface sliding
 
 	/** Returns an alternative move delta to slide along a surface, based on parameters describing a blocked attempted move */
@@ -193,7 +197,7 @@ public:
 
 	/** Computes the angular velocity needed to change from one orientation to another within a time frame. Use the optional TurningRateLimit to clamp to a maximum step (negative=unlimited). */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FRotator ComputeAngularVelocity(const FRotator& From, const FRotator& To, float DeltaSeconds, float TurningRateLimit=-1.f);
+	static FRotator ComputeAngularVelocity(const FRotator& From, const FRotator& To, const FQuat& WorldToGravity, float DeltaSeconds, float TurningRateLimit=-1.f);
 
 	/** Computes the directional movement intent based on input vector and associated type */
 	UFUNCTION(BlueprintCallable, Category = Mover)

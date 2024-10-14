@@ -76,7 +76,7 @@ void UPhysicsMovementUtils::FloorSweep_Internal(
 
 		if (OutHit.bBlockingHit)
 		{
-			bool bWalkable = UFloorQueryUtils::IsHitSurfaceWalkable(OutHit, MaxWalkSlopeCosine);
+			bool bWalkable = UFloorQueryUtils::IsHitSurfaceWalkable(OutHit, UpDir, MaxWalkSlopeCosine);
 
 #if PHYSICSDRIVENMOTION_DEBUG_DRAW
 			if (GPhysicsDrivenMotionDebugParams.DebugDrawGroundQueries)

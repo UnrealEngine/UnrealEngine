@@ -1,6 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MoveLibrary/FloorQueryUtils.h"
+
+#include "MoverComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "MoveLibrary/MovementUtils.h"
 #include "Engine/World.h"
 
@@ -11,9 +14,9 @@ namespace UE::FloorQueryUtility
 	const float SWEEP_EDGE_REJECT_DISTANCE = 0.15f;
 }
 
-void UFloorQueryUtils::FindFloor(const USceneComponent* UpdatedComponent, const UPrimitiveComponent* UpdatedPrimitive, float FloorSweepDistance, float MaxWalkSlopeCosine, const FVector& Location, FFloorCheckResult& OutFloorResult)
+void UFloorQueryUtils::FindFloor(const FMovingComponentSet& MovingComps, float FloorSweepDistance, float MaxWalkSlopeCosine, const FVector& Location, FFloorCheckResult& OutFloorResult)
 {
-	if (!UpdatedComponent || !UpdatedComponent->IsQueryCollisionEnabled())
+	if (!MovingComps.UpdatedComponent->IsQueryCollisionEnabled())
 	{
 		OutFloorResult.Clear();
 		return;
@@ -21,22 +24,25 @@ void UFloorQueryUtils::FindFloor(const USceneComponent* UpdatedComponent, const 
 
 	// Sweep for the floor
 	// TODO: Might need to plug in a different value for LineTraceDistance - using the same value as FloorSweepDistance for now - function takes both so we can plug in different values if needed
-	ComputeFloorDist(UpdatedComponent, UpdatedPrimitive,FloorSweepDistance, FloorSweepDistance, MaxWalkSlopeCosine, Location, OutFloorResult);
+	ComputeFloorDist(MovingComps,FloorSweepDistance, FloorSweepDistance, MaxWalkSlopeCosine, Location, OutFloorResult);
 }
 
-void UFloorQueryUtils::ComputeFloorDist(const USceneComponent* UpdatedComponent, const UPrimitiveComponent* UpdatedPrimitive, float LineTraceDistance, float FloorSweepDistance, float MaxWalkSlopeCosine, const FVector& Location, FFloorCheckResult& OutFloorResult)
+void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, float LineTraceDistance, float FloorSweepDistance, float MaxWalkSlopeCosine, const FVector& Location, FFloorCheckResult& OutFloorResult)
 {
 	OutFloorResult.Clear();
 
-	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ComputeFloorDist), false, UpdatedPrimitive->GetOwner());
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(ComputeFloorDist), false, MovingComps.UpdatedPrimitive->GetOwner());
 	FCollisionResponseParams ResponseParam;
-	UMovementUtils::InitCollisionParams(UpdatedPrimitive, QueryParams, ResponseParam);
-	const ECollisionChannel CollisionChannel = UpdatedComponent->GetCollisionObjectType();
+	UMovementUtils::InitCollisionParams(MovingComps.UpdatedPrimitive.Get(), QueryParams, ResponseParam);
+	const ECollisionChannel CollisionChannel = MovingComps.UpdatedComponent->GetCollisionObjectType();
 
 	// TODO: pluggable shapes
 	float PawnRadius = 0.0f;
 	float PawnHalfHeight = 0.0f;
-	UpdatedPrimitive->CalcBoundingCylinder(PawnRadius, PawnHalfHeight);
+	UCapsuleComponent* CapsuleComponent = Cast<UCapsuleComponent>(MovingComps.UpdatedComponent);
+	CapsuleComponent->GetScaledCapsuleSize(PawnRadius, PawnHalfHeight);
+	//MovingComps.UpdatedPrimitive->CalcBoundingCylinder(PawnRadius, PawnHalfHeight);
+	FVector UpDirection = MovingComps.MoverComponent->GetUpDirection();
 
 	bool bBlockingHit = false;
 	
@@ -52,15 +58,14 @@ void UFloorQueryUtils::ComputeFloorDist(const USceneComponent* UpdatedComponent,
 		FCollisionShape CapsuleShape = FCollisionShape::MakeCapsule(PawnRadius, PawnHalfHeight - ShrinkHeight);
 
 		FHitResult Hit(1.f);
-		// TODO: arbitrary direction
-		FVector SweepDirection = FVector(0.f, 0.f, -TraceDist);
-		bBlockingHit = FloorSweepTest(UpdatedPrimitive, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam);
+		FVector SweepDirection = UpDirection * -TraceDist;
+		bBlockingHit = FloorSweepTest(MovingComps, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam);
 
 		if (bBlockingHit)
 		{
 			// Reject hits adjacent to us, we only care about hits on the bottom portion of our capsule.
 			// Check 2D distance to impact point, reject if within a tolerance from radius.
-			if (Hit.bStartPenetrating || !IsWithinEdgeTolerance(Location, Hit.ImpactPoint, CapsuleShape.Capsule.Radius))
+			if (Hit.bStartPenetrating || !IsWithinEdgeTolerance(Location, Hit.ImpactPoint, CapsuleShape.Capsule.Radius, UpDirection))
 			{
 				// Use a capsule with a slightly smaller radius and shorter height to avoid the adjacent object.
 				// Capsule must not be nearly zero or the trace will fall back to a line trace from the start point and have the wrong length.
@@ -69,11 +74,11 @@ void UFloorQueryUtils::ComputeFloorDist(const USceneComponent* UpdatedComponent,
 				{
 					ShrinkHeight = (PawnHalfHeight - PawnRadius) * (1.f - ShrinkScaleOverlap);
 					TraceDist = FloorSweepDistance + ShrinkHeight;
-					SweepDirection = FVector(0.f, 0.f, -TraceDist);
+					SweepDirection = UpDirection * -TraceDist;
 					CapsuleShape.Capsule.HalfHeight = FMath::Max(PawnHalfHeight - ShrinkHeight, CapsuleShape.Capsule.Radius);
 					Hit.Reset(1.f, false);
 
-					bBlockingHit = FloorSweepTest(UpdatedPrimitive, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam);
+					bBlockingHit = FloorSweepTest(MovingComps, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam);
 				}
 			}
 
@@ -84,7 +89,7 @@ void UFloorQueryUtils::ComputeFloorDist(const USceneComponent* UpdatedComponent,
 			const float SweepResult = FMath::Max(-MaxPenetrationAdjust, Hit.Time * TraceDist - ShrinkHeight);
 
 			OutFloorResult.SetFromSweep(Hit, SweepResult, false);
-			if (Hit.IsValidBlockingHit() && IsHitSurfaceWalkable(Hit, MaxWalkSlopeCosine))
+			if (Hit.IsValidBlockingHit() && IsHitSurfaceWalkable(Hit, UpDirection, MaxWalkSlopeCosine))
 			{
 				if (SweepResult <= FloorSweepDistance)
 				{
@@ -110,11 +115,11 @@ void UFloorQueryUtils::ComputeFloorDist(const USceneComponent* UpdatedComponent,
 		const float ShrinkHeight = PawnHalfHeight;
 		const FVector LineTraceStart = Location;	
 		const float TraceDist = LineTraceDistance + ShrinkHeight;
-		const FVector Down = FVector(0.f, 0.f, -TraceDist);
+		const FVector Down = UpDirection * -TraceDist;
 		QueryParams.TraceTag = SCENE_QUERY_STAT_NAME_ONLY(FloorLineTrace);
 
 		FHitResult Hit(1.f);
-		bBlockingHit = UpdatedComponent->GetWorld()->LineTraceSingleByChannel(Hit, LineTraceStart, LineTraceStart + Down, CollisionChannel, QueryParams, ResponseParam);
+		bBlockingHit = MovingComps.UpdatedComponent->GetWorld()->LineTraceSingleByChannel(Hit, LineTraceStart, LineTraceStart + Down, CollisionChannel, QueryParams, ResponseParam);
 		
 		if (bBlockingHit && Hit.Time > 0.f)
 		{
@@ -124,7 +129,7 @@ void UFloorQueryUtils::ComputeFloorDist(const USceneComponent* UpdatedComponent,
 			const float LineResult = FMath::Max(-MaxPenetrationAdjust, Hit.Time * TraceDist - ShrinkHeight);
 			
 			OutFloorResult.bBlockingHit = true;
-			if (LineResult <= LineTraceDistance && IsHitSurfaceWalkable(Hit, MaxWalkSlopeCosine))
+			if (LineResult <= LineTraceDistance && IsHitSurfaceWalkable(Hit, UpDirection, MaxWalkSlopeCosine))
 			{
 				OutFloorResult.SetFromLineTrace(Hit, OutFloorResult.FloorDist, LineResult, true);
 				return;
@@ -136,22 +141,20 @@ void UFloorQueryUtils::ComputeFloorDist(const USceneComponent* UpdatedComponent,
 	OutFloorResult.bWalkableFloor = false;
 }
 
-bool UFloorQueryUtils::FloorSweepTest(const UPrimitiveComponent* UpdatedPrimitive, FHitResult& OutHit, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const struct FCollisionShape& CollisionShape, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParam)
+bool UFloorQueryUtils::FloorSweepTest(const FMovingComponentSet& MovingComps, FHitResult& OutHit, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const struct FCollisionShape& CollisionShape, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParam)
 {
 	bool bBlockingHit = false;
 
-	if (UpdatedPrimitive)
+	if (MovingComps.UpdatedPrimitive.IsValid())
 	{
-		bBlockingHit = UpdatedPrimitive->GetWorld()->SweepSingleByChannel(OutHit, Start, End, FQuat::Identity, TraceChannel, CollisionShape, Params, ResponseParam);
+		bBlockingHit = MovingComps.UpdatedPrimitive->GetWorld()->SweepSingleByChannel(OutHit, Start, End, MovingComps.UpdatedComponent->GetComponentRotation().Quaternion(), TraceChannel, CollisionShape, Params, ResponseParam);
 	}
 
 	return bBlockingHit;
 }
 
-bool UFloorQueryUtils::IsHitSurfaceWalkable(const FHitResult& Hit, float MaxWalkSlopeCosine)
+bool UFloorQueryUtils::IsHitSurfaceWalkable(const FHitResult& Hit, FVector UpDirection, float MaxWalkSlopeCosine)
 {
-	// JAH TODO: refactor this to support arbitrary movement planes (currently assumes it's the Z=0 plane)
-
 	if (!Hit.IsValidBlockingHit())
 	{
 		// No hit, or starting in penetration
@@ -159,23 +162,23 @@ bool UFloorQueryUtils::IsHitSurfaceWalkable(const FHitResult& Hit, float MaxWalk
 	}
 
 	// Never walk up vertical surfaces.
-	if (Hit.ImpactNormal.Z < KINDA_SMALL_NUMBER)
+	if (Hit.ImpactNormal.Dot(UpDirection) < KINDA_SMALL_NUMBER)
 	{
 		return false;
 	}
 
-	float TestWalkableZ = MaxWalkSlopeCosine;
+	float TestWalkableSlopeCosine = MaxWalkSlopeCosine;
 
-	// See if this component overrides the walkable floor z.
+	// See if this component overrides the walkable floor slope cosine.
 	const UPrimitiveComponent* HitComponent = Hit.Component.Get();
 	if (HitComponent)
 	{
 		const FWalkableSlopeOverride& SlopeOverride = HitComponent->GetWalkableSlopeOverride();
-		TestWalkableZ = SlopeOverride.ModifyWalkableFloorZ(TestWalkableZ);
+		TestWalkableSlopeCosine = SlopeOverride.ModifyWalkableFloorZ(TestWalkableSlopeCosine);
 	}
 
 	// Can't walk on this surface if it is too steep.
-	if (Hit.ImpactNormal.Z < TestWalkableZ)
+	if (Hit.ImpactNormal.Dot(UpDirection) < TestWalkableSlopeCosine)
 	{
 		return false;
 	}
@@ -183,9 +186,9 @@ bool UFloorQueryUtils::IsHitSurfaceWalkable(const FHitResult& Hit, float MaxWalk
 	return true;
 }
 
-bool UFloorQueryUtils::IsWithinEdgeTolerance(const FVector& CapsuleLocation, const FVector& TestImpactPoint, float CapsuleRadius)
+bool UFloorQueryUtils::IsWithinEdgeTolerance(const FVector& CapsuleLocation, const FVector& TestImpactPoint, float CapsuleRadius, const FVector& UpDirection)
 {
-	const float DistFromCenterSq = (TestImpactPoint - CapsuleLocation).SizeSquared2D();
+	const float DistFromCenterSq = FVector::VectorPlaneProject((TestImpactPoint - CapsuleLocation), -UpDirection).SizeSquared();
 	const float ReducedRadiusSq = FMath::Square(FMath::Max(UE::FloorQueryUtility::SWEEP_EDGE_REJECT_DISTANCE + UE_KINDA_SMALL_NUMBER, CapsuleRadius - UE::FloorQueryUtility::SWEEP_EDGE_REJECT_DISTANCE));
 	return DistFromCenterSq < ReducedRadiusSq;
 }

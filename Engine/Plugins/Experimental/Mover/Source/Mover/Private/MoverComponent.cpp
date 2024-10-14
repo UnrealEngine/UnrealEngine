@@ -167,6 +167,9 @@ void UMoverComponent::BeginPlay()
 	FindDefaultUpdatedComponent();
 	ensureMsgf(UpdatedComponent != nullptr, TEXT("No root component found on %s. Simulation initialization will most likely fail."), *GetPathNameSafe(GetOwner()));
 
+	WorldToGravityTransform = FQuat::FindBetweenNormals(FVector::UpVector, GetUpDirection());
+	GravityToWorldTransform = WorldToGravityTransform.Inverse();
+	
 	if (const AActor* MyActor = GetOwner())
 	{
 		// If no primary visual component is already set, fall back to searching for any kind of mesh,
@@ -483,7 +486,7 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 		SimOutput.SyncState.MovementMode = MovementModeAfterTick;
 
 		if (UpdatedComponent->GetComponentLocation().Equals(OutputSyncState->GetLocation_WorldSpace()) == false ||
-			UpdatedComponent->GetComponentQuat().Rotator().Equals(OutputSyncState->GetOrientation_WorldSpace(), ROTATOR_TOLERANCE) == false)
+			UpdatedComponent->GetComponentQuat().Equals(OutputSyncState->GetOrientation_WorldSpace().Quaternion(), UE_KINDA_SMALL_NUMBER) == false)
 		{
 			UE_LOG(LogMover, Warning, TEXT("Detected pos/rot difference between Mover actor (%s) sync state and scene component after sim ticking. This indicates a movement mode may not be authoring the final state correctly."), *GetNameSafe(UpdatedComponent->GetOwner()));
 		}
@@ -1694,6 +1697,9 @@ void UMoverComponent::SetGravityOverride(bool bOverrideGravity, FVector NewGravi
 {
 	bHasGravityOverride = bOverrideGravity;
 	GravityAccelOverride = NewGravityAcceleration;
+	
+	WorldToGravityTransform = FQuat::FindBetweenNormals(FVector::UpVector, -GravityAccelOverride.GetSafeNormal());
+	GravityToWorldTransform = WorldToGravityTransform.Inverse();
 }
 
 

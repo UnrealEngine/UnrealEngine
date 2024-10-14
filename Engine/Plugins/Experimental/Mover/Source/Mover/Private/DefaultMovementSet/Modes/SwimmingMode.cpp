@@ -8,6 +8,7 @@
 #include "MoverComponent.h"
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 #include "MoverLog.h"
+#include "MoveLibrary/MovementUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SwimmingMode)
 
@@ -131,6 +132,8 @@ void USwimmingMode::OnGenerateMove(const FMoverTickStartData& StartState, const 
 		{
 			IntendedOrientation_WorldSpace = CharacterInputs->GetOrientationIntentDir_WorldSpace().ToOrientationRotator();
 		}
+
+		IntendedOrientation_WorldSpace = UMovementUtils::ApplyGravityToOrientationIntent(IntendedOrientation_WorldSpace, MoverComp->GetWorldToGravityTransform(), CommonLegacySettings->bShouldRemainVertical);
 		
 		FWaterMoveParams Params;
 		if (CharacterInputs)
@@ -156,6 +159,7 @@ void USwimmingMode::OnGenerateMove(const FMoverTickStartData& StartState, const 
 		Params.DeltaSeconds = DeltaSeconds;
 		Params.MoveSpeed = WaterSpeed;
 		Params.MoveAcceleration = WaterAcceleration;
+		Params.WorldToGravityQuat = MoverComp->GetWorldToGravityTransform();
 
 		// Calculate the move
 		OutProposedMove = UWaterMovementUtils::ComputeControlledWaterMove(Params);
