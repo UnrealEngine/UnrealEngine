@@ -732,7 +732,7 @@ static FAutoConsoleVariableRef CVarMutableForceStreamMeshLODs(
 	ECVF_Default);
 
 
-bool bStreamMeshLODs = false;
+bool bStreamMeshLODs = true;
 
 static FAutoConsoleVariableRef CVarMutableStreamMeshLODsEnabled(
 	TEXT("Mutable.StreamMeshLODsEnabled"),
