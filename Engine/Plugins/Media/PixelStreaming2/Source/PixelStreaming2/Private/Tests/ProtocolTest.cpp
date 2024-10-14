@@ -18,13 +18,16 @@ namespace UE::PixelStreaming2
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FProtocolTestAddMessage, "System.Plugins.PixelStreaming2.FPS2ProtocolTestAddMessage", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FProtocolTestAddMessage::RunTest(const FString& Parameters)
 	{
+		// need to be able to accept codec to handshake otherwise setting local description fails when generating an answer
+		SetCodec(EVideoCodec::VP8);
+		
 		int32 StreamerPort = TestUtils::NextStreamerPort();
 		int32 PlayerPort = TestUtils::NextPlayerPort();
 
 		TSharedPtr<UE::PixelStreaming2Servers::IServer> SignallingServer = CreateSignallingServer(StreamerPort, PlayerPort);
 
-		FString										   StreamerName(FString::Printf(TEXT("MockStreamer%d"), StreamerPort));
-		TSharedPtr<IPixelStreaming2Streamer>	   Streamer = CreateStreamer(StreamerName, StreamerPort);
+		FString									 StreamerName(FString::Printf(TEXT("MockStreamer%d"), StreamerPort));
+		TSharedPtr<IPixelStreaming2Streamer>	 Streamer = CreateStreamer(StreamerName, StreamerPort);
 		TSharedPtr<IPixelStreaming2InputHandler> InputHandler = Streamer->GetInputHandler().Pin();
 
 		const FString CustomMessageName = FString(TEXT("CustomMessage"));
@@ -93,6 +96,9 @@ namespace UE::PixelStreaming2
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FProtocolTestUseCustomMessage, "System.Plugins.PixelStreaming2.FPS2ProtocolTestUseCustomMessage", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
 	bool FProtocolTestUseCustomMessage::RunTest(const FString& Parameters)
 	{
+		// need to be able to accept codec to handshake otherwise setting local description fails when generating an answer
+		SetCodec(EVideoCodec::VP8);
+		
 		int32 StreamerPort = TestUtils::NextStreamerPort();
 		int32 PlayerPort = TestUtils::NextPlayerPort();
 
