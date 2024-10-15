@@ -2,26 +2,25 @@
 
 #include "MuT/ASTOpMeshOptimizeSkinning.h"
 
-#include "HAL/PlatformMath.h"
+#include "MuT/ASTOpConditional.h"
+#include "MuT/ASTOpMeshMorph.h"
+#include "MuT/ASTOpMeshAddTags.h"
+#include "MuT/ASTOpSwitch.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
+#include "HAL/PlatformMath.h"
 
 
 namespace mu
 {
 
-
-	//-------------------------------------------------------------------------------------------------
-	//-------------------------------------------------------------------------------------------------
-	//-------------------------------------------------------------------------------------------------
 	ASTOpMeshOptimizeSkinning::ASTOpMeshOptimizeSkinning()
-		: source(this)
+		: Source(this)
 	{
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	ASTOpMeshOptimizeSkinning::~ASTOpMeshOptimizeSkinning()
 	{
 		// Explicit call needed to avoid recursive destruction
@@ -29,70 +28,172 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	bool ASTOpMeshOptimizeSkinning::IsEqual(const ASTOp& otherUntyped) const
+	bool ASTOpMeshOptimizeSkinning::IsEqual(const ASTOp& OtherUntyped) const
 	{
-		if (otherUntyped.GetOpType() == GetOpType())
+		if (OtherUntyped.GetOpType() == GetOpType())
 		{
-			const ASTOpMeshOptimizeSkinning* other = static_cast<const ASTOpMeshOptimizeSkinning*>(&otherUntyped);
-			return source == other->source;
+			const ASTOpMeshOptimizeSkinning* Other = static_cast<const ASTOpMeshOptimizeSkinning*>(&OtherUntyped);
+			return Source == Other->Source;
 		}
 		return false;
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	uint64 ASTOpMeshOptimizeSkinning::Hash() const
 	{
-		uint64 res = std::hash<void*>()(source.child().get());
-		return res;
+		uint64 Res = std::hash<void*>()(Source.child().get());
+		return Res;
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	mu::Ptr<ASTOp> ASTOpMeshOptimizeSkinning::Clone(MapChildFuncRef mapChild) const
+	mu::Ptr<ASTOp> ASTOpMeshOptimizeSkinning::Clone(MapChildFuncRef MapChild) const
 	{
 		Ptr<ASTOpMeshOptimizeSkinning> n = new ASTOpMeshOptimizeSkinning();
-		n->source = mapChild(source.child());
+		n->Source = MapChild(Source.child());
 		return n;
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void ASTOpMeshOptimizeSkinning::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
+	void ASTOpMeshOptimizeSkinning::ForEachChild(const TFunctionRef<void(ASTChild&)> Func)
 	{
-		f(source);
+		Func(Source);
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
-	void ASTOpMeshOptimizeSkinning::Link(FProgram& program, FLinkerOptions*)
+	void ASTOpMeshOptimizeSkinning::Link(FProgram& Program, FLinkerOptions*)
 	{
 		// Already linked?
 		if (!linkedAddress)
 		{
-			OP::MeshOptimizeSkinningArgs args;
-			FMemory::Memset(&args, 0, sizeof(args));
+			OP::MeshOptimizeSkinningArgs Args = {};
 
-			if (source) args.source = source->linkedAddress;
+			if (Source)
+			{
+				Args.source = Source->linkedAddress;
+			}
 
-			linkedAddress = (OP::ADDRESS)program.m_opAddress.Num();
-			program.m_opAddress.Add((uint32_t)program.m_byteCode.Num());
-			AppendCode(program.m_byteCode, OP_TYPE::ME_OPTIMIZESKINNING);
-			AppendCode(program.m_byteCode, args);
+			linkedAddress = OP::ADDRESS(Program.m_opAddress.Num());
+			Program.m_opAddress.Add((uint32)Program.m_byteCode.Num());
+			AppendCode(Program.m_byteCode, OP_TYPE::ME_OPTIMIZESKINNING);
+			AppendCode(Program.m_byteCode, Args);
 		}
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
+	mu::Ptr<ASTOp> ASTOpMeshOptimizeSkinning::OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext& Context) const
+	{
+		return Context.MeshOptimizeSkinningSinker.Apply(this);
+	}
+
+
 	FSourceDataDescriptor ASTOpMeshOptimizeSkinning::GetSourceDataDescriptor(FGetSourceDataDescriptorContext* Context) const
 	{
-		if (source)
+		if (Source)
 		{
-			return source->GetSourceDataDescriptor(Context);
+			return Source->GetSourceDataDescriptor(Context);
 		}
 
 		return {};
+	}
+
+
+
+
+	//---------------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
+	//---------------------------------------------------------------------------------------------
+	mu::Ptr<ASTOp> Sink_MeshOptimizeSkinningAST::Apply(const ASTOpMeshOptimizeSkinning* InRoot)
+	{
+		Root = InRoot;
+
+		OldToNew.Reset();
+
+		InitialSource = Root->Source.child();
+		mu::Ptr<ASTOp> NewSource = Visit(InitialSource, Root);
+
+		// If there is any change, it is the new root.
+		if (NewSource != InitialSource)
+		{
+			return NewSource;
+		}
+
+		return nullptr;
+	}
+
+
+	mu::Ptr<ASTOp> Sink_MeshOptimizeSkinningAST::Visit(const mu::Ptr<ASTOp>& at, const ASTOpMeshOptimizeSkinning* CurrentSinkOp)
+	{
+		if (!at)
+		{
+			return nullptr;
+		}
+
+		// Move the operation down the conditionals and harmless operations to try to optimize it into a constant if possible
+		// and also try to move the conditionals to theroot so that may be moved out of the mesh operation graph entirely.
+
+		// Already visited?
+		const Ptr<ASTOp>* Cached = OldToNew.Find({ at, CurrentSinkOp });
+		if (Cached)
+		{
+			return *Cached;
+		}
+
+		mu::Ptr<ASTOp> NewAt = at;
+		switch (at->GetOpType())
+		{
+
+		case OP_TYPE::ME_APPLYLAYOUT:
+		{
+			Ptr<ASTOpFixed> NewOp = mu::Clone<ASTOpFixed>(at);
+			NewOp->SetChild(NewOp->op.args.MeshApplyLayout.mesh, Visit(NewOp->children[NewOp->op.args.MeshApplyLayout.mesh].child(), CurrentSinkOp));
+			NewAt = NewOp;
+			break;
+		}
+
+		case OP_TYPE::ME_ADDTAGS:
+		{
+			Ptr<ASTOpMeshAddTags> NewOp = mu::Clone<ASTOpMeshAddTags>(at);
+			NewOp->Source = Visit(NewOp->Source.child(), CurrentSinkOp);
+			NewAt = NewOp;
+			break;
+		}
+
+		case OP_TYPE::ME_CONDITIONAL:
+		{
+			Ptr<ASTOpConditional> NewOp = mu::Clone<ASTOpConditional>(at);
+			NewOp->yes = Visit(NewOp->yes.child(), CurrentSinkOp);
+			NewOp->no = Visit(NewOp->no.child(), CurrentSinkOp);
+			NewAt = NewOp;
+			break;
+		}
+
+		case OP_TYPE::ME_SWITCH:
+		{
+			Ptr<ASTOpSwitch> NewOp = mu::Clone<ASTOpSwitch>(at);
+			NewOp->def = Visit(NewOp->def.child(), CurrentSinkOp);
+			for (auto& c : NewOp->cases)
+			{
+				c.branch = Visit(c.branch.child(), CurrentSinkOp);
+			}
+			NewAt = NewOp;
+			break;
+		}
+
+		// If we reach here it means the operation type has not been optimized.
+		default:
+			if (at != InitialSource)
+			{
+				mu::Ptr<ASTOpMeshOptimizeSkinning> NewOp = mu::Clone<ASTOpMeshOptimizeSkinning>(CurrentSinkOp);
+				NewOp->Source = at;
+				NewAt = NewOp;
+			}
+			break;
+
+		}
+
+		OldToNew.Add({ at, CurrentSinkOp }, NewAt);
+
+		return NewAt;
 	}
 
 }

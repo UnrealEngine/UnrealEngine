@@ -617,7 +617,7 @@ namespace mu
                         pResult->GetPrivate()->Components[NewComponentIndex] = pComp->GetPrivate()->Components[0];
 
 						// Id
-                    	pResult->GetPrivate()->Components[NewComponentIndex].Id = args.id;
+                    	pResult->GetPrivate()->Components[NewComponentIndex].Id = args.ExternalId;
                     }
                 }
                 StoreInstance( item, pResult );

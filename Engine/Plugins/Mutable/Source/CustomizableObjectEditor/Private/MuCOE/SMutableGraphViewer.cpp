@@ -23,6 +23,7 @@
 #include "MuT/NodeColourSampleImage.h"
 #include "MuT/NodeColourSwitch.h"
 #include "MuT/NodeComponentEdit.h"
+#include "MuT/NodeComponentSwitch.h"
 #include "MuT/NodeImageFormat.h"
 #include "MuT/NodeImageInterpolate.h"
 #include "MuT/NodeImageInvert.h"
@@ -99,6 +100,137 @@ namespace MutableGraphTreeViewColumns
 	static const FName Name("Name");
 };
 
+static const char* MutableNodeNames[] =
+{
+	"None",
+
+	"Node",
+
+	"Mesh",
+	"MeshConstant",
+	"MeshInterpolate",
+	"MeshTable",
+	"MeshFormat",
+	"MeshTangents",
+	"MeshMorph",
+	"MeshMakeMorph",
+	"MeshSwitch",
+	"MeshFragment",
+	"MeshTransform",
+	"MeshClipMorphPlane",
+	"MeshClipWithMesh",
+	"MeshApplyPose",
+	"MeshVariation",
+	"MeshGeometryOperation",
+	"MeshReshape",
+	"MeshClipDeform",
+
+	"Image",
+	"ImageConstant",
+	"ImageInterpolate",
+	"ImageSaturate",
+	"ImageTable",
+	"ImageSwizzle",
+	"ImageColorMap",
+	"ImageGradient",
+	"ImageBinarise",
+	"ImageLuminance",
+	"ImageLayer",
+	"ImageLayerColour",
+	"ImageResize",
+	"ImagePlainColour",
+	"ImageProject",
+	"ImageMipmap",
+	"ImageSwitch",
+	"ImageConditional",
+	"ImageFormat",
+	"ImageParameter",
+	"ImageMultiLayer",
+	"ImageInvert",
+	"ImageVariation",
+	"ImageNormalComposite",
+	"ImageTransform",
+
+	"Bool",
+	"BoolConstant",
+	"BoolParameter",
+	"BoolNot",
+	"BoolAnd",
+
+	"Color",
+	"ColorConstant",
+	"ColorParameter",
+	"ColorSampleImage",
+	"ColorTable",
+	"ColorImageSize",
+	"ColorFromScalars",
+	"ColorArithmeticOperation",
+	"ColorSwitch",
+	"ColorVariation",
+
+	"Scalar",
+	"ScalarConstant",
+	"ScalarParameter",
+	"ScalarEnumParameter",
+	"ScalarCurve",
+	"ScalarSwitch",
+	"ScalarArithmeticOperation",
+	"ScalarVariation",
+	"ScalarTable",
+
+	"String",
+	"StringConstant",
+	"StringParameter",
+
+	"Projector",
+	"ProjectorConstant",
+	"ProjectorParameter",
+
+	"Range",
+	"RangeFromScalar",
+
+	"Layout",
+
+	"PatchImage",
+	"PatchMesh",
+
+	"Surface",
+	"SurfaceNew",
+	"SurfaceSwitch",
+	"SurfaceVariation",
+
+	"LOD",
+
+	"Component",
+	"ComponentNew",
+	"ComponentEdit",
+	"ComponentSwitch",
+	"ComponentVariation",
+
+	"Object",
+	"ObjectNew",
+	"ObjectGroup",
+
+	"Modifier",
+	"ModifierMeshClipMorphPlane",
+	"ModifierMeshClipWithMesh",
+	"ModifierMeshClipDeform",
+	"ModifierMeshClipWithUVMask",
+	"ModifierSurfaceEdit",
+	"ModifierTransformInMesh",
+
+	"ExtensionData",
+	"ExtensionDataConstant",
+	"ExtensionDataSwitch",
+	"ExtensionDataVariation",
+
+	"Matrix",
+	"MatrixConstant",
+	"MatrixParameter",
+};
+
+static_assert(sizeof(MutableNodeNames) == SIZE_T(mu::Node::EType::Count) * sizeof(char*));
+
 
 class SMutableGraphTreeRow : public STableRow<TSharedPtr<FMutableGraphTreeElement>>
 {
@@ -113,14 +245,16 @@ public:
 		{
 			mu::Node::EType MutableType = RowItem->MutableNode->GetType()->Type;
 			
+			FString NodeName = MutableNodeNames[int32(MutableType)];
+
 			const FString LabelString = RowItem->Prefix.IsEmpty() 
-				? FString::Printf(TEXT("%d"), int32(MutableType) )
-				: FString::Printf( TEXT("%s : %d"), *RowItem->Prefix, int32(MutableType) );
+				? FString::Printf( TEXT("%s"), *NodeName)
+				: FString::Printf( TEXT("%s : %s"), *RowItem->Prefix, *NodeName);
 
 			MainLabel = FText::FromString(LabelString);
 			if (RowItem->DuplicatedOf)
 			{
-				MainLabel = FText::FromString( FString::Printf(TEXT("%d (Duplicated)"), int32(MutableType)));
+				MainLabel = FText::FromString( FString::Printf(TEXT("%s (Duplicated)"), *NodeName));
 			}
 		}
 		else
@@ -448,6 +582,16 @@ void SMutableGraphViewer::GetChildrenForInfo(TSharedPtr<FMutableGraphTreeElement
 		for (int32 LODIndex = 0; LODIndex < ComponentVar->LODs.Num(); LODIndex++)
 		{
 			AddChildFunc(ComponentVar->LODs[LODIndex].get(), FString::Printf(TEXT("LOD [%d]"), LODIndex));
+		}
+		}
+
+	else if (ParentNode->GetType() == mu::NodeComponentSwitch::GetStaticType())
+	{
+		mu::NodeComponentSwitch* ComponentSwitch = StaticCast<mu::NodeComponentSwitch*>(ParentNode);
+		AddChildFunc(ComponentSwitch->Parameter.get(), TEXT("PARAM"));
+		for (int32 OptionIndex = 0; OptionIndex < ComponentSwitch->Options.Num(); OptionIndex++)
+		{
+			AddChildFunc(ComponentSwitch->Options[OptionIndex].get(), FString::Printf(TEXT("OPTION [%d]"), OptionIndex));
 		}
 	}
 

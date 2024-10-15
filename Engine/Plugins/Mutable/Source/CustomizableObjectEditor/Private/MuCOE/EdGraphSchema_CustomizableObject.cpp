@@ -1329,16 +1329,6 @@ bool UEdGraphSchema_CustomizableObject::TryCreateConnection(UEdGraphPin* PinA, U
 	{
 		return bResult;
 	}
-
-	if (UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(InputPin->GetOwningNode()))
-	{
-		Node->BreakExistingConnectionsPostConnection(InputPin, OutputPin);
-	}
-
-	if (UCustomizableObjectNode* Node = Cast<UCustomizableObjectNode>(OutputPin->GetOwningNode()))
-	{
-		Node->BreakExistingConnectionsPostConnection(InputPin, OutputPin);
-	}
 	
 #if WITH_EDITOR
 	if (bResult)

@@ -1059,11 +1059,11 @@ namespace mu
                                     }
                                     else
                                     {
-                                        // Other parents may not impose the same condition that allows
-                                        // the optimisation.
+                                        // Other parents may not impose the same condition that allows the optimisation.
                                         Ptr<ASTOpInstanceAdd> newAddSurface = mu::Clone<ASTOpInstanceAdd>(addSurface);
                                         newAddSurface->instance = bottomConditional->no.child();
                                         topConditional->yes = newAddSurface;
+										addSurface = newAddSurface.get();
                                     }
 
                                     modified = true;

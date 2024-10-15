@@ -18,7 +18,7 @@ namespace mu
 	public:
 
 		//! Mesh that will have the skinning optimized.
-		ASTChild source;
+		ASTChild Source;
 
 	public:
 
@@ -27,12 +27,13 @@ namespace mu
 		~ASTOpMeshOptimizeSkinning() override;
 
 		// ASTOp interface
-		OP_TYPE GetOpType() const override { return OP_TYPE::ME_OPTIMIZESKINNING; }
-		uint64 Hash() const override;
-		void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
-		bool IsEqual(const ASTOp& otherUntyped) const override;
-		Ptr<ASTOp> Clone(MapChildFuncRef mapChild) const override;
-		void Link(FProgram& program, FLinkerOptions*) override;
+		virtual OP_TYPE GetOpType() const override { return OP_TYPE::ME_OPTIMIZESKINNING; }
+		virtual uint64 Hash() const override;
+		virtual void ForEachChild(const TFunctionRef<void(ASTChild&)>) override;
+		virtual bool IsEqual(const ASTOp&) const override;
+		virtual Ptr<ASTOp> Clone(MapChildFuncRef) const override;
+		virtual void Link(FProgram&, FLinkerOptions*) override;
+		virtual Ptr<ASTOp> OptimiseSink(const FModelOptimizationOptions&, FOptimizeSinkContext&) const override;
 		virtual FSourceDataDescriptor GetSourceDataDescriptor(FGetSourceDataDescriptorContext*) const override;
 	};
 

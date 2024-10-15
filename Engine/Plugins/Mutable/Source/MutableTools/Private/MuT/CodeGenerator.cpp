@@ -595,7 +595,7 @@ namespace mu
 		InstanceOp->type = OP_TYPE::IN_ADDCOMPONENT;
 		InstanceOp->instance = Options.BaseInstance;
 		InstanceOp->value = LODsOp;
-		InstanceOp->id = node.Id;
+		InstanceOp->ExternalId = node.Id;
 
 		Result.op = InstanceOp;
 
@@ -856,7 +856,9 @@ namespace mu
 
 		// Do we need to generate the mesh? Or was it already generated for state conditions 
 		// accepting the current state?
-		FirstPassGenerator::FSurface* TargetSurface = nullptr;
+		TArray<FirstPassGenerator::FSurface*> TargetSurfaces;
+		TargetSurfaces.Reserve(FirstPass.Surfaces.Num());
+
 		for (FirstPassGenerator::FSurface& Surface : FirstPass.Surfaces)
 		{
 			if (Surface.Node != SurfaceNode)
@@ -883,11 +885,11 @@ namespace mu
 			else
 			{
 				// Not already generated, we will generate this
-				TargetSurface = &Surface;
+				TargetSurfaces.Add( &Surface );
 			}
 		}
 
-        if (!TargetSurface)
+        if (TargetSurfaces.IsEmpty())
         {
             return;
         }
@@ -1112,7 +1114,10 @@ namespace mu
 			MeshResults.LayoutOps = MoveTemp(SurfaceLayoutOps); 
 
             // Store in the surface for later use.
-            TargetSurface->ResultMeshOp = LastMeshOp;
+			for (FirstPassGenerator::FSurface* TargetSurface : TargetSurfaces)
+			{
+				TargetSurface->ResultMeshOp = LastMeshOp;
+			}
         }
 
         // Create the expression for each texture, if we are not reusing the surface from another LOD.
@@ -1548,7 +1553,11 @@ namespace mu
 		}
 
         SurfaceResult.surfaceOp = LastSurfOp;
-        TargetSurface->ResultSurfaceOp = LastSurfOp;
+
+		for (FirstPassGenerator::FSurface* TargetSurface : TargetSurfaces)
+		{
+			TargetSurface->ResultSurfaceOp = LastSurfOp;
+		}
 
 		// If we are going to share this surface properties, remember it.
 		if (bIsBaseForSharedSurface)
@@ -1571,13 +1580,12 @@ namespace mu
         Ptr<ASTOp> lastMeshOp;
         FString lastMeshName;
 
-        // This generates a different ID for each surface. It can be used to match it to the
-        // mesh surface, or for debugging. It cannot be 0 because it is a special case for the
-        // merge operation.
+        // This generates a different ID for each surface in the LOD and the component. It can be used to match it to the
+        // mesh surface. It cannot be 0 because it is a special case for the merge operation.
         int32 surfaceID=1;
 
         // Look for all surfaces that belong to this component
-		for (int32 i = 0; i<FirstPass.Surfaces.Num(); ++i, ++surfaceID)
+		for (int32 i = 0; i<FirstPass.Surfaces.Num(); ++i)
 		{
 			const FirstPassGenerator::FSurface& its = FirstPass.Surfaces[i];
 			if (its.Component==Options.Component
@@ -1600,20 +1608,19 @@ namespace mu
                     }
                 }
 
-                Ptr<ASTOpInstanceAdd> sop = new ASTOpInstanceAdd();
-                sop->type = OP_TYPE::IN_ADDSURFACE;
-                sop->name = its.Node->Name;
-                sop->instance = lastCompOp;
+                Ptr<ASTOpInstanceAdd> SurfaceOp = new ASTOpInstanceAdd();
+				SurfaceOp->type = OP_TYPE::IN_ADDSURFACE;
+				SurfaceOp->name = its.Node->Name;
+				SurfaceOp->instance = lastCompOp;
 
 				FSurfaceGenerationOptions SurfaceOptions(Options);
 				FSurfaceGenerationResult surfaceGenerationResult;
                 GenerateSurface( surfaceGenerationResult, SurfaceOptions, its.Node );
-                sop->value = surfaceGenerationResult.surfaceOp;
+				SurfaceOp->value = surfaceGenerationResult.surfaceOp;
 
-                sop->id = surfaceID;
-                sop->ExternalId = its.Node->ExternalId;
-                sop->SharedSurfaceId = its.Node->SharedSurfaceId;
-                Ptr<ASTOp> surfaceAt = sop;
+				SurfaceOp->id = surfaceID;
+				SurfaceOp->ExternalId = its.Node->ExternalId;
+				SurfaceOp->SharedSurfaceId = its.Node->SharedSurfaceId;
 
                 Ptr<ASTOp> SurfaceConditionOp = its.FinalCondition;
 
@@ -1621,7 +1628,7 @@ namespace mu
                     Ptr<ASTOpConditional> op = new ASTOpConditional();
                     op->type = OP_TYPE::IN_CONDITIONAL;
                     op->no = lastCompOp;
-                    op->yes = surfaceAt;
+                    op->yes = SurfaceOp;
                     op->condition = SurfaceConditionOp;
                     lastCompOp = op;
                 }
@@ -1654,13 +1661,15 @@ namespace mu
                 {
                     lastMeshOp = mergeAd;
                 }
+
+				++surfaceID;
 			}
 		}
 
 		// Add op to optimize the skinning of the resulting mesh
 		{
 			Ptr<ASTOpMeshOptimizeSkinning> mop = new ASTOpMeshOptimizeSkinning();
-			mop->source = lastMeshOp;
+			mop->Source = lastMeshOp;
 			lastMeshOp = mop;
 		}
 

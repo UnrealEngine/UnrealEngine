@@ -1480,33 +1480,4 @@ void UCustomizableObjectNodeMaterial::MeshPostEditChangeProperty(FPostEditChange
 }
 
 
-void UCustomizableObjectNodeMaterial::BreakExistingConnectionsPostConnection(UEdGraphPin* InputPin, UEdGraphPin* OutputPin)
-{
-	if (OutputPin->GetOwningNode() == this) // Case: NodeMaterial (OutputPin) --> (InputPin) Other Node
-	{
-		// Allow multiple NodeCopyMaterial nodes to be connected
-		if (InputPin->GetOwningNode()->IsA(UCustomizableObjectNodeCopyMaterial::StaticClass()))
-		{
-			return;
-		}
-
-		// Remove the previous NodeMaterial
-		UEdGraphPin* RemovePin = nullptr;
-
-		for (UEdGraphPin* Pin : OutputPin->LinkedTo)
-		{
-			if (Pin != InputPin && !Pin->GetOwningNode()->IsA(UCustomizableObjectNodeCopyMaterial::StaticClass())) {
-				RemovePin = Pin;
-				break;
-			}
-		}
-
-		if (RemovePin)
-		{
-			GetSchema()->BreakSinglePinLink(OutputPin, RemovePin); // Can not be called inside the range for loop.
-		}
-	}
-}
-
-
 #undef LOCTEXT_NAMESPACE

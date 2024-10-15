@@ -2,19 +2,18 @@
 
 #include "MuT/ASTOpInstanceAdd.h"
 
-#include "Misc/AssertionMacros.h"
+#include "MuT/ASTOpConditional.h"
+#include "MuT/CodeOptimiser.h"
 #include "MuR/ModelPrivate.h"
 #include "MuR/ParametersPrivate.h"
 #include "MuR/RefCounted.h"
 #include "MuR/Types.h"
-#include "MuT/CodeOptimiser.h"
+#include "Misc/AssertionMacros.h"
 
 
 namespace mu
 {
 
-
-	//-------------------------------------------------------------------------------------------------
 	ASTOpInstanceAdd::ASTOpInstanceAdd()
 		: instance(this)
 		, value(this)
@@ -22,7 +21,6 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	ASTOpInstanceAdd::~ASTOpInstanceAdd()
 	{
 		// Explicit call needed to avoid recursive destruction
@@ -30,7 +28,6 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	bool ASTOpInstanceAdd::IsEqual(const ASTOp& otherUntyped) const
 	{
 		if (otherUntyped.GetOpType()==GetOpType())
@@ -48,7 +45,6 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	mu::Ptr<ASTOp> ASTOpInstanceAdd::Clone(MapChildFuncRef mapChild) const
 	{
 		Ptr<ASTOpInstanceAdd> n = new ASTOpInstanceAdd();
@@ -63,7 +59,6 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	uint64 ASTOpInstanceAdd::Hash() const
 	{
 		uint64 res = std::hash<size_t>()(size_t(type));
@@ -73,7 +68,6 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	void ASTOpInstanceAdd::Assert()
 	{
 		switch (type)
@@ -97,7 +91,6 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	void ASTOpInstanceAdd::ForEachChild(const TFunctionRef<void(ASTChild&)> f)
 	{
 		f(instance);
@@ -105,7 +98,6 @@ namespace mu
 	}
 
 
-	//-------------------------------------------------------------------------------------------------
 	void ASTOpInstanceAdd::Link(FProgram& program, FLinkerOptions*)
 	{
 		// Already linked?
@@ -165,5 +157,87 @@ namespace mu
 		}
 
 	}
+
+
+	Ptr<ASTOp> ASTOpInstanceAdd::OptimiseSink(const FModelOptimizationOptions& options, FOptimizeSinkContext& context) const
+	{
+		Ptr<ASTOp> at;
+
+		switch (type)
+		{
+
+		case OP_TYPE::IN_ADDMESH:
+		{
+			Ptr<ASTOp> ValueAt = value.child();
+			if (!ValueAt)
+			{
+				break;
+			}
+
+			OP_TYPE ValueType = ValueAt->GetOpType();
+			switch (ValueType)
+			{
+
+			// We want to move the conditional up the op graph because this way the mesh root operation
+			// can easily match other mesh root operations in the program. This is important because this operation
+			// address is used for caching, and avoiding duplicate mesh work with multi-components.
+			case OP_TYPE::ME_CONDITIONAL:
+			{
+				const ASTOpConditional* TypedValue = static_cast<const ASTOpConditional*>(ValueAt.get());
+
+				bool bCanSink = !instance.child();
+
+				const ASTOpConditional* TypedSource = nullptr;
+				if (instance.child() && instance.child()->GetOpType() == OP_TYPE::IN_CONDITIONAL)
+				{
+					TypedSource = static_cast<const ASTOpConditional*>(instance.child().get());
+					if (TypedSource->condition == TypedValue->condition)
+					{
+						bCanSink = true;
+					}
+				}
+
+				if (bCanSink)
+				{
+					Ptr<ASTOpConditional> NewOp = mu::Clone<ASTOpConditional>(ValueAt);
+					NewOp->type = OP_TYPE::IN_CONDITIONAL;
+
+					Ptr<ASTOpInstanceAdd> TrueOp = mu::Clone<ASTOpInstanceAdd>(this);
+					TrueOp->instance = TypedSource ? TypedSource->yes.child() : nullptr; 
+					TrueOp->value = TypedValue->yes.child();
+					NewOp->yes = TrueOp;
+
+					Ptr<ASTOpInstanceAdd> FalseOp = mu::Clone<ASTOpInstanceAdd>(this);
+					FalseOp->instance = TypedSource ? TypedSource->no.child() : nullptr; 
+					FalseOp->value = TypedValue->no.child();
+					NewOp->no = FalseOp;
+
+					at = NewOp;
+				}
+				break;
+			}
+
+			// I don't think we have switches at this point but if we did, it would be interesting to optimize
+			// for the same reasons 
+			case OP_TYPE::ME_SWITCH:
+			{
+				// TODO
+				break;
+			}
+
+			default:
+				break;
+			}
+
+			break;
+		}
+
+		default:
+			break;
+		}
+
+		return at;
+	}
+
 
 }

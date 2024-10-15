@@ -60,6 +60,13 @@ namespace mu
 {
 	class ASTOp;
 	class ASTOpFixed;
+	class ASTOpImageCrop;
+	class ASTOpImagePixelFormat;
+	class ASTOpMeshOptimizeSkinning;
+	class ASTOpMeshFormat;
+	class ASTOpImageSwizzle;
+	class ASTOpImageMipmap;
+	class ASTOpMeshExtractLayoutBlocks;
 	struct FProxyFileContext;
 
 	template<typename T>
@@ -324,56 +331,55 @@ namespace mu
 	};
 
 
+	/** */
 	class Sink_ImageCropAST
 	{
 	public:
 
-		Ptr<ASTOp> Apply(const class ASTOpImageCrop* root);
+		Ptr<ASTOp> Apply(const ASTOpImageCrop* root);
 
 	protected:
 
-		const class ASTOpImageCrop* m_root = nullptr;
+		const ASTOpImageCrop* m_root = nullptr;
 		Ptr<ASTOp> m_initialSource;
 		//! For each operation we sink, the map from old instructions to new instructions.
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
-		Ptr<ASTOp> Visit(Ptr<ASTOp> at, const class ASTOpImageCrop* currentCropOp);
+		Ptr<ASTOp> Visit(Ptr<ASTOp> at, const ASTOpImageCrop* currentCropOp);
 	};
 
-	//---------------------------------------------------------------------------------------------
-	//!
-	//---------------------------------------------------------------------------------------------
+
+	/** */
 	class Sink_ImagePixelFormatAST
 	{
 	public:
 
-		Ptr<ASTOp> Apply(const class ASTOpImagePixelFormat* root);
+		Ptr<ASTOp> Apply(const ASTOpImagePixelFormat* root);
 
 	protected:
 
-		const class ASTOpImagePixelFormat* m_root = nullptr;
+		const ASTOpImagePixelFormat* m_root = nullptr;
 		Ptr<ASTOp> m_initialSource;
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
-		Ptr<ASTOp> Visit(Ptr<ASTOp> at, const class ASTOpImagePixelFormat* currentFormatOp);
+		Ptr<ASTOp> Visit(Ptr<ASTOp> at, const ASTOpImagePixelFormat* currentFormatOp);
 	};
 
-	//---------------------------------------------------------------------------------------------
-	//!
-	//---------------------------------------------------------------------------------------------
+
+	/** */
 	class Sink_ImageSwizzleAST
 	{
 	public:
 
-		Ptr<ASTOp> Apply(const class ASTOpImageSwizzle* Root);
+		Ptr<ASTOp> Apply(const ASTOpImageSwizzle* Root);
 
 	protected:
 
-		const class ASTOpImageSwizzle* Root = nullptr;
+		const ASTOpImageSwizzle* Root = nullptr;
 		Ptr<ASTOp> InitialSource;
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
-		Ptr<ASTOp> Visit(Ptr<ASTOp> at, const class ASTOpImageSwizzle* CurrentSwizzleOp);
+		Ptr<ASTOp> Visit(Ptr<ASTOp> at, const ASTOpImageSwizzle* CurrentSwizzleOp);
 	};
 
 
@@ -382,16 +388,32 @@ namespace mu
 	{
 	public:
 
-		// \TODO This is recursive and may cause stack overflows in big models.
-		Ptr<ASTOp> Apply(const class ASTOpMeshFormat* Root);
+		Ptr<ASTOp> Apply(const ASTOpMeshFormat* Root);
 
 	protected:
 
-		const class ASTOpMeshFormat* m_root = nullptr;
+		const ASTOpMeshFormat* m_root = nullptr;
 		Ptr<ASTOp> m_initialSource;
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
-		Ptr<ASTOp> Visit(const Ptr<ASTOp>& at, const class ASTOpMeshFormat* currentFormatOp);
+		Ptr<ASTOp> Visit(const Ptr<ASTOp>& Op, const ASTOpMeshFormat* CurrentSinkOp);
+	};
+
+
+	/** */
+	class Sink_MeshOptimizeSkinningAST
+	{
+	public:
+
+		Ptr<ASTOp> Apply(const ASTOpMeshOptimizeSkinning* InRoot);
+
+	protected:
+
+		const ASTOpMeshOptimizeSkinning* Root = nullptr;
+		Ptr<ASTOp> InitialSource;
+		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
+
+		Ptr<ASTOp> Visit(const Ptr<ASTOp>& Op, const ASTOpMeshOptimizeSkinning* CurrentSinkOp);
 	};
 
 
@@ -400,37 +422,34 @@ namespace mu
 	{
 	public:
 
-		// \TODO This is recursive and may cause stack overflows in big models.
-		Ptr<ASTOp> Apply(const class ASTOpMeshExtractLayoutBlocks* Root);
+		Ptr<ASTOp> Apply(const ASTOpMeshExtractLayoutBlocks* Root);
 
 	protected:
 
-		const class ASTOpMeshExtractLayoutBlocks* m_root = nullptr;
+		const ASTOpMeshExtractLayoutBlocks* m_root = nullptr;
 		Ptr<ASTOp> m_initialSource;
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
-		Ptr<ASTOp> Visit(const Ptr<ASTOp>& at, const class ASTOpMeshExtractLayoutBlocks* currentFormatOp);
+		Ptr<ASTOp> Visit(const Ptr<ASTOp>& at, const ASTOpMeshExtractLayoutBlocks* currentFormatOp);
 	};
 
 
-	//---------------------------------------------------------------------------------------------
-	//!
-	//---------------------------------------------------------------------------------------------
+	/** */
 	class Sink_ImageMipmapAST
 	{
 	public:
 
-		Ptr<ASTOp> Apply(const class ASTOpImageMipmap* Root);
+		Ptr<ASTOp> Apply(const ASTOpImageMipmap* Root);
 
 	protected:
 
-		const class ASTOpImageMipmap* m_root = nullptr;
+		const ASTOpImageMipmap* m_root = nullptr;
 		Ptr<ASTOp> m_initialSource;
 
 		//! For each operation we sink, the map from old instructions to new instructions.
 		TMap<FSinkerOldToNewKey, Ptr<ASTOp>> OldToNew;
 
-		Ptr<ASTOp> Visit(Ptr<ASTOp> at, const class ASTOpImageMipmap* currentMipmapOp);
+		Ptr<ASTOp> Visit(Ptr<ASTOp> at, const ASTOpImageMipmap* currentMipmapOp);
 
 	};
 
@@ -442,6 +461,7 @@ namespace mu
 		Sink_ImageMipmapAST ImageMipmapSinker;
 		Sink_MeshFormatAST MeshFormatSinker;
 		Sink_MeshExtractLayoutBlocksAST MeshExtractLayoutBlocksSinker;
+		Sink_MeshOptimizeSkinningAST MeshOptimizeSkinningSinker;
 	};
 
 
@@ -1125,7 +1145,7 @@ namespace mu
 
         ~ASTOpFixed() override;
 
-        OP_TYPE GetOpType() const override { return op.type; }
+		virtual OP_TYPE GetOpType() const override { return op.type; }
 
 		virtual Ptr<ASTOp> Clone( MapChildFuncRef mapChild ) const override;
 		virtual void ForEachChild( const TFunctionRef<void(ASTChild&)> f ) override;

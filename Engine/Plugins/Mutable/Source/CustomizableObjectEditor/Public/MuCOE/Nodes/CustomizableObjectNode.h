@@ -223,13 +223,6 @@ public:
 	 */
 	virtual bool ShouldBreakExistingConnections(const UEdGraphPin* InputPin, const UEdGraphPin* OutputPin) const;
 
-	/** Called when a new connection is perform. Used to break an specific existing connectoin. Empty default implementation. This method can be overridden.
-	 *
-	 * @param	InputPin	New connection input pin.
-	 * @param	OutputPin	New connection output pin.
-	 */
-	virtual void BreakExistingConnectionsPostConnection(UEdGraphPin* InputPin, UEdGraphPin* OutputPin) {};
-
 	void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	/** Custom post duplicate function. Called at the beginning of duplication, before the nodes have their Guid updated. */

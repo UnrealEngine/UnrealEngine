@@ -136,6 +136,8 @@ namespace mu
             // This is filled in the final code generation pass
             Ptr<ASTOp> ResultSurfaceOp;
             Ptr<ASTOp> ResultMeshOp;
+
+			bool operator==(const FSurface&) const = default;
         };
 		TArray<FSurface> Surfaces;
 

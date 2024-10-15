@@ -1401,6 +1401,22 @@ void SMutableCodeViewer::GenerateElementRecursive(const int32& InStateIndex, mu:
 	const mu::OP_TYPE ParentOperationType = InProgram.GetOpType(InParentAddress);
 	switch (ParentOperationType)
 	{
+	case mu::OP_TYPE::IM_CONDITIONAL:
+	case mu::OP_TYPE::LA_CONDITIONAL:
+	case mu::OP_TYPE::ME_CONDITIONAL:
+	case mu::OP_TYPE::CO_CONDITIONAL:
+	case mu::OP_TYPE::SC_CONDITIONAL:
+	case mu::OP_TYPE::NU_CONDITIONAL:
+	case mu::OP_TYPE::IN_CONDITIONAL:
+	case mu::OP_TYPE::ED_CONDITIONAL:
+	{
+		mu::OP::ConditionalArgs Args = InProgram.GetOpArgs<mu::OP::ConditionalArgs>(InParentAddress);
+		AddOpFunc(Args.condition, TEXT("cond "));
+		AddOpFunc(Args.yes, TEXT("true "));
+		AddOpFunc(Args.no, TEXT("false "));
+		break;
+	}
+
 	case mu::OP_TYPE::IM_SWITCH:
 	case mu::OP_TYPE::LA_SWITCH:
 	case mu::OP_TYPE::ME_SWITCH:
