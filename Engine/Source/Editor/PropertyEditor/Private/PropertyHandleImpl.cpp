@@ -5378,7 +5378,7 @@ FPropertyAccess::Result FPropertyHandleOptional::SetOptionalValue(FProperty* New
 			void* ClassPropertyValuePtr = ClassProperty->ContainerPtrToValuePtr<void>(Addr);
 			ClassProperty->SetObjectPropertyValue(ClassPropertyValuePtr, ClassProperty->MetaClass);
 		}
-		else if (ObjectProperty)
+		else if (ObjectProperty && !ObjectProperty->PropertyClass->HasAnyClassFlags(EClassFlags::CLASS_Abstract))
 		{
 			UObject* Outer = Obj;
 
