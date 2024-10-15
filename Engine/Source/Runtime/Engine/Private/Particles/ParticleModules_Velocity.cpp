@@ -88,7 +88,7 @@ void UParticleModuleVelocity::SpawnEx(const FSpawnContext& Context, struct FRand
 		FVector FromOrigin = (Particle.Location - Owner->EmitterToSimulation.GetOrigin()).GetSafeNormal();
 
 		FVector OwnerScale(1.0f);
-		if ((bApplyOwnerScale == true) && Owner->Component)
+		if (bApplyOwnerScale == true)
 		{
 			OwnerScale = Context.GetTransform().GetScale3D();
 		}
@@ -241,11 +241,9 @@ void UParticleModuleVelocityOverLifetime::Spawn(const FSpawnContext& Context)
 {
 	if (Absolute)
 	{
-		FParticleEmitterInstance* Owner = &Context.Owner;
-
 		SPAWN_INIT;
 		FVector OwnerScale(1.0f);
-		if ((bApplyOwnerScale == true) && Owner && Owner->Component)
+		if (bApplyOwnerScale == true)
 		{
 			OwnerScale = Context.GetTransform().GetScale3D();
 		}
@@ -258,7 +256,6 @@ void UParticleModuleVelocityOverLifetime::Spawn(const FSpawnContext& Context)
 void UParticleModuleVelocityOverLifetime::Update(const FUpdateContext& Context)
 {
 	FParticleEmitterInstance* Owner = &Context.Owner;
-	check(Owner && Owner->Component);
 	UParticleLODLevel* LODLevel	= Owner->SpriteTemplate->GetCurrentLODLevel(Owner);
 	check(LODLevel);
 	FVector OwnerScale(1.0f);
@@ -424,7 +421,7 @@ void UParticleModuleVelocityCone::SpawnEx(const FSpawnContext& Context, struct F
 	UParticleLODLevel* LODLevel	= Owner->SpriteTemplate->GetCurrentLODLevel(Owner);
 	check(LODLevel);
 	FVector OwnerScale(1.0f);
-	if ((bApplyOwnerScale == true) && Owner->Component)
+	if (bApplyOwnerScale == true)
 	{
 		OwnerScale = Context.GetTransform().GetScale3D();
 	}

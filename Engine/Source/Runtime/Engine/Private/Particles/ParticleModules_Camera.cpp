@@ -73,16 +73,12 @@ void UParticleModuleCameraOffset::Spawn(const FSpawnContext& Context)
 {
 	FParticleEmitterInstance* Owner = &Context.Owner;
 
-	check(Owner && Owner->Component)
 	float ScaleFactor = 1.0f;
 
 	UParticleLODLevel* LODLevel = Owner ? Owner->SpriteTemplate->GetCurrentLODLevel(Owner) : NULL;
 	if (LODLevel && LODLevel->RequiredModule->bUseLocalSpace == false)
 	{
-		if (Owner != NULL && Owner->Component != NULL)
-		{
-			ScaleFactor = Owner->Component->GetAsyncComponentToWorld().GetMaximumAxisScale();
-		}
+		ScaleFactor = Owner->Component->GetAsyncComponentToWorld().GetMaximumAxisScale();
 	}
 	SPAWN_INIT;
 	{

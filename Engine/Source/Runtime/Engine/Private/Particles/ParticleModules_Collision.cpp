@@ -181,8 +181,6 @@ void UParticleModuleCollision::Update(const FUpdateContext& Context)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ParticleCollisionTime);
 	FParticleEmitterInstance* Owner = &Context.Owner;
-	check(Owner);
-	check(Owner->Component);
 	UWorld* World = Owner->Component->GetWorld();
 	if (Owner->ActiveParticles == 0 || (bDropDetail && World && World->bDropDetail))
 	{
@@ -362,8 +360,6 @@ void UParticleModuleCollision::Update(const FUpdateContext& Context)
 		Hit.Normal.X = 0.0f;
 		Hit.Normal.Y = 0.0f;
 		Hit.Normal.Z = 0.0f;
-
-		check( Owner->Component );
 
 		FVector End = Location + Direction * Size / DirScalar;
 

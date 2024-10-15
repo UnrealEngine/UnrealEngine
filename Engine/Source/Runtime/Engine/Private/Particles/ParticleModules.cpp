@@ -4494,8 +4494,6 @@ void UParticleModuleAttractorPoint::PostEditChangeProperty(FPropertyChangedEvent
 void UParticleModuleAttractorPoint::Update(const FUpdateContext& Context)
 {
 	FParticleEmitterInstance* Owner = &Context.Owner;
-	check(Owner);
-	UParticleSystemComponent* Component = Owner->Component;
 
 	// Grab the position of the attractor in Emitter time???
 	FVector AttractorPosition = Position.GetValue(Owner->EmitterTime, Context.GetDistributionData());
@@ -4509,9 +4507,9 @@ void UParticleModuleAttractorPoint::Update(const FUpdateContext& Context)
 	if ( (LODLevel->RequiredModule->bUseLocalSpace == false) && ( bUseWorldSpacePosition == false ) )
 	{
 		// Transform the attractor into world space
-		AttractorPosition = Component->GetComponentTransform().TransformPosition(AttractorPosition);
+		AttractorPosition = Context.GetTransform().TransformPosition(AttractorPosition);
 
-		Scale *= Component->GetComponentTransform().GetScale3D();
+		Scale *= Context.GetTransform().GetScale3D();
 	}
 	float ScaleSize = Scale.Size();
 

@@ -148,19 +148,19 @@ void UParticleModuleParameterDynamic::SpawnEx(const FSpawnContext& Context, stru
 		PARTICLE_ELEMENT(FEmitterDynamicParameterPayload, DynamicPayload);
 		if (DynamicParams[0].ValueMethod != EDPV_AutoSet)
 		{
-			DynamicPayload.DynamicParameterValue[0] = GetParameterValue(DynamicParams[0], Particle, Owner, InRandomStream);
+			DynamicPayload.DynamicParameterValue[0] = GetParameterValue(Context, DynamicParams[0], Particle, Owner, InRandomStream);
 		}
 		if (DynamicParams[1].ValueMethod != EDPV_AutoSet)
 		{
-			DynamicPayload.DynamicParameterValue[1] = GetParameterValue(DynamicParams[1], Particle, Owner, InRandomStream);
+			DynamicPayload.DynamicParameterValue[1] = GetParameterValue(Context, DynamicParams[1], Particle, Owner, InRandomStream);
 		}
 		if (DynamicParams[2].ValueMethod != EDPV_AutoSet)
 		{
-			DynamicPayload.DynamicParameterValue[2] = GetParameterValue(DynamicParams[2], Particle, Owner, InRandomStream);
+			DynamicPayload.DynamicParameterValue[2] = GetParameterValue(Context, DynamicParams[2], Particle, Owner, InRandomStream);
 		}
 		if (DynamicParams[3].ValueMethod != EDPV_AutoSet)
 		{
-			DynamicPayload.DynamicParameterValue[3] = GetParameterValue(DynamicParams[3], Particle, Owner, InRandomStream);
+			DynamicPayload.DynamicParameterValue[3] = GetParameterValue(Context, DynamicParams[3], Particle, Owner, InRandomStream);
 		}
 	}
 }
@@ -205,7 +205,7 @@ void UParticleModuleParameterDynamic::Update(const FUpdateContext& Context)
 					FEmitterDynamicParameterPayload& DynamicPayload = *((FEmitterDynamicParameterPayload*)(ParticleBase + CurrentOffset));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
-					DynamicPayload.DynamicParameterValue[ParameterIndex] = GetParameterValue_UserSet(DynParam, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[ParameterIndex] = GetParameterValue_UserSet(Context, DynParam, Particle, Owner, &RandomStream);
 				}
 				END_UPDATE_LOOP;
 			}
@@ -216,7 +216,7 @@ void UParticleModuleParameterDynamic::Update(const FUpdateContext& Context)
 					FEmitterDynamicParameterPayload& DynamicPayload = *((FEmitterDynamicParameterPayload*)(ParticleBase + CurrentOffset));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
-					DynamicPayload.DynamicParameterValue[ParameterIndex] = GetParameterValue(DynParam, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[ParameterIndex] = GetParameterValue(Context, DynParam, Particle, Owner, &RandomStream);
 				}
 				END_UPDATE_LOOP;
 			}
@@ -234,8 +234,8 @@ void UParticleModuleParameterDynamic::Update(const FUpdateContext& Context)
 					FEmitterDynamicParameterPayload& DynamicPayload = *((FEmitterDynamicParameterPayload*)(ParticleBase + CurrentOffset));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
-					DynamicPayload.DynamicParameterValue[0] = GetParameterValue_UserSet(DynParam0, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[1] = GetParameterValue_UserSet(DynParam1, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[0] = GetParameterValue_UserSet(Context, DynParam0, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[1] = GetParameterValue_UserSet(Context, DynParam1, Particle, Owner, &RandomStream);
 				}
 				END_UPDATE_LOOP;
 			}
@@ -246,8 +246,8 @@ void UParticleModuleParameterDynamic::Update(const FUpdateContext& Context)
 					FEmitterDynamicParameterPayload& DynamicPayload = *((FEmitterDynamicParameterPayload*)(ParticleBase + CurrentOffset));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
-					DynamicPayload.DynamicParameterValue[0] = GetParameterValue(DynParam0, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[1] = GetParameterValue(DynParam1, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[0] = GetParameterValue(Context, DynParam0, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[1] = GetParameterValue(Context, DynParam1, Particle, Owner, &RandomStream);
 				}
 				END_UPDATE_LOOP;
 			}
@@ -266,9 +266,9 @@ void UParticleModuleParameterDynamic::Update(const FUpdateContext& Context)
 					FEmitterDynamicParameterPayload& DynamicPayload = *((FEmitterDynamicParameterPayload*)(ParticleBase + CurrentOffset));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
-					DynamicPayload.DynamicParameterValue[0] = GetParameterValue_UserSet(DynParam0, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[1] = GetParameterValue_UserSet(DynParam1, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[2] = GetParameterValue_UserSet(DynParam2, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[0] = GetParameterValue_UserSet(Context, DynParam0, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[1] = GetParameterValue_UserSet(Context, DynParam1, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[2] = GetParameterValue_UserSet(Context, DynParam2, Particle, Owner, &RandomStream);
 				}
 				END_UPDATE_LOOP;
 			}
@@ -279,9 +279,9 @@ void UParticleModuleParameterDynamic::Update(const FUpdateContext& Context)
 					FEmitterDynamicParameterPayload& DynamicPayload = *((FEmitterDynamicParameterPayload*)(ParticleBase + CurrentOffset));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
-					DynamicPayload.DynamicParameterValue[0] = GetParameterValue(DynParam0, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[1] = GetParameterValue(DynParam1, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[2] = GetParameterValue(DynParam2, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[0] = GetParameterValue(Context, DynParam0, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[1] = GetParameterValue(Context, DynParam1, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[2] = GetParameterValue(Context, DynParam2, Particle, Owner, &RandomStream);
 				}
 				END_UPDATE_LOOP;
 			}
@@ -300,10 +300,10 @@ void UParticleModuleParameterDynamic::Update(const FUpdateContext& Context)
 					FEmitterDynamicParameterPayload& DynamicPayload = *((FEmitterDynamicParameterPayload*)(ParticleBase + CurrentOffset));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
-					DynamicPayload.DynamicParameterValue[0] = GetParameterValue_UserSet(DynParam0, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[1] = GetParameterValue_UserSet(DynParam1, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[2] = GetParameterValue_UserSet(DynParam2, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[3] = GetParameterValue_UserSet(DynParam3, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[0] = GetParameterValue_UserSet(Context, DynParam0, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[1] = GetParameterValue_UserSet(Context, DynParam1, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[2] = GetParameterValue_UserSet(Context, DynParam2, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[3] = GetParameterValue_UserSet(Context, DynParam3, Particle, Owner, &RandomStream);
 				}
 				END_UPDATE_LOOP;
 			}
@@ -314,10 +314,10 @@ void UParticleModuleParameterDynamic::Update(const FUpdateContext& Context)
 					FEmitterDynamicParameterPayload& DynamicPayload = *((FEmitterDynamicParameterPayload*)(ParticleBase + CurrentOffset));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
-					DynamicPayload.DynamicParameterValue[0] = GetParameterValue(DynParam0, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[1] = GetParameterValue(DynParam1, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[2] = GetParameterValue(DynParam2, Particle, Owner, &RandomStream);
-					DynamicPayload.DynamicParameterValue[3] = GetParameterValue(DynParam3, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[0] = GetParameterValue(Context, DynParam0, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[1] = GetParameterValue(Context, DynParam1, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[2] = GetParameterValue(Context, DynParam2, Particle, Owner, &RandomStream);
+					DynamicPayload.DynamicParameterValue[3] = GetParameterValue(Context, DynParam3, Particle, Owner, &RandomStream);
 				}
 				END_UPDATE_LOOP;
 			}
@@ -336,10 +336,10 @@ void UParticleModuleParameterDynamic::Update(const FUpdateContext& Context)
 					FEmitterDynamicParameterPayload& DynamicPayload = *((FEmitterDynamicParameterPayload*)(ParticleBase + CurrentOffset));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
-					DynamicPayload.DynamicParameterValue[0] = (UpdateFlags & EDPU_UPDATE_0) ? GetParameterValue_UserSet(DynParam0, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[0];
-					DynamicPayload.DynamicParameterValue[1] = (UpdateFlags & EDPU_UPDATE_1) ? GetParameterValue_UserSet(DynParam1, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[1];
-					DynamicPayload.DynamicParameterValue[2] = (UpdateFlags & EDPU_UPDATE_2) ? GetParameterValue_UserSet(DynParam2, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[2];
-					DynamicPayload.DynamicParameterValue[3] = (UpdateFlags & EDPU_UPDATE_3) ? GetParameterValue_UserSet(DynParam3, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[3];
+					DynamicPayload.DynamicParameterValue[0] = (UpdateFlags & EDPU_UPDATE_0) ? GetParameterValue_UserSet(Context, DynParam0, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[0];
+					DynamicPayload.DynamicParameterValue[1] = (UpdateFlags & EDPU_UPDATE_1) ? GetParameterValue_UserSet(Context, DynParam1, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[1];
+					DynamicPayload.DynamicParameterValue[2] = (UpdateFlags & EDPU_UPDATE_2) ? GetParameterValue_UserSet(Context, DynParam2, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[2];
+					DynamicPayload.DynamicParameterValue[3] = (UpdateFlags & EDPU_UPDATE_3) ? GetParameterValue_UserSet(Context, DynParam3, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[3];
 				}
 				END_UPDATE_LOOP;
 			}
@@ -350,10 +350,10 @@ void UParticleModuleParameterDynamic::Update(const FUpdateContext& Context)
 					FEmitterDynamicParameterPayload& DynamicPayload = *((FEmitterDynamicParameterPayload*)(ParticleBase + CurrentOffset));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride));
 					FPlatformMisc::Prefetch(ParticleData, (ParticleIndices[i+1] * ParticleStride) + PLATFORM_CACHE_LINE_SIZE);
-					DynamicPayload.DynamicParameterValue[0] = (UpdateFlags & EDPU_UPDATE_0) ? GetParameterValue(DynParam0, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[0];
-					DynamicPayload.DynamicParameterValue[1] = (UpdateFlags & EDPU_UPDATE_1) ? GetParameterValue(DynParam1, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[1];
-					DynamicPayload.DynamicParameterValue[2] = (UpdateFlags & EDPU_UPDATE_2) ? GetParameterValue(DynParam2, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[2];
-					DynamicPayload.DynamicParameterValue[3] = (UpdateFlags & EDPU_UPDATE_3) ? GetParameterValue(DynParam3, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[3];
+					DynamicPayload.DynamicParameterValue[0] = (UpdateFlags & EDPU_UPDATE_0) ? GetParameterValue(Context, DynParam0, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[0];
+					DynamicPayload.DynamicParameterValue[1] = (UpdateFlags & EDPU_UPDATE_1) ? GetParameterValue(Context, DynParam1, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[1];
+					DynamicPayload.DynamicParameterValue[2] = (UpdateFlags & EDPU_UPDATE_2) ? GetParameterValue(Context, DynParam2, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[2];
+					DynamicPayload.DynamicParameterValue[3] = (UpdateFlags & EDPU_UPDATE_3) ? GetParameterValue(Context, DynParam3, Particle, Owner, &RandomStream) : DynamicPayload.DynamicParameterValue[3];
 				}
 				END_UPDATE_LOOP;
 			}

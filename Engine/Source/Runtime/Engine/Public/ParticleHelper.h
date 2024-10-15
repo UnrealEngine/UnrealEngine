@@ -76,7 +76,6 @@ inline const int32 PDM_DefaultValue = 0xFFFF;
 
 #define BEGIN_UPDATE_LOOP																								\
 	{																													\
-		check(Context.Owner.Component != NULL);																			\
 		int32&			ActiveParticles = Context.Owner.ActiveParticles;												\
 		int32			Offset	= Context.Offset;																		\
 		uint32			CurrentOffset	= Offset;																		\
@@ -103,7 +102,6 @@ inline const int32 PDM_DefaultValue = 0xFFFF;
 		continue;
 
 #define SPAWN_INIT																										\
-	check(Context.Owner.Component != NULL);																				\
 	const int32		ActiveParticles	= Context.Owner.ActiveParticles;													\
 	const uint32	ParticleStride	= Context.Owner.ParticleStride;														\
 	uint32			CurrentOffset	= Context.Offset;																	\

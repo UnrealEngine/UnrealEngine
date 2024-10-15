@@ -73,7 +73,6 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "MeshBatch.h"
 #include "SceneUtils.h"
 #include "MeshParticleVertexFactory.h"
-#include "ParticleHelper.h"
 #include "Distributions.h"
 #include "ParticleEmitterInstances.h"
 #include "Scalability.h"
@@ -331,5 +330,9 @@ MONOLITHIC_HEADER_BOILERPLATE()
 #include "TimerManager.h"
 #include "SlateCore.h"
 #include "SlateBasics.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "ParticleHelper.h"
+#endif
 
 // IWYU pragma: end_keep

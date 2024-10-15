@@ -97,7 +97,7 @@ class UParticleModuleBeamSource : public UParticleModuleBeamBase
 						
 
 	// @todo document
-	bool ResolveSourceData(FParticleBeam2EmitterInstance* BeamInst, 
+	bool ResolveSourceData(const FContext& Context, FParticleBeam2EmitterInstance* BeamInst, 
 				FBeam2TypeDataPayload* BeamData, const uint8* ParticleBase, 
 				int32& CurrentOffset, int32	ParticleIndex, bool bSpawning,
 				FBeamParticleModifierPayloadData* ModifierData);
