@@ -427,6 +427,10 @@ namespace UE::Anim::STF
 				TreeView->RequestScrollIntoView(Item);
 				DeferredRenameRequest = Item;
 			}
+			else if (Item->Name == NewAttribute.ParentName)
+			{
+				TreeView->SetItemExpansion(Item, true);
+			}
 		}
 	}
 
