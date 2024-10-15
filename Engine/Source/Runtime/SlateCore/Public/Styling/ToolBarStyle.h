@@ -152,4 +152,8 @@ struct FToolBarStyle : public FSlateWidgetStyle
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	TOptional<TEnumAsByte<EVerticalAlignment>> VerticalAlignmentOverride;
 	FToolBarStyle& SetVerticalAlignment(const EVerticalAlignment& InVerticalAlignment) { VerticalAlignmentOverride = InVerticalAlignment; return *this; }
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
+	float RaisedChildrenRightPadding = 0.0f;
+	FToolBarStyle& SetRaisedChildrenRightPadding(float InRaisedChildrenRightPadding) { RaisedChildrenRightPadding = InRaisedChildrenRightPadding; return *this; }
 };

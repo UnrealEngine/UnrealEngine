@@ -390,9 +390,14 @@ private:
 		UToolMenu* ParentMenu, FToolMenuEntry& InBlock, TArray<TTuple<UToolMenu*, FToolMenuEntry*, FName>>& SubMenuBlocks
 	);
 	void PopulateToolBarBuilderWithTopLevelChildren(
-		FToolBarBuilder& ToolBarBuilder, UToolMenu* ParentMenu, FToolMenuEntry& InBlock);
+		FToolBarBuilder& ToolBarBuilder, UToolMenu* ParentMenu, FToolMenuEntry& InBlock, bool bAddSpaceAfterRaisedChildren
+	);
 	void PopulateToolBarBuilderWithEntry(
-		FToolBarBuilder& ToolBarBuilder, UToolMenu* MenuData, FToolMenuEntry& Entry, bool bIsRaisingToTopLevel = false
+		FToolBarBuilder& ToolBarBuilder,
+		UToolMenu* MenuData,
+		FToolMenuEntry& Entry,
+		bool bIsRaisingToTopLevel = false,
+		bool bIsLastBlockOfLastSection = false
 	);
 	void PopulateToolBarBuilder(FToolBarBuilder& ToolBarBuilder, UToolMenu* MenuData);
 

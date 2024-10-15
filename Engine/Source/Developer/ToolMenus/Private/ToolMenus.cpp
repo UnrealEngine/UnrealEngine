@@ -13,6 +13,7 @@
 #include "UObject/WeakObjectPtrTemplates.h"
 
 #include "HAL/PlatformApplicationMisc.h" // For clipboard
+#include "Styling/ToolBarStyle.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSpacer.h"
 
@@ -1448,7 +1449,8 @@ void UToolMenus::ExtractChildBlocksFromSubMenu(
 }
 
 void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(
-	FToolBarBuilder& ToolBarBuilder, UToolMenu* ParentMenu, FToolMenuEntry& InBlock)
+	FToolBarBuilder& ToolBarBuilder, UToolMenu* ParentMenu, FToolMenuEntry& InBlock, bool bAddSpaceAfterRaisedChildren
+)
 {
 	TArray<TTuple<UToolMenu*, FToolMenuEntry*, FName>> SubMenuBlocks;
 	// Seed the blocks with the passed-in submenu.
@@ -1519,6 +1521,9 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(
 	{
 		return;
 	}
+
+	// Dynamic visibility of trailing raised-children spacer.
+	TArray<TAttribute<bool>> AllRaisedVisibilities = TArray<TAttribute<bool>>();
 
 	// Dynamic visibility of separators
 	//
@@ -1610,14 +1615,52 @@ void UToolMenus::PopulateToolBarBuilderWithTopLevelChildren(
 
 			// Keep track of added entries' visibilities so separators can set their visibility override.
 			NextVisibilities->Add(Entry->ShowInToolbarTopLevel);
+
+			if (bAddSpaceAfterRaisedChildren)
+			{
+				AllRaisedVisibilities.Add(Entry->ShowInToolbarTopLevel);
+			}
 		}
 
 		PreviousSectionName = SectionName;
 	}
+
+	if (bAddSpaceAfterRaisedChildren)
+	{
+		const FMenuEntryStyleParams StyleParams;
+		const FName TutorialHighlightName = NAME_None;
+		const bool bSearchable = false;
+		const FNewMenuDelegate CustomMenuDelegate;
+
+		TAttribute<EVisibility> SpacerVisibilityOverride = TAttribute<EVisibility>::CreateLambda(
+			[AllRaisedVisibilities]()
+			{
+				for (const TAttribute<bool>& Visibility : AllRaisedVisibilities)
+				{
+					if (Visibility.Get())
+					{
+						return EVisibility::Visible;
+					}
+				}
+
+				return EVisibility::Collapsed;
+			}
+		);
+
+		const FToolBarStyle ToolbarStyle = ParentMenu->StyleSet->GetWidgetStyle<FToolBarStyle>(ParentMenu->StyleName);
+		ToolBarBuilder.AddWidget(
+			SNew(SSpacer).Size(FVector2D(ToolbarStyle.RaisedChildrenRightPadding, 0)),
+			StyleParams,
+			TutorialHighlightName,
+			bSearchable,
+			CustomMenuDelegate,
+			SpacerVisibilityOverride
+		);
+	}
 }
 
 void UToolMenus::PopulateToolBarBuilderWithEntry(
-	FToolBarBuilder& ToolBarBuilder, UToolMenu* MenuData, FToolMenuEntry& Block, bool bIsRaisingToTopLevel
+	FToolBarBuilder& ToolBarBuilder, UToolMenu* MenuData, FToolMenuEntry& Block, bool bIsRaisingToTopLevel, bool bIsLastBlockOfLastSection
 )
 {
 	if (Block.ToolBarData.ConstructLegacy.IsBound())
@@ -1826,7 +1869,7 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 			// Also add any top-level flagged children to the toolbar.
 			if (!bIsRaisingToTopLevel)
 			{
-				PopulateToolBarBuilderWithTopLevelChildren(ToolBarBuilder, MenuData, Block);
+				PopulateToolBarBuilderWithTopLevelChildren(ToolBarBuilder, MenuData, Block, !bIsLastBlockOfLastSection);
 			}
 		}
 	}
@@ -1932,8 +1975,11 @@ void UToolMenus::PopulateToolBarBuilder(FToolBarBuilder& ToolBarBuilder, UToolMe
 		// isn't the first section in the "group" since we're displaying first and default-aligned sections together.
 		bool bFirstSectionInAlignmentGroup = CurrentAlignment == EToolMenuSectionAlign::Default ? NumAddedSections == 0
 																								: true;
-		for (FToolMenuSection& Section : MenuData->Sections)
+		for (int SectionIndex = 0; SectionIndex < MenuData->Sections.Num(); ++SectionIndex)
 		{
+			const bool bIsLastSection = SectionIndex >= MenuData->Sections.Num() - 1;
+			FToolMenuSection& Section = MenuData->Sections[SectionIndex];
+
 			if (Section.Alignment != CurrentAlignment)
 			{
 				continue;
@@ -1948,9 +1994,14 @@ void UToolMenus::PopulateToolBarBuilder(FToolBarBuilder& ToolBarBuilder, UToolMe
 			const bool bSectionShouldHaveSeparator = !bFirstSectionInAlignmentGroup;
 			ToolBarBuilder.BeginSection(Section.Name, bSectionShouldHaveSeparator);
 
-			for (FToolMenuEntry& Block : Section.Blocks)
+			for (int BlockIndex = 0; BlockIndex < Section.Blocks.Num(); ++BlockIndex)
 			{
-				PopulateToolBarBuilderWithEntry(ToolBarBuilder, MenuData, Block);
+				const bool bIsLastBlock = BlockIndex >= Section.Blocks.Num() - 1;
+				FToolMenuEntry& Block = Section.Blocks[BlockIndex];
+
+				const bool bRaiseToTopLevel = false;
+				const bool bIsLastBlockOfLastSection = bIsLastBlock && bIsLastSection;
+				PopulateToolBarBuilderWithEntry(ToolBarBuilder, MenuData, Block, bRaiseToTopLevel, bIsLastBlockOfLastSection);
 			}
 
 			ToolBarBuilder.EndSection();
