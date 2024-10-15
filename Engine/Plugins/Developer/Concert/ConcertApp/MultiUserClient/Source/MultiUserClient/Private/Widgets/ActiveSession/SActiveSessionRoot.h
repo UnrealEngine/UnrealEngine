@@ -21,6 +21,8 @@ namespace UE::MultiUserClient::Replication
 
 namespace UE::MultiUserClient
 {
+	class STabArea;
+
 	enum class EMultiUserTab : uint8
 	{
 		Overview,
@@ -54,6 +56,8 @@ namespace UE::MultiUserClient
 
 		/** This switches "tabs" when a button in the "tab" area is changed. */
 		TSharedPtr<SWidgetSwitcher> TabSwitcher;
+		/** Holds the buttons for switching inline tabs. */
+		TSharedPtr<STabArea> TabArea;
 
 		/** Shows general stats, like transaction history and other clients. */
 		TSharedPtr<SActiveSessionOverviewTab> OverviewContent;

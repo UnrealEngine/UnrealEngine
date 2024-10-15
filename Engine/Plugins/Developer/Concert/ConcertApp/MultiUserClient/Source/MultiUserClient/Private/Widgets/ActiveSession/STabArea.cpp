@@ -43,7 +43,16 @@ namespace UE::MultiUserClient
 			Content
 		];
 	}
-	
+
+	void STabArea::SetButtonActivated(int32 ButtonIndex)
+	{
+		if (ensure(TabButtons.IsValidIndex(ButtonIndex)))
+		{
+			TabButtons[ButtonIndex]->Activate();
+			OnButtonActivated(ButtonIndex);
+		}
+	}
+
 	void STabArea::OnButtonActivated(int32 ButtonIndex)
 	{
 		for (int32 i = 0; i < TabButtons.Num(); ++i)

@@ -37,6 +37,9 @@ namespace UE::MultiUserClient
 
 		void Construct(const FArguments& InArgs);
 
+		/** Informs the owning view has manually changed to the content displayed by ButtonIndex. Make the button appear selected. */
+		void SetButtonActivated(int32 ButtonIndex);
+
 	private:
 
 		/** The buttons in this area. */

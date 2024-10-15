@@ -69,7 +69,9 @@ namespace UE::MultiUserClient
 
 	void SActiveSessionRoot::OpenTab(EMultiUserTab Tab)
 	{
-		TabSwitcher->SetActiveWidgetIndex(static_cast<int32>(Tab));
+		const int32 Index = static_cast<int32>(Tab);
+		TabArea->SetButtonActivated(Index);
+		TabSwitcher->SetActiveWidgetIndex(Index);
 	}
 
 	TSharedRef<SWidget> SActiveSessionRoot::CreateTabArea()
@@ -108,7 +110,7 @@ namespace UE::MultiUserClient
 			CreateTabEntry(1, "Concert.MultiUser", LOCTEXT("ReplicationTab.Label", "Replication"), LOCTEXT("ReplicationTab.Tooltip", "Manage real-time object replication"))
 		};
 		
-		return SNew(STabArea)
+		return SAssignNew(TabArea, STabArea)
 			.Tabs(Tabs)
 			.ActiveTabIndex(0);
 	}
