@@ -1614,7 +1614,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 				if (targetWorkspaceDef) {
 					result.info.targetWorkspaceForShelf = targetWorkspaceDef.client
 					if (targetWorkspaceDef.Stream) {
-						result.info.targetWorkspaceIsPartialMatch = targetWorkspaceDef.Stream.toLowerCase() == targetStream
+						result.info.targetWorkspaceIsPartialMatch = targetWorkspaceDef.Stream.toLowerCase() != targetStream
 					}
 				}
 				optWorkspaceOverride = result.info.targetWorkspaceForShelf
