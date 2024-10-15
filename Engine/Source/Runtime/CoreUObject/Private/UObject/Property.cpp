@@ -24,6 +24,7 @@
 #include "UObject/Class.h"
 #include "UObject/CoreNetTypes.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/InstanceDataObjectUtils.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyHelper.h"
@@ -2403,6 +2404,14 @@ const TCHAR* FProperty::ImportSingleProperty( const TCHAR* Str, void* DestData, 
 
 
 					const TCHAR* Result = ImportText(Str, Property, Property->ContainerPtrToValuePtr<void>(DestData, Index));
+
+#if WITH_EDITORONLY_DATA
+					if (UE::SupportsPropertyInitStateTracking(ObjectStruct, DestData))
+					{
+						UE::SetPropertyValueInitialized(ObjectStruct, DestData, Property);
+					}
+#endif
+					
 					// in the failure case, don't return NULL so the caller can potentially skip less and get values further in the string
 					if (Result != nullptr)
 					{

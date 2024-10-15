@@ -931,6 +931,25 @@ namespace UE
 		return bUseAnnotationsForPropertyStateInitTracking || bEnableIDOSupport;
 	}
 
+	bool SupportsPropertyInitStateTracking(const UStruct* Struct, void* StructData)
+	{
+		if (bUseAnnotationsForPropertyStateInitTracking)
+		{
+			if (Cast<UVerseClass>(Struct) != nullptr)
+			{
+				return true;
+			}
+		}
+		else if (bEnableIDOSupport)
+		{
+			if (IsClassOfInstanceDataObjectClass(Struct))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	static bool IsIdoPropertyValueInitialized(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex, const FByteProperty* InitializedValuesProperty)
 	{
 		if (!SupportsPropertyInitStateTracking())

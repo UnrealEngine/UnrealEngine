@@ -50,6 +50,8 @@ void CopyPropertyValueSerializedData(const FFieldVariant& OldField, void* OldDat
 
 
 UE_API bool SupportsPropertyInitStateTracking();
+
+UE_API bool SupportsPropertyInitStateTracking(const UStruct* Struct, void* StructData);
 	
 /** Query whether the property value is initialized for a property in the struct. */
 UE_API bool IsPropertyValueInitialized(const UStruct* Struct, void* StructData, const FProperty* Property, int32 ArrayIndex = 0);
