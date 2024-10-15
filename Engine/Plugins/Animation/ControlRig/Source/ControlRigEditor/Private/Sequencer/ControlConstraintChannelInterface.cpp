@@ -71,7 +71,12 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 	UTickableTransformConstraint* InConstraint, const TOptional<bool>& InOptActive,
 	const FFrameNumber& InTime, const TSharedPtr<ISequencer>& InSequencer)
 {
-	const UTransformableControlHandle* ControlHandle = InConstraint ? Cast<UTransformableControlHandle>(InConstraint->ChildTRSHandle) : nullptr;
+	if (!InConstraint)
+	{
+		return false;
+	}
+
+	const UTransformableControlHandle* ControlHandle = Cast<UTransformableControlHandle>(InConstraint->ChildTRSHandle);
 	if (!ControlHandle)
 	{
 		return false;
