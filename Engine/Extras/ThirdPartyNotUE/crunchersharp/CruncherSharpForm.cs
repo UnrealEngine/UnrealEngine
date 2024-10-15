@@ -398,7 +398,7 @@ namespace CruncherSharp
             row[TotalCountRowName] = symbolInfo.TotalCount;
             row[TotalSizeRowName] = symbolInfo.TotalCount * symbolInfo.Size;
             row[TotalWasteRowName] = symbolInfo.TotalCount * symbolInfo.PotentialSaving;
-			if (_HasSecondPDB)
+			if (_HasSecondPDB && symbolInfo.NewSize != null)
 			{
 				row[NewSizeRowName] = symbolInfo.NewSize;
 				row[DeltaRowName] = (long)symbolInfo.NewSize - (long)symbolInfo.Size;
