@@ -138,6 +138,7 @@ struct FCloudRenderContext
 
 	FRDGTextureRef SecondaryCloudTracingDataTexture = nullptr;
 
+	bool bDisableCloudBlending;
 	bool bShouldViewRenderVolumetricRenderTarget;
 	bool bSkipAerialPerspective;
 	bool bSkipHeightFog;
