@@ -75,7 +75,7 @@ namespace RHIValidation
 					Strings.Add(ResourceNames);
 				}
 				
-				GRHIValidationPrintHumanReadableCallStack = FParse::Param(FCommandLine::Get(), TEXT("-RHIValidationLogStack"));
+				GRHIValidationPrintHumanReadableCallStack = FParse::Param(FCommandLine::Get(), TEXT("RHIValidationLogStack"));
 			}
 		} static Init;
 
