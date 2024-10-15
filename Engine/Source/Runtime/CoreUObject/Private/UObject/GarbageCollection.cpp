@@ -45,7 +45,6 @@
 #include "UObject/ExpandingChunkedList.h"
 #include "UObject/ReachabilityAnalysisState.h"
 #include "UObject/ReachabilityAnalysis.h"
-#include "UObject/RemoteObjectPrivate.h"
 
 #include <atomic>
 
@@ -5952,12 +5951,6 @@ bool UnhashUnreachableObjects(bool bUseTimeLimit, double TimeLimit)
 				UObject* Object = static_cast<UObject*>(ObjectItem->Object);
 				FScopedCBDProfile Profile(Object);
 				// Begin the object's asynchronous destruction.
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-				if (!GExitPurge && ObjectItem->HasAnyFlags(EInternalObjectFlags::RemoteReference) && !ObjectItem->HasAnyFlags(EInternalObjectFlags::Remote))
-				{
-					UE::RemoteObject::Transfer::Private::StoreObjectToDatabase(Object);
-				}
-#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 				Object->ConditionalBeginDestroy();
 			}
 
