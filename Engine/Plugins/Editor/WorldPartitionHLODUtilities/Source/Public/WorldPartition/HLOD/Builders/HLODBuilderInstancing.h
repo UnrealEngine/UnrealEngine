@@ -15,6 +15,11 @@ class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderInstancingSettings : public UH
 	virtual uint32 GetCRC() const override;
 
 	/**
+     * By definition, instancing means reusing the source assets.
+     */
+	virtual bool IsReusingSourceMaterials() const override { return true; }
+
+	/**
 	 * If enabled, the components created for the HLODs will not use Nanite.
 	 * Necessary if you want to use the last LOD & the mesh is Nanite enabled, as forced LODs are ignored by Nanite
 	 */

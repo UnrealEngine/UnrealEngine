@@ -18,6 +18,12 @@ class WORLDPARTITIONHLODUTILITIES_API UHLODBuilderMeshMergeSettings : public UHL
 
 	virtual uint32 GetCRC() const override;
 
+	/**
+     * Merge mesh will only reuse the source materials when not merging the materials. In this case, the created mesh
+     * will have multiple sections, with each of them directly using the source materials.
+     */
+    virtual bool IsReusingSourceMaterials() const { return !MeshMergeSettings.bMergeMaterials; }
+
 	/** Merged mesh generation settings */
 	UPROPERTY(EditAnywhere, Category = HLOD)
 	FMeshMergingSettings MeshMergeSettings;

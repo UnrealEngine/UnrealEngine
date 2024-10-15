@@ -29,6 +29,13 @@ public:
 	 * This is used to detect settings changes and trigger an HLOD rebuild if necessarry.
 	 */
 	virtual uint32 GetCRC() const { return 0; }
+
+	/**
+	 * Whether these HLOD settings are going to result in the created mesh referencing external materials.
+	 * This is used to prevent HLOD[N] from referencing private materials from an HLOD[N-1]
+	 * By default most HLOD methods are baking down their textures and uses their own unique material instance.
+	 */
+	virtual bool IsReusingSourceMaterials() const { return false; }
 #endif // WITH_EDITOR
 };
 

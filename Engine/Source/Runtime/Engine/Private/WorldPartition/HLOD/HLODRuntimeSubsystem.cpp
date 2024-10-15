@@ -415,10 +415,13 @@ static void PrepareVTRequests(TMap<UMaterialInterface*, float>& InOutVTRequests,
 
 	for (UMaterialInterface* MaterialInterface : InStaticMeshComponent->GetMaterials())
 	{
-		// We have a VT we'd like to prefetch, add or update a request in our request map.
-		// If the texture was already requested by another component, fetch the highest required resolution only.
-		float& CurrentMaxPixel = InOutVTRequests.FindOrAdd(MaterialInterface);
-		CurrentMaxPixel = FMath::Max(CurrentMaxPixel, PixelSize);
+		if (MaterialInterface)
+		{
+			// We have a VT we'd like to prefetch, add or update a request in our request map.
+			// If the texture was already requested by another component, fetch the highest required resolution only.
+			float& CurrentMaxPixel = InOutVTRequests.FindOrAdd(MaterialInterface);
+			CurrentMaxPixel = FMath::Max(CurrentMaxPixel, PixelSize);
+		}
 	}
 }
 

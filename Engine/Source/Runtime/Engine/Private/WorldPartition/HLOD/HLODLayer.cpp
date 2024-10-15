@@ -9,10 +9,13 @@
 
 #if WITH_EDITOR
 #include "Engine/World.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/DataValidation.h"
 #include "Misc/StringFormatArg.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/UnrealType.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilities.h"
 #include "WorldPartition/HLOD/IWorldPartitionHLODUtilitiesModule.h"
 #include "WorldPartition/WorldPartition.h"
@@ -21,6 +24,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HLODLayer)
 
 DEFINE_LOG_CATEGORY_STATIC(LogHLODLayer, Log, All);
+
+#define LOCTEXT_NAMESPACE "HLODLayer"
 
 UHLODLayer::UHLODLayer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -105,21 +110,24 @@ void UHLODLayer::PostLoad()
 {
 	Super::PostLoad();
 
-	IWorldPartitionHLODUtilitiesModule* WPHLODUtilitiesModule = FModuleManager::Get().LoadModulePtr<IWorldPartitionHLODUtilitiesModule>("WorldPartitionHLODUtilities");
-	if (IWorldPartitionHLODUtilities* WPHLODUtilities = WPHLODUtilitiesModule != nullptr ? WPHLODUtilitiesModule->GetUtilities() : nullptr)
+	if (!IsTemplate())
 	{
-		const UClass* BuilderClass = WPHLODUtilities->GetHLODBuilderClass(this);
-		const UClass* BuilderSettingsClass = BuilderClass ? BuilderClass->GetDefaultObject<UHLODBuilder>()->GetSettingsClass() : nullptr;
-
-		if (!HLODBuilderSettings || (BuilderSettingsClass && !HLODBuilderSettings->IsA(BuilderSettingsClass)))
+		IWorldPartitionHLODUtilitiesModule* WPHLODUtilitiesModule = FModuleManager::Get().LoadModulePtr<IWorldPartitionHLODUtilitiesModule>("WorldPartitionHLODUtilities");
+		if (IWorldPartitionHLODUtilities* WPHLODUtilities = WPHLODUtilitiesModule != nullptr ? WPHLODUtilitiesModule->GetUtilities() : nullptr)
 		{
-			HLODBuilderSettings = WPHLODUtilities->CreateHLODBuilderSettings(this);
-		}
-	}
+			const UClass* BuilderClass = WPHLODUtilities->GetHLODBuilderClass(this);
+			const UClass* BuilderSettingsClass = BuilderClass ? BuilderClass->GetDefaultObject<UHLODBuilder>()->GetSettingsClass() : nullptr;
 
-	if (bAlwaysLoaded_DEPRECATED)
-	{
-		bIsSpatiallyLoaded = false;
+			if (!HLODBuilderSettings || (BuilderSettingsClass && !HLODBuilderSettings->IsA(BuilderSettingsClass)))
+			{
+				HLODBuilderSettings = WPHLODUtilities->CreateHLODBuilderSettings(this);
+			}
+		}
+
+		if (bAlwaysLoaded_DEPRECATED)
+		{
+			bIsSpatiallyLoaded = false;
+		}
 	}
 }
 
@@ -133,6 +141,24 @@ void UHLODLayer::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstruc
 	OutConstructClasses.Add(FTopLevelAssetPath(TEXT("/Script/WorldPartitionHLODUtilities.HLODBuilderMeshApproximate")));
 }
 #endif
+
+// Some types of HLOD layers aren't meant to be used as parent layers of others.
+// Instancing for example is a good example - using instancing for HLOD1 when HLOD0 is built out of merged meshes makes no sense. 
+// The merged assets are private inside the OFPA packages (and the HLOD0 meshes are all unique so wouldn't benefit from instancing anyway).
+// Some configuration of HLOD layers are invalid. For example, using merged meshes without merging materials for an HLOD1 would mean
+// that the generated meshes for that layer would try to use the HLOD0 materials directly.
+static bool IsInvalidSourceMaterialReuse(const UHLODLayer* ParentLayer, const UHLODLayer* Layer)
+{
+	if (ParentLayer && ParentLayer->GetHLODBuilderSettings() && Layer->GetHLODBuilderSettings())
+	{
+		if (ParentLayer->GetHLODBuilderSettings()->IsReusingSourceMaterials() && !Layer->GetHLODBuilderSettings()->IsReusingSourceMaterials())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
 
 void UHLODLayer::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -153,6 +179,8 @@ void UHLODLayer::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UHLODLayer, ParentLayer))
 	{
+		bool bInvalidParentLayer = false;
+
 		TSet<const UHLODLayer*> VisitedHLODLayers;
 		const UHLODLayer* CurHLODLayer = ParentLayer;
 		while (CurHLODLayer)
@@ -161,13 +189,46 @@ void UHLODLayer::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 			VisitedHLODLayers.Add(CurHLODLayer, &bHLODLayerWasAlreadyInSet);
 			if (bHLODLayerWasAlreadyInSet)
 			{
-				UE_LOG(LogHLODLayer, Warning, TEXT("Circular HLOD parent chain detected: HLODLayer=%s ParentLayer=%s"), *GetName(), *ParentLayer->GetName());
-				ParentLayer = nullptr;
+				bInvalidParentLayer = true;
+				UE_LOG(LogHLODLayer, Error, TEXT("Circular HLOD parent chain detected: HLODLayer=%s ParentLayer=%s"), *GetName(), *ParentLayer->GetName());
 				break;
 			}
 			CurHLODLayer = CurHLODLayer->GetParentLayer();
 		}
+
+		if (IsInvalidSourceMaterialReuse(ParentLayer, this))
+		{
+			UE_LOG(LogHLODLayer, Error, TEXT("Invalid HLOD settings. Parent layer %s will reuse private materials created for this HLOD layer. Common error is to use an \"instancing\" parent layer, or a \"merged\" parent layer set to not merge materials. Change the type of HLOD generated by the parent layer or assign a new parent layer."), *ParentLayer->GetPathName());
+			bInvalidParentLayer = true;
+		}
+
+		if (bInvalidParentLayer)
+		{
+			ParentLayer = nullptr;
+
+			FText FormattedMessage = LOCTEXT("NotifyInvalidHLODParentLayer", "Invalid Parent HLOD Layer specified, see log for more details.");
+
+			// Show toast.
+			FNotificationInfo Info(FormattedMessage);
+			Info.ExpireDuration = 5.0f;
+			Info.bFireAndForget = true;
+			Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Error"));
+			FSlateNotificationManager::Get().AddNotification(Info);
+		}
 	}
+}
+
+EDataValidationResult UHLODLayer::IsDataValid(class FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+
+	if (IsInvalidSourceMaterialReuse(ParentLayer, this))
+	{
+		Result = EDataValidationResult::Invalid;
+		Context.AddError(LOCTEXT("ParentReusingSourceMaterial", "Invalid HLOD settings. Assigned parent layer will reuse private materials created for this HLOD layer. Common error is to use an \"instancing\" parent layer, or a \"merged\" parent layer set to not merge materials. Change the type of HLOD generated by the parent layer or assign a new parent layer."));
+	}
+
+	return Result;
 }
 
 FName UHLODLayer::GetRuntimeGridName(uint32 InLODLevel, int32 InCellSize, double InLoadingRange)
@@ -180,3 +241,5 @@ FName UHLODLayer::GetRuntimeGrid(uint32 InHLODLevel) const
 	return !IsSpatiallyLoaded() ? NAME_None : GetRuntimeGridName(InHLODLevel, CellSize, LoadingRange);
 }
 #endif // WITH_EDITOR
+
+#undef LOCTEXT_NAMESPACE
