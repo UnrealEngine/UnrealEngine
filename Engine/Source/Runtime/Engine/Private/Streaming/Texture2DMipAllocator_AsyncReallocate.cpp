@@ -62,8 +62,6 @@ bool FTexture2DMipAllocator_AsyncReallocate::AllocateMips(
 	{
 		const bool bFlushRHIThread = CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0;
 
-		RHIFinalizeAsyncReallocateTexture2D(IntermediateTextureRHI, true);
-
 		OutMipInfos.AddDefaulted(CurrentFirstLODIdx);
 
 		for (int32 MipIndex = PendingFirstLODIdx; MipIndex < CurrentFirstLODIdx; ++MipIndex)

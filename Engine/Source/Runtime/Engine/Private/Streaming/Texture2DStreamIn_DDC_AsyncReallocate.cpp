@@ -35,7 +35,6 @@ void FTexture2DStreamIn_DDC_AsyncReallocate::LockMips(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_DDC_AsyncReallocate::LockMips"), STAT_Texture2DStreamInDDCAsyncReallocate_LockMips, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	RHIFinalizeAsyncReallocateTexture2D(IntermediateTextureRHI, true);
 	DoLockNewMips(Context);
 
 	PushTask(Context, TT_Async, SRA_UPDATE_CALLBACK(LoadMips), TT_Render, SRA_UPDATE_CALLBACK(Cancel));

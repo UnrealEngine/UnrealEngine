@@ -76,7 +76,6 @@ void FTexture2DStreamOut_AsyncCreate::Finalize(const FContext& Context)
 			IntermediateTextureRHI);
 	}
 
-	RHIFinalizeAsyncReallocateTexture2D(IntermediateTextureRHI, true);
 	DoFinishUpdate(Context);
 }
 

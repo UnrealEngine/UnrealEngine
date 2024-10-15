@@ -1463,33 +1463,6 @@ FTextureRHIRef FOpenGLDynamicRHI::RHIAsyncReallocateTexture2D(FRHITexture* Textu
 	return NewTexture;
 }
 
-/**
- * Returns the status of an ongoing or completed texture reallocation:
- *	TexRealloc_Succeeded	- The texture is ok, reallocation is not in progress.
- *	TexRealloc_Failed		- The texture is bad, reallocation is not in progress.
- *	TexRealloc_InProgress	- The texture is currently being reallocated async.
- *
- * @param Texture2D		- Texture to check the reallocation status for
- * @return				- Current reallocation status
- */
-ETextureReallocationStatus FOpenGLDynamicRHI::RHIFinalizeAsyncReallocateTexture2D(FRHITexture* Texture2D, bool bBlockUntilCompleted )
-{
-	return TexRealloc_Succeeded;
-}
-
-/**
- * Cancels an async reallocation for the specified texture.
- * This should be called for the new texture, not the original.
- *
- * @param Texture				Texture to cancel
- * @param bBlockUntilCompleted	If true, blocks until the cancellation is fully completed
- * @return						Reallocation status
- */
-ETextureReallocationStatus FOpenGLDynamicRHI::RHICancelAsyncReallocateTexture2D(FRHITexture* Texture2D, bool bBlockUntilCompleted )
-{
-	return TexRealloc_Succeeded;
-}
-
 void* FOpenGLDynamicRHI::RHILockTexture2D(FRHITexture* TextureRHI,uint32 MipIndex,EResourceLockMode LockMode,uint32& DestStride,bool bLockWithinMiptail, uint64* OutLockedByteCount)
 {
 	FOpenGLTexture* Texture = ResourceCast(TextureRHI);

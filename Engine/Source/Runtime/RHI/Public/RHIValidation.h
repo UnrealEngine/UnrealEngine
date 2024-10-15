@@ -593,37 +593,6 @@ public:
 	}
 
 	/**
-	* Finalizes an async reallocation request.
-	* If bBlockUntilCompleted is false, it will only poll the status and finalize if the reallocation has completed.
-	*
-	* @param Texture2D				- Texture to finalize the reallocation for
-	* @param bBlockUntilCompleted	- Whether the function should block until the reallocation has completed
-	* @return						- Current reallocation status:
-	*	TexRealloc_Succeeded	Reallocation succeeded
-	*	TexRealloc_Failed		Reallocation failed
-	*	TexRealloc_InProgress	Reallocation is still in progress, try again later
-	*/
-	// FlushType: Wait RHI Thread
-	virtual ETextureReallocationStatus RHIFinalizeAsyncReallocateTexture2D(FRHITexture* Texture2D, bool bBlockUntilCompleted) override final
-	{
-		return RHI->RHIFinalizeAsyncReallocateTexture2D(Texture2D, bBlockUntilCompleted);
-	}
-
-	/**
-	* Cancels an async reallocation for the specified texture.
-	* This should be called for the new texture, not the original.
-	*
-	* @param Texture				Texture to cancel
-	* @param bBlockUntilCompleted	If true, blocks until the cancellation is fully completed
-	* @return						Reallocation status
-	*/
-	// FlushType: Wait RHI Thread
-	virtual ETextureReallocationStatus RHICancelAsyncReallocateTexture2D(FRHITexture* Texture2D, bool bBlockUntilCompleted) override final
-	{
-		return RHI->RHICancelAsyncReallocateTexture2D(Texture2D, bBlockUntilCompleted);
-	}
-
-	/**
 	* Locks an RHI texture's mip-map for read/write operations on the CPU
 	* @param Texture - the RHI texture resource to lock, must not be 0
 	* @param MipIndex - index of the mip level to lock
@@ -1111,16 +1080,6 @@ public:
 		FTextureRHIRef NewTexture2D = RHI->AsyncReallocateTexture2D_RenderThread(RHICmdList, Texture2D, NewMipCount, NewSizeX, NewSizeY, RequestStatus);
 		NewTexture2D->InitBarrierTracking(NewMipCount, 1, NewTexture2D->GetFormat(), NewTexture2D->GetFlags(), ResourceState, NewTexture2D->GetTrackerResource()->GetDebugName()); // @todo the threading of GetDebugName() is wrong.
 		return NewTexture2D;
-	}
-
-	virtual ETextureReallocationStatus FinalizeAsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2D, bool bBlockUntilCompleted) override final
-	{
-		return RHI->FinalizeAsyncReallocateTexture2D_RenderThread(RHICmdList, Texture2D, bBlockUntilCompleted);
-	}
-
-	virtual ETextureReallocationStatus CancelAsyncReallocateTexture2D_RenderThread(class FRHICommandListImmediate& RHICmdList, FRHITexture* Texture2D, bool bBlockUntilCompleted) override final
-	{
-		return RHI->CancelAsyncReallocateTexture2D_RenderThread(RHICmdList, Texture2D, bBlockUntilCompleted);
 	}
 
 	virtual void* LockBuffer_BottomOfPipe(class FRHICommandListBase& RHICmdList, FRHIBuffer* Buffer, uint32 Offset, uint32 SizeRHI, EResourceLockMode LockMode) override final

@@ -37,7 +37,6 @@ void FTexture2DStreamOut_AsyncReallocate::Finalize(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamOut_AsyncReallocate::Finalize"), STAT_Texture2DStreamOutAsyncReallocate_Finalize, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	RHIFinalizeAsyncReallocateTexture2D(IntermediateTextureRHI, true);
 	DoFinishUpdate(Context);
 }
 
