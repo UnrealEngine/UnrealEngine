@@ -19,7 +19,7 @@ void FMeshPaintVirtualTextureSceneExtension::InitExtension(FScene& InScene)
 {
 }
 
-ISceneExtensionRenderer* FMeshPaintVirtualTextureSceneExtension::CreateRenderer()
+ISceneExtensionRenderer* FMeshPaintVirtualTextureSceneExtension::CreateRenderer(const FEngineShowFlags& EngineShowFlags)
 {
 	return new FRenderer;
 }

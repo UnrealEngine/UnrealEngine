@@ -1716,7 +1716,7 @@ namespace RuntimeVirtualTexture
 				FSimpleRVTRenderer(FRDGBuilder& GraphBuilder, FRenderPageBatchDesc const& InDesc)
 					: FSceneRendererBase(*InDesc.Scene)
 				{
-					InitSceneExtensionsRenderers();
+					InitSceneExtensionsRenderers(FEngineShowFlags(ESFIM_Game));
 
 					InDesc.Scene->GPUScene.FillSceneUniformBuffer(GraphBuilder, GetSceneUniforms());
 					GetSceneExtensionsRenderers().UpdateSceneUniformBuffer(GraphBuilder, GetSceneUniforms());

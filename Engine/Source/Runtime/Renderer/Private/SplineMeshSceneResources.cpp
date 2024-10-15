@@ -143,7 +143,7 @@ ISceneExtensionUpdater* FSplineMeshSceneExtension::CreateUpdater()
 	return new FSplineMeshSceneUpdater(*this);
 }
 
-ISceneExtensionRenderer* FSplineMeshSceneExtension::CreateRenderer()
+ISceneExtensionRenderer* FSplineMeshSceneExtension::CreateRenderer(const FEngineShowFlags& EngineShowFlags)
 {
 	return new FSplineMeshSceneRenderer(*this);	
 }

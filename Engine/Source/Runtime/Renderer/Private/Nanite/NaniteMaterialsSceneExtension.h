@@ -64,7 +64,7 @@ public:
 
 	virtual void InitExtension(FScene& InScene) override;
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
-	virtual ISceneExtensionRenderer* CreateRenderer() override;
+	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags) override;
 
 #if WITH_EDITOR
 	FRDGBufferRef CreateHitProxyIDBuffer(FRDGBuilder& GraphBuilder) const;

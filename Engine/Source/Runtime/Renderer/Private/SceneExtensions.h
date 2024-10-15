@@ -15,6 +15,7 @@ class FScenePostUpdateChangeSet;
 class FSceneExtensionRegistry;
 class ISceneExtensionUpdater;
 class ISceneExtensionRenderer;
+struct FEngineShowFlags;
 
 /** Abstract interface for an extension to the persistent data of a scene */
 class ISceneExtension
@@ -27,7 +28,7 @@ public:
 
 	virtual void InitExtension(FScene& InScene) = 0;
 	virtual ISceneExtensionUpdater* CreateUpdater() { return nullptr; }
-	virtual ISceneExtensionRenderer* CreateRenderer() { return nullptr; }
+	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags) { return nullptr; }
 };
 
 /** Abstract interface to receive change sets to perform updates based on scene primitive data. */
@@ -54,14 +55,27 @@ class ISceneExtensionRenderer
 public:
 	virtual ~ISceneExtensionRenderer() {}
 
-	virtual void Begin(FSceneRendererBase& InRenderer) {}
-	virtual void End() {}
+	virtual void Begin(FSceneRendererBase* InRenderer) { SceneRendererInternal = InRenderer; }
+	virtual void End() { SceneRendererInternal = nullptr; }
 
 	// See the note in ISceneExtensionUpdater about the SceneUniforms.
 	virtual void UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniforms) {}
 
+	/**
+	 * Called at the start of actual scene rendering, after scene update and view visibility.
+	 */
 	virtual void PreRender(FRDGBuilder& GraphBuilder) {}
+
+	/**
+	 * Called after all rendering has concluded
+	 */
 	virtual void PostRender(FRDGBuilder& GraphBuilder) {}
+
+protected:
+	FSceneRendererBase& GetSceneRenderer() { check(SceneRendererInternal != nullptr); return *SceneRendererInternal;}
+
+private:
+	FSceneRendererBase* SceneRendererInternal = nullptr;
 };
 
 /** Abstract interface for creating an instance of a scene extension */
@@ -113,7 +127,7 @@ public:
 	void Init(FScene& Scene);
 	void Reset();
 	void CreateUpdaters(FUpdaterList& OutUpdaters);
-	void CreateRenderers(FRendererList& OutRenderers);
+	void CreateRenderers(const FEngineShowFlags& EngineShowFlags, FRendererList& OutRenderers);
 
 	template<typename TDerivedExtension>
 	TDerivedExtension* GetExtensionPtr()
@@ -218,10 +232,9 @@ class FSceneExtensionsRenderers
 
 public:
 	FSceneExtensionsRenderers() {}
-	FSceneExtensionsRenderers(FSceneRendererBase& InSceneRenderer) { Begin(InSceneRenderer); }
 	~FSceneExtensionsRenderers() { End(); }
 	
-	void Begin(FSceneRendererBase& InSceneRenderer);
+	void Begin(FSceneRendererBase& InSceneRenderer, const FEngineShowFlags& EngineShowFlags);
 	void End();
 	bool IsRendering() const { return SceneRenderer != nullptr; }
 

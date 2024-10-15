@@ -167,7 +167,7 @@ ISceneExtensionUpdater* FSkinningSceneExtension::CreateUpdater()
 	return new FUpdater(*this);
 }
 
-ISceneExtensionRenderer* FSkinningSceneExtension::CreateRenderer()
+ISceneExtensionRenderer* FSkinningSceneExtension::CreateRenderer(const FEngineShowFlags& EngineShowFlags)
 {
 	// We only need to create renderers when we're enabled
 	if (!IsEnabled())

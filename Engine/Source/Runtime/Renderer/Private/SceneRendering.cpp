@@ -3118,7 +3118,7 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 	GDumpInstancingStats = 0;
 
 	// Initialize scene renderer extensions here, after the rest of the renderer has been initialized
-	InitSceneExtensionsRenderers();
+	InitSceneExtensionsRenderers(ViewFamily.EngineShowFlags);
 }
 
 // static
@@ -5841,7 +5841,7 @@ public:
 		ViewFamily(InViewFamily)
 	{
 		Renderer.Scene = &Scene;
-		Renderer.InitSceneExtensionsRenderers();
+		Renderer.InitSceneExtensionsRenderers(ViewFamily ? ViewFamily->EngineShowFlags : FEngineShowFlags(ESFIM_Game));
 		if (ViewFamily)
 		{
 			ViewFamily->SetSceneRenderer(&Renderer);

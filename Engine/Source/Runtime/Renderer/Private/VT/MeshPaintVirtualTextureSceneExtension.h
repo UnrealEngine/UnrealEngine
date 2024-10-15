@@ -13,7 +13,7 @@ public:
 
 	//~ Begin ISceneExtension Interface.
 	virtual void InitExtension(FScene& InScene) override;
-	virtual ISceneExtensionRenderer* CreateRenderer() override;
+	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags) override;
 	//~ End ISceneExtension Interface.
 
 protected:

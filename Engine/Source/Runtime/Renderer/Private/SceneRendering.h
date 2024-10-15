@@ -1986,9 +1986,9 @@ public:
 		return GetSceneUniforms().GetBuffer(GraphBuilder);
 	}
 
-	void InitSceneExtensionsRenderers()
+	void InitSceneExtensionsRenderers(const FEngineShowFlags& EngineShowFlags)
 	{
-		SceneExtensionsRenderers.Begin(*this);
+		SceneExtensionsRenderers.Begin(*this, EngineShowFlags);
 	}
 	FSceneExtensionsRenderers& GetSceneExtensionsRenderers() { return SceneExtensionsRenderers; }
 	const FSceneExtensionsRenderers& GetSceneExtensionsRenderers() const { return SceneExtensionsRenderers; }

@@ -40,7 +40,7 @@ public:
 	
 	virtual void InitExtension(FScene& InScene) override { Scene = &InScene; }
 	virtual ISceneExtensionUpdater* CreateUpdater() override;
-	virtual ISceneExtensionRenderer* CreateRenderer() override;
+	virtual ISceneExtensionRenderer* CreateRenderer(const FEngineShowFlags& EngineShowFlags) override;
 
 	uint32 NumRegisteredPrimitives() const { return RegisteredPrimitives.Num(); }
 
