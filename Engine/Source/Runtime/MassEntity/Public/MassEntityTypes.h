@@ -7,7 +7,6 @@
 #include "StructUtils/StructArrayView.h"
 #include "Subsystems/Subsystem.h"
 #include "StructUtils/SharedStruct.h"
-#include "MassEntityTypes.generated.h"
 #ifdef WITH_AITESTSUITE
 #include "TestableEnsures.h"
 #else
@@ -18,6 +17,8 @@
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassExternalSubsystemTraits.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassEntityTypes.generated.h"
+
 
 MASSENTITY_API DECLARE_LOG_CATEGORY_EXTERN(LogMass, Warning, All);
 
