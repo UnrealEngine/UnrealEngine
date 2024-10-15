@@ -257,8 +257,7 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 			}
 			else
 			{
-				check(OldExternalDataLayerAsset);
-				OutFailureReason = FText::Format(LOCTEXT("CantRemoveEDLFromActorReferenceRestrictions", "Can't remove External Data Layer {0} from Actor {1}.\n{2}"), FText::FromString(OldExternalDataLayerAsset->GetName()), FText::FromString(InActor->GetName()), FText::FromString(JoinedReasons));
+				OutFailureReason = FText::Format(LOCTEXT("CantRemoveEDLFromActorReferenceRestrictions", "Can't remove External Data Layer {0} from Actor {1}.\n{2}"), FText::FromString(OldExternalDataLayerAsset ? OldExternalDataLayerAsset->GetName() : OldExternalDataLayerUIDFromPackage.ToString()), FText::FromString(InActor->GetName()), FText::FromString(JoinedReasons));
 			}
 			return false;
 		}
