@@ -98,6 +98,23 @@ GetLastSocketError()
 #endif
 }
 
+static void
+ReportSocketError(int32 ErrorCode)
+{
+#if UNSYNC_PLATFORM_WINDOWS
+	ErrorCode = WSAGetLastError();
+#endif
+
+	UNSYNC_ERROR(L"Socket error: %d", ErrorCode);
+}
+
+static void
+ReportSocketError(tls* TlsCtx)
+{
+	const char* ErrorString = tls_error(TlsCtx);
+	UNSYNC_ERROR(L"TLS error: %hs", ErrorString);
+}
+
 FSocketHandle
 SocketListenTcp(const char* Address, uint16 Port)
 {
@@ -233,12 +250,23 @@ int
 SocketSend(FSocketHandle Socket, const void* Data, size_t DataSize)
 {
 	if (DataSize == 0)
+	{
 		return 0;
+	}
 
 	UNSYNC_ASSERT(DataSize < INT_MAX);
 
 	int Result = send(Socket, reinterpret_cast<const char*>(Data), (int)DataSize, 0);
-	return Result;
+
+	if (Result < 0)
+	{
+		ReportSocketError(Result);
+		return 0;
+	}
+	else
+	{
+		return Result;
+	}
 }
 
 int
@@ -260,6 +288,10 @@ SocketRecvAll(FSocketHandle Socket, void* Data, size_t DataSize)
 		int	  Res = recv(Socket, BatchPtr, BatchSize, MSG_WAITALL);
 		if (Res <= 0)
 		{
+			if (Res < 0)
+			{
+				ReportSocketError(Res);
+			}
 			break;
 		}
 		ProcessedBytes += Res;
@@ -276,7 +308,15 @@ SocketRecvAny(FSocketHandle Socket, void* Data, size_t DataSize)
 
 	UNSYNC_ASSERT(DataSize < INT_MAX);
 
-	return recv(Socket, reinterpret_cast<char*>(Data), (int)DataSize, 0);
+	int Res = recv(Socket, reinterpret_cast<char*>(Data), (int)DataSize, 0);
+
+	if (Res < 0)
+	{
+		ReportSocketError(Res);
+		return 0;
+	}
+
+	return Res;
 }
 
 bool
@@ -432,11 +472,16 @@ FSocketTls::Send(const void* Data, size_t DataSize)
 	int ProcessedBytes = 0;
 	while (ProcessedBytes < DataSize)
 	{
-		int Res = CheckedNarrow(tls_write(TlsCtx, (const char*)Data + ProcessedBytes, DataSize - ProcessedBytes));
-		if (Res <= 0)
+		ssize_t ErrorCode = tls_write(TlsCtx, (const char*)Data + ProcessedBytes, DataSize - ProcessedBytes);
+		if (ErrorCode <= 0)
 		{
+			if (ErrorCode < 0)
+			{
+				ReportSocketError(TlsCtx);
+			}
 			break;
 		}
+		int Res = CheckedNarrow(ErrorCode);
 		ProcessedBytes += Res;
 	}
 
@@ -454,11 +499,16 @@ FSocketTls::RecvAll(void* Data, size_t DataSize)
 	int ProcessedBytes = 0;
 	while (ProcessedBytes < DataSize)
 	{
-		int Res = CheckedNarrow(tls_read(TlsCtx, (char*)Data + ProcessedBytes, DataSize - ProcessedBytes));
-		if (Res <= 0)
+		ssize_t ErrorCode = tls_read(TlsCtx, (char*)Data + ProcessedBytes, DataSize - ProcessedBytes);
+		if (ErrorCode <= 0)
 		{
+			if (ErrorCode < 0)
+			{
+				ReportSocketError(TlsCtx);
+			}
 			break;
 		}
+		int Res = CheckedNarrow(ErrorCode);
 		ProcessedBytes += Res;
 	}
 
@@ -476,11 +526,16 @@ FSocketTls::RecvAny(void* Data, size_t DataSize)
 	int ProcessedBytes = 0;
 	do
 	{
-		int Res = CheckedNarrow(tls_read(TlsCtx, (char*)Data + ProcessedBytes, DataSize - ProcessedBytes));
-		if (Res <= 0)
+		ssize_t ErrorCode = tls_read(TlsCtx, (char*)Data + ProcessedBytes, DataSize - ProcessedBytes);
+		if (ErrorCode <= 0)
 		{
+			if (ErrorCode < 0)
+			{
+				ReportSocketError(TlsCtx);
+			}
 			break;
 		}
+		int Res = CheckedNarrow(ErrorCode);
 		ProcessedBytes += Res;
 	} while (false);
 

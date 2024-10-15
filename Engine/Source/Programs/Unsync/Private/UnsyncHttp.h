@@ -66,7 +66,7 @@ struct FHttpResponse
 
 	bool Success() const { return Code >= 200 && Code < 300; }
 
-	std::string_view AsStringView() const { return std::string_view((const char*)Buffer.Data(), Buffer.Size()); }
+	std::string_view AsStringView() const { return unsync::AsStringView(Buffer); }
 
 	std::string_view FindHeader(const std::string_view Name) const;
 };

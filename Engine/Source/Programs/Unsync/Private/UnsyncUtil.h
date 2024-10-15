@@ -140,6 +140,8 @@ std::wstring ConvertUtf8ToWide(std::string_view StringUtf8);
 std::string	 ConvertWideToUtf8(std::wstring_view StringWide);
 void		 ConvertWideToUtf8(std::wstring_view StringWide, std::string& Result);
 
+std::string_view AsStringView(const FBuffer& Buffer);
+
 inline std::string
 ToString(const std::wstring_view WideStringView)
 {

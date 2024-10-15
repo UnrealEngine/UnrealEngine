@@ -308,4 +308,8 @@ struct FHordeUnsyncBlobErrorHeaderV1
 	uint32	 PayloadSize	  = 0;
 };
 
+// Block stream response is always terminated using a packet with this hash.
+// The packet payload may optionally contain a Json with diagnostics.
+inline const FHash128 TERMINATOR_BLOCK_HASH = FHash128{};
+
 }  // namespace unsync

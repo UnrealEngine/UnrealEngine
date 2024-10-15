@@ -815,4 +815,17 @@ SplitByAny(std::string_view String, const char* SeparatorCharacters)
 	return Result;
 }
 
+std::string_view
+AsStringView(const FBuffer& Buffer)
+{
+	if (Buffer.Empty())
+	{
+		return {};
+	}
+	else
+	{
+		return std::string_view(reinterpret_cast<const char*>(Buffer.Data()), Buffer.Size());
+	}
+}
+
 }  // namespace unsync
