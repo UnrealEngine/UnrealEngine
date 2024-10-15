@@ -4,13 +4,14 @@
 #include "Animation/AnimInertializationSyncScope.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimRootMotionProvider.h"
+#include "HAL/IConsoleManager.h"
 #include "PoseSearch/PoseSearchInteractionAsset.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
 #include "PoseSearch/PoseHistoryProvider.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 #include "PoseSearch/PoseSearchSchema.h"
-#include "HAL/IConsoleManager.h"
+#include "VisualLogger/VisualLogger.h"
 
 #if ENABLE_ANIM_DEBUG
 static bool GVarAnimNodeMotionMatchingInteractionDebug = false;
@@ -149,6 +150,19 @@ void FAnimNode_MotionMatchingInteraction::UpdateAssetPlayer(const FAnimationUpda
 
 			WarpRootMotionTransform = LerpedAlignedActorRootBoneTransform.GetRelativeTransform(RootBoneTrasform);
 			check(WarpRootMotionTransform.IsRotationNormalized());
+
+#if ENABLE_VISUAL_LOG
+			if (FVisualLogger::IsRecording())
+			{
+				static const TCHAR* LogName = TEXT("MotionMatchingInteraction");
+
+				UObject* LogOwner = Context.AnimInstanceProxy->GetAnimInstanceObject();
+
+				UE_VLOG_ARROW(LogOwner, LogName, Display, FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.GetLocation() + FullAlignedActorRootBoneTransform.GetRotation().GetForwardVector() * 100, FColor::Red, TEXT(""));
+				UE_VLOG_ARROW(LogOwner, LogName, Display, LerpedAlignedActorRootBoneTransform.GetLocation(), LerpedAlignedActorRootBoneTransform.GetLocation() + LerpedAlignedActorRootBoneTransform.GetRotation().GetForwardVector() * 100, FColor::Blue, TEXT(""));
+				UE_VLOG_ARROW(LogOwner, LogName, Display, RootBoneTrasform.GetLocation(), RootBoneTrasform.GetLocation() + RootBoneTrasform.GetRotation().GetForwardVector() * 100, FColor::Green, TEXT(""));
+			}
+#endif
 		}
 	}
 	else
@@ -209,6 +223,16 @@ void FAnimNode_MotionMatchingInteraction::Evaluate_AnyThread(FPoseContext& Outpu
 	{
 		if (bUseAnimRootMotionProvider)
 		{
+#if ENABLE_ANIM_DEBUG
+			if (GVarAnimNodeMotionMatchingInteractionDebug)
+			{
+				const FTransform ComponentTransform = Output.AnimInstanceProxy->GetComponentTransform();
+				Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(FullAlignedActorRootBoneTransform.GetLocation(), FullAlignedActorRootBoneTransform.Rotator(), 15.f, false, 0.f, 0.f, SDPG_Foreground);
+				Output.AnimInstanceProxy->AnimDrawDebugCoordinateSystem(ComponentTransform.GetLocation(), ComponentTransform.Rotator(), 5.f, false, 0.f, 0.f, SDPG_Foreground);
+			}
+
+#endif // ENABLE_ANIM_DEBUG
+		
 			if (const UE::Anim::IAnimRootMotionProvider* RootMotionProvider = UE::Anim::IAnimRootMotionProvider::Get())
 			{
 				RootMotionProvider->OverrideRootMotion(WarpRootMotionTransform, Output.CustomAttributes);

@@ -10,16 +10,16 @@
 #include "PoseSearch/PoseSearchDefines.h"
 #include "Kismet/KismetMathLibrary.h"
 
-void FPoseSearchTrajectoryData::UpdateData(
+bool FPoseSearchTrajectoryData::UpdateData(
 	float DeltaTime,
 	const FAnimInstanceProxy& AnimInstanceProxy,
 	FDerived& TrajectoryDataDerived,
 	FState& TrajectoryDataState) const
 {
-	UpdateData(DeltaTime, AnimInstanceProxy.GetAnimInstanceObject(), TrajectoryDataDerived, TrajectoryDataState);
+	return UpdateData(DeltaTime, AnimInstanceProxy.GetAnimInstanceObject(), TrajectoryDataDerived, TrajectoryDataState);
 }
 
-void FPoseSearchTrajectoryData::UpdateData(
+bool FPoseSearchTrajectoryData::UpdateData(
 	float DeltaTime,
 	const UObject* Context,
 	FDerived& TrajectoryDataDerived,
@@ -28,7 +28,7 @@ void FPoseSearchTrajectoryData::UpdateData(
 	// An AnimInstance might call this during an AnimBP recompile with 0 delta time.
 	if (DeltaTime <= 0.f)
 	{
-		return;
+		return false;
 	}
 
 	const ACharacter* Character = Cast<ACharacter>(Context);
@@ -38,61 +38,62 @@ void FPoseSearchTrajectoryData::UpdateData(
 		Character = Cast<ACharacter>(AnimInstance->GetOwningActor());
 		if (!Character)
 		{
-			return;
+			return false;
 		}
 	}
 
-	if (const UCharacterMovementComponent* MoveComp = Character->GetCharacterMovement())
+	const UCharacterMovementComponent* MoveComp = Character->GetCharacterMovement();
+	const USkeletalMeshComponent* MeshComp = Character->GetMesh();
+	if (!MoveComp || !MeshComp)
 	{
-		TrajectoryDataDerived.MaxSpeed = FMath::Max(MoveComp->GetMaxSpeed() * MoveComp->GetAnalogInputModifier(), MoveComp->GetMinAnalogSpeed());
-		TrajectoryDataDerived.BrakingDeceleration = FMath::Max(0.f, MoveComp->GetMaxBrakingDeceleration());
-		TrajectoryDataDerived.BrakingSubStepTime = MoveComp->BrakingSubStepTime;
-		TrajectoryDataDerived.bOrientRotationToMovement = MoveComp->bOrientRotationToMovement;
-
-		TrajectoryDataDerived.Velocity = MoveComp->Velocity;
-		TrajectoryDataDerived.Acceleration = MoveComp->GetCurrentAcceleration();
-		
-		TrajectoryDataDerived.bStepGroundPrediction = !MoveComp->IsFalling() && !MoveComp->IsFlying();
-
-		if (TrajectoryDataDerived.Acceleration.IsZero())
-		{
-			TrajectoryDataDerived.Friction = MoveComp->bUseSeparateBrakingFriction ? MoveComp->BrakingFriction : MoveComp->GroundFriction;
-			const float FrictionFactor = FMath::Max(0.f, MoveComp->BrakingFrictionFactor);
-			TrajectoryDataDerived.Friction = FMath::Max(0.f, TrajectoryDataDerived.Friction * FrictionFactor);
-		}
-		else
-		{
-			TrajectoryDataDerived.Friction = MoveComp->GroundFriction;
-		}
+		return false;
 	}
 
+	TrajectoryDataDerived.MaxSpeed = FMath::Max(MoveComp->GetMaxSpeed() * MoveComp->GetAnalogInputModifier(), MoveComp->GetMinAnalogSpeed());
+	TrajectoryDataDerived.BrakingDeceleration = FMath::Max(0.f, MoveComp->GetMaxBrakingDeceleration());
+	TrajectoryDataDerived.BrakingSubStepTime = MoveComp->BrakingSubStepTime;
+	TrajectoryDataDerived.bOrientRotationToMovement = MoveComp->bOrientRotationToMovement;
+
+	TrajectoryDataDerived.Velocity = MoveComp->Velocity;
+	TrajectoryDataDerived.Acceleration = MoveComp->GetCurrentAcceleration();
+		
+	TrajectoryDataDerived.bStepGroundPrediction = !MoveComp->IsFalling() && !MoveComp->IsFlying();
+
+	if (TrajectoryDataDerived.Acceleration.IsZero())
 	{
-		const float DesiredControllerYaw = Character->GetViewRotation().Yaw;
-		
-		const float DesiredYawDelta = DesiredControllerYaw - TrajectoryDataState.DesiredControllerYawLastUpdate;
-		TrajectoryDataState.DesiredControllerYawLastUpdate = DesiredControllerYaw;
-
-		TrajectoryDataDerived.ControllerYawRate = FRotator::NormalizeAxis(DesiredYawDelta) * (1.f / DeltaTime);
-		if (MaxControllerYawRate >= 0.f)
-		{
-			TrajectoryDataDerived.ControllerYawRate = FMath::Sign(TrajectoryDataDerived.ControllerYawRate) * FMath::Min(FMath::Abs(TrajectoryDataDerived.ControllerYawRate), MaxControllerYawRate);
-		}
+		TrajectoryDataDerived.Friction = MoveComp->bUseSeparateBrakingFriction ? MoveComp->BrakingFriction : MoveComp->GroundFriction;
+		const float FrictionFactor = FMath::Max(0.f, MoveComp->BrakingFrictionFactor);
+		TrajectoryDataDerived.Friction = FMath::Max(0.f, TrajectoryDataDerived.Friction * FrictionFactor);
 	}
-
-	if (const USkeletalMeshComponent* MeshComp = Character->GetMesh())
+	else
 	{
-		TrajectoryDataDerived.Position = MeshComp->GetComponentLocation();
-		TrajectoryDataDerived.MeshCompRelativeRotation = MeshComp->GetRelativeRotation().Quaternion();
-		
-		if (TrajectoryDataDerived.bOrientRotationToMovement)
-		{
-			TrajectoryDataDerived.Facing = MeshComp->GetComponentRotation().Quaternion();
-		}
-		else
-		{
-			TrajectoryDataDerived.Facing = FQuat::MakeFromRotator(FRotator(0,TrajectoryDataState.DesiredControllerYawLastUpdate,0)) * TrajectoryDataDerived.MeshCompRelativeRotation;
-		}
+		TrajectoryDataDerived.Friction = MoveComp->GroundFriction;
 	}
+
+	const float DesiredControllerYaw = Character->GetViewRotation().Yaw;
+		
+	const float DesiredYawDelta = DesiredControllerYaw - TrajectoryDataState.DesiredControllerYawLastUpdate;
+	TrajectoryDataState.DesiredControllerYawLastUpdate = DesiredControllerYaw;
+
+	TrajectoryDataDerived.ControllerYawRate = FRotator::NormalizeAxis(DesiredYawDelta) * (1.f / DeltaTime);
+	if (MaxControllerYawRate >= 0.f)
+	{
+		TrajectoryDataDerived.ControllerYawRate = FMath::Sign(TrajectoryDataDerived.ControllerYawRate) * FMath::Min(FMath::Abs(TrajectoryDataDerived.ControllerYawRate), MaxControllerYawRate);
+	}
+
+	TrajectoryDataDerived.Position = MeshComp->GetComponentLocation();
+	TrajectoryDataDerived.MeshCompRelativeRotation = MeshComp->GetRelativeRotation().Quaternion();
+		
+	if (TrajectoryDataDerived.bOrientRotationToMovement)
+	{
+		TrajectoryDataDerived.Facing = MeshComp->GetComponentRotation().Quaternion();
+	}
+	else
+	{
+		TrajectoryDataDerived.Facing = FQuat::MakeFromRotator(FRotator(0,TrajectoryDataState.DesiredControllerYawLastUpdate,0)) * TrajectoryDataDerived.MeshCompRelativeRotation;
+	}
+
+	return true;
 }
 
 FVector FPoseSearchTrajectoryData::StepCharacterMovementGroundPrediction(
