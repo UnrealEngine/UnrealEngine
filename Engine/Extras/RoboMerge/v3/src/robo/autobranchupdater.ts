@@ -242,7 +242,6 @@ export class AutoBranchUpdater implements Bot {
 		if (fstat.length == 0) {
 			await this.p4.add(workspace, cl, depotpath)
 		}
-		JSON.stringify(await this.p4.describe(cl))
 		await this.p4.submit(workspace, cl)
 	}
 
