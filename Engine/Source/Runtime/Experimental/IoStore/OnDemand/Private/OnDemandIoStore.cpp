@@ -123,7 +123,11 @@ static FString GetInstallCacheDirectory()
 
 	return FPaths::ProjectPersistentDownloadDir() / TEXT("IoStore") / DirName;
 }
-
+///////////////////////////////////////////////////////////////////////////////
+static bool HasInstallCacheDirectory()
+{
+	return FPaths::HasProjectPersistentDownloadDir();
+}
 ///////////////////////////////////////////////////////////////////////////////
 static void SplitHostUrl(const FStringView& Url, FStringView& OutHost, FStringView& OutRemainder)
 {
@@ -793,6 +797,12 @@ FIoStatus FOnDemandIoStore::InitializeOnDemandInstallCache()
 #endif
 	if (bUseInstallCache)
 	{
+		if (!Private::HasInstallCacheDirectory())
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Project does not have persistent storage configured"));
+			return FIoStatusBuilder(EIoErrorCode::InvalidParameter) << TEXT("Failed to initialize install cache");
+		}
+
 		FOnDemandInstallCacheConfig CacheConfig;
 
 		const int64 DiskQuota = []

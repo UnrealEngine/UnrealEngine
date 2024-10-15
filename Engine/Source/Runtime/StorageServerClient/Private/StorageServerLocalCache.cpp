@@ -58,21 +58,23 @@ FStorageServerLocalCache::FStorageServerLocalCache(FStorageServerConnection& InC
 	{
 		FCoreDelegates::OnInit.AddLambda([this]()
 		{
-			FString CacheDir = FPaths::ProjectPersistentDownloadDir();
+				if (FPaths::HasProjectPersistentDownloadDir())
+				{
+					FString CacheDir = FPaths::ProjectPersistentDownloadDir();
+					if (!CacheDir.IsEmpty())
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerIoDispatcherInitCache);
 
-			if (!CacheDir.IsEmpty())
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerIoDispatcherInitCache);
+						UE::IoStore::FIasCacheConfig Config;
+						Config.Name = TEXT("zencache");
+						Config.DropCache = FParse::Param(FCommandLine::Get(), TEXT("ZenDropLocalCache"));
+						Cache = UE::IoStore::MakeIasCache(*CacheDir, Config);
 
-				UE::IoStore::FIasCacheConfig Config;
-				Config.Name = TEXT("zencache");
-				Config.DropCache = FParse::Param(FCommandLine::Get(), TEXT("ZenDropLocalCache"));
-				Cache = UE::IoStore::MakeIasCache(*CacheDir, Config);
-
-				TRACE_IOSTORE_BACKEND_NAME(this, TEXT("StorageServerCache") );
+						TRACE_IOSTORE_BACKEND_NAME(this, TEXT("StorageServerCache") );
 				
-				FIoDispatcher::Get().Mount(AsShared(), 1); //must be higher priority than FStorageServerIoDispatcherBackend
-			}
+						FIoDispatcher::Get().Mount(AsShared(), 1); //must be higher priority than FStorageServerIoDispatcherBackend
+					}
+				}
 		});
 	}
 }
