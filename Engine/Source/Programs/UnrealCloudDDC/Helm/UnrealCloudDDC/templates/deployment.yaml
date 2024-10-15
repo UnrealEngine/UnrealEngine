@@ -93,10 +93,6 @@ spec:
           valueFrom:
             fieldRef:
               fieldPath: metadata.name
-        - name: Kubernetes__PodIp
-          valueFrom:
-            fieldRef:
-              fieldPath: metadata.podIP
         {{- if .Values.env }}
         {{- include "common.tplvalues.render" ( dict "value" .Values.env "context" $ ) | nindent 8 }}
         {{- end }}
