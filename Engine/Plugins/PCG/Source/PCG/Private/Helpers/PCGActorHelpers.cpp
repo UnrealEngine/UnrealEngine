@@ -154,7 +154,8 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 						if (IsValid(ISMC) &&
 							ISMC->GetOwner() == InTargetActor &&
 							ISMC->NumCustomDataFloats == InParams.NumCustomDataFloats &&
-							Resource->GetDescriptor() == Descriptor)
+							Resource->GetDescriptor() == Descriptor &&
+							ISMC->HasAnyFlags(RF_Transient) == InParams.bTransient)
 						{
 							MatchingResource = Resource;
 						}
@@ -195,7 +196,14 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 
 	ComponentName += StaticMesh->GetName();
 
-	const EObjectFlags ObjectFlags = (InSourceComponent->IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
+	EObjectFlags ObjectFlags = (InSourceComponent->IsInPreviewMode() ? RF_Transient | RF_NonPIEDuplicateTransient : RF_NoFlags);
+
+	// Used for debug data visualization
+	if (InParams.bTransient)
+	{
+		ObjectFlags |= RF_Transient;
+	}
+
 	UInstancedStaticMeshComponent* ISMC = NewObject<UInstancedStaticMeshComponent>(InTargetActor, Descriptor.ComponentClass, MakeUniqueObjectName(InTargetActor, Descriptor.ComponentClass, FName(ComponentName)), ObjectFlags);
 	Descriptor.InitComponent(ISMC);
 	ISMC->SetNumCustomDataFloats(InParams.NumCustomDataFloats);
@@ -208,7 +216,7 @@ UPCGManagedISMComponent* UPCGActorHelpers::GetOrCreateManagedISMC(AActor* InTarg
 	AddTagsToComponent(ISMC);
 
 	// Create managed resource on source component
-	UPCGManagedISMComponent* Resource = NewObject<UPCGManagedISMComponent>(InSourceComponent);
+	UPCGManagedISMComponent* Resource = NewObject<UPCGManagedISMComponent>(InSourceComponent, NAME_None, InParams.bTransient ? RF_Transient : RF_NoFlags);
 	Resource->SetComponent(ISMC);
 	Resource->SetDescriptor(Descriptor);
 	if (InTargetActor->GetRootComponent())

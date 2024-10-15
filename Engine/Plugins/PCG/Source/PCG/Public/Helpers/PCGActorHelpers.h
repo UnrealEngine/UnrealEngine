@@ -50,6 +50,7 @@ struct FPCGISMComponentBuilderParams
 	int32 NumCustomDataFloats = 0;
 	FPCGCrc SettingsCrc;
 	bool bAllowDescriptorChanges = true;
+	bool bTransient = false;
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	explicit FPCGISMComponentBuilderParams(const FPCGISMCBuilderParameters& Params)

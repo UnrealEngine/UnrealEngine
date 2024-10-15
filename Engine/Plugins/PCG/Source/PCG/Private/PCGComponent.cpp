@@ -1668,6 +1668,9 @@ void UPCGComponent::PostLoad()
 	Super::PostLoad();
 
 #if WITH_EDITOR
+	// Debug resources are transient and will generate null entries on save, clean them up here
+	GeneratedResources.Remove(nullptr);
+
 	// Force dirty to be false on load. We should never refresh on load.
 	bDirtyGenerated = false;
 

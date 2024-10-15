@@ -167,6 +167,7 @@ void IPCGSpatialDataVisualization::ExecuteDebugDisplay(FPCGContext* Context, con
 
 	FPCGISMComponentBuilderParams Params[2];
 	Params[0].SettingsCrc = SettingsInterface->GetSettings()->GetSettingsCrc();
+	Params[0].bTransient = true;
 	Params[0].NumCustomDataFloats = NumCustomData;
 	Params[0].Descriptor.StaticMesh = Mesh;
 	Params[0].Descriptor.OverrideMaterials = Materials;
