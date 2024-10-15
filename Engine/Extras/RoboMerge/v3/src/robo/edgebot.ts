@@ -352,6 +352,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			if (overriddenOwner.startsWith('@')) {
 				overriddenOwner = `@ ${overriddenOwner.substring(1)}`
 			}
+			else if (overriddenOwner.startsWith('<')) {
+				const subteamMatch = overriddenOwner.match(/<!subteam\^\w+\|([^>]+)>/)
+				if (subteamMatch) {
+					overriddenOwner = `@ ${subteamMatch[1]}`
+				}
+			}
 			description += `#ROBOMERGE-OWNER: ${overriddenOwner}\n`
 		}
 

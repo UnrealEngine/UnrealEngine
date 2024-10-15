@@ -71,7 +71,7 @@ export async function postMessageToChannel(message: string, channel: string, sty
 // make a Slack notifcation link for a user
 function atifyUser(user: string) {
 	// don't @ names of bots (currently making them tt style for Slack)
-	return isUserAKnownBot(user) ? `\`${user}\`` : user.startsWith('@') ? user : '@' + user
+	return isUserAKnownBot(user) ? `\`${user}\`` : user.startsWith('@') || user.startsWith('<') ? user : '@' + user
 }
 
 function generatePersistedSlackMessageKey(sourceCl: number, targetBranchArg: BranchArg, channel: string) {
@@ -513,7 +513,11 @@ export class BotNotifications implements BotEventHandler {
 
 		const userEmail = await blockage.ownerEmail
 		const slackUser = userEmail ? await this.slackMessages.getSlackUser(userEmail) : null
-		const channelPing = slackUser ? `<@${slackUser}>` : blockage.owner.startsWith('@') ? blockage.owner : `@${blockage.owner}`
+		const channelPing = slackUser 
+		                        ? `<@${slackUser}>` 
+		                        : blockage.owner.startsWith('@') || blockage.owner.startsWith('<')
+		                              ? blockage.owner 
+		                              : `@${blockage.owner}`
 
 		const isBotUser = isUserAKnownBot(blockage.owner)
 		const text =
