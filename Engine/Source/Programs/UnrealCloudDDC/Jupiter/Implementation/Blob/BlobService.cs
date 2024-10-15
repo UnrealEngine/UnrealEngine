@@ -666,7 +666,7 @@ public class BlobService : IBlobService
 		return request;
 	}
 
-	public async Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, CancellationToken cancellationToken = default)
+	public async Task<bool> ExistsAsync(NamespaceId ns, BlobId blob, List<string>? storageLayers = null, bool ignoreRemoteBlobs = false, CancellationToken cancellationToken = default)
 	{
 		bool exists = await ExistsInStoresAsync(ns, blob, storageLayers, cancellationToken);
 		if (exists)
@@ -680,7 +680,7 @@ public class BlobService : IBlobService
 			return await ExistsInStoresAsync(policy.FallbackNamespace.Value, blob, storageLayers, cancellationToken);
 		}
 
-		if (ShouldFetchBlobOnDemand(ns))
+		if (ShouldFetchBlobOnDemand(ns) && !ignoreRemoteBlobs)
 		{
 			return await ExistsInRemoteAsync(ns, blob, cancellationToken);
 		}

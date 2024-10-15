@@ -439,7 +439,8 @@ namespace Jupiter.Implementation
 				.SetAttribute("operation.name", "replicator.replicate_blob")
 				.SetAttribute("resource.name", $"{ns}.{blob}");
 
-			bool exists = await _blobService.ExistsAsync(ns, blob, storageLayers: null, cancellationToken);
+			// the point of the replicator is to transfer the blobs locally, thus we ignore if they exist in remote locations
+			bool exists = await _blobService.ExistsAsync(ns, blob, storageLayers: null, ignoreRemoteBlobs: true, cancellationToken: cancellationToken);
 			if (exists)
 			{
 				_logger.LogDebug("Not replicating blob {Blob} in {Namespace} as it already existed.", blob, ns);
