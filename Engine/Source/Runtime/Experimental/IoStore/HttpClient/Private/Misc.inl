@@ -537,7 +537,6 @@ FBuffer::FBuffer(char* InData, uint32 InMax)
 : Data(UPTRINT(InData))
 , Max(InMax)
 {
-	check(Used == 0);
 	Inline = 1;
 }
 
