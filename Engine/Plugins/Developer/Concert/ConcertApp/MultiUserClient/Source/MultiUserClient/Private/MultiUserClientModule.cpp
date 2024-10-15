@@ -636,7 +636,8 @@ public:
 		{
 			VisibilityColumnToggler = MakeUnique<UE::MultiUserClient::FGameVisibilityColumnToggler>(MultiUserClient.ToSharedRef());
 			DetailReplicationRowExtensionHandler = MakeUnique<UE::MultiUserClient::Replication::FDetailRowExtensionHandler>(
-				MultiUserClient.ToSharedRef(), ReplicationManager.ToSharedRef()
+				MultiUserClient.ToSharedRef(), ReplicationManager.ToSharedRef(),
+				UE::MultiUserClient::FGetConcertBrowserWidget::CreateRaw(this, &FMultiUserClientModule::GetOrOpenBrowserTabContent)
 				);
 		}
 #endif
@@ -1062,6 +1063,13 @@ private:
 		FGlobalTabmanager::Get()->TryInvokeTab(FTabId(ConcertBrowserTabName));
 	}
 
+	TSharedPtr<SConcertBrowser> GetOrOpenBrowserTabContent() const
+	{
+		// If the tab is already open, it's ok that its flashed. Some UI code is getting the content of the tab to show something in it.
+		FGlobalTabmanager::Get()->TryInvokeTab(FTabId(ConcertBrowserTabName));
+		return BrowserTab.Pin();
+	}
+	
 	/**
 	 * Creates a new Concert Browser front-end tab.
 	 *

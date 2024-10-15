@@ -4,11 +4,16 @@
 
 #include "IConcertSyncClient.h"
 #include "MultiUserReplicationStyle.h"
+#include "Replication/Client/ClientUtils.h"
+#include "Replication/Editor/View/IMultiReplicationStreamEditor.h"
+#include "Replication/Editor/View/IReplicationStreamEditor.h"
 #include "Replication/MultiUserReplicationManager.h"
 #include "Replication/PropertyChainUtils.h"
-#include "Replication/Client/ClientUtils.h"
 #include "Widgets/ActiveSession/Replication/Client/Multi/Columns/AssignProperty/AssignPropertyModel.h"
+#include "Widgets/ActiveSession/SActiveSessionRoot.h"
 
+#include "Algo/RemoveIf.h"
+#include "GameFramework/Actor.h"
 #include "PropertyEditorModule.h"
 #include "PropertyHandle.h"
 #include "PropertyPath.h"
@@ -117,11 +122,15 @@ namespace UE::MultiUserClient::Replication
 {
 	FDetailRowExtensionHandler::FDetailRowExtensionHandler(
 		const TSharedRef<IConcertSyncClient>& InClient,
-		const TSharedRef<FMultiUserReplicationManager>& InReplicationManager
+		const TSharedRef<FMultiUserReplicationManager>& InReplicationManager,
+		FGetConcertBrowserWidget InGetOrInvokeBrowserTabDelegate
 		)
 		: WeakClient(InClient)
 		, WeakReplicationManager(InReplicationManager)
+		, GetOrInvokeBrowserTabDelegate(MoveTemp(InGetOrInvokeBrowserTabDelegate))
 	{
+		check(GetOrInvokeBrowserTabDelegate.IsBound());
+		
 		FPropertyEditorModule& EditModule = FModuleManager::Get().GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		EditModule.GetGlobalRowExtensionDelegate().AddRaw(
 			this, &FDetailRowExtensionHandler::RegisterExtensionHandler
@@ -184,17 +193,17 @@ namespace UE::MultiUserClient::Replication
 
 		TArray<UObject*> OuterObjects;
 		PropertyHandle->GetOuterObjects(OuterObjects);
+		// Handle multi-edit: only assign to those objects that do not have the property owned by any client, yet.
+		OuterObjects.SetNum(
+			Algo::RemoveIf(OuterObjects, [this, &PathInfo](const UObject* Object){ return !IsPropertyNotYetAssigned(*Object, PathInfo.Path);})
+		);
 		
 		if (PropertyChain
-			&& ensure(!OuterObjects.IsEmpty())
+			&& !OuterObjects.IsEmpty()
 			&& ensure(ReplicationManager->GetConnectionState() == EMultiUserReplicationConnectionState::Connected))
 		{
-			// Handle multi-edit: only assign to those objects that do not have the property owned by any client, yet.
 			TArray<TSoftObjectPtr<>> ObjectsToAssignTo;
-			Algo::TransformIf(OuterObjects, ObjectsToAssignTo,
-				[this, &PathInfo](const UObject* Object) { return IsPropertyNotYetAssigned(*Object, PathInfo.Path); },
-				[](UObject* Object){ return Object; }
-				);
+			Algo::Transform(OuterObjects, ObjectsToAssignTo, [](UObject* Object){ return Object; });
 			
 			MultiStreamColumns::FAssignPropertyModel::AssignPropertyTo(
 				*ReplicationManager->GetUnifiedClientView(),
@@ -202,6 +211,9 @@ namespace UE::MultiUserClient::Replication
 				ObjectsToAssignTo,
 				*PropertyChain
 				);
+
+			// To make the user aware of what they've just done, show the UI if it's closed.
+			SelectObjectsInReplicationUI(OuterObjects);
 		}
 	}
 
@@ -214,6 +226,31 @@ namespace UE::MultiUserClient::Replication
 		const bool bIsInReplicationSession = ensure(ReplicationManager)
 			&& ReplicationManager->GetConnectionState() == EMultiUserReplicationConnectionState::Connected;
 		return bIsReplicatableProperty && bIsInReplicationSession;
+	}
+
+	void FDetailRowExtensionHandler::SelectObjectsInReplicationUI(TConstArrayView<UObject*> ObjectsToSelect) const
+	{
+		TArray<TSoftObjectPtr<>> ActorsToSelect;
+		Algo::Transform(ObjectsToSelect, ActorsToSelect, [](UObject* Object)
+		{
+			// IReplicationStreamViewer::SetSelectedObjects only allows selecting top-level objects, i.e. actors.
+			// Subobjects will be shown implicitly by the bottom panel,.
+			return Object->IsA<AActor>() ? Object : Object->GetTypedOuter<AActor>();
+		});
+		
+		const TSharedPtr<SConcertBrowser> Browser = GetOrInvokeBrowserTabDelegate.Execute();
+		if (!ensure(Browser))
+		{
+			return;
+		}
+		
+		const TSharedPtr<SActiveSessionRoot> SessionRoot = GetActiveSessionWidgetFromBrowser(*Browser);
+		const TSharedPtr<ConcertSharedSlate::IMultiReplicationStreamEditor> ReplicationEditor = GetReplicationStreamEditorWidgetFromBrowser(*Browser);
+		if (SessionRoot && ReplicationEditor)
+		{
+			SessionRoot->OpenTab(EMultiUserTab::Replication);
+			ReplicationEditor->GetEditorBase().SetSelectedObjects(ActorsToSelect);
+		}
 	}
 
 #define SET_REASON(X) if (OutReason){ *OutReason = X; }

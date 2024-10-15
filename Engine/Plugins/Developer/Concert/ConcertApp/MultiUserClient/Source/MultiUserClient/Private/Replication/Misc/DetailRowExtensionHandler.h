@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Widgets/WidgetGetters.h"
+
 #include "Containers/ContainersFwd.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
@@ -22,15 +24,21 @@ namespace UE::MultiUserClient::Replication
 	{
 	public:
 		
-		FDetailRowExtensionHandler(const TSharedRef<IConcertSyncClient>& InClient, const TSharedRef<FMultiUserReplicationManager>& InReplicationManager);
+		FDetailRowExtensionHandler(
+			const TSharedRef<IConcertSyncClient>& InClient,
+			const TSharedRef<FMultiUserReplicationManager>& InReplicationManager,
+			FGetConcertBrowserWidget InGetOrInvokeBrowserTabDelegate
+			);
 		~FDetailRowExtensionHandler();
 
 	private:
 
 		/** Used to look up client names. */
-		TWeakPtr<IConcertSyncClient> WeakClient;
+		const TWeakPtr<IConcertSyncClient> WeakClient;
 		/** Used to get the local client, to which properties will be assigned by default. */
-		TWeakPtr<FMultiUserReplicationManager> WeakReplicationManager;
+		const TWeakPtr<FMultiUserReplicationManager> WeakReplicationManager;
+		/** Gets the content of the Multi User browser tab invoking it if it is not open. */
+		const FGetConcertBrowserWidget GetOrInvokeBrowserTabDelegate;
 
 		/** Adds the assign button to valid property rows.  */
 		void RegisterExtensionHandler(
@@ -47,6 +55,9 @@ namespace UE::MultiUserClient::Replication
 		bool CanExecuteAssignPropertyClick(TSharedPtr<IPropertyHandle> PropertyHandle) const { return CanAssignProperty(PropertyHandle); }
 		/** @return Whether the client is in a MU session and the property can ever be replicated. */
 		bool IsAssignPropertyButtonVisible(TSharedPtr<IPropertyHandle> PropertyHandle) const;
+
+		/** Shows the replication UI if hidden and selects Objects. */
+		void SelectObjectsInReplicationUI(TConstArrayView<UObject*> ObjectsToSelect) const;
 
 		/** @return Whether PropertyHandle can be assigned to its outer objects. */
 		bool CanAssignPropertyWithReason(TSharedPtr<IPropertyHandle> PropertyHandle, FText* OutReason = nullptr) const;
