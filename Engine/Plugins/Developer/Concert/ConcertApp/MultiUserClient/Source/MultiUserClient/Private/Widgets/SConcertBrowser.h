@@ -11,6 +11,8 @@
 
 class IConcertClientSession;
 class IConcertSyncClient;
+class SConcertClientSessionBrowser;
+namespace UE::MultiUserClient { class SActiveSessionRoot; }
 namespace UE::MultiUserClient::Replication { class FMultiUserReplicationManager; }
 
 /**
@@ -32,7 +34,13 @@ public:
 	* @param InSyncClient The sync client.
 	* @param InReplicationManager Used to create replication UI when in an active session
 	*/
-	void Construct(const FArguments& InArgs, TSharedRef<IConcertSyncClient> InSyncClient, TSharedRef<UE::MultiUserClient::Replication::FMultiUserReplicationManager> InReplicationManager);
+	void Construct(const FArguments& InArgs,
+		TSharedRef<IConcertSyncClient> InSyncClient,
+		TSharedRef<UE::MultiUserClient::Replication::FMultiUserReplicationManager> InReplicationManager
+		);
+
+	const TWeakPtr<UE::MultiUserClient::SActiveSessionRoot>& GetActiveSessionWidget() const { return ActiveSessionWidget; }
+	const TWeakPtr<SConcertClientSessionBrowser>& GetSessionBrowser() const { return SessionBrowser; }
 
 private:
 
@@ -40,6 +48,11 @@ private:
 	TWeakPtr<IConcertSyncClient> WeakConcertSyncClient;
 	/** Interacts with the replication system on behalf of Multi-User. */
 	TWeakPtr<UE::MultiUserClient::Replication::FMultiUserReplicationManager> WeakReplicationManager;
+
+	/** Only valid when in session. */
+	TWeakPtr<UE::MultiUserClient::SActiveSessionRoot> ActiveSessionWidget;
+	/** Only valid when not in session. */
+	TWeakPtr<SConcertClientSessionBrowser> SessionBrowser;
 
 	/** Keeps the session browser searched text in memory to reapply it when a user leaves a session and goes back to the session browser. */
 	TSharedPtr<FText> SearchedText;

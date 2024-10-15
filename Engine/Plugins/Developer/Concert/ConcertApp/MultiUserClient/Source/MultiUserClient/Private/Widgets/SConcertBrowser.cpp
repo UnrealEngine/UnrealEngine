@@ -60,13 +60,16 @@ void SConcertBrowser::AttachChildWidget(EConcertConnectionStatus ConnectionStatu
 	if (const TSharedPtr<IConcertSyncClient> ConcertSyncClient = WeakConcertSyncClient.Pin()
 		; ensure(ConcertSyncClient))
 	{
+		ActiveSessionWidget.Reset();
+		SessionBrowser.Reset();
+		
 		if (ConnectionStatus == EConcertConnectionStatus::Connected)
 		{
 			if (const TSharedPtr<UE::MultiUserClient::Replication::FMultiUserReplicationManager> ReplicationManager = WeakReplicationManager.Pin()
 				; ensure(ReplicationManager))
 			{
 				ChildSlot.AttachWidget(
-					SNew(UE::MultiUserClient::SActiveSessionRoot,
+					SAssignNew(ActiveSessionWidget, UE::MultiUserClient::SActiveSessionRoot,
 						ConcertSyncClient,
 						ReplicationManager.ToSharedRef()
 						)
@@ -76,7 +79,7 @@ void SConcertBrowser::AttachChildWidget(EConcertConnectionStatus ConnectionStatu
 		else if (ConnectionStatus == EConcertConnectionStatus::Disconnected)
 		{
 			ChildSlot.AttachWidget(
-				SNew(SConcertClientSessionBrowser,
+				SAssignNew(SessionBrowser, SConcertClientSessionBrowser,
 					ConcertSyncClient->GetConcertClient(),
 					SearchedText
 					)

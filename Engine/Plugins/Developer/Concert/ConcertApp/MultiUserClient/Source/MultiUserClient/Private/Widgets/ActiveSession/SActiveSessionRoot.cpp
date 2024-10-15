@@ -57,14 +57,19 @@ namespace UE::MultiUserClient
 
 				+SWidgetSwitcher::Slot()
 				[
-					SNew(SActiveSessionOverviewTab, InConcertSyncClient)
+					SAssignNew(OverviewContent, SActiveSessionOverviewTab, InConcertSyncClient)
 				]
 				+SWidgetSwitcher::Slot()
 				[
-					SNew(Replication::SReplicationRootWidget, InReplicationManager, InConcertSyncClient.ToSharedRef())
+					SAssignNew(ReplicationContent, Replication::SReplicationRootWidget, InReplicationManager, InConcertSyncClient.ToSharedRef())
 				]
 			]
 		];
+	}
+
+	void SActiveSessionRoot::OpenTab(EMultiUserTab Tab)
+	{
+		TabSwitcher->SetActiveWidgetIndex(static_cast<int32>(Tab));
 	}
 
 	TSharedRef<SWidget> SActiveSessionRoot::CreateTabArea()

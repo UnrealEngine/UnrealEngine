@@ -15,7 +15,7 @@ namespace UE::MultiUserClient::Replication
 		
 		ChildSlot
 		[
-			SNew(SMultiClientView, InConcertClient, InMultiUserReplicationManager, *AllOnlineClientsModel, *AllOfflineClientsModel)
+			SAssignNew(ClientView, SMultiClientView, InConcertClient, InMultiUserReplicationManager, *AllOnlineClientsModel, *AllOfflineClientsModel)
 		];
 	}
 }

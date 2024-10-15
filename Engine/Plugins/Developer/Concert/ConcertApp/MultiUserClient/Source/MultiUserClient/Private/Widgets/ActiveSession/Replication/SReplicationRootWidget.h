@@ -11,6 +11,7 @@ class IConcertSyncClient;
 namespace UE::MultiUserClient::Replication
 {
 	class FMultiUserReplicationManager;
+	class SReplicationJoinedView;
 	
 	enum class EMultiUserReplicationConnectionState : uint8;
 
@@ -25,12 +26,17 @@ namespace UE::MultiUserClient::Replication
 
 		void Construct(const FArguments& InArgs, TSharedRef<FMultiUserReplicationManager> InReplicationManager, TSharedRef<IConcertSyncClient> InClient);
 
+		const TWeakPtr<SReplicationJoinedView>& GetConnectedView() const { return ConnectedView; }
+
 	private:
 
 		/** The client this widget was created for. */
 		TSharedPtr<IConcertSyncClient> Client;
 		/** Manages the business logic which we represent. */
 		TSharedPtr<FMultiUserReplicationManager> ReplicationManager;
+
+		/** Shown when the replication handshake has been completed. Invalid otherwise. */
+		TWeakPtr<SReplicationJoinedView> ConnectedView;
 		
 		/** Called when joining replication session state changes. */
 		void OnReplicationConnectionStateChanged(EMultiUserReplicationConnectionState);

@@ -1073,7 +1073,7 @@ private:
 		return SNew(SDockTab)
 			.TabRole(NomadTab)
 			[
-				SNew(SConcertBrowser, MultiUserClient.ToSharedRef(), ReplicationManager.ToSharedRef())
+				SAssignNew(BrowserTab, SConcertBrowser, MultiUserClient.ToSharedRef(), ReplicationManager.ToSharedRef())
 			];
 	}
 
@@ -1426,6 +1426,9 @@ private:
 	TSharedPtr<IConcertSyncClient> MultiUserClient;
 	/** Interacts with the replication system on behalf of Multi-User. */
 	TSharedPtr<UE::MultiUserClient::Replication::FMultiUserReplicationManager> ReplicationManager;
+
+	/** The content of the MU tab, if open. Invalid or stale if closed. */
+	TWeakPtr<SConcertBrowser> BrowserTab;
 
 #if WITH_EDITOR
 	/** Toggles the game visibility column in the Levels tab when joining & leaving sessions. */

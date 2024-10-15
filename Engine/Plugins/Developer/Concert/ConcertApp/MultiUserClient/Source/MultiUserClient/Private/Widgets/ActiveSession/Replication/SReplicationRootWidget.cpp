@@ -54,6 +54,8 @@ namespace UE::MultiUserClient::Replication
 
 	void SReplicationRootWidget::ShowWidget_Connecting()
 	{
+		ConnectedView.Reset();
+		
 		ChildSlot
 		[
 			SNew(SBox)
@@ -85,12 +87,14 @@ namespace UE::MultiUserClient::Replication
 	{
 		ChildSlot
 		[
-			SNew(SReplicationJoinedView, ReplicationManager.ToSharedRef(), Client.ToSharedRef())
+			SAssignNew(ConnectedView, SReplicationJoinedView, ReplicationManager.ToSharedRef(), Client.ToSharedRef())
 		];
 	}
 
 	void SReplicationRootWidget::ShowWidget_Disconnected()
 	{
+		ConnectedView.Reset();
+		
 		ChildSlot
 		[
 			SNew(SBox)

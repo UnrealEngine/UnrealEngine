@@ -48,6 +48,8 @@ namespace UE::MultiUserClient::Replication
 			);
 		virtual ~SMultiClientView() override;
 
+		const TSharedPtr<ConcertSharedSlate::IMultiReplicationStreamEditor>& GetStreamEditor() const { return StreamEditor; }
+
 	private:
 
 		TSharedPtr<IConcertClient> ConcertClient;

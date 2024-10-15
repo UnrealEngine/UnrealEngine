@@ -14,7 +14,7 @@ namespace UE::ConcertSharedSlate { class IReplicationStreamEditor; }
 namespace UE::MultiUserClient::Replication
 {
 	class FMultiUserReplicationManager;
-	class SReplicationClientView;
+	class SAllClientsView;
 
 	/** This widget is displayed by SReplicationRootWidget when the client has joined replication. */
 	class SReplicationJoinedView : public SCompoundWidget
@@ -31,11 +31,16 @@ namespace UE::MultiUserClient::Replication
 			const TSharedRef<IConcertSyncClient>& InClient
 			);
 
+		const TSharedPtr<SAllClientsView>& GetAllClientsView() const { return AllClientsView; }
+
 	private:
 
 		/** The local client this widget is created for. */
 		TSharedPtr<IConcertSyncClient> Client;
 		/** Acts as the model of this view */
 		TSharedPtr<FMultiUserReplicationManager> ReplicationManager;
+
+		/** Shows the content of all replication clients. */
+		TSharedPtr<SAllClientsView> AllClientsView;
 	};
 }

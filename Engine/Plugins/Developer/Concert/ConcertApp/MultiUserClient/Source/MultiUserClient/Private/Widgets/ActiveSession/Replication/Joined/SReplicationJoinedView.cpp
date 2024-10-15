@@ -16,7 +16,7 @@ namespace UE::MultiUserClient::Replication
 	{
 		ChildSlot
 		[
-			SNew(SAllClientsView, InClient->GetConcertClient(), *InReplicationManager)
+			SAssignNew(AllClientsView, SAllClientsView, InClient->GetConcertClient(), *InReplicationManager)
 		];
 	}
 }
