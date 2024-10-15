@@ -35,7 +35,7 @@ export class Vault {
     }
 
     get slackTokens() {
-        return this._vault['slack-tokens']
+        return this.valid ? this._vault['slack-tokens'] : null
     }
 
     get cookieKey() {

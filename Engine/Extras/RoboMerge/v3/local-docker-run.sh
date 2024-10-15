@@ -17,7 +17,6 @@ export ROBO_LOG_LEVEL=info
 export P4PORT=perforce:1666
 export P4PASSWD=
 export BOTS=robomergeQA1
-export ROBO_EXTERNAL_URL=http://localhost:8877
 
 set -x
 

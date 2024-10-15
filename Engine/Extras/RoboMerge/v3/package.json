@@ -16,6 +16,7 @@
     "@hpcc-js/graph": "^2.27.0",
     "@hpcc-js/wasm": "^0.3.14",
     "@sentry/node": "^5.7.1",
+    "@slack/bolt": "^3.22.0",
     "@types/ldapjs": "^1.0.3",
     "@types/marked": "^4.0.2",
     "@types/mustache": "^0.8.32",

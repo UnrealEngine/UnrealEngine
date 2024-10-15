@@ -175,11 +175,6 @@ const COMMAND_LINE_ARGS: {[param: string]: Arg<any>} = {
 		env: 'SENTRY_DSN',
 		dflt: 'https://f68a5bce117743a595d871f3ddac26bf@sentry.io/1432517' // Robomerge sentry project: https://sentry.io/organizations/to/issues/?project=1432517
 	},
-	slackDomain: {
-		match: /^-slackDomain=(.+)$/,
-		env: 'ROBO_SLACK_DOMAIN',
-		dflt: 'https://slack.com'
-	},
 	persistenceDir: {
 		match: /^-persistenceDir=(.+)$/,
 		env: 'ROBO_PERSISTENCE_DIR',

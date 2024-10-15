@@ -11,6 +11,7 @@ import { roboAnalytics } from './roboanalytics';
 import { Status } from './status';
 import { getPreview } from './preview'
 import * as p4util from '../common/p4util';
+import { DummySlackApp } from '../common/dummyslackserver';
 
 // Reminder that RoboMerge variable is null in this file! ${RoboMerge}
 
@@ -31,6 +32,7 @@ const RobomergeMethodStrings = ['initialSubmit','merge_with_conflict','automerge
 type RobomergeMethods = typeof RobomergeMethodStrings[number];
 type MergeMethod = RobomergeMethods|'populate'|'manual_merge'
 
+// this must be kept in sync with framework.ts
 export type OperationReturnType = {
 	statusCode: number
 	message: string // Goal: to provide meaningful error messaging to the end user
@@ -69,6 +71,7 @@ export class IPC {
 			case 'crashAPI': throw new Error(`API Crash requested by ${msg.args![0]}`)
 			case 'forceBranchmapUpdate': return this.forceBranchmapUpdate(msg.args![0] as string)
 			case 'preview': return this.preview(msg.args![0] as string, msg.args![1] as (string|undefined))
+			case 'dummySlackChannelMessages': return this.dummySlackChannelMessages(msg.args![0] as string)
 
 			case 'doNodeOp': return this.doOperation(
 				msg.args![0] as string,
@@ -431,6 +434,10 @@ export class IPC {
 		finally {
 			roboAnalytics!.updateActivityCounters(success ? {traces: 1} : {failedTraces: 1})
 		}
+	}
+
+	private dummySlackChannelMessages(channel: string): OperationReturnType {
+		return { ...OPERATION_SUCCESS, data: DummySlackApp.channelMessages(channel) }
 	}
 
 	private dumpGraph(tagsObj: any): OperationReturnType {

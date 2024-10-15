@@ -242,6 +242,13 @@ class RoboWebApp implements AppInterface {
 		return this.sendMessage('trackChange', [queryObj, tagsObj])
 	}
 
+	@Handler('GET', '/dummyslack/*')
+	channelMessages(channel: string) {
+		if (!ENVIRONMENT.devMode) {
+			return {statusCode: 403 /* Forbidden */, message: 'DevMode only feature'}
+		}
+		return this.sendMessage('dummySlackChannelMessages', [channel])
+	}
 
 	@Handler('GET', '/preview/*', {filetype: 'text/html'}) 
 	previewNoBot(clStr: string) {

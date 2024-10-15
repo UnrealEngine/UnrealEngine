@@ -13,6 +13,15 @@ class DummyThread {
 	messages: string[] // the first message is the original post, the rest are replies
 }
 
+// This must be kept in sync with ipc.ts
+type OperationReturnType = {
+	statusCode: number
+	message: string // Goal: to provide meaningful error messaging to the end user
+
+	// Open Ended return
+	data?: any
+}
+
 const getJson = bent('json')
 
 const colors = require('colors')
@@ -23,7 +32,6 @@ colors.setTheme(require('colors/themes/generic-logging.js'))
 export const WORKSPACES_ROOT = process.env.WORKSPACES_ROOT || '/rm_tests/'
 const ROBOMERGE_DOMAIN_NAME = process.env.ROBOMERGE_DOMAIN || 'robomerge_functtest'
 export const ROBOMERGE_DOMAIN = `http://${ROBOMERGE_DOMAIN_NAME}:8877`
-export const DUMMY_SLACK_DOMAIN = `http://${ROBOMERGE_DOMAIN_NAME}:8811`
 
 // export const BOT_NAME = 'FUNCTIONALTEST'
 export const OPERATION_URL_TEMPLATE = ROBOMERGE_DOMAIN + `/api/op/bot/<bot>/node/<node>/op/<op>`
@@ -737,11 +745,11 @@ export abstract class FunctionalTest {
 
 	wasMessagePostedToSlack(channel: string, cl: number, target: string) {
 		const targetName = this.fullBranchName(target).toUpperCase()
-		return getJson(DUMMY_SLACK_DOMAIN + '/posted/' + channel)
-			.then((perTargetThreads: [string, DummyThread[]][]) => {
-				for (const [target, dummyThreads] of perTargetThreads) {
+		return getJson(ROBOMERGE_DOMAIN + '/dummyslack/' + channel)
+			.then((perTargetThreads: OperationReturnType ) => {
+				for (const [target, dummyThreads] of perTargetThreads.data) {
 					if (target === targetName) {
-						return dummyThreads.filter(dt => dt.CL == cl).length == 1
+						return dummyThreads.filter((dt: DummyThread) => dt.CL == cl).length == 1
 					}
 				}
 				return false
