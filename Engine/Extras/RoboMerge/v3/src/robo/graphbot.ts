@@ -64,7 +64,7 @@ export class GraphBot implements BotEventHandler {
 		const fileText = require('fs').readFileSync(branchSettingsPath, 'utf8')
 
 		const validationErrors: string[] = []
-		const result = await BranchDefs.parseAndValidate(graphBot.p4, validationErrors, fileText)
+		const result = await BranchDefs.parseAndValidate(graphBot.botLogger,validationErrors, fileText)
 		if (!result.branchGraphDef) {
 			throw new Error(validationErrors.length === 0 ? 'Failed to parse' : validationErrors.join('\n'))
 		}

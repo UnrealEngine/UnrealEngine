@@ -5,6 +5,7 @@ import * as path from 'path';
 import { postToRobomergeAlerts } from '../robo/notifications';
 import { roboAnalytics } from '../robo/roboanalytics';
 import { ContextualLogger, NpmLogLevel } from './logger';
+import { Vault } from '../robo/vault'
 import { VersionReader } from './version';
 
 type Type = 'string' | 'integer' | 'boolean'
@@ -317,6 +318,7 @@ export interface ConflictedResolveNFile {
 
 interface ServerConfig {
 	username: string
+	serverAddress?: string
 	serverVersion: number
 	multiServerEnvironment: boolean
 }
@@ -453,7 +455,7 @@ const MIN_SERVER_VERSION: number = 2020.1
  * This method must succeed before PerforceContext can be used. Otherwise retrieving the Perforce context through
  * getServerContext() will error.
  */
-export async function initializePerforce(logger: ContextualLogger) {
+export async function initializePerforce(logger: ContextualLogger, vault: Vault) {
 	setInterval(() => {
 		const now = Date.now()
 		for (const command of runningPerforceCommands) {
@@ -464,8 +466,16 @@ export async function initializePerforce(logger: ContextualLogger) {
 		}
 	}, 5*60*1000)
 
-	logger.info("Robomerge running in single server mode")
-	await PerforceContext.initServer(logger, "default")
+	const servers = vault.valid && vault.perforceServers
+
+	if (servers) {
+		await Promise.all(Array.from(servers).map(([server, serverDetails]) => PerforceContext.initServer(logger, server, serverDetails)))
+	}
+	else {
+		logger.info("Robomerge running in single server mode")
+		await PerforceContext.initServer(logger, "default")
+	}
+
 }
 
 /**
@@ -484,7 +494,12 @@ export class PerforceContext {
 		
 		const serverAddress = serverDetails && serverDetails.port
 
-		const output = await PerforceContext.execAndParse(logger, null, ["login", "-s"], { serverAddress });
+		let loginArgs = ["login", "-s"]
+		if (serverDetails && serverDetails.user) {
+			loginArgs = ["-u", serverDetails.user, ...loginArgs]
+		}
+
+		const output = await PerforceContext.execAndParse(logger, null, loginArgs, { serverAddress });
 		let resp = output[0];
 	
 		if (resp && resp.User) {
@@ -502,6 +517,7 @@ export class PerforceContext {
 
 			let serverConfig: ServerConfig = {
 				username: resp.User,
+				serverAddress,
 				serverVersion,
 				multiServerEnvironment: serversOutput.length > 1
 			}
@@ -528,8 +544,16 @@ export class PerforceContext {
 		return new PerforceContext(logger, server)
 	}
 
+	static getServerConfig(serverID?: string) {
+		return this.servers.get(serverID || 'default')
+	}
+
 	get username() {
 		return this._serverConfig.username
+	}
+
+	get serverAddress() {
+		return this._serverConfig.serverAddress
 	}
 
 	get serverVersion() {
@@ -666,7 +690,7 @@ export class PerforceContext {
 
 	async stream(streamName: string) {
 		try {
-			const stream = (await this.execAndParse(null, ['streams', streamName], {quiet: false}))[0]
+			const stream = (await this.execAndParse(null, ['streams', streamName]))[0]
 			const streamSpec: StreamSpec = {
 				stream: stream.Stream as string,
 				name: stream.Name as string,
@@ -796,14 +820,9 @@ export class PerforceContext {
 
 	// sync the depot path specified
 	async sync(roboWorkspace: RoboWorkspace, depotPath: string, params?: SyncParams) {
-		let args = params && params.edgeServerAddress ? ['-p', params.edgeServerAddress] : []
-		args.push('sync')
-		if (params && params.opts) {
-			args = [...args, ...params.opts]
-		}
-		args.push(depotPath)
+		const args = ['sync', ...(params && params.opts || []), depotPath]
 		try {
-			return await this.execAndParse(roboWorkspace, args)
+			return await this.execAndParse(roboWorkspace, args, {serverAddress: params && params.edgeServerAddress})
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
@@ -821,7 +840,7 @@ export class PerforceContext {
 		return null
 	}
 
-	async newWorkspace(workspaceName: string, params: any, edgeServer?: EdgeServer) {
+	newWorkspace(workspaceName: string, params: any, edgeServer?: EdgeServer) {
 		params.Client = workspaceName
 		if (!('Root' in params)) {
 			params.Root = 'd:/ROBO/' + workspaceName // default windows path
@@ -941,6 +960,82 @@ export class PerforceContext {
 				throw err;			
 			}
 		}
+	}
+
+	async transfer(targetP4: PerforceContext, roboWorkspace: RoboWorkspace, source: IntegrationSource, dest_changelist: number, target: IntegrationTarget)
+	: Promise<string[]> {
+
+		const desc = await this.describe(source.changelist)
+
+		let failures: string[] = []
+
+		const sourceStreamLength = source.stream!.length
+
+		await Promise.all(desc.entries.map(entry => {
+			const targetDepotFile = target.stream! + entry.depotFile.substring(sourceStreamLength)
+			switch(entry.action) {
+				case 'add':
+				case 'branch': {
+					// Validate file doesn't exist
+					return targetP4.fstat(roboWorkspace, targetDepotFile)
+					.then(fstat => {
+						if (fstat.length == 0 || fstat[0].headAction.includes('delete')) {
+							return targetP4.where(roboWorkspace, targetDepotFile)
+							.then(where => { return this.print(`${entry.depotFile}@${source.changelist}`, where[0].path) })
+							.then(() => { return targetP4.add(roboWorkspace, dest_changelist, targetDepotFile, entry.type) })
+						}
+						else {
+							failures.push(`File ${targetDepotFile} already exists when being added in CL# ${source.changelist}`)
+							return
+						}
+					})
+				}
+				case 'edit':
+				case 'integrate': {
+					// Validate file exists
+					return targetP4.fstat(roboWorkspace, targetDepotFile)
+					.then(fstat => {
+						if (fstat.length > 0 && !fstat[0].headAction.includes('delete')) {
+							return targetP4.sync(roboWorkspace, targetDepotFile, {opts: ['-k']})
+							.then(() => { return targetP4.edit(roboWorkspace, dest_changelist, targetDepotFile, ['-k', '-t', entry.type]) })
+							.then(() => { return this.print(`${entry.depotFile}@${source.changelist}`, fstat[0].clientFile) })	
+						}
+						else {
+							failures.push(`File ${targetDepotFile} does not exist when being edited in CL# ${source.changelist}`)
+							return
+						}
+					})
+				}
+				case 'delete': {
+					return targetP4.delete(roboWorkspace, dest_changelist, targetDepotFile)
+				}
+				case 'move/delete': {
+					return this.integrated(null, entry.depotFile, {intoOnly: true, startCL: source.changelist})
+					.then(integrated => {
+						const integ = integrated.find(integ => parseInt(integ.change) == source.changelist)
+						if (integ) {
+							const targetMoveAddDepotFile = target.stream! + integ.fromFile.substring(sourceStreamLength)
+							return targetP4.sync(roboWorkspace, targetDepotFile)
+							.then(() => { return targetP4.edit(roboWorkspace, dest_changelist, targetDepotFile) })
+							.then(() => { return targetP4.move(roboWorkspace, dest_changelist, targetDepotFile, targetMoveAddDepotFile, ['-f']) })
+							.then(move => {	return this.print(`${integ.fromFile}@${source.changelist}`, move[0].path) })
+						}
+						else {
+							failures.push(`Unable to look up integrated record for ${entry.depotFile} in CL# ${source.changelist}`)
+							return
+						}
+					})
+				}
+				case 'move/add': return // move/add is handled from the move/delete portion of the pair
+
+				default: {
+					failures.push(`Unhandled transfer action ${entry.action} for ${entry.depotFile} in CL# ${source.changelist}`)
+					return
+				}
+			}
+		}))
+
+		return failures
 	}
 
 	// integrate a CL from source to destination, resolve, and place the results in a new CL
@@ -1332,6 +1427,13 @@ export class PerforceContext {
 		}
 	}
 
+	revertAndDelete(roboWorkspace: string, cl: number, edgeServerAddress?: string) {
+		return this.revert(roboWorkspace, cl, [], edgeServerAddress)
+		.then(() => {
+			return this.deleteCl(roboWorkspace, cl, edgeServerAddress);	
+		})
+	}
+
 	// list files in changelist that need to be resolved
 	async listFilesToResolve(roboWorkspace: RoboWorkspace, changelist: number) {
 		try {
@@ -1346,7 +1448,7 @@ export class PerforceContext {
 	}
 
 	async move(roboWorkspace: RoboWorkspace, cl: number, src: string, target: string, opts?: string[]) {
-		return this._execP4(roboWorkspace, ['move', ...(opts || []), '-c', cl.toString(), src, target]);
+		return this.execAndParse(roboWorkspace, ['move', ...(opts || []), '-c', cl.toString(), src, target]);
 	}
 
 	/**
@@ -1434,6 +1536,17 @@ export class PerforceContext {
 			'add', 
 			'-c', cl.toString(), 
 			...(filetype ? ['-t', filetype] : []),
+			filePath
+		]
+		return this._execP4(roboWorkspace, args);
+	}
+
+	/** Mark a file for delete into a specific changelist ** ASYNC ** */
+	delete(roboWorkspace: RoboWorkspace, cl: number, filePath: string) {
+		const args = [
+			'delete', 
+			'-c', cl.toString(),
+			'-v',
 			filePath
 		]
 		return this._execP4(roboWorkspace, args);
@@ -1596,8 +1709,13 @@ export class PerforceContext {
 		}
 	}
 
-	print(path: string) {
-		return this._execP4(null, ['print', '-q', path], { noCwd: true, quiet: true })
+	print(path: string, outputPath?: string) {
+		let args = ['print', '-q']
+		if (outputPath) {
+			args.push('-o', outputPath)
+		}
+		args.push(path)
+		return this._execP4(null, args, { noCwd: true, quiet: false })
 	}
 
 	private _sanitizeDescription(description: string) {
@@ -1786,6 +1904,8 @@ export class PerforceContext {
 	}
 
 	private _execP4(roboWorkspace: RoboWorkspace, args: string[], optsIn?: ExecOpts) {
+		optsIn = optsIn || {}
+		optsIn.serverAddress = optsIn.serverAddress || this._serverConfig.serverAddress
 		return PerforceContext._execP4(this.logger, roboWorkspace, ['-u', this.username, ...args], optsIn)
 	}
 
@@ -1799,6 +1919,8 @@ export class PerforceContext {
 	}
 
 	private async _execP4Ztag(roboWorkspace: RoboWorkspace, args: string[], opts?: ExecZtagOpts) {
+		opts = opts || {}
+		opts.serverAddress = opts.serverAddress || this._serverConfig.serverAddress
 		return PerforceContext._execP4Ztag(this.logger, roboWorkspace, ['-u', this.username, ...args], opts)
 	}
 
@@ -1872,6 +1994,8 @@ export class PerforceContext {
 	}
 
 	async execAndParse(roboWorkspace: RoboWorkspace, args: string[], execOptions?: ExecOpts, parseOptions?: ParseOptions) {
+		execOptions = execOptions || {}
+		execOptions.serverAddress = execOptions.serverAddress || this._serverConfig.serverAddress
 		return PerforceContext.execAndParse(this.logger, roboWorkspace, ['-u', this.username, ...args], execOptions, parseOptions)
 	}
 
@@ -1952,7 +2076,9 @@ export class PerforceContext {
 	}
 
 	async execAndParseArray(roboWorkspace: RoboWorkspace, args: string[], execOptions?: ExecOpts, headerOptions?: ParseOptions, arrayEntryOptions?: ParseOptions) {
-		return PerforceContext.execAndParseArray(this.logger, roboWorkspace, args, execOptions, headerOptions, arrayEntryOptions)
+		execOptions = execOptions || {}
+		execOptions.serverAddress = execOptions.serverAddress || this._serverConfig.serverAddress
+		return PerforceContext.execAndParseArray(this.logger, roboWorkspace, ['-u', this.username, ...args], execOptions, headerOptions, arrayEntryOptions)
 	}
 }
 

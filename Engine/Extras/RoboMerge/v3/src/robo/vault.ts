@@ -35,14 +35,19 @@ export class Vault {
     }
 
     get slackTokens() {
-        return this.valid ? this._vault['slack-tokens'] : null
+        return this._vault && this._vault['slack-tokens']
     }
 
     get cookieKey() {
-        return this._vault['cookie-key']
+        return this._vault && this._vault['cookie-key']
     }
 
     get ldapPassword() {
-        return this._vault['ldap-password']
+        return this._vault && this._vault['ldap-password']
+    }
+    
+    get perforceServers() { 
+        const servers = this._vault && this._vault['servers']
+        return servers ? new Map(Object.entries(servers)) : null
     }
 }

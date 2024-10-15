@@ -18,6 +18,7 @@ type QueuedChange = Partial<ReconsiderArgs> & {
 
 export type FailureKind =
 	'Integration error' |
+	'Transfer error' |
 	'Exclusive check-out' |
 	'Merge conflict' |
 	'Commit failure' |

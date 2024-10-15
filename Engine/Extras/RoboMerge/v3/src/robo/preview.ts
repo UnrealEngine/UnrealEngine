@@ -5,7 +5,6 @@ import { PerforceContext } from '../common/perforce';
 import { Status } from './status';
 
 const logger = new ContextualLogger('preview')
-let p4: PerforceContext | null = null
 
 // let branchSpecsRootPath = ''
 export function init(_root: string) {
@@ -13,10 +12,8 @@ export function init(_root: string) {
 }
 
 export async function getPreview(cl: number, singleBot?: string) {
-	// @todo print content from shelf
-	if (!p4) {
-		p4 = PerforceContext.getServerContext(logger)
-	}
+
+	let p4 = PerforceContext.getServerContext(logger)
 
 	const status = new Status(new Date(), 'preview', logger)
 
@@ -38,7 +35,7 @@ export async function getPreview(cl: number, singleBot?: string) {
 		const fileText = await p4.print(`${path}@=${cl}`)
 
 		let validationErrors: string[] = []
-		const result = await BranchDefs.parseAndValidate(p4, validationErrors, fileText, true)
+		const result = await BranchDefs.parseAndValidate(logger, validationErrors, fileText, true)
 
 		const errorPrefix = `\n\t${bot} validation failed: `
 		if (!result.branchGraphDef) {

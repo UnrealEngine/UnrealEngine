@@ -549,7 +549,7 @@ async function _initGraphBots(logger: ContextualLogger) {
 async function main(logger: ContextualLogger) {
 	while (true) {
 		try {
-			await initializePerforce(logger);
+			await initializePerforce(logger, vault);
 			break;
 		}
 		catch (err) {

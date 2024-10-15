@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { PerforceContext } from '../common/perforce'
+import { ContextualLogger } from '../common/logger';
 
 const jsonlint: any = require('jsonlint')
 
@@ -114,6 +115,7 @@ const nodeOptionFieldsPrototype = {
 	blockAssetFlow: [''],
 	disallowDeadend: false,
 
+	streamServer: undefined as string | undefined,
 	streamDepot: '',
 	streamName: '',
 	streamSubpath: '',
@@ -263,7 +265,7 @@ export class BranchDefs {
 		}
 	}
 
-	static async parseAndValidate(p4: PerforceContext, outErrors: string[], branchSpecsText: string, isPreviewing?: boolean): Promise<ParseResult> {
+	static async parseAndValidate(logger: ContextualLogger, outErrors: string[], branchSpecsText: string, isPreviewing?: boolean): Promise<ParseResult> {
 		const defaultConfigForWholeBot: BotConfig = {
 			defaultStreamDepot: null,
 			defaultIntegrationMethod: null,
@@ -378,7 +380,7 @@ export class BranchDefs {
 				def.streamSubpath
 			)
 
-			if (!isPreviewing && streamResult.stream && !await p4.stream(streamResult.stream)) {
+			if (!isPreviewing && streamResult.stream && !await PerforceContext.getServerContext(logger, def.streamServer).stream(streamResult.stream)) {
 				outErrors.push(`Stream ${streamResult.stream} not found`)
 			}
 		}

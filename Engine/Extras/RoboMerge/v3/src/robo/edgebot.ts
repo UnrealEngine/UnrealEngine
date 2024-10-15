@@ -115,7 +115,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		this.graphBotName = sourceNode.graphBotName
 		this.edgeBotLogger = new ContextualLogger(this.fullNameForLogging)
 
-		this.p4 = PerforceContext.getServerContext(this.edgeBotLogger)
+		this.p4 = PerforceContext.getServerContext(this.edgeBotLogger, sourceNode.branch.config.streamServer)
 		this.eventTriggers.onChangeParsed((info: ChangeInfo) => this.onGlobalChange(info))
 		this.gate = new Gate(
 			{ from: this.sourceBranch
@@ -298,7 +298,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 
 		this.edgeBotLogger.info(`${logMessage}. Reverting ${pending.newCl}.`)
-		await this.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl)
+		await this.p4.revertAndDelete(coercePerforceWorkspace(pending.change.targetWorkspace)!.name, pending.newCl)
 
 		let pauseDurationSeconds = FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS
 		// if we have a target, make sure pause duration is at least 2x duration of failed integration
@@ -443,8 +443,13 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		target.description = description + additionalDescription
 
-		// do the integration
-		return this.integrate(info, target)
+		if (target.branch.config.streamServer != this.sourceBranch.config.streamServer) {
+			return this.transfer(info, target)
+		}
+		else {
+			// do the integration
+			return this.integrate(info, target)
+		}
 	}
 
 	public resetIntegrationTimestamp() {
@@ -460,8 +465,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		this.sourceNode.queueEdgeUnblock(this.targetBranch.upperName)
 	}
 
-	public async getWorkspace(edgeServer?: EdgeServer) {
+	public async getWorkspace(edgeServer?: EdgeServer, p4? : PerforceContext) {
 
+		p4 = p4 || this.p4
 		const edgeServerAddress: string | undefined = edgeServer && edgeServer.address
 
 		// name the workspace
@@ -476,7 +482,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				workspaceName += fromName
 			}
 		}
-		const p4username = this.p4.username
+		const p4username = p4.username
 		if (p4username !== 'robomerge') {
 			workspaceName = [p4username!.toUpperCase(), process.platform.toUpperCase(), workspaceName].join('_')
 		}
@@ -493,12 +499,12 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		}
 
 		// do we already have a workspace?
-		const existingWorkspaceInfo = await this.p4.find_workspace_by_name(workspaceName, {edgeServerAddress, includeUnloaded: true})
+		const existingWorkspaceInfo = await p4.find_workspace_by_name(workspaceName, {edgeServerAddress, includeUnloaded: true})
 		if (existingWorkspaceInfo.length > 0) {
 			if (existingWorkspaceInfo[0].IsUnloaded) {
-				await this.p4.reloadWorkspace(workspaceName, edgeServerAddress)
+				await p4.reloadWorkspace(workspaceName, edgeServerAddress)
 			}
-			await p4util.cleanWorkspace(this.logger, this.p4, {name: workspaceName, directory: path}, this.targetBranch.rootPath, edgeServerAddress)
+			await p4util.cleanWorkspace(this.logger, p4, {name: workspaceName, directory: path}, this.targetBranch.rootPath, edgeServerAddress)
 		}
 		else {
 			const params: any = {};
@@ -511,7 +517,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				];
 			}
 
-			await this.p4.newGraphBotWorkspace(workspaceName, params, edgeServer);
+			await p4.newGraphBotWorkspace(workspaceName, params, edgeServer);
 
 			// if we're on linux, remove the directory whenever we create the workspace for the first time
 			if (process.platform === "linux") {
@@ -522,7 +528,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				require('child_process').execSync(`rm -rf ${dir}/*`);
 			}
 			else {
-				await this.p4.clean(workspaceName);
+				await p4.clean(workspaceName);
 			}
 		}
 		
@@ -607,7 +613,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 
 		// Revert attempt
 		if (pending.newCl > 0) {
-			await this.revertAndDelete(info.targetWorkspace, pending.newCl, edgeServerAddress)
+			await this.p4.revertAndDelete(info.targetWorkspace, pending.newCl, edgeServerAddress)
 			pending.newCl = -1
 		}
 		
@@ -621,22 +627,91 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		if (await this.sourceNode.handleMergeFailure(failure, pending)) {
 			this.gate.onBlockage()
 		}
-		return new EdgeIntegrationDetails('error', errors.join('\n'))
+		return new EdgeIntegrationDetails('error', description)
 	}
 
-	private async revertAndDelete(roboWorkspace: string, cl: number, edgeServerAddress?: string) {
-		this._log_action(`Reverting CL ${cl}`);
-		await this.p4.revert(roboWorkspace, cl, [], edgeServerAddress);
+	private async transfer(info: ChangeInfo, target: MergeAction) : Promise<EdgeIntegrationDetails> {
+		const to_integrate = info.cl
+		this._log_action(`Integrating CL ${to_integrate} to ${this.targetBranch.name}`)
 
-		this._log_action(`Deleting CL ${cl}`);
-		await this.p4.deleteCl(roboWorkspace, cl, edgeServerAddress);
+		// if required, add author review here so they're not in target.description, which is used for shelf description in case of conflict
+		const desc = target.description! // target.description always ends in newline
+
+		const targetServerP4 = PerforceContext.getServerContext(this.logger, target.branch.config.streamServer)
+		info.targetWorkspace = await this.getWorkspace(undefined, targetServerP4)
+
+		// create a new CL
+		const changenum = await targetServerP4.new_cl(info.targetWorkspace, desc)
+
+		// try to integrate
+		const branchSpecToTarget = this.sourceBranch.branchspec.get(this.targetBranch.upperName)
+		const source : IntegrationSource = {
+			branchspec: branchSpecToTarget,
+			changelist: to_integrate,
+			depot: this.sourceBranch.depot,
+			path_from: this.sourceBranch.rootPath,
+			stream: this.sourceBranch.stream
+		}
+		const integTarget : IntegrationTarget = {
+			depot: this.targetBranch.depot,
+			path_to: this.targetBranch.rootPath,
+			stream: this.targetBranch.stream
+		}
+
+		this.currentIntegrationStartTimestamp = Date.now()
+		await targetServerP4.sync(info.targetWorkspace, this.targetBranch.rootPath + '#0')
+		const failures = await this.p4.transfer(targetServerP4, info.targetWorkspace, source, changenum, integTarget)
+
+		const pending: PendingChange = {change: info, action: target, newCl: changenum}
+
+		let description = failures.join('\n')
+		let failure: Failure | null = null
+
+		if (failures.length == 0) {
+			// no failures, try to submit
+			const result = await this.submitChangelist(pending, 0, targetServerP4)
+			if (result.result !== 'error') {
+				return result
+			}
+
+			let details: string | undefined
+			const match = result.message.match(/.*STDERR:([^]*)STDOUT:/)
+			if (match)
+			{
+				details = match[1].trim()
+			}
+
+			failure = { kind: 'Commit failure', description: result.message, details }
+			description = `${failure.kind}: ${failure.description}`
+		}
+		else {
+			failure  = { kind: 'Transfer error', description }
+		}
+
+		// Revert attempt
+		if (pending.newCl > 0) {
+			await targetServerP4.revertAndDelete(info.targetWorkspace, pending.newCl)
+			pending.newCl = -1
+	}
+
+		if (!pending.change.userRequest) {
+			// Pause Edge
+			const pauseInfo = this.createEdgeBlockageInfo(failure, pending)
+			this.block(pauseInfo, FAILED_CHANGELIST_PAUSE_TIMEOUT_SECONDS)
+		}
+
+		// Send to source node to facilitate notification handling
+		if (await this.sourceNode.handleMergeFailure(failure, pending)) {
+			this.gate.onBlockage()
+		}
+		return new EdgeIntegrationDetails('error', description)
 	}
 
 	async revertPendingCLWithShelf(client: string, change: number, userContext: string) {
 		this._log_action(` ${userContext} - Deleting shelf from and reverting ${change}`)
 		try {
 			this.edgeBotLogger.info(await this.p4.delete_shelved(client, change))
-			await this.revertAndDelete(client, change)
+			await this.p4.revertAndDelete(client, change)
 		}
 		catch (err) {
 			this.edgeBotLogger.printException(err, `${userContext} - Error reverting ${change}`)
@@ -743,15 +818,17 @@ class EdgeBotImpl extends PerforceStatefulBot {
 	 * @param {Number} [resolveRetries=3] Number of times to catch non-fatal errors and attempt the resolve -> submit chain again.
 	 * @todo In a perfect world, parameter 'resolveRetries' wouldn't exist and an orchastration method would handle this in a loop.
 	 */
-	async submitChangelist(pending: PendingChange, resolveRetries = 3): Promise<EdgeIntegrationDetails> {
+	async submitChangelist(pending: PendingChange, resolveRetries = 3, targetServerP4?: PerforceContext): Promise<EdgeIntegrationDetails> {
 		const info = pending.change
 		const target = pending.action
 		const changenum = pending.newCl
 		const edgeServerAddress = pending.change.edgeServerToHostShelf && pending.change.edgeServerToHostShelf.address
 
+		const p4 = targetServerP4 || this.p4
+
 		// try to submit
 		this._log_action(`Submitting CL ${changenum} by ${info.author}`)
-		const result = await this.p4.submit(
+		const result = await p4.submit(
 			pending.change.targetWorkspace, 
 			changenum,
 			edgeServerAddress)
@@ -787,7 +864,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			// change owner, so users can edit change descriptions later for reconsideration
 			this.edgeBotLogger.info(`Setting owner of CL ${finalCl} to author of change: ${info.author}`);
 			try {
-				await this.p4.editOwner(info.targetWorkspace, finalCl, info.author, {changeSubmitted: true, edgeServerAddress})
+				await p4.editOwner(info.targetWorkspace, finalCl, info.author, {changeSubmitted: true, edgeServerAddress})
 			}
 			catch (reason) {
 				let errPreface = 'Error changing owner'

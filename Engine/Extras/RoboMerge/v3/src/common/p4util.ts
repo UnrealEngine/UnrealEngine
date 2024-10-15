@@ -9,17 +9,23 @@ const USER_WORKSPACE_EXCLUDE_PATTERNS: (RegExp | string)[] = [
 	'swarm-'
 ]
 
+type WorkspaceID = {
+	serverAddress?: string
+	workspaceName: string
+}
 // true has been cleaned, false is being cleaned, undefined needs cleaning
-let cleanedWorkspaces: Map<string, boolean> = new Map()
+let cleanedWorkspaces: Map<WorkspaceID, boolean> = new Map()
 
 export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceContext, workspace: Workspace, workspaceRoot: string, edgeServerAddress?: string) {
 	
+	const workspaceID: WorkspaceID = {serverAddress: p4.serverAddress, workspaceName: workspace.name}
+
 	// if the workspace is being cleaned, wait for it to finish
-	let workspaceCleaned = cleanedWorkspaces.get(workspace.name)
+	let workspaceCleaned = cleanedWorkspaces.get(workspaceID)
 	while (workspaceCleaned === false) {
 		logger.info(`Waiting on ${workspace.name} being cleaned`)
 		await _setTimeout(1000)
-		workspaceCleaned = cleanedWorkspaces.get(workspace.name)
+		workspaceCleaned = cleanedWorkspaces.get(workspaceID)
 	}
 
 	if (workspaceCleaned) {
@@ -27,7 +33,7 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 	}
 
 	logger.info(`Cleaning ${workspace.name}`)
-	cleanedWorkspaces.set(workspace.name, false)
+	cleanedWorkspaces.set(workspaceID, false)
 	const changes = await p4.get_pending_changes(workspace.name) as Change[]
 
 	// revert any pending changes left over from previous runs
@@ -58,7 +64,7 @@ export async function cleanWorkspace(logger: ContextualLogger, p4: PerforceConte
 	logger.info(`Resetting workspace ${workspace.name} to revision 0`)
 	await p4.sync(workspace, workspaceRoot + '#0', {edgeServerAddress})
 
-	cleanedWorkspaces.set(workspace.name, true)
+	cleanedWorkspaces.set(workspaceID, true)
 }
 
 export async function getWorkspacesForUser(p4: PerforceContext, user: string) {
