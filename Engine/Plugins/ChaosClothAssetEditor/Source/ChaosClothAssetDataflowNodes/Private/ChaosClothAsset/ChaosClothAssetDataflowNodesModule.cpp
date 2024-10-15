@@ -194,6 +194,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					TArray<FVector3f> Vertices;
 					TArray<FVector3f> Normals;
 					TArray<FIntVector> Indices;
+					TArray<TArray<FVector2f>> UVs;
+					TArray<int32> RenderMaterialIDs;
 
 					if (State.GetViewMode().GetName() == FCloth3DSimViewMode::Name)
 					{
@@ -226,14 +228,39 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						Vertices = ClothFacade.GetRenderPosition();
 						Indices = ClothFacade.GetRenderIndices();
 						Normals = ClothFacade.GetRenderNormal();
-						// TODO: Get materials from the render mesh
+						
+						const TConstArrayView<TArray<FVector2f>> AllClothUVs = ClothFacade.GetRenderUVs();
+						check(AllClothUVs.Num() == Vertices.Num());
+						UVs = TArray<TArray<FVector2f>>(AllClothUVs);
+
+						RenderMaterialIDs.SetNumUninitialized(Indices.Num());
+
+						for (int32 PatternIndex = 0; PatternIndex < ClothFacade.GetNumRenderPatterns(); ++PatternIndex)
+						{
+							const FCollectionClothRenderPatternConstFacade& Pattern = ClothFacade.GetRenderPattern(PatternIndex);
+							const int32 PatternFaceIndexOffset = Pattern.GetRenderFacesOffset();
+							for (int32 PatternFaceIndex = 0; PatternFaceIndex < Pattern.GetNumRenderFaces(); ++PatternFaceIndex)
+							{
+								RenderMaterialIDs[PatternFaceIndexOffset + PatternFaceIndex] = PatternIndex;
+							}
+						}
 					}
 
 					TArray<FLinearColor> Colors;
 					Colors.Init(FLinearColor::Gray, Vertices.Num());	// TODO: Choose a vertex color
 
 					const int32 GeometryIndex = RenderCollection.StartGeometryGroup(State.GetGuid().ToString());
-					RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Indices), MoveTemp(Normals), MoveTemp(Colors));
+
+					if (State.GetViewMode().GetName() == FClothRenderViewMode::Name)
+					{
+						TArray<FString> MaterialArray(ClothFacade.GetRenderMaterialPathName());
+						RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Indices), MoveTemp(Normals), MoveTemp(Colors), MoveTemp(UVs), MoveTemp(RenderMaterialIDs), MoveTemp(MaterialArray));
+					}
+					else
+					{
+						RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Indices), MoveTemp(Normals), MoveTemp(Colors));
+					}
+
 					RenderCollection.EndGeometryGroup(GeometryIndex);
 				}
 			}

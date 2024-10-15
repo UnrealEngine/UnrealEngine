@@ -19,15 +19,19 @@ namespace GeometryCollection::Facades
 		, VertexHitProxyIndexAttribute(InCollection, "HitIndex", FGeometryCollection::VerticesGroup)
 		, VertexNormalAttribute(InCollection, "Normal", FGeometryCollection::VerticesGroup)
 		, VertexColorAttribute(InCollection, "Color", FGeometryCollection::VerticesGroup)
+		, VertexUVAttribute(InCollection, "UV", FGeometryCollection::VerticesGroup)
 		, IndicesAttribute(InCollection, "Indices", FGeometryCollection::FacesGroup, FGeometryCollection::VerticesGroup)
 		, MaterialIDAttribute(InCollection, "MaterialID", FGeometryCollection::FacesGroup)
 		, TriangleSectionAttribute(InCollection, "Sections", FGeometryCollection::MaterialGroup)
+		, MaterialPathAttribute(InCollection, "MaterialPath", FGeometryCollection::MaterialGroup)
 		, GeometryNameAttribute(InCollection, "Name", FGeometryCollection::GeometryGroup)
 		, GeometryHitProxyIndexAttribute(InCollection, "HitIndex", FGeometryCollection::GeometryGroup)
 		, VertexStartAttribute(InCollection, "VertexStart", FGeometryCollection::GeometryGroup)
 		, VertexCountAttribute(InCollection, "VertexCount", FGeometryCollection::GeometryGroup)
 		, IndicesStartAttribute(InCollection, "IndicesStart", FGeometryCollection::GeometryGroup)
 		, IndicesCountAttribute(InCollection, "IndicesCount", FGeometryCollection::GeometryGroup)
+		, MaterialStartAttribute(InCollection, "MaterialsStart", FGeometryCollection::GeometryGroup, FGeometryCollection::MaterialGroup)
+		, MaterialCountAttribute(InCollection, "MaterialsCount", FGeometryCollection::GeometryGroup)
 		, GeometrySelectionAttribute(InCollection, "SelectionState", FGeometryCollection::GeometryGroup)
 
 	{}
@@ -41,15 +45,19 @@ namespace GeometryCollection::Facades
 		, VertexHitProxyIndexAttribute(InCollection, "HitIndex", FGeometryCollection::VerticesGroup)
 		, VertexNormalAttribute(InCollection, "Normal", FGeometryCollection::VerticesGroup)
 		, VertexColorAttribute(InCollection, "Color", FGeometryCollection::VerticesGroup)
+		, VertexUVAttribute(InCollection, "UV", FGeometryCollection::VerticesGroup)
 		, IndicesAttribute(InCollection, "Indices", FGeometryCollection::FacesGroup, FGeometryCollection::VerticesGroup)
 		, MaterialIDAttribute(InCollection, "MaterialID", FGeometryCollection::FacesGroup)
 		, TriangleSectionAttribute(InCollection, "Sections", FGeometryCollection::MaterialGroup)
+		, MaterialPathAttribute(InCollection, "MaterialPath", FGeometryCollection::MaterialGroup)
 		, GeometryNameAttribute(InCollection, "Name", FGeometryCollection::GeometryGroup)
 		, GeometryHitProxyIndexAttribute(InCollection, "HitIndex", FGeometryCollection::GeometryGroup)
 		, VertexStartAttribute(InCollection, "VertexStart", FGeometryCollection::GeometryGroup, FGeometryCollection::VerticesGroup)
 		, VertexCountAttribute(InCollection, "VertexCount", FGeometryCollection::GeometryGroup)
 		, IndicesStartAttribute(InCollection, "IndicesStart", FGeometryCollection::GeometryGroup, FGeometryCollection::FacesGroup)
 		, IndicesCountAttribute(InCollection, "IndicesCount", FGeometryCollection::GeometryGroup)
+		, MaterialStartAttribute(InCollection, "MaterialsStart", FGeometryCollection::GeometryGroup, FGeometryCollection::MaterialGroup)
+		, MaterialCountAttribute(InCollection, "MaterialsCount", FGeometryCollection::GeometryGroup)
 		, GeometrySelectionAttribute(InCollection, "SelectionState", FGeometryCollection::GeometryGroup)
 	{}
 
@@ -66,15 +74,19 @@ namespace GeometryCollection::Facades
 		VertexHitProxyIndexAttribute.Add();
 		VertexNormalAttribute.Add();
 		VertexColorAttribute.Add();
+		VertexUVAttribute.Add();
 		IndicesAttribute.Add();
 		MaterialIDAttribute.Add();
 		TriangleSectionAttribute.Add();
+		MaterialPathAttribute.Add();
 		GeometryNameAttribute.Add();
 		GeometryHitProxyIndexAttribute.Add();
 		VertexStartAttribute.Add();
 		VertexCountAttribute.Add();
 		IndicesStartAttribute.Add();
 		IndicesCountAttribute.Add();
+		MaterialStartAttribute.Add();
+		MaterialCountAttribute.Add();
 		GeometrySelectionAttribute.Add();
 	}
 
@@ -88,12 +100,15 @@ namespace GeometryCollection::Facades
 		return VertexAttribute.IsValid() && VertexToGeometryIndexAttribute.IsValid() &&
 			VertexSelectionAttribute.IsValid() && VertexHitProxyIndexAttribute.IsValid() &&
 			IndicesAttribute.IsValid() &&
-			MaterialIDAttribute.IsValid() && TriangleSectionAttribute.IsValid() &&
+			MaterialIDAttribute.IsValid() && 
+			TriangleSectionAttribute.IsValid() &&
 			GeometryNameAttribute.IsValid() && GeometryHitProxyIndexAttribute.IsValid() &&
 			VertexStartAttribute.IsValid() && VertexCountAttribute.IsValid() &&
 			IndicesStartAttribute.IsValid() && IndicesCountAttribute.IsValid() &&
 			GeometrySelectionAttribute.IsValid() && VertexColorAttribute.IsValid() &&
-			VertexNormalAttribute.IsValid();
+			VertexNormalAttribute.IsValid() &&
+			VertexUVAttribute.IsValid() &&
+			MaterialPathAttribute.IsValid();
 	}
 
 	int32 FRenderingFacade::NumTriangles() const
@@ -168,6 +183,40 @@ namespace GeometryCollection::Facades
 		}
 	}
 
+	void FRenderingFacade::AddSurface(TArray<FVector3f>&& InVertices, TArray<FIntVector>&& InIndices, TArray<FVector3f>&& InNormals, TArray<FLinearColor>&& InColors, TArray<TArray<FVector2f>>&& InUVs, TArray<int32>&& InMaterialIDs, TArray<FString>&& InMaterialPaths)
+	{
+		check(!IsConst());
+		if (IsValid())
+		{
+			const int32 IndicesStart = IndicesAttribute.Num();
+			const int32 VertexStart = VertexAttribute.Num();
+
+			AddSurface(MoveTemp(InVertices), MoveTemp(InIndices), MoveTemp(InNormals), MoveTemp(InColors));
+
+			// Add Vertex UVs
+			check(InUVs.Num() == InVertices.Num());
+			TManagedArray<TArray<FVector2f>>& DestVertexUVs = VertexUVAttribute.Modify();		
+			for (int32 VertexID = 0; VertexID < InUVs.Num(); ++VertexID)
+			{
+				DestVertexUVs[VertexStart + VertexID] = MoveTemp(InUVs[VertexID]);
+			}
+
+			// Add Material paths
+			const int32 MaterialOffset = MaterialPathAttribute.AddElements(InMaterialPaths.Num());
+			for (int32 InMaterialIndex = 0; InMaterialIndex < InMaterialPaths.Num(); ++InMaterialIndex)
+			{
+				MaterialPathAttribute.Modify()[MaterialOffset + InMaterialIndex] = InMaterialPaths[InMaterialIndex];
+			}
+
+			// Add per-Triangle MaterialIDs
+			check(InMaterialIDs.Num() == InIndices.Num());
+			TManagedArray<int32>& DestTriangleMaterialIDs = MaterialIDAttribute.Modify();
+			for (int32 FaceID = 0; FaceID < InMaterialIDs.Num(); ++FaceID)
+			{
+				DestTriangleMaterialIDs[IndicesStart + FaceID] = InMaterialIDs[FaceID] + MaterialOffset;
+			}
+		}
+	}
 
 	TArray<FRenderingFacade::FTriangleSection> 
 	FRenderingFacade::BuildMeshSections(const TArray<FIntVector>& InputIndices, TArray<int32> BaseMeshOriginalIndicesIndex, TArray<FIntVector>& RetIndices) const
@@ -192,6 +241,8 @@ namespace GeometryCollection::Facades
 			IndicesStartAttribute.Modify()[GeomIndex] = IndicesAttribute.Num();
 			IndicesCountAttribute.Modify()[GeomIndex] = 0;
 			GeometrySelectionAttribute.Modify()[GeomIndex] = 0;
+			MaterialStartAttribute.Modify()[GeomIndex] = MaterialPathAttribute.Num();
+			MaterialCountAttribute.Modify()[GeomIndex] = 0;
 		}
 		return GeomIndex;
 	}
@@ -225,6 +276,15 @@ namespace GeometryCollection::Facades
 			else
 			{
 				IndicesStartAttribute.Modify()[InGeomIndex] = IndicesAttribute.Num();
+			}
+
+			if (MaterialStartAttribute.Get()[InGeomIndex] < MaterialPathAttribute.Num())
+			{
+				MaterialCountAttribute.Modify()[InGeomIndex] = MaterialPathAttribute.Num() - MaterialStartAttribute.Get()[InGeomIndex];
+			}
+			else
+			{
+				MaterialStartAttribute.Modify()[InGeomIndex] = MaterialPathAttribute.Num();
 			}
 		}
 	}

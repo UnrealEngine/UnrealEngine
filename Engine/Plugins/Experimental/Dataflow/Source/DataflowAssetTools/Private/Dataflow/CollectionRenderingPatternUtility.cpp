@@ -24,8 +24,10 @@ namespace UE::Dataflow
 			{
 				int32 StartTriangles = 0;
 				int32 StartVertices = 0;
+				int32 StartMaterials = 0;
 				int32 NumTriangles = Facade.NumTriangles();
 				int32 NumVertices = Facade.NumVertices();
+				int32 NumMaterials = Facade.NumMaterials();
 
 				if (InMeshIndex != INDEX_NONE)
 				{
@@ -33,8 +35,10 @@ namespace UE::Dataflow
 					{
 						StartTriangles = Facade.GetIndicesStart()[InMeshIndex];
 						StartVertices = Facade.GetVertexStart()[InMeshIndex];
+						StartMaterials = Facade.GetMaterialStart()[InMeshIndex];
 						NumTriangles = Facade.GetIndicesCount()[InMeshIndex];
 						NumVertices = Facade.GetVertexCount()[InMeshIndex];
+						NumMaterials = Facade.GetMaterialCount()[InMeshIndex];
 					}
 				}
 
@@ -43,6 +47,8 @@ namespace UE::Dataflow
 				const TManagedArray<FVector3f>& Positions = Facade.GetVertices();
 				const TManagedArray<FVector3f>& Normals = Facade.GetNormals();
 				const TManagedArray<FLinearColor>& Colors = Facade.GetVertexColor();
+				const TManagedArray<TArray<FVector2f>>& UVs = Facade.GetVertexUV();
+				const TManagedArray<int32>& FacadeMaterialID = Facade.GetMaterialID();
 
 				int32 LastVertexIndex = StartVertices + NumVertices;
 				for (int32 VertexIndex = StartVertices; VertexIndex < LastVertexIndex; ++VertexIndex)
@@ -88,6 +94,44 @@ namespace UE::Dataflow
 				{
 					SetColorsFromWeights(TriangleID);
 				}
+
+				DynamicMesh.Attributes()->EnableMaterialID();
+				FDynamicMeshMaterialAttribute* const MaterialIDAttrib = DynamicMesh.Attributes()->GetMaterialID();
+				for (const int TriangleID : DynamicMesh.TriangleIndicesItr())
+				{
+					MaterialIDAttrib->SetValue(TriangleID, FacadeMaterialID[TriangleID] - StartMaterials);
+				}
+
+				const int32 NumUVLayers = UVs[0].Num();
+
+				if (NumUVLayers > 0)
+				{
+					for (const TArray<FVector2f>& VertexUVs : UVs)
+					{
+						check(NumUVLayers == VertexUVs.Num());
+					}
+
+					DynamicMesh.Attributes()->SetNumUVLayers(NumUVLayers);
+
+					for (int32 UVLayerIndex = 0; UVLayerIndex < NumUVLayers; ++UVLayerIndex)
+					{
+						FDynamicMeshUVOverlay* const UVLayer = DynamicMesh.Attributes()->GetUVLayer(UVLayerIndex);
+						UVLayer->CreateFromPredicate([](int ParentVID, int TriIDA, int TriIDB) { return true; }, 0.f);
+
+						for (const int TriangleID : DynamicMesh.TriangleIndicesItr())
+						{
+							const FIndex3i Tri = DynamicMesh.GetTriangle(TriangleID);
+							const FIndex3i UVElementTri = UVLayer->GetTriangle(TriangleID);
+
+							for (int TriVertIndex = 0; TriVertIndex < 3; ++TriVertIndex)
+							{
+								const FVector2f UV(UVs[Remapping[Tri[TriVertIndex]]][UVLayerIndex]);
+								UVLayer->SetElement(UVElementTri[TriVertIndex], UV);
+							}
+						}
+					}
+				}
+
 			}
 		}
 

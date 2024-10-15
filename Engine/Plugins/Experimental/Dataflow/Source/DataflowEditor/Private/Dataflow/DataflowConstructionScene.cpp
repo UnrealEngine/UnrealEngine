@@ -166,7 +166,20 @@ void FDataflowConstructionScene::UpdateDynamicMeshComponents()
 								EditorContent->SetRenderCollection(RenderCollection);
 							}
 							const FString MeshName = Facade.GetGeometryName()[MeshIndex];
-							AddDynamicMeshComponent({Target, MeshIndex}, MeshName, MoveTemp(DynamicMesh), {});
+
+							const TManagedArray<FString>& MaterialPaths = Facade.GetMaterialPaths();
+							const int32 MaterialStart = Facade.GetMaterialStart()[MeshIndex];
+							const int32 MaterialCount = Facade.GetMaterialCount()[MeshIndex];
+
+							TArray<UMaterialInterface*> Materials;
+							for (int32 MaterialIndex = MaterialStart; MaterialIndex < MaterialStart + MaterialCount; ++MaterialIndex)
+							{
+								const FString& Path = MaterialPaths[MaterialIndex];
+								UMaterialInterface* const Material = LoadObject<UMaterialInterface>(nullptr, *Path);
+								Materials.Add(Material);
+							}
+
+							AddDynamicMeshComponent({Target, MeshIndex}, MeshName, MoveTemp(DynamicMesh), Materials);
 						}
 					}
 				}
@@ -278,29 +291,43 @@ TObjectPtr<UDynamicMeshComponent>& FDataflowConstructionScene::AddDynamicMeshCom
 	DynamicMeshComponent->Node = InKey.Key;
 	DynamicMeshComponent->SetMesh(MoveTemp(DynamicMesh));
 	
-	// @todo(Material) This is just to have a material, we should transfer the materials from the assets if they have them. 
-	const  TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent();
-	if (EditorContent && EditorContent->GetDataflowAsset() && EditorContent->GetDataflowAsset()->Material)
+	if (MaterialSet.Num() == 0)
 	{
-		DynamicMeshComponent->ConfigureMaterialSet({ EditorContent->GetDataflowAsset()->Material });
+		const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent();
+		if (EditorContent && EditorContent->GetDataflowAsset() && EditorContent->GetDataflowAsset()->Material)
+		{
+			DynamicMeshComponent->ConfigureMaterialSet({ EditorContent->GetDataflowAsset()->Material });
+		}
+		else
+		{
+			ensure(FDataflowEditorStyle::Get().DefaultTwoSidedMaterial);
+			DynamicMeshComponent->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().DefaultTwoSidedMaterial);
+			DynamicMeshComponent->SetShadowsEnabled(false);
+		}
 	}
 	else
 	{
-		ensure(FDataflowEditorStyle::Get().DefaultTwoSidedMaterial);
-		DynamicMeshComponent->SetOverrideRenderMaterial(FDataflowEditorStyle::Get().DefaultTwoSidedMaterial);
-		DynamicMeshComponent->SetShadowsEnabled(false);
+		DynamicMeshComponent->ConfigureMaterialSet(MaterialSet);
 	}
-	//else if (FDataflowEditorStyle::Get().DefaultMaterial)
-	//{
-	//	DynamicMeshComponent->ConfigureMaterialSet({ FDataflowEditorStyle::Get().DefaultMaterial });
-	//}
-	//else
-	//{
-	//	DynamicMeshComponent->ValidateMaterialSlots(true, false);
-	//}
 
 	DynamicMeshComponent->SelectionOverrideDelegate = UPrimitiveComponent::FSelectionOverride::CreateRaw(this, &FDataflowPreviewSceneBase::IsComponentSelected);
 	DynamicMeshComponent->UpdateBounds();
+
+	// Fix up any triangles without valid material IDs
+	int32 DefaultMaterialID = INDEX_NONE;
+	for (const int32 TriID : DynamicMeshComponent->GetMesh()->TriangleIndicesItr())
+	{
+		const int32 MaterialID = DynamicMeshComponent->GetMesh()->Attributes()->GetMaterialID()->GetValue(TriID);
+		if (!DynamicMeshComponent->GetMaterial(MaterialID))
+		{
+			if (DefaultMaterialID == INDEX_NONE)
+			{
+				DefaultMaterialID = DynamicMeshComponent->GetNumMaterials();
+				DynamicMeshComponent->SetMaterial(DefaultMaterialID, FDataflowEditorStyle::Get().VertexMaterial);
+			}
+			DynamicMeshComponent->GetMesh()->Attributes()->GetMaterialID()->SetValue(TriID, DefaultMaterialID);
+		}
+	}
 
 	AddComponent(DynamicMeshComponent, DynamicMeshComponent->GetRelativeTransform());	
 	DynamicMeshComponents.Emplace(InKey, DynamicMeshComponent);

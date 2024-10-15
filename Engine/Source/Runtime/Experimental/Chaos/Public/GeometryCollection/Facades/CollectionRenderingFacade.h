@@ -54,7 +54,10 @@ namespace GeometryCollection::Facades
 
 		/** Add a surface to the rendering view.*/
 		CHAOS_API void AddSurface(TArray<FVector3f>&& InVertices, TArray<FIntVector>&& InIndices, TArray<FVector3f>&& InNormals, TArray<FLinearColor>&& InColors);
-		
+
+		/** Add a surface with UV layers, Material IDs and material paths to the rendering view.*/
+		CHAOS_API void AddSurface(TArray<FVector3f>&& InVertices, TArray<FIntVector>&& InIndices, TArray<FVector3f>&& InNormals, TArray<FLinearColor>&& InColors, TArray<TArray<FVector2f>>&& InUVs, TArray<int32>&& InMaterialIDs, TArray<FString>&& MaterialPaths);
+
 		/** GetIndices */
 		const TManagedArray< FIntVector >& GetIndices() const { return IndicesAttribute.Get(); }
 
@@ -99,6 +102,10 @@ namespace GeometryCollection::Facades
 		const TManagedArray<FLinearColor>& GetVertexColor() const { return VertexColorAttribute.Get(); }
 		TManagedArray<FLinearColor>& ModifyVertexColor() { check(!IsConst()); return VertexColorAttribute.Modify(); }
 
+		/** GetVertexUVAttribute */
+		const TManagedArray<TArray<FVector2f>>& GetVertexUV() const { return VertexUVAttribute.Get(); }
+		TManagedArray<TArray<FVector2f>>& ModifyVertexUV() { check(!IsConst()); return VertexUVAttribute.Modify(); }
+
 		//
 		// Geometry Group Attributes
 		//
@@ -140,6 +147,18 @@ namespace GeometryCollection::Facades
 		/** GetGeometryNameToIndexMap */
 		CHAOS_API FStringIntMap GetGeometryNameToIndexMap() const;
 
+		/** GetMaterialPathAttribute */
+		CHAOS_API const TManagedArray<FString>& GetMaterialPaths() const { return MaterialPathAttribute.Get(); }
+
+		/** GetMaterialStart */
+		const TManagedArray< int32 >& GetMaterialStart() const { return MaterialStartAttribute.Get(); }
+
+		/** GetMaterialCount */
+		const TManagedArray< int32 >& GetMaterialCount() const { return MaterialCountAttribute.Get(); }
+
+		/** Total NumMaterials */
+		int32 NumMaterials() const { return MaterialPathAttribute.Num(); }
+
 	private : 
 		const FManagedArrayCollection& ConstCollection;
 		FManagedArrayCollection* Collection = nullptr;
@@ -150,10 +169,13 @@ namespace GeometryCollection::Facades
 		TManagedArrayAccessor<int32> VertexHitProxyIndexAttribute;
 		TManagedArrayAccessor<FVector3f> VertexNormalAttribute;
 		TManagedArrayAccessor<FLinearColor> VertexColorAttribute;
+		TManagedArrayAccessor<TArray<FVector2f>> VertexUVAttribute;
 
 		TManagedArrayAccessor<FIntVector> IndicesAttribute;
 		TManagedArrayAccessor<int32> MaterialIDAttribute;
+
 		TManagedArrayAccessor<FTriangleSection> TriangleSectionAttribute;
+		TManagedArrayAccessor<FString> MaterialPathAttribute;
 
 		TManagedArrayAccessor<FString> GeometryNameAttribute;
 		TManagedArrayAccessor<int32> GeometryHitProxyIndexAttribute;
@@ -161,6 +183,8 @@ namespace GeometryCollection::Facades
 		TManagedArrayAccessor<int32> VertexCountAttribute;
 		TManagedArrayAccessor<int32> IndicesStartAttribute;
 		TManagedArrayAccessor<int32> IndicesCountAttribute;
+		TManagedArrayAccessor<int32> MaterialStartAttribute;
+		TManagedArrayAccessor<int32> MaterialCountAttribute;
 		TManagedArrayAccessor<int32> GeometrySelectionAttribute;
 	};
 
