@@ -168,6 +168,18 @@ enum EPerElement {PerElement};
 /** Thread-safe call once helper for void functions, similar to std::call_once without the std::once_flag */
 #define UE_CALL_ONCE(Func, ...) static int32 ANONYMOUS_VARIABLE(ThreadSafeOnce) = ((Func)(__VA_ARGS__), 1)
 
+#if defined (__INTELLISENSE__)
+
+	#define UE_DEPRECATED(Version, Message)
+	#define UE_INTERNAL
+	#define PRAGMA_DISABLE_INTERNAL_WARNINGS 
+	#define PRAGMA_ENABLE_INTERNAL_WARNINGS 
+	#define UE_EXPERIMENTAL(Version, Message)
+	#define PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS 
+	#define PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS 
+
+#else // defined (__INTELLISENSE__)
+	
 /**
  * Macro for marking up deprecated code, functions and types.
  *
@@ -181,18 +193,18 @@ enum EPerElement {PerElement};
  *
  * Sample usage (note the slightly different syntax for classes and structures):
  *
- *		UE_DEPRECATED(5.xx, "Message")
+ *		UE_DEPRECATED(5.xx, "MyFunction has been deprecated, please use MyNewFunction instead.")
  *		void MyFunction();
  *
- *		UE_DEPRECATED(5.xx, "Message")
- *		typedef FThing MyType;
+ *		UE_DEPRECATED(5.xx, "FMyType has been deprecated, please use MyNewType instead.")
+ *		typedef FThing FMyType;
  *
- *		using MyAlias UE_DEPRECATED(5.xx, "Message") = FThing;
+ *		using FMyAlias UE_DEPRECATED(5.xx, "FMyAlias has been deprecated, please use MyNewAlias instead.") = FThing;
  *
- *		UE_DEPRECATED(5.xx, "Message")
+ *		UE_DEPRECATED(5.xx, "MyVariable has been deprecated and serves no purpose anymore")
  *		int32 MyVariable;
  *
- *		namespace UE_DEPRECATED(5.xx, "Message") MyNamespace
+ *		namespace UE_DEPRECATED(5.xx, "MyNamespace has been renamed MyNewNamespace, please use this instead.") MyNamespace
  *		{
  *		}
  *
@@ -201,27 +213,27 @@ enum EPerElement {PerElement};
  *		deprecated, then declare the type with the visibility macro.  Note that macros like
  *		USTRUCT must immediately precede the the type declaration, not the forward declaration.
  *
- *		struct UE_DEPRECATED(5.xx, "Message") FMyStruct;
+ *		struct UE_DEPRECATED(5.xx, "FMyStruct has been deprecated and shall not be used anymore.") FMyStruct;
  *		USTRUCT()
  *		struct MODULE_API FMyStruct
  *		{
  *		};
  *
- *		class UE_DEPRECATED(5.xx, "Message") FMyClass;
+ *		class UE_DEPRECATED(5.xx, "FMyClass has been deprecated and shall not be used anymore.") FMyClass;
  *		class MODULE_API FMyClass
  *		{
  *		};
  *
- *		enum class UE_DEPRECATED(5.xx, "Message") EMyEnumeration
+ *		enum class UE_DEPRECATED(5.xx, "EMyEnumeration has been deprecated, use EMyEnumeration instead.") EMyEnumeration
  *		{
  *			Zero = 0,
- *			One UE_DEPRECATED(5.xx, "Message") = 1,
+ *			One UE_DEPRECATED(5.xx, "EMyEnumeration::One is not a valid enum entry anymore, please use another one.") = 1,
  *			Two = 2
  *		};
  *
  *		Unfortunately, VC++ will complain about using member functions and fields from deprecated
  *		class/structs even for class/struct implementation e.g.:
- *		class UE_DEPRECATED(5.xx, "") DeprecatedClass
+ *		class UE_DEPRECATED(5.xx, "DeprecatedClass has been deprecated and shall not be used anymore.") DeprecatedClass
  *		{
  *		public:
  *			DeprecatedClass() {}
@@ -244,7 +256,7 @@ enum EPerElement {PerElement};
  *			float MyFloat;
  *		};
  *
- *		class UE_DEPRECATED(5.xx, "") DeprecatedClass : DeprecatedClass_Base_DEPRECATED
+ *		class UE_DEPRECATED(5.xx, "DeprecatedClass has been deprecated and shall not be used anymore.") DeprecatedClass : DeprecatedClass_Base_DEPRECATED
  *		{
  *		public:
  *			DeprecatedClass() {}
@@ -256,25 +268,69 @@ enum EPerElement {PerElement};
  *		};
  *
  *		template <typename T>
- *		class UE_DEPRECATED(5.xx, "") DeprecatedClassTemplate
+ *		class UE_DEPRECATED(5.xx, "DeprecatedClassTemplate has been deprecated and shall not be used anymore.") DeprecatedClassTemplate
  *		{
  *		};
  *
  *		template <typename T>
- *		UE_DEPRECATED(5.xx, "")
+ *		UE_DEPRECATED(5.xx, "DeprecatedFunctionTemplate has been deprecated and shall not be used anymore.")
  *		void DeprecatedFunctionTemplate()
  *		{
  *		}
  *
- * @param VERSION The release number in which the feature was marked deprecated.
- * @param MESSAGE A message containing upgrade notes.
+ * @param Version The release number in which the feature was marked deprecated. Note: 'all', as in UE_DEPRECATED(all, ...), can be used for reflected code which has to stick around forever and 
+    is marked with meta-data like DeprecatedFunction or DeprecatedProperty. It indicates that the deprecation grace period is now over but that this property/function will remain deprecated for all time.
+ * @param Message A message containing upgrade notes.
  */
+	#define UE_DEPRECATED(Version, Message) [[deprecated(Message " - Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")]]
 
-#if defined (__INTELLISENSE__)
-#define UE_DEPRECATED(Version, Message)
-#else
-#define UE_DEPRECATED(Version, Message) [[deprecated(Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")]]
-#endif
+/**
+ * Macro for marking up engine-internal code, functions and types. This informs the users that there is no guarantee that the API won't change or be removed in 
+ *  future releases and that they should use at their risk. 
+ *  Using an API marked as such in a non-engine module will trigger a compilation warning (this relies on the c++ [[deprecated]] attribute internally) that can be suppressed by either : 
+ *   - Using PRAGMA_DISABLE_INTERNAL_WARNINGS and PRAGMA_ENABLE_INTERNAL_WARNINGS around the call site (preferred method)
+ *   - Setting bValidateInternalApi to true in the calling module's build rules, thus telling the entire module that any internal API call is accepted
+ *   - Setting bTreatAsEngineModule to true in the calling module's build rules, thus telling the entire module that any internal (OR experimental) API call is accepted
+ * 
+ * It is advised to simply avoid using APIs marked as such in non-engine modules. 
+ *
+ * Please refer to UE_DEPRECATED for how to use the macro. 
+ */
+	#if UE_VALIDATE_INTERNAL_API 
+		#define UE_INTERNAL [[deprecated("This API is internal to the engine. As such, there is no guarantee that it won't change or be removed in future releases. Please use at your own risk.")]]
+		#define PRAGMA_DISABLE_INTERNAL_WARNINGS PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		#define PRAGMA_ENABLE_INTERNAL_WARNINGS PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	#else // UE_VALIDATE_INTERNAL_API 
+		#define UE_INTERNAL
+		#define PRAGMA_DISABLE_INTERNAL_WARNINGS 
+		#define PRAGMA_ENABLE_INTERNAL_WARNINGS 
+	#endif // !UE_VALIDATE_INTERNAL_API 
+
+/**
+ * Macro for marking up experimental code, functions and types from non-experimental modules. This informs the users that there is no guarantee that the API won't change or be removed in 
+ *  future releases and that they should use at their own risk. 
+ *  Using an API marked as such in a non-engine module will trigger a compilation warning (this relies on the c++ [[deprecated]] attribute internally) that can be suppressed by either : 
+ *   - Using PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS and PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS around the call site (preferred method)
+ *   - Setting bValidateExperimentalApi to true in the calling module's build rules, thus telling the entire module that any experimental API call is accepted
+ *   - Setting bTreatAsEngineModule to true in the calling module's build rules, thus telling the entire module that any experimental (OR internal) API call is accepted
+ *
+ * Please refer to UE_DEPRECATED for how to use the macro. 
+ *
+ * @param Version The release number in which the feature was introduced. This does *not* give an indication for how long this API will exist as "experimental". It is only there to inform 
+ *  the users about when the experimental API was first introduced. After some time, this API may be removed or it may become official, at which point it will stop being marked as UE_EXPERIMENTAL.
+ * @param Message A message that may contain additional details about the usage of this experimental API.
+ */
+	#if UE_VALIDATE_EXPERIMENTAL_API
+		#define UE_EXPERIMENTAL(Version, Message)  [[deprecated(Message " - This API is experimental. As such, there is no guarantee that it won't change or be removed in future releases. Please use at your own risk.")]]
+		#define PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		#define PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	#else // UE_VALIDATE_EXPERIMENTAL_API
+		#define UE_EXPERIMENTAL(Version, Message)
+		#define PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS 
+		#define PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS 
+	#endif // !UE_VALIDATE_EXPERIMENTAL_API
+
+#endif // !defined(__INTELLISENSE__)
 
 #ifndef UE_DEPRECATED_FORGAME
 	#define UE_DEPRECATED_FORGAME PREPROCESSOR_NOTHING_FUNCTION
@@ -282,12 +338,6 @@ enum EPerElement {PerElement};
 
 #ifndef UE_DEPRECATED_FORENGINE
 	#define UE_DEPRECATED_FORENGINE UE_DEPRECATED
-#endif
-
-#if UE_VALIDATE_INTERNAL_API
-	#define UE_INTERNAL [[deprecated("Please remove usage of this internal API before upgrading to the next release, otherwise your project will no longer compile.")]]
-#else
-	#define UE_INTERNAL
 #endif
 
 
@@ -328,7 +378,7 @@ struct TStaticDeprecateExpression
  */
 #define UE_STATIC_DEPRECATE(Version, bExpression, Message) \
 	struct PREPROCESSOR_JOIN(FDeprecationMsg_, __LINE__) { \
-		[[deprecated(Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")]] \
+		[[deprecated(Message " - Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")]] \
 		static constexpr int condition(TStaticDeprecateExpression<true>) { return 1; } \
 		static constexpr int condition(TStaticDeprecateExpression<false>) { return 1; } \
 	}; \

@@ -238,6 +238,17 @@ namespace EpicGames.UHT.Tokenizer
 						.Require(')', "deprecation macro");
 					attributeAction?.Invoke("deprecated");
 				}
+				else if (token.IsIdentifier("UE_EXPERIMENTAL"))
+				{
+					tokenReader.ConsumeToken();
+					tokenReader
+						.Require('(', "experimental macro")
+						.RequireConstFloat()
+						.Require(',', "experimental macro")
+						.RequireConstString("message in experimental macro")
+						.Require(')', "experimental macro");
+					attributeAction?.Invoke("experimental");
+				}
 				else if (token.IsIdentifier("UE_INTERNAL"))
 				{
 					tokenReader.ConsumeToken();

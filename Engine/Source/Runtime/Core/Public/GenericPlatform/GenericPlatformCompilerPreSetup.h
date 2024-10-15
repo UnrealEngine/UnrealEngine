@@ -32,9 +32,9 @@
 
 #ifndef UE_DEPRECATED_MACRO
 	#if UE_WARNINGS_AS_ERRORS
-		#define UE_DEPRECATED_MACRO(Version, Message) EMIT_CUSTOM_ERROR(Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")
+		#define UE_DEPRECATED_MACRO(Version, Message) EMIT_CUSTOM_ERROR(Message " - Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")
 	#else
-		#define UE_DEPRECATED_MACRO(Version, Message) EMIT_CUSTOM_WARNING(Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")
+		#define UE_DEPRECATED_MACRO(Version, Message) EMIT_CUSTOM_WARNING(Message " - Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")
 	#endif
 #endif
 

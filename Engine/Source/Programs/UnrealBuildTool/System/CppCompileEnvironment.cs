@@ -726,6 +726,11 @@ namespace UnrealBuildTool
 		public bool bValidateInternalApi = false;
 
 		/// <summary>
+		/// Emits deprecated warnings\errors for experimental API usage for non-engine modules.
+		/// </summary>
+		public bool bValidateExperimentalApi = false;
+
+		/// <summary>
 		/// Directory where to put crash report files for platforms that support it
 		/// </summary>
 		public string? CrashDiagnosticDirectory;
@@ -848,6 +853,7 @@ namespace UnrealBuildTool
 			CrashDiagnosticDirectory = Other.CrashDiagnosticDirectory;
 			bValidateFormatStrings = Other.bValidateFormatStrings;
 			bValidateInternalApi = Other.bValidateInternalApi;
+			bValidateExperimentalApi = Other.bValidateExperimentalApi;
 		}
 
 		public CppCompileEnvironment(CppCompileEnvironment Other, UnrealArch OverrideArchitecture)

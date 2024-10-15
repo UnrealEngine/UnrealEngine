@@ -829,6 +829,16 @@ namespace UnrealBuildTool
 		private bool? bValidateInternalApiPrivate;
 
 		/// <summary>
+		/// Emits deprecated warnings\errors for experimental API usage for non-engine modules 
+		/// </summary>
+		public bool bValidateExperimentalApi
+		{
+			get => bValidateExperimentalApiPrivate ?? !bTreatAsEngineModule;
+			set => bValidateExperimentalApiPrivate = value;
+		}
+		private bool? bValidateExperimentalApiPrivate;
+
+		/// <summary>
 		/// Which engine version's build settings to use by default. 
 		/// </summary>
 		public BuildSettingsVersion DefaultBuildSettings
