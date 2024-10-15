@@ -109,6 +109,7 @@ namespace UE::ConcertSharedSlate
 		virtual void Refresh() override;
 		virtual void RequestObjectColumnResort(const FName& ColumnId) override;
 		virtual void RequestPropertyColumnResort(const FName& ColumnId) override;
+		virtual void SetSelectedObjects(TConstArrayView<TSoftObjectPtr<>> Objects) override;
 		virtual TArray<TSoftObjectPtr<>> GetSelectedObjects() const override;
 		//~ End IReplicationStreamEditor Interface
 

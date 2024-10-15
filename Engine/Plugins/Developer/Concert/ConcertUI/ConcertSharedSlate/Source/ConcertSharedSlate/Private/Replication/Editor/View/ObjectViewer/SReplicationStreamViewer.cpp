@@ -71,6 +71,12 @@ namespace UE::ConcertSharedSlate
 		PropertySection->RequestResortForColumn(ColumnId);
 	}
 
+	void SReplicationStreamViewer::SetSelectedObjects(TConstArrayView<TSoftObjectPtr<>> Objects)
+	{
+		// Do the selection at the end of the tick in case anything still needs updating this tick.
+		SelectObjects(Objects, true);
+	}
+
 	TArray<TSoftObjectPtr<>> SReplicationStreamViewer::GetSelectedObjects() const
 	{
 		TArray<TSoftObjectPtr<>> Result;

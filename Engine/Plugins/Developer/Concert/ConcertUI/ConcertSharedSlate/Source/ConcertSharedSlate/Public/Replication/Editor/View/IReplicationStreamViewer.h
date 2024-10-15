@@ -33,6 +33,8 @@ namespace UE::ConcertSharedSlate
 		UE_DEPRECATED(5.5, "Use GetSelectedObjects instead.")
 		virtual TArray<FSoftObjectPath> GetObjectsBeingPropertyEdited() const;
 
+		/** Selects the objects in the outliner and deselects all others. Only actors can be selected. Invalid entries are filtered out. */
+		virtual void SetSelectedObjects(TConstArrayView<TSoftObjectPtr<>> Objects) = 0;
 		/** @return The objects for which the properties are being edited / displayed. */
 		virtual TArray<TSoftObjectPtr<>> GetSelectedObjects() const = 0;
 

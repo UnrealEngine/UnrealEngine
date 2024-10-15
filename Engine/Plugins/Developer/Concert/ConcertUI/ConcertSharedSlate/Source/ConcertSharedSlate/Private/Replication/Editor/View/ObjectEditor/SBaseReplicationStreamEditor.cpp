@@ -103,6 +103,11 @@ namespace UE::ConcertSharedSlate
 		ReplicationViewer->RequestPropertyColumnResort(ColumnId);
 	}
 
+	void SBaseReplicationStreamEditor::SetSelectedObjects(TConstArrayView<TSoftObjectPtr<>> Objects)
+	{
+		ReplicationViewer->SetSelectedObjects(Objects);
+	}
+
 	TArray<TSoftObjectPtr<>> SBaseReplicationStreamEditor::GetSelectedObjects() const
 	{
 		return ReplicationViewer->GetSelectedObjects();
