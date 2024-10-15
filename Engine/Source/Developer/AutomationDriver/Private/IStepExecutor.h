@@ -44,4 +44,6 @@ public:
 	virtual TAsyncResult<bool> Execute() = 0;
 
 	virtual bool IsExecuting() const = 0;
+
+	virtual void OnCompleted(TFunction<void()> Callback) = 0;
 };

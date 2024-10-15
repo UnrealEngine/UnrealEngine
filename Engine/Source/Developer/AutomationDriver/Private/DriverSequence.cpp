@@ -191,6 +191,11 @@ public:
 	virtual ~FAsyncActionSequence()
 	{ }
 
+	bool IsExecuting() override
+	{
+		return StepsExecutor->IsExecuting();
+	}
+
 	virtual IAsyncActionSequence& Wait(FTimespan Timespan) override
 	{
 		InternalWait(Until::Lambda([Timespan](const FTimespan& TotalWaitTime) {
@@ -732,6 +737,21 @@ public:
 		{
 			return false;
 		}
+
+		if (!AsyncDriver->PinActionSequence(SharedThis(this)))
+		{
+			return false;
+		}
+
+		TWeakPtr<FAsyncActionSequence, ESPMode::ThreadSafe> LocalWeakThis(SharedThis(this));
+		StepsExecutor->OnCompleted([LocalWeakThis]()
+		{
+			if (TSharedPtr<FAsyncActionSequence, ESPMode::ThreadSafe> Sequence = LocalWeakThis.Pin())
+			{
+				Sequence->AsyncDriver->UnpinActionSequence(Sequence);
+			}
+		});
+
 		return StepsExecutor->Execute();
 	}
 

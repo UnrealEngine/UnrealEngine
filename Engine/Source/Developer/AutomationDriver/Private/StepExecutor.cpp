@@ -89,6 +89,11 @@ public:
 	{
 		return Promise.IsValid();
 	}
+	
+	virtual void OnCompleted(TFunction<void()> Callback) override
+	{
+		OnCompletedCallback = MoveTemp(Callback);
+	}
 
 private:
 
@@ -127,6 +132,7 @@ private:
 				Promise->SetValue(true);
 				Promise.Reset();
 				StepTotalProcessTime = FTimespan::Zero();
+				if (OnCompletedCallback) { OnCompletedCallback(); }
 				return false;
 			}
 
@@ -141,6 +147,7 @@ private:
 			Promise->SetValue(false);
 			Promise.Reset();
 			StepTotalProcessTime = FTimespan::Zero();
+			if (OnCompletedCallback) { OnCompletedCallback(); }
 			return false;
 		}
 
@@ -176,6 +183,7 @@ private:
 	TSharedPtr<TPromise<bool>> Promise;
 	FTimespan StepTotalProcessTime;
 	float LastDelay;
+	TFunction<void()> OnCompletedCallback;
 
 	mutable FCriticalSection StepsCS;
 

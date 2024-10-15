@@ -426,6 +426,11 @@ public:
 	 * Queues a change of focus to the element for the specified user
 	 */
 	virtual IAsyncActionSequence& Focus(const TSharedRef<IElementLocator, ESPMode::ThreadSafe>& ElementLocator, uint32 UserFocus) = 0;
+	
+	/**
+	 * Checks whether the sequence is currently executing actions
+	 */
+	virtual bool IsExecuting() = 0;
 };
 
 /**

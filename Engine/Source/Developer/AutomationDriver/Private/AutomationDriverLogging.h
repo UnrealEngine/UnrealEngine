@@ -23,4 +23,10 @@ public:
 	static void ElementHasNoWindow(const TSharedPtr<IElementLocator, ESPMode::ThreadSafe>& ElementLocator);
 
 	static void CannotClickUnhoveredElement(const TSharedPtr<IElementLocator, ESPMode::ThreadSafe>& ElementLocator);
+	
+	static void CannotExecuteMultipleActionSequencesInParallel();
+
+	static void CannotUnpinActionSequenceIfNotPinned();
+
+	static void CannotUnpinActionSequenceIfExecuting();
 };

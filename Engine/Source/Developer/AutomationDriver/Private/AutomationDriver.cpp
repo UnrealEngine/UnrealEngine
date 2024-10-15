@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutomationDriver.h"
+#include "AutomationDriverLogging.h"
 #include "IApplicationElement.h"
 #include "IDriverSequence.h"
 
@@ -16,6 +17,36 @@
 FAsyncAutomationDriver::~FAsyncAutomationDriver()
 {
 	Application->SetFakeModifierKeys(FModifierKeysState());
+}
+
+bool FAsyncAutomationDriver::PinActionSequence(const TSharedPtr<IAsyncActionSequence, ESPMode::ThreadSafe>& Sequence)
+{
+	if (PinnedSequence && PinnedSequence->IsExecuting())
+	{
+		FAutomationDriverLogging::CannotExecuteMultipleActionSequencesInParallel();
+		return false;
+	}
+
+	PinnedSequence = Sequence;
+	return true;
+}
+
+bool FAsyncAutomationDriver::UnpinActionSequence(const TSharedPtr<IAsyncActionSequence, ESPMode::ThreadSafe>& Sequence)
+{
+	if (PinnedSequence != Sequence)
+	{
+		FAutomationDriverLogging::CannotUnpinActionSequenceIfNotPinned();
+		return false;
+	}
+
+	if (PinnedSequence && PinnedSequence->IsExecuting())
+	{
+		FAutomationDriverLogging::CannotUnpinActionSequenceIfExecuting();
+		return false;
+	}
+
+	PinnedSequence.Reset();
+	return true;
 }
 
 TAsyncResult<bool> FAsyncAutomationDriver::Wait(FTimespan Timespan)
