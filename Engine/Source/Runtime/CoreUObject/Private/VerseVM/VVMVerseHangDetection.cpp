@@ -6,7 +6,7 @@
 
 static float GVerseHangDetectionThresholdSeconds = 3.0f;
 static float GVerseHangDetectionThresholdSecondsDuringCook = 120.0f;
-static bool GVerseHangDetectionDuringDebugging = true;
+static bool GVerseHangDetectionDuringDebugging = false;
 
 static FAutoConsoleVariableRef CVarVerseHangDetectionThreshold(
 	TEXT("verse.HangDetectionThresholdSeconds"),
