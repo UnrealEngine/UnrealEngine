@@ -300,6 +300,8 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 	BuildParams.PerInstanceGeometries = RayTracingSceneInitializationData.PerInstanceGeometries;
 	BuildParams.NumInstances = RayTracingSceneInitializationData.NumNativeGPUSceneInstances + RayTracingSceneInitializationData.NumNativeCPUInstances;
 
+	RHICmdList.Transition(FRHITransitionInfo(InstanceBuffer.Buffer, ERHIAccess::UAVMask, ERHIAccess::SRVCompute));
+
 	RHICmdList.BuildAccelerationStructure(BuildParams);
 
 	RHICmdList.Transition(FRHITransitionInfo(RayTracingSceneRHI.GetReference(), ERHIAccess::BVHWrite, ERHIAccess::BVHRead));
