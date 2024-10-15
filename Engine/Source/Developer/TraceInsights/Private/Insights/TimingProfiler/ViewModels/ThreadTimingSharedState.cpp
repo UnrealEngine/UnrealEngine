@@ -90,17 +90,73 @@ FThreadTimingSharedState::FThreadTimingSharedState(STimingView* InTimingView)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedPtr<FCpuTimingTrack> FThreadTimingSharedState::GetCpuTrack(uint32 InThreadId)
+TSharedPtr<FGpuTimingTrack> FThreadTimingSharedState::GetGpuTrack(uint32 InQueueId)
 {
-	TSharedPtr<FCpuTimingTrack>*const TrackPtrPtr = CpuTracks.Find(InThreadId);
+	TSharedPtr<FGpuTimingTrack>* const TrackPtrPtr = GpuTracks.Find(InQueueId);
 	return TrackPtrPtr ? *TrackPtrPtr : nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FThreadTimingSharedState::IsGpuTrackVisible() const
+bool FThreadTimingSharedState::IsOldGpu1TrackVisible() const
 {
-	return (GpuTrack != nullptr && GpuTrack->IsVisible()) || (Gpu2Track != nullptr && Gpu2Track->IsVisible());
+	return OldGpu1Track != nullptr && OldGpu1Track->IsVisible();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FThreadTimingSharedState::IsOldGpu2TrackVisible() const
+{
+	return OldGpu2Track != nullptr && OldGpu2Track->IsVisible();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FThreadTimingSharedState::IsAnyGpuTrackVisible() const
+{
+	if (IsOldGpu1TrackVisible() || IsOldGpu2TrackVisible())
+	{
+		return true;
+	}
+	for (const auto& KV : GpuTracks)
+	{
+		if (KV.Value->IsVisible())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool FThreadTimingSharedState::IsGpuTrackVisible(uint32 InQueueId) const
+{
+	const TSharedPtr<FGpuTimingTrack>* const TrackPtrPtr = GpuTracks.Find(InQueueId);
+	return TrackPtrPtr && (*TrackPtrPtr)->IsVisible();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FThreadTimingSharedState::GetVisibleGpuQueues(TSet<uint32>& OutSet) const
+{
+	OutSet.Reset();
+	for (const auto& KV : GpuTracks)
+	{
+		const FGpuTimingTrack& Track = *KV.Value;
+		if (Track.IsVisible())
+		{
+			OutSet.Add(KV.Key);
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedPtr<FCpuTimingTrack> FThreadTimingSharedState::GetCpuTrack(uint32 InThreadId)
+{
+	TSharedPtr<FCpuTimingTrack>* const TrackPtrPtr = CpuTracks.Find(InThreadId);
+	return TrackPtrPtr ? *TrackPtrPtr : nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -140,14 +196,23 @@ void FThreadTimingSharedState::GetVisibleTimelineIndexes(TSet<uint32>& OutSet) c
 		}
 	}
 
-	if (GpuTrack.IsValid() && GpuTrack->IsVisible())
+	if (OldGpu1Track.IsValid() && OldGpu1Track->IsVisible())
 	{
-		OutSet.Add(GpuTrack->GetTimelineIndex());
+		OutSet.Add(OldGpu1Track->GetTimelineIndex());
 	}
 
-	if (Gpu2Track.IsValid() && Gpu2Track->IsVisible())
+	if (OldGpu2Track.IsValid() && OldGpu2Track->IsVisible())
 	{
-		OutSet.Add(Gpu2Track->GetTimelineIndex());
+		OutSet.Add(OldGpu2Track->GetTimelineIndex());
+	}
+
+	for (const auto& KV : GpuTracks)
+	{
+		const FGpuTimingTrack& Track = *KV.Value;
+		if (Track.IsVisible())
+		{
+			OutSet.Add(Track.GetTimelineIndex());
+		}
 	}
 }
 
@@ -171,8 +236,9 @@ void FThreadTimingSharedState::OnBeginSession(Timing::ITimingViewSession& InSess
 		bShowHideAllCpuTracks = true;
 	}
 
-	GpuTrack = nullptr;
-	Gpu2Track = nullptr;
+	OldGpu1Track = nullptr;
+	OldGpu2Track = nullptr;
+	GpuTracks.Reset();
 	CpuTracks.Reset();
 	ThreadGroups.Reset();
 
@@ -192,8 +258,9 @@ void FThreadTimingSharedState::OnEndSession(Timing::ITimingViewSession& InSessio
 	bShowHideAllGpuTracks = false;
 	bShowHideAllCpuTracks = false;
 
-	GpuTrack = nullptr;
-	Gpu2Track = nullptr;
+	OldGpu1Track = nullptr;
+	OldGpu2Track = nullptr;
+	GpuTracks.Reset();
 	CpuTracks.Reset();
 	ThreadGroups.Reset();
 
@@ -228,36 +295,88 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 
 			LLM_SCOPE_BYTAG(Insights);
 
-			// Check if we have a GPU track.
-			if (!GpuTrack.IsValid())
+			// Check if we have the old GPU timelines.
+			if (!OldGpu1Track.IsValid())
 			{
 				uint32 GpuTimelineIndex;
 				if (TimingProfilerProvider->GetGpuTimelineIndex(GpuTimelineIndex))
 				{
-					GpuTrack = MakeShared<FGpuTimingTrack>(*this, TEXT("GPU"), nullptr, GpuTimelineIndex, FGpuTimingTrack::Gpu1ThreadId);
-					GpuTrack->SetOrder(FTimingTrackOrder::Gpu);
-					GpuTrack->SetVisibilityFlag(bShowHideAllGpuTracks);
-					InSession.AddScrollableTrack(GpuTrack);
+					OldGpu1Track = MakeShared<FGpuTimingTrack>(*this, TEXT("GPU"), nullptr, GpuTimelineIndex, FGpuTimingTrack::Gpu1ThreadId);
+					OldGpu1Track->SetOrder(FTimingTrackOrder::Gpu);
+					OldGpu1Track->SetVisibilityFlag(bShowHideAllGpuTracks);
+					InSession.AddScrollableTrack(OldGpu1Track);
 				}
 			}
-			if (!Gpu2Track.IsValid())
+			if (!OldGpu2Track.IsValid())
 			{
 				uint32 GpuTimelineIndex;
 				if (TimingProfilerProvider->GetGpu2TimelineIndex(GpuTimelineIndex))
 				{
-					Gpu2Track = MakeShared<FGpuTimingTrack>(*this, TEXT("GPU2"), nullptr, GpuTimelineIndex, FGpuTimingTrack::Gpu2ThreadId);
-					Gpu2Track->SetOrder(FTimingTrackOrder::Gpu + 1);
-					Gpu2Track->SetVisibilityFlag(bShowHideAllGpuTracks);
-					InSession.AddScrollableTrack(Gpu2Track);
+					OldGpu2Track = MakeShared<FGpuTimingTrack>(*this, TEXT("GPU2"), nullptr, GpuTimelineIndex, FGpuTimingTrack::Gpu2ThreadId);
+					OldGpu2Track->SetOrder(FTimingTrackOrder::Gpu + 1);
+					OldGpu2Track->SetVisibilityFlag(bShowHideAllGpuTracks);
+					InSession.AddScrollableTrack(OldGpu2Track);
 				}
 			}
 
 			bool bTracksOrderChanged = false;
-			int32 Order = FTimingTrackOrder::Cpu;
+			int32 GpuTrackOrder = FTimingTrackOrder::Gpu + 100;
+			int32 CpuTrackOrder = FTimingTrackOrder::Cpu;
+
+			// Iterate through GPU queues.
+			TimingProfilerProvider->EnumerateGpuQueues([this, &InSession, &bTracksOrderChanged, &GpuTrackOrder](const TraceServices::FGpuQueueInfo& QueueInfo)
+			{
+				// Check if there is an available GPU Work track for this queue.
+				// TODO: Attach this track as an overlay/child track to the normal GPU Queue track.
+				TSharedPtr<FGpuTimingTrack>* WorkTrackPtrPtr = GpuTracks.Find(QueueInfo.Id | 0xFF000000);
+				if (WorkTrackPtrPtr == nullptr)
+				{
+					// Create new Timing Events track for the GPU queue.
+					const FString TrackName = FString::Printf(TEXT("GPU%u - %s %u - WORK"), QueueInfo.GPU, QueueInfo.Name, QueueInfo.Index);
+					TSharedPtr<FGpuTimingTrack> Track = MakeShared<FGpuTimingTrack>(*this, TrackName, nullptr, QueueInfo.WorkTimelineIndex, QueueInfo.Id | 0xFF000000);
+					Track->SetOrder(GpuTrackOrder);
+					Track->SetVisibilityFlag(bShowHideAllGpuTracks);
+					GpuTracks.Add(QueueInfo.Id | 0xFF000000, Track);
+					InSession.AddScrollableTrack(Track);
+				}
+				else
+				{
+					TSharedPtr<FGpuTimingTrack> Track = *WorkTrackPtrPtr;
+					if (Track->GetOrder() != GpuTrackOrder)
+					{
+						Track->SetOrder(GpuTrackOrder);
+						bTracksOrderChanged = true;
+					}
+				}
+				GpuTrackOrder += 1;
+
+				// Check if there is an available GPU track for this queue.
+				TSharedPtr<FGpuTimingTrack>* TrackPtrPtr = GpuTracks.Find(QueueInfo.Id);
+				if (TrackPtrPtr == nullptr)
+				{
+					// Create new Timing Events track for the GPU Queue.
+					const FString TrackName = FString::Printf(TEXT("GPU%u - %s %u"), QueueInfo.GPU, QueueInfo.Name, QueueInfo.Index);
+					TSharedPtr<FGpuTimingTrack> Track = MakeShared<FGpuTimingTrack>(*this, TrackName, nullptr, QueueInfo.TimelineIndex, QueueInfo.Id);
+					Track->SetOrder(GpuTrackOrder);
+					Track->SetVisibilityFlag(bShowHideAllGpuTracks);
+					GpuTracks.Add(QueueInfo.Id, Track);
+					InSession.AddScrollableTrack(Track);
+				}
+				else
+				{
+					TSharedPtr<FGpuTimingTrack> Track = *TrackPtrPtr;
+					if (Track->GetOrder() != GpuTrackOrder)
+					{
+						Track->SetOrder(GpuTrackOrder);
+						bTracksOrderChanged = true;
+					}
+				}
+				GpuTrackOrder += 99;
+			});
 
 			// Iterate through threads.
 			const TraceServices::IThreadProvider& ThreadProvider = TraceServices::ReadThreadProvider(InAnalysisSession);
-			ThreadProvider.EnumerateThreads([this, &InSession, &bTracksOrderChanged, &Order, TimingProfilerProvider, LoadTimeProfilerProvider](const TraceServices::FThreadInfo& ThreadInfo)
+			ThreadProvider.EnumerateThreads([this, &InSession, &bTracksOrderChanged, &CpuTrackOrder, TimingProfilerProvider, LoadTimeProfilerProvider](const TraceServices::FThreadInfo& ThreadInfo)
 			{
 				// Check if this thread is part of a group?
 				bool bIsGroupVisible = bShowHideAllCpuTracks;
@@ -273,13 +392,13 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 				if (!ThreadGroups.Contains(GroupName))
 				{
 					// Note: The GroupName pointer should be valid for the duration of the session.
-					ThreadGroups.Add(GroupName, { GroupName, bIsGroupVisible, 0, Order });
+					ThreadGroups.Add(GroupName, { GroupName, bIsGroupVisible, 0, CpuTrackOrder });
 				}
 				else
 				{
 					FThreadGroup& ThreadGroup = ThreadGroups[GroupName];
 					bIsGroupVisible = ThreadGroup.bIsVisible;
-					ThreadGroup.Order = Order;
+					ThreadGroup.Order = CpuTrackOrder;
 				}
 
 				// Check if there is an available Asset Loading track for this thread.
@@ -301,7 +420,7 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 
 						// Create new Timing Events track for the CPU thread.
 						TSharedPtr<FCpuTimingTrack> Track = MakeShared<FCpuTimingTrack>(*this, TrackName, GroupName, CpuTimelineIndex, ThreadInfo.Id);
-						Track->SetOrder(Order);
+						Track->SetOrder(CpuTrackOrder);
 						CpuTracks.Add(ThreadInfo.Id, Track);
 
 						FThreadGroup& ThreadGroup = ThreadGroups[GroupName];
@@ -323,9 +442,9 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 					else
 					{
 						TSharedPtr<FCpuTimingTrack> Track = *TrackPtrPtr;
-						if (Track->GetOrder() != Order)
+						if (Track->GetOrder() != CpuTrackOrder)
 						{
-							Track->SetOrder(Order);
+							Track->SetOrder(CpuTrackOrder);
 							bTracksOrderChanged = true;
 						}
 					}
@@ -333,7 +452,7 @@ void FThreadTimingSharedState::Tick(Timing::ITimingViewSession& InSession, const
 
 				constexpr int32 OrderIncrement = FTimingTrackOrder::GroupRange / 1000; // distribute max 1000 tracks in the order group range
 				static_assert(OrderIncrement >= 1, "Order group range too small");
-				Order += OrderIncrement;
+				CpuTrackOrder += OrderIncrement;
 			});
 
 			if (bTracksOrderChanged)
@@ -461,18 +580,21 @@ void FThreadTimingSharedState::SetAllGpuTracksToggle(bool bOnOff)
 {
 	bShowHideAllGpuTracks = bOnOff;
 
-	if (GpuTrack.IsValid())
+	if (OldGpu1Track.IsValid())
 	{
-		GpuTrack->SetVisibilityFlag(bShowHideAllGpuTracks);
+		OldGpu1Track->SetVisibilityFlag(bShowHideAllGpuTracks);
 	}
-	if (Gpu2Track.IsValid())
+	if (OldGpu2Track.IsValid())
 	{
-		Gpu2Track->SetVisibilityFlag(bShowHideAllGpuTracks);
+		OldGpu2Track->SetVisibilityFlag(bShowHideAllGpuTracks);
 	}
-	if (GpuTrack.IsValid() || Gpu2Track.IsValid())
+	for (const auto& KV : GpuTracks)
 	{
-		TimingView->HandleTrackVisibilityChanged();
+		FGpuTimingTrack& Track = *KV.Value;
+		Track.SetVisibilityFlag(bShowHideAllGpuTracks);
 	}
+
+	TimingView->HandleTrackVisibilityChanged();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -539,16 +661,26 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMaxEventInstance(ui
 		}
 	}
 
-	if (GpuTrack.IsValid() && GpuTrack->IsVisible())
+	if (OldGpu1Track.IsValid() && OldGpu1Track->IsVisible())
 	{
-		TrackEvent = GpuTrack->FindMaxEventInstance(TimerId, StartTime, EndTime);
+		TrackEvent = OldGpu1Track->FindMaxEventInstance(TimerId, StartTime, EndTime);
 		CompareAndAssignEvent(TimingEvent, TrackEvent);
 	}
 
-	if (Gpu2Track.IsValid() && Gpu2Track->IsVisible())
+	if (OldGpu2Track.IsValid() && OldGpu2Track->IsVisible())
 	{
-		TrackEvent = Gpu2Track->FindMaxEventInstance(TimerId, StartTime, EndTime);
+		TrackEvent = OldGpu2Track->FindMaxEventInstance(TimerId, StartTime, EndTime);
 		CompareAndAssignEvent(TimingEvent, TrackEvent);
+	}
+
+	for (const auto& KV : GpuTracks)
+	{
+		const FGpuTimingTrack& Track = *KV.Value;
+		if (Track.IsVisible())
+		{
+			TrackEvent = Track.FindMaxEventInstance(TimerId, StartTime, EndTime);
+			CompareAndAssignEvent(TimingEvent, TrackEvent);
+		}
 	}
 
 	return TimingEvent;
@@ -584,16 +716,26 @@ TSharedPtr<const ITimingEvent> FThreadTimingSharedState::FindMinEventInstance(ui
 		}
 	}
 
-	if (GpuTrack.IsValid() && GpuTrack->IsVisible())
+	if (OldGpu1Track.IsValid() && OldGpu1Track->IsVisible())
 	{
-		TrackEvent = GpuTrack->FindMinEventInstance(TimerId, StartTime, EndTime);
+		TrackEvent = OldGpu1Track->FindMinEventInstance(TimerId, StartTime, EndTime);
 		CompareAndAssignEvent(TimingEvent, TrackEvent);
 	}
 
-	if (Gpu2Track.IsValid() && Gpu2Track->IsVisible())
+	if (OldGpu2Track.IsValid() && OldGpu2Track->IsVisible())
 	{
-		TrackEvent = Gpu2Track->FindMinEventInstance(TimerId, StartTime, EndTime);
+		TrackEvent = OldGpu2Track->FindMinEventInstance(TimerId, StartTime, EndTime);
 		CompareAndAssignEvent(TimingEvent, TrackEvent);
+	}
+
+	for (const auto& KV : GpuTracks)
+	{
+		const FGpuTimingTrack& Track = *KV.Value;
+		if (Track.IsVisible())
+		{
+			TrackEvent = Track.FindMinEventInstance(TimerId, StartTime, EndTime);
+			CompareAndAssignEvent(TimingEvent, TrackEvent);
+		}
 	}
 
 	return TimingEvent;

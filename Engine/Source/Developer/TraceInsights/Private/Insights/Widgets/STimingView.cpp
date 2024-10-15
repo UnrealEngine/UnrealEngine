@@ -560,9 +560,30 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool STimingView::IsGpuTrackVisible() const
+bool STimingView::IsOldGpu1TrackVisible() const
 {
-	return ThreadTimingSharedState && ThreadTimingSharedState->IsGpuTrackVisible();
+	return ThreadTimingSharedState && ThreadTimingSharedState->IsOldGpu1TrackVisible();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::IsOldGpu2TrackVisible() const
+{
+	return ThreadTimingSharedState && ThreadTimingSharedState->IsOldGpu2TrackVisible();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::IsAnyGpuTrackVisible() const
+{
+	return ThreadTimingSharedState && ThreadTimingSharedState->IsAnyGpuTrackVisible();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+bool STimingView::IsGpuTrackVisible(uint32 InQueueId) const
+{
+	return ThreadTimingSharedState && ThreadTimingSharedState->IsGpuTrackVisible(InQueueId);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

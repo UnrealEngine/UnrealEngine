@@ -52,6 +52,8 @@ public:
 	* @param EndTime	The ending timestamp of the event in seconds.
 	*/
 	virtual void AppendEndEvent(double EndTime) = 0;
+
+	virtual double GetLastTimestamp() const { return 0.0; }
 };
 
 template<typename InEventType, typename SettingsType = FMonotonicTimelineDefaultSettings>
@@ -80,6 +82,11 @@ public:
 	}
 
 	virtual ~TMonotonicTimeline() = default;
+
+	virtual double GetLastTimestamp() const override
+	{
+		return DetailLevels[0].InsertionState.LastTime;
+	}
 
 	virtual void AppendBeginEvent(double StartTime, const EventType& Event) override
 	{

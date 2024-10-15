@@ -357,7 +357,10 @@ public:
 
 	void HandleTrackVisibilityChanged();
 
-	bool IsGpuTrackVisible() const;
+	bool IsOldGpu1TrackVisible() const;
+	bool IsOldGpu2TrackVisible() const;
+	bool IsAnyGpuTrackVisible() const;
+	bool IsGpuTrackVisible(uint32 InQueueId) const;
 	bool IsCpuTrackVisible(uint32 InThreadId) const;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -544,7 +547,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FReply AllowTracksToProcessOnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
 	void SetTrackPosY(TSharedPtr<FBaseTimingTrack>& TrackPtr, float TrackPosY) const;
-	
+
 	void FindFirstEvent();
 	void FindPrevEvent();
 	void FindNextEvent();
@@ -560,10 +563,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	void EnumerateFilteredTracks(TSharedPtr<UE::Insights::FFilterConfigurator> FilterConfigurator, TSharedPtr<const FBaseTimingTrack> PriorityTrack, EnumerateFilteredTracksCallback Callback);
 
 	ETraceFrameType GetFrameTypeToSnapTo();
-	
+
 	/** The FilterConfigurator needs to be updated so that custom filters work correctly when analysis is still running
-	* and the timer list can change. 
-	 */ 
+	  * and the timer list can change.
+	  */
 	void UpdateFilters();
 
 	bool IsInTimingProfiler() const;
@@ -608,7 +611,7 @@ protected:
 
 	// Shared state for Regions tracks
 	TSharedPtr<FTimingRegionsSharedState> TimingRegionsSharedState;
-	
+
 	////////////////////////////////////////////////////////////
 
 	/** The time ruler track. It includes the custom time markers (ones user can drag with mouse). */
@@ -788,7 +791,7 @@ protected:
 	static uint32 TimingViewId;
 	const FName QuickFindTabId;
 	bool bUpdateFilters = true;
-	
+
 	// Used only between the creation of the widget and the spawning of the owning tab. When the tab is spawned, we relinquish ownership.
 	TSharedPtr<::Insights::SQuickFind> QuickFindWidgetSharedPtr;
 	TWeakPtr<::Insights::SQuickFind> QuickFindWidgetWeakPtr;

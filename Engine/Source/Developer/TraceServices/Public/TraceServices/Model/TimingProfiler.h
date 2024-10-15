@@ -66,14 +66,51 @@ struct FTimingProfilerButterflyNode
 	TArray<FTimingProfilerButterflyNode*> Children;
 };
 
-struct FCreateAggreationParams
+struct FCreateAggregationParams
 {
-	double IntervalStart;
-	double IntervalEnd;
+	// The start timestamp in seconds.
+	double IntervalStart = 0.0;
+
+	// The end timestamp in seconds.
+	double IntervalEnd = 0.0;
+
+	// A boolean value to specify if aggregation should include the old GPU timeline.
+	bool bIncludeOldGpu1 = false;
+
+	// A boolean value to specify if aggregation should include the old GPU timeline.
+	bool bIncludeOldGpu2 = false;
+
+	// A function to filter the GPU queues to aggregate.
+	TFunction<bool(uint32)> GpuQueueFilter;
+
+	// A function to filter the CPU threads to aggregate.
 	TFunction<bool(uint32)> CpuThreadFilter;
-	bool IncludeGpu;
+
+	// The type of frame to use for frame stats aggregation. ETraceFrameType::TraceFrameType_Count means no frame aggregation.
 	ETraceFrameType FrameType = ETraceFrameType::TraceFrameType_Count;
+
 	TSharedPtr<TraceServices::FCancellationToken> CancellationToken;
+};
+
+struct FCreateButterflyParams
+{
+	// The start timestamp in seconds.
+	double IntervalStart = 0.0;
+
+	// The end timestamp in seconds.
+	double IntervalEnd = 0.0;
+
+	// A boolean value to specify if aggregation should include the old GPU timeline.
+	bool bIncludeOldGpu1 = false;
+
+	// A boolean value to specify if aggregation should include the old GPU timeline.
+	bool bIncludeOldGpu2 = false;
+
+	// A function to filter the GPU queues to aggregate.
+	TFunction<bool(uint32)> GpuQueueFilter;
+
+	// A function to filter the CPU threads to aggregate.
+	TFunction<bool(uint32)> CpuThreadFilter;
 };
 
 class ITimingProfilerButterfly
@@ -89,7 +126,19 @@ class ITimingProfilerTimerReader
 public:
 	virtual const FTimingProfilerTimer* GetTimer(uint32 TimerId) const = 0;
 	virtual uint32 GetTimerCount() const = 0;
-	virtual TArrayView<const uint8> GetMetadata(uint32 TimerId) const = 0;
+	virtual uint32 GetOriginalTimerIdFromMetadata(uint32 MetadataTimerId) const { return MetadataTimerId; }
+	virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const { return TArrayView<const uint8>(); }
+};
+
+struct FGpuQueueInfo
+{
+	uint32 Id = 0;
+	uint8 GPU = 0;
+	uint8 Index = 0;
+	uint8 Type = 0;
+	const TCHAR* Name = nullptr;
+	uint32 TimelineIndex = ~0;
+	uint32 WorkTimelineIndex = ~0;
 };
 
 class ITimingProfilerProvider
@@ -99,31 +148,46 @@ public:
 	typedef ITimeline<FTimingProfilerEvent> Timeline;
 
 	virtual ~ITimingProfilerProvider() = default;
+
 	virtual bool GetCpuThreadTimelineIndex(uint32 ThreadId, uint32& OutTimelineIndex) const = 0;
 	virtual bool GetGpuTimelineIndex(uint32& OutTimelineIndex) const = 0;
 	virtual bool GetGpu2TimelineIndex(uint32& OutTimelineIndex) const = 0;
+	virtual void EnumerateGpuQueues(TFunctionRef<void(const FGpuQueueInfo&)> Callback) const {}
+
 	virtual bool ReadTimeline(uint32 Index, TFunctionRef<void(const Timeline&)> Callback) const = 0;
 	virtual uint32 GetTimelineCount() const = 0;
 	virtual void EnumerateTimelines(TFunctionRef<void(const Timeline&)> Callback) const = 0;
+
 	virtual void ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const = 0;
+	virtual uint32 GetOriginalTimerIdFromMetadata(uint32 MetadataTimerId) const { return MetadataTimerId; }
+	virtual TArrayView<const uint8> GetMetadata(uint32 MetadataTimerId) const { return TArrayView<const uint8>(); }
 
 	/**
-	* Create a table of aggregated stats.
+	* Creates a table of aggregated stats.
 	*
-	* @param Params				The params for the aggregation.
+	* @param Params	The params for the aggregation.
 	*/
-	virtual ITable<FTimingProfilerAggregatedStats>* CreateAggregation(const FCreateAggreationParams& Params) const = 0;
+	virtual ITable<FTimingProfilerAggregatedStats>* CreateAggregation(const FCreateAggregationParams& Params) const { return nullptr; }
 
 	/**
-	* Create a table of aggregated stats.
+	* Creates a butterfly aggregation.
 	*
-	* @param IntervalStart		The start timestamp in seconds.
-	* @param IntervalEnd		The end timestamp in seconds.
-	* @param CpuThreadFilter	A function to filter the CPU threads to aggregate.
-	* @param IncludeGpu			A boolean value to specify if aggregaton should include GPU timelines.
-	* @param FrameType			The type of frame to use for frame stats aggregation. ETraceFrameType::TraceFrameType_Count means no frame aggregation.
+	* @param Params	The params for the aggregation.
 	*/
-	virtual ITimingProfilerButterfly* CreateButterfly(double IntervalStart, double IntervalEnd, TFunctionRef<bool(uint32)> CpuThreadFilter, bool IncludeGpu) const = 0;
+	virtual ITimingProfilerButterfly* CreateButterfly(const FCreateButterflyParams& Params) const { return nullptr; }
+
+	UE_DEPRECATED(5.6, "Use FCreateButterflyParams instead.")
+	virtual ITimingProfilerButterfly* CreateButterfly(double IntervalStart, double IntervalEnd, TFunctionRef<bool(uint32)> CpuThreadFilter, bool bIncludeGpu) const
+	{
+		FCreateButterflyParams Params;
+		Params.IntervalStart = IntervalStart;
+		Params.IntervalEnd = IntervalEnd;
+		Params.bIncludeOldGpu1 = bIncludeGpu;
+		Params.bIncludeOldGpu2 = bIncludeGpu;
+		//Params.GpuQueueFilter = ;
+		Params.CpuThreadFilter = [CpuThreadFilter](uint32 QueueId) { return CpuThreadFilter(QueueId); };
+		return CreateButterfly(Params);
+	}
 };
 
 /*
@@ -136,18 +200,37 @@ public:
 	virtual ~IEditableTimingProfilerProvider() = default;
 
 	/*
-	* A new CPU timer object has been found.
+	* Adds/registers a new CPU timer.
 	*
 	* @param Name	The name attached to the timer.
 	* @param File	The source file in which the timer is defined.
 	* @param Line	The line number of the source file in which the timer is defined.
 	*
-	* @return The identity of the CPU timer object.
+	* @return The identity of the CPU timer.
 	*/
 	virtual uint32 AddCpuTimer(FStringView Name, const TCHAR* File, uint32 Line) = 0;
 
 	/*
-	* Update an existing timer with information. Some information is unavailable when it's created.
+	* Adds/registers a new GPU timer.
+	*
+	* @param Name	The name attached to the timer.
+	* @param File	The source file in which the timer is defined.
+	* @param Line	The line number of the source file in which the timer is defined.
+	*
+	* @return The identity of the GPU timer.
+	*/
+	virtual uint32 AddGpuTimer(FStringView Name, const TCHAR* File, uint32 Line) { return 0; }
+
+	/*
+	* Updates an existing timer with information. Some information is unavailable when it's created.
+	*
+	* @param TimerId	The identity of the timer to update.
+	* @param Name		The name attached to the timer.
+	*/
+	virtual void SetTimerName(uint32 TimerId, FStringView Name) = 0;
+
+	/*
+	* Updates an existing timer with information. Some information is unavailable when it's created.
 	*
 	* @param TimerId	The identity of the timer to update.
 	* @param Name		The name attached to the timer.
@@ -157,7 +240,7 @@ public:
 	virtual void SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line) = 0;
 
 	/*
-	* Add metadata to a timer.
+	* Adds metadata to a CPU or GPU timer.
 	*
 	* @param OriginalTimerId	The identity of the timer to add metadata to.
 	* @param Metadata			The metadata.
@@ -167,22 +250,45 @@ public:
 	virtual uint32 AddMetadata(uint32 OriginalTimerId, TArray<uint8>&& Metadata) = 0;
 
 	/*
-	* Get metadata for a timer.
+	* Gets metadata by id.
 	*
-	* @param TimerId	The identity of the metadata to retrieve.
+	* @param MetadataTimerId	The identity of the metadata.
 	*
 	* @return The metadata.
 	*/
-	virtual TArrayView<const uint8> GetMetadata(uint32 TimerId) const = 0;
+	virtual TArrayView<uint8> GetEditableMetadata(uint32 MetadataTimerId) = 0;
 
 	/*
-	* Get an object to receive ordered timeline events for a thread.
+	* Adds a new GPU queue.
+	*
+	* @param QueueId	The GPU queue for which the events are for.
+	*/
+	virtual void AddGpuQueue(uint32 QueueId, uint8 GPU, uint8 Index, uint8 Type, const TCHAR* Name) {}
+
+	/*
+	* Gets an object to receive ordered timeline events for a CPU thread.
 	*
 	* @param ThreadId	The thread for which the events are for.
 	*
 	* @return The object to receive the serial events for the specified thread.
 	*/
 	virtual IEditableTimeline<FTimingProfilerEvent>& GetCpuThreadEditableTimeline(uint32 ThreadId) = 0;
+
+	/*
+	* Gets an object to receive ordered timeline events for a GPU queue.
+	*
+	* @param QueueId	The queue for which the events are for.
+	*
+	* @return The object to receive the serial events for the specified queue.
+	*/
+	virtual IEditableTimeline<FTimingProfilerEvent>* GetGpuQueueEditableTimeline(uint32 QueueId) { return nullptr; }
+	virtual IEditableTimeline<FTimingProfilerEvent>* GetGpuQueueWorkEditableTimeline(uint32 QueueId) { return nullptr; }
+
+	/*
+	* Gets the read provider.
+	* @returns The read only provider or nullptr if not available.
+	*/
+	virtual const ITimingProfilerProvider* GetReadProvider() const { return nullptr; }
 };
 
 TRACESERVICES_API FName GetTimingProfilerProviderName();

@@ -3,8 +3,10 @@
 #include "GpuProfilerTraceAnalysis.h"
 
 #include "AnalysisServicePrivate.h"
+#include "CborWriter.h"
 #include "Common/Utils.h"
 #include "HAL/LowLevelMemTracker.h"
+#include "Serialization/MemoryWriter.h"
 
 namespace TraceServices
 {
@@ -19,6 +21,18 @@ void FGpuProfilerAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 {
 	auto& Builder = Context.InterfaceBuilder;
 
+	// The New GPU Profiler
+	Builder.RouteEvent(RouteId_Init, "GpuProfiler", "Init");
+	Builder.RouteEvent(RouteId_QueueSpec, "GpuProfiler", "QueueSpec");
+	Builder.RouteEvent(RouteId_EventFrameBoundary, "GpuProfiler", "EventFrameBoundary");
+	Builder.RouteEvent(RouteId_EventBeginBreadcrumb, "GpuProfiler", "EventBeginBreadcrumb");
+	Builder.RouteEvent(RouteId_EventEndBreadcrumb, "GpuProfiler", "EventEndBreadcrumb");
+	Builder.RouteEvent(RouteId_EventBeginWork, "GpuProfiler", "EventBeginWork");
+	Builder.RouteEvent(RouteId_EventEndWork, "GpuProfiler", "EventEndWork");
+	Builder.RouteEvent(RouteId_EventStats, "GpuProfiler", "EventStats");
+
+	// The Old GPU Profiler (deprecated in UE 5.6)
+	// Analysis code is maintained for backward compatibility with old traces.
 	Builder.RouteEvent(RouteId_EventSpec, "GpuProfiler", "EventSpec");
 	Builder.RouteEvent(RouteId_Frame, "GpuProfiler", "Frame");
 	Builder.RouteEvent(RouteId_Frame2, "GpuProfiler", "Frame2");
@@ -41,12 +55,139 @@ bool FGpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 {
 	LLM_SCOPE_BYNAME(TEXT("Insights/FGpuProfilerAnalyzer"));
 
-	FAnalysisSessionEditScope _(Session);
-
 	const auto& EventData = Context.EventData;
 
 	switch (RouteId)
 	{
+
+	//////////////////////////////////////////////////
+	// The New GPU Profiler
+
+	case RouteId_Init:
+	{
+		Version = (uint32)EventData.GetValue<uint8>("Version");
+		UE_LOG(LogTraceServices, Log, TEXT("[GPU] Init Version=%u"), Version);
+		break;
+	}
+	case RouteId_QueueSpec:
+	{
+		const uint32 QueueId = EventData.GetValue<uint32>("QueueId");
+
+		const uint8 GPU = (QueueId >> 8) & 0xFF;
+		const uint8 Index = (QueueId >> 16) & 0xFF;
+		const uint8 Type = QueueId & 0xFF;
+
+		FString Name;
+		EventData.GetString("TypeString", Name);
+
+		UE_LOG(LogTraceServices, Log, TEXT("[GPU] QueueSpec QueueId=%u, GPU=%u, Index=%u, Type=%d \"%s\""), QueueId, (uint32)GPU, (uint32)Index, (uint32)Type, *Name);
+
+		FAnalysisSessionEditScope _(Session);
+		const TCHAR* PersistentName = Session.StoreString(Name);
+
+		TimingProfilerProvider.AddGpuQueue(QueueId, GPU, Index, Type, PersistentName);
+		break;
+	}
+	case RouteId_EventFrameBoundary:
+	{
+		const uint32 QueueId = EventData.GetValue<uint32>("QueueId");
+		const uint32 FrameNumber = EventData.GetValue<uint32>("FrameNumber");
+
+		UE_LOG(LogTraceServices, VeryVerbose, TEXT("[GPU] EventFrameBoundary QueueId=%u, FrameNumber=%u"), QueueId, FrameNumber);
+
+		FQueue& Queue = GetOrAddQueue(QueueId);
+		Queue.FrameNumber = FrameNumber;
+		break;
+	}
+	case RouteId_EventBeginBreadcrumb:
+	{
+		const uint32 QueueId = EventData.GetValue<uint32>("QueueId");
+		const uint64 GPUTimestampTOP = EventData.GetValue<uint64>("GPUTimestampTOP");
+		const double Time = Context.EventTime.AsSeconds(GPUTimestampTOP);
+
+		FString Name;
+		EventData.GetString("Name", Name);
+
+		UE_LOG(LogTraceServices, VeryVerbose, TEXT("[GPU] EventBeginBreadcrumb QueueId=%u, Time=%f, Name=\"%s\""), QueueId, Time, *Name);
+
+		FQueue& Queue = GetOrAddQueue(QueueId);
+		const uint32 TimerId = GetOrAddTimerId(Name);
+		BeginEvent(Queue, 0, Time, TimerId);
+		break;
+	}
+	case RouteId_EventEndBreadcrumb:
+	{
+		const uint32 QueueId = EventData.GetValue<uint32>("QueueId");
+		const uint64 GPUTimestampBOP = EventData.GetValue<uint64>("GPUTimestampBOP");
+		const double Time = Context.EventTime.AsSeconds(GPUTimestampBOP);
+
+		FString Name;
+		EventData.GetString("Name", Name);
+
+		UE_LOG(LogTraceServices, VeryVerbose, TEXT("[GPU] EventEndBreadcrumb QueueId=%u, Time=%f, Name=\"%s\""), QueueId, Time, *Name);
+
+		FQueue& Queue = GetOrAddQueue(QueueId);
+		const uint32 TimerId = GetOrAddTimerId(Name);
+		EndEvent(Queue, 0, Time, TimerId);
+		break;
+	}
+	case RouteId_EventBeginWork:
+	{
+		const uint32 QueueId = EventData.GetValue<uint32>("QueueId");
+		const uint64 GPUTimestampTOP = EventData.GetValue<uint64>("GPUTimestampTOP");
+		double Time = Context.EventTime.AsSeconds(GPUTimestampTOP);
+		//const uint64 CPUTimestamp = EventData.GetValue<uint64>("CPUTimestamp"); // not used
+
+		UE_LOG(LogTraceServices, VeryVerbose, TEXT("[GPU] EventBeginWork QueueId=%u, GPUTimestampTOP=%f"), QueueId, Time);
+
+		if (GpuWorkTimerId == ~0u)
+		{
+			const FString GpuWorkTimerName(TEXT("GpuWork"));
+			GpuWorkTimerId = GetOrAddTimerId(GpuWorkTimerName);
+		}
+
+		FQueue& Queue = GetOrAddQueue(QueueId);
+		TArray<uint8> CborData;
+		{
+			CborData.Reserve(256);
+			FMemoryWriter MemoryWriter(CborData, false, true);
+			FCborWriter CborWriter(&MemoryWriter, ECborEndianness::StandardCompliant);
+			CborWriter.WriteContainerStart(ECborCode::Map, 1); // 1 is the FieldCount
+			CborWriter.WriteValue("Frame", 5);
+			CborWriter.WriteValue((int64)Queue.FrameNumber);
+		}
+		uint32 MetadataTimerId;
+		{
+			FAnalysisSessionEditScope _(Session);
+			MetadataTimerId = TimingProfilerProvider.AddMetadata(GpuWorkTimerId, MoveTemp(CborData));
+		}
+		BeginEvent(Queue, 1, Time, MetadataTimerId);
+		break;
+	}
+	case RouteId_EventEndWork:
+	{
+		uint32 QueueId = EventData.GetValue<uint32>("QueueId");
+		const uint64 GPUTimestampBOP = EventData.GetValue<uint64>("GPUTimestampBOP");
+		const double Time = Context.EventTime.AsSeconds(GPUTimestampBOP);
+
+		UE_LOG(LogTraceServices, VeryVerbose, TEXT("[GPU] EventEndWork QueueId=%u, GPUTimestampBOP=%f"), QueueId, Time);
+
+		FQueue& Queue = GetOrAddQueue(QueueId);
+		EndEvent(Queue, 1, Time, GpuWorkTimerId);
+		break;
+	}
+	case RouteId_EventStats:
+	{
+		const uint32 QueueId = EventData.GetValue<uint32>("QueueId");
+		const uint32 NumDraws = EventData.GetValue<uint32>("NumDraws");
+		const uint32 NumPrimitives = EventData.GetValue<uint32>("NumPrimitives");
+		//TODO: counters
+		break;
+	}
+
+	//////////////////////////////////////////////////
+	// The Old GPU Profiler
+
 	case RouteId_EventSpec:
 	{
 		uint32 EventType = EventData.GetValue<uint32>("EventType");
@@ -56,10 +197,12 @@ bool FGpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 		uint32* TimerIndexPtr = EventTypeMap.Find(EventType);
 		if (!TimerIndexPtr)
 		{
+			FAnalysisSessionEditScope _(Session);
 			EventTypeMap.Add(EventType, TimingProfilerProvider.AddGpuTimer(FStringView(NameTChar.Get(), NameTChar.Length())));
 		}
 		else
 		{
+			FAnalysisSessionEditScope _(Session);
 			TimingProfilerProvider.SetTimerName(*TimerIndexPtr, FStringView(NameTChar.Get(), NameTChar.Length()));
 		}
 		break;
@@ -67,6 +210,8 @@ bool FGpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	case RouteId_Frame:
 	case RouteId_Frame2:
 	{
+		FAnalysisSessionEditScope _(Session);
+
 		TraceServices::FTimingProfilerProvider::TimelineInternal& ThisTimeline = (RouteId == RouteId_Frame) ?
 			TimingProfilerProvider.EditGpuTimeline() :
 			TimingProfilerProvider.EditGpu2Timeline();
@@ -150,9 +295,129 @@ bool FGpuProfilerAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 		Session.UpdateDurationSeconds(LastTime);
 		break;
 	}
-	}
+
+	//////////////////////////////////////////////////
+
+	} // switch (RouteId)
 
 	return true;
+}
+
+uint32 FGpuProfilerAnalyzer::GetOrAddTimerId(const FString& Breadcrumb)
+{
+	const uint32* FoundTimerId = BreadcrumbMap.Find(Breadcrumb);
+	if (FoundTimerId)
+	{
+		return *FoundTimerId;
+	}
+	else
+	{
+		FAnalysisSessionEditScope _(Session);
+		uint32 TimerId = TimingProfilerProvider.AddGpuTimer(Breadcrumb);
+		const TCHAR* TimerName = nullptr;
+		TimingProfilerProvider.ReadTimers([TimerId, &TimerName](const ITimingProfilerTimerReader& TimerReader)
+			{
+				const FTimingProfilerTimer* Timer = TimerReader.GetTimer(TimerId);
+				if (Timer)
+				{
+					TimerName = Timer->Name;
+				}
+			});
+		BreadcrumbMap.Add(Breadcrumb, TimerId);
+		TimerMap.Add(TimerId, TimerName);
+		return TimerId;
+	}
+}
+
+const TCHAR* FGpuProfilerAnalyzer::GetTimerName(uint32 TimerId) const
+{
+	const TCHAR* const* TimerNamePtr = TimerMap.Find(TimerId);
+	return TimerNamePtr ? *TimerNamePtr : TEXT("<unknown>");
+}
+
+FGpuProfilerAnalyzer::FQueue& FGpuProfilerAnalyzer::GetOrAddQueue(uint32 QueueId)
+{
+	FQueue* FoundQueue = Queues.Find(QueueId);
+	if (FoundQueue)
+	{
+		return *FoundQueue;
+	}
+	FQueue& NewQueue = Queues.Add(QueueId);
+	NewQueue.Id = QueueId;
+	return NewQueue;
+}
+
+void FGpuProfilerAnalyzer::BeginEvent(FQueue& Queue, int32 StackIndex, double BeginEventTime, uint32 BeginEventTimerId)
+{
+	Queue.Stack[StackIndex].Push({ BeginEventTime, BeginEventTimerId });
+
+	FAnalysisSessionEditScope _(Session);
+	IEditableTimeline<FTimingProfilerEvent>* Timeline = (StackIndex == 1) ?
+		TimingProfilerProvider.GetGpuQueueWorkEditableTimeline(Queue.Id) :
+		TimingProfilerProvider.GetGpuQueueEditableTimeline(Queue.Id);
+	if (ensure(Timeline))
+	{
+		FTimingProfilerEvent Event;
+		Event.TimerIndex = BeginEventTimerId;
+		const double LastTimestamp = Timeline->GetLastTimestamp();
+		if (BeginEventTime < LastTimestamp)
+		{
+			UE_LOG(LogTraceServices, Error, TEXT("[GPU] %s BEGIN %u \"%s\" : Time %f < %f !!!"),
+				StackIndex == 1 ? TEXT("WORK") : TEXT("BREADCRUMB"),
+				BeginEventTimerId, GetTimerName(BeginEventTimerId),
+				BeginEventTime, LastTimestamp);
+			BeginEventTime = LastTimestamp;
+		}
+		Timeline->AppendBeginEvent(BeginEventTime, Event);
+		Session.UpdateDurationSeconds(BeginEventTime);
+	}
+}
+
+void FGpuProfilerAnalyzer::EndEvent(FQueue& Queue, int32 StackIndex, double EndEventTime, uint32 EndEventTimerId)
+{
+	if (Queue.Stack[StackIndex].IsEmpty())
+	{
+		return;
+	}
+	FOpenEvent BeginEvent = Queue.Stack[StackIndex].Pop(EAllowShrinking::No);
+	uint32 BeginEventTimerId;
+	{
+		FAnalysisSessionReadScope _(Session);
+		BeginEventTimerId = TimingProfilerProvider.GetOriginalTimerIdFromMetadata(BeginEvent.TimerId);
+	}
+	if (BeginEventTimerId != EndEventTimerId)
+	{
+		UE_LOG(LogTraceServices, Error, TEXT("[GPU] %s END %u \"%s\" (%f) != BEGIN %u \"%s\" (%f) !!!"),
+			StackIndex == 1 ? TEXT("WORK") : TEXT("BREADCRUMB"),
+			EndEventTimerId, GetTimerName(EndEventTimerId), EndEventTime,
+			BeginEventTimerId, GetTimerName(BeginEventTimerId), BeginEvent.Time);
+	}
+	if (BeginEvent.Time > EndEventTime)
+	{
+		UE_LOG(LogTraceServices, Error, TEXT("[GPU] %s END %u \"%s\" (%f) < BEGIN %u \"%s\" (%f) !!!"),
+			StackIndex == 1 ? TEXT("WORK") : TEXT("BREADCRUMB"),
+			EndEventTimerId, GetTimerName(EndEventTimerId), EndEventTime,
+			BeginEventTimerId, GetTimerName(BeginEventTimerId), BeginEvent.Time);
+	}
+
+	FAnalysisSessionEditScope _(Session);
+	IEditableTimeline<FTimingProfilerEvent>* Timeline = (StackIndex == 1) ?
+		TimingProfilerProvider.GetGpuQueueWorkEditableTimeline(Queue.Id) :
+		TimingProfilerProvider.GetGpuQueueEditableTimeline(Queue.Id);
+	if (ensure(Timeline))
+	{
+		const double LastTimestamp = Timeline->GetLastTimestamp();
+		if (EndEventTime < LastTimestamp)
+		{
+			UE_LOG(LogTraceServices, Error, TEXT("[GPU] %s END %u \"%s\" : Time %f < %f !!!"),
+				StackIndex == 1 ? TEXT("WORK") : TEXT("BREADCRUMB"),
+				EndEventTimerId, GetTimerName(EndEventTimerId),
+				EndEventTime, LastTimestamp);
+			EndEventTime = LastTimestamp;
+		}
+		Timeline->AppendEndEvent(EndEventTime);
+		Session.UpdateDurationSeconds(EndEventTime);
+	}
 }
 
 } // namespace TraceServices

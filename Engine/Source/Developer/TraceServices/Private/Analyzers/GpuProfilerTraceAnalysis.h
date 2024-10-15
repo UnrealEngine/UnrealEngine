@@ -13,6 +13,38 @@ namespace TraceServices
 class FGpuProfilerAnalyzer
 	: public UE::Trace::IAnalyzer
 {
+private:
+	enum : uint16
+	{
+		// The New GPU Profiler
+		RouteId_Init,
+		RouteId_QueueSpec,
+		RouteId_EventFrameBoundary,
+		RouteId_EventBeginBreadcrumb,
+		RouteId_EventEndBreadcrumb,
+		RouteId_EventBeginWork,
+		RouteId_EventEndWork,
+		RouteId_EventStats,
+
+		// The Old GPU Profiler
+		RouteId_EventSpec,
+		RouteId_Frame, // GPU Index 0
+		RouteId_Frame2, // GPU Index 1
+	};
+
+	struct FOpenEvent
+	{
+		double Time;
+		uint32 TimerId;
+	};
+
+	struct FQueue
+	{
+		uint32 Id = 0;
+		uint32 FrameNumber = 0;
+		TArray<FOpenEvent> Stack[2]; // [0] = breadcrumbs, [1] = work
+	};
+
 public:
 	FGpuProfilerAnalyzer(FAnalysisSession& Session, FTimingProfilerProvider& TimingProfilerProvider);
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
@@ -20,15 +52,28 @@ public:
 	virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 
 private:
-	enum : uint16
-	{
-		RouteId_EventSpec,
-		RouteId_Frame, // GPU Index 0
-		RouteId_Frame2, // GPU Index 1
-	};
+	uint32 GetOrAddTimerId(const FString& Breadcrumb);
+	const TCHAR* GetTimerName(uint32 TimerId) const;
+	FQueue& GetOrAddQueue(uint32 QueueId);
+	void BeginEvent(FQueue& Queue, int32 StackIndex, double Time, uint32 TimerId);
+	void EndEvent(FQueue& Queue, int32 StackIndex, double Time, uint32 TimerId);
 
+private:
 	FAnalysisSession& Session;
 	FTimingProfilerProvider& TimingProfilerProvider;
+
+	//////////////////////////////////////////////////
+	// The New GPU Profiler
+
+	uint32 Version = 0;
+	uint32 GpuWorkTimerId = ~0;
+	TMap<FString, uint32> BreadcrumbMap; // breadcrumb name --> GPU timer id
+	TMap<uint32, const TCHAR*> TimerMap; // GPU timer id --> persistent timer name
+	TMap<uint32, FQueue> Queues; // QueueId --> FQueue
+
+	//////////////////////////////////////////////////
+	// The Old GPU Profiler
+
 	TMap<uint64, uint32> EventTypeMap;
 	double MinTime = DBL_MIN;
 	double MinTime2 = DBL_MIN;

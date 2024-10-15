@@ -202,13 +202,14 @@ private:
 
 private:
 	// TraceServices::IEditableThreadProvider
-	virtual void					AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Priority) override;
+	virtual void AddThread(uint32 Id, const TCHAR* Name, EThreadPriority Priority) override;
 
 	// TraceServices::IEditableTimingProfilerProvider
-	virtual uint32					AddCpuTimer(FStringView Name, const TCHAR* File, uint32 Line) override;
-	virtual void					SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line) override;
-	virtual uint32					AddMetadata(uint32 MasterTimerId, TArray<uint8>&& Metadata) override;
-	virtual TArrayView<const uint8> GetMetadata(uint32 TimerId) const override;
+	virtual uint32 AddCpuTimer(FStringView Name, const TCHAR* File, uint32 Line) override;
+	virtual void SetTimerName(uint32 TimerId, FStringView Name) override;
+	virtual void SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line) override;
+	virtual uint32 AddMetadata(uint32 MasterTimerId, TArray<uint8>&& Metadata) override;
+	virtual TArrayView<uint8> GetEditableMetadata(uint32 TimerId) override;
 	virtual TraceServices::IEditableTimeline<TraceServices::FTimingProfilerEvent>& GetCpuThreadEditableTimeline(uint32 ThreadId) override;
 
 	// Callbacks from FThread to forward calls to Analyzers

@@ -43,14 +43,19 @@ public:
 	explicit FThreadTimingSharedState(STimingView* InTimingView);
 	virtual ~FThreadTimingSharedState() override = default;
 
-	TSharedPtr<FGpuTimingTrack> GetGpuTrack() { return GpuTrack; }
-	TSharedPtr<FGpuTimingTrack> GetGpu2Track() { return Gpu2Track; }
+	TSharedPtr<FGpuTimingTrack> GetOldGpu1Track() { return OldGpu1Track; }
+	TSharedPtr<FGpuTimingTrack> GetOldGpu2Track() { return OldGpu2Track; }
+	TSharedPtr<FGpuTimingTrack> GetGpuTrack(uint32 InQueueId);
 	TSharedPtr<FCpuTimingTrack> GetCpuTrack(uint32 InThreadId);
 	const TMap<uint32, TSharedPtr<FCpuTimingTrack>> GetAllCpuTracks() { return CpuTracks; }
 
-	bool IsGpuTrackVisible() const;
+	bool IsOldGpu1TrackVisible() const;
+	bool IsOldGpu2TrackVisible() const;
+	bool IsAnyGpuTrackVisible() const;
+	bool IsGpuTrackVisible(uint32 InQueueId) const;
 	bool IsCpuTrackVisible(uint32 InThreadId) const;
 
+	void GetVisibleGpuQueues(TSet<uint32>& OutSet) const;
 	void GetVisibleCpuThreads(TSet<uint32>& OutSet) const;
 	void GetVisibleTimelineIndexes(TSet<uint32>& OutSet) const;
 
@@ -94,10 +99,13 @@ private:
 	bool bShowHideAllGpuTracks = false;
 	bool bShowHideAllCpuTracks = false;
 
-	TSharedPtr<FGpuTimingTrack> GpuTrack;
-	TSharedPtr<FGpuTimingTrack> Gpu2Track;
+	TSharedPtr<FGpuTimingTrack> OldGpu1Track;
+	TSharedPtr<FGpuTimingTrack> OldGpu2Track;
 
-	/** Maps thread id to track pointer. */
+	/** Maps GPU queue id to track pointer. */
+	TMap<uint32, TSharedPtr<FGpuTimingTrack>> GpuTracks;
+
+	/** Maps CPU thread id to track pointer. */
 	TMap<uint32, TSharedPtr<FCpuTimingTrack>> CpuTracks;
 
 	/** Maps thread group name to thread group info. */

@@ -328,7 +328,7 @@ uint32 FSummarizeCpuProfilerProvider::AddCpuTimer(FStringView Name, const TCHAR*
 	return TimerId;
 }
 
-void FSummarizeCpuProfilerProvider::SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line)
+void FSummarizeCpuProfilerProvider::SetTimerName(uint32 TimerId, FStringView Name)
 {
 	check(TimerId < uint32(ScopeNames.Num()));
 	check(!Name.IsEmpty());
@@ -342,6 +342,11 @@ void FSummarizeCpuProfilerProvider::SetTimerNameAndLocation(uint32 TimerId, FStr
 	}
 }
 
+void FSummarizeCpuProfilerProvider::SetTimerNameAndLocation(uint32 TimerId, FStringView Name, const TCHAR* File, uint32 Line)
+{
+	SetTimerName(TimerId, Name);
+}
+
 uint32 FSummarizeCpuProfilerProvider::AddMetadata(uint32 MasterTimerId, TArray<uint8>&& Metadata)
 {
 	uint32 MetadataId = Metadatas.Num();
@@ -349,20 +354,20 @@ uint32 FSummarizeCpuProfilerProvider::AddMetadata(uint32 MasterTimerId, TArray<u
 	return ~MetadataId;
 }
 
-TArrayView<const uint8> FSummarizeCpuProfilerProvider::GetMetadata(uint32 TimerId) const
+TArrayView<uint8> FSummarizeCpuProfilerProvider::GetEditableMetadata(uint32 TimerId)
 {
 	if (int32(TimerId) >= 0)
 	{
-		return TArrayView<const uint8>();
+		return TArrayView<uint8>();
 	}
 
 	TimerId = ~TimerId;
 	if (TimerId >= uint32(Metadatas.Num()))
 	{
-		return TArrayView<const uint8>();
+		return TArrayView<uint8>();
 	}
 
-	const FMetadata& Metadata = Metadatas[TimerId];
+	FMetadata& Metadata = Metadatas[TimerId];
 	return Metadata.Payload;
 }
 

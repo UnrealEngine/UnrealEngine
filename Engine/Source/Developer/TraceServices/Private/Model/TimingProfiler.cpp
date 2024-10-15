@@ -12,44 +12,6 @@
 namespace TraceServices
 {
 
-struct FTimingProfilerCallstackKey
-{
-	bool operator==(const FTimingProfilerCallstackKey& Other) const
-	{
-		return Other.TimerStack == TimerStack;
-	}
-
-	friend uint32 GetTypeHash(const FTimingProfilerCallstackKey& Key)
-	{
-		return Key.Hash;
-	}
-
-	TArray<uint32> TimerStack;
-	uint32 Hash;
-};
-
-class FTimingProfilerButterfly
-	: public ITimingProfilerButterfly
-{
-public:
-	FTimingProfilerButterfly();
-	virtual ~FTimingProfilerButterfly() = default;
-	virtual const FTimingProfilerButterflyNode& GenerateCallersTree(uint32 TimerId) override;
-	virtual const FTimingProfilerButterflyNode& GenerateCalleesTree(uint32 TimerId) override;
-
-private:
-	void CreateCallersTreeRecursive(const FTimingProfilerButterflyNode* TimerNode, const FTimingProfilerButterflyNode* RootNode, FTimingProfilerButterflyNode* OutputParent);
-	void CreateCalleesTreeRecursive(const FTimingProfilerButterflyNode* TimerNode, FTimingProfilerButterflyNode* OutputParent);
-
-	FSlabAllocator Allocator;
-	TPagedArray<FTimingProfilerButterflyNode> Nodes;
-	TArray<TArray<FTimingProfilerButterflyNode*>> TimerCallstacksMap;
-	TMap<uint32, FTimingProfilerButterflyNode*> CachedCallerTrees;
-	TMap<uint32, FTimingProfilerButterflyNode*> CachedCalleeTrees;
-
-	friend class FTimingProfilerProvider;
-};
-
 FTimingProfilerProvider::FTimingProfilerProvider(IAnalysisSession& InSession)
 	: Session(InSession)
 {
@@ -135,12 +97,64 @@ uint32 FTimingProfilerProvider::AddMetadata(uint32 OriginalTimerId, TArray<uint8
 	return ~MetadataId;
 }
 
-IEditableTimeline<FTimingProfilerEvent>& FTimingProfilerProvider::GetCpuThreadEditableTimeline(uint32 ThreadId)
+uint32 FTimingProfilerProvider::GetOriginalTimerIdFromMetadata(uint32 MetadataTimerId) const
 {
-	return EditCpuThreadTimeline(ThreadId);
+	Session.ReadAccessCheck();
+
+	if (int32(MetadataTimerId) >= 0)
+	{
+		return MetadataTimerId;
+	}
+
+	MetadataTimerId = ~MetadataTimerId;
+	if (MetadataTimerId >= uint32(Metadatas.Num()))
+	{
+		return 0;
+	}
+
+	const FMetadata& Metadata = Metadatas[MetadataTimerId];
+	return Metadata.TimerId;
 }
 
-FTimingProfilerProvider::TimelineInternal& FTimingProfilerProvider::EditCpuThreadTimeline(uint32 ThreadId)
+TArrayView<const uint8> FTimingProfilerProvider::GetMetadata(uint32 MetadataTimerId) const
+{
+	Session.ReadAccessCheck();
+
+	if (int32(MetadataTimerId) >= 0)
+	{
+		return TArrayView<const uint8>();
+	}
+
+	MetadataTimerId = ~MetadataTimerId;
+	if (MetadataTimerId >= uint32(Metadatas.Num()))
+	{
+		return TArrayView<const uint8>();
+	}
+
+	const FMetadata& Metadata = Metadatas[MetadataTimerId];
+	return Metadata.Payload;
+}
+
+TArrayView<uint8> FTimingProfilerProvider::GetEditableMetadata(uint32 MetadataTimerId)
+{
+	Session.WriteAccessCheck();
+
+	if (int32(MetadataTimerId) >= 0)
+	{
+		return TArrayView<uint8>();
+	}
+
+	MetadataTimerId = ~MetadataTimerId;
+	if (MetadataTimerId >= uint32(Metadatas.Num()))
+	{
+		return TArrayView<uint8>();
+	}
+
+	FMetadata& Metadata = Metadatas[MetadataTimerId];
+	return Metadata.Payload;
+}
+
+IEditableTimeline<FTimingProfilerEvent>& FTimingProfilerProvider::GetCpuThreadEditableTimeline(uint32 ThreadId)
 {
 	Session.WriteAccessCheck();
 
@@ -173,6 +187,63 @@ FTimingProfilerProvider::TimelineInternal& FTimingProfilerProvider::EditGpu2Time
 	return Timelines[Gpu2TimelineIndex].Get();
 }
 
+void FTimingProfilerProvider::AddGpuQueue(uint32 QueueId, uint8 GPU, uint8 Index, uint8 Type, const TCHAR* Name)
+{
+	const uint32* FoundQueueIndex = GpuQueueIdToQueueIndexMap.Find(QueueId);
+	if (!FoundQueueIndex)
+	{
+		GpuQueueIdToQueueIndexMap.Add(QueueId, (uint32)GpuQueues.Num());
+
+		FGpuQueueInfo& GpuQueue = GpuQueues.AddDefaulted_GetRef();
+
+		GpuQueue.Id = QueueId;
+		GpuQueue.GPU = GPU;
+		GpuQueue.Index = Index;
+		GpuQueue.Type = Type;
+		GpuQueue.Name = Name;
+
+		GpuQueue.TimelineIndex = Timelines.Num();
+		TSharedRef<TimelineInternal> Timeline = MakeShared<TimelineInternal>(Session.GetLinearAllocator());
+		Timelines.Add(Timeline);
+
+		GpuQueue.WorkTimelineIndex = Timelines.Num();
+		TSharedRef<TimelineInternal> WorkTimeline = MakeShared<TimelineInternal>(Session.GetLinearAllocator());
+		Timelines.Add(WorkTimeline);
+	}
+}
+
+IEditableTimeline<FTimingProfilerEvent>* FTimingProfilerProvider::GetGpuQueueEditableTimeline(uint32 QueueId)
+{
+	Session.WriteAccessCheck();
+
+	const uint32* FoundQueueIndex = GpuQueueIdToQueueIndexMap.Find(QueueId);
+	if (FoundQueueIndex)
+	{
+		check(*FoundQueueIndex < (uint32)GpuQueues.Num());
+		uint32 TimelineIndex = GpuQueues[*FoundQueueIndex].TimelineIndex;
+		check(TimelineIndex < (uint32)Timelines.Num());
+		return &Timelines[TimelineIndex].Get();
+	}
+
+	return nullptr;
+}
+
+IEditableTimeline<FTimingProfilerEvent>* FTimingProfilerProvider::GetGpuQueueWorkEditableTimeline(uint32 QueueId)
+{
+	Session.WriteAccessCheck();
+
+	const uint32* FoundQueueIndex = GpuQueueIdToQueueIndexMap.Find(QueueId);
+	if (FoundQueueIndex)
+	{
+		check(*FoundQueueIndex < (uint32)GpuQueues.Num());
+		uint32 TimelineIndex = GpuQueues[*FoundQueueIndex].WorkTimelineIndex;
+		check(TimelineIndex < (uint32)Timelines.Num());
+		return &Timelines[TimelineIndex].Get();
+	}
+
+	return nullptr;
+}
+
 bool FTimingProfilerProvider::GetCpuThreadTimelineIndex(uint32 ThreadId, uint32& OutTimelineIndex) const
 {
 	Session.ReadAccessCheck();
@@ -200,6 +271,16 @@ bool FTimingProfilerProvider::GetGpu2TimelineIndex(uint32& OutTimelineIndex) con
 
 	OutTimelineIndex = Gpu2TimelineIndex;
 	return true;
+}
+
+void FTimingProfilerProvider::EnumerateGpuQueues(TFunctionRef<void(const FGpuQueueInfo&)> Callback) const
+{
+	Session.ReadAccessCheck();
+
+	for (const FGpuQueueInfo& GpuQueue : GpuQueues)
+	{
+		Callback(GpuQueue);
+	}
 }
 
 bool FTimingProfilerProvider::ReadTimeline(uint32 Index, TFunctionRef<void(const Timeline &)> Callback) const
@@ -242,44 +323,43 @@ uint32 FTimingProfilerProvider::GetTimerCount() const
 	return Timers.Num();
 }
 
-TArrayView<const uint8> FTimingProfilerProvider::GetMetadata(uint32 TimerId) const
-{
-	if (int32(TimerId) >= 0)
-	{
-		return TArrayView<const uint8>();
-	}
-
-	TimerId = ~TimerId;
-	if (TimerId >= uint32(Metadatas.Num()))
-	{
-		return TArrayView<const uint8>();
-	}
-
-	const FMetadata& Metadata = Metadatas[TimerId];
-	return Metadata.Payload;
-}
-
 void FTimingProfilerProvider::ReadTimers(TFunctionRef<void(const ITimingProfilerTimerReader&)> Callback) const
 {
 	Session.ReadAccessCheck();
 	Callback(*this);
 }
 
-ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregation(const FCreateAggreationParams& Params) const
+ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregation(const FCreateAggregationParams& Params) const
 {
 	Session.ReadAccessCheck();
 
 	TArray<const TimelineInternal*> IncludedTimelines;
-	if (Params.IncludeGpu)
+	if (Params.bIncludeOldGpu1)
 	{
 		IncludedTimelines.Add(&Timelines[GpuTimelineIndex].Get());
+	}
+	if (Params.bIncludeOldGpu2)
+	{
 		IncludedTimelines.Add(&Timelines[Gpu2TimelineIndex].Get());
 	}
-	for (const auto& KV : CpuThreadTimelineIndexMap)
+	if (Params.GpuQueueFilter)
 	{
-		if (Params.CpuThreadFilter(KV.Key))
+		for (const FGpuQueueInfo& GpuQueue : GpuQueues)
 		{
-			IncludedTimelines.Add(&Timelines[KV.Value].Get());
+			if (Params.GpuQueueFilter(GpuQueue.Id))
+			{
+				IncludedTimelines.Add(&Timelines[GpuQueue.TimelineIndex].Get());
+			}
+		}
+	}
+	if (Params.CpuThreadFilter)
+	{
+		for (const auto& KV : CpuThreadTimelineIndexMap)
+		{
+			if (Params.CpuThreadFilter(KV.Key))
+			{
+				IncludedTimelines.Add(&Timelines[KV.Value].Get());
+			}
 		}
 	}
 
@@ -320,7 +400,7 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 	}
 
 	TTable<FTimingProfilerAggregatedStats>* Table = new TTable<FTimingProfilerAggregatedStats>(AggregatedStatsTableLayout);
-	
+
 	if (Params.CancellationToken.IsValid() && Params.CancellationToken->ShouldCancel())
 	{
 		return Table;
@@ -346,11 +426,36 @@ ITable<FTimingProfilerAggregatedStats>* FTimingProfilerProvider::CreateAggregati
 	return Table;
 }
 
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FTimingProfilerButterfly
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FTimingProfilerButterfly
+	: public ITimingProfilerButterfly
+{
+public:
+	FTimingProfilerButterfly();
+	virtual ~FTimingProfilerButterfly() = default;
+	virtual const FTimingProfilerButterflyNode& GenerateCallersTree(uint32 TimerId) override;
+	virtual const FTimingProfilerButterflyNode& GenerateCalleesTree(uint32 TimerId) override;
+
+private:
+	void CreateCallersTreeRecursive(const FTimingProfilerButterflyNode* TimerNode, const FTimingProfilerButterflyNode* RootNode, FTimingProfilerButterflyNode* OutputParent);
+	void CreateCalleesTreeRecursive(const FTimingProfilerButterflyNode* TimerNode, FTimingProfilerButterflyNode* OutputParent);
+
+	FSlabAllocator Allocator;
+	TPagedArray<FTimingProfilerButterflyNode> Nodes;
+	TArray<TArray<FTimingProfilerButterflyNode*>> TimerCallstacksMap;
+	TMap<uint32, FTimingProfilerButterflyNode*> CachedCallerTrees;
+	TMap<uint32, FTimingProfilerButterflyNode*> CachedCalleeTrees;
+
+	friend class FTimingProfilerProvider;
+};
+
 FTimingProfilerButterfly::FTimingProfilerButterfly()
 	: Allocator(2 << 20)
 	, Nodes(Allocator, 1024)
 {
-
 }
 
 void FTimingProfilerButterfly::CreateCallersTreeRecursive(const FTimingProfilerButterflyNode* TimerNode, const FTimingProfilerButterflyNode* RootNode, FTimingProfilerButterflyNode* OutputParent)
@@ -455,22 +560,58 @@ const FTimingProfilerButterflyNode& FTimingProfilerButterfly::GenerateCalleesTre
 	return *Root;
 }
 
-ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterfly(double IntervalStart, double IntervalEnd, TFunctionRef<bool(uint32)> CpuThreadFilter, bool IncludeGpu) const
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FTimingProfilerCallstackKey
+{
+	bool operator==(const FTimingProfilerCallstackKey& Other) const
+	{
+		return Other.TimerStack == TimerStack;
+	}
+
+	friend uint32 GetTypeHash(const FTimingProfilerCallstackKey& Key)
+	{
+		return Key.Hash;
+	}
+
+	TArray<uint32> TimerStack;
+	uint32 Hash;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterfly(const FCreateButterflyParams& Params) const
 {
 	FTimingProfilerButterfly* Butterfly = new FTimingProfilerButterfly();
 	Butterfly->TimerCallstacksMap.AddDefaulted(Timers.Num());
 
 	TArray<const TimelineInternal*> IncludedTimelines;
-	if (IncludeGpu)
+	if (Params.bIncludeOldGpu1)
 	{
 		IncludedTimelines.Add(&Timelines[GpuTimelineIndex].Get());
+	}
+	if (Params.bIncludeOldGpu2)
+	{
 		IncludedTimelines.Add(&Timelines[Gpu2TimelineIndex].Get());
 	}
-	for (const auto& KV : CpuThreadTimelineIndexMap)
+	if (Params.GpuQueueFilter)
 	{
-		if (CpuThreadFilter(KV.Key))
+		for (const FGpuQueueInfo& GpuQueue : GpuQueues)
 		{
-			IncludedTimelines.Add(&Timelines[KV.Value].Get());
+			if (Params.GpuQueueFilter(GpuQueue.Id))
+			{
+				IncludedTimelines.Add(&Timelines[GpuQueue.TimelineIndex].Get());
+			}
+		}
+	}
+	if (Params.CpuThreadFilter)
+	{
+		for (const auto& KV : CpuThreadTimelineIndexMap)
+		{
+			if (Params.CpuThreadFilter(KV.Key))
+			{
+				IncludedTimelines.Add(&Timelines[KV.Value].Get());
+			}
 		}
 	}
 
@@ -494,9 +635,9 @@ ITimingProfilerButterfly* FTimingProfilerProvider::CreateButterfly(double Interv
 	double LastTime = 0.0;
 	for (const TimelineInternal* Timeline : IncludedTimelines)
 	{
-		Timeline->EnumerateEvents(IntervalStart, IntervalEnd, [this, IntervalStart, IntervalEnd, &CurrentCallstackKey, &CurrentCallstack, &CallstackNodeMap, &LastTime, Butterfly](bool IsEnter, double Time, const FTimingProfilerEvent& Event)
+		Timeline->EnumerateEvents(Params.IntervalStart, Params.IntervalEnd, [this, &Params, &CurrentCallstackKey, &CurrentCallstack, &CallstackNodeMap, &LastTime, Butterfly](bool IsEnter, double Time, const FTimingProfilerEvent& Event)
 		{
-			Time = FMath::Clamp(Time, IntervalStart, IntervalEnd);
+			Time = FMath::Clamp(Time, Params.IntervalStart, Params.IntervalEnd);
 			FTimingProfilerButterflyNode* ParentNode = nullptr;
 			uint32 ParentCallstackHash = 17;
 			if (CurrentCallstack.Num())

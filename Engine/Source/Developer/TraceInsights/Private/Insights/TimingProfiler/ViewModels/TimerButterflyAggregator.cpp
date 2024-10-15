@@ -23,12 +23,20 @@ namespace UE::Insights::TimingProfiler
 class FTimerButterflyAggregationWorker : public IStatsAggregationWorker
 {
 public:
-	FTimerButterflyAggregationWorker(TSharedPtr<const TraceServices::IAnalysisSession> InSession, double InStartTime, double InEndTime, const TSet<uint32>& InCpuThreads, bool bInIncludeGpuThread)
+	FTimerButterflyAggregationWorker(TSharedPtr<const TraceServices::IAnalysisSession> InSession,
+									 double InStartTime,
+									 double InEndTime,
+									 bool bInIncludeOldGpu1,
+									 bool bInIncludeOldGpu2,
+									 const TSet<uint32>& InGpuQueues,
+									 const TSet<uint32>& InCpuThreads)
 		: Session(InSession)
 		, StartTime(InStartTime)
 		, EndTime(InEndTime)
+		, bIncludeOldGpu1(bInIncludeOldGpu1)
+		, bIncludeOldGpu2(bInIncludeOldGpu2)
+		, GpuQueues(InGpuQueues)
 		, CpuThreads(InCpuThreads)
-		, bIncludeGpuThread(bInIncludeGpuThread)
 		, ResultButterfly()
 	{
 	}
@@ -44,8 +52,10 @@ private:
 	TSharedPtr<const TraceServices::IAnalysisSession> Session;
 	double StartTime;
 	double EndTime;
+	bool bIncludeOldGpu1;
+	bool bIncludeOldGpu2;
+	TSet<uint32> GpuQueues;
 	TSet<uint32> CpuThreads;
-	bool bIncludeGpuThread;
 	TUniquePtr<TraceServices::ITimingProfilerButterfly> ResultButterfly;
 };
 
@@ -55,31 +65,29 @@ void FTimerButterflyAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancell
 {
 	if (Session.IsValid() && TraceServices::ReadTimingProfilerProvider(*Session.Get()))
 	{
-		// Suspend analysis in order to avoid write locks (ones blocked by the read lock below) to further block other read locks.
-		//FAnalysisSessionSuspensionScope SessionPauseScope(*Session.Get());
-
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
 		const TraceServices::ITimingProfilerProvider& TimingProfilerProvider = *TraceServices::ReadTimingProfilerProvider(*Session.Get());
 
 		if (StartTime <= Session->GetDurationSeconds())
 		{
-			auto ThreadFilter = [this](uint32 ThreadId)
-			{
-				return CpuThreads.Contains(ThreadId);
-			};
+			TraceServices::FCreateButterflyParams Params;
+			Params.IntervalStart = StartTime;
+			Params.IntervalEnd = FMath::Min(Session->GetDurationSeconds(), EndTime);
+			Params.bIncludeOldGpu1 = bIncludeOldGpu1;
+			Params.bIncludeOldGpu2 = bIncludeOldGpu2;
+			Params.GpuQueueFilter = [this](uint32 QueueId) { return GpuQueues.Contains(QueueId); };
+			Params.CpuThreadFilter = [this](uint32 ThreadId) { return CpuThreads.Contains(ThreadId); };
 
-			double ClampedEndTime = FMath::Min(Session->GetDurationSeconds(), EndTime);
-			ResultButterfly.Reset(TimingProfilerProvider.CreateButterfly(StartTime, ClampedEndTime, ThreadFilter, bIncludeGpuThread));
+			ResultButterfly.Reset(TimingProfilerProvider.CreateButterfly(Params));
 		}
 		else
 		{
-			// Exclude all threads to receive empty results in case infinite events are in the session.
-			auto ThreadFilter = [this](uint32 ThreadId)
-			{
-				return false;
-			};
+			// Exclude all GPU and CPU timelines, to receive empty results (in case infinite events are in the session).
+			TraceServices::FCreateButterflyParams Params;
+			Params.IntervalStart = StartTime;
+			Params.IntervalEnd = EndTime;
 
-			ResultButterfly.Reset(TimingProfilerProvider.CreateButterfly(StartTime, EndTime, ThreadFilter, false));
+			ResultButterfly.Reset(TimingProfilerProvider.CreateButterfly(Params));
 		}
 	}
 }
@@ -90,7 +98,9 @@ void FTimerButterflyAggregationWorker::DoWork(TSharedPtr<TraceServices::FCancell
 
 IStatsAggregationWorker* FTimerButterflyAggregator::CreateWorker(TSharedPtr<const TraceServices::IAnalysisSession> InSession)
 {
-	bool bIsGpuTrackVisible = false;
+	bool bIsOldGpu1TrackVisible = false;
+	bool bIsOldGpu2TrackVisible = false;
+	TSet<uint32> GpuQueues;
 	TSet<uint32> CpuThreads;
 
 	TSharedPtr<STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
@@ -99,17 +109,18 @@ IStatsAggregationWorker* FTimerButterflyAggregator::CreateWorker(TSharedPtr<cons
 		TSharedPtr<STimingView> TimingView = Wnd->GetTimingView();
 		if (TimingView.IsValid())
 		{
-			bIsGpuTrackVisible = TimingView->IsGpuTrackVisible();
-
 			TSharedPtr<FThreadTimingSharedState> ThreadTimingSharedState = TimingView->GetThreadTimingSharedState();
 			if (ThreadTimingSharedState.IsValid())
 			{
+				bIsOldGpu1TrackVisible = ThreadTimingSharedState->IsOldGpu1TrackVisible();
+				bIsOldGpu2TrackVisible = ThreadTimingSharedState->IsOldGpu2TrackVisible();
+				ThreadTimingSharedState->GetVisibleGpuQueues(GpuQueues);
 				ThreadTimingSharedState->GetVisibleCpuThreads(CpuThreads);
 			}
 		}
 	}
 
-	return new FTimerButterflyAggregationWorker(InSession, GetIntervalStartTime(), GetIntervalEndTime(), CpuThreads, bIsGpuTrackVisible);
+	return new FTimerButterflyAggregationWorker(InSession, GetIntervalStartTime(), GetIntervalEndTime(), bIsOldGpu1TrackVisible, bIsOldGpu2TrackVisible, GpuQueues, CpuThreads);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

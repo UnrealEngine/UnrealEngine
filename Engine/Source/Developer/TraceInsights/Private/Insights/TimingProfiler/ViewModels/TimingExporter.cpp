@@ -766,14 +766,16 @@ int32 FTimingExporter::ExportTimerStatisticsAsText(const FString& Filename, FExp
 			return -1;
 		}
 
-		TraceServices::FCreateAggreationParams CreateAggreagationParams;
-		CreateAggreagationParams.IntervalStart = Params.IntervalStartTime;
-		CreateAggreagationParams.IntervalEnd = Params.IntervalEndTime;
-		CreateAggreagationParams.CpuThreadFilter = Params.ThreadFilter;
-		CreateAggreagationParams.IncludeGpu = true;
+		TraceServices::FCreateAggregationParams CreateAggregationParams;
+		CreateAggregationParams.IntervalStart = Params.IntervalStartTime;
+		CreateAggregationParams.IntervalEnd = Params.IntervalEndTime;
+		CreateAggregationParams.bIncludeOldGpu1 = true;
+		CreateAggregationParams.bIncludeOldGpu2 = true;
+		CreateAggregationParams.GpuQueueFilter = [](uint32) { return true; };
+		CreateAggregationParams.CpuThreadFilter = Params.ThreadFilter;
 
 		//@Todo: this does not yet handle the -column and -timers parameters.
-		StatsTable = TimingProfilerProvider->CreateAggregation(CreateAggreagationParams);
+		StatsTable = TimingProfilerProvider->CreateAggregation(CreateAggregationParams);
 	}
 
 	FStopwatch Stopwatch;
@@ -849,15 +851,16 @@ int32 FTimingExporter::ExportTimerCalleesAsText(const FString& Filename, const F
 			return nullptr;
 		}
 
-		const bool bIncludeGpu = Params.ThreadFilter(FGpuTimingTrack::Gpu1ThreadId) || Params.ThreadFilter(FGpuTimingTrack::Gpu2ThreadId);
-	
+		TraceServices::FCreateButterflyParams ButterflyParams;
+		ButterflyParams.IntervalStart = Params.IntervalStartTime;
 		// The region end interval may be inf if the capture ended before the region was closed.
-		const double ClampedEndTime = FMath::Min(Session.GetDurationSeconds(), Params.IntervalEndTime);
+		ButterflyParams.IntervalEnd = FMath::Min(Session.GetDurationSeconds(), Params.IntervalEndTime);
+		ButterflyParams.bIncludeOldGpu1 = Params.ThreadFilter(FGpuTimingTrack::Gpu1ThreadId);
+		ButterflyParams.bIncludeOldGpu2 = Params.ThreadFilter(FGpuTimingTrack::Gpu2ThreadId);
+		ButterflyParams.GpuQueueFilter = [](uint32) { return true; };
+		ButterflyParams.CpuThreadFilter = Params.ThreadFilter;
 
-		return TUniquePtr<TraceServices::ITimingProfilerButterfly>
-		{
-			TimingProfilerProvider->CreateButterfly(Params.IntervalStartTime, ClampedEndTime, Params.ThreadFilter, bIncludeGpu)
-		};
+		return TUniquePtr<TraceServices::ITimingProfilerButterfly>{ TimingProfilerProvider->CreateButterfly(ButterflyParams) };
 	}();
 
 	if (!Butterfly)
