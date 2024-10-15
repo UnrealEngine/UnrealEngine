@@ -58,6 +58,9 @@ private:
 
 	bool bCurrentlyAttached = false;
 
+	FString CurrentCaptureDestFileName;
+	uint32 CurrentCaptureFlags = 0u;
+
 #if WITH_EDITOR
 	TSharedPtr<FPixWinPluginEditorExtension> EditorExtension;
 #endif

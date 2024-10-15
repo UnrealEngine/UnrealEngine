@@ -219,10 +219,12 @@ void FPixWinPluginModule::CaptureFrame(FViewport* InViewport, uint32 InFlags, co
 void FPixWinPluginModule::BeginCapture(FRHICommandListImmediate* InRHICommandList, uint32 InFlags, const FString& InDestFileName)
 {
 #if PIX_PLUGIN_ENABLED
+	CurrentCaptureDestFileName = MakeWinPixCaptureFilePath(InDestFileName);
+	CurrentCaptureFlags = InFlags;
 	InRHICommandList->SubmitCommandsAndFlushGPU();
-	InRHICommandList->EnqueueLambda([Pix = PixGraphicsAnalysisInterface, InDestFileName](FRHICommandListImmediate& RHICommandList)
+	InRHICommandList->EnqueueLambda([Pix = PixGraphicsAnalysisInterface, DestFileName = CurrentCaptureDestFileName](FRHICommandListImmediate& RHICommandList)
 	{
-		Pix->BeginCapture(nullptr, InDestFileName);
+		Pix->BeginCapture(nullptr, DestFileName);
 	});
 #endif
 }
@@ -231,10 +233,21 @@ void FPixWinPluginModule::EndCapture(FRHICommandListImmediate* InRHICommandList)
 {
 #if PIX_PLUGIN_ENABLED
 	InRHICommandList->SubmitCommandsAndFlushGPU();
-	InRHICommandList->EnqueueLambda([Pix = PixGraphicsAnalysisInterface](FRHICommandListImmediate& RHICommandList)
+	InRHICommandList->EnqueueLambda(
+		[Pix = PixGraphicsAnalysisInterface, 
+		Flags = CurrentCaptureFlags, 
+		DestFileName = MoveTemp(CurrentCaptureDestFileName)](FRHICommandListImmediate& RHICommandList)
 	{
 		Pix->EndCapture();
+
+		// If we're already attached, don't open a new PIX instance
+		if ((Flags & IRenderCaptureProvider::ECaptureFlags_Launch) && !Pix->IsAttached())
+		{
+			Pix->OpenCapture(DestFileName);
+		}
 	});
+	CurrentCaptureFlags = 0u;
+	CurrentCaptureDestFileName.Empty();
 #endif
 }
 

@@ -76,7 +76,7 @@ namespace RenderCaptureInterface
 		{
 			GraphBuilder->AddPass(
 				RDG_EVENT_NAME("BeginCapture"),
-				ERDGPassFlags::None, 
+				ERDGPassFlags::NeverCull, 
 				[FileName = FString(InFileName)](FRHICommandListImmediate& RHICommandListLocal)
 				{
 					IRenderCaptureProvider::Get().BeginCapture(&RHICommandListLocal, IRenderCaptureProvider::ECaptureFlags_Launch, FString(FileName));
@@ -108,7 +108,7 @@ namespace RenderCaptureInterface
 
 				GraphBuilder->AddPass(
 					RDG_EVENT_NAME("EndCapture"), 
-					ERDGPassFlags::None, 
+					ERDGPassFlags::NeverCull, 
 					[](FRHICommandListImmediate& RHICommandListLocal)
 					{
 						IRenderCaptureProvider::Get().EndCapture(&RHICommandListLocal);
