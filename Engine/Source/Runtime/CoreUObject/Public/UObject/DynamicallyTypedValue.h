@@ -63,7 +63,11 @@ namespace UE
 	{
 		static COREUOBJECT_API FDynamicallyTypedValueType& NullType();
 
-		FDynamicallyTypedValue() { UE_AUTORTFM_OPEN{ InitializeToNull(); }; }
+		FDynamicallyTypedValue()
+		{
+			// Validation temporarily disabled until SOL-7252 is investigated
+			UE_AUTORTFM_OPEN_NO_VALIDATION{ InitializeToNull(); };
+		}
 		FDynamicallyTypedValue(const FDynamicallyTypedValue& Copyee) { UE_AUTORTFM_OPEN{ InitializeFromCopy(Copyee); }; }
 		FDynamicallyTypedValue(FDynamicallyTypedValue&& Movee) { UE_AUTORTFM_OPEN{ InitializeFromMove(MoveTemp(Movee)); }; }
 

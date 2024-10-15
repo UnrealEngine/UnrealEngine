@@ -3630,7 +3630,8 @@ UObject* StaticAllocateObject
 
 		// perform the UObjectBase construction in the open - we expect the GC to invoke
 		// the destructor in the case of transaction abort
-		UE_AUTORTFM_OPEN
+		// Validation temporarily disabled until SOL-7253 is investigated
+		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
 			FMemory::Memzero((void *)Obj, TotalSize);
 			new ((void *)Obj) UObjectBase(const_cast<UClass*>(InClass), InFlags|RF_NeedInitialization, InternalSetFlags, InOuter, InName, OldIndex, OldSerialNumber == 0 ? SerialNumber : OldSerialNumber, RemoteId);

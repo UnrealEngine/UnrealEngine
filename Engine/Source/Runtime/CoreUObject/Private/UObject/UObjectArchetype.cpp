@@ -4,6 +4,7 @@
 	UObjectArchetype.cpp: Unreal object archetype relationship management
 =============================================================================*/
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "UObject/UObjectArchetypeInternal.h"
 #include "CoreMinimal.h"
 #include "UObject/UObjectHash.h"
@@ -94,7 +95,8 @@ UObject* GetArchetypeFromRequiredInfoImpl(const UClass* Class, const UObject* Ou
 		if (Outer
 			&& Outer->GetClass() != UPackage::StaticClass()) // packages cannot have subobjects
 		{
-			AutoRTFM::Open([&]()
+			// Validation temporarily disabled until SOL-7251 is investigated
+			UE_AUTORTFM_OPEN_NO_VALIDATION
 			{
 				// Get a lock on the UObject hash tables for the duration of the GetArchetype operation
 				FScopedUObjectHashTablesLock HashTablesLock;
@@ -158,7 +160,7 @@ UObject* GetArchetypeFromRequiredInfoImpl(const UClass* Class, const UObject* Ou
 
 					Result = ArchetypeToSearch->GetClass()->FindArchetype(Class, Name);
 				}
-			});
+			};
 		}
 
 		if (!Result)
