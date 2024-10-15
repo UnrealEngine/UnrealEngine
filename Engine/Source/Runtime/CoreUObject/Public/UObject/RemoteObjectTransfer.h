@@ -64,6 +64,16 @@ namespace UE::RemoteObject::Transfer
 #endif
 	}
 
+	/**
+	* Ticks remote object requests (send and receive requests)
+	*/
+	COREUOBJECT_API void TickRemoteObjectRequests();
+
+	/**
+	* Ticks remote object requests until all have been processed (send and receive requests)
+	*/
+	COREUOBJECT_API void FlushRemoteObjectRequests();
+
 	extern COREUOBJECT_API const FRemoteServerId DatabaseId;
 
 	/** Delegate that transfers object data to another server */

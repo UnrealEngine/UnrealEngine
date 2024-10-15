@@ -146,7 +146,7 @@ void InitRemoteObjects()
 		UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk);
 	}
 
-	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteObject::Transfer::Private::TickRemoteObjectRequests);
+	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteObject::Transfer::TickRemoteObjectRequests);
 }
 
 void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)

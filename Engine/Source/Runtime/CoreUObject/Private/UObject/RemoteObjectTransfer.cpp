@@ -312,8 +312,9 @@ public:
 
 	/**
 	* Processes exiting requests
+	* @return true if all requests have been processed and the queue is empty
 	*/
-	FORCENOINLINE void Tick()
+	FORCENOINLINE bool Tick()
 	{
 		FScopeLock RequestLock(&RequestCritical);
 		FRemoteObjectRequestBase* Prev = nullptr;
@@ -335,6 +336,7 @@ public:
 				Request = Request->Next;
 			}
 		}
+		return !Head;
 	}
 
 	/**
@@ -475,6 +477,20 @@ void OnObjectDataReceived(FRemoteObjectId ObjectId, FRemoteServerId RemoteServer
 	}
 } 
 
+void TickRemoteObjectRequests()
+{
+	UE::RemoteObject::Transfer::GTransferQueue.Tick();
+}
+
+void FlushRemoteObjectRequests()
+{
+	do
+	{
+		FlushRemoteObjectRequestsDelegate.ExecuteIfBound();
+	}
+	while (!UE::RemoteObject::Transfer::GTransferQueue.Tick());
+}
+
 } // // namespace UE::RemoteObject::Transfer
 
 namespace UE::RemoteObject::Transfer::Private
@@ -524,11 +540,6 @@ void StoreObjectToDatabase(UObject* Object)
 	checkf(!Object->HasAnyInternalFlags(EInternalObjectFlags::RemoteReference), 
 		TEXT("PeerId:%s has object %s still marked as remote reference after storing to database%s"), *FRemoteObjectId(Object).ToString(), *Object->GetPathName(),
 		OutermostUnreachableRemoteReference != Object ? *FString::Printf(TEXT(" when storing its outermost remote referenced object %s"), *OutermostUnreachableRemoteReference->GetPathName()) : TEXT("."));
-}
-
-void TickRemoteObjectRequests()
-{
-	UE::RemoteObject::Transfer::GTransferQueue.Tick();
 }
 
 } // namespace UE::RemoteObject::Transfer::Private
