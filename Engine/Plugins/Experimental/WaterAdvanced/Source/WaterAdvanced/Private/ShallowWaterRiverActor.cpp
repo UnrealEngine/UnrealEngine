@@ -129,7 +129,7 @@ void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 	// this should go before rebuild not after...something is wrong
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, RenderState) && RiverSimSystem != nullptr && RiverSimSystem->IsActive())
 	{
-		RiverSimSystem->SetVariableBool(FName("ReadCachedSim"), RenderState == EShallowWaterRenderState::BakedSim);
+		RiverSimSystem->SetVariableBool(FName("ReadCachedSim"), RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim);
 	}
 	else
 	{
@@ -544,8 +544,8 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 	bool RenderWaterBody = RenderState == EShallowWaterRenderState::WaterComponent || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim;
 
 	if (RiverSimSystem != nullptr)
-	{
-		RiverSimSystem->SetVisibility(!RenderWaterBody);
+	{		
+		RiverSimSystem->SetVariableBool(FName("RenderWaterSurface"), !RenderWaterBody);
 	}
 
 	for (AWaterBody* CurrWaterBody : AllWaterBodies)

@@ -135,6 +135,8 @@ FReply FShallowWaterRiverDetails::OnResetSelectedSystem()
 					UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(AC);
 					if (ShallowWaterComponent)
 					{
+						ShallowWaterComponent->RenderState = EShallowWaterRenderState::LiveSim;
+						ShallowWaterComponent->UpdateRenderState();
 						ShallowWaterComponent->Rebuild();
 						ShallowWaterComponent->ReregisterComponent();
 					}
@@ -142,6 +144,8 @@ FReply FShallowWaterRiverDetails::OnResetSelectedSystem()
 			}
 			else if (UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(SelectedObjects[Idx].Get()))
 			{
+				ShallowWaterComponent->RenderState = EShallowWaterRenderState::LiveSim;
+				ShallowWaterComponent->UpdateRenderState();
 				ShallowWaterComponent->Rebuild();
 				ShallowWaterComponent->ReregisterComponent();
 			}

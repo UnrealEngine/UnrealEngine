@@ -88,6 +88,8 @@ public:
 
 	virtual void OnUnregister() override;
 
+	void UpdateRenderState();
+
 #if WITH_EDITOR
 	void Rebuild();
 
@@ -114,9 +116,7 @@ protected:
 	TObjectPtr<UBakedShallowWaterSimulationComponent> BakedSim;
 
 	bool QueryWaterAtSplinePoint(TObjectPtr<AWaterBody> WaterBody, int SplinePoint, FVector& OutPos, FVector& OutTangent, float& OutWidth, float& OutDepth);
-
-	void UpdateRenderState();
-
+	
 private:
 	bool bIsInitialized;	
 	bool bTickInitialize;
