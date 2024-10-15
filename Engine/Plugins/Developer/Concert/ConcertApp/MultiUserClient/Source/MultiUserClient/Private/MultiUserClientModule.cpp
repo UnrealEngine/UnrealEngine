@@ -53,6 +53,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Misc/GameVisibilityColumnToggler.h"
+#include "Replication/Misc/DetailRowExtensionHandler.h"
 
 
 #include "Widgets/SConcertBrowser.h"
@@ -634,6 +635,9 @@ public:
 		if (GIsEditor)
 		{
 			VisibilityColumnToggler = MakeUnique<UE::MultiUserClient::FGameVisibilityColumnToggler>(MultiUserClient.ToSharedRef());
+			DetailReplicationRowExtensionHandler = MakeUnique<UE::MultiUserClient::Replication::FDetailRowExtensionHandler>(
+				MultiUserClient.ToSharedRef(), ReplicationManager.ToSharedRef()
+				);
 		}
 #endif
 	}
@@ -642,6 +646,7 @@ public:
 	{
 #if WITH_EDITOR
 		VisibilityColumnToggler.Reset();
+		DetailReplicationRowExtensionHandler.Reset();
 #endif
 		
 		// Unhook AppPreExit and call it
@@ -1425,6 +1430,9 @@ private:
 #if WITH_EDITOR
 	/** Toggles the game visibility column in the Levels tab when joining & leaving sessions. */
 	TUniquePtr<UE::MultiUserClient::FGameVisibilityColumnToggler> VisibilityColumnToggler;
+
+	/** Adds UI to Details panel rows for quickly adding properties to replication. */
+	TUniquePtr<UE::MultiUserClient::Replication::FDetailRowExtensionHandler> DetailReplicationRowExtensionHandler;
 #endif
 
 	/** True if the tab spawners have been registered for this module */

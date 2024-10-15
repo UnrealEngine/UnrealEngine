@@ -10,6 +10,7 @@
 enum class EBreakBehavior : uint8;
 struct FConcertPropertyChain;
 
+namespace UE::ConcertSharedSlate { class IEditableReplicationStreamModel; }
 namespace UE::MultiUserClient::Replication
 {
 	class FMultiViewOptions;
@@ -34,6 +35,14 @@ namespace UE::MultiUserClient::Replication::MultiStreamColumns
 	class FAssignPropertyModel : public FNoncopyable
 	{
 	public:
+
+		/** Assigns the property to the given client and unassigns it from all others. */
+		static void AssignPropertyTo(
+			const FUnifiedClientView& ClientView,
+			const FGuid& ClientId,
+			TConstArrayView<TSoftObjectPtr<>> Objects,
+			const FConcertPropertyChain& Property
+		);
 		
 		FAssignPropertyModel(FUnifiedClientView& InClientView UE_LIFETIMEBOUND, FMultiViewOptions& InViewOptions UE_LIFETIMEBOUND);
 		~FAssignPropertyModel();

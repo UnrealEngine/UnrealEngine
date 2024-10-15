@@ -88217,6 +88217,7 @@
     <File Name="Engine/Plugins/Developer/Concert/ConcertApp/DisasterRecoveryClient/Resources/Icon128.png" Hash="25ca7baa281b0d27c8b3afa1e84c568e01b4a2fb" />
     <File Name="Engine/Plugins/Developer/Concert/ConcertApp/MultiUserClient/Content/generic_pause_16x.png" Hash="c84dff936288ca8cfe474e625bccc58d767ef034" />
     <File Name="Engine/Plugins/Developer/Concert/ConcertApp/MultiUserClient/Content/generic_play_16x.png" Hash="25fd44f4b535e3039a0bb31ab79d4e3650340255" />
+    <File Name="Engine/Plugins/Developer/Concert/ConcertApp/MultiUserClient/Content/icon_AddProperty_48x.png" Hash="aaeca66e5d891b2694a3a20325f29115ac8beca4" />
     <File Name="Engine/Plugins/Developer/Concert/ConcertApp/MultiUserClient/Resources/Icon128.png" Hash="03d8493e44ee5c5a0dcc6dcba6cfc3691107ef80" />
     <File Name="Engine/Plugins/Developer/Concert/ConcertApp/MultiUserServer/Content/ClientThumbnailDropShadow.png" Hash="79e34908c3e120f2465f99993c06fe8865e831ac" />
     <File Name="Engine/Plugins/Developer/Concert/ConcertApp/MultiUserServer/Content/Icons/Ack_Ack_16x.png" Hash="2a1bf10232ac7ea28b6816f3a358379020d85e7c" />

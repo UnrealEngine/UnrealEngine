@@ -59,6 +59,10 @@ namespace UE::MultiUserClient
 		StyleSet->SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 		
 		const FVector2D Icon16x16(16.0f, 16.0f); 
+		const FVector2D Icon24x24(24.0f, 24.0f); 
+		const FVector2D Icon48x48(48.0f, 48.0f);
+
+		const FLinearColor IconColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 1.f));
 
 		// Column widths - see FConcertFrontendStyle::Initialize() also ("Default Concert Replication Columns Widths")
 		StyleSet->Set("AllClients.Object.MuteToggle", 25.f);
@@ -67,6 +71,12 @@ namespace UE::MultiUserClient
 
 		// Timing
 		StyleSet->Set("AllClients.Reassignment.DisplayThrobberAfterSeconds", 0.2f);
+
+		// Icons
+		StyleSet->Set("MultiUser.Icons.AddProperty",				new IMAGE_PLUGIN_BRUSH("icon_AddProperty_48x", Icon48x48, IconColorAndOpacity));
+		StyleSet->Set("MultiUser.Icons.AddProperty.Small",		new IMAGE_PLUGIN_BRUSH("icon_AddProperty_48x", Icon24x24, IconColorAndOpacity));
+		StyleSet->Set("MultiUser.Icons.RemoveProperty",			new IMAGE_PLUGIN_BRUSH("icon_RemoveProperty_48x", Icon48x48, IconColorAndOpacity));
+		StyleSet->Set("MultiUser.Icons.RemoveProperty.Small",	new IMAGE_PLUGIN_BRUSH("icon_RemoveProperty_48x", Icon24x24, IconColorAndOpacity));
 
 		// Muting
 		FSlateImageBrush* PlayBrush = new IMAGE_PLUGIN_BRUSH("generic_play_16x", Icon16x16);

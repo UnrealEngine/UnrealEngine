@@ -125,6 +125,25 @@ namespace UE::MultiUserClient::Replication::MultiStreamColumns::AssignPropertyMo
 
 namespace UE::MultiUserClient::Replication::MultiStreamColumns
 {
+	void FAssignPropertyModel::AssignPropertyTo(
+		const FUnifiedClientView& ClientView,
+		const FGuid& ClientId,
+		TConstArrayView<TSoftObjectPtr<>> Objects,
+		const FConcertPropertyChain& Property
+		)
+	{
+		if (const TSharedPtr<ConcertSharedSlate::IEditableReplicationStreamModel> StreamModel = ClientView.GetEditableClientStreamById(ClientId))
+		{
+			// Remove the property from all clients but the one we'll assign to ...
+			AssignPropertyModel::UnassignPropertyFromClients(ClientView, Objects, Property,
+				[ClientId](const FGuid& ClientToRemoveFrom){ return ClientId != ClientToRemoveFrom; }
+				);
+
+			// ... and then assign the property
+			AssignPropertyModel::AssignPropertyTo(*StreamModel, Objects, Property);
+		}
+	}
+
 	FAssignPropertyModel::FAssignPropertyModel(FUnifiedClientView& InClientView, FMultiViewOptions& InViewOptions)
 		: ClientView(InClientView)
 		, ViewOptions(InViewOptions)
@@ -218,8 +237,7 @@ namespace UE::MultiUserClient::Replication::MultiStreamColumns
 		) const
 	{
 		// Remote clients can disconnect after the combo-box is opened.
-		const TSharedPtr<ConcertSharedSlate::IEditableReplicationStreamModel> StreamModel = ClientView.GetEditableClientStreamById(ClientId);
-		if (!StreamModel)
+		if (!ClientView.GetEditableClientStreamById(ClientId))
 		{
 			return;
 		}
@@ -241,13 +259,7 @@ namespace UE::MultiUserClient::Replication::MultiStreamColumns
 		}
 		else
 		{
-			// ... remove the property from all clients but the one we'll assign to ...
-			AssignPropertyModel::UnassignPropertyFromClients(ClientView, Objects, Property,
-				[ClientId](const FGuid& ClientToRemoveFrom){ return ClientId != ClientToRemoveFrom; }
-				);
-
-			// ... and then assign the property
-			AssignPropertyModel::AssignPropertyTo(*StreamModel, Objects, Property);
+			AssignPropertyTo(ClientView, ClientId, Objects, Property);
 		}
 	}
 
