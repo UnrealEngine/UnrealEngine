@@ -284,7 +284,8 @@ void FConstraintBaker::Bake(UWorld* InWorld,
 	}
 
 	FCompensationEvaluator Evaluator(InConstraint);
-	Evaluator.ComputeLocalTransformsForBaking(InWorld, InSequencer, FramesToBake);
+	const FCompensationEvaluator::FEvalParameters EvalParams(InSequencer, FramesToBake);
+	Evaluator.ComputeLocalTransformsForBaking(InWorld, EvalParams);
 	TArray<FTransform> Transforms = Evaluator.ChildLocals;
 	if (FramesToBake.Num() != Transforms.Num())
 	{

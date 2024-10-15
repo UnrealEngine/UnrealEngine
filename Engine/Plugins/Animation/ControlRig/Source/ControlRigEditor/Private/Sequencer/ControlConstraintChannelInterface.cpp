@@ -71,7 +71,7 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 	UTickableTransformConstraint* InConstraint, const TOptional<bool>& InOptActive,
 	const FFrameNumber& InTime, const TSharedPtr<ISequencer>& InSequencer)
 {
-	const UTransformableControlHandle* ControlHandle = Cast<UTransformableControlHandle>(InConstraint->ChildTRSHandle);
+	const UTransformableControlHandle* ControlHandle = InConstraint ? Cast<UTransformableControlHandle>(InConstraint->ChildTRSHandle) : nullptr;
 	if (!ControlHandle)
 	{
 		return false;
@@ -98,6 +98,7 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 	}
 
 	// add the channel
+	const bool bHadConstraintChannel = InConstraint && ConstraintSection->HasConstraintChannel(InConstraint->ConstraintID);
 	ConstraintSection->AddConstraintChannel(InConstraint);
 
 	// add key if needed
@@ -129,10 +130,24 @@ bool FControlConstraintChannelInterface::SmartConstraintKey(
 				FramesToCompensate.Add(InTime);
 			}
 
-
+			FCompensationEvaluator::FEvalParameters EvalParams(InSequencer, FramesToCompensate);
+			EvalParams.bToActive = ActiveValueToBeSet;
+			if (bHadConstraintChannel && ActiveValueToBeSet)
+			{
+				const TMovieSceneChannelData<const bool> ChannelData = Channel->ActiveChannel.GetData();
+				if (ChannelData.GetTimes().IsEmpty())
+				{
+					// this means that the channel already existed but there was no existing key
+					// e.g., when the user deletes keys directly in sequencer without deleting the constraint
+					const FFrameTime FrameTime = InSequencer->GetLocalTime().ConvertTo(TickResolution);
+					const FFrameNumber Time = FrameTime.GetFrame();
+					EvalParams.bKeepCurrent = !FramesToCompensate.IsEmpty() && FramesToCompensate[0] == Time;
+				}
+			}
+			
 			// store child and space transforms for these frames
 			FCompensationEvaluator Evaluator(InConstraint);
-			Evaluator.ComputeLocalTransforms(ControlRig->GetWorld(), InSequencer, FramesToCompensate, ActiveValueToBeSet);
+			Evaluator.ComputeLocalTransforms(ControlRig->GetWorld(), EvalParams);
 			TArray<FTransform>& ChildLocals = Evaluator.ChildLocals;
 			
 			// store tangents at this time

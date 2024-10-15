@@ -81,7 +81,8 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 	InConstraint->bDynamicOffset = true;
 	
 	// add the channel
-	if (ConstraintSection->HasConstraintChannel(InConstraint->ConstraintID) == false)
+	const bool bHadConstraintChannel = ConstraintSection->HasConstraintChannel(InConstraint->ConstraintID);
+	if (!bHadConstraintChannel)
 	{
 		//check if static if so we need to delete it from world, will get added later again
 		if (UConstraintsManager* Manager = InConstraint->GetTypedOuter<UConstraintsManager>())
@@ -121,16 +122,31 @@ bool FComponentConstraintChannelInterface::SmartConstraintKey(
 				FramesToCompensate.Add(InTime);
 			}
 
+			FCompensationEvaluator::FEvalParameters EvalParams(InSequencer, FramesToCompensate);
+			EvalParams.bToActive = ActiveValueToBeSet;
+			if (bHadConstraintChannel && ActiveValueToBeSet)
+			{
+				const TMovieSceneChannelData<const bool> ChannelData = Channel->ActiveChannel.GetData();
+				if (ChannelData.GetTimes().IsEmpty())
+				{
+					// this means that the channel already existed but there was no existing key
+					// e.g., when the user deletes keys directly in sequencer without deleting the constraint
+					const FFrameRate TickResolution = InSequencer->GetFocusedTickResolution();
+					const FFrameTime FrameTime = InSequencer->GetLocalTime().ConvertTo(TickResolution);
+					const FFrameNumber Time = FrameTime.GetFrame();
+					EvalParams.bKeepCurrent = !FramesToCompensate.IsEmpty() && FramesToCompensate[0] == Time;
+				}
+			}
+			
 			// store child and space transforms for these frames
 			FCompensationEvaluator Evaluator(InConstraint);
-			Evaluator.ComputeLocalTransforms(GetHandleWorld(InConstraint->ChildTRSHandle), InSequencer, FramesToCompensate, ActiveValueToBeSet);
+			Evaluator.ComputeLocalTransforms(GetHandleWorld(InConstraint->ChildTRSHandle), EvalParams);
 			TArray<FTransform>& ChildLocals = Evaluator.ChildLocals;
 
 			// store tangents at this time
 			TArray<FMovieSceneTangentData> Tangents;
-			const int32 ChannelIndex = 0;
-			const int32 NumChannels = 9;
-
+			static constexpr int32 ChannelIndex = 0, NumChannels = 9;
+			
 			if (bNeedsCompensation)
 			{
 				EvaluateTangentAtThisTime<FMovieSceneDoubleChannel>(ChannelIndex, NumChannels, TransformSection, InTime, Tangents);
