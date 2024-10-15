@@ -1008,7 +1008,7 @@ namespace BuildPatchServices
 	{
 		int32 StartingDownloadCount = InFlightDownloads.Num();
 			
-		//UE_LOG(LogTemp, Warning, TEXT("Cloud: Active: %d, Pending %d"), InFlightDownloads.Num(), ReadQueue.Num());
+		UE_LOG(LogCloudChunkSource, Verbose, TEXT("Cloud: Active: %d, Pending %d"), InFlightDownloads.Num(), ReadQueue.Num());
 
 		// Process completed downloads.
 		TMap<int32, FDownloadRef> FrameCompletedDownloads;
@@ -1031,7 +1031,7 @@ namespace BuildPatchServices
 
 				Read->bQueuedForDownload = false;
 
-				//UE_LOG(LogTemp, Warning, TEXT("Downloaded chunk: %s"), *WriteToString<40>(Read->DataId));
+				UE_LOG(LogCloudChunkSource, VeryVerbose, TEXT("Downloaded chunk: %s"), *WriteToString<40>(Read->DataId));
 
 				bool bDownloadSuccess = Download->ResponseSuccessful();
 				if (bDownloadSuccess)
