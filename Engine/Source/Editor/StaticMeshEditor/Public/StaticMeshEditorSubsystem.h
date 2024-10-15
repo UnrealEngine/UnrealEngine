@@ -95,7 +95,7 @@ public:
 	 * @return LODGroup
 	 */
 	UFUNCTION(BlueprintCallable,Category = "Editor Scripting | StaticMesh")
-	FName GetLODGroup(UStaticMesh* StaticMesh);
+	FName GetLODGroup(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Set the LODGroup for the specified static mesh
@@ -149,7 +149,7 @@ public:
 	 * An negative value indicates that the command could not be executed. See log for explanation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 GetLodCount(UStaticMesh* StaticMesh);
+	int32 GetLodCount(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Remove LODs on a static mesh except LOD 0.
@@ -165,7 +165,7 @@ public:
 	 * @return array of LOD screen sizes.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	TArray<float> GetLodScreenSizes(UStaticMesh* StaticMesh);
+	TArray<float> GetLodScreenSizes(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Set LOD screen sizes.
@@ -183,7 +183,7 @@ public:
 	* @return FMeshNaniteSettings struct for the given static mesh
 	*/
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	FMeshNaniteSettings GetNaniteSettings(UStaticMesh* StaticMesh);
+	FMeshNaniteSettings GetNaniteSettings(const UStaticMesh* StaticMesh);
 
 	/**
 	* Get the Nanite Settings for the mesh
@@ -223,7 +223,7 @@ public:
 	 * An negative value indicates that the command could not be executed. See log for explanation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 GetSimpleCollisionCount(UStaticMesh* StaticMesh);
+	int32 GetSimpleCollisionCount(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Get the Collision Trace behavior of a static mesh
@@ -231,7 +231,7 @@ public:
 	 * @return the Collision Trace behavior.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	TEnumAsByte<ECollisionTraceFlag> GetCollisionComplexity(UStaticMesh* StaticMesh);
+	TEnumAsByte<ECollisionTraceFlag> GetCollisionComplexity(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Get number of convex collisions present on a static mesh.
@@ -240,7 +240,7 @@ public:
 	 * An negative value indicates that the command could not be executed. See log for explanation.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 GetConvexCollisionCount(UStaticMesh* StaticMesh);
+	int32 GetConvexCollisionCount(const UStaticMesh* StaticMesh);
 
 	/**
 	 * Add a convex collision to a static mesh.
@@ -307,6 +307,32 @@ public:
 		return RemoveCollisionsWithNotification(StaticMesh, true);
 	}
 
+private:
+	/**
+	* Checks if section and lod indices are valid indices.
+	*/
+	static bool CanModifyStaticMeshSection(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex, const FString& LogFunctionName);
+
+public:
+	/**
+	 * Enables/disables mesh section shadow casting for a specific LOD.
+	 * @param	StaticMesh			Static mesh to enable/disable section's shadow casting from.
+	 * @param	bCastShadow			If the section should cast shadow.
+	 * @param	LODIndex			Index of the StaticMesh LOD.
+	 * @param	SectionIndex		Index of the StaticMesh Section.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
+	void EnableSectionCastShadow(UStaticMesh* StaticMesh, bool bCastShadow, int32 LODIndex, int32 SectionIndex);
+
+	/**
+	 * Checks if a specific LOD mesh section can cast shadows.
+	 * @param	StaticMesh			Static mesh to check if its section is casting shadows.
+	 * @param	LODIndex			Index of the StaticMesh LOD.
+	 * @param	SectionIndex		Index of the StaticMesh Section.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
+	bool IsSectionCastShadowEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
+
 	/**
 	 * Enables/disables mesh section collision for a specific LOD.
 	 * @param	StaticMesh			Static mesh to Enables/disables collisions from.
@@ -319,26 +345,73 @@ public:
 
 	/**
 	 * Checks if a specific LOD mesh section has collision.
-	 * @param	StaticMesh			Static mesh to remove collisions from.
+	 * @param	StaticMesh			Static mesh to check section collisions from.
 	 * @param	LODIndex			Index of the StaticMesh LOD.
 	 * @param	SectionIndex		Index of the StaticMesh Section.
 	 * @return True if the collision is enabled for the specified LOD of the StaticMesh section.
 	 */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	bool IsSectionCollisionEnabled(UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
-
-public:
+	bool IsSectionCollisionEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
 
 	/**
-	 * Enables/disables mesh section shadow casting for a specific LOD.
-	 * @param	StaticMesh			Static mesh to Enables/disables shadow casting from.
-	 * @param	bCastShadow			If the section should cast shadow.
+	 * Enables/disables mesh section's visibility in ray tracing for a specific LOD.
+	 * @param	StaticMesh				Static mesh to enable/disable section's visibility in ray tracing from.
+	 * @param	bVisibleInRayTracing	If the section visible in ray tracing.
+	 * @param	LODIndex				Index of the StaticMesh LOD.
+	 * @param	SectionIndex			Index of the StaticMesh Section.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
+	void EnableSectionVisibleInRayTracing(UStaticMesh* StaticMesh, bool bVisibleInRayTracing, int32 LODIndex, int32 SectionIndex);
+
+	/**
+	 * Checks if a specific LOD mesh section is visible in ray tracing.
+	 * @param	StaticMesh			Static mesh to check if its section is visible in ray tracing.
 	 * @param	LODIndex			Index of the StaticMesh LOD.
 	 * @param	SectionIndex		Index of the StaticMesh Section.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	void EnableSectionCastShadow(UStaticMesh* StaticMesh, bool bCastShadow, int32 LODIndex, int32 SectionIndex);
+	bool IsSectionVisibleInRayTracingEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
 
+	/**
+	 * Enables/disables mesh section affects distance field lighting for a specific LOD.
+	 * @param	StaticMesh						Static mesh to enable/disable section affecting distance field lighting from.
+	 * @param	bAffectDistanceFieldLighting	If the section affects distance field lighting.
+	 * @param	LODIndex						Index of the StaticMesh LOD.
+	 * @param	SectionIndex					Index of the StaticMesh Section.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
+	void EnableSectionAffectDistanceFieldLighting(UStaticMesh* StaticMesh, bool bAffectDistanceFieldLighting, int32 LODIndex, int32 SectionIndex);
+
+	/**
+	 * Checks if a specific LOD mesh section affects distance field lighting.
+	 * @param	StaticMesh			Static mesh to check if its section affects distance field lighting.
+	 * @param	LODIndex			Index of the StaticMesh LOD.
+	 * @param	SectionIndex		Index of the StaticMesh Section.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
+	bool IsSectionAffectDistanceFieldLightingEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
+
+
+	/**
+	 * Set/unset mesh section to be forcefully opaque for a specific LOD.
+	 * @param	StaticMesh			Static mesh to make section forcefully opaque from.
+	 * @param	bForceOpaque		If the section is forced to be opaque.
+	 * @param	LODIndex			Index of the StaticMesh LOD.
+	 * @param	SectionIndex		Index of the StaticMesh Section.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
+	void EnableSectionForceOpaque(UStaticMesh* StaticMesh, bool bForceOpaque, int32 LODIndex, int32 SectionIndex);
+
+	/**
+	 * Checks if a specific LOD mesh section is forced to be opaque.
+	 * @param	StaticMesh			Static mesh to is forced to be opaque.
+	 * @param	LODIndex			Index of the StaticMesh LOD.
+	 * @param	SectionIndex		Index of the StaticMesh Section.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
+	bool IsSectionForceOpaqueEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
+
+public:
 	/**
 	* Sets the material slot for a specific LOD.
 	* @param	StaticMesh			Static mesh to Enables/disables shadow casting from.
@@ -357,15 +430,15 @@ public:
 	 * @return  MaterialSlotIndex	Index of the material slot used by the section or INDEX_NONE in case of error.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 GetLODMaterialSlot(UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
+	int32 GetLODMaterialSlot(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex);
 
 	/** Check whether a static mesh has vertex colors */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	bool HasVertexColors(UStaticMesh* StaticMesh);
+	bool HasVertexColors(const UStaticMesh* StaticMesh);
 
 	/** Check whether a static mesh component has vertex colors */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	bool HasInstanceVertexColors(UStaticMeshComponent* StaticMeshComponent);
+	bool HasInstanceVertexColors(const UStaticMeshComponent* StaticMeshComponent);
 
 	/** Set Generate Lightmap UVs for StaticMesh */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities", meta = (ScriptName = "SetGenerateLightmapUv"))
@@ -373,11 +446,11 @@ public:
 
 	/** Get number of StaticMesh verts for an LOD */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	int32 GetNumberVerts(UStaticMesh* StaticMesh, int32 LODIndex);
+	int32 GetNumberVerts(const UStaticMesh* StaticMesh, int32 LODIndex);
 
 	/** Get number of Materials for a StaticMesh */
 	UFUNCTION(BlueprintPure, Category = "Static Mesh Utilities")
-	int32 GetNumberMaterials(UStaticMesh* StaticMesh);
+	int32 GetNumberMaterials(const UStaticMesh* StaticMesh);
 
 	/** Sets StaticMeshFlag bAllowCPUAccess  */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
@@ -392,7 +465,7 @@ public:
 	 * @return the number of UV channels.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Static Mesh Utilities")
-	int32 GetNumUVChannels(UStaticMesh* StaticMesh, int32 LODIndex);
+	int32 GetNumUVChannels(const UStaticMesh* StaticMesh, int32 LODIndex);
 
 	/**
 	 * Adds an empty UV channel at the end of the existing channels on the given LOD of a StaticMesh.

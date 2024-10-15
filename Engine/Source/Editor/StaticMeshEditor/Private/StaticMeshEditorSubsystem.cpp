@@ -591,7 +591,7 @@ void UStaticMeshEditorSubsystem::SetLodBuildSettings(UStaticMesh* StaticMesh, co
 	}
 }
 
-FName UStaticMeshEditorSubsystem::GetLODGroup(UStaticMesh* StaticMesh)
+FName UStaticMeshEditorSubsystem::GetLODGroup(const UStaticMesh* StaticMesh)
 {
 	return StaticMesh->LODGroup;
 }
@@ -904,7 +904,7 @@ int32 UStaticMeshEditorSubsystem::SetLodFromStaticMesh(UStaticMesh* DestinationS
 	return DestinationLodIndex;
 }
 
-int32 UStaticMeshEditorSubsystem::GetLodCount(UStaticMesh* StaticMesh)
+int32 UStaticMeshEditorSubsystem::GetLodCount(const UStaticMesh* StaticMesh)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
@@ -971,7 +971,7 @@ bool UStaticMeshEditorSubsystem::RemoveLods(UStaticMesh* StaticMesh)
 	return true;
 }
 
-TArray<float> UStaticMeshEditorSubsystem::GetLodScreenSizes(UStaticMesh* StaticMesh)
+TArray<float> UStaticMeshEditorSubsystem::GetLodScreenSizes(const UStaticMesh* StaticMesh)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
@@ -1085,7 +1085,7 @@ bool UStaticMeshEditorSubsystem::SetLodScreenSizes(UStaticMesh* StaticMesh, cons
 }
 
 
-FMeshNaniteSettings UStaticMeshEditorSubsystem::GetNaniteSettings(UStaticMesh* StaticMesh)
+FMeshNaniteSettings UStaticMeshEditorSubsystem::GetNaniteSettings(const UStaticMesh* StaticMesh)
 {
 	if (StaticMesh)
 	{
@@ -1253,7 +1253,7 @@ int32 UStaticMeshEditorSubsystem::AddSimpleCollisionsWithNotification(UStaticMes
 	return PrimIndex;
 }
 
-int32 UStaticMeshEditorSubsystem::GetSimpleCollisionCount(UStaticMesh* StaticMesh)
+int32 UStaticMeshEditorSubsystem::GetSimpleCollisionCount(const UStaticMesh* StaticMesh)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
@@ -1281,7 +1281,7 @@ int32 UStaticMeshEditorSubsystem::GetSimpleCollisionCount(UStaticMesh* StaticMes
 	return Count;
 }
 
-TEnumAsByte<ECollisionTraceFlag> UStaticMeshEditorSubsystem::GetCollisionComplexity(UStaticMesh* StaticMesh)
+TEnumAsByte<ECollisionTraceFlag> UStaticMeshEditorSubsystem::GetCollisionComplexity(const UStaticMesh* StaticMesh)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
@@ -1304,7 +1304,7 @@ TEnumAsByte<ECollisionTraceFlag> UStaticMeshEditorSubsystem::GetCollisionComplex
 	return ECollisionTraceFlag::CTF_UseDefault;
 }
 
-int32 UStaticMeshEditorSubsystem::GetConvexCollisionCount(UStaticMesh* StaticMesh)
+int32 UStaticMeshEditorSubsystem::GetConvexCollisionCount(const UStaticMesh* StaticMesh)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
@@ -1507,48 +1507,8 @@ bool UStaticMeshEditorSubsystem::RemoveCollisionsWithNotification(UStaticMesh* S
 	return true;
 }
 
-void UStaticMeshEditorSubsystem::EnableSectionCollision(UStaticMesh* StaticMesh, bool bCollisionEnabled, int32 LODIndex, int32 SectionIndex)
+bool UStaticMeshEditorSubsystem::CanModifyStaticMeshSection(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex, const FString& LogFunctionName)
 {
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
-
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
-	{
-		return;
-	}
-
-	if (StaticMesh == nullptr)
-	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("EnableSectionCollision: The StaticMesh is null."));
-		return;
-	}
-
-	if (LODIndex >= StaticMesh->GetNumLODs())
-	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("EnableSectionCollision: Invalid LOD index %d (of %d)."), LODIndex, StaticMesh->GetNumLODs());
-		return;
-	}
-
-	if (SectionIndex >= StaticMesh->GetNumSections(LODIndex))
-	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("EnableSectionCollision: Invalid section index %d (of %d)."), SectionIndex, StaticMesh->GetNumSections(LODIndex));
-		return;
-	}
-
-	StaticMesh->Modify();
-
-	FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
-
-	SectionInfo.bEnableCollision = bCollisionEnabled;
-
-	StaticMesh->GetSectionInfoMap().Set(LODIndex, SectionIndex, SectionInfo);
-
-	StaticMesh->PostEditChange();
-}
-
-bool UStaticMeshEditorSubsystem::IsSectionCollisionEnabled(UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex)
-{
-	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
-
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
 		return false;
@@ -1556,62 +1516,174 @@ bool UStaticMeshEditorSubsystem::IsSectionCollisionEnabled(UStaticMesh* StaticMe
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("IsSectionCollisionEnabled: The StaticMesh is null."));
+		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("%s: The StaticMesh is null."), *LogFunctionName);
 		return false;
 	}
 
 	if (LODIndex >= StaticMesh->GetNumLODs())
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("IsSectionCollisionEnabled: Invalid LOD index %d (of %d)."), LODIndex, StaticMesh->GetNumLODs());
+		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("%s: Invalid LOD index %d (of %d)."), *LogFunctionName, LODIndex, StaticMesh->GetNumLODs());
 		return false;
 	}
 
 	if (SectionIndex >= StaticMesh->GetNumSections(LODIndex))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("IsSectionCollisionEnabled: Invalid section index %d (of %d)."), SectionIndex, StaticMesh->GetNumSections(LODIndex));
+		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("%s: Invalid section index %d (of %d)."), *LogFunctionName, SectionIndex, StaticMesh->GetNumSections(LODIndex));
 		return false;
 	}
 
-	FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
-	return SectionInfo.bEnableCollision;
+	return true;
 }
 
 void UStaticMeshEditorSubsystem::EnableSectionCastShadow(UStaticMesh* StaticMesh, bool bCastShadow, int32 LODIndex, int32 SectionIndex)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "EnableSectionCastShadow"))
 	{
-		return;
+		StaticMesh->Modify();
+
+		FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
+
+		SectionInfo.bCastShadow = bCastShadow;
+
+		StaticMesh->GetSectionInfoMap().Set(LODIndex, SectionIndex, SectionInfo);
+
+		StaticMesh->PostEditChange();
+	}
+}
+
+bool UStaticMeshEditorSubsystem::IsSectionCastShadowEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+	
+	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "IsSectionCastShadowEnabled"))
+	{
+		FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
+		return SectionInfo.bCastShadow;
 	}
 
-	if (StaticMesh == nullptr)
+	return false;
+}
+
+void UStaticMeshEditorSubsystem::EnableSectionCollision(UStaticMesh* StaticMesh, bool bCollisionEnabled, int32 LODIndex, int32 SectionIndex)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "EnableSectionCollision"))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("EnableSectionCastShadow: The StaticMesh is null."));
-		return;
-	}
+		StaticMesh->Modify();
 
-	if (LODIndex >= StaticMesh->GetNumLODs())
+		FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
+
+		SectionInfo.bEnableCollision = bCollisionEnabled;
+
+		StaticMesh->GetSectionInfoMap().Set(LODIndex, SectionIndex, SectionInfo);
+
+		StaticMesh->PostEditChange();
+	}
+}
+
+bool UStaticMeshEditorSubsystem::IsSectionCollisionEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "IsSectionCollisionEnabled"))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("EnableSectionCastShadow: Invalid LOD index %d (of %d)."), LODIndex, StaticMesh->GetNumLODs());
-		return;
+		FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
+		return SectionInfo.bEnableCollision;
 	}
+	return false;
+}
 
-	if (SectionIndex >= StaticMesh->GetNumSections(LODIndex))
+void UStaticMeshEditorSubsystem::EnableSectionVisibleInRayTracing(UStaticMesh* StaticMesh, bool bVisibleInRayTracing, int32 LODIndex, int32 SectionIndex)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "EnableSectionVisibleInRayTracing"))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("EnableSectionCastShadow: Invalid section index %d (of %d)."), SectionIndex, StaticMesh->GetNumSections(LODIndex));
-		return;
+		StaticMesh->Modify();
+
+		FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
+
+		SectionInfo.bVisibleInRayTracing = bVisibleInRayTracing;
+
+		StaticMesh->GetSectionInfoMap().Set(LODIndex, SectionIndex, SectionInfo);
+
+		StaticMesh->PostEditChange();
 	}
+}
 
-	StaticMesh->Modify();
+bool UStaticMeshEditorSubsystem::IsSectionVisibleInRayTracingEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
+	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "IsSectionVisibleInRayTracingEnabled"))
+	{
+		FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
+		return SectionInfo.bVisibleInRayTracing;
+	}
+	return false;
+}
 
-	SectionInfo.bCastShadow = bCastShadow;
+void UStaticMeshEditorSubsystem::EnableSectionAffectDistanceFieldLighting(UStaticMesh* StaticMesh, bool bAffectDistanceFieldLighting, int32 LODIndex, int32 SectionIndex)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
-	StaticMesh->GetSectionInfoMap().Set(LODIndex, SectionIndex, SectionInfo);
+	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "EnableSectionAffectDistanceFieldLighting"))
+	{
+		StaticMesh->Modify();
 
-	StaticMesh->PostEditChange();
+		FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
+
+		SectionInfo.bAffectDistanceFieldLighting = bAffectDistanceFieldLighting;
+
+		StaticMesh->GetSectionInfoMap().Set(LODIndex, SectionIndex, SectionInfo);
+
+		StaticMesh->PostEditChange();
+	}
+}
+
+bool UStaticMeshEditorSubsystem::IsSectionAffectDistanceFieldLightingEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "IsSectionAffectDistanceFieldLightingEnabled"))
+	{
+		FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
+		return SectionInfo.bAffectDistanceFieldLighting;
+	}
+	return false;
+}
+
+void UStaticMeshEditorSubsystem::EnableSectionForceOpaque(UStaticMesh* StaticMesh, bool bForceOpaque, int32 LODIndex, int32 SectionIndex)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "EnableSectionForceOpaque"))
+	{
+		StaticMesh->Modify();
+
+		FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
+
+		SectionInfo.bForceOpaque = bForceOpaque;
+
+		StaticMesh->GetSectionInfoMap().Set(LODIndex, SectionIndex, SectionInfo);
+
+		StaticMesh->PostEditChange();
+	}
+}
+
+bool UStaticMeshEditorSubsystem::IsSectionForceOpaqueEnabled(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (CanModifyStaticMeshSection(StaticMesh, LODIndex, SectionIndex, "IsSectionForceOpaqueEnabled"))
+	{
+		FMeshSectionInfo SectionInfo = StaticMesh->GetSectionInfoMap().Get(LODIndex, SectionIndex);
+		return SectionInfo.bForceOpaque;
+	}
+	return false;
 }
 
 void UStaticMeshEditorSubsystem::SetLODMaterialSlot(UStaticMesh* StaticMesh, int32 MaterialSlotIndex, int32 LODIndex, int32 SectionIndex)
@@ -1658,7 +1730,9 @@ void UStaticMeshEditorSubsystem::SetLODMaterialSlot(UStaticMesh* StaticMesh, int
 	StaticMesh->PostEditChange();
 }
 
-int32 UStaticMeshEditorSubsystem::GetLODMaterialSlot( UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex )
+
+
+int32 UStaticMeshEditorSubsystem::GetLODMaterialSlot(const UStaticMesh* StaticMesh, int32 LODIndex, int32 SectionIndex )
 {
 	TGuardValue<bool> UnattendedScriptGuard( GIsRunningUnattendedScript, true );
 
@@ -1688,7 +1762,7 @@ int32 UStaticMeshEditorSubsystem::GetLODMaterialSlot( UStaticMesh* StaticMesh, i
 	return StaticMesh->GetSectionInfoMap().Get( LODIndex, SectionIndex ).MaterialIndex;
 }
 
-bool UStaticMeshEditorSubsystem::HasVertexColors(UStaticMesh* StaticMesh)
+bool UStaticMeshEditorSubsystem::HasVertexColors(const UStaticMesh* StaticMesh)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
@@ -1725,7 +1799,7 @@ bool UStaticMeshEditorSubsystem::HasVertexColors(UStaticMesh* StaticMesh)
 	return false;
 }
 
-bool UStaticMeshEditorSubsystem::HasInstanceVertexColors(UStaticMeshComponent* StaticMeshComponent)
+bool UStaticMeshEditorSubsystem::HasInstanceVertexColors(const UStaticMeshComponent* StaticMeshComponent)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
@@ -1798,7 +1872,7 @@ bool UStaticMeshEditorSubsystem::SetGenerateLightmapUVs(UStaticMesh* StaticMesh,
 	return false;
 }
 
-int32 UStaticMeshEditorSubsystem::GetNumberVerts(UStaticMesh* StaticMesh, int32 LODIndex)
+int32 UStaticMeshEditorSubsystem::GetNumberVerts(const UStaticMesh* StaticMesh, int32 LODIndex)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
@@ -1816,7 +1890,7 @@ int32 UStaticMeshEditorSubsystem::GetNumberVerts(UStaticMesh* StaticMesh, int32 
 	return StaticMesh->GetNumVertices(LODIndex);
 }
 
-int32 UStaticMeshEditorSubsystem::GetNumberMaterials(UStaticMesh* StaticMesh)
+int32 UStaticMeshEditorSubsystem::GetNumberMaterials(const UStaticMesh* StaticMesh)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 
@@ -1854,7 +1928,7 @@ void UStaticMeshEditorSubsystem::SetAllowCPUAccess(UStaticMesh* StaticMesh, bool
 	StaticMesh->PostEditChange();
 }
 
-int32 UStaticMeshEditorSubsystem::GetNumUVChannels(UStaticMesh* StaticMesh, int32 LODIndex)
+int32 UStaticMeshEditorSubsystem::GetNumUVChannels(const UStaticMesh* StaticMesh, int32 LODIndex)
 {
 	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
 

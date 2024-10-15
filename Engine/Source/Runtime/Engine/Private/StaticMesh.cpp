@@ -6104,7 +6104,7 @@ bool UStaticMesh::SetUVChannel(int32 LODIndex, int32 UVChannelIndex, const TMap<
 
 #endif
 
-int32 UStaticMesh::GetNumUVChannels(int32 LODIndex)
+int32 UStaticMesh::GetNumUVChannels(int32 LODIndex) const
 {
 	int32 NumUVChannels = 0;
 #if WITH_EDITORONLY_DATA

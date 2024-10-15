@@ -1582,7 +1582,7 @@ public:
 	 * @param	LODIndex			Index of the StaticMesh LOD.
 	 * @return the number of UV channels.
 	 */
-	ENGINE_API int32 GetNumUVChannels(int32 LODIndex);
+	ENGINE_API int32 GetNumUVChannels(int32 LODIndex) const;
 
 	/** Pre-build navigation collision */
 private:
@@ -1802,6 +1802,7 @@ public:
 	/**
 	 * Returns the number of vertices for the specified LOD.
 	 */
+	UFUNCTION(BlueprintPure, Category = StaticMesh)
 	ENGINE_API int32 GetNumVertices(int32 LODIndex) const;
 
 	/**
