@@ -28,5 +28,9 @@
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "HierarchyTable",
+			"Enabled": true
+		}
 	]
 }
