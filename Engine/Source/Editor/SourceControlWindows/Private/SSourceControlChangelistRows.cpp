@@ -43,10 +43,17 @@ namespace
 			TArray<UPackage*> Packages;
 			Packages.Reserve(PackageNames.Num());
 			{
-				FGlobalComponentReregisterContext ReregisterContext;
 				for (const FString& PackageName : PackageNames)
 				{
-					Packages.Add(UPackageTools::LoadPackage(PackageName));
+					UPackage* Package = FindPackage(nullptr, *PackageName);
+					if (ensure(Package))
+					{
+						Packages.Add(Package);
+					}
+					else
+					{
+						Packages.Add(UPackageTools::LoadPackage(PackageName));
+					}
 				}
 			}
 			constexpr bool bOnlyDirty = false;
