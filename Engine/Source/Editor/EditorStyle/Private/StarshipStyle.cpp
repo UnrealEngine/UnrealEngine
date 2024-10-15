@@ -2515,7 +2515,8 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				.SetSeparatorBrush(SeparatorBrush)
 				.SetSeparatorThickness(1.0f)
 				.SetSeparatorPadding(FMargin(4.0f, 0))
-				.SetBackgroundPadding(FMargin(0, 4.0f, 4.0f, 4.0f));
+				.SetBackgroundPadding(FMargin(0, 4.0f, 4.0f, 4.0f))
+				.SetRaisedChildrenRightPadding(16.0f);
 
 			Set("ViewportToolbar", ToolBarStyle);
 		}
