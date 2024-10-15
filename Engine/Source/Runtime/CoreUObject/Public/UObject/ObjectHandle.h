@@ -95,6 +95,8 @@ namespace UE::CoreUObject::Private
 			return reinterpret_cast<UE::RemoteObject::Handle::FRemoteObjectStub*>(PointerOrHandle & ~UPTRINT(1));
 		}
 
+		COREUOBJECT_API FRemoteObjectId GetRemoteId() const;
+
 		COREUOBJECT_API static FRemoteObjectHandlePrivate ConvertToRemoteHandle(UObject* Object);
 		COREUOBJECT_API static FRemoteObjectHandlePrivate FromIdNoResolve(FRemoteObjectId ObjectId);
 	};

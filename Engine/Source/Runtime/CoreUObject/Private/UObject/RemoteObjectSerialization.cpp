@@ -58,27 +58,29 @@ void DeserializeNameTables(FArchive& Ar, FRemoteObjectData& OutObjectData)
 	Ar << OutObjectData.PathNames;
 }
 
-FString GenerateRemoteObjectFilename(FRemoteObjectId ObjectId)
+FString GenerateRemoteObjectFilename(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)
 {
-	return FPaths::Combine(*FPaths::ProjectSavedDir(), *(ObjectId.ToString() + TEXT(".tmp")));
+	return FPaths::Combine(*FPaths::ProjectSavedDir(), *(FString::Printf(TEXT("%s_%s.remote"), *ObjectId.ToString(), *DestinationServerId.ToString())));
 }
 
 void LoadObjectFromDisk(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)
 {
-	TUniquePtr<FArchive> FileReader{ IFileManager::Get().CreateFileReader(*GenerateRemoteObjectFilename(ObjectId)) };
+	const FString Filename(GenerateRemoteObjectFilename(ObjectId, CurrentOwnerServerId));
+	TUniquePtr<FArchive> FileReader{ IFileManager::Get().CreateFileReader(*Filename) };
 	checkf(FileReader.IsValid(), TEXT("Unable to create file reader for remote object %s"), *ObjectId.ToString());
 	FRemoteObjectData* ObjectData = new FRemoteObjectData();
 	
 	DeserializeNameTables(*FileReader, *ObjectData);
 	*FileReader << ObjectData->Bytes;
 	FileReader->Close();
+	IFileManager::Get().Delete(*Filename, false, true, true);
 
 	UE::RemoteObject::Transfer::OnObjectDataReceived(ObjectId, CurrentOwnerServerId, ObjectData);
 }
 
-void SaveObjectToDisk(FRemoteObjectId ObjectId, FRemoteServerId ServerId, FRemoteObjectData& ObjectData)
+void SaveObjectToDisk(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteObjectData& ObjectData)
 {
-	TUniquePtr<FArchive> FileWriter{ IFileManager::Get().CreateFileWriter(*GenerateRemoteObjectFilename(ObjectId)) };
+	TUniquePtr<FArchive> FileWriter{ IFileManager::Get().CreateFileWriter(*GenerateRemoteObjectFilename(ObjectId, DestinationServerId)) };
 	checkf(FileWriter.IsValid(), TEXT("Unable to create file writer for remote object %s"), *ObjectId.ToString());
 	
 	SerializeNameTables(*FileWriter, ObjectData);
@@ -140,24 +142,38 @@ class FArchiveRemoteObjectWriter : public FMemoryWriter
 	TMap<FString, TMap<FProperty*, FSerializeStats>> ObjectPropertyStats;
 #endif
 
-	ERemoteReferenceType WriteObjectReference(UObject*& Obj)
+	void WriteObjectReference(const FObjectPtr& ObjPtr)
 	{
 		using namespace UE::CoreUObject::Private;
 
 		ERemoteReferenceType Type = ERemoteReferenceType::None;
-		FRemoteObjectId Id;
+		FRemoteObjectId Id = ObjPtr.GetRemoteId();
+		UObject* Obj = nullptr;
 
-		if (Obj)
+		if (ObjPtr)
 		{
-			Id = FObjectHandleUtils::GetRemoteId(Obj);
-
-			if (Obj == RootObject || UE::RemoteObject::Handle::IsRemote(Obj) || Obj->IsIn(RootObject) || (Id.GetServerId().IsValid() && Id.GetServerId() != UE::RemoteObject::GetGlobalServerId()))
+			if (ObjPtr.IsResolved())
 			{
-				Type = ERemoteReferenceType::IdOnly;
+				Obj = ObjPtr.Get();
+				checkf(Obj, TEXT("Attempting to serialize resolved Object pointer but the pointer resolves to null (%s)"), *Id.ToString());
+				Obj->SetInternalFlags(EInternalObjectFlags::RemoteReference);
+				check(!UE::RemoteObject::Handle::IsRemote(Obj));
+
+				Id = FObjectHandleUtils::GetRemoteId(Obj);
+
+				if (Obj == RootObject || Obj->IsIn(RootObject) || (Id.GetServerId().IsValid() && Id.GetServerId() != UE::RemoteObject::GetGlobalServerId()))
+				{
+					Type = ERemoteReferenceType::IdOnly;
+				}
+				else
+				{
+					
+					Type = ERemoteReferenceType::PathName;
+				}
 			}
 			else
 			{
-				Type = ERemoteReferenceType::PathName;
+				Type = ERemoteReferenceType::IdOnly;
 			}
 		}
 
@@ -168,13 +184,28 @@ class FArchiveRemoteObjectWriter : public FMemoryWriter
 			*this << Id;
 		}
 
-		if (Type == ERemoteReferenceType::PathName)
+		if (Type == ERemoteReferenceType::IdOnly)
+		{
+			// Add subobjects of the root object to the list of objects to serialize
+			if (Obj && Obj->IsIn(RootObject))
+			{
+				ObjectsToSerialize.Add(Obj);
+			}
+		}
+		else if (Type == ERemoteReferenceType::PathName)
 		{
 			FNameIndexType PathNameIndex = AddPathNameToNameMap(Obj);
 			*this << PathNameIndex;
 		}
 
-		return Type;
+		if (Obj)
+		{
+			// Map all references we encounter during serialization, especially if they're objects that are not going to be serialized
+			// because we may end up needing to resolve them later if a remote server requests them with their unique id.
+			// Note: we could just hash all objects with their FRemoteObjectId in UObjectHash.cpp but for now we can limit the memory impact by hashing 
+			// only those we encounter when serializing objects that are actually going to be migrated
+			UE::RemoteObject::Private::MapObject(Obj);
+		}
 	}
 
 public:
@@ -312,23 +343,7 @@ public:
 
 	virtual FArchive& operator<<(UObject*& Obj) override
 	{
-		ERemoteReferenceType RefType = WriteObjectReference(Obj);
-		if (RefType == ERemoteReferenceType::IdOnly)
-		{
-			if (Obj && Obj->IsIn(RootObject))
-			{
-				ObjectsToSerialize.Add(Obj);
-			}			
-		}
-		if (Obj)
-		{
-			// Map all references we encounter during serialization, especially if they're objects that are not going to be serialized
-			// because we may end up needing to resolve them later if a remote server requests them with their unique id.
-			// Note: we could just hash all objects with their FRemoteObjectId in UObjectHash.cpp but for now we can limit the memory impact by hashing 
-			// only those we encounter when serializing objects that are actually going to be migrated
-			UE::RemoteObject::Private::MapObject(Obj);
-		}
-
+		WriteObjectReference(FObjectPtr(Obj));
 		return *this;
 	}
 
@@ -342,7 +357,8 @@ public:
 	virtual FArchive& operator<<(FLazyObjectPtr& Value) override { return FArchiveUObject::SerializeLazyObjectPtr(*this, Value); }
 	virtual FArchive& operator<<(FObjectPtr& Value) override 
 	{ 
-		return FArchiveUObject::SerializeObjectPtr(*this, Value); 
+		WriteObjectReference(Value);
+		return *this;
 	}
 	virtual FArchive& operator<<(FSoftObjectPtr& Value) override { return FArchiveUObject::SerializeSoftObjectPtr(*this, Value); }
 	virtual FArchive& operator<<(FSoftObjectPath& Value) override { return FArchiveUObject::SerializeSoftObjectPath(*this, Value); }
@@ -432,6 +448,7 @@ class FArchiveRemoteObjectReader : public FMemoryReader
 				UObject* Obj = ResolvedPathNameObjects[PathNameIndex];
 				if (Obj)
 				{
+					Obj->SetInternalFlags(EInternalObjectFlags::RemoteReference);
 					Value = FObjectPtr(Obj);
 					bNeedsResolvingWithId = false;
 				}

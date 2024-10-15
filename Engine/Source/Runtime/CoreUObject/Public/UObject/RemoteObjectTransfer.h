@@ -64,6 +64,8 @@ namespace UE::RemoteObject::Transfer
 #endif
 	}
 
+	extern COREUOBJECT_API const FRemoteServerId DatabaseId;
+
 	/** Delegate that transfers object data to another server */
 	extern COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DestinationServerId*/, FRemoteObjectData& /*ObjectData*/)> RemoteObjectTransferDelegate;
 
@@ -91,6 +93,12 @@ namespace UE::RemoteObject::Transfer
 	 * any changes to their internal state won't be migrated across to the remote server 
 	 */
 	extern COREUOBJECT_API TMulticastDelegate<void(const TSet<UObject*>& /*MigratedObjects*/, FRemoteServerId /*RemoteServerId*/)> OnObjectsSentDelegate;
+
+	/** Delegate that stores locally unrachable object data into a database. */
+	extern COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DatabaseId*/, FRemoteObjectData& /*ObjectData*/)> StoreRemoteObjectDataDelegate;
+
+	/** Delegate that restores object data from a database. */
+	extern COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DatabaseId*/, FRemoteServerId /*DestinationServerId*/)> RestoreRemoteObjectDataDelegate;
 
 } // namespace UE::RemoveObject::Transfer
 

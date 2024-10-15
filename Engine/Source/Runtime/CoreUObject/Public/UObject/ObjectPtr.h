@@ -215,6 +215,11 @@ public:
 
 	/** Returns the full name for the object in the form: Class ObjectPath */
 	COREUOBJECT_API FString GetFullName(EObjectFullNameFlags Flags = EObjectFullNameFlags::None) const;
+
+	FRemoteObjectId GetRemoteId() const
+	{
+		return FRemoteObjectId();
+	}
 #else
 	FString GetPathName() const
 	{
@@ -252,6 +257,15 @@ public:
 	{
 		// UObjectBaseUtility::GetFullName is safe to call on null objects.
 		return UE::CoreUObject::Private::GetFullName(Get(), nullptr, Flags);
+	}
+
+	FRemoteObjectId GetRemoteId() const
+	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return GetHandle().GetRemoteId();
+#else
+		return FRemoteObjectId();
+#endif
 	}
 #endif
 

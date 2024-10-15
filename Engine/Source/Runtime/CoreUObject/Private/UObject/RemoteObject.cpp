@@ -7,6 +7,7 @@
 #include "Serialization/ArchiveUObject.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/RemoteObjectTransfer.h"
 #include "UObject/RemoteObjectSerialization.h"
 #include "UObject/RemoteObjectPrivate.h"
@@ -126,6 +127,7 @@ void InitRemoteObjects()
 	}
 	checkf(ServerIdNumber != 0, TEXT("Remote Server Id=%u is not valid"), ServerIdNumber);
 	RemoteServerId = FRemoteServerId(ServerIdNumber);
+	checkf(RemoteServerId != UE::RemoteObject::Transfer::DatabaseId, TEXT("Remote Server Id=%s is reserved for database"), *RemoteServerId.ToString());
 
 	if (!UE::RemoteObject::Transfer::RemoteObjectTransferDelegate.IsBound())
 	{
@@ -135,8 +137,16 @@ void InitRemoteObjects()
 	{
 		UE::RemoteObject::Transfer::RequestRemoteObjectDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk);
 	}
+	if (!UE::RemoteObject::Transfer::StoreRemoteObjectDataDelegate.IsBound())
+	{
+		UE::RemoteObject::Transfer::StoreRemoteObjectDataDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::SaveObjectToDisk);
+	}
+	if (!UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate.IsBound())
+	{
+		UE::RemoteObject::Transfer::RestoreRemoteObjectDataDelegate.BindStatic(&UE::RemoteObject::Serialization::Disk::LoadObjectFromDisk);
+	}
 
-	FCoreDelegates::OnEndFrame.AddStatic(&TickRemoteObjectRequests);
+	FCoreDelegates::OnEndFrame.AddStatic(&UE::RemoteObject::Transfer::Private::TickRemoteObjectRequests);
 }
 
 void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)
@@ -144,7 +154,7 @@ void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)
 	static_assert(sizeof(FObjectHandle) == sizeof(UObject*));
 	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 	ObjectItem->SetFlags(EInternalObjectFlags::Remote);
-	ObjectItem->ClearFlags(EInternalObjectFlags_RootFlags);
+	ObjectItem->ClearFlags(EInternalObjectFlags_RootFlags | EInternalObjectFlags::RemoteReference);
 	ObjectMaps->FindOrAddRemoteObjectStub(Object, DestinationServerId);
 }
 
@@ -152,6 +162,7 @@ void MarkAsLocal(UObject* Object)
 {
 	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 	ObjectItem->ClearFlags(EInternalObjectFlags::Remote);
+	ObjectItem->SetFlags(EInternalObjectFlags::RemoteReference);
 }
 
 void MapObject(UObject* Object)
@@ -216,6 +227,8 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub)
 	using namespace UE::RemoteObject::Transfer;
 	using namespace UE::RemoteObject::Private;
 
+	checkf(!GIsGarbageCollecting, TEXT("Resolving remote objects while collecting garbage is not allowed (trying to resolve object %s (%s)"), *Stub->Id.ToString(), *Stub->Name.ToString());
+
 	UObject* Object = ObjectMaps->FindObject(Stub->Id);
 	bool bRemoteObject = false;
 	if (Object)
@@ -258,6 +271,19 @@ namespace UE::CoreUObject::Private
 		checkf(ObjectItem, TEXT("Attempting to change remote ID for an object that does not exist in the global UObject array (it's possible GUObjectArray is not initialized yet, ObjectIndex=%d)"), GUObjectArray.ObjectToIndex(Object));
 		ObjectItem->RemoteId = Id;
 		MapObject((UObject*)Object);
+	}
+
+	FRemoteObjectId FRemoteObjectHandlePrivate::GetRemoteId() const
+	{
+		if ((PointerOrHandle & UPTRINT(1)))
+		{
+			return ToStub()->Id;
+		}
+		else if (PointerOrHandle)
+		{
+			return FRemoteObjectId(reinterpret_cast<const UObjectBase*>(PointerOrHandle));
+		}
+		return FRemoteObjectId();
 	}
 
 	FRemoteObjectHandlePrivate FRemoteObjectHandlePrivate::ConvertToRemoteHandle(UObject* Object)

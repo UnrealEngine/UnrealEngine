@@ -17,13 +17,19 @@
 namespace UE::RemoteObject::Transfer
 {
 
+const FRemoteServerId DatabaseId(0x3ff);
+
 TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)> RequestRemoteObjectDelegate;
 TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteObjectData& ObjectData)> RemoteObjectTransferDelegate;
 TDelegate<void()> FlushRemoteObjectRequestsDelegate;
+
 TMulticastDelegate<void(const FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId)> OnObjectDataSentDelegate;
 TMulticastDelegate<void(const TSet<UObject*>& MigratedObjects, FRemoteServerId RemoteServerId)> OnObjectsSentDelegate;
 TMulticastDelegate<void(const FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId)> OnObjectDataReceivedDelegate;
 TMulticastDelegate<void(const TArray<UObject*>& MigratedObjects, FRemoteServerId RemoteServerId)> OnObjectsReceivedDelegate;
+
+TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DatabaseId, FRemoteObjectData& ObjectData)> StoreRemoteObjectDataDelegate;
+TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DatabaseId, FRemoteServerId DestinationServerId)> RestoreRemoteObjectDataDelegate;
 
 /**
  * Remote object transfer queue. 
@@ -80,8 +86,15 @@ class FRemoteObjectTransferQueue
 		}
 		virtual void Process() override
 		{
-			// Request an object from remote server
-			RequestRemoteObjectDelegate.Execute(ObjectId, /*CurrentOwner*/ ServerId, GetGlobalServerId());
+			if (ServerId != DatabaseId)
+			{
+				// Request an object from remote server
+				RequestRemoteObjectDelegate.Execute(ObjectId, /*CurrentOwner*/ ServerId, GetGlobalServerId());
+			}
+			else
+			{
+				RestoreRemoteObjectDataDelegate.Execute(ObjectId, DatabaseId, GetGlobalServerId());
+			}
 		}
 	};
 
@@ -460,14 +473,62 @@ void OnObjectDataReceived(FRemoteObjectId ObjectId, FRemoteServerId RemoteServer
 	{
 		MigrateObjectFromObjectData(*Data, RemoteServerId, nullptr);
 	}
-}
+} 
 
-} // namespace UE::RemoteObject::Transfer
+} // // namespace UE::RemoteObject::Transfer
 
-namespace UE::RemoteObject::Private
+namespace UE::RemoteObject::Transfer::Private
 {
-	void TickRemoteObjectRequests()
+
+UObject* GetOutermostUnreachableRemoteReference(UObject* Object)
+{
+	UObject* OutermostUnreachableRemoteReference = Object;
+	for (UObject* Outer = Object->GetOuter(); Outer; Outer = Outer->GetOuter())
 	{
-		UE::RemoteObject::Transfer::GTransferQueue.Tick();
+		FUObjectItem* OuterItem = GUObjectArray.ObjectToObjectItem(Outer);
+		if (OuterItem->HasAllFlags(EInternalObjectFlags::RemoteReference | EInternalObjectFlags::Unreachable))
+		{
+			OutermostUnreachableRemoteReference = Outer;
+		}
+		else
+		{
+			break;
+		}
 	}
+	return OutermostUnreachableRemoteReference;
 }
+
+void StoreObjectToDatabase(UObject* Object)
+{
+	using namespace UE::RemoteObject::Serialization;
+	using namespace UE::RemoteObject::Private;
+
+	// Object could a subobject of its outer that is going to be destroyed (and have this function invoked on) later so to make
+	// storing to database (disk) consistent with how objects are migrated (root object with its subobjects in one transfer), 
+	// find this object's outer that is also unreachable and marked as remote reference
+	UObject* OutermostUnreachableRemoteReference = GetOutermostUnreachableRemoteReference(Object);
+
+	TSet<UObject*> SentObjects;
+	TUniquePtr<FRemoteObjectData> ObjectData(SerializeObjectData(OutermostUnreachableRemoteReference, SentObjects));
+	
+	UE::RemoteObject::Transfer::StoreRemoteObjectDataDelegate.Execute(FRemoteObjectId(OutermostUnreachableRemoteReference), DatabaseId, *ObjectData);
+
+	checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to store object %s to DatabaseId:%s"), *GetGlobalServerId().ToString(), *FRemoteObjectId(Object).ToString(), *DatabaseId.ToString());
+
+	// At this point the entire leaked object tree is remote with the exception that its current owner server is the database
+	for (UObject* SentObject : SentObjects)
+	{
+		MarkAsRemote(SentObject, DatabaseId);
+	}
+
+	checkf(!Object->HasAnyInternalFlags(EInternalObjectFlags::RemoteReference), 
+		TEXT("PeerId:%s has object %s still marked as remote reference after storing to database%s"), *FRemoteObjectId(Object).ToString(), *Object->GetPathName(),
+		OutermostUnreachableRemoteReference != Object ? *FString::Printf(TEXT(" when storing its outermost remote referenced object %s"), *OutermostUnreachableRemoteReference->GetPathName()) : TEXT("."));
+}
+
+void TickRemoteObjectRequests()
+{
+	UE::RemoteObject::Transfer::GTransferQueue.Tick();
+}
+
+} // namespace UE::RemoteObject::Transfer::Private
