@@ -2,14 +2,17 @@
 
 #pragma once
 
-#include "MassEntityManager.h"
 #include "MassArchetypeTypes.h"
-
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassEntityManager.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 struct FMassEntityQuery;
 struct FMassExecutionContext;
 class FOutputDevice;
 struct FMassArchetypeEntityCollection;
+struct FMassFragmentRequirementDescription;
+struct FMassFragmentRequirements;
 
 namespace UE::Mass
 {

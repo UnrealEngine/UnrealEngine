@@ -4,13 +4,15 @@
 
 #include "MassLODTypes.h"
 #include "MassEntityTypes.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityManager.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassActorSpawnerSubsystem.h"
 #include "MassRepresentationTypes.h"
 #include "MassRepresentationActorManagement.h"
 #include "MassLODCalculator.h"
-
 #include "MassRepresentationFragments.generated.h"
+
 
 class UMassRepresentationSubsystem;
 class UMassRepresentationActorManagement;

@@ -3,11 +3,9 @@
 #pragma once
 
 #include "Kismet/BlueprintFunctionLibrary.h"
-
 #include "MassEntityTypes.h"
 #include "MassEQSTypes.h"
 #include "MassEQSUtils.h"
-
 #include "MassEQSBlueprintLibrary.generated.h"
 
 class UEnvQueryInstanceBlueprintWrapper;

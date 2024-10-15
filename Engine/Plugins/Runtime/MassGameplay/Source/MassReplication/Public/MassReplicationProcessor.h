@@ -4,14 +4,16 @@
 
 #include "Engine/World.h"
 #include "MassProcessor.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassCommonTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassSimulationLOD.h"
 #include "MassReplicationTypes.h"
 #include "MassReplicationFragments.h"
 #include "MassSpawnerTypes.h"
-#include "MassProcessor.h"
 #include "MassReplicationSubsystem.h"
 #include "MassReplicationProcessor.generated.h"
+
 
 class UMassReplicationSubsystem;
 class AMassClientBubbleInfoBase;

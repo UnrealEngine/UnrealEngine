@@ -3,7 +3,6 @@
 #pragma once
 
 #include "MassProcessor.h"
-
 #include "MassUpdateISMProcessor.generated.h"
 
 class UMassRepresentationSubsystem;

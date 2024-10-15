@@ -6,8 +6,9 @@
 #include "MassEntityView.h"
 #include "MassClientBubbleHandler.h"
 #include "MassCommonFragments.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "AIHelpers.h"
-
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassReplicationTransformHandlers.generated.h"
 
 struct FMassEntityQuery;

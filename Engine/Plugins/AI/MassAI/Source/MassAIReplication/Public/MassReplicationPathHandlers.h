@@ -7,7 +7,6 @@
 #include "MassClientBubbleHandler.h"
 #include "MassNavigationFragments.h"
 #include "MassZoneGraphNavigationFragments.h"
-
 #include "MassReplicationPathHandlers.generated.h"
 
 struct FMassEntityQuery;

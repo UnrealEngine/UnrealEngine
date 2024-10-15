@@ -5,7 +5,7 @@
 #include "MassLODSubsystem.h"
 #include "Containers/StaticArray.h"
 #include "ConvexVolume.h"
-
+#include "MassLODTypes.h"
 
 #define DECLARE_CONDITIONAL_MEMBER_ACCESSORS( Condition, MemberType, MemberName ) \
 template <bool Condition, typename TemplateClass> static FORCEINLINE typename TEnableIf< Condition, MemberType>::Type Get##MemberName(TemplateClass& Obj, MemberType DefaultValue) { return Obj.MemberName; } \

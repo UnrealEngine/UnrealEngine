@@ -2,11 +2,13 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassProcessor.h"
 #include "MassLODCollector.h"
-
 #include "MassLODCollectorProcessor.generated.h"
+
 
 struct FMassGenericCollectorLogic : public FLODDefaultLogic
 {

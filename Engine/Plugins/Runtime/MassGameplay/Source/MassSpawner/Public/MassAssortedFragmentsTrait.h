@@ -2,6 +2,9 @@
 
 #pragma once 
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTraitBase.h"
 #include "StructUtils/InstancedStruct.h"
 #include "MassAssortedFragmentsTrait.generated.h"
@@ -25,6 +28,3 @@ protected:
 	TArray<FInstancedStruct> Tags;
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

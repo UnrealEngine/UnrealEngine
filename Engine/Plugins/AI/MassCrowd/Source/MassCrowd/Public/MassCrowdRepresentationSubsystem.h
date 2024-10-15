@@ -3,7 +3,6 @@
 #pragma once
 
 #include "MassRepresentationSubsystem.h"
-
 #include "MassCrowdRepresentationSubsystem.generated.h"
 
 /**

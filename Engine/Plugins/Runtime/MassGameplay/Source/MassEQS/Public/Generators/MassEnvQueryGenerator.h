@@ -4,7 +4,6 @@
 
 #include "EnvironmentQuery/EnvQueryGenerator.h"
 #include "MassEQSTypes.h"
-
 #include "MassEnvQueryGenerator.generated.h"
 
 /** Generator that will send its work to MassEQSSubsystem in order to be processed in a Mass Processor */

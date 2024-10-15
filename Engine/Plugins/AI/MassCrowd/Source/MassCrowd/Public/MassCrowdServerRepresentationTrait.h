@@ -3,10 +3,11 @@
 #pragma once 
 
 #include "MassEntityTraitBase.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassRepresentationTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassRepresentationFragments.h"
 #include "GameFramework/Actor.h"
-
 #include "MassCrowdServerRepresentationTrait.generated.h"
 
 

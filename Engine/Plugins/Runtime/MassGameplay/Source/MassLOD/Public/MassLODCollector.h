@@ -7,7 +7,6 @@
 #include "DrawDebugHelpers.h"
 
 
-
 /**
  * Helper struct to collect needed information on each agent that will be needed later for LOD calculation
  *   Requires TTransformFragment fragment.

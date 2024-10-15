@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassVisualizationLODProcessor.h"
+#include "MassCommonFragments.h"
 #include "MassRepresentationDebug.h"
 #include "MassExecutionContext.h"
 

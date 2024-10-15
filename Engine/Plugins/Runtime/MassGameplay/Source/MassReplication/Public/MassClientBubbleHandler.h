@@ -4,16 +4,18 @@
 
 #include "MassCommonTypes.h"
 #include "MassReplicationTypes.h"
-#include "MassEntityManager.h"
 #include "Containers/ArrayView.h"
 #include "MassClientBubbleSerializerBase.h"
 #include "MassSpawnerSubsystem.h"
-#include "MassSpawnerTypes.h"
 #include "MassReplicationFragments.h"
 #include "MassReplicationSubsystem.h"
 #include "Engine/World.h"
 #include "MassEntityTemplate.h"
 #include "MassEntityView.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassEntityManager.h"
+#include "MassSpawnerTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 #include "MassClientBubbleHandler.generated.h"
 

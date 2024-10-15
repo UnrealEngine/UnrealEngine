@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MassCommonTypes.h"
 #include "MassEntityTypes.h"
 #include "MassProcessingTypes.h"
 #include "MassEntityTemplate.h"

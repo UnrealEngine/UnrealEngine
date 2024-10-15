@@ -6,7 +6,6 @@
 #include "MassRepresentationFragments.h"
 #include "MassActorSpawnerSubsystem.h"
 #include "MassObserverProcessor.h"
-
 #include "MassRepresentationProcessor.generated.h"
 
 class UMassRepresentationSubsystem;

@@ -3,10 +3,13 @@
 #pragma once
 
 #include "MassEntityTypes.h"
+#include "MassLODFragments.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityManager.h"
 #include "MassCommonTypes.h"
 #include "MassRepresentationTypes.h"
-#include "MassLODFragments.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+
 
 struct FMassCommandBuffer;
 

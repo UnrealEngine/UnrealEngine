@@ -3,13 +3,14 @@
 #pragma once
 
 #include "MassCommonTypes.h"
-#include "MassLODSubsystem.h"
 #include "IndexedHandle.h"
 #include "MassEntityTemplate.h"
-#include "MassObserverProcessor.h"
 #include "MassLODLogic.h"
 #include "HierarchicalHashGrid2D.h"
-
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassLODSubsystem.h"
+#include "MassObserverProcessor.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassReplicationTypes.generated.h"
 
 

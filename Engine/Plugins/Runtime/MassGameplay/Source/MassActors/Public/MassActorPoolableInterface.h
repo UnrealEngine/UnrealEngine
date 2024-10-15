@@ -3,7 +3,6 @@
 #pragma once
 
 #include "UObject/Interface.h"
-
 #include "MassActorPoolableInterface.generated.h"
 
 UINTERFACE(Blueprintable)

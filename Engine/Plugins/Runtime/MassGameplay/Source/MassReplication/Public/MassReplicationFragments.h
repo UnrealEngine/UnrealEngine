@@ -6,7 +6,7 @@
 #include "MassReplicationTypes.h"
 #include "MassLODCollector.h"
 #include "MassLODCalculator.h"
-
+#include "MassObserverProcessor.h"
 #include "MassReplicationFragments.generated.h"
 
 class AMassClientBubbleInfoBase;

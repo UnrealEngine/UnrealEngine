@@ -5,7 +5,6 @@
 #include "DataProviders/AIDataProvider.h"
 #include "Generators/MassEnvQueryGenerator.h"
 #include "MassEQSTypes.h"
-
 #include "MassEnvQueryGenerator_MassEntityHandles.generated.h"
 
 struct FMassEnvQueryEntityInfo;

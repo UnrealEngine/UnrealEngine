@@ -7,7 +7,9 @@
 #include "Containers/UnrealString.h"
 #include "MassEntityTypes.h"
 #include "MassArchetypeTypes.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassExternalSubsystemTraits.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassRequirements.h"
 #include "MassEntityQuery.generated.h"
 

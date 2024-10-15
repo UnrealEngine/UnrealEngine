@@ -2,10 +2,13 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassCommonTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Containers/Array.h"
 #include "Containers/Queue.h"
 #include "MassEntityTypes.h"
+
 
 namespace UE::Mass::Utils
 {

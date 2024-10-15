@@ -4,7 +4,6 @@
 
 #include "MassEntityTypes.h"
 #include "StateTreeExecutionContext.h"
-//#include "MassStateTreeExecutionContext.generated.h"
 
 struct FMassExecutionContext;
 struct FMassEntityManager;

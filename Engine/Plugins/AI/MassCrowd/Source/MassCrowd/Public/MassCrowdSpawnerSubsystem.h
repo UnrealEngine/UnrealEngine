@@ -3,7 +3,6 @@
 #pragma once
 
 #include "MassActorSpawnerSubsystem.h"
-
 #include "MassCrowdSpawnerSubsystem.generated.h"
 
 /**

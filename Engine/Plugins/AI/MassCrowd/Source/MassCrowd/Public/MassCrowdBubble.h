@@ -8,7 +8,6 @@
 #include "MassClientBubbleHandler.h"
 #include "MassClientBubbleInfoBase.h"
 #include "MassEntityView.h"
-
 #include "MassCrowdBubble.generated.h"
 
 class FMassCrowdClientBubbleHandler;

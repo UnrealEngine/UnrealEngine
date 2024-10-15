@@ -2,6 +2,9 @@
 
 #pragma once 
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "StructUtils/InstancedStruct.h"
 #include "MassSpawnerTypes.h"
 #include "MassEntitySpawnDataGeneratorBase.generated.h"
@@ -75,7 +78,3 @@ protected:
 	UPROPERTY()
 	uint8 bUseCustomSeed : 1;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

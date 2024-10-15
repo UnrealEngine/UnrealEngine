@@ -2,8 +2,9 @@
 
 #pragma once
 
-#include "MassEntityTypes.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityManager.h"
+#endif // UE_ENABLE_INCLUDE_OR
 #include "MassCommonTypes.h"
 #include "MassLODFragments.h"
 #include "Logging/LogMacros.h"

@@ -5,7 +5,6 @@
 #include "MassEntityTypes.h"
 #include "MassComponentHitTypes.h"
 #include "MassSubsystemBase.h"
-
 #include "MassComponentHitSubsystem.generated.h"
 
 class UMassAgentSubsystem;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityTemplate.h"
+#include "MassCommonTypes.h"
 #include "VisualLogger/VisualLoggerTypes.h"
 #include "MassDebugger.h"
 #include "Algo/Find.h"

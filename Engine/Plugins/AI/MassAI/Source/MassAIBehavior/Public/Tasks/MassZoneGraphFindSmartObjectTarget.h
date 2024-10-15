@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+
 #include "MassStateTreeTypes.h"
 #include "SmartObjectRuntime.h"
 #include "MassZoneGraphPathFollowTask.h"

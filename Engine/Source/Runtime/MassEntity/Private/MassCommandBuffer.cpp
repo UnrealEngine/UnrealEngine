@@ -2,7 +2,7 @@
 
 #include "MassCommandBuffer.h"
 #include "Containers/AnsiString.h"
-#include "MassObserverManager.h"
+#include "MassEntityManager.h"
 #include "MassEntityUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "ProfilingDebugging/CsvProfiler.h"

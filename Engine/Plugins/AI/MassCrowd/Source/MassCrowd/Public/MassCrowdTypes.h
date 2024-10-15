@@ -4,7 +4,6 @@
 
 #include "MassLODLogic.h"
 #include "ZoneGraphTypes.h"
-
 #include "MassCrowdTypes.generated.h"
 
 struct FMassCrowdSimulationLODLogic : public FLODDefaultLogic

@@ -8,8 +8,10 @@
 #include "MassEntityQuery.h"
 #include "MassProcessor.h"
 #include "Misc/SpinLock.h"
-#include "StructUtils/InstancedStruct.h"
 #include "Logging/TokenizedMessage.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "StructUtils/InstancedStruct.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 class FOutputDevice;
 class UMassProcessor;

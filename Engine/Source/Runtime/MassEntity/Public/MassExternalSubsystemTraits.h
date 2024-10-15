@@ -2,6 +2,11 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "Engine/World.h"
+#include "Subsystems/WorldSubsystem.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+
 /**
  * Traits describing how a given piece of code can be used by Mass. We require author or user of a given subsystem to 
  * define its traits. To do it add the following in an accessible location. 
@@ -43,8 +48,3 @@ struct TMassSharedFragmentTraits final
 		GameThreadOnly = false,
 	};
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Engine/World.h"
-#include "Subsystems/WorldSubsystem.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

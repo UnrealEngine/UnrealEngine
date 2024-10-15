@@ -6,7 +6,6 @@
 #include "MassRepresentationTypes.h"
 #include "MassRepresentationFragments.h"
 #include "GameFramework/Actor.h"
-
 #include "MassDistanceVisualizationTrait.generated.h"
 
 class UMassRepresentationSubsystem;

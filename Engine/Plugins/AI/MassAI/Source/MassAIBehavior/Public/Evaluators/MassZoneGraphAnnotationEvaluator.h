@@ -9,7 +9,7 @@
 struct FStateTreeExecutionContext;
 struct FMassZoneGraphAnnotationFragment;
 /**
- * Evaluator to expose ZoneGraph Annotation Tags for decision making.
+ * Evaluator to expose ZoneGraph Annotation Tags for decision-making.
  */
 USTRUCT()
 struct MASSAIBEHAVIOR_API FMassZoneGraphAnnotationEvaluatorInstanceData

@@ -5,7 +5,9 @@
 #include "MassEntityTemplateRegistry.h"
 #include "EditorSubsystem.h"
 #include "MassEntitySubsystem.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "StructUtils/StructView.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassDebugger.h"
 #include "MassTraitRepository.generated.h"
 

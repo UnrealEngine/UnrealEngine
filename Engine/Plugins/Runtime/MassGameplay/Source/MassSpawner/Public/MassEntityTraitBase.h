@@ -2,6 +2,9 @@
 
 #pragma once 
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
+#include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTraitBase.generated.h"
 
 struct FMassEntityTemplateBuildContext;
@@ -82,7 +85,3 @@ private:
 	static FOnNewTraitType OnNewTraitTypeEvent;
 #endif // WITH_EDITOR
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "CoreMinimal.h"
-#endif

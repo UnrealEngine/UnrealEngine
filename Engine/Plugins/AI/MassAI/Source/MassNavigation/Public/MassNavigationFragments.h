@@ -2,6 +2,10 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
+#include "CoreMinimal.h"
+#include "MassCommonFragments.h"
+#endif
 #include "AI/Navigation/NavigationElement.h"
 #include "MassCommonTypes.h"
 #include "MassNavigationSubsystem.h"
@@ -215,8 +219,3 @@ struct FNavigationRelevantFragment : public FMassFragment
 	/** Handle to the Navigation element created and registered for the entity */
 	FNavigationElementHandle Handle;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "CoreMinimal.h"
-#include "MassCommonFragments.h"
-#endif

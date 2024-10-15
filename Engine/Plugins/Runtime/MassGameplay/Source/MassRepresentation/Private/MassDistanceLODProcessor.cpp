@@ -3,6 +3,10 @@
 #include "MassDistanceLODProcessor.h"
 #include "MassRepresentationDebug.h"
 #include "MassExecutionContext.h"
+#include "MassCommonFragments.h"
+#include "MassLODFragments.h"
+#include "MassLODTypes.h"
+#include "MassRepresentationFragments.h"
 
 UMassDistanceLODProcessor::UMassDistanceLODProcessor()
 {

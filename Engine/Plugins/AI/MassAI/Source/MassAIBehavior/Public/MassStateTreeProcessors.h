@@ -5,7 +5,9 @@
 #include "MassSignalProcessorBase.h"
 #include "MassStateTreeFragments.h"
 #include "MassObserverProcessor.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassLODTypes.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassStateTreeProcessors.generated.h"
 
 struct FMassStateTreeExecutionContext;

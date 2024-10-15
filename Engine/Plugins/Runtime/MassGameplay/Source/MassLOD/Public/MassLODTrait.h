@@ -4,7 +4,6 @@
 
 #include "MassEntityTraitBase.h"
 #include "MassSimulationLOD.h"
-
 #include "MassLODTrait.generated.h"
 
 UCLASS(meta = (DisplayName = "LODCollector"))

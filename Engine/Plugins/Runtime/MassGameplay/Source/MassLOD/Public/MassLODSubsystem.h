@@ -3,11 +3,13 @@
 #pragma once
 
 #include "MassCommonTypes.h"
-#include "MassProcessor.h"
 #include "IndexedHandle.h"
-#include "MassLODTypes.h"
 #include "MassSubsystemBase.h"
 #include "MassExternalSubsystemTraits.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassLODTypes.h"
+#include "MassProcessor.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassLODSubsystem.generated.h"
 
 class UMassLODSubsystem;

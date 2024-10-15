@@ -8,7 +8,6 @@
 #include "MassEntityTypes.h"
 #include "MassEntityUtils.h"
 #include "MassEntityManager.h"
-
 #include "MassCommands.generated.h"
 
 /**

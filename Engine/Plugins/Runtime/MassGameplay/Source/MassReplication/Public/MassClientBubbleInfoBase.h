@@ -5,7 +5,6 @@
 #include "GameFramework/Info.h"
 #include "MassReplicationTypes.h"
 #include "Engine/World.h"
-
 #include "MassClientBubbleInfoBase.generated.h"
 
 struct FMassClientBubbleSerializerBase;

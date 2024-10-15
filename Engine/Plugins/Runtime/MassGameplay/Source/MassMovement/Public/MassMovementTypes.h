@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -75,5 +75,3 @@ struct MASSMOVEMENT_API FMassMovementStyleParameters
 	UPROPERTY(EditAnywhere, Category = "Movement Style")
 	TArray<FMassMovementStyleSpeedParameters> DesiredSpeeds;
 };
-
-

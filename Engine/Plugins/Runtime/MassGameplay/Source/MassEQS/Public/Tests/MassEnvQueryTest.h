@@ -4,7 +4,6 @@
 
 #include "EnvironmentQuery/EnvQueryTest.h"
 #include "MassEQSTypes.h"
-
 #include "MassEnvQueryTest.generated.h"
 
 /** Test that will send its work to MassEQSSubsystem in order to be processed in a Mass Processor */

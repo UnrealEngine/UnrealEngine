@@ -2,6 +2,7 @@
 
 #include "MassExecutionContext.h"
 #include "MassArchetypeData.h"
+#include "MassEntityManager.h"
 
 
 //-----------------------------------------------------------------------------

@@ -5,6 +5,7 @@
 #include "Logging/LogMacros.h"
 #include "GameplayTagContainer.h"
 #include "ISMPartition/ISMComponentDescriptor.h"
+#include "MassEntityTypes.h"
 #include "MassRepresentationTypes.h"
 #include "InstancedActorsIndex.h"
 #include "InstancedActorsTypes.generated.h"

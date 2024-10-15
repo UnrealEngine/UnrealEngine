@@ -3,10 +3,15 @@
 #pragma once
 
 #include "MassEntityTypes.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityManager.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Misc/MTAccessDetector.h"
 #include "MassEntityUtils.h"
 #include "MassCommands.h"
+
+
+struct FMassEntitymanager;
 
 //@TODO: Consider debug information in case there is an assert when replaying the command buffer
 // (e.g., which system added the command, or even file/line number in development builds for the specific call via a macro)

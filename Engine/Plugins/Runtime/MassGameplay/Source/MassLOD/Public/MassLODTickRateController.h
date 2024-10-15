@@ -5,7 +5,9 @@
 #include "MassLODLogic.h"
 #include "MassLODUtils.h"
 #include "MassCommonUtils.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassCommandBuffer.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 
 /**
  * Helper struct to control LOD tick rate for each agent, 

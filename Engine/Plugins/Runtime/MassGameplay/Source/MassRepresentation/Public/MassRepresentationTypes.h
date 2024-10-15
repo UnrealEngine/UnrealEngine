@@ -3,12 +3,14 @@
 #pragma once
 
 #include "MassLODTypes.h"
+#include "MassEntityTypes.h"
 #include "Engine/DataTable.h"
 #include "Misc/MTAccessDetector.h"
 #include "InstanceDataTypes.h"
 #include "Experimental/Containers/RobinHoodHashTable.h"
 #include "UObject/ObjectKey.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Math/MathFwd.h"
 #include "MassRepresentationTypes.generated.h"
 
 class UMaterialInterface;

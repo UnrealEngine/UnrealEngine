@@ -2,10 +2,11 @@
 
 #pragma once
 
-#include "MassEntityTypes.h"
 #include "Containers/StaticArray.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "MassEntityTypes.h"
 #include "MassEntityManager.h"
-
+#endif // UE_ENABLE_INCLUDE_OR
 #include "MassLODTypes.generated.h"
 
 /** Debug option to allow multiple viewers per controller. Useful for testing and profiling purposes */

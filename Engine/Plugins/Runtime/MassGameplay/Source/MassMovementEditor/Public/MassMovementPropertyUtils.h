@@ -1,8 +1,12 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "Editor.h"
 #include "PropertyHandle.h"
+
 
 #define LOCTEXT_NAMESPACE "MassMovementEditor"
 
@@ -111,7 +115,3 @@ void SetValue(TSharedPtr<IPropertyHandle>& ValueProperty, T NewValue, EPropertyV
 } // UE::MassMovement::PropertyUtils
 
 #undef LOCTEXT_NAMESPACE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

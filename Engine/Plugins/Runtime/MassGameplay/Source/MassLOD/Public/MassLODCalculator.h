@@ -6,6 +6,7 @@
 #include "MassLODUtils.h"
 #include "DrawDebugHelpers.h"
 #include "VisualLogger/VisualLogger.h"
+
 /**
  * Helper struct to calculate LOD for each agent and maximize count per LOD
  *   Requires TViewerInfoFragment fragment collected by the TMassLODCollector.

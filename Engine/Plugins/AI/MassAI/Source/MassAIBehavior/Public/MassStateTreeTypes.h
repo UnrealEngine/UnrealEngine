@@ -4,6 +4,9 @@
 
 #include "StateTreeEvaluatorBase.h" 
 #include "StateTreeTaskBase.h"
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
+#include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassStateTreeTypes.generated.h"
 
 /**
@@ -63,7 +66,3 @@ protected:
 	int32 Index = INDEX_NONE;
 	int32 Generation = 0;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "CoreMinimal.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

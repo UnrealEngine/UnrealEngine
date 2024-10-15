@@ -5,7 +5,6 @@
 #include "MassProcessor.h"
 #include "MassEntityQuery.h"
 #include "MassObserverProcessor.h"
-
 #include "MassReplicationGridProcessor.generated.h"
 
 class UMassReplicationSubsystem;

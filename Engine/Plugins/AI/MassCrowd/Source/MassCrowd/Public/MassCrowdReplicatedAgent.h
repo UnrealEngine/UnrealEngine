@@ -6,7 +6,6 @@
 #include "MassReplicationTypes.h"
 #include "MassClientBubbleHandler.h"
 #include "MassReplicationPathHandlers.h"
-
 #include "MassCrowdReplicatedAgent.generated.h"
 
 /** The data that is replicated specific to each Crowd agent */
