@@ -61,6 +61,32 @@ public:
 	virtual bool CallRemoteFunction(UFunction* Function, void* Parameters, FOutParmRec* OutParms, FFrame* Stack) override;
 	//~ End UObject
 
+	// Gets the controller that owns the widget
+	template <class T = APlayerController>
+	T* GetPlayerController() const
+	{
+		static_assert(TPointerIsConvertibleFromTo<T, APlayerController>::Value, "'T' template parameter to GetPlayerController must be derived from APlayerController");
+		UObject* TestOuter = GetOuter();
+		while (TestOuter != nullptr)
+		{
+			if (T* PC = Cast<T>(TestOuter))
+			{
+				return PC;
+			}
+
+			const AActor* OuterActor = Cast<AActor>(TestOuter);
+			if (OuterActor && OuterActor->GetOwner())
+			{
+				TestOuter = OuterActor->GetOwner();
+			}
+			else
+			{
+				TestOuter = TestOuter->GetOuter();
+			}
+		}
+		return nullptr;
+	}
+
 	TScriptInterface<IUIFrameworkWidgetWrapperInterface> AuthorityGetWrapper() const
 	{
 		return AuthorityWrapper;

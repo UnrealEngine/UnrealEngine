@@ -133,7 +133,7 @@ void UUIFrameworkButton::LocalAddChild(FUIFrameworkWidgetId ChildId)
 void UUIFrameworkButton::HandleClick()
 {
 	// todo the click event should send the userid
-	ServerClick(Cast<APlayerController>(GetOuter()));
+	ServerClick(GetPlayerController());
 }
 
 void UUIFrameworkButton::ServerClick_Implementation(APlayerController* PlayerController)
