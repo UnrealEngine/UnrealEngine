@@ -45,6 +45,8 @@ namespace EPartyReservationResult
 		BadSessionId,
 		/** The reservation contains players already in this game */
 		ReservationDenied_ContainsExistingPlayers,
+		/** The reservation was rejected because it failed additional, project-specific validation */
+		ReservationDenied_ValidationFailed
 	};
 }
 

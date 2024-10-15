@@ -714,7 +714,7 @@ EPartyReservationResult::Type APartyBeaconHost::AddPartyReservation(const FParty
 								}
 								else
 								{
-									Result = EPartyReservationResult::ReservationDenied;
+									Result = EPartyReservationResult::ReservationDenied_ValidationFailed;
 								}
 							}
 							else
@@ -1137,7 +1137,7 @@ void APartyBeaconHost::ProcessReservationRequest(APartyBeaconClient* Client, con
 		ReservationRequest.Dump();
 	}
 
-	if (Client)
+	if (Client && Client->GetUniqueId().IsValid() && Client->GetUniqueId() == ReservationRequest.PartyLeader)
 	{
 		EPartyReservationResult::Type Result = EPartyReservationResult::BadSessionId;
 		if (DoesSessionMatch(SessionId))
@@ -1154,6 +1154,10 @@ void APartyBeaconHost::ProcessReservationRequest(APartyBeaconClient* Client, con
 
 		Client->ClientReservationResponse(Result);
 	}
+	else if (Client)
+	{
+		Client->ClientCancelReservationResponse(EPartyReservationResult::ReservationInvalid);
+	}
 }
 
 void APartyBeaconHost::ProcessReservationUpdateRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationUpdateRequest, bool bIsRemovingMember)
@@ -1166,7 +1170,7 @@ void APartyBeaconHost::ProcessReservationUpdateRequest(APartyBeaconClient* Clien
 		ReservationUpdateRequest.PartyMembers.Num(),
 		Client ? *Client->GetNetConnection()->LowLevelDescribe() : TEXT("NULL"));
 
-	if (Client)
+	if (Client && Client->GetUniqueId().IsValid() && Client->GetUniqueId() == ReservationUpdateRequest.PartyLeader)
 	{
 		EPartyReservationResult::Type Result = EPartyReservationResult::BadSessionId;
 		if (DoesSessionMatch(SessionId))
@@ -1184,6 +1188,10 @@ void APartyBeaconHost::ProcessReservationUpdateRequest(APartyBeaconClient* Clien
 
 		Client->ClientReservationResponse(Result);
 	}
+	else if(Client)
+	{
+		Client->ClientCancelReservationResponse(EPartyReservationResult::ReservationInvalid);
+	}
 }
 
 void APartyBeaconHost::ProcessReservationAddOrUpdateRequest(APartyBeaconClient* Client, const FString& SessionId, const FPartyReservation& ReservationRequest)
@@ -1195,7 +1203,7 @@ void APartyBeaconHost::ProcessReservationAddOrUpdateRequest(APartyBeaconClient* 
 		ReservationRequest.PartyMembers.Num(),
 		Client ? *Client->GetNetConnection()->LowLevelDescribe() : TEXT("NULL"));
 
-	if (Client)
+	if (Client && Client->GetUniqueId().IsValid() && Client->GetUniqueId() == ReservationRequest.PartyLeader)
 	{
 		EPartyReservationResult::Type Result = EPartyReservationResult::BadSessionId;
 		if (DoesSessionMatch(SessionId))
@@ -1220,6 +1228,10 @@ void APartyBeaconHost::ProcessReservationAddOrUpdateRequest(APartyBeaconClient* 
 		}
 
 		Client->ClientReservationResponse(Result);
+	}
+	else if (Client)
+	{
+		Client->ClientCancelReservationResponse(EPartyReservationResult::ReservationInvalid);
 	}
 }
 
@@ -1250,7 +1262,7 @@ void APartyBeaconHost::ProcessCancelReservationRequest(APartyBeaconClient* Clien
 		PartyLeader.IsValid() ? *PartyLeader->ToString() : TEXT("INVALID"),
 		Client ? *Client->GetNetConnection()->LowLevelDescribe() : TEXT("NULL"));
 
-	if (Client)
+	if (Client && Client->GetUniqueId().IsValid() && Client->GetUniqueId() == PartyLeader)
 	{
 		EPartyReservationResult::Type Result = RemovePartyReservation(PartyLeader);
 		UE_LOG(LogPartyBeacon, Verbose, TEXT("ProcessCancelReservationRequest result: %s"), EPartyReservationResult::ToString(Result));
@@ -1261,6 +1273,10 @@ void APartyBeaconHost::ProcessCancelReservationRequest(APartyBeaconClient* Clien
 		}
 
 		Client->ClientCancelReservationResponse(Result);
+	}
+	else if (Client)
+	{
+		Client->ClientCancelReservationResponse(EPartyReservationResult::ReservationInvalid);
 	}
 }
 
