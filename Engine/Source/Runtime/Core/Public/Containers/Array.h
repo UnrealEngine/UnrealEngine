@@ -881,7 +881,7 @@ public:
 	 * @param AllowShrinking If this call allows shrinking of the array during element remove.
 	 * @returns Popped element.
 	 */
-	ElementType Pop(EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	ElementType Pop(EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		RangeCheck(0);
 		ElementType Result = MoveTempIfPossible(GetData()[ArrayNum - 1]);
@@ -1784,7 +1784,7 @@ public:
 	 * @param Index Location in array of the element to remove.
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if suitable after remove. Default is yes.
 	 */
-	void RemoveAt(SizeType Index, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void RemoveAt(SizeType Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		RangeCheck(Index);
 		RemoveAtImpl(Index);
@@ -1806,7 +1806,7 @@ public:
 		typename CountType
 		UE_REQUIRES(std::is_integral_v<CountType>)
 	>
-	FORCEINLINE void RemoveAt(SizeType Index, CountType Count, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	FORCEINLINE void RemoveAt(SizeType Index, CountType Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		static_assert(!std::is_same_v<CountType, bool>, "TArray::RemoveAt: unexpected bool passed as the Count argument");
 		RangeCheck(Index, Count);
@@ -1877,7 +1877,7 @@ public:
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
 	 *                        suitable after remove. Default is yes.
 	 */
-	FORCEINLINE void RemoveAtSwap(SizeType Index, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	FORCEINLINE void RemoveAtSwap(SizeType Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		RangeCheck(Index);
 		RemoveAtSwapImpl(Index);
@@ -1903,7 +1903,7 @@ public:
 		typename CountType
 		UE_REQUIRES(std::is_integral_v<CountType>)
 	>
-	FORCEINLINE void RemoveAtSwap(SizeType Index, CountType Count, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	FORCEINLINE void RemoveAtSwap(SizeType Index, CountType Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		static_assert(!std::is_same_v<CountType, bool>, "TArray::RemoveAtSwap: unexpected bool passed as the Count argument");
 		RangeCheck(Index, Count);
@@ -1983,7 +1983,7 @@ public:
 	 * @param NewNum New size of the array.
 	 * @param AllowShrinking Tell if this function can shrink the memory in-use if suitable.
 	 */
-	void SetNum(SizeType NewNum, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void SetNum(SizeType NewNum, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		if (NewNum > Num())
 		{
@@ -2014,7 +2014,7 @@ public:
 	 * @param NewNum New size of the array.
 	 * @param AllowShrinking Tell if this function can shrink the memory in-use if suitable.
 	 */
-	void SetNumZeroed(SizeType NewNum, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void SetNumZeroed(SizeType NewNum, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		if (NewNum > Num())
 		{
@@ -2042,7 +2042,7 @@ public:
 	 * @param NewNum New size of the array.
 	 * @param AllowShrinking Tell if this function can shrink the memory in-use if suitable.
 	 */
-	void SetNumUninitialized(SizeType NewNum, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void SetNumUninitialized(SizeType NewNum, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		if (NewNum > Num())
 		{
@@ -2776,7 +2776,7 @@ public:
 	 * @see Remove, RemoveSingle, RemoveSingleSwap, RemoveSwap
 	 */
 	template <class PREDICATE_CLASS>
-	SizeType RemoveAllSwap(const PREDICATE_CLASS& Predicate, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	SizeType RemoveAllSwap(const PREDICATE_CLASS& Predicate, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		bool bRemoved = false;
 		const SizeType OriginalNum = ArrayNum;
@@ -2817,7 +2817,7 @@ public:
 	 * @returns The number of items removed. For RemoveSingleItem, this is always either 0 or 1.
 	 * @see Add, Insert, Remove, RemoveAll, RemoveAllSwap, RemoveSwap
 	 */
-	SizeType RemoveSingleSwap(const ElementType& Item, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	SizeType RemoveSingleSwap(const ElementType& Item, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		SizeType Index = Find(Item);
 		if (Index == INDEX_NONE)
@@ -2849,7 +2849,7 @@ public:
 	 * @returns Number of elements removed.
 	 * @see Add, Insert, Remove, RemoveAll, RemoveAllSwap
 	 */
-	SizeType RemoveSwap(const ElementType& Item, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	SizeType RemoveSwap(const ElementType& Item, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		CheckAddress(&Item);
 
@@ -3432,7 +3432,7 @@ public:
 	 *        The auto-dereferencing behavior does not occur with smart pointers.
 	 */
 	template <class PREDICATE_CLASS>
-	void HeapPop(ElementType& OutItem, const PREDICATE_CLASS& Predicate, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void HeapPop(ElementType& OutItem, const PREDICATE_CLASS& Predicate, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		OutItem = MoveTemp((*this)[0]);
 		RemoveAtSwap(0, 1, AllowShrinking);
@@ -3458,7 +3458,7 @@ public:
 	 *        Therefore, your array will be heapified by the values being pointed to, rather than the pointers' values.
 	 *        The auto-dereferencing behavior does not occur with smart pointers.
 	 */
-	void HeapPop(ElementType& OutItem, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void HeapPop(ElementType& OutItem, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		HeapPop(OutItem, TLess<ElementType>(), AllowShrinking);
 	}
@@ -3490,7 +3490,7 @@ public:
 	 *        The auto-dereferencing behavior does not occur with smart pointers.
 	 */
 	template <class PREDICATE_CLASS>
-	void HeapPopDiscard(const PREDICATE_CLASS& Predicate, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void HeapPopDiscard(const PREDICATE_CLASS& Predicate, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		RemoveAtSwap(0, 1, AllowShrinking);
 		TDereferenceWrapper< ElementType, PREDICATE_CLASS> PredicateWrapper(Predicate);
@@ -3513,7 +3513,7 @@ public:
 	 *        Therefore, your array will be heapified by the values being pointed to, rather than the pointers' values.
 	 *        The auto-dereferencing behavior does not occur with smart pointers.
 	 */
-	void HeapPopDiscard(EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void HeapPopDiscard(EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		HeapPopDiscard(TLess<ElementType>(), AllowShrinking);
 	}
@@ -3558,7 +3558,7 @@ public:
 	 *        The auto-dereferencing behavior does not occur with smart pointers.
 	 */
 	template <class PREDICATE_CLASS>
-	void HeapRemoveAt(SizeType Index, const PREDICATE_CLASS& Predicate, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void HeapRemoveAt(SizeType Index, const PREDICATE_CLASS& Predicate, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		RemoveAtSwap(Index, 1, AllowShrinking);
 
@@ -3584,7 +3584,7 @@ public:
 	 *        Therefore, your array will be heapified by the values being pointed to, rather than the pointers' values.
 	 *        The auto-dereferencing behavior does not occur with smart pointers.
 	 */
-	void HeapRemoveAt(SizeType Index, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void HeapRemoveAt(SizeType Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		HeapRemoveAt(Index, TLess< ElementType >(), AllowShrinking);
 	}

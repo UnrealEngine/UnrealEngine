@@ -127,7 +127,7 @@ struct FBaseRewindHistory
 	virtual const bool HasDataInHistory() const { return false; }
 
 	/** Resize the history */
-	virtual void ResizeDataHistory(const int32 FrameCount, const EAllowShrinking AllowShrinking = EAllowShrinking::Yes) {}
+	virtual void ResizeDataHistory(const int32 FrameCount, const EAllowShrinking AllowShrinking = EAllowShrinking::Default) {}
 
 	/** Perform a fast reset, marking the data history as reset but not clearing the data or resetting collections */
 	virtual void ResetFast() {}
@@ -386,7 +386,7 @@ public :
 	}
 
 	/** Resize the history */
-	FORCEINLINE void ResizeDataHistory(const int32 FrameCount, const EAllowShrinking AllowShrinking = EAllowShrinking::Yes) override
+	FORCEINLINE void ResizeDataHistory(const int32 FrameCount, const EAllowShrinking AllowShrinking = EAllowShrinking::Default) override
 	{
 		if (FrameCount > 0 && NumFrames != FrameCount)
 		{
@@ -1537,7 +1537,7 @@ public:
 		return Managers[Frame].DeltaTime;
 	}
 
-	void RemoveObject(const FGeometryParticleHandle* Particle, const EAllowShrinking AllowShrinking=EAllowShrinking::Yes)
+	void RemoveObject(const FGeometryParticleHandle* Particle, const EAllowShrinking AllowShrinking=EAllowShrinking::Default)
 	{
 		DirtyParticles.Remove(Particle, AllowShrinking);
 	}
@@ -1547,7 +1547,7 @@ public:
 		RemoveObject(Particle, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
-	void RemoveObject(const FPBDJointConstraintHandle* Joint, const EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void RemoveObject(const FPBDJointConstraintHandle* Joint, const EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		DirtyJoints.Remove(Joint, AllowShrinking);
 	}

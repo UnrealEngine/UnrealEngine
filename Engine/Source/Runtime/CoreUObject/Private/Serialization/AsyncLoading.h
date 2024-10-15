@@ -329,7 +329,7 @@ struct FAsyncLoadEventArgs
 class FImportOrImportIndexArray : public TArray<int32>
 {
 public:
-	void HeapPop(int32& OutItem, EAllowShrinking AllowShrinking = EAllowShrinking::Yes);
+	void HeapPop(int32& OutItem, EAllowShrinking AllowShrinking = EAllowShrinking::Default);
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapPop")
 	FORCEINLINE void HeapPop(int32& OutItem, bool bAllowShrinking)
 	{

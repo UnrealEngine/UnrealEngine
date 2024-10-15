@@ -321,7 +321,7 @@ public:
 	 * Resizes array to the parameter number of elements.
 	 * The allow shrinking parameter indicates whether the container page allocation can be reduced if possible.
 	 */
-	void SetNum(SizeType NewNum, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void SetNum(SizeType NewNum, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		const SizeType RequiredPageCount = NumRequiredPages(NewNum);
 		if (NewNum > Num())
@@ -523,7 +523,7 @@ public:
 	/*
 	 * Removes the last element in the container.
 	 */
-	void Pop(EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void Pop(EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		CheckValidIndex(0);
 		const SizeType LastIndex = Num() - 1;
@@ -547,7 +547,7 @@ public:
 	 * to ensure the range is contiguous. This method provides efficient removal O(1) but it doesn't preserve the
 	 * insertion order.
 	 */
-	void RemoveAtSwap(SizeType Index, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void RemoveAtSwap(SizeType Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		CheckValidIndex(Index);
 		const SizeType TargetPageIndex = GetPageIndex(Index);

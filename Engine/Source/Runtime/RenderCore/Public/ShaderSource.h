@@ -24,7 +24,7 @@
 class FShaderSource
 {
 private:
-	inline void SetLen(int32 Num, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	inline void SetLen(int32 Num, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		Source.SetNumUninitialized(Num + ShaderSourceSimdPadding, AllowShrinking);
 		FMemory::Memzero(Source.GetData() + Num, sizeof(CharType) * ShaderSourceSimdPadding);
@@ -95,7 +95,7 @@ public:
 	 * @param Num the desired allocation size (padding bytes will be added on top of this)
 	 * @param AllowShrinking whether to reallocate or keep the existing larger size allocation
 	 */
-	inline void ShrinkToLen(int32 Num, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	inline void ShrinkToLen(int32 Num, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		checkf(Num <= Len(), TEXT("Trying to shrink to %d characters but existing allocation is smaller (%d characters)"), Num, Len());
 		SetLen(Num, AllowShrinking);

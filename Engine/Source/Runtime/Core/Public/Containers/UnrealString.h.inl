@@ -474,7 +474,7 @@ public:
 	 * @param Index          The index of the character to remove.
 	 * @param AllowShrinking Whether or not to reallocate to shrink the storage after removal.
 	 */
-	CORE_API void RemoveAt(int32 Index, EAllowShrinking AllowShrinking = EAllowShrinking::Yes);
+	CORE_API void RemoveAt(int32 Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default);
 
 	/**
 	 * Removes characters within the string.
@@ -483,7 +483,7 @@ public:
 	 * @param Count          The number of characters to remove.
 	 * @param AllowShrinking Whether or not to reallocate to shrink the storage after removal.
 	 */
-	CORE_API void RemoveAt(int32 Index, int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Yes);
+	CORE_API void RemoveAt(int32 Index, int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default);
 	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAt")
 	FORCEINLINE void RemoveAt(int32 Index, int32 Count, bool bAllowShrinking)
 	{
@@ -1142,7 +1142,7 @@ public:
 	}
 
 	/** Modifies the string such that it is now the left most given number of characters */
-	FORCEINLINE void LeftInline(int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	FORCEINLINE void LeftInline(int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		const int32 Length = Len();
 		Count = FMath::Clamp(Count, 0, Length);
@@ -1168,7 +1168,7 @@ public:
 	}
 
 	/** Modifies the string such that it is now the left most characters chopping the given number of characters from the end */
-	FORCEINLINE void LeftChopInline(int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	FORCEINLINE void LeftChopInline(int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		const int32 Length = Len();
 		RemoveAt(FMath::Clamp(Length-Count, 0, Length), Count, AllowShrinking);
@@ -1193,7 +1193,7 @@ public:
 	}
 
 	/** Modifies the string such that it is now the right most given number of characters */
-	FORCEINLINE void RightInline(int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	FORCEINLINE void RightInline(int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		const int32 Length = Len();
 		RemoveAt(0, Length-FMath::Clamp(Count,0,Length), AllowShrinking);
@@ -1214,7 +1214,7 @@ public:
 	}
 
 	/** Modifies the string such that it is now the string to the right of the specified location, counting forward from the left (from the beginning of the word). */
-	FORCEINLINE void RightChopInline(int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	FORCEINLINE void RightChopInline(int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		RemoveAt(0, Count, AllowShrinking);
 	}
@@ -1233,7 +1233,7 @@ public:
 	[[nodiscard]] FORCEINLINE UE_STRING_CLASS Mid(int32 Start) && { return ((UE_STRING_CLASS&&)*this).RightChop(Start); }
 
 	/** Modifies the string such that it is now the substring from Start position for Count characters. */
-	FORCEINLINE void MidInline(int32 Start, int32 Count = MAX_int32, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	FORCEINLINE void MidInline(int32 Start, int32 Count = MAX_int32, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		if (Count != MAX_int32 && int64(Start) + Count < MAX_int32)
 		{

@@ -250,7 +250,7 @@ public:
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
 	 *                        suitable after remove. Default is yes.
 	 */
-	void RemoveAt(int32 Index, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void RemoveAt(int32 Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		check(Index >= 0);
 		check(Index < Array.Num());
@@ -268,7 +268,7 @@ public:
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
 	 *                        suitable after remove. Default is yes.
 	 */
-	void RemoveAt(int32 Index, int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void RemoveAt(int32 Index, int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		check(Index >= 0);
 		check(Index <= Array.Num());
@@ -298,7 +298,7 @@ public:
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
 	 *                        suitable after remove. Default is yes.
 	 */
-	void RemoveAtSwap(int32 Index, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void RemoveAtSwap(int32 Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		check(Index >= 0);
 		check(Index < Array.Num());
@@ -319,7 +319,7 @@ public:
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
 	 *                        suitable after remove. Default is yes.
 	 */
-	void RemoveAtSwap(int32 Index, int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void RemoveAtSwap(int32 Index, int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		check(Index >= 0);
 		check(Index <= Array.Num());

@@ -25,7 +25,7 @@ namespace UE::AnimNext
 		int32 Num() const { return Events.Num(); }
 		bool IsEmpty() const { return Events.IsEmpty(); }
 
-		void SetNum(int32 NewNum, EAllowShrinking AllowShrinking = EAllowShrinking::Yes) { Events.SetNum(NewNum, AllowShrinking); }
+		void SetNum(int32 NewNum, EAllowShrinking AllowShrinking = EAllowShrinking::Default) { Events.SetNum(NewNum, AllowShrinking); }
 
 		void Append(const FTraitEventList& Source) { Events.Append(Source.Events); }
 

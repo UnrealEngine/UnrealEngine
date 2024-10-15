@@ -86,7 +86,7 @@ public:
 		return Handle;
 	}
 
-	void Release(TPoolHandle<ElementType> InHandle, EAllowShrinking InAllowShrinking = EAllowShrinking::Yes)
+	void Release(TPoolHandle<ElementType> InHandle, EAllowShrinking InAllowShrinking = EAllowShrinking::Default)
 	{
 		if(IsValidHandle(InHandle))
 		{

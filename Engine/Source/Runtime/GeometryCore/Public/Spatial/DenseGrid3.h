@@ -58,7 +58,7 @@ public:
 		return Dimensions;
 	}
 
-	void Resize(int DimX, int DimY, int DimZ, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void Resize(int DimX, int DimY, int DimZ, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		check((int64)DimX * (int64)DimY * (int64)DimZ < INT_MAX);
 		Buffer.SetNumUninitialized(DimX * DimY * DimZ, AllowShrinking);

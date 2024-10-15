@@ -39,7 +39,7 @@ struct TTransformArrayAoS
 		Transforms.Reset(NumTransforms);
 	}
 
-	void SetNum(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void SetNum(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		Transforms.SetNum(NumTransforms, AllowShrinking);
 	}
@@ -49,7 +49,7 @@ struct TTransformArrayAoS
 		SetNum(NumTransforms, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
-	void SetNumUninitialized(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void SetNumUninitialized(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		Transforms.SetNumUninitialized(NumTransforms, AllowShrinking);
 	}
@@ -335,7 +335,7 @@ struct TTransformArraySoA
 		AllocatedMemory.Reset(NumTransforms * TransformSize);
 	}
 
-	void SetNum(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void SetNum(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		constexpr int32 TransformSize = sizeof(FVector) + sizeof(FQuat) + sizeof(FVector);
 		AllocatedMemory.SetNum(NumTransforms * TransformSize, AllowShrinking);
@@ -348,7 +348,7 @@ struct TTransformArraySoA
 		SetNum(NumTransforms, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
-	void SetNumUninitialized(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void SetNumUninitialized(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		constexpr int32 TransformSize = sizeof(FVector) + sizeof(FQuat) + sizeof(FVector);
 		AllocatedMemory.SetNumUninitialized(NumTransforms * TransformSize, AllowShrinking);

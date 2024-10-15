@@ -63,7 +63,7 @@ public:
 		return FVector2i((int32)DimensionX, (int32)DimensionY);
 	}
 
-	void Resize(int32 DimX, int32 DimY, EAllowShrinking AllowShrinking = EAllowShrinking::Yes)
+	void Resize(int32 DimX, int32 DimY, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		DimensionX = (int64)DimX;
 		DimensionY = (int64)DimY;
