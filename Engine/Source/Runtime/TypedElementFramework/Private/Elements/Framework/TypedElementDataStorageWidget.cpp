@@ -5,6 +5,7 @@
 #include "Elements/Common//EditorDataStorageFeatures.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
 namespace UE::Editor::DataStorage::TedsWidget::Private
 {
@@ -29,7 +30,7 @@ void STedsWidget::Construct(const FArguments& InArgs)
 	UiRowHandle = InArgs._UiRowHandle;
 
 	// If the Ui row wasn't already registered externally, register it with Teds
-	if(UiRowHandle == UE::Editor::DataStorage::InvalidRowHandle)
+	if (UiRowHandle == UE::Editor::DataStorage::InvalidRowHandle)
 	{
 		RegisterTedsWidget(InArgs._Content.Widget);
 	}
@@ -49,10 +50,7 @@ void STedsWidget::Construct(const FArguments& InArgs)
 		}));
 	}
 
-	ChildSlot
-	[
-		InArgs._Content.Widget
-	];
+	SetContent(InArgs._Content.Widget);
 }
 
 void STedsWidget::RegisterTedsWidget(const TSharedPtr<SWidget>& InContentWidget)
@@ -61,20 +59,20 @@ void STedsWidget::RegisterTedsWidget(const TSharedPtr<SWidget>& InContentWidget)
 	IEditorDataStorageProvider* Storage = GetStorageIfAvailable();
 
 	// If TEDS is not enabled, STedsWidget will just behave like a regular widget
-	if(!Storage)
+	if (!Storage)
 	{
 		return;
 	}
 	
 	const TableHandle WidgetTable = Storage->FindTable(TEXT("Editor_WidgetTable"));
-	if(WidgetTable == InvalidTableHandle)
+	if (WidgetTable == InvalidTableHandle)
 	{
 		return;
 	}
 	
 	UiRowHandle = Storage->AddRow(WidgetTable);
 	
-	if(FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
+	if (FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
 	{
 		WidgetReferenceColumn->TedsWidget = SharedThis(this);
 		WidgetReferenceColumn->Widget = InContentWidget;
@@ -83,11 +81,34 @@ void STedsWidget::RegisterTedsWidget(const TSharedPtr<SWidget>& InContentWidget)
 
 void STedsWidget::SetContent(const TSharedRef< SWidget >& InContent)
 {
-	if(IEditorDataStorageProvider* Storage = GetStorageIfAvailable())
+	if (IEditorDataStorageProvider* Storage = GetStorageIfAvailable())
 	{
-		if(FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
+		if (FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
 		{
+			// First we set the widget reference on the column
 			WidgetReferenceColumn->Widget = InContent;
+
+			if (TSharedPtr<FTypedElementWidgetConstructor> Constructor = WidgetReferenceColumn->WidgetConstructor.Pin())
+			{
+				TConstArrayView<const UScriptStruct*> AdditionalColumns = Constructor->GetAdditionalColumnsList();
+				
+				// When we are setting valid content, we want to add the additional columns to the widget row so it gets picked up by any queries
+				// the widget constructor requires.
+				if (InContent != SNullWidget::NullWidget)
+				{
+					Storage->AddColumns(UiRowHandle, AdditionalColumns);
+				}
+				// If we are setting to null content, i.e removing the widget we also remove the additional columns so the row stops matching any
+				// queries designed to operate on the widget
+				else
+				{
+					// RemoveColumns ensures if the columns don't exist on the row
+					if (Storage->HasColumns(UiRowHandle, AdditionalColumns))
+					{
+						Storage->RemoveColumns(UiRowHandle, AdditionalColumns);
+					}
+				}
+			}
 		}
 	}
 	
