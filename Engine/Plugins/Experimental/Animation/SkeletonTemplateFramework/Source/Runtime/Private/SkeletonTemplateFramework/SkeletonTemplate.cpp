@@ -71,13 +71,13 @@ bool USkeletonTemplate::ReparentNamedAttribute(const FName AttributeName, const 
 		return false; // Cannot set parent of self
 	}
 
-	FSkeletonNamedAttribute* AttributeToReparent = FindNamedAttribute(AttributeName);
+	FSkeletonNamedAttribute* AttributeToReparent = FindMutableNamedAttribute(AttributeName);
 	if (!AttributeToReparent)
 	{
 		return false; // Attribute does not exist
 	}
 
-	FSkeletonNamedAttribute* NewParentAttribute = FindNamedAttribute(NewParentName);
+	FSkeletonNamedAttribute* NewParentAttribute = FindMutableNamedAttribute(NewParentName);
 	if (!NewParentAttribute)
 	{
 		return false; // Parent does not exist
@@ -93,7 +93,7 @@ bool USkeletonTemplate::ReparentNamedAttribute(const FName AttributeName, const 
 				AncestorAttribute->ParentName = AttributeToReparent->ParentName;
 				break;
 			}
-			AncestorAttribute = FindNamedAttribute(AncestorAttribute->ParentName);
+			AncestorAttribute = FindMutableNamedAttribute(AncestorAttribute->ParentName);
 		}
 	}
 
@@ -145,7 +145,7 @@ bool USkeletonTemplate::RemoveNamedAttribute(const FName AttributeToRemoveName, 
 
 bool USkeletonTemplate::SetNamedAttributeType(const FName AttributeName, const TObjectPtr<const UScriptStruct> NewType)
 {
-	FSkeletonNamedAttribute* NamedAttribute = FindNamedAttribute(AttributeName);
+	FSkeletonNamedAttribute* NamedAttribute = FindMutableNamedAttribute(AttributeName);
 
 	if (NamedAttribute)
 	{
@@ -156,7 +156,15 @@ bool USkeletonTemplate::SetNamedAttributeType(const FName AttributeName, const T
 	return false;
 }
 
-FSkeletonNamedAttribute* USkeletonTemplate::FindNamedAttribute(const FName AttributeName)
+const FSkeletonNamedAttribute* const USkeletonTemplate::FindNamedAttribute(const FName AttributeName) const
+{
+	return NamedAttributes.FindByPredicate([AttributeName](const FSkeletonNamedAttribute& Candidate)
+			{
+				return Candidate.Name == AttributeName;
+			});
+}
+
+FSkeletonNamedAttribute* USkeletonTemplate::FindMutableNamedAttribute(const FName AttributeName)
 {
 	return NamedAttributes.FindByPredicate([AttributeName](const FSkeletonNamedAttribute& Candidate)
 		{

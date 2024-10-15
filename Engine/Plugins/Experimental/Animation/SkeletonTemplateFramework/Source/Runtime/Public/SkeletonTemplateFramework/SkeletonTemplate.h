@@ -94,8 +94,10 @@ public:
 
 	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool SetNamedAttributeType(const FName AttributeName, const TObjectPtr<const UScriptStruct> NewType);
 
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const FSkeletonNamedAttribute* const FindNamedAttribute(const FName AttributeName) const;
+
 protected:
-	FSkeletonNamedAttribute* FindNamedAttribute(const FName AttributeName);
+	FSkeletonNamedAttribute* FindMutableNamedAttribute(const FName AttributeName);
 
 	int32 FindNamedAttributeIndex(const FName AttributeName);
 

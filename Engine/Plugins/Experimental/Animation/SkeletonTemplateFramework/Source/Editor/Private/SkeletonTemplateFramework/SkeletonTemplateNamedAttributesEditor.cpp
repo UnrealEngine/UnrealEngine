@@ -406,6 +406,18 @@ namespace UE::Anim::STF
 		FSkeletonNamedAttribute NewAttribute;
 		NewAttribute.Name = FName(LOCTEXT("NewAttribute", "NewAttribute").ToString());
 
+		if (SkeletonTemplate->FindNamedAttribute(NewAttribute.Name) != nullptr)
+		{
+			// Resolve name clash
+			int32 Suffix = 1;
+			do
+			{
+				NewAttribute.Name = FName(FText::Format(LOCTEXT("NewAttributeFormat", "NewAttribute_{0}"), Suffix).ToString());
+				++Suffix;
+			}
+			while (SkeletonTemplate->FindNamedAttribute(NewAttribute.Name) != nullptr);
+		}
+
 		TArray<TSharedPtr<SAttributesTreeView::FTreeItem>> SelectedItems;
 		TreeView->GetSelectedItems(SelectedItems);
 	
