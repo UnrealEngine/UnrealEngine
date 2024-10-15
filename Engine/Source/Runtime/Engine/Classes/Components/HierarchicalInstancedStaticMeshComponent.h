@@ -44,7 +44,7 @@ struct FClusterNode_DEPRECATED
 	FClusterNode_DEPRECATED()
 		: BoundMin(MAX_flt, MAX_flt, MAX_flt)
 		, FirstChild(-1)
-		, BoundMax(MIN_flt, MIN_flt, MIN_flt)
+		, BoundMax(-MAX_flt, -MAX_flt, -MAX_flt)
 		, LastChild(-1)
 		, FirstInstance(-1)
 		, LastInstance(-1)
@@ -93,7 +93,7 @@ struct FClusterNode
 	FClusterNode()
 		: BoundMin(MAX_flt, MAX_flt, MAX_flt)
 		, FirstChild(-1)
-		, BoundMax(MIN_flt, MIN_flt, MIN_flt)
+		, BoundMax(-MAX_flt, -MAX_flt, -MAX_flt)
 		, LastChild(-1)
 		, FirstInstance(-1)
 		, LastInstance(-1)
@@ -143,7 +143,7 @@ class UHierarchicalInstancedStaticMeshComponent : public UInstancedStaticMeshCom
 	TSharedPtr<TArray<FClusterNode>, ESPMode::ThreadSafe> ClusterTreePtr;
 
 	// If true then we allow a translated space when building the cluster tree.
-	// This can help for impementations (foliage) where we can have instances with offsets to large for single float precision.
+	// This can help for implementations (foliage) where we can have instances with offsets to large for single float precision.
 	UPROPERTY()
 	uint32 bUseTranslatedInstanceSpace : 1;
 

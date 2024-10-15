@@ -1739,11 +1739,6 @@ void FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<cons
 				{
 					SCOPE_CYCLE_COUNTER(STAT_FoliageTraversalTime);
 
-					// validate that the bounding box is layed out correctly in memory
-					check((const FVector4f*)&ClusterTree[0].BoundMin + 1 == (const FVector4f*)&ClusterTree[0].BoundMax); //-V594
-					//check(UPTRINT(&ClusterTree[0].BoundMin) % 16 == 0);
-					//check(UPTRINT(&ClusterTree[0].BoundMax) % 16 == 0);
-
 					int32 UseMinLOD = ClampedMinLOD;
 
 					int32 DebugMin = FMath::Min(CVarMinLOD.GetValueOnRenderThread(), InstanceParams.LODs - 1);
