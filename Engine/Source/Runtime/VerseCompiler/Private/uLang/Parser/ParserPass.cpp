@@ -1932,7 +1932,23 @@ namespace uLang
                     {
                         AppendGlitch(TokenWhence, EDiagnostic::ErrSyntax_DanglingEquals, "Dangling `=` assignment with no expressions or empty braced block `{}` on its right hand side.");
                     }
-
+                    else if (Length(RightBlock.BlockSnippet.Text) > 0 && Left->GetElementType() == NodeType::Mutation)
+                    {
+                        const char8 NextChar = RightBlock.BlockSnippet.Text.Start[0];
+                        switch (NextChar)
+                        {
+                        case '+': case '-': case '*': case '/':
+                            AppendGlitch(TokenWhence,
+                                         EDiagnostic::WarnParser_SpaceBetweenEqualsAndUnary,
+                                         CUTF8String("'=%c' is not an operator; did you mean '%c='? "
+                                                     "(Or add a space after '=' to silence this warning.)",
+                                                     NextChar,
+                                                     NextChar));
+                            break;
+                        default:
+                            break;
+                        }
+                    }
                     // Note that `X:t=V` parses as `(X):=((:t)=V)` which is rearranged to `(X:t):=(V)` in `DefineFromType()`
                     return TSRef<Assignment>::New(Whence, Left, Assignment::EOp::assign, RightExpr);
 
