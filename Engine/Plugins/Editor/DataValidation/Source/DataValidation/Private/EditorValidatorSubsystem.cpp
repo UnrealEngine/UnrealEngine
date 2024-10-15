@@ -137,7 +137,7 @@ bool UEditorValidatorSubsystem::ShouldValidateAsset(
 		return false;
 	}
 
-	if (IsPathExcludedFromValidation(AssetPackageNameView))
+	if (Settings.bSkipExcludedDirectories && IsPathExcludedFromValidation(AssetPackageNameView))
 	{
 		return false;
 	}
