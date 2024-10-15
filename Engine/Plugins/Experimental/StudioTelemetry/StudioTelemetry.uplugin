@@ -17,7 +17,7 @@
 	"Modules": [
 		{
 			"Name": "AnalyticsLog",
-			"Type": "EditorAndProgram",
+			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit"
 		},
 		{
@@ -27,7 +27,7 @@
 		},
 		{
 			"Name": "StudioTelemetry",
-			"Type": "EditorAndProgram",
+			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit"
 		}
 	]

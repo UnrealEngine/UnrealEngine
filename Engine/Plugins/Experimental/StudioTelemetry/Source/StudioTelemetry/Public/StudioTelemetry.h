@@ -42,6 +42,9 @@ public:
 
 	/** Access to the tracer for the system*/
 	STUDIOTELEMETRY_API TWeakPtr<IAnalyticsTracer> GetTracer();
+
+	/** Is Session Running */
+	STUDIOTELEMETRY_API bool IsSessionRunning() const;
 	
 	/** Thread safe method to record an event to all registered analytics providers*/
 	STUDIOTELEMETRY_API void RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes = {});

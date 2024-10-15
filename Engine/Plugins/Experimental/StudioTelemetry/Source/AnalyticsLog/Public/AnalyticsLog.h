@@ -2,8 +2,6 @@
 
 #pragma once
 
-#if WITH_EDITOR
-
 #include "AnalyticsProviderConfigurationDelegate.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
@@ -46,4 +44,3 @@ private:
 	ANALYTICSLOG_API virtual void ShutdownModule() override;
 };
 
-#endif

@@ -47,25 +47,43 @@ FAnalyticsProviderMulticast::FAnalyticsProviderMulticast()
 				// Validate the usage type is for this build type
 				if (GConfig->GetString(*ProviderSection, TEXT("UsageType"), UsageType, GEngineIni))
 				{
+					bool IsValidUseCase = false;
+
 #if WITH_EDITOR
 					// Must specify a Editor usage type for this type build
-					if (UsageType.Find(TEXT("Editor")) == INDEX_NONE)
+					if (UsageType.Find(TEXT("Editor")) != INDEX_NONE)
 					{
-						continue;
+						IsValidUseCase |= true;
 					}
-#elif WITH_SERVER_CODE
-					// Must specify a Server usage type for this type build
-					if (UsageType.Find(TEXT("Server")) == INDEX_NONE)
+#else 
+					// Must specify a Runtime usage type for all non Editor builds
+					if (UsageType.Find(TEXT("Runtime")) != INDEX_NONE)
 					{
-						continue;
-					}
-#else
-					// Must specify a Client or Program usage type for this type build
-					if (UsageType.Find(TEXT("Program")) == INDEX_NONE && UsageType.Find(TEXT("Client")) == INDEX_NONE)
-					{
-						continue;
+						IsValidUseCase |= true;
 					}
 #endif
+
+#if WITH_SERVER_CODE
+					// Must specify a Server usage type for this type build
+					if (UsageType.Find(TEXT("Server")) != INDEX_NONE)
+					{
+						IsValidUseCase |= true;
+					}
+#endif
+
+#if WITH_CLIENT_CODE
+					// Must specify a Client usage type for this type build
+					if (UsageType.Find(TEXT("Client")) != INDEX_NONE)
+					{
+						IsValidUseCase |= true;
+					}
+#endif
+
+					if (IsValidUseCase == false)
+					{
+						// This provider is not valid for this use case
+						continue;
+					}
 				}
 				else
 				{
