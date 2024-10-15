@@ -156,6 +156,11 @@ bool USkeletonTemplate::SetNamedAttributeType(const FName AttributeName, const T
 	return false;
 }
 
+const TArray<FSkeletonNamedAttributeSet>& USkeletonTemplate::GetNamedAttributeSets() const
+{
+	return NamedAttributeSets;
+}
+
 const FSkeletonNamedAttribute* const USkeletonTemplate::FindNamedAttribute(const FName AttributeName) const
 {
 	return NamedAttributes.FindByPredicate([AttributeName](const FSkeletonNamedAttribute& Candidate)
@@ -164,11 +169,98 @@ const FSkeletonNamedAttribute* const USkeletonTemplate::FindNamedAttribute(const
 			});
 }
 
+bool USkeletonTemplate::AddAttributeSet(const FName AttributeSetName)
+{
+	FSkeletonNamedAttributeSet* AttributeSet = FindMutableNamedAttributeSet(AttributeSetName);
+	if (AttributeSet)
+	{
+		return false; // Set already exists with that name
+	}
+
+	FSkeletonNamedAttributeSet NewSet;
+	NewSet.Name = AttributeSetName;
+
+	NamedAttributeSets.Add(NewSet);
+	return true;
+}
+
+bool USkeletonTemplate::RemoveAttributeSet(const FName AttributeSetName)
+{
+	int32 AttributeSetIndex = FindNamedAttributeSetIndex(AttributeSetName);
+	if (AttributeSetIndex == INDEX_NONE)
+	{
+		return false; // Cannot find set with that name
+	}
+
+	NamedAttributeSets.RemoveAt(AttributeSetIndex);
+	return true;
+}
+
+bool USkeletonTemplate::AddAttributeToSet(const FName AttributeSetName, const FName AttributeName)
+{
+	FSkeletonNamedAttributeSet* AttributeSet = FindMutableNamedAttributeSet(AttributeSetName);
+	if (!AttributeSet)
+	{
+		return false;
+	}
+
+	const int32 Index = AttributeSet->NamedAttributes.AddUnique(AttributeName);
+
+	return Index != INDEX_NONE;
+}
+
+bool USkeletonTemplate::RemoveAttributeFromSet(const FName AttributeSetName, const FName AttributeName)
+{
+	FSkeletonNamedAttributeSet* AttributeSet = FindMutableNamedAttributeSet(AttributeSetName);
+	if (!AttributeSet)
+	{
+		return false;
+	}
+
+	const int32 RemoveCount = AttributeSet->NamedAttributes.Remove(AttributeName);
+
+	return RemoveCount > 0;
+}
+
+FSkeletonNamedAttributeSet* USkeletonTemplate::FindMutableNamedAttributeSet(const FName AttributeSetName)
+{
+	return NamedAttributeSets.FindByPredicate([AttributeSetName](const FSkeletonNamedAttributeSet& Candidate)
+		{
+			return Candidate.Name == AttributeSetName;
+		});
+}
+
+bool USkeletonTemplate::RenameNamedAttributeSet(const FName AttributeSetName, const FName NewAttributeSetName)
+{
+	FSkeletonNamedAttributeSet* AttributeSetToRename = FindMutableNamedAttributeSet(AttributeSetName);
+	if (!AttributeSetToRename)
+	{
+		return false; // No attribute set with old name
+	}
+
+	FSkeletonNamedAttributeSet* ExistingAttributeSet = FindMutableNamedAttributeSet(NewAttributeSetName);
+	if (ExistingAttributeSet)
+	{
+		return false; // Attribute set with new name already exists
+	}
+
+	AttributeSetToRename->Name = NewAttributeSetName;
+	return true;
+}
+
 FSkeletonNamedAttribute* USkeletonTemplate::FindMutableNamedAttribute(const FName AttributeName)
 {
 	return NamedAttributes.FindByPredicate([AttributeName](const FSkeletonNamedAttribute& Candidate)
 		{
 			return Candidate.Name == AttributeName;
+		});
+}
+
+int32 USkeletonTemplate::FindNamedAttributeSetIndex(const FName AttributeSetName)
+{
+	return NamedAttributeSets.IndexOfByPredicate([AttributeSetName](const FSkeletonNamedAttributeSet& Candidate)
+		{
+			return Candidate.Name == AttributeSetName;
 		});
 }
 

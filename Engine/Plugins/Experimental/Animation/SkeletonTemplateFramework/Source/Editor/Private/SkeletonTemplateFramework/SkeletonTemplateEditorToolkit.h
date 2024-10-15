@@ -10,6 +10,7 @@ class SDockTab;
 namespace UE::Anim::STF
 {
 	class SAttributesTreeView;
+	class SAttributeSetsTreeView;
 }
 
 class FSkeletonTemplateEditorToolkit : public FAssetEditorToolkit
@@ -27,6 +28,7 @@ public:
 
 private:
 	TSharedRef<SDockTab> SpawnTabAttributes(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTabAttributeSets(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTabTableView(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTabDetails(const FSpawnTabArgs& Args);
 
@@ -35,4 +37,6 @@ private:
 	TSharedPtr<IDetailsView> DetailsView;
 
 	TSharedPtr<UE::Anim::STF::SAttributesTreeView> AttributesTreeView;
+
+	TSharedPtr<UE::Anim::STF::SAttributeSetsTreeView> AttributeSetsTreeView;
 };

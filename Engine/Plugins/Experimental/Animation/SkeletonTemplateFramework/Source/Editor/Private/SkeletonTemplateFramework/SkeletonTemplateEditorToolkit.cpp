@@ -6,6 +6,7 @@
 #include "PropertyEditorModule.h"
 #include "SkeletonTemplateFramework/SkeletonTemplate.h"
 #include "SkeletonTemplateFramework/SkeletonTemplateNamedAttributesEditor.h"
+#include "SkeletonTemplateFramework/SkeletonTemplateNamedAttributeSetsEditor.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "SkeletonTemplateEditorToolkit"
@@ -15,12 +16,14 @@ namespace UE::Anim::STF
 	struct FEditorTabs
 	{
 		static const FName AttributesId;
+		static const FName AttributeSetsId;
 		static const FName TableViewId;
 		static const FName DetailsId;
 	};
 }
 
 const FName UE::Anim::STF::FEditorTabs::AttributesId(TEXT("Attributes"));
+const FName UE::Anim::STF::FEditorTabs::AttributeSetsId(TEXT("AttributeSets"));
 const FName UE::Anim::STF::FEditorTabs::TableViewId(TEXT("TableView"));
 const FName UE::Anim::STF::FEditorTabs::DetailsId(TEXT("Details"));
 
@@ -37,9 +40,21 @@ void FSkeletonTemplateEditorToolkit::InitEditor(const TArray<UObject*>& InObject
 			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal)
 			->Split
 			(
-				FTabManager::NewStack()
+				FTabManager::NewSplitter()
+				->SetOrientation(Orient_Vertical)
 				->SetSizeCoefficient(0.25f)
-				->AddTab(FEditorTabs::AttributesId, ETabState::OpenedTab)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.5f)
+					->AddTab(FEditorTabs::AttributesId, ETabState::OpenedTab)
+				)
+				->Split
+				(
+					FTabManager::NewStack()
+					->SetSizeCoefficient(0.5f)
+					->AddTab(FEditorTabs::AttributeSetsId, ETabState::OpenedTab)
+				)
 			)
 			->Split
 			(
@@ -70,6 +85,12 @@ void FSkeletonTemplateEditorToolkit::RegisterTabSpawners(const TSharedRef<class 
 	InTabManager->RegisterTabSpawner(FEditorTabs::AttributesId, FOnSpawnTab::CreateSP(this, &FSkeletonTemplateEditorToolkit::SpawnTabAttributes))
 		.SetDisplayName(LOCTEXT("AttributesTabMenu_Description", "Attributes"))
 		.SetTooltipText(LOCTEXT("AttributesTabMenu_ToolTip", "Shows the attributes panel"))
+		.SetGroup(WorkspaceMenuCategoryRef)
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
+
+	InTabManager->RegisterTabSpawner(FEditorTabs::AttributeSetsId, FOnSpawnTab::CreateSP(this, &FSkeletonTemplateEditorToolkit::SpawnTabAttributeSets))
+		.SetDisplayName(LOCTEXT("AttributeSetsTabMenu_Description", "Attribute Sets"))
+		.SetTooltipText(LOCTEXT("AttributeSetsTabMenu_ToolTip", "Shows the attribute sets panel"))
 		.SetGroup(WorkspaceMenuCategoryRef)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Outliner"));
 	
@@ -121,6 +142,14 @@ TSharedRef<SDockTab> FSkeletonTemplateEditorToolkit::SpawnTabAttributes(const FS
 	return SNew(SDockTab)
 		[
 			SAssignNew(AttributesTreeView, UE::Anim::STF::SAttributesTreeView, SkeletonTemplate)
+		];
+}
+
+TSharedRef<SDockTab> FSkeletonTemplateEditorToolkit::SpawnTabAttributeSets(const FSpawnTabArgs& Args)
+{
+	return SNew(SDockTab)
+		[
+			SAssignNew(AttributeSetsTreeView, UE::Anim::STF::SAttributeSetsTreeView, SkeletonTemplate)
 		];
 }
 

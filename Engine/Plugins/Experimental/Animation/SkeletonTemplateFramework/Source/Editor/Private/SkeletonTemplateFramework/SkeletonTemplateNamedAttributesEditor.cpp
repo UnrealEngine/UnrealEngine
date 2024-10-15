@@ -2,7 +2,6 @@
 
 #include "SkeletonTemplateNamedAttributesEditor.h"
 
-#include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Modules/ModuleManager.h"
 #include "SkeletonTemplateFramework/SkeletonTemplate.h"
@@ -25,32 +24,24 @@ namespace UE::Anim::STF
 	const FName FOutlinerColumns::NameId(TEXT("Name"));
 	const FName FOutlinerColumns::TypeId(TEXT("Type"));
 
-	class FNamedElementDragDropOp : public FDecoratedDragDropOp
+	TSharedRef<FNamedElementDragDropOp> FNamedElementDragDropOp::New(TWeakPtr<SAttributesTreeView::FTreeItem> InElement)
 	{
-	public:
-		DRAG_DROP_OPERATOR_TYPE(FNamedElementDragDropOp, FDecoratedDragDropOp)
+		TSharedRef<FNamedElementDragDropOp> Operation = MakeShared<FNamedElementDragDropOp>();
+		Operation->Element = InElement;
+		Operation->Construct();
+		return Operation;
+	}
 
-		static TSharedRef<FNamedElementDragDropOp> New(TWeakPtr<SAttributesTreeView::FTreeItem> InElement)
-		{
-			TSharedRef<FNamedElementDragDropOp> Operation = MakeShared<FNamedElementDragDropOp>();
-			Operation->Element = InElement;
-			Operation->Construct();
-			return Operation;
-		}
-
-		TSharedPtr<SWidget> GetDefaultDecorator() const override
-		{
-			return SNew(SBorder)
-				.Visibility(EVisibility::Visible)
-				.BorderImage(FAppStyle::GetBrush("Menu.Background"))
-				[
-					SNew(STextBlock)
-					.Text(FText::FromName(Element.Pin()->Name))
-				];
-		}
-
-		TWeakPtr<SAttributesTreeView::FTreeItem> Element;
-	};
+	TSharedPtr<SWidget> FNamedElementDragDropOp::GetDefaultDecorator() const
+	{
+		return SNew(SBorder)
+			.Visibility(EVisibility::Visible)
+			.BorderImage(FAppStyle::GetBrush("Menu.Background"))
+			[
+				SNew(STextBlock)
+				.Text(FText::FromName(Element.Pin()->Name))
+			];
+	}
 
 	class SNamedElementTableRow : public SMultiColumnTableRow<TSharedPtr<SAttributesTreeView::FTreeItem>>
 	{
@@ -256,7 +247,7 @@ namespace UE::Anim::STF
 
 	void SAttributesTreeView::TreeView_OnItemScrolledIntoView(TSharedPtr<FTreeItem> InItem, const TSharedPtr<ITableRow>& InWidget)
 	{
-		if(DeferredRenameRequest.IsValid())
+		if (DeferredRenameRequest.IsValid())
 		{
 			DeferredRenameRequest->OnRenameRequested.ExecuteIfBound();
 			DeferredRenameRequest.Reset();

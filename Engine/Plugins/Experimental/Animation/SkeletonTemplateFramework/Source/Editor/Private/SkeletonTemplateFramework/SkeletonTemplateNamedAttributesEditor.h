@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DragAndDrop/DecoratedDragDropOp.h"
 #include "Widgets/SCompoundWidget.h"
 
 class ITableRow;
@@ -58,5 +59,17 @@ namespace UE::Anim::STF
 		TSharedPtr<FTreeItem> DeferredRenameRequest;
 
 		TObjectPtr<USkeletonTemplate> SkeletonTemplate;
+	};
+
+	class FNamedElementDragDropOp : public FDecoratedDragDropOp
+	{
+	public:
+		DRAG_DROP_OPERATOR_TYPE(FNamedElementDragDropOp, FDecoratedDragDropOp)
+
+		static TSharedRef<FNamedElementDragDropOp> New(TWeakPtr<SAttributesTreeView::FTreeItem> InElement);
+
+		TSharedPtr<SWidget> GetDefaultDecorator() const override;
+
+		TWeakPtr<SAttributesTreeView::FTreeItem> Element;
 	};
 }

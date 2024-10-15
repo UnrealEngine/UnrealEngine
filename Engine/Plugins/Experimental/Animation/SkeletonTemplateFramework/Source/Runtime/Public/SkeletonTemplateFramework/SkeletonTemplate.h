@@ -94,11 +94,27 @@ public:
 
 	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool SetNamedAttributeType(const FName AttributeName, const TObjectPtr<const UScriptStruct> NewType);
 
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const TArray<FSkeletonNamedAttributeSet>& GetNamedAttributeSets() const;
+
 	SKELETONTEMPLATEFRAMEWORKRUNTIME_API const FSkeletonNamedAttribute* const FindNamedAttribute(const FName AttributeName) const;
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool AddAttributeSet(const FName AttributeSetName);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool RemoveAttributeSet(const FName AttributeSetName);
+	
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool AddAttributeToSet(const FName AttributeSetName, const FName AttributeName);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool RemoveAttributeFromSet(const FName AttributeSetName, const FName AttributeName);
+
+	SKELETONTEMPLATEFRAMEWORKRUNTIME_API bool RenameNamedAttributeSet(const FName AttributeSetName, const FName NewAttributeSetName);
 
 protected:
 	FSkeletonNamedAttribute* FindMutableNamedAttribute(const FName AttributeName);
 
+	FSkeletonNamedAttributeSet* FindMutableNamedAttributeSet(const FName AttributeSetName);
+
+	int32 FindNamedAttributeSetIndex(const FName AttributeSetName);
+	
 	int32 FindNamedAttributeIndex(const FName AttributeName);
 
 	void SortNamedAttributes();
