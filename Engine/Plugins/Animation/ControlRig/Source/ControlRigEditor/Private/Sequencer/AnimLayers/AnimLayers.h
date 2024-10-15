@@ -188,6 +188,7 @@ public:
 	UAnimLayer() {};
 
 	void GetAnimLayerObjects(FAnimLayerObjects& InLayerObjects) const;
+	void GetSections(TArray<UMovieSceneSection*>& OutSections) const;
 
 	UFUNCTION(BlueprintCallable, Category = "State")
 	ECheckBoxState GetKeyed() const;
@@ -230,7 +231,7 @@ public:
 	bool RemoveSelectedInSequencer();
 
 	bool RemoveAnimLayerItem(UObject* InObject);
-	void SetSelectedInList(bool bInValue) { bIsSelectedInList = bInValue; }
+	void SetSelectedInList(bool bInValue); 
 	bool GetSelectedInList() const { return bIsSelectedInList; }
 
 	//for key property status for weights

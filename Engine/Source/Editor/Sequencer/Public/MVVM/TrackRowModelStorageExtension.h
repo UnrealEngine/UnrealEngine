@@ -21,7 +21,7 @@ class FSequenceModel;
 class FTrackRowModel;
 class FViewModel;
 
-class FTrackRowModelStorageExtension
+class SEQUENCER_API FTrackRowModelStorageExtension
 	: public IDynamicExtension
 {
 public:
