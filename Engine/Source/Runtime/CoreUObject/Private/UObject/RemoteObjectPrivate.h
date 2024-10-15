@@ -44,12 +44,15 @@ namespace UE::RemoteObject::Private
 	UObject* FindObject(FRemoteObjectId ObjectId);
 
 	/**
-	* Processes remote object requests (send and receive requests)
-	*/
-	void TickRemoteObjectRequests();
-
-	/**
 	* Finds remote object stub
 	*/
 	UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectId ObjectId);
+}
+
+namespace UE::RemoteObject::Transfer::Private
+{
+	/**
+	* Stores unreachable objects to database
+	*/
+	void StoreObjectToDatabase(UObject* Object);
 }
