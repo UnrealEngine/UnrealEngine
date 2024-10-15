@@ -3,11 +3,10 @@
 #include "RigVMModel/RigVMClient.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Exporters/Exporter.h"
-#include "Algo/Sort.h"
-#include "UnrealExporter.h"
 #include "UObject/ObjectSaveContext.h"
 #include "RigVMModel/RigVMControllerActions.h"
 #include "RigVMModel/Nodes/RigVMDispatchNode.h"
+#include "RigVMCore/RigVMObjectArchive.h"
 #include "EdGraph/RigVMEdGraph.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMClient)
@@ -1348,10 +1347,15 @@ void FRigVMClient::PatchFunctionsOnLoad(IRigVMGraphFunctionHost* FunctionHost, T
 					Header.Variant = *Variant;
 				}
 
-				Store->AddFunction(Header, bIsPublic);
+				FRigVMGraphFunctionData* FunctionData = Store->AddFunction(Header, bIsPublic);
 				if (bIsPublic)
 				{
 					UpdateGraphFunctionSerializedGraph(LibraryNode);
+				}
+				else
+				{
+					FunctionData->SerializedCollapsedNode_DEPRECATED.Empty();
+					FunctionData->CollapseNodeArchive.Empty();
 				}
 			}
 
@@ -1646,6 +1650,10 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 					if (FRigVMGraphFunctionStore* Store = FindFunctionStore(LibraryNode))
 					{
 						Store->MarkFunctionAsPublic(LibraryNode->GetFunctionIdentifier(), bIsPublic);
+						if(bIsPublic)
+						{
+							UpdateGraphFunctionSerializedGraph(LibraryNode);
+						}
 					}
 				}
 			}
@@ -1790,13 +1798,16 @@ bool FRigVMClient::UpdateGraphFunctionSerializedGraph(URigVMLibraryNode* InLibra
 {
 	if (FRigVMGraphFunctionStore* Store = FindFunctionStore(InLibraryNode))
 	{
-		FRigVMGraphFunctionIdentifier Identifier = InLibraryNode->GetFunctionIdentifier();
+		const FRigVMGraphFunctionIdentifier Identifier = InLibraryNode->GetFunctionIdentifier();
 		if (FRigVMGraphFunctionData* Data = Store->FindFunction(Identifier))
 		{
-			FStringOutputDevice Archive;
-			const FExportObjectInnerContext Context;
-			UExporter::ExportToOutputDevice(&Context, InLibraryNode, NULL, Archive, TEXT("copy"), 0, PPF_ExportsNotFullyQualified | PPF_Copy | PPF_Delimited, false, nullptr);
-			Data->SerializedCollapsedNode = Archive;
+			Data->SerializedCollapsedNode_DEPRECATED.Empty();
+
+			URigVMController* Controller = GetOrCreateController(InLibraryNode->GetGraph());
+			check(Controller);
+			Data->CollapseNodeArchive.Reset();
+			(void)Controller->ExportFunctionToArchive(Identifier.GetFunctionFName(), Data->CollapseNodeArchive);
+
 			return true;
 		}
 	}

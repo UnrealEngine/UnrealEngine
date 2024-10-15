@@ -19,6 +19,7 @@
 #include "RigVMModel/Nodes/RigVMInvokeEntryNode.h"
 #include "RigVMModel/RigVMBuildData.h"
 #include "RigVMCore/RigVMUserWorkflow.h"
+#include "RigVMCore/RigVMObjectArchive.h"
 #include "UObject/Interface.h"
 #include "Algo/Sort.h"
 #include "RigVMController.generated.h"
@@ -628,6 +629,12 @@ public:
 	// Exports the given nodes as text
 	UFUNCTION(BlueprintCallable, Category = RigVMController)
 	TArray<FName> ImportNodesFromText(const FString& InText, bool bSetupUndoRedo = true, bool bPrintPythonCommands = false);
+
+	// Exports the given function to a binary archive
+	bool ExportFunctionToArchive(const FName& InFunctionName, FRigVMObjectArchive& OutArchive);
+
+	// Imports a function from a binary archive
+	URigVMLibraryNode* ImportFunctionFromArchive(const FRigVMObjectArchive& InArchive, const FName& InFunctionName = FName(NAME_None));
 
 	// Copies a function declaration into this graph's local function library
 	UFUNCTION(BlueprintCallable, Category = RigVMController)

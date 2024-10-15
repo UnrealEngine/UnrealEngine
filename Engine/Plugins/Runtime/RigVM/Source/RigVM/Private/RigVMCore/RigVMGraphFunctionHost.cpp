@@ -163,8 +163,14 @@ bool FRigVMGraphFunctionStore::MarkFunctionAsPublic(const FRigVMGraphFunctionIde
 	{
 		return false;
 	}
-	NewContainer->Add(OldContainer->operator[](Index));
+	const int32 NewIndex = NewContainer->Add(OldContainer->operator[](Index));
 	OldContainer->RemoveAt(Index);
+	FRigVMGraphFunctionData& FunctionData = NewContainer->operator[](NewIndex);
+	if(!bIsPublic)
+	{
+		FunctionData.SerializedCollapsedNode_DEPRECATED.Empty();
+		FunctionData.CollapseNodeArchive.Empty();
+	}
 	return true;
 }
 

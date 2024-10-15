@@ -57,6 +57,9 @@ struct RIGVM_API FRigVMObjectVersion
 		// Storing user interface relevant category expansion
 		FunctionHeaderLayoutStoresCategoryExpansion,
 
+		// Storing function graph collapse node content as part of the header
+		RigVMSaveSerializedGraphInGraphFunctionDataAsByteArray,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

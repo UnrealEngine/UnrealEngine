@@ -33,6 +33,7 @@
 #include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/Nodes/RigVMBranchNode.h"
 #include "RigVMModel/Nodes/RigVMArrayNode.h"
+#include "RigVMCore/RigVMObjectArchive.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "ScopedTransaction.h"
 
@@ -4504,6 +4505,148 @@ TArray<FName> URigVMController::ImportNodesFromText(const FString& InText, bool 
 	return NodeNames;
 }
 
+bool URigVMController::ExportFunctionToArchive(const FName& InFunctionName, FRigVMObjectArchive& OutArchive)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(Graph);
+	if (FunctionLibrary == nullptr)
+	{
+		ReportError(TEXT("Cannot export functions from non-function-libraries"));
+		return false;
+	}
+
+	URigVMLibraryNode* Function = FunctionLibrary->FindFunction(InFunctionName);
+	if(Function == nullptr)
+	{
+		ReportErrorf(TEXT("Cannot find function '%s'"), *InFunctionName.ToString());
+		return false;
+	}
+
+	OutArchive.Reset();
+	{
+		FRigVMObjectArchiveWriter Writer(OutArchive, Function);
+		Writer << Function;
+	}
+	OutArchive.Compress();
+	
+	return true;
+}
+
+URigVMLibraryNode* URigVMController::ImportFunctionFromArchive(const FRigVMObjectArchive& InArchive, const FName& InFunctionName)
+{
+	if (!IsValidGraph())
+	{
+		return {};
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return {};
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMFunctionLibrary* FunctionLibrary = Cast<URigVMFunctionLibrary>(Graph);
+	if (FunctionLibrary == nullptr)
+	{
+		ReportError(TEXT("Cannot import functions into non-function-libraries"));
+		return {};
+	}
+
+	if(InArchive.IsEmpty())
+	{
+		ReportError(TEXT("Provided archive is empty."));
+		return {};
+	}
+
+	// test if the archive contains the right thin.
+	// since the archive is passed as const - we need to copy it.
+	// the process here may also decompress the archive internally.
+	FRigVMObjectArchive CopyOfArchive = InArchive;
+	FRigVMObjectArchiveReader::FObjectHeader ObjectHeader;
+	{
+		FRigVMObjectArchiveReader ReaderForHeader(CopyOfArchive, nullptr);
+		ObjectHeader = ReaderForHeader.GetRootObjectHeader();
+	}
+	if(!ObjectHeader.IsValid())
+	{
+		ReportError(TEXT("Cannot read object header from archive. Corrupt data?"));
+		return {};
+	}
+	
+	if(ObjectHeader.Class != URigVMCollapseNode::StaticClass())
+	{
+		ReportError(TEXT("Archive doesn't contain a collapse node."));
+		return {};
+	}
+
+	const FName NameForFunction = URigVMSchema::GetUniqueName(InFunctionName.IsNone() ? ObjectHeader.Name : InFunctionName, [Graph](const FName& InName)
+	{
+		return Graph->IsNameAvailable(InName.ToString());
+	}, false, true);
+
+	FRigVMVariant Variant;
+	if (FRigVMGraphFunctionStore* FunctionStore = GetGraphFunctionStore())
+	{
+		if (const FRigVMGraphFunctionData* FunctionData = FunctionStore->FindFunctionByName(NameForFunction))
+		{
+			Variant = FunctionData->Header.Variant;
+		}
+	}
+	
+	if (!Variant.Guid.IsValid())
+	{
+		Variant.Guid = FRigVMVariant::GenerateGUID();
+	}
+
+	URigVMCollapseNode * CollapseNode = NewObject<URigVMCollapseNode>(FunctionLibrary, NameForFunction);
+
+	// reinitialize the reader
+	FRigVMObjectArchiveReader Reader(CopyOfArchive, CollapseNode);
+
+	// perform the import
+	Reader << CollapseNode;
+
+	if(CollapseNode->GetContainedGraph() == nullptr)
+	{
+		ReportError(TEXT("Unable to deserialize archive."));
+		RemoveNode(CollapseNode, false, false);
+		return nullptr;
+	}
+
+	if(!AddGraphNode(CollapseNode, false))
+	{
+		ReportError(TEXT("Unable to add imported function to function library."));
+		DestroyObject(CollapseNode);
+		return nullptr;
+	}
+
+	// add the variant information back
+	FunctionLibrary->FunctionToVariant.Add(NameForFunction, Variant);
+
+	// notify everyone
+	Notify(ERigVMGraphNotifType::NodeAdded, CollapseNode);
+	if(URigVMController* ContainedGraphController = GetControllerForGraph(CollapseNode->GetContainedGraph()))
+	{
+		ContainedGraphController->ResendAllNotifications();
+	}
+
+	return CollapseNode;
+}
+
 URigVMLibraryNode* URigVMController::LocalizeFunctionFromPath(const FString& InHostPath, const FName& InFunctionName, bool bLocalizeDependentPrivateFunctions, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	if (!IsValidGraph())
@@ -4683,11 +4826,23 @@ TMap<FRigVMGraphFunctionIdentifier, URigVMLibraryNode*> URigVMController::Locali
 					ClientHost->GetRigVMClient()->UpdateGraphFunctionSerializedGraph(ReferencedFunction);
 				}
 			}
-			
-			TArray<FName> NodeNames = LibraryController->ImportNodesFromText(FunctionToLocalize->SerializedCollapsedNode, false);
-			if (NodeNames.Num() > 0)
+
+			URigVMLibraryNode* LocalizedFunction = nullptr;
+			if(FunctionToLocalize->CollapseNodeArchive.IsEmpty())
 			{
-				URigVMLibraryNode* LocalizedFunction = ThisLibrary->FindFunction(NodeNames[0]);
+				TArray<FName> NodeNames = LibraryController->ImportNodesFromText(FunctionToLocalize->SerializedCollapsedNode_DEPRECATED, false);
+				if (NodeNames.Num() > 0)
+				{
+					LocalizedFunction = ThisLibrary->FindFunction(NodeNames[0]);
+				}
+			}
+			else
+			{
+				LocalizedFunction = LibraryController->ImportFunctionFromArchive(FunctionToLocalize->CollapseNodeArchive);
+			}
+
+			if(LocalizedFunction)
+			{
 				LocalizedFunctions.Add(FunctionToLocalize->Header.LibraryPointer, LocalizedFunction);
 				ThisLibrary->LocalizedFunctions.FindOrAdd(FunctionToLocalize->Header.LibraryPointer.GetLibraryNodePath(), LocalizedFunction);
 			}
@@ -13897,7 +14052,19 @@ URigVMLibraryNode* URigVMController::CreateFunctionVariant(const FName& InFuncti
 	}
 
 	ClientHost->GetRigVMClient()->UpdateGraphFunctionSerializedGraph(FunctionToClone);
-	TArray<FName> NodeNames = ImportNodesFromText(OriginalFunction->SerializedCollapsedNode, false);
+
+	TArray<FName> NodeNames;
+	if(OriginalFunction->CollapseNodeArchive.IsEmpty())
+	{
+		NodeNames = ImportNodesFromText(OriginalFunction->SerializedCollapsedNode_DEPRECATED, false);
+	}
+	else
+	{
+		if(const URigVMLibraryNode* NewCollapseNode = ImportFunctionFromArchive(OriginalFunction->CollapseNodeArchive, VariantName))
+		{
+			NodeNames.Add(NewCollapseNode->GetFName());
+		}
+	}
 
 	if (!NodeNames.IsEmpty())
 	{
