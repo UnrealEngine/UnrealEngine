@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ImageViewportClient.h"
 #include "SImageViewport.h"
 #include "SViewportToolBar.h"
 
@@ -14,7 +15,6 @@ class SViewportToolBarComboMenu;
 namespace UE::ImageWidgets
 {
 	class FImageABComparison;
-	class FImageViewportClient;
 
 	/**
 	 * Extendable toolbar for the image viewport.
@@ -38,6 +38,7 @@ namespace UE::ImageWidgets
 			FHasImage HasImage;
 			FNumMips NumMips;
 			FImageGuid ImageGuid;
+			FGetDPIScaleFactor GetDPIScaleFactor;
 			FGetOverlaySettings GetOverlaySettings;
 			FImageABComparison* ABComparison = nullptr;
 			TSharedPtr<FExtender> ToolbarExtender;
@@ -66,6 +67,7 @@ namespace UE::ImageWidgets
 		FHasImage HasImage;
 		FNumMips NumMips;
 		FImageGuid ImageGuid;
+		FGetDPIScaleFactor GetDPIScaleFactor;
 		FGetOverlaySettings GetOverlaySettings;
 		FImageABComparison* ABComparison = nullptr;
 	};

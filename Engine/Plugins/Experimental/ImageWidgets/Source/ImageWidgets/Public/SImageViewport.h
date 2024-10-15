@@ -242,6 +242,9 @@ namespace UE::ImageWidgets
 		/** Create the status bar widgets. */
 		TSharedRef<SWidget> MakeStatusBar(TSharedRef<SOverlay> Overlay);
 
+		/** Provides the UI scale factor. */
+		float GetDPIScaleFactor() const;
+
 		/** Provides the text for the color picker display in the status bar. */
 		FText GetPickerLabel() const;
 

@@ -176,21 +176,12 @@ namespace UE::ImageWidgets
 			return DrawSettings.Get({});
 		};
 
-		auto GetDPIScaleFactor = [this]
-		{
-			if (const TSharedPtr<SWindow> TopLevelWindow = FSlateApplication::Get().FindWidgetWindow(SharedThis(this)); TopLevelWindow.IsValid())
-			{
-				return TopLevelWindow->GetDPIScaleFactor();
-			}
-			return 1.0f;
-		};
-
 		ImageViewportClient = MakeShareable(new FImageViewportClient(
 			StaticCastWeakPtr<SEditorViewport>(AsWeak()),
 			FGetImageSize::CreateLambda(GetImageSize),
 			FDrawImage::CreateLambda(DrawImage),
 			FGetDrawSettings::CreateLambda(GetDrawSettings),
-			FGetDPIScaleFactor::CreateLambda(GetDPIScaleFactor),
+			FGetDPIScaleFactor::CreateRaw(this, &SImageViewport::GetDPIScaleFactor),
 			ABComparison.Get(),
 			InArgs._ControllerSettings)
 			);
@@ -294,16 +285,15 @@ namespace UE::ImageWidgets
 		};
 
 		SAssignNew(ImageViewportToolbar, SImageViewportToolbar, StaticCastSharedPtr<FImageViewportClient>(Client), CommandList,
-						  SImageViewportToolbar::FConstructParameters
-						  {
-							  SImageViewportToolbar::FHasImage::CreateLambda(HasImage),
-							  SImageViewportToolbar::FNumMips::CreateLambda(GetNumMips),
-							  SImageViewportToolbar::FImageGuid::CreateLambda(GetImageGuid),
-							  SImageViewportToolbar::FGetOverlaySettings::CreateLambda(GetOverlaySettings),
-							  bABComparisonEnabled ? ABComparison.Get() : nullptr,
-							  ToolbarExtender
-						  });
-						  
+		           SImageViewportToolbar::FConstructParameters{
+			           SImageViewportToolbar::FHasImage::CreateLambda(HasImage),
+			           SImageViewportToolbar::FNumMips::CreateLambda(GetNumMips),
+			           SImageViewportToolbar::FImageGuid::CreateLambda(GetImageGuid),
+			           FGetDPIScaleFactor::CreateRaw(this, &SImageViewport::GetDPIScaleFactor),
+			           SImageViewportToolbar::FGetOverlaySettings::CreateLambda(GetOverlaySettings),
+			           bABComparisonEnabled ? ABComparison.Get() : nullptr,
+			           ToolbarExtender
+		           });
 
 		ToolbarExtender.Reset();
 
@@ -317,6 +307,15 @@ namespace UE::ImageWidgets
 		[
 			MakeStatusBar(Overlay)
 		];
+	}
+
+	float SImageViewport::GetDPIScaleFactor() const
+	{
+		if (const TSharedPtr<SWindow> TopLevelWindow = FSlateApplication::Get().FindWidgetWindow(SharedThis(this)); TopLevelWindow.IsValid())
+		{
+			return TopLevelWindow->GetDPIScaleFactor();
+		}
+		return 1.0f;
 	}
 
 	FText SImageViewport::GetPickerLabel() const
@@ -468,7 +467,7 @@ namespace UE::ImageWidgets
 		ApplyHook(FName("StatusBarRight"), EExtensionHook::After);
 
 		StatusBarExtender.Reset();
-		
+
 		return HorizontalBox.ToSharedRef();
 	}
 }

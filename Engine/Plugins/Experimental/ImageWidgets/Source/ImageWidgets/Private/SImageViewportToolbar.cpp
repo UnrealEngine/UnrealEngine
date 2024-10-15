@@ -32,10 +32,12 @@ namespace UE::ImageWidgets
 		HasImage = MoveTemp(Parameters.HasImage);
 		NumMips = MoveTemp(Parameters.NumMips);
 		ImageGuid = MoveTemp(Parameters.ImageGuid);
+		GetDPIScaleFactor = MoveTemp(Parameters.GetDPIScaleFactor);
 		GetOverlaySettings = MoveTemp(Parameters.GetOverlaySettings);
 		check(HasImage.IsBound());
 		check(NumMips.IsBound());
 		check(ImageGuid.IsBound());
+		check(GetDPIScaleFactor.IsBound());
 		check(GetOverlaySettings.IsBound());
 
 		ABComparison = Parameters.ABComparison;
@@ -198,7 +200,9 @@ namespace UE::ImageWidgets
 	{
 		const FImageViewportController::FZoomSettings ZoomSettings = ViewportClient->GetZoom();
 
-		const double Zoom = ZoomSettings.Zoom;
+		const float DPIScaleFactor = GetDPIScaleFactor.Execute();
+
+		const double Zoom = ZoomSettings.Zoom / DPIScaleFactor;
 		FNumberFormattingOptions FormattingOptions;
 		FormattingOptions.SetMaximumFractionalDigits(Zoom < 1.0 ? (Zoom < 0.1 ? 2 : 1) : 0);
 		const FText ZoomPercentage = FText::AsPercent(Zoom, &FormattingOptions);
