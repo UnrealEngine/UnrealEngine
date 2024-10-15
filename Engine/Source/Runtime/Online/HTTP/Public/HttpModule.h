@@ -82,15 +82,6 @@ public:
 	}
 
 	/**
-	 * @return timeout in seconds for the entire http request to complete
-	 */
-	UE_DEPRECATED(5.4, "GetHttpTimeout has been deprecated, use GetHttpActivityTimeout or GetHttpTotalTimeout instead")
-	inline float GetHttpTimeout() const
-	{
-		return HttpTotalTimeout;
-	}
-
-	/**
 	 * @return total timeout in seconds for the entire http request to complete
 	 */
 	inline float GetHttpTotalTimeout() const
@@ -99,38 +90,11 @@ public:
 	}
 
 	/**
-	 * Sets timeout in seconds for the entire http request to complete
-	 */
-	UE_DEPRECATED(5.4, "SetHttpTimeout has been deprecated, config it through HttpActivityTimeout or HttpTotalTimeout instead")
-	inline void SetHttpTimeout(float TimeOutInSec)
-	{
-		HttpTotalTimeout = TimeOutInSec;
-	}
-
-	/**
 	 * @return timeout in seconds to establish the connection
 	 */
 	inline float GetHttpConnectionTimeout() const
 	{
 		return HttpConnectionTimeout;
-	}
-
-	/**
-	 * @return timeout in seconds to receive a response on the connection 
-	 */
-	UE_DEPRECATED(5.4, "GetHttpReceiveTimeout has been deprecated, Use GetHttpActivityTimeout instead to decide if there is still any ongoing activity.")
-	inline float GetHttpReceiveTimeout() const
-	{
-		return HttpReceiveTimeout;
-	}
-
-	/**
-	 * @return timeout in seconds to send a request on the connection
-	 */
-	UE_DEPRECATED(5.4, "GetHttpSendTimeout has been deprecated, The legacy behavior doesn't make use of HttpSendTimeout at all, and there is no such support on some platforms. Use GetHttpActivityTimeout instead to decide if there is still any ongoing activity.")
-	inline float GetHttpSendTimeout() const
-	{
-		return HttpSendTimeout;
 	}
 
 	/**
