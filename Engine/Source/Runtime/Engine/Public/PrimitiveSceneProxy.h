@@ -801,6 +801,7 @@ public:
 	inline bool IsSplineMesh() const { return bSplineMesh; }
 	inline bool IsSkinnedMesh() const { return bSkinnedMesh; }
 	inline bool IsFirstPerson() const { return bIsFirstPerson; }
+	inline bool IsFirstPersonWorldSpaceRepresentation() const { return bIsFirstPersonWorldSpaceRepresentation; }
 
 	inline FRHIUniformBuffer* GetUniformBuffer() const
 	{
@@ -1474,8 +1475,11 @@ protected:
 	/** If this is True, this primitive is a skinned mesh */
 	uint8 bSkinnedMesh : 1;
 
-	/** If this is True, this primitive is to be rendered as a first person view object */
+	/** If this is True, this primitive is to be rendered as a first person view object. Mutually exclusive with bIsFirstPersonWorldSpaceRepresentation. */
 	uint8 bIsFirstPerson : 1;
+
+	/** If this is True, this primitive represents another first person primitive in world space. Mutually exclusive with bIsFirstPerson. */
+	uint8 bIsFirstPersonWorldSpaceRepresentation : 1;
 	
 private:
 

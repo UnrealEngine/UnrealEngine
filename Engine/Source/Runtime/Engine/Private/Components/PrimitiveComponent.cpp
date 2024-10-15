@@ -1227,7 +1227,7 @@ void UPrimitiveComponent::PostEditChangeProperty(FPropertyChangedEvent& Property
 			MarkChildPrimitiveComponentRenderStateDirty();
 		}
 
-		// bIsFirstPerson can be toggled at runtime and needs to propagate to the scene proxy.
+		// FirstPersonPrimitiveType can be changed at runtime and needs to propagate to the scene proxy.
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, FirstPersonPrimitiveType))
 		{
 			MarkRenderStateDirty();

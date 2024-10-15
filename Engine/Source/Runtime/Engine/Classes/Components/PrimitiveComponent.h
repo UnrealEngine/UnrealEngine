@@ -132,6 +132,8 @@ enum class EFirstPersonPrimitiveType : uint8
 	None UMETA(DisplayName = "None"),
 	/** Primitive is rendered as first person and affected by first person properties on the camera. */
 	FirstPerson UMETA(DisplayName = "First Person"),
+	/** Primitive represents a first person primitive in world space. This is the primitive that other players would see and is used to cast shadow onto the ground among other things. */
+	WorldSpaceRepresentation UMETA(DisplayName = "World Space Representation"),
 };
 
 /** Converts a stencil mask from the editor's USTRUCT version to the version the renderer uses. */
