@@ -166,11 +166,14 @@ FReply SGraphNodeAI::OnMouseMove(const FGeometry& SenderGeometry, const FPointer
 
 FReply SGraphNodeAI::OnMouseDown(const FGeometry& SenderGeometry, const FPointerEvent& MouseEvent)
 {
-	UAIGraphNode* TestNode = Cast<UAIGraphNode>(GraphNode);
-	if (TestNode && TestNode->IsSubNode())
+	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 	{
-		GetOwnerPanel()->SelectionManager.ClickedOnNode(GraphNode, MouseEvent);
-		return FReply::Handled();
+		UAIGraphNode* TestNode = Cast<UAIGraphNode>(GraphNode);
+		if (TestNode && TestNode->IsSubNode())
+		{
+			GetOwnerPanel()->SelectionManager.ClickedOnNode(GraphNode, MouseEvent);
+			return FReply::Handled();
+		}
 	}
 
 	return FReply::Unhandled();
