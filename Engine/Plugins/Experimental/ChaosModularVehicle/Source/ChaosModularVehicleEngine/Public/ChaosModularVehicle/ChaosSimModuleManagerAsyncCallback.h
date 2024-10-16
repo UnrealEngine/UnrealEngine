@@ -190,12 +190,14 @@ enum class ETraceType : uint8
 struct CHAOSMODULARVEHICLEENGINE_API FPhysicsModularVehicleInputs
 {
 	FPhysicsModularVehicleInputs()
-		: TraceParams()
+		: CollisionChannel(ECollisionChannel::ECC_WorldDynamic)
+		, TraceParams()
 		, TraceCollisionResponse()
 		, TraceType(ETraceType::Raycast)
 	{
 	}
 	mutable FNetworkModularVehicleInputs NetworkInputs;
+	mutable ECollisionChannel CollisionChannel;
 	mutable FCollisionQueryParams TraceParams;
 	mutable FCollisionResponseContainer TraceCollisionResponse;
 	mutable ETraceType TraceType;

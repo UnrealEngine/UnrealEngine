@@ -191,7 +191,7 @@ void FModularVehicleSimulationCU::PerformAdditionalSimWork(UWorld* InWorld, cons
 								FVector TraceNormal = TraceVector.GetSafeNormal();
 
 								FHitResult HitResult = FHitResult();
-								ECollisionChannel SpringCollisionChannel = ECollisionChannel::ECC_WorldDynamic;
+								ECollisionChannel SpringCollisionChannel = InputData.PhysicsInputs.CollisionChannel;
 								const FCollisionResponseParams& ResponseParams = InputData.PhysicsInputs.TraceCollisionResponse;
 								if (InWorld)
 								{

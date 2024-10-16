@@ -50,6 +50,7 @@ UModularVehicleBaseComponent::UModularVehicleBaseComponent(const FObjectInitiali
 
 	SuspensionTraceCollisionResponses = FCollisionResponseContainer::GetDefaultResponseContainer();
 	SuspensionTraceCollisionResponses.Vehicle = ECR_Ignore;
+	SuspensionCollisionChannel = ECollisionChannel::ECC_WorldDynamic;
 	bSuspensionTraceComplex = true;
 	bKeepVehicleAwake = true;
 
@@ -730,6 +731,7 @@ void UModularVehicleBaseComponent::Update(float DeltaTime)
 		TraceParams.bReturnPhysicalMaterial = true;	// we need this to get the surface friction coefficient
 		TraceParams.AddIgnoredActors(ActorsToIgnore);
 		TraceParams.bTraceComplex = bSuspensionTraceComplex;
+		AsyncInput->PhysicsInputs.CollisionChannel = SuspensionCollisionChannel;
 		AsyncInput->PhysicsInputs.TraceParams = TraceParams;
 		AsyncInput->PhysicsInputs.TraceCollisionResponse = SuspensionTraceCollisionResponses;
 		AsyncInput->PhysicsInputs.TraceType = TraceType;

@@ -158,6 +158,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
 	struct FCollisionResponseContainer SuspensionTraceCollisionResponses;
 
+	/** Collision channel to use for the suspension trace. */
+	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
+	TEnumAsByte<ECollisionChannel> SuspensionCollisionChannel;
+
 	UPROPERTY(EditAnywhere, Category = "Game|Components|ModularVehicle")
 	bool bSuspensionTraceComplex;
 
