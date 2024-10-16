@@ -118,6 +118,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 		}
 		break;
 		case SUBSTRATE_OPERATOR_HORIZONTAL:
+		case SUBSTRATE_OPERATOR_SELECT:
 		{
 			auto HorizontalOperator = SNew(SHorizontalBox)
 				+SHorizontalBox::Slot()
@@ -258,6 +259,19 @@ void FSubstrateWidget::GetPinColor(TSharedPtr<SGraphPin>& Out, const UMaterialGr
 			ColorModifier = Color1;
 		}
 		else if (PinName == InNode->MaterialExpression->GetInputName(0)) // Background
+		{
+			bHasColorModifier = true;
+			ColorModifier = Color0;
+		}
+	}
+	else if (InNode->MaterialExpression->IsA(UMaterialExpressionSubstrateSelect::StaticClass()))
+	{
+		if (PinName == InNode->MaterialExpression->GetInputName(1)) // B
+		{
+			bHasColorModifier = true;
+			ColorModifier = Color1;
+		}
+		else if (PinName == InNode->MaterialExpression->GetInputName(0)) // A
 		{
 			bHasColorModifier = true;
 			ColorModifier = Color0;

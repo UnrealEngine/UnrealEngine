@@ -1063,6 +1063,42 @@ class UMaterialExpressionSubstrateWeight : public UMaterialExpressionSubstrateBS
 	//~ End UMaterialExpression Interface
 };
 
+UCLASS(MinimalAPI, collapsecategories, hidecategories = Object, DisplayName = "Substrate Select")
+class UMaterialExpressionSubstrateSelect : public UMaterialExpressionSubstrateBSDF
+{
+	GENERATED_UCLASS_BODY()
+
+	/**
+	 * Substrate material
+	 */
+	UPROPERTY()
+	FExpressionInput A;
+
+	/**
+	 * Substrate material
+	 */
+	UPROPERTY()
+	FExpressionInput B;
+
+	/**
+	 * If <=0, A is selected, otherwise B is selected. (Default: 0))
+	 */
+	UPROPERTY()
+	FExpressionInput SelectValue;
+
+	//~ Begin UMaterialExpression Interface
+#if WITH_EDITOR
+	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override;
+	virtual uint32 GetOutputType(int32 OutputIndex) override;
+	virtual uint32 GetInputType(int32 InputIndex) override;
+	virtual bool IsResultSubstrateMaterial(int32 OutputIndex) override;
+	virtual void GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex) override;
+	virtual FSubstrateOperator* SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex) override;
+#endif
+	//~ End UMaterialExpression Interface
+};
+
 
 
 ///////////////////////////////////////////////////////////////////////////////

@@ -3026,6 +3026,173 @@ FSubstrateOperator* UMaterialExpressionSubstrateWeight::SubstrateGenerateMateria
 }
 #endif // WITH_EDITOR
 
+
+
+UMaterialExpressionSubstrateSelect::UMaterialExpressionSubstrateSelect(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	struct FConstructorStatics
+	{
+		FText NAME_Substrate;
+		FConstructorStatics() : NAME_Substrate(LOCTEXT("Substrate Ops", "Substrate Operators")) { }
+	};
+	static FConstructorStatics ConstructorStatics;
+#if WITH_EDITORONLY_DATA
+	MenuCategories.Add(ConstructorStatics.NAME_Substrate);
+#endif
+}
+
+#if WITH_EDITOR
+int32 UMaterialExpressionSubstrateSelect::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (!A.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing A input"));
+	}
+	if (!B.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing B input"));
+	}
+
+	Compiler->SubstrateTreeStackPush(this, 0);
+	int32 ACodeChunk = A.Compile(Compiler);
+	Compiler->SubstrateTreeStackPop();
+	Compiler->SubstrateTreeStackPush(this, 1);
+	int32 BCodeChunk = B.Compile(Compiler);
+	Compiler->SubstrateTreeStackPop();
+
+	// if SelectValue is not pluggedin, need to be 0. Otherwise it must be a float value.
+	int32 SelectValueCodeChunk = CompileWithDefaultFloat1(Compiler, SelectValue, 0.0f);
+	SelectValueCodeChunk = Compiler->ValidCast(SelectValueCodeChunk, MCT_Float1);
+
+	int32 ZeroCodeChunk = Compiler->Constant(0.0f);
+	int32 OneCodeChunk = Compiler->Constant(1.0f);
+	int32 SelectLerpCodeChunk = Compiler->If(SelectValueCodeChunk, ZeroCodeChunk, OneCodeChunk, ZeroCodeChunk, ZeroCodeChunk, ZeroCodeChunk);
+
+	// Compute the new Normal and Tangent resulting from the selection using code chunk
+	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationGetOperator(Compiler->SubstrateTreeStackGetPathUniqueId());
+	FSubstrateOperator* OperatorA = Compiler->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.LeftIndex);
+	FSubstrateOperator* OperatorB = Compiler->SubstrateCompilationGetOperatorFromIndex(SubstrateOperator.RightIndex);
+	const int32 NewNormalCodeChunk = SubstrateBlendNormal(Compiler, OperatorA->BSDFRegisteredSharedLocalBasis.NormalCodeChunk, OperatorB->BSDFRegisteredSharedLocalBasis.NormalCodeChunk, SelectLerpCodeChunk);
+	// The tangent is optional so we treat it differently if INDEX_NONE is specified
+	int32 NewTangentCodeChunk = INDEX_NONE;
+	if (OperatorA->BSDFRegisteredSharedLocalBasis.TangentCodeChunk != INDEX_NONE && OperatorB->BSDFRegisteredSharedLocalBasis.TangentCodeChunk != INDEX_NONE)
+	{
+		NewTangentCodeChunk = SubstrateBlendNormal(Compiler, OperatorB->BSDFRegisteredSharedLocalBasis.TangentCodeChunk, OperatorA->BSDFRegisteredSharedLocalBasis.TangentCodeChunk, SelectLerpCodeChunk);
+	}
+	else if (OperatorA->BSDFRegisteredSharedLocalBasis.TangentCodeChunk != INDEX_NONE)
+	{
+		NewTangentCodeChunk = OperatorA->BSDFRegisteredSharedLocalBasis.TangentCodeChunk;
+	}
+	else if (OperatorB->BSDFRegisteredSharedLocalBasis.TangentCodeChunk != INDEX_NONE)
+	{
+		NewTangentCodeChunk = OperatorB->BSDFRegisteredSharedLocalBasis.TangentCodeChunk;
+	}
+	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NewNormalCodeChunk, NewTangentCodeChunk);
+
+	int32 OutputCodeChunk = INDEX_NONE;
+	if (SubstrateOperator.bUseParameterBlending)
+	{
+		OutputCodeChunk = Compiler->SubstrateSelectParameterBlending(ACodeChunk, BCodeChunk, SelectValueCodeChunk, 
+			Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis), 
+			SubstrateOperator.bRootOfParameterBlendingSubTree ? &SubstrateOperator : nullptr);
+	}
+	else
+	{
+		Compiler->Errorf(TEXT("The Select node must be compiled with parameter blending to only select between one of two BSDF"));
+	}
+
+	// Propagate the parameter blended normal
+	SubstrateOperator.BSDFRegisteredSharedLocalBasis = NewRegisteredSharedLocalBasis;
+
+	return OutputCodeChunk;
+}
+
+void UMaterialExpressionSubstrateSelect::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("Substrate Select"));
+}
+
+uint32 UMaterialExpressionSubstrateSelect::GetOutputType(int32 OutputIndex)
+{
+	return MCT_Substrate;
+}
+
+uint32 UMaterialExpressionSubstrateSelect::GetInputType(int32 InputIndex)
+{
+	if (InputIndex == 2)
+	{
+		return MCT_Float1;
+	}
+	return MCT_Substrate;
+}
+
+bool UMaterialExpressionSubstrateSelect::IsResultSubstrateMaterial(int32 OutputIndex)
+{
+	return true;
+}
+
+void UMaterialExpressionSubstrateSelect::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
+{
+	if (!SubstrateMaterialInfo.PushSubstrateTreeStack())
+	{
+		return;
+	}
+
+	FExpressionInput TracedInputA = A.GetTracedInput();
+	FExpressionInput TracedInputB = B.GetTracedInput();
+	if (TracedInputA.Expression)
+	{
+		TracedInputA.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputA.OutputIndex);
+	}
+	if (TracedInputB.Expression)
+	{
+		TracedInputB.Expression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, TracedInputB.OutputIndex);
+	}
+	SubstrateMaterialInfo.AddGuid(MaterialExpressionGuid);
+
+	SubstrateMaterialInfo.PopSubstrateTreeStack();
+}
+
+FSubstrateOperator* UMaterialExpressionSubstrateSelect::SubstrateGenerateMaterialTopologyTree(class FMaterialCompiler* Compiler, class UMaterialExpression* Parent, int32 OutputIndex)
+{
+	const bool bUseParameterBlending = true; // The select node only works with a single BSDF on each side.
+	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_SELECT, Compiler->SubstrateTreeStackGetPathUniqueId(), this, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId(), bUseParameterBlending);
+	if (Compiler->GetSubstrateTreeOutOfStackDepthOccurred())
+	{
+		return &SubstrateOperator; // Out ot stack space, return now to fail the compilation
+	}
+
+	FExpressionInput TracedInputA = A.GetTracedInput();
+	FExpressionInput TracedInputB = B.GetTracedInput();
+	UMaterialExpression* ChildAExpression = TracedInputA.Expression;
+	UMaterialExpression* ChildBExpression = TracedInputB.Expression;
+	FSubstrateOperator* OpA = nullptr;
+	FSubstrateOperator* OpB = nullptr;
+	if (ChildAExpression)
+	{
+		Compiler->SubstrateTreeStackPush(this, 0);
+		OpA = ChildAExpression->SubstrateGenerateMaterialTopologyTree(Compiler, this, TracedInputA.OutputIndex);
+		Compiler->SubstrateTreeStackPop();
+		AssignOperatorIndexIfNotNull(SubstrateOperator.LeftIndex, OpA);
+	}
+	if (ChildBExpression)
+	{
+		Compiler->SubstrateTreeStackPush(this, 1);
+		OpB = ChildBExpression->SubstrateGenerateMaterialTopologyTree(Compiler, this, TracedInputB.OutputIndex);
+		Compiler->SubstrateTreeStackPop();
+		AssignOperatorIndexIfNotNull(SubstrateOperator.RightIndex, OpB);
+	}
+
+	// Since A or B can be used, we need to combine all their flag to support the most expenssive use case selected.
+	CombineFlagForParameterBlending(SubstrateOperator, OpA, OpB);
+
+	return &SubstrateOperator;
+}
+#endif // WITH_EDITOR
+
+
+
 UMaterialExpressionSubstrateUtilityBase::UMaterialExpressionSubstrateUtilityBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {

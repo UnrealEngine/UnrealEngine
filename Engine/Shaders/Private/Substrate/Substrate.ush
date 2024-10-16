@@ -2884,6 +2884,37 @@ FSubstrateData SubstrateWeightParameterBlending(FSubstrateData A, float Weight)
 	return SubstrateData;
 }
 
+float SelectParameterBlendingToNormal(float SelectValue)
+{
+	if (SelectValue <= 0.0f)
+	{
+		return 0.0f;
+	}
+	return 1.0f;
+}
+
+FSubstrateData SubstrateSelectParameterBlending(FSubstrateData A, FSubstrateData B, float SelectValue, uint NewNormalIndex, inout uint OutSharedLocalBasisTypes)
+{
+	// It is fine to reuse A&B and morph them since they are here a copy of the original SubstrateData.
+
+	if (SelectValue <= 0.0f)
+	{
+		BSDF_SETSHAREDLOCALBASISID(A.InlinedBSDF, NewNormalIndex);
+		if (!SUBSTRATE_FASTPATH && BSDF_GETHASANISOTROPY(A.InlinedBSDF))
+		{
+			SubstrateRequestSharedLocalBasisTangent(OutSharedLocalBasisTypes, NewNormalIndex);
+		}
+		return A;
+	}
+
+	BSDF_SETSHAREDLOCALBASISID(B.InlinedBSDF, NewNormalIndex);
+	if (!SUBSTRATE_FASTPATH && BSDF_GETHASANISOTROPY(B.InlinedBSDF))
+	{
+		SubstrateRequestSharedLocalBasisTangent(OutSharedLocalBasisTypes, NewNormalIndex);
+	}
+	return B;
+}
+
 void SubstrateGetThinFilmF0F90(float NoV, float ThinFilmNormalizedThickness, float ThinFilmIOR, inout float3 OutF0, inout float3 OutF90)
 {
 	const float3 F0 = OutF0;

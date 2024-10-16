@@ -9,7 +9,7 @@
 
 #ifndef __cplusplus
 // Change this to force recompilation of all Substrate dependent shaders (for instance https://guidgenerator.com/online-guid-generator.aspx)
-#pragma message("UESHADERMETADATA_VERSION ADA0DF8F-BCE7-4921-89DF-E00C06DA6844")
+#pragma message("UESHADERMETADATA_VERSION 0C2A906D-907F-4184-A1D3-DF20C0802553")
 #endif
 
 // Closure offsets are packed into 32bits, each entry using SUBSTRATE_CLOSURE_OFFSET_BIT_COUNT bits
@@ -56,8 +56,9 @@
 #define SUBSTRATE_OPERATOR_VERTICAL						1
 #define SUBSTRATE_OPERATOR_HORIZONTAL					2
 #define SUBSTRATE_OPERATOR_ADD							3
-#define SUBSTRATE_OPERATOR_BSDF							4
-#define SUBSTRATE_OPERATOR_BSDF_LEGACY					5
+#define SUBSTRATE_OPERATOR_SELECT						4
+#define SUBSTRATE_OPERATOR_BSDF							5
+#define SUBSTRATE_OPERATOR_BSDF_LEGACY					6
 
 // Sometimes, Unlit or Weight operators are used to transport data for other meaning (e.g. Light Function or ConvertToDecal)
 #define SUBSTRATE_OPERATOR_SUBUSAGE_NONE				0

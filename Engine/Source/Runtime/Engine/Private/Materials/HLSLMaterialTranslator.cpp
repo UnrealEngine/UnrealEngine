@@ -605,6 +605,10 @@ static inline const TCHAR* GetSubstrateOperatorStr(int32 OperatorType)
 	{
 		return TEXT("ADD       ");
 	}
+	case SUBSTRATE_OPERATOR_SELECT:
+	{
+		return TEXT("SELECT    ");
+	}
 	case SUBSTRATE_OPERATOR_BSDF:
 	{
 		return TEXT("BSDF      ");
@@ -2367,6 +2371,10 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 									{
 										break; // NOP
 									}
+									case SUBSTRATE_OPERATOR_SELECT:
+									{
+										break; // NOP
+									}
 									default:
 									case SUBSTRATE_OPERATOR_BSDF:
 									{
@@ -2467,6 +2475,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 										break;
 									}
 									case SUBSTRATE_OPERATOR_ADD:
+									case SUBSTRATE_OPERATOR_SELECT:
 									{
 										break; // NOP
 									}
@@ -12755,7 +12764,6 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 	//
 	// Make sure each and every path of the Substrate tree have valid children and path.
 	//
-	uint32 TotalBSDFCount = 0;
 	for (auto& It : SubstrateMaterialExpressionRegisteredOperators)
 	{
 		if (It.IsDiscarded())
@@ -12770,7 +12778,6 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 		// Operators without any child
 		case SUBSTRATE_OPERATOR_BSDF:
 		{
-			TotalBSDFCount++;
 		}
 		break;
 
@@ -12778,6 +12785,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 		case SUBSTRATE_OPERATOR_HORIZONTAL:
 		case SUBSTRATE_OPERATOR_VERTICAL:
 		case SUBSTRATE_OPERATOR_ADD:
+		case SUBSTRATE_OPERATOR_SELECT:
 		{
 			bMustHaveLeftChild = true;
 			bMustHaveRightChild = true;
@@ -12830,6 +12838,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 			}
 			case SUBSTRATE_OPERATOR_HORIZONTAL:
 			case SUBSTRATE_OPERATOR_ADD:
+			case SUBSTRATE_OPERATOR_SELECT:
 			{
 				WalkOperatorsForDepth(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex]);
 				WalkOperatorsForDepth(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.RightIndex]);
@@ -12861,9 +12870,11 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 
 				// Operators with a single child
 			case SUBSTRATE_OPERATOR_WEIGHT:
-			{
-			}
-			break;
+				break;
+
+				// Operators always has parameter blending enabled
+			case SUBSTRATE_OPERATOR_SELECT:
+				break;
 
 			// Operators with two children
 			case SUBSTRATE_OPERATOR_HORIZONTAL:
@@ -12977,6 +12988,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 				}
 				case SUBSTRATE_OPERATOR_HORIZONTAL:
 				case SUBSTRATE_OPERATOR_ADD:
+				case SUBSTRATE_OPERATOR_SELECT:
 				{
 					WalkOperators(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex], bUseParameterBlending);
 					WalkOperators(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.RightIndex], bUseParameterBlending);
@@ -13093,6 +13105,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 			case SUBSTRATE_OPERATOR_HORIZONTAL:
 			case SUBSTRATE_OPERATOR_VERTICAL:
 			case SUBSTRATE_OPERATOR_ADD:
+			case SUBSTRATE_OPERATOR_SELECT:
 			{
 				check(It.RightIndex != INDEX_NONE);
 			}
@@ -13123,6 +13136,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 				case SUBSTRATE_OPERATOR_VERTICAL:
 				case SUBSTRATE_OPERATOR_HORIZONTAL:
 				case SUBSTRATE_OPERATOR_ADD:
+				case SUBSTRATE_OPERATOR_SELECT:
 				{
 					CurrentOperator.MaxDistanceFromLeaves = FMath::Max(
 						SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex].MaxDistanceFromLeaves,
@@ -13172,6 +13186,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 				case SUBSTRATE_OPERATOR_VERTICAL:
 				case SUBSTRATE_OPERATOR_HORIZONTAL:
 				case SUBSTRATE_OPERATOR_ADD:
+				case SUBSTRATE_OPERATOR_SELECT:
 				{
 					PopulateParameterBlendedSubtree(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex], RootOperator);
 					PopulateParameterBlendedSubtree(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.RightIndex], RootOperator);
@@ -13208,6 +13223,7 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 				}
 				case SUBSTRATE_OPERATOR_HORIZONTAL:
 				case SUBSTRATE_OPERATOR_ADD:
+				case SUBSTRATE_OPERATOR_SELECT:
 				{
 					WalkOperators(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex]);
 					WalkOperators(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.RightIndex]);
@@ -14476,6 +14492,42 @@ int32 FHLSLMaterialTranslator::SubstrateWeightParameterBlending(int32 A, int32 W
 		MCT_Substrate, TEXT("SubstrateWeightParameterBlending(%s, %s)"),
 		*GetParameterCode(A),
 		*GetParameterCode(Weight)
+	);
+}
+
+int32 FHLSLMaterialTranslator::SubstrateSelectParameterBlending(int32 A, int32 B, int32 SelectValue, const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
+{
+	if (A == INDEX_NONE || B == INDEX_NONE || SelectValue == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	if (PromoteToOperator)
+	{
+		check(PromoteToOperator->Index != INDEX_NONE);
+		check(PromoteToOperator->BSDFIndex != INDEX_NONE);
+		return AddCodeChunk(
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(SubstrateSelectParameterBlending(%s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u)"),
+			*GetParametersSubstrateTreeName(CurrentSubstrateCompilationContext),
+			*GetParameterCode(A),
+			*GetParameterCode(B),
+			*GetParameterCode(SelectValue),
+			*SharedLocalBasisIndexMacro,
+			*GetParametersSharedLocalBasesName(CurrentSubstrateCompilationContext),
+			PromoteToOperator->Index,
+			PromoteToOperator->BSDFIndex,
+			PromoteToOperator->LayerDepth,
+			PromoteToOperator->bIsBottom ? 1 : 0
+		);
+	}
+
+	return AddCodeChunk(
+		MCT_Substrate, TEXT("SubstrateSelectParameterBlending(%s, %s, %s, %s, Parameters.%s.Types)"),
+		*GetParameterCode(A),
+		*GetParameterCode(B),
+		*GetParameterCode(SelectValue),
+		*SharedLocalBasisIndexMacro,
+		*GetParametersSharedLocalBasesName(CurrentSubstrateCompilationContext)
 	);
 }
 
