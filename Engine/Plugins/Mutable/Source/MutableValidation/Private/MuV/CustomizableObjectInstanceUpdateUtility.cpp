@@ -106,12 +106,16 @@ void FCustomizableObjectInstanceUpdateUtility::OnInstanceUpdateResult(const FUpd
 		UE_LOG(LogMutable, Display, TEXT("Instance %s rquesting streaming all MIPs."), *InstanceName);
 
 		check(ComponentsBeingUpdated.IsEmpty());
-		for (int32 Index = 0; Index < Instance->GetNumComponents(); ++Index)
+
+		UCustomizableObject* CO = Instance->GetCustomizableObject();
+
+		TSet<FName> InstanceComponents = Instance->GetComponents();
+		for (FName ComponentName : InstanceComponents)
 		{
 			TStrongObjectPtr<USkeletalMeshComponent> SkeletalComponent = TStrongObjectPtr(NewObject<USkeletalMeshComponent>());
-			SkeletalComponent->SetSkeletalMesh(Instance->GetSkeletalMesh(Index));
-			
-			ComponentsBeingUpdated.Add(SkeletalComponent);            			
+			SkeletalComponent->SetSkeletalMesh(Instance->GetComponentMeshSkeletalMesh(ComponentName));
+
+			ComponentsBeingUpdated.Add(SkeletalComponent);
 		}
 
 		// Request the streaming in of all the components affected by the update

@@ -72,7 +72,7 @@ void UCustomizableObjectInstanceThumbnailRenderer::Draw(UObject* Object, int32 X
 		}
 
 		// The compilation might fail because the graph is not valid or incomplete, so it has to be checked again
-		if (CustomizableObject->GetRefSkeletalMesh() && CustomizableObject->IsCompiled()) // TODO MultiComp
+		if (CustomizableObject->IsCompiled()) // TODO MultiComp
 		{
 			CustomizableObjectInstance->SetObject(CustomizableObject);
 			

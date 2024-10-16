@@ -143,7 +143,7 @@ public:
 	
 	/** The Component of the texture */
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Stats", meta = (DisplayName = "Component", ColumnWidth = "70", NoResetToDefault))
-	int32 Component;
+	FName ComponentName;
 
 };
 

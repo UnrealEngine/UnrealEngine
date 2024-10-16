@@ -133,9 +133,9 @@ void SCustomizableObjecEditorTextureAnalyzer::FillTextureAnalyzerTable(UCustomiz
 		const UCustomizableObject* CustomizableObject = PreviewInstance->GetCustomizableObject();
 		check(CustomizableObject)
 
-		for (int32 ComponentIndex = 0; ComponentIndex < PreviewInstance->GetNumComponents(); ++ComponentIndex)
+		for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < CustomizableObject->GetComponentCount(); ++ObjectComponentIndex)
 		{
-			const FName ComponentName = CustomizableObject->GetComponentName(ComponentIndex);
+			const FName ComponentName = CustomizableObject->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
 			
 			if (const USkeletalMesh* SkeletalMesh = PreviewInstance->GetComponentMeshSkeletalMesh(ComponentName))
 			{
@@ -178,7 +178,7 @@ void SCustomizableObjecEditorTextureAnalyzer::FillTextureAnalyzerTable(UCustomiz
 								Entry->MaterialName = Material->GetName();
 								Entry->ParentMaterial = Material->Parent;
 								Entry->MaterialParameterName = Material->Parent ? Material->Parent->GetName() : FString();
-								Entry->Component = ComponentIndex;
+								Entry->ComponentName = ComponentName;
 
 								//Total size
 								TotalSize += textureSize;

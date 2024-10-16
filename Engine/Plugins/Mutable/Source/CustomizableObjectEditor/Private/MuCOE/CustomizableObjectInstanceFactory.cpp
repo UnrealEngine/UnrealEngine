@@ -49,9 +49,10 @@ void UCustomizableObjectInstanceFactory::PostSpawnActor(UObject* Asset, AActor* 
 		return;
 	}
 	
-	for (int32 ComponentIndex = 0; ComponentIndex < Instance->GetNumComponents(); ++ComponentIndex)
+
+	for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < Object->GetComponentCount(); ++ObjectComponentIndex)
 	{
-		const FName& ComponentName = Object->GetComponentName(ComponentIndex);
+		const FName& ComponentName = Object->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
 		
 		USkeletalMesh* SkeletalMesh = Instance->GetComponentMeshSkeletalMesh(ComponentName);
 		if (!SkeletalMesh)
@@ -59,22 +60,22 @@ void UCustomizableObjectInstanceFactory::PostSpawnActor(UObject* Asset, AActor* 
 			SkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName);
 		}
 		
-		if (ComponentIndex > 0 && ComponentIndex > NewCSMActor->GetNumComponents() - 1)
+		if (ObjectComponentIndex > 0 && ObjectComponentIndex > NewCSMActor->GetNumComponents() - 1)
 		{
 			NewCSMActor->AttachNewComponent();
 		}
 
-		if (USkeletalMeshComponent* SkeletalMeshComp = NewCSMActor->GetSkeletalMeshComponentAt(ComponentIndex))
+		if (USkeletalMeshComponent* SkeletalMeshComp = NewCSMActor->GetSkeletalMeshComponentAt(ObjectComponentIndex))
 		{
 			SkeletalMeshComp->UnregisterComponent();
 			UE_MUTABLE_SETSKINNEDASSET(SkeletalMeshComp, SkeletalMesh);
 
-			if (ComponentIndex == 0 && NewCSMActor->GetWorld()->IsGameWorld())
+			if (ObjectComponentIndex == 0 && NewCSMActor->GetWorld()->IsGameWorld())
 			{
 				NewCSMActor->ReplicatedMesh = SkeletalMesh;
 			}
 
-			if (UCustomizableSkeletalComponent* CustomSkeletalComp = NewCSMActor->GetCustomizableSkeletalComponent(ComponentIndex))
+			if (UCustomizableSkeletalComponent* CustomSkeletalComp = NewCSMActor->GetCustomizableSkeletalComponent(ObjectComponentIndex))
 			{
 				CustomSkeletalComp->UnregisterComponent();
 				CustomSkeletalComp->CustomizableObjectInstance = Instance;
@@ -120,12 +121,19 @@ bool UCustomizableObjectInstanceFactory::CanCreateActorFrom(const FAssetData& As
     {
         if (UCustomizableObjectInstance* CustomizableObjectInstance = Cast<UCustomizableObjectInstance>(AssetData.GetAsset()))
         {
-            if (USkeletalMesh* SkeletalMesh = CustomizableObjectInstance->GetSkeletalMesh())
+			TSet<FName> ComponentNames = CustomizableObjectInstance->GetComponents();
+
+			// If there is a valid component with skeletal mesh
+			// TODO: This is not accurate in the future, if we have components that have grooms or clothing instead.
+            for (FName ComponentName : ComponentNames)
             {
-                return true;
+				if (USkeletalMesh* SkeletalMesh = CustomizableObjectInstance->GetComponentMeshSkeletalMesh(ComponentName))
+				{
+					return true;
+				}
             }
-            else
-            {
+
+			{
                 if (UCustomizableObject* CustomizableObject = CustomizableObjectInstance->GetCustomizableObject())
                 {
                     return true;

@@ -2,12 +2,11 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Engine/SkeletalMesh.h"
-
 #include "MuR/Ptr.h"
 #include "MuR/Model.h"
 #include "MuR/Parameters.h"
+#include "Engine/SkeletalMesh.h"
+#include "CoreMinimal.h"
 
 #include "CustomizableObjectSkeletalMesh.generated.h"
 
@@ -38,7 +37,8 @@ class CUSTOMIZABLEOBJECT_API UCustomizableObjectSkeletalMesh : public USkeletalM
 public: // Public Methods
 
 	static UCustomizableObjectSkeletalMesh* CreateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& InOperationData, 
-		const UCustomizableObjectInstance& InInstance, UCustomizableObject& CustomizableObject, const int32 InstanceComponentIndex);
+		const UCustomizableObjectInstance& InInstance, UCustomizableObject& CustomizableObject, 
+		const int32 FirstLOD, const int32 LODCount);
 
 private: // Private Methods
 

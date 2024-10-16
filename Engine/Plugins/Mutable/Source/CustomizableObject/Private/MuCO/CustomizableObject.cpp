@@ -782,7 +782,7 @@ void FModelResources::Serialize(FObjectAndNameAsStringProxyArchive& MemoryWriter
 	MemoryWriter << NumLODsToStream;
 	MemoryWriter << FirstLODAvailable;
 
-	MemoryWriter << ComponentNames;
+	MemoryWriter << ComponentNamesPerObjectComponent;
 	MemoryWriter << ReleaseVersion;
 
 	// Editor Only data
@@ -936,7 +936,7 @@ bool FModelResources::Unserialize(FObjectAndNameAsStringProxyArchive& MemoryRead
 	MemoryReader << NumLODsToStream;
 	MemoryReader << FirstLODAvailable;
 
-	MemoryReader << ComponentNames;
+	MemoryReader << ComponentNamesPerObjectComponent;
 	MemoryReader << ReleaseVersion;
 
 	// Editor Only data
@@ -1294,7 +1294,7 @@ USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const 
 	}
 #else
 	const FModelResources& ModelResources = Private->GetModelResources();
-	int32 ObjectComponentIndex = ModelResources.ComponentNames.IndexOfByKey(ComponentName);
+	int32 ObjectComponentIndex = ModelResources.ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
 	if (ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
 	{
 		// Can be nullptr if RefSkeletalMeshes are not loaded yet.
@@ -1463,21 +1463,21 @@ int32 UCustomizableObject::GetComponentCount() const
 {
 	if (IsCompiled())
 	{
-		return GetPrivate()->GetModelResources().ComponentNames.Num();
+		return GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.Num();
 	}
 
 	return 0;
 }
 
 
-FName UCustomizableObject::GetComponentName(int32 ObjectComponentIndex) const
+FName UCustomizableObject::GetComponentName(FCustomizableObjectComponentIndex ObjectComponentIndex) const
 {
 	if (IsCompiled())
 	{
-		const TArray<FName>& ComponentNames = GetPrivate()->GetModelResources().ComponentNames;
-		if (ComponentNames.IsValidIndex(ObjectComponentIndex))
+		const TArray<FName>& ComponentNames = GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent;
+		if (ComponentNames.IsValidIndex(ObjectComponentIndex.GetValue()))
 		{
-			return ComponentNames[ObjectComponentIndex];
+			return ComponentNames[ObjectComponentIndex.GetValue()];
 		}
 	}
 

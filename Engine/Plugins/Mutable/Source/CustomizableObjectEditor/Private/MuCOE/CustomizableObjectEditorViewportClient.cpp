@@ -823,7 +823,7 @@ void FCustomizableObjectEditorViewportClient::OnInstanceUpdate(UCustomizableObje
 	// Add new components
 	for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < CO->GetComponentCount(); ++ObjectComponentIndex)
 	{
-		FName Name = CO->GetComponentName(ObjectComponentIndex);
+		FName Name = CO->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
 		if (Instance->GetComponentMeshSkeletalMesh(Name))
 		{
 			if (!SkeletalMeshComponents.Contains(Name))

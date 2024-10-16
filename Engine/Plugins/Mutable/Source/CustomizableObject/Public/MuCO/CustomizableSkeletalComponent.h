@@ -5,6 +5,7 @@
 #include "Components/SceneComponent.h"
 
 #include "MuCO/CustomizableObjectInstance.h"
+#include "MuCO/CustomizableObject.h"
 
 #include "CustomizableSkeletalComponent.generated.h"
 
@@ -24,9 +25,11 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = CustomizableSkeletalComponent)
 	TObjectPtr<UCustomizableObjectInstance> CustomizableObjectInstance;
 
-	/** This component index refers to the object list of components */
+	/** This component index refers to the object list of components 
+	* DEPRECATED: Use FNames instead with Get/SetComponentName
+	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = CustomizableSkeletalComponent)
-	int32 ComponentIndex = 0;
+	int32 ComponentIndex;
 
 private:
 	/** Only used if the ComponentIndex is INDEX_NONE.

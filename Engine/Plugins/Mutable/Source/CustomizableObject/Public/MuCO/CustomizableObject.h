@@ -238,6 +238,42 @@ struct FMutableLODSettings
 };
 
 
+/** Strongly typed index for the index of a component in a UCustomizableObject. */
+USTRUCT(BlueprintType)
+struct FCustomizableObjectComponentIndex
+{
+	GENERATED_BODY()
+
+private:
+
+	int32 Index = 0;
+
+public:
+
+	explicit inline FCustomizableObjectComponentIndex(int32 InIndex=0)
+		: Index(InIndex)
+	{
+	}
+
+	inline void Invalidate()
+	{
+		Index = INDEX_NONE;
+	}
+
+	inline bool IsValid() const
+	{
+		return Index != INDEX_NONE;
+	}
+
+	inline int32 GetValue() const
+	{
+		return Index;
+	}
+
+	inline bool operator==(const FCustomizableObjectComponentIndex&) const = default;
+};
+
+
 UCLASS( BlueprintType, config=Engine )
 class CUSTOMIZABLEOBJECT_API UCustomizableObject : public UObject
 {
@@ -372,7 +408,7 @@ public:
 	/** Return the name of the component.
 	 *  @return NAME_None if the component does not exist. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)
-	FName GetComponentName(int32 ObjectComponentIndex) const;
+	FName GetComponentName(FCustomizableObjectComponentIndex ComponentIndex) const;
 	
 	/** Get the number of parameters available in instances of this object. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObject)

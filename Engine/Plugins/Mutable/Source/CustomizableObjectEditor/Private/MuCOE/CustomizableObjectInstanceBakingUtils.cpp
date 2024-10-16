@@ -434,10 +434,11 @@ bool BakeCustomizableObjectInstance(
 	}
 	
 	
-	const int32 NumComponents = InInstance.GetNumComponents();
-	for (int32 ComponentIndex = 0; ComponentIndex < NumComponents; ++ComponentIndex)
+	const int32 NumObjectComponents = InstanceCO->GetComponentCount();
+	for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < NumObjectComponents; ++ObjectComponentIndex)
 	{
-		USkeletalMesh* Mesh = InInstance.GetSkeletalMesh(ComponentIndex);
+		FName ComponentName = InstanceCO->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
+		USkeletalMesh* Mesh = InInstance.GetComponentMeshSkeletalMesh(ComponentName);
 
 		if (!Mesh)
 		{
@@ -445,9 +446,9 @@ bool BakeCustomizableObjectInstance(
 		}
 
 		FString ObjectName = FileName;
-		if (NumComponents > 1)
+		if (NumObjectComponents > 1)
 		{
-			ObjectName = FileName + "_Component_" + FString::FromInt(ComponentIndex);
+			ObjectName = FileName + "_Component_" + ComponentName.ToString();
 		}
 
 		TMap<UObject*, UObject*> ReplacementMap;
@@ -797,7 +798,7 @@ bool BakeCustomizableObjectInstance(
 
 			// Add Instance Info in a custom AssetUserData
 			{
-				const FCustomizableInstanceComponentData* ComponentData = InInstance.GetPrivate()->GetComponentData(ComponentIndex);
+				const FCustomizableInstanceComponentData* ComponentData = InInstance.GetPrivate()->GetComponentData(ComponentName);
 				check(ComponentData);
 				
 				if (InInstance.GetAnimationGameplayTags().Num() ||
@@ -833,9 +834,9 @@ bool BakeCustomizableObjectInstance(
 
 			// Copy LODSettings from the Reference Skeletal Mesh
 			{
-				if (InstanceCO && InstanceCO->GetPrivate()->GetModelResources().ReferenceSkeletalMeshesData.IsValidIndex(ComponentIndex))
+				if (InstanceCO && InstanceCO->GetPrivate()->GetModelResources().ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
 				{
-					USkeletalMeshLODSettings* LODSettings = InstanceCO->GetPrivate()->GetModelResources().ReferenceSkeletalMeshesData[ComponentIndex].SkeletalMeshLODSettings;
+					USkeletalMeshLODSettings* LODSettings = InstanceCO->GetPrivate()->GetModelResources().ReferenceSkeletalMeshesData[ObjectComponentIndex].SkeletalMeshLODSettings;
 					SkeletalMesh->SetLODSettings(LODSettings);
 				}
 			}

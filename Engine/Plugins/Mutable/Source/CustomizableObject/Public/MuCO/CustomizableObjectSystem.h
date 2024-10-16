@@ -275,9 +275,6 @@ public:
 	// being used and it's not compiled.  Callers can add additional information to the error log.
 	void AddUncompiledCOWarning(const UCustomizableObject& InObject, FString const* OptionalLogInfo = nullptr);
 
-	// Show data about all UCustomizableObjectInstance existing elements
-	void LogShowData(bool bFullInfo, bool ShowMaterialInfo) const;
-
 	// Give access to the internal object data.
 	UCustomizableObjectSystemPrivate* GetPrivate();
 	const UCustomizableObjectSystemPrivate* GetPrivate() const;

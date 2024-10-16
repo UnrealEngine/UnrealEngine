@@ -233,6 +233,10 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 		}
 
 		TArray<uint16> RequestedLODs;
+		for (int32 i = NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 + NumGeneratedInstancesLimitLOD2; i < SortedInstances.Num(); ++i)
+		{
+			SortedInstances[i]->SetIsDiscardedBecauseOfTooManyInstances(true);
+		}
 
 		if (SortedInstances.Num() > NumGeneratedInstancesLimitLODs)
 		{
@@ -248,14 +252,16 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 
 			for (int32 i = 0; i < NumGeneratedInstancesLimitLODs && i < SortedInstances.Num(); ++i)
 			{
+				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
+				int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
+				RequestedLODs.Init(MAX_uint16, NumObjectComponents);
+
 				if (!bAlreadyReachedFixedLOD && SortedInstances[i]->GetMinSquareDistToPlayer() < DistanceForFixedLODSquared)
 				{
-					RequestedLODs.Init(MAX_uint16, SortedInstances[i]->GetNumComponents());
 					SortedInstances[i]->SetRequestedLODs(0, 0, RequestedLODs, InOutRequestedUpdates);
 				}
 				else
 				{
-					RequestedLODs.Init(MAX_uint16, SortedInstances[i]->GetNumComponents());
 					SortedInstances[i]->SetRequestedLODs(2, 0, RequestedLODs, InOutRequestedUpdates);
 					bAlreadyReachedFixedLOD = true;
 				}
@@ -263,14 +269,16 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 
 			for (int32 i = NumGeneratedInstancesLimitLODs; i < NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 && i < SortedInstances.Num(); ++i)
 			{
+				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
+				int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
+				RequestedLODs.Init(MAX_uint16, NumObjectComponents);
+
 				if (!bAlreadyReachedFixedLOD && SortedInstances[i]->GetMinSquareDistToPlayer() < DistanceForFixedLODSquared)
 				{
-					RequestedLODs.Init(MAX_uint16, SortedInstances[i]->GetNumComponents());
 					SortedInstances[i]->SetRequestedLODs(1, 0, RequestedLODs, InOutRequestedUpdates);
 				}
 				else
 				{
-					RequestedLODs.Init(MAX_uint16, SortedInstances[i]->GetNumComponents());
 					SortedInstances[i]->SetRequestedLODs(2, 0, RequestedLODs, InOutRequestedUpdates);
 					bAlreadyReachedFixedLOD = true;
 				}
@@ -278,7 +286,9 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 
 			for (int32 i = NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1; i < NumGeneratedInstancesLimitLODs + NumGeneratedInstancesLimitLOD1 + NumGeneratedInstancesLimitLOD2 && i < SortedInstances.Num(); ++i)
 			{
-				RequestedLODs.Init(MAX_uint16, SortedInstances[i]->GetNumComponents());
+				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
+				int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
+				RequestedLODs.Init(MAX_uint16, NumObjectComponents);
 				SortedInstances[i]->SetRequestedLODs(2, 0, RequestedLODs, InOutRequestedUpdates);
 			}
 
@@ -292,7 +302,9 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 			// No limit surpassed, set all instances to have all LODs, there will be an UpdateSkeletalMesh only if there's a change in LOD state
 			for (int32 i = 0; i < SortedInstances.Num(); ++i)
 			{
-				RequestedLODs.Init(MAX_uint16, SortedInstances[i]->GetNumComponents());
+				const UCustomizableObject* CO = SortedInstances[i]->GetCustomizableObject();
+				int32 NumObjectComponents = CO ? CO->GetComponentCount() : 0;
+				RequestedLODs.Init(MAX_uint16, NumObjectComponents);
 				SortedInstances[i]->SetRequestedLODs(2, 0, RequestedLODs, InOutRequestedUpdates);
 			}
 		}
@@ -370,7 +382,7 @@ void UCustomizableInstanceLODManagement::UpdateInstanceDistsAndLODs(FMutableInst
 					COI->SetIsBeingUsedByComponentInPlay(true);
 
 					const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
-					const int32 ObjectComponentIndex = COI->GetCustomizableObject()->GetPrivate()->GetModelResources().ComponentNames.IndexOfByKey(ComponentName);
+					const int32 ObjectComponentIndex = COI->GetCustomizableObject()->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
 
 #if WITH_EDITOR
 					// If the instance is generated but the component doesn't have a mesh, set it.

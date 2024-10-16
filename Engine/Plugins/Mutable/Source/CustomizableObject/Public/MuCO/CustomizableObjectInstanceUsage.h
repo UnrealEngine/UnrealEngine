@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MuCO/CustomizableObjectInstance.h"
+#include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
 #include "Tickable.h"
 #include "Engine/EngineBaseTypes.h"
@@ -40,10 +41,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstanceUsage)
 	UCustomizableObjectInstance* GetCustomizableObjectInstance() const;
 	
+	// DEPRECATED: use SetComponentName
 	void SetComponentIndex(int32 ObjectComponentIndex);
 
+	// DEPRECATED: use GetComponentName
 	int32 GetComponentIndex() const;
-	
+
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstanceUsage)
 	void SetComponentName(const FName& Name);
 
@@ -102,9 +105,9 @@ private:
 
 	// If no CustomizableSkeletalComponent is associated, this Index will be used
 	UPROPERTY()
-	int32 UsedComponentIndex;
+	FCustomizableObjectComponentIndex UsedComponentIndex_DEPRECATED;
 
-	/** Only used if the ComponentIndex is INDEX_NONE. */
+	/** Only used if the UsedComponentIndex is INDEX_NONE. */
 	UPROPERTY()
 	FName UsedComponentName;
 	

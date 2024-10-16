@@ -1032,7 +1032,7 @@ struct FModelResources
 	 * the Reference Skeletal Meshes to avoid having them loaded at all times. This includes data like LOD distances,
 	 * LOD render data settings, Mesh sockets, Bounding volumes, etc.
 	 * 
-	 * Index with Component index
+	 * Index with CustomizableObject Component index
 	 */
 	UPROPERTY()
 	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;
@@ -1171,7 +1171,7 @@ struct FModelResources
 
 	/** Name of all possible components. Index is the ObjectComponentIndex. */
 	UPROPERTY()
-	TArray<FName> ComponentNames;
+	TArray<FName> ComponentNamesPerObjectComponent;
 
 	UPROPERTY()
 	FString ReleaseVersion;

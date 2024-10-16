@@ -113,33 +113,33 @@ void ACustomizableSkeletalMeshActor::SwitchComponentsMaterials(UCustomizableObje
 			return;
 		}
 
-		for (int32 CompIndex = 0; CompIndex < SkeletalMeshComponents.Num(); ++CompIndex)
+		for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < SkeletalMeshComponents.Num(); ++ObjectComponentIndex)
 		{
-			int32 NumMaterials = SkeletalMeshComponents[CompIndex]->GetNumMaterials();
+			int32 NumMaterials = SkeletalMeshComponents[ObjectComponentIndex]->GetNumMaterials();
 
 			if (bDebugMaterialEnabled)
 			{
 				for (int32 MatIndex = 0; MatIndex < NumMaterials; ++MatIndex)
 				{
-					SkeletalMeshComponents[CompIndex]->SetMaterial(MatIndex, DebugMaterial);
+					SkeletalMeshComponents[ObjectComponentIndex]->SetMaterial(MatIndex, DebugMaterial);
 				}
 			}
 			else // Remove debugmaterial
 			{
 				// check if original materials already overriden
-				const TArray<TObjectPtr<UMaterialInterface>>* OverrideMaterials = COInstance->GetOverrideMaterials(CompIndex);
+				const TArray<TObjectPtr<UMaterialInterface>>* OverrideMaterials = COInstance->GetOverrideMaterials(FCustomizableObjectComponentIndex(ObjectComponentIndex));
 				const bool bUseOverrideMaterials = COInstance->GetCustomizableObject()->bEnableMeshCache && CVarEnableMeshCache.GetValueOnAnyThread();
 
 				if (bUseOverrideMaterials && OverrideMaterials->Num() > 0)
 				{
 					for (int32 MatIndex = 0; MatIndex < OverrideMaterials->Num(); ++MatIndex)
 					{
-						SkeletalMeshComponents[CompIndex]->SetMaterial(MatIndex, (*OverrideMaterials)[MatIndex]);
+						SkeletalMeshComponents[ObjectComponentIndex]->SetMaterial(MatIndex, (*OverrideMaterials)[MatIndex]);
 					}
 				}
 				else
 				{
-					SkeletalMeshComponents[CompIndex]->EmptyOverrideMaterials();
+					SkeletalMeshComponents[ObjectComponentIndex]->EmptyOverrideMaterials();
 				}
 
 				bRemoveDebugMaterial = false;

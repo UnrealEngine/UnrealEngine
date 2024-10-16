@@ -92,7 +92,7 @@ void UCustomizableObjectInstanceUsage::SetComponentIndex(int32 ComponentIndex)
 	}
 	else
 	{
-		UsedComponentIndex = ComponentIndex;
+		UsedComponentIndex_DEPRECATED = FCustomizableObjectComponentIndex(ComponentIndex);
 	}
 }
 
@@ -105,7 +105,7 @@ int32 UCustomizableObjectInstanceUsage::GetComponentIndex() const
 	}
 	else
 	{
-		return UsedComponentIndex;
+		return UsedComponentIndex_DEPRECATED.GetValue();
 	}
 }
 
@@ -118,7 +118,7 @@ void UCustomizableObjectInstanceUsage::SetComponentName(const FName& Name)
 	}
 	else
 	{
-		UsedComponentIndex = INDEX_NONE;
+		UsedComponentIndex_DEPRECATED.Invalidate();
 		UsedComponentName = Name;
 	}
 }
@@ -132,13 +132,13 @@ FName UCustomizableObjectInstanceUsage::GetComponentName() const
 	}
 	else
 	{
-		if (UsedComponentIndex == INDEX_NONE)
+		if (!UsedComponentIndex_DEPRECATED.IsValid())
 		{
 			return UsedComponentName;	
 		}
 		else
 		{
-			return FName(FString::FromInt(UsedComponentIndex));
+			return FName(FString::FromInt(UsedComponentIndex_DEPRECATED.GetValue()));
 		}
 	}
 }

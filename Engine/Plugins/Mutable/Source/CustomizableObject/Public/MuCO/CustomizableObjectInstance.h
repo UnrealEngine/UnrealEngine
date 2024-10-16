@@ -32,7 +32,6 @@ struct FTexturePlatformData;
 struct FMutableModelImageProperties;
 
 
-
 /**
  * Represents what kind of saving procedure was performed to save the package
  */
@@ -295,7 +294,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	void SetCurrentState(const FString& StateName);
 
-	// DEPRECATED
+	// DEPRECATED: Use GetComponentMeshSkeletalMesh 
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	USkeletalMesh* GetSkeletalMesh(int32 ComponentIndex = 0) const;
 
@@ -586,10 +585,17 @@ public:
 	void MultilayerProjectorUpdateLayer(const FName& ProjectorParamName, int32 Index, const FMultilayerProjectorLayer& Layer);
 	
 	// ------------------------------------------------------------
-	
+
+	/** Return the list of names of components generated for this instance. 
+	* This only has values when the instaance has been completely generated. 
+	*/
+	TSet<FName> GetComponents() const;
+
+	// ------------------------------------------------------------
+
 	/** Returns the animation BP for the parameter component and slot, gathered from all the meshes that compose this instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	TSubclassOf<UAnimInstance> GetAnimBP(int32 ComponentIndex, const FName& Slot) const;
+	TSubclassOf<UAnimInstance> GetAnimBP(FName ComponentName, const FName& Slot) const;
 
 	/** Return the list of tags for this instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
@@ -597,9 +603,16 @@ public:
 	
 	/** Execute a delegate for each animation instance involved in this customizable object instance. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	void ForEachAnimInstance(int32 ComponentIndex, FEachComponentAnimInstanceClassDelegate Delegate) const;
+	void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassDelegate Delegate) const;
 
-	void ForEachAnimInstance(int32 ComponentIndex, FEachComponentAnimInstanceClassNativeDelegate Delegate) const;
+	void ForEachComponentAnimInstance(FName ComponentName, FEachComponentAnimInstanceClassNativeDelegate Delegate) const;
+
+	/** DEPRECATED: Use ForEachComponentAnimInstance. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	void ForEachAnimInstance(int32 ObjectComponentIndex, FEachComponentAnimInstanceClassDelegate Delegate) const;
+
+	/** DEPRECATED: Use ForEachComponentAnimInstance. */
+	void ForEachAnimInstance(int32 ObjectComponentIndex, FEachComponentAnimInstanceClassNativeDelegate Delegate) const;
 
 	/** Check if the given UAnimInstance class requires to be fixed up. */
 	bool AnimInstanceNeedsFixup(TSubclassOf<UAnimInstance> AnimInstance) const;
@@ -628,7 +641,7 @@ public:
 	/** If enabled, low-priority textures will generate resident mipmaps too. */
 	void SetForceGenerateResidentMips(bool bForceGenerateResidentMips);
 
-	const TArray<TObjectPtr<UMaterialInterface>>* GetOverrideMaterials(int32 ComponentIndex) const;
+	const TArray<TObjectPtr<UMaterialInterface>>* GetOverrideMaterials(FCustomizableObjectComponentIndex ComponentIndex) const;
 	
 	// The following methods should only be used in an LOD management class
 	void SetIsBeingUsedByComponentInPlay(bool bIsUsedByComponent);
@@ -639,7 +652,10 @@ public:
 	float GetMinSquareDistToPlayer() const;
 	void SetMinSquareDistToPlayer(float NewValue);
 
-	/** Return the number of components that are defined in the CO, unrelated to this instance parameters. */
+	/** Return the total number of components that can be generated with the CustomizableObject (unrelated to this instance parameters). 
+	* DEPRECATED: Get the CO with GetCustomizableObect and get the components there with GetComponentCount.
+	* If the actual components of this instance are required, use GetComponents to get a list of names.
+	*/
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	int32 GetNumComponents() const;
 
@@ -655,7 +671,7 @@ public:
 	  * @param InMaxLOD - MaxLOD to generate - DEPRECATED.
 	  * @param InRequestedLODsPerComponent - Array with bitmasks of requested LODs per component with range from [0 .. CO->GetComponentCount()].
 	  * @param InOutRequestedUpdates - Map from Instance to Update data that stores a request for the Instance to be updated, which will be either processed or discarded by priority (to be rerequested the next tick) */
-	void SetRequestedLODs(int32 InMinLOD, int32 InMaxLOD, const TArray<uint16>& InRequestedLODsPerComponent, FMutableInstanceUpdateMap& InOutRequestedUpdates);
+	void SetRequestedLODs(int32 InMinLOD, int32 InMaxLOD, const TArray<uint16>& InRequestedLODsPerObjectComponent, FMutableInstanceUpdateMap& InOutRequestedUpdates);
 
 	const TArray<uint16>& GetRequestedLODsPerComponent() const;
 

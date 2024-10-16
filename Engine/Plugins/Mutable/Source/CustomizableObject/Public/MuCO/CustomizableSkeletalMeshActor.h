@@ -17,9 +17,9 @@ class CUSTOMIZABLEOBJECT_API ACustomizableSkeletalMeshActor : public ASkeletalMe
 	GENERATED_UCLASS_BODY()
 public:
 	
-	class UCustomizableSkeletalComponent* GetCustomizableSkeletalComponent(int32 Index = 0) const { return CustomizableSkeletalComponents[Index]; }
+	class UCustomizableSkeletalComponent* GetCustomizableSkeletalComponent(int32 ObjectComponentIndex = 0) const { return CustomizableSkeletalComponents[ObjectComponentIndex]; }
 	
-	class USkeletalMeshComponent* GetSkeletalMeshComponentAt(int32 Index = 0) const { return SkeletalMeshComponents[Index]; }
+	class USkeletalMeshComponent* GetSkeletalMeshComponentAt(int32 ObjectComponentIndex = 0) const { return SkeletalMeshComponents[ObjectComponentIndex]; }
 
 	void AttachNewComponent();
 
@@ -44,9 +44,11 @@ private:
 
 private:
 	
+	/** TODO: There are as many as components in the CO (not in the COI). */
 	UPROPERTY(Category = CustomizableSkeletalMesh, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
 	TArray< TObjectPtr<class UCustomizableSkeletalComponent> > CustomizableSkeletalComponents;
 
+	/** TODO: There are as many as components in the CO (not in the COI). */
 	UPROPERTY(Category = CustomizableSkeletalMesh, VisibleAnywhere, BlueprintReadOnly, meta = (AllowPrivateAccess = "true"))
 	TArray< TObjectPtr<class USkeletalMeshComponent>> SkeletalMeshComponents;
 

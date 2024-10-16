@@ -48,6 +48,37 @@ struct FTexturePlatformData;
 void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context);
 
 
+/** Strongly typed index for the index of a component in a UCustomizableObjectInstance. */
+class FCustomizableObjectInstanceComponentIndex
+{
+private:
+
+	int32 Index = 0;
+
+public:
+
+	explicit FCustomizableObjectInstanceComponentIndex(int32 InIndex = 0)
+		: Index(InIndex)
+	{
+	}
+
+	inline void Invalidate()
+	{
+		Index = INDEX_NONE;
+	}
+
+	inline bool IsValid() const
+	{
+		return Index != INDEX_NONE;
+	}
+
+	inline int32 GetValue() const
+	{
+		return Index;
+	}
+};
+
+
 class FMutableUpdateCandidate
 {
 public:
@@ -386,7 +417,7 @@ struct FInstanceUpdateData
 
 	struct FComponent
 	{
-		uint16 Id = 0;
+		FCustomizableObjectComponentIndex Id = FCustomizableObjectComponentIndex(0);
 		
 		/** Range in the LODs array */
 		uint16 FirstLOD = 0;
@@ -423,13 +454,15 @@ struct FInstanceUpdateData
 
 	struct FRealTimeMorphsComponentData
 	{
-		int32 ObjectComponentIndex = INDEX_NONE;
+		FCustomizableObjectComponentIndex ObjectComponentIndex = FCustomizableObjectComponentIndex(INDEX_NONE);
 
 		TArray<FName> RealTimeMorphTargetNames;
 		TArray<TArray<FMorphTargetLODModel>> RealTimeMorphsLODData; 
 	};
 
+	// Index in this array is not related to any other index.
 	TArray<FRealTimeMorphsComponentData> RealTimeMorphTargets;
+	
 
 	struct FClothingMeshData
 	{
@@ -450,9 +483,8 @@ struct FInstanceUpdateData
 		TMap<mu::FBoneName, TPair<FName, uint16>> BoneInfoMap;
 	};
 
-	// Access by object component index
-	// \TODO: somewhat wasteful, since instances may have less components
-	TArray<FSkeletonData> Skeletons;
+	// Access by instance component index
+	TArray<FSkeletonData> SkeletonsPerInstanceComponent;
 
 	struct FNamedExtensionData
 	{
@@ -471,7 +503,7 @@ struct FInstanceUpdateData
 		Scalars.Empty();
 		Vectors.Empty();
 		RealTimeMorphTargets.Empty();
-		Skeletons.Empty();
+		SkeletonsPerInstanceComponent.Empty();
 		ExtendedInputPins.Empty();
 	}
 };
@@ -494,6 +526,7 @@ public:
 
 	/** Return an array of LODs per object component. */
 	const TArray<uint16>& GetRequestedLODs() const;
+	uint16 GetRequestedLODs(FCustomizableObjectComponentIndex) const;
 
 	void SetRequestedLODs(TArray<uint16>& RequestedLODs);
 
@@ -511,6 +544,11 @@ public:
 	/** Weak reference to the instance we are operating on.
 	 *It is weak because we don't want to lock it in case it becomes irrelevant in the game while operations are pending and it needs to be destroyed. */
 	TWeakObjectPtr<UCustomizableObjectInstance> Instance;
+
+	/** Return the object component index associated with a component in this instance. */
+	FCustomizableObjectComponentIndex GetObjectComponentIndex(FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
+
+	FInstanceUpdateData::FRealTimeMorphsComponentData* GetComponentMorphTargets(FCustomizableObjectComponentIndex ObjectComponentIndex);
 
 private:
 	/** Descriptor which the update will be performed on. */
@@ -530,6 +568,8 @@ public:
 	
 	FInstanceUpdateData InstanceUpdateData;
 	TArray<int32> RelevantParametersInProgress;
+
+	const FInstanceUpdateData::FComponent* GetComponentUpdateData(FCustomizableObjectInstanceComponentIndex InstanceComponentIndex);
 
 	TArray<FString> LowPriorityTextures;
 
@@ -560,9 +600,36 @@ public:
 	// TODO: Redundant to store it here because it is implicit in the size of some arrays or in the MutableInstance while it is valid.
 	uint8 NumInstanceComponents = 0;
 
+private:
+
 	// Index with ObjectComponent index
 	// \TODO: Wasteful: it only needs to be as big as NumInstanceComponents
 	TArray<uint8> NumLODsAvailablePerComponent;
+
+public:
+
+	inline void InitNumLODsAvailablePerComponent(int32 Size)
+	{
+		NumLODsAvailablePerComponent.SetNumZeroed(Size);
+	}
+
+	inline uint8 GetLODsAvailable(FCustomizableObjectComponentIndex Index) const
+	{
+		if (NumLODsAvailablePerComponent.IsValidIndex(Index.GetValue()))
+		{
+			return NumLODsAvailablePerComponent[Index.GetValue()];
+		}
+		return 0;
+	}
+
+	inline void SetNumLODsAvailable(FCustomizableObjectComponentIndex Index, uint8 LODCount)
+	{
+		if (NumLODsAvailablePerComponent.IsValidIndex(Index.GetValue()))
+		{
+			NumLODsAvailablePerComponent[Index.GetValue()] = LODCount;
+		}
+	}
+
 
 	uint8 FirstLODAvailable = 0;
 	uint8 FirstResidentLOD = 0;
@@ -573,13 +640,21 @@ public:
 
 	mu::FImageOperator::FImagePixelFormatFunc PixelFormatOverride;
 
+private:
+
 	/** Mutable Meshes required for each component. Outermost index is the object component index, inner index is the LOD. */
 	TArray<TArray<mu::FResourceID>> MeshDescriptors;
+
+public:
+
+	void InitMeshDescriptors(int32 Size);
+	const TArray<TArray<mu::FResourceID>>& GetMeshDescriptors() const;
+	TArray<mu::FResourceID>* GetMeshDescriptors(FCustomizableObjectComponentIndex Index);
 
 	/** Used to know if the updated instances' meshes are different from the previous ones. 
 	  * The index of the array is the instance component's index.
 	  * @return true if the mesh is new or new to this instance (e.g. mesh cached by another instance). */
-	TArray<bool> MeshChanged;
+	TArray<bool> MeshChangedPerInstanceComponent;
 	
 	bool UpdateStarted = false;
 	bool bLevelBegunPlay = false;

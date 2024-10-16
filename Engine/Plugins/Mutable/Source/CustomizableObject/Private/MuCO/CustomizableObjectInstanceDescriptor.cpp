@@ -1200,6 +1200,21 @@ const TArray<uint16>& FCustomizableObjectInstanceDescriptor::GetRequestedLODLeve
 }
 
 
+uint16 FCustomizableObjectInstanceDescriptor::GetRequestedLODs(FCustomizableObjectComponentIndex Index) const
+{
+	uint16 Result = 0;
+	if (RequestedLODLevels.IsValidIndex(Index.GetValue()))
+	{
+		Result = RequestedLODLevels[Index.GetValue()];
+	}
+	else
+	{
+		ensure(false);
+	}
+	return Result;
+}
+
+
 const TArray<FCustomizableObjectBoolParameterValue>& FCustomizableObjectInstanceDescriptor::GetBoolParameters() const
 {
 	return BoolParameters;

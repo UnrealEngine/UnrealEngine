@@ -987,7 +987,7 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		ModelResources.CustomizableObjectPathMap = MoveTemp(GenerationContext.CustomizableObjectPathMap);
 #endif
 
-		ModelResources.ComponentNames = MoveTemp(GenerationContext.ComponentNames);
+		ModelResources.ComponentNamesPerObjectComponent = MoveTemp(GenerationContext.ComponentNames);
 
 		if (ICustomizableObjectVersionBridgeInterface* VersionBridge = Cast<ICustomizableObjectVersionBridgeInterface>(GraphTraversal::GetRootObject(CurrentObject)->VersionBridge))
 		{

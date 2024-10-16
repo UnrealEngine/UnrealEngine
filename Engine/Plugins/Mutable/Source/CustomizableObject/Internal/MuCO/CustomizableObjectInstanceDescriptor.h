@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MuCO/MultilayerProjector.h"
+#include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
 #include "Math/RandomStream.h"
 
@@ -81,6 +82,7 @@ struct CUSTOMIZABLEOBJECT_API FCustomizableObjectInstanceDescriptor
 	void SetRequestedLODLevels(const TArray<uint16>& InRequestedLODLevels);
 
 	const TArray<uint16>& GetRequestedLODLevels() const;
+	uint16 GetRequestedLODs(FCustomizableObjectComponentIndex) const;
 
 	// ------------------------------------------------------------
 	// Parameters

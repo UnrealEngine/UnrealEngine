@@ -104,12 +104,17 @@ void FLogBenchmarkUtil::GetInstancesStats(int32& OutNumInstances, int32& OutNumB
 		{
 			++OutNumBuiltInstances;
 		}
-		
-		for (int32 ComponentIndex = 0; ComponentIndex < Instance->GetNumComponents(); ++ComponentIndex)
+
+		UCustomizableObject* CO = Instance->GetCustomizableObject();
+		if (CO)
 		{
-			if (Instance->GetSkeletalMesh(ComponentIndex))
+			TSet<FName> InstanceComponents = Instance->GetComponents();
+			for (FName ComponentName: InstanceComponents)
 			{
-				++OutNumAllocatedSkeletalMeshes;
+				if (Instance->GetComponentMeshSkeletalMesh(ComponentName))
+				{
+					++OutNumAllocatedSkeletalMeshes;
+				}
 			}
 		}
 	}
@@ -268,8 +273,8 @@ void FLogBenchmarkUtil::UpdateStats()
 			GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Magenta, TEXT("Meshes: "));
 
 			GEngine->AddOnScreenDebugMessage(MsgIndex++, .0f, FColor::Cyan,
-				TEXT("Player Pawn Mutable Mesh/Animation info for component ") + FString::Printf(TEXT("%d"),
-					CustomizableObjectInstanceUsage->GetComponentIndex()));
+				FString::Printf(TEXT("Player Pawn Mutable Mesh/Animation info for component %s"),
+					*CustomizableObjectInstanceUsage->GetComponentName().ToString()));
 		}
 	}
 
@@ -316,7 +321,7 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 	uint32 TriangleCount = 0;	
 	for (int32 ComponentIndex = 0; ComponentIndex < Object->GetComponentCount(); ComponentIndex++)
 	{
-		const FName ComponentName = Object->GetComponentName(ComponentIndex);
+		const FName ComponentName = Object->GetComponentName(FCustomizableObjectComponentIndex(ComponentIndex));
 		
 		// Process the generated components (not null)
 		if (const USkeletalMesh* InstanceSkeletalMesh = Instance->GetComponentMeshSkeletalMesh(ComponentName))

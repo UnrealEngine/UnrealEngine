@@ -7,6 +7,7 @@
 
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
+#include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectMeshUpdate.h"
 
 FName GenerateUniqueNameFromCOInstance(const UCustomizableObjectInstance& Instance)
@@ -20,7 +21,7 @@ FName GenerateUniqueNameFromCOInstance(const UCustomizableObjectInstance& Instan
 
 
 UCustomizableObjectSkeletalMesh* UCustomizableObjectSkeletalMesh::CreateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& OperationData, 
-	const UCustomizableObjectInstance& Instance, UCustomizableObject& CustomizableObject, const int32 InstanceComponentIndex)
+	const UCustomizableObjectInstance& Instance, UCustomizableObject& CustomizableObject, const int32 FirstLOD, const int32 LODCount)
 {
 	FName SkeletalMeshName = GenerateUniqueNameFromCOInstance(Instance);
 	UCustomizableObjectSkeletalMesh* OutSkeletalMesh = NewObject<UCustomizableObjectSkeletalMesh>(GetTransientPackage(), SkeletalMeshName, RF_Transient);
@@ -28,7 +29,6 @@ UCustomizableObjectSkeletalMesh* UCustomizableObjectSkeletalMesh::CreateSkeletal
 	// Debug info
 	OutSkeletalMesh->CustomizableObjectPathName = GetNameSafe(&CustomizableObject);
 	OutSkeletalMesh->InstancePathName = Instance.GetName();
-
 
 	// Init properties
 	OutSkeletalMesh->Model = CustomizableObject.GetPrivate()->GetModel();
@@ -38,11 +38,9 @@ UCustomizableObjectSkeletalMesh* UCustomizableObjectSkeletalMesh::CreateSkeletal
 	
 	OutSkeletalMesh->MeshIDs.Init(MAX_uint64, MAX_MESH_LOD_COUNT);
 	
-	const FInstanceUpdateData::FComponent& Component = OperationData->InstanceUpdateData.Components[InstanceComponentIndex];
-
-	for (int32 LODIndex = OperationData->FirstLODAvailable; LODIndex < Component.LODCount; ++LODIndex)
+	for (int32 LODIndex = OperationData->FirstLODAvailable; LODIndex < LODCount; ++LODIndex)
 	{
-		const FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[Component.FirstLOD + LODIndex];
+		const FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[FirstLOD + LODIndex];
 		OutSkeletalMesh->MeshIDs[LODIndex] = LOD.MeshID;
 	}
 
