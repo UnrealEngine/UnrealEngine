@@ -566,7 +566,7 @@ namespace mu
 	UE::Tasks::TTask<Ptr<const Mesh>> System::GetMesh(Instance::ID instanceID, FResourceID MeshId)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
-		MUTABLE_CPUPROFILER_SCOPE(SystemGetImage);
+		MUTABLE_CPUPROFILER_SCOPE(SystemGetMesh);
 
 		Ptr<const Mesh> ResultMesh;
 
