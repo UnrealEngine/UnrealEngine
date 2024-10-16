@@ -314,7 +314,7 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		{
 			case MIR::VK_Dimensional: LowerDimensional(static_cast<MIR::FDimensional*>(Instr)); break;
 			case MIR::VK_SetMaterialOutput: LowerSetMaterialOutput(static_cast<MIR::FSetMaterialOutput*>(Instr)); break;
-			case MIR::VK_BinaryOperator: LowerBinaryOperator(static_cast<MIR::FBinaryOperator*>(Instr)); break;
+			case MIR::VK_Operator: LowerOperator(static_cast<MIR::FOperator*>(Instr)); break;
 			case MIR::VK_Branch: LowerBranch(static_cast<MIR::FBranch*>(Instr)); break;
 			case MIR::VK_Subscript: LowerSubscript(static_cast<MIR::FSubscript*>(Instr)); break;
 			case MIR::VK_TextureSample: LowerTextureSample(static_cast<MIR::FTextureSample*>(Instr)); break;
@@ -386,25 +386,52 @@ struct FTranslator : FMaterialIRToHLSLTranslation
 		Printer << TEXT("PixelMaterialInputs.") << PropertyName << TEXT(" = ") << LowerValue(Output->Arg);
 	}
 
-	void LowerBinaryOperator(const MIR::FBinaryOperator* BinaryOperator)
+	void LowerOperator(const MIR::FOperator* Operator)
 	{
-		LowerValue(BinaryOperator->LhsArg);
-
-		const TCHAR* OpString;
-		switch (BinaryOperator->Operator)
+		if (MIR::OperatorIsComparison(Operator->Op) || MIR::OperatorIsBinaryAlgebraic(Operator->Op))
 		{
-			case MIR::BO_Add: OpString = TEXT(" + "); break;
-			case MIR::BO_Subtract: OpString = TEXT(" - "); break;
-			case MIR::BO_Multiply: OpString = TEXT(" * "); break;
-			case MIR::BO_Divide: OpString = TEXT(" / "); break;
-			case MIR::BO_GreaterThan: OpString = TEXT(" > "); break;
-			case MIR::BO_LowerThan: OpString = TEXT(" < "); break;
-			case MIR::BO_Equals: OpString = TEXT(" == "); break;
-			default: UE_MIR_UNREACHABLE();
-		}
-		Printer << OpString;
+			LowerValue(Operator->AArg);
 
-		LowerValue(BinaryOperator->RhsArg);
+			const TCHAR* OpString;
+			switch (Operator->Op)
+			{
+				case MIR::BO_GreaterThan: OpString = TEXT(">"); break;
+				case MIR::BO_GreaterThanOrEquals: OpString = TEXT(">="); break;
+				case MIR::BO_LowerThan: OpString = TEXT("<"); break;
+				case MIR::BO_LowerThanOrEquals: OpString = TEXT("<="); break;
+				case MIR::BO_Equals: OpString = TEXT("=="); break;
+				case MIR::BO_NotEquals: OpString = TEXT("!="); break;
+				
+				case MIR::BO_Add: OpString = TEXT(" + "); break;
+				case MIR::BO_Subtract: OpString = TEXT(" - "); break;
+				case MIR::BO_Multiply: OpString = TEXT(" * "); break;
+				case MIR::BO_Divide: OpString = TEXT(" / "); break;
+
+				default: UE_MIR_UNREACHABLE();
+			}
+			Printer << OpString;
+
+			LowerValue(Operator->BArg);
+		}
+		else
+		{
+			const TCHAR* OpString;
+			switch (Operator->Op)
+			{
+				case MIR::BO_Min: OpString = TEXT("min"); break;
+				case MIR::BO_Max: OpString = TEXT("max"); break;
+				case MIR::TO_Lerp: OpString = TEXT("lerp"); break;
+				case MIR::TO_Smoothstep: OpString = TEXT("smoothstep"); break;
+				default: UE_MIR_UNREACHABLE();
+			}
+
+			Printer << OpString << "(" << LowerValue(Operator->AArg) << ", " << LowerValue(Operator->BArg);
+			if (Operator->CArg)
+			{
+				Printer << ", " << LowerValue(Operator->CArg);
+			}
+			Printer << ")";
+		}
 	}
 
 	void LowerBranch(const MIR::FBranch* Branch)

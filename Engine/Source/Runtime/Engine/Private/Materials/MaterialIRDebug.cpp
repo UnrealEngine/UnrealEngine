@@ -64,9 +64,9 @@ static void DumpValueInfo(const MIR::FValue* Value, FString& Out)
 			Out.Appendf(TEXT("Index: %d"), Subscript->Index);
 		}
 	}
-	else if (auto BinaryOperator = Value->As<MIR::FBinaryOperator>())
+	else if (auto Operator = Value->As<MIR::FOperator>())
 	{
-		Out.Append(MIR::BinaryOperatorToString(BinaryOperator->Operator));
+		Out.Append(MIR::OperatorToString(Operator->Op));
 	}
 }				
 
@@ -89,9 +89,9 @@ static void DumpUseInfo(const MIR::FValue* Value, const MIR::FValue* Use, int Us
 		static const TCHAR* Uses[] = { TEXT("condition"), TEXT("true"), TEXT("false") };
 		Out.Append(Uses[UseIndex]);
 	}
-	else if (auto BinaryOperator = Value->As<MIR::FBinaryOperator>())
+	else if (auto Operator = Value->As<MIR::FOperator>())
 	{
-		static const TCHAR* Uses[] = { TEXT("lhs"), TEXT("rhs") };
+		static const TCHAR* Uses[] = { TEXT("a"), TEXT("b"), TEXT("c") };
 		Out.Append(Uses[UseIndex]);
 	}
 }

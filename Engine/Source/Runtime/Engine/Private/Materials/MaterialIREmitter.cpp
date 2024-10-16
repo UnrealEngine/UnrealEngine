@@ -652,86 +652,50 @@ FSetMaterialOutput* FEmitter::EmitSetMaterialOutput(EMaterialProperty InProperty
 }
 
 template <typename T>
-static T FoldScalarArithmeticOperator(EBinaryOperator Operator, T Lhs, T Rhs)
+static bool FoldComparisonOperatorScalar(EOperator Operator, T A, T B)
 {
 	switch (Operator)
 	{
-		case BO_Add: return Lhs + Rhs;
-		case BO_Subtract: return Lhs - Rhs;
-		case BO_Multiply: return Lhs * Rhs;
-		case BO_Divide: return Lhs / Rhs;
+		case BO_GreaterThan: return A > B;
+		case BO_GreaterThanOrEquals: return A >= B;
+		case BO_LowerThan: return A < B;
+		case BO_LowerThanOrEquals: return A <= B;
+		case BO_Equals: return A == B;
+		case BO_NotEquals: return A != B;
 		default: UE_MIR_UNREACHABLE();
 	}
 }
 
 template <typename T>
-static bool FoldComparisonOperatorScalar(EBinaryOperator Operator, T Lhs, T Rhs)
+static T FoldScalarArithmeticOperator(EOperator Operator, T A, T B, T C)
 {
 	switch (Operator)
 	{
-		case BO_GreaterThan: return Lhs > Rhs;
-		case BO_GreaterThanOrEquals: return Lhs >= Rhs;
-		case BO_LowerThan: return Lhs < Rhs;
-		case BO_LowerThanOrEquals: return Lhs <= Rhs;
-		case BO_Equals: return Lhs == Rhs;
-		case BO_NotEquals: return Lhs != Rhs;
+		case BO_Add: return A + B;
+		case BO_Subtract: return A - B;
+		case BO_Multiply: return A * B;
+		case BO_Divide: return A / B;
+		case BO_Min: return FMath::Min<T>(A, B);
+		case BO_Max: return FMath::Max<T>(A, B);
+		case TO_Lerp: return FMath::Lerp<T>(A, B, C);
+		case TO_Smoothstep: return FMath::SmoothStep<T>(A, B, C);
 		default: UE_MIR_UNREACHABLE();
 	}
 }
 
-static FValue* TryFoldBinaryOperatorScalar(FEmitter* Emitter, EBinaryOperator Operator, FValue* Lhs, FValue* Rhs)
+static FValue* TryFoldOperatorScalar(FEmitter* Emitter, EOperator Op, FValue* A, FValue* B, FValue* C)
 {
-	FPrimitiveTypePtr PrimitiveType = Lhs->Type->AsPrimitive();
+	FPrimitiveTypePtr PrimitiveType = A->Type->AsPrimitive();
 
 	// Check whether we can fold the operation based on identies (e.g. "x + 0 = x ∀ x ∈ R").
 	// These simplifications don't requre that both lhs and rhs are constant.
-	switch (Operator)
+	switch (Op)
 	{
-		case BO_Add:
-			if (Lhs->IsNearlyZero())
-			{
-				return Rhs;
-			}
-			else if (Rhs->IsNearlyZero())
-			{
-				return Lhs;
-			}
-			break;
-
-		case BO_Subtract:
-			if (Rhs->IsNearlyZero())
-			{
-				return Lhs;
-			}
-			else if (Lhs->IsNearlyZero())
-			{
-				// return Emitter->EmitUnaryOperator(UO_Minus, Rhs);
-				UE_MIR_TODO();
-			}
-			break;
-
-		case BO_Multiply:
-			if (Lhs->IsNearlyZero() || Rhs->IsNearlyOne())
-			{
-				return Lhs;
-			}
-			else if (Lhs->IsNearlyOne() || Rhs->IsNearlyZero())
-			{
-				return Rhs;
-			}
-			break;
-
-		case BO_Divide:
-			if (Lhs->IsNearlyZero() || Rhs->IsNearlyOne())
-			{
-				return Lhs;
-			}
-			break;
-
+		/* Comparisons */
 		case BO_GreaterThan:
 		case BO_LowerThan:
 		case BO_NotEquals:
-			if (Lhs->Equals(Rhs))
+			if (A->Equals(B))
 			{
 				return Emitter->EmitConstantFalse();
 			}
@@ -740,34 +704,107 @@ static FValue* TryFoldBinaryOperatorScalar(FEmitter* Emitter, EBinaryOperator Op
 		case BO_GreaterThanOrEquals:
 		case BO_LowerThanOrEquals:
 		case BO_Equals:
-			if (Lhs->Equals(Rhs))
+			if (A->Equals(B))
 			{
 				return Emitter->EmitConstantTrue();
 			}
 			break;
+
+		/* Arithmetic */
+		case BO_Add:
+			if (A->IsNearlyZero())
+			{
+				return B;
+			}
+			else if (B->IsNearlyZero())
+			{
+				return A;
+			}
+			break;
+
+		case BO_Subtract:
+			if (B->IsNearlyZero())
+			{
+				return A;
+			}
+			else if (A->IsNearlyZero())
+			{
+				// return Emitter->EmitUnaryOperator(UO_Minus, Rhs);
+				UE_MIR_TODO();
+			}
+			break;
+
+		case BO_Multiply:
+			if (A->IsNearlyZero() || B->IsNearlyOne())
+			{
+				return A;
+			}
+			else if (A->IsNearlyOne() || B->IsNearlyZero())
+			{
+				return B;
+			}
+			break;
+
+		case BO_Divide:
+			if (A->IsNearlyZero() || B->IsNearlyOne())
+			{
+				return A;
+			}
+			break;
+
+		case TO_Lerp:
+			break; // todo
+
+		case BO_Min:
+		case BO_Max:
+		case TO_Smoothstep:
+			break; // no simplifications for these operations
+
+		default:
+			UE_MIR_UNREACHABLE();
 	}
 
 	// Verify that both lhs and rhs are constants, otherwise we cannot fold the operation.
-	const FConstant* LhsConstant = Lhs->As<FConstant>();
-	const FConstant* RhsConstant = Rhs->As<FConstant>();
-	if (!LhsConstant || !RhsConstant)
+	const FConstant* AConstant = A->As<FConstant>();
+	const FConstant* BConstant = B->As<FConstant>();
+	const FConstant* CConstant = C->As<FConstant>();
+	if (!AConstant || !BConstant || (OperatorIsTernary(Op) && !CConstant))
 	{
-		return MIR::FPoison::Get();
+		return nullptr;
 	}
 
-	if (IsArithmeticOperator(Operator))
+	if (OperatorIsComparison(Op))
 	{
+		bool Result;
+		switch (PrimitiveType->ScalarKind)
+		{
+		case SK_Int:
+			Result = FoldComparisonOperatorScalar<TInteger>(Op, AConstant->Integer, BConstant->Integer);
+			break;
+
+		case SK_Float:
+			Result = FoldComparisonOperatorScalar<TFloat>(Op, AConstant->Float, BConstant->Float);
+			break;
+
+		default:
+			UE_MIR_UNREACHABLE();
+		}
+		return Emitter->EmitConstantBoolScalar(Result);
+	}
+	else
+	{
+		check(OperatorIsArithmetic(Op));
 		switch (PrimitiveType->ScalarKind)
 		{
 			case SK_Int:
 			{
-				int Result = FoldScalarArithmeticOperator<TInteger>(Operator, LhsConstant->Integer, RhsConstant->Integer);
+				int Result = FoldScalarArithmeticOperator<TInteger>(Op, AConstant->Integer, BConstant->Integer, CConstant ? CConstant->Integer : 0);
 				return Emitter->EmitConstantIntScalar(Result);
 			}
 
 			case SK_Float:
 			{
-				TFloat Result = FoldScalarArithmeticOperator<TFloat>(Operator, LhsConstant->Float, RhsConstant->Float);
+				TFloat Result = FoldScalarArithmeticOperator<TFloat>(Op, AConstant->Float, BConstant->Float, CConstant ? CConstant->Float : 0);
 				return Emitter->EmitConstantFloatScalar(Result);
 			}
 
@@ -775,50 +812,31 @@ static FValue* TryFoldBinaryOperatorScalar(FEmitter* Emitter, EBinaryOperator Op
 				UE_MIR_UNREACHABLE();
 		}
 	}
-	else if (IsComparisonOperator(Operator))
-	{
-		bool Result;
-		switch (PrimitiveType->ScalarKind)
-		{
-			case SK_Int:
-				Result = FoldComparisonOperatorScalar<TInteger>(Operator, LhsConstant->Integer, RhsConstant->Integer);
-				break;
-
-			case SK_Float:
-				Result = FoldComparisonOperatorScalar<TFloat>(Operator, LhsConstant->Float, RhsConstant->Float);
-				break;
-
-			default:
-				UE_MIR_UNREACHABLE();
-		}
-		return Emitter->EmitConstantBoolScalar(Result);
-	}
-	else
-	{
-		UE_MIR_UNREACHABLE();
-	}
 }
 
-FValue* FEmitter::EmitBinaryOperator(EBinaryOperator Operator, FValue* Lhs, FValue* Rhs)
+FValue* FEmitter::EmitOperator(EOperator Op, FValue* A, FValue* B, FValue* C)
 {
+	// Verify that C argument has been provided if operator is ternary.
+	check(!MIR::OperatorIsTernary(Op) || C);
+
 	// Argument value types must always match.
-	if (Lhs->Type != Rhs->Type)
+	if (A->Type != B->Type || (C && (A->Type != C->Type || B->Type != C->Type)))
 	{
-		Errorf(TEXT("operands of binary operator `%s` do not have the same type."), BinaryOperatorToString(Operator));
+		Errorf(TEXT("Operands of operator `%s` do not have the same type."), OperatorToString(Op));
 		return MIR::FPoison::Get();
 	}
 
 	// Get the operands primitive type.
-	FPrimitiveTypePtr PrimitiveType = Lhs->Type->AsPrimitive();
+	FPrimitiveTypePtr PrimitiveType = A->Type->AsPrimitive();
 	if (!PrimitiveType)
 	{
-		Errorf(TEXT("invalid binary operator on non primitive types."));
+		Errorf(TEXT("Invalid operator on non primitive types."));
 		return MIR::FPoison::Get();
 	}
 
 	// Determine the result type. If the operator is arithmetic, the result type will be the same
-	// as the operands type. Otherwise it will have the same number of components but bool.
-	FPrimitiveTypePtr ResultType = IsArithmeticOperator(Operator)
+	// as the arguments type. Otherwise it will have the same number of components but bool.
+	FPrimitiveTypePtr ResultType = OperatorIsArithmetic(Op)
 		? PrimitiveType
 		: FPrimitiveType::Get(SK_Bool, PrimitiveType->NumRows, PrimitiveType->NumColumns);
 
@@ -827,8 +845,9 @@ FValue* FEmitter::EmitBinaryOperator(EBinaryOperator Operator, FValue* Lhs, FVal
 	// an individual operator instruction for each component, simply emit a single binary operator
 	// instruction applied between lhs and rhs as a whole. (v1 + v2 rather than float2(v1.x + v2.x, v1.y + v2.y)
 	bool bSomeResultComponentWasFolded = false;
-	bool bResultIsIdenticalToLhs = true;
-	bool bResultIsIdenticalToRhs = true;
+	bool bResultIsIdenticalToA = true;
+	bool bResultIsIdenticalToB = true;
+	bool bResultIsIdenticalToC = true;
 
 	// Allocate the temporary array to store the folded component results
 	FMemMark Mark(FMemStack::Get());
@@ -837,36 +856,42 @@ FValue* FEmitter::EmitBinaryOperator(EBinaryOperator Operator, FValue* Lhs, FVal
 	for (int i = 0; i < ResultType->GetNumComponents(); ++i)
 	{
 		// Extract the arguments individual components
-		FValue* LhsComponent = EmitSubscript(Lhs, i);
-		FValue* RhsComponent = EmitSubscript(Rhs, i);
+		FValue* AComponent = EmitSubscript(A, i);
+		FValue* BComponent = EmitSubscript(B, i);
+		FValue* CComponent = C ? EmitSubscript(C, i) : nullptr;
 
 		// Try folding the operation, it may return null
-		FValue* ResultComponent = TryFoldBinaryOperatorScalar(this, Operator, LhsComponent, RhsComponent);
+		FValue* ResultComponent = TryFoldOperatorScalar(this, Op, AComponent, BComponent, CComponent);
 
 		// Update the flags
 		bSomeResultComponentWasFolded |= (bool)ResultComponent;
-		bResultIsIdenticalToLhs &= ResultComponent && ResultComponent->Equals(LhsComponent);
-		bResultIsIdenticalToRhs &= ResultComponent && ResultComponent->Equals(RhsComponent);
+		bResultIsIdenticalToA &= ResultComponent && ResultComponent->Equals(AComponent);
+		bResultIsIdenticalToB &= ResultComponent && ResultComponent->Equals(BComponent);
+		bResultIsIdenticalToC &= CComponent && ResultComponent && ResultComponent->Equals(CComponent);
 
 		// Cache the results
 		TempResultComponents[i] = ResultComponent;
 	}
 
 	// If result is identical to either lhs or rhs, simply return it
-	if (bResultIsIdenticalToLhs)
+	if (bResultIsIdenticalToA)
 	{
-		return Lhs;
+		return A;
 	}
-	else if (bResultIsIdenticalToRhs)
+	else if (bResultIsIdenticalToB)
 	{
-		return Rhs;
+		return B;
+	}
+	else if (bResultIsIdenticalToC)
+	{
+		return C;
 	}
 
 	// If some component was folded (it is either constant or the operation was a NOP), it is worth
-	// build the binary operation as a separate operation for each component, that is like
-	//    float2(lhs.x + rhs.x, lhs.y + rhs.y)
+	// build the operation as a separate operation for each component, that is like
+	//    float2(a.x + b.x, a.y + b.y)
 	// rather than
-	//    lhs + rhs
+	//    a + b
 	// so that we retain as much compile-time information as possible.
 	if (bSomeResultComponentWasFolded)
 	{
@@ -879,7 +904,12 @@ FValue* FEmitter::EmitBinaryOperator(EBinaryOperator Operator, FValue* Lhs, FVal
 
 		// Make the new dimensional value
 		FDimensional* Result = NewDimensionalValue(this, ResultType);
+
+		// Fetch the components array from the result dimensional
 		TArrayView<FValue*> ResultComponents = Result->GetComponents();
+
+		// Also cache the type of a single component
+		FPrimitiveTypePtr ComponentType = ResultType->ToScalar();
 
 		// Create the operator instruction for each component pair
 		for (int i = 0; i < ResultType->GetNumComponents(); ++i)
@@ -890,9 +920,12 @@ FValue* FEmitter::EmitBinaryOperator(EBinaryOperator Operator, FValue* Lhs, FVal
 			// Otherwise emit the binary operation between the two components (this will create a new instruction)
 			if (!ResultComponents[i])
 			{
-				FValue* LhsComponent = EmitSubscript(Lhs, i);
-				FValue* RhsComponent = EmitSubscript(Rhs, i);
-				ResultComponents[i] = EmitBinaryOperator(Operator, LhsComponent, RhsComponent);
+				FOperator Proto = MakePrototype<FOperator>(ComponentType);
+				Proto.Op = Op;
+				Proto.AArg = EmitSubscript(A, i);
+				Proto.BArg = EmitSubscript(B, i);
+				Proto.CArg = C ? EmitSubscript(C, i) : nullptr;
+				ResultComponents[i] = EmitPrototype(this, Proto);
 			}
 		}
 
@@ -900,11 +933,11 @@ FValue* FEmitter::EmitBinaryOperator(EBinaryOperator Operator, FValue* Lhs, FVal
 	}
 
 	// Finally, simply emit the binary operator instruction between lhs and rhs (i.e. "lhs + rhs")
-	FBinaryOperator Proto = MakePrototype<FBinaryOperator>(ResultType);
-	Proto.Operator = Operator;
-	Proto.LhsArg= Lhs;
-	Proto.RhsArg = Rhs;
-
+	FOperator Proto = MakePrototype<FOperator>(ResultType);
+	Proto.Op = Op;
+	Proto.AArg = A;
+	Proto.BArg = B;
+	Proto.CArg = C;
 	return EmitPrototype(this, Proto);
 }
 

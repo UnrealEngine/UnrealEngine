@@ -18,7 +18,7 @@ const TCHAR* ValueKindToString(EValueKind Kind)
 		case VK_TextureObject: return TEXT("TextureObject");
 		case VK_Dimensional: return TEXT("Dimensional");
 		case VK_SetMaterialOutput: return TEXT("SetMaterialOutput");
-		case VK_BinaryOperator: return TEXT("BinaryOperator");
+		case VK_Operator: return TEXT("Operator");
 		case VK_Branch: return TEXT("Branch");
 		case VK_Subscript: return TEXT("Subscript");
 		case VK_Cast: return TEXT("Cast");
@@ -35,7 +35,7 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_ExternalInput: return sizeof(FExternalInput);
 		case VK_TextureObject: return sizeof(FTextureObject);
 		case VK_SetMaterialOutput: return sizeof(FSetMaterialOutput);
-		case VK_BinaryOperator: return sizeof(FBinaryOperator);
+		case VK_Operator: return sizeof(FOperator);
 		case VK_Dimensional: return sizeof(FDimensional) + sizeof(FValue*) * static_cast<const FDimensional*>(this)->GetComponents().Num();
 		case VK_Branch: return sizeof(FBranch);
 		case VK_Subscript: return sizeof(FSubscript);
@@ -116,10 +116,10 @@ TArrayView<FValue*> FValue::GetUses()
 			return { &This->Arg, 1 };
 		}
 
-		case VK_BinaryOperator:
+		case VK_Operator:
 		{
-			auto This = static_cast<FBinaryOperator*>(this);
-			return { &This->LhsArg, 2 };
+			auto This = static_cast<FOperator*>(this);
+			return { &This->AArg, 3 };
 		}
 
 		case VK_Branch:
@@ -374,32 +374,54 @@ FBlock* FInstruction::GetDesiredBlockForUse(int32 UseIndex)
 	return Block;
 }
 
-bool IsArithmeticOperator(EBinaryOperator Op)
-{
-	return Op >= BO_Add && Op <= BO_Divide;
-}
-
-bool IsComparisonOperator(EBinaryOperator Op)
+bool OperatorIsComparison(EOperator Op)
 {
 	return Op >= BO_GreaterThan && Op <= BO_NotEquals;
 }
 
-const TCHAR* BinaryOperatorToString(EBinaryOperator Op)
+bool OperatorIsArithmetic(EOperator Op)
+{
+	return Op >= BO_Add;
+}
+
+bool OperatorIsTernary(EOperator Op)
+{
+	return Op >= TO_Lerp;
+}
+
+bool OperatorIsBinaryAlgebraic(EOperator Op)
+{
+	return Op >= BO_Add && Op <= BO_Divide;
+}
+
+const TCHAR* OperatorToString(EOperator Op)
 {
 	switch (Op)
 	{
-		case BO_Add: return TEXT("Add");
-		case BO_Subtract: return TEXT("Subtract");
-		case BO_Multiply: return TEXT("Multiply");
-		case BO_Divide: return TEXT("Divide");
+		case O_Invalid: return TEXT("Invalid");
+
+		/* Binary Comparisons */
 		case BO_GreaterThan: return TEXT("GreaterThan");
 		case BO_GreaterThanOrEquals: return TEXT("GreaterThanOrEquals");
 		case BO_LowerThan: return TEXT("LowerThan");
 		case BO_LowerThanOrEquals: return TEXT("LowerThanOrEquals");
 		case BO_Equals: return TEXT("Equals");
 		case BO_NotEquals: return TEXT("NotEquals");
+	
+		/* Binary Arithmetic */
+		case BO_Add: return TEXT("Add");
+		case BO_Subtract: return TEXT("Subtract");
+		case BO_Multiply: return TEXT("Multiply");
+		case BO_Divide: return TEXT("Divide");
+		case BO_Min: return TEXT("Min");
+		case BO_Max: return TEXT("Max");
+		
+		/* Ternary Arithmetic */
+		case TO_Lerp: return TEXT("Lerp");
+		case TO_Smoothstep: return TEXT("Smoothstep");
+
 		default: UE_MIR_UNREACHABLE();
-	};
+	}
 }
 
 } // namespace UE::MIR

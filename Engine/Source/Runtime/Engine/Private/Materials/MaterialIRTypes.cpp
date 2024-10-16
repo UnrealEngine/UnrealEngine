@@ -299,7 +299,7 @@ FPrimitiveTypePtr FPrimitiveType::Get(EScalarKind InScalarKind, int NumRows, int
 		{ { TK_Primitive }, { TEXT("int4x2") }, 	SK_Int, 4, 2 },
 		{ { TK_Primitive }, { TEXT("int4x3") }, 	SK_Int, 4, 3 },
 		{ { TK_Primitive }, { TEXT("int4x4") }, 	SK_Int, 4, 4 },
-		{ { TK_Primitive }, { TEXT("float") }, 	SK_Float, 1, 1 },
+		{ { TK_Primitive }, { TEXT("float") }, 		SK_Float, 1, 1 },
 		{ { TK_Primitive }, Invalid, 				SK_Float, 1, 2 },
 		{ { TK_Primitive }, Invalid, 				SK_Float, 1, 3 },
 		{ { TK_Primitive }, Invalid, 				SK_Float, 1, 4 },

@@ -390,10 +390,7 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Emitter)
 	MIR::FValue* AValue = Emitter.InputPrimitive(&A);
 	MIR::FValue* BValue = Emitter.TryInput(&B) ? Emitter.InputPrimitive(&B) : nullptr;
 
-	if (Emitter.IsInvalid())
-	{
-		return;
-	}
+	UE_MIR_CHECKPOINT();
 
 	MIR::FPrimitiveTypePtr AType = AValue->Type->AsPrimitive();
 	if (AType->IsMatrix())
@@ -463,7 +460,7 @@ void UMaterialExpressionAppendVector::Build(MIR::FEmitter& Emitter)
 
 static void BuildBinaryArithmeticOperator(
 	MIR::FEmitter& Emitter,
-	MIR::EBinaryOperator Op,
+	MIR::EOperator Op,
 	FExpressionInput* LhsInput,
 	float LhsConst,
 	FExpressionInput* RhsInput,
@@ -487,7 +484,7 @@ static void BuildBinaryArithmeticOperator(
 	UE_MIR_CHECKPOINT();
 
 	// Finally emit the binary operator.
-	MIR::FValue* Value = Emitter.EmitBinaryOperator(Op, LhsValue, RhsValue);
+	MIR::FValue* Value = Emitter.EmitOperator(Op, LhsValue, RhsValue);
 
 	// And flow it out of the expression's only output.
 	Emitter.Output(0, Value);
@@ -591,8 +588,8 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Emitter)
 	UE_MIR_CHECKPOINT();
 
 	// Emit the comparison expressions.
-	MIR::FValue* ALessThanBConditionValue = Emitter.EmitBinaryOperator(MIR::BO_LowerThan, AValue, BValue);
-	MIR::FValue* AEqualsBConditionValue = Emitter.EmitBinaryOperator(MIR::BO_Equals, AValue, BValue);
+	MIR::FValue* ALessThanBConditionValue = Emitter.EmitOperator(MIR::BO_LowerThan, AValue, BValue);
+	MIR::FValue* AEqualsBConditionValue = Emitter.EmitOperator(MIR::BO_Equals, AValue, BValue);
 
 	// And finally emit the full conditional expression.
 	MIR::FValue* OutputValue = Emitter.EmitBranch(AEqualsBConditionValue, AEqualsBValue, AGreaterThanBValue);
@@ -684,7 +681,7 @@ void UMaterialExpressionTextureCoordinate::Build(UE::MIR::FEmitter& Emitter)
 	MIR::FValue* OutputValue = Emitter.EmitExternalInput(MIR::TexCoordIndexToExternalInput(CoordinateIndex));
 	
 	// Multiply the UV input by the UV tiling constants
-	OutputValue = Emitter.EmitBinaryOperator(MIR::BO_Multiply, OutputValue, Emitter.EmitConstantFloat2({ UTiling, VTiling }));
+	OutputValue = Emitter.EmitOperator(MIR::BO_Multiply, OutputValue, Emitter.EmitConstantFloat2({ UTiling, VTiling }));
 	
 	Emitter.Output(GetOutput(0), OutputValue);
 }
@@ -695,5 +692,44 @@ void UMaterialExpressionReroute::Build(UE::MIR::FEmitter& Emitter)
 	Emitter.Output(0, Value);
 }
 
+void BuildTernaryArithmeticOperator(
+	MIR::FEmitter& Emitter,
+	MIR::EOperator Op,
+	FExpressionInput* A,
+	float ConstA,
+	FExpressionInput* B,
+	float ConstB,
+	FExpressionInput* C,
+	float ConstC)
+{
+	Emitter.DefaultInputToFloatScalar(A, ConstA);
+	Emitter.DefaultInputToFloatScalar(B, ConstB);
+	Emitter.DefaultInputToFloatScalar(C, ConstC);
+
+	UE_MIR_CHECKPOINT();
+
+	MIR::FValue* ValueA = Emitter.InputPrimitive(A);
+	MIR::FValue* ValueB = Emitter.Input(B);
+	MIR::FValue* ValueC = Emitter.Input(C);
+
+	UE_MIR_CHECKPOINT();
+
+	ValueB = Emitter.EmitConstruct(ValueA->Type, ValueB);
+	ValueC = Emitter.EmitConstruct(ValueA->Type, ValueC);
+
+	UE_MIR_CHECKPOINT();
+
+	Emitter.Output(0, Emitter.EmitOperator(Op, ValueA, ValueB, ValueC));
+}
+
+void UMaterialExpressionLinearInterpolate::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildTernaryArithmeticOperator(Emitter, MIR::TO_Lerp, &A, ConstA, &B, ConstB, &Alpha, ConstAlpha);
+}
+
+void UMaterialExpressionSmoothStep::Build(UE::MIR::FEmitter& Emitter)
+{
+	BuildTernaryArithmeticOperator(Emitter, MIR::TO_Smoothstep, &Min, ConstMin, &Max, ConstMax, &Value, ConstValue);
+}
 
 #endif // WITH_EDITOR

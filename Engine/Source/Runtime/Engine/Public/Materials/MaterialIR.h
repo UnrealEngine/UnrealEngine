@@ -23,7 +23,7 @@ enum EValueKind
 
 	VK_Dimensional,
 	VK_SetMaterialOutput,
-	VK_BinaryOperator,
+	VK_Operator,
 	VK_Branch,
 	VK_Subscript,
 	VK_Cast,
@@ -285,40 +285,54 @@ struct FSetMaterialOutput : TInstruction<VK_SetMaterialOutput>
 	FValue* Arg;
 };
 
-enum EBinaryOperator
+//
+enum EOperator
 {
-	BO_Invalid,
-
-	/* Arithmetic */
-	BO_Add,
-	BO_Subtract,
-	BO_Multiply,
-	BO_Divide,
-
-	/* Comparison */
+	O_Invalid,
+	
+	/* Binary Comparison Operators */
 	BO_GreaterThan,
 	BO_GreaterThanOrEquals,
 	BO_LowerThan,
 	BO_LowerThanOrEquals,
 	BO_Equals,
 	BO_NotEquals,
+
+	/* Binary Arithmetic Operators */
+	BO_Add,
+	BO_Subtract,
+	BO_Multiply,
+	BO_Divide,
+	BO_Min,
+	BO_Max,
+
+	/* Ternary Arithmetic Operators */
+	TO_Lerp,
+	TO_Smoothstep,
 };
 
 //
-bool IsArithmeticOperator(EBinaryOperator Op);
+bool OperatorIsComparison(EOperator Op);
 
 //
-bool IsComparisonOperator(EBinaryOperator Op);
+bool OperatorIsArithmetic(EOperator Op);
 
 //
-const TCHAR* BinaryOperatorToString(EBinaryOperator Op);
+bool OperatorIsTernary(EOperator Op);
 
 //
-struct FBinaryOperator : TInstruction<VK_BinaryOperator>
+bool OperatorIsBinaryAlgebraic(EOperator Op);
+
+//
+const TCHAR* OperatorToString(EOperator Op);
+
+//
+struct FOperator : TInstruction<VK_Operator>
 {
-	EBinaryOperator Operator = BO_Invalid;
-	FValue* LhsArg{};
-	FValue* RhsArg{};
+	EOperator Op = O_Invalid;
+	FValue* AArg{};
+	FValue* BArg{};
+	FValue* CArg{};
 };
 
 //
