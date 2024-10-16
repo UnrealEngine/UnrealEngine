@@ -54,6 +54,8 @@ public:
 	PLAINPROPS_API FParametricTypeId	MakeParametricTypeId(FOptionalConcreteTypenameId Name, TConstArrayView<FTypeId> Params);
 	PLAINPROPS_API FTypeId				MakeParametricType(FTypeId Type, TConstArrayView<FTypeId> Params);
 	PLAINPROPS_API FTypeId				MakeAnonymousParametricType(TConstArrayView<FTypeId> Params);
+	FTypeId								MakeLeafParameter(FUnpackedLeafType Leaf)			{ return { NoId, FTypenameId(Leaves[uint8(Leaf.Type)][uint8(Leaf.Width)]) }; }
+	FTypeId								MakeRangeParameter(ERangeSizeType SizeType)			{ return { NoId, FTypenameId(Ranges[uint8(SizeType)]) }; }
 
 	PLAINPROPS_API FEnumSchemaId		IndexEnum(FTypeId Type);
 	PLAINPROPS_API FStructSchemaId		IndexStruct(FTypeId Type);
@@ -75,6 +77,11 @@ protected:
 	FParametricTypeIndexer				ParametricTypes;
 	TSet<FTypeId>						Enums;
 	TSet<FTypeId>						Structs;
+	FConcreteTypenameId					Leaves[8][4];
+	FConcreteTypenameId					Ranges[9];
+
+	PLAINPROPS_API void					InitParameterNames();
+	virtual FConcreteTypenameId			InitParameterName(const char* Name) = 0;
 };
 
 template<class NameType>
@@ -83,26 +90,35 @@ void AppendString(FString& Out, const NameType& Str)
 	Out.Append(Str);
 }
 
-template<class NameType>
+template<class NameT>
 class TIdIndexer : public FIdIndexerBase
 {
 public:
-	template<typename T> FNameId		MakeName(T&& Str)									{ return { IntCastChecked<uint32>(Names.Add(NameType(Str)).AsInteger()) }; }
-	template<typename T> FMemberId		NameMember(T&& Name)								{ return { MakeName(Name) }; }
-	template<typename T> FFlatScopeId	MakeScope(T&& Str)									{ return static_cast<FFlatScopeId>(MakeName(Str)); }
-	template<typename T> FScopeId		NestScope(FScopeId Outer, T&& Inner)				{ return NestFlatScope(Outer, static_cast<FFlatScopeId>(MakeName(Inner))); }
-	template<typename T> FTypenameId	MakeTypename(T&& Name)								{ return FTypenameId(FConcreteTypenameId(MakeName(Name))); }
-	template<typename T> FTypeId		MakeType(T&& Scope, T&& Name)						{ return { FScopeId(MakeScope(Scope)), MakeTypename(Name) }; }
+	TIdIndexer() { InitParameterNames(); }
 
-	NameType							ResolveName(FNameId Id)	const						{ return Names.Get(FSetElementId::FromInteger(Id.Idx)); }
-	virtual uint32						NumNames() const override final						{ return static_cast<uint32>(Names.Num()); }
+	template<typename T> FNameId				MakeName(T&& Name)						{ return { static_cast<uint32>(Names.Add(NameT(Name)).AsInteger()) }; }
+	template<typename T> FMemberId				NameMember(T&& Name)					{ return { MakeName(Forward<T>(Name)) }; }
+	template<typename T> FConcreteTypenameId	NameType(T&& Name)						{ return { MakeName(Forward<T>(Name)) }; }
+	template<typename T> FFlatScopeId			NameScope(T&& Name)						{ return { MakeName(Forward<T>(Name)) }; }
+	template<typename T> FScopeId				MakeScope(T&& Name)						{ return FScopeId(NameScope(Forward<T>(Name))); }
+	template<typename T> FScopeId				NestScope(FScopeId Outer, T&& Inner)	{ return NestFlatScope(Outer, NameScope(Forward<T>(Inner))); }
+	template<typename T> FTypenameId			MakeTypename(T&& Name)					{ return FTypenameId(NameType(Forward<T>(Name))); }
+	template<typename T> FTypeId				MakeType(T&& Scope, T&& Name)			{ return { MakeScope(Forward<T>(Scope)), MakeTypename(Forward<T>(Name)) }; }
+
+	NameT										ResolveName(FNameId Id)	const			{ return Names.Get(FSetElementId::FromInteger(Id.Idx)); }
+	virtual uint32								NumNames() const override final			{ return static_cast<uint32>(Names.Num()); }
 
 protected:
-	TSet<NameType>						Names;
+	TSet<NameT>									Names;
 
-	virtual void						AppendDebugString(FString& Out, FNameId Id) const override final
+	virtual void								AppendDebugString(FString& Out, FNameId Id) const override final
 	{
 		AppendString(Out, ResolveName(Id));
+	}
+
+	virtual FConcreteTypenameId					InitParameterName(const char* Name) override final
+	{ 
+		return NameType(Name);
 	}
 };
 

@@ -230,6 +230,33 @@ TConstArrayView<FInnerStruct> FCustomBindings::FetchInners(FInnersHandle In) con
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+inline FTypeId IndexInnermost(FIdIndexerBase& Ids, FMemberBindType Type, FOptionalSchemaId Schema)
+{
+	if (Type.IsStruct())
+	{
+		return Ids.Resolve(static_cast<FStructSchemaId>(Schema.Get()));
+	}
+
+	FUnpackedLeafType Leaf = ToLeafType(Type.AsLeaf());
+	if (Leaf.Type == ELeafType::Enum)
+	{
+		return Ids.Resolve(static_cast<FEnumSchemaId>(Schema.Get()));
+	}
+
+	return Ids.MakeLeafParameter(Leaf);
+}
+
+FTypeId	FMemberBinding::IndexParameterName(FIdIndexerBase& Ids) const
+{
+	FTypeId Out = IndexInnermost(Ids, InnermostType, InnermostSchema);
+	for (FRangeBinding Range : ReverseIterate(RangeBindings))
+	{
+		FTypeId SizeType = Ids.MakeRangeParameter(Range.GetSizeType());
+		Out = Ids.MakeAnonymousParametricType({ Out, SizeType });
+	}
+	return Out;
+}
+
 FSchemaBindings::~FSchemaBindings()
 {}
 

@@ -19,29 +19,35 @@ namespace PlainProps::UE
 struct FCommonUObjectIds
 {
 	explicit FCommonUObjectIds(TIdIndexer<FName>& Names);
+	
+	FScopeId					Core;
+	FScopeId					CoreUObject;
 
-	FScopeId			CoreUObject;
-	FStructSchemaId		Name;
-	FStructSchemaId		Text;
-	FStructSchemaId		FieldPath;
-	FStructSchemaId		SoftObjectPath;
-	FStructSchemaId		ObjectPtr;
-	FStructSchemaId		WeakObjectPtr;
-	FStructSchemaId		LazyObjectPtr;
-	FStructSchemaId		SoftObjectPtr;
-	FStructSchemaId		ScriptInterface;
+	FStructSchemaId				Name;
+	FStructSchemaId				Text;
+	FStructSchemaId				FieldPath;
+	FStructSchemaId				SoftObjectPath;
+	FStructSchemaId				ObjectPtr;
+	FStructSchemaId				WeakObjectPtr;
+	FStructSchemaId				LazyObjectPtr;
+	FStructSchemaId				SoftObjectPtr;
+	FStructSchemaId				ScriptInterface;
+
+	FConcreteTypenameId			Pair;
+	FMemberId					Key;
+	FMemberId					Value;
 };
 
 struct FGlobals
 {
 	FGlobals();
 
-	TIdIndexer<FName>	Names;
-	FDeclarations		Types;
-	FSchemaBindings		Schemas;
-	FCustomBindings		Customs;
-	FCustomBindings		DeltaCustoms;
-	FCommonUObjectIds	CommonIds;
+	TIdIndexer<FName>			Names;
+	FDeclarations				Types;
+	FSchemaBindings				Schemas;
+	FCustomBindings				Customs;
+	FCustomBindings				DeltaCustoms;
+	FCommonUObjectIds			CommonIds;
 };
 PLAINPROPSUOBJECT_API extern FGlobals GUE;
 
@@ -49,8 +55,8 @@ struct FIds
 {
 	static FNameId				IndexName(FAnsiStringView Name)			{ return GUE.Names.MakeName(FName(Name)); }
 	static FMemberId			IndexMember(FAnsiStringView Name)		{ return GUE.Names.NameMember(FName(Name)); }
-	static FTypenameId			IndexTypename(FAnsiStringView Name)		{ return GUE.Names.MakeTypename(FName(Name)); }
-	static FFlatScopeId			IndexScope(FAnsiStringView Name)		{ return GUE.Names.MakeScope(FName(Name)); }
+	static FConcreteTypenameId	IndexTypename(FAnsiStringView Name)		{ return GUE.Names.NameType(FName(Name)); }
+	static FFlatScopeId			IndexScope(FAnsiStringView Name)		{ return GUE.Names.NameScope(FName(Name)); }
 	static FEnumSchemaId		IndexEnum(FTypeId Type)					{ return GUE.Names.IndexEnum(Type); }
 	static FStructSchemaId		IndexStruct(FTypeId Type)				{ return GUE.Names.IndexStruct(Type); }
 	static FIdIndexerBase&		GetIndexer()							{ return GUE.Names; }

@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlainPropsUObjectRuntime.h"
+#include "Algo/Compare.h"
 #include "Containers/PagedArray.h"
+#include "Hash/xxhash.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include "Misc/DefinePrivateMemberPtr.h"
@@ -21,7 +23,8 @@ namespace PlainProps::UE
 {
 
 FCommonUObjectIds::FCommonUObjectIds(TIdIndexer<FName>& Names)
-: CoreUObject(Names.MakeScope("/Script/CoreUObject"))
+: Core(				Names.MakeScope("/Script/Core"))
+, CoreUObject(		Names.MakeScope("/Script/CoreUObject"))
 , Name(				Names.IndexStruct({CoreUObject, Names.MakeTypename("Name")}))
 , Text(				Names.IndexStruct({CoreUObject, Names.MakeTypename("Text")}))
 , FieldPath(		Names.IndexStruct({CoreUObject, Names.MakeTypename("FieldPath")}))
@@ -31,6 +34,9 @@ FCommonUObjectIds::FCommonUObjectIds(TIdIndexer<FName>& Names)
 , LazyObjectPtr(	Names.IndexStruct({CoreUObject, Names.MakeTypename("LazyObjectPtr")}))
 , SoftObjectPtr(	Names.IndexStruct({CoreUObject, Names.MakeTypename("SoftObjectPtr")}))
 , ScriptInterface(	Names.IndexStruct({CoreUObject, Names.MakeTypename("ScriptInterface")}))
+, Pair(				Names.NameType("Pair"))
+, Key(				Names.NameMember("Key"))
+, Value(			Names.NameMember("Value"))
 {}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -94,7 +100,7 @@ static FTypeId IndexType(const UField* Field)
 	TArray<FFlatScopeId, TInlineAllocator<64>> ReversedOuters;
 	for (const UObject* Outer = Field->GetOuter(); Outer; Outer = Outer->GetOuter())
 	{
-		ReversedOuters.Add(GUE.Names.MakeScope(Outer->GetFName()));
+		ReversedOuters.Add(GUE.Names.NameScope(Outer->GetFName()));
 	}
 	
 	return { GUE.Names.NestReversedScopes(ReversedOuters), Name };
@@ -202,6 +208,12 @@ UE_DEFINE_PRIVATE_MEMBER_PTR(void(void*) const, GInitPropertyValue, FProperty, I
 UE_DEFINE_PRIVATE_MEMBER_PTR(void(void*) const, GDestroyPropertyValue, FProperty, DestroyValueInternal);
 namespace PlainProps::UE {
 
+
+inline void InitializeValue(FProperty* Property, void* Item)
+{
+	((*Property).*GInitPropertyValue)(Item);
+}
+
 inline void InitializeValues(FProperty* Property, uint8* Items, int32 Num, SIZE_T Stride)
 {
 	if (Property)
@@ -215,6 +227,11 @@ inline void InitializeValues(FProperty* Property, uint8* Items, int32 Num, SIZE_
 	{
 		FMemory::Memzero(Items, NumBytes(Num, Stride));
 	}
+}
+
+inline void DestroyValue(FProperty* Property, void* Item)
+{
+	((*Property).*GDestroyPropertyValue)(Item);
 }
 
 inline void DestroyValues(FProperty* Property, uint8* Items, int32 Num, SIZE_T Stride)
@@ -468,6 +485,48 @@ static FRangeBinding AllocateArrayBinding(FArrayProperty* Property)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+template<typename ScriptSet>
+inline bool IsCompact(const ScriptSet& Set)
+{
+	return Set.NumUnchecked() == Set.GetMaxIndex();
+}
+
+inline FExistingItemSlice GetContiguousSlice(int32 Idx, const FScriptSparseArray& Elems, const uint8* Data, SIZE_T Stride)
+{
+	int32 Num = 1;
+	for (;!Elems.IsValidIndex(Idx); ++Idx) {}
+	for (; Elems.IsValidIndex(Idx + Num); ++Num) {}
+	return { Data + NumBytes(Idx, Stride), static_cast<uint64>(Num) };
+}
+
+inline void ReadSparseItems(FExistingItems& Dst, const FScriptSparseArray& Src, const FScriptSparseArrayLayout& Layout)
+{
+	const uint8* Data = static_cast<const uint8*>(Src.GetData(0, Layout));
+
+	if (FExistingItemSlice LastRead = Dst.Slice)
+	{
+		// Continue partial response
+		int64 TotalBytesRead = static_cast<const uint8*>(LastRead.Data) - Data;
+		check(TotalBytesRead % Layout.Size == 0);
+		int32 NextIdx = /* skip known invalid */ 1 + TotalBytesRead / Layout.Size;
+		check(NextIdx < Src.GetMaxIndex());
+		check(NextIdx > static_cast<int32>(LastRead.Num));
+		Dst.Slice = GetContiguousSlice(NextIdx, Src, Data, Layout.Size);
+	}
+	else if (Src.IsCompact())
+	{
+		int32 Num = Src.Num();
+		Dst.SetAll(Num ? Data : nullptr, Num);
+	}
+	else
+	{
+		// Start partial response
+		Dst.NumTotal = Src.Num();
+		Dst.Stride = Layout.Size;
+		Dst.Slice = GetContiguousSlice(0, Src, Data, Layout.Size);
+	}
+}
+
 struct FSetBinding : IItemRangeBinding
 {
 	FProperty*					Element;
@@ -482,6 +541,11 @@ struct FSetBinding : IItemRangeBinding
 	, bConstruct(HasConstructor(In->ElementProp))
 	{}
 
+	virtual void ReadItems(FSaveRangeContext& Ctx) const override
+	{
+		ReadSparseItems(/* out */ Ctx.Items, Ctx.Request.GetRange<FScriptSparseArray>(), Layout.SparseArrayLayout);
+	}
+
 	virtual void MakeItems(FLoadRangeContext& Ctx) const override
 	{
 		FScriptSet& Set = Ctx.Request.GetRange<FScriptSet>();
@@ -491,8 +555,7 @@ struct FSetBinding : IItemRangeBinding
 		{
 			if (bDestruct && !Set.IsEmpty())
 			{
-				uint8* Data = static_cast<uint8*>(Set.GetData(0, Layout));
-				DestroyValues(Element, Data, Set.NumUnchecked(), Layout.Size);
+				DestructItems(Set);
 			}
 
 			Set.Empty(NewNum, Layout);
@@ -520,49 +583,254 @@ struct FSetBinding : IItemRangeBinding
 		}
 	}
 
-	virtual void ReadItems(FSaveRangeContext& Ctx) const override
+	inline void DestructItems(FScriptSet& Set) const
 	{
-		const FScriptSparseArray& Elems = Ctx.Request.GetRange<FScriptSparseArray>();
-		const uint8* Data = static_cast<const uint8*>(Elems.GetData(0, Layout.SparseArrayLayout));
-
-		if (FExistingItemSlice LastRead = Ctx.Items.Slice)
+		if (IsCompact(Set))
 		{
-			// Continue partial response
-			int64 TotalBytesRead = static_cast<const uint8*>(LastRead.Data) - Data;
-			check(TotalBytesRead % Layout.Size == 0);
-			int32 NextIdx = /* skip known invalid */ 1 + TotalBytesRead / Layout.Size;
-			check(NextIdx < Elems.GetMaxIndex());
-			check(NextIdx > static_cast<int32>(LastRead.Num));
-			Ctx.Items.Slice = GetContiguousSlice(NextIdx, Elems, Data);
-		}
-		else if (Elems.IsCompact())
-		{
-			int32 Num = Elems.Num();
-			Ctx.Items.SetAll(Num ? Data : nullptr, Num);
+			uint8* Data = static_cast<uint8*>(Set.GetData(0, Layout));
+			DestroyValues(Element, Data, Set.Num(), Layout.Size);
 		}
 		else
 		{
-			// Start partial response
-			Ctx.Items.NumTotal = Elems.Num();
-			Ctx.Items.Stride = Layout.Size;
-			Ctx.Items.Slice = GetContiguousSlice(0, Elems, Data);
+			for (int32 Idx = 0, Num = Set.Num(); Idx < Num; ++Idx)
+			{
+				DestroyValue(Element, Set.GetData(Idx, Layout));
+			}
 		}
 	}
-
-	FExistingItemSlice GetContiguousSlice(int32 Idx, const FScriptSparseArray& Elems, const uint8* Data) const
-	{
-		int32 Num = 1;
-		for (;!Elems.IsValidIndex(Idx); ++Idx) {}
-		for (; Elems.IsValidIndex(Idx + Num); ++Num) {}
-		return { Data + NumBytes(Idx, Layout.Size), static_cast<uint64>(Num) };
-	}
 };
+
+static constexpr ERangeSizeType DefaultSetSizeType = RangeSizeOf(FDefaultAllocator::SizeType{});
 
 static FRangeBinding AllocateSetBinding(FSetProperty* Property)
 {
 	// Todo: Ownership / memory leak
-	return FRangeBinding(*new FSetBinding(Property), ERangeSizeType::S32);
+	return FRangeBinding(*new FSetBinding(Property), DefaultSetSizeType);
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+enum class EMapFlags : uint32 { ConstructKey = 1, ConstructValue = 2, DestructKey = 4, DestructValue = 8 };
+
+// Currently can't extract constructor/destructor function pointers from FProperty, which
+// requires keeping FProperty* and prevents range binding reuse, @see AllocateMapBinding()
+template<class ScriptMap, EMapFlags Flags>
+struct TMapPropertyBinding : IItemRangeBinding
+{
+	static constexpr bool bConstructKey =		(uint32(Flags) & uint32(EMapFlags::ConstructKey)) != 0;
+	static constexpr bool bConstructValue =		(uint32(Flags) & uint32(EMapFlags::ConstructValue)) != 0;
+	static constexpr bool bDestructKey =		(uint32(Flags) & uint32(EMapFlags::DestructKey)) != 0;
+	static constexpr bool bDestructValue =		(uint32(Flags) & uint32(EMapFlags::DestructValue)) != 0;
+
+	const FScriptMapLayout Layout;
+	FProperty* KeyProp;
+	FProperty* ValueProp;
+
+	TMapPropertyBinding(FMapProperty* Property)
+	: Layout(Property->MapLayout)
+	, KeyProp(Property->KeyProp)
+	, ValueProp(Property->ValueProp)
+	{}
+
+	virtual void ReadItems(FSaveRangeContext& Ctx) const override
+	{
+		ReadSparseItems(/* out */ Ctx.Items, Ctx.Request.GetRange<FScriptSparseArray>(), Layout.SetLayout.SparseArrayLayout);
+	}
+
+	virtual void MakeItems(FLoadRangeContext& Ctx) const override
+	{
+		ScriptMap& Map = Ctx.Request.GetRange<ScriptMap>();
+
+		if (Ctx.Request.IsFirstCall())
+		{
+			DestructItems(Map);
+
+			int32 NewNum = static_cast<int32>(Ctx.Request.NumTotal());
+			Map.Empty(NewNum, Layout);
+			if (NewNum)
+			{
+				void* Data = AddAndInitItems(Map, NewNum);
+				Ctx.Items.Set(Data, Ctx.Request.NumTotal(), Layout.SetLayout.Size);
+				Ctx.Items.RequestFinalCall();
+			}
+		}
+		else
+		{
+			check(Ctx.Request.IsFinalCall());
+			Map.Rehash(Layout, [this](const void* Src) { return KeyProp->GetValueTypeHash(Src); });		
+		}
+	}
+
+	void* AddAndInitItems(ScriptMap& Map, const int32 Num) const
+	{
+		for (int32 Idx = 0; Idx < Num; ++Idx)
+		{
+			Map.AddUninitialized(Layout);
+		}
+		check(IsCompact(Map));
+
+		uint8* Data = static_cast<uint8*>(Map.GetData(0, Layout));
+		SIZE_T Stride = static_cast<SIZE_T>(Layout.SetLayout.Size);
+		if constexpr (bConstructKey && bConstructValue == false)
+		{
+			FMemory::Memzero(Data, Stride * Num);
+		}
+		if constexpr (bConstructKey)
+		{
+			InitializeValues(KeyProp, Data, Num, Stride);
+		}
+		if constexpr (bConstructValue)
+		{
+			InitializeValues(ValueProp, Data + Layout.ValueOffset, Num, Stride);
+		}
+
+		return Data;
+	}
+
+	inline void DestructItems(ScriptMap& Map) const
+	{
+		if constexpr (bDestructKey || bDestructValue)
+		{
+			if (const int32 Num = Map.Num())
+			{
+				if (IsCompact(Map))
+				{
+					uint8* Data = static_cast<uint8*>(Map.GetData(0, Layout));
+					if constexpr (bDestructKey)
+					{
+						DestroyValues(KeyProp, Data, Num, Layout.SetLayout.Size);
+					}
+					if constexpr (bDestructValue)
+					{
+						DestroyValues(ValueProp, Data + Layout.ValueOffset, Num, Layout.SetLayout.Size);
+					}
+				}
+				else
+				{
+					for (int32 Idx = 0; Idx < Num; ++Idx)
+					{
+						uint8* Item = static_cast<uint8*>(Map.GetData(Idx, Layout));
+						if constexpr (bDestructKey)
+						{
+							DestroyValue(KeyProp, Item);
+						}
+						if constexpr (bDestructValue)
+						{
+							DestroyValue(ValueProp, Item + Layout.ValueOffset);
+						}
+					}
+				}
+			}
+		}
+	}
+};
+
+inline uint32 GetMapPropertyFlags(FProperty* Key, FProperty* Val)
+{
+	return	HasConstructor(Key) * static_cast<uint32>(EMapFlags::ConstructKey) |
+			HasConstructor(Val) * static_cast<uint32>(EMapFlags::ConstructValue) |
+			HasDestructor(Key) *  static_cast<uint32>(EMapFlags::DestructKey) |
+			HasDestructor(Val) *  static_cast<uint32>(EMapFlags::DestructValue);
+}
+
+template<class ScriptMap>
+inline IItemRangeBinding* AllocateBinding(FMapProperty* Property)
+{
+	switch (GetMapPropertyFlags(Property->KeyProp, Property->ValueProp))
+	{
+	case 0:		return new TMapPropertyBinding<ScriptMap, EMapFlags(0)>(Property);
+	case 1:		return new TMapPropertyBinding<ScriptMap, EMapFlags(1)>(Property);
+	case 2:		return new TMapPropertyBinding<ScriptMap, EMapFlags(2)>(Property);
+	case 3:		return new TMapPropertyBinding<ScriptMap, EMapFlags(3)>(Property);
+	case 4:		return new TMapPropertyBinding<ScriptMap, EMapFlags(4)>(Property);
+	case 5:		return new TMapPropertyBinding<ScriptMap, EMapFlags(5)>(Property);
+	case 6:		return new TMapPropertyBinding<ScriptMap, EMapFlags(6)>(Property);
+	case 7:		return new TMapPropertyBinding<ScriptMap, EMapFlags(7)>(Property);
+	case 8:		return new TMapPropertyBinding<ScriptMap, EMapFlags(8)>(Property);
+	case 9:		return new TMapPropertyBinding<ScriptMap, EMapFlags(9)>(Property);
+	case 10:	return new TMapPropertyBinding<ScriptMap, EMapFlags(10)>(Property);
+	case 11:	return new TMapPropertyBinding<ScriptMap, EMapFlags(11)>(Property);
+	case 12:	return new TMapPropertyBinding<ScriptMap, EMapFlags(12)>(Property);
+	case 13:	return new TMapPropertyBinding<ScriptMap, EMapFlags(13)>(Property);
+	case 14:	return new TMapPropertyBinding<ScriptMap, EMapFlags(14)>(Property);
+	case 15:	return new TMapPropertyBinding<ScriptMap, EMapFlags(15)>(Property);
+	default:	check(false);
+	}
+	return nullptr;
+}
+
+static FRangeBinding AllocateMapBinding(FMapProperty* Property)
+{
+	bool bFreezable = EnumHasAnyFlags(Property->MapFlags, EMapPropertyFlags::UsesMemoryImageAllocator);
+	// Todo: Ownership / memory leak
+	IItemRangeBinding* Leak = bFreezable ? AllocateBinding<FFreezableScriptMap>(Property) : AllocateBinding<FScriptMap>(Property);
+	return FRangeBinding(*Leak, DefaultSetSizeType);
+}
+
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+inline uint32 HashRangeBindings(TConstArrayView<FRangeBinding> In)
+{
+	return static_cast<uint32>(FXxHash64::HashBuffer(In.GetData(), In.NumBytes()).Hash);
+}
+
+inline uint32 HashSkipOffset(FMemberBinding In)
+{
+	uint32 Out = HashCombineFast(GetTypeHash(In.InnermostSchema), GetTypeHash(In.InnermostType));
+	return In.RangeBindings.IsEmpty() ? Out : HashCombineFast(Out, HashRangeBindings(In.RangeBindings));
+}
+
+inline bool EqSkipOffset(FMemberBinding A, FMemberBinding B)
+{
+	return A.InnermostType == B.InnermostType && A.InnermostSchema == B.InnermostSchema && Algo::Compare(A.RangeBindings, B.RangeBindings);
+}
+
+class FPairBindings
+{
+	struct FPair
+	{
+		FMemberBinding KV[2];
+		friend uint32 GetTypeHash(FPair In) { return HashCombineFast(HashSkipOffset(In.KV[0]), HashSkipOffset(In.KV[1])); };
+		inline bool operator==(const FPair& O) const { return EqSkipOffset(KV[0], O.KV[0]) && EqSkipOffset(KV[1], O.KV[1]); }
+	};
+
+	TMap<FPair, FStructSchemaId>	Bindings;
+
+	inline FStructSchemaId BindImpl(FPair Pair)
+	{
+		check(Pair.KV[0].Offset == 0 && Pair.KV[1].Offset > 0);
+		if (const FStructSchemaId* Id = Bindings.Find(Pair))
+		{
+			return *Id;
+		}
+
+		// Index names
+		FTypeId Params[2] = { Pair.KV[0].IndexParameterName(GUE.Names), Pair.KV[1].IndexParameterName(GUE.Names) };
+		FTypeId Type = { GUE.CommonIds.Core, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.CommonIds.Pair, Params)) };
+		FStructSchemaId Id = GUE.Names.IndexStruct(Type);
+		FMemberId Members[2] = { GUE.CommonIds.Key, GUE.CommonIds.Value };
+
+		// Todo: Ownership / memory leak
+		GUE.Types.DeclareStruct(Id, Type, Members, EMemberPresence::RequireAll);
+		GUE.Schemas.BindStruct(Id, Id, Pair.KV);
+
+		Bindings.Emplace(Pair, Id);
+
+		return Id;
+	}
+public:
+
+	inline FMemberBinding Bind(FMemberBinding Key, FMemberBinding Value)
+	{
+		FMemberBinding Out(0);
+		Out.InnermostSchema = BindImpl(FPair{Key, Value});
+		Out.InnermostType = DefaultStructBindType;
+		return Key;
+	}
+};
+
+static FPairBindings GPairs;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -733,9 +1001,13 @@ private:
 	{
 		return BindAsRange(Property, AllocateArrayBinding(Property), BindSingleProperty(Property->Inner));
 	}
-	inline FMemberBinding BindMap(FMapProperty* Property) { return Todo(Property); }
+	inline FMemberBinding BindMap(FMapProperty* Property)
+	{
+		FMemberBinding PairBinding = GPairs.Bind(BindSingleProperty(Property->KeyProp), BindSingleProperty(Property->ValueProp));
+		return BindAsRange(Property, AllocateMapBinding(Property), PairBinding);
+	}
 	inline FMemberBinding BindSet(FSetProperty* Property)
-	{ 
+	{
 		return BindAsRange(Property, AllocateSetBinding(Property), BindSingleProperty(Property->ElementProp));
 	}
 	inline FMemberBinding BindOptional(FOptionalProperty* Property) { return Todo(Property); }
@@ -812,7 +1084,6 @@ private:
 		checkf(false, TEXT("Unrecognized cast flags %llx in property %s"), Flags, *Property->GetNameCPP());
 		return FMemberBinding(Property->GetOffset_ForInternal());
 	}
-
 
 	FTypeId MakeStaticArrayTypename(FName PropertyName)
 	{

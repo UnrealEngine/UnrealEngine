@@ -116,6 +116,7 @@ union FMemberBindType
 	uint8					AsByte() const		{ return BitCast<uint8>(*this); }
 
 	friend inline bool operator==(FMemberBindType A, FMemberBindType B) { return A.AsByte() == B.AsByte(); }
+	friend inline uint32 GetTypeHash(FMemberBindType In) { return In.AsByte(); }
 private:
     EMemberKind				Kind : 2;
 	FLeafBindType			Leaf;
@@ -594,6 +595,8 @@ public:
 	const IItemRangeBinding&	AsItemBinding() const		{ check(!IsLeafBinding()); return *reinterpret_cast<IItemRangeBinding*>(Handle & BindMask); }
 	const ILeafRangeBinding&	AsLeafBinding() const		{ check( IsLeafBinding()); return *reinterpret_cast<ILeafRangeBinding*>(Handle & BindMask); }
 	ERangeSizeType				GetSizeType() const			{ return static_cast<ERangeSizeType>(Handle & SizeMask); }
+
+	inline bool	operator==(FRangeBinding O) const { return Handle == O.Handle; }
 };
 
 template<typename T>
@@ -615,6 +618,8 @@ struct FMemberBinding
 	FMemberBindType					InnermostType;		// Always Leaf or Struct
 	FOptionalSchemaId				InnermostSchema;	// Enum or struct schema
 	TConstArrayView<FRangeBinding>	RangeBindings;		// Non-empty -> Range
+
+	PLAINPROPS_API FTypeId			IndexParameterName(FIdIndexerBase& Ids) const;
 };
 
 class FSchemaBindings : public IStructBindIds
@@ -799,19 +804,19 @@ FTypeId IndexParameterName()
 	}
 	else
 	{
-		FTypeId ItemTypename = IndexParameterName<Ids, Kind, typename RangeBinding::ItemType>();
-		FTypeId SizeTypename = IndexArithmeticName<Ids, typename RangeBinding::SizeType>();
+		FTypeId ItemParam = IndexParameterName<Ids, Kind, typename RangeBinding::ItemType>();
+		FTypeId SizeParam = Ids::GetIndexer().MakeRangeParameter(RangeSizeOf(typename RangeBinding::SizeType{}));
 
 		if constexpr (Kind == ETypename::Decl)
 		{
 			// Type-erase range type
-			return Ids::GetIndexer().MakeAnonymousParametricType({ItemTypename, SizeTypename});
+			return Ids::GetIndexer().MakeAnonymousParametricType({ItemParam, SizeParam});
 		}
 		else
 		{
 			using Typename = TTypename<T>;
 			FTypeId RangeBindName = { IndexNamespaceId<Ids, Typename>(), Ids::IndexTypename(ToAnsiView(Typename::RangeBindName)) };
-			return Ids::GetIndexer().MakeParametricType(RangeBindName, {ItemTypename, SizeTypename});
+			return Ids::GetIndexer().MakeParametricType(RangeBindName, {ItemParam, SizeParam});
 		}
 	}
 }
