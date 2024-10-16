@@ -492,6 +492,11 @@ namespace uba
 		m_trace.StatusUpdate(statusRow, statusColumn, statusText, statusType, statusLink);
 	}
 
+	void SessionServer::AddProcessBreadcrumbs(u32 processId, const tchar* breadcrumbs, bool deleteOld)
+	{
+		m_trace.ProcessAddBreadcrumbs(processId, ToView(breadcrumbs), deleteOld);
+	}
+
 	NetworkServer& SessionServer::GetServer()
 	{
 		return m_server;

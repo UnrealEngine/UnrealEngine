@@ -441,6 +441,11 @@ extern "C"
 		server->UpdateStatus(statusRow, statusColumn, statusText, statusType, statusLink);
 	}
 
+	void SessionServer_AddProcessBreadcrumbs(uba::SessionServer* server, uba::u32 processId, const uba::tchar* breadcrumbs, bool deleteOld)
+	{
+		server->AddProcessBreadcrumbs(processId, breadcrumbs, deleteOld);
+	}
+	
 	void SessionServer_RegisterCustomService(uba::SessionServer* server, SessionServer_CustomServiceFunction* function, void* userData)
 	{
 		server->RegisterCustomService([function, userData](uba::Process& process, const void* recv, uba::u32 recvSize, void* send, uba::u32 sendCapacity)

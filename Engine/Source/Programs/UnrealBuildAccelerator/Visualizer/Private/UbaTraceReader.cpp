@@ -1035,6 +1035,23 @@ namespace uba
 
 			break;
 		}
+		case TraceType_ProcessBreadcrumbs:
+		{
+			u32 processId = reader.ReadU32();
+			TString breadcrumbs = reader.ReadString();
+			bool deleteOld = reader.ReadBool();
+
+			for (auto& session : out.sessions)
+				for (auto& processor : session.processors)
+					for (auto& process : processor.processes)
+						if (process.id == processId)
+						{
+							if (deleteOld)
+								process.breadcrumbs.clear();
+							process.breadcrumbs += breadcrumbs;
+						}
+			break;
+		}
 		case TraceType_RemoteExecutionDisabled:
 		{
 			out.remoteExecutionDisabled = true;
@@ -1094,6 +1111,11 @@ namespace uba
 			write.success = reader.ReadBool();
 			write.bytesSent = reader.Read7BitEncoded();
 			write.end = time;
+			break;
+		}
+		default:
+		{
+			return m_logger.Error(L"Unknown trace type found in stream. UbaVisualizer too old?");
 		}
 		}
 		return true;

@@ -292,6 +292,14 @@ namespace uba
 		writer.WriteString(reason);
 	}
 
+	void Trace::ProcessAddBreadcrumbs(u32 processId, const StringView& breadcrumbs, bool deleteOld)
+	{
+		BEGIN_TRACE_ENTRY(ProcessBreadcrumbs);
+		writer.WriteU32(processId);
+		writer.WriteString(breadcrumbs);
+		writer.WriteBool(deleteOld);
+	}
+
 	void Trace::ProxyCreated(u32 clientId, const tchar* proxyName)
 	{
 		BEGIN_TRACE_ENTRY(ProxyCreated);

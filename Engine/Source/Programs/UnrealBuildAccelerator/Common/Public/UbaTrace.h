@@ -58,6 +58,7 @@ namespace uba
 		UBA_TRACE_TYPE(ProgressUpdate) \
 		UBA_TRACE_TYPE(RemoteExecutionDisabled) \
 		UBA_TRACE_TYPE(FileFetchSize) \
+		UBA_TRACE_TYPE(ProcessBreadcrumbs) \
 
 	enum TraceType : u8
 	{
@@ -90,6 +91,7 @@ namespace uba
 		void ProcessEnvironmentUpdated(u32 processId, const StringView& reason, const u8* data, u64 dataSize, const StringView& breadcrumbs);
 		void ProcessExited(u32 processId, u32 exitCode, const u8* data, u64 dataSize, const Vector<ProcessLogLine>& logLines);
 		void ProcessReturned(u32 processId, const StringView& reason);
+		void ProcessAddBreadcrumbs(u32 processId, const StringView& breadcrumbs, bool deleteOld);
 		void ProxyCreated(u32 clientId, const tchar* proxyName);
 		void ProxyUsed(u32 clientId, const tchar* proxyName);
 		void FileFetchLight(u32 clientId, const CasKey& key, u64 fileSize);

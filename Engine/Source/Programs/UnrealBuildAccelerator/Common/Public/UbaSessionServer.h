@@ -62,6 +62,8 @@ namespace uba
 		// Add external status information to trace stream. Will show in visualizer
 		void UpdateStatus(u32 statusRow, u32 statusColumn, const tchar* statusText, LogEntryType statusType, const tchar* statusLink);
 
+		void AddProcessBreadcrumbs(u32 processId, const tchar* breadcrumbs, bool deleteOld = false);
+
 		// Get the network server used by this session
 		NetworkServer& GetServer();
 
