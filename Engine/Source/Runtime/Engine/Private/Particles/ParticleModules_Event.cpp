@@ -9,6 +9,7 @@
 #include "Distributions/DistributionFloatConstant.h"
 #include "Distributions/DistributionVectorConstant.h"
 #include "ParticleEmitterInstances.h"
+#include "ParticleEmitterInstanceOwner.h"
 #include "Particles/Event/ParticleModuleEventBase.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/Event/ParticleModuleEventGenerator.h"
@@ -129,7 +130,7 @@ bool UParticleModuleEventGenerator::HandleParticleSpawned(FParticleEmitterInstan
 			{
 				FVector ParticleLocation = EventGenInfo.bUseOrbitOffset ? Owner->GetParticleLocationWithOrbitOffset(NewParticle) : FVector(NewParticle->Location);
 
-				Owner->Component->ReportEventSpawn(EventGenInfo.CustomName, Owner->EmitterTime, 
+				Owner->Component.ReportEventSpawn(EventGenInfo.CustomName, Owner->EmitterTime, 
 					ParticleLocation, FVector(NewParticle->Velocity), EventGenInfo.ParticleModuleEventsToSendToGame);
 				bProcessed = true;
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -159,7 +160,7 @@ bool UParticleModuleEventGenerator::HandleParticleKilled(FParticleEmitterInstanc
 			{
 				FVector ParticleLocation = EventGenInfo.bUseOrbitOffset ? Owner->GetParticleLocationWithOrbitOffset(DeadParticle) : FVector(DeadParticle->Location);
 
-				Owner->Component->ReportEventDeath(EventGenInfo.CustomName, 
+				Owner->Component.ReportEventDeath(EventGenInfo.CustomName, 
 					Owner->EmitterTime, ParticleLocation, (FVector)DeadParticle->Velocity,
 					EventGenInfo.ParticleModuleEventsToSendToGame, DeadParticle->RelativeTime);
 				bProcessed = true;
@@ -205,7 +206,7 @@ bool UParticleModuleEventGenerator::HandleParticleCollision(FParticleEmitterInst
 
 			if (EventGenInfo.Frequency == 0 || (EventPayload->CollisionTrackingCount % EventGenInfo.Frequency) == 0)
 			{
-				Owner->Component->ReportEventCollision(
+				Owner->Component.ReportEventCollision(
 					EventGenInfo.CustomName, 
 					Owner->EmitterTime, 
 					Hit->Location,
@@ -244,7 +245,7 @@ bool UParticleModuleEventGenerator::HandleParticleBurst(FParticleEmitterInstance
 		{
 			if (EventGenInfo.Frequency == 0 || (EventPayload->BurstTrackingCount % EventGenInfo.Frequency) == 0)
 			{
-				Owner->Component->ReportEventBurst(EventGenInfo.CustomName, Owner->EmitterTime, ParticleCount, 
+				Owner->Component.ReportEventBurst(EventGenInfo.CustomName, Owner->EmitterTime, ParticleCount, 
 					Owner->Location, EventGenInfo.ParticleModuleEventsToSendToGame);
 				bProcessed = true;
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

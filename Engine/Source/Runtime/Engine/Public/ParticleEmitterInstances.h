@@ -37,6 +37,7 @@ class UParticleSystemComponent;
 /*-----------------------------------------------------------------------------
 	Forward declarations
 -----------------------------------------------------------------------------*/
+class IParticleEmitterInstanceOwner;
 //	Emitter and module types
 class UParticleEmitter;
 class UParticleSpriteEmitter;
@@ -215,6 +216,7 @@ struct FParticleEmitterInstanceFixLayout
 	virtual ~FParticleEmitterInstanceFixLayout() = default;
 };
 
+
 /*-----------------------------------------------------------------------------
 	FParticleEmitterInstance
 -----------------------------------------------------------------------------*/
@@ -229,7 +231,7 @@ public:
 	/** The template this instance is based on.							*/
 	UParticleEmitter* SpriteTemplate;
 	/** The component who owns it.										*/
-	UParticleSystemComponent* Component;
+	IParticleEmitterInstanceOwner& Component;
 	/** The currently set LOD level.									*/
 	UParticleLODLevel* CurrentLODLevel;
 	/** The index of the currently set LOD level.						*/
@@ -357,7 +359,7 @@ public:
 	TArray<class UPointLightComponent*> HighQualityLights;
 
 	/** Constructor	*/
-	ENGINE_API FParticleEmitterInstance(UParticleSystemComponent& InComponent);
+	ENGINE_API FParticleEmitterInstance(IParticleEmitterInstanceOwner& InComponent);
 
 	/** Destructor	*/
 	ENGINE_API virtual ~FParticleEmitterInstance();
@@ -835,7 +837,7 @@ struct FScopeCycleCounterEmitter
 struct FParticleSpriteEmitterInstance : public FParticleEmitterInstance
 {
 	/** Constructor	*/
-	FParticleSpriteEmitterInstance(UParticleSystemComponent& InComponent);
+	FParticleSpriteEmitterInstance(IParticleEmitterInstanceOwner& InComponent);
 
 	/** Destructor	*/
 	virtual ~FParticleSpriteEmitterInstance();
@@ -895,7 +897,7 @@ struct FParticleMeshEmitterInstance : public FParticleEmitterInstance
 	TArray<UMaterialInterface*> CurrentMaterials;
 
 	/** Constructor	*/
-	ENGINE_API FParticleMeshEmitterInstance(UParticleSystemComponent& InComponent);
+	ENGINE_API FParticleMeshEmitterInstance(IParticleEmitterInstanceOwner& InComponent);
 
 	ENGINE_API virtual void InitParameters(UParticleEmitter* InTemplate) override;
 	ENGINE_API virtual void Init() override;
@@ -1037,7 +1039,7 @@ struct FParticleBeam2EmitterInstance : public FParticleEmitterInstance
 	TArray<int32>						BeamTrianglesPerSheet;
 
 	/** Constructor	*/
-	FParticleBeam2EmitterInstance(UParticleSystemComponent& InComponent);
+	FParticleBeam2EmitterInstance(IParticleEmitterInstanceOwner& InComponent);
 
 	/** Destructor	*/
 	virtual ~FParticleBeam2EmitterInstance();
@@ -1385,7 +1387,7 @@ void CheckAllIndices(){}
 #endif
 
 	/** Constructor	*/
-	FParticleTrailsEmitterInstance_Base(UParticleSystemComponent& InComponent) :
+	FParticleTrailsEmitterInstance_Base(IParticleEmitterInstanceOwner& InComponent) :
 		  FParticleEmitterInstance(InComponent)
 		, VertexCount(0)
 		, TriangleCount(0)
@@ -1422,8 +1424,7 @@ void CheckAllIndices(){}
 
 	bool AddParticleHelper(int32 InTrailIdx,
 		int32 StartParticleIndex, FTrailsBaseTypeDataPayload* StartTrailData,
-		int32 ParticleIndex, FTrailsBaseTypeDataPayload* TrailData,
-		UParticleSystemComponent* InPsysComp = nullptr);
+		int32 ParticleIndex, FTrailsBaseTypeDataPayload* TrailData);
 
 	/**
 	 *	Tick sub-function that handles recalculation of tangents
@@ -1564,7 +1565,7 @@ struct FParticleRibbonEmitterInstance : public FParticleTrailsEmitterInstance_Ba
 	int32 HeadOnlyParticles;
 
 	/** Constructor	*/
-	FParticleRibbonEmitterInstance(UParticleSystemComponent& InComponent);
+	FParticleRibbonEmitterInstance(IParticleEmitterInstanceOwner& InComponent);
 
 	/** Destructor	*/
 	virtual ~FParticleRibbonEmitterInstance();
@@ -1746,7 +1747,7 @@ struct FParticleAnimTrailEmitterInstance : public FParticleTrailsEmitterInstance
 	int32 HeadOnlyParticles;
 
 	/** Constructor	*/
-	FParticleAnimTrailEmitterInstance(UParticleSystemComponent& InComponent);
+	FParticleAnimTrailEmitterInstance(IParticleEmitterInstanceOwner& InComponent);
 
 	/** Destructor	*/
 	virtual ~FParticleAnimTrailEmitterInstance();

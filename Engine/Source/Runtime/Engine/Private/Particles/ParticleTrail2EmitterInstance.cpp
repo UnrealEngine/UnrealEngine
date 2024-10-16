@@ -10,6 +10,7 @@
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
 #include "ParticleEmitterInstances.h"
+#include "ParticleEmitterInstanceOwner.h"
 #include "Particles/ParticleEmitter.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Particles/Event/ParticleModuleEventGenerator.h"
@@ -100,7 +101,6 @@ void FParticleTrailsEmitterInstance_Base::InitParameters(UParticleEmitter* InTem
 void FParticleTrailsEmitterInstance_Base::Tick(float DeltaTime, bool bSuppressSpawning)
 {
 	SCOPE_CYCLE_COUNTER(STAT_TrailTickTime);
-	if (Component)
 	{
 
 #if defined(ULTRA_VERBOSE_TRAILS_DEBUG) && ULTRA_VERBOSE_TRAILS_DEBUG
@@ -163,14 +163,10 @@ void FParticleTrailsEmitterInstance_Base::Tick(float DeltaTime, bool bSuppressSp
 		// 'Reset' the emitter time so that the delay functions correctly
 		EmitterTime += CurrentDelay;
 		RunningTime += DeltaTime;
-		LastTickTime = Component->GetWorld() ? Component->GetWorld()->GetTimeSeconds() : 0.0f;
+		LastTickTime = Component.GetWorld() ? Component.GetWorld()->GetTimeSeconds() : 0.0f;
 		
 		// Reset particles position offset
 		PositionOffsetThisTick = FVector::ZeroVector;
-	}
-	else
-	{
-		LastTickTime = 0.0f;
 	}
 	INC_DWORD_STAT(STAT_TrailParticlesTickCalls);
 }
@@ -188,10 +184,9 @@ void FParticleTrailsEmitterInstance_Base::Tick_RecalculateTangents(float DeltaTi
 void FParticleTrailsEmitterInstance_Base::UpdateBoundingBox(float DeltaTime)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ParticleUpdateBounds);
-	if (Component)
 	{
-		bool bUpdateBox = ((Component->bWarmingUp == false) &&
-			(Component->Template != NULL) && (Component->Template->bUseFixedRelativeBoundingBox == false));
+		const UParticleSystem* Template = Component.GetTemplate();
+		bool bUpdateBox = ((Component.GetIsWarmingUp() == false) && (Template != NULL) && (Template->bUseFixedRelativeBoundingBox == false));
 		// Handle local space usage
 		check(SpriteTemplate->LODLevels.Num() > 0);
 		UParticleLODLevel* LODLevel = SpriteTemplate->LODLevels[0];
@@ -202,8 +197,8 @@ void FParticleTrailsEmitterInstance_Base::UpdateBoundingBox(float DeltaTime)
 			// Set the min/max to the position of the trail
 			if (LODLevel->RequiredModule->bUseLocalSpace == false) 
 			{
-				ParticleBoundingBox.Max = Component->GetComponentLocation();
-				ParticleBoundingBox.Min = Component->GetComponentLocation();
+				ParticleBoundingBox.Max = Component.GetComponentTransform().GetLocation();
+				ParticleBoundingBox.Min = Component.GetComponentTransform().GetLocation();
 			}
 			else
 			{
@@ -214,7 +209,7 @@ void FParticleTrailsEmitterInstance_Base::UpdateBoundingBox(float DeltaTime)
 		ParticleBoundingBox.IsValid = true;
 
 		// Take scale into account
-		FVector Scale = Component->GetComponentTransform().GetScale3D();
+		FVector Scale = Component.GetComponentTransform().GetScale3D();
 
 		// As well as each particle
 		int32 LocalActiveParticles = ActiveParticles;
@@ -274,7 +269,7 @@ void FParticleTrailsEmitterInstance_Base::UpdateBoundingBox(float DeltaTime)
 		{
 			if (LODLevel->RequiredModule->bUseLocalSpace) 
 			{
-				ParticleBoundingBox = ParticleBoundingBox.TransformBy(Component->GetComponentTransform());
+				ParticleBoundingBox = ParticleBoundingBox.TransformBy(Component.GetComponentTransform());
 			}
 		}
 	}
@@ -285,7 +280,6 @@ void FParticleTrailsEmitterInstance_Base::UpdateBoundingBox(float DeltaTime)
  */
 void FParticleTrailsEmitterInstance_Base::ForceUpdateBoundingBox()
 {
-	if (Component)
 	{
 		// Handle local space usage
 		check(SpriteTemplate->LODLevels.Num() > 0);
@@ -295,8 +289,8 @@ void FParticleTrailsEmitterInstance_Base::ForceUpdateBoundingBox()
 		// Set the min/max to the position of the trail
 		if (LODLevel->RequiredModule->bUseLocalSpace == false) 
 		{
-			ParticleBoundingBox.Max = Component->GetComponentLocation();
-			ParticleBoundingBox.Min = Component->GetComponentLocation();
+			ParticleBoundingBox.Max = Component.GetComponentTransform().GetLocation();
+			ParticleBoundingBox.Min = Component.GetComponentTransform().GetLocation();
 		}
 		else
 		{
@@ -306,7 +300,7 @@ void FParticleTrailsEmitterInstance_Base::ForceUpdateBoundingBox()
 		ParticleBoundingBox.IsValid = true;
 
 		// Take scale into account
-		FVector Scale = Component->GetComponentTransform().GetScale3D();
+		FVector Scale = Component.GetComponentTransform().GetScale3D();
 
 		// As well as each particle
 		int32 LocalActiveParticles = ActiveParticles;
@@ -333,7 +327,7 @@ void FParticleTrailsEmitterInstance_Base::ForceUpdateBoundingBox()
 		// Transform bounding box into world space if the emitter uses a local space coordinate system.
 		if (LODLevel->RequiredModule->bUseLocalSpace) 
 		{
-			ParticleBoundingBox = ParticleBoundingBox.TransformBy(Component->GetComponentTransform());
+			ParticleBoundingBox = ParticleBoundingBox.TransformBy(Component.GetComponentTransform());
 		}
 	}
 }
@@ -347,9 +341,9 @@ void FParticleTrailsEmitterInstance_Base::KillParticles()
 	if (ActiveParticles > 0)
 	{
 		float CurrentTickTime = 0.0f;
-		if( Component && Component->GetWorld() )
+		if (Component.GetWorld())
 		{
-			CurrentTickTime = Component->GetWorld()->GetTimeSeconds();
+			CurrentTickTime = Component.GetWorld()->GetTimeSeconds();
 		}
 		bool bHasForceKillParticles = false;
 		// Loop over the active particles... If their RelativeTime is > 1.0f (indicating they are dead),
@@ -778,7 +772,7 @@ UMaterialInterface* FParticleTrailsEmitterInstance_Base::GetCurrentMaterial()
 	FParticleRibbonEmitterInstance.
 -----------------------------------------------------------------------------*/
 /** Constructor	*/
-FParticleRibbonEmitterInstance::FParticleRibbonEmitterInstance(UParticleSystemComponent& InComponent) :
+FParticleRibbonEmitterInstance::FParticleRibbonEmitterInstance(IParticleEmitterInstanceOwner& InComponent) :
 	  FParticleTrailsEmitterInstance_Base(InComponent)
 	, TrailTypeData(NULL)
 	, SpawnPerUnitModule(NULL)
@@ -991,7 +985,7 @@ bool FParticleRibbonEmitterInstance::GetSpawnPerUnitAmount(float DeltaTime, int3
 	{
 		bool bMoved = false;
 		float NewTravelLeftover = 0.0f;
-		float ParticlesPerUnit = SpawnPerUnitModule->SpawnPerUnit.GetValue(EmitterTime, Component) / SpawnPerUnitModule->UnitScalar;
+		float ParticlesPerUnit = SpawnPerUnitModule->SpawnPerUnit.GetValue(EmitterTime, Component.GetDistributionData()) / SpawnPerUnitModule->UnitScalar;
 		// Allow for PPU of 0.0f to allow for 'turning off' an emitter when moving
 		if (ParticlesPerUnit >= 0.0f)
 		{
@@ -1096,8 +1090,7 @@ bool FParticleRibbonEmitterInstance::GetSpawnPerUnitAmount(float DeltaTime, int3
 
 bool FParticleTrailsEmitterInstance_Base::AddParticleHelper(int32 InTrailIdx,
 	int32 StartParticleIndex, FTrailsBaseTypeDataPayload* StartTrailData,
-	int32 ParticleIndex, FTrailsBaseTypeDataPayload* TrailData,
-	UParticleSystemComponent* InPsysComp
+	int32 ParticleIndex, FTrailsBaseTypeDataPayload* TrailData
 	)
 {
 	bool bAddedParticle = false;
@@ -1121,11 +1114,8 @@ bool FParticleTrailsEmitterInstance_Base::AddParticleHelper(int32 InTrailIdx,
 				TrailData->bMovementSpawned ? TEXT("MOVESPAWN") : TEXT("SPAWNRATE"),
 				StartTrailData->SpawnTime,
 				StartTrailData->bMovementSpawned ? TEXT("MOVESPAWN") : TEXT("SPAWNRATE"),
-				InPsysComp ? 
-					(InPsysComp->Template ? *(InPsysComp->Template->GetPathName()) : TEXT("*** No Template")) :
-					TEXT("*** No Component"),
-				InPsysComp ? *(InPsysComp->GetPathName()) : TEXT("*** No Components")
-				);
+				(Component.GetTemplate() ? *(Component.GetTemplate()->GetPathName()) : TEXT("*** No Template")),
+				*Component.GetPathName());
 		}
 #endif
 
@@ -1156,10 +1146,8 @@ bool FParticleTrailsEmitterInstance_Base::AddParticleHelper(int32 InTrailIdx,
 				TrailData->bMovementSpawned ? TEXT("MOVESPAWN") : TEXT("SPAWNRATE"),
 				StartTrailData->SpawnTime,
 				StartTrailData->bMovementSpawned ? TEXT("MOVESPAWN") : TEXT("SPAWNRATE"),
-				InPsysComp ? 
-					(InPsysComp->Template ? *(InPsysComp->Template->GetPathName()) : TEXT("*** No Template")) :
-					TEXT("*** No Component"),
-				InPsysComp ? *(InPsysComp->GetPathName()) : TEXT("*** No Components"));
+				(Component.GetTemplate() ? *(Component.GetTemplate()->GetPathName()) : TEXT("*** No Template")),
+				*Component.GetPathName());
 		}
 #endif
 
@@ -1201,7 +1189,7 @@ void FParticleRibbonEmitterInstance::GetParticleLifetimeAndSize(int32 InTrailIdx
 			UParticleModuleLifetime* LifetimeModule = Cast<UParticleModuleLifetime>(LODLevel->SpawnModules[ModuleIdx]);
 			if (LifetimeModule != NULL)
 			{
-				float MaxLifetime = LifetimeModule->GetLifetimeValue({*this}, EmitterTime, Component);
+				float MaxLifetime = LifetimeModule->GetLifetimeValue({*this}, EmitterTime, Component.GetDistributionData());
 				if (CurrLifetime > 0.f)
 				{
 					// Another module already modified lifetime.
@@ -1267,9 +1255,9 @@ float FParticleRibbonEmitterInstance::Spawn(float DeltaTime)
 	// Figure out spawn rate for this tick.
 	if (bProcessSpawnRate)
 	{
-		float RateScale = LODLevel->SpawnModule->RateScale.GetValue(EmitterTime, Component) * LODLevel->SpawnModule->GetGlobalRateScale();
+		float RateScale = LODLevel->SpawnModule->RateScale.GetValue(EmitterTime, Component.GetDistributionData()) * LODLevel->SpawnModule->GetGlobalRateScale();
 		float QualityMult = SpriteTemplate->GetQualityLevelSpawnRateMult();
-		SpawnRate += LODLevel->SpawnModule->Rate.GetValue(EmitterTime, Component) * FMath::Clamp<float>(QualityMult, 0.0f, 1.0);
+		SpawnRate += LODLevel->SpawnModule->Rate.GetValue(EmitterTime, Component.GetDistributionData()) * FMath::Clamp<float>(QualityMult, 0.0f, 1.0);
 	}
 
 	// Take Bursts into account as well...
@@ -1355,7 +1343,7 @@ float FParticleRibbonEmitterInstance::Spawn(float DeltaTime)
 		FVector CurrentUp;
 		if (TrailTypeData->RenderAxis == Trails_SourceUp)
 		{
-			CurrentUp = Component->GetComponentTransform().GetScaledAxis( EAxis::Z );
+			CurrentUp = Component.GetComponentTransform().GetScaledAxis( EAxis::Z );
 		}
 		else
 		{
@@ -1439,9 +1427,6 @@ float FParticleRibbonEmitterInstance::Spawn(float DeltaTime)
 				bAddedParticle = AddParticleHelper(TrailIdx, 
 					StartIndex, (FTrailsBaseTypeDataPayload*)StartTrailData, 
 					ParticleIndex, (FTrailsBaseTypeDataPayload*)TrailData
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-					, Component
-#endif
 					);
 			}
 
@@ -1486,9 +1471,9 @@ float FParticleRibbonEmitterInstance::Spawn(float DeltaTime)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 				if ((int32)ActiveParticles > LocalMaxParticleInTrailCount)
 				{
-					if (Component && Component->GetWorld())
+					if (Component.GetWorld())
 					{
-						const FString TemplateName = Component->Template ? *Component->Template->GetName() : TEXT("No template");
+						const FString TemplateName = Component.GetTemplate() ? *Component.GetTemplate()->GetName() : TEXT("No template");
 						GMaxParticleInTrailCountWarningCS.Lock();
 						static TMap<FString, int32> TemplateMaxCountWarnings;
 						int32& MaxCount = TemplateMaxCountWarnings.FindOrAdd(TemplateName);
@@ -1825,7 +1810,7 @@ bool FParticleRibbonEmitterInstance::Spawn_Source(float DeltaTime)
 			float InvCount = 1.0f / MovementSpawnCount;
 			float Increment = DeltaTime / MovementSpawnCount;
 
-			FTransform SavedComponentToWorld = Component->GetComponentTransform();
+			FTransform SavedComponentToWorld = Component.GetComponentTransform();
 
 			// Spawn the given number of particles, interpolating between the current and last position/tangent
 			float CurrTimeStep = InvCount;
@@ -1862,7 +1847,7 @@ bool FParticleRibbonEmitterInstance::Spawn_Source(float DeltaTime)
 				float SpawnTime = DeltaTime - (SpawnIdx * Increment);
 				float TrueSpawnTime = Diff * TimeStep;
 
-				Component->SetComponentToWorld(FTransform(CurrRotation, CurrPosition));
+				Component.SetComponentToWorld(FTransform(CurrRotation, CurrPosition));
 
 				// Standard spawn setup
 				PreSpawn(Particle, CurrPosition, FVector::ZeroVector);
@@ -1892,7 +1877,7 @@ bool FParticleRibbonEmitterInstance::Spawn_Source(float DeltaTime)
 				Particle->Size.Y = Particle->Size.X;
 				Particle->BaseSize = Particle->Size;
 
-				Component->SetComponentToWorld(SavedComponentToWorld);
+				Component.SetComponentToWorld(SavedComponentToWorld);
 
 				// Trail specific...
 				// Clear the next and previous - just to be safe
@@ -1938,9 +1923,6 @@ bool FParticleRibbonEmitterInstance::Spawn_Source(float DeltaTime)
 					bAddedParticle = AddParticleHelper(TrailIdx,
 						StartIndex, (FTrailsBaseTypeDataPayload*)StartTrailData, 
 						ParticleIndex, (FTrailsBaseTypeDataPayload*)TrailData
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-						, Component
-#endif
 						);
 				}
 
@@ -1970,12 +1952,12 @@ bool FParticleRibbonEmitterInstance::Spawn_Source(float DeltaTime)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 					if ((int32)ActiveParticles > LocalMaxParticleInTrailCount)
 					{
-						if (Component->GetWorld())
+						if (Component.GetWorld())
 						{
 							FString ErrorMessage = 
 								FString::Printf(TEXT("Ribbon with too many particles: %5d vs. %5d, %s"), 
 								ActiveParticles, LocalMaxParticleInTrailCount,
-								Component ? Component->Template ? *(Component->Template->GetName()) : TEXT("No template") : TEXT("No component"));
+								Component.GetTemplate() ? *(Component.GetTemplate()->GetName()) : TEXT("No template"));
 							UE_LOG(LogParticles, Log, TEXT("%s"), *ErrorMessage);
 						}
 					}
@@ -2092,7 +2074,7 @@ void FParticleRibbonEmitterInstance::ResolveSource()
 		case PET2SRCM_Actor:
 			if (SourceActor == NULL)
 			{
-				const TArray<struct FParticleSysParam>& AsyncInstanceParameters = Component->GetAsyncInstanceParameters();
+				TArrayView<const FParticleSysParam> AsyncInstanceParameters = Component.GetAsyncInstanceParameters();
 				FParticleSysParam Param;
 				for (int32 ParamIdx = 0; ParamIdx < AsyncInstanceParameters.Num(); ParamIdx++)
 				{
@@ -2136,9 +2118,10 @@ void FParticleRibbonEmitterInstance::ResolveSource()
 		case PET2SRCM_Particle:
 			if (SourceEmitter == NULL)
 			{
-				for (int32 EmitterIdx = 0; EmitterIdx < Component->EmitterInstances.Num(); EmitterIdx++)
+				TArrayView<FParticleEmitterInstance*> EmitterInstances = Component.GetEmitterInstances();
+				for (int32 EmitterIdx = 0; EmitterIdx < EmitterInstances.Num(); EmitterIdx++)
 				{
-					FParticleEmitterInstance* EmitInst = Component->EmitterInstances[EmitterIdx];
+					FParticleEmitterInstance* EmitInst = EmitterInstances[EmitterIdx];
 					if (EmitInst && (EmitInst->SpriteTemplate->EmitterName == SourceModule->SourceName))
 					{
 						SourceEmitter = EmitInst;
@@ -2231,7 +2214,7 @@ void FParticleRibbonEmitterInstance::UpdateSourceData(float DeltaTime, bool bFir
 bool FParticleRibbonEmitterInstance::ResolveSourcePoint(int32 InTrailIdx, 
 	FVector& OutPosition, FQuat& OutRotation, FVector& OutUp, FVector& OutTangent, float& OutTangentStrength)
 {
-	const FTransform& AsyncComponentToWorld = Component->GetAsyncComponentToWorld();
+	const FTransform& AsyncComponentToWorld = Component.GetAsyncComponentToWorld();
 	bool bSourceWasSet = false;
 	// Resolve the source point...
 	if (SourceModule)
@@ -2317,10 +2300,10 @@ bool FParticleRibbonEmitterInstance::ResolveSourcePoint(int32 InTrailIdx,
 					if (SourceParticle != nullptr)
 					{
 						const FVector WorldOrigin = SourceEmitter->SimulationToWorld.GetOrigin();
-						UParticleSystemComponent* Comp = SourceEmitter->Component;
-						if (!ensureMsgf(!SourceParticle->Location.ContainsNaN(), TEXT("NaN in SourceParticle Location. Template: %s, Component: %s"), Comp ? *GetNameSafe(Comp->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Comp)) ||
-							!ensureMsgf(!SourceParticle->OldLocation.ContainsNaN(), TEXT("NaN in SourceParticle OldLocation. Template: %s, Component: %s"), Comp ? *GetNameSafe(Comp->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Comp)) ||
-							!ensureMsgf(!WorldOrigin.ContainsNaN(), TEXT("NaN in WorldOrigin. Template: %s, Component: %s"), Comp ? *GetNameSafe(Comp->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Comp))
+						IParticleEmitterInstanceOwner& Comp = SourceEmitter->Component;
+						if (!ensureMsgf(!SourceParticle->Location.ContainsNaN(), TEXT("NaN in SourceParticle Location. Template: %s, Component: %s"), *GetNameSafe(Comp.GetTemplate()), *Comp.GetPathName()) ||
+							!ensureMsgf(!SourceParticle->OldLocation.ContainsNaN(), TEXT("NaN in SourceParticle OldLocation. Template: %s, Component: %s"), *GetNameSafe(Comp.GetTemplate()), *Comp.GetPathName()) ||
+							!ensureMsgf(!WorldOrigin.ContainsNaN(), TEXT("NaN in WorldOrigin. Template: %s, Component: %s"), *GetNameSafe(Comp.GetTemplate()), *Comp.GetPathName())
 							)
 						{
 							UE_LOG(LogParticles, Warning, TEXT("TrailIdx: %d"), InTrailIdx);
@@ -2373,8 +2356,8 @@ bool FParticleRibbonEmitterInstance::ResolveSourcePoint(int32 InTrailIdx,
 					else
 					{
 						// Fall back to the emitter location??
-						OutPosition = SourceEmitter->Component->GetComponentLocation();
-						OutTangent = Component->PartSysVelocity;
+						OutPosition = SourceEmitter->Component.GetComponentTransform().GetLocation();
+						OutTangent = Component.GetPartSysVelocity();
 						//@todo. How to handle this... can potentially cause a jump from the emitter to the
 						// particle...
 						SourceTimes[InTrailIdx] = 0.0f;
@@ -2382,7 +2365,7 @@ bool FParticleRibbonEmitterInstance::ResolveSourcePoint(int32 InTrailIdx,
 					}
 					OutTangentStrength = OutTangent.SizeSquared();
 					//@todo. Allow particle rotation to define up??
-					OutUp = SourceEmitter->Component->GetComponentTransform().GetScaledAxis(EAxis::Z);
+					OutUp = SourceEmitter->Component.GetComponentTransform().GetScaledAxis(EAxis::Z);
 
 					//@todo. Where to get rotation from????
 					OutRotation = FQuat(0,0,0,1);
@@ -2421,7 +2404,7 @@ bool FParticleRibbonEmitterInstance::ResolveSourcePoint(int32 InTrailIdx,
 
 	if (bSourceWasSet == false)
 	{
-		OutPosition = Component->GetComponentLocation();
+		OutPosition = Component.GetComponentTransform().GetLocation();
 		if (SourceModule && (SourceModule->SourceOffsetCount > 0))
 		{
 			FVector SourceOffsetValue;
@@ -2430,15 +2413,15 @@ bool FParticleRibbonEmitterInstance::ResolveSourcePoint(int32 InTrailIdx,
 				if (CurrentLODLevel && (CurrentLODLevel->RequiredModule->bUseLocalSpace == false))
 				{
 					// Transform it
-					SourceOffsetValue = Component->GetComponentTransform().TransformVector(SourceOffsetValue);
+					SourceOffsetValue = Component.GetComponentTransform().TransformVector(SourceOffsetValue);
 				}
 				OutPosition += SourceOffsetValue;
 			}
 		}
-		OutRotation = Component->GetComponentQuat();
-		OutTangent = Component->PartSysVelocity;
+		OutRotation = Component.GetComponentTransform().GetRotation();
+		OutTangent = Component.GetPartSysVelocity();
 		OutTangentStrength = OutTangent.SizeSquared();
-		OutUp = Component->GetComponentTransform().GetScaledAxis(EAxis::Z);
+		OutUp = Component.GetComponentTransform().GetScaledAxis(EAxis::Z);
 
 		bSourceWasSet = true;
 	}
@@ -2747,7 +2730,7 @@ void FParticleRibbonEmitterInstance::GetAllocatedSize(int32& OutNum, int32& OutM
  */
 void FParticleRibbonEmitterInstance::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
-	if (CumulativeResourceSize.GetResourceSizeMode() == EResourceSizeMode::EstimatedTotal || (Component && Component->SceneProxy))
+	if (CumulativeResourceSize.GetResourceSizeMode() == EResourceSizeMode::EstimatedTotal || (Component.GetSceneProxy()))
 	{
 		int32 MaxActiveParticleDataSize = (ParticleData != NULL) ? (MaxActiveParticles * ParticleStride) : 0;
 		int32 MaxActiveParticleIndexSize = (ParticleIndices != NULL) ? (MaxActiveParticles * sizeof(uint16)) : 0;
@@ -2803,8 +2786,8 @@ bool FParticleRibbonEmitterInstance::FillReplayData(FDynamicEmitterReplayDataBas
 		UE_LOG(LogParticles, Warning, TEXT("\tActiveParticleCount = %d."), ActiveParticles);
 		UE_LOG(LogParticles, Warning, TEXT("\tTriangleCount = %d."), TriangleCount);
 		UE_LOG(LogParticles, Warning, TEXT("\tTrailCount = %d."), TrailCount);
-		UE_LOG(LogParticles, Warning, TEXT("\t%s"), Component ? Component->Template ? 
-			*(Component->Template->GetPathName()) : *(Component->GetName()) : TEXT("NO COMPONENT"));
+		UE_LOG(LogParticles, Warning, TEXT("\t%s"), Component.GetTemplate() ? 
+			*(Component.GetTemplate()->GetPathName()) : *(Component.GetName()));
 #endif
 		return false;
 	}
@@ -2826,12 +2809,12 @@ bool FParticleRibbonEmitterInstance::FillReplayData(FDynamicEmitterReplayDataBas
 // 					Component ? (Component->Template ? *Component->Template->GetName() : 
 // 					TEXT("No Template")) : TEXT("No Component"));
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-				if (Component && Component->GetWorld())
+				if (Component.GetWorld())
 				{
 					FString ErrorMessage = 
 						FString::Printf(TEXT("RIBBON: GetDynamicData -- TriangleCount == %d (APC = %4d) for PSys %s"),
 							TriangleCount, ActiveParticles, 
-							Component->Template ? *Component->Template->GetName() : TEXT("No Template"));
+							Component.GetTemplate() ? *Component.GetTemplate()->GetName() : TEXT("No Template"));
 					UE_LOG(LogParticles, Log, TEXT("%s"), *ErrorMessage);
 				}
 #endif	//#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -2886,7 +2869,7 @@ void FParticleRibbonEmitterInstance::ApplyWorldOffset(FVector InOffset, bool bWo
 //	FParticleAnimTrailEmitterInstance
 //
 /** Constructor	*/
-FParticleAnimTrailEmitterInstance::FParticleAnimTrailEmitterInstance(UParticleSystemComponent& InComponent) :
+FParticleAnimTrailEmitterInstance::FParticleAnimTrailEmitterInstance(IParticleEmitterInstanceOwner& InComponent) :
 	  FParticleTrailsEmitterInstance_Base(InComponent)
 	, TrailTypeData(NULL)
 	, SpawnPerUnitModule(NULL)
@@ -3147,7 +3130,7 @@ void FParticleAnimTrailEmitterInstance::SpawnParticle( int32& StartParticleIndex
 //	}
 //	else
 	{
-		UMeshComponent* MeshComp = Cast<UMeshComponent>(Component->GetAttachParent());
+		UMeshComponent* MeshComp = Cast<UMeshComponent>(Component.AsComponent()->GetAttachParent());
 		check(TrailTypeData);
 		check(MeshComp);
 
@@ -3363,10 +3346,10 @@ float FParticleAnimTrailEmitterInstance::Spawn(float DeltaTime)
 	if (bProcessSpawnRate)
 	{
 		int32 EffectsQuality = Scalability::GetEffectsQualityDirect(true);
-		float RateScale = LODLevel->SpawnModule->RateScale.GetValue(EmitterTime, Component) * LODLevel->SpawnModule->GetGlobalRateScale();
+		float RateScale = LODLevel->SpawnModule->RateScale.GetValue(EmitterTime, Component.GetDistributionData()) * LODLevel->SpawnModule->GetGlobalRateScale();
 		float QualityMult = 0.25f * (1 << EffectsQuality);
 		RateScale *= SpriteTemplate->QualityLevelSpawnRateScale*QualityMult;
-		SpawnRate += LODLevel->SpawnModule->Rate.GetValue(EmitterTime, Component) * FMath::Clamp<float>(RateScale, 0.0f, RateScale);
+		SpawnRate += LODLevel->SpawnModule->Rate.GetValue(EmitterTime, Component.GetDistributionData()) * FMath::Clamp<float>(RateScale, 0.0f, RateScale);
 	}
 
 	// Take Bursts into account as well...
@@ -3438,7 +3421,7 @@ float FParticleAnimTrailEmitterInstance::Spawn(float DeltaTime)
 	bool bTilingTrail = !FMath::IsNearlyZero(TrailTypeData->TilingDistance);
 
 	//The mesh we're sampline socket locations from.
-	UMeshComponent* MeshComp = Cast<UMeshComponent>(Component->GetAttachParent());
+	UMeshComponent* MeshComp = Cast<UMeshComponent>(Component.AsComponent()->GetAttachParent());
 
 	check(TrailTypeData);
 	// Don't allow new spawning if the emitter is finished
@@ -3563,10 +3546,9 @@ void FParticleAnimTrailEmitterInstance::UpdateSourceData(float DeltaTime, bool b
 void FParticleAnimTrailEmitterInstance::UpdateBoundingBox(float DeltaTime)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ParticleUpdateBounds);
-	if (Component)
 	{
-		bool bUpdateBox = ((Component->bWarmingUp == false) &&
-			(Component->Template != NULL) && (Component->Template->bUseFixedRelativeBoundingBox == false));
+		const UParticleSystem* Template = Component.GetTemplate();
+		bool bUpdateBox = ((Component.GetIsWarmingUp() == false) && (Template != NULL) && (Template->bUseFixedRelativeBoundingBox == false));
 		// Handle local space usage
 		check(SpriteTemplate->LODLevels.Num() > 0);
 		UParticleLODLevel* LODLevel = SpriteTemplate->LODLevels[0];
@@ -3577,8 +3559,8 @@ void FParticleAnimTrailEmitterInstance::UpdateBoundingBox(float DeltaTime)
 			// Set the min/max to the position of the trail
 			if (LODLevel->RequiredModule->bUseLocalSpace == false) 
 			{
-				ParticleBoundingBox.Max = Component->GetComponentLocation();
-				ParticleBoundingBox.Min = Component->GetComponentLocation();
+				ParticleBoundingBox.Max = Component.GetComponentTransform().GetLocation();
+				ParticleBoundingBox.Min = Component.GetComponentTransform().GetLocation();
 			}
 			else
 			{
@@ -3589,7 +3571,7 @@ void FParticleAnimTrailEmitterInstance::UpdateBoundingBox(float DeltaTime)
 		ParticleBoundingBox.IsValid = true;
 
 		// Take scale into account
-		FVector Scale = Component->GetComponentTransform().GetScale3D();
+		FVector Scale = Component.GetComponentTransform().GetScale3D();
 
 		// As well as each particle
 		int32 LocalActiveParticles = ActiveParticles;
@@ -3666,7 +3648,7 @@ void FParticleAnimTrailEmitterInstance::UpdateBoundingBox(float DeltaTime)
 		{
 			if (LODLevel->RequiredModule->bUseLocalSpace) 
 			{
-				ParticleBoundingBox = ParticleBoundingBox.TransformBy(Component->GetComponentTransform());
+				ParticleBoundingBox = ParticleBoundingBox.TransformBy(Component.GetComponentTransform());
 			}
 		}
 	}
@@ -3677,7 +3659,6 @@ void FParticleAnimTrailEmitterInstance::UpdateBoundingBox(float DeltaTime)
  */
 void FParticleAnimTrailEmitterInstance::ForceUpdateBoundingBox()
 {
-	if (Component)
 	{
 		// Handle local space usage
 		check(SpriteTemplate->LODLevels.Num() > 0);
@@ -3687,8 +3668,8 @@ void FParticleAnimTrailEmitterInstance::ForceUpdateBoundingBox()
 		// Set the min/max to the position of the trail
 		if (LODLevel->RequiredModule->bUseLocalSpace == false) 
 		{
-			ParticleBoundingBox.Max = Component->GetComponentLocation();
-			ParticleBoundingBox.Min = Component->GetComponentLocation();
+			ParticleBoundingBox.Max = Component.GetComponentTransform().GetLocation();
+			ParticleBoundingBox.Min = Component.GetComponentTransform().GetLocation();
 		}
 		else
 		{
@@ -3698,7 +3679,7 @@ void FParticleAnimTrailEmitterInstance::ForceUpdateBoundingBox()
 		ParticleBoundingBox.IsValid = true;
 
 		// Take scale into account
-		FVector Scale = Component->GetComponentTransform().GetScale3D();
+		FVector Scale = Component.GetComponentTransform().GetScale3D();
 
 		// As well as each particle
 		int32 LocalActiveParticles = ActiveParticles;
@@ -3750,7 +3731,7 @@ void FParticleAnimTrailEmitterInstance::ForceUpdateBoundingBox()
 		// Transform bounding box into world space if the emitter uses a local space coordinate system.
 		if (LODLevel->RequiredModule->bUseLocalSpace) 
 		{
-			ParticleBoundingBox = ParticleBoundingBox.TransformBy(Component->GetComponentTransform());
+			ParticleBoundingBox = ParticleBoundingBox.TransformBy(Component.GetComponentTransform());
 		}
 	}
 }
@@ -4065,7 +4046,7 @@ void FParticleAnimTrailEmitterInstance::GetAllocatedSize(int32& OutNum, int32& O
  */
 void FParticleAnimTrailEmitterInstance::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
-	if (CumulativeResourceSize.GetResourceSizeMode() == EResourceSizeMode::EstimatedTotal || (Component && Component->SceneProxy))
+	if (CumulativeResourceSize.GetResourceSizeMode() == EResourceSizeMode::EstimatedTotal || (Component.GetSceneProxy()))
 	{
 		int32 MaxActiveParticleDataSize = (ParticleData != NULL) ? (MaxActiveParticles * ParticleStride) : 0;
 		int32 MaxActiveParticleIndexSize = (ParticleIndices != NULL) ? (MaxActiveParticles * sizeof(uint16)) : 0;
@@ -4176,8 +4157,8 @@ bool FParticleAnimTrailEmitterInstance::FillReplayData( FDynamicEmitterReplayDat
 		UE_LOG(LogParticles, Warning, TEXT("\tActiveParticleCount = %d."), ActiveParticles);
 		UE_LOG(LogParticles, Warning, TEXT("\tTriangleCount = %d."), TriangleCount);
 		UE_LOG(LogParticles, Warning, TEXT("\tTrailCount = %d."), TrailCount);
-		UE_LOG(LogParticles, Warning, TEXT("\t%s"), Component ? Component->Template ? 
-			*(Component->Template->GetPathName()) : *(Component->GetName()) : TEXT("NO COMPONENT"));
+		UE_LOG(LogParticles, Warning, TEXT("\t%s"), Component.GetTemplate() ? 
+			*(Component.GetTemplate()->GetPathName()) : *(Component.GetName()));
 #endif
 		return false;
 	}
@@ -4197,12 +4178,12 @@ bool FParticleAnimTrailEmitterInstance::FillReplayData( FDynamicEmitterReplayDat
 // 					Component ? (Component->Template ? *Component->Template->GetName() : 
 // 					TEXT("No Template")) : TEXT("No Component"));
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (Component && Component->GetWorld())
+			if (Component.GetWorld())
 			{
 				FString ErrorMessage = 
 					FString::Printf(TEXT("ANIMTRAIL: GetDynamicData -- TriangleCount == 0 (APC = %4d) for PSys %s"),
 					ActiveParticles, 
-					Component->Template ? *Component->Template->GetName() : TEXT("No Template"));
+					Component.GetTemplate() ? *Component.GetTemplate()->GetName() : TEXT("No Template"));
 				UE_LOG(LogParticles, Log, TEXT("%s"), *ErrorMessage);
 			}
 
@@ -4337,7 +4318,7 @@ void FParticleTrailsEmitterInstance_Base::DumpCircularTrailsSpam()
 {
 	if (GbEnableCircularAnimTrailDump > 0)
 	{
-		UE_LOG(LogParticles, Warning, TEXT("Circular links in Anim Trail discovered. \nPSys: %s\nEmitter: %s"), *Component->Template->GetFullName(), *SpriteTemplate->GetEmitterName().ToString());
+		UE_LOG(LogParticles, Warning, TEXT("Circular links in Anim Trail discovered. \nPSys: %s\nEmitter: %s"), *Component.GetTemplate()->GetFullName(), *SpriteTemplate->GetEmitterName().ToString());
 		if (GbEnableCircularAnimTrailDump > 1)
 		{
 			PrintAllActiveParticles();

@@ -222,7 +222,7 @@ class UParticleModuleTypeDataBeam2 : public UParticleModuleTypeDataBase
 
 
 	//~ Begin UParticleModuleTypeDataBase Interface
-	virtual FParticleEmitterInstance* CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent& InComponent) override;
+	virtual FParticleEmitterInstance* CreateInstance(UParticleEmitter* InEmitterParent, IParticleEmitterInstanceOwner& InComponent) override;
 	virtual void CacheModuleInfo(UParticleEmitter* Emitter) override;
 	virtual const FVertexFactoryType* GetVertexFactoryType() const override;
 	virtual EPrimitiveType GetPrimitiveType() const { return PT_TriangleStrip; }

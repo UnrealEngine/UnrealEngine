@@ -22,6 +22,7 @@
 #include "Particles/Emitter.h"
 #include "Particles/Orientation/ParticleModuleOrientationAxisLock.h"
 #include "ParticleEmitterInstances.h"
+#include "ParticleEmitterInstanceOwner.h"
 #include "Particles/ParticleModule.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Distributions/DistributionFloatConstant.h"
@@ -87,6 +88,7 @@
 #include "Particles/SubUV/ParticleModuleSubUV.h"
 #include "Particles/ParticleSystemManager.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ParticleSystemComponent)
 
 DECLARE_CYCLE_STAT(TEXT("ParticleComponent InitParticles GT"), STAT_ParticleSystemComponent_InitParticles, STATGROUP_Particles);
 DECLARE_CYCLE_STAT(TEXT("ParticleComponent SendRenderDynamicData GT"), STAT_ParticleSystemComponent_SendRenderDynamicData_Concurrent, STATGROUP_Particles);
@@ -922,7 +924,7 @@ UParticleEmitter::UParticleEmitter(const FObjectInitializer& ObjectInitializer)
 
 }
 
-FParticleEmitterInstance* UParticleEmitter::CreateInstance(UParticleSystemComponent& InComponent)
+FParticleEmitterInstance* UParticleEmitter::CreateInstance(IParticleEmitterInstanceOwner& InComponent)
 {
 	UE_LOG(LogParticles, Fatal,TEXT("UParticleEmitter::CreateInstance is pure virtual")); 
 	return NULL; 
@@ -1564,12 +1566,12 @@ void UParticleEmitter::EditorUpdateCurrentLOD(FParticleEmitterInstance* Instance
 	UParticleLODLevel*	Higher			= NULL;
 
 	int32 SetLODLevel = -1;
-	if (Instance->Component && Instance->Component->Template)
+	if (const UParticleSystem* Template = Instance->Component.GetTemplate())
 	{
-		int32 DesiredLODLevel = Instance->Component->Template->EditorLODSetting;
+		int32 DesiredLODLevel = Template->EditorLODSetting;
 		if (GIsEditor && GEngine->bEnableEditorPSysRealtimeLOD)
 		{
-			DesiredLODLevel = Instance->Component->GetCurrentLODIndex();
+			DesiredLODLevel = Instance->Component.GetCurrentLODIndex();
 		}
 
 		for (int32 LevelIndex = 0; LevelIndex < LODLevels.Num(); LevelIndex++)
@@ -2050,7 +2052,7 @@ void UParticleSpriteEmitter::PostLoad()
 	}
 }
 
-FParticleEmitterInstance* UParticleSpriteEmitter::CreateInstance(UParticleSystemComponent& InComponent)
+FParticleEmitterInstance* UParticleSpriteEmitter::CreateInstance(IParticleEmitterInstanceOwner& InComponent)
 {
 	// If this emitter was cooked out or has no valid LOD levels don't create an instance for it.
 	if ((bCookedOut == true) || (LODLevels.Num() == 0))
@@ -3587,6 +3589,78 @@ void UFXSystemComponent::PrecacheAssetPSOs(UFXSystemAsset* FXSystemAsset)
 	bPSOPrecacheCalled = true;
 #endif // UE_WITH_PSO_PRECACHING
 }
+
+
+class UParticleSystemComponent::FInstanceOwner : public IParticleEmitterInstanceOwner
+{
+public:
+	FInstanceOwner(UParticleSystemComponent* InComponent) : Component(InComponent) {}
+
+	virtual const FTransform& GetAsyncComponentToWorld() const override { return Component->GetAsyncComponentToWorld(); }
+
+	virtual UObject* GetDistributionData() const override { return Component; }
+	virtual const FTransform& GetComponentTransform() const override { return Component->GetComponentTransform(); }
+	virtual FRotator GetComponentRotation() const override { return Component->GetComponentRotation(); }
+	virtual const FTransform& GetComponentToWorld() const override { return Component->GetComponentToWorld(); }
+	virtual const FBoxSphereBounds& GetBounds() const override { return Component->Bounds; }
+	virtual UWorld* GetWorld() const override { return Component->GetWorld(); }
+	virtual bool GetFloatParameter(const FName InName, float& OutFloat) override { return Component->GetFloatParameter(InName, OutFloat); }
+	virtual const FVector3f& GetLWCTile() const override { return Component->GetLWCTile(); }
+	virtual FString GetName() const override { return Component->GetName(); }
+	virtual FString GetFullName() const override { return Component->GetFullName(); }
+	virtual FString GetPathName() const override { return Component->GetPathName(); }
+	virtual bool IsActive() const override { return Component->IsActive(); }
+	virtual bool IsValidLowLevel() const override { return Component->IsValidLowLevel(); }
+	virtual TArrayView<const FParticleSysParam> GetAsyncInstanceParameters() override { return Component->GetAsyncInstanceParameters(); }
+	virtual int32 GetCurrentDetailMode() const override { return Component->GetCurrentDetailMode(); }
+	virtual int32 GetCurrentLODIndex() const override { return Component->GetCurrentLODIndex(); }
+	virtual const FVector& GetPartSysVelocity() const override { return Component->PartSysVelocity; }
+	virtual const FVector& GetOldPosition() const override { return Component->OldPosition; }
+	virtual FFXSystem* GetFXSystem() const override { return Component->FXSystem; }
+	virtual const UParticleSystem* GetTemplate() const override { return Component->Template; }
+	virtual TArrayView<const FParticleSysParam> GetInstanceParameters() const override { return Component->InstanceParameters; }
+	virtual TArrayView<FParticleEmitterInstance*> GetEmitterInstances() const override { return Component->EmitterInstances; }
+	virtual TArrayView<TObjectPtr<UMaterialInterface>> GetEmitterMaterials() const override { return Component->EmitterMaterials; }
+	virtual FPrimitiveSceneProxy* GetSceneProxy() const override { return Component->SceneProxy; }
+	virtual bool GetIsWarmingUp() const override { return Component->bWarmingUp; }
+	virtual bool GetJustRegistered() const override { return Component->bJustRegistered; }
+	virtual float GetWarmupTime() const override { return Component->WarmupTime; }
+	virtual float GetEmitterDelay() const override { return Component->EmitterDelay; }
+	virtual FRandomStream& GetRandomStream() const override { return Component->RandomStream; }
+
+	virtual void SetComponentToWorld(const FTransform& NewComponentToWorld) override { Component->SetComponentToWorld(NewComponentToWorld); }
+	virtual void DeactivateNextTick() override { Component->DeactivaateNextTick(); }
+
+	virtual UParticleSystemComponent* AsComponent() const override { return Component; }
+
+	virtual void ReportEventSpawn(const FName InEventName, const float InEmitterTime, const FVector InLocation, const FVector InVelocity, const TArray<class UParticleModuleEventSendToGame*>& InEventData) override
+	{
+		Component->ReportEventSpawn(InEventName, InEmitterTime, InLocation, InVelocity, InEventData);
+	}
+
+	virtual void ReportEventDeath(const FName InEventName, const float InEmitterTime, const FVector InLocation, const FVector InVelocity, const TArray<class UParticleModuleEventSendToGame*>& InEventData, const float InParticleTime) override
+	{
+		Component->ReportEventDeath(InEventName, InEmitterTime, InLocation, InVelocity, InEventData, InParticleTime);
+	}
+
+	virtual void ReportEventCollision(const FName InEventName, const float InEmitterTime, const FVector InLocation, const FVector InDirection, const FVector InVelocity, const TArray<class UParticleModuleEventSendToGame*>& InEventData, const float InParticleTime, const FVector InNormal, const float InTime, const int32 InItem, const FName InBoneName, UPhysicalMaterial* PhysMat) override
+	{
+		Component->ReportEventCollision(InEventName, InEmitterTime, InLocation, InDirection, InVelocity, InEventData, InParticleTime, InNormal, InTime, InItem, InBoneName, PhysMat);
+	}
+
+	virtual void ReportEventBurst(const FName InEventName, const float InEmitterTime, const int32 ParticleCount, const FVector InLocation, const TArray<class UParticleModuleEventSendToGame*>& InEventData) override
+	{
+		Component->ReportEventBurst(InEventName, InEmitterTime, ParticleCount, InLocation, InEventData);
+	}
+
+	virtual TArrayView<FParticleEventSpawnData> GetSpawnEvents() const override { return Component->SpawnEvents; }
+	virtual TArrayView<FParticleEventDeathData> GetDeathEvents() const override { return Component->DeathEvents; }
+	virtual TArrayView<FParticleEventCollideData> GetCollisionEvents() const override { return Component->CollisionEvents; }
+	virtual TArrayView<FParticleEventBurstData> GetBurstEvents() const override { return Component->BurstEvents; }
+	virtual TArrayView<FParticleEventKismetData> GetKismetEvents() const override { return Component->KismetEvents; }
+
+	UParticleSystemComponent* Component;
+};
 
 FOnSystemPreActivationChange UParticleSystemComponent::OnSystemPreActivationChange;
 
@@ -5966,7 +6040,12 @@ void UParticleSystemComponent::InitParticles()
 					}
 					else
 					{
-						Instance = Emitter->CreateInstance(*this);
+						if (!InstanceOwner)
+						{
+							InstanceOwner = MakeUnique<FInstanceOwner>(this);
+						}
+
+						Instance = Emitter->CreateInstance(*InstanceOwner);
 						EmitterInstances[Idx] = Instance;
 					}
 
@@ -6059,7 +6138,6 @@ void UParticleSystemComponent::ResetParticles(bool bEmptyInstances)
 				if (!(!bIsGameWorld || bEmptyInstances))
 				{
 					EmitterInstance->SpriteTemplate	= NULL;
-					EmitterInstance->Component	= NULL;
 				}
 			}
 		}

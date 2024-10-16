@@ -13,10 +13,6 @@
 #include "Particles/TypeData/ParticleModuleTypeDataBase.h"
 #include "ParticleModuleTypeDataRibbon.generated.h"
 
-class UParticleEmitter;
-class UParticleSystemComponent;
-struct FParticleEmitterInstance;
-
 UENUM()
 enum ETrailsRenderAxisOption : int
 {
@@ -177,7 +173,7 @@ class UParticleModuleTypeDataRibbon : public UParticleModuleTypeDataBase
 	//~ End UParticleModule Interface
 
 	//~ Begin UParticleModuleTypeDataBase Interface
-	virtual FParticleEmitterInstance* CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent& InComponent) override;
+	virtual FParticleEmitterInstance* CreateInstance(UParticleEmitter* InEmitterParent, IParticleEmitterInstanceOwner& InComponent) override;
 	virtual const FVertexFactoryType* GetVertexFactoryType() const override;
 	virtual EPrimitiveType GetPrimitiveType() const override { return PT_TriangleStrip; }
 	virtual void CollectPSOPrecacheData(const UParticleEmitter* Emitter, FPSOPrecacheParams& OutParams) override;

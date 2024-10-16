@@ -9,8 +9,8 @@
 #include "Particles/ParticleModule.h"
 #include "ParticleModuleTypeDataBase.generated.h"
 
+class IParticleEmitterInstanceOwner;
 class UParticleEmitter;
-class UParticleSystemComponent;
 struct FParticleEmitterInstance;
 
 UCLASS(editinlinenew, hidecategories=Object, abstract, MinimalAPI)
@@ -35,7 +35,7 @@ class UParticleModuleTypeDataBase : public UParticleModule
 	virtual bool RequiresBuild() const { return false; }
 
 	// @todo document
-	virtual FParticleEmitterInstance* CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent& InComponent);
+	virtual FParticleEmitterInstance* CreateInstance(UParticleEmitter* InEmitterParent, IParticleEmitterInstanceOwner& InComponent);
 
 	virtual const FVertexFactoryType* GetVertexFactoryType() const { return nullptr; }
 	virtual EPrimitiveType GetPrimitiveType() const { return PT_TriangleList; }

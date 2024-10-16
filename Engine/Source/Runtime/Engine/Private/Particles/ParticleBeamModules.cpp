@@ -7,6 +7,7 @@
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleModule.h"
 #include "ParticleEmitterInstances.h"
+#include "ParticleEmitterInstanceOwner.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Distributions/DistributionFloatConstant.h"
 #include "Distributions/DistributionVectorConstant.h"
@@ -127,7 +128,7 @@ void UParticleModuleTypeDataBeam2::Spawn(const FSpawnContext& Context)
 	// If there is no Source module, use the emitter position as the source point
 	if (BeamInst->BeamModule_Source == NULL)
 	{
-		BeamData->SourcePoint	= Owner->Component->GetComponentLocation();
+		BeamData->SourcePoint	= Owner->Component.GetComponentTransform().GetLocation();
 		BeamData->SourceTangent = Context.GetTransform().GetScaledAxis( EAxis::X );
 		BeamData->SourceStrength = 1.0f;
 	}
@@ -246,7 +247,7 @@ void UParticleModuleTypeDataBeam2::Update(const FUpdateContext& Context)
 		// If there is no Source module, use the emitter location
 		if (BeamInst->BeamModule_Source == NULL)
 		{
-			BeamData->SourcePoint	= Owner->Component->GetComponentLocation();
+			BeamData->SourcePoint	= Owner->Component.GetComponentTransform().GetLocation();
 			BeamData->SourceTangent = Context.GetTransform().GetScaledAxis( EAxis::X );
 		}
 
@@ -686,7 +687,7 @@ void UParticleModuleTypeDataBeam2::PostEditChangeProperty(FPropertyChangedEvent&
 }
 #endif // WITH_EDITOR
 
-FParticleEmitterInstance* UParticleModuleTypeDataBeam2::CreateInstance(UParticleEmitter* InEmitterParent, UParticleSystemComponent& InComponent)
+FParticleEmitterInstance* UParticleModuleTypeDataBeam2::CreateInstance(UParticleEmitter* InEmitterParent, IParticleEmitterInstanceOwner& InComponent)
 {
 	SetToSensibleDefaults(InEmitterParent);
 	FParticleEmitterInstance* Instance = new FParticleBeam2EmitterInstance(InComponent);
@@ -1906,7 +1907,7 @@ bool UParticleModuleBeamSource::ResolveSourceData(const FContext& Context, FPart
 			break;
 		case PEB2STM_Emitter:
 			// The position of the owner component is the source
-			BeamData->SourcePoint	= BeamInst->Component->GetComponentLocation();
+			BeamData->SourcePoint	= BeamInst->Component.GetComponentTransform().GetLocation();
 			bSetSource				= true;
 			break;
 		case PEB2STM_Particle:
@@ -1972,15 +1973,15 @@ bool UParticleModuleBeamSource::ResolveSourceData(const FContext& Context, FPart
 
 						// Grab the particle
 
-						UParticleSystemComponent* Comp = BeamInst->SourceEmitter->Component;
+						IParticleEmitterInstanceOwner& Comp = BeamInst->SourceEmitter->Component;
 						FBaseParticle* SourceParticle = (SourceIndex >= 0) ? BeamInst->SourceEmitter->GetParticleDirect(SourceIndex) : nullptr;
 						if (SourceParticle != nullptr)
 						{
 							const FVector WorldOrigin = BeamInst->SourceEmitter->SimulationToWorld.GetOrigin();
 
-							if (!ensureMsgf(!SourceParticle->Location.ContainsNaN(), TEXT("NaN in SourceParticle Location. Template: %s, Component: %s"), Comp ? *GetNameSafe(Comp->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Comp)) ||
-								!ensureMsgf(!SourceParticle->OldLocation.ContainsNaN(), TEXT("NaN in SourceParticle OldLocation. Template: %s, Component: %s"), Comp ? *GetNameSafe(Comp->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Comp)) ||
-								!ensureMsgf(!WorldOrigin.ContainsNaN(), TEXT("NaN in WorldOrigin. Template: %s, Component: %s"), Comp ? *GetNameSafe(Comp->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Comp))
+							if (!ensureMsgf(!SourceParticle->Location.ContainsNaN(), TEXT("NaN in SourceParticle Location. Template: %s, Component: %s"), *GetNameSafe(Comp.GetTemplate()), *Comp.GetPathName()) ||
+								!ensureMsgf(!SourceParticle->OldLocation.ContainsNaN(), TEXT("NaN in SourceParticle OldLocation. Template: %s, Component: %s"), *GetNameSafe(Comp.GetTemplate()), *Comp.GetPathName()) ||
+								!ensureMsgf(!WorldOrigin.ContainsNaN(), TEXT("NaN in WorldOrigin. Template: %s, Component: %s"), *GetNameSafe(Comp.GetTemplate()), *Comp.GetPathName())
 								)
 							{
 								// Contains NaN!
@@ -1995,7 +1996,7 @@ bool UParticleModuleBeamSource::ResolveSourceData(const FContext& Context, FPart
 						else
 						{
 							// Fall back to the emitter location??
-							BeamData->SourcePoint = Comp->GetComponentLocation();
+							BeamData->SourcePoint = Comp.GetComponentTransform().GetLocation();
 							bSetSource = true;
 
 							//@todo. How to handle this... can potentially cause a jump from the emitter to the
@@ -2029,7 +2030,7 @@ bool UParticleModuleBeamSource::ResolveSourceData(const FContext& Context, FPart
 				// Use the value as a world space position
 				BeamData->SourcePoint	= Source.GetValue(BeamInst->EmitterTime, Context.GetDistributionData());
 				// Take into account current world origin offset
-				BeamData->SourcePoint  -= (FVector)BeamInst->Component->GetWorld()->OriginLocation;
+				BeamData->SourcePoint  -= (FVector)BeamInst->Component.GetWorld()->OriginLocation;
 			}
 			else
 			{
@@ -2438,15 +2439,15 @@ bool UParticleModuleBeamTarget::ResolveTargetData(const FContext& Context, FPart
 
 							// Grab the particle
 
-							UParticleSystemComponent* Comp = BeamInst->TargetEmitter->Component;
+							IParticleEmitterInstanceOwner& Comp = BeamInst->TargetEmitter->Component;
 							FBaseParticle* TargetParticle = (TargetIndex >= 0) ? BeamInst->TargetEmitter->GetParticleDirect(TargetIndex) : nullptr;
 							if (TargetParticle != nullptr)
 							{
 								const FVector WorldOrigin = BeamInst->TargetEmitter->SimulationToWorld.GetOrigin();
 
-								if (!ensureMsgf(!TargetParticle->Location.ContainsNaN(), TEXT("NaN in TargetParticle Location. Template: %s, Component: %s"), Comp ? *GetNameSafe(Comp->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Comp)) ||
-									!ensureMsgf(!TargetParticle->OldLocation.ContainsNaN(), TEXT("NaN in TargetParticle OldLocation. Template: %s, Component: %s"), Comp ? *GetNameSafe(Comp->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Comp)) ||
-									!ensureMsgf(!WorldOrigin.ContainsNaN(), TEXT("NaN in WorldOrigin. Template: %s, Component: %s"), Comp ? *GetNameSafe(Comp->Template) : TEXT("UNKNOWN"), *GetPathNameSafe(Comp))
+								if (!ensureMsgf(!TargetParticle->Location.ContainsNaN(), TEXT("NaN in TargetParticle Location. Template: %s, Component: %s"), *GetNameSafe(Comp.GetTemplate()), *Comp.GetPathName()) ||
+									!ensureMsgf(!TargetParticle->OldLocation.ContainsNaN(), TEXT("NaN in TargetParticle OldLocation. Template: %s, Component: %s"), *GetNameSafe(Comp.GetTemplate()), *Comp.GetPathName()) ||
+									!ensureMsgf(!WorldOrigin.ContainsNaN(), TEXT("NaN in WorldOrigin. Template: %s, Component: %s"), *GetNameSafe(Comp.GetTemplate()), *Comp.GetPathName())
 									)
 								{
 									// Contains NaN!
@@ -2460,7 +2461,7 @@ bool UParticleModuleBeamTarget::ResolveTargetData(const FContext& Context, FPart
 							else
 							{
 								// Fall back to the emitter location??
-								LocalTargetPosition = BeamInst->TargetEmitter->Component->GetComponentLocation();
+								LocalTargetPosition = BeamInst->TargetEmitter->Component.GetComponentTransform().GetLocation();
 								//@todo. How to handle this... can potentially cause a jump from the emitter to the
 								// particle...
 								TargetIndex = -1;//No valid particle Target;
@@ -2493,7 +2494,7 @@ bool UParticleModuleBeamTarget::ResolveTargetData(const FContext& Context, FPart
 			{
 				BeamData->TargetPoint	= Target.GetValue(BeamInst->EmitterTime, Context.GetDistributionData());
 				// Take into account current world origin offset
-				BeamData->TargetPoint  -= (FVector)BeamInst->Component->GetWorld()->OriginLocation;
+				BeamData->TargetPoint  -= (FVector)BeamInst->Component.GetWorld()->OriginLocation;
 			}
 			else
 			{

@@ -10,6 +10,7 @@
 #include "Materials/Material.h"
 #include "MaterialDomain.h"
 #include "ParticleEmitterInstances.h"
+#include "ParticleEmitterInstanceOwner.h"
 #include "Particles/Beam/ParticleModuleBeamBase.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Particles/Beam/ParticleModuleBeamModifier.h"
@@ -53,7 +54,7 @@ DECLARE_CYCLE_STAT(TEXT("BeamEmitterInstance Init"), STAT_BeamEmitterInstance_In
  *	Structure for beam emitter instances
  */
 /** Constructor	*/
-FParticleBeam2EmitterInstance::FParticleBeam2EmitterInstance(UParticleSystemComponent& InComponent) :
+FParticleBeam2EmitterInstance::FParticleBeam2EmitterInstance(IParticleEmitterInstanceOwner& InComponent) :
 	FParticleEmitterInstance(InComponent)
 	, BeamTypeData(NULL)
 	, BeamModule_Source(NULL)
@@ -470,7 +471,6 @@ void FParticleBeam2EmitterInstance::Init()
 void FParticleBeam2EmitterInstance::Tick(float DeltaTime, bool bSuppressSpawning)
 {
 	SCOPE_CYCLE_COUNTER(STAT_BeamTickTime);
-	if (Component)
 	{
 		UParticleLODLevel* LODLevel = SpriteTemplate->GetCurrentLODLevel(this);
 		check(LODLevel);	// TTP #33141
@@ -494,7 +494,7 @@ void FParticleBeam2EmitterInstance::Tick(float DeltaTime, bool bSuppressSpawning
 					// and focus strictly on the BurstList...
 					float SpawnRate = 0.0f;
 					// Figure out spawn rate for this tick.
-					SpawnRate = LODLevel->SpawnModule->Rate.GetValue(EmitterTime, Component);
+					SpawnRate = LODLevel->SpawnModule->Rate.GetValue(EmitterTime, Component.GetDistributionData());
 					// Take Bursts into account as well...
 					int32		Burst = 0;
 					float	BurstTime = GetCurrentBurstRateOffset(DeltaTime, Burst);
@@ -635,19 +635,18 @@ void FParticleBeam2EmitterInstance::SetCurrentLODIndex(int32 InLODIndex, bool bI
 void FParticleBeam2EmitterInstance::UpdateBoundingBox(float DeltaTime)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ParticleUpdateBounds);
-	if (Component)
 	{
-		bool bUpdateBox = ((Component->bWarmingUp == false) &&
-			(Component->Template != NULL) && (Component->Template->bUseFixedRelativeBoundingBox == false));
+		const UParticleSystem* Template = Component.GetTemplate();
+		bool bUpdateBox = ((Component.GetIsWarmingUp() == false) && (Template != NULL) && (Template->bUseFixedRelativeBoundingBox == false));
 		float MaxSizeScale	= 1.0f;
 		if (bUpdateBox)
 		{
 			ParticleBoundingBox.Init();
 
 			//@todo. Currently, we don't support UseLocalSpace for beams
-			//if (Template->UseLocalSpace == false) 
+			//if (Template.UseLocalSpace == false) 
 			{
-				ParticleBoundingBox += Component->GetComponentLocation();
+				ParticleBoundingBox += Component.GetComponentTransform().GetLocation();
 			}
 		}
 
@@ -660,7 +659,7 @@ void FParticleBeam2EmitterInstance::UpdateBoundingBox(float DeltaTime)
 		}
 
 		// Take scale into account as well
-		FVector Scale = Component->GetComponentTransform().GetScale3D();
+		FVector Scale = Component.GetComponentTransform().GetScale3D();
 
 		bool bSkipDoubleSpawnUpdate = !SpriteTemplate->bUseLegacySpawningBehavior;
 		// Take each particle into account
@@ -726,11 +725,10 @@ void FParticleBeam2EmitterInstance::UpdateBoundingBox(float DeltaTime)
  */
 void FParticleBeam2EmitterInstance::ForceUpdateBoundingBox()
 {
-	if (Component)
 	{
 		float MaxSizeScale	= 1.0f;
 		ParticleBoundingBox.Init();
-		ParticleBoundingBox += Component->GetComponentLocation();
+		ParticleBoundingBox += Component.GetComponentTransform().GetLocation();
 
 		FVector	NoiseMin(0.0f);
 		FVector NoiseMax(0.0f);
@@ -741,7 +739,7 @@ void FParticleBeam2EmitterInstance::ForceUpdateBoundingBox()
 		}
 
 		// Take scale into account as well
-		FVector Scale = Component->GetComponentTransform().GetScale3D();
+		FVector Scale = Component.GetComponentTransform().GetScale3D();
 
 		// Take each particle into account
 		for (int32 i=0; i<ActiveParticles; i++)
@@ -1014,10 +1012,11 @@ void FParticleBeam2EmitterInstance::ResolveSource()
 			{
 			case PEB2STM_Actor:
 				{
+					TArrayView<const FParticleSysParam> InstanceParameters = Component.GetInstanceParameters();
 					FParticleSysParam Param;
-					for (int32 i = 0; i < Component->InstanceParameters.Num(); i++)
+					for (int32 i = 0; i < InstanceParameters.Num(); i++)
 					{
-						Param = Component->InstanceParameters[i];
+						Param = InstanceParameters[i];
 						if (Param.Name == BeamModule_Source->SourceName)
 						{
 							SourceActor = Param.Actor;
@@ -1030,9 +1029,10 @@ void FParticleBeam2EmitterInstance::ResolveSource()
 			case PEB2STM_Particle:
 				if (SourceEmitter == NULL)
 				{
-					for (int32 ii = 0; ii < Component->EmitterInstances.Num(); ii++)
+					TArrayView<FParticleEmitterInstance*> EmitterInstances = Component.GetEmitterInstances();
+					for (int32 ii = 0; ii < EmitterInstances.Num(); ii++)
 					{
-						FParticleEmitterInstance* pkEmitInst = Component->EmitterInstances[ii];
+						FParticleEmitterInstance* pkEmitInst = EmitterInstances[ii];
 						if (pkEmitInst && (pkEmitInst->SpriteTemplate->EmitterName == BeamModule_Source->SourceName))
 						{
 							SourceEmitter = pkEmitInst;
@@ -1060,10 +1060,11 @@ void FParticleBeam2EmitterInstance::ResolveTarget()
 			{
 			case PEB2STM_Actor:
 				{
+					TArrayView<const FParticleSysParam> InstanceParameters = Component.GetInstanceParameters();
 					FParticleSysParam Param;
-					for (int32 i = 0; i < Component->InstanceParameters.Num(); i++)
+					for (int32 i = 0; i < InstanceParameters.Num(); i++)
 					{
-						Param = Component->InstanceParameters[i];
+						Param = InstanceParameters[i];
 						if (Param.Name == BeamModule_Target->TargetName)
 						{
 							TargetActor = Param.Actor;
@@ -1076,9 +1077,10 @@ void FParticleBeam2EmitterInstance::ResolveTarget()
 			case PEB2STM_Particle:
 				if (TargetEmitter == NULL)
 				{
-					for (int32 ii = 0; ii < Component->EmitterInstances.Num(); ii++)
+					TArrayView<FParticleEmitterInstance*> EmitterInstances = Component.GetEmitterInstances();
+					for (int32 ii = 0; ii < EmitterInstances.Num(); ii++)
 					{
-						FParticleEmitterInstance* pkEmitInst = Component->EmitterInstances[ii];
+						FParticleEmitterInstance* pkEmitInst = EmitterInstances[ii];
 						if (pkEmitInst && (pkEmitInst->SpriteTemplate->EmitterName == BeamModule_Target->TargetName))
 						{
 							TargetEmitter = pkEmitInst;
@@ -1181,11 +1183,11 @@ FDynamicEmitterDataBase* FParticleBeam2EmitterInstance::GetDynamicData(bool bSel
 		)
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (Component && Component->GetWorld())
+		if (Component.GetWorld())
 		{
 			FString ErrorMessage = 
 				FString::Printf(TEXT("BeamEmitter with too much data: %s"),
-					Component->Template ? *Component->Template->GetName() : TEXT("No template"));
+					Component.GetTemplate() ? *Component.GetTemplate()->GetName() : TEXT("No template"));
 			FColor ErrorColor(255,0,0);
 			GEngine->AddOnScreenDebugMessage((uint64)((PTRINT)this), 5.0f, ErrorColor,ErrorMessage);
 			UE_LOG(LogParticles, Log, TEXT("%s"), *ErrorMessage);
@@ -1260,7 +1262,7 @@ void FParticleBeam2EmitterInstance::GetAllocatedSize(int32& OutNum, int32& OutMa
  */
 void FParticleBeam2EmitterInstance::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
-	if (CumulativeResourceSize.GetResourceSizeMode() == EResourceSizeMode::EstimatedTotal || (Component && Component->SceneProxy))
+	if (CumulativeResourceSize.GetResourceSizeMode() == EResourceSizeMode::EstimatedTotal || (Component.GetSceneProxy()))
 	{
 		int32 MaxActiveParticleDataSize = (ParticleData != NULL) ? (MaxActiveParticles * ParticleStride) : 0;
 		int32 MaxActiveParticleIndexSize = 0;
@@ -1398,14 +1400,14 @@ bool FParticleBeam2EmitterInstance::FillReplayData( FDynamicEmitterReplayDataBas
 		NewReplayData->NoiseTangentStrength= BeamModule_Noise->NoiseTangentStrength.GetValue(EmitterTime);
 		if (BeamModule_Noise->bNRScaleEmitterTime)
 		{
-			NewReplayData->NoiseRangeScale = BeamModule_Noise->NoiseRangeScale.GetValue(EmitterTime, Component);
+			NewReplayData->NoiseRangeScale = BeamModule_Noise->NoiseRangeScale.GetValue(EmitterTime, Component.GetDistributionData());
 		}
 		else
 		{	//-V523 Remove when todo will be implemented
 			//@todo.SAS. Need to address this!!!!
 			//					check(0 && TEXT("NoiseRangeScale - No way to get per-particle setting at this time."));
 			//					NewReplayData->NoiseRangeScale	= BeamModule_Noise->NoiseRangeScale.GetValue(Particle->RelativeTime, Component);
-			NewReplayData->NoiseRangeScale = BeamModule_Noise->NoiseRangeScale.GetValue(EmitterTime, Component);
+			NewReplayData->NoiseRangeScale = BeamModule_Noise->NoiseRangeScale.GetValue(EmitterTime, Component.GetDistributionData());
 		}
 		NewReplayData->NoiseSpeed = (FVector3f)BeamModule_Noise->NoiseSpeed.GetValue(EmitterTime);
 		NewReplayData->NoiseLockTime = BeamModule_Noise->NoiseLockTime;

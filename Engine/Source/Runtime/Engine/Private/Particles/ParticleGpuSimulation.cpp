@@ -15,6 +15,7 @@
 #include "SceneManagement.h"
 #include "Misc/DelayedAutoRegister.h"
 #include "ParticleEmitterInstances.h"
+#include "ParticleEmitterInstanceOwner.h"
 #include "Particles/Orientation/ParticleModuleOrientationAxisLock.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "CanvasTypes.h"
@@ -3202,7 +3203,7 @@ class FGPUSpriteParticleEmitterInstance : public FParticleEmitterInstance
 public:
 
 /** Initialization constructor. */
-FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSystem* InFXSystem, FGPUSpriteEmitterInfo& InEmitterInfo)
+FGPUSpriteParticleEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FFXSystem* InFXSystem, FGPUSpriteEmitterInfo& InEmitterInfo)
 	: FParticleEmitterInstance(InComponent)
 	, FXSystem(InFXSystem)
 	, EmitterInfo(InEmitterInfo)
@@ -3267,7 +3268,7 @@ FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSyst
 	virtual bool IsDynamicDataRequired(UParticleLODLevel* InCurrentLODLevel) override
 	{
 		bool bShouldRender = (ActiveParticles >= 0 || TilesToClear.Num() || NewParticles.Num());
-		bool bCanRender = (FXSystem != NULL) && (Component != NULL) && (Component->FXSystem == FXSystem);
+		bool bCanRender = (FXSystem != NULL) && (Component.GetFXSystem() == FXSystem);
 		return bShouldRender && bCanRender;
 	}
 
@@ -3277,10 +3278,9 @@ FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSyst
 	virtual FDynamicEmitterDataBase* GetDynamicData(bool bSelected, ERHIFeatureLevel::Type InFeatureLevel) override
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FDynamicEmitterDataBase_GetDynamicData);
-		check(Component);
 		check(SpriteTemplate);
 		check(FXSystem);
-		check(Component->FXSystem == FXSystem);
+		check(Component.GetFXSystem() == FXSystem);
 
 		// Grab the current LOD level
 		UParticleLODLevel* LODLevel = GetCurrentLODLevelChecked();
@@ -3289,14 +3289,14 @@ FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSyst
 			return NULL;
 		}
 
-		UParticleSystem *Template = Component->Template;
+		const UParticleSystem* Template = Component.GetTemplate();
 
 		const bool bLocalSpace = EmitterInfo.RequiredModule->bUseLocalSpace;
 		const bool bUseTileOffset = bLocalSpace == false && EmitterInfo.RequiredModule->bSupportLargeWorldCoordinates;
-		FTransform ComponentTransform = Component->GetComponentTransform();
+		FTransform ComponentTransform = Component.GetComponentTransform();
 		if (bUseTileOffset)
 		{
-			ComponentTransform.AddToTranslation(FVector(Component->GetLWCTile()) * -FLargeWorldRenderScalar::GetTileSize());	
+			ComponentTransform.AddToTranslation(FVector(Component.GetLWCTile()) * -FLargeWorldRenderScalar::GetTileSize());	
 		}
 		const FMatrix ComponentToWorldMatrix = ComponentTransform.ToMatrixWithScale();
 		const FMatrix ComponentToWorld = (bLocalSpace || EmitterInfo.LocalVectorField.bIgnoreComponentTransform) ? FMatrix::Identity : ComponentToWorldMatrix;
@@ -3307,13 +3307,13 @@ FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSyst
 		DynamicData->MaterialProxy = GetCurrentMaterial()->GetRenderProxy();
 		DynamicData->bIsMaterialTranslucent = IsTranslucentBlendMode(*GetCurrentMaterial());
 		DynamicData->Simulation = Simulation;
-		DynamicData->SimulationBounds = Template->bUseFixedRelativeBoundingBox ? Template->FixedRelativeBoundingBox.TransformBy(Component->GetComponentTransform()) : Component->Bounds.GetBox();
+		DynamicData->SimulationBounds = Template->bUseFixedRelativeBoundingBox ? Template->FixedRelativeBoundingBox.TransformBy(Component.GetComponentTransform()) : Component.GetBounds().GetBox();
 		DynamicData->SortMode = EmitterInfo.RequiredModule->SortMode;
 		DynamicData->bSelected = bSelected;
 		DynamicData->bUseLocalSpace = EmitterInfo.RequiredModule->bUseLocalSpace;
 
 		// set up vector field data
-		const FMatrix VectorFieldComponentToWorld = (bLocalSpace || EmitterInfo.LocalVectorField.bIgnoreComponentTransform) ? FMatrix::Identity : Component->GetComponentTransform().ToMatrixWithScale();
+		const FMatrix VectorFieldComponentToWorld = (bLocalSpace || EmitterInfo.LocalVectorField.bIgnoreComponentTransform) ? FMatrix::Identity : Component.GetComponentTransform().ToMatrixWithScale();
 		const FRotationMatrix VectorFieldTransform(LocalVectorFieldRotation);
 		const FMatrix VectorFieldToWorld = VectorFieldTransform * EmitterInfo.LocalVectorField.Transform.ToMatrixWithScale() * VectorFieldComponentToWorld;
 		DynamicData->LocalVectorFieldToWorld = VectorFieldToWorld;
@@ -3325,7 +3325,7 @@ FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSyst
 		DynamicData->bLocalVectorFieldUseFixDT = EmitterInfo.LocalVectorField.bUseFixDT;
 
 		// Get LWC tile
-		DynamicData->EmitterDynamicParameters.LWCTile = bUseTileOffset ? Component->GetLWCTile() : FVector3f::ZeroVector;
+		DynamicData->EmitterDynamicParameters.LWCTile = bUseTileOffset ? Component.GetLWCTile() : FVector3f::ZeroVector;
 
 		// Account for LocalToWorld scaling
 		FVector ComponentScale = ComponentTransform.GetScale3D();
@@ -3362,20 +3362,20 @@ FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSyst
 		FVector4 ColorScaleOverLife(1.0f, 1.0f, 1.0f, 1.0f);
 		if( EmitterInfo.DynamicColorScale.IsCreated() )
 		{
-			ColorScaleOverLife = EmitterInfo.DynamicColorScale.GetValue(0.0f,Component);
+			ColorScaleOverLife = EmitterInfo.DynamicColorScale.GetValue(0.0f,Component.GetDistributionData());
 		}
 		if( EmitterInfo.DynamicAlphaScale.IsCreated() )
 		{
-			ColorScaleOverLife.W = EmitterInfo.DynamicAlphaScale.GetValue(0.0f,Component);
+			ColorScaleOverLife.W = EmitterInfo.DynamicAlphaScale.GetValue(0.0f,Component.GetDistributionData());
 		}
 
 		if( EmitterInfo.DynamicColor.IsCreated() )
 		{
-			ColorOverLife = EmitterInfo.DynamicColor.GetValue(0.0f,Component);
+			ColorOverLife = EmitterInfo.DynamicColor.GetValue(0.0f,Component.GetDistributionData());
 		}
 		if( EmitterInfo.DynamicAlpha.IsCreated() )
 		{
-			ColorOverLife.W = EmitterInfo.DynamicAlpha.GetValue(0.0f,Component);
+			ColorOverLife.W = EmitterInfo.DynamicAlpha.GetValue(0.0f,Component.GetDistributionData());
 		}
 		DynamicData->EmitterDynamicParameters.DynamicColor = FVector4f(ColorOverLife * ColorScaleOverLife); // LWC_TODO: precision loss
 
@@ -3480,7 +3480,7 @@ FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSyst
 			DynamicData->PerFrameSimulationParameters.PositionOffsetAndAttractorStrength = FVector4f(FVector3f(PositionOffsetThisTick), PointAttractorStrength);
 			DynamicData->PerFrameSimulationParameters.LocalToWorldScale = DynamicData->EmitterDynamicParameters.LocalToWorldScale;
 			DynamicData->PerFrameSimulationParameters.DeltaSeconds = PendingDeltaSeconds; // This value is used when updating vector fields.
-			DynamicData->PerFrameSimulationParameters.LWCTile = bUseTileOffset ? Component->GetLWCTile() : FVector3f::ZeroVector;
+			DynamicData->PerFrameSimulationParameters.LWCTile = bUseTileOffset ? Component.GetLWCTile() : FVector3f::ZeroVector;
 			Exchange(DynamicData->TilesToClear, TilesToClear);
 			Exchange(DynamicData->NewParticles, NewParticles);
 		}
@@ -3523,12 +3523,12 @@ FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSyst
 		check(AllocatedTiles.Num() == TileTimeOfDeath.Num());
 		FreeParticlesInTile = 0;
 
-		RandomStream.Initialize(Component->RandomStream.FRand());
+		RandomStream.Initialize(Component.GetRandomStream().FRand());
 		EmitterInstRandom = RandomStream.GetFraction();
 
 		FParticleSimulationResources* ParticleSimulationResources = FXSystem->GetParticleSimulationResources();
 		const bool bUseTileOffset = EmitterInfo.RequiredModule->bUseLocalSpace == false && EmitterInfo.RequiredModule->bSupportLargeWorldCoordinates;
-		ParticleSimulationResources->LWCTile = bUseTileOffset ? Component->GetLWCTile() : FVector3f::ZeroVector;
+		ParticleSimulationResources->LWCTile = bUseTileOffset ? Component.GetLWCTile() : FVector3f::ZeroVector;
 		const int32 MinTileCount = GetMinTileCount();
 		int32 NumAllocated = 0;
 		{
@@ -3575,7 +3575,7 @@ FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSyst
 
 		InitLocalVectorField();
 
-		WeakWorld = Component->GetWorld();
+		WeakWorld = Component.GetWorld();
 	}
 
 	FORCENOINLINE void ReserveNewParticles(int32 Num)
@@ -3622,8 +3622,8 @@ FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSyst
 		{
 			// If the emitter is warming up but any particle spawned now will die
 			// anyway, suppress spawning.
-			if (Component && Component->bWarmingUp &&
-				Component->WarmupTime - SecondsSinceCreation > EmitterInfo.MaxLifetime)
+			if (Component.GetIsWarmingUp() &&
+				Component.GetWarmupTime() - SecondsSinceCreation > EmitterInfo.MaxLifetime)
 			{
 				bSuppressSpawning = true;
 			}
@@ -3708,12 +3708,12 @@ FGPUSpriteParticleEmitterInstance(UParticleSystemComponent& InComponent, FFXSyst
 				}
 	#endif
 
-				if (Component && Component->bWarmingUp)
+				if (Component.GetIsWarmingUp())
 				{
 					SimulateWarmupParticles(
 						NewParticles.GetData() + (NewParticles.Num() - NewParticleCount),
 						NewParticleCount,
-						Component->WarmupTime - SecondsSinceCreation );
+						Component.GetWarmupTime() - SecondsSinceCreation );
 				}
 			}
 			else if (bFakeBurstsWhenSpawningSupressed)
@@ -3931,7 +3931,7 @@ private:
 	 */
 	int32 GetMinTileCount()
 	{
-		if (AllowedLoopCount == 0 && Component->IsActive() && GetCurrentLODLevelChecked()->bEnabled)
+		if (AllowedLoopCount == 0 && Component.IsActive() && GetCurrentLODLevelChecked()->bEnabled)
 		{
 			const int32 EstMaxTiles = (EmitterInfo.MaxParticleCount + GParticlesPerTile - 1) / GParticlesPerTile;
 			const int32 SlackTiles = FMath::CeilToInt(FXConsoleVariables::ParticleSlackGPU * (float)EstMaxTiles);
@@ -4015,7 +4015,7 @@ private:
 #if TRACK_TILE_ALLOCATIONS
 					UE_LOG(LogParticles, VeryVerbose,
 						TEXT("%s|%s|0x%016p [ReleaseSimulationResources] %d tiles"),
-						*Component->GetName(), *Component->Template->GetName(), (PTRINT)this, AllocatedTiles.Num());
+						*Component.GetName(), *Component.Template->GetName(), (PTRINT)this, AllocatedTiles.Num());
 #endif // #if TRACK_TILE_ALLOCATIONS
 				}
 			}
@@ -4026,7 +4026,7 @@ private:
 			{
 				UE_LOG(LogParticles, Warning,
 					TEXT("%s|%s|0x%016p [ReleaseSimulationResources] LEAKING %d tiles FXSystem=0x%016x"),
-					*Component->GetName(), *Component->Template->GetName(), this, AllocatedTiles.Num(), (PTRINT)FXSystem);
+					*Component.GetName(), *Component.GetTemplate()->GetName(), this, AllocatedTiles.Num(), (PTRINT)FXSystem);
 			}
 		}
 
@@ -4086,7 +4086,7 @@ private:
 						// Out of particle tiles.
 						UE_LOG(LogParticles,Warning,
 							TEXT("Failed to allocate tiles for %s! %d new particles truncated to %d."),
-							*Component->Template->GetName(), NumNewParticles, ParticleIndex);
+							*Component.GetTemplate()->GetName(), NumNewParticles, ParticleIndex);
 						return ParticleIndex;
 					}
 
@@ -4130,8 +4130,8 @@ private:
 
 		// Determine spawn rate.
 		check(SpawnModule && RequiredModule);
-		const float RateScale = CurrentLODLevel->SpawnModule->RateScale.GetValue(EmitterTime, Component) * CurrentLODLevel->SpawnModule->GetGlobalRateScale();
-		float SpawnRate = CurrentLODLevel->SpawnModule->Rate.GetValue(EmitterTime, Component) * RateScale;
+		const float RateScale = CurrentLODLevel->SpawnModule->RateScale.GetValue(EmitterTime, Component.GetDistributionData()) * CurrentLODLevel->SpawnModule->GetGlobalRateScale();
+		float SpawnRate = CurrentLODLevel->SpawnModule->Rate.GetValue(EmitterTime, Component.GetDistributionData()) * RateScale;
 		SpawnRate = FMath::Max<float>(0.0f, SpawnRate);
 
 		if (EmitterInfo.SpawnPerUnitModule)
@@ -4247,7 +4247,7 @@ private:
 			FVector WSPosition = TempParticle->Location + InterpFraction * EmitterDelta + SpawnInfo.StartTime * (FVector)NewParticle->Velocity + EmitterInfo.OrbitOffsetBase + EmitterInfo.OrbitOffsetRange * RandomOrbit;
 			if (RequiredModule->bUseLocalSpace == false && RequiredModule->bSupportLargeWorldCoordinates)
 			{
-				NewParticle->Position = FVector3f(WSPosition - FLargeWorldRenderScalar::GetTileSize() * FVector(Component->GetLWCTile()));
+				NewParticle->Position = FVector3f(WSPosition - FLargeWorldRenderScalar::GetTileSize() * FVector(Component.GetLWCTile()));
 			}
 			else
 			{
@@ -4290,7 +4290,7 @@ private:
 	virtual void UpdateBoundingBox(float DeltaSeconds) override
 	{
 		// Setup a bogus bounding box at the origin. GPU emitters must use fixed bounds.
-		FVector Origin = Component ? Component->GetComponentToWorld().GetTranslation() : FVector::ZeroVector;
+		FVector Origin = Component.GetComponentToWorld().GetTranslation();
 		ParticleBoundingBox = FBox::BuildAABB(Origin, FVector(1.0f));
 	}
 
@@ -5237,7 +5237,7 @@ void FFXSystem::VisualizeGPUParticles(FCanvas* Canvas)
 	External interface.
 -----------------------------------------------------------------------------*/
 
-FParticleEmitterInstance* FFXSystem::CreateGPUSpriteEmitterInstance(UParticleSystemComponent& InComponent, FGPUSpriteEmitterInfo& EmitterInfo )
+FParticleEmitterInstance* FFXSystem::CreateGPUSpriteEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FGPUSpriteEmitterInfo& EmitterInfo )
 {
 	return new FGPUSpriteParticleEmitterInstance(InComponent, this, EmitterInfo );
 }

@@ -6,6 +6,7 @@
 =============================================================================*/
 
 #include "ParticleEmitterInstances.h"
+#include "ParticleEmitterInstanceOwner.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Distributions/DistributionFloatConstant.h"
 #include "Particles/Camera/ParticleModuleCameraBase.h"
@@ -78,7 +79,7 @@ void UParticleModuleCameraOffset::Spawn(const FSpawnContext& Context)
 	UParticleLODLevel* LODLevel = Owner ? Owner->SpriteTemplate->GetCurrentLODLevel(Owner) : NULL;
 	if (LODLevel && LODLevel->RequiredModule->bUseLocalSpace == false)
 	{
-		ScaleFactor = Owner->Component->GetAsyncComponentToWorld().GetMaximumAxisScale();
+		ScaleFactor = Owner->Component.GetAsyncComponentToWorld().GetMaximumAxisScale();
 	}
 	SPAWN_INIT;
 	{

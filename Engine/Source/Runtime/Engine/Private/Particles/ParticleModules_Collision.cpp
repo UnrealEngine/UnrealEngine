@@ -18,6 +18,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/TriggerBase.h"
 #include "ParticleEmitterInstances.h"
+#include "ParticleEmitterInstanceOwner.h"
 #include "Particles/Collision/ParticleModuleCollisionBase.h"
 #include "Particles/Collision/ParticleModuleCollision.h"
 #include "Particles/Collision/ParticleModuleCollisionGPU.h"
@@ -181,14 +182,16 @@ void UParticleModuleCollision::Update(const FUpdateContext& Context)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ParticleCollisionTime);
 	FParticleEmitterInstance* Owner = &Context.Owner;
-	UWorld* World = Owner->Component->GetWorld();
+	UWorld* World = Owner->Component.GetWorld();
 	if (Owner->ActiveParticles == 0 || (bDropDetail && World && World->bDropDetail))
 	{
 		return;
 	}
 
+	UParticleSystemComponent* Component = Owner->Component.AsComponent();
+
 	//Gets the owning actor of the component. Can be NULL if the component is spawned with the World as an Outer, e.g. in UGameplayStatics::SpawnEmitterAtLocation().
-	AActor* Actor = Owner->Component->GetOwner();
+	AActor* Actor = Component->GetOwner();
 
 	UParticleLODLevel* LODLevel	= Owner->SpriteTemplate->GetCurrentLODLevel(Owner);
 	check(LODLevel);
@@ -196,7 +199,7 @@ void UParticleModuleCollision::Update(const FUpdateContext& Context)
 	const int32 MeshRotationOffset = Owner->GetMeshRotationOffset();
 	const bool bMeshRotationActive = Owner->IsMeshRotationActive();
 
-	const FTransform& OwnerTM = Owner->Component->GetAsyncComponentToWorld();
+	const FTransform& OwnerTM = Component->GetAsyncComponentToWorld();
 	const FVector ParentScale = OwnerTM.GetScale3D();
 
 	FParticleEventInstancePayload* EventPayload = NULL;
@@ -213,8 +216,8 @@ void UParticleModuleCollision::Update(const FUpdateContext& Context)
 
 	FParticleCollisionInstancePayload* CollisionInstPayload = (FParticleCollisionInstancePayload*)(Owner->GetModuleInstanceData(this));
 
-	const TArray<FVector>& PlayerLocations = Owner->Component->GetPlayerLocations();
-	TArray<float> PlayerLODDistanceFactor = Owner->Component->GetPlayerLODDistanceFactor();	//Make a copy because we need to square it later
+	const TArray<FVector>& PlayerLocations = Component->GetPlayerLocations();
+	TArray<float> PlayerLODDistanceFactor = Component->GetPlayerLODDistanceFactor();	//Make a copy because we need to square it later
 	const int32 PlayerCount = PlayerLocations.Num();
 
 	if (World->IsGameWorld())
@@ -223,7 +226,7 @@ void UParticleModuleCollision::Update(const FUpdateContext& Context)
 
 		// LOD collision based on visibility
 		// This is at the 'emitter instance' level as it will be true or false for the whole instance...
-		if (bCollideOnlyIfVisible && ((World->TimeSeconds - Owner->Component->GetLastRenderTime()) > GParticleCollisionIgnoreInvisibleTime))
+		if (bCollideOnlyIfVisible && ((World->TimeSeconds - Component->GetLastRenderTime()) > GParticleCollisionIgnoreInvisibleTime))
 		{
 			// no collision if not recently rendered
 			bIgnoreAllCollision = true;
@@ -240,14 +243,14 @@ void UParticleModuleCollision::Update(const FUpdateContext& Context)
 					{
 						FBox BoundingBox;
 						BoundingBox.Init();
-						if (Owner->Component->Template && Owner->Component->Template->bUseFixedRelativeBoundingBox)
+						if (Component->Template && Component->Template->bUseFixedRelativeBoundingBox)
 						{
-							BoundingBox = Owner->Component->Template->FixedRelativeBoundingBox.TransformBy(OwnerTM);
+							BoundingBox = Component->Template->FixedRelativeBoundingBox.TransformBy(OwnerTM);
 						}
 						else
 						{
 							// A frame behind, but shouldn't be an issue...
-							BoundingBox = Owner->Component->GetAsyncBounds().GetBox();
+							BoundingBox = Component->GetAsyncBounds().GetBox();
 						}
 
 						// see if any player is within the extended bounds...
@@ -576,8 +579,9 @@ bool UParticleModuleCollision::GenerateLODModuleValues(UParticleModule* SourceMo
 bool UParticleModuleCollision::PerformCollisionCheck(FParticleEmitterInstance* Owner, FBaseParticle* InParticle, 
 	FHitResult& Hit, AActor* SourceActor, const FVector& End, const FVector& Start, const FVector& Extent)
 {
-	check(Owner && Owner->Component);
-	return Owner->Component->ParticleLineCheck(Hit, SourceActor, End, Start, Extent, ObjectParams);
+	UParticleSystemComponent* Component = Owner->Component.AsComponent();
+	check(Component);
+	return Component->ParticleLineCheck(Hit, SourceActor, End, Start, Extent, ObjectParams);
 }
 
 /*------------------------------------------------------------------------------

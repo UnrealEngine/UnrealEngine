@@ -8,6 +8,7 @@
 #include "Misc/MessageDialog.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ParticleEmitterInstances.h"
+#include "ParticleEmitterInstanceOwner.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Distributions/DistributionFloatConstant.h"
 #include "Distributions/DistributionVectorConstant.h"
@@ -329,7 +330,7 @@ void UParticleModuleLocationDirect::Spawn(const FSpawnContext& Context)
 void UParticleModuleLocationDirect::Update(const FUpdateContext& Context)
 {
 	FParticleEmitterInstance* Owner = &Context.Owner;
-	const FTransform& OwnerTM = Owner->Component->GetAsyncComponentToWorld();
+	const FTransform& OwnerTM = Owner->Component.GetAsyncComponentToWorld();
 	BEGIN_UPDATE_LOOP;
 	{
 		FVector	NewLoc;
@@ -403,9 +404,10 @@ void UParticleModuleLocationEmitter::Spawn(const FSpawnContext& Context)
 	FParticleEmitterInstance* LocationEmitterInst = NULL;
 	if (EmitterName != NAME_None)
 	{
-		for (int32 ii = 0; ii < Owner->Component->EmitterInstances.Num(); ii++)
+		TArrayView<FParticleEmitterInstance*> EmitterInstances = Owner->Component.GetEmitterInstances();
+		for (int32 ii = 0; ii < EmitterInstances.Num(); ii++)
 		{
-			FParticleEmitterInstance* pkEmitInst = Owner->Component->EmitterInstances[ii];
+			FParticleEmitterInstance* pkEmitInst = EmitterInstances[ii];
 			if (pkEmitInst && (pkEmitInst->SpriteTemplate->EmitterName == EmitterName))
 			{
 				LocationEmitterInst = pkEmitInst;
@@ -470,7 +472,7 @@ void UParticleModuleLocationEmitter::Spawn(const FSpawnContext& Context)
 				{
 					if (bInLocalSpace == false)
 					{
-						Particle.Location = LocationEmitterInst->Component->GetComponentLocation();
+						Particle.Location = LocationEmitterInst->Component.GetComponentTransform().GetLocation();
 					}
 					else
 					{
@@ -487,12 +489,12 @@ void UParticleModuleLocationEmitter::Spawn(const FSpawnContext& Context)
 					else if ((bSourceIsInLocalSpace == true) && (bInLocalSpace == false))
 					{
 						// We need to transform it into world space
-						Particle.Location = LocationEmitterInst->Component->GetComponentTransform().TransformPosition(pkParticle->Location);
+						Particle.Location = LocationEmitterInst->Component.GetComponentTransform().TransformPosition(pkParticle->Location);
 					}
 					else //if ((bSourceIsInLocalSpace == false) && (bInLocalSpace == true))
 					{
 						// We need to transform it into local space
-						Particle.Location = LocationEmitterInst->Component->GetComponentTransform().InverseTransformPosition(pkParticle->Location);
+						Particle.Location = LocationEmitterInst->Component.GetComponentTransform().InverseTransformPosition(pkParticle->Location);
 					}
 				}
 				if (InheritSourceVelocity)
@@ -567,9 +569,10 @@ void UParticleModuleLocationEmitterDirect::Spawn(const FSpawnContext& Context)
 	FParticleEmitterInstance* LocationEmitterInst = NULL;
 	if (EmitterName != NAME_None)
 	{
-		for (int32 ii = 0; ii < Owner->Component->EmitterInstances.Num(); ii++)
+		TArrayView<FParticleEmitterInstance*> EmitterInstances = Owner->Component.GetEmitterInstances();
+		for (int32 ii = 0; ii < EmitterInstances.Num(); ii++)
 		{
-			FParticleEmitterInstance* pkEmitInst = Owner->Component->EmitterInstances[ii];
+			FParticleEmitterInstance* pkEmitInst = EmitterInstances[ii];
 			if (pkEmitInst && (pkEmitInst->SpriteTemplate->EmitterName == EmitterName))
 			{
 				LocationEmitterInst = pkEmitInst;
@@ -610,9 +613,10 @@ void UParticleModuleLocationEmitterDirect::Update(const FUpdateContext& Context)
 	FParticleEmitterInstance* LocationEmitterInst = NULL;
 	if (EmitterName != NAME_None)
 	{
-		for (int32 ii = 0; ii < Owner->Component->EmitterInstances.Num(); ii++)
+		TArrayView<FParticleEmitterInstance*> EmitterInstances = Owner->Component.GetEmitterInstances();
+		for (int32 ii = 0; ii < EmitterInstances.Num(); ii++)
 		{
-			FParticleEmitterInstance* pkEmitInst = Owner->Component->EmitterInstances[ii];
+			FParticleEmitterInstance* pkEmitInst = EmitterInstances[ii];
 			if (pkEmitInst && (pkEmitInst->SpriteTemplate->EmitterName == EmitterName))
 			{
 				LocationEmitterInst = pkEmitInst;
@@ -1159,7 +1163,7 @@ void UParticleModuleLocationPrimitiveCylinder::Render3DPreview(const FPreviewCon
 
 	float fStartRadius = 1.0f;
 	float fStartHeight = 1.0f;
-	if(Owner && Owner->Component)
+	if(Owner)
 	{
 		fStartRadius = StartRadius.GetValue(Owner->EmitterTime, Context.GetDistributionData());
 		fStartHeight = StartHeight.GetValue(Owner->EmitterTime, Context.GetDistributionData()) / 2.0f;
@@ -1339,14 +1343,10 @@ void UParticleModuleLocationPrimitiveSphere::SpawnEx(const FSpawnContext& Contex
 void UParticleModuleLocationPrimitiveSphere::Render3DPreview(const FPreviewContext& Context)
 {
 #if WITH_EDITOR
-	FVector Position(0.0f);
 
 	// Draw the location as a wire star
-	FParticleEmitterInstance* Owner = &Context.Owner;
-	if ((Owner != NULL) && (Owner->Component != NULL))
-	{
-		Position = Owner->SimulationToWorld.TransformPosition(Owner->EmitterToSimulation.GetOrigin());
-	}
+	FParticleEmitterInstance& Owner = Context.Owner;
+	FVector Position = Owner.SimulationToWorld.TransformPosition(Owner.EmitterToSimulation.GetOrigin());
 
 	FPrimitiveDrawInterface* PDI = Context.PDI;
 
@@ -1372,7 +1372,6 @@ void UParticleModuleLocationPrimitiveSphere::Render3DPreview(const FPreviewConte
 			// Draw at the avg. of the min/max extents
 			UDistributionVectorConstantCurve* pkCurve = CastChecked<UDistributionVectorConstantCurve>(StartLocation.Distribution);
 
-			if (Owner != NULL)
 			{
 				//pkCurve->
 				Position = StartLocation.GetValue(0.0f, Context.GetDistributionData());
@@ -1380,10 +1379,9 @@ void UParticleModuleLocationPrimitiveSphere::Render3DPreview(const FPreviewConte
 		}
 	}
 
-	if ((Owner != NULL) && (Owner->Component != NULL))
 	{
-		Position = Owner->EmitterToSimulation.TransformPosition(Position);
-		Position = Owner->SimulationToWorld.TransformPosition(Position);
+		Position = Owner.EmitterToSimulation.TransformPosition(Position);
+		Position = Owner.SimulationToWorld.TransformPosition(Position);
 	}
 
 	// Draw a wire start at the center position
@@ -1393,12 +1391,11 @@ void UParticleModuleLocationPrimitiveSphere::Render3DPreview(const FPreviewConte
 	int32		iNumSides	= 32;
 	FVector	vAxis[3];
 
-	if ((Owner != NULL) && (Owner->Component != NULL))
 	{
-		fRadius = StartRadius.GetValue(Owner->EmitterTime, Context.GetDistributionData());
-		vAxis[0]	= Owner->SimulationToWorld.TransformVector(Owner->EmitterToSimulation.GetScaledAxis( EAxis::X ));
-		vAxis[1]	= Owner->SimulationToWorld.TransformVector(Owner->EmitterToSimulation.GetScaledAxis( EAxis::Y ));
-		vAxis[2]	= Owner->SimulationToWorld.TransformVector(Owner->EmitterToSimulation.GetScaledAxis( EAxis::Z ));
+		fRadius = StartRadius.GetValue(Owner.EmitterTime, Context.GetDistributionData());
+		vAxis[0]	= Owner.SimulationToWorld.TransformVector(Owner.EmitterToSimulation.GetScaledAxis( EAxis::X ));
+		vAxis[1]	= Owner.SimulationToWorld.TransformVector(Owner.EmitterToSimulation.GetScaledAxis( EAxis::Y ));
+		vAxis[2]	= Owner.SimulationToWorld.TransformVector(Owner.EmitterToSimulation.GetScaledAxis( EAxis::Z ));
 	}
 
 	DrawCircle(PDI,Position, vAxis[0], vAxis[1], ModuleEditorColor, fRadius, iNumSides, SDPG_World);
@@ -1694,7 +1691,7 @@ void UParticleModuleLocationBoneSocket::Update(const FUpdateContext& Context)
 	const int32 MeshRotationOffset = Owner->GetMeshRotationOffset();
 	const bool bMeshRotationActive = MeshRotationOffset > 0 && Owner->IsMeshRotationActive();// Note that this will *never* be false because this module always reports as touching mesh rotation
 	FQuat* SourceRotation = (bMeshRotationActive) ? NULL : &RotationQuat; // We always will pass NULL down here due to the above condition.
-	const FTransform& OwnerTM = Owner->Component->GetAsyncComponentToWorld();
+	const FTransform& OwnerTM = Owner->Component.GetAsyncComponentToWorld();
 
 	//TODO: we have bone locations stored already if we're inheriting bone velocity, see if we can use those.
 	BEGIN_UPDATE_LOOP;
@@ -1976,7 +1973,7 @@ void UParticleModuleLocationBoneSocket::GetSkeletalMeshComponentSource(const FCo
 		return;
 	}
 
-	UParticleSystemComponent* PSysComp = Owner->Component;
+	UParticleSystemComponent* PSysComp = Owner->Component.AsComponent();
 	if (PSysComp == NULL)
 	{
 		InstancePayload->SourceComponent = nullptr;
@@ -2185,7 +2182,7 @@ bool UParticleModuleLocationBoneSocket::GetParticleLocation(FModuleLocationBoneS
 
 	if (Owner->CurrentLODLevel->RequiredModule->bUseLocalSpace == true)
 	{
-		OutPosition = Owner->Component->GetComponentTransform().InverseTransformPosition(OutPosition);
+		OutPosition = Owner->Component.GetComponentTransform().InverseTransformPosition(OutPosition);
 	}
 
 	return true;
@@ -2534,7 +2531,7 @@ void UParticleModuleLocationSkelVertSurface::Update(const FUpdateContext& Contex
 	FQuat SourceRotation;
 	const int32 MeshRotationOffset = Owner->GetMeshRotationOffset();
 	const bool bMeshRotationActive = MeshRotationOffset > 0 && Owner->IsMeshRotationActive();
-	const FTransform& OwnerTM = Owner->Component->GetAsyncComponentToWorld();
+	const FTransform& OwnerTM = Owner->Component.GetAsyncComponentToWorld();
 
 	FRandomStream& RandomStream = GetRandomStream(Context);
 
@@ -2750,7 +2747,7 @@ void UParticleModuleLocationSkelVertSurface::GetSkeletalMeshComponentSource(cons
 		return;
 	}
 
-	UParticleSystemComponent* PSysComp = Owner->Component;
+	UParticleSystemComponent* PSysComp = Owner->Component.AsComponent();
 	if (PSysComp == NULL)
 	{
 		return;
@@ -2826,11 +2823,11 @@ void UParticleModuleLocationSkelVertSurface::GetSkeletalMeshComponentSource(cons
 			UE_LOG(LogParticles, Warning, TEXT("Likely due to CPU side buffers being stripped with r.FreeSkeletalMeshBuffers=1."));
 			UE_LOG(LogParticles, Warning, TEXT("This emitter should probably be culled for this platform using detail mode."));
 			UE_LOG(LogParticles, Warning, TEXT("Mesh: %s"), NewSkelMeshComp ? *NewSkelMeshComp->GetSkeletalMeshAsset()->GetFullName() : TEXT("NULL"));
-			UE_LOG(LogParticles, Warning, TEXT("Comp: %s"), *Owner->Component->GetFullName());
-			UE_LOG(LogParticles, Warning, TEXT("System: %s"), *Owner->Component->Template->GetFullName());
+			UE_LOG(LogParticles, Warning, TEXT("Comp: %s"), *Owner->Component.GetFullName());
+			UE_LOG(LogParticles, Warning, TEXT("System: %s"), *Owner->Component.GetTemplate()->GetFullName());
 			UE_LOG(LogParticles, Warning, TEXT("----------------------------------------------------------------------"));
 
-			Owner->Component->DeactivaateNextTick();
+			Owner->Component.DeactivateNextTick();
 			return;
 		}
 

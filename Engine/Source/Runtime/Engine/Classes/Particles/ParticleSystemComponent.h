@@ -1313,6 +1313,10 @@ public:
 	/** Stream of random values to use with this component */
 	FRandomStream RandomStream;
 
+	/** Owner for particle emitter instances. Reroutes calls to this component. (This is used to abstract away dependency on UParticleSystemComponent) */
+	class FInstanceOwner;
+	TUniquePtr<FInstanceOwner> InstanceOwner;
+
 private:
 	/** In some cases the async work for this PSC can be created externally by the manager. */
 	FORCEINLINE void SetAsyncWork(FGraphEventRef& InAsyncWork) { AsyncWork = InAsyncWork; }

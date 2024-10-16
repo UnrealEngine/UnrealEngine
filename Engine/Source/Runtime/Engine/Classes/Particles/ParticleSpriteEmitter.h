@@ -34,7 +34,7 @@ class UParticleSpriteEmitter : public UParticleEmitter
 	//~ End UObject Interface
 
 	//~ Begin UParticleEmitter Interface
-	virtual FParticleEmitterInstance* CreateInstance(UParticleSystemComponent& InComponent) override;
+	virtual FParticleEmitterInstance* CreateInstance(IParticleEmitterInstanceOwner& InComponent) override;
 	virtual void SetToSensibleDefaults() override;
 	//~ End UParticleEmitter Interface
 };
