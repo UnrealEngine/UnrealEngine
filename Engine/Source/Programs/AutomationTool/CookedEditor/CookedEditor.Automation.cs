@@ -681,6 +681,10 @@ public class MakeCookedEditor : BuildCommand
 		{
 			Context.UFSFilesToStage.AddRange(DirectoryReference.EnumerateFiles(PluginSubdir, "*", SearchOption.AllDirectories));
 		}
+		else if (DirNameLower == "documentation")
+		{
+			Context.UFSFilesToStage.AddRange(DirectoryReference.EnumerateFiles(PluginSubdir, "Source/Shared/*", SearchOption.AllDirectories));
+		}
 		else if (DirNameLower == "shaders" && Context.bStageShaderDirs)
 		{
 			Context.NonUFSFilesToStage.AddRange(DirectoryReference.EnumerateFiles(PluginSubdir, "*", SearchOption.AllDirectories));
