@@ -2,7 +2,9 @@
 
 #include "MassStationaryDistanceVisualizationTrait.h"
 #include "MassEntityTemplateRegistry.h"
+#include "MassStationaryISMSwitcherProcessor.h"
 #include "VisualLogger/VisualLogger.h"
+#include "StationaryVisualizationTraitUtils.h"
 
 
 UMassStationaryDistanceVisualizationTrait::UMassStationaryDistanceVisualizationTrait(const FObjectInitializer& ObjectInitializer)
@@ -12,17 +14,11 @@ UMassStationaryDistanceVisualizationTrait::UMassStationaryDistanceVisualizationT
 
 void UMassStationaryDistanceVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
-	bool bIssuesFound = false;
-	for (FMassStaticMeshInstanceVisualizationMeshDesc& MeshDesc : StaticMeshInstanceDesc.Meshes)
-	{
-		bIssuesFound = bIssuesFound || (MeshDesc.Mobility != EComponentMobility::Stationary);
-		MeshDesc.Mobility = EComponentMobility::Stationary;
-	}
-	UE_CVLOG_UELOG(bIssuesFound, this, LogMass, Log, TEXT("%s some Meshes' mobility has been set to non-Stationary. Theese settings will be overridden. "), *GetPathName());
+	UE::Mass::LOD::Private::SetUpStationaryVisualizationTrait(*this, BuildContext, StaticMeshInstanceDesc);
 
 	Super::BuildTemplate(BuildContext, World);
 
-	BuildContext.AddTag<FMassStaticRepresentationTag>();
+	BuildContext.RequireTag<FMassCollectDistanceLODViewerInfoTag>();
 }
 
 #if WITH_EDITOR

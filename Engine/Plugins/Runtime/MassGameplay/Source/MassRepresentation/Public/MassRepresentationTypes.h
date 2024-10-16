@@ -73,6 +73,13 @@ struct MASSREPRESENTATION_API FMassStaticMeshInstanceVisualizationMeshDesc
 	/** Controls whether the ISM can cast shadow or not */
 	UPROPERTY(EditAnywhere, Category = "Mass|Visual")
 	bool bCastShadows = false;
+
+	/**
+	 * Determines the value of corresponding FMassISMCSharedData.bRequiresExternalInstanceIDTracking.
+	 * Recommended enabled for stationary meshes.
+	 * @see FMassISMCSharedData.bRequiresExternalInstanceIDTracking for details.
+	 */
+	bool bRequiresExternalInstanceIDTracking = false;
 	
 	/** Controls the mobility of the ISM */
 	EComponentMobility::Type Mobility = EComponentMobility::Movable;

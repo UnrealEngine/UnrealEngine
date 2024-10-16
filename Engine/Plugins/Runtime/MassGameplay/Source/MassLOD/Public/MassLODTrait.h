@@ -12,7 +12,13 @@ class MASSLOD_API UMassLODCollectorTrait : public UMassEntityTraitBase
 	GENERATED_BODY()
 
 public:
+	/** Whether we should verify that the LOD collector processor associated with this trait is enabled by default*/
+	UPROPERTY(Category="LOD", EditAnywhere, meta=(AdvancedDisplay), config)
+	bool bTestCollectorProcessor = true;
+
+protected:
 	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const override;
 };
 
 // Simplest version of UMassLODCollectorTrait that will ensure collection strictly based on Distance from Viewer
@@ -22,7 +28,13 @@ class MASSLOD_API UMassDistanceLODCollectorTrait : public UMassEntityTraitBase
 	GENERATED_BODY()
 
 public:
+	/** Whether we should verify that the LOD collector processor associated with this trait is enabled by default*/
+	UPROPERTY(Category="LOD", EditAnywhere, meta=(AdvancedDisplay), config)
+	bool bTestCollectorProcessor = true;
+
+protected:
 	virtual void BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const override;
+	virtual bool ValidateTemplate(const FMassEntityTemplateBuildContext& BuildContext, const UWorld& World, FAdditionalTraitRequirements& OutTraitRequirements) const override;
 };
 
 UCLASS(meta = (DisplayName = "SimulationLOD"))

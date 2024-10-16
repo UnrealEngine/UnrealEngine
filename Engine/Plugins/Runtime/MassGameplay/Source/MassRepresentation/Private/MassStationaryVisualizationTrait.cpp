@@ -2,9 +2,30 @@
 
 #include "MassStationaryVisualizationTrait.h"
 #include "MassEntityTemplateRegistry.h"
+#include "MassStationaryISMSwitcherProcessor.h"
 #include "VisualLogger/VisualLogger.h"
 
 
+namespace UE::Mass::LOD::Private
+{
+	void SetUpStationaryVisualizationTrait(const UMassEntityTraitBase& Trait, FMassEntityTemplateBuildContext& BuildContext, FStaticMeshInstanceVisualizationDesc& StaticMeshInstanceDesc)
+	{
+		bool bIssuesFound = false;
+		for (FMassStaticMeshInstanceVisualizationMeshDesc& MeshDesc : StaticMeshInstanceDesc.Meshes)
+		{
+			bIssuesFound = bIssuesFound || (MeshDesc.Mobility != EComponentMobility::Stationary);
+			MeshDesc.Mobility = EComponentMobility::Stationary;
+			MeshDesc.bRequiresExternalInstanceIDTracking = true;
+		}
+		UE_CVLOG_UELOG(bIssuesFound, &Trait, LogMass, Log, TEXT("%s some Meshes' mobility has been set to non-Stationary. These settings will be overridden."), *Trait.GetPathName());
+		BuildContext.AddTag<FMassStaticRepresentationTag>();
+		BuildContext.AddTag<FMassStationaryISMSwitcherProcessorTag>();
+	}
+}
+
+//-----------------------------------------------------------------------------
+// UMassStationaryVisualizationTrait
+//-----------------------------------------------------------------------------
 UMassStationaryVisualizationTrait::UMassStationaryVisualizationTrait(const FObjectInitializer& ObjectInitializer)
 {
 	bAllowServerSideVisualization = true;
@@ -12,17 +33,11 @@ UMassStationaryVisualizationTrait::UMassStationaryVisualizationTrait(const FObje
 
 void UMassStationaryVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& BuildContext, const UWorld& World) const
 {
-	bool bIssuesFound = false;
-	for (FMassStaticMeshInstanceVisualizationMeshDesc& MeshDesc : StaticMeshInstanceDesc.Meshes)
-	{
-		bIssuesFound = bIssuesFound || (MeshDesc.Mobility != EComponentMobility::Stationary);
-		MeshDesc.Mobility = EComponentMobility::Stationary;
-	}
-	UE_CVLOG_UELOG(bIssuesFound, this, LogMass, Log, TEXT("%s some Meshes' mobility has been set to non-Stationary. Theese settings will be overridden. "), *GetPathName());
+	UE::Mass::LOD::Private::SetUpStationaryVisualizationTrait(*this, BuildContext, StaticMeshInstanceDesc);
 
 	Super::BuildTemplate(BuildContext, World);
 
-	BuildContext.AddTag<FMassStaticRepresentationTag>();
+	BuildContext.RequireTag<FMassCollectLODViewerInfoTag>();
 }
 
 #if WITH_EDITOR
