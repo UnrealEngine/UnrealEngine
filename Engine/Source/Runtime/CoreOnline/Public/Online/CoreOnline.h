@@ -220,7 +220,7 @@ enum class EOnlineServices : uint8
 {
 	// Null, Providing minimal functionality when no backend services are required
 	Null,
-	// Epic Online Services
+	// Epic Online Services, merges Epic Account Services and Epic Game Services. Note this will be deprecated in favor of separating out the services
 	Epic,
 	// Xbox services
 	Xbox,
@@ -246,9 +246,11 @@ enum class EOnlineServices : uint8
 	Oculus,
 	// Tencent
 	Tencent,
+	// Epic Account Services (friends, presence, etc)
+	EpicAccount,
+	// Epic Game Services (lobbies, achievements, etc)
+	EpicGame,
 	// Reserved for future use/platform extensions
-	Reserved_14,
-	Reserved_15,
 	Reserved_16,
 	Reserved_17,
 	Reserved_18,

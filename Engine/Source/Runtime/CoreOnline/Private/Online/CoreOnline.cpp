@@ -25,8 +25,8 @@ const TCHAR* LexToString(EOnlineServices Value)
 	case EOnlineServices::Samsung:			return TEXT("Samsung");
 	case EOnlineServices::Oculus:			return TEXT("Oculus");
 	case EOnlineServices::Tencent:			return TEXT("Tencent");
-	case EOnlineServices::Reserved_14:		return TEXT("Reserved_14");
-	case EOnlineServices::Reserved_15:		return TEXT("Reserved_15");
+	case EOnlineServices::EpicAccount:		return TEXT("EpicAccount");
+	case EOnlineServices::EpicGame:			return TEXT("EpicGame");
 	case EOnlineServices::Reserved_16:		return TEXT("Reserved_16");
 	case EOnlineServices::Reserved_17:		return TEXT("Reserved_17");
 	case EOnlineServices::Reserved_18:		return TEXT("Reserved_18");
@@ -108,13 +108,13 @@ void LexFromString(EOnlineServices& OutValue, const TCHAR* InStr)
 	{
 		OutValue = EOnlineServices::Tencent;
 	}
-	else if (FCString::Stricmp(InStr, TEXT("Reserved_14")) == 0)
+	else if (FCString::Stricmp(InStr, TEXT("EpicAccount")) == 0)
 	{
-		OutValue = EOnlineServices::Reserved_14;
+		OutValue = EOnlineServices::EpicAccount;
 	}
-	else if (FCString::Stricmp(InStr, TEXT("Reserved_15")) == 0)
+	else if (FCString::Stricmp(InStr, TEXT("EpicGame")) == 0)
 	{
-		OutValue = EOnlineServices::Reserved_15;
+		OutValue = EOnlineServices::EpicGame;
 	}
 	else if (FCString::Stricmp(InStr, TEXT("Reserved_16")) == 0)
 	{
