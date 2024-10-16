@@ -14,7 +14,7 @@
 
 ////////////////////////////////////////////////////////////////////////// RenderMaterial_Thumbnail //////////////////////////////////////////////////////////////////////////
 
-RenderMaterial_Thumbnail::RenderMaterial_Thumbnail(FString InName, UMaterialInterface* InMaterial, UMaterialInstanceDynamic* instance /*= nullptr*/) : RenderMaterial_BP(InName, InMaterial, instance)
+RenderMaterial_Thumbnail::RenderMaterial_Thumbnail(FString InName, UMaterialInterface* InMaterial) : RenderMaterial_BP(InName, InMaterial)
 {
 }
 
@@ -39,7 +39,7 @@ std::shared_ptr<BlobTransform> RenderMaterial_Thumbnail::DuplicateInstance(FStri
 	if (InName.IsEmpty())
 		InName = Name;
 
-	std::shared_ptr<RenderMaterial_Thumbnail> MaterialThm = std::make_shared<RenderMaterial_Thumbnail>(InName, Material, nullptr); //We would want a new instance every time
+	std::shared_ptr<RenderMaterial_Thumbnail> MaterialThm = std::make_shared<RenderMaterial_Thumbnail>(InName, Instance()); //We would want a new instance every time
 
 	MaterialThm->FeatureLevel = FeatureLevel;
 	MaterialThm->MaterialInstanceValidated = MaterialInstanceValidated;

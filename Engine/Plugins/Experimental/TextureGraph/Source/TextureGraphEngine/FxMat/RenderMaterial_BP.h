@@ -4,18 +4,34 @@
 #include "CoreMinimal.h"
 #include "RenderMaterial.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "UObject/StrongObjectPtr.h"
 
 class FxMaterial;
 typedef std::shared_ptr< FxMaterial> FxMaterialPtr;
+
+// Helper container of MIC for the different static switch permutations of a Material
+// Used by the caller of a RenderMaterial_BP to pick a specific permutation different from the default set.
+// See TG_Expression_MaterialBase for a usage example
+struct TEXTUREGRAPHENGINE_API FMaterialInstanceStaticSwitchPermutationMap
+{
+	int32												DefaultKey = 0;
+	FStaticParameterSet									DefaultStaticParameterSet;
+	TMap<int32, TObjectPtr<UMaterialInstanceConstant>>	PermutationsMap;
+
+	static TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> Create(UMaterialInterface* InMaterial);
+	UMaterialInterface*				GetRootMaterial();
+	int32							KeyFromStaticSwitchParameters(const TArray<FStaticSwitchParameter>& Parameters);
+	UMaterialInstanceConstant*		GetMaterialInstance(const TArray<FStaticSwitchParameter>& Parameters);
+};
 
 class TEXTUREGRAPHENGINE_API RenderMaterial_BP : public RenderMaterial
 {
 protected:
 
 	UMaterialInterface*				Material = nullptr;			/// The base material that is used for this job 
-	TStrongObjectPtr<UMaterialInstanceDynamic>
-									MaterialInstance;			/// An instance of the material
+	TStrongObjectPtr<UMaterialInstanceConstant> MaterialInstance;			/// An instance of the material
+
 	CHashPtr						HashValue;					/// The hash for this material
 	bool							RequestMaterialValidation = true;		/// 
 	bool							MaterialInstanceValidated = false;		/// 
@@ -28,7 +44,7 @@ protected:
 									FVector2D CoordinatePosition, FVector2D CoordinateSize=FVector2D::UnitVector, float Rotation=0.f,
 									FVector2D PivotPoint=FVector2D(0.5f,0.5f)) const;
 public:
-									RenderMaterial_BP(FString Name, UMaterialInterface* InMaterial, UMaterialInstanceDynamic* InMaterialInstance = nullptr);
+									RenderMaterial_BP(FString Name, UMaterialInterface* InMaterial);
 
 	virtual							~RenderMaterial_BP() override;
 
@@ -64,10 +80,9 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
 	////////////////////////////////////////////////////////////////////////// 
-	FORCEINLINE UMaterialInterface*			GetMaterial() { return Material; }
-
-	FORCEINLINE UMaterialInstanceDynamic* Instance() { return MaterialInstance.Get(); }
-	FORCEINLINE const UMaterialInstanceDynamic* Instance() const { return MaterialInstance.Get(); }
+	FORCEINLINE UMaterialInterface*					GetMaterial() { return Material; }
+	FORCEINLINE UMaterialInstanceConstant*			Instance() { return MaterialInstance.Get(); }
+	FORCEINLINE const UMaterialInstanceConstant*	Instance() const { return MaterialInstance.Get(); }
 };
 
 typedef std::shared_ptr<RenderMaterial_BP> RenderMaterial_BPPtr;

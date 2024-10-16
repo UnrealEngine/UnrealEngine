@@ -31,6 +31,7 @@ enum class EDrawMaterialAttributeTarget : uint8
 	Count UMETA(Hidden),
 };
 
+struct FMaterialInstanceStaticSwitchPermutationMap;
 
 UCLASS(abstract)
 class TEXTUREGRAPH_API UTG_Expression_MaterialBase : public UTG_Expression
@@ -64,9 +65,9 @@ public:
 	static FName CPPTypeNameFromMaterialParamType(EMaterialParameterType InMatType);
 
 protected:
-	// A local per Instance Material is recreated from the reference material assigned through SetMaterialInternal
-	UPROPERTY(Transient, DuplicateTransient)
-	TObjectPtr<UMaterialInstanceDynamic> MaterialInstance = nullptr;
+	// A local Material Instance Constant is recreated from the reference material assigned through SetMaterialInternal
+	// All static switches permutations are cached in this map and only created on demand
+	TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> MaterialPermutations;
 
 	TArray<EDrawMaterialAttributeTarget>	AvailableMaterialAttributeIds; // The set of material properties available for rendering
 	TArray<FName>							AvailableMaterialAttributeNames; // same with the attribute names
@@ -79,13 +80,18 @@ protected:
 		FGuid MatParamGuid;
 		EMaterialParameterType MatType = EMaterialParameterType::None;
 
+		FMaterialParameterValue Value;
+
 		bool operator== (const FName& InArgName) const { return ArgName == InArgName; }
 	};
-	mutable TArray<FArgToMaterialParamInfo> ArgToMatParams; // mutable because it is populated in the BuildSignatureDynamically()
+	mutable TArray<FArgToMaterialParamInfo> ArgToMatParams;			// mutable because it is populated in the BuildSignatureDynamically()
 
 	virtual void Initialize() override;
 
 	void GenerateMaterialAttributeOptions(); // Based on the current Material, list of material attributes available
+
+	// During evaluation, pick the MIC from the input static switch(es) combination
+	UMaterialInstanceConstant* GetEvaluationMaterialInstanceConstant(FTG_EvaluationContext* InContext);
 
 	TiledBlobPtr CreateRenderMaterialJob(FTG_EvaluationContext* InContext, const FString& InName, const FString& InMaterialPath, const BufferDescriptor& InDescriptor, EDrawMaterialAttributeTarget InDrawMaterialAttributeTarget);
 	TiledBlobPtr CreateRenderMaterialJob(FTG_EvaluationContext* InContext, const RenderMaterial_BPPtr& InRenderMaterial, const BufferDescriptor& InDescriptor, EDrawMaterialAttributeTarget InDrawMaterialAttributeTarget);

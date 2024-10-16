@@ -44,7 +44,6 @@ void TG_RenderModeManager::UpdateRenderMode(UTextureGraph* TextureGraph)
 	for (size_t ti = 0; ti < NumTargets; ti++)
 	{
 		RenderMaterial_BPPtr renderMaterial = GetTargetRenderModeMaterial(ti,_currentRenderMode);
-		renderMaterial->Instance()->ClearParameterValues();
 		
 		const TargetTextureSetPtr& target = settings->Target(ti);
 

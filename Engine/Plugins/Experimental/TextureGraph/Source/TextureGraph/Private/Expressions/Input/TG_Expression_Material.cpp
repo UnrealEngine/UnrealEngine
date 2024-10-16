@@ -30,6 +30,7 @@ void UTG_Expression_Material::PostEditUndo()
 	// So recreate it internally without notifying, normally, the node's pins should match
 	DynSignature.Reset();
 	GetSignature();
+	FeedbackPinValue(GET_MEMBER_NAME_CHECKED(UTG_Expression_Material, RenderedAttribute), RenderedAttribute);
 
 	Super::PostEditUndo();
 }
@@ -109,7 +110,7 @@ void UTG_Expression_Material::SetMaterial(UMaterialInterface* InMaterial)
 	if (InMaterial == Material)
 	{
 		// Just check that the MaterialInstance is valid, if not reassign below
-		if ((!Material) || (Material && MaterialCopy && MaterialInstance))
+		if ((!Material) || (Material && MaterialCopy && MaterialPermutations))
 			return;
 	}
 

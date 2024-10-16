@@ -8,6 +8,8 @@
 #include "Model/Mix/MixUpdateCycle.h"
 #include <Materials/Material.h>
 #include <Materials/MaterialInstanceDynamic.h>
+#include <Materials/MaterialInstanceConstant.h>
+#include <Factories/MaterialInstanceConstantFactoryNew.h>
 #include <Engine/World.h>
 #include <TextureResource.h>
 #include <UObject/UObjectGlobals.h>
@@ -15,18 +17,119 @@
 #include "Async/Async.h"
 #include "FxMaterial_DrawMaterial.h"
 #include "Job/Job.h"
+#include "AssetToolsModule.h"
+#include "IAssetTools.h"
+
+
+TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> FMaterialInstanceStaticSwitchPermutationMap::Create(UMaterialInterface* InMaterial)
+{
+	TSharedPtr<FMaterialInstanceStaticSwitchPermutationMap> MISSPMap;
+	if (InMaterial)
+	{
+		MISSPMap = MakeShared<FMaterialInstanceStaticSwitchPermutationMap>();
+
+		InMaterial->GetStaticParameterValues(MISSPMap->DefaultStaticParameterSet);
+
+		int32 NumSwitches = MISSPMap->DefaultStaticParameterSet.StaticSwitchParameters.Num();
+
+		MISSPMap->DefaultKey = MISSPMap->KeyFromStaticSwitchParameters(MISSPMap->DefaultStaticParameterSet.StaticSwitchParameters);
+
+		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(InMaterial);
+		MIC->SetParentEditorOnly(InMaterial);
+		MIC->ClearParameterValuesEditorOnly();
+		MIC->SetFlags(RF_Standalone);
+		MIC->MarkPackageDirty();
+		MIC->PreEditChange(NULL);
+		MIC->PostEditChange();
+
+		MISSPMap->PermutationsMap.Add(MISSPMap->DefaultKey, MIC);
+	}
+	return MISSPMap;
+}
+
+UMaterialInterface* FMaterialInstanceStaticSwitchPermutationMap::GetRootMaterial()
+{
+	TObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(DefaultKey);
+	if (MICP)
+	{
+		return Cast<UMaterialInterface>((*MICP)->GetMaterial());
+	}
+	return nullptr;
+}
+
+int32 FMaterialInstanceStaticSwitchPermutationMap::KeyFromStaticSwitchParameters(const TArray<FStaticSwitchParameter>& Parameters)
+{
+	int32 Key = 0;
+	for (int32 Index = 0; Index < Parameters.Num(); ++Index)
+	{
+		int32 ParamBitfield = ((int32)(Parameters[Index].Value) << Index);
+		Key |= ParamBitfield;
+	}
+
+	return Key;
+}
+
+UMaterialInstanceConstant* FMaterialInstanceStaticSwitchPermutationMap::GetMaterialInstance(const TArray<FStaticSwitchParameter>& Parameters)
+{
+	check(DefaultStaticParameterSet.StaticSwitchParameters.Num() == Parameters.Num());
+
+	int32 Key = KeyFromStaticSwitchParameters(Parameters);
+
+	TObjectPtr<UMaterialInstanceConstant>* MICP = PermutationsMap.Find(Key);
+	if (!MICP)
+	{
+		UMaterialInstanceConstant* MIC = NewObject<UMaterialInstanceConstant>(GetRootMaterial());
+		MIC->SetParentEditorOnly(GetRootMaterial());
+		MIC->ClearParameterValuesEditorOnly();
+		MIC->SetFlags(RF_Standalone);
+		MIC->MarkPackageDirty();
+
+		bool NeedStaticUpdate = false;
+
+		FStaticParameterSet InstanceStaticParameterSet = DefaultStaticParameterSet;
+		InstanceStaticParameterSet.StaticSwitchParameters = Parameters;
+
+		MIC->UpdateStaticPermutation(InstanceStaticParameterSet);
+		MIC->PreEditChange(NULL);
+		MIC->PostEditChange();
+
+		PermutationsMap.Add(Key, MIC);
+
+		return MIC;
+	}
+	else
+	{
+		return MICP->Get();
+	}
+}
+
 
 bool RenderMaterial_BP::ValidateMaterialCompatible(UMaterialInterface* InMaterial)
 {
 	return FxMaterial_QuadDrawMaterial::ValidateMaterial(InMaterial);
 }
 
-RenderMaterial_BP::RenderMaterial_BP(FString Name, UMaterialInterface* InMaterial, UMaterialInstanceDynamic* InMaterialInstance)
+RenderMaterial_BP::RenderMaterial_BP(FString Name, UMaterialInterface* InMaterial)
 	: RenderMaterial(!Name.IsEmpty() ? Name : InMaterial->GetName())
 	, Material(InMaterial)
-	, MaterialInstance(TStrongObjectPtr<UMaterialInstanceDynamic>(InMaterialInstance ? InMaterialInstance : UMaterialInstanceDynamic::Create(InMaterial, nullptr)))
 	, FXMaterialObj(std::make_shared<FxMaterial_QuadDrawMaterial>())
 {
+	// Cast to or build a MIC to be used by this RenderMaterial and its duplicates
+	if (Material && Material->IsA< UMaterialInstanceConstant>())
+	{
+		MaterialInstance = TStrongObjectPtr<UMaterialInstanceConstant>(Cast<UMaterialInstanceConstant>(Material));
+	}
+	else if (Material && !MaterialInstance)
+	{
+		MaterialInstance = TStrongObjectPtr<UMaterialInstanceConstant>(NewObject<UMaterialInstanceConstant>(Material));
+		MaterialInstance->SetParentEditorOnly(Material);
+		MaterialInstance->ClearParameterValuesEditorOnly();
+		MaterialInstance->SetFlags(RF_Standalone);
+		MaterialInstance->MarkPackageDirty();
+		MaterialInstance->PreEditChange(NULL);
+		MaterialInstance->PostEditChange();
+	}
+
 	check(Material && MaterialInstance);
 
 
@@ -53,7 +156,9 @@ CHashPtr RenderMaterial_BP::Hash() const
 void RenderMaterial_BP::SetTexture(FName InName, const UTexture* Texture) const
 {
 	check(Material && MaterialInstance);
-	MaterialInstance->SetTextureParameterValue(InName, const_cast<UTexture*>(Texture));
+#if WITH_EDITOR
+	MaterialInstance->SetTextureParameterValueEditorOnly(InName, const_cast<UTexture*>(Texture));
+#endif
 }
 
 void RenderMaterial_BP::SetArrayTexture(FName InName, const std::vector<const UTexture*>& Textures) const
@@ -63,40 +168,37 @@ void RenderMaterial_BP::SetArrayTexture(FName InName, const std::vector<const UT
 
 void RenderMaterial_BP::SetInt(FName InName, int32 Value) const
 {
-	check(Material && MaterialInstance);
-	MaterialInstance->SetScalarParameterValue(InName, Value);
+	// Same as set scalar for material instance constant
+	SetFloat(InName, Value);
 }
 
 void RenderMaterial_BP::SetFloat(FName InName, float Value) const
 {
 	check(Material && MaterialInstance);
-	MaterialInstance->SetScalarParameterValue(InName, Value);
+#if WITH_EDITOR
+	MaterialInstance->SetScalarParameterValueEditorOnly(InName, Value);
+#endif
 }
 
 void RenderMaterial_BP::SetColor(FName InName, const FLinearColor& Value) const
 {
 	check(Material && MaterialInstance);
-	MaterialInstance->SetVectorParameterValue(InName, Value);
+#if WITH_EDITOR
+	MaterialInstance->SetVectorParameterValueEditorOnly(InName, Value);
+#endif
 }
 
 void RenderMaterial_BP::SetIntVector4(FName InName, const FIntVector4& Value) const
 {
 	check(Material && MaterialInstance);
-	MaterialInstance->SetVectorParameterValue(InName, FVector4(Value));
+#if WITH_EDITOR
+	MaterialInstance->SetVectorParameterValueEditorOnly(InName, FLinearColor(Value.X, Value.Y, Value.Z, Value.W));
+#endif
 }
 
 void RenderMaterial_BP::SetMatrix(FName InName, const FMatrix& Value) const
 {
-	check(Material && MaterialInstance);
-
-	// UMaterialInstanceDynamic does not take matrix parameters
-
-	MaterialInstance->SetVectorParameterValue(FName(*(InName.ToString() + "_0")), Value.GetColumn(0));
-	MaterialInstance->SetVectorParameterValue(FName(*(InName.ToString() + "_1")), Value.GetColumn(1));
-	MaterialInstance->SetVectorParameterValue(FName(*(InName.ToString() + "_2")), Value.GetColumn(2));
-	MaterialInstance->SetVectorParameterValue(FName(*(InName.ToString() + "_3")), Value.GetColumn(3));
-	/*_instance->set
-	_instance->SetMatrixParameterValue(Name, Value);*/
+	// UMaterialInstanceConstant does not support assigning matrix parameters
 }
 
 std::shared_ptr<BlobTransform> RenderMaterial_BP::DuplicateInstance(FString InName)
@@ -104,7 +206,7 @@ std::shared_ptr<BlobTransform> RenderMaterial_BP::DuplicateInstance(FString InNa
 	if (InName.IsEmpty())
 		InName = Name;
 
-	RenderMaterial_BPPtr MaterialBP = std::make_shared<RenderMaterial_BP>(InName, Material, nullptr); //We would want a new instance every time
+	RenderMaterial_BPPtr MaterialBP = std::make_shared<RenderMaterial_BP>(InName, MaterialInstance.Get()); //Reuse the same material instance for every invocations
 
 	MaterialBP->MaterialInstanceValidated = MaterialInstanceValidated;
 	std::shared_ptr<BlobTransform> Result = std::static_pointer_cast<RenderMaterial>(MaterialBP);
@@ -121,6 +223,8 @@ AsyncPrepareResult RenderMaterial_BP::PrepareResources(const TransformArgs& Args
 		RenderMaterial_BP* Self = this;
 		return cti::make_continuable<int32>([Self, Mix, ErrorOwner](auto&& Promise) mutable
 			{
+
+
 				Util::OnRenderingThread([FWD_PROMISE(Promise), Self, Mix, ErrorOwner](FRHICommandListImmediate& RHI) mutable
 					{
 						bool ValidationResult = ValidateMaterialCompatible(Self->MaterialInstance.Get());
@@ -205,20 +309,17 @@ void RenderMaterial_BP::BlitTo(FRHICommandListImmediate& RHI, UTextureRenderTarg
 
 void RenderMaterial_BP::Bind(int32 Value, const ResourceBindInfo& BindInfo)
 {
-	check(Material && MaterialInstance);
-	MaterialInstance->SetScalarParameterValue(*BindInfo.Target, Value);
+	SetInt(*BindInfo.Target, Value);
 }
 
 void RenderMaterial_BP::Bind(float Value, const ResourceBindInfo& BindInfo)
 {
-	check(Material && MaterialInstance);
-	MaterialInstance->SetScalarParameterValue(*BindInfo.Target, Value);	
+	SetFloat(*BindInfo.Target, Value);	
 }
 
 void RenderMaterial_BP::Bind(const FLinearColor& Value, const ResourceBindInfo& BindInfo)
 {
-	check(Material && MaterialInstance);
-	MaterialInstance->SetVectorParameterValue(*BindInfo.Target, Value);
+	SetColor(*BindInfo.Target, Value);
 
 	FName BindName(BindInfo.Target);
 	if (BindName == FTextureGraphMaterialShaderPS::PSCONTROL_ARG)
@@ -227,13 +328,11 @@ void RenderMaterial_BP::Bind(const FLinearColor& Value, const ResourceBindInfo& 
 
 void RenderMaterial_BP::Bind(const FIntVector4& Value, const ResourceBindInfo& BindInfo)
 {
-	check(Material && MaterialInstance);
-	MaterialInstance->SetVectorParameterValue(*BindInfo.Target, FVector4(Value));
+	SetIntVector4(*BindInfo.Target, Value);
 }
 
 void RenderMaterial_BP::Bind(const FMatrix& Value, const ResourceBindInfo& BindInfo)
 {
-	check(Material && MaterialInstance);
 	SetMatrix(*BindInfo.Target, Value);
 }
 

@@ -59,14 +59,12 @@ void UTG_Expression_MaterialFunction::PostEditUndo()
 
 void UTG_Expression_MaterialFunction::Initialize()
 {
-	if (MaterialFunction && !MaterialInstance)
+	if (MaterialFunction && !ReferenceMaterial)
 	{
 		ReferenceMaterial = CreateMaterialReference();
-		if (ReferenceMaterial)
-		{
-			MaterialInstance = UMaterialInstanceDynamic::Create(ReferenceMaterial, this);
-		}
 	}
+
+	Super::Initialize(); // Allocate the BaseMaterial infrastructure using the ReferenceMaterial.
 }
 
 void UTG_Expression_MaterialFunction::SetMaterialFunctionInternal(UMaterialFunctionInterface* InMaterialFunction)
@@ -101,7 +99,7 @@ void UTG_Expression_MaterialFunction::SetMaterialFunction(UMaterialFunctionInter
 	if (InMaterialFunction == MaterialFunction)
 	{
 		// Just check that the MaterialInstance is valid, if not reassign below
-		if ((!MaterialFunction) || (MaterialFunction && MaterialInstance))
+		if ((!MaterialFunction) || (MaterialFunction && MaterialPermutations))
 			return;
 	}
 

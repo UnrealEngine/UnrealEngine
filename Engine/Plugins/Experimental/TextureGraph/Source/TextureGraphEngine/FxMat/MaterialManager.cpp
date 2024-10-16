@@ -47,23 +47,23 @@ RenderMaterial_BPPtr UMaterialManager::CreateMaterial_BP(FString Name, const FSt
 
 RenderMaterial_BPPtr UMaterialManager::CreateMaterial_BP(FString InName, UMaterial* InMaterial)
 {
-	return std::make_shared<RenderMaterial_BP>(InName, InMaterial, nullptr);
+	return std::make_shared<RenderMaterial_BP>(InName, InMaterial);
 }
 
 RenderMaterial_BP_NoTilePtr UMaterialManager::CreateMaterial_BP_NoTile(FString Name, const FString& Path)
 {
 	UMaterial* Mat = LoadMaterial(Path);
-	return std::make_shared<RenderMaterial_BP_NoTile>(Name, Mat, nullptr);
+	return std::make_shared<RenderMaterial_BP_NoTile>(Name, Mat);
 }
 
 RenderMaterial_ThumbPtr UMaterialManager::CreateMaterial_Thumbnail(FString Name, const FString& Path)
 {
 	UMaterial* Mat = LoadMaterial(Path);
-	return std::make_shared<RenderMaterial_Thumbnail>(Name, Mat, nullptr);
+	return std::make_shared<RenderMaterial_Thumbnail>(Name, Mat);
 }
 
 RenderMaterial_BP_TileArgsPtr UMaterialManager::CreateMaterialOfType_BP_TileArgs(FString Name, const FString& Path)
 {
 	UMaterial* Mat = LoadMaterial(Path);
-	return std::make_shared<RenderMaterial_BP_TileArgs>(Name, Mat, nullptr);
+	return std::make_shared<RenderMaterial_BP_TileArgs>(Name, Mat);
 }

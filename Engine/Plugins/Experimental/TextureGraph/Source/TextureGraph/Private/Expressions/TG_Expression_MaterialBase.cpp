@@ -11,6 +11,7 @@
 #include "TG_Var.h"
 #include "FxMat/MaterialManager.h"
 #include "Materials/MaterialAttributeDefinitionMap.h"
+#include "Materials/MaterialInstanceConstant.h"
 
 #if WITH_EDITOR
 #include "TextureCompiler.h"
@@ -78,24 +79,15 @@ bool UTG_Expression_MaterialBase::Validate(MixUpdateCyclePtr	Cycle)
 	return true;
 }
 
-
 void UTG_Expression_MaterialBase::SetMaterialInternal(UMaterialInterface* InMaterial)
 {
 
 	if (!InMaterial)
 	{
-		MaterialInstance = nullptr;
+		MaterialPermutations.Reset();
 	}
 	else {
-		if (InMaterial->IsA<UMaterial>())
-		{
-			// create a material instance
-			MaterialInstance = UMaterialInstanceDynamic::Create(InMaterial, this);
-		}
-		else if (InMaterial->IsA<UMaterialInstance>())
-		{
-			MaterialInstance = UMaterialInstanceDynamic::Create(InMaterial, this);
-		}
+		MaterialPermutations = FMaterialInstanceStaticSwitchPermutationMap::Create(GetMaterial());
 	}
 
 	// Detect the set of available material properties for rendering
@@ -104,7 +96,6 @@ void UTG_Expression_MaterialBase::SetMaterialInternal(UMaterialInterface* InMate
 	// Signature is reset, notify the owning node / graph to update itself
 	NotifySignatureChanged();
 }
-
 
 void UTG_Expression_MaterialBase::GenerateMaterialAttributeOptions()
 {
@@ -136,11 +127,36 @@ void UTG_Expression_MaterialBase::GenerateMaterialAttributeOptions()
 
 void UTG_Expression_MaterialBase::Initialize()
 {
-	if(GetMaterial() && !MaterialInstance)
+	if (GetMaterial() && !MaterialPermutations)
 	{
-		MaterialInstance = UMaterialInstanceDynamic::Create(GetMaterial(), this);
+		MaterialPermutations = FMaterialInstanceStaticSwitchPermutationMap::Create(GetMaterial());
 	}
 	GenerateMaterialAttributeOptions(); // also populate the attributes availables
+}
+
+UMaterialInstanceConstant* UTG_Expression_MaterialBase::GetEvaluationMaterialInstanceConstant(FTG_EvaluationContext* InContext)
+{
+	TArray<FStaticSwitchParameter> EvaluationCombination;
+
+	int32 ArgIndex = 0;
+	for (auto& ArgToMatParam : ArgToMatParams)
+	{
+		if (ArgToMatParam.MatType == EMaterialParameterType::StaticSwitch)
+		{
+			FStaticSwitchParameter StaticSwitchParameter(FMaterialParameterInfo(ArgToMatParam.MatParamName), ArgToMatParam.Value.AsStaticSwitch(), false, ArgToMatParam.MatParamGuid);
+
+			FTG_Var* Var = InContext->Inputs.GetVar(ArgToMatParam.ArgName);
+			if (Var && !Var->IsEmpty())
+			{
+				auto ParamValue = Var->EditAs<bool>();
+				StaticSwitchParameter.Value = ParamValue;
+				StaticSwitchParameter.bOverride = true;
+			}
+			EvaluationCombination.Add(StaticSwitchParameter);
+		}
+	}
+
+	return MaterialPermutations->GetMaterialInstance(EvaluationCombination);
 }
 
 void UTG_Expression_MaterialBase::Evaluate(FTG_EvaluationContext* InContext)
@@ -154,8 +170,11 @@ void UTG_Expression_MaterialBase::Evaluate(FTG_EvaluationContext* InContext)
 
 	if (GetMaterial())
 	{
+
 		FString AssetName = GetMaterial()->GetName();
-		const auto RenderMaterial = std::make_shared<RenderMaterial_BP>(AssetName, GetMaterial(), nullptr);
+
+		UMaterialInstanceConstant* MIC = GetEvaluationMaterialInstanceConstant(InContext);
+		const auto RenderMaterial = std::make_shared<RenderMaterial_BP>(AssetName, MIC);
 		Result = CreateRenderMaterialJob(InContext, RenderMaterial, Output.GetBufferDescriptor(), GetRenderedAttributeId());
 	}
 
@@ -247,6 +266,7 @@ void UTG_Expression_MaterialBase::LinkMaterialParameters(FTG_EvaluationContext* 
 {
 	if (InMaterialJob)
 	{	
+		int32 ArgIndex = 0;
 		for (auto& ArgToMatParam : ArgToMatParams)
 		{
 			FTG_Var* Var = InContext->Inputs.GetVar(ArgToMatParam.ArgName);
@@ -308,17 +328,15 @@ void UTG_Expression_MaterialBase::LinkMaterialParameters(FTG_EvaluationContext* 
 				}
 				break;
 				case EMaterialParameterType::StaticSwitch:
-				{
-#if WITH_EDITORONLY_DATA
-					auto ParamValue = Var->EditAs<bool>();
-					InMaterialJob->AddArg(ARG_INT(ParamValue, TCHAR_TO_UTF8(*ArgToMatParam.MatParamName.ToString())));
-#endif
-				}
+					// Static switch are not passed to the BlobTransofrm as arg, they are part of the evaluation method 
+					// to decide WHICH material permutation to use
 				break;
 				default:
 					break;
 				}
 			}
+
+			ArgIndex++;
 		}
 	}
 }
@@ -343,7 +361,7 @@ FName UTG_Expression_MaterialBase::CPPTypeNameFromMaterialParamType(EMaterialPar
 }
 
 void UTG_Expression_MaterialBase::AddSignatureParam(const TArray<FMaterialParameterInfo>& OutParameterInfo, const TArray<FGuid>& OutGuids,
-		EMaterialParameterType MatType, FTG_Signature::FInit& SignatureInit) const
+		EMaterialParameterType MatParamType, FTG_Signature::FInit& SignatureInit) const
 {
 	for (int i = 0; i < OutParameterInfo.Num(); ++i)
 	{
@@ -352,7 +370,7 @@ void UTG_Expression_MaterialBase::AddSignatureParam(const TArray<FMaterialParame
 
 		TMap<FName, FString> MetaDataMap;
 #if WITH_EDITOR
-		if(MatType == EMaterialParameterType::Scalar)
+		if(MatParamType == EMaterialParameterType::Scalar)
 		{
 			// In case of scalar parameter, material has input range. We use that range to handle the input in the node.
 			float MinValue, MaxValue;
@@ -370,13 +388,17 @@ void UTG_Expression_MaterialBase::AddSignatureParam(const TArray<FMaterialParame
 		FName ArgName = TG_MakeNameUniqueInCollection(MatParam.Name, ArgNames);
 	
 		// New Arg of the signature
-		FTG_Argument Arg{ ArgName, CPPTypeNameFromMaterialParamType(MatType), {ETG_Access::In}, MetaDataMap};
+		FTG_Argument Arg{ ArgName, CPPTypeNameFromMaterialParamType(MatParamType), {ETG_Access::In}, MetaDataMap};
 		
 		Arg.SetPersistentSelfVar(); // Set the material parameter persistent selfvar in order to save the state
 		SignatureInit.Arguments.Add(Arg);
 
+		// Grab the actual default value from the material
+		FMaterialParameterMetadata MatParamMetadata;
+		GetMaterial()->GetParameterValue(MatParamType, MatParam, MatParamMetadata);
+
 		// And new entry in ArgtoMatParams
-		ArgToMatParams.Add({ ArgName, MatParam.Name, Guid, MatType });
+		ArgToMatParams.Add({ ArgName, MatParam.Name, Guid, MatParamType, MatParamMetadata.Value});
 	}
 }
 
@@ -387,7 +409,6 @@ FTG_SignaturePtr UTG_Expression_MaterialBase::BuildSignatureDynamically() const
 	// the Arg to Material Param array is populated along with the signature
 	// start fresh here
 	ArgToMatParams.Empty();
-
 
 	// append
 	if (GetMaterial())
@@ -422,7 +443,7 @@ FTG_SignaturePtr UTG_Expression_MaterialBase::BuildSignatureDynamically() const
 void UTG_Expression_MaterialBase::CopyVarGeneric(const FTG_Argument& Arg, FTG_Var* InVar, bool CopyVarToArg)
 {
 	FArgToMaterialParamInfo* ArgToMatParam = ArgToMatParams.FindByKey(Arg.Name);
-	if (MaterialInstance && ArgToMatParam)
+	if (ArgToMatParam)
 	{
 		switch (ArgToMatParam->MatType)
 		{
@@ -430,12 +451,11 @@ void UTG_Expression_MaterialBase::CopyVarGeneric(const FTG_Argument& Arg, FTG_Va
 		{
 			if (CopyVarToArg)
 			{
-				MaterialInstance->SetScalarParameterValue(Arg.GetName(), InVar->GetAs<float>());
+				ArgToMatParam->Value = FMaterialParameterValue(InVar->GetAs<float>());
 			}
 			else
 			{
-				FMaterialParameterInfo ParameterInfo(Arg.GetName());
-				MaterialInstance->GetScalarParameterValue(ParameterInfo, InVar->EditAs<float>());
+				InVar->EditAs<float>() = ArgToMatParam->Value.AsScalar();
 			}
 		}
 		break;
@@ -443,59 +463,34 @@ void UTG_Expression_MaterialBase::CopyVarGeneric(const FTG_Argument& Arg, FTG_Va
 		{
 			if (CopyVarToArg)
 			{
-				MaterialInstance->SetVectorParameterValue(Arg.GetName(), InVar->GetAs<FLinearColor>());
+				ArgToMatParam->Value = FMaterialParameterValue(InVar->GetAs<FLinearColor>());
 			}
 			else
 			{
-				FMaterialParameterInfo ParameterInfo(Arg.GetName());
-				MaterialInstance->GetVectorParameterValue(ParameterInfo, InVar->EditAs<FLinearColor>());
+				InVar->EditAs<FLinearColor>() = ArgToMatParam->Value.AsLinearColor();
 			}
 		}
 		break;
 		case EMaterialParameterType::DoubleVector:
 		{
 			// TODO: Support that case later ?
-			/*if (CopyVarToArg)
-			{
-				MaterialInstance->SetDoubleVectorParameterValue(Arg.GetName(), InVar->GetAs<FVector4d>());
-			}
-			else
-			{
-				FMaterialParameterInfo ParameterInfo(Arg.GetName());
-				MaterialInstance->GetDoubleVectorParameterValue(ParameterInfo, InVar->EditAs<FVector4d>());
-			}*/
 		}
 		break;
 		case EMaterialParameterType::Texture:
 		{
 			// TODO: Support that case later ?
-			/*	if (CopyVarToArg)
-			{
-				MaterialInstance->SetScalarParameterValue(Arg.GetName(), InVar->GetAs<float>());
-			}
-			else
-			{
-				FMaterialParameterInfo ParameterInfo(Arg.GetName());
-				MaterialInstance->GetScalarParameterValue(ParameterInfo, InVar->EditAs<float>());
-			}*/
 		}
 		break;
 		case EMaterialParameterType::StaticSwitch:
 		{
-#if WITH_EDITORONLY_DATA
 			if (CopyVarToArg)
 			{
-				// Disable assigning static bool values to MID for now see UE-209533 & UE-219306
-				// We need to use a different solution for Material with Static Switch, we can't use MID for this, evetnually MIC editor only...
-				//MaterialInstance->SetStaticSwitchParameterValueEditorOnly(Arg.GetName(), InVar->GetAs<bool>());
+				ArgToMatParam->Value = FMaterialParameterValue(InVar->GetAs<bool>());
 			}
 			else
 			{
-				FMaterialParameterInfo ParameterInfo(Arg.GetName());
-				FGuid OutParameterId;
-				MaterialInstance->GetStaticSwitchParameterValue(ParameterInfo, InVar->EditAs<bool>(), OutParameterId);
+				InVar->EditAs<bool>() = ArgToMatParam->Value.AsStaticSwitch();
 			}
-#endif
 		}
 		break;
 		default:
