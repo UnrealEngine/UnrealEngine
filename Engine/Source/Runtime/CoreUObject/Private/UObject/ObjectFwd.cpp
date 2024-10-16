@@ -20,6 +20,11 @@ UObject* GetOuter(const UObject* Obj)
 	return Obj->GetOuter();
 }
 
+bool IsIn(const UObject* Obj, const UObject* SomeOuter)
+{
+	return Obj->IsIn(SomeOuter);
+}
+
 FString GetPathName( const UObject* Obj, const UObject* StopOuter )
 {
 	return Obj->GetPathName(StopOuter);

@@ -51,7 +51,7 @@
 #endif
 
 class UClass;
-	
+
 template <typename T>
 struct TObjectPtr;
 
@@ -205,13 +205,14 @@ public:
 		return GetFName().ToString();
 	}
 
-	// Gets the Outer UObject for this Object
-	// returns unresolved if this object ptr is unresolved
+	// Gets the Outer UObject for this Object without resolving the object reference.
 	COREUOBJECT_API FObjectPtr GetOuter() const;
 
-	// Gets the package for this Object
-	// returns unresolved if this object ptr is unresolved
+	// Gets the package for this Object without resolving the object reference.
 	COREUOBJECT_API FObjectPtr GetPackage() const;
+
+	// Reports whether this Object is within an Outer or Package. In some cases may need to resolve the object reference.
+	COREUOBJECT_API bool IsIn(FObjectPtr SomeOuter) const;
 
 	/** Returns the full name for the object in the form: Class ObjectPath */
 	COREUOBJECT_API FString GetFullName(EObjectFullNameFlags Flags = EObjectFullNameFlags::None) const;
@@ -244,6 +245,15 @@ public:
 		const UObject* ResolvedObject = Get();
 		return ResolvedObject ? FObjectPtr(UE::CoreUObject::Private::GetPackage(ResolvedObject)) : FObjectPtr(nullptr);
 	}
+
+	bool IsIn(FObjectPtr SomeOuter) const
+	{
+		const UObject* ResolvedObject = Get();
+		const UObject* ResolvedSomeOuter = SomeOuter.Get();
+		return (ResolvedObject && ResolvedSomeOuter) 
+			? UE::CoreUObject::Private::IsIn(ResolvedObject, ResolvedSomeOuter) : false;
+	}
+
 	/**
 	 * Returns the fully qualified pathname for this object as well as the name of the class, in the format:
 	 * 'ClassName Outermost.[Outer:]Name'.
@@ -667,7 +677,18 @@ public:
 		FObjectPtr Ptr = ObjectPtr.GetPackage();
 		return TObjectPtr<UPackage>(Ptr);
 	}
-	
+
+	FORCEINLINE bool IsIn(FObjectPtr SomeOuter) const
+	{
+		return ObjectPtr.IsIn(SomeOuter);
+	}
+
+	template <typename U>
+	FORCEINLINE bool IsIn(TObjectPtr<U> SomeOuter) const
+	{
+		return ObjectPtr.IsIn(SomeOuter.ObjectPtr);
+	}
+
 	FORCEINLINE operator T* () const { return Get(); }
 	template <typename U>
 	UE_OBJPTR_DEPRECATED(5.0, "Explicit cast to other raw pointer types is deprecated.  Please use the Cast API or get the raw pointer with ToRawPtr and cast that instead.")

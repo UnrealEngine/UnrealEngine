@@ -16,7 +16,7 @@ FString FObjectPtr::GetPathName() const
 	FObjectHandle LocalHandle = Handle;
 	if (IsObjectHandleResolved(LocalHandle) && !IsObjectHandleNull(LocalHandle))
 	{
-		return ResolveObjectHandle(LocalHandle)->GetPathName();
+		return ResolveObjectHandleNoRead(LocalHandle)->GetPathName();
 	}
 	else
 	{
@@ -30,7 +30,7 @@ FName FObjectPtr::GetFName() const
 	FObjectHandle LocalHandle = Handle;
 	if (IsObjectHandleResolved(LocalHandle) && !IsObjectHandleNull(LocalHandle))
 	{
-		return ResolveObjectHandle(LocalHandle)->GetFName();
+		return ResolveObjectHandleNoRead(LocalHandle)->GetFName();
 	}
 	else
 	{
@@ -44,7 +44,7 @@ FString FObjectPtr::GetFullName(EObjectFullNameFlags Flags) const
 	FObjectHandle LocalHandle = Handle;
 	if (IsObjectHandleResolved(LocalHandle) && !IsObjectHandleNull(LocalHandle))
 	{
-		return ResolveObjectHandle(LocalHandle)->GetFullName(nullptr, Flags);
+		return ResolveObjectHandleNoRead(LocalHandle)->GetFullName(nullptr, Flags);
 	}
 	else
 	{
@@ -58,7 +58,7 @@ FObjectPtr FObjectPtr::GetOuter() const
 	FObjectHandle LocalHandle = Handle;
 	if (IsObjectHandleResolved(LocalHandle) && !IsObjectHandleNull(LocalHandle))
 	{
-		return FObjectPtr(ResolveObjectHandle(LocalHandle)->GetOuter());
+		return FObjectPtr(ResolveObjectHandleNoRead(LocalHandle)->GetOuter());
 	}
 	UE::CoreUObject::Private::FPackedObjectRef PackedRef = UE::CoreUObject::Private::GetOuter(ReadObjectHandlePackedObjectRefNoCheck(LocalHandle));
 	FObjectPtr Ptr({ PackedRef.EncodedRef });
@@ -70,12 +70,25 @@ FObjectPtr FObjectPtr::GetPackage() const
 	FObjectHandle LocalHandle = Handle;
 	if (IsObjectHandleResolved(LocalHandle) && !IsObjectHandleNull(LocalHandle))
 	{
-		return FObjectPtr(ResolveObjectHandle(LocalHandle)->GetPackage());
+		return FObjectPtr(ResolveObjectHandleNoRead(LocalHandle)->GetPackage());
 	}
 	UE::CoreUObject::Private::FPackedObjectRef PackedRef = UE::CoreUObject::Private::GetPackage(ReadObjectHandlePackedObjectRefNoCheck(LocalHandle));
 	FObjectPtr Ptr({ PackedRef.EncodedRef });
 	return Ptr;
 }
+
+bool FObjectPtr::IsIn(FObjectPtr SomeOuter) const
+{
+	FObjectHandle SomeOuterHandle = SomeOuter.Handle;
+	FObjectHandle LocalHandle = Handle;
+	if (IsObjectHandleNull(LocalHandle) || IsObjectHandleNull(SomeOuterHandle))
+	{
+		return false;
+	}
+	// TODO: Handle without resolving. Need to decide how ObjectPtrs handle objects in external packages.
+	return ResolveObjectHandleNoRead(LocalHandle)->IsIn(ResolveObjectHandleNoRead(SomeOuterHandle));
+}
+
 #endif
 
 bool FObjectPtr::IsA(const UClass* SomeBase) const
