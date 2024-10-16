@@ -10,6 +10,7 @@
 #include "StaticMeshResources.h"
 #include "RayTracingInstance.h"
 #include "SceneInterface.h"
+#include "SplineMeshSceneProxyDesc.h"
 
 IMPLEMENT_TYPE_LAYOUT(FSplineMeshVertexFactoryShaderParameters);
 
@@ -44,7 +45,11 @@ void FSplineMeshVertexFactory::GetPSOPrecacheVertexFetchElements(EVertexInputStr
 }
 
 FSplineMeshSceneProxy::FSplineMeshSceneProxy(USplineMeshComponent* InComponent) :
-	FStaticMeshSceneProxy(InComponent, false)
+	FSplineMeshSceneProxy(FStaticMeshSceneProxyDesc(InComponent), FSplineMeshSceneProxyDesc(InComponent))
+{}
+
+FSplineMeshSceneProxy::FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& InMeshDesc, const FSplineMeshSceneProxyDesc& InSplineDesc) :
+	FStaticMeshSceneProxy(InMeshDesc, false)
 {
 	bSupportsDistanceFieldRepresentation = false;
 
@@ -72,7 +77,7 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(USplineMeshComponent* InComponent) 
 	}
 
 	// Copy spline params from component
-	SplineParams = InComponent->CalculateShaderParams();
+	SplineParams = InSplineDesc.CalculateShaderParams(InMeshDesc.GetStaticMesh());
 
 	// If we're using GPU Scene, we place the spline mesh parameters in the instance data buffer, with the
 	// exception of mobile platforms that are unable to pull this data from the structured buffer in the VS
@@ -85,10 +90,10 @@ FSplineMeshSceneProxy::FSplineMeshSceneProxy(USplineMeshComponent* InComponent) 
 
 	for (int32 LODIndex = 0; LODIndex < LODs.Num(); LODIndex++)
 	{
-		InComponent->InitVertexFactory(LODIndex, nullptr); // we always need this one for shadows etc
-		if (InComponent->LODData.IsValidIndex(LODIndex) && InComponent->LODData[LODIndex].OverrideVertexColors)
+		FSplineMeshSceneProxyDesc::InitVertexFactory(InMeshDesc.GetStaticMesh(), FeatureLevel, LODIndex, nullptr); // we always need this one for shadows etc
+		if (InMeshDesc.LODData.IsValidIndex(LODIndex) && InMeshDesc.LODData[LODIndex].OverrideVertexColors)
 		{
-			InComponent->InitVertexFactory(LODIndex, InComponent->LODData[LODIndex].OverrideVertexColors);
+			FSplineMeshSceneProxyDesc::InitVertexFactory(InMeshDesc.GetStaticMesh(), FeatureLevel, LODIndex, InMeshDesc.LODData[LODIndex].OverrideVertexColors);
 		}
 	}
 }
@@ -273,7 +278,11 @@ bool FSplineMeshSceneInstanceDataBuffers::Update(const FSplineMeshShaderParams& 
 }
 
 FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, USplineMeshComponent* InComponent) :
-	Nanite::FSceneProxy(NaniteMaterials, InComponent)
+	FNaniteSplineMeshSceneProxy(NaniteMaterials, FStaticMeshSceneProxyDesc(InComponent), FSplineMeshSceneProxyDesc(InComponent))
+{}
+
+FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterialAudit& NaniteMaterials, const FStaticMeshSceneProxyDesc& InMeshDesc, const FSplineMeshSceneProxyDesc& InSplineDesc) :
+	Nanite::FSceneProxy(NaniteMaterials, InMeshDesc)
 {
 	bSupportsDistanceFieldRepresentation = false;
 	
@@ -302,7 +311,7 @@ FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterial
 	}
 
 	// Copy spline params from component
-	SplineParams = InComponent->CalculateShaderParams();
+	SplineParams = InSplineDesc.CalculateShaderParams(InMeshDesc.GetStaticMesh());
 	SplineMeshInstanceData.Setup(SplineParams);
 	SetupInstanceSceneDataBuffers(&SplineMeshInstanceData);
 
@@ -312,12 +321,13 @@ FNaniteSplineMeshSceneProxy::FNaniteSplineMeshSceneProxy(const Nanite::FMaterial
 	// We only need to init vertex factories for Nanite spline meshes if they can be ray traced
 	if (IsRayTracingAllowed())
 	{
+		const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
 		for (int32 LODIndex = 0; LODIndex < RenderData->LODResources.Num(); LODIndex++)
 		{
-			InComponent->InitVertexFactory(LODIndex, nullptr); // we always need this one for shadows etc
-			if (InComponent->LODData.IsValidIndex(LODIndex) && InComponent->LODData[LODIndex].OverrideVertexColors)
+			FSplineMeshSceneProxyDesc::InitVertexFactory(InMeshDesc.GetStaticMesh(), FeatureLevel, LODIndex, nullptr); // we always need this one for shadows etc
+			if (InMeshDesc.LODData.IsValidIndex(LODIndex) && InMeshDesc.LODData[LODIndex].OverrideVertexColors)
 			{
-				InComponent->InitVertexFactory(LODIndex, InComponent->LODData[LODIndex].OverrideVertexColors);
+				FSplineMeshSceneProxyDesc::InitVertexFactory(InMeshDesc.GetStaticMesh(), FeatureLevel, LODIndex, InMeshDesc.LODData[LODIndex].OverrideVertexColors);
 			}
 		}
 	}

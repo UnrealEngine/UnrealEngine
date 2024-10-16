@@ -15,6 +15,8 @@
 #include "NaniteSceneProxy.h"
 #include "InstanceDataSceneProxy.h"
 
+struct FSplineMeshSceneProxyDesc;
+
 //////////////////////////////////////////////////////////////////////////
 // SplineMeshVertexFactory
 
@@ -161,6 +163,7 @@ class FSplineMeshSceneProxy final : public FStaticMeshSceneProxy, public TSpline
 public:
 	FSplineMeshSceneProxy(USplineMeshComponent* InComponent);
 
+	ENGINE_API FSplineMeshSceneProxy(const FStaticMeshSceneProxyDesc& InMeshDesc, const FSplineMeshSceneProxyDesc& InSplineDesc);
 	// FPrimitiveSceneProxy interface
 	virtual SIZE_T GetTypeHash() const override;
 	virtual bool GetShadowMeshElement(int32 LODIndex, int32 BatchIndex, uint8 InDepthPriorityGroup, FMeshBatch& OutMeshBatch, bool bDitheredLODTransition) const override;
@@ -199,6 +202,7 @@ class FNaniteSplineMeshSceneProxy final : public Nanite::FSceneProxy, public TSp
 
 public:
 	FNaniteSplineMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, USplineMeshComponent* InComponent);
+	ENGINE_API FNaniteSplineMeshSceneProxy(const Nanite::FMaterialAudit& MaterialAudit, const FStaticMeshSceneProxyDesc& InMeshDesc, const FSplineMeshSceneProxyDesc& InSplineDesc);
 
 	// FPrimitiveSceneProxy interface
 	virtual SIZE_T GetTypeHash() const override;
