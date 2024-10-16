@@ -7,6 +7,16 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "TedsOutlinerImpl.h"
 
+#include "UObject/PropertyBagRepository.h"
+
+#include "Columns/TedsOutlinerColumns.h"
+#include "Elements/Columns/TypedElementCompatibilityColumns.h"
+#include "Elements/Common//EditorDataStorageFeatures.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+
+
+#include "UObject/InstanceDataObjectUtils.h"
+
 #define LOCTEXT_NAMESPACE "TedsOutliner"
 
 namespace UE::Editor::Outliner
@@ -59,22 +69,16 @@ TSharedRef<SWidget> FTedsOutlinerTreeItem::GenerateLabelWidget(ISceneOutliner& O
 
 void FTedsOutlinerTreeItem::GenerateContextMenu(UToolMenu* Menu, SSceneOutliner& Outliner)
 {
-	FToolMenuSection& Section = Menu->AddSection("Copy", LOCTEXT("CopySection", "Copy"));
+	using namespace UE::Editor::DataStorage;
+	IEditorDataStorageProvider* DataStorageInterface = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
 
-	Section.AddMenuEntry(
-		"CopyRowHandle",
-		LOCTEXT("CopyRowHandle_Title", "Copy row handle"),
-		LOCTEXT("CopyRowHandle_Tooltip", "Copy the row handle of this row to the clipboard."),
-		FSlateIcon(),
-		FUIAction(
-			FExecuteAction::CreateLambda([this]()
-			{
-				const FString ClipboardString(LexToString<FString>(RowHandle));
-				FPlatformApplicationMisc::ClipboardCopy(*ClipboardString);
-			}),
-			FCanExecuteAction()
-		)
-	);
+	if (FTedsOutlinerContextMenuColumn* Column = DataStorageInterface->GetColumn<FTedsOutlinerContextMenuColumn>(RowHandle))
+	{
+		if (Column->OnCreateContextMenu.IsBound())
+		{
+			Column->OnCreateContextMenu.Execute(Menu, Outliner);
+		}
+	}
 }
 
 DataStorage::RowHandle FTedsOutlinerTreeItem::GetRowHandle() const
