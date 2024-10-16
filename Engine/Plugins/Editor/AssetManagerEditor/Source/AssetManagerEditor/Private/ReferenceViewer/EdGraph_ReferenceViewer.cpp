@@ -1409,6 +1409,19 @@ UEdGraphNode_Reference* UEdGraph_ReferenceViewer::RecursivelyCreateNodes(bool bI
 
 					const FAssetIdentifier& OverflowNodeAssetId = OverflowNodePair.Key;
 					OverflowNode = RecursivelyCreateNodes(bInReferencers, OverflowNodeAssetId, ChildLoc, NodeInfo.AssetId, NewNode, InNodeInfos, CurrentDepth + 1, CurrentMaxDepth);
+
+					// Make sure to keep track of pin category (e.g. soft vs hard ref)
+					const TPair<FAssetIdentifier, EDependencyPinCategory>& Pair = InNodeInfos[InAssetId].Children[Breadth];
+					FName PinCategory = ::GetName(Pair.Value);
+
+					if (bInReferencers)
+					{
+						OverflowNode->GetDependencyPin()->PinType.PinCategory = PinCategory;
+					}
+					else
+					{
+						OverflowNode->GetReferencerPin()->PinType.PinCategory = PinCategory;
+					}
 				}
 			}
 
