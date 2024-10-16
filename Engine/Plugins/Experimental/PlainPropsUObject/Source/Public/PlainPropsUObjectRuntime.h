@@ -33,7 +33,8 @@ struct FCommonUObjectIds
 	FStructSchemaId				LazyObjectPtr;
 	FStructSchemaId				SoftObjectPtr;
 	FStructSchemaId				ScriptInterface;
-
+	
+	FConcreteTypenameId			Optional;
 	FConcreteTypenameId			Pair;
 	FMemberId					Key;
 	FMemberId					Value;
