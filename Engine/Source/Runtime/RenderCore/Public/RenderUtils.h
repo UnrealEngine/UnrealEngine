@@ -561,6 +561,9 @@ inline bool IsStaticLightingAllowed()
 	return FReadOnlyCVARCache::AllowStaticLighting();
 }
 
+// Returns 'true' when first person primitives are tagged in the GBuffer.
+RENDERCORE_API bool HasFirstPersonGBufferBit(EShaderPlatform ShaderPlatform);
+
 extern RENDERCORE_API bool DoesPlatformSupportLumenGI(EShaderPlatform Platform, bool bSkipProjectCheck = false);
 
 extern RENDERCORE_API bool DoesProjectSupportLumenRayTracedTranslucentRefraction();
