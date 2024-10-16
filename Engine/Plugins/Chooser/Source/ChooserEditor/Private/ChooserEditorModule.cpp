@@ -15,6 +15,7 @@
 #include "FloatRangeColumnEditor.h"
 #include "FrameTimeCustomization.h"
 #include "GameplayTagColumnEditor.h"
+#include "GameplayTagQueryColumnEditor.h"
 #include "IAssetTools.h"
 #include "MultiEnumColumnEditor.h"
 #include "ObjectColumnEditor.h"
@@ -59,6 +60,7 @@ void FModule::StartupModule()
 	
 	FChooserTableEditor::RegisterWidgets();
 	RegisterGameplayTagWidgets();
+	RegisterGameplayTagQueryWidgets();
 	RegisterFloatDistanceWidgets();
 	RegisterFloatRangeWidgets();
 	RegisterOutputFloatWidgets();
