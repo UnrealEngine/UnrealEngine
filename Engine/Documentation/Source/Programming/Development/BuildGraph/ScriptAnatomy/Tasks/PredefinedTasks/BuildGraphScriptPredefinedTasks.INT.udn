@@ -137,6 +137,7 @@ Copies files from one directory to another.
 | Files           | FileSpec  | Optional | Optional filter to be applied to the list of input files.                         |
 | From            | FileSpec  | Required | The pattern(s) to copy from (for example, Engine/*.txt).                          |
 | To              | FileSpec  | Required | The directory to copy to.                                                         |
+| Exclude         | FileSpec  | Optional | Optional pattern(s) to exclude from the copy for example, Engine/NoCopy*.txt)     |
 | Overwrite       | Boolean   | Optional | Whether or not to overwrite existing files.                                       |
 | Tag             | TagList   | Optional | Tag to be applied to build products of this task.                                 |
 | ErrorIfNotFound | Boolean   | Optional | Whether or not to throw an error if no files were found to copy                   |

@@ -134,6 +134,8 @@ $ bValidateFormatStrings (Boolean): Emits compilation errors for incorrect UE_LO
 
 $ bValidateInternalApi (Boolean): Emits deprecated warnings\errors for internal API usage for non-engine modules
 
+$ bValidateExperimentalApi (Boolean): Emits deprecated warnings\errors for experimental API usage for non-engine modules
+
 $ DefaultBuildSettings (BuildSettingsVersion): Which engine version's build settings to use by default.
 
 $ IncludeOrderVersion (EngineIncludeOrderVersion): What version of include order to use when compiling this module. Can be overridden via -ForceIncludeOrder on the command line or in a module's rules.
