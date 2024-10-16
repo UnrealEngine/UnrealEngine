@@ -7,6 +7,7 @@
 #include "AnalyticsProviderConfigurationDelegate.h"
 #include "Misc/ConfigCacheIni.h"
 #include "HttpModule.h"
+#include "HttpManager.h"
 
 static FString ProviderSection;
 
@@ -218,9 +219,19 @@ void FAnalyticsProviderMulticast::EndSession()
 
 void FAnalyticsProviderMulticast::FlushEvents()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnalyticsProviderMulticast::FlushEvents);
+
 	for (TProviders::TConstIterator it(Providers); it; ++it)
 	{
 		(*it).Value->FlushEvents();
+	}
+
+	// It is quite likely that one of the analytics providers is sending data via the FHttpManager so we
+	// need to flush that as well to make sure that the message is sent. 
+	if (FHttpModule* HttpModule = FModuleManager::GetModulePtr<FHttpModule>("HTTP"))
+	{
+		FHttpManager& HttpManager = HttpModule->GetHttpManager();
+		HttpManager.Flush(EHttpFlushReason::FullFlush);
 	}
 }
 

@@ -55,6 +55,9 @@ public:
 	/** Thread safe method to record an event to the specifically named analytics provider */
 	STUDIOTELEMETRY_API void RecordEventToProvider(const FString& ProviderName, const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes = {});
 
+	/** Thread safe method to flush all events on all registered analytics providers*/
+	STUDIOTELEMETRY_API void FlushEvents();
+
 	/** Start a new span specifying the parent*/
 	STUDIOTELEMETRY_API TSharedPtr<IAnalyticsSpan> StartSpan(const FName Name, const TArray<FAnalyticsEventAttribute>& AdditionalAttributes = {});
 

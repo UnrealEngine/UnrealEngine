@@ -70,22 +70,31 @@ void FStudioTelemetry::ShutdownModule()
 
 void FStudioTelemetry::EndSession()
 {
-	OnEndSession.Broadcast();
-
-	// End session for the tracer and the provider
-	if (AnalyticsTracer.IsValid())
+	if (IsSessionRunning())
 	{
-		AnalyticsTracer->EndSession();
-		AnalyticsTracer.Reset();
-	}
+		OnEndSession.Broadcast();
 
-	if (AnalyticsProvider.IsValid())
-	{
-		AnalyticsProvider->EndSession();
-		AnalyticsProvider.Reset();
+		// End session for the tracer and the provider
+		if (AnalyticsTracer.IsValid())
+		{
+			AnalyticsTracer->EndSession();
+			AnalyticsTracer.Reset();
+		}
+
+		if (AnalyticsProvider.IsValid())
+		{
+			AnalyticsProvider->EndSession();
+			AnalyticsProvider->FlushEvents();
+			AnalyticsProvider.Reset();
+		}
 
 		UE_LOG(LogStudioTelemetry, Log, TEXT("Ended StudioTelemetry Session"));
 	}
+}
+
+bool FStudioTelemetry::IsSessionRunning() const
+{
+	return AnalyticsProvider.IsValid();
 }
 
 void FStudioTelemetry::LoadConfiguration()
@@ -270,6 +279,15 @@ void FStudioTelemetry::RecordEvent(const FName CategoryName, const FString& Even
 	}
 
 	OnRecordEvent.Broadcast(EventName, Attributes);
+}
+
+void FStudioTelemetry::FlushEvents()
+{
+	if (AnalyticsProvider.IsValid())
+	{
+		FScopeLock ScopeLock(&CriticalSection);
+		AnalyticsProvider->FlushEvents();
+	}
 }
 
 void FStudioTelemetry::RecordEventToProvider(const FString& ProviderName, const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
