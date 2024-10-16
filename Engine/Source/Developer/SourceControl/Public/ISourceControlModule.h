@@ -98,6 +98,23 @@ namespace EOnLoginWindowStartup
 	};
 };
 
+/**
+ * Temporarily disable source control for the lifetime of this scoped object
+ * 
+ * @note While this is on scope, ISourceControlModule::IsEnabled() will return false, 
+ *       but ISourceControlModule::GetProvider() will still return the current provider
+ */
+struct FScopedDisableSourceControl
+{
+public:
+	SOURCECONTROL_API explicit FScopedDisableSourceControl(const bool InDisable = true);
+	SOURCECONTROL_API ~FScopedDisableSourceControl();
+
+	UE_NONCOPYABLE(FScopedDisableSourceControl);
+
+private:
+	bool bDisabled;
+};
 
 /**
  * Interface for talking to source control providers

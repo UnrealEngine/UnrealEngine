@@ -43,9 +43,28 @@ namespace SourceControlConstants
 	const FTimespan StateRefreshInterval = FTimespan::FromMinutes(5.0);
 }
 
+FScopedDisableSourceControl::FScopedDisableSourceControl(const bool InDisable)
+	: bDisabled(InDisable)
+{
+	checkf(IsInGameThread(), TEXT("FScopedDisableSourceControl should only be used from the game thread!"));
+	if (bDisabled)
+	{
+		++FSourceControlModule::Get().TemporarilyDisabledCount;
+	}
+}
+
+FScopedDisableSourceControl::~FScopedDisableSourceControl()
+{
+	checkf(IsInGameThread(), TEXT("FScopedDisableSourceControl should only be used from the game thread!"));
+	if (bDisabled)
+	{
+		--FSourceControlModule::Get().TemporarilyDisabledCount;
+	}
+}
+
 FSourceControlModule::FSourceControlModule()
 	: CurrentSourceControlProvider(NULL)
-	, bTemporarilyDisabled(false)
+	, TemporarilyDisabledCount(0)
 {
 }
 
@@ -151,7 +170,7 @@ void FSourceControlModule::ShowLoginDialog(const FSourceControlLoginClosed& InOn
 		}
 
 		// temporarily disable access to source control features
-		bTemporarilyDisabled = true;
+		++TemporarilyDisabledCount;
 
 		// Create the window
 		SourceControlLoginWindowPtr = SNew(SWindow)
@@ -204,7 +223,7 @@ void FSourceControlModule::OnSourceControlDialogClosed(const TSharedRef<SWindow>
 {
 	SourceControlLoginWindowPtr = NULL;
 	SourceControlLoginPtr = NULL;
-	bTemporarilyDisabled = false;
+	--TemporarilyDisabledCount;
 
 #if WITH_EDITOR
 	FString NewProvider = CurrentSourceControlProvider->GetName().ToString();
@@ -271,7 +290,7 @@ void FSourceControlModule::Tick()
 		AssetDataCache.Tick();
 
 		// don't allow background status updates when temporarily disabled for login
-		if (!bTemporarilyDisabled)
+		if (TemporarilyDisabledCount == 0)
 		{
 			// check for any pending dispatches
 			if (PendingStatusUpdateFiles.Num() > 0)
@@ -349,7 +368,7 @@ void FSourceControlModule::QueueStatusUpdate(const FString& InFilename)
 
 bool FSourceControlModule::IsEnabled() const
 {
-	return !bTemporarilyDisabled && GetProvider().IsEnabled();
+	return TemporarilyDisabledCount == 0 && GetProvider().IsEnabled();
 }
 
 ISourceControlProvider& FSourceControlModule::GetProvider() const

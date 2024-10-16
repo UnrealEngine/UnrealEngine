@@ -151,7 +151,7 @@ private:
 	TArray<FString> PendingStatusUpdateFiles;
 
 	/** Flag to disable source control - used temporarily when login is in progress */
-	bool bTemporarilyDisabled;
+	uint8 TemporarilyDisabledCount;
 
 	/** Active Provider name to track source control provider changes */
 	FString ActiveProviderName;
@@ -179,4 +179,6 @@ private:
 
 	/** Delegate used to return information on custom projects under source control */
 	FSourceControlCustomProjectsDelegate CustomProjectsDelegate;
+
+	friend FScopedDisableSourceControl;
 };
