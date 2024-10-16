@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Misc/AutomationTest.h"
+#include "Async/AsyncResult.h"
 
 /** Latent Command that waits until the Query evaluates to `true` or the timeout has exceeded. */
 class CQTEST_API FWaitUntil : public IAutomationLatentCommand
@@ -10,7 +11,7 @@ class CQTEST_API FWaitUntil : public IAutomationLatentCommand
 public:
 	FWaitUntil(FAutomationTestBase& InTestRunner, TFunction<bool()> Query, FTimespan Timeout = FTimespan::FromSeconds(10), const TCHAR* InDescription = nullptr)
 		: TestRunner(InTestRunner)
-		, Query(MoveTemp(Query)) 
+		, Query(MoveTemp(Query))
 		, Timeout(Timeout)
 		, Description(InDescription)
 	{}
@@ -58,7 +59,7 @@ class CQTEST_API FExecute : public IAutomationLatentCommand
 public:
 	FExecute(FAutomationTestBase& InTestRunner, TFunction<void()> Func, const TCHAR* InDescription = nullptr, ECQTestFailureBehavior InFailureBehavior = ECQTestFailureBehavior::Skip)
 		: TestRunner(InTestRunner)
-		, Func(MoveTemp(Func)) 
+		, Func(MoveTemp(Func))
 		, Description(InDescription)
 		, FailureBehavior(InFailureBehavior)
 	{}
@@ -98,4 +99,122 @@ public:
 	bool Update() override;
 
 	TArray<TSharedPtr<IAutomationLatentCommand>> Commands;
+};
+
+template <typename ResultType>
+struct TAsyncResultCallbackArg
+{
+	using Type = decltype(std::declval<TAsyncResult<ResultType>>().GetFuture().Get());
+};
+
+template <typename ResultType, typename CommandType>
+class TAsyncExecute;
+
+/** This namespace provides a set of variables and functions intended for internal use within the TAsyncExecute class */
+namespace AsyncExecuteDetails
+{
+	static const FTimespan DefaultTimeout = FTimespan::FromSeconds(10);
+
+	static const TCHAR* CreateInternalCommandDescription(TArray<FString>& OutDescriptions, const TCHAR* External, const TCHAR* Internal)
+	{
+		if (!External) { return nullptr; }
+		OutDescriptions.Emplace(FString::Printf(TEXT("%s [%s]"), External, Internal));
+		return *OutDescriptions.Last();
+	}
+
+	template <typename ResultType, typename CommandType>
+	class TResultCommandFactory;
+
+	/** This class provides a helper function for creating a FExecute command to handle the result of an async operation. */
+	template <typename ResultType>
+	class TResultCommandFactory<ResultType, FExecute>
+	{
+		static TSharedRef<IAutomationLatentCommand> Create(
+			FAutomationTestBase& TestRunner,
+			TAsyncResult<ResultType>& AsyncResult,
+			TArray<FString>& OutDescriptions,
+			const TCHAR* BaseDescription,
+			TFunction<void(typename TAsyncResultCallbackArg<ResultType>::Type)>&& InFunc)
+		{
+			return MakeShared<FExecute>(
+				TestRunner,
+				[&Result = AsyncResult, Func = MoveTemp(InFunc)]() { return Func(Result.GetFuture().Get()); },
+				CreateInternalCommandDescription(OutDescriptions, BaseDescription, TEXT("Handle result [FExecute]"))
+			);
+		}
+
+		friend TAsyncExecute<ResultType, FExecute>;
+	};
+	
+	/** This class provides a helper function for creating a FWaitUntil command to handle the result of an async operation. */
+	template <typename ResultType>
+	class TResultCommandFactory<ResultType, FWaitUntil>
+	{
+		static TSharedRef<IAutomationLatentCommand> Create(
+			FAutomationTestBase& TestRunner,
+			TAsyncResult<ResultType>& AsyncResult,
+			TArray<FString>& OutDescriptions,
+			const TCHAR* BaseDescription,
+			TFunction<bool(typename TAsyncResultCallbackArg<ResultType>::Type)>&& InFunc,
+			FTimespan Timeout = DefaultTimeout)
+		{
+			return MakeShared<FWaitUntil>(
+				TestRunner,
+				[&Result = AsyncResult, Func = MoveTemp(InFunc)]() { return Func(Result.GetFuture().Get()); },
+				Timeout,
+				CreateInternalCommandDescription(OutDescriptions, BaseDescription, TEXT("Handle result [FWaitUntil]"))
+			);
+		}
+
+		friend TAsyncExecute<ResultType, FWaitUntil>;
+	};
+};
+
+/** Latent Command that executes an async action and optionally processes the result in a Latent Command of the specified type. */
+template <typename ResultType, typename ResultCommandType = void>
+class TAsyncExecute : public IAutomationLatentCommand
+{
+public:
+	template<typename... ResultCommandArgs>
+	TAsyncExecute(
+		FAutomationTestBase& TestRunner,
+		TFunction<TAsyncResult<ResultType>()> AsyncAction,
+		FTimespan AsyncActionTimeout = AsyncExecuteDetails::DefaultTimeout,
+		const TCHAR* Description = nullptr,
+		ResultCommandArgs&&... Args
+	)
+	{
+		RunSequence.Append(MakeShared<FExecute>(
+			TestRunner,
+			[&Result = AsyncResult, Action = MoveTemp(AsyncAction)]() { Result = Action(); },
+			AsyncExecuteDetails::CreateInternalCommandDescription(Descriptions, Description, TEXT("Execute async action"))
+		));
+		RunSequence.Append(MakeShared<FWaitUntil>(
+			TestRunner,
+			[&Result = AsyncResult]() { return Result.GetFuture().IsReady(); },
+			AsyncActionTimeout,
+			AsyncExecuteDetails::CreateInternalCommandDescription(Descriptions, Description, TEXT("Wait async result"))
+		));
+		if constexpr (!std::is_void_v<ResultCommandType>)
+		{
+			static_assert(!std::is_void_v<ResultType>,
+				"The <ResultType> 'void' should not be used with <ResultCommandType>. "
+				"Instead, consider using a standalone command for any subsequent actions.");
+
+			RunSequence.Append(AsyncExecuteDetails::TResultCommandFactory<ResultType, ResultCommandType>::Create(
+				TestRunner,
+				AsyncResult,
+				Descriptions,
+				Description,
+				std::forward<ResultCommandArgs>(Args)...)
+			);
+		}
+	};
+
+	bool Update() override { return RunSequence.Update(); }
+
+private:
+	FRunSequence RunSequence;
+	TAsyncResult<ResultType> AsyncResult;
+	TArray<FString> Descriptions;
 };

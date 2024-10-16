@@ -55,6 +55,101 @@ public:
 		return Until(nullptr, Query, Timeout);
 	}
 
+	template <typename ResultType>
+	FTestCommandBuilder& DoAsync(const TCHAR* Description, TFunction<TAsyncResult<ResultType>()> AsyncAction, FTimespan Timeout = FTimespan::FromSeconds(10))
+	{
+		if (!TestRunner.HasAnyErrors())
+		{
+			CommandQueue.Add(MakeShared<TAsyncExecute<ResultType>>(TestRunner, MoveTemp(AsyncAction), Timeout, Description));
+		}
+		return *this;
+	}
+
+	template <typename ResultType>
+	FTestCommandBuilder& DoAsync(TFunction<TAsyncResult<ResultType>()> AsyncAction, FTimespan Timeout = FTimespan::FromSeconds(10))
+	{
+		return DoAsync<ResultType>(nullptr, MoveTemp(AsyncAction), Timeout);
+	}
+
+	template <typename ResultType>
+	typename TEnableIf<!std::is_void_v<ResultType>, FTestCommandBuilder&>::Type DoAsync(
+		const TCHAR* Description,
+		TFunction<TAsyncResult<ResultType>()> AsyncAction,
+		TFunction<void(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
+		FTimespan Timeout = FTimespan::FromSeconds(10))
+	{
+		if (!TestRunner.HasAnyErrors())
+		{
+			CommandQueue.Add(MakeShared<TAsyncExecute<ResultType, FExecute>>(TestRunner, MoveTemp(AsyncAction), Timeout, Description, MoveTemp(ResultCallback)));
+		}
+		return *this;
+	}
+
+	template <typename ResultType>
+	typename TEnableIf<!std::is_void_v<ResultType>, FTestCommandBuilder&>::Type DoAsync(
+		TFunction<TAsyncResult<ResultType>()> AsyncAction,
+		TFunction<void(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
+		FTimespan Timeout = FTimespan::FromSeconds(10))
+	{
+		return DoAsync<ResultType>(nullptr, MoveTemp(AsyncAction), MoveTemp(ResultCallback), Timeout);
+	}
+
+	template <typename ResultType>
+	FTestCommandBuilder& ThenAsync(const TCHAR* Description, TFunction<TAsyncResult<ResultType>()> AsyncAction, FTimespan Timeout = FTimespan::FromSeconds(10))
+	{
+		return DoAsync<ResultType>(Description, MoveTemp(AsyncAction), Timeout);
+	}
+
+	template <typename ResultType>
+	FTestCommandBuilder& ThenAsync(TFunction<TAsyncResult<ResultType>()> AsyncAction, FTimespan Timeout = FTimespan::FromSeconds(10))
+	{
+		return DoAsync<ResultType>(nullptr, MoveTemp(AsyncAction), Timeout);
+	}
+
+	template <typename ResultType>
+	typename TEnableIf<!std::is_void_v<ResultType>, FTestCommandBuilder&>::Type ThenAsync(
+		const TCHAR* Description,
+		TFunction<TAsyncResult<ResultType>()> AsyncAction,
+		TFunction<void(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
+		FTimespan Timeout = FTimespan::FromSeconds(10))
+	{
+		return DoAsync<ResultType>(Description, MoveTemp(AsyncAction), MoveTemp(ResultCallback), Timeout);
+	}
+	
+	template <typename ResultType>
+	typename TEnableIf<!std::is_void_v<ResultType>, FTestCommandBuilder&>::Type ThenAsync(
+		TFunction<TAsyncResult<ResultType>()> AsyncAction,
+		TFunction<void(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
+		FTimespan Timeout = FTimespan::FromSeconds(10))
+	{
+		return DoAsync<ResultType>(nullptr, MoveTemp(AsyncAction), MoveTemp(ResultCallback), Timeout);
+	}
+
+	template <typename ResultType>
+	typename TEnableIf<!std::is_void_v<ResultType>, FTestCommandBuilder&>::Type UntilAsync(
+		const TCHAR* Description,
+		TFunction<TAsyncResult<ResultType>()> AsyncAction,
+		TFunction<bool(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
+		FTimespan AsyncActionTimeout = FTimespan::FromSeconds(10),
+		FTimespan ConditionTimeout = FTimespan::FromSeconds(10))
+	{
+		if (!TestRunner.HasAnyErrors())
+		{
+			CommandQueue.Add(MakeShared<TAsyncExecute<ResultType, FWaitUntil>>(TestRunner, MoveTemp(AsyncAction), AsyncActionTimeout, Description, MoveTemp(ResultCallback), ConditionTimeout));
+		}
+		return *this;
+	}
+
+	template <typename ResultType>
+	typename TEnableIf<!std::is_void_v<ResultType>, FTestCommandBuilder&>::Type UntilAsync(
+		TFunction<TAsyncResult<ResultType>()> AsyncAction,
+		TFunction<bool(typename TAsyncResultCallbackArg<ResultType>::Type)> ResultCallback,
+		FTimespan AsyncActionTimeout = FTimespan::FromSeconds(10),
+		FTimespan ConditionTimeout = FTimespan::FromSeconds(10))
+	{
+		return UntilAsync<ResultType>(nullptr, MoveTemp(AsyncAction), MoveTemp(ResultCallback), AsyncActionTimeout, ConditionTimeout);
+	}
+
 	FTestCommandBuilder& StartWhen(TFunction<bool()> Query, FTimespan Timeout = FTimespan::FromSeconds(10))
 	{
 		return Until(Query, Timeout);
