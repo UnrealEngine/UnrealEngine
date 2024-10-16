@@ -3816,6 +3816,7 @@ void FPropertyNode::DuplicateArrayEntry(FProperty* NodeProperty, FScriptArrayHel
 	}
 	else if (NodeProperty->HasAnyPropertyFlags(CPF_ContainsInstancedReference))
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// If this is a container with instanced references within it the new entry will reference the old subobjects
 		// Go through and duplicate the subobjects so that each container has unique instances
 		FInstancedPropertyPath NodePropertyPath(NodeProperty);
@@ -3828,6 +3829,7 @@ void FPropertyNode::DuplicateArrayEntry(FProperty* NodeProperty, FScriptArrayHel
 				((FObjectProperty*)Ref.PropertyPath.Head())->SetObjectPropertyValue(PropertyValueAddress, DuplicateObject(Obj, Obj->GetOuter()));
 			}
 		);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 

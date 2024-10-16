@@ -17623,6 +17623,167 @@ public:
 	// ~End FArchive Interface
 };
 
+namespace UE::Engine::Private
+{
+	static bool bUseOldDuplicateEditInlineSubObjectsPath = false;
+	static FAutoConsoleVariableRef CVarUseOldDuplicateEditInlineSubObjectsPath(
+		TEXT("CPFUO.UseOldDuplicateEditInlineSubObjectsPath"),
+		bUseOldDuplicateEditInlineSubObjectsPath,
+		TEXT("If true, CPFUO will revert back to relying on property flags to duplicate editinline subobjects."));
+
+	// Internal helper to duplicate or fix up any references to subobjects still owned by the old object that have not
+	// yet been duplicated under the new object. These are typically editinline types that get instanced at edit time.
+	static void DuplicateEditInlineSubObjects(
+		UObject* OldObject,
+		UObject* NewObject,
+		TMap<UObject*, UObject*>& ReferenceReplacementMap,
+		TArray<UObject*>& DuplicatedObjects,
+		TMap<UObject*, UObject*>* OptionalMappings)
+	{
+		if (bUseOldDuplicateEditInlineSubObjectsPath)
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FFindInstancedReferenceSubobjectHelper::Duplicate(OldObject, NewObject, ReferenceReplacementMap, DuplicatedObjects, OptionalMappings);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			return;
+		}
+
+		if (!OldObject->GetClass()->HasAnyClassFlags(CLASS_HasInstancedReference)
+			|| !NewObject->GetClass()->HasAnyClassFlags(CLASS_HasInstancedReference))
+		{
+			return;
+		}
+
+		// Gather all subobjects referenced by the old object
+		TArray<UObject*> OldObjectReferences;
+		FReferenceFinder(OldObjectReferences, OldObject).FindReferences(OldObject);
+		if (OldObjectReferences.IsEmpty())
+		{
+			return;
+		}
+
+		// Copy old subobjects referenced by editable properties to the new object
+		for (TPropertyValueIterator<FObjectProperty> It(NewObject->GetClass(), NewObject); It; ++It)
+		{
+			const FObjectProperty* ObjectProperty = It.Key();
+
+			check(ObjectProperty);
+			UObject* Obj = ObjectProperty->GetObjectPropertyValue(It.Value());
+			if (!Obj)
+			{
+				continue;
+			}
+
+			// We only care about new references to subobjects still outered to the old object.
+			const bool bNewObjectHasOldOuter = (Obj->GetOuter() == OldObject);
+			if (!bNewObjectHasOldOuter)
+			{
+				continue;
+			}
+
+			// We only care about references that can be instanced at edit time by the user. If
+			// this was previously editable, the instance will be cleared during ref replacement.
+			const bool bIsEditable = ObjectProperty->HasAnyPropertyFlags(CPF_Edit);
+			if (!bIsEditable)
+			{
+				continue;
+			}
+
+			// We only care about non-transient references. Transient references still outered to
+			// the old object will either be cleared during ref replacement or instanced elsewhere.
+			const bool bIsTransient = ObjectProperty->HasAnyPropertyFlags(CPF_Transient);
+			if (bIsTransient)
+			{
+				continue;
+			}
+
+			// If the old object doesn't reference it anymore then we don't want to keep it either.
+			// In this case the reference on the new object will be cleared during ref replacement.
+			const bool bKeptByOld = OldObjectReferences.Contains(Obj);
+			if (!bKeptByOld)
+			{
+				continue;
+			}
+
+			// We only care about references to subobjects not otherwise instanced from a template.
+			const bool bWasInstancedFromArchetype = Obj->GetArchetype()->IsTemplateForSubobjects();
+			if (bWasInstancedFromArchetype)
+			{
+				continue;
+			}
+
+			// Duplicate the instance if it hasn't already been handled. Otherwise, ensure that
+			// we fix up the outer reference on the copy to correctly point back to the new object.
+			const bool bNotHandledYet = !ReferenceReplacementMap.Contains(Obj) &&
+				(!OptionalMappings || !OptionalMappings->Contains(Obj));
+			if (bNotHandledYet)
+			{
+				// This name may have been taken by an instanced subobject, since we're copying from
+				// an object we want to recreate it here with a duplicate of the old object. I'm 
+				// using a rename call here to reserve the name for ourself. These objects come from
+				// FObjectInitializer::InstanceSubobjects()
+				UObject* ExistingObject = StaticFindObjectFast(UObject::StaticClass(), NewObject, Obj->GetFName());
+				if (ExistingObject)
+				{
+					ExistingObject->Rename(
+						nullptr,
+						GetTransientPackage(),
+						REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+				}
+
+				UObject* NewEditInlineSubobject = StaticDuplicateObject(Obj, NewObject, Obj->GetFName());
+				ReferenceReplacementMap.Add(Obj, NewEditInlineSubobject);
+				if (OptionalMappings)
+				{
+					OptionalMappings->Add(Obj, NewEditInlineSubobject);
+				}
+
+				// NOTE: we cannot patch OldObject's linker table here, since we don't 
+				//       know the relation between the two objects (one could be of a 
+				//       super class, and the other a child)
+
+				// We also need to make sure to fixup any properties here
+				DuplicatedObjects.Add(NewEditInlineSubobject);
+			}
+			else
+			{
+				// make sure the object is outered correctly:
+				check(bNewObjectHasOldOuter);
+				UObject* RealNewSubobject = nullptr;
+				if (OptionalMappings)
+				{
+					UObject* const* Entry = OptionalMappings->Find(Obj);
+					if (Entry)
+					{
+						RealNewSubobject = *Entry;
+					}
+				}
+
+				if (!RealNewSubobject)
+				{
+					RealNewSubobject = ReferenceReplacementMap.FindChecked(Obj);
+				}
+				if (RealNewSubobject->GetOuter() != NewObject)
+				{
+					UObject* ExistingObject = StaticFindObjectFast(UObject::StaticClass(), NewObject, RealNewSubobject->GetFName());
+					if (ExistingObject)
+					{
+						ExistingObject->Rename(
+							nullptr,
+							GetTransientPackage(),
+							REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+						ReferenceReplacementMap.Add(ExistingObject, RealNewSubobject);
+					}
+					RealNewSubobject->Rename(
+						*(RealNewSubobject->GetName()),
+						NewObject,
+						REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+				}
+			}
+		}
+	}
+}
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UEngine::FCopyPropertiesForUnrelatedObjectsParams::FCopyPropertiesForUnrelatedObjectsParams()
 	: bAggressiveDefaultSubobjectReplacement(false)
@@ -17923,13 +18084,13 @@ void UEngine::CopyPropertiesForUnrelatedObjects(UObject* OldObject, UObject* New
 				// Restore modified properties into the new instance
 				FInstancedObjectRecord& Record = SavedInstances[*pOldInstanceIndex];
 				FObjectReaderWithReplacement Reader(NewInstance, Record.SavedProperties, true, true, OptionalReferenceReplacementMap, OptionalClassReferenceReplacementMap);
-				FFindInstancedReferenceSubobjectHelper::Duplicate(Record.OldInstance, NewInstance, ReferenceReplacementMap, EditInlineSubobjectsOfComponents, Params.OptionalReplacementMappings);
+				UE::Engine::Private::DuplicateEditInlineSubObjects(Record.OldInstance, NewInstance, ReferenceReplacementMap, EditInlineSubobjectsOfComponents, Params.OptionalReplacementMappings);
 			}
 		}
 		ComponentsOnNewObject.Append(MoveTemp(EditInlineSubobjectsOfComponents));
 	}
 
-	FFindInstancedReferenceSubobjectHelper::Duplicate(OldObject, NewObject, ReferenceReplacementMap, ComponentsOnNewObject, Params.OptionalReplacementMappings);
+	UE::Engine::Private::DuplicateEditInlineSubObjects(OldObject, NewObject, ReferenceReplacementMap, ComponentsOnNewObject, Params.OptionalReplacementMappings);
 
 	// Replace anything with an outer of the old object with NULL, unless it already has a replacement or is marked pending kill
 	// Also, if requested, leave pointers to instances of renewed classes intact, assuming we are in the midst of reinstancing, and those will be reinstanced

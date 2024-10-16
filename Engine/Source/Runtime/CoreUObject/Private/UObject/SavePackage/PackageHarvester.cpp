@@ -3,7 +3,6 @@
 
 #include "UObject/SavePackage/PackageHarvester.h"
 
-#include "InstancedReferenceSubobjectHelper.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "UObject/OverridableManager.h"
 #include "UObject/SavePackage/SaveContext.h"
@@ -651,16 +650,23 @@ void FPackageHarvester::TryHarvestExportInternal(UObject* InObject)
 	// This is because it needs to make a difference between the pointer that is overridden vs some properties inside the instanced sub object that are overridden.
 	if (FOverridableManager::Get().IsEnabled(*InObject))
 	{
-		TSet<UObject*> InstancedSubObjects;
-		FFindInstancedReferenceSubobjectHelper::GetInstancedSubObjects(InObject, InstancedSubObjects);
-		for (UObject* InstancedSubObject : InstancedSubObjects)
+		for (TPropertyValueIterator<FObjectProperty> ObjPropIt(InObject->GetClass(), InObject); ObjPropIt; ++ObjPropIt)
 		{
-			checkf(InstancedSubObject, TEXT("Expecting valid subobject"));
-
-			if (InstancedSubObject->IsInPackage(SaveContext.GetPackage()))
+			const FObjectProperty* ObjProp = ObjPropIt.Key();
+			if (ShouldSkipProperty(ObjProp))
 			{
-				TryHarvestExportInternal(InstancedSubObject);
+				continue;
 			}
+
+			UObject* ObjValue = ObjProp->GetObjectPropertyValue(ObjPropIt.Value());
+			if (!ObjValue
+				|| !ObjValue->IsInOuter(InObject)
+				|| !ObjValue->IsInPackage(SaveContext.GetPackage()))
+			{
+				continue;
+			}
+
+			TryHarvestExportInternal(ObjValue);
 		}
 	}
 }
