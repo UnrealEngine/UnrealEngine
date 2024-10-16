@@ -193,6 +193,7 @@ void FArchiveState::Reset()
 	ArUseCustomPropertyList				= false;
 	ArMergeOverrides					= false;
 	ArShouldSkipUpdateCustomVersion		= false;
+	ArIsMigratingRemoteObjects			= false;
 	SavePackageData						= nullptr;
 	SerializedProperty					= nullptr;
 
@@ -253,6 +254,7 @@ void FArchiveState::CopyTrivialFArchiveStatusMembers(const FArchiveState& Archiv
 	ArUseCustomPropertyList              = ArchiveToCopy.ArUseCustomPropertyList;
 	ArMergeOverrides					 = ArchiveToCopy.ArMergeOverrides;
 	ArShouldSkipUpdateCustomVersion		 = ArchiveToCopy.ArShouldSkipUpdateCustomVersion;
+	ArIsMigratingRemoteObjects			 = ArchiveToCopy.ArIsMigratingRemoteObjects;
 	SavePackageData						 = ArchiveToCopy.SavePackageData;
 	SerializedProperty					 = ArchiveToCopy.SerializedProperty;
 #if USE_STABLE_LOCALIZATION_KEYS
@@ -599,6 +601,11 @@ int32 FArchiveState::CustomVer(const FGuid& Key) const
 void FArchiveState::SetShouldSkipUpdateCustomVersion(bool bShouldSkip)
 {
 	ForEachState([bShouldSkip](FArchiveState& State) { State.ArShouldSkipUpdateCustomVersion = bShouldSkip; });
+}
+
+void FArchiveState::SetMigratingRemoteObjects(bool bMigrating)
+{
+	ForEachState([bMigrating](FArchiveState& State) { State.ArIsMigratingRemoteObjects = bMigrating; });
 }
 
 void FArchiveState::SetCustomVersion(const FGuid& Key, int32 Version, FName FriendlyName)

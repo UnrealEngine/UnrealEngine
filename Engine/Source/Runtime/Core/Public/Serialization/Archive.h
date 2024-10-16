@@ -326,10 +326,22 @@ public:
 	 */
 	CORE_API void SetShouldSkipUpdateCustomVersion(bool bShouldSkip);
 
-	/** Returns true if this Archive is does not update the custom version data for a given key if has already been set previously in the local custom versions container*/
+	/** Returns true if this Archive does not update the custom version data for a given key if has already been set previously in the local custom versions container*/
 	FORCEINLINE bool ShouldSkipUpdateCustomVersion() const
 	{
 		return ArShouldSkipUpdateCustomVersion;
+	}
+
+	/** 
+	 * If set true, this archive is migrating remote objects
+	 * @param bMigrating Whether this archive is migrating remote objects
+	 */
+	CORE_API void SetMigratingRemoteObjects(bool bMigrating);
+
+	/** Returns true if this Archive is migrating remote object */
+	FORCEINLINE bool IsMigratingRemoteObjects() const
+	{
+		return ArIsMigratingRemoteObjects;
 	}
 
 	/** Returns true if this archive contains errors, which means that further serialization is generally not safe. */
@@ -818,6 +830,9 @@ private:
 	 * Querying the version registry is not cheap, and the look up time increases as more custom versions are registered, therefore if you don't change the registered custom version data once is set in the archive
 	 * Setting this to true should improve serialization performance by skipping the step entirely */
 	uint8 ArShouldSkipUpdateCustomVersion : 1;
+
+	/** If true this archive is migrating remote object data. */
+	uint8 ArIsMigratingRemoteObjects : 1;
 
 public:
 	/** Quickly tell if an archive contains script code. */
@@ -2128,6 +2143,8 @@ public:
 	using FArchiveState::ShouldSkipCompilingAssets;
 	using FArchiveState::SetShouldSkipUpdateCustomVersion;
 	using FArchiveState::ShouldSkipUpdateCustomVersion;
+	using FArchiveState::SetMigratingRemoteObjects;
+	using FArchiveState::IsMigratingRemoteObjects;
 	
 private:
 	using FArchiveState::ArUEVer;
