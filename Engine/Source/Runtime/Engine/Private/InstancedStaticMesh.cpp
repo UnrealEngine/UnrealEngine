@@ -2319,7 +2319,7 @@ FMatrix UInstancedStaticMeshComponent::GetRenderMatrix() const
 
 void UInstancedStaticMeshComponent::CreateHitProxyData(TArray<TRefCountPtr<HHitProxy>>& HitProxies)
 {
-	if (GIsEditor && bHasPerInstanceHitProxies && (CreationMethod == EComponentCreationMethod::Instance))
+	if (GIsEditor && bHasPerInstanceHitProxies)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_UInstancedStaticMeshComponent_CreateHitProxyData);
 		
@@ -5119,7 +5119,7 @@ FInstanceDataFlags UInstancedStaticMeshComponent::MakeInstanceDataFlags(bool bAn
 	Flags.bHasPerInstanceRandom = bAnyMaterialHasPerInstanceRandom;
 	Flags.bHasPerInstanceCustomData = bAnyMaterialHasPerInstanceCustomData && NumCustomDataFloats != 0;
 #if WITH_EDITOR
-	Flags.bHasPerInstanceEditorData = GIsEditor != 0 && bHasPerInstanceHitProxies && (CreationMethod == EComponentCreationMethod::Instance);
+	Flags.bHasPerInstanceEditorData = GIsEditor != 0 && bHasPerInstanceHitProxies;
 #endif
 	
 	Flags.bHasPerInstanceLMSMUVBias = IsStaticLightingAllowed();
