@@ -180,7 +180,7 @@ void UpdateMeshInstancesCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Grou
 		}
 
 		const float3 ParticleScale = NiagaraSafeGetVec3(Params.ScaleDataOffset, Params.ParticleIndex, Params.DefaultScale);
-		const float3 FinalScale = ParticleScale * MeshScale * PrimitiveData.NonUniformScale;
+		const float3 FinalScale = ParticleScale * MeshScale * PrimitiveData.NonUniformScale.xyz;
 		const float MaxScaleAxis = max3(abs(FinalScale.x), abs(FinalScale.y), abs(FinalScale.z));
 		const float ScaledCamDstSq = MaxScaleAxis > 0.0f ? CamDistSq / (MaxScaleAxis*MaxScaleAxis) : CamDistSq;
 		
