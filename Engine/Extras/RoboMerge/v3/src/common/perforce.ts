@@ -494,12 +494,19 @@ export class PerforceContext {
 		
 		const serverAddress = serverDetails && serverDetails.port
 
-		let loginArgs = ["login", "-s"]
+		let opts: ExecOpts = { serverAddress }
+		let loginArgs = ["login"]
 		if (serverDetails && serverDetails.user) {
 			loginArgs = ["-u", serverDetails.user, ...loginArgs]
 		}
+		if (serverDetails && serverDetails.password) {
+			opts.stdin = serverDetails.password
+		}
+		else {
+			loginArgs.push('-s')
+		}
 
-		const output = await PerforceContext.execAndParse(logger, null, loginArgs, { serverAddress });
+		const output = await PerforceContext.execAndParse(logger, null, loginArgs, opts);
 		let resp = output[0];
 	
 		if (resp && resp.User) {
@@ -522,6 +529,20 @@ export class PerforceContext {
 				multiServerEnvironment: serversOutput.length > 1
 			}
 			this.servers.set(serverID, serverConfig)
+
+			if (serverDetails && serverDetails.password) {
+				// We're going to refresh our credentials every hour
+				setInterval(() =>  {
+					PerforceContext.execAndParse(logger, null, loginArgs, opts)
+					.then((output) => {
+						let resp = output[0];
+						if (!resp.User) {
+							logger.warn(`Failed to refresh credentials for ${serverID}: ${serverAddress}. Will try again in 1 hour.`)
+						}
+					})
+			
+				}, 60*60*1000)
+			}
 
 			if (serverAddress) {
 				logger.info(`P4 server ${serverID}: ${serverAddress} initialized. User=${resp.User}`)
