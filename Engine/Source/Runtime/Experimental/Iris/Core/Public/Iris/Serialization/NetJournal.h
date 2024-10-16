@@ -27,7 +27,7 @@ namespace UE::Net
 // Simple journal to track last few entries of read data
 class FNetJournal
 {
-	static constexpr uint32 JournalSize = 8U;
+	static constexpr uint32 JournalSize = 32U;
 	static constexpr uint32 JournalMask = JournalSize - 1U;
 
 public:
