@@ -26,6 +26,8 @@ void FWorldBookmarkModule::StartupModule()
 		LevelEditorModule.OnRegisterTabs().AddRaw(this, &FWorldBookmarkModule::RegisterWorldBookmarkBrowserTab);
 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
+
+		ClassesToUnregisterOnShutdown.Add(UWorldBookmark::StaticClass()->GetFName());
 		PropertyModule.RegisterCustomClassLayout(UWorldBookmark::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FWorldBookmarkDetailsCustomization::MakeInstance));
 	}
 }
@@ -34,16 +36,25 @@ void FWorldBookmarkModule::ShutdownModule()
 {
 	if (GIsEditor && !IsRunningCommandlet())
 	{
-		FLevelEditorModule& LevelEditorModule = FModuleManager::Get().LoadModuleChecked<FLevelEditorModule>("LevelEditor");
-		LevelEditorModule.OnRegisterTabs().RemoveAll(this);
-
-		if (TSharedPtr<FTabManager> TabManager = LevelEditorModule.GetLevelEditorTabManager())
+		if (FLevelEditorModule* LevelEditorModule = FModuleManager::Get().GetModulePtr<FLevelEditorModule>("LevelEditor"))
 		{
-			TabManager->UnregisterTabSpawner(WorldBookmarkBrowserTabId);
+			LevelEditorModule->OnRegisterTabs().RemoveAll(this);
+
+			if (TSharedPtr<FTabManager> TabManager = LevelEditorModule->GetLevelEditorTabManager())
+			{
+				TabManager->UnregisterTabSpawner(WorldBookmarkBrowserTabId);
+			}
+		}		
+
+		if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		{
+			for (const FName& ClassName : ClassesToUnregisterOnShutdown)
+			{
+				PropertyModule->UnregisterCustomClassLayout(ClassName);
+			}
 		}
 
-		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.UnregisterCustomClassLayout(UWorldBookmark::StaticClass()->GetFName());
+		ClassesToUnregisterOnShutdown.Empty();
 	}
 }
 

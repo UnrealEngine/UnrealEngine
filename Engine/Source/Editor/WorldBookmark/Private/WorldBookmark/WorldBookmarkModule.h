@@ -30,4 +30,6 @@ private:
 	void RegisterWorldBookmarkBrowserTab(TSharedPtr<FTabManager> InTabManager);
 	TSharedRef<SDockTab> SpawnWorldBookmarkBrowserTab(const FSpawnTabArgs& Args);
 	TSharedRef<SWidget> CreateWorldBookmarkBrowser();
+
+	TArray<FName> ClassesToUnregisterOnShutdown;
 };
