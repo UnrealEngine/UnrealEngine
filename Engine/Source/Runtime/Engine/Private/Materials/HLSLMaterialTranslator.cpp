@@ -12853,8 +12853,6 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 		//
 		for (auto& It : SubstrateMaterialExpressionRegisteredOperators)
 		{
-			bool bMustHaveLeftChild = false;
-			bool bMustHaveRightChild = false;
 			switch (It.OperatorType)
 			{
 				// Operators without any child
@@ -13161,10 +13159,38 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 
 		//
 		// Compute IsTop or IsBottom layer using a depth first tree visit while counting vertical right and left branches taken.
+		// When a BSDF is encoutered, and it is the root of a parameter blend subtree, we continue to parse, setting the same information as the root.
 		//
 		{
 			int VOpTopBranchCountTaken = 0;
 			int VOpBottomBranchCountTaken = 0;
+
+			std::function<void(FSubstrateOperator& , const FSubstrateOperator&)> PopulateParameterBlendedSubtree = [&](FSubstrateOperator& CurrentOperator, const FSubstrateOperator& RootOperator) -> void
+			{
+				switch (CurrentOperator.OperatorType)
+				{
+				case SUBSTRATE_OPERATOR_VERTICAL:
+				case SUBSTRATE_OPERATOR_HORIZONTAL:
+				case SUBSTRATE_OPERATOR_ADD:
+				{
+					PopulateParameterBlendedSubtree(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex], RootOperator);
+					PopulateParameterBlendedSubtree(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.RightIndex], RootOperator);
+					break;
+				}
+				case SUBSTRATE_OPERATOR_WEIGHT:
+				{
+					PopulateParameterBlendedSubtree(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex], RootOperator);
+					break;
+				}
+				case SUBSTRATE_OPERATOR_BSDF:
+				{
+					CurrentOperator.LayerDepth = RootOperator.LayerDepth;
+					CurrentOperator.bIsTop = RootOperator.bIsTop;
+					CurrentOperator.bIsBottom = RootOperator.bIsBottom;
+					break;
+				}
+				}
+			};
 
 			std::function<void(FSubstrateOperator&)> WalkOperators = [&](FSubstrateOperator& CurrentOperator) -> void
 			{
@@ -13198,6 +13224,18 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 					CurrentOperator.LayerDepth = VOpBottomBranchCountTaken;
 					CurrentOperator.bIsTop = VopCount == 0 || VOpTopBranchCountTaken == VopCount;
 					CurrentOperator.bIsBottom = VopCount == 0 || VOpBottomBranchCountTaken == VopCount;
+					if (CurrentOperator.bRootOfParameterBlendingSubTree)
+					{
+						// Make sure to also set up those values onto the BSDF within parameter blend sub trees.
+						if (CurrentOperator.LeftIndex != INDEX_NONE)
+						{
+							PopulateParameterBlendedSubtree(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.LeftIndex], CurrentOperator);
+						}
+						if (CurrentOperator.RightIndex != INDEX_NONE)
+						{
+							PopulateParameterBlendedSubtree(SubstrateMaterialExpressionRegisteredOperators[CurrentOperator.RightIndex], CurrentOperator);
+						}
+					}
 					break;
 				}
 				}

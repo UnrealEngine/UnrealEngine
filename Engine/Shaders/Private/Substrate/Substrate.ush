@@ -2549,8 +2549,17 @@ FSubstrateData SubstrateHorizontalMixingParameterBlending(FSubstrateData Backgro
 		const bool bForegroundHasSSSProfile = BSDF_GETSSSTYPE(ForegroundBSDF) == SSS_TYPE_DIFFUSION_PROFILE;
 		const bool bBackgroundHasSSSProfile = BSDF_GETSSSTYPE(BackgroundBSDF) == SSS_TYPE_DIFFUSION_PROFILE;
 
-		// As mentioned above, we cannot blend SSSProfiles. So we select the one that triggered the profile, foreground having priority.
-		SLAB_SSSPROFILEID(ResultBSDF) = bForegroundHasSSSProfile ? SLAB_SSSPROFILEID(ForegroundBSDF) : SLAB_SSSPROFILEID(BackgroundBSDF);
+		// As mentioned above, we cannot blend SSSProfiles.
+		if (bForegroundHasSSSProfile && bBackgroundHasSSSProfile)
+		{
+			// Select the profile that has the highest mixing weight.
+			SLAB_SSSPROFILEID(ResultBSDF) = ForegroundLightingMixFactor > 0.5f ? SLAB_SSSPROFILEID(ForegroundBSDF) : SLAB_SSSPROFILEID(BackgroundBSDF);
+		}
+		else
+		{
+			// Select the only profile available.
+			SLAB_SSSPROFILEID(ResultBSDF) = bForegroundHasSSSProfile ? SLAB_SSSPROFILEID(ForegroundBSDF) : SLAB_SSSPROFILEID(BackgroundBSDF);
+		}
 
 		// We also lerp the radius scale, while taking into account whether or not the one or the other have SSSProfile.
 		SLAB_SSSPROFILERADIUSSCALE(ResultBSDF) = lerp(
