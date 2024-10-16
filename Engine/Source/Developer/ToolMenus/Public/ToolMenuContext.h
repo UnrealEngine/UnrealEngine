@@ -85,6 +85,7 @@ public:
 	friend class UToolMenus;
 	friend class UToolMenu;
 	friend struct FToolMenuEntry;
+	friend class UToolMenuContextExtensions;
 
 	bool IsEditing() const { return bIsEditing; }
 	void SetIsEditing(bool InIsEditing) { bIsEditing = InIsEditing; }

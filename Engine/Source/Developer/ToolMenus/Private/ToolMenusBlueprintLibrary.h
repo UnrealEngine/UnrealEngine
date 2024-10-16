@@ -23,6 +23,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Tool Menus", meta = (ScriptMethod, DeterminesOutputType = "InClass"))
 	static UObject* FindByClass(const FToolMenuContext& Context, TSubclassOf<UObject> InClass);
+
+	UFUNCTION(BlueprintCallable, Category = "Tool Menus", meta = (ScriptMethod))
+	static void DebugLogContextObjectClasses(const FToolMenuContext& Context);
 };
 
 UCLASS()

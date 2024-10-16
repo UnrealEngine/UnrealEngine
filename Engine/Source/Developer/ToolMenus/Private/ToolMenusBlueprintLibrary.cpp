@@ -51,6 +51,14 @@ UObject* UToolMenuContextExtensions::FindByClass(const FToolMenuContext& Context
 	return Context.FindByClass(*InClass);
 }
 
+void UToolMenuContextExtensions::DebugLogContextObjectClasses(const FToolMenuContext& Context)
+{
+	const FString ContextObjectClasses = FString::JoinBy(Context.ContextObjects, TEXT(", "), [](const UObject* ContextObject) { 
+		return ContextObject ? ContextObject->GetClass()->GetPathName() : TEXT("Null");
+	});
+	UE_LOG(LogSlate, Warning, TEXT("DebugLogContextObjectClasses: %s"), *ContextObjectClasses);
+}
+
 void UToolMenuEntryExtensions::SetLabel(UPARAM(ref) FToolMenuEntry& Target, const FText& Label)
 {
 	Target.Label = Label;
