@@ -853,7 +853,7 @@ void SInterchangePipelineConfigurationDialog::Construct(const FArguments& InArgs
 
 	//Get the default layout when the user open the import dialog for the first time.
 	bShowEssentials = GInterchangeDefaultShowEssentialsView;
-	bShowCards = !GInterchangeDefaultHideCardsView;
+	bShowCards = !GInterchangeDefaultHideCardsView && !bSceneImport;
 
 	bShowSettings = GInterchangeDefaultShowSettings || !bShowCards;
 
