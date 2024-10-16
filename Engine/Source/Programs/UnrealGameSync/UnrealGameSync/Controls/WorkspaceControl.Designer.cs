@@ -1147,9 +1147,11 @@ namespace UnrealGameSync
 			// 
 			// FilterContextMenu_Author_Name
 			// 
+			FilterContextMenu_Author_Name.AutoToolTip = true;
 			FilterContextMenu_Author_Name.ForeColor = Color.DarkGray;
 			FilterContextMenu_Author_Name.Name = "FilterContextMenu_Author_Name";
 			FilterContextMenu_Author_Name.Size = new Size(100, 23);
+			FilterContextMenu_Author_Name.ToolTipText = "P4 username search. use '+' or ';' to separate multiple usernames to search for";
 			// 
 			// FilterContextMenu_AfterBadgeSeparator
 			// 
