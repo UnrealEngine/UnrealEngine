@@ -26,9 +26,9 @@ void VFalse::InitializeGlobals(Verse::FAllocationContext Context)
 	GlobalTruePtr.Set(Context, &VOption::New(Context, True));
 }
 
-void VFalse::ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter)
+void VFalse::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	Builder.Append("False");
+	Builder << UTF8TEXT("false");
 }
 
 } // namespace Verse

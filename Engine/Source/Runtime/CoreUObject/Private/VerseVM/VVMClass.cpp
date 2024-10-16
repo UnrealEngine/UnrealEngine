@@ -104,19 +104,22 @@ void VConstructor::VisitReferencesImpl(TVisitor& Visitor)
 	}
 }
 
-void VConstructor::ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter)
+void VConstructor::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	Builder.Append(TEXT("\n"));
-	for (uint32 Index = 0; Index < NumEntries; ++Index)
+	if (IsCellFormat(Format))
 	{
-		const VEntry& Entry = Entries[Index];
-		Builder.Append(TEXT("\t"));
-		Formatter.Append(Builder, Context, *Entry.Name);
-		Builder.Append(TEXT(" : Entry(Value: "));
-		Entry.Value.Get().ToString(Builder, Context, Formatter);
-		Builder.Append(TEXT(", Dynamic: "));
-		Builder.Append(Entry.bDynamic ? TEXT("true") : TEXT("false"));
-		Builder.Append(TEXT("))\n"));
+		Builder.Append(UTF8TEXT("\n"));
+		for (uint32 Index = 0; Index < NumEntries; ++Index)
+		{
+			const VEntry& Entry = Entries[Index];
+			Builder << UTF8TEXT("\t");
+			Entry.Name->AppendToString(Builder, Context, Format, RecursionDepth + 1);
+			Builder << UTF8TEXT(" : Entry(Value: ");
+			Entry.Value.Get().AppendToString(Builder, Context, Format, RecursionDepth + 1);
+			Builder << UTF8TEXT(", Dynamic: ");
+			Builder << (Entry.bDynamic ? UTF8TEXT("true") : UTF8TEXT("false"));
+			Builder << UTF8TEXT("))\n");
+		}
 	}
 }
 
@@ -381,6 +384,11 @@ UObject* VClass::NewUObject(FAllocationContext Context, VUniqueStringSet& Archet
 	return NewObject;
 }
 
+void VClass::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+{
+	Builder << GetName();
+}
+
 void VClass::GatherInitializers(VUniqueStringSet& ArchetypeFields, TArray<VFunction*>& OutInitializers)
 {
 	// Build the sequence of VProcedures to finish object construction.
@@ -611,6 +619,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 		// Create the UE script struct
 
 		UeClassOrStruct = UeStruct = NewObject<UVerseStruct>(PackageInfo.Package, PackageInfo.TypeFName, RF_Public /* | RF_Transient*/);
+		UeStruct->QualifiedName = GetName();
 		SetUEType(Context, UeStruct);
 
 		if (IsNative())

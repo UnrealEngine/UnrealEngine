@@ -8,39 +8,28 @@
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMClass.h"
+#include "VerseVM/VVMEmergentType.h"
+#include "VerseVM/VVMFloatPrinting.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMLog.h"
+#include "VerseVM/VVMObjectPrinting.h"
 #include "VerseVM/VVMPlaceholder.h"
 #include "VerseVM/VVMProcedure.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMRestValue.h"
+#include "VerseVM/VVMTextPrinting.h"
 #include "VerseVM/VVMVar.h"
 #include <inttypes.h>
 
 namespace Verse
 {
-
-namespace
+struct FPrintReferencesVisitor : FAbstractVisitor
 {
-void AppendDebugName(FStringBuilderBase& Builder, const VEmergentType& EmergentType)
-{
-	FString Name = EmergentType.CppClassInfo->DebugName();
-	FStringView NameView(Name);
-	if (NameView.Len() > 0 && NameView[0] == 'V')
-	{
-		NameView.RightChopInline(1);
-	}
-	Builder.Append(NameView);
-}
-} // namespace
-
-struct FDefaultCellFormmatterVisitor : FAbstractVisitor
-{
-	FDefaultCellFormmatterVisitor(FStringBuilderBase& InBuilder, FAllocationContext InContext, const FCellFormatter& InFormatter)
+	FPrintReferencesVisitor(FUtf8StringBuilderBase& InBuilder, FAllocationContext InContext, uint32 InRecursionDepth)
 		: Builder(InBuilder)
 		, Context(InContext)
-		, Formatter(InFormatter)
+		, RecursionDepth(InRecursionDepth)
 	{
 	}
 
@@ -48,10 +37,7 @@ struct FDefaultCellFormmatterVisitor : FAbstractVisitor
 	{
 		check(NestingInfo.Num() == 0);
 		PushNesting(ENestingType::Object);
-		AppendDebugName(Builder, *InCell->GetEmergentType());
-		Builder.Append(TEXT("("));
 		InCell->VisitReferences(*this);
-		Builder.Append(TEXT(")"));
 		PopNesting(ENestingType::Object);
 		check(NestingInfo.Num() == 0);
 	}
@@ -108,7 +94,7 @@ struct FDefaultCellFormmatterVisitor : FAbstractVisitor
 	virtual void VisitNonNull(VCell*& InCell, const TCHAR* ElementName) override
 	{
 		BeginElement(ElementName);
-		Formatter.Append(Builder, Context, *InCell);
+		InCell->AppendToString(Builder, Context, EValueStringFormat::CellsWithReferences, RecursionDepth + 1);
 	}
 
 	virtual void VisitEmergentType(const VEmergentType* InEmergentType) override
@@ -119,7 +105,7 @@ struct FDefaultCellFormmatterVisitor : FAbstractVisitor
 	virtual void VisitNonNull(UObject*& InObject, const TCHAR* ElementName) override
 	{
 		BeginElement(ElementName);
-		Builder.Append(TEXT("\"UObject\""));
+		AppendToString(Builder, InObject, EValueStringFormat::CellsWithReferences, RecursionDepth + 1);
 	}
 
 	virtual void Visit(VCell*& InCell, const TCHAR* ElementName) override
@@ -147,13 +133,13 @@ struct FDefaultCellFormmatterVisitor : FAbstractVisitor
 	virtual void Visit(VValue& Value, const TCHAR* ElementName) override
 	{
 		BeginElement(ElementName);
-		Value.ToString(Builder, Context, Formatter);
+		Value.AppendToString(Builder, Context, EValueStringFormat::CellsWithReferences, RecursionDepth + 1);
 	}
 
 	virtual void Visit(VRestValue& Value, const TCHAR* ElementName) override
 	{
 		BeginElement(ElementName);
-		Value.ToString(Builder, Context, Formatter);
+		Value.AppendToString(Builder, Context, EValueStringFormat::CellsWithReferences, RecursionDepth + 1);
 	}
 
 	void Visit(bool& bValue, const TCHAR* ElementName) override
@@ -233,193 +219,108 @@ private:
 		}
 	}
 
-	FStringBuilderBase& Builder;
+	FUtf8StringBuilderBase& Builder;
 	FAllocationContext Context;
-	const FCellFormatter& Formatter;
 	TArray<FNestingInfo> NestingInfo;
+	uint32 RecursionDepth;
 };
 
-FString FDefaultCellFormatter::ToString(FAllocationContext Context, VCell& Cell) const
+void VInt::AppendDecimalToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context) const
 {
-	TStringBuilder<128> Builder;
-	Append(Builder, Context, Cell);
-	return Builder.ToString();
-}
-
-bool FDefaultCellFormatter::TryAppend(FStringBuilderBase& Builder, FAllocationContext Context, VCell& Cell) const
-{
-	// Logical values are handled via two globally unique cells.
-	if (VValue Logic(Cell); Logic.IsLogic())
+	if (IsInt64())
 	{
-		Builder << (Logic.AsBool() ? TEXT("true") : TEXT("false"));
-		return true;
-	}
-
-	if (EnumHasAnyFlags(Mode, ECellFormatterMode::EnableToString))
-	{
-		const VCppClassInfo* ClassInfo = Cell.GetCppClassInfo();
-		if (ClassInfo != nullptr && ClassInfo->ToString != nullptr)
-		{
-			BeginCell(Builder, Cell);
-			ClassInfo->ToString(&Cell, Builder, Context, *this);
-			EndCell(Builder);
-			return true;
-		}
-	}
-
-	if (EnumHasAnyFlags(Mode, ECellFormatterMode::EnableVisitor))
-	{
-		FDefaultCellFormmatterVisitor Visitor(Builder, Context, *this);
-		Visitor.ToString(&Cell);
-		return true;
-	}
-
-	return false;
-}
-
-void FDefaultCellFormatter::Append(FStringBuilderBase& Builder, FAllocationContext Context, VCell& Cell) const
-{
-	if (!TryAppend(Builder, Context, Cell))
-	{
-		BeginCell(Builder, Cell);
-		Builder.Append(TEXT("address "));
-		AppendAddress(Builder, &Cell);
-		EndCell(Builder);
-	}
-
-	if (EnumHasAnyFlags(Mode, ECellFormatterMode::UniqueAddresses))
-	{
-		if (Cell.IsA<VUniqueString>() || Cell.IsA<VUniqueStringSet>())
-		{
-			Builder.Append(TEXT(", address "));
-			AppendAddress(Builder, &Cell);
-		}
-	}
-}
-
-void FDefaultCellFormatter::BeginCell(FStringBuilderBase& Builder, VCell& Cell) const
-{
-	if (EnumHasAnyFlags(Mode, ECellFormatterMode::IncludeCellNames))
-	{
-		const VEmergentType* EmergentType = Cell.GetEmergentType();
-		AppendDebugName(Builder, *Cell.GetEmergentType());
-		Builder.Append(TEXT("("));
-	}
-}
-
-void FDefaultCellFormatter::EndCell(FStringBuilderBase& Builder) const
-{
-	if (EnumHasAnyFlags(Mode, ECellFormatterMode::IncludeCellNames))
-	{
-		Builder.Append(TEXT(")"));
-	}
-}
-
-void FDefaultCellFormatter::AppendAddress(FStringBuilderBase& Builder, const void* Address) const
-{
-	if (EnumHasAnyFlags(Mode, ECellFormatterMode::FormatAddresses))
-	{
-		Builder.Append(TEXT("0x"));
-		Builder.Appendf(TEXT("%p"), Address);
+		const int64 Int64 = AsInt64();
+		Builder << Int64;
 	}
 	else
 	{
-		Builder.Append(TEXT("0x____"));
+		StaticCast<VHeapInt>().AppendDecimalToString(Builder, Context);
 	}
 }
 
-FString ToString(const VInt& Int)
+void VInt::AppendHexToString(FUtf8StringBuilderBase& Builder) const
 {
-	if (Int.IsInt64())
+	if (IsInt64())
 	{
-		const int64 Int64 = Int.AsInt64();
-		return LexToString(Int64);
-	}
-	else
-	{
-		V_DIE("Arbitrary-precision integers are not yet supported.");
-	}
-}
-
-FString ToString(FAllocationContext Context, const FCellFormatter& Formatter, const VValue& Value)
-{
-	return Value.ToString(Context, Formatter);
-}
-
-void ToString(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter, const VValue& Value)
-{
-	return Value.ToString(Builder, Context, Formatter);
-}
-
-FString VValue::ToString(FAllocationContext Context, const FCellFormatter& Formatter) const
-{
-	TStringBuilder<128> Builder;
-	ToString(Builder, Context, Formatter);
-	return Builder.ToString();
-}
-
-void VValue::ToString(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter) const
-{
-	if (*this == VValue::EffectDoneMarker())
-	{
-		Builder.Appendf(TEXT("0x%x"), AsInt32());
-	}
-	else if (IsInt())
-	{
-		if (IsCellOfType<VHeapInt>())
+		const int64 Int64 = AsInt64();
+		if (Int64 < 0)
 		{
-			// larger heap-ints
-			Formatter.Append(Builder, Context, AsCell());
+			Builder.Appendf(UTF8TEXT("-0x%x"), -Int64);
 		}
 		else
 		{
-			// Smaller ints
-			Builder.Append(::Verse::ToString(AsInt()));
+			Builder.Appendf(UTF8TEXT("0x%x"), Int64);
+		}
+	}
+	else
+	{
+		StaticCast<VHeapInt>().AppendHexToString(Builder);
+	}
+}
+
+void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) const
+{
+	// Don't deeply recurse into data structures to guard against reference cycles.
+	if (RecursionDepth > 10)
+	{
+		Builder << UTF8TEXT("...");
+		return;
+	}
+
+	if (IsInt())
+	{
+		if (IsCellFormat(Format) && *this == VValue::EffectDoneMarker())
+		{
+			AsInt().AppendHexToString(Builder);
+		}
+		else
+		{
+			AsInt().AppendDecimalToString(Builder, Context);
 		}
 	}
 	else if (IsFloat())
 	{
-		Builder << AsFloat().AsDouble();
+		AppendDecimalToString(Builder, AsFloat());
 	}
 	else if (IsCell())
 	{
-		Formatter.Append(Builder, Context, AsCell());
+		AsCell().AppendToString(Builder, Context, Format, RecursionDepth);
 	}
 	else if (IsUObject())
 	{
-		Builder.Appendf(TEXT("UObject(%p)"), AsUObject());
+		::Verse::AppendToString(Builder, AsUObject(), Format, RecursionDepth);
 	}
 	else if (IsRoot())
 	{
-		Builder.Appendf(TEXT("Root(%u)"), GetSplitDepth());
+		Builder.Appendf(UTF8TEXT("Root(%u)"), GetSplitDepth());
 	}
 	else if (IsChar())
 	{
-		Builder.Appendf(TEXT("'%c'"), static_cast<char>(AsChar()));
+		AppendVerseToString(Builder, AsChar());
 	}
 	else if (IsChar32())
 	{
-		Builder.Appendf(TEXT("Char32(%u)"), AsChar32());
+		AppendVerseToString(Builder, AsChar32());
 	}
 	else if (IsPlaceholder())
 	{
 		VValue Temp = *this; // Don't have printing path compress
 		VPlaceholder& Placeholder = Temp.AsPlaceholder();
-		Builder.Appendf(TEXT("Placeholder(0x%" PRIxPTR "->"), &Placeholder);
+		Builder.Appendf(UTF8TEXT("Placeholder(0x%" PRIxPTR "->"), &Placeholder);
 		VValue Pointee = Placeholder.Follow();
 		if (Pointee.IsPlaceholder())
 		{
-			Builder.Appendf(TEXT("0x%" PRIxPTR), &Pointee.AsPlaceholder());
+			Builder.Appendf(UTF8TEXT("0x%" PRIxPTR), &Pointee.AsPlaceholder());
 		}
 		else
 		{
-			Pointee.ToString(Builder, Context, Formatter);
+			Pointee.AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		}
 		Builder.Append(TEXT(")"));
 	}
 	else if (IsUninitialized())
 	{
-		Builder.Append(TEXT("Uninitialized"));
+		Builder.Append(UTF8TEXT("Uninitialized"));
 	}
 	else
 	{
@@ -427,24 +328,114 @@ void VValue::ToString(FStringBuilderBase& Builder, FAllocationContext Context, c
 	}
 }
 
-FString ToString(FAllocationContext Context, const FCellFormatter& CellFormatter, const VRestValue& Value)
+void VRestValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) const
 {
-	return Value.ToString(Context, CellFormatter);
+	Value.Get().AppendToString(Builder, Context, Format, RecursionDepth);
 }
 
-void ToString(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& CellFormatter, const VRestValue& Value)
+void VCell::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	return Value.ToString(Builder, Context, CellFormatter);
+	// Don't deeply recurse into data structures to guard against reference cycles.
+	if (RecursionDepth > 10)
+	{
+		Builder << UTF8TEXT("...");
+		return;
+	}
+
+	// Logical values are handled via two globally unique cells.
+	// For concision, the cell formats omit the C++ class name to match the other formats as a special case.
+	if (this == &GlobalFalse())
+	{
+		Builder << UTF8TEXT("false");
+		return;
+	}
+	else if (this == &GlobalTrue())
+	{
+		Builder << UTF8TEXT("true");
+		return;
+	}
+
+	VEmergentType* EmergentType = GetEmergentType();
+
+	if (IsCellFormat(Format))
+	{
+		FString DebugName = EmergentType->CppClassInfo->DebugName();
+		FStringView DebugNameWithoutV = DebugName;
+		if (DebugName[0] == TEXT('V'))
+		{
+			DebugNameWithoutV = DebugNameWithoutV.Mid(1);
+		}
+		Builder << DebugNameWithoutV;
+		if (Format == EValueStringFormat::CellsWithAddresses)
+		{
+			Builder << UTF8TEXT('@');
+			Builder.Appendf(UTF8TEXT("0x%p"), this);
+		}
+		Builder << UTF8TEXT('(');
+	}
+
+	if (Format == EValueStringFormat::CellsWithReferences)
+	{
+		FPrintReferencesVisitor Visitor(Builder, Context, RecursionDepth);
+		Visitor.ToString(this);
+	}
+	else if (EmergentType->CppClassInfo->AppendToString)
+	{
+		EmergentType->CppClassInfo->AppendToString(this, Builder, Context, Format, RecursionDepth);
+	}
+	else if (!IsCellFormat(Format))
+	{
+		Builder << EmergentType->CppClassInfo->DebugName();
+		Builder << UTF8TEXT("{}");
+	}
+
+	if (IsCellFormat(Format))
+	{
+		Builder << UTF8TEXT(')');
+	}
 }
 
-FString VRestValue::ToString(FAllocationContext Context, const FCellFormatter& Formatter) const
+void AppendToString(VCell* Cell, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	return Value.Get().ToString(Context, Formatter);
+	Cell->AppendToString(Builder, Context, Format, RecursionDepth);
 }
 
-void VRestValue::ToString(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter) const
+void AppendToString(VValue Value, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	return Value.Get().ToString(Builder, Context, Formatter);
+	Value.AppendToString(Builder, Context, Format, RecursionDepth);
+}
+
+FUtf8String VValue::ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) const
+{
+	TUtf8StringBuilder<64> Builder;
+	AppendToString(Builder, Context, Format, RecursionDepth);
+	return FUtf8String(Builder);
+}
+
+FUtf8String VRestValue::ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) const
+{
+	return Value.Get().ToString(Context, Format, RecursionDepth);
+}
+
+FUtf8String VCell::ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+{
+	TUtf8StringBuilder<64> Builder;
+	AppendToString(Builder, Context, Format, RecursionDepth);
+	return FUtf8String(Builder);
+}
+
+FUtf8String ToString(VCell* Cell, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+{
+	TUtf8StringBuilder<64> Builder;
+	Cell->AppendToString(Builder, Context, Format, RecursionDepth);
+	return FUtf8String(Builder);
+}
+
+FUtf8String ToString(VValue Value, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+{
+	TUtf8StringBuilder<64> Builder;
+	Value.AppendToString(Builder, Context, Format, RecursionDepth);
+	return FUtf8String(Builder);
 }
 } // namespace Verse
 #endif // WITH_VERSE_VM || defined(__INTELLISENSE__)

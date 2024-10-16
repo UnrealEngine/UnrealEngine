@@ -4,11 +4,16 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/StringFwd.h"
 #include "VVMCell.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
+#include "VVMWriteBarrier.h"
 
 namespace Verse
 {
+enum class EValueStringFormat;
+struct VEnumeration;
+struct VUniqueString;
 
 struct VEnumerator : VHeapValue
 {
@@ -17,20 +22,39 @@ struct VEnumerator : VHeapValue
 
 	int32 GetIntValue() const { return IntValue; }
 
-	static VEnumerator& New(FAllocationContext Context, int32 IntValue)
+	void SetEnumeration(FAccessContext Context, VEnumeration* InEnumeration)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VEnumerator))) VEnumerator(Context, IntValue);
+		checkf(!Enumeration.Get(), TEXT("Cannot set VEnumerator::Enumeration after it is initialized."));
+		Enumeration.Set(Context, InEnumeration);
 	}
+	VEnumeration* GetEnumeration() const
+	{
+		return Enumeration.Get();
+	}
+	VUniqueString* GetName() const
+	{
+		return Name.Get();
+	}
+
+	static VEnumerator& New(FAllocationContext Context, VUniqueString* InName, int32 IntValue)
+	{
+		return *new (Context.AllocateFastCell(sizeof(VEnumerator))) VEnumerator(Context, InName, IntValue);
+	}
+
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 private:
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 
-	VEnumerator(FAllocationContext Context, int32 InIntValue)
+	VEnumerator(FAllocationContext Context, VUniqueString* InName, int32 InIntValue)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
+		, Name(Context, InName)
 		, IntValue(InIntValue)
 	{
 	}
 
+	TWriteBarrier<VEnumeration> Enumeration;
+	TWriteBarrier<VUniqueString> Name;
 	int32 IntValue;
 };
 

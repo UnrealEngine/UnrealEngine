@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/StringFwd.h"
 #include "VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
@@ -13,6 +14,7 @@
 
 namespace Verse
 {
+enum class EValueStringFormat;
 
 // An int type with constraints. A uninitialized min/max means no constraint.
 struct VConstrainedInt : VType
@@ -36,6 +38,8 @@ struct VConstrainedInt : VType
 	}
 
 	bool SubsumesImpl(FAllocationContext Context, VValue);
+
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 private:
 	explicit VConstrainedInt(FAllocationContext& Context, VInt InMin, VInt InMax)

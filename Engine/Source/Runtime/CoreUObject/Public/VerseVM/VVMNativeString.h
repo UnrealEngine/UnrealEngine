@@ -137,5 +137,11 @@ public:
 	}
 
 	friend FORCEINLINE FArchive& operator<<(FArchive& Ar, FNativeString& S) { return Ar << S.String; }
+
+	static void AutoRTFMAssignFromOpenToClosed(FNativeString& Closed, const FNativeString& Open)
+	{
+		const AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Closed = Open; });
+		ensure(AutoRTFM::EContextStatus::OnTrack == Status);
+	}
 };
 } // namespace Verse

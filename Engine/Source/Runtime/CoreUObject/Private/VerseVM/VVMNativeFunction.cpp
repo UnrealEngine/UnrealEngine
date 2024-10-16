@@ -6,6 +6,7 @@
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMNames.h"
 #include "VerseVM/VVMPackage.h"
+#include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
@@ -22,7 +23,35 @@ void VNativeFunction::VisitReferencesImpl(TVisitor& Visitor)
 	}
 	else
 	{
+		Visitor.Visit(Name, TEXT("Name"));
 		Visitor.Visit(Self, TEXT("Self"));
+	}
+}
+
+void VNativeFunction::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+{
+	if (IsCellFormat(Format))
+	{
+		Builder.Append(TEXT("Name="));
+		Name->AppendToString(Builder, Context, Format, RecursionDepth + 1);
+		if (Self)
+		{
+			Builder.Append(TEXT(", Self="));
+			// NOTE: (yiliang.siew) `Self` should always be a class object instance, which should be a `VValueObject` or a `UObject`.
+			// If no `Self` is present, it should be a `VFalse`.
+			VValue SelfValue = Self.Get();
+			SelfValue.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+		}
+	}
+	else
+	{
+		VValue SelfValue = Self.Get();
+		if (!SelfValue.IsUninitialized() && !(SelfValue.IsLogic() && !SelfValue.AsBool()))
+		{
+			SelfValue.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+			Builder << UTF8TEXT('.');
+		}
+		Builder << Name->AsStringView();
 	}
 }
 

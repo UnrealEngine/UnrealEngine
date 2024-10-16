@@ -131,18 +131,18 @@ void VUniqueStringSet::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Strings, TEXT("Strings"));
 }
 
-void VUniqueStringSet::ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter)
+void VUniqueStringSet::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	int Index = 0;
 	for (auto& CurrentString : *this)
 	{
 		if (Index++ != 0)
 		{
-			Builder.Append(TEXT(", "));
+			Builder.Append(UTF8TEXT(", "));
 		}
-		Builder.Append(TEXT("("));
-		Formatter.Append(Builder, Context, *CurrentString);
-		Builder.Append(TEXT(")"));
+		Builder.Append(UTF8TEXT("("));
+		CurrentString->AppendToString(Builder, Context, Format, RecursionDepth + 1);
+		Builder.Append(UTF8TEXT(")"));
 	}
 }
 

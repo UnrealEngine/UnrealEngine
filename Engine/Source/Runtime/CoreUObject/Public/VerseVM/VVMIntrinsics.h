@@ -37,10 +37,10 @@ private:
 
 	VIntrinsics(FAllocationContext Context)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
-		, Abs(Context, VNativeFunction::New(Context, 1, &AbsImpl, GlobalFalse()))
-		, Ceil(Context, VNativeFunction::New(Context, 1, &CeilImpl, GlobalFalse()))
-		, Floor(Context, VNativeFunction::New(Context, 1, &FloorImpl, GlobalFalse()))
-		, ConcatenateMaps(Context, VNativeFunction::New(Context, 2, &ConcatenateMapsImpl, GlobalFalse()))
+		, Abs(Context, VNativeFunction::New(Context, 1, &AbsImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Abs"), GlobalFalse()))
+		, Ceil(Context, VNativeFunction::New(Context, 1, &CeilImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Ceil"), GlobalFalse()))
+		, Floor(Context, VNativeFunction::New(Context, 1, &FloorImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)Floor"), GlobalFalse()))
+		, ConcatenateMaps(Context, VNativeFunction::New(Context, 2, &ConcatenateMapsImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)ConcatenateMaps"), GlobalFalse()))
 	{
 	}
 };

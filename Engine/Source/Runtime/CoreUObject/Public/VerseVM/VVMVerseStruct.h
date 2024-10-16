@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Utf8String.h"
 #include "CoreMinimal.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
@@ -40,6 +41,9 @@ public:
 	/** EVerseClassFlags */
 	UPROPERTY()
 	uint32 VerseClassFlags = 0;
+
+	UPROPERTY()
+	FUtf8String QualifiedName;
 
 	virtual FGuid GetCustomGuid() const override
 	{

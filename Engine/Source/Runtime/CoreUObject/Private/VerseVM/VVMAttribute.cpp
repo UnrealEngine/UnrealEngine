@@ -72,9 +72,9 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 	}
 	else if (VArray* AttributeArray = AttributeValue.DynamicCast<VArray>())
 	{
-		if (AttributeArray->IsString())
+		if (TOptional<FUtf8String> MaybeString = AttributeArray->AsOptionalUtf8String())
 		{
-			return MakeShared<CAttributeStringValue>(AttributeArray->AsString());
+			return MakeShared<CAttributeStringValue>(FString(*MaybeString));
 		}
 		else
 		{

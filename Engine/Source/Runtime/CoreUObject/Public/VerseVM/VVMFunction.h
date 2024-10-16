@@ -11,6 +11,7 @@
 
 namespace Verse
 {
+enum class EValueStringFormat;
 struct VProcedure;
 struct VUniqueString;
 
@@ -54,7 +55,7 @@ struct VFunction : VHeapValue
 
 	VProcedure& GetProcedure() { return *Procedure.Get(); }
 
-	COREUOBJECT_API void ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter);
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 	/// Checks if the function is already bound.
 	COREUOBJECT_API bool HasSelf() const;

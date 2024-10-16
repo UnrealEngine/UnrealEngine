@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-
 #include "VerseVM/VVMFloat.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include <cfloat>
@@ -145,5 +143,3 @@ int64 VFloat::Ranking() const
 	}
 }
 } // namespace Verse
-
-#endif // WITH_VERSE_VM

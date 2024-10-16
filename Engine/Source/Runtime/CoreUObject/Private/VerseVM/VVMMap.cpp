@@ -13,6 +13,7 @@
 #include "VerseVM/Inline/VVMVarInline.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMTransaction.h"
+#include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMWriteBarrier.h"
 
 namespace Verse
@@ -84,19 +85,27 @@ uint32 VMapBase::GetTypeHashImpl()
 	return Result;
 }
 
-void VMapBase::ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter)
+void VMapBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	uint32 Count = 0;
-	for (auto MapIt : *this)
+	if (!IsCellFormat(Format))
 	{
-		if (Count > 0)
-		{
-			Builder.Append(TEXT(", "));
-		}
-		++Count;
-		MapIt.Key.ToString(Builder, Context, Formatter);
-		Builder.Append(TEXT(" => "));
-		MapIt.Value.ToString(Builder, Context, Formatter);
+		Builder << UTF8TEXT("map{");
+	}
+
+	FUtf8StringView Separator = UTF8TEXT("");
+	for (TPair<VValue, VValue> Pair : *this)
+	{
+		Builder << Separator;
+		Separator = UTF8TEXT(", ");
+
+		Pair.Key.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+		Builder << UTF8TEXT(" => ");
+		Pair.Value.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+	}
+
+	if (!IsCellFormat(Format))
+	{
+		Builder << UTF8TEXT("}");
 	}
 }
 

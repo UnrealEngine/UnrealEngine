@@ -10,6 +10,7 @@
 
 namespace Verse
 {
+enum class EValueStringFormat;
 
 struct VVar : VCell
 {
@@ -33,7 +34,7 @@ struct VVar : VCell
 		return Value.Set(Context, NewValue);
 	}
 
-	COREUOBJECT_API void ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter);
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 private:
 	VRestValue Value;

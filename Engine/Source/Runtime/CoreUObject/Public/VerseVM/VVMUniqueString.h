@@ -16,6 +16,8 @@
 
 namespace Verse
 {
+enum class EValueStringFormat;
+
 struct VUniqueString;
 class VUniqueStringSetInternPool;
 
@@ -162,7 +164,7 @@ struct VUniqueStringSet : VCell
 
 	bool IsValidId(const FSetElementId& Id) const;
 
-	COREUOBJECT_API void ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter);
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 	static void SerializeImpl(VUniqueStringSet*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
 

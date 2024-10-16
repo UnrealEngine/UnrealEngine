@@ -40,6 +40,8 @@
 
 namespace Verse
 {
+enum class EValueStringFormat;
+
 struct VHeapInt final : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
@@ -104,7 +106,10 @@ struct VHeapInt final : VHeapValue
 	Digit GetDigit(const uint32 Index) const;
 	unsigned int GetLength() const { return Length; }
 
-	COREUOBJECT_API void ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter);
+	COREUOBJECT_API void AppendDecimalToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context);
+	COREUOBJECT_API void AppendHexToString(FUtf8StringBuilderBase& Builder);
+
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 	COREUOBJECT_API static void SerializeImpl(VHeapInt*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
 

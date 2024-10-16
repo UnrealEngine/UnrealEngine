@@ -6,6 +6,7 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
@@ -19,9 +20,9 @@ void VVar::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Value, TEXT("Value"));
 }
 
-void VVar::ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter)
+void VVar::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	Get(Context).ToString(Builder, Context, Formatter);
+	Get(Context).AppendToString(Builder, Context, Format, RecursionDepth + 1);
 }
 
 } // namespace Verse

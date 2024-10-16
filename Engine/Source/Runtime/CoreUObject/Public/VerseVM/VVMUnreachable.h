@@ -2,8 +2,6 @@
 
 #pragma once
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-
 #include "HAL/Platform.h"
 
 #define VERSE_UNREACHABLE()   \
@@ -15,5 +13,3 @@
 		}                     \
 	}                         \
 	while (false)
-
-#endif // WITH_VERSE_VM

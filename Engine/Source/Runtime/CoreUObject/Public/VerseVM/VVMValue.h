@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "Templates/TypeCompatibleBytes.h"
@@ -15,6 +16,7 @@ class UObject;
 
 namespace Verse
 {
+enum class EValueStringFormat;
 struct FPlaceholder;
 struct VCell;
 struct VContext;
@@ -24,7 +26,6 @@ struct FAccessContext;
 struct FAllocationContext;
 struct VPlaceholder;
 struct VSuspension;
-struct FCellFormatter;
 struct FOpResult;
 
 struct VValue
@@ -206,8 +207,8 @@ struct VValue
 
 	void EnqueueSuspension(FAccessContext Context, VSuspension& Suspension);
 
-	FString ToString(FAllocationContext Context, const FCellFormatter& Formatter) const;
-	void ToString(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter) const;
+	COREUOBJECT_API void AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0) const;
+	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0) const;
 
 	static VValue Char(uint8 V)
 	{

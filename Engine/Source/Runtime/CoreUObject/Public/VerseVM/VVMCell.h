@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "VVMContext.h"
@@ -16,9 +17,9 @@
 
 namespace Verse
 {
+enum class EValueStringFormat;
 struct FAbstractVisitor;
 struct FAccessContext;
-struct FCellFormatter;
 struct FMarkStack;
 struct FMarkStackVisitor;
 struct VCppClassInfo;
@@ -69,6 +70,10 @@ struct VCell
 	void VisitReferences(FAbstractVisitor& Visitor);
 	COREUOBJECT_API void ConductCensus();
 	COREUOBJECT_API void RunDestructor();
+
+	COREUOBJECT_API void AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
+	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0);
+
 	COREUOBJECT_API bool Equal(FAllocationContext Context, VCell* Other, const TFunction<void(::Verse::VValue, ::Verse::VValue)>& HandlePlaceholder);
 	COREUOBJECT_API VValue Melt(FAllocationContext Context);
 	COREUOBJECT_API VValue Freeze(FAllocationContext Context);
@@ -214,23 +219,23 @@ namespace Details
 {
 
 template <typename T, typename = void>
-struct Stringifiable : std::false_type
+struct HasAppendToStringMethod : std::false_type
 {
 };
 
 template <typename T>
-struct Stringifiable<T, std::void_t<decltype(std::declval<T>().ToStringImpl(std::declval<FStringBuilderBase&>(), std::declval<FAllocationContext>(), std::declval<FCellFormatter&>()))>> : std::true_type
+struct HasAppendToStringMethod<T, std::void_t<decltype(std::declval<T>().AppendToStringImpl(std::declval<FUtf8StringBuilderBase&>(), std::declval<FAllocationContext>(), std::declval<EValueStringFormat>(), std::declval<uint32>()))>> : std::true_type
 {
 };
 
-using ToStringMethodSig = void (*)(VCell* This, FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter);
+using AppendToStringMethodSig = void (*)(VCell* This, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 template <typename CellType>
-constexpr ToStringMethodSig GetToStringMethod()
+constexpr AppendToStringMethodSig GetAppendToStringMethod()
 {
-	if constexpr (Stringifiable<CellType>::value)
+	if constexpr (HasAppendToStringMethod<CellType>::value)
 	{
-		return [](VCell* This, FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter) {
-			This->StaticCast<CellType>().ToStringImpl(Builder, Context, Formatter);
+		return [](VCell* This, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) {
+			This->StaticCast<CellType>().AppendToStringImpl(Builder, Context, Format, RecursionDepth);
 		};
 	}
 	else

@@ -11,6 +11,8 @@
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMOpResult.h"
+#include "VerseVM/VVMTextPrinting.h"
+#include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
@@ -88,23 +90,43 @@ uint32 VArrayBase::GetTypeHashImpl()
 	}
 }
 
-void VArrayBase::ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter)
+void VArrayBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	// We print UTF8 Arrays as strings for ease of reading when debugging and logging.
-	if (IsString())
+	if (Num() || ::Verse::IsNullTerminatedString(GetArrayType()))
 	{
-		Builder.Append(FString::Printf(TEXT("\"%s\""), *AsString()));
-		return;
+		if (TOptional<FUtf8String> Utf8String = AsOptionalUtf8String())
+		{
+			AppendVerseToString(Builder, *Utf8String);
+			return;
+		}
 	}
 
-	for (uint32 I = 0; I < Num(); ++I)
+	FUtf8StringView Terminator = UTF8TEXT("");
+	if (!IsCellFormat(Format))
 	{
-		if (I > 0)
+		if (Num() == 1)
 		{
-			Builder.Append(TEXT(", "));
+			Builder << UTF8TEXT("array{");
+			Terminator = UTF8TEXT("}");
 		}
-		GetValue(I).ToString(Builder, Context, Formatter);
+		else
+		{
+			Builder << UTF8TEXT('(');
+			Terminator = UTF8TEXT(")");
+		}
 	}
+
+	FUtf8StringView Separator = UTF8TEXT("");
+	for (VValue Element : *this)
+	{
+		Builder << Separator;
+		Separator = UTF8TEXT(", ");
+
+		Element.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+	}
+
+	Builder << Terminator;
 }
 
 VArrayBase::FConstIterator VArrayBase::begin() const

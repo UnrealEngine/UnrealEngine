@@ -9,6 +9,7 @@
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
+#include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
@@ -163,7 +164,7 @@ void VRational::Reduce(FAllocationContext Context)
 
 	VInt A = Numerator.Get();
 	VInt B = Denominator.Get();
-	while (!VInt::Eq(Context, B, VInt(0)))
+	while (!B.IsZero())
 	{
 		VInt Remainder = VInt::Mod(Context, A, B);
 		A = B;
@@ -181,7 +182,7 @@ void VRational::Reduce(FAllocationContext Context)
 void VRational::NormalizeSigns(FAllocationContext Context)
 {
 	VInt Denom = Denominator.Get();
-	if (VInt::Lt(Context, Denom, VInt(0)))
+	if (Denom.IsNegative())
 	{
 		// The denominator is < 0, so we need to normalize the signs
 		VInt NewNumerator = VInt::Neg(Context, Numerator.Get());
@@ -237,11 +238,17 @@ uint32 VRational::GetTypeHashImpl()
 	return ::HashCombineFast(GetTypeHash(Numerator.Get()), GetTypeHash(Denominator.Get()));
 }
 
-void VRational::ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter)
+void VRational::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	Numerator.Get().ToString(Builder, Context, Formatter);
-	Builder.Append(TEXT(" / "));
-	Denominator.Get().ToString(Builder, Context, Formatter);
+	Reduce(Context);
+	NormalizeSigns(Context);
+
+	Numerator.Get().AppendDecimalToString(Builder, Context);
+	if (!Numerator.Get().IsZero() && Denominator.Get() != VInt(1))
+	{
+		Builder << UTF8TEXT('/');
+		Denominator.Get().AppendDecimalToString(Builder, Context);
+	}
 }
 
 } // namespace Verse

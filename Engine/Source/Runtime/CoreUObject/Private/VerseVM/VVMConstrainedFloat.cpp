@@ -4,6 +4,7 @@
 
 #include "VerseVM/VVMConstrainedFloat.h"
 #include "VerseVM/Inline/VVMCellInline.h"
+#include "VerseVM/VVMFloatPrinting.h"
 #include "VerseVM/VVMValue.h"
 
 namespace Verse
@@ -29,6 +30,42 @@ bool VConstrainedFloat::SubsumesImpl(FAllocationContext Context, VValue Value)
 
 	VFloat Float = Value.AsFloat();
 	return GetMin() <= Float && GetMax() >= Float;
+}
+
+void VConstrainedFloat::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+{
+	const bool bUnconstrainedMin = GetMin() == -VFloat::Infinity();
+	const bool bUnconstrainedMax = GetMax().IsNaN();
+	if (bUnconstrainedMin && bUnconstrainedMax)
+	{
+		Builder << UTF8TEXT("float");
+	}
+	else if (bUnconstrainedMin)
+	{
+		Builder << UTF8TEXT("type{:float<=");
+		AppendDecimalToString(Builder, GetMax());
+		Builder << UTF8TEXT('}');
+	}
+	else if (bUnconstrainedMax)
+	{
+		Builder << UTF8TEXT("type{:float>=");
+		AppendDecimalToString(Builder, GetMin());
+		Builder << UTF8TEXT('}');
+	}
+	else if (GetMin() == GetMax())
+	{
+		Builder << UTF8TEXT("type{");
+		AppendDecimalToString(Builder, GetMin());
+		Builder << UTF8TEXT('}');
+	}
+	else
+	{
+		Builder << UTF8TEXT("type{:float>=");
+		AppendDecimalToString(Builder, GetMin());
+		Builder << UTF8TEXT("<=");
+		AppendDecimalToString(Builder, GetMax());
+		Builder << UTF8TEXT('}');
+	}
 }
 
 } // namespace Verse

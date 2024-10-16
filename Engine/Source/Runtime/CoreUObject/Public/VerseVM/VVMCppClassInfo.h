@@ -10,13 +10,11 @@
 #include "VerseVM/VVMOpResult.h"
 #include <type_traits>
 
-class FString;
-
 namespace Verse
 {
+enum class EValueStringFormat;
 struct FAbstractVisitor;
 struct FAllocationContext;
-struct FCellFormatter;
 struct FMarkStack;
 struct FMarkStackVisitor;
 struct FRunningContext;
@@ -99,7 +97,7 @@ public:                                                                         
 		[](::Verse::FAllocationContext Context, ::Verse::VCell* This, ::Verse::VValue InputValue) -> bool {                                                                        \
 			return This->StaticCast<CellType>().SubsumesImpl(Context, InputValue);                                                                                                 \
 		},                                                                                                                                                                         \
-		::Verse::Details::GetToStringMethod<CellType>(),                                                                                                                           \
+		::Verse::Details::GetAppendToStringMethod<CellType>(),                                                                                                                     \
 		::Verse::Details::GetSerializeMethod<CellType>(),                                                                                                                          \
 		::Verse::Details::GetSerializeNewMethod<CellType>()};                                                                                                                      \
 	::Verse::VCppClassInfoRegister CellType##_Register(&CellType::StaticCppClassInfo);
@@ -155,7 +153,7 @@ struct VCppClassInfo
 	VValue (*Melt)(FAllocationContext Context, VCell* This);
 	VValue (*Freeze)(FAllocationContext Context, VCell* This);
 	bool (*Subsumes)(FAllocationContext Context, VCell* This, VValue);
-	void (*ToString)(VCell* This, FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter);
+	void (*AppendToString)(VCell* This, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 	void (*Serialize)(VCell*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
 	VCell& (*SerializeNew)(FAllocationContext Context);
 

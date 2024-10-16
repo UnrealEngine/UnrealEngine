@@ -11,6 +11,7 @@
 
 namespace Verse
 {
+enum class EValueStringFormat;
 
 struct VFalse : VHeapValue
 {
@@ -19,7 +20,7 @@ struct VFalse : VHeapValue
 
 	static void InitializeGlobals(FAllocationContext Context);
 
-	COREUOBJECT_API void ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter);
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 private:
 	VFalse(FAllocationContext Context)

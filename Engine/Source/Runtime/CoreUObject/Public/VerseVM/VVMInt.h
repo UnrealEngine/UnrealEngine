@@ -4,6 +4,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
@@ -90,6 +91,9 @@ struct VInt : VValue
 	static bool Lte(FAllocationContext Context, VInt Lhs, VInt Rhs);
 
 	friend uint32 GetTypeHash(VInt Int);
+
+	COREUOBJECT_API void AppendDecimalToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context) const;
+	COREUOBJECT_API void AppendHexToString(FUtf8StringBuilderBase& Builder) const;
 
 private:
 	VFloat ConvertToFloatSlowPath() const;

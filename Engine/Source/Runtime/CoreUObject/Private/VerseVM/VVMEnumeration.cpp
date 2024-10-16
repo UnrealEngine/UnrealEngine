@@ -39,6 +39,11 @@ void VEnumeration::VisitReferencesImpl(TVisitor& Visitor)
 	}
 }
 
+void VEnumeration::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+{
+	Builder << GetName();
+}
+
 VEnumeration::VEnumeration(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UEnum* InImportEnum, VArray* InName, VArray* InUEMangledName, bool bInNative, const TArray<VEnumerator*>& InEnumerators)
 	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InScope, InAttributeIndices, InAttributes, InImportEnum, InName, InUEMangledName, bInNative)
 	, NumEnumerators(InEnumerators.Num())
@@ -78,7 +83,7 @@ UEnum* VEnumeration::CreateUEType(FAllocationContext Context)
 	// Initialize the UVerseEnum
 	TArray<TPair<FName, int64>> NameValuePairs;
 	// TODO: Initialize the enumerator array - currently not used
-	UeEnum->Initialize(MoveTemp(NameValuePairs), UEnum::ECppForm::EnumClass);
+	UeEnum->Initialize(FUtf8String(GetName()), MoveTemp(NameValuePairs), UEnum::ECppForm::EnumClass);
 	UeEnum->CppType = FString(PackageInfo.TypeName);
 
 	return UeEnum;

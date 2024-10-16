@@ -3,11 +3,12 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/StringFwd.h"
 #include "VerseVM/VVMNamedType.h"
 
 namespace Verse
 {
-
+enum class EValueStringFormat;
 struct VEnumeration;
 struct VEnumerator;
 
@@ -18,6 +19,8 @@ struct VEnumeration : VNamedType
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VNamedType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
+
+	const int32 NumEnumerators;
 
 	// Find enumerator for a given int value
 	VEnumerator& GetEnumeratorChecked(int32 IntValue) const;
@@ -37,13 +40,14 @@ struct VEnumeration : VNamedType
 	 */
 	static VEnumeration& New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UEnum* ImportEnum, VArray* Name, VArray* UEMangledName, bool bNative, const TArray<VEnumerator*>& Enumerators);
 
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+
 private:
 	COREUOBJECT_API VEnumeration(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UEnum* InImportEnum, VArray* InName, VArray* InUEMangledName, bool bInNative, const TArray<VEnumerator*>& InEnumerators);
 
 	/// Creates an associated UEnum for this VEnumeration
 	COREUOBJECT_API UEnum* CreateUEType(FAllocationContext Context);
 
-	uint32 NumEnumerators;
 	TWriteBarrier<VEnumerator> Enumerators[];
 };
 

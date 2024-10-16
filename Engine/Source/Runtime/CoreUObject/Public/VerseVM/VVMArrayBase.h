@@ -5,6 +5,8 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Containers/StringView.h"
+#include "Containers/Utf8String.h"
+#include "Misc/Optional.h"
 #include "VVMAtomics.h"
 #include "VVMAux.h"
 #include "VVMEmergentTypeCreator.h"
@@ -15,6 +17,7 @@
 namespace Verse
 {
 
+enum class EValueStringFormat;
 struct VInt;
 struct FOpResult;
 
@@ -360,32 +363,16 @@ public:
 		return Num() * ::Verse::ByteLength(GetArrayType());
 	}
 
-	bool IsString() const
-	{
-		if (GetArrayType() == EArrayType::VValue)
-		{
-			for (uint32 Index = 0, End = Num(); Index < End; ++Index)
-			{
-				if (!GetValue(Index).IsChar())
-				{
-					return false;
-				}
-			}
-			return true;
-		}
-		return ::Verse::IsNullTerminatedString(GetArrayType());
-	}
-
-	FString AsString() const
+	TOptional<FUtf8String> AsOptionalUtf8String() const
 	{
 		if (GetArrayType() == EArrayType::None || GetArrayType() == EArrayType::VValue)
 		{
-			FString String = FString::ConstructWithSlack(UTF8TEXT(""), Num());
+			FUtf8String String = FUtf8String::ConstructWithSlack(UTF8TEXT(""), Num());
 			for (uint32 Index = 0, End = Num(); Index < End; ++Index)
 			{
 				if (!GetValue(Index).IsChar())
 				{
-					V_DIE("Couldn't convert index %d to char! Partially parsed: %s", Index, *String);
+					return {};
 				}
 				String[Index] = GetValue(Index).AsChar();
 			}
@@ -393,7 +380,16 @@ public:
 		}
 		if (::Verse::IsNullTerminatedString(GetArrayType()))
 		{
-			return FString(GetData<UTF8CHAR>());
+			return FUtf8String(FUtf8StringView(GetData<UTF8CHAR>(), Num()));
+		}
+		return {};
+	}
+
+	FString AsString() const
+	{
+		if (TOptional<FUtf8String> Utf8String = AsOptionalUtf8String())
+		{
+			return FString(*Utf8String);
 		}
 		V_DIE("Couldn't convert Array to String!");
 		return FString();
@@ -440,7 +436,7 @@ public:
 
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 
-	COREUOBJECT_API void ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter);
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 	// C++ ranged-based iteration
 	class FConstIterator

@@ -3,6 +3,7 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Containers/StringFwd.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Class.h" // For UScriptStruct::ICppStructOps which can not be fwd-declared
@@ -19,6 +20,7 @@ class UVerseStruct;
 
 namespace Verse
 {
+enum class EValueStringFormat;
 struct FAbstractVisitor;
 struct VObject;
 struct VValueObject;
@@ -84,7 +86,7 @@ struct VConstructor : VCell
 		return *new (Context.AllocateFastCell(NumBytes)) VConstructor(Context, InEntries);
 	}
 
-	COREUOBJECT_API void ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter);
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 	static void SerializeImpl(VConstructor*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
 
@@ -148,6 +150,8 @@ struct VClass : VNamedType
 	/// Allocate a new UObject. Also returns a sequence of VProcedures to invoke to finish the object's construction.
 	/// `ArchetypeValues` should match the order of IDs in `ArchetypeFields`.
 	COREUOBJECT_API UObject* NewUObject(FAllocationContext Context, VUniqueStringSet& ArchetypeFields, const TArray<VValue>& ArchetypeValues, TArray<VFunction*>& OutInitializers);
+
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 private:
 	// Helper to find initializer procedures after archetype fields have been set on an object

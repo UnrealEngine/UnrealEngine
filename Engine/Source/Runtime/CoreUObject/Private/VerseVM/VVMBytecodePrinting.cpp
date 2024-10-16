@@ -17,24 +17,6 @@ namespace Verse
 {
 namespace
 {
-struct FBytecodeCellFormatter : public FDefaultCellFormatter
-{
-	TMap<VCell*, FString> CellSymbolMap;
-
-	// FCellFormatter interface.
-	virtual void Append(FStringBuilderBase& Builder, FAllocationContext Context, VCell& Cell) const override
-	{
-		if (const FString* Symbol = CellSymbolMap.Find(&Cell))
-		{
-			Builder.Append(*Symbol);
-		}
-		else
-		{
-			FDefaultCellFormatter::Append(Builder, Context, Cell);
-		}
-	}
-};
-
 struct FJumpTargetHandler
 {
 	VProcedure& Procedure;
@@ -71,8 +53,6 @@ struct FBytecodePrinter
 		, Procedure(Procedure)
 		, JumpTargetHandler{Procedure}
 	{
-		CellFormatter.CellSymbolMap.Add(&Procedure, TEXT("F"));
-
 		JumpTargetHandler.JumpTargetToLabelIndexMap.Add(Procedure.GetOpsBegin(), TEXT("Entry"));
 	}
 
@@ -84,7 +64,7 @@ struct FBytecodePrinter
 		// Print the procedure definition.
 		String += FString::Printf(
 			TEXT("%s = procedure(%p):\n"),
-			*FString(Procedure.Name->AsStringView()),
+			*Procedure.Name->AsString(),
 			&Procedure);
 
 		// Print the procedure constant table.
@@ -92,7 +72,7 @@ struct FBytecodePrinter
 		{
 			String += FString::Printf(TEXT("    c%u = %s\n"),
 				ConstantIndex,
-				*ToString(Context, CellFormatter, Procedure.GetConstant(FConstantIndex{ConstantIndex})));
+				*WriteToString<64>(Procedure.GetConstant(FConstantIndex{ConstantIndex}).ToString(Context, EValueStringFormat::CellsWithAddresses)));
 		}
 
 		// Print info about the procedure's frame.
@@ -112,7 +92,7 @@ struct FBytecodePrinter
 			String += FString::Printf(TEXT("    # Frame contains %u named registers:\n"), Procedure.NumRegisterNames);
 			for (uint32 i = 0; i < Procedure.NumRegisterNames; ++i)
 			{
-				String += FString::Printf(TEXT("r%u, '%s'"),
+				String += FString::Printf(TEXT("    #   r%u => %s\n"),
 					RegisterNames[i].Index.Index,
 					*RegisterNames[i].Name->AsString());
 			}
@@ -153,8 +133,6 @@ private:
 	VProcedure& Procedure;
 	FString String;
 
-	FBytecodeCellFormatter CellFormatter;
-
 	FJumpTargetHandler JumpTargetHandler;
 
 	void PrintRegister(FRegisterIndex Register)
@@ -184,7 +162,7 @@ private:
 		{
 			FConstantIndex ConstantIndex = ValueOperand.AsConstant();
 			String += FString::Printf(TEXT("c%u="), ConstantIndex.Index);
-			String += ToString(Context, CellFormatter, Procedure.GetConstant(ConstantIndex));
+			String += Procedure.GetConstant(ConstantIndex).ToString(Context, EValueStringFormat::CellsWithAddresses);
 		}
 		else
 		{
@@ -197,11 +175,11 @@ private:
 	{
 		if constexpr (TWriteBarrier<CellType>::bIsVValue)
 		{
-			String += ToString(Context, FDefaultCellFormatter{}, ValueOperand.Get());
+			String += ValueOperand.Get().ToString(Context, EValueStringFormat::CellsWithAddresses);
 		}
 		else
 		{
-			String += ToString(Context, FDefaultCellFormatter{}, *ValueOperand);
+			String += ValueOperand->ToString(Context, EValueStringFormat::CellsWithAddresses);
 		}
 	}
 

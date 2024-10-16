@@ -44,6 +44,8 @@ struct VConstrainedFloat : VType
 
 	bool SubsumesImpl(FAllocationContext Context, VValue);
 
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+
 private:
 	explicit VConstrainedFloat(FAllocationContext& Context, VFloat InMin, VFloat InMax)
 		: VType(Context, &GlobalTrivialEmergentType.Get(Context))

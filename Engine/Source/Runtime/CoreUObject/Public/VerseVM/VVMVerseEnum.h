@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Utf8String.h"
 #include "CoreMinimal.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/Class.h"
@@ -34,8 +35,12 @@ public:
 	UPROPERTY()
 	EVerseEnumFlags VerseEnumFlags;
 
-	void Initialize(TArray<TPair<FName, int64>>&& InNames, UEnum::ECppForm InCppForm)
+	UPROPERTY()
+	FUtf8String QualifiedName;
+
+	void Initialize(FUtf8String&& InQualifiedName, TArray<TPair<FName, int64>>&& InNames, UEnum::ECppForm InCppForm)
 	{
+		QualifiedName = MoveTemp(InQualifiedName);
 		SetEnums(InNames, InCppForm);
 	}
 

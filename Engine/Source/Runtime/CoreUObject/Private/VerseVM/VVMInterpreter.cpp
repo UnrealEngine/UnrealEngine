@@ -329,7 +329,7 @@ class FInterpreter
 		}
 		else
 		{
-			String += ToString(Context, FDefaultCellFormatter(), State.Frame->Registers[Operand.Index]);
+			String += State.Frame->Registers[Operand.Index].ToString(Context, EValueStringFormat::CellsWithAddresses);
 		}
 	}
 
@@ -337,11 +337,11 @@ class FInterpreter
 	{
 		if (Operand.IsRegister())
 		{
-			String += ToString(Context, FDefaultCellFormatter(), State.Frame->Registers[Operand.AsRegister().Index]);
+			String += State.Frame->Registers[Operand.AsRegister().Index].ToString(Context, EValueStringFormat::CellsWithAddresses);
 		}
 		else if (Operand.IsConstant())
 		{
-			String += ToString(Context, FDefaultCellFormatter(), State.Constants[Operand.AsConstant().Index].Get());
+			String += State.Constants[Operand.AsConstant().Index].Get().ToString(Context, EValueStringFormat::CellsWithAddresses);
 		}
 		else
 		{
@@ -354,11 +354,11 @@ class FInterpreter
 	{
 		if constexpr (std::is_same_v<T, VValue>)
 		{
-			String += ToString(Context, FDefaultCellFormatter(), Operand.Get());
+			String += Operand.Get().ToString(Context, EValueStringFormat::CellsWithAddresses);
 		}
 		else
 		{
-			String += ToString(Context, FDefaultCellFormatter(), *Operand);
+			String += Operand->ToString(Context, EValueStringFormat::CellsWithAddresses);
 		}
 	}
 
@@ -441,7 +441,7 @@ class FInterpreter
 		if (CurrentEffectToken)
 		{
 			String += TEXT("EffectToken=");
-			String += ToString(Context, FDefaultCellFormatter(), *CurrentEffectToken);
+			String += CurrentEffectToken->ToString(Context, EValueStringFormat::CellsWithAddresses);
 			String += TEXT("|");
 		}
 		if (bLenient)

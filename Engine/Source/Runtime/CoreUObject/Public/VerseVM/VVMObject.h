@@ -8,6 +8,7 @@
 
 namespace Verse
 {
+enum class EValueStringFormat;
 struct VUniqueString;
 
 /// Base class for Verse objects that may store fields and associated values for those fields on it.
@@ -22,6 +23,8 @@ struct VObject : VHeapValue
 
 	bool IsStruct() { return IsDeeplyMutable(); };
 	void SetIsStruct() { SetIsDeeplyMutable(); };
+
+	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 protected:
 	friend class FInterpreter;

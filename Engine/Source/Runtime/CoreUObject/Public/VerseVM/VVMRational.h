@@ -14,6 +14,7 @@
 
 namespace Verse
 {
+enum class EValueStringFormat;
 
 struct VRational : VHeapValue
 {
@@ -51,7 +52,7 @@ struct VRational : VHeapValue
 
 	COREUOBJECT_API uint32 GetTypeHashImpl();
 
-	COREUOBJECT_API void ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter);
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 	static void SerializeImpl(VRational*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
 

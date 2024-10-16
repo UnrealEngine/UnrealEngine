@@ -26,33 +26,35 @@ void VFunction::VisitReferencesImpl(TVisitor& Visitor)
 	});
 }
 
-void VFunction::ToStringImpl(FStringBuilderBase& Builder, FAllocationContext Context, const FCellFormatter& Formatter)
+void VFunction::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	Builder.Append(TEXT("Procedure="));
-	Formatter.Append(Builder, Context, *Procedure);
-	if (Self)
+	if (IsCellFormat(Format))
 	{
-		Builder.Append(TEXT(", Self="));
-		// NOTE: (yiliang.siew) `Self` should always be a class object instance, which should be a `VValueObject` or a `UObject`.
-		// If no `Self` is present, it should be a `VFalse`.
-		VValue SelfValue = Self.Get();
-		if (SelfValue.IsCell())
+		Builder.Append(TEXT("Procedure="));
+		Procedure->AppendToString(Builder, Context, Format, RecursionDepth + 1);
+		if (Self)
 		{
-			Formatter.Append(Builder, Context, SelfValue.AsCell());
+			Builder.Append(TEXT(", Self="));
+			// NOTE: (yiliang.siew) `Self` should always be a class object instance, which should be a `VValueObject` or a `UObject`.
+			// If no `Self` is present, it should be a `VFalse`.
+			VValue SelfValue = Self.Get();
+			SelfValue.AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		}
-		else if (SelfValue.IsUObject())
+		if (ParentScope)
 		{
-			Builder.Appendf(TEXT("%s"), *SelfValue.AsUObject()->GetName());
-		}
-		else
-		{
-			V_DIE("Invalid type of `Self` object encountered!");
+			Builder.Append(TEXT(", ParentScope="));
+			ParentScope->AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		}
 	}
-	if (ParentScope)
+	else
 	{
-		Builder.Append(TEXT(", ParentScope="));
-		Formatter.Append(Builder, Context, *ParentScope);
+		VValue SelfValue = Self.Get();
+		if (!SelfValue.IsUninitialized() && !(SelfValue.IsLogic() && !SelfValue.AsBool()))
+		{
+			SelfValue.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+			Builder << UTF8TEXT('.');
+		}
+		Builder << Procedure->Name->AsStringView();
 	}
 }
 

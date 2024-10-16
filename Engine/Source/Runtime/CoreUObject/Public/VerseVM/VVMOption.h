@@ -12,6 +12,7 @@
 
 namespace Verse
 {
+enum class EValueStringFormat;
 
 struct VOption : VHeapValue
 {
@@ -39,6 +40,7 @@ struct VOption : VHeapValue
 	}
 
 	COREUOBJECT_API uint32 GetTypeHashImpl();
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 private:
 	VOption(FAllocationContext Context, VValue InValue)
