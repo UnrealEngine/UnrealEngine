@@ -757,7 +757,7 @@ UObject* FSoftObjectPath::ResolveObjectInternal(const TCHAR* PathString) const
 	return FoundObject;
 }
 
-FSoftObjectPath FSoftObjectPath::GetOrCreateIDForObject(const class UObject *Object)
+FSoftObjectPath FSoftObjectPath::GetOrCreateIDForObject(FObjectPtr Object)
 {
 	check(Object);
 	return FSoftObjectPath(Object);

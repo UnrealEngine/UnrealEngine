@@ -1833,6 +1833,10 @@ public:
 	explicit operator bool() const = delete;
 
 private:
+	friend FORCEINLINE uint32 GetTypeHash(const TNonNullPtr& InPtr)
+	{
+		return GetTypeHash(InPtr.Object);
+	}
 
 	/** The object we're holding a reference to. */
 	TObjectPtr<ObjectType> Object;

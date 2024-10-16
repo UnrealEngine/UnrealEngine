@@ -9,6 +9,8 @@
 #include "UObject/Object.h"
 #include "UObject/WeakObjectPtr.h"
 
+class UObject;
+
 /**
  * TPersistentObjectPtr is a template base class for FLazyObjectPtr and FSoftObjectPtr
  */
@@ -51,7 +53,7 @@ struct TPersistentObjectPtr
 	}
 
 	/** Copy from an object pointer */
-	FORCEINLINE void operator=(const class UObject* Object)
+	void operator=(FObjectPtr Object)
 	{
 		if (Object)
 		{
@@ -70,7 +72,22 @@ struct TPersistentObjectPtr
 			Reset();
 		}
 	}
-	
+	FORCEINLINE void operator=(const UObject* Object)
+	{
+		*this = FObjectPtr(const_cast<UObject*>(Object));
+	}
+	template <typename T>
+	FORCEINLINE void operator=(TObjectPtr<T> Object)
+	{
+		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
+		// pointer conversions ('standard conversion sequences') in more cases than TSmartPtr<Derived>-to-TSmartPtr<Base>
+		// conversions ('user-defined conversions'), meaning it doesn't auto-convert in many real use cases.
+		//
+		// https://en.cppreference.com/w/cpp/language/implicit_conversion
+
+		*this = FObjectPtr(Object);
+	}
+
 	/** Copy from an existing weak pointer, reserve IDs if required */
 	FORCEINLINE void operator=(const FWeakObjectPtr& Other)
 	{
@@ -109,7 +126,7 @@ struct TPersistentObjectPtr
 		if (!Object && ObjectID.IsValid())
 		{
 			Object = ObjectID.ResolveObject();
-			if (CanCacheObjectPointer(Object))
+			if (CanCacheObjectPointer(FObjectPtr(Object)))
 			{
 				WeakPtr = Object;
 			}
@@ -137,7 +154,7 @@ struct TPersistentObjectPtr
 			Object = ObjectID.ResolveObject();
 			FWeakObjectPtr LocalWeakPtr = Object;
 
-			if (CanCacheObjectPointer(Object))
+			if (CanCacheObjectPointer(FObjectPtr(Object)))
 			{
 				WeakPtr = Object;
 			}
@@ -148,13 +165,13 @@ struct TPersistentObjectPtr
 	}
 
 	/** Dereference the pointer */
-	FORCEINLINE class UObject& operator*() const
+	FORCEINLINE UObject& operator*() const
 	{
 		return *Get();
 	}
 
 	/** Dereference the pointer */
-	FORCEINLINE class UObject* operator->() const
+	FORCEINLINE UObject* operator->() const
 	{
 		return Get();
 	}
@@ -240,7 +257,7 @@ private:
 
 	// Returns whether the object pointer can be stored in WeakPtr for later retrieval
 	// For example, objects that are in the process of being async loaded may not be cached
-	inline bool CanCacheObjectPointer(const UObject* Ptr) const
+	inline bool CanCacheObjectPointer(FObjectPtr Ptr) const
 	{
 		if (IsInAsyncLoadingThread() && Ptr && Ptr->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
 		{

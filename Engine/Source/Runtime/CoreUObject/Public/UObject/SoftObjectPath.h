@@ -361,8 +361,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	{
 		return 0;
 	}
-	static COREUOBJECT_API FSoftObjectPath GetOrCreateIDForObject(const UObject* Object);
-	
+	static COREUOBJECT_API FSoftObjectPath GetOrCreateIDForObject(FObjectPtr Object);
+	static FORCEINLINE FSoftObjectPath GetOrCreateIDForObject(const UObject* Object)
+	{
+		return GetOrCreateIDForObject(FObjectPtr(const_cast<UObject*>(Object)));
+	}
+	template <typename T>
+	static FORCEINLINE FSoftObjectPath GetOrCreateIDForObject(TObjectPtr<T> Object)
+	{
+		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
+		// pointer conversions ('standard conversion sequences') in more cases than TSmartPtr<Derived>-to-TSmartPtr<Base>
+		// conversions ('user-defined conversions'), meaning it doesn't auto-convert in many real use cases.
+		//
+		// https://en.cppreference.com/w/cpp/language/implicit_conversion
+
+		return GetOrCreateIDForObject(FObjectPtr(Object));
+	}
+
 	/** Adds list of packages names that have been created specifically for PIE, this is used for editor fixup */
 	static COREUOBJECT_API void AddPIEPackageName(FName NewPIEPackageName);
 	

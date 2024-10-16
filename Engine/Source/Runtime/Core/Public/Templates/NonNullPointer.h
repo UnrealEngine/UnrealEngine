@@ -244,6 +244,10 @@ public:
 	//////////////////////////////////////////////////
 
 private:
+	friend FORCEINLINE uint32 GetTypeHash(const TNonNullPtr& InPtr)
+	{
+		return PointerHash(InPtr.Object);
+	}
 
 	/** The object we're holding a reference to. */
 	ObjectType* Object;

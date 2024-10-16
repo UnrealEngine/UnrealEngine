@@ -73,17 +73,33 @@ public:
 	}
 #endif
 
+	UE_DEPRECATED(5.6, "Constructing a FWeakObjectPtr from NULL has been deprecated - please use nullptr instead.")
+	FORCEINLINE FWeakObjectPtr(int)
+	{
+		(*this) = nullptr;
+	}
+
 	/**  
 	 * Construct from an object pointer or something that can be implicitly converted to an object pointer
 	 * @param Object object to create a weak pointer to
 	 */
-	template <
-		typename U
-		UE_REQUIRES(std::is_convertible_v<U, const UObject*>)
-	>
-	FORCEINLINE FWeakObjectPtr(U&& Object)
+	FORCEINLINE FWeakObjectPtr(FObjectPtr Object)
 	{
-		(*this) = ImplicitConv<const UObject*>(Object);
+		*this = Object;
+	}
+	FORCEINLINE FWeakObjectPtr(const UObject* Object)
+		: FWeakObjectPtr(FObjectPtr(const_cast<UObject*>(Object)))
+	{
+	}
+	template <typename T>
+	FORCEINLINE FWeakObjectPtr(TObjectPtr<T> Object)
+		: FWeakObjectPtr(FObjectPtr(const_cast<UObject*>(ImplicitConv<const UObject*>(Object.Get()))))
+	{
+		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
+		// pointer conversions ('standard conversion sequences') in situations that TSmartPtr<Derived>-to-TSmartPtr<Base>
+		// conversions ('user-defined conversions') doesn't, meaning it won't auto-convert in many real use cases.
+		//
+		// https://en.cppreference.com/w/cpp/language/implicit_conversion
 	}
 
 	/**  
@@ -110,8 +126,22 @@ public:
 	 * Copy from an object pointer
 	 * @param Object object to create a weak pointer to
 	 */
-	COREUOBJECT_API void operator=(const class UObject* Object);
-	COREUOBJECT_API void operator=(TObjectPtr<UObject> Object);
+	COREUOBJECT_API void operator=(FObjectPtr Object);
+	FORCEINLINE void operator=(const UObject* Object)
+	{
+		*this = FObjectPtr(const_cast<UObject*>(Object));
+	}
+	template <typename T>
+	FORCEINLINE void operator=(TObjectPtr<T> Object)
+	{
+		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
+		// pointer conversions ('standard conversion sequences') in situations that TSmartPtr<Derived>-to-TSmartPtr<Base>
+		// conversions ('user-defined conversions') doesn't, meaning it won't auto-convert in many real use cases.
+		//
+		// https://en.cppreference.com/w/cpp/language/implicit_conversion
+
+		*this = FObjectPtr(Object);
+	}
 
 	/**  
 	 * Construct from another weak pointer

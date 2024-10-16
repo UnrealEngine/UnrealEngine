@@ -25,11 +25,12 @@ DEFINE_LOG_CATEGORY_STATIC(LogWeakObjectPtr, Log, All);
  * Copy from an object pointer
  * @param Object object to create a weak pointer to
 **/
-void FWeakObjectPtr::operator=(const class UObject *Object)
+void FWeakObjectPtr::operator=(FObjectPtr ObjectPtr)
 {
-	if (Object // && UObjectInitialized() we might need this at some point, but it is a speed hit we would prefer to avoid
+	if (ObjectPtr // && UObjectInitialized() we might need this at some point, but it is a speed hit we would prefer to avoid
 		)
 	{
+		const UObject* Object = ObjectPtr.Get();
 		ObjectIndex = GUObjectArray.ObjectToIndex((UObjectBase*)Object);
 		ObjectSerialNumber = GUObjectArray.AllocateSerialNumber(ObjectIndex);
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -42,10 +43,6 @@ void FWeakObjectPtr::operator=(const class UObject *Object)
 	{
 		Reset();
 	}
-}
-void FWeakObjectPtr::operator=(TObjectPtr<UObject> Object)
-{
-	*this = Object.Get();
 }
 
 bool FWeakObjectPtr::IsValid(bool bEvenIfGarbage, bool bThreadsafeTest) const

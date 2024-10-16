@@ -80,8 +80,10 @@ void FUniqueObjectGuid::FromString(const FString& From)
 	}
 }
 
-FUniqueObjectGuid FUniqueObjectGuid::GetOrCreateIDForObject(const class UObject *Object)
+FUniqueObjectGuid FUniqueObjectGuid::GetOrCreateIDForObject(FObjectPtr ObjectPtr)
 {
+	UObject* Object = ObjectPtr.Get();
+
 	check(Object);
 	checkSlow(IsInGameThread());
 	FUniqueObjectGuid ObjectGuid(Object);

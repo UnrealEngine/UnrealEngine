@@ -43,6 +43,9 @@ struct TIsSoftObjectPointerType
  */
 struct FSoftObjectPtr : public TPersistentObjectPtr<FSoftObjectPath>
 {
+private:
+	using Super = TPersistentObjectPtr<FSoftObjectPath>;
+
 public:	
 	FORCEINLINE FSoftObjectPtr() = default;
 	FORCEINLINE FSoftObjectPtr(const FSoftObjectPtr& Other) = default;
@@ -52,18 +55,27 @@ public:
 	FORCEINLINE FSoftObjectPtr& operator=(FSoftObjectPtr&& Other) = default;
 
 	explicit FORCEINLINE FSoftObjectPtr(const FSoftObjectPath& ObjectPath)
-		: TPersistentObjectPtr<FSoftObjectPath>(ObjectPath)
+		: Super(ObjectPath)
 	{
 	}
 
+	explicit FORCEINLINE FSoftObjectPtr(FObjectPtr Object)
+	{
+		(*this)=Object;
+	}
 	explicit FORCEINLINE FSoftObjectPtr(const UObject* Object)
+		: FSoftObjectPtr(FObjectPtr(const_cast<UObject*>(Object)))
 	{
-		(*this)=Object;
 	}
-
-	explicit FORCEINLINE FSoftObjectPtr(TObjectPtr<UObject> Object)
+	template <typename T>
+	explicit FORCEINLINE FSoftObjectPtr(TObjectPtr<T> Object)
+		: FSoftObjectPtr(FObjectPtr(Object))
 	{
-		(*this)=Object;
+		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
+		// pointer conversions ('standard conversion sequences') in situations that TSmartPtr<Derived>-to-TSmartPtr<Base>
+		// conversions ('user-defined conversions') doesn't, meaning it won't auto-convert in many real use cases.
+		//
+		// https://en.cppreference.com/w/cpp/language/implicit_conversion
 	}
 
 	/** Synchronously load (if necessary) and return the asset object represented by this asset ptr */
@@ -121,17 +133,32 @@ public:
 			// If this object is pending kill or otherwise invalid, this will return nullptr just like TPersistentObjectPtr<FSoftObjectPath>::Get()
 			return Result.Get();
 		}
-		return TPersistentObjectPtr<FSoftObjectPath>::Get();
+		return Super::Get();
 	}
 #endif
 
 	// Implicit conversion from UObject* via assignment shouldn't really be allowed if the constructor is explicit
 	using TPersistentObjectPtr<FSoftObjectPath>::operator=;
-	FSoftObjectPtr& operator=(TObjectPtr<UObject> Ptr)
+	FSoftObjectPtr& operator=(FObjectPtr Ptr)
 	{
-		// It should be possible to do this without resolving
-		(*this) = Ptr.Get();
+		Super* SuperThis = this;
+		(*SuperThis) = Ptr;
 		return *this;
+	}
+	FORCEINLINE FSoftObjectPtr& operator=(const UObject* Ptr)
+	{
+		return *this = FObjectPtr(const_cast<UObject*>(Ptr));
+	}
+	template <typename T>
+	FORCEINLINE FSoftObjectPtr& operator=(TObjectPtr<T> Ptr)
+	{
+		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
+		// pointer conversions ('standard conversion sequences') in situations that TSmartPtr<Derived>-to-TSmartPtr<Base>
+		// conversions ('user-defined conversions') doesn't, meaning it won't auto-convert in many real use cases.
+		//
+		// https://en.cppreference.com/w/cpp/language/implicit_conversion
+
+		return *this = FObjectPtr(Ptr);
 	}
 };
 

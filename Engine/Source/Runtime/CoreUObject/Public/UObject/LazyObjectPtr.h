@@ -21,6 +21,8 @@
 
 #include <type_traits>
 
+class UObject;
+
 template <typename T> struct TIsPODType;
 template <typename T> struct TIsWeakPointerType;
 
@@ -44,7 +46,7 @@ struct FUniqueObjectGuid
 	}
 
 	/** Construct from an existing object */
-	COREUOBJECT_API explicit FUniqueObjectGuid(const class UObject* InObject);
+	COREUOBJECT_API explicit FUniqueObjectGuid(const UObject* InObject);
 
 	/** Converts into a string */
 	COREUOBJECT_API FString ToString() const;
@@ -60,7 +62,7 @@ struct FUniqueObjectGuid
 	 *
 	 * @return Found UObject, or nullptr if not currently loaded
 	 */
-	COREUOBJECT_API class UObject *ResolveObject() const;
+	COREUOBJECT_API UObject* ResolveObject() const;
 
 	/** Test if this can ever point to a live UObject */
 	FORCEINLINE bool IsValid() const
@@ -117,7 +119,16 @@ struct FUniqueObjectGuid
 		return 0;
 	}
 
-	static COREUOBJECT_API FUniqueObjectGuid GetOrCreateIDForObject(const class UObject *Object);
+	static COREUOBJECT_API FUniqueObjectGuid GetOrCreateIDForObject(FObjectPtr Object);
+	static FORCEINLINE FUniqueObjectGuid GetOrCreateIDForObject(const UObject* Object)
+	{
+		return GetOrCreateIDForObject(FObjectPtr(const_cast<UObject*>(Object)));
+	}
+	template <typename T>
+	static FORCEINLINE FUniqueObjectGuid GetOrCreateIDForObject(TObjectPtr<T> Object)
+	{
+		return GetOrCreateIDForObject(FObjectPtr(Object));
+	}
 
 private:
 	/** Guid representing the object, should be unique */
@@ -138,28 +149,60 @@ template<> struct TIsPODType<FUniqueObjectGuid> { enum { Value = true }; };
  */
 struct FLazyObjectPtr : public TPersistentObjectPtr<FUniqueObjectGuid>
 {
-public:	
+private:
+	using Super = TPersistentObjectPtr<FUniqueObjectGuid>;
+
+public:
 	/** Default constructor, sets to null */
 	FORCEINLINE FLazyObjectPtr()
 	{
 	}
 
 	/** Construct from object already in memory */
-	explicit FORCEINLINE FLazyObjectPtr(const UObject* Object)
+	explicit FORCEINLINE FLazyObjectPtr(FObjectPtr Object)
 	{
 		(*this)=Object;
 	}
-	
-	/** Copy from an object already in memory */
-	FORCEINLINE void operator=(const UObject *Object)
+	explicit FORCEINLINE FLazyObjectPtr(const UObject* Object)
+		: FLazyObjectPtr(FObjectPtr(const_cast<UObject*>(Object)))
 	{
-		TPersistentObjectPtr<FUniqueObjectGuid>::operator=(Object);
+	}
+	template <typename T>
+	explicit FORCEINLINE FLazyObjectPtr(TObjectPtr<T> Object)
+		: FLazyObjectPtr(FObjectPtr(Object))
+	{
+		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
+		// pointer conversions ('standard conversion sequences') in more cases than TSmartPtr<Derived>-to-TSmartPtr<Base>
+		// conversions ('user-defined conversions'), meaning it doesn't auto-convert in many real use cases.
+		//
+		// https://en.cppreference.com/w/cpp/language/implicit_conversion
+	}
+
+	/** Copy from an object already in memory */
+	FORCEINLINE void operator=(FObjectPtr Object)
+	{
+		Super::operator=(Object);
+	}
+	FORCEINLINE void operator=(const UObject* Object)
+	{
+		*this = FObjectPtr(const_cast<UObject*>(Object));
+	}
+	template <typename T>
+	FORCEINLINE void operator=(TObjectPtr<T> Object)
+	{
+		// This needs to be a template instead of TObjectPtr<const UObject> because C++ does derived-to-base
+		// pointer conversions ('standard conversion sequences') in more cases than TSmartPtr<Derived>-to-TSmartPtr<Base>
+		// conversions ('user-defined conversions'), meaning it doesn't auto-convert in many real use cases.
+		//
+		// https://en.cppreference.com/w/cpp/language/implicit_conversion
+
+		*this = FObjectPtr(Object);
 	}
 
 	/** Copy from a unique object identifier */
 	FORCEINLINE void operator=(const FUniqueObjectGuid& InObjectID)
 	{
-		TPersistentObjectPtr<FUniqueObjectGuid>::operator=(InObjectID);
+		Super::operator=(InObjectID);
 	}
 
 	/** Fixes up this FLazyObjectPtr to target the right UID as set in PIEGuidMap, this only works for directly serialized pointers */
