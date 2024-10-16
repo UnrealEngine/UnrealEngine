@@ -20,6 +20,10 @@ namespace Verse
 {
 void AppendDecimalToString(FUtf8StringBuilderBase& Builder, VFloat Float, EFloatStringFormat Format)
 {
+#if !HAS_FP_CHARCONV
+	Format = EFloatStringFormat::Legacy;
+#endif
+
 	if (Float.IsNaN())
 	{
 		Builder.Append(UTF8TEXT("NaN"));
@@ -32,7 +36,7 @@ void AppendDecimalToString(FUtf8StringBuilderBase& Builder, VFloat Float, EFloat
 	{
 		Builder.Append(UTF8TEXT("-Inf"));
 	}
-	else if (Format == EFloatStringFormat::Legacy || !HAS_FP_CHARCONV)
+	else if (Format == EFloatStringFormat::Legacy)
 	{
 		// This reproduces the original behavior of Verse's ToString(:float) function, but isn't ideal:
 		// - It prints no more than 6 digits after the decimal point, while 64-bit floats may require hundreds of digits after the decimal point for exact reproduction.
