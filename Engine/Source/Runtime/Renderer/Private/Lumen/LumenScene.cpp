@@ -1146,17 +1146,7 @@ void FLumenSceneData::RemoveAllMeshCards()
 
 bool FLumenSceneData::UpdateAtlasSize()
 {
-	extern int32 GLumenSurfaceCacheCompress;
-
-	ESurfaceCacheCompression NewCompression = ESurfaceCacheCompression::Disabled;
-	if (GLumenSurfaceCacheCompress == 1 && GRHISupportsUAVFormatAliasing)
-	{
-		NewCompression = ESurfaceCacheCompression::UAVAliasing;
-	}
-	else if (GLumenSurfaceCacheCompress == 2)
-	{
-		NewCompression = ESurfaceCacheCompression::CopyTextureRegion;
-	}
+	const ESurfaceCacheCompression NewCompression = GetSurfaceCacheCompression();
 
 	if (PhysicalAtlasSize != GetDesiredPhysicalAtlasSize(SurfaceCacheResolution)
 		|| PhysicalAtlasCompression != NewCompression

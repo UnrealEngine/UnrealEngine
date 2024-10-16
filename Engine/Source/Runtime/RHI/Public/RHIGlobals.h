@@ -695,6 +695,9 @@ struct FRHIGlobals
 
 	/** True if RHI needs the transitions from the high level for COPYSRC/COPYDEST*/
 	bool NeedExtraTransitions = false;
+	
+	/** True if lossy/fixed-rate compression of render targets is supporterd. */
+	bool SupportsLossyFramebufferCompression = false;
 };
 
 extern RHI_API FRHIGlobals GRHIGlobals;
@@ -869,6 +872,7 @@ extern RHI_API uint32 GGPUFrameTime;
 #define GRHIHDRNeedsVendorExtensions						   GRHIGlobals.HDRNeedsVendorExtensions
 #define GRHISupportsMSAAShaderResolve						   GRHIGlobals.SupportsMSAAShaderResolve
 #define GRHISupportsDepthStencilResolve                        GRHIGlobals.SupportsDepthStencilResolve
+#define GRHISupportsLossyFramebufferCompression                GRHIGlobals.SupportsLossyFramebufferCompression
 
 // Utility Getters
 

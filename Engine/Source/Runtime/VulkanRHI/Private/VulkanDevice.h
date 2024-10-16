@@ -57,6 +57,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTLoadStoreOpNone : 1;
 			uint64 HasEXTMeshShader : 1;
 			uint64 HasEXTToolingInfo : 1;
+			uint64 HasEXTImageCompressionControl : 1;
 
 			// Vendor specific
 			uint64 HasAMDBufferMarker : 1;
@@ -88,6 +89,7 @@ struct FOptionalVulkanDeviceExtensions
 			// Promoted to 1.3
 			uint64 HasEXTTextureCompressionASTCHDR : 1;
 			uint64 HasKHRMaintenance4 : 1;
+			uint64 HasKHRMaintenance5 : 1;
 			uint64 HasKHRSynchronization2 : 1;
 			uint64 HasEXTSubgroupSizeControl : 1;
 			uint64 HasEXTPipelineCreationCacheControl : 1;

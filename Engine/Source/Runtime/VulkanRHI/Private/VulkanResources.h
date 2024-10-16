@@ -629,6 +629,8 @@ public:
 		VkExternalMemoryImageCreateInfoKHR ExternalMemImageCreateInfo;
 		// Array of formats used for mutable formats
 		TArray<VkFormat, TInlineAllocator<2>> FormatsUsed;
+		VkImageCompressionFixedRateFlagsEXT CompressionFixedRateFlags;
+		VkImageCompressionControlEXT CompressionControl;
 	};
 
 	// Seperate method for creating VkImageCreateInfo

@@ -1112,6 +1112,10 @@ enum class ETextureCreateFlags : uint64
 
 	/** Textures marked with this are meant to be immediately evicted after creation for intentionally crashing the GPU with a page fault. */
 	Invalid                           = 1ull << 40,
+
+	// Allow lossy framebuffer compression if supported by the GPU
+	LossyCompression                  = 1ull << 41,
+	LossyCompressionLowBitrate        = 1ull << 42
 };
 ENUM_CLASS_FLAGS(ETextureCreateFlags);
 
@@ -1155,6 +1159,8 @@ ENUM_CLASS_FLAGS(ETextureCreateFlags);
 #define TexCreate_ReservedResource               ETextureCreateFlags::ReservedResource
 #define TexCreate_ImmediateCommit                ETextureCreateFlags::ImmediateCommit
 #define TexCreate_Invalid                        ETextureCreateFlags::Invalid
+#define TexCreate_LossyCompression               ETextureCreateFlags::LossyCompression
+#define TexCreate_LossyCompressionLowBitrate     ETextureCreateFlags::LossyCompressionLowBitrate
 
 enum EAsyncComputePriority
 {

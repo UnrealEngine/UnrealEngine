@@ -556,8 +556,11 @@ enum class ESurfaceCacheCompression : uint8
 {
 	Disabled,
 	UAVAliasing,
-	CopyTextureRegion
+	CopyTextureRegion,
+	FramebufferCompression
 };
+
+ESurfaceCacheCompression GetSurfaceCacheCompression();
 
 class FLumenSharedRT
 {

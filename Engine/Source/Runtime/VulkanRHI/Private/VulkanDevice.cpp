@@ -1017,6 +1017,28 @@ void FVulkanDevice::MapImageFormatSupport(FPixelFormatInfo& PixelFormatInfo, con
 			{
 				EnumAddFlags(Capabilities, EPixelFormatCapabilities::TextureMipmaps);
 			}
+
+			if (OptionalDeviceExtensions.HasEXTImageCompressionControl)
+			{
+				VkImageCompressionPropertiesEXT ImageCompressionProperties{ VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_PROPERTIES_EXT };
+				VkImageFormatProperties2 ImageFormatProperties{ VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2 };
+				ImageFormatProperties.pNext = &ImageCompressionProperties;
+				VkImageCompressionControlEXT CompressionControl{ VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT };
+				CompressionControl.flags = VK_IMAGE_COMPRESSION_FIXED_RATE_DEFAULT_EXT;
+
+				VkPhysicalDeviceImageFormatInfo2 ImageFormatInfo{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2 };
+				ImageFormatInfo.pNext = &CompressionControl;
+				ImageFormatInfo.format = VulkanFormat;
+				ImageFormatInfo.type = VK_IMAGE_TYPE_2D;
+				ImageFormatInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+				ImageFormatInfo.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+
+				if (VulkanRHI::vkGetPhysicalDeviceImageFormatProperties2(Gpu, &ImageFormatInfo, &ImageFormatProperties) == VK_SUCCESS &&
+					(ImageCompressionProperties.imageCompressionFlags & VK_IMAGE_COMPRESSION_FIXED_RATE_EXPLICIT_EXT) != 0)
+				{
+					EnumAddFlags(Capabilities, EPixelFormatCapabilities::LossyCompressible);
+				};
+			}
 		}
 
 		if (EnumHasAllFlags(Capabilities, RequiredCapabilities))

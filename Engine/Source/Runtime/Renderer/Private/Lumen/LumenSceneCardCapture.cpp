@@ -471,6 +471,17 @@ void SetupCardCaptureRenderTargetsInfo(FGraphicsPipelineRenderTargetsInfo& Rende
 		}
 	}
 
+	if (GetSurfaceCacheCompression() == ESurfaceCacheCompression::FramebufferCompression)
+	{
+		for (uint32 i = 0; i < RenderTargetsInfo.RenderTargetsEnabled; ++i)
+		{
+			if (UE::PixelFormat::HasCapabilities(static_cast<EPixelFormat>(RenderTargetsInfo.RenderTargetFormats[i]), EPixelFormatCapabilities::LossyCompressible))
+			{
+				RenderTargetsInfo.RenderTargetFlags[i] |= TexCreate_LossyCompression;
+			}
+		}
+	}
+
 	// Setup depth stencil state
 	RenderTargetsInfo.DepthStencilTargetFormat = PF_DepthStencil;
 	RenderTargetsInfo.DepthStencilTargetFlag = TexCreate_ShaderResource | TexCreate_DepthStencilTargetable | TexCreate_NoFastClear;

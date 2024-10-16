@@ -2295,6 +2295,25 @@ void FWrapLayer::GetPhysicalDeviceImageFormatProperties(VkResult Result, VkPhysi
 	}
 }
 
+void FWrapLayer::GetPhysicalDeviceImageFormatProperties2(VkResult Result, VkPhysicalDevice PhysicalDevice, const VkPhysicalDeviceImageFormatInfo2* pImageFormatInfo , VkImageFormatProperties2* pImageFormatProperties)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(
+			TEXT("vkGetPhysicalDeviceImageFormatProperties(PhysicalDevice=0x%p, pImageFormatInfo=0x%p, pImageFormatProperties=0x%p)[...]"),
+			PhysicalDevice, pImageFormatInfo, pImageFormatProperties
+		));
+#endif
+	}
+	else
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		DumpImageFormatProperties(pImageFormatProperties->imageFormatProperties);
+#endif
+	}
+}
+
 void FWrapLayer::GetPhysicalDeviceProperties(VkResult Result, VkPhysicalDevice PhysicalDevice, VkPhysicalDeviceProperties* FormatProperties)
 {
 	if (Result == VK_RESULT_MAX_ENUM)
@@ -2797,6 +2816,23 @@ void FWrapLayer::GetImageSubresourceLayout(VkResult Result, VkDevice Device, VkI
 	{
 #if VULKAN_ENABLE_DUMP_LAYER
 		DumpImageSubresourceLayout(Layout);
+#endif
+	}
+}
+
+void FWrapLayer::GetImageSubresourceLayout2(VkResult Result, VkDevice Device, VkImage Image, const VkImageSubresource2KHR* Subresource, VkSubresourceLayout2KHR* Layout)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		DevicePrintfBeginResult(Device, FString::Printf(TEXT("vkGetImageSubresourceLayout2(Image=0x%p, Subresource=0x%p, OutLayout=0x%p)"), (void*)Image, Subresource, Layout));
+		FlushDebugWrapperLog();
+#endif
+	}
+	else
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		DumpImageSubresourceLayout(Layout->layout);
 #endif
 	}
 }

@@ -248,6 +248,7 @@ enum class EPixelFormatCapabilities : uint32
 	TypedUAVStore    = 1ull << 22,
 
 	TextureFilterable = 1ull << 23,
+	LossyCompressible = 1ull << 24,
 
 	AnyTexture       = Texture1D | Texture2D | Texture3D | TextureCube,
 

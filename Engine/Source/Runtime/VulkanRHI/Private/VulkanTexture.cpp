@@ -500,6 +500,45 @@ void FVulkanTexture::GenerateImageCreateInfo(
 	{
 		ImageCreateInfo.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
 	}
+
+	ZeroVulkanStruct(OutImageCreateInfo.CompressionControl, VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT);
+	OutImageCreateInfo.CompressionFixedRateFlags = 0;
+
+	if (EnumHasAnyFlags(InDesc.Flags, TexCreate_LossyCompression | TexCreate_LossyCompressionLowBitrate) && InDevice.GetOptionalExtensions().HasEXTImageCompressionControl)
+	{
+		VkImageCompressionControlEXT& CompressionControl = OutImageCreateInfo.CompressionControl;
+		CompressionControl = VkImageCompressionControlEXT{ VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT };
+		CompressionControl.flags = VK_IMAGE_COMPRESSION_FIXED_RATE_DEFAULT_EXT;
+
+		VkImageCompressionPropertiesEXT ImageCompressionProperties{ VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_PROPERTIES_EXT };
+		VkImageFormatProperties2 ImageFormatProperties{ VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2 };
+		ImageFormatProperties.pNext = &ImageCompressionProperties;
+
+		VkPhysicalDeviceImageFormatInfo2 ImageFormatInfo{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2 };
+		ImageFormatInfo.pNext = &CompressionControl;
+		ImageFormatInfo.format = ImageCreateInfo.format;
+		ImageFormatInfo.type = ImageCreateInfo.imageType;
+		ImageFormatInfo.tiling = ImageCreateInfo.tiling;
+		ImageFormatInfo.usage = ImageCreateInfo.usage;
+		ImageFormatInfo.flags = ImageCreateInfo.flags;
+
+		if (VulkanRHI::vkGetPhysicalDeviceImageFormatProperties2(InDevice.GetPhysicalHandle(), &ImageFormatInfo, &ImageFormatProperties) == VK_SUCCESS)
+		{
+			if (ImageCompressionProperties.imageCompressionFlags == VK_IMAGE_COMPRESSION_FIXED_RATE_EXPLICIT_EXT)
+			{
+				CompressionControl.pNext = ImageCreateInfo.pNext;
+				ImageCreateInfo.pNext = &CompressionControl;
+
+				if (EnumHasAllFlags(InDesc.Flags, TexCreate_LossyCompressionLowBitrate) && ImageCompressionProperties.imageCompressionFixedRateFlags)
+				{
+					CompressionControl.flags = VK_IMAGE_COMPRESSION_FIXED_RATE_EXPLICIT_EXT;
+					OutImageCreateInfo.CompressionFixedRateFlags = 1 << FMath::CountTrailingZeros(ImageCompressionProperties.imageCompressionFixedRateFlags);
+					CompressionControl.compressionControlPlaneCount = 1;
+					CompressionControl.pFixedRateFlags = &OutImageCreateInfo.CompressionFixedRateFlags;
+				}
+			}
+		}
+	}
 }
 
 struct FRHICommandSetInitialImageState final : public FRHICommand<FRHICommandSetInitialImageState>
