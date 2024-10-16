@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "CoreMinimal.h"
+#include "NonNullPropertyUtils.h"
 #include "AssetRegistry/AssetData.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/CommandLine.h"
@@ -1674,6 +1675,20 @@ void UObject::Serialize(FStructuredArchive::FRecord Record)
 			}
 		}
 
+#if WITH_EDITORONLY_DATA
+		// Allow Null to be deserialized into a NonNull property
+		// Enabled for Undo/Redo purposes
+		UE::CoreUObject::Private::FScopedSetNullOnNonNullable ScopedAllowNullPtrDeserialization = [&UnderlyingArchive]()
+		{
+			TOptional<UE::CoreUObject::Private::EAllowSetNullOnNonNullableBehavior> Behaviour;
+			if (UnderlyingArchive.IsTransacting() && UnderlyingArchive.IsLoading())
+			{
+				Behaviour.Emplace(UE::CoreUObject::Private::EAllowSetNullOnNonNullableBehavior::Enabled);
+			}
+			return UE::CoreUObject::Private::FScopedSetNullOnNonNullable(Behaviour);
+		}();
+#endif
+		
 		// Special info.
 		if ((!UnderlyingArchive.IsLoading() && !UnderlyingArchive.IsSaving() && !UnderlyingArchive.IsObjectReferenceCollector()))
 		{

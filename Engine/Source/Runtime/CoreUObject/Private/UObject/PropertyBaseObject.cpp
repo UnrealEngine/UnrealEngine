@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "HAL/IConsoleManager.h"
+#include "NonNullPropertyUtils.h"
 #include "UObject/ObjectMacros.h"
 #include "Templates/Casts.h"
 #include "UObject/Package.h"
@@ -666,7 +667,8 @@ void FObjectPropertyBase::SetObjectPtrPropertyValueUnchecked_InContainer(void* C
 
 void FObjectPropertyBase::SetObjectPropertyValue(void* PropertyValueAddress, UObject* Value) const
 {
-	if (Value || !HasAnyPropertyFlags(CPF_NonNullable))
+	using namespace UE::CoreUObject;
+	if (Value || !HasAnyPropertyFlags(CPF_NonNullable) || (Private::AllowSetNullOnNonNullableBehavior() == Private::EAllowSetNullOnNonNullableBehavior::Enabled))
 	{
 		SetObjectPropertyValueUnchecked(PropertyValueAddress, Value);
 	}
@@ -678,7 +680,8 @@ void FObjectPropertyBase::SetObjectPropertyValue(void* PropertyValueAddress, UOb
 
 void FObjectPropertyBase::SetObjectPtrPropertyValue(void* PropertyValueAddress, TObjectPtr<UObject> Ptr) const
 {
-	if (Ptr || !HasAnyPropertyFlags(CPF_NonNullable))
+	using namespace UE::CoreUObject;
+	if (Ptr || !HasAnyPropertyFlags(CPF_NonNullable) || (Private::AllowSetNullOnNonNullableBehavior() == Private::EAllowSetNullOnNonNullableBehavior::Enabled))
 	{
 		SetObjectPtrPropertyValueUnchecked(PropertyValueAddress, Ptr);
 	}
@@ -690,7 +693,8 @@ void FObjectPropertyBase::SetObjectPtrPropertyValue(void* PropertyValueAddress, 
 
 void FObjectPropertyBase::SetObjectPropertyValue_InContainer(void* ContainerAddress, UObject* Value, int32 ArrayIndex) const
 {
-	if (Value || !HasAnyPropertyFlags(CPF_NonNullable))
+	using namespace UE::CoreUObject;
+	if (Value || !HasAnyPropertyFlags(CPF_NonNullable) || (Private::AllowSetNullOnNonNullableBehavior() == Private::EAllowSetNullOnNonNullableBehavior::Enabled))
 	{
 		SetObjectPropertyValueUnchecked_InContainer(ContainerAddress, Value, ArrayIndex);
 	}
@@ -702,7 +706,8 @@ void FObjectPropertyBase::SetObjectPropertyValue_InContainer(void* ContainerAddr
 
 void FObjectPropertyBase::SetObjectPtrPropertyValue_InContainer(void* ContainerAddress, TObjectPtr<UObject> Ptr, int32 ArrayIndex) const
 {
-	if (Ptr || !HasAnyPropertyFlags(CPF_NonNullable))
+	using namespace UE::CoreUObject;
+	if (Ptr || !HasAnyPropertyFlags(CPF_NonNullable) || (Private::AllowSetNullOnNonNullableBehavior() == Private::EAllowSetNullOnNonNullableBehavior::Enabled))
 	{
 		SetObjectPtrPropertyValueUnchecked_InContainer(ContainerAddress, Ptr, ArrayIndex);
 	}
