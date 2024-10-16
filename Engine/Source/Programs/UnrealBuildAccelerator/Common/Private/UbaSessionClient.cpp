@@ -1708,7 +1708,7 @@ namespace uba
 							{
 								StringBuffer<> newPath;
 								newPath.Append(startInfo.application, pos - startInfo.application).Append(TC("HostArm64")).Append(pos + 7);
-								startInfo.application = newPath.data;
+								startInfo.applicationStr = newPath.data;
 								startInfo.application = startInfo.applicationStr.data();
 							}
 						}
@@ -1838,7 +1838,13 @@ namespace uba
 							session.m_processFinished(&process);
 					};
 
-					process->Start(startInfo, true, env, true);
+					if (!process->Start(startInfo, true, env, true)) // If false, exitFunction is not called
+					{
+						SendReturnProcess(rec->handle.GetId(), TC("Failed to find executable"));
+						activeProcesses.pop_back();
+						delete exitedRec;
+						m_remoteExecutionEnabled = false;
+					}
 				}
 
 				RemoveInactiveProcesses();

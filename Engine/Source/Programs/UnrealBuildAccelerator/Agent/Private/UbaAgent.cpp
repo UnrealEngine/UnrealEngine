@@ -797,7 +797,9 @@ namespace uba
 			extraInfo.Append(TC(", ")).Append(zone);
 
 		if (IsRunningWine())
-			extraInfo.Append(TC(", Linux/WINE"));
+			extraInfo.Appendf(TC(", Linux%s/WINE"), (IsArm ? TC("Arm64") : TC("")));
+		else if (IsArm)
+			extraInfo.Append(", Arm64");
 
 		if (useQuic)
 			extraInfo.Append(TC(", MsQuic"));
