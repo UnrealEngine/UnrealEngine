@@ -42,14 +42,15 @@ namespace PackageAccessTracking_Private
 	struct FTrackedData
 	{
 		/** Standard constructor; sets variables from DirectData passed to a FPackageAccessRefScope. */
-		COREUOBJECT_API FTrackedData(FName PackageName, FName OpName, const ITargetPlatform* InTargetPlatform,
-			const UObject* InObject);
+		COREUOBJECT_API FTrackedData(FName PackageNameIn, FName InOpName, FName InCookResultProjection,
+			const ITargetPlatform* InTargetPlatform, const UObject* InObject);
 		/** Accumulating constructor; sets new AccumulatedData by combining DirectData with Outer's AccumulatedData. */
 		COREUOBJECT_API FTrackedData(FTrackedData& DirectData, FTrackedData* OuterAccumulatedData);
 
 		FName PackageName;
 		FName OpName;
 		FName BuildOpName;
+		FName CookResultProjection;
 		const UObject* Object = nullptr;
 		const ITargetPlatform* TargetPlatform = nullptr;
 	};
@@ -57,11 +58,15 @@ namespace PackageAccessTracking_Private
 	class FPackageAccessRefScope
 	{
 	public:
-		COREUOBJECT_API FPackageAccessRefScope(FName InPackageName, FName InOpName,
-			const ITargetPlatform* InTargetPlatform=nullptr, const UObject* InObject=nullptr);
+		COREUOBJECT_API FPackageAccessRefScope(FName InPackageName, FName InOpName);
 		COREUOBJECT_API FPackageAccessRefScope(const UObject* InObject, FName InOpName);
 		COREUOBJECT_API FPackageAccessRefScope(FName InOpName);
 		COREUOBJECT_API FPackageAccessRefScope(const ITargetPlatform* InTargetPlatform);
+		enum ECookResultProjectionType
+		{
+			CookResultProjectionType,
+		};
+		COREUOBJECT_API FPackageAccessRefScope(ECookResultProjectionType, FName InCookResultProjection);
 
 		COREUOBJECT_API ~FPackageAccessRefScope();
 
@@ -75,6 +80,9 @@ namespace PackageAccessTracking_Private
 		static COREUOBJECT_API FPackageAccessRefScope* GetCurrentThreadScope();
 		static COREUOBJECT_API FTrackedData* GetCurrentThreadAccumulatedData();
 	private:
+		COREUOBJECT_API FPackageAccessRefScope(FName InPackageName, FName InOpName, FName InCookResultProjection,
+			const ITargetPlatform* InTargetPlatform, const UObject* InObject);
+
 		FTrackedData DirectData;
 		FTrackedData AccumulatedData;
 		FPackageAccessRefScope* Outer = nullptr;

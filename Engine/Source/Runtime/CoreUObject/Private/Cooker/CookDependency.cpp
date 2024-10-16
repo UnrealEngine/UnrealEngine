@@ -42,6 +42,15 @@ const TMap<FName, FCookDependencyFunction>& GetCookDependencyFunctions();
 namespace UE::Cook
 {
 
+namespace ResultProjection
+{
+
+FName All(TEXT("UE_Cook_ResultProjection_All"));
+FName PackageAndClass(TEXT("UE_Cook_ResultProjection_PackageAndClass"));
+FName None(TEXT("UE_Cook_ResultProjection_None"));
+
+}
+
 FCookDependency FCookDependency::File(FStringView InFileName)
 {
 	FCookDependency Result(ECookDependency::File);
@@ -152,15 +161,17 @@ FCookDependency FCookDependency::NativeClass(const UClass* InClass)
 {
 	if (InClass)
 	{
-		if (!InClass->IsNative())
+		while (!InClass->IsNative())
 		{
-			UE_LOG(LogCore, Error, TEXT("Invalid FCookDependency::NativeClass(%s). The class is not native. ")
-				TEXT("The dependency will be ignored."),
-				InClass ? *InClass->GetPathName() : TEXT("<null>"));
-			InClass = nullptr;
+			InClass = InClass->GetSuperClass();
+			check(InClass); // Every class other than UObject has a super class, and UObject is native.
 		}
+		return NativeClass(InClass->GetPathName());
 	}
-	return NativeClass(InClass ? InClass->GetPathName() : FStringView());
+	else
+	{
+		return NativeClass(FStringView());
+	}
 }
 
 FCookDependency FCookDependency::NativeClass(FStringView ClassPath)

@@ -4,8 +4,12 @@
 #include "Misc/ConfigAccessTracking.h"
 
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetRegistry/AssetData.h"
 #include "Async/UniqueLock.h"
 #include "Cooker/CookConfigAccessTracker.h"
+#include "Cooker/CookDependency.h"
+#include "CookOnTheSide/CookLog.h"
 #include "HAL/Platform.h"
 #include "Logging/LogMacros.h"
 #include "Misc/PackageAccessTrackingOps.h"
@@ -44,10 +48,10 @@ void FPackageBuildDependencyTracker::DumpStats() const
 	UE::TUniqueLock RecordsScopeLock(RecordsLock);
 	uint64 ReferencingPackageCount = 0;
 	uint64 ReferenceCount = 0;
-	for (const TPair<FName, TSet<FBuildDependencyAccessData>>& PackageAccessRecord : Records)
+	for (const TPair<FName, TMap<FBuildDependencyAccessData, FResultProjectionList>>& PackageAccessRecord : Records)
 	{
 		++ReferencingPackageCount;
-		for (const FBuildDependencyAccessData& AccessedData : PackageAccessRecord.Value)
+		for (const TPair<FBuildDependencyAccessData, FResultProjectionList>& AccessedData : PackageAccessRecord.Value)
 		{
 			++ReferenceCount;
 		}
@@ -58,26 +62,26 @@ void FPackageBuildDependencyTracker::DumpStats() const
 	if (bDetailedDump)
 	{
 		UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("========================================================================="));
-		for (const TPair<FName, TSet<FBuildDependencyAccessData>>& PackageAccessRecord : Records)
+		for (const TPair<FName, TMap<FBuildDependencyAccessData, FResultProjectionList>>& PackageAccessRecord : Records)
 		{
 			UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("%s:"), *PackageAccessRecord.Key.ToString());
-			for (const FBuildDependencyAccessData& AccessedData : PackageAccessRecord.Value)
+			for (const TPair<FBuildDependencyAccessData, FResultProjectionList>& AccessedData : PackageAccessRecord.Value)
 			{
-				UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("    %s"), *AccessedData.ReferencedPackage.ToString());
+				UE_LOG(LogPackageBuildDependencyTracker, Display, TEXT("    %s"), *AccessedData.Key.ReferencedPackage.ToString());
 			}
 		}
 	}
 }
 
-TArray<FBuildDependencyAccessData> FPackageBuildDependencyTracker::GetAccessDatas(FName ReferencerPackage) const
+TArray<TPair<FBuildDependencyAccessData, FResultProjectionList>> FPackageBuildDependencyTracker::GetAccessDatas(FName ReferencerPackage) const
 {
 	UE::TUniqueLock RecordsScopeLock(Singleton.RecordsLock);
-	const TSet<FBuildDependencyAccessData>* ReferencerSet = Records.Find(ReferencerPackage);
-	if (!ReferencerSet)
+	const TMap<FBuildDependencyAccessData, FResultProjectionList>* ReferencerMap = Records.Find(ReferencerPackage);
+	if (!ReferencerMap)
 	{
-		return TArray<FBuildDependencyAccessData>();
+		return TArray<TPair<FBuildDependencyAccessData, FResultProjectionList>>();
 	}
-	return ReferencerSet->Array();
+	return ReferencerMap->Array();
 }
 
 FPackageBuildDependencyTracker::FPackageBuildDependencyTracker()
@@ -99,6 +103,8 @@ static bool ShouldSkipDependency(const UObject* Object)
 		(Object->GetClass() == UClass::StaticClass());
 }
 
+static FName NAME_EngineTransient(TEXT("/Engine/Transient"));
+
 void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<const UObject* const>& Objects)
 {
 	int Count = Objects.Num();
@@ -113,7 +119,12 @@ void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<c
 		return;
 	}
 
-	if (AccumulatedScopeData->BuildOpName.IsNone())
+	FName Referencer = AccumulatedScopeData->PackageName;
+	FName CookResultProjection = AccumulatedScopeData->CookResultProjection;
+	if (AccumulatedScopeData->BuildOpName.IsNone()
+		| CookResultProjection == UE::Cook::ResultProjection::None
+		| Referencer.IsNone()
+		| Referencer == NAME_EngineTransient)
 	{
 		return;
 	}
@@ -125,10 +136,10 @@ void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<c
 			continue;
 		}
 
-		FName Referencer = AccumulatedScopeData->PackageName;
 		UPackage* ReferencedPackage = ReadObject->GetOutermost();
 		FName Referenced = ReferencedPackage->GetFName();
-		if ((Referencer == Referenced) || ReferencedPackage->HasAnyPackageFlags(PKG_CompiledIn))
+		if ((Referencer == Referenced) || ReferencedPackage->HasAnyPackageFlags(PKG_CompiledIn)
+			|| Referenced == NAME_EngineTransient)
 		{
 			continue;
 		}
@@ -143,24 +154,95 @@ void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<c
 
 		FBuildDependencyAccessData AccessData{ Referenced, AccumulatedScopeData->TargetPlatform };
 		UE::TUniqueLock RecordsScopeLock(Singleton.RecordsLock);
+
+		bool bNeedsAdd = true;
 		if (Referencer == Singleton.LastReferencer)
 		{
-			if (AccessData != Singleton.LastAccessData)
+			if (AccessData == Singleton.LastAccessData)
 			{
+				if (CookResultProjection == UE::Cook::ResultProjection::All
+					&& Singleton.LastCookResultProjection == UE::Cook::ResultProjection::All)
+				{
+					bNeedsAdd = false;
+				}
+				else
+				{
+					Singleton.LastCookResultProjection = CookResultProjection;
+				}
+			}
+			else
+			{
+				Singleton.LastCookResultProjection = CookResultProjection;
 				Singleton.LastAccessData = AccessData;
-				Singleton.LastReferencerSet->Add(AccessData);
 			}
 		}
 		else
 		{
+			Singleton.LastCookResultProjection = CookResultProjection;
 			Singleton.LastAccessData = AccessData;
 			Singleton.LastReferencer = Referencer;
-			Singleton.LastReferencerSet = &Singleton.Records.FindOrAdd(Referencer);
-			Singleton.LastReferencerSet->Add(AccessData);
+			Singleton.LastReferencerMap = &Singleton.Records.FindOrAdd(Referencer);
+		}
+		if (bNeedsAdd)
+		{
+			if (CookResultProjection == UE::Cook::ResultProjection::All)
+			{
+				Singleton.LastReferencerMap->FindOrAdd(AccessData).AddProjectionAll();
+			}
+			else
+			{
+				Singleton.LastReferencerMap->FindOrAdd(AccessData).AddProjection(CookResultProjection, ReadObject->GetClass()->GetClassPathName());
+			}
+
 		}
 	}
 }
-#endif // UE_WITH_OBJECT_HANDLE_TRACKING
+
+void FResultProjectionList::AddProjectionAll(bool* bOutExists)
+{
+	if (bHasAll)
+	{
+		if (bOutExists)
+		{
+			*bOutExists = true;
+		}
+		return;
+	}
+	bHasAll = true;
+	Classes.Empty();
+	ResultProjections.Empty();
+	if (bOutExists)
+	{
+		*bOutExists = false;
+	}
+}
+
+void FResultProjectionList::AddProjection(FName CookResultProjection, FTopLevelAssetPath ClassPath, bool* bOutExists)
+{
+	if (bHasAll)
+	{
+		if (bOutExists)
+		{
+			*bOutExists = true;
+		}
+		return;
+	}
+
+	if (CookResultProjection == UE::Cook::ResultProjection::PackageAndClass)
+	{
+		Classes.Add(ClassPath, bOutExists);
+		ResultProjections.Add(CookResultProjection);
+	}
+	else
+	{
+		// ResultProjection::None and ResultProjection::All should have been handled by caller and this function not called
+		check(CookResultProjection != UE::Cook::ResultProjection::None);
+		check(CookResultProjection != UE::Cook::ResultProjection::All);
+		ResultProjections.Add(CookResultProjection, bOutExists);
+	}
+}
+
+#endif // UE_WITH_PACKAGE_ACCESS_TRACKING
 
 void DumpBuildDependencyTrackerStats()
 {

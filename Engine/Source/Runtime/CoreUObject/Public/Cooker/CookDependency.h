@@ -6,6 +6,7 @@
 #include "Containers/StringView.h"
 #include "Containers/UnrealString.h"
 #include "HAL/PreprocessorHelpers.h"
+#include "Misc/PackageAccessTracking.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
@@ -19,12 +20,27 @@ namespace UE::ConfigAccessTracking { struct FConfigAccessData; }
 struct FARFilter;
 #endif
 
+#if WITH_EDITOR && UE_WITH_PACKAGE_ACCESS_TRACKING
+/**
+ * Specify that within the current scope, dereferenced TObjectPtrs cause a dependency on the specified
+ * ResultProjection of the dereferenced object and package, instead of the outer scope's projection or the default
+ * projection of UE::CooK::ResultProjection::All. ProjectionName must be either one of the generic terms provided
+ * in UE::Cook::ResultProjection or it must be a name declared as a resultprojection by one of the objects in
+ * the target package.
+ */
+#define UE_COOK_RESULTPROJECTION_SCOPED(ProjectionName) \
+	PackageAccessTracking_Private::FPackageAccessRefScope ANONYMOUS_VARIABLE(PackageAccessTracker_)( \
+		PackageAccessTracking_Private::FPackageAccessRefScope::CookResultProjectionType, ProjectionName)
+#else
+#define UE_COOK_RESULTPROJECTION_SCOPED(ProjectionName)
+#endif
+
 #if WITH_EDITOR
 
 namespace UE::Cook
 {
 
-/** Context passed into FCookDependencyFunction to provide calling flags and receive their hash output. */
+/** Context passed into UE_COOK_DEPENDENCY_FUNCTION functions to provide calling flags and receive hash output. */
 struct FCookDependencyContext
 {
 public:
@@ -98,6 +114,34 @@ enum class ECookDependency : uint8
 
 	Count,
 };
+
+namespace ResultProjection
+{
+/**
+ * FName passed into FCookDependency::ResultProjection or UE_COOK_RESULTPROJECTION_SCOPED to indicate
+ * the entire target package can contribute to the source package's cook. This is the default projection
+ * used TObjectPtr resolves when no more limited scope has been declared. It causes a transitive dependency;
+ * all cook dependencies declared by the target package are also used as dependencies of the source package.
+ */
+extern COREUOBJECT_API FName All;
+/*
+ * FName passed into FCookDependency::ResultProjection or UE_COOK_RESULTPROJECTION_SCOPED to indicate the bytes
+ * within the target package, and the native class used by objects referenced from it, can contribute the the
+ * source package's cook. This is more limited than the transitive dependency indicated by BuildProjectionAll
+ * because it does not include e.g. other packages that the target package depends on for its cook.
+ * This ResultProjection is applied automatically for all hard imports saved into the source cooked package;
+ * the SavePackage code applies it because generic LinkerLoad code can cause those imports to be included
+ * or excluded from the package based on values of e.g. NeedsLoadForClient.
+ */
+extern COREUOBJECT_API FName PackageAndClass;
+/*
+ * FName passed into UE_COOK_RESULTPROJECTION_SCOPED to indicate that dereferences of TObjectPtr within the scope
+ * should not be automatically added as dependencies of any kind. The calling code for those scopes either
+ * knows that the resolves are spurious or is declaring the proper ResultProjection dependency manually.
+ */
+extern COREUOBJECT_API FName None;
+
+}	
 
 /**
  * TargetDomain dependencies that can be reported from the class instances in a package. These dependencies are
@@ -345,6 +389,7 @@ struct FCookDependencyFunctionRegistration
 
 #else // WITH_EDITOR
 
+#define UE_COOK_RESULTPROJECTION_SCOPED(ProjectionName)
 #define UE_COOK_DEPENDENCY_FUNCTION(Name, Function)
 #define UE_COOK_DEPENDENCY_FUNCTION_CALL(Name) NAME_None
 

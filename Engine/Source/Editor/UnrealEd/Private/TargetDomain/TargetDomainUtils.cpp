@@ -300,7 +300,8 @@ EPackageMountPoint GetPackageMountPoint(FName PackageName, FName TransientPackag
 	}
 	TStringBuilder<256> StringBuffer;
 	PackageName.ToString(StringBuffer);
-	if (FPackageName::IsMemoryPackage(StringBuffer))
+	if (FPackageName::IsMemoryPackage(StringBuffer) ||
+		FPackageName::IsTempPackage(StringBuffer))
 	{
 		return EPackageMountPoint::Transient;
 	}
@@ -339,7 +340,13 @@ FCookDependencies FCookDependencies::Collect(UPackage* Package, const ITargetPla
 
 	FCookDependencies Result;
 	Result.PackageName = Package->GetFName();
-	TSet<FName> BuildDependenciesSet;
+	enum class EBuildDependency
+	{
+		PackageOnly,
+		Transitive,
+	};
+
+	TMap<FName, EBuildDependency> PackageBuildDependencies;
 
 	TArray<FName> AssetDependencies;
 	if (!GeneratedResult)
@@ -359,22 +366,65 @@ FCookDependencies FCookDependencies::Collect(UPackage* Package, const ITargetPla
 
 	if (Tracker.IsEnabled())
 	{
-		TArray<FBuildDependencyAccessData> AccessDatas = Tracker.GetAccessDatas(Result.PackageName);
+		TArray<TPair<FBuildDependencyAccessData, FResultProjectionList>> AccessDatas
+			= Tracker.GetAccessDatas(Result.PackageName);
 
-		BuildDependenciesSet.Reserve(AccessDatas.Num());
-		for (FBuildDependencyAccessData& AccessData : AccessDatas)
+		PackageBuildDependencies.Reserve(AccessDatas.Num());
+		for (TPair<FBuildDependencyAccessData, FResultProjectionList>& Pair : AccessDatas)
 		{
+			FBuildDependencyAccessData& AccessData = Pair.Key;
 			if (AccessData.TargetPlatform == TargetPlatform || AccessData.TargetPlatform == nullptr)
 			{
-				BuildDependenciesSet.Add(AccessData.ReferencedPackage);
+				FResultProjectionList& ProjectionList = Pair.Value;
+				constexpr bool bAutoTransitiveDependenciesEnabled = false;
+				if (!bAutoTransitiveDependenciesEnabled)
+				{
+					// We have not yet enabled marking the auto-added dependencies from TObjectPtr resolve
+					// as transitive, because it causes a performance regression and we are still working on fixing the
+					// regression.
+					PackageBuildDependencies.FindOrAdd(AccessData.ReferencedPackage, EBuildDependency::PackageOnly);
+				}
+				else if (ProjectionList.bHasAll)
+				{
+					// TObjectPtr UE::BuildProjection::All dependencies are added as transitive build dependencies.
+					// We have to do this to be conservative, since we do not know which bytes from the target are
+					// dependended upon and which of the target's build dependencies influence those bytes.
+					PackageBuildDependencies.FindOrAdd(AccessData.ReferencedPackage) = EBuildDependency::Transitive;
+				}
+				else
+				{
+					for (FTopLevelAssetPath ClassPath : ProjectionList.Classes)
+					{
+						Result.ClassDependencies.Add(ClassPath.ToString());
+					}
+
+					for (FName ResultProjection : ProjectionList.ResultProjections)
+					{
+						if (ResultProjection == UE::Cook::ResultProjection::PackageAndClass)
+						{
+							PackageBuildDependencies.FindOrAdd(AccessData.ReferencedPackage, EBuildDependency::PackageOnly);
+						}
+						else
+						{
+							UE_LOG(LogCook, Error,
+								TEXT("When saving %s, found ResultProjection %s, which is a system-specific ResultProjection, and this is not yet implemented. ")
+								TEXT("Find the call to UE_COOK_RESULTPROJECTION_SCOPED passing in this name and remove it."),
+								*Result.PackageName.ToString(), *ResultProjection.ToString());
+						}
+					}
+				}
 			}
 		}
 	}
 	else
 #endif
 	{
-		// Defensively treat all asset dependencies as both build and runtime dependencies
-		BuildDependenciesSet.Append(AssetDependencies);
+		// When PackageAccessTracking is disabled, defensively treat all asset dependencies as transitive build
+		// dependencies.
+		for (FName AssetDependency : AssetDependencies)
+		{
+			PackageBuildDependencies.FindOrAdd(AssetDependency) = EBuildDependency::Transitive;
+		}
 	}
 
 #if UE_WITH_CONFIG_TRACKING
@@ -441,11 +491,12 @@ FCookDependencies FCookDependencies::Collect(UPackage* Package, const ITargetPla
 					{
 						RuntimeDependencies.Add(DependencyPackageName);
 					}
-					Result.TransitiveBuildDependencies.Add(MoveTemp(CookDependency));
+					PackageBuildDependencies.FindOrAdd(DependencyPackageName) = EBuildDependency::Transitive;
 					break;
 				}
 				case UE::Cook::ECookDependency::Package:
-					BuildDependenciesSet.Add(CookDependency.GetPackageName());
+					// Add it as a PackageOnly build dependency (lowest level) unless a higher level already exists.
+					PackageBuildDependencies.FindOrAdd(CookDependency.GetPackageName(), EBuildDependency::PackageOnly);
 					break;
 				case UE::Cook::ECookDependency::Config:
 					Result.ConfigDependencies.Add(FString(CookDependency.GetConfigPath()));
@@ -499,22 +550,37 @@ FCookDependencies FCookDependencies::Collect(UPackage* Package, const ITargetPla
 		}
 	}
 
+	FName TransientPackageName = GetTransientPackage()->GetFName();
 	Algo::Sort(Result.CookDependencies);
 	Result.CookDependencies.SetNum(Algo::Unique(Result.CookDependencies));
+	for (TPair<FName, EBuildDependency>& Pair : PackageBuildDependencies)
+	{
+		if (Pair.Key == Result.PackageName)
+		{
+			// Skip dependencies to self, for performance
+			continue;
+		}
+		if (GetPackageMountPoint(Pair.Key, TransientPackageName) != EPackageMountPoint::Content)
+		{
+			// Skip script and temp packages
+			continue;
+		}
+		if (Pair.Value == EBuildDependency::Transitive)
+		{
+			Result.TransitiveBuildDependencies.Add(UE::Cook::FCookDependency::Package(Pair.Key));
+		}
+		else
+		{
+			Result.BuildPackageDependencies.Add(Pair.Key);
+		}
+	}
 	Algo::Sort(Result.TransitiveBuildDependencies);
-	Result.TransitiveBuildDependencies.SetNum(Algo::Unique(Result.TransitiveBuildDependencies));
+	Result.BuildPackageDependencies.Sort(FNameLexicalLess());
 	Algo::Sort(Result.ConfigDependencies);
 	Result.ConfigDependencies.SetNum(Algo::Unique(Result.ConfigDependencies));
 	Algo::Sort(Result.ClassDependencies);
 	Result.ClassDependencies.SetNum(Algo::Unique(Result.ClassDependencies));
 
-	FName TransientPackageName = GetTransientPackage()->GetFName();
-	Result.BuildPackageDependencies = BuildDependenciesSet.Array();
-	Result.BuildPackageDependencies.RemoveAllSwap([TransientPackageName](FName InPackageName)
-		{
-			return GetPackageMountPoint(InPackageName, TransientPackageName) != EPackageMountPoint::Content;
-		}, EAllowShrinking::Yes);
-	Result.BuildPackageDependencies.Sort(FNameLexicalLess());
 
 	for (TArray<FName>::TIterator Iter(RuntimeDependencies); Iter; ++Iter)
 	{

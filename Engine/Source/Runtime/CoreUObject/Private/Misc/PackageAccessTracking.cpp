@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/PackageAccessTracking.h"
+
+#include "Cooker/CookDependency.h"
 #include "Misc/PackageAccessTrackingOps.h"
 
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
@@ -23,11 +25,12 @@ bool IsBuildOpName(FName OpName)
 		;
 }
 
-FTrackedData::FTrackedData(FName InPackageName, FName InOpName, const ITargetPlatform* InTargetPlatform,
-	const UObject* InObject)
+FTrackedData::FTrackedData(FName InPackageName, FName InOpName, FName InCookResultProjection,
+	const ITargetPlatform* InTargetPlatform, const UObject* InObject)
 	: PackageName(InPackageName)
 	, OpName(InOpName)
 	, BuildOpName(IsBuildOpName(InOpName) ? InOpName : NAME_None)
+	, CookResultProjection(InCookResultProjection)
 	, Object(InObject)
 	, TargetPlatform(InTargetPlatform)
 {
@@ -49,6 +52,9 @@ FTrackedData::FTrackedData(FTrackedData& DirectData, FTrackedData* OuterAccumula
 
 		// The accumulated OpName is the most recent non-empty OpName
 		OpName = !DirectData.OpName.IsNone() ? DirectData.OpName : OuterAccumulatedData->OpName;
+
+		CookResultProjection = !DirectData.CookResultProjection.IsNone() ?
+			DirectData.CookResultProjection : OuterAccumulatedData->CookResultProjection;
 
 		// The accumulated BuildOpName is by default the most recent non-empty BuildOpName
 		// ResetContext ops set it back to none
@@ -72,32 +78,62 @@ FTrackedData::FTrackedData(FTrackedData& DirectData, FTrackedData* OuterAccumula
 		PackageName = DirectData.PackageName;
 		OpName = DirectData.OpName;
 		BuildOpName = DirectData.BuildOpName;
+		CookResultProjection = DirectData.CookResultProjection;
 		Object = DirectData.Object;
 		TargetPlatform = DirectData.TargetPlatform;
 	}
 }
 
 FPackageAccessRefScope::FPackageAccessRefScope(FName InPackageName, FName InOpName,
-	const ITargetPlatform* InTargetPlatform, const UObject* InObject)
-	: DirectData(InPackageName, InOpName, InTargetPlatform, InObject)
+	FName InCookResultProjection, const ITargetPlatform* InTargetPlatform, const UObject* InObject)
+	: DirectData(InPackageName, InOpName, InCookResultProjection, InTargetPlatform, InObject)
 	, AccumulatedData(DirectData, GetCurrentThreadAccumulatedData())
 	, Outer(CurrentThreadScope)
 {
 	CurrentThreadScope = this;
 }
 
+FPackageAccessRefScope::FPackageAccessRefScope(FName InPackageName, FName InOpName)
+	: FPackageAccessRefScope(InPackageName, InOpName
+#if WITH_EDITOR
+	, UE::Cook::ResultProjection::All
+#else
+	, NAME_None
+#endif
+	, nullptr, nullptr)
+{
+}
+
 FPackageAccessRefScope::FPackageAccessRefScope(const UObject* InObject, FName InOpName)
-	: FPackageAccessRefScope(InObject->GetPackage()->GetFName(), InOpName, nullptr, InObject)
+	: FPackageAccessRefScope(InObject->GetPackage()->GetFName(), InOpName
+#if WITH_EDITOR
+	, UE::Cook::ResultProjection::All
+#else
+	, NAME_None
+#endif
+	, nullptr, InObject)
 {
 }
 
 FPackageAccessRefScope::FPackageAccessRefScope(FName InOpName)
-	: FPackageAccessRefScope(NAME_None, InOpName, nullptr)
+	: FPackageAccessRefScope(NAME_None, InOpName
+#if WITH_EDITOR
+	, UE::Cook::ResultProjection::All
+#else
+	, NAME_None
+#endif
+	, nullptr, nullptr)
 {
 }
 
 FPackageAccessRefScope::FPackageAccessRefScope(const ITargetPlatform* InTargetPlatform)
-	: FPackageAccessRefScope(NAME_None, NAME_None, InTargetPlatform)
+	: FPackageAccessRefScope(NAME_None, NAME_None, NAME_None, InTargetPlatform, nullptr)
+{
+}
+
+FPackageAccessRefScope::FPackageAccessRefScope(FPackageAccessRefScope::ECookResultProjectionType,
+	FName InCookResultProjection)
+	: FPackageAccessRefScope(NAME_None, NAME_None, InCookResultProjection, nullptr, nullptr)
 {
 }
 

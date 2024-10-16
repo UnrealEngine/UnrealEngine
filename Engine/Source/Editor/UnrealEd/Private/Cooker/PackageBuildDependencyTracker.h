@@ -30,6 +30,16 @@ struct FBuildDependencyAccessData
 	}
 };
 
+struct FResultProjectionList
+{
+	TSet<FTopLevelAssetPath> Classes;
+	TSet<FName> ResultProjections;
+	bool bHasAll = false;
+
+	void AddProjectionAll(bool* bOutExists = nullptr);
+	void AddProjection(FName CookResultProjection, FTopLevelAssetPath ClassPath, bool* bOutExists = nullptr);
+};
+
 class FPackageBuildDependencyTracker: public FNoncopyable
 {
 public:
@@ -38,7 +48,7 @@ public:
 	void Disable();
 	bool IsEnabled() const;
 	void DumpStats() const;
-	TArray<FBuildDependencyAccessData> GetAccessDatas(FName ReferencerPackage) const;
+	TArray<TPair<FBuildDependencyAccessData, FResultProjectionList>> GetAccessDatas(FName ReferencerPackage) const;
 
 private:
 	FPackageBuildDependencyTracker();
@@ -52,10 +62,11 @@ private:
 	// cook time for shader invalidation on a large project.
 	mutable UE::FMutex RecordsLock;
 
-	TMap<FName, TSet<FBuildDependencyAccessData>> Records;
+	TMap<FName, TMap<FBuildDependencyAccessData, FResultProjectionList>> Records;
 	FName LastReferencer = NAME_None;
 	FBuildDependencyAccessData LastAccessData{ NAME_None, nullptr };
-	TSet<FBuildDependencyAccessData>* LastReferencerSet = nullptr;
+	FName LastCookResultProjection = NAME_None;
+	TMap<FBuildDependencyAccessData, FResultProjectionList>* LastReferencerMap = nullptr;
 	UE::CoreUObject::FObjectHandleTrackingCallbackId ObjectHandleReadHandle;
 	bool bEnabled = false;
 	static FPackageBuildDependencyTracker Singleton;
