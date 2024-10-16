@@ -365,8 +365,10 @@ bool ShouldRenderHeterogeneousVolumesAsHoldoutForView(
 	const FViewInfo& View
 )
 {
+	const bool bAllowPrimitiveAlphaHoldout = View.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout;
+
 	// This query returns true if any volume is marked as a holdout; otherwise, the query returns false
-	if (ShouldRenderHeterogeneousVolumesForView(View))
+	if (ShouldRenderHeterogeneousVolumesForView(View) && bAllowPrimitiveAlphaHoldout)
 	{
 		for (int32 MeshBatchIndex = 0; MeshBatchIndex < View.HeterogeneousVolumesMeshBatches.Num(); ++MeshBatchIndex)
 		{
