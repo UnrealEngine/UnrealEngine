@@ -9,7 +9,6 @@
 #include <Materials/Material.h>
 #include <Materials/MaterialInstanceDynamic.h>
 #include <Materials/MaterialInstanceConstant.h>
-#include <Factories/MaterialInstanceConstantFactoryNew.h>
 #include <Engine/World.h>
 #include <TextureResource.h>
 #include <UObject/UObjectGlobals.h>
