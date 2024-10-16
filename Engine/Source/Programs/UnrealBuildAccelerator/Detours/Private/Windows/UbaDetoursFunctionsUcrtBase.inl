@@ -220,6 +220,7 @@ intptr_t Detoured__get_osfhandle(int fd)
 	return res;
 }
 
+#if !defined(_M_ARM64)
 int Detoured__isatty(int fd)
 {
 	DETOURED_CALL(_isatty);
@@ -229,6 +230,7 @@ int Detoured__isatty(int fd)
 	// DEBUG_LOG_TRUE(L"_isatty", L"(%i) -> %i", fd, res); // Spam
 	return res;
 }
+#endif
 
 int Detoured__write(int fd, const void* buffer, unsigned int count)
 {

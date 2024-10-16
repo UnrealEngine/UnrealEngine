@@ -150,6 +150,14 @@
 #define DETOURED_WSPLITPATH
 #endif
 
+// TODO: For some reason _isatty can't be detoured on windows arm64
+#if !defined(_M_ARM64)
+#define DETOURED_ISATTY DETOURED_FUNCTION(_isatty)
+#else
+#define DETOURED_ISATTY
+#endif
+
+
 #define DETOURED_FUNCTIONS_UCRTBASE \
 	DETOURED_FUNCTION(_wgetcwd) \
 	DETOURED_FUNCTION(_wfullpath) \
@@ -158,9 +166,9 @@
 	DETOURED_FUNCTION(_waccess_s) \
 	DETOURED_FUNCTION(_wspawnl) \
 	DETOURED_FUNCTION(_get_osfhandle) \
-	DETOURED_FUNCTION(_isatty) \
 	DETOURED_FUNCTION(_write) \
 	DETOURED_FUNCTION(fputs) \
+	DETOURED_ISATTY \
 	DETOURED_WSPLITPATH \
 	DETOURED_FUNCTIONS_UCRTBASE_DEBUG \
 
