@@ -1704,7 +1704,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 	// Begin new deferred culling batching scope to catch shadow render passes, as there can use dynamic primitives that have not been uploaded before 
 	// the previous batching scope. Also flushes the culling views registered during the setup (in InitViewsAfterPrepass) that are referenced in the shadow view
 	// culling.
-	InstanceCullingManager.BeginDeferredCulling(GraphBuilder, Scene->GPUScene);
+	InstanceCullingManager.BeginDeferredCulling(GraphBuilder);
 
 	const bool bNaniteEnabled = 
 		UseNanite(ShaderPlatform) &&
@@ -1950,7 +1950,7 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 	// Begin another deferred batch here to avoid any subsequent passes enabling HZB for all (an unfortunate side effect).
 	if (FInstanceCullingContext::IsOcclusionCullingEnabled() && CVarShouldBeginDeferredCullingAfterShadowRendering.GetValueOnRenderThread() != 0)
 	{
-		InstanceCullingManager.BeginDeferredCulling(GraphBuilder, Scene->GPUScene);
+		InstanceCullingManager.BeginDeferredCulling(GraphBuilder);
 	}
 
 	if (ShouldRenderHeterogeneousVolumes(Scene) && ShouldHeterogeneousVolumesCastShadows() &&

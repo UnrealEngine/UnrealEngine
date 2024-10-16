@@ -99,8 +99,14 @@ struct FVirtualShadowMapProjectionShaderData
 	float LightSourceRadius;
 
 	FIntPoint ClipmapCornerRelativeOffset = FIntPoint(0, 0);
-	int32 ClipmapLevel = MAX_int32;			// "Absolute" level, can be negative. Max_int32 if not a clipmap.
-	int32 ClipmapLevelCountRemaining = -1;	// Remaining levels, relative to this one. Negative if not a clipmap.
+
+	// Packed ClipmapLevel and ClipmapLevelCountRemaining, -1 if not a clipmap
+	// "Absolute" level, can be negative. Max_int32 if not a clipmap.
+	// Remaining levels, relative to this one. Negative if not a clipmap.
+	int32 ClipmapLevel_ClipmapLevelCountRemaining = -1;
+
+	// See PackCullingViewId for details
+	int32 PackedCullingViewId = 0u;
 
 	uint32 Flags = 0U;
 	// This clipmap level should allow WPO if this value is less than InstanceWPODisableDistanceSquared
@@ -109,6 +115,8 @@ struct FVirtualShadowMapProjectionShaderData
 	
 	uint32 MinMipLevel = 0u;
 	// Note: Seems the FMatrix forces 16-byte alignment so pad as needed.
+
+	static uint32 PackCullingViewId(int32 SceneRendererPrimaryViewId);
 };
 static_assert(sizeof(FVirtualShadowMapProjectionShaderData) == (16*18), "FVirtualShadowMapProjectionShaderData does not match size in shader. See VirtualShadowMapProjectionStructs.ush.");
 

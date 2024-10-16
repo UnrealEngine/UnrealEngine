@@ -5701,11 +5701,8 @@ void FDeferredShadingSceneRenderer::BeginInitViews(
 	}
 
 	// Create GPU-side representation of the view for instance culling.
-	InstanceCullingManager.AllocateViews(AllViews.Num());
 	for (FViewInfo* ViewInfo : AllViews)
 	{
-		ViewInfo->GPUSceneViewId = InstanceCullingManager.RegisterView(*ViewInfo);
-
 		uint32 InstanceFactor = ViewInfo->bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(*ViewInfo) && GEngine->StereoRenderingDevice.IsValid() ?
 			GEngine->StereoRenderingDevice->GetDesiredNumberOfViews(true) : 1;
 

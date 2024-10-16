@@ -556,6 +556,7 @@ public:
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, GPUSceneInstanceSceneData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, GPUSceneInstancePayloadData)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, GPUScenePrimitiveSceneData)
@@ -567,11 +568,11 @@ public:
 		SHADER_PARAMETER(uint32, GPUSceneNumLightmapDataItems)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceProcessingGPULoadBalancer::FShaderParameters, LoadBalancerParameters)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingManager::FShaderParameters, InstanceCullingManager)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint32 >, DrawCommandDescs)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FInstanceCullingContext::FPayloadData >, InstanceCullingPayloads)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint32 >, ViewIds)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< Nanite::FPackedView >, InViews)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< FContextBatchInfo >, BatchInfos)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< uint32 >, BatchInds)
@@ -594,7 +595,6 @@ public:
 		SHADER_PARAMETER(FVector2f, HZBSize)
 
 		SHADER_PARAMETER(uint32, NumViewIds)
-		SHADER_PARAMETER(uint32, NumCullingViews)
 		SHADER_PARAMETER(uint32, CurrentBatchProcessingMode)
 
 		SHADER_PARAMETER(int32, DynamicInstanceIdOffset)
@@ -711,7 +711,7 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 
 	if (InstanceCullingManager)
 	{
-		InstanceCullingDrawParams->Scene = InstanceCullingManager->SceneUB.GetBuffer(GraphBuilder);
+		InstanceCullingDrawParams->Scene = InstanceCullingManager->SceneUniforms.GetBuffer(GraphBuilder);
 	}
 
 	if (AsyncProcessingMode != EAsyncProcessingMode::Synchronous && InstanceCullingManager && InstanceCullingManager->IsDeferredCullingActive() && (InstanceCullingMode == EInstanceCullingMode::Normal))
@@ -804,9 +804,9 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 
 	const FGPUSceneResourceParameters GPUSceneParameters = GPUScene.GetShaderParameters(GraphBuilder);
 
-	// Because the view uniforms are not set up by the time this runs
-	// PassParametersTmp.View = View.ViewUniformBuffer;
-	// Set up global GPU-scene data instead...
+	// NOTE: because it is possible to not have access to the SceneUB (for convoluted reasons), we bind the scene data directly, 
+	// but to get access to the other facilities when available, we also bind the scene UB). This works because culling is disabled when InstanceCullingManager is not available. 
+	PassParametersTmp.Scene = InstanceCullingManager ? InstanceCullingManager->SceneUniforms.GetBuffer(GraphBuilder) : nullptr;
 	PassParametersTmp.GPUSceneInstanceSceneData = GPUSceneParameters.GPUSceneInstanceSceneData;
 	PassParametersTmp.GPUSceneInstancePayloadData = GPUSceneParameters.GPUSceneInstancePayloadData;
 	PassParametersTmp.GPUScenePrimitiveSceneData = GPUSceneParameters.GPUScenePrimitiveSceneData;
@@ -839,17 +839,17 @@ void FInstanceCullingContext::BuildRenderingCommandsInternal(
 	GraphBuilder.QueueBufferUpload(InstanceIdOffsetBufferRDG, InstanceIdOffsets.GetData(), InstanceIdOffsets.GetTypeSize() * InstanceIdOffsets.Num());
 
 	PassParametersTmp.ViewIds = GraphBuilder.CreateSRV(ViewIdsBuffer);
-	PassParametersTmp.NumCullingViews = 0;
+	PassParametersTmp.InstanceCullingManager.NumCullingViews = 0;
 	if ((bCullInstances || bAllowWPODisable) && InstanceCullingManager)
 	{
+		PassParametersTmp.InstanceCullingManager = InstanceCullingManager->GetShaderParameters(GraphBuilder);
+
 #if DO_CHECK
 		for (int32 ViewId : ViewIds)
 		{
-			checkf(ViewId < InstanceCullingManager->CullingIntermediate.NumViews, TEXT("Attempting to process a culling context that references a view that has not been uploaded yet."));
+			checkf(ViewId < int32(PassParametersTmp.InstanceCullingManager.NumCullingViews), TEXT("Attempting to process a culling context that references a view that has not been uploaded yet."));
 		}
 #endif 
-		PassParametersTmp.InViews = GraphBuilder.CreateSRV(InstanceCullingManager->CullingIntermediate.CullingViews);
-		PassParametersTmp.NumCullingViews = InstanceCullingManager->CullingIntermediate.NumViews;
 	}
 	PassParametersTmp.NumViewIds = ViewIds.Num();
 	// only one of these will be used in the shader
@@ -1037,7 +1037,7 @@ FORCEINLINE int32 GetArrayDataSize(const TArray<DataType, AllocatorType>& Array)
 
 FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	FRDGBuilder& GraphBuilder,
-	FGPUScene& GPUScene,
+	const FGPUScene& GPUScene,
 	FInstanceCullingManager& InstanceCullingManager)
 {
 	// Bin 0 is reserved for UnCulled batches, every other bin is for each HZB. So at the very least we must have 2 bins.
@@ -1158,6 +1158,9 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	// Because the view uniforms are not set up by the time this runs
 	// PassParameters->View = View.ViewUniformBuffer;
 	// Set up global GPU-scene data instead...
+	// NOTE: because it is possible in the non-deferred path to not have access to the SceneUB (for convoluted reasons), we bind the scene data directly, 
+	// but to get access to the other facilities when available, we also bind the scene UB). This works because culling is disabled when InstanceCullingManager is not available. 
+	PassParametersTmp.Scene = InstanceCullingManager.SceneUniforms.GetBuffer(GraphBuilder);
 	PassParametersTmp.GPUSceneInstanceSceneData = GPUSceneParameters.GPUSceneInstanceSceneData;
 	PassParametersTmp.GPUSceneInstancePayloadData = GPUSceneParameters.GPUSceneInstancePayloadData;
 	PassParametersTmp.GPUScenePrimitiveSceneData = GPUSceneParameters.GPUScenePrimitiveSceneData;
@@ -1180,8 +1183,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	PassParametersTmp.InstanceIdOffsetBuffer = GraphBuilder.CreateSRV(InstanceIdOffsetBuffer, PF_R32_UINT);	
 	if (bCullInstances || bAllowWPODisable)
 	{
-		PassParametersTmp.InViews = GraphBuilder.CreateSRV(InstanceCullingManager.CullingIntermediate.CullingViews);
-		PassParametersTmp.NumCullingViews = InstanceCullingManager.CullingIntermediate.NumViews;
+		PassParametersTmp.InstanceCullingManager = InstanceCullingManager.GetShaderParameters(GraphBuilder);
 	}
 
 	// Compaction parameters
@@ -1202,7 +1204,7 @@ FInstanceCullingDeferredContext *FInstanceCullingContext::CreateDeferredContext(
 	}
 
 	// Record the number of culling views to be able to check that no views referencing out-of bounds views are queued up
-	DeferredContext->NumCullingViews = InstanceCullingManager.CullingIntermediate.NumViews;
+	DeferredContext->NumCullingViews = InstanceCullingManager.NumRegisteredViews.load(std::memory_order_relaxed);
 
 	for (uint32 BinIndex = 0U; BinIndex < NumBins; ++BinIndex)
 	{

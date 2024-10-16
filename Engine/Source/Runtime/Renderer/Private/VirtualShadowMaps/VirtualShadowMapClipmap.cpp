@@ -453,6 +453,14 @@ FViewMatrices FVirtualShadowMapClipmap::GetViewMatrices(int32 ClipmapIndex) cons
 	return FViewMatrices(Initializer);
 }
 
+int32 PackClipmapLevelAndCount(int32 ClipmapLevel, int32 ClipmapLevelCountRemaining)
+{
+	check(ClipmapLevel + VSM_PACKED_CLIP_LEVEL_BIAS >= 0);
+	check(ClipmapLevelCountRemaining >= 0);
+
+	return ((ClipmapLevel + VSM_PACKED_CLIP_LEVEL_BIAS) << 16u) | ClipmapLevelCountRemaining;
+}
+
 FVirtualShadowMapProjectionShaderData FVirtualShadowMapClipmap::ComputeProjectionShaderData(int32 ClipmapIndex) const
 {
 	check(ClipmapIndex >= 0 && ClipmapIndex < LevelData.Num());
@@ -475,19 +483,21 @@ FVirtualShadowMapProjectionShaderData FVirtualShadowMapClipmap::ComputeProjectio
 	Data.PreViewTranslationLow = PreViewTranslationDF.Low;
 	Data.LightType = ELightComponentType::LightType_Directional;
 	Data.NegativeClipmapWorldOriginLWCOffset = NegativeClipmapWorldOriginOffset;
-	Data.ClipmapLevel = FirstLevel + ClipmapIndex;
-	Data.ClipmapLevelCountRemaining = LevelData.Num() - ClipmapIndex;
+	int32 ClipmapLevel = FirstLevel + ClipmapIndex;
+	int32 ClipmapLevelCountRemaining = LevelData.Num() - ClipmapIndex;
+	Data.ClipmapLevel_ClipmapLevelCountRemaining = PackClipmapLevelAndCount(FirstLevel + ClipmapIndex, ClipmapLevelCountRemaining);
 	Data.ResolutionLodBias = ResolutionLodBias;
 	Data.ClipmapCornerRelativeOffset = Level.RelativeCornerOffset;
 	Data.ClipmapLevelWPODistanceDisableThresholdSquared = static_cast<float>(Level.WPODistanceDisableThresholdSquared);
 	Data.LightSourceRadius = GetLightSceneInfo().Proxy->GetSourceRadius();
 	Data.Flags = PerLightCacheEntry->IsUncached() ? VSM_PROJ_FLAG_UNCACHED : 0U;
+	Data.PackedCullingViewId = FVirtualShadowMapProjectionShaderData::PackCullingViewId(DependentView->GPUSceneViewId);
 
 	if (Config.FirstCoarseLevel >= 0)
 	{
-		if ((Data.ClipmapLevel >= Config.FirstCoarseLevel && Data.ClipmapLevel <= Config.LastCoarseLevel)
+		if ((ClipmapLevel >= Config.FirstCoarseLevel && ClipmapLevel <= Config.LastCoarseLevel)
 			// Always mark coarse pages in the last level for clouds/skyatmosphere
-			|| 	Data.ClipmapLevelCountRemaining == 1)
+			|| 	ClipmapLevelCountRemaining == 1)
 		{
 			Data.Flags |= VSM_PROJ_FLAG_IS_COARSE_CLIP_LEVEL;
 		}

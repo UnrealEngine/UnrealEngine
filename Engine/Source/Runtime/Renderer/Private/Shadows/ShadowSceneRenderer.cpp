@@ -305,11 +305,22 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	float ShadowProjScale = ShadowViewToClip.M[0][0]; // always symmetrical
 	const float WorldToShadowFootprintScale = ShadowProjScale * ShadowViewSize.X;
 
+	// TODO: this (min distance calc) is duplicated in more places, consolidate.
+	int32 ClosestCullingViewIndex = 0;
+
 	uint32 MinMipLevel = FVirtualShadowMap::MaxMipLevels;
+	double MinDistanceSq = DBL_MAX;
 	for (int32 ViewIndex = 0; ViewIndex < SceneRenderer.Views.Num(); ++ViewIndex)
 	{
 		const FViewInfo& View = SceneRenderer.Views[ViewIndex];
 		const FViewData& ViewData = ViewDatas[ViewIndex];
+		FVector TestOrigin = View.ShadowViewMatrices.GetViewOrigin();
+		double TestDistanceSq = (TestOrigin + ProjectedShadowInfo->PreShadowTranslation).SquaredLength();
+		if (TestDistanceSq < MinDistanceSq)
+		{
+			ClosestCullingViewIndex = ViewIndex;
+			MinDistanceSq = TestDistanceSq;
+		}
 
 		MinMipLevel = FMath::Min(MinMipLevel, GetConservativeMipLevelLocal(
 			View, 
@@ -371,6 +382,8 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 	ProjectedShadowInfo->VirtualShadowMapPerLightCacheEntry = PerLightCacheEntry;
 	ProjectedShadowInfo->bShouldRenderVSM = !PerLightCacheEntry->IsFullyCached();
 
+	uint32 PackedCullingViewId = FVirtualShadowMapProjectionShaderData::PackCullingViewId(SceneRenderer.Views[ClosestCullingViewIndex].GPUSceneViewId);
+
 	for (int32 Index = 0; Index < NumMaps; ++Index)
 	{
 		const int32 FaceVirtualShadowMapId = VirtualShadowMapId + Index;
@@ -379,6 +392,7 @@ TSharedPtr<FVirtualShadowMapPerLightCacheEntry> FShadowSceneRenderer::AddLocalLi
 		// Update projection data
 		VirtualSmCacheEntry.ProjectionData = GetLocalLightProjectionShaderData(ResolutionLODBiasLocal, ProjectedShadowInfo, Index);
 		VirtualSmCacheEntry.ProjectionData.MinMipLevel = MinMipLevel;
+		VirtualSmCacheEntry.ProjectionData.PackedCullingViewId = PackedCullingViewId;
 	}
 
 	FLightOcclusionType OcclusionType = GetLightOcclusionType(*LightSceneInfo->Proxy, SceneRenderer.ViewFamily);

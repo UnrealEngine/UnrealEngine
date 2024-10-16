@@ -31,6 +31,8 @@ struct FVirtualShadowMapProjectionShaderData
 	float TexelDitherScale; // Per-light additional dither filtering
 	uint MinMipLevel; // Minimum mip level that is used for this mip chain (only valid for local lights)
 
+	int SceneRendererPrimaryViewId;
+
 	// Derived data for convenience when passing the structure around
 	int VirtualShadowMapId;
 	bool bUnCached; // see VSM_PROJ_FLAG_UNCACHED
@@ -76,15 +78,28 @@ FVirtualShadowMapProjectionShaderData DecodeVirtualShadowMapProjectionData(ByteA
 	Result.LightSourceRadius				= asfloat(ProjectionData.Load (Base + (16*15 + 4*3)));
 	
 	Result.ClipmapCornerRelativeOffset		= asint  (ProjectionData.Load2(Base + (16*16 + 4*0)));
-	Result.ClipmapLevel						= asint  (ProjectionData.Load (Base + (16*16 + 4*2)));
-	Result.ClipmapLevelCountRemaining		= asint  (ProjectionData.Load (Base + (16*16 + 4*3)));
+
+	int ClipmapLevel_ClipmapLevelCountRemaining = asint  (ProjectionData.Load (Base + (16*16 + 4*2)));
+	if (ClipmapLevel_ClipmapLevelCountRemaining != -1)
+	{
+		Result.ClipmapLevel						= (ClipmapLevel_ClipmapLevelCountRemaining >> 16u) - VSM_PACKED_CLIP_LEVEL_BIAS;
+		Result.ClipmapLevelCountRemaining		= ClipmapLevel_ClipmapLevelCountRemaining & 0xFFFF;
+	}
+	else
+	{
+		Result.ClipmapLevel						= VSM_PACKED_CLIP_LEVEL_BIAS;
+		Result.ClipmapLevelCountRemaining		= -1;
+	}
+	uint PackedCullingViewId		= (ProjectionData.Load (Base + (16*16 + 4*3)));
+
+	Result.SceneRendererPrimaryViewId = int(PackedCullingViewId >> 16u) - 1;
 
 	Result.Flags 							=		 (ProjectionData.Load (Base + (16*17 + 4*0)));
 	Result.ClipmapLevelWPODistanceDisabledThresholdSquared
 		                                    = asfloat(ProjectionData.Load (Base + (16*17 + 4*1)));
 	
 	Result.TexelDitherScale					= asfloat(ProjectionData.Load (Base + (16*17 + 4*2)));
-	Result.MinMipLevel						=         ProjectionData.Load (Base + (16*17 + 4*3));
+	Result.MinMipLevel						= ProjectionData.Load (Base + (16*17 + 4*3));
 	
 	// Computed data
 	Result.PreViewTranslation				= MakeDFVector3(PreViewTranslationHigh, PreViewTranslationLow);

@@ -50,6 +50,6 @@ struct FPackedNaniteView
 	uint4		FirstPersonTransformRowsExceptRow2Z; // Packed into half floats
 	uint		FirstPersonTransformRow2Z;
 	uint		LightingChannelMask;
-	uint		Padding0;
+	int			SceneRendererPrimaryViewId;
 	uint		Padding1;
 };

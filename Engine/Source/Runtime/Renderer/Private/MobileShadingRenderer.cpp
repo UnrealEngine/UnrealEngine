@@ -435,12 +435,8 @@ void FMobileSceneRenderer::InitViews(
 		InstanceCullingManager.InstanceOcclusionQueryBufferFormat = Scene->InstanceCullingOcclusionQueryRenderer->InstanceOcclusionQueryBufferFormat;
 	}
 
-	// Create GPU-side representation of the view for instance culling.
-	InstanceCullingManager.AllocateViews(Views.Num());
 	for (FViewInfo& ViewInfo : Views)
 	{
-		ViewInfo.GPUSceneViewId = InstanceCullingManager.RegisterView(ViewInfo);
-
 		uint32 InstanceFactor = ViewInfo.bIsInstancedStereoEnabled && IStereoRendering::IsStereoEyeView(ViewInfo) && GEngine->StereoRenderingDevice.IsValid() ?
 			GEngine->StereoRenderingDevice->GetDesiredNumberOfViews(true) : 1;
 
@@ -720,8 +716,6 @@ void FMobileSceneRenderer::InitViews(
 	}
 
 	ExternalAccessQueue.Submit(GraphBuilder);
-
-	InstanceCullingManager.BeginDeferredCulling(GraphBuilder, Scene->GPUScene);
 
 	extern TSet<IPersistentViewUniformBufferExtension*> PersistentViewUniformBufferExtensions;
 
@@ -1080,8 +1074,9 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 
 	FInitViewTaskDatas InitViewTaskDatas(VisibilityTaskData);
 
+	FInstanceCullingManager& InstanceCullingManager = *GraphBuilder.AllocObject<FInstanceCullingManager>(GraphBuilder, *Scene, GetSceneUniforms(), AllViews);
+
 	// Find the visible primitives and prepare targets and buffers for rendering
-	FInstanceCullingManager& InstanceCullingManager = *GraphBuilder.AllocObject<FInstanceCullingManager>(GetSceneUniforms(), Scene->GPUScene.IsEnabled(), GraphBuilder);
 	InitViews(GraphBuilder, SceneTexturesConfig, InstanceCullingManager, VirtualTextureUpdater.Get(), InitViewTaskDatas);
 
 	if (bRendererOutputFinalSceneColor)
@@ -1096,6 +1091,8 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 
 	// Allow scene extensions to affect the scene uniform buffer
 	GetSceneExtensionsRenderers().UpdateSceneUniformBuffer(GraphBuilder, GetSceneUniforms());
+
+	InstanceCullingManager.BeginDeferredCulling(GraphBuilder);
 
 	GetSceneExtensionsRenderers().PreRender(GraphBuilder);
 	GEngine->GetPreRenderDelegateEx().Broadcast(GraphBuilder);

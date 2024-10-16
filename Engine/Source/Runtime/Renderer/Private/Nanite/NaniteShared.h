@@ -77,7 +77,7 @@ struct FPackedView
 	FUintVector4	FirstPersonTransformRowsExceptRow2Z; // Packed into half floats
 	uint32			FirstPersonTransformRow2Z;
 	uint32			LightingChannelMask;
-	uint32			Padding0;
+	int32			SceneRendererPrimaryViewId; // The primary view ID either refers to this view itself, OR it refers (in the case of a secondsry, shadow view mostly) to the relevant primary view.
 	uint32			Padding1;
 	
 
@@ -179,6 +179,8 @@ struct FPackedViewParams
 	uint32 InstanceOcclusionQueryMask = 0;
 	uint32 LightingChannelMask = 0b111; // All channels are visible by default
 	bool bUseLightingChannelMask = false;
+
+	int32 SceneRendererPrimaryViewId = -1;
 };
 
 // Helper function to setup the overrides for a culling view. 

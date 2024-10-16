@@ -21,19 +21,6 @@ class FInstanceProcessingGPULoadBalancer : public TInstanceCullingLoadBalancer<>
 public:
 };
 
-
-class FInstanceCullingIntermediate
-{
-public:
-	/**
-	 * All registered views that may be used for culling.
-	 */
-	FRDGBufferRef CullingViews = nullptr;
-	int32 NumViews = 0;
-
-	TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> DummyUniformBuffer;
-};
-
 /**
  * Only needed for compatibility, used to explicitly opt out of async processing (when there is no capturable pointer to an FInstanceCullingDrawParams).
  */
@@ -55,30 +42,33 @@ class FInstanceCullingDeferredContext;
 class FInstanceCullingManager
 {
 public:
-	FInstanceCullingManager(FSceneUniformBuffer& SceneUB, bool bInIsEnabled, FRDGBuilder& GraphBuilder);
+	/**
+	 * Construct the instance culling manager for a scene renderer with the set of primary views that are used.
+	 */
+	FInstanceCullingManager(FRDGBuilder& GraphBuilder, const FScene& InScene, FSceneUniformBuffer& InSceneUniforms, TArray<FViewInfo*> &InOutSceneRendererPrimaryViews);
+
 	~FInstanceCullingManager();
 
 	bool IsEnabled() const { return bIsEnabled; }
 
-	// Register a view for culling, returns integer ID of the view.
+	// Register a non-primary view for culling, returns integer ID of the view.
 	int32 RegisterView(const Nanite::FPackedViewParams& Params);
-	
-	// Helper to translate from view info, extracts the needed data for setting up instance culling.
-	int32 RegisterView(const FViewInfo& ViewInfo);
 
 	// Allocate space for views ahead of time prior to calling RegisterView.
 	void AllocateViews(int32 NumViews);
 
-	/**
-	 * Upload all registered views if the number has changed (grown). This must be done before calls to FInstanceCullingContext::BuildRenderingCommands that references
-	 * the views.
-	 */
-	void FlushRegisteredViews(FRDGBuilder& GraphBuilder);
-
-	const TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> GetDummyInstanceCullingUniformBuffer() const { return CullingIntermediate.DummyUniformBuffer; }
+	const TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> GetDummyInstanceCullingUniformBuffer() const { return DummyUniformBuffer; }
 	
 	static bool AllowBatchedBuildRenderingCommands(const FGPUScene& GPUScene);
 
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer< Nanite::FPackedView >, InViews)
+		SHADER_PARAMETER(uint32, NumSceneRendererPrimaryViews)
+		SHADER_PARAMETER(uint32, NumCullingViews)
+	END_SHADER_PARAMETER_STRUCT()
+
+	FShaderParameters GetShaderParameters(FRDGBuilder& GraphBuilder);
 
 	/**
 	 * Add a deferred, batched, gpu culling pass. Each batch represents a BuildRenderingCommands call from a mesh pass.
@@ -88,14 +78,11 @@ public:
 	 * have been registered before BeginDeferredCulling.
 	 * Calls FlushRegisteredViews that uploads the registered views to the GPU.
 	 */
-	void BeginDeferredCulling(FRDGBuilder& GraphBuilder, FGPUScene& GPUScene);
+	void BeginDeferredCulling(FRDGBuilder& GraphBuilder);
 
 
 	/** Whether we are actively batching GPU instance culling work. */
 	bool IsDeferredCullingActive() const { return DeferredContext != nullptr; }
-
-	// Populated by CullInstances, used when performing final culling & rendering 
-	FInstanceCullingIntermediate CullingIntermediate;
 
 	// Reference to a buffer owned by FInstanceCullingOcclusionQueryRenderer
 	FRDGBufferRef InstanceOcclusionQueryBuffer = {};
@@ -109,18 +96,28 @@ public:
 	int32 GetBinIndex(EBatchProcessingMode Mode, const TRefCountPtr<IPooledRenderTarget>& HZB);
 
 private:
+	void FlushRegisteredViews(FRDGBuilder& GraphBuilder);
+	// Register a primary view
+	int32 RegisterPrimaryView(const FViewInfo& ViewInfo);
 
 	friend class FInstanceCullingContext;
 	
 	// Polulated by FInstanceCullingContext::BuildRenderingCommandsDeferred, used to hold instance culling related data that needs to be passed around
-	FInstanceCullingDeferredContext *DeferredContext = nullptr;
+	FInstanceCullingDeferredContext* DeferredContext = nullptr;
 
 	FInstanceCullingManager() = delete;
 	FInstanceCullingManager(FInstanceCullingManager &) = delete;
 
-	FSceneUniformBuffer& SceneUB;
+	const FScene& Scene;
+	const FGPUScene& GPUScene;
+	FSceneUniformBuffer& SceneUniforms;
 	std::atomic_int32_t NumRegisteredViews = {0};
 	TArray<Nanite::FPackedView> CullingViews;
 	bool bIsEnabled;
+
+	FRDGBuffer* CullingViewsRDG = nullptr;
+	int32 NumSceneRendererPrimaryViews = 0;
+	FShaderParameters ShaderParameters;
+	TRDGUniformBufferRef<FInstanceCullingGlobalUniforms> DummyUniformBuffer = nullptr;
 };
 

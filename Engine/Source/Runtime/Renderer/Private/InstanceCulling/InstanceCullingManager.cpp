@@ -21,10 +21,39 @@ static FAutoConsoleVariableRef CVarAllowBatchedBuildRenderingCommands(
 	TEXT("Whether to allow batching BuildRenderingCommands for GPU instance culling"),
 	ECVF_RenderThreadSafe);
 
-FInstanceCullingManager::FInstanceCullingManager(FSceneUniformBuffer& SceneUB, bool bInIsEnabled, FRDGBuilder& GraphBuilder)
-	: SceneUB(SceneUB), bIsEnabled(bInIsEnabled)
+FInstanceCullingManager::FInstanceCullingManager(FRDGBuilder& GraphBuilder, const FScene& InScene, FSceneUniformBuffer& InSceneUniforms, TArray<FViewInfo*> &InOutPrimaryViews)
+	: Scene(InScene), GPUScene(InScene.GPUScene), SceneUniforms(InSceneUniforms), bIsEnabled(GPUScene.IsEnabled())
 {
-	CullingIntermediate.DummyUniformBuffer = FInstanceCullingContext::CreateDummyInstanceCullingUniformBuffer(GraphBuilder);
+	DummyUniformBuffer = FInstanceCullingContext::CreateDummyInstanceCullingUniformBuffer(GraphBuilder);
+
+	if (bIsEnabled)
+	{
+		NumSceneRendererPrimaryViews = InOutPrimaryViews.Num();
+		AllocateViews(NumSceneRendererPrimaryViews);
+		for (int32 ViewIndex = 0; ViewIndex < InOutPrimaryViews.Num(); ++ViewIndex)
+		{
+			FViewInfo &View = *InOutPrimaryViews[ViewIndex];
+			View.GPUSceneViewId = ViewIndex;
+			ensure(View.GPUSceneViewId == RegisterPrimaryView(View));
+		}
+
+		ShaderParameters.InViews = nullptr;
+		ShaderParameters.NumCullingViews = 0;
+
+		// Create a deferred buffer and flush when all views are registered. This doesn't work when immediate mode is used, and in that case we need to re-upload partial buffers when the buffer is requested
+		if (!GraphBuilder.IsImmediateMode())
+		{
+			CullingViewsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("InstanceCullingManager.Views"), [this]() -> TArray<Nanite::FPackedView>& { return CullingViews; });
+
+			ShaderParameters.InViews = GraphBuilder.CreateSRV(CullingViewsRDG);
+			ShaderParameters.NumCullingViews = NumSceneRendererPrimaryViews;
+		}
+		else
+		{
+			FlushRegisteredViews(GraphBuilder);
+		}
+		ShaderParameters.NumSceneRendererPrimaryViews = NumSceneRendererPrimaryViews;
+	}
 }
 
 FInstanceCullingManager::~FInstanceCullingManager()
@@ -39,13 +68,8 @@ void FInstanceCullingManager::AllocateViews(int32 NumViews)
 	}
 }
 
-int32 FInstanceCullingManager::RegisterView(const FViewInfo& ViewInfo)
+int32 FInstanceCullingManager::RegisterPrimaryView(const FViewInfo& ViewInfo)
 {
-	if (!bIsEnabled)
-	{
-		return 0;
-	}
-
 	Nanite::FPackedViewParams Params;
 	Params.ViewMatrices = ViewInfo.ViewMatrices;
 	Params.PrevViewMatrices = ViewInfo.PrevViewInfo.ViewMatrices;
@@ -56,6 +80,7 @@ int32 FInstanceCullingManager::RegisterView(const FViewInfo& ViewInfo)
 	Params.HZBTestViewRect = FIntRect(0, 0, ViewInfo.PrevViewInfo.ViewRect.Width(), ViewInfo.PrevViewInfo.ViewRect.Height());	// needs to be in HZB space, which is 0,0-based for any view, even stereo/splitscreen ones
 	Params.MaxPixelsPerEdgeMultipler = 1.0f;
 	Params.InstanceOcclusionQueryMask = ViewInfo.PrevViewInfo.InstanceOcclusionQueryMask;
+	Params.SceneRendererPrimaryViewId = ViewInfo.GPUSceneViewId;
 
 	if (ViewInfo.PrevViewInfo.HZB != nullptr)
 	{
@@ -86,10 +111,15 @@ void FInstanceCullingManager::FlushRegisteredViews(FRDGBuilder& GraphBuilder)
 {
 	const int32 LocalNumRegisteredViews = NumRegisteredViews.load(std::memory_order_relaxed);
 
-	if (CullingIntermediate.NumViews != LocalNumRegisteredViews)
+	if (ShaderParameters.NumCullingViews != LocalNumRegisteredViews)
 	{
-		CullingIntermediate.CullingViews = CreateStructuredBuffer(GraphBuilder, TEXT("InstanceCulling.CullingViews"), MakeArrayView<const Nanite::FPackedView>(CullingViews.GetData(), LocalNumRegisteredViews));
-		CullingIntermediate.NumViews = LocalNumRegisteredViews;
+		// No need to recreate in deferred upload mode
+		if (GraphBuilder.IsImmediateMode())
+		{
+			CullingViewsRDG = CreateStructuredBuffer(GraphBuilder, TEXT("InstanceCulling.CullingViews"), MakeArrayView<const Nanite::FPackedView>(CullingViews.GetData(), LocalNumRegisteredViews));
+			ShaderParameters.InViews = GraphBuilder.CreateSRV(CullingViewsRDG);
+		}
+		ShaderParameters.NumCullingViews = LocalNumRegisteredViews;
 	}
 }
 
@@ -124,7 +154,7 @@ bool FInstanceCullingManager::AllowBatchedBuildRenderingCommands(const FGPUScene
 	return GPUScene.IsEnabled() && !!GAllowBatchedBuildRenderingCommands && !FRDGBuilder::IsImmediateMode();
 }
 
-void FInstanceCullingManager::BeginDeferredCulling(FRDGBuilder& GraphBuilder, FGPUScene& GPUScene)
+void FInstanceCullingManager::BeginDeferredCulling(FRDGBuilder& GraphBuilder)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FInstanceCullingManager::BeginDeferredCulling);
 	FlushRegisteredViews(GraphBuilder);
@@ -142,4 +172,10 @@ void FInstanceCullingManager::BeginDeferredCulling(FRDGBuilder& GraphBuilder, FG
 	}
 
 	DeferredContext = FInstanceCullingContext::CreateDeferredContext(GraphBuilder, GPUScene, *this);
+}
+
+FInstanceCullingManager::FShaderParameters FInstanceCullingManager::GetShaderParameters(FRDGBuilder& GraphBuilder)
+{
+	FlushRegisteredViews(GraphBuilder);
+	return ShaderParameters;
 }

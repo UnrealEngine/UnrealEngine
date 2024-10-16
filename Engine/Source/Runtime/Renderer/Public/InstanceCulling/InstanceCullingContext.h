@@ -214,7 +214,7 @@ public:
 	 */
 	static FInstanceCullingDeferredContext* CreateDeferredContext(
 		FRDGBuilder& GraphBuilder,
-		FGPUScene& GPUScene,
+		const FGPUScene& GPUScene,
 		FInstanceCullingManager& InstanceCullingManager);
 
 	/**

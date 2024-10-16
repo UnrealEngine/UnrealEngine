@@ -33,6 +33,8 @@ VirtualShadowMapDefinitions.h: used in virtual shadow map shaders and C++ code t
 #define VIRTUAL_SHADOW_MAP_VISUALIZE_MERGED_PAGE				(1 << 9)
 #define VIRTUAL_SHADOW_MAP_VISUALIZE_NANITE_OVERDRAW			(1 << 10)
 
+// Bias used to store negative clip levels in less than 32 bits
+#define VSM_PACKED_CLIP_LEVEL_BIAS	1024
 
 #define VSM_PROJ_FLAG_CURRENT_DISTANT_LIGHT (1U << 0)
 #define VSM_PROJ_FLAG_UNCACHED (1U << 1) // Used to indicate that the light is uncached and should only render to dynamic pages
