@@ -31,7 +31,13 @@ namespace uba
 	#define PERCENT_HS "%s"
 	#endif
 
-	#if PLATFORM_WINDOWS && defined(UBA_BUILD)
+	#if defined(_M_ARM64)
+	constexpr bool IsArm = true;
+	#else
+	constexpr bool IsArm = false;
+	#endif
+
+#if PLATFORM_WINDOWS && defined(UBA_BUILD)
 	#pragma warning(disable:4100) // This is needed because of single header compiles where AdditionalCompilerArguments is not included
 	#endif
 }

@@ -628,6 +628,15 @@ namespace uba
 				StringBuffer<> dir;
 				if (!GetDirectoryOfCurrentModule(m_logger, dir))
 					return false;
+		
+				const tchar* archPath[2] = { TC("x64"), TC("arm64") };
+				if (IsArm != isClientArm)
+				{
+					if (!dir.EndsWith(archPath[IsArm]))
+						return m_logger.Error(TC("Module dir is not under proper folder, can't figure out matching x64/arm64 folder"));
+					dir.Resize(dir.count - TStrlen(archPath[IsArm])).Append(archPath[isClientArm]);
+				}
+
 				u64 dirCount = dir.count;
 				bool deferCreation = true;
 				bool fileIsCompressed = false;
@@ -699,6 +708,7 @@ namespace uba
 		writer.WriteBool(m_detailedTrace);
 		writer.WriteBool(m_remoteLogEnabled);
 		writer.WriteBool(m_remoteTraceEnabled);
+		writer.WriteBool(IsArm);
 		WriteRemoteEnvironmentVariables(writer);
 
 		m_trace.SessionAdded(sessionId, connectionInfo.GetId(), name.data, info.data); // Must be inside lock for TraceSessionUpdate() to not include

@@ -1139,11 +1139,7 @@ namespace uba
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_Connect, writer);
 		writer.WriteString(m_name.data);
 		writer.WriteU32(SessionNetworkVersion);
-		bool isArm = false;
-		#if defined(_M_ARM64)
-		isArm = true;
-		#endif
-		writer.WriteBool(isArm);
+		writer.WriteBool(IsArm);
 
 		CasKey keys[2];
 		if (m_useBinariesAsVersion)
@@ -1217,6 +1213,7 @@ namespace uba
 		m_detailedTrace = reader.ReadBool();
 		m_shouldSendLogToServer = reader.ReadBool();
 		m_shouldSendTraceToServer = reader.ReadBool();
+		m_isServerArm = reader.ReadBool();
 
 		if (m_shouldSendLogToServer)
 			m_logToFile = true;
@@ -1701,6 +1698,21 @@ namespace uba
 					startInfo.useCustomAllocator = !m_disableCustomAllocator;
 					startInfo.outputStatsThresholdMs = m_outputStatsThresholdMs != 0 ? m_outputStatsThresholdMs : startInfo.outputStatsThresholdMs;
 					startInfo.rules = GetRules(startInfo);
+
+					if constexpr (IsArm)
+					{
+						if (!m_isServerArm)
+						{
+							const tchar* pos;
+							if (Contains(startInfo.application, TC("Hostx64"), false, &pos))
+							{
+								StringBuffer<> newPath;
+								newPath.Append(startInfo.application, pos - startInfo.application).Append(TC("HostArm64")).Append(pos + 7);
+								startInfo.application = newPath.data;
+								startInfo.application = startInfo.applicationStr.data();
+							}
+						}
+					}
 
 					StringBuffer<> logFile;
 					if (m_logToFile)
