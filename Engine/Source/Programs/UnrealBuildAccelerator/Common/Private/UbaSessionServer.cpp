@@ -610,8 +610,11 @@ namespace uba
 		StringBuffer<128> name;
 		reader.ReadString(name);
 		u32 clientVersion = reader.ReadU32();
+		bool isClientArm = false;
+		if (clientVersion >= 36)
+			isClientArm = reader.ReadBool();
 
-		m_logger.Detail(TC("Client session %s connected (Id: %u, Uid: %s)"), name.data, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str);
+		m_logger.Detail(TC("Client session %s connected (Id: %u, Uid: %s%s)"), name.data, connectionInfo.GetId(), GuidToString(connectionInfo.GetUid()).str, (isClientArm ? TC(", IsArm: true") : TC("")));
 
 		CasKey clientKeys[2];
 		clientKeys[0] = reader.ReadCasKey();

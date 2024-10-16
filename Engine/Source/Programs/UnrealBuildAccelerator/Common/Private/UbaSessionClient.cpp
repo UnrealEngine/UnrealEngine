@@ -1139,6 +1139,11 @@ namespace uba
 		NetworkMessage msg(m_client, ServiceId, SessionMessageType_Connect, writer);
 		writer.WriteString(m_name.data);
 		writer.WriteU32(SessionNetworkVersion);
+		bool isArm = false;
+		#if defined(_M_ARM64)
+		isArm = true;
+		#endif
+		writer.WriteBool(isArm);
 
 		CasKey keys[2];
 		if (m_useBinariesAsVersion)
