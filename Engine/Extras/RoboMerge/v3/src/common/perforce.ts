@@ -1715,7 +1715,7 @@ export class PerforceContext {
 			args.push('-o', outputPath)
 		}
 		args.push(path)
-		return this._execP4(null, args, { noCwd: true, quiet: false })
+		return this._execP4(null, args, { noCwd: true, quiet: true })
 	}
 
 	private _sanitizeDescription(description: string) {
