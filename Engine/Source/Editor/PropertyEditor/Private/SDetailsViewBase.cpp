@@ -468,6 +468,11 @@ void SDetailsViewBase::GetHeadNodes(TArray<TWeakPtr<FDetailTreeNode>>& OutNodes)
 	}
 }
 
+float SDetailsViewBase::GetRightColumnMinWidth() const
+{
+	return ColumnSizeData.GetRightColumnMinWidth().Get(0);
+}
+
 void SDetailsViewBase::SetRightColumnMinWidth(float InMinWidth)
 {
 	ColumnSizeData.SetRightColumnMinWidth(InMinWidth);

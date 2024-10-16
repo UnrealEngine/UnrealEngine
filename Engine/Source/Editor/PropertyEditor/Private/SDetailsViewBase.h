@@ -129,6 +129,7 @@ public:
 	{
 		CustomValidatePropertyNodesFunction = MoveTemp(InCustomValidatePropertyNodesFunction);
 	}
+	virtual float GetRightColumnMinWidth() const override;
 	virtual void SetRightColumnMinWidth(float InMinWidth) override;
 	
 	/** IDetailsViewPrivate interface */
