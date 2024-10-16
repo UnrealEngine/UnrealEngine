@@ -3439,6 +3439,9 @@ public:
 	virtual void AddSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) override;
 	virtual void RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) override;
 
+	virtual TArray<FAnimBankRecordHandle> RegisterAnimBank(const TConstArrayView<struct FAnimBankDesc> Descs) override;
+	virtual void UnregisterAnimBank(const TConstArrayView<FAnimBankRecordHandle> Handles) override;
+
 	virtual void SetPhysicsField(class FPhysicsFieldSceneProxy* PhysicsFieldSceneProxy) override;
 	virtual void ResetPhysicsField() override;
 	virtual void ShowPhysicsField() override;

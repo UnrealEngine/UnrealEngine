@@ -90,6 +90,9 @@
 #include "Nanite/NaniteSkinningSceneExtension.h"
 #include "ObjectCacheContext.h"
 #include "SceneComputeUpdates.h"
+#include "Animation/AnimBank.h"
+#include "Skinning/AnimBankTransformProvider.h"
+#include "Skinning/SkinningTransformProvider.h"
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
@@ -3038,6 +3041,57 @@ void FScene::RemoveHairStrands(FHairStrandsInstance* Proxy)
 	}
 }
 
+TArray<FAnimBankRecordHandle> FScene::RegisterAnimBank(const TConstArrayView<FAnimBankDesc> Descs)
+{
+	check(IsInRenderingThread());
+
+	TArray<FAnimBankRecordHandle> Handles;
+	Handles.Reserve(Descs.Num());
+
+	FAnimBankTransformProvider* BankProvider = GetExtensionPtr<FAnimBankTransformProvider>();
+	if (BankProvider != nullptr)
+	{
+		for (const FAnimBankDesc& Desc : Descs)
+		{
+			if (!Desc.BankAsset.IsValid() || !Desc.Asset.IsValid())
+			{
+				Handles.Emplace(FAnimBankRecordHandle());
+				continue;
+			}
+
+			const FAnimBankData& BankData = Desc.BankAsset->GetData();
+
+			if (Desc.SequenceIndex >= uint32(BankData.Entries.Num()))
+			{
+				Handles.Emplace(FAnimBankRecordHandle());
+				continue;
+			}
+
+			Handles.Emplace(BankProvider->RegisterBank(Desc));
+		}
+	}
+
+	return Handles;
+}
+
+void FScene::UnregisterAnimBank(const TConstArrayView<FAnimBankRecordHandle> Handles)
+{
+	check(IsInRenderingThread());
+
+	FAnimBankTransformProvider* BankProvider = GetExtensionPtr<FAnimBankTransformProvider>();
+	if (BankProvider != nullptr)
+	{
+		for (const FAnimBankRecordHandle& Handle : Handles)
+		{
+			if (!Handle.IsValid())
+			{
+				continue;
+			}
+
+			BankProvider->UnregisterBank(Handle);
+		}
+	}
+}
 
 void FScene::GetLightIESAtlasSlot(const FLightSceneProxy* Proxy, FLightRenderParameters* Out)
 {
@@ -6804,7 +6858,7 @@ public:
 	FNULLSceneInterface(UWorld* InWorld, bool bCreateFXSystem )
 		:	FSceneInterface(GMaxRHIFeatureLevel)
 		,	World( InWorld )
-		,	FXSystem( NULL )
+		,	FXSystem( nullptr )
 	{
 		World->Scene = this;
 
@@ -6814,8 +6868,8 @@ public:
 		}
 		else
 		{
-			World->FXSystem = NULL;
-			SetFXSystem(NULL);
+			World->FXSystem = nullptr;
+			SetFXSystem(nullptr);
 		}
 	}
 
@@ -6868,11 +6922,14 @@ public:
 
 	virtual void AddSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy, bool bStaticLightingBuilt) override {}
 	virtual void RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereSceneProxy) override {}
-	virtual FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() override { return NULL; }
-	virtual const FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() const override { return NULL; }
+	virtual FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() override { return nullptr; }
+	virtual const FSkyAtmosphereRenderSceneInfo* GetSkyAtmosphereSceneInfo() const override { return nullptr; }
 
 	virtual void AddSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) override {}
 	virtual void RemoveSparseVolumeTextureViewer(FSparseVolumeTextureViewerSceneProxy* SVTV) override {}
+
+	virtual TArray<FAnimBankRecordHandle> RegisterAnimBank(const TConstArrayView<FAnimBankDesc> Descs) { return TArray<FAnimBankRecordHandle>(); }
+	virtual void UnregisterAnimBank(const TConstArrayView<FAnimBankRecordHandle> Handles) override {}
 
 	virtual void AddHairStrands(FHairStrandsInstance* Proxy) override {}
 	virtual void RemoveHairStrands(FHairStrandsInstance* Proxy) override {}

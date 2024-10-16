@@ -21,34 +21,31 @@
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
 
-static FGuid AnimBankGPUProviderId(0xA5C0027A, 0x8F884C7C, 0x9312F138, 0x71A9300F);
-static FGuid AnimBankCPUProviderId(0xE7D6173D, 0x246F431A, 0x912D384E, 0x156C0D2C);
+static FGuid AnimBankGPUProviderId(ANIM_BANK_GPU_TRANSFORM_PROVIDER_GUID);
+static FGuid AnimBankCPUProviderId(ANIM_BANK_CPU_TRANSFORM_PROVIDER_GUID);
 
 IMPLEMENT_SCENE_EXTENSION(FAnimBankTransformProvider);
 
 // Animation is always sampled at 30hz
 #define ANIM_BANK_SAMPLE_RATE 30.0f
 
-int32 GAnimBankInterp = 1;
-FAutoConsoleVariableRef CVarAnimBankInterp(
+static TAutoConsoleVariable<bool> CVarAnimBankInterp(
 	TEXT("r.AnimBank.Interpolation"),
-	GAnimBankInterp,
+	true,
 	TEXT(""),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-float GAnimBankTimeScale = 1.0f;
-FAutoConsoleVariableRef CVarAnimBankTimeScale(
+static TAutoConsoleVariable<float> CVarAnimBankTimeScale(
 	TEXT("r.AnimBank.TimeScale"),
-	GAnimBankTimeScale,
+	1.0f,
 	TEXT(""),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-int32 GAnimBankGPU = 1;
-FAutoConsoleVariableRef CVarAnimBankGPU(
+static TAutoConsoleVariable<bool> CVarAnimBankGPU(
 	TEXT("r.AnimBank.GPU"),
-	GAnimBankGPU,
+	true,
 	TEXT(""),
 	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
 	{
@@ -122,8 +119,6 @@ private:
 };
 
 IMPLEMENT_GLOBAL_SHADER(FAnimBankScatterCS, "/Engine/Private/Skinning/AnimBankEval.usf", "BankScatterCS", SF_Compute);
-
-extern int32 GAnimBankInterp;
 
 bool FAnimBankTransformProvider::ShouldCreateExtension(FScene& InScene)
 {
@@ -272,6 +267,8 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 	BankData.bValid = BankData.BlockCount > 0;
 	if (BankData.bValid)
 	{
+		const bool bInterpolating = CVarAnimBankInterp.GetValueOnRenderThread();
+
 		// Transform Buffer
 		{
 			const uint32 TransformSize = sizeof(FMatrix3x4) * BankData.TransformCount;
@@ -319,7 +316,7 @@ static FAnimBankGPUData BuildAnimBankGPUData(const FAnimBankRecordMap& BankRecor
 				Header.PreviousTime		= BankRecord.PreviousTime;
 				Header.TransformOffset	= TransformOffset;
 				Header.Playing			= BankRecord.Playing;
-				Header.Interpolating	= !!GAnimBankInterp;
+				Header.Interpolating	= bInterpolating;
 				Header.HasScale			= false;
 				checkSlow(Header.TransformOffset == TransformOffset);
 
@@ -464,6 +461,8 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 	BankData.bValid = BankData.RecordCount > 0;
 	if (BankData.bValid)
 	{
+		const bool bInterpolating = CVarAnimBankInterp.GetValueOnRenderThread();
+
 		FMatrix3x4* Transforms = GraphBuilder.AllocPODArray<FMatrix3x4>(BankData.TransformCount);
 
 		uint32 TransformOffset = 0;
@@ -493,7 +492,7 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 			float Alpha;
 			FAnimationRuntime::GetKeyIndicesFromTime(KeyIndex0, KeyIndex1, Alpha, Time, BankRecord.FrameCount, TrackLength);
 
-			if (GAnimBankInterp == 0)
+			if (!bInterpolating)
 			{
 				// Forcing alpha to zero disables pose interpolation (interpolation method is "step")
 				Alpha = 0.0f;
@@ -559,7 +558,7 @@ static FAnimBankCPUData BuildAnimBankCPUData(const FAnimBankRecordMap& BankRecor
 
 void FAnimBankTransformProvider::AdvanceAnimation(FSkinningTransformProvider::FProviderContext& Context)
 {
-	const float GlobalTimeScale = GAnimBankTimeScale;
+	const float GlobalTimeScale = CVarAnimBankTimeScale.GetValueOnRenderThread();
 
 	for (auto& RecordPair : BankRecordMap)
 	{
@@ -615,7 +614,12 @@ void FAnimBankTransformProvider::ScatterAnimation(
 
 		for (const uint64 BankId : BankIds)
 		{
-			check(int32(BankId) < IdToOffsetMapping.Num());
+			if (BankId == ~uint64(0))
+			{
+				continue;
+			}
+
+			check(BankId < uint64(IdToOffsetMapping.Num()));
 			uint32 SrcTransformOffset = IdToOffsetMapping[int32(BankId)];
 
 			const bool bIsPending = (SrcTransformOffset == ~uint32(0));
@@ -740,7 +744,7 @@ void FAnimBankTransformProvider::ProvideCPUBankTransforms(FSkinningTransformProv
 
 const FSkinningTransformProvider::FProviderId& GetAnimBankProviderId()
 {
-	if (GAnimBankGPU != 0)
+	if (CVarAnimBankGPU.GetValueOnRenderThread())
 	{
 		return AnimBankGPUProviderId;
 	}
