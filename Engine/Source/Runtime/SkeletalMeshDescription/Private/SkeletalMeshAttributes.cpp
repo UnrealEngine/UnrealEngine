@@ -179,14 +179,30 @@ bool FSkeletalMeshAttributes::RegisterMorphTargetAttribute(
 		return false;
 	}
 
-	bool bSuccess = MeshDescription.VertexAttributes().RegisterAttribute<FVector3f>(AttributeName, 1, FVector3f::ZeroVector, EMeshAttributeFlags::None).IsValid();
+	// Register position attribute if it doesn't already exist.
+	TAttributesSet<FVertexID>& VertexAttributes = MeshDescription.VertexAttributes();
+	bool bSuccess = VertexAttributes.HasAttribute(AttributeName); 
+	if (!bSuccess)
+	{
+		bSuccess = VertexAttributes.RegisterAttribute<FVector3f>(AttributeName, 1, FVector3f::ZeroVector, EMeshAttributeFlags::None).IsValid();		
+	}
+
+	TAttributesSet<FVertexInstanceID>& VertexInstanceAttributes = MeshDescription.VertexInstanceAttributes();
 	if (bSuccess && bIncludeNormals)
 	{
 		// Register normal attribute, if requested, if it fails, then we have to unregister the vertex attribute too.
-		bSuccess = MeshDescription.VertexInstanceAttributes().RegisterAttribute<FVector3f>(AttributeName, 1, FVector3f::ZeroVector, EMeshAttributeFlags::None).IsValid();
+		bSuccess = VertexInstanceAttributes.RegisterAttribute<FVector3f>(AttributeName, 1, FVector3f::ZeroVector, EMeshAttributeFlags::None).IsValid();
 		if (!bSuccess)
 		{
-			MeshDescription.VertexAttributes().UnregisterAttribute(AttributeName);
+			VertexAttributes.UnregisterAttribute(AttributeName);
+		}
+	}
+	else
+	{
+		// Unregister normal attribute if it fails of if it's not needed anymore.
+		if (VertexInstanceAttributes.HasAttribute(AttributeName))
+		{
+			VertexInstanceAttributes.UnregisterAttribute(AttributeName);
 		}
 	}
 
