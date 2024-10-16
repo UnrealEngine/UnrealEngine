@@ -39,6 +39,8 @@ namespace UE::MultiUserClient::Replication
 		const TWeakPtr<FMultiUserReplicationManager> WeakReplicationManager;
 		/** Gets the content of the Multi User browser tab invoking it if it is not open. */
 		const FGetConcertBrowserWidget GetOrInvokeBrowserTabDelegate;
+		/** Handle to FMultiUserReplicationManager::OnReplicationConnectionStateChanged. */
+		const FDelegateHandle OnReplicationConnectionChangedHandle;
 
 		/** Adds the assign button to valid property rows.  */
 		void RegisterExtensionHandler(
@@ -55,6 +57,9 @@ namespace UE::MultiUserClient::Replication
 		bool CanExecuteAssignPropertyClick(TSharedPtr<IPropertyHandle> PropertyHandle) const { return CanAssignProperty(PropertyHandle); }
 		/** @return Whether the client is in a MU session and the property can ever be replicated. */
 		bool IsAssignPropertyButtonVisible(TSharedPtr<IPropertyHandle> PropertyHandle) const;
+
+		/** @return Whether in a MU session and completed the replication handshake. */
+		bool IsConnectedToReplication() const;
 
 		/** Shows the replication UI if hidden and selects Objects. */
 		void SelectObjectsInReplicationUI(TConstArrayView<UObject*> ObjectsToSelect) const;
