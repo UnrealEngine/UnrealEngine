@@ -440,6 +440,7 @@ struct EKeys
 	static INPUTCORE_API const FKey Gamepad_Special_Left;
 	static INPUTCORE_API const FKey Gamepad_Special_Left_X;
 	static INPUTCORE_API const FKey Gamepad_Special_Left_Y;
+	static INPUTCORE_API const FKey Gamepad_Special_Left_Touched;
 	static INPUTCORE_API const FKey Gamepad_Special_Right;
 	static INPUTCORE_API const FKey Gamepad_FaceButton_Bottom;
 	static INPUTCORE_API const FKey Gamepad_FaceButton_Right;

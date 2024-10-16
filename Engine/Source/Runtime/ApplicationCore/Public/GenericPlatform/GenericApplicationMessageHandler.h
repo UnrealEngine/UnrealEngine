@@ -44,6 +44,7 @@ struct FGamepadKeyNames
 	static APPLICATIONCORE_API const FName SpecialLeft;
 	static APPLICATIONCORE_API const FName SpecialLeft_X;
 	static APPLICATIONCORE_API const FName SpecialLeft_Y;
+	static APPLICATIONCORE_API const FName SpecialLeft_Touched;
 	static APPLICATIONCORE_API const FName SpecialRight;
 	static APPLICATIONCORE_API const FName FaceButtonBottom;
 	static APPLICATIONCORE_API const FName FaceButtonRight;

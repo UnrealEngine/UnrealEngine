@@ -180,6 +180,7 @@ const FKey EKeys::Gamepad_RightThumbstick("Gamepad_RightThumbstick");
 const FKey EKeys::Gamepad_Special_Left("Gamepad_Special_Left");
 const FKey EKeys::Gamepad_Special_Left_X("Gamepad_Special_Left_X");
 const FKey EKeys::Gamepad_Special_Left_Y("Gamepad_Special_Left_Y");
+const FKey EKeys::Gamepad_Special_Left_Touched("Gamepad_Special_Left_Touched");
 const FKey EKeys::Gamepad_Special_Right("Gamepad_Special_Right");
 const FKey EKeys::Gamepad_FaceButton_Bottom("Gamepad_FaceButton_Bottom");
 const FKey EKeys::Gamepad_FaceButton_Right("Gamepad_FaceButton_Right");
@@ -761,6 +762,7 @@ void EKeys::Initialize()
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	AddKey(FKeyDetails(EKeys::Gamepad_Special_Left_X, LOCTEXT("Gamepad_Special_Left_X", "Touchpad Button X Axis"), FKeyDetails::GamepadKey | FKeyDetails::Axis1D, "PS4"));
 	AddKey(FKeyDetails(EKeys::Gamepad_Special_Left_Y, LOCTEXT("Gamepad_Special_Left_Y", "Touchpad Button Y Axis"), FKeyDetails::GamepadKey | FKeyDetails::Axis1D, "PS4"));
+	AddKey(FKeyDetails(EKeys::Gamepad_Special_Left_Touched, LOCTEXT("Gamepad_Special_Left_Touched", "Touchpad Touched"), FKeyDetails::GamepadKey, "PS4"));
 
 
 	// Steam Controller specific
@@ -1112,6 +1114,10 @@ FText EKeys::GetGamepadDisplayName(const FKey Key)
 		else if (Key == EKeys::Gamepad_Special_Left)
 		{
 			return LOCTEXT("PS4_Gamepad_Special_Left", "Gamepad Touchpad Button");
+		}
+		else if (Key == EKeys::Gamepad_Special_Left_Touched)
+		{
+			return LOCTEXT("PS4_Gamepad_Special_Left_Touched", "Gamepad Touchpad Touched");
 		}
 		else if (Key == EKeys::Gamepad_Special_Right)
 		{
