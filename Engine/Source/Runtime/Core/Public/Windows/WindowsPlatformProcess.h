@@ -3,11 +3,14 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Delegates/Delegate.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
 #include "Windows/WindowsSystemIncludes.h"
 
 class FEvent;
 class FRunnableThread;
+
+DECLARE_DELEGATE_OneParam(FLaunchURLOverride, const TCHAR*)
 
 /** Windows implementation of the process handle. */
 struct FProcHandle : public TProcHandle<Windows::HANDLE, nullptr>
@@ -157,8 +160,6 @@ public:
 	static CORE_API const TCHAR* GetModuleExtension();
 	static CORE_API const TCHAR* GetBinariesSubdirectory();
 	static CORE_API const FString GetModulesDirectory();
-	static CORE_API bool CanLaunchURL(const TCHAR* URL);
-	static CORE_API void LaunchURL( const TCHAR* URL, const TCHAR* Parms, FString* Error );
 	static CORE_API FProcHandle CreateProc( const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild = nullptr);
 	static CORE_API FProcHandle CreateProc( const TCHAR* URL, const TCHAR* Parms, bool bLaunchDetached, bool bLaunchHidden, bool bLaunchReallyHidden, uint32* OutProcessID, int32 PriorityModifier, const TCHAR* OptionalWorkingDirectory, void* PipeWriteChild, void* PipeReadChild, void* PipeStdErrChild);
 	static CORE_API bool SetProcPriority(FProcHandle & InProcHandle, int32 PriorityModifier);
@@ -219,6 +220,13 @@ public:
 	 */
 	static CORE_API bool ShouldExpectLowIntegrityLevel();
 
+	/*
+	* Allows us to add an alternative route for launching URLs
+	*/
+	static CORE_API FLaunchURLOverride LaunchURLOverrideDelegate;
+	static CORE_API bool CanLaunchURL(const TCHAR* URL);	
+	static CORE_API void LaunchURL(const TCHAR* URL, const TCHAR* Parms, FString* Error);
+
 protected:
 
 	/**
@@ -231,6 +239,8 @@ protected:
 	static CORE_API void ReadFromPipes(FString* OutStrings[], Windows::HANDLE InPipes[], int32 PipeCount);
 
 private:
+
+	static void LaunchURLInternal(const TCHAR* URL, const TCHAR* Parms, FString* Error);
 
 	/**
 	 * Since Windows can only have one directory at a time,

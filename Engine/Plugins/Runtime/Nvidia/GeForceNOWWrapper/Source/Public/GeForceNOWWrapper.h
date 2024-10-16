@@ -14,6 +14,8 @@ THIRD_PARTY_INCLUDES_START
 #include "GfnRuntimeSdk_CAPI.h"
 THIRD_PARTY_INCLUDES_END
 
+DECLARE_LOG_CATEGORY_EXTERN(LogGFNWrapper, Log, All);
+
 class GeForceNOWActionZoneProcessor;
 
 /**
@@ -27,9 +29,15 @@ public:
 	
 	/** Unload the GeforceNOW SDK dlls. */
 	static GfnRuntimeError Shutdown();
+
+	/*
+	* Use to request that the client application open a URL link in their local web browser
+	* Returns true if the client successfully opened the URL
+	* If the client fails to open the URL an error code is provided
+	*/
+	static bool OpenURLOnClient(const TCHAR* URL, int32& OutErrorCode);
 	
-	static GeForceNOWWrapper& Get();
-	
+	static GeForceNOWWrapper& Get();	
 
 	static const FString GetGfnOsTypeString(GfnOsType OsType);
 
@@ -109,8 +117,10 @@ public:
 private:
 
 	/** Singleton access only. */
-	GeForceNOWWrapper(){}
-	~GeForceNOWWrapper() {};
+	GeForceNOWWrapper() = default;
+	~GeForceNOWWrapper() = default;
+
+	void HandleLaunchURL(const TCHAR* URL);
 
 	/** Free memory allocated by gfnGetTitlesAvailable and the likes. */
 	GfnRuntimeError Free(const char** data) const;

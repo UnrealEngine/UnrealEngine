@@ -46,6 +46,7 @@
 PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 
 // static variables
+FLaunchURLOverride FWindowsPlatformProcess::LaunchURLOverrideDelegate;
 TArray<FString> FWindowsPlatformProcess::DllDirectoryStack;
 TArray<FString> FWindowsPlatformProcess::DllDirectories;
 TMap<FName, TArray<FString>> FWindowsPlatformProcess::SearchPathDllCache;
@@ -395,10 +396,22 @@ bool FWindowsPlatformProcess::CanLaunchURL(const TCHAR* URL)
 	return URL != nullptr;
 }
 
-void FWindowsPlatformProcess::LaunchURL( const TCHAR* URL, const TCHAR* Parms, FString* Error )
+void FWindowsPlatformProcess::LaunchURL(const TCHAR* URL, const TCHAR* Parms, FString* Error)
 {
 	check(URL);
 
+	if (LaunchURLOverrideDelegate.IsBound())
+	{
+		LaunchURLOverrideDelegate.Execute(URL);
+	}
+	else
+	{
+		LaunchURLInternal(URL, Parms, Error);
+	}
+}
+
+void FWindowsPlatformProcess::LaunchURLInternal(const TCHAR* URL, const TCHAR* Parms, FString* Error)
+{
 	if (FCoreDelegates::ShouldLaunchUrl.IsBound() && !FCoreDelegates::ShouldLaunchUrl.Execute(URL))
 	{
 		if (Error)
