@@ -145,7 +145,7 @@ struct FStaticMeshInstanceVisualizationDesc : public FTableRowBase
 
 	bool operator==(const FStaticMeshInstanceVisualizationDesc& Other) const
 	{
-		return Meshes == Other.Meshes;
+		return Meshes == Other.Meshes && bUseTransformOffset == Other.bUseTransformOffset && TransformOffset.Equals(Other.TransformOffset);
 	}
 
 	void Reset()
