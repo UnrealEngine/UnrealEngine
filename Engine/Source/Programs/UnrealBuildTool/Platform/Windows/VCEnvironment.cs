@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
@@ -165,12 +166,7 @@ namespace UnrealBuildTool
 			// Add the Windows SDK directory to the path too, for mt.exe.
 			if (WindowsSdkVersion >= new VersionNumber(10))
 			{
-				string BuildHostArch = Architecture.ToString();
-				if (Architecture == UnrealArch.Arm64 || Architecture == UnrealArch.Arm64ec)
-				{
-					Debug.Assert(BuildHostPlatform.Current.Platform == UnrealTargetPlatform.Win64);
-					BuildHostArch = "x64";
-				}
+				string BuildHostArch = RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";
 				DirectoryReference.AddDirectoryToPath(DirectoryReference.Combine(WindowsSdkDir, "bin", WindowsSdkVersion.ToString(), BuildHostArch));
 
 			}
@@ -250,13 +246,14 @@ namespace UnrealBuildTool
 		/// </summary>
 		protected virtual FileReference GetResourceCompilerToolPath(DirectoryReference WindowsSdkDir, VersionNumber WindowsSdkVersion, ILogger Logger)
 		{
-			FileReference ResourceCompilerPath = FileReference.Combine(WindowsSdkDir, "bin", WindowsSdkVersion.ToString(), "x64", "rc.exe");
+			string BuildHostArch = RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64";
+			FileReference ResourceCompilerPath = FileReference.Combine(WindowsSdkDir, "bin", WindowsSdkVersion.ToString(), BuildHostArch, "rc.exe");
 			if (FileReference.Exists(ResourceCompilerPath))
 			{
 				return ResourceCompilerPath;
 			}
 
-			ResourceCompilerPath = FileReference.Combine(WindowsSdkDir, "bin", "x64", "rc.exe");
+			ResourceCompilerPath = FileReference.Combine(WindowsSdkDir, "bin", BuildHostArch, "rc.exe");
 			if (FileReference.Exists(ResourceCompilerPath))
 			{
 				return ResourceCompilerPath;
