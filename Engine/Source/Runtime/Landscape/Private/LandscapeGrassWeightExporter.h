@@ -61,13 +61,18 @@ public:
 			int32 NumGrassMaps = RequestedGrassTypes.Num();
 			if (bInNeedsHeightmap || NumGrassMaps > 0)
 			{
+				// 2 channels for the heightmap, and one channel for each grass map, packed into 4 channel render targets
 				NumPasses += FMath::DivideAndRoundUp(2 /* heightmap */ + NumGrassMaps, 4);
 			}
+
+#if WITH_EDITORONLY_DATA
+			// since we don't read HeightMips unless we are in editor, there's no reason to add passes for it unless we are in editor
 			if (InHeightMips.Num() > 0)
 			{
 				FirstHeightMipsPassIndex = NumPasses;
 				NumPasses += InHeightMips.Num();
 			}
+#endif // WITH_EDITORONLY_DATA
 		}
 	};
 

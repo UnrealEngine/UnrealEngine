@@ -1401,6 +1401,8 @@ void FLandscapeGrassMapsBuilder::KickOffRenderAndReadback(FComponentState& State
 
 	ULandscapeComponent* Component = State.Component;
 
+#if WITH_EDITORONLY_DATA
+	// the height mips data is discarded unless we are in editor, don't bother to request it otherwise
 	const bool bBakeMaterialPositionOffsetIntoCollision = (Component->GetLandscapeProxy() && Component->GetLandscapeProxy()->bBakeMaterialPositionOffsetIntoCollision);
 	if (bBakeMaterialPositionOffsetIntoCollision)
 	{
@@ -1413,6 +1415,7 @@ void FLandscapeGrassMapsBuilder::KickOffRenderAndReadback(FComponentState& State
 			HeightMips.Add(Component->SimpleCollisionMipLevel);
 		}
 	}
+#endif // WITH_EDITORONLY_DATA
 
 	check(State.ActiveRender == nullptr);
 	constexpr bool bInNeedsGrassmap = true;
