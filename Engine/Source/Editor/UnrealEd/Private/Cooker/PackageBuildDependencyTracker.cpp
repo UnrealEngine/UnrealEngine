@@ -122,9 +122,9 @@ void FPackageBuildDependencyTracker::StaticOnObjectHandleRead(const TArrayView<c
 	FName Referencer = AccumulatedScopeData->PackageName;
 	FName CookResultProjection = AccumulatedScopeData->CookResultProjection;
 	if (AccumulatedScopeData->BuildOpName.IsNone()
-		| CookResultProjection == UE::Cook::ResultProjection::None
-		| Referencer.IsNone()
-		| Referencer == NAME_EngineTransient)
+		| CookResultProjection == UE::Cook::ResultProjection::None // -V792
+		| Referencer.IsNone() // -V792
+		| Referencer == NAME_EngineTransient) // -V792
 	{
 		return;
 	}
