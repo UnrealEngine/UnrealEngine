@@ -66,7 +66,7 @@ namespace CSVTools
 			"       -showAllEventNames <1|0> - don't filter out event names if they're too dense\n" +
 			"       -hideStatPrefix <list>\n" +
 			"       -hierarchySeparator <character>\n" +
-			"       -highlightEventRegions <startEventName,endEventName>\n" +
+			"       -highlightEventRegions <startEventName0;endEventName0;...>\n" +
 			"       -ignoreStats <list> (can include wildcards. Separate states with stat1;stat2;etc)\n" +
 			"       -interactive\n" +
 			"       -legend <list> \n" +
@@ -343,7 +343,7 @@ namespace CSVTools
 			{
 				graphParams.showEventNameTextMode = ShowEventTextMode.ShowAll;
 			}
-			graphParams.highlightEventRegions = GetListArg("highlightEventRegions", ',');
+			graphParams.highlightEventRegions = GetListArg("highlightEventRegions");
 
 			// Start/end event
 			graphParams.startEvent = GetArg("startEvent", null);

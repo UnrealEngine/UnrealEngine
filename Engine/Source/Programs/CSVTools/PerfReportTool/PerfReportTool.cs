@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.241.0";
+        private static string VersionString = "4.241.1";
 
         public static string Get() { return VersionString; }
     };
@@ -1892,11 +1892,11 @@ namespace PerfReportTool
 					{
 						if (i > 0)
 						{
-							highlightEventRegions += ",";
+							highlightEventRegions += ";";
 						}
 						string endEvent = (eventsToStrip[i].endName == null) ? "{null}" : eventsToStrip[i].endName;
 						string beginEvent = (eventsToStrip[i].beginName == null) ? "{null}" : eventsToStrip[i].beginName;
-						highlightEventRegions += beginEvent + "," + endEvent;
+						highlightEventRegions += beginEvent + ";" + endEvent;
 					}
 					highlightEventRegions += "\"";
 				}
