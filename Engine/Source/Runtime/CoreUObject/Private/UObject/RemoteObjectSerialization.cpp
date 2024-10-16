@@ -147,7 +147,11 @@ class FArchiveRemoteObjectWriter : public FMemoryWriter
 		using namespace UE::CoreUObject::Private;
 
 		ERemoteReferenceType Type = ERemoteReferenceType::None;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
 		FRemoteObjectId Id = ObjPtr.GetRemoteId();
+#else
+		FRemoteObjectId Id;
+#endif
 		UObject* Obj = nullptr;
 
 		if (ObjPtr)
