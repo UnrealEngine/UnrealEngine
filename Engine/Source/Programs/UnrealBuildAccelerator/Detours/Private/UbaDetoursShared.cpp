@@ -54,12 +54,12 @@ namespace uba
 #if UBA_DEBUG_LOG_ENABLED
 	FileHandle g_debugFile = InvalidFileHandle;
 	void WriteDebug(const char* str, u32 strLen);
-	thread_local u64 t_logScopeCount;
 	constexpr const char g_emptyString[] = "                                                     ";
 	constexpr const char* g_emptyStringEnd = ((const char*)g_emptyString) + sizeof_array(g_emptyString) - 1;
 	thread_local StringBuffer<LogBufSize> t_a;
 	thread_local char t_b[LogBufSize];
 	thread_local u32 t_b_size;
+	thread_local u32 t_logScopeCount;
 
 	void GetPrefixExtra(StringBufferBase& out)
 	{

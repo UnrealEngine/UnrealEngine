@@ -1302,7 +1302,9 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 	{
 		TimerScope ts(g_kernelStats.closeHandle);
 		auto res = True_NtClose(handle);
+#if !defined(_M_ARM64) // For some reason this log line crashes on arm64 with access violation on internal tls variable
 		DEBUG_LOG_TRUE(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res));
+#endif
 		return res;
 	}
 
