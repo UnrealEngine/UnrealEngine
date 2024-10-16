@@ -737,9 +737,8 @@ class FPeerGroup
 public:
 						FPeerGroup() = default;
 						~FPeerGroup();
-	bool				operator == (FSocket* Rhs) const { return (const FSocket*)Peer == Rhs; }
 	void				Unwait()			{ check(bWaiting); bWaiting = false; }
-	FSocket::FWaiter	GetWaiter() const;
+	FWaiter				GetWaiter() const;
 	bool				Tick(FTickState& State);
 	void				TickSend(FTickState& State, FHost& Host);
 	void				Fail(FTickState& State, const char* Reason);
@@ -767,18 +766,18 @@ FPeerGroup::~FPeerGroup()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FSocket::FWaiter FPeerGroup::GetWaiter() const
+FWaiter FPeerGroup::GetWaiter() const
 {
 	if (!bWaiting)
 	{
-		return FSocket::FWaiter();
+		return FWaiter();
 	}
 
-	const auto& S = (const FSocket&)Peer;
+	FWaitable Waitable = Peer.GetWaitable();
 
-	using EWhat = FSocket::FWaiter::EWhat;
-	EWhat What = (Recv != nullptr) ? EWhat::Recv : EWhat::Send;
-	return FSocket::FWaiter(S, What);
+	FWaiter Waiter(MoveTemp(Waitable));
+	Waiter.WaitFor((Recv != nullptr) ? FWaiter::EWhat::Recv : FWaiter::EWhat::Send);
+	return Waiter;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1073,14 +1072,17 @@ FHostGroup::FHostGroup(FHost& InHost)
 int32 FHostGroup::Wait(const FTickState& State)
 {
 	// Collect groups that are waiting on something
-	TArray<FSocket::FWaiter, TFixedAllocator<64>> Waiters;
-	for (FPeerGroup& Group : PeerGroups)
+	TArray<FWaiter, TFixedAllocator<64>> Waiters;
+	for (uint32 i = 0, n = PeerGroups.Num(); i < n; ++i)
 	{
-		FSocket::FWaiter Waiter = Group.GetWaiter();
-		if (Waiter.IsValid())
+		FWaiter Waiter = PeerGroups[i].GetWaiter();
+		if (!Waiter.IsValid())
 		{
-			Waiters.Add(Waiter);
+			continue;
 		}
+
+		Waiter.SetIndex(i);
+		Waiters.Add(MoveTemp(Waiter));
 	}
 
 	if (Waiters.IsEmpty())
@@ -1100,7 +1102,7 @@ int32 FHostGroup::Wait(const FTickState& State)
 	}
 
 	// Actually do the wait
-	int32 Result = FSocket::Wait(Waiters, PollTimeoutMs);
+	int32 Result = FWaiter::Wait(Waiters, PollTimeoutMs);
 	if (Result <= 0)
 	{
 		// If the user opts to not block then we don't accumulate wait time and
@@ -1121,16 +1123,14 @@ int32 FHostGroup::Wait(const FTickState& State)
 	int32 Count = 0;
 	for (int32 i = 0, n = Waiters.Num(); i < n; ++i)
 	{
-		if (Waiters[i].Ready == 0)
+		if (!Waiters[i].IsReady())
 		{
 			continue;
 		}
 
-		auto* Candidate = (FSocket*)(Waiters[i].Candidate);
-		auto Pred = [Candidate] (auto& Lhs) { return Lhs == Candidate; };
-		FPeerGroup* Group = PeerGroups.FindByPredicate(Pred);
-		check(Group != nullptr);
-		Group->Unwait();
+		uint32 Index = Waiters[i].GetIndex();
+		check(Index < uint32(PeerGroups.Num()));
+		PeerGroups[Index].Unwait();
 
 		Waiters.RemoveAtSwap(i, EAllowShrinking::No);
 		--n, --i, ++Count;

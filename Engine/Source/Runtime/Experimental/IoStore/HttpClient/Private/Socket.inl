@@ -76,27 +76,192 @@ static_assert(sizeof(sockaddr_in::sin_addr) == sizeof(uint32));
 	static_assert(EWOULDBLOCK == EAGAIN);
 #endif
 
+
+
+////////////////////////////////////////////////////////////////////////////////
+class FWaitable
+{
+public:
+				FWaitable() = default;
+				FWaitable(FWaitable&&) = default;
+				FWaitable& operator = (FWaitable&&) = default;
+
+private:
+	friend		class FSocket;
+	friend		class FWaiter;
+				FWaitable(SocketType InSocket);
+	SocketType	Socket = InvalidSocket;
+
+private:
+				FWaitable(const FWaitable&) = delete;
+				FWaitable& operator = (const FWaitable&) = delete;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FWaitable::FWaitable(SocketType InSocket)
+: Socket(InSocket)
+{
+}
+
+
+
+////////////////////////////////////////////////////////////////////////////////
+class FWaiter
+{
+public:
+	enum class EWhat : uint8
+	{
+		None = 0b00,
+		Send = 0b01,
+		Recv = 0b10,
+		Both = Send|Recv
+	};
+
+	static int32	Wait(TArrayView<FWaiter> Waiters, int32 TimeoutMs);
+
+					FWaiter() = default;
+					FWaiter(FWaitable&& Waitable);
+					FWaiter(FWaiter&&) = default;
+	FWaiter&		operator = (FWaiter&&) = default;
+	bool			IsValid() const				{ return Socket != 0; }
+	bool			IsReady() const				{ return Ready != 0; }
+	void			WaitFor(EWhat What)			{ WaitOn = What; }
+	void			SetIndex(uint32 InIndex)	{ Index = uint16(InIndex); }
+	uint32			GetIndex() const			{ return Index; }
+
+private:
+	SocketType		Socket = 0;
+	uint16			Index = 0;
+	EWhat			WaitOn = EWhat::None;
+	uint8			Ready = 0;
+
+private:
+					FWaiter(const FWaiter&) = delete;
+	FWaiter&		operator = (const FWaiter&) = delete;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+FWaiter::FWaiter(FWaitable&& Waitable)
+: Socket(Waitable.Socket)
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////
+int32 FWaiter::Wait(TArrayView<FWaiter> Waiters, int32 TimeoutMs)
+{
+#if !defined(IAS_HTTP_USE_POLL)
+	struct FSelect
+	{
+		SocketType	fd;
+		int32		events;
+		int32		revents;
+	};
+	static const int32 POLLIN  = 1 << 0;
+	static const int32 POLLOUT = 1 << 1;
+	static const int32 POLLERR = 1 << 2;
+	static const int32 POLLHUP = POLLERR;
+	static const int32 POLLNVAL= POLLERR;
+#else
+	using FSelect = pollfd;
+#endif
+
+	// The following looks odd because POLLFD varies subtly from one platform
+	// to the next. To cleanly set members to zero and to not get narrowing
+	// warnings from the compiler, we list-init and don't assume POD types.
+	using PollEventType = decltype(FSelect::events);
+	PollEventType Events[] = { POLLERR, POLLOUT, POLLIN, POLLOUT|POLLOUT };
+	TArray<FSelect, TFixedAllocator<64>> Selects;
+	for (FWaiter& Waiter : Waiters)
+	{
+		Selects.Emplace_GetRef() = {
+			Waiter.Socket,
+			Events[uint32(Waiter.WaitOn)],
+			/* 0 */
+		};
+	}
+
+	// Poll the sockets
+#if defined(IAS_HTTP_USE_POLL)
+	int32 Result = poll(Selects.GetData(), Selects.Num(), TimeoutMs);
+	if (Result <= 0)
+	{
+		return Result;
+	}
+#else
+	timeval TimeVal = {};
+	timeval* TimeValPtr = (TimeoutMs >= 0 ) ? &TimeVal : nullptr;
+	if (TimeoutMs > 0)
+	{
+		TimeVal = { TimeoutMs >> 10, TimeoutMs & ((1 << 10) - 1) };
+	}
+
+	fd_set FdSetRead;	FD_ZERO(&FdSetRead);
+	fd_set FdSetWrite;	FD_ZERO(&FdSetWrite);
+	fd_set FdSetExcept; FD_ZERO(&FdSetExcept);
+
+	SocketType MaxFd = 0;
+	for (FSelect& Select : Selects)
+	{
+		fd_set* RwSet = (Select.events & POLLIN) ? &FdSetRead : &FdSetWrite;
+		FD_SET(Select.fd, RwSet);
+		FD_SET(Select.fd, &FdSetExcept);
+		MaxFd = FMath::Max(Select.fd, MaxFd);
+	}
+
+	int32 Result = select(int32(MaxFd + 1), &FdSetRead, &FdSetWrite, &FdSetExcept, TimeValPtr);
+	if (Result <= 0)
+	{
+		return Result;
+	}
+
+	for (FSelect& Select : Selects)
+	{
+		if (FD_ISSET(Select.fd, &FdSetExcept))
+		{
+			Select.revents = POLLERR;
+			continue;
+		}
+
+		fd_set* RwSet = (Select.events & POLLIN) ? &FdSetRead : &FdSetWrite;
+		if (FD_ISSET(Select.fd, RwSet))
+		{
+			Select.revents = Select.events;
+		}
+	}
+#endif // IAS_HTTP_USE_POLL
+
+	// Transfer poll results to the input sockets. We don't transfer across error
+	// states. Subsequent sockets ops can take care of that instead.
+	static const auto TestBits = POLLIN|POLLOUT|POLLERR|POLLHUP|POLLNVAL;
+	for (uint32 i = 0, n = Waiters.Num(); i < n; ++i)
+	{
+		auto RetEvents = Selects[i].revents;
+		if (!(RetEvents & TestBits))
+		{
+			continue;
+		}
+
+		uint8 Value = 0;
+		if (!!(RetEvents & POLLOUT)) Value |= uint8(EWhat::Send);
+		if (!!(RetEvents & POLLIN))	 Value |= uint8(EWhat::Recv);
+		Waiters[i].Ready = Value ? Value : uint8(EWhat::Both);
+	}
+
+	return Result;
+}
+
+
+
 ////////////////////////////////////////////////////////////////////////////////
 class FSocket
 {
 public:
-	struct FWaiter
-	{
-		enum class EWhat { Send = 0b01, Recv = 0b10, Both = Send|Recv };
-				FWaiter() { std::memset(this, 0, sizeof(*this)); }
-				FWaiter(const FSocket& Socket, EWhat InWaitOn);
-		bool	IsValid() const { UPTRINT x{0}; return std::memcmp(this, &x, sizeof(*this)) != 0; }
-		bool	operator == (FSocket& Rhs) const { return UPTRINT(&Rhs) == Candidate; }
-		UPTRINT	Candidate : 60;
-		UPTRINT	WaitOn : 2;
-		UPTRINT	Ready : 2;
-	};
-
 				FSocket() = default;
 				~FSocket()					{ Destroy(); }
 				FSocket(FSocket&& Rhs)		{ Move(MoveTemp(Rhs)); }
 	FSocket&	operator = (FSocket&& Rhs)	{ Move(MoveTemp(Rhs)); return *this; }
 	bool		IsValid() const				{ return Socket != InvalidSocket; }
+	FWaitable	GetWaitable() const			{ return { Socket }; }
 	bool		Create();
 	void		Destroy();
 	FOutcome	Connect(uint32 Ip, uint32 Port);
@@ -106,7 +271,6 @@ public:
 	bool		SetBlocking(bool bBlocking);
 	bool		SetSendBufSize(int32 Size);
 	bool		SetRecvBufSize(int32 Size);
-	static int	Wait(TArrayView<FWaiter> Waiters, int32 TimeoutMs);
 
 private:
 	void		Move(FSocket&& Rhs);
@@ -115,15 +279,6 @@ private:
 				FSocket(const FSocket&) = delete;
 	FSocket&	operator = (const FSocket&) = delete;
 };
-
-////////////////////////////////////////////////////////////////////////////////
-FSocket::FWaiter::FWaiter(const FSocket& Socket, EWhat InWaitOn)
-: Candidate(UPTRINT(&Socket))
-, WaitOn(UPTRINT(InWaitOn))
-, Ready(0)
-{
-	static_assert(sizeof(*this) == sizeof(void*));
-}
 
 ////////////////////////////////////////////////////////////////////////////////
 void FSocket::Move(FSocket&& Rhs)
@@ -275,110 +430,6 @@ bool FSocket::SetSendBufSize(int32 Size)
 bool FSocket::SetRecvBufSize(int32 Size)
 {
 	return 0 == setsockopt(Socket, SOL_SOCKET, SO_RCVBUF, &(char&)Size, sizeof(Size));
-}
-
-////////////////////////////////////////////////////////////////////////////////
-int32 FSocket::Wait(TArrayView<FWaiter> Waiters, int32 TimeoutMs)
-{
-#if !defined(IAS_HTTP_USE_POLL)
-	struct FSelect
-	{
-		SocketType	fd;
-		int32		events;
-		int32		revents;
-	};
-	static const int32 POLLIN  = 1 << 0;
-	static const int32 POLLOUT = 1 << 1;
-	static const int32 POLLERR = 1 << 2;
-	static const int32 POLLHUP = POLLERR;
-	static const int32 POLLNVAL= POLLERR;
-#else
-	using FSelect = pollfd;
-#endif
-
-	// The following looks odd because POLLFD varies subtly from one platform
-	// to the next. To cleanly set members to zero and to not get narrowing
-	// warnings from the compiler, we list-init and don't assume POD types.
-	using PollEventType = decltype(FSelect::events);
-	PollEventType Events[] = { POLLERR, POLLOUT, POLLIN, POLLOUT|POLLOUT };
-	TArray<FSelect, TFixedAllocator<64>> Selects;
-	for (FWaiter& Waiter : Waiters)
-	{
-		Selects.Emplace_GetRef() = {
-			((FSocket*)Waiter.Candidate)->Socket,
-			Events[Waiter.WaitOn],
-			/* 0 */
-		};
-	}
-
-	// Poll the sockets
-#if defined(IAS_HTTP_USE_POLL)
-	int32 Result = poll(Selects.GetData(), Selects.Num(), TimeoutMs);
-	if (Result <= 0)
-	{
-		return Result;
-	}
-#else
-	timeval TimeVal = {};
-	timeval* TimeValPtr = (TimeoutMs >= 0 ) ? &TimeVal : nullptr;
-	if (TimeoutMs > 0)
-	{
-		TimeVal = { TimeoutMs >> 10, TimeoutMs & ((1 << 10) - 1) };
-	}
-
-	fd_set FdSetRead;	FD_ZERO(&FdSetRead);
-	fd_set FdSetWrite;	FD_ZERO(&FdSetWrite);
-	fd_set FdSetExcept; FD_ZERO(&FdSetExcept);
-
-	SocketType MaxFd = 0;
-	for (FSelect& Select : Selects)
-	{
-		fd_set* RwSet = (Select.events & POLLIN) ? &FdSetRead : &FdSetWrite;
-		FD_SET(Select.fd, RwSet);
-		FD_SET(Select.fd, &FdSetExcept);
-		MaxFd = FMath::Max(Select.fd, MaxFd);
-	}
-
-	int32 Result = select(int32(MaxFd + 1), &FdSetRead, &FdSetWrite, &FdSetExcept, TimeValPtr);
-	if (Result <= 0)
-	{
-		return Result;
-	}
-
-	for (FSelect& Select : Selects)
-	{
-		if (FD_ISSET(Select.fd, &FdSetExcept))
-		{
-			Select.revents = POLLERR;
-			continue;
-		}
-
-		fd_set* RwSet = (Select.events & POLLIN) ? &FdSetRead : &FdSetWrite;
-		if (FD_ISSET(Select.fd, RwSet))
-		{
-			Select.revents = Select.events;
-		}
-	}
-#endif // IAS_HTTP_USE_POLL
-
-	// Transfer poll results to the input sockets. We don't transfer across error
-	// states. Subsequent sockets ops can take care of that instead.
-	static const auto TestBits = POLLIN|POLLOUT|POLLERR|POLLHUP|POLLNVAL;
-	for (uint32 i = 0, n = Waiters.Num(); i < n; ++i)
-	{
-		auto RetEvents = Selects[i].revents;
-		if (!(RetEvents & TestBits))
-		{
-			continue;
-		}
-
-		uint32 Value = 0;
-		if (!!(RetEvents & POLLOUT)) Value |= uint32(FSocket::FWaiter::EWhat::Send);
-		if (!!(RetEvents & POLLIN))	 Value |= uint32(FSocket::FWaiter::EWhat::Recv);
-		Waiters[i].Ready = Value ? Value : uint32(FSocket::FWaiter::EWhat::Both);
-	}
-
-	return Result;
 }
 
 

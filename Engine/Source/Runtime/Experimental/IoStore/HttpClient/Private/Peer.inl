@@ -159,19 +159,13 @@ class FPeer
 public:
 				FPeer() = default;
 				FPeer(FSocket InSocket);
+	FWaitable	GetWaitable() const					{ return Socket.GetWaitable(); }
 	FOutcome	Send(const char* Data, int32 Size)	{ return Socket.Send(Data, Size); }
 	FOutcome	Recv(char* Out, int32 MaxSize)		{ return Socket.Recv(Out, MaxSize); }
 	bool		IsValid() const						{ return Socket.IsValid(); }
 
 private:
 	FSocket		Socket;
-
-
-
-	// TODO: !!!!!! remove this !!!!!
-public:
-	explicit operator const FSocket& () const { return Socket; }
-	explicit operator const FSocket* () const { return &Socket; }
 };
 
 ////////////////////////////////////////////////////////////////////////////////
