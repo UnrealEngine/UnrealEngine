@@ -10,7 +10,8 @@
 
 namespace PlainProps
 {
-template<> inline void AppendString(FString& Out, const FName& Name) { Name.AppendString(Out); }
+template<>
+PLAINPROPS_API void AppendString(FString& Out, const FName& Name);
 }
 
 namespace PlainProps::UE

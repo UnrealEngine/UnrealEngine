@@ -146,19 +146,21 @@ struct TArrayBinding : public IItemRangeBinding
 
 //////////////////////////////////////////////////////////////////////////
 
-struct FStringBinding : public ILeafRangeBinding
+template<class StringType>
+struct TStringBinding : ILeafRangeBinding
 {
 	using SizeType = int32;
 	using ItemType = char8_t;
+	using CharType = typename StringType::ElementType;
 
 	virtual void SaveLeaves(const void* Range, FLeafRangeAllocator& Out) const override
 	{
-		const TArray<TCHAR>& Src = static_cast<const FString*>(Range)->GetCharArray();
+		const TArray<CharType>& Src = static_cast<const StringType*>(Range)->GetCharArray();
 		int32 SrcLen = Src.Num() - 1;
 		if (SrcLen <= 0)
 		{
 		}
-		else if constexpr (sizeof(TCHAR) == sizeof(char8_t))
+		else if constexpr (sizeof(CharType) == sizeof(char8_t))
 		{
 			char8_t* Utf8 = Out.AllocateRange<char8_t>(SrcLen);
 			FMemory::Memcpy(Utf8, Src.GetData(), SrcLen);
@@ -174,7 +176,7 @@ struct FStringBinding : public ILeafRangeBinding
 
 	virtual void LoadLeaves(void* Range, FLeafRangeLoadView Items) const override
 	{
-		TArray<TCHAR>& Dst = static_cast<FString*>(Range)->GetCharArray();
+		TArray<CharType>& Dst = static_cast<StringType*>(Range)->GetCharArray();
 		TRangeView<char8_t> Utf8 = Items.As<char8_t>();
 		const UTF8CHAR* Src = reinterpret_cast<const UTF8CHAR*>(Utf8.begin());
 		int32 SrcLen = static_cast<int32>(Utf8.Num());
@@ -182,17 +184,17 @@ struct FStringBinding : public ILeafRangeBinding
 		{
 			Dst.Reset();
 		}
-		else if constexpr (sizeof(TCHAR) == sizeof(char8_t))
+		else if constexpr (sizeof(CharType) == sizeof(char8_t))
 		{
 			Dst.SetNum(SrcLen + 1);
 			FMemory::Memcpy(Dst.GetData(), Src, SrcLen);
-			Dst[SrcLen] = '\0';	
+			Dst[SrcLen] = CharType('\0');	
 		}
 		else
 		{
-			int32 DstLen = FPlatformString::ConvertedLength<TCHAR>(Src, SrcLen);
+			int32 DstLen = FPlatformString::ConvertedLength<CharType>(Src, SrcLen);
 			Dst.SetNum(DstLen + 1);
-			TCHAR* DstEnd = FPlatformString::Convert(Dst.GetData(), DstLen, Src, SrcLen);
+			CharType* DstEnd = FPlatformString::Convert(Dst.GetData(), DstLen, Src, SrcLen);
 			check(DstEnd - Dst.GetData() == DstLen);
 			*DstEnd = '\0';
 		}
@@ -200,9 +202,9 @@ struct FStringBinding : public ILeafRangeBinding
 
 	virtual bool DiffLeaves(const void* RangeA, const void* RangeB) const override
 	{
-		const FString& A = *static_cast<const FString*>(RangeA);
-		const FString& B = *static_cast<const FString*>(RangeB);
-		// Case-sensitive comparison
+		const StringType& A = *static_cast<const StringType*>(RangeA);
+		const StringType& B = *static_cast<const StringType*>(RangeB);
+		// Case-sensitive unnormalized comparison
 		return Diff(A.Len(), B.Len(), A.GetCharArray().GetData(), B.GetCharArray().GetData(), sizeof(TCHAR));
 	}
 };
@@ -957,7 +959,19 @@ struct TRangeBind<TArray<T, Allocator>>
 template<>
 struct TRangeBind<FString>
 {
-	using Type = UE::FStringBinding;
+	using Type = UE::TStringBinding<FString>;
+};
+
+template<>
+struct TRangeBind<FAnsiString>
+{
+	using Type = UE::TStringBinding<FAnsiString>;
+};
+
+template<>
+struct TRangeBind<FUtf8String>
+{
+	using Type = UE::TStringBinding<FUtf8String>;
 };
 
 template<typename T>

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlainPropsUObjectRuntime.h"
+#include "PlainPropsUeCoreBindings.h"
 #include "Algo/Compare.h"
 #include "Containers/PagedArray.h"
 #include "Hash/xxhash.h"
@@ -244,6 +245,8 @@ inline void DestroyValues(FProperty* Property, uint8* Items, int32 Num, SIZE_T S
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+static constexpr ERangeSizeType DefaultSizeType = RangeSizeOf(FDefaultAllocator::SizeType{});
+
 // Helps cache array property range bindings
 struct FArrayPropertyInfo
 {
@@ -393,7 +396,7 @@ struct TLeafArrayBinding : ILeafRangeBinding
 // Reusable cache of FArrayProperty range bindings
 class FArrayPropertyBindings
 {
-	static constexpr ERangeSizeType SizeType = RangeSizeOf(FDefaultAllocator::SizeType{});
+	static constexpr ERangeSizeType SizeType = DefaultSizeType;
 	
 	const TLeafArrayBinding<ELeafType::Bool, ELeafWidth::B8>	Bool;
 	const TLeafArrayBinding<ELeafType::Float, ELeafWidth::B32>	Float;
@@ -600,12 +603,10 @@ struct FSetBinding : IItemRangeBinding
 	}
 };
 
-static constexpr ERangeSizeType DefaultSetSizeType = RangeSizeOf(FDefaultAllocator::SizeType{});
-
 static FRangeBinding AllocateSetBinding(FSetProperty* Property)
 {
 	// Todo: Ownership / memory leak
-	return FRangeBinding(*new FSetBinding(Property), DefaultSetSizeType);
+	return FRangeBinding(*new FSetBinding(Property), DefaultSizeType);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -764,9 +765,8 @@ static FRangeBinding AllocateMapBinding(FMapProperty* Property)
 	bool bFreezable = EnumHasAnyFlags(Property->MapFlags, EMapPropertyFlags::UsesMemoryImageAllocator);
 	// Todo: Ownership / memory leak
 	IItemRangeBinding* Leak = bFreezable ? AllocateBinding<FFreezableScriptMap>(Property) : AllocateBinding<FScriptMap>(Property);
-	return FRangeBinding(*Leak, DefaultSetSizeType);
+	return FRangeBinding(*Leak, DefaultSizeType);
 }
-
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -832,6 +832,32 @@ public:
 
 static FPairBindings GPairs;
 
+//////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FStringBindings
+{
+	TStringBinding<FString>		TChrInstance;
+	TStringBinding<FAnsiString>	AnsiInstance;
+	TStringBinding<FUtf8String>	Utf8Instance;
+	FRangeBinding				TChr{TChrInstance, DefaultSizeType};
+	FRangeBinding				Ansi{AnsiInstance, DefaultSizeType};
+	FRangeBinding				Utf8{Utf8Instance, DefaultSizeType};
+
+	FMemberBinding				Bind(FProperty* Property, uint64 CastFlags) const
+	{
+		check(FMath::CountBits(CastFlags & StringMask) == 1);
+		bool bTChr = HasAny<CASTCLASS_FStrProperty>(CastFlags);
+		bool bAnsi = HasAny<CASTCLASS_FAnsiStrProperty>(CastFlags);
+		const FRangeBinding& Binding = bTChr ? TChr : (bAnsi ? Ansi : Utf8);
+
+		FMemberBinding Out(Property->GetOffset_ForInternal());
+		Out.InnermostType = FMemberBindType(ReflectLeaf<char8_t>);
+		Out.RangeBindings = MakeArrayView(&Binding, 1);
+		return Out;
+	}
+};
+static const FStringBindings GStrings;
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FStaticArrayBinding : IItemRangeBinding
@@ -876,13 +902,14 @@ private:
 			return MakeArrayView(&Ranges.Add_GetRef(Head), 1);
 		}
 		
-		// Ensure contiguous range by skipping last items in page
+		// Ensure contiguous out range by padding up with dummy tail slice
 		static constexpr uint32 PageMax = decltype(Ranges)::MaxPerPage();
 		const int32 OutNum = 1 + Tail.Num();
 		check(OutNum <= PageMax);
-		if (Ranges.NumPages() != (Ranges.Num() + Tail.Num()) % PageMax)
+		const int32 NewPages = Align(Ranges.Num() + OutNum, PageMax) / PageMax;
+		if (NewPages > Ranges.NumPages() && !Ranges.IsEmpty())
 		{
-			int32 NumPad = Ranges.MaxPerPage() - Ranges.Num() % PageMax;
+			int32 NumPad = PageMax - Ranges.Num() % PageMax;
 			Ranges.Append(Tail.Slice(0, NumPad));
 			check(Ranges.Num() % PageMax == 0);
 		}
@@ -1012,8 +1039,6 @@ private:
 	}
 	inline FMemberBinding BindOptional(FOptionalProperty* Property) { return Todo(Property); }
 
-	template<typename StrProperty>
-	inline FMemberBinding BindStr(StrProperty* Property) { return Todo(Property); }
 
 	#if WITH_VERSE_VM
 	inline FMemberBinding BindVValue(FVValueProperty* Property) { return Todo(Property); }
@@ -1063,14 +1088,7 @@ private:
 		}
 		else if (HasAny<StringMask>(Flags))
 		{
-			if (HasAny<CASTCLASS_FStrProperty>(Flags))
-			{
-				return BindStr(static_cast<FStrProperty*>(Property));
-			}
-		
-			return HasAny<CASTCLASS_FAnsiStrProperty>(Flags)
-				? BindStr(static_cast<FAnsiStrProperty*>(Property))
-				: BindStr(static_cast<FUtf8StrProperty*>(Property));
+			return GStrings.Bind(Property, Flags);
 		}
 	#if WITH_VERSE_VM
 		else if (HasAny<CASTCLASS_FVValueProperty | CASTCLASS_FVRestValueProperty>(Flags))
