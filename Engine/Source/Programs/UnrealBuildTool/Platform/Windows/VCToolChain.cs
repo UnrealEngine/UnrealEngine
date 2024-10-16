@@ -477,13 +477,24 @@ namespace UnrealBuildTool
 			if (Target.WindowsPlatform.Compiler.IsClang() && Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
 			{
 				// Tell the Clang compiler to generate 64-bit code
-				Arguments.Add("--target=x86_64-pc-windows-msvc");
+				if (CompileEnvironment.Architecture.bIsX64)
+				{
+					Arguments.Add("--target=x86_64-pc-windows-msvc");
 
-				// UE5 minspec is 4.2
-				Arguments.Add("-msse4.2");
+					// UE5 minspec is 4.2
+					Arguments.Add("-msse4.2");
 
-				// Use tpause on supported processors.
-				Arguments.Add("-mwaitpkg");
+					// Use tpause on supported processors.
+					Arguments.Add("-mwaitpkg");
+				}
+				else if (CompileEnvironment.Architecture == UnrealArch.Arm64)
+				{
+					Arguments.Add("--target=arm64-pc-windows-msvc");
+				}
+				else if (CompileEnvironment.Architecture == UnrealArch.Arm64ec)
+				{
+					Arguments.Add("--target=arm64ec-pc-windows-msvc");
+				}
 			}
 
 			// Compile into an .obj file, and skip linking.
