@@ -110,6 +110,8 @@ private:
 
 class FCpuTimingTrack : public FThreadTimingTrack
 {
+	INSIGHTS_DECLARE_RTTI(FCpuTimingTrack, FThreadTimingTrack)
+
 public:
 	explicit FCpuTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, const TCHAR* InGroupName, uint32 InTimelineIndex, uint32 InThreadId)
 		: FThreadTimingTrack(InSharedState, InName, InGroupName, InTimelineIndex, InThreadId)
@@ -121,6 +123,8 @@ public:
 
 class FGpuTimingTrack : public FThreadTimingTrack
 {
+	INSIGHTS_DECLARE_RTTI(FGpuTimingTrack, FThreadTimingTrack)
+
 public:
 	static constexpr uint32 Gpu1ThreadId = uint32('GPU1');
 	static constexpr uint32 Gpu2ThreadId = uint32('GPU2');
@@ -130,6 +134,42 @@ public:
 		: FThreadTimingTrack(InSharedState, InName, InGroupName, InTimelineIndex, InThreadId)
 	{
 	}
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FGpuQueueTimingTrack : public FThreadTimingTrack
+{
+	INSIGHTS_DECLARE_RTTI(FGpuQueueTimingTrack, FThreadTimingTrack)
+
+public:
+	explicit FGpuQueueTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InTimelineIndex, uint32 InQueueId)
+		: FThreadTimingTrack(InSharedState, InName, nullptr, InTimelineIndex, InQueueId)
+	{
+	}
+
+	uint32 GetQueueId() const { return GetThreadId(); }
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FGpuQueueWorkTimingTrack : public FThreadTimingTrack
+{
+	INSIGHTS_DECLARE_RTTI(FGpuQueueWorkTimingTrack, FThreadTimingTrack)
+
+public:
+	explicit FGpuQueueWorkTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InTimelineIndex, uint32 InQueueId)
+		: FThreadTimingTrack(InSharedState, InName, nullptr, InTimelineIndex, InQueueId)
+	{
+	}
+
+	uint32 GetQueueId() const { return GetThreadId(); }
+
+	virtual void Draw(const ITimingTrackDrawContext& Context) const override;
+	virtual void PostDraw(const ITimingTrackDrawContext& Context) const override;
+
+private:
+	void DrawLineEvents(const ITimingTrackDrawContext& Context, const float OffsetY) const;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

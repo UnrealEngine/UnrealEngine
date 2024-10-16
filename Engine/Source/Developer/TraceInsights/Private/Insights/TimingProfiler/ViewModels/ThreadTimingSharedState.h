@@ -22,6 +22,8 @@ namespace UE::Insights::TimingProfiler
 
 class FCpuTimingTrack;
 class FGpuTimingTrack;
+class FGpuQueueTimingTrack;
+class FGpuQueueWorkTimingTrack;
 class STimingView;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -45,7 +47,7 @@ public:
 
 	TSharedPtr<FGpuTimingTrack> GetOldGpu1Track() { return OldGpu1Track; }
 	TSharedPtr<FGpuTimingTrack> GetOldGpu2Track() { return OldGpu2Track; }
-	TSharedPtr<FGpuTimingTrack> GetGpuTrack(uint32 InQueueId);
+	TSharedPtr<FGpuQueueTimingTrack> GetGpuTrack(uint32 InQueueId);
 	TSharedPtr<FCpuTimingTrack> GetCpuTrack(uint32 InThreadId);
 	const TMap<uint32, TSharedPtr<FCpuTimingTrack>> GetAllCpuTracks() { return CpuTracks; }
 
@@ -103,7 +105,7 @@ private:
 	TSharedPtr<FGpuTimingTrack> OldGpu2Track;
 
 	/** Maps GPU queue id to track pointer. */
-	TMap<uint32, TSharedPtr<FGpuTimingTrack>> GpuTracks;
+	TMap<uint32, TSharedPtr<FGpuQueueTimingTrack>> GpuTracks;
 
 	/** Maps CPU thread id to track pointer. */
 	TMap<uint32, TSharedPtr<FCpuTimingTrack>> CpuTracks;
