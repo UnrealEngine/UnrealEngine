@@ -252,18 +252,25 @@ FRigVMGraphFunctionData* FRigVMGraphFunctionHeader::GetFunctionData(bool bLoadIf
 
 FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionHeader& Data)
 {
+	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("FRigVMGraphFunctionHeader(%s)"), *Data.Name.ToString()));
+
 	Ar.UsingCustomVersion(FRigVMObjectVersion::GUID);
 	
 	Ar << Data.LibraryPointer;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("LibraryPointer"));
 
 	if (!Ar.IsLoading() || Ar.CustomVer(FRigVMObjectVersion::GUID) >= FRigVMObjectVersion::AddVariantToFunctionIdentifier)
 	{
 		Ar << Data.Variant;
+		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Variant"));
 	}
 	
 	Ar << Data.Name;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Name"));
 	Ar << Data.NodeTitle;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("NodeTitle"));
 	Ar << Data.NodeColor;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("NodeColor"));
 
 	if (Ar.IsLoading())
 	{
@@ -279,13 +286,19 @@ FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionHeader& Data)
 	else
 	{
 		Ar << Data.Description;
+		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Description"));
 	}
 	
 	Ar << Data.Category;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Category"));
 	Ar << Data.Keywords;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Keywords"));
 	Ar << Data.Arguments;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Arguments"));
 	Ar << Data.Dependencies;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Dependencies"));
 	Ar << Data.ExternalVariables;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("ExternalVariables"));
 
 	if (Ar.IsLoading())
 	{
@@ -301,6 +314,7 @@ FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionHeader& Data)
 	else
 	{
 		Ar << Data.Layout;
+		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Layout"));
 	}
 	
 	return Ar;
@@ -308,8 +322,12 @@ FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionHeader& Data)
 
 FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionData& Data)
 {
+	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("FRigVMGraphFunctionStore(%s)"), *Data.Header.Name.ToString()));
+
 	Ar << Data.Header;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Header"));
 	Ar << Data.CompilationData;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("CompilationData"));
 
 	if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::RigVMSaveSerializedGraphInGraphFunctionData)
 	{
@@ -321,6 +339,7 @@ FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionData& Data)
 	}
 
 	Ar << Data.SerializedCollapsedNode_DEPRECATED;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("SerializedCollapsedNode"));
 
 	if (Ar.CustomVer(FRigVMObjectVersion::GUID) < FRigVMObjectVersion::RigVMSaveSerializedGraphInGraphFunctionDataAsByteArray)
 	{
@@ -332,6 +351,7 @@ FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionData& Data)
 	}
 
 	Ar << Data.CollapseNodeArchive;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("CollapseNodeArchive"));
 
 #if UE_BUILD_SHIPPING
 	// these two members can store substantial data

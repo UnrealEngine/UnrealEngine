@@ -292,6 +292,8 @@ void FRigVMByteCode::Serialize(FArchive& Ar)
 
 void FRigVMByteCode::Save(FArchive& Ar)
 {
+	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, TEXT("FRigVMByteCode"));
+
 	FRigVMInstructionArray Instructions;
 
 	int32 InstructionCount = 0;
@@ -447,6 +449,8 @@ void FRigVMByteCode::Save(FArchive& Ar)
 		}
 	}
 
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Operators"));
+
 	UScriptStruct* ScriptStruct = FRigVMByteCodeEntry::StaticStruct();
 	TArray<uint8, TAlignedHeapAllocator<16>> DefaultStructData;
 	DefaultStructData.AddZeroed(ScriptStruct->GetStructureSize());
@@ -461,11 +465,14 @@ void FRigVMByteCode::Save(FArchive& Ar)
 	}
 
 	Ar << View;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Entries"));
 
 	TArray<FRigVMBranchInfo> TempBranchInfos = BranchInfos;
 	Ar << TempBranchInfos;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("BranchInfos"));
 
 	Ar << PublicContextPathName;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PublicContextPathName"));
 }
 
 void FRigVMByteCode::Load(FArchive& Ar)

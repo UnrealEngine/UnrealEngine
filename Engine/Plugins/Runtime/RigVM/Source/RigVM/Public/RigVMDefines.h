@@ -41,3 +41,86 @@
 #ifndef UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE
 	#define UE_RIGVMCONTROLLER_VERBOSE_REPOPULATE 0
 #endif
+
+#ifndef UE_RIGVM_ARCHIVETRACE_ENABLE
+	#define UE_RIGVM_ARCHIVETRACE_ENABLE 0
+#endif
+
+#if WITH_EDITOR
+#else
+	#undef UE_RIGVM_ARCHIVETRACE_ENABLE
+	#define UE_RIGVM_ARCHIVETRACE_ENABLE 0
+#endif
+
+#if UE_RIGVM_ARCHIVETRACE_ENABLE
+
+#include "Containers/Map.h"
+#include "Templates/SharedPointer.h"
+
+class RIGVM_API FRigVMArchiveTrace
+{
+public:
+
+	FRigVMArchiveTrace()
+		: Counter(1)
+		, Archive(nullptr)
+	{
+	}
+
+private:
+	
+	int32 Counter;
+	FArchive* Archive;
+
+	static FRigVMArchiveTrace* AddRefTrace(FArchive* InArchive);
+	static void DecRefTrace(FRigVMArchiveTrace* InTrace);
+
+	static TMap<FArchive*, TSharedPtr<FRigVMArchiveTrace>> ActiveTraces;
+	static FCriticalSection AddRemoveTracesMutex;
+	
+	friend class FRigVMArchiveTraceBracket;
+};
+
+class RIGVM_API FRigVMArchiveTraceBracket
+{
+public:
+
+	FRigVMArchiveTraceBracket(FArchive& InArchive, const FString& InScope);
+	~FRigVMArchiveTraceBracket();
+
+	void AddEntry(FArchive& InArchive, const FString& InScope);
+
+	static FString WhiteSpace(int32 InCount);
+	static FString ArchiveOffsetToString(int64 InOffset);
+	
+private:
+
+	FRigVMArchiveTrace* Trace;
+	int32 Indentation;
+	int64 ArchivePos;
+	int64 LastArchivePos;
+	bool bEnabled;
+	FString ArchiveName;
+	FString ArchiveWhiteSpace;
+	FString ArchivePrefix;
+};
+#endif
+
+#ifndef UE_RIGVM_ARCHIVETRACE_SCOPE
+	#if UE_RIGVM_ARCHIVETRACE_ENABLE
+		#define UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, Scope) \
+			FRigVMArchiveTraceBracket _ArchiveTraceBracket(Ar, FString(Scope));
+	#else
+		#define UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, Scope)
+	#endif
+#endif
+
+// if you are hitting an error with this - you likely have to place UE_RIGVM_ARCHIVETRACE_SCOPE in the top of the scope
+#ifndef UE_RIGVM_ARCHIVETRACE_ENTRY
+	#if UE_RIGVM_ARCHIVETRACE_ENABLE
+		#define UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, Scope) \
+			_ArchiveTraceBracket.AddEntry(Ar, Scope);
+	#else
+		#define UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, Scope)
+	#endif
+#endif

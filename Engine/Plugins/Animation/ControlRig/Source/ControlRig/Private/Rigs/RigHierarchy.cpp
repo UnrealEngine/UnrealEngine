@@ -184,11 +184,14 @@ void URigHierarchy::AddReferencedObjects(UObject* InpThis, FReferenceCollector& 
 void URigHierarchy::Save(FArchive& Ar)
 {
 	FScopeLock Lock(&ElementsLock);
-	
+	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("URigHierarchy(%s)"), *GetName()));
+
 	if(Ar.IsTransacting())
 	{
 		Ar << TransformStackIndex;
+		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("TransformStackIndex"));
 		Ar << bTransactingForTransformChange;
+		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("bTransactingForTransformChange"));
 		
 		if(bTransactingForTransformChange)
 		{
@@ -197,6 +200,7 @@ void URigHierarchy::Save(FArchive& Ar)
 
 		TArray<FRigElementKey> SelectedKeys = GetSelectedKeys();
 		Ar << SelectedKeys;
+		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("SelectedKeys"));
 	}
 
 	// make sure all parts of pose are valid.
@@ -207,6 +211,7 @@ void URigHierarchy::Save(FArchive& Ar)
 
 	int32 ElementCount = Elements.Num();
 	Ar << ElementCount;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("ElementCount"));
 
 	for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
 	{
@@ -228,9 +233,12 @@ void URigHierarchy::Save(FArchive& Ar)
 		FRigBaseElement* Element = Elements[ElementIndex];
 		Element->Serialize(Ar, FRigBaseElement::InterElementData);
 	}
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Elements"));
 
 	Ar << PreviousNameMap;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PreviousNameMap"));
 	Ar << PreviousParentMap;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PreviousParentMap"));
 
 	{
 		TMap<FRigElementKey, FMetadataStorage> ElementMetadataToSave;
@@ -244,6 +252,7 @@ void URigHierarchy::Save(FArchive& Ar)
 		}
 		
 		Ar << ElementMetadataToSave;
+		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("ElementMetadataToSave"));
 	}
 }
 

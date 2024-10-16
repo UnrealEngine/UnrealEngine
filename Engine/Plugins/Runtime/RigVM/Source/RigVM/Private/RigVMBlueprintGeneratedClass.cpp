@@ -43,7 +43,10 @@ void URigVMBlueprintGeneratedClass::PostInitInstance(UObject* InObj, FObjectInst
 
 void URigVMBlueprintGeneratedClass::Serialize(FArchive& Ar)
 {
+	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("URigVMBlueprintGeneratedClass(%s)"), *GetName()));
+
 	Super::Serialize(Ar);
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Super::Serialize"));
 
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 
@@ -79,6 +82,7 @@ void URigVMBlueprintGeneratedClass::Serialize(FArchive& Ar)
 	}
 	
 	VM->Serialize(Ar);
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("VM"));
 
 	if (!IsSkeletonClass(this))
 	{
@@ -92,6 +96,7 @@ void URigVMBlueprintGeneratedClass::Serialize(FArchive& Ar)
 	}
 
 	Ar << GraphFunctionStore;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("GraphFunctionStore"));
 }
 
 void URigVMBlueprintGeneratedClass::PostLoad()

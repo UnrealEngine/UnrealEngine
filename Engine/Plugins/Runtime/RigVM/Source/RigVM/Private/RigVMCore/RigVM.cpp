@@ -139,19 +139,30 @@ void URigVM::Serialize(FArchive& Ar)
 
 void URigVM::Save(FArchive& Ar)
 {
-	// The Save function has to be in sync with CopyDataForSerialization
+	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("URigVM(%s)"), *GetName()));
 
+	// The Save function has to be in sync with CopyDataForSerialization
 	Ar << CachedVMHash;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("CachedVMHash"));
+
 	Ar << ExternalPropertyPathDescriptions;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("ExternalPropertyPathDescriptions"));
 	Ar << FunctionNamesStorage;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("FunctionNamesStorage"));
 	Ar << ByteCodeStorage;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("ByteCodeStorage"));
 	Ar << Parameters;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Parameters"));
 
 	Ar << OperandToDebugRegisters;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("OperandToDebugRegisters"));
 	
 	Ar << LiteralMemoryStorage;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("LiteralMemoryStorage"));
 	Ar << DefaultWorkMemoryStorage;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("DefaultWorkMemoryStorage"));
 	Ar << DefaultDebugMemoryStorage;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("DefaultDebugMemoryStorage"));
 }
 
 void URigVM::Load(FArchive& Ar)

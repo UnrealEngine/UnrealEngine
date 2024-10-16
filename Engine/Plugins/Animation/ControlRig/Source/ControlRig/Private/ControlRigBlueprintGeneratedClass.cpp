@@ -15,7 +15,10 @@ UControlRigBlueprintGeneratedClass::UControlRigBlueprintGeneratedClass(const FOb
 
 void UControlRigBlueprintGeneratedClass::Serialize(FArchive& Ar)
 {
+	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("UControlRigBlueprintGeneratedClass(%s)"), *GetName()));
+
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Super::Serialize"));
 
 	// don't use URigVMBlueprintGeneratedClass
 	// to avoid backwards compat issues.
@@ -43,6 +46,7 @@ void UControlRigBlueprintGeneratedClass::Serialize(FArchive& Ar)
 	}
 	
 	VM->Serialize(Ar);
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("VM"));
 
 	if (UControlRig* CDO = Cast<UControlRig>(GetDefaultObject(false)))
 	{
@@ -58,5 +62,6 @@ void UControlRigBlueprintGeneratedClass::Serialize(FArchive& Ar)
 	}
 	
 	Ar << GraphFunctionStore;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("GraphFunctionStore"));
 }
 

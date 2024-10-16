@@ -70,13 +70,17 @@ public:
 
 	friend FArchive& operator<<(FArchive& Ar, FRigVMGraphFunctionStore& Host)
 	{
+		UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, TEXT("FRigVMGraphFunctionStore"));
+
 		Ar << Host.PublicFunctions;
+		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PublicFunctions"));
 
 		// This is only added to make sure SoftObjectPaths can be gathered and fixed up in the case of asset rename
 		// It should not affect data on disk
 		if (Ar.IsObjectReferenceCollector())
 		{
 			Ar << Host.PrivateFunctions;
+			UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PrivateFunctions"));
 		}
 
 		return Ar;

@@ -38,10 +38,14 @@ FRigVMMemoryStorageStruct::~FRigVMMemoryStorageStruct()
 
 bool FRigVMMemoryStorageStruct::Serialize(FArchive& Ar)
 {
+	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, TEXT("FRigVMMemoryStorageStruct"));
 	Super::Serialize(Ar);
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Super::Serialize"));
 
 	Ar << MemoryType;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("MemoryType"));
 	Ar << PropertyPathDescriptions;
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PropertyPathDescriptions"));
 
 	if (Ar.IsLoading())
 	{

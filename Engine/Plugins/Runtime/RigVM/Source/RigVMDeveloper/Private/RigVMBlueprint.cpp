@@ -783,6 +783,8 @@ IRigVMEditorModule* URigVMBlueprint::GetEditorModule() const
 
 void URigVMBlueprint::Serialize(FArchive& Ar)
 {
+	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("URigVMBlueprint(%s)"), *GetName()));
+	
 	Ar.UsingCustomVersion(FRigVMObjectVersion::GUID);
 	
 	if(IsValid(this))
@@ -791,6 +793,7 @@ void URigVMBlueprint::Serialize(FArchive& Ar)
 	}
 	
 	Super::Serialize(Ar);
+	UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("Super::Serialize"));
 
 	if(Ar.IsObjectReferenceCollector())
 	{
