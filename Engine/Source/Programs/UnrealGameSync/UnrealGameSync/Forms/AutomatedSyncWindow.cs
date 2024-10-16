@@ -98,13 +98,15 @@ namespace UnrealGameSync
 		string? _serverAndPortOverride;
 		string? _userNameOverride;
 		readonly IPerforceSettings _defaultPerforceSettings;
+		readonly UserSettings _settings;
 		WorkspaceInfo? _selectedWorkspaceInfo;
 
-		private AutomatedSyncWindow(string streamName, string projectPath, string? workspaceName, IPerforceSettings defaultPerforceSettings, IServiceProvider serviceProvider)
+		private AutomatedSyncWindow(string streamName, string projectPath, string? workspaceName, IPerforceSettings defaultPerforceSettings, UserSettings settings, IServiceProvider serviceProvider)
 		{
 			_streamName = streamName;
 			_defaultPerforceSettings = defaultPerforceSettings;
 			_serviceProvider = serviceProvider;
+			_settings = settings;
 
 			InitializeComponent();
 			Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
@@ -135,11 +137,11 @@ namespace UnrealGameSync
 			return (workspaceTask != null && workspaceTask.Succeeded) ? workspaceTask.Result : null;
 		}
 
-		public static bool ShowModal(IWin32Window owner, IPerforceSettings defaultPerforceSettings, string streamName, string projectPath, [NotNullWhen(true)] out WorkspaceInfo? workspaceInfo, IServiceProvider serviceProvider)
+		public static bool ShowModal(IWin32Window owner, IPerforceSettings defaultPerforceSettings, string streamName, string projectPath, UserSettings settings, [NotNullWhen(true)] out WorkspaceInfo? workspaceInfo, IServiceProvider serviceProvider)
 		{
 			string? workspaceName = FindDefaultWorkspace(owner, defaultPerforceSettings, streamName, serviceProvider);
 
-			using AutomatedSyncWindow window = new AutomatedSyncWindow(streamName, projectPath, workspaceName, defaultPerforceSettings, serviceProvider);
+			using AutomatedSyncWindow window = new AutomatedSyncWindow(streamName, projectPath, workspaceName, defaultPerforceSettings, settings, serviceProvider);
 			if (window.ShowDialog() == DialogResult.OK)
 			{
 				workspaceInfo = window._selectedWorkspaceInfo!;
@@ -169,7 +171,7 @@ namespace UnrealGameSync
 		private void WorkspaceNameNewBtn_Click(object sender, EventArgs e)
 		{
 			string? workspaceName;
-			if (NewWorkspaceWindow.ShowModal(this, _defaultPerforceSettings, _streamName, WorkspaceNameTextBox.Text, _serviceProvider, out workspaceName))
+			if (NewWorkspaceWindow.ShowModal(this, _defaultPerforceSettings, _streamName, WorkspaceNameTextBox.Text, _settings, _serviceProvider, out workspaceName))
 			{
 				WorkspaceNameTextBox.Text = workspaceName;
 				UpdateOkButton();

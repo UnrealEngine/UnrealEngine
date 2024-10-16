@@ -63,7 +63,7 @@ namespace UnrealGameSync
 
 		static class NewWorkspaceTask
 		{
-			public static async Task RunAsync(IPerforceConnection perforce, NewWorkspaceSettings settings, string owner, string hostName, CancellationToken cancellationToken)
+			public static async Task RunAsync(IPerforceConnection perforce, NewWorkspaceSettings settings, string owner, string hostName, ClientSubmitOptions clientSubmitOptions, CancellationToken cancellationToken)
 			{
 				PerforceResponseList<ClientsRecord> response = await perforce.TryGetClientsAsync(ClientsOptions.None, settings.Name, -1, null, null, cancellationToken);
 				if (!response.Succeeded)
@@ -79,6 +79,7 @@ namespace UnrealGameSync
 				client.Host = hostName;
 				client.Stream = settings.Stream;
 				client.Options = ClientOptions.Rmdir;
+				client.SubmitOptions = clientSubmitOptions;
 				await perforce.CreateClientAsync(client, cancellationToken);
 			}
 		}
@@ -89,8 +90,9 @@ namespace UnrealGameSync
 		readonly IServiceProvider _serviceProvider;
 		NewWorkspaceSettings? _settings;
 		readonly DirectoryReference? _defaultRootPath;
+		readonly UserSettings _userSettings;
 
-		private NewWorkspaceWindow(IPerforceSettings perforceSettings, string? forceStream, string? defaultStream, InfoRecord info, List<ClientsRecord> clients, IServiceProvider serviceProvider)
+		private NewWorkspaceWindow(IPerforceSettings perforceSettings, string? forceStream, string? defaultStream, InfoRecord info, List<ClientsRecord> clients, IServiceProvider serviceProvider, UserSettings settings)
 		{
 			InitializeComponent();
 			Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
@@ -99,6 +101,7 @@ namespace UnrealGameSync
 			_info = info;
 			_clients = clients;
 			_serviceProvider = serviceProvider;
+			_userSettings = settings;
 
 			Dictionary<DirectoryReference, int> rootPathToCount = new Dictionary<DirectoryReference, int>();
 			foreach (ClientsRecord client in clients)
@@ -158,7 +161,7 @@ namespace UnrealGameSync
 			UpdateRootDirCueBanner();
 		}
 
-		public static bool ShowModal(IWin32Window owner, IPerforceSettings perforceSettings, string? forceStreamName, string currentWorkspaceName, IServiceProvider serviceProvider, [NotNullWhen(true)] out string? workspaceName)
+		public static bool ShowModal(IWin32Window owner, IPerforceSettings perforceSettings, string? forceStreamName, string currentWorkspaceName, UserSettings settings, IServiceProvider serviceProvider, [NotNullWhen(true)] out string? workspaceName)
 		{
 			ModalTask<FindWorkspaceSettingsTask>? task = PerforceModalTask.Execute(owner, "Checking settings", "Checking settings, please wait...", perforceSettings, (p, c) => FindWorkspaceSettingsTask.RunAsync(p, currentWorkspaceName, c), serviceProvider.GetRequiredService<ILogger<FindWorkspaceSettingsTask>>());
 			if (task == null || !task.Succeeded)
@@ -167,7 +170,7 @@ namespace UnrealGameSync
 				return false;
 			}
 
-			using NewWorkspaceWindow window = new NewWorkspaceWindow(perforceSettings, forceStreamName, task.Result.CurrentStream, task.Result.Info, task.Result.Clients, serviceProvider);
+			using NewWorkspaceWindow window = new NewWorkspaceWindow(perforceSettings, forceStreamName, task.Result.CurrentStream, task.Result.Info, task.Result.Clients, serviceProvider, settings);
 			if (window.ShowDialog(owner) == DialogResult.OK)
 			{
 				workspaceName = window._settings!.Name;
@@ -324,7 +327,7 @@ namespace UnrealGameSync
 
 				ILogger logger = _serviceProvider.GetRequiredService<ILogger<NewWorkspaceWindow>>();
 
-				ModalTask? result = PerforceModalTask.Execute(Owner, "Creating workspace", "Creating workspace, please wait...", _perforceSettings, (p, c) => NewWorkspaceTask.RunAsync(p, _settings, _info.UserName ?? "", _info.ClientHost ?? "", c), logger);
+				ModalTask? result = PerforceModalTask.Execute(Owner, "Creating workspace", "Creating workspace, please wait...", _perforceSettings, (p, c) => NewWorkspaceTask.RunAsync(p, _settings, _info.UserName ?? "", _info.ClientHost ?? "", _userSettings.ClientSubmitOptions, c), logger);
 				if (result == null || !result.Succeeded)
 				{
 					return;

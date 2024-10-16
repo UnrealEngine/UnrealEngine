@@ -321,7 +321,7 @@ namespace UnrealGameSync
 			string projectPath = reader.ReadString();
 
 			AutomatedSyncWindow.WorkspaceInfo? workspaceInfo;
-			if (!AutomatedSyncWindow.ShowModal(this, _defaultPerforceSettings, streamName, projectPath, out workspaceInfo, _serviceProvider))
+			if (!AutomatedSyncWindow.ShowModal(this, _defaultPerforceSettings, streamName, projectPath, _settings, out workspaceInfo, _serviceProvider))
 			{
 				return new AutomationRequestOutput(AutomationRequestResult.Canceled);
 			}

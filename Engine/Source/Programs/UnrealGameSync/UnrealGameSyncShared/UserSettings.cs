@@ -10,6 +10,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
+using EpicGames.Perforce;
 using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
@@ -590,6 +591,7 @@ namespace UnrealGameSync
 
 		// Perforce settings
 		public PerforceSyncOptions SyncOptions => base.Global.Perforce;
+		public ClientSubmitOptions ClientSubmitOptions { get; set; }
 
 		private List<UserSelectedProjectSettings> ReadProjectList(string settingName, string legacySettingName)
 		{
@@ -732,6 +734,7 @@ namespace UnrealGameSync
 			OpenProjects = ReadProjectList("General.OpenProjects", "General.OpenProjectFileNames");
 			RecentProjects = ReadProjectList("General.RecentProjects", "General.OtherProjectFileNames");
 			SyncTypeId = _configFile.GetValue("General.SyncTypeID", "");
+			ClientSubmitOptions = _configFile.GetEnumValue("General.ClientSubmitOptions", ClientSubmitOptions.RevertUnchanged);
 			string? oldSyncTye = _configFile.GetValue("General.SyncType", null);
 			if (oldSyncTye != null)
 			{
@@ -1083,6 +1086,7 @@ namespace UnrealGameSync
 			generalSection.SetValue("FilterIndex", FilterIndex);
 			generalSection.SetValues("RecentProjects", RecentProjects.Select(x => x.ToConfigEntry()).ToArray());
 			generalSection.SetValue("SyncTypeID", SyncTypeId);
+			generalSection.SetValue("ClientSubmitOptions", ClientSubmitOptions.ToString());
 			generalSection.SetValue("NextLauncherVersionCheck", NextLauncherVersionCheck);
 
 			// Build configuration
