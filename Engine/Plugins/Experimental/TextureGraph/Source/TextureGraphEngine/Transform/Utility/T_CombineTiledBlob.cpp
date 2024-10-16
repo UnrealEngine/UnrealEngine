@@ -7,15 +7,21 @@
 #include "Device/FX/Device_FX.h"
 #include "Model/Mix/MixInterface.h"
 
-TiledBlobPtr T_CombineTiledBlob::Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, int32 TargetId, TiledBlobPtr SourceTex)
+TiledBlobPtr T_CombineTiledBlob::Create(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredOutputDesc, int32 TargetId, TiledBlobPtr SourceTex, JobUPtr JobToUse)
 {
 	if (SourceTex && SourceTex->IsTiled())
 	{
-		FString Name = TEXT("T_CombineTiledBlob"); //FString::Printf(TEXT("[%s].[%d].[%llu] CombineTiledBlob"), *SourceTex->Name(), TargetId, Cycle->GetBatch()->GetFrameId());
+		JobUPtr JobObj;
 
-		std::shared_ptr<CombineTiledBlob_Transform> CombinedTiledBlobMat = std::make_shared< CombineTiledBlob_Transform>(Name, SourceTex);
+		if (!JobToUse)
+		{
+			FString Name = TEXT("T_CombineTiledBlob"); //FString::Printf(TEXT("[%s].[%d].[%llu] CombineTiledBlob"), *SourceTex->Name(), TargetId, Cycle->GetBatch()->GetFrameId());
+			std::shared_ptr<CombineTiledBlob_Transform> CombinedTiledBlobMat = std::make_shared< CombineTiledBlob_Transform>(Name, SourceTex);
+			JobObj = std::make_unique<Job>(Cycle->GetMix(), TargetId, std::static_pointer_cast<BlobTransform>(CombinedTiledBlobMat));
+		}
+		else
+			JobObj = std::move(JobToUse);
 
-		JobUPtr JobObj = std::make_unique<Job>(Cycle->GetMix(), TargetId, std::static_pointer_cast<BlobTransform>(CombinedTiledBlobMat));
 		JobObj->AddArg(WithUnbounded(ARG_BLOB(SourceTex, "Source")));
 
 		// Express the dependency of the new job on the job delivering the SourceTex
@@ -23,7 +29,7 @@ TiledBlobPtr T_CombineTiledBlob::Create(MixUpdateCyclePtr Cycle, BufferDescripto
 		if (!PrevJob.expired())
 			JobObj->AddPrev(std::static_pointer_cast<DeviceNativeTask>(PrevJob.lock()));
 
-		TiledBlobPtr Result = JobObj->InitResult(Name, &DesiredOutputDesc, 1, 1);
+		TiledBlobPtr Result = JobObj->InitResult(JobObj->GetName(), &DesiredOutputDesc, 1, 1);
 
 		Cycle->AddJob(TargetId, std::move(JobObj));
 		Result->MakeSingleBlob();
@@ -71,9 +77,9 @@ AsyncTransformResultPtr	CombineTiledBlob_Transform::Exec(const TransformArgs& Ar
 	{
 		for (int32 TileY = 0; TileY < Source->Cols(); TileY++)
 		{
-			check(Source->GetTiles()[TileX][TileY]);
+			check(Source->GetTile(TileX, TileY));
 
-			BlobPtr Tile = Source->GetTiles()[TileX][TileY];
+			BlobPtr Tile = Source->GetTile(TileX, TileY);
 			check(Tile->GetBufferRef());
 
 			Tiles[TileX][TileY] = Tile->GetBufferRef();

@@ -25,7 +25,7 @@ void UTG_Expression_Texture::Evaluate(FTG_EvaluationContext* InContext)
 		auto DesiredDesc = Output.GetBufferDescriptor();
 		DesiredDesc.bIsSRGB = Source->SRGB;
 
-		Output = StaticImageResource->GetBlob(InContext->Cycle, DesiredDesc, 0);
+		Output = StaticImageResource->GetBlob(InContext->Cycle, &DesiredDesc, 0);
 	}
 	else
 	{

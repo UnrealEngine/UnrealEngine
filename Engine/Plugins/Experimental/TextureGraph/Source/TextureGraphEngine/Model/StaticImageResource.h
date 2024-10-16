@@ -36,7 +36,7 @@ private:
 public:
 	virtual ~UStaticImageResource() override;
 	
-	virtual TiledBlobPtr GetBlob(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredDesc, int32 TargetId);
+	virtual TiledBlobPtr GetBlob(MixUpdateCyclePtr Cycle, BufferDescriptor* DesiredDesc, int32 TargetId);
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions

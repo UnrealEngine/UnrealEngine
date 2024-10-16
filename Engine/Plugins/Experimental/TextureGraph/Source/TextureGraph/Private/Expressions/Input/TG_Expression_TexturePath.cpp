@@ -5,6 +5,7 @@
 #include "TG_Graph.h"
 #include "2D/TextureHelper.h"
 #include "Model/StaticImageResource.h"
+#include "HAL/FileManagerGeneric.h"
 
 // Special case for TexturePath Constant signature, we want to keep the Path Input connectable in that case
 // so do this in the override version of BuildInputConstantSignature()
@@ -56,6 +57,15 @@ bool UTG_Expression_TexturePath::ValidateInputPath(FString& ValidatedPath) const
 	return false;
 }
 
+TiledBlobPtr UTG_Expression_TexturePath::LoadStaticImage(FTG_EvaluationContext* InContext, const FString& LocalPath, BufferDescriptor* DesiredDesc)
+{
+	UStaticImageResource* StaticImageResource = UStaticImageResource::CreateNew<UStaticImageResource>();
+	StaticImageResource->SetAssetUUID(LocalPath);
+	StaticImageResource->SetIsFileSystem(true);
+
+	return StaticImageResource->GetBlob(InContext->Cycle, DesiredDesc, 0);
+}
+
 void UTG_Expression_TexturePath::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);
@@ -65,21 +75,34 @@ void UTG_Expression_TexturePath::Evaluate(FTG_EvaluationContext* InContext)
 
 	if (!Path.IsEmpty() && bValidation)
 	{
-		UStaticImageResource* StaticImageResource = UStaticImageResource::CreateNew<UStaticImageResource>();
-		StaticImageResource->SetAssetUUID(LocalPath);
-		StaticImageResource->SetIsFileSystem(true);
+		if (FPaths::FileExists(Path))
+		{
+			Output.SetNum(1);
+			FTG_Texture Item = LoadStaticImage(InContext, LocalPath, nullptr);
+			Output.Set(0, Item);
+		}
+		else if (FPaths::DirectoryExists(Path))
+		{
+			FFileManagerGeneric FileManager;
+			TArray<FString> Files;
+			FileManager.FindFiles(Files, *Path);
 
-		//Until we have srgb value exposed in the UI we need to set the Srgb of the Output Descriptor here from the source
-		//This gets updated for the late bond case but since we do not have the UI to specify the override in other nodes 
-		// the override value will always be set to false while combining the buffers
-		auto DesiredDesc = Output.GetBufferDescriptor();
-		DesiredDesc.bIsSRGB = true;
+			Output.SetNum(Files.Num());
 
-		Output = StaticImageResource->GetBlob(InContext->Cycle, DesiredDesc, 0);
+			/// Now load a texture against all the files
+			for (int32 Index = 0; Index < Files.Num(); Index++)
+			{
+				const FString& File = Files[Index];
+				FString Filename = FPaths::Combine(Path, File);
+				FTG_Texture Item = LoadStaticImage(InContext, Filename, nullptr);
+				Output.Set(Index, Item);
+			}
+		}
 	}
 	else
 	{
-		Output = FTG_Texture::GetBlack();
+		Output.SetNum(1);
+		Output.Set(0, FTG_Texture::GetBlack());
 	}
 
 	//For the connected pin we will report error here in eveluate because it does not have the updated value during validation.

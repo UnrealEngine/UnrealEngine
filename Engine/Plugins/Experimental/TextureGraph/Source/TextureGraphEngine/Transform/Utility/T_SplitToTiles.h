@@ -30,6 +30,43 @@ public:
 	}
 };
 
+class FxMaterial_SplitToTiles : public FxMaterial_Compute<CSH_SplitToTiles>
+{
+private:
+	int32 NumTilesX;
+	int32 NumTilesY;
+	TiledBlobPtr RefBlob;
+
+public:
+	explicit FxMaterial_SplitToTiles(FString InOutputId, int32 InNumTilesX, int32 InNumTilesY, TiledBlobPtr InRefBlob, 
+		const CmpSHPermutationDomain* InPermDomain = nullptr, FUnorderedAccessViewRHIRef InUnorderedAccessView = nullptr) 
+		: FxMaterial_Compute<CSH_SplitToTiles>(InOutputId, InPermDomain, 0, 0, 1, InUnorderedAccessView)
+		, NumTilesX(InNumTilesX)
+		, NumTilesY(InNumTilesY)
+		, RefBlob(InRefBlob)
+	{
+	}
+
+	virtual void Blit(FRHICommandListImmediate& RHI, FRHITexture* Target, const RenderMesh* MeshObj, int32 TargetId, FGraphicsPipelineStateInitializer* PSO = nullptr) override
+	{
+		if (NumThreadsX == 0 || NumThreadsY == 0)
+		{
+			NumThreadsX = RefBlob->GetWidth() / NumTilesX;
+			NumThreadsY = RefBlob->GetHeight() / NumTilesY;
+		}
+
+		check(NumThreadsX > 0 && NumThreadsY > 0);
+
+		return FxMaterial_Compute<CSH_SplitToTiles>::Blit(RHI, Target, MeshObj, TargetId, PSO);
+	}
+
+	virtual std::shared_ptr<FxMaterial> Clone() override
+	{
+		std::shared_ptr<FxMaterial_SplitToTiles> Mat = std::make_shared<FxMaterial_SplitToTiles>(OutputId, NumTilesX, NumTilesY, RefBlob, &PermutationDomain, UnorderedAccessView);
+		return std::static_pointer_cast<FxMaterial>(Mat);
+	}
+};
+
 /**
  * SplitToTiles Transform
  */

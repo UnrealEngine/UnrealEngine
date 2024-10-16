@@ -204,7 +204,7 @@ CHashPtr Job::Hash() const
 	return HashValue;
 }
 
-CHashPtr Job::TileHash(int32 TileX, int32 TileY) const
+CHashPtr Job::CalcTileHash(int32 TileX, int32 TileY) const
 {
 	CHashPtrVec ArgHashes;
 	ArgHashes.reserve(Args.Num() + 1); /// +1 for the Transform
@@ -265,7 +265,12 @@ CHashPtr Job::TileHash(int32 TileX, int32 TileY) const
 		ArgHashes.push_back(std::make_shared<CHash>(DataUtil::Hash_Int32(NumCols), true));
 	}
 
-	return TextureGraphEngine::GetBlobber()->AddGloballyUniqueHash(CHash::ConstructFromSources(ArgHashes));
+	return CHash::ConstructFromSources(ArgHashes);
+}
+
+CHashPtr Job::TileHash(int32 TileX, int32 TileY) const
+{
+	return TextureGraphEngine::GetBlobber()->AddGloballyUniqueHash(CalcTileHash(TileX, TileY));
 }
 
 BufferDescriptor Job::GetCombinedDesc(BufferDescriptor& ArgsDescCombined, size_t& Count) const

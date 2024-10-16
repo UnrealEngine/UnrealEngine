@@ -355,14 +355,14 @@ public:
 			SetUAVParameterValue(FName(*OutputId), RenderTargetUAV);
 		}
 
-		TShaderMapRef<CmpSH_Type> computeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationDomain);
-		FIntVector groupSize = computeShader->ThreadGroupSize();
+		TShaderMapRef<CmpSH_Type> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationDomain);
+		FIntVector GroupSize = ComputeShader->ThreadGroupSize();
 
-		FComputeShaderUtils::Dispatch(RHI, computeShader, Params, 
+		FComputeShaderUtils::Dispatch(RHI, ComputeShader, Params, 
 			FIntVector(
-				FMath::DivideAndRoundUp(NumThreadsX, groupSize.X),
-				FMath::DivideAndRoundUp(NumThreadsY, groupSize.Y), 
-				FMath::DivideAndRoundUp(NumThreadsZ, groupSize.Z)
+				FMath::DivideAndRoundUp(NumThreadsX, GroupSize.X),
+				FMath::DivideAndRoundUp(NumThreadsY, GroupSize.Y), 
+				FMath::DivideAndRoundUp(NumThreadsZ, GroupSize.Z)
 			)
 		);
 

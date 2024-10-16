@@ -21,30 +21,22 @@ TiledBlobPtr CreateSplitToTilesCompute(MixUpdateCyclePtr Cycle, TiledBlobPtr Sou
 {
 	CSH_SplitToTiles::FPermutationDomain PermutationVector;
 
-	FString Name = FString::Printf(TEXT("[%s].[%d].[%llu] SplitToTiles"), *SourceTex->Name(), TargetId, Cycle->GetBatch()->GetFrameId());
-
-	int32 SrcWidth = SourceTex->GetWidth();
-	int32 SrcHeight = SourceTex->GetHeight();
-
-	int32 DstWidth = SrcWidth;
-	int32 DstHeight = SrcHeight;
-
-	int32 srcNumCols = (int32)SourceTex->GetTiles().Cols();
-	int32 srcNumRows = (int32)SourceTex->GetTiles().Rows();	
+	FString Name = FString::Printf(TEXT("[%s]_SplitToTiles"), *SourceTex->Name());
 
 	int32 DstNumCols = Cycle->GetMix()->GetNumXTiles();
 	int32 DstNumRows = Cycle->GetMix()->GetNumYTiles();
 
-	FIntVector4 SrcDimensions(DstWidth / DstNumCols, DstHeight / DstNumRows, srcNumCols, srcNumRows);
+	/// This is the correct check to see if we can actually produce the correct number of rows and columns
 	FTileInfo TileInfo;
 
-	RenderMaterial_FXPtr Transform = TextureGraphEngine::GetMaterialManager()->CreateMaterial_CmpFX<CSH_SplitToTiles>(
-		Name, TEXT("Result"), PermutationVector, SrcDimensions.X, SrcDimensions.Y, 1);
+	std::shared_ptr<FxMaterial_SplitToTiles> Mat = std::make_shared<FxMaterial_SplitToTiles>(TEXT("Result"), DstNumCols, DstNumRows, SourceTex, &PermutationVector);
+	RenderMaterial_FXPtr Transform = std::make_shared<RenderMaterial_FX>(Name, Mat);
 
 	JobUPtr JobObj = std::make_unique<Job>(Cycle->GetMix(), TargetId, std::static_pointer_cast<BlobTransform>(Transform));
 	JobObj
 		->AddArg(ARG_BLOB(SourceTex, "SourceTexture"))
-		->AddArg(ARG_TILEINFO(TileInfo, "TileInfo"));
+		->AddArg(ARG_TILEINFO(TileInfo, "TileInfo"))
+		;
 
 	BufferDescriptor Desc = SourceTex->GetDescriptor();
 	Desc.Name = Name;
@@ -62,6 +54,5 @@ TiledBlobPtr CreateSplitToTilesCompute(MixUpdateCyclePtr Cycle, TiledBlobPtr Sou
 TiledBlobPtr T_SplitToTiles::Create(MixUpdateCyclePtr Cycle, int32 TargetId, TiledBlobPtr SourceTex)
 {
 	/// Cannot generate. Just return the source texture
-	check(TextureHelper::IsPowerOf2(SourceTex->GetWidth()) && TextureHelper::IsPowerOf2(SourceTex->GetHeight()));
 	return CreateSplitToTilesCompute(Cycle, SourceTex, TargetId);
 }

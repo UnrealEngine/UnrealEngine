@@ -126,6 +126,7 @@ public:
 
 	virtual CHashPtr				Hash() const;
 	virtual CHashPtr				TileHash(int32 TileX, int32 TileY) const;
+	virtual CHashPtr				CalcTileHash(int32 TileX, int32 TileY) const;
 	virtual bool					CanHandleTiles() const;
 	virtual bool					CheckDefaultArgs() const;
 

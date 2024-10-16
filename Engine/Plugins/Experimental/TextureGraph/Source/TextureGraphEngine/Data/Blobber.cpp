@@ -671,6 +671,7 @@ void Blobber::UpdateHash(HashType OldHash, CHashPtr Hash)
 
 CHashPtr Blobber::AddGloballyUniqueHashInternal(CHashPtr Hash)
 {
+	check(Hash);
 	/// For internal use only [not thread-safe]
 	auto Iter = GlobalHashes.find(Hash->Value());
 

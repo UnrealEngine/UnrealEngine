@@ -63,7 +63,7 @@ AsyncTiledBlobRef UStaticImageResource::Load(MixUpdateCyclePtr Cycle)
 }
 
 
-TiledBlobPtr UStaticImageResource::GetBlob(MixUpdateCyclePtr Cycle, BufferDescriptor DesiredDesc, int32 TargetId)
+TiledBlobPtr UStaticImageResource::GetBlob(MixUpdateCyclePtr Cycle, BufferDescriptor* DesiredDesc, int32 TargetId)
 {
 	if (BlobObj)
 		return BlobObj;
@@ -76,8 +76,13 @@ TiledBlobPtr UStaticImageResource::GetBlob(MixUpdateCyclePtr Cycle, BufferDescri
 	JobObj->AddArg(ARG_STRING(LastModified.ToString(), "TimeStamp"));
 
 	FString Name = "[StaticImageResource]-" + AssetUUID;
-	DesiredDesc.Format = BufferFormat::LateBound;
-	BlobObj = JobObj->InitResult(Name, &DesiredDesc);
+	BufferDescriptor Desc;
+
+	if (DesiredDesc)
+		Desc = *DesiredDesc;
+
+	Desc.Format = BufferFormat::LateBound;
+	BlobObj = JobObj->InitResult(Name, &Desc);
 
 	Cycle->AddJob(TargetId, std::move(JobObj));
 

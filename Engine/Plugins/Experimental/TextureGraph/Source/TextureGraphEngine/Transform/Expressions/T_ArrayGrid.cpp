@@ -1,0 +1,168 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "T_ArrayGrid.h"
+#include "Job/JobArgs.h"
+#include "TextureGraphEngine.h"
+#include "Math/Vector.h"
+#include "FxMat/MaterialManager.h"
+#include "Job/JobBatch.h"
+#include "Helper/GraphicsUtil.h"
+#include "Transform/Utility/T_CombineTiledBlob.h"
+#include "Transform/Utility/T_SplitToTiles.h"
+#include "Model/Mix/MixInterface.h"
+#include "Device/FX/Device_FX.h"
+
+class TEXTUREGRAPHENGINE_API Job_ArrayGrid : public Job
+{
+private:
+	TArray<TiledBlobPtr>			Inputs;			/// The inputs to this array grid
+	int32							NumRows = 0;	/// Number of rows
+	int32							NumCols = 0;	/// Number of columns
+	uint32							MaxColWidth = 0;/// Maximum column width
+	uint32							MaxRowHeight = 0;/// Maximum row height
+	BufferDescriptor				InDesiredOutputDesc;	/// The desired input desc
+	TiledBlob_PromisePtr			TiledInput;		/// The tiled input which is a combination of all the array tiles
+
+public:
+	Job_ArrayGrid(UMixInterface* InMix, int32 TargetId, TArray<TiledBlobPtr> InInputs, 
+		int32 InNumRows, int32 InNumCols, uint32 InMaxColWidth, uint32 InMaxRowHeight, BufferDescriptor& InDesiredOutputDesc_, 
+		TiledBlob_PromisePtr InTiledInput)
+		: Job(InMix, TargetId, std::make_shared<Null_Transform>(Device_FX::Get(), TEXT("T_ArrayGrid"), true, true))
+		, Inputs(InInputs)
+		, NumRows(InNumRows)
+		, NumCols(InNumCols)
+		, MaxColWidth(InMaxColWidth)
+		, MaxRowHeight(InMaxRowHeight)
+		, InDesiredOutputDesc(InDesiredOutputDesc_)
+		, TiledInput(InTiledInput)
+	{
+		Name = TEXT("T_ArrayGrid");
+	}
+
+	static BlobPtrTiles				GetTiles(TArray<TiledBlobPtr>& Inputs, int32 InNumRows, int32 InNumCols, 
+		int32 NumRows, int32 NumCols, uint32* OutMaxRowHeight = nullptr, uint32* OutMaxColWidth = nullptr, 
+		bool* bIsWellDefinedOut = nullptr, CHashPtrVec* OutHashes = nullptr)
+	{
+		BlobPtrTiles ResultTiles(InNumRows * NumRows, InNumCols * NumCols); 
+		CHashPtrVec InputHashes(NumRows * NumCols);
+		bool bIsWellDefined = true;
+		uint32 MaxRowHeight = 0;
+		uint32 MaxColWidth = 0;
+
+		/// First of all we combine all the tiles into a single result
+		for (int32 X = 0; X < NumCols; X++)
+		{
+			int32 ColIndex = X * InNumCols;
+			for (int32 Y = 0; Y < NumRows; Y++)
+			{
+				int32 TileIndex = Y * NumCols + X;
+				check(TileIndex < Inputs.Num());
+				TiledBlobPtr Input = Inputs[TileIndex];
+				int32 RowIndex = Y * InNumRows;
+
+				MaxRowHeight = std::max(MaxRowHeight, Input->GetHeight());
+				MaxColWidth = std::max(MaxColWidth, Input->GetWidth());
+
+				InputHashes[TileIndex] = Input->Hash();
+				check(InputHashes[TileIndex]);
+				bIsWellDefined &= Input->IsWellDefined();
+
+				for (int32 TileX = 0; TileX < Input->Rows(); TileX++)
+				{
+					for (int32 TileY = 0; TileY < Input->Cols(); TileY++)
+					{
+						BlobPtr Tile = Input->GetTile(TileX, TileY);
+						ResultTiles[RowIndex + TileX][ColIndex + TileY] = Tile;
+
+						if (Tile)
+							bIsWellDefined &= Tile->IsWellDefined();
+					}
+				}
+			}
+		}
+
+		if (OutMaxRowHeight)
+			*OutMaxRowHeight = MaxRowHeight;
+		if (OutMaxColWidth)
+			*OutMaxColWidth = MaxColWidth;
+		if (bIsWellDefinedOut)
+			*bIsWellDefinedOut = bIsWellDefined;
+		if (OutHashes)
+			*OutHashes = std::move(InputHashes);
+
+		return ResultTiles;
+	}
+
+protected:
+	virtual AsyncPrepareResult		PrepareTargets(JobBatch* Batch) override
+	{
+		int32 InNumRows = Inputs[0]->Rows();
+		int32 InNumCols = Inputs[0]->Cols();
+		BlobPtrTiles ResultTiles = GetTiles(Inputs, InNumRows, InNumCols, NumRows, NumCols, &MaxRowHeight, &MaxColWidth);
+
+		/// The we combine those tiles into a single result
+		const BufferDescriptor& InputDesc = Inputs[0]->GetDescriptor();
+		BufferDescriptor DesiredOutputDesc = BufferDescriptor::Combine(InputDesc, InDesiredOutputDesc);
+
+		if (DesiredOutputDesc.IsLateBound())
+			DesiredOutputDesc.Format = InputDesc.Format;
+
+		DesiredOutputDesc.Width = MaxColWidth * NumCols;
+		DesiredOutputDesc.Height = MaxRowHeight * NumRows;
+
+		TiledBlobPtr CombinedResultTiled = TiledBlob::InitFromTiles(DesiredOutputDesc, ResultTiles);
+
+		if (ResultOrg)
+			ResultOrg->ResolveLateBound(DesiredOutputDesc, true);
+
+		if (Result && Result.get().get() != ResultOrg.get())
+			Result->ResolveLateBound(DesiredOutputDesc, true);
+
+		std::shared_ptr<CombineTiledBlob_Transform> CombinedTiledBlobMat = std::make_shared<CombineTiledBlob_Transform>(Name, CombinedResultTiled);
+		Job::Transform = CombinedTiledBlobMat;
+
+		return Job::PrepareTargets(Batch);
+	}
+};
+
+//////////////////////////////////////////////////////////////////////////
+TiledBlobPtr T_ArrayGrid::Create(MixUpdateCyclePtr Cycle, BufferDescriptor& InDesiredOutputDesc, TArray<TiledBlobPtr> Inputs, int32 NumRows, int32 NumCols, int32 TargetId)
+{
+	check(!Inputs.IsEmpty());
+
+	int32 InNumRows = Cycle->GetMix()->GetNumXTiles();
+	int32 InNumCols = Cycle->GetMix()->GetNumYTiles();
+	CHashPtrVec InputHashes(Inputs.Num());
+	bool bIsWellDefined = true;
+	uint32 MaxRowHeight = 0;
+	uint32 MaxColWidth = 0;
+
+	BlobPtrTiles ResultTiles = Job_ArrayGrid::GetTiles(Inputs, InNumRows, InNumCols, NumRows, NumCols, &MaxColWidth, &MaxRowHeight, &bIsWellDefined, &InputHashes);
+	TiledBlobPtr FinalResult;
+
+	/// If the result is late bound then we have no option but to resize the result render target through a custom job
+	if (!bIsWellDefined)
+	{
+		CHashPtr Hash = CHash::ConstructFromSources(InputHashes);
+		BufferDescriptor Desc = InDesiredOutputDesc;
+		Desc.Format = BufferFormat::LateBound;
+		Desc.Width = Desc.Height = 0;
+		TiledBlob_PromisePtr CombinedResultTiled = std::make_shared<TiledBlob_Promise>(Desc, InNumRows * NumRows, InNumCols * NumCols, Hash);
+		JobUPtr JobObj = std::make_unique<Job_ArrayGrid>(Cycle->GetMix(), TargetId, Inputs, NumRows, NumCols, MaxColWidth, MaxRowHeight, InDesiredOutputDesc, CombinedResultTiled);
+		TiledBlobPtr CombinedResultOne = T_CombineTiledBlob::Create(Cycle, InDesiredOutputDesc, TargetId, CombinedResultTiled, std::move(JobObj));
+		FinalResult = T_SplitToTiles::Create(Cycle, TargetId, CombinedResultOne);
+	}
+	else
+	{
+		BufferDescriptor DesiredOutputDesc = BufferDescriptor::Combine(Inputs[0]->GetDescriptor(), InDesiredOutputDesc);
+		DesiredOutputDesc.Width = MaxColWidth * NumCols;
+		DesiredOutputDesc.Height = MaxRowHeight * NumRows;
+
+		/// The we combine those tiles into a single result
+		TiledBlobPtr CombinedResultTiled = TiledBlob::InitFromTiles(DesiredOutputDesc, ResultTiles);
+		TiledBlobPtr CombinedResultOne = T_CombineTiledBlob::Create(Cycle, DesiredOutputDesc, TargetId, CombinedResultTiled);
+		FinalResult = T_SplitToTiles::Create(Cycle, TargetId, CombinedResultOne);
+	}
+
+	return FinalResult;
+}

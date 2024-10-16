@@ -164,6 +164,7 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	FORCEINLINE uint32				GetWidth() const { return GetDescriptor().Width; }
 	FORCEINLINE uint32				GetHeight() const { return GetDescriptor().Height; }
+	FORCEINLINE bool				IsWellDefined() { return !IsLateBound() && GetWidth() > 0 && GetHeight() > 0; }
 	//FORCEINLINE const DeviceBufferRef& Buffer() const { return _buffer; }
 
 	FORCEINLINE	DeviceType			GetDeviceType() const { return Buffer.GetDeviceType(); }

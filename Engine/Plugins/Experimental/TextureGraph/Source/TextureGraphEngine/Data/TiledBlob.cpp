@@ -34,7 +34,7 @@ TiledBlob::TiledBlob(const BufferDescriptor& InDesc, const BlobPtrTiles& Tiles)
 
 	for (size_t TileX = 0; TileX < Tiles.Rows() && bIsFinalised; TileX++)
 	{
-		for (size_t TileY = 0; TileY < Tiles.Rows() && bIsFinalised; TileY++)
+		for (size_t TileY = 0; TileY < Tiles.Cols() && bIsFinalised; TileY++)
 		{
 			check(Tiles[TileX][TileY]);
 			BlobPtr Tile = Tiles[TileX][TileY];
@@ -61,7 +61,7 @@ std::shared_ptr<TiledBlob> TiledBlob::InitFromTiles(const BufferDescriptor& InDe
 
 	for (size_t TileX = 0; TileX < Tiles.Rows(); TileX++)
 	{
-		for (size_t TileY = 0; TileY < Tiles.Rows(); TileY++)
+		for (size_t TileY = 0; TileY < Tiles.Cols(); TileY++)
 		{
 			check(Tiles[TileX][TileY]);
 			BlobPtr Tile = Tiles[TileX][TileY];
@@ -99,7 +99,6 @@ TiledBlob::TiledBlob(const BufferDescriptor& InDesc, size_t NumTilesX, size_t Nu
 	, Desc(InDesc)
 {
 	check(NumTilesX > 0 && NumTilesY > 0);
-
 	
 	if (Desc.Format != BufferFormat::LateBound)
 	{
@@ -526,7 +525,7 @@ void TiledBlob::CalcHashNow() const
 		{
 			BlobPtr Tile = Tiles[TileX][TileY];
 
-			if (!Tile || !Tile->IsValid())
+			if (!Tile)
 				return;
 
 			CHashPtr TileHash = Tile->Hash();
@@ -1036,7 +1035,7 @@ TiledBlob_Promise::TiledBlob_Promise(DeviceBufferRef Buffer) : TiledBlob(Buffer)
 {
 }
 
-TiledBlob_Promise::TiledBlob_Promise(const BufferDescriptor& Desc, size_t NumTilesX, size_t NumTilesY, CHashPtr hash) : TiledBlob(Desc, NumTilesX, NumTilesY, hash)
+TiledBlob_Promise::TiledBlob_Promise(const BufferDescriptor& Desc, size_t NumTilesX, size_t NumTilesY, CHashPtr Hash) : TiledBlob(Desc, NumTilesX, NumTilesY, Hash)
 {
 }
 
@@ -1262,12 +1261,16 @@ AsyncBufferResultPtr TiledBlob_Promise::Flush(const ResourceBindInfo& BindInfo)
 	return TiledBlob::Flush(BindInfo);
 }
 
+TiledBlob_Promise& TiledBlob_Promise::operator = (const TiledBlob& RHS)
+{
+	TiledBlob::operator = (RHS);
+	return *this;
+}
+
 TiledBlob_Promise& TiledBlob_Promise::operator = (const TiledBlob_Promise& RHS)
 {
 	TiledBlob::operator = (RHS);
-
 	bMakeSingleBlob = RHS.bMakeSingleBlob;
-
 	return *this;
 }
 

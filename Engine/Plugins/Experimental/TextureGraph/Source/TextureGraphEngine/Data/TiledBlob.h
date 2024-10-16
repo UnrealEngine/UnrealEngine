@@ -123,6 +123,7 @@ public:
 	FORCEINLINE uint32				GetHeight() const { return Desc.Height; }
 	FORCEINLINE bool				TiledTarget() const { return bTiledTarget; }
 	FORCEINLINE bool&				TiledTarget() { return bTiledTarget; }
+	FORCEINLINE bool				IsWellDefined() { return !IsLateBound() && GetWidth() > 0 && GetHeight() > 0; }
 	FORCEINLINE bool				IsValidTileIndex(int32 TileX, int32 TileY) const
 	{
 		return TileX < static_cast<int32>(Tiles.Rows()) && TileY < static_cast<int32>(Tiles.Cols());
@@ -163,6 +164,7 @@ protected:
 
 	virtual void					OnFinaliseInternal(BlobReadyCallback Callback) const override;
 	TiledBlob_Promise&				operator = (const TiledBlob_Promise& RHS);
+	TiledBlob_Promise&				operator = (const TiledBlob& RHS);
 	virtual void					NotifyCallbacks();
 
 	virtual void					AddLinkedBlob(BlobPtr LinkedBlob) override;
