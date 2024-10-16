@@ -25,6 +25,21 @@ StructuredBuffer<float4> EyeAdaptationBuffer;
 uint2 Encodings;
 float2 DisplayGamma;
 
+float SafeRcp(float x)
+{
+	return x > 0.0 ? rcp(x) : 0.0;
+}
+
+float4 InvertAlpha(float4 InColor)
+{
+	return float4(InColor.xyz, 1.0 - InColor.w);
+}
+
+float4 Unpremultiply(float4 InColor)
+{
+	return float4(InColor.xyz * SafeRcp(InColor.w), InColor.w);
+}
+
 void MainPS(
     float4 SvPosition : SV_POSITION,
     out float4 OutColor : SV_Target0
@@ -54,8 +69,11 @@ void MainPS(
         SceneColor.rgb = sRGBToLinear(SceneColor.rgb);
     }
 
+    // The alpha comes from the scene color holdout mask, so we unpremultiply the custom render to get its opaque colors. (No-op on opaque geometry.)
+    CustomColor = InvertAlpha(Unpremultiply(InvertAlpha(CustomColor)));
+
     // TODO: HDR cases will need to be handled explicitely.
-    OutColor.rgb = CustomColor.rgb * SceneColor.a + SceneColor.rgb;
+    OutColor.rgb = SceneColor.rgb + CustomColor.rgb * SceneColor.a;
     OutColor.a = CustomColor.a * SceneColor.a;
 
     BRANCH

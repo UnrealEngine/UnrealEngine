@@ -11,12 +11,6 @@ public class HoldoutComposite : ModuleRules
 		bTreatAsEngineModule = true;
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PrivateIncludePaths.AddRange(
-			new string[] {
-				System.IO.Path.Combine(GetModuleDirectory("Renderer"), "Private"),
-			}
-		);
-
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{

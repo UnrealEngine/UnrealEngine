@@ -37,6 +37,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = General)
 	bool bCompositeSupportsSSR;
 
+	/** Enables the development shader debug feature that routes the Base Color output to Emissive for the separate render. Non-shipping PC build only. */
+	UPROPERTY(config, EditAnywhere, Category = General)
+	bool bUnlitViewmode;
+
 	/** Composite (scene view extension) pass priority, which defaults to before OpenColorIO. */
 	UPROPERTY(config, EditAnywhere, Category = General, AdvancedDisplay)
 	int32 SceneViewExtensionPriority;

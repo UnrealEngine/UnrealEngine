@@ -21,9 +21,6 @@
 #include "ScreenPass.h"
 #include "SystemTextures.h"
 
-// Private renderer includes currently needed...
-#include "SceneRendering.h"
-
 DECLARE_GPU_STAT_NAMED(FHoldoutCompositeDilate, TEXT("HoldoutComposite.Dilate"));
 DECLARE_GPU_STAT_NAMED(FHoldoutCompositeSSRInput, TEXT("HoldoutComposite.SSRInput"));
 DECLARE_GPU_STAT_NAMED(FHoldoutCompositeFinal, TEXT("HoldoutComposite.Final"));
@@ -117,27 +114,11 @@ public:
 		, ViewId(InView.GetViewKey())
 		, ViewFeatureLevel(InView.GetFeatureLevel())
 	{
+		bSceneColorWithTranslucent = true;
 	}
 
 	virtual void OnPreRender(FRDGBuilder& GraphBuilder) override
 	{
-		/**
-		 * Note: We abuse the reflection capture view property in a custom render pass to disable
-		 * primitive alpha holdout during its base pass render. Because the holdout is part of the
-		 * primitive uniform buffer, it cannot easily have true/false states in the same frame.
-		 * We would otherwise need to duplicate the entire primitive so that the main render has
-		 * holdout enabled, while the custom render pass primitive has it disabled.
-		 * 
-		 * Maintaining these duplicates becomes problematic, especially with different types of meshes.
-		 * As a result, we consider this reflection capture property override preferable.
-		*/
-		for (FViewInfo* ViewInfo : Views)
-		{
-			// Holdout is ignored during reflections captures to preserve indirect light (see PRIMITIVE_SCENE_DATA_FLAG_HOLDOUT in BasePassPixelShader.usf)
-			ViewInfo->CachedViewUniformShaderParameters->RenderingReflectionCaptureMask = 1.0f;
-			ViewInfo->ViewUniformBuffer.UpdateUniformBufferImmediate(GraphBuilder.RHICmdList, *ViewInfo->CachedViewUniformShaderParameters);
-		}
-
 		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(RenderTargetSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_RenderTargetable | TexCreate_ShaderResource);
 		RenderTargetTexture = GraphBuilder.CreateTexture(TextureDesc, TEXT("HoldoutCompositeCustomTexture"));
 		AddClearRenderTargetPass(GraphBuilder, RenderTargetTexture, FLinearColor::Black, FIntRect(FInt32Point(), RenderTargetSize));
@@ -145,28 +126,28 @@ public:
 
 	virtual void OnPostRender(FRDGBuilder& GraphBuilder) override
 	{
-		FRDGTextureRef DilatedCRP = CreateDilatedTexture(GraphBuilder);
+		FRDGTextureRef DilatedCRP = CreateDilatedTexture(GraphBuilder, RenderTargetTexture, ViewFeatureLevel);
 
 		ParentExtension->CollectCustomRenderTarget(ViewId, GraphBuilder.ConvertToExternalTexture(DilatedCRP));
 	}
 
 private:
 	
-	FRDGTextureRef CreateDilatedTexture(FRDGBuilder& GraphBuilder)
+	static FRDGTextureRef CreateDilatedTexture(FRDGBuilder& GraphBuilder, FRDGTextureRef InRenderTarget, ERHIFeatureLevel::Type FeatureLevel)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FHoldoutCompositeDilate, "HoldoutComposite.Dilate");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, FHoldoutCompositeDilate);
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ViewFeatureLevel);
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
 
-		const FIntPoint TextureSize = FIntPoint(RenderTargetTexture->Desc.GetSize().X, RenderTargetTexture->Desc.GetSize().Y);
+		const FIntPoint TextureSize = FIntPoint(InRenderTarget->Desc.GetSize().X, InRenderTarget->Desc.GetSize().Y);
 		const FRDGTextureDesc TextureDesc = FRDGTextureDesc::Create2D(TextureSize, PF_FloatRGBA, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource);
 		FRDGTextureRef DilatedTexture = GraphBuilder.CreateTexture(TextureDesc, TEXT("HoldoutCompositeDilatedTexture"));
 
 		// Async compute dilation pass
 		{
 			FHoldoutCompositeDilateShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FHoldoutCompositeDilateShader::FParameters>();
-			PassParameters->InputTexture = RenderTargetTexture;
+			PassParameters->InputTexture = InRenderTarget;
 			PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(DilatedTexture);
 			PassParameters->Dimensions = TextureSize;
 
@@ -324,7 +305,15 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 		InView
 	);
 
-	FSceneInterface::FCustomRenderPassRendererInput PassInput;
+	const UHoldoutCompositeSettings* Settings = GetDefault<UHoldoutCompositeSettings>();
+
+	FSceneInterface::FCustomRenderPassRendererInput PassInput{};
+	PassInput.EngineShowFlags = InViewFamily.EngineShowFlags;
+	PassInput.EngineShowFlags.DisableFeaturesForUnlit();
+	PassInput.EngineShowFlags.SetTranslucency(true);
+	PassInput.EngineShowFlags.SetUnlitViewmode(Settings ? Settings->bUnlitViewmode : false);
+	PassInput.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+
 	// Note: Incoming view location is invalid for scene captures
 	PassInput.ViewLocation = InView.bIsSceneCapture ? InView.ViewMatrices.GetViewOrigin() : InView.ViewLocation;
 	PassInput.ViewRotationMatrix = InView.ViewMatrices.GetViewMatrix().RemoveTranslation();

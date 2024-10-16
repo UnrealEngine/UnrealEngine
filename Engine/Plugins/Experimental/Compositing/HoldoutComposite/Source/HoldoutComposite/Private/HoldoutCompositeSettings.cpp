@@ -7,6 +7,7 @@
 UHoldoutCompositeSettings::UHoldoutCompositeSettings()
 	: bCompositeFollowsSceneExposure(false)
 	, bCompositeSupportsSSR(true)
+	, bUnlitViewmode(true)
 	, SceneViewExtensionPriority(100 + 1 /* OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 */)
 { }
 
