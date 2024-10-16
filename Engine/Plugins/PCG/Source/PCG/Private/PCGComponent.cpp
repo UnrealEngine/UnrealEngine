@@ -790,7 +790,12 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 
 void UPCGComponent::Cleanup()
 {
-	if ((!bGenerated && !IsGenerating()) || !GetSubsystem() || IsCleaningUp())
+	if (!GetSubsystem() || IsCleaningUp())
+	{
+		return;
+	}
+
+	if (!bGenerated && !IsGenerating() && GeneratedResources.IsEmpty())
 	{
 		return;
 	}
@@ -931,7 +936,12 @@ void UPCGComponent::CleanupLocal(bool bRemoveComponents, bool bSave, const TArra
 
 FPCGTaskId UPCGComponent::CleanupInternal(bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies)
 {
-	if ((!bGenerated && !IsGenerating()) || !GetSubsystem() || IsCleaningUp())
+	if (!GetSubsystem() || IsCleaningUp())
+	{
+		return InvalidPCGTaskId;
+	}
+
+	if (!bGenerated && !IsGenerating() && GeneratedResources.IsEmpty())
 	{
 		return InvalidPCGTaskId;
 	}
