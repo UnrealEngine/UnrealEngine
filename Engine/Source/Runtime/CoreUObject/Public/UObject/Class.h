@@ -1335,11 +1335,11 @@ public:
 			{
 				if constexpr (TStructOpsTypeTraits<CPPSTRUCT>::WithNoInitConstructor)
 				{
-					new (Dest) CPPSTRUCT(ForceInit);
+					::new (Dest) CPPSTRUCT(ForceInit);
 				}
 				else
 				{
-					new (Dest) CPPSTRUCT();
+					::new (Dest) CPPSTRUCT();
 				}
 			}
 		}
@@ -1354,11 +1354,11 @@ public:
 			{
 				if constexpr (TStructOpsTypeTraits<CPPSTRUCT>::WithNoInitConstructor)
 				{
-					new (Dest) CPPSTRUCT(ForceInit);
+					::new (Dest) CPPSTRUCT(ForceInit);
 				}
 				else
 				{
-					new (Dest) CPPSTRUCT;
+					::new (Dest) CPPSTRUCT;
 				}
 			}
 		}
