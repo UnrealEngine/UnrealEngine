@@ -144,9 +144,11 @@ private:
 		/* Async thread is not allowed to access PackageData, so store its name.The name is immutable for vertex lifetime. */
 		FName PackageName;
 		TArray<FVertexData*> IterativelyModifiedListeners;
+		TSet<FVertexData*> UnreadyDependencies;
 		UE::Cook::FPackageData* PackageData = nullptr;
 		bool bAnyCookable = true;
 		bool bPulledIntoCluster = false;
+		bool bWaitingOnUnreadyDependencies = false;
 		/** Settings and Results for each of the GraphSearch's FetchPlatforms. Element n corresponds to FetchPlatform n. */
 		TUniquePtr<FQueryPlatformData[]> PlatformData;
 	};
