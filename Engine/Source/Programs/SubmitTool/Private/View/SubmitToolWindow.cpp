@@ -26,11 +26,10 @@ TSharedRef<SDockTab> SubmitToolWindow::BuildMainTab(TSharedPtr<SWindow> InParent
 							if(!Tab->GetParentWindow()->IsWindowMaximized())
 							{
 								FSubmitToolUserPrefs::Get()->WindowPosition = Tab->GetParentWindow()->GetPositionInScreen();
-								FSubmitToolUserPrefs::Get()->WindowSize = Tab->GetParentWindow()->GetSizeInScreen();
+								FSubmitToolUserPrefs::Get()->WindowSize = Tab->GetParentWindow()->GetClientSizeInScreen();
 							}
 						})
 		.Label_Lambda([&ModelInterface = ModelInterface]() {return FText::FromString(FString::Printf(TEXT("Changelist: %s"), *ModelInterface->GetCLID())); });
-
 
 	if (ModelInterface->CheckForNewVersion())
 	{

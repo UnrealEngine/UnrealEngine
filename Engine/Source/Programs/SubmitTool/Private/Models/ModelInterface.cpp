@@ -46,22 +46,22 @@ FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
 	SourceControlService = MakeShared<FSubmitToolPerforce>(InParameters);
 	ServiceProvider->RegisterService<ISTSourceControlService>(SourceControlService.ToSharedRef());
 	ValidationService = MakeShared<FTasksService>(InParameters.Validators, TEXT("SubmitTool.StandAlone.Validator"));
-	ServiceProvider->RegisterService<FTasksService>(ValidationService.ToSharedRef());
+	ServiceProvider->RegisterService<FTasksService>(ValidationService.ToSharedRef(), TEXT("ValidationService"));
 	PresubmitOperationsService = MakeShared<FTasksService>(InParameters.PresubmitOperations, TEXT("SubmitTool.StandAlone.PresubmitOperation"));
-	ServiceProvider->RegisterService<FTasksService>(PresubmitOperationsService.ToSharedRef());
+	ServiceProvider->RegisterService<FTasksService>(PresubmitOperationsService.ToSharedRef(), TEXT("PresubmitOperationsService"));
 	CredentialsService = MakeShared<FCredentialsService>(InParameters.OAuthParameters);
 	ServiceProvider->RegisterService<FCredentialsService>(CredentialsService.ToSharedRef());
 	ChangelistService = MakeShared<FChangelistService>(InParameters.GeneralParameters, SourceControlService, CLReadyCallback, CLRefreshCallback);
 	ServiceProvider->RegisterService<FChangelistService>(ChangelistService.ToSharedRef());
-	P4LockdownService = MakeShared<FP4LockdownService>(InParameters.P4LockdownParameters, ServiceProvider.ToSharedRef());
+	P4LockdownService = MakeShared<FP4LockdownService>(InParameters.P4LockdownParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FP4LockdownService>(P4LockdownService.ToSharedRef());
 	TagService = MakeShared<FTagService>(InParameters, ChangelistService);
 	ServiceProvider->RegisterService<FTagService>(TagService.ToSharedRef());
-	SwarmService = MakeShared<FSwarmService>(ServiceProvider.ToSharedRef());
+	SwarmService = MakeShared<FSwarmService>(ServiceProvider);
 	ServiceProvider->RegisterService<FSwarmService>(SwarmService.ToSharedRef());
-	PreflightService = MakeShared<FPreflightService>(InParameters.HordeParameters, this, ServiceProvider.ToSharedRef());
+	PreflightService = MakeShared<FPreflightService>(InParameters.HordeParameters, this, ServiceProvider);
 	ServiceProvider->RegisterService<FPreflightService>(PreflightService.ToSharedRef());
-	JiraService = MakeShared<FJiraService>(InParameters.JiraParameters, 256, ServiceProvider.ToSharedRef());
+	JiraService = MakeShared<FJiraService>(InParameters.JiraParameters, 256, ServiceProvider);
 	ServiceProvider->RegisterService<FJiraService>(JiraService.ToSharedRef());
 	FNIntegrationService = MakeShared<FIntegrationService>(InParameters.IntegrationParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FIntegrationService>(FNIntegrationService.ToSharedRef());
@@ -151,6 +151,8 @@ FModelInterface::~FModelInterface()
 	ValidationService->OnTasksQueueFinished.Remove(OnValidationFinishedHandle);
 	ValidationService->OnSingleTaskFinished.Remove(OnSingleValidationFinishedHandle);
 	PresubmitOperationsService->OnTasksQueueFinished.Remove(OnPresubmitFinishedHandle);
+
+	ServiceProvider.Reset();
 }
 
 void FModelInterface::Dispose() const
@@ -172,6 +174,7 @@ void FModelInterface::Dispose() const
 	}
 
 	ServiceProvider->GetService<ICacheDataService>()->SaveCacheToDisk();
+	ValidationService->StopTasks();
 }
 
 void FModelInterface::ParseValidators() const

@@ -34,7 +34,7 @@ public:
 	FPreflightService(
 		const FHordeParameters& InSettings,
 		FModelInterface* InModelInterface,
-		TSharedRef<FSubmitToolServiceProvider> InServiceProvider);
+		TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	~FPreflightService();
 
 	void RequestPreflight();
@@ -86,7 +86,7 @@ private:
 	const FHordeParameters Definition;
 
 	// services we depend on
-	TSharedRef<FSubmitToolServiceProvider> ServiceProvider;
+	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	FTag* PreflightTag;
 	FModelInterface* ModelInterface;
 

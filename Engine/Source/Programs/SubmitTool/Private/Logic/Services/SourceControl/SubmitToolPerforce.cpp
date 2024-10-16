@@ -249,7 +249,7 @@ UE::Tasks::TTask<bool> FSubmitToolPerforce::GetStream(const FString& InStream, b
 
 void FSubmitToolPerforce::GetUsers(const FOnUsersGet::FDelegate& Callback)
 {
-	if(!CachedUsersArray.IsEmpty())
+	if(UserTask.IsValid() && UserTask.IsCompleted() && !CachedUsersArray.IsEmpty())
 	{
 		Callback.ExecuteIfBound(CachedUsersArray);
 		return;
@@ -442,7 +442,7 @@ const FString FSubmitToolPerforce::GetRecentUsersFilepath() const
 
 void FSubmitToolPerforce::GetGroups(const FOnGroupsGet::FDelegate& Callback)
 {
-	if(!CachedGroupsArray.IsEmpty())
+	if(GroupTask.IsValid() && GroupTask.IsCompleted() && !CachedGroupsArray.IsEmpty())
 	{
 		Callback.ExecuteIfBound(CachedGroupsArray);
 		return;

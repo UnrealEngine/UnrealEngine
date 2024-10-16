@@ -23,7 +23,7 @@
 FPreflightService::FPreflightService(
 	const FHordeParameters& InSettings,
 	FModelInterface* InModelInterface,
-	TSharedRef<FSubmitToolServiceProvider> InServiceProvider)
+	TWeakPtr<FSubmitToolServiceProvider> InServiceProvider)
 	:
 	Definition(InSettings),
 	ServiceProvider(InServiceProvider),
@@ -36,7 +36,7 @@ FPreflightService::FPreflightService(
 	DeleteShelveCallback = FSourceControlOperationComplete::CreateRaw(this, &FPreflightService::OnDeleteShelveOperationComplete);
 	CreateShelveCallback = FSourceControlOperationComplete::CreateRaw(this, &FPreflightService::OnCreateShelveOperationComplete);
 
-	PreflightTag = ServiceProvider->GetService<FTagService>()->GetTag(TEXT("#preflight"));
+	PreflightTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTag(TEXT("#preflight"));
 }
 
 FPreflightService::~FPreflightService()
@@ -47,7 +47,7 @@ FPreflightService::~FPreflightService()
 
 bool FPreflightService::Tick(float DeltaTime)
 {
-	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider->GetService<FChangelistService>();
+	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 	switch(State)
 	{
 		//////////////////////////////////////////////////
@@ -128,7 +128,7 @@ TMap<FString, FStringFormatArg> FPreflightService::GetFormatParameters() const
 	TMap<FString, FStringFormatArg> FormatMap =
 	{
 		{ TEXT("URL"), Definition.HordeServerAddress },
-		{ TEXT("CLID"), ServiceProvider->GetService<FChangelistService>()->GetCLID()}
+		{ TEXT("CLID"), ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID()}
 	};
 
 	FormatMap.Add(TEXT("Stream"), StreamName);
@@ -153,7 +153,7 @@ void FPreflightService::RequestPreflight()
 {
 	if(State == EPreflightServiceState::Idle)
 	{
-		if(!ServiceProvider->GetService<ISTSourceControlService>()->GetClientStreams().IsEmpty())
+		if(!ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetClientStreams().IsEmpty())
 		{
 			UE_LOG(LogSubmitTool, Log, TEXT("Preflight: Requesting..."));
 			State = EPreflightServiceState::RequestDeleteShelve;
@@ -204,13 +204,13 @@ void FPreflightService::Requeue()
 
 void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuthToken)
 {
-	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider->GetService<FCredentialsService>();
+	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
 	if(Definition.HordeServerAddress.IsEmpty() || !CredentialsService->IsOIDCTokenEnabled())
 	{
 		return;
 	}
 
-	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider->GetService<FChangelistService>();
+	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 
 	// Don't bother with the default changelist
 	if(ChangelistService->GetCLID() == TEXT("default"))
@@ -313,7 +313,7 @@ void FPreflightService::FetchPreflightInfo(bool bRequeue, const FString& InOAuth
 							// Only log when there's a different number of preflights
 							if(!HordePreflights.IsValid() || HordePreflights->PreflightList.Num() != NewHordePreflights->PreflightList.Num())
 							{
-								UE_LOG(LogSubmitTool, Log, TEXT("Retrieved %d preflights for CL %s"), NewHordePreflights->PreflightList.Num(), *ServiceProvider->GetService<FChangelistService>()->GetCLID());
+								UE_LOG(LogSubmitTool, Log, TEXT("Retrieved %d preflights for CL %s"), NewHordePreflights->PreflightList.Num(), *ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID());
 							}
 
 							HordePreflights = MoveTemp(NewHordePreflights);
@@ -509,10 +509,10 @@ void FPreflightService::FetchUnlinkedPreflight(const FString& InPreflightId, boo
 
 void FPreflightService::StartPreflight()
 {
-	TSharedPtr<ISTSourceControlService> SCCService = ServiceProvider->GetService<ISTSourceControlService>();
+	TSharedPtr<ISTSourceControlService> SCCService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
 	StreamName = SCCService->GetRootStreamName();
 
-	const TArray<FString>& ShelvedPaths = ServiceProvider->GetService<FChangelistService>()->GetShelvedFilesDepotPaths(true);
+	const TArray<FString>& ShelvedPaths = ServiceProvider.Pin()->GetService<FChangelistService>()->GetShelvedFilesDepotPaths(true);
 
 	if (ShelvedPaths.IsEmpty())
 	{
@@ -621,9 +621,9 @@ void FPreflightService::OnCreateShelveOperationComplete(const FSourceControlOper
 
 bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate) const
 {
-	FConfiguration::AddOrUpdateEntry(TEXT("$(StreamRoot)"),	ServiceProvider->GetService<ISTSourceControlService>()->GetRootStreamName());
+	FConfiguration::AddOrUpdateEntry(TEXT("$(StreamRoot)"),	ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetRootStreamName());
 
-	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider->GetService<FChangelistService>();
+	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 
 	// Get the list of files in the changelist
 	const TArray<FString>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesDepotPaths() : ChangelistService->GetFilesDepotPaths();
@@ -652,7 +652,7 @@ FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefi
 	TStringBuilder<256> AdditionalTaskStrBuilder;
 	const FString BaseString = TEXT("&id-additional-tasks.");
 	const FString EndString = TEXT("=true");
-	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider->GetService<FChangelistService>();
+	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 
 	const TArray<FString>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesDepotPaths() : ChangelistService->GetFilesDepotPaths();
 	for(const FPreflightAdditionalTask& AdditionalTask : InTemplate.AdditionalTasks)
@@ -681,7 +681,7 @@ EDialogFactoryResult FPreflightService::ShowRecreateShelveDialog() const
 		ModelInterface->GetMainTab().Pin()->GetParentWindow()->DrawAttention(FWindowDrawAttentionParameters());
 	}
 
-	const FText TextTitle = FText::FromString(FString::Printf(TEXT("Preflight CL %s: Recreate shelved files?"), *ServiceProvider->GetService<FChangelistService>()->GetCLID()));
+	const FText TextTitle = FText::FromString(FString::Printf(TEXT("Preflight CL %s: Recreate shelved files?"), *ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID()));
 	const FText TextDescription = FText::FromString(TEXT("There are already shelved files in this changelist.\n\nDo you want to delete and recreate your shelf from the latest changes in your local files for use in the preflight?"));
 
 	return FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Re-shelve files"), TEXT("Use existing Shelve"), TEXT("Cancel") });
@@ -694,7 +694,7 @@ EDialogFactoryResult FPreflightService::ShowUpdatePreflightTagDialog() const
 		ModelInterface->GetMainTab().Pin()->GetParentWindow()->DrawAttention(FWindowDrawAttentionParameters());
 	}
 
-	const FText TextTitle = FText::FromString(FString::Printf(TEXT("Preflight CL %s: Newer preflight available"), *ServiceProvider->GetService<FChangelistService>()->GetCLID()));
+	const FText TextTitle = FText::FromString(FString::Printf(TEXT("Preflight CL %s: Newer preflight available"), *ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID()));
 	const FText TextDescription = FText::FromString(FString::Printf(TEXT("There is a newer preflight for this changelist:\n<a id=\"browser\" style=\"Hyperlink\" href=\"%sjob/%s\">%s - %s</>\n\nDo you want to update the #preflight tag?"), *Definition.HordeServerAddress, *HordePreflights->PreflightList[0].ID, *HordePreflights->PreflightList[0].Name, *HordePreflights->PreflightList[0].ID));
 
 	return FDialogFactory::ShowDialog(TextTitle, TextDescription, TArray<FString>{ TEXT("Update Tag Value"), TEXT("Cancel") });

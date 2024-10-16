@@ -70,4 +70,3 @@ protected:
 	FTSTicker::FDelegateHandle TickerHandle;
 };
 
-Expose_TNameOf(FTasksService);

@@ -17,7 +17,7 @@ class FP4LockdownService : public ISubmitToolService
 {	
 public:
 	FP4LockdownService() = delete;
-	FP4LockdownService(const FP4LockdownParameters& InParameters, TSharedPtr<FSubmitToolServiceProvider> InServiceProvider);
+	FP4LockdownService(const FP4LockdownParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	bool ArePathsInLockdown(const TArray<FString>& InPaths, bool& bOutAllowlisted);
 	bool IsBlockingOperationRunning() const
 	{
@@ -52,7 +52,7 @@ private:
 
 	TMap<FString, FSharedBuffer> DownloadedFiles;
 	UE::Tasks::TTask<bool> ConfigFilesTask;
-	TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;
+	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	const FP4LockdownParameters& Parameters;
 	TArray<FAllowListData> AllowListData;
 	TArray<FOverrideData> OverrideData;

@@ -12,7 +12,7 @@
 #include "Internationalization/Regex.h"
 #include "Configuration/Configuration.h"
 
-FP4LockdownService::FP4LockdownService(const FP4LockdownParameters& InParameters, TSharedPtr<FSubmitToolServiceProvider> InServiceProvider)
+FP4LockdownService::FP4LockdownService(const FP4LockdownParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider)
 : 	ServiceProvider(InServiceProvider), Parameters(InParameters)
 {
 	using namespace UE::Tasks;
@@ -172,7 +172,7 @@ FP4LockdownService::FPathLockdownResult FP4LockdownService::IsPathInLockdown(con
 bool FP4LockdownService::GetConfigFile(const FString& InConfigId, const FString& InDepotPath)
 {
 	TArray<FSharedBuffer> FileBuffers;
-	if(ServiceProvider->GetService<ISTSourceControlService>()->DownloadFiles(InDepotPath, FileBuffers).GetResult() && FileBuffers.Num() > 0)
+	if(ServiceProvider.Pin()->GetService<ISTSourceControlService>()->DownloadFiles(InDepotPath, FileBuffers).GetResult() && FileBuffers.Num() > 0)
 	{
 		FScopeLock Scope(&FileMutex);
 		

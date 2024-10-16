@@ -20,7 +20,7 @@ class FJiraService final : public ISubmitToolService
 {
 public:
 	FJiraService() = delete;
-	FJiraService(const FJiraParameters& InJiraSettings, const int32 InMaxResults, TSharedRef<FSubmitToolServiceProvider> InServiceProvider);
+	FJiraService(const FJiraParameters& InJiraSettings, const int32 InMaxResults, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	~FJiraService();
 
 	bool FetchJiraTickets(bool InForce = false);
@@ -63,7 +63,7 @@ private:
 	int32 TotalIssues;
 	TMap<FString, FJiraIssue> JiraIssues;
 
-	TSharedRef<FSubmitToolServiceProvider> ServiceProvider;
+	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 };
 
 Expose_TNameOf(FJiraService);

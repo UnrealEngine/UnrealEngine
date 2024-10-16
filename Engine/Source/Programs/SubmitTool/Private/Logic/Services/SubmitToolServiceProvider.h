@@ -25,9 +25,31 @@ public:
 	}
 
 	template<DerivedFromISubmitToolService T>
+	TSharedPtr<T> GetService(const FString& InName)
+	{
+		if (Services.Contains(InName))
+		{
+			return StaticCastSharedPtr<T>(Services[InName]);
+		}
+
+		return nullptr;
+	}
+
+	template<DerivedFromISubmitToolService T>
 	void RegisterService(TSharedRef<T> InService)
 	{
-		Services.FindOrAdd(TNameOf<T>::GetName(), StaticCastSharedPtr<ISubmitToolService>(InService.ToSharedPtr()));
+		TSharedPtr<ISubmitToolService>& Service = Services.FindOrAdd(TNameOf<T>::GetName());
+		ensureAlwaysMsgf(Service == nullptr, TEXT("Service %s was re-registered"), TNameOf<T>::GetName());
+		Service = StaticCastSharedPtr<ISubmitToolService>(InService.ToSharedPtr());
+	}
+
+
+	template<DerivedFromISubmitToolService T>
+	void RegisterService(TSharedRef<T> InService, const FString& InName)
+	{
+		TSharedPtr<ISubmitToolService>& Service = Services.FindOrAdd(InName);
+		ensureAlwaysMsgf(Service == nullptr, TEXT("Service %s was re-registered"), *InName);
+		Service = StaticCastSharedPtr<ISubmitToolService>(InService.ToSharedPtr());
 	}
 
 private:

@@ -18,7 +18,7 @@ DECLARE_DELEGATE_TwoParams(OnCreateReviewComplete, bool, const FString&)
 class FSwarmService : public ISubmitToolService
 {
 public:
-	FSwarmService(TSharedRef<FSubmitToolServiceProvider> InServiceProvider);
+	FSwarmService(TWeakPtr<FSubmitToolServiceProvider> InServiceProvider);
 	void FetchReview(const OnGetReviewComplete& OnComplete);
 
 	void CreateReview(const OnCreateReviewComplete& OnComplete);
@@ -64,7 +64,7 @@ private:
 	TSharedPtr<IHttpRequest> CreateSwarmRequest;
 	TSharedPtr<IHttpRequest> UpdateSwarmRequest;
 
-	TSharedRef<FSubmitToolServiceProvider> ServiceProvider;
+	TWeakPtr<FSubmitToolServiceProvider> ServiceProvider;
 	FString SwarmURL;
 	TUniquePtr<FSwarmReview> Review = nullptr;
 

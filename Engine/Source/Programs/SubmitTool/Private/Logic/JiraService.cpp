@@ -20,7 +20,7 @@
 #include "Configuration/Configuration.h"
 
 
-FJiraService::FJiraService(const FJiraParameters& InJiraSettings, const int32 InMaxResults, TSharedRef<FSubmitToolServiceProvider> InServiceProvider) :
+FJiraService::FJiraService(const FJiraParameters& InJiraSettings, const int32 InMaxResults, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider) :
 	Definition(InJiraSettings),
 	MaxResults(InMaxResults),
 	ServiceProvider(InServiceProvider)
@@ -43,7 +43,7 @@ FJiraService::~FJiraService()
 
 bool FJiraService::FetchJiraTickets(bool InForce)
 {
-	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider->GetService<FCredentialsService>();
+	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
 	if(CredentialsService->HasCredentials() && !Definition.ServerAddress.IsEmpty())
 	{
 		if (InForce || (JiraIssues.Num() == 0 && CredentialsService->AreCredentialsValid()))
@@ -73,7 +73,7 @@ void FJiraService::QueryIssues()
 	
 	JiraRequest->OnProcessRequestComplete().BindRaw(this, &FJiraService::QueryIssues_HttpRequestComplete);
 
-	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider->GetService<FCredentialsService>();
+	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
 	FString Url = FString::Format(TEXT("https://{0}/rest/api/2/search?maxResults={1}&jql=assignee={2}"), { Definition.ServerAddress, this->MaxResults, CredentialsService->GetUsername()});
 
 	JiraRequest->SetURL(Url);
@@ -88,7 +88,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 {
 	JiraRequest = nullptr;
 	bOngoingRequest = false;
-	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider->GetService<FCredentialsService>();
+	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
 
 	if (!bSucceeded)
 	{
@@ -247,7 +247,7 @@ void FJiraService::SaveJiraIssues() const
 void FJiraService::LoadJiraIssues()
 {
 	// do not load the issues if there is no credentials
-	if (!ServiceProvider->GetService<FCredentialsService>()->HasCredentials())
+	if (!ServiceProvider.Pin()->GetService<FCredentialsService>()->HasCredentials())
 	{
 		return;
 	}
@@ -318,7 +318,7 @@ void FJiraService::GetuserInfo()
 
 	HttpRequest->SetURL(Url);
 
-	HttpRequest->SetHeader(TEXT("Authorization"), TEXT("Basic ") + ServiceProvider->GetService<FCredentialsService>()->GetEncodedLoginString());
+	HttpRequest->SetHeader(TEXT("Authorization"), TEXT("Basic ") + ServiceProvider.Pin()->GetService<FCredentialsService>()->GetEncodedLoginString());
 	HttpRequest->SetVerb(TEXT("GET"));
 	HttpRequest->ProcessRequest();
 }
@@ -335,7 +335,7 @@ void FJiraService::GetuserInfo_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 	{
 		if (EHttpResponseCodes::IsOk(HttpResponse->GetResponseCode()))
 		{
-			ServiceProvider->GetService<FCredentialsService>()->SetCredentialsValid(true);
+			ServiceProvider.Pin()->GetService<FCredentialsService>()->SetCredentialsValid(true);
 			FString ResponseStr = HttpResponse->GetContentAsString();
 
 			TSharedPtr<FJsonObject> RootJsonObject;
@@ -366,7 +366,7 @@ void FJiraService::GetIssueAndCreateServiceDeskRequest(const FString& Key, const
 	
 	FString Url = FString::Format(TEXT("https://{0}/rest/api/2/issue/{1}"), { Definition.ServerAddress, Key });
 	HttpRequest->SetURL(Url);
-	HttpRequest->SetHeader(TEXT("Authorization"), TEXT("Basic ") + ServiceProvider->GetService<FCredentialsService>()->GetEncodedLoginString());
+	HttpRequest->SetHeader(TEXT("Authorization"), TEXT("Basic ") + ServiceProvider.Pin()->GetService<FCredentialsService>()->GetEncodedLoginString());
 	HttpRequest->SetVerb(TEXT("GET"));
 
 	HttpRequest->ProcessRequest();
@@ -460,7 +460,7 @@ void FJiraService::CreateServiceDeskRequest(TSharedPtr<FJsonObject> InBaseJiraJs
 
 	if(!Definition.PreflightField.IsEmpty())
 	{		
-		const FTag* PreflightTag = ServiceProvider->GetService<FTagService>()->GetTag(TEXT("#preflight"));
+		const FTag* PreflightTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTag(TEXT("#preflight"));
 		if (PreflightTag != nullptr && PreflightTag->GetValues().Num() > 0)
 		{
 			FString PreflightTagValue = PreflightTag->GetValues()[0];
@@ -469,7 +469,7 @@ void FJiraService::CreateServiceDeskRequest(TSharedPtr<FJsonObject> InBaseJiraJs
 			{
 				if(!PreflightTagValue.Contains(TEXT("/job/")))
 				{
-					RequestFieldValuesJson->SetStringField(Definition.PreflightField, FString::Format(TEXT("{0}job/{1}"), { ServiceProvider->GetService<FPreflightService>()->GetHordeServerAddress(), PreflightTagValue }));
+					RequestFieldValuesJson->SetStringField(Definition.PreflightField, FString::Format(TEXT("{0}job/{1}"), { ServiceProvider.Pin()->GetService<FPreflightService>()->GetHordeServerAddress(), PreflightTagValue }));
 				}
 				else
 				{
@@ -480,7 +480,7 @@ void FJiraService::CreateServiceDeskRequest(TSharedPtr<FJsonObject> InBaseJiraJs
 	}
 
 	FString Requestor = FConfiguration::Substitute(TEXT("$(USER)"));
-	TSharedPtr<FUserData> LocalUserData = ServiceProvider->GetService<ISTSourceControlService>()->GetUserDataFromCache(Requestor);
+	TSharedPtr<FUserData> LocalUserData = ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetUserDataFromCache(Requestor);
 	if (LocalUserData.IsValid())
 	{
 		Requestor = LocalUserData.Get()->Email;
