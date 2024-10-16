@@ -910,7 +910,7 @@ void FPixelShaderInOut_MainPS(
 #if (MATERIALBLENDING_ALPHAHOLDOUT || SUBSTRATE_BLENDING_ALPHAHOLDOUT)
 	const bool bIsHoldout = true;
 #else
-	const bool bIsHoldout = (GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HOLDOUT);
+	const bool bIsHoldout = (GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HOLDOUT) && ResolvedView.bAllowPrimitiveAlphaHoldout;
 #endif
 #endif
 
@@ -2257,26 +2257,22 @@ void FPixelShaderInOut_MainPS(
 	// Only include the holdout logic if the Renderer is forwarding its alpha channel to post-processing
 	if (bIsHoldout)
 	{
-		// Ignore primitive holdout during reflection captures
-		if(ResolvedView.RenderingReflectionCaptureMask == 0)
-		{
-			// Discard this pixel so that nothing gets written to the G-Buffers and alpha is kept as its default value (background)
-
+		// Discard this pixel so that nothing gets written to the G-Buffers and alpha is kept as its default value (background)
 #if MATERIALBLENDING_SOLID || MATERIALBLENDING_MASKED
-			// This catches the common case as well as handles cases where Opacity has a different meaning, such as for Subsurface materials
-			Out.MRT[0] = half4(0.0, 0.0, 0.0, 1.0);
+		// This catches the common case as well as handles cases where Opacity has a different meaning, such as for Subsurface materials
+		Out.MRT[0] = half4(0.0, 0.0, 0.0, 1.0);
 #elif MATERIALBLENDING_MODULATE
-			Out.MRT[0] = half4(0.0, 0.0, 0.0, Opacity);
-			// Alternative method. Keep MRT[0] as it is to get a closer look to path tracing:
-			//	Out.MRT[0] = half4(FoggedColor, Opacity);
-			// MATERIALBLENDING_MODULATE comments in the holdout pass.
+		Out.MRT[0] = half4(0.0, 0.0, 0.0, Opacity);
+		// Alternative method. Keep MRT[0] as it is to get a closer look to path tracing:
+		//	Out.MRT[0] = half4(FoggedColor, Opacity);
+		// MATERIALBLENDING_MODULATE comments in the holdout pass.
 #elif SUBSTRATE_TRANSLUCENT_MATERIAL
 	#if SUBSTRATE_BLENDING_ALPHAHOLDOUT
-			//This is not the translucent holdout pass, do not reset Out.MRT[0] so holdout can accumulate color contribution.
+		//This is not the translucent holdout pass, do not reset Out.MRT[0] so holdout can accumulate color contribution.
 	#elif SUBSTRATE_BLENDING_TRANSLUCENT_COLOREDTRANSMITTANCE
-			Out.MRT[0] = half4(0.0, 0.0, 0.0, DualBlendSurfaceCoverage);
+		Out.MRT[0] = half4(0.0, 0.0, 0.0, DualBlendSurfaceCoverage);
 	#elif SUBSTRATE_BLENDING_TRANSLUCENT_GREYTRANSMITTANCE
-			Out.MRT[0] = half4(0.0, 0.0, 0.0, DualBlendSurfaceCoverage);
+		Out.MRT[0] = half4(0.0, 0.0, 0.0, DualBlendSurfaceCoverage);
 	#endif
 			
 #else
@@ -2289,11 +2285,10 @@ void FPixelShaderInOut_MainPS(
 #endif
 
 #if USES_GBUFFER
-			Out.MRT[1] = 0.0;
-			Out.MRT[2] = 0.0;
-			Out.MRT[3] = 0.0;
+		Out.MRT[1] = 0.0;
+		Out.MRT[2] = 0.0;
+		Out.MRT[3] = 0.0;
 #endif
-		}
 	}
 
 #if MATERIALBLENDING_ANY_TRANSLUCENT || MATERIALBLENDING_ALPHACOMPOSITE || MATERIALBLENDING_ALPHAHOLDOUT

@@ -2973,10 +2973,10 @@ inline const FViewFamilyInfo& GetViewFamilyInfo(const TArrayView<const FViewInfo
 }
 
 /** Checks whether primitive alpha holdout is active.*/
-bool IsPrimitiveAlphaHoldoutEnabled(EShadingPath ShadingPath);
+bool IsPrimitiveAlphaHoldoutEnabled(const FViewInfo& View);
 
 /** Checks whether primitive alpha holdout is active for any view.*/
-bool IsPrimitiveAlphaHoldoutEnabledForAnyView(TArrayView<FViewInfo> Views);
+bool IsPrimitiveAlphaHoldoutEnabledForAnyView(TArrayView<const FViewInfo> Views);
 
 bool SceneCaptureRequiresAlphaChannel(const FSceneView& View);
 

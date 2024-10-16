@@ -621,7 +621,7 @@ FScreenPassTexture FTranslucencyComposition::AddPass(
 		SeparateTranslucencyTexture = GraphBuilder.RegisterExternalTexture(GSystemTextures.BlackAlphaOneDummy);
 	}
 
-	bool bPassthroughAlpha = IsPrimitiveAlphaHoldoutEnabled(GetFeatureLevelShadingPath(View.GetFeatureLevel()));
+	bool bPassthroughAlpha = IsPrimitiveAlphaHoldoutEnabled(View);
 
 	const TCHAR* OpName = nullptr;
 	FRHIBlendState* BlendState = nullptr;
