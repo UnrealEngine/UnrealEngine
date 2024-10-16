@@ -16,6 +16,12 @@ namespace Gauntlet
 	/// </summary>
 	public class RpcLibrary
 	{
+		public class SimpleResponse
+		{
+			public bool Succeeded;
+			public string Value;
+		}
+
 		public static bool ValidateTarget(RpcTarget InTarget)
 		{
 			try
@@ -129,6 +135,50 @@ namespace Gauntlet
 				if (ResponseObject == null)
 				{
 					throw new TestException("Failed to deserialize HTTP Response!");
+				}
+
+				return ResponseObject;
+			}
+			catch (TestException)
+			{
+				throw;
+			}
+			catch (Exception Ex)
+			{
+				string ErrorMsg = string.Format("Failed to Get Response as Object. Message: {0}, Stacktrace: {1}", Ex.Message, Ex.StackTrace);
+				Log.Error(ErrorMsg);
+				throw new TestException(ErrorMsg);
+			}
+
+		}
+
+		public static SimpleResponse GetSimpleResponse(HttpResponseMessage InResponse, bool bExceptionIfEmpty = false)
+		{
+			try
+			{
+				if (!bExceptionIfEmpty && InResponse == null)
+				{
+					return new SimpleResponse { Succeeded = false, Value = string.Empty };
+				}
+				StreamReader responseReader = new StreamReader(InResponse.Content.ReadAsStream());
+				if (!bExceptionIfEmpty && responseReader == null)
+				{
+					return new SimpleResponse { Succeeded = false, Value = string.Empty };
+				}
+				string ResponseString = responseReader.ReadToEnd();
+				responseReader.Close();
+				SimpleResponse ResponseObject = JsonConvert.DeserializeObject<SimpleResponse>(ResponseString);
+
+				if (ResponseObject == null)
+				{
+					if (bExceptionIfEmpty)
+					{
+						throw new TestException("Failed to deserialize HTTP Response!");
+					}
+					else
+					{
+						return new SimpleResponse { Succeeded = false, Value = string.Empty };
+					}
 				}
 
 				return ResponseObject;
