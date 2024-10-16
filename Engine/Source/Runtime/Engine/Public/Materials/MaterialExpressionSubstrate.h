@@ -1086,6 +1086,12 @@ class UMaterialExpressionSubstrateSelect : public UMaterialExpressionSubstrateBS
 	UPROPERTY()
 	FExpressionInput SelectValue;
 
+	/**
+	 * The threshold to use to select between A or B (Default: 0.5)
+	 */
+	UPROPERTY(EditAnywhere, Category = Mode, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0, ClampMax = 1.0))
+	float Threshold;
+
 	//~ Begin UMaterialExpression Interface
 #if WITH_EDITOR
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
