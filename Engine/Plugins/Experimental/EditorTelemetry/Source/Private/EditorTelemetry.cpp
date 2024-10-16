@@ -1019,9 +1019,5 @@ void FEditorTelemetry::StartSession()
 
 void FEditorTelemetry::EndSession()
 {
-	if (EditorSpan.IsValid())
-	{
-		FStudioTelemetry::Get().EndSpan(EditorSpan);
-		EditorSpan.Reset();
-	}
+	FStudioTelemetry::Get().EndSpan(EditorSpan);
 }
