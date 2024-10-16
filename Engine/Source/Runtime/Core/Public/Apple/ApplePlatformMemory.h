@@ -25,6 +25,13 @@ NS_ASSUME_NONNULL_BEGIN
 #define USE_MALLOC_BINNED2 !USE_MALLOC_BINNED3
 #endif // USE_MALLOC_BINNED2
 
+// Support for passing LLM alloc data to XCode Instruments.
+// Use USE_APPLE_SUPPORT_INSTRUMENTED_ALLOCS to enable it.
+// As APPLE_SUPPORT_INSTRUMENTED_ALLOCS define only enables the LLM API, because changes to this header trigger wide recompilation.
+#ifndef APPLE_SUPPORT_INSTRUMENTED_ALLOCS
+	#define APPLE_SUPPORT_INSTRUMENTED_ALLOCS (!UE_BUILD_SHIPPING)
+#endif // APPLE_SUPPORT_INSTRUMENTED_ALLOCS
+
 /**
  * NSObject subclass that can be used to override the allocation functions to go through UE4's memory allocator.
  * This ensures that memory allocated by custom Objective-C types can be tracked by UE4's tools and 
@@ -158,6 +165,10 @@ struct CORE_API FApplePlatformMemory : public FGenericPlatformMemory
 	};
 
     static bool GetLLMAllocFunctions(void* _Nonnull (* _Nonnull &OutAllocFunction)(size_t), void(* _Nonnull &OutFreeFunction)(void*, size_t), int32& OutAlignment);
+#if APPLE_SUPPORT_INSTRUMENTED_ALLOCS
+	static void OnLowLevelMemory_Alloc(void const* Pointer, uint64 Size, uint64 Tag);
+	static void OnLowLevelMemory_Free(void const* Pointer, uint64 Size, uint64 Tag);
+#endif // APPLE_SUPPORT_INSTRUMENTED_ALLOCS
     //~ End FGenericPlatformMemory Interface
 	
 	/** Setup the current default CFAllocator to use our malloc functions. */
