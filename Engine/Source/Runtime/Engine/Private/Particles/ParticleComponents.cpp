@@ -7,6 +7,7 @@
 #include "Camera/CameraLensEffectInterface.h"
 #include "Engine/GameInstance.h"
 #include "Distributions/Distribution.h"
+#include "GameFramework/WorldSettings.h"
 #include "UObject/FrameworkObjectVersion.h"
 #include "Engine/Level.h"
 #include "Engine/CollisionProfile.h"
@@ -1547,7 +1548,7 @@ UParticleLODLevel* UParticleEmitter::GetCurrentLODLevel(FParticleEmitterInstance
 	else
 	{
 		// for the game (where we care about perf) we don't branch
-		if (Instance->GetWorld()->IsGameWorld() )
+		if (Instance->Component.IsGameWorld() )
 		{
 			return Instance->CurrentLODLevel;
 		}
@@ -3603,7 +3604,37 @@ public:
 	virtual FRotator GetComponentRotation() const override { return Component->GetComponentRotation(); }
 	virtual const FTransform& GetComponentToWorld() const override { return Component->GetComponentToWorld(); }
 	virtual const FBoxSphereBounds& GetBounds() const override { return Component->Bounds; }
-	virtual UWorld* GetWorld() const override { return Component->GetWorld(); }
+	virtual TWeakObjectPtr<UWorld> GetWeakWorld() const override { return Component->GetWorld(); }
+	virtual bool HasWorld() const override { return Component->GetWorld() != nullptr; }
+	virtual bool HasWorldSettings() const override { UWorld* World = Component->GetWorld(); return World ? World->GetWorldSettings() != nullptr : false; };
+	virtual bool IsGameWorld() const { UWorld* World = Component->GetWorld(); return World ? World->IsGameWorld() : false; }
+	virtual float GetWorldTimeSeconds() const override { UWorld* World = Component->GetWorld(); return World ? World->GetTimeSeconds() : 0.0f; }
+	virtual float GetWorldEffectiveTimeDilation() const override
+	{
+		if (UWorld* World = Component->GetWorld())
+		{
+			AWorldSettings* Settings = World->GetWorldSettings();
+			return Settings ? Settings->GetEffectiveTimeDilation() : 1.0f;
+		}
+		return 1.0f;
+	}
+	virtual FIntVector GetWorldOriginLocation() const override
+	{
+		if (UWorld* World = Component->GetWorld())
+		{
+			return World->OriginLocation;
+		}
+		return FIntVector(ForceInitToZero);
+	}
+	virtual FSceneInterface* GetScene() const override
+	{
+		if (UWorld* World = Component->GetWorld())
+		{
+			return World->Scene;
+		}
+		return nullptr;
+	}
+
 	virtual bool GetFloatParameter(const FName InName, float& OutFloat) override { return Component->GetFloatParameter(InName, OutFloat); }
 	virtual const FVector3f& GetLWCTile() const override { return Component->GetLWCTile(); }
 	virtual FString GetName() const override { return Component->GetName(); }

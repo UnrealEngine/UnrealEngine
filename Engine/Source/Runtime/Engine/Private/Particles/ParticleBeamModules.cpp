@@ -2030,7 +2030,7 @@ bool UParticleModuleBeamSource::ResolveSourceData(const FContext& Context, FPart
 				// Use the value as a world space position
 				BeamData->SourcePoint	= Source.GetValue(BeamInst->EmitterTime, Context.GetDistributionData());
 				// Take into account current world origin offset
-				BeamData->SourcePoint  -= (FVector)BeamInst->Component.GetWorld()->OriginLocation;
+				BeamData->SourcePoint  -= (FVector)BeamInst->Component.GetWorldOriginLocation();
 			}
 			else
 			{
@@ -2494,7 +2494,7 @@ bool UParticleModuleBeamTarget::ResolveTargetData(const FContext& Context, FPart
 			{
 				BeamData->TargetPoint	= Target.GetValue(BeamInst->EmitterTime, Context.GetDistributionData());
 				// Take into account current world origin offset
-				BeamData->TargetPoint  -= (FVector)BeamInst->Component.GetWorld()->OriginLocation;
+				BeamData->TargetPoint  -= (FVector)BeamInst->Component.GetWorldOriginLocation();
 			}
 			else
 			{

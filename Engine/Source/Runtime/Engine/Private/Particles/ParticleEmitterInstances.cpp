@@ -589,7 +589,7 @@ void FParticleEmitterInstance::Init()
 
 	// Resize to sensible default.
 	if (bNeedsInit && 
-		Component.GetWorld()->IsGameWorld() == true &&
+		Component.IsGameWorld() == true &&
 		// Only presize if any particles will be spawned 
 		SpriteTemplate->QualityLevelSpawnRateScale > 0)
 	{
@@ -673,11 +673,6 @@ void FParticleEmitterInstance::Init()
 	IsRenderDataDirty	= 1;
 
 	bEmitterIsDone = false;
-}
-
-UWorld* FParticleEmitterInstance::GetWorld() const
-{
-	return Component.GetWorld();
 }
 
 void FParticleEmitterInstance::UpdateTransforms()
@@ -1176,7 +1171,7 @@ void FParticleEmitterInstance::SetCurrentLODIndex(int32 InLODIndex, bool bInFull
 			}
 		}
 
-		if ((GetWorld()->IsGameWorld() == true) && (CurrentLODLevel->bEnabled == false))
+		if ((Component.IsGameWorld() == true) && (CurrentLODLevel->bEnabled == false))
 		{
 			// Kill active particles...
 			KillParticlesForced();
@@ -1200,10 +1195,10 @@ void FParticleEmitterInstance::SetCurrentLODIndex(int32 InLODIndex, bool bInFull
  */
 void FParticleEmitterInstance::Rewind()
 {
-	if (Component.GetWorld())
+	if (Component.HasWorld())
 	{
 		UE_LOG(LogParticles,Verbose,
-			TEXT("FParticleEmitterInstance::Rewind @ %fs %s"), Component.GetWorld()->TimeSeconds,
+			TEXT("FParticleEmitterInstance::Rewind @ %fs %s"), Component.GetWorldTimeSeconds(),
 			(SpriteTemplate != NULL && SpriteTemplate->GetOuter() != NULL) ? *SpriteTemplate->GetOuter()->GetName() : TEXT("NULL"));
 	}
 
@@ -1921,8 +1916,7 @@ void FParticleEmitterInstance::CheckSpawnCount(int32 InNewCount, int32 InMaxCoun
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	{
-		AWorldSettings* WorldSettings = Component.GetWorld() ? Component.GetWorld()->GetWorldSettings() : NULL;
-		if (WorldSettings)
+		if (Component.HasWorldSettings())
 		{
 			const int32 SizeScalar = sizeof(FParticleSpriteVertex);
 

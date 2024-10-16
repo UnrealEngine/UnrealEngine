@@ -2185,15 +2185,7 @@ float UParticleModuleSubUV::DetermineImageIndex(const FContext& Context, int32 O
 		}
 		else
 		{
-			UWorld* World = Owner->Component.GetWorld();
-			if ((World != NULL) && (World->GetWorldSettings() != NULL))
-			{
-				ImageIndex = SubImageIndex.GetValue(Particle->RelativeTime / World->GetWorldSettings()->GetEffectiveTimeDilation(), Context.GetDistributionData());
-			}
-			else
-			{
-				ImageIndex = SubImageIndex.GetValue(Particle->RelativeTime, Context.GetDistributionData());
-			}
+			ImageIndex = SubImageIndex.GetValue(Particle->RelativeTime / Owner->Component.GetWorldEffectiveTimeDilation(), Context.GetDistributionData());
 		}
 
 		if (InterpMethod == PSUVIM_Linear)
@@ -2369,15 +2361,7 @@ float UParticleModuleSubUVMovie::DetermineImageIndex(const FContext& Context, in
 	}
 	else
 	{
-		UWorld* World = Owner->Component.GetWorld();
-		if ((World != NULL) && (World->GetWorldSettings() != NULL))
-		{
-			MoviePayload.Time += DeltaTime / World->GetWorldSettings()->GetEffectiveTimeDilation();
-		}
-		else
-		{
-			MoviePayload.Time += DeltaTime;
-		}
+		MoviePayload.Time += DeltaTime / Owner->Component.GetWorldEffectiveTimeDilation();
 	}
 	
 	float ImageIndex = MoviePayload.Time * UserSetFrameRate;
@@ -3255,12 +3239,7 @@ void UParticleModuleLight::Update(const FUpdateContext& Context)
 		return;
 	}
 
-	UWorld* OwnerWorld = Owner->GetWorld();
-	FSceneInterface* OwnerScene = nullptr;
-	if (OwnerWorld)
-	{
-		OwnerScene = OwnerWorld->Scene;
-	}
+	FSceneInterface* OwnerScene = Owner->Component.GetScene();;
 	
 	TSet<uint64> ActiveLights;
 	UParticleLODLevel* LODLevel	= Owner->SpriteTemplate->GetCurrentLODLevel(Owner);
@@ -5023,14 +5002,12 @@ void UParticleModuleTypeDataGpu::Build( FParticleEmitterBuildInfo& EmitterBuildI
 
 FParticleEmitterInstance* UParticleModuleTypeDataGpu::CreateInstance(UParticleEmitter* InEmitterParent, IParticleEmitterInstanceOwner& InComponent)
 {
-	UWorld* World = InComponent.GetWorld();
-	check(World);
 	UE_LOG(LogParticles,Verbose,
-		TEXT("Create GPU Sprite Emitter @ %fs %s"), World->TimeSeconds,
+		TEXT("Create GPU Sprite Emitter @ %fs %s"), InComponent.GetWorldTimeSeconds(),
 		InComponent.GetTemplate() != NULL ? *InComponent.GetTemplate()->GetName() : TEXT("NULL"));
 
 	FParticleEmitterInstance* Instance = NULL;
-	if (World->Scene && RHISupportsGPUParticles())
+	if (InComponent.GetScene() && RHISupportsGPUParticles())
 	{
 		LLM_SCOPE(ELLMTag::Particles);
 

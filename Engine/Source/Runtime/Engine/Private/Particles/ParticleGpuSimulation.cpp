@@ -3575,7 +3575,7 @@ FGPUSpriteParticleEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FF
 
 		InitLocalVectorField();
 
-		WeakWorld = Component.GetWorld();
+		WeakWorld = Component.GetWeakWorld();
 	}
 
 	FORCENOINLINE void ReserveNewParticles(int32 Num)

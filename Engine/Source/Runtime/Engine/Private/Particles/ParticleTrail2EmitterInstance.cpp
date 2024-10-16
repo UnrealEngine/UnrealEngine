@@ -163,7 +163,7 @@ void FParticleTrailsEmitterInstance_Base::Tick(float DeltaTime, bool bSuppressSp
 		// 'Reset' the emitter time so that the delay functions correctly
 		EmitterTime += CurrentDelay;
 		RunningTime += DeltaTime;
-		LastTickTime = Component.GetWorld() ? Component.GetWorld()->GetTimeSeconds() : 0.0f;
+		LastTickTime = Component.GetWorldTimeSeconds();
 		
 		// Reset particles position offset
 		PositionOffsetThisTick = FVector::ZeroVector;
@@ -340,11 +340,7 @@ void FParticleTrailsEmitterInstance_Base::KillParticles()
 {
 	if (ActiveParticles > 0)
 	{
-		float CurrentTickTime = 0.0f;
-		if (Component.GetWorld())
-		{
-			CurrentTickTime = Component.GetWorld()->GetTimeSeconds();
-		}
+		float CurrentTickTime = Component.GetWorldTimeSeconds();
 		bool bHasForceKillParticles = false;
 		// Loop over the active particles... If their RelativeTime is > 1.0f (indicating they are dead),
 		// move them to the 'end' of the active particle list.
@@ -1471,7 +1467,7 @@ float FParticleRibbonEmitterInstance::Spawn(float DeltaTime)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 				if ((int32)ActiveParticles > LocalMaxParticleInTrailCount)
 				{
-					if (Component.GetWorld())
+					if (Component.HasWorld())
 					{
 						const FString TemplateName = Component.GetTemplate() ? *Component.GetTemplate()->GetName() : TEXT("No template");
 						GMaxParticleInTrailCountWarningCS.Lock();
@@ -1952,7 +1948,7 @@ bool FParticleRibbonEmitterInstance::Spawn_Source(float DeltaTime)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 					if ((int32)ActiveParticles > LocalMaxParticleInTrailCount)
 					{
-						if (Component.GetWorld())
+						if (Component.HasWorld())
 						{
 							FString ErrorMessage = 
 								FString::Printf(TEXT("Ribbon with too many particles: %5d vs. %5d, %s"), 
@@ -2809,7 +2805,7 @@ bool FParticleRibbonEmitterInstance::FillReplayData(FDynamicEmitterReplayDataBas
 // 					Component ? (Component->Template ? *Component->Template->GetName() : 
 // 					TEXT("No Template")) : TEXT("No Component"));
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-				if (Component.GetWorld())
+				if (Component.HasWorld())
 				{
 					FString ErrorMessage = 
 						FString::Printf(TEXT("RIBBON: GetDynamicData -- TriangleCount == %d (APC = %4d) for PSys %s"),
@@ -4178,7 +4174,7 @@ bool FParticleAnimTrailEmitterInstance::FillReplayData( FDynamicEmitterReplayDat
 // 					Component ? (Component->Template ? *Component->Template->GetName() : 
 // 					TEXT("No Template")) : TEXT("No Component"));
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (Component.GetWorld())
+			if (Component.HasWorld())
 			{
 				FString ErrorMessage = 
 					FString::Printf(TEXT("ANIMTRAIL: GetDynamicData -- TriangleCount == 0 (APC = %4d) for PSys %s"),

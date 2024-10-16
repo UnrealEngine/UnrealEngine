@@ -1183,7 +1183,7 @@ FDynamicEmitterDataBase* FParticleBeam2EmitterInstance::GetDynamicData(bool bSel
 		)
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		if (Component.GetWorld())
+		if (Component.HasWorld())
 		{
 			FString ErrorMessage = 
 				FString::Printf(TEXT("BeamEmitter with too much data: %s"),

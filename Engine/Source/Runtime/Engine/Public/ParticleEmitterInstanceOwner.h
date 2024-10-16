@@ -4,9 +4,11 @@
 
 #include "Containers/UnrealString.h"
 #include "Math/MathFwd.h"
+#include "UObject/WeakObjectPtr.h"
 
 class FFXSystem;
 class FPrimitiveSceneProxy;
+class FSceneInterface;
 class UMaterialInterface;
 class UParticleSystem;
 class UParticleSystemComponent;
@@ -33,7 +35,14 @@ public:
 	virtual FRotator GetComponentRotation() const = 0;
 	virtual const FTransform& GetComponentToWorld() const = 0;
 	virtual const FBoxSphereBounds& GetBounds() const = 0;
-	virtual UWorld* GetWorld() const = 0;
+	virtual TWeakObjectPtr<UWorld> GetWeakWorld() const = 0;
+	virtual bool HasWorld() const = 0;
+	virtual bool HasWorldSettings() const = 0;
+	virtual bool IsGameWorld() const = 0;
+	virtual float GetWorldTimeSeconds() const = 0;
+	virtual float GetWorldEffectiveTimeDilation() const = 0;
+	virtual FIntVector GetWorldOriginLocation() const = 0;
+	virtual FSceneInterface* GetScene() const = 0;
 	virtual bool GetFloatParameter(const FName InName, float& OutFloat) = 0;
 	virtual const FVector3f& GetLWCTile() const = 0;
 	virtual FString GetName() const = 0;

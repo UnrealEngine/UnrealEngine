@@ -372,9 +372,6 @@ public:
 	ENGINE_API virtual void InitParameters(UParticleEmitter* InTemplate);
 	ENGINE_API virtual void Init();
 
-	/** @return The world that the component that owns this instance is in */
-	ENGINE_API UWorld* GetWorld() const;
-
 	/**
 	 * Ensures enough memory is allocated for the requested number of particles.
 	 *

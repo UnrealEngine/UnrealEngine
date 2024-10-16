@@ -182,13 +182,12 @@ void UParticleModuleCollision::Update(const FUpdateContext& Context)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ParticleCollisionTime);
 	FParticleEmitterInstance* Owner = &Context.Owner;
-	UWorld* World = Owner->Component.GetWorld();
+	UParticleSystemComponent* Component = Owner->Component.AsComponent();
+	UWorld* World = Component->GetWorld();
 	if (Owner->ActiveParticles == 0 || (bDropDetail && World && World->bDropDetail))
 	{
 		return;
 	}
-
-	UParticleSystemComponent* Component = Owner->Component.AsComponent();
 
 	//Gets the owning actor of the component. Can be NULL if the component is spawned with the World as an Outer, e.g. in UGameplayStatics::SpawnEmitterAtLocation().
 	AActor* Actor = Component->GetOwner();
