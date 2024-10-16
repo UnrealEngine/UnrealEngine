@@ -1043,7 +1043,7 @@ FScopedIDOSerializationContext::FScopedIDOSerializationContext(UObject* InObject
 	FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 	SaveSerializeContext(SerializeContext);
 
-	SerializeContext->bImpersonateProperties = bImpersonate && IsInstanceDataObjectSupportEnabled(Object);
+	SerializeContext->bImpersonateProperties = bImpersonate && IsInstanceDataObjectSupportEnabled(InObject);
 }
 
 FScopedIDOSerializationContext::FScopedIDOSerializationContext(bool bImpersonate)
