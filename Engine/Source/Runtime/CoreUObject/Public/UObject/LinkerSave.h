@@ -168,10 +168,11 @@ public:
 
 	// FArchive interface.
 	using FArchiveUObject::operator<<; // For visibility of the overloads we don't override
-	FArchive& operator<<( FName& InName );
-	FArchive& operator<<( UObject*& Obj );
-	FArchive& operator<<(FSoftObjectPath& SoftObjectPath);
-	FArchive& operator<<( FLazyObjectPtr& LazyObjectPtr );
+	virtual FArchive& operator<<(FName& InName) override;
+	virtual FArchive& operator<<(UObject*& Obj) override;
+	virtual FArchive& operator<<(FObjectPtr& Value) override;
+	virtual FArchive& operator<<(FSoftObjectPath& SoftObjectPath) override;
+	virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
 	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
 	UE_DEPRECATED(5.5, "GetSerializeContext is not supported. Use FUObjectThreadContext::Get().GetSerializeContext().")
 	FUObjectSerializeContext* GetSerializeContext() override;
@@ -320,6 +321,8 @@ protected:
 	void SetFilename(FStringView InFilename);
 
 	const TMap<FBulkDataCookedIndex, TUniquePtr<FFileRegionMemoryWriter>>& GetArchives(EBulkDataPayloadType Type) const;
+
+	void SerializeObjectPointer(const FObjectPtr& Value);
 
 private:
 	/** Optional log output to bubble errors back up. */

@@ -33,7 +33,7 @@
  */
 struct FTaggedExport
 {
-	UObject* Obj;
+	TObjectPtr<UObject> Obj;
 	uint32 bNotAlwaysLoadedForEditorGame : 1;
 	/**
 	 * Indicate that this export should have a public hash even if it isn't marked as RF_Public
@@ -53,7 +53,7 @@ struct FTaggedExport
 		, bFromOptionalReference(false)
 	{}
 
-	FTaggedExport(UObject* InObj, bool bInNotAlwaysLoadedForEditorGame = true, bool bInFromOptionalReference = false)
+	FTaggedExport(TObjectPtr<UObject> InObj, bool bInNotAlwaysLoadedForEditorGame = true, bool bInFromOptionalReference = false)
 		: Obj(InObj)
 		, bNotAlwaysLoadedForEditorGame(bInNotAlwaysLoadedForEditorGame)
 		, bGeneratePublicHash(false)
@@ -128,6 +128,8 @@ struct FObjectStatus
 	FObjectStatus()
 		: bSaveOverrideForcedTransient(false)
 		, bSaveableStatusValid(false), bEditorOnlyValid(false), bEditorOnly(false), bAttemptedExport(false)
+		, bIsInSavePackageValid(false), bIsInSavePackage(false)
+		, bDeclaredSaveBuildDependency(false)
 	{
 	}
 	FObjectStatus(const FObjectStatus&) = default;
@@ -145,6 +147,23 @@ struct FObjectStatus
 		bSaveableStatusValid = false;
 		SaveableStatusCulprit = nullptr;
 	}
+	void SetIsInSavePackage(bool bInIsInSavePackage)
+	{
+		bIsInSavePackageValid = true;
+		bIsInSavePackage = bInIsInSavePackage;
+	}
+	TOptional<bool> IsInSavePackage() const
+	{
+		return bIsInSavePackageValid ? TOptional<bool>(bIsInSavePackage) : TOptional<bool>();
+	}
+	bool IsInSavePackage(TObjectPtr<UObject> InObject, UPackage* SavePackage)
+	{
+		if (!bIsInSavePackageValid)
+		{
+			SetIsInSavePackage(InObject.GetPackage() == SavePackage);
+		}
+		return bIsInSavePackage;
+	}
 
 	UObject* SaveableStatusCulprit = nullptr;
 	ESaveableStatus SaveableStatus = ESaveableStatus::Success;
@@ -154,6 +173,9 @@ struct FObjectStatus
 	bool bEditorOnlyValid : 1;
 	bool bEditorOnly : 1;
 	bool bAttemptedExport : 1;
+	bool bIsInSavePackageValid : 1;
+	bool bIsInSavePackage : 1;
+	bool bDeclaredSaveBuildDependency : 1;
 };
 
 }
@@ -205,14 +227,14 @@ struct FHarvestedRealm
 		return Imports.Contains(InObject);
 	}
 
-	bool IsExport(UObject* InObject) const
+	bool IsExport(TObjectPtr<UObject> InObject) const
 	{
 		return Exports.Contains(InObject);
 	}
 
 	bool IsIncluded(TObjectPtr<UObject> InObject) const
 	{
-		return IsImport(InObject) || (InObject.IsResolved() && IsExport(InObject));
+		return IsImport(InObject) || IsExport(InObject);
 	}
 
 	/**
@@ -811,12 +833,28 @@ public:
 	/** Returns which save context should be saved. */
 	TArray<ESaveRealm> GetHarvestedRealmsToSave();
 
+	/**
+	 * Resolve a TObjectPtr into a raw UObject* for use during SavePackage. If the object is an import,
+	 * this function avoids the normal automatic behavior of marking the object's package as a generic build
+	 * dependency, and instead manually records a dependency on the PackageAndClass cook result projection,
+	 * which are the only dependencies necessary for generic saving of imports.
+	 */
+	UObject* ResolveForSave(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& Status);
+
 	bool IsTransient(TObjectPtr<UObject> InObject);
-	bool IsUnsaveable(TObjectPtr<UObject> InObject, bool bEmitWarning = true);
-	UE::SavePackageUtilities::FObjectStatus& UpdateSaveableStatus(TObjectPtr<UObject> InObject);
+	bool IsTransient(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
+	bool IsUnsaveable(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus,
+		bool bEmitWarning = true);
+	void UpdateSaveableStatus(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	UE::SavePackageUtilities::FObjectStatus& GetCachedObjectStatus(TObjectPtr<UObject> InObject)
 	{
-		return ObjectStatusCache.FindOrAdd(InObject);
+		using namespace UE::SavePackageUtilities;
+		TUniquePtr<FObjectStatus>& ObjectStatus = ObjectStatusCache.FindOrAdd(InObject);
+		if (!ObjectStatus)
+		{
+			ObjectStatus = MakeUnique<FObjectStatus>();
+		}
+		return *ObjectStatus;
 	}
 
 	void RecordIllegalReference(UObject* InFrom, UObject* InTo, EIllegalRefReason InReason, FString&& InOptionalReasonText = FString())
@@ -1154,9 +1192,9 @@ public:
 
 	void ClearSaveableCache()
 	{
-		for (TPair<TObjectPtr<UObject>, UE::SavePackageUtilities::FObjectStatus>& Pair : ObjectStatusCache)
+		for (TPair<TObjectPtr<UObject>, TUniquePtr<UE::SavePackageUtilities::FObjectStatus>>& Pair : ObjectStatusCache)
 		{
-			Pair.Value.ClearSaveableStatus();
+			Pair.Value->ClearSaveableStatus();
 		}
 	}
 
@@ -1166,7 +1204,7 @@ public:
 		using namespace UE::SavePackageUtilities;
 		return [this](const UObject* Obj)
 			{
-				FObjectStatus& Status = ObjectStatusCache.FindOrAdd(const_cast<UObject*>(Obj));
+				FObjectStatus& Status = GetCachedObjectStatus(const_cast<UObject*>(Obj));
 				return !Status.bEditorOnlyValid ? EEditorOnlyObjectResult::Uninitialized :
 					Status.bEditorOnly ? EEditorOnlyObjectResult::EditorOnly :
 					EEditorOnlyObjectResult::NonEditorOnly;
@@ -1177,7 +1215,7 @@ public:
 		using namespace UE::SavePackageUtilities;
 		return [this](const UObject* Obj, bool bEditorOnly)
 			{
-				FObjectStatus& Status = ObjectStatusCache.FindOrAdd(const_cast<UObject*>(Obj));
+				FObjectStatus& Status = GetCachedObjectStatus(const_cast<UObject*>(Obj));
 				Status.bEditorOnlyValid = true;
 				Status.bEditorOnly = bEditorOnly;
 			};
@@ -1205,7 +1243,7 @@ private:
 	// Create the harvesting contexts and automatic optional context gathering options
 	void SetupHarvestingRealms();
 	ESaveableStatus GetSaveableStatusNoOuter(TObjectPtr<UObject> Obj,
-		UE::SavePackageUtilities::FObjectStatus& ObjectStatus) const;
+		UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	static EObjectMark GetExcludedObjectMarksForGameRealm(const ITargetPlatform* TargetPlatform);
 
 	friend class FPackageHarvester;
@@ -1266,7 +1304,7 @@ private:
 	TMap<UObject*, TSet<FProperty*>> TransientPropertyOverrides;
 
 	// Cache of FObjectStatus for every object encountered during the save
-	TMap<TObjectPtr<UObject>, UE::SavePackageUtilities::FObjectStatus> ObjectStatusCache;
+	TMap<TObjectPtr<UObject>, TUniquePtr<UE::SavePackageUtilities::FObjectStatus>> ObjectStatusCache;
 
 	// List of package build dependencies reported from PreSave or Serialize functions
 	TArray<FName> PackageBuildDependencies;

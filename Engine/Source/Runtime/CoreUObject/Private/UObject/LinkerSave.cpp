@@ -417,14 +417,26 @@ FArchive& FLinkerSave::operator<<( FName& InName )
 	return Ar << Save << Number;
 }
 
-FArchive& FLinkerSave::operator<<( UObject*& Obj )
+FArchive& FLinkerSave::operator<<(UObject*& Obj)
+{
+	SerializeObjectPointer(FObjectPtr(Obj));
+	return *this;
+}
+
+FArchive& FLinkerSave::operator<<(FObjectPtr& Value)
+{
+	SerializeObjectPointer(Value);
+	return *this;
+}
+
+void FLinkerSave::SerializeObjectPointer(const FObjectPtr& Obj)
 {
 	FPackageIndex Save;
 	if (Obj)
 	{
-		Save = MapObject(Obj);
+		Save = MapObject(TObjectPtr<const UObject>(Obj));
 	}
-	return *this << Save;
+	*this << Save;
 }
 
 FArchive& FLinkerSave::operator<<(FSoftObjectPath& SoftObjectPath)

@@ -14,6 +14,7 @@ enum class ESaveRealm : uint32;
 enum class EIllegalRefReason : uint8;
 class FSaveContext;
 class UObject;
+namespace UE::SavePackageUtilities { struct FObjectStatus; }
 struct FWeakObjectPtr;
 struct FLazyObjectPtr;
 struct FSoftObjectPath;
@@ -61,7 +62,7 @@ public:
 
 	FExportWithContext PopExportToProcess();
 
-	void TryHarvestExport(UObject* InObject);
+	void TryHarvestExport(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	/** Add objects/names/others that are referenced when an object is being saved */
 	void ProcessExport(const FExportWithContext& InProcessContext);
 	FHarvestScope EnterRootReferencesScope();
@@ -82,11 +83,12 @@ public:
 	virtual FArchive& operator<<(FLazyObjectPtr& LazyObjectPtr) override;
 	virtual FArchive& operator<<(FSoftObjectPath& Value) override;
 	virtual FArchive& operator<<(FName& Name) override;
+	virtual FArchive& operator<<(FObjectPtr& Value) override;
 
 	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
 
 	/** Return whether the Object and all its Outers are native. */
-	static bool IsObjNative(TObjectPtr<UObject> InObj);
+	static bool IsObjNative(UObject* InObj);
 	/** Report whether the object should be put in the optional realm even if harvesting realm is non-optional. */
 	static bool ShouldObjectBeHarvestedInOptionalRealm(TObjectPtr<UObject> InObj, FSaveContext& InSaveContext);
 
@@ -136,12 +138,12 @@ private:
 
 	void ResolveOverrides();
 
-	void TryHarvestExportInternal(UObject* InObject);
+	void TryHarvestExportInternal(UObject* InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	void HarvestExport(UObject* InObject);
-	void TryHarvestImport(TObjectPtr<UObject> InObject);
+	void TryHarvestImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	void HarvestImport(TObjectPtr<UObject> InObject);
 	/** Add objects/names/others that are referenced even when an object is just being imported */
-	void ProcessImport(TObjectPtr<UObject> InObject);
+	void ProcessImport(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 
 	void AppendCurrentExportDependencies();
 	FString GetUnsaveableReason(UObject* Required, ESaveRealm RealmInWhichItIsUnsaveable);
@@ -157,7 +159,8 @@ private:
 	/** Remove CurrentExportHarvestingRealms that already include Export. */
 	FHarvestScope EnterNewExportOnlyScope(UObject* Export);
 	/** Remove CurrentExportHarvestingRealms that return false for ConditionallyExcludeObjectForRealm(Object). */
-	FHarvestScope EnterNotExcludedScope(TObjectPtr<UObject> Object);
+	FHarvestScope EnterNotExcludedScope(TObjectPtr<UObject> Object,
+		UE::SavePackageUtilities::FObjectStatus& ObjectStatus);
 	/** Remove CurrentExportHarvestingRealms that return true for IsExcluded(Object). */
 	FHarvestScope EnterNotPreviouslyExcludedScope(TObjectPtr<UObject> Object);
 	/** Remove CurrentExportHarvestingRealms that return false for IsIncluded(Object). */

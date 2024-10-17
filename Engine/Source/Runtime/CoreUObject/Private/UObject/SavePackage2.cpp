@@ -9,6 +9,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "Async/ParallelFor.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "Cooker/CookDependency.h"
 #include "HAL/FileManager.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
 #include "Internationalization/PackageLocalizationManager.h"
@@ -274,7 +275,7 @@ ESavePackageResult RoutePresave(FSaveContext& SaveContext)
 	{
 		// Do not emit unsaveable warning while routing presave. 
 		// this is to prevent warning on objects which won't be harvested later since they are unreferenced
-		if (!SaveContext.IsUnsaveable(Object, false/*bEmitWarning*/))
+		if (!SaveContext.IsUnsaveable(Object, SaveContext.GetCachedObjectStatus(Object), false/*bEmitWarning*/))
 		{
 			FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
 			ObjectSaveContext.Object = Object;
@@ -338,18 +339,19 @@ ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 	{
 		// ForEachObjectWithPackage will filter out Transient objects but not objects with the bForceTransient Save Override
 		// Perform one more check to cover this case
-		if (SaveContext.IsTransient(InRoot))
+		UE::SavePackageUtilities::FObjectStatus& ObjectStatus = SaveContext.GetCachedObjectStatus(InRoot);
+		if (SaveContext.IsTransient(InRoot, ObjectStatus))
 		{
 			return;
 		}
 
-		Harvester.TryHarvestExport(InRoot);
+		Harvester.TryHarvestExport(InRoot, ObjectStatus);
 		// if we are automatically generating an optional package output, re-harvest objects with that realm as the default
 		if (SaveContext.IsSaveAutoOptional())
 		{
 			//@todo: FH: the top level might have to be altered to use the editor one when auto harvesting optional data
 			FSaveContext::FSetSaveRealmToSaveScope RealmScope(SaveContext, ESaveRealm::Optional);
-			Harvester.TryHarvestExport(InRoot);
+			Harvester.TryHarvestExport(InRoot, ObjectStatus);
 		}
 	};
 
@@ -894,6 +896,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 	TArray<UObject*> ObjectsInOtherMaps;
 	const TSet<TObjectPtr<UObject>>& Imports = SaveContext.GetImports();
 	const TSet<TObjectPtr<UObject>>& DirectImports = SaveContext.GetDirectImports();
+	UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);
 	for (const TObjectPtr<UObject>& Import : Imports)
 	{
 		TObjectPtr<UPackage> ImportPackage = Import.GetPackage();
@@ -1304,6 +1307,7 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 	// Build ImportMap
 	{
 		SCOPED_SAVETIMER(UPackage_Save_BuildImportMap);
+		UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::PackageAndClass);
 
 		for (TObjectPtr<UObject> Import : SaveContext.GetImports())
 		{
@@ -1552,7 +1556,7 @@ void SavePreloadDependencies(FStructuredArchive::FRecord& StructuredArchiveRoot,
 					AddTo.Add(Index);
 					return;
 				}
-				else if (!SaveContext.IsUnsaveable(ToTest))
+				else if (!SaveContext.IsUnsaveable(ToTest, SaveContext.GetCachedObjectStatus(ToTest)))
 				{
 					UE_CLOG(Outermost->HasAnyPackageFlags(PKG_CompiledIn), LogSavePackage, Verbose, TEXT("A compiled in dependency '%s' of '%s' was not actually in the linker tables and so will be ignored (%d)."), *ToTest->GetFullName(), *ForObj->GetFullName(), CallSite);
 					UE_CLOG(!Outermost->HasAnyPackageFlags(PKG_CompiledIn), LogSavePackage, Fatal, TEXT("A dependency '%s' of '%s' was not actually in the linker tables and so will be ignored (%d)."), *ToTest->GetFullName(), *ForObj->GetFullName(), CallSite);
@@ -2710,7 +2714,10 @@ ESavePackageResult BeginCachePlatformCookedData(FSaveContext& SaveContext)
 	TArray<UObject*> ObjectsInPackage;
 	UPackage* Package = SaveContext.GetPackage();
 	GetObjectsWithPackage(Package, ObjectsInPackage);
-	ObjectsInPackage.RemoveAllSwap([&SaveContext](UObject* Object) { return SaveContext.IsUnsaveable(Object); });
+	ObjectsInPackage.RemoveAllSwap([&SaveContext](UObject* Object)
+		{
+			return SaveContext.IsUnsaveable(Object, SaveContext.GetCachedObjectStatus(Object));
+		});
 
 	// Call the PackageWriter to dispatch the BeginCache calls
 	ICookedPackageWriter::FBeginCacheForCookedPlatformDataInfo Info{

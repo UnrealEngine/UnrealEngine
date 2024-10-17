@@ -7,6 +7,7 @@
 #include "Cooker/CookDependency.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Serialization/PackageWriter.h"
+#include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectGlobals.h"
 
 TArray<ESaveRealm> FSaveContext::GetHarvestedRealmsToSave()
@@ -27,13 +28,14 @@ TArray<ESaveRealm> FSaveContext::GetHarvestedRealmsToSave()
 	return HarvestedContextsToSave;
 }
 
-bool FSaveContext::IsUnsaveable(TObjectPtr<UObject> InObject, bool bEmitWarning)
+bool FSaveContext::IsUnsaveable(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus,
+	bool bEmitWarning)
 {
 	if (!InObject)
 	{
 		return false;
 	}
-	UE::SavePackageUtilities::FObjectStatus& ObjectStatus = UpdateSaveableStatus(InObject);
+	UpdateSaveableStatus(InObject, ObjectStatus);
 	check(ObjectStatus.bSaveableStatusValid);
 
 	if (bEmitWarning && ObjectStatus.SaveableStatus != ESaveableStatus::Success)
@@ -61,76 +63,65 @@ bool FSaveContext::IsUnsaveable(TObjectPtr<UObject> InObject, bool bEmitWarning)
 	return ObjectStatus.SaveableStatus != ESaveableStatus::Success;
 }
 
-UE::SavePackageUtilities::FObjectStatus& FSaveContext::UpdateSaveableStatus(TObjectPtr<UObject> InObject)
+void FSaveContext::UpdateSaveableStatus(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
 {
-	UE::SavePackageUtilities::FObjectStatus* ObjectStatus = &ObjectStatusCache.FindOrAdd(InObject);
-	if (ObjectStatus->bSaveableStatusValid)
+	if (ObjectStatus.bSaveableStatusValid)
 	{
-		return *ObjectStatus;
+		return;
 	}
 
-	ObjectStatus->bSaveableStatusValid = true;
-	ObjectStatus->SaveableStatus = ESaveableStatus::Success;
+	ObjectStatus.bSaveableStatusValid = true;
+	ObjectStatus.SaveableStatus = ESaveableStatus::Success;
 
-	ESaveableStatus StatusNoOuter = GetSaveableStatusNoOuter(InObject, *ObjectStatus);
+	ESaveableStatus StatusNoOuter = GetSaveableStatusNoOuter(InObject, ObjectStatus);
 	if (StatusNoOuter != ESaveableStatus::Success)
 	{
 		check(StatusNoOuter != ESaveableStatus::OuterUnsaveable &&
 			StatusNoOuter != ESaveableStatus::ClassUnsaveable);
-		ObjectStatus->SaveableStatus = StatusNoOuter;
-		return *ObjectStatus;
+		ObjectStatus.SaveableStatus = StatusNoOuter;
+		return;
 	}
 
-	if (!InObject.IsResolved())
-	{
-		// We do not test the saveability of the outer of unresolved objects because we cannot get their
-		// outer without resolving them.
-		return *ObjectStatus;
-	}
-
-	UObject* Outer = InObject->GetOuter();
+	TObjectPtr<UObject> Outer = InObject.GetOuter();
 	if (Outer)
 	{
-		UE::SavePackageUtilities::FObjectStatus& OuterStatus = UpdateSaveableStatus(Outer);
-		// Calling UpdateSaveableStatus on the outer might have modified ObjectStatusCache, so
-		// look up our pointer to ObjectStatus again.
-		ObjectStatus = ObjectStatusCache.Find(InObject);
-		check(ObjectStatus);
+		UE::SavePackageUtilities::FObjectStatus& OuterStatus = GetCachedObjectStatus(Outer);
+		UpdateSaveableStatus(Outer, OuterStatus);
 
-		ObjectStatus->bSaveableStatusValid = true;
-		ObjectStatus->SaveableStatus = ESaveableStatus::Success;
+		ObjectStatus.bSaveableStatusValid = true;
+		ObjectStatus.SaveableStatus = ESaveableStatus::Success;
 		if (OuterStatus.SaveableStatus != ESaveableStatus::Success)
 		{
-			ObjectStatus->SaveableStatus = ESaveableStatus::OuterUnsaveable;
+			ObjectStatus.SaveableStatus = ESaveableStatus::OuterUnsaveable;
 			if (OuterStatus.SaveableStatus == ESaveableStatus::OuterUnsaveable)
 			{
 				check(OuterStatus.SaveableStatusCulprit);
 				check(OuterStatus.SaveableStatusCulpritStatus != ESaveableStatus::Success);
-				ObjectStatus->SaveableStatusCulprit = OuterStatus.SaveableStatusCulprit;
-				ObjectStatus->SaveableStatusCulpritStatus = OuterStatus.SaveableStatusCulpritStatus;
+				ObjectStatus.SaveableStatusCulprit = OuterStatus.SaveableStatusCulprit;
+				ObjectStatus.SaveableStatusCulpritStatus = OuterStatus.SaveableStatusCulpritStatus;
 			}
 			else
 			{
-				ObjectStatus->SaveableStatusCulprit = Outer;
-				ObjectStatus->SaveableStatusCulpritStatus = OuterStatus.SaveableStatus;
+				ObjectStatus.SaveableStatusCulprit = Outer;
+				ObjectStatus.SaveableStatusCulpritStatus = OuterStatus.SaveableStatus;
 			}
 		}
 	}
-
-	return *ObjectStatus;
 }
 
-ESaveableStatus FSaveContext::GetSaveableStatusNoOuter(TObjectPtr<UObject> Obj,
-	UE::SavePackageUtilities::FObjectStatus& ObjectStatus) const
+ESaveableStatus FSaveContext::GetSaveableStatusNoOuter(TObjectPtr<UObject> ObjPtr,
+	UE::SavePackageUtilities::FObjectStatus& ObjectStatus)
 {
+	UObject* Obj = ResolveForSave(ObjPtr, ObjectStatus);
+
 	// pending kill objects are unsaveable
-	if (Obj.IsResolved() && !IsValidChecked(Obj))
+	if (!IsValidChecked(Obj))
 	{
 		return ESaveableStatus::PendingKill;
 	}
 
 	// transient objects are unsaveable if non-native
-	if (Obj.IsResolved() && !Obj->IsNative())
+	if (!Obj->IsNative())
 	{
 		if (ObjectStatus.HasTransientFlag(Obj))
 		{
@@ -142,7 +133,7 @@ ESaveableStatus FSaveContext::GetSaveableStatusNoOuter(TObjectPtr<UObject> Obj,
 		}
 	}
 
-	UClass* Class = Obj.GetClass();
+	UClass* Class = Obj->GetClass();
 	// if the object class is abstract, has been marked as deprecated, there is a newer version that exist, or the class is marked transient, then the object is unsaveable
 	// @note: Although object instances of a transient class should definitely be unsaveable, it results in discrepancies with the old save algorithm and currently load problems
 	if (Class->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists /*| CLASS_Transient*/)
@@ -158,19 +149,54 @@ ESaveableStatus FSaveContext::GetSaveableStatusNoOuter(TObjectPtr<UObject> Obj,
 	return ESaveableStatus::Success;
 }
 
+UObject* FSaveContext::ResolveForSave(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& Status)
+{
+	using namespace UE::Cook;
+
+	if (!Status.IsInSavePackage(InObject, GetPackage()))
+	{
+		UObject* Object = nullptr;
+		{
+			// Disable the automated tracking of the resolve with the cooker.
+			UE_COOK_RESULTPROJECTION_SCOPED(UE::Cook::ResultProjection::None);
+			Object = InObject.Get();
+		}
+		if (!Status.bDeclaredSaveBuildDependency && Object)
+		{
+			// Declare the build dependencies necessary for our use of the object.
+#if WITH_EDITOR
+			ObjectSaveContext.CookBuildDependencies.Add(FCookDependency::Package(Object->GetPackage()->GetFName()));
+			ObjectSaveContext.CookBuildDependencies.Add(FCookDependency::NativeClass(Object->GetClass()));
+#endif
+			Status.bDeclaredSaveBuildDependency = true;
+		}
+		return Object;
+	}
+	else
+	{
+		// No need to consider build dependencies when resolving an export
+		return InObject.Get();
+	}
+}
+
 bool FSaveContext::IsTransient(TObjectPtr<UObject> InObject)
+{
+	return IsTransient(InObject, GetCachedObjectStatus(InObject));
+}
+
+bool FSaveContext::IsTransient(TObjectPtr<UObject> InObject, UE::SavePackageUtilities::FObjectStatus& Status)
 {
 	if (!InObject)
 	{
 		return false;
 	}
 
-	if (InObject->HasAnyFlags(RF_Transient))
+	UObject* ObjectPtr = ResolveForSave(InObject, Status);
+	if (ObjectPtr->HasAnyFlags(RF_Transient))
 	{
 		return true;
 	}
 
-	UE::SavePackageUtilities::FObjectStatus& Status = GetCachedObjectStatus(InObject);
 	if (Status.bSaveOverrideForcedTransient)
 	{
 		return true;

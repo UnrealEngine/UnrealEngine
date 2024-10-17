@@ -48,35 +48,28 @@ FArchive& FArchiveObjectCrc32::operator<<(class FName& Name)
 
 FArchive& FArchiveObjectCrc32::operator<<(class UObject*& Object)
 {
-	FArchive& Ar = *this;
-
-	if (!RootObject || !Object || !Object->IsIn(RootObject))
-	{
-		auto UniqueName = GetPathNameSafe(Object);
-		Ar << UniqueName;
-	}
-	else
-	{
-		ObjectsToSerialize.Enqueue(Object);
-	}
-
-	return Ar;
+	FObjectPtr ObjectPtr(Object);
+	return *this << ObjectPtr;
 }
 
 FArchive& FArchiveObjectCrc32::operator<<(FObjectPtr& ObjectPtr)
 {
-	FArchive& Ar = *this;
-	if (!ObjectPtr.IsResolved())
+	if (!ObjectPtr)
 	{
-		auto UniqueName = ObjectPtr.GetPathName();
-		Ar << UniqueName;
+		FString UniqueName(TEXT("None"));
+		*this << UniqueName;
+	}
+	else if (!RootObject || !ObjectPtr.IsIn(FObjectPtr(const_cast<UObject*>(RootObject))))
+	{
+		FString UniqueName = ObjectPtr.GetPathName();
+		*this << UniqueName;
 	}
 	else
 	{
-		UObject* Object = ObjectPtr.Get();
-		Ar << Object;
+		ObjectsToSerialize.Enqueue(ObjectPtr.Get());
 	}
-	return Ar;
+
+	return *this;
 }
 
 uint32 FArchiveObjectCrc32::Crc32(UObject* Object, UObject* Root, uint32 CRC)
