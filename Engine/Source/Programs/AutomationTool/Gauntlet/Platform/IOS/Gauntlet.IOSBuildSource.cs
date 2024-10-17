@@ -32,7 +32,11 @@ namespace Gauntlet
 
 		public bool SupportsAdditionalFileCopy { get; }
 
-		public AppleBuild(UnrealTargetConfiguration InConfig, string InPackageName, string InSourcePath, BuildFlags InFlags)
+		public Dictionary<string, string> BulkContents { get; protected set; }
+
+		private const int BulkContentSearchDepth = 3;
+
+		public AppleBuild(UnrealTargetConfiguration InConfig, string InPackageName, string InSourcePath, BuildFlags InFlags, Dictionary<string, string> InBulkContents = null)
 		{
 			Configuration = InConfig;
 			PackageName = InPackageName;
@@ -40,6 +44,7 @@ namespace Gauntlet
 			Flags = InFlags;
 			SupportsAdditionalFileCopy = true;
 			IsIPAFile = Path.GetExtension(InSourcePath).Equals(".ipa", StringComparison.OrdinalIgnoreCase);
+			BulkContents = InBulkContents;
 		}
 
 		public bool CanSupportRole(UnrealTargetRole RoleType)
@@ -339,32 +344,92 @@ namespace Gauntlet
 
 			// IOS builds are always packaged, and can always replace the command line and executable (even as IPAs because we cache the unzipped app)
 			BuildFlags Flags = BuildFlags.Packaged | BuildFlags.CanReplaceCommandLine | BuildFlags.CanReplaceExecutable;
+			Dictionary<string, string> BulkContents = new Dictionary<string, string>();
 			if (BuildPath.FullName.Contains("Bulk"))
 			{
-				if(BuildPath is FileInfo)
+				if (BuildPath is FileInfo)
 				{
 					Log.Info("Bulk builds cannot be contained in an IPA file. Skipping.");
 					return null;
 				}
-				
-				Flags |= BuildFlags.Bulk;
 
-				int PayloadIndex = BuildPath.FullName.IndexOf("/Payload");
-				if(PayloadIndex < 0)
+				bool bInstallOptionalContent = Globals.Params.ParseParam("InstallOptionalContent");
+
+				// From the build, work backwards until we find the required content file
+				int SearchDepth = 0;
+				DirectoryInfo CurrentDirectory = Directory.GetParent(BuildPath.FullName);
+				FileInfo RequiredContentFile = null;
+				FileInfo OptionalContentFile = null;
+
+				while (SearchDepth < BulkContentSearchDepth)
 				{
-					Log.Info("Could not locate the payload directory for bulk build at path {BuildPath}. Skipping.", BuildPath);
+					foreach (FileInfo File in CurrentDirectory.EnumerateFiles())
+					{
+						if(File.Name.Equals("RequiredContent.txt"))
+						{
+							RequiredContentFile = File;
+						}
+
+						if(File.Name.Equals("OptionalContent.txt"))
+						{
+							OptionalContentFile = File;
+						}
+					}
+
+					if(RequiredContentFile != null && OptionalContentFile != null)
+					{
+						break;
+					}
+
+					CurrentDirectory = CurrentDirectory.Parent;
+					++SearchDepth;
+				}
+
+				if (RequiredContentFile == null)
+				{
+					Log.Info("Could not locate RequiredContent file for bulk build at path {BuildPath}. Skipping.", BuildPath);
 					return null;
 				}
-				else
+
+				if (bInstallOptionalContent && OptionalContentFile == null)
 				{
-					string RootBuildDirectory = BuildPath.FullName.Substring(0, PayloadIndex);
-					string BulkContentCopyCommands = Path.Combine(RootBuildDirectory, "RequiredCommands.txt");
-					if(string.IsNullOrEmpty(BulkContentCopyCommands) || !File.Exists(BulkContentCopyCommands))
+					Log.Info("Could not locate OptionalContent file for bulk build ath path {BuildPath}. Skipping.", BuildPath);
+					return null;
+				}
+
+				string[] RequiredContents = File.ReadAllLines(RequiredContentFile.FullName);
+				string[] OptionalContents = File.ReadAllLines(OptionalContentFile.FullName);
+				
+				foreach(string RequiredContent in RequiredContents)
+				{
+					string[] Split = RequiredContent.Split(',');
+					string Source = Split[0];
+					string Target = Split[1];
+					BulkContents.Add(Source, Target);
+				}
+
+				if (bInstallOptionalContent)
+				{
+					foreach (string OptionalContent in OptionalContents)
 					{
-						Log.Info("Could not locate bulk content command list {CommandsFile}. Skipping.", BulkContentCopyCommands);
+						string[] Split = OptionalContent.Split(',');
+						string Source = Split[0];
+						string Target = Split[1];
+						BulkContents.Add(Source, Target);
+					}
+				}
+
+				foreach (string SourceFile in BulkContents.Keys)
+				{
+					string QualifiedSourceFile = Path.Combine(BuildPath.FullName, SourceFile);
+					if(!File.Exists(QualifiedSourceFile))
+					{
+						Log.Info("Failed to find required content file {QualifiedSourceFile} for build at path {BuildPath}. Skipping", QualifiedSourceFile, BuildPath);
 						return null;
 					}
 				}
+
+				Flags |= BuildFlags.Bulk;
 			}
 			else
 			{
@@ -374,7 +439,7 @@ namespace Gauntlet
 			Log.Verbose("Found bundle id: {PackageName}", PackageName);
 			Log.Verbose("Found {Configuration} {Flags} build at {BuildPath}", Configuration, ((Flags & BuildFlags.Bulk) == BuildFlags.Bulk) ? "(bulk)" : "(not bulk)", BuildPath);
 
-			return Activator.CreateInstance(typeof(T), new object[] { Configuration, PackageName, BuildPath.FullName, Flags }) as T;
+			return Activator.CreateInstance(typeof(T), [Configuration, PackageName, BuildPath.FullName, Flags, BulkContents]) as T;
 		}
 	}
 
@@ -459,8 +524,8 @@ namespace Gauntlet
 
 	public class IOSBuild : AppleBuild
 	{
-		public IOSBuild(UnrealTargetConfiguration InConfig, string InPackageName, string InSourcePath, BuildFlags InFlags)
-			: base(InConfig, InPackageName, InSourcePath, InFlags)
+		public IOSBuild(UnrealTargetConfiguration InConfig, string InPackageName, string InSourcePath, BuildFlags InFlags, Dictionary<string, string> InBulkContents = null)
+			: base(InConfig, InPackageName, InSourcePath, InFlags, InBulkContents)
 		{ }
 
 		public override UnrealTargetPlatform Platform => UnrealTargetPlatform.IOS;
@@ -474,8 +539,8 @@ namespace Gauntlet
 
 	public class TVOSBuild : AppleBuild
 	{
-		public TVOSBuild(UnrealTargetConfiguration InConfig, string InPackageName, string InSourcePath, BuildFlags InFlags)
-			: base(InConfig, InPackageName, InSourcePath, InFlags)
+		public TVOSBuild(UnrealTargetConfiguration InConfig, string InPackageName, string InSourcePath, BuildFlags InFlags, Dictionary<string, string> InBulkContents = null)
+			: base(InConfig, InPackageName, InSourcePath, InFlags, InBulkContents)
 		{ }
 
 		public override UnrealTargetPlatform Platform => UnrealTargetPlatform.TVOS;
