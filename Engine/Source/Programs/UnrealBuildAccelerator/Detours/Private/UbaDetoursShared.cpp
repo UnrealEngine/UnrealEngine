@@ -73,6 +73,12 @@ namespace uba
 		#endif
 		//out.Appendf(TC("[%7u]"), GetCurrentThreadId());
 	}
+	void FlushDebug()
+	{
+		WriteDebug(t_b, t_b_size);
+		t_b_size = 0;
+		t_b[0] = 0;
+	}
 	void WriteDebugLogWithPrefix(const char* prefix, LogScope& scope, const tchar* command, const tchar* format, ...)
 	{
 		#if PLATFORM_MAC
@@ -121,8 +127,10 @@ namespace uba
 		t_a.Append(TC("\n"));
 
 		#if PLATFORM_WINDOWS
+		if (t_b_size)
+			FlushDebug();
 		t_b_size = sprintf_s(t_b, LogBufSize, "%S", t_a.data);
-		WriteDebug(t_b, t_b_size);
+		FlushDebug();
 		#else
 		WriteDebug(t_a.data, t_a.count);
 		#endif
@@ -139,9 +147,7 @@ namespace uba
 	}
 	void LogScope::Flush()
 	{
-		WriteDebug(t_b, t_b_size);
-		t_b_size = 0;
-		t_b[0] = 0;
+		FlushDebug();
 	}
 #endif
 

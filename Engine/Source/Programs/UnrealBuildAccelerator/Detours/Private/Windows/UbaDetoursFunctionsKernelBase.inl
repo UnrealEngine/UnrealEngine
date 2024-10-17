@@ -124,7 +124,7 @@ DWORD Detoured_GetCurrentDirectoryA(DWORD nBufferLength, LPSTR lpBuffer)
 	size_t res;
 	errno_t err = wcstombs_s(&res, lpBuffer, nBufferLength, g_virtualWorkingDir.data, length);
 	if (err)
-		UBA_ASSERTF(false, L"wcstombs_s failed for string '%s' with error code: %u", err);
+		UBA_ASSERTF(false, L"wcstombs_s failed for string '%s' with error code: %u", g_virtualWorkingDir.data, err);
 	DEBUG_LOG_DETOURED(L"GetCurrentDirectoryA", L"(%hs)", lpBuffer);
 	return DWORD(length);
 }
@@ -1971,7 +1971,7 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 					//UBA_ASSERTF(entryInfo.attributes == bhfi.dwFileAttributes, L"Attributes used: 0x%x Actual: 0x%x (%s)", entryInfo.attributes, bhfi.dwFileAttributes, fi.originalName);
 					UBA_ASSERTF(entryInfo.volumeSerial == bhfi.dwVolumeSerialNumber, L"VolumeSerial used: %u Actual: %u (%s)", entryInfo.volumeSerial, bhfi.dwVolumeSerialNumber, fi.originalName);
 					UBA_ASSERTF(entryInfo.fileIndex == fileIndex, L"FileIndex used: %llu Actual: %llu (%s)", entryInfo.fileIndex, fileIndex, fi.originalName);
-					UBA_ASSERTF(bhfi.nNumberOfLinks == 1, L"Links used: %llu Actual: %llu (%s)", 1, bhfi.nNumberOfLinks, fi.originalName);
+					UBA_ASSERTF(bhfi.nNumberOfLinks == 1, L"Links used: %i Actual: %u (%s)", 1, bhfi.nNumberOfLinks, fi.originalName);
 				}
 				else if (True_GetFileAttributesExW(fi.originalName, GetFileExInfoStandard, &data))
 				{
@@ -2837,7 +2837,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	detouredHandle->trueHandle = trueHandle;
 	lpProcessInformation->hProcess = makeDetouredHandle(detouredHandle);
 
-	DEBUG_LOG_DETOURED(L"CreateProcessW", L"%llu (0x%llx)", lpProcessInformation->hProcess, trueHandle);
+	DEBUG_LOG_DETOURED(L"CreateProcessW", L"%llu (0x%llx)", u64(lpProcessInformation->hProcess), u64(trueHandle));
 	return TRUE;
 }
 
@@ -2976,7 +2976,7 @@ DWORD Detoured_WaitForSingleObjectEx(HANDLE hHandle, DWORD dwMilliseconds, BOOL 
 		auto lastError = GetLastError();
 		DWORD exitCode;
 		True_GetExitCodeProcess(trueHandle, &exitCode);
-		DEBUG_LOG_DETOURED(L"WaitForSingleObjectEx", L"for process %llu (0x%llx). Exit code: %u", hHandle, trueHandle, exitCode);
+		DEBUG_LOG_DETOURED(L"WaitForSingleObjectEx", L"for process %llu (0x%llx). Exit code: %u", u64(hHandle), u64(trueHandle), exitCode);
 		SetLastError(lastError);
 	}
 #endif
@@ -3150,18 +3150,18 @@ DWORD Shared_GetModuleFileNameA(HMODULE hModule, const wchar_t* moduleName, u32 
 			size_t res;
 			errno_t err = wcstombs_s(&res, lpFilename, nSize, moduleName, nSize);
 			if (err)
-				UBA_ASSERTF(false, L"wcstombs_s failed for string '%s' with error code: %u", err);
+				UBA_ASSERTF(false, L"wcstombs_s failed for string '%s' with error code: %u", moduleName, err);
 			lpFilename[nSize - 1] = 0;
 		}
 		SetLastError(ERROR_INSUFFICIENT_BUFFER);
-		DEBUG_LOG_DETOURED(L"GetModuleFileNameExA", L"%llu  %u INSUFFICIENT BUFFER (%hs) -> %u", uintptr_t(hModule), nSize, moduleName, moduleNameLen + 1);
+		DEBUG_LOG_DETOURED(L"GetModuleFileNameExA", L"%llu  %u INSUFFICIENT BUFFER (%s) -> %u", uintptr_t(hModule), nSize, moduleName, moduleNameLen + 1);
 		return nSize;
 	}
 
 	size_t res;
 	errno_t err = wcstombs_s(&res, lpFilename, nSize, moduleName, moduleNameLen);
 	if (err)
-		UBA_ASSERTF(false, L"wcstombs_s failed for string '%s' with error code: %u", err);
+		UBA_ASSERTF(false, L"wcstombs_s failed for string '%s' with error code: %u", moduleName, err);
 	lpFilename[moduleNameLen] = 0;
 	memset(lpFilename + moduleNameLen, 0, nSize - moduleNameLen);
 	DEBUG_LOG_DETOURED(L"GetModuleFileNameExA", L"%llu  %u (%hs) -> %u", uintptr_t(hModule), nSize, lpFilename, moduleNameLen);
@@ -3250,7 +3250,7 @@ DWORD Detoured_GetModuleBaseNameW(HANDLE hProcess, HMODULE hModule, LPWSTR lpBas
 	if (wchar_t* lastSlash = wcsrchr(temp, '\\'))
 		moduleName = lastSlash + 1;
 	DWORD len = (DWORD)wcslen(moduleName);
-	UBA_ASSERTF(len < nSize, L"Module name %hs does not fit in buffer size (is %u, needs %u)", moduleName, nSize, len);
+	UBA_ASSERTF(len < nSize, L"Module name %s does not fit in buffer size (is %u, needs %u)", moduleName, nSize, len);
 	wcscpy_s(lpBaseName, nSize, moduleName);
 	return len;
 }
@@ -3895,14 +3895,14 @@ BOOL Detoured_PathIsRelativeW(LPCWSTR pszPath)
 {
 	//UBA_ASSERTF(!g_runningRemote, L"%ls", pszPath); // intel compiler uses PathIsRelativeW.. don't know if this function touches file system but will comment out this assert for now
 	auto res = True_PathIsRelativeW(pszPath);
-	DEBUG_LOG_TRUE(L"PathIsRelativeW", L"(%ls) -> %ls", pszPath, res);
+	DEBUG_LOG_TRUE(L"PathIsRelativeW", L"(%ls) -> %u", pszPath, res);
 	return res;
 }
 BOOL Detoured_PathIsDirectoryEmptyW(LPCWSTR pszPath)
 {
 	UBA_ASSERTF(!g_runningRemote, L"%ls", pszPath);
 	auto res = True_PathIsDirectoryEmptyW(pszPath);
-	DEBUG_LOG_TRUE(L"PathIsDirectoryEmptyW", L"(%ls) -> %ls", pszPath, res);
+	DEBUG_LOG_TRUE(L"PathIsDirectoryEmptyW", L"(%ls) -> %u", pszPath, res);
 	return res;
 }
 

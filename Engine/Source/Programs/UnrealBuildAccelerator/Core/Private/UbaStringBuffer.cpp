@@ -152,7 +152,7 @@ namespace uba
 
 	StringBufferBase& StringBufferBase::Append(const tchar* str, u64 charCount)
 	{
-		UBA_ASSERTF(count + charCount < capacity, TC("Trying to append %u character string to buffer which is %u long and has %u capacity left"), charCount, count, capacity - count);
+		UBA_ASSERTF(count + charCount < capacity, TC("Trying to append %llu character string to buffer which is %u long and has %u capacity left"), charCount, count, capacity - count);
 		memcpy(data + count, str, charCount * sizeof(tchar));
 		count += u32(charCount);
 		data[count] = 0;

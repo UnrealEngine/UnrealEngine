@@ -646,7 +646,7 @@ namespace uba
 								if (responseSize > left)
 								{
 									overflow = responseSize - u32(left);
-									UBA_ASSERTF(overflow < BufferSlotHalfSize, TC("Something went wrong. Overflow: %u responseSize: %u, left: %u"), overflow, responseSize, left);
+									UBA_ASSERTF(overflow < BufferSlotHalfSize, TC("Something went wrong. Overflow: %u responseSize: %u, left: %llu"), overflow, responseSize, left);
 									if (overflow >= 8)
 									{
 										responseSize = 0;
