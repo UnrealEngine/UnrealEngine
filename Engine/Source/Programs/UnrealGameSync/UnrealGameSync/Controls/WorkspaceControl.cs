@@ -926,6 +926,12 @@ namespace UnrealGameSync
 		void StartSync(int changeNumber, bool syncOnly, WorkspaceUpdateCallback? callback, bool skipKnownChangeLists)
 		{
 			WorkspaceUpdateOptions options = WorkspaceUpdateOptions.Sync | WorkspaceUpdateOptions.SyncArchives;
+			
+			if (_settings.SyncOptions.UseFastSync is true)
+			{
+				options |= WorkspaceUpdateOptions.FastSync;
+			}
+			
 			if (!syncOnly)
 			{
 				if (_settings.GenerateProjectAfterSync)
