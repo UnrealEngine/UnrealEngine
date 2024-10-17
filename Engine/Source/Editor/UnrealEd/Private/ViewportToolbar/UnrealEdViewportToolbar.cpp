@@ -2578,14 +2578,14 @@ void PopulateCameraMenu(UToolMenu* InMenu)
 	OrthographicCameraSection.AddMenuEntry(FEditorViewportCommands::Get().Back);
 }
 
-void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
+void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName, bool bInShowFarViewPlaneEntry /* = true */)
 {
 	UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(InCameraOptionsSubmenuName);
 
 	Submenu->AddDynamicSection(
 		"EditorCameraExtensionDynamicSection",
 		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* InDynamicMenu)
+			[bInShowFarViewPlaneEntry](UToolMenu* InDynamicMenu)
 			{
 				UUnrealEdViewportToolbarContext* const EditorViewportContext =
 					InDynamicMenu->FindContext<UUnrealEdViewportToolbarContext>();
@@ -2611,11 +2611,14 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 					LOCTEXT("CameraSubmenu_FieldOfViewLabel", "Field of View")
 				));
 
-				PostOrthoSection.AddEntry(FToolMenuEntry::InitWidget(
-					"CameraFarViewPlane",
-					UE::UnrealEd::CreateFarViewPlaneMenuWidget(EditorViewport.ToSharedRef()),
-					LOCTEXT("CameraSubmenu_FarViewPlaneLabel", "Far View Plane")
-				));
+				if (bInShowFarViewPlaneEntry)
+				{
+					PostOrthoSection.AddEntry(FToolMenuEntry::InitWidget(
+						"CameraFarViewPlane",
+						UE::UnrealEd::CreateFarViewPlaneMenuWidget(EditorViewport.ToSharedRef()),
+						LOCTEXT("CameraSubmenu_FarViewPlaneLabel", "Far View Plane")
+					));
+				}
 			}
 		)
 	);

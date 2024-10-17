@@ -148,7 +148,7 @@ UNREALED_API void PopulateCameraMenu(UToolMenu* InMenu);
 /**
  * Adds Field of View and Far View Plane entries to the specified Camera Submenu
  */
-UNREALED_API void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName);
+UNREALED_API void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName, bool bInShowFarViewPlaneEntry = true);
 
 UNREALED_API void GenerateViewportTypeMenu(UToolMenu* InMenu);
 
