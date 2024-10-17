@@ -44,21 +44,21 @@ namespace
 		Params.apply_sizing_field = InParams.bApplySizing;
 		if (Params.apply_sizing_field)
 		{
-			Params.V_sizing_field.resize(InParams.SizingFieldVertices.Num(), 3);
-			Params.T_sizing_field.resize(InParams.SizingFieldTets.Num(), 4);
+			Params.V_sizing_field.resize(InParams.SizingFieldVertices.Num() * 3, 1);
+			Params.T_sizing_field.resize(InParams.SizingFieldTets.Num() * 4, 1);
 			Params.values_sizing_field.resize(InParams.SizingFieldValues.Num(), 1);
 			for (int32 Idx = 0; Idx < InParams.SizingFieldVertices.Num(); ++Idx)
 			{
 				for (int32 SubIdx = 0; SubIdx < 3; ++SubIdx)
 				{
-					Params.V_sizing_field.row(Idx)[SubIdx] = InParams.SizingFieldVertices[Idx][SubIdx];
+					Params.V_sizing_field(Idx * 3 + SubIdx) = InParams.SizingFieldVertices[Idx][SubIdx];
 				}
 			}
 			for (int32 Idx = 0; Idx < InParams.SizingFieldTets.Num(); ++Idx)
 			{
 				for (int32 SubIdx = 0; SubIdx < 4; ++SubIdx)
 				{
-					Params.T_sizing_field.row(Idx)[SubIdx] = InParams.SizingFieldTets[Idx][SubIdx];
+					Params.T_sizing_field(Idx * 4 + SubIdx) = InParams.SizingFieldTets[Idx][SubIdx];
 				}
 			}
 			for (int32 Idx = 0; Idx < InParams.SizingFieldValues.Num(); ++Idx)
@@ -66,7 +66,7 @@ namespace
 				Params.values_sizing_field[Idx] = InParams.SizingFieldValues[Idx];
 			}
 		}
-		Params.ideal_edge_length = InParams.IdealEdgeLength;
+		Params.ideal_edge_length_rel = InParams.IdealEdgeLengthRel;
 		Params.eps_rel = InParams.EpsRel;
 		Params.max_its = InParams.MaxIts;
 		Params.stop_energy = InParams.StopEnergy;

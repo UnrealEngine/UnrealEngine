@@ -275,7 +275,7 @@ void FCreateTetrahedronDataflowNode::EvaluateTetWild(
 		Params.EpsRel = EpsRel;
 		Params.MaxIts = MaxIterations;
 		Params.StopEnergy = StopEnergy;
-		Params.IdealEdgeLength = IdealEdgeLength;
+		Params.IdealEdgeLengthRel = IdealEdgeLengthRel;
 
 		Params.bInvertOutputTets = bInvertOutputTets;
 

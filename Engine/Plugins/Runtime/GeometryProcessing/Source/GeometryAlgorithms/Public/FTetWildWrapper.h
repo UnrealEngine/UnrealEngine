@@ -33,7 +33,10 @@ namespace UE::Geometry::FTetWild
 		TArray<FIntVector4> SizingFieldTets;
 		TArray<double> SizingFieldValues;
 
-		// Ideal edge length
+		// Ideal edge length relative to bounding box size
+		double IdealEdgeLengthRel = 0.05;
+
+		UE_DEPRECATED(5.6, "Use IdealEdgeLengthRel instead.")
 		double IdealEdgeLength = 0.05;
 
 		// Relative tolerance, controlling how closely the mesh must follow the input surface

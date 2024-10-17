@@ -17,10 +17,13 @@ namespace UE {
 	}
 }
 
+// Note: disabled deprecation warnings due to deprecated member: IdealEdgeLength. Can remove these disable/enable pragmas once that member variable is removed.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 USTRUCT(meta = (DataflowFlesh))
 struct FCreateTetrahedronDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DATAFLOW_NODE_DEFINE_INTERNAL(FCreateTetrahedronDataflowNode, "CreateTetrahedron", "Flesh", "")
 	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
 
@@ -52,9 +55,12 @@ public:
 	// TetWild
 	//
 
-	//! Energy at which to stop optimizing tet quality and accept the result.
+	//! Desired relative edge length, as a fraction of bounding box size
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (ClampMin = "0.0", EditCondition = "Method == TetMeshingMethod::TetWild", EditConditionHides))
-	double IdealEdgeLength = 1.0;
+	double IdealEdgeLengthRel = 0.05;
+
+	UE_DEPRECATED(5.6, "Use IdealEdgeLengthRel instead, which is relative to the bounding box size")
+	double IdealEdgeLength = 0.05;
 
 	//! Maximum number of optimization iterations.
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (ClampMin = "1", EditCondition = "Method == TetMeshingMethod::TetWild", EditConditionHides))
