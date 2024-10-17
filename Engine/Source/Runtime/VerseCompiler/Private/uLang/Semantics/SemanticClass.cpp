@@ -158,9 +158,9 @@ const CNominalType* CClass::FindExplicitlyCastableBase() const
     return nullptr;
 }
 
-bool CClass::HasDirectAttribute() const
+bool CClass::HasDirectBaseAttribute() const
 {
-    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._directClass, GetProgram());
+    return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._directBaseClass, GetProgram());
 }
 
 SAccessLevel CClass::GetDefaultDefinitionAccessLevel() const

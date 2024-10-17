@@ -181,6 +181,11 @@ const CNominalType* CInterface::FindExplicitlyCastableBase() const
     return nullptr;
 }
 
+bool CInterface::HasDirectBaseAttribute() const
+{
+    return _EffectAttributable.HasAttributeClass(GetProgram()._directBaseClass, GetProgram());
+}
+
 const CNormalType& CInstantiatedInterface::CreateNormalType() const
 {
     if (CInterface* InstInterface = InstantiateInterface(*_Interface, GetPolarity(), GetSubstitutions()))

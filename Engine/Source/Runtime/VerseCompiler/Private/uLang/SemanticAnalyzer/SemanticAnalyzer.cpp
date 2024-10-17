@@ -4262,28 +4262,6 @@ private:
         }
     }
 
-    void ValidateDirectAttribute(const CAstNode* ErrorNode, CNormalType* NormalType)
-    {
-        if (CClass* ClassType = NormalType->AsNullable<CClass>())
-        {
-            if (ClassType->HasDirectAttribute())
-            {
-                if (ClassType->_Superclass == nullptr && ClassType->_SuperInterfaces.IsEmpty())
-                {
-                    AppendGlitch(
-                        *ErrorNode,
-                        EDiagnostic::ErrSemantic_DirectTypeLacksBaseType,
-                        CUTF8String("Class `%s` is marked <direct>, but lacks a base class or interface.",
-                            ClassType->Definition()->AsNameCString()));
-                }
-            }
-        }
-        else
-        {
-            ULANG_ERRORF("ValidateDirectAttribute called with a non-class type");
-        }
-    }
-
     // Figure out if our marked castability makes sense given our attributes, base-castability, etc
     void ValidateCastability(const CAstNode* ErrorNode, CNormalType* NormalType)
     {
@@ -4417,8 +4395,6 @@ private:
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DefinitionAst, Class, ExprCtx, StructOrClass]
             {
                 ValidateCastability(DefinitionAst, Class);
-
-                ValidateDirectAttribute(DefinitionAst, Class);
 
                 //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                 // Ensure no inherited data members are shadowed.

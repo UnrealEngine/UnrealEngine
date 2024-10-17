@@ -26,7 +26,7 @@ enum EVerseClassFlags
 	VCLASS_Tuple = 0x00000020u,                 // This class represents a tuple
 	VCLASS_EpicInternal = 0x00000040u,          // This class is epic_internal
 	VCLASS_HasInstancedSemantics = 0x00000080u, // This class is using explicit instanced reference semantics (backcompat)
-	VCLASS_Direct = 0x00000100u,                // This class has a direct attribute which is used in GetCastableDirectSubclass[]
+	VCLASS_DirectBase = 0x00000100u,            // This class has a direct attribute which is used in GetCastableDirectSubclass[]
 	VCLASS_Castable = 0x00000200u,              // This class has a castable attribute
 
 	// @TODO: this should be a per-function flag; a class flag is not granular enough
@@ -257,7 +257,7 @@ public:
 	COREUOBJECT_API bool IsVerseModule() const { return (SolClassFlags & VCLASS_Module) != VCLASS_None; }
 	COREUOBJECT_API bool IsConcrete() const { return (SolClassFlags & VCLASS_Concrete) != VCLASS_None; }
 	COREUOBJECT_API bool IsEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternal) != VCLASS_None; }
-	COREUOBJECT_API bool IsDirect() const { return (SolClassFlags & VCLASS_Direct) != VCLASS_None; }
+	COREUOBJECT_API bool IsDirectBase() const { return (SolClassFlags & VCLASS_DirectBase) != VCLASS_None; }
 	COREUOBJECT_API bool IsExplicitlyCastable() const { return (SolClassFlags & VCLASS_Castable) != VCLASS_None; }
 
 	COREUOBJECT_API const FVerseClassVarAccessors* FindAccessors(FName VarName) const

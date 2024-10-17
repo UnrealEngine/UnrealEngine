@@ -131,6 +131,9 @@ public:
 
     /// Is this interface castable either by having a castable attribute or inheriting one
     bool IsExplicitlyCastable() const { return FindExplicitlyCastableBase() != nullptr; }
+
+    /// Does this interface hold a <direct_base> attribute?
+    bool HasDirectBaseAttribute() const;
 };
 
 class VERSECOMPILER_API CInstantiatedInterface : public CInstantiatedType
