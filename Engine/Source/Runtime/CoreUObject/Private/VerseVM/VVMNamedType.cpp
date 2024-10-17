@@ -5,6 +5,7 @@
 #include "UObject/Class.h"
 #include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMPackageName.h"
+#include "VerseVM/VVMProgram.h"
 
 namespace Verse
 {
@@ -48,6 +49,7 @@ VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, 
 	if (InImportType != nullptr)
 	{
 		SetUEType(Context, InImportType);
+		Scope->NotifyUsedImport(Context, this);
 	}
 }
 

@@ -11,8 +11,11 @@
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMEngineEnvironment.h"
+#include "VerseVM/VVMMutableArray.h"
+#include "VerseVM/VVMProgram.h"
 #include "VerseVM/VVMTupleType.h"
 #include "VerseVM/VVMVerse.h"
+#include "VerseVM/VVMWeakCellMap.h"
 
 namespace Verse
 {
@@ -49,6 +52,16 @@ void VPackage::NotifyUsedTupleType(FAllocationContext Context, VTupleType* Tuple
 	UsedTupleTypes->Add(Context, TupleType, TupleType);
 }
 
+void VPackage::NotifyUsedImport(FAllocationContext Context, VNamedType* TypeWithImport)
+{
+	if (!UsedImports)
+	{
+		UsedImports.Set(Context, &VMutableArray::New(Context, 0, 8, EArrayType::VValue));
+	}
+	UsedImports->AddValue(Context, *TypeWithImport);
+	Program->AddImport(Context, *TypeWithImport);
+}
+
 UPackage* VPackage::GetUPackage(uint32 Index) const
 {
 	VValue PackageValue = UPackages.GetValue(Index);
@@ -73,8 +86,10 @@ void VPackage::VisitReferencesImpl(TVisitor& Visitor)
 	{
 		Visitor.Visit(DigestVariant->Code, TEXT("PublicOnlyDigest.Code"));
 	}
+	Visitor.Visit(Program, TEXT("Program"));
 	Visitor.Visit(PackageName, TEXT("PackageName"));
 	Visitor.Visit(UsedTupleTypes, TEXT("UsedTupleTypes"));
+	Visitor.Visit(UsedImports, TEXT("UsedImports"));
 	UPackages.Visit(Visitor, TEXT("UPackages"));
 }
 

@@ -9,14 +9,16 @@
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMNameValueMap.h"
 #include "VerseVM/VVMNames.h"
-#include "VerseVM/VVMWeakCellMap.h"
 
 class UPackage;
 
 namespace Verse
 {
-struct VClass;
+struct VNamedType;
+struct VProgram;
 struct VTupleType;
+struct VMutableArray;
+struct VWeakCellMap;
 
 enum class EDigestVariant : uint8
 {
@@ -36,6 +38,8 @@ struct VPackage : VCell
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	TOptional<FVersionedDigest> DigestVariants[2]; // One for each variant
+
+	VProgram& GetProgram() const { return *Program; }
 
 	VArray& GetName() const { return *PackageName; }
 
@@ -62,14 +66,19 @@ struct VPackage : VCell
 	template <typename FunctorType> // FunctorType is (VTupleType*) -> void
 	void ForEachUsedTupleType(FunctorType&& Functor);
 
-	static VPackage& New(FAllocationContext Context, VArray& Name, uint32 Capacity)
+	COREUOBJECT_API void NotifyUsedImport(FAllocationContext Context, VNamedType* TypeWithImport);
+	template <typename FunctorType> // FunctorType is (VNamedType*) -> void
+	void ForEachUsedImport(FunctorType&& Functor);
+
+	static VPackage& New(FAllocationContext Context, VProgram& Program, VArray& Name, uint32 Capacity)
 	{
-		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VPackage))) VPackage(Context, Name, Capacity);
+		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VPackage))) VPackage(Context, Program, Name, Capacity);
 	}
 
 private:
-	VPackage(FAllocationContext Context, VArray& Name, uint32 Capacity)
+	VPackage(FAllocationContext Context, VProgram& InProgram, VArray& Name, uint32 Capacity)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
+		, Program(Context, InProgram)
 		, PackageName(Context, &Name)
 		, Definitions(Context, Capacity)
 		, UPackages(Context, 0)
@@ -78,10 +87,15 @@ private:
 
 	UPackage* GetUPackageInternal(FUtf8StringView UEPackageName) const;
 
+	TWriteBarrier<VProgram> Program; // The program that owns this package
 	TWriteBarrier<VArray> PackageName;
 	VNameValueMap Definitions;
 	VNameValueMap UPackages;
+
+	// Keep track of tuple types and imports here in addition to the corresponding global maps in VProgram
+	// so that during incremental compilation we can populate the global maps with these
 	TWriteBarrier<VWeakCellMap> UsedTupleTypes;
+	TWriteBarrier<VMutableArray> UsedImports;
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM

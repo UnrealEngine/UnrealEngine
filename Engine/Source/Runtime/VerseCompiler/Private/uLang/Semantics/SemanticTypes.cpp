@@ -4392,16 +4392,26 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
     }
     else if (const CTypeType* TypeType = NormalType.AsNullable<CTypeType>())
     {
-        // We don't allow the type of `any` as this doesn't have clear use cases as an @editable yet (ie: identifier:type is not @editable)
-        return TypeType->PositiveType()->GetNormalType().GetKind() != ETypeKind::Any ? EIsEditable::Yes : EIsEditable::NotEditableType;
+		const CNormalType* NormalPositiveType = &TypeType->PositiveType()->GetNormalType();
+        if (NormalPositiveType->GetKind() == ETypeKind::Any)
+        {
+            // We don't allow the type of `any` as this doesn't have clear use cases as an @editable yet (ie: identifier:type is not @editable)
+            return EIsEditable::NotEditableType;
+        }
+
+        // Is this a subtype?
+        if (TypeType->NegativeType()->GetNormalType().IsA<CFalseType>()
+            && !TypeType->PositiveType()->GetNormalType().IsA<CAnyType>())
+        {
+            // We don't allow editable subtypes other than classes
+            return IsEditableClassType(TypeType->PositiveType(), bAllowNonConcreteClasses);
+        }
+
+        return EIsEditable::Yes;
     }
-    else if (const CClass* Class = NormalType.AsNullable<CClass>())
+    else if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
     {
-        return (bAllowNonConcreteClasses || Class->IsConcrete()) ? EIsEditable::Yes : EIsEditable::MissingConcrete;
-    }
-    else if (NormalType.IsA<CInterface>())
-    {
-        return bAllowNonConcreteClasses ? EIsEditable::Yes : EIsEditable::NotEditableType;
+        return IsEditableType(TypeVariable->GetType()->GetNormalType().AsChecked<CTypeType>().PositiveType(), bAllowNonConcreteClasses);
     }
     else if (const CTupleType* Tuple = NormalType.AsNullable<CTupleType>())
     {
@@ -4423,6 +4433,28 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableType(const uLang::CT
             return IsEditableType(ValueType, bAllowNonConcreteClasses);
         }
     }
+
+    return IsEditableClassType(Type, bAllowNonConcreteClasses);
+}
+
+SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLang::CTypeBase* Type, bool bAllowNonConcreteClasses)
+{
+    using namespace uLang;
+
+    const CNormalType& NormalType = Type->GetNormalType();
+    if (const CClass* Class = NormalType.AsNullable<CClass>())
+    {
+        return (bAllowNonConcreteClasses || Class->IsConcrete()) ? EIsEditable::Yes : EIsEditable::MissingConcrete;
+    }
+    else if (NormalType.IsA<CInterface>())
+    {
+        return bAllowNonConcreteClasses ? EIsEditable::Yes : EIsEditable::NotEditableType;
+    }
+    else if (const CTypeVariable* TypeVariable = NormalType.AsNullable<CTypeVariable>())
+    {
+        return IsEditableClassType(TypeVariable->GetType()->GetNormalType().AsChecked<CTypeType>().PositiveType(), bAllowNonConcreteClasses);
+    }
+
     return EIsEditable::NotEditableType;
 }
 

@@ -6,6 +6,9 @@
 
 #include "HAL/Platform.h"
 #include "Templates/EnableIf.h"
+#include "Templates/NonNullPointer.h"
+#include "Templates/Requires.h"
+#include "Templates/SubclassOf.h"
 #include "VerseVM/Inline/VVMClassInline.h"
 #include "VerseVM/Inline/VVMEnumerationInline.h"
 #include "VerseVM/Inline/VVMIntInline.h"
@@ -15,20 +18,24 @@
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMCell.h"
+#include "VerseVM/VVMClass.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMEnumeration.h"
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFloat.h"
+#include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMInt.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMNativeString.h"
 #include "VerseVM/VVMNativeTuple.h"
+#include "VerseVM/VVMNativeType.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMOption.h"
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMVerseClass.h"
 
 enum class EVerseFalse : uint8;
 enum class EVerseTrue : uint8;
@@ -99,6 +106,34 @@ struct TToVValue<TNonNullPtr<ObjectType>>
 	}
 };
 
+// Marshal type objects through a raw pointer.
+template <class NativeType UE_REQUIRES(std::is_convertible_v<NativeType*, FNativeTypeBase*>)>
+struct TToVValue<NativeType>
+{
+	// We're using TSubclassOf<UObject> here to avoid confusion with UObject pointers during template selection
+	TOptional<TSubclassOf<UObject>> Value;
+
+	void Emplace() { Value.Emplace(); }
+
+	TToVValue& operator=(NativeType Other)
+	{
+		Value = Other.AsUEClassNullableUnsafeDoNotUse();
+		return *this;
+	}
+	TToVValue& operator=(TOptional<NativeType> Other)
+	{
+		if (Other.IsSet())
+		{
+			Value = Other.GetValue().AsUEClassNullableUnsafeDoNotUse();
+		}
+		else
+		{
+			Value.Reset();
+		}
+		return *this;
+	}
+};
+
 // Same for TInterfaceInstance
 template <typename InterfaceProxyType>
 struct TToVValue<TInterfaceInstance<InterfaceProxyType>>;
@@ -127,6 +162,13 @@ struct TFromVValue<NativeType, typename TEnableIf<TIsNativeStruct<NativeType>::V
 {
 	const NativeType* Value;
 	const NativeType& GetValue() { return *Value; }
+};
+
+template <class NativeType UE_REQUIRES(std::is_convertible_v<NativeType*, FNativeTypeBase*>)>
+struct TFromVValue<NativeType>
+{
+	UClass* Value;
+	UClass* GetValue() { return Value; }
 };
 
 // This class defines canonical conversion functions between two runtime value representations:
@@ -217,6 +259,30 @@ struct FNativeConverter
 	static VValue ToVValue(FAllocationContext Context, const TNativeTuple<ElementTypes...>& Tuple, std::index_sequence<Indices...>)
 	{
 		return VArray::New(Context, {ToVValue(Context, Tuple.template Get<Indices>())...});
+	}
+
+	static VValue ToVValue(FAllocationContext Context, TSubclassOf<UObject> Class)
+	{
+		if (!Class)
+		{
+			return GlobalFalse();
+		}
+
+		// If it's a UVerseClass, we can easily map back to a VClass
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(Class.Get()))
+		{
+			return *VerseClass->Class;
+		}
+
+		// It must be an imported type at this point, try looking it up in the global program
+		VNamedType* ImportedType = GlobalProgram->LookupImport(Context, Class.Get());
+		V_DIE_UNLESS(ImportedType);
+		return *ImportedType;
+	}
+	template <class NativeType UE_REQUIRES(std::is_convertible_v<NativeType*, FNativeTypeBase*>)>
+	static VValue ToVValue(FAllocationContext Context, const NativeType& Type)
+	{
+		return ToVValue(Context, TSubclassOf<UObject>(Type.AsUEClassNullableUnsafeDoNotUse()));
 	}
 
 	template <class ElementType>
@@ -376,6 +442,16 @@ struct FNativeConverter
 		};
 		(ElementFromVValue(Array.GetValue(Indices), OutNative.Value.template Get<Indices>()), ...);
 		return Result;
+	}
+
+	template <class NativeType UE_REQUIRES(std::is_convertible_v<NativeType*, FNativeTypeBase*> || std::is_same_v<NativeType, TSubclassOf<UObject>>)>
+	static FOpResult FromVValue(FAllocationContext Context, const VValue Value, TFromVValue<NativeType>& OutNative)
+	{
+		V_REQUIRE_CONCRETE(Value);
+		VClass* Class = Value.DynamicCast<VClass>();
+		V_RUNTIME_ERROR_IF(!Class, Context, "Attempted to assign an incompatible type to a native function parameter or native field.");
+		OutNative.Value = Class->GetOrCreateUEType<UClass>(Context);
+		return {FOpResult::Return};
 	}
 
 	template <class ElementType>

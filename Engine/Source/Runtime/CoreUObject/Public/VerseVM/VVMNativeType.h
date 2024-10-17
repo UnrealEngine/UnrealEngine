@@ -4,18 +4,15 @@
 
 #include "UObject/Class.h"
 #include "UObject/Object.h"
-
-#if WITH_VERSE_BPVM
 #include "UObject/ObjectPtr.h"
-#else
-#include "VerseVM/VVMClass.h"
-#include "VerseVM/VVMWriteBarrier.h"
-#endif
 
 namespace Verse
 {
 class FNativeType;
-}
+struct FNativeConverter;
+template <typename NativeType, typename>
+struct TToVValue;
+} // namespace Verse
 
 template <>
 struct TIsZeroConstructType<Verse::FNativeType>
@@ -37,43 +34,33 @@ public:
 	FNativeTypeBase() = delete;
 	FNativeTypeBase(EDefaultConstructNativeType) {}
 
-#if WITH_VERSE_BPVM
 	FNativeTypeBase(UClass* InType)
 		: Type(InType)
 	{
 	}
-	bool IsTypeOf(UObject* Obj) const { return Obj->IsA(Type); }
+
 	bool IsNullUnsafeDoNotUse() const { return !Type; }
 	bool IsEqualUnsafeDoNotUse(const FNativeTypeBase& Other) const { return Type == Other.Type; }
+	UClass* AsUEClassNullableUnsafeDoNotUse() const { return Type; }
 
 protected:
+	friend struct Verse::FNativeConverter;
+	template <typename NativeType, typename>
+	friend struct Verse::TToVValue;
+
 	UClass* AsUEClassChecked() const
 	{
 		check(Type);
 		return Type;
 	}
 
+	bool IsTypeOf(UObject* Obj) const
+	{
+		return Obj->IsA(Type);
+	}
+
 	// Do not change, we map this to a `FClassProperty` so it must be bitwise compatible
 	TObjectPtr<UClass> Type;
-#else
-	FNativeTypeBase(FAccessContext Context, VType& InType)
-		: Type(Context, InType)
-	{
-	}
-	bool IsTypeOf(UObject* Obj) const { return Obj->IsA(Type->StaticCast<VClass>().GetUETypeChecked<UClass>()); }
-	bool IsNullUnsafeDoNotUse() const { return !Type; }
-	bool IsEqualUnsafeDoNotUse(const FNativeTypeBase& Other) const { return Type == Other.Type; }
-
-protected:
-	UClass* AsUEClassChecked() const
-	{
-		check(Type && Type->IsA<VClass>());
-		return Type->StaticCast<VClass>().GetUETypeChecked<UClass>();
-	}
-
-	// Do not change, we map this to a `FVValueProperty` so it must be bitwise compatible
-	TWriteBarrier<Verse::VType> Type;
-#endif
 };
 
 // Opaque wrapper around VM-specific type representation
@@ -113,19 +100,11 @@ public:
 	using BaseType::AsUEClassChecked;
 	using BaseType::IsTypeOf;
 
-#if WITH_VERSE_BPVM
 	TNativeSubtype(UClass* InType)
 		: BaseType(InType)
 	{
 		CheckValid();
 	}
-#else
-	TNativeSubtype(FAccessContext Context, VType& InType)
-		: BaseType(Context, InType)
-	{
-		CheckValid();
-	}
-#endif
 
 private:
 	void CheckValid() const { check(FNativeTypeBase::AsUEClassChecked()->IsChildOf(T::StaticClass())); }

@@ -82,9 +82,14 @@ VValue VNativeRef::Get(FAllocationContext Context, void* Container, FProperty* P
 		UTF32CHAR* NativeValue = Char32Property->ContainerPtrToValuePtr<UTF32CHAR>(Container);
 		return FNativeConverter::ToVValue(Context, *NativeValue);
 	}
+	else if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
+	{
+		TSubclassOf<UObject>* NativeValue = TypeProperty->ContainerPtrToValuePtr<TSubclassOf<UObject>>(Container);
+		return FNativeConverter::ToVValue(Context, *NativeValue);
+	}
 	else if (FObjectProperty* ClassProperty = CastField<FObjectProperty>(Property))
 	{
-		TObjectPtr<UObject>* NativeValue = ClassProperty->ContainerPtrToValuePtr<TObjectPtr<UObject>>(Container);
+		TNonNullPtr<UObject>* NativeValue = ClassProperty->ContainerPtrToValuePtr<TNonNullPtr<UObject>>(Container);
 		return FNativeConverter::ToVValue(Context, NativeValue->Get());
 	}
 	else if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
@@ -281,6 +286,10 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	else if (FIntProperty* Char32Property = CastField<FIntProperty>(Property))
 	{
 		return SetImpl<bTransactional, BaseType, UTF32CHAR>(Context, Base, Container, Char32Property, Value);
+	}
+	else if (FClassProperty* TypeProperty = CastField<FClassProperty>(Property))
+	{
+		return SetImpl<bTransactional, BaseType, TSubclassOf<UObject>>(Context, Base, Container, TypeProperty, Value);
 	}
 	else if (FObjectProperty* ClassProperty = CastField<FObjectProperty>(Property))
 	{
