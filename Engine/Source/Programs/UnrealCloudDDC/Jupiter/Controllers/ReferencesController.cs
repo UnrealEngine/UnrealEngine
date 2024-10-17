@@ -1161,6 +1161,8 @@ namespace Jupiter.Controllers
 				return accessResult;
 			}
 
+			Tracer.CurrentSpan.SetAttribute("CountOfOps", ops.Ops.Length);
+
 			HashSet<uint> usedOpIds = new HashSet<uint>();
 			foreach (BatchOps.BatchOp batchOp in ops.Ops)
 			{
