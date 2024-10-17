@@ -5964,6 +5964,7 @@ void FSequencer::PostUndo(bool bSuccess)
 	}
 
 	NodeTree->SortAllNodesAndDescendants();
+	NodeTree->RequestFilterUpdate();
 
 	OnActivateSequenceEvent.Broadcast(ActiveTemplateIDs.Top());
 }
