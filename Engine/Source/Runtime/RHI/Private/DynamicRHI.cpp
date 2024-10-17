@@ -408,6 +408,14 @@ void RHIInit(bool bHasEditorToken)
 		}
 	}
 #endif
+
+	// Set CSV profiler metadata so every capture can see this
+	// GDynamicRHI is checked above
+	CSV_METADATA(TEXT("VerbatimRHIName"), GDynamicRHI->GetName());
+	// there's already an unfortunate precedent to concoct RHIName for PCD3D_ES31 and such platforms
+	CSV_METADATA(TEXT("RHIName"), GMaxRHIFeatureLevel == ERHIFeatureLevel::ES3_1 ? *(FString(GDynamicRHI->GetName()) + TEXT("_ES31")) : GDynamicRHI->GetName());
+	CSV_METADATA(TEXT("RHIFeatureLevel"), *LexToString(GMaxRHIFeatureLevel));
+	CSV_METADATA(TEXT("ShaderPlatform"), *LexToString(GetFeatureLevelShaderPlatform(GMaxRHIFeatureLevel)));
 }
 
 void RHIPostInit(const TArray<uint32>& InPixelFormatByteWidth)

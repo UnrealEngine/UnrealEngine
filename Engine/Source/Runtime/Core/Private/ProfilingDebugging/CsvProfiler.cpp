@@ -3134,6 +3134,13 @@ FCsvProfiler::FCsvProfiler()
 	SetMetadataInternal(TEXT("LTOEnabled"), PLATFORM_COMPILER_OPTIMIZATION_LTCG ? TEXT("1") : TEXT("0"));//True if Link Time Optimisation is enabled 
 	SetMetadataInternal(TEXT("ASan"), USING_ADDRESS_SANITISER ? TEXT("1") : TEXT("0"));
 
+	FCoreDelegates::OnSystemResolutionChanged.AddLambda([](uint32 ResX, uint32 ResY)
+		{
+			SetMetadata(TEXT("SystemResolution.ResX"), *LexToString(ResX));
+			SetMetadata(TEXT("SystemResolution.ResY"), *LexToString(ResY));
+		}
+	);
+
 #if !UE_BUILD_SHIPPING
 	// for privacy, personal and free text fields are not allowed in shipping
 	SetMetadataInternal(TEXT("Commandline"), *CommandlineStr, false);
