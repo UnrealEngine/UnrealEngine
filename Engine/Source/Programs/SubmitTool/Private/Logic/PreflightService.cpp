@@ -555,7 +555,6 @@ void FPreflightService::StartPreflight()
 		}
 	}
 
-
 	FString StartPreflightUrl = FString::Format(*Definition.StartPreflightURLFormat, GetFormatParameters());
 
 	// If for some reason, our preflight settings are missing, this will be empty, let's not popup a browser with nothing in it
@@ -621,8 +620,6 @@ void FPreflightService::OnCreateShelveOperationComplete(const FSourceControlOper
 
 bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate) const
 {
-	FConfiguration::AddOrUpdateEntry(TEXT("$(StreamRoot)"),	ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetRootStreamName());
-
 	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 
 	// Get the list of files in the changelist
@@ -631,7 +628,7 @@ bool FPreflightService::SelectPreflightTemplate(FPreflightTemplateDefinition& Ou
 	// Loop through each definition to see if the files are in the path then check extension
 	for(const FPreflightTemplateDefinition& Def : Definition.Definitions)
 	{
-		FString RegexPat = FConfiguration::Substitute(Def.RegexPath);
+		FString RegexPat = Def.RegexPath.Replace(TEXT("$(StreamRoot)"), *StreamName, ESearchCase::IgnoreCase);
 		FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
 		for(const FString& File : FilesInCl)
 		{
