@@ -187,14 +187,14 @@ bool FVulkanOcclusionQueryPool::InternalTryGetResults(bool bWait)
 	return false;
 }
 
-void FVulkanOcclusionQueryPool::SetFence(FVulkanCmdBuffer* InCmdBuffer)
+void FVulkanOcclusionQueryPool::SetFence(FVulkanCommandBuffer* InCmdBuffer)
 {
 	check(InCmdBuffer);
 	CmdBuffer = InCmdBuffer;
 	FenceCounter = InCmdBuffer->GetFenceSignaledCounter();
 }
 
-void FVulkanOcclusionQueryPool::Reset(FVulkanCmdBuffer* InCmdBuffer, uint32 InFrameNumber)
+void FVulkanOcclusionQueryPool::Reset(FVulkanCommandBuffer* InCmdBuffer, uint32 InFrameNumber)
 {
 /*
 	check(!InCmdBuffer || InCmdBuffer->GetFenceSignaledCounter() > FenceCounter);
@@ -229,7 +229,7 @@ void FVulkanOcclusionQueryPool::Reset(FVulkanCmdBuffer* InCmdBuffer, uint32 InFr
 	State = EState::RHIT_PostBeginBatch;
 }
 
-void FVulkanCommandListContext::BeginOcclusionQueryBatch(FVulkanCmdBuffer* CmdBuffer, uint32 NumQueriesInBatch)
+void FVulkanCommandListContext::BeginOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer, uint32 NumQueriesInBatch)
 {
 	ensure(IsImmediate());
 /*
@@ -346,7 +346,7 @@ void FVulkanDevice::ReleaseUnusedOcclusionQueryPools()
 	}
 }
 
-void FVulkanCommandListContext::EndOcclusionQueryBatch(FVulkanCmdBuffer* CmdBuffer)
+void FVulkanCommandListContext::EndOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer)
 {
 	ensure(IsImmediate());
 	check(CmdBuffer);
@@ -586,7 +586,7 @@ void FVulkanCommandListContext::RHIBeginRenderQuery(FRHIRenderQuery* QueryRHI)
 		const uint32 IndexInPool = CurrentOcclusionQueryPool->AcquireIndex(Query);
 		Query->Pool = CurrentOcclusionQueryPool;
 		Query->IndexInPool = IndexInPool;
-		FVulkanCmdBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+		FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
 		VulkanRHI::vkCmdBeginQuery(CmdBuffer->GetHandle(), CurrentOcclusionQueryPool->GetHandle(), IndexInPool, VK_QUERY_CONTROL_PRECISE_BIT);
 	}
 	else if (BaseQuery->QueryType == RQT_AbsoluteTime)
@@ -609,7 +609,7 @@ void FVulkanCommandListContext::RHIEndRenderQuery(FRHIRenderQuery* QueryRHI)
 		FVulkanOcclusionQuery* Query = static_cast<FVulkanOcclusionQuery*>(BaseQuery);
 		ensure(Query->State == FVulkanOcclusionQuery::EState::RHI_PostBegin);
 		Query->State = FVulkanOcclusionQuery::EState::RHI_PostEnd;
-		FVulkanCmdBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+		FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
 		VulkanRHI::vkCmdEndQuery(CmdBuffer->GetHandle(), CurrentOcclusionQueryPool->GetHandle(), Query->IndexInPool);
 	}
 	else if (BaseQuery->QueryType == RQT_AbsoluteTime)
@@ -626,7 +626,7 @@ void FVulkanCommandListContext::RHIEndRenderQuery(FRHIRenderQuery* QueryRHI)
 		Query->Pool->CurrentTimestamp = (Query->Pool->CurrentTimestamp + 1) % Query->Pool->BufferSize;
 		const uint32 QueryEndIndex = Query->Pool->CurrentTimestamp;
 		const VkPipelineStageFlagBits QueryPipelineStage = GTimestampQueryStage ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-		FVulkanCmdBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+		FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
 		VulkanRHI::vkCmdWriteTimestamp(CmdBuffer->GetHandle(), QueryPipelineStage, Query->Pool->GetHandle(), QueryEndIndex);
 		CmdBuffer->AddPendingTimestampQuery(QueryEndIndex, 1, Query->Pool->GetHandle(), Query->Pool->ResultsBuffer->GetHandle(), true);
 		Query->Pool->TimestampListHandles[QueryEndIndex].CmdBuffer = CmdBuffer;
@@ -648,14 +648,14 @@ void FVulkanCommandListContext::RHICalibrateTimers(FRHITimestampCalibrationQuery
 }
 #endif
 
-void FVulkanCommandListContext::WriteBeginTimestamp(FVulkanCmdBuffer* CmdBuffer)
+void FVulkanCommandListContext::WriteBeginTimestamp(FVulkanCommandBuffer* CmdBuffer)
 {
 #if (RHI_NEW_GPU_PROFILER == 0)
 	FrameTiming->StartTiming(CmdBuffer);
 #endif
 }
 
-void FVulkanCommandListContext::WriteEndTimestamp(FVulkanCmdBuffer* CmdBuffer)
+void FVulkanCommandListContext::WriteEndTimestamp(FVulkanCommandBuffer* CmdBuffer)
 {
 #if (RHI_NEW_GPU_PROFILER == 0)
 	FrameTiming->EndTiming(CmdBuffer);

@@ -43,7 +43,7 @@ static bool UseTemporaryBuffer(EUniformBufferUsage Usage)
 
 static void UpdateUniformBufferHelper(FVulkanCommandListContext& Context, FVulkanUniformBuffer* VulkanUniformBuffer, const void* Data, bool bUpdateConstants = true)
 {
-	FVulkanCmdBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBufferDirect();
+	FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBufferDirect();
 
 	FVulkanDevice* Device = Context.GetDevice();
 	const int32 DataSize = VulkanUniformBuffer->GetLayout().ConstantBufferSize;
@@ -95,7 +95,7 @@ void FVulkanUniformBuffer::SetupUniformBufferView()
 	if (UniformViewSRV && GetBufferHandle() == VK_NULL_HANDLE)
 	{
 		const FRHIViewDesc::FBufferSRV& SRVInfo = UniformViewSRV->GetDesc().Buffer.SRV;
-		FVulkanResourceMultiBuffer* Buffer = ResourceCast(UniformViewSRV->GetBuffer());
+		FVulkanBuffer* Buffer = ResourceCast(UniformViewSRV->GetBuffer());
 		Allocation.Reference(Buffer->GetCurrentAllocation());
 		check(Allocation.Size >= PLATFORM_MAX_UNIFORM_BUFFER_RANGE);
 		//Adjust Allocation.Size ???

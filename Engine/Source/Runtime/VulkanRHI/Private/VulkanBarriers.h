@@ -8,7 +8,7 @@
 #include "VulkanResources.h"
 #include "VulkanThirdParty.h"
 
-class FVulkanCmdBuffer;
+class FVulkanCommandBuffer;
 
 struct FVulkanPipelineBarrier
 {
@@ -41,7 +41,7 @@ struct FVulkanPipelineBarrier
 	void AddImageLayoutTransition(VkImage Image, VkImageAspectFlags AspectMask, const struct FVulkanImageLayout& SrcLayout, const struct FVulkanImageLayout& DstLayout);
 	void AddImageAccessTransition(const FVulkanTexture& Surface, ERHIAccess SrcAccess, ERHIAccess DstAccess, const VkImageSubresourceRange& SubresourceRange, VkImageLayout& InOutLayout);
 	void Execute(VkCommandBuffer CmdBuffer);
-	void Execute(FVulkanCmdBuffer* CmdBuffer);
+	void Execute(FVulkanCommandBuffer* CmdBuffer);
 
 	static VkImageSubresourceRange MakeSubresourceRange(VkImageAspectFlags AspectMask, uint32 FirstMip = 0, uint32 NumMips = VK_REMAINING_MIP_LEVELS, uint32 FirstLayer = 0, uint32 NumLayers = VK_REMAINING_ARRAY_LAYERS);
 };
@@ -123,10 +123,10 @@ public:
 	void NotifyDeletedImage(VkImage Image);
 
 	// Predetermined layouts for given RHIAccess
-	static VkImageLayout GetDefaultLayout(FVulkanCmdBuffer* CmdBuffer, const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess);
+	static VkImageLayout GetDefaultLayout(FVulkanCommandBuffer* CmdBuffer, const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess);
 
 	// Expected layouts and Hints are workarounds until we can use 'hardcoded layouts' everywhere.
-	static VkImageLayout SetExpectedLayout(FVulkanCmdBuffer* CmdBuffer, const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess);
+	static VkImageLayout SetExpectedLayout(FVulkanCommandBuffer* CmdBuffer, const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess);
 	VkImageLayout GetDepthStencilHint(const FVulkanTexture& VulkanTexture, VkImageAspectFlagBits AspectBit);
 
 	VULKANRHI_API const FVulkanImageLayout* GetFullLayout(VkImage Image) const

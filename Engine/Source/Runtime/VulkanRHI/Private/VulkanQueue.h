@@ -10,7 +10,7 @@
 #include "VulkanBarriers.h"
 
 class FVulkanDevice;
-class FVulkanCmdBuffer;
+class FVulkanCommandBuffer;
 class FVulkanCommandListContext;
 class FVulkanLayoutManager;
 
@@ -36,9 +36,9 @@ public:
 		return QueueIndex;
 	}
 
-	void Submit(FVulkanCmdBuffer* CmdBuffer, uint32 NumSignalSemaphores = 0, VkSemaphore* SignalSemaphores = nullptr);
+	void Submit(FVulkanCommandBuffer* CmdBuffer, uint32 NumSignalSemaphores = 0, VkSemaphore* SignalSemaphores = nullptr);
 
-	inline void Submit(FVulkanCmdBuffer* CmdBuffer, VkSemaphore SignalSemaphore)
+	inline void Submit(FVulkanCommandBuffer* CmdBuffer, VkSemaphore SignalSemaphore)
 	{
 		Submit(CmdBuffer, 1, &SignalSemaphore);
 	}
@@ -48,7 +48,7 @@ public:
 		return Queue;
 	}
 
-	inline void GetLastSubmittedInfo(FVulkanCmdBuffer*& OutCmdBuffer, uint64& OutFenceCounter) const
+	inline void GetLastSubmittedInfo(FVulkanCommandBuffer*& OutCmdBuffer, uint64& OutFenceCounter) const
 	{
 		FScopeLock ScopeLock(&CS);
 		OutCmdBuffer = LastSubmittedCmdBuffer;
@@ -79,7 +79,7 @@ private:
 	FVulkanDevice* Device;
 
 	mutable FCriticalSection CS;
-	FVulkanCmdBuffer* LastSubmittedCmdBuffer;
+	FVulkanCommandBuffer* LastSubmittedCmdBuffer;
 	uint64 LastSubmittedCmdBufferFenceCounter;
 	uint64 SubmitCounter;
 	VkPipelineStageFlags SupportedStages;
@@ -87,6 +87,6 @@ private:
 	// Last known layouts submitted on this queue, used for defrag
 	FVulkanLayoutManager LayoutManager;
 
-	void UpdateLastSubmittedCommandBuffer(FVulkanCmdBuffer* CmdBuffer);
+	void UpdateLastSubmittedCommandBuffer(FVulkanCommandBuffer* CmdBuffer);
 	void FillSupportedStageBits();
 };

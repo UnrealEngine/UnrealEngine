@@ -766,7 +766,7 @@ void FVulkanDynamicRHI::RHICreateTransition(FRHITransition* Transition, const FR
 
 		checkf(Info.AccessAfter != ERHIAccess::Unknown, TEXT("Transitioning a resource to an unknown state is not allowed."));
 
-		FVulkanResourceMultiBuffer* Buffer = nullptr;
+		FVulkanBuffer* Buffer = nullptr;
 		FVulkanTexture* Texture = nullptr;
 		FRHITransitionInfo::EType UnderlyingType = Info.Type;
 		uint32 UsageFlags = 0;
@@ -1572,7 +1572,7 @@ void FVulkanCommandListContext::RHIEndTransitions(TArrayView<const FRHITransitio
 			CommandBufferManager->PrepareForNewActiveCommandBuffer();
 		}
 
-		FVulkanCmdBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+		FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
 		CmdBuffer->AddWaitSemaphore(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, WaitSemaphores);
 	}
 
@@ -1820,7 +1820,7 @@ void FVulkanPipelineBarrier::Execute(VkCommandBuffer CmdBuffer)
 	}
 }
 
-void FVulkanPipelineBarrier::Execute(FVulkanCmdBuffer* CmdBuffer)
+void FVulkanPipelineBarrier::Execute(FVulkanCommandBuffer* CmdBuffer)
 {
 	if (MemoryBarriers.Num() != 0 || BufferBarriers.Num() != 0 || ImageBarriers.Num() != 0)
 	{
@@ -1860,7 +1860,7 @@ VkImageSubresourceRange FVulkanPipelineBarrier::MakeSubresourceRange(VkImageAspe
 //
 // Used when we need to change the layout of a single image. Some plug-ins call this function from outside the RHI (Steam VR, at the time of writing this).
 //
-void VulkanSetImageLayout(FVulkanCmdBuffer* CmdBuffer, VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange)
+void VulkanSetImageLayout(FVulkanCommandBuffer* CmdBuffer, VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange)
 {
 	FVulkanPipelineBarrier Barrier;
 	Barrier.AddImageLayoutTransition(Image, OldLayout, NewLayout, SubresourceRange);
@@ -1975,7 +1975,7 @@ void FVulkanImageLayout::Set(VkImageLayout Layout, const VkImageSubresourceRange
 	CollapseSubresLayoutsIfSame();
 }
 
-VkImageLayout FVulkanLayoutManager::GetDefaultLayout(FVulkanCmdBuffer* CmdBuffer, const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess)
+VkImageLayout FVulkanLayoutManager::GetDefaultLayout(FVulkanCommandBuffer* CmdBuffer, const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess)
 {
 	switch (DesiredAccess)
 	{
@@ -2036,7 +2036,7 @@ VkImageLayout FVulkanLayoutManager::GetDefaultLayout(FVulkanCmdBuffer* CmdBuffer
 	}
 }
 
-VkImageLayout FVulkanLayoutManager::SetExpectedLayout(FVulkanCmdBuffer* CmdBuffer, const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess)
+VkImageLayout FVulkanLayoutManager::SetExpectedLayout(FVulkanCommandBuffer* CmdBuffer, const FVulkanTexture& VulkanTexture, ERHIAccess DesiredAccess)
 {
 	const VkImageLayout ExpectedLayout = GetDefaultLayout(CmdBuffer, VulkanTexture, DesiredAccess);
 	VkImageLayout PreviousLayout = ExpectedLayout;

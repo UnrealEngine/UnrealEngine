@@ -1236,7 +1236,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 	check(bPresent);
 	RHI->Present();
 */
-	FVulkanCmdBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
 	check(!CmdBuffer->HasEnded() && !CmdBuffer->IsInsideRenderPass());
 
 	WriteEndTimestamp(CmdBuffer);
@@ -1566,7 +1566,7 @@ FVulkanRHIImageViewInfo FVulkanDynamicRHI::RHIGetImageViewInfo(FRHITexture* InTe
 
 FVulkanRHIAllocationInfo FVulkanDynamicRHI::RHIGetAllocationInfo(FRHIBuffer* InBuffer) const
 {
-	FVulkanResourceMultiBuffer* VulkanBuffer = ResourceCast(InBuffer);
+	FVulkanBuffer* VulkanBuffer = ResourceCast(InBuffer);
 	const VulkanRHI::FVulkanAllocation& Allocation = VulkanBuffer->GetCurrentAllocation();
 
 	FVulkanRHIAllocationInfo NewInfo{};
@@ -1580,14 +1580,14 @@ FVulkanRHIAllocationInfo FVulkanDynamicRHI::RHIGetAllocationInfo(FRHIBuffer* InB
 void FVulkanDynamicRHI::RHISetImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange)
 {
 	FVulkanCommandListContext& ImmediateContext = GetDevice()->GetImmediateContext();
-	FVulkanCmdBuffer* CmdBuffer = ImmediateContext.GetCommandBufferManager()->GetActiveCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = ImmediateContext.GetCommandBufferManager()->GetActiveCmdBuffer();
 	VulkanSetImageLayout(CmdBuffer->GetHandle(), Image, OldLayout, NewLayout, SubresourceRange);
 }
 
 void FVulkanDynamicRHI::RHISetUploadImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange)
 {
 	FVulkanCommandListContext& ImmediateContext = GetDevice()->GetImmediateContext();
-	FVulkanCmdBuffer* CmdBuffer = ImmediateContext.GetCommandBufferManager()->GetUploadCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = ImmediateContext.GetCommandBufferManager()->GetUploadCmdBuffer();
 	VulkanSetImageLayout(CmdBuffer->GetHandle(), Image, OldLayout, NewLayout, SubresourceRange);
 }
 
@@ -2341,8 +2341,8 @@ void FVulkanDynamicRHI::RHIReplaceResources(FRHICommandListBase& RHICmdList, TAr
 
 				case FRHIResourceReplaceInfo::EType::Buffer:
 					{
-						FVulkanResourceMultiBuffer* Dst = ResourceCast(Info.GetBuffer().Dst);
-						FVulkanResourceMultiBuffer* Src = ResourceCast(Info.GetBuffer().Src);
+						FVulkanBuffer* Dst = ResourceCast(Info.GetBuffer().Dst);
+						FVulkanBuffer* Src = ResourceCast(Info.GetBuffer().Src);
 
 						if (Src)
 						{

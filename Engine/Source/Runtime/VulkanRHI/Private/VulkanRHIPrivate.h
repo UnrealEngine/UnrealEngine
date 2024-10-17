@@ -34,7 +34,7 @@
 #include "Stats/Stats2.h"
 
 class FVulkanQueue;
-class FVulkanCmdBuffer;
+class FVulkanCommandBuffer;
 class FVulkanShader;
 class FVulkanDescriptorSetsLayout;
 class FVulkanGfxPipeline;
@@ -380,7 +380,7 @@ union UNvidiaDriverVersion
 };
 
 // Transitions an image to the specified layout. This does not update the layout cached internally by the RHI; the calling code must do that explicitly via FVulkanCommandListContext::GetLayoutManager() if necessary.
-void VulkanSetImageLayout(FVulkanCmdBuffer* CmdBuffer, VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange);
+void VulkanSetImageLayout(FVulkanCommandBuffer* CmdBuffer, VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange);
 
 
 

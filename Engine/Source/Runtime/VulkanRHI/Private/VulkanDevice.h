@@ -225,7 +225,7 @@ namespace VulkanRHI
 			ReleaseResources(true);
 		}
 
-		void OnCmdBufferDeleted(FVulkanCmdBuffer* CmdBuffer);
+		void OnCmdBufferDeleted(FVulkanCommandBuffer* CmdBuffer);
 	private:
 		void EnqueueGenericResource(EType Type, uint64 Handle);
 
@@ -234,7 +234,7 @@ namespace VulkanRHI
 			EType StructureType;
 			uint32 FrameNumber;
 			uint64 FenceCounter;
-			FVulkanCmdBuffer* CmdBuffer;
+			FVulkanCommandBuffer* CmdBuffer;
 
 			uint64 Handle;
 			FVulkanAllocation Allocation;

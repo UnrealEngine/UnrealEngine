@@ -182,8 +182,8 @@ public:
 		return Queue;
 	}
 
-	void WriteBeginTimestamp(FVulkanCmdBuffer* CmdBuffer);
-	void WriteEndTimestamp(FVulkanCmdBuffer* CmdBuffer);
+	void WriteBeginTimestamp(FVulkanCommandBuffer* CmdBuffer);
+	void WriteEndTimestamp(FVulkanCommandBuffer* CmdBuffer);
 
 #if (RHI_NEW_GPU_PROFILER == 0)
 	void ReadAndCalculateGPUFrameTime();
@@ -204,7 +204,7 @@ public:
 		// Nothing to do
 	}
 
-	void EndRenderQueryInternal(FVulkanCmdBuffer* CmdBuffer, FVulkanRenderQuery* Query);
+	void EndRenderQueryInternal(FVulkanCommandBuffer* CmdBuffer, FVulkanRenderQuery* Query);
 
 	void ReleasePendingState();
 
@@ -216,8 +216,8 @@ protected:
 	bool bSubmitAtNextSafePoint;
 	bool bUniformBufferUploadRenderPassDirty = true;
 
-	void BeginOcclusionQueryBatch(FVulkanCmdBuffer* CmdBuffer, uint32 NumQueriesInBatch);
-	void EndOcclusionQueryBatch(FVulkanCmdBuffer* CmdBuffer);
+	void BeginOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer, uint32 NumQueriesInBatch);
+	void EndOcclusionQueryBatch(FVulkanCommandBuffer* CmdBuffer);
 
 	VulkanRHI::FTempBlockAllocator* TempBlockAllocator = nullptr;
 
@@ -245,7 +245,7 @@ protected:
 	void PrepareForCPURead();
 	void RequestSubmitCurrentCommands();
 
-	void InternalClearMRT(FVulkanCmdBuffer* CmdBuffer, bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
+	void InternalClearMRT(FVulkanCommandBuffer* CmdBuffer, bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
 
 public:
 	bool IsSwapchainImage(FRHITexture* InTexture) const;

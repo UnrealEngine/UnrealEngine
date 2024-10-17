@@ -61,8 +61,8 @@ public:
 		bIsDSetsKeyDirty |= bDirty;
 	}
 
-	void SetSRV(FVulkanCmdBuffer* CmdBuffer, bool bCompute, uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV);
-	void SetUAV(FVulkanCmdBuffer* CmdBuffer, bool bCompute, uint8 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV);
+	void SetSRV(FVulkanCommandBuffer* CmdBuffer, bool bCompute, uint8 DescriptorSet, uint32 BindingIndex, FVulkanShaderResourceView* SRV);
+	void SetUAV(FVulkanCommandBuffer* CmdBuffer, bool bCompute, uint8 DescriptorSet, uint32 BindingIndex, FVulkanUnorderedAccessView* UAV);
 
 	inline void SetTexture(uint8 DescriptorSet, uint32 BindingIndex, const FVulkanTexture* Texture, VkImageLayout Layout)
 	{
@@ -196,7 +196,7 @@ public:
 		PackedUniformBuffers.SetPackedGlobalParameter(ByteOffset, NumBytes, NewValue, PackedUniformBuffersDirty);
 	}
 
-	bool UpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCmdBuffer* CmdBuffer)
+	bool UpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer)
 	{
 		check(!bUseBindless);
 
@@ -211,7 +211,7 @@ public:
 		}
 	}
 
-	void UpdateBindlessDescriptors(FVulkanCommandListContext* CmdListContext, FVulkanCmdBuffer* CmdBuffer);
+	void UpdateBindlessDescriptors(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer);
 
 	inline void BindDescriptorSets(VkCommandBuffer CmdBuffer)
 	{
@@ -226,7 +226,7 @@ protected:
 	FVulkanComputePipeline* ComputePipeline;
 
 	template<bool bUseDynamicGlobalUBs>
-	bool InternalUpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCmdBuffer* CmdBuffer);
+	bool InternalUpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer);
 
 	friend class FVulkanPendingComputeState;
 	friend class FVulkanCommandListContext;
@@ -247,7 +247,7 @@ public:
 		PackedUniformBuffers[Stage].SetPackedGlobalParameter(ByteOffset, NumBytes, NewValue, PackedUniformBuffersDirty[Stage]);
 	}
 
-	bool UpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCmdBuffer* CmdBuffer)
+	bool UpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer)
 	{
 		check(!bUseBindless);
 
@@ -262,7 +262,7 @@ public:
 		}
 	}
 
-	void UpdateBindlessDescriptors(FVulkanCommandListContext* CmdListContext, FVulkanCmdBuffer* CmdBuffer);
+	void UpdateBindlessDescriptors(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer);
 
 	inline void BindDescriptorSets(VkCommandBuffer CmdBuffer)
 	{
@@ -284,7 +284,7 @@ protected:
 	FVulkanRHIGraphicsPipelineState* GfxPipeline;
 
 	template<bool bUseDynamicGlobalUBs>
-	bool InternalUpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCmdBuffer* CmdBuffer);
+	bool InternalUpdateDescriptorSets(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer);
 
 	friend class FVulkanPendingGfxState;
 	friend class FVulkanCommandListContext;

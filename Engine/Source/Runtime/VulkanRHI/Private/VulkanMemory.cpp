@@ -1257,7 +1257,7 @@ namespace VulkanRHI
 
 
 			TVulkanTrackBase<FVulkanTexture>::CollectAll(Collector);
-			TVulkanTrackBase<FVulkanResourceMultiBuffer>::CollectAll(Collector);
+			TVulkanTrackBase<FVulkanBuffer>::CollectAll(Collector);
 			for(auto& Itr : AllocationBuckets)
 			{
 				VULKAN_LOGMEMORY(TEXT("***** BUCKET < %d kb *****"), Itr.Key/1024);
@@ -2636,7 +2636,7 @@ namespace VulkanRHI
 
 	uint32 FMemoryManager::CalculateBufferAlignment(FVulkanDevice& InDevice, EBufferUsageFlags InUEUsage, bool bZeroSize)
 	{
-		const VkBufferUsageFlags VulkanBufferUsage = FVulkanResourceMultiBuffer::UEToVKBufferUsageFlags(&InDevice, InUEUsage, bZeroSize);
+		const VkBufferUsageFlags VulkanBufferUsage = FVulkanBuffer::UEToVKBufferUsageFlags(&InDevice, InUEUsage, bZeroSize);
 
 		uint32 Alignment = CalculateBufferAlignmentFromVKUsageFlags(InDevice, VulkanBufferUsage);
 
@@ -4383,7 +4383,7 @@ namespace VulkanRHI
 		return StagingBuffer;
 	}
 
-	inline FStagingManager::FPendingItemsPerCmdBuffer* FStagingManager::FindOrAdd(FVulkanCmdBuffer* CmdBuffer)
+	inline FStagingManager::FPendingItemsPerCmdBuffer* FStagingManager::FindOrAdd(FVulkanCommandBuffer* CmdBuffer)
 	{
 		for (int32 Index = 0; Index < PendingFreeStagingBuffers.Num(); ++Index)
 		{
@@ -4413,7 +4413,7 @@ namespace VulkanRHI
 		return &New;
 	}
 
-	void FStagingManager::ReleaseBuffer(FVulkanCmdBuffer* CmdBuffer, FStagingBuffer*& StagingBuffer)
+	void FStagingManager::ReleaseBuffer(FVulkanCommandBuffer* CmdBuffer, FStagingBuffer*& StagingBuffer)
 	{
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 		SCOPE_CYCLE_COUNTER(STAT_VulkanStagingBuffer);
@@ -4883,7 +4883,7 @@ namespace VulkanRHI
 
 
 
-	void FDeferredDeletionQueue2::OnCmdBufferDeleted(FVulkanCmdBuffer* DeletedCmdBuffer)
+	void FDeferredDeletionQueue2::OnCmdBufferDeleted(FVulkanCommandBuffer* DeletedCmdBuffer)
 	{
 		FScopeLock ScopeLock(&CS);
 		for (int32 Index = 0; Index < Entries.Num(); ++Index)
@@ -4974,7 +4974,7 @@ namespace VulkanRHI
 		return NewBlock;
 	}
 
-	FTempBlockAllocator::FInternalAlloc FTempBlockAllocator::InternalAlloc(uint32 InSize, FVulkanCmdBuffer* CmdBuffer)
+	FTempBlockAllocator::FInternalAlloc FTempBlockAllocator::InternalAlloc(uint32 InSize, FVulkanCommandBuffer* CmdBuffer)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
 		checkfSlow(BlockAlignment < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
@@ -5027,7 +5027,7 @@ namespace VulkanRHI
 		}
 	}
 
-	uint8* FTempBlockAllocator::Alloc(uint32 InSize, FVulkanCmdBuffer* CmdBuffer, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset)
+	uint8* FTempBlockAllocator::Alloc(uint32 InSize, FVulkanCommandBuffer* CmdBuffer, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset)
 	{
 		FInternalAlloc Alloc = InternalAlloc(InSize, CmdBuffer);
 
@@ -5038,7 +5038,7 @@ namespace VulkanRHI
 		return Alloc.Block->MappedPointer + Alloc.Offset;
 	}
 
-	uint8* FTempBlockAllocator::Alloc(uint32 InSize, uint32 InAlignment, FVulkanCmdBuffer* CmdBuffer, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo)
+	uint8* FTempBlockAllocator::Alloc(uint32 InSize, uint32 InAlignment, FVulkanCommandBuffer* CmdBuffer, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
 		checkfSlow(AlignedSize < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
@@ -5060,7 +5060,7 @@ namespace VulkanRHI
 		return Alloc.Block->MappedPointer + Alloc.Offset;
 	}
 
-	uint8* FTempBlockAllocator::Alloc(uint32 InSize, FVulkanCmdBuffer* CmdBuffer, VkStridedDeviceAddressRegionKHR* OutStridedDeviceAddressRegion)
+	uint8* FTempBlockAllocator::Alloc(uint32 InSize, FVulkanCommandBuffer* CmdBuffer, VkStridedDeviceAddressRegionKHR* OutStridedDeviceAddressRegion)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
 		checkfSlow(AlignedSize < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
@@ -5084,7 +5084,7 @@ namespace VulkanRHI
 			bool BlockReady = true;
 			for (auto& Pair : Block->Fences)
 			{
-				FVulkanCmdBuffer* CmdBuffer = Pair.Key;
+				FVulkanCommandBuffer* CmdBuffer = Pair.Key;
 				if (Pair.Value >= CmdBuffer->GetFenceSignaledCounter())
 				{
 					BlockReady = false;

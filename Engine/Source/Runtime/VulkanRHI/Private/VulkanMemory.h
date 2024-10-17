@@ -27,7 +27,7 @@
 class FVulkanCommandListContext;
 class FVulkanDevice;
 class FVulkanQueue;
-class FVulkanCmdBuffer;
+class FVulkanCommandBuffer;
 class FVulkanTexture;
 
 #if !VULKAN_OBJECT_TRACKING
@@ -968,7 +968,7 @@ namespace VulkanRHI
 		FStagingBuffer* AcquireBuffer(uint32 Size, VkBufferUsageFlags InUsageFlags = VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VkMemoryPropertyFlagBits InMemoryReadFlags = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 
 		// Sets pointer to nullptr
-		void ReleaseBuffer(FVulkanCmdBuffer* CmdBuffer, FStagingBuffer*& StagingBuffer);
+		void ReleaseBuffer(FVulkanCommandBuffer* CmdBuffer, FStagingBuffer*& StagingBuffer);
 
 		void ProcessPendingFree(bool bImmediately, bool bFreeToOS);
 
@@ -980,7 +980,7 @@ namespace VulkanRHI
 		friend class FMemoryManager;
 		struct FPendingItemsPerCmdBuffer
 		{
-			FVulkanCmdBuffer* CmdBuffer;
+			FVulkanCommandBuffer* CmdBuffer;
 			struct FPendingItems
 			{
 				uint64 FenceCounter;
@@ -1007,7 +1007,7 @@ namespace VulkanRHI
 		uint64 PeakUsedMemory;
 		uint64 UsedMemory;
 
-		FPendingItemsPerCmdBuffer* FindOrAdd(FVulkanCmdBuffer* CmdBuffer);
+		FPendingItemsPerCmdBuffer* FindOrAdd(FVulkanCommandBuffer* CmdBuffer);
 
 		void ProcessPendingFreeNoLock(bool bImmediately, bool bFreeToOS);
 
@@ -1130,7 +1130,7 @@ namespace VulkanRHI
 			VkDeviceAddress BufferAddress = 0;
 
 			// Used by owners to suballocate
-			TMap<FVulkanCmdBuffer*, uint64> Fences;
+			TMap<FVulkanCommandBuffer*, uint64> Fences;
 			std::atomic<uint32> CurrentOffset = 0;
 		};
 
@@ -1143,15 +1143,15 @@ namespace VulkanRHI
 		FTempBlockAllocator(FVulkanDevice* InDevice, uint32 InBlockSize, uint32 InBlockAlignment, VkBufferUsageFlags InBufferUsage);
 		virtual ~FTempBlockAllocator();
 
-		uint8* Alloc(uint32 InSize, FVulkanCmdBuffer* CmdBuffer, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset);
-		uint8* Alloc(uint32 InSize, uint32 InAlignment, FVulkanCmdBuffer* CmdBuffer, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo = nullptr);
-		uint8* Alloc(uint32 InSize, FVulkanCmdBuffer* CmdBuffer, VkStridedDeviceAddressRegionKHR* OutStridedDeviceAddressRegion);
+		uint8* Alloc(uint32 InSize, FVulkanCommandBuffer* CmdBuffer, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset);
+		uint8* Alloc(uint32 InSize, uint32 InAlignment, FVulkanCommandBuffer* CmdBuffer, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo = nullptr);
+		uint8* Alloc(uint32 InSize, FVulkanCommandBuffer* CmdBuffer, VkStridedDeviceAddressRegionKHR* OutStridedDeviceAddressRegion);
 
 		void UpdateBlocks();
 
 	protected:
 		FTempMemoryBlock* AllocBlock();
-		FInternalAlloc InternalAlloc(uint32 InSize, FVulkanCmdBuffer* CmdBuffer);
+		FInternalAlloc InternalAlloc(uint32 InSize, FVulkanCommandBuffer* CmdBuffer);
 
 		const uint32 BlockSize;
 		const uint32 BlockAlignment;

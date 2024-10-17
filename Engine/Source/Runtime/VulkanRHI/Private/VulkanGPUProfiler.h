@@ -10,7 +10,7 @@
 #include "GPUProfiler.h"
 #include "VulkanConfiguration.h"
 
-class FVulkanCmdBuffer;
+class FVulkanCommandBuffer;
 class FVulkanCommandListContext;
 class FVulkanDevice;
 class FVulkanTimingQueryPool;
@@ -33,13 +33,13 @@ public:
 	/**
 	 * Start a GPU timing measurement.
 	 */
-	void StartTiming(FVulkanCmdBuffer* CmdBuffer = nullptr);
+	void StartTiming(FVulkanCommandBuffer* CmdBuffer = nullptr);
 
 	/**
 	 * End a GPU timing measurement.
 	 * The timing for this particular measurement will be resolved at a later time by the GPU.
 	 */
-	void EndTiming(FVulkanCmdBuffer* CmdBuffer = nullptr);
+	void EndTiming(FVulkanCommandBuffer* CmdBuffer = nullptr);
 
 	/**
 	 * Retrieves the most recently resolved timing measurement.
@@ -72,7 +72,7 @@ private:
 	/**
 	 * If results weren't available when first queried, make sure we try again.
 	 */
-	void RefreshPendingQueries(FVulkanCmdBuffer& CmdBuffer);
+	void RefreshPendingQueries(FVulkanCommandBuffer& CmdBuffer);
 
 	/**
 	 * Remove expired queries to make space for new ones
@@ -195,8 +195,8 @@ struct FVulkanGPUProfiler : public FGPUProfiler
 
 #if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
 	void PrepareCrashMarkerkBuffer();
-	void PushMarkerForCrash(FVulkanCmdBuffer* CmdBuffer, VkBuffer DestBuffer, const TCHAR* Name);
-	void PopMarkerForCrash(FVulkanCmdBuffer* CmdBuffer, VkBuffer DestBuffer);
+	void PushMarkerForCrash(FVulkanCommandBuffer* CmdBuffer, VkBuffer DestBuffer, const TCHAR* Name);
+	void PopMarkerForCrash(FVulkanCommandBuffer* CmdBuffer, VkBuffer DestBuffer);
 	void DumpCrashMarkers(void* BufferData);
 #endif
 

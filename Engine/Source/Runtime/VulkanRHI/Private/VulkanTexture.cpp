@@ -141,7 +141,7 @@ static void VulkanTextureDestroyed(const FRHITextureDesc& TextureDesc, uint64 Si
 
 inline void FVulkanTexture::InternalLockWrite(FVulkanCommandListContext& Context, FVulkanTexture* Surface, const VkBufferImageCopy& Region, VulkanRHI::FStagingBuffer* StagingBuffer)
 {
-	FVulkanCmdBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetUploadCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetUploadCmdBuffer();
 	ensure(CmdBuffer->IsOutsideRenderPass());
 	VkCommandBuffer StagingCommandBuffer = CmdBuffer->GetHandle();
 
@@ -566,7 +566,7 @@ struct FRHICommandSetInitialImageState final : public FRHICommand<FRHICommandSet
 		
 		if (bOnlyAddToLayoutManager)
 		{
-			FVulkanCmdBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
+			FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
 			CmdBuffer->GetLayoutManager().SetFullLayout(*VulkanTexture, InitialLayout, true);
 		}
 		else
@@ -686,7 +686,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 	DestAllocation.BindImage(&InDevice, MovedImage);
 
 	// Copy Original -> Moved
-	FVulkanCmdBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
 	VkCommandBuffer VkCmdBuffer = CmdBuffer->GetHandle();
 	ensure(CmdBuffer->IsOutsideRenderPass());
 
@@ -914,7 +914,7 @@ void FVulkanTexture::SetInitialImageState(FVulkanCommandListContext& Context, Vk
 	// Can't use TransferQueue as Vulkan requires that queue to also have Gfx or Compute capabilities...
 	//#todo-rco: This function is only used during loading currently, if used for regular RHIClear then use the ActiveCmdBuffer
 	// NOTE: Transient resources' memory might have belonged to another resource earlier in the ActiveCmdBuffer, so we can't use UploadCmdBuffer
-	FVulkanCmdBuffer* CmdBuffer = bIsTransientResource ? Context.GetCommandBufferManager()->GetActiveCmdBuffer() : Context.GetCommandBufferManager()->GetUploadCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = bIsTransientResource ? Context.GetCommandBufferManager()->GetActiveCmdBuffer() : Context.GetCommandBufferManager()->GetUploadCmdBuffer();
 	ensure(CmdBuffer->IsOutsideRenderPass());
 
 	VkImageSubresourceRange SubresourceRange = FVulkanPipelineBarrier::MakeSubresourceRange(FullAspectMask);
@@ -1110,7 +1110,7 @@ static void DoAsyncReallocateTexture2D(FVulkanCommandListContext& Context, FVulk
 	const uint32 SourceFirstMip = OldTexture->GetNumMips() - NumSharedMips;
 	const uint32 DestFirstMip = NewTexture->GetNumMips() - NumSharedMips;
 
-	FVulkanCmdBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetUploadCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetUploadCmdBuffer();
 	ensure(CmdBuffer->IsOutsideRenderPass());
 
 	VkCommandBuffer StagingCommandBuffer = CmdBuffer->GetHandle();
@@ -1865,7 +1865,7 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 				FVulkanCommandListContext& Context = InDevice.GetImmediateContext();
 				if (bOnlyAddToLayoutManager)
 				{
-					FVulkanCmdBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
+					FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
 					CmdBuffer->GetLayoutManager().SetFullLayout(*this, InitialLayout, true);
 				}
 				else if (InitialLayout != VK_IMAGE_LAYOUT_UNDEFINED || bDoInitialClear)
@@ -2122,7 +2122,7 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 				FVulkanCommandListContext& Context = InDevice.GetImmediateContext();
 				if (bOnlyAddToLayoutManager)
 				{
-					FVulkanCmdBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
+					FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
 					CmdBuffer->GetLayoutManager().SetFullLayout(*this, InitialLayout, true);
 				}
 				else if (InitialLayout != VK_IMAGE_LAYOUT_UNDEFINED || bDoInitialClear)
@@ -2559,7 +2559,7 @@ void FVulkanCommandListContext::RHICopyTexture(FRHITexture* SourceTexture, FRHIT
 	FVulkanTexture* Source = ResourceCast(SourceTexture);
 	FVulkanTexture* Dest = ResourceCast(DestTexture);
 
-	FVulkanCmdBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
 	check(CmdBuffer->IsOutsideRenderPass());
 
 	{
@@ -2700,8 +2700,8 @@ void FVulkanCommandListContext::RHICopyBufferRegion(FRHIBuffer* DstBuffer, uint6
 		return;
 	}
 
-	FVulkanResourceMultiBuffer* DstBufferVk = ResourceCast(DstBuffer);
-	FVulkanResourceMultiBuffer* SrcBufferVk = ResourceCast(SrcBuffer);
+	FVulkanBuffer* DstBufferVk = ResourceCast(DstBuffer);
+	FVulkanBuffer* SrcBufferVk = ResourceCast(SrcBuffer);
 
 	check(DstBufferVk && SrcBufferVk);
 	check(DstOffset + NumBytes <= DstBuffer->GetSize() && SrcOffset + NumBytes <= SrcBuffer->GetSize());
@@ -2709,7 +2709,7 @@ void FVulkanCommandListContext::RHICopyBufferRegion(FRHIBuffer* DstBuffer, uint6
 	uint64 DstOffsetVk = DstBufferVk->GetOffset() + DstOffset;
 	uint64 SrcOffsetVk = SrcBufferVk->GetOffset() + SrcOffset;
 
-	FVulkanCmdBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
 	check(CmdBuffer->IsOutsideRenderPass());
 	VkCommandBuffer VkCmdBuffer = CmdBuffer->GetHandle();
 

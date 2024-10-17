@@ -103,7 +103,7 @@ void FVulkanGPUTiming::Release()
 /**
  * Start a GPU timing measurement.
  */
-void FVulkanGPUTiming::StartTiming(FVulkanCmdBuffer* CmdBuffer)
+void FVulkanGPUTiming::StartTiming(FVulkanCommandBuffer* CmdBuffer)
 {
 	// Issue a timestamp query for the 'start' time.
 	if (GIsSupported && !bIsTiming)
@@ -153,7 +153,7 @@ void FVulkanGPUTiming::StartTiming(FVulkanCmdBuffer* CmdBuffer)
  * End a GPU timing measurement.
  * The timing for this particular measurement will be resolved at a later time by the GPU.
  */
-void FVulkanGPUTiming::EndTiming(FVulkanCmdBuffer* CmdBuffer)
+void FVulkanGPUTiming::EndTiming(FVulkanCommandBuffer* CmdBuffer)
 {
 	// Issue a timestamp query for the 'end' time.
 	if (GIsSupported && bIsTiming)
@@ -246,7 +246,7 @@ void FVulkanGPUTiming::DiscardExpiredQueries(bool bNeedSpace)
 	}
 }
 
-void FVulkanGPUTiming::RefreshPendingQueries(FVulkanCmdBuffer& CmdBuffer)
+void FVulkanGPUTiming::RefreshPendingQueries(FVulkanCommandBuffer& CmdBuffer)
 {
 	for (int32 QueryIndex=0; QueryIndex < Pool->TimestampListHandles.Num(); ++QueryIndex)
 	{
@@ -582,7 +582,7 @@ void FVulkanGPUProfiler::EndFrame()
 
 #if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
 
-void FVulkanGPUProfiler::PushMarkerForCrash(FVulkanCmdBuffer* CmdBuffer, VkBuffer DestBuffer, const TCHAR* Name)
+void FVulkanGPUProfiler::PushMarkerForCrash(FVulkanCommandBuffer* CmdBuffer, VkBuffer DestBuffer, const TCHAR* Name)
 {
 	uint32 CRC = 0;
 	if (GPUCrashDataDepth < 0 || PushPopStack.Num() < GPUCrashDataDepth)
@@ -609,7 +609,7 @@ void FVulkanGPUProfiler::PushMarkerForCrash(FVulkanCmdBuffer* CmdBuffer, VkBuffe
 	FVulkanPlatform::WriteCrashMarker(Device->GetOptionalExtensions(), CmdBuffer, DestBuffer, TArrayView<uint32>(PushPopStack), true);
 }
 
-void FVulkanGPUProfiler::PopMarkerForCrash(FVulkanCmdBuffer* CmdBuffer, VkBuffer DestBuffer)
+void FVulkanGPUProfiler::PopMarkerForCrash(FVulkanCommandBuffer* CmdBuffer, VkBuffer DestBuffer)
 {
 	if (PushPopStack.Num() > 0)
 	{

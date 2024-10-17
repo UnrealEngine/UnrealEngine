@@ -73,7 +73,7 @@ public:
 
 	virtual void Tick(float DeltaTime) override final;
 	
-	bool Present(FVulkanCommandListContext* Context, FVulkanCmdBuffer* CmdBuffer, FVulkanQueue* Queue, FVulkanQueue* PresentQueue, bool bLockToVsync);
+	bool Present(FVulkanCommandListContext* Context, FVulkanCommandBuffer* CmdBuffer, FVulkanQueue* Queue, FVulkanQueue* PresentQueue, bool bLockToVsync);
 
 	inline uint32 GetPresentCount() const
 	{
@@ -139,7 +139,7 @@ protected:
 
 	FCustomPresentRHIRef CustomPresent;
 
-	FVulkanCmdBuffer* LastFrameCommandBuffer = nullptr;
+	FVulkanCommandBuffer* LastFrameCommandBuffer = nullptr;
 	uint64 LastFrameFenceCounter = 0;
 
 	EDeviceScreenOrientation CachedOrientation = EDeviceScreenOrientation::Unknown;

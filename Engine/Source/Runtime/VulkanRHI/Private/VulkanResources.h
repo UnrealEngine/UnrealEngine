@@ -19,9 +19,9 @@
 
 class FVulkanDevice;
 class FVulkanQueue;
-class FVulkanCmdBuffer;
+class FVulkanCommandBuffer;
 class FVulkanTexture;
-class FVulkanResourceMultiBuffer;
+class FVulkanBuffer;
 class FVulkanLayout;
 class FVulkanOcclusionQuery;
 class FVulkanCommandBufferManager;
@@ -465,9 +465,9 @@ public:
 	FStructuredBufferView      const& GetStructuredBufferView     () const { return Storage.Get<FStructuredBufferView     >(); }
 	FAccelerationStructureView const& GetAccelerationStructureView() const { return Storage.Get<FAccelerationStructureView>(); }
 
-	// NOTE: The InOffset applies to the FVulkanResourceMultiBuffer (it does not include any internal Allocation offsets that may exist)
+	// NOTE: The InOffset applies to the FVulkanBuffer (it does not include any internal Allocation offsets that may exist)
 	FVulkanView* InitAsTypedBufferView(
-		  FVulkanResourceMultiBuffer* Buffer
+		  FVulkanBuffer* Buffer
 		, EPixelFormat Format
 		, uint32 InOffset
 		, uint32 InSize);
@@ -486,14 +486,14 @@ public:
 		, VkImageUsageFlags ImageUsageFlags = 0
 		, VkSamplerYcbcrConversion SamplerYcbcrConversion = nullptr);
 
-	// NOTE: The InOffset applies to the FVulkanResourceMultiBuffer (it does not include any internal Allocation offsets that may exist)
+	// NOTE: The InOffset applies to the FVulkanBuffer (it does not include any internal Allocation offsets that may exist)
 	FVulkanView* InitAsStructuredBufferView(
-		  FVulkanResourceMultiBuffer* Buffer
+		FVulkanBuffer* Buffer
 		, uint32 InOffset
 		, uint32 InSize);
 
 	FVulkanView* InitAsAccelerationStructureView(
-		  FVulkanResourceMultiBuffer* Buffer
+		FVulkanBuffer* Buffer
 		, uint32 Offset
 		, uint32 Size);
 
@@ -832,7 +832,7 @@ public:
 		AllocatedQueries[Index] = nullptr;
 	}
 
-	inline void EndBatch(FVulkanCmdBuffer* InCmdBuffer)
+	inline void EndBatch(FVulkanCommandBuffer* InCmdBuffer)
 	{
 		ensure(State == EState::RHIT_PostBeginBatch);
 		State = EState::RHIT_PostEndBatch;
@@ -856,7 +856,7 @@ public:
 		return false;
 	}
 
-	void Reset(FVulkanCmdBuffer* InCmdBuffer, uint32 InFrameNumber);
+	void Reset(FVulkanCommandBuffer* InCmdBuffer, uint32 InFrameNumber);
 
 	bool IsStalePool() const;
 
@@ -878,9 +878,9 @@ protected:
 	TArray<FVulkanOcclusionQuery*> AllocatedQueries;
 	TArray<uint64> AcquiredIndices;
 	bool InternalTryGetResults(bool bWait);
-	void SetFence(FVulkanCmdBuffer* InCmdBuffer);
+	void SetFence(FVulkanCommandBuffer* InCmdBuffer);
 
-	FVulkanCmdBuffer* CmdBuffer = nullptr;
+	FVulkanCommandBuffer* CmdBuffer = nullptr;
 	uint64 FenceCounter = UINT64_MAX;
 	uint32 FrameNumber = UINT32_MAX;
 };
@@ -901,7 +901,7 @@ public:
 
 	struct FCmdBufferFence
 	{
-		FVulkanCmdBuffer* CmdBuffer;
+		FVulkanCommandBuffer* CmdBuffer;
 		uint64 FenceCounter;
 		uint64 FrameCount = UINT64_MAX;
 		uint32 Attempts = 0;
@@ -959,11 +959,11 @@ public:
 	FVulkanTimingQueryPool* Pool = nullptr;
 };
 
-class FVulkanResourceMultiBuffer : public FRHIBuffer, public VulkanRHI::FDeviceChild, public FVulkanViewableResource
+class FVulkanBuffer : public FRHIBuffer, public VulkanRHI::FDeviceChild, public FVulkanViewableResource
 {
 public:
-	FVulkanResourceMultiBuffer(FVulkanDevice* InDevice, FRHIBufferDesc const& InBufferDesc, FRHIResourceCreateInfo& CreateInfo, class FRHICommandListBase* InRHICmdList = nullptr, const FRHITransientHeapAllocation* InTransientHeapAllocation = nullptr);
-	virtual ~FVulkanResourceMultiBuffer();
+	FVulkanBuffer(FVulkanDevice* InDevice, FRHIBufferDesc const& InBufferDesc, FRHIResourceCreateInfo& CreateInfo, class FRHICommandListBase* InRHICmdList = nullptr, const FRHITransientHeapAllocation* InTransientHeapAllocation = nullptr);
+	virtual ~FVulkanBuffer();
 
 	inline const VulkanRHI::FVulkanAllocation& GetCurrentAllocation() const
 	{
@@ -1010,13 +1010,13 @@ public:
 	void* Lock(FRHICommandListBase& RHICmdList, EResourceLockMode LockMode, uint32 Size, uint32 Offset);
 	void Unlock(FRHICommandListBase& RHICmdList);
 
-	void TakeOwnership(FVulkanResourceMultiBuffer& Other);
+	void TakeOwnership(FVulkanBuffer& Other);
 	void ReleaseOwnership();
 
 	template<typename T>
 	void DumpMemory(T Callback)
 	{
-		Callback(TEXT("FVulkanResourceMultiBuffer"), FName(), this, 0, GetCurrentSize(), 1, 1, VK_FORMAT_UNDEFINED);
+		Callback(TEXT("FVulkanBuffer"), FName(), this, 0, GetCurrentSize(), 1, 1, VK_FORMAT_UNDEFINED);
 	}
 
 	static VkBufferUsageFlags UEToVKBufferUsageFlags(FVulkanDevice* InDevice, EBufferUsageFlags InUEUsage, bool bZeroSize);
@@ -1251,7 +1251,7 @@ public:
 	virtual void Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPUMask) const override;
 
 protected:
-	FVulkanCmdBuffer*	CmdBuffer = nullptr;
+	FVulkanCommandBuffer*	CmdBuffer = nullptr;
 	uint64				FenceSignaledCounter = MAX_uint64;
 
 	friend class FVulkanCommandListContext;
@@ -1309,7 +1309,7 @@ struct TVulkanResourceTraits<FRHIUniformBuffer>
 template<>
 struct TVulkanResourceTraits<FRHIBuffer>
 {
-	typedef FVulkanResourceMultiBuffer TConcreteType;
+	typedef FVulkanBuffer TConcreteType;
 };
 template<>
 struct TVulkanResourceTraits<FRHIShaderResourceView>

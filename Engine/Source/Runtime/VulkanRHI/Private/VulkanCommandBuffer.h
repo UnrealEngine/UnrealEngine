@@ -27,15 +27,15 @@ namespace VulkanRHI
 	class FSemaphore;
 }
 
-class FVulkanCmdBuffer
+class FVulkanCommandBuffer
 {
 protected:
 	friend class FVulkanCommandBufferManager;
 	friend class FVulkanCommandBufferPool;
 	friend class FVulkanQueue;
 
-	FVulkanCmdBuffer(FVulkanDevice* InDevice, FVulkanCommandBufferPool* InCommandBufferPool, bool bInIsUploadOnly);
-	~FVulkanCmdBuffer();
+	FVulkanCommandBuffer(FVulkanDevice* InDevice, FVulkanCommandBufferPool* InCommandBufferPool, bool bInIsUploadOnly);
+	~FVulkanCommandBuffer();
 
 public:
 	FVulkanCommandBufferPool* GetOwner()
@@ -269,7 +269,7 @@ public:
 	FVulkanCommandBufferPool(FVulkanDevice* InDevice, FVulkanCommandBufferManager& InMgr);
 	~FVulkanCommandBufferPool();
 
-	void RefreshFenceStatus(FVulkanCmdBuffer* SkipCmdBuffer = nullptr);
+	void RefreshFenceStatus(FVulkanCommandBuffer* SkipCmdBuffer = nullptr);
 
 	inline VkCommandPool GetHandle() const
 	{
@@ -291,15 +291,15 @@ public:
 private:
 	VkCommandPool Handle;
 
-	TArray<FVulkanCmdBuffer*> CmdBuffers;
-	TArray<FVulkanCmdBuffer*> FreeCmdBuffers;
+	TArray<FVulkanCommandBuffer*> CmdBuffers;
+	TArray<FVulkanCommandBuffer*> FreeCmdBuffers;
 
 	FCriticalSection CS;
 	FVulkanDevice* Device;
 
 	FVulkanCommandBufferManager& Mgr;
 
-	FVulkanCmdBuffer* Create(bool bIsUploadOnly);
+	FVulkanCommandBuffer* Create(bool bIsUploadOnly);
 
 
 	void Create(uint32 QueueFamilyIndex);
@@ -314,7 +314,7 @@ public:
 
 	void Init(FVulkanCommandListContext* InContext);
 
-	inline FVulkanCmdBuffer* GetActiveCmdBuffer()
+	inline FVulkanCommandBuffer* GetActiveCmdBuffer()
 	{
 		if (UploadCmdBuffer)
 		{
@@ -324,7 +324,7 @@ public:
 		return ActiveCmdBuffer;
 	}
 
-	inline FVulkanCmdBuffer* GetActiveCmdBufferDirect()
+	inline FVulkanCommandBuffer* GetActiveCmdBufferDirect()
 	{
 		return ActiveCmdBuffer;
 	}
@@ -340,7 +340,7 @@ public:
 		return ActiveCmdBuffer != nullptr;
 	}
 
-	VULKANRHI_API FVulkanCmdBuffer* GetUploadCmdBuffer();
+	VULKANRHI_API FVulkanCommandBuffer* GetUploadCmdBuffer();
 
 	VULKANRHI_API void SubmitUploadCmdBuffer(uint32 NumSignalSemaphores = 0, VkSemaphore* SignalSemaphores = nullptr);
 
@@ -359,14 +359,14 @@ public:
 	/** Regular SACB() expects not-ended and would rotate the command buffer immediately, but Present has a special logic */
 	void SubmitActiveCmdBufferFromPresent(VulkanRHI::FSemaphore* SignalSemaphore = nullptr);
 
-	void WaitForCmdBuffer(FVulkanCmdBuffer* CmdBuffer, float TimeInSecondsToWait = 10.0f);
+	void WaitForCmdBuffer(FVulkanCommandBuffer* CmdBuffer, float TimeInSecondsToWait = 10.0f);
 
 
 	void AddQueryPoolForReset(VkQueryPool Pool, uint32 Size);
 	void FlushResetQueryPools();
 
 	// Update the fences of all cmd buffers except SkipCmdBuffer
-	void RefreshFenceStatus(FVulkanCmdBuffer* SkipCmdBuffer = nullptr)
+	void RefreshFenceStatus(FVulkanCommandBuffer* SkipCmdBuffer = nullptr)
 	{
 		Pool.RefreshFenceStatus(SkipCmdBuffer);
 	}
@@ -417,8 +417,8 @@ private:
 	FVulkanCommandListContext* Context;
 	FVulkanCommandBufferPool Pool;
 	FVulkanQueue* Queue;
-	FVulkanCmdBuffer* ActiveCmdBuffer;
-	FVulkanCmdBuffer* UploadCmdBuffer;
+	FVulkanCommandBuffer* ActiveCmdBuffer;
+	FVulkanCommandBuffer* UploadCmdBuffer;
 	TArray<FQueryPoolReset> PoolResets;
 
 	/** This semaphore is used to prevent overlaps between the (current) graphics cmdbuf and next upload cmdbuf. */

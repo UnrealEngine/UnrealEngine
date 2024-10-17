@@ -58,7 +58,7 @@ void FVulkanView::Invalidate()
 	Storage.Get<FInvalidatedState>().bInitialized = bIsInitialized;
 }
 
-FVulkanView* FVulkanView::InitAsTypedBufferView(FVulkanResourceMultiBuffer* Buffer, EPixelFormat UEFormat, uint32 InOffset, uint32 InSize)
+FVulkanView* FVulkanView::InitAsTypedBufferView(FVulkanBuffer* Buffer, EPixelFormat UEFormat, uint32 InOffset, uint32 InSize)
 {
 	// We will need a deferred update if the descriptor was already in use
 	const bool bImmediateUpdate = !IsInitialized();
@@ -218,7 +218,7 @@ FVulkanView* FVulkanView::InitAsTextureView(
 	return this;
 }
 
-FVulkanView* FVulkanView::InitAsStructuredBufferView(FVulkanResourceMultiBuffer* Buffer, uint32 InOffset, uint32 InSize)
+FVulkanView* FVulkanView::InitAsStructuredBufferView(FVulkanBuffer* Buffer, uint32 InOffset, uint32 InSize)
 {
 	// We will need a deferred update if the descriptor was already in use
 	const bool bImmediateUpdate = !IsInitialized();
@@ -246,7 +246,7 @@ FVulkanView* FVulkanView::InitAsStructuredBufferView(FVulkanResourceMultiBuffer*
 	return this;
 }
 
-FVulkanView* FVulkanView::InitAsAccelerationStructureView(FVulkanResourceMultiBuffer* Buffer, uint32 Offset, uint32 Size)
+FVulkanView* FVulkanView::InitAsAccelerationStructureView(FVulkanBuffer* Buffer, uint32 Offset, uint32 Size)
 {
 	check(GetViewType() == EType::Null);
 	Storage.Emplace<FAccelerationStructureView>();
@@ -403,7 +403,7 @@ void FVulkanShaderResourceView::UpdateView()
 
 	if (IsBuffer())
 	{
-		FVulkanResourceMultiBuffer* Buffer = ResourceCast(GetBuffer());
+		FVulkanBuffer* Buffer = ResourceCast(GetBuffer());
 		auto const Info = ViewDesc.Buffer.SRV.GetViewInfo(Buffer);
 
 		if (!Info.bNullView)
@@ -489,7 +489,7 @@ void FVulkanUnorderedAccessView::UpdateView()
 
 	if (IsBuffer())
 	{
-		FVulkanResourceMultiBuffer* Buffer = ResourceCast(GetBuffer());
+		FVulkanBuffer* Buffer = ResourceCast(GetBuffer());
 		auto const Info = ViewDesc.Buffer.UAV.GetViewInfo(Buffer);
 
 		checkf(!Info.bAppendBuffer && !Info.bAtomicCounter, TEXT("UAV counters not implemented in Vulkan RHI."));
@@ -567,7 +567,7 @@ void FVulkanUnorderedAccessView::Clear(TRHICommandList_RecursiveHazardous<FVulka
 
 	if (IsBuffer())
 	{
-		FVulkanResourceMultiBuffer* Buffer = ResourceCast(GetBuffer());
+		FVulkanBuffer* Buffer = ResourceCast(GetBuffer());
 		auto const Info = ViewDesc.Buffer.UAV.GetViewInfo(Buffer);
 
 		switch (Info.BufferType)
@@ -576,7 +576,7 @@ void FVulkanUnorderedAccessView::Clear(TRHICommandList_RecursiveHazardous<FVulka
 		case FRHIViewDesc::EBufferType::Structured:
 			RHICmdList.RunOnContext([this, Buffer, Info, ClearValue = *static_cast<const uint32*>(ClearValue)](FVulkanCommandListContext& Context)
 			{
-				FVulkanCmdBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
+				FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
 
 				// vkCmdFillBuffer is treated as a transfer operation for the purposes of synchronization barriers.
 				{

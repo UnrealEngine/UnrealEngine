@@ -7,7 +7,7 @@
 #include "RayTracingBuiltInResources.h"
 
 class FVulkanCommandListContext;
-class FVulkanResourceMultiBuffer;
+class FVulkanBuffer;
 struct FVulkanRayTracingGeometryParameters;
 
 class FVulkanRayTracingPlatform
@@ -158,7 +158,7 @@ private:
 		
 	// Buffer that contains per-hitrecord index and vertex buffer binding data
 	TArray<uint8> InlineGeometryParameterData;
-	TRefCountPtr<FVulkanResourceMultiBuffer> InlineGeometryParameterBuffer;
+	TRefCountPtr<FVulkanBuffer> InlineGeometryParameterBuffer;
 	FShaderResourceViewRHIRef InlineGeometryParameterSRV;
 
 	TArray<TRefCountPtr<FRHIUniformBuffer>> ReferencedUniformBuffers;
@@ -185,7 +185,7 @@ public:
 	using FRHIRayTracingGeometry::SizeInfo;
 	
 	void RemoveCompactionRequest();
-	void CompactAccelerationStructure(FVulkanCmdBuffer& CmdBuffer, uint64 InSizeAfterCompaction);
+	void CompactAccelerationStructure(FVulkanCommandBuffer& CmdBuffer, uint64 InSizeAfterCompaction);
 
 	void SetupHitGroupSystemParameters();
 	void ReleaseBindlessHandles();
@@ -194,7 +194,7 @@ public:
 
 	VkAccelerationStructureKHR Handle = VK_NULL_HANDLE;
 	VkDeviceAddress Address = 0;
-	TRefCountPtr<FVulkanResourceMultiBuffer> AccelerationStructureBuffer;
+	TRefCountPtr<FVulkanBuffer> AccelerationStructureBuffer;
 	bool bHasPendingCompactionRequests = false;
 	uint64 AccelerationStructureCompactedSize = 0;
 
@@ -257,7 +257,7 @@ public:
 
 	uint32 NumInstances = 0;
 	
-	TRefCountPtr<FVulkanResourceMultiBuffer> AccelerationStructureBuffer;
+	TRefCountPtr<FVulkanBuffer> AccelerationStructureBuffer;
 	
 	TMap<const FVulkanRayTracingPipelineState*, TRefCountPtr<FVulkanRayTracingShaderTable>> ShaderTables;
 
@@ -317,11 +317,11 @@ public:
 		: FVulkanQueryPool(InDevice, nullptr, InMaxQueries, VK_QUERY_TYPE_ACCELERATION_STRUCTURE_COMPACTED_SIZE_KHR, false)
 	{}
 
-	void EndBatch(FVulkanCmdBuffer* InCmdBuffer);
+	void EndBatch(FVulkanCommandBuffer* InCmdBuffer);
 	bool TryGetResults(uint32 NumResults);
-	void Reset(FVulkanCmdBuffer* InCmdBuffer);
+	void Reset(FVulkanCommandBuffer* InCmdBuffer);
 
-	FVulkanCmdBuffer* CmdBuffer = nullptr;
+	FVulkanCommandBuffer* CmdBuffer = nullptr;
 	uint64 FenceSignaledCounter = 0;
 };
 
@@ -343,7 +343,7 @@ public:
 
 	void Update(FVulkanCommandListContext& InCommandContext);
 
-	bool IsUsingCmdBuffer(FVulkanCmdBuffer* CmdBuffer);
+	bool IsUsingCmdBuffer(FVulkanCommandBuffer* CmdBuffer);
 
 private:
 
@@ -353,7 +353,7 @@ private:
 
 	// Keep references on FVulkanRayTracingGeometry until lifetime issue is found (this prevents cancellation)
 	TArray<TRefCountPtr<FVulkanRayTracingGeometry>> ActiveRequests;
-	FVulkanCmdBuffer* ActiveRequestsCmdBuffer = nullptr;
+	FVulkanCommandBuffer* ActiveRequestsCmdBuffer = nullptr;
 	uint64 ActiveRequestsFenceCounter = MAX_uint64;
 
 	FVulkanRayTracingCompactedSizeQueryPool* QueryPool = nullptr;
