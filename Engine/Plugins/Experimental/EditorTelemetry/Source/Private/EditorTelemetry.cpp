@@ -430,7 +430,7 @@ void FEditorTelemetry::HeartbeatCallback()
 
 void FEditorTelemetry::StartSession()
 {
-	if (FStudioTelemetry::Get().IsAvailable() == false)
+	if (FStudioTelemetry::Get().IsSessionRunning() == false)
 	{
 		return;
 	}
@@ -1019,5 +1019,9 @@ void FEditorTelemetry::StartSession()
 
 void FEditorTelemetry::EndSession()
 {
-	FStudioTelemetry::Get().EndSpan(EditorSpan);
+	if (EditorSpan.IsValid())
+	{
+		FStudioTelemetry::Get().EndSpan(EditorSpan);
+		EditorSpan.Reset();
+	}
 }
