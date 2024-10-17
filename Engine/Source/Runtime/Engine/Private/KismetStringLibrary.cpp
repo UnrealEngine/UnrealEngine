@@ -99,6 +99,11 @@ FString UKismetStringLibrary::Conv_IntVectorToString(FIntVector InIntVec)
 	return InIntVec.ToString();
 }
 
+FString UKismetStringLibrary::Conv_IntVector2ToString(FIntVector2 InIntVec2)
+{
+	return InIntVec2.ToString();
+}
+
 FString UKismetStringLibrary::Conv_IntPointToString(FIntPoint InIntPoint)
 {
 	return InIntPoint.ToString();
@@ -282,6 +287,21 @@ FString UKismetStringLibrary::BuildString_IntVector(const FString& AppendTo, con
 {
 	// faster, preallocating method
 	const FString VecStr = InIntVector.ToString();
+
+	FString StringResult;
+	StringResult.Empty(AppendTo.Len() + Prefix.Len() + VecStr.Len() + Suffix.Len() + 1); // adding one for the string terminator
+	StringResult += AppendTo;
+	StringResult += Prefix;
+	StringResult += VecStr;
+	StringResult += Suffix;
+
+	return StringResult;
+}
+
+FString UKismetStringLibrary::BuildString_IntVector2(const FString& AppendTo, const FString& Prefix, FIntVector2 InIntVector2, const FString& Suffix)
+{
+	// faster, preallocating method
+	const FString VecStr = InIntVector2.ToString();
 
 	FString StringResult;
 	StringResult.Empty(AppendTo.Len() + Prefix.Len() + VecStr.Len() + Suffix.Len() + 1); // adding one for the string terminator

@@ -1174,13 +1174,13 @@ struct FInt64Vector2
  * An integer vector in 4D space.
  * @note The full C++ class is located here: Engine\Source\Runtime\Core\Public\Math\IntVector.h
  */
-USTRUCT(immutable, noexport, IsAlwaysAccessible, HasDefaults, HasNoOpConstructor, IsCoreType)
+USTRUCT(immutable, noexport, BlueprintType, IsAlwaysAccessible, HasDefaults, HasNoOpConstructor, IsCoreType)
 struct FIntVector2
 {
-	UPROPERTY(EditAnywhere, Category = IntVector, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = IntVector, SaveGame)
 	int32 X;
 
-	UPROPERTY(EditAnywhere, Category = IntVector, SaveGame)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = IntVector, SaveGame)
 	int32 Y;
 };
 

@@ -1584,6 +1584,10 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "Truncate (Vector)", ScriptMethod = "Truncated", BlueprintAutocast), Category = "Math|Float")
 	static ENGINE_API FIntVector FTruncVector(const FVector& InVector);
 
+	/** Rounds A to an integer with truncation towards zero for each element in a vector2D.  (e.g. -1.7 truncated to -1, 2.8 truncated to 2) */
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "Truncate (Vector2D)", ScriptMethod = "Truncated", BlueprintAutocast), Category = "Math|Float")
+	static ENGINE_API FIntVector2 FTruncVector2D(const FVector2D& InVector2D);
+
 	/**
 	 * Distance between two points.
 	 *
@@ -3616,6 +3620,10 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To IntVector (Integer)", CompactNodeTitle = "->", Keywords = "cast convert", BlueprintAutocast), Category = "Math|Conversions")
 	static ENGINE_API FIntVector Conv_IntToIntVector(int32 InInt);
 
+	/** Converts an integer to an IntVector2*/
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "To IntVector2 (Integer)", CompactNodeTitle = "->", Keywords = "cast convert", BlueprintAutocast), Category = "Math|Conversions")
+	static ENGINE_API FIntVector2 Conv_IntToIntVector2(int32 InInt);
+
 	/** Converts an integer to a FVector */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To Vector (Integer)", CompactNodeTitle = "->", Keywords = "cast convert", BlueprintAutocast), Category = "Math|Conversions")
 	static ENGINE_API FVector Conv_IntToVector(int32 InInt);
@@ -3655,6 +3663,10 @@ class UKismetMathLibrary : public UBlueprintFunctionLibrary
 	/** Converts an IntVector to a vector */
 	UFUNCTION(BlueprintPure, meta = (DisplayName = "To Vector (IntVector)", CompactNodeTitle = "->", Keywords = "cast convert", BlueprintAutocast), Category = "Math|Conversions")
 	static ENGINE_API FVector Conv_IntVectorToVector(const FIntVector& InIntVector);
+
+	/** Converts an IntVector2 to a vector2D */
+	UFUNCTION(BlueprintPure, meta = (DisplayName = "To Vector2D (IntVector2)", CompactNodeTitle = "->", Keywords = "cast convert", BlueprintAutocast), Category = "Math|Conversions")
+	static ENGINE_API FVector2D Conv_IntVector2ToVector2D(const FIntVector2& InIntVector2);
 
 	/** Converts a float into a vector, where each element is that float */
 	UE_DEPRECATED(5.2, "This method has been deprecated and will be removed. Use the double version instead.")

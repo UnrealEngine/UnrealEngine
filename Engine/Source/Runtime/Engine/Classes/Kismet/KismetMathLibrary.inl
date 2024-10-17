@@ -1984,6 +1984,12 @@ FIntVector UKismetMathLibrary::FTruncVector(const FVector& InVector)
 		static_cast<int32>(FMath::TruncToInt(InVector.Z)));
 }
 
+KISMET_MATH_FORCEINLINE
+FIntVector2 UKismetMathLibrary::FTruncVector2D(const FVector2D& InVector2D)
+{
+	return FIntVector2(static_cast<int32>(FMath::TruncToInt(InVector2D.X)),
+		static_cast<int32>(FMath::TruncToInt(InVector2D.Y)));
+}
 
 /* FVector4
 *****************************************************************************/
@@ -2702,6 +2708,12 @@ FIntVector UKismetMathLibrary::Conv_IntToIntVector(int32 InInt)
 }
 
 KISMET_MATH_FORCEINLINE
+FIntVector2 UKismetMathLibrary::Conv_IntToIntVector2(int32 InInt)
+{
+	return FIntVector2(InInt, InInt);
+}
+
+KISMET_MATH_FORCEINLINE
 FVector UKismetMathLibrary::Conv_IntToVector(int32 InInt)
 {
 	return FVector((float)InInt);
@@ -2765,6 +2777,12 @@ KISMET_MATH_FORCEINLINE
 FVector UKismetMathLibrary::Conv_IntVectorToVector(const FIntVector& InIntVector)
 {
 	return FVector(InIntVector);
+}
+
+KISMET_MATH_FORCEINLINE
+FVector2D UKismetMathLibrary::Conv_IntVector2ToVector2D(const FIntVector2& InIntVector2)
+{
+	return FVector2D(InIntVector2.X, InIntVector2.Y);
 }
 
 KISMET_MATH_FORCEINLINE
