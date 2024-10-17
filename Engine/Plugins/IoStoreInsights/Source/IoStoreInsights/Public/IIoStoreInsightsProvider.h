@@ -45,6 +45,8 @@ namespace UE::IoStoreInsights
 	class IIoStoreInsightsProvider : public TraceServices::IProvider
 	{
 	public:
+		static IOSTOREINSIGHTS_API FName ProviderName;
+
 		typedef TraceServices::ITimeline<FIoStoreActivity*> Timeline;
 
 		virtual ~IIoStoreInsightsProvider() = default;

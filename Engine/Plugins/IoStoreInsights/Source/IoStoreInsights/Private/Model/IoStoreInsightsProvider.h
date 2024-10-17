@@ -15,8 +15,6 @@ namespace UE::IoStoreInsights
 	class FIoStoreInsightsProvider : public IIoStoreInsightsProvider
 	{
 	public:
-		static FName ProviderName;
-
 		struct FTimelineSettings
 		{
 			enum
