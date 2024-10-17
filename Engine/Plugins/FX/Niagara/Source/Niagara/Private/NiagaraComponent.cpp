@@ -1212,7 +1212,7 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 	struct FScopedComponentTickEnabled
 	{
 		FScopedComponentTickEnabled(UNiagaraComponent* InComponent) : Component(InComponent) {}
-		~FScopedComponentTickEnabled() { Component->SetComponentTickEnabled(bTickEnabled); }
+		~FScopedComponentTickEnabled() { Component->PrimaryComponentTick.bStartWithTickEnabled &= bTickEnabled; Component->SetComponentTickEnabled(bTickEnabled); }
 		UNiagaraComponent* Component = nullptr;
 		bool bTickEnabled = false;
 	};
