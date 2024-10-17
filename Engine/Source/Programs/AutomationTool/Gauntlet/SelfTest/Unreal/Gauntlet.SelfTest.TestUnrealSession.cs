@@ -11,6 +11,7 @@ using System.Threading;
 using System.Drawing;
 using UnrealBuildTool;
 using System.Drawing.Imaging;
+using ImageMagick;
 
 namespace Gauntlet.SelfTest
 {
@@ -377,14 +378,13 @@ namespace Gauntlet.SelfTest
 				Directory.Create();
 			}
 
-			Bitmap Bitmap = new(16, 16);
-			using (Graphics Graphics = Graphics.FromImage(Bitmap))
-			{
-				Graphics.FillRectangle(new SolidBrush(Color.FromName(BrushColor)), new Rectangle(0, 0, 16, 16));
-			}
-
 			string ImagePath = Path.Combine(Directory.FullName, BrushColor + ".png");
-			Bitmap.Save(ImagePath, ImageFormat.Png);
+			Color NamedColor = Color.FromName(BrushColor);
+			using (MagickImage Image = new MagickImage(MagickColor.FromRgb(NamedColor.R, NamedColor.G, NamedColor.B), 16, 16))
+			{
+				Image.Format = MagickFormat.Png;
+				Image.Write(ImagePath);
+			}
 
 			return new FileInfo(ImagePath);
 		}

@@ -1637,7 +1637,7 @@ namespace Gauntlet
 			}
 
 
-			public static bool SaveImagesAsGif(IEnumerable<string> FilePaths, string OutPath, int Delay=100)
+			public static bool SaveImagesAsGif(IEnumerable<string> FilePaths, string OutPath, uint Delay=100)
 			{
 				Log.Verbose("Turning {0} files into {1}", FilePaths.Count(), OutPath);
 				try
@@ -1699,7 +1699,7 @@ namespace Gauntlet
 				return SaveImagesAsGif(Files.Select(F => F.FullName), OutPath);
 			}
 
-			public static bool ResizeImages(string InDirectory, int MaxWidth)
+			public static bool ResizeImages(string InDirectory, uint MaxWidth)
 			{
 				var Files = GetSupportedFilesAtPath(InDirectory);
 

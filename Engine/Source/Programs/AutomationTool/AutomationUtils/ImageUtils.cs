@@ -1,9 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
-using System.Linq;
+using ImageMagick;
+
 
 namespace AutomationTool
 {
@@ -14,37 +12,7 @@ namespace AutomationTool
 		/// </summary>
 		public static void ResaveImageAsJpgWithScaleAndQuality(string SrcImagePath, string DstImagePath, float Scale, int JpgQuality)
 		{
-			// Find the built-in jpg encoder
-			var Codec = ImageCodecInfo.GetImageDecoders().Where(d => d.FormatID == ImageFormat.Jpeg.Guid).First();
-
-			using (var SrcImage = Image.FromFile(SrcImagePath))
-			{
-				// Create a resized destination bitmap
-				var DstRect = new Rectangle(0, 0, (int)(SrcImage.Width * Scale), (int)(SrcImage.Height * Scale));
-				using (var DstImage = new Bitmap(DstRect.Width, DstRect.Height))
-				{
-					DstImage.SetResolution(SrcImage.HorizontalResolution, SrcImage.VerticalResolution);
-
-					// Draw and scale the original image into the new bitmap.
-					using (var Grfx = Graphics.FromImage(DstImage))
-					using (var ImageAttrs = new ImageAttributes())
-					{
-						Grfx.InterpolationMode = InterpolationMode.HighQualityBicubic;
-						Grfx.CompositingQuality = CompositingQuality.HighQuality;
-						Grfx.CompositingMode = CompositingMode.SourceCopy;
-						Grfx.PixelOffsetMode = PixelOffsetMode.HighQuality;
-						Grfx.SmoothingMode = SmoothingMode.HighQuality;
-
-						ImageAttrs.SetWrapMode(WrapMode.TileFlipXY);
-						Grfx.DrawImage(SrcImage, DstRect, 0, 0, SrcImage.Width, SrcImage.Height, GraphicsUnit.Pixel, ImageAttrs);
-					}
-					
-					// Save using the Jpg encoder and a custom quality level.
-					var EncParams = new EncoderParameters(1);
-					EncParams.Param[0] = new EncoderParameter(Encoder.Quality, JpgQuality);
-					DstImage.Save(DstImagePath, Codec, EncParams);
-				}
-			}
+			ResaveImageScaleAndQuality(SrcImagePath, DstImagePath, MagickFormat.Jpeg, Scale, (uint)JpgQuality);
 		}
 
 		/// <summary>
@@ -52,36 +20,17 @@ namespace AutomationTool
 		/// </summary>
 		public static void ResaveImageAsPngWithScaleAndQuality(string SrcImagePath, string DstImagePath, float Scale, int PngQuality)
 		{
-			// Find the built-in jpg encoder
-			var Codec = ImageCodecInfo.GetImageDecoders().Where(d => d.FormatID == ImageFormat.Png.Guid).First();
+			ResaveImageScaleAndQuality(SrcImagePath, DstImagePath, MagickFormat.Png, Scale, (uint)PngQuality);
+		}
 
-			using (var SrcImage = Image.FromFile(SrcImagePath))
+		static void ResaveImageScaleAndQuality(string SrcImagePath, string DstImagePath, MagickFormat Format, float Scale, uint Quality)
+		{
+			using (MagickImage image = new MagickImage(SrcImagePath))
 			{
-				// Create a resized destination bitmap
-				var DstRect = new Rectangle(0, 0, (int)(SrcImage.Width * Scale), (int)(SrcImage.Height * Scale));
-				using (var DstImage = new Bitmap(DstRect.Width, DstRect.Height))
-				{
-					DstImage.SetResolution(SrcImage.HorizontalResolution, SrcImage.VerticalResolution);
-
-					// Draw and scale the original image into the new bitmap.
-					using (var Grfx = Graphics.FromImage(DstImage))
-					using (var ImageAttrs = new ImageAttributes())
-					{
-						Grfx.InterpolationMode = InterpolationMode.HighQualityBicubic;
-						Grfx.CompositingQuality = CompositingQuality.HighQuality;
-						Grfx.CompositingMode = CompositingMode.SourceCopy;
-						Grfx.PixelOffsetMode = PixelOffsetMode.HighQuality;
-						Grfx.SmoothingMode = SmoothingMode.HighQuality;
-
-						ImageAttrs.SetWrapMode(WrapMode.TileFlipXY);
-						Grfx.DrawImage(SrcImage, DstRect, 0, 0, SrcImage.Width, SrcImage.Height, GraphicsUnit.Pixel, ImageAttrs);
-					}
-
-					// Save using the Jpg encoder and a custom quality level.
-					var EncParams = new EncoderParameters(1);
-					EncParams.Param[0] = new EncoderParameter(Encoder.Quality, PngQuality);
-					DstImage.Save(DstImagePath, Codec, EncParams);
-				}
+				image.Format = Format;
+				image.Quality = Quality;
+				image.Scale((uint)(image.Width * Scale), (uint)(image.Height * Scale));
+				image.Write(DstImagePath);
 			}
 		}
 	}
