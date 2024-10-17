@@ -22,6 +22,8 @@ void SColorWheel::Construct(const FArguments& InArgs)
 	OnMouseCaptureBegin = InArgs._OnMouseCaptureBegin;
 	OnMouseCaptureEnd = InArgs._OnMouseCaptureEnd;
 	OnValueChanged = InArgs._OnValueChanged;
+
+	CtrlMultiplier = InArgs._CtrlMultiplier;
 }
 
 
@@ -52,7 +54,7 @@ FReply SColorWheel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointe
 			return FReply::Unhandled();
 		}
 
-		return FReply::Handled().CaptureMouse(SharedThis(this));
+		return FReply::Handled().CaptureMouse(SharedThis(this)).UseHighPrecisionMouseMovement(SharedThis(this)).SetUserFocus(SharedThis(this), EFocusCause::Mouse);
 	}
 
 	return FReply::Unhandled();
@@ -63,9 +65,15 @@ FReply SColorWheel::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerE
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && HasMouseCapture())
 	{
+		bDragging = false;
+
 		OnMouseCaptureEnd.ExecuteIfBound();
 
-		return FReply::Handled().ReleaseMouseCapture();
+		// Before showing the mouse position again, reset its position to the final location of the selector on the color wheel
+		const FVector2f CircleSize = MyGeometry.GetLocalSize() - SelectorImage->ImageSize;
+		const FVector2f FinalMousePosition = 0.5f * (MyGeometry.GetLocalSize() + CalcRelativePositionFromCenter() * CircleSize);
+
+		return FReply::Handled().ReleaseMouseCapture().SetMousePos(MyGeometry.LocalToAbsolute(FinalMousePosition).IntPoint());
 	}
 
 	return FReply::Unhandled();
@@ -77,6 +85,12 @@ FReply SColorWheel::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent
 	if (!HasMouseCapture())
 	{
 		return FReply::Unhandled();
+	}
+
+	if (!bDragging)
+	{
+		bDragging = true;
+		LastWheelPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 	}
 
 	ProcessMouseAction(MyGeometry, MouseEvent, true);
@@ -130,7 +144,23 @@ UE::Slate::FDeprecateVector2DResult SColorWheel::CalcRelativePositionFromCenter(
 
 bool SColorWheel::ProcessMouseAction(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bProcessWhenOutsideColorWheel)
 {
-	const FVector2f LocalMouseCoordinate = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	FVector2f LocalMouseCoordinate;
+	if (bDragging)
+	{
+		FVector2f Delta = MouseEvent.GetCursorDelta();
+		if (MouseEvent.IsControlDown())
+		{
+			Delta *= CtrlMultiplier.Get();
+		}
+
+		LocalMouseCoordinate = LastWheelPosition + Delta;
+		LastWheelPosition = LocalMouseCoordinate;
+	}
+	else
+	{
+		LocalMouseCoordinate = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
+	}
+	
 	const FVector2f RelativePositionFromCenter = (2.0f * LocalMouseCoordinate - MyGeometry.GetLocalSize()) / (MyGeometry.GetLocalSize() - SelectorImage->ImageSize);
 	const float RelativeRadius = RelativePositionFromCenter.Size();
 
@@ -154,4 +184,11 @@ bool SColorWheel::ProcessMouseAction(const FGeometry& MyGeometry, const FPointer
 	}
 
 	return (RelativeRadius <= 1.0f);
+}
+
+FCursorReply SColorWheel::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
+{
+	return bDragging ?
+		FCursorReply::Cursor(EMouseCursor::None) :
+		FCursorReply::Cursor(EMouseCursor::Default);
 }

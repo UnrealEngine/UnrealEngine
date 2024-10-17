@@ -26,6 +26,7 @@ public:
 		, _OnMouseCaptureBegin()
 		, _OnMouseCaptureEnd()
 		, _OnValueChanged()
+		, _CtrlMultiplier(0.1f)
 	{ }
 	
 		/** The current color selected by the user. */
@@ -39,6 +40,9 @@ public:
 
 		/** Invoked when a new value is selected on the color wheel. */
 		SLATE_EVENT(FOnLinearColorValueChanged, OnValueChanged)
+
+		/** Multiplier to use when ctrl is held down */
+		SLATE_ATTRIBUTE(float, CtrlMultiplier)
 
 	SLATE_END_ARGS()
 	
@@ -63,7 +67,8 @@ public:
 	SLATE_API virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	SLATE_API virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	SLATE_API virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
-	
+	SLATE_API virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
+
 protected:
 
 	/**
@@ -88,8 +93,17 @@ private:
 	/** The current color selected by the user. */
 	TSlateAttribute<FLinearColor, EInvalidateWidgetReason::Paint> SelectedColor;
 
+	/** Mouse sensitivity multiplier to use when dragging the selector on the color wheel, applied when the ctrl modifier key is pressed */
+	TAttribute<float> CtrlMultiplier;
+
 	/** The color selector image to show. */
 	const FSlateBrush* SelectorImage;
+
+	/** Whether the user is dragging the slider */
+	bool bDragging = false;
+
+	/** Cached mouse position to restore after dragging. */
+	FVector2f LastWheelPosition;
 
 private:
 
