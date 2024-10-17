@@ -417,10 +417,43 @@ void FAppEntry::PlatformInit()
 
 extern TcpConsoleListener *ConsoleListener;
 
+static void ApplyIOSCompatConfigRules()
+{
+	TArray<FString> IOSCompatCVars;
+	if (GConfig->GetArray(TEXT("IOSCompatCVars"), TEXT("CVars"), IOSCompatCVars, GEngineIni))
+	{		
+		TSet<FString> AllowedCompatCVars(IOSCompatCVars);
+		for (const TTuple<FString, FString>& Pair : FPlatformMisc::GetConfigRuleVars())
+		{
+			const FString& Key = Pair.Key;
+			const FString& Value = Pair.Value;
+			static const TCHAR IOSCompat[] = TEXT("IOSCompat.");
+			if (Key.StartsWith(IOSCompat))
+			{
+				FString CVarName = Key.Mid(UE_ARRAY_COUNT(IOSCompat) - 1);
+				if (AllowedCompatCVars.Contains(CVarName))
+				{
+					auto* CVar = IConsoleManager::Get().FindConsoleVariable(*CVarName);
+					if (CVar)
+					{
+						// set with HF priority
+						// configrules are therefore higher priority than deviceprofiles. (e.g. -dpcvars)
+						CVar->Set(*Value, ECVF_SetByHotfix);
+						FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Config rule compat Setting %s = %s"), *CVarName, *Value);
+					}
+				}
+			}
+		}
+	}
+}
+
+
 void FAppEntry::Init()
 {
 	SCOPED_BOOT_TIMING("FAppEntry::Init()");
 	
+	FDelegateHandle ConfigReadyHandle = FCoreDelegates::TSConfigReadyForUse().AddStatic(&ApplyIOSCompatConfigRules);
+
 	//extern TCHAR GCmdLine[16384];
 	GEngineLoop.PreInit(FCommandLine::Get());
 

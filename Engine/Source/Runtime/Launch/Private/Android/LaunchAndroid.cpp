@@ -453,7 +453,7 @@ static void InitCommandLine()
 	}
 
 #if !UE_BUILD_SHIPPING
-	if (FString* ConfigRulesCmdLineAppend = FAndroidMisc::GetConfigRulesVariable(TEXT("cmdline")))
+	if (const FString* ConfigRulesCmdLineAppend = FAndroidMisc::GetConfigRulesVariable(TEXT("cmdline")))
 	{
 		FCommandLine::Append(**ConfigRulesCmdLineAppend);
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("ConfigRules appended: %s"), **ConfigRulesCmdLineAppend);
@@ -496,7 +496,7 @@ static void ApplyAndroidCompatConfigRules()
 	if (GConfig->GetArray(TEXT("AndroidCompatCVars"), TEXT("CVars"), AndroidCompatCVars, GEngineIni))
 	{
 		TSet<FString> AllowedCompatCVars(AndroidCompatCVars);
-		for (const TTuple<FString, FString>& Pair : FAndroidMisc::GetConfigRulesTMap())
+		for (const TTuple<FString, FString>& Pair : FPlatformMisc::GetConfigRuleVars())
 		{
 			const FString& Key = Pair.Key;
 			const FString& Value = Pair.Value;

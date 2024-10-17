@@ -56,6 +56,9 @@
 
 #include "Apple/PostAppleSystemHeaders.h"
 
+#include "IOSConfigRules.h"
+#include <Metal/Metal.h>
+
 #if !defined ENABLE_ADVERTISING_IDENTIFIER
 	#define ENABLE_ADVERTISING_IDENTIFIER 0
 #endif
@@ -1815,14 +1818,77 @@ static void GracefulTerminationHandler(int32 Signal, siginfo_t* Info, void* Cont
     }
 }
 
+static TMap<FString, FString> GetPredefinedConfigRuleVars()
+{
+	TMap<FString, FString> PredefinedConfigRuleVars;
+	const FPlatformMemoryConstants& MemConstants = FPlatformMemory::GetConstants();
+	uint64 PhysMemBytes = [NSProcessInfo processInfo].physicalMemory;
+	int32 totalMemoryMB = (int32)(MemConstants.TotalPhysical / 1024 / 1024);
+	int32 totalMemoryGB = (int32)(MemConstants.TotalPhysicalGB);	
+
+	FString CpuVendor = FIOSPlatformMisc::GetCPUVendor();
+	FString CPUBrand = FIOSPlatformMisc::GetCPUBrand();
+	FString ProjectVersion = FIOSPlatformMisc::GetProjectVersion();
+	FString BuildNumber = FIOSPlatformMisc::GetBuildNumber();
+	FString OSVersionLabel,OSSubVersionLabel;
+	FIOSPlatformMisc::GetOSVersions(OSVersionLabel,OSSubVersionLabel);
+	
+	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_OSVersion")), OSSubVersionLabel);
+	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_OSLanguage")), *FString([[NSLocale preferredLanguages] objectAtIndex:0]));
+	
+	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_GPUFamily")), CpuVendor);
+	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_DeviceMake")), CpuVendor);
+	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_DeviceModel")), CPUBrand);
+	PredefinedConfigRuleVars.Add(FString(TEXT("SRC_TotalPhysicalGB")), FString::FromInt(totalMemoryGB));
+	PredefinedConfigRuleVars.Add(FString(TEXT("memory")), FString::FromInt(totalMemoryMB));
+
+	PredefinedConfigRuleVars.Add(FString(TEXT("versionCode")), BuildNumber);
+	PredefinedConfigRuleVars.Add(FString(TEXT("versionName")), ProjectVersion);
+	
+	PredefinedConfigRuleVars.Add(FString(TEXT("processorCount")), FString::FromInt(FIOSPlatformMisc::NumberOfCores()));
+	
+	id<MTLDevice> DefaultMetalDevice = MTLCreateSystemDefaultDevice();
+	if(DefaultMetalDevice)
+	{
+		FString GpuName([DefaultMetalDevice name]);
+		PredefinedConfigRuleVars.Add(FString(TEXT("SRC_GPUFamily")), GpuName);
+		MTLGPUFamily Families[] = {
+			MTLGPUFamilyApple1,
+			MTLGPUFamilyApple2,
+			MTLGPUFamilyApple3,
+			MTLGPUFamilyApple4,
+			MTLGPUFamilyApple5,
+			MTLGPUFamilyApple6,
+			MTLGPUFamilyApple7,
+			MTLGPUFamilyApple8,
+			MTLGPUFamilyApple9
+		};
+		
+		for(int i = 0; i< UE_ARRAY_COUNT(Families); i++)
+		{
+			FString SupportsGPUFamily = FString::FromInt([DefaultMetalDevice supportsFamily:Families[i]]);
+			PredefinedConfigRuleVars.Add(FString::Format(TEXT("SRC_SupportsGPUFamily{0}"), {i+1}), SupportsGPUFamily);
+		}
+	}
+	[DefaultMetalDevice release];
+	return PredefinedConfigRuleVars;
+}
+
+const TMap<FString, FString>& FIOSPlatformMisc::GetConfigRuleVars()
+{
+	return FIOSConfigRules::GetConfigRulesMap();
+}
+
 void FIOSPlatformMisc::PlatformPreInit()
 {
     FGenericPlatformMisc::PlatformPreInit();
     
     GIOSAppInfo.Init();
-    
+
     // turn off SIGPIPE crashes
     signal(SIGPIPE, SIG_IGN);
+
+	FIOSConfigRules::Init(GetPredefinedConfigRuleVars());
 }
 
 // Make sure that SetStoredValue and GetStoredValue generate the same key

@@ -390,7 +390,7 @@ EPlatformMemorySizeBucket FGenericPlatformMemory::GetMemorySizeBucket()
 #if PLATFORM_ANDROID
 		// we don't exactly want to round up on android
 		uint64 MemoryBucketRoundingAddition = 384;
-		if (FString* MemoryBucketRoundingAdditionVar = FAndroidMisc::GetConfigRulesVariable(TEXT("MemoryBucketRoundingAddition")))
+		if (const FString* MemoryBucketRoundingAdditionVar = FPlatformMisc::GetConfigRulesVariable(TEXT("MemoryBucketRoundingAddition")))
 		{
 			MemoryBucketRoundingAddition = FCString::Atoi64(**MemoryBucketRoundingAdditionVar);
 		}

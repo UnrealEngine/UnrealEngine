@@ -142,7 +142,7 @@ FString FAndroidDeviceProfileSelector::FindMatchingProfile(const FString& Fallba
 						MatchString = VariableValueMatchString;
 #if PLATFORM_ANDROID
 						// TODO: Do this when running device selection with editor builds.
-						if (FString* ConfigRuleVar = FAndroidMisc::GetConfigRulesVariable(ConfigRuleVarName))
+						if (const FString* ConfigRuleVar = FPlatformMisc::GetConfigRulesVariable(ConfigRuleVarName))
 						{
 							ConfigRuleString = *ConfigRuleVar;
 						}

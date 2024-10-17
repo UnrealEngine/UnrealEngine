@@ -2058,3 +2058,14 @@ bool FGenericPlatformMisc::RemoveNetworkListener(FDelegateHandle Handle)
 
 	return false;
 }
+
+const TMap<FString, FString>& FGenericPlatformMisc::GetConfigRuleVars()
+{
+	static TMap<FString, FString> Temp;
+	return Temp;
+}
+
+const FString* FGenericPlatformMisc::GetConfigRulesVariable(const FString& Key) 
+{
+	return FPlatformMisc::GetConfigRuleVars().Find(Key);
+}

@@ -191,8 +191,8 @@ public:
 #endif
 	static CORE_API bool IsSupportedAndroidDevice();
 	static CORE_API void SetForceUnsupported(bool bInOverride);
-	static CORE_API const TMap<FString, FString>& GetConfigRulesTMap();
-	static CORE_API FString* GetConfigRulesVariable(const FString& Key);
+	
+	static CORE_API const TMap<FString, FString>& GetConfigRuleVars();
 
 	/* HasVulkanDriverSupport
 	 * @return true if this Android device supports a Vulkan API Unreal could use

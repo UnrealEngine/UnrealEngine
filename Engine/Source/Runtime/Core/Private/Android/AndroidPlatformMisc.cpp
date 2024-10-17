@@ -2529,14 +2529,9 @@ FString FAndroidMisc::GetVulkanVersion()
 	return VulkanVersionString;
 }
 
-const TMap<FString, FString>& FAndroidMisc::GetConfigRulesTMap()
+const TMap<FString, FString>& FAndroidMisc::GetConfigRuleVars()
 {
 	return ConfigRulesVariables;
-}
-
-FString* FAndroidMisc::GetConfigRulesVariable(const FString& Key)
-{
-	return ConfigRulesVariables.Find(Key);
 }
 
 bool FAndroidMisc::AllowThreadHeartBeat()
@@ -2978,7 +2973,7 @@ FString FAndroidMisc::GetCPUBrand()
 
 FString FAndroidMisc::GetCPUChipset()
 {
-	static FString *Chipset = FAndroidMisc::GetConfigRulesVariable(TEXT("hardware"));
+	static const FString *Chipset = FAndroidMisc::GetConfigRulesVariable(TEXT("hardware"));
 	return (Chipset == NULL) ? FGenericPlatformMisc::GetCPUChipset() : *Chipset;
 }
 

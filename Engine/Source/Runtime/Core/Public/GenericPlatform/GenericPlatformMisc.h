@@ -1870,6 +1870,16 @@ public:
 		return MAX_int32;
 	}
 	
+	/*
+	* Returns the value of config rule variable or null if not found.
+	*/
+	static CORE_API const FString* GetConfigRulesVariable(const FString& Key);
+
+	/*
+	* Returns the map containing all config rule variables.
+	*/
+	static CORE_API const class TMap<FString, FString>& GetConfigRuleVars();
+ 
 	/**
 	 * Returns true if PGO is currently enabled
 	 */

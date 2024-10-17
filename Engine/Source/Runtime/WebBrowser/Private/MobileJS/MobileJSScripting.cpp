@@ -589,11 +589,11 @@ void FMobileJSScripting::InitializeScript(TSharedRef<class IWebBrowserWindow> In
 	int32 ScreenWidth = Viewport.X;
 	int32 ScreenHeight = Viewport.Y;
 #if PLATFORM_ANDROID
-	if (FString* ScreenWidthVar = FAndroidMisc::GetConfigRulesVariable(TEXT("ScreenWidth")))
+	if (const FString* ScreenWidthVar = FAndroidMisc::GetConfigRulesVariable(TEXT("ScreenWidth")))
 	{
 		ScreenWidth = FCString::Atoi(**ScreenWidthVar);
 	}
-	if (FString* ScreenHeightVar = FAndroidMisc::GetConfigRulesVariable(TEXT("ScreenHeight")))
+	if (const FString* ScreenHeightVar = FAndroidMisc::GetConfigRulesVariable(TEXT("ScreenHeight")))
 	{
 		ScreenHeight = FCString::Atoi(**ScreenHeightVar);
 	}

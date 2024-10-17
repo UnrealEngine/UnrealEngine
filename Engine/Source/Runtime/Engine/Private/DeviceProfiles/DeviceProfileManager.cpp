@@ -470,9 +470,8 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 
 	// now allow for ovverrides in !SHIPPING
 #if !UE_BUILD_SHIPPING
-#if PLATFORM_ANDROID
 	// allow ConfigRules to override cvars first
-	const TMap<FString, FString>& ConfigRules = FAndroidMisc::GetConfigRulesTMap();
+	const TMap<FString, FString>& ConfigRules = FPlatformMisc::GetConfigRuleVars();
 	for (const TPair<FString, FString>& Pair : ConfigRules)
 	{
 		FString Key = Pair.Key;
@@ -487,7 +486,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 			UE::ConfigUtilities::OnSetCVarFromIniEntry(*GDeviceProfilesIni, *CVarKey, *CVarValue, ECVF_SetByDeviceProfile);
 		}
 	}
-#endif
+
 	// pre-apply any -dpcvars= items, so that they override anything in the DPs
 	// Search for all occurrences of dpcvars and dpcvar on the command line.
 	static const TCHAR* DPCVarTags[]{ TEXT("DPCVars="), TEXT("DPCVar="), TEXT("ForceDPCVars=") };

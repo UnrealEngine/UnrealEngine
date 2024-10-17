@@ -996,7 +996,7 @@ void FAndroidPlatformBackgroundHttpManager::FJavaClassInfo::Initialize()
 
 FAndroidPlatformBackgroundHttpManager::EAndroidBackgroundDownloadConfigRulesSetting FAndroidPlatformBackgroundHttpManager::GetAndroidBackgroundDownloadConfigRulesSetting()
 {
-	FString* SettingStringValue = FAndroidMisc::GetConfigRulesVariable(AndroidBackgroundDownloadConfigRulesSettingKey);
+	const FString* SettingStringValue = FPlatformMisc::GetConfigRulesVariable(AndroidBackgroundDownloadConfigRulesSettingKey);
 	if (nullptr == SettingStringValue)
 	{
 		return EAndroidBackgroundDownloadConfigRulesSetting::Unknown;
