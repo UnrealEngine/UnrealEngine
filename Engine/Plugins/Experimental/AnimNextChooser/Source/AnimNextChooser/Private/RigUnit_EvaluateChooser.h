@@ -22,7 +22,7 @@ struct FRigUnit_EvaluateChooser : public FRigVMStruct
 	UPROPERTY(meta = (Input))
 	TObjectPtr<UObject> ContextObject;
 	
-	UPROPERTY(EditAnywhere, Category = "Chooser", meta = (Input, Constant))
+	UPROPERTY(EditAnywhere, Category = "Chooser", meta = (Input))
 	TObjectPtr<UChooserTable> Chooser;
 
 	UPROPERTY(meta = (Output))
