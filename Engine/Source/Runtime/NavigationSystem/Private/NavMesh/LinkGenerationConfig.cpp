@@ -8,9 +8,35 @@
 #include "Detour/DetourNavLinkBuilderConfig.h"
 #endif //WITH_RECAST
 
+// Refer to header for more information
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FNavLinkGenerationJumpDownConfig::FNavLinkGenerationJumpDownConfig()
 {
-	AreaClass = UNavArea_Default::StaticClass();
+	DownDirectionAreaClass = UNavArea_Default::StaticClass();
+	UpDirectionAreaClass = UNavArea_Default::StaticClass();
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+bool FNavLinkGenerationJumpDownConfig::Serialize(FArchive& Ar)
+{
+	UScriptStruct* const Struct = StaticStruct();
+	Struct->SerializeTaggedProperties(Ar, (uint8*)this, Struct, nullptr);
+
+#if WITH_EDITORONLY_DATA
+	if (Ar.IsLoading())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (AreaClass_DEPRECATED)
+		{
+			DownDirectionAreaClass = AreaClass_DEPRECATED;
+			UpDirectionAreaClass = AreaClass_DEPRECATED;
+			AreaClass_DEPRECATED = nullptr;
+		}
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+#endif //WITH_EDITORONLY_DATA
+
+	return true;
 }
 
 #if WITH_RECAST

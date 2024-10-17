@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
 #include "CoreTypes.h"
@@ -50,11 +50,17 @@ struct dtNavLinkBuilderJumpDownConfig
 	/// User id used to handle links made from this configuration.
 	unsigned long long linkUserId = 0;
 
-	/// User defined flags assigned to the off-mesh connections
-	unsigned short polyFlag = 0;
+	/// User defined flags assigned to downwards traversal of the off-mesh connections
+	unsigned short downDirPolyFlag = 0;
 
-	/// User defined area id assigned to the off-mesh connections
-	unsigned char area = 0;
+	/// User defined flags assigned to upwards traversal of the off-mesh connections
+	unsigned short upDirPolyFlag = 0;
+
+	/// User defined area id assigned to downards traversal of the off-mesh connections
+	unsigned char downDirArea = 0;
+
+	/// User defined area id assigned to upwards traversal of the off-mesh connections
+	unsigned char upDirArea = 0;
 
 	/// Initialize the configuration by computing cached values.
 	NAVMESH_API void init();

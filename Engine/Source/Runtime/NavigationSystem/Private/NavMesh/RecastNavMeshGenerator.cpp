@@ -3933,16 +3933,50 @@ dtStatus FRecastTileGenerator::BuildTileCacheLinks(FNavMeshBuildContext& BuildCo
 #endif // RECAST_INTERNAL_DEBUG_DATA		
 	}
 
-	auto AddLinkLambda = [&OutGeneratedLinks](const dtNavLinkBuilderJumpDownConfig& config, const dtReal* posA, const dtReal* posB)
+	auto AddLinkSharedLambda = [&OutGeneratedLinks](const dtNavLinkBuilderJumpDownConfig& config) -> FGeneratedNavigationLink&
 	{
 		FGeneratedNavigationLink& NewLink = OutGeneratedLinks.Emplace_GetRef();
 		NewLink.bIsGenerated = true;
 		NewLink.NavLinkId = FNavLinkId(config.linkUserId);
-		NewLink.generatedLinkArea = config.area;
-		NewLink.generatedLinkPolyFlag = config.polyFlag;
-		NewLink.Left = Recast2UnrealPoint(posA);
-		NewLink.Right = Recast2UnrealPoint(posB);	
+		return NewLink;
 	};
+
+	// Used when we're provided with identical up and down areas. In this situation, a single bidirectional link is sufficient for our needs
+	auto AddBidirectionalLinkLambda = [&AddLinkSharedLambda](const dtNavLinkBuilderJumpDownConfig& config, const dtReal* posA, const dtReal* posB)
+	{
+		FGeneratedNavigationLink& NewLink = AddLinkSharedLambda(config);
+		NewLink.generatedLinkArea = config.downDirArea;
+		NewLink.generatedLinkPolyFlag = config.downDirPolyFlag;
+		NewLink.Left = Recast2UnrealPoint(posA);
+		NewLink.Right = Recast2UnrealPoint(posB);
+	};
+
+	// Used when we're provided with different up and down areas. In this situation, we need to create two different one-way link representations in order to meet our needs
+	auto AddDirectionalLinksLambda = [&AddLinkSharedLambda](const dtNavLinkBuilderJumpDownConfig& config, const dtReal* posA, const dtReal* posB)
+	{	
+		const FVector UnrealPosA = Recast2UnrealPoint(posA);
+		const FVector UnrealPosB = Recast2UnrealPoint(posB);
+
+		const bool bABDown = UnrealPosA.Z > UnrealPosB.Z;
+
+		FGeneratedNavigationLink& DownLink = AddLinkSharedLambda(config);
+		DownLink.generatedLinkArea = config.downDirArea;
+		DownLink.generatedLinkPolyFlag = config.downDirPolyFlag;
+		DownLink.Left = bABDown ? UnrealPosA : UnrealPosB;
+		DownLink.Right = bABDown ? UnrealPosB : UnrealPosA;
+		DownLink.Direction = ENavLinkDirection::LeftToRight;
+
+		// Note that in order for this link to be recognized by the navigation system, it needs to have unique left/right points, which is why the left and right points are flipped and we're marking this link as left-to-right
+		FGeneratedNavigationLink& UpLink = AddLinkSharedLambda(config);
+		UpLink.generatedLinkArea = config.upDirArea;
+		UpLink.generatedLinkPolyFlag = config.upDirPolyFlag;
+		UpLink.Left = DownLink.Right;
+		UpLink.Right = DownLink.Left;
+		UpLink.Direction = ENavLinkDirection::LeftToRight;
+	};
+
+	const bool bBidirectionalJumpDownLinks = linkBuilderConfig.jumpDownConfig.downDirArea == linkBuilderConfig.jumpDownConfig.upDirArea;
+	TFunctionRef<void(const dtNavLinkBuilderJumpDownConfig&, const dtReal*, const dtReal*)> AddLinkLambda = bBidirectionalJumpDownLinks ? TFunctionRef<void(const dtNavLinkBuilderJumpDownConfig&, const dtReal*, const dtReal*)>(AddBidirectionalLinkLambda) : TFunctionRef<void(const dtNavLinkBuilderJumpDownConfig&, const dtReal*, const dtReal*)>(AddDirectionalLinksLambda);
 
 	// Make FGeneratedNavigationLinks
 	for (const dtNavLinkBuilder::JumpLink& link : linkBuilder.m_links)
@@ -5438,20 +5472,26 @@ void FRecastNavMeshGenerator::ResolveGeneratedLinkAreas(FRecastBuildConfig& OutC
 {
 	if (IsGeneratingLinks())
 	{
-		const FNavLinkGenerationJumpDownConfig& JumpDown = DestNavMesh->NavLinkJumpDownConfig;
-		if (JumpDown.AreaClass)
+		auto GetAreaIDAndPolyFlags = [this](const TSubclassOf<UNavAreaBase>& AreaClass, unsigned char& OutAreaID, ARecastNavMesh::FNavPolyFlags& OutPolyFlags)
 		{
-			const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(JumpDown.AreaClass);
-			if (AreaIDPtr != nullptr)
+			if (AreaClass)
 			{
-				OutConfig.JumpDownConfig.area = IntCastChecked<unsigned char>(*AreaIDPtr);
-				OutConfig.JumpDownConfig.polyFlag = AdditionalCachedData.FlagsPerArea[*AreaIDPtr];
+				const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(AreaClass);
+				if (AreaIDPtr != nullptr)
+				{
+					OutAreaID = IntCastChecked<unsigned char>(*AreaIDPtr);
+					OutPolyFlags = AdditionalCachedData.FlagsPerArea[*AreaIDPtr];
+				}
+				else
+				{
+					UE_LOG(LogNavigation, Warning, TEXT("FRecastTileGenerator: Trying to use undefined area class while resolving generated links areas. (%s)"), *GetNameSafe(AreaClass));
+				}
 			}
-			else
-			{
-				UE_LOG(LogNavigation, Warning, TEXT("FRecastTileGenerator: Trying to use undefined area class while resolving generated links areas. (%s)"), *GetNameSafe(JumpDown.AreaClass));
-			}
-		}
+		};
+
+		const FNavLinkGenerationJumpDownConfig& JumpDown = DestNavMesh->NavLinkJumpDownConfig;
+		GetAreaIDAndPolyFlags(JumpDown.DownDirectionAreaClass, OutConfig.JumpDownConfig.downDirArea, OutConfig.JumpDownConfig.downDirPolyFlag);
+		GetAreaIDAndPolyFlags(JumpDown.UpDirectionAreaClass, OutConfig.JumpDownConfig.upDirArea, OutConfig.JumpDownConfig.upDirPolyFlag);
 	}
 }
 

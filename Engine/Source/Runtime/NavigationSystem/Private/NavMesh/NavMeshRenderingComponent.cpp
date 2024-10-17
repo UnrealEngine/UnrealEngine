@@ -46,6 +46,7 @@ static constexpr float NavMeshEdges_LineThickness = 4.f;
 static constexpr float LinkLines_LineThickness = 2.0f;
 static constexpr float GeneratedLinkLines_LineThickness = 4.0f;
 static constexpr float ClusterLinkLines_LineThickness = 2.0f;
+static constexpr float LinkLines_UnidirectionalArcVerticalSeparationDistance = 3.0f;
 
 namespace FNavMeshRenderingHelpers
 {
@@ -125,7 +126,7 @@ namespace FNavMeshRenderingHelpers
 		return Pt;
 	}
 
-	void CacheArc(TArray<FDebugRenderSceneProxy::FDebugLine>& DebugLines, const FVector& Start, const FVector& End, const FVector::FReal Height, const uint32 Segments, const FLinearColor& Color, float LineThickness = 0)
+	void CacheArc(TArray<FDebugRenderSceneProxy::FDebugLine>& DebugLines, const FVector& Start, const FVector& End, const FVector::FReal Height, const uint32 Segments, const FLinearColor& Color, float LineThickness = 0, float VerticalOffset = 0)
 	{
 		if (Segments == 0)
 		{
@@ -135,12 +136,14 @@ namespace FNavMeshRenderingHelpers
 		const FVector::FReal ArcPtsScale = 1. / (FVector::FReal)Segments;
 		const FVector Dir = End - Start;
 		const FVector::FReal Length = Dir.Size();
+		const FVector::FReal VerticalOffsetSign = FMath::Sign(Dir.Z);
 
 		FVector Prev = Start;
 		for (uint32 i = 1; i <= Segments; ++i)
 		{
 			const FVector::FReal u = (FVector::FReal)i * ArcPtsScale;
-			const FVector Pt = EvalArc(Start, Dir, Length*Height, u);
+			FVector Pt = EvalArc(Start, Dir, Length*Height, u);
+			Pt.Z += (i < Segments) ? VerticalOffsetSign * VerticalOffset : 0.0;
 
 			DebugLines.Add(FDebugRenderSceneProxy::FDebugLine(Prev, Pt, Color.ToFColor(true), LineThickness));
 			Prev = Pt;
@@ -160,8 +163,9 @@ namespace FNavMeshRenderingHelpers
 	void CacheLink(TArray<FDebugRenderSceneProxy::FDebugLine>& DebugLines, const FVector V0, const FVector V1, const FColor LinkColor, const uint8 LinkDirection, const bool bIsGenerated)
 	{
 		const float LineThickness = bIsGenerated ? GeneratedLinkLines_LineThickness : LinkLines_LineThickness;
+		const float ArcVerticalOffset = LinkDirection ? 0.0f : 0.5f * (LinkLines_UnidirectionalArcVerticalSeparationDistance + LineThickness);
 
-		FNavMeshRenderingHelpers::CacheArc(DebugLines, V0, V1, 0.4f, 4, LinkColor, LineThickness);
+		FNavMeshRenderingHelpers::CacheArc(DebugLines, V0, V1, 0.4f, 4, LinkColor, LineThickness, ArcVerticalOffset);
 
 		const FVector VOffset(0, 0, FVector::Dist(V0, V1) * 1.333f);
 		FNavMeshRenderingHelpers::CacheArrowHead(DebugLines, V1, V0 + VOffset, 30.f, LinkColor, LineThickness);
