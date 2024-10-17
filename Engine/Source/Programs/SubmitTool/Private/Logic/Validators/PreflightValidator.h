@@ -24,6 +24,8 @@ protected:
 
 	FTag* PreflightTag; 
 
+	FPreflightTemplateDefinition SuggestedTemplate;
+
 	virtual void ValidationFinished(bool bSuccess) override;
 	FDelegateHandle PreflightUpdateHandler;
 	FDelegateHandle TagUpdateHandler;

@@ -60,6 +60,12 @@ public:
 	{
 		return Definition.HordeServerAddress;
 	}
+	const FString& GetDefaultPreflightTemplate() const
+	{
+		return Definition.DefaultPreflightTemplate;
+	}
+
+	bool SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate) const;
 
 	FOnPreflightDataUpdated OnPreflightDataUpdated;
 
@@ -69,7 +75,6 @@ private:
 	void Requeue();
 
 	void StartPreflight();
-	bool SelectPreflightTemplate(FPreflightTemplateDefinition& OutTemplate) const;
 	FString GetAdditionalTasksString(const FPreflightTemplateDefinition& InTemplate) const;
 
 	void FetchUnlinkedPreflight(const FString& InPreflightId, bool bRequeue, const FString& InOAuthToken);

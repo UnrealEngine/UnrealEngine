@@ -5,9 +5,11 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SToolTip.h"
 
+#include "Models/SubmitToolUserPrefs.h"
 #include "Models/ModelInterface.h"
 #include "View/SubmitToolStyle.h"
 
@@ -164,11 +166,43 @@ void SAutoUpdateWidget::Construct(const FArguments& InArgs)
 					SNew(STextBlock)
 					.MinDesiredWidth(130)
 					.Justification(ETextJustify::Center)
-					.Text(FText::FromString(TEXT("Use Current Version")))
+					.Text_Lambda([this](){ return ModelInterface->GetDownloadMessage().IsEmpty() ? FText::FromString(TEXT("Use Current Version")) : FText::FromString(TEXT("Cancel Download")); })
 				]
 			]
 		];
 
+	Contents->AddSlot()
+		.AutoHeight()
+		[
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(3, 3)
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SCheckBox)
+					.IsChecked_Lambda([this](){ return FSubmitToolUserPrefs::Get()->bAutoUpdate ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;})
+					.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState){
+						FSubmitToolUserPrefs::Get()->bAutoUpdate = !FSubmitToolUserPrefs::Get()->bAutoUpdate;
+					})
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+					.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+					.IsFocusable(false)	
+					.OnClicked_Lambda([]() { FSubmitToolUserPrefs::Get()->bAutoUpdate = !FSubmitToolUserPrefs::Get()->bAutoUpdate; return FReply::Handled(); })
+					[
+						SNew(STextBlock)
+						.Justification(ETextJustify::Left)
+						.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
+						.MinDesiredWidth(60)
+						.Text(FText::FromString(TEXT("Auto Update")))
+					]
+				]
+		];
 
 	Contents->AddSlot()
 		.AutoHeight()

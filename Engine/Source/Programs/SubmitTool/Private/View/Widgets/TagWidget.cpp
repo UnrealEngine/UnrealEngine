@@ -156,7 +156,7 @@ void STagWidget::Construct(const FArguments& InArgs)
 			SNew(SEditableTextBox)
 			.MinDesiredWidth(256)
 			.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type CommitType) { if(CommitType != ETextCommit::OnEnter) {
-				if(Tag->Definition.TagLabel.Equals("Preflight", ESearchCase::IgnoreCase))
+				if(Tag->Definition.InputSubType.Equals("Preflight", ESearchCase::IgnoreCase))
 				{
 					ModelInterface->RefreshPreflightInformation();
 				}

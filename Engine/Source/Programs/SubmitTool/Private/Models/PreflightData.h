@@ -111,6 +111,8 @@ struct FPreflightData
 	UPROPERTY()
 	FString Name;
 	UPROPERTY()
+	FString TemplateId;
+	UPROPERTY()
 	FDateTime CreateTime;
 	UPROPERTY()
 	FDateTime UpdateTime;

@@ -460,7 +460,7 @@ void FJiraService::CreateServiceDeskRequest(TSharedPtr<FJsonObject> InBaseJiraJs
 
 	if(!Definition.PreflightField.IsEmpty())
 	{		
-		const FTag* PreflightTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTag(TEXT("#preflight"));
+		const FTag* PreflightTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTagOfSubtype(TEXT("preflight"));
 		if (PreflightTag != nullptr && PreflightTag->GetValues().Num() > 0)
 		{
 			FString PreflightTagValue = PreflightTag->GetValues()[0];

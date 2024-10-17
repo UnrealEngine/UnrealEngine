@@ -34,6 +34,10 @@ TSharedRef<SDockTab> SubmitToolWindow::BuildMainTab(TSharedPtr<SWindow> InParent
 	if (ModelInterface->CheckForNewVersion())
 	{
 		CreateAutoUpdateSubmitToolContent(InParentWindow);
+		if (FSubmitToolUserPrefs::Get()->bAutoUpdate)
+		{
+			ModelInterface->InstallLatestVersion();
+		}
 	}
 	else
 	{

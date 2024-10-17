@@ -34,6 +34,19 @@ public:
 		return nullptr;
 	};
 
+	FTag* GetTagOfSubtype(const FString& InTagSubtype)
+	{
+		for (const TPair<FString, FTag>& Tag : RegisteredTags)
+		{
+			if (Tag.Value.Definition.InputSubType.Equals(InTagSubtype, ESearchCase::IgnoreCase))
+			{
+				return &RegisteredTags[Tag.Key];
+			}
+		}
+
+		return nullptr;
+	}
+
 	FTagUpdated OnTagUpdated;
 
 	const TArray<const FTag*>& GetTagsArray() const;

@@ -40,6 +40,9 @@ struct FSubmitToolUserPrefs
 	TMap<FName, bool> UISectionExpandState =
 	{};
 
+	UPROPERTY()
+	bool bAutoUpdate = true;
+
 	virtual ~FSubmitToolUserPrefs();
 
 	static FSubmitToolUserPrefs* Get()

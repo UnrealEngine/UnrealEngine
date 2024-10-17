@@ -46,6 +46,13 @@ namespace FSubmitToolCmdLine
 				}
 			}
 			OutValue.MidInline(Left, (Right - Left) + 1);
+
+			#if PLATFORM_WINDOWS
+			if (OutValue[1] == ':')
+			{
+				OutValue[0] = FChar::ToUpper(OutValue[0]);
+			}
+			#endif
 		}),
 		MakeShared<FCmdLineParameter>(ParameterFile, false, TEXT("Submit tool parameters XML override.")),
 	};
