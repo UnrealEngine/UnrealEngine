@@ -2202,6 +2202,15 @@ FSubstrateOperator* UMaterialExpressionSubstrateEyeBSDF::SubstrateGenerateMateri
 	FSubstrateOperator& SubstrateOperator = Compiler->SubstrateCompilationRegisterOperator(SUBSTRATE_OPERATOR_BSDF, Compiler->SubstrateTreeStackGetPathUniqueId(), this, Parent, Compiler->SubstrateTreeStackGetParentPathUniqueId());
 	SubstrateOperator.BSDFType = SUBSTRATE_BSDF_TYPE_EYE;
 	SubstrateOperator.BSDFFeatures = ESubstrateBsdfFeature_Eye;
+	if (IrisNormal.IsConnected())
+	{
+		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_EyeIrisNormalPluggedIn;
+	}
+	if (IrisPlaneNormal.IsConnected())
+	{
+		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature_EyeIrisTangentPluggedIn;
+	}
+
 	SubstrateOperator.ThicknessIndex = Compiler->SubstrateThicknessStackGetThicknessIndex();
 	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
 	return &SubstrateOperator;

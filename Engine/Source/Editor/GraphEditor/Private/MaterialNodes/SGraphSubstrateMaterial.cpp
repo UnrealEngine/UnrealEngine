@@ -165,9 +165,30 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 		case SUBSTRATE_OPERATOR_BSDF_LEGACY:	// legacy BSDF should have been converted to BSDF already.
 		case SUBSTRATE_OPERATOR_BSDF:
 		{
+			auto GetEyeDesc = [&Op]()
+			{
+				FString EyeDesc = TEXT("Eye");
+				const bool bIrisN = Op.Has(ESubstrateBsdfFeature_EyeIrisNormalPluggedIn);
+				const bool bIrisT = Op.Has(ESubstrateBsdfFeature_EyeIrisTangentPluggedIn);
+				if (bIrisN || bIrisT)
+				{
+					EyeDesc += TEXT("Iris");
+				}
+				if (bIrisN)
+				{
+					EyeDesc += TEXT("N");
+				}
+				if (bIrisT)
+				{
+					EyeDesc += TEXT("T");
+				}
+				EyeDesc += TEXT(" ");
+				return EyeDesc;
+			};
+
 			FString BSDFDesc = OutputType == ESubstrateWidgetOutputType::Node ? 
 											 FString(TEXT("BSDF")) : 
-											 FString::Printf(TEXT("BSDF (%s%s%s%s%s%s%s%s)")
+											 FString::Printf(TEXT("BSDF (%s%s%s%s%s%s%s%s%s%s)")
 											, Op.Has(ESubstrateBsdfFeature_EdgeColor) ? TEXT("F90 ") : TEXT("")
 											, Op.Has(ESubstrateBsdfFeature_SSS) ? TEXT("SSS ") : TEXT("")
 											, Op.Has(ESubstrateBsdfFeature_MFPPluggedIn) ? TEXT("MFP ") : TEXT("")
@@ -176,7 +197,7 @@ static const TSharedRef<SWidget> InternalProcessOperator(
 											, Op.Has(ESubstrateBsdfFeature_Fuzz) ? TEXT("Fuz ") : TEXT("")
 											, Op.Has(ESubstrateBsdfFeature_Glint) ? TEXT("Gli ") : TEXT("")
 											, Op.Has(ESubstrateBsdfFeature_SpecularProfile) ? TEXT("Spc ") : TEXT("")
-											, Op.Has(ESubstrateBsdfFeature_Eye) ? TEXT("Eye ") : TEXT("")
+											, Op.Has(ESubstrateBsdfFeature_Eye) ? *GetEyeDesc() : TEXT("")
 											, Op.Has(ESubstrateBsdfFeature_Hair) ? TEXT("Hai ") : TEXT("")
 											);
 
