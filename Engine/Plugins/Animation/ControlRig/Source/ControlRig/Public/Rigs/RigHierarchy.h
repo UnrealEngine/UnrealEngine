@@ -17,6 +17,8 @@
 #include "RigVMPythonUtils.h"
 #endif
 #include "Containers/Queue.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "RigHierarchy.generated.h"
 
 class UControlRig;
@@ -5330,4 +5332,31 @@ class CONTROLRIG_API IRigHierarchyProvider
 public:
 
 	virtual URigHierarchy* GetHierarchy() const = 0;
+};
+
+class CONTROLRIG_API FRigHierarchyMemoryWriter : public FMemoryWriter
+{
+public:
+	FRigHierarchyMemoryWriter() = delete;
+	FRigHierarchyMemoryWriter(TArray<uint8>& InOutBuffer, TArray<FName>& InOutNames, bool bIsPersistent = false);
+	using FMemoryWriter::operator<<; // For visibility of the overloads we don't override
+	virtual FArchive& operator<<(FName& Value) override;
+	virtual FArchive& operator<<(FText& Value) override;
+
+protected:
+	TArray<FName>& Names;
+	TMap<FName,int32> NameToIndex;
+};
+
+class CONTROLRIG_API FRigHierarchyMemoryReader : public FMemoryReader
+{
+public:
+	FRigHierarchyMemoryReader() = delete;
+	FRigHierarchyMemoryReader(TArray<uint8>& InOutBuffer, TArray<FName>& InOutNames, bool bIsPersistent = false);
+	using FMemoryReader::operator<<; // For visibility of the overloads we don't override
+	virtual FArchive& operator<<(FName& Value) override;
+	virtual FArchive& operator<<(FText& Value) override;
+
+protected:
+	TArray<FName>& Names;
 };
