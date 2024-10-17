@@ -156,6 +156,41 @@ bool FWorldMetricCollection::Add(const TSubclassOf<UWorldMetricInterface>& InMet
 	return true;
 }
 
+UWorldMetricInterface* FWorldMetricCollection::GetOrAdd(const TSubclassOf<UWorldMetricInterface>& InMetricClass)
+{
+	UWorldMetricsSubsystem* SubsystemPtr = Subsystem.Get();
+	if (!ensure(ValidateSubsystem(SubsystemPtr, __FUNCTION__)))
+	{
+		return nullptr;
+	}
+
+	UClass* ClassPtr = InMetricClass.Get();
+	if (UNLIKELY(!ValidateClass(ClassPtr, __FUNCTION__)))
+	{
+		return nullptr;
+	}
+
+	const int32 Index = GetMetricIndex(ClassPtr);
+	if (Index != INDEX_NONE)
+	{
+		return Metrics[Index];
+	}
+
+	UWorldMetricInterface* Metric = SubsystemPtr->CreateMetric(ClassPtr);
+	if (UNLIKELY(!Metric))
+	{
+		UE_LOGFMT(LogWorldMetrics, Log, "[{Function}] Unexpected null metric.", __FUNCTION__);
+		return nullptr;
+	}
+
+	Metrics.Emplace(Metric);
+	if (IsEnabled())
+	{
+		SubsystemPtr->AddMetric(Metric);
+	}
+	return Metric;
+}
+
 bool FWorldMetricCollection::Remove(const TSubclassOf<UWorldMetricInterface>& InMetricClass)
 {
 	UWorldMetricsSubsystem* SubsystemPtr = Subsystem.Get();
