@@ -332,6 +332,14 @@ namespace Jupiter
 								activity.AddTag("ue-request", ueRequestValuesOld.First());
 							}
 						}
+
+						if (request.Headers.TryGetValue("ue-IsBuildMachine", out StringValues ueIsBuildMachine))
+						{
+							if (ueIsBuildMachine.Count != 0)
+							{
+								activity.AddTag("ue-IsBuildMachine", ueIsBuildMachine.First());
+							}
+						}
 					};
 				});
 				builder.SetSampler(new AlwaysOnSampler());
