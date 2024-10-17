@@ -459,6 +459,7 @@ namespace ElectraDecodersUtil
 				PT_pic_timing = 1,
 				PT_user_data_registered_itu_t_t35 = 4,
 				// PT_tone_mapping_info = 23,							// not expected to be used (application custom)
+				PT_time_code = 136,
 				PT_mastering_display_colour_volume = 137,
 				// PT_chroma_resampling_filter_hint = 140,				// not expected to be used
 				// PT_knee_function_info = 141,							// not expected to be used (application custom)
@@ -489,6 +490,7 @@ namespace ElectraDecodersUtil
 			uint32 min_display_mastering_luminance = 0;
 		};
 		bool ELECTRADECODERS_API ParseFromSEIMessage(FSEImastering_display_colour_volume& OutMDCV, const FSEIMessage& InMessage);
+		bool ELECTRADECODERS_API ParseFromMDCVBox(FSEImastering_display_colour_volume& OutMDCV, const TConstArrayView<uint8>& InMDCVBox);
 
 		struct FSEIcontent_light_level_info
 		{
@@ -496,6 +498,8 @@ namespace ElectraDecodersUtil
 			uint16 max_pic_average_light_level = 0;
 		};
 		bool ELECTRADECODERS_API ParseFromSEIMessage(FSEIcontent_light_level_info& OutCLLI, const FSEIMessage& InMessage);
+		bool ELECTRADECODERS_API ParseFromCOLLBox(FSEIcontent_light_level_info& OutCLLI, const TConstArrayView<uint8>& InCOLLBox);
+		bool ELECTRADECODERS_API ParseFromCLLIBox(FSEIcontent_light_level_info& OutCLLI, const TConstArrayView<uint8>& InCLLIBox);
 
 		struct FSEIalternative_transfer_characteristics
 		{
@@ -534,6 +538,7 @@ namespace ElectraDecodersUtil
 			uint8 video_full_range_flag = 0;
 			uint8 video_format = 5;
 		};
+		bool ELECTRADECODERS_API ParseFromCOLRBox(FCommonColorimetry& OutColorimetry, const TConstArrayView<uint8>& InCOLRBox);
 
 		struct FCommonPictureTiming
 		{

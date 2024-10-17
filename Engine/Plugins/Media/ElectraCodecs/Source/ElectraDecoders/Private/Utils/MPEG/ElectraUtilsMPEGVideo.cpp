@@ -4,6 +4,7 @@
 #include "Utils/ElectraBitstreamReader.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H264.h"
 #include "Utils/MPEG/ElectraUtilsMPEGVideo_H265.h"
+#include "Utils/MPEG/ElectraUtilsMP4.h"
 #include "ElectraDecodersUtils.h"
 
 namespace ElectraDecodersUtil
@@ -1361,6 +1362,32 @@ namespace ElectraDecodersUtil
 			return false;
 		}
 
+		bool ParseFromMDCVBox(FSEImastering_display_colour_volume& OutMDCV, const TConstArrayView<uint8>& InMDCVBox)
+		{
+			if (InMDCVBox.IsEmpty())
+			{
+				return false;
+			}
+			FMP4AtomReader boxReader(InMDCVBox.GetData(), InMDCVBox.Num());
+			for(int32 i=0; i<3; ++i)
+			{
+				if (!boxReader.Read(OutMDCV.display_primaries_x[i]) || !boxReader.Read(OutMDCV.display_primaries_y[i]))
+				{
+					return false;
+				}
+			}
+			if (!boxReader.Read(OutMDCV.white_point_x) || !boxReader.Read(OutMDCV.white_point_y))
+			{
+				return false;
+			}
+			if (!boxReader.Read(OutMDCV.max_display_mastering_luminance) || !boxReader.Read(OutMDCV.min_display_mastering_luminance))
+			{
+				return false;
+			}
+			return true;
+		}
+
+
 		bool ParseFromSEIMessage(FSEIcontent_light_level_info& OutCLLI, const FSEIMessage& InMessage)
 		{
 			if (InMessage.PayloadType == FSEIMessage::EPayloadType::PT_content_light_level_info && InMessage.Message.Num() >= 4)
@@ -1372,6 +1399,38 @@ namespace ElectraDecodersUtil
 			}
 			return false;
 		}
+		bool ParseFromCOLLBox(FSEIcontent_light_level_info& OutCLLI, const TConstArrayView<uint8>& InCOLLBox)
+		{
+			if (InCOLLBox.Num() > 4)
+			{
+				uint8 BoxVersion = InCOLLBox[0];
+				if (BoxVersion == 0)
+				{
+					// 'clli' box is the same as a version 0 'COLL 'coll' box.
+					return ParseFromCLLIBox(OutCLLI, MakeConstArrayView(InCOLLBox.GetData() + 4, InCOLLBox.Num() - 4));
+				}
+			}
+			return false;
+		}
+		bool ParseFromCLLIBox(FSEIcontent_light_level_info& OutCLLI, const TConstArrayView<uint8>& InCLLIBox)
+		{
+			static_assert(sizeof(FSEIcontent_light_level_info::max_content_light_level) == 2);
+			static_assert(sizeof(FSEIcontent_light_level_info::max_pic_average_light_level) == 2);
+			if (InCLLIBox.IsEmpty())
+			{
+				return false;
+			}
+			ElectraDecodersUtil::FMP4AtomReader boxReader(InCLLIBox.GetData(), InCLLIBox.Num());
+			OutCLLI.max_content_light_level = 0;			// MaxCLL
+			OutCLLI.max_pic_average_light_level = 0;		// MaxFALL
+			if (!boxReader.Read(OutCLLI.max_content_light_level) || !boxReader.Read(OutCLLI.max_pic_average_light_level))
+			{
+				return false;
+			}
+			return true;
+		}
+
+
 
 		bool ParseFromSEIMessage(FSEIalternative_transfer_characteristics& OutATC, const FSEIMessage& InMessage)
 		{
@@ -1383,6 +1442,38 @@ namespace ElectraDecodersUtil
 			}
 			return false;
 		}
+
+		bool ParseFromCOLRBox(FCommonColorimetry& OutColorimetry, const TConstArrayView<uint8>& InCOLRBox)
+		{
+			if (InCOLRBox.Num())
+			{
+				FMP4AtomReader boxReader(InCOLRBox.GetData(), InCOLRBox.Num());
+				uint32 Type;
+				if (boxReader.Read(Type))
+				{
+					if (Type == ElectraDecodersUtil::MakeMP4Atom('n','c','l','x') || Type == ElectraDecodersUtil::MakeMP4Atom('n', 'c', 'l', 'c'))
+					{
+						uint16 colour_primaries, transfer_characteristics, matrix_coeffs;
+						uint8 video_full_range_flag = 0;
+						if (boxReader.Read(colour_primaries) && boxReader.Read(transfer_characteristics) && boxReader.Read(matrix_coeffs))
+						{
+							if (Type == ElectraDecodersUtil::MakeMP4Atom('n','c','l','x') && !boxReader.Read(video_full_range_flag))
+							{
+								return false;
+							}
+							OutColorimetry.colour_primaries = (uint8) colour_primaries;
+							OutColorimetry.transfer_characteristics = (uint8)transfer_characteristics;
+							OutColorimetry.matrix_coeffs = (uint8)matrix_coeffs;
+							OutColorimetry.video_full_range_flag = (uint8)video_full_range_flag;
+							OutColorimetry.video_format = 5;	// Unspecified video format
+							return true;
+						}
+					}
+				}
+			}
+			return false;
+		}
+
 
 	} // namespace MPEG
 } // namespace ElectraDecodersUtil

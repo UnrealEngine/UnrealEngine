@@ -61,6 +61,18 @@ FVariantValue::FVariantValue(const FTimeValue& TimeValue)
 	Set(TimeValue);
 }
 
+FVariantValue::FVariantValue(const FTimespan& TimespanValue)
+	: DataType(EDataType::TypeUninitialized)
+{
+	Set(TimespanValue);
+}
+
+FVariantValue::FVariantValue(const FTimecode& TimecodeValue)
+	: DataType(EDataType::TypeUninitialized)
+{
+	Set(TimecodeValue);
+}
+
 FVariantValue::FVariantValue(void* PointerValue)
 	: DataType(EDataType::TypeUninitialized)
 {
@@ -79,26 +91,50 @@ void FVariantValue::CopyInternal(const FVariantValue& FromOther)
 	switch(FromOther.DataType)
 	{
 		case EDataType::TypeUninitialized:
+		{
 			Clear();
 			break;
+		}
 		case EDataType::TypeFString:
+		{
 			Set(FromOther.GetFString());
 			break;
+		}
 		case EDataType::TypeDouble:
+		{
 			Set(FromOther.GetDouble());
 			break;
+		}
 		case EDataType::TypeInt64:
+		{
 			Set(FromOther.GetInt64());
 			break;
+		}
 		case EDataType::TypeBoolean:
+		{
 			Set(FromOther.GetBool());
 			break;
+		}
 		case EDataType::TypeTimeValue:
+		{
 			Set(FromOther.GetTimeValue());
 			break;
+		}
+		case EDataType::TypeTimespanValue:
+		{
+			Set(FromOther.GetTimespan());
+			break;
+		}
+		case EDataType::TypeTimecodeValue:
+		{
+			Set(FromOther.GetTimecode());
+			break;
+		}
 		case EDataType::TypeVoidPointer:
+		{
 			Set(FromOther.GetPointer());
 			break;
+		}
 		case EDataType::TypeSharedPointer:
 		{
 			Clear();
@@ -109,12 +145,16 @@ void FVariantValue::CopyInternal(const FVariantValue& FromOther)
 			break;
 		}
 		case EDataType::TypeU8Array:
+		{
 			Set(FromOther.GetArray());
 			break;
+		}
 		default:
+		{
 			Clear();
 			check(!"Whoops");
 			break;
+		}
 	}
 }
 
@@ -122,23 +162,45 @@ FVariant FVariantValue::ToFVariant() const
 {
 	switch(GetDataType())
 	{
-	case EDataType::TypeFString:
-		return FVariant(GetFString());
-	case EDataType::TypeDouble:
-		return FVariant(GetDouble());
-	case EDataType::TypeInt64:
-		return FVariant(GetInt64());
-	case EDataType::TypeBoolean:
-		return FVariant(GetBool());
-	case EDataType::TypeTimeValue:
-		return FVariant(GetTimeValue().GetAsTimespan());
-	case EDataType::TypeVoidPointer:
-		return FVariant(reinterpret_cast<uint64>(GetPointer()));
-	case EDataType::TypeU8Array:
-		return FVariant(GetArray());
-	case EDataType::TypeSharedPointer: // Can't be converted.
+		case EDataType::TypeFString:
+		{
+			return FVariant(GetFString());
+		}
+		case EDataType::TypeDouble:
+		{
+			return FVariant(GetDouble());
+		}
+		case EDataType::TypeInt64:
+		{
+			return FVariant(GetInt64());
+		}
+		case EDataType::TypeBoolean:
+		{
+			return FVariant(GetBool());
+		}
+		case EDataType::TypeTimeValue:
+		{
+			return FVariant(GetTimeValue().GetAsTimespan());
+		}
+		case EDataType::TypeTimespanValue:
+		{
+			return FVariant(GetTimespan());
+		}
+		case EDataType::TypeVoidPointer:
+		{
+			return FVariant(reinterpret_cast<uint64>(GetPointer()));
+		}
+		case EDataType::TypeU8Array:
+		{
+			return FVariant(GetArray());
+		}
+		// Types that can't be converted.
+		case EDataType::TypeTimecodeValue:
+		case EDataType::TypeSharedPointer:
 		default:
+		{
 			return FVariant();
+		}
 	}
 }
 
@@ -158,12 +220,26 @@ void FVariantValue::Clear()
 			Time->~FTimeValue();
 			break;
 		}
+		case EDataType::TypeTimespanValue:
+		{
+			FTimespan* Timespan = reinterpret_cast<FTimespan*>(&DataBuffer);
+			Timespan->~FTimespan();
+			break;
+		}
+		case EDataType::TypeTimecodeValue:
+		{
+			FTimecode* Timecode = reinterpret_cast<FTimecode*>(&DataBuffer);
+			Timecode->~FTimecode();
+			break;
+		}
 		case EDataType::TypeUninitialized:
 		case EDataType::TypeDouble:
 		case EDataType::TypeInt64:
 		case EDataType::TypeBoolean:
 		case EDataType::TypeVoidPointer:
+		{
 			break;
+		}
 		case EDataType::TypeSharedPointer:
 		{
 			FSharedPtrHolderBase* Pointer = reinterpret_cast<FSharedPtrHolderBase*>(&DataBuffer);
@@ -228,6 +304,24 @@ FVariantValue& FVariantValue::Set(const FTimeValue& TimeValue)
 	FTimeValue* ValuePtr = reinterpret_cast<FTimeValue*>(&DataBuffer);
 	*ValuePtr = TimeValue;
 	DataType = EDataType::TypeTimeValue;
+	return *this;
+}
+
+FVariantValue& FVariantValue::Set(const FTimespan& TimespanValue)
+{
+	Clear();
+	FTimespan* ValuePtr = reinterpret_cast<FTimespan*>(&DataBuffer);
+	*ValuePtr = TimespanValue;
+	DataType = EDataType::TypeTimespanValue;
+	return *this;
+}
+
+FVariantValue& FVariantValue::Set(const FTimecode& TimecodeValue)
+{
+	Clear();
+	FTimecode* ValuePtr = reinterpret_cast<FTimecode*>(&DataBuffer);
+	*ValuePtr = TimecodeValue;
+	DataType = EDataType::TypeTimecodeValue;
 	return *this;
 }
 
@@ -319,6 +413,34 @@ const FTimeValue& FVariantValue::GetTimeValue() const
 	}
 }
 
+const FTimespan& FVariantValue::GetTimespan() const
+{
+	if (ensure(DataType == EDataType::TypeTimespanValue))
+	{
+		const FTimespan* Timespan = reinterpret_cast<const FTimespan*>(&DataBuffer);
+		return *Timespan;
+	}
+	else
+	{
+		static FTimespan Empty;
+		return Empty;
+	}
+}
+
+const FTimecode& FVariantValue::GetTimecode() const
+{
+	if (ensure(DataType == EDataType::TypeTimecodeValue))
+	{
+		const FTimecode* Timecode = reinterpret_cast<const FTimecode*>(&DataBuffer);
+		return *Timecode;
+	}
+	else
+	{
+		static FTimecode Empty;
+		return Empty;
+	}
+}
+
 void* const & FVariantValue::GetPointer() const
 {
 	if (ensure(DataType == EDataType::TypeVoidPointer))
@@ -398,6 +520,27 @@ FTimeValue FVariantValue::SafeGetTimeValue(const FTimeValue& Default) const
 	return Default;
 }
 
+FTimespan FVariantValue::SafeGetTimespan(const FTimespan& Default) const
+{
+	if (DataType == EDataType::TypeTimespanValue)
+	{
+		const FTimespan* Timespan = reinterpret_cast<const FTimespan*>(&DataBuffer);
+		return *Timespan;
+	}
+	return Default;
+}
+
+FTimecode FVariantValue::SafeGetTimecode(const FTimecode& Default) const
+{
+	if (DataType == EDataType::TypeTimecodeValue)
+	{
+		const FTimecode* Timecode = reinterpret_cast<const FTimecode*>(&DataBuffer);
+		return *Timecode;
+	}
+	return Default;
+}
+
+
 void* FVariantValue::SafeGetPointer(void* Default) const
 {
 	if (DataType == EDataType::TypeVoidPointer)
@@ -465,12 +608,12 @@ FVariantValue FParamDict::GetValue(const FName& Key) const
 
 void FParamDict::Remove(const FName& Key)
 {
-	Dictionary.Remove(Key); 
+	Dictionary.Remove(Key);
 }
 
 void FParamDict::Set(const FName& Key, const FVariantValue& Value)
-{ 
-	Dictionary.Emplace(Key, Value); 
+{
+	Dictionary.Emplace(Key, Value);
 }
 
 void FParamDict::Set(const FName& Key, FVariantValue&& Value)

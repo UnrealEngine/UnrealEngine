@@ -253,6 +253,48 @@ namespace Electra
 		return bIsNeg ? -r : r;
 	}
 
+	FTimespan FTimeFraction::GetAsTimespan() const
+	{
+		int64 Ticks = 0;
+		if (bIsValid)
+		{
+			if (Denominator)
+			{
+				if (Numerator != 0)
+				{
+					if (Denominator == ETimespan::TicksPerSecond)
+					{
+						Ticks = Numerator;
+					}
+					else if (Numerator >= -922337203685LL && Numerator <= 922337203685LL)
+					{
+						static_assert(ETimespan::TicksPerSecond == 10000000); // otherwise the constants above are wrong
+						Ticks = Numerator * ETimespan::TicksPerSecond / Denominator;
+					}
+					else
+					{
+						bool bIsNeg = Numerator < 0;
+						TBigInt<128> n(bIsNeg ? -Numerator : Numerator);
+						TBigInt<128> d(Denominator);
+						TBigInt<128> s(ETimespan::TicksPerSecond);
+						n *= s;
+						n /= d;
+						Ticks = n.ToInt();
+						if (bIsNeg)
+						{
+							Ticks = -Ticks;
+						}
+					}
+				}
+			}
+			else
+			{
+				Ticks = Numerator < 0 ? ETimespan::MinTicks : ETimespan::MaxTicks;
+			}
+		}
+		return FTimespan(Ticks);
+	}
+
 
 }
 

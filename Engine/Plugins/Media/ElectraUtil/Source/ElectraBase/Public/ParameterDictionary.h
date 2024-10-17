@@ -8,6 +8,8 @@
 #include "Templates/TypeCompatibleBytes.h"
 #include "Containers/Array.h"
 #include "Misc/Variant.h"
+#include "Misc/Timespan.h"
+#include "Misc/Timecode.h"
 
 
 namespace Electra
@@ -50,6 +52,8 @@ public:
 	explicit FVariantValue(int64 Int64Value);
 	explicit FVariantValue(bool BoolValue);
 	explicit FVariantValue(const FTimeValue& TimeValue);
+	explicit FVariantValue(const FTimespan& TimespanValue);
+	explicit FVariantValue(const FTimecode& TimecodeValue);
 	explicit FVariantValue(void* PointerValue);
 	template<typename T> explicit FVariantValue(const TSharedPtr<T, ESPMode::ThreadSafe>& PointerValue)
 	: DataType(EDataType::TypeUninitialized)
@@ -63,6 +67,8 @@ public:
 	FVariantValue& Set(int64 Int64Value);
 	FVariantValue& Set(bool BoolValue);
 	FVariantValue& Set(const FTimeValue& TimeValue);
+	FVariantValue& Set(const FTimespan& TimespanValue);
+	FVariantValue& Set(const FTimecode& TimecodeValue);
 	FVariantValue& Set(void* PointerValue);
 	template <typename T> FVariantValue& Set(const TSharedPtr<T, ESPMode::ThreadSafe>& PointerValue)
 	{
@@ -79,6 +85,8 @@ public:
 	const int64& GetInt64() const;
 	const bool& GetBool() const;
 	const FTimeValue& GetTimeValue() const;
+	const FTimespan& GetTimespan() const;
+	const FTimecode& GetTimecode() const;
 	void* const & GetPointer() const;
 	template<typename T> TSharedPtr<T, ESPMode::ThreadSafe> GetSharedPointer() const
 	{
@@ -100,6 +108,8 @@ public:
 	int64 SafeGetInt64(int64 Default=0) const;
 	bool SafeGetBool(bool Default=false) const;
 	FTimeValue SafeGetTimeValue(const FTimeValue& Default=FTimeValue()) const;
+	FTimespan SafeGetTimespan(const FTimespan& Default=FTimespan()) const;
+	FTimecode SafeGetTimecode(const FTimecode& Default=FTimecode()) const;
 	void* SafeGetPointer(void* Default=nullptr) const;
 	const TArray<uint8>& SafeGetArray() const;
 
@@ -111,6 +121,8 @@ public:
 		TypeInt64,
 		TypeBoolean,
 		TypeTimeValue,
+		TypeTimespanValue,
+		TypeTimecodeValue,
 		TypeVoidPointer,
 		TypeSharedPointer,
 		TypeU8Array,
@@ -142,6 +154,8 @@ private:
 		uint8 MemSizeVoidPtr[sizeof(void*)];
 		uint8 MemSizeBoolean[sizeof(bool)];
 		uint8 MemSizeTimeValue[sizeof(FTimeValue)];
+		uint8 MemSizeTimespan[sizeof(FTimespan)];
+		uint8 MemSizeTimecode[sizeof(FTimecode)];
 		uint8 MemSizeSharedPtrValue[sizeof(TSharedPtrHolder<uint8>)];
 		uint8 MemSizeTArray[sizeof(TArray<uint8>)];
 	};
@@ -150,7 +164,7 @@ private:
 	void CopyInternal(const FVariantValue& FromOther);
 
 	TAlignedBytes<sizeof(FUnionLayout), 16> DataBuffer;
-	EDataType	DataType;
+	EDataType DataType;
 };
 
 

@@ -207,6 +207,50 @@ void FHDRHelper::Update(int32 BitDepth, const FColorimetryHelper& InColorimetry,
 	bIsFirst = false;
 }
 
+void FHDRHelper::UpdateWith(const ElectraDecodersUtil::MPEG::FSEImastering_display_colour_volume& InSEI)
+{
+	if (!CurrentHDRInfo.IsValid())
+	{
+		CurrentHDRInfo = MakeShareable(new FVideoDecoderHDRInformation);
+	}
+	const float ST2086_Chroma_Scale = 50000.0f;
+	const float ST2086_Luma_Scale = 10000.0f;
+	FVideoDecoderHDRMetadata_mastering_display_colour_volume mdcv;
+	// The order in the HEVC SEI messages is G,B,R
+	mdcv.display_primaries_x[0] = InSEI.display_primaries_x[2] / ST2086_Chroma_Scale;
+	mdcv.display_primaries_y[0] = InSEI.display_primaries_y[2] / ST2086_Chroma_Scale;
+	mdcv.display_primaries_x[1] = InSEI.display_primaries_x[0] / ST2086_Chroma_Scale;
+	mdcv.display_primaries_y[1] = InSEI.display_primaries_y[0] / ST2086_Chroma_Scale;
+	mdcv.display_primaries_x[2] = InSEI.display_primaries_x[1] / ST2086_Chroma_Scale;
+	mdcv.display_primaries_y[2] = InSEI.display_primaries_y[1] / ST2086_Chroma_Scale;
+	mdcv.white_point_x = InSEI.white_point_x / ST2086_Chroma_Scale;
+	mdcv.white_point_y = InSEI.white_point_y / ST2086_Chroma_Scale;
+	mdcv.max_display_mastering_luminance = InSEI.max_display_mastering_luminance / ST2086_Luma_Scale;
+	mdcv.min_display_mastering_luminance = InSEI.min_display_mastering_luminance / ST2086_Luma_Scale;
+	CurrentHDRInfo->SetMasteringDisplayColourVolume(mdcv);
+}
+
+void FHDRHelper::UpdateWith(const ElectraDecodersUtil::MPEG::FSEIcontent_light_level_info& InSEI)
+{
+	if (!CurrentHDRInfo.IsValid())
+	{
+		CurrentHDRInfo = MakeShareable(new FVideoDecoderHDRInformation);
+	}
+	FVideoDecoderHDRMetadata_content_light_level_info ll;
+	ll.max_content_light_level = InSEI.max_content_light_level;
+	ll.max_pic_average_light_level = InSEI.max_pic_average_light_level;
+	CurrentHDRInfo->SetContentLightLevelInfo(ll);
+}
+
+void FHDRHelper::UpdateWith(const ElectraDecodersUtil::MPEG::FSEIalternative_transfer_characteristics& InSEI)
+{
+	if (!CurrentHDRInfo.IsValid())
+	{
+		CurrentHDRInfo = MakeShareable(new FVideoDecoderHDRInformation);
+	}
+	CurrentAlternativeTransferCharacteristics = InSEI.preferred_transfer_characteristics;
+}
+
 
 void FHDRHelper::UpdateFromMPEGBoxes(int32 BitDepth, const FColorimetryHelper& InColorimetry, const TArray<uint8>& InMDCVBox, const TArray<uint8>& InCLLIBox)
 {

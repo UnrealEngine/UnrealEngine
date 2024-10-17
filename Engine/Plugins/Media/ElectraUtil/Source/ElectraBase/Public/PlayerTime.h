@@ -601,6 +601,12 @@ public:
 		return Zero;
 	}
 
+	static const FTimeFraction& GetPositiveInfinity()
+	{
+		static FTimeFraction Inf(0, 0);
+		return Inf;
+	}
+
 	FTimeFraction() : Numerator(0), Denominator(0), bIsValid(false)
 	{
 	}
@@ -618,12 +624,17 @@ public:
 		SetFromTimeValue(tv);
 	}
 
+	FTimeFraction(const FTimespan& tv)
+	{
+		SetFromTimespan(tv);
+	}
+
 
 	FTimeFraction& operator=(const FTimeFraction& rhs)
 	{
-		Numerator   = rhs.Numerator;
+		Numerator = rhs.Numerator;
 		Denominator = rhs.Denominator;
-		bIsValid	= rhs.bIsValid;
+		bIsValid = rhs.bIsValid;
 		return *this;
 	}
 
@@ -655,11 +666,21 @@ public:
 	//! Returns this time value in a custom timebase. Requires internal bigint conversion and is therefor SLOW!
 	ELECTRABASE_API int64 GetAsTimebase(uint32 CustomTimebase) const;
 
+	ELECTRABASE_API FTimespan GetAsTimespan() const;
+
 	FTimeFraction& SetFromND(int64 InNumerator, uint32 InDenominator)
 	{
-		Numerator   = InNumerator;
+		Numerator = InNumerator;
 		Denominator = InDenominator;
-		bIsValid	= true;
+		bIsValid = true;
+		return *this;
+	}
+
+	FTimeFraction& SetToPositiveInfinity()
+	{
+		Numerator = 0;
+		Denominator = 0;
+		bIsValid = true;
 		return *this;
 	}
 
@@ -677,6 +698,14 @@ public:
 			Denominator = 0;
 			bIsValid = false;
 		}
+		return *this;
+	}
+
+	FTimeFraction& SetFromTimespan(const FTimespan& tv)
+	{
+		Numerator = tv.GetTicks();
+		Denominator = (Numerator == ETimespan::MinTicks || Numerator == ETimespan::MaxTicks) ? 0U : (uint32)ETimespan::TicksPerSecond;
+		bIsValid = true;
 		return *this;
 	}
 
