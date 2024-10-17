@@ -206,7 +206,7 @@ public class AgentServiceTest : BuildTestSetup
 	
 	[TestMethod]
 	// 5 hour old sessions are deleted
-//	[DataRow(5, null, true)]
+	[DataRow(5, null, true)]
 	[DataRow(5, AgentStatus.Stopped, true)]
 	[DataRow(5, AgentStatus.Ok, false)]
 	[DataRow(5, null, false, false)] // Non-ephemeral agent should never be deleted
@@ -218,7 +218,7 @@ public class AgentServiceTest : BuildTestSetup
 	public async Task Ephemeral_IsDeletedInBackgroundTick_Async(double lastOnlineAgoHours, AgentStatus? status, bool isDeleted, bool isEphemeral = true)
 	{
 		TimeSpan lastOnlineAgo = TimeSpan.FromHours(lastOnlineAgoHours);
-		IAgent? agent = await CreateAgentAsync(new PoolId("pool1"), ephemeral: isEphemeral, adjustClockBy: -lastOnlineAgo, status: status ?? AgentStatus.Ok);
+		IAgent? agent = await CreateAgentAsync(new PoolId("pool1"), ephemeral: isEphemeral, adjustClockBy: -lastOnlineAgo, status: status);
 		agent = await AgentService.GetAgentAsync(agent.Id);
 		Assert.IsNotNull(AgentService.GetAgentAsync(agent!.Id));
 		await ServiceProvider.GetRequiredService<AgentCollection>().DeleteExpiredEphemeralAgentsAsync(CancellationToken.None);
