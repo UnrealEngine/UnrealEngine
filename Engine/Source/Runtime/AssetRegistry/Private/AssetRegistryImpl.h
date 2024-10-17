@@ -242,6 +242,9 @@ public:
 	/** Construct the AssetRegistryImpl, including initial scans if applicable. */
 	void Initialize(Impl::FInitializeContext& Context);
 
+	/** Event for when duplicated assets are found and needs to be resolved */
+	IAssetRegistry::FAssetCollisionEvent& OnAssetCollision_Private();
+
 	// Helpers for functions of the same name from UAssetRegistryImpl
 
 
@@ -427,6 +430,9 @@ public:
 
 #endif
 private:
+
+	/** The delegate to execute when an asset collision is detected */
+	IAssetRegistry::FAssetCollisionEvent AssetCollisionEvent;
 
 	/**
 	 * Enumerate all AssetData in memory and in the State that match the given path.

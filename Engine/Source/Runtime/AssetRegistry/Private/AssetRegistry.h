@@ -163,6 +163,8 @@ public:
 
 	virtual void PackageDeleted(UPackage* DeletedPackage) override;
 
+	virtual IAssetRegistry::FAssetCollisionEvent& OnAssetCollision_Private() override;
+
 	DECLARE_DERIVED_EVENT( UAssetRegistryImpl, IAssetRegistry::FAssetAddedEvent, FAssetAddedEvent);
 	virtual FAssetAddedEvent& OnAssetAdded() override;
 

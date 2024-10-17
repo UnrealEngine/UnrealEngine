@@ -1124,8 +1124,17 @@ void FAssetRegistryImpl::Initialize(Impl::FInitializeContext& Context)
 #endif
 }
 
-#if WITH_EDITOR
+}
 
+IAssetRegistry::FAssetCollisionEvent& UE::AssetRegistry::FAssetRegistryImpl::OnAssetCollision_Private()
+{
+	return AssetCollisionEvent;
+}
+
+namespace UE::AssetRegistry
+{
+
+#if WITH_EDITOR
 void FAssetRegistryImpl::RebuildAssetDependencyGathererMapIfNeeded()
 {
 	if (!bRegisteredDependencyGathererClassesDirty)
@@ -6289,11 +6298,15 @@ bool IsPathMounted(const FString& Path, const TSet<FString>& MountPointsNoTraili
 
 FAssetData* FAssetRegistryImpl::ResolveAssetIdCollision(FAssetData& A, FAssetData& B)
 {
+	FAssetData* ResolvedAsset = nullptr;
+	AssetCollisionEvent.Broadcast(A, B, ResolvedAsset);
+	check(!ResolvedAsset || ResolvedAsset == &A || ResolvedAsset == &B);
+
 	// We could use file age to try to guess which file is correct:
 	// FPackageName::InternalDoesPackageExistEx() to get the filename, and IFileManager::GetFileAgeSeconds
 	// But that would vary from machine to machine based on when the files were synced.
 	// So instead just pick one using an arbitrary deterministic process: alphabetical order
-	FAssetData* Keep = A.PackageName.LexicalLess(B.PackageName) ? &A : &B;
+	FAssetData* Keep = ResolvedAsset ? ResolvedAsset : (A.PackageName.LexicalLess(B.PackageName) ? &A : &B);
 	FAssetData* Discard = Keep == &A ? &B : &A;
 
 	FString PackageNameB = B.PackageName.ToString();
@@ -9367,6 +9380,11 @@ UAssetRegistryImpl::FPathAddedEvent& UAssetRegistryImpl::OnPathAdded()
 UAssetRegistryImpl::FPathRemovedEvent& UAssetRegistryImpl::OnPathRemoved()
 {
 	return PathRemovedEvent;
+}
+
+IAssetRegistry::FAssetCollisionEvent& UAssetRegistryImpl::OnAssetCollision_Private()
+{
+	return GuardedData.OnAssetCollision_Private();
 }
 
 UAssetRegistryImpl::FAssetAddedEvent& UAssetRegistryImpl::OnAssetAdded()
