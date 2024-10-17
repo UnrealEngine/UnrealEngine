@@ -630,6 +630,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = Navigation)
 	uint8 bFillCollisionUnderneathForNavmesh:1;
 
+	/** If set, the geometry gathered for navigation data generation will be converted into a filled vertical convex volume.
+	 * It means that all collision geometries of the asset are merged vertically resulting in a grid of vertical columns that encompass the asset.
+	 * This can be useful to represent the interior of the surface and prevent navmesh inside. */
+	UPROPERTY(EditAnywhere, Category = Navigation)
+	uint8 bRasterizeAsFilledConvexVolume:1;
+
 	// General flags.
 	
 	/** If this is True, this component must always be loaded on clients, even if Hidden and CollisionEnabled is NoCollision. */
@@ -3092,6 +3098,9 @@ public:
 
 	/** Whether the physics is static for this component. */
 	FORCEINLINE bool IsStaticPhysics() const { return Mobility != EComponentMobility::Movable && bStaticWhenNotMoveable; }
+
+protected:
+	void AddNavigationModifier(FNavigationRelevantData& OutData) const;
 };
 
 /** 

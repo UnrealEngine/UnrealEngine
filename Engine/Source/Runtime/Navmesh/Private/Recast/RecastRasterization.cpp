@@ -93,6 +93,32 @@ static void freeSpan(rcHeightfield& hf, rcSpan* ptr)
 	hf.freelist = ptr;
 }
 
+// @UE BEGIN
+// Merge overlapping spans
+static void mergeSpanData(rcSpanData& span, const rcSpanUInt smin, const rcSpanUInt smax, 
+					const unsigned char area, const int flagMergeThr)
+{
+	// For spans whose tops are really close to each other, prefer walkable areas.
+	// This is done in order to remove aliasing (similar to z-fighting) on surfaces close to each other.
+	if (rcAbs((int)span.smax - (int)smax) <= flagMergeThr)
+	{
+		span.area = rcMax(span.area, area);
+	}
+	else
+	{
+		// Use the new spans area if it will become the top.
+		if (smax > span.smax)
+			span.area = area;
+	}
+
+	// Merge height intervals.
+	if (smin < span.smin)
+		span.smin = smin;
+	if (smax > span.smax)
+		span.smax = smax;
+}
+// @UE END
+
 static void addSpan(rcHeightfield& hf, const int x, const int y,
 					const rcSpanUInt smin, const rcSpanUInt smax,
 					const unsigned char area, const int flagMergeThr)
@@ -132,26 +158,7 @@ static void addSpan(rcHeightfield& hf, const int x, const int y,
 		else
 		{
 			// @UE BEGIN
-			// Merge overlapping spans.
-
-			// For spans whose tops are really close to each other, prefer walkable areas.
-			// This is done in order to remove aliasing (similar to z-fighting) on surfaces close to each other.
-			if (rcAbs((int)s->data.smax - (int)cur->data.smax) <= flagMergeThr)
-			{
-				s->data.area = rcMax(s->data.area, cur->data.area);
-			}
-			else
-			{
-				// Use the new spans area if it will become the top.
-				if (cur->data.smax > s->data.smax)
-					s->data.area = cur->data.area;
-			}
-
-			// Merge height intervals.
-			if (cur->data.smin < s->data.smin)
-				s->data.smin = cur->data.smin;
-			if (cur->data.smax > s->data.smax)
-				s->data.smax = cur->data.smax;
+			mergeSpanData(s->data, cur->data.smin, cur->data.smax, cur->data.area, flagMergeThr);
 			// @UE END
 			
 			// Remove current span.
@@ -444,13 +451,15 @@ static void rasterizeTriTest(const rcReal* v0, const rcReal* v1, const rcReal* v
 }
 #endif //TEST_NEW_RASTERIZER
 
+template <typename AddSpanFunc>
 static void rasterizeTri(const rcReal* v0, const rcReal* v1, const rcReal* v2,
 						 const unsigned char area, rcHeightfield& hf,
 						 const rcReal* bmin, const rcReal* bmax,
 						 const rcReal cs, const rcReal ics, const rcReal ich, 
 						 const int flagMergeThr,
 						 const int rasterizationFlags, /*UE*/
-	                     const int* rasterizationMasks /*UE*/)
+	                     const int* rasterizationMasks, /*UE*/
+	                     AddSpanFunc& Func /*UE*/)
 {
 	rcEdgeHit* const hfEdgeHits = hf.EdgeHits; //this prevents a static analysis warning
 
@@ -502,7 +511,7 @@ static void rasterizeTri(const rcReal* v0, const rcReal* v1, const rcReal* v2,
 			triangle_ismin = 0; //UE
 		}
 
-		addSpan(hf, x0, y0, triangle_ismin, triangle_ismax, area, flagMergeThr);
+		Func.addSpan(hf, x0, y0, triangle_ismin, triangle_ismax, area, flagMergeThr);
 		return;
 	}
 
@@ -676,7 +685,7 @@ static void rasterizeTri(const rcReal* v0, const rcReal* v1, const rcReal* v2,
 				int xloop1 = intMin(hf.RowExt[y + 1].MaxCol, x1);
 				for (int x = xloop0; x <= xloop1; x++)
 				{
-					addSpan(hf, x, y, triangle_ismin_clamp, triangle_ismax_clamp, area, flagMergeThr);
+					Func.addSpan(hf, x, y, triangle_ismin_clamp, triangle_ismax_clamp, area, flagMergeThr);
 				}
 
 				// reset for next triangle
@@ -701,7 +710,7 @@ static void rasterizeTri(const rcReal* v0, const rcReal* v1, const rcReal* v2,
 					{
 						triangle_ismin_clamp = 0; //UE
 					}
-					addSpan(hf, x, y, triangle_ismin_clamp, triangle_ismax_clamp, area, flagMergeThr);
+					Func.addSpan(hf, x, y, triangle_ismin_clamp, triangle_ismax_clamp, area, flagMergeThr);
 				}
 
 				// reset for next triangle
@@ -914,7 +923,7 @@ static void rasterizeTri(const rcReal* v0, const rcReal* v1, const rcReal* v2,
 
 				}
 	#endif
-				addSpan(hf, x, y, smin, smax, area, flagMergeThr);
+				Func.addSpan(hf, x, y, smin, smax, area, flagMergeThr);
 			}
 
 			// reset for next triangle
@@ -1029,11 +1038,120 @@ static void rasterizeTri(const rcReal* v0, const rcReal* v1, const rcReal* v2,
 				ismin = 0; //UE
 			}
 
-			addSpan(hf, x, y, ismin, ismax, area, flagMergeThr);
+			Func.addSpan(hf, x, y, ismin, ismax, area, flagMergeThr);
 		}
 	}
 }
 #endif //EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
+
+struct AddSpanInHeightfield
+{
+	static void addSpan(rcHeightfield& hf, const int x, const int y,
+					const rcSpanUInt smin, const rcSpanUInt smax,
+					const unsigned char area, const int flagMergeThr)
+	{
+		::addSpan(hf, x, y, smin, smax, area, flagMergeThr);
+	}
+};
+
+struct AddSpanInTempColumns
+{
+	AddSpanInTempColumns(rcContext* ctx, rcHeightfield& hf, const float ics, const rcReal* vertsBMin, const rcReal* vertsBMax)
+	{
+#if EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
+		if (vertsBMin == nullptr || vertsBMax == nullptr)
+		{
+			if (ctx)
+			{
+				ctx->log(RC_LOG_WARNING, "rcRasterizeTriangles called for triangles to rasterize as filled convex but the verts bounds is not valid.");
+			}
+			return;
+		}
+
+		if (!hf.tempSpanColumns)
+		{
+			if (ctx)
+			{
+				ctx->log(RC_LOG_WARNING, "rcRasterizeTriangles called for triangles to rasterize as filled convex but tempSpanColumns was not allocated.");
+			}
+			return;
+		}
+
+		// init data
+		const rcReal xMin = rcClamp(vertsBMin[0], hf.bmin[0], hf.bmax[0]);
+		const rcReal xMax = rcClamp(vertsBMax[0], hf.bmin[0], hf.bmax[0]);
+		const rcReal zMin = rcClamp(vertsBMin[2], hf.bmin[2], hf.bmax[2]);
+		const rcReal zMax = rcClamp(vertsBMax[2], hf.bmin[2], hf.bmax[2]);
+		if (xMax == xMin || zMax == zMin)
+		{
+			// this can be valid if we receive a geometry that is outside of the height field. No need to log
+			return;
+		}
+
+		// compute the part of the heightfield that will be covered by verts
+		ibminx = ics * (xMin - hf.bmin[0]);
+		ibminz = ics * (zMin - hf.bmin[2]);
+		ibwidth = rcClamp(ics * (xMax - xMin), 0, hf.width);
+		ibheight = rcClamp(ics * (zMax - zMin), 0, hf.height);
+		memset(hf.tempSpanColumns, 0, sizeof(rcSpanData)*ibwidth*ibheight);	// we could keep an array of call idx to avoid doing that too often
+#endif // EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
+	}
+
+	void addSpan(rcHeightfield& hf, const int x, const int z,
+					const rcSpanUInt smin, const rcSpanUInt smax,
+					const unsigned char area, const int flagMergeThr)
+	{
+#if EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
+		// convert the heightfield coord to the tempSpanColumns coord
+		const int tempColumnx = x - ibminx;
+		const int tempColumnz = z - ibminz;
+		rcAssert(tempColumnx >= 0 && tempColumnx < ibwidth);
+		rcAssert(tempColumnz >= 0 && tempColumnz < ibheight);
+		const int tempColumnIdx = tempColumnx + (tempColumnz) * ibwidth;
+		rcSpanData& tempColumn = hf.tempSpanColumns[tempColumnIdx];
+		if (tempColumn.smin == 0 && tempColumn.smax == 0)
+		{
+			// first span added, store it as is
+			tempColumn.smin = smin;
+			tempColumn.smax = smax;
+			tempColumn.area = area;
+		}
+		else
+		{
+			// need to merge with a previously added span
+			mergeSpanData(tempColumn, smin, smax, area, flagMergeThr);
+		}
+#endif // EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
+	}
+
+	void TransferColumnsToHeightfield(rcHeightfield& hf, const float flagMergeThr)
+	{
+#if EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
+		// push all the created spans into the heightfield
+		for (int iz = 0; iz < ibheight; iz++)
+		{
+			for (int ix = 0; ix < ibwidth; ix++)
+			{
+				const int tempSpanColumnsIdx = ix + (iz * ibwidth);
+				const rcSpanData& tempSpanColumn = hf.tempSpanColumns[tempSpanColumnsIdx];
+				if (tempSpanColumn.smin == 0 && tempSpanColumn.smax == 0)
+				{
+					continue;
+				}
+
+				::addSpan(hf, ibminx + ix, ibminz + iz, tempSpanColumn.smin, tempSpanColumn.smax, tempSpanColumn.area, flagMergeThr);
+			}
+		}
+#endif // EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
+	}
+
+	bool IsValid() const { return ibwidth > 0 && ibheight > 0; }
+
+	int ibminx = 0;
+	int ibminz = 0;
+	int ibwidth = 0;
+	int ibheight = 0;
+};
 
 /// @par
 ///
@@ -1048,9 +1166,11 @@ void rcRasterizeTriangle(rcContext* ctx, const rcReal* v0, const rcReal* v1, con
 
 	ctx->startTimer(RC_TIMER_RASTERIZE_TRIANGLES);
 
+	AddSpanInHeightfield Func;
+
 	const rcReal ics = 1.0f/solid.cs;
 	const rcReal ich = 1.0f/solid.ch;
-	rasterizeTri(v0, v1, v2, area, solid, solid.bmin, solid.bmax, solid.cs, ics, ich, flagMergeThr, rasterizationFlags, rasterizationMasks); //UE
+	rasterizeTri(v0, v1, v2, area, solid, solid.bmin, solid.bmax, solid.cs, ics, ich, flagMergeThr, rasterizationFlags, rasterizationMasks, Func); //UE
 
 	ctx->stopTimer(RC_TIMER_RASTERIZE_TRIANGLES);
 }
@@ -1062,23 +1182,46 @@ void rcRasterizeTriangle(rcContext* ctx, const rcReal* v0, const rcReal* v1, con
 /// @see rcHeightfield
 void rcRasterizeTriangles(rcContext* ctx, const rcReal* verts, const int /*nv*/,
 						  const int* tris, const unsigned char* areas, const int nt,
-						  rcHeightfield& solid, const int flagMergeThr, const int rasterizationFlags, const int* rasterizationMasks) //UE
+						  rcHeightfield& solid, const int flagMergeThr, const int rasterizationFlags, const int* rasterizationMasks, //UE
+						  const rcReal* vertsbmin, const rcReal* vertsbmax) //UE
 {
 	if (ctx)
 		ctx->startTimer(RC_TIMER_RASTERIZE_TRIANGLES);
 	
 	const rcReal ics = 1.0f/solid.cs;
 	const rcReal ich = 1.0f/solid.ch;
-	// Rasterize triangles.
-	for (int i = 0; i < nt; ++i)
+
+	const bool bAsFilledVerticalConvexVolume = rasterizationFlags & RC_RASTERIZE_AS_FILLED_CONVEX;
+	if (!bAsFilledVerticalConvexVolume)
 	{
-		const rcReal* v0 = &verts[tris[i*3+0]*3];
-		const rcReal* v1 = &verts[tris[i*3+1]*3];
-		const rcReal* v2 = &verts[tris[i*3+2]*3];
-		// Rasterize.
-		rasterizeTri(v0, v1, v2, areas[i], solid, solid.bmin, solid.bmax, solid.cs, ics, ich, flagMergeThr, rasterizationFlags, rasterizationMasks); //UE
+		AddSpanInHeightfield Func;
+		// Rasterize triangles.
+		for (int i = 0; i < nt; ++i)
+		{
+			const rcReal* v0 = &verts[tris[i*3+0]*3];
+			const rcReal* v1 = &verts[tris[i*3+1]*3];
+			const rcReal* v2 = &verts[tris[i*3+2]*3];
+			// Rasterize.
+			rasterizeTri(v0, v1, v2, areas[i], solid, solid.bmin, solid.bmax, solid.cs, ics, ich, flagMergeThr, rasterizationFlags, rasterizationMasks, Func); //UE
+		}
 	}
-	
+	else
+	{
+		AddSpanInTempColumns Func(ctx, solid, ics, vertsbmin, vertsbmax);
+		if (Func.IsValid())
+		{
+			for (int i = 0; i < nt; ++i)
+			{
+				const rcReal* v0 = &verts[tris[i*3+0]*3];
+				const rcReal* v1 = &verts[tris[i*3+1]*3];
+				const rcReal* v2 = &verts[tris[i*3+2]*3];
+				rasterizeTri(v0, v1, v2, areas[i], solid, solid.bmin, solid.bmax, solid.cs, ics, ich, flagMergeThr, rasterizationFlags, rasterizationMasks, Func); //UE
+			}
+
+			Func.TransferColumnsToHeightfield(solid, flagMergeThr);
+		}
+	}
+
 	if (ctx)
 		ctx->stopTimer(RC_TIMER_RASTERIZE_TRIANGLES);
 }
@@ -1090,21 +1233,44 @@ void rcRasterizeTriangles(rcContext* ctx, const rcReal* verts, const int /*nv*/,
 /// @see rcHeightfield
 void rcRasterizeTriangles(rcContext* ctx, const rcReal* verts, const int /*nv*/,
 						  const unsigned short* tris, const unsigned char* areas, const int nt,
-						  rcHeightfield& solid, const int flagMergeThr, const int rasterizationFlags, const int* rasterizationMasks) //UE
+						  rcHeightfield& solid, const int flagMergeThr, const int rasterizationFlags, const int* rasterizationMasks, //UE
+						  const rcReal* vertsbmin, const rcReal* vertsbmax) //UE
 {
 	if (ctx)
 		ctx->startTimer(RC_TIMER_RASTERIZE_TRIANGLES);
 	
 	const rcReal ics = 1.0f/solid.cs;
 	const rcReal ich = 1.0f/solid.ch;
-	// Rasterize triangles.
-	for (int i = 0; i < nt; ++i)
+
+	const bool bAsFilledVerticalConvexVolume = rasterizationFlags & RC_RASTERIZE_AS_FILLED_CONVEX;
+	if (!bAsFilledVerticalConvexVolume)
 	{
-		const rcReal* v0 = &verts[tris[i*3+0]*3];
-		const rcReal* v1 = &verts[tris[i*3+1]*3];
-		const rcReal* v2 = &verts[tris[i*3+2]*3];
-		// Rasterize.
-		rasterizeTri(v0, v1, v2, areas[i], solid, solid.bmin, solid.bmax, solid.cs, ics, ich, flagMergeThr, rasterizationFlags, rasterizationMasks); //UE
+		AddSpanInHeightfield Func;
+		// Rasterize triangles.
+		for (int i = 0; i < nt; ++i)
+		{
+			const rcReal* v0 = &verts[tris[i*3+0]*3];
+			const rcReal* v1 = &verts[tris[i*3+1]*3];
+			const rcReal* v2 = &verts[tris[i*3+2]*3];
+			// Rasterize.
+			rasterizeTri(v0, v1, v2, areas[i], solid, solid.bmin, solid.bmax, solid.cs, ics, ich, flagMergeThr, rasterizationFlags, rasterizationMasks, Func); //UE
+		}
+	}
+	else
+	{
+		AddSpanInTempColumns Func(ctx, solid, ics, vertsbmin, vertsbmax);
+		if (Func.IsValid())
+		{
+			for (int i = 0; i < nt; ++i)
+			{
+				const rcReal* v0 = &verts[tris[i*3+0]*3];
+				const rcReal* v1 = &verts[tris[i*3+1]*3];
+				const rcReal* v2 = &verts[tris[i*3+2]*3];
+				rasterizeTri(v0, v1, v2, areas[i], solid, solid.bmin, solid.bmax, solid.cs, ics, ich, flagMergeThr, rasterizationFlags, rasterizationMasks, Func); //UE
+			}
+
+			Func.TransferColumnsToHeightfield(solid, flagMergeThr);
+		}
 	}
 	
 	if (ctx)
@@ -1117,21 +1283,44 @@ void rcRasterizeTriangles(rcContext* ctx, const rcReal* verts, const int /*nv*/,
 ///
 /// @see rcHeightfield
 void rcRasterizeTriangles(rcContext* ctx, const rcReal* verts, const unsigned char* areas, const int nt,
-						  rcHeightfield& solid, const int flagMergeThr, const int rasterizationFlags, const int* rasterizationMasks) //UE
+						  rcHeightfield& solid, const int flagMergeThr, const int rasterizationFlags, const int* rasterizationMasks, //UE
+						  const rcReal* vertsbmin, const rcReal* vertsbmax) //UE
 {
 	if (ctx)
 		ctx->startTimer(RC_TIMER_RASTERIZE_TRIANGLES);
 	
 	const rcReal ics = 1.0f/solid.cs;
 	const rcReal ich = 1.0f/solid.ch;
-	// Rasterize triangles.
-	for (int i = 0; i < nt; ++i)
+
+	const bool bAsFilledVerticalConvexVolume = rasterizationFlags & RC_RASTERIZE_AS_FILLED_CONVEX;
+	if (!bAsFilledVerticalConvexVolume)
 	{
-		const rcReal* v0 = &verts[(i*3+0)*3];
-		const rcReal* v1 = &verts[(i*3+1)*3];
-		const rcReal* v2 = &verts[(i*3+2)*3];
-		// Rasterize.
-		rasterizeTri(v0, v1, v2, areas[i], solid, solid.bmin, solid.bmax, solid.cs, ics, ich, flagMergeThr, rasterizationFlags, rasterizationMasks); //UE
+		AddSpanInHeightfield Func;
+		// Rasterize triangles.
+		for (int i = 0; i < nt; ++i)
+		{
+			const rcReal* v0 = &verts[(i*3+0)*3];
+			const rcReal* v1 = &verts[(i*3+1)*3];
+			const rcReal* v2 = &verts[(i*3+2)*3];
+			// Rasterize.
+			rasterizeTri(v0, v1, v2, areas[i], solid, solid.bmin, solid.bmax, solid.cs, ics, ich, flagMergeThr, rasterizationFlags, rasterizationMasks, Func); //UE
+		}
+	}
+	else
+	{
+		AddSpanInTempColumns Func(ctx, solid, ics, vertsbmin, vertsbmax);
+		if (Func.IsValid())
+		{
+			for (int i = 0; i < nt; ++i)
+			{
+				const rcReal* v0 = &verts[(i*3+0)*3];
+				const rcReal* v1 = &verts[(i*3+1)*3];
+				const rcReal* v2 = &verts[(i*3+2)*3];
+				rasterizeTri(v0, v1, v2, areas[i], solid, solid.bmin, solid.bmax, solid.cs, ics, ich, flagMergeThr, rasterizationFlags, rasterizationMasks, Func); //UE
+			}
+
+			Func.TransferColumnsToHeightfield(solid, flagMergeThr);
+		}
 	}
 	
 	if (ctx)

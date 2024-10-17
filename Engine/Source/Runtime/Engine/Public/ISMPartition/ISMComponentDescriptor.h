@@ -205,6 +205,9 @@ public:
 	uint8 bFillCollisionUnderneathForNavmesh : 1;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	uint8 bRasterizeAsFilledConvexVolume : 1;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
 	int32 WorldPositionOffsetDisableDistance;
 
 	UPROPERTY(EditAnywhere, Category = "Component Settings")

@@ -99,7 +99,8 @@ void rcFreeHeightField(rcHeightfield* hf)
 	rcFree(hf->EdgeHits);
 	rcFree(hf->RowExt);
 	rcFree(hf->tempspans);
-#endif
+	rcFree(hf->tempSpanColumns);
+#endif // EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
 	rcFree(hf);
 }
 
@@ -241,7 +242,7 @@ void rcCalcGridSize(const rcReal* bmin, const rcReal* bmax, rcReal cs, int* w, i
 /// @see rcAllocHeightfield, rcHeightfield 
 bool rcCreateHeightfield(rcContext* /*ctx*/, rcHeightfield& hf, int width, int height,
 						 const rcReal* bmin, const rcReal* bmax,
-						 rcReal cs, rcReal ch)
+						 rcReal cs, rcReal ch, bool bAllocateTempSpanColumns)
 {
 	// TODO: VC complains about unref formal variable, figure out a way to handle this better.
 //	rcAssert(ctx);
@@ -285,7 +286,14 @@ bool rcCreateHeightfield(rcContext* /*ctx*/, rcHeightfield& hf, int width, int h
 		}
 	}
 
-#endif
+	if (bAllocateTempSpanColumns)
+	{
+		hf.tempSpanColumns = (rcSpanData*)rcAlloc(sizeof(rcSpanData)*hf.width*hf.height, RC_ALLOC_PERM); 
+		if (!hf.tempSpanColumns)
+			return false;
+		memset(hf.tempSpanColumns, 0, sizeof(rcSpanData)*hf.width*hf.height);
+	}
+#endif // EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
 
 	return true;
 }

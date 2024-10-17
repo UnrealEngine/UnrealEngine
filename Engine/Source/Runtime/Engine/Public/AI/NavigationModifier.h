@@ -280,6 +280,7 @@ struct FCompositeNavModifier : public FNavigationModifier
 		, bIsPerInstanceModifier(false)
 		, bFillCollisionUnderneathForNavmesh(false)
 		, bMaskFillCollisionUnderneathForNavmesh(false)
+		, bRasterizeAsFilledConvexVolume(false)
 		, NavMeshResolution(ENavigationDataResolution::Invalid)
 	{}
 
@@ -292,6 +293,7 @@ struct FCompositeNavModifier : public FNavigationModifier
 		return (Areas.Num() == 0) && (SimpleLinks.Num() == 0) && (CustomLinks.Num() == 0) && 
 			!bFillCollisionUnderneathForNavmesh && 
 			!bMaskFillCollisionUnderneathForNavmesh &&
+			!bRasterizeAsFilledConvexVolume &&
 			NavMeshResolution == ENavigationDataResolution::Invalid;
 	}
 
@@ -331,6 +333,7 @@ struct FCompositeNavModifier : public FNavigationModifier
 		bHasLowAreaModifiers |= Modifiers.HasLowAreaModifiers();
 		bFillCollisionUnderneathForNavmesh |= Modifiers.GetFillCollisionUnderneathForNavmesh();
 		bMaskFillCollisionUnderneathForNavmesh |= Modifiers.GetMaskFillCollisionUnderneathForNavmesh();
+		bRasterizeAsFilledConvexVolume |= Modifiers.GetRasterizeAsFilledConvexVolume();
 		if (Modifiers.GetNavMeshResolution() != ENavigationDataResolution::Invalid)
 		{
 			NavMeshResolution = FMath::Max(NavMeshResolution, Modifiers.GetNavMeshResolution());	// Pick the highest resolution
@@ -354,6 +357,8 @@ struct FCompositeNavModifier : public FNavigationModifier
 	FORCEINLINE void SetFillCollisionUnderneathForNavmesh(bool bValue) { bFillCollisionUnderneathForNavmesh = bValue; }
 	FORCEINLINE bool GetMaskFillCollisionUnderneathForNavmesh() const { return bMaskFillCollisionUnderneathForNavmesh; }
 	FORCEINLINE void SetMaskFillCollisionUnderneathForNavmesh(bool bValue) { bMaskFillCollisionUnderneathForNavmesh = bValue; }
+	FORCEINLINE bool GetRasterizeAsFilledConvexVolume() const { return bRasterizeAsFilledConvexVolume; }
+	FORCEINLINE void SetRasterizeAsFilledConvexVolume(bool bValue) { bRasterizeAsFilledConvexVolume = bValue; }
 	FORCEINLINE ENavigationDataResolution GetNavMeshResolution() const { return bEnableNavMeshResolutions ? NavMeshResolution : ENavigationDataResolution::Invalid; }
 	FORCEINLINE void SetNavMeshResolution(ENavigationDataResolution Resolution) { NavMeshResolution = Resolution; }
 	FORCEINLINE void ReserveForAdditionalAreas(int32 AdditionalElementsCount) { Areas.Reserve(Areas.Num() + AdditionalElementsCount); }
@@ -390,5 +395,6 @@ private:
     uint32 bIsPerInstanceModifier : 1;
 	uint32 bFillCollisionUnderneathForNavmesh : 1;
 	uint32 bMaskFillCollisionUnderneathForNavmesh : 1;
+	uint32 bRasterizeAsFilledConvexVolume : 1;
 	ENavigationDataResolution NavMeshResolution;
 };

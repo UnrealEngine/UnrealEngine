@@ -400,7 +400,7 @@ struct rcTempSpan
 {
 	int sminmax[2];			///< The lower and upper limit of the span. [Limit: < #smax]
 };
-#endif
+#endif // EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
 
 /// A dynamic heightfield representing obstructed space.
 /// @ingroup recast
@@ -420,7 +420,9 @@ struct rcHeightfield
 	rcEdgeHit* EdgeHits; ///< h + 1 bit flags that indicate what edges cross the z cell boundaries
 	rcRowExt* RowExt;		///< h structs that give the current x range for this z row
 	rcTempSpan* tempspans;		///< Heightfield of temp spans (width*height).
-#endif
+	rcSpanData* tempSpanColumns;	///< Heightfield of 1 span per cell for vertical column rasterization //UE
+#endif // EPIC_ADDITION_USE_NEW_RECAST_RASTERIZER
+
 };
 
 /// Provides information on the content of a cell column in a compact heightfield. 
@@ -701,6 +703,7 @@ enum rcFilterLowAreaFlags
 enum rcRasterizationFlags
 {
 	RC_PROJECT_TO_BOTTOM = 1 << 0,		///< Will create spans from the triangle surface to the bottom of the heightfield
+	RC_RASTERIZE_AS_FILLED_CONVEX = 1 << 1,		///< Will rasterize all the triangles of a list into a single span for each (x,z) and then add all those spans in the heightfield //UE
 };
 
 // UE
@@ -949,9 +952,11 @@ NAVMESH_API void rcCalcGridSize(const rcReal* bmin, const rcReal* bmax, rcReal c
 ///  @param[in]		bmax	The maximum bounds of the field's AABB. [(x, y, z)] [Units: wu]
 ///  @param[in]		cs		The xz-plane cell size to use for the field. [Limit: > 0] [Units: wu]
 ///  @param[in]		ch		The y-axis cell size to use for field. [Limit: > 0] [Units: wu]
+///  @param[in]		bAllocateTempSpanColumns	Indicate if we need to allocate the heightfield's tempSpanColumns.
 NAVMESH_API bool rcCreateHeightfield(rcContext* ctx, rcHeightfield& hf, int width, int height,
 						 const rcReal* bmin, const rcReal* bmax,
-						 rcReal cs, rcReal ch);
+						 rcReal cs, rcReal ch,
+						 bool bAllocateTempSpanColumns = false); //UE
 
 /// Resets all spans of heightfield.
 ///  @ingroup recast
@@ -1054,10 +1059,13 @@ NAVMESH_API void rcRasterizeTriangle(rcContext* ctx, const rcReal* v0, const rcR
 ///  								[Limit: >= 0] [Units: vx]
 ///  @param[in]     rtzFlags		Flags to change the rasterization behavior			//UE
 ///  @param[in]     rtzMasks		Mask for the rasterization flags [Size: hf.w*hf.h]	//UE
+///  @param[in]     vertsbmin		Min location of the bounding box of verts [(x, y, z)] //UE
+///  @param[in]     vertsbmax		Max location of the bounding box of verts [(x, y, z)] //UE
 NAVMESH_API void rcRasterizeTriangles(rcContext* ctx, const rcReal* verts, const int nv,
 						  const int* tris, const unsigned char* areas, const int nt,
 						  rcHeightfield& solid, const int flagMergeThr = 1, 
-						  const int rasterizationFlags = 0, const int* rasterizationMasks = nullptr); //UE
+						  const int rasterizationFlags = 0, const int* rasterizationMasks = nullptr, //UE
+						  const rcReal* vertsbmin = nullptr, const rcReal* vertsbmax = nullptr); //UE
 
 /// Rasterizes an indexed triangle mesh into the specified heightfield.
 ///  @ingroup recast
@@ -1072,10 +1080,13 @@ NAVMESH_API void rcRasterizeTriangles(rcContext* ctx, const rcReal* verts, const
 ///  								[Limit: >= 0] [Units: vx]
 ///  @param[in]     rtzFlags		Flags to change the rasterization behavior			//UE
 ///  @param[in]     rtzMasks		Mask for the rasterization flags [Size: hf.w*hf.h]	//UE
+///  @param[in]     vertsbmin		Min location of the bounding box of verts [(x, y, z)] //UE
+///  @param[in]     vertsbmax		Max location of the bounding box of verts [(x, y, z)] //UE
 NAVMESH_API void rcRasterizeTriangles(rcContext* ctx, const rcReal* verts, const int nv,
 						  const unsigned short* tris, const unsigned char* areas, const int nt,
 						  rcHeightfield& solid, const int flagMergeThr = 1, 
-						  const int rasterizationFlags = 0, const int* rasterizationMasks = nullptr); //UE
+						  const int rasterizationFlags = 0, const int* rasterizationMasks = nullptr, //UE
+						  const rcReal* vertsbmin = nullptr, const rcReal* vertsbmax = nullptr); //UE
 
 /// Rasterizes triangles into the specified heightfield.
 ///  @ingroup recast
@@ -1088,9 +1099,12 @@ NAVMESH_API void rcRasterizeTriangles(rcContext* ctx, const rcReal* verts, const
 ///  								[Limit: >= 0] [Units: vx]
 ///  @param[in]     rtzFlags		Flags to change the rasterization behavior			//UE
 ///  @param[in]     rtzMasks		Mask for the rasterization flags [Size: hf.w*hf.h]	//UE
+///  @param[in]     vertsbmin		Min location of the bounding box of verts [(x, y, z)] //UE
+///  @param[in]     vertsbmax		Max location of the bounding box of verts [(x, y, z)] //UE
 NAVMESH_API void rcRasterizeTriangles(rcContext* ctx, const rcReal* verts, const unsigned char* areas, const int nt,
 						  rcHeightfield& solid, const int flagMergeThr = 1,
-						  const int rasterizationFlags = 0, const int* rasterizationMasks = nullptr); //UE
+						  const int rasterizationFlags = 0, const int* rasterizationMasks = nullptr, //UE
+						  const rcReal* vertsbmin = nullptr, const rcReal* vertsbmax = nullptr); //UE
 
 /// Marks non-walkable spans as walkable if their maximum is within @p walkableClimp of a walkable neighbor. 
 ///  @ingroup recast

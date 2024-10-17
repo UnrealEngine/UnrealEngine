@@ -325,6 +325,7 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 	bConsiderForActorPlacementWhenHidden = false;
 #endif // WITH_EDITORONLY_DATA
 	bFillCollisionUnderneathForNavmesh = false;
+	bRasterizeAsFilledConvexVolume = false;
 	AlwaysLoadOnClient = true;
 	AlwaysLoadOnServer = true;
 	SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
@@ -3140,10 +3141,16 @@ bool UPrimitiveComponent::ShouldDispatchWakeEvents(FName BoneName) const
 
 void UPrimitiveComponent::GetNavigationData(FNavigationRelevantData& OutData) const
 {
-	if (bFillCollisionUnderneathForNavmesh)
+	AddNavigationModifier(OutData);
+}
+
+void UPrimitiveComponent::AddNavigationModifier(FNavigationRelevantData& OutData) const
+{
+	if (bFillCollisionUnderneathForNavmesh || bRasterizeAsFilledConvexVolume)
 	{
 		FCompositeNavModifier CompositeNavModifier;
 		CompositeNavModifier.SetFillCollisionUnderneathForNavmesh(bFillCollisionUnderneathForNavmesh);
+		CompositeNavModifier.SetRasterizeAsFilledConvexVolume(bRasterizeAsFilledConvexVolume);
 		OutData.Modifiers.Add(CompositeNavModifier);
 	}
 }

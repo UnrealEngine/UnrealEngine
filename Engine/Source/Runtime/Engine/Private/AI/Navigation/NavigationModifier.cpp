@@ -777,6 +777,7 @@ void FCompositeNavModifier::Reset()
 	bIsPerInstanceModifier = false;
 	bFillCollisionUnderneathForNavmesh = false;
 	bMaskFillCollisionUnderneathForNavmesh = false;
+	bRasterizeAsFilledConvexVolume = false;
 	NavMeshResolution = ENavigationDataResolution::Invalid;
 }
 
@@ -789,6 +790,7 @@ void FCompositeNavModifier::Empty()
 	bAdjustHeight = false;
 	bFillCollisionUnderneathForNavmesh = false;
 	bMaskFillCollisionUnderneathForNavmesh = false;
+	bRasterizeAsFilledConvexVolume = false;
 	NavMeshResolution = ENavigationDataResolution::Invalid;
 }
 
