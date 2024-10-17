@@ -68,6 +68,7 @@ struct FMovieSceneBinding;
 struct FMovieSceneChannelHandle;
 struct FMovieSceneMarkedFrame;
 struct FQualifiedFrameTime;
+struct FSequencerHostCapabilities;
 struct FSidebarDrawerConfig;
 template <typename NumericType> struct INumericTypeInterface;
 
@@ -432,6 +433,9 @@ public:
 	/** Returns the Toolkit hosting the sequencer instance, if any */	
 	virtual TSharedPtr<IToolkitHost> GetToolkitHost() const = 0;
 
+	/** @return The capabilities of this sequencer host */
+	virtual const FSequencerHostCapabilities& GetHostCapabilities() const = 0;
+
 	/**
 	 * Gets the current time of the time slider relative to the currently focused movie scene
 	 */
@@ -648,6 +652,9 @@ protected:
 
 public:
 	virtual void NotifyMovieSceneDataChanged( EMovieSceneDataChangeType DataChangeType ) = 0;
+
+	/** Get the playback range. */
+	virtual TRange<FFrameNumber> GetPlaybackRange() const = 0;
 
 	virtual void UpdatePlaybackRange() = 0;
 

@@ -206,7 +206,7 @@ public:
 	 * @return Playback range.
 	 * @see SetPlaybackRange, SetPlaybackRangeEnd, SetPlaybackRangeStart
 	 */
-	TRange<FFrameNumber> GetPlaybackRange() const;
+	virtual TRange<FFrameNumber> GetPlaybackRange() const override;
 
 	/**
 	 * Set the playback range.
@@ -525,7 +525,8 @@ public:
 	/** @return The toolkit that this sequencer is hosted in (if any) */
 	virtual TSharedPtr<IToolkitHost> GetToolkitHost() const override { return ToolkitHost.Pin(); }
 
-	const FSequencerHostCapabilities& GetHostCapabilities() const { return HostCapabilities; }
+	/** @return The capabilities of this sequencer host */
+	virtual const FSequencerHostCapabilities& GetHostCapabilities() const override { return HostCapabilities; }
 
 	/** @return Whether or not this sequencer is used in the level editor */
 	virtual bool IsLevelEditorSequencer() const override { return bIsEditingWithinLevelEditor; }
