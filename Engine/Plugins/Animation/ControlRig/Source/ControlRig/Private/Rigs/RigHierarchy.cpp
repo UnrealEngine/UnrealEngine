@@ -277,7 +277,7 @@ void URigHierarchy::Save(FArchive& Ar)
 	{
 		// It is possible for compression to actually increase the size of the data, so we over allocate here to handle that.
 		int32 UncompressedSize = UncompressedBytes.Num();
-		int32 CompressedSize = FCompression::CompressMemoryBound(NAME_Oodle, UncompressedBytes);
+		int32 CompressedSize = FCompression::CompressMemoryBound(NAME_Oodle, UncompressedSize);
 
 		TArray<uint8> CompressedBytes;
 		CompressedBytes.SetNumUninitialized(CompressedSize);
