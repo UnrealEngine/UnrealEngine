@@ -3809,8 +3809,12 @@ FString ULevel::GetActorPackageName(const FString& InBaseDir, EActorPackagingSch
 	TStringBuilderWithBuffer<TCHAR, NAME_SIZE> ActorPackageName;
 
 	uint32 FilenameOffset = 0;
-	ActorPackageName.Append(InBaseDir);
-	ActorPackageName.Append(TEXT("/"));
+
+	if (InBaseDir.Len())
+	{
+		ActorPackageName.Append(InBaseDir);
+		ActorPackageName.Append(TEXT("/"));
+	}
 
 	switch (ActorPackagingScheme)
 	{

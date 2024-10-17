@@ -269,6 +269,11 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 				}
 			}
 		}
+
+		if (UActorDescContainerSubsystem* ActorDescContainerSubsystem = UActorDescContainerSubsystem::Get())
+		{
+			InvalidActors.Append(ActorDescContainerSubsystem->InvalidMapAssets.FindRef(ContainerPackageName).Array());
+		}
 	}
 
 	{

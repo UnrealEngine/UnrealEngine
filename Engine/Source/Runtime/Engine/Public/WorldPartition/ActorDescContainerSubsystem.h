@@ -12,6 +12,8 @@ class UActorDescContainerSubsystem : public UEngineSubsystem
 {
 	GENERATED_BODY()
 
+	friend class UActorDescContainer;
+
 public:
 	UActorDescContainerSubsystem()
 #if WITH_EDITOR
@@ -32,6 +34,11 @@ public:
 #if WITH_EDITOR
 	ENGINE_API static UActorDescContainerSubsystem* Get();
 	ENGINE_API static UActorDescContainerSubsystem& GetChecked();
+
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+
+	void OnAssetCollision(FAssetData& A, FAssetData& B, FAssetData*& Keep);
 
 	DECLARE_EVENT_OneParam(UActorDescContainerSubsystem, FContainerUpdatedEvent, FName);
 	DECLARE_EVENT_TwoParams(UActorDescContainerSubsystem, FContainerReplacedEvent, UActorDescContainer*, UActorDescContainer*);
@@ -159,5 +166,7 @@ private:
 	};
 
 	FContainerManager ContainerManager;
+
+	TMap<FName, TSet<FAssetData>> InvalidMapAssets;
 #endif
 };

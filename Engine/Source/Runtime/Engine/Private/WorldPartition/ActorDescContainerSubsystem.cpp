@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldPartition/ActorDescContainerSubsystem.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Engine.h"
+#include "Engine/Level.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ActorDescContainerSubsystem)
 
@@ -21,6 +23,64 @@ UActorDescContainerSubsystem& UActorDescContainerSubsystem::GetChecked()
 	UActorDescContainerSubsystem* ContainerSubsystem = Get();
 	check(ContainerSubsystem);
 	return *Get();
+}
+
+void UActorDescContainerSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+
+	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(FName("AssetRegistry")))
+	{
+		IAssetRegistry* AssetRegistry = AssetRegistryModule->TryGet();
+		if (AssetRegistry)
+		{
+			AssetRegistry->OnAssetCollision_Private().AddUObject(this, &UActorDescContainerSubsystem::OnAssetCollision);
+		}		
+	}
+}
+
+void UActorDescContainerSubsystem::Deinitialize()
+{
+	Super::Deinitialize();
+
+	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(FName("AssetRegistry")))
+	{
+		IAssetRegistry* AssetRegistry = AssetRegistryModule->TryGet();
+		if (AssetRegistry)
+		{
+			AssetRegistry->OnAssetCollision_Private().RemoveAll(this);
+		}
+	}
+}
+
+void UActorDescContainerSubsystem::OnAssetCollision(FAssetData& A, FAssetData& B, FAssetData*& Keep)
+{
+	if (A.PackagePath.ToString().Contains(ULevel::GetExternalActorsFolderName()))
+	{
+		auto IsMatching = [](const FAssetData& Asset, EActorPackagingScheme PackagingScheme)
+		{
+			const FString AssetPath = ULevel::GetActorPackageName(TEXT(""), PackagingScheme, Asset.GetSoftObjectPath().ToString());
+			return Asset.PackageName.ToString().EndsWith(AssetPath);
+		};
+
+		if (IsMatching(A, EActorPackagingScheme::Reduced) || IsMatching(A, EActorPackagingScheme::Original))
+		{
+			Keep = &A;
+			FSoftObjectPath ObjectPathB(B.GetOptionalOuterPathName().ToString());
+			InvalidMapAssets.FindOrAdd(ObjectPathB.GetAssetPath().GetPackageName()).Add(B);
+			return;
+		}
+
+		if (IsMatching(B, EActorPackagingScheme::Reduced) || IsMatching(A, EActorPackagingScheme::Original))
+		{
+			Keep = &B;
+			FSoftObjectPath ObjectPathA(A.GetOptionalOuterPathName().ToString());
+			InvalidMapAssets.FindOrAdd(ObjectPathA.GetAssetPath().GetPackageName()).Add(A);
+			return;
+		}
+	}
+
+	Keep = nullptr;
 }
 
 void UActorDescContainerSubsystem::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
