@@ -1980,7 +1980,12 @@ bool UCustomizableInstancePrivate::DoComponentsNeedUpdate(UCustomizableObjectIns
 	{
 		const FInstanceUpdateData::FComponent& Component = OperationData->InstanceUpdateData.Components[InstanceComponentIndex];
 		const FCustomizableObjectComponentIndex ObjectComponentIndex = Component.Id;
-		const FName ComponentName = OperationData->Instance->GetCustomizableObject()->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
+		if (!ObjectComponentIndex.IsValid())
+		{
+			continue;
+		}
+
+		const FName ComponentName = CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
 
 		if (OperationData->bUseMeshCache)
 		{
@@ -2243,7 +2248,11 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			continue;
 		}
 		const FCustomizableObjectComponentIndex ObjectComponentIndex = Component->Id;
-		const FName ComponentName = OperationData->Instance->GetCustomizableObject()->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
+		if (!CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.IsValidIndex(ObjectComponentIndex.GetValue()))
+		{
+			continue;
+		}
+		const FName ComponentName = CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
 
 		FCustomizableInstanceComponentData* ComponentData = GetComponentData(ComponentName);
 		if (!ComponentData)
@@ -2253,7 +2262,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 			InvalidateGeneratedData();
 			return false;
 		}
-		
+
 		// If the component doesn't need an update copy the previously generated mesh.
 		if (!OperationData->MeshChangedPerInstanceComponent[InstanceComponentIndex.GetValue()])
 		{
@@ -5300,13 +5309,16 @@ UE::Tasks::FTask UCustomizableInstancePrivate::LoadAdditionalAssetsAndData(
 	for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < OperationData->NumInstanceComponents; ++InstanceComponentIndex)
 	{
 		FCustomizableObjectComponentIndex ObjectComponentIndex = OperationData->GetObjectComponentIndex(FCustomizableObjectInstanceComponentIndex(InstanceComponentIndex));
+		if (!ObjectComponentIndex.IsValid())
+		{
+			continue;
+		}
 
 		const FInstanceUpdateData::FSkeletonData& SkeletonData = OperationData->InstanceUpdateData.SkeletonsPerInstanceComponent[InstanceComponentIndex];
 		
 		FCustomizableInstanceComponentData* ComponentData = GetComponentData(ObjectComponentIndex);
 		if (!ComponentData)
 		{
-			check(false);
 			continue;
 		}
 
@@ -6237,7 +6249,12 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 		const FInstanceUpdateData::FComponent& Component = OperationData->InstanceUpdateData.Components[InstanceComponentIndex];
 
 		const FCustomizableObjectComponentIndex ObjectComponentIndex = Component.Id;
-		const FName& ComponentName = GetPublic()->GetCustomizableObject()->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
+
+		if (!CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent.IsValidIndex(ObjectComponentIndex.GetValue()))
+		{
+			continue;
+		}
+		const FName& ComponentName = CustomizableObject->GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent[ObjectComponentIndex.GetValue()];
 
 		TObjectPtr<USkeletalMesh>* Result = SkeletalMeshes.Find(ComponentName);
 		TObjectPtr<USkeletalMesh> SkeletalMesh = Result ? *Result : nullptr;
@@ -6383,8 +6400,16 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 				if (!bUseOverrideMaterialsOnly)
 				{
-					const int32 LODMaterialIndex = SkeletalMesh->GetLODInfo(LODIndex)->LODMaterialMap.Add(MaterialSlotIndex);
-					SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].RenderSections[SurfaceIndex].MaterialIndex = LODMaterialIndex;
+					if (SkeletalMesh->GetResourceForRendering()->LODRenderData.IsValidIndex(LODIndex) &&
+						SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].RenderSections.IsValidIndex(SurfaceIndex))
+					{
+						const int32 LODMaterialIndex = SkeletalMesh->GetLODInfo(LODIndex)->LODMaterialMap.Add(MaterialSlotIndex);
+						SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex].RenderSections[SurfaceIndex].MaterialIndex = LODMaterialIndex;
+					}
+					else
+					{
+						ensure(false);
+					}
 				}
 
 				FMutableMaterialPlaceholder MutableMaterialPlaceholder;

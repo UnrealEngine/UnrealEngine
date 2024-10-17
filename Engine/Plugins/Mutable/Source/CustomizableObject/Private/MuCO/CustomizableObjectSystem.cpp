@@ -2500,7 +2500,15 @@ namespace impl
 			{
 				FInstanceUpdateData::FComponent& Component = OperationData->InstanceUpdateData.Components[InstanceComponentIndex];
 				Component.FirstLOD = OperationData->InstanceUpdateData.LODs.Num();
-				Component.Id = FCustomizableObjectComponentIndex(Instance->GetComponentId(InstanceComponentIndex));
+				uint64 MutableComponentId = Instance->GetComponentId(InstanceComponentIndex);
+				if (MutableComponentId < 65535)
+				{
+					Component.Id = FCustomizableObjectComponentIndex(MutableComponentId);
+				}
+				else
+				{
+					Component.Id.Invalidate();
+				}
 
 				FCustomizableObjectComponentIndex ObjectComponentIndex = Component.Id;
 
