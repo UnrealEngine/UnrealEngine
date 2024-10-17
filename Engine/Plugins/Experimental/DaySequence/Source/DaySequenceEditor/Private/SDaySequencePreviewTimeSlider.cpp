@@ -25,7 +25,14 @@ void SDaySequencePreviewTimeSlider::Construct(const FArguments& InArgs)
 			.IsEnabled_Lambda([this]()
 			{
 				const bool bPreviewEnabled = DaySequenceActorPreview->IsPreviewEnabled();
-				return bPreviewEnabled;
+				bool bHasStaticTime = false;
+				
+				if (const ADaySequenceActor* PreviewActor = DaySequenceActorPreview->GetPreviewActor().Get())
+				{
+					bHasStaticTime = PreviewActor->HasStaticTimeOfDay();
+				}
+				
+				return bPreviewEnabled && !bHasStaticTime;
 			})
 			.AllowPan(false)
 			.AllowZoom(false)
