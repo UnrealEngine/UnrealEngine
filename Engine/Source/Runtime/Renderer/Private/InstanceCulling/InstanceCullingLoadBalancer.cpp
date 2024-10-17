@@ -13,7 +13,7 @@ void FInstanceCullingLoadBalancerBase::SetShaderDefines(FShaderCompilerEnvironme
 	OutEnvironment.SetDefine(TEXT("PREFIX_BIT_MASK"), PrefixBitMask);
 }
 
-void FInstanceCullingLoadBalancerBase::FGPUData::GetShaderParameters(FRDGBuilder& GraphBuilder, FShaderParameters& ShaderParameters)
+void FInstanceCullingLoadBalancerBase::FGPUData::GetShaderParameters(FRDGBuilder& GraphBuilder, FShaderParameters& ShaderParameters) const
 {
 	ShaderParameters.BatchBuffer = GraphBuilder.CreateSRV(BatchBuffer);
 	ShaderParameters.ItemBuffer = GraphBuilder.CreateSRV(ItemBuffer);
