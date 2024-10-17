@@ -64,7 +64,7 @@ namespace UE::IoStoreInsights
 		IoStoreActivity.IoStoreRequest = &IoStoreRequestInfo.IoStoreRequestInfo;
 		IoStoreActivity.BackendHandle = BackendHandle;
 		IoStoreActivity.ActualSize = 0;
-		IoStoreActivity.StartTime = 0;
+		IoStoreActivity.StartTime = Time;
 		IoStoreActivity.EndTime = std::numeric_limits<double>::infinity();
 		IoStoreActivity.ThreadId = ThreadId;
 		IoStoreActivity.ActivityType = Type;
