@@ -25,6 +25,18 @@ def _get_ips_socket():
     ret = (_get_ip(socket.AF_INET6, "fe80::0"), _get_ip(socket.AF_INET, "172.31.255.255"))
     return [x for x in ret if x]
 
+def _get_ips_osx():
+    ret = _get_ips_socket()
+    try:
+        import subprocess
+        import re
+        segments = re.split("\\s+", subprocess.check_output('ifconfig | grep 169.254.', shell=True).decode('utf-8').strip())
+        print(segments)
+        ret.append(segments[1])
+    except:
+        pass
+    return ret
+
 def _get_ips_wmic():
     import subprocess as sp
     ret = []
@@ -45,7 +57,7 @@ def _get_ips_wmic():
     ret.sort(key=lambda x: "." in x) # sort ipv4 last
     return ret
 
-_get_ips = _get_ips_wmic if os.name == "nt" else _get_ips_socket
+_get_ips = _get_ips_wmic if os.name == "nt" else (_get_ips_osx if sys.platform == "darwin" else _get_ips_socket)
 
 
 

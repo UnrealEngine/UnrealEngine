@@ -515,7 +515,10 @@ class _StateDir(object):
     _dir:Path
 
     def __init__(self, root:Path):
-        loc_hash = _hashen(str(Path(__file__).resolve()))
+        loc = str(Path(__file__).resolve())
+        if host := os.getenv("SHELL"):
+            loc += host
+        loc_hash = _hashen(loc)
         self._dir = root / ("flow_%08x" % loc_hash)
 
     def get_dir(self) -> Path:
