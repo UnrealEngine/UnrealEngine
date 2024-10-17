@@ -435,9 +435,6 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, F
 	, Device(InDevice)
 	, Queue(InQueue)
 	, bSubmitAtNextSafePoint(false)
-	, CommandBufferManager(nullptr)
-	, PendingGfxState(nullptr)
-	, PendingComputeState(nullptr)
 	, FrameCounter(0)
 #if (RHI_NEW_GPU_PROFILER == 0)
 	, GpuProfiler(this, InDevice)
@@ -486,6 +483,13 @@ FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, F
 	}
 
 	GlobalUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
+}
+
+FVulkanCommandBuffer& FVulkanCommandListContext::GetCommandBuffer()
+{
+	FVulkanCommandBuffer* CommandBuffer = CommandBufferManager->GetActiveCmdBuffer();
+	check(CommandBuffer);
+	return *CommandBuffer;
 }
 
 void FVulkanCommandListContext::ReleasePendingState()
@@ -1236,12 +1240,12 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 	check(bPresent);
 	RHI->Present();
 */
-	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
-	check(!CmdBuffer->HasEnded() && !CmdBuffer->IsInsideRenderPass());
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	check(!CommandBuffer.HasEnded() && !CommandBuffer.IsInsideRenderPass());
 
-	WriteEndTimestamp(CmdBuffer);
+	WriteEndTimestamp(&CommandBuffer);
 
-	bool bNativePresent = Viewport->Present(this, CmdBuffer, Queue, Device->GetPresentQueue(), bLockToVsync);
+	bool bNativePresent = Viewport->Present(this, &CommandBuffer, Queue, Device->GetPresentQueue(), bLockToVsync);
 	if (bNativePresent)
 	{
 		//#todo-rco: Check for r.FinishCurrentFrame

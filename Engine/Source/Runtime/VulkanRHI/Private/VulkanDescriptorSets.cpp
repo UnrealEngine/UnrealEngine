@@ -606,7 +606,7 @@ void FVulkanBindlessDescriptorManager::BindDescriptorBuffers(VkCommandBuffer Com
 	}
 }
 
-void FVulkanBindlessDescriptorManager::RegisterUniformBuffers(FVulkanCommandBuffer* CommandBuffer, VkPipelineBindPoint BindPoint, const FUniformBufferDescriptorArrays& StageUBs)
+void FVulkanBindlessDescriptorManager::RegisterUniformBuffers(FVulkanCommandBuffer& CommandBuffer, VkPipelineBindPoint BindPoint, const FUniformBufferDescriptorArrays& StageUBs)
 {
 	checkf(bIsSupported, TEXT("Trying to RegisterUniformBuffers but bindless is not supported!"));
 
@@ -621,7 +621,7 @@ void FVulkanBindlessDescriptorManager::RegisterUniformBuffers(FVulkanCommandBuff
 	VkDeviceSize BufferOffsets[VulkanBindless::MaxNumSets];
 	FMemory::Memzero(BufferOffsets);
 
-	uint8* MappedPointer = SingleUseUBAllocator->Alloc(BlockSize, CommandBuffer, 
+	uint8* MappedPointer = SingleUseUBAllocator->Alloc(BlockSize, &CommandBuffer, 
 		LocalBufferBindingInfo[VulkanBindless::BindlessSingleUseUniformBufferSet], BufferOffsets[VulkanBindless::BindlessSingleUseUniformBufferSet]);
 
 	for (int32 StageIndex = 0; StageIndex < ShaderStage::MaxNumStages; ++StageIndex)
@@ -659,8 +659,8 @@ void FVulkanBindlessDescriptorManager::RegisterUniformBuffers(FVulkanCommandBuff
 	}
 
 	// todo-jn: cache these states and only repeat when necessary
-	VulkanRHI::vkCmdBindDescriptorBuffersEXT(CommandBuffer->GetHandle(), VulkanBindless::MaxNumSets, LocalBufferBindingInfo);
-	VulkanRHI::vkCmdSetDescriptorBufferOffsetsEXT(CommandBuffer->GetHandle(), BindPoint, BindlessPipelineLayout, 0u, VulkanBindless::MaxNumSets, BufferIndices, BufferOffsets);
+	VulkanRHI::vkCmdBindDescriptorBuffersEXT(CommandBuffer.GetHandle(), VulkanBindless::MaxNumSets, LocalBufferBindingInfo);
+	VulkanRHI::vkCmdSetDescriptorBufferOffsetsEXT(CommandBuffer.GetHandle(), BindPoint, BindlessPipelineLayout, 0u, VulkanBindless::MaxNumSets, BufferIndices, BufferOffsets);
 }
 
 void FVulkanBindlessDescriptorManager::UpdateStatsForHandle(FRHIDescriptorHandle DescriptorHandle)

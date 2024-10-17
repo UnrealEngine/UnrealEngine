@@ -339,7 +339,7 @@ void FVulkanPendingComputeState::SetUAVForUBResource(uint32 DescriptorSet, uint3
 }
 
 
-void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandBuffer* InCmdBuffer)
+void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandBuffer& InCommandBuffer)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanDispatchCallPrepareTime);
@@ -347,25 +347,25 @@ void FVulkanPendingComputeState::PrepareForDispatch(FVulkanCommandBuffer* InCmdB
 
 	check(CurrentState);
 
-	VkCommandBuffer CmdBuffer = InCmdBuffer->GetHandle();
+	VkCommandBuffer CommandBufferHandle = InCommandBuffer.GetHandle();
 
 	if (Device->SupportsBindless())
 	{
-		CurrentState->UpdateBindlessDescriptors(&Context, InCmdBuffer);
-		CurrentPipeline->Bind(CmdBuffer);
+		CurrentState->UpdateBindlessDescriptors(&Context, InCommandBuffer);
+		CurrentPipeline->Bind(CommandBufferHandle);
 	}
 	else
 	{
-		const bool bHasDescriptorSets = CurrentState->UpdateDescriptorSets(&Context, InCmdBuffer);
+		const bool bHasDescriptorSets = CurrentState->UpdateDescriptorSets(&Context, &InCommandBuffer);
 
 		//#todo-rco: Move this to SetComputePipeline()
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 		SCOPE_CYCLE_COUNTER(STAT_VulkanPipelineBind);
 #endif
-		CurrentPipeline->Bind(CmdBuffer);
+		CurrentPipeline->Bind(CommandBufferHandle);
 		if (bHasDescriptorSets)
 		{
-			CurrentState->BindDescriptorSets(CmdBuffer);
+			CurrentState->BindDescriptorSets(CommandBufferHandle);
 		}
 	}
 }
@@ -381,19 +381,19 @@ FVulkanPendingGfxState::~FVulkanPendingGfxState()
 	}
 }
 
-void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandBuffer* CmdBuffer)
+void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandBuffer& CommandBuffer)
 {
 #if VULKAN_ENABLE_AGGRESSIVE_STATS
 	SCOPE_CYCLE_COUNTER(STAT_VulkanDrawCallPrepareTime);
 #endif
 
-	check(CmdBuffer->bHasPipeline);
+	check(CommandBuffer.bHasPipeline);
 
 	if (Device->SupportsBindless())
 	{
 		check(!CurrentPipeline->bHasInputAttachments); // todo-jn: bindless + InputAttachments
-		UpdateDynamicStates(CmdBuffer);
-		CurrentState->UpdateBindlessDescriptors(&Context, CmdBuffer);
+		UpdateDynamicStates(CommandBuffer);
+		CurrentState->UpdateBindlessDescriptors(&Context, CommandBuffer);
 	}
 	else
 	{
@@ -404,13 +404,13 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandBuffer* CmdBuffer)
 			UpdateInputAttachments(CurrentFramebuffer);
 		}
 
-		const bool bHasDescriptorSets = CurrentState->UpdateDescriptorSets(&Context, CmdBuffer);
+		const bool bHasDescriptorSets = CurrentState->UpdateDescriptorSets(&Context, &CommandBuffer);
 
-		UpdateDynamicStates(CmdBuffer);
+		UpdateDynamicStates(CommandBuffer);
 
 		if (bHasDescriptorSets)
 		{
-			CurrentState->BindDescriptorSets(CmdBuffer->GetHandle());
+			CurrentState->BindDescriptorSets(CommandBuffer.GetHandle());
 		}
 	}
 
@@ -483,16 +483,17 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandBuffer* CmdBuffer)
 			// Incorrect:	1, 0, 2, 3
 			// Incorrect:	0, 2, 3, 5
 			// Reordering and creation of stream binding index is done in "GenerateVertexInputStateInfo()"
-			VulkanRHI::vkCmdBindVertexBuffers(CmdBuffer->GetHandle(), 0, TemporaryIA.NumUsed, TemporaryIA.VertexBuffers, TemporaryIA.VertexOffsets);
+			VulkanRHI::vkCmdBindVertexBuffers(CommandBuffer.GetHandle(), 0, TemporaryIA.NumUsed, TemporaryIA.VertexBuffers, TemporaryIA.VertexOffsets);
 		}
 
 		bDirtyVertexStreams = false;
 	}
 }
 
-void FVulkanPendingGfxState::InternalUpdateDynamicStates(FVulkanCommandBuffer* Cmd)
+void FVulkanPendingGfxState::InternalUpdateDynamicStates(FVulkanCommandBuffer& CommandBuffer)
 {
-	const bool bNeedsUpdateViewport = !Cmd->bHasViewport || Viewports.Num() != Cmd->CurrentViewports.Num() || (FMemory::Memcmp((const void*)Cmd->CurrentViewports.GetData(), (const void*)Viewports.GetData(), Viewports.Num() * sizeof(VkViewport)) != 0);
+	const bool bNeedsUpdateViewport = !CommandBuffer.bHasViewport || Viewports.Num() != CommandBuffer.CurrentViewports.Num() ||
+		(FMemory::Memcmp((const void*)CommandBuffer.CurrentViewports.GetData(), (const void*)Viewports.GetData(), Viewports.Num() * sizeof(VkViewport)) != 0);
 	// Validate and update Viewport
 	if (bNeedsUpdateViewport)
 	{
@@ -506,29 +507,30 @@ void FVulkanPendingGfxState::InternalUpdateDynamicStates(FVulkanCommandBuffer* C
 			FlippedViewport.y += FlippedViewport.height;
 			FlippedViewport.height = -FlippedViewport.height;
 		}
-		VulkanRHI::vkCmdSetViewport(Cmd->GetHandle(), 0, FlippedViewports.Num(), FlippedViewports.GetData());
+		VulkanRHI::vkCmdSetViewport(CommandBuffer.GetHandle(), 0, FlippedViewports.Num(), FlippedViewports.GetData());
 
-		Cmd->CurrentViewports = Viewports;
-		Cmd->bHasViewport = true;
+		CommandBuffer.CurrentViewports = Viewports;
+		CommandBuffer.bHasViewport = true;
 	}
 
-	const bool bNeedsUpdateScissor = !Cmd->bHasScissor || Scissors.Num() != Cmd->CurrentScissors.Num() || (FMemory::Memcmp((const void*)Cmd->CurrentScissors.GetData(), (const void*)Scissors.GetData(), Scissors.Num() * sizeof(VkRect2D)) != 0);
+	const bool bNeedsUpdateScissor = !CommandBuffer.bHasScissor || Scissors.Num() != CommandBuffer.CurrentScissors.Num() || 
+		(FMemory::Memcmp((const void*)CommandBuffer.CurrentScissors.GetData(), (const void*)Scissors.GetData(), Scissors.Num() * sizeof(VkRect2D)) != 0);
 	if (bNeedsUpdateScissor)
 	{
-		VulkanRHI::vkCmdSetScissor(Cmd->GetHandle(), 0, Scissors.Num(), Scissors.GetData());
-		Cmd->CurrentScissors = Scissors;
-		Cmd->bHasScissor = true;
+		VulkanRHI::vkCmdSetScissor(CommandBuffer.GetHandle(), 0, Scissors.Num(), Scissors.GetData());
+		CommandBuffer.CurrentScissors = Scissors;
+		CommandBuffer.bHasScissor = true;
 	}
 
-	const bool bNeedsUpdateStencil = !Cmd->bHasStencilRef || (Cmd->CurrentStencilRef != StencilRef);
+	const bool bNeedsUpdateStencil = !CommandBuffer.bHasStencilRef || (CommandBuffer.CurrentStencilRef != StencilRef);
 	if (bNeedsUpdateStencil)
 	{
-		VulkanRHI::vkCmdSetStencilReference(Cmd->GetHandle(), VK_STENCIL_FRONT_AND_BACK, StencilRef);
-		Cmd->CurrentStencilRef = StencilRef;
-		Cmd->bHasStencilRef = true;
+		VulkanRHI::vkCmdSetStencilReference(CommandBuffer.GetHandle(), VK_STENCIL_FRONT_AND_BACK, StencilRef);
+		CommandBuffer.CurrentStencilRef = StencilRef;
+		CommandBuffer.bHasStencilRef = true;
 	}
 
-	Cmd->bNeedsDynamicStateSet = false;
+	CommandBuffer.bNeedsDynamicStateSet = false;
 }
 
 void FVulkanPendingGfxState::UpdateInputAttachments(FVulkanFramebuffer* Framebuffer)

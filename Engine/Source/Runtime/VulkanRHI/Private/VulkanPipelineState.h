@@ -211,7 +211,7 @@ public:
 		}
 	}
 
-	void UpdateBindlessDescriptors(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer);
+	void UpdateBindlessDescriptors(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer& CommandBuffer);
 
 	inline void BindDescriptorSets(VkCommandBuffer CmdBuffer)
 	{
@@ -262,7 +262,7 @@ public:
 		}
 	}
 
-	void UpdateBindlessDescriptors(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer* CmdBuffer);
+	void UpdateBindlessDescriptors(FVulkanCommandListContext* CmdListContext, FVulkanCommandBuffer& CommandBuffer);
 
 	inline void BindDescriptorSets(VkCommandBuffer CmdBuffer)
 	{

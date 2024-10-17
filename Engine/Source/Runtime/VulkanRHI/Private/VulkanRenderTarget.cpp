@@ -705,9 +705,9 @@ void FVulkanCommandListContext::RHIEndRenderPass()
 void FVulkanCommandListContext::RHINextSubpass()
 {
 	check(CurrentRenderPass);
-	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
-	VkCommandBuffer Cmd = CmdBuffer->GetHandle();
-	VulkanRHI::vkCmdNextSubpass(Cmd, VK_SUBPASS_CONTENTS_INLINE);
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
+	VulkanRHI::vkCmdNextSubpass(CommandBufferHandle, VK_SUBPASS_CONTENTS_INLINE);
 }
 
 // Need a separate struct so we can memzero/remove dependencies on reference counts

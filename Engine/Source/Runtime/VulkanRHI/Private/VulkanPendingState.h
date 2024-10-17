@@ -55,7 +55,7 @@ public:
 		}
 	}
 
-	void PrepareForDispatch(FVulkanCommandBuffer* CmdBuffer);
+	void PrepareForDispatch(FVulkanCommandBuffer& InCommandBuffer);
 
 	inline const FVulkanComputeShader* GetCurrentShader() const
 	{
@@ -283,13 +283,13 @@ public:
 		CurrentState->SetPackedGlobalShaderParameter(Stage, BufferIndex, Offset, NumBytes, NewValue);
 	}
 
-	void PrepareForDraw(FVulkanCommandBuffer* CmdBuffer);
+	void PrepareForDraw(FVulkanCommandBuffer& CommandBuffer);
 
 	bool SetGfxPipeline(FVulkanRHIGraphicsPipelineState* InGfxPipeline, bool bForceReset);
 
-	inline void UpdateDynamicStates(FVulkanCommandBuffer* Cmd)
+	inline void UpdateDynamicStates(FVulkanCommandBuffer& CommandBuffer)
 	{
-		InternalUpdateDynamicStates(Cmd);
+		InternalUpdateDynamicStates(CommandBuffer);
 	}
 
 	inline void SetStencilRef(uint32 InStencilRef)
@@ -338,7 +338,7 @@ protected:
 	FVertexStream PendingStreams[MaxVertexElementCount];
 	bool bDirtyVertexStreams;
 
-	void InternalUpdateDynamicStates(FVulkanCommandBuffer* Cmd);
+	void InternalUpdateDynamicStates(FVulkanCommandBuffer& CommandBuffer);
 	void UpdateInputAttachments(FVulkanFramebuffer* Framebuffer);
 
 	FVulkanCommandListContext& Context;

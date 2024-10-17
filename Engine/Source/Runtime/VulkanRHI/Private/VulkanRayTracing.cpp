@@ -1025,13 +1025,12 @@ FRHIShaderResourceView* FVulkanRayTracingShaderTable::GetOrCreateInlineBufferSRV
 
 void FVulkanRayTracingShaderTable::Commit(FVulkanCommandListContext& Context)
 {
-	FVulkanCommandBufferManager* CommandBufferManager = Context.GetCommandBufferManager();
-	FVulkanCommandBuffer* const CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+	FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
 
 	VkMemoryBarrier BarrierBefore = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT };
-	VulkanRHI::vkCmdPipelineBarrier(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &BarrierBefore, 0, nullptr, 0, nullptr);
+	VulkanRHI::vkCmdPipelineBarrier(CommandBuffer.GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &BarrierBefore, 0, nullptr, 0, nullptr);
 
-	auto CommitBuffer = [Device = Device, CmdBuffer](FVulkanShaderTableAllocation& Alloc)
+	auto CommitBuffer = [Device = Device, &CommandBuffer](FVulkanShaderTableAllocation& Alloc)
 	{
 		if (Alloc.bIsDirty)
 		{
@@ -1067,9 +1066,9 @@ void FVulkanRayTracingShaderTable::Commit(FVulkanCommandListContext& Context)
 				RegionInfo.srcOffset = 0;
 				RegionInfo.dstOffset = 0;
 				RegionInfo.size = Alloc.Region.size;
-				VulkanRHI::vkCmdCopyBuffer(CmdBuffer->GetHandle(), StagingBuffer->GetHandle(), Alloc.LocalBuffer, 1, &RegionInfo);
+				VulkanRHI::vkCmdCopyBuffer(CommandBuffer.GetHandle(), StagingBuffer->GetHandle(), Alloc.LocalBuffer, 1, &RegionInfo);
 
-				Device->GetStagingManager().ReleaseBuffer(CmdBuffer, StagingBuffer);
+				Device->GetStagingManager().ReleaseBuffer(&CommandBuffer, StagingBuffer);
 			}
 			else
 			{
@@ -1098,7 +1097,7 @@ void FVulkanRayTracingShaderTable::Commit(FVulkanCommandListContext& Context)
 #endif // !VULKAN_SUPPORTS_RAY_TRACING_POSITION_FETCH
 
 	VkMemoryBarrier BarrierAfter = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT };  // :todo-jn: VK_ACCESS_2_SHADER_BINDING_TABLE_READ_BIT_KHR
-	VulkanRHI::vkCmdPipelineBarrier(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
+	VulkanRHI::vkCmdPipelineBarrier(CommandBuffer.GetHandle(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_RAY_TRACING_SHADER_BIT_KHR, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
 }
 
 FRHIShaderBindingTable* FVulkanRayTracingScene::FindOrCreateShaderBindingTable(const FRHIRayTracingPipelineState* InPipeline)
@@ -1853,8 +1852,7 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 	// If we have an active batch, wait on those queries and launch compaction when the complete
 	if (ActiveBLASes.Num() > 0)
 	{		
-		FVulkanCommandBufferManager& CommandBufferManager = *InCommandContext.GetCommandBufferManager();
-		FVulkanCommandBuffer* const CmdBuffer = CommandBufferManager.GetActiveCmdBuffer();
+		FVulkanCommandBuffer& CmdBuffer = InCommandContext.GetCommandBuffer();
 
 		if (QueryPool->TryGetResults(ActiveBLASes.Num()))
 		{
@@ -1863,16 +1861,16 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 			{
 				if (ActiveRequests[BLASIndex] != nullptr)
 				{
-					ActiveRequests[BLASIndex]->CompactAccelerationStructure(*CmdBuffer, QueryPool->GetResultValue(BLASIndex));
+					ActiveRequests[BLASIndex]->CompactAccelerationStructure(CmdBuffer, QueryPool->GetResultValue(BLASIndex));
 				}
 			}
 
-			QueryPool->Reset(CmdBuffer);
+			QueryPool->Reset(&CmdBuffer);
 
 			ActiveBLASes.Empty(GVulkanRayTracingMaxBatchedCompaction);
 
-			ActiveRequestsCmdBuffer = CmdBuffer;
-			ActiveRequestsFenceCounter = CmdBuffer->GetFenceSignaledCounter();
+			ActiveRequestsCmdBuffer = &CmdBuffer;
+			ActiveRequestsFenceCounter = CmdBuffer.GetFenceSignaledCounter();
 		}
 
 		// Only one active batch at a time (otherwise track the offset for when we launch queries)
@@ -1987,7 +1985,7 @@ static FVulkanPipelineBarrier SetRayGenResources(FVulkanDevice* Device, FVulkanC
 				NumSkippedSlots++;
 			}
 		}
-		Device->GetBindlessDescriptorManager()->RegisterUniformBuffers(CmdBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, StageUBs);
+		Device->GetBindlessDescriptorManager()->RegisterUniformBuffers(*CmdBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, StageUBs);
 	}
 
 	// Add all the UBs references by the shader table

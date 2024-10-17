@@ -298,12 +298,12 @@ void FVulkanCommandListContext::RHIDispatchComputeShader(uint32 ThreadGroupCount
 
 	CommitComputeResourceTables();
 
-	FVulkanCommandBuffer* Cmd = CommandBufferManager->GetActiveCmdBuffer();
-	ensure(Cmd->IsOutsideRenderPass());
-	VkCommandBuffer CmdBuffer = Cmd->GetHandle();
-	PendingComputeState->PrepareForDispatch(Cmd);
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	ensure(CommandBuffer.IsOutsideRenderPass());
+	VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
+	PendingComputeState->PrepareForDispatch(CommandBuffer);
 
-	VulkanRHI::vkCmdDispatch(CmdBuffer, ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
+	VulkanRHI::vkCmdDispatch(CommandBufferHandle, ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
 
 	if (GCVarSubmitOnDispatch.GetValueOnRenderThread())
 	{
@@ -315,7 +315,7 @@ void FVulkanCommandListContext::RHIDispatchComputeShader(uint32 ThreadGroupCount
 		RegisterGPUDispatch(FIntVector(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ));	
 	}
 
-	VulkanRHI::DebugHeavyWeightBarrier(CmdBuffer, 2);
+	VulkanRHI::DebugHeavyWeightBarrier(CommandBufferHandle, 2);
 }
 
 void FVulkanCommandListContext::RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBufferRHI, uint32 ArgumentOffset)
@@ -325,12 +325,12 @@ void FVulkanCommandListContext::RHIDispatchIndirectComputeShader(FRHIBuffer* Arg
 
 	CommitComputeResourceTables();
 
-	FVulkanCommandBuffer* Cmd = CommandBufferManager->GetActiveCmdBuffer();
-	ensure(Cmd->IsOutsideRenderPass());
-	VkCommandBuffer CmdBuffer = Cmd->GetHandle();
-	PendingComputeState->PrepareForDispatch(Cmd);
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	ensure(CommandBuffer.IsOutsideRenderPass());
+	VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
+	PendingComputeState->PrepareForDispatch(CommandBuffer);
 
-	VulkanRHI::vkCmdDispatchIndirect(CmdBuffer, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset);
+	VulkanRHI::vkCmdDispatchIndirect(CommandBufferHandle, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset);
 
 	if (GCVarSubmitOnDispatch.GetValueOnRenderThread())
 	{
@@ -342,7 +342,7 @@ void FVulkanCommandListContext::RHIDispatchIndirectComputeShader(FRHIBuffer* Arg
 		RegisterGPUDispatch(FIntVector(1, 1, 1));	
 	}
 
-	VulkanRHI::DebugHeavyWeightBarrier(CmdBuffer, 2);
+	VulkanRHI::DebugHeavyWeightBarrier(CommandBufferHandle, 2);
 }
 
 void FVulkanCommandListContext::RHISetUAVParameter(FRHIPixelShader* PixelShaderRHI, uint32 UAVIndex, FRHIUnorderedAccessView* UAVRHI)
@@ -644,10 +644,10 @@ void FVulkanCommandListContext::RHIDrawPrimitive(uint32 BaseVertexIndex, uint32 
 
 	CommitGraphicsResourceTables();
 
-	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
-	PendingGfxState->PrepareForDraw(CmdBuffer);
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	PendingGfxState->PrepareForDraw(CommandBuffer);
 	uint32 NumVertices = GetVertexCountForPrimitiveCount(NumPrimitives, PendingGfxState->PrimitiveType);
-	VulkanRHI::vkCmdDraw(CmdBuffer->GetHandle(), NumVertices, NumInstances, BaseVertexIndex, 0);
+	VulkanRHI::vkCmdDraw(CommandBuffer.GetHandle(), NumVertices, NumInstances, BaseVertexIndex, 0);
 
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
@@ -666,14 +666,14 @@ void FVulkanCommandListContext::RHIDrawPrimitiveIndirect(FRHIBuffer* ArgumentBuf
 
 	CommitGraphicsResourceTables();
 
-	FVulkanCommandBuffer* Cmd = CommandBufferManager->GetActiveCmdBuffer();
-	VkCommandBuffer CmdBuffer = Cmd->GetHandle();
-	PendingGfxState->PrepareForDraw(Cmd);
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
+	PendingGfxState->PrepareForDraw(CommandBuffer);
 
 	FVulkanBuffer* ArgumentBuffer = ResourceCast(ArgumentBufferRHI);
 
 
-	VulkanRHI::vkCmdDrawIndirect(CmdBuffer, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawIndirectCommand));
+	VulkanRHI::vkCmdDrawIndirect(CommandBufferHandle, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawIndirectCommand));
 
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
@@ -694,13 +694,13 @@ void FVulkanCommandListContext::RHIDrawIndexedPrimitive(FRHIBuffer* IndexBufferR
 	CommitGraphicsResourceTables();
 
 	FVulkanBuffer* IndexBuffer = ResourceCast(IndexBufferRHI);
-	FVulkanCommandBuffer* Cmd = CommandBufferManager->GetActiveCmdBuffer();
-	VkCommandBuffer CmdBuffer = Cmd->GetHandle();
-	PendingGfxState->PrepareForDraw(Cmd);
-	VulkanRHI::vkCmdBindIndexBuffer(CmdBuffer, IndexBuffer->GetHandle(), IndexBuffer->GetOffset(), IndexBuffer->GetIndexType());
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
+	PendingGfxState->PrepareForDraw(CommandBuffer);
+	VulkanRHI::vkCmdBindIndexBuffer(CommandBufferHandle, IndexBuffer->GetHandle(), IndexBuffer->GetOffset(), IndexBuffer->GetIndexType());
 
 	uint32 NumIndices = GetVertexCountForPrimitiveCount(NumPrimitives, PendingGfxState->PrimitiveType);
-	VulkanRHI::vkCmdDrawIndexed(CmdBuffer, NumIndices, NumInstances, StartIndex, BaseVertexIndex, FirstInstance);
+	VulkanRHI::vkCmdDrawIndexed(CommandBufferHandle, NumIndices, NumInstances, StartIndex, BaseVertexIndex, FirstInstance);
 
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
@@ -718,16 +718,16 @@ void FVulkanCommandListContext::RHIDrawIndexedIndirect(FRHIBuffer* IndexBufferRH
 	CommitGraphicsResourceTables();
 
 	FVulkanBuffer* IndexBuffer = ResourceCast(IndexBufferRHI);
-	FVulkanCommandBuffer* Cmd = CommandBufferManager->GetActiveCmdBuffer();
-	VkCommandBuffer CmdBuffer = Cmd->GetHandle();
-	PendingGfxState->PrepareForDraw(Cmd);
-	VulkanRHI::vkCmdBindIndexBuffer(CmdBuffer, IndexBuffer->GetHandle(), IndexBuffer->GetOffset(), IndexBuffer->GetIndexType());
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
+	PendingGfxState->PrepareForDraw(CommandBuffer);
+	VulkanRHI::vkCmdBindIndexBuffer(CommandBufferHandle, IndexBuffer->GetHandle(), IndexBuffer->GetOffset(), IndexBuffer->GetIndexType());
 
 	FVulkanBuffer* ArgumentBuffer = ResourceCast(ArgumentsBufferRHI);
 	VkDeviceSize ArgumentOffset = DrawArgumentsIndex * sizeof(VkDrawIndexedIndirectCommand);
 
 
-	VulkanRHI::vkCmdDrawIndexedIndirect(CmdBuffer, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawIndexedIndirectCommand));
+	VulkanRHI::vkCmdDrawIndexedIndirect(CommandBufferHandle, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawIndexedIndirectCommand));
 
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
@@ -745,15 +745,15 @@ void FVulkanCommandListContext::RHIDrawIndexedPrimitiveIndirect(FRHIBuffer* Inde
 	CommitGraphicsResourceTables();
 
 	FVulkanBuffer* IndexBuffer = ResourceCast(IndexBufferRHI);
-	FVulkanCommandBuffer* Cmd = CommandBufferManager->GetActiveCmdBuffer();
-	VkCommandBuffer CmdBuffer = Cmd->GetHandle();
-	PendingGfxState->PrepareForDraw(Cmd);
-	VulkanRHI::vkCmdBindIndexBuffer(CmdBuffer, IndexBuffer->GetHandle(), IndexBuffer->GetOffset(), IndexBuffer->GetIndexType());
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
+	PendingGfxState->PrepareForDraw(CommandBuffer);
+	VulkanRHI::vkCmdBindIndexBuffer(CommandBufferHandle, IndexBuffer->GetHandle(), IndexBuffer->GetOffset(), IndexBuffer->GetIndexType());
 
 	FVulkanBuffer* ArgumentBuffer = ResourceCast(ArgumentBufferRHI);
 
 
-	VulkanRHI::vkCmdDrawIndexedIndirect(CmdBuffer, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawIndexedIndirectCommand));
+	VulkanRHI::vkCmdDrawIndexedIndirect(CommandBufferHandle, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawIndexedIndirectCommand));
 
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
@@ -766,11 +766,11 @@ void FVulkanCommandListContext::RHIDispatchMeshShader(uint32 ThreadGroupCountX, 
 {
 	CommitGraphicsResourceTables();
 
-	FVulkanCommandBuffer* Cmd = CommandBufferManager->GetActiveCmdBuffer();
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
 
-	PendingGfxState->PrepareForDraw(Cmd);
+	PendingGfxState->PrepareForDraw(CommandBuffer);
 
-	VulkanRHI::vkCmdDrawMeshTasksEXT(Cmd->GetHandle(), ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
+	VulkanRHI::vkCmdDrawMeshTasksEXT(CommandBuffer.GetHandle(), ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
 
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
@@ -782,13 +782,13 @@ void FVulkanCommandListContext::RHIDispatchIndirectMeshShader(FRHIBuffer* Argume
 {
 	CommitGraphicsResourceTables();
 
-	FVulkanCommandBuffer* Cmd = CommandBufferManager->GetActiveCmdBuffer();
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
 
-	PendingGfxState->PrepareForDraw(Cmd);
+	PendingGfxState->PrepareForDraw(CommandBuffer);
 
 	FVulkanBuffer* ArgumentBuffer = ResourceCast(ArgumentBufferRHI);
 
-	VulkanRHI::vkCmdDrawMeshTasksIndirectEXT(Cmd->GetHandle(), ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawMeshTasksIndirectCommandEXT));
+	VulkanRHI::vkCmdDrawMeshTasksIndirectEXT(CommandBuffer.GetHandle(), ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset, 1, sizeof(VkDrawMeshTasksIndirectCommandEXT));
 
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
@@ -806,15 +806,15 @@ void FVulkanCommandListContext::RHIClearMRT(bool bClearColor, int32 NumClearColo
 
 	check(bClearColor ? NumClearColors > 0 : true);
 
-	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
 	//FRCLog::Printf(TEXT("RHIClearMRT"));
 
 	const uint32 NumColorAttachments = CurrentFramebuffer->GetNumColorAttachments();
 	check(!bClearColor || (uint32)NumClearColors <= NumColorAttachments);
-	InternalClearMRT(CmdBuffer, bClearColor, bClearColor ? NumClearColors : 0, ClearColorArray, bClearDepth, Depth, bClearStencil, Stencil);
+	InternalClearMRT(CommandBuffer, bClearColor, bClearColor ? NumClearColors : 0, ClearColorArray, bClearDepth, Depth, bClearStencil, Stencil);
 }
 
-void FVulkanCommandListContext::InternalClearMRT(FVulkanCommandBuffer* CmdBuffer, bool bClearColor, int32 NumClearColors, const FLinearColor* ClearColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil)
+void FVulkanCommandListContext::InternalClearMRT(FVulkanCommandBuffer& CommandBuffer, bool bClearColor, int32 NumClearColors, const FLinearColor* ClearColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil)
 {
 	if (CurrentRenderPass)
 	{
@@ -852,12 +852,12 @@ void FVulkanCommandListContext::InternalClearMRT(FVulkanCommandBuffer* CmdBuffer
 			++NumAttachments;
 		}
 
-		VulkanRHI::vkCmdClearAttachments(CmdBuffer->GetHandle(), NumAttachments, Attachments, 1, &Rect);
+		VulkanRHI::vkCmdClearAttachments(CommandBuffer.GetHandle(), NumAttachments, Attachments, 1, &Rect);
 	}
 	else
 	{
 		ensure(0);
-		//VulkanRHI::vkCmdClearColorImage(CmdBuffer->GetHandle(), )
+		//VulkanRHI::vkCmdClearColorImage(CommandBuffer.GetHandle(), )
 	}
 }
 
@@ -888,8 +888,8 @@ uint32 FVulkanDynamicRHI::RHIGetGPUFrameCycles(uint32 GPUIndex)
 
 void FVulkanCommandListContext::RHISetDepthBounds(float MinDepth, float MaxDepth)
 {
-	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
-	VulkanRHI::vkCmdSetDepthBounds(CmdBuffer->GetHandle(), MinDepth, MaxDepth);
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	VulkanRHI::vkCmdSetDepthBounds(CommandBuffer.GetHandle(), MinDepth, MaxDepth);
 }
 
 void FVulkanCommandListContext::RequestSubmitCurrentCommands()
@@ -935,10 +935,10 @@ void FVulkanCommandListContext::PrepareForCPURead()
 
 void FVulkanCommandListContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRHIStagingBuffer* StagingBufferRHI, uint32 Offset, uint32 NumBytes)
 {
-	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
 	FVulkanBuffer* VertexBuffer = ResourceCast(SourceBufferRHI);
 
-	ensure(CmdBuffer->IsOutsideRenderPass());
+	ensure(CommandBuffer.IsOutsideRenderPass());
 
 	FVulkanStagingBuffer* StagingBuffer = ResourceCast(StagingBufferRHI);
 	if (!StagingBuffer->StagingBuffer || StagingBuffer->StagingBuffer->GetSize() < NumBytes) //-V1051
@@ -960,7 +960,7 @@ void FVulkanCommandListContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferR
 	Region.size = NumBytes;
 	Region.srcOffset = Offset + VertexBuffer->GetOffset();
 	//Region.dstOffset = 0;
-	VulkanRHI::vkCmdCopyBuffer(CmdBuffer->GetHandle(), VertexBuffer->GetHandle(), StagingBuffer->StagingBuffer->GetHandle(), 1, &Region);
+	VulkanRHI::vkCmdCopyBuffer(CommandBuffer.GetHandle(), VertexBuffer->GetHandle(), StagingBuffer->StagingBuffer->GetHandle(), 1, &Region);
 }
 
 void FVulkanCommandListContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)

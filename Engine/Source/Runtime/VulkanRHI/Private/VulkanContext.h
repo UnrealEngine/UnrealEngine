@@ -133,6 +133,8 @@ public:
 		return CommandBufferManager;
 	}
 
+	FVulkanCommandBuffer& GetCommandBuffer();
+
 	inline VulkanRHI::FTempBlockAllocator& GetTempBlockAllocator()
 	{
 		return *TempBlockAllocator;
@@ -223,15 +225,15 @@ protected:
 
 	TArray<FString> EventStack;
 
-	FVulkanCommandBufferManager* CommandBufferManager;
+	FVulkanCommandBufferManager* CommandBufferManager = nullptr;
 
 	FVulkanRenderPass* CurrentRenderPass = nullptr;
 	FVulkanFramebuffer* CurrentFramebuffer = nullptr;
 
 	FVulkanOcclusionQueryPool* CurrentOcclusionQueryPool = nullptr;
 
-	FVulkanPendingGfxState* PendingGfxState;
-	FVulkanPendingComputeState* PendingComputeState;
+	FVulkanPendingGfxState* PendingGfxState = nullptr;
+	FVulkanPendingComputeState* PendingComputeState = nullptr;
 
 	// Match the D3D12 maximum of 16 constant buffers per shader stage.
 	enum { MAX_UNIFORM_BUFFERS_PER_SHADER_STAGE = 16 };
@@ -245,7 +247,7 @@ protected:
 	void PrepareForCPURead();
 	void RequestSubmitCurrentCommands();
 
-	void InternalClearMRT(FVulkanCommandBuffer* CmdBuffer, bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
+	void InternalClearMRT(FVulkanCommandBuffer& CommandBuffer, bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
 
 public:
 	bool IsSwapchainImage(FRHITexture* InTexture) const;

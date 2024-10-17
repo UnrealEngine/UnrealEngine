@@ -566,8 +566,8 @@ struct FRHICommandSetInitialImageState final : public FRHICommand<FRHICommandSet
 		
 		if (bOnlyAddToLayoutManager)
 		{
-			FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
-			CmdBuffer->GetLayoutManager().SetFullLayout(*VulkanTexture, InitialLayout, true);
+			FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+			CommandBuffer.GetLayoutManager().SetFullLayout(*VulkanTexture, InitialLayout, true);
 		}
 		else
 		{
@@ -686,9 +686,9 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 	DestAllocation.BindImage(&InDevice, MovedImage);
 
 	// Copy Original -> Moved
-	FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
-	VkCommandBuffer VkCmdBuffer = CmdBuffer->GetHandle();
-	ensure(CmdBuffer->IsOutsideRenderPass());
+	FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+	VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
+	ensure(CommandBuffer.IsOutsideRenderPass());
 
 	{
 		const uint32 NumberOfArrayLevels = GetNumberOfArrayLevels();
@@ -699,7 +699,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 			FVulkanPipelineBarrier Barrier;
 			Barrier.AddImageLayoutTransition(Image, OriginalLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, FullSubresourceRange);
 			Barrier.AddImageLayoutTransition(MovedImage, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, FullSubresourceRange);
-			Barrier.Execute(CmdBuffer);
+			Barrier.Execute(&CommandBuffer);
 		}
 		{
 			VkImageCopy Regions[MAX_TEXTURE_MIP_COUNT];
@@ -720,7 +720,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 				Region.srcSubresource.mipLevel = i;
 				Region.dstSubresource.mipLevel = i;
 			}
-			VulkanRHI::vkCmdCopyImage(VkCmdBuffer,
+			VulkanRHI::vkCmdCopyImage(CommandBufferHandle,
 				Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 				MovedImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 				Desc.NumMips, &Regions[0]);
@@ -731,7 +731,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 			FVulkanPipelineBarrier Barrier;
 			Barrier.AddImageLayoutTransition(Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, OriginalLayout, FullSubresourceRange);
 			Barrier.AddImageLayoutTransition(MovedImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, OriginalLayout, FullSubresourceRange);
-			Barrier.Execute(CmdBuffer);
+			Barrier.Execute(&CommandBuffer);
 		}
 	}
 
@@ -1865,8 +1865,8 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 				FVulkanCommandListContext& Context = InDevice.GetImmediateContext();
 				if (bOnlyAddToLayoutManager)
 				{
-					FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
-					CmdBuffer->GetLayoutManager().SetFullLayout(*this, InitialLayout, true);
+					FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+					CommandBuffer.GetLayoutManager().SetFullLayout(*this, InitialLayout, true);
 				}
 				else if (InitialLayout != VK_IMAGE_LAYOUT_UNDEFINED || bDoInitialClear)
 				{
@@ -2122,8 +2122,8 @@ FVulkanTexture::FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateD
 				FVulkanCommandListContext& Context = InDevice.GetImmediateContext();
 				if (bOnlyAddToLayoutManager)
 				{
-					FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
-					CmdBuffer->GetLayoutManager().SetFullLayout(*this, InitialLayout, true);
+					FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+					CommandBuffer.GetLayoutManager().SetFullLayout(*this, InitialLayout, true);
 				}
 				else if (InitialLayout != VK_IMAGE_LAYOUT_UNDEFINED || bDoInitialClear)
 				{
@@ -2559,11 +2559,11 @@ void FVulkanCommandListContext::RHICopyTexture(FRHITexture* SourceTexture, FRHIT
 	FVulkanTexture* Source = ResourceCast(SourceTexture);
 	FVulkanTexture* Dest = ResourceCast(DestTexture);
 
-	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
-	check(CmdBuffer->IsOutsideRenderPass());
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	check(CommandBuffer.IsOutsideRenderPass());
 
 	{
-		const VkImageLayout ExpectedSrcLayout = FVulkanLayoutManager::SetExpectedLayout(CmdBuffer, *Source, ERHIAccess::CopySrc);
+		const VkImageLayout ExpectedSrcLayout = FVulkanLayoutManager::SetExpectedLayout(&CommandBuffer, *Source, ERHIAccess::CopySrc);
 		ensureMsgf((ExpectedSrcLayout == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL), TEXT("Expected source texture to be in VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, actual layout is %s"), VK_TYPE_TO_STRING(VkImageLayout, ExpectedSrcLayout));
 	}
 
@@ -2614,16 +2614,16 @@ void FVulkanCommandListContext::RHICopyTexture(FRHITexture* SourceTexture, FRHIT
 			Size.Z = FMath::Max(1, Size.Z / 2);
 		}
 
-		VulkanRHI::vkCmdCopyImageToBuffer(CmdBuffer->GetHandle(), Source->Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, CpuReadbackBuffer->Buffer, CopyInfo.NumMips, &CopyRegion[0]);
+		VulkanRHI::vkCmdCopyImageToBuffer(CommandBuffer.GetHandle(), Source->Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, CpuReadbackBuffer->Buffer, CopyInfo.NumMips, &CopyRegion[0]);
 
 		FVulkanPipelineBarrier BarrierMemory;
 		BarrierMemory.AddMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT);
-		BarrierMemory.Execute(CmdBuffer);
+		BarrierMemory.Execute(&CommandBuffer);
 	}
 	else
 	{
 		{
-			const VkImageLayout ExpectedDstLayout = FVulkanLayoutManager::SetExpectedLayout(CmdBuffer, *Dest, ERHIAccess::CopyDest);
+			const VkImageLayout ExpectedDstLayout = FVulkanLayoutManager::SetExpectedLayout(&CommandBuffer, *Dest, ERHIAccess::CopyDest);
 			ensureMsgf((ExpectedDstLayout == VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL), TEXT("Expected destination texture to be in VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, actual layout is %s"), VK_TYPE_TO_STRING(VkImageLayout, ExpectedDstLayout));
 		}
 
@@ -2661,7 +2661,7 @@ void FVulkanCommandListContext::RHICopyTexture(FRHITexture* SourceTexture, FRHIT
 
 		for (uint32 Index = 0; Index < CopyInfo.NumMips; ++Index)
 		{
-			VulkanRHI::vkCmdCopyImage(CmdBuffer->GetHandle(),
+			VulkanRHI::vkCmdCopyImage(CommandBuffer.GetHandle(),
 				Source->Image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 				Dest->Image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
 				1, &Region);
@@ -2709,19 +2709,19 @@ void FVulkanCommandListContext::RHICopyBufferRegion(FRHIBuffer* DstBuffer, uint6
 	uint64 DstOffsetVk = DstBufferVk->GetOffset() + DstOffset;
 	uint64 SrcOffsetVk = SrcBufferVk->GetOffset() + SrcOffset;
 
-	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
-	check(CmdBuffer->IsOutsideRenderPass());
-	VkCommandBuffer VkCmdBuffer = CmdBuffer->GetHandle();
+	FVulkanCommandBuffer& CommandBuffer = GetCommandBuffer();
+	check(CommandBuffer.IsOutsideRenderPass());
+	VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
 
 	VkMemoryBarrier BarrierBefore = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT| VK_ACCESS_TRANSFER_WRITE_BIT };
-	VulkanRHI::vkCmdPipelineBarrier(VkCmdBuffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &BarrierBefore, 0, nullptr, 0, nullptr);
+	VulkanRHI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &BarrierBefore, 0, nullptr, 0, nullptr);
 
 	VkBufferCopy Region = {};
 	Region.srcOffset = SrcOffsetVk;
 	Region.dstOffset = DstOffsetVk;
 	Region.size = NumBytes;
-	VulkanRHI::vkCmdCopyBuffer(VkCmdBuffer, SrcBufferVk->GetHandle(), DstBufferVk->GetHandle(), 1, &Region);
+	VulkanRHI::vkCmdCopyBuffer(CommandBufferHandle, SrcBufferVk->GetHandle(), DstBufferVk->GetHandle(), 1, &Region);
 
 	VkMemoryBarrier BarrierAfter = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT };
-	VulkanRHI::vkCmdPipelineBarrier(VkCmdBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
+	VulkanRHI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
 }

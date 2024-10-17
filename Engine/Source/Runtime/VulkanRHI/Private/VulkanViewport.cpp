@@ -82,17 +82,16 @@ void FVulkanBackBuffer::AcquireBackBufferImage(FVulkanCommandListContext& Contex
 			DefaultView = &ImageView;
 			PartialView = &ImageView;
 
-			FVulkanCommandBufferManager* CmdBufferManager = Context.GetCommandBufferManager();
-			FVulkanCommandBuffer* CmdBuffer = CmdBufferManager->GetActiveCmdBuffer();
-			check(!CmdBuffer->IsInsideRenderPass());
+			FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+			check(!CommandBuffer.IsInsideRenderPass());
 
 			// right after acquiring image is in undefined state
-			FVulkanLayoutManager& LayoutMgr = CmdBuffer->GetLayoutManager();
+			FVulkanLayoutManager& LayoutMgr = CommandBuffer.GetLayoutManager();
 			const FVulkanImageLayout CustomLayout(VK_IMAGE_LAYOUT_UNDEFINED, 1, 1, VK_IMAGE_ASPECT_COLOR_BIT);
 			LayoutMgr.SetFullLayout(Image, CustomLayout);
 
 			// Wait for semaphore signal before writing to backbuffer image
-			CmdBuffer->AddWaitSemaphore(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, Viewport->AcquiredSemaphore);
+			CommandBuffer.AddWaitSemaphore(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, Viewport->AcquiredSemaphore);
 		}
 		else
 		{

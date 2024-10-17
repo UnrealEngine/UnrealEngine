@@ -576,17 +576,17 @@ void FVulkanUnorderedAccessView::Clear(TRHICommandList_RecursiveHazardous<FVulka
 		case FRHIViewDesc::EBufferType::Structured:
 			RHICmdList.RunOnContext([this, Buffer, Info, ClearValue = *static_cast<const uint32*>(ClearValue)](FVulkanCommandListContext& Context)
 			{
-				FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetActiveCmdBuffer();
+				FVulkanCommandBuffer& CmdBuffer = Context.GetCommandBuffer();
 
 				// vkCmdFillBuffer is treated as a transfer operation for the purposes of synchronization barriers.
 				{
 					FVulkanPipelineBarrier BeforeBarrier;
 					BeforeBarrier.AddMemoryBarrier(VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
-					BeforeBarrier.Execute(CmdBuffer);
+					BeforeBarrier.Execute(&CmdBuffer);
 				}
 
 				VulkanRHI::vkCmdFillBuffer(
-					  CmdBuffer->GetHandle()
+					  CmdBuffer.GetHandle()
 					, Buffer->GetHandle()
 					, Buffer->GetOffset() + Info.OffsetInBytes
 					, Info.SizeInBytes
@@ -596,7 +596,7 @@ void FVulkanUnorderedAccessView::Clear(TRHICommandList_RecursiveHazardous<FVulka
 				{
 					FVulkanPipelineBarrier AfterBarrier;
 					AfterBarrier.AddMemoryBarrier(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-					AfterBarrier.Execute(CmdBuffer);
+					AfterBarrier.Execute(&CmdBuffer);
 				}
 			});
 			break;
