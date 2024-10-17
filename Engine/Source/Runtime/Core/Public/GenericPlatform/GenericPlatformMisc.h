@@ -1955,6 +1955,11 @@ public:
 		return false;
 	}
 
+	static const float GetVirtualKeyboardInputHeight()
+	{
+		return 0.0f;
+	}
+	
 #if !UE_BUILD_SHIPPING
 	/**
 	 * Returns any platform specific warning messages we want printed on screen

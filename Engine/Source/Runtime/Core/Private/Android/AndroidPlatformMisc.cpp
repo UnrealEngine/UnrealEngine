@@ -3304,3 +3304,13 @@ bool FAndroidMisc::RemoveNetworkListener(FDelegateHandle Handle)
 	return bSuccess;
 }
 
+float FAndroidMisc::GetVirtualKeyboardInputHeight()
+{
+#if USE_ANDROID_JNI
+	extern float AndroidThunkCpp_GetMetaDataFloat(const FString& Key);
+	return AndroidThunkCpp_GetMetaDataFloat(TEXT("unreal.input.virtualKeyboardInputHeight"));
+#else
+	return 0.0f;
+#endif	
+}
+

@@ -6111,6 +6111,10 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 			// make sure it is sane.. some drivers returned crazy values
 			return rate < 15.0f ? 60.0f : rate;
 		}
+		else if (key.equals("unreal.input.virtualKeyboardInputHeight"))
+        {
+        	return newVirtualKeyboardInput != null ? newVirtualKeyboardInput.getHeight() : 0.0f;
+        }
 		return 0.0f;
 	}
 

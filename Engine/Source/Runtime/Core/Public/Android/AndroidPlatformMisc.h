@@ -328,6 +328,8 @@ public:
 	static CORE_API FDelegateHandle AddNetworkListener(FOnNetworkConnectionChangedDelegate&& InNewDelegate);
 	static CORE_API bool RemoveNetworkListener(FDelegateHandle Handle);
 
+	static CORE_API float GetVirtualKeyboardInputHeight();
+
 private:
 	static CORE_API const ANSICHAR* CodeToString(int Signal, int si_code);
 	static CORE_API EDeviceScreenOrientation DeviceOrientation;
