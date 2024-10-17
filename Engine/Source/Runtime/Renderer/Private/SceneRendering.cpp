@@ -4034,6 +4034,9 @@ IVisibilityTaskData* FSceneRenderer::OnRenderBegin(FRDGBuilder& GraphBuilder)
 		GPUSceneUpdateTaskPrerequisites.Trigger();
 	};
 
+	// Note: in the future persistent views should be added/removed as other scene primitives such that the updates are deferred and so on. 
+	//       right now there's no explicit mechanism for this, so we discover added views here & pass the chage set to the scene update.
+	SceneUpdateParameters.ViewUpdateChangeSet = Scene->ProcessViewChanges(GraphBuilder, AllViews);
 	Scene->Update(GraphBuilder, SceneUpdateParameters);
 
 	return VisibilityTaskData;

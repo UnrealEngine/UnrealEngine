@@ -101,6 +101,13 @@ namespace Nanite
 	struct FInstanceDraw;
 }
 
+struct FPersistentViewId
+{
+	bool IsValid() const { return Index != INDEX_NONE; }
+	int32 Index = INDEX_NONE;
+};
+
+
 extern bool ShouldUseStereoLumenOptimizations();
 
 DECLARE_GPU_DRAWCALL_STAT_EXTERN(VirtualTextureUpdate);
@@ -1553,6 +1560,10 @@ public:
 	 */
 	int32 GPUSceneViewId;
 
+	/**
+	 */
+	FPersistentViewId PersistentViewId;
+
 	/* View rect for all instanced views laid out side-by-side. Only primary view will have it populated. 
 	 *
 	 * This may be different than FamilySize if we're using adaptive resolution stereo rendering. In that case, FamilySize represents the maximum size of
@@ -1993,6 +2004,9 @@ public:
 	FSceneExtensionsRenderers& GetSceneExtensionsRenderers() { return SceneExtensionsRenderers; }
 	const FSceneExtensionsRenderers& GetSceneExtensionsRenderers() const { return SceneExtensionsRenderers; }
 
+	/** The views being rendered. */
+	TArray<FViewInfo> Views;
+
 private:
 	FSceneUniformBuffer SceneUniforms;
 	FSceneExtensionsRenderers SceneExtensionsRenderers;
@@ -2011,9 +2025,6 @@ public:
 
 	/** The view family being rendered.  This references the Views array. */
 	FViewFamilyInfo ViewFamily;
-
-	/** The views being rendered. */
-	TArray<FViewInfo> Views;
 
 	/** Information of a custom render pass that renders as part of the main renderer. */
 	struct FCustomRenderPassInfo

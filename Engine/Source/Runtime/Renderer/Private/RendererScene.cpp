@@ -187,6 +187,8 @@ TGlobalResource< FGlobalDistanceCullFadeUniformBuffer > GDistanceCullFadedInUnif
 TGlobalResource< FGlobalDitherUniformBuffer > GDitherFadedInUniformBuffer;
 
 static FThreadSafeCounter FSceneViewState_UniqueID;
+// Maintained on the render thread, must not be accessed on any other thread (except worker threads within the scope of a RT command).
+static TSet<uint32> FSceneViewState_ActiveUniqueIDs;
 
 /**
  * Holds the info to update SpeedTree wind per unique tree object in the scene, instead of per instance
@@ -272,6 +274,13 @@ FSceneViewState::FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneView
 	SetFeatureLevel(FeatureLevel);
 	
 	UniqueID = FSceneViewState_UniqueID.Increment();
+
+	ENQUEUE_RENDER_COMMAND(SceneViewStateAdddUniqueID)(
+		[UniqueID = UniqueID] (FRHICommandListBase&)
+		{
+			FSceneViewState_ActiveUniqueIDs.Add(UniqueID);
+		});	
+
 	Scene = nullptr;
 	OcclusionFrameCounter = 0;
 	LastRenderTime = -FLT_MAX;
@@ -361,6 +370,9 @@ FSceneViewState::FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneView
 
 FSceneViewState::~FSceneViewState()
 {
+	check(IsInRenderingThread());
+	FSceneViewState_ActiveUniqueIDs.Remove(UniqueID);
+
 	CachedVisibilityChunk = NULL;
 	ShadowOcclusionQueryMaps.Reset();
 
@@ -5436,8 +5448,9 @@ struct FSceneUpdateChangeSetStorage
 		})
 	{
 	}
-	FSceneUpdateChangeSetStorage(FScenePrimitiveUpdates&& InPrimitiveUpdates)
+	FSceneUpdateChangeSetStorage(FScenePrimitiveUpdates&& InPrimitiveUpdates, const FViewSceneChangeSet* InViewUpdateChangeSet)
 		: PrimitiveUpdates(MoveTemp(InPrimitiveUpdates))
+		, ViewUpdateChangeSet(InViewUpdateChangeSet)
 		, PreUpdateChangeSet(FScenePreUpdateChangeSet {
 			TConstArrayView<FPersistentPrimitiveIndex>(RemovedPrimitiveIds),
 			TConstArrayView<FPrimitiveSceneInfo*>(RemovedPrimitiveSceneInfos),
@@ -5451,13 +5464,13 @@ struct FSceneUpdateChangeSetStorage
 	{
 	}
 
-
 	TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> RemovedPrimitiveIds;
 	TArray<FPrimitiveSceneInfo*,SceneRenderingAllocator> RemovedPrimitiveSceneInfos;
 
 	TArray<FPersistentPrimitiveIndex, SceneRenderingAllocator> AddedPrimitiveIds;
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> AddedPrimitiveSceneInfos;
 	FScenePrimitiveUpdates PrimitiveUpdates;
+	const FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
 
 	FScenePreUpdateChangeSet PreUpdateChangeSet;
 	FScenePostUpdateChangeSet PostUpdateChangeSet;
@@ -5466,6 +5479,7 @@ struct FSceneUpdateChangeSetStorage
 	{
 		PreUpdateChangeSet.RemovedPrimitiveIds = TConstArrayView<FPersistentPrimitiveIndex>(RemovedPrimitiveIds);
 		PreUpdateChangeSet.RemovedPrimitiveSceneInfos =	TConstArrayView<FPrimitiveSceneInfo*>(RemovedPrimitiveSceneInfos);
+		PreUpdateChangeSet.ViewUpdateChangeSet = ViewUpdateChangeSet;
 		return PreUpdateChangeSet;
 	}
 
@@ -5473,6 +5487,7 @@ struct FSceneUpdateChangeSetStorage
 	{
 		PostUpdateChangeSet.AddedPrimitiveIds = TConstArrayView<FPersistentPrimitiveIndex>(AddedPrimitiveIds);
 		PostUpdateChangeSet.AddedPrimitiveSceneInfos = TConstArrayView<FPrimitiveSceneInfo*>(AddedPrimitiveSceneInfos);
+		PostUpdateChangeSet.ViewUpdateChangeSet = ViewUpdateChangeSet;
 		return PostUpdateChangeSet;
 	}
 };
@@ -5502,6 +5517,61 @@ public:
 private:
 	FScene* Scene = nullptr;
 };
+
+FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TArray<FViewInfo*> &Views)
+{
+	FViewSceneChangeSet* ChangeSet = GraphBuilder.AllocObject<FViewSceneChangeSet>();
+	ChangeSet->AddedViewIds.Reserve(Views.Num());
+	ChangeSet->RemovedViewIds.Reserve(PersistentViewStateUniqueIDs.Num());
+
+	// deferred cleanup of any view states that are no longer in the set of allocated IDs.
+	for (auto It = PersistentViewStateUniqueIDs.CreateIterator(); It; ++It)
+	{
+		int32 ViewStateUniqueId = (*It);
+		if (!FSceneViewState_ActiveUniqueIDs.Contains(ViewStateUniqueId))
+		{
+			ChangeSet->RemovedViewIds.Add(FPersistentViewId { It.GetIndex() });
+			It.RemoveCurrent();
+		}
+	}
+
+	// helper to find existing persistent ID
+	auto FindExistingPersistentId = [&](int32 InViewStateUniqueId)
+	{
+		for (auto It = PersistentViewStateUniqueIDs.CreateConstIterator(); It; ++It)
+		{
+			int32 ViewStateUniqueId = (*It);
+			if (ViewStateUniqueId == InViewStateUniqueId)
+			{
+				return FPersistentViewId { It.GetIndex() };
+			}
+		}
+		return FPersistentViewId{};
+	};
+
+
+	for (FViewInfo* View : Views)
+	{
+		FPersistentViewId PersistentViewId;
+		if (View->ViewState != nullptr)
+		{
+			const int32 ViewStateUniqueId = View->ViewState->UniqueID;
+			check(FSceneViewState_ActiveUniqueIDs.Contains(ViewStateUniqueId));
+			PersistentViewId = FindExistingPersistentId(ViewStateUniqueId);
+
+			if (!PersistentViewId.IsValid())
+			{
+				int32 StartIndex = 0;
+				PersistentViewId = FPersistentViewId { PersistentViewStateUniqueIDs.EmplaceAtLowestFreeIndex(StartIndex, ViewStateUniqueId) };
+				ChangeSet->AddedViewIds.Emplace(PersistentViewId); 
+			}
+		}
+		// Note: In a future where view updates are decoupled from the rendering properly, this association should happen as part of the rendering. 
+		View->PersistentViewId = PersistentViewId;
+	}
+
+	return ChangeSet;
+}
 
 void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Parameters)
 {
@@ -5557,7 +5627,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 	RDG_EVENT_SCOPE(GraphBuilder, "UpdateAllPrimitiveSceneInfos");
 
 	// Allocated with render graph lifetime, safe to reference from RDG tasks.
-	FSceneUpdateChangeSetStorage& SceneUpdateChangeSetStorage = *GraphBuilder.AllocObject<FSceneUpdateChangeSetStorage>(MoveTemp(PrimitiveUpdates));
+	FSceneUpdateChangeSetStorage& SceneUpdateChangeSetStorage = *GraphBuilder.AllocObject<FSceneUpdateChangeSetStorage>(MoveTemp(PrimitiveUpdates), Parameters.ViewUpdateChangeSet);
 	TArray<FPrimitiveSceneInfo*, SceneRenderingAllocator> DeletedPrimitiveSceneInfos;
 	DeletedPrimitiveSceneInfos.Reserve(SceneUpdateChangeSetStorage.PrimitiveUpdates.NumCommands());
 	SceneUpdateChangeSetStorage.AddedPrimitiveSceneInfos.Reserve(SceneUpdateChangeSetStorage.PrimitiveUpdates.NumCommands());

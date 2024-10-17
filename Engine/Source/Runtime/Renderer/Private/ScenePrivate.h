@@ -1216,8 +1216,11 @@ public:
 	/** Default constructor. */
 	FSceneViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewState* ShareOriginTarget);
 
+private:
+	// May only be called via Destroy (ensuring it happens on the RT)
 	virtual ~FSceneViewState();
 
+public:
 	// called every frame after the view state was updated
 	void UpdateLastRenderTime(const FSceneViewFamily& Family)
 	{
@@ -2898,6 +2901,12 @@ struct FLightSceneChangeSet
 	FSceneLightInfoUpdates *SceneLightInfoUpdates = nullptr;
 };
 
+struct FViewSceneChangeSet
+{
+	TArray<FPersistentViewId, SceneRenderingAllocator> AddedViewIds;
+	TArray<FPersistentViewId> RemovedViewIds;
+};
+
 /** 
  * Renderer scene which is private to the renderer module.
  * Ordinarily this is the renderer version of a UWorld, but an FScene can be created for previewing in editors which don't have a UWorld as well.
@@ -2915,6 +2924,17 @@ public:
 
 	/** List of view states associated with the scene. */
 	TArray<FSceneViewState*> ViewStates;
+
+	/**
+	 * Unique IDs of view states that are tracked by the (ever been rendered & not deleted), indexed by their persistent ID. 
+	 * The sparse array defines a semi-compact range that can be used to maintain data for each view state in e.g., scene extensions.
+	 */
+	TSparseArray<int32> PersistentViewStateUniqueIDs;
+
+	/** 
+	 * Get the upper bound on the persistent view index. 
+	 */
+	int32 GetMaxPersistentViewId() const { return PersistentViewStateUniqueIDs.GetMaxIndex(); }
 
 	FPersistentUniformBuffers UniformBuffers;
 
@@ -3340,6 +3360,7 @@ public:
 
 	struct FUpdateParameters
 	{
+		FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
 		EUpdateAllPrimitiveSceneInfosAsyncOps AsyncOps = EUpdateAllPrimitiveSceneInfosAsyncOps::None;
 		UE::Tasks::FTask GPUSceneUpdateTaskPrerequisites;
 		bool bDestruction = false;
@@ -3350,6 +3371,12 @@ public:
 
 		} Callbacks;
 	};
+
+
+	/**
+	 * Determines added & removed view states based on the rendered views passed in & the RemovedViews.
+	 */
+	FViewSceneChangeSet* ProcessViewChanges(FRDGBuilder& GraphBuilder, TArray<FViewInfo*>& AllViews);
 
 	void Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Parameters);
 

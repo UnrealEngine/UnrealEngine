@@ -5,6 +5,8 @@
 #include "PrimitiveSceneInfo.h"
 #include "GPUSceneWriter.h"
 
+struct FViewSceneChangeSet;
+
 /**
  * Definitions of primitive scene update commands.
  */
@@ -117,6 +119,7 @@ public:
 	TConstArrayView<FPersistentPrimitiveIndex> RemovedPrimitiveIds;
 	TConstArrayView<FPrimitiveSceneInfo*> RemovedPrimitiveSceneInfos;
 	const FScenePrimitiveUpdates &PrimitiveUpdates;
+	const FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
 };
 
 /**
@@ -129,4 +132,5 @@ public:
 	TConstArrayView<FPersistentPrimitiveIndex> AddedPrimitiveIds;
 	TConstArrayView<FPrimitiveSceneInfo*> AddedPrimitiveSceneInfos;
 	const FScenePrimitiveUpdates &PrimitiveUpdates;
+	const FViewSceneChangeSet* ViewUpdateChangeSet = nullptr;
 };
