@@ -36,6 +36,7 @@ FRigUnit_AnimNextRemapPose_Execute()
 
 	if (SourceMesh == TargetMesh)
 	{
+		TargetPose.PrepareForLOD(TargetRefPose, SourcePose.LODLevel, /*bSetRefPose=*/false, SourcePose.IsAdditive());
 		// Just copy the pose to the target in case there is nothing to convert.
 		TargetPose.CopyFrom(SourcePose);
 	}

@@ -37,7 +37,8 @@ struct FLODPose
 	void CopyFrom(const FLODPose& Other)
 	{
 		check(LODLevel == Other.LODLevel);
-		check(RefPose == Other.RefPose);
+		check(RefPose && Other.RefPose);
+		check(RefPose->ReferenceLocalTransforms.Num() == Other.RefPose->ReferenceLocalTransforms.Num());
 		check(LocalTransformsView.Num() == Other.LocalTransformsView.Num());
 
 		// Copy over the flags and transforms from our source
