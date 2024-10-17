@@ -5,7 +5,6 @@
 #include "AnimNode_ChooserPlayer.h"
 #include "Chooser.h"
 #include "ChooserPropertyAccess.h"
-#include "ObjectChooserWidgetFactories.h"
 #include "Animation/AnimationAsset.h"
 #include "Animation/AnimInstance.h"
 
@@ -40,6 +39,15 @@ void FChooserPlayerInitializer::Initialize(UChooserTable* Chooser) const
 	StructData.Direction = EContextObjectDirection::Write;
 	
 	Chooser->OutputObjectType = UAnimationAsset::StaticClass();
+}
+
+void FNoPrimaryResultChooserInitializer::Initialize(UChooserTable* Chooser) const
+{
+	Chooser->ContextData = ContextData;
+	Chooser->ResultType = EObjectChooserResultType::NoPrimaryResult;
+
+	// Dummy result type
+	Chooser->OutputObjectType = UClass::StaticClass();
 }
 
 

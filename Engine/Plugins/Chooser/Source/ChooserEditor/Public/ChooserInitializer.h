@@ -46,3 +46,15 @@ struct FChooserPlayerInitializer : public FChooserInitializer
 	UPROPERTY(EditAnywhere, Category="AnimClass")
 	TObjectPtr<UClass> AnimClass;
 };
+
+USTRUCT(DisplayName="No Primary Result Chooser", Meta = (ToolTip="A ChooserTable for use in Blueprint, which returns no primary result but writes to outputs (useful if you are interested in returning only integral types like a float or string). Note: this table can't evaluate or nest other tables, and will set its outputs to the first row that matches (no 'multi' mode).") )
+struct FNoPrimaryResultChooserInitializer : public FChooserInitializer
+{
+	GENERATED_BODY()
+
+	virtual void Initialize(UChooserTable* Chooser) const override;
+	
+	// Parameter Objects or Structs from which the chooser can read or write properties 
+	UPROPERTY(EditAnywhere, DisplayName = "Parameters", NoClear, Meta = (ExpandByDefault, ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ContextObjectTypeBase"), Category = "Parameters")
+	TArray<FInstancedStruct> ContextData;
+};

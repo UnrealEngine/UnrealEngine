@@ -340,8 +340,22 @@ namespace UE::ChooserEditor
 		}
 		else if (RowIndex->RowIndex == SpecialIndex_AddRow)
 		{
-			// on the row past the end, show an Add button in the result column
-			if (ColumnName == Result)
+			// on the row past the end, show an Add button in the first column available
+			bool bIsLeftmostColumn;
+			if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+			{
+				bIsLeftmostColumn = ColumnName == Result;
+			}
+			else if (Chooser->ColumnsStructs.IsEmpty())
+			{
+				bIsLeftmostColumn = ColumnName == AddColumn;
+			}
+			else
+			{
+				bIsLeftmostColumn = ColumnName.GetNumber() == 1;
+			}
+			
+			if (bIsLeftmostColumn)
 			{
 				return SNew(SHorizontalBox)
 								+SHorizontalBox::Slot().AutoWidth()

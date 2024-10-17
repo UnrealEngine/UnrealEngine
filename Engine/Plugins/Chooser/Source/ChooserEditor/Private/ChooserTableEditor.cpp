@@ -1072,19 +1072,22 @@ void FChooserTableEditor::UpdateTableColumns()
 					.DefaultLabel(FText())
 					.ManualWidth(30));
 
-	HeaderRow->AddColumn(SHeaderRow::Column("Result")
-					.ManualWidth(300)
-					.HeaderContent()
-					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot()
-						.VAlign(VAlign_Top)
+	if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+	{
+		HeaderRow->AddColumn(SHeaderRow::Column("Result")
+						.ManualWidth(300)
+						.HeaderContent()
 						[
-							SNew(STextBlock)
-								.Text(LOCTEXT("Result", "Result"))
-								.ToolTipText(LOCTEXT("ResultTooltip", "The Result is the asset which will be returned if a row is selected (or other Chooser to evaluate to get the asset to return"))
-						]
-					]);
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot()
+							.VAlign(VAlign_Top)
+							[
+								SNew(STextBlock)
+									.Text(LOCTEXT("Result", "Result"))
+									.ToolTipText(LOCTEXT("ResultTooltip", "The Result is the asset which will be returned if a row is selected (or other Chooser to evaluate to get the asset to return"))
+							]
+						]);
+	}
 
 	FName ColumnId("ChooserColumn", 1);
 	int NumColumns = Chooser->ColumnsStructs.Num();	
@@ -1210,10 +1213,13 @@ void FChooserTableEditor::RefreshRowSelectionDetails()
 			Selection->Chooser = Chooser;
 			Selection->Row = SelectedItem->RowIndex;
 			Selection->SetFlags(RF_Standalone | RF_Transactional);
-
-			FInstancedStruct& Result = Chooser->ResultsStructs[SelectedItem->RowIndex];
-			Selection->Properties.AddProperties({ResultPropertyDesc});
-			Selection->Properties.SetValueStruct("Result", FConstStructView(FInstancedStruct::StaticStruct(), reinterpret_cast<uint8*>(&Result)));
+			
+			if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+			{
+				FInstancedStruct& Result = Chooser->ResultsStructs[SelectedItem->RowIndex];
+				Selection->Properties.AddProperties({ResultPropertyDesc});
+				Selection->Properties.SetValueStruct("Result", FConstStructView(FInstancedStruct::StaticStruct(), reinterpret_cast<uint8*>(&Result)));
+			}
 
 			int ColumnIndex = 0;
 			for (FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
@@ -1238,9 +1244,12 @@ void FChooserTableEditor::RefreshRowSelectionDetails()
 			Selection->Row = SelectedItem->RowIndex;
 			Selection->SetFlags(RF_Standalone | RF_Transactional);
 
-			FInstancedStruct& Result = Chooser->FallbackResult;
-			Selection->Properties.AddProperties({ResultPropertyDesc});
-			Selection->Properties.SetValueStruct("Result", FConstStructView(FInstancedStruct::StaticStruct(), reinterpret_cast<uint8*>(&Result)));
+			if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+			{
+				FInstancedStruct& Result = Chooser->FallbackResult;
+				Selection->Properties.AddProperties({ResultPropertyDesc});
+				Selection->Properties.SetValueStruct("Result", FConstStructView(FInstancedStruct::StaticStruct(), reinterpret_cast<uint8*>(&Result)));
+			}
 
 			int ColumnIndex = 0;
 			for (FInstancedStruct& ColumnData : Chooser->ColumnsStructs)
@@ -1500,35 +1509,86 @@ TSharedRef<SWidget>	FChooserTableEditor::MakeCreateRowMenu()
     UChooserTable* Chooser = GetChooser();
 	if (!Chooser->FallbackResult.IsValid())
 	{
-		MenuBuilder.AddSubMenu(
-			LOCTEXT("Add Fallback", "Add Fallback Result"),
-				LOCTEXT("Add Fallback Tooltip", "Add a Fallback row to the chooser, which will be used in the case where no other rows passed all filter columns"),
-				FNewMenuDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
+		if (Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult)
+		{
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("Add Fallback Output", "Add Fallback Output"),
+				LOCTEXT("Add Fallback Output Tooltip", "Add a Fallback row to the chooser, which will be used in the case where no other rows passed all filter columns"),
+				FSlateIcon(),
+				FUIAction(FExecuteAction::CreateLambda([this]()
 				{
 					UChooserTable* Chooser = GetChooser();
-					MakeCreateResultMenu(MenuBuilder, Chooser->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
+					const FScopedTransaction Transaction(LOCTEXT("Add Fallback Row Transaction", "Add Fallback Row"));
+					Chooser->Modify(true);
+					
+					// Just construct a dummy result to make sure all rows always have "valid results"
+					// You can't just leave a null result otherwise rows don't apply their output.
+					Chooser->FallbackResult.InitializeAs(FClassChooser::StaticStruct());
+					Chooser->FallbackResult.GetMutable<FClassChooser>().Class = UClass::StaticClass();
+					
+					UpdateTableRows();
+				}))
+			);
+		}
+		else
+		{
+			MenuBuilder.AddSubMenu(
+				LOCTEXT("Add Fallback", "Add Fallback Result"),
+					LOCTEXT("Add Fallback Tooltip", "Add a Fallback row to the chooser, which will be used in the case where no other rows passed all filter columns"),
+					FNewMenuDelegate::CreateLambda([this](FMenuBuilder& MenuBuilder)
 					{
 						UChooserTable* Chooser = GetChooser();
-						const FScopedTransaction Transaction(LOCTEXT("Add Fallback Row Transaction", "Add Fallback Row"));
-						Chooser->Modify(true);
-						Chooser->FallbackResult.InitializeAs(Type);
-						UpdateTableRows();
-					}));
-				})
-			);
-
+						MakeCreateResultMenu(MenuBuilder, Chooser->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
+						{
+							UChooserTable* Chooser = GetChooser();
+							const FScopedTransaction Transaction(LOCTEXT("Add Fallback Row Transaction", "Add Fallback Row"));
+							Chooser->Modify(true);
+							
+							Chooser->FallbackResult.InitializeAs(Type);
+							
+							UpdateTableRows();
+						}));
+					})
+				);
+		}
 	}
-
-	MakeCreateResultMenu(MenuBuilder, Chooser->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
+	
+	if (Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult)
 	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("Add Output Row", "Add Output Row"),
+			LOCTEXT("Add Output Row", "Add a regular row to the chooser"),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([this]()
+			{
+				UChooserTable* Chooser = GetChooser();
+				const FScopedTransaction Transaction(LOCTEXT("Add Row Transaction", "Add Row"));
+				Chooser->Modify(true);
 
-		UChooserTable* Chooser = GetChooser();
-		const FScopedTransaction Transaction(LOCTEXT("Add Row Transaction", "Add Row"));
-		Chooser->Modify(true);
-		Chooser->ResultsStructs.SetNum(Chooser->ResultsStructs.Num()+1);
-		Chooser->ResultsStructs.Last().InitializeAs(Type);
-		UpdateTableRows();
-	}));
+				// Just construct a dummy result to make sure all rows always have "valid results"
+				// You can't just leave a null result otherwise rows don't apply their output.
+				FInstancedStruct& NewResult = Chooser->ResultsStructs.AddDefaulted_GetRef();
+				NewResult.InitializeAs(FClassChooser::StaticStruct());
+				NewResult.GetMutable<FClassChooser>().Class = UClass::StaticClass();
+				
+				UpdateTableRows();
+			}))
+		);
+	}
+	else
+	{
+		MakeCreateResultMenu(MenuBuilder, Chooser->ResultType, FCreateStructDelegate::CreateLambda([this](UScriptStruct* Type)
+		{
+			UChooserTable* Chooser = GetChooser();
+			const FScopedTransaction Transaction(LOCTEXT("Add Row Transaction", "Add Row"));
+			Chooser->Modify(true);
+			
+			FInstancedStruct& NewResult = Chooser->ResultsStructs.AddDefaulted_GetRef();
+			NewResult.InitializeAs(Type);
+			
+			UpdateTableRows();
+		}));
+	}
 
 	return MenuBuilder.MakeWidget();
 }

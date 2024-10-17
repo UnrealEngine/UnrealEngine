@@ -11,11 +11,10 @@
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "EdGraphSchema_K2.h"
-#include "EdGraphSchema_K2_Actions.h"
 #include "EditorCategoryUtils.h"
+#include "IHasContext.h"
 #include "Internationalization/Internationalization.h"
 #include "K2Node_CallFunction.h"
-#include "K2Node_MakeArray.h"
 #include "K2Node_MakeStruct.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/CompilerResultsLog.h"
@@ -355,10 +354,22 @@ void UK2Node_EvaluateChooser2::ChooserChanged()
 	{
 		UnregisterChooserCallback();
 	
+		bShowModeSetting = false;
+		
 		if (Chooser)
 		{
 			Chooser->OnOutputObjectTypeChanged.AddUObject(this, &UK2Node_EvaluateChooser2::ResultTypeChanged);
 			Chooser->OnContextClassChanged.AddUObject(this, &UK2Node::ReconstructNode);
+			
+			if (Chooser->ResultType != EObjectChooserResultType::NoPrimaryResult)
+			{
+				bShowModeSetting = true;
+			}
+			else
+			{
+				// NoPrimaryResult tables only set the output to their first result anyway
+				Mode = EEvaluateChooserMode::FirstResult;
+			}
 		}
 	
 		CurrentCallbackChooser = Chooser;
@@ -388,8 +399,6 @@ void UK2Node_EvaluateChooser2::PreloadRequiredAssets()
 void UK2Node_EvaluateChooser2::AllocateDefaultPins()
 {
 	Super::AllocateDefaultPins();
-	
-	UClass* ResultType = UObject::StaticClass();
 
 	if (!FindPin(UEdGraphSchema_K2::PN_Execute, EGPD_Input))
 	{
@@ -405,6 +414,12 @@ void UK2Node_EvaluateChooser2::AllocateDefaultPins()
 
 	if (Chooser)
 	{
+		// We show input struct contexts pins as "references", because the supplied struct might get modified if it's an In/Out param.
+		// We also show output struct contexts pins as references, to show they are there just for convenience and actually pointing to the very same
+		// struct that the one on the input side.
+		FCreatePinParams StructContextPinCreationParams;
+		StructContextPinCreationParams.bIsReference = true;
+		
 		for (FInstancedStruct& ContextDataEntry : Chooser->ContextData)
 		{
 			if (ContextDataEntry.IsValid())
@@ -434,7 +449,7 @@ void UK2Node_EvaluateChooser2::AllocateDefaultPins()
 						}
 						else
 						{
-							CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Struct, StructContext.Struct, StructContext.Struct.GetFName());
+							CreatePin(EGPD_Input, UEdGraphSchema_K2::PC_Struct, StructContext.Struct, StructContext.Struct.GetFName(), StructContextPinCreationParams);
 						}
 					}
 
@@ -446,7 +461,7 @@ void UK2Node_EvaluateChooser2::AllocateDefaultPins()
 						}
 						else
 						{
-							CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Struct, StructContext.Struct, StructContext.Struct.GetFName());
+							CreatePin(EGPD_Output, UEdGraphSchema_K2::PC_Struct, StructContext.Struct, StructContext.Struct.GetFName(), StructContextPinCreationParams);
 						}
 					}
 
@@ -470,28 +485,41 @@ void UK2Node_EvaluateChooser2::AllocateDefaultPins()
 				}
 			}
 		}
-	}
+		
+		UEdGraphPin* ResultPin = FindPin(TEXT("Result"), EGPD_Output);
+		if (Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult)
+		{
+			// No need to keep existing result pin if this chooser doesn't work with primary results
+			if (ResultPin)
+			{
+				RemovePin(ResultPin);
+			}
+		}
+		else
+		{
+			UClass* ResultType = UObject::StaticClass();
+			bool bResultIsClass = false;
+			if (Chooser->OutputObjectType)
+			{
+				ResultType = Chooser->OutputObjectType;
+				bResultIsClass = Chooser->ResultType == EObjectChooserResultType::ClassResult;
+			}
 
-	bool bResultIsClass = false;
-   	if (Chooser && Chooser->OutputObjectType)
-   	{
-   		ResultType = Chooser->OutputObjectType;
-   		bResultIsClass = Chooser->ResultType == EObjectChooserResultType::ClassResult;
-   	}
-
-	if (UEdGraphPin* ResultPin = FindPin(TEXT("Result"), EGPD_Output))
-	{
-		ResultPin->PinType.PinCategory = bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;
-		ResultPin->PinType.PinSubCategoryObject = ResultType;
-		ResultPin->PinType.ContainerType = (Mode == EEvaluateChooserMode::AllResults) ? EPinContainerType::Array : EPinContainerType::None;
-	}
-	else
-	{
-		UEdGraphNode::FCreatePinParams PinParams;
-		PinParams.ContainerType = (Mode == EEvaluateChooserMode::AllResults) ? EPinContainerType::Array : EPinContainerType::None;
-		PinParams.ValueTerminalType.TerminalCategory =  bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;
+			if (ResultPin)
+			{
+				ResultPin->PinType.PinCategory = bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;
+				ResultPin->PinType.PinSubCategoryObject = ResultType;
+				ResultPin->PinType.ContainerType = (Mode == EEvaluateChooserMode::AllResults) ? EPinContainerType::Array : EPinContainerType::None;
+			}
+			else
+			{
+				UEdGraphNode::FCreatePinParams PinParams;
+				PinParams.ContainerType = (Mode == EEvaluateChooserMode::AllResults) ? EPinContainerType::Array : EPinContainerType::None;
+				PinParams.ValueTerminalType.TerminalCategory =  bResultIsClass ? UEdGraphSchema_K2::PC_Class : UEdGraphSchema_K2::PC_Object;
 				
-		CreatePin(EGPD_Output, PinParams.ValueTerminalType.TerminalCategory, ResultType, TEXT("Result"), PinParams);
+				CreatePin(EGPD_Output, PinParams.ValueTerminalType.TerminalCategory, ResultType, TEXT("Result"), PinParams);
+			}
+		}
 	}
 }
 
@@ -575,7 +603,8 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 
 	UEdGraphPin* ExecInput = GetExecPin();
 	UEdGraphPin* ExecOutput = GetPassThroughPin(ExecInput);
-	UEdGraphPin* ResultPin = FindPinChecked(TEXT("Result"));
+	UEdGraphPin* ResultPin = FindPin(TEXT("Result"));
+	check(ResultPin || (Chooser && Chooser->ResultType == EObjectChooserResultType::NoPrimaryResult));
 
 	UEdGraphPin* PreviousNodeExecOutput = nullptr;
 	
@@ -801,9 +830,11 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 				}
 			}
 		}
-				
 
-		CompilerContext.MovePinLinksToIntermediate(*ResultPin, *OutputPin);
+		if (ResultPin)
+		{
+			CompilerContext.MovePinLinksToIntermediate(*ResultPin, *OutputPin);
+		}
 	}
 	
 	BreakAllNodeLinks();

@@ -106,7 +106,7 @@ class UK2Node_EvaluateChooser2 : public UK2Node
 	//~ End UEdGraphNode Interface.
 
 	//~ Begin UK2Node Interface.
-	virtual bool IsNodePure() const override { return true; }
+	virtual bool IsNodePure() const override { return false; }
 	virtual bool NodeCausesStructuralBlueprintChange() const override { return true; }
 	virtual void PostReconstructNode() override;
 	virtual void ExpandNode(class FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph) override;
@@ -130,8 +130,11 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Chooser")
 	TObjectPtr<UChooserTable> Chooser;
 
-	UPROPERTY(EditAnywhere, Category = "Chooser")
+	UPROPERTY(EditAnywhere, Category = "Chooser", Meta = (EditConditionHides, EditCondition="bShowModeSetting"))
 	EEvaluateChooserMode Mode;
+
+	UPROPERTY(Transient)
+	bool bShowModeSetting = false;
 
 	/** Tooltip text for this node. */
 	FText NodeTooltip;

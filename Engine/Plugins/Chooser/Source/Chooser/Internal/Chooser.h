@@ -180,12 +180,12 @@ public:
 	UPROPERTY(EditAnywhere, NoClear, DisplayName = "Results", Meta = (ExcludeBaseStruct, BaseStruct = "/Script/Chooser.ObjectChooserBase"), Category = "Hidden")
 	TArray<FInstancedStruct> ColumnsStructs;
 	
-	// The kind of output this chooser has (Object or Class)
-    UPROPERTY(EditAnywhere, DisplayName = "Result Type", Category="Result")
+	// The kind of output this chooser has (Object or Class or No primary result)
+    UPROPERTY(EditAnywhere, DisplayName = "Result Type", Category="Result", Meta = (EditConditionHides, EditCondition="ResultType != EObjectChooserResultType::NoPrimaryResult"))
     EObjectChooserResultType ResultType = EObjectChooserResultType::ObjectResult;
 
 	// The Class of Object this Chooser returns when ResultType is set to ObjectOfType, or the Parent Class of the Classes returned by this chooser when ResultType is set to ClassOfType
-	UPROPERTY(EditAnywhere, DisplayName= "Result Class", Category="Result", Meta = (AllowAbstract=true))
+	UPROPERTY(EditAnywhere, DisplayName= "Result Class", Category="Result", Meta = (AllowAbstract=true, EditConditionHides, EditCondition="ResultType != EObjectChooserResultType::NoPrimaryResult"))
 	TObjectPtr<UClass> OutputObjectType;
 	
 	// Parameter Objects or Structs from which the chooser can read or write properties 
