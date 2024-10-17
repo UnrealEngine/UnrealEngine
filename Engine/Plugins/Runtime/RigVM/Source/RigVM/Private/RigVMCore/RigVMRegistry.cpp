@@ -1672,20 +1672,25 @@ const FRigVMFunction* FRigVMRegistry_NoLock::FindFunction_NoLock(const TCHAR* In
 			for(const FCoreRedirect* Redirect : Redirects)
 			{
 				FString NewStructOrFactoryName = Redirect->NewName.ObjectName.ToString();
-				if(bIsDispatchFactory)
+
+				// Check name differs - this could just be a struct that moved package
+				if(NewStructOrFactoryName != StructOrFactoryName)
 				{
-					NewStructOrFactoryName = FRigVMDispatchFactory::DispatchPrefix + NewStructOrFactoryName;
-				}
-				else
-				{
-					NewStructOrFactoryName = StructPrefix + NewStructOrFactoryName;
-				}
-				const FRigVMFunction* RedirectedFunction = FindFunction_NoLock(*(NewStructOrFactoryName + TEXT("::") + SuffixString), InTypeResolver);
-				if(RedirectedFunction)
-				{
-					FRigVMRegistry_NoLock& MutableRegistry = Get(LockType_Write);
-					MutableRegistry.FunctionNameToIndex.Add(InName, RedirectedFunction->Index);
-					return RedirectedFunction;
+					if(bIsDispatchFactory)
+					{
+						NewStructOrFactoryName = FRigVMDispatchFactory::DispatchPrefix + NewStructOrFactoryName;
+					}
+					else
+					{
+						NewStructOrFactoryName = StructPrefix + NewStructOrFactoryName;
+					}
+					const FRigVMFunction* RedirectedFunction = FindFunction_NoLock(*(NewStructOrFactoryName + TEXT("::") + SuffixString), InTypeResolver);
+					if(RedirectedFunction)
+					{
+						FRigVMRegistry_NoLock& MutableRegistry = Get(LockType_Write);
+						MutableRegistry.FunctionNameToIndex.Add(InName, RedirectedFunction->Index);
+						return RedirectedFunction;
+					}
 				}
 			}
 		}
