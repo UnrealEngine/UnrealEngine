@@ -73,9 +73,9 @@ public:
 	virtual UNiagaraDataInterface* GetDefaultValueDataInterface() = 0;
 
 	/** Gets the object reference representing the default value for the parameter. */
-	virtual UObject* GetDefaultValueObjectAsset() = 0;
+	virtual TObjectPtr<UObject> GetDefaultValueObjectAsset() = 0;
 	/** Sets the object reference representing the default value for the parameter. */
-	virtual void SetDefaultValueObjectAsset(UObject*) = 0;
+	virtual void SetDefaultValueObjectAsset(TObjectPtr<UObject>) = 0;
 
 	/** Called to notify the parameter view model that a property on the default value has been changed by the UI. */
 	virtual void NotifyDefaultValuePropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent) = 0;

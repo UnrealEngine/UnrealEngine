@@ -385,7 +385,7 @@ void FNiagaraUserParameterNodeBuilder::AddCustomMenuActionsForParameter(FDetailW
 				return;
 			}
 
-			FPropertyEditorClipboard::ClipboardCopy(*CurrentParameterValue.GetUObject()->GetPathName());
+			FPropertyEditorClipboard::ClipboardCopy(*CurrentParameterValue.GetUObject().GetPathName());
 		});
 		WidgetRow.CopyAction(CopyAction);
 

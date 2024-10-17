@@ -28,12 +28,12 @@ struct FNiagaraVariant
 	FNiagaraVariant(const FNiagaraVariant&) = default;
 	FNiagaraVariant& operator=(const FNiagaraVariant&) = default;
 	NIAGARA_API explicit FNiagaraVariant(UNiagaraDataInterface* InDataInterface);
-	NIAGARA_API explicit FNiagaraVariant(UObject* InObject);
+	NIAGARA_API explicit FNiagaraVariant(TObjectPtr<UObject> InObject);
 	NIAGARA_API explicit FNiagaraVariant(const TArray<uint8>& InBytes);
 	NIAGARA_API FNiagaraVariant(const void* InBytes, int32 Size);
 
-	NIAGARA_API UObject* GetUObject() const;
-	NIAGARA_API void SetUObject(UObject* InObject);
+	NIAGARA_API TObjectPtr<UObject> GetUObject() const;
+	NIAGARA_API void SetUObject(TObjectPtr<UObject> InObject);
 
 	NIAGARA_API UNiagaraDataInterface* GetDataInterface() const;
 	NIAGARA_API void SetDataInterface(UNiagaraDataInterface* InDataInterface);

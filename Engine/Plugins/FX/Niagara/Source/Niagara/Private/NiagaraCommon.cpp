@@ -4,6 +4,8 @@
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RenderUtils.h"
+#include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/StringBuilder.h"
 #include "NiagaraComponent.h"
 #include "NiagaraComponentSettings.h"
@@ -77,6 +79,10 @@ static FAutoConsoleVariableRef CVarNiagaraLogVerboseWarnings(
 
 FNiagaraSystemUpdateContext::~FNiagaraSystemUpdateContext()
 {
+	// IncrementalCook: Add a ResetContext scope so that dereferences of the Components we gathered do not
+	// record build dependencies from our caller to those components. We are providing an update event
+	// to the components we gathered; we are not using them for any modifications of our caller.
+	UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
 	CommitUpdate();
 }
 
@@ -179,70 +185,66 @@ void FNiagaraSystemUpdateContext::AddSoloComponent(UNiagaraComponent* Component,
 
 void FNiagaraSystemUpdateContext::Add(const UNiagaraSystem* System, bool bReInit)
 {
-	for (TObjectIterator<UNiagaraComponent> It; It; ++It)
-	{
-		UNiagaraComponent* Comp = *It;
-		check(Comp);
-		if (Comp->GetAsset() == System)
+	AddComponentsWithMatchingSystem(bReInit,
+		[System](const UNiagaraSystem* SystemOnComponent)
 		{
-			bool bAllowDestroySystemSim = true;
-			AddInternal(Comp, bReInit, bAllowDestroySystemSim);
-		}
-	}
+			return SystemOnComponent == System;
+		});
 }
 #if WITH_EDITORONLY_DATA
 
 void FNiagaraSystemUpdateContext::Add(const FVersionedNiagaraEmitter& Emitter, bool bReInit)
 {
-	for (TObjectIterator<UNiagaraComponent> It; It; ++It)
-	{
-		UNiagaraComponent* Comp = *It;
-		check(Comp);
-		UNiagaraSystem* System = Comp->GetAsset();
-
-		// only worry about systems that are fully loaded (and don't force it to be fully loaded just because it shows up in the iterator
-		if (System && System->bFullyLoaded && System->UsesEmitter(Emitter))
+	AddComponentsWithMatchingSystem(bReInit,
+		[&Emitter](const UNiagaraSystem* System)
 		{
-			bool bAllowDestroySystemSim = true;
-			AddInternal(Comp, bReInit, bAllowDestroySystemSim);
-		}
-	}
+			// only worry about systems that are fully loaded (and don't force it to be fully loaded just because it shows up in the iterator
+			return System->bFullyLoaded && System->UsesEmitter(Emitter);
+		});
 }
 
 void FNiagaraSystemUpdateContext::Add(const UNiagaraScript* Script, bool bReInit)
 {
-	for (TObjectIterator<UNiagaraComponent> It; It; ++It)
-	{
-		UNiagaraComponent* Comp = *It;
-		check(Comp);
-
-		// only worry about systems that are fully loaded (and don't force it to be fully loaded just because it shows up in the iterator
-		UNiagaraSystem* System = Comp->GetAsset();
-		if (System && System->bFullyLoaded && System->UsesScript(Script))
+	AddComponentsWithMatchingSystem(bReInit,
+		[Script](const UNiagaraSystem* System)
 		{
-			bool bAllowDestroySystemSim = true;
-			AddInternal(Comp, bReInit, bAllowDestroySystemSim);
-		}
-	}
+			// only worry about systems that are fully loaded (and don't force it to be fully loaded just because it shows up in the iterator)
+			return System->bFullyLoaded && System->UsesScript(Script);
+		});
 }
 
 void FNiagaraSystemUpdateContext::Add(const UNiagaraParameterCollection* Collection, bool bReInit)
 {
+	AddComponentsWithMatchingSystem(bReInit,
+		[Collection](const UNiagaraSystem* System)
+		{
+			// only worry about systems that are fully loaded (and don't force it to be fully loaded just because it shows up in the iterator)
+			return System->bFullyLoaded && System->UsesCollection(Collection);
+		});
+}
+
+#endif
+
+template <typename SystemMatchesFunc>
+void FNiagaraSystemUpdateContext::AddComponentsWithMatchingSystem(bool bReInit, SystemMatchesFunc&& SystemMatches)
+{
+
+	// IncrementalCook: Add a ResetContext scope so that dereferences of the Components we gather do not
+	// record build dependencies from our caller to those components. We are providing an update event
+	// to the components we gather; we are not using them for any modifications of our caller.
+	UE_TRACK_REFERENCING_OPNAME_SCOPED(PackageAccessTrackingOps::NAME_ResetContext);
 	for (TObjectIterator<UNiagaraComponent> It; It; ++It)
 	{
 		UNiagaraComponent* Comp = *It;
 		check(Comp);
 		UNiagaraSystem* System = Comp->GetAsset();
-
-		// only worry about systems that are fully loaded (and don't force it to be fully loaded just because it shows up in the iterator
-		if (System && System->bFullyLoaded && System->UsesCollection(Collection))
+		if (System && SystemMatches(System))
 		{
 			bool bAllowDestroySystemSim = true;
 			AddInternal(Comp, bReInit, bAllowDestroySystemSim);
 		}
 	}
 }
-#endif
 
 void FNiagaraSystemUpdateContext::AddInternal(UNiagaraComponent* Comp, bool bReInit, bool bAllowDestroySystemSim)
 {

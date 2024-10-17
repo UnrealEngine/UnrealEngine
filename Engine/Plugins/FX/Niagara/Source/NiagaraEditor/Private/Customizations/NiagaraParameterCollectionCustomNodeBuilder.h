@@ -141,8 +141,8 @@ public:
 								.ObjectPath_Lambda(
 									[Parameter]() -> FString
 									{
-										UObject* DefaultValueObject = Parameter->GetDefaultValueObjectAsset();
-										return DefaultValueObject ? DefaultValueObject->GetPathName() : FString();
+										TObjectPtr<UObject> DefaultValueObject = Parameter->GetDefaultValueObjectAsset();
+										return DefaultValueObject ? DefaultValueObject.GetPathName() : FString();
 									}
 								)
 								.DisplayBrowse(true)

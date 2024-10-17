@@ -113,8 +113,8 @@ public:
 	UNiagaraDataInterface* GetDataInterface() const;
 	void SetDataInterface(UNiagaraDataInterface* InDataInterface);
 	
-	UObject* GetObjectAsset() const;
-	void SetObjectAsset(UObject* Object);
+	TObjectPtr<UObject> GetObjectAsset() const;
+	void SetObjectAsset(TObjectPtr<UObject> Object);
 
 private:
 	void DataInterfaceChanged();

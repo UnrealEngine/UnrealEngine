@@ -511,7 +511,7 @@ UNiagaraDataInterface* FNiagaraCompilationGraphBridge::GetCollectionDataInterfac
 	return Collection->GetDefaultInstance()->GetParameterStore().GetDataInterface(Variable);
 }
 
-UObject* FNiagaraCompilationGraphBridge::GetCollectionUObject(FParameterCollection Collection, const FNiagaraVariable& Variable)
+TObjectPtr<UObject> FNiagaraCompilationGraphBridge::GetCollectionUObject(FParameterCollection Collection, const FNiagaraVariable& Variable)
 {
 	return Collection->GetDefaultInstance()->GetParameterStore().GetUObject(Variable);
 }

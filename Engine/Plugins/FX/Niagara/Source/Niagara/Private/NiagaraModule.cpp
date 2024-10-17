@@ -1546,7 +1546,7 @@ bool FNiagaraTypeDefinition::Serialize(FArchive& Ar)
 				StructToResetOnExit = StructDef;
 				ClassStructOrEnum = FNiagaraTypeHelper::GetLWCStruct(StructDef);
 				check(ClassStructOrEnum);
-				check(ClassStructOrEnum->GetOutermost() != GetTransientPackage());
+				check(ClassStructOrEnum.GetPackage() != GetTransientPackage());
 			}
 		}
 	}

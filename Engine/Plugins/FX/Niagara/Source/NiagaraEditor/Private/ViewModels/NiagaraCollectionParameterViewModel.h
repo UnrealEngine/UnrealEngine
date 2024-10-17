@@ -28,8 +28,8 @@ public:
 	virtual EDefaultValueType GetDefaultValueType() override;
 	virtual TSharedRef<FStructOnScope> GetDefaultValueStruct() override;
 	virtual UNiagaraDataInterface* GetDefaultValueDataInterface() override;
-	virtual UObject* GetDefaultValueObjectAsset() override;
-	virtual void SetDefaultValueObjectAsset(UObject*) override;
+	virtual TObjectPtr<UObject> GetDefaultValueObjectAsset() override;
+	virtual void SetDefaultValueObjectAsset(TObjectPtr<UObject>) override;
 	virtual void NotifyDefaultValuePropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent) override;
 	virtual void NotifyBeginDefaultValueChange() override;
 	virtual void NotifyEndDefaultValueChange() override;

@@ -546,7 +546,7 @@ void FNiagaraScriptInputCollectionViewModel::OnParameterValueChangedInternal(TSh
 		}
 		else if (ChangedParameter->GetDefaultValueType() == INiagaraParameterViewModel::EDefaultValueType::ObjectAsset)
 		{
-			UObject* NewObject = ChangedParameter->GetDefaultValueObjectAsset();
+			TObjectPtr<UObject> NewObject = ChangedParameter->GetDefaultValueObjectAsset();
 
 			for (UNiagaraNodeInput* InputNodeToUpdate : InputNodesToUpdate)
 			{

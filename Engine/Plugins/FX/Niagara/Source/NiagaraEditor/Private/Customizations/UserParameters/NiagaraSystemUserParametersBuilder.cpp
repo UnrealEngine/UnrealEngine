@@ -545,14 +545,14 @@ FString FNiagaraSystemUserParameterBuilder::GetObjectAssetPathForUserParameter(F
 	ensure(UserParameter.GetType().IsUObject() && UserParameter.GetType().IsDataInterface() == false);
 	FNiagaraVariant Variant = GetCurrentParameterValue(UserParameter);
 
-	if(Variant.IsValid() == false)
+	if (Variant.IsValid() == false)
 	{
 		return FString();
 	}
 	
-	if(UObject* Object = Variant.GetUObject())
+	if (TObjectPtr<UObject> Object = Variant.GetUObject())
 	{
-		return Object->GetPathName();
+		return Object.GetPathName();
 	}
 	
 	return FString();

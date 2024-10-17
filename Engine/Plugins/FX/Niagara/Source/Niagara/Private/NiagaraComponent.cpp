@@ -2884,7 +2884,7 @@ void FixInvalidUserParameters(FNiagaraUserRedirectionParameterStore& ParameterSt
 			// If the correctly named parameter is also in the collection then both parameters need to be removed and the 
 			// correct one re-added.  First we need to cache the value of the parameter so that it's not lost on removal.
 			UNiagaraDataInterface* DataInterfaceValue = nullptr;
-			UObject* ObjectValue = nullptr;
+			TObjectPtr<UObject> ObjectValue = nullptr;
 			TArray<uint8> DataValue;
 			if (IncorrectlyNamedParameter.IsDataInterface())
 			{
@@ -3329,7 +3329,7 @@ void UNiagaraComponent::EnsureOverrideParametersConsistent() const
 			}
 			else if (Key.IsUObject())
 			{
-				const UObject* ActualObj = OverrideParameters.GetUObject(Key);
+				TObjectPtr<const UObject> ActualObj = OverrideParameters.GetUObject(Key);
 				if (ActualObj != nullptr)
 				{
 					ensureAlways(OverrideValue.GetUObject() == ActualObj);
@@ -3472,7 +3472,7 @@ void UNiagaraComponent::CopyParametersFromAsset(bool bResetExistingOverrideParam
 			}
 			else if (ExistingOverrideVar.IsUObject())
 			{
-				UObject* ExistingUObject = ExistingOverrideParameters.GetUObject(ExistingOverrideVar.Offset);
+				TObjectPtr<UObject> ExistingUObject = ExistingOverrideParameters.GetUObject(ExistingOverrideVar.Offset);
 				OverrideParameters.SetUObject(ExistingUObject, ExistingOverrideVar);
 			}
 			else

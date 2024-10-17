@@ -660,7 +660,7 @@ static FText GetFormattedDeprecationMessage(const FVersionedNiagaraScriptData* S
 
 	if (ScriptData->DeprecationRecommendation != nullptr)
 	{
-		Args.Add(TEXT("Recommendation"), FText::FromString(ScriptData->DeprecationRecommendation->GetPathName()));
+		Args.Add(TEXT("Recommendation"), FText::FromString(ScriptData->DeprecationRecommendation.GetPathName()));
 	}
 
 	if (ScriptData->DeprecationMessage.IsEmptyOrWhitespace() == false)

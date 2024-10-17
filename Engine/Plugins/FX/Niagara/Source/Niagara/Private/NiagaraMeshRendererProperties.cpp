@@ -797,7 +797,7 @@ void UNiagaraMeshRendererProperties::GetUsedMaterials(const FNiagaraEmitterInsta
 			ApplyMaterialOverrides(EmitterInstance, OrderedMeshMaterials);
 
 			OutMaterials.Reserve(OutMaterials.Num() + OrderedMeshMaterials.Num());
-			for (UMaterialInterface* MaterialInterface : OrderedMeshMaterials)
+			for (TObjectPtr<UMaterialInterface> MaterialInterface : OrderedMeshMaterials)
 			{
 				if (MaterialInterface)
 				{

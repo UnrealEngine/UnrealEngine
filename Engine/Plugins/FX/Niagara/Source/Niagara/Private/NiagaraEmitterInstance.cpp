@@ -143,7 +143,7 @@ bool FNiagaraEmitterInstance::GetBoundRendererValue_GT(const FNiagaraVariableBas
 	return false;
 }
 
-UObject* FNiagaraEmitterInstance::FindBinding(const FNiagaraVariable& InVariable) const
+TObjectPtr<UObject> FNiagaraEmitterInstance::FindBinding(const FNiagaraVariable& InVariable) const
 {
 	if (!InVariable.IsValid())
 	{

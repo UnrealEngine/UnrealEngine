@@ -362,7 +362,7 @@ public:
 
 	FORCEINLINE TArray<FNiagaraParameterStore*>& GetSourceParameterStores() { return SourceStores; }
 
-	FORCEINLINE const TArray<UObject*>& GetUObjects()const { return UObjects; }
+	FORCEINLINE const TArray<TObjectPtr<UObject>>& GetUObjects()const { return UObjects; }
 	FORCEINLINE const TArray<UNiagaraDataInterface*>& GetDataInterfaces()const { return DataInterfaces; }
 	FORCEINLINE const TArray<uint8>& GetParameterDataArray()const { return ParameterData; }
 
@@ -481,7 +481,7 @@ public:
 	NIAGARA_API void SortParameters();
 
 	/** Returns the UObject at the passed offset. */
-	FORCEINLINE UObject* GetUObject(int32 Offset)const
+	FORCEINLINE TObjectPtr<UObject> GetUObject(int32 Offset)const
 	{
 		if (UObjects.IsValidIndex(Offset))
 		{
@@ -491,11 +491,11 @@ public:
 		return nullptr;
 	}
 
-	FORCEINLINE UObject* GetUObject(const FNiagaraVariable& Parameter)const
+	FORCEINLINE TObjectPtr<UObject> GetUObject(const FNiagaraVariable& Parameter)const
 	{
 		int32 Offset = IndexOf(Parameter);
-		UObject* Obj = GetUObject(Offset);
-		checkSlow(!Obj || Obj->IsA(Parameter.GetType().GetClass()));
+		TObjectPtr<UObject> Obj = GetUObject(Offset);
+		checkSlow(!Obj || Obj.IsA(Parameter.GetType().GetClass()));
 		return Obj;
 	}
 
@@ -596,13 +596,13 @@ public:
 		}
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetUObject(UObject* InObject, int32 Offset)
+	FORCEINLINE_DEBUGGABLE void SetUObject(TObjectPtr<UObject> InObject, int32 Offset)
 	{
 		UObjects[Offset] = InObject;
 		OnUObjectChange();
 	}
 
-	FORCEINLINE_DEBUGGABLE void SetUObject(UObject* InObject, const FNiagaraVariable& Parameter)
+	FORCEINLINE_DEBUGGABLE void SetUObject(TObjectPtr<UObject> InObject, const FNiagaraVariable& Parameter)
 	{
 		int32 Offset = IndexOf(Parameter);
 		if (Offset != INDEX_NONE)
@@ -888,8 +888,8 @@ FORCEINLINE_DEBUGGABLE void FNiagaraParameterStoreBinding::Dump(const FNiagaraPa
 			UE_LOG(LogNiagara, Log, TEXT("| UObject | %s %s: Src:%d - Dest:%d\n"), *Param.GetType().GetName(), *Param.GetName().ToString(), Binding.SrcOffset, Binding.DestOffset);
 
 			//Also ensure the param has been pushed correctly.
-			const UObject* SrcData = SrcStore->GetUObjects()[Binding.SrcOffset];
-			const UObject* DestData = DestStore->GetUObjects()[Binding.DestOffset];
+			TObjectPtr<const UObject> SrcData = SrcStore->GetUObjects()[Binding.SrcOffset];
+			TObjectPtr<const UObject> DestData = DestStore->GetUObjects()[Binding.DestOffset];
 			if (!ensure(SrcData == DestData))
 			{
 				UE_LOG(LogNiagara, Log, TEXT("Data interface parameter in dest store is incorrect!\n"));
@@ -1244,7 +1244,7 @@ struct FNiagaraParameterDirectBinding<UObject*>
 
 	FORCEINLINE bool IsBound()const { return UObjectOffset != INDEX_NONE; }
 
-	UObject* Init(FNiagaraParameterStore& InStore, const FNiagaraVariable& DestVariable)
+	TObjectPtr<UObject> Init(FNiagaraParameterStore& InStore, const FNiagaraVariable& DestVariable)
 	{
 		if (DestVariable.IsValid())
 		{
@@ -1254,7 +1254,7 @@ struct FNiagaraParameterDirectBinding<UObject*>
 
 			check(BoundVariable.GetType().IsUObject());
 			UObjectOffset = BoundStore->IndexOf(DestVariable);
-			UObject* Ret = BoundStore->GetUObject(UObjectOffset);
+			TObjectPtr<UObject> Ret = BoundStore->GetUObject(UObjectOffset);
 			return Ret;
 		}
 		return nullptr;
@@ -1271,7 +1271,7 @@ struct FNiagaraParameterDirectBinding<UObject*>
 		}
 	}
 
-	FORCEINLINE UObject* GetValue() const
+	FORCEINLINE TObjectPtr<UObject> GetValue() const
 	{
 		if (UObjectOffset != INDEX_NONE)
 		{

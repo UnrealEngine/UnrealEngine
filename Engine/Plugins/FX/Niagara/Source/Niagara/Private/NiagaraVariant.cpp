@@ -13,7 +13,7 @@ FNiagaraVariant::FNiagaraVariant()
 	DataInterface = nullptr;
 }
 
-FNiagaraVariant::FNiagaraVariant(UObject* InObject)
+FNiagaraVariant::FNiagaraVariant(TObjectPtr<UObject> InObject)
 {
 	CurrentMode = ENiagaraVariantMode::Object;
 	Object = InObject;
@@ -43,13 +43,13 @@ FNiagaraVariant::FNiagaraVariant(const void* InBytes, int32 Size)
 	Object = nullptr;
 }
 
-UObject* FNiagaraVariant::GetUObject() const 
+TObjectPtr<UObject> FNiagaraVariant::GetUObject() const
 {
 	ensure(CurrentMode == ENiagaraVariantMode::Object);
 	return Object;
 }
 
-void FNiagaraVariant::SetUObject(UObject* InObject)
+void FNiagaraVariant::SetUObject(TObjectPtr<UObject> InObject)
 {
 	ensure(CurrentMode == ENiagaraVariantMode::None || CurrentMode == ENiagaraVariantMode::Object);
 

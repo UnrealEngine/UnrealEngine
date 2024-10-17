@@ -166,12 +166,12 @@ UNiagaraDataInterface* FNiagaraScriptParameterViewModel::GetDefaultValueDataInte
 	return ValueDataInterface;
 }
 
-UObject* FNiagaraScriptParameterViewModel::GetDefaultValueObjectAsset()
+TObjectPtr<UObject> FNiagaraScriptParameterViewModel::GetDefaultValueObjectAsset()
 {
 	return ValueObjectAsset;
 }
 
-void FNiagaraScriptParameterViewModel::SetDefaultValueObjectAsset(UObject* Object)
+void FNiagaraScriptParameterViewModel::SetDefaultValueObjectAsset(TObjectPtr<UObject> Object)
 {
 	ValueObjectAsset = Object;
 	OnDefaultValueChangedDelegate.Broadcast();

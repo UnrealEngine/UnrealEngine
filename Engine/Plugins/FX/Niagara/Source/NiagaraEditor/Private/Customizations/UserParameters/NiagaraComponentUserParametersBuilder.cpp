@@ -204,7 +204,7 @@ public:
 
 	FString GetCurrentAssetPath() const
 	{
-		UObject* CurrentObject = nullptr;
+		TObjectPtr<UObject> CurrentObject = nullptr;
 		
 		TWeakObjectPtr<UNiagaraComponent> RawComponent = GetComponent();
 
@@ -227,7 +227,7 @@ public:
 			}
 		}
 
-		return CurrentObject != nullptr ? CurrentObject->GetPathName() : FString();
+		return CurrentObject != nullptr ? CurrentObject.GetPathName() : FString();
 	}
 
 	void SetParameterEditor(TSharedRef<SNiagaraParameterEditor> InParameterEditor)

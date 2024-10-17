@@ -468,7 +468,7 @@ void FNiagaraSystemInstanceController::SetVariable(FName InVariableName, TWeakOb
 	if (OverrideParameters)
 	{
 		const FNiagaraVariable VariableDesc(FNiagaraTypeDefinition::GetUMaterialDef(), InVariableName);
-		UObject* CurrentValue = OverrideParameters->GetUObject(VariableDesc);
+		TObjectPtr<UObject> CurrentValue = OverrideParameters->GetUObject(VariableDesc);
 		UMaterialInterface* NewValue = InValue.Get();
 		OverrideParameters->SetUObject(NewValue, VariableDesc);
 		if (CurrentValue != NewValue)
@@ -483,7 +483,7 @@ void FNiagaraSystemInstanceController::SetVariable(FName InVariableName, TWeakOb
 	if (OverrideParameters)
 	{
 		const FNiagaraVariable VariableDesc(FNiagaraTypeDefinition::GetUStaticMeshDef(), InVariableName);
-		UObject* CurrentValue = OverrideParameters->GetUObject(VariableDesc);
+		TObjectPtr<UObject> CurrentValue = OverrideParameters->GetUObject(VariableDesc);
 		UStaticMesh* NewValue = InValue.Get();
 		OverrideParameters->SetUObject(NewValue, VariableDesc);
 		if (CurrentValue != NewValue)

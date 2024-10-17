@@ -557,8 +557,8 @@ TSharedRef<ITableRow> SNiagaraParameterCollection::OnGenerateRowForParameter(TSh
 			.ObjectPath_Lambda(
 				[Item]() -> FString
 				{
-					UObject* DefaultValue = Item->GetDefaultValueObjectAsset();
-					return DefaultValue ? DefaultValue->GetPathName() : FString();
+					TObjectPtr<UObject> DefaultValue = Item->GetDefaultValueObjectAsset();
+					return DefaultValue ? DefaultValue.GetPathName() : FString();
 				}
 			)
 			.DisplayBrowse(true)

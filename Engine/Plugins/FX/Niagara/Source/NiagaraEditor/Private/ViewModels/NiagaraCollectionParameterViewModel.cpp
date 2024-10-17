@@ -188,12 +188,12 @@ UNiagaraDataInterface* FNiagaraCollectionParameterViewModel::GetDefaultValueData
 	return CollectionInst->GetParameterStore().GetDataInterface(Parameter);
 }
 
-UObject* FNiagaraCollectionParameterViewModel::GetDefaultValueObjectAsset()
+TObjectPtr<UObject> FNiagaraCollectionParameterViewModel::GetDefaultValueObjectAsset()
 {
 	return CollectionInst->GetParameterStore().GetUObject(Parameter);
 }
 
-void FNiagaraCollectionParameterViewModel::SetDefaultValueObjectAsset(UObject* Object)
+void FNiagaraCollectionParameterViewModel::SetDefaultValueObjectAsset(TObjectPtr<UObject> Object)
 {
 	CollectionInst->GetParameterStore().SetUObject(Object, Parameter);
 }

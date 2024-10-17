@@ -517,12 +517,12 @@ void UNiagaraNodeInput::SetDataInterface(UNiagaraDataInterface* InDataInterface)
 	DataInterfaceChanged();
 }
 
-UObject* UNiagaraNodeInput::GetObjectAsset() const
+TObjectPtr<UObject> UNiagaraNodeInput::GetObjectAsset() const
 {
 	return ObjectAsset;
 }
 
-void UNiagaraNodeInput::SetObjectAsset(UObject* InObject)
+void UNiagaraNodeInput::SetObjectAsset(TObjectPtr<UObject> InObject)
 {
 	ObjectAsset = InObject;
 }
