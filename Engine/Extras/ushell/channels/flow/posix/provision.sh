@@ -96,6 +96,7 @@ _bin_select \
     /usr/local/opt/python@${py_ver_maj}.*/bin/python$py_ver_maj \
     /usr/bin/python$py_ver_maj.*[0-9] \
     /usr/local/bin/python$py_ver_maj.*[0-9] \
+    /opt/homebrew/bin/python$py_ver_maj.*[0-9] \
     python
 
 if [ -z "$py_bin" ]; then
