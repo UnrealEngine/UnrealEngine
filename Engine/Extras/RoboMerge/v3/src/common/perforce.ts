@@ -885,7 +885,7 @@ export class PerforceContext {
 
 		let args = ['client', '-i']
 		if (edgeServer) {
-			args.push(`--serverid=${edgeServer.id}`)
+			params.ServerID = edgeServer.id
 		}
 
 		let workspaceForm = ''
@@ -908,12 +908,12 @@ export class PerforceContext {
 	}
 
 	// Create a new workspace for Robomerge GraphBot
-	async newGraphBotWorkspace(name: string, extraParams: any, edgeServer?: EdgeServer) {
+	newGraphBotWorkspace(name: string, extraParams: any, edgeServer?: EdgeServer) {
 		return this.newWorkspace(name, {Root: getRootDirectoryForBranch(name), ...extraParams}, edgeServer);
 	}
 
 	// Create a new workspace for Robomerge to read branchspecs from
-	async newBranchSpecWorkspace(workspace: Workspace, bsDepotPath: string) {
+	newBranchSpecWorkspace(workspace: Workspace, bsDepotPath: string) {
 		let roots: string | string[] = '/app/data' // default linux path
 		if (workspace.directory !== roots) {
 			roots = [roots, workspace.directory] // specified directory

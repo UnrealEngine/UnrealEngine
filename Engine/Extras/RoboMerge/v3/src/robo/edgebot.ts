@@ -528,7 +528,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 				require('child_process').execSync(`rm -rf ${dir}/*`);
 			}
 			else {
-				await p4.clean(workspaceName);
+				await p4.clean(workspaceName, edgeServer?.address);
 			}
 		}
 		
