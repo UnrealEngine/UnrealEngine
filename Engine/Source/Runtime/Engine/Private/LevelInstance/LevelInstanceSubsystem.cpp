@@ -566,6 +566,11 @@ void ULevelInstanceSubsystem::LoadLevelInstance(ILevelInstanceInterface* LevelIn
 		return;
 	}
 
+	if (!ensure(LevelInstance->HasValidLevelInstanceID()))
+	{
+		return;
+	}
+
 	const FLevelInstanceID& LevelInstanceID = LevelInstance->GetLevelInstanceID();
 	check(!LoadedLevelInstances.Contains(LevelInstanceID));
 	check(!LoadingLevelInstances.Contains(LevelInstanceID));
