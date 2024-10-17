@@ -187,6 +187,7 @@ namespace UE::Cook
 	class FRequestCluster;
 	class FRequestQueue;
 	class FSaveCookedPackageContext;
+	class FSoftGCHistory;
 	class FWorkerRequestsLocal;
 	class FWorkerRequestsRemote;
 	class ICookOnTheFlyRequestManager;
@@ -365,6 +366,8 @@ private:
 	int64 SoftGCNextAvailablePhysicalTarget = -1;
 	int32 SoftGCStartNumerator = 5;
 	int32 SoftGCDenominator = 10;
+	float SoftGCTimeFractionBudget = 0.05;
+	TUniquePtr<UE::Cook::FSoftGCHistory> SoftGCHistory;
 	bool bUseSoftGC = false;
 	bool bWarnedExceededMaxMemoryWithinGCCooldown = false;
 	bool bGarbageCollectTypeSoft = false;
@@ -483,6 +486,7 @@ private:
 	};
 	void SetIdleStatus(UE::Cook::FTickStackData& StackData, EIdleStatus InStatus);
 	void UpdateDisplay(UE::Cook::FTickStackData& StackData, bool bForceDisplay);
+	FString GetCookSettingsForMemoryLogText() const;
 	enum class ECookAction
 	{
 		Done,			// The cook is complete; no requests remain in any non-idle state
@@ -839,7 +843,8 @@ public:
 		int32 NumObjectsBeforeGC, const FPlatformMemoryStats& MemStatsBeforeGC,
 		const FGenericMemoryStats& AllocatorStatsBeforeGC,
 		int32 NumObjectsAfterGC, const FPlatformMemoryStats& MemStatsAfterGC,
-		const FGenericMemoryStats& AllocatorStatsAfterGC);
+		const FGenericMemoryStats& AllocatorStatsAfterGC,
+		float GCDurationSeconds);
 	UNREALED_API bool NeedsDiagnosticSecondGC() const;
 
 	/**
@@ -1656,6 +1661,7 @@ private:
 	friend UE::Cook::FPlatformManager;
 	friend UE::Cook::FRequestCluster;
 	friend UE::Cook::FSaveCookedPackageContext;
+	friend UE::Cook::FSoftGCHistory;
 	friend UE::Cook::FWorkerRequestsLocal;
 	friend UE::Cook::FWorkerRequestsRemote;
 };

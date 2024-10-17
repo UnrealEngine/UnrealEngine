@@ -44,6 +44,7 @@
 #include "Cooker/NetworkFileCookOnTheFlyRequestManager.h"
 #include "Cooker/OnDemandShaderCompilation.h"
 #include "Cooker/PackageTracker.h"
+#include "Cooker/SoftGC.h"
 #include "Cooker/WorkerRequestsLocal.h"
 #include "Cooker/WorkerRequestsRemote.h"
 #include "CookerSettings.h"
@@ -1882,6 +1883,26 @@ void UCookOnTheFlyServer::UpdateDisplay(UE::Cook::FTickStackData& StackData, boo
 		LastDiagnosticsDisplayTime = CurrentTime;
 
 	}
+}
+
+FString UCookOnTheFlyServer::GetCookSettingsForMemoryLogText() const
+{
+	return FString::Printf(
+		TEXT("\n\tMemoryMaxUsedVirtual %dMiB")
+		TEXT("\n\tMemoryMaxUsedPhysical %dMiB")
+		TEXT("\n\tMemoryMinFreeVirtual %dMiB")
+		TEXT("\n\tMemoryMinFreePhysical %dMiB")
+		TEXT("\n\tMemoryTriggerGCAtPressureLevel %s")
+		TEXT("\n\tSoftGCMemoryUseTrigger %s%s")
+		TEXT("\n\tSoftGCTimeBudgetTrigger %s%s"),
+		MemoryMaxUsedVirtual / 1024 / 1024, MemoryMaxUsedPhysical / 1024 / 1024,
+		MemoryMinFreeVirtual / 1024 / 1024, MemoryMinFreePhysical / 1024 / 1024,
+		*LexToString(MemoryTriggerGCAtPressureLevel),
+		(bUseSoftGC && SoftGCStartNumerator > 0) ? TEXT("enabled") : TEXT("disabled"),
+		(bUseSoftGC && SoftGCStartNumerator > 0) ? *FString::Printf(TEXT(" (%d/%d)"), SoftGCStartNumerator, SoftGCDenominator) : TEXT(""),
+		(bUseSoftGC && SoftGCTimeFractionBudget > 0) ? TEXT("enabled") : TEXT("disabled"),
+		(bUseSoftGC && SoftGCTimeFractionBudget > 0) ? *FString::Printf(TEXT(" (%.3g)"), SoftGCTimeFractionBudget) : TEXT("")
+	);
 }
 
 namespace UE::Cook::Pollable
@@ -5144,31 +5165,46 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 	}
 
 	// If a normal GC was not triggered, check the SoftGC trigger conditions
-	double CurrentTime = 0.;
+	double CurrentTime = FPlatformTime::Seconds();
 	bool bIsSoftGC = false;
-	if (!bTriggerGC && bUseSoftGC && IsDirectorCookByTheBook() && !IsCookingInEditor())
+	if (bUseSoftGC && IsDirectorCookByTheBook() && !IsCookingInEditor())
 	{
-		if (SoftGCNextAvailablePhysicalTarget == -1) // Uninitialized
+		if (!bTriggerGC && SoftGCStartNumerator > 0)
 		{
-			int32 StartNumerator = FMath::Max(SoftGCStartNumerator, 1);
-			int32 Denominator = FMath::Max(SoftGCDenominator, 1);
-			// e.g. Start the target at 5/10, and decrease it by 1/10 each time the target is reached
-			SoftGCNextAvailablePhysicalTarget = (static_cast<int64>(MemStats.TotalPhysical)*StartNumerator)
-				/Denominator;
+			if (SoftGCNextAvailablePhysicalTarget == -1) // Uninitialized
+			{
+				int32 StartNumerator = FMath::Max(SoftGCStartNumerator, 1);
+				int32 Denominator = FMath::Max(SoftGCDenominator, 1);
+				// e.g. Start the target at 5/10, and decrease it by 1/10 each time the target is reached
+				SoftGCNextAvailablePhysicalTarget = (static_cast<int64>(MemStats.TotalPhysical) * StartNumerator)
+					/ Denominator;
+			}
+
+			if (SoftGCNextAvailablePhysicalTarget < -1)
+			{
+				// No further targets, no further SoftGC
+			}
+			else if (static_cast<int64>(MemStats.AvailablePhysical) <= SoftGCNextAvailablePhysicalTarget)
+			{
+				constexpr float SoftGCInstigateCooldown = 5 * 60.f;
+				CurrentTime = FPlatformTime::Seconds();
+				if (LastSoftGCTime + SoftGCInstigateCooldown <= CurrentTime)
+				{
+					TriggerMessages.Appendf(TEXT("\n  CookSettings.SoftGCMemoryTrigger: Available physical memory %dMiB is less than the current target for SoftGC %dMiB."),
+						static_cast<uint32>(MemStats.AvailablePhysical / 1024 / 1024), static_cast<uint32>(SoftGCNextAvailablePhysicalTarget / 1024 / 1024));
+					bTriggerGC = true;
+					bIsSoftGC = true;
+				}
+			}
 		}
 
-		if (SoftGCNextAvailablePhysicalTarget < -1)
+		if (!bTriggerGC && SoftGCTimeFractionBudget > 0.)
 		{
-			// No further targets, no further SoftGC
-		}
-		else if (static_cast<int64>(MemStats.AvailablePhysical) <= SoftGCNextAvailablePhysicalTarget)
-		{
-			constexpr float SoftGCInstigateCooldown = 5 * 60.f;
-			CurrentTime = FPlatformTime::Seconds();
-			if (LastSoftGCTime + SoftGCInstigateCooldown <= CurrentTime)
+			FString TriggerDiagnostics;
+			if (SoftGCHistory->IsTriggeringWithinBudget(*this, CurrentTime, &TriggerDiagnostics))
 			{
-				TriggerMessages.Appendf(TEXT("\n  CookSettings.bUseSoftGC: Available physical memory %dMiB is less than the current target for SoftGC %dMiB."),
-					static_cast<uint32>(MemStats.AvailablePhysical / 1024 / 1024), static_cast<uint32>(SoftGCNextAvailablePhysicalTarget / 1024 / 1024));
+				TriggerMessages.Appendf(TEXT("\n  CookSettings.SoftGCTimeTrigger: Periodic triggering of SoftGC: %s."),
+					*TriggerDiagnostics);
 				bTriggerGC = true;
 				bIsSoftGC = true;
 			}
@@ -5178,11 +5214,6 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 	if (!bTriggerGC)
 	{
 		return false;
-	}
-
-	if (CurrentTime == 0.)
-	{
-		CurrentTime = FPlatformTime::Seconds();
 	}
 
 	// Don't allow a second GC (soft or normal) within the GC cooldown period after a full GC
@@ -5726,7 +5757,8 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 	int32 NumObjectsBeforeGC, const FPlatformMemoryStats& MemStatsBeforeGC,
 	const FGenericMemoryStats& AllocatorStatsBeforeGC,
 	int32 NumObjectsAfterGC, const FPlatformMemoryStats& MemStatsAfterGC,
-	const FGenericMemoryStats& AllocatorStatsAfterGC)
+	const FGenericMemoryStats& AllocatorStatsAfterGC,
+	float GCDurationSeconds)
 {
 	using namespace UE::Cook;
 
@@ -5741,27 +5773,35 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 	if (bWasSoftGC)
 	{
 		LastSoftGCTime = LastGCTime;
-		int32 StartNumerator = FMath::Max(SoftGCStartNumerator, 1);
-		int32 Denominator = FMath::Max(SoftGCDenominator, 1);
-		// Calculate the new SoftGCNextAvailablePhysicalTarget. Use the floor of NewAvailableMemory/Denominator,
-		// unless we are already 50% of the way through that level, in which case use the next value below that
-		int64 PhysicalMemoryQuantum = static_cast<int64>(MemStatsAfterGC.TotalPhysical) / Denominator;
-		int32 NextTarget =
-			static_cast<int64>(MemStatsAfterGC.AvailablePhysical - PhysicalMemoryQuantum/2) / PhysicalMemoryQuantum;
-		NextTarget = FMath::Min(NextTarget, StartNumerator);
-		if (NextTarget <= 0)
+		if (SoftGCStartNumerator)
 		{
-			SoftGCNextAvailablePhysicalTarget = -2; // disabled, no further targets
-		}
-		else
-		{
-			SoftGCNextAvailablePhysicalTarget = static_cast<int64>((MemStatsAfterGC.TotalPhysical) * NextTarget)
-				/ Denominator;
+			int32 StartNumerator = FMath::Max(SoftGCStartNumerator, 1);
+			int32 Denominator = FMath::Max(SoftGCDenominator, 1);
+			// Calculate the new SoftGCNextAvailablePhysicalTarget. Use the floor of NewAvailableMemory/Denominator,
+			// unless we are already 50% of the way through that level, in which case use the next value below that
+			int64 PhysicalMemoryQuantum = static_cast<int64>(MemStatsAfterGC.TotalPhysical) / Denominator;
+			int32 NextTarget =
+				static_cast<int64>(MemStatsAfterGC.AvailablePhysical - PhysicalMemoryQuantum / 2) / PhysicalMemoryQuantum;
+			NextTarget = FMath::Min(NextTarget, StartNumerator);
+			if (NextTarget <= 0)
+			{
+				SoftGCNextAvailablePhysicalTarget = -2; // disabled, no further targets
+			}
+			else
+			{
+				SoftGCNextAvailablePhysicalTarget = static_cast<int64>((MemStatsAfterGC.TotalPhysical) * NextTarget)
+					/ Denominator;
+			}
 		}
 	}
 	else
 	{
+		LastSoftGCTime = LastGCTime;
 		LastFullGCTime = LastGCTime;
+	}
+	if (SoftGCHistory)
+	{
+		SoftGCHistory->AddDurationMeasurement(GCDurationSeconds);
 	}
 
 	if (IsCookingInEditor())
@@ -5799,6 +5839,7 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 	{
 		UE_LOG(LogCook, Display, TEXT("GarbageCollection Results:\n")
 			TEXT("\tType: %s\n")
+			TEXT("\tDuration: %.3fs\n")
 			TEXT("\tNumObjects:\n")
 			TEXT("\t\tCapacity:         %10d\n")
 			TEXT("\t\tBefore GC:        %10d\n")
@@ -5807,8 +5848,9 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 			TEXT("\tVirtual Memory:\n")
 			TEXT("\t\tBefore GC:        %10" INT64_FMT " MB\n")
 			TEXT("\t\tAfter GC:         %10" INT64_FMT " MB\n")
-			TEXT("\t\tFreed by GC:      %10" INT64_FMT " MB\n"),
+			TEXT("\t\tFreed by GC:      %10" INT64_FMT " MB"),
 			(bWasSoftGC ? TEXT("Soft") : (bWasPartialGC ? TEXT("Partial") : TEXT("Full"))),
+			GCDurationSeconds,
 			NumObjectsCapacity, (int64)NumObjectsBeforeGC, (int64)NumObjectsAfterGC, NumObjectsFreed,
 			VirtualMemBeforeGC / BytesPerMeg, VirtualMemAfterGC / BytesPerMeg, VirtualMemFreed / BytesPerMeg
 		);
@@ -5835,8 +5877,10 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 			UE_LOG(LogCook, Display, TEXT("GarbageCollection Results:"));
 		}
 		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: General:\n")
-			TEXT("\t\tType: %s"),
-			(bWasSoftGC ? TEXT("Soft") : (bWasPartialGC ? TEXT("Partial") : TEXT("Full"))));
+			TEXT("\t\tType: %s\n")
+			TEXT("\tDuration: %.3fs"),
+			(bWasSoftGC ? TEXT("Soft") : (bWasPartialGC ? TEXT("Partial") : TEXT("Full"))),
+			GCDurationSeconds);
 		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: NumObjects:\n")
 			TEXT("\t\tCapacity:         %10" INT64_FMT "\n")
 			TEXT("\t\tProcess Min:      %10" INT64_FMT "\n")
@@ -7232,6 +7276,7 @@ void FInitializeConfigSettings::LoadLocal(const FString& InOutputDirectoryOverri
 	GConfig->GetBool(TEXT("CookSettings"), TEXT("bUseSoftGC"), bUseSoftGC, GEditorIni);
 	GConfig->GetInt(TEXT("CookSettings"), TEXT("SoftGCStartNumerator"), SoftGCStartNumerator, GEditorIni);
 	GConfig->GetInt(TEXT("CookSettings"), TEXT("SoftGCDenominator"), SoftGCDenominator, GEditorIni);
+	GConfig->GetFloat(TEXT("CookSettings"), TEXT("SoftGCTimeFractionBudget"), SoftGCTimeFractionBudget, GEditorIni);
 
 	MemoryExpectedFreedToSpreadRatio = 0.10f;
 	GConfig->GetFloat(TEXT("CookSettings"), TEXT("MemoryExpectedFreedToSpreadRatio"),
@@ -7245,18 +7290,6 @@ void FInitializeConfigSettings::LoadLocal(const FString& InOutputDirectoryOverri
 	GConfig->GetInt(TEXT("CookSettings"), TEXT("MaxNumPackagesBeforePartialGC"), MaxNumPackagesBeforePartialGC, GEditorIni);
 	
 	GConfig->GetArray(TEXT("CookSettings"), TEXT("CookOnTheFlyConfigSettingDenyList"), ConfigSettingDenyList, GEditorIni);
-
-	UE_LOG(LogCook, Display, TEXT("CookSettings for Memory:")
-		TEXT("\n\tMemoryMaxUsedVirtual %dMiB")
-		TEXT("\n\tMemoryMaxUsedPhysical %dMiB")
-		TEXT("\n\tMemoryMinFreeVirtual %dMiB")
-		TEXT("\n\tMemoryMinFreePhysical %dMiB")
-		TEXT("\n\tMemoryTriggerGCAtPressureLevel %s")
-		TEXT("\n\tUseSoftGC %s%s"),
-		MemoryMaxUsedVirtual / 1024 / 1024, MemoryMaxUsedPhysical / 1024 / 1024, MemoryMinFreeVirtual / 1024 / 1024, MemoryMinFreePhysical / 1024 / 1024,
-		*LexToString(MemoryTriggerGCAtPressureLevel),
-		bUseSoftGC ? TEXT("true") : TEXT("false"),
-		bUseSoftGC ? *FString::Printf(TEXT(" (%d/%d)"), SoftGCStartNumerator, SoftGCDenominator) : TEXT(""));
 
 	const FConfigSection* CacheSettings = GConfig->GetSection(TEXT("CookPlatformDataCacheSettings"), false, GEditorIni);
 	if (CacheSettings)
@@ -7346,8 +7379,15 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 		}
 	}
 
+	if (SoftGCTimeFractionBudget > 0)
+	{
+		SoftGCHistory.Reset(new UE::Cook::FSoftGCHistory());
+	}
+
 	// The rest of this function parses config settings that are reparsed on every CookDirector and CookWorker rather than
 	// being replicated from CookDirector to CookWorker
+
+	UE_LOG(LogCook, Display, TEXT("CookSettings for Memory:%s"), *GetCookSettingsForMemoryLogText());
 
 	// Debugging hidden dependencies
 	bOnlyEditorOnlyDebug = FParse::Param(FCommandLine::Get(), TEXT("OnlyEditorOnlyDebug"));

@@ -1277,20 +1277,8 @@ void FCookDirector::ActivateMachineResourceReduction()
 	COTFS.MemoryMinFreePhysical = 0;
 	COTFS.MemoryTriggerGCAtPressureLevel = FGenericPlatformMemoryStats::EMemoryPressureStatus::Critical;
 
-	UE_LOG(LogCook, Display, TEXT("CookMultiprocess changed CookSettings for Memory:")
-		TEXT("\n\tMemoryMaxUsedVirtual %dMiB")
-		TEXT("\n\tMemoryMaxUsedPhysical %dMiB")
-		TEXT("\n\tMemoryMinFreeVirtual %dMiB")
-		TEXT("\n\tMemoryMinFreePhysical %dMiB")
-		TEXT("\n\tMemoryTriggerGCAtPressureLevel %s")
-		TEXT("\n\tUseSoftGC %s%s"),
-		COTFS.MemoryMaxUsedVirtual / 1024 / 1024, COTFS.MemoryMaxUsedPhysical / 1024 / 1024,
-		COTFS.MemoryMinFreeVirtual / 1024 / 1024, COTFS.MemoryMinFreePhysical / 1024 / 1024,
-		*LexToString(COTFS.MemoryTriggerGCAtPressureLevel),
-		COTFS.bUseSoftGC ? TEXT("true") : TEXT("false"),
-		COTFS.bUseSoftGC ? *FString::Printf(TEXT(" (%d/%d)"),
-			COTFS.SoftGCStartNumerator, COTFS.SoftGCDenominator) : TEXT("")
-	);
+	UE_LOG(LogCook, Display, TEXT("CookMultiprocess changed CookSettings for Memory:%s"),
+		*COTFS.GetCookSettingsForMemoryLogText());
 
 	// Set CoreLimit for updating workerthreads in this process and passing to the commandline for workers
 	int32 NumProcesses = RequestedCookWorkerCount + 1;

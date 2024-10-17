@@ -653,6 +653,7 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 		return;
 	}
 
+	double GCStartTime = FPlatformTime::Seconds();
 	FString GCReason;
 	FString GCType = bPartialGC ? TEXT(" partial gc") : TEXT("");
 	if ((TickResults & UCookOnTheFlyServer::COSR_RequiresGC_PackageCount) != 0)
@@ -749,8 +750,9 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 	FLowLevelMemTracker::Get().UpdateStatsPerFrame();
 #endif
 
+	float GCDurationSeconds = FPlatformTime::Seconds() - GCStartTime;
 	bool bWasDueToOOM = (TickResults & UCookOnTheFlyServer::COSR_RequiresGC_OOM) != 0;
 	COTFS.EvaluateGarbageCollectionResults(bWasDueToOOM, bPartialGC, TickResults,
 		NumObjectsBeforeGC, MemStatsBeforeGC, AllocatorStatsBeforeGC,
-		NumObjectsAfterGC, MemStatsAfterGC, AllocatorStatsAfterGC);
+		NumObjectsAfterGC, MemStatsAfterGC, AllocatorStatsAfterGC, GCDurationSeconds);
 }

@@ -431,15 +431,16 @@ namespace UE::Cook
 		uint32 PackagesPerGC = 0;
 		float MemoryExpectedFreedToSpreadRatio = 0.f;
 		double IdleTimeToGC = 0.;
-		uint64 MemoryMaxUsedVirtual;
-		uint64 MemoryMaxUsedPhysical;
-		uint64 MemoryMinFreeVirtual;
-		uint64 MemoryMinFreePhysical;
+		uint64 MemoryMaxUsedVirtual = 0;
+		uint64 MemoryMaxUsedPhysical = 0;
+		uint64 MemoryMinFreeVirtual = 0;
+		uint64 MemoryMinFreePhysical = 0;
 		FGenericPlatformMemoryStats::EMemoryPressureStatus MemoryTriggerGCAtPressureLevel;
-		int32 MinFreeUObjectIndicesBeforeGC;
-		int32 MaxNumPackagesBeforePartialGC;
-		int32 SoftGCStartNumerator;
-		int32 SoftGCDenominator;
+		int32 MinFreeUObjectIndicesBeforeGC = 0;
+		int32 MaxNumPackagesBeforePartialGC = 0;
+		int32 SoftGCStartNumerator = 0;
+		int32 SoftGCDenominator = 1;
+		float SoftGCTimeFractionBudget = 0.f;
 		TArray<FString> ConfigSettingDenyList;
 		/** max number of objects of a specific type which are allowed to async cache at once */
 		TMap<FName, int32> MaxAsyncCacheForType;
