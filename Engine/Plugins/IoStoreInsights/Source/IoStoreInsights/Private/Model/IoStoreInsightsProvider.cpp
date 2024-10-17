@@ -4,7 +4,7 @@
 
 namespace UE::IoStoreInsights
 {
-	FName FIoStoreInsightsProvider::ProviderName("IoStoreProvider");
+	FName IIoStoreInsightsProvider::ProviderName("IoStoreProvider");
 
 
 
