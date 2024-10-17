@@ -104,6 +104,7 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FSceneTextureShaderParameters, SceneTextures)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstratePublicGlobalUniformParameters, SubstratePublic)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -283,6 +284,11 @@ void CopySceneCaptureComponentToTarget(
 		FSceneCapturePS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSceneCapturePS::FParameters>();
 		PassParameters->View = View.ViewUniformBuffer;
 		PassParameters->SceneTextures = SceneTextures.GetSceneTextureShaderParameters(ViewFamily.GetFeatureLevel());
+		if (Substrate::IsSubstrateEnabled())
+		{
+			// CreatePublicGlobalUniformBuffer handles View.SubstrateViewData.SceneData==null 
+			PassParameters->SubstratePublic = Substrate::CreatePublicGlobalUniformBuffer(GraphBuilder, View.SubstrateViewData.SceneData);
+		}
 		PassParameters->RenderTargets[0] = FRenderTargetBinding(ViewFamilyTexture, bIsCompositing ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::ENoAction);
 
 		TShaderMapRef<FScreenVS> VertexShader(View.ShaderMap);
