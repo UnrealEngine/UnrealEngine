@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
@@ -141,6 +142,9 @@ namespace UnrealBuildTool
 			// Get the resource compiler path from the Windows SDK
 			ResourceCompilerPath = GetResourceCompilerToolPath(WindowsSdkDir, WindowsSdkVersion, Logger);
 
+			// Register any executables for cross-architecture support with UBA
+			RegisterCrossArchitectureToolPaths(WindowsSdkDir, WindowsSdkVersion);
+
 			// Get all the system include paths
 			SetupEnvironment(Logger);
 		}
@@ -253,13 +257,24 @@ namespace UnrealBuildTool
 				return ResourceCompilerPath;
 			}
 
-			ResourceCompilerPath = FileReference.Combine(WindowsSdkDir, "bin", BuildHostArch, "rc.exe");
-			if (FileReference.Exists(ResourceCompilerPath))
-			{
-				return ResourceCompilerPath;
-			}
-
 			throw new BuildException("Unable to find path to the Windows resource compiler under {0} (version {1})", WindowsSdkDir, WindowsSdkVersion);
+		}
+
+		/// <summary>
+		/// Registers all SDK binaries with UBA for cross-architecture support
+		/// </summary>
+		void RegisterCrossArchitectureToolPaths(DirectoryReference WindowsSdkDir, VersionNumber WindowsSdkVersion)
+		{
+			DirectoryReference HostBinDir = DirectoryReference.Combine(WindowsSdkDir, "bin", WindowsSdkVersion.ToString(), RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64");
+			DirectoryReference CrossBinDir = DirectoryReference.Combine(WindowsSdkDir, "bin", WindowsSdkVersion.ToString(), RuntimeInformation.ProcessArchitecture != System.Runtime.InteropServices.Architecture.Arm64 ? "arm64" : "x64");
+			foreach (FileReference Binary in DirectoryReference.EnumerateFiles(HostBinDir, "*.exe", SearchOption.AllDirectories))
+			{
+				FileReference CrossBinary = FileReference.Combine(CrossBinDir, Path.GetRelativePath(HostBinDir.FullName, Binary.FullName));
+				if (FileReference.Exists(CrossBinary))
+				{
+					EpicGames.UBA.Utils.RegisterCrossArchitecturePath(Binary.FullName, CrossBinary.FullName);
+				}
+			}
 		}
 
 		/// <summary>
